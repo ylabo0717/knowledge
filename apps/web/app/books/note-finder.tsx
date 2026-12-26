@@ -105,10 +105,13 @@ export function NoteFinder({
               (state.items as Candidate[]).map(({ value, label, note }) => (
                 <ComboboxItem key={value} value={value} label={label}>
                   <span aria-hidden="true">{note.emoji ?? DEFAULT_NOTE_EMOJI}</span>
-                  <span className="min-w-0 grow truncate">{label}</span>{' '}
-                  <OutdatedMark status={note.status} />{' '}
-                  <span className="max-w-2/5 shrink-0 truncate text-meta text-muted">
-                    {authorName(note.author)}
+                  <span className="grid min-w-0">
+                    <span className="truncate">{label}</span>
+                    {/* 狭い画面で題の幅を取らないよう、印と書いた人は題の下に置く */}
+                    <span className="flex min-w-0 items-center gap-1.5 text-meta text-muted">
+                      <OutdatedMark status={note.status} />{' '}
+                      <span className="truncate">{authorName(note.author)}</span>
+                    </span>
                   </span>
                 </ComboboxItem>
               ))

@@ -123,9 +123,9 @@ async function withExcerpts(api: CompletionApi, notes: NoteSummary[]): Promise<C
   }
 }
 
-/** 候補に添える書いた人。書いた人が「この情報は古い」としたノートなら、その印を先に書く */
-const authorDetail = (n: NoteSummary, { t, authorName }: NoteWords) =>
-  [...(n.status === 'outdated' ? [t('outdated')] : []), authorName(n.author)].join(' · ');
+/** 候補の題の見せ方。書いた人が「この情報は古い」としたノートなら、長い題が切り詰められても見えるよう、題の前にその印を書く */
+const marked = (n: NoteSummary, label: string, { t }: NoteWords) =>
+  n.status === 'outdated' ? { label, displayLabel: `${t('outdated')} · ${label}` } : { label };
 
 /**
  * 候補。同じ題のノートがありうるので、書いた人を添えて選び分けられるようにする。
@@ -133,17 +133,17 @@ const authorDetail = (n: NoteSummary, { t, authorName }: NoteWords) =>
  * 選ぶ前に（候補に移ると）本文の抜粋を見せる。ほかの候補は大きくしない
  */
 function options(notes: Candidate[], words: NoteWords) {
-  const { joinTags, formatDateTime } = words;
+  const { authorName, joinTags, formatDateTime } = words;
   const ambiguous = sameTitleAndAuthor(notes);
   return notes.map((n) => {
-    const detail = authorDetail(n, words);
-    const option = { label: n.title, detail, apply: linkTo(n) };
+    const author = authorName(n.author);
+    const option = { ...marked(n, n.title, words), detail: author, apply: linkTo(n) };
     if (!ambiguous.has(n.id)) return option;
     const tags = joinTags(n.tags.map((tag) => `#${tag}`));
     const excerpt = n.excerpt ? n.excerpt : undefined;
     return {
       ...option,
-      detail: [detail, tags, formatDateTime(n.updatedAt)].filter((part) => part !== '').join(' · '),
+      detail: [author, tags, formatDateTime(n.updatedAt)].filter((part) => part !== '').join(' · '),
       ...(excerpt === undefined ? {} : { info: excerpt }),
     };
   });
@@ -278,8 +278,8 @@ export function noteCompletionSources(
       from: trigger.from,
       to: context.pos,
       options: notes.map((n) => ({
-        label: `#${n.number} ${words.displayTitle(n.title)}`,
-        detail: authorDetail(n, words),
+        ...marked(n, `#${n.number} ${words.displayTitle(n.title)}`, words),
+        detail: words.authorName(n.author),
         apply: `#${n.number}`,
       })),
       filter: false,
