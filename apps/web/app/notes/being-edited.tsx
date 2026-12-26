@@ -20,6 +20,7 @@ export const LOOK_INTERVAL_MS = 5000;
 
 type BeingEdited = Extract<AutosaveState['status'], { kind: 'beingEdited' }>;
 
+/** 書き始める前にも交代が分かるよう、待っている人と共同編集中の書き手の両方で確かめる */
 export function useTurns(session: EditorSession, state: AutosaveState): void {
   const router = useRouter();
   const look = useEffectEvent(async (onReturn: boolean) => {

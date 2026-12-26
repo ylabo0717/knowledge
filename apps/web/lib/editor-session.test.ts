@@ -139,12 +139,13 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
     expect(api.sent).toHaveLength(2);
   });
 
+  const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };
+
   it('招待より前の自動保存が後で返っても、招待した人を残し、戻った画面にも変更を知らせる', async () => {
     const { session, api, id } = openNote();
     write(session, { markdown: '変更' });
     session.fire({ type: 'save' });
     takeWrites();
-    const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };
     session.fire({ type: 'coEditorsChanged', coEditors: [bob] });
     const changed = takeWrites();
     await api.accept(2, id);
@@ -158,7 +159,6 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
       const { session, api, id } = openNote();
       write(session, { markdown: '変更' });
       session.fire({ type: 'save' });
-      const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };
       const invited = () => session.fire({ type: 'coEditorsChanged', coEditors: [bob] });
       if (first === '招待') invited();
       await api.sent
@@ -170,7 +170,6 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
   );
 
   it('共同編集者を外した後に公開の応答が届いても、外した人を戻さない', async () => {
-    const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };
     const shared = { ...note('n-shared', 1, '一'), coEditors: [bob] };
     const api = heldApi();
     const { session } = open(editorSession(initialAutosave(shared), api.send, 'u'), api);
@@ -186,7 +185,6 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
     const api = heldApi();
     const { session } = open(editorSession(initialAutosave(shared), api.send, 'u'), api);
     takeWrites();
-    const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };
     const audience = { visibility: 'restricted' as const, readers: [bob] };
     session.fire({ type: 'publish', confirmed: { ...confirmationOf(session.state), audience } });
     await api.sent.at(-1)?.answer({ type: 'published', note: { ...shared, readers: [bob] } });
