@@ -45,6 +45,7 @@ export type NoteSuggestions =
       items: SearchResult[];
       /** 識別子の語があって、番号が一致する記事を分けて探したか。分けて探したら、記事に抜粋を添えて印を付ける */
       numbered: boolean;
+      hasMore: boolean;
       otherNumbers: SearchResult[] | null;
       highlights: string[];
     }
@@ -131,6 +132,7 @@ async function noteSuggestions(
       kind: 'shown',
       items: page.results,
       numbered: false,
+      hasMore: page.nextCursor !== null,
       otherNumbers: null,
       highlights: page.highlights,
     };
@@ -141,6 +143,7 @@ async function noteSuggestions(
     kind: 'shown',
     items: exact.results,
     numbered: true,
+    hasMore: exact.nextCursor !== null,
     // 番号の途中にも一致させる検索と、番号全体で照合する検索は、題に含むかの決め方が違うので並びも違う。番号が一致する記事が上位の外に
     // あれば、番号の途中にも一致させた上位にあっても見分けられない。番号が一致する記事を読み切ったときだけ、残りをほかの番号の記事にする
     otherNumbers:

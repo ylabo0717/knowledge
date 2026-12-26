@@ -15,6 +15,7 @@ import {
   type AutosaveState,
   type Draft,
   initialAutosave,
+  transition,
 } from '../../lib/autosave';
 import { PublishControl, readPublication } from './publish-dialog';
 
@@ -59,11 +60,11 @@ const unpublished = (over: Partial<Draft> = {}) =>
     ...over,
   });
 
-const html = '<p>本文</p>';
 const show = (
   state: AutosaveState,
   fire: (event: AutosaveEvent) => void = () => {},
   coEditing = false,
+  html = '<p>本文</p>',
 ) =>
   act(async () =>
     root.render(
@@ -108,6 +109,83 @@ it('改行をそろえる前に公開した版（CRLF）も、確定で送った
 
 it('付けていないタグ・絵文字・添付の行は出さない', async () => {
   expect((await rowsOf({})).map(([name]) => name)).toEqual(['タイトル', 'AI 生成']);
+});
+
+const heading = '当番開始時の確認';
+const useHeading = '「当番開始時の確認」をタイトルにする';
+const preview =
+  '<blockquote><h2>引用</h2></blockquote><h2>当番<strong>開始時</strong>の確認<sup>1</sup><a class="heading-anchor" aria-label="当番開始時の確認"></a></h2><h2>次</h2>';
+
+it('見出しを選ぶと下書きと確認の題がそろい、その題で確定できる', async () => {
+  let state = unpublished({ title: '　', markdown: '## 当番**開始時**の確認\n\n## 次' });
+  const fired: AutosaveEvent[] = [];
+  const fire = (event: AutosaveEvent) => {
+    fired.push(event);
+    state = transition(state, event).state;
+  };
+  await show(state, fire, false, preview);
+  await press('公開設定へ');
+  expect(state.draft.title).toBe('　');
+  await choose('公開');
+  await press(useHeading);
+  expect(state.draft.title).toBe(heading);
+  await show(state, fire, false, preview);
+  expect(dialog()?.querySelector('dd')?.textContent).toBe(heading);
+  await press('全員に公開');
+  expect(fired.at(-1)).toMatchObject({
+    type: 'publish',
+    confirmed: { draft: state.draft, audience: { visibility: 'public' } },
+  });
+});
+
+it('見出しを採用した直後も本文の警告を見てから確定できる', async () => {
+  let state: AutosaveState = {
+    ...unpublished({ title: '', markdown: '## 当番開始時の確認' }),
+    secretsFound: { findings: [], complete: false },
+  };
+  const fired: AutosaveEvent[] = [];
+  const fire = (event: AutosaveEvent) => {
+    fired.push(event);
+    state = transition(state, event).state;
+  };
+  await show(state, fire, false, preview);
+  await press('公開設定へ');
+  await press(useHeading);
+  await show(state, fire, false, preview);
+  expect(dialog()?.querySelector('dd')?.textContent).toBe(heading);
+  expect(dialog()?.textContent).toContain('最後まで確認できませんでした');
+  await press('確認して非公開で確定');
+  expect(fired.at(-1)).toMatchObject({ type: 'publish', confirmSecrets: true });
+});
+
+it('見出しを題にせずに本文だけでも確定できる', async () => {
+  const fired: AutosaveEvent[] = [];
+  const state = unpublished({ title: '', markdown: '## 当番開始時の確認' });
+  await show(state, (event) => fired.push(event), false, preview);
+  await press('公開設定へ');
+  expect(dialog()?.textContent).toContain(useHeading);
+  await press('非公開で確定');
+  expect(fired.at(-1)).toMatchObject({ type: 'publish', confirmed: { draft: state.draft } });
+});
+
+it('確認中に別の画面で題が付いたら、古い見出しで上書きできない', async () => {
+  const fired: AutosaveEvent[] = [];
+  const fire = (event: AutosaveEvent) => fired.push(event);
+  await show(unpublished({ title: '' }), fire, false, preview);
+  await press('公開設定へ');
+  expect(dialog()?.textContent).toContain(useHeading);
+  await show(unpublished({ title: '別の題' }), fire, false, preview);
+  await press(useHeading);
+  expect(fired).toEqual([{ type: 'save' }]);
+});
+
+it('題だけのときは本文が空と知らせ、そのまま確定できる', async () => {
+  const fired: AutosaveEvent[] = [];
+  await show(unpublished({ markdown: '　\n' }), (event) => fired.push(event), false, '');
+  await press('公開設定へ');
+  expect(dialog()?.textContent).toContain('本文は空です。');
+  await press('非公開で確定');
+  expect(fired.at(-1)).toMatchObject({ type: 'publish' });
 });
 
 it('付けたタグ・絵文字・添付は行にして出す', async () => {

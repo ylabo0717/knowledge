@@ -353,19 +353,24 @@ const sortTagCounts = (tags: readonly TagNameCount[]): TagCount[] =>
     .map(({ name, count }) => ({ name, count }));
 
 /**
- * 書いた人の候補（GET /authors）。表示名かユーザー名に q を含む人のうち、viewer に並べるノート（一覧と同じ isListedFor。
+ * 書いた人の候補（GET /authors）。表示名かユーザー名に q を含む人（exact なら一致する人）のうち、viewer に並べるノート（一覧と同じ isListedFor。
  * 管理者でも他人の非公開ノートは数えない）を書いた、無効でない人を、そのノートの数の多い順に limit 人まで。
  * q は authorSearchText でそろえてから比べる（全角と半角、英字の大文字と小文字を区別せず、先頭の @ を除く）。@ だけなら空
  */
 export async function listAuthors(
   deps: Pick<NoteDeps, 'notes'>,
   viewer: Viewer,
-  query: { q: string; limit: number },
+  query: { q: string; limit: number; exact?: boolean },
 ): Promise<AuthorCount[]> {
   const text = authorSearchText(query.q);
   // @ だけなら探す文字がない。空の文字はだれにでも含まれるので、尋ねずに空を返す（入力と関係のない人を出さない）
   if (text === '') return [];
-  return deps.notes.listAuthors({ text, readableBy: viewer.userId, limit: query.limit });
+  return deps.notes.listAuthors({
+    text,
+    readableBy: viewer.userId,
+    limit: query.limit,
+    exact: query.exact ?? false,
+  });
 }
 
 /**

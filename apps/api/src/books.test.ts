@@ -314,6 +314,26 @@ describe('本（/books）', () => {
     expect(await seenBy(bob)).toEqual({ notes: [first, last], noteCount: 2, ids: null });
   });
 
+  it('一般の読者には、空の本も非公開ノートだけの本も一覧と目次で 0 件になる', async () => {
+    const { user, createPublished, createBook, send } = setup();
+    const owner = user('alice').token();
+    const reader = user('bob').token();
+    const hidden = await createPublished(owner, 'private');
+    for (const noteIds of [[], [hidden]]) {
+      const { id } = await createBook(owner, { title: '手順', visibility: 'public', noteIds });
+      const book: Book = await (await send('GET', `/books/${id}`, reader)).json();
+      expect(book).toMatchObject({
+        noteCount: 0,
+        notes: [],
+        headings: [],
+        noteIds: null,
+        outline: null,
+      });
+    }
+    const list: { books: Book[] } = await (await send('GET', '/books', reader)).json();
+    expect(list.books.map((book) => book.noteCount)).toEqual([0, 0]);
+  });
+
   describe('見出し', () => {
     const heading = (title: string) => ({ kind: 'heading' as const, title });
     const entry = (id: string) => ({ kind: 'note' as const, id });

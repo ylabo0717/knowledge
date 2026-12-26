@@ -182,6 +182,7 @@
     "count": "{count}",
     "groupCount": "{label}: {count}",
     "groupMissing": "Couldn't load suggestions: {label}",
+    "topNotes": "Top {count} note suggestions",
     "notesCount": "Notes: {count}",
     "notesCountWithOthers": "Notes: {count}, notes with other numbers: {otherCount}",
     "notesMissing": "Couldn't load note suggestions",
@@ -392,6 +393,7 @@
     "filtered": "Notes filtered by author or tag",
     "filteredGuide": "Filtering without search words shows the notes you can read, newest first, including your own unpublished notes. Sorting, title only, date range, and bookmarks only are available when you enter search words.",
     "filteredNone": "No matching notes. Remove filters one at a time, or enter search words.",
+    "noteTotal": " ({count, plural, one {# note} other {# notes}})",
     "resultsInBookmarks": "Results for “{q}” in bookmarks",
     "results": "Search results for “{q}”",
     "editSearch": "Edit or save search",
@@ -573,7 +575,7 @@
     "all": "All books",
     "updated": "Updated {at}",
     "contents": "Contents",
-    "empty": "This book doesn't have any notes yet.",
+    "empty": "No notes are available to view right now.",
     "emptyMine": "This book doesn't have any notes yet. Select “Edit” to add notes, and they'll be listed here.",
     "allUnreadable": "There are no notes you can read right now. The visibility of every note in this book changed, or the notes were deleted. Select “Edit” to review them.",
     "edit": "Edit",
@@ -627,8 +629,8 @@
       "private": "Private"
     },
     "visibilityGuide": {
-      "public": "Everyone who logs in can read the book. The visibility of the notes in it doesn't change.",
-      "private": "Only you can read the book."
+      "public": "Everyone who logs in can see the book’s title and description. Each note keeps its own visibility.",
+      "private": "Only you can see the book’s title and description. Each note keeps its own visibility."
     },
     "save": "Save",
     "saving": "Saving…",
@@ -1042,7 +1044,8 @@
     "unsaved": "The note wasn't moved to trash because you have unsaved changes or attachments",
     "failed": "Couldn't move the note to trash. Try again.",
     "agent": "Move this note to trash and hide it from other people",
-    "trash": "Move to trash"
+    "trash": "Move to trash",
+    "impact": "Readers and co-editors will lose access, including through links and bookmarks."
   },
   "Visibility": {
     "conflict": "Your change wasn't applied because the visibility, the people who can read, the co-editors, or the version was changed on another screen. The latest state is now shown. Check it, then make your change again.",
@@ -1196,8 +1199,8 @@
     "failed": "Couldn't restore the version. Try again.",
     "restore": "Restore this version",
     "title": "Restore version {number}?",
-    "guide": "This replaces the title and body of your draft with this version. Your current draft is kept as a version, so you can go back to it.",
-    "visibility": "Restoring alone doesn't show it to other people.",
+    "guide": "This replaces the draft’s title, body, tags, emoji and AI generated setting with those from this version. Your current draft stays in the version history.",
+    "visibility": "{state, select, draft {This note stays unpublished.} closed {The saved version stays the same until you save a new version.} other {The published version stays the same until you publish again.}}",
     "cancel": "Cancel"
   },
   "UnavailableFiles": {
@@ -1389,6 +1392,8 @@
     "aiGeneratedHint": "If AI wrote half or more of the note, check the box in the editor",
     "attachments": "Attachments",
     "appearance": "How it will look",
+    "useHeading": "Use “{heading}” as the title",
+    "emptyBody": "The body is empty.",
     "creatingPreview": "Creating preview…",
     "base": {
       "missing": "Couldn't find the {closed, select, yes {saved} other {published}} version (it may be in the trash, or you may no longer have access)",
@@ -1666,6 +1671,8 @@
     "remove": "Remove the tag “{tag}”",
     "label": "Tags",
     "placeholder": "Add a tag (press Enter to add)",
+    "overflow": "Added {added, plural, one {# tag} other {# tags}}. The limit is {count}. You can edit the remaining tags in the field.",
+    "invalid": "Each tag can have up to {length} characters. You can’t use “.” or “..” as a tag.",
     "full": "You can add up to {count} tags. Remove one to add another",
     "add": "Add tags",
     "open": "Tags"
@@ -1717,7 +1724,11 @@
     "cancel": "Cancel",
     "deleted": "“{title}” was permanently deleted.",
     "deleteFailed": "Couldn't permanently delete the note. Try again.",
-    "gone": "This note is no longer in the trash (it was restored or permanently deleted). Reload the page."
+    "gone": "This note is no longer in the trash (it was restored or permanently deleted). Reload the page.",
+    "restoreTitle": "Restore “{title}”?",
+    "draft": "This draft will remain unpublished.",
+    "editors": " Co-editors ({names}) can edit the draft again.",
+    "audience": "{audience, select, public {All signed-in users} restricted {You, selected people ({names}) and administrators} private {This note stays private. Only you and administrators} other {No selected readers are active. Only you and administrators}} can immediately reopen version {revision} using the original URL or a bookmark."
   },
   "Help": {
     "title": "Help",

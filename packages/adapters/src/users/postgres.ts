@@ -90,8 +90,12 @@ const foldedName = (column: NameColumn) => sql`lower(normalize(${column}, NFKC))
 const anyContains = (columns: NameColumn[], text: string) =>
   or(...columns.map((column) => sql`strpos(${foldedName(column)}, ${text}) > 0`));
 
-/** 表示名かユーザー名が text を含むか */
-export const nameContains = (text: string) => anyContains([users.displayName, users.handle], text);
+export function authorNameMatches(text: string, exact = false) {
+  const columns = [users.displayName, users.handle];
+  return exact
+    ? or(...columns.map((column) => sql`${foldedName(column)} = ${text}`))
+    : anyContains(columns, text);
+}
 
 /** 管理画面の一覧の絞り込みの条件 */
 const adminFilters: Record<AdminUserFilter, SQL> = {

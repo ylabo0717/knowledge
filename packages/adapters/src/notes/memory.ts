@@ -544,16 +544,16 @@ export class MemoryNoteRepository implements NoteRepository {
         };
   }
 
-  async listAuthors(q: {
-    text: string;
-    readableBy: string;
-    limit: number;
-  }): Promise<AuthorCount[]> {
+  async listAuthors(q: Parameters<NoteRepository['listAuthors']>[0]): Promise<AuthorCount[]> {
     const counts = new Map<string, AuthorCount>();
     for (const row of this.rows.values()) {
       const owner = this.listedSummary(row, q.readableBy)?.owner;
       if (!owner || owner.disabled) continue;
-      if (![owner.displayName, owner.handle].some((name) => foldName(name).includes(q.text))) {
+      if (
+        ![owner.displayName, owner.handle].some((name) =>
+          q.exact ? foldName(name) === q.text : foldName(name).includes(q.text),
+        )
+      ) {
         continue;
       }
       const counted = counts.get(owner.id);
@@ -1002,7 +1002,18 @@ export class MemoryNoteRepository implements NoteRepository {
     return [...this.rows.values()]
       .flatMap((row) =>
         row.ownerId === ownerId && row.trash !== null
-          ? [{ id: row.id, title: row.title, body: row.body, ...row.trash }]
+          ? [
+              {
+                id: row.id,
+                title: row.title,
+                body: row.body,
+                visibility: row.visibility,
+                readers: this.peopleOf(row.readerIds),
+                coEditors: this.peopleOf(row.coEditorIds),
+                publishedRevision: row.published?.revision.number ?? null,
+                ...row.trash,
+              },
+            ]
           : [],
       )
       .toSorted(

@@ -90,7 +90,7 @@ import { outboxRow } from '../outbox/postgres.js';
 import { containsTerm } from '../search/contains-term.js';
 import { auditRow } from '../users/audit-row.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
-import { isActiveAdmin, nameContains } from '../users/postgres.js';
+import { authorNameMatches, isActiveAdmin } from '../users/postgres.js';
 import { draftCursor } from './draft-cursor.js';
 
 const {
@@ -810,8 +810,13 @@ export class PostgresNoteRepository implements NoteRepository {
         body: notes.body,
         deletedAt: notes.deletedAt,
         purgeAfter: notes.purgeAfter,
+        visibility: notes.visibility,
+        readers: draftColumns.readers,
+        coEditors: draftColumns.coEditors,
+        publishedRevision: publishedRevisions.number,
       })
       .from(notes)
+      .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
       .where(and(eq(notes.ownerId, ownerId), isNotNull(notes.deletedAt)))
       .orderBy(desc(notes.deletedAt), desc(notes.id));
     // ゴミ箱に移すときは、削除日時と完全に消す予定の日時を一緒に書く
@@ -1226,11 +1231,7 @@ export class PostgresNoteRepository implements NoteRepository {
     return row ?? null;
   }
 
-  async listAuthors(q: {
-    text: string;
-    readableBy: string;
-    limit: number;
-  }): Promise<AuthorCount[]> {
+  async listAuthors(q: Parameters<NoteRepository['listAuthors']>[0]): Promise<AuthorCount[]> {
     const noteCount = count();
     const rows = await this.db
       .select({
@@ -1241,7 +1242,13 @@ export class PostgresNoteRepository implements NoteRepository {
       })
       .from(notes)
       .innerJoin(users, eq(users.id, notes.ownerId))
-      .where(and(listedFor(q.readableBy), ne(users.status, 'disabled'), nameContains(q.text)))
+      .where(
+        and(
+          listedFor(q.readableBy),
+          ne(users.status, 'disabled'),
+          authorNameMatches(q.text, q.exact),
+        ),
+      )
       .groupBy(users.id)
       .orderBy(desc(noteCount), sql`${users.handle} collate "C"`)
       .limit(q.limit);

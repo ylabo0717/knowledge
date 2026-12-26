@@ -1311,8 +1311,8 @@ describe('listAuthors', () => {
     await listAuthors(deps, human, { q: '＠Ｓａｔｏ', limit: 5 });
     await listAuthors(deps, human, { q: '佐藤 Miki', limit: 10 });
     expect(authorQueries).toEqual([
-      { text: 'sato', readableBy: 'u-owner', limit: 5 },
-      { text: '佐藤 miki', readableBy: 'u-owner', limit: 10 },
+      { text: 'sato', readableBy: 'u-owner', limit: 5, exact: false },
+      { text: '佐藤 miki', readableBy: 'u-owner', limit: 10, exact: false },
     ]);
   });
 
@@ -3385,6 +3385,10 @@ describe('公開範囲とゴミ箱', () => {
       for (const viewer of [human, agent, admin]) {
         const { deps, trashed, trashQueries } = setup();
         trashed.push({
+          visibility: 'public',
+          readers: [],
+          coEditors: [],
+          publishedRevision: null,
           id: 'n-1',
           title: '題',
           body: '本文',
@@ -3402,7 +3406,17 @@ describe('公開範囲とゴミ箱', () => {
       const { deps, trashed } = setup();
       const purgeAfter = new Date('2026-12-26T10:00:00+09:00');
       for (const body of ['# 今日のメモ\n続き', '', '接続のメモ\nSECRET=abcd']) {
-        trashed.push({ id: 'n-1', title: ' ', body, deletedAt: at, purgeAfter });
+        trashed.push({
+          visibility: 'public',
+          readers: [],
+          coEditors: [],
+          publishedRevision: null,
+          id: 'n-1',
+          title: ' ',
+          body,
+          deletedAt: at,
+          purgeAfter,
+        });
       }
       const items = await listTrash(deps, human);
       expect(items.map((item) => item.provisionalTitle)).toEqual(['今日のメモ', null, null]);

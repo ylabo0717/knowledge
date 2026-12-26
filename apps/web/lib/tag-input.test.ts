@@ -3,29 +3,31 @@ import { describe, expect, it } from 'vitest';
 import { addTags, endsWithSeparator, entersTag, pastedTags } from './tag-input';
 
 describe('addTags', () => {
-  it('読点・カンマ・改行・タブで区切って、付いているタグのあとに足す。空白では区切らない', () => {
-    expect(addTags(['設計'], 'API,GitHub Copilot、運用，手順\nC++\tC#\r\n全角　空白')).toEqual([
-      '設計',
-      'API',
-      'GitHub Copilot',
-      '運用',
-      '手順',
-      'C++',
-      'C#',
-      '全角 空白',
+  it('読点・カンマ・改行・タブで区切って、付いているタグのあとに足す。名前の中の空白は残す', () => {
+    expect(addTags(['設計'], 'API,GitHub Copilot、運用，手順\nC++\tC#\r\n全角　空白').tags).toEqual(
+      ['設計', 'API', 'GitHub Copilot', '運用', '手順', 'C++', 'C#', '全角 空白'],
+    );
+  });
+
+  it('番号を含む候補は 1 個のまま、ハッシュタグの並びだけを分ける', () => {
+    expect(addTags([], 'Issue #36, #当番 #鍵', ['Issue #36']).tags).toEqual([
+      'Issue #36',
+      '当番',
+      '鍵',
     ]);
+    expect(addTags([], 'Issue ＃36').tags).toEqual(['Issue #36']);
   });
 
   it('全角と半角をそろえ、前後と続いた空白を詰める。大文字と小文字は打ったまま残す', () => {
-    expect(addTags([], '  ＧｉｔＨｕｂ　 Copilot ')).toEqual(['GitHub Copilot']);
+    expect(addTags([], '  ＧｉｔＨｕｂ　 Copilot ').tags).toEqual(['GitHub Copilot']);
   });
 
   it('先頭の # と ＃ は外し、途中と終わりの # は残す', () => {
-    expect(addTags([], '#設計、＃ 運用,##API、F#')).toEqual(['設計', '運用', 'API', 'F#']);
+    expect(addTags([], '#設計、＃ 運用,##API、F#').tags).toEqual(['設計', '運用', 'API', 'F#']);
   });
 
   it('空のもの、付いているものと同じもの（大文字と小文字だけの違いも）は足さない', () => {
-    expect(addTags(['設計', 'LLM'], '  設計 、#、 ,運用、運用、llm、Llm')).toEqual([
+    expect(addTags(['設計', 'LLM'], '  設計 、#、 ,運用、運用、llm、Llm').tags).toEqual([
       '設計',
       'LLM',
       '運用',
@@ -34,31 +36,40 @@ describe('addTags', () => {
 
   it('小文字だけで打った語は、使われているタグにあればその表記で付ける。大文字を打った表記は変えない', () => {
     const known = ['LLM', 'GitHub Copilot', '生成AI'];
-    expect(addTags([], 'llm、github  copilot、生成ai、mcp', known)).toEqual([
+    expect(addTags([], 'llm、github  copilot、生成ai、mcp', known).tags).toEqual([
       'LLM',
       'GitHub Copilot',
       '生成AI',
       'mcp',
     ]);
-    expect(addTags([], 'Llm、Github Copilot', known)).toEqual(['Llm', 'Github Copilot']);
+    expect(addTags([], 'Llm、Github Copilot', known).tags).toEqual(['Llm', 'Github Copilot']);
   });
 
   it('上限を超える分は足さない', () => {
     const full = Array.from({ length: NOTE_TAGS_MAX - 1 }, (_, i) => `t${i}`);
-    expect(addTags(full, 'a,b,c')).toEqual([...full, 'a']);
+    expect(addTags(full, 'a,b,c,B,t1')).toEqual({
+      tags: [...full, 'a'],
+      remaining: ['b', 'c'],
+      invalid: false,
+    });
   });
 
   it('保存できない文字（NUL と、絵文字の片方だけの文字）は取り除いて付ける', () => {
-    expect(addTags([], 'a\0b,設計\ud83d,\0')).toEqual(['ab', '設計']);
+    expect(addTags([], 'a\0b,設計\ud83d,\0').tags).toEqual(['ab', '設計']);
   });
 
   it('API が受け付けないタグ（長すぎるもの、. と ..）は足さない', () => {
-    expect(addTags([], `${'あ'.repeat(NOTE_TAG_MAX_LENGTH + 1)},..,．,運用`)).toEqual(['運用']);
+    const long = 'あ'.repeat(NOTE_TAG_MAX_LENGTH + 1);
+    expect(addTags([], `${long},..,．,運用`)).toEqual({
+      tags: ['運用'],
+      remaining: [long, '..', '.'],
+      invalid: true,
+    });
   });
 });
 
 describe('endsWithSeparator', () => {
-  it('最後に読点・カンマを打ったか。空白では区切らない', () => {
+  it('最後に読点・カンマを打ったか。名前の中の空白は残す', () => {
     for (const typed of ['設計、', '設計,', '設計，']) {
       expect(endsWithSeparator(typed), typed).toBe(true);
     }

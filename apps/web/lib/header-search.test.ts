@@ -76,6 +76,7 @@ describe('loadSuggestions', () => {
         kind: 'shown',
         items: [note('n-1')],
         numbered: false,
+        hasMore: false,
         otherNumbers: null,
         highlights: ['csv'],
       },
@@ -153,6 +154,7 @@ describe('loadSuggestions', () => {
         kind: 'shown',
         items: [note('A')],
         numbered: true,
+        hasMore: false,
         otherNumbers: [note('B'), note('C')],
         highlights: ['ERR_42 全体'],
       });
@@ -178,6 +180,7 @@ describe('loadSuggestions', () => {
       items: [note('Y1'), note('Y2')],
       // 分けられなくても番号で探したので、記事には抜粋と印を添える
       numbered: true,
+      hasMore: true,
       otherNumbers: null,
       highlights: ['ERR_42 全体'],
     });
@@ -296,7 +299,14 @@ function deferredLoads() {
     );
   const answer = (q: string): Suggestions => ({
     q,
-    notes: { kind: 'shown', items: [], numbered: false, otherNumbers: null, highlights: [] },
+    notes: {
+      kind: 'shown',
+      items: [],
+      numbered: false,
+      hasMore: false,
+      otherNumbers: null,
+      highlights: [],
+    },
     drafts: { kind: 'shown', items: [] },
     tags: { kind: 'shown', items: [] },
     authors: { kind: 'shown', items: [] },
@@ -447,14 +457,28 @@ describe('readableRecent', () => {
 describe('newNoteTitle（「…」を書くの題）', () => {
   const found = (over: Partial<Suggestions> = {}): Suggestions => ({
     q: '週報',
-    notes: { kind: 'shown', items: [], numbered: false, otherNumbers: null, highlights: [] },
+    notes: {
+      kind: 'shown',
+      items: [],
+      numbered: false,
+      hasMore: false,
+      otherNumbers: null,
+      highlights: [],
+    },
     drafts: { kind: 'shown', items: [] },
     tags: { kind: 'shown', items: [] },
     authors: { kind: 'shown', items: [] },
     ...over,
   });
   const notes = (items: SearchResult[], otherNumbers: SearchResult[] | null = null) => ({
-    notes: { kind: 'shown' as const, items, numbered: false, otherNumbers, highlights: [] },
+    notes: {
+      kind: 'shown' as const,
+      items,
+      numbered: false,
+      hasMore: false,
+      otherNumbers,
+      highlights: [],
+    },
   });
   const draft = (title: string) => ({ id: title, title }) as DraftItem;
 

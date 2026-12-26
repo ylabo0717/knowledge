@@ -38,7 +38,14 @@ afterEach(async () => {
   api.purge = async () => ({});
 });
 
-const dates = { deletedAt: '2026-11-26T01:00:00Z', purgeAfter: '2026-12-26T01:00:00Z' };
+const dates = {
+  visibility: 'public' as const,
+  readers: [],
+  coEditors: [],
+  publishedRevision: null,
+  deletedAt: '2026-11-26T01:00:00Z',
+  purgeAfter: '2026-12-26T01:00:00Z',
+};
 const note = (id: string) => ({ id, title: id, provisionalTitle: null, ...dates });
 const show = (ids: string[]) =>
   act(async () =>
@@ -69,6 +76,36 @@ const purge = async (title: string) => {
 const focusedName = () => document.activeElement?.getAttribute('aria-label');
 const titles = () =>
   [...document.querySelectorAll('li')].map((li) => li.querySelector('span')?.textContent);
+
+it('指定した読者を確認してキャンセルでき、確かめて戻したときだけ共有が再開する', async () => {
+  const reader = { id: 'r', handle: 'rei', displayName: '玲', disabled: false };
+  const shared = {
+    ...note('手順'),
+    visibility: 'restricted' as const,
+    readers: [reader],
+    publishedRevision: 2,
+  };
+  const send = vi.fn().mockResolvedValue({});
+  api.restore = send;
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <TrashList notes={[shared]} />
+      </WithMessages>,
+    ),
+  );
+  await restore('手順');
+  const dialog = document.querySelector('[role=alertdialog]')?.textContent;
+  expect(dialog).toContain('@rei');
+  expect(dialog).toContain('ブックマーク');
+  await press('キャンセル');
+  expect(send).not.toHaveBeenCalled();
+  expect(titles()).toEqual(['手順']);
+  await restore('手順');
+  await press('戻す');
+  expect(send).toHaveBeenCalledExactlyOnceWith('手順');
+  expect(titles()).toEqual([]);
+});
 
 it('題のないノートは仮見出しで見分けられ、仮見出しがなければ「無題」だけを出す。戻したあとの案内も同じ名前にする', async () => {
   await act(async () =>
