@@ -72,6 +72,7 @@
 | 配布の設定（外に開くのは前段だけ、ログの上限、秘密の値、バックアップの順と消すもの）                                                 | `scripts/deploy-config.test.ts`、`scripts/backup.test.ts`                                                                                                                                                                                     |
 | 使ってよいライセンスだけを使う                                                                                                       | `pnpm run sbom`（`license-policy.json`）                                                                                                                                                                                                      |
 | 見直しを終えてから push する                                                                                                         | Git フック（`scripts/review-gate.mjs`）                                                                                                                                                                                                       |
+| 自動レビューの Claude に、部外者のコメントと、GitHub への書き込みの権限を渡さない                                                    | `scripts/claude-review.test.ts`                                                                                                                                                                                                               |
 
 ## 守ること
 

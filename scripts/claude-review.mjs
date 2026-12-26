@@ -1,0 +1,302 @@
+/**
+ * プルリクエストの自動レビュー（.github/workflows/claude-review.yml）の、Claude の前と後の仕事。
+ *
+ *   node scripts/claude-review.mjs collect   Claude に読ませるもの（.review/）を集める
+ *   node scripts/claude-review.mjs publish   Claude が返した結果を、行ごとのコメント・スレッドの解決・まとめとして書く
+ *
+ * リポジトリは公開で、プルリクエストにはだれでもコメントできる。コメントに混ぜた指示に Claude が従っても何もできないように、
+ * 読ませるのは共同作業者とこのレビュー自身のコメントだけにし、GitHub への書き込みは Claude にさせずにここで行う。
+ */
+import { createHash } from 'node:crypto';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+
+/** Claude に読ませるものの置き場。作業ディレクトリの外は読ませないので、中に置く */
+const INPUT_DIR = '.review';
+
+const SEVERITIES = ['🔴', '🟡', '🟣'];
+
+/** Claude が返す結果の形。アクションの --json-schema に渡す（シェルの引用符で囲むので、' を入れない） */
+const RESULT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['findings', 'resolved', 'replies', 'omitted'],
+  properties: {
+    findings: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['severity', 'path', 'line', 'title', 'body'],
+        properties: {
+          severity: { enum: SEVERITIES },
+          path: { type: 'string' },
+          startLine: { type: 'integer', minimum: 1 },
+          line: { type: 'integer', minimum: 1 },
+          title: { type: 'string' },
+          body: { type: 'string' },
+        },
+      },
+    },
+    resolved: { type: 'array', items: { type: 'string' } },
+    replies: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['thread', 'body'],
+        properties: { thread: { type: 'string' }, body: { type: 'string' } },
+      },
+    },
+    omitted: { type: 'integer', minimum: 0 },
+  },
+};
+
+/** このレビューの名前。claude は、アプリの名前で書いていたころのスレッドのもの */
+const REVIEWERS = ['github-actions', 'claude'];
+const COLLABORATORS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+
+/** ボットと同じ名前の人がいるので、種類も見る */
+const isReviewer = ({ author }) => author?.__typename === 'Bot' && REVIEWERS.includes(author.login);
+
+const isTrusted = (comment) =>
+  isReviewer(comment) || COLLABORATORS.includes(comment.authorAssociation);
+
+/** このレビューが始めた未解決のスレッド。ほかの人の返信は除く */
+const openThreads = (threads) =>
+  threads
+    .filter(({ isResolved, comments }) => {
+      const [first] = comments.nodes;
+      return !isResolved && first !== undefined && isReviewer(first);
+    })
+    .map(({ id, path, line, comments }) => ({
+      id,
+      path,
+      line,
+      commentId: comments.nodes[0].databaseId,
+      comments: comments.nodes
+        .filter(isTrusted)
+        .map(({ author, body }) => ({ author: author?.login ?? null, body })),
+    }));
+
+const THREADS_QUERY = `
+query($owner: String!, $name: String!, $pr: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $pr) {
+      reviewThreads(first: 50, after: $after) {
+        nodes {
+          id isResolved path line
+          comments(first: 100) {
+            nodes { databaseId body authorAssociation author { __typename login } }
+          }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}`;
+
+const MARKER = /<!-- claude-review diff=([0-9a-f]{64}) head=([0-9a-f]{40}) -->/;
+
+/** 差分の指紋。行番号と blob の ID を除くので、ベースブランチを取り込んだだけでは変わらない */
+const fingerprint = (diff) =>
+  createHash('sha256')
+    .update(
+      diff
+        .split('\n')
+        .filter((line) => !/^(index |@@)/.test(line))
+        .join('\n'),
+    )
+    .digest('hex');
+
+const env = (name) => {
+  const value = process.env[name];
+  if (!value) throw new Error(`環境変数 ${name} がない`);
+  return value;
+};
+
+const request = async (method, path, { body, accept = 'application/vnd.github+json' } = {}) => {
+  const response = await fetch(`${env('GITHUB_API_URL')}${path}`, {
+    method,
+    headers: { authorization: `Bearer ${env('GH_TOKEN')}`, accept },
+    body: body && JSON.stringify(body),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    const error = new Error(`${method} ${path} が ${response.status} を返した: ${text}`);
+    error.status = response.status;
+    throw error;
+  }
+  return accept.endsWith('json') ? JSON.parse(text) : text;
+};
+
+const graphql = async (query, variables) => {
+  const { data, errors } = await request('POST', '/graphql', { body: { query, variables } });
+  if (errors) throw new Error(`GraphQL が失敗した: ${JSON.stringify(errors)}`);
+  return data;
+};
+
+const repo = () => `/repos/${env('REPO')}`;
+const pull = () => `${repo()}/pulls/${env('PR')}`;
+const DIFF = { accept: 'application/vnd.github.diff' };
+
+const fetchOpenThreads = async () => {
+  const [owner, name] = env('REPO').split('/');
+  const threads = [];
+  let after = null;
+  do {
+    const data = await graphql(THREADS_QUERY, { owner, name, pr: Number(env('PR')), after });
+    const { nodes, pageInfo } = data.repository.pullRequest.reviewThreads;
+    threads.push(...nodes);
+    after = pageInfo.hasNextPage ? pageInfo.endCursor : null;
+  } while (after !== null);
+  return openThreads(threads);
+};
+
+/** 前回のまとめのコメント。ほかの人が印をまねて書いたものは使わない */
+const fetchLastSummary = async () => {
+  let last;
+  for (let page = 1; ; page++) {
+    const path = `${repo()}/issues/${env('PR')}/comments?per_page=100&page=${page}`;
+    const comments = await request('GET', path);
+    for (const { id, user, body } of comments) {
+      const marker = user?.login === 'github-actions[bot]' && MARKER.exec(body);
+      if (marker) last = { id, diff: marker[1], head: marker[2] };
+    }
+    if (comments.length < 100) return last;
+  }
+};
+
+/** 前回のレビューからの差分。履歴を書き換えたあとなどで比べられなければ undefined */
+const fetchDiffSince = async (head) => {
+  try {
+    return await request('GET', `${repo()}/compare/${head}...${env('HEAD_SHA')}`, DIFF);
+  } catch (error) {
+    if (error.status === 404) return undefined;
+    throw error;
+  }
+};
+
+const collect = async () => {
+  const diff = await request('GET', pull(), DIFF);
+  const last = await fetchLastSummary();
+  const unchanged = last?.diff === fingerprint(diff);
+  appendFileSync(
+    env('GITHUB_OUTPUT'),
+    `unchanged=${unchanged}\nschema=${JSON.stringify(RESULT_SCHEMA)}\n`,
+  );
+  if (unchanged) return;
+  const { title, body } = await request('GET', pull());
+  const since = last && (await fetchDiffSince(last.head));
+  mkdirSync(INPUT_DIR, { recursive: true });
+  const write = (name, content) => writeFileSync(`${INPUT_DIR}/${name}`, content);
+  write('pull.md', `# ${title}\n\n${body ?? ''}\n`);
+  write('diff.patch', diff);
+  if (since !== undefined) write('since-last.patch', since);
+  write('threads.json', JSON.stringify(await fetchOpenThreads(), null, 2));
+};
+
+/** 行ごとのコメントを書く。行が差分になければファイルへのコメントにし、ファイルも差分になければ false */
+const comment = async ({ path, line, startLine }, body) => {
+  const onLine = { line, side: 'RIGHT' };
+  const onLines = { ...onLine, start_line: startLine, start_side: 'RIGHT' };
+  const places = [startLine < line ? onLines : onLine, { subject_type: 'file' }];
+  for (const place of places) {
+    try {
+      await request('POST', `${pull()}/comments`, {
+        body: { body, path, commit_id: env('HEAD_SHA'), ...place },
+      });
+      return true;
+    } catch (error) {
+      if (error.status !== 422) throw error;
+    }
+  }
+  return false;
+};
+
+const severityOf = (body) => SEVERITIES.find((mark) => body.startsWith(mark)) ?? '🟡';
+
+const summary = ({ open, resolvedCount, omitted, unplaced, diffHash }) => {
+  const count = (mark) => `${mark} ${open.filter(({ severity }) => severity === mark).length}`;
+  const cell = (text) => text.replaceAll('|', '\\|').replaceAll('\n', ' ');
+  const rows = open.map(
+    ({ severity, path, line, title }) =>
+      `| ${severity} | \`${path}${line ? `:${line}` : ''}\` | ${cell(title)} |`,
+  );
+  return [
+    '## Claude review',
+    '',
+    ...(open.length === 0
+      ? ['問題は見つからなかった。']
+      : [
+          `未解決の指摘: ${SEVERITIES.map(count).join(' / ')}`,
+          '',
+          '| 重さ | 場所 | 問題 |',
+          '| --- | --- | --- |',
+          ...rows,
+        ]),
+    '',
+    `この回に解決したスレッド: ${resolvedCount} 件 / 範囲の外で出さなかった指摘: ${omitted} 件`,
+    ...unplaced.flatMap(({ body, path, line }) => ['', `**\`${path}:${line}\`** ${body}`]),
+    '',
+    `<!-- claude-review diff=${diffHash} head=${env('HEAD_SHA')} -->`,
+  ].join('\n');
+};
+
+const publish = async () => {
+  const result = JSON.parse(env('RESULT'));
+  // Claude が返した ID はそのまま使わず、いま未解決の、このレビューのスレッドだけを動かす
+  const threads = await fetchOpenThreads();
+  const resolved = threads.filter(({ id }) => result.resolved.includes(id));
+  for (const { id } of resolved) {
+    await graphql(
+      'mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { id } } }',
+      { id },
+    );
+  }
+  const left = threads.filter((thread) => !resolved.includes(thread));
+  for (const { thread, body } of result.replies) {
+    const target = left.find(({ id }) => id === thread);
+    // 送り直したときに、同じ返信を重ねない
+    if (target === undefined || target.comments.some((c) => c.body === body)) continue;
+    await request('POST', `${pull()}/comments/${target.commentId}/replies`, { body: { body } });
+  }
+  const unplaced = [];
+  const added = [];
+  for (const finding of result.findings) {
+    const body = `${finding.severity} **${finding.title}**\n\n${finding.body}`;
+    // 途中で失敗してやり直したときに、書いてある指摘を重ねない
+    if (left.some(({ path, comments }) => path === finding.path && comments[0].body === body)) {
+      continue;
+    }
+    added.push(finding);
+    if (!(await comment(finding, body))) unplaced.push({ ...finding, body });
+  }
+  const open = [
+    ...left.map(({ path, line, comments: [{ body }] }) => ({
+      severity: severityOf(body),
+      path,
+      line,
+      title: body.split('\n')[0].replace(/^(🔴|🟡|🟣)\s*/u, ''),
+    })),
+    ...added,
+  ];
+  const text = summary({
+    open,
+    resolvedCount: resolved.length,
+    omitted: result.omitted,
+    unplaced,
+    diffHash: fingerprint(await request('GET', pull(), DIFF)),
+  });
+  const last = await fetchLastSummary();
+  await (last
+    ? request('PATCH', `${repo()}/issues/comments/${last.id}`, { body: { body: text } })
+    : request('POST', `${repo()}/issues/${env('PR')}/comments`, { body: { body: text } }));
+};
+
+const commands = { collect, publish };
+const [name] = process.argv.slice(2);
+if (!Object.hasOwn(commands, name ?? '')) {
+  console.error(`使い方: node scripts/claude-review.mjs <${Object.keys(commands).join('|')}>`);
+  process.exit(2);
+}
+await commands[name]();
