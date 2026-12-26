@@ -2,6 +2,7 @@
 
 import { safe } from '@orpc/client';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { browserApi, type CommentThread } from '../../../lib/api';
@@ -10,20 +11,24 @@ import { closedOf } from '../../../lib/note-display';
 import { COMMENTS_ID } from '../../../lib/note-sections';
 import { revisionPagePath } from '../../../lib/revision-display';
 import { useNoteWords } from '../../../lib/use-note-words';
+import { Failure } from '../../failure-message';
 import { textLink } from '../../styles';
 import { SectionRetry } from './section';
 
-/** 新しく読める人に見えるもののうち、開いたページの内容では古いかもしれないもの */
+/**
+ * 新しく読める人に見えるもののうち、開いたページの内容では古いかもしれないもの。
+ * refused は、反映を押したときの読み直しで、見せたものと違ったか読めなかったため、送らずに戻したか
+ */
 type Found =
   | { kind: 'loading' }
   /** comments は、返信も入れたコメントの数。changed は、確定した版と違う下書きがあるか */
-  | { kind: 'loaded'; comments: number; changed: boolean }
-  | { kind: 'failed' };
+  | { kind: 'loaded'; comments: number; changed: boolean; refused?: boolean }
+  | { kind: 'failed'; refused?: boolean };
 
 const countComments = (threads: readonly CommentThread[]): number =>
   threads.reduce((sum, { deleted, replies }) => sum + (deleted ? 0 : 1) + replies.length, 0);
 
-async function read(id: string): Promise<Found> {
+async function read(id: string): Promise<Exclude<Found, { kind: 'loading' }>> {
   const [list, draft] = await Promise.all([
     safe(browserApi.comments.list({ id })),
     safe(browserApi.notes.getDraft({ id })),
@@ -39,38 +44,40 @@ async function read(id: string): Promise<Found> {
 /**
  * 公開範囲を広げる前に確かめるものを、広げる選択をしたとき（active）に読む。ページを開いたあとに、コメントが付いたり、
  * ほかの画面で書き直したりしていることがあるので、ページの内容は使わない。active でない間は loading のまま。
- * 見せたあとにもコメントは付くので、反映する直前に recheck で読み直し、見せたものと違えば新しいものを見せて、反映させない
+ * 見せたあとにもコメントは付くので、反映する直前に recheck で読み直し、見せたものと違えば新しいものを見せて、反映させない。
+ * 件数を見た人が中身も確かめられるよう、ページのコメントの一覧も読み直す
  */
 export function useWideningCheck(id: string, active: boolean) {
   const [found, setFound] = useState<Found>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const { refresh } = useRouter();
   // biome-ignore lint/correctness/useExhaustiveDependencies(attempt): もう一度確かめるたびに読み直す
   useEffect(() => {
     if (!active) return;
     let current = true;
-    void read(id).then((now) => current && setFound(now));
+    void read(id).then((now) => {
+      if (!current) return;
+      setFound(now);
+      if (now.kind === 'loaded' && now.comments > 0) refresh();
+    });
     return () => {
       current = false;
       // 次に広げる選択をしたとき、前に読んだものを一瞬でも見せない
       setFound({ kind: 'loading' });
     };
-  }, [id, active, attempt]);
+  }, [id, active, attempt, refresh]);
   return {
     found,
     retry: () => setAttempt((n) => n + 1),
-    /** 見せたものから変わっていないか。確かめられなかったことを見せていたなら、分かったうえで押しているので、読み直さない */
-    recheck: async (): Promise<'same' | Found['kind']> => {
-      if (found.kind !== 'loaded') return 'same';
+    /** 見せたものから変わっていなければ true。確かめられなかったことを見せていたなら、分かったうえで押しているので、読み直さない */
+    recheck: async (): Promise<boolean> => {
+      if (found.kind !== 'loaded') return true;
       const now = await read(id);
-      if (
-        now.kind === 'loaded' &&
-        now.comments === found.comments &&
-        now.changed === found.changed
-      ) {
-        return 'same';
-      }
-      setFound(now);
-      return now.kind;
+      const same =
+        now.kind === 'loaded' && now.comments === found.comments && now.changed === found.changed;
+      setFound({ ...now, refused: !same });
+      if (!same) refresh();
+      return same;
     },
   };
 }
@@ -156,9 +163,10 @@ export function WideningCheck({
       </ul>
       {found.kind === 'failed' && (
         <SectionRetry pending={false} onRetry={retry}>
-          {t('failed')}
+          {t(found.refused ? 'failedToRecheck' : 'failed')}
         </SectionRetry>
       )}
+      {found.kind === 'loaded' && found.refused && <Failure className="m-0">{t('moved')}</Failure>}
     </>
   );
 }

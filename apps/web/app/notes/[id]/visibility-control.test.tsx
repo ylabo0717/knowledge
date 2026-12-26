@@ -604,6 +604,8 @@ it('見せたあとにコメントが付いていたら、反映せずに新し�
   await apply();
   expect(api.changeVisibility).not.toHaveBeenCalled();
   expect(alertText()).toContain('コメントか下書きが変わったため、変更を反映していません。');
+  // 中身も確かめられるよう、ページのコメントの一覧も読み直す
+  expect(refresh).toHaveBeenCalledTimes(1);
   expect(document.body.textContent).toContain('コメント 4 件も見えるようになります。');
   api.changeVisibility.mockResolvedValue({ visibility: 'public', readers: [], coEditors: [] });
   await apply();
@@ -616,7 +618,7 @@ it('反映する直前に読み直せなければ、送らずにそう見せる�
   comments.list.mockRejectedValue(lost);
   await apply();
   expect(api.changeVisibility).not.toHaveBeenCalled();
-  expect(alertText()).toContain('確認できませんでした');
+  expect(alertText()).toContain('確認できなかったため、変更を反映していません。');
   api.changeVisibility.mockResolvedValue({ visibility: 'public', readers: [], coEditors: [] });
   await apply();
   expect(api.changeVisibility).toHaveBeenCalledTimes(1);
@@ -638,4 +640,58 @@ it('全員に公開すると、前に公開していたときの版も変更履�
   await click(document.querySelector('[role=option]'));
   expect(document.body.textContent).toContain('見えるようになるのは、バージョン 2');
   expect(document.body.textContent).not.toContain(text);
+});
+
+it('下書きだけが変わっていても反映しない。止めたわけは、続けて人を選んでも残り、キャンセルで消える', async () => {
+  users.list.mockResolvedValue({ users: [hanako, taro] });
+  await showDraft(restricted());
+  const pick = async (name: string) => {
+    await search(name);
+    await click(options()[0]);
+  };
+  await pick('hanako');
+  api.getDraft.mockResolvedValue({ hasUnpublishedChanges: true });
+  await apply();
+  const moved = 'コメントか下書きが変わったため';
+  expect(alertText()).toContain(moved);
+  await pick('taro');
+  expect(people()).toHaveLength(2);
+  expect(alertText()).toContain(moved);
+  await click(button('キャンセル'));
+  expect(alertText()).toBeUndefined();
+  expect(api.changeVisibility).not.toHaveBeenCalled();
+});
+
+it('反映する直前に読み直している間は、もう一度押しても、選び直しても、キャンセルしても何も起きず、1 回だけ送る', async () => {
+  await choosePublic();
+  let finish = (_: unknown) => {};
+  comments.list.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  api.changeVisibility.mockResolvedValue({ visibility: 'public', readers: [], coEditors: [] });
+  await apply();
+  await click(button('反映中…'));
+  await choose('指定した人だけ');
+  await click(button('キャンセル'));
+  expect(chosen()).toEqual(['公開']);
+  expect(api.changeVisibility).not.toHaveBeenCalled();
+  await act(async () => finish({ comments: [] }));
+  expect(api.changeVisibility).toHaveBeenCalledTimes(1);
+  expect(statusText()).toBe('公開にしました。ログインした人は全員読めます。');
+});
+
+it('変えられたか分からないあとの読み直しで止めても、分からないままにして、元に戻させない', async () => {
+  api.changeVisibility.mockImplementationOnce(async () => {
+    api.getDraft.mockRejectedValueOnce(lost);
+    throw lost;
+  });
+  await applyPublic();
+  comments.list.mockResolvedValue({ comments: threads });
+  await apply();
+  expect(api.changeVisibility).toHaveBeenCalledTimes(1);
+  expect(document.body.textContent).toContain('コメントか下書きが変わったため');
+  expect(document.body.textContent).toContain('変更できたかどうかを確認できませんでした');
+  expect(button('キャンセル')).toBeUndefined();
 });

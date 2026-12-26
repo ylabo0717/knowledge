@@ -40,7 +40,7 @@ const appliedOf = ({ visibility, readers, coEditors }: NoteDraft): Applied => ({
   coEditors,
 });
 
-/** API に送った変更の成り行き。sending の間は、公開範囲も共同編集者も続けて送らない（後から送った方が先に届くと、画面と食い違う） */
+/** API に送る変更の成り行き。sending（送る直前に確かめ直す間も）は、公開範囲も共同編集者も続けて送らない（後から送った方が先に届くと、画面と食い違う） */
 type Status =
   | { kind: 'idle' }
   | { kind: 'sending' }
@@ -177,13 +177,10 @@ export function VisibilityControl({
     if (gained !== null) {
       sending.current = true;
       setStatus({ kind: 'sending' });
-      const now = await widening.recheck();
+      const same = await widening.recheck();
       sending.current = false;
-      if (now !== 'same') {
-        // 読み直せなかったことは、確かめるものの所に出る
-        const kind = status.kind === 'unknown' ? 'unknown' : 'failed';
-        return setStatus(now === 'loaded' ? { kind, message: t('widen.moved') } : status);
-      }
+      // わけは、確かめるもの（WideningCheck）の所に出る
+      if (!same) return setStatus(status.kind === 'unknown' ? status : { kind: 'idle' });
     }
     const request = browserApi.notes.changeVisibility({
       id,
