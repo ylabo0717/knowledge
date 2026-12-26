@@ -1,5 +1,8 @@
+import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import {
   CreateBucketCommand,
   DeleteBucketCommand,
@@ -38,6 +41,72 @@ if (endpoint) {
     ['バケットを消す', () => client.send(new DeleteBucketCommand({ Bucket }))],
   ])('API とジョブ処理の鍵では、%sことができない', async (_, send) => {
     await expect(send()).rejects.toMatchObject({ name: 'AccessDenied' });
+  });
+
+  // 起動のたびに走る用意（deploy/create-bucket.sh）。ほかのテストと鍵を取り合わないよう、別のアカウントとバケットで確かめる
+  it('用意し直すと、前の版の持ち主から管理者へ移して鍵を替え、そろっていれば持ち主には触らない', async () => {
+    const admin = {
+      AWS_ACCESS_KEY_ID: process.env.S3_ADMIN_ACCESS_KEY_ID ?? 'storage-admin',
+      AWS_SECRET_ACCESS_KEY: process.env.S3_ADMIN_SECRET_ACCESS_KEY ?? 'storage-admin-secret',
+    };
+    const name = 'provisioning-test';
+    // 呼んだ API を、sh -x が標準エラーに出すコマンドで見る
+    const provision = async (secret: string) => {
+      const script = fileURLToPath(new URL('../../../../deploy/create-bucket.sh', import.meta.url));
+      const { stderr } = await promisify(execFile)('sh', ['-x', script], {
+        env: {
+          ...process.env,
+          ...admin,
+          S3_ENDPOINT: endpoint,
+          S3_ACCESS_KEY_ID: name,
+          S3_SECRET_ACCESS_KEY: secret,
+          S3_BUCKET: name,
+        },
+      });
+      return stderr;
+    };
+    const storage = (secretAccessKey: string) =>
+      new S3ObjectStorage({
+        endpoint,
+        region,
+        bucket: name,
+        forcePathStyle: true,
+        accessKeyId: name,
+        secretAccessKey,
+      });
+    const put = (secret: string) =>
+      storage(secret).put('k', new TextEncoder().encode('x'), 'text/plain');
+
+    await provision('first-secret');
+    // 管理者の鍵を分ける前の版では、API とジョブ処理のアカウントがバケットの持ち主だった
+    await promisify(execFile)('curl', [
+      '--silent',
+      '--fail',
+      '--request',
+      'PATCH',
+      '--aws-sigv4',
+      `aws:amz:${region}:s3`,
+      '--user',
+      `${admin.AWS_ACCESS_KEY_ID}:${admin.AWS_SECRET_ACCESS_KEY}`,
+      `${endpoint}/change-bucket-owner?bucket=${name}&owner=${name}`,
+    ]);
+
+    expect(await provision('second-secret')).toContain('change-bucket-owner');
+    await put('second-secret');
+    await expect(put('first-secret')).rejects.toThrow();
+    const owner = new S3Client({
+      endpoint,
+      region,
+      credentials: { accessKeyId: name, secretAccessKey: 'second-secret' },
+      forcePathStyle: true,
+    });
+    await expect(owner.send(new DeleteBucketCommand({ Bucket: name }))).rejects.toMatchObject({
+      name: 'AccessDenied',
+    });
+
+    // 持ち主を移すと権限が消える。毎回移すと、そのたびに動いている API とジョブ処理が締め出される
+    expect(await provision('second-secret')).not.toContain('change-bucket-owner');
+    await put('second-secret');
   });
 } else {
   describe('ObjectStorage: s3', () => {

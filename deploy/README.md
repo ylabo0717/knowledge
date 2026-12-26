@@ -180,7 +180,7 @@ docker compose restart caddy gotenberg otel-collector
 
 ### 前の版に戻す
 
-前の版の配布物を重ねて展開し、`docker compose up -d` と `docker compose restart caddy gotenberg otel-collector` を実行する。DB は新しい版の形のまま残る。前の版がそれで動かなければ、下の「戻す」で、上げる前に取ったバックアップの中身に戻す（上げたあとに書かれたものは失われる）。
+前の版の配布物を重ねて展開し、`docker compose up -d` と `docker compose restart caddy gotenberg otel-collector` を実行する。前の版の `.env.example` にあって、いまの `.env` から消した設定は、先に書き戻す（ストレージの管理者の鍵を分ける前の版に戻すなら `S3_ACCESS_KEY_ID=knowledge`）。ないと起動の前に止まる。DB は新しい版の形のまま残る。前の版がそれで動かなければ、下の「戻す」で、上げる前に取ったバックアップの中身に戻す（上げたあとに書かれたものは失われる）。
 
 ## 証明書を替える
 
