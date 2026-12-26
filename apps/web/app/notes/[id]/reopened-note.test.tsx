@@ -12,8 +12,12 @@ const notes = vi.hoisted(() => ({
   unlike: vi.fn(),
   changeVisibility: vi.fn(),
   changeStatus: vi.fn(),
+  getDraft: vi.fn(async () => ({ hasUnpublishedChanges: false })),
 }));
-const comments = vi.hoisted(() => ({ like: vi.fn() }));
+const comments = vi.hoisted(() => ({
+  like: vi.fn(),
+  list: vi.fn(async () => ({ comments: [] })),
+}));
 vi.mock('../../../lib/api', () => ({ browserApi: { notes, comments } }));
 
 import type { CommentThread, LikeState } from '../../../lib/api';
