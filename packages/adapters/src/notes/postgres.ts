@@ -16,6 +16,7 @@ import {
   type LinkPreview,
   type Muted,
   type NewRevision,
+  NOT_OUTDATED,
   type Note,
   type NoteAccessDecision,
   type NoteChange,
@@ -616,6 +617,7 @@ export class PostgresNoteRepository implements NoteRepository {
           ...closedSession,
           lastFeedAt: p.lastFeedAt,
           ...(p.access && { visibility: p.access.visibility }),
+          ...(p.clearOutdated && NOT_OUTDATED),
         })
         .where(eq(notes.id, id));
       if (p.access) {

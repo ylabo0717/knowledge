@@ -24,6 +24,9 @@ export interface OutdatedState {
   successorId: string | null;
 }
 
+/** 印のない状態 */
+export const NOT_OUTDATED: OutdatedState = { status: 'normal', successorId: null };
+
 /**
  * 「この情報は古い」の印の変更。省いたものは変えない。
  * 新しいノートだけを変えるときは status を省く。印を外したことを知らない画面から選んでも、印を付け直さないため

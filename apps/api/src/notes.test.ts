@@ -2969,6 +2969,30 @@ describe('指定した人だけのノート（PUT / DELETE /notes/{id}/readers/{
     await json(await request(`/notes/${id}`, carol.token()));
   });
 
+  it('公開し直しても「この情報は古い」の印と新しいノートは残り、clearOutdated を付けて公開したときだけ外れる。止められたら残る', async () => {
+    const { request, patch, publish, putStatus, createPublished, alice } = await withNote();
+    const id = await createPublished(alice, { title: '手順書', markdown: '手順' });
+    const newer = await createPublished(alice, { title: '新しい手順書' });
+    await json(await putStatus(id, alice, 'outdated', newer));
+    const mark = async () => {
+      const { status, successor } = await json(await request(`/notes/${id}`, alice));
+      return [status, successor?.id ?? null];
+    };
+    const target = { visibility: 'public' };
+    await json(await patch(`/notes/${id}`, alice, '0', { markdown: '誤字を直した本文' }));
+    await json(await publish(`/notes/${id}`, alice, '1', { ...target, publishedRevision: 1 }));
+    expect(await mark()).toEqual(['outdated', newer]);
+
+    await json(await patch(`/notes/${id}`, alice, '1', { markdown: 'いまの手順に直した本文' }));
+    const clear = { ...target, clearOutdated: true };
+    expect(
+      (await publish(`/notes/${id}`, alice, '2', { ...clear, publishedRevision: 1 })).status,
+    ).toBe(409);
+    expect(await mark()).toEqual(['outdated', newer]);
+    await json(await publish(`/notes/${id}`, alice, '2', { ...clear, publishedRevision: 2 }));
+    expect(await mark()).toEqual(['normal', null]);
+  });
+
   it('公開は、確かめた読める人がいまと違えば 409。省くと、だれも指定していないと確かめたことにする', async () => {
     const { patch, publish, addReader, alice, id } = await withNote();
     await json(await addReader(id, alice, 'bob'));

@@ -663,6 +663,8 @@ export interface NotePublication {
    * 公開範囲の変更も書く。null なら変えない
    */
   access: NoteAccess | null;
+  /** 公開と一緒に「この情報は古い」の印を外す（新しいノートの選択も忘れる）。印がなければ何も変わらない。変更履歴に残すのは公開だけ */
+  clearOutdated: boolean;
   /** 公開した時刻 */
   at: Date;
   lastFeedAt: Date | null;

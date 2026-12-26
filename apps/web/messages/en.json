@@ -1308,6 +1308,12 @@
     "unsettled": "Couldn't confirm whether your changes were saved (the connection was lost or there was a server problem)"
   },
   "Publish": {
+    "outdated": {
+      "keep": "Keep the “Outdated” notice",
+      "guide": "If you clear this and {closed, select, yes {save the version} other {publish}}, the notice is removed. If you chose a newer note, its link is removed too.",
+      "stays": "This note shows the “Outdated” notice. It stays after you {closed, select, yes {save the version} other {publish}}. Only the owner can remove it.",
+      "agent": "Choose whether to keep or remove the “Outdated” notice on this note"
+    },
     "secrets": {
       "found": "We found text that may contain secrets, such as passwords or access keys. Make sure it's OK for other people to see.",
       "item": "Line {line} ({description}): <code>{excerpt}</code>",
