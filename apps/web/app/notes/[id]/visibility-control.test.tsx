@@ -9,8 +9,6 @@ import { WithMessages } from '../../../i18n/testing';
 const api = vi.hoisted(() => ({
   changeVisibility: vi.fn(),
   getDraft: vi.fn(),
-  addReader: vi.fn(),
-  removeReader: vi.fn(),
   addCoEditor: vi.fn(),
   removeCoEditor: vi.fn(),
 }));
@@ -82,12 +80,81 @@ const alertText = () => document.querySelector('[role=alert]')?.textContent;
 const statusText = () => document.querySelector('[role=status]')?.textContent;
 const lost = new TypeError('Failed to fetch');
 
-it('変えられたら、応答の公開範囲を出す', async () => {
+const button = (name: string) =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent === name);
+const click = (element: Element | undefined | null) =>
+  act(async () =>
+    element?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })),
+  );
+const apply = () => click(button('変更を反映'));
+const applyPublic = async () => {
+  await choosePublic();
+  await apply();
+};
+const PENDING = 'まだ反映していません。';
+
+it('選んだだけでは送らず、「変更を反映」を押すと、見ていた公開範囲と人も付けて送り、応答の公開範囲を出す', async () => {
   api.changeVisibility.mockResolvedValue({ visibility: 'public', readers: [], coEditors: [] });
   await choosePublic();
+  expect(api.changeVisibility).not.toHaveBeenCalled();
+  expect(statusText()).toBe(PENDING);
+  expect(document.body.textContent).toContain('ログインした人は全員読めるようになります');
+  await apply();
+  expect(api.changeVisibility).toHaveBeenCalledExactlyOnceWith({
+    id: 'n-1',
+    visibility: 'public',
+    readers: [],
+    publishedRevision: 1,
+    confirmed: { visibility: 'private', readers: [] },
+  });
   expect(chosen()).toEqual(['公開']);
   expect(statusText()).toBe('公開にしました。ログインした人は全員読めます。');
+  expect(button('変更を反映')).toBeUndefined();
   expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+it('左右のキーで選択肢を通り過ぎても、何も送らず、選んでいた読める人も残る', async () => {
+  await showDraft(restricted(hanako, taro));
+  const arrow = (key: string) =>
+    act(async () =>
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      ),
+    );
+  document.querySelector<HTMLElement>('[role=radio][aria-checked=true]')?.focus();
+  await arrow('ArrowLeft');
+  expect(chosen()).toEqual(['公開']);
+  await arrow('ArrowRight');
+  expect(chosen()).toEqual(['指定した人だけ']);
+  expect(people()).toEqual(['花花子 @hanako', '太太郎 @taro']);
+  // 元に戻ったので、反映するものはない
+  expect(button('変更を反映')).toBeUndefined();
+  expect(statusText()).toBe('');
+  expect(api.changeVisibility).not.toHaveBeenCalled();
+});
+
+it('キャンセルすると、送らずに、いまの公開範囲と読める人に戻り、フォーカスもそこへ戻る', async () => {
+  await showDraft(restricted(hanako));
+  await click(document.querySelector('li button'));
+  await choose('非公開');
+  button('キャンセル')?.focus();
+  await click(button('キャンセル'));
+  expect(chosen()).toEqual(['指定した人だけ']);
+  expect(people()).toEqual(['花花子 @hanako']);
+  expect(label(document.activeElement ?? undefined)).toBe('指定した人だけ');
+  expect(api.changeVisibility).not.toHaveBeenCalled();
+});
+
+it('反映する前に、読めなくなる人と、共同編集者から外れる人の数と名前を出す', async () => {
+  await showDraft({ ...restricted(hanako, taro), coEditors: [taro] });
+  await choose('非公開');
+  expect(document.body.textContent).toContain('読める人から外れる人: 1 人（花子）');
+  expect(document.body.textContent).toContain('共同編集者から外れる人: 1 人（太郎）');
+  expect(document.body.textContent).toContain('あなたと管理者だけが読めるようになります');
+  const described = button('変更を反映')?.getAttribute('aria-describedby') ?? '';
+  expect(document.getElementById(described)?.textContent).toContain('花子');
+  await choosePublic();
+  expect(document.body.textContent).not.toContain('外れる人');
 });
 
 it('まだ公開していなければ、公開先を設定しただけで未公開のままだと知らせ、もう読めるとは書かない', async () => {
@@ -99,6 +166,9 @@ it('まだ公開していなければ、公開先を設定しただけで未公�
     await show({ visibility: 'private', people }, null);
     api.changeVisibility.mockResolvedValue({ visibility, ...people });
     await choose(name);
+    expect(document.body.textContent).toContain('未公開のまま');
+    expect(document.body.textContent).not.toMatch(/読め(ます|る)ようになります/);
+    await click(button('変更を反映'));
     expect(statusText()).toContain('未公開');
     expect(statusText()).not.toMatch(/読め(ます|る)/);
   }
@@ -107,7 +177,7 @@ it('まだ公開していなければ、公開先を設定しただけで未公�
 it('応答だけが届かず、変わっていたら、いまの公開範囲を出す（公開なのに非公開と見せない）', async () => {
   api.changeVisibility.mockRejectedValue(lost);
   api.getDraft.mockResolvedValue({ visibility: 'public', readers: [], coEditors: [] });
-  await choosePublic();
+  await applyPublic();
   expect(api.getDraft).toHaveBeenCalledWith({ id: 'n-1' });
   expect(chosen()).toEqual(['公開']);
   expect(statusText()).toBe('公開にしました。ログインした人は全員読めます。');
@@ -115,50 +185,102 @@ it('応答だけが届かず、変わっていたら、いまの公開範囲を�
   expect(refresh).toHaveBeenCalledTimes(1);
 });
 
-it('届かず、変わっていなければ、前の公開範囲に戻して知らせる', async () => {
-  api.changeVisibility.mockRejectedValue(lost);
-  api.getDraft.mockResolvedValue({ visibility: 'private', readers: [], coEditors: [] });
-  await choosePublic();
-  expect(chosen()).toEqual(['非公開']);
-  expect(alertText()).toBe('公開範囲を変更できませんでした。もう一度試してください。');
-  // ほかの画面で変わっていたときも、「非公開」の印をいまの公開範囲に合わせる
-  expect(refresh).toHaveBeenCalledTimes(1);
-});
-
-it('届かず、読み直しもできなければ、どちらも選ばずに知らせる。選び直せば変えられる', async () => {
+it('届かず、変わっていなければ、選んだものを残して知らせ、もう一度反映できる', async () => {
   api.changeVisibility.mockRejectedValueOnce(lost);
-  api.getDraft.mockRejectedValue(lost);
-  await choosePublic();
-  expect(chosen()).toEqual([]);
-  expect(alertText()).toBe(
-    '公開範囲を変更できたかどうかを確認できませんでした。通信状況を確認して、もう一度選んでください。',
-  );
-  api.changeVisibility.mockResolvedValue({ visibility: 'public', readers: [], coEditors: [] });
-  await choosePublic();
+  api.getDraft.mockResolvedValue({ visibility: 'private', readers: [], coEditors: [] });
+  await applyPublic();
   expect(chosen()).toEqual(['公開']);
+  expect(statusText()).toBe(PENDING);
+  expect(alertText()).toBe('公開範囲を変更できませんでした。もう一度試してください。');
+  api.changeVisibility.mockResolvedValue({ visibility: 'public', readers: [], coEditors: [] });
+  await apply();
+  expect(statusText()).toBe('公開にしました。ログインした人は全員読めます。');
   expect(alertText()).toBeUndefined();
 });
 
-it('変えられたか分からないあとに、もう一度送って届かなければ、読み直せた公開範囲を出す', async () => {
+it('届かず、読み直しもできなければ、いまの公開範囲が分からないので、元に戻したようには見せない', async () => {
   api.changeVisibility.mockRejectedValue(lost);
   api.getDraft.mockRejectedValueOnce(lost);
-  await choosePublic();
-  expect(chosen()).toEqual([]);
+  await applyPublic();
+  expect(alertText()).toBe(
+    '公開範囲を変更できたかどうかを確認できませんでした。通信状況を確認して、もう一度「変更を反映」を押してください。',
+  );
+  expect(button('キャンセル')).toBeUndefined();
+  // 前の公開範囲を選び直しても、いまの公開範囲とは限らないので、反映できるままにする
+  await choose('非公開');
+  expect(button('変更を反映')).toBeDefined();
   api.getDraft.mockResolvedValue({ visibility: 'private', readers: [], coEditors: [] });
-  await choosePublic();
+  await apply();
   expect(chosen()).toEqual(['非公開']);
+  expect(alertText()).toBeUndefined();
+  expect(button('変更を反映')).toBeUndefined();
 });
 
-it('変えられたか分からないあとに、もう一度送って断られたら、どちらも選ばないままわけを出す', async () => {
+it('変えられたか分からないあとに、別の公開範囲を選んで断られたら、自分の変更かもしれないので、ほかの画面のせいにしない', async () => {
   api.changeVisibility.mockRejectedValueOnce(lost);
   api.getDraft.mockRejectedValueOnce(lost);
-  await choosePublic();
+  await applyPublic();
+  await choose('指定した人だけ');
+  const current = { visibility: 'public', readers: [], coEditors: [] };
+  api.changeVisibility.mockRejectedValueOnce(
+    new ORPCError('PUBLISH_TARGET_CHANGED', { defined: true, status: 409, data: { current } }),
+  );
+  await apply();
+  expect(chosen()).toEqual(['公開']);
+  expect(alertText()).toContain('変更を反映していません');
+  expect(alertText()).not.toContain('ほかの画面');
+});
+
+it('変えられたか分からないあとに、もう一度送って断られたら、分からないままわけを出す', async () => {
+  api.changeVisibility.mockRejectedValueOnce(lost);
+  api.getDraft.mockRejectedValueOnce(lost);
+  await applyPublic();
   api.changeVisibility.mockRejectedValueOnce(
     new ORPCError('FORBIDDEN', { defined: true, status: 403 }),
   );
-  await choosePublic();
-  expect(chosen()).toEqual([]);
+  await apply();
+  expect(button('変更を反映')).toBeDefined();
+  expect(button('キャンセル')).toBeUndefined();
   expect(alertText()).toBeTruthy();
+});
+
+it('ほかの画面で公開範囲か人が変わっていて断られたら、選んだものを捨てて、いまの状態を出す', async () => {
+  await showDraft(restricted(hanako));
+  const refused = (current: ReturnType<typeof restricted>) =>
+    new ORPCError('PUBLISH_TARGET_CHANGED', { defined: true, status: 409, data: { current } });
+  api.changeVisibility.mockRejectedValueOnce(refused(restricted(hanako, taro)));
+  await choose('非公開');
+  await apply();
+  expect(chosen()).toEqual(['指定した人だけ']);
+  expect(people()).toEqual(['花花子 @hanako', '太太郎 @taro']);
+  expect(alertText()).toContain('変更を反映していません');
+  expect(refresh).toHaveBeenCalledTimes(1);
+  // 前に送ったものが届いていて、送り直しが断られたなら、反映できている
+  api.changeVisibility.mockRejectedValueOnce(
+    refused({ visibility: 'public', readers: [], coEditors: [] } as never),
+  );
+  await applyPublic();
+  expect(chosen()).toEqual(['公開']);
+  expect(alertText()).toBeUndefined();
+  expect(statusText()).toContain('公開にしました');
+});
+
+it('送っている間に続けて押しても、1 回だけ送り、選び直せない', async () => {
+  let answer = (_: unknown) => {};
+  api.changeVisibility.mockReturnValue(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+  await choosePublic();
+  const pressed = button('変更を反映');
+  await click(pressed);
+  await click(pressed);
+  await choose('指定した人だけ');
+  expect(api.changeVisibility).toHaveBeenCalledOnce();
+  expect(chosen()).toEqual(['公開']);
+  await act(async () => answer({ visibility: 'public', readers: [], coEditors: [] }));
+  expect(statusText()).toContain('公開にしました');
 });
 
 const hanako = { id: 'u2', handle: 'hanako', displayName: '花子', disabled: false };
@@ -188,14 +310,9 @@ async function search(text: string, title?: string) {
   await act(async () => vi.advanceTimersByTimeAsync(1000));
   vi.useRealTimers();
 }
-const click = (element: Element | undefined | null) =>
-  act(async () =>
-    element?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })),
-  );
 
 it('「指定した人だけ」を選ぶと、読める人の一覧と足す欄を出す。ほかの公開範囲では出さない', async () => {
   expect(input()).toBeNull();
-  api.changeVisibility.mockResolvedValue(restricted());
   await choose('指定した人だけ');
   expect(chosen()).toEqual(['指定した人だけ']);
   expect(input()).not.toBeNull();
@@ -207,49 +324,43 @@ it('検索して選ぶと足し、すでに足した人は候補に出さない�
   users.list.mockResolvedValue({ users: [hanako, taro] });
   await search('a');
   expect(options().map((option) => option.textContent)).toEqual(['花花子@hanako']);
-  api.addReader.mockResolvedValue(restricted(hanako, taro));
   await click(options()[0]);
-  expect(api.addReader).toHaveBeenCalledWith({ id: 'n-1', handle: 'hanako', publishedRevision: 1 });
-  expect(people()).toEqual(['花花子 @hanako', '太太郎 @taro']);
+  expect(people()).toEqual(['太太郎 @taro', '花花子 @hanako']);
   expect(input()?.value).toBe('');
+  api.changeVisibility.mockResolvedValue(restricted(hanako, taro));
+  await apply();
+  expect(api.changeVisibility).toHaveBeenCalledExactlyOnceWith({
+    id: 'n-1',
+    visibility: 'restricted',
+    readers: ['taro', 'hanako'],
+    publishedRevision: 1,
+    confirmed: { visibility: 'restricted', readers: ['taro'] },
+  });
+  expect(people()).toEqual(['花花子 @hanako', '太太郎 @taro']);
+  expect(statusText()).toBe('指定した人だけが読めるようにしました。');
 });
 
 it('× で外し、フォーカスを次の人の × へ、だれもいなくなれば足す欄へ移す', async () => {
   await showDraft(restricted(hanako, taro));
   const remove = (name: string) =>
     document.querySelector<HTMLButtonElement>(`button[aria-label="${name}さんを外す"]`);
-  api.removeReader.mockResolvedValueOnce(restricted(taro));
   remove('花子')?.focus();
   await click(remove('花子'));
-  expect(api.removeReader).toHaveBeenCalledWith({ id: 'n-1', handle: 'hanako' });
   expect(people()).toEqual(['太太郎 @taro']);
   expect(document.activeElement).toBe(remove('太郎'));
-  api.removeReader.mockResolvedValueOnce(restricted());
   await click(remove('太郎'));
   expect(document.activeElement).toBe(input());
+  expect(document.body.textContent).toContain('読める人から外れる人: 2 人（花子、太郎）');
 });
 
-it('保存を待つ間に続けて選んだ人と外した人も、取りこぼさずに順に送る', async () => {
-  await showDraft(restricted(taro));
-  users.list.mockResolvedValue({ users: [hanako] });
-  let answer = (_: ReturnType<typeof restricted>) => {};
-  api.removeReader.mockReturnValueOnce(
-    new Promise((resolve) => {
-      answer = resolve;
-    }),
-  );
-  await click(document.querySelector('li button'));
-  // 返る前にもう一度押しても、外すのは 1 回だけ
-  await click(document.querySelector('li button'));
-  await search('花');
-  await click(options()[0]);
-  expect(api.addReader).not.toHaveBeenCalled();
-
-  api.addReader.mockResolvedValue(restricted(hanako));
-  await act(async () => answer(restricted()));
-  expect(api.removeReader).toHaveBeenCalledOnce();
-  expect(api.addReader).toHaveBeenCalledWith({ id: 'n-1', handle: 'hanako', publishedRevision: 1 });
-  expect(people()).toEqual(['花花子 @hanako']);
+it('描き直す前に続けて外しても、どちらも外れる', async () => {
+  await showDraft(restricted(hanako, taro));
+  const [first, second] = document.querySelectorAll<HTMLButtonElement>('li button');
+  await act(async () => {
+    first?.click();
+    second?.click();
+  });
+  expect(people()).toEqual([]);
 });
 
 it('一致する人が多くて、選んでいない人が候補に入りきらなければ、全員を選んだとは言わない', async () => {
@@ -265,58 +376,6 @@ it('一致する人が多くて、選んでいない人が候補に入りきら�
   await search('花');
   expect(document.body.textContent).toContain('検索する文字を増やしてください');
   expect(document.body.textContent).not.toContain('すでに全員指定しています');
-});
-
-it('外した応答だけが届かなければ、いまの下書きを読み直して、読めなくなったかどうかを見せる', async () => {
-  await showDraft(restricted(hanako));
-  api.removeReader.mockRejectedValue(lost);
-  api.getDraft.mockResolvedValueOnce(restricted());
-  const remove = () => click(document.querySelector('li button'));
-  await remove();
-  expect(people()).toEqual([]);
-  expect(alertText()).toBeUndefined();
-
-  await showDraft(restricted(hanako, taro));
-  api.getDraft.mockRejectedValueOnce(lost);
-  await remove();
-  // 外せたと分からないあいだは、まだ読めるものとして見せる
-  expect(people()).toEqual(['花花子 @hanako', '太太郎 @taro']);
-  expect(alertText()).toContain('読める人を変更できたかどうかを確認できませんでした');
-  expect(chosen()).toEqual(['指定した人だけ']);
-});
-
-it('足す間に、ほかの画面で公開範囲が変わっていたら、足さずにいまの公開範囲を出す', async () => {
-  await showDraft(restricted());
-  users.list.mockResolvedValue({ users: [hanako] });
-  await search('a');
-  api.addReader.mockRejectedValue(
-    new ORPCError('PUBLISH_TARGET_CHANGED', {
-      defined: true,
-      status: 409,
-      data: { current: { visibility: 'public', readers: [], coEditors: [] } },
-    }),
-  );
-  await click(options()[0]);
-  expect(chosen()).toEqual(['公開']);
-  expect(input()).toBeNull();
-  expect(alertText()).toContain('読める人は変更していません');
-  expect(alertText()).not.toContain('公開範囲は変更していません');
-});
-
-it('外す前に、ほかの画面で公開に変わっていたら、成功が返っても外せたように見せず、いまの公開範囲を知らせる', async () => {
-  const now = { visibility: 'public', readers: [], coEditors: [] };
-  const remove = async () => {
-    await showDraft(restricted(hanako));
-    await click(document.querySelector('li button'));
-    expect(chosen()).toEqual(['公開']);
-    expect(alertText()).toContain('読める人は変更していません');
-  };
-  api.removeReader.mockResolvedValueOnce(now);
-  await remove();
-  // 応答だけが届かず、読み直して分かったときも同じ
-  api.removeReader.mockRejectedValueOnce(lost);
-  api.getDraft.mockResolvedValueOnce(now);
-  await remove();
 });
 
 const open = (...coEditors: (typeof hanako)[]) => ({
@@ -346,21 +405,41 @@ it('共同編集者を検索して足し、× で外す。畳んだままでも�
   expect(summary()).toBe('共同編集者: なし');
 });
 
+it('非公開のノートで公開範囲を選んだだけなら、反映するまで共同編集者の欄を出さない', async () => {
+  await choosePublic();
+  expect(button('変更を反映')).toBeDefined();
+  expect(picker('共同編集者')).toBeNull();
+  api.changeVisibility.mockResolvedValue(open());
+  await apply();
+  expect(picker('共同編集者')).not.toBeNull();
+});
+
 it('非公開では共同編集者の欄を出さない。非公開に変えて公開に戻すと、一覧は空になる', async () => {
   await showDraft(open(hanako));
   api.changeVisibility.mockResolvedValue({ visibility: 'private', readers: [], coEditors: [] });
   await choose('非公開');
   expect(picker('共同編集者')).toBeNull();
+  await apply();
+  // 共同編集者が外れるときだけ、確かめた一覧も照合させる（外れない変更を、足し引きの食い違いで断らせない）
+  expect(api.changeVisibility.mock.lastCall?.[0].confirmed).toMatchObject({
+    coEditors: ['hanako'],
+  });
+  expect(picker('共同編集者')).toBeNull();
   api.changeVisibility.mockResolvedValue(open());
-  await choosePublic();
+  await applyPublic();
   expect(summary()).toBe('共同編集者: なし');
 });
 
-it('公開範囲を変える応答を待つ間も、残る共同編集者を消して見せない', async () => {
-  await showDraft(open(hanako));
-  api.changeVisibility.mockReturnValue(new Promise(() => {}));
+it('公開範囲を選んでいる途中に共同編集者を足しても、選んだものは残る', async () => {
+  await showDraft(open());
   await choose('指定した人だけ');
+  users.list.mockResolvedValue({ users: [hanako] });
+  await search('花', '共同編集者');
+  api.addCoEditor.mockResolvedValue(open(hanako));
+  await click(options()[0]);
   expect(people('共同編集者')).toEqual(['花花子 @hanako']);
+  expect(chosen()).toEqual(['指定した人だけ']);
+  expect(button('変更を反映')).toBeDefined();
 });
 
 it('足した応答だけが届かなければ、いまの下書きを読み直して、足せたかどうかを見せる', async () => {
@@ -400,40 +479,35 @@ it('足す間に、ほかの画面で非公開に変わっていたら、足さ�
 });
 
 it('選んだ人を読み込めなかったら、だれもいないように見せない', async () => {
-  for (const visibility of ['restricted', 'public'] as const) {
+  for (const visibility of ['restricted', 'public', 'private'] as const) {
     await show({ visibility, people: null });
     expect(alertText()).toContain('読める人と共同編集者を読み込めませんでした');
     expect(document.body.textContent).not.toContain('まだ誰も');
     expect(summary()).toBeUndefined();
+    // 反映すると外れる人を確かめられないので、公開範囲も選ばせない
+    await choose(visibility === 'public' ? '非公開' : '公開');
+    expect(button('変更を反映')).toBeUndefined();
   }
 });
 
-it('読める人と共同編集者を続けて変えても、1 つずつ順に送り、どれも取りこぼさない', async () => {
-  const shown = (readers: (typeof hanako)[], coEditors: (typeof hanako)[]) => ({
-    visibility: 'restricted' as const,
-    readers,
-    coEditors,
-  });
-  await showDraft(shown([hanako, taro], [hanako]));
-  const answers: ((draft: ReturnType<typeof shown>) => void)[] = [];
-  const pending = () => new Promise((resolve) => answers.push(resolve));
-  api.removeReader.mockImplementation(pending);
-  api.removeCoEditor.mockImplementation(pending);
-  const answer = (draft: ReturnType<typeof shown>) => act(async () => answers.shift()?.(draft));
-  const remove = (title: string, nth: number) =>
-    click(picker(title)?.querySelectorAll('li button')[nth]);
+it('共同編集者を続けて外しても、1 人ずつ順に送り、取りこぼさない。返るまで公開範囲も反映しない', async () => {
+  await showDraft(open(hanako, taro));
+  const answers: ((draft: ReturnType<typeof open>) => void)[] = [];
+  api.removeCoEditor.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+  const answer = (draft: ReturnType<typeof open>) => act(async () => answers.shift()?.(draft));
+  const remove = (nth: number) => click(picker('共同編集者')?.querySelectorAll('li button')[nth]);
 
-  await remove('読める人', 0);
-  await remove('読める人', 1);
-  await remove('共同編集者', 0);
+  await choose('指定した人だけ');
+  await remove(0);
+  await remove(1);
+  // 返る前にもう一度押しても、外すのは 1 回だけ
+  await remove(0);
+  await apply();
   expect(answers).toHaveLength(1);
-  await answer(shown([taro], [hanako]));
-  expect(answers).toHaveLength(1);
-  await answer(shown([], [hanako]));
-  expect(answers).toHaveLength(1);
-  await answer(shown([], []));
+  expect(api.changeVisibility).not.toHaveBeenCalled();
+  await answer(open(taro));
+  await answer(open());
   expect(answers).toHaveLength(0);
-  expect(api.removeReader).toHaveBeenCalledTimes(2);
-  expect(api.removeCoEditor).toHaveBeenCalledTimes(1);
-  expect([people(), people('共同編集者')]).toEqual([[], []]);
+  expect(api.removeCoEditor).toHaveBeenCalledTimes(2);
+  expect(people('共同編集者')).toEqual([]);
 });

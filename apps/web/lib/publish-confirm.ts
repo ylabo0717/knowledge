@@ -2,6 +2,7 @@ import { decodedFilename, LINK_PREVIEW_MAX, linkedNoteId } from '@knowledge/cont
 import type { Words } from '../i18n/words';
 import type { LinkPreview } from './api';
 import { type AutosaveState, type Draft, type PublishTarget, publicationLabel } from './autosave';
+import { hasCoEditors } from './co-editing';
 import { draftDiff } from './draft-diff';
 import { closedOf } from './note-display';
 
@@ -39,12 +40,8 @@ export interface PublishPlan {
 }
 
 /** 公開先（確かめる公開範囲と、公開中の版）から、操作名と確認の中身を引く。文言は Publish に、状態ごとに置く */
-export function publishPlan(
-  { visibility, publishedRevision, readers }: PublishTarget,
-  t: Words<'Publish'>,
-  /** 共同編集者がいるか */
-  shared = false,
-): PublishPlan {
+export function publishPlan(target: PublishTarget, t: Words<'Publish'>): PublishPlan {
+  const { visibility, publishedRevision, readers } = target;
   const first = publishedRevision === null;
   const review = first ? 'settings' : 'changes';
   const privately = first ? 'firstPrivate' : 'privateRevision';
@@ -58,7 +55,10 @@ export function publishPlan(
     open: t(`openAction.${review}`),
     title: t(`dialogTitle.${review}`),
     review,
-    readers: t(`readers.${audience}`, { count: readers.length, shared: shared ? 'yes' : 'no' }),
+    readers: t(`readers.${audience}`, {
+      count: readers.length,
+      shared: hasCoEditors(target) ? 'yes' : 'no',
+    }),
     confirm: t(`confirm.${audience}`),
     agentConfirm: t(`agentConfirm.${visibility}`),
     done: (revision) => t(`done.${done[visibility]}`, { revision }),

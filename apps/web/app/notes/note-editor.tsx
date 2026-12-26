@@ -35,6 +35,7 @@ import {
   useApiErrorMessage,
   useApiErrorText,
 } from '../../lib/api-error-message';
+import { handlesOf } from '../../lib/audience';
 import {
   type AutosaveEvent,
   type AutosaveState,
@@ -100,28 +101,6 @@ async function send(
   errorText: ApiErrorText,
 ): Promise<AutosaveEvent> {
   const options = { context: { keepalive, writer } };
-  if (request.kind === 'visibility' || request.kind === 'reader') {
-    const { id, publishedRevision } = request;
-    const { changeVisibility, addReader, removeReader } = browserApi.notes;
-    const result = await safe(
-      request.kind === 'visibility'
-        ? changeVisibility({ id, visibility: request.visibility, publishedRevision }, options)
-        : request.reads
-          ? addReader({ id, handle: request.handle, publishedRevision }, options)
-          : removeReader({ id, handle: request.handle }, options),
-    );
-    if (result.error === null) return { type: 'visibilityChanged', current: result.data };
-    if (isDefinedError(result.error) && result.error.code === 'PUBLISH_TARGET_CHANGED') {
-      return { type: 'targetChanged', current: result.error.data.current };
-    }
-    return {
-      type: 'visibilityFailed',
-      message: apiErrorMessage(errorText)(
-        result.error,
-        t(request.kind === 'reader' ? 'readerFailed' : 'visibilityFailed'),
-      ),
-    };
-  }
   if (request.kind === 'create' || request.kind === 'fork') {
     // 作るノートごとの Idempotency-Key を付けるので、結果を受け取れずに送り直してもノートは 1 つ
     const result = await safe(
@@ -166,13 +145,21 @@ async function send(
     );
     return updatedEvent(result, t, errorText);
   }
+  const { target, audience } = request;
   const result = await safe(
     browserApi.notes.publish(
       {
         ...versioned,
         body: {
-          ...request.target,
-          readers: request.target.readers.map(({ handle }) => handle),
+          visibility: target.visibility,
+          publishedRevision: target.publishedRevision,
+          readers: handlesOf(target.readers),
+          // 確認で外れる人の名前を見せたので、ほかの画面で変わった共同編集者を、見ないまま外さない
+          coEditors: audience?.visibility === 'private' ? handlesOf(target.coEditors) : undefined,
+          audience: audience && {
+            visibility: audience.visibility,
+            readers: handlesOf(audience.readers),
+          },
           confirmSecrets: request.confirmSecrets,
         },
       },
@@ -504,7 +491,10 @@ function Editor({
 
   const label = statusLabel(state);
   const publication = publicationLabel(state);
-  const closed = closedOf(state.target.visibility);
+  // 公開を送っている間は、一緒に反映する公開範囲で書く
+  const closed = closedOf(
+    (state.status.kind === 'publishing' ? state.status.audience : state.target).visibility,
+  );
   const created = createdNote(state);
   const readPath = created && `/notes/${created.id}`;
 
@@ -646,7 +636,7 @@ function Editor({
             <div className={`${actions} mt-2`}>
               <Button onClick={() => fire({ type: 'checkPublication' })}>
                 <RefreshIcon />
-                {tp('check', closed)}
+                {tp('check', closedOf(state.publishTrouble.audience.visibility))}
               </Button>
             </div>
           )}

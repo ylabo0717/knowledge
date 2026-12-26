@@ -19,7 +19,7 @@ describe('版の設計: 「公開する」の公開先', () => {
   const broken: [keyof PublishTargetRules, string][] = [
     ['publishChecksVersion', 'NoUnseenPublish'],
     ['publishChecksTarget', 'NoUnconfirmedTarget'],
-    ['visibilityChoiceChecksTarget', 'NoUnconfirmedTarget'],
+    ['visibilityChangeChecksTarget', 'NoUnconfirmedTarget'],
   ];
   it.each(broken)('%s を守らないと %s が破れる', (rule, property) => {
     const result = explore(publishTargetSpec({ ...correctPublishTargetRules, [rule]: false }));

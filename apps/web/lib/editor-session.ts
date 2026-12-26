@@ -1,5 +1,6 @@
 import { Transaction } from '@codemirror/state';
 import { textChanges } from './agent-tools';
+import { peopleKey } from './audience';
 import {
   type AutosaveEvent,
   type AutosaveState,
@@ -7,7 +8,6 @@ import {
   createdNote,
   keptAfter,
   logoutStep,
-  readersKey,
   type SaveRequest,
   transition,
   type WaitingAttachments,
@@ -85,7 +85,7 @@ whenSignedInKnown(tellLeft);
 const writtenAs = (state: AutosaveState) => {
   const { target } = state;
   const note = createdNote(state);
-  return note && `${listedAs({ version: note.version, ...target })}:${readersKey(target.readers)}`;
+  return note && `${listedAs({ version: note.version, ...target })}:${peopleKey(target.readers)}`;
 };
 
 /** writer が書いた、id のノート（まだ作っていなければ null）の、保存できていない入力か、本文に入るのを待っている添付か、描きかけの図などが残っている原稿 */

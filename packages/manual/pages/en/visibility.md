@@ -18,11 +18,12 @@ The people you chose are notified.
 
 Open your own note to change who can read it.
 
-![Your own note, with a number on the visibility choices](/manual/en/visibility-change.png)
+![Your own note, with numbers on the visibility choices and Apply changes](/manual/en/visibility-change.png)
 
-1. Choose **Public**, **Specific people**, or **Private**. The change takes effect right away.
+1. Choose **Public**, **Specific people**, or **Private**. Nothing changes yet. If anyone will no longer be able to read the note or co-edit it, their names are shown.
+2. Select **Apply changes**. To keep things as they are, select **Cancel**.
 
-If you switch to another choice, the list of people is cleared. If you choose specific people again, you need to add them again.
+If you apply another choice, the list of people is cleared. If you choose specific people again, you need to add them again.
 
 ## If something goes wrong
 

@@ -69,7 +69,7 @@ const published = (revision: number, over: Partial<NoteDraft> = {}): AutosaveEve
 describe('ノートの状態ごとの操作名と確認の中身（publishPlan）', () => {
   it('まだ公開していなければ「公開設定へ」で開き、公開先と内容と見た目を確かめる。公開範囲で確定の名前を分ける', () => {
     const toAll = publishPlan(
-      { visibility: 'public', publishedRevision: null, readers: [] },
+      { visibility: 'public', publishedRevision: null, readers: [], coEditors: [] },
       wordsIn('Publish'),
     );
     expect(toAll).toMatchObject({
@@ -78,7 +78,7 @@ describe('ノートの状態ごとの操作名と確認の中身（publishPlan�
       confirm: '全員に公開',
     });
     const privately = publishPlan(
-      { visibility: 'private', publishedRevision: null, readers: [] },
+      { visibility: 'private', publishedRevision: null, readers: [], coEditors: [] },
       wordsIn('Publish'),
     );
     expect(privately).toMatchObject({
@@ -90,14 +90,20 @@ describe('ノートの状態ごとの操作名と確認の中身（publishPlan�
 
   it('公開したあとは「変更を確認」で開き、公開中の版との差を確かめる', () => {
     expect(
-      publishPlan({ visibility: 'public', publishedRevision: 2, readers: [] }, wordsIn('Publish')),
+      publishPlan(
+        { visibility: 'public', publishedRevision: 2, readers: [], coEditors: [] },
+        wordsIn('Publish'),
+      ),
     ).toMatchObject({
       open: '変更を確認',
       review: 'changes',
       confirm: '全員に公開',
     });
     expect(
-      publishPlan({ visibility: 'private', publishedRevision: 2, readers: [] }, wordsIn('Publish')),
+      publishPlan(
+        { visibility: 'private', publishedRevision: 2, readers: [], coEditors: [] },
+        wordsIn('Publish'),
+      ),
     ).toMatchObject({
       open: '変更を確認',
       review: 'changes',
@@ -108,7 +114,7 @@ describe('ノートの状態ごとの操作名と確認の中身（publishPlan�
   it('非公開の版は、管理者が読めることと、本人だけの下書きとの違いを書く', () => {
     for (const publishedRevision of [null, 2]) {
       const { readers } = publishPlan(
-        { visibility: 'private', publishedRevision, readers: [] },
+        { visibility: 'private', publishedRevision, readers: [], coEditors: [] },
         wordsIn('Publish'),
       );
       expect(readers).toContain('管理者');
@@ -116,7 +122,7 @@ describe('ノートの状態ごとの操作名と確認の中身（publishPlan�
     }
     expect(
       publishPlan(
-        { visibility: 'public', publishedRevision: null, readers: [] },
+        { visibility: 'public', publishedRevision: null, readers: [], coEditors: [] },
         wordsIn('Publish'),
       ).readers,
     ).toContain('全員');
@@ -125,29 +131,34 @@ describe('ノートの状態ごとの操作名と確認の中身（publishPlan�
   it('非公開の版は、全員に共有できるように案内しない（共有のリンクを出さない）', () => {
     expect(
       publishPlan(
-        { visibility: 'public', publishedRevision: null, readers: [] },
+        { visibility: 'public', publishedRevision: null, readers: [], coEditors: [] },
         wordsIn('Publish'),
       ).share,
     ).toBe(true);
     expect(
-      publishPlan({ visibility: 'public', publishedRevision: 2, readers: [] }, wordsIn('Publish'))
-        .share,
+      publishPlan(
+        { visibility: 'public', publishedRevision: 2, readers: [], coEditors: [] },
+        wordsIn('Publish'),
+      ).share,
     ).toBe(true);
     expect(
       publishPlan(
-        { visibility: 'private', publishedRevision: null, readers: [] },
+        { visibility: 'private', publishedRevision: null, readers: [], coEditors: [] },
         wordsIn('Publish'),
       ).share,
     ).toBe(false);
     expect(
-      publishPlan({ visibility: 'private', publishedRevision: 2, readers: [] }, wordsIn('Publish'))
-        .share,
+      publishPlan(
+        { visibility: 'private', publishedRevision: 2, readers: [], coEditors: [] },
+        wordsIn('Publish'),
+      ).share,
     ).toBe(false);
   });
 
   it('前に公開したバージョンと比べるフィードの案内は、ほかの人に公開し直したときだけ出す', () => {
     const feedGuide = (visibility: PublishTarget['visibility'], publishedRevision: number | null) =>
-      publishPlan({ visibility, publishedRevision, readers: [] }, wordsIn('Publish')).feedGuide;
+      publishPlan({ visibility, publishedRevision, readers: [], coEditors: [] }, wordsIn('Publish'))
+        .feedGuide;
     expect(feedGuide('public', null)).toBe(false);
     expect(feedGuide('restricted', null)).toBe(false);
     expect(feedGuide('public', 2)).toBe(true);
@@ -157,17 +168,20 @@ describe('ノートの状態ごとの操作名と確認の中身（publishPlan�
 
   it('反映できたときの文に、初めての公開のほかは版の番号を出し、フィードへの掲載は約束しない', () => {
     const cases = [
-      [{ visibility: 'public', publishedRevision: null, readers: [] }, '全員に公開しました'],
       [
-        { visibility: 'private', publishedRevision: null, readers: [] },
+        { visibility: 'public', publishedRevision: null, readers: [], coEditors: [] },
+        '全員に公開しました',
+      ],
+      [
+        { visibility: 'private', publishedRevision: null, readers: [], coEditors: [] },
         'バージョン 1 を非公開で確定しました',
       ],
       [
-        { visibility: 'public', publishedRevision: 2, readers: [] },
+        { visibility: 'public', publishedRevision: 2, readers: [], coEditors: [] },
         'バージョン 1 を全員に公開しました',
       ],
       [
-        { visibility: 'private', publishedRevision: 2, readers: [] },
+        { visibility: 'private', publishedRevision: 2, readers: [], coEditors: [] },
         'バージョン 1 を非公開のまま確定しました',
       ],
     ] satisfies [PublishTarget, string][];
@@ -186,7 +200,10 @@ describe('ノートの状態ごとの操作名と確認の中身（publishPlan�
       disabled: false,
     }));
     const plan = (publishedRevision: number | null, readers: PublishTarget['readers']) =>
-      publishPlan({ visibility: 'restricted', publishedRevision, readers }, wordsIn('Publish'));
+      publishPlan(
+        { visibility: 'restricted', publishedRevision, readers, coEditors: [] },
+        wordsIn('Publish'),
+      );
     expect(plan(null, people)).toMatchObject({
       readers: '読めるのは、あなたと、指定した 2 人と、管理者だけです。',
       confirm: '指定した人だけに公開',
@@ -200,11 +217,16 @@ describe('ノートの状態ごとの操作名と確認の中身（publishPlan�
 
   it('共同編集者がいれば、読める人に「あなた」ではなく持ち主と共同編集者を挙げる', () => {
     const reader = { id: 'a', handle: 'a', displayName: 'a', disabled: false };
+    const coEditor = { id: 'b', handle: 'b', displayName: 'b', disabled: false };
     const readers = (locale: 'ja' | 'en', people: PublishTarget['readers']) =>
       publishPlan(
-        { visibility: 'restricted', publishedRevision: null, readers: people },
+        {
+          visibility: 'restricted',
+          publishedRevision: null,
+          readers: people,
+          coEditors: [coEditor],
+        },
         wordsIn('Publish', locale),
-        true,
       ).readers;
     expect(readers('ja', [reader])).toBe(
       '読めるのは、このノートの持ち主と共同編集者、指定した 1 人、管理者だけです。',
@@ -219,12 +241,14 @@ describe('ノートの状態ごとの操作名と確認の中身（publishPlan�
 
   it('AI エージェントが確定を押すときに人に見せる文は、だれに見せるかを含む', () => {
     expect(
-      publishPlan({ visibility: 'public', publishedRevision: 2, readers: [] }, wordsIn('Publish'))
-        .agentConfirm,
+      publishPlan(
+        { visibility: 'public', publishedRevision: 2, readers: [], coEditors: [] },
+        wordsIn('Publish'),
+      ).agentConfirm,
     ).toContain('全員');
     expect(
       publishPlan(
-        { visibility: 'private', publishedRevision: null, readers: [] },
+        { visibility: 'private', publishedRevision: null, readers: [], coEditors: [] },
         wordsIn('Publish'),
       ).agentConfirm,
     ).toContain('管理者');

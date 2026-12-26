@@ -49,8 +49,8 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     why: 'プレビューは保存しない',
   },
   'app/notes/note-editor.tsx': {
-    writes: ['notes', 'notes.create', 'notes.publish', 'notes.takeOver', 'notes.update'],
-    why: '下書きは人に見えない。公開は publish-dialog、公開範囲と読める人は公開範囲の欄、引き継ぎは being-edited が確かめる',
+    writes: ['notes.create', 'notes.publish', 'notes.takeOver', 'notes.update'],
+    why: '下書きは人に見えない。公開（公開範囲と読める人も一緒に変える）は publish-dialog、引き継ぎは being-edited が確かめる',
   },
   'app/notification-bell.tsx': {
     writes: ['notifications.read', 'notifications.seen'],
