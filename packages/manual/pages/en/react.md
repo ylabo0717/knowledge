@@ -34,13 +34,13 @@ Your browser asks before reloading the page when you have an unsent comment or r
 
 ## Add a comment to your note
 
-If you own a published note, you can add a comment or reply to the text.
+You can add a comment or reply to a note you own, including a note you saved privately.
 
 1. Open the editor and select **Append from comments**.
-2. Review the comment and select **Add to end of note**. Its Markdown appears at the end of your draft.
-3. Keep the parts you need, select **Review changes**, and publish the note.
+2. Review the comment and select **Add to end of note**. Its Markdown appears at the end of your draft. If the comment has attachments, copy just the text you need instead.
+3. Keep the parts you need, select **Review changes**, and publish the note or save it privately.
 
-Anyone who can read the note can now search for the words you added. Editing or deleting the original comment leaves the note unchanged.
+You can now find the note by searching for the words you added. Only the owner can find a private note in search. Editing or deleting the original comment leaves the note unchanged.
 
 ## If something goes wrong
 

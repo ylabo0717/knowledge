@@ -107,3 +107,20 @@ it('確認中に閉じれば、あとから応答が届いても追記しない'
   await act(async () => finish());
   expect(view.state.doc.toString()).toBe('元の本文');
 });
+
+it('添付を含むコメントは追加できず、添付のない返信だけを選べる', async () => {
+  list.mockResolvedValue({
+    comments: [
+      {
+        ...reply,
+        id: 'image',
+        body: '![図](/files/12345678-1234-1234-1234-123456789abc/chart.png)',
+        replies: [reply],
+      },
+    ],
+  });
+  await press('コメントから追記');
+  expect(dialog()?.textContent).toContain('添付ファイルを含むコメントは追加できません。');
+  await press('本文の末尾に追加');
+  expect(view.state.doc.toString()).toBe(`元の本文\n\n${reply.body}`);
+});

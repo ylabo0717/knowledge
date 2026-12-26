@@ -16,6 +16,7 @@ import { CommentIcon } from '../../components/ui/icons';
 import { browserApi, type NoteComment } from '../../lib/api';
 import type { EditorBody } from '../../lib/editor-body';
 import { commentAiLabel } from '../../lib/note-display';
+import { attachmentsIn } from '../../lib/publish-confirm';
 import { useNoteWords } from '../../lib/use-note-words';
 import { actions, hint } from '../styles';
 
@@ -119,16 +120,20 @@ export function AppendComment({
                     {commentAiLabel(comment, t)}
                   </p>
                   <p className="whitespace-pre-wrap">{comment.body}</p>
-                  <Button
-                    size="small"
-                    disabled={list.checking}
-                    onClick={() => {
-                      setList({ ...list, checking: true });
-                      void read(comment);
-                    }}
-                  >
-                    {t('appendBody')}
-                  </Button>
+                  {attachmentsIn(comment.body).length > 0 ? (
+                    <p className={hint}>{t('appendAttachment')}</p>
+                  ) : (
+                    <Button
+                      size="small"
+                      disabled={list.checking}
+                      onClick={() => {
+                        setList({ ...list, checking: true });
+                        void read(comment);
+                      }}
+                    >
+                      {t('appendBody')}
+                    </Button>
+                  )}
                 </div>
               ))}
             </>
