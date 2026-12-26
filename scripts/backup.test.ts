@@ -147,6 +147,7 @@ describe('restore.sh', () => {
     expect(restore()).toBe(0);
     expect(calls()).toContain('-d knowledge -c select current_database()');
     // 偽物の psql は、比べる DB の名前として fake を返す
+    expect(calls()).toContain("set restore.previous = 'fake'");
     expect(calls().indexOf("set restore.previous = 'fake'")).toBeLessThan(calls().indexOf(SWAP));
 
     expect(restore(['knowledge_before_20270101_000000'])).toBe(0);
