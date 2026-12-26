@@ -75,7 +75,8 @@ export function useWideningCheck(id: string, active: boolean) {
       const now = await read(id);
       const same =
         now.kind === 'loaded' && now.comments === found.comments && now.changed === found.changed;
-      setFound({ ...now, refused: !same });
+      // 読み直す間に公開範囲が変わって、確かめるものがなくなっていたら（上の effect が loading に戻す）、残さない
+      setFound((shown) => (shown === found ? { ...now, refused: !same } : shown));
       if (!same) refresh();
       return same;
     },

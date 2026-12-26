@@ -542,6 +542,8 @@ it('広げる前に、見えるようになる版・確定していない変更�
   expect(text).toContain('バージョン 1 の内容です');
   expect(text).toContain('確定していない変更は反映しても見えません。');
   expect(text).toContain('コメント 4 件も見えるようになります。');
+  // 件数と中身がずれないよう、ページのコメントの一覧も読み直す
+  expect(refresh).toHaveBeenCalledTimes(1);
   expect(linkTo('バージョン 1')).toBe('/notes/n-1/revisions/1?view=full');
   expect(linkTo('編集画面')).toBe('/notes/n-1/edit');
   await click(button('キャンセル'));
@@ -559,6 +561,7 @@ it('「指定した人だけ」から公開に広げるときは、未公開の�
   await choosePublic();
   expect(document.body.textContent).not.toContain('反映しても見えません');
   expect(document.body.textContent).toContain('コメントはありません。');
+  expect(refresh).not.toHaveBeenCalled();
 });
 
 it('コメントと下書きを確かめ終えるまでは反映できない。確かめられなければ、そう知らせたうえで反映でき、もう一度確かめられる', async () => {
@@ -697,4 +700,67 @@ it('変えられたか分からないあとの読み直しで止めても、分�
   expect(document.body.textContent).toContain('コメントか下書きが変わったため');
   expect(document.body.textContent).toContain('変更できたかどうかを確認できませんでした');
   expect(button('キャンセル')).toBeUndefined();
+});
+
+/** 同じ画面のまま、サーバーから新しい値が届く（router.refresh）。show と違って作り直さない */
+const arrive = (visibility: Initial['visibility']) =>
+  act(async () =>
+    root.render(
+      <WithMessages>
+        <VisibilityControl
+          id="n-1"
+          initial={{ visibility, people: { readers: [], coEditors: [] } }}
+          publishedRevision={1}
+        />
+      </WithMessages>,
+    ),
+  );
+
+it('選んでいる間に、ほかの画面で変わった公開範囲が届いたら、選んだものを捨てたわけを出す', async () => {
+  await choosePublic();
+  await arrive('restricted');
+  expect(chosen()).toEqual(['指定した人だけ']);
+  expect(button('変更を反映')).toBeUndefined();
+  expect(alertText()).toContain('ほかの画面で公開範囲');
+});
+
+it('変えられたか分からないあとに、いまの公開範囲が届いたら、変わっていたかを知らせる', async () => {
+  const lose = () =>
+    api.changeVisibility.mockImplementationOnce(async () => {
+      api.getDraft.mockRejectedValueOnce(lost);
+      throw lost;
+    });
+  lose();
+  await applyPublic();
+  await arrive('public');
+  expect(statusText()).toBe('公開にしました。ログインした人は全員読めます。');
+  expect(alertText()).toBeUndefined();
+
+  lose();
+  await choose('非公開');
+  await apply();
+  await arrive('restricted');
+  expect(chosen()).toEqual(['指定した人だけ']);
+  expect(alertText()).toContain('変更を反映していません');
+  // 変えたのはこの画面かもしれない
+  expect(alertText()).not.toContain('ほかの画面');
+});
+
+it('反映する直前の読み直しの間に公開範囲も変わっていたら、次に広げるときに前の結果を見せない', async () => {
+  await choosePublic();
+  let finish = (_: unknown) => {};
+  comments.list.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await apply();
+  await arrive('public');
+  await act(async () => finish({ comments: threads }));
+  expect(api.changeVisibility).not.toHaveBeenCalled();
+  await arrive('private');
+  comments.list.mockReturnValueOnce(new Promise(() => {}));
+  await choosePublic();
+  expect(document.body.textContent).toContain('コメントと下書きを確認中…');
+  expect(document.body.textContent).not.toContain('コメント 4 件');
 });

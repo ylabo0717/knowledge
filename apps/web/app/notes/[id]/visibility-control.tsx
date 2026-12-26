@@ -82,9 +82,22 @@ export function VisibilityControl({
   // まだ公開していなければ、変わるのは次に公開するときの公開先だけ。もう読める・読めるようになるとは書かない
   const unpublished = publishedRevision === null;
 
+  // 前に送ったものが届いたか分からないなら、変えたのはこの画面かもしれない
+  const conflictMessage = () => t(status.kind === 'unknown' ? 'conflictAfterUnknown' : 'conflict');
+
   const applied: Applied = { visibility, readers: [], coEditors: [], ...people };
-  // 公開範囲が変わったら（反映できた、ほかの画面で変わった）、前の公開範囲を見て選んだものは捨てる
-  if (choice !== null && !sameAudience(choice.from, applied)) setChoice(null);
+  // 公開範囲が変わったら（反映できた、ほかの画面で変わった）、前の公開範囲を見て選んだものは捨てる。送っている間は、結果が決まるまで待つ。
+  // 選んでいる間に届いた読み直し（WideningCheck）で変わったときは、選んだものが黙って消えないように、わけを出す
+  if (choice !== null && status.kind !== 'sending' && !sameAudience(choice.from, applied)) {
+    setChoice(null);
+    if (status.kind === 'idle' || status.kind === 'unknown') {
+      setStatus(
+        sameAudience(settledAudience(choice.to), applied)
+          ? { kind: 'saved' }
+          : { kind: 'failed', message: conflictMessage() },
+      );
+    }
+  }
   const chosen = choice?.to ?? applied;
   const next = settledAudience(chosen);
   const busy = status.kind === 'sending';
@@ -197,8 +210,7 @@ export function VisibilityControl({
     void send(request, {
       reached: (now) => sameAudience(now, next),
       onReached: { kind: 'saved' },
-      // 前に送ったものが届いたか分からないなら、変えたのはこの画面かもしれない
-      conflict: t(status.kind === 'unknown' ? 'conflictAfterUnknown' : 'conflict'),
+      conflict: conflictMessage(),
       failed: t('failed'),
       canRetry: (now) => sameAudience(now, applied),
       unknown: { kind: 'unknown', message: t('unknown') },
