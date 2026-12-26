@@ -3,6 +3,9 @@
 # ~/postgres-image.tar があれば PostgreSQL のイメージをそこから読み、なければビルドして保存する
 set -euo pipefail
 
+# 取るのに失敗しても、下の up が取り直す
+docker compose pull --quiet versitygw mailpit &
+
 # knowledge-dev-postgres は、docker compose が postgres サービスに付ける名前（プロジェクト名-サービス名）。
 # 起動は --no-build なので、名前が食い違えば、ビルドし直さずに失敗する
 if [[ -f ~/postgres-image.tar ]]; then
@@ -14,6 +17,7 @@ fi
 
 # compose のヘルスチェックは 5 秒おきなので、--wait を使わずに自分で細かく確かめる。初期化の間だけ動く一時サーバーは
 # TCP で待ち受けないので、TCP で確かめれば取り違えない
+wait
 docker compose up -d --no-build postgres versitygw mailpit
 timeout 60 bash -c 'until docker compose exec -T postgres pg_isready -q -h 127.0.0.1 -U knowledge; do sleep 0.2; done'
 

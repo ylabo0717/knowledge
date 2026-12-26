@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -42,4 +42,16 @@ it('どれかのコマンドが失敗したら、名前を出して、その終�
 
 it('始めていないものは待てない', () => {
   expect(background('wait', 'none').status).not.toBe(0);
+});
+
+it('CI のどのジョブも、裏で始めた準備を待つ', () => {
+  const ci = readFileSync(join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8');
+  const jobs = ci.split(/^ {2}(?=[\w-]+:$)/m);
+  // 待たずに終わると、準備の失敗を見落とし、作りかけのものをキャッシュに保存する
+  for (const name of ['middleware', 'browser']) {
+    const started = jobs.filter((job) => job.includes(`uses: ./.github/actions/${name} `));
+    expect(started).not.toEqual([]);
+    for (const job of started)
+      expect(job).toMatch(new RegExp(`background\\.sh wait .*\\b${name}\\b`));
+  }
 });
