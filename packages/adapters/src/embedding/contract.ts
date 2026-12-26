@@ -1,4 +1,9 @@
-import type { Embedder } from '@knowledge/core';
+import {
+  type Embedder,
+  EmbeddingConnectionError,
+  type EmbeddingConnector,
+  type EmbeddingServer,
+} from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 
 /** ベクトルの長さ（L2 ノルム） */
@@ -48,6 +53,59 @@ export function describeEmbedder(name: string, create: () => Promise<Embedder>) 
     it('入力が空なら空を返す', async () => {
       const embedder = await create();
       expect(await embedder.embed([])).toEqual([]);
+    });
+  });
+}
+
+/** 共通テストに渡すもの */
+export interface EmbeddingConnectorFixture {
+  connector: EmbeddingConnector;
+  server: EmbeddingServer;
+}
+
+/** other_model のサーバーが読み込んでいる、設定と違うモデル */
+export const OTHER_MODEL = { model: 'other-model', revision: 'rev-9' };
+
+/**
+ * 推論サーバーにつなぐ口に共通のテスト。どの実装も、このテストを通ること。create はテストごとに呼ぶ。
+ * state は server の推論サーバーのようす。other_model なら、設定と違う OTHER_MODEL を読み込んでいる
+ */
+export function describeEmbeddingConnector(
+  name: string,
+  create: (state: 'ready' | 'unreachable' | 'other_model') => Promise<EmbeddingConnectorFixture>,
+) {
+  describe(`EmbeddingConnector: ${name}`, () => {
+    const failureOf = (checked: Promise<void>) =>
+      checked.then(
+        () => null,
+        (error: unknown) => {
+          if (!(error instanceof EmbeddingConnectionError)) throw error;
+          return { reason: error.reason, actual: error.actual };
+        },
+      );
+
+    it('使えるサーバーなら、どちらの確認も成功し、返した口で埋め込める', async () => {
+      const { connector, server } = await create('ready');
+      await connector.check(server);
+      await connector.checkModel(server);
+      expect(await connector.connect(server).embed(['本文'])).toHaveLength(1);
+    });
+
+    it('届かなければ、確認は unreachable で失敗する。モデルだけの確認と、口を返すだけでは失敗しない', async () => {
+      const { connector, server } = await create('unreachable');
+      expect(await failureOf(connector.check(server))).toEqual({
+        reason: 'unreachable',
+        actual: null,
+      });
+      await connector.checkModel(server);
+      connector.connect(server);
+    });
+
+    it('読み込んでいるモデルが設定と違えば、どちらの確認も実際のモデルを添えて失敗する', async () => {
+      const { connector, server } = await create('other_model');
+      const expected = { reason: 'model_mismatch', actual: OTHER_MODEL };
+      expect(await failureOf(connector.check(server))).toEqual(expected);
+      expect(await failureOf(connector.checkModel(server))).toEqual(expected);
     });
   });
 }

@@ -1,5 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { ManualTimers } from '../testing/manual-timers.js';
+import { CachedSecretScanner } from './cached.js';
+import { describeSecretScanner } from './contract.js';
 import { GitleaksSecretScanner } from './gitleaks.js';
 
 // コミット前の gitleaks が、このテストの値を本物の秘密情報として止めないよう、文字列をつないで作る
@@ -14,6 +16,9 @@ describe('GitleaksSecretScanner', async () => {
   // 時間の上限は鳴らさない（検査の速さに左右されないよう、時間切れは下の別の組で確かめる）
   const scanner = new GitleaksSecretScanner({ timers: new ManualTimers() });
   afterAll(() => scanner.close());
+  describeSecretScanner('gitleaks', () => scanner);
+  describeSecretScanner('覚えるもの', () => new CachedSecretScanner(scanner));
+
   const findings = async (text: string) => {
     const scan = await scanner.scan(text);
     expect(scan.complete).toBe(true);

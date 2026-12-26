@@ -2,7 +2,7 @@ import { EmbeddingConnectionError, failureReason } from '@knowledge/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FakeTei } from '../testing/fake-tei.js';
 import { ManualTimers } from '../testing/manual-timers.js';
-import { describeEmbedder } from './contract.js';
+import { describeEmbedder, describeEmbeddingConnector, OTHER_MODEL } from './contract.js';
 import {
   semanticSearchFromEnv,
   TEI_CHECK_TIMEOUT_MS,
@@ -129,6 +129,24 @@ describe('TeiEmbedder', () => {
     await closed.close();
     await expect(new TeiEmbedder({ url, model }).embed(['本文'])).rejects.toThrow();
   });
+});
+
+describeEmbeddingConnector('tei', async (state) => {
+  tei.reply = embedReply;
+  tei.info =
+    state === 'other_model'
+      ? { model_id: OTHER_MODEL.model, model_sha: OTHER_MODEL.revision }
+      : { model_id: model.name, model_sha: model.revision };
+  let { url } = tei;
+  if (state === 'unreachable') {
+    const closed = await FakeTei.start();
+    url = closed.url;
+    await closed.close();
+  }
+  return {
+    connector: new TeiConnector(512, TEI_TIMEOUT_MS, new ManualTimers()),
+    server: { url, model: model.name, revision: model.revision },
+  };
 });
 
 describe('TeiConnector', () => {

@@ -11,7 +11,7 @@ export interface MailerFixture {
 }
 
 /**
- * メールを送る口に共通のテスト。
+ * メールを送る口（Mailer）に共通のテスト。接続先を渡して送る口（MailSender）も、接続先を決めて Mailer にして通す。
  * どの実装も、このテストを通ること。create はテストごとに呼ぶ。
  */
 export function describeMailer(name: string, create: () => Promise<MailerFixture>) {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeIdp, type FakeIdpOptions } from '../testing/fake-idp.js';
+import { describeSsoConnector } from './contract.js';
 import { OidcSsoConnector, OidcSsoProvider, ssoServerFromEnv } from './oidc.js';
 
 const redirectUri = 'http://localhost:3000/api/v1/auth/oidc/callback';
@@ -141,6 +142,19 @@ describe('OidcSsoProvider の発行者', () => {
     });
     await expect(provider.begin()).rejects.toThrow('テナント ID');
   });
+});
+
+describeSsoConnector('oidc', async (reachable) => {
+  const { idp } = await setup();
+  if (!reachable) {
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('fetch failed');
+    });
+  }
+  return {
+    connector: new OidcSsoConnector(redirectUri),
+    connection: { issuer: idp.issuer, clientId: 'knowledge', clientSecret: 'idp-secret' },
+  };
 });
 
 describe('OidcSsoConnector', () => {
