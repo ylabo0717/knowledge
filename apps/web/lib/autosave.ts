@@ -613,7 +613,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
   const { status } = state;
   switch (event.type) {
     case 'coEditorsChanged': {
-      if (state.note.id === null) return stay(state);
+      if (state.note.id === null || state.note.visibility === 'private') return stay(state);
       const { coEditors } = event;
       return stay({
         ...state,
