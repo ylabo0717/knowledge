@@ -1,5 +1,11 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import {
+  CreateBucketCommand,
+  DeleteBucketCommand,
+  ListObjectsV2Command,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { describe, expect, it } from 'vitest';
 import { describeObjectStorage } from './contract.js';
 import { MemoryObjectStorage } from './memory.js';
@@ -10,19 +16,30 @@ describeObjectStorage('memory', () => new MemoryObjectStorage());
 // S3_TEST_ENDPOINT が設定されている場合だけ、実際のストレージ（docker compose の VersityGW など）で検証する
 const endpoint = process.env.S3_TEST_ENDPOINT;
 if (endpoint) {
-  const s3 = (bucket = process.env.S3_BUCKET ?? 'knowledge') =>
-    new S3ObjectStorage({
-      endpoint,
-      region: process.env.S3_REGION ?? 'us-east-1',
-      bucket,
-      forcePathStyle: true,
-      accessKeyId: process.env.S3_ACCESS_KEY_ID ?? 'knowledge',
-      secretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? 'knowledge-secret',
-    });
+  const region = process.env.S3_REGION ?? 'us-east-1';
+  const credentials = {
+    accessKeyId: process.env.S3_ACCESS_KEY_ID ?? 'knowledge',
+    secretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? 'knowledge-secret',
+  };
+  const Bucket = process.env.S3_BUCKET ?? 'knowledge';
+  const s3 = (bucket = Bucket) =>
+    new S3ObjectStorage({ endpoint, region, bucket, forcePathStyle: true, ...credentials });
   describeObjectStorage('s3', () => s3());
 
   it('バケットがなければ、get はファイルがないとみなさずに失敗する', async () => {
     await expect(s3('no-such-bucket').get('k')).rejects.toThrow();
+  });
+
+  // 上の共通テストと同じ鍵で確かめるので、許しすぎても、足りなくても落ちる
+  it.each([
+    ['ファイルを一覧する', new ListObjectsV2Command({ Bucket })],
+    ['バケットを作る', new CreateBucketCommand({ Bucket: 'another' })],
+    ['バケットを消す', new DeleteBucketCommand({ Bucket })],
+  ])('API とジョブ処理の鍵では、%sことができない', async (_, command) => {
+    const client = new S3Client({ endpoint, region, credentials, forcePathStyle: true });
+    await expect(client.send(command as ListObjectsV2Command)).rejects.toMatchObject({
+      name: 'AccessDenied',
+    });
   });
 } else {
   describe('ObjectStorage: s3', () => {

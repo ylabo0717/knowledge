@@ -21,11 +21,12 @@ wait
 docker compose up -d --no-build postgres versitygw mailpit
 timeout 60 bash -c 'until docker compose exec -T postgres pg_isready -q -h 127.0.0.1 -U knowledge; do sleep 0.2; done'
 
-# バケットは、AWS CLI のイメージ（deploy/create-bucket.sh）を取らずに curl で作る
-source .env.example
-curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 \
-  --aws-sigv4 aws:amz:us-east-1:s3 --user "$S3_ACCESS_KEY_ID:$S3_SECRET_ACCESS_KEY" \
-  --request PUT "$S3_ENDPOINT/$S3_BUCKET"
+# バケットは、create-bucket サービスの AWS CLI のイメージを取らずに、同じスクリプトをここで走らせて作る
+(
+  set -a
+  source .env.example
+  AWS_ACCESS_KEY_ID=storage-admin AWS_SECRET_ACCESS_KEY=storage-admin-secret sh deploy/create-bucket.sh
+)
 
 # テストの DB は使い捨てで、電源が落ちても守るものがないので、ディスクへの書き込みの完了を待たせない
 docker compose exec -T postgres psql -U knowledge -v ON_ERROR_STOP=1 \
