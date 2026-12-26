@@ -5,7 +5,7 @@
 # API とジョブ処理は TypeScript のまま tsx で動かす。パッケージが src の .ts を直接出し、
 # Markdown の変換と秘密情報の検査が .ts のファイルを Worker で読むため、ひとつに束ねずに開発と同じ形で動かす
 
-FROM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS base
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS base
 ENV NODE_ENV=production
 
 FROM base AS build
