@@ -1,6 +1,6 @@
 import { shiftDay } from './insights.js';
 import type { Locale } from './locale.js';
-import { type MailTemplates, type MailText, renderMail } from './mail-template.js';
+import { type MailTemplates, type MailText, renderMail, toMailLine } from './mail-template.js';
 import { tokyoDay } from './view.js';
 
 /** 週次のお知らせに並べるノートの数。残りは件数だけを書く */
@@ -66,7 +66,7 @@ export function weeklyMail(
     notes: [
       ...notes
         .slice(0, WEEKLY_MAIL_NOTES)
-        .map((n) => `${words.note(n.title.trim(), n.readers)}\n${n.url}`),
+        .map((n) => `${words.note(toMailLine(n.title), n.readers)}\n${n.url}`),
       ...(rest > 0 ? [words.more(rest)] : []),
     ].join('\n\n'),
     url: myPageUrl,

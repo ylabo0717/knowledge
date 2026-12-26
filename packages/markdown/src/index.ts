@@ -915,7 +915,8 @@ function rehypeHeadingAnchors(headings: Heading[]) {
       const match = /^h([1-6])$/.exec(node.tagName);
       if (!match || node.properties.id !== undefined) return;
       const text = node.children.map(textOf).join('');
-      const base = slugify(text) || 'section';
+      // id は window の同じ名前の変数を隠すので、Next.js の __next_f などと重なると画面が動き出さない。__ で始まる名前は使わない
+      const base = (slugify(text) || 'section').replace(/^__/, 'h__');
       let n = next.get(base) ?? 0;
       let anchor = n === 0 ? base : `${base}-${n}`;
       while (used.has(anchor)) anchor = `${base}-${++n}`;

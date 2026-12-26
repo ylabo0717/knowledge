@@ -909,7 +909,7 @@ export type PublishNoteResult =
  * 解決したリンク先は重複なく、本文で最初に出てくるリンクのまわり（節の見出しと一文）を添えて、バックリンクのために保存する。
  * 本文で呼んだ人（@ユーザー名）も、呼んだ所の一文と一緒に、通知のために保存する。
  * 本文の書き出し（抜粋）も、内部リンクの下見のために公開する版に保存する。
- * フィードに流すかは前に公開した版と比べて決める。
+ * フィードに流すかは前に公開した版と比べて決める（公開と一緒に公開ノートにするなら、前にほかの人に見せた版と比べる）。
  * 書いた人がほかの人にノートを見せるのが初めてで、フィードにも流すなら、はじめての投稿としてイベントに載せる。
  * 公開ノートなら、公開する版をほかの人に見せた版にする。非公開ノートと指定した人だけのノートで公開した版は、あとで公開ノートにしたときにまだ公開中なら見せる
  * （changeVisibility）
@@ -990,10 +990,12 @@ export async function publishNote(
     // 公開する版。セッションを区切った版か、なければ最新の版
     const target = revision ?? latestRevision;
     if (target === null) return { kind: 'unchanged' };
+    // この公開と一緒に公開ノートにするなら、公開範囲だけを変えるとき（changeVisibility）と同じく、前にほかの人に見せた版と比べ、間隔は問わない
+    const opened = visibility === 'public' && current.visibility !== 'public';
     const feed = feedKindOf({
-      previousBody: publishedRevision?.body ?? null,
+      previousBody: (opened ? current.sharedRevision : publishedRevision)?.body ?? null,
       body: current.body,
-      lastFeedAt: current.lastFeedAt,
+      lastFeedAt: opened ? null : current.lastFeedAt,
       now: at,
     });
     const share = visibility === 'public' ? shareOf(current, current.body) : null;
@@ -1023,6 +1025,7 @@ export async function publishNote(
             feed,
             authorType: target.authorType,
             firstPost: feed === 'new' && visibility === 'public' && !sharedBefore,
+            shared: visibility === 'public',
             at: at.toISOString(),
           },
           ...(access === null ? [] : [visibilityChanged(id)]),
@@ -1096,12 +1099,30 @@ export async function changeVisibility(
     if (access === null) return { kind: 'unchanged' };
     if ('kind' in access) return access;
     const { publishedRevision, sharedRevision } = current;
-    const share =
-      access.visibility === 'public' &&
-      publishedRevision !== null &&
-      sharedRevision?.number !== publishedRevision.number
-        ? shareOf(current, publishedRevision.body)
+    // ここで初めてほかの人に見せる版
+    const shown =
+      access.visibility === 'public' && publishedRevision?.number !== sharedRevision?.number
+        ? publishedRevision
         : null;
+    const share = shown && shareOf(current, shown.body);
+    // 見せる版を、前に見せた版と比べて、公開と同じ文字数の決まりでフィードに流す。
+    // 前に流した時刻は、ほかの人に見せていない版のものかもしれないので、間隔は問わない。
+    // 間隔を問わないのは、ここで流すときだけ。流さなければ前の時刻を残し、あとの更新はそこから数える
+    const kind =
+      shown &&
+      feedKindOf({
+        previousBody: sharedRevision?.body ?? null,
+        body: shown.body,
+        lastFeedAt: null,
+        now: at,
+      });
+    const feed = shown &&
+      kind && {
+        revisionId: shown.id,
+        kind,
+        authorType: shown.authorType,
+        at: at.toISOString(),
+      };
     return {
       kind: 'write',
       change: {
@@ -1109,7 +1130,11 @@ export async function changeVisibility(
         at,
         trash: null,
         share,
-        events: [visibilityChanged(id), ...firstShared(id, current, share)],
+        ...(feed && { lastFeedAt: at }),
+        events: [
+          { type: 'note.visibility_changed', noteId: id, ...(feed && { feed }) },
+          ...firstShared(id, current, share),
+        ],
       },
     };
   });

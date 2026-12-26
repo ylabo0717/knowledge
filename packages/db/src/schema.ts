@@ -800,8 +800,8 @@ export const searchEmbeddingPending = pgTable('search_embedding_pending', {
 /* ---------- フィード ---------- */
 
 /**
- * フィードに流した公開。フィードのモジュールが、ノートの「公開された」イベントを受けて書く。
- * 1 つの版を公開するのは 1 度だけなので版で一意にし、同じイベントを何度受け取っても 1 行にする。
+ * フィードに流した公開。フィードのモジュールが、ノートの「公開された」と「公開範囲が変わった」のイベントを受けて書く。
+ * 版で一意にし、同じイベントを何度受け取っても 1 行にする。公開ノートにする前に流した版を、公開ノートにしたときに流し直すときは、その行を書き換える。
  * ノートと版はほかのモジュールのものなので外部キーにしない。見せるかは、読むときにノートの公開範囲で確かめる
  */
 export const feedItems = pgTable(
@@ -817,9 +817,11 @@ export const feedItems = pgTable(
     kind: feedKindEnum('kind').notNull(),
     /** 公開した版を書いたのが人か AI か */
     authorType: authorTypeEnum('author_type').notNull(),
-    /** 書いた人が初めてほかの人に見せたノートの公開か。公開したときに決め、あとで変えない */
+    /** 書いた人が初めてほかの人に見せたノートの公開か。流したときに決める */
     firstPost: boolean('first_post').notNull().default(false),
-    /** 公開した時刻 */
+    /** 公開ノートの項目として流したか。false の項目は、あとで公開ノートにしても、流し直すまで持ち主のほかの人には見せない */
+    shared: boolean('shared').notNull().default(false),
+    /** 公開した時刻か、公開ノートに変えて流したときの時刻 */
     at: timestamp('at', { withTimezone: true }).notNull(),
   },
   (t) => [uniqueIndex('feed_items_seq').on(t.seq)],

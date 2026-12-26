@@ -32,8 +32,8 @@ export function isSessionUsable(session: LoginSession, now: Date): boolean {
 export const LOGIN_CODE_LIFETIME_MS = 10 * 60 * 1000;
 
 /**
- * ログインの回数制限。アドレスごとに、コードを送るのは窓（最初の送信から LOGIN_CODE_SEND_WINDOW_MS）の間に
- * LOGIN_CODE_SEND_LIMIT 回まで、照合は窓（最初の照合から LOGIN_CODE_CHECK_WINDOW_MS）の間に LOGIN_CODE_CHECK_LIMIT 回まで。
+ * ログインの回数制限。コードを送るのは受信箱（mailboxOf）ごとに窓（最初の送信から LOGIN_CODE_SEND_WINDOW_MS）の間に
+ * LOGIN_CODE_SEND_LIMIT 回まで、照合はアドレスごとに窓（最初の照合から LOGIN_CODE_CHECK_WINDOW_MS）の間に LOGIN_CODE_CHECK_LIMIT 回まで。
  * 照合はログインできたら数え直す。照合の上限で、6 桁のコードを 1 年当て続けても 3,650 回しか試せない
  */
 export const LOGIN_CODE_SEND_LIMIT = 5;
@@ -55,6 +55,11 @@ export function normalizeEmail(input: string): string {
  * ドメインの形は、契約の emailDomainInput と同じにする
  */
 const EMAIL_SHAPE = /^[a-z0-9._%+-]+@((?:[a-z0-9-]+\.)+[a-z0-9-]+)$/;
+
+/** 同じ受信箱に届くアドレスをまとめた名前。+ から後ろは、多くのメールサーバーが受信箱の区別に使わない。送る回数を数えるのに使う */
+export function mailboxOf(email: string): string {
+  return email.replace(/\+[^@]*/, '');
+}
 
 /** normalizeEmail でまとめたアドレスのドメイン（@ より後ろ）。受け付ける形でなければ null */
 export function emailDomain(email: string): string | null {

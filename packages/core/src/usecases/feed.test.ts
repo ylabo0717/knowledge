@@ -38,6 +38,7 @@ const item = (
   kind: 'new',
   authorType: 'human',
   firstPost: false,
+  shared: true,
   at,
   seq,
   ...over,
@@ -129,6 +130,9 @@ function setup(page: FeedPage, published: Published, numbers: Record<string, num
   return { deps: { feed, notes }, feedQueries, summaryQueries, revisionQueries };
 }
 
+const revisionsShownTo = async (s: ReturnType<typeof setup>, userId: string) =>
+  (await listFeed(s.deps, { ...viewer, userId }, { limit: 20 })).items.map((i) => i.revision);
+
 describe('listFeed', () => {
   it('指定した人だけのノートは、指定された人には公開中の版の項目だけを返し、選ぶ前に公開した版があることを知らせない。持ち主にはすべて返す', async () => {
     const restricted = { visibility: 'restricted' } as const;
@@ -137,10 +141,24 @@ describe('listFeed', () => {
       { 'n-1': { revision: 2, excerpt: '書き出し', note: restricted } },
       { 'r-1': 1, 'r-2': 2 },
     );
-    const revisions = async (userId: string) =>
-      (await listFeed(s.deps, { ...viewer, userId }, { limit: 20 })).items.map((i) => i.revision);
-    expect(await revisions(viewer.userId)).toEqual([2]);
-    expect(await revisions('u-owner')).toEqual([2, 1]);
+    expect(await revisionsShownTo(s, viewer.userId)).toEqual([2]);
+    expect(await revisionsShownTo(s, 'u-owner')).toEqual([2, 1]);
+  });
+
+  it('公開ノートでも、公開ノートとして流していない項目（非公開の間に公開した版など）は、持ち主にだけ返す', async () => {
+    const s = setup(
+      {
+        items: [
+          item('n-1', 'r-2', 9, { kind: 'update' }),
+          item('n-1', 'r-1', 8, { shared: false }),
+        ],
+        next: null,
+      },
+      { 'n-1': { revision: 3, excerpt: '書き出し' } },
+      { 'r-1': 1, 'r-2': 2 },
+    );
+    expect(await revisionsShownTo(s, viewer.userId)).toEqual([2]);
+    expect(await revisionsShownTo(s, 'u-owner')).toEqual([2, 1]);
   });
 
   it('フィードの項目を並びのまま、ノートのいまの見出しと、種類・公開した版の番号・書いた人の種類・公開した時刻・届いた順の番号を付けて返す', async () => {

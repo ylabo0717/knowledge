@@ -250,7 +250,7 @@
     "nothingFollowed": "You aren't following anything yet. Select “Follow” on a tag's or person's page, and their notes appear here.",
     "followingNone": "No notes from the tags and people you follow yet.",
     "feedRules": "What appears in the feed",
-    "feedRulesIntro": "When you publish a note, it appears in the feed if either of these applies. Small edits may not appear.",
+    "feedRulesIntro": "When you publish a note or change its visibility to Public, it appears in the feed if either of these applies. Small edits may not appear.",
     "feedRuleNew": "New: the first time you publish it, with {newNoteMinChars} or more characters in the body",
     "feedRuleUpdate": "Updated: added and rewritten lines total {updateMinAddedChars} or more characters, or {updateMinPercent}% or more of the previous version. Rewritten lines are counted in full, so a small change to one long line may be enough. After a note appears in the feed, further updates don't appear for {cooldownHours} hours",
     "mutedHidden": "Muted notes, people, and tags are hidden. <a>View what you've muted</a>",

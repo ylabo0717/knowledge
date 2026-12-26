@@ -52,8 +52,8 @@ it.each([
 
 it('本から開いたノートの位置が分かる。本に入っていないノートなら、本を開いていないことにする', () => {
   const notes = [
-    { id: 'a', title: '一' },
-    { id: 'b', title: '二' },
+    { id: 'a', title: '一', status: 'normal' as const },
+    { id: 'b', title: '二', status: 'outdated' as const },
   ];
   const headings = [{ title: '準備', noteId: 'b' }];
   const opened = { id: 'x', title: '本', emoji: null, notes, headings };

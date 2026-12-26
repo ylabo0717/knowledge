@@ -51,6 +51,17 @@ async function changeViewsOwner(
 }
 
 /**
+ * 公開範囲か、読める人か、共同編集者が変わったか、ゴミ箱に出し入れした。索引はノートのいまの状態から作るので、非公開にしたノートは
+ * 持ち主だけに、ゴミ箱のノートは索引から外れる。もうあるフィードの項目は、見せるときにいまの状態で確かめるので、流し直すとき（addToFeed）のほかは変えない。
+ * 非公開かゴミ箱のあいだ知らせなかったリンクとメンションは、読めるようになったときに知らせる
+ */
+async function noteAudienceChanged(deps: Omit<EventDeps, 'outbox'>, noteId: string): Promise<void> {
+  await reindexNote(deps, noteId);
+  await deps.semantic.reserve(noteId, deps.clock.now());
+  await notifyFromNote(deps, noteId);
+}
+
+/**
  * イベントを、種類ごとに受け取る側へ渡す。
  * 受け取る側は何度受け取っても同じ結果になるようにする。検索の索引は、イベントの中身ではなくノートのいまの公開中の版と、添付ファイルのいまの読んだ結果から作る。
  * 意味検索の埋め込みは推論を待たないよう、ここではノートを予約するだけにし、ジョブがノートのいまの状態から作る。
@@ -65,14 +76,12 @@ async function handleEvent(deps: Omit<EventDeps, 'outbox'>, event: DomainEvent):
       await notifyFromNote(deps, event.noteId);
       return;
     case 'note.visibility_changed':
+      await addToFeed(deps, event);
+      await noteAudienceChanged(deps, event.noteId);
+      return;
     case 'note.trashed':
     case 'note.restored':
-      // 公開範囲か、読める人か、共同編集者が変わったか、ゴミ箱に出し入れした。索引はノートのいまの状態から作るので、非公開にしたノートは
-      // 持ち主だけに、ゴミ箱のノートは索引から外れる。フィードの項目は見せるときにいまの状態で確かめるので変えない。
-      // 非公開かゴミ箱のあいだ知らせなかったリンクとメンションは、読めるようになったときに知らせる
-      await reindexNote(deps, event.noteId);
-      await deps.semantic.reserve(event.noteId, deps.clock.now());
-      await notifyFromNote(deps, event.noteId);
+      await noteAudienceChanged(deps, event.noteId);
       return;
     case 'note.owner_changed':
       // 索引と閲覧の記録は持ち主を写しているので、いまの持ち主に直す。中身も見せる相手も変わらないので、埋め込みは作り直さず、リンクやメンションも知らせない

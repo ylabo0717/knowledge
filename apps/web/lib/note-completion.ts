@@ -123,16 +123,21 @@ async function withExcerpts(api: CompletionApi, notes: NoteSummary[]): Promise<C
   }
 }
 
+/** 候補の題の見せ方。書いた人が「この情報は古い」としたノートなら、長い題が切り詰められても見えるよう、題の前にその印を書く */
+const marked = (n: NoteSummary, label: string, { t }: NoteWords) =>
+  n.status === 'outdated' ? { label, displayLabel: `${t('outdated')} · ${label}` } : { label };
+
 /**
  * 候補。同じ題のノートがありうるので、書いた人を添えて選び分けられるようにする。
  * 題も書いた人も同じ候補（同じ人の Windows 用と Mac 用の「環境設定」など）にだけ、タグと更新日時も添え、
  * 選ぶ前に（候補に移ると）本文の抜粋を見せる。ほかの候補は大きくしない
  */
-function options(notes: Candidate[], { authorName, joinTags, formatDateTime }: NoteWords) {
+function options(notes: Candidate[], words: NoteWords) {
+  const { authorName, joinTags, formatDateTime } = words;
   const ambiguous = sameTitleAndAuthor(notes);
   return notes.map((n) => {
     const author = authorName(n.author);
-    const option = { label: n.title, detail: author, apply: linkTo(n) };
+    const option = { ...marked(n, n.title, words), detail: author, apply: linkTo(n) };
     if (!ambiguous.has(n.id)) return option;
     const tags = joinTags(n.tags.map((tag) => `#${tag}`));
     const excerpt = n.excerpt ? n.excerpt : undefined;
@@ -273,7 +278,7 @@ export function noteCompletionSources(
       from: trigger.from,
       to: context.pos,
       options: notes.map((n) => ({
-        label: `#${n.number} ${words.displayTitle(n.title)}`,
+        ...marked(n, `#${n.number} ${words.displayTitle(n.title)}`, words),
         detail: words.authorName(n.author),
         apply: `#${n.number}`,
       })),

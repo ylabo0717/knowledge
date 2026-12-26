@@ -8,7 +8,7 @@ import type { NoteWords } from './note-display';
  */
 
 /** カードに出すノートの中身 */
-export type NoteCard = Pick<LinkPreview, 'title' | 'updatedAt' | 'visibility'> & {
+export type NoteCard = Pick<LinkPreview, 'title' | 'updatedAt' | 'visibility' | 'status'> & {
   author: Pick<LinkPreview['author'], 'displayName' | 'disabled'>;
 };
 
@@ -46,6 +46,7 @@ export function fillNoteCards(
       authorName(card.author),
       formatDateTime(card.updatedAt),
       ...(card.visibility !== 'public' ? [t(card.visibility)] : []),
+      ...(card.status === 'outdated' ? [t('outdated')] : []),
     ].join(' · ');
     return (
       `<p class="note-card-slot"><a class="note-card" href="/notes/${id}">` +

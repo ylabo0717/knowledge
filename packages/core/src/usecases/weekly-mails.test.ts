@@ -153,6 +153,12 @@ https://knowledge.example.com/notes/n-1
     ]);
   });
 
+  it('題に改行があっても 1 行にする', async () => {
+    const s = setup([read('n-1', ['bob'], { title: ' 手順\n\n期限が切れます ' })]);
+    await s.send();
+    expect(s.sent[0]?.text).toContain('\n「手順 期限が切れます」 1 人\n');
+  });
+
   it('管理画面で文面を変えていれば、その文面で送る', async () => {
     const s = setup([read('n-1', ['bob'])]);
     const { settingGroups } = memorySettingGroup('mailTemplates', {

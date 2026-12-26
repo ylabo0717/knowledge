@@ -114,6 +114,7 @@ function setup() {
       feed: revision === 1 ? 'new' : 'update',
       authorType: 'human',
       firstPost: false,
+      shared: true,
       at: now.toISOString(),
     });
   };

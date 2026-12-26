@@ -166,8 +166,17 @@ const secretFinding = (over: Partial<SecretFinding> = {}): SecretFinding => ({
   ...over,
 });
 
+/** ロックした行の公開中の版。ID と書いた人の種類は、テストで見るときだけ書く */
+type LockedPublished = Omit<NonNullable<NoteForUpdate['publishedRevision']>, 'id' | 'authorType'> &
+  Partial<NonNullable<NoteForUpdate['publishedRevision']>>;
+
 /** 更新や区切りのジョブがロックして読む行 */
-const locked = (over: Partial<NoteForUpdate> = {}): NoteForUpdate => ({
+const locked = ({
+  publishedRevision = null,
+  ...over
+}: Omit<Partial<NoteForUpdate>, 'publishedRevision'> & {
+  publishedRevision?: LockedPublished | null;
+} = {}): NoteForUpdate => ({
   ownerId: 'u-owner',
   visibility: 'public',
   readers: [],
@@ -181,7 +190,11 @@ const locked = (over: Partial<NoteForUpdate> = {}): NoteForUpdate => ({
   body: '前の本文',
   session: null,
   latestRevision: { id: 'r-2', number: 2, body: '前の本文', authorType: 'human' },
-  publishedRevision: null,
+  publishedRevision: publishedRevision && {
+    id: 'r-published',
+    authorType: 'human',
+    ...publishedRevision,
+  },
   sharedRevision: null,
   lastFeedAt: null,
   ...over,
@@ -1742,6 +1755,7 @@ describe('publishNote', () => {
           feed: null,
           authorType: 'human',
           firstPost: false,
+          shared: true,
           at: at.toISOString(),
         },
         { type: 'note.first_shared', noteId: 'n-1' },
@@ -1859,6 +1873,30 @@ describe('publishNote', () => {
     }
   });
 
+  it('公開と一緒に公開ノートにするなら、前にほかの人に見せた版と比べてフィードに流し、間隔は問わない', async () => {
+    const long = 'あ'.repeat(100);
+    const version = { title: '題', tags: [], emoji: null, aiGenerated: false };
+    const row = {
+      visibility: 'private' as const,
+      publishedRevision: { ...version, number: 2, body: long },
+      lastFeedAt: at,
+    };
+    const added = `${long}\n${long}`;
+    const cases = [
+      { over: { body: added }, feed: 'new' },
+      { over: { body: added, sharedRevision: { number: 1, body: long } }, feed: 'update' },
+      { over: { body: added, sharedRevision: { number: 1, body: added } }, feed: null },
+    ];
+    for (const { over, feed } of cases) {
+      const { deps, seen, onlyPublication } = withLocked(locked({ ...row, ...over }));
+      const audience = { visibility: 'public' as const };
+      await publishNote(deps, human, 'n-1', 3, { ...seen, audience });
+      expect(
+        published(onlyPublication()).events.find((e) => e.type === 'note.published'),
+      ).toMatchObject({ feed, shared: true });
+    }
+  });
+
   it('共同編集者は、公開と一緒に相手を変えられない。相手を変えなければ公開できる', async () => {
     const shared = () => withLocked(locked({ coEditors: [person('dave')] }));
     const dave: Viewer = { ...human, userId: 'u-dave' };
@@ -1901,7 +1939,7 @@ describe('publishNote', () => {
       await publishNote(deps, human, 'n-1', 3, seen);
       expect(
         published(onlyPublication()).events.find((e) => e.type === 'note.published'),
-      ).toMatchObject({ firstPost });
+      ).toMatchObject({ firstPost, shared: row.visibility === 'public' });
     }
   });
 
@@ -2804,6 +2842,46 @@ describe('公開範囲とゴミ箱', () => {
           ],
         },
       });
+    });
+
+    it('公開ノートにして初めて見せる版を、公開と同じ決まりで、前に見せた版と比べてフィードに流す', async () => {
+      const feedOf = async (body: string, over: Parameters<typeof locked>[0] = {}) => {
+        const publishedRevision: LockedPublished = {
+          id: 'r-4',
+          number: 4,
+          title: '',
+          tags: [],
+          emoji: null,
+          aiGenerated: false,
+          body,
+          authorType: 'agent',
+        };
+        const { deps, onlyAccessChange } = withLocked(
+          locked({ visibility: 'private', publishedRevision, ...over }),
+        );
+        await changeVisibility(
+          deps,
+          human,
+          'n-1',
+          { visibility: 'public' },
+          { publishedRevision: 4 },
+        );
+        const decision = onlyAccessChange();
+        const [event] = decision.kind === 'write' ? decision.change.events : [];
+        return event?.type === 'note.visibility_changed' ? event.feed : undefined;
+      };
+      const long = 'あ'.repeat(100);
+      const item = { revisionId: 'r-4', authorType: 'agent', at: at.toISOString() };
+      // 初めて見せるなら、非公開の間に流したばかりでも流す
+      expect(await feedOf(long, { lastFeedAt: at })).toEqual({ ...item, kind: 'new' });
+      expect(await feedOf('短い')).toBeUndefined();
+      const seen = { number: 2, body: long };
+      // 前に流したのは、ほかの人に見せていない版かもしれないので、間隔は問わない
+      expect(await feedOf(`${long}\n${long}`, { sharedRevision: seen, lastFeedAt: at })).toEqual({
+        ...item,
+        kind: 'update',
+      });
+      expect(await feedOf(`${long}\n少し`, { sharedRevision: seen })).toBeUndefined();
     });
 
     it('公開ノートにしても、公開中の版がもう見せた版か、まだ公開していなければ、見せた版を変えない。非公開にするときも変えない', async () => {

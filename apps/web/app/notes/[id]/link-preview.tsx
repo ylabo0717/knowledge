@@ -11,7 +11,8 @@ import {
 import type { LinkPreview } from '../../../lib/api';
 
 import { useNoteWords } from '../../../lib/use-note-words';
-import { actions, aiBadge, badge, linkButton, noteMeta, outdatedBadge } from '../../styles';
+import { OutdatedMark } from '../../outdated-mark';
+import { actions, aiBadge, badge, linkButton, noteMeta } from '../../styles';
 import { UserAvatar } from '../../user-avatar';
 
 /** 下見を開いたリンク */
@@ -69,7 +70,7 @@ function Preview({ target: { href, preview } }: { target: PreviewTarget }) {
         {preview.visibility !== 'public' && (
           <span className={badge}>{note(preview.visibility)}</span>
         )}
-        {preview.status === 'outdated' && <span className={outdatedBadge}>{note('outdated')}</span>}
+        <OutdatedMark status={preview.status} />
         {ai && (
           <span className={aiBadge} title={ai}>
             AI

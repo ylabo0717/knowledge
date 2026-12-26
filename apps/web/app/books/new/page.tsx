@@ -32,7 +32,15 @@ async function NewBook({ searchParams }: { searchParams: SearchParams }) {
     noteId === null ? null : findForPage(path, api.notes.get({ id: noteId, format: 'none' })),
   ]);
   const first = note
-    ? [{ id: note.id, title: note.title, author: note.author, visibility: note.visibility }]
+    ? [
+        {
+          id: note.id,
+          title: note.title,
+          author: note.author,
+          visibility: note.visibility,
+          status: note.status,
+        },
+      ]
     : [];
   return (
     <ClientMessages names={['BookForm', 'EmojiPicker']}>

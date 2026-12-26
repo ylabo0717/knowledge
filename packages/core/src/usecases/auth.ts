@@ -9,6 +9,7 @@ import {
   LOGIN_CODE_LIFETIME_MS,
   LOGIN_CODE_SEND_LIMIT,
   LOGIN_CODE_SEND_WINDOW_MS,
+  mailboxOf,
   normalizeEmail,
   SESSION_LIFETIME_MS,
   SSO_SESSION_LIFETIME_MS,
@@ -40,7 +41,7 @@ import { sendIfConfigured } from './send-if-configured.js';
  * - sent: コードを作った。challenge はコードを頼んだブラウザーの Cookie に入れる秘密の値
  *   （無効のユーザーのアドレスには、コードの代わりに無効だと知らせるメールを送って同じ結果を返し、無効かどうかを知らせない）
  * - domain_not_allowed: ログインを許すドメイン（loginSettings）のアドレスでも ADMIN_EMAILS のアドレスでもないか、受け付ける形のアドレスでない
- * - throttled: 同じアドレスに送りすぎたので送らなかった。retryAt から頼める
+ * - throttled: 同じ受信箱（mailboxOf）に送りすぎたので送らなかった。retryAt から頼める
  */
 export type LoginCodeRequestResult =
   | { kind: 'sent'; challenge: string; expiresAt: Date }
@@ -103,7 +104,7 @@ export async function requestLoginCode(
     return { kind: 'domain_not_allowed' };
   }
   const now = deps.clock.now();
-  const key = `send:${email}`;
+  const key = `send:${mailboxOf(email)}`;
   const attempt = await deps.loginAttempts.hit(
     key,
     now,
