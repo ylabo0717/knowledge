@@ -103,6 +103,7 @@ it('選んだだけでは送らず、「変更を反映」を押すと、見て�
   expect(api.changeVisibility).toHaveBeenCalledExactlyOnceWith({
     id: 'n-1',
     visibility: 'public',
+    readers: [],
     publishedRevision: 1,
     confirmed: { visibility: 'private', readers: [], coEditors: [] },
   });

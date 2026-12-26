@@ -1,7 +1,7 @@
 import { DEFAULT_VISIBILITY, uniqueTagNames, withLf } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
 import type { NoteDraft, SecretScan } from './api';
-import { type Audience, peopleKey, sameAudience } from './audience';
+import { type Audience, applyAudience, peopleKey, sameAudience } from './audience';
 import type { NoteWords } from './note-display';
 
 /**
@@ -113,9 +113,8 @@ const sameSeen = (a: SeenTarget, b: SeenTarget) =>
  * 違っていれば、公開したときに照合で止まり、確かめ直せる
  */
 const withSeen = (target: PublishTarget, seen: SeenTarget): PublishTarget => ({
-  ...seen,
-  readers: seen.visibility === 'restricted' ? target.readers : [],
-  coEditors: seen.visibility === 'private' ? [] : target.coEditors,
+  ...applyAudience(target, { visibility: seen.visibility, readers: target.readers }),
+  publishedRevision: seen.publishedRevision,
 });
 export const sameTarget = (a: PublishTarget, b: PublishTarget): boolean =>
   sameSeen(a, b) && sameAudience(a, b) && peopleKey(a.coEditors) === peopleKey(b.coEditors);
@@ -130,17 +129,6 @@ export interface Confirmation {
   target: PublishTarget;
   audience: Audience;
 }
-
-/** 公開と同時に公開範囲を反映したあとの公開先。非公開にすると、共同編集者は外れる */
-export const appliedTarget = (
-  target: PublishTarget,
-  { visibility, readers }: Audience,
-): PublishTarget => ({
-  ...target,
-  visibility,
-  readers,
-  coEditors: visibility === 'private' ? [] : target.coEditors,
-});
 
 /** いま画面に出している内容と公開先を、公開範囲を選び直さずに確かめる内容にする */
 export const confirmationOf = (state: AutosaveState): Confirmation => ({
@@ -795,7 +783,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         now?.visibility === audience.visibility &&
         sameContent(published.content, publishTrouble.sent)
       ) {
-        const arrived = { ...appliedTarget(target, audience), ...now };
+        const arrived = { ...applyAudience(target, audience), ...now };
         return stay({
           ...state,
           note: {
@@ -1106,12 +1094,12 @@ export function secretsToConfirm(state: AutosaveState): SecretScan | null {
 export const audienceLabel = (
   { visibility, readers }: Pick<PublishTarget, 'visibility' | 'readers'>,
   t: Words<'Publish'>,
-  { authorName }: Pick<NoteWords, 'authorName'>,
+  { joinNames }: Pick<NoteWords, 'joinNames'>,
 ): string =>
   visibility === 'restricted'
     ? t('restrictedTo', {
         count: readers.length,
-        names: readers.map(authorName).join(t('nameSeparator')),
+        names: joinNames(readers),
       })
     : t(`audience.${visibility}`);
 
@@ -1119,7 +1107,7 @@ export const audienceLabel = (
 export const targetLabel = (
   target: PublishTarget,
   t: Words<'Publish'>,
-  words: Pick<NoteWords, 'authorName'>,
+  words: Pick<NoteWords, 'joinNames'>,
 ): string =>
   t('targetText', {
     audience: audienceLabel(target, t, words),

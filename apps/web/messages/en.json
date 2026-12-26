@@ -98,6 +98,7 @@
     "openLogin": "Open the login page"
   },
   "NoteWords": {
+    "nameSeparator": ", ",
     "untitled": "Untitled",
     "formerMember": "Former employee",
     "aiGenerated": "AI wrote half or more of this note",
@@ -1051,8 +1052,7 @@
     "tooMany": "Too many people match “{q}” to show the ones you haven't added. Type more of the name.",
     "lost": {
       "readers": "Removed from people who can read: {count} ({names})",
-      "coEditors": "Removed from co-editors: {count} ({names})",
-      "separator": ", "
+      "coEditors": "Removed from co-editors: {count} ({names})"
     },
     "agentRemove": "Stop {name} from editing this note",
     "agentAdd": "Let {name} edit this note"
@@ -1384,7 +1384,6 @@
       "private": "Private (only you and admins)"
     },
     "restrictedTo": "Specific people ({count, plural, =0 {no one chosen yet} other {{names}}})",
-    "nameSeparator": ", ",
     "targetText": "{audience} · {published, select, yes {version {revision} is published} other {not published yet}}"
   },
   "BodyEditor": {

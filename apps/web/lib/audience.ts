@@ -6,12 +6,12 @@ export type Audience = Pick<NoteDraft, 'visibility' | 'readers'>;
 export type ChosenPeople = Pick<NoteDraft, 'readers' | 'coEditors'>;
 type Person = NoteDraft['readers'][number];
 
+/** 人の一覧を、API に送るユーザー名の一覧にする */
+export const handlesOf = (people: readonly Person[]): string[] =>
+  people.map(({ handle }) => handle);
+
 /** 同じ人たちかを比べる値。送り先と同じくユーザー名で比べる（表示名やアイコンが変わっても同じ人）。並びは問わない */
-export const peopleKey = (people: readonly Person[]): string =>
-  people
-    .map(({ handle }) => handle)
-    .toSorted()
-    .join();
+export const peopleKey = (people: readonly Person[]): string => handlesOf(people).toSorted().join();
 
 export const sameAudience = (a: Audience, b: Audience): boolean =>
   a.visibility === b.visibility && peopleKey(a.readers) === peopleKey(b.readers);
@@ -23,6 +23,16 @@ export const sameAudience = (a: Audience, b: Audience): boolean =>
 export const settledAudience = ({ visibility, readers }: Audience): Audience => ({
   visibility,
   readers: visibility === 'restricted' ? readers : [],
+});
+
+/**
+ * from の公開範囲と読める人を to に替えたあとの相手。非公開にすると、共同編集者も外れる。
+ * 決まりの正本は中核の nextAccess（packages/core/src/usecases/notes.ts）で、確定する前にだれが外れるかを見せるためにここでも求める
+ */
+export const applyAudience = <T extends ChosenPeople>(from: T, to: Audience): T & Audience => ({
+  ...from,
+  ...settledAudience(to),
+  coEditors: to.visibility === 'private' ? [] : from.coEditors,
 });
 
 /** 読める人の一覧に person を足すか（chosen が true）外す */
@@ -44,9 +54,9 @@ export function lostPeople(from: Audience & ChosenPeople, to: Audience): ChosenP
   if (to.visibility === 'public') return { readers: [], coEditors: [] };
   const without = (people: readonly Person[], kept: readonly Person[]) =>
     people.filter(({ handle }) => !kept.some((person) => person.handle === handle));
-  const kept = settledAudience(to).readers;
+  const after = applyAudience(from, to);
   return {
-    readers: without(from.readers, [...kept, ...from.coEditors]),
-    coEditors: to.visibility === 'private' ? from.coEditors : [],
+    readers: without(from.readers, [...after.readers, ...from.coEditors]),
+    coEditors: without(from.coEditors, after.coEditors),
   };
 }

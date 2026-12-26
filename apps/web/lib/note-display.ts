@@ -45,6 +45,11 @@ const formats = {
  * 部品の外の関数には引数で渡す
  */
 export function noteWords(t: Words<'NoteWords'>, locale: Locale) {
+  type Named = Pick<Note['author'], 'displayName' | 'disabled'>;
+  /** 人の表示名。無効になった人は「退職者」 */
+  const authorName = (person: Named): string =>
+    person.disabled ? t('formerMember') : person.displayName;
+
   return {
     /** 文言をそのまま引く */
     t,
@@ -55,9 +60,11 @@ export function noteWords(t: Words<'NoteWords'>, locale: Locale) {
     /** ノートの題。空なら「無題」 */
     displayTitle: (title: string): string => (title.trim() === '' ? t('untitled') : title),
 
-    /** 人の表示名。無効になった人は「退職者」 */
-    authorName: (author: Pick<Note['author'], 'displayName' | 'disabled'>): string =>
-      author.disabled ? t('formerMember') : author.displayName,
+    authorName,
+
+    /** 人の表示名を並べた文 */
+    joinNames: (people: readonly Named[]): string =>
+      people.map(authorName).join(t('nameSeparator')),
 
     /** タグの名前を並べた文。名前に空白が入るので、空白ではつながない */
     joinTags: (tags: readonly string[]): string => tags.join(t('tagSeparator')),

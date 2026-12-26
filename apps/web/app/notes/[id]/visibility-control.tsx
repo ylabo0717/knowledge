@@ -13,6 +13,7 @@ import { useApiErrorMessage } from '../../../lib/api-error-message';
 import {
   type Audience,
   type ChosenPeople,
+  handlesOf,
   lostPeople,
   sameAudience,
   settledAudience,
@@ -155,24 +156,25 @@ export function VisibilityControl({
     );
   }
 
-  function choose(to: Audience) {
-    if (sending.current) return;
+  /** 送っている間は選び直させない（false を返す） */
+  function choose(to: Audience): boolean {
+    if (sending.current) return false;
     setChoice({ from: applied, to });
     if (status.kind !== 'unknown') setStatus({ kind: 'idle' });
+    return true;
   }
 
   function apply() {
     if (sending.current) return;
-    const handles = (list: ChosenPeople['readers']) => list.map(({ handle }) => handle);
     const request = browserApi.notes.changeVisibility({
       id,
       visibility: next.visibility,
-      ...(next.visibility === 'restricted' ? { readers: handles(next.readers) } : {}),
+      readers: handlesOf(next.readers),
       publishedRevision,
       confirmed: {
         visibility: applied.visibility,
-        readers: handles(applied.readers),
-        coEditors: handles(applied.coEditors),
+        readers: handlesOf(applied.readers),
+        coEditors: handlesOf(applied.coEditors),
       },
     });
     void send(request, {
@@ -245,11 +247,9 @@ export function VisibilityControl({
                 kind="Readers"
                 people={chosen.readers}
                 busy={busy}
-                onChoose={(person, reads) => {
-                  if (sending.current) return false;
-                  choose({ ...chosen, readers: withPerson(chosen.readers, person, reads) });
-                  return true;
-                }}
+                onChoose={(person, reads) =>
+                  choose({ ...chosen, readers: withPerson(chosen.readers, person, reads) })
+                }
               />
             )}
             {pending && (

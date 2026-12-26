@@ -98,6 +98,7 @@
     "openLogin": "ログインの画面を開く"
   },
   "NoteWords": {
+    "nameSeparator": "、",
     "untitled": "無題",
     "formerMember": "退職者",
     "aiGenerated": "AI が半分以上を書いたノート",
@@ -1051,8 +1052,7 @@
     "tooMany": "「{q}」に一致する人が多いため、まだ指定していない人を表示できません。検索する文字を増やしてください。",
     "lost": {
       "readers": "読める人から外れる人: {count} 人（{names}）",
-      "coEditors": "共同編集者から外れる人: {count} 人（{names}）",
-      "separator": "、"
+      "coEditors": "共同編集者から外れる人: {count} 人（{names}）"
     },
     "agentRemove": "{name}さんがこのノートを編集できないようにする",
     "agentAdd": "{name}さんがこのノートを編集できるようにする"
@@ -1384,7 +1384,6 @@
       "private": "非公開（自分と管理者だけ）"
     },
     "restrictedTo": "指定した人だけ（{count, plural, =0 {まだ誰も指定していない} other {{names}}}）",
-    "nameSeparator": "、",
     "targetText": "{audience}・{published, select, yes {バージョン {revision} を公開中} other {まだ公開していない}}"
   },
   "BodyEditor": {

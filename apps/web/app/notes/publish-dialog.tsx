@@ -31,6 +31,7 @@ import type { Words } from '../../i18n/words';
 import { browserApi, type SecretScan } from '../../lib/api';
 import {
   type Audience,
+  applyAudience,
   lostPeople,
   peopleKey,
   settledAudience,
@@ -39,7 +40,6 @@ import {
 import {
   type AutosaveEvent,
   type AutosaveState,
-  appliedTarget,
   audienceLabel,
   canOpenPublish,
   canPublish,
@@ -57,7 +57,6 @@ import {
   type WaitingAttachments,
 } from '../../lib/autosave';
 import { bodyLang } from '../../lib/body-words';
-import { hasCoEditors } from '../../lib/co-editing';
 import { endSentence } from '../../lib/end-sentence';
 import type { Rendered } from '../../lib/preview-updates';
 import {
@@ -348,7 +347,7 @@ function PublishReview({
   if (session.submitted !== null && outcome.kind === 'done' && note !== null) {
     return (
       <Published
-        plan={publishPlan(session.submitted, t, hasCoEditors(note))}
+        plan={publishPlan(session.submitted, t)}
         id={note.id}
         revision={outcome.revision}
         leftover={outcome.leftover}
@@ -406,9 +405,9 @@ function Confirming({
   const chosen = choice !== null && sameTarget(choice.from, target) ? choice.to : target;
   const audience = settledAudience(chosen);
   /** 確定すると反映される公開先 */
-  const next = appliedTarget(target, audience);
+  const next = applyAudience(target, audience);
   const lostId = useId();
-  const plan = publishPlan(next, t, hasCoEditors(next));
+  const plan = publishPlan(next, t);
   const confirmation = { draft: session.draft, target, audience };
   // 開いたあとに、画面の内容が変わった（AI エージェントの書き込み、最新の内容の読み込みなど）
   const stale = !confirms(state, confirmation);
@@ -600,9 +599,7 @@ function Troubles({
   const words = useNoteWords();
   const { status, publishTrouble, targetChanged } = state;
   const names = (people: PublishTarget['coEditors']) =>
-    people.length === 0
-      ? t('target.nobody')
-      : people.map(words.authorName).join(t('nameSeparator'));
+    people.length === 0 ? t('target.nobody') : words.joinNames(people);
   return (
     <>
       {targetChanged !== null && (
@@ -752,14 +749,13 @@ function Settings({
               people={chosen.readers}
               busy={busy}
               onChoose={(person, reads) => {
-                if (busy) return false;
                 onChoose({ ...chosen, readers: withPerson(chosen.readers, person, reads) });
                 return true;
               }}
             />
           )}
           <div id={lostId} className="empty:hidden">
-            <LostPeople {...lostPeople(state.target, settledAudience(chosen))} />
+            <LostPeople {...lostPeople(state.target, chosen)} />
           </div>
           <CommentsCheckbox setting={comments} disabled={state.note.id === null || busy} />
         </>

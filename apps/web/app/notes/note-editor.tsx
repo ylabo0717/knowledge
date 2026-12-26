@@ -35,6 +35,7 @@ import {
   useApiErrorMessage,
   useApiErrorText,
 } from '../../lib/api-error-message';
+import { handlesOf } from '../../lib/audience';
 import {
   type AutosaveEvent,
   type AutosaveState,
@@ -46,7 +47,6 @@ import {
   forkKeepsDraft,
   hasSecretWarning,
   newAutosave,
-  type PublishTarget,
   publicationLabel,
   refOf,
   type SaveRequest,
@@ -145,7 +145,6 @@ async function send(
     return updatedEvent(result, t, errorText);
   }
   const { target, audience } = request;
-  const handles = (people: PublishTarget['readers']) => people.map(({ handle }) => handle);
   const result = await safe(
     browserApi.notes.publish(
       {
@@ -153,12 +152,12 @@ async function send(
         body: {
           visibility: target.visibility,
           publishedRevision: target.publishedRevision,
-          readers: handles(target.readers),
+          readers: handlesOf(target.readers),
           // 確認で外れる人の名前を見せたので、ほかの画面で変わった共同編集者を、見ないまま外さない
-          coEditors: audience?.visibility === 'private' ? handles(target.coEditors) : undefined,
+          coEditors: audience?.visibility === 'private' ? handlesOf(target.coEditors) : undefined,
           audience: audience && {
             visibility: audience.visibility,
-            readers: audience.visibility === 'restricted' ? handles(audience.readers) : undefined,
+            readers: handlesOf(audience.readers),
           },
           confirmSecrets: request.confirmSecrets,
         },

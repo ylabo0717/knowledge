@@ -761,24 +761,25 @@ export async function previewMarkdown(
   return rendered === null ? { kind: 'too_complex' } : { kind: 'rendered', html: rendered.html };
 }
 
-/**
- * 「公開する」を押した人が確かめた公開先。公開範囲と、比べた公開中の版の番号（まだ公開していなければ null）と、
- * 読める人として指定していた人のユーザー名（順番は問わない。公開範囲が restricted でなければ空）。
- * どれも省けない（省けば照合しない公開の道が残る）
- */
-export interface PublishTarget {
-  visibility: Visibility;
-  publishedRevision: number | null;
-  readers: string[];
-}
-
-/** 公開範囲か読める人を変える人が確かめた、いまの相手。人はユーザー名（順番は問わない） */
+/** 公開するか相手を変える人が確かめた、いまの相手 */
 export interface ConfirmedAudience {
   visibility: Visibility;
+  /** 読める人として指定していた人のユーザー名（順番は問わない。公開範囲が restricted でなければ空） */
   readers: string[];
-  /** 共同編集者。非公開にすると外れるので、だれが外れるかを確かめた人が添える。省けば照合しない */
+  /** 共同編集者のユーザー名（順番は問わない）。非公開にすると外れるので、だれが外れるかを確かめた人が添える。省けば照合しない */
   coEditors?: string[];
 }
+
+/**
+ * 「公開する」を押した人が確かめた公開先。いまの相手と、比べた公開中の版の番号（まだ公開していなければ null）。
+ * 共同編集者のほかは省けない（省けば照合しない公開の道が残る）
+ */
+export interface PublishTarget extends ConfirmedAudience {
+  publishedRevision: number | null;
+}
+
+/** 書く前に、ロックして読み直したノートと照合するもの。confirmed を省けば、相手は照合しない */
+type ExpectedTarget = Pick<PublishTarget, 'publishedRevision'> & { confirmed?: ConfirmedAudience };
 
 /** これから見せる相手 */
 export interface NextAudience {
@@ -805,7 +806,7 @@ function nextAccess(
   found: readonly MentionTarget[],
 ): NoteAccess | 'user_not_found' | null {
   const { visibility } = next;
-  const now = idsOf(current.readers);
+  const now = new Set(idsOf(current.readers));
   const known = new Map<string, string>([
     ...found.map(({ handle, userId }) => [handle, userId] as const),
     ...current.readers.map(({ handle, id }) => [handle, id] as const),
@@ -819,8 +820,8 @@ function nextAccess(
   const readerIds = visibility === 'restricted' ? [...chosen] : [];
   if (
     visibility === current.visibility &&
-    readerIds.length === now.length &&
-    readerIds.every((id) => now.includes(id))
+    readerIds.length === now.size &&
+    readerIds.every((id) => now.has(id))
   ) {
     return null;
   }
@@ -837,9 +838,12 @@ function nextAccess(
  */
 function targetChanged(
   current: NoteForUpdate,
-  confirmed: PublishTarget & ConfirmedAudience,
+  { publishedRevision, confirmed }: ExpectedTarget,
 ): boolean {
-  return publishedRevisionChanged(current, confirmed) || audienceChanged(current, confirmed);
+  return (
+    publishedRevisionChanged(current, { publishedRevision }) ||
+    (confirmed !== undefined && audienceChanged(current, confirmed))
+  );
 }
 
 /** 確かめた相手 confirmed が、いまのノートと違うか */
@@ -920,8 +924,7 @@ export async function publishNote(
   viewer: Viewer,
   id: string,
   expectedVersion: number,
-  options: { confirmSecrets?: boolean; audience?: NextAudience } & PublishTarget &
-    ConfirmedAudience,
+  options: { confirmSecrets?: boolean; audience?: NextAudience } & PublishTarget,
 ): Promise<PublishNoteResult> {
   const at = deps.clock.now();
   // HTML を作る変換と秘密情報の検知は、行をロックする前に済ませる。変換できなければ、秘密情報は調べない。ロックした行のバージョン番号が同じなら、本文も同じ
@@ -955,14 +958,12 @@ export async function publishNote(
   const blockedBySecrets =
     (secrets.findings.length > 0 || !secrets.complete) &&
     (viewer.kind === 'token' || !options.confirmSecrets);
-  // はじめての投稿になりうるのは、まだ公開していないノートだけ。公開し直すときは調べない
-  const sharedBefore =
-    draft === null ||
-    draft.publishedRevision !== null ||
-    (await deps.notes.hasSharedNotes(draft.ownerId));
-
-  const { audience } = options;
-  const found = await findReaders(deps, audience);
+  const { audience, publishedRevision: comparedRevision } = options;
+  const [sharedBefore, found] = await Promise.all([
+    // はじめての投稿になりうるのは、まだ公開していないノートだけ。公開し直すときは調べない
+    draft === null || draft.publishedRevision !== null || deps.notes.hasSharedNotes(draft.ownerId),
+    findReaders(deps, audience),
+  ]);
 
   const decided = await deps.notes.publish(id, (current): NotePublishDecision => {
     const refusal =
@@ -971,7 +972,9 @@ export async function publishNote(
     if (current.version !== expectedVersion || seen?.version !== expectedVersion) {
       return { kind: 'conflict' };
     }
-    if (targetChanged(current, options)) return { kind: 'target_changed' };
+    if (targetChanged(current, { publishedRevision: comparedRevision, confirmed: options })) {
+      return { kind: 'target_changed' };
+    }
     const { session, latestRevision, publishedRevision } = current;
     if (!hasUnpublishedChanges(current)) return { kind: 'unchanged' };
     const access = audience === undefined ? null : nextAccess(current, audience, found);
@@ -1053,15 +1056,17 @@ export async function publishNote(
   }
 }
 
-export type ChangeVisibilityResult =
-  | { kind: 'updated'; draft: NoteDraft }
-  | { kind: 'not_found' }
-  | { kind: 'forbidden' }
-  /** 変える人が比べた公開中の版が、いまのノートと違った。何も書かず、いまの下書きを返す */
-  | { kind: 'target_changed'; current: NoteDraft };
+/** 読める人か共同編集者を外す操作の結果 */
+type RemovePersonResult =
+  { kind: 'updated'; draft: NoteDraft } | { kind: 'not_found' } | { kind: 'forbidden' };
 
-/** 人を選んで変える操作の結果。user_not_found は、選んだ人の中に、いない人・無効な人・承認待ちの人がいて、何も書かなかった */
-export type ChangeReadersResult = ChangeVisibilityResult | { kind: 'user_not_found' };
+/** 公開範囲を変えるか、人を足す操作の結果 */
+export type ChangeVisibilityResult =
+  | RemovePersonResult
+  /** 変える人が確かめた公開先が、いまのノートと違った。何も書かず、いまの下書きを返す */
+  | { kind: 'target_changed'; current: NoteDraft }
+  /** 選んだ人の中に、いない人・無効な人・承認待ちの人がいた。何も書かない */
+  | { kind: 'user_not_found' };
 
 /**
  * 公開範囲と読める人をまとめて変える（PUT /notes/{id}/visibility）。人も AI も同じ。本文を変えないので、バージョン番号は照合も上げもしない。
@@ -1077,19 +1082,14 @@ export async function changeVisibility(
   viewer: Viewer,
   id: string,
   next: NextAudience,
-  expected: Pick<PublishTarget, 'publishedRevision'> & { confirmed?: ConfirmedAudience },
-): Promise<ChangeReadersResult> {
+  expected: ExpectedTarget,
+): Promise<ChangeVisibilityResult> {
   const at = deps.clock.now();
   const found = await findReaders(deps, next);
   const decided = await deps.notes.changeAccess(id, (current): NoteAccessDecision => {
     const refusal = denyManage(current, viewer);
     if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
-    if (
-      publishedRevisionChanged(current, expected) ||
-      (expected.confirmed !== undefined && audienceChanged(current, expected.confirmed))
-    ) {
-      return { kind: 'target_changed' };
-    }
+    if (targetChanged(current, expected)) return { kind: 'target_changed' };
     const access = nextAccess(current, next, found);
     if (access === 'user_not_found') return { kind: 'user_not_found' };
     if (access === null) return { kind: 'unchanged' };
@@ -1117,7 +1117,7 @@ export async function changeVisibility(
 function audienceResult(
   id: string,
   { decision, draft }: Decided<NoteAccessDecision>,
-): ChangeReadersResult {
+): ChangeVisibilityResult {
   switch (decision.kind) {
     case 'not_found':
     case 'forbidden':
@@ -1171,7 +1171,7 @@ async function addPerson(
   handle: string,
   list: PeopleList,
   changed: (current: NoteForUpdate) => boolean,
-): Promise<ChangeReadersResult> {
+): Promise<ChangeVisibilityResult> {
   const at = deps.clock.now();
   const [user] = await deps.users.findActiveByHandles([handle]);
   const decided = await deps.notes.changeAccess(id, (current): NoteAccessDecision => {
@@ -1194,7 +1194,7 @@ async function removePerson(
   id: string,
   handle: string,
   list: PeopleList,
-): Promise<Exclude<ChangeVisibilityResult, { kind: 'target_changed' }>> {
+): Promise<RemovePersonResult> {
   const at = deps.clock.now();
   const { decision, draft } = await deps.notes.changeAccess(id, (current): NoteAccessDecision => {
     const refusal = denyManage(current, viewer);
@@ -1218,7 +1218,7 @@ export function addReader(
   id: string,
   handle: string,
   expected: Pick<PublishTarget, 'publishedRevision'>,
-): Promise<ChangeReadersResult> {
+): Promise<ChangeVisibilityResult> {
   return addPerson(
     deps,
     viewer,
@@ -1239,7 +1239,7 @@ export function removeReader(
   viewer: Viewer,
   id: string,
   handle: string,
-): Promise<Exclude<ChangeVisibilityResult, { kind: 'target_changed' }>> {
+): Promise<RemovePersonResult> {
   return removePerson(deps, viewer, id, handle, 'readers');
 }
 
@@ -1254,7 +1254,7 @@ export function addCoEditor(
   viewer: Viewer,
   id: string,
   handle: string,
-): Promise<ChangeReadersResult> {
+): Promise<ChangeVisibilityResult> {
   return addPerson(
     deps,
     viewer,
@@ -1275,7 +1275,7 @@ export function removeCoEditor(
   viewer: Viewer,
   id: string,
   handle: string,
-): Promise<Exclude<ChangeVisibilityResult, { kind: 'target_changed' }>> {
+): Promise<RemovePersonResult> {
   return removePerson(deps, viewer, id, handle, 'coEditors');
 }
 
