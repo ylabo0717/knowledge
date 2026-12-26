@@ -485,7 +485,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     );
   });
 
-  it('死活確認のほかの操作には、要求が多すぎるときの 429 と Retry-After を載せる。回数の上限は、トークンか一時 URL で呼べる操作だけ', () => {
+  it('ログインかトークンか一時 URL で呼ぶ操作には、要求が多すぎるときの 429 と Retry-After を載せる。回数の上限は、トークンか一時 URL で呼べる操作だけ', () => {
     // 一時 URL へのアップロードは、トークンの代わりに URL ごとに数える
     for (const name of ['GET /notes/{id}', 'POST /attachments/uploads/{secret}']) {
       const { responses } = endpointOf(name).operation;

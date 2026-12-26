@@ -1,8 +1,8 @@
 import { tooManyWaiting } from '@knowledge/contract';
 import { Hono } from 'hono';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_COOKIE } from './authenticate.js';
-import { shareFairly } from './fair-queue.js';
+import { IDLE_MS, shareFairly } from './fair-queue.js';
 
 /** 応答を返す時をテストが決める API。started は処理を始めた順の要求 */
 function setup() {
@@ -27,7 +27,7 @@ function setup() {
       },
     });
     finish.set(`${name}:end`, () => close());
-    return c.body(body);
+    return c.body(body, 200, c.req.path === '/mcp' ? { 'content-type': 'text/event-stream' } : {});
   });
   app.onError((_, c) => c.text('', 500));
   /** 待っている処理を、始められるところまで進める */
@@ -55,20 +55,23 @@ function setup() {
   };
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 const alice = { cookie: 'alice' };
 const names = (prefix: string, count: number) =>
   Array.from({ length: count }, (_, i) => `${prefix}${i + 1}`);
 
 describe('1 人の要求が、ほかの人の要求を待たせない', () => {
-  it('同じログインの要求は 6 件まで同時に進め、残りは届いた順に待たせる。ほかの人・トークン・ログイン前は待たない', async () => {
+  it('同じログインの要求は 6 件まで同時に進め、残りは届いた順に待たせる。ほかの人とトークンは待たない', async () => {
     const s = setup();
     for (const name of names('a', 8)) await s.send(name, alice);
     expect(s.started).toEqual(names('a', 6));
 
     await s.send('b', { cookie: 'bob' });
     await s.send('t', { bearer: 'token' });
-    await s.send('anonymous');
-    expect(s.started.slice(6)).toEqual(['b', 't', 'anonymous']);
+    expect(s.started.slice(6)).toEqual(['b', 't']);
 
     await s.end('a3');
     expect(s.started.at(-1)).toBe('a7');
@@ -152,18 +155,46 @@ describe('1 人の要求が、ほかの人の要求を待たせない', () => {
     expect(s.started).toEqual([...names('u', 3), 'other']);
   });
 
-  it('ログインしていない要求は、パスごとに分ける', async () => {
+  it('送りながら処理する MCP の応答は、送り終えるまでを 1 つと数える', async () => {
     const s = setup();
-    for (const name of names('m', 7)) await s.send(name, {}, { path: '/mcp' });
-    await s.send('login', {}, { path: '/api/v1/auth/code' });
-    expect(s.started).toEqual([...names('m', 6), 'login']);
+    const agent = { bearer: 'token' };
+    const sent = [];
+    for (const name of names('stream', 7)) sent.push(await s.send(name, agent, { path: '/mcp' }));
+    for (const name of names('stream', 6)) await s.end(name);
+    expect(s.started).toEqual(names('stream', 6));
+    const [first] = sent;
+    const body = (await first?.response)?.text();
+    await s.end('stream1:end');
+    await body;
+    await s.settle();
+    expect(s.started.at(-1)).toBe('stream7');
   });
 
-  it('みんなの分を送る画面サーバーと、死活確認は待たせない', async () => {
+  it('受け取る側が止めた書き出しは、30 秒進まなければ次を待たせない。続きは送る', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const s = setup();
+    const zip = { path: '/api/v1/notes.zip' };
+    const first = await s.send('stream1', alice, zip);
+    await s.end('stream1');
+    for (const name of ['stream2', 'stream3']) await s.send(name, alice, zip);
+    vi.advanceTimersByTime(IDLE_MS - 1);
+    await s.settle();
+    expect(s.started).toEqual(['stream1']);
+    vi.advanceTimersByTime(1);
+    await s.settle();
+    expect(s.started).toEqual(['stream1', 'stream2']);
+    // 再開して終わっても、もう 1 つ分は譲らない
+    const body = (await first.response).text();
+    await s.end('stream1:end');
+    expect(await body).toBe('a');
+    await s.settle();
+    expect(s.started).toEqual(['stream1', 'stream2']);
+  });
+
+  it('みんなの分を送る画面サーバーと、だれのものか分からない要求（ログインなど）は待たせない', async () => {
     const s = setup();
     for (const name of names('w', 8)) await s.send(name, { bearer: 'web' });
-    for (const name of names('n', 6)) await s.send(name);
-    await s.send('ready', {}, { path: '/api/v1/health/ready' });
-    expect(s.started).toHaveLength(15);
+    for (const name of names('n', 8)) await s.send(name, {}, { path: '/api/v1/auth/code' });
+    expect(s.started).toHaveLength(16);
   });
 });

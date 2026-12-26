@@ -12,18 +12,22 @@ import { problemResponse, toProblem } from './problem.js';
 const MAX_WAITING = 300;
 
 /** 同時に進める数。DB の接続（10 本）を 1 つのログインの要求で埋めにくくする。1 つのページが並べて送る要求は、6 ずつでも遅くならない */
-const REQUESTS = { name: 'requests', running: 6, untilSent: false } as const;
+const REQUESTS = { name: 'requests', running: 6 };
 /** 本文が届き終わるまで続くので、遅い回線で大きなファイルを送っている間に、同じ人の画面を待たせないよう分ける */
-const UPLOADS = { name: 'uploads', running: 3, untilSent: false } as const;
-/** すべてのノートを読みながら送るので、応答のヘッダーではなく、本文を送り終えるまでを 1 つと数える */
-const EXPORTS = { name: 'exports', running: 1, untilSent: true } as const;
+const UPLOADS = { name: 'uploads', running: 3 };
+/** すべてのノートを読みながら送るので重い */
+const EXPORTS = { name: 'exports', running: 1 };
+
+/**
+ * 送りながら処理する応答が、これだけ進まなければ、終わったとみなして次に譲る。受け取る側が止めた書き出しは、サーバーの手を使わないので、
+ * その人の次の書き出しを待たせない。応答は切らず、受け取る側が再開すれば続きを送る
+ */
+export const IDLE_MS = 30_000;
 
 const pathOf = (procedure: { '~orpc': { route: { path?: string } } }) =>
   `${API_PREFIX}${procedure['~orpc'].route.path}`;
 export const UPLOAD_PATH = pathOf(contract.attachments.upload);
 const EXPORT_PATH = pathOf(notesZip);
-/** 死活確認。混んでいても答えられるように待たせない */
-export const HEALTH_PATHS = [pathOf(contract.health), pathOf(contract.readiness)];
 
 /** 空くのを待つ要求の列。だれも使わなくなったら消すので、たまり続けない */
 interface Lane {
@@ -33,11 +37,12 @@ interface Lane {
 
 /**
  * だれかがまとめて送った要求で、ほかの人の要求を待たせない。ログイン（Cookie）・トークン・一時 URL ごとに列を分け、同時に進める数を
- * 限り、残りは列で待たせる。断らずに待たせるので、並べて送るだけのふつうのページは失敗しない。ログインしていない要求は
- * だれのものか分からないので、パスごとに 1 つの列にする。/mcp に本文を少しずつ送って列をふさいでも、ログインは止まらない。
- * 使えない値も 1 つの列になるが、認証で断るだけなので軽い。画面サーバーは、読む人みんなの分を 1 つの秘密の値で送るので限らない。
- * 認証より先に決めるので、人ではなくログインごとになり、
- * いくつもログインすれば、その分だけ並べて進められる。API は 1 つのプロセスで動かすので、メモリーで数える
+ * 限り、残りは列で待たせる。断らずに待たせるので、並べて送るだけのふつうのページは失敗しない。
+ * 認証より先に決めるので、人ではなくログインごとになり、いくつもログインすれば、その分だけ並べて進められる。使えない値も 1 つの列に
+ * なるが、認証で断るだけなので軽い。
+ * 何も付けない要求は限らない。1 つの列にまとめると、だれかがふさいだときに全員がログインできなくなり、分けるための手がかりもない。
+ * ログインのほかは DB に触れずに断るので軽い。画面サーバーも、読む人みんなの分を 1 つの秘密の値で送るので限らない。
+ * API は 1 つのプロセスで動かすので、メモリーで数える
  */
 export function shareFairly(
   deps: Pick<AppDeps, 'webReaderSecret'>,
@@ -60,14 +65,14 @@ export function shareFairly(
   }
 
   return async (c, next) => {
-    if (HEALTH_PATHS.includes(c.req.path)) return next();
     const uploadUrl = uploadUrlSecret(c.req.path);
     const bearer = bearerSecret(c.req.header('authorization'));
     if (bearer !== null && isWebReaderSecret(deps, bearer)) return next();
-    const { name, running, untilSent } = kindOf(c, uploadUrl);
     const credential = uploadUrl ?? bearer ?? getCookie(c, SESSION_COOKIE);
-    const owner = credential === undefined ? c.req.path : digest(credential).toString('base64');
-    const leave = await enter(`${name}:${owner}`, running, c.req.raw.signal);
+    if (credential === undefined) return next();
+    const kind = kindOf(c, uploadUrl);
+    const key = `${kind.name}:${digest(credential).toString('base64')}`;
+    const leave = await enter(key, kind.running, c.req.raw.signal);
     if (leave === null) {
       const res = problemResponse(toProblem(tooManyWaiting));
       res.headers.set('retry-after', '1');
@@ -76,7 +81,10 @@ export function shareFairly(
     try {
       await next();
     } finally {
-      if (untilSent && c.res.body) c.res = new Response(whenClosed(c.res.body, leave), c.res);
+      // 本文を送りながら処理を続ける応答（書き出しと、MCP のツールの結果）は、ヘッダーではなく本文を送り終えるまでを 1 つと数える
+      const streams =
+        kind === EXPORTS || c.res.headers.get('content-type')?.startsWith('text/event-stream');
+      if (streams && c.res.body) c.res = new Response(whenDone(c.res.body, leave), c.res);
       else leave();
     }
   };
@@ -103,13 +111,26 @@ function turn(lane: Lane, signal: AbortSignal): Promise<boolean> {
   });
 }
 
-/** 読み終えるか、途中で失敗するか、受け取る側がやめたら closed を 1 回だけ呼ぶ */
-function whenClosed(body: ReadableStream<Uint8Array>, closed: () => void) {
-  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+/** 読み終えるか、途中で失敗するか、受け取る側がやめるか、IDLE_MS のあいだ進まなければ、done を 1 回だけ呼ぶ */
+function whenDone(body: ReadableStream<Uint8Array>, done: () => void) {
+  let called = false;
+  const finish = () => {
+    clearTimeout(idle);
+    if (!called) done();
+    called = true;
+  };
+  let idle = setTimeout(finish, IDLE_MS);
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      controller.enqueue(chunk);
+      clearTimeout(idle);
+      if (!called) idle = setTimeout(finish, IDLE_MS);
+    },
+  });
   // 失敗は readable にも伝わり、応答を送る側が扱う
   body
     .pipeTo(writable)
     .catch(() => {})
-    .finally(closed);
+    .finally(finish);
   return readable;
 }
