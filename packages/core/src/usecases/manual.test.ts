@@ -88,5 +88,7 @@ describe('「使い方」のページ', () => {
       (await listManual(deps, viewer, 'ja')).map(({ slug }) => slug);
     expect(await slugsFor(session)).toEqual(['getting-started']);
     expect(await slugsFor({ ...session, role: 'admin' })).toEqual(['getting-started', 'users']);
+    const token: Viewer = { kind: 'token', userId: 'u-1', tokenId: 't-1', scopes: ['notes:read'] };
+    expect(await slugsFor(token)).toEqual(['getting-started']);
   });
 });

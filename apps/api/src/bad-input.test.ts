@@ -866,4 +866,16 @@ describe.skipIf(!baseUrl)('PostgreSQL で組み立てた API に、悪い値を 
       expect(await send('DELETE /comments/{id}/like')).toEqual({ count: 0, liked: false });
     });
   });
+
+  it('ない「使い方」のページは、決まったコードの 404 で断る', async () => {
+    await undone(async (tx) => {
+      const app = createApp(compose(tx));
+      const read = (slug: string) =>
+        app.request(`${API_PREFIX}/manual/${slug}?locale=ja`, { headers: seed.callers.session });
+      expect(await (await read('getting-started')).json()).toMatchObject({ title: 'はじめに' });
+      const missing = await read('missing');
+      expect(missing.status).toBe(404);
+      expect(await missing.json()).toMatchObject({ code: 'MANUAL_PAGE_NOT_FOUND' });
+    });
+  });
 });
