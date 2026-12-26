@@ -77,6 +77,7 @@ import { SettledLink } from '../settled-link';
 import { actionLink, actions, alert, badge, hint, textLink } from '../styles';
 import { TrashButton } from './[id]/trash-button';
 import { VisibilityControl } from './[id]/visibility-control';
+import { AppendComment } from './append-comment';
 import { BeingEditedPanel, useTurns } from './being-edited';
 import { CopyDraft } from './copy-draft';
 import { useEditPosition } from './edit-position';
@@ -761,7 +762,19 @@ function Editor({
         editorArea={editorArea}
         uploading={uploading}
         sideBySide={!besideList}
-        editorTools={find.button}
+        editorTools={
+          <>
+            {find.button}
+            {created && created.publishedRevision !== null && !coEditing && !locked && (
+              <AppendComment
+                key={created.id}
+                noteId={created.id}
+                writer={userId}
+                body={session.body}
+              />
+            )}
+          </>
+        }
         status={
           <p
             role="status"

@@ -19,6 +19,8 @@ const { create } = comments;
 vi.mock('../../../lib/api', () => ({ browserApi: { comments } }));
 
 import type { CommentThread, NoteComment } from '../../../lib/api';
+import { asksBeforeUnload } from '../../../lib/testing/asks-before-unload';
+import { leaveUnasked } from '../../../lib/unsaved-mark';
 import { Comments } from './comments';
 
 const mine: CommentThread = {
@@ -139,6 +141,33 @@ it('開いている書く欄と返信の欄は、受け付けなくすると消�
   expect(forms()).toBe(1);
 });
 
+it('読み込み直す前に、送信済みのコメント以外に書きかけの返信があれば確かめ、キャンセルしたら確かめない', async () => {
+  accepted();
+  await show([mine], true);
+  expect(asksBeforeUnload()).toBe(false);
+  await write('コメント', '記入途中の連絡 203号室');
+  expect(asksBeforeUnload()).toBe(true);
+  await press('返信');
+  await write('返信', '書きかけの返信');
+  await press('コメントする');
+  expect(written('コメント')).toBe('');
+  expect(asksBeforeUnload()).toBe(true);
+  await press('キャンセル');
+  await press('返信');
+  expect(written('返信')).toBe('');
+  expect(asksBeforeUnload()).toBe(false);
+});
+
+it('編集を開いただけでは読み込み直す前に確かめず、本文を変えてから元に戻すまで確かめる', async () => {
+  await show([mine], true);
+  await press('編集');
+  expect(asksBeforeUnload()).toBe(false);
+  await write('コメントを編集', '修正中');
+  expect(asksBeforeUnload()).toBe(true);
+  await write('コメントを編集', mine.body);
+  expect(asksBeforeUnload()).toBe(false);
+});
+
 it('開いたあとに受け付けなくなったノートに送ると、原稿を残して、受け付けていないことを知らせる', async () => {
   create.mockRejectedValue(
     new ORPCError('COMMENTS_CLOSED', { status: 403, defined: true, message: CLOSED }),
@@ -149,6 +178,7 @@ it('開いたあとに受け付けなくなったノートに送ると、原稿�
   expect(create).toHaveBeenCalledTimes(1);
   expect(alerts()).toEqual([CLOSED]);
   expect(written('コメント')).toBe('書きかけ');
+  expect(asksBeforeUnload()).toBe(true);
 });
 
 it('書きかけのある欄は、受け付けなくしても残す。何も書いていない欄だけを消す', async () => {
@@ -312,8 +342,12 @@ it('別の人がログインして描き直したら、前の人の書きかけ�
   };
   await show([], true);
   await act(async () => editor().dispatch({ changes: { from: 0, insert: '前の人の書きかけ' } }));
+  expect(asksBeforeUnload()).toBe(true);
+  leaveUnasked();
+  expect(asksBeforeUnload()).toBe(false);
   await show([], true, 'u-2');
   expect(editor().state.doc.toString()).toBe('');
+  expect(asksBeforeUnload()).toBe(false);
   await act(async () => editor().dispatch({ changes: { from: 0, insert: 'いまの人' } }));
   await press('コメントする');
   expect(create.mock.calls[0]?.[1]).toEqual({ context: { writer: 'u-2' } });

@@ -11,6 +11,7 @@ export function EditorMessages({ children }: { children: ReactNode }) {
         'BodyWords',
         'CoEditors',
         'Visibility',
+        'Comments',
         'CommentsSetting',
         'CopyLink',
         'Editor',

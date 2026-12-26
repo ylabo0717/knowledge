@@ -811,6 +811,12 @@
     "jump": "Links to this note: {initial}"
   },
   "Comments": {
+    "append": "Append from comments",
+    "appendBody": "Add to end of note",
+    "appendGuide": "This adds the comment’s Markdown to the end of your draft. Review it before publishing or saving privately.",
+    "appendAttachment": "You can’t add a comment with attachments. Copy just the text you need.",
+    "appendChanged": "The comment changed or was deleted. Review the list and choose again.",
+    "closeAppend": "Close",
     "failed": "Couldn't load comments.",
     "reloadFailed": "Saved, but the list couldn't be reloaded.",
     "latestFailed": "Couldn't load the latest comments.",

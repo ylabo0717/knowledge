@@ -30,6 +30,18 @@ To show which part your comment is about, select a sentence in the note.
 
 Type `@` and a name to choose a person from the list. They're notified if they can read the note.
 
+Your browser asks before reloading the page when you have an unsent comment or reply. Stay on the page to keep writing. Signing out or selecting **Cancel** while replying or editing discards your changes.
+
+## Add a comment to your note
+
+You can add a comment or reply to a note you own, including a note you saved privately.
+
+1. Open the editor and select **Append from comments**.
+2. Review the comment and select **Add to end of note**. Its Markdown appears at the end of your draft. If the comment has attachments, copy just the text you need instead.
+3. Keep the parts you need, select **Review changes**, and publish the note or save it privately.
+
+You can now find the note by searching for the words you added. Only the owner can find a private note in search. Editing or deleting the original comment leaves the note unchanged.
+
 ## If something goes wrong
 
 - If there's no comment box, the author has turned off comments for the note.

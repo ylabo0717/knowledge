@@ -289,6 +289,43 @@ test('公開したノートを、ほかの人が検索で見つけて開ける',
   await expect(reader.getByRole('article')).toContainText('検索で見つけてほしい本文です。');
 });
 
+test('持ち主がコメントの補足を本文に加えて公開すると、読者が検索で見つけられる', async ({
+  writer,
+  reader,
+}) => {
+  const title = unique('操作手順');
+  const path = await write(writer, title, '青いボタンを押します。');
+  await publish(writer, '公開設定へ');
+  await reader.goto(path);
+  const term = unique('水色ボタン');
+  const comment = `現場での通称は${term}です。`;
+  await reader.getByRole('textbox', { name: 'コメント', exact: true }).click();
+  await reader.keyboard.insertText(comment);
+  await reader.getByRole('button', { name: 'コメントする' }).click();
+  await expect(reader.getByRole('article', { name: /のコメント$/ })).toContainText(comment);
+
+  await writer.getByRole('button', { name: 'コメントから追記' }).click();
+  const dialog = writer.getByRole('dialog');
+  await expect(dialog).toContainText(comment);
+  await dialog.getByRole('button', { name: '本文の末尾に追加' }).click();
+  await expect(writer.getByRole('textbox', { name: '本文' })).toContainText(comment);
+  await expect(saved(writer)).toBeVisible();
+  await reader.reload();
+  const article = reader.locator('.note-body[data-heading-links]');
+  await expect(article).toContainText('青いボタンを押します。');
+  await expect(article).not.toContainText(comment);
+  await publish(writer, '変更を確認');
+
+  const found = reader.getByRole('main').getByRole('link', { name: title });
+  await expect(async () => {
+    await reader.goto(`/search?q=${encodeURIComponent(term)}`);
+    await expect(found).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  await found.click();
+  await expect(article).toContainText('青いボタンを押します。');
+  await expect(article).toContainText(comment);
+});
+
 test('図を描いて本文に入れ、描き直して公開すると、ほかの人が見られる', async ({
   writer,
   reader,
