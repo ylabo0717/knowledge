@@ -329,7 +329,7 @@ it('「指定した人だけ」を選ぶと、読める人の一覧と足す欄�
   await choose('指定した人だけ');
   expect(chosen()).toEqual(['指定した人だけ']);
   expect(input()).not.toBeNull();
-  expect(document.body.textContent).toContain('なし');
+  expect(picker('指定読者')?.textContent).toContain('なし');
 });
 
 it('検索して選ぶと足し、すでに足した人は候補に出さない。足したあとは続けて検索できる', async () => {
@@ -556,7 +556,7 @@ it('兼任者はひとりと数え、指定読者から外したあとも共同�
   expect(audience()).toContain('花子 @hanako指定読者・共同編集者');
   await click(picker('指定読者')?.querySelector('button'));
   expect(audience()).toContain('花子 @hanako共同編集者');
-  expect(document.body.textContent).not.toContain('まだ誰も指定していません');
+  expect(picker('指定読者')?.textContent).toContain('なし');
 });
 
 it('無効な共同編集者しかいないとき、空の内訳を出さない', async () => {

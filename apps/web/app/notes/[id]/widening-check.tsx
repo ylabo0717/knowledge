@@ -102,7 +102,7 @@ export function WideningCheck({
   check: { found, retry },
 }: {
   id: string;
-  /** いまの公開範囲 */
+  /** 反映済みの公開範囲と指定読者、共同編集者 */
   applied: Audience & ChosenPeople;
   publishedRevision: number;
   /** 新しく読めるようになる人（gainedReaders） */
