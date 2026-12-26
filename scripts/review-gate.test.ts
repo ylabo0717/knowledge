@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -67,10 +67,10 @@ const record = (name: string, report: string) => {
   return run(['record', name, path]);
 };
 
-/** 記録を求められたファイルのすべてに、見直しごとに違う結果を書いて記録する */
+/** main から変えたファイルのすべてに、見直しごとに違う結果を書いて記録する */
 const review = (name: string) => {
-  const files = [...run(['record', name]).stderr.matchAll(/^- (.+)$/gm)].map(([, file]) => file);
-  return record(name, files.map((file) => `- ${file}: ${name} で見た結果\n`).join('') || name);
+  const files = git('diff', '--name-only', '--no-renames', '-z', 'origin/main', 'HEAD').split('\0');
+  return record(name, files.map((file) => `- ${file}: ${name} で見た結果\n`).join(''));
 };
 
 /** コードの見直しをすべて記録する */
@@ -251,6 +251,25 @@ it('同じフォルダーのファイルは、フォルダーの 1 行にまと�
   const result = record('simplify', '- images/: 画像を足しただけ\n');
   expect(result.status).toBe(1);
   expect(result.stderr.match(/^- .+$/gm)).toEqual(['- images/sub/3.png']);
+});
+
+it('記録した結果を、いまの変更の分だけ見直しごとに出す', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  commit('b.ts', 'export const b = 2;\n');
+  record('simplify', '- a.ts: 重なりはない\n- b.ts: 長い\n');
+  commit('b.ts', 'export const b = 3;\n');
+  record('simplify', '- b.ts: 短くした\n');
+  record('security-review', '- ./: 入力を扱わない\n');
+  expect(run(['results']).stdout).toBe(
+    '### /simplify\n\n- a.ts: 重なりはない\n- b.ts: 短くした\n\n### /security-review\n\n- ./: 入力を扱わない\n\n',
+  );
+});
+
+it('ファイルをリンクに変えても、ほかのファイルの記録とずれない', () => {
+  rmSync(join(repo, 'a.ts'));
+  symlinkSync('b.ts', join(repo, 'a.ts'));
+  commit('b.ts', 'export const b = 2;\n');
+  expect(record('simplify', '- a.ts: リンクにした\n').stderr.match(/^- .+$/gm)).toEqual(['- b.ts']);
 });
 
 it('結果のファイルを読めなければ記録しない', () => {
