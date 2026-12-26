@@ -52,6 +52,7 @@
     "MAIL_REQUIRED": "Without SSO, users log in with a code sent by email, but no mail server is set up. Set up email first.",
     "SSO_REQUIRED": "Without email, login codes can't be sent, and SSO isn't set up, so no one could log in. Set up SSO first.",
     "SSO_NOT_CONFIGURED": "SSO isn't set up.",
+    "HOST_NOT_ALLOWED": "The server's settings (OUTBOUND_ALLOWED_HOSTS) don't allow sending to the host of this URL. If you need it, ask the server operator to add it.",
     "SEMANTIC_SEARCH_NOT_CONFIGURED": "Semantic search isn't set up."
   },
   "Login": {
@@ -2428,6 +2429,7 @@
       "TIMEOUT": "no response in time",
       "CONNECTION_FAILED": "couldn't connect",
       "ADDRESS_NOT_ALLOWED": "address not allowed",
+      "HOST_NOT_ALLOWED": "host not allowed by the server's settings",
       "SECRET_UNREADABLE": "the signing secret can't be read and must be rotated"
     }
   },
@@ -2648,6 +2650,7 @@
     "failure": {
       "unreachable": "Couldn't connect to {url}. Check the URL and the server's network.",
       "not_embedding": "{url} responded but couldn't create embeddings. Check the URL and that the inference server has loaded the model.",
+      "host_not_allowed": "The server's settings (OUTBOUND_ALLOWED_HOSTS) don't allow sending to the host of {url}. If you need it, ask the server operator to add it.",
       "dimensions": "The model at {url} can't be used. Use a model that returns 512-dimensional embeddings.",
       "model_mismatch": "The model loaded by {url} doesn't match what you entered. It has loaded {model}, revision {revision}."
     }

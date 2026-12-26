@@ -1,4 +1,10 @@
-import { emailDomain, type LoginSettings, parseAddressList } from '@knowledge/core';
+import { isIPv6 } from 'node:net';
+import {
+  emailDomain,
+  type LoginSettings,
+  type OutboundPolicy,
+  parseAddressList,
+} from '@knowledge/core';
 
 /** 記号を %40 の形で書いた値として読めるか */
 function decodable(written: string): boolean {
@@ -77,4 +83,30 @@ export function loginSettingsFromEnv(env: Env): Partial<LoginSettings> {
     ...(emailDomains.length > 0 && { emailDomains }),
     ...(requireApproval !== undefined && { requireApproval }),
   };
+}
+
+/**
+ * 管理画面で決めた送り先に送ってよいか。OUTBOUND_ALLOWED_HOSTS（ホストの名前か IP アドレスのカンマ区切り）にあるホストだけを許し、空なら限らない。
+ * 名前はそのまま照合し、サブドメインや、名前を引いた先のアドレスでは許さない。ポートは見ない
+ */
+export function outboundPolicyFromEnv(env: Env): OutboundPolicy {
+  const written = (env.OUTBOUND_ALLOWED_HOSTS ?? '')
+    .split(',')
+    .map((host) => host.trim())
+    .filter((host) => host !== '');
+  const hosts = new Set(written.map(hostnameOf));
+  return { allows: (url) => hosts.size === 0 || hosts.has(new URL(url).hostname) };
+}
+
+/** 送り先の URL の hostname と比べられるよう、小文字や Punycode に直す。書き間違いで黙って広くも狭くもならないよう、ホストのほかを書いていれば起動を止める */
+function hostnameOf(written: string): string {
+  const host = isIPv6(written) ? `[${written}]` : written;
+  const url = URL.parse(`http://${host}`);
+  // ポートの 80 は URL が落とすので、: も見る。* は URL としては読めるが、どのホストとも一致しない
+  if (url === null || url.href !== `http://${url.hostname}/` || /[/*]|:\d+$/.test(host)) {
+    throw new Error(
+      `OUTBOUND_ALLOWED_HOSTS の「${written}」はホストの名前として使えません。https:// やポートを付けず、search.example.com の形で書いてください`,
+    );
+  }
+  return url.hostname;
 }

@@ -33,7 +33,7 @@
 信頼するもの:
 
 - サーバー、データベース、ストレージ、`.env` を扱える運用者。運用者からデータを隠す仕組みはない
-- 管理者。他人の公開範囲の限られたノートも、画面からなら読める。読んだことは監査ログに残る。下書きとゴミ箱のノートは、管理者でも読めない
+- 管理者。他人の公開範囲の限られたノートも、画面からなら読める。読んだことは監査ログに残る。下書きとゴミ箱のノートは、管理者でも読めない。管理画面で決める Webhook と推論サーバーの送り先は、運用者が `OUTBOUND_ALLOWED_HOSTS` で限れる（初期値は限らない）
 - 設定した ID プロバイダー、SMTP サーバー、埋め込みのサーバー
 
 Office ファイルの変換サーバーは信頼しません。投稿されたファイルに乗っ取られうるものとして切り離し、データベースにも、ストレージの鍵にも、外のネットワークにも届かないようにしています。ただし、乗っ取られると、そのあとに変換する添付ファイル（非公開のノートのものも含む）の中身を読まれ、プレビューの PDF を書き換えられ、通知や検索の更新も含むジョブ処理全体を止められます。
@@ -76,7 +76,7 @@ Who we defend against:
 What we trust:
 
 - Operators who can access the server, database, storage and `.env`. Nothing hides data from them.
-- Administrators. From the screens they can read other people's restricted and private notes, and each read is recorded in the audit log. They cannot read other people's drafts or notes in the trash.
+- Administrators. From the screens they can read other people's restricted and private notes, and each read is recorded in the audit log. They cannot read other people's drafts or notes in the trash. Operators can limit where the webhooks and the embedding server that administrators configure may point, with `OUTBOUND_ALLOWED_HOSTS` (no limit by default).
 - The configured identity provider, SMTP server and embedding server.
 
 We do not trust the Office file converter. An uploaded file might compromise it, so it runs isolated, with no access to the database, storage credentials or outside networks. A compromised converter could still read the attachments it converts afterwards, including those of private notes, alter their preview PDFs, and stop all background jobs, including notifications and search updates.

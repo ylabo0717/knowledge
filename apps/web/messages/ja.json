@@ -52,6 +52,7 @@
     "MAIL_REQUIRED": "SSO をやめるとメールのコードでログインすることになりますが、メールのサーバーが設定されていません。先にメールの設定をしてください。",
     "SSO_REQUIRED": "メールの設定をやめるとログインコードを送信できなくなり、SSO も設定されていないため、誰もログインできなくなります。先に SSO の設定をしてください。",
     "SSO_NOT_CONFIGURED": "SSO が設定されていません。",
+    "HOST_NOT_ALLOWED": "この URL のホストへの送信は、サーバーの設定（OUTBOUND_ALLOWED_HOSTS）で許可されていません。必要な場合は、サーバーの運用者に追加を依頼してください。",
     "SEMANTIC_SEARCH_NOT_CONFIGURED": "意味検索が設定されていません。"
   },
   "Login": {
@@ -2428,6 +2429,7 @@
       "TIMEOUT": "時間内に応答なし",
       "CONNECTION_FAILED": "接続できない",
       "ADDRESS_NOT_ALLOWED": "送信が許可されていないアドレス",
+      "HOST_NOT_ALLOWED": "サーバーの設定で許可されていないホスト",
       "SECRET_UNREADABLE": "署名の値を読み出せないため、交換が必要"
     }
   },
@@ -2648,6 +2650,7 @@
     "failure": {
       "unreachable": "{url} に接続できませんでした。URL と、サーバーのネットワークを確認してください。",
       "not_embedding": "{url} から応答がありましたが、埋め込みを作成できませんでした。URL と、推論サーバーがモデルを読み込めているかを確認してください。",
+      "host_not_allowed": "{url} のホストへの送信は、サーバーの設定（OUTBOUND_ALLOWED_HOSTS）で許可されていません。必要な場合は、サーバーの運用者に追加を依頼してください。",
       "dimensions": "{url} のモデルは使えません。512 次元の埋め込みを返すモデルを指定してください。",
       "model_mismatch": "{url} が読み込んでいるモデルが、入力した内容と一致しません。読み込んでいるモデルは {model}、リビジョンは {revision} です。"
     }

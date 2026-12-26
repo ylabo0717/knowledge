@@ -6,10 +6,16 @@
 /**
  * 届かなかったわけの分類。HTTP_ は 2xx でない応答（転送も含む）の状態、TIMEOUT は時間の上限までに応答がない、
  * CONNECTION_FAILED は名前を引けない・つながらない・証明書を確かめられない、ADDRESS_NOT_ALLOWED は知らせてはいけないアドレス、
+ * HOST_NOT_ALLOWED は運用者が送信を許していないホスト（OutboundPolicy）、
  * SECRET_UNREADABLE は署名に使う秘密の値を復号できない（SETTINGS_SECRET が替わった。交換すれば送れる）
  */
 export type WebhookFailure =
-  `HTTP_${number}` | 'TIMEOUT' | 'CONNECTION_FAILED' | 'ADDRESS_NOT_ALLOWED' | 'SECRET_UNREADABLE';
+  | `HTTP_${number}`
+  | 'TIMEOUT'
+  | 'CONNECTION_FAILED'
+  | 'ADDRESS_NOT_ALLOWED'
+  | 'HOST_NOT_ALLOWED'
+  | 'SECRET_UNREADABLE';
 
 /** 登録した送り先。署名に使う秘密の値は持たない */
 export interface Webhook {

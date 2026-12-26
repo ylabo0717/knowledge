@@ -12,6 +12,7 @@ import type {
   DueWebhook,
   IdGenerator,
   NoteRepository,
+  OutboundPolicy,
   WebhookRepository,
   WebhookSender,
   WebhookSendResult,
@@ -36,13 +37,19 @@ export async function listWebhooks(
   return deps.webhooks.list();
 }
 
-/** 送り先を足す。署名に使う秘密の値を返すのはこのときだけ */
+/** 送り先を足す。署名に使う秘密の値を返すのはこのときだけ。運用者が送信を許していないホストなら host_not_allowed */
 export async function addWebhook(
-  deps: { webhooks: Pick<WebhookRepository, 'create'>; ids: IdGenerator; clock: Clock },
+  deps: {
+    webhooks: Pick<WebhookRepository, 'create'>;
+    outbound: OutboundPolicy;
+    ids: IdGenerator;
+    clock: Clock;
+  },
   viewer: Viewer,
   url: string,
-): Promise<{ webhook: Webhook; secret: string } | 'forbidden'> {
+): Promise<{ webhook: Webhook; secret: string } | 'forbidden' | 'host_not_allowed'> {
   if (!isAdmin(viewer)) return 'forbidden';
+  if (!deps.outbound.allows(url)) return 'host_not_allowed';
   const id = deps.ids.newId();
   const now = deps.clock.now();
   return deps.webhooks.create(
@@ -96,6 +103,7 @@ export interface WebhookDeps {
   notes: Pick<NoteRepository, 'latestChangeSeq'>;
   webhooks: Pick<WebhookRepository, 'listDue' | 'recordDelivered' | 'recordFailed'>;
   sender: WebhookSender;
+  outbound: OutboundPolicy;
   clock: Clock;
 }
 
@@ -128,18 +136,21 @@ export async function deliverWebhooks(
 
 /** 1 つの送り先へ送り、結果を記録する。届けば null */
 async function deliverTo(
-  { webhooks, sender, clock }: WebhookDeps,
+  { webhooks, sender, outbound, clock }: WebhookDeps,
   { id, url, secrets, attempts: before }: DueWebhook,
   latestSeq: number,
 ): Promise<FailedWebhook | null> {
-  // 署名のない知らせは、受け取る側が本物か確かめられないので送らない
-  const result: WebhookSendResult =
-    secrets === null
-      ? { kind: 'failed', reason: 'SECRET_UNREADABLE', code: null }
-      : await sender.send(
-          { url, secrets },
-          { id: `msg_${id}_${latestSeq}`, type: 'notes.changed', at: clock.now() },
-        );
+  const send = async (): Promise<WebhookSendResult> => {
+    // 足したあとで許さなくなったホストにも送らないよう、送るたびに照合する
+    if (!outbound.allows(url)) return { kind: 'failed', reason: 'HOST_NOT_ALLOWED', code: null };
+    // 署名のない知らせは、受け取る側が本物か確かめられないので送らない
+    if (secrets === null) return { kind: 'failed', reason: 'SECRET_UNREADABLE', code: null };
+    return sender.send(
+      { url, secrets },
+      { id: `msg_${id}_${latestSeq}`, type: 'notes.changed', at: clock.now() },
+    );
+  };
+  const result = await send();
   const now = clock.now();
   if (result.kind === 'delivered') {
     await webhooks.recordDelivered(id, latestSeq, now);

@@ -22,6 +22,7 @@ const adminToken: Viewer = {
 };
 
 const URL = 'https://search.example.com/hooks?key=s3cret';
+const REFUSED = 'https://other.example.com/hook';
 
 function setup() {
   const rows = new Map<string, Webhook>();
@@ -69,11 +70,23 @@ function setup() {
     recordFailed: unused,
   };
   let count = 0;
-  const deps = { webhooks, ids: { newId: () => `w-${++count}` }, clock: { now: () => now } };
+  const deps = {
+    webhooks,
+    outbound: { allows: (url: string) => url !== REFUSED },
+    ids: { newId: () => `w-${++count}` },
+    clock: { now: () => now },
+  };
   return { deps, audits, retried, rotated };
 }
 
 describe('Webhook の管理', () => {
+  it('運用者が送信を許していないホストは足せず、監査ログにも残さない', async () => {
+    const { deps, audits } = setup();
+    expect(await addWebhook(deps, admin, REFUSED)).toBe('host_not_allowed');
+    expect(await listWebhooks(deps, admin)).toEqual([]);
+    expect(audits).toEqual([]);
+  });
+
   it('管理者は送り先を足せ、秘密の値を受け取る。監査ログには送り先のオリジンだけを残す', async () => {
     const { deps, audits } = setup();
     const added = await addWebhook(deps, admin, URL);

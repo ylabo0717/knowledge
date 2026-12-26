@@ -30,6 +30,7 @@ const server: EmbeddingServer = { url: settings.url, model: 'm', revision: 'r-1'
 function setup(
   stored: SemanticSearchSettings | null = null,
   env: SemanticSearchSettings | null = null,
+  allows: (url: string) => boolean = () => true,
 ) {
   const { settingGroups, state, audits } = memorySettingGroup('semanticSearch', stored);
   const checked: EmbeddingServer[] = [];
@@ -42,7 +43,12 @@ function setup(
       checked.push(to);
     },
   };
-  const deps = { settingGroups, embeddingServer: { env, connector }, clock: { now: () => now } };
+  const deps = {
+    settingGroups,
+    outbound: { allows },
+    embeddingServer: { env, connector },
+    clock: { now: () => now },
+  };
   return { deps, state, audits, checked };
 }
 
@@ -165,5 +171,48 @@ describe('checkEmbedding', () => {
     const { deps, checked } = setup(null, settings);
     await checkEmbedding(deps, admin, { ...settings, url: 'http://b:8080' });
     expect(checked).toEqual([server]);
+  });
+});
+
+describe('運用者が決めた送信先', () => {
+  const allows = (url: string) => url !== 'http://other:8080';
+  const other = { ...settings, url: 'http://other:8080' };
+
+  it('許していないサーバーは保存できず、確認もつながずに断る。空にするのはいつでもできる', async () => {
+    const { deps, state, audits, checked } = setup(null, null, allows);
+    expect(await updateSemanticSearchSettings(deps, admin, other, initial)).toEqual({
+      kind: 'host_not_allowed',
+    });
+    expect(await checkEmbedding(deps, admin, other)).toEqual({
+      kind: 'done',
+      failure: { reason: 'host_not_allowed', actual: null },
+    });
+    expect(state.stored).toBeNull();
+    expect(audits).toEqual([]);
+    expect(checked).toEqual([]);
+
+    const saved = setup(other, null, allows);
+    const off = { ...other, url: '' };
+    expect(await updateSemanticSearchSettings(saved.deps, admin, off, other)).toMatchObject({
+      kind: 'saved',
+    });
+  });
+
+  it('保存したあとで許さなくなったサーバーには、ノートの文も検索した言葉も送らない', async () => {
+    const { deps, checked } = setup(other, null, allows);
+    const refused = { reason: 'host_not_allowed' };
+    const current = await currentEmbedding(deps);
+    await expect(current?.embedder.embed(['言葉'])).rejects.toMatchObject(refused);
+    const index = await embeddingForIndex(deps);
+    await expect(index?.source.checkModel()).rejects.toMatchObject(refused);
+    await expect(index?.embedder.embed(['本文'])).rejects.toMatchObject(refused);
+    expect(checked).toEqual([]);
+  });
+
+  it('環境変数で決めたサーバーは、運用者が決めたものなので照合しない', async () => {
+    const { deps, checked } = setup(null, other, allows);
+    expect(await checkEmbedding(deps, admin, null)).toEqual({ kind: 'done', failure: null });
+    expect((await currentEmbedding(deps))?.embedder).toEqual({ to: { ...server, url: other.url } });
+    expect(checked).toEqual([{ ...server, url: other.url }]);
   });
 });

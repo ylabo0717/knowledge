@@ -115,6 +115,8 @@ export class TeiEmbedder implements Embedder {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ inputs, normalize: true, truncate: true }),
         signal,
+        // 転送された先には送らない（許したホストから、許していないホストへノートの文が渡る）。3xx の失敗になる
+        redirect: 'manual',
       });
       if (!response.ok) {
         throw new EmbeddingError(
@@ -197,7 +199,7 @@ export class TeiConnector implements EmbeddingConnector {
   private async loadedModel(url: string): Promise<EmbeddingConnectionError['actual']> {
     try {
       const info = await withDeadline(this.timers, TEI_CHECK_TIMEOUT_MS, async (signal) => {
-        const response = await fetch(endpointOf(url, 'info'), { signal });
+        const response = await fetch(endpointOf(url, 'info'), { signal, redirect: 'manual' });
         return (await response.json()) as { model_id?: unknown; model_sha?: unknown } | null;
       });
       if (typeof info?.model_id !== 'string') return null;

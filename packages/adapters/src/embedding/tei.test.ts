@@ -101,6 +101,17 @@ describe('TeiEmbedder', () => {
     expect(await reasonOf(unreachable)).toBe('TypeError ECONNREFUSED');
   });
 
+  it('転送されても、転送先へは送らずに失敗にする', async () => {
+    const elsewhere = await FakeTei.start();
+    tei.reply = () => ({ status: 307, body: {}, location: `${elsewhere.url}/embed` });
+    const failure = await new TeiEmbedder({ url: tei.url, model })
+      .embed(['本文'])
+      .then(() => null, failureReason);
+    await elsewhere.close();
+    expect(failure).toBe('EmbeddingError HTTP_307');
+    expect(elsewhere.requests).toEqual([]);
+  });
+
   it('待ち時間の上限までに応答がなければ、要求をやめて失敗にする', async () => {
     tei.reply = () => 'hang';
     const timers = new ManualTimers();

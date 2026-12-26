@@ -46,6 +46,8 @@ export const memorySemanticSearch = ({
   minSimilarity?: number;
 } = {}) => ({
   semanticIndex: index,
+  /** どこへでもつなぐ。送信先を限る場面では差し替える */
+  outbound: { allows: () => true },
   embeddingServer: {
     env:
       embedder === null || minSimilarity === undefined

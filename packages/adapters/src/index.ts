@@ -13,6 +13,7 @@ export { semanticSearchFromEnv, TeiConnector } from './embedding/tei.js';
 export {
   databaseUrlFromEnv,
   loginSettingsFromEnv,
+  outboundPolicyFromEnv,
   requiredFromEnv,
   webOriginFromEnv,
 } from './env.js';
