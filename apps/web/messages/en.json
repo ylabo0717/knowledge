@@ -1012,6 +1012,7 @@
   },
   "Visibility": {
     "conflict": "Your change wasn't applied because the visibility, the people who can read, the co-editors, or the version was changed on another screen. The latest state is now shown. Check it, then make your change again.",
+    "conflictAfterUnknown": "Your change wasn't applied. The latest state is now shown. Check it, then make your change again.",
     "failed": "Couldn't change the visibility. Try again.",
     "unknown": "Couldn't confirm whether the visibility changed. Check your connection, then select “Apply changes” again.",
     "peopleMissing": "Couldn't load the people you chose for this note. Reload the page.",
@@ -1071,13 +1072,13 @@
   "Readers": {
     "title": "Who can read",
     "empty": "No one chosen yet",
-    "guide": "People you choose are notified when they can read the note. If you switch to another visibility, this list is cleared.",
+    "guide": "People you choose are notified when they can read the note. If you switch to another visibility and confirm the change, this list is cleared.",
     "add": "Add people who can read"
   },
   "CoEditors": {
     "title": "Co-editors",
     "empty": "No one chosen yet",
-    "guide": "Co-editors can edit the draft and publish it. They can also read unpublished drafts and the entire version history. Only one person can edit at a time. If you switch the note to private, this list is cleared.",
+    "guide": "Co-editors can edit the draft and publish it. They can also read unpublished drafts and the entire version history. Only one person can edit at a time. If you switch the note to private and confirm the change, this list is cleared.",
     "add": "Add co-editors"
   },
   "Revisions": {

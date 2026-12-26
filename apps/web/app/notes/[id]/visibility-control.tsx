@@ -183,7 +183,8 @@ export function VisibilityControl({
     void send(request, {
       reached: (now) => sameAudience(now, next),
       onReached: { kind: 'saved' },
-      conflict: t('conflict'),
+      // 前に送ったものが届いたか分からないなら、変えたのはこの画面かもしれない
+      conflict: t(status.kind === 'unknown' ? 'conflictAfterUnknown' : 'conflict'),
       failed: t('failed'),
       canRetry: (now) => sameAudience(now, applied),
       unknown: { kind: 'unknown', message: t('unknown') },
@@ -292,22 +293,24 @@ export function VisibilityControl({
                 </div>
               </div>
             )}
-            {/* 選ぶことは少ないので、人数だけを出して畳んでおく */}
-            {chosen.visibility !== 'private' && status.kind !== 'unknown' && (
-              <details>
-                <summary className="w-fit cursor-pointer text-muted">
-                  {t('coEditors', { count: people.coEditors.length })}
-                </summary>
-                <div className="mt-2">
-                  <PeoplePicker
-                    kind="CoEditors"
-                    people={people.coEditors}
-                    busy={busy}
-                    onChoose={({ handle }, writes) => changeCoEditor(handle, writes)}
-                  />
-                </div>
-              </details>
-            )}
+            {/* 選ぶことは少ないので、人数だけを出して畳んでおく。足し引きはその場で反映するので、反映済みの公開範囲が非公開の間は出さない */}
+            {applied.visibility !== 'private' &&
+              chosen.visibility !== 'private' &&
+              status.kind !== 'unknown' && (
+                <details>
+                  <summary className="w-fit cursor-pointer text-muted">
+                    {t('coEditors', { count: people.coEditors.length })}
+                  </summary>
+                  <div className="mt-2">
+                    <PeoplePicker
+                      kind="CoEditors"
+                      people={people.coEditors}
+                      busy={busy}
+                      onChoose={({ handle }, writes) => changeCoEditor(handle, writes)}
+                    />
+                  </div>
+                </details>
+              )}
           </div>
         )
       )}

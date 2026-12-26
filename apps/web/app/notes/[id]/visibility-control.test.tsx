@@ -216,6 +216,21 @@ it('届かず、読み直しもできなければ、いまの公開範囲が分�
   expect(button('変更を反映')).toBeUndefined();
 });
 
+it('変えられたか分からないあとに、別の公開範囲を選んで断られたら、自分の変更かもしれないので、ほかの画面のせいにしない', async () => {
+  api.changeVisibility.mockRejectedValueOnce(lost);
+  api.getDraft.mockRejectedValueOnce(lost);
+  await applyPublic();
+  await choose('指定した人だけ');
+  const current = { visibility: 'public', readers: [], coEditors: [] };
+  api.changeVisibility.mockRejectedValueOnce(
+    new ORPCError('PUBLISH_TARGET_CHANGED', { defined: true, status: 409, data: { current } }),
+  );
+  await apply();
+  expect(chosen()).toEqual(['公開']);
+  expect(alertText()).toContain('変更を反映していません');
+  expect(alertText()).not.toContain('ほかの画面');
+});
+
 it('変えられたか分からないあとに、もう一度送って断られたら、分からないままわけを出す', async () => {
   api.changeVisibility.mockRejectedValueOnce(lost);
   api.getDraft.mockRejectedValueOnce(lost);
@@ -388,6 +403,15 @@ it('共同編集者を検索して足し、× で外す。畳んだままでも�
   await click(picker('共同編集者')?.querySelector('li button'));
   expect(api.removeCoEditor).toHaveBeenCalledWith({ id: 'n-1', handle: 'hanako' });
   expect(summary()).toBe('共同編集者: なし');
+});
+
+it('非公開のノートで公開範囲を選んだだけなら、反映するまで共同編集者の欄を出さない', async () => {
+  await choosePublic();
+  expect(button('変更を反映')).toBeDefined();
+  expect(picker('共同編集者')).toBeNull();
+  api.changeVisibility.mockResolvedValue(open());
+  await apply();
+  expect(picker('共同編集者')).not.toBeNull();
 });
 
 it('非公開では共同編集者の欄を出さない。非公開に変えて公開に戻すと、一覧は空になる', async () => {
