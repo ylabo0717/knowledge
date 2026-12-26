@@ -20,13 +20,14 @@ If you have no readers or co-editors, select **Save without sharing** to let onl
 
 Open your own note to change who can read it.
 
-![Your own note, with a number on the visibility choices](/manual/en/visibility-change.png)
+![Your own note, with numbers on the visibility choices and Apply changes](/manual/en/visibility-change.png)
 
-1. Choose **Public**, **Specific people**, or **Private**. The change takes effect right away.
+1. Choose **Public**, **Specific people**, or **Private**. Nothing changes yet. If anyone will no longer be able to read the note or co-edit it, their names are shown.
+2. Select **Apply changes**. To keep things as they are, select **Cancel**.
 
-Removing a co-editor as a reader leaves their editing and reading access in place. To remove both roles, also open **Co-editors** and remove them there.
+If you remove a co-editor as a reader and select **Apply changes**, they can still read and edit the note. To remove both roles, open **Co-editors** and remove them there too. Adding or removing co-editors takes effect immediately.
 
-If you switch to another choice, the list of people is cleared. If you choose specific people again, you need to add them again.
+Applying a different visibility clears the list of designated readers. If you choose specific people again, you need to add them again.
 
 ## If something goes wrong
 

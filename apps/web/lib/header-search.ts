@@ -17,33 +17,33 @@ import type { ReadPosition } from './reading-marks';
  * ヘッダーの検索の候補を決めて読む手順。
  * 入力すると記事（GET /search）・自分の下書き（GET /me/drafts の q。検索は公開中の版だけを探すため）・タグ（GET /tags を絞る）・人（GET /authors）を分けて出し、何も入れていなければ
  * この端末で最近読んだノートを、読む人の権限で取り直してから出す。
- * 記事の候補は、打つたびに読むので、すべての語（match=all）で探す（おすすめは検索語を埋め込むので、打つたびには呼ばない）。
- * 語がどれも識別子（ERR_42・v1.2 など。応答の identifiersOnly）なら、おすすめは埋め込みを作らず識別子全体で照合するので、おすすめでも探し、
- * 番号が一致する記事を先に、すべての語でだけ一致した記事（ERR_420・ERR_42A。入力の途中で役立つ）を「ほかの番号」に分ける。
+ * 記事の候補は、打つたびに読むので、番号の途中にも一致する全文検索（match=partial）で探す（おすすめは検索語を埋め込むので、打つたびには呼ばない）。
+ * 識別子（ERR_42・v1.2 など）の語があれば（応答の hasIdentifierTerms）、おすすめと同じく識別子全体で照合するすべての語（match=all）でも探し、
+ * 番号が一致する記事を先に、番号の途中でだけ一致した記事（ERR_420・ERR_42A。入力の途中で役立つ）を「ほかの番号」に分ける。
  * 候補を選ばずに移るすべての記事からの検索は、ほかの画面の検索欄と同じく新しく探すときの既定（おすすめ。note-display.ts の newSearchPath）で探す
  */
 
 /**
- * 記事の候補の一致のしかた。すべての語で探せる語の数を超えると API が断るので、候補だけは連続一致で探す
- * （すべての記事からの検索は、検索の結果のページが語の数の案内を出す）
+ * 打つたびに読む記事の候補の一致のしかた。入力の途中の番号でも見つかるよう、番号の途中にも一致させる。語に分けて探せる語の数を超えると
+ * API が断るので、候補だけは連続一致で探す（すべての記事からの検索は、検索の結果のページが語の数の案内を出す）
  */
-export function suggestionMatch(q: string): TextMatch {
-  return searchTerms(q, 'all').length > SEARCH_TERMS_MAX ? 'literal' : 'all';
+export function suggestionMatch(q: string): 'partial' | 'literal' {
+  return searchTerms(q, 'partial').length > SEARCH_TERMS_MAX ? 'literal' : 'partial';
 }
 
 /** 候補の一群。shown は届いた候補、failed は読み込めなかった（ほかの群とすべての結果への検索はそのまま使える） */
 export type SuggestionGroup<T> = { kind: 'shown'; items: T[] } | { kind: 'failed' };
 
 /**
- * 記事の候補。items は先に出す記事、otherNumbers は語がどれも識別子のとき、番号が一致せず前方などで一致した記事
- * （語がどれも識別子でないか、番号が一致する記事が候補の数より多くて分けられなければ null）。
+ * 記事の候補。items は先に出す記事、otherNumbers は識別子の語があるとき、番号が一致せず前方などで一致した記事
+ * （識別子の語がないか、番号が一致する記事が候補の数より多くて分けられなければ null）。
  * highlights は items の題と抜粋で印を付ける正規表現（検索の応答の highlights）
  */
 export type NoteSuggestions =
   | {
       kind: 'shown';
       items: SearchResult[];
-      /** 語がどれも識別子で、番号で探したか（応答の identifiersOnly）。番号で探したら、記事に抜粋を添えて印を付ける */
+      /** 識別子の語があって、番号が一致する記事を分けて探したか。分けて探したら、記事に抜粋を添えて印を付ける */
       numbered: boolean;
       otherNumbers: SearchResult[] | null;
       highlights: string[];
@@ -53,7 +53,7 @@ export type NoteSuggestions =
 /** 記事の候補を読む検索（GET /search）の応答のうち、候補に使うもの */
 export type SuggestionPage = Pick<
   Awaited<ReturnType<ApiClient['search']>>,
-  'results' | 'identifiersOnly' | 'highlights' | 'nextCursor'
+  'results' | 'hasIdentifierTerms' | 'highlights' | 'nextCursor'
 >;
 
 /** 入力した文字 q への候補。q を持たせて、あとの入力への候補と取り違えないようにする */
@@ -118,14 +118,15 @@ export async function loadSuggestions(
   };
 }
 
-/** 記事の候補。語がどれも識別子なら、おすすめで番号が一致した記事を先にし、ほかを「ほかの番号」に分ける */
+/** 記事の候補。識別子の語があれば、すべての語で番号が一致した記事を先にし、ほかを「ほかの番号」に分ける */
 async function noteSuggestions(
   sources: SuggestionSources,
   q: string,
   limit: number,
 ): Promise<NoteSuggestions> {
-  const page = await sources.search(q, suggestionMatch(q), limit);
-  if (!page.identifiersOnly) {
+  const match = suggestionMatch(q);
+  const page = await sources.search(q, match, limit);
+  if (match === 'literal' || !page.hasIdentifierTerms) {
     return {
       kind: 'shown',
       items: page.results,
@@ -134,14 +135,14 @@ async function noteSuggestions(
       highlights: page.highlights,
     };
   }
-  const exact = await sources.search(q, 'hybrid', limit);
+  const exact = await sources.search(q, 'all', limit);
   const ids = new Set(exact.results.map((note) => note.id));
   return {
     kind: 'shown',
     items: exact.results,
     numbered: true,
-    // すべての語とおすすめは並びが違う（題に含むかを部分一致と識別子全体で決める）ので、番号が一致する記事がおすすめの上位の外に
-    // あれば、すべての語の上位にあっても見分けられない。番号が一致する記事を読み切ったときだけ、残りをほかの番号の記事にする
+    // 番号の途中にも一致させる検索と、番号全体で照合する検索は、題に含むかの決め方が違うので並びも違う。番号が一致する記事が上位の外に
+    // あれば、番号の途中にも一致させた上位にあっても見分けられない。番号が一致する記事を読み切ったときだけ、残りをほかの番号の記事にする
     otherNumbers:
       exact.nextCursor === null ? page.results.filter((note) => !ids.has(note.id)) : null,
     highlights: exact.highlights,

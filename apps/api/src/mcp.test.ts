@@ -804,6 +804,32 @@ describe('MCP（/mcp）', () => {
     expect(refused.code).toBe('CONFLICT');
   });
 
+  it('publish_note は、公開範囲を変える audience を受け付けず、公開しない。説明でも使わせない', async () => {
+    const s = setup();
+    const ai = await s.connect(s.token('alice'));
+    const { id, version } = await call<Draft>(ai, 'create_note', {
+      title: '障害の手順',
+      markdown: '一',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    // 知らない項目を捨てて公開すると、非公開にするつもりのノートが全員に見える
+    const result = await ai.callTool({
+      name: 'publish_note',
+      arguments: {
+        id,
+        version,
+        visibility: 'public',
+        publishedRevision: null,
+        audience: { visibility: 'private' },
+      },
+    });
+    expect(result.isError).toBe(true);
+    expect(await call<Draft>(ai, 'get_draft', { id })).toMatchObject({ publishedRevision: null });
+    const { tools } = await ai.listTools();
+    const description = tools.find(({ name }) => name === 'publish_note')?.description;
+    expect(description).not.toMatch(/audience|coEditors/);
+  });
+
   it('publish_note は、確かめたあとに公開範囲だけが変わっていれば PUBLISH_TARGET_CHANGED を返して公開しない', async () => {
     const s = setup();
     const secret = s.token('alice');
@@ -1067,7 +1093,7 @@ describe('MCP（/mcp）', () => {
       nextCursor: null,
       paraphrases: [{ from: '先頭の0が消える', to: '先頭ゼロが落ちる', q: 'CSV 先頭ゼロが落ちる' }],
       highlights: ['CSV', '先頭の0が消える'],
-      identifiersOnly: false,
+      hasIdentifierTerms: false,
     });
     const related = await call<Found>(ai, 'search_notes', {
       q: original.paraphrases[0]?.q,

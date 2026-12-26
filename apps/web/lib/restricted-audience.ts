@@ -1,4 +1,5 @@
 import type { NoteDraft } from './api';
+import { type Audience, applyAudience, type ChosenPeople } from './audience';
 
 type Person = NoteDraft['readers'][number];
 type Recipient = { person: Person; role: 'reader' | 'coEditor' | 'both' };
@@ -25,4 +26,9 @@ export function publicationAudience({
   const audience = visibility === 'restricted' && people.length === 0 ? 'unshared' : visibility;
   const closed = audience === 'private' || audience === 'unshared' ? 'yes' : 'no';
   return { audience, people, closed } as const;
+}
+
+/** 送信した公開先で、結果を確認中の案内も「確定」と「公開」に分ける */
+export function publicationStatus(target: ChosenPeople, audience: Audience) {
+  return { closed: publicationAudience(applyAudience(target, audience)).closed };
 }

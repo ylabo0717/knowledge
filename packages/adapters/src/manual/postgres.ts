@@ -4,6 +4,7 @@ import type {
   ManualPage,
   ManualRepository,
   SearchableManualPage,
+  TextSearch,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
@@ -31,15 +32,20 @@ export class PostgresManualRepository implements ManualRepository {
     });
   }
 
-  async list(locale: Locale, terms: readonly string[] = []): Promise<ManualEntry[]> {
-    const inTitle = terms.map((term) => containsTerm([manualPages.title], term));
+  async list(
+    locale: Locale,
+    { terms = [], wholeIdentifiers }: TextSearch = {},
+  ): Promise<ManualEntry[]> {
+    const inTitle = terms.map((term) => containsTerm([manualPages.title], term, wholeIdentifiers));
     return this.db
       .select(entry)
       .from(manualPages)
       .where(
         and(
           eq(manualPages.locale, locale),
-          ...terms.map((term) => containsTerm([manualPages.title, manualPages.searchText], term)),
+          ...terms.map((term) =>
+            containsTerm([manualPages.title, manualPages.searchText], term, wholeIdentifiers),
+          ),
         ),
       )
       .orderBy(

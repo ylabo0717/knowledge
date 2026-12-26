@@ -62,9 +62,10 @@ it('本から開いたノートの位置が分かる。本に入っていない�
   expect(openBook(book, 'c')).toBeNull();
 });
 
-it('本の一覧の URL は、言葉・連続一致・続きの位置を持ち、読むと同じ条件に戻る', () => {
+it('本の一覧の URL は、言葉・既定（番号の途中にも一致）でない一致のしかた・続きの位置を持ち、読むと同じ条件に戻る', () => {
   expect(booksPath()).toBe('/books');
-  expect(booksPath({ q: '当番', match: 'all' })).toBe('/books?q=%E5%BD%93%E7%95%AA');
+  expect(booksPath({ q: '当番', match: 'partial' })).toBe('/books?q=%E5%BD%93%E7%95%AA');
+  expect(booksPath({ q: 'ERR_42', match: 'all' })).toBe('/books?q=ERR_42&match=all');
   const query = { q: 'C++ 入門', match: 'literal', cursor: 'a=b' } as const;
   const { searchParams } = new URL(booksPath(query), 'http://localhost');
   expect(booksQuery(Object.fromEntries(searchParams))).toEqual(query);

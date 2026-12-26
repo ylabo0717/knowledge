@@ -65,6 +65,14 @@ describe('本番の compose.yaml', () => {
     expect(gotenberg).toContain('WEBHOOK_DISABLE: "true"');
   });
 
+  // API かジョブ処理が乗っ取られても、DB の管理者にはなれないようにする
+  it('DB の管理者のパスワードは、DB とマイグレーションだけに渡す', () => {
+    expect(serviceNames.filter((name) => composeOf(name).includes('POSTGRES_PASSWORD'))).toEqual([
+      'postgres',
+      'migrate',
+    ]);
+  });
+
   it('外に開くのは前段だけ', () => {
     expect(serviceNames.filter((name) => /^ {4}ports:/m.test(composeOf(name)))).toEqual(['caddy']);
   });
@@ -104,6 +112,8 @@ describe('deploy/.env.example', () => {
   // 見本の値を書くと、埋め忘れたまま起動し、公開されている値で入れてしまう
   it.each([
     'POSTGRES_PASSWORD',
+    'API_DB_PASSWORD',
+    'WORKER_DB_PASSWORD',
     'S3_SECRET_ACCESS_KEY',
     'WEB_READER_SECRET',
     'SETTINGS_SECRET',
@@ -129,6 +139,22 @@ describe.each(['docker-compose.yml', '.claude/skills/verify-knowledge/compose.ve
     });
   },
 );
+
+describe('手元で直に動かす画面と API', () => {
+  it('pnpm dev・pnpm start・検証のスクリプトは、その機械の中だけで待ち受ける', () => {
+    const { dev, start } = JSON.parse(read('apps/web/package.json')).scripts;
+    const verify = read('.claude/skills/verify-knowledge/scripts/verify.sh');
+    for (const command of [dev, start]) expect(command).toContain('--hostname localhost');
+    expect(verify).toMatch(/\.bin\/next.* --hostname localhost /);
+    expect(read('apps/api/src/server.ts')).toContain("process.env.API_HOST || 'localhost'");
+  });
+
+  it('コンテナの中では、ほかのコンテナからつながる', () => {
+    const dockerfile = read('deploy/Dockerfile');
+    expect(dockerfile).toMatch(/^ENV .*\bAPI_HOST=0\.0\.0\.0$/m);
+    expect(dockerfile).toMatch(/^ENV HOSTNAME=0\.0\.0\.0 /m);
+  });
+});
 
 describe('deploy/backup.sh', () => {
   const script = read('deploy/backup.sh');

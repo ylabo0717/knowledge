@@ -565,15 +565,15 @@ export function notesRouter(deps: AppDeps) {
             throw errors.SECRETS_REFUSED({ data: { secrets: result.secrets } });
           case 'too_complex':
             throw errors.BODY_TOO_COMPLEX();
+          case 'user_not_found':
+            throw errors.READERS_NOT_FOUND({ data: { handles: result.handles } });
         }
       }),
     changeVisibility: os.notes.changeVisibility
       .use(signedIn(deps))
       .use(requireScope)
       .handler(async ({ context, input, errors }) => {
-        const result = await changeVisibility(deps, context.viewer, input.id, input.visibility, {
-          publishedRevision: input.publishedRevision,
-        });
+        const result = await changeVisibility(deps, context.viewer, input.id, input, input);
         switch (result.kind) {
           case 'updated':
             return draftOutput(result.draft);
@@ -581,6 +581,8 @@ export function notesRouter(deps: AppDeps) {
             throw errors.NOT_FOUND();
           case 'forbidden':
             throw errors.FORBIDDEN();
+          case 'user_not_found':
+            throw errors.READERS_NOT_FOUND({ data: { handles: result.handles } });
           case 'target_changed':
             throw errors.PUBLISH_TARGET_CHANGED({
               data: { current: await draftOutput(result.current) },

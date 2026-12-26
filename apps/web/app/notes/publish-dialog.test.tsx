@@ -119,23 +119,112 @@ it('付けたタグ・絵文字・添付は行にして出す', async () => {
   expect(rows.map(([name]) => name)).toContain('添付');
 });
 
-it('指定した人だけなら、読める人の一覧と数を確かめられ、外すと保存を求める', async () => {
+const person = (handle: string, displayName: string) => ({
+  id: handle,
+  handle,
+  displayName,
+  disabled: false,
+});
+const [hanako, taro] = [person('hanako', '花子'), person('taro', '太郎')];
+const dialog = () => document.querySelector('[role=dialog]');
+const radio = (name: string) =>
+  [...document.querySelectorAll('[role=radio]')].find((r) =>
+    r.closest('label')?.textContent?.startsWith(name),
+  );
+const choose = (name: string) =>
+  act(async () => {
+    radio(name)?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  });
+/** 花子が読めて、太郎が一緒に書いている、まだ公開していないノート */
+const shared = () => {
   const state = unpublished();
-  const hanako = { id: 'u2', handle: 'hanako', displayName: '花子', disabled: false };
+  const target = {
+    ...state.target,
+    visibility: 'restricted' as const,
+    readers: [hanako],
+    coEditors: [taro],
+  };
+  return { ...state, target };
+};
+
+it('公開範囲と読める人は、選んだだけでは何も送らず、キャンセルすると捨てる', async () => {
   const fired: AutosaveEvent[] = [];
-  await show(
-    { ...state, target: { ...state.target, visibility: 'restricted', readers: [hanako] } },
-    (event) => fired.push(event),
-  );
+  await show(shared(), (event) => fired.push(event));
   await press('公開設定へ');
-  const dialog = document.querySelector('[role=dialog]');
-  expect(dialog?.textContent).toContain('読めるのは、あなたと、指定した 1 人と、管理者だけです。');
-  expect(dialog?.textContent).toContain('花子 @hanako');
-  expect(dialog?.textContent).toContain('指定した人だけに公開');
+  expect(dialog()?.textContent).toContain('共同編集者を含む 2 人が読めます。');
   await act(async () =>
-    dialog?.querySelector<HTMLButtonElement>('button[aria-label="花子さんを外す"]')?.click(),
+    dialog()?.querySelector<HTMLButtonElement>('button[aria-label="花子さんを外す"]')?.click(),
   );
-  expect(fired).toContainEqual({ type: 'chooseReader', handle: 'hanako', reads: false });
+  expect(dialog()?.textContent).toContain('読める人から外れる人: 1 人（花子）');
+  await choose('非公開');
+  expect(dialog()?.textContent).toContain('共同編集者から外れる人: 1 人（太郎）');
+  await press('キャンセル');
+  // 確認を開いたときの保存だけ
+  expect(fired).toEqual([{ type: 'save' }]);
+
+  await press('公開設定へ');
+  expect(radio('指定した人だけ')?.getAttribute('aria-checked')).toBe('true');
+  expect(dialog()?.textContent).toContain('花子 @hanako');
+  expect(dialog()?.textContent).not.toContain('外れる人');
+});
+
+it('確定すると、選んだ公開範囲と読める人を、確かめたいまの公開先と一緒に渡す。通り過ぎても読める人は残る', async () => {
+  const fired: AutosaveEvent[] = [];
+  const state = shared();
+  await show(state, (event) => fired.push(event));
+  await press('公開設定へ');
+  await choose('非公開');
+  await choose('公開');
+  await choose('指定した人だけ');
+  expect(dialog()?.textContent).toContain('花子 @hanako');
+  await choose('非公開');
+  await press('非公開で確定');
+  expect(fired.at(-1)).toEqual({
+    type: 'publish',
+    confirmed: {
+      draft: state.draft,
+      target: state.target,
+      audience: { visibility: 'private', readers: [] },
+    },
+    confirmSecrets: false,
+  });
+});
+
+it('ほかの画面で変わった公開先を確かめ直したら、前の公開先を見て選んだものは使わない。変わった共同編集者も見せる', async () => {
+  const state = shared();
+  await show(state);
+  await press('公開設定へ');
+  await choose('非公開');
+  const now = { ...state.target, coEditors: [taro, hanako] };
+  await show({ ...state, targetChanged: now });
+  expect(dialog()?.textContent).toContain('共同編集者: 太郎 → 太郎、花子');
+  expect(radio('非公開')?.getAttribute('aria-checked')).toBe('true');
+  await press('最新の公開先を確認');
+  await show({ ...state, target: now });
+  expect(radio('指定した人だけ')?.getAttribute('aria-checked')).toBe('true');
+});
+
+it('選んだあとに、読み直しで公開先が新しくなったら、選んだものを取り消したと知らせ、確かめるまで確定させない', async () => {
+  const fired: AutosaveEvent[] = [];
+  const state = {
+    ...shared(),
+    target: { ...shared().target, visibility: 'public' as const, readers: [] },
+  };
+  await show(state, (event) => fired.push(event));
+  await press('公開設定へ');
+  await choose('非公開');
+  // 共同編集者がいるノートでは、タブに戻ると下書きを読み直し、targetChanged を通らずに公開先が変わる
+  const now = { ...state, target: { ...state.target, coEditors: [taro, hanako] } };
+  await show(now, (event) => fired.push(event));
+  expect(dialog()?.querySelector('[role=alert]')?.textContent).toContain('太郎 → 太郎、花子');
+  expect(radio('非公開')?.getAttribute('aria-checked')).toBe('true');
+  await press('非公開で確定');
+  expect(fired).toEqual([{ type: 'save' }]);
+  await press('最新の公開先を確認');
+  expect(dialog()?.querySelector('[role=alert]')).toBeNull();
+  expect(radio('公開')?.getAttribute('aria-checked')).toBe('true');
+  await press('全員に公開');
+  expect(fired.at(-1)).toMatchObject({ type: 'publish', confirmed: { target: now.target } });
 });
 
 it('宛先が空なら人を追加するか共有せずに確定でき、確定後に共有を案内しない', async () => {
@@ -202,7 +291,6 @@ it.each([null, 1])(
 
 it('公開済みの「指定した人だけ」の公開先は、共同編集者には、自分が選んだとは書かずに名前で出す', async () => {
   const { target, ...state } = unpublished();
-  const hanako = { id: 'u2', handle: 'hanako', displayName: '花子', disabled: false };
   const published: AutosaveState = {
     ...state,
     target: { ...target, visibility: 'restricted', publishedRevision: 1, readers: [hanako] },
@@ -216,7 +304,17 @@ it('公開済みの「指定した人だけ」の公開先は、共同編集者�
 
 it('非公開のノートを確定できたか分からないとき、公開したようには書かない', async () => {
   const state = unpublished();
-  await show({ ...state, publishTrouble: { kind: 'unknown', checking: false, sent: state.draft } });
+  await show({
+    ...state,
+    // 公開と一緒に非公開へ変えようとしたので、画面が持つ公開先はまだ公開のまま
+    target: { ...state.target, visibility: 'public' },
+    publishTrouble: {
+      kind: 'unknown',
+      checking: false,
+      sent: state.draft,
+      audience: { visibility: 'private', readers: [] },
+    },
+  });
   await press('公開設定へ');
   const alert = document.querySelector('[role=dialog] [role=alert]')?.textContent;
   expect(alert).toContain('確定できたかを確認できませんでした');
@@ -254,7 +352,6 @@ it('確定を続けて押しても結果が読めるよう、結果に替わっ�
     target: { ...state.target, publishedRevision: 1 },
     lastPublish: { kind: 'published', revision: 1 },
   });
-  const dialog = () => document.querySelector('[role=dialog]');
   const covered = () => dialog()?.lastElementChild?.matches('[data-slot=second-press-guard]');
   // 結果は確認より小さくなるので、2 回目はダイアログの外にも当たる
   const pressOutside = () =>

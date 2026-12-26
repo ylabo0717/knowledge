@@ -30,7 +30,8 @@ const CANDIDATE_LIMIT = 10;
 
 /**
  * 人を 1 人選ぶ欄。名前かユーザー名を打つと候補（GET /users。自分と無効になった人は出ない）を出し、選ぶと onSelect を呼ぶ。
- * 選んだ人は欄に残さない。isChosen に当たる人は候補に出さない。confirmText は、候補を選ぶ AI エージェントに確かめる文
+ * 選んだ人は欄に残さない。isChosen に当たる人は候補に出さない。confirmText は、候補を選ぶ AI エージェントに確かめる文で、
+ * 選ぶだけでは何も変わらない（あとで確定する）なら渡さない
  */
 export function PersonSearch({
   label,
@@ -41,7 +42,7 @@ export function PersonSearch({
 }: {
   label: string;
   placeholder: string;
-  confirmText: (name: string) => string;
+  confirmText?: (name: string) => string;
   isChosen: (handle: string) => boolean;
   onSelect: (user: PersonCandidate) => void;
 }) {
@@ -109,7 +110,7 @@ export function PersonSearch({
                 key={value}
                 value={value}
                 label={label}
-                data-agent-confirm={confirmText(authorName(user))}
+                data-agent-confirm={confirmText?.(authorName(user))}
               >
                 <UserAvatar user={user} />
                 <span className="grid min-w-0">

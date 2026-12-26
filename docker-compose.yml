@@ -12,8 +12,9 @@ x-app-build: &app-build
   context: .
   dockerfile: deploy/Dockerfile
 
-x-app-env: &app-env
-  DATABASE_URL: postgres://knowledge:knowledge@postgres:5432/knowledge
+# 本番（deploy/compose.yaml）と同じく、API とジョブ処理は、表の行を読み書きできるだけの利用者でつなぐ
+x-api-database-url: &api-database-url postgres://knowledge_api:knowledge@postgres:5432/knowledge
+x-worker-database-url: &worker-database-url postgres://knowledge_worker:knowledge@postgres:5432/knowledge
 
 services:
   postgres:
@@ -97,7 +98,9 @@ services:
     image: knowledge-api
     command: ["node", "--import", "tsx", "src/migrate.ts"]
     environment:
-      <<: *app-env
+      DATABASE_URL: postgres://knowledge:knowledge@postgres:5432/knowledge
+      API_DATABASE_URL: *api-database-url
+      WORKER_DATABASE_URL: *worker-database-url
     depends_on:
       postgres:
         condition: service_healthy
@@ -116,7 +119,7 @@ services:
         condition: service_started
     env_file: .env.example
     environment:
-      <<: *app-env
+      DATABASE_URL: *api-database-url
       S3_ENDPOINT: http://versitygw:7070
       SMTP_URL: smtp://mailpit:1025
     ports:
@@ -136,7 +139,7 @@ services:
         condition: service_started
     env_file: .env.example
     environment:
-      <<: *app-env
+      DATABASE_URL: *worker-database-url
       SMTP_URL: smtp://mailpit:1025
       OFFICE_CONVERTER_URL: http://gotenberg:3000
       S3_ENDPOINT: http://versitygw:7070

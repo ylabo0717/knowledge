@@ -187,6 +187,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         headings: [],
         feedWorthy: false,
         share: null,
+        access: null,
         at: publishedAt,
         lastFeedAt: null,
         events: [
@@ -1221,6 +1222,42 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           5, 2,
         ]);
         expect(await lockedRow(f, c.id)).toMatchObject({ sharedRevision: { number: 5 } });
+      });
+
+      it('公開と一緒に、公開範囲・読める人・共同編集者を替える。渡さなければどれも変えない', async () => {
+        const f = await create();
+        const third = await f.addUser({ displayName: '三人目' });
+        const c = creation(f, { title: '題', body: '本文', history: { kind: 'session' } });
+        await f.repository.create(c);
+        await share(f, c.id, 'restricted', [f.other.id], null, [f.other.id]);
+        const before = await f.repository.latestChangeSeq();
+        await publish(
+          f,
+          c.id,
+          publication(f, c.id, {
+            access: { visibility: 'restricted', readerIds: [third.id], coEditorIds: [] },
+          }),
+        );
+        const now = {
+          visibility: 'restricted',
+          readers: [expect.objectContaining({ id: third.id })],
+          coEditors: [],
+        };
+        expect(await f.repository.findDraft(c.id)).toMatchObject(now);
+        expect((await f.repository.listChanges(before, 10)).map(({ kind }) => kind)).toEqual([
+          'visibility',
+          'publish',
+        ]);
+
+        await f.repository.update(c.id, () =>
+          write(f, { body: '続き', history: autosaveBy(f.owner.id, later) }),
+        );
+        const then = await f.repository.latestChangeSeq();
+        await publish(f, c.id, publication(f, c.id, { number: 2 }));
+        expect(await f.repository.findDraft(c.id)).toMatchObject(now);
+        expect((await f.repository.listChanges(then, 10)).map(({ kind }) => kind)).toEqual([
+          'publish',
+        ]);
       });
 
       /** 公開ノートにする変更。over で書き換える */
@@ -2309,6 +2346,33 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         });
         expect(rest.drafts.map((d) => d.id)).toEqual([both]);
         expect(rest.next).toBeNull();
+      });
+
+      it('wholeIdentifiers なら、語の識別子を識別子全体で照合する。省けば識別子の途中にも一致する', async () => {
+        const f = await create();
+        const make = async (title: string, body: string, minute: number) => {
+          const c = creation(f, {
+            title,
+            body,
+            at: new Date(yesterday.getTime() + minute * 60_000),
+          });
+          await f.repository.create(c);
+          return c.id;
+        };
+        const other = await make('ERR_420 の復旧', '別の番号', 1);
+        const inTitle = await make('err_42 の復旧', '本文', 2);
+        const inBody = await make('復旧', '手順ERR_42。', 3);
+        const found = async (over: { wholeIdentifiers?: boolean }) =>
+          (
+            await f.repository.listDrafts({
+              userId: f.owner.id,
+              terms: ['ERR_42', '復旧'],
+              limit: 20,
+              ...over,
+            })
+          ).drafts.map((d) => d.id);
+        expect(await found({ wholeIdentifiers: true })).toEqual([inBody, inTitle]);
+        expect(await found({})).toEqual([inBody, inTitle, other]);
       });
 
       it('濁点を分けて書いた（NFD の）下書きも、ふつうに書いた（NFC の）語で探せる', async () => {
@@ -4096,6 +4160,15 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const next = await f.repository.listChanges(first, 1);
         expect(next).toHaveLength(1);
         expect(next[0]?.seq).toBeGreaterThan(first);
+
+        const untouched = await published(f);
+        const unpublished = creation(f);
+        await f.repository.create(unpublished);
+        const latest = await f.repository.latestChangeSeqs([c.id, unpublished.id]);
+        // 変更のないノートと、頼んでいないノート（untouched）は含めない
+        expect(latest).toEqual(new Map([[c.id, seqs.at(-1)]]));
+        expect((await f.repository.latestChangeSeqs([untouched.id])).size).toBe(1);
+        expect(await f.repository.latestChangeSeqs([])).toEqual(new Map());
       });
 
       it('初めて公開した日時は、公開し直しても変わらない。非公開で公開したノートにもある', async () => {

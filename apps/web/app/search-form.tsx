@@ -48,7 +48,7 @@ export function SearchField({ q, label }: { q: string; label: string }) {
 /**
  * ノートの検索欄。送ると /search?q= の検索結果のページに移る。一致のしかた（match）はいつも送る。
  * 言葉は空でも送れ、書いた人かタグで絞っていれば、その条件で絞ったノートの一覧を出す（検索の結果のページ）。
- * filters なら一致のしかた（おすすめ・すべての語・連続一致）と、書いた人とタグの絞り込みの欄（候補から選ぶ）も出す（検索の結果のページ）。
+ * filters なら一致のしかた（matchChoices）と、書いた人とタグの絞り込みの欄（候補から選ぶ）も出す（検索の結果のページ）。
  * match と target を渡さなければ、新しく探すときの既定（おすすめ。NEW_SEARCH_MATCH と、添付ファイルも含む。NEW_SEARCH_TARGET）で探す（人のページ・タグのページ・ブックマークの画面）。
  * author・tag を渡すと、その条件で絞った検索にし
  * （条件は見えない欄で送る）、その条件のまま検索の結果のページでほかの条件を足すリンクも出す。
@@ -100,7 +100,7 @@ export function SearchForm({
               defaultValue={match}
               className="flex flex-wrap gap-x-3 gap-y-1 pointer-coarse:gap-y-0"
             >
-              {matchChoices.map((value) => (
+              {matchChoices(match).map((value) => (
                 <Radio
                   key={value}
                   value={value}

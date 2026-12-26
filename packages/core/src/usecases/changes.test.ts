@@ -32,11 +32,16 @@ function notesOf(changes: NoteChange[], listed: NoteSummary[]) {
     listChanges: async (after: number | null, limit: number) =>
       changes.filter((c) => after === null || c.seq > after).slice(0, limit),
     latestChangeSeq: async () => changes.at(-1)?.seq ?? 0,
+    latestChangeSeqs: async (ids: string[]) =>
+      new Map(changes.filter((c) => ids.includes(c.noteId)).map((c) => [c.noteId, c.seq])),
     findSummaries: async (ids: string[]) => {
       asked.push(ids);
       return listed.filter((n) => ids.includes(n.id));
     },
-  } as Pick<NoteRepository, 'listChanges' | 'latestChangeSeq' | 'findSummaries'> as NoteRepository;
+  } as Pick<
+    NoteRepository,
+    'listChanges' | 'latestChangeSeq' | 'latestChangeSeqs' | 'findSummaries'
+  > as NoteRepository;
   return { notes, asked };
 }
 
@@ -91,8 +96,8 @@ describe('listChanges', () => {
 
   it('limit 件ずつ読み、last の後ろから続きを読める。読む行がなければ last は渡した位置のまま', async () => {
     const { notes, asked } = notesOf(
-      [change(1, 'n-a', 'publish'), change(2, 'n-a', 'publish'), change(3, 'n-b', 'publish')],
-      [summary('n-a'), summary('n-b')],
+      [change(1, 'n-a', 'delete'), change(2, 'n-a', 'delete'), change(3, 'n-b', 'publish')],
+      [summary('n-b')],
     );
     const first = await listChanges({ notes }, viewer, null, 2);
     expect(first?.changes.map((c) => c.noteId)).toEqual(['n-a', 'n-a']);
@@ -106,6 +111,50 @@ describe('listChanges', () => {
       last: 3,
       hasMore: false,
     });
+  });
+
+  it('いま並ぶノートは、最後の変更だけを返す。読めなかったころの変更の回数と日時を知らせない', async () => {
+    const a = summary('n-a');
+    const { notes } = notesOf(
+      [
+        change(1, 'n-a', 'publish'),
+        change(2, 'n-a', 'publish'),
+        change(3, 'n-a', 'visibility'),
+        change(4, 'n-b', 'publish'),
+        change(5, 'n-a', 'status'),
+      ],
+      [a, summary('n-b')],
+    );
+    const all = await listChanges({ notes }, viewer, null, 10);
+    expect(all?.changes.map((c) => c.noteId)).toEqual(['n-b', 'n-a']);
+    // 最後の変更が次のページにあれば、このページでは何も返さず、位置だけを進める
+    expect(await listChanges({ notes }, viewer, null, 3)).toEqual({
+      changes: [],
+      last: 3,
+      hasMore: true,
+    });
+    expect((await listChanges({ notes }, viewer, 3, 3))?.changes.map((c) => c.noteId)).toEqual([
+      'n-b',
+      'n-a',
+    ]);
+  });
+
+  it('変更を読んだあとに公開ノートになっても、読めなかったころの変更は返さない', async () => {
+    const changes = [change(1, 'n-a', 'publish')];
+    const { notes } = notesOf(changes, [summary('n-a')]);
+    const { findSummaries } = notes;
+    notes.findSummaries = async (ids, readableBy) => {
+      changes.push(change(2, 'n-a', 'visibility'));
+      return findSummaries(ids, readableBy);
+    };
+    expect(await listChanges({ notes }, viewer, null, 10)).toMatchObject({ changes: [], last: 1 });
+  });
+
+  it('並ばないノートの remove は、あとに知らせない変更があっても返す', async () => {
+    const { notes } = notesOf([change(1, 'n-a', 'visibility'), change(2, 'n-a', 'publish')], []);
+    expect((await listChanges({ notes }, viewer, null, 10))?.changes).toEqual([
+      { noteId: 'n-a', at, type: 'remove' },
+    ]);
   });
 
   it('並ぶがまだ公開していない自分のノートは、公開していないものとして扱う', async () => {

@@ -83,6 +83,15 @@ describe('API のエラーの説明', () => {
     );
   });
 
+  it('読める人に選べない人がいたら、だれのことかを書く', () => {
+    const notFound = new ORPCError('READERS_NOT_FOUND', {
+      status: 404,
+      defined: true,
+      data: { handles: ['bob', 'carol'] },
+    });
+    expect(apiErrorText(wordsIn('ApiErrors'))(notFound)).toContain('（@bob @carol）');
+  });
+
   it('ログインが切れたら、画面には、トークンのことではなく次にすることを書く', () => {
     expect(apiErrorText(wordsIn('ApiErrors'))(apiError('UNAUTHORIZED', true))).toBe(
       'ログインの有効期限が切れました。別のタブでログインし直してから、もう一度試してください。',
@@ -93,8 +102,8 @@ describe('API のエラーの説明', () => {
     const text = apiErrorText(wordsIn('ApiErrors'));
     const missing: string[] = [];
     for (const [code, messages] of contractErrors()) {
-      // いまの上限と合計を書くので、上のテストで確かめる
-      if (code === 'UPLOAD_QUOTA_EXCEEDED') continue;
+      // 応答のデータ（いまの上限と合計、選べない人）を文に入れるので、上のテストで確かめる
+      if (code === 'UPLOAD_QUOTA_EXCEEDED' || code === 'READERS_NOT_FOUND') continue;
       const shown = text(new ORPCError(code, { defined: true, status: 400, message: '文言なし' }));
       if (shown === '文言なし') missing.push(code);
       else if (code !== 'UNAUTHORIZED' && code !== 'PAYLOAD_TOO_LARGE')

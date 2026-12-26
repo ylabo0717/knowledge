@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { jaNoteWords, wordsIn } from '../i18n/testing';
 import type { NoteDraft } from './api';
+import type { Audience } from './audience';
 import {
   type AutosaveEvent,
   type AutosaveState,
@@ -1464,7 +1465,12 @@ describe('保存はできて、公開の結果だけが分からない', () => {
       { kind: 'check', id: 'n1' },
     ]);
     expect(statusLabel(state)).toBe('saved');
-    expect(state.publishTrouble).toEqual({ kind: 'unknown', checking: true, sent: pressed });
+    expect(state.publishTrouble).toEqual({
+      kind: 'unknown',
+      checking: true,
+      sent: pressed,
+      audience: unpublished,
+    });
     expect(confirmLeave(state, noAttachments)).toBe(false);
     expect(run(state, save).saves).toEqual([]);
   });
@@ -1547,6 +1553,7 @@ describe('保存はできて、公開の結果だけが分からない', () => {
       kind: 'unknown',
       checking: false,
       sent: pressed,
+      audience: unpublished,
     });
 
     const { state, saves } = run(
@@ -1555,7 +1562,12 @@ describe('保存はできて、公開の結果だけが分からない', () => {
       { type: 'checkPublication' },
     );
     expect(saves).toEqual([{ kind: 'check', id: 'n1' }]);
-    expect(state.publishTrouble).toEqual({ kind: 'unknown', checking: true, sent: pressed });
+    expect(state.publishTrouble).toEqual({
+      kind: 'unknown',
+      checking: true,
+      sent: pressed,
+      audience: unpublished,
+    });
   });
 
   it('結果を待つあいだの書き足しは下書きに保存し、公開できていても書き足した分は公開していない変更として残す', () => {
@@ -1643,14 +1655,24 @@ describe('保存はできて、公開の結果だけが分からない', () => {
       { kind: 'publish', id: 'n1', version: 3, target: unpublished },
       { kind: 'update', id: 'n1', version: 3, draft: B },
     ]);
-    expect(state.publishTrouble).toEqual({ kind: 'unknown', checking: false, sent: pressed });
+    expect(state.publishTrouble).toEqual({
+      kind: 'unknown',
+      checking: false,
+      sent: pressed,
+      audience: unpublished,
+    });
   });
 
   it('もう一度「公開する」を押せば、確かめた公開先を付けて送り、あとから届いた読み直しは使わない', () => {
     const { state, saves } = run(lostPublish().state, publish, checked());
     expect(saves).toEqual([{ kind: 'publish', id: 'n1', version: 3, target: unpublished }]);
     expect(state.publishTrouble).toBeNull();
-    expect(state.status).toEqual({ kind: 'publishing', flush: false, target: unpublished });
+    expect(state.status).toEqual({
+      kind: 'publishing',
+      flush: false,
+      target: unpublished,
+      audience: unpublished,
+    });
   });
 });
 
@@ -1996,131 +2018,70 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
     expect(statusLabel(state)).toBe('saved');
   });
 
-  it('未公開のあいだに公開範囲を選ぶと、その場で保存を送り、応答の公開範囲を確かめた公開先にする。公開は 1 回で、選んだ範囲を付けて送る', () => {
+  /** 確認で audience を選んで確定する */
+  const publishTo =
+    (audience: Audience): Happening =>
+    (state) => ({ type: 'publish', confirmed: { ...confirmationOf(state), audience } });
+  const toPrivate: Audience = { visibility: 'private', readers: [] };
+
+  it('初めての公開で選んだ公開範囲は、公開の 1 つの要求に、いまの公開先と一緒に入れて送る', () => {
     expect(targetLabel(existing().target, publishWords, jaNoteWords)).toBe(
       '公開（全員）・まだ公開していない',
     );
-    const chosen = run(existing(), { type: 'chooseVisibility', visibility: 'private' });
-    // 比べた公開中の版（まだ公開していない）も付け、ほかの画面で公開されていればサーバーが止める
-    expect(chosen.saves).toEqual([
-      { kind: 'visibility', id: 'n1', visibility: 'private', publishedRevision: null },
-    ]);
-    // 保存を待つあいだは、選んだ範囲を出し、「公開する」は押せない
-    expect(chosen.state.visibilityChange).toEqual({ kind: 'saving', visibility: 'private' });
-    expect(chosen.state.target).toEqual(unpublished);
-    expect(canPublish(chosen.state, noAttachments)).toBe(false);
-    expect(run(chosen.state, publish).saves).toEqual([]);
-
-    const savedPrivate = changed({ version: 3, visibility: 'private', publishedRevision: null });
     const { state, saves } = run(
-      chosen.state,
-      { type: 'visibilityChanged', current: savedPrivate },
-      publish,
+      existing(),
+      { type: 'edited', draft: appended },
+      publishTo(toPrivate),
+      saved(4),
     );
-    expect(state.visibilityChange).toBeNull();
     expect(saves).toEqual([
-      {
-        kind: 'publish',
-        id: 'n1',
-        version: 3,
-        target: { visibility: 'private', publishedRevision: null, readers: [], coEditors: [] },
-      },
+      { kind: 'update', id: 'n1', version: 3, draft: appended },
+      { kind: 'publish', id: 'n1', version: 4, target: unpublished, audience: toPrivate },
     ]);
-  });
-
-  it('公開範囲の保存に失敗したら、選ぶ前の公開範囲に戻して知らせる', () => {
-    const { state } = run(
-      existing(),
-      { type: 'chooseVisibility', visibility: 'private' },
-      { type: 'visibilityFailed', message: '公開範囲を変更できませんでした' },
-    );
+    // 反映できたと分かるまでは、いまの公開先のまま
     expect(state.target).toEqual(unpublished);
-    expect(state.visibilityChange).toEqual({
-      kind: 'failed',
-      message: '公開範囲を変更できませんでした',
-    });
-    expect(run(state, publish).saves.at(-1)).toMatchObject({ target: unpublished });
   });
 
-  it('公開範囲の保存の応答で、ほかの画面が先に公開していたと分かれば、いまの公開先を出して確かめ直させる', () => {
-    const { state } = run(
-      existing(),
-      { type: 'chooseVisibility', visibility: 'private' },
-      {
-        type: 'visibilityChanged',
-        current: changed({ version: 3, visibility: 'private', publishedRevision: 1 }),
-      },
-    );
-    expect(state.target).toEqual({
-      visibility: 'private',
-      publishedRevision: null,
-      readers: [],
-      coEditors: [],
-    });
-    expect(state.targetChanged).toEqual({
-      visibility: 'private',
-      publishedRevision: 1,
-      readers: [],
-      coEditors: [],
-    });
+  it.each([
+    ['断られたら', { type: 'failed', message: '公開できませんでした', unknown: false } as const],
+    ['秘密情報で止められたら', secretsFound],
+  ])('公開が%s、選んだ公開範囲も反映しない', (_, refused) => {
+    const { state } = run(existing(), publishTo(toPrivate), refused);
+    expect(state.target).toEqual(unpublished);
+    expect(state.targetChanged).toBeNull();
   });
 
-  it('公開範囲の保存が、ほかの画面で先に公開されていて止められたら（409）、選ぶ前の公開範囲に戻し、確かめた公開先といまの公開先を出す', () => {
-    // タブ A で未公開・非公開のノートを開いたあと、タブ B が非公開のまま版 1 を公開した。A で「公開」を選ぶ
-    const openedPrivate = initialAutosave({
-      id: 'n1',
-      version: 3,
-      visibility: 'private',
-      publishedRevision: null,
-      readers: [],
-      coEditors: [],
-      hasUnpublishedChanges: true,
-      acceptsComments: true,
-      secrets: { findings: [], complete: true },
-      updatedAt: SAVED_AT,
-      title: '題',
-      tags: [],
-      emoji: null,
-      aiGenerated: false,
-      markdown: '本文',
+  it('公開の結果が分からず、公開中の版が選んだ公開範囲で公開されていれば、公開できていたとする。共同編集者は外れる', () => {
+    const bob = { id: 'u2', handle: 'bob', displayName: 'Bob', disabled: false };
+    const opened = { ...existing(), target: { ...unpublished, coEditors: [bob] } };
+    const lostIt = run(opened, publishTo(toPrivate), lost).state;
+    const content = opened.saved;
+    const { state } = run(lostIt, {
+      type: 'publicationChecked',
+      published: { visibility: 'private', revision: 1, content },
     });
-    const chosen = run(openedPrivate, { type: 'chooseVisibility', visibility: 'public' });
-    expect(chosen.saves).toEqual([
-      { kind: 'visibility', id: 'n1', visibility: 'public', publishedRevision: null },
-    ]);
-    const current: PublishTarget = {
-      visibility: 'private',
-      publishedRevision: 1,
-      readers: [],
-      coEditors: [],
-    };
-    const { state } = run(chosen.state, {
+    expect(state.target).toEqual({ ...toPrivate, publishedRevision: 1, coEditors: [] });
+    expect(state.note).toMatchObject({ visibility: 'private', coEditors: [] });
+    expect(state.lastPublish).toEqual({ kind: 'published', revision: 1 });
+    // 前の公開範囲で公開されていれば、ほかの画面の公開なので、確かめ直させる
+    const other = run(lostIt, {
+      type: 'publicationChecked',
+      published: { visibility: 'public', revision: 1, content },
+    }).state;
+    expect(other.publishTrouble).toEqual({ kind: 'notPublished' });
+    expect(other.targetChanged).toMatchObject({ visibility: 'public', publishedRevision: 1 });
+  });
+
+  it('ほかの画面で共同編集者だけが変わっていても、確かめた公開先とは違うとみなす', () => {
+    const bob = { id: 'u2', handle: 'bob', displayName: 'Bob', disabled: false };
+    const confirmed = confirmationOf(existing());
+    const { state } = run(existing(), publishTo(toPrivate), {
       type: 'targetChanged',
-      current: changed({ version: 3, ...current }),
+      current: changed({ publishedRevision: null, coEditors: [bob] }),
     });
-    expect(state.visibilityChange).toBeNull();
-    expect(state.target).toEqual({
-      visibility: 'private',
-      publishedRevision: null,
-      readers: [],
-      coEditors: [],
-    });
-    expect(state.targetChanged).toEqual(current);
-  });
-
-  it('公開範囲を選べるのは、まだ公開しておらず、公開を待っていないときだけ', () => {
-    const after = run(existing(), publish, published(3, 1), {
-      type: 'chooseVisibility',
-      visibility: 'private',
-    });
-    expect(after.saves.at(-1)?.kind).toBe('publish');
-    expect(after.state.visibilityChange).toBeNull();
-
-    const pressed = run(existing(), { type: 'edited', draft: appended }, publish, {
-      type: 'chooseVisibility',
-      visibility: 'private',
-    });
-    expect(pressed.saves.map((r) => r.kind)).toEqual(['update']);
+    const accepted = run(state, { type: 'acceptTarget' }).state;
+    expect(accepted.target.coEditors).toEqual([bob]);
+    expect(run(accepted, { type: 'publish', confirmed }).saves).toEqual([]);
   });
 
   describe('指定した人だけ', () => {
@@ -2128,120 +2089,27 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
     const taro = { id: 'u3', handle: 'taro', displayName: '太郎', disabled: false };
     const shared = (readers: PublishTarget['readers'], publishedRevision: number | null = null) =>
       changed({ version: 3, visibility: 'restricted', readers, publishedRevision });
-    const chosen = () =>
-      run(
-        existing(),
-        { type: 'chooseVisibility', visibility: 'restricted' },
-        { type: 'visibilityChanged', current: shared([]) },
-      ).state;
+    const opened = () => initialAutosave({ ...existing().note, ...shared([hanako]) });
 
-    it('非公開にしてから指定した人だけに戻しても、外れた共同編集者には公開しない', () => {
-      const { state } = run(
-        initialAutosave({ ...shared([]), coEditors: [hanako] }),
-        { type: 'chooseVisibility', visibility: 'private' },
-        { type: 'visibilityChanged', current: { ...shared([]), visibility: 'private' } },
-        { type: 'chooseVisibility', visibility: 'restricted' },
-        { type: 'visibilityChanged', current: shared([]) },
-      );
-      expect(state.target.coEditors).toEqual([]);
-      expect(run(state, publish).saves).toMatchObject([
-        { kind: 'publish', target: { coEditors: [] } },
+    it('宛先がない版は確定済みと書き、共同編集者がいればその名前と公開中の印を出す', () => {
+      const target = { ...opened().target, publishedRevision: 1, readers: [] };
+      expect(targetLabel(target, publishWords, jaNoteWords)).toContain('バージョン 1 を確定済み');
+      const label = targetLabel({ ...target, coEditors: [taro] }, publishWords, jaNoteWords);
+      expect(label).toContain('共同編集者：太郎 @taro');
+      expect(label).toContain('バージョン 1 を公開中');
+    });
+
+    it('選んだ読める人を、公開の要求に入れて送る', () => {
+      const audience = { visibility: 'restricted', readers: [hanako, taro] } as const;
+      expect(run(opened(), publishTo({ ...audience, readers: [hanako, taro] })).saves).toEqual([
+        { kind: 'publish', id: 'n1', version: 3, target: opened().target, audience },
       ]);
-    });
-
-    it('ほかの画面で追加された共同編集者を確かめ直してから公開する', () => {
-      const stopped = run(chosen(), publish, {
-        type: 'targetChanged',
-        current: { ...shared([]), coEditors: [taro] },
-      }).state;
-      expect(run(stopped, publish).saves).toEqual([]);
-      expect(
-        targetLabel(stopped.targetChanged ?? stopped.target, publishWords, jaNoteWords),
-      ).toContain('共同編集者：太郎 @taro');
-      const accepted = run(stopped, { type: 'acceptTarget' }).state;
-      expect(run(accepted, publish).saves).toMatchObject([
-        { kind: 'publish', target: { coEditors: [taro] } },
-      ]);
-    });
-
-    it('読める人を足す・外すと、その場で保存を送り、応答の一覧を確かめた公開先にして、公開に付ける', () => {
-      const adding = run(chosen(), { type: 'chooseReader', handle: 'hanako', reads: true });
-      expect(adding.saves).toEqual([
-        { kind: 'reader', id: 'n1', handle: 'hanako', reads: true, publishedRevision: null },
-      ]);
-      // 保存できるまでは、読める人として見せず、公開もさせない
-      expect(adding.state.target.readers).toEqual([]);
-      expect(canPublish(adding.state, noAttachments)).toBe(false);
-      // 続けて選んでも、応答を待つあいだは送らない
-      expect(
-        run(adding.state, { type: 'chooseReader', handle: 'taro', reads: true }).saves,
-      ).toEqual([]);
-
-      const { state, saves } = run(
-        adding.state,
-        { type: 'visibilityChanged', current: shared([hanako]) },
-        publish,
-      );
-      const target = {
-        visibility: 'restricted',
-        publishedRevision: null,
-        readers: [hanako],
-        coEditors: [],
-      };
-      expect(state.target).toEqual(target);
-      expect(saves).toEqual([{ kind: 'publish', id: 'n1', version: 3, target }]);
-    });
-
-    it('読める人を保存できなければ、前の一覧のまま知らせる', () => {
-      const { state } = run(
-        chosen(),
-        { type: 'chooseReader', handle: 'hanako', reads: true },
-        { type: 'visibilityFailed', message: '読める人を変更できませんでした' },
-      );
-      expect(state.target.readers).toEqual([]);
-      expect(state.visibilityChange).toMatchObject({ kind: 'failed' });
-    });
-
-    it.each([
-      [
-        '公開範囲も変わっていた',
-        changed({ version: 3, visibility: 'public', publishedRevision: null }),
-      ],
-      ['ほかの人も足されていた', shared([hanako, taro])],
-    ])(
-      '外した応答で、ほかの画面で%sと分かれば、選んでいない公開先にせず確かめ直させる',
-      (_, current) => {
-        const before = run(
-          chosen(),
-          { type: 'chooseReader', handle: 'hanako', reads: true },
-          { type: 'visibilityChanged', current: shared([hanako]) },
-          { type: 'chooseReader', handle: 'jiro', reads: false },
-          { type: 'visibilityChanged', current },
-        ).state;
-        expect(before.target).toMatchObject({ visibility: 'restricted', readers: [hanako] });
-        expect(before.targetChanged).toMatchObject({
-          visibility: current.visibility,
-          readers: current.readers,
-        });
-        expect(canPublish(before, noAttachments)).toBe(false);
-      },
-    );
-
-    it('公開したあとは、書く画面で読める人を変えない', () => {
-      const after = run(chosen(), publish, published(3, 1), {
-        type: 'chooseReader',
-        handle: 'hanako',
-        reads: true,
-      });
-      expect(after.saves.map(({ kind }) => kind)).toEqual(['publish']);
+      // 選び直さなければ、公開範囲は変えない
+      expect(run(opened(), publish).saves[0]).not.toHaveProperty('audience');
     });
 
     it('ほかの画面で読める人だけが変わって止められたら、だれが読めるかを名前で比べさせ、古い確認では公開しない', () => {
-      const before = run(
-        chosen(),
-        { type: 'chooseReader', handle: 'hanako', reads: true },
-        { type: 'visibilityChanged', current: shared([hanako]) },
-      ).state;
+      const before = opened();
       const stopped = run(before, publish, {
         type: 'targetChanged',
         current: shared([hanako, taro]),
@@ -2523,17 +2391,6 @@ describe('公開の確認（確かめた内容を固定して送る）', () => {
       expect(saves).toEqual([]);
       expect(state.publishWanted).toBeNull();
     }
-  });
-
-  it('確かめたあとに公開範囲を選び直したら、古い確認では公開しない', () => {
-    const confirmed = confirmationOf(existing());
-    const { saves } = run(
-      existing(),
-      { type: 'chooseVisibility', visibility: 'private' },
-      { type: 'visibilityChanged', current: { ...latest(3, '題', '本文'), visibility: 'private' } },
-      { type: 'publish', confirmed },
-    );
-    expect(saves.map((r) => r.kind)).toEqual(['visibility']);
   });
 
   it('確かめた題・タグ・本文と公開先をそのまま送る', () => {

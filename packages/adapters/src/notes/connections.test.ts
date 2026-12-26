@@ -165,7 +165,7 @@ function setup() {
   };
   const hide = async (owner: Viewer, id: string) => {
     const publishedRevision = (await notes.findDraft(id))?.publishedRevision ?? null;
-    await changeVisibility(deps, owner, id, 'private', { publishedRevision });
+    await changeVisibility(deps, owner, id, { visibility: 'private' }, { publishedRevision });
   };
   const trash = (owner: Viewer, id: string) => trashNote(deps, owner, id);
 

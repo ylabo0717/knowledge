@@ -9,6 +9,7 @@ import { FileCodeIcon, HistoryIcon, InfoIcon, PenIcon } from '../../../component
 import { ClientMessages } from '../../../i18n/client-messages';
 import { API_PREFIX, type Backlink, type CommentThread, type NoteDraft } from '../../../lib/api';
 import { findForPage, forPage, sectionForPage, serverApi } from '../../../lib/api-server';
+import type { ChosenPeople } from '../../../lib/audience';
 import { sharingFiles, withCardsAndPreviews, withCommentCards } from '../../../lib/body-cards';
 import { bodyLang } from '../../../lib/body-words';
 import { bookNotePath, openBook } from '../../../lib/books';
@@ -77,7 +78,7 @@ import { SectionLinkLanding } from './section-link-landing';
 import { SideReactions } from './side-reactions';
 import { TrashButton } from './trash-button';
 import { ViewRecorder } from './view-recorder';
-import { type ChosenPeople, VisibilityControl } from './visibility-control';
+import { VisibilityControl } from './visibility-control';
 
 type Params = Promise<{ id: string }>;
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;

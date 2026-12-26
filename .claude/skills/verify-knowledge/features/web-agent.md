@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `web-agent-snapshot`: 書く画面の `snapshot` に `dialog 公開設定へ`（公開したあとは `変更を確認`。`press` で確認を開く）、`input タイトル`、`agent-text 本文`（値と `setValue`・`append`）。読む画面の持ち主には `radio 公開範囲`・`button ゴミ箱に移す`・`textarea コメント`・`button コメントする`（`textarea コメント` 以外の 3 つに `confirm`）。
+- `web-agent-snapshot`: 書く画面の `snapshot` に `dialog 公開設定へ`（公開したあとは `変更を確認`。`press` で確認を開く）、`input タイトル`、`agent-text 本文`（値と `setValue`・`append`）。読む画面の持ち主には `radio 公開範囲`（選ぶと `button 変更を反映` が出る）・`button ゴミ箱に移す`・`textarea コメント`・`button コメントする`（`button` に `confirm`）。
 - `web-agent-edit`: `act` で題の `setValue` と本文の `append` を送ると、画面の題とエディターが変わり、自動保存で `notes.title`・`notes.body` に入る。
 - `web-agent-publish-allowed`: `公開設定へ` の `press` で公開の確認が開き（結果の `open` に `dialog 公開設定` と、確認の文・ボタン `公開（全員）`・`指定した人だけ（自分が選んだ人と管理者）`・`非公開（自分と管理者だけ）`・`キャンセル`・`全員に公開`）、`全員に公開` の `press` で許可のダイアログ（「下書きの内容を公開し、全員に見せる」）が出て、人が「許可する」を押すと公開される（`notes.published_revision_id` の版の題と本文が新しいもの）。確認を開いている間は、確認の後ろの部品（`題` など）への `act` は「… is behind 公開設定 (cN), which is open.」で断られる。
 - `web-agent-trash-refused`: `ゴミ箱に移す` の `press` でダイアログが出て、人が「許可しない」を押すと `The person said no to "このノートをゴミ箱に移し、ほかの人から見えなくする".` で、`notes.deleted_at` は空のまま。

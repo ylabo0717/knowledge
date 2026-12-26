@@ -35,6 +35,7 @@ import {
   useApiErrorMessage,
   useApiErrorText,
 } from '../../lib/api-error-message';
+import { handlesOf } from '../../lib/audience';
 import {
   type AutosaveEvent,
   type AutosaveState,
@@ -63,7 +64,7 @@ import { listedAs } from '../../lib/own-notes';
 import { renameHere } from '../../lib/pending-move';
 import { readAfterSentSaves } from '../../lib/pending-saves';
 import { publishPlan } from '../../lib/publish-confirm';
-import { publicationAudience } from '../../lib/restricted-audience';
+import { publicationAudience, publicationStatus } from '../../lib/restricted-audience';
 import { createdEvent, refusedEvent, updatedEvent } from '../../lib/save-events';
 import { wasTrashed } from '../../lib/trashed-notes';
 import { useBodyWords } from '../../lib/use-body-words';
@@ -100,28 +101,6 @@ async function send(
   errorText: ApiErrorText,
 ): Promise<AutosaveEvent> {
   const options = { context: { keepalive, writer } };
-  if (request.kind === 'visibility' || request.kind === 'reader') {
-    const { id, publishedRevision } = request;
-    const { changeVisibility, addReader, removeReader } = browserApi.notes;
-    const result = await safe(
-      request.kind === 'visibility'
-        ? changeVisibility({ id, visibility: request.visibility, publishedRevision }, options)
-        : request.reads
-          ? addReader({ id, handle: request.handle, publishedRevision }, options)
-          : removeReader({ id, handle: request.handle }, options),
-    );
-    if (result.error === null) return { type: 'visibilityChanged', current: result.data };
-    if (isDefinedError(result.error) && result.error.code === 'PUBLISH_TARGET_CHANGED') {
-      return { type: 'targetChanged', current: result.error.data.current };
-    }
-    return {
-      type: 'visibilityFailed',
-      message: apiErrorMessage(errorText)(
-        result.error,
-        t(request.kind === 'reader' ? 'readerFailed' : 'visibilityFailed'),
-      ),
-    };
-  }
   if (request.kind === 'create' || request.kind === 'fork') {
     // 作るノートごとの Idempotency-Key を付けるので、結果を受け取れずに送り直してもノートは 1 つ
     const result = await safe(
@@ -166,17 +145,25 @@ async function send(
     );
     return updatedEvent(result, t, errorText);
   }
+  const { target, audience } = request;
   const result = await safe(
     browserApi.notes.publish(
       {
         ...versioned,
         body: {
-          ...request.target,
+          visibility: target.visibility,
+          publishedRevision: target.publishedRevision,
+          readers: handlesOf(target.readers),
+          // 限定公開で読める人と、非公開にすると外れる人を、確認したときの共同編集者と照合する
           coEditors:
-            request.target.visibility === 'restricted'
-              ? request.target.coEditors.map(({ handle }) => handle)
+            audience?.visibility === 'private' ||
+            (audience?.visibility ?? target.visibility) === 'restricted'
+              ? handlesOf(target.coEditors)
               : undefined,
-          readers: request.target.readers.map(({ handle }) => handle),
+          audience: audience && {
+            visibility: audience.visibility,
+            readers: handlesOf(audience.readers),
+          },
           confirmSecrets: request.confirmSecrets,
         },
       },
@@ -508,7 +495,11 @@ function Editor({
 
   const label = statusLabel(state);
   const publication = publicationLabel(state);
-  const closed = { closed: publicationAudience(state.target).closed };
+  // 公開を送っている間は、一緒に反映する公開範囲で書く
+  const closed =
+    state.status.kind === 'publishing'
+      ? publicationStatus(state.status.target, state.status.audience)
+      : { closed: publicationAudience(state.target).closed };
   const created = createdNote(state);
   const readPath = created && `/notes/${created.id}`;
 
@@ -643,14 +634,19 @@ function Editor({
         <div role="alert" className={alert}>
           <p className="m-0">
             <FailureMessage>
-              {publishTroubleText(state.publishTrouble, publishPlan(state.target, tp), tp)}
+              {publishTroubleText(
+                state.publishTrouble,
+                publishPlan(state.target, tp),
+                tp,
+                state.target,
+              )}
             </FailureMessage>
           </p>
           {state.publishTrouble.kind === 'unknown' && !state.publishTrouble.checking && (
             <div className={`${actions} mt-2`}>
               <Button onClick={() => fire({ type: 'checkPublication' })}>
                 <RefreshIcon />
-                {tp('check', closed)}
+                {tp('check', publicationStatus(state.target, state.publishTrouble.audience))}
               </Button>
             </div>
           )}

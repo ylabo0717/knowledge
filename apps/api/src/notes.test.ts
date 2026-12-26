@@ -40,6 +40,7 @@ import {
   type PublicNote,
   type TokenScope,
   type UserRole,
+  wholeTermPattern,
 } from '@knowledge/core';
 import { setupLogger } from '@knowledge/logger';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -2891,6 +2892,86 @@ describe('指定した人だけのノート（PUT / DELETE /notes/{id}/readers/{
     }
   });
 
+  it('公開範囲と読める人を、確かめた相手と照合してまとめて変える。違っていれば、いない人がいても、どちらも変えない', async () => {
+    const { request, putVisibility, addReader, alice, bob, carol, id } = await withNote();
+    await json(await addReader(id, alice, 'bob'));
+    const confirmed = { visibility: 'restricted', readers: ['bob'], coEditors: [] };
+    const draft = async () => json(await request(`/notes/${id}/draft`, alice));
+
+    const stale = { ...confirmed, readers: ['bob', 'carol'] };
+    const refused = await putVisibility(id, alice, 'public', { confirmed: stale });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      code: 'PUBLISH_TARGET_CHANGED',
+      data: { current: { visibility: 'restricted', readers: [{ handle: 'bob' }] } },
+    });
+    const changed = await putVisibility(id, alice, 'restricted', {
+      confirmed: { ...confirmed, coEditors: ['carol'] },
+      readers: [],
+    });
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toMatchObject({
+      code: 'PUBLISH_TARGET_CHANGED',
+      data: { current: { readers: [{ handle: 'bob' }], coEditors: [] } },
+    });
+    const missing = await putVisibility(id, alice, 'restricted', { readers: ['carol', 'nobody'] });
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({
+      code: 'READERS_NOT_FOUND',
+      data: { handles: ['nobody'] },
+    });
+    const pointless = await putVisibility(id, alice, 'public', { readers: ['carol'] });
+    expect(pointless.status).toBe(400);
+    expect(await draft()).toMatchObject({ visibility: 'restricted', readers: [{ handle: 'bob' }] });
+
+    // 持ち主はいつも読めるので、送っても一覧には入らない
+    const readers = ['carol', 'alice'];
+    expect(
+      await json(await putVisibility(id, alice, 'restricted', { readers, confirmed })),
+    ).toMatchObject({ readers: [{ handle: 'carol' }] });
+    await expectProblem(await request(`/notes/${id}`, bob.token()), 404, 'NOT_FOUND');
+    await json(await request(`/notes/${id}`, carol.token()));
+  });
+
+  it('初めての公開と一緒に、公開範囲と読める人を変える。公開を止められたら、共同編集者も含めて何も変えない', async () => {
+    const { app, request, createNote, publish, alice, bob, carol } = await withNote();
+    const id = await createNote(alice, { title: '相談', markdown: '本文' });
+    await json(
+      await app.request(`/api/v1/notes/${id}/co-editors/bob`, {
+        method: 'PUT',
+        headers: { ...credential(alice), 'content-type': 'application/json' },
+        body: '{}',
+      }),
+    );
+    const seen = { visibility: 'public', publishedRevision: null, coEditors: ['bob'] };
+    const audience = { visibility: 'private' };
+    const before = { visibility: 'public', coEditors: [{ handle: 'bob' }] };
+
+    const refusals = [
+      [await publish(`/notes/${id}`, alice, '9', { ...seen, audience }), 409, 'CONFLICT'],
+      [
+        await publish(`/notes/${id}`, alice, '0', { ...seen, coEditors: [], audience }),
+        409,
+        'PUBLISH_TARGET_CHANGED',
+      ],
+      [await publish(`/notes/${id}`, bob.token(), '0', { ...seen, audience }), 403, 'FORBIDDEN'],
+    ] as const;
+    for (const [res, status, code] of refusals) {
+      expect(res.status).toBe(status);
+      expect(await res.json()).toMatchObject({ code });
+      expect(await json(await request(`/notes/${id}/draft`, bob.token()))).toMatchObject(before);
+    }
+
+    const chosen = { ...seen, audience: { visibility: 'restricted', readers: ['carol'] } };
+    expect(await json(await publish(`/notes/${id}`, alice, '0', chosen))).toMatchObject({
+      visibility: 'restricted',
+      publishedRevision: 1,
+      readers: [{ handle: 'carol' }],
+      coEditors: [{ handle: 'bob' }],
+    });
+    await json(await request(`/notes/${id}`, carol.token()));
+  });
+
   it('公開は、確かめた読める人がいまと違えば 409。省くと、だれも指定していないと確かめたことにする', async () => {
     const { patch, publish, addReader, alice, id } = await withNote();
     await json(await addReader(id, alice, 'bob'));
@@ -3762,9 +3843,14 @@ describe('GET /me/drafts', () => {
 
     const res = (await (await search({ q: '予算 アルパカ' })).json()) as Drafts;
     expect(res.drafts.map((d) => [d.id, d.excerpt])).toEqual([[memo, 'アルパカ計画の 予算']]);
-    // 番号の語も途中まで一致するので、印も同じ決まりで付けられるようにする
+    // 番号の語は、ノートの検索と同じく番号全体で照合する。partial なら途中にも一致し、印と抜粋も同じ決まりで付く
     const numbered = await createNote(alice, { title: '', markdown: 'ERR_420 の調査' });
-    expect(await (await search({ q: 'ERR_42' })).json()).toMatchObject({
+    expect(await idsOf(await search({ q: 'ERR_42' }))).toEqual([]);
+    expect(await (await search({ q: 'ERR_420' })).json()).toMatchObject({
+      drafts: [{ id: numbered, excerpt: 'ERR_420 の調査' }],
+      highlights: [wholeTermPattern('ERR_420')],
+    });
+    expect(await (await search({ q: 'ERR_42', match: 'partial' })).json()).toMatchObject({
       drafts: [{ id: numbered, excerpt: 'ERR_420 の調査' }],
       highlights: ['ERR_42'],
     });
@@ -4528,6 +4614,18 @@ describe('GET /changes', () => {
     ]);
   });
 
+  it('非公開で公開を重ねたノートを公開ノートにしても、ほかの人には 1 件だけ返す', async () => {
+    const { user, request, createPublished, putStatus, putVisibility } = setup();
+    const alice = user('alice').token();
+    const id = await createPublished(alice, { title: '手順書', visibility: 'private' });
+    await putStatus(id, alice, 'outdated');
+    await putStatus(id, alice, 'normal');
+    expect((await putVisibility(id, alice, 'public')).status).toBe(200);
+    expect((await read(request, user('bob').token())).changes).toEqual([
+      expect.objectContaining({ type: 'upsert', noteId: id }),
+    ]);
+  });
+
   it('limit を超える変更は hasMore で知らせ、cursor で続きを読む。壊れた cursor は 400、認証なしは 401', async () => {
     const { user, request, createPublished } = setup();
     const alice = user('alice').token();
@@ -4602,31 +4700,6 @@ describe('共同編集者（PUT / DELETE /notes/{id}/co-editors/{handle}、POST 
 
     await ok(await call('DELETE', '/co-editors/bob', cookies.alice));
     expect(await listed('?state=co_editing')).toEqual([]);
-  });
-
-  it('共同編集者が増えたら公開を止め、いまの共同編集者を確かめ直せば公開できる', async () => {
-    const { call, ok, add, bob, cookies } = await withNote('restricted');
-    const { version, publishedRevision } = await ok(
-      await call('PATCH', '', cookies.alice, { markdown: '追記' }, 0),
-    );
-    const publish = (coEditors: string[]) =>
-      call(
-        'POST',
-        '/publish',
-        cookies.alice,
-        { visibility: 'restricted', publishedRevision, coEditors },
-        version,
-      );
-    await ok(await add('bob'));
-    const res = await publish([]);
-    expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({
-      code: 'PUBLISH_TARGET_CHANGED',
-      data: { current: { coEditors: [bob.owner], readers: [], publishedRevision } },
-    });
-    expect((await ok(await call('GET', '?format=markdown', cookies.bob))).markdown).toBe('本文');
-    await ok(await publish(['bob']));
-    expect((await ok(await call('GET', '?format=markdown', cookies.bob))).markdown).toBe('追記');
   });
 
   it('足した人は、指定した人だけのノートでも、読めて下書きを書けて公開できる。扱いを変えられるのは持ち主だけ', async () => {

@@ -89,18 +89,19 @@ const createNoteInput = createShape.body.extend({
  * 公開と同じトランザクションでまとめて照合する
  */
 const publishBodyShape = input(contract.notes.publish).shape.body.shape;
-const publishNoteInput = versioned.extend({
-  visibility: publishBodyShape.visibility.describe('version と同じ下書きで受け取った visibility'),
-  publishedRevision: publishBodyShape.publishedRevision.describe(
-    'version と同じ下書きで受け取った publishedRevision（まだ公開していなければ null）',
-  ),
-  readers: publishBodyShape.readers.describe(
-    'version と同じ下書きで受け取った readers の、すべての handle。visibility が restricted のときだけ要る',
-  ),
-  coEditors: publishBodyShape.coEditors.describe(
-    'version と同じ下書きで受け取った coEditors の、すべての handle。共同編集者がいなければ空の配列。省くと共同編集者は照合しない',
-  ),
-});
+/** publish_note の入力。知らない項目を捨てると、公開範囲を変えるつもりの指定が効かないまま公開してしまうので、入力の誤りにする */
+const publishNoteInput = versioned
+  .extend({
+    visibility: publishBodyShape.visibility.describe('version と同じ下書きで受け取った visibility'),
+    publishedRevision: publishBodyShape.publishedRevision.describe(
+      'version と同じ下書きで受け取った publishedRevision（まだ公開していなければ null）',
+    ),
+    readers: publishBodyShape.readers.describe(
+      'version と同じ下書きで受け取った readers の、すべての handle。visibility が restricted のときだけ要る',
+    ),
+    coEditors: publishBodyShape.coEditors,
+  })
+  .strict();
 
 /** update_note の入力は、更新の本文の形にバージョン番号を足したもの */
 const updateBodyShape = input(contract.notes.update).shape.body.shape;

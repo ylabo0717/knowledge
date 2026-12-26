@@ -1,6 +1,7 @@
 import { DEFAULT_VISIBILITY, uniqueTagNames, withLf } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
 import type { NoteDraft, SecretScan } from './api';
+import { type Audience, applyAudience, peopleKey, sameAudience } from './audience';
 import type { NoteWords } from './note-display';
 import { publicationAudience } from './restricted-audience';
 
@@ -15,9 +16,8 @@ import { publicationAudience } from './restricted-audience';
  * 本文に秘密情報らしいものがあれば（保存したときに見つけたか、公開で止められたら）、見つけた箇所を出し、本人が確かめてから印を付けて送る。
  * 公開の要求には、確かめた公開先（公開範囲と、比べる公開中の版）を付ける。ほかの画面で公開先が変わっていて
  * 止められたら（409 PUBLISH_TARGET_CHANGED）、確かめた公開先といまの公開先を出し、本人がいまの公開先で確かめ直してから送り直す。
- * 公開は公開範囲を変えない。まだ公開していないあいだに公開範囲を選んだら、その場で公開範囲の変更を送って保存する
- * （未公開のあいだは本人にしか見えないので、先に変えても見える人は増えない）。この要求にも比べた公開中の版（まだ公開していない）を付け、
- * ほかの画面で先に公開されていて止められたら（409 PUBLISH_TARGET_CHANGED）、選ぶ前の公開範囲に戻して、公開と同じく確かめ直させる。
+ * 初めての公開では、確認で選んだ公開範囲と読める人（Confirmation.audience）も公開の要求に入れ、公開と同時に反映する。
+ * 確定するまでは画面の中だけの選択で、サーバーには何も送らない（キャンセルしたら、公開範囲も読める人も共同編集者も元のまま）。
  * 送った要求の結果を受け取れなかった（通信が切れた・サーバーの 5xx）ときは、届いたかどうかが分からないものとして扱う。
  * 新しいノートの作成は原稿ごとに 1 つの Idempotency-Key を付けて送るので、同じ鍵と同じ内容で送り直してもノートは 1 つ。
  * 公開は自動では送り直さず、公開中の版を読んで、押したときの内容を公開できていたかを確かめる。
@@ -89,21 +89,16 @@ type Fork =
   | { kind: 'changed'; id: string };
 
 /**
- * 公開の確認で確かめる公開先。公開範囲と、共同編集者と、指定した人（「指定した人だけ」でなければ空）と、比べる公開中の版の番号（まだ公開していなければ null）。
+ * 公開の確認で確かめる、いまの公開先。公開範囲と、指定した人（「指定した人だけ」でなければ空）と、共同編集者（非公開なら空）と、
+ * 比べる公開中の版の番号（まだ公開していなければ null）。
  * 公開の要求に付け、サーバーはいまのノートと食い違えば公開しない（409 PUBLISH_TARGET_CHANGED）
  */
 export type PublishTarget = Pick<
   NoteDraft,
   'visibility' | 'publishedRevision' | 'readers' | 'coEditors'
 >;
-/** 公開中の版を読んで分かる公開先。指定読者と共同編集者は、ノートを読む API が返さないので分からない */
-export type SeenTarget = Pick<PublishTarget, 'visibility' | 'publishedRevision'>;
-
-/** 読める人を足す（reads が true）か外す選択 */
-interface ReaderChoice {
-  handle: string;
-  reads: boolean;
-}
+/** 公開中の版を読んで分かる公開先。指定した人と共同編集者は、ノートを読む API が返さないので分からない */
+export type SeenTarget = Omit<PublishTarget, 'readers' | 'coEditors'>;
 
 const targetOf = (note: PublishTarget): PublishTarget => ({
   visibility: note.visibility,
@@ -114,40 +109,40 @@ const targetOf = (note: PublishTarget): PublishTarget => ({
 
 const sameSeen = (a: SeenTarget, b: SeenTarget) =>
   a.visibility === b.visibility && a.publishedRevision === b.publishedRevision;
-/** 指定した人が同じかを比べる値。送り先と同じくユーザー名で比べる（表示名やアイコンが変わっても、同じ人への公開） */
-export const peopleKey = ({ readers, coEditors }: PublishTarget): string => {
-  const handles = (people: PublishTarget['readers']) => people.map(({ handle }) => handle).join();
-  return `${handles(readers)}:${handles(coEditors)}`;
-};
 /**
- * 読んで分かった公開先（seen）に合わせた target。指定した人は分からないので、確かめた人のままにする。
+ * 読んで分かった公開先（seen）に合わせた target。指定した人と共同編集者は分からないので、確かめた人のままにする。
  * 違っていれば、公開したときに照合で止まり、確かめ直せる
  */
 const withSeen = (target: PublishTarget, seen: SeenTarget): PublishTarget => ({
-  ...seen,
-  coEditors: seen.visibility === 'private' ? [] : target.coEditors,
-  readers: seen.visibility === 'restricted' ? target.readers : [],
+  ...applyAudience(target, { visibility: seen.visibility, readers: target.readers }),
+  publishedRevision: seen.publishedRevision,
 });
-const sameTarget = (a: PublishTarget, b: PublishTarget) =>
-  sameSeen(a, b) && peopleKey(a) === peopleKey(b);
+export const sameTarget = (a: PublishTarget, b: PublishTarget): boolean =>
+  sameSeen(a, b) && sameAudience(a, b) && peopleKey(a.coEditors) === peopleKey(b.coEditors);
 
 /**
- * 公開の確認で、本人が確かめた内容。題・タグ・本文（添付は本文から決まる）と、公開先（公開範囲と、比較元の公開中の版）。
+ * 公開の確認で、本人が確かめた内容。題・タグ・本文（添付は本文から決まる）と、いまの公開先（target）と、公開と同時に反映する
+ * 公開範囲と読める人（audience。初めての公開で選んだもの。選び直していなければ target と同じ）。
  * 確定はこれを付けて送り、確かめたあとに画面の内容か公開先が変わっていたら公開しない（古い確認を使わない）
  */
 export interface Confirmation {
   draft: Draft;
   target: PublishTarget;
+  audience: Audience;
 }
 
-/** いま画面に出している内容と公開先を、確かめる内容にする */
+/** いま画面に出している内容と公開先を、公開範囲を選び直さずに確かめる内容にする */
 export const confirmationOf = (state: AutosaveState): Confirmation => ({
   draft: state.draft,
   target: state.target,
+  audience: state.target,
 });
 
 /** 確かめた内容が、いまの画面の内容と公開先のままか */
-export const confirms = (state: AutosaveState, confirmation: Confirmation): boolean =>
+export const confirms = (
+  state: AutosaveState,
+  confirmation: Pick<Confirmation, 'draft' | 'target'>,
+): boolean =>
   same(state.draft, confirmation.draft) && sameTarget(state.target, confirmation.target);
 
 /** 題も本文も空白だけ（タグだけでも空とみなす）。空のノートは公開しない */
@@ -163,25 +158,17 @@ export type SaveRequest =
   /** key は Idempotency-Key */
   | { kind: 'create'; key: string; draft: Draft }
   | { kind: 'update'; id: string; version: number; draft: Draft }
-  /** confirmSecrets は、秘密情報らしいものを本人が確かめたときだけ付ける */
-  | { kind: 'publish'; id: string; version: number; target: PublishTarget; confirmSecrets?: true }
   /**
-   * まだ公開していないノートの公開範囲を変える（PUT /notes/{id}/visibility）。本文を変えないので、バージョン番号は付けない。
-   * publishedRevision は比べた公開中の版で、サーバーはいまのノートと食い違えば変えない（409 PUBLISH_TARGET_CHANGED）
+   * audience は、公開と同時に変える公開範囲と読める人（変えるときだけ）。confirmSecrets は、秘密情報らしいものを
+   * 本人が確かめたときだけ付ける
    */
   | {
-      kind: 'visibility';
+      kind: 'publish';
       id: string;
-      visibility: PublishTarget['visibility'];
-      publishedRevision: PublishTarget['publishedRevision'];
-    }
-  /** まだ公開していないノートの読める人を 1 人足す（PUT /notes/{id}/readers/{handle}）か、外す（DELETE） */
-  | {
-      kind: 'reader';
-      id: string;
-      handle: string;
-      reads: boolean;
-      publishedRevision: PublishTarget['publishedRevision'];
+      version: number;
+      target: PublishTarget;
+      audience?: Audience;
+      confirmSecrets?: true;
     }
   /** 公開の結果を受け取れなかったので、公開中の版を読んで（GET /notes/{id}）公開できていたかを確かめる */
   | { kind: 'check'; id: string }
@@ -202,8 +189,11 @@ export type AutosaveStatus =
    * flush は送っている間にページを離れようとした印で、返ったら残りの入力を待たずに送る
    */
   | { kind: 'saving'; sent: Draft; flush: boolean }
-  /** 公開を送っている。flush は saving と同じ。target は送った公開先（応答の版と比べて、新しい版を公開したかを決める） */
-  | { kind: 'publishing'; flush: boolean; target: PublishTarget }
+  /**
+   * 公開を送っている。flush は saving と同じ。target は送った公開先（応答の版と比べて、新しい版を公開したかを決める）、
+   * audience は公開と同時に反映する公開範囲と読める人
+   */
+  | { kind: 'publishing'; flush: boolean; target: PublishTarget; audience: Audience }
   /**
    * ほかの画面で更新されていた。上書きか読み込みを選ぶまで自動保存を止める。fork は手元の内容を別の下書きに残す操作
    */
@@ -218,12 +208,12 @@ export type AutosaveStatus =
 
 /**
  * 押したときの内容を保存したあとの公開がうまくいかなかった。failed はサーバーが断った（わけを出す）。unknown は結果を受け取れなかった
- * （checking は公開中の版を読んで確かめている。sent は公開を送った、押したときの内容）。notPublished は読み直したが、押したときの
+ * （checking は公開中の版を読んで確かめている。sent は公開を送った、押したときの内容、audience は一緒に送った公開範囲と読める人）。notPublished は読み直したが、押したときの
  * 内容を公開したとは確かめられなかった。公開は自動では送り直さず、もう一度確定を押すまで出す
  */
 export type PublishTrouble =
   | { kind: 'failed'; message: string }
-  | { kind: 'unknown'; checking: boolean; sent: Draft }
+  | { kind: 'unknown'; checking: boolean; sent: Draft; audience: Audience }
   | { kind: 'notPublished' };
 
 /**
@@ -252,35 +242,20 @@ export interface AutosaveState {
    */
   updatesInDoubt: readonly Draft[];
   /**
-   * 公開の確認の確定が押され、確かめた題・タグ・本文（draft）の保存が済むのを待っている。target は確かめた公開先。
+   * 公開の確認の確定が押され、確かめた題・タグ・本文（draft）の保存が済むのを待っている。
    * confirmSecrets は、見つけた秘密情報を確かめたうえで押した（確かめたのは draft と同じ、保存した本文）
    */
-  publishWanted: { draft: Draft; target: PublishTarget; confirmSecrets: boolean } | null;
+  publishWanted: (Confirmation & { confirmSecrets: boolean }) | null;
   /** 秘密情報らしいもの（か、調べきれなかったこと）で公開を止められた。本人が確かめるか書き換えるまで出す */
   secretsFound: SecretScan | null;
   publishTrouble: PublishTrouble | null;
   /**
-   * 画面に出している、本人が確かめる公開先。開いたときのノートの値で始め、初めての公開の前に選んだ公開範囲を保存できたとき、
-   * 公開できたとき、食い違いを見て確かめ直したときだけ変える。保存の応答では変えない（ほかの画面で変わった公開先を、
+   * 本人が確かめる、いまの公開先。開いたときのノートの値で始め、公開できたときと、食い違いを見て確かめ直したときだけ変える。保存の応答では変えない（ほかの画面で変わった公開先を、
    * 本人が見ないまま確かめたことにしない）
    */
   target: PublishTarget;
   /**
-   * 初めての公開の前に選んだ公開範囲と、読める人の保存。saving は送っている（画面は選んだ範囲を出し、確定は押させない）、
-   * failed は送れなかった（画面は target の公開範囲に戻して知らせる）
-   */
-  visibilityChange:
-    | {
-        kind: 'saving';
-        visibility: PublishTarget['visibility'];
-        /** 足した（reads が true）か外した人。公開範囲を選んだときは付けない */
-        reader?: ReaderChoice;
-      }
-    | { kind: 'failed'; message: string }
-    | null;
-  /**
-   * ほかの画面で公開先が変わっていたと分かった（公開か公開範囲の変更を 409 PUBLISH_TARGET_CHANGED で止められたか、確認のために読んだ
-   * 公開中の版が違った）ときの、いまの公開先。確かめ直す（acceptTarget）まで出し、公開しない
+   * ほかの画面で公開先が変わっていたと分かった（公開を 409 PUBLISH_TARGET_CHANGED で止められたか、確認のために読んだ公開中の版が違った）ときの、いまの公開先。確かめ直す（acceptTarget）まで出し、公開しない
    */
   targetChanged: PublishTarget | null;
   /** この画面で確定した公開の結果。公開の確認が結果を出すのに使い、次に確定を押したら下ろす */
@@ -315,15 +290,7 @@ export type AutosaveEvent =
   | { type: 'published'; note: NoteRef }
   /** 秘密情報らしいもので公開を止められた（422 SECRETS_FOUND） */
   | { type: 'secretsFound'; secrets: SecretScan }
-  /** 初めての公開の前に、公開範囲を選んだ */
-  | { type: 'chooseVisibility'; visibility: PublishTarget['visibility'] }
-  /** まだ公開していないノートの、読める人を足す（reads が true）か外す */
-  | { type: 'chooseReader'; handle: string; reads: boolean }
-  /** 選んだ公開範囲か読める人を保存できた。current は応答のいまの下書き */
-  | { type: 'visibilityChanged'; current: NoteDraft }
-  /** 選んだ公開範囲か読める人を保存できなかった */
-  | { type: 'visibilityFailed'; message: string }
-  /** ほかの画面で公開先が変わっていて、公開か公開範囲の変更を止められた（409 PUBLISH_TARGET_CHANGED）。current はいまの下書き */
+  /** ほかの画面で公開先が変わっていて、公開を止められた（409 PUBLISH_TARGET_CHANGED）。current はいまの下書き */
   | { type: 'targetChanged'; current: NoteDraft }
   /** 「いまの公開先で確かめ直す」。いまの公開先を確かめる公開先にする（公開はしない。確かめ直した確認の確定で送る） */
   | { type: 'acceptTarget' }
@@ -466,7 +433,6 @@ const FRESH = {
   secretsFound: null,
   publishTrouble: null,
   targetChanged: null,
-  visibilityChange: null,
   lastPublish: null,
 } as const;
 
@@ -496,7 +462,12 @@ export function newAutosave(key: string, title = '', tags: string[] = []): Autos
     note: { id: null, key, inDoubt: null },
     saved: opened,
     draft: opened,
-    target: { visibility: DEFAULT_VISIBILITY, publishedRevision: null, readers: [], coEditors: [] },
+    target: {
+      visibility: DEFAULT_VISIBILITY,
+      publishedRevision: null,
+      readers: [],
+      coEditors: [],
+    },
     lastSavedAt: null,
   };
 }
@@ -539,17 +510,19 @@ function startSave(state: AutosaveState, flush = false): Step {
     if (state.updatesInDoubt.length > 0 || !same(state.saved, publishWanted.draft)) {
       return sendSave(state, publishWanted.draft, flush);
     }
+    const { target, audience } = publishWanted;
     return {
       state: {
         ...state,
-        status: { kind: 'publishing', flush, target: publishWanted.target },
+        status: { kind: 'publishing', flush, target, audience },
         publishWanted: null,
       },
       save: {
         kind: 'publish',
         id: note.id,
         version: note.version,
-        target: publishWanted.target,
+        target,
+        ...(sameAudience(audience, target) ? {} : { audience }),
         ...(publishWanted.confirmSecrets ? { confirmSecrets: true } : {}),
       },
     };
@@ -558,30 +531,6 @@ function startSave(state: AutosaveState, flush = false): Step {
     return stay(state.status.kind === 'idle' ? state : { ...state, status: IDLE });
   }
   return sendSave(state, state.draft, false);
-}
-
-/** 公開範囲と読める人を選べるのは初めての公開の前だけ。公開したあとは読む画面で変える（書く画面で公開中の版の範囲を変えない） */
-const canChooseAudience = (state: AutosaveState): boolean =>
-  state.target.publishedRevision === null &&
-  state.publishWanted === null &&
-  state.status.kind !== 'publishing' &&
-  state.visibilityChange?.kind !== 'saving';
-
-/** target で公開範囲か読める人を変えた（change）結果の current が、選んだとおりの公開範囲と読める人か */
-function asChosen(
-  target: PublishTarget,
-  { visibility, reader }: { visibility: PublishTarget['visibility']; reader?: ReaderChoice },
-  current: PublishTarget,
-): boolean {
-  // 公開範囲を選び直したときは、読める人はまだいない
-  const expected = new Set(reader === undefined ? [] : target.readers.map(({ handle }) => handle));
-  if (reader?.reads === true) expected.add(reader.handle);
-  else if (reader !== undefined) expected.delete(reader.handle);
-  return (
-    current.visibility === visibility &&
-    current.readers.length === expected.size &&
-    current.readers.every(({ handle }) => expected.has(handle))
-  );
 }
 
 /** 手元の内容と current（ほかで書かれたいまの下書き）の、どちらを残すかを選ばせる */
@@ -628,13 +577,12 @@ function reconcile(state: AutosaveState, current: NoteDraft, sent: Draft, flush:
 }
 
 /**
- * 保存できていない入力がないので、読み直した下書き（current）に合わせる。この画面でした公開と、公開範囲の変更の成り行きは、
+ * 保存できていない入力がないので、読み直した下書き（current）に合わせる。この画面でした公開の成り行きは、
  * 下書きを読んでも分からないので残す
  */
 const follow = (state: AutosaveState, current: NoteDraft): AutosaveState => ({
   ...initialAutosave(current),
   publishTrouble: state.publishTrouble,
-  visibilityChange: state.visibilityChange,
   lastPublish: state.lastPublish,
 });
 
@@ -712,8 +660,6 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       // 前の公開の結果は、確定を押し直したら下ろす（断った確定を、前の公開の結果と取り違えない）
       const pressed = { ...state, lastPublish: null };
       if (pressed.note.id === null || blocksPublish(status)) return stay(pressed);
-      // 選んだ公開範囲の保存を待つ（確かめた公開先が決まっていない）
-      if (pressed.visibilityChange?.kind === 'saving') return stay(pressed);
       // 確かめたあとに内容か公開先が変わっていたら、古い確認では公開しない。ほかの画面で公開先が変わったと分かっていれば、
       // いまの公開先で確かめ直すまで公開しない。空のノートは公開しない
       const { confirmed } = event;
@@ -728,8 +674,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       const wanted = {
         ...pressed,
         publishWanted: {
-          draft: confirmed.draft,
-          target: confirmed.target,
+          ...confirmed,
           confirmSecrets: event.confirmSecrets === true && secretsToConfirm(pressed) !== null,
         },
         secretsFound: null,
@@ -745,73 +690,12 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         note: event.note,
         target: targetOf(event.note),
         targetChanged: null,
-        visibilityChange: null,
         status: IDLE,
         lastPublish: publishResultOf(event.note.publishedRevision, status.target),
       };
       return status.flush ? startSave(next) : stay(next);
     }
-    case 'chooseVisibility': {
-      const { note, target } = state;
-      if (note.id === null || !canChooseAudience(state)) return stay(state);
-      if (event.visibility === target.visibility) return stay({ ...state, visibilityChange: null });
-      return {
-        state: { ...state, visibilityChange: { kind: 'saving', visibility: event.visibility } },
-        save: {
-          kind: 'visibility',
-          id: note.id,
-          visibility: event.visibility,
-          publishedRevision: target.publishedRevision,
-        },
-      };
-    }
-    case 'chooseReader': {
-      const { note, target } = state;
-      if (note.id === null || !canChooseAudience(state)) return stay(state);
-      return {
-        state: {
-          ...state,
-          visibilityChange: {
-            kind: 'saving',
-            visibility: target.visibility,
-            reader: { handle: event.handle, reads: event.reads },
-          },
-        },
-        save: {
-          kind: 'reader',
-          id: note.id,
-          handle: event.handle,
-          reads: event.reads,
-          publishedRevision: target.publishedRevision,
-        },
-      };
-    }
-    case 'visibilityChanged': {
-      if (state.visibilityChange?.kind !== 'saving') return stay(state);
-      // 応答の公開範囲と指定した人を、確かめたものにする。比べる公開中の版は変えず、ほかの画面が先に公開していたら確かめ直させる。
-      // 下書きのバージョン番号は応答で進めない（ほかの画面の保存に気づかないまま上書きしない）
-      const current = targetOf(event.current);
-      // 選んだとおりになっていなければ、ほかの画面も公開範囲か読める人を変えている。確かめていない公開先にせず、確かめ直させる
-      if (!asChosen(state.target, state.visibilityChange, current)) {
-        return stay({ ...state, targetChanged: current, visibilityChange: null });
-      }
-      const target = { ...current, publishedRevision: state.target.publishedRevision };
-      return stay({
-        ...state,
-        target,
-        targetChanged: current.publishedRevision === target.publishedRevision ? null : current,
-        visibilityChange: null,
-      });
-    }
-    case 'visibilityFailed':
-      if (state.visibilityChange?.kind !== 'saving') return stay(state);
-      return stay({ ...state, visibilityChange: { kind: 'failed', message: event.message } });
     case 'targetChanged': {
-      // 選んだ公開範囲の保存を止められた。公開範囲は変わっていないので選ぶ前に戻し、いまの公開先を出す
-      // （公開範囲の保存を送っているあいだは公開を送らないので、公開の 409 とは取り違えない）
-      if (state.visibilityChange?.kind === 'saving') {
-        return stay({ ...state, visibilityChange: null, targetChanged: targetOf(event.current) });
-      }
       if (status.kind !== 'publishing') return stay(state);
       // 押したときの内容は保存してあり、公開だけを止められた。下書きのバージョン番号は、応答を作るまでにほかの画面で
       // 進んでいることがあるので、ノートを指すもの（note）は変えず、いまの公開先だけを出す
@@ -822,9 +706,8 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       if (state.targetChanged === null) return stay(state);
       return stay({ ...state, target: state.targetChanged, targetChanged: null });
     case 'publicationSeen': {
-      // 公開か公開範囲の保存を送っているあいだは、その応答（409 か成功）に任せる
+      // 公開を送っているあいだは、その応答（409 か成功）に任せる
       if (status.kind === 'publishing' || state.publishWanted !== null) return stay(state);
-      if (state.visibilityChange?.kind === 'saving') return stay(state);
       if (sameSeen(event.current, state.target)) return stay(state);
       return stay({ ...state, targetChanged: withSeen(state.target, event.current) });
     }
@@ -862,7 +745,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       // 押したときの内容は保存してあり、公開だけがうまくいかなかった。公開は自動では送り直さない。
       // 結果が分からなければ公開中の版を読んで確かめる（ページを離れるなら、確かめるより先に残りの入力を保存する）
       const publishTrouble: PublishTrouble = event.unknown
-        ? { kind: 'unknown', checking: !status.flush, sent: state.saved }
+        ? { kind: 'unknown', checking: !status.flush, sent: state.saved, audience: status.audience }
         : { kind: 'failed', message: event.message };
       const next = { ...state, status: IDLE, publishTrouble };
       if (status.flush) return startSave(next);
@@ -893,23 +776,24 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         visibility: published.visibility,
         publishedRevision: published.revision,
       };
-      // 公開中の版が、押したときの内容を確かめた公開範囲で公開したものなら、送った公開は届いていた（公開できたときと同じにする）。
+      const { audience } = publishTrouble;
+      // 公開中の版が、押したときの内容を選んだ公開範囲で公開したものなら、送った公開は届いていた（公開できたときと同じにする）。
       // 確かめるまでに書き足して保存していれば、書き足した分は公開していない変更として残す
       if (
         published !== null &&
-        now?.visibility === target.visibility &&
+        now?.visibility === audience.visibility &&
         sameContent(published.content, publishTrouble.sent)
       ) {
+        const arrived = { ...applyAudience(target, audience), ...now };
         return stay({
           ...state,
           note: {
             ...note,
-            ...now,
+            ...arrived,
             hasUnpublishedChanges: !sameContent(state.saved, published.content),
           },
-          target: { ...target, ...now },
+          target: arrived,
           targetChanged: null,
-          visibilityChange: null,
           publishTrouble: null,
           lastPublish: publishResultOf(published.revision, target),
         });
@@ -999,11 +883,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       // 隠れていた間に、同じノートをほかの画面（「広げる」で開いた書く画面など）で書いていれば、そこから続ける。
       // 未保存の入力があれば触らない（次の保存で食い違いとして選ばせる）。もう食い違っていれば、差を比べる最新だけを新しくする
       // 読んでいる間にこの画面で保存か公開をしていれば、読んだ下書きのほうが古いかもしれないので使わない
-      const settled =
-        status.kind === 'idle' &&
-        state.publishTrouble === null &&
-        state.visibilityChange === null &&
-        !unsaved(state);
+      const settled = status.kind === 'idle' && state.publishTrouble === null && !unsaved(state);
       if (state.note !== event.since) return stay(state);
       if (status.kind === 'beingEdited') return resumeEditing(state, event.current);
       if (status.kind === 'conflict' && event.current.version > status.current.version) {
@@ -1154,11 +1034,11 @@ const attachmentsSettled = (attachments: WaitingAttachments) =>
 
 /**
  * 空でも添付待ちでもないときに、確認を開くボタン（「公開設定へ」「変更を確認」）を押せるか。公開中の版と違う内容があり
- * （まだ作っていないノートは、作る入力があり）、公開も公開範囲の保存も送っていなければ押せる
+ * （まだ作っていないノートは、作る入力があり）、公開を送っていなければ押せる
  */
 function openable(state: AutosaveState): boolean {
   const { note, status } = state;
-  if (state.publishWanted !== null || state.visibilityChange?.kind === 'saving') return false;
+  if (state.publishWanted !== null) return false;
   if (blocksPublish(status)) return false;
   return note.id === null ? unsaved(state) : hasUnpublished(state, note);
 }
@@ -1215,12 +1095,12 @@ export function secretsToConfirm(state: AutosaveState): SecretScan | null {
 export const audienceLabel = (
   { visibility, readers }: Pick<PublishTarget, 'visibility' | 'readers'>,
   t: Words<'Publish'>,
-  { authorName }: Pick<NoteWords, 'authorName'>,
+  { joinNames }: Pick<NoteWords, 'joinNames'>,
 ): string =>
   visibility === 'restricted'
     ? t('restrictedTo', {
         count: readers.length,
-        names: readers.map(authorName).join(t('nameSeparator')),
+        names: joinNames(readers),
       })
     : t(`audience.${visibility}`);
 
@@ -1228,7 +1108,7 @@ export const audienceLabel = (
 export const targetLabel = (
   target: PublishTarget,
   t: Words<'Publish'>,
-  words: Pick<NoteWords, 'authorName'>,
+  words: Pick<NoteWords, 'joinNames' | 'authorName'>,
 ): string =>
   t('targetText', {
     audience:

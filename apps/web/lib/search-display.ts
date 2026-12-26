@@ -21,6 +21,7 @@ import {
   fullTextIfUnsupported,
   hybridReturnTarget,
   hybridSearchPath,
+  refusedText,
   type SearchQuery,
   searchPath,
 } from './note-display';
@@ -35,7 +36,7 @@ export interface HighlightPart {
 
 /**
  * 題や抜粋の、探した語に一致したところに印を付けて分ける。patterns は検索の応答の highlights（語ごとの正規表現。照合と同じ決まりで
- * API が作る。英字の大小を区別せず、語の中の空白の並びはどの長さの空白にも一致し、おすすめでは識別子全体で照合する）。
+ * API が作る。英字の大小を区別せず、語の中の空白の並びはどの長さの空白にも一致し、おすすめとすべての語では識別子全体で照合する）。
  * 語ごとに一致したところを重なりも含めてすべて集め、重なったところは 1 つの印にまとめる（「東京 京都」の「東京都」は「東京都」に付ける）。
  * 濁点を分けて書いた題にも印を付けられるよう、照合と同じく 1 文字にまとめた形（NFC。見た目は変わらない）にして返す
  */
@@ -110,8 +111,16 @@ export function coverageText(
   return t.condition('withNote', { label, note: t.text(`matchedIn.${result.matchedIn}`) });
 }
 
-/** 検索欄で選べる一致のしかた（この順に並べる）。新しく探すときの既定のおすすめ（NEW_SEARCH_MATCH）を先に置く */
-export const matchChoices = ['hybrid', 'all', 'literal'] as const satisfies readonly SearchMatch[];
+/**
+ * 検索欄で選べる一致のしかた（この順に並べる）。新しく探すときの既定のおすすめ（NEW_SEARCH_MATCH）を先に置く。
+ * 番号の部分一致は 0 件のときの提案（searchRetries）から選ぶので、いま選んでいる（current）ときだけ並べる
+ */
+export const matchChoices = (current: SearchMatch): readonly SearchMatch[] => [
+  'hybrid',
+  'all',
+  'literal',
+  ...(current === 'partial' ? (['partial'] as const) : []),
+];
 
 /** おすすめが何で探すかの説明。おすすめを使えないことを伝える文に添える */
 const hybridDescription = (t: SearchWords) =>
@@ -150,7 +159,7 @@ export interface FullTextOnlyNotice {
 }
 
 /**
- * すべての語か連続一致で、おすすめで使えない探すところ（タイトルのみ）か並び順（更新順）を選んでいれば、
+ * おすすめのほかの一致のしかたで、おすすめで使えない探すところ（タイトルのみ）か並び順（更新順）を選んでいれば、
  * おすすめではなく全文検索で探していることと、おすすめに戻すリンク。おすすめで探しているか、使えない条件を選んでいないか、
  * 言葉がおすすめで探せる語の数（契約の SEARCH_TERMS_MAX）を超える（連続一致だけで探せる）なら null
  */
@@ -264,21 +273,40 @@ export interface SearchRetry {
   path: string;
 }
 
-/** 全角の英数字（０〜９・Ａ〜Ｚ・ａ〜ｚ）。半角との差は同じ（U+FEE0） */
-const FULL_WIDTH_ALNUM = /[０-９Ａ-Ｚａ-ｚ]/g;
+/**
+ * 文字の幅がふつうの書き方と違うかもしれない並び。英数字と、つながる番号の記号（_ . # -。packages/core の identifier.ts と同じ）と、
+ * 半角カナと、つながる半角の記号（･ や ｢｣）。どちらともつながらない記号（（） や ｢｣）は、文の記号なので含めない
+ */
+const WIDTH_RUN =
+  /[_.#\-＿．＃－]*[0-9A-Za-z０-９Ａ-Ｚａ-ｚ][0-9A-Za-z_.#\-０-９Ａ-Ｚａ-ｚ＿．＃－]*|[\uFF61-\uFF65]*[\uFF66-\uFF9F][\uFF61-\uFF9F]*/g;
 
-/** 全角の英数字だけを半角にする。英字の大文字と小文字・記号・かなは変えず、語の見分けに使う文字を混ぜない */
-const halfWidthAlnum = (text: string) =>
-  text.replace(FULL_WIDTH_ALNUM, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
+/** 言葉の文字の幅を、ふつうの書き方（英数字は半角、カナは全角）にそろえる。英字の大文字と小文字は変えない */
+const usualWidth = (text: string) => text.replace(WIDTH_RUN, (run) => run.normalize('NFKC'));
+
+/**
+ * 漢字・カタカナ・英数字に挟まれた 1 文字の助詞（復旧の手順 の の）。ひらがなに接するもの（この手順、手順のとき）は、助詞とは限らないので含めない。
+ * 長音と半角の濁点・半濁点は、文字の種類がカタカナに入らないので足す
+ */
+const PARTICLE =
+  /(?<=[\p{sc=Han}\p{sc=Katakana}\p{sc=Latin}0-9０-９ーｰﾞﾟ])[のをにがはでとへも](?=[\p{sc=Han}\p{sc=Katakana}\p{sc=Latin}0-9０-９ーｰﾞﾟ])/gu;
 
 /**
  * 提案のもと。いまの条件で出せるなら、何をどう変えるかと、変える条件（1 つ）を返す。並べる順に書く。
+ * hasIdentifierTerms は、言葉に識別子の語があるか（検索の応答の hasIdentifierTerms）。
  * 並び順は結果の有無を変えないので変えない
  */
 type RetryRule = (
   query: SearchQuery,
   t: SearchWords,
+  hasIdentifierTerms: boolean,
 ) => { label: string; change: Partial<SearchQuery> } | null;
+
+/**
+ * 連続一致から、語に分けて探すように変えると広くなるか。空白がなければ一致は変わらない（同じ語の繰り返しは、すべての語なら 1 語で
+ * 探すので広くなる）。上限より多ければ語に分けては探せない（searchPageStart の tooManyTerms）
+ */
+const widensBySplitting = (q: string) =>
+  /\s/.test(q.trim()) && searchTerms(q, 'all').length <= SEARCH_TERMS_MAX;
 
 /** 言葉で探すときだけの条件（探す対象・言葉・一致のしかた・期間・探すところ）を変える提案 */
 const wordRules: readonly RetryRule[] = [
@@ -293,18 +321,32 @@ const wordRules: readonly RetryRule[] = [
           change: { scope: undefined },
         },
   ({ q }, t) => {
-    const halfWidth = halfWidthAlnum(q);
-    return halfWidth === q
-      ? null
-      : {
-          label: t.text('retryHalfWidth', { q, halfWidth }),
-          change: { q: halfWidth },
-        };
+    const width = usualWidth(q);
+    return width === q ? null : { label: t.text('retryWidth', { q, width }), change: { q: width } };
   },
-  ({ q, match }, t) =>
-    // 空白がなければ一致は変わらない（同じ語の繰り返しは、すべての語なら 1 語で探すので広くなる）。
-    // 上限より多ければすべての語では探せない（searchPageStart の tooManyTerms）
-    match === 'literal' && /\s/.test(q.trim()) && searchTerms(q, 'all').length <= SEARCH_TERMS_MAX
+  ({ q, match }, t) => {
+    // 語はそのまま続けて含むところに一致するので、「復旧の手順」では「復旧手順」が見つからない。連続一致では、区切っても続けて探すので変わらない
+    // 濁点を分けて書いた文字（NFD）でも、検索と同じ形にそろえてから助詞を見分ける
+    const composed = q.normalize('NFC');
+    const words = composed.replace(PARTICLE, ' ');
+    return words === composed || match === 'literal' || refusedText(words, match) !== null
+      ? null
+      : { label: t.text('retryWords', { q, words }), change: { q: words } };
+  },
+  ({ q, match }, t, hasIdentifierTerms) =>
+    // ヘッダーの候補では、入力の途中の番号（ERR_4）に続く番号（ERR_42）のノートが見えていたので、もう一度開けるようにする。
+    // 連続一致は番号の途中にも一致するので、すべての語に変えると狭くなる。語に分けるときも partial にする
+    hasIdentifierTerms && match !== 'partial' && (match !== 'literal' || widensBySplitting(q))
+      ? {
+          label: t.text('retryPartial', {
+            match: t.condition(`match.${match}`),
+            partial: t.condition('match.partial'),
+          }),
+          change: { match: 'partial' },
+        }
+      : null,
+  ({ q, match }, t, hasIdentifierTerms) =>
+    match === 'literal' && !hasIdentifierTerms && widensBySplitting(q)
       ? {
           label: t.text('retryMatch', {
             literal: t.condition('match.literal'),
@@ -347,15 +389,19 @@ const filterRules: readonly RetryRule[] = [
 
 /**
  * 検索全体で一致がないとき（lib/list-page.ts の none）に出す提案。どれもいまの条件から 1 つだけを変え、押すまで条件は変えない。
- * 条件だけから決め、ほかの検索はしないので、件数も出さず、表示できないノートがあるかを提案から推し量れない。先頭から読む。
+ * 条件と、言葉に識別子の語があるか（hasIdentifierTerms）だけから決め、ほかの検索はしないので、件数も出さず、表示できないノートがあるかを提案から推し量れない。先頭から読む。
  * 言葉なしで書いた人・タグで絞った一覧（searchPageStart の filtered）では、書いた人かタグを外す提案だけを出し、
  * 外すと絞り込みが残らない（言葉も絞り込みもない案内だけのページになる）ものは出さない。
- * 条件を広げるだけなので、おすすめで探していれば、変えたあともおすすめで使える
+ * 一致のしかたを変えないものは条件を広げるだけなので、おすすめで探していれば、変えたあともおすすめで使える
  */
-export function searchRetries(query: SearchQuery, t: SearchWords): SearchRetry[] {
+export function searchRetries(
+  query: SearchQuery,
+  t: SearchWords,
+  hasIdentifierTerms: boolean,
+): SearchRetry[] {
   const rules = query.q === '' ? filterRules : [...wordRules, ...filterRules];
   return rules.flatMap((rule) => {
-    const retry = rule(query, t);
+    const retry = rule(query, t, hasIdentifierTerms);
     if (retry === null) return [];
     const changed = { ...query, ...retry.change, cursor: undefined };
     if (changed.q === '' && !changed.author && !changed.tag) return [];

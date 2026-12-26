@@ -93,6 +93,7 @@ const healthy = {
     nextCursor: null,
     highlights: [],
     paraphrases: [],
+    hasIdentifierTerms: false,
     semanticSearch: 'off',
     attachmentSearch: 'off',
   }),
@@ -373,6 +374,19 @@ it('検索の結果の上に、題か紹介文が一致した本を出し、並�
   expect(without.body.textContent).toContain(none);
 });
 
+it('検索の結果が 0 件なら、応答が識別子の語を含むと答えたときだけ、番号の途中にも一致させる検索へのリンクを出す', async () => {
+  const link = async (hasIdentifierTerms: boolean) => {
+    const search = async () => ({ ...(await healthy.search()), hasIdentifierTerms });
+    state.api = { ...healthy, search };
+    const searchParams = params({ q: 'ERR_4', match: 'hybrid' });
+    const page = await render(<SearchPage searchParams={searchParams} />);
+    const href = `/search?${new URLSearchParams({ q: 'ERR_4', match: 'partial' })}`;
+    return page.querySelector(`a[href="${href}"]`)?.textContent;
+  };
+  expect(await link(true)).toContain('番号の部分一致');
+  expect(await link(false)).toBeUndefined();
+});
+
 it('検索の結果の上に、一致した「使い方」のページを 3 件まで出す。一致しないか、取れないか、ノートだけにある条件か、続きのページでは出さない', async () => {
   const none = '一致するノートはありません。';
   const pageOf = (query: Record<string, string>) =>
@@ -408,7 +422,7 @@ it('検索の結果の上に、一致した「使い方」のページを 3 件�
   expect(without.body.textContent).toContain(none);
 });
 
-it('本の一覧は、言葉で絞ると言葉を外すリンクを出し、一致する本がなければまだ本がないとは言わない。API が断る語の数なら連続一致を案内する', async () => {
+it('本の一覧は、言葉で絞ると番号の途中にも一致させて探し、言葉を外すリンクを出し、一致する本がなければまだ本がないとは言わない。API が断る語の数なら連続一致を案内する', async () => {
   const words = wordsIn('Books');
   const list = vi.fn(async () => ({ books: [], nextCursor: null }));
   state.api = { ...healthy, books: { ...healthy.books, list } } as unknown as typeof healthy;
@@ -416,7 +430,7 @@ it('本の一覧は、言葉で絞ると言葉を外すリンクを出し、一�
     render(<BooksPage searchParams={params(query)} />);
   expect((await pageOf({})).body.textContent).toContain(words('none'));
   const page = await pageOf({ q: '当番' });
-  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ q: '当番' }));
+  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ q: '当番', match: 'partial' }));
   expect(page.querySelector<HTMLInputElement>('input[name="q"]')?.value).toBe('当番');
   expect(page.querySelector('p a[href="/books"]')).not.toBeNull();
   expect(page.body.textContent).toContain(words('noMatch'));

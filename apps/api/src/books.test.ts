@@ -276,6 +276,10 @@ describe('本（/books）', () => {
     expect(await found({ q: '当番 予算' })).toEqual([]);
     const tooMany = new URLSearchParams({ q: 'a b c d e f g h i' });
     expect((await send('GET', `/books?${tooMany}`, bob)).status).toBe(400);
+    // 番号の語は、ノートの検索と同じく番号全体で照合する。partial なら途中にも一致する
+    const numbered = await createBook(alice, { title: 'ERR_420 の本', visibility: 'public' });
+    expect(await found({ q: 'ERR_42' })).toEqual([]);
+    expect(await found({ q: 'ERR_42', match: 'partial' })).toEqual([numbered.id]);
   });
 
   it('読めなくなったノートは、読めない人の本に出さず、あることも知らせない。戻れば元の場所に並ぶ', async () => {

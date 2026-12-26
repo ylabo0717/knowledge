@@ -256,6 +256,7 @@ test('公開したノートを非公開に戻すと、読んでいた人も読�
     .getByRole('radiogroup', { name: '公開範囲' })
     .getByText('非公開', { exact: true })
     .click();
+  await writer.getByRole('button', { name: '変更を反映' }).click();
   await expect(writer.getByText('非公開にしました。')).toBeVisible();
 
   await reader.reload();
@@ -405,6 +406,10 @@ test('指定した人だけに公開したノートは、選んだ人だけが�
   await expect(
     writer.getByRole('region', { name: '指定読者' }).getByText('なし', { exact: true }),
   ).toBeVisible();
+  await expect(writer.getByText(`読める人から外れる人: 1 人（${name}）`)).toBeVisible();
+  expect(await writer.evaluate(overflowing)).toEqual([]);
+  await writer.getByRole('button', { name: '変更を反映' }).click();
+  await expect(writer.getByText('指定した人だけが読めるようにしました。')).toBeVisible();
   await reader.reload();
   await expect(reader).toHaveTitle('ページが見つかりません | knowledge');
 });
@@ -432,6 +437,10 @@ test('共有せずに確定したあとで、指定読者から外しても共�
   const option = writer.getByRole('option', { name: `@${handle}` });
   await expect(option).toContainText('開発部');
   await option.click();
+  const apply = writer.getByRole('button', { name: '変更を反映' });
+  const applied = writer.getByText('指定した人だけが読めるようにしました。');
+  await apply.click();
+  await expect(applied).toBeVisible();
   await writer.getByText('共同編集者: なし').click();
   await writer.getByRole('combobox', { name: '共同編集者を追加' }).fill(name.replace(' ', '　'));
   await option.click();
@@ -442,6 +451,8 @@ test('共有せずに確定したあとで、指定読者から外しても共�
     .getByRole('region', { name: '指定読者' })
     .getByRole('button', { name: `${name}さんを外す` })
     .click();
+  await apply.click();
+  await expect(applied).toBeVisible();
   await expect(audience.getByRole('listitem')).not.toContainText('指定読者');
   await expect(audience.getByRole('listitem')).toContainText('共同編集者');
   await expect(audience).toContainText(`@${handle}`);
@@ -449,25 +460,91 @@ test('共有せずに確定したあとで、指定読者から外しても共�
   await expect(reader.getByRole('article')).toContainText('相談したい本文です。');
 });
 
-test('確認中に共同編集者が増えたら公開を止め、非公開にしてから限定公開に戻すと共同編集者は残らない', async ({
+test('確認中に共同編集者が増えたら公開を止め、非公開を選んでも確定する前に戻せば共同編集者が残る', async ({
   writer,
   reader,
 }) => {
-  const { handle } = await call<{ handle: string }>(reader, 'GET', '/me');
+  const { handle, displayName } = await call<{ handle: string; displayName: string }>(
+    reader,
+    'GET',
+    '/me',
+  );
   const path = await write(writer, unique('確認中の変更'), '限定公開です。');
+  await writer.goto(path);
+  await writer.getByRole('radio', { name: '指定した人だけ' }).click();
+  await writer.getByRole('button', { name: '変更を反映' }).click();
+  await expect(writer.getByText('公開先を「指定した人だけ」に設定しました。')).toBeVisible();
+  await writer.goto(`${path}/edit`);
   await writer.getByRole('button', { name: '公開設定へ' }).click();
   const dialog = writer.getByRole('dialog');
-  await dialog.getByRole('radio', { name: '指定した人だけ' }).click();
   const empty = dialog.getByRole('button', { name: '共有せずに確定' });
   await expect(empty).toBeEnabled();
   await call(writer, 'PUT', `${path}/co-editors/${handle}`, { data: {} });
   await empty.click();
-  await expect(dialog.getByRole('alert')).toContainText(`@${handle}`);
+  await expect(dialog.getByRole('alert')).toContainText(displayName);
   await dialog.getByRole('button', { name: '最新の公開先を確認' }).click();
-  await expect(dialog.getByRole('region', { name: '公開先の内訳' })).toContainText(`@${handle}`);
+  const audience = dialog.getByRole('region', { name: '公開先の内訳' });
+  await expect(audience).toContainText(`@${handle}`);
   await dialog.getByRole('radio', { name: '非公開' }).click();
   await expect(dialog.getByRole('button', { name: '非公開で確定' })).toBeEnabled();
+  await expect(audience).toHaveCount(0);
   await dialog.getByRole('radio', { name: '指定した人だけ' }).click();
-  await expect(empty).toBeEnabled();
-  await expect(dialog).not.toContainText(`@${handle}`);
+  await expect(audience).toContainText(`@${handle}`);
+  await dialog.getByRole('button', { name: '指定した人だけに公開' }).click();
+  await expect(dialog.getByRole('link', { name: '公開したノートを読む' })).toBeVisible();
+  await reader.goto(path);
+  await expect(reader.getByRole('article')).toContainText('限定公開です。');
+});
+
+test('公開範囲は、確定するまで変わらない。キャンセルしても矢印キーで通り過ぎても、読める人と共同編集者が残る', async ({
+  writer,
+  reader,
+}) => {
+  const name = unique('一緒に読む人');
+  const { handle } = await call<{ handle: string }>(reader, 'PATCH', '/me', {
+    data: { displayName: name },
+  });
+  const path = await write(writer, unique('相談中の案'), '相談したい本文です。');
+  const audience = writer.getByRole('radiogroup', { name: '公開範囲' });
+  const coEditors = writer.getByRole('region', { name: '共同編集者' });
+  const remove = { name: `${name}さんを外す` };
+
+  // 初めての公開の前に、共同編集者を選んでおく
+  await writer.goto(path);
+  await writer.getByText('共同編集者: なし').click();
+  await coEditors.getByRole('combobox').fill(handle);
+  await writer.getByRole('option', { name }).click();
+  await expect(coEditors.getByRole('button', remove)).toBeVisible();
+
+  await writer.goto(`${path}/edit`);
+  await writer.getByRole('button', { name: '公開設定へ' }).click();
+  const dialog = writer.getByRole('dialog');
+  await dialog.getByRole('radio', { name: '非公開' }).click();
+  await expect(dialog.getByText(`共同編集者から外れる人: 1 人（${name}）`)).toBeVisible();
+  await dialog.getByRole('button', { name: 'キャンセル' }).click();
+  await writer.goto(path);
+  await expect(audience.getByRole('radio', { name: '公開', exact: true })).toBeChecked();
+  await expect(writer.getByText('共同編集者: 1 人')).toBeVisible();
+
+  // 指定した人だけに公開してから、読む画面の選択肢を左右のキーで動かす
+  await writer.goto(`${path}/edit`);
+  await writer.getByRole('button', { name: '公開設定へ' }).click();
+  await dialog.getByRole('radio', { name: '指定した人だけ' }).click();
+  await dialog.getByRole('combobox', { name: '読める人を追加' }).fill(handle);
+  await writer.getByRole('option', { name }).click();
+  await dialog.getByRole('button', { name: '指定した人だけに公開' }).click();
+  await expect(dialog.getByRole('link', { name: '公開したノートを読む' })).toBeVisible();
+  await writer.goto(path);
+  await audience.getByRole('radio', { name: '指定した人だけ' }).focus();
+  for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowRight']) await writer.keyboard.press(key);
+  await expect(audience.getByRole('radio', { name: '非公開' })).toBeChecked();
+  await expect(writer.getByText('まだ反映していません。')).toBeVisible();
+  await reader.goto(path);
+  await expect(reader.getByRole('article')).toContainText('相談したい本文です。');
+  await writer.reload();
+  await expect(audience.getByRole('radio', { name: '指定した人だけ' })).toBeChecked();
+  await expect(
+    writer.getByRole('region', { name: '指定読者' }).getByRole('button', remove),
+  ).toBeVisible();
+  await expect(writer.getByText('共同編集者: 1 人')).toBeVisible();
 });

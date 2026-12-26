@@ -26,6 +26,12 @@ function overQuotaText(t: Words<'ApiErrors'>, error: ORPCError<string, unknown>)
   return t('UPLOAD_QUOTA_EXCEEDED', { quota: uploadQuotaGib, used: formatBytes(usedBytes) });
 }
 
+/** 読める人に選べない人がいて断られたわけ。まとめて送るので、だれを外せばよいかを書く */
+function readersNotFoundText(t: Words<'ApiErrors'>, error: ORPCError<string, unknown>): string {
+  const { handles } = error.data as { handles: string[] };
+  return t('READERS_NOT_FOUND', { handles: handles.map((handle) => `@${handle}`).join(' ') });
+}
+
 /** API のエラーの説明を code から引く。文言がない code なら、応答の説明（日本語）をそのまま出す */
 export const apiErrorText =
   (t: Words<'ApiErrors'>): ApiErrorText =>
@@ -33,6 +39,7 @@ export const apiErrorText =
     if (tooLarge(error)) return tooLargeText(t, error);
     if (isOtherUser(error)) return t('OTHER_USER');
     if (error.code === 'UPLOAD_QUOTA_EXCEEDED') return overQuotaText(t, error);
+    if (error.code === 'READERS_NOT_FOUND') return readersNotFoundText(t, error);
     const code = error.code as Parameters<typeof t.has>[0];
     if (!error.defined || !t.has(code)) return error.message;
     return t(code);

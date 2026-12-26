@@ -381,6 +381,14 @@ export const noteDraft = z.object({
   updatedAt: z.iso.datetime({ offset: true }),
 });
 
+/** これから見せる相手。readers は読める人のユーザー名で、いまの一覧ごと替える */
+export const nextAudience = z
+  .object({ visibility, readers: z.array(z.string()).optional() })
+  .refine((next) => next.visibility === 'restricted' || !next.readers?.length, {
+    path: ['readers'],
+    message: 'readers は、visibility が restricted のときだけ送れます',
+  });
+
 /**
  * 自分の下書きの一覧（GET /me/drafts）の 1 件。本人にだけ返す。title は下書きの題（無題なら空）、updatedAt は下書きを更新した日時。
  * publishedRevision が null ならまだ公開していない下書きで、そうでなければ公開したあとの公開していない変更
@@ -823,14 +831,16 @@ export const searchText = z.string().trim().normalize('NFC').min(1).max(SEARCH_Q
 /**
  * 検索の一致のしかた（GET /search の match）。API・MCP・画面の検索とページ送り・節へのリンクの確かめ直しは、この値で同じ一致を求める。
  * all: q を空白（全角の空白も）で区切った語が、どれも題か本文にある。語ごとに題と本文のどちらにあってもよく、語の順は問わない。
+ * 語の頭と終わりの識別子（ERR_42 など）は識別子全体で照合するので、おすすめで使えない並び順や探すところに変えても、同じ番号のノートだけが残る。
+ * partial: all と同じだが、識別子の途中にも一致する（ERR_42 が ERR_420 にも一致する）。入力の途中の候補と、番号を最後まで覚えていないときに使う。
  * literal: q を題か本文にそのまま（続けて）含む。
- * hybrid: おすすめ。all と同じ語の照合（語の頭と終わりの識別子は識別子全体で照合する）の全文検索と、q の意味が近い節を探す意味検索の
+ * hybrid: おすすめ。all と同じ語の照合の全文検索と、q の意味が近い節を探す意味検索の
  * 順位を 1 つの並びにする（片方だけで見つけたノートも返す）。target が any・sort が relevance のときだけ使える
  */
-export const searchMatch = z.enum(['all', 'literal', 'hybrid']);
+export const searchMatch = z.enum(['all', 'partial', 'literal', 'hybrid']);
 export type SearchMatch = z.infer<typeof searchMatch>;
 
-/** 自分の下書き（GET /me/drafts と GET /me/notes）と本（GET /books）を探すときの一致のしかた。どちらも意味検索の索引に入れないので、hybrid はない */
+/** 自分の下書き（GET /me/drafts と GET /me/notes）と本（GET /books）を探すときの一致のしかた。どちらも意味検索の索引に入れないので hybrid はない */
 export const textMatch = searchMatch.exclude(['hybrid']);
 export type TextMatch = z.infer<typeof textMatch>;
 
@@ -838,13 +848,13 @@ export type TextMatch = z.infer<typeof textMatch>;
 export const DEFAULT_SEARCH_MATCH = 'literal' satisfies SearchMatch;
 
 /**
- * match が all のときの語の数の上限（英字の大文字と小文字だけが違う語は 1 つと数える）。索引は語ごとに候補を確かめ直すので、
+ * q を語に分けて探す（match が literal でない）ときの語の数の上限（英字の大文字と小文字だけが違う語は 1 つと数える）。索引は語ごとに候補を確かめ直すので、
  * どのノートにもある語ばかりのときは語の数に比例して遅くなる
  */
 export const SEARCH_TERMS_MAX = 8;
 
 /**
- * q を、探す語に分ける（どの語も題か本文にあるノートを探す）。all と hybrid は空白（全角の空白も）で区切り、英字の大文字と小文字だけが
+ * q を、探す語に分ける（どの語も題か本文にあるノートを探す）。literal のほかは空白（全角の空白も）で区切り、英字の大文字と小文字だけが
  * 違う語は 1 つにする。literal は q 全体を 1 つの語にする。語の中の記号（C++、ERR_42、50%）は区切らず、そのまま探す
  */
 export function searchTerms(q: string, match: SearchMatch): string[] {
@@ -874,7 +884,7 @@ function limitTerms({ q, match }: z.output<typeof textSearch>, ctx: z.Refinement
     ctx.addIssue({
       code: 'custom',
       path: ['q'],
-      message: `すべての語（match: all）で検索できるのは ${SEARCH_TERMS_MAX} 語までです。語を減らすか、連続一致（match: literal）で検索してください。`,
+      message: `すべての語（match: all・partial）で検索できるのは ${SEARCH_TERMS_MAX} 語までです。語を減らすか、連続一致（match: literal）で検索してください。`,
     });
   }
 }
@@ -2444,6 +2454,15 @@ const errors = {
   NOT_FOUND: { status: 404, message: 'ノートが見つからないか、閲覧する権限がありません' },
   TOKEN_NOT_FOUND: { status: 404, message: 'トークンが見つかりません' },
   USER_NOT_FOUND: { status: 404, message: 'このユーザー名の人は見つかりません' },
+  READERS_NOT_FOUND: {
+    status: 404,
+    message:
+      '読める人に選んだ人の中に、見つからない人か、無効になった人がいます。その人を外してから、もう一度送信してください。',
+    data: z.object({
+      /** 見つからない人・無効になった人・管理者の承認を待っている人のユーザー名 */
+      handles: z.array(z.string()),
+    }),
+  },
   CANNOT_FOLLOW: {
     status: 422,
     message: '自分と、無効になった人（退職者など）はフォローできません',
@@ -2593,7 +2612,7 @@ const errors = {
   PUBLISH_TARGET_CHANGED: {
     status: 409,
     message:
-      'ほかの画面で公開範囲・指定読者・共同編集者・公開中のバージョンのどれかが変更されたため、公開も公開範囲の変更もしていません。下書きはそのままです。最新の公開先を確認してから、もう一度送信してください。',
+      'ほかの画面で公開範囲・読める人・共同編集者・公開中のバージョンのどれかが変更されたため、公開も公開範囲の変更もしていません。下書きはそのままです。最新の公開先を確認してから、もう一度送信してください。',
     data: z.object({ current: noteDraft }),
   },
   PRECONDITION_REQUIRED: {
@@ -3631,7 +3650,7 @@ export const contract = {
         inputStructure: 'detailed',
         summary: '公開する',
         description:
-          'いまの下書きを公開中の版にし、ほかの人に見せる。持ち主と共同編集者ができる。人も AI も同じ。ほかの共同編集者か持ち主が編集している間は、何も書かずに 409 NOTE_BEING_EDITED を返し、data.current にいまの下書き（編集している人は editing）を添える（If-Match の食い違いより先に確かめる。トークンでも同じ）。If-Match に、見ている下書きのバージョン番号を送る。本文の visibility と publishedRevision には、公開する人が確かめた公開範囲と、比べた公開中の版の番号（まだ公開していなければ null）を、下書きの値のまま必ず送る（AI も、直前に受け取った下書きの値を送る）。visibility が restricted なら、readers に下書きの readers のユーザー名（handle）をすべて送る（省くと、だれも指定していないと確かめたことになる）。共同編集者を確かめたときは、coEditors に下書きの共同編集者のユーザー名をすべて送る（いなければ空の配列。省くと共同編集者は照合しない）。If-Match と一緒に照合し、どれかがいまと違えば（ほかの画面で公開範囲か読める人を変えた・公開した）何もせずに 409 PUBLISH_TARGET_CHANGED を返し、data.current にいまの下書きを添える。まだ公開していなくても同じに照合する。公開は公開範囲を変えない。公開範囲を変えるのは PUT /notes/{id}/visibility だけで（初めて公開する前に範囲を選ぶときも、先にこれで変える）、ここで違う visibility を送ると 409。バージョン番号・公開範囲・公開中の版のどれかを省くと、照合しない公開になるので受け付けない（If-Match は 428、visibility と publishedRevision は 400）。If-Match も食い違えば、先に 409 CONFLICT を返す。下書きが公開中の版と同じ（まだ何も書いていないノートも含む）なら何もせずに 200 を返す。フィードに流すかは前に公開した版との差で決める。本文に秘密情報らしいもの（Gitleaks の既定のルール）があるか、長すぎて時間の上限までに調べきれなければ、人の公開は 422 SECRETS_FOUND で止め、確かめて confirmSecrets: true を付ければ公開する。トークン（AI）の公開は confirmSecrets を付けても 422 SECRETS_REFUSED で断る。本文はここで HTML に変換する（作成と下書きの更新では変換しない）。本文の @ユーザー名 で呼んだ有効な人のうち、このノートを読める人に知らせる（同じノートからは 1 人 1 回だけ）。下書きのタグ・絵文字・AI 生成の印もここでほかの人に見えるようになる。変換が時間の上限までに終わらなければ、人も AI も 422 BODY_TOO_COMPLEX で断る。本文は Content-Type: application/json の JSON で送る（本文のない POST はフォームの送信と区別できない）',
+          'いまの下書きを公開中の版にし、ほかの人に見せる。持ち主と共同編集者ができる。人も AI も同じ。ほかの共同編集者か持ち主が編集している間は、何も書かずに 409 NOTE_BEING_EDITED を返し、data.current にいまの下書き（編集している人は editing）を添える（If-Match の食い違いより先に確かめる。トークンでも同じ）。If-Match に、見ている下書きのバージョン番号を送る。本文の visibility と publishedRevision には、公開する人が確かめた公開範囲と、比べた公開中の版の番号（まだ公開していなければ null）を、下書きの値のまま必ず送る（AI も、直前に受け取った下書きの値を送る）。visibility が restricted なら、readers に下書きの readers のユーザー名（handle）をすべて送る（省くと、だれも指定していないと確かめたことになる）。If-Match と一緒に照合し、どれかがいまと違えば（ほかの画面で公開範囲か読める人を変えた・公開した）何もせずに 409 PUBLISH_TARGET_CHANGED を返し、data.current にいまの下書きを添える。まだ公開していなくても同じに照合する。visibility は確かめた値で、公開範囲は変えない（いまと違う値を送ると 409）。バージョン番号・公開範囲・公開中の版のどれかを省くと、照合しない公開になるので受け付けない（If-Match は 428、visibility と publishedRevision は 400）。If-Match も食い違えば、先に 409 CONFLICT を返す。下書きが公開中の版と同じ（まだ何も書いていないノートも含む）なら何もせずに 200 を返す。フィードに流すかは前に公開した版との差で決める。本文に秘密情報らしいもの（Gitleaks の既定のルール）があるか、長すぎて時間の上限までに調べきれなければ、人の公開は 422 SECRETS_FOUND で止め、確かめて confirmSecrets: true を付ければ公開する。トークン（AI）の公開は confirmSecrets を付けても 422 SECRETS_REFUSED で断る。本文はここで HTML に変換する（作成と下書きの更新では変換しない）。本文の @ユーザー名 で呼んだ有効な人のうち、このノートを読める人に知らせる（同じノートからは 1 人 1 回だけ）。下書きのタグ・絵文字・AI 生成の印もここでほかの人に見えるようになる。変換が時間の上限までに終わらなければ、人も AI も 422 BODY_TOO_COMPLEX で断る。本文は Content-Type: application/json の JSON で送る（本文のない POST はフォームの送信と区別できない）',
         tags: ['notes'],
       })
       .errors({
@@ -3645,6 +3664,7 @@ export const contract = {
         SECRETS_FOUND: errors.SECRETS_FOUND,
         SECRETS_REFUSED: errors.SECRETS_REFUSED,
         BODY_TOO_COMPLEX: errors.BODY_TOO_COMPLEX,
+        READERS_NOT_FOUND: errors.READERS_NOT_FOUND,
       })
       .input(
         z.object({
@@ -3663,7 +3683,18 @@ export const contract = {
              * 省くと、だれも指定していないと確かめたことにするので、照合しない公開にはならない
              */
             readers: z.array(z.string()).default([]),
-            coEditors: z.array(z.string()).optional(),
+            coEditors: z
+              .array(z.string())
+              .optional()
+              .describe(
+                '同じ下書きの coEditors 全員のユーザー名（handle）。いなければ空の配列。順番を問わず照合し、いまと違えば公開せずに 409 PUBLISH_TARGET_CHANGED。省けば照合しない',
+              ),
+            // MCP の publish_note は audience を受け取らないので、ツールの説明にもなる上の description ではなく、ここで説明する
+            audience: nextAudience
+              .optional()
+              .describe(
+                '公開と一緒に見せる相手を変えるなら、変えたあとの公開範囲と読める人（持ち主だけ。共同編集者が送ると 403）。公開と同時に変わり、公開しなければ（200 で何もしないときも）相手も変わらない。readers にいない人・無効になった人・管理者の承認を待っている人がいれば、公開せずに 404 READERS_NOT_FOUND で data.handles にその人のユーザー名を返す。省けば変えない',
+              ),
           }),
         }),
       )
@@ -3673,28 +3704,37 @@ export const contract = {
       .route({
         method: 'PUT',
         path: '/notes/{id}/visibility',
-        summary: '公開範囲の変更',
+        summary: '公開範囲と読める人の変更',
         description:
-          '公開範囲を public（全員が読める）、restricted（本人と、本人が指定した人だけ）、private（本人だけ）のどれかに変える。restricted にした直後はだれも指定していないので、読める人は PUT /notes/{id}/readers/{handle} で足す。restricted からほかに変えると、指定した人は残らない。private に変えると、共同編集者も残らない。変えられるのは持ち主だけ（共同編集者には 403）。人も AI も同じ。公開中の版はそのままで、誰に見せるかだけが変わる（公開中の版の範囲をすぐに変える、明示の操作）。本文を変えないので If-Match は要らず、バージョン番号も上げない。変えたあとに古い公開先を送った POST /notes/{id}/publish は 409 PUBLISH_TARGET_CHANGED になる。まだ公開していないノートの公開範囲も、公開する前にこれで変える（未公開のあいだは本人にしか見えない）。publishedRevision（比べた公開中の版の番号。まだ公開していないと見ていたなら null）を必ず送り、いまの公開中の版と違えば公開範囲を変えずに 409 PUBLISH_TARGET_CHANGED を返す（いまと同じ公開範囲を送っても照合する。見ていない版をほかの人に見せないため）。いまと同じ公開範囲でも 200 で下書きを返す。検索の索引は数秒ほどで新しい公開範囲になるが、それまでもほかの人の検索には出ない。ゴミ箱のノートは本人にも 404',
+          '公開範囲を public（全員が読める）、restricted（持ち主と指定読者、共同編集者）、private（持ち主だけ）のどれかに変える。どの範囲でも管理者は画面から読める。restricted なら、読める人のユーザー名をすべて readers で送れば、一覧ごと同時に替わる（いない人・無効になった人・管理者の承認を待っている人がいれば、何も変えずに 404 READERS_NOT_FOUND で data.handles にその人のユーザー名を返す）。readers を省けば、restricted のままなら変えず、restricted にするならだれも指定しない。1 人ずつなら PUT /notes/{id}/readers/{handle} で足せる。restricted からほかに変えると、指定した人は残らない。private に変えると、共同編集者も残らない。変えられるのは持ち主だけ（共同編集者には 403）。人も AI も同じ。公開中の版はそのままで、誰に見せるかだけが変わる（公開中の版の範囲をすぐに変える、明示の操作）。本文を変えないので If-Match は要らず、バージョン番号も上げない。変えたあとに古い公開先を送った POST /notes/{id}/publish は 409 PUBLISH_TARGET_CHANGED になる。まだ公開していないノートの公開範囲も、公開する前にこれで変える（未公開のあいだは持ち主と共同編集者だけが読める）。publishedRevision（比べた公開中の版の番号。まだ公開していないと見ていたなら null）を必ず送り、いまの公開中の版と違えば公開範囲を変えずに 409 PUBLISH_TARGET_CHANGED を返す（いまと同じ公開範囲を送っても照合する。見ていない版をほかの人に見せないため）。confirmed に、確かめたいまの公開範囲と読める人（共同編集者は省ける）を送れば、それも照合し、どれかが違えば同じ 409 を返す（だれが読めなくなるかを確かめてから変えるため。省けば照合しない）。いまと同じ公開範囲でも 200 で下書きを返す。検索の索引は数秒ほどで新しい公開範囲になるが、それまでもほかの人の検索には出ない。ゴミ箱のノートは本人にも 404',
         tags: ['notes'],
       })
       .errors({
         UNAUTHORIZED: errors.UNAUTHORIZED,
         FORBIDDEN: errors.FORBIDDEN,
         NOT_FOUND: errors.NOT_FOUND,
+        READERS_NOT_FOUND: errors.READERS_NOT_FOUND,
         PUBLISH_TARGET_CHANGED: errors.PUBLISH_TARGET_CHANGED,
       })
       .input(
-        z.object({
+        nextAudience.safeExtend({
           id: z.string(),
-          visibility,
           /** 変える人が比べた公開中の版の番号。まだ公開していないと見ていたなら null */
           publishedRevision: noteDraft.shape.publishedRevision,
+          /** 変える人が確かめた、いまの相手。人はユーザー名（順番は問わない） */
+          confirmed: z
+            .object({
+              visibility,
+              readers: z.array(z.string()),
+              /** 変更前の共同編集者のユーザー名。変更後も読める人や非公開にすると外れる人を確かめたなら送る。省けば照合しない */
+              coEditors: z.array(z.string()).optional(),
+            })
+            .optional(),
         }),
       )
       .output(noteDraft),
 
-    // 一覧ごと置き換えず 1 人ずつ足し引きするのは、ほかの画面で外した人を、古い一覧で戻さないため
+    // 確かめた相手（changeVisibility の confirmed）を送らずに 1 人だけ足し引きできるのは、ほかの画面で外した人を、古い一覧で戻さないため
     addReader: writer
       .route({
         method: 'PUT',
@@ -4210,7 +4250,7 @@ export const contract = {
         path: '/books',
         summary: '本の一覧',
         description:
-          '本は、いまあるノートを読む順に並べたもの。公開の本と自分の本を、updatedAt（題・紹介文・並びなどを更新した日時。入れたノートの更新では変わらない）の新しい順（同じなら ID の大きい順）に返す。管理者でも他人の非公開の本は返さない。noteCount は、自分が読めるノートだけの数。q を付けると、題か紹介文に q を含む本だけを返す（一致のしかたは match。どの語も含むか、q をそのまま含むか）。入れたノートの題と本文では探さない。note を付けると、そのノートを入れた本だけを返す（自分が読めないノートなら 0 件）。続きは、応答の nextCursor を cursor に付け、同じ絞り込みで読む',
+          '本は、いまあるノートを読む順に並べたもの。公開の本と自分の本を、updatedAt（題・紹介文・並びなどを更新した日時。入れたノートの更新では変わらない）の新しい順（同じなら ID の大きい順）に返す。管理者でも他人の非公開の本は返さない。noteCount は、自分が読めるノートだけの数。q を付けると、題か紹介文に q を含む本だけを返す（一致のしかたは match で、GET /me/drafts と同じ）。入れたノートの題と本文では探さない。note を付けると、そのノートを入れた本だけを返す（自分が読めないノートなら 0 件）。続きは、応答の nextCursor を cursor に付け、同じ絞り込みで読む',
         tags: ['books'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4437,7 +4477,7 @@ export const contract = {
       method: 'GET',
       path: '/search',
       summary: 'ノートの全文検索',
-      description: `q を公開中の版の題か本文で探す。match が literal（省いたとき）なら q をそのまま（続けて）含むノート、all なら q を空白（全角の空白も）で区切った語がどれも題か本文にあるノート（語ごとに題と本文のどちらでもよく、順は問わない。${SEARCH_TERMS_MAX} 語まで）を返す。hybrid（おすすめ）は、all と同じ語の照合の全文検索（題に含むものが先で、公開した日時の新しい順）と、q の意味が近い節を探す意味検索（自分で動かす推論サーバーで q を埋め込み、ノートごとに一番近い節）の上位 50 件ずつを、RRF（経路ごとの順位 r の 1/(60+r) の和。同点は全文の順位・意味の順位・ID の順）で 1 つの並びにして返す（片方だけで見つけたノートも返す。意味が遠い節は使わないので、関係のない質問なら 0 件になる）。hybrid は、target が title か、sort が updated なら使えない（400。all か literal で探す）。hybrid で target が withAttachments なら、全文検索も意味検索も添付ファイルの文字を含めて探す（意味検索で使うのは 1 ファイルの先頭から最大で 6 万文字まで。CSV と TSV は、意味検索では使わない。埋め込みは文字の読み取りのあとに作るので、大きいファイルほど遅れて見つかる）。hybrid の結果の foundBy は見つけた経路（fulltext・semantic・both）で、意味検索だけで見つけた結果は matchedIn と coverage が semantic、excerpt はその節の本文の書き出し、heading はその節の見出しで、語の一致したところではない（近い節が添付ファイルにあれば、heading の代わりに attachments にそのファイルと節の書き出しを添える）。q の識別子（ERR_42・v1.2 のような数字を含む英数字の並び）は、hybrid の全文検索では識別子全体で照合し（ERR_42 は ERR_420・ERR_42A・XERR_42 に、v1.2 は v1.20・v1.2.3 に一致しない）、意味検索ではその識別子を含む節（題・見出しの階層・節の本文）だけを使う。q が識別子だけなら意味検索をしない（semanticSearch が skipped）。意味検索を使えなければ（推論サーバーや索引の障害、索引を作っている途中、設定がない）、同じ絞り込みと識別子の照合のまま全文検索だけで返し、semanticSearch を unavailable にする（使えたら searched。ほかの match では含めない）。hybrid で統合した範囲を読み終えた続きは、全文検索の上位の外を、統合した並びに出したノートを除いて返す。どこで一致したか（matchedIn。読む画面に出る本文の 1 つの節は body、語が別々の節に散れば sections、リンクの行き先など原文にだけある文字だけなら source、題だけなら title）と、語がどこでそろったか（coverage。どの語も題にあれば title、本文の 1 つの節にどの語もあれば section、題にない語が 1 つの節にそろえば titleAndSection、節に散れば sections、原文にだけあれば source）を添える。body なら、抜粋（excerpt）に出る一致したところを含む節の見出し（heading）も添える（最初の見出しより前と、見出しのない本文では添えない）。sections なら節ごとの抜粋（excerpts）を添え、1 つの節には決めない。下書きは探さない。日本語は 1 文字から語の途中にも一致し、英字の大文字と小文字は区別しない。target が title なら、どの語も題にあるノートだけを返す。target が withAttachments なら、語ごとに題・本文・添付ファイルの文字のどれかにあればよい。探すファイルは、アップロードした人が自分で書き入れた、公開中の版の本文にあるもののうち、ジョブ処理が文字を読み取れた PDF・Office ファイル（docx・pptx）・HTML・テキスト（CSV を含む）（読み取りはアップロードから 1 分ほどで、検索に出るのはその${PUBLISH_LAG}ほど後。古い形式の Office・パスワードを掛けたファイル・画像の中の文字は探さず、OCR はしない）で、ノートが読める人にはそのファイルも読める。題にも本文にもない語が添付ファイルにあれば、matchedIn と coverage を attachment にし、attachments にファイルごとの ID・ファイル名・URL・抜粋を添える（ページ番号は添えない）。どの語も題か本文にあれば、添付ファイルにあってもいままでと同じ根拠を返す。添付ファイルを含めて探せなかったときは、題と本文だけで探した結果を返し、attachmentSearch を failed にする（探せたら searched。ほかの target では含めない）。period（7d・30d）を付けると、公開中の版を公開した日時が、最初のページを読んだ時刻からその日数前以降のものだけを返す（続きのページも同じ時刻から数える）。並びは sort が relevance（省いたとき）なら題に含むもの（all ならすべての語を題に含むもの）が先で、同じなら公開した日時の新しい順、updated なら題に含むかによらず公開した日時の新しい順（どちらも同じなら ID の大きい順）。閲覧数やいいねは並びに使わない。返すのは公開ノート・自分の非公開ノート・自分が読める人に指定されたノートで、ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。scope が bookmarks なら、自分（トークンなら持ち主）がブックマークしたノートの中だけから探す（並び・ページ送りは同じ。ブックマークの一覧 GET /me/bookmarks のブックマークした順とは別）。${TAG_FILTER}。索引は公開してから${PUBLISH_LAG}ほどで作り直す。索引が古いと、続きがあっても limit 件より少なく返すことがある。続きは、応答の nextCursor を cursor に付け、同じ q・match・絞り込み・sort・target・period・scope で読む。cursor を作ったときと条件が違えば（探す語（hybrid なら q そのもの）・hybrid かどうか・author・tag・sort・target・period・scope のどれか）400 なので、条件を変えたら cursor を付けずに先頭から読む。hybrid の続きは最初のページと同じ並び（意味検索の索引の世代と、全文検索だけで並べたか）で読み、続きを読むときにその並びを作れなければ（意味検索を使えなくなった、索引の世代が変わった）400 なので、cursor を付けずに先頭から読む。paraphrases は、管理者が登録した言い換えの辞書で q の言い方を替えた言葉（言い換えの提案。${SEARCH_PARAPHRASES_MAX} 個まで）で、結果には混ぜない。q の識別子（ERR_42・v1.2 のような数字を含む英数字の並び）は言い換えた言葉にもそのまま残すので、違う番号の手順は出ない。関連候補を読むときは、提案の q を同じ条件のまま q に送り、元の言葉の結果とは分けて示す`,
+      description: `q を公開中の版の題か本文で探す。match が literal（省いたとき）なら q をそのまま（続けて）含むノート、all なら q を空白（全角の空白も）で区切った語がどれも題か本文にあるノート（語ごとに題と本文のどちらでもよく、順は問わない。${SEARCH_TERMS_MAX} 語まで）を返す。partial は all と同じ探し方で、q の識別子（ERR_42・v1.2 のような数字を含む英数字の並び）の途中にも一致する（番号を最後まで覚えていないときに使う）。hybrid（おすすめ）は、all と同じ語の照合の全文検索（題に含むものが先で、公開した日時の新しい順）と、q の意味が近い節を探す意味検索（自分で動かす推論サーバーで q を埋め込み、ノートごとに一番近い節）の上位 50 件ずつを、RRF（経路ごとの順位 r の 1/(60+r) の和。同点は全文の順位・意味の順位・ID の順）で 1 つの並びにして返す（片方だけで見つけたノートも返す。意味が遠い節は使わないので、関係のない質問なら 0 件になる）。hybrid は、target が title か、sort が updated なら使えない（400。all・partial・literal で探す）。hybrid で target が withAttachments なら、全文検索も意味検索も添付ファイルの文字を含めて探す（意味検索で使うのは 1 ファイルの先頭から最大で 6 万文字まで。CSV と TSV は、意味検索では使わない。埋め込みは文字の読み取りのあとに作るので、大きいファイルほど遅れて見つかる）。hybrid の結果の foundBy は見つけた経路（fulltext・semantic・both）で、意味検索だけで見つけた結果は matchedIn と coverage が semantic、excerpt はその節の本文の書き出し、heading はその節の見出しで、語の一致したところではない（近い節が添付ファイルにあれば、heading の代わりに attachments にそのファイルと節の書き出しを添える）。q の識別子は、all と、hybrid の全文検索では識別子全体で照合し（ERR_42 は ERR_420・ERR_42A・XERR_42 に、v1.2 は v1.20・v1.2.3 に一致しない）、意味検索ではその識別子を含む節（題・見出しの階層・節の本文）だけを使う。q が識別子だけなら意味検索をしない（semanticSearch が skipped）。意味検索を使えなければ（推論サーバーや索引の障害、索引を作っている途中、設定がない）、同じ絞り込みと識別子の照合のまま全文検索だけで返し、semanticSearch を unavailable にする（使えたら searched。ほかの match では含めない）。hybrid で統合した範囲を読み終えた続きは、全文検索の上位の外を、統合した並びに出したノートを除いて返す。どこで一致したか（matchedIn。読む画面に出る本文の 1 つの節は body、語が別々の節に散れば sections、リンクの行き先など原文にだけある文字だけなら source、題だけなら title）と、語がどこでそろったか（coverage。どの語も題にあれば title、本文の 1 つの節にどの語もあれば section、題にない語が 1 つの節にそろえば titleAndSection、節に散れば sections、原文にだけあれば source）を添える。body なら、抜粋（excerpt）に出る一致したところを含む節の見出し（heading）も添える（最初の見出しより前と、見出しのない本文では添えない）。sections なら節ごとの抜粋（excerpts）を添え、1 つの節には決めない。下書きは探さない。日本語は 1 文字から語の途中にも一致し、英字の大文字と小文字は区別しない。target が title なら、どの語も題にあるノートだけを返す。target が withAttachments なら、語ごとに題・本文・添付ファイルの文字のどれかにあればよい。探すファイルは、アップロードした人が自分で書き入れた、公開中の版の本文にあるもののうち、ジョブ処理が文字を読み取れた PDF・Office ファイル（docx・pptx）・HTML・テキスト（CSV を含む）（読み取りはアップロードから 1 分ほどで、検索に出るのはその${PUBLISH_LAG}ほど後。古い形式の Office・パスワードを掛けたファイル・画像の中の文字は探さず、OCR はしない）で、ノートが読める人にはそのファイルも読める。題にも本文にもない語が添付ファイルにあれば、matchedIn と coverage を attachment にし、attachments にファイルごとの ID・ファイル名・URL・抜粋を添える（ページ番号は添えない）。どの語も題か本文にあれば、添付ファイルにあってもいままでと同じ根拠を返す。添付ファイルを含めて探せなかったときは、題と本文だけで探した結果を返し、attachmentSearch を failed にする（探せたら searched。ほかの target では含めない）。period（7d・30d）を付けると、公開中の版を公開した日時が、最初のページを読んだ時刻からその日数前以降のものだけを返す（続きのページも同じ時刻から数える）。並びは sort が relevance（省いたとき）なら題に含むもの（語に分けて探すなら、すべての語を題に含むもの）が先で、同じなら公開した日時の新しい順、updated なら題に含むかによらず公開した日時の新しい順（どちらも同じなら ID の大きい順）。閲覧数やいいねは並びに使わない。返すのは公開ノート・自分の非公開ノート・自分が読める人に指定されたノートで、ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。scope が bookmarks なら、自分（トークンなら持ち主）がブックマークしたノートの中だけから探す（並び・ページ送りは同じ。ブックマークの一覧 GET /me/bookmarks のブックマークした順とは別）。${TAG_FILTER}。索引は公開してから${PUBLISH_LAG}ほどで作り直す。索引が古いと、続きがあっても limit 件より少なく返すことがある。続きは、応答の nextCursor を cursor に付け、同じ q・match・絞り込み・sort・target・period・scope で読む。cursor を作ったときと条件が違えば（探す語（hybrid なら q そのもの）・識別子を全体で照合するか・hybrid かどうか・author・tag・sort・target・period・scope のどれか）400 なので、条件を変えたら cursor を付けずに先頭から読む。hybrid の続きは最初のページと同じ並び（意味検索の索引の世代と、全文検索だけで並べたか）で読み、続きを読むときにその並びを作れなければ（意味検索を使えなくなった、索引の世代が変わった）400 なので、cursor を付けずに先頭から読む。paraphrases は、管理者が登録した言い換えの辞書で q の言い方を替えた言葉（言い換えの提案。${SEARCH_PARAPHRASES_MAX} 個まで）で、結果には混ぜない。q の識別子（ERR_42・v1.2 のような数字を含む英数字の並び）は言い換えた言葉にもそのまま残すので、違う番号の手順は出ない。関連候補を読むときは、提案の q を同じ条件のまま q に送り、元の言葉の結果とは分けて示す`,
       tags: ['search'],
     })
     .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4445,7 +4485,7 @@ export const contract = {
       z
         .object({
           q: searchText,
-          /** 一致のしかた。all は空白で区切った語がどれも題か本文にある、literal は q をそのまま含む、hybrid はおすすめ（全文と意味） */
+          /** 一致のしかた。all は空白で区切った語がどれも題か本文にある、partial は all と同じで識別子の途中にも一致する、literal は q をそのまま含む、hybrid はおすすめ（全文と意味） */
           match: searchMatch.default(DEFAULT_SEARCH_MATCH),
           /** 持ち主のユーザー名 */
           author: z.string().optional(),
@@ -4467,7 +4507,7 @@ export const contract = {
             ctx.addIssue({
               code: 'custom',
               path: ['q'],
-              message: `すべての語（match: all）とおすすめ（match: hybrid）で検索できるのは ${SEARCH_TERMS_MAX} 語までです。語を減らすか、連続一致（match: literal）で検索してください。`,
+              message: `すべての語（match: all・partial）とおすすめ（match: hybrid）で検索できるのは ${SEARCH_TERMS_MAX} 語までです。語を減らすか、連続一致（match: literal）で検索してください。`,
             });
           }
           if (match === 'hybrid' && !hybridSearchable({ target, sort })) {
@@ -4486,16 +4526,16 @@ export const contract = {
         nextCursor: z.string().nullable(),
         /**
          * 題と抜粋で、探した語に一致したところを探す正規表現（JavaScript の RegExp に giu を付けて使う）。語ごとに 1 つ。
-         * 照合と同じ決まりで、英字の大小を区別せず、語の中の空白はどの長さの空白にも一致し、おすすめ（match が hybrid）では
+         * 照合と同じ決まりで、英字の大小を区別せず、語の中の空白はどの長さの空白にも一致し、おすすめとすべての語（match が hybrid・all）では
          * 語の頭と終わりの識別子を識別子全体で照合する（v1.2 は v1.20 の頭に一致しない）。画面はこれで一致したところに印を付ける。
          * 意味だけで見つけた結果（matchedIn が semantic）には一致したところがない。ページによらず同じ
          */
         highlights: z.array(z.string()),
         /**
-         * q の語がどれも識別子（ERR_42・v1.2・#123 など）か。おすすめ（match が hybrid）はこのとき意味検索をせず、
-         * 識別子全体の一致だけで探す（埋め込みを作らない）。ヘッダーの検索の候補は、これを見ておすすめでも探し、番号が一致するノートを分けて先に出す
+         * q を空白で区切った語に、頭か終わりが識別子（ERR_42・v1.2・#123 など）のものがあるか（match によらない）。あれば、all と partial で結果が違うことがある。
+         * ヘッダーの検索の候補は、これを見て番号が一致するノートを分けて先に出し、検索の結果のページは、0 件のときに partial を提案する
          */
-        identifiersOnly: z.boolean(),
+        hasIdentifierTerms: z.boolean(),
         /** q の言い換えの提案（searchParaphrase）。辞書の順に SEARCH_PARAPHRASES_MAX 個まで。ページによらず同じ */
         paraphrases: z.array(searchParaphrase).max(SEARCH_PARAPHRASES_MAX),
         /**
@@ -4518,7 +4558,7 @@ export const contract = {
       path: '/changes',
       summary: '前回以降に変わったノート（外部連携）',
       description:
-        'ほかのシステムが定期的に呼んで、ノートの写しを最新に保つための変更の一覧。公開、公開範囲の変更、「この情報は古い」の切り替え、ゴミ箱への出し入れ、完全な削除を、起きた順に返す。各変更は、呼んだ人から見たいまの状態で返し、いま読めるノートなら type: upsert と一覧（GET /notes）と同じ形からいいねの数（likeCount）とコメントの数（commentCount）を除いた note（いいねの付け外しとコメントは変更にならないので）、読めなくなったノート（非公開にした、読める人から外した、ゴミ箱に移した、完全に消した）なら type: remove。読めないノートの公開と「この情報は古い」の切り替えは返さない。同じノートが何度も並ぶことがある（どれもいまの状態）。cursor を付けなければ最初から読む。応答の cursor を次の呼び出しに付けると、そのあとに起きた変更だけを読める（変更がなければ同じ cursor を返す）。hasMore が true なら、すぐに続きを読む。サーバーをバックアップの中身に戻し、cursor がいちばん新しい変更より先になっていれば 400 を返すので、cursor を付けずに最初から読み直す',
+        'ほかのシステムが定期的に呼んで、ノートの写しを最新に保つための変更の一覧。公開、公開範囲の変更、「この情報は古い」の切り替え、ゴミ箱への出し入れ、完全な削除を、起きた順に返す。各変更は、呼んだ人から見たいまの状態で返し、いま読めるノートなら type: upsert と一覧（GET /notes）と同じ形からいいねの数（likeCount）とコメントの数（commentCount）を除いた note（いいねの付け外しとコメントは変更にならないので）、読めなくなったノート（非公開にした、読める人から外した、ゴミ箱に移した、完全に消した）なら type: remove。読めないノートの公開と「この情報は古い」の切り替えは返さない。いま読めるノートは、最後の変更の 1 件だけを返す（前の変更を返すと、読めなかったころの変更の回数と日時が分かるため）。読めなくなったノートの remove は何度も並ぶことがある。cursor を付けなければ最初から読む。応答の cursor を次の呼び出しに付けると、そのあとに起きた変更だけを読める（変更がなければ同じ cursor を返す）。hasMore が true なら、すぐに続きを読む。サーバーをバックアップの中身に戻し、cursor がいちばん新しい変更より先になっていれば 400 を返すので、cursor を付けずに最初から読み直す',
       tags: ['changes'],
     })
     .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4644,7 +4684,7 @@ export const contract = {
         path: '/manual',
         summary: '使い方のページの一覧',
         description:
-          'このサービスの使い方のページを、読む順に返す。section は分類で、start（はじめに）・read（読む）・write（書く）・admin（管理する）のどれか。admin のページは、画面にログインした管理者にだけ返す。q を付けると、題か本文に q を含むページだけを返す（一致のしかたは match。どの語も含むか、q をそのまま含むか）。題に含むページが先に並ぶ。本文は GET /manual/{slug} で読む',
+          'このサービスの使い方のページを、読む順に返す。section は分類で、start（はじめに）・read（読む）・write（書く）・admin（管理する）のどれか。admin のページは、画面にログインした管理者にだけ返す。q を付けると、題か本文に q を含むページだけを返す（一致のしかたは match で、GET /me/drafts と同じ）。題に含むページが先に並ぶ。本文は GET /manual/{slug} で読む',
         tags: ['manual'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -5223,7 +5263,7 @@ export const contract = {
         path: '/me/drafts',
         summary: '自分の下書き',
         description:
-          '自分のノートのうち、まだ公開していないものと、公開したあとに公開していない変更があるもの（下書きの hasUnpublishedChanges が true）の下書きを、updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）に返す。公開中の版と同じ内容のノートとゴミ箱のノートは含めない。管理者でも、ほかの人の下書きは返さない。題が空の下書きには、本文から作った仮見出し（provisionalTitle）を付ける。本文の断片を含むので、応答には Cache-Control: private, no-store を付ける。q を付けると、下書きの題か本文で探し、一致したところの抜粋（excerpt）を付ける。公開中の版を探す GET /search には下書きが出ないので、自分の書きかけはこちらで探す。match が all（省いたとき）なら空白で区切った語をどれも含むもの、literal なら q をそのまま含むものを返す。索引を使わないので、保存した直後から見つかる。state に unpublished を付けると、まだ公開していないノートだけを返す。続きは、応答の nextCursor を cursor に付け、同じ q・match・state で読む',
+          '自分のノートのうち、まだ公開していないものと、公開したあとに公開していない変更があるもの（下書きの hasUnpublishedChanges が true）の下書きを、updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）に返す。公開中の版と同じ内容のノートとゴミ箱のノートは含めない。管理者でも、ほかの人の下書きは返さない。題が空の下書きには、本文から作った仮見出し（provisionalTitle）を付ける。本文の断片を含むので、応答には Cache-Control: private, no-store を付ける。q を付けると、下書きの題か本文で探し、一致したところの抜粋（excerpt）を付ける。公開中の版を探す GET /search には下書きが出ないので、自分の書きかけはこちらで探す。match が all（省いたとき）なら空白で区切った語をどれも含むもの（ERR_42 のような番号は番号全体で照合する）、partial なら番号の途中にも一致するもの、literal なら q をそのまま含むものを返す。索引を使わないので、保存した直後から見つかる。state に unpublished を付けると、まだ公開していないノートだけを返す。続きは、応答の nextCursor を cursor に付け、同じ q・match・state で読む',
         tags: ['me'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
