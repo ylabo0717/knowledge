@@ -2734,6 +2734,22 @@ describe('ほかの人と交代で書く', () => {
     expect(state).toMatchObject({ note: { coEditors }, target: { coEditors } });
   });
 
+  it.each(['招待', '公開先の変更'])('%sが先でも確かめ直す公開先に招待を反映する', (first) => {
+    const invite: AutosaveEvent = {
+      type: 'coEditorsChanged',
+      visibility: 'public',
+      coEditors: [HANAKO],
+    };
+    const changed: AutosaveEvent = { type: 'targetChanged', current: latest(3, '題', '本文') };
+    const { state } = run(
+      existing(),
+      publish,
+      ...(first === '招待' ? [invite, changed] : [changed, invite]),
+      { type: 'acceptTarget' },
+    );
+    expect(state.target.coEditors).toEqual([HANAKO]);
+  });
+
   it('公開を断られて交代を知ったときにも、送信後に確定した招待を残す', () => {
     const { state } = run(
       existing(),

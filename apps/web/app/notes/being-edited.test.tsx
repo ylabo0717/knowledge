@@ -380,6 +380,33 @@ it('公開したあとにほかのタブへ行って戻っても、公開した�
   expect(shows(done)).toBe(true);
 });
 
+it('最新の内容を読み込む間に外した共同編集者を古い応答で戻さない', async () => {
+  await open();
+  await write('。太郎の続き');
+  server = { ...server, markdown: '別の文', version: 5 };
+  notes.update.mockRejectedValueOnce(
+    new ORPCError('CONFLICT', { defined: true, status: 409, data: { current: server } }),
+  );
+  await pass(1500);
+  let answer = (_: NoteDraft) => {};
+  notes.getDraft.mockReturnValueOnce(
+    new Promise<NoteDraft>((resolve) => {
+      answer = resolve;
+    }),
+  );
+  await press('最新の内容を読み込む');
+  const before = server;
+  server = { ...server, coEditors: [] };
+  notes.removeCoEditor.mockResolvedValueOnce(server);
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('button[aria-label="花子さんを外す"]')?.click(),
+  );
+  expect(shows('共同編集者: なし')).toBe(true);
+  await act(async () => answer(before));
+  expect(doc()).toBe('別の文');
+  expect(shows('共同編集者: なし')).toBe(true);
+});
+
 it('食い違いで最新の内容を読み込んだとき、ほかの人が編集していれば、書かせずに待つ', async () => {
   await open();
   await write('。太郎の続き');

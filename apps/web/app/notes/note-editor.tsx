@@ -53,6 +53,7 @@ import {
   type SaveRequest,
   statusLabel,
   waitingToSave,
+  withLaterCoEditors,
 } from '../../lib/autosave';
 import { hasCoEditors, isCoEditor, lookedEvent, openedAutosave } from '../../lib/co-editing';
 import { draftDiff } from '../../lib/draft-diff';
@@ -451,11 +452,15 @@ function Editor({
     const { id } = session.state.note;
     if (id === null) return null;
     const since = session.state.draft;
+    const before = session.state.note;
     const { error, data } = await safe(browserApi.notes.getDraft({ id }));
     if (error !== null) return errorMessage(error, t('loadLatestFailed'));
-    fire({ type: 'loadLatest', since, current: data });
+    // 本文を読み直している間にも、共同編集者は変更できる
+    const now = createdNote(session.state);
+    const current = withLaterCoEditors(data, now && now !== before ? now : undefined);
+    fire({ type: 'loadLatest', since, current });
     // 選んでいる間にほかの人が編集し始めていれば、書かせずに待つ
-    fire(lookedEvent(session.state.note, data, userId));
+    fire(lookedEvent(session.state.note, current, userId));
     return null;
   }
   const editMarkdown = useCallback((markdown: string) => edit({ markdown }), [edit]);

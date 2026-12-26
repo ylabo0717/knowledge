@@ -425,7 +425,7 @@ export const refOf = (note: NoteDraft): NoteRef => ({
   updatedAt: note.updatedAt,
 });
 
-function withLaterCoEditors<T extends NoteRef>(note: T, change?: CoEditorChange): T {
+export function withLaterCoEditors<T extends PublishTarget>(note: T, change?: CoEditorChange): T {
   if (!change || note.visibility === 'private') return note;
   if (change.visibility === 'private')
     return { ...note, visibility: 'private', readers: [], coEditors: [] };
@@ -656,6 +656,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
               : status,
         note: withLaterCoEditors(state.note, event),
         target: { ...state.target, coEditors },
+        targetChanged: state.targetChanged && withLaterCoEditors(state.targetChanged, event),
       });
     }
     case 'edited':
@@ -759,7 +760,11 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       if (status.kind !== 'publishing') return stay(state);
       // 押したときの内容は保存してあり、公開だけを止められた。下書きのバージョン番号は、応答を作るまでにほかの画面で
       // 進んでいることがあるので、ノートを指すもの（note）は変えず、いまの公開先だけを出す
-      const next = { ...state, status: IDLE, targetChanged: targetOf(event.current) };
+      const next = {
+        ...state,
+        status: IDLE,
+        targetChanged: withLaterCoEditors(targetOf(event.current), status.coEditorsAfterSend),
+      };
       return status.flush ? startSave(next) : stay(next);
     }
     case 'acceptTarget':
