@@ -22,7 +22,8 @@ import {
 import { opensInThisTab } from '../../../lib/same-tab-click';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { LoadingSkeleton } from '../../loading-skeleton';
-import { aiBadge, authorLink, badge, hint, noteMeta, outdatedBadge } from '../../styles';
+import { OutdatedMark } from '../../outdated-mark';
+import { aiBadge, authorLink, badge, hint, noteMeta } from '../../styles';
 import { UserAvatar } from '../../user-avatar';
 import { SectionRetry, useSection } from './section';
 import { landOn } from './section-link-landing';
@@ -222,7 +223,7 @@ function Item({
   return (
     <li className="grid min-w-0 gap-1 border-t border-t-border pt-2 first:border-t-0 first:pt-0">
       <a href={href} className="w-fit wrap-anywhere font-bold leading-snug">
-        {displayTitle(note.title)}
+        {displayTitle(note.title)} <OutdatedMark status={note.status} />
       </a>
       <div className={noteMeta}>
         <span className="inline-flex items-center gap-1.5">
@@ -230,7 +231,6 @@ function Item({
           {authorName(note.author)}
         </span>
         {note.visibility !== 'public' && <span className={badge}>{t(note.visibility)}</span>}
-        {note.status === 'outdated' && <span className={outdatedBadge}>{t('outdated')}</span>}
         {ai && (
           <span className={aiBadge} title={ai}>
             AI

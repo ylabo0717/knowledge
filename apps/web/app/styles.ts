@@ -68,7 +68,7 @@ export const newBadge = `${badgeShape} bg-accent-soft text-accent`;
 /** AI が書いたことの印 */
 export const aiBadge = `${badgeShape} bg-ai-bg text-ai`;
 /** 書いた人が「この情報は古い」としたノートの印。黄色の文字は淡い地で読みにくいので、文字は本文の色にし、枠を黄色にする */
-export const outdatedBadge = `${badgeShape} inset-ring inset-ring-notice/30 bg-notice-bg text-fg`;
+export const outdatedBadge = `${badgeShape} whitespace-nowrap inset-ring inset-ring-notice/30 bg-notice-bg text-fg`;
 /** トークンの期限切れの印。有効期限の下に置く */
 export const expiredBadge = `${badgeShape} mt-0.5 block w-fit bg-danger-bg text-danger`;
 

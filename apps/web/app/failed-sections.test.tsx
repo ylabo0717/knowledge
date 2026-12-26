@@ -277,7 +277,7 @@ it('自分のノートを読む画面で、読まれた数か未公開の変更�
     (await render(<NotePage params={params({ id: 'n-1' })} searchParams={params({})} />)).body
       .textContent;
   const reach = '12 人に読まれました';
-  const unpublished = wordsIn('Note')('unpublishedChanges');
+  const unpublished = wordsIn('Note')('unpublishedChanges', { closed: 'yes' });
   for (const part of [reach, unpublished, '本文の文章']) expect(await text()).toContain(part);
   fail('notes.insights');
   const withoutReach = await text();
@@ -462,6 +462,56 @@ it('変更履歴とバージョンの画面で下書きだけが取れなくて�
   const page = await version();
   expect(page.body.textContent).toContain('当時の本文');
   expect(page.body.textContent).not.toContain(restore);
+});
+
+it('非公開で確定したノートの変更履歴・差分・全文は、確定済みと書き、公開中とは書かない', async () => {
+  state.api = {
+    ...healthy,
+    revisions: {
+      list: async () => ({
+        publishedRevision: 2,
+        revisions: [{ ...revision, number: 2 }, revision],
+      }),
+      get: async () => ({
+        ...revision,
+        markdown: '当時の本文',
+        diff: { title: '手順書', lines: [{ op: 'insert', text: '![図](/files/1/a.png)' }] },
+      }),
+    },
+  } as unknown as typeof healthy;
+  const version = (query: Record<string, string>, number = '1') => (
+    <RevisionPage params={params({ id: 'n-1', number })} searchParams={params(query)} />
+  );
+  const list = await render(<RevisionsPage params={params({ id: 'n-1' })} />);
+  const shownTexts = [
+    list,
+    await render(version({ view: 'full' })),
+    await render(version({ from: '9' })),
+    // 変わった画像があり、比べる版が使う添付の案内も出る
+    await render(version({}, '2')),
+  ].map((page) => page.body.textContent);
+  for (const text of shownTexts) {
+    expect(text).toContain('確定済み');
+    expect(text).not.toContain('公開中');
+  }
+  expect(shownTexts.at(-1)).toContain('確定済みのバージョンで使われていない場合');
+});
+
+it('未公開のノートは、公開先が非公開なら、確定するとほかの人にも見えるとは書かない', async () => {
+  const unpublishedText = async (visibility: string) => {
+    fail('notes.get', refused('NOT_FOUND', 404));
+    const { getDraft } = healthy.notes;
+    state.api.notes.getDraft = async () => ({ ...(await getDraft()), visibility });
+    const page = await render(
+      <NotePage params={params({ id: 'n-1' })} searchParams={params({})} />,
+    );
+    return page.body.textContent;
+  };
+  const opens = 'ほかの人にも見えるようになります';
+  expect(await unpublishedText('public')).toContain(opens);
+  const closed = await unpublishedText('private');
+  expect(closed).not.toContain(opens);
+  expect(closed).toContain('全員には公開されません');
 });
 
 it('共同編集者にも、書く画面への入口（未公開のノートの「編集」と「このバージョンに戻す」）を出し、公開範囲の欄は出さない', async () => {

@@ -220,7 +220,7 @@ describe('公開の確認の「コメントを受け付ける」', () => {
     expect(disabled(checkbox())).toBe(false);
     await press(confirmName);
     await show(next);
-    expect(button('公開しています…')).toBeDefined();
+    expect(button('確定中…')).toBeDefined();
     expect(disabled(checkbox())).toBe(true);
   });
 });

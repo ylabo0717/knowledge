@@ -64,7 +64,11 @@ async function RevisionList({ params }: { params: Params }) {
                 <span className="font-semibold">{t('number', { number: revision.number })}</span>
                 <span className="ml-2 wrap-anywhere">{displayTitle(revision.title)}</span>
               </Link>
-              <RevisionMeta revision={revision} published={revision.number === publishedRevision} />
+              <RevisionMeta
+                revision={revision}
+                published={revision.number === publishedRevision}
+                visibility={draft?.visibility}
+              />
             </li>
           ))}
         </ol>

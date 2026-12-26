@@ -89,3 +89,14 @@ describe('カードのコメントの数', () => {
     expect(commentsLink()).toBeNull();
   });
 });
+
+it('書いた人が古いとしたノートは、題のリンクの説明でも「古い情報」と伝える。ほかのノートには付けない', async () => {
+  const description = () => {
+    const link = document.querySelector('a[href="/notes/n-1"]');
+    return document.getElementById(link?.getAttribute('aria-describedby') ?? '')?.textContent;
+  };
+  await show(noteOf());
+  expect(description()).toBeUndefined();
+  await show(noteOf({ status: 'outdated' }));
+  expect(description()).toBe('古い情報');
+});

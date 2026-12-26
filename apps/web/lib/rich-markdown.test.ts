@@ -465,6 +465,7 @@ describe('このサービスの読む画面からのコピー', () => {
     author: { displayName: '山田 花子', disabled: false },
     updatedAt: '2026-12-14T01:00:00.000Z',
     visibility: 'public' as const,
+    status: 'normal' as const,
   };
   const HTML = '0190c3a2-1111-7000-8000-00000000000c';
   const html: AttachmentDetail = {
