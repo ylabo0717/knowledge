@@ -8,7 +8,7 @@ import {
   type TokenScope,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, desc, eq, gt, gte, isNull, lte, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, isNull, lte, type SQL } from 'drizzle-orm';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { auditRow } from '../users/audit-row.js';
 
