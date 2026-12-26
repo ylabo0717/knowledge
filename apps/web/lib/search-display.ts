@@ -35,7 +35,7 @@ export interface HighlightPart {
 
 /**
  * 題や抜粋の、探した語に一致したところに印を付けて分ける。patterns は検索の応答の highlights（語ごとの正規表現。照合と同じ決まりで
- * API が作る。英字の大小を区別せず、語の中の空白の並びはどの長さの空白にも一致し、おすすめでは識別子全体で照合する）。
+ * API が作る。英字の大小を区別せず、語の中の空白の並びはどの長さの空白にも一致し、おすすめとすべての語では識別子全体で照合する）。
  * 語ごとに一致したところを重なりも含めてすべて集め、重なったところは 1 つの印にまとめる（「東京 京都」の「東京都」は「東京都」に付ける）。
  * 濁点を分けて書いた題にも印を付けられるよう、照合と同じく 1 文字にまとめた形（NFC。見た目は変わらない）にして返す
  */
@@ -281,13 +281,13 @@ const halfWidthAlnum = (text: string) =>
 
 /**
  * 提案のもと。いまの条件で出せるなら、何をどう変えるかと、変える条件（1 つ）を返す。並べる順に書く。
- * hasIdentifiers は、言葉に識別子の語があるか（検索の応答の hasIdentifiers）。
+ * hasIdentifierTerms は、言葉に識別子の語があるか（検索の応答の hasIdentifierTerms）。
  * 並び順は結果の有無を変えないので変えない
  */
 type RetryRule = (
   query: SearchQuery,
   t: SearchWords,
-  hasIdentifiers: boolean,
+  hasIdentifierTerms: boolean,
 ) => { label: string; change: Partial<SearchQuery> } | null;
 
 /** 言葉で探すときだけの条件（探す対象・言葉・一致のしかた・期間・探すところ）を変える提案 */
@@ -311,9 +311,9 @@ const wordRules: readonly RetryRule[] = [
           change: { q: halfWidth },
         };
   },
-  ({ match }, t, hasIdentifiers) =>
+  ({ match }, t, hasIdentifierTerms) =>
     // ヘッダーの候補では、入力の途中の番号（ERR_4）に続く番号（ERR_42）のノートが見えていたので、もう一度開けるようにする
-    hasIdentifiers && (match === 'hybrid' || match === 'all')
+    hasIdentifierTerms && (match === 'hybrid' || match === 'all')
       ? {
           label: t.text('retryPartial', {
             match: t.condition(`match.${match}`),
@@ -368,7 +368,7 @@ const filterRules: readonly RetryRule[] = [
 
 /**
  * 検索全体で一致がないとき（lib/list-page.ts の none）に出す提案。どれもいまの条件から 1 つだけを変え、押すまで条件は変えない。
- * 条件と、言葉に識別子の語があるか（hasIdentifiers）だけから決め、ほかの検索はしないので、件数も出さず、表示できないノートがあるかを提案から推し量れない。先頭から読む。
+ * 条件と、言葉に識別子の語があるか（hasIdentifierTerms）だけから決め、ほかの検索はしないので、件数も出さず、表示できないノートがあるかを提案から推し量れない。先頭から読む。
  * 言葉なしで書いた人・タグで絞った一覧（searchPageStart の filtered）では、書いた人かタグを外す提案だけを出し、
  * 外すと絞り込みが残らない（言葉も絞り込みもない案内だけのページになる）ものは出さない。
  * 一致のしかたを変えないものは条件を広げるだけなので、おすすめで探していれば、変えたあともおすすめで使える
@@ -376,11 +376,11 @@ const filterRules: readonly RetryRule[] = [
 export function searchRetries(
   query: SearchQuery,
   t: SearchWords,
-  hasIdentifiers = false,
+  hasIdentifierTerms: boolean,
 ): SearchRetry[] {
   const rules = query.q === '' ? filterRules : [...wordRules, ...filterRules];
   return rules.flatMap((rule) => {
-    const retry = rule(query, t, hasIdentifiers);
+    const retry = rule(query, t, hasIdentifierTerms);
     if (retry === null) return [];
     const changed = { ...query, ...retry.change, cursor: undefined };
     if (changed.q === '' && !changed.author && !changed.tag) return [];

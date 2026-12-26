@@ -396,7 +396,7 @@ export function searchRouter(deps: AppDeps) {
         paraphrases,
         nextCursor,
         highlights,
-        hasIdentifiers: terms.some(hasIdentifierEdge),
+        hasIdentifierTerms: terms.some(hasIdentifierEdge),
         ...marks,
       };
     });

@@ -72,7 +72,7 @@ interface Page {
   attachmentSearch?: 'searched' | 'failed';
   semanticSearch?: 'searched' | 'skipped' | 'unavailable';
   highlights: string[];
-  hasIdentifiers: boolean;
+  hasIdentifierTerms: boolean;
 }
 
 /**
@@ -469,7 +469,7 @@ describe('GET /search', () => {
       nextCursor: null,
       paraphrases: [],
       highlights: ['全文検索'],
-      hasIdentifiers: false,
+      hasIdentifierTerms: false,
     });
   });
 
@@ -595,14 +595,14 @@ describe('GET /search', () => {
         nextCursor: null,
         paraphrases: [],
         highlights: [LITERAL[q]],
-        hasIdentifiers: false,
+        hasIdentifierTerms: false,
       });
       expect(await s.searchFor({ q, match: 'literal' }, token)).toEqual({
         results: [],
         nextCursor: null,
         paraphrases: [],
         highlights: [LITERAL[q]],
-        hasIdentifiers: false,
+        hasIdentifierTerms: false,
       });
     }
     expect(idsOf(await s.searchFor({ q: '匿名化 CSV', match: 'all' }, token))).toEqual([anonymize]);
@@ -683,7 +683,7 @@ describe('GET /search', () => {
       nextCursor: null,
       paraphrases: [],
       highlights: ['手順'],
-      hasIdentifiers: false,
+      hasIdentifierTerms: false,
     });
 
     await s.deliver();
@@ -836,7 +836,7 @@ describe('GET /search', () => {
       nextCursor: null,
       paraphrases: [],
       highlights: ['人事'],
-      hasIdentifiers: false,
+      hasIdentifierTerms: false,
     });
   });
 
@@ -1199,7 +1199,7 @@ describe('GET /search', () => {
           nextCursor: null,
           paraphrases: [],
           highlights: ['E-1234'],
-          hasIdentifiers: true,
+          hasIdentifierTerms: true,
         });
       }
     });
@@ -1538,7 +1538,7 @@ describe('GET /search の言い換えの提案', () => {
       nextCursor: null,
       paraphrases: [{ from: '先頭の0が消える', to: '先頭ゼロが落ちる', q: '先頭ゼロが落ちる' }],
       highlights: ['先頭の0が消える'],
-      hasIdentifiers: false,
+      hasIdentifierTerms: false,
     });
     const related = await s.searchFor({ q: original.paraphrases[0]?.q ?? '' }, token);
     expect(idsOf(related)).toEqual([zeroDrop]);
@@ -1589,7 +1589,7 @@ describe('GET /search の言い換えの提案', () => {
       attachmentSearch: 'searched',
       paraphrases: [{ from: '先頭の0が消える', to: '先頭ゼロが落ちる', q: '先頭ゼロが落ちる' }],
       highlights: ['先頭の0が消える'],
-      hasIdentifiers: false,
+      hasIdentifierTerms: false,
     });
     const related = await s.searchFor({ q: '先頭ゼロが落ちる', ...conditions }, alice);
     expect(related.results).toEqual([
@@ -1862,11 +1862,11 @@ describe('GET /search の match=hybrid（おすすめ）', () => {
     expect(marked(literal.highlights, 'v1.20 と v1.2 の手順')).toEqual([[8, 'v1.2 の']]);
   });
 
-  it('hasIdentifiers は、頭か終わりが識別子の語があるか（一致のしかたによって結果が変わりうるか）', async () => {
+  it('hasIdentifierTerms は、頭か終わりが識別子の語があるか（一致のしかたによって結果が変わりうるか）', async () => {
     const s = setup();
     const token = s.user('alice').token();
     const has = async (q: string) =>
-      (await s.searchFor({ q, match: 'partial' }, token)).hasIdentifiers;
+      (await s.searchFor({ q, match: 'partial' }, token)).hasIdentifierTerms;
     expect(await has('ERR_42')).toBe(true);
     expect(await has('復旧 ERR_42')).toBe(true);
     expect(await has('ERR_42の復旧')).toBe(true);

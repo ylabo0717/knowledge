@@ -12,13 +12,14 @@ import type { ApiClient, AuthorCount, DraftItem, Note, SearchResult, TagCount } 
 import { draftsNotListed } from './draft-display';
 import { tagOfParam } from './note-display';
 import type { ReadPosition } from './reading-marks';
+import { textMatchOf } from './text-search';
 
 /**
  * ヘッダーの検索の候補を決めて読む手順。
  * 入力すると記事（GET /search）・自分の下書き（GET /me/drafts の q。検索は公開中の版だけを探すため）・タグ（GET /tags を絞る）・人（GET /authors）を分けて出し、何も入れていなければ
  * この端末で最近読んだノートを、読む人の権限で取り直してから出す。
  * 記事の候補は、打つたびに読むので、番号の途中にも一致する全文検索（match=partial）で探す（おすすめは検索語を埋め込むので、打つたびには呼ばない）。
- * 識別子（ERR_42・v1.2 など）の語があれば（応答の hasIdentifiers）、おすすめと同じく識別子全体で照合するすべての語（match=all）でも探し、
+ * 識別子（ERR_42・v1.2 など）の語があれば（応答の hasIdentifierTerms）、おすすめと同じく識別子全体で照合するすべての語（match=all）でも探し、
  * 番号が一致する記事を先に、番号の途中でだけ一致した記事（ERR_420・ERR_42A。入力の途中で役立つ）を「ほかの番号」に分ける。
  * 候補を選ばずに移るすべての記事からの検索は、ほかの画面の検索欄と同じく新しく探すときの既定（おすすめ。note-display.ts の newSearchPath）で探す
  */
@@ -30,9 +31,6 @@ import type { ReadPosition } from './reading-marks';
 export function suggestionMatch(q: string): 'partial' | 'literal' {
   return searchTerms(q, 'partial').length > SEARCH_TERMS_MAX ? 'literal' : 'partial';
 }
-
-/** 自分の下書きの候補の一致のしかた。下書きは、すべての語で番号の途中にも一致する */
-const draftMatch = (q: string): TextMatch => (suggestionMatch(q) === 'literal' ? 'literal' : 'all');
 
 /** 候補の一群。shown は届いた候補、failed は読み込めなかった（ほかの群とすべての結果への検索はそのまま使える） */
 export type SuggestionGroup<T> = { kind: 'shown'; items: T[] } | { kind: 'failed' };
@@ -56,7 +54,7 @@ export type NoteSuggestions =
 /** 記事の候補を読む検索（GET /search）の応答のうち、候補に使うもの */
 export type SuggestionPage = Pick<
   Awaited<ReturnType<ApiClient['search']>>,
-  'results' | 'hasIdentifiers' | 'highlights' | 'nextCursor'
+  'results' | 'hasIdentifierTerms' | 'highlights' | 'nextCursor'
 >;
 
 /** 入力した文字 q への候補。q を持たせて、あとの入力への候補と取り違えないようにする */
@@ -100,7 +98,7 @@ export async function loadSuggestions(
 ): Promise<Suggestions> {
   const [notes, drafts, tags, authors] = await Promise.allSettled([
     noteSuggestions(sources, q, limit),
-    sources.drafts(q, draftMatch(q), limit),
+    sources.drafts(q, textMatchOf(suggestionMatch(q)), limit),
     sources.tags().then((all) => matchingTags(all, q, limit)),
     sources.authors(q, limit),
   ]);
@@ -129,7 +127,7 @@ async function noteSuggestions(
 ): Promise<NoteSuggestions> {
   const match = suggestionMatch(q);
   const page = await sources.search(q, match, limit);
-  if (match === 'literal' || !page.hasIdentifiers) {
+  if (match === 'literal' || !page.hasIdentifierTerms) {
     return {
       kind: 'shown',
       items: page.results,

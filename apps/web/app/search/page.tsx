@@ -318,7 +318,7 @@ async function FilteredNotes({
         none={
           <>
             <EmptyState>{t('filteredNone')}</EmptyState>
-            <RetryLinks query={query} />
+            <RetryLinks query={query} hasIdentifierTerms={false} />
           </>
         }
       >
@@ -458,7 +458,7 @@ async function SearchResults({
                 ),
               })}
             </EmptyState>
-            <RetryLinks query={query} hasIdentifiers={data?.hasIdentifiers} />
+            <RetryLinks query={query} hasIdentifierTerms={data?.hasIdentifierTerms ?? false} />
           </>
         }
       >
@@ -649,15 +649,15 @@ function ResultStatus({
 /** 一致がないときの、条件を 1 つだけ変えて探し直すリンク（lib/search-display.ts の searchRetries）。変えられる条件がなければ出さない */
 function RetryLinks({
   query,
-  hasIdentifiers,
+  hasIdentifierTerms,
 }: {
   query: SearchQuery;
   /** 言葉に識別子の語があるか（検索の応答） */
-  hasIdentifiers?: boolean | undefined;
+  hasIdentifierTerms: boolean;
 }) {
   const t = useTranslations('Search');
   const tSearch = useSearchWords();
-  const retries = searchRetries(query, tSearch, hasIdentifiers);
+  const retries = searchRetries(query, tSearch, hasIdentifierTerms);
   if (retries.length === 0) return null;
   return (
     <div className="mt-4">

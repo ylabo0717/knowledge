@@ -4496,7 +4496,7 @@ export const contract = {
          * q に、頭か終わりが識別子（ERR_42・v1.2・#123 など）の語があるか。あれば、all と partial で結果が違うことがある。
          * ヘッダーの検索の候補は、これを見て番号が一致するノートを分けて先に出し、検索の結果のページは、0 件のときに partial を提案する
          */
-        hasIdentifiers: z.boolean(),
+        hasIdentifierTerms: z.boolean(),
         /** q の言い換えの提案（searchParaphrase）。辞書の順に SEARCH_PARAPHRASES_MAX 個まで。ページによらず同じ */
         paraphrases: z.array(searchParaphrase).max(SEARCH_PARAPHRASES_MAX),
         /**

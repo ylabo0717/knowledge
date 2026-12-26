@@ -40,13 +40,13 @@ describe('matchingTags', () => {
 });
 
 const note = (id: string): SearchResult => ({ id, title: id }) as SearchResult;
-/** 検索の応答。hasIdentifiers は q に、頭か終わりが識別子の語があるか（API が決める） */
+/** 検索の応答。hasIdentifierTerms は q に、頭か終わりが識別子の語があるか（API が決める） */
 const page = (
   results: SearchResult[],
-  hasIdentifiers = false,
+  hasIdentifierTerms = false,
   highlights = ['csv'],
   nextCursor: string | null = null,
-) => ({ results, hasIdentifiers, highlights, nextCursor });
+) => ({ results, hasIdentifierTerms, highlights, nextCursor });
 const author = (handle: string): AuthorCount =>
   ({ id: handle, handle, displayName: handle, disabled: false, count: 1 }) as AuthorCount;
 
@@ -186,13 +186,13 @@ describe('loadSuggestions', () => {
   it.each([
     ['識別子の語がなければ', 'CSV 手順', false, 'partial'],
     ['語が多すぎて連続一致で探したら', 'ERR_42 b c d e f g h i', true, 'literal'],
-  ])('%s、分けるために探し直さない', async (_when, typed, hasIdentifiers, match) => {
+  ])('%s、分けるために探し直さない', async (_when, typed, hasIdentifierTerms, match) => {
     const asked: string[] = [];
     const suggestions = await loadSuggestions(
       {
         search: async (_q, by) => {
           asked.push(by);
-          return page([note('A')], hasIdentifiers);
+          return page([note('A')], hasIdentifierTerms);
         },
         drafts: async () => [],
         tags: async () => [],

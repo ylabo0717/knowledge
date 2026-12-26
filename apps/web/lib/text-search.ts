@@ -1,4 +1,4 @@
-import type { TextMatch } from '@knowledge/contract';
+import type { SearchMatch, TextMatch } from '@knowledge/contract';
 import type { SearchQuery } from './note-display';
 
 /** 自分の下書きか本か「使い方」を言葉で探す条件（GET /me/drafts・GET /me/notes・GET /books・GET /manual の q と match）。match を省けばすべての語 */
@@ -28,9 +28,15 @@ export function setTextSearch(params: URLSearchParams, { q, match }: TextSearch)
 }
 
 /**
+ * ノートの検索の一致のしかたを、下書き・本・「使い方」の一致のしかたにする。連続一致でなければ、すべての語にする
+ * （どれも意味検索の索引に入れず、すべての語で番号の途中にも一致する）
+ */
+export const textMatchOf = (match: SearchMatch): TextMatch =>
+  match === 'literal' ? 'literal' : 'all';
+
+/**
  * 検索の結果のページで、自分の下書きと本と「使い方」も一緒に探す条件。どれにもタグ・期間・ブックマーク・タイトルのみの絞り込みがなく、
  * 絞っているのに絞らないものを混ぜると取り違えるので、そのどれかで絞っていれば探さない（null）。
- * 連続一致でなければ、すべての語で探す（どれも意味検索の索引に入れず、すべての語で番号の途中にも一致する）
  */
 export function besideNotes({
   q,
@@ -41,7 +47,7 @@ export function besideNotes({
   scope,
 }: SearchQuery): TextSearch | null {
   if (tag || period || scope === 'bookmarks' || target === 'title') return null;
-  return { q, match: match === 'literal' ? 'literal' : 'all' };
+  return { q, match: textMatchOf(match) };
 }
 
 /** 検索の結果のページで、本と「使い方」も一緒に探す条件（besideNotes）。書いた人の絞り込みはノートの書いた人なので、絞っていれば探さない */
