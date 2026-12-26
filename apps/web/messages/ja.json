@@ -807,6 +807,11 @@
     "jump": "このノートへのリンク {initial} 件"
   },
   "Comments": {
+    "append": "コメントから追記",
+    "appendBody": "本文の末尾に追加",
+    "appendGuide": "選んだコメントの Markdown を下書きの末尾に追加します。公開前に内容を確認してください。",
+    "appendChanged": "コメントが変更または削除されました。内容を確認して選び直してください。",
+    "closeAppend": "閉じる",
     "failed": "コメントを読み込めませんでした。",
     "reloadFailed": "保存しましたが、一覧を再読み込みできませんでした。",
     "latestFailed": "最新のコメントを読み込めませんでした。",
