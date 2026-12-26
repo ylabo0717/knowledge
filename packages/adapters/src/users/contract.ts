@@ -6,6 +6,7 @@ import {
   type LoginCodeRepository,
   type SessionRepository,
   type SiteSettingsRepository,
+  SsoLinkUnconfirmedError,
   type StorageCleanupRepository,
   type UserProfileChanges,
   type UserRepository,
@@ -103,18 +104,50 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
       expect((await f.repository.signIn(active.email, at, { pending: true })).pending).toBe(false);
     });
 
+    it('admin なら、作るユーザーを管理者にして監査ログに残す。もういる人の役割は変えない', async () => {
+      const f = await create();
+      const created = await f.repository.signIn(newEmail(), at, { admin: true });
+      expect(created.role).toBe('admin');
+      const member = await f.repository.signIn(newEmail(), at);
+      expect((await f.repository.signIn(member.email, at, { admin: true })).role).toBe('member');
+      await f.repository.signIn(created.email, at, { admin: true });
+      const logs = (await f.auditLogs.list(null, 100)).filter(
+        (l) => l.targetId === created.id || l.targetId === member.id,
+      );
+      expect(logs).toMatchObject([
+        { action: 'user.role_changed', actor: null, targetId: created.id, detail: 'admin', at },
+      ]);
+    });
+
     describe('SSO の ID との紐付け', () => {
       /** ほかのテストと重ならない ID */
       const newSso = () => ({ issuer: 'https://idp.example.com', subject: crypto.randomUUID() });
 
-      it('初めての SSO のログインは、アドレスが同じ人に紐付け、いなければ作る', async () => {
+      it('もういる人には、本人だと確かめたときだけ紐付ける。確かめていなければ何も変えずに投げる', async () => {
         const f = await create();
         const existing = await f.repository.signIn(newEmail(), at);
         const sso = newSso();
         expect(await f.repository.findBySsoIdentity(sso)).toBeNull();
-        expect(await f.repository.signIn(existing.email, at, { sso })).toEqual(existing);
+        await expect(f.repository.signIn(existing.email, at, { sso })).rejects.toThrow(
+          SsoLinkUnconfirmedError,
+        );
+        expect(await f.repository.findBySsoIdentity(sso)).toBeNull();
+        expect(await f.repository.signIn(existing.email, at, { sso, linkConfirmed: true })).toEqual(
+          existing,
+        );
         expect(await f.repository.findBySsoIdentity(sso)).toEqual(existing);
+        // 紐付いたあとは、確かめ直さなくてよい
+        expect(await f.repository.signIn(existing.email, at, { sso })).toEqual(existing);
+      });
 
+      it('いない人なら、確かめなくても作って紐付ける。同じ人の初めてのログインが重なっても、どちらも入れる', async () => {
+        const f = await create();
+        const sso = newSso();
+        const address = newEmail();
+        const [a, b] = await Promise.all(
+          [1, 2].map(() => f.repository.signIn(address, at, { sso })),
+        );
+        expect(b).toEqual(a);
         const email = newEmail();
         const created = await f.repository.signIn(email, at, { sso: newSso(), pending: true });
         expect(created).toMatchObject({ email, pending: true });
@@ -124,7 +157,9 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         const f = await create();
         const sso = newSso();
         const user = await f.repository.signIn(newEmail(), at);
-        await Promise.all([1, 2].map(() => f.repository.signIn(user.email, at, { sso })));
+        await Promise.all(
+          [1, 2].map(() => f.repository.signIn(user.email, at, { sso, linkConfirmed: true })),
+        );
         const logs = (await f.auditLogs.list(null, 100)).filter((l) => l.targetId === user.id);
         expect(logs).toMatchObject([
           { action: 'user.sso_linked', actor: { id: user.id }, detail: sso.issuer, at },
@@ -789,7 +824,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
             session: (await f.sessions.findBySecret(session)) !== null,
             token: unrevoked(await f.tokens.findBySecret(token.secret)),
             upload: unrevoked(await f.tokens.findByUploadSecret(upload, later)),
-            code: (await f.loginCodes.findEmail(challenge, later)) !== null,
+            code: (await f.loginCodes.find(challenge, later)) !== null,
             link: (await f.loginCodes.consumeLink(link, later)) !== null,
           };
           return Object.entries(usable).flatMap(([kind, ok]) => (ok ? [kind] : []));

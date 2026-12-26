@@ -4,12 +4,19 @@ import {
   SSO_START_PATH,
   type ssoFailure,
 } from '@knowledge/contract';
-import { currentSso, loginWithSso, type SsoAccount, type SsoLoginResult } from '@knowledge/core';
+import {
+  currentSso,
+  LOGIN_CODE_LIFETIME_MS,
+  loginWithSso,
+  type SsoAccount,
+  type SsoLoginResult,
+} from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import { type Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { z } from 'zod';
 import {
+  loginChallengeCookie,
   SESSION_COOKIE,
   SSO_COOKIE,
   secondsUntil,
@@ -88,11 +95,16 @@ export function ssoRoute(deps: AppDeps) {
       logger.warn('SSO の戻りを確かめられなかった', { error });
       return moveTo(c, toFailure('failed', cookie));
     }
+    const previous = getCookie(c, SESSION_COOKIE);
     let result: SsoLoginResult;
     try {
       // 表示名に使えない氏名（長すぎるなど）は、ないものとしてログインを続ける
       const name = displayNameInput.safeParse(account.name).data ?? null;
-      result = await loginWithSso({ ...deps, trustSsoEmail }, { ...account, name }, cookie);
+      result = await loginWithSso(
+        { ...deps, trustSsoEmail },
+        { ...account, name },
+        { ...cookie, ...(previous !== undefined && { session: previous }) },
+      );
     } catch (error) {
       // ブラウザーが開いているページなので、API のエラーの JSON を見せずに画面へ戻す
       logger.error('SSO で確かめた人をログインさせられなかった', { error });
@@ -111,9 +123,11 @@ export function ssoRoute(deps: AppDeps) {
       });
       return moveTo(c, toFailure('email', cookie));
     }
+    if (result.kind === 'link_code') {
+      setCookie(c, loginChallengeCookie(result.challenge, LOGIN_CODE_LIFETIME_MS / 1000));
+    }
     if (result.kind !== 'ok') return moveTo(c, toFailure(result.kind, cookie));
     // コードでのログイン（auth.ts の startedSession）と同じで、前のセッションを残さない
-    const previous = getCookie(c, SESSION_COOKIE);
     if (previous !== undefined) await deps.sessions.deleteBySecret(previous);
     setCookie(c, sessionCookie(result.secret, secondsUntil(deps.clock, result.expiresAt)));
     return moveTo(c, toWeb('/login/done', { next }));

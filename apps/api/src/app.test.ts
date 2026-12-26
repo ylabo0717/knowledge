@@ -267,7 +267,7 @@ describe('API', () => {
     loginEnv: {},
     loginCodes: {
       issue: untouched,
-      findEmail: untouched,
+      find: untouched,
       consume: untouched,
       issueLink: untouched,
       consumeLink: untouched,

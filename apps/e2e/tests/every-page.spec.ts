@@ -65,7 +65,7 @@ const PAGES: Record<string, (places: Places) => string | string[]> = {
 };
 
 /** ログインを終えた人には出ないページ */
-const BEFORE_LOGIN = ['/login', '/login/link', '/welcome'];
+const BEFORE_LOGIN = ['/login', '/login?sso=link_code', '/login/link', '/welcome'];
 
 /**
  * 開く言語と幅。読み上げの問題はこの幅で調べる。読み込みに時間がかかるので、ページを開くのは言語ごとに 1 回だけにする。
@@ -291,7 +291,8 @@ async function sweep(page: Page, paths: string[]): Promise<string[]> {
 test('ログインを終える前のページに、エラー・見た目の崩れ・読み上げの問題がない', async ({
   page,
 }) => {
-  const found = await sweep(page, ['/login', '/login/link']);
+  // SSO のアカウントを連携する前にコードを入れる段は、クエリーで出る
+  const found = await sweep(page, ['/login', '/login/link', '/login?sso=link_code']);
   // コードを入れる段は、パスが同じでも出るものが違う
   await page.goto('/login');
   const enterCode = await requestCode(page, `${unique('e2e')}@example.com`);

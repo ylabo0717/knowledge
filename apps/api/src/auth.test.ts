@@ -579,11 +579,33 @@ describe('SSO のログイン', () => {
     expect(await users.findByEmail('alice@example.com')).toMatchObject({ locale });
   });
 
-  it('メールのコードで登録した人が SSO で入ると、同じユーザーになる', async () => {
-    const { app, loggedIn, users } = setup({ sso: idp() });
+  it('メールのコードで登録した人が初めて SSO で入るときは、届いたコードで確かめてから同じユーザーにつなぐ', async () => {
+    const { app, loggedIn, login, users, mailer, sessionCount } = setup({ sso: idp() });
     await loggedIn();
-    await callback(app, (await start(app)).cookie);
+    await sessionCount();
+    const res = await callback(app, (await start(app)).cookie);
+    expect(res.headers.get('location')).toBe(
+      'https://knowledge.example.com/login?sso=link_code&next=%2Fnotes%2F1%3Fx%3D1',
+    );
+    const [, challenge] = res.headers.getSetCookie();
+    expect(challenge).toMatch(new RegExp(`^${LOGIN_COOKIE}=[^;]+;.*Max-Age=600$`));
+    expect(await users.findBySsoIdentity(account)).toBeNull();
+
+    const code = /\b(\d{6})\b/.exec(mailer.sent.at(-1)?.text ?? '')?.[1] ?? '';
+    const linked = await login(code, challenge?.split(';')[0]);
+    expect(linked.headers.get('set-cookie')).toMatch(
+      new RegExp(`${COOKIE}=[^;]+;.*Max-Age=604800`),
+    );
+    expect(await users.findBySsoIdentity(account)).toMatchObject({ email: account.email });
     expect(await users.list({ text: '', filter: null, after: null, limit: 10 })).toHaveLength(1);
+  });
+
+  it('最近ログインしたブラウザーなら、コードを求めずに自分のユーザーへつなぐ', async () => {
+    const { app, loggedIn, users } = setup({ sso: idp() });
+    const session = await loggedIn();
+    const res = await callback(app, `${(await start(app)).cookie}; ${session}`);
+    expect(res.headers.get('location')).toContain('/login/done');
+    expect(await users.findBySsoIdentity(account)).toMatchObject({ email: account.email });
   });
 
   it.each([

@@ -9,7 +9,7 @@ import { whenSignedIn } from '../../lib/signed-in';
 import { asksBeforeUnload } from '../../lib/testing/asks-before-unload';
 import { UnsavedMark } from '../../lib/unsaved-mark';
 import { LanguageSwitch } from './language-switch';
-import { LoginForm } from './login-form';
+import { LoginForm, SsoLinkForm } from './login-form';
 
 const auth = vi.hoisted(() => ({ requestCode: vi.fn(), login: vi.fn() }));
 vi.mock('../../lib/api', () => ({ browserApi: { auth } }));
@@ -107,6 +107,19 @@ describe('ログインの画面の言語', () => {
     expect(replace).toHaveBeenCalledWith('/tags');
     expect(cookieOnLeave).toBe('knowledge-locale=ja');
     expect(askedOnLeave).toBe(false);
+  });
+});
+
+describe('SSO のアカウントをつなぐ前の確認', () => {
+  it('届いたコードがそろうとすぐに送り、合えば戻り先へ移る。コードはこの画面からは送り直さない', async () => {
+    auth.login.mockResolvedValue({ id: 'u-1', profileConfirmed: true, locale: 'ja' });
+    await show(<SsoLinkForm chosen="en" startHref="/start" />);
+    expect(document.querySelector('a')?.getAttribute('href')).toBe('/start');
+    expect(document.querySelectorAll('button')).toHaveLength(1);
+    await type('123456');
+    expect(auth.login).toHaveBeenCalledWith({ code: '123456', locale: 'en' });
+    expect(auth.requestCode).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledWith('/tags');
   });
 });
 

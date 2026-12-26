@@ -827,6 +827,13 @@
       "when": 1798299299977,
       "tag": "0117_usage_records_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1798301681560,
+      "tag": "0118_sso_link_code",
+      "breakpoints": true
     }
   ]
 }

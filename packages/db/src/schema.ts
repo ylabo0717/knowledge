@@ -205,6 +205,9 @@ export const loginCodes = pgTable('login_codes', {
   /** コードのハッシュ値（SHA-256） */
   codeHash: text('code_hash').notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  /** コードが合ったら、このアドレスの人につなぐ SSO の ID（発行者と subject）。ログインのコードならどちらも空 */
+  ssoIssuer: text('sso_issuer'),
+  ssoSubject: text('sso_subject'),
 });
 /** サーバーで発行した、1 回限りのログインのリンク。アドレスごとに最新の 1 つだけを持つ */
 export const loginLinks = pgTable('login_links', {

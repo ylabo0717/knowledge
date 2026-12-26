@@ -106,6 +106,23 @@ describe('ログインの方式', () => {
     expect(await open({ sso: '知らない値' })).toMatchObject({ alert: null, status: null });
   });
 
+  it('同じアドレスのアカウントにつなぐ前は、確認コードの欄と、SSO でログインし直すリンクだけを出す', async () => {
+    expect(await open({ sso: 'link_code', next: '/tags' })).toEqual({
+      ssoHref: '/api/v1/auth/oidc/start?next=%2Ftags',
+      hasEmail: false,
+      alert: null,
+      status: null,
+    });
+    expect(document.body.textContent).toContain('メールで届いた 6 桁の確認コード');
+    // 前の人がログインしたままのブラウザーでも、戻り先へ移さずに入力させる
+    me.current = { profileConfirmed: true };
+    await open({ sso: 'link_code' });
+    expect(document.body.textContent).toContain('メールで届いた 6 桁の確認コード');
+    me.current = null;
+    expect((await open({ sso: 'link_throttled' })).alert).toContain('しばらく待ってから');
+    expect((await open({ sso: 'link_without_mail' })).alert).toContain('管理者に');
+  });
+
   it('もうログインしている人は、戻り先へ移す。表示名がまだなら初回の画面へ、ほかのサイトへは移さない', async () => {
     me.current = { profileConfirmed: true };
     await expect(open({ next: '/tags' })).rejects.toThrow(/^移す先 \/tags$/);

@@ -10,15 +10,17 @@ import {
   LOGIN_CODE_SEND_WINDOW_MS,
   type LoginSession,
 } from '../domain/session.js';
-import type {
-  LoginAttemptRepository,
-  LoginCodeRepository,
-  Mail,
-  SessionRepository,
-  SettingGroupRepository,
-  SsoAccount,
-  SsoIdentity,
-  User,
+import {
+  type LoginAttemptRepository,
+  type LoginCodeRepository,
+  type Mail,
+  type SessionRepository,
+  type SettingGroupRepository,
+  type SignInOptions,
+  type SsoAccount,
+  type SsoIdentity,
+  SsoLinkUnconfirmedError,
+  type User,
 } from '../ports/index.js';
 import {
   authenticateSession,
@@ -64,21 +66,24 @@ function memoryLoginAttempts() {
 
 /** アドレスごとに最新のコードだけを持つ。コードは 100001 から順に、秘密の値は c-1 から順に作る */
 function memoryLoginCodes() {
-  const codes = new Map<string, { email: string; code: string; expiresAt: Date }>();
+  const codes = new Map<
+    string,
+    { email: string; code: string; expiresAt: Date; sso: SsoIdentity | null }
+  >();
   const links = new Map<string, { email: string; expiresAt: Date }>();
   let issued = 0;
   const repository: LoginCodeRepository = {
-    issue: async (email, expiresAt) => {
+    issue: async (email, expiresAt, sso) => {
       issued += 1;
       for (const [challenge, c] of codes) if (c.email === email) codes.delete(challenge);
       const challenge = `c-${issued}`;
       const code = String(100000 + issued);
-      codes.set(challenge, { email, code, expiresAt });
+      codes.set(challenge, { email, code, expiresAt, sso: sso ?? null });
       return { challenge, code };
     },
-    findEmail: async (challenge, at) => {
+    find: async (challenge, at) => {
       const c = codes.get(challenge);
-      return c !== undefined && at < c.expiresAt ? c.email : null;
+      return c !== undefined && at < c.expiresAt ? { email: c.email, sso: c.sso } : null;
     },
     consume: async (challenge, code, at) => {
       const c = codes.get(challenge);
@@ -151,11 +156,11 @@ function setup(
   const deps = {
     auditLogs: { add: async (entry: AuditEntry) => void audits.push(entry) },
     users: {
-      signIn: async (
-        email: string,
-        at: Date,
-        options?: { pending?: boolean; sso?: SsoIdentity; displayName?: string },
-      ) => {
+      signIn: async (email: string, at: Date, options?: SignInOptions) => {
+        const { sso, linkConfirmed } = options ?? {};
+        if (exists && sso && sso.subject !== linked?.subject && !linkConfirmed) {
+          throw new SsoLinkUnconfirmedError();
+        }
         signedIn.push({ email, at });
         if (!exists) {
           user = {
@@ -163,6 +168,7 @@ function setup(
             email,
             displayName: options?.displayName ?? user.displayName,
             pending: options?.pending ?? false,
+            role: options?.admin ? 'admin' : 'member',
           };
         }
         exists = true;
@@ -490,17 +496,33 @@ describe('login', () => {
     expect(await login(deps, challenge, code)).toEqual({ kind: 'failed' });
   });
 
-  it('アドレスが ADMIN_EMAILS にある人は、管理者にしてからセッションを作り、監査ログに残す', async () => {
+  it('アドレスが ADMIN_EMAILS にある人は、初めてのログインで管理者にしてからセッションを作る', async () => {
     const { deps, sessions, audits, codeFor } = setup({}, new Set(['alice@example.com']));
     const result = await login(deps, ...(await codeFor('Alice@example.com')));
     expect(result).toMatchObject({ kind: 'ok', user: { role: 'admin' } });
     expect(sessions.get('secret-1')?.user.role).toBe('admin');
-    expect(audits).toEqual([
-      { actorId: null, action: 'user.role_changed', targetId: 'u-1', detail: 'admin', at: now },
-    ]);
-    // もう管理者なら書き直さない
+    // 作るときの監査ログは signIn が書く。もう管理者なら書き直さない
     await login(deps, ...(await codeFor('alice@example.com')));
-    expect(audits).toHaveLength(1);
+    expect(audits).toEqual([]);
+  });
+
+  it('管理画面で一般に変えた人は、ADMIN_EMAILS にあっても、ほかに有効な管理者がいれば管理者に戻さない', async () => {
+    const { deps, audits, codeFor } = setup({ role: 'member' }, new Set(['alice@example.com']));
+    const [challenge, code] = await codeFor('alice@example.com');
+    expect(await login(deps, challenge, code)).toMatchObject({
+      kind: 'ok',
+      user: { role: 'member' },
+    });
+    expect(audits).toEqual([]);
+  });
+
+  it('有効な管理者が 1 人もいなければ、前からいる ADMIN_EMAILS の人を管理者にする', async () => {
+    const { deps, audits, codeFor } = setup({ role: 'member' }, new Set(['alice@example.com']));
+    deps.users.activeAdminContacts = async () => [];
+    expect(await login(deps, ...(await codeFor('alice@example.com')))).toMatchObject({
+      user: { role: 'admin' },
+    });
+    expect(audits).toMatchObject([{ actorId: null, action: 'user.role_changed', detail: 'admin' }]);
   });
 
   it('ADMIN_EMAILS にない人の役割は変えない', async () => {
@@ -815,6 +837,158 @@ describe('loginWithSso', () => {
     expect(await loginWithSso(withTrust(waiting.deps), account)).toEqual({ kind: 'pending' });
     expect(waiting.sent.map((mail) => mail.to)).toEqual(['boss@example.com', 'chief@example.com']);
     expect([...disabled.created, ...waiting.created]).toEqual([]);
+  });
+});
+
+describe('いるユーザーに初めて SSO でつなぐ', () => {
+  const account: SsoAccount = {
+    issuer: 'https://idp.example.com',
+    subject: 's-1',
+    email: 'alice@example.com',
+    emailVerified: true,
+    name: null,
+    authenticatedAt: null,
+  };
+  /** 前からいる alice の環境。SSO を使っている */
+  const existing = (user: Partial<User> = { role: 'member' }, requireApproval = false) => {
+    const s = setup(user, new Set(), requireApproval);
+    const deps = {
+      ...s.deps,
+      trustSsoEmail: false,
+      ssoServer: {
+        ...s.deps.ssoServer,
+        env: {
+          connection: { issuer: account.issuer, clientId: 'c', clientSecret: 's' },
+          trustEmail: false,
+        },
+      },
+    };
+    return { ...s, deps };
+  };
+  /** SSO でログインし、送られた確認コードを、login に渡す形で返す */
+  const requestLink = async ({
+    deps,
+    sent,
+  }: ReturnType<typeof existing>): Promise<[string, string]> => {
+    const result = await loginWithSso(deps, account);
+    if (result.kind !== 'link_code') throw new Error(`コードを送らなかった: ${result.kind}`);
+    const code = /確認コードは (\d{6}) です/.exec(sent.at(-1)?.text ?? '')?.[1];
+    return [result.challenge, code ?? 'メールなし'];
+  };
+
+  it('ログインさせずに本人のアドレスへコードを送り、合えばつないで SSO のセッションを作る。次からは聞かない', async () => {
+    const s = existing();
+    const { deps, sent, created } = s;
+    const [challenge, code] = await requestLink(s);
+    expect(created).toEqual([]);
+    expect(sent.map((mail) => mail.to)).toEqual(['alice@example.com']);
+    expect(await login(deps, challenge, '000000')).toEqual({ kind: 'failed' });
+    expect(await login(deps, challenge, code)).toMatchObject({
+      kind: 'ok',
+      expiresAt: new Date(now.getTime() + 7 * DAY_MS),
+      user: { id: 'u-1' },
+    });
+    expect((await loginWithSso(deps, account)).kind).toBe('ok');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('コードのログインを許さない設定でも、つなぐためのコードは使える。同じ人のログインのコードは使えない', async () => {
+    const s = existing();
+    const { deps, codeFor } = s;
+    const loginCode = await codeFor('alice@example.com');
+    deps.loginEnv = { emailDomains: [], requireApproval: false };
+    expect(await login(deps, ...loginCode)).toEqual({ kind: 'failed' });
+    expect((await login(deps, ...(await requestLink(s)))).kind).toBe('ok');
+  });
+
+  it('ほかの人がログインのコードの上限を使い切っていても、つなげる', async () => {
+    const s = existing();
+    const [challenge] = await s.codeFor('alice@example.com');
+    for (let i = 0; i <= LOGIN_CODE_CHECK_LIMIT; i++) await login(s.deps, challenge, '000000');
+    for (let i = 0; i < LOGIN_CODE_SEND_LIMIT; i++) {
+      await requestLoginCode(s.deps, 'alice@example.com');
+    }
+    expect((await login(s.deps, ...(await requestLink(s)))).kind).toBe('ok');
+  });
+
+  it('SSO だけの構成では、確認コードを重要な操作の前の本人確認に数えない', async () => {
+    const recentAfterLink = async (emailDomains: string[]) => {
+      const s = existing();
+      s.deps.loginEnv = { emailDomains, requireApproval: false };
+      const result = await login(s.deps, ...(await requestLink(s)));
+      return hasRecentLogin(s.deps, result.kind === 'ok' ? result.secret : '');
+    };
+    expect(await recentAfterLink(['example.com'])).toBe(true);
+    expect(await recentAfterLink([])).toBe(false);
+  });
+
+  it('コードを送ったあとに ID プロバイダーを替えたら、そのコードではつながない', async () => {
+    const s = existing();
+    const link = await requestLink(s);
+    const env = { ...s.deps.ssoServer.env, trustEmail: false };
+    const connection = { ...env.connection, issuer: 'https://new.example.com' };
+    const switched = {
+      ...s.deps,
+      ssoServer: { ...s.deps.ssoServer, env: { ...env, connection } },
+    };
+    expect(await login(switched, ...link)).toEqual({ kind: 'failed' });
+  });
+
+  it('コードを送ったあとに SSO をやめたら、そのコードではつながない', async () => {
+    const s = existing();
+    const link = await requestLink(s);
+    const stopped = { ...s.deps, ssoServer: { ...s.deps.ssoServer, env: null } };
+    expect(await login(stopped, ...link)).toEqual({ kind: 'failed' });
+  });
+
+  it('同じ人で最近ログインしたブラウザーなら、コードを求めずにつなぐ。15 分を過ぎたら求める', async () => {
+    const recent = existing({ role: 'admin' });
+    const by = await login(recent.deps, ...(await recent.codeFor('alice@example.com')));
+    const session = by.kind === 'ok' ? by.secret : '';
+    recent.setNow(new Date(now.getTime() + 15 * 60_000));
+    expect((await loginWithSso(recent.deps, account, { session })).kind).toBe('link_code');
+    recent.setNow(now);
+    // 確かめた時刻を知らせない ID プロバイダーで、本人確認のログインから始めても
+    expect((await loginWithSso(recent.deps, account, { session, confirm: true })).kind).toBe('ok');
+    expect((await loginWithSso(recent.deps, account, { session, confirm: true })).kind).toBe(
+      'unconfirmed',
+    );
+  });
+
+  it('ほかの人のセッションを持つブラウザーなら、コードを求める', async () => {
+    const { deps, sessions } = existing();
+    sessions.set('other', {
+      id: 's',
+      user: { id: 'u-2', role: 'admin', disabled: false },
+      expiresAt: new Date(now.getTime() + DAY_MS),
+      confirmedAt: now,
+    });
+    expect((await loginWithSso(deps, account, { session: 'other' })).kind).toBe('link_code');
+  });
+
+  it('無効の人には、コードを送らずに disabled', async () => {
+    const { deps, sent } = existing({ disabled: true });
+    expect(await loginWithSso(deps, account)).toEqual({ kind: 'disabled' });
+    expect(sent).toEqual([]);
+  });
+
+  it('承認待ちの人は、コードが合っても承認を待つ', async () => {
+    const s = existing({ pending: true }, true);
+    expect(await login(s.deps, ...(await requestLink(s)))).toEqual({ kind: 'pending' });
+    expect(s.created).toEqual([]);
+  });
+
+  it('コードを送りすぎたら送らない。メールの設定がなければ、そうと分かる結果を返す', async () => {
+    const { deps, sent } = existing();
+    for (let i = 0; i < LOGIN_CODE_SEND_LIMIT; i++) await loginWithSso(deps, account);
+    expect(await loginWithSso(deps, account)).toEqual({ kind: 'link_throttled' });
+    expect(sent).toHaveLength(LOGIN_CODE_SEND_LIMIT);
+
+    const noMail = existing();
+    noMail.deps.mailer.send = async () => {
+      throw new MailNotConfiguredError();
+    };
+    expect(await loginWithSso(noMail.deps, account)).toEqual({ kind: 'link_without_mail' });
   });
 });
 

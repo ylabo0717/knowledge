@@ -1802,6 +1802,7 @@ export const usageRecordSettings = z.object({
 /** 文面を変えられるメールの種類。通知の種類のうちいいねは、ノートとコメントで文が違うので分ける */
 export const mailTemplateKind = z.enum([
   'login_code',
+  'sso_link_code',
   'login_disabled',
   'approval_request',
   'approved',
@@ -2266,9 +2267,20 @@ export const SSO_START_PATH = '/auth/oidc/start';
 /**
  * SSO でログインできなかったわけ。ログインの画面の ?sso= に入る。
  * failed は ID プロバイダーで確かめられなかった、email は使えるメールアドレスが届かなかった、disabled は無効のアカウント、pending は管理者の承認待ち、
- * unconfirmed は本人確認のためのログインで、ID プロバイダーがいま本人を確かめたと分からなかった
+ * unconfirmed は本人確認のためのログインで、ID プロバイダーがいま本人を確かめたと分からなかった。
+ * link_code は同じアドレスのユーザーにつなぐ前の本人確認のコードを送った（ログインの画面で入力する）、link_throttled はそのコードを送りすぎた、
+ * link_without_mail はメールの設定がなくて送れなかった
  */
-export const ssoFailure = z.enum(['failed', 'email', 'disabled', 'pending', 'unconfirmed']);
+export const ssoFailure = z.enum([
+  'failed',
+  'email',
+  'disabled',
+  'pending',
+  'unconfirmed',
+  'link_code',
+  'link_throttled',
+  'link_without_mail',
+]);
 
 /** ログインのコードの桁数 */
 export const LOGIN_CODE_LENGTH = 6;
@@ -5000,7 +5012,7 @@ export const contract = {
         path: '/auth/login',
         summary: 'ログイン（画面用）',
         description:
-          'POST /auth/code で送ったコードを、そのとき返した Cookie と合わせて照合し、セッションの Cookie を返す。コードは 1 回しか使えず、コードを頼んだブラウザーでしか使えない。違うか切れていれば 401。初めてログインした人を管理者が承認するまで待たせる設定（ログインの設定の requireApproval）なら、承認されるまではコードが合っても 403 APPROVAL_PENDING でセッションを作らない。同じアドレスの照合が 24 時間に 10 回を超えると、照合せずに 429 と Retry-After を返す（ログインできたら数え直す）。AI やスクリプトは Bearer トークンを使う。locale にログインの前に選んだ言語を渡すと、本人がまだ言語を選んでいなければ残す（承認待ちになる人にも）',
+          'POST /auth/code で送ったコードを、そのとき返した Cookie と合わせて照合し、セッションの Cookie を返す。コードは 1 回しか使えず、コードを頼んだブラウザーでしか使えない。違うか切れていれば 401。SSO で初めてログインした人のアドレスのユーザーがもういるときに送る確認コードもここで受け取り、合えば SSO のアカウントをつないでログインする。初めてログインした人を管理者が承認するまで待たせる設定（ログインの設定の requireApproval）なら、承認されるまではコードが合っても 403 APPROVAL_PENDING でセッションを作らない。同じアドレスの照合が 24 時間に 10 回を超えると、照合せずに 429 と Retry-After を返す（ログインできたら数え直す）。AI やスクリプトは Bearer トークンを使う。locale にログインの前に選んだ言語を渡すと、本人がまだ言語を選んでいなければ残す（承認待ちになる人にも）',
         tags: ['auth'],
       })
       .input(
@@ -5599,7 +5611,7 @@ export const contract = {
           method: 'PATCH',
           path: '/admin/users/{id}',
           summary: 'ユーザーの役割の変更（管理）',
-          description: `ユーザーの役割（member / admin）を変え、変えたあとのユーザーを返す。役割が変わったときは監査ログ（GET /admin/audit-logs）に残す。自分の役割は変えられず 409 OWN_ROLE（最後の管理者が自分を外すのを防ぐ）。いない人は 404 USER_NOT_FOUND。設定 ADMIN_EMAILS にある人は、外してもログインのたびに管理者に戻る。${RECENT_LOGIN}。${ADMIN_ONLY}`,
+          description: `ユーザーの役割（member / admin）を変え、変えたあとのユーザーを返す。役割が変わったときは監査ログ（GET /admin/audit-logs）に残す。自分の役割は変えられず 409 OWN_ROLE（最後の管理者が自分を外すのを防ぐ）。いない人は 404 USER_NOT_FOUND。設定 ADMIN_EMAILS にある人も、外せば、有効な管理者が 1 人もいなくならないかぎり管理者に戻らない。${RECENT_LOGIN}。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({

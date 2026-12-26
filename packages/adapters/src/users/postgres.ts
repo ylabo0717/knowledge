@@ -6,12 +6,13 @@ import {
   type AuditLogRecord,
   type AuditLogRepository,
   avatarStorageKey,
-  type Locale,
   type MentionTarget,
   type NoteOwner,
+  type SignInOptions,
   type SiteSettings,
   type SiteSettingsRepository,
   type SsoIdentity,
+  SsoLinkUnconfirmedError,
   type User,
   type UserProfileChanges,
   type UserRepository,
@@ -126,16 +127,26 @@ export class PostgresUserRepository implements UserRepository {
     at: Date,
     {
       pending = false,
+      admin = false,
       sso,
+      linkConfirmed = false,
       displayName,
       locale,
-    }: { pending?: boolean; sso?: SsoIdentity; displayName?: string; locale?: Locale } = {},
+    }: SignInOptions = {},
   ): Promise<User> {
     return this.db.transaction(async (tx) => {
       const local = email.slice(0, email.lastIndexOf('@'));
-      let userId = sso && (await linkedUserId(tx, sso));
-      userId ??= (await tx.select({ id: users.id }).from(users).where(eq(users.email, email)))[0]
-        ?.id;
+      /**
+       * SSO の ID が付いている人か、アドレスの人の ID。付いていないアドレスの人は、本人だと確かめたときだけ返す。
+       * アドレスを先に読むのは、同じ人の 2 つのログインが重なり、もう一方がユーザーを作って付けたところでも見つけるため
+       */
+      const findExisting = async () => {
+        const [row] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
+        const linked = sso && (await linkedUserId(tx, sso));
+        if (row && sso && !linked && !linkConfirmed) throw new SsoLinkUnconfirmedError();
+        return linked ?? row?.id;
+      };
+      let userId = await findExisting();
       // ユーザー名が使われていれば -2、-3 と番号を付けて試す。同じアドレスを同時に作られたら、そのユーザーを使う
       for (let n = 1; userId === undefined; n++) {
         const [inserted] = await tx
@@ -146,12 +157,22 @@ export class PostgresUserRepository implements UserRepository {
             handle: n === 1 ? local : `${local}-${n}`,
             displayName: displayName ?? local,
             status: pending ? 'pending' : 'active',
+            role: admin ? 'admin' : 'member',
           })
           .onConflictDoNothing()
           .returning({ id: users.id });
-        userId =
-          inserted?.id ??
-          (await tx.select({ id: users.id }).from(users).where(eq(users.email, email)))[0]?.id;
+        if (inserted && admin) {
+          await tx.insert(auditLogs).values(
+            auditRow({
+              actorId: null,
+              action: 'user.role_changed',
+              targetId: inserted.id,
+              detail: 'admin',
+              at,
+            }),
+          );
+        }
+        userId = inserted?.id ?? (await findExisting());
       }
       const [identity] = await tx
         .insert(userIdentities)

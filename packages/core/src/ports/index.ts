@@ -157,9 +157,14 @@ export interface LoginCodeRepository {
    * email（normalizeEmail でまとめたもの）の新しいコード（6 桁の数字）と秘密の値を作り、前のコードと置き換えて、
    * 秘密の値とコードを返す。前のコードはもう使えない
    */
-  issue(email: string, expiresAt: Date): Promise<{ challenge: string; code: string }>;
-  /** 秘密の値のコードのアドレス。ないか、期限（expiresAt ちょうどから使えない）が切れていれば null */
-  findEmail(challenge: string, now: Date): Promise<string | null>;
+  issue(
+    email: string,
+    expiresAt: Date,
+    /** コードが合ったら email の人につなぐ SSO の ID。省けばログインのコード */
+    sso?: SsoIdentity,
+  ): Promise<{ challenge: string; code: string }>;
+  /** 秘密の値のコードのアドレスと、つなぐ SSO の ID（ログインのコードなら null）。ないか、期限（expiresAt ちょうどから使えない）が切れていれば null */
+  find(challenge: string, now: Date): Promise<{ email: string; sso: SsoIdentity | null } | null>;
   /**
    * 秘密の値のコードが code と同じで期限が切れていなければ、コードを消してアドレスを返す。違えば消さずに null。
    * 同時に呼ばれても、1 つのコードで返すアドレスは 1 回だけ
@@ -372,6 +377,22 @@ export interface SsoConnector {
   check(connection: SsoConnection): Promise<void>;
 }
 
+export interface SignInOptions {
+  pending?: boolean;
+  admin?: boolean;
+  sso?: SsoIdentity;
+  linkConfirmed?: boolean;
+  displayName?: string;
+  locale?: Locale;
+}
+
+/** SSO の ID を、もういるユーザーに紐付けようとしたが、本人がその人だと確かめていない */
+export class SsoLinkUnconfirmedError extends Error {
+  constructor() {
+    super('SSO の ID を、確かめずにいるユーザーへ紐付けられません');
+  }
+}
+
 export interface UserRepository {
   /**
    * 確かめたメールアドレス（normalizeEmail でまとめたもの）の人のユーザーを返す。なければ作る。
@@ -379,15 +400,13 @@ export interface UserRepository {
    * 表示名は displayName で、省けばアドレスの @ の前（もういるユーザーの表示名は変えない）。
    * ユーザー名は作ったときのまま変えない。最終ログインを at にする。1 つのトランザクションで行う。
    * pending なら、作るユーザーを承認待ちにする（もういるユーザーの状態は変えない）。
+   * admin なら、作るユーザーを管理者にし、監査ログに操作した人なしの user.role_changed を書く（もういるユーザーの役割は変えない）。
    * sso は SSO でログインした人の ID。紐付いたユーザーがいれば、email によらずその人を返し、いなければ email の人に紐付ける。
+   * もういる人に紐付けるのは linkConfirmed（本人がその人だと確かめた）のときだけで、確かめていなければ、何も書かずに SsoLinkUnconfirmedError を投げる。
    * 新しく紐付けたときは、同じトランザクションで監査ログに user.sso_linked を書く。省けばメールのコードでのログインとして記録する。
    * locale はログインの前に選んだ言語。本人がまだ選んでいなければ残す（承認待ちで作るユーザーにも）
    */
-  signIn(
-    email: string,
-    at: Date,
-    options?: { pending?: boolean; sso?: SsoIdentity; displayName?: string; locale?: Locale },
-  ): Promise<User>;
+  signIn(email: string, at: Date, options?: SignInOptions): Promise<User>;
   /** SSO の ID に紐付いたユーザーを探す。見つからなければ null */
   findBySsoIdentity(identity: SsoIdentity): Promise<User | null>;
   /** メールアドレス（normalizeEmail でまとめたもの）で探す。見つからなければ null */
