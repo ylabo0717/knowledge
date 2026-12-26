@@ -22,7 +22,7 @@ Even if you turn an email off, notifications such as comments still appear under
 
 ## Stop notifications for someone else's note
 
-To stop reply and mention notifications for a single note, open the note and select **Mute**. The note also stops appearing on the home page.
+To stop all notifications about a single note, such as replies, mentions, and likes on your comments, open the note and select **Mute**. The note also stops appearing on the home page.
 
 You can't mute your own notes. If you get too many comment emails, turn off **Comments** in the settings above.
 

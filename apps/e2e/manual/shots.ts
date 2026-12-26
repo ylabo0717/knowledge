@@ -32,6 +32,9 @@ interface Stage {
   shoot(name: string, area: Locator, marks: Locator[]): Promise<void>;
 }
 
+/** 番号の丸が、印を付けるものの左上から外へ出る長さ。枠の 5px と、枠から外へ出る 14px */
+const NUMBER_OUTSET = 19;
+
 /** marks を枠で囲み、番号を付ける。ダイアログやメニューより上に出すため、最前面に開く */
 async function mark(page: Page, marks: Locator[]) {
   // 開いたり切り替わったりする動きの途中で測ると、枠がずれる。カーソルの点滅のような終わらない動きは待たない
@@ -126,8 +129,8 @@ export function shots(
               const at = await target.boundingBox();
               if (
                 at === null ||
-                at.x < x ||
-                at.y < y ||
+                at.x - NUMBER_OUTSET < x ||
+                Math.max(0, at.y - NUMBER_OUTSET) < y ||
                 at.x + Math.min(at.width, 30) > right ||
                 at.y + Math.min(at.height, 30) > bottom
               ) {

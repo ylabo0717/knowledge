@@ -21,7 +21,7 @@ Making a book public doesn't change who can read the notes in it. When a note is
 
 Select **Add to a book** below the title of the note.
 
-![The Add to book window, with numbers on Add and on creating a new book](/manual/en/books-add.png)
+![The Add to a book window, with numbers on Add and Create a book](/manual/en/books-add.png)
 
 1. Select **Add** next to a book. The note goes to the end of the book.
 2. To use a new book, select **Create a book**.
