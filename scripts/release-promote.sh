@@ -7,8 +7,8 @@ set -euo pipefail
 
 bundle="${1:?配布物の .tar.gz を渡してください}"
 
-# compose.yaml の knowledge のイメージ（<名前>:<版>@<ダイジェスト>）。api は 2 か所で使う
-images="$(tar -xOzf "$bundle" --wildcards '*/compose.yaml' | sed -n 's/^ *image: \(.*\/knowledge-[a-z]*:.*@sha256:.*\)$/\1/p' | sort -u)"
+# compose.yaml の knowledge のイメージ（<名前>:<版>@<ダイジェスト>。release-scan.mjs の isOwn と同じもの）。api は 2 か所で使う
+images="$(tar -xOzf "$bundle" --wildcards '*/compose.yaml' | sed -n 's/^ *image: \(ghcr\.io\/ylabo0717\/.*@sha256:.*\)$/\1/p' | sort -u)"
 [ -n "$images" ] || { echo "配布物に knowledge のイメージがない" >&2; exit 1; }
 
 digest_of() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
