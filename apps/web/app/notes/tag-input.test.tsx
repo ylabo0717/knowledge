@@ -123,3 +123,55 @@ it('改行の入った文字を貼り付けると、行ごとのタグにする�
   expect(added()).toEqual(['設計', '運用', '手順', 'GitHub Copilot', 'C++']);
   expect(field.value).toBe('');
 });
+
+async function enter(field: HTMLInputElement) {
+  await act(async () =>
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+  );
+}
+
+it('空白の後の # と ＃ で区切り、名前の途中の空白と末尾の # は残す', async () => {
+  const field = await openField();
+  await type(field, '#当番 #鍵　＃引継ぎ,GitHub Copilot,C#');
+  await enter(field);
+  expect(added()).toEqual(['設計', '運用', '手順', '当番', '鍵', '引継ぎ', 'GitHub Copilot', 'C#']);
+});
+
+it('上限を超えたタグは欄を離れても残し、付けたタグを外してから編集して追加できる', async () => {
+  await act(async () =>
+    document.querySelector<HTMLElement>('[aria-label="タグ「運用」を外す"]')?.click(),
+  );
+  await act(async () =>
+    document.querySelector<HTMLElement>('[aria-label="タグ「手順」を外す"]')?.click(),
+  );
+  const field = await openField();
+  const names = Array.from({ length: 17 }, (_, i) => `t${i}`);
+  await type(field, names.join(','));
+  await enter(field);
+  await act(async () => field.blur());
+  expect(added()).toEqual(['設計', ...names.slice(0, 15)]);
+  expect(document.body.textContent).toContain('15 個を追加');
+  expect(document.querySelector('input')?.value).toBe('t15, t16');
+  await act(async () =>
+    document.querySelector<HTMLElement>('[aria-label="タグ「設計」を外す"]')?.click(),
+  );
+  expect(document.body.textContent).toContain('15 個を追加');
+  await type(field, 't16');
+  await enter(field);
+  expect(added()).toEqual([...names.slice(0, 15), 't16']);
+  expect(document.body.textContent).not.toContain('15 個を追加');
+});
+
+it('文字数はタグごとに確かめ、長すぎるタグは入力欄で直せる', async () => {
+  const field = await openField();
+  const long = 'あ'.repeat(51);
+  await type(field, `${long},鍵`);
+  await act(async () => field.blur());
+  expect(added()).toEqual(['設計', '運用', '手順', '鍵']);
+  expect(document.querySelector('input')?.value).toBe(long);
+  expect(document.body.textContent).toContain('50 文字まで');
+  await type(field, 'あ');
+  await enter(field);
+  expect(added()).toEqual(['設計', '運用', '手順', '鍵', 'あ']);
+  expect(field.value).toBe('');
+});

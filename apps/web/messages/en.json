@@ -1659,6 +1659,8 @@
     "remove": "Remove the tag “{tag}”",
     "label": "Tags",
     "placeholder": "Add a tag (press Enter to add)",
+    "overflow": "Added {added, plural, one {# tag} other {# tags}}. The limit is {count}. You can edit the remaining tags in the field.",
+    "invalid": "Each tag can have up to {length} characters. You can’t use “.” or “..” as a tag.",
     "full": "You can add up to {count} tags. Remove one to add another",
     "add": "Add tags",
     "open": "Tags"

@@ -21,7 +21,7 @@ const composingInput = (event: { nativeEvent: Event }) =>
  * 付けたタグはいつも並べ、打つ欄は使わないあいだ「タグ」のボタンに畳む（題も付けずに本文から書き始める人の邪魔をしない）。押すと欄を開いて入る。
  * 打って Enter か読点・カンマで付け、× で外す。空白は「GitHub Copilot」のように名前の一部になるので、付ける合図にしない。改行かタブの入った文字を貼り付けると、そこで区切って付ける。
  * 日本語の変換中のキーではタグにせず、読点などで終えて変換を確定したら付ける。
- * 空の欄で Backspace を押すと最後のタグを外す。欄を出ると、打ちかけの文字もタグにして畳む。
+ * 空の欄で Backspace を押すと最後のタグを外す。欄を出ると、打ちかけの文字もタグにし、付けられなかったものがなければ畳む。
  * 候補は、使われているタグ（GET /tags）を欄に入ったときに一度だけ取って出す。届く前に付けたタグは、打ったとおりのまま残す。disabled のあいだは付けも外しもさせない
  */
 export function TagInput({
@@ -34,14 +34,17 @@ export function TagInput({
   onChange: (tags: string[]) => void;
 }) {
   const t = useTranslations('TagInput');
-  const [typed, setTyped] = useState('');
-  // 打つ欄を開いているか。「タグ」のボタンで開き、欄を出ると畳む
-  const [open, setOpen] = useState(false);
+  const [field, setField] = useState<{
+    text: string;
+    notice?: string;
+  } | null>(null);
+  const open = field !== null;
   const input = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
   // 使われているタグの名前。取る前と、取れなかったときは null（次に欄に入ったときに取り直す）
   const [known, setKnown] = useState<string[] | null>(null);
   const listId = useId();
+  const noticeId = useId();
   const full = tags.length >= NOTE_TAGS_MAX;
   const addedKeys = tags.map(tagKey);
 
@@ -54,12 +57,21 @@ export function TagInput({
     );
   }
 
-  function commit(text: string) {
-    const next = addTags(tags, text, known ?? []);
-    if (next.length !== tags.length) onChange(next);
-    setTyped('');
-    // 上限まで付けたら、もう打てないので畳む
-    if (next.length >= NOTE_TAGS_MAX) setOpen(false);
+  function commit(text: string, leaving = false) {
+    const { tags: next, remaining, invalid } = addTags(tags, text, known ?? []);
+    const added = next.length - tags.length;
+    if (added > 0) onChange(next);
+    if (remaining.length > 0) {
+      const notice = [
+        next.length >= NOTE_TAGS_MAX && t('overflow', { added, count: NOTE_TAGS_MAX }),
+        invalid && t('invalid', { length: NOTE_TAG_MAX_LENGTH }),
+      ]
+        .filter(Boolean)
+        .join(' ');
+      setField({ text: remaining.join(', '), notice });
+    } else {
+      setField(leaving || next.length >= NOTE_TAGS_MAX ? null : { text: '' });
+    }
   }
 
   /** index 番目のタグを外す。押した × は消えるので、フォーカスを次の ×（なければ前の ×、「タグ」のボタンか打つ欄）へ移す */
@@ -99,7 +111,7 @@ export function TagInput({
           ))}
         </ul>
       )}
-      {open && !full ? (
+      {field ? (
         <>
           <Input
             ref={input}
@@ -107,14 +119,14 @@ export function TagInput({
             className="min-w-40 flex-1"
             placeholder={t('placeholder')}
             list={listId}
-            maxLength={NOTE_TAG_MAX_LENGTH}
+            aria-describedby={field.notice ? noticeId : undefined}
             disabled={disabled}
-            value={typed}
+            value={field.text}
             onFocus={loadKnown}
             onChange={(event) => {
               const value = event.target.value;
               if (!composingInput(event) && endsWithSeparator(value)) commit(value);
-              else setTyped(value);
+              else setField({ text: value });
             }}
             onPaste={(event) => {
               const text = pastedTags(event.currentTarget, event.clipboardData.getData('text'));
@@ -129,21 +141,25 @@ export function TagInput({
             onKeyDown={(event) => {
               if (entersTag(event.nativeEvent)) {
                 event.preventDefault();
-                commit(typed);
+                commit(field.text);
               } else if (
                 event.key === 'Backspace' &&
                 !event.nativeEvent.isComposing &&
-                typed === '' &&
+                field.text === '' &&
                 tags.length > 0
               ) {
                 onChange(tags.slice(0, -1));
               }
             }}
             onBlur={() => {
-              commit(typed);
-              setOpen(false);
+              if (!field.notice) commit(field.text, true);
             }}
           />
+          {field.notice && (
+            <span id={noticeId} role="status" className={hint}>
+              {field.notice}
+            </span>
+          )}
           <datalist id={listId}>
             {known
               ?.filter((name) => !addedKeys.includes(tagKey(name)))
@@ -159,7 +175,7 @@ export function TagInput({
           size="small"
           aria-label={t('add')}
           disabled={disabled}
-          onClick={() => setOpen(true)}
+          onClick={() => setField({ text: '' })}
         >
           <PlusIcon />
           {t('open')}
