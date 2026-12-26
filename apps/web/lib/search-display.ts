@@ -21,6 +21,7 @@ import {
   fullTextIfUnsupported,
   hybridReturnTarget,
   hybridSearchPath,
+  refusedText,
   type SearchQuery,
   searchPath,
 } from './note-display';
@@ -272,12 +273,22 @@ export interface SearchRetry {
   path: string;
 }
 
-/** 全角の英数字（０〜９・Ａ〜Ｚ・ａ〜ｚ）。半角との差は同じ（U+FEE0） */
-const FULL_WIDTH_ALNUM = /[０-９Ａ-Ｚａ-ｚ]/g;
+/**
+ * 文字の幅がふつうの書き方と違うかもしれない並び。英数字と、つながる番号の記号（_ . # -。packages/core の identifier.ts と同じ）と、
+ * 半角カナと、つながる半角の記号（･ や ｢｣）。どちらともつながらない記号（（） や ｢｣）は、文の記号なので含めない
+ */
+const WIDTH_RUN =
+  /[_.#\-＿．＃－]*[0-9A-Za-z０-９Ａ-Ｚａ-ｚ][0-9A-Za-z_.#\-０-９Ａ-Ｚａ-ｚ＿．＃－]*|[\uFF61-\uFF65]*[\uFF66-\uFF9F][\uFF61-\uFF9F]*/g;
 
-/** 全角の英数字だけを半角にする。英字の大文字と小文字・記号・かなは変えず、語の見分けに使う文字を混ぜない */
-const halfWidthAlnum = (text: string) =>
-  text.replace(FULL_WIDTH_ALNUM, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
+/** 言葉の文字の幅を、ふつうの書き方（英数字は半角、カナは全角）にそろえる。英字の大文字と小文字は変えない */
+const usualWidth = (text: string) => text.replace(WIDTH_RUN, (run) => run.normalize('NFKC'));
+
+/**
+ * 漢字・カタカナ・英数字に挟まれた 1 文字の助詞（復旧の手順 の の）。ひらがなに接するもの（この手順、手順のとき）は、助詞とは限らないので含めない。
+ * 長音と半角の濁点・半濁点は、文字の種類がカタカナに入らないので足す
+ */
+const PARTICLE =
+  /(?<=[\p{sc=Han}\p{sc=Katakana}\p{sc=Latin}0-9０-９ーｰﾞﾟ])[のをにがはでとへも](?=[\p{sc=Han}\p{sc=Katakana}\p{sc=Latin}0-9０-９ーｰﾞﾟ])/gu;
 
 /**
  * 提案のもと。いまの条件で出せるなら、何をどう変えるかと、変える条件（1 つ）を返す。並べる順に書く。
@@ -310,13 +321,17 @@ const wordRules: readonly RetryRule[] = [
           change: { scope: undefined },
         },
   ({ q }, t) => {
-    const halfWidth = halfWidthAlnum(q);
-    return halfWidth === q
+    const width = usualWidth(q);
+    return width === q ? null : { label: t.text('retryWidth', { q, width }), change: { q: width } };
+  },
+  ({ q, match }, t) => {
+    // 語はそのまま続けて含むところに一致するので、「復旧の手順」では「復旧手順」が見つからない。連続一致では、区切っても続けて探すので変わらない
+    // 濁点を分けて書いた文字（NFD）でも、検索と同じ形にそろえてから助詞を見分ける
+    const composed = q.normalize('NFC');
+    const words = composed.replace(PARTICLE, ' ');
+    return words === composed || match === 'literal' || refusedText(words, match) !== null
       ? null
-      : {
-          label: t.text('retryHalfWidth', { q, halfWidth }),
-          change: { q: halfWidth },
-        };
+      : { label: t.text('retryWords', { q, words }), change: { q: words } };
   },
   ({ q, match }, t, hasIdentifierTerms) =>
     // ヘッダーの候補では、入力の途中の番号（ERR_4）に続く番号（ERR_42）のノートが見えていたので、もう一度開けるようにする。
