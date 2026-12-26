@@ -9,7 +9,8 @@ type QueueOptions = Pick<Queue, 'policy' | 'retryLimit' | 'heartbeatSeconds' | '
  * - heartbeatSeconds：動かしているプロセスが落ちたら、動いているはずのまま残ったジョブを、この秒数で失敗にする。
  *   なければ、expireInSeconds まで次のジョブを塞ぐ。動いている間は、この半分の間隔で pg-boss が生存を記録する
  * - expireInSeconds：1 回の上限。過ぎると失敗になり、次の回が重なって動く。添付を 10 件ずつ読むか変換する回は、
- *   どの 1 件も時間の上限まで掛かると 100 分になるので、それより長くする
+ *   どの 1 件も時間の上限まで掛かると 100 分になるので、それより長くする。
+ *   落ちたプロセスは heartbeatSeconds が見つけるので、短く終わるほかのジョブも同じ長さでよい
  * - retryLimit：失敗してもすぐには再試行しない。推論や変換のサーバーが止まっていれば再試行しても失敗し、残りは次の定期実行が続けるため
  */
 export const ONE_AT_A_TIME = {

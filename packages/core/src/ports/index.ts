@@ -2057,7 +2057,7 @@ export interface AttachmentRepository {
   listPendingContents(limit: number): Promise<Attachment[]>;
   /** 中身を読む仕組みが失敗したことを記録し、次から listPendingContents の後ろへ回す。ファイルがなければ何もしない */
   postponeContent(id: string, at: Date): Promise<void>;
-  /** 中身を読むことが、そのファイルが原因かもしれない失敗をしたこと（本体がない）を 1 回と数え、これまでの回数を返す。ファイルがなければ 0 */
+  /** 中身を読むことが、そのファイルが原因かもしれない失敗をしたこと（途中で切れた、本体がない）を 1 回と数え、これまでの回数を返す。ファイルがなければ 0 */
   countContentFailure(id: string): Promise<number>;
   /**
    * 中身を読んだ結果を記録する。読めなければ unreadable。読んだ日時は at。何度呼んでも最後の結果になる

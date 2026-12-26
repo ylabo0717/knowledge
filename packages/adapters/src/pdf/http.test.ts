@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { buffer } from 'node:stream/consumers';
@@ -46,15 +47,16 @@ describe('createReaderServer', () => {
   /** reader で読むサーバーにつなぐ。サーバーに残った失敗は errors に入る */
   const connect = async (reader: Pick<WorkerContentReader, 'read'>) => {
     const errors: unknown[] = [];
-    const url = await listen(createReaderServer(reader, (error) => errors.push(error)));
-    return { url, errors, client: new HttpContentReader(url) };
+    const server = createReaderServer(reader, (error) => errors.push(error));
+    const url = await listen(server);
+    return { server, url, errors, client: new HttpContentReader(url) };
   };
 
   it('1 度に 1 件だけ読み、待っていたファイルは、前のファイルが終わってから読む', async () => {
     const started: string[] = [];
     const finish: ((reading: ContentReading | null) => void)[] = [];
     const waiters: (() => void)[] = [];
-    const { url, client } = await connect({
+    const { server, url, client } = await connect({
       read: (bytes) =>
         new Promise((resolve) => {
           started.push(decode(bytes));
@@ -67,7 +69,11 @@ describe('createReaderServer', () => {
     };
     const first = client.read(utf8('1'), 'text/plain');
     await next(1);
+    const arrived = once(server, 'request');
     const second = new HttpContentReader(url).read(utf8('2'), 'text/plain');
+    await arrived;
+    // 2 件目が届いたあとの要求に答えが返るまで待っても、2 件目はまだ始まらない
+    expect((await fetch(url)).status).toBe(400);
     expect(started).toEqual(['1']);
     finish[0]?.(null);
     expect(await first).toBeNull();
@@ -127,7 +133,8 @@ describe('HttpContentReader', () => {
     const reader = await connect(async (request, response) => {
       const text = decode(await buffer(request));
       received.push(text);
-      if (text === '落とす') request.socket.destroy();
+      // サーバーが落ちると、開いている接続はすべて切れる
+      if (text === '落とす') servers.at(-1)?.closeAllConnections();
       else response.end('{"text":"読めた","pdf":null}');
     });
     const results = ['落とす', '次'].map((text) => reader.read(utf8(text), 'text/plain'));
