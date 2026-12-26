@@ -17,7 +17,7 @@ import { commentLinkPath, parseCommentLink } from '../../../lib/comment-link';
 import { editorModeOf } from '../../../lib/editor-mode';
 import { getBodyWords } from '../../../lib/get-note-words';
 import { ageNotice } from '../../../lib/note-age';
-import { commentHint, likeHint } from '../../../lib/note-display';
+import { closedOf, commentHint, likeHint } from '../../../lib/note-display';
 import { DEFAULT_NOTE_EMOJI } from '../../../lib/note-emoji';
 import { noteReach } from '../../../lib/note-reach';
 import { COMMENTS_ID, holdsAnchor } from '../../../lib/note-sections';
@@ -384,7 +384,9 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
             </FreshOnOpen>
           )}
           {draft?.hasUnpublishedChanges && (
-            <p className={`${notice} print:hidden`}>{t('unpublishedChanges')}</p>
+            <p className={`${notice} print:hidden`}>
+              {t('unpublishedChanges', closedOf(note.visibility))}
+            </p>
           )}
           <UnavailableFiles files={unavailable} />
           {note.tags.length > 0 && (

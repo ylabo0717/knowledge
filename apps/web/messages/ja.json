@@ -775,7 +775,7 @@
     "reads": "読まれた数",
     "edit": "編集する",
     "history": "履歴",
-    "unpublishedChanges": "未公開の変更があります。ほかの人には公開中のバージョンが表示されます。",
+    "unpublishedChanges": "{closed, select, yes {確定していない変更があります。このページに表示しているのは、確定済みのバージョンです。} other {未公開の変更があります。ほかの人には公開中のバージョンが表示されます。}}",
     "tags": "タグ",
     "stale": "このノートは最終更新日から {staleYears} 年以上が経過しています。",
     "outdated": "書いた人が、このノートの情報は古いとしています。新しい情報を確認してください。",
@@ -1031,6 +1031,11 @@
       "public": "公開にしました。ログインした人は全員読めます。",
       "restricted": "指定した人だけが読めるようにしました。",
       "private": "非公開にしました。あなたと管理者だけが読めます。"
+    },
+    "savedUnpublished": {
+      "public": "公開先を「公開」に設定しました。ノートはまだ未公開です。",
+      "restricted": "公開先を「指定した人だけ」に設定しました。ノートはまだ未公開です。",
+      "private": "公開先を「非公開」に設定しました。ノートはまだ未公開です。"
     }
   },
   "PeoplePicker": {
@@ -1066,7 +1071,7 @@
     "none": "まだ変更履歴はありません。",
     "number": "バージョン {number}",
     "charsHint": "前のバージョンから足した文字数と消した文字数（空白を除く）",
-    "published": "公開中",
+    "published": "{closed, select, yes {確定済み} other {公開中}}",
     "compared": "比べているバージョン",
     "from": "比較元（−）",
     "to": "比較先（＋）",
@@ -1085,7 +1090,7 @@
     "older": "← バージョン {older}",
     "newer": "バージョン {newer} →",
     "empty": "本文は空です。",
-    "readLatest": "公開中のバージョン {publishedRevision} を読む",
+    "readLatest": "{closed, select, yes {確定済み} other {公開中}}のバージョン {publishedRevision} を読む",
     "bodySame": "本文は変わっていません。",
     "trigger": {
       "auto": "自動作成",
@@ -1108,7 +1113,7 @@
     "deleted": "削除: ",
     "added": "追加: ",
     "original": "バージョン {number} を作った時点の Markdown の原文です。",
-    "originalOutdated": "バージョン {number} を作った時点の Markdown の原文です。公開中のバージョンは {published} です。",
+    "originalOutdated": "バージョン {number} を作った時点の Markdown の原文です。{closed, select, yes {確定済み} other {公開中}}のバージョンは {published} です。",
     "unavailable": "バージョン {requested} とは比べられません。閲覧できないバージョン（未公開のものや、非公開に戻したノートのものなど）か、バージョン {number} 以降です。{compared, select, yes {代わりに 1 つ前のバージョン {base} と比べています。} other {}}",
     "firstRevision": "{first, select, yes {最初のバージョンです。} other {これより前に閲覧できるバージョンはありません。}}{body, select, empty {本文は空です。} same {本文は変わっていません。} other {}}",
     "titleChanged": "タイトルを「<del>{from}</del>」から「<ins>{to}</ins>」に変更しました。"
@@ -1232,7 +1237,6 @@
     "history": "履歴",
     "widen": "広げる",
     "secretsGuide": "下書きは、{shared, select, yes {このノートの持ち主と共同編集者} other {自分}}だけに見えます。公開前の確認でも、同じプレビューを表示します。",
-    "check": "公開状態を確認",
     "saveFailed": "{message}{lastSavedAt}。{inDoubt, select, yes {再試行しても、ノートが二重に作られることはありません。} other {}}「再試行」を押すか、続けて入力すると、もう一度保存します。",
     "retry": "再試行",
     "title": "タイトル",
@@ -1249,8 +1253,8 @@
     },
     "publication": {
       "unpublished": "未公開",
-      "changed": "未公開の変更があります",
-      "published": "公開済み"
+      "changed": "{closed, select, yes {確定していない変更があります} other {未公開の変更があります}}",
+      "published": "{closed, select, yes {確定済み} other {公開済み}}"
     },
     "copy": {
       "tags": "タグ: {tags}",
@@ -1267,20 +1271,20 @@
     },
     "trouble": {
       "failed": "{message}下書きは保存されています。",
-      "checking": "下書きは保存しましたが、公開できたかを確認できませんでした。公開状態を確認しています…",
-      "unknown": "下書きは保存しましたが、公開できたかを確認できませんでした。公開は自動では再試行されません。",
-      "notPublished": "公開状態を確認しましたが、この内容が公開されたことを確認できませんでした。下書きは保存されています。公開するには、もう一度「{open}」から操作してください。"
+      "checking": "下書きは保存しましたが、{closed, select, yes {確定} other {公開}}できたかを確認できませんでした。{closed, select, yes {確定できたか} other {公開状態}}を確認しています…",
+      "unknown": "下書きは保存しましたが、{closed, select, yes {確定できたかを確認できませんでした。確定} other {公開できたかを確認できませんでした。公開}}は自動では再試行されません。",
+      "notPublished": "{closed, select, yes {確定できたかを確認しましたが、この内容が確定されたことを確認できませんでした。下書きは保存されています。確定} other {公開状態を確認しましたが、この内容が公開されたことを確認できませんでした。下書きは保存されています。公開}}するには、もう一度「{open}」から操作してください。"
     },
-    "current": "公開先: {visibility}・<a>バージョン {publishedRevision}</a> を公開中",
+    "current": "公開先: {visibility}・<a>バージョン {publishedRevision}</a> を{closed, select, yes {確定済み} other {公開中}}",
     "targetChanged": "ほかの画面で公開先が変わりました。「{open}」から、もう一度確認してください。",
     "review": "確認する内容",
-    "unchanged": "下書きが公開中のバージョンと同じため、新しいバージョンは作成していません。",
+    "unchanged": "下書きが{closed, select, yes {確定済み} other {公開中}}のバージョンと同じため、新しいバージョンは作成していません。",
     "stale": "確認を開いたあとに、タイトル・タグ・絵文字・AI 生成・本文のいずれかが変更されました。最新の内容をもう一度確認してください。",
     "refresh": "最新の内容を確認",
     "saving": "ノートを保存中…",
     "cancel": "キャンセル",
-    "publishing": "公開しています…",
-    "checking": "公開状態を確認中…",
+    "publishing": "{closed, select, yes {確定中…} other {公開しています…}}",
+    "checking": "{closed, select, yes {確定できたかを確認中…} other {公開状態を確認中…}}",
     "confirmAnyway": "確認して{confirm}",
     "linksFailed": "リンク先を読む人が開けるかどうかを確認できませんでした。",
     "closedLinks": "開けない人がいるリンクが {links} 件あります。リンク先が未公開か、一部の人だけに公開されているか、削除されています。リンクの文字は、このノートを読む全員に表示されます。",
@@ -1294,7 +1298,7 @@
     "beingEdited": "ほかの人が編集しているため、公開していません。この確認を閉じて、編集が終わるのを待つか、編集を引き継いでください。",
     "saveFailed": "{message}下書きを保存できていないため、公開していません。",
     "retry": "再試行",
-    "check": "公開状態を確認",
+    "check": "{closed, select, yes {確定できたかを確認} other {公開状態を確認}}",
     "none": "なし",
     "empty": "（なし）",
     "visibility": "公開先",
@@ -1314,22 +1318,25 @@
       "reload": "再読み込み",
       "guide": "{message}再読み込みするまで確定できません。"
     },
-    "compared": "比べる対象: バージョン {revision}（いま読者が見ている内容）と、今回確定する下書き",
-    "same": "タイトル・タグ・絵文字・AI 生成・本文は、公開中のバージョンと同じです。確定する変更はありません。",
+    "compared": "比べる対象: バージョン {revision}（{closed, select, yes {前回確定した内容} other {いま読者が見ている内容}}）と、今回確定する下書き",
+    "same": "タイトル・タグ・絵文字・AI 生成・本文は、{closed, select, yes {確定済み} other {公開中}}のバージョンと同じです。確定する変更はありません。",
     "change": "{before} → {after}",
     "titleChange": "「{before}」→「{after}」",
     "body": "本文",
     "differs": "{line} 行目から違いがあります",
-    "publishedLines": "公開中のバージョンの違う行",
-    "published": "公開中（バージョン {revision}）",
+    "publishedLines": "{closed, select, yes {確定済み} other {公開中}}のバージョンの違う行",
+    "published": "{closed, select, yes {確定済み} other {公開中}}（バージョン {revision}）",
     "draftLines": "下書きの違う行",
     "draft": "今回確定する下書き",
     "added": "追加される添付",
     "removed": "削除される添付",
-    "leftover": "確定したあとに書いた内容は、下書きに保存されています（まだ公開していません）。",
+    "leftover": "確定したあとに書いた内容は、下書きに保存されています（まだ{closed, select, yes {確定} other {公開}}していません）。",
     "shareLink": "共有のリンク",
     "feedGuide": "フィードに載るかどうかは、前に公開したバージョンからの変更の量などで決まります。",
-    "read": "公開したノートを読む",
+    "read": {
+      "published": "公開したノートを読む",
+      "saved": "確定したバージョンを読む"
+    },
     "keepEditing": "編集を続ける",
     "openAction": {
       "settings": "公開設定へ",
@@ -1376,7 +1383,7 @@
     },
     "restrictedTo": "指定した人だけ（{count, plural, =0 {まだ誰も指定していない} other {{names}}}）",
     "nameSeparator": "、",
-    "targetText": "{audience}・{published, select, yes {バージョン {revision} を公開中} other {まだ公開していない}}"
+    "targetText": "{audience}・{published, select, yes {バージョン {revision} を{closed, select, yes {確定済み} other {公開中}}} other {まだ公開していない}}"
   },
   "BodyEditor": {
     "beingEdited": "ほかの人が編集しているため、本文に反映できませんでした。この画面を閉じずに編集が終わるのを待って、もう一度試してください。",

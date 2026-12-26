@@ -59,6 +59,7 @@ import { endSentence } from '../../lib/end-sentence';
 import { noteTitleFromHtml } from '../../lib/file-paste';
 import { focusStays } from '../../lib/focus-stays';
 import { focusesBodyOnOpen } from '../../lib/new-note-focus';
+import { closedOf } from '../../lib/note-display';
 import { listedAs } from '../../lib/own-notes';
 import { renameHere } from '../../lib/pending-move';
 import { readAfterSentSaves } from '../../lib/pending-saves';
@@ -596,7 +597,11 @@ function Editor({
     // 列の幅は面の幅に合わせる（既定の auto のままだと、エディターの中身の幅まで広がって狭い画面ではみ出す）
     <div ref={screen} className="grid grid-cols-[minmax(0,1fr)] gap-3">
       <div className="flex min-h-[1.7em] flex-wrap items-center gap-x-2 gap-y-1 text-meta text-muted">
-        {publication && <p className={`${badge} m-0`}>{t(`publication.${publication}`)}</p>}
+        {publication && (
+          <p className={`${badge} m-0`}>
+            {t(`publication.${publication}`, closedOf(state.target.visibility))}
+          </p>
+        )}
         {/* 公開の状態は左に寄せ、公開先と公開の操作・履歴は右に寄せる */}
         <span aria-hidden="true" className="grow" />
         {/* 確認を開くボタン（「公開設定へ」「変更を確認」）と公開の確認。添付が本文に入るまでは押させず、わけを出す */}
@@ -637,14 +642,19 @@ function Editor({
         <div role="alert" className={alert}>
           <p className="m-0">
             <FailureMessage>
-              {publishTroubleText(state.publishTrouble, publishPlan(state.target, tp).open, tp)}
+              {publishTroubleText(
+                state.publishTrouble,
+                publishPlan(state.target, tp).open,
+                state.target.visibility,
+                tp,
+              )}
             </FailureMessage>
           </p>
           {state.publishTrouble.kind === 'unknown' && !state.publishTrouble.checking && (
             <div className={`${actions} mt-2`}>
               <Button onClick={() => fire({ type: 'checkPublication' })}>
                 <RefreshIcon />
-                {t('check')}
+                {tp('check', closedOf(state.target.visibility))}
               </Button>
             </div>
           )}

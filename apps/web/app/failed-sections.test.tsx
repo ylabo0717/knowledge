@@ -277,7 +277,7 @@ it('自分のノートを読む画面で、読まれた数か未公開の変更�
     (await render(<NotePage params={params({ id: 'n-1' })} searchParams={params({})} />)).body
       .textContent;
   const reach = '12 人に読まれました';
-  const unpublished = wordsIn('Note')('unpublishedChanges');
+  const unpublished = wordsIn('Note')('unpublishedChanges', { closed: 'yes' });
   for (const part of [reach, unpublished, '本文の文章']) expect(await text()).toContain(part);
   fail('notes.insights');
   const withoutReach = await text();

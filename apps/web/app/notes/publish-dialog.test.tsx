@@ -175,6 +175,10 @@ it('確定を続けて押しても結果が読めるよう、結果に替わっ�
   expect(covered()).toBe(true);
   await pressOutside();
   expect(dialog()?.textContent).toContain('確定しました');
+  // 非公開の版はほかの人に見えないので、公開したとは書かない
+  expect(dialog()?.textContent).toContain('確定したバージョンを読む');
+  expect(document.body.textContent).toContain('バージョン 1 を確定済み');
+  expect(document.body.textContent).not.toMatch(/公開した|公開中/);
   await act(async () => vi.advanceTimersByTime(500));
   expect(covered()).toBe(false);
   await pressOutside();

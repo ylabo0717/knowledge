@@ -50,6 +50,7 @@ import {
 import { bodyLang } from '../../lib/body-words';
 import { hasCoEditors } from '../../lib/co-editing';
 import { endSentence } from '../../lib/end-sentence';
+import { closedOf } from '../../lib/note-display';
 import type { Rendered } from '../../lib/preview-updates';
 import {
   type AttachmentRef,
@@ -121,15 +122,17 @@ export function SecretWarning({ secrets }: { secrets: SecretScan }) {
 export function publishTroubleText(
   trouble: PublishTrouble,
   open: string,
+  visibility: PublishTarget['visibility'],
   t: Words<'Publish'>,
 ): string {
+  const closed = closedOf(visibility);
   switch (trouble.kind) {
     case 'failed':
       return t('trouble.failed', { message: endSentence(trouble.message) });
     case 'unknown':
-      return t(trouble.checking ? 'trouble.checking' : 'trouble.unknown');
+      return t(trouble.checking ? 'trouble.checking' : 'trouble.unknown', closed);
     case 'notPublished':
-      return t('trouble.notPublished', { open });
+      return t('trouble.notPublished', { open, ...closed });
   }
 }
 
@@ -249,6 +252,7 @@ export function PublishControl({
               ? audienceLabel(state.target, t, words)
               : t(`audience.${state.target.visibility}`),
             publishedRevision,
+            ...closedOf(state.target.visibility),
             a: (text) => (
               <Link href={`/notes/${note.id}/revisions/${publishedRevision}`} className={textLink}>
                 {text}
@@ -382,6 +386,7 @@ function Confirming({
 }) {
   const t = useTranslations('Publish');
   const { target } = state;
+  const closed = closedOf(target.visibility);
   const note = createdNote(state);
   const plan = publishPlan(target, t, hasCoEditors(note));
   const confirmation = { draft: session.draft, target };
@@ -426,7 +431,7 @@ function Confirming({
         <Troubles state={state} plan={plan} fire={fire} />
         {sending === 'unchanged' && (
           <p role="status" className="m-0">
-            {t('unchanged')}
+            {t('unchanged', closed)}
           </p>
         )}
         {stale && (
@@ -477,9 +482,9 @@ function Confirming({
         >
           <AudienceIcon visibility={state.target.visibility} />
           {sending === 'sending'
-            ? t('publishing')
+            ? t('publishing', closed)
             : sending === 'checking'
-              ? t('checking')
+              ? t('checking', closed)
               : secrets !== null
                 ? t('confirmAnyway', { confirm: plan.confirm })
                 : plan.confirm}
@@ -612,13 +617,15 @@ function Troubles({
       {publishTrouble !== null && (
         <div role="alert" className={alert}>
           <p className="m-0">
-            <FailureMessage>{publishTroubleText(publishTrouble, plan.open, t)}</FailureMessage>
+            <FailureMessage>
+              {publishTroubleText(publishTrouble, plan.open, state.target.visibility, t)}
+            </FailureMessage>
           </p>
           {publishTrouble.kind === 'unknown' && !publishTrouble.checking && (
             <div className={`${actions} mt-2`}>
               <Button onClick={() => fire({ type: 'checkPublication' })}>
                 <RefreshIcon />
-                {t('check')}
+                {t('check', closedOf(state.target.visibility))}
               </Button>
             </div>
           )}
@@ -834,12 +841,13 @@ function Changes({ base, draft, target }: { base: Base; draft: Draft; target: Pu
   }
   const changes = publishChanges(base.publication.content, draft);
   const revision = target.publishedRevision ?? 0;
+  const closed = closedOf(target.visibility);
   const { added, removed } = changes.attachments;
   return (
     <>
-      <p className="m-0">{t('compared', { revision })}</p>
+      <p className="m-0">{t('compared', { revision, ...closed })}</p>
       {changes.none && added.length === 0 && removed.length === 0 ? (
-        <p className="m-0">{t('same')}</p>
+        <p className="m-0">{t('same', closed)}</p>
       ) : (
         <dl className="m-0 grid gap-2">
           {changes.title && (
@@ -878,8 +886,8 @@ function Changes({ base, draft, target }: { base: Base; draft: Draft; target: Pu
             <Row label={t('body')}>
               {t('differs', { line: changes.body.line })}
               <div className="grid gap-2 sm:grid-cols-2">
-                <section aria-label={t('publishedLines')} className="min-w-0">
-                  <p className="m-0 font-semibold">{t('published', { revision })}</p>
+                <section aria-label={t('publishedLines', closed)} className="min-w-0">
+                  <p className="m-0 font-semibold">{t('published', { revision, ...closed })}</p>
                   <pre className="m-0 whitespace-pre-wrap wrap-anywhere">
                     {changes.body.published.join('\n') || t('empty')}
                   </pre>
@@ -944,7 +952,7 @@ function Published({
       </DialogTitle>
       <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto">
         <p className="m-0">{plan.readers}</p>
-        {leftover && <p className="m-0">{t('leftover')}</p>}
+        {leftover && <p className="m-0">{t('leftover', { closed: plan.share ? 'no' : 'yes' })}</p>}
         {plan.share && (
           <>
             <CopyLink label={t('shareLink')} url={shareUrl(window.location.origin, id)} />
@@ -955,7 +963,7 @@ function Published({
       <div className={`${actions} justify-end`}>
         <Link href={`/notes/${id}`} className={linkButton()} onClick={onLeave}>
           <BookOpenIcon />
-          {t('read')}
+          {plan.read}
         </Link>
         <DialogClose tone="primary">
           <PenIcon />
