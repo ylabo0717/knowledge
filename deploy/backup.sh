@@ -3,6 +3,9 @@
 #
 #   ./backup.sh <置き場> [残す日数]   <置き場>/<日時>/ に db.dump と objects.tar を作り、その場所を表示する。
 #                                     残す日数を渡すと、それより古いバックアップを消す。渡さなければ消さない
+#
+# このスクリプトの隣に公開鍵（backup-key.asc）があれば、それで暗号化して db.dump.gpg と objects.tar.gpg にする。
+# すぐに入れ直すときなど、その 1 回だけ暗号化しないなら PLAINTEXT=1 を付ける
 set -euo pipefail
 
 root="${1:?置き場のディレクトリを渡してください}"
@@ -23,15 +26,28 @@ partial="$root/$name.partial"
 mkdir "$partial"
 trap 'rm -rf "$partial"' EXIT
 
+image="$(docker inspect -f '{{.Image}}' "$(docker compose ps -q postgres)")"
+# 標準入力を、バックアップの <名前> に書く。公開鍵で暗号化するので、このサーバーにも置き場にも、読むための鍵を置かなくてよい。
+# 平文はディスクに書かない。gpg は PostgreSQL のイメージに入っている
+store() {
+  if [ -e backup-key.asc ] && [ -z "${PLAINTEXT:-}" ]; then
+    docker run --rm -i --network none -v "$PWD/backup-key.asc:/backup-key.asc:ro" --entrypoint gpg "$image" \
+      --batch --quiet --trust-model always --recipient-file /backup-key.asc --compress-algo none --encrypt >"$partial/$1.gpg"
+  else
+    cat >"$partial/$1"
+  fi
+}
+
 # 添付ファイルは本体を置いてから DB に記録するので、DB を先に写せば、DB にある添付ファイルの本体は必ず後の写しに入る。
 # 写すあいだに差し替えた人のアイコンは、前の本体が消えて欠けることがある（戻すと頭文字の表示になる）
-docker compose exec -T postgres pg_dump -U knowledge -Fc knowledge >"$partial/db.dump"
+docker compose exec -T postgres pg_dump -U knowledge -Fc knowledge | store db.dump
 
 # VersityGW はファイルの種類などを拡張属性（user.*）に置くので、一緒に写す。写すあいだに増えたファイルがあっても失敗にしない（tar の 1）
 storage="$(docker compose ps -q versitygw)"
-image="$(docker inspect -f '{{.Image}}' "$(docker compose ps -q postgres)")"
-docker run --rm --network none --volumes-from "${storage:?versitygw が動いていません}:ro" --entrypoint tar "$image" \
-  --xattrs --xattrs-include='user.*' -C /data -cf - . >"$partial/objects.tar" || [ $? -eq 1 ]
+{
+  docker run --rm --network none --volumes-from "${storage:?versitygw が動いていません}:ro" --entrypoint tar "$image" \
+    --xattrs --xattrs-include='user.*' -C /data -cf - . || [ $? -eq 1 ]
+} | store objects.tar
 
 mv "$partial" "$root/$name"
 echo "$root/$name"
