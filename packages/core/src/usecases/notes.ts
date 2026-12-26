@@ -1003,7 +1003,8 @@ export async function changeVisibility(
         : null;
     const share = shown && shareOf(current, shown.body);
     // 見せる版を、前に見せた版と比べて、公開と同じ文字数の決まりでフィードに流す。
-    // 前に流した時刻は、ほかの人に見せていない版のものかもしれないので、間隔は問わない
+    // 前に流した時刻は、ほかの人に見せていない版のものかもしれないので、間隔は問わず、
+    // 流さないときは消して、次の公開も止めないようにする
     const kind =
       shown &&
       feedKindOf({
@@ -1028,7 +1029,7 @@ export async function changeVisibility(
         at,
         trash: null,
         share,
-        ...(feed && { lastFeedAt: at }),
+        ...(shown && { lastFeedAt: feed ? at : null }),
         events: [
           { type: 'note.visibility_changed', noteId: id, ...(feed && { feed }) },
           ...firstShared(id, current, share),

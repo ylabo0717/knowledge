@@ -1188,7 +1188,7 @@ describe.skipIf(!baseUrl)('マイグレーション 0089（添付を書き入れ
 });
 
 describe.skipIf(!baseUrl)('マイグレーション 0109（公開ノートとして流したか）のデータの移行', () => {
-  it('ほかの人に見せた版の項目だけを、公開ノートの項目とする', async () => {
+  it('ほかの人に見せた版の、項目とまだ配っていない公開のイベントだけを、公開ノートのものとする', async () => {
     let expected: [string, boolean][] = [];
     await acrossMigration(
       108,
@@ -1200,6 +1200,9 @@ describe.skipIf(!baseUrl)('マイグレーション 0109（公開ノートとし
           await sql`
             insert into feed_items (revision_id, note_id, kind, author_type, at)
             values (${id}, ${noteId}, 'new', 'human', '2026-01-01T00:00:00Z')`;
+          await sql`
+            insert into outbox_events (id, type, payload, order_key)
+            values (${id}, 'note.published', ${JSON.stringify({ noteId, revisionId: id })}::text::jsonb, ${noteId})`;
         }
         expected = [
           [shown, true],
@@ -1210,6 +1213,9 @@ describe.skipIf(!baseUrl)('マイグレーション 0109（公開ノートとし
         const rows = await sql<{ revision_id: string; shared: boolean }[]>`
           select revision_id, shared from feed_items order by seq`;
         expect(rows.map((row) => [row.revision_id, row.shared])).toEqual(expected);
+        const events = await sql<{ id: string; shared: boolean }[]>`
+          select id, (payload->>'shared')::boolean as shared from outbox_events`;
+        expect(new Map(events.map((row) => [row.id, row.shared]))).toEqual(new Map(expected));
       },
     );
   });

@@ -510,13 +510,19 @@ describe('GET /feed', () => {
     expect(await revisionsOf(alice, same)).toEqual([3, 1]);
     expect(await revisionsOf(alice, changed)).toEqual([2, 1]);
 
-    s.setNow(3 * day);
+    s.setNow(2 * day + 60);
     await s.setVisibility(same, alice, 'public', 3);
     await s.setVisibility(changed, alice, 'public', 2);
     expect(await revisionsOf(bob, changed)).toEqual([1]);
     await s.deliver();
     expect(await revisionsOf(bob, same)).toEqual([1]);
     expect(await revisionsOf(bob, changed)).toEqual([2, 1]);
+
+    // 見せずに流した時刻は、ほかの人に見せる更新を止めない
+    s.setNow(2 * day + 120);
+    await s.republish(same, alice, 2, `${long}\n${'う'.repeat(500)}`);
+    await s.deliver();
+    expect(await revisionsOf(bob, same)).toEqual([4, 1]);
   });
 
   it('公開ノートと自分の非公開ノートだけを返し、他人の非公開ノートは管理者のトークンでも返さない', async () => {

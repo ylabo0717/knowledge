@@ -915,7 +915,7 @@ export class MemoryNoteRepository implements NoteRepository {
     const { visibility, readerIds, coEditorIds, at, trash, share, lastFeedAt } = decision.change;
     this.rows.set(id, {
       ...row,
-      lastFeedAt: lastFeedAt ?? row.lastFeedAt,
+      lastFeedAt: lastFeedAt === undefined ? row.lastFeedAt : lastFeedAt,
       visibility,
       readerIds: [...readerIds],
       coEditorIds: [...coEditorIds],

@@ -700,8 +700,8 @@ export interface NoteAccessChange {
    * これを保存する。null なら見せた版を変えない
    */
   share: DiffStats | null;
-  /** フィードに流すなら、その時刻（NoteForUpdate.lastFeedAt）。省けば変えない */
-  lastFeedAt?: Date;
+  /** 最後にフィードに流れた時刻（NoteForUpdate.lastFeedAt）を替える。null なら消す。省けば変えない */
+  lastFeedAt?: Date | null;
   /** 同じトランザクションでアウトボックスに記録するイベント */
   events: DomainEvent[];
 }
