@@ -6,6 +6,7 @@
 
 - `changes-upsert`: いま読める公開したノートの変更は `{"type":"upsert","noteId","at","note":{一覧と同じ形から likeCount と commentCount を除いたもの}}`。
 - `changes-remove`: 非公開にした・ゴミ箱に移したノートの変更は `{"type":"remove","noteId","at"}`。読めないまま公開したノートの変更は出ない。
+- `changes-last`: いま読めるノートは、最後の変更の 1 件だけ。非公開のまま何度か公開してから公開ノートにしても、ほかの人には 1 件しか出ない（読めなかったころの回数と日時が漏れない）。
 - `changes-status`: 「この情報は古い」の切り替え（`PUT /notes/<id>/status`。行の `kind` は `status`）は、読める人には `note.status` が新しい値の `upsert`。同じ値を送り直しても行は増えない。ほかの人の非公開のノートとまだ公開していないノートの切り替えは、`remove` でも出ない（ID が漏れない）。
 - `changes-cursor`: 応答の `cursor` を付けるとそのあとの変更だけ。変更がなければ同じ `cursor` と空の `changes`。`limit`（既定 100、最大 500）を超えると `hasMore: true`。壊れた `cursor` と、いちばん新しい変更より先の `cursor`（バックアップから戻したあと）は 400、認証なしは 401。
 

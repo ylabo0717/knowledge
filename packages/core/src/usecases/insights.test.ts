@@ -129,6 +129,7 @@ describe('getMyInsights', () => {
       listAttachmentWriters: unused,
       listWriters: unused,
       latestChangeSeq: unused,
+      latestChangeSeqs: unused,
       isAttachmentListedFor: unused,
       listTokenWrites: unused,
     };

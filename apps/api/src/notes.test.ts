@@ -4534,6 +4534,18 @@ describe('GET /changes', () => {
     ]);
   });
 
+  it('非公開で公開を重ねたノートを公開ノートにしても、ほかの人には 1 件だけ返す', async () => {
+    const { user, request, createPublished, putStatus, putVisibility } = setup();
+    const alice = user('alice').token();
+    const id = await createPublished(alice, { title: '手順書', visibility: 'private' });
+    await putStatus(id, alice, 'outdated');
+    await putStatus(id, alice, 'normal');
+    expect((await putVisibility(id, alice, 'public')).status).toBe(200);
+    expect((await read(request, user('bob').token())).changes).toEqual([
+      expect.objectContaining({ type: 'upsert', noteId: id }),
+    ]);
+  });
+
   it('limit を超える変更は hasMore で知らせ、cursor で続きを読む。壊れた cursor は 400、認証なしは 401', async () => {
     const { user, request, createPublished } = setup();
     const alice = user('alice').token();

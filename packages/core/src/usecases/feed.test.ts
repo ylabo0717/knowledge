@@ -119,6 +119,7 @@ function setup(page: FeedPage, published: Published, numbers: Record<string, num
     purgeTrashedNote: unused,
     listChanges: unused,
     latestChangeSeq: unused,
+    latestChangeSeqs: unused,
   };
   const feed = {
     add: unused,
