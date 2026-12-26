@@ -9,13 +9,23 @@ import { imageSize, locales, type ManualSection, type ManualSource } from '@know
 const MANUAL_PAGES = [
   { slug: 'getting-started', section: 'start' },
   { slug: 'search', section: 'read' },
+  { slug: 'read-later', section: 'read' },
   { slug: 'follow-updates', section: 'read' },
+  { slug: 'react', section: 'read' },
+  { slug: 'notifications', section: 'read' },
   { slug: 'publish', section: 'write' },
-  { slug: 'visibility', section: 'write' },
+  { slug: 'markdown', section: 'write' },
   { slug: 'attachments', section: 'write' },
+  { slug: 'visibility', section: 'write' },
+  { slug: 'co-edit', section: 'write' },
   { slug: 'edit-and-delete', section: 'write' },
+  { slug: 'books', section: 'write' },
+  { slug: 'connect-ai', section: 'write' },
   { slug: 'admin-setup', section: 'admin' },
+  { slug: 'admin-sso', section: 'admin' },
   { slug: 'admin-users', section: 'admin' },
+  { slug: 'admin-announcement', section: 'admin' },
+  { slug: 'admin-troubleshoot', section: 'admin' },
 ] as const satisfies { slug: string; section: ManualSection }[];
 
 /** あるページの slug。画面からリンクするとき、ないページを指さないようにする */

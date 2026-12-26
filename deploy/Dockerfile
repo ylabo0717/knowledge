@@ -9,8 +9,13 @@ FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba5
 ENV NODE_ENV=production
 
 FROM base AS build
-# Node.js 25 から corepack が同梱されないので、package.json の packageManager と同じ版を入れる
-RUN npm install --global pnpm@10.34.9
+# Node.js 25 から corepack が同梱されないので、package.json の packageManager と同じ版を入れる。
+# lockfile の外から取るものなので、ここで中身を照合する。版を上げるときは、新しい .tgz の sha256 に替える
+ARG PNPM_VERSION=10.34.9
+ARG PNPM_SHA256=7e8a946108e7baab119e51d27c24d6178b46545422643dbc91e34e2f1ee32e0f
+RUN npm pack --silent --pack-destination /tmp "pnpm@${PNPM_VERSION}" \
+  && echo "${PNPM_SHA256}  /tmp/pnpm-${PNPM_VERSION}.tgz" | sha256sum --check --strict \
+  && npm install --global "/tmp/pnpm-${PNPM_VERSION}.tgz"
 WORKDIR /repo
 COPY . .
 # Git のない場所なので、lefthook を入れる prepare などの install のスクリプトは動かさない

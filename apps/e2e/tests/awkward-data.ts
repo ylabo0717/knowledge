@@ -110,17 +110,23 @@ export async function editElsewhere(page: Page, id: string): Promise<void> {
   });
 }
 
-/** ジョブ処理にいま頼む。定期実行に任せると、データがそろうかが走らせた時刻で変わる */
-async function runJob(queue: string) {
+/** ジョブの DB につないで use を呼び、終わったら切る。定期実行と見回りは、動いているジョブ処理に任せる */
+export async function withBoss(use: (boss: PgBoss) => Promise<unknown>) {
   const boss = new PgBoss({
     connectionString: process.env.DATABASE_URL ?? '',
     supervise: false,
     schedule: false,
   });
   await boss.start();
-  await boss.send(queue);
-  await boss.stop();
+  try {
+    await use(boss);
+  } finally {
+    await boss.stop();
+  }
 }
+
+/** ジョブ処理にいま頼む。定期実行に任せると、データがそろうかが走らせた時刻で変わる */
+const runJob = (queue: string) => withBoss((boss) => boss.send(queue));
 
 /** 利用状況のグラフのもとになる集計を頼む。集計が済むまで利用状況のページは空 */
 async function rollUpUsage(admin: Page) {
