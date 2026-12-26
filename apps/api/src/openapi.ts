@@ -13,6 +13,8 @@ import { traverseContractProcedures } from '@orpc/server';
 import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
 import { UPLOAD_URL_PATH } from './attachments.js';
 import { SESSION_COOKIE } from './authenticate.js';
+import { API_PREFIX } from './context.js';
+import { HEALTH_PATHS } from './fair-queue.js';
 import { PROBLEM_CONTENT_TYPE, problemJsonSchema } from './problem.js';
 
 const openApiGenerator = new OpenAPIGenerator({
@@ -93,14 +95,14 @@ function matchActualApi(
   if (parameters.length > 0 || requestBody) responses['400'] ??= problem(400);
   if (requestBody) responses['413'] ??= problem(413);
   // 要求の多すぎ（tooManyRequests と tooManyWaiting）も、手続きに届く前に断る。死活確認だけは断らない
-  if (!path.startsWith('/health')) {
+  if (!HEALTH_PATHS.includes(`${API_PREFIX}${path}`)) {
     const counted =
       security?.some((scheme) => scheme.bearerAuth) || path.startsWith(`${UPLOAD_URL_PATH}/`);
     responses['429'] ??= {
       ...problem(429),
-      description: [...(counted ? [tooManyRequests] : []), tooManyWaiting]
-        .map(({ message }) => message)
-        .join('\n'),
+      description: counted
+        ? `${tooManyRequests.message}\n${tooManyWaiting.message}`
+        : tooManyWaiting.message,
       headers: { 'Retry-After': { schema: { type: 'integer' } } },
     };
   }

@@ -11,7 +11,7 @@ import { problemResponse, toProblem } from './problem.js';
  */
 const MAX_WAITING = 300;
 
-/** 同時に進める数。DB の接続（10 本）を 1 人で使い切らせない。1 つのページが並べて送る要求は、6 ずつでも遅くならない */
+/** 同時に進める数。DB の接続（10 本）を 1 つのログインの要求で埋めにくくする。1 つのページが並べて送る要求は、6 ずつでも遅くならない */
 const REQUESTS = { name: 'requests', running: 6, untilSent: false } as const;
 /** 本文が届き終わるまで続くので、遅い回線で大きなファイルを送っている間に、同じ人の画面を待たせないよう分ける */
 const UPLOADS = { name: 'uploads', running: 3, untilSent: false } as const;
@@ -20,9 +20,10 @@ const EXPORTS = { name: 'exports', running: 1, untilSent: true } as const;
 
 const pathOf = (procedure: { '~orpc': { route: { path?: string } } }) =>
   `${API_PREFIX}${procedure['~orpc'].route.path}`;
-const UPLOAD_PATH = pathOf(contract.attachments.upload);
+export const UPLOAD_PATH = pathOf(contract.attachments.upload);
 const EXPORT_PATH = pathOf(notesZip);
-const HEALTH_PATHS = [pathOf(contract.health), pathOf(contract.readiness)];
+/** 死活確認。混んでいても答えられるように待たせない */
+export const HEALTH_PATHS = [pathOf(contract.health), pathOf(contract.readiness)];
 
 /** 空くのを待つ要求の列。だれも使わなくなったら消すので、たまり続けない */
 interface Lane {
@@ -35,8 +36,8 @@ interface Lane {
  * 限り、残りは列で待たせる。断らずに待たせるので、並べて送るだけのふつうのページは失敗しない。ログインしていない要求は
  * だれのものか分からないので、パスごとに 1 つの列にする。/mcp に本文を少しずつ送って列をふさいでも、ログインは止まらない。
  * 使えない値も 1 つの列になるが、認証で断るだけなので軽い。画面サーバーは、読む人みんなの分を 1 つの秘密の値で送るので限らない。
- * 死活確認は、混んでいても答えられるように待たせない。
- * 認証より先に決めるので、人ではなくログインごとになる。API は 1 つのプロセスで動かすので、メモリーで数える
+ * 認証より先に決めるので、人ではなくログインごとになり、
+ * いくつもログインすれば、その分だけ並べて進められる。API は 1 つのプロセスで動かすので、メモリーで数える
  */
 export function shareFairly(
   deps: Pick<AppDeps, 'webReaderSecret'>,
@@ -50,10 +51,7 @@ export function shareFairly(
     lanes.set(key, lane);
     if (lane.running < limit) lane.running++;
     else if (lane.waiting.size >= MAX_WAITING || !(await turn(lane, signal))) return null;
-    let left = false;
     return () => {
-      if (left) return;
-      left = true;
       const [next] = lane.waiting;
       // 次の要求に、そのまま場所を譲る
       if (next) next();
@@ -77,12 +75,10 @@ export function shareFairly(
     }
     try {
       await next();
-    } catch (error) {
-      leave();
-      throw error;
+    } finally {
+      if (untilSent && c.res.body) c.res = new Response(whenClosed(c.res.body, leave), c.res);
+      else leave();
     }
-    if (untilSent && c.res.body) c.res = new Response(whenClosed(c.res.body, leave), c.res);
-    else leave();
   };
 }
 
@@ -107,20 +103,13 @@ function turn(lane: Lane, signal: AbortSignal): Promise<boolean> {
   });
 }
 
-/** 読み終えるか、途中で失敗するか、受け取る側がやめたら closed を呼ぶ */
+/** 読み終えるか、途中で失敗するか、受け取る側がやめたら closed を 1 回だけ呼ぶ */
 function whenClosed(body: ReadableStream<Uint8Array>, closed: () => void) {
-  const reader = body.getReader();
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const { done, value } = await reader.read();
-        if (!done) return controller.enqueue(value);
-        controller.close();
-      } catch (error) {
-        controller.error(error);
-      }
-      closed();
-    },
-    cancel: (reason) => reader.cancel(reason).finally(closed),
-  });
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  // 失敗は readable にも伝わり、応答を送る側が扱う
+  body
+    .pipeTo(writable)
+    .catch(() => {})
+    .finally(closed);
+  return readable;
 }

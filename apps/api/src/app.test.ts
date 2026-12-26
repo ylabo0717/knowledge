@@ -32,6 +32,21 @@ describe('API', () => {
     },
   );
 
+  it.each([
+    ['GET', '/html/a/b'],
+    ['POST', '/html/a'],
+    ['GET', '/nothing'],
+  ])(
+    '当たる経路のない %s %s を並べて送っても、互いに待ち続けずに 404 を返す',
+    async (method, path) => {
+      const app = createApp(deps);
+      const all = await Promise.all(
+        Array.from({ length: 12 }, () => app.request(path, { method })),
+      );
+      expect(new Set(all.map(({ status }) => status))).toEqual(new Set([404]));
+    },
+  );
+
   const deps: AppDeps = {
     notes: {
       create: untouched,

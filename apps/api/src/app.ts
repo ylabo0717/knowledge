@@ -28,7 +28,7 @@ import { changesRouter } from './changes.js';
 import { commentsRouter } from './comments.js';
 import { API_PREFIX, type AppDeps, os } from './context.js';
 import { draftsRouter, openTasksRouter, ownNotesRouter } from './drafts.js';
-import { shareFairly } from './fair-queue.js';
+import { shareFairly, UPLOAD_PATH } from './fair-queue.js';
 import { feedRouter } from './feed.js';
 import { filesRoute, htmlRoute } from './files.js';
 import { myFollowsRouter, tagFollowRouter, userFollowRouter } from './follows.js';
@@ -69,8 +69,6 @@ export { API_PREFIX } from './context.js';
 /** JSON の本文の上限。添付ファイルのアップロードは、そのルートで別の上限を設ける */
 const MAX_BODY_BYTES = 1024 * 1024;
 
-/** 添付ファイルのアップロードのパス */
-const UPLOAD_PATH = `${API_PREFIX}${contract.attachments.upload['~orpc'].route.path}`;
 const UPLOAD_URL_PREFIX = `${API_PREFIX}${UPLOAD_URL_PATH}/`;
 
 /** 一時 URL のパスに入っている秘密の値。一時 URL でなければ null */
@@ -186,7 +184,9 @@ export function createApp(deps: AppDeps) {
 
   // 投稿された HTML の表示。下の共通の CSP（すべて禁じる）では動かないので、先に受けて専用の CSP を付ける
   const fairly = shareFairly(deps, uploadUrlSecret);
-  app.use('/html/*', storableUrl, fairly);
+  app.use('/html/*', storableUrl);
+  // htmlRoute が答える要求だけに付ける。下の共通の処理まで進む要求にも付けると、1 つの要求が 2 つ分の順番を取り、互いに待って進まなくなる
+  app.get('/html/:id', fairly);
   app.route('/html', htmlRoute(deps));
 
   // API の応答は、開いても何も読み込ませず、ほかのページの枠にも入れさせない
