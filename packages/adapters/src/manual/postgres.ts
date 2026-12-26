@@ -1,6 +1,7 @@
 import type { Locale, ManualEntry, ManualPage, ManualRepository } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { containsTerm } from '../search/contains-term.js';
 
 const { manualPages } = schema;
 
@@ -24,12 +25,21 @@ export class PostgresManualRepository implements ManualRepository {
     });
   }
 
-  async list(locale: Locale): Promise<ManualEntry[]> {
+  async list(locale: Locale, terms: readonly string[] = []): Promise<ManualEntry[]> {
+    const inTitle = terms.map((term) => containsTerm([manualPages.title], term));
     return this.db
       .select(entry)
       .from(manualPages)
-      .where(eq(manualPages.locale, locale))
-      .orderBy(asc(manualPages.position));
+      .where(
+        and(
+          eq(manualPages.locale, locale),
+          ...terms.map((term) => containsTerm([manualPages.title, manualPages.markdown], term)),
+        ),
+      )
+      .orderBy(
+        ...(inTitle.length > 0 ? [desc(sql`${and(...inTitle)}`)] : []),
+        asc(manualPages.position),
+      );
   }
 
   async find(locale: Locale, slug: string): Promise<ManualPage | null> {
@@ -38,6 +48,7 @@ export class PostgresManualRepository implements ManualRepository {
         locale: manualPages.locale,
         ...entry,
         html: manualPages.html,
+        markdown: manualPages.markdown,
       })
       .from(manualPages)
       .where(and(eq(manualPages.locale, locale), eq(manualPages.slug, slug)));

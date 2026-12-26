@@ -1412,6 +1412,7 @@ export const manualPages = pgTable(
     position: smallint('position').notNull(),
     title: text('title').notNull(),
     html: text('html').notNull(),
+    markdown: text('markdown').notNull(),
   },
   (t) => [primaryKey({ columns: [t.locale, t.slug] })],
 );

@@ -30,7 +30,7 @@ export function booksPath({ cursor, ...search }: BooksQuery = {}): string {
   return params.size === 0 ? '/books' : `/books?${params}`;
 }
 
-/** 検索の結果のページで、本も一緒に探す条件（besideNotes）。書いた人の絞り込みはノートの書いた人なので、絞っていれば探さない */
+/** 検索の結果のページで、本と「使い方」も一緒に探す条件（besideNotes）。書いた人の絞り込みはノートの書いた人なので、絞っていれば探さない */
 export const bookSearchOf = (query: SearchQuery): TextSearch | null =>
   query.author ? null : besideNotes(query);
 

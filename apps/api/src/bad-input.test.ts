@@ -511,7 +511,14 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
   }
 
   await deps.manual.replaceAll([
-    { locale: 'ja', slug: 'getting-started', section: 'start', title: 'はじめに', html: '' },
+    {
+      locale: 'ja',
+      slug: 'getting-started',
+      section: 'start',
+      title: 'はじめに',
+      html: '',
+      markdown: '',
+    },
   ]);
 
   const books = [];

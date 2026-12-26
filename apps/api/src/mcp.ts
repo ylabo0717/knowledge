@@ -23,6 +23,7 @@ const INSTRUCTIONS = [
   'search_notes の paraphrases は、管理者が登録した言い換えの辞書で q の言い方を替えた言葉の提案で、results には混ぜていません。言い換えで探すときは提案の q を同じ条件のまま search_notes に渡し、見つけたノートは元の言葉に一致したものと分けて、関連候補として示してください。',
   'get_note で読んだ節だけでは根拠が足りないときだけ、get_note_connections でその節から次に読むノートを探せます。suggestions は同じ題やエラーコードが書いてあるというだけの候補なので、get_note で相手の節を読み、対象と条件が合うことを確かめてから根拠にしてください。',
   'まとまった説明を順に読みたいときは、list_books で本（ノートを読む順に並べたもの）を探し、get_book で受け取った notes の順に get_note で読みます。search_notes は本を探しません。',
+  'このサービスの操作のしかたや機能を聞かれたら、list_manual で「使い方」のページを探し、get_manual_page で読んで答えます。画面では /help/{slug} で読めます。locale は、本人が使っている言語にします。',
   'ノートの status が outdated なら、書いた人が「この情報は古い」としたノートです。同じことを書いた新しいノートを探し、このノートを根拠にするときは、情報が古いかもしれないことを答えに書いてください。',
   '書き込みは、本人（共同編集者がいるノートでは、持ち主と共同編集者）だけに見える下書きになります。update_note と publish_note には、直前に get_draft・create_note・update_note で受け取った version を渡します。publish_note には、同じ下書きの visibility と publishedRevision（visibility が restricted なら readers の handle も）も渡します。公開する前に、その version の下書きのタイトル・タグ・本文が、本人が公開を依頼した内容と同じかを確認してください。',
   'update_note か publish_note が NOTE_BEING_EDITED になったら、ほかの人がそのノートを編集しています（data.current.editing.editor がその人）。引き継ぐのは画面からだけです。くり返し送らず、だれが編集しているかを本人に伝えてください。編集が終わったら get_draft で読み直し、その人が書いた分を消さないように、その内容を元に書き直します。',
@@ -231,6 +232,31 @@ function createServer(
       annotations: readOnly,
     },
     (args) => toolResult(() => api.books.get(args)),
+  );
+  server.registerTool(
+    'list_manual',
+    {
+      description: contract.manual.list['~orpc'].route.description,
+      inputSchema: input(contract.manual.list),
+      outputSchema: output(contract.manual.list),
+      annotations: readOnly,
+    },
+    (args) => toolResult(() => api.manual.list(args)),
+  );
+  server.registerTool(
+    'get_manual_page',
+    {
+      description: `${contract.manual.get['~orpc'].route.summary}。list_manual で受け取った slug を渡す。本文は markdown で返す`,
+      inputSchema: input(contract.manual.get),
+      outputSchema: output(contract.manual.get).omit({ html: true }),
+      annotations: readOnly,
+    },
+    (args) =>
+      toolResult(async () => {
+        // HTML は AI に要らない
+        const { html, ...page } = await api.manual.get(args);
+        return page;
+      }),
   );
   server.registerTool(
     'get_attachment',

@@ -55,6 +55,7 @@ describe('「使い方」のページ', () => {
         section: 'start',
         title: 'はじめに',
         html: '<p>本文\n\n続き\n</p>',
+        markdown: '本文\n\n続き\n',
       },
     ]);
   });
@@ -66,6 +67,15 @@ describe('「使い方」のページ', () => {
     expect(state.pages[0]?.html).toBe(
       '<p><img src="/manual/ja/a.png" width="640" height="360" loading="lazy" alt="一覧"></p>',
     );
+  });
+
+  it('言葉で探すときと AI が読むときの本文からは、画面の写真だけを除く', async () => {
+    const { deps, state } = setup();
+    const markdown =
+      '# はじめに\n\n押します。\n\n![画面](/manual/ja/a.png)\n\n1. [次](/help/b) を読む\n';
+    await replaceManual(deps, [{ ...start, markdown }]);
+    expect(state.pages[0]?.markdown).toBe('押します。\n\n1. [次](/help/b) を読む\n');
+    expect(state.pages[0]?.html).toContain('![画面]');
   });
 
   it('1 ページでも題がないか変換できなければ、前のページを残す', async () => {

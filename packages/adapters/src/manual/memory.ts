@@ -1,4 +1,10 @@
-import type { Locale, ManualEntry, ManualPage, ManualRepository } from '@knowledge/core';
+import {
+  type Locale,
+  type ManualEntry,
+  type ManualPage,
+  type ManualRepository,
+  matchesSearch,
+} from '@knowledge/core';
 
 /** テスト用 */
 export class MemoryManualRepository implements ManualRepository {
@@ -8,9 +14,12 @@ export class MemoryManualRepository implements ManualRepository {
     this.pages = structuredClone(pages);
   }
 
-  async list(locale: Locale): Promise<ManualEntry[]> {
+  async list(locale: Locale, terms: readonly string[] = []): Promise<ManualEntry[]> {
+    const matches = ({ title, markdown }: ManualPage, target: 'any' | 'title') =>
+      matchesSearch({ title, body: markdown, tags: [], attachments: [] }, { terms, target });
     return this.pages
-      .filter((page) => page.locale === locale)
+      .filter((page) => page.locale === locale && matches(page, 'any'))
+      .toSorted((a, b) => Number(matches(b, 'title')) - Number(matches(a, 'title')))
       .map(({ slug, section, title }) => ({ slug, section, title }));
   }
 

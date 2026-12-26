@@ -1,3 +1,4 @@
+import { searchTerms } from '@knowledge/contract';
 import { listManual } from '@knowledge/core';
 import { requireScope, signedIn } from './authenticate.js';
 import { type AppDeps, os } from './context.js';
@@ -8,7 +9,12 @@ export const manualRouter = (deps: AppDeps) => ({
     .use(signedIn(deps))
     .use(requireScope)
     .handler(async ({ context, input }) => ({
-      pages: await listManual(deps, context.viewer, input.locale),
+      pages: await listManual(
+        deps,
+        context.viewer,
+        input.locale,
+        input.q === undefined ? undefined : searchTerms(input.q, input.match),
+      ),
     })),
   get: os.manual.get
     .use(signedIn(deps))

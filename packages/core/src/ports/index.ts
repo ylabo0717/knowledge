@@ -1211,8 +1211,8 @@ export interface RenderOptions {
 export interface ManualRepository {
   /** すべてのページを pages に入れ替える。並べる順も pages の順にする。同時に呼ばれたら、あとから呼ばれたほうのページだけが残る */
   replaceAll(pages: ManualPage[]): Promise<void>;
-  /** その言語のページを、並べる順に返す */
-  list(locale: Locale): Promise<ManualEntry[]>;
+  /** その言語のページを、並べる順に返す。terms を渡すと、どの語も題か本文に含むページだけにし、どの語も題に含むものを先にする */
+  list(locale: Locale, terms?: readonly string[]): Promise<ManualEntry[]>;
   find(locale: Locale, slug: string): Promise<ManualPage | null>;
 }
 

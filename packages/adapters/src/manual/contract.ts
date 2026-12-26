@@ -10,6 +10,7 @@ export function describeManualRepository(name: string, create: () => Promise<Man
       section: 'write',
       title,
       html: `<p>${title}</p>`,
+      markdown: `${title}\n`,
     });
 
     it('入れた順に、言語ごとに読める。入れ替えると、なくなったページは消える', async () => {
@@ -32,6 +33,25 @@ export function describeManualRepository(name: string, create: () => Promise<Man
 
       await manual.replaceAll([]);
       expect(await manual.list('ja')).toEqual([]);
+    });
+
+    it('言葉で探すと、どの語も題か本文に含むページだけを、題に含むものから並べる順に返す。HTML の書き方や記号には一致しない', async () => {
+      const manual = await create();
+      const read = {
+        ...page('read', 'ja', 'ノートを探す'),
+        markdown: '100% 公開中のものを探します。\n',
+      };
+      const write = { ...page('write', 'ja', 'ノートを公開する'), markdown: 'Tag を付けます。\n' };
+      await manual.replaceAll([read, write, page('write', 'en', 'ノートを公開する')]);
+      const found = async (...terms: string[]) =>
+        (await manual.list('ja', terms)).map(({ slug }) => slug);
+      expect(await found('ノート')).toEqual(['read', 'write']);
+      expect(await found('公開')).toEqual(['write', 'read']);
+      expect(await found('ノート', 'tag')).toEqual(['write']);
+      expect(await found('100%')).toEqual(['read']);
+      expect(await found('%')).toEqual(['read']);
+      expect(await found('<p>')).toEqual([]);
+      expect(await found('公開', '見つからない')).toEqual([]);
     });
 
     it('同時に入れ替えても、どれか 1 回分のページだけが残る', async () => {

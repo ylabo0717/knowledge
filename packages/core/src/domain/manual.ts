@@ -11,9 +11,11 @@ export interface ManualEntry {
   title: string;
 }
 
-/** 変換を終えた 1 ページ。html は題の行を含まない */
+/** 変換を終えた 1 ページ。html も markdown も題の行を含まない */
 export interface ManualPage extends ManualEntry {
   locale: Locale;
+  /** 言葉で探すときと、AI が読むときの本文。画面の写真は除く（写真の中の番号は、本文の番号の付いた手順が説明している） */
+  markdown: string;
   html: string;
 }
 
