@@ -10,6 +10,7 @@ import { WEBHOOK_RETRY_LAST_MINUTES, WEBHOOK_RETRY_MINUTES } from '@knowledge/co
 import { type OpenAPI, OpenAPIGenerator } from '@orpc/openapi';
 import { traverseContractProcedures } from '@orpc/server';
 import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
+import { UPLOAD_URL_PATH } from './attachments.js';
 import { SESSION_COOKIE } from './authenticate.js';
 import { PROBLEM_CONTENT_TYPE, problemJsonSchema } from './problem.js';
 
@@ -75,7 +76,10 @@ const problem = (status: number): OpenAPI.ResponseObject => ({
 });
 
 /** 生成器が契約の型からは分からず、実際の API と違えて書くところを直す */
-function matchActualApi({ security, parameters = [], requestBody, responses }: GeneratedOperation) {
+function matchActualApi(
+  path: string,
+  { security, parameters = [], requestBody, responses }: GeneratedOperation,
+) {
   for (const parameter of parameters) {
     // 省くと 400 ではなく 428 で知らせるために、契約では省略を許している
     if (parameter.name === 'if-match' && responses['428']) parameter.required = true;
@@ -87,8 +91,8 @@ function matchActualApi({ security, parameters = [], requestBody, responses }: G
   // 入力の検証と本文の上限は、どの操作でも共通の処理が断るので、契約のエラーには並ばない
   if (parameters.length > 0 || requestBody) responses['400'] ??= problem(400);
   if (requestBody) responses['413'] ??= problem(413);
-  // トークンごとの回数の上限（tooManyRequests）も、手続きに届く前に断る
-  if (security?.some((scheme) => scheme.bearerAuth)) {
+  // トークンか一時 URL ごとの回数の上限（tooManyRequests）も、手続きに届く前に断る
+  if (security?.some((scheme) => scheme.bearerAuth) || path.startsWith(`${UPLOAD_URL_PATH}/`)) {
     responses['429'] = {
       ...problem(429),
       description: tooManyRequests.message,
@@ -150,7 +154,7 @@ export async function generateOpenApi(serverUrl: string) {
     const operation = operations[path]?.[method.toLowerCase()];
     if (auth.kind === 'webServer' || operation === undefined) return;
     operation.security = securityOf(auth);
-    matchActualApi(operation);
+    matchActualApi(path, operation);
   });
   return doc;
 }

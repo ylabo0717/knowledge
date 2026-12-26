@@ -431,9 +431,12 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     );
   });
 
-  it('トークンで呼べる操作には、回数の上限の 429 と Retry-After を載せる', () => {
-    const { responses } = endpointOf('GET /notes/{id}').operation;
-    expect(Object.keys(responses['429']?.headers ?? {})).toEqual(['Retry-After']);
+  it('トークンか一時 URL で呼べる操作には、回数の上限の 429 と Retry-After を載せる', () => {
+    // 一時 URL へのアップロードは、トークンの代わりに URL ごとに数える
+    for (const name of ['GET /notes/{id}', 'POST /attachments/uploads/{secret}']) {
+      const { responses } = endpointOf(name).operation;
+      expect(Object.keys(responses['429']?.headers ?? {}), name).toEqual(['Retry-After']);
+    }
     expect(endpointOf('GET /me/tokens').operation.responses['429']).toBeUndefined();
   });
 
