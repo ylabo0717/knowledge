@@ -1388,3 +1388,22 @@ export const lastBackup = pgTable(
   },
   (t) => [check('last_backup_single_row', sql`${t.id} = 1`)],
 );
+
+export const manualSectionEnum = pgEnum('manual_section', ['start', 'read', 'write', 'admin']);
+
+/**
+ * アプリの「使い方」（/help）のページ。正本は Git（packages/manual）で、API が起動のたびに全部を入れ替える。
+ * position は並べる順
+ */
+export const manualPages = pgTable(
+  'manual_pages',
+  {
+    locale: localeEnum('locale').notNull(),
+    slug: text('slug').notNull(),
+    section: manualSectionEnum('section').notNull(),
+    position: smallint('position').notNull(),
+    title: text('title').notNull(),
+    html: text('html').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.locale, t.slug] })],
+);

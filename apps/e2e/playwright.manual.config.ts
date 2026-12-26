@@ -1,0 +1,24 @@
+import { defineConfig } from '@playwright/test';
+import base from './playwright.config.ts';
+
+/**
+ * 「使い方」（packages/manual）の画像を撮り直す。確かめるテストではないので、CI では走らせない。
+ * ほかのノートが写り込まないよう、空のデータで起動した画面に向ける（手順は verify-knowledge スキルの features/help.md）。サーバーは起動しない
+ */
+export default defineConfig({
+  ...base,
+  testDir: 'manual',
+  testMatch: '*.shots.ts',
+  webServer: [],
+  // 前のページのノートを片付けてから、次を撮る
+  workers: 1,
+  fullyParallel: false,
+  use: {
+    ...base.use,
+    // 本文の幅（768px）でほぼ等倍に見える幅にして、画像の中の文字を読める大きさに保つ
+    viewport: { width: 900, height: 760 },
+    // packages/manual/src/index.ts は、倍の細かさで撮ってあるものとして大きさを決める
+    deviceScaleFactor: 2,
+    actionTimeout: 5_000,
+  },
+});

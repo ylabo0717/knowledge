@@ -16,6 +16,7 @@ import {
   PostgresLikeRepository,
   PostgresLoginAttemptRepository,
   PostgresLoginCodeRepository,
+  PostgresManualRepository,
   PostgresNoteRepository,
   PostgresNoteViewRepository,
   PostgresNotificationRepository,
@@ -87,6 +88,7 @@ const compose = (db: Db) => ({
   likes: new PostgresLikeRepository(db),
   bookmarks: new PostgresBookmarkRepository(db),
   books: new PostgresBookRepository(db),
+  manual: new PostgresManualRepository(db),
   follows: new PostgresFollowRepository(db),
   comments: new PostgresCommentRepository(db),
   notifications: new PostgresNotificationRepository(db),
@@ -506,6 +508,10 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     await call(alice.headers, `PATCH /admin/users/${bob.id}`, { role });
   }
 
+  await deps.manual.replaceAll([
+    { locale: 'ja', slug: 'getting-started', section: 'start', title: 'はじめに', html: '' },
+  ]);
+
   const books = [];
   for (const title of ['検索の本', '検索の本 2', '消す本']) {
     books.push(await call(alice.headers, 'POST /books', { title, noteIds: [mine.id, theirs.id] }));
@@ -658,6 +664,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'PATCH /books/{id}': { id: books[1]?.id, 'if-match': '"1"', noteIds: undefined },
     'DELETE /books/{id}': { id: books[2]?.id },
     'GET /books': { author: 'alice' },
+    'GET /manual/{slug}': { slug: 'getting-started' },
     'PATCH /comments/{id}': { id: comment.id },
     'DELETE /comments/{id}': { id: comment.id },
     'PUT /comments/{id}/like': { id: comment.id },

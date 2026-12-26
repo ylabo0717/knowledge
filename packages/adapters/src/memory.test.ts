@@ -18,6 +18,8 @@ import { describeLoginAttemptRepository } from './login-attempts/contract.js';
 import { MemoryLoginAttemptRepository } from './login-attempts/memory.js';
 import { describeLoginCodeRepository } from './login-codes/contract.js';
 import { MemoryLoginCodeRepository } from './login-codes/memory.js';
+import { describeManualRepository } from './manual/contract.js';
+import { MemoryManualRepository } from './manual/memory.js';
 import { describeNoteRepository } from './notes/contract.js';
 import { MemoryNoteRepository } from './notes/memory.js';
 import { describeNotificationRepository } from './notifications/contract.js';
@@ -67,6 +69,8 @@ describeUserRepository('memory', async () => {
     insertUser: async (user) => repository.insert(user),
   };
 });
+
+describeManualRepository('memory', async () => new MemoryManualRepository());
 
 describeSettingGroupRepository('memory', async () => {
   const users = new MemoryUserRepository();

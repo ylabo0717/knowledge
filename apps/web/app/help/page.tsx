@@ -1,0 +1,41 @@
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import { getLocale, getTranslations } from 'next-intl/server';
+import { forPage, serverApi } from '../../lib/api-server';
+import { HELP_PATH, helpPath, helpSections } from '../../lib/help';
+import { headingTitle } from '../../lib/page-title';
+import { EmptyState } from '../empty-state';
+import { SkeletonWhenSlow } from '../skeleton-when-slow';
+
+export const generateMetadata = headingTitle('Help');
+
+/** 「使い方」の一覧。やりたいことから探せるように、分類ごとに題を並べる。管理者のページは管理者にだけ届く */
+export default function HelpPage() {
+  const t = useTranslations('Help');
+  return (
+    <main>
+      <h1>{t('title')}</h1>
+      <SkeletonWhenSlow kind="list" content={HelpIndex()} />
+    </main>
+  );
+}
+
+async function HelpIndex() {
+  const [t, locale, api] = await Promise.all([getTranslations('Help'), getLocale(), serverApi()]);
+  const { pages } = await forPage(HELP_PATH, api.manual.list({ locale }));
+  if (pages.length === 0) return <EmptyState>{t('none')}</EmptyState>;
+  return helpSections(pages).map(([section, entries]) => (
+    <section key={section} aria-labelledby={`help-${section}`}>
+      <h2 id={`help-${section}`}>{t(`section.${section}`)}</h2>
+      <ul className="m-0 grid list-none gap-2 p-0">
+        {entries.map(({ slug, title }) => (
+          <li key={slug}>
+            <Link href={helpPath(slug)} className="text-lead wrap-anywhere">
+              {title}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ));
+}

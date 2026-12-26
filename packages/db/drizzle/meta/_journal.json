@@ -736,6 +736,13 @@
       "when": 1798260565719,
       "tag": "0104_last_backup",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1798262739030,
+      "tag": "0105_manual_pages",
+      "breakpoints": true
     }
   ]
 }

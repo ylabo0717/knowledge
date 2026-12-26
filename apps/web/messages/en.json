@@ -17,6 +17,7 @@
     "USER_ALREADY_APPROVED": "This user has already been approved. Disable the account to stop them from logging in.",
     "ATTACHMENT_NOT_FOUND": "The file doesn't exist, or you don't have permission to view it",
     "BOOK_NOT_FOUND": "The book doesn't exist, or you don't have permission to view it",
+    "MANUAL_PAGE_NOT_FOUND": "The help page doesn't exist",
     "BOOK_NOTES_UNAVAILABLE": "Some notes can't be added to the book. You can add only notes that have been published and that you can read.",
     "COMMENT_NOT_FOUND": "The comment doesn't exist, was deleted, or you don't have permission to view it",
     "INVALID_QUOTE": "This text can't be quoted. You can only quote from a published version of this note, and not in a reply.",
@@ -140,6 +141,7 @@
     "connectAi": "Connect AI (MCP)",
     "settings": "Settings",
     "admin": "Admin",
+    "help": "Help",
     "logOut": "Log out",
     "logOutUnsaved": "You weren't logged out because you have unsaved changes or attachments",
     "logOutFailed": "Couldn't log out. Try again."
@@ -1617,6 +1619,17 @@
     "deleteFailed": "Couldn't permanently delete the note. Try again.",
     "gone": "This note is no longer in the trash (it was restored or permanently deleted). Reload the page."
   },
+  "Help": {
+    "title": "Help",
+    "all": "All help pages",
+    "none": "The help pages aren't available. Contact your administrator.",
+    "section": {
+      "start": "Get started",
+      "read": "Read",
+      "write": "Write",
+      "admin": "Manage"
+    }
+  },
   "UsageRecords": {
     "title": "About usage records",
     "lead": "To make this service easier to use, we record the following:",
@@ -2733,6 +2746,7 @@
       "FORBIDDEN": "No permission",
       "NOT_FOUND": "Note not found",
       "BOOK_NOT_FOUND": "Book not found",
+      "MANUAL_PAGE_NOT_FOUND": "Help page not found",
       "BOOK_NOTES_UNAVAILABLE": "Some notes can't be added to the book",
       "COMMENT_NOT_FOUND": "Comment not found",
       "COMMENTS_CLOSED": "Comments are turned off for the note",

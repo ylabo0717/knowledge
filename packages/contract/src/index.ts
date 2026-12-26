@@ -1287,6 +1287,14 @@ export const editorMode = z.enum(['live', 'source']);
 /** 画面とメールに表示する言語 */
 export const locale = z.enum(['ja', 'en']);
 
+/** アプリの「使い方」（/help）の一覧の 1 行 */
+export const manualEntry = z.object({
+  slug: z.string(),
+  /** 分類。画面はこの順に並べる */
+  section: z.enum(['start', 'read', 'write', 'admin']),
+  title: z.string(),
+});
+
 /** 表示名として送る値の長さの上限（空白をまとめる前の文字数） */
 export const DISPLAY_NAME_MAX_LENGTH = 50;
 
@@ -2491,6 +2499,7 @@ const errors = {
       'アップロード用の URL が正しくないか、有効期限が切れています。新しい URL を発行してください。',
   },
   BOOK_NOT_FOUND: { status: 404, message: '本が見つからないか、閲覧する権限がありません' },
+  MANUAL_PAGE_NOT_FOUND: { status: 404, message: '使い方のページが見つかりません' },
   BOOK_NOTES_UNAVAILABLE: {
     status: 422,
     message:
@@ -4574,6 +4583,37 @@ export const contract = {
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
       .input(z.union([z.strictObject({ noteId: z.guid() }), shownNotifications]))
       .output(unseenNotifications),
+  },
+
+  manual: {
+    list: reader
+      .route({
+        method: 'GET',
+        path: '/manual',
+        summary: '使い方のページの一覧',
+        description:
+          'このサービスの使い方のページを、読む順に返す。section は分類で、start（はじめに）・read（読む）・write（書く）・admin（管理する）のどれか。admin のページは、画面にログインした管理者にだけ返す。本文は GET /manual/{slug} で読む',
+        tags: ['manual'],
+      })
+      .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+      .input(z.object({ locale }))
+      .output(z.object({ pages: z.array(manualEntry) })),
+
+    get: reader
+      .route({
+        method: 'GET',
+        path: '/manual/{slug}',
+        summary: '使い方のページの取得',
+        description: '本文は html で返す。題は html に含まない',
+        tags: ['manual'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        MANUAL_PAGE_NOT_FOUND: errors.MANUAL_PAGE_NOT_FOUND,
+      })
+      .input(z.object({ slug: z.string(), locale }))
+      .output(manualEntry.extend({ html: z.string() })),
   },
 
   announcement: sessionOnly

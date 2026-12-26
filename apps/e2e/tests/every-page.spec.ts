@@ -39,6 +39,8 @@ const PAGES: Record<string, (places: Places) => string | string[]> = {
   '/books/[id]': ({ book }) => `/books/${book}`,
   '/books/[id]/edit': ({ book }) => `/books/${book}/edit`,
   '/books/new': () => '/books/new',
+  '/help': () => '/help',
+  '/help/[slug]': () => '/help/getting-started',
   '/login': () => '/login',
   '/login/link': () => '/login/link',
   '/me': () => '/me',

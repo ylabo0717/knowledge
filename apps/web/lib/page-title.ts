@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import type { Messages } from 'next-intl';
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { serverApi } from './api-server';
 import { getNoteWords } from './get-note-words';
 import { pageFailure } from './page-failure';
@@ -102,4 +102,10 @@ export async function historyTitle(id: string): Promise<string> {
   const { displayTitle } = await getNoteWords();
   const title = displayTitle(historyNoteTitle(draft, revisions));
   return (await getTranslations('PageTitles'))('revisions', { title });
+}
+
+/** 「使い方」のページの題 */
+export async function helpTitle(slug: string): Promise<string> {
+  const locale = await getLocale();
+  return (await (await serverApi()).manual.get({ slug, locale })).title;
 }

@@ -21,6 +21,7 @@ import {
   PostgresLikeRepository,
   PostgresLoginAttemptRepository,
   PostgresLoginCodeRepository,
+  PostgresManualRepository,
   PostgresNoteRepository,
   PostgresNoteViewRepository,
   PostgresNotificationRepository,
@@ -52,11 +53,13 @@ import {
   configuredMailer,
   loginSettings,
   parseAddressList,
+  replaceManual,
   usesSso,
 } from '@knowledge/core';
 import { createDb, schema } from '@knowledge/db';
 import { getLogger, setupLogger } from '@knowledge/logger';
 import { logUncaught } from '@knowledge/logger/uncaught';
+import { readManual } from '@knowledge/manual';
 import { setupMetrics } from '@knowledge/metrics';
 import { createApp } from './app.js';
 import type { AppDeps } from './context.js';
@@ -124,6 +127,7 @@ const deps: AppDeps = {
   likes: new PostgresLikeRepository(db),
   bookmarks: new PostgresBookmarkRepository(db),
   books: new PostgresBookRepository(db),
+  manual: new PostgresManualRepository(db),
   follows: new PostgresFollowRepository(db),
   comments: new PostgresCommentRepository(db),
   notifications: new PostgresNotificationRepository(db),
@@ -162,6 +166,14 @@ if (!canLogin) {
   throw new Error(
     'だれもログインできません。最初の管理者のメールアドレスを ADMIN_EMAILS に書いてください',
   );
+}
+
+// 「使い方」のページを、このイメージに入っているものに入れ替える。マイグレーションではなくここで行うので、開発の環境でも、前の版に戻したときも、
+// 動いている画面と同じ版の説明になる。使い方が古いままでも、ほかの機能は使えるので、失敗しても止めない
+try {
+  await replaceManual(deps, readManual());
+} catch (error) {
+  logger.error('使い方のページを入れ替えられなかった。API を起動し直すと、もう一度試す', { error });
 }
 
 const port = Number(process.env.API_PORT ?? 8787);

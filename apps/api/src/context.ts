@@ -18,6 +18,7 @@ import {
   type LoginSettings,
   type Mailer,
   type MailSettingsDeps,
+  type ManualRepository,
   type NoteDeps,
   type NoteViewRepository,
   type NotificationRepository,
@@ -69,6 +70,8 @@ export interface AppDeps extends NoteDeps {
   bookmarks: BookmarkRepository;
   /** 本。ノートを読む順に並べたもの */
   books: BookRepository;
+  /** アプリの「使い方」のページ。API が起動のときに入れ替える */
+  manual: ManualRepository;
   /** フォロー。本人の一覧のためだけに読み書きする */
   follows: FollowRepository;
   comments: CommentRepository;

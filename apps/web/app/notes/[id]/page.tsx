@@ -440,6 +440,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           )}
           {sideToc && <NoteToc items={toc} book={book} />}
           <ReadingBody
+            headingLinks
             html={addConnectionButtons(
               markUnavailableImages(html, unavailable, words.cards, words.locale),
               note.revision === current.revision ? found : null,

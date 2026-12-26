@@ -1,0 +1,58 @@
+# Read and write your first note
+
+knowledge is a place to write down what you know in notes and read what others have written.
+Follow this page in order to read your first note and write your first note.
+
+## Find your way around
+
+The home page opens when you log in. Select the logo in the upper left to return to it at any time.
+
+![The home page, with numbers on the list of notes, search, the menu, and Write](/manual/en/getting-started-home.png)
+
+1. These are notes that others have published, with the most recently updated first.
+2. Use **Search** to find notes by words, tags, or people's names.
+3. Select your icon to open the menu. Your notes and settings are here.
+4. Select **Write** to start a new note.
+
+## Read a note
+
+On the home page, select the title of a note that interests you.
+
+![A note, with numbers on Like and Bookmark in the lower left](/manual/en/getting-started-read.png)
+
+1. If the note helped you, select **Like** to let the author know.
+2. To come back to the note later, select **Bookmark**. Only you can see your bookmarks.
+
+On a wide screen, these two buttons are to the left of the text.
+
+## Write a note
+
+For practice, create a private note. Only you and admins can read a private note.
+
+Select **Write** in the upper right, and write your note.
+
+![The editor, with numbers on the title, the text, and Publish settings](/manual/en/getting-started-write.png)
+
+1. Enter a title.
+2. Enter the text. Your work is saved automatically, and **Saved** appears.
+3. Select **Publish settings** to open the settings.
+
+![The publish settings, with numbers on Private and Save version as private](/manual/en/getting-started-publish.png)
+
+1. Select **Private (only you and admins)**.
+2. Select **Save version as private**.
+
+You've written your first note. To find it later, open the menu and select **My notes**.
+
+When you write a note for everyone, select **Public (everyone)** in the publish settings, and then select **Publish to everyone**.
+
+## If something goes wrong
+
+- If **Couldn't save** appears, check your connection and select **Retry**. Your text is still on the screen.
+- If you can't select **Publish settings**, enter a title or some text first.
+
+## Get help
+
+Open the menu and select **Help** to read these pages at any time.
+
+![The open menu, with a number on Help](/manual/en/getting-started-menu.png)

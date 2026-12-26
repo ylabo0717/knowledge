@@ -39,6 +39,7 @@ import type { LikeState } from '../domain/like.js';
 import type { Locale } from '../domain/locale.js';
 import type { MailConnection, MailSettings } from '../domain/mail-server.js';
 import type { MailTemplates } from '../domain/mail-template.js';
+import type { ManualEntry, ManualPage } from '../domain/manual.js';
 import type {
   AuthorCount,
   AuthorType,
@@ -1181,6 +1182,17 @@ export interface RenderOptions {
    * ノートの本文と同じページに並べるコメントで、id を重ねないために使う。headings と linkContexts のアンカーには付けない
    */
   idPrefix?: string;
+}
+
+/* ---------- 使い方 ---------- */
+
+/** アプリの「使い方」（/help）のページ。正本は Git のファイルで、ここには変換した結果だけを持つ */
+export interface ManualRepository {
+  /** すべてのページを pages に入れ替える。並べる順も pages の順にする。同時に呼ばれたら、あとから呼ばれたほうのページだけが残る */
+  replaceAll(pages: ManualPage[]): Promise<void>;
+  /** その言語のページを、並べる順に返す */
+  list(locale: Locale): Promise<ManualEntry[]>;
+  find(locale: Locale, slug: string): Promise<ManualPage | null>;
 }
 
 /* ---------- 検索 ---------- */
