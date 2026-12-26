@@ -49,9 +49,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main" \
-            --jq '.workflow_runs[0].conclusion // "none"')
+            --jq '.workflow_runs[0] | .conclusion // .status // "まだない"')
           if [ "$conclusion" != success ]; then
-            echo "::error::このコミットの main の CI が成功していない（$conclusion）ので、リリースしない"
+            echo "::error::このコミットの main の CI が成功していない（$conclusion）ので、リリースしない。走っている途中なら、終わってから走らせ直す"
             exit 1
           fi
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
@@ -66,13 +66,12 @@ jobs:
       - name: 候補のイメージのビルドと push
         run: |
           version="${VERSION_TAG#v}"
-          mkdir images
           VERSION="$version" TAG="$version-candidate" docker buildx bake -f deploy/docker-bake.hcl --push \
-            --provenance mode=max --metadata-file images/images.json
+            --provenance mode=max --metadata-file "$RUNNER_TEMP/images.json"
       - name: 配布物の作成
         run: |
           mkdir release
-          node scripts/release-bundle.mjs "${VERSION_TAG#v}" images/images.json release
+          node scripts/release-bundle.mjs "${VERSION_TAG#v}" "$RUNNER_TEMP/images.json" release
           mv sbom.cdx.json release/
       - name: 配布物だけで起動することの確認
         run: scripts/release-smoke.sh release/knowledge-*.tar.gz
@@ -80,11 +79,6 @@ jobs:
         with:
           name: release
           path: release
-          retention-days: 7
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: images
-          path: images
           retention-days: 7
 
   # 外の検査の道具を動かすので、書き込みの権限を渡さない
@@ -140,7 +134,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run download "$GITHUB_RUN_ID" --name release --dir release
-          gh run download "$GITHUB_RUN_ID" --name images --dir images
           gh run download "$GITHUB_RUN_ID" --name scan --dir scan
           tar -czf "release/image-scan-${GITHUB_REF_NAME#v}.tar.gz" scan
       # 配布物の compose.yaml がイメージをダイジェストで指すので、配布物の来歴を確かめれば、イメージも同じものだと分かる
@@ -152,7 +145,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
-          scripts/release-promote.sh "${GITHUB_REF_NAME#v}" images/images.json
+          scripts/release-promote.sh release/knowledge-*.tar.gz
       - name: GitHub Releases に載せる
         env:
           GH_TOKEN: ${{ github.token }}

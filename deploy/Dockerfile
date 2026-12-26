@@ -28,9 +28,11 @@ RUN mkdir /licenses && cp LICENSE NOTICE /licenses/ \
 RUN pnpm --filter @knowledge/api deploy --legacy --prod --ignore-scripts /out/api \
   && pnpm --filter @knowledge/worker deploy --legacy --prod --ignore-scripts /out/worker
 
-# 動かすときのもと。npm はビルドにしか使わず、中のパッケージ（tar など）に脆弱性がよく見つかるので消す
+# 動かすときのもと。npm はビルドにしか使わず、中のパッケージ（tar など）に脆弱性がよく見つかるので消す。
+# もとのイメージが作られたあとに出た、OS のパッケージのセキュリティ修正も入れる
 FROM base AS runtime
-RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+  && apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 
 FROM runtime AS api
 WORKDIR /app

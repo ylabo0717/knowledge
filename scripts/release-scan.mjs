@@ -58,11 +58,11 @@ if (import.meta.main) {
   const composeFiles = execFileSync('tar', ['-xOzf', bundle, '--wildcards', '*/compose.yaml'], {
     encoding: 'utf8',
   });
-  const trivy = (...args) =>
+  const trivy = (args, options = []) =>
     execFileSync(
       'docker',
       [
-        ...['run', '--rm', '-e', 'TRIVY_USERNAME', '-e', 'TRIVY_PASSWORD'],
+        ...['run', '--rm', ...options],
         ...['-v', 'knowledge-trivy:/root/.cache', '-v', `${resolve(out)}:/out`],
         ...[TRIVY, ...args, '--quiet'],
       ],
@@ -71,19 +71,21 @@ if (import.meta.main) {
   const results = imagesOf(composeFiles).map((image) => {
     const [, name] = image.match(/([^/:]+):[^/]+$/) ?? [];
     const report = `${name}.trivy.json`;
+    const scan = ['image', '--image-src', 'remote', '--scanners', 'vuln', '--list-all-pkgs'];
     trivy(
-      ...['image', '--image-src', 'remote', '--scanners', 'vuln', '--list-all-pkgs'],
-      ...['--timeout', '10m', '--format', 'json', '--output', `/out/${report}`, image],
+      [...scan, '--timeout', '10m', '--format', 'json', '--output', `/out/${report}`, image],
+      // GitHub のトークンを、ほかのレジストリーに送らない
+      isOwn(image) ? ['-e', 'TRIVY_USERNAME', '-e', 'TRIVY_PASSWORD'] : [],
     );
     if (isOwn(image)) {
-      trivy(
+      trivy([
         'convert',
         '--format',
         'cyclonedx',
         '--output',
         `/out/${name}.cdx.json`,
         `/out/${report}`,
-      );
+      ]);
     }
     return { image, found: fixable(JSON.parse(readFileSync(join(out, report), 'utf8'))) };
   });
