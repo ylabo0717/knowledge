@@ -76,15 +76,22 @@ describe('スクリプトを止めた HTML', () => {
   });
 
   it.each([
-    ['外部', '<a id="x" href="https://example.com/">x</a>', '_blank'],
-    ['画像の地図', '<map><area target="_self" href="//example.com"></map>', '_blank'],
-    ['SVG', '<svg><a xlink:href="//example.com"><text>x</text></a></svg>', '_blank'],
-    ['節に見せかけた外部', '<a href="//example.com" href="#end">x</a>', '_blank'],
-    ['属性の値に書いた節', `<a title=' href="#end' href="//example.com">x</a>`, '_blank'],
-    ['ページの中の節', '<a class="toc" href="#end">x</a>', null],
-  ])('リンクは、ページの中の節へのものだけ押せる: %s', async (_, tag, target) => {
-    const document = await opened(Buffer.from(`<!doctype html>${tag}`));
-    expect(document.querySelector('a, area').getAttribute('target')).toBe(target);
+    ['外部', '<a id="x" href="https://example.com/">x</a>'],
+    ['画像の地図', '<map><area target="_self" href="//example.com"></map>'],
+    ['SVG', '<svg><a xlink:href="//example.com"><text>x</text></a></svg>'],
+    ['節に見せかけた外部', '<a href="//example.com" href="#end">x</a>'],
+    ['属性の値に書いた節', `<a title=' href="#end' href="//example.com">x</a>`],
+    ['ほかの読み替えで引用符を閉じる', '<a title="<set href=//example.com " href="#end">x</a>'],
+    ['HTML では空白でない 0xA0', '<a \xa0href="#end" href="//example.com">x</a>'],
+  ])('リンクの行き先を消す: %s', async (_, tag) => {
+    const html = Buffer.from(`<!doctype html>${tag}`, 'latin1');
+    const link = (await opened(html, 'windows-1252')).querySelector('a, area');
+    expect([link.getAttribute('href'), link.getAttribute('target')]).toEqual(['#', '_blank']);
+  });
+
+  it('ページの中の節へのリンクは残す', async () => {
+    const document = await opened(Buffer.from('<!doctype html><a class="toc" href="#end">x</a>'));
+    expect(document.querySelector('a').outerHTML).toBe('<a class="toc" href="#end">x</a>');
   });
 
   it('SVG の動きでリンク先を替えさせない', async () => {
