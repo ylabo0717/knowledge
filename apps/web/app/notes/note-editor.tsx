@@ -161,6 +161,7 @@ async function send(
             readers: handlesOf(audience.readers),
           },
           confirmSecrets: request.confirmSecrets,
+          clearOutdated: request.clearOutdated,
         },
       },
       options,

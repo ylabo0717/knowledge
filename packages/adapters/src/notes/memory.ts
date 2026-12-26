@@ -26,6 +26,7 @@ import {
   type LinkPreview,
   matchesSearch,
   type NewRevision,
+  NOT_OUTDATED,
   type Note,
   type NoteAccessDecision,
   type NoteChange,
@@ -224,8 +225,7 @@ export class MemoryNoteRepository implements NoteRepository {
       lastFeedAt: null,
       pinned: false,
       acceptsComments: true,
-      status: 'normal',
-      successorId: null,
+      ...NOT_OUTDATED,
       trash: null,
       idempotency: c.idempotency,
       createdAt: c.at,
@@ -901,6 +901,7 @@ export class MemoryNoteRepository implements NoteRepository {
     this.rows.set(id, {
       ...row,
       ...p.access,
+      ...(p.clearOutdated && NOT_OUTDATED),
       session: null,
       revisions: [...created.slice(0, -1), revision],
       published: {

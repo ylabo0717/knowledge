@@ -159,7 +159,7 @@ export type SaveRequest =
   | { kind: 'update'; id: string; version: number; draft: Draft }
   /**
    * audience は、公開と同時に変える公開範囲と読める人（変えるときだけ）。confirmSecrets は、秘密情報らしいものを
-   * 本人が確かめたときだけ付ける
+   * 本人が確かめたときだけ付ける。clearOutdated は、公開と同時に「情報が古い」の知らせをやめるときだけ付ける
    */
   | {
       kind: 'publish';
@@ -168,6 +168,7 @@ export type SaveRequest =
       target: PublishTarget;
       audience?: Audience;
       confirmSecrets?: true;
+      clearOutdated?: true;
     }
   /** 公開の結果を受け取れなかったので、公開中の版を読んで（GET /notes/{id}）公開できていたかを確かめる */
   | { kind: 'check'; id: string }
@@ -192,7 +193,13 @@ export type AutosaveStatus =
    * 公開を送っている。flush は saving と同じ。target は送った公開先（応答の版と比べて、新しい版を公開したかを決める）、
    * audience は公開と同時に反映する公開範囲と読める人
    */
-  | { kind: 'publishing'; flush: boolean; target: PublishTarget; audience: Audience }
+  | {
+      kind: 'publishing';
+      flush: boolean;
+      target: PublishTarget;
+      audience: Audience;
+      clearOutdated: boolean;
+    }
   /**
    * ほかの画面で更新されていた。上書きか読み込みを選ぶまで自動保存を止める。fork は手元の内容を別の下書きに残す操作
    */
@@ -212,7 +219,13 @@ export type AutosaveStatus =
  */
 export type PublishTrouble =
   | { kind: 'failed'; message: string }
-  | { kind: 'unknown'; checking: boolean; sent: Draft; audience: Audience }
+  | {
+      kind: 'unknown';
+      checking: boolean;
+      sent: Draft;
+      audience: Audience;
+      clearOutdated: boolean;
+    }
   | { kind: 'notPublished' };
 
 /**
@@ -222,6 +235,8 @@ export type PublishTrouble =
 export interface Publication {
   visibility: PublishTarget['visibility'];
   revision: number;
+  /** 持ち主が「情報が古い」としている */
+  outdated: boolean;
   content: Draft;
 }
 
@@ -244,7 +259,7 @@ export interface AutosaveState {
    * 公開の確認の確定が押され、確かめた題・タグ・本文（draft）の保存が済むのを待っている。
    * confirmSecrets は、見つけた秘密情報を確かめたうえで押した（確かめたのは draft と同じ、保存した本文）
    */
-  publishWanted: (Confirmation & { confirmSecrets: boolean }) | null;
+  publishWanted: (Confirmation & { confirmSecrets: boolean; clearOutdated: boolean }) | null;
   /** 秘密情報らしいもの（か、調べきれなかったこと）で公開を止められた。本人が確かめるか書き換えるまで出す */
   secretsFound: SecretScan | null;
   publishTrouble: PublishTrouble | null;
@@ -285,7 +300,7 @@ export type AutosaveEvent =
   /**
    * 公開の確認の確定。confirmed は本人が確かめた内容。confirmSecrets は、確認に出した秘密情報の警告を確かめたうえで押した
    */
-  | { type: 'publish'; confirmed: Confirmation; confirmSecrets?: boolean }
+  | { type: 'publish'; confirmed: Confirmation; confirmSecrets?: boolean; clearOutdated?: boolean }
   | { type: 'published'; note: NoteRef }
   /** 秘密情報らしいもので公開を止められた（422 SECRETS_FOUND） */
   | { type: 'secretsFound'; secrets: SecretScan }
@@ -513,7 +528,13 @@ function startSave(state: AutosaveState, flush = false): Step {
     return {
       state: {
         ...state,
-        status: { kind: 'publishing', flush, target, audience },
+        status: {
+          kind: 'publishing',
+          flush,
+          target,
+          audience,
+          clearOutdated: publishWanted.clearOutdated,
+        },
         publishWanted: null,
       },
       save: {
@@ -523,6 +544,7 @@ function startSave(state: AutosaveState, flush = false): Step {
         target,
         ...(sameAudience(audience, target) ? {} : { audience }),
         ...(publishWanted.confirmSecrets ? { confirmSecrets: true } : {}),
+        ...(publishWanted.clearOutdated ? { clearOutdated: true } : {}),
       },
     };
   }
@@ -675,6 +697,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         publishWanted: {
           ...confirmed,
           confirmSecrets: event.confirmSecrets === true && secretsToConfirm(pressed) !== null,
+          clearOutdated: event.clearOutdated === true,
         },
         secretsFound: null,
         publishTrouble: null,
@@ -744,7 +767,13 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       // 押したときの内容は保存してあり、公開だけがうまくいかなかった。公開は自動では送り直さない。
       // 結果が分からなければ公開中の版を読んで確かめる（ページを離れるなら、確かめるより先に残りの入力を保存する）
       const publishTrouble: PublishTrouble = event.unknown
-        ? { kind: 'unknown', checking: !status.flush, sent: state.saved, audience: status.audience }
+        ? {
+            kind: 'unknown',
+            checking: !status.flush,
+            sent: state.saved,
+            audience: status.audience,
+            clearOutdated: status.clearOutdated,
+          }
         : { kind: 'failed', message: event.message };
       const next = { ...state, status: IDLE, publishTrouble };
       if (status.flush) return startSave(next);
@@ -777,11 +806,13 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       };
       const { audience } = publishTrouble;
       // 公開中の版が、押したときの内容を選んだ公開範囲で公開したものなら、送った公開は届いていた（公開できたときと同じにする）。
+      // やめるとした「情報が古い」の知らせが残っていれば、送った公開ではない。
       // 確かめるまでに書き足して保存していれば、書き足した分は公開していない変更として残す
       if (
         published !== null &&
         now?.visibility === audience.visibility &&
-        sameContent(published.content, publishTrouble.sent)
+        sameContent(published.content, publishTrouble.sent) &&
+        !(publishTrouble.clearOutdated && published.outdated)
       ) {
         const arrived = { ...applyAudience(target, audience), ...now };
         return stay({
@@ -797,7 +828,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
           lastPublish: publishResultOf(published.revision, target),
         });
       }
-      // 公開されていないか、ほかの画面が公開先を変えていた（別の範囲か別の内容で公開した）。後者は確定の食い違いと同じく、
+      // 公開されていないか、ほかの画面が公開先を変えていた（別の範囲か別の内容で公開したか、知らせを残して公開した）。後者は確定の食い違いと同じく、
       // いまの公開先を確かめ直させる
       return stay({
         ...state,

@@ -190,6 +190,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         feedWorthy: false,
         share: null,
         access: null,
+        clearOutdated: false,
         at: publishedAt,
         lastFeedAt: null,
         events: [
@@ -1260,6 +1261,22 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect((await f.repository.listChanges(then, 10)).map(({ kind }) => kind)).toEqual([
           'publish',
         ]);
+      });
+
+      it('公開と一緒に「この情報は古い」の印を外し、選んだ新しいノートも忘れる。外さなければどちらも残る', async () => {
+        const f = await create();
+        const c = await published(f);
+        const marked = { status: 'outdated', successorId: crypto.randomUUID() } as const;
+        await f.repository.setStatus(c.id, f.owner.id, marked, at);
+        const republish = async (number: number, clearOutdated: boolean) => {
+          await f.repository.update(c.id, () =>
+            write(f, { body: `続き ${number}`, history: autosaveBy(f.owner.id, later) }),
+          );
+          await publish(f, c.id, publication(f, c.id, { number, clearOutdated }));
+          return f.repository.findById(c.id);
+        };
+        expect(await republish(2, false)).toMatchObject(marked);
+        expect(await republish(3, true)).toMatchObject({ status: 'normal', successorId: null });
       });
 
       /** 公開ノートにする変更。over で書き換える */

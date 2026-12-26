@@ -656,7 +656,15 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
               ...{ startedAt: at, endedAt: at, charsAdded: 2, charsRemoved: 0, trigger: 'publish' },
             },
             ...{ renderedHtml: '', excerpt: '', links: [], mentions: [], headings: [] },
-            ...{ feedWorthy: false, lastFeedAt: null, share, access: null, at, events: [] },
+            ...{
+              feedWorthy: false,
+              lastFeedAt: null,
+              share,
+              access: null,
+              clearOutdated: false,
+              at,
+              events: [],
+            },
           },
         }));
       const change = (

@@ -477,6 +477,7 @@ describe('確定のあとの成り行き（publishOutcome）', () => {
       published: {
         visibility: 'public',
         revision: 1,
+        outdated: false,
         content: { title: '手順書', tags: [], emoji: null, aiGenerated: false, markdown: '本文' },
       },
     });

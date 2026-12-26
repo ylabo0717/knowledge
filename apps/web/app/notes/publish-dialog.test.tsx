@@ -95,11 +95,13 @@ it('改行をそろえる前に公開した版（CRLF）も、確定で送った
     ...published,
     visibility: 'internal',
     revision: 2,
+    status: 'outdated',
     markdown: '甲\r\n乙',
   });
   expect(await readPublication('n-1')).toEqual({
     visibility: 'internal',
     revision: 2,
+    outdated: true,
     content: { ...published, markdown: '甲\n乙' },
   });
 });
@@ -187,6 +189,7 @@ it('確定すると、選んだ公開範囲と読める人を、確かめたい�
       audience: { visibility: 'private', readers: [] },
     },
     confirmSecrets: false,
+    clearOutdated: false,
   });
 });
 
@@ -248,6 +251,7 @@ it('非公開のノートを確定できたか分からないとき、公開し�
     target: { ...state.target, visibility: 'public' },
     publishTrouble: {
       kind: 'unknown',
+      clearOutdated: false,
       checking: false,
       sent: state.draft,
       audience: { visibility: 'private', readers: [] },
@@ -276,6 +280,54 @@ it('非公開で確定したノートの変更を確認するとき、比べる�
   const same = await check('直した本文');
   expect(same).toContain('確定済みのバージョンと同じです');
   expect(same).not.toMatch(/公開中|読者/);
+});
+
+/** 「情報が古い」としたノートを書き直し、確認を開く。渡したイベントを返す */
+async function reviewOutdated({ markdown = '直した本文', coEditing = false } = {}) {
+  get.mockResolvedValue({
+    ...{ title: '題', tags: [], emoji: null, aiGenerated: false, markdown: '本文' },
+    ...{ visibility: 'public', revision: 1, status: 'outdated' },
+  });
+  const { target, ...state } = unpublished({ markdown });
+  const events: AutosaveEvent[] = [];
+  await show(
+    { ...state, target: { ...target, visibility: 'public', publishedRevision: 1 } },
+    (event) => events.push(event),
+    coEditing,
+  );
+  await press('変更を確認');
+  return events;
+}
+const keepBox = () => document.querySelector<HTMLElement>('[role=dialog] [role=checkbox]');
+
+it('「情報が古い」としたノートを公開し直すとき、知らせは残すで始まり、持ち主がチェックを外したときだけ消す', async () => {
+  const events = await reviewOutdated();
+  expect(keepBox()?.closest('label')?.textContent).toBe('「情報が古い」の知らせを残す');
+  expect(keepBox()?.getAttribute('aria-checked')).toBe('true');
+  await press('全員に公開');
+  expect(events.at(-1)).toMatchObject({ type: 'publish', clearOutdated: false });
+
+  await press('キャンセル');
+  await press('変更を確認');
+  await act(async () => keepBox()?.click());
+  await press('キャンセル');
+  await press('変更を確認');
+  // 確定しなかった選択は残さない
+  expect(keepBox()?.getAttribute('aria-checked')).toBe('true');
+  await act(async () => keepBox()?.click());
+  await press('全員に公開');
+  expect(events.at(-1)).toMatchObject({ type: 'publish', clearOutdated: true });
+});
+
+it('共同編集者には、知らせが残ることだけを出す。公開中の版と同じで公開できないときは、何も聞かない', async () => {
+  await reviewOutdated({ coEditing: true });
+  expect(keepBox()).toBeNull();
+  expect(dialog()?.textContent).toContain(
+    '公開しても、知らせは残ります。消せるのは持ち主だけです。',
+  );
+  await press('キャンセル');
+  await reviewOutdated({ markdown: '本文' });
+  expect(dialog()?.textContent).not.toContain('情報が古い');
 });
 
 it('確定を続けて押しても結果が読めるよう、結果に替わった直後は、同じ位置に出たものに覆いを重ね、外を押しても閉じない', async () => {
