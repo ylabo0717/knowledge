@@ -135,8 +135,8 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
       # ロックしたプルリクエスト（lock-pull-request.yml）には、このジョブのトークンではレビューを書けない（422 lock prevents review）。
-      # 書くものがあるときに、書く間だけ外す。間に部外者のコメントが付いても、Claude には読ませない
-      - if: ${{ needs.read.outputs.unchanged != 'true' && needs.read.outputs.result != '' }}
+      # 書くものがあるときに、書く間だけ外す。間に部外者のコメントが付いても、このレビューの Claude には読ませない
+      - if: ${{ needs.read.outputs.result != '' }}
         name: Unlock while writing
         run: gh api -X DELETE "repos/$REPO/issues/$PR/lock"
       # 結果が空なら（Claude が途中で止まったなど）、ここで失敗する
