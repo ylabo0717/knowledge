@@ -72,7 +72,7 @@ interface Page {
   attachmentSearch?: 'searched' | 'failed';
   semanticSearch?: 'searched' | 'skipped' | 'unavailable';
   highlights: string[];
-  identifiersOnly: boolean;
+  hasIdentifiers: boolean;
 }
 
 /**
@@ -469,7 +469,7 @@ describe('GET /search', () => {
       nextCursor: null,
       paraphrases: [],
       highlights: ['全文検索'],
-      identifiersOnly: false,
+      hasIdentifiers: false,
     });
   });
 
@@ -595,14 +595,14 @@ describe('GET /search', () => {
         nextCursor: null,
         paraphrases: [],
         highlights: [LITERAL[q]],
-        identifiersOnly: false,
+        hasIdentifiers: false,
       });
       expect(await s.searchFor({ q, match: 'literal' }, token)).toEqual({
         results: [],
         nextCursor: null,
         paraphrases: [],
         highlights: [LITERAL[q]],
-        identifiersOnly: false,
+        hasIdentifiers: false,
       });
     }
     expect(idsOf(await s.searchFor({ q: '匿名化 CSV', match: 'all' }, token))).toEqual([anonymize]);
@@ -683,7 +683,7 @@ describe('GET /search', () => {
       nextCursor: null,
       paraphrases: [],
       highlights: ['手順'],
-      identifiersOnly: false,
+      hasIdentifiers: false,
     });
 
     await s.deliver();
@@ -836,7 +836,7 @@ describe('GET /search', () => {
       nextCursor: null,
       paraphrases: [],
       highlights: ['人事'],
-      identifiersOnly: false,
+      hasIdentifiers: false,
     });
   });
 
@@ -1199,7 +1199,7 @@ describe('GET /search', () => {
           nextCursor: null,
           paraphrases: [],
           highlights: ['E-1234'],
-          identifiersOnly: true,
+          hasIdentifiers: true,
         });
       }
     });
@@ -1538,7 +1538,7 @@ describe('GET /search の言い換えの提案', () => {
       nextCursor: null,
       paraphrases: [{ from: '先頭の0が消える', to: '先頭ゼロが落ちる', q: '先頭ゼロが落ちる' }],
       highlights: ['先頭の0が消える'],
-      identifiersOnly: false,
+      hasIdentifiers: false,
     });
     const related = await s.searchFor({ q: original.paraphrases[0]?.q ?? '' }, token);
     expect(idsOf(related)).toEqual([zeroDrop]);
@@ -1589,7 +1589,7 @@ describe('GET /search の言い換えの提案', () => {
       attachmentSearch: 'searched',
       paraphrases: [{ from: '先頭の0が消える', to: '先頭ゼロが落ちる', q: '先頭ゼロが落ちる' }],
       highlights: ['先頭の0が消える'],
-      identifiersOnly: false,
+      hasIdentifiers: false,
     });
     const related = await s.searchFor({ q: '先頭ゼロが落ちる', ...conditions }, alice);
     expect(related.results).toEqual([
@@ -1757,7 +1757,7 @@ describe('GET /search の match=hybrid（おすすめ）', () => {
     expect(s.queryEmbeds()).toBe(0);
   });
 
-  it('q が識別子だけ（ERR_42）なら、埋め込みを呼ばず（semanticSearch: skipped）、識別子全体で照合して ERR_420・ERR_42A・ERRX42・XERR_42 を返さない。all と literal はいままでどおり語の途中にも一致する', async () => {
+  it('q が識別子だけ（ERR_42）なら、埋め込みを呼ばず（semanticSearch: skipped）、識別子全体で照合して ERR_420・ERR_42A・ERRX42・XERR_42 を返さない。partial と literal は語の途中にも一致する', async () => {
     const s = setup();
     const token = s.user('alice').token();
     const ids = new Map<string, string>();
@@ -1772,14 +1772,69 @@ describe('GET /search の match=hybrid（おすすめ）', () => {
     expect(page.results.map((r) => [r.id, r.foundBy])).toEqual([[ids.get('ERR_42'), 'fulltext']]);
     expect(page.semanticSearch).toBe('skipped');
     expect(s.queryEmbeds()).toBe(0);
-    for (const match of ['all', 'literal']) {
+    for (const match of ['partial', 'literal']) {
       expect(idsOf(await s.searchFor({ q: 'ERR_42', match }, token))).toEqual(
         ['XERR_42', 'ERR_42A', 'ERR_420', 'ERR_42'].map((code) => ids.get(code)),
       );
     }
   });
 
-  it('highlights は、題と抜粋で語に一致したところを、照合と同じ決まりで探す正規表現。おすすめでは識別子全体で照合する', async () => {
+  it('識別子の一致は、おすすめと、更新順やタイトルのみで使うすべての語（all）とで変わらない。ほかの語と一緒でも同じで、partial だけが違う番号にも一致する', async () => {
+    const s = setup();
+    const token = s.user('alice').token();
+    const create = (minute: number, title: string, markdown: string) => {
+      s.setNow(minute);
+      return s.createNote(token, { title, markdown });
+    };
+    const current = await create(0, 'ERR_42 復旧手順｜現行', 'v1.2、センサー');
+    const old = await create(1, 'ERR_42 復旧手順｜旧版', 'v1.1');
+    const other = await create(2, 'ERR_420 復旧手順｜別機種', 'v1.20');
+    await s.deliver();
+
+    for (const q of ['ERR_42', 'err_42', 'ERR_42 復旧']) {
+      for (const conditions of [
+        { match: 'hybrid' },
+        { match: 'all' },
+        { match: 'all', sort: 'updated' },
+        { match: 'all', target: 'title' },
+        { match: 'all', target: 'withAttachments', sort: 'updated' },
+      ]) {
+        expect(idsOf(await s.searchFor({ q, ...conditions }, token))).toEqual([old, current]);
+      }
+      expect(idsOf(await s.searchFor({ q, match: 'partial' }, token))).toEqual([
+        other,
+        old,
+        current,
+      ]);
+    }
+    expect(idsOf(await s.searchFor({ q: 'v1.2 復旧', match: 'all' }, token))).toEqual([current]);
+    expect(idsOf(await s.searchFor({ q: 'ERR_4 復旧', match: 'all' }, token))).toEqual([]);
+    expect(idsOf(await s.searchFor({ q: 'ERR_4 復旧', match: 'partial' }, token))).toEqual([
+      other,
+      old,
+      current,
+    ]);
+  });
+
+  it('all と partial は結果が違うので、片方の cursor をもう片方の続きに使えない', async () => {
+    const s = setup();
+    const token = s.user('alice').token();
+    for (const code of ['ERR_42', 'ERR_42']) {
+      await s.createNote(token, { title: `${code} の対処`, markdown: '再実行する' });
+    }
+    await s.deliver();
+    const cursorOf = async (match: string) =>
+      (await s.searchFor({ q: 'ERR_42', match, limit: '1' }, token)).nextCursor ?? '';
+    const cursors = { all: await cursorOf('all'), partial: await cursorOf('partial') };
+    const read = async (match: string, cursor: string) =>
+      (await s.search({ q: 'ERR_42', match, cursor }, token)).status;
+    expect(await read('all', cursors.all)).toBe(200);
+    expect(await read('partial', cursors.partial)).toBe(200);
+    expect(await read('all', cursors.partial)).toBe(400);
+    expect(await read('partial', cursors.all)).toBe(400);
+  });
+
+  it('highlights は、題と抜粋で語に一致したところを、照合と同じ決まりで探す正規表現。おすすめとすべての語では識別子全体で照合する', async () => {
     const s = setup();
     const token = s.user('alice').token();
     await s.createNote(token, { title: 'v1.20 と v1.2 の手順', markdown: '再実行する' });
@@ -1788,22 +1843,33 @@ describe('GET /search の match=hybrid（おすすめ）', () => {
     const marked = (patterns: string[], text: string) =>
       patterns.flatMap((p) => [...text.matchAll(new RegExp(p, 'giu'))].map((m) => [m.index, m[0]]));
 
-    const hybrid = await s.searchFor({ q: 'v1.2 手順', match: 'hybrid' }, token);
-    expect(marked(hybrid.highlights, 'v1.20 と v1.2 の手順')).toEqual([
-      [8, 'v1.2'],
-      [14, '手順'],
-    ]);
-    const all = await s.searchFor({ q: 'v1.2 手順', match: 'all' }, token);
-    expect(marked(all.highlights, 'v1.20 と v1.2 の手順')).toEqual([
+    for (const match of ['hybrid', 'all']) {
+      const whole = await s.searchFor({ q: 'v1.2 手順', match }, token);
+      expect(marked(whole.highlights, 'v1.20 と v1.2 の手順')).toEqual([
+        [8, 'v1.2'],
+        [14, '手順'],
+      ]);
+    }
+    const partial = await s.searchFor({ q: 'v1.2 手順', match: 'partial' }, token);
+    expect(marked(partial.highlights, 'v1.20 と v1.2 の手順')).toEqual([
       [0, 'v1.2'],
       [8, 'v1.2'],
       [14, '手順'],
     ]);
-    expect([hybrid.identifiersOnly, all.identifiersOnly]).toEqual([false, false]);
-    const only = await s.searchFor({ q: 'v1.2 ERR_42', match: 'all' }, token);
-    expect(only.identifiersOnly).toBe(true);
     const literal = await s.searchFor({ q: 'v1.2  の', match: 'literal' }, token);
     expect(marked(literal.highlights, 'v1.20 と v1.2 の手順')).toEqual([[8, 'v1.2 の']]);
+  });
+
+  it('hasIdentifiers は、頭か終わりが識別子の語があるか（一致のしかたによって結果が変わりうるか）', async () => {
+    const s = setup();
+    const token = s.user('alice').token();
+    const has = async (q: string) =>
+      (await s.searchFor({ q, match: 'partial' }, token)).hasIdentifiers;
+    expect(await has('ERR_42')).toBe(true);
+    expect(await has('復旧 ERR_42')).toBe(true);
+    expect(await has('ERR_42の復旧')).toBe(true);
+    expect(await has('復旧 手順')).toBe(false);
+    expect(await has('CSV 0')).toBe(false);
   });
 
   it('ERR_42 二重に処理したくない は、ERR_42 を含む節だけから意味で探し、同じノートのほかの節（ERR_43）の手順も ERR_420 の手順も根拠にしない', async () => {

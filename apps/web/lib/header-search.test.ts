@@ -40,13 +40,13 @@ describe('matchingTags', () => {
 });
 
 const note = (id: string): SearchResult => ({ id, title: id }) as SearchResult;
-/** 検索の応答。identifiersOnly は q の語がどれも識別子か（API が決める） */
+/** 検索の応答。hasIdentifiers は q に、頭か終わりが識別子の語があるか（API が決める） */
 const page = (
   results: SearchResult[],
-  identifiersOnly = false,
+  hasIdentifiers = false,
   highlights = ['csv'],
   nextCursor: string | null = null,
-) => ({ results, identifiersOnly, highlights, nextCursor });
+) => ({ results, hasIdentifiers, highlights, nextCursor });
 const author = (handle: string): AuthorCount =>
   ({ id: handle, handle, displayName: handle, disabled: false, count: 1 }) as AuthorCount;
 
@@ -69,7 +69,7 @@ describe('loadSuggestions', () => {
       'csv',
       2,
     );
-    expect(asked).toEqual(['search csv all 2', 'authors csv 2']);
+    expect(asked).toEqual(['search csv partial 2', 'authors csv 2']);
     expect(suggestions).toEqual({
       q: 'csv',
       notes: {
@@ -112,7 +112,7 @@ describe('loadSuggestions', () => {
     expect(failed.notes).toMatchObject({ kind: 'shown', items: [note('n-1')] });
   });
 
-  it('記事はほかの画面の検索欄と同じくすべての語で探し、すべての語で探せる語の数を超えたら、断られないよう連続一致で探す', async () => {
+  it('記事は語ごとに番号の途中にも一致させて探し、すべての語で探せる語の数を超えたら、断られないよう連続一致で探す', async () => {
     const asked: string[] = [];
     const sources = {
       search: async (_q: string, match: string) => {
@@ -126,41 +126,44 @@ describe('loadSuggestions', () => {
     await loadSuggestions(sources, 'CSV 匿名化', 5);
     await loadSuggestions(sources, 'a b c d e f g h', 5);
     await loadSuggestions(sources, 'a b c d e f g h i', 5);
-    expect(asked).toEqual(['all', 'all', 'literal']);
+    expect(asked).toEqual(['partial', 'partial', 'literal']);
   });
 
-  it('語がどれも識別子なら、おすすめ（識別子全体で照合し、意味検索はしない）でも探し、番号が一致する記事を先に、ほかは「ほかの番号」に分ける', async () => {
-    const asked: string[] = [];
-    const suggestions = await loadSuggestions(
-      {
-        search: async (q, match, limit) => {
-          asked.push(`search ${q} ${match} ${limit}`);
-          return match === 'hybrid'
-            ? page([note('A')], true, ['ERR_42 全体'])
-            : page([note('B'), note('A'), note('C')], true, ['ERR_42']);
+  it.each(['ERR_42', 'ERR_42 復旧'])(
+    '%s のように識別子の語があれば、すべての語（識別子全体で照合する）でも探し、番号が一致する記事を先に、ほかは「ほかの番号」に分ける（埋め込みを作るおすすめは呼ばない）',
+    async (typed) => {
+      const asked: string[] = [];
+      const suggestions = await loadSuggestions(
+        {
+          search: async (q, match, limit) => {
+            asked.push(`search ${q} ${match} ${limit}`);
+            return match === 'all'
+              ? page([note('A')], true, ['ERR_42 全体'])
+              : page([note('B'), note('A'), note('C')], true, ['ERR_42']);
+          },
+          drafts: async () => [],
+          tags: async () => [],
+          authors: async () => [],
         },
-        drafts: async () => [],
-        tags: async () => [],
-        authors: async () => [],
-      },
-      'ERR_42',
-      5,
-    );
-    expect(asked).toEqual(['search ERR_42 all 5', 'search ERR_42 hybrid 5']);
-    expect(suggestions.notes).toEqual({
-      kind: 'shown',
-      items: [note('A')],
-      numbered: true,
-      otherNumbers: [note('B'), note('C')],
-      highlights: ['ERR_42 全体'],
-    });
-  });
+        typed,
+        5,
+      );
+      expect(asked).toEqual([`search ${typed} partial 5`, `search ${typed} all 5`]);
+      expect(suggestions.notes).toEqual({
+        kind: 'shown',
+        items: [note('A')],
+        numbered: true,
+        otherNumbers: [note('B'), note('C')],
+        highlights: ['ERR_42 全体'],
+      });
+    },
+  );
 
   it('番号が一致する記事が候補の数より多ければ、ほかの番号の記事は分けない（並びの違いで、番号が一致する記事をほかの番号に入れない）', async () => {
     const suggestions = await loadSuggestions(
       {
         search: async (_q, match) =>
-          match === 'hybrid'
+          match === 'all'
             ? page([note('Y1'), note('Y2')], true, ['ERR_42 全体'], 'next')
             : page([note('X'), note('Y1')], true, ['ERR_42']),
         drafts: async () => [],
@@ -180,29 +183,33 @@ describe('loadSuggestions', () => {
     });
   });
 
-  it('識別子だけでなければ、おすすめは呼ばない（打つたびに埋め込みを作らない）', async () => {
+  it.each([
+    ['識別子の語がなければ', 'CSV 手順', false, 'partial'],
+    ['語が多すぎて連続一致で探したら', 'ERR_42 b c d e f g h i', true, 'literal'],
+  ])('%s、分けるために探し直さない', async (_when, typed, hasIdentifiers, match) => {
     const asked: string[] = [];
-    await loadSuggestions(
+    const suggestions = await loadSuggestions(
       {
-        search: async (_q, match) => {
-          asked.push(match);
-          return page([note('A')]);
+        search: async (_q, by) => {
+          asked.push(by);
+          return page([note('A')], hasIdentifiers);
         },
         drafts: async () => [],
         tags: async () => [],
         authors: async () => [],
       },
-      'ERR_42 手順',
+      typed,
       5,
     );
-    expect(asked).toEqual(['all']);
+    expect(asked).toEqual([match]);
+    expect(suggestions.notes).toMatchObject({ items: [note('A')], otherNumbers: null });
   });
 
-  it('識別子のおすすめを読めなければ、記事の候補を failed にする（番号が違う記事を同じ番号の結果に見せない）', async () => {
+  it('番号が一致する記事を読めなければ、記事の候補を failed にする（番号が違う記事を同じ番号の結果に見せない）', async () => {
     const suggestions = await loadSuggestions(
       {
         search: async (_q, match) => {
-          if (match === 'hybrid') throw new Error('落ちた');
+          if (match === 'all') throw new Error('落ちた');
           return page([note('B')], true);
         },
         drafts: async () => [],

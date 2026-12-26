@@ -1,3 +1,4 @@
+import type { SearchMatch } from '@knowledge/contract';
 import { describe, expect, it } from 'vitest';
 import { wordsIn } from '../i18n/testing';
 import {
@@ -269,6 +270,27 @@ describe('検索の結果の見せ方', () => {
     expect(searchRetries({ ...base, q: 'CSV 先頭ゼロ（＿）' }, t)).toEqual([]);
   });
 
+  it('番号の途中にも一致させる提案は、識別子の語があって、識別子全体で照合したとき（おすすめ・すべての語）だけ出す。ほかの条件は変えない', () => {
+    const base = { q: 'ERR_4 復旧', sort: 'updated', target: 'withAttachments' } as const;
+    const partial = (match: SearchMatch, hasIdentifiers = true) =>
+      searchRetries({ ...base, match }, t, hasIdentifiers);
+    const path = `/search?${new URLSearchParams({ q: 'ERR_4 復旧', match: 'partial', sort: 'updated', target: 'withAttachments' })}`;
+    expect(partial('all')).toEqual([
+      {
+        label:
+          '検索方法を「すべての語」から「番号の部分一致」に変更（番号の一部だけが一致するノートも表示）',
+        path,
+      },
+    ]);
+    expect(partial('hybrid')).toMatchObject([{ path }]);
+    expect(partial('partial')).toEqual([]);
+    expect(partial('all', false)).toEqual([]);
+    // 連続一致は、もともと番号の途中にも一致する
+    expect(partial('literal').map((retry) => retry.label)).toEqual([
+      '検索方法を「連続一致」から「すべての語」に変更',
+    ]);
+  });
+
   it('すべての語に変える提案は、連続一致で言葉に空白があり、すべての語で探せる数（上限まで）のときだけ出す', () => {
     const base = { sort: 'relevance', target: 'withAttachments' } as const;
     const labels = (q: string, match: 'all' | 'literal') =>
@@ -533,11 +555,17 @@ describe('検索の結果の見せ方', () => {
     } as const;
 
     it('検索欄の一致のしかたは、おすすめ・すべての語・連続一致の順に並べる', () => {
-      expect(matchChoices.map((match) => t.condition(`match.${match}`))).toEqual([
-        'おすすめ',
-        'すべての語',
-        '連続一致',
-      ]);
+      for (const current of ['hybrid', 'all', 'literal'] as const) {
+        expect(matchChoices(current).map((match) => t.condition(`match.${match}`))).toEqual([
+          'おすすめ',
+          'すべての語',
+          '連続一致',
+        ]);
+      }
+    });
+
+    it('番号の部分一致で探しているときだけ、その選択肢も並べる（検索し直しても、選んだ一致のしかたが変わらない）', () => {
+      expect(matchChoices('partial')).toEqual(['hybrid', 'all', 'literal', 'partial']);
     });
 
     it('おすすめで使えない並び順と探すところを選ぶと、選んだ条件のまま、すべての語の全文検索で探すパスにする', () => {
