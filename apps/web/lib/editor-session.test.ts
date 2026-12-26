@@ -25,6 +25,7 @@ import { takeWrites, watchLateWrites } from './own-writes';
 import { settleOpenEditors, settlePendingSaves } from './pending-saves';
 import { tellSignedIn, writerSignedIn } from './signed-in';
 import { asksBeforeUnload } from './testing/asks-before-unload';
+import { until } from './testing/until';
 
 const note = (id: string, version: number, markdown: string): NoteDraft => ({
   id,
@@ -420,7 +421,7 @@ describe('ログインが切れて作れなかった新しいノート', () => {
     expect(leftEditors()).toEqual([]);
     expect(sessionToContinue(null, 'other')).toBeNull();
     const logout = settlePendingSaves();
-    await vi.waitFor(() => expect(api.sent).toHaveLength(3));
+    await until(() => expect(api.sent).toHaveLength(3));
     await api.sent.at(-1)?.answer(EXPIRED);
     expect(await logout).toBe(true);
     expect(asksBeforeUnload()).toBe(true);
