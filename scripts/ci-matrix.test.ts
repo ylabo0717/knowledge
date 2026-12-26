@@ -31,3 +31,15 @@ it('E2E テストは、すべてのプロジェクトのすべての分割を走
   for (const name of names ?? [])
     expectComplete(rows.filter(([project]) => project === name).map(([, shard = '']) => shard));
 });
+
+it('マージの条件にする check は、検査をするすべてのジョブの結果を見る', () => {
+  const jobs = [...(ci.split(/^jobs:$/m)[1] ?? '').matchAll(/^ {2}([\w-]+):$/gm)].map(
+    ([, job]) => job,
+  );
+  // merged は検査を省けるかを調べ、cache は次の実行のためのキャッシュを作るだけ
+  const checks = jobs.filter((job = '') => !['merged', 'cache', 'check'].includes(job));
+  const [results = []] = all(/^ +RESULTS: (.+)$/gm);
+  expect([...(results[0] ?? '').matchAll(/needs\.(\w+)\.result/g)].map(([, job]) => job)).toEqual(
+    checks,
+  );
+});

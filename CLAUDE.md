@@ -106,7 +106,7 @@
 1. **ドラフトで出す**: `gh pr create --draft`（REST なら `draft=true`）。ドラフトの間は自動レビューだけが走り、CI は走らない
 2. **指摘を直す**: push のたびにレビューし直される。直さない指摘には理由を返信し、スレッドを解決する。これを 0 件になるまで繰り返す。`review` 自体が時間切れなどで失敗したときは、ready の切り替えでは走り直さないので、Claude review の実行を再実行する（`gh run rerun`、REST なら `actions/runs/<実行の ID>/rerun-failed-jobs`）
 3. **ready for review にする**: `gh pr ready <番号>`。ここで初めて CI が走る
-4. **CI が通ったらマージする**: ドラフトのときの skipped ではなく、ready にしたあとの CI の実行全体（検査ごとに分けた全ジョブ）の成功を確かめる。CI のあとに main が進んでいたら、main を手元で取り込み、`pnpm check` と、変えた画面に関わる E2E テストを通してからマージする（別々に通った 2 つの変更が、合わさると落ちることがある）。取り込んで直しが要らなければ、push はしない
+4. **CI が通ったらマージする**: ドラフトのときの `check`（skipped）ではなく、ready にしたあとの `check`（分けたジョブの結果をまとめたもの）の成功を確かめる。CI のあとに main が進んでいたら、main を手元で取り込み、`pnpm check` と、変えた画面に関わる E2E テストを通してからマージする（別々に通った 2 つの変更が、合わさると落ちることがある）。取り込んで直しが要らなければ、push はしない
 5. **ready にしたあとに push するとき**: 直すときも main を取り込むだけのときも、先にドラフトへ戻し（`gh pr ready <番号> --undo`）、push して 2 からやり直す。閉じて開き直すときも同じ。CI とレビューは同時に始まるので、ready のままだと CI はレビューを待たずに失敗する
 
 クラウドのセッションなどで `gh pr` が使えないときは、`gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/ready_for_review` と `.../ccr/convert_to_draft` で切り替え、スレッドは `.../ccr/comments/<コメントの ID>/resolve` で解決する。

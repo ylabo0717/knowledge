@@ -255,6 +255,23 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # 分けたジョブの結果を 1 つにまとめる。マージの条件にはこのジョブだけを使い、分け方を変えても条件を直さずに済むようにする。
+  # 飛ばされたジョブは成功と同じ扱いになるので、取り消しや失敗のときも always() で必ず走らせて落とす
+  check:
+    needs: [merged, static, test, e2e]
+    if: ${{ always() && !github.event.pull_request.draft }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: すべての検査が通ったかの確認
+        env:
+          RESULTS: ${{ needs.static.result }} ${{ needs.test.result }} ${{ needs.e2e.result }}
+          EXPECTED: ${{ needs.merged.outputs.same == 'true' && 'success skipped skipped' || 'success success success' }}
+        run: |
+          echo "静的な検査・テスト・E2E: $RESULTS"
+          [[ "$RESULTS" == "$EXPECTED" ]]
+
   # プルリクエストの CI が読むキャッシュを作る。プルリクエストで保存したキャッシュはほかのプルリクエストから読めないので、main で作る
   cache:
     name: キャッシュの保存
