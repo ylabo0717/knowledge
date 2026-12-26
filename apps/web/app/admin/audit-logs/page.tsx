@@ -79,7 +79,7 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
                 </th>
                 <td className={dataCell}>
                   {log.actor === null ? (
-                    t(log.action === 'user.login_blocked' ? 'unknownActor' : 'byConfig')
+                    t(BY_CONFIG.has(log.action) ? 'byConfig' : 'unknownActor')
                   ) : (
                     <Link href={userPath(log.actor.handle)}>{log.actor.displayName}</Link>
                   )}
@@ -101,6 +101,9 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
     </ListStart>
   );
 }
+
+/** 設定が人の代わりにすることのある操作。ほかで操作した人がいないのは、だれか分からないか、バックアップから戻していなくなった人 */
+const BY_CONFIG: ReadonlySet<AuditLog['action']> = new Set(['user.approved', 'user.role_changed']);
 
 /** 文面を変えたメールの種類。detail は種類と文面（JSON） */
 const changedMailKind = (log: AuditLog): MailTemplate['kind'] =>

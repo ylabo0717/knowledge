@@ -199,7 +199,6 @@ async function recordLoginBlocked(
   at: Date,
 ) {
   const target = await deps.users.findByEmail(email);
-  // いない人のアドレスは残さない。だれでも好きな文字を監査ログに書けてしまう
   if (target === null) return;
   await deps.auditLogs.add({
     actorId: null,

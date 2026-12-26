@@ -1868,7 +1868,7 @@ export const adminUser = userSummary.extend({
 });
 
 /**
- * 監査ログの 1 件。actor は操作した人で、null なら設定（ADMIN_EMAILS と、初回の承認をやめたこと）による変更か、user.login_blocked。
+ * 監査ログの 1 件。actor は操作した人で、null なら設定（ADMIN_EMAILS と、初回の承認をやめたこと）による変更か、user.login_blocked か、バックアップから戻していなくなった人の操作。
  * targetUser は対象がユーザーのときのいまの名前（それ以外は null）。
  * action が user.role_changed なら detail は変えたあとの役割（member / admin）。
  * user.approved（承認待ちのユーザーを承認した）なら detail は null。
