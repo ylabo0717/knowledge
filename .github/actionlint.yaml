@@ -1,11 +1,3 @@
-# actionlint 1.7.12 は、ステップを並べて走らせる background と wait（2026-06 に追加）と、
-# GitHub の arm64 のランナー ubuntu-26.04-arm をまだ知らない。対応した版に上げたら、この設定ごと消す。
-# 無視は行では絞れず ci.yml 全体に効くので、それまでは ci.yml のほかのステップで run や uses を書き間違えても
-# actionlint は知らせない（GitHub が読み込むときのエラーで分かる）
+# actionlint 1.7.12 は、GitHub の arm64 のランナー ubuntu-26.04-arm をまだ知らない。対応した版に上げたら、この設定ごと消す
 self-hosted-runner:
   labels: [ubuntu-26.04-arm]
-paths:
-  .github/workflows/ci.yml:
-    ignore:
-      - 'unexpected key "background" for step'
-      - 'step must run script with "run" section or run action with "uses" section'

@@ -183,15 +183,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: ミドルウェアの起動
-        if: matrix.middleware
-        id: middleware
+      - if: matrix.middleware
         uses: ./.github/actions/middleware # zizmor: ignore[self-repository]
-        background: true
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
-      # wait のステップには if を書けない（書くとワークフロー全体が無効になる）。起動しない回は、待つものがなくすぐ終わる
       - name: ミドルウェアを待つ
-        wait: [middleware]
+        if: matrix.middleware
+        run: .github/scripts/background.sh wait middleware
       # DB・S3 互換ストレージを使うテストも一緒に走る（接続先がなければ飛ばされる）
       - name: テスト
         env:
@@ -221,19 +218,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # 待ち時間の長い準備は裏で進め、そのあいだにビルドをする
-      - name: ミドルウェアの起動
-        id: middleware
-        uses: ./.github/actions/middleware # zizmor: ignore[self-repository]
-        background: true
+      # ミドルウェアとブラウザーは裏で用意し、そのあいだにビルドをする
+      - uses: ./.github/actions/middleware # zizmor: ignore[self-repository]
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
-      - name: E2E テストのブラウザーの用意
-        id: browser
-        uses: ./.github/actions/browser # zizmor: ignore[self-repository]
-        background: true
+      - uses: ./.github/actions/browser # zizmor: ignore[self-repository]
       - uses: ./.github/actions/build # zizmor: ignore[self-repository]
       - name: 裏で進めた準備を待つ
-        wait: [middleware, browser]
+        run: .github/scripts/background.sh wait middleware browser
       - name: E2E テスト
         env:
           PROJECT: ${{ matrix.project }}
@@ -284,3 +275,6 @@ jobs:
       - uses: ./.github/actions/build # zizmor: ignore[self-repository]
         with:
           save: true
+      # 終わる前にジョブが終わると、作りかけのものを保存する
+      - name: 裏で進めた準備を待つ
+        run: .github/scripts/background.sh wait middleware browser
