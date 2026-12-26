@@ -27,7 +27,7 @@ const diffFromMain = (commit, options, paths) => {
 };
 
 /**
- * main から変えたコードの指紋。文書だけなら undefined（CI と違い、手順の文書の deploy/README.md もレビューの対象にしない）。
+ * main から変えたコードの指紋。文書だけなら undefined（手順の文書の deploy/README.md もレビューの対象にしない）。
  * 行番号とファイルのハッシュは除くので、main を取り込んでも、自分の変更の前後 3 行を main が変えていなければ変わらない
  */
 const codeFingerprint = (commit) => {

@@ -75,6 +75,7 @@
 | 配布の設定（外に開くのは前段だけ、ログの上限、秘密の値、バックアップの順と消すもの）                                                 | `scripts/deploy-config.test.ts`、`scripts/backup.test.ts`                                                                                                                                                                                     |
 | 使ってよいライセンスだけを使う                                                                                                       | `pnpm run sbom`（`license-policy.json`）                                                                                                                                                                                                      |
 | 見直しを終えてから push する                                                                                                         | Git フック（`scripts/review-gate.mjs`）                                                                                                                                                                                                       |
+| CI が通り、レビューの指摘がすべて解決してから main にマージする                                                                      | GitHub の main のルールセット（`check` の成功、スレッドの解決、プルリクエスト経由を必須にする）                                                                                                                                               |
 
 ## 守ること
 
