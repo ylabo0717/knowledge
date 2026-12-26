@@ -3,12 +3,12 @@ import { ORPCError } from '@orpc/client';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { ClientMessages } from '../../i18n/client-messages';
 import type { Words } from '../../i18n/words';
 import type { ApiClient, SearchParaphrase } from '../../lib/api';
 import { forPage, serverApi } from '../../lib/api-server';
-import { bookSearchOf, booksPath } from '../../lib/books';
+import { booksPath } from '../../lib/books';
 import { draftSearchOf, draftsBesideResults } from '../../lib/draft-display';
 import { getNoteWords } from '../../lib/get-note-words';
 import { type ListPage, type ListWords, listPage } from '../../lib/list-page';
@@ -41,6 +41,7 @@ import {
   searchStatus,
 } from '../../lib/search-display';
 import { conditionAuthorLabel } from '../../lib/search-filters';
+import { besideNotesByAnyone } from '../../lib/text-search';
 import { useSearchWords } from '../../lib/use-search-words';
 import { DraftList } from '../draft-list';
 import { EmptyState } from '../empty-state';
@@ -55,6 +56,7 @@ import { SkeletonWhenSlow } from '../skeleton-when-slow';
 import { actionLink, hint, noteList, notice, textLink, touchTarget } from '../styles';
 import { SearchUsage } from '../usage-recorders';
 import { MatchingBooks } from './matching-books';
+import { MatchingManual } from './matching-manual';
 import { SearchResultItem } from './search-result-item';
 
 type SearchParams = Promise<{
@@ -348,7 +350,7 @@ async function SearchResults({
   const api = await serverApi();
   const path = searchPath({ ...query, cursor });
   // 取れなければ（壊れた cursor の 400 も）結果の場所に再試行を出し、言葉と絞り込みの欄はそのまま使える
-  const [data, myDrafts, books] = await Promise.all([
+  const [data, myDrafts, books, manual] = await Promise.all([
     forPage(
       path,
       sectionData(
@@ -367,6 +369,7 @@ async function SearchResults({
     ),
     cursor === undefined ? matchingDrafts(api, path, query) : null,
     cursor === undefined ? matchingBooks(api, path, query) : null,
+    cursor === undefined ? matchingManual(api, path, query) : null,
   ]);
   // 題と抜粋で印を付ける語ごとの正規表現。照合と同じ決まりで API が作る
   const highlights = data?.highlights ?? [];
@@ -411,6 +414,7 @@ async function SearchResults({
         <p className={notice}>{t('semanticUnavailable')}</p>
       )}
       {data?.attachmentSearch === 'failed' && <p className={notice}>{t('attachmentsFailed')}</p>}
+      {manual && <MatchingManual pages={manual} />}
       {books && <MatchingBooks {...books} />}
       {myDrafts && drafts && (
         <section aria-labelledby="search-drafts" className="mb-6">
@@ -428,7 +432,7 @@ async function SearchResults({
           )}
         </section>
       )}
-      {(books || drafts) && <h3>{t('notes')}</h3>}
+      {(manual || books || drafts) && <h3>{t('notes')}</h3>}
       {data && (
         <SearchUsage
           searchKey={searchPath({ ...query, related: undefined })}
@@ -517,15 +521,27 @@ async function matchingDrafts(api: ApiClient, path: string, query: SearchQuery) 
 const BOOKS_SHOWN = 3;
 
 /**
- * 同じ言葉に題か紹介文が一致する本。GET /search はノートだけを探すので、別に読む。条件が本に合わないか（bookSearchOf）、
+ * 同じ言葉に題か紹介文が一致する本。GET /search はノートだけを探すので、別に読む。条件が本に合わないか（besideNotesByAnyone）、
  * 一致する本がないか、読み込めなければ null（検索の結果はそのまま出す）
  */
 async function matchingBooks(api: ApiClient, path: string, query: SearchQuery) {
-  const search = bookSearchOf(query);
+  const search = besideNotesByAnyone(query);
   if (search === null) return null;
   const page = await forPage(path, sectionData(api.books.list({ ...search, limit: BOOKS_SHOWN })));
   if (page === null || page.books.length === 0) return null;
   return { books: page.books, allPath: page.nextCursor === null ? null : booksPath(search) };
+}
+
+/**
+ * 同じ言葉に題か本文が一致する「使い方」のページ。条件が合わないのは本と同じとき（書いた人・タグなど、ノートだけにある条件）。
+ * 一致するページがないか、読み込めなければ null（検索の結果はそのまま出す）
+ */
+async function matchingManual(api: ApiClient, path: string, query: SearchQuery) {
+  const search = besideNotesByAnyone(query);
+  if (search === null) return null;
+  const locale = await getLocale();
+  const found = await forPage(path, sectionData(api.manual.list({ ...search, locale })));
+  return found === null || found.pages.length === 0 ? null : found.pages;
 }
 
 /** 検索の応答 */

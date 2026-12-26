@@ -5,7 +5,7 @@ AI エージェントは `/mcp` に Bearer トークンでつなぎ、ツール�
 ## Sub-features
 
 - `mcp-auth`: トークンがないか使えなければ、`initialize` の時点で 401 と `WWW-Authenticate: Bearer`。ログインのセッションの Cookie は読まない。
-- `mcp-tools`: `tools/list` に `search_notes`・`list_notes`・`get_note`・`get_draft`・`create_note`・`update_note`・`publish_note`・`list_tags`・`get_backlinks`・`get_note_connections`・`list_books`・`get_book`・`get_attachment`・`create_attachment_upload_url` の 14 個。`list_tags` は `GET /tags` と同じ（[tags.md](./tags.md)）、`get_backlinks` は `GET /notes/{id}/backlinks`、`get_note_connections` は `GET /notes/{id}/connections` と同じ（[links.md](./links.md)）、`list_books` と `get_book` は `GET /books` と `GET /books/{id}` と同じ（[books.md](./books.md)）。入力と出力の JSON Schema は契約から作る。
+- `mcp-tools`: `tools/list` に `search_notes`・`list_notes`・`get_note`・`get_draft`・`create_note`・`update_note`・`publish_note`・`list_tags`・`get_backlinks`・`get_note_connections`・`list_books`・`get_book`・`list_manual`・`get_manual_page`・`get_attachment`・`create_attachment_upload_url` の 16 個。`list_tags` は `GET /tags` と同じ（[tags.md](./tags.md)）、`get_backlinks` は `GET /notes/{id}/backlinks`、`get_note_connections` は `GET /notes/{id}/connections` と同じ（[links.md](./links.md)）、`list_books` と `get_book` は `GET /books` と `GET /books/{id}` と同じ（[books.md](./books.md)）、`list_manual` は `GET /manual`、`get_manual_page` は `GET /manual/{slug}` から HTML を除いたもの（[help.md](./help.md)）。入力と出力の JSON Schema は契約から作る。
 - `mcp-write`: `create_note` で下書きを作り、`update_note`・`publish_note` に直前の `version` を渡す（`publish_note` には同じ下書きの `visibility`・`publishedRevision` も）。結果の `structuredContent` は REST の応答と同じ形。`create_note`・`update_note` の `emoji`（絵文字 1 文字、`null` で外す）には、一覧のカードと読む画面に出す目印だという説明が付く。`aiGenerated`（AI 生成の印）には、本人に頼まれたときだけ送る（省くと、作成では付けず、更新では変えない）という説明が付く。
 - `mcp-create-idempotency`: `create_note` には `idempotencyKey`（必須。REST の `Idempotency-Key`）を渡す。同じ値と同じ引数でやり直すと同じノートを返し、ノートは増えない。同じ値で中身が違えば `isError: true` と `code` が `IDEMPOTENCY_KEY_REUSED`。付けなければ平文の `Input validation error`。
 - `mcp-read`: `get_note` は公開中の版を Markdown で返す（`html` は含めない）。`format` は `markdown`（既定）か `none`（本文なしで `headings` だけ）で、`html` は入力の形の誤り。`heading` に `headings` の `anchor` を渡すと、その節の Markdown だけ。ないアンカーは `HEADING_NOT_FOUND`。`search_notes` の結果に `url` と `revision`。入力の `match`（`all`・`literal`・`hybrid`）と 9 語以上の誤りは [search.md](./search.md) の `search-terms`、`hybrid`（おすすめ）の `foundBy`・`semanticSearch` は `search-hybrid`。説明に、`foundBy` が `semantic` の結果は節を読んで確かめてから根拠にすることを書く。
@@ -69,6 +69,6 @@ uuid() { node -e 'console.log(crypto.randomUUID())'; } # create_note の idempot
 
 - `accept` に `application/json` と `text/event-stream` の両方がないと、SDK が 406 で断る。`content-type: application/json` でなければ 415。
 - 状態を持たないので、`GET /mcp`（通知の待ち受け）と `DELETE /mcp`（セッションの終了）は 405。
-- `isError: true` でも HTTP のステータスは 200。HTTP の 401 になるのはトークンがないか使えないときだけ。
+- `isError: true` でも HTTP のステータスは 200。HTTP のエラーになるのは、トークンがないか使えないとき（401）と、トークンの回数の上限を超えたとき（429）だけ。
 - 1 回の要求ごとに、入口とツールの手続きの 2 回、トークンを確かめる。
 - `create_note` の `idempotencyKey` は期限がなく、ノートとともに残る。前の検証と同じ値を使うと前のノートが返るので、`down` して `up` し直したとき以外は新しい値を使う。

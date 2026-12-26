@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { prerender } from 'react-dom/static';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages, wordsIn } from '../i18n/testing';
+import type { ManualEntry } from '../lib/api';
 import ja from '../messages/ja.json';
 
 const me = {
@@ -82,6 +83,7 @@ const book = {
   updatedAt: note.createdAt,
 };
 const healthy = {
+  manual: { list: async () => ({ pages: [] as ManualEntry[] }) },
   books: {
     list: async () => ({ books: [book], nextCursor: null }),
     get: async () => ({ ...book, notes: [note], headings: [], noteIds: null, outline: null }),
@@ -368,6 +370,41 @@ it('検索の結果の上に、題か紹介文が一致した本を出し、並�
   fail('books.list');
   const without = await pageOf({});
   expect(without.querySelector('#search-books')).toBeNull();
+  expect(without.body.textContent).toContain(none);
+});
+
+it('検索の結果の上に、一致した「使い方」のページを 3 件まで出す。一致しないか、取れないか、ノートだけにある条件か、続きのページでは出さない', async () => {
+  const none = '一致するノートはありません。';
+  const pageOf = (query: Record<string, string>) =>
+    render(<SearchPage searchParams={params({ q: '公開', match: 'all', ...query })} />);
+  const pages = ['a', 'b', 'c', 'd'].map(
+    (slug) => ({ slug, section: 'write', title: `題 ${slug}` }) as const,
+  );
+  const list = vi.fn(async () => ({ pages }));
+  state.api = { ...healthy, manual: { list } } as unknown as typeof healthy;
+  const page = await pageOf({});
+  expect(list).toHaveBeenCalledWith({ q: '公開', match: 'all', locale: 'ja' });
+  const links = page.querySelectorAll('section[aria-labelledby="search-manual"] a');
+  expect([...links].map((link) => link.getAttribute('href'))).toEqual([
+    '/help/a',
+    '/help/b',
+    '/help/c',
+  ]);
+  expect(page.body.textContent).toContain(none);
+
+  list.mockResolvedValueOnce({ pages: [] });
+  expect((await pageOf({})).querySelector('#search-manual')).toBeNull();
+  list.mockClear();
+  const elsewhere: Record<string, string>[] = [
+    { author: 'taro' },
+    { tag: '設計' },
+    { cursor: 'c' },
+  ];
+  for (const query of elsewhere) await pageOf(query);
+  expect(list).not.toHaveBeenCalled();
+  fail('manual.list');
+  const without = await pageOf({});
+  expect(without.querySelector('#search-manual')).toBeNull();
   expect(without.body.textContent).toContain(none);
 });
 
