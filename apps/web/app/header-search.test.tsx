@@ -45,10 +45,18 @@ const found = (id: string, status: 'normal' | 'outdated') => ({
 it('書いた人が古いとしたノートの候補は、名前に「古い情報」が入り、開く前に分かる', async () => {
   search.mockResolvedValue({
     results: [found('old', 'outdated'), found('new', 'normal')],
-    identifiersOnly: false,
+    hasIdentifierTerms: false,
     highlights: [],
     nextCursor: null,
   });
+  await show('復旧');
+  const names = [...document.querySelectorAll('a[href="/notes/old"], a[href="/notes/new"]')].map(
+    (a) => [...a.querySelectorAll('span:not(:has(*))')].map((part) => part.textContent).join(' '),
+  );
+  expect(names).toEqual(['ERR_42 復旧手順 古い情報 佐藤', 'ERR_42 復旧手順 佐藤']);
+});
+
+async function show(q: string) {
   await act(async () =>
     root.render(
       <WithMessages>
@@ -60,12 +68,36 @@ it('書いた人が古いとしたノートの候補は、名前に「古い情�
   const input = document.querySelector<HTMLInputElement>('#header-search-input');
   if (input === null) throw new Error('検索の欄がない');
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '復旧');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, q);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await act(async () => vi.runAllTimersAsync());
-  const names = [...document.querySelectorAll('a[href="/notes/old"], a[href="/notes/new"]')].map(
-    (a) => [...a.querySelectorAll('span:not(:has(*))')].map((part) => part.textContent).join(' '),
-  );
-  expect(names).toEqual(['ERR_42 復旧手順 古い情報 佐藤', 'ERR_42 復旧手順 佐藤']);
+  return input;
+}
+
+it.each(['当番', '未登録'])('「%s」の候補を表示順に矢印で選べる', async (q) => {
+  Element.prototype.scrollIntoView = () => {};
+  search.mockImplementation(async ({ limit }: { limit: number }) => {
+    const notes = Array.from({ length: q === '当番' ? 7 : 0 }, (_, i) => ({
+      ...found(String(i), 'normal'),
+      title: `当番表${i}`,
+    }));
+    return {
+      results: notes.slice(0, limit),
+      nextCursor: notes.length > limit ? 'more' : null,
+      hasIdentifierTerms: false,
+      highlights: [],
+    };
+  });
+  const input = await show(q);
+  const links = [...document.querySelectorAll('a')];
+  expect(links[0]?.textContent).toContain('すべてのノートから検索');
+  expect(links[1]?.textContent).toContain(q === '当番' ? '当番表0' : 'を書く');
+  expect(links.at(-1)?.textContent).toContain('を書く');
+  if (q === '当番')
+    expect(document.querySelector('[role=status]')?.textContent).toContain('上位 5 件');
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  });
+  expect(input.getAttribute('aria-activedescendant')).toBe(links[1]?.id);
 });

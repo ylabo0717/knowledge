@@ -251,6 +251,13 @@ function SearchPanel({
                 <SearchIcon />
                 <span className="min-w-0 truncate">{t('searchAll', { q })}</span>
               </CommandLinkItem>
+              {current === null ? (
+                <p aria-hidden="true" className="m-0 px-2 py-1 text-meta text-muted">
+                  {t('loading')}
+                </p>
+              ) : (
+                <Groups suggestions={current} />
+              )}
               {newTitle !== null && (
                 <CommandLinkItem
                   value="write"
@@ -260,13 +267,6 @@ function SearchPanel({
                   <PenIcon />
                   <span className="min-w-0 truncate">{t('write', { newTitle })}</span>
                 </CommandLinkItem>
-              )}
-              {current === null ? (
-                <p aria-hidden="true" className="m-0 px-2 py-1 text-meta text-muted">
-                  {t('loading')}
-                </p>
-              ) : (
-                <Groups suggestions={current} />
               )}
             </>
           )}
@@ -300,6 +300,7 @@ function statusText(s: Suggestions, t: Words<'HeaderSearch'>): string {
 function notesCount(notes: Suggestions['notes'], t: Words<'HeaderSearch'>): string {
   if (notes.kind === 'failed') return t('notesMissing');
   const count = notes.items.length;
+  if (notes.hasMore && count > 0) return t('topNotes', { count });
   const otherCount = notes.otherNumbers?.length ?? 0;
   return otherCount === 0
     ? t('notesCount', { count })
