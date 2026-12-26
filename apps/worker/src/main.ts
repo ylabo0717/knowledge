@@ -66,6 +66,7 @@ import { setupMetrics } from '@knowledge/metrics';
 import { PgBoss } from 'pg-boss';
 import { observeBackup } from './backup-metrics.js';
 import { logBossErrors } from './boss-errors.js';
+import { mailFailureCounter } from './mail-metrics.js';
 import { observeOutbox } from './outbox-metrics.js';
 import { QUEUES, type QueueName, registerQueues } from './queues.js';
 import { STOP_LIMIT_MS } from './register-job.js';
@@ -207,6 +208,8 @@ async function main() {
       );
     }
   };
+
+  const countMailFailures = mailFailureCounter();
 
   /** キューごとのジョブの中身 */
   const handlers: Record<QueueName, () => Promise<void>> = {
@@ -365,6 +368,7 @@ async function main() {
           expired,
         });
       }
+      countMailFailures(failed);
       for (const { id, error } of failed) {
         logger.warn('通知 {id} のメールを送れなかった。次の回に送り直す', { id, error });
       }
@@ -389,6 +393,7 @@ async function main() {
           skipped,
         });
       }
+      countMailFailures(failed);
       for (const { recipientId, error } of failed) {
         logger.warn('{recipientId} への週次のお知らせを送れなかった。次の回に送り直す', {
           recipientId,

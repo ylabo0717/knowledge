@@ -200,3 +200,53 @@ groups:
               conditions:
                 # 毎日取るので 1 日に、書き出しにかかる時間の幅を足す
                 - evaluator: { type: gt, params: [30] }
+      - uid: knowledge-jobs
+        title: ジョブの失敗が続いている
+        condition: over
+        for: 5m
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: 同じジョブが 1 時間に 3 回以上失敗した。サーバーで docker compose logs --since 1h worker の「ジョブ … が失敗した」の行を見る
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: value
+              instant: true
+              # ジョブごとに数える。毎時のジョブは、失敗すると 2 回試し直すので 1 時間に 3 回になる。increase の扱いは「API の失敗が続いている」と同じ
+              expr: 'max(sum by (messaging_destination_name) (((increase(messaging_process_duration_seconds_count{error_type!=""}[1h]) and messaging_process_duration_seconds_count{error_type!=""} offset 1h) or (max_over_time(messaging_process_duration_seconds_count{error_type!=""}[1h]) and on() (up{job="knowledge-metrics"} offset 1h == 1)) or increase(messaging_process_duration_seconds_count{error_type!=""}[1h]))))'
+          - refId: over
+            datasourceUid: __expr__
+            model:
+              refId: over
+              type: threshold
+              expression: value
+              conditions:
+                - evaluator: { type: gt, params: [2] }
+      - uid: knowledge-mail
+        title: 通知のメールを送れない
+        condition: over
+        for: 10m
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: SMTP サーバーに渡せない失敗が続いている。管理画面の /admin/settings/mail でテストメールを送り、失敗のわけを見る
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: value
+              instant: true
+              # 宛先が断られただけの失敗（refused）は、退職した人のアドレスなど 1 件でも続くので数えない。increase の扱いは「API の失敗が続いている」と同じ
+              expr: 'sum(((increase(knowledge_mail_failures_total{reason!="refused"}[10m]) and knowledge_mail_failures_total{reason!="refused"} offset 10m) or (max_over_time(knowledge_mail_failures_total{reason!="refused"}[10m]) and on() (up{job="knowledge-metrics"} offset 10m == 1)) or increase(knowledge_mail_failures_total{reason!="refused"}[10m])))'
+          - refId: over
+            datasourceUid: __expr__
+            model:
+              refId: over
+              type: threshold
+              expression: value
+              conditions:
+                - evaluator: { type: gt, params: [2] }
