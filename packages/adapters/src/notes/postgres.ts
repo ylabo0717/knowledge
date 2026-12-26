@@ -810,8 +810,13 @@ export class PostgresNoteRepository implements NoteRepository {
         body: notes.body,
         deletedAt: notes.deletedAt,
         purgeAfter: notes.purgeAfter,
+        visibility: notes.visibility,
+        readers: draftColumns.readers,
+        coEditors: draftColumns.coEditors,
+        publishedRevision: publishedRevisions.number,
       })
       .from(notes)
+      .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
       .where(and(eq(notes.ownerId, ownerId), isNotNull(notes.deletedAt)))
       .orderBy(desc(notes.deletedAt), desc(notes.id));
     // ゴミ箱に移すときは、削除日時と完全に消す予定の日時を一緒に書く

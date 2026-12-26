@@ -648,7 +648,12 @@ function OwnerActions({
       <div className="flex flex-wrap items-center gap-2">
         {children}
         <RereadIfTrashed id={id} />
-        <TrashButton id={id} />
+        <TrashButton
+          id={id}
+          visibility={visibility}
+          publishedRevision={publishedRevision}
+          people={people && { readers: people.readers, coEditors: people.coEditors }}
+        />
       </div>
     </div>
   );

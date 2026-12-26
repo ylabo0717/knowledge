@@ -27,7 +27,15 @@ import { actions } from '../../../../styles';
  * 待つ間に「戻る」などでほかのページへ移っていれば、書く画面へは飛ばさない（lib/pending-move.ts）。
  * 戻した内容は下書きにしか入らず、ほかの人に見えるものは変わらないので、AI エージェントの操作も人に確かめない
  */
-export function RestoreButton({ id, number }: { id: string; number: number }) {
+export function RestoreButton({
+  id,
+  number,
+  state,
+}: {
+  id: string;
+  number: number;
+  state: 'draft' | 'closed' | 'published';
+}) {
   const t = useTranslations('RestoreRevision');
   const errorMessage = useApiErrorMessage();
   const router = useRouter();
@@ -62,7 +70,7 @@ export function RestoreButton({ id, number }: { id: string; number: number }) {
         <AlertDialogContent>
           <AlertDialogTitle>{t('title', { number })}</AlertDialogTitle>
           <AlertDialogDescription>{t('guide')}</AlertDialogDescription>
-          <p className="m-0">{t('visibility')}</p>
+          <p className="m-0">{t('visibility', { state })}</p>
           <div className={actions}>
             <AlertDialogClose>
               <XIcon />

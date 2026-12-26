@@ -1037,7 +1037,8 @@
     "unsaved": "The note wasn't moved to trash because you have unsaved changes or attachments",
     "failed": "Couldn't move the note to trash. Try again.",
     "agent": "Move this note to trash and hide it from other people",
-    "trash": "Move to trash"
+    "trash": "Move to trash",
+    "impact": "Readers and co-editors will lose access, including through links and bookmarks."
   },
   "Visibility": {
     "conflict": "Your change wasn't applied because the visibility, the people who can read, the co-editors, or the version was changed on another screen. The latest state is now shown. Check it, then make your change again.",
@@ -1191,8 +1192,8 @@
     "failed": "Couldn't restore the version. Try again.",
     "restore": "Restore this version",
     "title": "Restore version {number}?",
-    "guide": "This replaces the title and body of your draft with this version. Your current draft is kept as a version, so you can go back to it.",
-    "visibility": "Restoring alone doesn't show it to other people.",
+    "guide": "This replaces the draft’s title, body, tags, emoji and AI generated setting with those from this version. Your current draft stays in the version history.",
+    "visibility": "{state, select, draft {This note stays unpublished.} closed {The saved version stays the same until you save a new version.} other {The published version stays the same until you publish again.}}",
     "cancel": "Cancel"
   },
   "UnavailableFiles": {
@@ -1716,7 +1717,11 @@
     "cancel": "Cancel",
     "deleted": "“{title}” was permanently deleted.",
     "deleteFailed": "Couldn't permanently delete the note. Try again.",
-    "gone": "This note is no longer in the trash (it was restored or permanently deleted). Reload the page."
+    "gone": "This note is no longer in the trash (it was restored or permanently deleted). Reload the page.",
+    "restoreTitle": "Restore “{title}”?",
+    "draft": "This draft will remain unpublished.",
+    "editors": " Co-editors ({names}) can edit the draft again.",
+    "audience": "{audience, select, public {All signed-in users} restricted {You, selected people ({names}) and administrators} private {This note stays private. Only you and administrators} other {No selected readers are active. Only you and administrators}} can immediately reopen version {revision} using the original URL or a bookmark."
   },
   "Help": {
     "title": "Help",

@@ -792,7 +792,13 @@ function Editor({
       {created && !coEditing && (
         // 持ち主は、読む画面に寄らなくても、書く画面からゴミ箱へ移せる。移す前に、書いた内容の保存が済むのを待つ（TrashButton）
         <div className="flex justify-end">
-          <TrashButton id={created.id} onMovingChange={setTrashing} />
+          <TrashButton
+            id={created.id}
+            visibility={created.visibility}
+            publishedRevision={created.publishedRevision}
+            people={created}
+            onMovingChange={setTrashing}
+          />
         </div>
       )}
     </div>

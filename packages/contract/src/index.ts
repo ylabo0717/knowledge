@@ -521,16 +521,23 @@ export const diffLine = z.object({
 const revisionNumber = z.coerce.number().int().min(1);
 
 /** ゴミ箱のノート。本人にだけ見せるので、題は下書きのもの */
-export const trashedNote = z.object({
-  id: z.string(),
-  title: z.string(),
-  /** 題が空のときの仮見出し。決まりは GET /me/drafts と同じ */
-  provisionalTitle: draftItem.shape.provisionalTitle,
-  /** ゴミ箱に移した日時 */
-  deletedAt: z.iso.datetime({ offset: true }),
-  /** 完全に消す予定の日時（移した日時の 30 日後）。過ぎると 1 時間ほどで消え、戻せなくなる */
-  purgeAfter: z.iso.datetime({ offset: true }),
-});
+export const trashedNote = noteDraft
+  .pick({
+    id: true,
+    title: true,
+    visibility: true,
+    readers: true,
+    coEditors: true,
+    publishedRevision: true,
+  })
+  .extend({
+    /** 題が空のときの仮見出し。決まりは GET /me/drafts と同じ */
+    provisionalTitle: draftItem.shape.provisionalTitle,
+    /** ゴミ箱に移した日時 */
+    deletedAt: z.iso.datetime({ offset: true }),
+    /** 完全に消す予定の日時（移した日時の 30 日後）。過ぎると 1 時間ほどで消え、戻せなくなる */
+    purgeAfter: z.iso.datetime({ offset: true }),
+  });
 
 /** ノートの題の長さの上限。書く画面の題の欄もこれに合わせる */
 export const NOTE_TITLE_MAX_LENGTH = 200;

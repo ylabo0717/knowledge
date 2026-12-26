@@ -9,6 +9,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => router }));
 const trash = vi.hoisted(() => vi.fn());
 vi.mock('../../../lib/api', () => ({ browserApi: { notes: { trash } } }));
 
+import type { NoteDraft } from '../../../lib/api';
 import { registerPendingSave } from '../../../lib/pending-saves';
 import { showsTrashedNote } from '../../../lib/trashed-notes';
 import { TrashButton } from './trash-button';
@@ -16,12 +17,23 @@ import { TrashButton } from './trash-button';
 let root: Root;
 let finish: () => Promise<void>;
 /** ノートの画面。shown が false なら、ほかのページへ移って隠れている */
-const page = (shown = true) =>
+const page = (
+  shown = true,
+  visibility: NoteDraft['visibility'] = 'public',
+  publishedRevision: number | null = null,
+  readers: NoteDraft['readers'] = [],
+  coEditors: NoteDraft['coEditors'] = [],
+) =>
   act(async () =>
     root.render(
       <WithMessages>
         <Activity mode={shown ? 'visible' : 'hidden'}>
-          <TrashButton id="n-1" />
+          <TrashButton
+            id="n-1"
+            visibility={visibility}
+            publishedRevision={publishedRevision}
+            people={{ readers, coEditors }}
+          />
         </Activity>
       </WithMessages>,
     ),
@@ -47,6 +59,27 @@ afterEach(async () => {
   document.body.replaceChildren();
   vi.unstubAllGlobals();
 });
+
+const reader = { id: 'u', handle: 'rei', displayName: '玲', disabled: false };
+const disabled = { ...reader, disabled: true };
+it.each([
+  ['public', null, [], [], false],
+  ['public', null, [], [reader], true],
+  ['public', null, [], [disabled], false],
+  ['public', 1, [], [], true],
+  ['private', 1, [], [], false],
+  ['restricted', 1, [], [], false],
+  ['restricted', 1, [disabled], [], false],
+  ['restricted', 1, [reader], [], true],
+  ['restricted', 1, [], [reader], true],
+] as const)(
+  'ゴミ箱への移動前に読者への影響を示すか %j 版 %j 読者 %j 共同編集者 %j',
+  async (visibility, revision, readers, editors, expected) => {
+    await page(true, visibility, revision, [...readers], [...editors]);
+    expect(document.body.textContent?.includes('ブックマーク')).toBe(expected);
+    expect(trash).not.toHaveBeenCalled();
+  },
+);
 
 it('移せなければ、ゴミ箱へ移したノートとして覚えない', async () => {
   trash.mockRejectedValue(new Error('offline'));

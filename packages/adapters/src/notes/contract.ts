@@ -4464,6 +4464,10 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await f.repository.listTrash(f.owner.id)).toEqual([
           {
             id: large,
+            visibility: 'public',
+            readers: [],
+            coEditors: [],
+            publishedRevision: null,
             title: '大きい',
             body,
             deletedAt: newer,
@@ -4471,6 +4475,10 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           },
           {
             id: small,
+            visibility: 'public',
+            readers: [],
+            coEditors: [],
+            publishedRevision: null,
             title: '小さい',
             body,
             deletedAt: newer,
@@ -4478,6 +4486,10 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           },
           {
             id: oldest.id,
+            visibility: 'public',
+            readers: [],
+            coEditors: [],
+            publishedRevision: 1,
             title: '下書きの題',
             body: '下書きの本文',
             deletedAt: older,

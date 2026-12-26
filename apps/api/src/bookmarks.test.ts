@@ -290,6 +290,17 @@ describe('GET /me/bookmarks', () => {
     const [a, b] = [await s.createPublished(alice), await s.createPublished(alice)];
     await s.bookmark(a, bob);
     await s.bookmark(b, bob);
+    expect(
+      (
+        await s.send('PUT', `/notes/${b}/visibility`, alice, {
+          visibility: 'restricted',
+          publishedRevision: 1,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await s.send('PUT', `/notes/${b}/readers/bob`, alice, { publishedRevision: 1 })).status,
+    ).toBe(200);
 
     expect(
       (
@@ -307,6 +318,15 @@ describe('GET /me/bookmarks', () => {
       publishedRevision: 1,
     });
     expect((await s.listOf(bob)).ids).toEqual([a]);
+    expect((await s.send('GET', `/notes/${b}`, bob)).status).toBe(404);
+    expect(await (await s.send('GET', '/trash', alice)).json()).toMatchObject({
+      notes: [
+        { id: b, visibility: 'restricted', readers: [{ handle: 'bob' }], publishedRevision: 1 },
+      ],
+    });
+    expect((await s.send('POST', `/notes/${b}/restore`, alice, {})).status).toBe(200);
+    expect((await s.send('GET', `/notes/${b}`, bob)).status).toBe(200);
+    expect((await s.listOf(bob)).ids).toContain(b);
   });
 
   it('limit 件ずつ、nextCursor で続きを読む。壊れた cursor は 400', async () => {

@@ -3,13 +3,15 @@
 import { isDefinedError, safe } from '@orpc/client';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { TrashIcon } from '../../../components/ui/icons';
-import { browserApi } from '../../../lib/api';
+import { browserApi, type NoteDraft } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
+import type { ChosenPeople } from '../../../lib/audience';
 import { type PendingMove, startMove } from '../../../lib/pending-move';
 import { settlePendingSaves } from '../../../lib/pending-saves';
+import { publicationAudience } from '../../../lib/restricted-audience';
 import { rememberTrashed } from '../../../lib/trashed-notes';
 import { Failure } from '../../failure-message';
 
@@ -25,12 +27,21 @@ import { Failure } from '../../failure-message';
  */
 export function TrashButton({
   id,
+  visibility,
+  publishedRevision,
+  people,
   onMovingChange,
-}: {
-  id: string;
+}: Pick<NoteDraft, 'id' | 'visibility' | 'publishedRevision'> & {
+  people: ChosenPeople | null;
   onMovingChange?: (moving: boolean) => void;
 }) {
   const t = useTranslations('TrashButton');
+  const impact = useId();
+  // 公開前でも共同編集者は下書きを読める。共有先を取得できなかったときは案内を残す。
+  const shared =
+    people === null ||
+    people.coEditors.some((person) => !person.disabled) ||
+    (publishedRevision !== null && publicationAudience({ ...people, visibility }).closed === 'no');
   const errorMessage = useApiErrorMessage();
   const router = useRouter();
   const [pending, setPendingState] = useState(false);
@@ -83,7 +94,17 @@ export function TrashButton({
 
   return (
     <div>
-      <Button onClick={moveToTrash} disabled={pending} data-agent-confirm={t('agent')}>
+      {shared && (
+        <p id={impact} className="mt-0 mb-1 text-meta">
+          {t('impact')}
+        </p>
+      )}
+      <Button
+        aria-describedby={shared ? impact : undefined}
+        onClick={moveToTrash}
+        disabled={pending}
+        data-agent-confirm={t('agent')}
+      >
         <TrashIcon />
         {t('trash')}
       </Button>
