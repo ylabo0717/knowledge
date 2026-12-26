@@ -302,7 +302,7 @@ test('持ち主がコメントの補足を本文に加えて公開すると、�
   await reader.getByRole('textbox', { name: 'コメント', exact: true }).click();
   await reader.keyboard.insertText(comment);
   await reader.getByRole('button', { name: 'コメントする' }).click();
-  await expect(reader.getByRole('article').filter({ hasText: comment })).toBeVisible();
+  await expect(reader.getByRole('article', { name: /のコメント$/ })).toContainText(comment);
 
   await writer.getByRole('button', { name: 'コメントから追記' }).click();
   const dialog = writer.getByRole('dialog');
@@ -311,7 +311,7 @@ test('持ち主がコメントの補足を本文に加えて公開すると、�
   await expect(writer.getByRole('textbox', { name: '本文' })).toContainText(comment);
   await expect(saved(writer)).toBeVisible();
   await reader.reload();
-  const article = reader.getByRole('article').filter({ hasText: title });
+  const article = reader.locator('.note-body[data-heading-links]');
   await expect(article).toContainText('青いボタンを押します。');
   await expect(article).not.toContainText(comment);
   await publish(writer, '変更を確認');
