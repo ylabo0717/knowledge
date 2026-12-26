@@ -955,6 +955,25 @@ describe('いるユーザーに初めて SSO でつなぐ', () => {
     );
   });
 
+  it('コードを求めずにつないだあとも、前に本人だと確かめた時刻を引き継ぐ。ID プロバイダーのほうが新しければそちらを使う', async () => {
+    const confirmed = new Date(now.getTime() + 5 * 60_000);
+    for (const [authenticatedAt, expected] of [
+      [null, now],
+      [new Date(now.getTime() - 60_000), now],
+      [confirmed, confirmed],
+    ] as const) {
+      const s = existing({ role: 'admin' });
+      const by = await login(s.deps, ...(await s.codeFor('alice@example.com')));
+      s.setNow(new Date(now.getTime() + 10 * 60_000));
+      await loginWithSso(
+        s.deps,
+        { ...account, authenticatedAt },
+        { session: by.kind === 'ok' ? by.secret : '', confirm: true },
+      );
+      expect(s.created.at(-1)?.confirmedAt).toEqual(expected);
+    }
+  });
+
   it('ほかの人のセッションを持つブラウザーなら、コードを求める', async () => {
     const { deps, sessions } = existing();
     sessions.set('other', {

@@ -459,19 +459,26 @@ export async function loginWithSso(
   const linked = await deps.users.findBySsoIdentity(sso);
   const email = linked?.email ?? usableSsoEmail(account, deps.trustSsoEmail);
   if (email === null) return { kind: 'email_unusable' };
-  const linkConfirmed = linked === null && (await isRecentlySignedIn(deps, session, email));
+  // コードを求めずにつなげるよう、同じ人がこのブラウザーで本人だと確かめた時刻
+  const bySession = linked === null ? await recentlyConfirmedAt(deps, session, email) : null;
+  const linkConfirmed = bySession !== null;
   // つなぐ人をいまのセッションで確かめたなら、確かめた時刻を知らせない ID プロバイダーでも、つなぐのは止めない
   if (confirm && !linkConfirmed && !isRecentlyConfirmed(account.authenticatedAt, now)) {
     return { kind: 'unconfirmed' };
   }
+  // ID プロバイダーの時計が進んでいると先の時刻になり、その分だけ長く本人確認が済んだままになる
+  const byProvider =
+    account.authenticatedAt !== null && account.authenticatedAt > now
+      ? now
+      : account.authenticatedAt;
   return startSession(deps, email, now, {
     sso,
     linkConfirmed,
-    // ID プロバイダーの時計が進んでいると先の時刻になり、その分だけ長く本人確認が済んだままになる
+    // 前のセッションは新しいものに替わるので、つないだせいで本人確認が済んでいないことにならないよう、新しいほうを使う
     confirmedAt:
-      account.authenticatedAt !== null && account.authenticatedAt > now
-        ? now
-        : account.authenticatedAt,
+      bySession !== null && (byProvider === null || bySession > byProvider)
+        ? bySession
+        : byProvider,
     ...(account.name !== null && { displayName: account.name }),
     ...(locale && { locale }),
   }).catch((error) => {
@@ -499,18 +506,18 @@ async function sendLinkCode(
   }
 }
 
-/** 秘密の値のセッションが、email の人のもので、重要な操作をさせてよいほど最近に本人だと確かめたものか */
-async function isRecentlySignedIn(
+/** 秘密の値のセッションが、email の人のもので、重要な操作をさせてよいほど最近に本人だと確かめたものなら、その時刻。違えば null */
+async function recentlyConfirmedAt(
   deps: Pick<StartSessionDeps, 'users' | 'sessions' | 'clock'>,
   secret: string | undefined,
   email: string,
-): Promise<boolean> {
-  if (secret === undefined) return false;
+): Promise<Date | null> {
+  if (secret === undefined) return null;
   const session = await deps.sessions.findBySecret(secret);
   const now = deps.clock.now();
-  if (session === null || !isSessionUsable(session, now)) return false;
-  if (!isRecentlyConfirmed(session.confirmedAt, now)) return false;
-  return (await deps.users.findByEmail(email))?.id === session.user.id;
+  if (session === null || !isSessionUsable(session, now)) return null;
+  if (!isRecentlyConfirmed(session.confirmedAt, now)) return null;
+  return (await deps.users.findByEmail(email))?.id === session.user.id ? session.confirmedAt : null;
 }
 
 /**

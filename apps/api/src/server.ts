@@ -100,7 +100,7 @@ const ssoServer = {
 
 // ログインの設定のうち、環境変数で決めたもの。残りは管理画面で決める
 const loginEnv = loginSettingsFromEnv(process.env);
-// 初めてログインしたときに管理者にする人のメールアドレス（カンマ区切り）。なければ設定で管理者にする人はいない
+// 初めてログインしたときか、有効な管理者が 1 人もいないときに管理者にする人のメールアドレス（カンマ区切り）。なければ設定で管理者にする人はいない
 const adminEmails = parseAddressList(process.env.ADMIN_EMAILS);
 
 const settingGroups = new PostgresSettingGroupRepository(db);

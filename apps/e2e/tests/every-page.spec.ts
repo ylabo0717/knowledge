@@ -65,7 +65,7 @@ const PAGES: Record<string, (places: Places) => string | string[]> = {
 };
 
 /** ログインを終えた人には出ないページ */
-const BEFORE_LOGIN = ['/login', '/login?sso=link_code', '/login/link', '/welcome'];
+const BEFORE_LOGIN = ['/login', '/login/link', '/welcome'];
 
 /**
  * 開く言語と幅。読み上げの問題はこの幅で調べる。読み込みに時間がかかるので、ページを開くのは言語ごとに 1 回だけにする。
@@ -291,8 +291,7 @@ async function sweep(page: Page, paths: string[]): Promise<string[]> {
 test('ログインを終える前のページに、エラー・見た目の崩れ・読み上げの問題がない', async ({
   page,
 }) => {
-  // SSO のアカウントを連携する前にコードを入れる段は、クエリーで出る
-  const found = await sweep(page, ['/login', '/login/link', '/login?sso=link_code']);
+  const found = await sweep(page, ['/login', '/login/link']);
   // コードを入れる段は、パスが同じでも出るものが違う
   await page.goto('/login');
   const enterCode = await requestCode(page, `${unique('e2e')}@example.com`);
@@ -330,6 +329,30 @@ test.describe('どのページも、崩れやすいデータで、エラー・�
     sweepTest(route, { tag: SWEEP_TAG }, async ({ shared }) => {
       expect(await sweep(shared, [pathOf(savedPlaces())].flat())).toEqual([]);
     });
+  }
+});
+
+/**
+ * SSO のアカウントを連携する前にコードを入れる段は、SSO を設定してあるときだけ、クエリーで出る。ログインしている人にも出る。
+ * 設定している間にほかのテストがログインの画面を開いても、メールアドレスの欄とボタンは同じなので影響しない。
+ * 手元の DB に設定があればそのまま使い、なければ終わったあとに消す
+ */
+sweepTest('SSO の連携のコードを入れる段', { tag: SWEEP_TAG }, async ({ shared }) => {
+  const path = '/admin/settings/sso';
+  const unset = { issuer: '', clientId: '', trustEmail: false };
+  const settings = { ...unset, issuer: 'https://idp.example.com', clientId: 'e2e' };
+  const { issuer } = await call<{ issuer: string }>(shared, 'GET', path);
+  if (issuer === '') {
+    const data = { ...settings, clientSecret: 'e2e-secret', base: unset };
+    await call(shared, 'PATCH', path, { data });
+  }
+  try {
+    await chooseLocale(shared, 'ja');
+    await shared.goto('/login?sso=link_code');
+    await expect(shared.getByRole('textbox', { name: 'コード' })).toBeVisible();
+    expect(await sweep(shared, ['/login?sso=link_code'])).toEqual([]);
+  } finally {
+    if (issuer === '') await call(shared, 'PATCH', path, { data: { ...unset, base: settings } });
   }
 });
 
