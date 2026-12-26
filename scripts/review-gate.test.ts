@@ -283,6 +283,7 @@ it('見直したファイルの変更を取り消したら、残りの全体の�
   commit('a.ts', 'export const a = 1;\n');
   expect(push().status).toBe(1);
   expect(run(['record', 'simplify']).stderr.match(/^- .+$/gm)).toEqual(['- 全体']);
+  expect(record('simplify', '- ./: 値だけ\n').status).toBe(1);
   expect(record('simplify', '- 全体: b.ts は a.ts を使わない\n').status).toBe(0);
   expect(push().stderr).not.toContain('コードを整理した記録がない');
   expect(run(['results']).stdout).toContain('- 全体: b.ts は a.ts を使わない');
@@ -310,6 +311,15 @@ it('記録のないファイルがあれば、結果を出すときに伝える'
   expect(result.stderr).toContain('/code-review の記録がありません: a.ts');
   expect(result.stderr).not.toContain('/simplify');
 });
+
+it.each(['- 画像/メモ：1: a.png: 足しただけ\n', '- `画像/メモ：1: a.png`： 足しただけ\n'])(
+  '名前にコロンがあるファイルの結果も読む（%s）',
+  (report) => {
+    commit('画像/メモ：1: a.png', '1');
+    expect(record('simplify', report).status).toBe(0);
+    expect(run(['results']).stdout).toContain('- 画像/メモ：1: a.png: 足しただけ');
+  },
+);
 
 it('改行が CRLF の結果も読む', () => {
   commit('a.ts', 'export const a = 2;\n');

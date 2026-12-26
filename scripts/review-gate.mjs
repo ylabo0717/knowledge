@@ -183,16 +183,21 @@ const unreviewed = (name, { files, whole }) => {
   return changed.length > 0 ? changed : [whole];
 };
 
-/** 結果のファイルの「- ファイル: 見たことと結果」の行 */
-const readResults = (path) => {
+/** 結果のファイルの行のうち、「- 」で始まるもの */
+const readReport = (path) => {
   if (!path || !existsSync(path)) return [];
   return readFileSync(path, 'utf8')
     .split(/\r?\n/)
-    .flatMap((line) => {
-      const [, target, result] = /^\s*-\s+`?(.+?)`?\s*[:：]\s*(\S.*)$/.exec(line) ?? [];
-      return target ? [{ target, result: result.trim() }] : [];
-    });
+    .flatMap((line) => /^\s*-\s+(.*)$/.exec(line)?.[1] ?? []);
 };
+
+/** 「対象: 見たことと結果」の行の結果。名前にコロンがあっても取り違えないよう、対象の名前から探す */
+const resultsFor = (target, report) =>
+  report.flatMap((line) => {
+    const name = [`\`${target}\``, target].find((it) => line.startsWith(it));
+    const result = name && /^\s*[:：]\s*(\S.*)$/.exec(line.slice(name.length))?.[1].trim();
+    return result ? [{ target, result }] : [];
+  });
 
 /** プルリクエストがもう出ているか。確かめられなければ、出ていないものとして扱う */
 const hasOpenPull = (branch) => {
@@ -234,13 +239,15 @@ const record = (name, reportPath) => {
   }
   // 同じ結果のファイルですべての見直しをまとめて記録したり、直す前の結果で記録し直したりできないようにする
   const used = new Set(Object.keys(REVIEWS).flatMap(readRecords).map(resultLine));
-  const written = readResults(reportPath).filter((it) => !used.has(resultLine(it)));
-  const records = files.map(({ file, print }) => ({
-    file,
-    print,
-    ...(written.find((it) => it.target === file) ??
-      written.find((it) => it.target === `${dirname(file)}/`)),
-  }));
+  const report = readReport(reportPath);
+  const records = files.map((it) => {
+    // 全体の結果は、フォルダーの行では済ませない
+    const targets = it === target.whole ? [it.file] : [it.file, `${dirname(it.file)}/`];
+    const result = targets
+      .flatMap((name) => resultsFor(name, report))
+      .find((written) => !used.has(resultLine(written)));
+    return { ...it, ...result };
+  });
   const missing = records.filter(({ result }) => !result);
   if (missing.length > 0) {
     console.error(
