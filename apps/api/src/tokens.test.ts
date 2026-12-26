@@ -48,6 +48,7 @@ function setup() {
   /** いまの時刻。期限切れや最終利用を確かめるテストが進める */
   const clock = { current: now, now: () => clock.current };
   const notes = new MemoryNoteRepository(users);
+  const tokens = new MemoryApiTokenRepository(users);
   const app = createApp({
     notes,
     attachments: new MemoryAttachmentRepository(),
@@ -67,7 +68,7 @@ function setup() {
     views: new MemoryNoteViewRepository(),
     usage: new MemoryUsageEventRepository(),
     usageStats: new MemoryUsageStatsRepository(),
-    tokens: new MemoryApiTokenRepository(users),
+    tokens,
     loginCodes: new MemoryLoginCodeRepository(),
     mailer: new MemoryMailer(),
     mailServer: memoryMailServer(),
@@ -144,7 +145,7 @@ function setup() {
     return ((await res.json()) as { tokens: { id: string; [key: string]: unknown }[] }).tokens;
   };
 
-  return { app, notes, sessions, call, signIn, issue, list, clock };
+  return { app, notes, users, tokens, call, signIn, issue, list, clock };
 }
 
 describe('API トークンの発行（POST /api/v1/me/tokens）', () => {
@@ -222,14 +223,13 @@ describe('API トークンの発行（POST /api/v1/me/tokens）', () => {
   });
 
   it('発行の途中でセッションが失効したら、401 で断る', async () => {
-    const { call, signIn, sessions } = setup();
+    const { call, signIn, users, tokens } = setup();
     const alice = await signIn('alice');
-    const find = sessions.findBySecret.bind(sessions);
-    // ログインを確かめた直後に失効が入った順番にする
-    sessions.findBySecret = async (secret) => {
-      const session = await find(secret);
-      await sessions.deleteBySecret(secret);
-      return session;
+    const create = tokens.create.bind(tokens);
+    // ログインを確かめたあと、トークンを書く直前に失効が入った順番にする
+    tokens.create = (...args) => {
+      users.sessions.clear();
+      return create(...args);
     };
     const res = await call('POST', '/me/tokens', alice, {
       name: 'Claude Code',
