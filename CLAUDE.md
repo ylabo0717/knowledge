@@ -76,6 +76,8 @@
 | 使ってよいライセンスだけを使う                                                                                                       | `pnpm run sbom`（`license-policy.json`）                                                                                                                                                                                                      |
 | 使われなくなったファイル・export・依存は、使わなくしたプルリクエストで消す                                                           | `pnpm unused`（`knip.jsonc`）                                                                                                                                                                                                                 |
 | 見直しを終えてから push する                                                                                                         | Git フック（`scripts/review-gate.mjs`）                                                                                                                                                                                                       |
+| 自動レビューの Claude に、部外者のコメントと、GitHub への書き込みの権限を渡さない                                                    | `scripts/claude-review.test.ts`                                                                                                                                                                                                               |
+| プルリクエストにコメントできるのは、書き込みの権限のある人だけ                                                                       | `.github/workflows/lock-pull-request.yml`。自動レビューが書く間だけ外すロックの掛け直しは `scripts/claude-review.test.ts`                                                                                                                     |
 | CI が通り、レビューの指摘がすべて解決してから main にマージする                                                                      | GitHub の main のルールセット（`check` の成功、スレッドの解決、プルリクエスト経由を必須にする）                                                                                                                                               |
 
 ## 守ること
@@ -109,7 +111,7 @@
 自動レビューが収束する（いまの head のレビューが終わり、未解決の指摘が 🟡 と 🟣 も含めて 0 件になる）までは、必ずドラフトにしておく。使っている道具の既定が ready でも、この流れを優先する。
 
 1. **ドラフトで出す**: `gh pr create --draft`（REST なら `draft=true`）。ドラフトの間は自動レビューだけが走り、CI は走らない
-2. **指摘を直す**: push のたびにレビューし直される。直さない指摘には理由を返信し、スレッドを解決する。これを 0 件になるまで繰り返す。`review` 自体が時間切れなどで失敗したときは、ready の切り替えでは走り直さないので、Claude review の実行を再実行する（`gh run rerun`、REST なら `actions/runs/<実行の ID>/rerun-failed-jobs`）
+2. **指摘を直す**: push のたびにレビューし直される。直さない指摘には理由を返信し、スレッドを解決する。レビューが「解決してよい」と返信したスレッドも、直した側が解決する（レビューのジョブには、解決に要るコードの書き込みの権限を渡していない）。これを 0 件になるまで繰り返す。`review` 自体が時間切れなどで失敗したときは、ready の切り替えでは走り直さないので、Claude review の実行を再実行する（`gh run rerun`、REST なら `actions/runs/<実行の ID>/rerun-failed-jobs`）
 3. **ready for review にする**: `gh pr ready <番号>`。ここで初めて CI が走る
 4. **CI が通ったらマージする**: ドラフトのときの `check`（skipped）ではなく、ready にしたあとの `check`（分けたジョブの結果をまとめたもの）の成功を確かめる。CI のあとに main が進んでいたら、main を手元で取り込み、`pnpm check` と、変えた画面に関わる E2E テストを通してからマージする（別々に通った 2 つの変更が、合わさると落ちることがある）。取り込んで直しが要らなければ、push はしない
 5. **ready にしたあとに push するとき**: 直すときも main を取り込むだけのときも、先にドラフトへ戻し（`gh pr ready <番号> --undo`）、push して 2 からやり直す。閉じて開き直すときも同じ。CI とレビューは同時に始まるので、ready のままだと CI はレビューを待たずに失敗する
