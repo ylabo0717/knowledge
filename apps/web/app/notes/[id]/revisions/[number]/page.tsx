@@ -232,7 +232,13 @@ async function RevisionView({
               ) : (
                 <p className={hint}>{lines.length === 0 ? t('empty') : t('bodySame')}</p>
               )}
-              <UnlinedNotice id={id} lines={lines} base={base} number={number} />
+              <UnlinedNotice
+                id={id}
+                lines={lines}
+                base={base}
+                number={number}
+                visibility={draft?.visibility}
+              />
             </>
           )}
           {lines.length > 0 && <LineDiff lines={lines} />}

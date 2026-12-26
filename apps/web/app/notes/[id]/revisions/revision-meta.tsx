@@ -17,9 +17,9 @@ export function RevisionMeta({
   counts = true,
 }: {
   revision: RevisionSummary;
-  /** 公開中の版（ほかの人に見えている版）か */
+  /** いま読む画面に出る版か。非公開のノートでは、ほかの人には見えない */
   published: boolean;
-  /** いまの公開範囲。非公開なら「公開中」を「確定済み」と書く。持ち主と共同編集者のほかには分からないので undefined */
+  /** いまの公開範囲。非公開なら「公開中」を「確定済み」と書く。持ち主と共同編集者のほかには分からず、下書きを取れなかったときも分からないので undefined（「公開中」と書く） */
   visibility: NoteDraft['visibility'] | undefined;
   /** 前の版から足した・消した文字数を出すか。比べている 2 つの版を並べるときは、比べた差と取り違えないよう出さない */
   counts?: boolean;

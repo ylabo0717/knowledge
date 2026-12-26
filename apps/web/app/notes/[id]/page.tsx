@@ -600,7 +600,7 @@ function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean })
           people={draft}
         />
       )}
-      <p className={alert}>{t('unpublished')}</p>
+      <p className={alert}>{t('unpublished', closedOf(draft.visibility))}</p>
       <NotificationReader id={draft.id} />
     </article>
   );

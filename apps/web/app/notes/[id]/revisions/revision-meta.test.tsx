@@ -28,5 +28,7 @@ it('いま読む画面に出る版に印を付ける。非公開ならほかの�
   const closed = shown({ published: true, visibility: 'private' });
   expect(closed).toContain('確定済み');
   expect(closed).not.toContain('公開中');
+  // きっかけは、非公開のまま確定した版にも出る
+  expect(closed).toContain('公開・確定');
   expect(shown({ published: false, visibility: 'private' })).not.toContain('確定済み');
 });

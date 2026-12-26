@@ -58,6 +58,7 @@ description: 画面・メール・API のエラーの文言（日本語と英語
 | 全員                 | everyone（`company`・`internal`・`work email` は使わない） |
 | 下書き               | draft                                                      |
 | 公開する             | publish                                                    |
+| 確定する（非公開で） | save, saved as private                                     |
 | 公開（公開範囲）     | public                                                     |
 | 非公開               | private                                                    |
 | 指定した人だけ       | specific people                                            |

@@ -301,7 +301,7 @@
     "timeline": "Every update is listed, newest first, including repeated updates to the same note.",
     "showTimeline": "Show every update",
     "showGrouped": "Group by note",
-    "historyGuide": "Select a title to open the latest published version (version {publishedRevision}). Select a version number to see what changed in that version.",
+    "historyGuide": "Select a title to open version {publishedRevision}. Select a version number to see what changed in that version.",
     "history": "Update history (newest first)",
     "count": "{scope, select, unseen {Unseen updates on this page} seen {Seen updates on this page} other {Updates on this page}}: {count}"
   },
@@ -780,7 +780,7 @@
     "stale": "This note was last updated more than {staleYears, plural, one {# year} other {# years}} ago.",
     "outdated": "The author marked this note as outdated. Check for newer information before relying on it.",
     "comments": "Comments",
-    "unpublished": "Not published yet. To let other people see it, open the editor and select “Publish settings”."
+    "unpublished": "{closed, select, yes {No version saved yet. The visibility is set to private, so saving a version from “Publish settings” in the editor won't publish it to everyone.} other {Not published yet. To let other people see it, open the editor and select “Publish settings”.}}"
   },
   "Backlinks": {
     "title": "Links to this note",
@@ -940,7 +940,7 @@
   "Toc": {
     "title": "Contents",
     "close": "Close",
-    "missing": "The latest published version has no section “{missing}”, which the URL points to.{toc, select, yes { Choose a section from the contents.} other {}}"
+    "missing": "This note has no section “{missing}”, which the URL points to.{toc, select, yes { Choose a section from the contents.} other {}}"
   },
   "OutdatedButton": {
     "failed": "Couldn't change “Outdated”. Try again.",
@@ -961,12 +961,12 @@
     "resume": "Resume reading",
     "updated": "Updated since you last read it",
     "goTo": "Go to “{text}” in version {to}",
-    "revised": "You last read version {from}{dated, select, yes { ({date})} other {}}. The published version is now version {to}. The sections may differ, so we haven't moved you to where you left off.{toc, select, yes { You can choose a section from the contents.} other {}}",
+    "revised": "You last read version {from}{dated, select, yes { ({date})} other {}}. You're now viewing version {to}. The sections may differ, so we haven't moved you to where you left off.{toc, select, yes { You can choose a section from the contents.} other {}}",
     "changes": "See what changed: <changes>Changes since version {from}</changes> · <history>Version history</history>",
     "device": "Your reading position is recorded only on this device. <a>Change what's recorded</a>",
     "same": "Where you left off: “{heading}”{dated, select, yes { (read on {date})} other {}}",
     "maybe": "Where you left off: “{heading}” in version {from}{dated, select, yes { (read on {date})} other {}}. It may not be the same section in version {to}.",
-    "missing": "Where you left off, “{heading}” in version {from}{dated, select, yes { (read on {date})} other {}}, isn't in the published version (version {to})."
+    "missing": "Where you left off, “{heading}” in version {from}{dated, select, yes { (read on {date})} other {}}, isn't in the version you're viewing (version {to})."
   },
   "ReadingSettings": {
     "open": "Display options",
@@ -992,14 +992,14 @@
     }
   },
   "SectionLink": {
-    "revised": "This link points to “{heading}” in version {from}, but the published version is now version {to}. It may not be the same section.",
+    "revised": "This link points to “{heading}” in version {from}, but you're viewing version {to}. It may not be the same section.",
     "goTo": "Go to “{text}” in version {to}",
-    "lost": "This note was updated after your search, so we couldn't find which section of the latest published version contains your search words. Choose a section from the contents or <a>search again</a>.",
-    "lostWithoutToc": "This note was updated after your search, so we couldn't find which section of the latest published version contains your search words. <a>Search again</a>.",
+    "lost": "This note was updated after your search, so we couldn't find which section contains your search words. Choose a section from the contents or <a>search again</a>.",
+    "lostWithoutToc": "This note was updated after your search, so we couldn't find which section contains your search words. <a>Search again</a>.",
     "choose": "You can choose a section from the contents or see what changed in the <a>version history</a>.",
     "history": "You can see what changed in the <a>version history</a>.",
-    "missing": "The section this link points to, “{heading}”, isn't in the published version (version {to}).{toc, select, yes { Choose a section from the contents.} other {}}",
-    "missingFrom": "This link points to “{heading}” in version {from}, but that section isn't in the published version (version {to}).{toc, select, yes { Choose a section from the contents.} other {}}",
+    "missing": "The section this link points to, “{heading}”, isn't in the version you're viewing (version {to}).{toc, select, yes { Choose a section from the contents.} other {}}",
+    "missingFrom": "This link points to “{heading}” in version {from}, but that section isn't in the version you're viewing (version {to}).{toc, select, yes { Choose a section from the contents.} other {}}",
     "changes": "See what changed in the <a>version history</a>."
   },
   "TrashButton": {
@@ -1009,8 +1009,8 @@
     "trash": "Move to trash"
   },
   "Visibility": {
-    "conflict": "The visibility wasn't changed because a new version was published on another screen. The latest version is now shown. Check it, then choose again.",
-    "readersConflict": "The people who can read this note weren't changed because its visibility or published version was changed on another screen. The latest visibility is now shown. Check it, then choose again.",
+    "conflict": "The visibility wasn't changed because the version was updated on another screen. The latest version is now shown. Check it, then choose again.",
+    "readersConflict": "The people who can read this note weren't changed because its visibility or version was changed on another screen. The latest visibility is now shown. Check it, then choose again.",
     "failed": "Couldn't change the visibility. Try again.",
     "unknown": "Couldn't confirm whether the visibility changed. Check your connection, then choose again.",
     "readersFailed": "Couldn't change who can read this note. Try again.",
@@ -1082,7 +1082,7 @@
     "legend": "+ marks lines added in version {number} ({inserted, plural, one {# line} other {# lines}}). − marks lines removed from version {base} ({deleted, plural, one {# line} other {# lines}}).",
     "fullFrom": "From: full text of version {base}",
     "fullTo": "To: full text of version {number}",
-    "oldFiles": "Figures and attachments in older versions may not open if the latest published version doesn't use them.",
+    "oldFiles": "Figures and attachments in older versions may not open if the {closed, select, yes {latest saved} other {latest published}} version doesn't use them.",
     "unchanged": "{lines, plural, one {# unchanged line} other {# unchanged lines}}",
     "nav": "Version view, and previous and next versions",
     "changes": "Changes",
@@ -1094,7 +1094,7 @@
     "bodySame": "The body hasn't changed.",
     "trigger": {
       "auto": "Created automatically",
-      "publish": "Published",
+      "publish": "Published or saved",
       "agent": "Edited by AI",
       "restore": "Version restored",
       "interrupted": "Draft in progress"

@@ -161,6 +161,25 @@ it('非公開のノートを確定できたか分からないとき、公開し�
   expect(alert).not.toContain('公開');
 });
 
+it('非公開で確定したノートの変更を確認するとき、比べる版を公開中とは書かない', async () => {
+  const { target, ...state } = unpublished({ markdown: '直した本文' });
+  const base = { title: '題', tags: [], emoji: null, aiGenerated: false, visibility: 'private' };
+  const check = async (markdown: string) => {
+    get.mockResolvedValue({ ...base, revision: 1, markdown });
+    await show({ ...state, target: { ...target, publishedRevision: 1 } });
+    await press('変更を確認');
+    const text = document.querySelector('[role=dialog]')?.textContent;
+    await press('キャンセル');
+    return text;
+  };
+  const changed = await check('本文');
+  expect(changed).toContain('確定済み（バージョン 1）');
+  expect(changed).not.toMatch(/公開中|読者/);
+  const same = await check('直した本文');
+  expect(same).toContain('確定済みのバージョンと同じです');
+  expect(same).not.toMatch(/公開中|読者/);
+});
+
 it('確定を続けて押しても結果が読めるよう、結果に替わった直後は、同じ位置に出たものに覆いを重ね、外を押しても閉じない', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const state = unpublished();
