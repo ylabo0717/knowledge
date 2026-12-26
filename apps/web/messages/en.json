@@ -775,7 +775,7 @@
     "reads": "Reads",
     "edit": "Edit",
     "history": "History",
-    "unpublishedChanges": "{closed, select, yes {You have changes that aren't saved as a version yet. This page shows the saved version.} other {You have unpublished changes. Other people see the published version.}}",
+    "unpublishedChanges": "{closed, select, yes {You have changes since the version you saved as private. This page shows that version.} other {You have unpublished changes. Other people see the published version.}}",
     "tags": "Tags",
     "stale": "This note was last updated more than {staleYears, plural, one {# year} other {# years}} ago.",
     "outdated": "The author marked this note as outdated. Check for newer information before relying on it.",
@@ -1253,7 +1253,7 @@
     },
     "publication": {
       "unpublished": "Unpublished",
-      "changed": "{closed, select, yes {You have changes not saved as a version} other {You have unpublished changes}}",
+      "changed": "{closed, select, yes {You have changes since the version you saved} other {You have unpublished changes}}",
       "published": "{closed, select, yes {Version saved} other {Published}}"
     },
     "copy": {
@@ -1330,7 +1330,7 @@
     "draft": "This draft",
     "added": "Attachments to be added",
     "removed": "Attachments to be removed",
-    "leftover": "Anything you wrote after that is saved as a draft (not {closed, select, yes {saved as a version} other {published}} yet).",
+    "leftover": "Anything you wrote after that is saved as a draft (not {closed, select, yes {included in this version} other {published yet}}).",
     "shareLink": "Share link",
     "feedGuide": "Whether the note appears in the feed depends on things like how much changed since the last published version.",
     "read": {
