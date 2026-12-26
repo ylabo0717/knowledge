@@ -13,8 +13,6 @@ import { MeterProvider, PeriodicExportingMetricReader } from '@opentelemetry/sdk
  * getMeter は setupMetrics() のあとに呼ぶ。先に呼ぶと、送らない計測器が返る（OpenTelemetry の決まり）
  */
 
-export type { Meter } from '@opentelemetry/api';
-
 const EXPORT_INTERVAL_MS = 30_000;
 
 /** プロセスの入口で一度だけ呼ぶ。service は計測を出したプロセスの名前 */

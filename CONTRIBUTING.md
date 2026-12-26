@@ -35,15 +35,16 @@ apps/worker/node_modules/.bin/tsx .claude/skills/verify-knowledge/scripts/fake-i
 
 ## よく使うコマンド
 
-| コマンド                                  | 内容                                                         |
-| ----------------------------------------- | ------------------------------------------------------------ |
-| `pnpm check`                              | lint・型検査・テスト・依存の向きの検査をまとめて実行         |
-| `pnpm test`                               | テスト                                                       |
-| `pnpm --filter @knowledge/e2e e2e`        | 主要な流れの E2E テスト（始め方は CLAUDE.md の「コマンド」） |
-| `pnpm depcheck`                           | 依存の向きの検査（中核が外部の製品を読み込んでいないか）     |
-| `pnpm run sbom`                           | ライセンスの検査と SBOM（`sbom.cdx.json`）の作成             |
-| `pnpm --filter @knowledge/db db:generate` | スキーマからマイグレーションを生成                           |
-| `pnpm --filter @knowledge/db db:migrate`  | マイグレーションを DB に当てる                               |
+| コマンド                                  | 内容                                                                   |
+| ----------------------------------------- | ---------------------------------------------------------------------- |
+| `pnpm check`                              | lint・型検査・テスト・依存の向き・使われないコードの検査をまとめて実行 |
+| `pnpm test`                               | テスト                                                                 |
+| `pnpm --filter @knowledge/e2e e2e`        | 主要な流れの E2E テスト（始め方は CLAUDE.md の「コマンド」）           |
+| `pnpm unused`                             | どこからも使われないファイル・export・依存の検査                       |
+| `pnpm depcheck`                           | 依存の向きの検査（中核が外部の製品を読み込んでいないか）               |
+| `pnpm run sbom`                           | ライセンスの検査と SBOM（`sbom.cdx.json`）の作成                       |
+| `pnpm --filter @knowledge/db db:generate` | スキーマからマイグレーションを生成                                     |
+| `pnpm --filter @knowledge/db db:migrate`  | マイグレーションを DB に当てる                                         |
 
 ## 新しい版を出す
 

@@ -146,6 +146,9 @@ jobs:
       - name: 依存の向きの検査
         if: needs.merged.outputs.same != 'true'
         run: pnpm depcheck
+      - name: 使われないコードと依存の検査
+        if: needs.merged.outputs.same != 'true'
+        run: pnpm unused
       # スキーマを変えたのにマイグレーションを作り忘れていたら止める
       - name: スキーマとマイグレーションの食い違いの検査
         if: needs.merged.outputs.same != 'true'
