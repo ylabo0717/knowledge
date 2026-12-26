@@ -105,7 +105,7 @@ const hybridCursor = cursorCodec(
  * 結果と並びを決める条件の指紋。cursor を作ったときと違えば、その cursor の位置はいまの並びの位置ではない。
  * 探す語は英字の大文字と小文字を区別せずに探すので、小文字にそろえて比べる（同じ語なら all と literal は同じ結果になる）。
  * hybrid は並びが違うので指紋に足し、意味検索で埋め込む q もそのまま足す（語に分けると同じでも、大小・空白・重ねた語が違えば
- * 意味検索の並びが違う）。all と literal の指紋は前と同じにして、前に渡した cursor をそのまま使えるようにする
+ * 意味検索の並びが違う）
  */
 function conditionsOf(query: {
   q: string;
