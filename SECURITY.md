@@ -34,7 +34,7 @@
 
 - サーバー、データベース、ストレージ、`.env` を扱える運用者。運用者からデータを隠す仕組みはない
 - 管理者。他人の公開範囲の限られたノートも、画面からなら読める。読んだことは監査ログに残る。下書きとゴミ箱のノートは、管理者でも読めない
-- 設定した ID プロバイダー、SMTP サーバー、埋め込みのサーバー
+- 設定した ID プロバイダー、SMTP サーバー、埋め込みのサーバー、Office ファイルの変換サーバー
 
 ## 知ったうえで受け入れていること
 
@@ -75,7 +75,7 @@ What we trust:
 
 - Operators who can access the server, database, storage and `.env`. Nothing hides data from them.
 - Administrators. From the screens they can read other people's restricted and private notes, and each read is recorded in the audit log. They cannot read other people's drafts or notes in the trash.
-- The configured identity provider, SMTP server and embedding server.
+- The configured identity provider, SMTP server, embedding server and Office file converter.
 
 ## Accepted risks
 
