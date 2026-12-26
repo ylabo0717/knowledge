@@ -4,7 +4,8 @@
 #   ./backup.sh <置き場> [残す日数]   <置き場>/<日時>/ に db.dump と objects.tar を作り、その場所を表示する。
 #                                     残す日数を渡すと、それより古いバックアップを消す。渡さなければ消さない
 #
-# このスクリプトの隣に公開鍵（backup-key.asc）があれば、それで暗号化して db.dump.gpg と objects.tar.gpg にする
+# このスクリプトの隣に公開鍵（backup-key.asc）があれば、それで暗号化して db.dump.gpg と objects.tar.gpg にする。
+# すぐに入れ直すときなど、その 1 回だけ暗号化しないなら PLAINTEXT=1 を付ける
 set -euo pipefail
 
 root="${1:?置き場のディレクトリを渡してください}"
@@ -29,7 +30,7 @@ image="$(docker inspect -f '{{.Image}}' "$(docker compose ps -q postgres)")"
 # 標準入力を、バックアップの <名前> に書く。公開鍵で暗号化するので、このサーバーにも置き場にも、読むための鍵を置かなくてよい。
 # 平文はディスクに書かない。gpg は PostgreSQL のイメージに入っている
 store() {
-  if [ -e backup-key.asc ]; then
+  if [ -e backup-key.asc ] && [ -z "${PLAINTEXT:-}" ]; then
     docker run --rm -i --network none -v "$PWD/backup-key.asc:/backup-key.asc:ro" --entrypoint gpg "$image" \
       --batch --quiet --trust-model always --recipient-file /backup-key.asc --compress-algo none --encrypt >"$partial/$1.gpg"
   else

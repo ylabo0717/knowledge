@@ -19,6 +19,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 const FAKE_DOCKER = `#!/usr/bin/env bash
 echo "$*" >>"$CALLS"
 if [ -n "\${FAIL:-}" ] && [[ "$*" == *"$FAIL"* ]]; then exit 2; fi
+# 読まずに終わると、書く側が先に終わったかどうかで結果が変わる
+if [[ "$*" == *--encrypt* ]]; then cat >/dev/null; fi
 echo fake
 `;
 
@@ -45,11 +47,17 @@ beforeEach(() => {
 
 afterEach(() => rmSync(work, { recursive: true }));
 
-function backup(args: string[], fail = '') {
+function backup(args: string[], fail = '', env = {}) {
   const calls = join(work, 'calls');
   const { status, stdout } = spawnSync('bash', [join(work, 'backup.sh'), ...args], {
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${work}/bin:${process.env.PATH}`, CALLS: calls, FAIL: fail },
+    env: {
+      ...process.env,
+      PATH: `${work}/bin:${process.env.PATH}`,
+      CALLS: calls,
+      FAIL: fail,
+      ...env,
+    },
   });
   const recorded = () => readFileSync(calls, 'utf8').includes('last_backup');
   return { status, created: stdout.trim().replace(`${root}/`, ''), recorded };
@@ -90,6 +98,11 @@ describe('公開鍵を隣に置いたとき', () => {
     const { status, created } = backup([root]);
     expect(status).toBe(0);
     expect(readdirSync(join(root, created)).toSorted()).toEqual(['db.dump.gpg', 'objects.tar.gpg']);
+  });
+
+  it('PLAINTEXT=1 を付けた 1 回だけは暗号化しない', () => {
+    const { created } = backup([root], '', { PLAINTEXT: '1' });
+    expect(readdirSync(join(root, created)).toSorted()).toEqual(['db.dump', 'objects.tar']);
   });
 
   it('暗号化に失敗したら、暗号化しないで書き出すことはせず、古いバックアップも消さない', () => {

@@ -6,6 +6,9 @@
 --
 -- 最後に、したことと件数を 1 行ずつ返す。
 
+-- 後片付けの知らせで、件数を埋もれさせない
+set client_min_messages = warning;
+
 create temp table restored (step serial, what text not null, count bigint not null);
 
 -- どの場合も、バックアップのときのログインとトークンは使わせない。盗まれて失効させたものが混じっているかもしれない
@@ -24,7 +27,8 @@ begin
   get diagnostics n = row_count;
   insert into restored (what, count) values ('失効させた API トークン', n);
 
-  -- バックアップのあとに送り終えているので、もう一度送らない。画面の一覧には残る
+  -- バックアップのあとに送り終えているので、もう一度送らない。画面の一覧には残る。
+  -- バックアップを取った瞬間にまだ配っていなかった出来事（ふつうは 1 秒分）は、検索の索引などにも要るので残す。その分は、また届くことがある
   update notifications set outcome = 'dropped', finished_at = now() where outcome is null;
   get diagnostics n = row_count;
   insert into restored (what, count) values ('送らないことにした通知のメール', n);
@@ -35,10 +39,11 @@ do $$
 declare
   previous text := nullif(current_setting('restore.previous', true), '');
   known boolean := false;
+  n bigint;
 begin
   if previous is not null then
     create extension if not exists postgres_fdw;
-    execute format('create server previous foreign data wrapper postgres_fdw options (dbname %L, port %L)',
+    execute format('create server previous foreign data wrapper postgres_fdw options (dbname %L, port %L, fetch_size ''10000'')',
       previous, current_setting('port'));
     execute format('create user mapping for current_user server previous options (user %L)', current_user);
     create schema previous;
@@ -47,17 +52,12 @@ begin
     ) from server previous into previous;
     select exists (select from users join previous.users p using (id)) into known;
   end if;
-  perform set_config('restore.known', known::text, false);
-end $$;
 
-do $$
-declare
-  n bigint;
-begin
-  if not current_setting('restore.known')::boolean then
+  if not known then
     delete from webhooks;
     get diagnostics n = row_count;
     insert into restored (what, count) values ('消した Webhook', n);
+    raise warning '戻す前の DB がないので、バックアップのあとに無効にした人や、狭くした公開範囲は反映していません。README.md の「戻す」で確かめてください';
     return;
   end if;
 
@@ -65,7 +65,7 @@ begin
   insert into users (id, handle, display_name, email, status, role, disabled_at, created_at)
   select id, handle, display_name, email, status, 'member', disabled_at, created_at
   from previous.users p
-  where p.status = 'disabled' and not exists (select from users u where u.id = p.id)
+  where p.status = 'disabled'
   on conflict do nothing;
   insert into user_identities (id, user_id, provider, subject)
   select i.id, i.user_id, i.provider, i.subject
@@ -85,6 +85,15 @@ begin
   get diagnostics n = row_count;
   insert into restored (what, count) values ('管理者から外したままにした人', n);
 
+  -- 読める人を外したノート。戻す前の DB をノートごとに読みに行くと遅いので、まとめて比べる
+  create temp table lost_readers on commit drop as
+  select note_id
+  from (
+    (select note_id, user_id from note_readers union select note_id, user_id from note_co_editors)
+    except
+    (select note_id, user_id from previous.note_readers union select note_id, user_id from previous.note_co_editors)
+  ) lost;
+
   -- 列挙型は public・restricted・private の順なので、大きいほど狭い。
   -- 消したノートを取り戻すために戻すこともあるので、消さずに、持ち主だけが読めるようにする
   create temp table narrowed on commit drop as
@@ -99,14 +108,7 @@ begin
       or p.visibility > n.visibility
       or (
         n.visibility = 'restricted' and p.visibility = 'restricted'
-        and exists (
-          select user_id from note_readers where note_id = n.id
-          union select user_id from note_co_editors where note_id = n.id
-          except (
-            select user_id from previous.note_readers where note_id = n.id
-            union select user_id from previous.note_co_editors where note_id = n.id
-          )
-        )
+        and n.id in (select note_id from lost_readers)
       )
     );
   update notes set visibility = 'private' where id in (select id from narrowed);
@@ -142,6 +144,8 @@ begin
 
   insert into audit_logs (id, actor_id, action, target_id, detail, created_at)
   select id, actor_id, action, target_id, detail, created_at from previous.audit_logs
+  -- 記録は増える一方なので、続きだけを読む。同時に書かれていた分が抜けないよう、1 日重ねる
+  where created_at >= coalesce((select max(created_at) - interval '1 day' from audit_logs), '-infinity')
   on conflict do nothing;
   get diagnostics n = row_count;
   insert into restored (what, count) values ('引き継いだ監査ログ', n);

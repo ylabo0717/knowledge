@@ -65,16 +65,16 @@ echo "配布物だけで起動し、API・ジョブ処理・画面が動き、�
 # README.md の「バックアップ」「戻す」と同じ手順。鍵は、使い捨てのコンテナの中で作る
 echo '戻すファイル' >restore.txt
 file="$(get /api/v1/attachments -H 'sec-fetch-site: same-origin' -F file=@restore.txt | sed -E 's/.*"url":"([^"]+)".*/\1/')"
-gpg() { docker run --rm -i --network none -v "$work/keys:/root/.gnupg" -v "$work:/work" -w /work --entrypoint gpg "$(docker inspect -f '{{.Image}}' "$(docker compose ps -q postgres)")" --batch --quiet "$@"; }
+gpg() { docker run --rm -i --network none -v "$work/keys:/root/.gnupg" --entrypoint gpg "$(docker inspect -f '{{.Image}}' "$(docker compose ps -q postgres)")" --batch --quiet "$@"; }
 gpg --passphrase '' --quick-generate-key 'knowledge backup' default default never
 gpg --armor --export 'knowledge backup' >backup-key.asc
 backup="$(./backup.sh "$work/backups")"
 [ "$(ls "$backup")" = "$(printf 'db.dump.gpg\nobjects.tar.gpg')" ] || { echo "バックアップが暗号化されていない" >&2; exit 1; }
 if ./restore.sh "$backup" 2>/dev/null; then echo "暗号化したままのバックアップを受け取った" >&2 && exit 1; fi
-for name in db.dump objects.tar; do gpg --output "backups/${backup##*/}/$name" --decrypt "backups/${backup##*/}/$name.gpg"; done
+for name in db.dump objects.tar; do gpg --decrypt <"$backup/$name.gpg" >"$backup/$name"; done
 ./restore.sh "$backup"
 # 同じサーバーに戻せたら、空のサーバーにも戻す
-docker compose down -v
+docker compose down -v --timeout 5
 ./restore.sh "$backup"
 docker compose up -d
 until_ready

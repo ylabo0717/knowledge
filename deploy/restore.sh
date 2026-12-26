@@ -38,8 +38,7 @@ docker run --rm -i --network none --volumes-from "${storage:?versitygw が動い
 # 初めて起動した直後など、まだ中身のない DB は比べる相手にしない
 previous="$(sql -d knowledge -c "select 'knowledge' where to_regclass('public.users') is not null" || true)"
 point="$(sql -d knowledge_restoring -c 'select max(updated_at) from notes')"
-summary="$(docker compose exec -T -e PGOPTIONS="-c restore.previous=$previous" postgres \
-  psql -U knowledge -d knowledge_restoring -qAt -F ': ' -v ON_ERROR_STOP=1 --single-transaction -f - <after-restore.sql)"
+summary="$(sql -d knowledge_restoring -F ': ' --single-transaction -c "set restore.previous = '$previous'" -f - <after-restore.sql)"
 
 kept="knowledge_before_$(date +%Y%m%d_%H%M%S)"
 # 2 つの改名を 1 つのトランザクションにして、knowledge という DB がない間を作らない
@@ -53,9 +52,6 @@ SQL
 ./record-backup.sh
 
 echo "$summary"
-if [[ "$summary" == *"消した Webhook"* ]]; then
-  echo "戻す前の DB がないので、バックアップのあとに無効にした人や、狭くした公開範囲は反映していません。README.md の「戻す」で確かめてください" >&2
-fi
 echo "戻した時点（最後にノートが変わった日時）: ${point:-ノートなし}"
 echo "かかった時間: $SECONDS 秒"
 echo "戻す前の DB: $kept"

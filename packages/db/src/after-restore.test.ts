@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
+import { getTableName, is } from 'drizzle-orm';
+import { PgTable } from 'drizzle-orm/pg-core';
 import type postgres from 'postgres';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import * as schema from './schema.js';
 import { createTestDatabase, type TestDatabase } from './testing.js';
 
 /**
@@ -15,6 +18,27 @@ const uuid = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, '0
 /** DB が返すのと同じ書き方の日時 */
 const LONG_AGO = '1970-01-01 00:00:00+00';
 const [ALICE, BOB, CAROL, DAVE] = [uuid(1), uuid(2), uuid(3), uuid(4)];
+
+/** バックアップのときの中身のまま使い始めてよいテーブル。資格情報・読める人・外への送信先を持つものは、ここに足さずに SQL で扱う */
+const LEFT_AS_BACKED_UP = `
+attachments attachment_previews attachment_variants note_attachments note_attachment_writers revision_attachments
+author_follows tag_follows follow_news_positions note_mutes bookmarks likes comments comment_likes
+note_links note_mentions note_revisions note_tags tags book_headings book_notes feed_items
+note_daily_stats note_reads note_views usage_events user_active_days weekly_mails
+search_attachments search_attachment_chunks search_attachment_embeddings
+search_embedding_chunks search_embedding_generations search_embedding_pending
+last_backup login_attempts manual_pages outbox_events site_settings storage_cleanups`
+  .trim()
+  .split(/\s+/);
+
+it('どのテーブルも、戻したあとに直すか、そのまま使うかを決めてある', () => {
+  const tables = Object.values(schema).flatMap((v) => (is(v, PgTable) ? [getTableName(v)] : []));
+  const handled = [...script.matchAll(/(?:delete from|update|insert into) (\w+)/g)].map(
+    ([, name = '']) => name,
+  );
+  const undecided = tables.filter((name) => !handled.includes(name));
+  expect(undecided.toSorted()).toEqual(LEFT_AS_BACKED_UP.toSorted());
+});
 
 describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
   /** バックアップから戻した DB と、戻す前の DB */
