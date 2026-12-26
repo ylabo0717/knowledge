@@ -73,6 +73,7 @@
 | 使ってよいライセンスだけを使う                                                                                                       | `pnpm run sbom`（`license-policy.json`）                                                                                                                                                                                                      |
 | 見直しを終えてから push する                                                                                                         | Git フック（`scripts/review-gate.mjs`）                                                                                                                                                                                                       |
 | 自動レビューの Claude に、部外者のコメントと、GitHub への書き込みの権限を渡さない                                                    | `scripts/claude-review.test.ts`                                                                                                                                                                                                               |
+| プルリクエストにコメントできるのは、書き込みの権限のある人だけ                                                                       | `.github/workflows/lock-pull-request.yml`                                                                                                                                                                                                     |
 
 ## 守ること
 

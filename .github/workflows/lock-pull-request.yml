@@ -1,0 +1,22 @@
+name: Lock pull request
+
+# リポジトリは公開で、プルリクエストを出せるのは共同作業者だけだが、コメントはだれでもできる。
+# プルリクエストごとにロックし、コメントできるのも書き込みの権限のある人だけにする（リポジトリの設定でのコメントの制限は、最長 6 か月で切れ、issue も止まる）
+on:
+  pull_request:
+    types: [opened, reopened]
+
+permissions: {}
+
+jobs:
+  lock:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api -X PUT "repos/$REPO/issues/$PR/lock"

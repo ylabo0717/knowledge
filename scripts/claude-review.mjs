@@ -19,7 +19,7 @@ const SEVERITIES = ['🔴', '🟡', '🟣'];
 const RESULT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['findings', 'resolved', 'replies', 'omitted'],
+  required: ['findings', 'settled', 'replies', 'omitted'],
   properties: {
     findings: {
       type: 'array',
@@ -37,7 +37,7 @@ const RESULT_SCHEMA = {
         },
       },
     },
-    resolved: { type: 'array', items: { type: 'string' } },
+    settled: { type: 'array', items: { type: 'string' } },
     replies: {
       type: 'array',
       items: {
@@ -81,9 +81,11 @@ const openThreads = (threads) =>
       id: thread.id,
       ...placeOf(thread),
       commentId: thread.comments.nodes[0].databaseId,
-      comments: thread.comments.nodes
-        .filter(isTrusted)
-        .map(({ author, body }) => ({ author: author?.login ?? null, body })),
+      comments: thread.comments.nodes.filter(isTrusted).map((comment) => ({
+        author: comment.author?.login ?? null,
+        byReviewer: isReviewer(comment),
+        body: comment.body,
+      })),
     }));
 
 const THREADS_QUERY = `
@@ -215,20 +217,23 @@ const collect = async () => {
 const comment = async ({ path, line, startLine }, body) => {
   const onLine = { path, line, side: 'RIGHT' };
   const onLines = { ...onLine, start_line: startLine, start_side: 'RIGHT' };
-  const [first] = await request('GET', `${pull()}/files?per_page=1`);
   const places = [
-    startLine < line ? onLines : onLine,
-    { path, subject_type: 'file' },
-    { path: first.filename, subject_type: 'file' },
+    () => (startLine < line ? onLines : onLine),
+    () => ({ path, subject_type: 'file' }),
+    async () => {
+      const [first] = await request('GET', `${pull()}/files?per_page=1`);
+      return { path: first.filename, subject_type: 'file' };
+    },
   ];
-  for (const place of places) {
+  for (const placeAt of places) {
+    const place = await placeAt();
     const text = 'line' in place ? body : body + placeNote(path, line);
     try {
       return await request('POST', `${pull()}/comments`, {
         body: { body: text, commit_id: env('HEAD_SHA'), ...place },
       });
     } catch (error) {
-      if (error.status !== 422 || place === places.at(-1)) throw error;
+      if (error.status !== 422 || placeAt === places.at(-1)) throw error;
     }
   }
 };
@@ -239,27 +244,28 @@ const headlineOf = (body) => {
   return { severity, title: body.split('\n')[0].replace(severity, '').trim() };
 };
 
-const summary = ({ open, settledCount, omitted }) => {
+const summary = ({ open, settled, omitted }) => {
   const count = (mark) => `${mark} ${open.filter(({ severity }) => severity === mark).length}`;
   const cell = (text) => text.replaceAll('|', '\\|').replaceAll('\n', ' ');
-  const rows = open.map(
-    ({ severity, path, line, title }) =>
-      `| ${severity} | \`${path}${line ? `:${line}` : ''}\` | ${cell(title)} |`,
-  );
+  const table = (list) => [
+    '| 重さ | 場所 | 問題 |',
+    '| --- | --- | --- |',
+    ...list.map(
+      ({ severity, path, line, title }) =>
+        `| ${severity} | \`${path}${line ? `:${line}` : ''}\` | ${cell(title)} |`,
+    ),
+  ];
   return [
     '## Claude review',
     '',
     ...(open.length === 0
       ? ['問題は見つからなかった。']
-      : [
-          `未解決の指摘: ${SEVERITIES.map(count).join(' / ')}`,
-          '',
-          '| 重さ | 場所 | 問題 |',
-          '| --- | --- | --- |',
-          ...rows,
-        ]),
+      : [`未解決の指摘: ${SEVERITIES.map(count).join(' / ')}`, '', ...table(open)]),
+    ...(settled.length === 0
+      ? []
+      : ['', '片付いた指摘。スレッドを解決してよい:', '', ...table(settled)]),
     '',
-    `片付いたので解決してよいスレッド: ${settledCount} 件 / 範囲の外で出さなかった指摘: ${omitted} 件`,
+    `範囲の外で出さなかった指摘: ${omitted} 件`,
     '',
     markerOf(env('DIFF_HASH'), env('HEAD_SHA')),
   ].join('\n');
@@ -270,38 +276,44 @@ const summary = ({ open, settledCount, omitted }) => {
  * ここでは解決せず、直した人に任せる
  */
 const SETTLED = '✅ この指摘は片付いた。スレッドを解決してよい。';
+/** 片付いたと返信したあとで、また当てはまるようになったとき */
+const UNSETTLED = '⚠️ この指摘は、いまの差分にまた当てはまる。直すまで解決しない。';
+
+/** このレビューがスレッドに最後に書いたもの */
+const lastReplyOf = ({ comments }) => comments.findLast(({ byReviewer }) => byReviewer)?.body;
 
 const publish = async () => {
   const result = JSON.parse(env('RESULT'));
-  // Claude が返した ID はそのまま使わず、いま未解決の、このレビューのスレッドだけを動かす
+  // Claude が返した ID はそのまま使わず、いま未解決の、このレビューのスレッドだけに返信する
   const threads = await fetchOpenThreads();
-  const settled = threads.filter(({ id }) => result.resolved.includes(id));
+  const settled = threads.filter(({ id }) => result.settled.includes(id));
   const left = threads.filter((thread) => !settled.includes(thread));
-  const replies = [
-    ...settled.map((target) => ({ target, body: SETTLED })),
-    ...result.replies.map(({ thread, body }) => ({
-      target: left.find(({ id }) => id === thread),
-      body,
-    })),
-  ];
-  for (const { target, body } of replies) {
+  const replyTo = (thread) =>
+    settled.includes(thread)
+      ? SETTLED
+      : (result.replies.find((reply) => reply.thread === thread.id)?.body ??
+        (lastReplyOf(thread) === SETTLED ? UNSETTLED : undefined));
+  for (const thread of threads) {
+    const body = replyTo(thread);
     // 送り直したときや、解決されないまま次の回になったときに、同じ返信を重ねない
-    if (target === undefined || target.comments.some((c) => c.body === body)) continue;
-    await request('POST', `${pull()}/comments/${target.commentId}/replies`, { body: { body } });
+    if (body === undefined || lastReplyOf(thread) === body) continue;
+    await request('POST', `${pull()}/comments/${thread.commentId}/replies`, { body: { body } });
   }
   const added = [];
   for (const finding of result.findings) {
     const body = `${finding.severity} **${finding.title}**\n\n${finding.body}`;
-    // 途中で失敗してやり直したときに、書いてある指摘を重ねない
-    if (left.some(({ comments }) => comments[0].body.startsWith(body))) continue;
+    // 途中で失敗してやり直したときに、書いてある指摘を重ねない。別の場所の同じ文面の指摘は、別のものとして書く
+    const isWritten = left.some(
+      ({ path, line, comments }) =>
+        path === finding.path && line === finding.line && comments[0].body.startsWith(body),
+    );
+    if (isWritten) continue;
     added.push(finding);
     await comment(finding, body);
   }
-  const open = [
-    ...left.map(({ path, line, comments: [{ body }] }) => ({ path, line, ...headlineOf(body) })),
-    ...added,
-  ];
-  const text = summary({ open, settledCount: settled.length, omitted: result.omitted });
+  const rowOf = ({ path, line, comments: [{ body }] }) => ({ path, line, ...headlineOf(body) });
+  const open = [...left.map(rowOf), ...added];
+  const text = summary({ open, settled: settled.map(rowOf), omitted: result.omitted });
   const last = await fetchLastSummary();
   await (last
     ? request('PATCH', `${repo()}/issues/comments/${last.id}`, { body: { body: text } })

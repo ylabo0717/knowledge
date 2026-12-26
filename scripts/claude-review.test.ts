@@ -46,7 +46,7 @@ const lastSummary = (id: number, body = OLD_MARKER) => ({
   body,
 });
 const result = (values: object) =>
-  JSON.stringify({ findings: [], resolved: [], replies: [], omitted: 0, ...values });
+  JSON.stringify({ findings: [], settled: [], replies: [], omitted: 0, ...values });
 
 interface Call {
   method: string;
@@ -85,7 +85,7 @@ beforeEach(async () => {
       response.statusCode = status;
       response.end(typeof value === 'string' ? value : JSON.stringify(value));
     };
-    if (call.path === '/graphql' && !call.body.query.includes('mutation')) {
+    if (call.path === '/graphql') {
       // 1 ページに 1 件ずつ返す
       const at = Number(call.body.variables.after ?? 0);
       const pageInfo = { hasNextPage: at + 1 < threads.length, endCursor: String(at + 1) };
@@ -101,7 +101,7 @@ beforeEach(async () => {
     }
     writes.push(call);
     const isLineComment = call.path === '/repos/o/r/pulls/5/comments';
-    return isLineComment && refuses(call.body) ? send('{}', 422) : send({ data: {} });
+    return isLineComment && refuses(call.body) ? send('{}', 422) : send({});
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
 });
@@ -153,8 +153,8 @@ it('部外者のコメントは、Claude に読ませない', async () => {
       line: 1,
       commentId: 7,
       comments: [
-        { author: 'github-actions', body: '🔴 **値が違う**' },
-        { author: 'owner', body: '直した' },
+        { author: 'github-actions', byReviewer: true, body: '🔴 **値が違う**' },
+        { author: 'owner', byReviewer: false, body: '直した' },
       ],
     },
   ]);
@@ -193,7 +193,7 @@ it('指摘を書き、片付いたスレッドには解決してよいと返信�
     RESULT: result({
       findings: [finding],
       // T9 は、いま未解決の、このレビューのスレッドにない
-      resolved: ['T1', 'T9'],
+      settled: ['T1', 'T9'],
       replies: [
         { thread: 'T2', body: '理由' },
         { thread: 'T9', body: '届かない' },
@@ -220,15 +220,23 @@ it('指摘を書き、片付いたスレッドには解決してよいと返信�
   expect(summary).toContain('🔴 1 / 🟡 1 / 🟣 0');
   expect(summary).toContain('| 🟡 | `x.ts:1` | **残った** |');
   expect(summary).toContain('| 🔴 | `x.ts:1` | 値が違う |');
-  expect(summary).toContain('解決してよいスレッド: 1 件');
+  expect(summary).toContain('スレッドを解決してよい');
+  expect(summary).toContain('| 🔴 | `x.ts:1` | **直った** |');
   expect(summary).toContain(`head=${HEAD} -->`);
 
   // 解決されないまま次の回になっても、同じ返信を重ねない
   const settled = String(writes[0]?.body.body);
   threads = [thread('T1', [say(bot, 'NONE', '🔴 **直った**'), say(bot, 'NONE', settled)])];
   writes = [];
-  await run('publish', { RESULT: result({ resolved: ['T1'] }) });
+  await run('publish', { RESULT: result({ settled: ['T1'] }) });
   expect(writes.map(({ path }) => path)).toEqual(['/repos/o/r/issues/comments/9']);
+
+  // また当てはまるようになったら、解決してよいままにしない
+  writes = [];
+  await run('publish', { RESULT: result({}) });
+  expect(writes[0]?.path).toBe('/repos/o/r/pulls/5/comments/7/replies');
+  expect(writes[0]?.body.body).toContain('また当てはまる');
+  expect(summaryOf(writes[1])).toContain('🔴 1 /');
 });
 
 it('前回から比べられなければ、差分を渡さない。プルリクエストが持つ同じ名前のファイルも読ませない', async () => {
@@ -270,15 +278,18 @@ it('何行かにまたがる指摘は、その範囲に書く', async () => {
 });
 
 it('途中で失敗してやり直しても、同じ返信を重ねない', async () => {
-  threads = [thread('T1', [say(bot, 'NONE', '🔴 **残った**'), say(bot, 'NONE', '理由')])];
+  threads = [
+    thread('T1', [say(bot, 'NONE', '🔴 **残った**'), say(bot, 'NONE', '理由')]),
+    thread('T2', [say(bot, 'NONE', '🟡 **残った**'), say(bot, 'NONE', '前の理由')]),
+  ];
   const replies = [
     { thread: 'T1', body: '理由' },
-    { thread: 'T1', body: '別の理由' },
+    { thread: 'T2', body: '理由' },
   ];
   await run('publish', { RESULT: result({ replies }) });
   expect(writes.map(({ body }) => body.body)).toEqual([
-    '別の理由',
-    expect.stringContaining('🔴 1 /'),
+    '理由',
+    expect.stringContaining('🔴 1 / 🟡 1'),
   ]);
 });
 
@@ -289,6 +300,11 @@ it('途中で失敗してやり直しても、同じ指摘を重ねない', asyn
   await run('publish', { RESULT: result({ findings: [finding] }) });
   expect(writes.map(({ path }) => path)).toEqual(['/repos/o/r/issues/5/comments']);
   expect(summaryOf(writes[0])).toContain('🔴 1 /');
+
+  // 別のファイルの、同じ文面の指摘は書く
+  writes = [];
+  await run('publish', { RESULT: result({ findings: [{ ...finding, path: 'z.ts' }] }) });
+  expect(writes[0]?.body).toMatchObject({ path: 'z.ts', line: 1 });
 });
 
 it('結果が空なら失敗し、何も書かない', async () => {
@@ -306,9 +322,20 @@ it('Claude のジョブに、書き込みの権限と、外へ出られる道具
     'issues: read',
   ]);
   expect(read.match(/github_token: .*/g)).toEqual(['github_token: $' + '{{ github.token }}']);
-  expect(read.match(/(?<=^ +)--(permission-mode|tools|allowedTools) .*/gm)).toEqual([
+  // 同じ設定の別の書き方（--permission-mode=... や settings）が足されても気づくように、Claude に渡す設定を丸ごと比べる
+  const settings = read.slice(read.indexOf('        with:\n          # Claude の'));
+  expect(settings.match(/(?<=^ {10})\w+(?=:)/gm)).toEqual([
+    'claude_code_oauth_token',
+    'github_token',
+    'prompt',
+    'claude_args',
+  ]);
+  const args = settings.split('claude_args: >-\n')[1]?.split('\n\n')[0]?.trim().split(/\n\s*/);
+  expect(args).toEqual([
+    '--model opus',
     '--permission-mode default',
     '--tools "Read,Grep,Glob,Agent"',
     '--allowedTools "Agent"',
+    "--json-schema '$" + "{{ steps.collect.outputs.schema }}'",
   ]);
 });
