@@ -62,10 +62,11 @@ login
 get /api/v1/me | grep '"role":"admin"' >/dev/null || { echo "ログインした人が管理者になっていない" >&2; exit 1; }
 echo "配布物だけで起動し、API・ジョブ処理・画面が動き、最初の管理者がログインできた"
 
-# README.md の「バックアップ」「戻す」と同じ手順。鍵は、使い捨てのコンテナの中で作る
+# README.md の「バックアップ」「戻す」と同じ手順。鍵は、使い捨てのコンテナの中で作る。あとで消せるよう、持ち主を自分にする
+mkdir -m 700 keys
 echo '戻すファイル' >restore.txt
 file="$(get /api/v1/attachments -H 'sec-fetch-site: same-origin' -F file=@restore.txt | sed -E 's/.*"url":"([^"]+)".*/\1/')"
-gpg() { docker run --rm -i --network none -v "$work/keys:/root/.gnupg" --entrypoint gpg "$(docker inspect -f '{{.Image}}' "$(docker compose ps -q postgres)")" --batch --quiet "$@"; }
+gpg() { docker run --rm -i --network none --user "$(id -u):$(id -g)" -v "$work/keys:/keys" --entrypoint gpg "$(docker inspect -f '{{.Image}}' "$(docker compose ps -q postgres)")" --homedir /keys --batch --quiet "$@"; }
 gpg --passphrase '' --quick-generate-key 'knowledge backup' default default never
 gpg --armor --export 'knowledge backup' >backup-key.asc
 backup="$(./backup.sh "$work/backups")"

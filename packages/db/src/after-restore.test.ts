@@ -24,7 +24,7 @@ const LEFT_AS_BACKED_UP = `
 attachments attachment_previews attachment_variants note_attachments note_attachment_writers revision_attachments
 author_follows tag_follows follow_news_positions note_mutes bookmarks likes comments comment_likes
 note_links note_mentions note_revisions note_tags tags book_headings book_notes feed_items
-note_daily_stats note_reads note_views usage_events user_active_days weekly_mails
+note_daily_stats note_reads note_views usage_events user_active_days
 search_attachments search_attachment_chunks search_attachment_embeddings
 search_embedding_chunks search_embedding_generations search_embedding_pending
 last_backup login_attempts manual_pages outbox_events site_settings storage_cleanups`
@@ -63,7 +63,7 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
   const addNote = (
     sql: postgres.Sql,
     id: string,
-    state: { visibility: string; deleted_at?: string },
+    state: { visibility: string; deleted_at?: string; owner_id?: string },
   ) =>
     sql`insert into notes ${sql({ id, owner_id: ALICE, created_by_type: 'human', last_edited_by_type: 'human', ...state })}`;
 
@@ -118,6 +118,8 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     ).toHaveLength(1);
     expect(await sql`select from notifications where outcome is null`).toHaveLength(0);
     expect(await sql`select role from users`).toEqual([{ role: 'admin' }]);
+    // もう送ったかもしれない今週の週次のお知らせを、送らない
+    expect(await sql`select outcome from weekly_mails`).toEqual([{ outcome: 'skipped' }]);
   });
 
   it('バックアップのあとに止めた人と、管理者から外した人を、そのままにする', async () => {
@@ -147,6 +149,26 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     expect(await restored.sql`select subject from user_identities`).toEqual([{ subject: 'dave' }]);
   });
 
+  it('無効にした人が前の復元で別の ID になっていても、ログインに使うアドレスか SSO の人で見つけて無効にする', async () => {
+    await addUser(restored.sql, ALICE, 'alice');
+    await addUser(previous.sql, ALICE, 'alice');
+    const identity = (sql: postgres.Sql, id: string, user: string) =>
+      sql`insert into user_identities (id, user_id, provider, subject) values (${id}, ${user}, 'https://sso.example.com', 'carol')`;
+    // 同じアドレス
+    await addUser(restored.sql, BOB, 'bob');
+    await addUser(previous.sql, uuid(5), 'bob', { status: 'disabled' });
+    // アドレスは変わったが、SSO では同じ人
+    await addUser(restored.sql, CAROL, 'carol');
+    await identity(restored.sql, uuid(16), CAROL);
+    await addUser(previous.sql, uuid(6), 'carol2', { status: 'disabled' });
+    await identity(previous.sql, uuid(17), uuid(6));
+
+    expect(await run(previous)).toHaveProperty('無効のままにした人', 3);
+    expect(
+      await restored.sql`select handle from users where status = 'active' order by handle`,
+    ).toEqual([{ handle: 'alice' }]);
+  });
+
   it('バックアップのあとに読める人を減らしたノートと本は非公開にし、減らしていないものは変えない', async () => {
     /** バックアップのとき → 戻す前。null は完全に消したあと */
     const cases = [
@@ -159,6 +181,7 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
       ['private', 'public', 'private'],
       ['restricted', 'restricted', 'restricted'],
       ['restricted', 'restricted', 'private'],
+      ['restricted', 'transferred', 'restricted'],
     ] as const;
     for (const { sql } of [restored, previous]) {
       await addUser(sql, ALICE, 'alice');
@@ -170,8 +193,15 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
       await addNote(restored.sql, id, { visibility: then });
       if (before === 'trash') {
         await addNote(previous.sql, id, { visibility: 'public', deleted_at: LONG_AGO });
+      } else if (before === 'transferred') {
+        await addNote(previous.sql, id, { visibility: 'restricted', owner_id: BOB });
       } else if (before !== null) await addNote(previous.sql, id, { visibility: before });
     }
+    // バックアップのときゴミ箱にあって、あとで戻してから非公開にしたノート
+    await addNote(restored.sql, uuid(150), { visibility: 'public', deleted_at: LONG_AGO });
+    await addNote(previous.sql, uuid(150), { visibility: 'private' });
+    // 10 件目は、読める人だった人に引き継いだ。引き継ぐと、読める人からは外れる
+    await addPerson(restored.sql, 'note_readers', uuid(109), BOB);
     // 8 件目は読める人を共同編集者に変えて 1 人足し、9 件目は読める人を入れ替えた
     await addPerson(restored.sql, 'note_readers', uuid(107), BOB);
     await addPerson(previous.sql, 'note_co_editors', uuid(107), BOB);
@@ -191,13 +221,14 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     }
 
     expect(await run(previous)).toMatchObject({
-      非公開にしたノート: 5,
+      非公開にしたノート: 6,
       外したままにした共同編集者: 1,
       非公開にした本: 1,
     });
-    expect(await visibilities()).toEqual(cases.map(([, , after]) => after));
-    expect(await restored.sql`select note_id, user_id from note_readers`).toEqual([
+    expect(await visibilities()).toEqual([...cases.map(([, , after]) => after), 'private']);
+    expect(await restored.sql`select note_id, user_id from note_readers order by note_id`).toEqual([
       { note_id: uuid(107), user_id: BOB },
+      { note_id: uuid(109), user_id: BOB },
     ]);
     expect(await restored.sql`select from note_co_editors`).toHaveLength(0);
     expect(
@@ -212,6 +243,32 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     ]);
   });
 
+  it('戻す前の DB が新しい版の形でも、知らない値を狭いほうに倒して戻せる', async () => {
+    const { sql } = previous;
+    await sql`alter type visibility add value 'secret'`;
+    await sql`alter type audit_action add value 'future.action'`;
+    await sql`alter table users add column future text`;
+    for (const each of [restored.sql, sql]) await addUser(each, ALICE, 'alice');
+    await addNote(restored.sql, uuid(100), { visibility: 'restricted' });
+    await addNote(sql, uuid(100), { visibility: 'secret' });
+    await sql`insert into audit_logs (id, action) values (${uuid(30)}, 'future.action'), (${uuid(31)}, 'webhook.deleted')`;
+
+    expect(await run(previous)).toMatchObject({ 非公開にしたノート: 1, 引き継いだ監査ログ: 1 });
+    expect(await visibilities()).toEqual(['private']);
+  });
+
+  it('もう送った週次のお知らせを、もう一度送らない', async () => {
+    const send = (sql: postgres.Sql, week: string, outcome: string) =>
+      sql`insert into weekly_mails values (${ALICE}, ${week}, ${outcome}, now())`;
+    for (const { sql } of [restored, previous]) await addUser(sql, ALICE, 'alice');
+    await send(restored.sql, '2026-12-07', 'sent');
+    await send(previous.sql, '2026-12-14', 'sent');
+    await run(previous);
+    expect(await restored.sql`select week::text, outcome from weekly_mails`).toEqual([
+      { week: '2026-12-14', outcome: 'skipped' },
+    ]);
+  });
+
   it('外へ送る先を戻す前のものにそろえ、監査ログの続きを引き継ぐ', async () => {
     for (const { sql } of [restored, previous]) {
       await addUser(sql, ALICE, 'alice');
@@ -221,12 +278,16 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
       sql`insert into webhooks (id, url, secret, created_by, delivered_seq) values (${id}, ${url}, 's', ${ALICE}, 9)`;
     await hook(restored.sql, uuid(40), 'https://removed.example.com');
     await hook(previous.sql, uuid(41), 'https://added.example.com');
+    // バックアップのあとに初めてログインした人が登録したもの
+    await addUser(previous.sql, BOB, 'bob');
+    await previous.sql`insert into webhooks (id, url, secret, created_by) values (${uuid(42)}, 'https://bob.example.com', 's', ${BOB})`;
     await restored.sql`insert into setting_groups values ('mail', '{"host":"old"}', now()), ('sso', '{}', now())`;
     await previous.sql`insert into setting_groups values ('mail', '{"host":"new"}', now())`;
     await previous.sql`insert into audit_logs (id, action, created_at) values (${uuid(31)}, 'webhook.deleted', now())`;
 
     expect(await run(previous)).toMatchObject({
       '戻す前と同じにした Webhook': 1,
+      '登録した人がバックアップにいないので消した Webhook': 1,
       引き継いだ監査ログ: 1,
     });
     expect(await restored.sql`select url, delivered_seq from webhooks`).toEqual([
@@ -236,8 +297,7 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
       { name: 'mail', value: { host: 'new' } },
     ]);
     // 戻す前の DB へのつなぎを残さない
-    expect(await restored.sql`select from pg_foreign_server`).toHaveLength(0);
-    expect(await restored.sql`select from pg_namespace where nspname = 'previous'`).toHaveLength(0);
+    expect(await restored.sql`select from pg_extension where extname = 'dblink'`).toHaveLength(0);
   });
 
   it('同じ人のいない DB（別のサーバーで初めて起動した空の DB など）とは比べない', async () => {

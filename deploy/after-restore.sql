@@ -34,80 +34,116 @@ begin
   insert into restored (what, count) values ('送らないことにした通知のメール', n);
 end $$;
 
--- 戻す前の DB を、previous スキーマとして読めるようにする。同じ人が 1 人もいなければ、別のサーバーの空の DB などなので使わない
+-- 戻す前の DB を写して比べる。同じ人が 1 人もいなければ、別のサーバーの空の DB などなので使わない。
+-- 前の版に戻したあとなど、戻す前の DB が別の版の形のこともあるので、要る列だけを読み、知らない値は狭いほうに倒す
 do $$
 declare
   previous text := nullif(current_setting('restore.previous', true), '');
+  source text;
   known boolean := false;
   n bigint;
+  missed text;
 begin
   if previous is not null then
-    create extension if not exists postgres_fdw;
-    execute format('create server previous foreign data wrapper postgres_fdw options (dbname %L, port %L, fetch_size ''10000'')',
-      previous, current_setting('port'));
-    execute format('create user mapping for current_user server previous options (user %L)', current_user);
-    create schema previous;
-    import foreign schema public limit to (
-      users, user_identities, notes, note_readers, note_co_editors, books, setting_groups, webhooks, audit_logs
-    ) from server previous into previous;
-    select exists (select from users join previous.users p using (id)) into known;
+    create extension if not exists dblink;
+    source := format('dbname=%L port=%s user=%L', previous, current_setting('port'), current_user);
+    create temp table previous_users on commit drop as
+    select * from dblink(source, 'select id, handle, display_name, email, status::text, role::text, disabled_at, created_at from users')
+      as p (id uuid, handle text, display_name text, email text, status text, role text, disabled_at timestamptz, created_at timestamptz);
+    select exists (select from users join previous_users p using (id)) into known;
   end if;
 
   if not known then
     delete from webhooks;
     get diagnostics n = row_count;
     insert into restored (what, count) values ('消した Webhook', n);
-    raise warning '戻す前の DB がないので、バックアップのあとに無効にした人や、狭くした公開範囲は反映していません。README.md の「戻す」で確かめてください';
+    -- 今週の週次のお知らせは、もう送ったかどうかが分からないので送らない
+    insert into weekly_mails (recipient_id, week, outcome, recorded_at)
+    select id, date_trunc('week', now() at time zone 'Asia/Tokyo')::date - 7, 'skipped', now() from users
+    on conflict (recipient_id) do update
+      set week = excluded.week, outcome = excluded.outcome, recorded_at = excluded.recorded_at
+      where weekly_mails.week < excluded.week;
+    raise warning '戻す前の DB と比べていないので、バックアップのあとに無効にした人や、狭くした公開範囲は反映していません。README.md の「戻す」で確かめてください';
     return;
   end if;
 
+  create temp table previous_identities on commit drop as
+  select * from dblink(source, 'select id, user_id, provider, subject from user_identities')
+    as p (id uuid, user_id uuid, provider text, subject text);
+
   -- バックアップのあとに作られて無効になった人も、そのままだと新しい人としてログインできてしまうので、無効のまま足す
   insert into users (id, handle, display_name, email, status, role, disabled_at, created_at)
-  select id, handle, display_name, email, status, 'member', disabled_at, created_at
-  from previous.users p
-  where p.status = 'disabled'
+  select id, handle, display_name, email, 'disabled', 'member', disabled_at, created_at
+  from previous_users where status = 'disabled'
   on conflict do nothing;
   insert into user_identities (id, user_id, provider, subject)
   select i.id, i.user_id, i.provider, i.subject
-  from previous.user_identities i
-  join previous.users p on p.id = i.user_id and p.status = 'disabled'
+  from previous_identities i
+  join previous_users p on p.id = i.user_id and p.status = 'disabled'
   join users u on u.id = i.user_id
   on conflict do nothing;
-  update users u set status = 'disabled', disabled_at = p.disabled_at
-  from previous.users p
-  where p.id = u.id and p.status = 'disabled' and u.status <> 'disabled';
-  select count(*) into n from users u join previous.users p using (id) where p.status = 'disabled';
+  -- 前にも戻したことがあると、同じ人が別の ID になっていることがあるので、ログインに使うアドレスと SSO の人でも探す
+  create temp table disabled_people on commit drop as
+  select u.id, p.id as previous_id, p.disabled_at
+  from previous_users p
+  join users u on u.id = p.id or u.email = p.email
+  where p.status = 'disabled'
+  union
+  select i.user_id, p.id, p.disabled_at
+  from previous_users p
+  join previous_identities pi on pi.user_id = p.id
+  join user_identities i using (provider, subject)
+  where p.status = 'disabled';
+  update users u set status = 'disabled', disabled_at = d.disabled_at
+  from disabled_people d where d.id = u.id and u.status <> 'disabled';
+  select count(distinct id) into n from disabled_people;
   insert into restored (what, count) values ('無効のままにした人', n);
+  select string_agg(email, ', ' order by email) into missed
+  from previous_users where status = 'disabled' and id not in (select previous_id from disabled_people);
+  if missed is not null then
+    raise warning '同じユーザー名の人がいて、無効のまま引き継げませんでした。ログインしてきたら管理画面で無効にしてください: %', missed;
+  end if;
 
   update users u set role = 'member'
-  from previous.users p
-  where p.id = u.id and p.role = 'member' and u.role = 'admin';
+  from previous_users p
+  where p.id = u.id and p.role <> 'admin' and u.role = 'admin';
   get diagnostics n = row_count;
   insert into restored (what, count) values ('管理者から外したままにした人', n);
 
-  -- 読める人を外したノート。戻す前の DB をノートごとに読みに行くと遅いので、まとめて比べる
+  -- 列挙型は public・restricted・private の順なので、narrowness が大きいほど狭い。知らない値は null
+  create temp table previous_notes on commit drop as
+  select id, owner_id, array_position(enum_range(null::visibility)::text[], visibility) as narrowness, deleted
+  from dblink(source, 'select id, owner_id, visibility::text, deleted_at is not null from notes')
+    as p (id uuid, owner_id uuid, visibility text, deleted boolean);
+  -- 引き継いで持ち主になった人は、読める人と共同編集者から外れている。戻すと持ち主も戻るので、外したものとみなさない
+  create temp table previous_co_editors on commit drop as
+  select * from dblink(source, 'select note_id, user_id from note_co_editors') as p (note_id uuid, user_id uuid)
+  union
+  select id, owner_id from previous_notes;
+  -- 読める人を外したノート
   create temp table lost_readers on commit drop as
-  select note_id
-  from (
-    (select note_id, user_id from note_readers union select note_id, user_id from note_co_editors)
-    except
-    (select note_id, user_id from previous.note_readers union select note_id, user_id from previous.note_co_editors)
-  ) lost;
+  (select note_id, user_id from note_readers union select note_id, user_id from note_co_editors)
+  except
+  (
+    select * from dblink(source, 'select note_id, user_id from note_readers') as p (note_id uuid, user_id uuid)
+    union
+    select note_id, user_id from previous_co_editors
+  );
 
-  -- 列挙型は public・restricted・private の順なので、大きいほど狭い。
-  -- 消したノートを取り戻すために戻すこともあるので、消さずに、持ち主だけが読めるようにする
+  -- 消したノートを取り戻すために戻すこともあるので、消さずに、持ち主だけが読めるようにする。
+  -- バックアップのときゴミ箱にあったノートも、ゴミ箱から戻すと元の公開範囲で見えるので、同じように狭める
   create temp table narrowed on commit drop as
   select n.id
   from notes n
-  left join previous.notes p on p.id = n.id
+  left join previous_notes p on p.id = n.id
   where n.visibility <> 'private'
-    and n.deleted_at is null
     and (
-      p.id is null
-      or p.deleted_at is not null
-      or p.visibility > n.visibility
+      p.narrowness is null
+      or p.narrowness > array_position(enum_range(null::visibility), n.visibility)
+      or (p.deleted and n.deleted_at is null)
       or (
-        n.visibility = 'restricted' and p.visibility = 'restricted'
+        n.visibility = 'restricted'
+        and p.narrowness = array_position(enum_range(null::visibility), 'restricted')
         and n.id in (select note_id from lost_readers)
       )
     );
@@ -116,42 +152,64 @@ begin
   delete from note_readers where note_id in (select id from narrowed);
   delete from note_co_editors where note_id in (select id from narrowed);
   update search_documents set visibility = 'private', reader_ids = '{}' where note_id in (select id from narrowed);
-  insert into note_changes (note_id, kind) select id, 'visibility' from narrowed;
+  insert into note_changes (note_id, kind)
+  select id, 'visibility' from narrowed join notes using (id) where deleted_at is null;
   insert into restored (what, count) values ('非公開にしたノート', n);
 
   delete from note_co_editors c
   where not exists (
-    select from previous.note_co_editors p where p.note_id = c.note_id and p.user_id = c.user_id
+    select from previous_co_editors p where p.note_id = c.note_id and p.user_id = c.user_id
   );
   get diagnostics n = row_count;
   insert into restored (what, count) values ('外したままにした共同編集者', n);
 
-  update books b set visibility = 'private'
-  where b.visibility <> 'private'
-    and not exists (select from previous.books p where p.id = b.id and p.visibility <= b.visibility);
+  update books set visibility = 'private'
+  where visibility <> 'private'
+    and id not in (
+      select id from dblink(source, $q$select id from books where visibility::text = 'public'$q$) as p (id uuid)
+    );
   get diagnostics n = row_count;
   insert into restored (what, count) values ('非公開にした本', n);
 
   -- 外へ送る先（メール・SSO・意味検索・Webhook）は、戻す前のものにそろえる。変更の連番は戻るので、どこまで知らせたかは忘れる
   delete from setting_groups;
-  insert into setting_groups (name, value, updated_at) select name, value, updated_at from previous.setting_groups;
+  insert into setting_groups (name, value, updated_at)
+  select * from dblink(source, 'select name, value, updated_at from setting_groups')
+    as p (name text, value jsonb, updated_at timestamptz);
   delete from webhooks;
+  create temp table previous_webhooks on commit drop as
+  select * from dblink(source, 'select id, url, secret, created_by, created_at from webhooks')
+    as p (id uuid, url text, secret text, created_by uuid, created_at timestamptz);
   insert into webhooks (id, url, secret, created_by, created_at)
   select w.id, w.url, w.secret, w.created_by, w.created_at
-  from previous.webhooks w join users u on u.id = w.created_by;
+  from previous_webhooks w join users u on u.id = w.created_by;
   get diagnostics n = row_count;
   insert into restored (what, count) values ('戻す前と同じにした Webhook', n);
+  select count(*) - n into n from previous_webhooks;
+  insert into restored (what, count) values ('登録した人がバックアップにいないので消した Webhook', n);
 
-  insert into audit_logs (id, actor_id, action, target_id, detail, created_at)
-  select id, actor_id, action, target_id, detail, created_at from previous.audit_logs
+  -- 今週の週次のお知らせを、もう一度送らない
+  insert into weekly_mails (recipient_id, week, outcome, recorded_at)
+  select recipient_id, week, 'skipped', recorded_at
+  from dblink(source, $q$select recipient_id, week, recorded_at from weekly_mails where outcome::text <> 'failed'$q$)
+    as p (recipient_id uuid, week date, recorded_at timestamptz)
+  on conflict (recipient_id) do update
+    set week = excluded.week, outcome = excluded.outcome, recorded_at = excluded.recorded_at
+    where weekly_mails.week < excluded.week or weekly_mails.outcome = 'failed';
+
   -- 記録は増える一方なので、続きだけを読む。同時に書かれていた分が抜けないよう、1 日重ねる
-  where created_at >= coalesce((select max(created_at) - interval '1 day' from audit_logs), '-infinity')
+  insert into audit_logs (id, actor_id, action, target_id, detail, created_at)
+  select id, actor_id, action::audit_action, target_id, detail, created_at
+  from dblink(source, format(
+    'select id, actor_id, action::text, target_id, detail, created_at from audit_logs where created_at >= %L',
+    coalesce((select max(created_at) - interval '1 day' from audit_logs), '-infinity')
+  )) as p (id uuid, actor_id uuid, action text, target_id uuid, detail text, created_at timestamptz)
+  where action = any (enum_range(null::audit_action)::text[])
   on conflict do nothing;
   get diagnostics n = row_count;
   insert into restored (what, count) values ('引き継いだ監査ログ', n);
 end $$;
 
-drop schema if exists previous cascade;
-drop extension if exists postgres_fdw cascade;
+drop extension if exists dblink;
 
 select what, count from restored order by step;

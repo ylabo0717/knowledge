@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # backup.sh が書き出したバックアップの中身に戻す。使い方は README.md の「戻す」。
 #
-#   ./restore.sh <バックアップ>   <バックアップ>/db.dump と objects.tar の中身に戻し、画面・API・ジョブ処理を止めたまま終わる
+#   ./restore.sh <バックアップ> [比べる DB]   <バックアップ>/db.dump と objects.tar の中身に戻し、画面・API・ジョブ処理を止めたまま終わる
 #
+# バックアップのあとの失効や無効化は、比べる DB から写す。省くといまの DB（knowledge）、none なら比べない
 # 新しい DB に戻して安全な状態にしてから（after-restore.sql）、いまの DB と入れ替える。途中で失敗しても、いまの DB はそのまま残る
 set -euo pipefail
 
@@ -19,6 +20,14 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 sql() { docker compose exec -T postgres psql -U knowledge -qAt -v ON_ERROR_STOP=1 "$@"; }
 
 docker compose up -d --wait postgres versitygw
+previous="${2:-knowledge}"
+# 読めないのに黙って進むと、止めた人やトークンがまた使えるようになるので、読めなければここで止まる。
+# 初めて起動した直後など、まだ中身のない DB は比べる相手にしない
+if [ "$previous" = none ]; then
+  previous=
+else
+  previous="$(sql -d "$previous" -c "select current_database() where to_regclass('public.users') is not null")"
+fi
 # 戻しているあいだの書き込みは失われるので止める
 docker compose stop caddy web api worker
 
@@ -35,10 +44,11 @@ image="$(docker inspect -f '{{.Image}}' "$(docker compose ps -q postgres)")"
 docker run --rm -i --network none --volumes-from "${storage:?versitygw が動いていません}" --entrypoint tar "$image" \
   --xattrs --xattrs-include='user.*' -C /data -xf - <"$backup/objects.tar"
 
-# 初めて起動した直後など、まだ中身のない DB は比べる相手にしない
-previous="$(sql -d knowledge -c "select 'knowledge' where to_regclass('public.users') is not null" || true)"
 point="$(sql -d knowledge_restoring -c 'select max(updated_at) from notes')"
-summary="$(sql -d knowledge_restoring -F ': ' --single-transaction -c "set restore.previous = '$previous'" -f - <after-restore.sql)"
+summary="$(sql -d knowledge_restoring -F ': ' --single-transaction -c "set restore.previous = '$previous'" -f - <after-restore.sql)" || {
+  echo "戻した DB を安全な状態にできなかったので、入れ替えていません。README.md の「戻す前の DB と比べられないとき」を見てください" >&2
+  exit 1
+}
 
 kept="knowledge_before_$(date +%Y%m%d_%H%M%S)"
 # 2 つの改名を 1 つのトランザクションにして、knowledge という DB がない間を作らない
