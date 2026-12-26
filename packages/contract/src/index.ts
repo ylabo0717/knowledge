@@ -3128,7 +3128,8 @@ const adminOnly = withAuth({ kind: 'admin' });
 /**
  * 最近ログインしたセッションにだけ許す、重要な操作の起点。開いたままの端末や盗まれた Cookie だけで、
  * あとまで残る権限（トークン・管理者・ログインの道）を作らせず、ほかの人の非公開のノートを読ませないため。
- * 同じことを別の道でできる操作（ノートの引き継ぎ、本文を送る先になる意味検索の設定、ログインコードを送るメールの文面）にも付ける
+ * 同じことを別の道でできる操作（使える人を増やす承認と有効化、ノートの引き継ぎ、本文を送る先になる意味検索の設定、ログインコードを送るメールの文面）にも付ける。
+ * 止めるだけの操作（却下・無効化・失効）は、急ぐときに止まらないよう付けない
  */
 const recentSessionOnly = withAuth({ kind: 'session', recentLogin: true }).errors({
   RECENT_LOGIN_REQUIRED: errors.RECENT_LOGIN_REQUIRED,
@@ -5556,12 +5557,12 @@ export const contract = {
         .input(z.object({ id: z.string(), role: z.enum(['member', 'admin']) }))
         .output(adminUser.omit({ lastLoginAt: true })),
 
-      approve: adminOnly
+      approve: recentAdminOnly
         .route({
           method: 'POST',
           path: '/admin/users/{id}/approve',
           summary: 'ユーザーの承認（管理）',
-          description: `承認待ち（pending）のユーザーに、ログインできるようになったとメールで知らせてから有効にし、監査ログ（GET /admin/audit-logs）に残す。メールを送れなければ承認せず 500（承認待ちのままなので、押し直せばよい）。承認待ちでなければ何もせず、いまのユーザーを返す。無効の人（知らせている間に却下された人も）は 409 USER_DISABLED。いない人は 404 USER_NOT_FOUND。${ADMIN_ONLY}`,
+          description: `承認待ち（pending）のユーザーに、ログインできるようになったとメールで知らせてから有効にし、監査ログ（GET /admin/audit-logs）に残す。メールを送れなければ承認せず 500（承認待ちのままなので、押し直せばよい）。承認待ちでなければ何もせず、いまのユーザーを返す。無効の人（知らせている間に却下された人も）は 409 USER_DISABLED。いない人は 404 USER_NOT_FOUND。${RECENT_LOGIN}。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
@@ -5607,12 +5608,12 @@ export const contract = {
         .input(z.object({ id: z.string() }))
         .output(adminUser.omit({ lastLoginAt: true })),
 
-      enable: adminOnly
+      enable: recentAdminOnly
         .route({
           method: 'POST',
           path: '/admin/users/{id}/enable',
           summary: '無効のユーザーの有効化（管理）',
-          description: `無効のユーザーを有効に戻し、変えたあとのユーザーを返す。無効にする前の画面のセッションは戻らないので、本人がログインし直す。API トークンは、期限が切れておらず失効もしていなければ、また使えるようになる（使わせないなら、先に POST /admin/users/{id}/revoke-access で失効させる）。変わったときは監査ログ（GET /admin/audit-logs）に残し、無効でなければ何もしない（承認待ちの人は承認しない）。いない人は 404 USER_NOT_FOUND。${ADMIN_ONLY}`,
+          description: `無効のユーザーを有効に戻し、変えたあとのユーザーを返す。無効にする前の画面のセッションは戻らないので、本人がログインし直す。API トークンは、期限が切れておらず失効もしていなければ、また使えるようになる（使わせないなら、先に POST /admin/users/{id}/revoke-access で失効させる）。変わったときは監査ログ（GET /admin/audit-logs）に残し、無効でなければ何もしない（承認待ちの人は承認しない）。いない人は 404 USER_NOT_FOUND。${RECENT_LOGIN}。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({

@@ -1,7 +1,8 @@
 import { call } from '../tests/awkward-data.ts';
 import { shots } from './shots.ts';
 
-shots('connect-ai', async ({ page, main, t, sample, shoot }) => {
+shots('connect-ai', async ({ page, main, t, sample, confirm, shoot }) => {
+  await confirm();
   await page.setViewportSize({ width: 900, height: 1300 });
   await page.goto('/settings/tokens');
   const form = main.getByRole('region', { name: t.IssueToken.title });

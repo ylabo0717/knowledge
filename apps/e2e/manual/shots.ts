@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import en from '../../web/messages/en.json' with { type: 'json' };
 import ja from '../../web/messages/ja.json' with { type: 'json' };
 import { call, published } from '../tests/awkward-data.ts';
-import { chooseLocale } from '../tests/people.ts';
+import { chooseLocale, requestCode } from '../tests/people.ts';
 import { samples } from './samples.ts';
 import { sessionFile } from './setup.ts';
 
@@ -24,6 +24,8 @@ interface Stage {
   notes: string[];
   /** page の人のノートを公開し、ID を返す */
   publish(note: Parameters<typeof published>[1]): Promise<string>;
+  /** page の人が、もう一度ログインする。ログインから 15 分を過ぎると断られる操作の直前に呼ぶ */
+  confirm(): Promise<void>;
   /** 新しいノートを書く画面を開いて題を入れ、題の欄を返す */
   newNote(title: string): Promise<Locator>;
   /** 書く画面の、保存の状態の知らせ */
@@ -106,6 +108,17 @@ export function shots(
           sample,
           notes,
           publish: (note) => published(page, note),
+          async confirm() {
+            const { address } = sample[who];
+            // requestCode は日本語の画面を操作する。言語を選んだままログインすると、その人の言語として保存されるので、選ばずに開く
+            await page.context().clearCookies({ name: 'knowledge-locale' });
+            await page.goto('/login?confirm=1');
+            await (await requestCode(page, address))();
+            await page.waitForURL((url) => url.pathname !== '/login');
+            // 前のセッションは消えるので、あとの撮影には新しいものを渡す
+            await page.context().storageState({ path: sessionFile(address) });
+            await chooseLocale(page, locale);
+          },
           async newNote(title) {
             await page.goto('/notes/new');
             const box = page.getByRole('textbox', { name: t.Editor.title });

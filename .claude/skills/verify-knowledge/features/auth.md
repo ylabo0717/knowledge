@@ -20,7 +20,7 @@
 
 ## How to get to it (user POV)
 
-- 画面のログインのページ `/login`（[web-notes.md](./web-notes.md)）。ログインしていれば `?next=`（なければ `/`）へ移る。
+- 画面のログインのページ `/login`（[web-notes.md](./web-notes.md)）。ログインしていれば `?next=`（なければ `/`）へ移る（`?confirm=1` のときを除く）。
 - REST の `/api/v1/auth/code`・`/auth/login`・`/auth/logout`・`/me`。
 
 ## Driving it with verify.sh

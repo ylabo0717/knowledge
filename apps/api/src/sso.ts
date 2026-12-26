@@ -134,7 +134,8 @@ const started = z.object({
   secret: z.string(),
   next: z.string(),
   locale: localeSchema.optional(),
-  confirm: z.boolean(),
+  // この項目がない前の版の Cookie を持って、更新のあとに戻ってくる人がいる
+  confirm: z.boolean().default(false),
 });
 type Started = z.infer<typeof started>;
 

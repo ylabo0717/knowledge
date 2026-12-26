@@ -381,6 +381,8 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       'POST /me/tokens',
       'POST /admin/notes/{id}/read',
       'PATCH /admin/users/{id}',
+      'POST /admin/users/{id}/approve',
+      'POST /admin/users/{id}/enable',
       'POST /admin/users/{id}/transfer-notes',
       'PATCH /admin/settings/login',
       'PATCH /admin/settings/mail',

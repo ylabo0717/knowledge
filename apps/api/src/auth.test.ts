@@ -535,6 +535,19 @@ describe('SSO のログイン', () => {
     expect(await me.json()).toMatchObject({ handle: 'alice' });
   });
 
+  it('本人確認の項目がない前の版の Cookie を持って戻っても、ログインでき、戻り先も失わない', async () => {
+    const { app } = setup({ sso: idp() });
+    const { cookie } = await start(app);
+    const { confirm: _, ...old } = JSON.parse(
+      Buffer.from(cookie.slice(SSO_COOKIE.length + 1), 'base64url').toString(),
+    );
+    const value = Buffer.from(JSON.stringify(old)).toString('base64url');
+    const res = await callback(app, `${SSO_COOKIE}=${value}`);
+    expect(res.headers.get('location')).toBe(
+      'https://knowledge.example.com/login/done?next=%2Fnotes%2F1%3Fx%3D1',
+    );
+  });
+
   it.each([
     ['氏名', '佐藤 美紀', '佐藤 美紀'],
     ['タブを含む氏名', '佐藤 美紀', '佐藤\t美紀'],
