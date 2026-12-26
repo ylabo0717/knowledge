@@ -58,6 +58,7 @@ const note = (over: Partial<Note> = {}): Note => ({
   firstPublishedAt: at,
   deletedAt: null,
   acceptsComments: true,
+  successorId: null,
   ...over,
 });
 

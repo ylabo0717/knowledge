@@ -1043,7 +1043,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       const repository = new PostgresNoteRepository(testDb.db);
       await repository.create(c);
       for (const status of ['normal', 'outdated', 'outdated'] as const) {
-        await repository.setStatus(c.id, owner.id, status, at);
+        await repository.setStatus(c.id, owner.id, { status }, at);
       }
       const { events } = await rowsOf(c.id);
       expect(events.filter(({ type }) => type === 'note.status_changed')).toHaveLength(1);

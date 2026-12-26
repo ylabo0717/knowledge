@@ -699,6 +699,28 @@ describe('管理（/admin）', () => {
     ]);
   });
 
+  it('管理者がほかの人の非公開ノートを読んでも、代わりに読む新しいノートは、管理者がふつうに読めるものだけ出る', async () => {
+    const s = setup();
+    const admin = await s.session('admin', 'admin');
+    const bob = s.token('bob');
+    const old = await s.publishedNote(bob, 'private');
+    const successorSeen = async (visibility: Visibility) => {
+      const successorId = await s.publishedNote(bob, visibility, '新しい題');
+      const chosen = await s.request(
+        `/notes/${old}/status`,
+        bob,
+        { status: 'outdated', successorId },
+        'PUT',
+      );
+      expect(await chosen.json()).toMatchObject({ successor: { id: successorId } });
+      const read = await s.readNote(old, admin.cookie);
+      const { successor } = (await read.json()) as { successor: { title: string } | null };
+      return successor?.title ?? null;
+    };
+    expect(await successorSeen('private')).toBeNull();
+    expect(await successorSeen('public')).toBe('新しい題');
+  });
+
   it('ノートを読むのも、一般の人のセッションと管理者のトークンは 403。ないノートは 404。ほかのサイトからと GET では読めない', async () => {
     const s = setup();
     const admin = await s.session('admin', 'admin');

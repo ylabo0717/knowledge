@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lostPeople, sameAudience, settledAudience, withPerson } from './audience';
+import { gainedReaders, lostPeople, sameAudience, settledAudience, withPerson } from './audience';
 
 const person = (handle: string) => ({
   id: handle,
@@ -30,6 +30,30 @@ describe('公開範囲を変えると外れる人（lostPeople）', () => {
       readers: [],
       coEditors: [],
     });
+  });
+});
+
+describe('公開範囲を変えると新しく読める人（gainedReaders）', () => {
+  const none = { visibility: 'private' as const, readers: [], coEditors: [] };
+
+  it('全員に公開するときは、人数を数えられない', () => {
+    expect(gainedReaders(none, { visibility: 'public', readers: [] })).toBe('everyone');
+  });
+
+  it('もう読める人と共同編集者は数えず、だれも増えなければ null', () => {
+    const from = { visibility: 'restricted' as const, readers: [bob], coEditors: [carol] };
+    expect(gainedReaders(from, { visibility: 'restricted', readers: [bob, carol] })).toBeNull();
+    expect(gainedReaders({ ...from, coEditors: [] }, { ...from, readers: [bob, carol] })).toEqual([
+      carol,
+    ]);
+    // ほかの公開範囲を選んでいる間に覚えている人は、反映されない
+    expect(gainedReaders(from, { visibility: 'private', readers: [carol] })).toBeNull();
+    expect(gainedReaders(none, { visibility: 'restricted', readers: [] })).toBeNull();
+  });
+
+  it('全員が読めるノートからは、だれも増えない', () => {
+    const everyone = { ...none, visibility: 'public' as const };
+    expect(gainedReaders(everyone, { visibility: 'restricted', readers: [bob] })).toBeNull();
   });
 });
 

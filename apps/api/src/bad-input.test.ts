@@ -675,6 +675,8 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'DELETE /notes/{id}/readers/{handle}': { id: limited.id },
     'PUT /notes/{id}/mute': { id: theirs.id },
     'GET /books/{id}': { id: books[0]?.id },
+    // 新しいノートは、outdated のときだけ、読めるほかのノートを選べる
+    'PUT /notes/{id}/status': { status: 'outdated', successorId: theirs.id },
     // 並びは noteIds か outline のどちらか 1 つで送る。題を持つ outline を送る
     'POST /books': { noteIds: undefined },
     'PATCH /books/{id}': { id: books[1]?.id, 'if-match': '"1"', noteIds: undefined },

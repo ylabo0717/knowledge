@@ -97,6 +97,7 @@ const note = (id: string, ownerId: string, over: Partial<Note> = {}): Note => ({
   revision: 1,
   deletedAt: null,
   acceptsComments: true,
+  successorId: null,
   ...over,
 });
 

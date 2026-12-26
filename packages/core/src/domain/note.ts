@@ -18,6 +18,29 @@ export type AuthorType = 'human' | 'agent';
 
 export type NoteStatus = 'normal' | 'outdated';
 
+/** 「この情報は古い」の印。successorId は、代わりに読む新しいノート（選んでいなければ null）で、normal なら必ず null */
+export interface OutdatedState {
+  status: NoteStatus;
+  successorId: string | null;
+}
+
+/**
+ * 「この情報は古い」の印の変更。省いたものは変えない。
+ * 新しいノートだけを変えるときは status を省く。印を外したことを知らない画面から選んでも、印を付け直さないため
+ */
+export interface StatusChange {
+  status?: NoteStatus | undefined;
+  successorId?: string | null | undefined;
+}
+
+/** 印を change のとおりに変えたもの。変わらなければ current をそのまま返す。印がなければ、新しいノートは選べない */
+export function changedStatus(current: OutdatedState, change: StatusChange): OutdatedState {
+  const { status = current.status, successorId = current.successorId } = change;
+  const next = { status, successorId: status === 'normal' ? null : successorId };
+  const same = next.status === current.status && next.successorId === current.successorId;
+  return same ? current : next;
+}
+
 /**
  * 操作する人。画面のログインからか、トークン経由（AI やスクリプト）かで持つものが違う。
  * トークンには管理者の権限を付けないので、役割は画面のログインにだけある
@@ -108,6 +131,11 @@ export interface Note extends NoteSummary {
   deletedAt: Date | null;
   /** コメントを受け付けるか（持ち主が選ぶ）。版ではなくノートの設定なので、公開しても変わらない */
   acceptsComments: boolean;
+  /**
+   * 「この情報は古い」としたノートの、代わりに読む新しいノートの ID。選んでいなければ null。
+   * 読む人がそのノートを読めるとは限らないので、そのまま見せない（findSuccessor）
+   */
+  successorId: string | null;
   /** 読める人として持ち主が指定した人の ID。visibility が restricted でなければ空。読む人には見せない */
   readerIds: string[];
   /** 共同編集者の ID。非公開ノートでは空。読む人には見せない */

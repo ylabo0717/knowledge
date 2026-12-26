@@ -35,10 +35,10 @@ import { requestFailure } from '../../lib/request-failure';
 import { UnsavedMark } from '../../lib/unsaved-mark';
 import { useNoteWords } from '../../lib/use-note-words';
 import { Failure } from '../failure-message';
+import { NoteFinder } from '../note-finder';
 import { EmojiPicker } from '../notes/emoji-picker';
 import { actions, hint, linkButton } from '../styles';
 import { BookRows } from './book-rows';
-import { NoteFinder } from './note-finder';
 
 /**
  * 本を作る・編集する欄。並べ替えの途中を人に見せないよう自動では保存せず、「保存する」でまとめて送り、本のページへ移る。
@@ -249,7 +249,12 @@ export function BookForm({
           {noteRows.length >= BOOK_NOTES_MAX ? (
             <Full takeFocus={changed} />
           ) : (
-            <NoteFinder chosen={new Set(noteRows.map(({ id }) => id))} onChoose={add} />
+            <NoteFinder
+              label={t('add')}
+              placeholder={t('placeholder')}
+              excluded={new Set(noteRows.map(({ id }) => id))}
+              onChoose={add}
+            />
           )}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <Button

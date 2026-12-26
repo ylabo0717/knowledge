@@ -1,5 +1,5 @@
 {
-  "id": "27a94cdd-e30a-4d0a-ad68-b1c447fca616",
+  "id": "2f675b14-eeef-41d1-bb52-a3132cf85b92",
   "prevId": "3ed51b8e-ffbb-47df-9427-c751ddac04be",
   "version": "7",
   "dialect": "postgresql",
@@ -2667,6 +2667,12 @@
           "notNull": true,
           "default": "'normal'"
         },
+        "successor_id": {
+          "name": "successor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "current_revision_id": {
           "name": "current_revision_id",
           "type": "uuid",
@@ -4753,7 +4759,6 @@
         "user.approved",
         "user.disabled",
         "user.enabled",
-        "user.access_revoked",
         "user.notes_transferred",
         "note.read_by_admin",
         "settings.changed",

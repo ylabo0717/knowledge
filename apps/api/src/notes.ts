@@ -14,6 +14,7 @@ import {
   addReader,
   changeVisibility,
   createNote,
+  findSuccessor,
   getDraft,
   getNote,
   getPublicNote,
@@ -121,25 +122,31 @@ export async function summaryOutputs(
     });
 }
 
-/** ノートの応答のうち、読む人ごとに変わる値。いいねの数と自分のいいね・自分のブックマーク・自分のミュート */
+/** 中核の、代わりに読む新しいノートを応答の形にする */
+const toSuccessorOutput = (note: NoteSummary | null): z.input<typeof noteSchema>['successor'] =>
+  note && { id: note.id, title: note.title, status: note.status };
+
+/** ノートの応答のうち、読む人ごとに変わる値。いいねの数と自分のいいね・自分のブックマーク・自分のミュート・読める新しいノート */
 interface ReaderState {
+  successor: NoteSummary | null;
   likes: LikeState;
   bookmarked: boolean;
   muted: boolean;
 }
 
-/** viewer から見た、いいね・ブックマーク・ミュートの状態を読む */
+/** viewer から見た、いいね・ブックマーク・ミュートの状態と、代わりに読む新しいノートを読む */
 export async function readerStateOf(
-  deps: Pick<AppDeps, 'likes' | 'bookmarks' | 'follows'>,
+  deps: Pick<AppDeps, 'likes' | 'bookmarks' | 'follows' | 'notes'>,
   viewer: Viewer,
-  noteId: string,
+  note: Pick<Note, 'id' | 'owner' | 'successorId'>,
 ): Promise<ReaderState> {
-  const [likes, bookmarked, muted] = await Promise.all([
-    deps.likes.count(noteId, viewer.userId),
-    deps.bookmarks.has(viewer.userId, noteId),
-    deps.follows.mutesNote(viewer.userId, noteId),
+  const [likes, bookmarked, muted, successor] = await Promise.all([
+    deps.likes.count(note.id, viewer.userId),
+    deps.bookmarks.has(viewer.userId, note.id),
+    deps.follows.mutesNote(viewer.userId, note.id),
+    findSuccessor(deps, viewer, note),
   ]);
-  return { likes, bookmarked, muted };
+  return { likes, bookmarked, muted, successor };
 }
 
 /**
@@ -147,7 +154,7 @@ export async function readerStateOf(
  */
 export function toNoteOutput(
   note: Note,
-  { likes, bookmarked, muted }: ReaderState,
+  { likes, bookmarked, muted, successor }: ReaderState,
   viewer: Viewer,
   format: z.infer<typeof noteFormat>,
 ): z.input<typeof noteSchema> {
@@ -163,6 +170,7 @@ export function toNoteOutput(
     bookmarked,
     muted,
     acceptsComments: note.acceptsComments,
+    successor: toSuccessorOutput(successor),
     permissions: notePermissions(accessOf(note), viewer),
   };
 }
@@ -320,7 +328,7 @@ export function notesRouter(deps: AppDeps) {
         const section = input.heading === undefined ? undefined : noteSection(note, input.heading);
         if (section === null) throw errors.HEADING_NOT_FOUND();
         const [state] = await Promise.all([
-          readerStateOf(deps, context.viewer, note.id),
+          readerStateOf(deps, context.viewer, note),
           // 取得できたときだけ記録する。記録するのはトークンでの取得だけ
           recordNoteRead(deps, context.viewer, note, context.entry),
         ]);
@@ -461,9 +469,11 @@ export function notesRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireScope)
       .handler(async ({ context, input, errors }) => {
-        const result = await setNoteStatus(deps, context.viewer, input.id, input.status);
-        if (result === null) throw errors.NOT_FOUND();
-        return result;
+        const { id, ...change } = input;
+        const result = await setNoteStatus(deps, context.viewer, id, change);
+        if (result.kind === 'not_found') throw errors.NOT_FOUND();
+        if (result.kind === 'successor_unavailable') throw errors.SUCCESSOR_UNAVAILABLE();
+        return { status: result.status, successor: toSuccessorOutput(result.successor) };
       }),
     getPublicHtml: os.notes.getPublicHtml
       .use(webReader(deps))

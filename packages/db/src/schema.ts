@@ -239,6 +239,12 @@ export const notes = pgTable(
     body: text('body').notNull().default(''),
     visibility: visibilityEnum('visibility').notNull().default('public'),
     status: noteStatusEnum('status').notNull().default('normal'),
+    /**
+     * 「この情報は古い」としたノートの、代わりに読む新しいノート。選んでいなければ null。
+     * 外部キーにしない。完全に消したノートの ID が残っても、読むときに読む人が読めるかを必ず確かめるので、案内が出ないだけで済む。
+     * 古いとしていなければ null にする（changedStatus）。この列を知らない前の版に戻しても書けるよう、制約にはしない
+     */
+    successorId: uuid('successor_id'),
     /** 最新の版 */
     currentRevisionId: uuid('current_revision_id'),
     /** 公開中の版。まだ公開していなければ null */

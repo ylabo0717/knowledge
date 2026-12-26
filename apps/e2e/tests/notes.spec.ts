@@ -77,6 +77,7 @@ test('公開したノートを、ほかの人が読める', async ({ writer, rea
     call(writer, 'POST', `${path}/comments`, { data: { body: '書いた人から' } }),
     call(writer, 'POST', `${path}/comments`, { data: { body: `[report.html](${url})` } }),
     call(reader, 'POST', `${path}/comments`, { data: { body: '読んだ人から' } }),
+    call(writer, 'PUT', `${path}/status`, { data: { status: 'outdated' } }),
   ]);
   await reader.reload();
   const area = await boxOf(reader.getByRole('region', { name: 'コメント' }));
@@ -89,7 +90,7 @@ test('公開したノートを、ほかの人が読める', async ({ writer, rea
   const embed = await boxOf(reader.getByRole('region', { name: 'コメント' }).locator('iframe'));
   expect(embed.right - embed.left).toBeGreaterThan((area.right - area.left) * 0.75);
 
-  // 印刷では、題と本文だけを残し、ヘッダーとコメントの欄を出さない
+  // 印刷では、題と本文と、情報が古いという知らせだけを残し、ヘッダーとコメントの欄を出さない
   const header = reader.getByRole('banner');
   const comments = reader.getByRole('region', { name: 'コメント' });
   await expect(header).toBeVisible();
@@ -99,6 +100,7 @@ test('公開したノートを、ほかの人が読める', async ({ writer, rea
   await expect(comments).toBeHidden();
   await expect(reader.getByRole('heading', { name: title, level: 1 })).toBeVisible();
   await expect(reader.getByText('読んでほしい本文です。')).toBeVisible();
+  await expect(reader.getByRole('note')).toBeVisible();
   await expect(reader.getByRole('main').getByText('📝', { exact: true })).toBeHidden();
 });
 
@@ -362,6 +364,45 @@ test('本文の画像を切り抜いてモザイクを付けると、その画�
 
   await body.press('ControlOrMeta+z');
   await expect.poll(imageUrl).toBe(original);
+});
+
+test('公開範囲を広げる前に、見える版と未公開の変更とコメントを確かめられ、広げても確定した版だけが見える', async ({
+  writer,
+  reader,
+}) => {
+  const path = await write(writer, unique('鍵の案内'), '赤印のキーを使います。');
+  await writer.getByRole('button', { name: '公開設定へ' }).click();
+  const dialog = writer.getByRole('dialog');
+  await dialog.getByRole('radio', { name: '非公開' }).click();
+  await dialog.getByRole('button', { name: '非公開で確定' }).click();
+  await writer.getByRole('button', { name: '編集を続ける' }).click();
+  await call(writer, 'POST', `${path}/comments`, { data: { body: '内覧中の指摘事項です' } });
+  await writer.getByRole('textbox', { name: '本文' }).press('ControlOrMeta+End');
+  await writer.keyboard.type('青印のキーに変えます。');
+  await expect(writer.getByRole('button', { name: '変更を確認' })).toBeVisible();
+  await expect(saved(writer)).toBeVisible();
+
+  // いちばん狭い幅でも、確かめるものが横にはみ出さない
+  await writer.setViewportSize({ width: 320, height: 800 });
+  await writer.goto(path);
+  const choose = (name: string) =>
+    writer.getByRole('radiogroup', { name: '公開範囲' }).getByText(name, { exact: true }).click();
+  await choose('公開');
+  await expect(writer.getByText('見えるようになるのは、バージョン 1 の内容です。')).toBeVisible();
+  await expect(writer.getByText('確定していない変更は反映しても見えません。')).toBeVisible();
+  await expect(writer.getByText('コメント 1 件も見えるようになります。')).toBeVisible();
+  expect(await writer.evaluate(overflowing)).toEqual([]);
+  await writer.getByRole('button', { name: 'キャンセル' }).click();
+  await reader.goto(path);
+  await expect(reader).toHaveTitle('ページが見つかりません | knowledge');
+
+  await choose('公開');
+  await writer.getByRole('button', { name: '変更を反映' }).click();
+  await expect(writer.getByText('公開にしました。')).toBeVisible();
+  await reader.reload();
+  await expect(reader.getByRole('article').first()).toContainText('赤印のキーを使います。');
+  await expect(reader.getByText('青印')).toHaveCount(0);
+  await expect(reader.getByText('内覧中の指摘事項です')).toBeVisible();
 });
 
 test('指定した人だけに公開したノートは、選んだ人だけが読め、外すと読めなくなる', async ({

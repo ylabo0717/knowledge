@@ -312,7 +312,7 @@ describe('listConnections の候補', () => {
     await s.write(alice, { title: '別の記録', markdown: 'ERR_42 が出た' });
     // いちばん新しいが、書いた人が古いとした
     const old = await s.write(alice, { title: '旧版の記録', markdown: 'ERR_43 が出た' });
-    await s.notes.setStatus(old, alice.userId, 'outdated', new Date(0));
+    await s.notes.setStatus(old, alice.userId, { status: 'outdated' }, new Date(0));
     await s.reindex(old);
 
     const suggestions = [

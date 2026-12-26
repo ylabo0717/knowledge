@@ -25,6 +25,7 @@ const note = (revision: number, overrides: Partial<Note> = {}): Note => ({
   bookmarked: false,
   muted: false,
   acceptsComments: true,
+  successor: null,
   permissions: { edit: false, manage: false, like: true },
   ...overrides,
 });
