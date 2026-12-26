@@ -656,7 +656,7 @@ export function adminRouter(deps: AppDeps) {
           return {
             webhook: toWebhookOutput(rotated.webhook),
             secret: rotated.secret,
-            previousUntil: rotated.previousUntil.toISOString(),
+            previousUntil: rotated.previousUntil?.toISOString() ?? null,
           };
         }),
     },

@@ -68,7 +68,12 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       new AesSecretCipher(Buffer.alloc(32, 2)),
     );
     expect((await after.listDue(0, now))[0]?.secrets).toBeNull();
+    // 失敗して再送を待っている。前の値では署名できないので、期限もない
+    const nextAttemptAt = new Date('2026-12-23T11:00:00+09:00');
+    const failed = { attempts: 7, reason: 'SECRET_UNREADABLE', nextAttemptAt } as const;
+    await after.recordFailed(webhook.id, 0, failed);
     const third = await rotate(after);
+    expect(third?.previousUntil).toBeNull();
     expect((await after.listDue(0, now))[0]?.secrets).toEqual([third?.secret]);
   });
 });

@@ -55,7 +55,7 @@ export class MemoryWebhookRepository implements WebhookRepository {
     id: string,
     { now, previousUntil }: { now: Date; previousUntil: Date },
     audit: (url: string) => AuditEntry,
-  ): Promise<{ webhook: Webhook; secret: string } | null> {
+  ): Promise<{ webhook: Webhook; secret: string; previousUntil: Date | null } | null> {
     const row = this.rows.get(id);
     if (row === undefined) return null;
     row.previous = [
@@ -64,7 +64,7 @@ export class MemoryWebhookRepository implements WebhookRepository {
     ];
     row.secret = newWebhookSecret();
     this.users.audits.push({ id: uuidV7Ids.newId(), ...audit(row.url) });
-    return { webhook: toWebhook(row), secret: row.secret };
+    return { webhook: toWebhook(row), secret: row.secret, previousUntil };
   }
 
   async delete(id: string, audit: (url: string) => AuditEntry): Promise<void> {

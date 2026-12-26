@@ -9,7 +9,7 @@
 - `webhooks-signal`: 公開・公開範囲の変更・ゴミ箱への出し入れ・「この情報は古い」の切り替えのあと 1〜2 秒で `POST` が届く。本文は `{"type":"notes.changed","at"}` だけで、題・本文・ノートの ID は出ない。続けて起きた変更は 1 回にまとまる。下書きの保存だけでは送らない。
 - `webhooks-signature`: `webhook-id`・`webhook-timestamp`・`webhook-signature`（Standard Webhooks）。
 - `webhooks-rotate`: `POST /admin/webhooks/<id>/rotate-secret` は `{"webhook","secret","previousUntil"}`。`previousUntil`（24 時間後）までは前の値でも署名し、`webhook-signature` に新しいものから空白で区切って並べる。もう一度交換しても、前の値の期限は変わらない。なければ 404 `WEBHOOK_NOT_FOUND`。
-- `webhooks-secret-stored`: DB の `webhooks.secret` と `previous_secrets` は `SETTINGS_SECRET` で暗号化した値で、`whsec_` は出ない。`SETTINGS_SECRET` を替えると送らずに `SECRET_UNREADABLE` になり、交換すると送れるようになる。
+- `webhooks-secret-stored`: DB の `webhooks.secret` と `previous_secrets` は `SETTINGS_SECRET` で暗号化した値で、`whsec_` は出ない。`SETTINGS_SECRET` を替えると送らずに `SECRET_UNREADABLE` になり、交換すると、再送の時刻を待たずに送り直す（前の値は使えないので `previousUntil` は null）。
 - `webhooks-retry`: 2xx のほか（転送も）・10 秒の時間切れ・つながらない・送れないアドレスは失敗。`attempts` が増え、`lastError` に分類、`nextAttemptAt` が 1・2・4・8・16・32・60 分後（その後は 60 分おき）。`POST /admin/webhooks/<id>/retry` は待たずに次の配信で送る（204。待っていなければ何もしない。なければ 404 `WEBHOOK_NOT_FOUND`）。
 - `webhooks-address`: `127.0.0.1`・`localhost`・`169.254.169.254`・`[::1]` などへは送らず、`ADDRESS_NOT_ALLOWED`。
 - `webhooks-delete`: `DELETE /admin/webhooks/<id>` は 204（もうなくても）。

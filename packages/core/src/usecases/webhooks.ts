@@ -64,19 +64,19 @@ export async function deleteWebhook(
   return 'deleted';
 }
 
-/** 署名に使う秘密の値を交換し、新しい値を返す（返すのはこのときだけ）。previousUntil までは、前の値でも署名する */
+/** 署名に使う秘密の値を交換し、新しい値を返す（返すのはこのときだけ）。previousUntil までは、前の値でも署名する。前の値を読めなければ null */
 export async function rotateWebhookSecret(
   deps: { webhooks: Pick<WebhookRepository, 'rotateSecret'>; clock: Clock },
   viewer: Viewer,
   id: string,
-): Promise<{ webhook: Webhook; secret: string; previousUntil: Date } | 'forbidden' | 'not_found'> {
+): Promise<{ webhook: Webhook; secret: string; previousUntil: Date | null } | 'forbidden' | 'not_found'> {
   if (!isAdmin(viewer)) return 'forbidden';
   const now = deps.clock.now();
   const previousUntil = new Date(now.getTime() + WEBHOOK_SECRET_OVERLAP_MS);
   const rotated = await deps.webhooks.rotateSecret(id, { now, previousUntil }, (url) =>
     webhookAudit(viewer, 'webhook.secret_rotated', id, url, now),
   );
-  return rotated === null ? 'not_found' : { ...rotated, previousUntil };
+  return rotated === null ? 'not_found' : rotated;
 }
 
 /** 失敗して再送を待っている送り先へ、次の配信ですぐ送る。待っていなければ何もしない */

@@ -5,11 +5,15 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 import type { Webhook } from '../../../lib/api';
 
-const rotateSecret = vi.hoisted(() => vi.fn());
-vi.mock('../../../lib/api', () => ({ browserApi: { admin: { webhooks: { rotateSecret } } } }));
+const { create, rotateSecret } = vi.hoisted(() => ({ create: vi.fn(), rotateSecret: vi.fn() }));
+vi.mock('../../../lib/api', () => ({
+  browserApi: { admin: { webhooks: { create, rotateSecret } } },
+}));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
+import { AddWebhook } from './add-webhook';
 import { RotateSecretButton } from './rotate-secret-button';
-import { RotatedSecrets } from './rotated-secrets';
+import { SecretNotices } from './secret-notices';
 
 const webhook = { id: 'w-1', url: 'https://example.com/hook' } as Webhook;
 const other = { id: 'w-2', url: 'https://example.com/other' } as Webhook;
@@ -22,10 +26,10 @@ beforeEach(async () => {
   await act(async () =>
     root.render(
       <WithMessages>
-        <RotatedSecrets>
+        <SecretNotices form={<AddWebhook />}>
           <RotateSecretButton webhook={webhook} />
           <RotateSecretButton webhook={other} />
-        </RotatedSecrets>
+        </SecretNotices>
       </WithMessages>,
     ),
   );
@@ -77,4 +81,21 @@ it('続けてほかの送り先を交換しても、前に見せた値を残す'
   await rotate(other);
   const shown = [...document.querySelectorAll('code')].map((el) => el.textContent);
   expect(shown).toEqual(['whsec_2', 'whsec_3']);
+});
+
+it('前の値を読めなくなっていたら、前の値は使えないと伝える', async () => {
+  rotateSecret.mockResolvedValueOnce({ webhook, secret: 'whsec_2', previousUntil: null });
+  await rotate();
+  expect(document.querySelector('[role=status]')?.textContent).toContain('前の値は使えない');
+});
+
+it('足したばかりの送り先を交換したら、足したときの値を新しい値に入れ替える', async () => {
+  create.mockResolvedValueOnce({ webhook, secret: 'whsec_1' });
+  const url = document.querySelector<HTMLInputElement>('input[name=url]');
+  if (url) url.value = webhook.url;
+  await act(async () => document.querySelector<HTMLButtonElement>('button[type=submit]')?.click());
+  expect(document.querySelector('code')?.textContent).toBe('whsec_1');
+  rotateSecret.mockResolvedValueOnce({ webhook, secret: 'whsec_2', previousUntil });
+  await rotate();
+  expect([...document.querySelectorAll('code')].map((el) => el.textContent)).toEqual(['whsec_2']);
 });

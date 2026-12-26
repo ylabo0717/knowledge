@@ -14,7 +14,7 @@ import { AddWebhook } from './add-webhook';
 import { DeleteWebhookButton } from './delete-webhook-button';
 import { ResendButton } from './resend-button';
 import { RotateSecretButton } from './rotate-secret-button';
-import { RotatedSecrets } from './rotated-secrets';
+import { SecretNotices } from './secret-notices';
 
 export const generateMetadata = headingTitle('Webhooks');
 
@@ -35,27 +35,22 @@ async function Webhooks() {
   const api = await serverApi();
   const { webhooks } = await forAdminPage('/admin/webhooks', api.admin.webhooks.list());
   return (
-    <>
-      <ClientMessages names={['AddWebhook', 'CopyButton']}>
-        <AddWebhook />
-      </ClientMessages>
-      <section aria-labelledby="webhook-list">
-        <h2 id="webhook-list" tabIndex={-1}>
-          {t('list')}
-        </h2>
-        {webhooks.length === 0 ? (
-          <EmptyState>{t('none')}</EmptyState>
-        ) : (
-          <ClientMessages
-            names={['ResendWebhook', 'RotateWebhookSecret', 'DeleteWebhook', 'CopyButton']}
-          >
-            <RotatedSecrets>
-              <WebhookTable webhooks={webhooks} />
-            </RotatedSecrets>
-          </ClientMessages>
-        )}
-      </section>
-    </>
+    <ClientMessages
+      names={['AddWebhook', 'ResendWebhook', 'RotateWebhookSecret', 'DeleteWebhook', 'CopyButton']}
+    >
+      <SecretNotices form={<AddWebhook />}>
+        <section aria-labelledby="webhook-list">
+          <h2 id="webhook-list" tabIndex={-1}>
+            {t('list')}
+          </h2>
+          {webhooks.length === 0 ? (
+            <EmptyState>{t('none')}</EmptyState>
+          ) : (
+            <WebhookTable webhooks={webhooks} />
+          )}
+        </section>
+      </SecretNotices>
+    </ClientMessages>
   );
 }
 

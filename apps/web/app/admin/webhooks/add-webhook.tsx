@@ -14,7 +14,7 @@ import { requestFailure } from '../../../lib/request-failure';
 import { writtenIn } from '../../../lib/written-in';
 import { Failure } from '../../failure-message';
 import { form } from '../../styles';
-import { SecretNotice } from './secret-notice';
+import { useShowSecret } from './secret-notices';
 import { useRefreshAfterSend } from './use-refresh-after-send';
 
 /** 送り先を足すフォーム */
@@ -22,7 +22,7 @@ export function AddWebhook() {
   const t = useTranslations('AddWebhook');
   const errorMessage = useApiErrorMessage();
   const refresh = useRefreshAfterSend();
-  const [added, setAdded] = useState<{ url: string; secret: string } | null>(null);
+  const showSecret = useShowSecret();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -41,7 +41,8 @@ export function AddWebhook() {
       setError(requestFailure(result.error, t('unsettled'), () => reason).message);
       return;
     }
-    setAdded({ url: result.data.webhook.url, secret: result.data.secret });
+    const { webhook, secret } = result.data;
+    showSecret(webhook.id, { secret, message: t('added', { url: webhook.url }) });
     // 応答を待つ間に次の送り先を書き始めていれば、消さない
     if (writtenIn(formElement) === sent) formElement.reset();
     // 足した送り先を一覧に出す
@@ -49,27 +50,24 @@ export function AddWebhook() {
   }
 
   return (
-    <>
-      {added && <SecretNotice secret={added.secret}>{t('added', { url: added.url })}</SecretNotice>}
-      <form className={form} onSubmit={add}>
-        <Field>
-          <FieldLabel>{t('url')}</FieldLabel>
-          <Input
-            type="url"
-            name="url"
-            required
-            maxLength={WEBHOOK_URL_MAX_LENGTH}
-            placeholder={t('urlExample')}
-          />
-        </Field>
-        {error && <Failure className="m-0">{error}</Failure>}
-        <div>
-          <Button type="submit" tone="primary" disabled={pending} data-agent-confirm={t('confirm')}>
-            <PlusIcon />
-            {t('add')}
-          </Button>
-        </div>
-      </form>
-    </>
+    <form className={form} onSubmit={add}>
+      <Field>
+        <FieldLabel>{t('url')}</FieldLabel>
+        <Input
+          type="url"
+          name="url"
+          required
+          maxLength={WEBHOOK_URL_MAX_LENGTH}
+          placeholder={t('urlExample')}
+        />
+      </Field>
+      {error && <Failure className="m-0">{error}</Failure>}
+      <div>
+        <Button type="submit" tone="primary" disabled={pending} data-agent-confirm={t('confirm')}>
+          <PlusIcon />
+          {t('add')}
+        </Button>
+      </div>
+    </form>
   );
 }

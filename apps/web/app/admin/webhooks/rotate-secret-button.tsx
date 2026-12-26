@@ -15,21 +15,25 @@ import { KeyIcon, XIcon } from '../../../components/ui/icons';
 import { browserApi, type Webhook } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { requestFailure } from '../../../lib/request-failure';
+import { useNoteWords } from '../../../lib/use-note-words';
 import { RowFailure } from '../../failure-message';
 import { actions } from '../../styles';
-import { useShowRotated } from './rotated-secrets';
+import { useShowSecret } from './secret-notices';
+import { useRefreshAfterSend } from './use-refresh-after-send';
 
-/** 一覧の行の「署名の値を交換」。受け取る側も期限までに替える必要があるので、ダイアログで確かめてから交換する。新しい値は一覧の上（RotatedSecrets）に出す */
+/** 一覧の行の「署名の値を交換」。受け取る側も期限までに替える必要があるので、ダイアログで確かめてから交換する。新しい値は一覧の上（SecretNotices）に出す */
 export function RotateSecretButton({ webhook: { id, url } }: { webhook: Webhook }) {
   const t = useTranslations('RotateWebhookSecret');
   const errorMessage = useApiErrorMessage();
-  const showRotated = useShowRotated();
+  const { formatDateTime } = useNoteWords();
+  const showSecret = useShowSecret();
+  const refresh = useRefreshAfterSend();
   const [error, setError] = useState<string | null>(null);
 
   async function rotate() {
     setError(null);
     // 前に見せた値は、応答が届かなくても替わっていることがある
-    showRotated(id, null);
+    showSecret(id, null);
     const result = await safe(browserApi.admin.webhooks.rotateSecret({ id }));
     if (result.error !== null) {
       const failure = requestFailure(result.error, t('unsettled'), (each) =>
@@ -38,7 +42,18 @@ export function RotateSecretButton({ webhook: { id, url } }: { webhook: Webhook 
       setError(failure.message);
       return;
     }
-    showRotated(id, { url, ...result.data });
+    const { secret, previousUntil } = result.data;
+    const message =
+      previousUntil === null
+        ? t('rotatedNow', { url })
+        : t.rich('rotated', {
+            url,
+            until: formatDateTime(previousUntil),
+            time: (until) => <time dateTime={previousUntil}>{until}</time>,
+          });
+    showSecret(id, { secret, message });
+    // 値を読めずに止まっていた送り先は、交換するとすぐ送り直す
+    refresh();
   }
 
   return (

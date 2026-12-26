@@ -62,7 +62,7 @@ function setup() {
       if (webhook === undefined) return null;
       rotated.push(times);
       audits.push(audit(webhook.url));
-      return { webhook, secret: 'whsec_next' };
+      return { webhook, secret: 'whsec_next', previousUntil: times.previousUntil };
     },
     listDue: unused,
     recordDelivered: unused,

@@ -2720,13 +2720,14 @@ export interface WebhookRepository {
   /**
    * 署名に使う秘密の値を新しくし、送り先と新しい値を返す。前の値は previousUntil まで listDue で一緒に渡す。
    * 続けて交換しても、期限の前の値は捨てない（応答が届かずにやり直しても、受け取る側に入っている値で確かめられる）。
+   * 前の値を読めなければ、previousUntil は null で、再送を待っていてもすぐ送るようにする。
    * 監査ログも同じトランザクションで書く。送り先がなければ何も書かずに null
    */
   rotateSecret(
     id: string,
     times: { now: Date; previousUntil: Date },
     audit: (url: string) => AuditEntry,
-  ): Promise<{ webhook: Webhook; secret: string } | null>;
+  ): Promise<{ webhook: Webhook; secret: string; previousUntil: Date | null } | null>;
   /** 送り先を消し、消した送り先の URL から作る監査ログを同じトランザクションで書く。もうなければ何も書かない */
   delete(id: string, audit: (url: string) => AuditEntry): Promise<void>;
   /** 失敗して再送を待っている送り先を now に送るようにする。待っていなければ何もしない。送り先がなければ false */

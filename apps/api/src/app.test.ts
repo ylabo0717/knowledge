@@ -258,6 +258,7 @@ describe('API', () => {
     webhooks: {
       list: untouched,
       create: untouched,
+      rotateSecret: untouched,
       delete: untouched,
       retry: untouched,
     },

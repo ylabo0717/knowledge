@@ -73,7 +73,7 @@ export class PostgresWebhookRepository implements WebhookRepository {
     id: string,
     { now, previousUntil }: { now: Date; previousUntil: Date },
     audit: (url: string) => AuditEntry,
-  ): Promise<{ webhook: Webhook; secret: string } | null> {
+  ): Promise<{ webhook: Webhook; secret: string; previousUntil: Date | null } | null> {
     if (!isUuid(id)) return null;
     const secret = newWebhookSecret();
     return this.db.transaction(async (tx) => {
@@ -88,16 +88,23 @@ export class PostgresWebhookRepository implements WebhookRepository {
         .for('update');
       if (!locked) return null;
       const { secret: current, previousSecrets: before, ...row } = locked;
+      const readable = this.cipher.open(current) !== null;
       const previousSecrets = [
-        { secret: current, until: previousUntil.toISOString() },
+        ...(readable ? [{ secret: current, until: previousUntil.toISOString() }] : []),
         ...unexpired(before, now),
       ];
+      // 値を読めずに止まっていた送り先は、再送の時刻を待たずに送る
+      const resume = !readable && row.nextAttemptAt !== null ? { nextAttemptAt: now } : {};
       await tx
         .update(webhooks)
-        .set({ secret: this.cipher.seal(secret), previousSecrets })
+        .set({ secret: this.cipher.seal(secret), previousSecrets, ...resume })
         .where(eq(webhooks.id, id));
       await tx.insert(auditLogs).values(auditRow(audit(row.url)));
-      return { webhook: toWebhook(row), secret };
+      return {
+        webhook: toWebhook({ ...row, ...resume }),
+        secret,
+        previousUntil: readable ? previousUntil : null,
+      };
     });
   }
 
