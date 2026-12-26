@@ -1,14 +1,18 @@
 /** 管理者のアドレスは環境変数で決まる（.env.example） */
 const [admin = ''] = (process.env.ADMIN_EMAILS ?? '').split(',');
 
+/**
+ * 承認を待つ人。名前はまだ決めていない。承認も却下も次に撮るときに元へ戻せず、待ったまま残るので、
+ * どの言語でも同じ人にして、待っている人が 1 人だけの写真にする
+ */
+export const newcomer = { address: 'yuki.mori@example.com' };
+
 /** 画像に写る人とノート。どれも作り話 */
 export const samples = {
   ja: {
     reader: { name: '佐藤 花子', address: 'sato.hanako@example.com' },
     writer: { name: '田中 健', address: 'tanaka.ken@example.com' },
     member: { name: '高橋 直美', address: 'takahashi.naomi@example.com' },
-    /** 承認を待つ人。名前はまだ決めていない */
-    newcomer: { address: 'mori.yuki@example.com' },
     admin: { name: '鈴木 一郎', address: admin },
     notes: [
       {
@@ -46,7 +50,6 @@ export const samples = {
     reader: { name: 'Emma Clark', address: 'emma.clark@example.com' },
     writer: { name: 'Liam Reed', address: 'liam.reed@example.com' },
     member: { name: 'Olivia Brown', address: 'olivia.brown@example.com' },
-    newcomer: { address: 'lucas.gray@example.com' },
     admin: { name: 'Noah Hill', address: admin },
     notes: [
       {

@@ -1,6 +1,7 @@
 import ja from '../../web/messages/ja.json' with { type: 'json' };
 import { call } from '../tests/awkward-data.ts';
 import { requestCode } from '../tests/people.ts';
+import { newcomer } from './samples.ts';
 import { shots } from './shots.ts';
 
 shots(
@@ -13,7 +14,7 @@ shots(
         data: { base, emailDomains: base.emailDomains, requireApproval: required },
       });
     };
-    const { member, newcomer } = sample;
+    const { member } = sample;
 
     await requireApproval(true);
     try {
