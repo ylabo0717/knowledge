@@ -7,13 +7,14 @@ import {
   type PreviewState,
 } from '../domain/attachment.js';
 import type { SessionViewer, Viewer } from '../domain/note.js';
-import type {
-  AttachmentRepository,
-  CommentRepository,
-  ContentReader,
-  NoteRepository,
-  ObjectStorage,
-  OfficeConverter,
+import {
+  type AttachmentRepository,
+  type CommentRepository,
+  type ContentReader,
+  FileServerUnreachableError,
+  type NoteRepository,
+  type ObjectStorage,
+  type OfficeConverter,
 } from '../ports/index.js';
 import {
   convertPendingOfficeFiles,
@@ -596,6 +597,25 @@ describe('添付ファイルの中身', () => {
       status: 'unreadable',
     });
     expect(await read()).toBe(0);
+  });
+
+  it('読む側につながらなければ、残りのファイルを試さず、つながった回に、もとの順で読む', async () => {
+    const s = setup();
+    for (const name of ['a', 'b']) await upload(s, `${name}.pdf`, `%PDF-1.7 ${name}`);
+    const tried: string[] = [];
+    const contents = (up: boolean): ContentReader => ({
+      read: async (bytes, contentType) => {
+        tried.push(String.fromCharCode(...bytes).slice(-1));
+        if (!up) throw new FileServerUnreachableError(new Error('ECONNREFUSED'));
+        return reader().read(bytes, contentType);
+      },
+    });
+    for (let i = 0; i < 4; i++) {
+      await expect(readPendingContents({ ...s.deps, contents: contents(false) })).rejects.toThrow();
+    }
+    expect(tried).toEqual(['a', 'a', 'a', 'a']);
+    expect(await readPendingContents({ ...s.deps, contents: contents(true) })).toBe(2);
+    expect(tried.slice(4)).toEqual(['a', 'b']);
   });
 
   it('ストレージにつながらない間は、何回失敗しても unreadable にせず、つながれば読む', async () => {

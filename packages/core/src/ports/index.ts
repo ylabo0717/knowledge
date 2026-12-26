@@ -2125,12 +2125,19 @@ export interface BodyFile extends Pick<Attachment, 'imageSize'> {
   kind: AttachmentKind;
 }
 
+/** 変換のサーバーか、添付ファイルを読むサーバーにつながらない。どのファイルを渡しても同じなので、続けて試さない */
+export class FileServerUnreachableError extends Error {
+  constructor(cause: unknown) {
+    super('ファイルを開くサーバーにつながらない', { cause });
+  }
+}
+
 /** 添付ファイルの中身を読む口 */
 export interface ContentReader {
   /**
    * contentType（中身を読む種類）のファイルから文字を取り出す。壊れているか、暗号化されているか、時間の上限までに
    * 読みきれなければ null。読んでいる途中で読む側が落ちたら 'interrupted'（そのファイルのせいかは分からない）。
-   * 読む仕組みの失敗（ファイルのせいではないもの）は reject する
+   * 読む仕組みの失敗（ファイルのせいではないもの）は reject する。読む側につながらなければ FileServerUnreachableError
    */
   read(bytes: Uint8Array, contentType: string): Promise<ContentReading | 'interrupted' | null>;
 }
@@ -2143,7 +2150,7 @@ export type OfficeConversion =
   /** 時間の上限までに返らなかったか、途中で変換のサーバーとの接続が切れた。そのファイルが重いのか、サーバーが前のファイルで詰まっているのかは分からない */
   | { kind: 'interrupted' };
 
-/** Word か PowerPoint のファイルを PDF に変換する。変換のサーバーにつながらないか、混んでいれば reject する */
+/** Word か PowerPoint のファイルを PDF に変換する。変換のサーバーが混んでいれば reject し、つながらなければ FileServerUnreachableError */
 export interface OfficeConverter {
   toPdf(bytes: Uint8Array, contentType: PreviewableContentType): Promise<OfficeConversion>;
 }

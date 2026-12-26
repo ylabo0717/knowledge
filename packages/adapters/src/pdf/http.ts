@@ -6,15 +6,18 @@ import { READ_TIMEOUT_MS, WorkerContentReader } from './pdf.js';
 import { type ReadingMessage, UNREADABLE_STATUS } from './reader-server.js';
 
 /**
- * 1 件の応答を待つ上限。ジョブ処理は 2 つのジョブ（中身を読む・変換した PDF の表紙を作る）から同時に送り、サーバーは 1 件ずつ読むので、
- * 前の 1 件が上限まで掛かっても待てる長さにする
+ * 1 件の応答を待つ上限。ジョブ処理だけが起動し直すと、サーバーは前に受け取った 1 件を読み終えてから読むので、
+ * その 1 件が上限まで掛かっても待てる長さにする
  */
 export const READER_TIMEOUT_MS = READ_TIMEOUT_MS * 2 + 30_000;
 
 /** 応答の大きさの上限（バイト）。上限まで入った文字（CONTENT_TEXT_MAX）を JSON で逃がした大きさと、表紙が入る */
 const MAX_RESPONSE_BYTES = 32 * 1024 ** 2;
 
-const isSize = (value: unknown): value is number => Number.isInteger(value) && Number(value) > 0;
+/** 数の上限。PostgreSQL の integer に入らないと、保存が失敗し続け、いつまでも読み直す */
+const MAX_INTEGER = 2 ** 31 - 1;
+const isSize = (value: unknown): value is number =>
+  Number.isInteger(value) && Number(value) > 0 && Number(value) <= MAX_INTEGER;
 
 /** 応答の本文を読んだ結果にする。決めた形でなければ null */
 function parseReading(body: Uint8Array): ContentReading | null {
@@ -36,15 +39,28 @@ function parseReading(body: Uint8Array): ContentReading | null {
 
 /**
  * 別のコンテナで動く、添付ファイルを読むサーバー（reader-server.ts）に読ませる。
- * サーバーは、開いたファイルに乗っ取られているかもしれないので、応答の時間・大きさ・形を確かめる
+ * サーバーは、開いたファイルに乗っ取られているかもしれないので、応答の時間・大きさ・形を確かめる。
+ * 2 つのジョブ（中身を読む・変換した PDF の表紙を作る）から呼ばれても 1 件ずつ送る。一緒に送ると、サーバーが落ちたときに、
+ * まだ読んでいなかったファイルまで途中で切れたと数えてしまう
  */
 export class HttpContentReader implements ContentReader {
+  private previous: Promise<unknown> = Promise.resolve();
+
   constructor(
     private readonly url: string,
     private readonly timers: Timers = realTimers,
   ) {}
 
-  async read(
+  read(bytes: Uint8Array, contentType: string): Promise<ContentReading | 'interrupted' | null> {
+    const reading = this.previous.then(() => this.send(bytes, contentType));
+    this.previous = reading.then(
+      () => {},
+      () => {},
+    );
+    return reading;
+  }
+
+  private async send(
     bytes: Uint8Array,
     contentType: string,
   ): Promise<ContentReading | 'interrupted' | null> {

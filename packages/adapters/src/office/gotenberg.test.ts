@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { FileServerUnreachableError } from '@knowledge/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ManualTimers } from '../testing/manual-timers.js';
 import { retryingAtOnce, stoppedServer } from '../testing/stopped-server.js';
@@ -103,7 +104,7 @@ describe('GotenbergOfficeConverter', () => {
 
   it('サーバーにつながらないままなら失敗にする', async () => {
     const converter = new GotenbergOfficeConverter((await stoppedServer()).url, retryingAtOnce());
-    await expect(converter.toPdf(bytes, DOCX)).rejects.toThrow('fetch failed');
+    await expect(converter.toPdf(bytes, DOCX)).rejects.toBeInstanceOf(FileServerUnreachableError);
   });
 
   it('前のファイルで落ちたサーバーが起動し直すのを待って変換する', async () => {

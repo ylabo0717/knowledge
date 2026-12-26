@@ -14,17 +14,18 @@ import { stripImageMetadata } from '../domain/image-metadata.js';
 import { imageSize } from '../domain/image-size.js';
 import type { Viewer } from '../domain/note.js';
 import { isVideoType, stripVideoMetadata, videoSize } from '../domain/video.js';
-import type {
-  AttachmentRepository,
-  ByteSpan,
-  Clock,
-  CommentRepository,
-  ContentReader,
-  IdGenerator,
-  NoteRepository,
-  ObjectStorage,
-  OfficeConverter,
-  StorageCleanupRepository,
+import {
+  type AttachmentRepository,
+  type ByteSpan,
+  type Clock,
+  type CommentRepository,
+  type ContentReader,
+  FileServerUnreachableError,
+  type IdGenerator,
+  type NoteRepository,
+  type ObjectStorage,
+  type OfficeConverter,
+  type StorageCleanupRepository,
 } from '../ports/index.js';
 import { getNote } from './notes.js';
 import type { Stoppable } from './stoppable.js';
@@ -311,7 +312,7 @@ export async function readPendingContents(
   );
 }
 
-/** 1 件が失敗したら後ろへ回して（postpone）続きを処理し、失敗があればまとめて最後に投げる。処理した数を返す */
+/** 1 件が失敗したら後ろへ回して（postpone）続きを処理し、失敗があればまとめて最後に投げる。ファイルを開くサーバーにつながらなければ、そこでやめる。処理した数を返す */
 async function forEachPending(
   { stopping }: Stoppable,
   pending: Attachment[],
@@ -330,6 +331,8 @@ async function forEachPending(
     } catch (error) {
       failed++;
       errors.push(error);
+      // 残りも同じように失敗する。待つ時間を 1 件ごとに重ねず、順番も変えずに、次の回に試す
+      if (error instanceof FileServerUnreachableError) break;
       try {
         await postpone(attachment.id);
       } catch (postponeError) {

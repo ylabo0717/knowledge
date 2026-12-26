@@ -1,6 +1,11 @@
 import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { ContentReader, ContentReading } from '@knowledge/core';
+import { buffer } from 'node:stream/consumers';
+import {
+  type ContentReader,
+  type ContentReading,
+  FileServerUnreachableError,
+} from '@knowledge/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ManualTimers } from '../testing/manual-timers.js';
 import { retryingAtOnce, stoppedServer } from '../testing/stopped-server.js';
@@ -49,7 +54,7 @@ describe('createReaderServer', () => {
     const started: string[] = [];
     const finish: ((reading: ContentReading | null) => void)[] = [];
     const waiters: (() => void)[] = [];
-    const { client } = await connect({
+    const { url, client } = await connect({
       read: (bytes) =>
         new Promise((resolve) => {
           started.push(decode(bytes));
@@ -62,7 +67,7 @@ describe('createReaderServer', () => {
     };
     const first = client.read(utf8('1'), 'text/plain');
     await next(1);
-    const second = client.read(utf8('2'), 'text/plain');
+    const second = new HttpContentReader(url).read(utf8('2'), 'text/plain');
     expect(started).toEqual(['1']);
     finish[0]?.(null);
     expect(await first).toBeNull();
@@ -117,6 +122,19 @@ describe('HttpContentReader', () => {
     expect(await read(half)).toBe('interrupted');
   });
 
+  it('1 件ずつ送り、読んでいるファイルでサーバーが落ちても、待っていたファイルは途中で切れたことにしない', async () => {
+    const received: string[] = [];
+    const reader = await connect(async (request, response) => {
+      const text = decode(await buffer(request));
+      received.push(text);
+      if (text === '落とす') request.socket.destroy();
+      else response.end('{"text":"読めた","pdf":null}');
+    });
+    const results = ['落とす', '次'].map((text) => reader.read(utf8(text), 'text/plain'));
+    expect(await Promise.all(results)).toEqual(['interrupted', { text: '読めた', pdf: null }]);
+    expect(received).toEqual(['落とす', '次']);
+  });
+
   it('時間の上限までに返らなければ、待つのをやめて、途中で切れたと返す', async () => {
     const timers = new ManualTimers();
     const result = read(await connect(() => {}, timers));
@@ -127,7 +145,7 @@ describe('HttpContentReader', () => {
 
   it('サーバーにつながらないままなら、ファイルのせいにせず失敗にする', async () => {
     const reader = new HttpContentReader((await stoppedServer()).url, retryingAtOnce());
-    await expect(read(reader)).rejects.toThrow('fetch failed');
+    await expect(read(reader)).rejects.toBeInstanceOf(FileServerUnreachableError);
   });
 
   it('前のファイルで落ちたサーバーが起動し直すのを待って読む', async () => {
@@ -167,6 +185,7 @@ describe('HttpContentReader', () => {
     '{"text":"a"}',
     '{"text":"a","pdf":{}}',
     JSON.stringify({ text: 'a', pdf: { pageCount: 0, cover } }),
+    JSON.stringify({ text: 'a', pdf: { pageCount: 2 ** 31, cover } }),
     JSON.stringify({ text: 'a', pdf: { pageCount: 1, cover: { ...cover, width: '480' } } }),
     JSON.stringify({ text: 'a', pdf: { pageCount: 1, cover: { ...cover, height: 1.5 } } }),
     JSON.stringify({ text: 'a', pdf: { pageCount: 1, cover: { ...cover, base64: null } } }),

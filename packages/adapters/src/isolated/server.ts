@@ -1,3 +1,4 @@
+import { FileServerUnreachableError } from '@knowledge/core';
 import type { Timers } from '../timers.js';
 
 /**
@@ -33,7 +34,7 @@ interface Reply {
 }
 
 /**
- * ファイルを POST して、応答を受け取る。つながらなければ、つながるまで RETRY_MS ごとに試し直し、RETRIES 回試してもつながらなければその失敗を投げる。
+ * ファイルを POST して、応答を受け取る。つながらなければ、つながるまで RETRY_MS ごとに試し直し、RETRIES 回試してもつながらなければ FileServerUnreachableError。
  * ファイルを開いて落ちたサーバーが起動し直すのを待たないと、後ろの正常なファイルが、落とすファイルをあきらめるまで何分も処理されない
  */
 export async function postFile(
@@ -45,7 +46,8 @@ export async function postFile(
     try {
       return await postOnce(url, init, limits);
     } catch (error) {
-      if (retries === RETRIES || !failedFor(error, UNREACHABLE)) throw error;
+      if (!failedFor(error, UNREACHABLE)) throw error;
+      if (retries === RETRIES) throw new FileServerUnreachableError(error);
     }
     await new Promise<void>((resolve) => limits.timers.setTimeout(resolve, RETRY_MS));
   }

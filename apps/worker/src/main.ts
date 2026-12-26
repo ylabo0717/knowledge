@@ -38,6 +38,7 @@ import {
   systemClock,
   TeiConnector,
   uuidV7Ids,
+  WorkerContentReader,
   webOriginFromEnv,
 } from '@knowledge/adapters';
 import {
@@ -136,6 +137,11 @@ async function main() {
   const storage = new S3ObjectStorage(s3ConfigFromEnv(process.env));
   const storageCleanups = new PostgresStorageCleanupRepository(db);
   const contents = contentReaderFromEnv(process.env);
+  if (contents instanceof WorkerContentReader) {
+    logger.warn(
+      'CONTENT_READER_URL がないので、添付ファイルの中身を、DB とストレージの鍵を持つこのプロセスの中で読む。本番では、鍵を渡さない別のコンテナに読ませる（deploy/compose.yaml の reader）',
+    );
+  }
   const converter = new GotenbergOfficeConverter(officeConverterUrlFromEnv(process.env));
   const cipher = secretCipherFromEnv(process.env);
   const webhooks = new PostgresWebhookRepository(db, cipher);
