@@ -36,7 +36,7 @@
 - 管理者。他人の公開範囲の限られたノートも、画面からなら読める。読んだことは監査ログに残る。下書きとゴミ箱のノートは、管理者でも読めない。管理画面で決める Webhook と推論サーバーの送り先は、運用者が `OUTBOUND_ALLOWED_HOSTS` で限れる（初期値は限らない）
 - 設定した ID プロバイダー、SMTP サーバー、埋め込みのサーバー
 
-Office ファイルの変換サーバー（`gotenberg`）と、添付ファイルの中身を読むサーバー（`reader`）は信頼しません。投稿されたファイルに乗っ取られうるものとして切り離し、データベースにも、ストレージの鍵にも、外のネットワークにも届かないようにしています。ただし、乗っ取られると、そのあとに開く添付ファイル（非公開のノートのものも含む）の中身を読まれ、プレビューの PDF・表紙・検索に使う文字を書き換えられ、通知や検索の更新も含むジョブ処理全体を止められます。
+Office ファイルの変換サーバー（`gotenberg`）と、添付ファイルの中身を読むサーバー（`reader`）は信頼しません。投稿されたファイルに乗っ取られうるものとして切り離し、データベースにも、ストレージの鍵にも、外のネットワークにも届かないようにしています。ただし、乗っ取られると、そのあとに開く添付ファイル（非公開のノートのものも含む）の中身を読まれ、プレビューの PDF・表紙・検索に使う文字を書き換えられ（読んだ中身を、別のファイルの文字に混ぜて攻撃者に渡すこともできます）、通知や検索の更新も含むジョブ処理全体を止められます。
 
 ## 知ったうえで受け入れていること
 
@@ -79,7 +79,7 @@ What we trust:
 - Administrators. From the screens they can read other people's restricted and private notes, and each read is recorded in the audit log. They cannot read other people's drafts or notes in the trash. Operators can limit where the webhooks and the embedding server that administrators configure may point, with `OUTBOUND_ALLOWED_HOSTS` (no limit by default).
 - The configured identity provider, SMTP server and embedding server.
 
-We do not trust the Office file converter (`gotenberg`) or the attachment reader (`reader`). An uploaded file might compromise them, so they run isolated, with no access to the database, storage credentials or outside networks. A compromised one could still read the attachments it opens afterwards, including those of private notes, alter their preview PDFs, covers and searchable text, and stop all background jobs, including notifications and search updates.
+We do not trust the Office file converter (`gotenberg`) or the attachment reader (`reader`). An uploaded file might compromise them, so they run isolated, with no access to the database, storage credentials or outside networks. A compromised one could still read the attachments it opens afterwards, including those of private notes, alter their preview PDFs, covers and searchable text (which can pass what it read to the attacker inside another file's text), and stop all background jobs, including notifications and search updates.
 
 ## Accepted risks
 
