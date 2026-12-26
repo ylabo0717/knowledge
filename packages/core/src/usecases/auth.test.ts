@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { AuditEntry } from '../domain/audit.js';
 import { MailNotConfiguredError } from '../domain/mail-server.js';
 import type { MailTemplates } from '../domain/mail-template.js';
@@ -372,17 +372,20 @@ describe('requestLoginCode', () => {
     const { deps } = setup();
     const send = deps.mailer.send;
     const failures: (() => void)[] = [];
-    deps.mailer.send = () =>
-      new Promise((_, reject) => {
-        failures.push(() => reject(new Error('メールサーバーが止まっている')));
-      });
+    const sendingAll = new Promise<void>((resolve) => {
+      deps.mailer.send = () =>
+        new Promise((_, reject) => {
+          failures.push(() => reject(new Error('メールサーバーが止まっている')));
+          if (failures.length === LOGIN_CODE_SEND_LIMIT) resolve();
+        });
+    });
     const requests = Array.from({ length: LOGIN_CODE_SEND_LIMIT * 2 }, () =>
       requestLoginCode(deps, 'alice@example.com').then(
         (result) => result.kind,
         () => 'failed',
       ),
     );
-    await vi.waitFor(() => expect(failures).toHaveLength(LOGIN_CODE_SEND_LIMIT));
+    await sendingAll;
     for (const fail of failures) fail();
     const kinds = await Promise.all(requests);
     expect(kinds.filter((kind) => kind === 'failed')).toHaveLength(LOGIN_CODE_SEND_LIMIT);

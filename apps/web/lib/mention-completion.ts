@@ -2,6 +2,7 @@ import type { CompletionSource } from '@codemirror/autocomplete';
 import { MENTION_CANDIDATES_MAX, MENTION_HANDLE, MENTION_START } from '@knowledge/contract';
 import type { ApiClient, NoteSummary } from './api';
 import { insideCode, insideOpenLink } from './note-completion';
+import { treeUpTo } from './syntax-tree';
 
 /**
  * 本文とコメントの、人を呼ぶ @ユーザー名（メンション）の補完。@ のあとに人を表示名で出し、
@@ -25,7 +26,8 @@ export function mentionCompletionSource(api: MentionApi): CompletionSource {
     // 全角の ＠ も 1 文字なので、半角にそろえても位置は変わらない
     const before = line.text.slice(0, pos - line.from).replaceAll('＠', '@');
     const query = OPEN_MENTION.exec(before)?.[1];
-    if (query === undefined || insideOpenLink(before) || insideCode(state, pos)) return null;
+    if (query === undefined || insideOpenLink(before) || insideCode(treeUpTo(state, pos), pos))
+      return null;
     const q = query === '' ? {} : { q: query };
     let people: NoteSummary['author'][];
     try {

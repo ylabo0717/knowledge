@@ -1,4 +1,3 @@
-import { syntaxTree } from '@codemirror/language';
 import type { EditorState, Extension } from '@codemirror/state';
 import {
   Decoration,
@@ -7,9 +6,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from '@codemirror/view';
-
-/** 構文木の節 */
-type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
+import { type SyntaxNode, treeGrew, treeSoFar } from './syntax-tree';
 
 /** 隠す文字の範囲 */
 export interface HiddenRange {
@@ -67,7 +64,7 @@ export function hiddenMarkup(state: EditorState, from: number, to: number): Hidd
       if (from < to) hidden.push({ from, to });
     }
   };
-  syntaxTree(state).iterate({
+  treeSoFar(state).iterate({
     from,
     to,
     enter(node) {
@@ -110,12 +107,7 @@ export const livePreview: Extension = ViewPlugin.fromClass(
       this.decorations = decorations(view);
     }
     update(update: ViewUpdate) {
-      if (
-        update.docChanged ||
-        update.selectionSet ||
-        update.viewportChanged ||
-        syntaxTree(update.startState) !== syntaxTree(update.state)
-      ) {
+      if (update.docChanged || update.selectionSet || update.viewportChanged || treeGrew(update)) {
         this.decorations = decorations(update.view);
       }
     }
