@@ -104,7 +104,12 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     { name: 'まだ保存していない設定', base: null },
     {
       name: '保存した設定',
-      base: { defaultEditorMode: 'live' as const, searchParaphrases: [], fileMaxMib: 100 },
+      base: {
+        defaultEditorMode: 'live' as const,
+        searchParaphrases: [],
+        fileMaxMib: 100,
+        uploadQuotaGib: null,
+      },
     },
   ])(
     'PostgresSiteSettingsRepository は、$name を 2 人が同時に変えたら、先に書いた人の分だけを残す',
@@ -123,6 +128,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         defaultEditorMode: 'live' as const,
         searchParaphrases: [pair],
         fileMaxMib: 100,
+        uploadQuotaGib: null,
       });
       try {
         await testDb.db.delete(siteSettings);

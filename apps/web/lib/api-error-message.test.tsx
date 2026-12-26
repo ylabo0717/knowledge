@@ -72,6 +72,17 @@ describe('API のエラーの説明', () => {
     );
   });
 
+  it('1 人の合計の上限を超えたら、上限といまの合計を書く', () => {
+    const overQuota = new ORPCError('UPLOAD_QUOTA_EXCEEDED', {
+      status: 409,
+      defined: true,
+      data: { uploadQuotaGib: 2, usedBytes: 2 * 1024 ** 3 },
+    });
+    expect(apiErrorText(wordsIn('ApiErrors', 'en'))(overQuota)).toContain(
+      "limit of 2 GB per person. You're using 2.0 GB.",
+    );
+  });
+
   it('ログインが切れたら、画面には、トークンのことではなく次にすることを書く', () => {
     expect(apiErrorText(wordsIn('ApiErrors'))(apiError('UNAUTHORIZED', true))).toBe(
       'ログインの有効期限が切れました。別のタブでログインし直してから、もう一度試してください。',
@@ -82,6 +93,8 @@ describe('API のエラーの説明', () => {
     const text = apiErrorText(wordsIn('ApiErrors'));
     const missing: string[] = [];
     for (const [code, messages] of contractErrors()) {
+      // いまの上限と合計が要るので、下のテストで確かめる
+      if (code === 'UPLOAD_QUOTA_EXCEEDED') continue;
       const shown = text(new ORPCError(code, { defined: true, status: 400, message: '文言なし' }));
       if (shown === '文言なし') missing.push(code);
       else if (code !== 'UNAUTHORIZED' && code !== 'PAYLOAD_TOO_LARGE')

@@ -17,6 +17,7 @@ import { chooseLocale, expect, requestCode, signInAsAdmin, test, unique } from '
 const PAGES: Record<string, (places: Places) => string | string[]> = {
   '/': () => '/',
   '/admin': () => '/admin',
+  '/admin/attachments': () => '/admin/attachments',
   '/admin/audit-logs': () => '/admin/audit-logs',
   '/admin/deliveries': () => '/admin/deliveries',
   '/admin/notes/[id]': ({ note }) => `/admin/notes/${note}`,

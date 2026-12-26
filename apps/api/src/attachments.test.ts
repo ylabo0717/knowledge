@@ -207,15 +207,19 @@ function setup() {
     return { id, token, session };
   };
 
-  /** 管理者が、画像でないファイルの上限を変える */
-  const setFileMax = async (fileMaxMib: number) =>
-    siteSettings.update({ ...INITIAL_SITE_SETTINGS, fileMaxMib }, await siteSettings.get(), {
-      actorId: null,
-      action: 'settings.changed',
-      targetId: null,
-      detail: null,
-      at: now,
-    });
+  /** 管理者が、画像でないファイルの上限と、1 人の合計の上限を変える */
+  const setFileMax = async (fileMaxMib: number, uploadQuotaGib: number | null = null) =>
+    siteSettings.update(
+      { ...INITIAL_SITE_SETTINGS, fileMaxMib, uploadQuotaGib },
+      await siteSettings.get(),
+      {
+        actorId: null,
+        action: 'settings.changed',
+        targetId: null,
+        detail: null,
+        at: now,
+      },
+    );
 
   /** multipart/form-data の file にファイル（か文字列）を入れて POST /attachments に送る */
   const upload = (headers: Record<string, string>, file: File | string) => {
@@ -423,6 +427,35 @@ describe('POST /attachments', () => {
     expect((await s.upload(alice, png('画像.png', 3 * MIB))).status).toBe(201);
     await s.setFileMax(4);
     expect((await s.upload(alice, pdf('上げた後.pdf', 3 * MIB))).status).toBe(201);
+  });
+
+  it('アップロードして残っているファイルの合計が、管理者が決めた 1 人あたりの上限を超えるなら 409 で、上限といまの合計を添える。上限を外せば受け取る', async () => {
+    const s = setup();
+    const member = s.user('alice');
+    const alice = member.token();
+    await s.setFileMax(100, 1);
+    expect((await s.upload(alice, pdf('1.pdf'))).status).toBe(201);
+    const GIB = 1024 ** 3;
+    await s.attachments.storageCleanups.reserve('attachments/big', now);
+    await s.attachments.create({
+      id: 'big',
+      uploaderId: member.id,
+      storageKey: 'attachments/big',
+      filename: 'big.pdf',
+      contentType: 'application/pdf',
+      size: GIB - 64,
+      sha256: 'ab'.repeat(32),
+      imageSize: null,
+      createdAt: now,
+    });
+    const over = await s.upload(alice, pdf('2.pdf'));
+    expect(await over.clone().json()).toMatchObject({
+      data: { uploadQuotaGib: 1, usedBytes: GIB },
+    });
+    await expectProblem(over, 409, 'UPLOAD_QUOTA_EXCEEDED');
+    expect((await s.upload(s.user('bob').token(), pdf('b.pdf'))).status).toBe(201);
+    await s.setFileMax(100, null);
+    expect((await s.upload(alice, pdf('2.pdf'))).status).toBe(201);
   });
 
   it('本文の長さが、画像と画像でないファイルの上限の大きいほうと区切りの分を超えれば、読まずに 413', async () => {

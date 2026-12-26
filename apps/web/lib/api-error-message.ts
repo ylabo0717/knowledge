@@ -3,6 +3,7 @@ import { ORPCError } from '@orpc/client';
 import { useTranslations } from 'next-intl';
 import { useMemo } from 'react';
 import type { Words } from '../i18n/words';
+import { formatBytes } from './file-cards';
 import { isOtherUser } from './other-user';
 
 /** API のエラーを、画面に出す説明にする関数 */
@@ -19,12 +20,19 @@ function tooLargeText(t: Words<'ApiErrors'>, error: ORPCError<string, unknown>):
     : t('PAYLOAD_TOO_LARGE', { imageMax: IMAGE_MAX_BYTES / MIB, fileMax });
 }
 
+/** 1 人の合計の上限を超えて断られたわけ。いまの上限と合計を書く */
+function overQuotaText(t: Words<'ApiErrors'>, error: ORPCError<string, unknown>): string {
+  const { uploadQuotaGib, usedBytes } = error.data as { uploadQuotaGib: number; usedBytes: number };
+  return t('UPLOAD_QUOTA_EXCEEDED', { quota: uploadQuotaGib, used: formatBytes(usedBytes) });
+}
+
 /** API のエラーの説明を code から引く。文言がない code なら、応答の説明（日本語）をそのまま出す */
 export const apiErrorText =
   (t: Words<'ApiErrors'>): ApiErrorText =>
   (error) => {
     if (tooLarge(error)) return tooLargeText(t, error);
     if (isOtherUser(error)) return t('OTHER_USER');
+    if (error.code === 'UPLOAD_QUOTA_EXCEEDED') return overQuotaText(t, error);
     const code = error.code as Parameters<typeof t.has>[0];
     if (!error.defined || !t.has(code)) return error.message;
     return t(code);

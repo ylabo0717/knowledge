@@ -2,7 +2,14 @@ import { adminUserFilter } from '@knowledge/contract';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
-import { EyeIcon, HistoryIcon, SendIcon, SettingsIcon, SyncIcon } from '../../components/ui/icons';
+import {
+  EyeIcon,
+  HistoryIcon,
+  ImageIcon,
+  SendIcon,
+  SettingsIcon,
+  SyncIcon,
+} from '../../components/ui/icons';
 import { ClientMessages } from '../../i18n/client-messages';
 import { type AdminUsersQuery, adminUsersPath, adminUsersQuery } from '../../lib/admin-users';
 import type { AdminUser } from '../../lib/api';
@@ -67,6 +74,7 @@ const links = [
   { key: 'settings', href: '/admin/settings', Icon: SettingsIcon },
   { key: 'audit', href: '/admin/audit-logs', Icon: HistoryIcon },
   { key: 'deliveries', href: '/admin/deliveries', Icon: SyncIcon },
+  { key: 'attachments', href: '/admin/attachments', Icon: ImageIcon },
   { key: 'webhooks', href: '/admin/webhooks', Icon: SendIcon },
 ] as const;
 

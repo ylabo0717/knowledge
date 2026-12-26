@@ -3,6 +3,7 @@ import {
   type AttachmentContent,
   type AttachmentContentResult,
   type AttachmentRepository,
+  type AttachmentUsage,
   type AttachmentWriter,
   attachmentKind,
   type BodyFile,
@@ -12,6 +13,7 @@ import {
   type PreviewState,
 } from '@knowledge/core';
 import { MemoryStorageCleanupRepository } from '../storage-cleanups/memory.js';
+import { MemoryUserRepository } from '../users/memory.js';
 
 type PreviewResult = Exclude<PreviewState, { status: 'pending' }>;
 
@@ -35,11 +37,12 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
 
   /**
    * events は記録したイベントの列で、MemoryEventOutbox と共有できる（MemoryNoteRepository の events を渡すなど）。
-   * storageCleanups は本体の予約で、MemoryUserRepository と共有できる
+   * storageCleanups は本体の予約で、MemoryUserRepository と共有できる。人の名前と状態は、読むときに users から引く
    */
   constructor(
     readonly events: DomainEvent[] = [],
     readonly storageCleanups = new MemoryStorageCleanupRepository(),
+    private readonly users = new MemoryUserRepository(),
   ) {}
 
   async create(attachment: Attachment): Promise<boolean> {
@@ -170,6 +173,31 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
     if (!isPreviewable(this.rows.get(id)?.contentType ?? '')) return null;
     const result = this.previews.get(id);
     return result ? structuredClone(result) : { status: 'pending' };
+  }
+
+  async uploadedBytes(uploaderId: string): Promise<number> {
+    return this.totals((a) => a.uploaderId === uploaderId).bytes;
+  }
+
+  async usage(limit: number): Promise<AttachmentUsage> {
+    const ids = new Set([...this.rows.values()].map((a) => a.uploaderId));
+    const uploaders: AttachmentUsage['uploaders'] = [];
+    for (const uploaderId of ids) {
+      const user = await this.users.findById(uploaderId);
+      if (user === null) continue;
+      const { id, handle, displayName, disabled } = user;
+      uploaders.push({
+        user: { id, handle, displayName, disabled },
+        ...this.totals((a) => a.uploaderId === id),
+      });
+    }
+    uploaders.sort((a, b) => b.bytes - a.bytes || (a.user.handle < b.user.handle ? -1 : 1));
+    return { ...this.totals(() => true), uploaders: uploaders.slice(0, limit) };
+  }
+
+  private totals(counts: (attachment: Attachment) => boolean) {
+    const sizes = [...this.rows.values()].filter(counts).map((a) => a.size);
+    return { files: sizes.length, bytes: sizes.reduce((sum, size) => sum + size, 0) };
   }
 
   async listIds(after: string | null, limit: number): Promise<string[]> {

@@ -813,6 +813,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         defaultEditorMode: 'source' as const,
         searchParaphrases: [zero],
         fileMaxMib: 100,
+        uploadQuotaGib: null,
       };
       expect(await f.siteSettings.update(first, first, { ...audit, detail: 'x' })).toBe(false);
       expect(await f.siteSettings.get()).toBeNull();
@@ -823,6 +824,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         defaultEditorMode: 'live' as const,
         searchParaphrases: [login, zero],
         fileMaxMib: 250,
+        uploadQuotaGib: 20,
       };
       expect(await f.siteSettings.update(second, first, { ...audit, detail: 'b' })).toBe(true);
       expect(await f.siteSettings.get()).toEqual(second);
@@ -832,6 +834,8 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         { ...second, defaultEditorMode: 'source' as const },
         { ...second, searchParaphrases: [zero, login] },
         { ...second, fileMaxMib: 100 },
+        { ...second, uploadQuotaGib: 10 },
+        { ...second, uploadQuotaGib: null },
       ]) {
         expect(await f.siteSettings.update(first, stale, { ...audit, detail: 'x' })).toBe(false);
       }

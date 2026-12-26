@@ -1,6 +1,12 @@
 'use client';
 
-import { FILE_MAX_MIB_LIMIT, IMAGE_MAX_BYTES, MIB } from '@knowledge/contract';
+import {
+  FILE_MAX_MIB_LIMIT,
+  IMAGE_MAX_BYTES,
+  MIB,
+  UPLOAD_QUOTA_GIB_LIMIT,
+} from '@knowledge/contract';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useId } from 'react';
 import { Field, FieldLabel } from '../../../components/ui/field';
@@ -11,7 +17,7 @@ import { browserApi, type SiteSettings } from '../../../lib/api';
 import { editorModes } from '../../../lib/editor-mode';
 import { paraphrasesFromText, paraphrasesText } from '../../../lib/search-paraphrases';
 import { settingsKey } from '../../../lib/settings-saver';
-import { hint } from '../../styles';
+import { hint, textLink } from '../../styles';
 import { SettingsFrame } from './settings-frame';
 
 /** 全体設定の「全般」のフォーム */
@@ -32,6 +38,7 @@ export function SettingsForm({
   const tMode = useTranslations('EditorMode');
   const paraphrasesHint = useId();
   const fileMaxHint = useId();
+  const quotaHint = useId();
   return (
     <SettingsFrame<SiteSettings, SiteSettings>
       initial={initial}
@@ -49,6 +56,7 @@ export function SettingsForm({
             defaultEditorMode: data.get('defaultEditorMode') === 'source' ? 'source' : 'live',
             searchParaphrases: paraphrases.groups,
             fileMaxMib: Number(data.get('fileMaxMib')),
+            uploadQuotaGib: Number(data.get('uploadQuotaGib')) || null,
           },
         };
       }}
@@ -59,6 +67,7 @@ export function SettingsForm({
           value: paraphrasesText(latest.searchParaphrases) || t('noParaphrases'),
         },
         { label: t('fileMax'), value: String(latest.fileMaxMib) },
+        { label: t('uploadQuota'), value: String(latest.uploadQuotaGib ?? t('noUploadQuota')) },
       ]}
       confirm={t('confirm')}
       {...(notice && { notice })}
@@ -101,6 +110,29 @@ export function SettingsForm({
       </Field>
       <p id={fileMaxHint} className={`${hint} m-0`}>
         {t('fileMaxGuide', { max: FILE_MAX_MIB_LIMIT, imageMax: IMAGE_MAX_BYTES / MIB })}
+      </p>
+      <Field>
+        <FieldLabel>{t('uploadQuota')}</FieldLabel>
+        <Input
+          name="uploadQuotaGib"
+          type="number"
+          min={1}
+          max={UPLOAD_QUOTA_GIB_LIMIT}
+          step={1}
+          defaultValue={String(draft.uploadQuotaGib ?? '')}
+          aria-describedby={quotaHint}
+          className="w-32"
+        />
+      </Field>
+      <p id={quotaHint} className={`${hint} m-0`}>
+        {t.rich('uploadQuotaGuide', {
+          max: UPLOAD_QUOTA_GIB_LIMIT,
+          a: (text) => (
+            <Link href="/admin/attachments" className={textLink}>
+              {text}
+            </Link>
+          ),
+        })}
       </p>
     </SettingsFrame>
   );

@@ -48,6 +48,7 @@ const settingsOf = (...searchParaphrases: string[][]): SiteSettings => ({
   defaultEditorMode: 'live',
   searchParaphrases,
   fileMaxMib: 100,
+  uploadQuotaGib: null,
 });
 const opened = settingsOf(['見積', '見積り']);
 const others: SiteSettings = {
@@ -57,6 +58,7 @@ const others: SiteSettings = {
     ['稟議', '決裁'],
   ],
   fileMaxMib: 200,
+  uploadQuotaGib: null,
 };
 
 const show = (form: ReactNode) => act(async () => root.render(<WithMessages>{form}</WithMessages>));
