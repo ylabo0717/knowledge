@@ -43,3 +43,7 @@ export function besideNotes({
   if (tag || period || scope === 'bookmarks' || target === 'title') return null;
   return { q, match: match === 'hybrid' ? 'all' : match };
 }
+
+/** 検索の結果のページで、本と「使い方」も一緒に探す条件（besideNotes）。書いた人の絞り込みはノートの書いた人なので、絞っていれば探さない */
+export const besideNotesByAnyone = (query: SearchQuery): TextSearch | null =>
+  query.author ? null : besideNotes(query);

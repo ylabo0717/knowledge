@@ -8,7 +8,7 @@ import { ClientMessages } from '../../i18n/client-messages';
 import type { Words } from '../../i18n/words';
 import type { ApiClient, SearchParaphrase } from '../../lib/api';
 import { forPage, serverApi } from '../../lib/api-server';
-import { bookSearchOf, booksPath } from '../../lib/books';
+import { booksPath } from '../../lib/books';
 import { draftSearchOf, draftsBesideResults } from '../../lib/draft-display';
 import { getNoteWords } from '../../lib/get-note-words';
 import { type ListPage, type ListWords, listPage } from '../../lib/list-page';
@@ -41,6 +41,7 @@ import {
   searchStatus,
 } from '../../lib/search-display';
 import { conditionAuthorLabel } from '../../lib/search-filters';
+import { besideNotesByAnyone } from '../../lib/text-search';
 import { useSearchWords } from '../../lib/use-search-words';
 import { DraftList } from '../draft-list';
 import { EmptyState } from '../empty-state';
@@ -520,11 +521,11 @@ async function matchingDrafts(api: ApiClient, path: string, query: SearchQuery) 
 const BOOKS_SHOWN = 3;
 
 /**
- * 同じ言葉に題か紹介文が一致する本。GET /search はノートだけを探すので、別に読む。条件が本に合わないか（bookSearchOf）、
+ * 同じ言葉に題か紹介文が一致する本。GET /search はノートだけを探すので、別に読む。条件が本に合わないか（besideNotesByAnyone）、
  * 一致する本がないか、読み込めなければ null（検索の結果はそのまま出す）
  */
 async function matchingBooks(api: ApiClient, path: string, query: SearchQuery) {
-  const search = bookSearchOf(query);
+  const search = besideNotesByAnyone(query);
   if (search === null) return null;
   const page = await forPage(path, sectionData(api.books.list({ ...search, limit: BOOKS_SHOWN })));
   if (page === null || page.books.length === 0) return null;
@@ -536,7 +537,7 @@ async function matchingBooks(api: ApiClient, path: string, query: SearchQuery) {
  * 一致するページがないか、読み込めなければ null（検索の結果はそのまま出す）
  */
 async function matchingManual(api: ApiClient, path: string, query: SearchQuery) {
-  const search = bookSearchOf(query);
+  const search = besideNotesByAnyone(query);
   if (search === null) return null;
   const locale = await getLocale();
   const found = await forPage(path, sectionData(api.manual.list({ ...search, locale })));
