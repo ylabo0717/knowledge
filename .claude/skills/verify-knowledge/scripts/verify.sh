@@ -87,7 +87,8 @@ wait_for() {
 }
 
 pg_ready() {
-  # TCP で knowledge DB に接続できること。pg_isready（ヘルスチェック）は待ち受けだけを見て、DB があるかは見ない
+  # TCP で knowledge DB に接続できること。初期化中の一時サーバーはソケットしか開かないので、
+  # pg_isready（ヘルスチェック）が通っても初期化が終わったとは限らない
   compose exec -T postgres psql -h 127.0.0.1 -U knowledge -d knowledge -tAc 'select 1' | grep -qx 1
 }
 api_ready() { curl -fsS "$API/health" | grep -q '"status":"ok"'; }
