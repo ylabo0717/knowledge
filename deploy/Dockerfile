@@ -34,7 +34,7 @@ COPY --from=build /out/api ./
 COPY --from=build /licenses /licenses
 # 管理画面に出すバージョン。リリースでは docker-bake.hcl が渡す
 ARG VERSION=dev
-ENV KNOWLEDGE_VERSION=$VERSION
+ENV KNOWLEDGE_VERSION=$VERSION API_HOST=0.0.0.0
 USER node
 EXPOSE 8787
 CMD ["node", "--import", "tsx", "src/server.ts"]
