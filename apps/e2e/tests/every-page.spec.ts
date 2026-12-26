@@ -288,13 +288,11 @@ async function sweep(page: Page, paths: string[]): Promise<string[]> {
   return found;
 }
 
-test('ログインを終える前のページに、エラー・見た目の崩れ・読み上げの問題がない', {
-  tag: SWEEP_TAG,
-}, async ({ page }) => {
-  // 巡回のデータで SSO を設定してある。連携する前にコードを入れる段は、SSO があるときだけクエリーで出るので、出ることを先に確かめる
-  await page.goto('/login?sso=link_code');
-  await expect(page.getByRole('textbox', { name: 'コード' })).toBeVisible();
-  const found = await sweep(page, ['/login?sso=link_code', '/login/link', '/login']);
+// SSO を設定していない、既定の形で開く。SSO を設定する巡回の仲間（SWEEP_TAG）に入れない。CI では巡回と別のジョブ・別の DB で走る
+test('ログインを終える前のページに、エラー・見た目の崩れ・読み上げの問題がない', async ({
+  page,
+}) => {
+  const found = await sweep(page, ['/login', '/login/link']);
   // コードを入れる段は、パスが同じでも出るものが違う
   await page.goto('/login');
   const enterCode = await requestCode(page, `${unique('e2e')}@example.com`);
@@ -303,6 +301,17 @@ test('ログインを終える前のページに、エラー・見た目の崩�
   await expect(page).toHaveURL(/\/welcome\b/);
   found.push(...(await sweep(page, ['/welcome'])));
   expect(found).toEqual([]);
+});
+
+test('SSO を設定したときのログインの画面に、エラー・見た目の崩れ・読み上げの問題がない', {
+  tag: SWEEP_TAG,
+}, async ({ page }) => {
+  // SSO は巡回のデータで設定してある。設定がないと、どちらもいつものログインの画面になるので、SSO の形で出ることを先に確かめる
+  await page.goto('/login');
+  await expect(page.getByRole('link', { name: 'SSO でログイン' })).toBeVisible();
+  await page.goto('/login?sso=link_code');
+  await expect(page.getByRole('textbox', { name: 'コード' })).toBeVisible();
+  expect(await sweep(page, ['/login?sso=link_code', '/login'])).toEqual([]);
 });
 
 /** 巡回で開くタブ。ページごとに開き直すと JavaScript も読み直すので、並べて走らせるプロセスごとに 1 つを使い続ける */
