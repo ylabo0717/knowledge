@@ -1378,7 +1378,7 @@ export const settingGroups = pgTable('setting_groups', {
 
 /**
  * 最後にバックアップが取れた日時。行は 1 つだけ（id は 1）。一度も取れていなければ行がない。
- * 書くのは deploy/backup.sh で、ジョブ処理が計測に出し、取れていない日が続くと監視が知らせる
+ * 書くのは deploy/record-backup.sh で、ジョブ処理が計測に出し、取れていない日が続くと監視が知らせる
  */
 export const lastBackup = pgTable(
   'last_backup',

@@ -341,13 +341,7 @@ DB は `postgres-data`、添付ファイルは `object-data` のボリューム�
 - 毎回すべてを書き出す。残す日数を渡すと、新しいものが取れたあとで、それより古いものを消す。渡さなければ何も消さない（上の「新しい版に上げる」で取るときなど）
 - 写すあいだに替えた人のアイコンは欠けることがあり、戻すと頭文字の表示になる
 - 失敗すると 0 以外で終わり、できかけのものは残さない。監視（上の「監視する」）を入れていれば、取れていない日が続いたときにメールが届く。入れていなければ、cron の失敗の知らせを受け取れるようにしておく
-- `backup.sh` を使わず、サーバーごと写すなどほかの仕組みで取るなら、取れたあとに次を実行する。実行しないと、取れていないという知らせが届き続ける
-
-  ```bash
-  docker compose exec -T postgres psql -U knowledge -d knowledge \
-    -c 'insert into last_backup (completed_at) values (now()) on conflict (id) do update set completed_at = excluded.completed_at'
-  ```
-
+- `backup.sh` を使わず、サーバーごと写すなどほかの仕組みで取るなら、取れたあとに `./record-backup.sh` を実行する。実行しないと、取れていないという知らせが届き続ける
 - `.env`・`certs/`・`ca/` は入らない。秘密の値なので、パスワードの管理の仕組みなどに別に控える
 
 ### 戻す

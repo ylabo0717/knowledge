@@ -36,9 +36,7 @@ docker run --rm --network none --volumes-from "${storage:?versitygw が動いて
 mv "$partial" "$root/$name"
 echo "$root/$name"
 
-# 最後に取れた日時を DB に残す。ジョブ処理が計測に出し、取れていない日が続くと監視が知らせる
-docker compose exec -T postgres psql -U knowledge -d knowledge -q -v ON_ERROR_STOP=1 \
-  -c 'insert into last_backup (completed_at) values (now()) on conflict (id) do update set completed_at = excluded.completed_at' >/dev/null
+./record-backup.sh
 
 # 新しいものが取れたあとにだけ消すので、失敗が続いても、最後に取れたものは残る。
 # 置き場のほかのファイルを消さないよう、このスクリプトが付ける名前（強制終了で残った .partial も）だけを見て、名前の日時で比べる

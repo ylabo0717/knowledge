@@ -3,7 +3,7 @@ import { type Db, schema } from '@knowledge/db';
 
 const { lastBackup } = schema;
 
-/** deploy/backup.sh が書き終えたときに残す日時を読む */
+/** deploy/record-backup.sh が残した日時を読む */
 export class PostgresBackupMonitor implements BackupMonitor {
   constructor(private readonly db: Db) {}
 

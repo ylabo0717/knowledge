@@ -6,9 +6,9 @@ import { PostgresBackupMonitor } from './postgres.js';
 /** TEST_DATABASE_URL（作成・削除の権限がある接続先）があるときだけ、使い捨ての DB で確かめる */
 const baseUrl = process.env.TEST_DATABASE_URL;
 
-/** deploy/backup.sh が、取り終えたあとに実行する SQL */
+/** バックアップが取れたあとに、deploy/record-backup.sh が実行する SQL */
 const [, record = ''] =
-  readFileSync(new URL('../../../../deploy/backup.sh', import.meta.url), 'utf8').match(
+  readFileSync(new URL('../../../../deploy/record-backup.sh', import.meta.url), 'utf8').match(
     /-c '(insert into last_backup .+)'/,
   ) ?? [];
 
