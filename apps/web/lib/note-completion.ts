@@ -136,14 +136,14 @@ function options(notes: Candidate[], words: NoteWords) {
   const { joinTags, formatDateTime } = words;
   const ambiguous = sameTitleAndAuthor(notes);
   return notes.map((n) => {
-    const author = authorDetail(n, words);
-    const option = { label: n.title, detail: author, apply: linkTo(n) };
+    const detail = authorDetail(n, words);
+    const option = { label: n.title, detail, apply: linkTo(n) };
     if (!ambiguous.has(n.id)) return option;
     const tags = joinTags(n.tags.map((tag) => `#${tag}`));
     const excerpt = n.excerpt ? n.excerpt : undefined;
     return {
       ...option,
-      detail: [author, tags, formatDateTime(n.updatedAt)].filter((part) => part !== '').join(' · '),
+      detail: [detail, tags, formatDateTime(n.updatedAt)].filter((part) => part !== '').join(' · '),
       ...(excerpt === undefined ? {} : { info: excerpt }),
     };
   });

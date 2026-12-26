@@ -106,9 +106,7 @@ export function NoteFinder({
                 <ComboboxItem key={value} value={value} label={label}>
                   <span aria-hidden="true">{note.emoji ?? DEFAULT_NOTE_EMOJI}</span>
                   <span className="min-w-0 grow truncate">{label}</span>{' '}
-                  <span className="shrink-0">
-                    <OutdatedMark status={note.status} />
-                  </span>{' '}
+                  <OutdatedMark status={note.status} />{' '}
                   <span className="max-w-2/5 shrink-0 truncate text-meta text-muted">
                     {authorName(note.author)}
                   </span>
