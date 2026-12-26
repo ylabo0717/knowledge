@@ -45,9 +45,10 @@ if (endpoint) {
 
   // 起動のたびに走る用意（deploy/create-bucket.sh）。ほかのテストと鍵を取り合わないよう、別のアカウントとバケットで確かめる
   it('用意し直すと、前の版の持ち主から管理者へ移して鍵を替え、そろっていれば持ち主には触らない', async () => {
+    // 手元（docker-compose.yml）と CI（.github/scripts/start-middleware.sh）の管理者
     const admin = {
-      AWS_ACCESS_KEY_ID: process.env.S3_ADMIN_ACCESS_KEY_ID ?? 'storage-admin',
-      AWS_SECRET_ACCESS_KEY: process.env.S3_ADMIN_SECRET_ACCESS_KEY ?? 'storage-admin-secret',
+      AWS_ACCESS_KEY_ID: 'storage-admin',
+      AWS_SECRET_ACCESS_KEY: 'storage-admin-secret',
     };
     const name = 'provisioning-test';
     // 呼んだ API を、sh -x が標準エラーに出すコマンドで見る
@@ -65,7 +66,7 @@ if (endpoint) {
       });
       return stderr;
     };
-    const storage = (secretAccessKey: string) =>
+    const put = (secretAccessKey: string) =>
       new S3ObjectStorage({
         endpoint,
         region,
@@ -73,9 +74,7 @@ if (endpoint) {
         forcePathStyle: true,
         accessKeyId: name,
         secretAccessKey,
-      });
-    const put = (secret: string) =>
-      storage(secret).put('k', new TextEncoder().encode('x'), 'text/plain');
+      }).put('k', new TextEncoder().encode('x'), 'text/plain');
 
     await provision('first-secret');
     // 管理者の鍵を分ける前の版では、API とジョブ処理のアカウントがバケットの持ち主だった
