@@ -517,7 +517,7 @@ describe('MCP（/mcp）', () => {
     }
   });
 
-  it('持ち主が「この情報は古い」としたノートは get_note と list_notes の status で分かり、うのみにしないよう案内する', async () => {
+  it('持ち主が「この情報は古い」としたノートは get_note と list_notes の status で分かり、うのみにしないよう案内する。新しいノートを選んであれば successor で読める', async () => {
     const s = setup();
     const secret = s.token('alice');
     const ai = await s.connect(secret);
@@ -533,14 +533,30 @@ describe('MCP（/mcp）', () => {
       visibility: created.visibility,
       publishedRevision: created.publishedRevision,
     });
+    const newer = await call<Draft>(ai, 'create_note', {
+      title: '新しい手順書',
+      markdown: '手順',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    await call(ai, 'publish_note', {
+      id: newer.id,
+      version: newer.version,
+      visibility: newer.visibility,
+      publishedRevision: newer.publishedRevision,
+    });
     const marked = await s.app.request(`/api/v1/notes/${created.id}/status`, {
       method: 'PUT',
       headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ status: 'outdated' }),
+      body: JSON.stringify({ status: 'outdated', successorId: newer.id }),
     });
     expect(marked.status).toBe(200);
-    expect(await call(bob, 'get_note', { id: created.id })).toMatchObject({ status: 'outdated' });
-    expect(await call(bob, 'list_notes', {})).toMatchObject({ notes: [{ status: 'outdated' }] });
+    expect(await call(bob, 'get_note', { id: created.id })).toMatchObject({
+      status: 'outdated',
+      successor: { id: newer.id, title: '新しい手順書' },
+    });
+    expect(await call(bob, 'list_notes', {})).toMatchObject({
+      notes: [{ status: 'normal' }, { status: 'outdated' }],
+    });
     expect(bob.getInstructions()).toContain('status が outdated');
   });
 

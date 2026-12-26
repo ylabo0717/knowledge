@@ -18,10 +18,12 @@ import {
   type NoteDraft,
   type NoteOwner,
   type NoteStatus,
+  type NoteSummary,
   openingOf,
   openTasksOf,
   provisionalTitleOf,
   type SessionViewer,
+  type StatusChange,
   TRASH_RETENTION_DAYS,
   type TrashedNote,
   type Viewer,
@@ -1558,18 +1560,65 @@ export async function setPin(
   return (await deps.notes.setPinned(id, viewer.userId, pinned)) ? { pinned } : null;
 }
 
+/** ids のうち、readerId の人に見せてよいノート（一覧（listNotes）に並ぶもの）の見出しを、ID ごとに返す */
+export async function readableNotes(
+  deps: { notes: Pick<NoteRepository, 'findSummaries'> },
+  readerId: string,
+  ids: string[],
+): Promise<Map<string, NoteSummary>> {
+  if (ids.length === 0) return new Map();
+  const found = await deps.notes.findSummaries([...new Set(ids)], readerId);
+  return new Map(found.filter((note) => note.published).map((note) => [note.id, note]));
+}
+
 /**
- * 自分のノートに「この情報は古い」の印を付ける（outdated）か外す（normal）（PUT /notes/{id}/status）。何度送っても同じ結果になる。
- * 内容を変えないので、更新した日時もバージョン番号も変えない。自分のノートでなければ（ない・ほかの人の・ゴミ箱）、管理者でも null
+ * 「この情報は古い」としたノートの、代わりに読む新しいノートを、viewer とノートの持ち主がどちらも読めるときだけ返す。
+ * 選んでいない・消えた・ゴミ箱にある・公開したことがない・読めないときは、どれも同じ null にし、あることも題も知らせない。
+ * 持ち主が読めなくなったもの（相手が公開範囲を狭めた、ノートを引き継いだ）は、持ち主の画面に出ず外せないので、だれにも出さない
+ */
+export async function findSuccessor(
+  deps: { notes: Pick<NoteRepository, 'findSummaries'> },
+  viewer: Viewer,
+  { owner, successorId }: Pick<Note, 'owner' | 'successorId'>,
+): Promise<NoteSummary | null> {
+  if (successorId === null) return null;
+  const readers = [...new Set([owner.id, viewer.userId])];
+  const [first, ...rest] = await Promise.all(
+    readers.map(async (id) => (await readableNotes(deps, id, [successorId])).get(successorId)),
+  );
+  return first && rest.every((note) => note) ? first : null;
+}
+
+export type SetNoteStatusResult =
+  | { kind: 'changed'; status: NoteStatus; successor: NoteSummary | null }
+  | { kind: 'not_found' }
+  | { kind: 'successor_unavailable' };
+
+/**
+ * 自分のノートに「この情報は古い」の印を付ける（outdated）か外し（normal）、印と一緒に、代わりに読む新しいノートを選ぶ
+ * （PUT /notes/{id}/status）。変えられるのは持ち主だけなので、viewer が読めるかだけを確かめる。何度送っても同じ結果になる。選べるのは、viewer が読める、公開したことのあるほかのノートだけ。
+ * 内容を変えないので、更新した日時もバージョン番号も変えない。自分のノートでなければ（ない・ほかの人の・ゴミ箱）、管理者でも not_found
  */
 export async function setNoteStatus(
   deps: Pick<NoteDeps, 'notes' | 'clock'>,
   viewer: Viewer,
   id: string,
-  status: NoteStatus,
-): Promise<{ status: NoteStatus } | null> {
-  const changed = await deps.notes.setStatus(id, viewer.userId, status, deps.clock.now());
-  return changed ? { status } : null;
+  change: StatusChange,
+): Promise<SetNoteStatusResult> {
+  const readable = async (noteId: string) =>
+    (await readableNotes(deps, viewer.userId, [noteId])).get(noteId) ?? null;
+  const { successorId } = change;
+  // パスの ID は大文字でも同じノートを指す
+  if (
+    successorId != null &&
+    (successorId === id.toLowerCase() || (await readable(successorId)) === null)
+  ) {
+    return { kind: 'successor_unavailable' };
+  }
+  const state = await deps.notes.setStatus(id, viewer.userId, change, deps.clock.now());
+  if (state === null) return { kind: 'not_found' };
+  const successor = state.successorId === null ? null : await readable(state.successorId);
+  return { kind: 'changed', status: state.status, successor };
 }
 
 /**

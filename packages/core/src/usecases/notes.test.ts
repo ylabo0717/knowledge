@@ -8,11 +8,13 @@ import type {
   Note,
   NoteDraft,
   NoteOwner,
-  NoteStatus,
+  NoteSummary,
   SessionViewer,
+  StatusChange,
   TrashedNote,
   Viewer,
 } from '../domain/note.js';
+import { changedStatus } from '../domain/note.js';
 import type { DiffStats, Revision, RevisionScope } from '../domain/revision.js';
 import { type TagNameCount, tagKey, tagOf } from '../domain/tag.js';
 import type {
@@ -120,6 +122,7 @@ const note = (over: Partial<Note> = {}): Note => ({
   firstPublishedAt: at,
   deletedAt: null,
   acceptsComments: true,
+  successorId: null,
   ...over,
 });
 
@@ -269,7 +272,9 @@ function setup() {
   /** setAcceptsComments が受け取ったもの */
   const commentSettings: { id: string; ownerId: string; acceptsComments: boolean }[] = [];
   /** setStatus が受け取ったもの */
-  const statusChanges: { id: string; ownerId: string; status: NoteStatus; at: Date }[] = [];
+  const statusChanges: { id: string; ownerId: string; change: StatusChange; at: Date }[] = [];
+  /** findSummaries が返せるノート（読める人の判定は接続口の共通テストが確かめる） */
+  const summaries: NoteSummary[] = [];
   /** purgeTrashed が受け取った時刻と、消したノート n-purged に記録させるイベント。消した数は purgedCount を返す */
   const purges: { now: Date; events: DomainEvent[] }[] = [];
   const purgedCount = 2;
@@ -319,7 +324,7 @@ function setup() {
         listQueries.push(query);
         return { notes: [], next: null };
       },
-      findSummaries: async () => [],
+      findSummaries: async (ids) => summaries.filter(({ id }) => ids.includes(id)),
       findLinkPreviews: async (ids, readableBy) => {
         previewQueries.push({ ids, readableBy });
         return previews.filter((p) => ids.includes(p.note.id));
@@ -436,9 +441,11 @@ function setup() {
         tags: ownTags,
       }),
       setPinned: async () => true,
-      setStatus: async (id, ownerId, status, at) => {
-        statusChanges.push({ id, ownerId, status, at });
-        return ownerId === 'u-owner';
+      setStatus: async (id, ownerId, change, at) => {
+        statusChanges.push({ id, ownerId, change, at });
+        return ownerId === 'u-owner'
+          ? changedStatus({ status: 'normal', successorId: null }, change)
+          : null;
       },
       listDrafts: async (query) => {
         draftQueries.push(query);
@@ -598,6 +605,7 @@ function setup() {
     draftQueries,
     draftPage,
     statusChanges,
+    summaries,
     purges,
     purgedCount,
     notePurges,
@@ -1054,16 +1062,34 @@ describe('listDrafts', () => {
 });
 
 describe('setNoteStatus', () => {
-  it('持ち主として viewer のユーザー ID と、いまの時刻を渡す。変えられなければ、管理者でも null', async () => {
+  it('持ち主として viewer のユーザー ID と、いまの時刻を渡す。変えられなければ、管理者でも not_found', async () => {
     for (const viewer of [human, admin]) {
       const { deps, statusChanges } = setup();
-      const change = (id: string) => setNoteStatus(deps, viewer, id, 'outdated');
-      const own = viewer.userId === 'u-owner';
-      expect(await change('n-1')).toEqual(own ? { status: 'outdated' } : null);
-      expect(statusChanges).toEqual([
-        { id: 'n-1', ownerId: viewer.userId, status: 'outdated', at },
-      ]);
+      const change = { status: 'outdated' } as const;
+      expect(await setNoteStatus(deps, viewer, 'n-1', change)).toEqual(
+        viewer.userId === 'u-owner'
+          ? { kind: 'changed', status: 'outdated', successor: null }
+          : { kind: 'not_found' },
+      );
+      expect(statusChanges).toEqual([{ id: 'n-1', ownerId: viewer.userId, change, at }]);
     }
+  });
+
+  it('新しいノートに選べるのは、読めて公開したことのあるほかのノートだけ。選べなければ何も変えない', async () => {
+    const { deps, statusChanges, summaries } = setup();
+    const chosen = note({ id: 'n-2', title: '新しい手順' });
+    summaries.push(chosen, note({ id: 'n-1' }), { ...note({ id: 'n-draft' }), published: false });
+    const choose = (successorId: string) =>
+      setNoteStatus(deps, human, 'n-1', { status: 'outdated', successorId });
+    for (const id of ['n-1', 'n-draft', 'n-unreadable']) {
+      expect(await choose(id)).toEqual({ kind: 'successor_unavailable' });
+    }
+    expect(statusChanges).toEqual([]);
+    expect(await choose('n-2')).toEqual({
+      kind: 'changed',
+      status: 'outdated',
+      successor: chosen,
+    });
   });
 });
 

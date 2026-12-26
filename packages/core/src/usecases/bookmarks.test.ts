@@ -36,6 +36,7 @@ const note = (id: string, ownerId: string, over: Partial<Note> = {}): Note => ({
   firstPublishedAt: at,
   deletedAt: null,
   acceptsComments: true,
+  successorId: null,
   ...over,
 });
 

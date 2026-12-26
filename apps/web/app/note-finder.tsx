@@ -10,12 +10,12 @@ import {
   ComboboxList,
   ComboboxStatus,
   useAsyncOptions,
-} from '../../components/ui/combobox';
-import { browserApi, type NoteSummary } from '../../lib/api';
-import { suggestionMatch } from '../../lib/header-search';
-import { DEFAULT_NOTE_EMOJI } from '../../lib/note-emoji';
-import { useNoteWords } from '../../lib/use-note-words';
-import { OutdatedMark } from '../outdated-mark';
+} from '../components/ui/combobox';
+import { browserApi, type NoteSummary } from '../lib/api';
+import { suggestionMatch } from '../lib/header-search';
+import { DEFAULT_NOTE_EMOJI } from '../lib/note-emoji';
+import { useNoteWords } from '../lib/use-note-words';
+import { OutdatedMark } from './outdated-mark';
 
 /** 候補の 1 件。value は送る ID、label は欄が読み上げる名前 */
 interface Candidate {
@@ -27,29 +27,42 @@ interface Candidate {
 /** 一度に読む候補の数 */
 const SEARCH_LIMIT = 20;
 
-/** 本に入れるノートを探す欄。選ぶと onChoose を呼び、続けて探せるよう打った文字を消す。もう入っているノート（chosen）は候補に出さない */
+/**
+ * ノートを検索して選ぶ欄。選ぶと onChoose を呼び、続けて探せるよう打った文字を消す。もう選んだノートなど（excluded）は候補に出さない。
+ * 選ぶとすぐほかの人に見えるものが変わる画面では、候補を選ぶ AI エージェントに確かめる文（confirmText）を渡す
+ */
 export function NoteFinder({
-  chosen,
+  label,
+  placeholder,
+  excluded,
   onChoose,
+  confirmText,
 }: {
-  chosen: ReadonlySet<string>;
+  label: string;
+  placeholder: string;
+  excluded: ReadonlySet<string>;
   onChoose: (note: NoteSummary) => void;
+  confirmText?: (title: string) => string;
 }) {
-  const t = useTranslations('BookForm');
+  const t = useTranslations('NoteFinder');
   const { displayTitle, authorName } = useNoteWords();
   const search = useAsyncOptions<Candidate>(
     async (text, { signal }) => {
       const q = text.trim();
-      // もう入っているノートばかりのページなら、入れられるノートが見つかるまで続きを読む
+      // 選べないノートばかりのページなら、選べるノートが見つかるまで続きを読む
       let cursor: string | undefined;
       do {
         const { results, nextCursor } = await browserApi.search(
           { q, match: suggestionMatch(q), limit: SEARCH_LIMIT, cursor },
           { signal },
         );
-        const addable = results.filter(({ id }) => !chosen.has(id));
-        if (addable.length > 0) {
-          return addable.map((note) => ({ value: note.id, label: displayTitle(note.title), note }));
+        const selectable = results.filter(({ id }) => !excluded.has(id));
+        if (selectable.length > 0) {
+          return selectable.map((note) => ({
+            value: note.id,
+            label: displayTitle(note.title),
+            note,
+          }));
         }
         cursor = nextCursor ?? undefined;
       } while (cursor !== undefined);
@@ -57,14 +70,14 @@ export function NoteFinder({
     },
     { minLength: 1 },
   );
-  const candidates = search.items.filter(({ value }) => !chosen.has(value));
+  const candidates = search.items.filter(({ value }) => !excluded.has(value));
 
   return (
-    // 候補を選ばずに Enter を押しても、本の保存にしない。欄そのもので止めると候補を選ぶ Enter も効かなくなるので、外側で止める
+    // 候補を選ばずに Enter を押しても、外側のフォームを送らない。欄そのもので止めると候補を選ぶ Enter も効かなくなるので、外側で止める
     // biome-ignore lint/a11y/noStaticElementInteractions: 欄から上がってきたイベントを止めるだけで、操作する所ではない
     <div onKeyDown={(event) => event.key === 'Enter' && event.preventDefault()}>
       <Combobox
-        // 選んだノートは上の並びに出すので、欄は何も選んでいないままにする。multiple は、選んだら打った文字を消し、続けて探せるようにするため
+        // 選んだノートは使う側が出すので、欄は何も選んでいないままにする。multiple は、選んだら打った文字を消し、続けて探せるようにするため
         multiple
         value={[]}
         onValueChange={([id]) => {
@@ -78,8 +91,8 @@ export function NoteFinder({
       >
         <ComboboxInput
           className="box-border w-full min-w-0"
-          aria-label={t('add')}
-          placeholder={t('placeholder')}
+          aria-label={label}
+          placeholder={placeholder}
         />
         <ComboboxContent>
           <ComboboxStatus>
@@ -103,7 +116,12 @@ export function NoteFinder({
           <ComboboxList>
             {(state) =>
               (state.items as Candidate[]).map(({ value, label, note }) => (
-                <ComboboxItem key={value} value={value} label={label}>
+                <ComboboxItem
+                  key={value}
+                  value={value}
+                  label={label}
+                  data-agent-confirm={confirmText?.(label)}
+                >
                   <span aria-hidden="true">{note.emoji ?? DEFAULT_NOTE_EMOJI}</span>
                   <span className="grid min-w-0">
                     <span className="truncate">{label}</span>

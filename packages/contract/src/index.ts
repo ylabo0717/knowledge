@@ -255,6 +255,11 @@ export const note = noteSummary.omit(reactionCounts).extend({
   muted: z.boolean(),
   /** コメントを受け付けるか。持ち主が PUT /notes/{id}/accepts-comments で変える。false なら、だれも（持ち主も）新しいコメントと返信を書けない */
   acceptsComments: z.boolean(),
+  /**
+   * status が outdated のノートの、代わりに読む新しいノート。持ち主が PUT /notes/{id}/status で選ぶ。
+   * 選んでいないときと、要求した人が読めない（非公開、ゴミ箱など）ときは、どちらも null
+   */
+  successor: noteSummary.pick({ id: true, title: true, status: true }).nullable(),
   /** 要求した人がこのノートにできること。人ごとに違う。like は自分のノートでも true で、管理者として他人の非公開ノートを読むとき（GET /admin/notes/{id}）だけ false */
   permissions: z.object({
     /** 内容を書き換えて公開できるか（持ち主と共同編集者） */
@@ -1060,7 +1065,7 @@ export const bookmarkState = z.object({ bookmarked: z.boolean() });
 export const pinState = z.object({ pinned: z.boolean() });
 
 /** 「この情報は古い」の印を変えたあとの状態 */
-export const statusState = z.object({ status: noteStatus });
+export const statusState = note.pick({ status: true, successor: true });
 
 /** ノートがコメントを受け付けるか */
 export const commentsSetting = z.object({ acceptsComments: z.boolean() });
@@ -2397,17 +2402,19 @@ export const book = bookSummary.extend({
   outline: z.array(bookEntry).nullable(),
 });
 
+/** 選んだノートの ID。どの書き方で送っても、同じノートなら同じ ID にする */
+const pickedNoteId = z.guid().toLowerCase();
+
 const bookTitle = z.string().trim().min(1).max(NOTE_TITLE_MAX_LENGTH);
 const bookDescription = z.string().max(BOOK_DESCRIPTION_MAX_LENGTH).transform(withLf);
-const bookNoteId = z.guid().toLowerCase();
 const isDistinct = (ids: string[]) => new Set(ids).size === ids.length;
 const DISTINCT_NOTES = { message: '同じノートは 1 回だけ入れられます' };
-const bookNoteIds = z.array(bookNoteId).max(BOOK_NOTES_MAX).refine(isDistinct, DISTINCT_NOTES);
+const bookNoteIds = z.array(pickedNoteId).max(BOOK_NOTES_MAX).refine(isDistinct, DISTINCT_NOTES);
 const bookOutline = z
   .array(
     z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('heading'), title: bookTitle }),
-      z.object({ kind: z.literal('note'), id: bookNoteId }),
+      z.object({ kind: z.literal('note'), id: pickedNoteId }),
     ]),
   )
   .refine((entries) => entries.filter(({ kind }) => kind === 'note').length <= BOOK_NOTES_MAX, {
@@ -2558,6 +2565,11 @@ const errors = {
       /** 入れられなかったノートの ID */
       noteIds: z.array(z.string()),
     }),
+  },
+  SUCCESSOR_UNAVAILABLE: {
+    status: 422,
+    message:
+      'このノートは選べません。選べるのは、公開したことのあるほかのノートのうち、あなたが読めるものだけです。',
   },
   COMMENT_NOT_FOUND: {
     status: 404,
@@ -3549,15 +3561,30 @@ export const contract = {
         path: '/notes/{id}/status',
         summary: '「この情報は古い」の切り替え',
         description:
-          '自分のノートに「この情報は古い」の印を付ける（outdated）か外す（normal）。印は読める人みんなに status で見え、読む人と AI に、うのみにせず新しい情報を探すよう知らせる。何度送っても同じ結果になる。内容を変えないので If-Match は要らず、バージョン番号・updatedAt・版・公開の状態は変わらない。公開し直しても印は外れない（新しいノートへの案内を書き足して公開し直すことがあるため）。まだ公開していないノートにも付けられる。変わったときは、読める人の GET /changes に upsert で出る。自分のノートでないとき（管理者でも）とゴミ箱のノートは 404',
+          '自分のノートに「この情報は古い」の印を付ける（outdated）か外す（normal）。印は読める人みんなに status で見え、読む人と AI に、うのみにせず新しい情報を探すよう知らせる。outdated にするときは、代わりに読む新しいノートを successorId で選べる（省けば選んであるものを変えず、null なら外す。normal にすると外れる）。status を省いて successorId だけを送ると、いま outdated のときだけ変え、normal なら何も変えない。選べるのは、公開したことのあるほかのノートのうち自分が読めるもので、ほかの人のノートでもよい。選べなければ何も変えずに 422 SUCCESSOR_UNAVAILABLE。選んだノートは、それを読める人にだけ GET /notes/{id} の successor で見える（持ち主が読めなくなったら、だれにも見えない）。何度送っても同じ結果になる。内容を変えないので If-Match は要らず、バージョン番号・updatedAt・版・公開の状態は変わらない。公開し直しても印は外れない（新しいノートへの案内を書き足して公開し直すことがあるため）。まだ公開していないノートにも付けられる。変わったときは、読める人の GET /changes に upsert で出る。自分のノートでないとき（管理者でも）とゴミ箱のノートは 404',
         tags: ['notes'],
       })
       .errors({
         UNAUTHORIZED: errors.UNAUTHORIZED,
         FORBIDDEN: errors.FORBIDDEN,
         NOT_FOUND: errors.NOT_FOUND,
+        SUCCESSOR_UNAVAILABLE: errors.SUCCESSOR_UNAVAILABLE,
       })
-      .input(z.object({ id: z.string(), status: noteStatus }))
+      .input(
+        z
+          .object({
+            id: z.string(),
+            status: noteStatus.optional(),
+            successorId: pickedNoteId.nullish(),
+          })
+          .refine(({ status, successorId }) => status !== undefined || successorId !== undefined, {
+            message: 'status か successorId のどちらかが必要です',
+          })
+          .refine(({ status, successorId }) => status !== 'normal' || successorId == null, {
+            path: ['successorId'],
+            message: 'successorId は status が normal のときは選べません',
+          }),
+      )
       .output(statusState),
 
     create: writer

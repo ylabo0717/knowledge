@@ -1698,7 +1698,7 @@
 @media print {
   /* 読む画面の記事。面の下（コメントなど）を隠し、面の中も題の周りと、本文、古いノートの注意だけを残す */
   article[data-reading-size] > :not(.surface),
-  article[data-reading-size] > .surface > :not(header, .note-body, p[role="note"]) {
+  article[data-reading-size] > .surface > :not(header, .note-body, [role="note"]) {
     display: none;
   }
   body,
