@@ -26,27 +26,26 @@ const summary = (id: string, over: Partial<NoteSummary> = {}): NoteSummary => ({
 });
 
 /** changes を変更履歴に、listed を viewer に並ぶノートにした偽物 */
-function notesOf(changes: Omit<NoteChange, 'latest'>[], listed: NoteSummary[]) {
+function notesOf(changes: NoteChange[], listed: NoteSummary[]) {
   const asked: string[][] = [];
   const notes = {
     listChanges: async (after: number | null, limit: number) =>
-      changes
-        .filter((c) => after === null || c.seq > after)
-        .slice(0, limit)
-        .map((c) => ({
-          ...c,
-          latest: !changes.some((d) => d.noteId === c.noteId && d.seq > c.seq),
-        })),
+      changes.filter((c) => after === null || c.seq > after).slice(0, limit),
     latestChangeSeq: async () => changes.at(-1)?.seq ?? 0,
+    latestChangeSeqs: async (ids: string[]) =>
+      new Map(changes.filter((c) => ids.includes(c.noteId)).map((c) => [c.noteId, c.seq])),
     findSummaries: async (ids: string[]) => {
       asked.push(ids);
       return listed.filter((n) => ids.includes(n.id));
     },
-  } as Pick<NoteRepository, 'listChanges' | 'latestChangeSeq' | 'findSummaries'> as NoteRepository;
+  } as Pick<
+    NoteRepository,
+    'listChanges' | 'latestChangeSeq' | 'latestChangeSeqs' | 'findSummaries'
+  > as NoteRepository;
   return { notes, asked };
 }
 
-const change = (seq: number, noteId: string, kind: NoteChange['kind']) => ({
+const change = (seq: number, noteId: string, kind: NoteChange['kind']): NoteChange => ({
   seq,
   noteId,
   kind,
@@ -138,6 +137,17 @@ describe('listChanges', () => {
       'n-b',
       'n-a',
     ]);
+  });
+
+  it('変更を読んだあとに公開ノートになっても、読めなかったころの変更は返さない', async () => {
+    const changes = [change(1, 'n-a', 'publish')];
+    const { notes } = notesOf(changes, [summary('n-a')]);
+    const { findSummaries } = notes;
+    notes.findSummaries = async (ids, readableBy) => {
+      changes.push(change(2, 'n-a', 'visibility'));
+      return findSummaries(ids, readableBy);
+    };
+    expect(await listChanges({ notes }, viewer, null, 10)).toMatchObject({ changes: [], last: 1 });
   });
 
   it('並ばないノートの remove は、あとに知らせない変更があっても返す', async () => {

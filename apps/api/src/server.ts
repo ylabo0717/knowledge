@@ -179,8 +179,9 @@ try {
 
 const port = Number(process.env.API_PORT ?? 8787);
 // 直に動かすとき（pnpm dev など）は .env.example の公開してある値を使うので、ほかの機械から届かないよう、この機械の中だけで待ち受ける。
-// コンテナでは、ほかのコンテナから届くように deploy/Dockerfile が 0.0.0.0 を渡す
-const hostname = process.env.API_HOST ?? 'localhost';
+// コンテナでは、ほかのコンテナから届くように deploy/Dockerfile が 0.0.0.0 を渡す。
+// 空の値は、Node.js がどこからでも受け付けるので、ないものとして扱う
+const hostname = process.env.API_HOST || 'localhost';
 
 /**
  * 要求を受け取り終えるまでの時間の上限（ミリ秒）。Node の既定の 5 分では、遅い回線（10 Mbps ほど）で送る大きい動画が途中で切れる。

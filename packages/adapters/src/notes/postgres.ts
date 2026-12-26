@@ -66,7 +66,6 @@ import {
   desc,
   eq,
   exists,
-  getTableColumns,
   gt,
   gte,
   inArray,
@@ -76,7 +75,6 @@ import {
   max,
   ne,
   not,
-  notExists,
   notInArray,
   or,
   type SQL,
@@ -765,22 +763,22 @@ export class PostgresNoteRepository implements NoteRepository {
   }
 
   async listChanges(afterSeq: number | null, limit: number): Promise<NoteChange[]> {
-    const later = alias(noteChanges, 'later');
     const rows = await this.db
-      .select({
-        ...getTableColumns(noteChanges),
-        latest: notExists(
-          this.db
-            .select({ seq: later.seq })
-            .from(later)
-            .where(and(eq(later.noteId, noteChanges.noteId), gt(later.seq, noteChanges.seq))),
-        ).mapWith(Boolean),
-      })
+      .select()
       .from(noteChanges)
       .where(afterSeq === null ? undefined : gt(noteChanges.seq, afterSeq))
       .orderBy(asc(noteChanges.seq))
       .limit(limit);
     return rows.map((row) => ({ ...row, kind: changeKind(row.kind) }));
+  }
+
+  async latestChangeSeqs(ids: string[]): Promise<Map<string, number>> {
+    const rows = await this.db
+      .select({ noteId: noteChanges.noteId, seq: max(noteChanges.seq) })
+      .from(noteChanges)
+      .where(inArray(noteChanges.noteId, ids))
+      .groupBy(noteChanges.noteId);
+    return new Map(rows.map((row) => [row.noteId, row.seq ?? 0]));
   }
 
   async latestChangeSeq(): Promise<number> {

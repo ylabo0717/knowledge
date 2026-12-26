@@ -168,7 +168,7 @@ export class MemoryNoteRepository implements NoteRepository {
   /** アウトボックスに記録したイベント（古い順） */
   readonly events: DomainEvent[] = [];
   /** 外部連携向けの変更履歴（書いた順） */
-  private readonly changes: Omit<NoteChange, 'latest'>[] = [];
+  private readonly changes: NoteChange[] = [];
   /** 最後に振った通し番号 */
   private lastNumber = 0;
 
@@ -1013,10 +1013,14 @@ export class MemoryNoteRepository implements NoteRepository {
     return this.changes
       .filter((change) => afterSeq === null || change.seq > afterSeq)
       .slice(0, limit)
-      .map((change) => ({
-        ...change,
-        latest: !this.changes.some((c) => c.noteId === change.noteId && c.seq > change.seq),
-      }));
+      .map((change) => ({ ...change }));
+  }
+
+  async latestChangeSeqs(ids: string[]): Promise<Map<string, number>> {
+    // 書いた順に並ぶので、同じノートでは後ろの行の seq が残る
+    return new Map(
+      this.changes.filter((c) => ids.includes(c.noteId)).map((c) => [c.noteId, c.seq]),
+    );
   }
 
   async latestChangeSeq(): Promise<number> {

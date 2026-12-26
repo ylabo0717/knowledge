@@ -43,16 +43,20 @@ export async function listChanges(
       (note) => [note.id, note],
     ),
   );
+  // 並ぶかを見たあとに読む。先に読むと、その間に公開ノートにしたとき、読めなかったころの変更を最後の変更と取り違える
+  const latest = await deps.notes.latestChangeSeqs([...listed.keys()]);
   return {
-    changes: page.flatMap((row) => entryOf(row, listed.get(row.noteId))),
+    changes: page.flatMap((row) =>
+      entryOf(row, listed.get(row.noteId), row.seq === latest.get(row.noteId)),
+    ),
     last: page.at(-1)?.seq ?? afterSeq,
     hasMore: rows.length > limit,
   };
 }
 
-function entryOf(row: NoteChange, note: NoteSummary | undefined): ChangeEntry[] {
+function entryOf(row: NoteChange, note: NoteSummary | undefined, latest: boolean): ChangeEntry[] {
   if (note !== undefined && note.published) {
-    if (!row.latest) return [];
+    if (!latest) return [];
     return [{ noteId: row.noteId, at: row.at, type: 'upsert', note }];
   }
   switch (row.kind) {

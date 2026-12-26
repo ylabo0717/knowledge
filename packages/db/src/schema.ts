@@ -451,7 +451,7 @@ export const noteChanges = pgTable(
     kind: text('kind').notNull(), // 'publish' | 'visibility' | 'delete' | 'status'
     at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
   },
-  // 同じノートに、あとの変更があるかを引く
+  // ノートごとの最後の変更を引く
   (t) => [index('note_changes_note').on(t.noteId, t.seq)],
 );
 

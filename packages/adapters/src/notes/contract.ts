@@ -4083,12 +4083,12 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const mine = (await f.repository.listChanges(null, 10_000)).filter(
           (r) => r.noteId === c.id,
         );
-        expect(mine.map(({ kind, at, latest }) => ({ kind, at, latest }))).toEqual([
-          { kind: 'publish', at: publishedAt, latest: false },
-          { kind: 'visibility', at: later, latest: false },
-          { kind: 'delete', at: later, latest: false },
-          { kind: 'visibility', at, latest: false },
-          { kind: 'delete', at: later, latest: true },
+        expect(mine.map(({ kind, at }) => ({ kind, at }))).toEqual([
+          { kind: 'publish', at: publishedAt },
+          { kind: 'visibility', at: later },
+          { kind: 'delete', at: later },
+          { kind: 'visibility', at },
+          { kind: 'delete', at: later },
         ]);
         const seqs = mine.map((r) => r.seq);
         expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
@@ -4096,8 +4096,15 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const next = await f.repository.listChanges(first, 1);
         expect(next).toHaveLength(1);
         expect(next[0]?.seq).toBeGreaterThan(first);
-        // 続きのページにある変更も見て、最後かを決める
-        expect(next[0]?.latest).toBe(false);
+
+        const untouched = await published(f);
+        const unpublished = creation(f);
+        await f.repository.create(unpublished);
+        const latest = await f.repository.latestChangeSeqs([c.id, unpublished.id]);
+        // 変更のないノートと、頼んでいないノート（untouched）は含めない
+        expect(latest).toEqual(new Map([[c.id, seqs.at(-1)]]));
+        expect((await f.repository.latestChangeSeqs([untouched.id])).size).toBe(1);
+        expect(await f.repository.latestChangeSeqs([])).toEqual(new Map());
       });
 
       it('初めて公開した日時は、公開し直しても変わらない。非公開で公開したノートにもある', async () => {
