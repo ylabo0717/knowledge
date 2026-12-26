@@ -24,7 +24,12 @@ export function useTurns(session: EditorSession, state: AutosaveState): void {
   const router = useRouter();
   const look = useEffectEvent(async (onReturn: boolean) => {
     const { note, status } = session.state;
-    if (note.id === null || document.visibilityState === 'hidden') return;
+    if (
+      note.id === null ||
+      document.visibilityState === 'hidden' ||
+      (status.kind === 'beingEdited' && status.takingOver)
+    )
+      return;
     const { error, data } = await safe(browserApi.notes.getDraft({ id: note.id }));
     // 読んでいる間に引き継ぎや保存を始めていれば、その結果に任せる
     if (session.state.status !== status) return;
@@ -40,19 +45,21 @@ export function useTurns(session: EditorSession, state: AutosaveState): void {
     }
   });
   const waiting = state.status.kind === 'beingEdited' && !state.status.takingOver;
-  // 招待前に送った保存の応答が遅れて届いても、招待した人の交代を見逃さない
-  const shared = hasCoEditors(createdNote(state)) || hasCoEditors(state.target);
-  const watching = waiting || (state.status.kind === 'idle' && shared);
+  const note = createdNote(state);
+  const watching = waiting || (state.status.kind === 'idle' && hasCoEditors(note));
   useEffect(() => {
     if (!watching) return;
     const timer = setInterval(() => void look(false), LOOK_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [watching]);
+  // 別のタブで初めて共同編集者を追加した場合も、戻ったときに確認する
+  const canShare = note !== null && note.visibility !== 'private';
+  useEffect(() => {
+    if (!canShare) return;
     const onReturn = () => void look(true);
     document.addEventListener('visibilitychange', onReturn);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onReturn);
-    };
-  }, [watching]);
+    return () => document.removeEventListener('visibilitychange', onReturn);
+  }, [canShare]);
 }
 
 /**

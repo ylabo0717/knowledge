@@ -139,6 +139,31 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
     expect(api.sent).toHaveLength(2);
   });
 
+  it('招待より前の自動保存が後で返っても、招待した人を残し、戻った画面にも変更を知らせる', async () => {
+    const { session, api, id } = openNote();
+    write(session, { markdown: '変更' });
+    session.fire({ type: 'save' });
+    takeWrites();
+    const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };
+    session.fire({ type: 'coEditorsChanged', coEditors: [bob] });
+    const changed = takeWrites();
+    await api.accept(2, id);
+    expect(session.state.note).toMatchObject({ version: 2, coEditors: [bob] });
+    expect(changed).toBe(true);
+  });
+
+  it('共同編集者を外した後に公開の応答が届いても、外した人を戻さない', async () => {
+    const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };
+    const shared = { ...note('n-shared', 1, '一'), coEditors: [bob] };
+    const api = heldApi();
+    const { session } = open(editorSession(initialAutosave(shared), api.send, 'u'), api);
+    session.fire({ type: 'publish', confirmed: confirmationOf(session.state) });
+    session.fire({ type: 'coEditorsChanged', coEditors: [] });
+    await api.sent.at(-1)?.answer({ type: 'published', note: { ...shared, publishedRevision: 1 } });
+    expect(session.state.note).toMatchObject({ publishedRevision: 1, coEditors: [] });
+    expect(session.state.target.coEditors).toEqual([]);
+  });
+
   it('読める人だけを変えたことも、「戻る」で開く読む画面のために覚える', async () => {
     const shared = { ...note('n-shared', 1, '一'), visibility: 'restricted' as const };
     const api = heldApi();

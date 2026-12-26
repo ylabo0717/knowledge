@@ -219,6 +219,11 @@ it('共同編集者がいない間は定期的に読み直さない', async () =
   await open();
   await pass(LOOK_INTERVAL_MS);
   expect(notes.getDraft).not.toHaveBeenCalled();
+  server = { ...server, coEditors: [HANAKO] };
+  await returnToTab();
+  hanakoWrites('花子の文');
+  await pass(LOOK_INTERVAL_MS);
+  expect(shows('花子さんが編集しています')).toBe(true);
 });
 
 it('「編集を引き継ぐ」で書けるようになり、本文から続けられる', async () => {

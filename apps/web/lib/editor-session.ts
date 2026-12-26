@@ -81,11 +81,14 @@ const tellLeft = () => {
 
 whenSignedInKnown(tellLeft);
 
-/** 確定した下書きと公開先（公開範囲・読める人・公開中の版）を比べる値。まだ作っていなければ null */
+/** 確定した下書きと公開先（公開範囲・読める人・共同編集者・公開中の版）を比べる値。まだ作っていなければ null */
 const writtenAs = (state: AutosaveState) => {
   const { target } = state;
   const note = createdNote(state);
-  return note && `${listedAs({ version: note.version, ...target })}:${peopleKey(target.readers)}`;
+  return (
+    note &&
+    `${listedAs({ version: note.version, ...target })}:${peopleKey(target.readers)}:${peopleKey(target.coEditors)}`
+  );
 };
 
 /** writer が書いた、id のノート（まだ作っていなければ null）の、保存できていない入力か、本文に入るのを待っている添付か、描きかけの図などが残っている原稿 */

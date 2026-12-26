@@ -187,12 +187,18 @@ export type AutosaveStatus =
    * 要求を 1 つ送っている。sent は送った内容。
    * flush は送っている間にページを離れようとした印で、返ったら残りの入力を待たずに送る
    */
-  | { kind: 'saving'; sent: Draft; flush: boolean }
+  | { kind: 'saving'; sent: Draft; flush: boolean; coEditorsAfterSend?: NoteDraft['coEditors'] }
   /**
    * 公開を送っている。flush は saving と同じ。target は送った公開先（応答の版と比べて、新しい版を公開したかを決める）、
    * audience は公開と同時に反映する公開範囲と読める人
    */
-  | { kind: 'publishing'; flush: boolean; target: PublishTarget; audience: Audience }
+  | {
+      kind: 'publishing';
+      flush: boolean;
+      target: PublishTarget;
+      audience: Audience;
+      coEditorsAfterSend?: NoteDraft['coEditors'];
+    }
   /**
    * ほかの画面で更新されていた。上書きか読み込みを選ぶまで自動保存を止める。fork は手元の内容を別の下書きに残す操作
    */
@@ -605,6 +611,11 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       const { coEditors } = event;
       return stay({
         ...state,
+        // 先に送った保存や公開の応答で、あとから確定した共同編集者を元に戻さない
+        status:
+          status.kind === 'saving' || status.kind === 'publishing'
+            ? { ...status, coEditorsAfterSend: coEditors }
+            : status,
         note: { ...state.note, coEditors },
         target: { ...state.target, coEditors },
       });
@@ -656,7 +667,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       return afterSaved(
         {
           ...state,
-          note: refOf(current),
+          note: { ...refOf(current), coEditors: status.coEditorsAfterSend ?? current.coEditors },
           saved: status.sent,
           lastSavedAt: current.updatedAt,
           status: IDLE,
@@ -694,10 +705,14 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
     case 'published': {
       if (status.kind !== 'publishing') return stay(state);
       // 押したときの公開先で公開できた（か、公開中の版と同じで何もしなかった）ので、そのあとの公開範囲と公開中の版を、次に確かめる公開先にする
+      const note =
+        event.note.visibility === 'private' || !status.coEditorsAfterSend
+          ? event.note
+          : { ...event.note, coEditors: status.coEditorsAfterSend };
       const next = {
         ...state,
-        note: event.note,
-        target: targetOf(event.note),
+        note,
+        target: targetOf(note),
         targetChanged: null,
         status: IDLE,
         lastPublish: publishResultOf(event.note.publishedRevision, status.target),
