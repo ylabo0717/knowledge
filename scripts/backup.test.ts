@@ -1,8 +1,16 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 /**
  * deploy/backup.sh を、docker の代わりの偽物で動かす。本物の DB とストレージで戻せるかは、実機で確かめる（release-checklist.md の R9）。
@@ -25,6 +33,9 @@ beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), 'knowledge-backup-'));
   root = join(work, 'backups');
   mkdirSync(join(work, 'bin'));
+  // 公開鍵を隣に置けるよう、スクリプトも写す
+  for (const name of ['backup.sh', 'record-backup.sh'])
+    cpSync(join(import.meta.dirname, '../deploy', name), join(work, name));
   writeFileSync(join(work, 'bin/docker'), FAKE_DOCKER, { mode: 0o755 });
   for (const name of [OLD, `${OLD}.partial`, NEW, 'other', '20000101']) {
     mkdirSync(join(root, name), { recursive: true });
@@ -36,14 +47,10 @@ afterEach(() => rmSync(work, { recursive: true }));
 
 function backup(args: string[], fail = '') {
   const calls = join(work, 'calls');
-  const { status, stdout } = spawnSync(
-    'bash',
-    [join(import.meta.dirname, '../deploy/backup.sh'), ...args],
-    {
-      encoding: 'utf8',
-      env: { ...process.env, PATH: `${work}/bin:${process.env.PATH}`, CALLS: calls, FAIL: fail },
-    },
-  );
+  const { status, stdout } = spawnSync('bash', [join(work, 'backup.sh'), ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${work}/bin:${process.env.PATH}`, CALLS: calls, FAIL: fail },
+  });
   const recorded = () => readFileSync(calls, 'utf8').includes('last_backup');
   return { status, created: stdout.trim().replace(`${root}/`, ''), recorded };
 }
@@ -75,6 +82,24 @@ it.each(['pg_dump', 'run --rm'])(
     expect(recorded()).toBe(false);
   },
 );
+
+describe('公開鍵を隣に置いたとき', () => {
+  beforeEach(() => writeFileSync(join(work, 'backup-key.asc'), ''));
+
+  it('暗号化したものだけを書き出す', () => {
+    const { status, created } = backup([root]);
+    expect(status).toBe(0);
+    expect(readdirSync(join(root, created)).toSorted()).toEqual(['db.dump.gpg', 'objects.tar.gpg']);
+  });
+
+  it('暗号化に失敗したら、暗号化しないで書き出すことはせず、古いバックアップも消さない', () => {
+    const before = kept();
+    const { status, recorded } = backup([root, '14'], '--encrypt');
+    expect(status).not.toBe(0);
+    expect(kept()).toEqual(before);
+    expect(recorded()).toBe(false);
+  });
+});
 
 it.each(['0', '-1', '14d', ''])('残す日数が %j なら、何もせずに失敗する', (days) => {
   const before = kept();

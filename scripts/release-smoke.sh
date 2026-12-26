@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 配布物（scripts/release-bundle.mjs が作る knowledge-<版>.tar.gz）だけで knowledge が起動することを、空のデータから確かめる。
+# 配布物（scripts/release-bundle.mjs が作る knowledge-<版>.tar.gz）だけで knowledge が起動し、暗号化したバックアップから戻せることを、
+# 空のデータから確かめる。
 # 80 番と 443 番のポートを使う。使っているデータに触れないよう、別のプロジェクト名で起動し、終わったらデータごと消す。
 #
 #   scripts/release-smoke.sh <knowledge-<版>.tar.gz>
@@ -10,14 +11,15 @@ work="$(mktemp -d)"
 tar -xzf "$bundle" -C "$work" --strip-components=1
 cd "$work"
 
-compose() { docker compose -p knowledge-release-smoke "$@"; }
+# backup.sh と restore.sh の中の docker compose も、同じプロジェクトを見る
+export COMPOSE_PROJECT_NAME=knowledge-release-smoke
 finish() {
   status=$?
   if [ "$status" -ne 0 ]; then
-    compose ps -a || true
-    compose logs --tail 50 || true
+    docker compose ps -a || true
+    docker compose logs --tail 50 || true
   fi
-  compose down -v --timeout 5 || true
+  docker compose down -v --timeout 5 || true
   rm -rf "$work"
   exit "$status"
 }
@@ -32,22 +34,51 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=knowledge.test \
   -addext subjectAltName=DNS:knowledge.test -keyout certs/key.pem -out certs/cert.pem 2>/dev/null
 chmod 644 certs/key.pem
 
-compose up -d --quiet-pull
+docker compose up -d --quiet-pull
 
 # get <パス> [curl の引数…]
 get() { curl -fsS -m 10 --noproxy '*' --cacert certs/cert.pem --resolve knowledge.test:443:127.0.0.1 -b cookies -c cookies "${@:2}" "https://knowledge.test$1"; }
 
 # /health/ready は、DB・ストレージ・ジョブ処理・イベントの配信がそろうと 200 を返す
-for _ in $(seq 60); do
-  if get /api/v1/health/ready >/dev/null 2>&1; then ready=true && break; fi
-  sleep 2
-done
-[ "${ready:-}" = true ] || { echo "2 分待っても使える状態にならない" >&2; exit 1; }
+until_ready() {
+  for _ in $(seq 60); do
+    if get /api/v1/health/ready >/dev/null 2>&1; then return; fi
+    sleep 2
+  done
+  echo "2 分待っても使える状態にならない" >&2
+  exit 1
+}
+until_ready
 # grep -q は途中で読むのをやめ、curl を失敗させるので使わない
 get /login | grep '<html' >/dev/null || { echo "ログインの画面が開かない" >&2; exit 1; }
 
 # README.md の「メールを使わずにログインする」と同じ手順。リンクの # の後ろが、1 回限りの秘密の値
-token="$(compose exec -T api node --import tsx src/login-link.ts "$admin" | sed -n '1s/.*#//p')"
-get /api/v1/auth/login-link --json "{\"token\":\"$token\"}" >/dev/null || { echo "最初の管理者がログインできない" >&2; exit 1; }
+login() {
+  local token
+  token="$(docker compose exec -T api node --import tsx src/login-link.ts "$admin" | sed -n '1s/.*#//p')"
+  get /api/v1/auth/login-link --json "{\"token\":\"$token\"}" >/dev/null || { echo "最初の管理者がログインできない" >&2; exit 1; }
+}
+login
 get /api/v1/me | grep '"role":"admin"' >/dev/null || { echo "ログインした人が管理者になっていない" >&2; exit 1; }
 echo "配布物だけで起動し、API・ジョブ処理・画面が動き、最初の管理者がログインできた"
+
+# README.md の「バックアップ」「戻す」と同じ手順。鍵は、使い捨てのコンテナの中で作る
+echo '戻すファイル' >restore.txt
+file="$(get /api/v1/attachments -H 'sec-fetch-site: same-origin' -F file=@restore.txt | sed -E 's/.*"url":"([^"]+)".*/\1/')"
+gpg() { docker run --rm -i --network none -v "$work/keys:/root/.gnupg" -v "$work:/work" -w /work --entrypoint gpg "$(docker inspect -f '{{.Image}}' "$(docker compose ps -q postgres)")" --batch --quiet "$@"; }
+gpg --passphrase '' --quick-generate-key 'knowledge backup' default default never
+gpg --armor --export 'knowledge backup' >backup-key.asc
+backup="$(./backup.sh "$work/backups")"
+[ "$(ls "$backup")" = "$(printf 'db.dump.gpg\nobjects.tar.gpg')" ] || { echo "バックアップが暗号化されていない" >&2; exit 1; }
+if ./restore.sh "$backup" 2>/dev/null; then echo "暗号化したままのバックアップを受け取った" >&2 && exit 1; fi
+for name in db.dump objects.tar; do gpg --output "backups/${backup##*/}/$name" --decrypt "backups/${backup##*/}/$name.gpg"; done
+./restore.sh "$backup"
+# 同じサーバーに戻せたら、空のサーバーにも戻す
+docker compose down -v
+./restore.sh "$backup"
+docker compose up -d
+until_ready
+[ "$(get /api/v1/me -o /dev/null -w '%{http_code}' 2>/dev/null)" = 401 ] || { echo "戻す前のログインが、まだ使える" >&2; exit 1; }
+login
+get "$file" | grep '戻すファイル' >/dev/null || { echo "戻した添付ファイルを読めない" >&2; exit 1; }
+echo "暗号化したバックアップから、同じサーバーにも空のサーバーにも戻せた。前のログインは使えない"

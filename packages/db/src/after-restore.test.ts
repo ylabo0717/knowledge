@@ -1,0 +1,225 @@
+import { readFileSync } from 'node:fs';
+import type postgres from 'postgres';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createTestDatabase, type TestDatabase } from './testing.js';
+
+/**
+ * バックアップから戻した DB を安全な状態にする deploy/after-restore.sql を、本物の DB で確かめる。
+ * TEST_DATABASE_URL（作成・削除の権限がある接続先）があるときだけ動く
+ */
+const baseUrl = process.env.TEST_DATABASE_URL;
+const script = readFileSync(new URL('../../../deploy/after-restore.sql', import.meta.url), 'utf8');
+
+/** テストの中で人・ノート・本を指す ID。末尾の数字だけを変える */
+const uuid = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`;
+/** DB が返すのと同じ書き方の日時 */
+const LONG_AGO = '1970-01-01 00:00:00+00';
+const [ALICE, BOB, CAROL, DAVE] = [uuid(1), uuid(2), uuid(3), uuid(4)];
+
+describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
+  /** バックアップから戻した DB と、戻す前の DB */
+  let restored: TestDatabase;
+  let previous: TestDatabase;
+
+  beforeEach(async () => {
+    [restored, previous] = await Promise.all([
+      createTestDatabase(baseUrl ?? ''),
+      createTestDatabase(baseUrl ?? ''),
+    ]);
+  });
+
+  afterEach(async () => {
+    await restored?.drop();
+    await previous?.drop();
+  });
+
+  const addUser = (sql: postgres.Sql, id: string, handle: string, state: object = {}) =>
+    sql`insert into users ${sql({ id, handle, display_name: handle, email: `${handle}@example.com`, ...state })}`;
+
+  const addNote = (
+    sql: postgres.Sql,
+    id: string,
+    state: { visibility: string; deleted_at?: string },
+  ) =>
+    sql`insert into notes ${sql({ id, owner_id: ALICE, created_by_type: 'human', last_edited_by_type: 'human', ...state })}`;
+
+  const addPerson = (
+    sql: postgres.Sql,
+    table: 'note_readers' | 'note_co_editors',
+    note: string,
+    user: string,
+  ) => sql`insert into ${sql(table)} (note_id, user_id) values (${note}, ${user})`;
+
+  /** restore.sh と同じく 1 つのトランザクションで実行し、したことと件数を返す */
+  const run = async (from: TestDatabase | null) => {
+    const name = from === null ? '' : new URL(from.url).pathname.slice(1);
+    const results = await restored.sql.begin(async (tx) => {
+      await tx`select set_config('restore.previous', ${name}, false)`;
+      return tx.unsafe(script).simple();
+    });
+    const last = [...results].at(-1) as unknown as { what: string; count: string }[];
+    return Object.fromEntries(last.map(({ what, count }) => [what, Number(count)]));
+  };
+
+  const visibilities = async () =>
+    (await restored.sql<{ visibility: string }[]>`select visibility from notes order by id`).map(
+      ({ visibility }) => visibility,
+    );
+
+  it('戻す前の DB がなくても、前のログインとトークンを使えなくし、外への送信と通知のメールを止める', async () => {
+    const { sql } = restored;
+    await addUser(sql, ALICE, 'alice', { role: 'admin' });
+    await sql`insert into sessions (id, user_id, token_hash, expires_at) values (${uuid(10)}, ${ALICE}, 'h', 'infinity')`;
+    await sql`insert into login_codes (email, challenge_hash, code_hash, expires_at) values ('alice@example.com', 'c', 'h', 'infinity')`;
+    await sql`insert into login_links (email, token_hash, expires_at) values ('alice@example.com', 'h', 'infinity')`;
+    await sql`insert into api_tokens (id, user_id, name, token_hash, scopes) values (${uuid(11)}, ${ALICE}, 't', 'h', '{notes:read}')`;
+    await sql`insert into api_tokens (id, user_id, name, token_hash, scopes, revoked_at) values (${uuid(12)}, ${ALICE}, 't', 'i', '{notes:read}', '2026-01-01T00:00:00Z')`;
+    await sql`insert into upload_secrets (secret_hash, token_id, expires_at) values ('h', ${uuid(11)}, 'infinity')`;
+    await sql`insert into webhooks (id, url, secret, created_by) values (${uuid(13)}, 'https://hooks.example.com', 's', ${ALICE})`;
+    await sql`insert into notifications (id, key, recipient_id, kind, note_id, actor_id) values (${uuid(14)}, 'k', ${ALICE}, 'like', ${uuid(20)}, ${BOB})`;
+
+    expect(await run(null)).toEqual({
+      終わらせたログイン: 1,
+      '失効させた API トークン': 1,
+      送らないことにした通知のメール: 1,
+      '消した Webhook': 1,
+    });
+    for (const table of ['sessions', 'login_codes', 'login_links', 'upload_secrets', 'webhooks']) {
+      expect(await sql`select from ${sql(table)}`, table).toHaveLength(0);
+    }
+    expect(await sql`select from api_tokens where revoked_at is null`).toHaveLength(0);
+    // 先に失効していたトークンの日時は、調べるときに要るので変えない
+    expect(
+      await sql`select from api_tokens where revoked_at = '2026-01-01T00:00:00Z'`,
+    ).toHaveLength(1);
+    expect(await sql`select from notifications where outcome is null`).toHaveLength(0);
+    expect(await sql`select role from users`).toEqual([{ role: 'admin' }]);
+  });
+
+  it('バックアップのあとに止めた人と、管理者から外した人を、そのままにする', async () => {
+    for (const { sql } of [restored, previous]) {
+      await addUser(sql, ALICE, 'alice', { role: 'admin' });
+    }
+    await addUser(restored.sql, BOB, 'bob', { role: 'admin' });
+    await addUser(previous.sql, BOB, 'bob', { role: 'member' });
+    await addUser(restored.sql, CAROL, 'carol');
+    await addUser(previous.sql, CAROL, 'carol', { status: 'disabled', disabled_at: LONG_AGO });
+    // バックアップのあとに初めてログインして、無効になった人
+    await addUser(previous.sql, DAVE, 'dave', { status: 'disabled', disabled_at: LONG_AGO });
+    await previous.sql`insert into user_identities (id, user_id, provider, subject) values (${uuid(15)}, ${DAVE}, 'https://sso.example.com', 'dave')`;
+
+    expect(await run(previous)).toMatchObject({
+      無効のままにした人: 2,
+      管理者から外したままにした人: 1,
+    });
+    expect(
+      await restored.sql`select handle, role, status, disabled_at from users order by handle`,
+    ).toEqual([
+      { handle: 'alice', role: 'admin', status: 'active', disabled_at: null },
+      { handle: 'bob', role: 'member', status: 'active', disabled_at: null },
+      { handle: 'carol', role: 'member', status: 'disabled', disabled_at: LONG_AGO },
+      { handle: 'dave', role: 'member', status: 'disabled', disabled_at: LONG_AGO },
+    ]);
+    expect(await restored.sql`select subject from user_identities`).toEqual([{ subject: 'dave' }]);
+  });
+
+  it('バックアップのあとに読める人を減らしたノートと本は非公開にし、減らしていないものは変えない', async () => {
+    /** バックアップのとき → 戻す前。null は完全に消したあと */
+    const cases = [
+      ['public', 'public', 'public'],
+      ['public', 'restricted', 'private'],
+      ['public', 'private', 'private'],
+      ['public', null, 'private'],
+      ['public', 'trash', 'private'],
+      ['restricted', 'public', 'restricted'],
+      ['private', 'public', 'private'],
+      ['restricted', 'restricted', 'restricted'],
+      ['restricted', 'restricted', 'private'],
+    ] as const;
+    for (const { sql } of [restored, previous]) {
+      await addUser(sql, ALICE, 'alice');
+      await addUser(sql, BOB, 'bob');
+      await addUser(sql, CAROL, 'carol');
+    }
+    for (const [i, [then, before]] of cases.entries()) {
+      const id = uuid(100 + i);
+      await addNote(restored.sql, id, { visibility: then });
+      if (before === 'trash') {
+        await addNote(previous.sql, id, { visibility: 'public', deleted_at: LONG_AGO });
+      } else if (before !== null) await addNote(previous.sql, id, { visibility: before });
+    }
+    // 8 件目は読める人を共同編集者に変えて 1 人足し、9 件目は読める人を入れ替えた
+    await addPerson(restored.sql, 'note_readers', uuid(107), BOB);
+    await addPerson(previous.sql, 'note_co_editors', uuid(107), BOB);
+    await addPerson(previous.sql, 'note_readers', uuid(107), CAROL);
+    await addPerson(restored.sql, 'note_readers', uuid(108), BOB);
+    await addPerson(restored.sql, 'note_co_editors', uuid(108), CAROL);
+    await addPerson(previous.sql, 'note_readers', uuid(108), CAROL);
+    // 公開のままのノートから外した共同編集者
+    await addPerson(restored.sql, 'note_co_editors', uuid(100), BOB);
+    await restored.sql`
+      insert into search_documents (note_id, owner_id, visibility, reader_ids, title, body, headings, tag_keys, revision, updated_at, attachment_ids)
+      select id, owner_id, visibility, array[${BOB}::uuid], '', '', '[]', '{}', 1, now(), '{}' from notes where id in (${uuid(100)}, ${uuid(108)})`;
+    for (const [i, now] of (['public', 'private'] as const).entries()) {
+      const book = { id: uuid(200 + i), owner_id: ALICE, title: 't', description: '' };
+      await restored.sql`insert into books ${restored.sql({ ...book, visibility: 'public' })}`;
+      await previous.sql`insert into books ${previous.sql({ ...book, visibility: now })}`;
+    }
+
+    expect(await run(previous)).toMatchObject({
+      非公開にしたノート: 5,
+      外したままにした共同編集者: 1,
+      非公開にした本: 1,
+    });
+    expect(await visibilities()).toEqual(cases.map(([, , after]) => after));
+    expect(await restored.sql`select note_id, user_id from note_readers`).toEqual([
+      { note_id: uuid(107), user_id: BOB },
+    ]);
+    expect(await restored.sql`select from note_co_editors`).toHaveLength(0);
+    expect(
+      await restored.sql`select visibility, reader_ids from search_documents order by note_id`,
+    ).toEqual([
+      { visibility: 'public', reader_ids: [BOB] },
+      { visibility: 'private', reader_ids: [] },
+    ]);
+    expect(await restored.sql`select visibility from books order by id`).toEqual([
+      { visibility: 'public' },
+      { visibility: 'private' },
+    ]);
+  });
+
+  it('外へ送る先を戻す前のものにそろえ、監査ログの続きを引き継ぐ', async () => {
+    for (const { sql } of [restored, previous]) {
+      await addUser(sql, ALICE, 'alice');
+      await sql`insert into audit_logs (id, action, created_at) values (${uuid(30)}, 'settings.changed', now())`;
+    }
+    const hook = (sql: postgres.Sql, id: string, url: string) =>
+      sql`insert into webhooks (id, url, secret, created_by, delivered_seq) values (${id}, ${url}, 's', ${ALICE}, 9)`;
+    await hook(restored.sql, uuid(40), 'https://removed.example.com');
+    await hook(previous.sql, uuid(41), 'https://added.example.com');
+    await restored.sql`insert into setting_groups values ('mail', '{"host":"old"}', now()), ('sso', '{}', now())`;
+    await previous.sql`insert into setting_groups values ('mail', '{"host":"new"}', now())`;
+    await previous.sql`insert into audit_logs (id, action, created_at) values (${uuid(31)}, 'webhook.deleted', now())`;
+
+    expect(await run(previous)).toMatchObject({
+      '戻す前と同じにした Webhook': 1,
+      引き継いだ監査ログ: 1,
+    });
+    expect(await restored.sql`select url, delivered_seq from webhooks`).toEqual([
+      { url: 'https://added.example.com', delivered_seq: null },
+    ]);
+    expect(await restored.sql`select name, value from setting_groups`).toEqual([
+      { name: 'mail', value: { host: 'new' } },
+    ]);
+    // 戻す前の DB へのつなぎを残さない
+    expect(await restored.sql`select from pg_foreign_server`).toHaveLength(0);
+    expect(await restored.sql`select from pg_namespace where nspname = 'previous'`).toHaveLength(0);
+  });
+
+  it('同じ人のいない DB（別のサーバーで初めて起動した空の DB など）とは比べない', async () => {
+    await addUser(restored.sql, ALICE, 'alice');
+    await addNote(restored.sql, uuid(100), { visibility: 'public' });
+    expect(await run(previous)).toHaveProperty('消した Webhook', 0);
+    expect(await visibilities()).toEqual(['public']);
+  });
+});

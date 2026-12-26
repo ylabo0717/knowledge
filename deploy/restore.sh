@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# backup.sh が書き出したバックアップの中身に戻す。使い方は README.md の「戻す」。
+#
+#   ./restore.sh <バックアップ>   <バックアップ>/db.dump と objects.tar の中身に戻し、画面・API・ジョブ処理を止めたまま終わる
+#
+# 新しい DB に戻して安全な状態にしてから（after-restore.sql）、いまの DB と入れ替える。途中で失敗しても、いまの DB はそのまま残る
+set -euo pipefail
+
+backup="$(cd "${1:?バックアップのディレクトリを渡してください}" && pwd)"
+for name in db.dump objects.tar; do
+  if [ -f "$backup/$name.gpg" ] && [ ! -f "$backup/$name" ]; then
+    echo "暗号化されています。README.md の「戻す」の手順で、先に復号してください: $backup/$name.gpg" >&2
+    exit 1
+  fi
+  [ -s "$backup/$name" ] || { echo "ないか、空です: $backup/$name" >&2; exit 1; }
+done
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+sql() { docker compose exec -T postgres psql -U knowledge -qAt -v ON_ERROR_STOP=1 "$@"; }
+
+docker compose up -d --wait postgres versitygw
+# 戻しているあいだの書き込みは失われるので止める
+docker compose stop caddy web api worker
+
+sql -d postgres -c 'drop database if exists knowledge_restoring with (force)' -c 'create database knowledge_restoring'
+# pgboss はジョブ処理が自分で作り直す。ジョブ処理が乗っ取られていると、その中に仕込まれた関数が、戻すときに DB の管理者として動いてしまう
+docker compose exec -T postgres pg_restore -U knowledge -d knowledge_restoring \
+  --no-owner --no-privileges --exclude-schema=pgboss --exit-on-error <"$backup/db.dump"
+# 前の版で取ったバックアップも、いまの版の形にする。パスワードをここで扱わないよう、コンテナの中で DB の名前だけを替える
+docker compose run --rm -T migrate \
+  sh -c 'DATABASE_URL="${DATABASE_URL%/*}/knowledge_restoring" exec node --import tsx src/migrate.ts'
+
+storage="$(docker compose ps -q versitygw)"
+image="$(docker inspect -f '{{.Image}}' "$(docker compose ps -q postgres)")"
+docker run --rm -i --network none --volumes-from "${storage:?versitygw が動いていません}" --entrypoint tar "$image" \
+  --xattrs --xattrs-include='user.*' -C /data -xf - <"$backup/objects.tar"
+
+# 初めて起動した直後など、まだ中身のない DB は比べる相手にしない
+previous="$(sql -d knowledge -c "select 'knowledge' where to_regclass('public.users') is not null" || true)"
+point="$(sql -d knowledge_restoring -c 'select max(updated_at) from notes')"
+summary="$(docker compose exec -T -e PGOPTIONS="-c restore.previous=$previous" postgres \
+  psql -U knowledge -d knowledge_restoring -qAt -F ': ' -v ON_ERROR_STOP=1 --single-transaction -f - <after-restore.sql)"
+
+kept="knowledge_before_$(date +%Y%m%d_%H%M%S)"
+# 2 つの改名を 1 つのトランザクションにして、knowledge という DB がない間を作らない
+sql -d postgres <<SQL
+select pg_terminate_backend(pid) from pg_stat_activity where datname in ('knowledge', 'knowledge_restoring') \g /dev/null
+begin;
+alter database knowledge rename to $kept;
+alter database knowledge_restoring rename to knowledge;
+commit;
+SQL
+./record-backup.sh
+
+echo "$summary"
+if [[ "$summary" == *"消した Webhook"* ]]; then
+  echo "戻す前の DB がないので、バックアップのあとに無効にした人や、狭くした公開範囲は反映していません。README.md の「戻す」で確かめてください" >&2
+fi
+echo "戻した時点（最後にノートが変わった日時）: ${point:-ノートなし}"
+echo "かかった時間: $SECONDS 秒"
+echo "戻す前の DB: $kept"
+echo "確かめたら、docker compose up -d で使い始めてください"

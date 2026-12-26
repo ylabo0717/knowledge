@@ -166,7 +166,7 @@ describe('deploy/backup.sh', () => {
   };
 
   it('DB を先に写す。後に写すと、DB にある添付ファイルの本体が欠けることがある', () => {
-    expect(at('pg_dump')).toBeLessThan(at('docker run'));
+    expect(at('pg_dump')).toBeLessThan(at('--volumes-from'));
   });
 
   it('書き出す前に、実行した人だけが読める権限にする', () => {
