@@ -32,10 +32,11 @@ const changedFiles = (commit, options, paths) => {
     );
   // 差分の見出しのファイル名は日本語などが記号に変わるので、名前は別に取る。並びは差分と同じ
   const files = diff('--name-only', '-z').split('\0').slice(0, -1);
+  // 中身の CR などを行の頭と見なさないよう、m フラグは使わない。
   // ふつうのファイルをリンクに変えると、同じ見出しの差分が 2 つ続くので、見出しごとにまとめる
   const sections = Map.groupBy(
     diff(...options)
-      .split(/^(?=diff --git )/m)
+      .split(/(?<=^|\n)(?=diff --git )/)
       .filter((section) => section !== ''),
     (section) => section.slice(0, section.indexOf('\n')),
   );
@@ -154,28 +155,39 @@ const recordPath = (name) => git('rev-parse', '--git-path', `${name}-reviewed.js
 const readRecords = (name) => {
   const path = recordPath(name);
   if (!existsSync(path)) return [];
-  return readFileSync(path, 'utf8').trimEnd().split('\n').map(JSON.parse);
+  return readFileSync(path, 'utf8')
+    .split('\n')
+    .flatMap((line) => {
+      try {
+        return [JSON.parse(line)];
+      } catch {
+        return []; // 書きかけで壊れた行は、記録がないものとして扱う
+      }
+    });
 };
 
-/** 見直すもののあるファイルと、その指紋 */
+/** 見直すもののあるファイルと、その指紋。変更を取り消したファイルがあると残りの組み合わせが変わるので、全体の指紋も持つ */
 const filesToReview = (name, commit) => {
   const { options, paths, fingerprint } = REVIEWS[name];
-  return changedFiles(commit, options, paths)
+  const files = changedFiles(commit, options, paths)
     .map((changed) => ({ file: changed.file, print: fingerprint(changed) }))
     .filter(({ print }) => print);
+  return { files, whole: { file: '全体', print: hash(files.map(({ print }) => print)) } };
 };
 
-/** 見直しの記録がないファイル。直したあとは、記録したときから変わったファイルだけになる */
-const unreviewedFiles = (name, commit) => {
+/** 見直しの記録がないもの。直したあとは変わったファイルだけ、変更を取り消しただけなら全体になる */
+const unreviewed = (name, { files, whole }) => {
   const recorded = new Set(readRecords(name).map(({ print }) => print));
-  return filesToReview(name, commit).filter(({ print }) => !recorded.has(print));
+  if (files.length === 0 || recorded.has(whole.print)) return [];
+  const changed = files.filter(({ print }) => !recorded.has(print));
+  return changed.length > 0 ? changed : [whole];
 };
 
 /** 結果のファイルの「- ファイル: 見たことと結果」の行 */
 const readResults = (path) => {
   if (!path || !existsSync(path)) return [];
   return readFileSync(path, 'utf8')
-    .split('\n')
+    .split(/\r?\n/)
     .flatMap((line) => {
       const [, target, result] = /^\s*-\s+`?(.+?)`?\s*[:：]\s*(\S.*)$/.exec(line) ?? [];
       return target ? [{ target, result: result.trim() }] : [];
@@ -214,23 +226,20 @@ const record = (name, reportPath) => {
     );
     return 1;
   }
-  const files = unreviewedFiles(name, 'HEAD');
+  const target = filesToReview(name, 'HEAD');
+  const files = unreviewed(name, target);
   if (files.length === 0) {
     console.log(`/${name} の記録が要るファイルはありません。`);
     return 0;
   }
-  // 同じ結果のファイルで、すべての見直しをまとめて記録できないようにする
-  const used = new Set(
-    Object.keys(REVIEWS)
-      .filter((other) => other !== name)
-      .flatMap(readRecords)
-      .map(resultLine),
-  );
+  // 同じ結果のファイルですべての見直しをまとめて記録したり、直す前の結果で記録し直したりできないようにする
+  const used = new Set(Object.keys(REVIEWS).flatMap(readRecords).map(resultLine));
   const written = readResults(reportPath).filter((it) => !used.has(resultLine(it)));
   const records = files.map(({ file, print }) => ({
     file,
     print,
-    ...written.find(({ target }) => target === file || target === `${dirname(file)}/`),
+    ...(written.find((it) => it.target === file) ??
+      written.find((it) => it.target === `${dirname(file)}/`)),
   }));
   const missing = records.filter(({ result }) => !result);
   if (missing.length > 0) {
@@ -238,30 +247,36 @@ const record = (name, reportPath) => {
       [
         `/${name} の結果が書かれていないファイルがあるので、記録しませんでした。`,
         `見直しをまだ実行していなければ、先に実行してください。終えていれば、次のファイルの結果を「- ファイル: 見たことと結果」の形で 1 行ずつファイルに書き、${recordCommand(name)} で記録してください。`,
-        '同じフォルダーのファイルは「- フォルダー/: 見たことと結果」の 1 行にまとめられます。ほかの見直しの記録に使った行は数えません。',
+        '同じフォルダーのファイルは「- フォルダー/: 見たことと結果」の 1 行にまとめられます。前の記録に使った行は数えません。',
         ...missing.map(({ file }) => `- ${file}`),
       ].join('\n'),
     );
     return 1;
   }
-  const lines = records.map(({ print, target, result }) =>
-    JSON.stringify({ print, target, result }),
-  );
-  appendFileSync(recordPath(name), `${lines.join('\n')}\n`);
+  // 前の行が書きかけで終わっていても続けて読めるよう、改行から始める
+  const lines = [...records, target.whole].map((it) => `\n${JSON.stringify(it)}`);
+  appendFileSync(recordPath(name), lines.join(''));
   console.log(`いまの変更を、/${name} で見直し済みとして記録しました。`);
   return 0;
 };
 
 /** いまの変更についての結果だけを、見直しごとにまとめて出す。直す前のファイルの結果は出さない */
 const results = () => {
+  let status = 0;
   for (const name of Object.keys(REVIEWS)) {
-    const prints = new Set(filesToReview(name, 'HEAD').map(({ print }) => print));
+    const target = filesToReview(name, 'HEAD');
+    const prints = new Set([...target.files, target.whole].map(({ print }) => print));
     const lines = readRecords(name)
-      .filter(({ print }) => prints.has(print))
+      .filter(({ print, result }) => prints.has(print) && result)
       .map(resultLine);
     if (lines.length > 0) console.log([`### /${name}`, '', ...new Set(lines), ''].join('\n'));
+    const missing = unreviewed(name, target).map(({ file }) => file);
+    if (missing.length > 0) {
+      console.error(`/${name} の記録がありません: ${missing.join(', ')}`);
+      status = 1;
+    }
   }
-  return 0;
+  return status;
 };
 
 const wording = () => {
@@ -282,7 +297,8 @@ const check = () => {
     .map(([commit, ref]) => ({ commit, branch: ref.slice('refs/heads/'.length) }));
   const missing = Object.entries(REVIEWS).filter(([name]) =>
     branches.some(
-      ({ commit, branch }) => unreviewedFiles(name, commit).length > 0 && !hasOpenPull(branch),
+      ({ commit, branch }) =>
+        unreviewed(name, filesToReview(name, commit)).length > 0 && !hasOpenPull(branch),
     ),
   );
   if (missing.length === 0) return 0;

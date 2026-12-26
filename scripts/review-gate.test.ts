@@ -67,10 +67,14 @@ const record = (name: string, report: string) => {
   return run(['record', name, path]);
 };
 
-/** main から変えたファイルのすべてに、見直しごとに違う結果を書いて記録する */
+/** main から変えたファイルのすべてに、コミットと見直しごとに違う結果を書いて記録する */
 const review = (name: string) => {
+  const commitId = git('rev-parse', 'HEAD');
   const files = git('diff', '--name-only', '--no-renames', '-z', 'origin/main', 'HEAD').split('\0');
-  return record(name, files.map((file) => `- ${file}: ${name} で見た結果\n`).join(''));
+  return record(
+    name,
+    files.map((file) => `- ${file}: ${commitId} を ${name} で見た結果\n`).join(''),
+  );
 };
 
 /** コードの見直しをすべて記録する */
@@ -270,6 +274,60 @@ it('ファイルをリンクに変えても、ほかのファイルの記録と�
   symlinkSync('b.ts', join(repo, 'a.ts'));
   commit('b.ts', 'export const b = 2;\n');
   expect(record('simplify', '- a.ts: リンクにした\n').stderr.match(/^- .+$/gm)).toEqual(['- b.ts']);
+});
+
+it('見直したファイルの変更を取り消したら、残りの全体の結果を求める', () => {
+  commit('b.ts', 'export const b = 2;\n');
+  commit('a.ts', 'export const a = 2;\n');
+  recordCodeReviews();
+  commit('a.ts', 'export const a = 1;\n');
+  expect(push().status).toBe(1);
+  expect(run(['record', 'simplify']).stderr.match(/^- .+$/gm)).toEqual(['- 全体']);
+  expect(record('simplify', '- 全体: b.ts は a.ts を使わない\n').status).toBe(0);
+  expect(push().stderr).not.toContain('コードを整理した記録がない');
+  expect(run(['results']).stdout).toContain('- 全体: b.ts は a.ts を使わない');
+});
+
+it('直したファイルに、直す前の結果を使い回しても記録しない', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  expect(record('simplify', '- a.ts: 重なりはない\n').status).toBe(0);
+  commit('a.ts', 'export const a = 3;\n');
+  expect(record('simplify', '- a.ts: 重なりはない\n').status).toBe(1);
+});
+
+it('フォルダーの行があっても、ファイルの行の結果を残す', () => {
+  commit('s/a.ts', '1');
+  commit('s/b.ts', '1');
+  record('simplify', '- s/: 値だけ\n- s/a.ts: 名前を変えた\n');
+  expect(run(['results']).stdout).toContain('- s/a.ts: 名前を変えた\n- s/: 値だけ');
+});
+
+it('記録のないファイルがあれば、結果を出すときに伝える', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  review('simplify');
+  const result = run(['results']);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('/code-review の記録がありません: a.ts');
+  expect(result.stderr).not.toContain('/simplify');
+});
+
+it('改行が CRLF の結果も読む', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  expect(record('simplify', '- a.ts: 重なりはない\r\n').status).toBe(0);
+});
+
+it('中身に差分の見出しと同じ文字があっても、ほかのファイルの名前とずれない', () => {
+  commit('a.ts', 'x\rdiff --git a/q b/q\n');
+  commit('b.ts', 'export const b = 2;\n');
+  expect(run(['record', 'simplify']).stderr.match(/^- .+$/gm)).toEqual(['- a.ts', '- b.ts']);
+});
+
+it('記録のファイルが壊れていたら、記録がないものとして扱い、記録し直せる', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  writeFileSync(join(repo, '.git/simplify-reviewed.jsonl'), '{"print":"');
+  expect(push().stderr).toContain('コードを整理した記録がない');
+  expect(review('simplify').status).toBe(0);
+  expect(push().stderr).not.toContain('コードを整理した記録がない');
 });
 
 it('結果のファイルを読めなければ記録しない', () => {
