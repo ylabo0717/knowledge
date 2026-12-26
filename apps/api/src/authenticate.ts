@@ -155,7 +155,8 @@ export const signedIn =
       (auth.kind !== 'admin' || viewer.role === 'admin') &&
       !(await hasRecentLogin(deps, context.session ?? ''))
     ) {
-      throw new ORPCError('RECENT_LOGIN_REQUIRED', recentLoginRequired);
+      const { code, status, message } = recentLoginRequired;
+      throw new ORPCError(code, { status, message });
     }
     return next({ context: { viewer } });
   };

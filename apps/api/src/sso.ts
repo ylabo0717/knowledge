@@ -4,13 +4,7 @@ import {
   SSO_START_PATH,
   type ssoFailure,
 } from '@knowledge/contract';
-import {
-  currentSso,
-  isRecentlyConfirmed,
-  loginWithSso,
-  type SsoAccount,
-  type SsoLoginResult,
-} from '@knowledge/core';
+import { currentSso, loginWithSso, type SsoAccount, type SsoLoginResult } from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import { type Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
@@ -77,7 +71,7 @@ export function ssoRoute(deps: AppDeps) {
     setCookie(c, ssoCookie('', 0));
     const cookie = decodeCookie(getCookie(c, SSO_COOKIE));
     if (cookie === null) return moveTo(c, toFailure('failed', { next: '/', confirm: false }));
-    const { secret, next, locale } = cookie;
+    const { secret, next } = cookie;
     let account: SsoAccount;
     let trustSsoEmail: boolean;
     try {
@@ -88,21 +82,20 @@ export function ssoRoute(deps: AppDeps) {
       logger.warn('SSO の戻りを確かめられなかった', { error });
       return moveTo(c, toFailure('failed', cookie));
     }
-    if (cookie.confirm && !isRecentlyConfirmed(account.authenticatedAt, deps.clock.now())) {
-      logger.warn('ID プロバイダーが、いま本人を確かめたと知らせなかった', {
-        hasAuthTime: account.authenticatedAt !== null,
-      });
-      return moveTo(c, toFailure('unconfirmed', cookie));
-    }
     let result: SsoLoginResult;
     try {
       // 表示名に使えない氏名（長すぎるなど）は、ないものとしてログインを続ける
       const name = displayNameInput.safeParse(account.name).data ?? null;
-      result = await loginWithSso({ ...deps, trustSsoEmail }, { ...account, name }, locale);
+      result = await loginWithSso({ ...deps, trustSsoEmail }, { ...account, name }, cookie);
     } catch (error) {
       // ブラウザーが開いているページなので、API のエラーの JSON を見せずに画面へ戻す
       logger.error('SSO で確かめた人をログインさせられなかった', { error });
       return moveTo(c, toFailure('failed', cookie));
+    }
+    if (result.kind === 'unconfirmed') {
+      logger.warn('ID プロバイダーが、いま本人を確かめたと知らせなかった', {
+        hasAuthTime: account.authenticatedAt !== null,
+      });
     }
     if (result.kind === 'email_unusable') {
       // アドレスは個人の情報なので書かない。確かめてあるかだけで、SSO の設定の trustEmail が要るかが分かる

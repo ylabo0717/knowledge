@@ -336,12 +336,14 @@ async function startSession(
 /**
  * SSO のログインの結果。
  * - ok: セッションを作った
+ * - unconfirmed: 重要な操作の前の本人確認なのに、ID プロバイダーが、いま本人を確かめたと知らせなかった
  * - email_unusable: 初めての SSO のログインで、アドレスが届かないか、信用できないか、受け付ける形でない
  * - disabled: アカウントが無効
  * - pending: 管理者の承認を待っている（初回の承認の設定）
  */
 export type SsoLoginResult =
   | { kind: 'ok'; secret: string; expiresAt: Date; user: User }
+  | { kind: 'unconfirmed' }
   | { kind: 'email_unusable' }
   | { kind: 'disabled' }
   | { kind: 'pending' };
@@ -351,7 +353,7 @@ export type SsoLoginResult =
  * 人は発行者と ID の組で見分け、アドレスは初めての SSO のログインで、いるユーザーにつなぐか新しく作るときにだけ使う。
  * 氏名は新しく作るユーザーの表示名にだけ使い、その後の変更は追わない。
  * だれを入れるかは ID プロバイダーが決めるので、コードのログインを許すドメインでは限らない。
- * locale はログインの前に選んだ言語
+ * locale はログインの前に選んだ言語、confirm は重要な操作の前の本人確認か
  */
 export async function loginWithSso(
   deps: StartSessionDeps & {
@@ -359,13 +361,15 @@ export async function loginWithSso(
     trustSsoEmail: boolean;
   },
   account: SsoAccount,
-  locale?: Locale,
+  { locale, confirm = false }: { locale?: Locale; confirm?: boolean } = {},
 ): Promise<SsoLoginResult> {
+  const now = deps.clock.now();
+  if (confirm && !isRecentlyConfirmed(account.authenticatedAt, now)) return { kind: 'unconfirmed' };
   const sso = { issuer: account.issuer, subject: account.subject };
   const linked = await deps.users.findBySsoIdentity(sso);
   const email = linked?.email ?? usableSsoEmail(account, deps.trustSsoEmail);
   if (email === null) return { kind: 'email_unusable' };
-  return startSession(deps, email, deps.clock.now(), {
+  return startSession(deps, email, now, {
     sso,
     confirmedAt: account.authenticatedAt,
     ...(account.name !== null && { displayName: account.name }),

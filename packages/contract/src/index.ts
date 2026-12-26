@@ -2444,6 +2444,7 @@ const BOOK_NOTES_RULE = `並びは、noteIds か outline のどちらか 1 つ�
 
 /** 重要な操作を、最近ログインしていないセッションから頼まれたとき。どの操作でも同じ所（API の認証のミドルウェア）で断るので、ここに分ける */
 export const recentLoginRequired = {
+  code: 'RECENT_LOGIN_REQUIRED',
   status: 403,
   message:
     '安全のため、この操作の前に本人確認が必要です。もう一度ログインしてから、操作をやり直してください。',

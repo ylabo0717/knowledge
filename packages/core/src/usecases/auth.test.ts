@@ -856,17 +856,20 @@ describe('hasRecentLogin', () => {
     ['知らせない', null, false],
   ])('SSO では、ID プロバイダーが本人を確かめた時刻で決める：%s', async (_, at, expected) => {
     const { deps } = setup();
-    const result = await loginWithSso(
-      { ...deps, trustSsoEmail: false },
-      {
-        issuer: 'https://idp.example.com',
-        subject: 's-1',
-        email: 'alice@example.com',
-        emailVerified: true,
-        name: null,
-        authenticatedAt: at === null ? null : minutes(at),
-      },
+    const account = {
+      issuer: 'https://idp.example.com',
+      subject: 's-1',
+      email: 'alice@example.com',
+      emailVerified: true,
+      name: null,
+      authenticatedAt: at === null ? null : minutes(at),
+    };
+    const sso = { ...deps, trustSsoEmail: false };
+    // 本人確認のためのログインなら、確かめられなかったときはログインさせない
+    expect((await loginWithSso(sso, account, { confirm: true })).kind).toBe(
+      expected ? 'ok' : 'unconfirmed',
     );
+    const result = await loginWithSso(sso, account);
     expect(await hasRecentLogin(deps, result.kind === 'ok' ? result.secret : '')).toBe(expected);
   });
 });
