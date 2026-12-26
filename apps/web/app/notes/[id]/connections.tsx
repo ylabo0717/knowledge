@@ -22,7 +22,8 @@ import {
 import { opensInThisTab } from '../../../lib/same-tab-click';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { LoadingSkeleton } from '../../loading-skeleton';
-import { aiBadge, authorLink, badge, hint, noteMeta, outdatedBadge } from '../../styles';
+import { OutdatedMark } from '../../outdated-mark';
+import { aiBadge, authorLink, badge, hint, noteMeta } from '../../styles';
 import { UserAvatar } from '../../user-avatar';
 import { SectionRetry, useSection } from './section';
 import { landOn } from './section-link-landing';
@@ -230,7 +231,7 @@ function Item({
           {authorName(note.author)}
         </span>
         {note.visibility !== 'public' && <span className={badge}>{t(note.visibility)}</span>}
-        {note.status === 'outdated' && <span className={outdatedBadge}>{t('outdated')}</span>}
+        <OutdatedMark status={note.status} />
         {ai && (
           <span className={aiBadge} title={ai}>
             AI

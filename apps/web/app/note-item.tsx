@@ -13,6 +13,7 @@ import { useNoteWords } from '../lib/use-note-words';
 import { AuthorLink } from './author-link';
 import { BookmarkButton } from './bookmark-button';
 import { Highlighted } from './highlighted';
+import { OutdatedMark } from './outdated-mark';
 import { RelativeTime } from './relative-time';
 import {
   aiBadge,
@@ -22,7 +23,6 @@ import {
   cardLink,
   newBadge,
   noteMeta,
-  outdatedBadge,
   tagList,
   touchTarget,
 } from './styles';
@@ -132,9 +132,7 @@ export function NoteItem({
               {note.visibility !== 'public' && (
                 <span className={badge}>{words.t(note.visibility)}</span>
               )}
-              {note.status === 'outdated' && (
-                <span className={outdatedBadge}>{words.t('outdated')}</span>
-              )}
+              <OutdatedMark status={note.status} />
               {ai && (
                 // 印のツールチップが出るよう、カード全体に広げた題のリンクより上に置く
                 <span className={`${aiBadge} relative`} title={ai}>
