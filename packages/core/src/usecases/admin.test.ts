@@ -5,6 +5,8 @@ import type { Note, Viewer } from '../domain/note.js';
 import type {
   AdminUserListQuery,
   Mail,
+  NoteTransfer,
+  NoteTransferRefusal,
   SiteSettings,
   User,
   UserRepository,
@@ -19,6 +21,7 @@ import {
   rejectUser,
   setUserDisabled,
   siteSettings,
+  transferUserNotes,
   updateSiteSettings,
 } from './admin.js';
 import { memorySettingGroup } from './memory-setting-group.js';
@@ -240,6 +243,60 @@ describe('ユーザーの無効化', () => {
     const mailer = { send: async () => void admins.delete('u-admin') };
     expect(await approveUser({ ...deps, mailer }, admin, bob.id)).toEqual({ kind: 'forbidden' });
     expect(users.get(bob.id)).toEqual(waiting);
+  });
+});
+
+describe('無効のユーザーのノートの引き継ぎ', () => {
+  const alice = { userId: 'u-alice', handle: 'alice' };
+  const transferSetup = (result: number | NoteTransferRefusal = 3) => {
+    const { deps } = setup();
+    const transfers: NoteTransfer[] = [];
+    const notes = {
+      transferNotes: async (transfer: NoteTransfer) => {
+        transfers.push(transfer);
+        return result;
+      },
+    };
+    const findActiveByHandles = async (handles: string[]) =>
+      handles.includes(alice.handle) ? [alice] : [];
+    return { deps: { ...deps, users: { ...deps.users, findActiveByHandles }, notes }, transfers };
+  };
+
+  it('引き継いだ数を返し、だれのノートを、だれに、いくつ引き継いだかを監査ログに残す', async () => {
+    const { deps, transfers } = transferSetup();
+    expect(await transferUserNotes(deps, admin, bob.id, 'alice')).toEqual({
+      kind: 'transferred',
+      count: 3,
+    });
+    expect(transfers).toMatchObject([{ fromId: bob.id, toId: alice.userId, at: now }]);
+    expect(transfers[0]?.audit(3)).toEqual({
+      actorId: 'u-admin',
+      action: 'user.notes_transferred',
+      targetId: bob.id,
+      detail: '{"to":"alice","count":3}',
+      at: now,
+    });
+  });
+
+  it('一般の人と管理者のトークンは forbidden。いない人と、引き継ぐ人が見つからないときは、何も変えない', async () => {
+    const { deps, transfers } = transferSetup();
+    for (const viewer of [member, adminToken]) {
+      expect(await transferUserNotes(deps, viewer, bob.id, 'alice')).toEqual({ kind: 'forbidden' });
+    }
+    expect(await transferUserNotes(deps, admin, 'u-none', 'alice')).toEqual({ kind: 'not_found' });
+    expect(await transferUserNotes(deps, admin, bob.id, 'nobody')).toEqual({
+      kind: 'recipient_not_found',
+    });
+    expect(transfers).toEqual([]);
+  });
+
+  it.each([
+    ['actor_not_admin', 'forbidden'],
+    ['owner_not_disabled', 'not_disabled'],
+    ['recipient_not_active', 'recipient_not_found'],
+  ] as const)('書くときに %s なら %s', async (refusal, kind) => {
+    const { deps } = transferSetup(refusal);
+    expect(await transferUserNotes(deps, admin, bob.id, 'alice')).toEqual({ kind });
   });
 });
 

@@ -114,6 +114,7 @@ describe('getMyInsights', () => {
       closeSession: unused,
       publish: unused,
       changeAccess: unused,
+      transferNotes: unused,
       listTrash: unused,
       listDrafts: unused,
       setAcceptsComments: unused,

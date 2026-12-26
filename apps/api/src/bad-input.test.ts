@@ -456,6 +456,8 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
   await sql`update users set role = 'admin' where id = ${alice.id}`;
   const bob = await signIn('bob');
   const carol = await signIn('carol', { pending: true });
+  const dave = await signIn('dave');
+  await sql`update users set status = 'disabled' where id = ${dave.id}`;
 
   /** 2 回公開して、版を 2 つにしたノート */
   const publishNote = async (owner: typeof alice, title: string, text: string) => {
@@ -677,6 +679,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'POST /admin/users/{id}/reject': { id: carol.id },
     'POST /admin/users/{id}/disable': { id: carol.id },
     'POST /admin/users/{id}/enable': { id: carol.id },
+    'POST /admin/users/{id}/transfer-notes': { id: dave.id, to: 'bob' },
     'POST /admin/deliveries/{id}/retry': { id: event?.id },
     'DELETE /admin/webhooks/{id}': { id: webhook.id },
     'POST /admin/webhooks/{id}/retry': { id: webhook.id },

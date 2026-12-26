@@ -8,6 +8,7 @@
 - `admin-users`: 一覧は承認待ちが先、次にユーザー名の順で、`email`・役割・`lastLoginAt`。`q`（表示名・ユーザー名・メールアドレスに含む）と `filter`（`pending`・`disabled`・`admin`）で絞れる。`limit` と `cursor` で続き。画面は `/admin` の `search` の欄と `navigation "ユーザーの絞り込み"`。
 - `admin-role`: `PATCH {"role":"admin"|"member"}` で変える。変わったときだけ監査ログに残る。自分は 409 `OWN_ROLE`、いない人は 404 `USER_NOT_FOUND`。
 - `admin-disable`: `POST /admin/users/<id>/disable`・`/enable`。無効にすると、その人のセッションもトークンもすぐ 401。自分は 409 `OWN_ACCOUNT`。承認待ちの人は `POST /admin/users/<id>/reject` で却下（無効）にし、もう承認されていれば 409 `USER_ALREADY_APPROVED`。戻しても前のセッションは 401 のままで、トークンはまた使える。監査ログは `user.disabled`・`user.enabled`。画面は `/admin` の行の `button "<名前>を無効にする"`・`"<名前>を却下"`・`"<名前>を有効に戻す"` → 確かめるダイアログ。 応答が届かなければ「変更できたかどうかを確認できませんでした。」と出し、一覧は読み直さない。
+- `admin-transfer-notes`: `POST /admin/users/<id>/transfer-notes` に `{"to":"<ユーザー名>"}` の JSON。無効の人のノートのうち、公開したことのある公開ノートと指定した人だけのノートの持ち主を替え、200 `{"count":<数>}`。非公開・未公開・ゴミ箱のノートは替えない。もう一度送ると `count` が 0。無効でない人は 409 `USER_NOT_DISABLED`、いないか有効でない人への引き継ぎは 422 `NEW_OWNER_NOT_FOUND`。画面は `/admin?filter=disabled` の行の「ノートを引き継ぐ」。監査ログは `user.notes_transferred`
 - `admin-auth`: 管理者でないセッションとトークンは 403。画面は管理者でなければ 404 の画面。
 - `admin-notes`: `POST /admin/notes/<id>/read` は他人の非公開ノートと、自分が選ばれていない「指定した人だけ」のノートも返し（`markdown` と `html`）、返す前に監査ログ `note.read_by_admin`（対象はノートの ID）。公開ノートと自分のノートは残さない。まだ公開していないノートとゴミ箱は 404。一般の人とトークンは 403。
 - `web-admin-links`: `/admin` の上の `navigation "管理画面のメニュー"` に「利用状況」「全体設定」「監査ログ」「配信の状態」「Webhook」。入口はマイページと、管理者だけのヘッダーのメニューの `menuitem "管理画面"`。

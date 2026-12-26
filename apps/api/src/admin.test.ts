@@ -444,6 +444,50 @@ describe('管理（/admin）', () => {
       ]);
     });
 
+    it('無効にした人のノートを引き継ぐと、引き継いだ人のノートになって編集できる。非公開のノートは引き継がない。監査ログに残る', async () => {
+      const s = setup();
+      const admin = await s.session('admin', 'admin');
+      const bob = s.token('bob');
+      const alice = s.token('alice');
+      const id = await s.publishedNote(bob, 'public');
+      const hidden = await s.publishedNote(bob, 'private');
+      const { id: bobId } = await (await s.request('/me', bob)).json();
+      const transfer = (auth: string, to = 'alice', from = bobId) =>
+        s.request(`/admin/users/${from}/transfer-notes`, auth, { to }, 'POST');
+
+      const active = await transfer(admin.cookie);
+      expect(active.status).toBe(409);
+      expect(await active.json()).toMatchObject({ code: 'USER_NOT_DISABLED' });
+      await s.userAction('disable', bobId, admin.cookie);
+      for (const auth of [alice, s.token('boss', { role: 'admin' })]) {
+        expect((await transfer(auth)).status).toBe(403);
+      }
+      const nobody = await transfer(admin.cookie, 'nobody');
+      expect(nobody.status).toBe(422);
+      expect(await nobody.json()).toMatchObject({ code: 'NEW_OWNER_NOT_FOUND' });
+      expect((await transfer(admin.cookie, 'alice', crypto.randomUUID())).status).toBe(404);
+
+      const done = await transfer(admin.cookie);
+      expect(done.status).toBe(200);
+      expect(await done.json()).toEqual({ count: 1 });
+      expect(await (await s.request(`/notes/${id}`, alice)).json()).toMatchObject({
+        author: { handle: 'alice' },
+        permissions: { edit: true, manage: true },
+      });
+      expect((await s.request(`/notes/${hidden}`, alice)).status).toBe(404);
+      expect(
+        (await (await s.request('/admin/audit-logs', admin.cookie)).json()).logs,
+      ).toContainEqual(
+        expect.objectContaining({
+          action: 'user.notes_transferred',
+          targetUser: expect.objectContaining({ handle: 'bob' }),
+          detail: '{"to":"alice","count":1}',
+        }),
+      );
+      // 送り直しても、もう引き継ぐノートがないだけ
+      expect(await (await transfer(admin.cookie)).json()).toEqual({ count: 0 });
+    });
+
     it('有効な人を「有効に戻す」にしても、ログアウトさせず、監査ログにも残さない', async () => {
       const s = setup();
       const admin = await s.session('admin', 'admin');

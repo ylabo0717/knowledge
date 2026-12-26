@@ -185,6 +185,55 @@ export async function setUserDisabled(
   return user === null ? { kind: 'not_found' } : { kind: 'changed', user };
 }
 
+export type TransferNotesResult =
+  | { kind: 'transferred'; count: number }
+  | { kind: 'forbidden' }
+  | { kind: 'not_found' }
+  /** 引き継げるのは無効の人のノートだけ（使っている人のノートを、知らないうちに取り上げない） */
+  | { kind: 'not_disabled' }
+  /** 引き継ぐ人がいないか、有効でない */
+  | { kind: 'recipient_not_found' };
+
+/**
+ * 無効のユーザーのノートを、ユーザー名 handle の人に引き継ぐ。ほかの人が読んでいるノートを、直せる人がいないままにしないため。
+ * 引き継ぐのは、公開したことのある公開ノートと、指定した人だけのノート。非公開・未公開・ゴミ箱のノートは、本人だけが見るつもりのものなので替えない。
+ * 引き継いだ人は持ち主になり、下書きと過去の版も読める。1 件でも替えたら監査ログに残す。もう替えるノートがなければ 0 件
+ */
+export async function transferUserNotes(
+  deps: { users: UserRepository; notes: Pick<NoteRepository, 'transferNotes'>; clock: Clock },
+  viewer: Viewer,
+  userId: string,
+  handle: string,
+): Promise<TransferNotesResult> {
+  if (!isAdmin(viewer)) return { kind: 'forbidden' };
+  if ((await deps.users.findById(userId)) === null) return { kind: 'not_found' };
+  const [recipient] = await deps.users.findActiveByHandles([handle]);
+  if (recipient === undefined) return { kind: 'recipient_not_found' };
+  const at = deps.clock.now();
+  const result = await deps.notes.transferNotes({
+    fromId: userId,
+    toId: recipient.userId,
+    at,
+    audit: (count) => ({
+      actorId: viewer.userId,
+      action: 'user.notes_transferred',
+      targetId: userId,
+      detail: JSON.stringify({ to: recipient.handle, count }),
+      at,
+    }),
+  });
+  switch (result) {
+    case 'actor_not_admin':
+      return { kind: 'forbidden' };
+    case 'owner_not_disabled':
+      return { kind: 'not_disabled' };
+    case 'recipient_not_active':
+      return { kind: 'recipient_not_found' };
+    default:
+      return { kind: 'transferred', count: result };
+  }
+}
+
 /** 監査ログ。新しい順に、before より前を limit 件まで */
 export async function listAuditLogs(
   deps: { auditLogs: AuditLogRepository },

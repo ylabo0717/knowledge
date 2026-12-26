@@ -65,6 +65,11 @@ async function handleEvent(deps: Omit<EventDeps, 'outbox'>, event: DomainEvent):
       await deps.semantic.reserve(event.noteId, deps.clock.now());
       await notifyFromNote(deps, event.noteId);
       return;
+    case 'note.owner_changed':
+      // 索引は持ち主を写しているので作り直す。中身も見せる相手も変わらないので、リンクやメンションは知らせない
+      await reindexNote(deps, event.noteId);
+      await deps.semantic.reserve(event.noteId, deps.clock.now());
+      return;
     case 'note.first_shared':
       await notifyFirstShared(deps, event.noteId);
       return;

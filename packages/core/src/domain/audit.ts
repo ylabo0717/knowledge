@@ -6,6 +6,7 @@ import type { UserRole } from './user.js';
  * - user.role_changed: ユーザーの役割を変えた。detail は変えたあとの役割
  * - user.approved: 承認待ちのユーザーを承認した。対象はユーザーで、detail は null
  * - user.disabled・user.enabled: ユーザーを無効にした（承認待ちの人の却下も含む）・有効に戻した。対象はユーザーで、detail は null
+ * - user.notes_transferred: 無効のユーザーのノートを、ほかの人に引き継いだ。対象は前の持ち主で、detail は引き継いだ人のユーザー名（to）とノートの数（count）の JSON
  * - note.read_by_admin: 管理者が他人の非公開ノートか、自分が指定されていないノートを読んだ。対象はノートで、detail は null
  * - settings.changed: 全体設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
  * - settings.login_changed: ログインの設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
@@ -21,6 +22,7 @@ export type AuditAction =
   | 'user.approved'
   | 'user.disabled'
   | 'user.enabled'
+  | 'user.notes_transferred'
   | 'note.read_by_admin'
   | 'settings.changed'
   | 'settings.login_changed'

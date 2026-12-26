@@ -44,6 +44,8 @@ import {
   type NoteRepository,
   type NoteStatus,
   type NoteSummary,
+  type NoteTransfer,
+  type NoteTransferRefusal,
   type NoteTrash,
   type NoteUpdateDecision,
   newAttachmentWriters,
@@ -67,9 +69,10 @@ import {
   tagKey,
   tagOf,
   tokyoDay,
+  type User,
   type Visibility,
 } from '@knowledge/core';
-import { isUuid } from '../ids/uuidv7.js';
+import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import type { MemoryUserRepository } from '../users/memory.js';
 import { draftCursor } from './draft-cursor.js';
 
@@ -922,6 +925,46 @@ export class MemoryNoteRepository implements NoteRepository {
     this.recordChange(id, trash === null ? 'visibility' : 'delete', at);
     this.events.push(...decision.change.events);
     return { decision, draft: await this.findDraft(id) };
+  }
+
+  async transferNotes({
+    fromId,
+    toId,
+    at,
+    audit,
+  }: NoteTransfer): Promise<number | NoteTransferRefusal> {
+    const { actorId } = audit(0);
+    const [from, to, actor] = await Promise.all(
+      [fromId, toId, actorId ?? ''].map((id) => this.users.findById(id)),
+    );
+    const isActive = (user?: User | null) => user && !user.disabled && !user.pending;
+    if (actorId !== null && !(actor?.role === 'admin' && isActive(actor))) return 'actor_not_admin';
+    if (!from?.disabled) return 'owner_not_disabled';
+    if (!isActive(to)) return 'recipient_not_active';
+
+    const shared = [...this.rows.values()].filter(
+      (row) =>
+        row.ownerId === fromId &&
+        row.trash === null &&
+        row.published !== null &&
+        row.visibility !== 'private',
+    );
+    for (const row of shared) {
+      this.rows.set(row.id, {
+        ...row,
+        ownerId: toId,
+        readerIds: row.readerIds.filter((id) => id !== toId),
+        coEditorIds: row.coEditorIds.filter((id) => id !== toId),
+        pinned: false,
+        idempotency: null,
+      });
+      this.recordChange(row.id, 'visibility', at);
+      this.events.push({ type: 'note.owner_changed', noteId: row.id });
+    }
+    if (shared.length > 0) {
+      this.users.audits.push({ id: uuidV7Ids.newId(), ...audit(shared.length) });
+    }
+    return shared.length;
   }
 
   async listTrash(ownerId: string): Promise<TrashedNote[]> {

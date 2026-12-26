@@ -71,6 +71,7 @@ export const auditActionEnum = pgEnum('audit_action', [
   'user.approved',
   'user.disabled',
   'user.enabled',
+  'user.notes_transferred',
   'note.read_by_admin',
   'settings.changed',
   'settings.login_changed',

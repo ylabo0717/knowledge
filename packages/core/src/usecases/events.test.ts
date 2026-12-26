@@ -180,6 +180,7 @@ function setup(
     closeSession: unused,
     publish: unused,
     changeAccess: unused,
+    transferNotes: unused,
     listTrash: unused,
     listDrafts: unused,
     countOwn: unused,
@@ -410,6 +411,14 @@ describe('deliverEvents', () => {
     expect(await deliverEvents(s.deps)).toEqual({ delivered: 4, failed: [] });
     expect(s.indexed).toEqual(['n-private', 'n-restored']);
     expect(s.removed).toEqual(['n-trashed', 'n-gone']);
+    expect(s.added).toEqual([]);
+  });
+
+  it('持ち主が替わったイベントを受けて、そのノートの索引と埋め込みを作り直す。通知は作らず、フィードは変えない', async () => {
+    const s = setup([note('n-1')], [{ type: 'note.owner_changed', noteId: 'n-1' }]);
+    expect(await deliverEvents(s.deps)).toEqual({ delivered: 1, failed: [] });
+    expect(s.indexed).toEqual(['n-1']);
+    expect(s.reserved).toEqual(['n-1']);
     expect(s.added).toEqual([]);
   });
 

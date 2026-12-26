@@ -1851,6 +1851,7 @@ export const adminUser = userSummary.extend({
  * action が user.role_changed なら detail は変えたあとの役割（member / admin）。
  * user.approved（承認待ちのユーザーを承認した）なら detail は null。
  * user.disabled（ユーザーを無効にしたか、承認待ちのユーザーを却下した）・user.enabled（無効のユーザーを有効に戻した）なら detail は null。
+ * user.notes_transferred（無効のユーザーのノートを、ほかの人に引き継いだ）なら detail は引き継いだ人のユーザー名（to）とノートの数（count）の JSON。
  * note.read_by_admin（管理者がほかの人の非公開ノートか、指定した人だけのノートを読んだ）なら targetId はノートの ID で、detail は null。
  * settings.changed（全体設定を変えた）なら targetId は null で、detail は変えたあとの全体設定（JSON）。
  * settings.login_changed（ログインの設定を変えた）なら targetId は null で、detail は変えたあとのログインの設定（JSON）。
@@ -1868,6 +1869,7 @@ export const auditLog = z.object({
     'user.approved',
     'user.disabled',
     'user.enabled',
+    'user.notes_transferred',
     'note.read_by_admin',
     'settings.changed',
     'settings.login_changed',
@@ -1894,6 +1896,7 @@ export const failedDelivery = z.object({
     'note.published',
     'note.visibility_changed',
     'note.first_shared',
+    'note.owner_changed',
     'note.trashed',
     'note.restored',
     'note.purged',
@@ -2483,6 +2486,14 @@ const errors = {
     status: 409,
     message:
       'このユーザーは無効になっています。ログインできるようにするには、有効に戻してください。',
+  },
+  USER_NOT_DISABLED: {
+    status: 409,
+    message: 'このユーザーは有効です。ノートを引き継げるのは、無効にしたユーザーだけです。',
+  },
+  NEW_OWNER_NOT_FOUND: {
+    status: 422,
+    message: '引き継ぐ人が見つからないか、有効なユーザーではありません。選び直してください。',
   },
   USER_ALREADY_APPROVED: {
     status: 409,
@@ -5473,6 +5484,24 @@ export const contract = {
         })
         .input(z.object({ id: z.string() }))
         .output(adminUser.omit({ lastLoginAt: true })),
+
+      transferNotes: adminOnly
+        .route({
+          method: 'POST',
+          path: '/admin/users/{id}/transfer-notes',
+          summary: '無効のユーザーのノートの引き継ぎ（管理）',
+          description: `無効のユーザーが持ち主のノートを、ユーザー名 to の人に引き継ぎ、引き継いだ数（count）を返す。引き継いだ人が持ち主になり、書きかけの下書きと過去の版も読めて、編集・公開範囲の変更・ゴミ箱への移動ができる。過去の版の書いた人は変えない。引き継ぐのは、公開したことのある公開ノートと指定した人だけのノート。非公開・未公開・ゴミ箱のノートは、もとの持ち主のまま残す。どちらの人にも知らせない。1 件でも引き継いだら監査ログ（GET /admin/audit-logs）に残す。もう引き継ぐノートがなければ count が 0。取り消す操作はない。いない人は 404 USER_NOT_FOUND。無効でない人は 409 USER_NOT_DISABLED。引き継ぐ人がいないか、有効でなければ 422 NEW_OWNER_NOT_FOUND。${ADMIN_ONLY}`,
+          tags: ['admin'],
+        })
+        .errors({
+          UNAUTHORIZED: errors.UNAUTHORIZED,
+          FORBIDDEN: errors.FORBIDDEN,
+          USER_NOT_FOUND: errors.USER_NOT_FOUND,
+          USER_NOT_DISABLED: errors.USER_NOT_DISABLED,
+          NEW_OWNER_NOT_FOUND: errors.NEW_OWNER_NOT_FOUND,
+        })
+        .input(z.object({ id: z.string(), to: z.string() }))
+        .output(z.object({ count: z.number().int() })),
     },
 
     settings: {

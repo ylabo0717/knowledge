@@ -1,0 +1,100 @@
+// @vitest-environment jsdom
+
+import { ORPCError } from '@orpc/client';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { WithMessages } from '../../i18n/testing';
+import type { AdminUser } from '../../lib/api';
+
+const calls = vi.hoisted(() => ({
+  sent: [] as unknown[],
+  answer: async (): Promise<{ count: number }> => ({ count: 2 }),
+}));
+vi.mock('../../lib/api', () => ({
+  browserApi: {
+    users: { list: async () => ({ users: [] }) },
+    admin: {
+      users: {
+        transferNotes: (input: unknown) => {
+          calls.sent.push(input);
+          return calls.answer();
+        },
+      },
+    },
+  },
+}));
+
+import { TransferNotesButton } from './transfer-notes-button';
+
+let root: Root;
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  calls.sent = [];
+  calls.answer = async () => ({ count: 2 });
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <TransferNotesButton
+          user={
+            { id: 'u-1', handle: 'carol', displayName: 'キャロル', disabled: true } as AdminUser
+          }
+          me={{ handle: 'boss', displayName: '管理 花子' }}
+        />
+      </WithMessages>,
+    ),
+  );
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+const button = (name: string) =>
+  [...document.querySelectorAll('button')].findLast((b) => b.textContent === name);
+const press = (name: string) => act(async () => button(name)?.click());
+
+it('引き継ぐ人を選ぶまで引き継げない。選んで確かめると送り、件数を出す', async () => {
+  await press('ノートを引き継ぐ');
+  await press('引き継ぐ');
+  expect(calls.sent).toEqual([]);
+  await press('自分が引き継ぐ');
+  expect(calls.sent).toEqual([]);
+  await press('引き継ぐ');
+  expect(calls.sent).toEqual([{ id: 'u-1', to: 'boss' }]);
+  expect(document.querySelector('[role=status]')?.textContent).toBe(
+    '2 件のノートを管理 花子（@boss）に引き継ぎました。',
+  );
+  expect(button('引き継ぐ')).toBeUndefined();
+});
+
+it('応答を待つ間は、もう一度押しても送らない', async () => {
+  calls.answer = () => new Promise(() => {});
+  await press('ノートを引き継ぐ');
+  await press('自分が引き継ぐ');
+  await press('引き継ぐ');
+  await press('引き継ぐ');
+  expect(calls.sent).toHaveLength(1);
+});
+
+it.each([
+  ['応答が届かなければ', new TypeError('届かない'), '引き継げたかどうかを確認できませんでした'],
+  [
+    '引き継ぐ人が無効になっていれば',
+    new ORPCError('NEW_OWNER_NOT_FOUND', { defined: true, status: 422 }),
+    '引き継ぐ人が見つからないか、有効なユーザーではありません',
+  ],
+])('%s、わけを出し、もう一度押せる', async (_, error, message) => {
+  calls.answer = async () => {
+    throw error;
+  };
+  await press('ノートを引き継ぐ');
+  await press('自分が引き継ぐ');
+  await press('引き継ぐ');
+  expect(document.querySelector('[role=alert]')?.textContent).toContain(message);
+  calls.answer = async () => ({ count: 0 });
+  await press('引き継ぐ');
+  expect(document.body.textContent).toContain('引き継ぐノートはありませんでした。');
+});

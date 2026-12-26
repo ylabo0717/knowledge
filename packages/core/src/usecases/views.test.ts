@@ -87,6 +87,7 @@ function setup(notes: Note[]) {
     closeSession: unused,
     publish: unused,
     changeAccess: unused,
+    transferNotes: unused,
     listTrash: unused,
     listDrafts: unused,
     countOwn: unused,

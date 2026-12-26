@@ -865,6 +865,16 @@ export interface TagCountQuery {
   keys?: readonly TagKey[];
 }
 
+/** 無効の人のノートの引き継ぎ（NoteRepository の transferNotes） */
+export interface NoteTransfer {
+  fromId: string;
+  toId: string;
+  at: Date;
+  audit: (count: number) => AuditEntry;
+}
+
+export type NoteTransferRefusal = 'actor_not_admin' | 'owner_not_disabled' | 'recipient_not_active';
+
 export interface NoteRepository {
   /**
    * ノートを作る。creation.idempotency の key を同じ持ち主のノートがすでに持っていれば、何も書かずに exists を返す。
@@ -1089,6 +1099,14 @@ export interface NoteRepository {
     id: string,
     decide: (current: NoteForUpdate | null) => NoteAccessDecision,
   ): Promise<Decided<NoteAccessDecision>>;
+  /**
+   * 無効の人 fromId のノートのうち、公開したことがあり、非公開でもゴミ箱のものでもないもの（ほかの人が読んでいるもの）の持ち主を toId の人に替え、数を返す。
+   * toId の人は、読める人と共同編集者の一覧から外す（持ち主はどちらにも入らないため）。先頭に留めた印は前の持ち主のものなので外す。
+   * 版を書いた人・本文にファイルを書き入れた人・開いている編集セッションの人は、前の持ち主のまま残す。
+   * 1 つのトランザクションで行い、1 件でも替えたら、ノートごとに変更履歴（visibility）と note.owner_changed を、全体で監査ログに audit(数) を書く。
+   * 替えられるのは、audit の actorId がいまも有効な管理者で、fromId の人が無効で、toId の人が有効なときだけ。違えば何もせず、そのわけを返す
+   */
+  transferNotes(transfer: NoteTransfer): Promise<number | NoteTransferRefusal>;
   /**
    * ownerId のノートのうちゴミ箱にあるものを、移した日時の新しい順（同じなら ID の大きい順）にすべて返す。
    * ゴミ箱のノートは決まった日数で完全に消えて多くはたまらないので、ページ送りはしない
