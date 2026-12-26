@@ -171,6 +171,10 @@ async function send(
         ...versioned,
         body: {
           ...request.target,
+          coEditors:
+            request.target.visibility === 'restricted'
+              ? request.target.coEditors.map(({ handle }) => handle)
+              : undefined,
           readers: request.target.readers.map(({ handle }) => handle),
           confirmSecrets: request.confirmSecrets,
         },

@@ -88,12 +88,15 @@ type Fork =
   | { kind: 'changed'; id: string };
 
 /**
- * 公開の確認で確かめる公開先。公開範囲と、指定した人（「指定した人だけ」でなければ空）と、比べる公開中の版の番号（まだ公開していなければ null）。
+ * 公開の確認で確かめる公開先。公開範囲と、共同編集者と、指定した人（「指定した人だけ」でなければ空）と、比べる公開中の版の番号（まだ公開していなければ null）。
  * 公開の要求に付け、サーバーはいまのノートと食い違えば公開しない（409 PUBLISH_TARGET_CHANGED）
  */
-export type PublishTarget = Pick<NoteDraft, 'visibility' | 'publishedRevision' | 'readers'>;
-/** 公開中の版を読んで分かる公開先。指定した人（readers）は、ノートを読む API が返さないので分からない */
-export type SeenTarget = Omit<PublishTarget, 'readers'>;
+export type PublishTarget = Pick<
+  NoteDraft,
+  'visibility' | 'publishedRevision' | 'readers' | 'coEditors'
+>;
+/** 公開中の版を読んで分かる公開先。指定読者と共同編集者は、ノートを読む API が返さないので分からない */
+export type SeenTarget = Pick<PublishTarget, 'visibility' | 'publishedRevision'>;
 
 /** 読める人を足す（reads が true）か外す選択 */
 interface ReaderChoice {
@@ -105,23 +108,27 @@ const targetOf = (note: PublishTarget): PublishTarget => ({
   visibility: note.visibility,
   publishedRevision: note.publishedRevision,
   readers: note.readers,
+  coEditors: note.coEditors,
 });
 
 const sameSeen = (a: SeenTarget, b: SeenTarget) =>
   a.visibility === b.visibility && a.publishedRevision === b.publishedRevision;
 /** 指定した人が同じかを比べる値。送り先と同じくユーザー名で比べる（表示名やアイコンが変わっても、同じ人への公開） */
-export const readersKey = (readers: PublishTarget['readers']): string =>
-  readers.map(({ handle }) => handle).join();
+export const peopleKey = ({ readers, coEditors }: PublishTarget): string => {
+  const handles = (people: PublishTarget['readers']) => people.map(({ handle }) => handle).join();
+  return `${handles(readers)}:${handles(coEditors)}`;
+};
 /**
  * 読んで分かった公開先（seen）に合わせた target。指定した人は分からないので、確かめた人のままにする。
  * 違っていれば、公開したときに照合で止まり、確かめ直せる
  */
 const withSeen = (target: PublishTarget, seen: SeenTarget): PublishTarget => ({
   ...seen,
+  coEditors: seen.visibility === 'private' ? [] : target.coEditors,
   readers: seen.visibility === 'restricted' ? target.readers : [],
 });
 const sameTarget = (a: PublishTarget, b: PublishTarget) =>
-  sameSeen(a, b) && readersKey(a.readers) === readersKey(b.readers);
+  sameSeen(a, b) && peopleKey(a) === peopleKey(b);
 
 /**
  * 公開の確認で、本人が確かめた内容。題・タグ・本文（添付は本文から決まる）と、公開先（公開範囲と、比較元の公開中の版）。
@@ -488,7 +495,7 @@ export function newAutosave(key: string, title = '', tags: string[] = []): Autos
     note: { id: null, key, inDoubt: null },
     saved: opened,
     draft: opened,
-    target: { visibility: DEFAULT_VISIBILITY, publishedRevision: null, readers: [] },
+    target: { visibility: DEFAULT_VISIBILITY, publishedRevision: null, readers: [], coEditors: [] },
     lastSavedAt: null,
   };
 }
@@ -1223,7 +1230,15 @@ export const targetLabel = (
   words: Pick<NoteWords, 'authorName'>,
 ): string =>
   t('targetText', {
-    audience: audienceLabel(target, t, words),
+    audience:
+      target.visibility === 'restricted' && target.coEditors.length > 0
+        ? t('withCoEditors', {
+            audience: audienceLabel(target, t, words),
+            names: target.coEditors
+              .map((person) => `${words.authorName(person)} @${person.handle}`)
+              .join(t('nameSeparator')),
+          })
+        : audienceLabel(target, t, words),
     published: target.publishedRevision === null ? 'no' : 'yes',
     revision: target.publishedRevision ?? 0,
   });

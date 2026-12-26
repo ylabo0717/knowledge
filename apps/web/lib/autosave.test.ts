@@ -157,7 +157,12 @@ const createdAs = (draft: Draft, over: Partial<NoteDraft> = {}): AutosaveEvent =
 const noAttachments = { uploading: 0, failed: 0 };
 
 /** existing() を開いたときの公開先。まだ公開していない、既定の公開範囲（公開）のノート */
-const unpublished: PublishTarget = { visibility: 'public', publishedRevision: null, readers: [] };
+const unpublished: PublishTarget = {
+  visibility: 'public',
+  publishedRevision: null,
+  readers: [],
+  coEditors: [],
+};
 
 const existing = () =>
   initialAutosave({
@@ -1468,7 +1473,12 @@ describe('保存はできて、公開の結果だけが分からない', () => {
     const { state } = run(lostPublish().state, checked());
     expect(state.publishTrouble).toBeNull();
     expect(publicationLabel(state)).toBe('published');
-    expect(state.target).toEqual({ visibility: 'public', publishedRevision: 1, readers: [] });
+    expect(state.target).toEqual({
+      visibility: 'public',
+      publishedRevision: 1,
+      readers: [],
+      coEditors: [],
+    });
     expect(state.targetChanged).toBeNull();
   });
 
@@ -1508,6 +1518,7 @@ describe('保存はできて、公開の結果だけが分からない', () => {
       visibility: 'private',
       publishedRevision: 1,
       readers: [],
+      coEditors: [],
     });
     expect(publicationLabel(state)).toBe('unpublished');
   });
@@ -1526,6 +1537,7 @@ describe('保存はできて、公開の結果だけが分からない', () => {
       visibility: 'public',
       publishedRevision: 1,
       readers: [],
+      coEditors: [],
     });
   });
 
@@ -1600,7 +1612,12 @@ describe('保存はできて、公開の結果だけが分からない', () => {
     ]);
     expect(state.publishTrouble).toBeNull();
     expect(state.targetChanged).toBeNull();
-    expect(state.target).toEqual({ visibility: 'public', publishedRevision: 1, readers: [] });
+    expect(state.target).toEqual({
+      visibility: 'public',
+      publishedRevision: 1,
+      readers: [],
+      coEditors: [],
+    });
     expect(publicationLabel(state)).toBe('changed');
     // 確かめ直す公開先はなく、押したあとの追記をひとりでに公開しない
     const accepted = run(state, { type: 'acceptTarget' });
@@ -1609,6 +1626,7 @@ describe('保存はできて、公開の結果だけが分からない', () => {
       visibility: 'public',
       publishedRevision: 1,
       readers: [],
+      coEditors: [],
     });
   });
 
@@ -1819,7 +1837,12 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
       aiGenerated: false,
       markdown: '公開した本文',
     });
-  const opened: PublishTarget = { visibility: 'private', publishedRevision: 2, readers: [] };
+  const opened: PublishTarget = {
+    visibility: 'private',
+    publishedRevision: 2,
+    readers: [],
+    coEditors: [],
+  };
   const appended: Draft = {
     title: '題',
     tags: [],
@@ -1878,6 +1901,7 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
       visibility: 'public',
       publishedRevision: 2,
       readers: [],
+      coEditors: [],
     });
     expect(targetLabel(state.targetChanged ?? opened, publishWords, jaNoteWords)).toBe(
       '公開（全員）・バージョン 2 を公開中',
@@ -1904,7 +1928,12 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
       current: changed(),
     });
     const accepted = run(stopped.state, { type: 'acceptTarget' });
-    const current: PublishTarget = { visibility: 'public', publishedRevision: 2, readers: [] };
+    const current: PublishTarget = {
+      visibility: 'public',
+      publishedRevision: 2,
+      readers: [],
+      coEditors: [],
+    };
     expect(accepted.saves).toEqual([]);
     expect(accepted.state.target).toEqual(current);
     expect(accepted.state.targetChanged).toBeNull();
@@ -1918,11 +1947,21 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
 
     // 公開できたら、新しい公開中の版を比べるものにする
     const done = run(state, published(4, 3));
-    expect(done.state.target).toEqual({ visibility: 'public', publishedRevision: 3, readers: [] });
+    expect(done.state.target).toEqual({
+      visibility: 'public',
+      publishedRevision: 3,
+      readers: [],
+      coEditors: [],
+    });
   });
 
   it('比べた公開中の版だけが変わっていても、止められたら同じく確かめ直させる', () => {
-    const current: PublishTarget = { visibility: 'private', publishedRevision: 3, readers: [] };
+    const current: PublishTarget = {
+      visibility: 'private',
+      publishedRevision: 3,
+      readers: [],
+      coEditors: [],
+    };
     const { state } = run(shownPrivate(), { type: 'edited', draft: appended }, publish, saved(4), {
       type: 'targetChanged',
       current: changed(current),
@@ -1951,6 +1990,7 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
       visibility: 'private',
       publishedRevision: null,
       readers: [],
+      coEditors: [],
     });
     expect(state.draft).toEqual(appended);
     expect(statusLabel(state)).toBe('saved');
@@ -1983,7 +2023,7 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
         kind: 'publish',
         id: 'n1',
         version: 3,
-        target: { visibility: 'private', publishedRevision: null, readers: [] },
+        target: { visibility: 'private', publishedRevision: null, readers: [], coEditors: [] },
       },
     ]);
   });
@@ -2011,11 +2051,17 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
         current: changed({ version: 3, visibility: 'private', publishedRevision: 1 }),
       },
     );
-    expect(state.target).toEqual({ visibility: 'private', publishedRevision: null, readers: [] });
+    expect(state.target).toEqual({
+      visibility: 'private',
+      publishedRevision: null,
+      readers: [],
+      coEditors: [],
+    });
     expect(state.targetChanged).toEqual({
       visibility: 'private',
       publishedRevision: 1,
       readers: [],
+      coEditors: [],
     });
   });
 
@@ -2042,13 +2088,23 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
     expect(chosen.saves).toEqual([
       { kind: 'visibility', id: 'n1', visibility: 'public', publishedRevision: null },
     ]);
-    const current: PublishTarget = { visibility: 'private', publishedRevision: 1, readers: [] };
+    const current: PublishTarget = {
+      visibility: 'private',
+      publishedRevision: 1,
+      readers: [],
+      coEditors: [],
+    };
     const { state } = run(chosen.state, {
       type: 'targetChanged',
       current: changed({ version: 3, ...current }),
     });
     expect(state.visibilityChange).toBeNull();
-    expect(state.target).toEqual({ visibility: 'private', publishedRevision: null, readers: [] });
+    expect(state.target).toEqual({
+      visibility: 'private',
+      publishedRevision: null,
+      readers: [],
+      coEditors: [],
+    });
     expect(state.targetChanged).toEqual(current);
   });
 
@@ -2079,6 +2135,35 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
         { type: 'visibilityChanged', current: shared([]) },
       ).state;
 
+    it('非公開にしてから指定した人だけに戻しても、外れた共同編集者には公開しない', () => {
+      const { state } = run(
+        initialAutosave({ ...shared([]), coEditors: [hanako] }),
+        { type: 'chooseVisibility', visibility: 'private' },
+        { type: 'visibilityChanged', current: { ...shared([]), visibility: 'private' } },
+        { type: 'chooseVisibility', visibility: 'restricted' },
+        { type: 'visibilityChanged', current: shared([]) },
+      );
+      expect(state.target.coEditors).toEqual([]);
+      expect(run(state, publish).saves).toMatchObject([
+        { kind: 'publish', target: { coEditors: [] } },
+      ]);
+    });
+
+    it('ほかの画面で追加された共同編集者を確かめ直してから公開する', () => {
+      const stopped = run(chosen(), publish, {
+        type: 'targetChanged',
+        current: { ...shared([]), coEditors: [taro] },
+      }).state;
+      expect(run(stopped, publish).saves).toEqual([]);
+      expect(
+        targetLabel(stopped.targetChanged ?? stopped.target, publishWords, jaNoteWords),
+      ).toContain('共同編集者：太郎 @taro');
+      const accepted = run(stopped, { type: 'acceptTarget' }).state;
+      expect(run(accepted, publish).saves).toMatchObject([
+        { kind: 'publish', target: { coEditors: [taro] } },
+      ]);
+    });
+
     it('読める人を足す・外すと、その場で保存を送り、応答の一覧を確かめた公開先にして、公開に付ける', () => {
       const adding = run(chosen(), { type: 'chooseReader', handle: 'hanako', reads: true });
       expect(adding.saves).toEqual([
@@ -2097,7 +2182,12 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
         { type: 'visibilityChanged', current: shared([hanako]) },
         publish,
       );
-      const target = { visibility: 'restricted', publishedRevision: null, readers: [hanako] };
+      const target = {
+        visibility: 'restricted',
+        publishedRevision: null,
+        readers: [hanako],
+        coEditors: [],
+      };
       expect(state.target).toEqual(target);
       expect(saves).toEqual([{ kind: 'publish', id: 'n1', version: 3, target }]);
     });
@@ -2180,7 +2270,12 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
         type: 'publicationSeen',
         current: { ...seen, visibility: 'public' },
       });
-      expect(open.state.targetChanged).toEqual({ ...seen, visibility: 'public', readers: [] });
+      expect(open.state.targetChanged).toEqual({
+        ...seen,
+        visibility: 'public',
+        readers: [],
+        coEditors: [],
+      });
       const newer = run(state, {
         type: 'publicationSeen',
         current: { ...seen, publishedRevision: 3 },
@@ -2189,6 +2284,7 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
         ...seen,
         publishedRevision: 3,
         readers: [hanako],
+        coEditors: [],
       });
     });
   });
@@ -2531,10 +2627,20 @@ describe('確認のために読んだ公開中の版（publicationSeen）', () =
     });
 
   it('確かめる公開先と違えば、いまの公開先を出して確かめ直させる', () => {
-    const current: PublishTarget = { visibility: 'public', publishedRevision: 3, readers: [] };
+    const current: PublishTarget = {
+      visibility: 'public',
+      publishedRevision: 3,
+      readers: [],
+      coEditors: [],
+    };
     const { state } = run(published2(), { type: 'publicationSeen', current });
     expect(state.targetChanged).toEqual(current);
-    expect(state.target).toEqual({ visibility: 'public', publishedRevision: 2, readers: [] });
+    expect(state.target).toEqual({
+      visibility: 'public',
+      publishedRevision: 2,
+      readers: [],
+      coEditors: [],
+    });
   });
 
   it('同じなら何も変えない', () => {

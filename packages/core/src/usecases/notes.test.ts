@@ -2382,6 +2382,25 @@ describe('publishNote', () => {
       expect(published(onlyPublication()).share).toBeNull();
     });
 
+    it('確かめた共同編集者とロックしたときの共同編集者を、順番を問わず照合する', async () => {
+      const row = {
+        visibility: 'restricted' as const,
+        coEditors: [person('bob'), person('carol')],
+      };
+      for (const coEditors of [[], ['bob'], ['bob', 'dave'], ['bob', 'carol', 'dave']]) {
+        const { deps, seen, onlyPublication } = appended(row);
+        const result = await publishNote(deps, human, 'n-1', 3, { ...seen, coEditors });
+        expect(result.kind).toBe('target_changed');
+        expect(onlyPublication()).toEqual({ kind: 'target_changed' });
+      }
+      const { deps, seen } = appended(row);
+      const result = await publishNote(deps, human, 'n-1', 3, {
+        ...seen,
+        coEditors: ['carol', 'bob'],
+      });
+      expect(result.kind).toBe('published');
+    });
+
     it('バージョン番号の食い違いは、公開先の食い違いより先に conflict にする', async () => {
       const { deps } = appended({ version: 4, visibility: 'private' });
       const result = await publishNote(deps, human, 'n-1', 3, {

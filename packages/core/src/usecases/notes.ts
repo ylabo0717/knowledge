@@ -757,30 +757,32 @@ export async function previewMarkdown(
 /**
  * 「公開する」を押した人が確かめた公開先。公開範囲と、比べた公開中の版の番号（まだ公開していなければ null）と、
  * 読める人として指定していた人のユーザー名（順番は問わない。公開範囲が restricted でなければ空）。
- * どれも省けない（省けば照合しない公開の道が残る）
+ * 共同編集者の照合に対応していないクライアントは coEditors だけ省ける
  */
 export interface PublishTarget {
   visibility: Visibility;
   publishedRevision: number | null;
   readers: string[];
+  coEditors?: string[];
 }
 
 /**
- * 押した人が確かめた公開先が、ロックして読み直したノートと食い違うか。公開範囲・比べた公開中の版・指定した人のどれかが違えば食い違い。
+ * 押した人が確かめた公開先が、ロックして読み直したノートと食い違うか。公開範囲・比べた公開中の版・指定読者・確かめた共同編集者のどれかが違えば食い違い。
  * まだ公開していなくても公開したあとでも同じに照合する。「公開する」は公開範囲を変えない（変えるのは PUT /notes/{id}/visibility だけ）
  */
 function targetChanged(current: NoteForUpdate, confirmed: PublishTarget): boolean {
   return (
     publishedRevisionChanged(current, confirmed) ||
     confirmed.visibility !== current.visibility ||
-    readersChanged(current, confirmed.readers)
+    peopleChanged(current.readers, confirmed.readers) ||
+    (confirmed.coEditors !== undefined && peopleChanged(current.coEditors, confirmed.coEditors))
   );
 }
 
 /** 指定していた人のユーザー名 confirmed が、いま指定している人と違うか */
-function readersChanged(current: NoteForUpdate, confirmed: readonly string[]): boolean {
+function peopleChanged(current: readonly NoteOwner[], confirmed: readonly string[]): boolean {
   const seen = new Set(confirmed);
-  return seen.size !== current.readers.length || current.readers.some((r) => !seen.has(r.handle));
+  return seen.size !== current.length || current.some((person) => !seen.has(person.handle));
 }
 
 /** 比べた公開中の版（まだ公開していないと見ていたなら null）が、ロックして読み直したノートと違うか */
@@ -831,7 +833,7 @@ export type PublishNoteResult =
  * 書いた人がほかの人にノートを見せるのが初めてで、フィードにも流すなら、はじめての投稿としてイベントに載せる。
  * 公開ノートなら、公開する版をほかの人に見せた版にする。非公開ノートと指定した人だけのノートで公開した版は、あとで公開ノートにしたときにまだ公開中なら見せる
  * （changeVisibility）
- * options の visibility・publishedRevision・readers は、押した人が確かめた公開先で、バージョン番号と同じく行をロックして照合する
+ * options の visibility・publishedRevision・readers と、指定があれば coEditors は、押した人が確かめた公開先で、バージョン番号と同じく行をロックして照合する
  * （targetChanged）。食い違えば何も書かずに target_changed を返す
  */
 export async function publishNote(

@@ -158,22 +158,34 @@ it('宛先が空なら人を追加するか共有せずに確定でき、確定�
   expect(dialog()?.textContent).not.toContain('共有のリンク');
 });
 
+it('無効な指定読者を人数に含めず、再び有効になると読めることを知らせる', async () => {
+  const state = unpublished();
+  const retired = { id: 'u2', handle: 'hanako', displayName: '花子', disabled: true };
+  await show({
+    ...state,
+    target: { ...state.target, visibility: 'restricted', readers: [retired] },
+  });
+  await press('公開設定へ');
+  const dialog = document.querySelector('[role=dialog]');
+  expect(dialog?.textContent).toContain('共有せずに確定');
+  expect(dialog?.textContent).toContain('アカウントが有効に戻ると読めます');
+});
+
 it.each([null, 1])(
   '限定公開の確認で共同編集者の名前と役割も分かる（公開中の版 %s）',
   async (publishedRevision) => {
     const state = unpublished();
-    if (state.note.id === null) throw new Error('未作成');
     const hanako = { id: 'u2', handle: 'hanako', displayName: '花子', disabled: false };
     const taro = { id: 'u3', handle: 'taro', displayName: '太郎', disabled: false };
     const target: AutosaveState['target'] = {
       visibility: 'restricted',
       publishedRevision,
       readers: [hanako],
+      coEditors: [taro],
     };
     get.mockResolvedValue({ ...state.draft, visibility: 'restricted', revision: 1 });
     await show({
       ...state,
-      note: { ...state.note, coEditors: [taro] },
       target,
     });
     await press(publishedRevision === null ? '公開設定へ' : '変更を確認');

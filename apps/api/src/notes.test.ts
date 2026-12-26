@@ -4604,6 +4604,31 @@ describe('共同編集者（PUT / DELETE /notes/{id}/co-editors/{handle}、POST 
     expect(await listed('?state=co_editing')).toEqual([]);
   });
 
+  it('共同編集者が増えたら公開を止め、いまの共同編集者を確かめ直せば公開できる', async () => {
+    const { call, ok, add, bob, cookies } = await withNote('restricted');
+    const { version, publishedRevision } = await ok(
+      await call('PATCH', '', cookies.alice, { markdown: '追記' }, 0),
+    );
+    const publish = (coEditors: string[]) =>
+      call(
+        'POST',
+        '/publish',
+        cookies.alice,
+        { visibility: 'restricted', publishedRevision, coEditors },
+        version,
+      );
+    await ok(await add('bob'));
+    const res = await publish([]);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: 'PUBLISH_TARGET_CHANGED',
+      data: { current: { coEditors: [bob.owner], readers: [], publishedRevision } },
+    });
+    expect((await ok(await call('GET', '?format=markdown', cookies.bob))).markdown).toBe('本文');
+    await ok(await publish(['bob']));
+    expect((await ok(await call('GET', '?format=markdown', cookies.bob))).markdown).toBe('追記');
+  });
+
   it('足した人は、指定した人だけのノートでも、読めて下書きを書けて公開できる。扱いを変えられるのは持ち主だけ', async () => {
     const { call, ok, add, alice, bob, cookies } = await withNote('restricted');
     await expectProblem(await call('GET', '', cookies.bob), 404, 'NOT_FOUND');

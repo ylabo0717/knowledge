@@ -332,7 +332,7 @@ function PublishReview({
   if (session.submitted !== null && outcome.kind === 'done' && note !== null) {
     return (
       <Published
-        plan={publishPlan(session.submitted, t, note.coEditors)}
+        plan={publishPlan(session.submitted, t)}
         id={note.id}
         revision={outcome.revision}
         leftover={outcome.leftover}
@@ -383,7 +383,7 @@ function Confirming({
   const t = useTranslations('Publish');
   const { target } = state;
   const note = createdNote(state);
-  const plan = publishPlan(target, t, note?.coEditors);
+  const plan = publishPlan(target, t);
   const confirmation = { draft: session.draft, target };
   // 開いたあとに、画面の内容が変わった（AI エージェントの書き込み、最新の内容の読み込みなど）
   const stale = !confirms(state, confirmation);
@@ -428,6 +428,10 @@ function Confirming({
         tabIndex={0}
         className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto rounded-control"
       >
+        {target.visibility === 'restricted' &&
+          [...target.readers, ...target.coEditors].some((person) => person.disabled) && (
+            <p className={`m-0 ${hint}`}>{t('disabledAccess')}</p>
+          )}
         <Troubles state={state} plan={plan} fire={fire} />
         {sending === 'unchanged' && (
           <p role="status" className="m-0">
@@ -456,9 +460,8 @@ function Confirming({
         )}
         {target.visibility === 'restricted' &&
           plan.share &&
-          note !== null &&
-          (plan.review === 'changes' || note.coEditors.length > 0) && (
-            <RestrictedAudience readers={target.readers} coEditors={note.coEditors} />
+          (plan.review === 'changes' || target.coEditors.length > 0) && (
+            <RestrictedAudience readers={target.readers} coEditors={target.coEditors} />
           )}
         {plan.review === 'settings' ? (
           <Settings
