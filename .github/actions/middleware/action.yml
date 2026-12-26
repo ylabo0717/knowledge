@@ -4,22 +4,36 @@ description: テストで使う PostgreSQL・VersityGW・Mailpit を docker comp
 runs:
   using: composite
   steps:
-    # PostgreSQL のイメージは pg_bigm を毎回ビルドすると 40 秒以上かかるので、層を GitHub Actions のキャッシュに置く
-    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-    - name: PostgreSQL のイメージのビルド
-      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+    # PostgreSQL のイメージは pg_bigm を毎回ビルドすると 40 秒以上かかるので、できたイメージをキャッシュに置く。
+    # knowledge-postgres は、docker compose が postgres サービスに付ける名前（ディレクトリの名前-サービス名）。
+    # 起動は --no-build なので、名前が食い違えば、ビルドし直さずに失敗する
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: image
       with:
-        context: docker/postgres
-        # docker compose が postgres サービスに付ける名前（プロジェクト名-サービス名）。次のステップは --no-build なので、
-        # 名前が食い違えばビルドし直さずに失敗する
-        tags: knowledge-postgres
-        load: true
-        cache-from: type=gha,scope=postgres
-        cache-to: type=gha,scope=postgres
+        path: ~/postgres-image.tar
+        key: postgres-image-${{ runner.arch }}-${{ hashFiles('docker/postgres/**') }}
+    - name: PostgreSQL のイメージの用意
+      env:
+        CACHED: ${{ steps.image.outputs.cache-hit }}
+      run: |
+        if [[ "$CACHED" == true ]]; then
+          docker load --input ~/postgres-image.tar
+        else
+          docker compose build postgres
+          docker save --output ~/postgres-image.tar knowledge-postgres
+        fi
+      shell: bash
+    # compose のヘルスチェックは 5 秒おきなので、--wait を使わずに自分で細かく確かめる。初期化の間だけ動く一時サーバーは
+    # TCP で待ち受けないので、TCP で確かめれば取り違えない。
+    # バケットは、AWS CLI のイメージ（deploy/create-bucket.sh）を取らずに curl で作る
     - name: PostgreSQL・VersityGW・Mailpit の起動
       run: |
-        docker compose up -d --wait --no-build postgres versitygw mailpit
-        docker compose run --rm create-bucket
+        docker compose up -d --no-build postgres versitygw mailpit
+        timeout 60 bash -c 'until docker compose exec -T postgres pg_isready -q -h 127.0.0.1 -U knowledge; do sleep 0.2; done'
+        source .env.example
+        curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 \
+          --aws-sigv4 aws:amz:us-east-1:s3 --user "$S3_ACCESS_KEY_ID:$S3_SECRET_ACCESS_KEY" \
+          --request PUT "$S3_ENDPOINT/$S3_BUCKET"
       shell: bash
     # テストの DB は使い捨てで、電源が落ちても守るものがないので、ディスクへの書き込みの完了を待たせない
     - name: PostgreSQL の書き込みの待ちをなくす
