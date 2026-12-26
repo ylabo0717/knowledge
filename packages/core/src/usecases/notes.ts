@@ -76,6 +76,7 @@ import type {
   SecretScan,
   SecretScanner,
   SessionClosing,
+  TextSearch,
   UserRepository,
 } from '../ports/index.js';
 import { findPeople } from './people.js';
@@ -1359,8 +1360,7 @@ export interface DraftListItem {
 export async function listDrafts(
   deps: Pick<NoteDeps, 'notes' | 'secrets'>,
   viewer: Viewer,
-  page: {
-    terms?: readonly string[];
+  page: TextSearch & {
     state?: 'drafts' | 'unpublished';
     after?: NoteCursor;
     limit: number;
@@ -1370,7 +1370,7 @@ export async function listDrafts(
   const items = await Promise.all(
     drafts.map(async (draft) => {
       const candidate = draft.title.trim() === '' ? provisionalTitleOf(draft.body) : null;
-      const excerpt = page.terms === undefined ? null : draftExcerpt(draft, page.terms);
+      const excerpt = draftExcerpt(draft, page);
       if (candidate === null && excerpt === null) {
         return { draft, provisionalTitle: null, excerpt: null };
       }
@@ -1403,11 +1403,10 @@ export interface OwnNoteItem extends DraftListItem {
 export async function listOwnNotes(
   deps: Pick<NoteDeps, 'notes' | 'secrets'> & { users: Pick<UserRepository, 'findById'> },
   viewer: Viewer,
-  page: {
+  page: TextSearch & {
     state: Exclude<DraftState, 'drafts'>;
     tag?: string;
     title?: string;
-    terms?: readonly string[];
     after?: DraftCursor;
     limit: number;
   },
@@ -1429,7 +1428,7 @@ export async function listOwnNotes(
       const provisionalTitle = draft.title.trim() === '' ? provisionalTitleOf(draft.body) : null;
       const owner = owners.get(draft.ownerId) ?? null;
       const opening = openingOf(draft);
-      const excerpt = page.terms === undefined ? null : draftExcerpt(draft, page.terms);
+      const excerpt = draftExcerpt(draft, page);
       if (provisionalTitle === null && opening === null && excerpt === null) {
         return { draft, owner, provisionalTitle, opening, excerpt };
       }
@@ -1550,9 +1549,13 @@ async function showsBody(
   return secrets.complete && secrets.findings.length === 0;
 }
 
-/** 下書きの本文の一致したところの抜粋。下書きは見出しを持たないので、本文全体を 1 つの節として探す */
-function draftExcerpt(draft: NoteDraft, terms: readonly string[]): string | null {
-  const evidence = searchEvidence({ title: draft.title, body: draft.body, headings: [] }, terms);
+/** 下書きの本文の一致したところの抜粋。言葉で探していなければ null。下書きは見出しを持たないので、本文全体を 1 つの節として探す */
+function draftExcerpt(
+  { title, body }: NoteDraft,
+  { terms, wholeIdentifiers }: TextSearch,
+): string | null {
+  if (terms === undefined) return null;
+  const evidence = searchEvidence({ title, body, headings: [] }, terms, [], { wholeIdentifiers });
   return 'excerpt' in evidence ? evidence.excerpt : null;
 }
 

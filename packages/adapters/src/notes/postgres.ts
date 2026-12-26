@@ -772,6 +772,15 @@ export class PostgresNoteRepository implements NoteRepository {
     return rows.map((row) => ({ ...row, kind: changeKind(row.kind) }));
   }
 
+  async latestChangeSeqs(ids: string[]): Promise<Map<string, number>> {
+    const rows = await this.db
+      .select({ noteId: noteChanges.noteId, seq: max(noteChanges.seq) })
+      .from(noteChanges)
+      .where(inArray(noteChanges.noteId, ids))
+      .groupBy(noteChanges.noteId);
+    return new Map(rows.map((row) => [row.noteId, row.seq ?? 0]));
+  }
+
   async latestChangeSeq(): Promise<number> {
     // recordChanges が書き込みを直列にしているので、いま見える最大の seq より小さい行が後からコミットされることはない
     const [row] = await this.db.select({ seq: max(noteChanges.seq) }).from(noteChanges);
@@ -916,7 +925,9 @@ export class PostgresNoteRepository implements NoteRepository {
           q.tag === undefined ? undefined : sql`${tagKeyText(q.tag)} = any(${notes.tagKeys})`,
           q.title === undefined ? undefined : eq(notes.title, q.title),
           // 探すのは 1 人の書ける下書きだけなので、索引を作らずに持ち主か共同編集者で絞った行を読む
-          ...(q.terms ?? []).map((term) => containsTerm([notes.title, notes.body], term)),
+          ...(q.terms ?? []).map((term) =>
+            containsTerm([notes.title, notes.body], term, q.wholeIdentifiers),
+          ),
           after === undefined
             ? undefined
             : sql`(${pinned}, ${notes.updatedAt}, ${notes.id}) < (${after.pinned ?? false}::boolean, ${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`,

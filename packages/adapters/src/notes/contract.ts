@@ -2311,6 +2311,33 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(rest.next).toBeNull();
       });
 
+      it('wholeIdentifiers なら、語の識別子を識別子全体で照合する。省けば識別子の途中にも一致する', async () => {
+        const f = await create();
+        const make = async (title: string, body: string, minute: number) => {
+          const c = creation(f, {
+            title,
+            body,
+            at: new Date(yesterday.getTime() + minute * 60_000),
+          });
+          await f.repository.create(c);
+          return c.id;
+        };
+        const other = await make('ERR_420 の復旧', '別の番号', 1);
+        const inTitle = await make('err_42 の復旧', '本文', 2);
+        const inBody = await make('復旧', '手順ERR_42。', 3);
+        const found = async (over: { wholeIdentifiers?: boolean }) =>
+          (
+            await f.repository.listDrafts({
+              userId: f.owner.id,
+              terms: ['ERR_42', '復旧'],
+              limit: 20,
+              ...over,
+            })
+          ).drafts.map((d) => d.id);
+        expect(await found({ wholeIdentifiers: true })).toEqual([inBody, inTitle]);
+        expect(await found({})).toEqual([inBody, inTitle, other]);
+      });
+
       it('濁点を分けて書いた（NFD の）下書きも、ふつうに書いた（NFC の）語で探せる', async () => {
         const f = await create();
         const make = async (title: string, body: string, minute: number) => {
@@ -4096,6 +4123,15 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const next = await f.repository.listChanges(first, 1);
         expect(next).toHaveLength(1);
         expect(next[0]?.seq).toBeGreaterThan(first);
+
+        const untouched = await published(f);
+        const unpublished = creation(f);
+        await f.repository.create(unpublished);
+        const latest = await f.repository.latestChangeSeqs([c.id, unpublished.id]);
+        // 変更のないノートと、頼んでいないノート（untouched）は含めない
+        expect(latest).toEqual(new Map([[c.id, seqs.at(-1)]]));
+        expect((await f.repository.latestChangeSeqs([untouched.id])).size).toBe(1);
+        expect(await f.repository.latestChangeSeqs([])).toEqual(new Map());
       });
 
       it('初めて公開した日時は、公開し直しても変わらない。非公開で公開したノートにもある', async () => {

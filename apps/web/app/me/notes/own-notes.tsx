@@ -22,6 +22,7 @@ import {
 } from '../../../lib/own-notes';
 import { sectionData } from '../../../lib/page-failure';
 import { tagBar } from '../../../lib/tag-bar';
+import { DEFAULT_TEXT_MATCH } from '../../../lib/text-search';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { EmptyState } from '../../empty-state';
 import { Highlighted } from '../../highlighted';
@@ -48,9 +49,11 @@ export async function ownNotesView(
   const api = await serverApi();
   const { cursor, ...first } = query;
   const { state, tag, q } = query;
-  const refused = q === undefined ? null : refusedText(q, query.match ?? 'all');
+  const refused = q === undefined ? null : refusedText(q, query.match ?? DEFAULT_TEXT_MATCH);
   const [listed, counts] = await Promise.all([
-    refused ? null : forPage(here, sectionData(api.me.notes.list(query))),
+    refused
+      ? null
+      : forPage(here, sectionData(api.me.notes.list({ match: DEFAULT_TEXT_MATCH, ...query }))),
     // 件数と自分のタグを取れなければ、それだけを出さない（一覧と状態の絞り込みはそのまま使える）
     forPage(here, sectionData(api.me.notes.counts())),
   ]);
@@ -219,7 +222,7 @@ export async function ownNotesView(
 
 /**
  * 自分のノートだけの検索欄。いまの状態とタグを保って、題か本文に言葉を含むものに絞る。
- * 一致のしかたと続きの位置は前の言葉のものなので送らず、いつも既定のすべての語で先頭から探す
+ * 一致のしかたと続きの位置は前の言葉のものなので送らず、いつも既定（DEFAULT_TEXT_MATCH）で先頭から探す
  */
 function OwnNotesSearch({
   query: { state, tag, q },

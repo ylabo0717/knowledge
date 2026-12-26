@@ -107,7 +107,7 @@ alive() { [ -f "$RUN/$1.pid" ] && kill -0 "$(cat "$RUN/$1.pid")" 2>/dev/null; }
 
 # 画面を起動する。mode は next の dev か start。node_modules/.bin/next を直接動かし、記録したグループで止められるようにする
 start_web() {
-  start_bg web bash -c 'cd "$1/apps/web" && WEB_READER_SECRET="$(sed -n "s/^WEB_READER_SECRET=//p" "$1/.env.example")" API_URL="$3" exec "$1/apps/web/node_modules/.bin/next" "$4" --port "$2"' _ "$REPO" "$WEB_PORT" "http://localhost:$API_PORT" "$1"
+  start_bg web bash -c 'cd "$1/apps/web" && WEB_READER_SECRET="$(sed -n "s/^WEB_READER_SECRET=//p" "$1/.env.example")" API_URL="$3" exec "$1/apps/web/node_modules/.bin/next" "$4" --hostname localhost --port "$2"' _ "$REPO" "$WEB_PORT" "http://localhost:$API_PORT" "$1"
 }
 
 cmd_up() {

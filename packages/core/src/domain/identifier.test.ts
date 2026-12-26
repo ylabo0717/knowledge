@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { identifiersOf, isIdentifier, wholeTermPattern } from './identifier.js';
+import { hasIdentifierEdge, identifiersOf, isIdentifier, wholeTermPattern } from './identifier.js';
 
 /** term を識別子の境界つきで探す（英字の大小は区別しない）とき、text に一致するか */
 const finds = (term: string, text: string) => new RegExp(wholeTermPattern(term), 'iu').test(text);
@@ -26,6 +26,17 @@ describe('isIdentifier', () => {
     expect(isIdentifier('ERR_42が出る')).toBe(false);
     expect(isIdentifier('0')).toBe(false);
     expect(isIdentifier('CSV')).toBe(false);
+  });
+});
+
+describe('hasIdentifierEdge', () => {
+  it('語の頭か終わりが識別子なら true（識別子全体で照合するかで一致が変わる）。語の途中だけなら false', () => {
+    for (const term of ['ERR_42', 'ERR_42が出る', 'エラーERR_42']) {
+      expect(hasIdentifierEdge(term), term).toBe(true);
+    }
+    for (const term of ['CSV', '0', '復旧', 'エラーERR_42が出る']) {
+      expect(hasIdentifierEdge(term), term).toBe(false);
+    }
   });
 });
 

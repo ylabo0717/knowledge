@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "assets": "node scripts/copy-pdfjs-assets.mjs && node scripts/copy-manual-images.mjs && node --use-env-proxy scripts/fetch-drawio.mjs",
-    "dev": "pnpm assets && next dev --port 3000",
+    "dev": "pnpm assets && next dev --hostname localhost --port 3000",
     "build": "pnpm assets && next build",
-    "start": "next start --port 3000",
+    "start": "next start --hostname localhost --port 3000",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },

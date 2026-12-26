@@ -1,6 +1,6 @@
 /**
  * 検索語の識別子（ERR_42・v1.2・#123・404 など）。識別子は文字列の一致を優先するので、辞書の言い換えでは替えず
- * （paraphrase.ts）、おすすめの検索（match が hybrid）では、識別子の続きに読める文字に接するところでは一致させない
+ * （paraphrase.ts）、おすすめとすべての語の検索（match が hybrid・all）では、識別子の続きに読める文字に接するところでは一致させない
  * （ERR_42 は ERR_420 に、v1.2 は v1.20 に一致しない）
  */
 
@@ -25,7 +25,7 @@ export const isIdentifier = (word: string): boolean => {
 
 /**
  * 検索の語がどれも識別子か。おすすめの検索（match が hybrid）はこのとき意味検索をせず、識別子全体の一致だけで探す
- * （識別子は文字列の一致を優先する）。検索の応答の identifiersOnly にもする
+ * （識別子は文字列の一致を優先する）
  */
 export const identifiersOnly = (terms: readonly string[]): boolean => terms.every(isIdentifier);
 
@@ -53,6 +53,12 @@ export function identifierBoundaries(term: string): { before: string; after: str
     before: isIdentifierRun(head) ? NOT_AFTER_IDENTIFIER : '',
     after: isIdentifierRun(tail) ? NOT_BEFORE_IDENTIFIER : '',
   };
+}
+
+/** 語の頭か終わりが識別子か。true なら、識別子全体で照合するか、途中にも一致させるかで、語の一致が変わる */
+export function hasIdentifierEdge(term: string): boolean {
+  const { before, after } = identifierBoundaries(term);
+  return before !== '' || after !== '';
 }
 
 /**

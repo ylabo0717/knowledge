@@ -140,6 +140,22 @@ describe.each(['docker-compose.yml', '.claude/skills/verify-knowledge/compose.ve
   },
 );
 
+describe('手元で直に動かす画面と API', () => {
+  it('pnpm dev・pnpm start・検証のスクリプトは、その機械の中だけで待ち受ける', () => {
+    const { dev, start } = JSON.parse(read('apps/web/package.json')).scripts;
+    const verify = read('.claude/skills/verify-knowledge/scripts/verify.sh');
+    for (const command of [dev, start]) expect(command).toContain('--hostname localhost');
+    expect(verify).toMatch(/\.bin\/next.* --hostname localhost /);
+    expect(read('apps/api/src/server.ts')).toContain("process.env.API_HOST || 'localhost'");
+  });
+
+  it('コンテナの中では、ほかのコンテナからつながる', () => {
+    const dockerfile = read('deploy/Dockerfile');
+    expect(dockerfile).toMatch(/^ENV .*\bAPI_HOST=0\.0\.0\.0$/m);
+    expect(dockerfile).toMatch(/^ENV HOSTNAME=0\.0\.0\.0 /m);
+  });
+});
+
 describe('deploy/backup.sh', () => {
   const script = read('deploy/backup.sh');
   const at = (part: string) => {
