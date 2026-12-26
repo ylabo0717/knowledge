@@ -966,6 +966,31 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           expect(await purging).toBe(2);
         });
       });
+
+      it('引き継ぐノートへのリンクを書いている公開を待たない', async () => {
+        const { owner, repository, notes } = await drafts(1);
+        const { owner: heir } = await insertOwner();
+        await publishFirst(repository, owner.id, notes[0].id);
+        await testDb.sql`update notes set visibility = 'public' where id = ${notes[0].id}`;
+        await testDb.sql`update users set status = 'disabled' where id = ${owner.id}`;
+        await withConnections(async (gate, first) => {
+          await gate.transaction(async (tx) => {
+            await tx
+              .select()
+              .from(schema.notes)
+              .where(eq(schema.notes.id, notes[0].id))
+              .for('key share');
+            // 待つ実装なら、ここで止まったまま時間切れになる
+            const count = await first.transferNotes({
+              fromId: owner.id,
+              toId: heir.id,
+              audit: { actorId: null, action: 'user.notes_transferred', targetId: owner.id, at },
+              detail: String,
+            });
+            expect(count).toBe(1);
+          });
+        });
+      });
     });
 
     describe('この機能より前に公開したままの版とリンク（excerpt・context が null の行）', () => {

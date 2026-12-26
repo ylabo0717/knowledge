@@ -149,6 +149,7 @@ function setup({
     closeSession: unused,
     publish: unused,
     changeAccess: unused,
+    transferNotes: unused,
     listTrash: unused,
     listDrafts: unused,
     countOwn: unused,

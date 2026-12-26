@@ -865,6 +865,17 @@ export interface TagCountQuery {
   keys?: readonly TagKey[];
 }
 
+/** 無効の人のノートの引き継ぎ（NoteRepository の transferNotes） */
+export interface NoteTransfer {
+  fromId: string;
+  toId: string;
+  audit: Omit<AuditEntry, 'detail'>;
+  /** 監査ログの detail。count は引き継いだノートの数 */
+  detail: (count: number) => string;
+}
+
+export type NoteTransferRefusal = 'actor_not_admin' | 'owner_not_disabled' | 'recipient_not_active';
+
 export interface NoteRepository {
   /**
    * ノートを作る。creation.idempotency の key を同じ持ち主のノートがすでに持っていれば、何も書かずに exists を返す。
@@ -1089,6 +1100,14 @@ export interface NoteRepository {
     id: string,
     decide: (current: NoteForUpdate | null) => NoteAccessDecision,
   ): Promise<Decided<NoteAccessDecision>>;
+  /**
+   * 無効の人 fromId のノートのうち、公開したことがあり、非公開でもゴミ箱のものでもないもの（ほかの人が読んでいるもの）の持ち主を toId の人に替え、数を返す。
+   * toId の人は、読める人と共同編集者の一覧から外す（持ち主はどちらにも入らないため）。先頭に留めた印は前の持ち主のものなので外す。
+   * 版を書いた人・本文にファイルを書き入れた人・開いている編集セッションの人は、前の持ち主のまま残す。
+   * 1 つのトランザクションで行い、1 件でも替えたら、ノートごとに変更履歴（visibility）と note.owner_changed を、全体で監査ログに audit(数) を書く。
+   * 替えられるのは、audit の actorId がいまも有効な管理者で、fromId の人が無効で、toId の人が有効なときだけ。違えば何もせず、そのわけを返す
+   */
+  transferNotes(transfer: NoteTransfer): Promise<number | NoteTransferRefusal>;
   /**
    * ownerId のノートのうちゴミ箱にあるものを、移した日時の新しい順（同じなら ID の大きい順）にすべて返す。
    * ゴミ箱のノートは決まった日数で完全に消えて多くはたまらないので、ページ送りはしない
@@ -2042,6 +2061,12 @@ export interface NoteViewRepository {
   readNoteIds(userId: string): Promise<string[]>;
   /** noteId の閲覧の記録と集計と既読をすべて消す（ノートを完全に消したとき）。なければ何もしない */
   removeAll(noteId: string): Promise<void>;
+  /**
+   * noteId の閲覧の記録を、すべて ownerId のノートのものにする（ノートを引き継いだとき）。前の持ち主の数からは外れる。
+   * ownerId が前に読んだ記録は残すが、持ち主に見せる読者（ownerDailyTotals・periodTotals・listReadNotes）には数えない。
+   * これまでに読んだ人の累計（noteTotals）には、前に読んだ人として残る
+   */
+  changeOwner(noteId: string, ownerId: string): Promise<void>;
   /**
    * days の日の集計を、その日の記録から作り直す。ノートと日の組ごとに、readers は画面（web）で読んだ人の数、
    * aiReferences はトークン（api・mcp）での取得の記録の数。その日に初めて画面で読んだ人（前の日までに web の記録がない人）の数も作り、noteTotals に使う。何度呼んでも、記録が同じなら同じ集計になる。

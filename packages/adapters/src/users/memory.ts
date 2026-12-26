@@ -231,7 +231,7 @@ export class MemoryUserRepository implements UserRepository {
     const row = this.rows.get(id);
     if (row === undefined) return null;
     const actor = audit.actorId === null ? null : this.rows.get(audit.actorId);
-    if (actor !== null && !(actor?.role === 'admin' && isActive(actor))) return 'actor_not_admin';
+    if (actor !== null && !isActiveAdmin(actor)) return 'actor_not_admin';
     const changes = change(row);
     if (changes !== null) {
       Object.assign(row, changes);
@@ -300,7 +300,12 @@ export class MemoryUserRepository implements UserRepository {
   }
 }
 
-const isActive = (row: UserRow) => !row.disabled && !row.pending;
+export const isActive = (user: Pick<User, 'disabled' | 'pending'>) =>
+  !user.disabled && !user.pending;
+
+export const isActiveAdmin = (
+  user: Pick<User, 'role' | 'disabled' | 'pending'> | null | undefined,
+): boolean => user?.role === 'admin' && isActive(user);
 
 const toUser = ({
   id,

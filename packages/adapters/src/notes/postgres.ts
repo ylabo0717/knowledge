@@ -33,6 +33,8 @@ import {
   type NoteRepository,
   type NoteStatus,
   type NoteSummary,
+  type NoteTransfer,
+  type NoteTransferRefusal,
   type NoteUpdateDecision,
   newAttachmentWriters,
   type OpenSession,
@@ -84,10 +86,11 @@ import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { outboxRow } from '../outbox/postgres.js';
 import { containsTerm } from '../search/contains-term.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
-import { nameContains } from '../users/postgres.js';
+import { auditRow, isActiveAdmin, nameContains } from '../users/postgres.js';
 import { draftCursor } from './draft-cursor.js';
 
 const {
+  auditLogs,
   notes,
   noteRevisions,
   tags,
@@ -453,7 +456,10 @@ export class PostgresNoteRepository implements NoteRepository {
           createdAt: c.at,
           updatedAt: c.at,
         })
-        .onConflictDoNothing({ target: [notes.ownerId, notes.idempotencyKey] })
+        .onConflictDoNothing({
+          target: [notes.ownerId, notes.idempotencyKey],
+          where: isNotNull(notes.idempotencyKey),
+        })
         .returning({ id: notes.id });
       if (inserted.length === 0) return existingByKey(tx, c);
 
@@ -626,7 +632,7 @@ export class PostgresNoteRepository implements NoteRepository {
         draft: locked.draft.body,
         published: latest?.body ?? locked.draft.body,
       });
-      await recordChange(tx, { noteId: id, kind: 'publish', at: p.at });
+      await recordChanges(tx, [{ noteId: id, kind: 'publish', at: p.at }]);
       if (p.events.length > 0) await tx.insert(outboxEvents).values(p.events.map(outboxRow));
       return { decision, draft: await readDraft(tx, id) };
     });
@@ -661,9 +667,94 @@ export class PostgresNoteRepository implements NoteRepository {
         .where(eq(notes.id, id));
       await replacePeople(tx, noteReaders, id, readerIds);
       await replacePeople(tx, noteCoEditors, id, coEditorIds);
-      await recordChange(tx, { noteId: id, kind: trash === null ? 'visibility' : 'delete', at });
+      await recordChanges(tx, [{ noteId: id, kind: trash === null ? 'visibility' : 'delete', at }]);
       if (events.length > 0) await tx.insert(outboxEvents).values(events.map(outboxRow));
       return { decision, draft: await readDraft(tx, id) };
+    });
+  }
+
+  async transferNotes({
+    fromId,
+    toId,
+    audit,
+    detail,
+  }: NoteTransfer): Promise<number | NoteTransferRefusal> {
+    return this.db.transaction(async (tx) => {
+      const { actorId, at } = audit;
+      // 確かめてから書き終えるまでに、有効に戻したり、無効にしたり、管理者から外したりできないようにする
+      const people = await tx
+        .select({ id: users.id, status: users.status, role: users.role })
+        .from(users)
+        .where(inArray(users.id, [fromId, toId, ...(actorId === null ? [] : [actorId])]))
+        .orderBy(asc(users.id))
+        .for('share');
+      const person = (id: string | null) => people.find((p) => p.id === id);
+      if (actorId !== null && !isActiveAdmin(person(actorId))) return 'actor_not_admin';
+      if (person(fromId)?.status !== 'disabled') return 'owner_not_disabled';
+      if (person(toId)?.status !== 'active') return 'recipient_not_active';
+
+      const locked = await tx
+        .select({ id: notes.id })
+        .from(notes)
+        .where(
+          and(
+            eq(notes.ownerId, fromId),
+            isNull(notes.deletedAt),
+            isNotNull(notes.publishedRevisionId),
+            ne(notes.visibility, 'private'),
+          ),
+        )
+        .orderBy(asc(notes.id))
+        .for('no key update');
+      if (locked.length === 0) return 0;
+      const ids = sql`${sql.param(locked.map(({ id }) => id))}::uuid[]`;
+
+      // だれの記録もないファイルは持ち主が書き入れたものとみなす（writersOf）ので、持ち主を替える前に、前の持ち主の記録にする
+      await tx.execute(sql`
+        insert into ${noteAttachmentWriters} (note_id, attachment_id, writer_id)
+        select used.note_id, used.attachment_id, ${fromId}::uuid
+        from (
+          select a.note_id, a.attachment_id from ${noteAttachments} a where a.note_id = any(${ids})
+          union
+          select r.note_id, a.attachment_id from ${revisionAttachments} a
+          join ${noteRevisions} r on r.id = a.revision_id where r.note_id = any(${ids})
+        ) used
+        where not exists (
+          select 1 from ${noteAttachmentWriters} w
+          where w.note_id = used.note_id and w.attachment_id = used.attachment_id
+        )`);
+      await tx
+        .update(notes)
+        .set({
+          ownerId: toId,
+          originalOwnerId: sql`coalesce(${notes.originalOwnerId}, ${notes.ownerId})`,
+          pinned: false,
+          // 人が記録されていないセッションは持ち主のものとみなす（openSession）ので、前の持ち主の記録にする
+          sessionEditorId: sql`case when ${notes.sessionStartedAt} is not null then coalesce(${notes.sessionEditorId}, ${fromId}::uuid) end`,
+          // 前の持ち主の作成の要求の記録。引き継いだ人の要求の key と重ならないように消す
+          idempotencyKey: null,
+          idempotencyFingerprint: null,
+        })
+        .where(sql`${notes.id} = any(${ids})`);
+      await tx
+        .delete(noteReaders)
+        .where(and(sql`${noteReaders.noteId} = any(${ids})`, eq(noteReaders.userId, toId)));
+      await tx
+        .delete(noteCoEditors)
+        .where(and(sql`${noteCoEditors.noteId} = any(${ids})`, eq(noteCoEditors.userId, toId)));
+      // 1 つの SQL に渡せる引数の数に上限（65535）があるので、分けて書く
+      for (let i = 0; i < locked.length; i += 1000) {
+        const part = locked.slice(i, i + 1000);
+        await recordChanges(
+          tx,
+          part.map(({ id }) => ({ noteId: id, kind: 'visibility', at })),
+        );
+        await tx
+          .insert(outboxEvents)
+          .values(part.map(({ id }) => outboxRow({ type: 'note.owner_changed', noteId: id })));
+      }
+      await tx.insert(auditLogs).values(auditRow({ ...audit, detail: detail(locked.length) }));
+      return locked.length;
     });
   }
 
@@ -678,7 +769,7 @@ export class PostgresNoteRepository implements NoteRepository {
   }
 
   async latestChangeSeq(): Promise<number> {
-    // recordChange が書き込みを直列にしているので、いま見える最大の seq より小さい行が後からコミットされることはない
+    // recordChanges が書き込みを直列にしているので、いま見える最大の seq より小さい行が後からコミットされることはない
     const [row] = await this.db.select({ seq: max(noteChanges.seq) }).from(noteChanges);
     return row?.seq ?? 0;
   }
@@ -898,7 +989,7 @@ export class PostgresNoteRepository implements NoteRepository {
       if (current === undefined) return false;
       if (current.status === status) return true;
       await tx.update(notes).set({ status }).where(eq(notes.id, id));
-      await recordChange(tx, { noteId: id, kind: 'status', at });
+      await recordChanges(tx, [{ noteId: id, kind: 'status', at }]);
       return true;
     });
   }
@@ -1714,13 +1805,13 @@ const toSummary = ({ owner, ...note }: SummaryRow): NoteSummary => ({
 });
 
 /**
- * 外部連携向けの変更履歴に 1 行足す。seq は INSERT で決まりコミットの順とは限らないので、
+ * 外部連携向けの変更履歴に足す。seq は INSERT で決まりコミットの順とは限らないので、
  * 同じキーのロックをコミットまで持ち、note_changes への書き込みをトランザクションをまたいで直列にする。
  * こうすると小さい seq の行が後からコミットされることがなく、GET /changes が取りこぼさない
  */
-async function recordChange(tx: Tx, change: typeof noteChanges.$inferInsert): Promise<void> {
+async function recordChanges(tx: Tx, changes: (typeof noteChanges.$inferInsert)[]): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext('note_changes'), 0)`);
-  await tx.insert(noteChanges).values(change);
+  await tx.insert(noteChanges).values(changes);
 }
 
 /** note_changes の kind（text）を中核の種類にする。書くのはこのファイルだけなので、ほかの値は壊れた行 */

@@ -41,6 +41,15 @@ export interface EventDeps extends SearchDeps, FeedDeps, NotifyFirstSharedDeps {
 /** 1 回の取り出しで配るイベントの数。1 回の配信は 1 つのトランザクションで行うので、長くなりすぎないようにする */
 const DELIVERY_BATCH = 100;
 
+/** 閲覧の記録を、ノートのいまの持ち主のものにする。完全に消したノートの記録は、完全削除のイベントで消える */
+async function changeViewsOwner(
+  deps: Pick<EventDeps, 'notes' | 'views'>,
+  noteId: string,
+): Promise<void> {
+  const note = await deps.notes.findById(noteId);
+  if (note !== null) await deps.views.changeOwner(noteId, note.owner.id);
+}
+
 /**
  * イベントを、種類ごとに受け取る側へ渡す。
  * 受け取る側は何度受け取っても同じ結果になるようにする。検索の索引は、イベントの中身ではなくノートのいまの公開中の版と、添付ファイルのいまの読んだ結果から作る。
@@ -64,6 +73,11 @@ async function handleEvent(deps: Omit<EventDeps, 'outbox'>, event: DomainEvent):
       await reindexNote(deps, event.noteId);
       await deps.semantic.reserve(event.noteId, deps.clock.now());
       await notifyFromNote(deps, event.noteId);
+      return;
+    case 'note.owner_changed':
+      // 索引と閲覧の記録は持ち主を写しているので、いまの持ち主に直す。中身も見せる相手も変わらないので、埋め込みは作り直さず、リンクやメンションも知らせない
+      await reindexNote(deps, event.noteId);
+      await changeViewsOwner(deps, event.noteId);
       return;
     case 'note.first_shared':
       await notifyFirstShared(deps, event.noteId);

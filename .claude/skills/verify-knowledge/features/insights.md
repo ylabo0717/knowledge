@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `insights-rollup`: `insights.rollup` のジョブが、昨日と今日の `note_views` から `note_daily_stats` の行（ノート・持ち主・日・`readers`・`ai_references`・`first_readers`）を作る。`first_readers` はその日に画面で読んだ人のうち、前の日までに `web` の記録がない人の数。`readers` はその日に画面（`web`）で読んだ人の数、`ai_references` は `api` と `mcp` の行の数。
+- `insights-rollup`: `insights.rollup` のジョブが、昨日と今日の `note_views` から `note_daily_stats` の行（ノート・日・`readers`・`ai_references`・`first_readers`）を作る。`first_readers` はその日に画面で読んだ人のうち、前の日までに `web` の記録がない人の数。`readers` はその日に画面（`web`）で読んだ人の数、`ai_references` は `api` と `mcp` の行の数。
 - `insights-rollup-idempotent`: もう一度動かしても `note_daily_stats` は変わらない。記録が増えてから動かすと、その日の数を置き換える（足し込まない）。
 - `insights-rollup-yesterday`: 前の回のあとに記録された昨日の閲覧（日をまたぐ直前の閲覧）は、次の回で昨日の行に入る。2 日前より古い日は数え直さない。
 - `insights-retention`: 閲覧の記録は期限で消さない。何年も前に読んだ人が今日読み直しても、`first_readers` に数えない。

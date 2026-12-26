@@ -203,6 +203,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
   'POST /me/tokens': { name: '連携', scopes: ['notes:read'], expiresInDays: 90 },
   'POST /me/tokens/{tokenId}/revert': { since: null },
   'PATCH /admin/users/{id}': { role: 'member' },
+  'POST /admin/users/{id}/transfer-notes': { to: 'alice' },
   'POST /admin/webhooks': { url: 'https://search.example.com/hooks' },
   'PATCH /admin/settings': {
     defaultEditorMode: 'live',

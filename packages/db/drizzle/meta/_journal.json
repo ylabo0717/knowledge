@@ -743,6 +743,13 @@
       "when": 1798262739030,
       "tag": "0105_manual_pages",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1798264175962,
+      "tag": "0106_note_transfer",
+      "breakpoints": true
     }
   ]
 }

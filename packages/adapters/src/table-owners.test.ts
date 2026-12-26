@@ -8,7 +8,7 @@ import { expect, it } from 'vitest';
  * 例外は、どのモジュールも自分の変更と同じトランザクションで書く記録と、無効にした人のセッションを消すユーザーのモジュール
  */
 const SHARED = new Map([
-  ['audit_logs', new Set(['setting-groups', 'users', 'webhooks'])],
+  ['audit_logs', new Set(['notes', 'setting-groups', 'users', 'webhooks'])],
   ['outbox_events', new Set(['attachments', 'comments', 'likes', 'notes', 'outbox'])],
   ['sessions', new Set(['sessions', 'users'])],
 ]);

@@ -178,6 +178,7 @@ const EVENT_TYPES = {
   'note.published': 'published',
   'note.visibility_changed': 'visibilityChanged',
   'note.first_shared': 'firstShared',
+  'note.owner_changed': 'ownerChanged',
   'note.trashed': 'trashed',
   'note.restored': 'restored',
   'note.purged': 'purged',

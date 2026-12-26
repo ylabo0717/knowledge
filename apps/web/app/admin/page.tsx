@@ -34,6 +34,7 @@ import { DisableButton } from './disable-button';
 import { OpenNoteForm } from './open-note-form';
 import { RefusalNotice } from './refusal-notice';
 import { RoleButton } from './role-button';
+import { TransferNotesButton } from './transfer-notes-button';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -142,12 +143,21 @@ async function Users({ searchParams }: { searchParams: SearchParams }) {
                 })}
               </p>
             )}
-            <ClientMessages names={['ApproveUser', 'ChangeRole', 'DisableUser', 'RefusalNotice']}>
+            <ClientMessages
+              names={[
+                'ApproveUser',
+                'ChangeRole',
+                'DisableUser',
+                'PeoplePicker',
+                'RefusalNotice',
+                'TransferNotes',
+              ]}
+            >
               <RefusalNotice key={here}>
                 {users.length === 0 ? (
                   <EmptyState>{t(query.cursor === undefined ? 'noMatch' : 'end')}</EmptyState>
                 ) : (
-                  <UserTable users={users} meId={me.id} />
+                  <UserTable users={users} me={me} />
                 )}
               </RefusalNotice>
             </ClientMessages>
@@ -199,7 +209,13 @@ function UserFilters({ query }: { query: AdminUsersQuery }) {
   );
 }
 
-function UserTable({ users, meId }: { users: AdminUser[]; meId: string }) {
+function UserTable({
+  users,
+  me,
+}: {
+  users: AdminUser[];
+  me: Pick<AdminUser, 'id' | 'handle' | 'displayName'>;
+}) {
   const { formatDateTime } = useNoteWords();
   const t = useTranslations('Admin');
   const tRole = useTranslations('UserRole');
@@ -248,13 +264,14 @@ function UserTable({ users, meId }: { users: AdminUser[]; meId: string }) {
                 )}
               </td>
               <td className={dataCell}>
-                {user.id === meId ? (
+                {user.id === me.id ? (
                   <span className="text-muted">{t('you')}</span>
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     {user.pending && <ApproveButton user={user} headingId="users" />}
                     <RoleButton user={user} headingId="users" />
                     <DisableButton user={user} headingId="users" />
+                    {user.disabled && <TransferNotesButton user={user} me={me} />}
                   </div>
                 )}
               </td>
