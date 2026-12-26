@@ -178,14 +178,18 @@ describe('監視の式', () => {
   // 引用符は、式の中に " があるかどうかで Biome が決めるので、どちらでも読む
   const alerts = [
     ...read('deploy/monitoring/grafana/provisioning/alerting/knowledge.yaml').matchAll(
-      /^ {8}title: (.+)$|^ +expr: (['"])(.+)\2$/gm,
+      /^ {8}title: (.+)$|^ +expr: (['"])(.+)\2$|evaluator: .+params: \[([\d.]+)\]/gm,
     ),
-  ].reduce<{ title: string; expr: string }[]>((found, [, title, , expr]) => {
-    if (title !== undefined) found.push({ title, expr: '' });
-    const last = found.at(-1);
-    if (expr !== undefined && last !== undefined) last.expr = expr;
-    return found;
-  }, []);
+  ].reduce<{ title: string; expr: string; threshold: number }[]>(
+    (found, [, title, , expr, limit]) => {
+      if (title !== undefined) found.push({ title, expr: '', threshold: Number.NaN });
+      const last = found.at(-1);
+      if (expr !== undefined && last !== undefined) last.expr = expr;
+      if (limit !== undefined && last !== undefined) last.threshold = Number(limit);
+      return found;
+    },
+    [],
+  );
   const increases = [...alerts, ...targets(dashboard.panels)].filter(({ expr }) =>
     expr.includes('increase('),
   );
@@ -197,9 +201,22 @@ describe('監視の式', () => {
   it('増えた数を数える式を、知らせとグラフから見つけられる', () => {
     expect(increases.map(({ title }) => title)).toEqual([
       'API の失敗が続いている',
+      'ジョブの失敗が続いている',
+      '通知のメールを送れない',
       '500 番台の応答',
       '遅い API（表示中の期間）',
       'ジョブの失敗（1 時間あたり）',
+      '送れなかったメール（1 時間あたり）',
+    ]);
+  });
+
+  // increase は計測の間を埋めて期間の端まで延ばすので、5 回が 5.3 のように少し大きくなる。整数で区切ると、ちょうどその回数でも知らせる
+  it('増えた数で決める知らせは、回数と回数の間（.5）で区切る', () => {
+    const counted = alerts.filter(({ expr }) => expr.includes('increase('));
+    expect(counted.map(({ title, threshold }) => [title, threshold])).toEqual([
+      ['API の失敗が続いている', 5.5],
+      ['ジョブの失敗が続いている', 2.5],
+      ['通知のメールを送れない', 2.5],
     ]);
   });
 
