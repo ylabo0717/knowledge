@@ -21,7 +21,7 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/src"
 cp "$CA" "$WORK/ca.crt"
 base="https://raw.githubusercontent.com/pgbigm/pg_bigm/v$PG_BIGM_VERSION"
-(cd "$WORK/src" && sed "s|^.*  |$base/|" "$POSTGRES/pg_bigm.sha256" | xargs curl -fsS --remote-name-all && sha256sum --check --strict "$POSTGRES/pg_bigm.sha256")
+(cd "$WORK/src" && sed "s|^.*  |$base/|" "$POSTGRES/pg_bigm.sha256" | xargs curl -fsS --retry 5 --remote-name-all && sha256sum --check --strict "$POSTGRES/pg_bigm.sha256")
 
 cat >"$WORK/Dockerfile" <<'DOCKERFILE'
 FROM ubuntu:25.04 AS build

@@ -11,7 +11,7 @@ COPY pg_bigm.sha256 /tmp/
 RUN apt-get update \
   && apt-get install -y --no-install-recommends build-essential ca-certificates curl postgresql-server-dev-${PG_MAJOR} \
   && mkdir /tmp/pg_bigm && cd /tmp/pg_bigm \
-  && sed "s|^.*  |https://raw.githubusercontent.com/pgbigm/pg_bigm/v${PG_BIGM_VERSION}/|" ../pg_bigm.sha256 | xargs curl -fsSL --remote-name-all \
+  && sed "s|^.*  |https://raw.githubusercontent.com/pgbigm/pg_bigm/v${PG_BIGM_VERSION}/|" ../pg_bigm.sha256 | xargs curl -fsSL --retry 5 --remote-name-all \
   && sha256sum --check --strict ../pg_bigm.sha256 \
   && make USE_PGXS=1 \
   && make USE_PGXS=1 install \
