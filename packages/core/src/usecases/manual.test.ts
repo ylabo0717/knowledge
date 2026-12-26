@@ -56,7 +56,7 @@ describe('「使い方」のページ', () => {
         title: 'はじめに',
         html: '<p>本文\n\n続き\n</p>',
         markdown: '本文\n\n続き\n',
-        searchText: '本文\n\n続き\n',
+        searchText: '本文 続き',
       },
     ]);
   });
@@ -70,14 +70,21 @@ describe('「使い方」のページ', () => {
     );
   });
 
-  it('AI が読むときの本文からは画面の写真だけを、言葉で探すときの本文からは太字の記号とリンク先も除く', async () => {
+  it('AI が読むときの本文からは、画面の写真だけを除く', async () => {
     const { deps, state } = setup();
     const markdown =
       '# はじめに\n\n**検索** を押します。\n\n![画面](/manual/ja/a.png)\n\n1. [次](/help/b) を読む\n';
     await replaceManual(deps, [{ ...start, markdown }]);
     expect(state.pages[0]?.markdown).toBe('**検索** を押します。\n\n1. [次](/help/b) を読む\n');
-    expect(state.pages[0]?.searchText).toBe('検索 を押します。\n\n1. 次 を読む\n');
     expect(state.pages[0]?.html).toContain('![画面]');
+  });
+
+  it('言葉で探すときの本文は、画面で読める文字だけにする', async () => {
+    const { deps, state } = setup({
+      html: '<p>先頭に <code>## </code> と書き、<strong>検索</strong> を<a href="/help/b">押します</a>。</p>\n<p><img src="/a.png" alt="1 > 0"></p>\n<p>A &#x26; B &#x3C; C</p>',
+    });
+    await replaceManual(deps, [start]);
+    expect(state.pages[0]?.searchText).toBe('先頭に ## と書き、検索 を押します。 A & B < C');
   });
 
   it('1 ページでも題がないか変換できなければ、前のページを残す', async () => {

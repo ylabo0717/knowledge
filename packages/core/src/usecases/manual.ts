@@ -13,8 +13,17 @@ const NOTHING_TO_LINK: RenderResolvers = {
 
 /** 画面の写真だけの段落 */
 const PHOTO = /^!\[[^\]]*\]\([^)]*\)\n+/gm;
-/** 太字の記号か、リンク（$1 は文字） */
-const BOLD_OR_LINK = /\*\*|\[([^\]]*)\]\([^)]*\)/g;
+/** HTML のタグ。属性の値の中の > では終わらない */
+const TAG = /<(?:"[^"]*"|[^">])*>/g;
+
+/** 変換した HTML から、画面で読める文字だけを取り出す。文字の中の参照は、変換が書く < と & の 16 進だけ */
+const readableText = (html: string): string =>
+  html
+    .replace(TAG, '')
+    .replace(/&#x([0-9a-f]+);/gi, (_, code: string) => String.fromCodePoint(parseInt(code, 16)))
+    // 画面では、続く空白も改行も 1 つの空白に見える
+    .replace(/\s+/g, ' ')
+    .trim();
 
 async function toPage(
   markdown: MarkdownRenderer,
@@ -31,8 +40,13 @@ async function toPage(
       ? ''
       : ` width="${size.width}" height="${size.height}" loading="lazy"`;
   });
-  const text = body.replace(PHOTO, '');
-  return { ...entry, title, html, markdown: text, searchText: text.replace(BOLD_OR_LINK, '$1') };
+  return {
+    ...entry,
+    title,
+    html,
+    markdown: body.replace(PHOTO, ''),
+    searchText: readableText(rendered.html),
+  };
 }
 
 /** 「使い方」のすべてのページを sources に入れ替える。1 ページでも変換できなければ、何も変えずに投げる */

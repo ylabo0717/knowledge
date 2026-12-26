@@ -21,7 +21,7 @@ export interface ManualPage extends ManualEntry {
 
 /** 入れ替えるときに渡す 1 ページ */
 export interface SearchableManualPage extends ManualPage {
-  /** 言葉で探すときに照らし合わせる本文。markdown から太字の記号とリンク先を除き、画面で読める文字だけにする */
+  /** 言葉で探すときに照らし合わせる本文。html から、画面で読める文字だけを取り出したもの */
   searchText: string;
 }
 
