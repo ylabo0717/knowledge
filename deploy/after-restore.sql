@@ -102,7 +102,7 @@ begin
     raise warning '同じユーザー名の人がいて、無効のまま引き継げませんでした。ログインしてきたら管理画面で無効にしてください: %', missed;
   end if;
 
-  -- 戻す前の DB で管理者だと分からない人は外す。ADMIN_EMAILS の人は、ログインすると管理者に戻る
+  -- 戻す前の DB で管理者だと分からない人は外す。有効な管理者が 1 人もいなくなっても、ADMIN_EMAILS の人がログインすると管理者になる
   update users u set role = 'member'
   where role = 'admin' and not exists (select from same_people s where s.id = u.id and s.role = 'admin');
   get diagnostics n = row_count;

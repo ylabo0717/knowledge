@@ -42,7 +42,8 @@ export function mailPreview(
   const base = { noteTitle, url: noteUrl, settingsUrl };
   const actor = { actorName, actorType: 'human' as const };
   switch (kind) {
-    case 'login_code': {
+    case 'login_code':
+    case 'sso_link_code': {
       const values = { code: '123456', minutes: String(LOGIN_CODE_LIFETIME_MS / 60_000) };
       return renderMail(kind, locale, values, templates);
     }

@@ -8,12 +8,13 @@ import {
   type AuditLogRepository,
   avatarStorageKey,
   foldName,
-  type Locale,
   type MentionTarget,
   type NoteOwner,
+  type SignInOptions,
   type SiteSettings,
   type SiteSettingsRepository,
   type SsoIdentity,
+  SsoLinkUnconfirmedError,
   type User,
   type UserProfileChanges,
   type UserRepository,
@@ -74,7 +75,7 @@ export class MemoryUserRepository implements UserRepository {
   /** アドレス → ログインのコードとリンク（どちらも最新の 1 つだけ）。MemoryLoginCodeRepository が読み書きする。sessions と同じ理由でここに持つ */
   readonly loginCodes = new Map<
     string,
-    { challengeHash: string; codeHash: string; expiresAt: Date }
+    { challengeHash: string; codeHash: string; expiresAt: Date; sso: SsoIdentity | null }
   >();
   readonly loginLinks = new Map<string, { tokenHash: string; expiresAt: Date }>();
 
@@ -112,31 +113,37 @@ export class MemoryUserRepository implements UserRepository {
     return id;
   }
 
-  async signIn(
-    email: string,
-    at: Date,
-    options: {
-      pending?: boolean;
-      sso?: SsoIdentity;
-      displayName?: string;
-      locale?: Locale;
-    } = {},
-  ): Promise<User> {
+  async signIn(email: string, at: Date, options: SignInOptions = {}): Promise<User> {
     const identity = options.sso ? ssoKey(options.sso) : `email:${email}`;
     const rows = [...this.rows.values()];
     const local = email.slice(0, email.lastIndexOf('@'));
+    const linked = rows.find((r) => options.sso && r.identities.has(identity));
+    const existing = linked ?? rows.find((r) => r.email === email);
+    if (options.sso && !options.linkConfirmed && !linked && existing) {
+      throw new SsoLinkUnconfirmedError();
+    }
     const row =
-      rows.find((r) => options.sso && r.identities.has(identity)) ??
-      rows.find((r) => r.email === email) ??
+      existing ??
       this.rows.get(
         this.insert({
           handle: freeHandle(local, rows),
           displayName: options.displayName ?? local,
           email,
           pending: options.pending ?? false,
+          role: options.admin ? 'admin' : 'member',
         }),
       );
     if (row === undefined) throw new Error('作ったユーザーが見つからない');
+    if (options.admin && !existing) {
+      this.audits.push({
+        id: uuidV7Ids.newId(),
+        actorId: null,
+        action: 'user.role_changed',
+        targetId: row.id,
+        detail: 'admin',
+        at,
+      });
+    }
     if (options.sso && !row.identities.has(identity)) {
       this.audits.push({
         id: uuidV7Ids.newId(),

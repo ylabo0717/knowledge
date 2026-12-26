@@ -41,7 +41,7 @@ const managedKeys = ({ loginEnv }: LoginSettingsDeps) =>
 
 /** コードのログインを受け付ける相手を決めるもの */
 export interface CodeLoginDeps {
-  /** 管理者にする人のアドレス（設定 ADMIN_EMAILS） */
+  /** 最初の管理者にする人のアドレス（設定 ADMIN_EMAILS） */
   adminEmails: ReadonlySet<string>;
 }
 

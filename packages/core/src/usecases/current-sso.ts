@@ -24,6 +24,14 @@ export async function usesSso(deps: SsoSettingsDeps): Promise<boolean> {
   return deps.ssoServer.env !== null || Boolean((await deps.settingGroups.get('sso'))?.issuer);
 }
 
+/** issuer が、いま使っている ID プロバイダーの発行者か。末尾の / の違いは、接続のとき（adapters の oidc.ts）と同じく見ない */
+export async function usesSsoIssuer(deps: SsoSettingsDeps, issuer: string): Promise<boolean> {
+  const current =
+    deps.ssoServer.env?.connection.issuer ?? (await deps.settingGroups.get('sso'))?.issuer;
+  const trimmed = (url: string) => url.replace(/\/$/, '');
+  return Boolean(current) && trimmed(current ?? '') === trimmed(issuer);
+}
+
 /** いま効いている接続先。SSO を使わなければ null */
 async function ssoConnection(
   deps: SsoSettingsDeps,

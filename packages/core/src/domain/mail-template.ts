@@ -87,6 +87,32 @@ export const MAIL_TEMPLATES = {
       },
     },
   },
+  sso_link_code: {
+    variables: ['code', 'minutes'],
+    required: ['code'],
+    defaults: {
+      ja: {
+        subject: 'SSO のアカウントとの連携の確認コード',
+        text: [
+          '確認コードは {{code}} です。',
+          '',
+          'SSO のアカウントを、あなたのアカウントと連携しようとしている人がいます。あなた自身の操作であれば、SSO でログインしたブラウザーの画面にコードを入力してください。{{minutes}} 分間有効です。',
+          '',
+          'SSO でログインしていない場合は、このコードを誰にも教えず、管理者に知らせてください。コードを渡すと、ほかの人があなたのアカウントにログインできるようになります。',
+        ].join('\n'),
+      },
+      en: {
+        subject: 'Verification code to link your SSO account',
+        text: [
+          'Your verification code is {{code}}.',
+          '',
+          "Someone is linking an SSO account to your account. If it's you, enter the code in the browser where you logged in with SSO. It's valid for {{minutes}} minutes.",
+          '',
+          "If you didn't log in with SSO, don't share this code with anyone, and tell an admin. Anyone who has it could log in to your account.",
+        ].join('\n'),
+      },
+    },
+  },
   login_disabled: {
     variables: [],
     required: [],

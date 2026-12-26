@@ -35,4 +35,3 @@ If someone enters a wrong login code more than 10 times in 24 hours, their login
 
 - If you're asked to confirm it's you when you approve someone, re-enable an account, or change someone's role, log in again from the link shown, then try again in the original tab. This happens when more than 15 minutes have passed since you logged in. The same applies when you read someone else's private note or transfer notes.
 - If a person isn't in the list, they haven't logged in yet.
-- If someone you made a member becomes an admin again, their email address is in `ADMIN_EMAILS` on the server.

@@ -64,8 +64,8 @@ const PAGES: Record<string, (places: Places) => string | string[]> = {
   '/welcome': () => '/welcome',
 };
 
-/** ログインを終えた人には出ないページ */
-const BEFORE_LOGIN = ['/login', '/login/link', '/welcome'];
+/** ログインする前と、ログインを終える前に開くページ */
+const BEFORE_LOGIN = ['/login', '/login?sso=link_code', '/login/link', '/welcome'];
 
 /**
  * 開く言語と幅。読み上げの問題はこの幅で調べる。読み込みに時間がかかるので、ページを開くのは言語ごとに 1 回だけにする。
@@ -288,6 +288,7 @@ async function sweep(page: Page, paths: string[]): Promise<string[]> {
   return found;
 }
 
+// SSO を設定していない、既定の形で開く。SSO を設定する巡回の仲間（SWEEP_TAG）に入れない。CI では巡回と別のジョブ・別の DB で走る
 test('ログインを終える前のページに、エラー・見た目の崩れ・読み上げの問題がない', async ({
   page,
 }) => {
@@ -300,6 +301,17 @@ test('ログインを終える前のページに、エラー・見た目の崩�
   await expect(page).toHaveURL(/\/welcome\b/);
   found.push(...(await sweep(page, ['/welcome'])));
   expect(found).toEqual([]);
+});
+
+test('SSO を設定したときのログインの画面に、エラー・見た目の崩れ・読み上げの問題がない', {
+  tag: SWEEP_TAG,
+}, async ({ page }) => {
+  // SSO は巡回のデータで設定してある。設定がないと、どちらもいつものログインの画面になるので、SSO の形で出ることを先に確かめる
+  await page.goto('/login');
+  await expect(page.getByRole('link', { name: 'SSO でログイン' })).toBeVisible();
+  await page.goto('/login?sso=link_code');
+  await expect(page.getByRole('textbox', { name: 'コード' })).toBeVisible();
+  expect(await sweep(page, ['/login?sso=link_code', '/login'])).toEqual([]);
 });
 
 /** 巡回で開くタブ。ページごとに開き直すと JavaScript も読み直すので、並べて走らせるプロセスごとに 1 つを使い続ける */

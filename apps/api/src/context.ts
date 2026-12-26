@@ -90,7 +90,7 @@ export interface AppDeps extends NoteDeps {
   /** Webhook の送り先。知らせを送るのはジョブ処理（apps/worker） */
   webhooks: Pick<WebhookRepository, 'list' | 'create' | 'delete' | 'retry'>;
   siteSettings: SiteSettingsRepository;
-  /** 管理者にする人のメールアドレス（設定 ADMIN_EMAILS） */
+  /** 最初の管理者にする人のメールアドレス（設定 ADMIN_EMAILS） */
   adminEmails: ReadonlySet<string>;
   /** 管理画面で変えるサーバーの設定（ログインの設定など） */
   settingGroups: SettingGroupRepository;

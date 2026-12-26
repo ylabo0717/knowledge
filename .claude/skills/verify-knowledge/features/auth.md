@@ -16,7 +16,7 @@
 - `auth-recent`: ログインから 15 分を過ぎたセッション（`sessions.confirmed_at`）で、API トークンの発行、`/admin/notes/{id}/read`、ユーザーの承認・有効化・役割の変更、ノートの引き継ぎ、全体設定の login・mail・sso・semantic-search・mail-templates の `PATCH` を呼ぶと 403（`RECENT_LOGIN_REQUIRED`）で何も変わらない。ほかの操作はそのまま使える。画面はエラーに `/login?confirm=1` のリンクを添え、ログイン中でもログインの画面が開く。そこで入り直すと元のタブで続けられる。対象の一覧は `apps/api/src/openapi.test.ts`。
 - `auth-purge`: ジョブ処理の `auth.purge-expired` が、期限の切れた `sessions` と `login_codes`、窓の終わった `login_attempts` を消す。
 - `auth-methods`: `GET /auth/methods` は認証なしで `{"code":true,"sso":false}`（使える方式）。
-- `auth-sso`: `VERIFY_SSO=true` のとき、`GET /auth/oidc/start?next=/tags` は 302 で ID プロバイダーへ移し、`__Host-knowledge-sso`（`Max-Age=600`）を渡す。戻りの `GET /auth/oidc/callback` はその Cookie を消し、合えばセッションの Cookie（`Max-Age=604800`）と `/login/done?next=…` への 302、合わなければ `/login?sso=failed|email|disabled|pending&next=…` への 302。SSO を設定していなければ、start は `/login?sso=failed&next=…` への 302。
+- `auth-sso`: `VERIFY_SSO=true` のとき、`GET /auth/oidc/start?next=/tags` は 302 で ID プロバイダーへ移し、`__Host-knowledge-sso`（`Max-Age=600`）を渡す。戻りの `GET /auth/oidc/callback` はその Cookie を消し、合えばセッションの Cookie（`Max-Age=604800`）と `/login/done?next=…` への 302、合わなければ `/login?sso=failed|email|disabled|pending&next=…` への 302。同じアドレスのユーザーがもういて、まだつながっていなければ、確認コードのメールを送り、コードの Cookie と `/login?sso=link_code&next=…` への 302（送りすぎは `link_throttled`、メールの設定がなければ `link_without_mail`）。そのコードを `POST /auth/login` に送るとつながり、`Max-Age=604800` のセッション。同じ人で 15 分以内にログインした Cookie を送れば、コードなしでつながる。SSO を設定していなければ、start は `/login?sso=failed&next=…` への 302。
 
 ## How to get to it (user POV)
 
@@ -53,7 +53,7 @@ Preconditions:
 `VERIFY_SSO=true $V up` で偽物の ID プロバイダーも起動する（コードのログインを止めた画面は `VERIFY_LOGIN_EMAIL_DOMAINS=` も付ける）。画面から操作する。
 
 - **初めての SSO。** `/login?next=/tags` で「SSO でログイン」を押し、ID プロバイダーの画面で `alice` を押す。`/welcome?next=%2Ftags` に着き、「表示名」の欄に氏名の「佐藤 美紀」が入っている（氏名のない `bob` は「bob」。ユーザー名はどちらも `@` の前）。「はじめる」で `/tags`。もう一度（新しいブラウザーで）すると、じかに `/tags`。
-- **同じ人につながる。** 先に `$V login alice` してから SSO でも入ると、`$V sql "select u.handle, i.provider, i.subject from users u join user_identities i on i.user_id = u.id"` が `alice | email | alice@example.com` と `alice | http://127.0.0.1:18090 | alice` の 2 行（ユーザーは 1 人）。
+- **同じ人につながる。** 先に `$V login alice` してから、ログインしていないブラウザーで SSO で入ると、「確認コードを入力してください」の画面になり、Mailpit に「SSO のアカウントとの連携の確認コード」が届く。入力するまで `user_identities` は増えない。入力すると、`$V sql "select u.handle, i.provider, i.subject from users u join user_identities i on i.user_id = u.id"` が `alice | email | alice@example.com` と `alice | http://127.0.0.1:18090 | alice` の 2 行（ユーザーは 1 人）。もう一度 SSO で入ると、コードは求められない。
 - **断る。** `no-email`（アドレスがない）と `unverified`（`email_verified: false`）を押すと `/login?sso=email` に戻り、わけが出る。`sessions` は増えず、`api.log` にアドレスは出ない。
 - **戻り先。** `next=//evil.example/` で始めても、着くのは `/`。
 - **SSO だけ。** コードの欄が出ず、`POST /auth/code` は 422。

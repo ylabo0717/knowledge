@@ -38,7 +38,8 @@ export default defineConfig({
   },
   // 全ページの巡回だけは、1 度用意したデータを使い回す。sweep でないものはすべて flows に入る
   projects: [
-    { name: 'sweep-data', testMatch: 'sweep-data.setup.ts' },
+    { name: 'sweep-data', testMatch: 'sweep-data.setup.ts', teardown: 'sweep-data-cleanup' },
+    { name: 'sweep-data-cleanup', testMatch: 'sweep-data.teardown.ts' },
     { name: 'sweep', grep: new RegExp(SWEEP_TAG), dependencies: ['sweep-data'] },
     { name: 'flows', grepInvert: new RegExp(SWEEP_TAG) },
   ],

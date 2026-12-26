@@ -63,7 +63,9 @@
       "failed": "Couldn't log in with SSO. Try again.",
       "email": "Couldn't log in because your SSO account has no valid email address. Contact an admin.",
       "disabled": "Couldn't log in because your account is disabled. Contact an admin to enable it.",
-      "unconfirmed": "Couldn't confirm it's you with SSO. If trying again doesn't help, contact an admin."
+      "unconfirmed": "Couldn't confirm it's you with SSO. If trying again doesn't help, contact an admin.",
+      "link_throttled": "You've reached the limit for sending verification codes. Wait a while, then try again.",
+      "link_without_mail": "There's already an account with this email address, but we couldn't send a verification code because email isn't set up. Contact an admin."
     }
   },
   "LoginForm": {
@@ -71,6 +73,7 @@
     "email": "Email address",
     "sendCode": "Send code",
     "codeSent": "Enter the {digits}-digit code we sent to <strong>{email}</strong>. It's valid for {minutes} minutes.",
+    "ssoLinkCodeSent": "There's already an account with this email address. To link your SSO account to it, enter the {digits}-digit verification code we emailed you. It's valid for {minutes} minutes.",
     "code": "Code",
     "submit": "Log in",
     "checking": "Checking…",
@@ -79,6 +82,7 @@
     "resendIn": "Resend code (in {cooldown, plural, one {# second} other {# seconds}})",
     "codeResent": "We sent a new code. The previous code no longer works.",
     "changeEmail": "Use a different email",
+    "ssoAgain": "Log in with SSO again to get a new code",
     "failed": "Couldn't log in. Wait a while, then try again.",
     "awaitingApproval": "Waiting for an admin to approve your account. We'll email you when it's approved. Then log in again.",
     "awaitingApprovalWithoutMail": "Waiting for an admin to approve your account. Contact an admin, and log in again once it's approved."
@@ -2198,7 +2202,7 @@
       "change": "Make member",
       "label": "Make member: {displayName}",
       "title": "Make {displayName} (@{handle}) a member?",
-      "description": "They will lose their admin privileges. Anyone listed in ADMIN_EMAILS becomes an admin again the next time they log in. This change is recorded in the audit log.",
+      "description": "They will lose their admin privileges. This change is recorded in the audit log.",
       "confirm": "Change {displayName} (@{handle})'s role to Member"
     }
   },
@@ -2640,6 +2644,10 @@
       "login_code": {
         "name": "Login code",
         "guide": "Sent to people who enter their email address on the login page."
+      },
+      "sso_link_code": {
+        "name": "Verification code to link SSO",
+        "guide": "Sent when someone logs in with SSO for the first time and there's already an account with the same email address. It goes to that address to confirm it's them before linking."
       },
       "login_disabled": {
         "name": "Disabled account notice",

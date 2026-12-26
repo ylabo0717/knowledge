@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `admin-emails`: `ADMIN_EMAILS` にある人はログインのたびに管理者になる。初めてなったときだけ監査ログに操作した人が空（`actor: null`）の記録。
+- `admin-emails`: `ADMIN_EMAILS` にある人は、初めてのログインのときか、有効な管理者が 1 人もいないときに管理者になる（管理画面で外した人は、ログインし直しても一般のまま）。なったときは監査ログに操作した人が空（`actor: null`）の記録。
 - `admin-users`: 一覧は承認待ちが先、次にユーザー名の順で、`email`・役割・`lastLoginAt`。`q`（表示名・ユーザー名・メールアドレスに含む）と `filter`（`pending`・`disabled`・`admin`）で絞れる。`limit` と `cursor` で続き。画面は `/admin` の `search` の欄と `navigation "ユーザーの絞り込み"`。
 - `admin-role`: `PATCH {"role":"admin"|"member"}` で変える。変わったときだけ監査ログに残る。自分は 409 `OWN_ROLE`、いない人は 404 `USER_NOT_FOUND`。
 - `admin-revoke-access`: `POST /admin/users/<id>/revoke-access`。その人のセッション・トークン・ログインのコードとリンク・一時 URL がすべて使えなくなる。アカウントの状態は変わらず、無効→失効→有効の順に行っても前のトークンは 401 のまま。自分にもできる（いまのセッションも 401 になる）。監査ログは毎回 `user.access_revoked`。画面は `/admin` の行（承認待ちの人を除く）の `button "<名前>のログインとトークンを失効"` → 確かめるダイアログ → 行に「ログインとトークンを失効させました」。
