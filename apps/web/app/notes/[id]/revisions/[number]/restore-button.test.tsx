@@ -40,7 +40,7 @@ beforeEach(async () => {
   await act(async () =>
     root.render(
       <WithMessages>
-        <RestoreButton id="n-1" number={3} />
+        <RestoreButton id="n-1" number={3} state="published" />
       </WithMessages>,
     ),
   );
@@ -117,4 +117,21 @@ it('確認時に下書きで変わる項目と公開版への影響が分かる'
     expect(text).toContain(field);
   }
   expect(restore).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['draft', '未公開のまま'],
+  ['closed', '確定済みの内容は変わりません'],
+] as const)('公開中の版がないときは状態に合わせて説明する（%s）', async (state, message) => {
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <RestoreButton id="n-1" number={3} state={state} />
+      </WithMessages>,
+    ),
+  );
+  await press('main');
+  const dialog = document.querySelector('[role=alertdialog]')?.textContent;
+  expect(dialog).toContain(message);
+  expect(dialog).not.toContain('公開中');
 });

@@ -124,7 +124,13 @@ async function RevisionView({
       {draft && (
         <div className="my-3">
           <ClientMessages names={['RestoreRevision']}>
-            <RestoreButton id={id} number={number} />
+            <RestoreButton
+              id={id}
+              number={number}
+              state={
+                publishedRevision === null ? 'draft' : closed === 'yes' ? 'closed' : 'published'
+              }
+            />
           </ClientMessages>
         </div>
       )}

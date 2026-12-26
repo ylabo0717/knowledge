@@ -66,11 +66,7 @@ import { listedAs } from '../../lib/own-notes';
 import { renameHere } from '../../lib/pending-move';
 import { readAfterSentSaves } from '../../lib/pending-saves';
 import { publishPlan } from '../../lib/publish-confirm';
-import {
-  hasTrashAudience,
-  publicationAudience,
-  publicationStatus,
-} from '../../lib/restricted-audience';
+import { publicationAudience, publicationStatus } from '../../lib/restricted-audience';
 import { createdEvent, refusedEvent, updatedEvent } from '../../lib/save-events';
 import { wasTrashed } from '../../lib/trashed-notes';
 import { useBodyWords } from '../../lib/use-body-words';
@@ -798,7 +794,9 @@ function Editor({
         <div className="flex justify-end">
           <TrashButton
             id={created.id}
-            shared={hasTrashAudience(created.publishedRevision, created.coEditors)}
+            visibility={created.visibility}
+            publishedRevision={created.publishedRevision}
+            people={created}
             onMovingChange={setTrashing}
           />
         </div>

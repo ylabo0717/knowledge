@@ -1191,7 +1191,7 @@
     "restore": "Restore this version",
     "title": "Restore version {number}?",
     "guide": "This replaces the draft’s title, body, tags, emoji and AI generated setting with those from this version. Your current draft stays in the version history.",
-    "visibility": "The published version stays the same until you publish again.",
+    "visibility": "{state, select, draft {This note stays unpublished.} closed {The saved version stays the same until you save a new version.} other {The published version stays the same until you publish again.}}",
     "cancel": "Cancel"
   },
   "UnavailableFiles": {

@@ -27,7 +27,7 @@ import { dataTitle, noteTitle } from '../../../lib/page-title';
 import { publicNoteHtml } from '../../../lib/public-note-html';
 import { publishedNote } from '../../../lib/published-note';
 import { READING_COOKIE } from '../../../lib/reading-settings';
-import { hasTrashAudience, publicationAudience } from '../../../lib/restricted-audience';
+import { publicationAudience } from '../../../lib/restricted-audience';
 import { addConnectionButtons, connectionsInTime } from '../../../lib/section-connections';
 import { parseSectionLink, sectionLinkPath } from '../../../lib/section-link';
 import { tocItems } from '../../../lib/toc';
@@ -650,7 +650,9 @@ function OwnerActions({
         <RereadIfTrashed id={id} />
         <TrashButton
           id={id}
-          shared={people === null || hasTrashAudience(publishedRevision, people.coEditors)}
+          visibility={visibility}
+          publishedRevision={publishedRevision}
+          people={people && { readers: people.readers, coEditors: people.coEditors }}
         />
       </div>
     </div>

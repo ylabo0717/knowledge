@@ -6,10 +6,12 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { TrashIcon } from '../../../components/ui/icons';
-import { browserApi } from '../../../lib/api';
+import { browserApi, type NoteDraft } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
+import type { ChosenPeople } from '../../../lib/audience';
 import { type PendingMove, startMove } from '../../../lib/pending-move';
 import { settlePendingSaves } from '../../../lib/pending-saves';
+import { publicationAudience } from '../../../lib/restricted-audience';
 import { rememberTrashed } from '../../../lib/trashed-notes';
 import { Failure } from '../../failure-message';
 
@@ -25,15 +27,21 @@ import { Failure } from '../../failure-message';
  */
 export function TrashButton({
   id,
-  shared,
+  visibility,
+  publishedRevision,
+  people,
   onMovingChange,
-}: {
-  id: string;
-  shared: boolean;
+}: Pick<NoteDraft, 'id' | 'visibility' | 'publishedRevision'> & {
+  people: ChosenPeople | null;
   onMovingChange?: (moving: boolean) => void;
 }) {
   const t = useTranslations('TrashButton');
   const impact = useId();
+  // 公開前でも共同編集者は下書きを読める。共有先を取得できなかったときは案内を残す。
+  const shared =
+    people === null ||
+    people.coEditors.some((person) => !person.disabled) ||
+    (publishedRevision !== null && publicationAudience({ ...people, visibility }).closed === 'no');
   const errorMessage = useApiErrorMessage();
   const router = useRouter();
   const [pending, setPendingState] = useState(false);

@@ -19,7 +19,7 @@ import { TrashIcon, UndoIcon, XIcon } from '../../components/ui/icons';
 import { browserApi, type TrashedNote } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
 import { draftHeading } from '../../lib/draft-display';
-import { hasTrashAudience, publicationAudience } from '../../lib/restricted-audience';
+import { publicationAudience } from '../../lib/restricted-audience';
 import { rememberLeftTrash } from '../../lib/trashed-notes';
 import { useNoteWords } from '../../lib/use-note-words';
 import { EmptyState } from '../empty-state';
@@ -29,10 +29,14 @@ import { actions, badge, card, noteList, noteMeta, notice, textLink } from '../s
 /** 行の操作。済むと、その行は一覧から外れる。行のボタンの data-operation に付け、次の行の同じボタンを探すのに使う */
 type Operation = 'restore' | 'purge';
 
+// 非公開でも確定済みの版は管理者が読める。確認を省くのは自分だけの下書きに限る。
+const needsRestoreConfirmation = (note: TrashedNote) =>
+  note.publishedRevision !== null || note.coEditors.some((person) => !person.disabled);
+
 /**
  * ゴミ箱のノートの一覧。「戻す」か「完全に削除」が済んだノートは一覧から外し、済んだことを一覧の上に出す（戻したノートは読む画面へのリンクを付ける）。
  * 押したボタンは行ごと消えるので、フォーカスを次のノートの同じボタンへ（最後の行なら前の行へ、なくなれば済んだことの知らせへ）移す。
- * 同じボタンにするのは、続けて Enter を押したときに、確かめずに戻す「戻す」を、消すつもりのノートで押させないため。
+ * 同じボタンにするのは、続けて Enter を押したときに、消すつもりの下書きを誤って戻さないため。
  * 済んだら画面を読み直し、「戻る」で前の一覧に来たときに、戻したノートを出す。済んだことの知らせとフォーカスは、読み直しても残る
  */
 export function TrashList({ notes }: { notes: TrashedNote[] }) {
@@ -56,10 +60,11 @@ export function TrashList({ notes }: { notes: TrashedNote[] }) {
         el.querySelector<HTMLElement>(`[data-operation="${operation}"]:not([data-disabled])`),
       )
       .find((el) => el !== null);
+    // 確認中は送信が終わるまでダイアログにフォーカスが残る。直接戻すときだけ、待つ間に移った先を優先する。
     const focusMovedDuringRestore =
       operation === 'restore' &&
       (restoring.current !== note.id ||
-        (!hasTrashAudience(note.publishedRevision, note.coEditors) &&
+        (!needsRestoreConfirmation(note) &&
           (document.activeElement?.matches('button:not([data-disabled]), a, input') ?? false)));
     flushSync(() => setDone((before) => [{ note, operation }, ...before]));
     router.refresh();
@@ -130,12 +135,14 @@ function TrashItem({
 
   const { audience, people } = publicationAudience(note);
   const editors = note.coEditors.filter((person) => !person.disabled);
-  const confirm = hasTrashAudience(note.publishedRevision, note.coEditors);
+  const confirm = needsRestoreConfirmation(note);
   const label = {
     'aria-label': t('restoreNote', { title }),
     'data-operation': 'restore',
     disabled: pending,
   };
+  // ブラウザーの確認文は 200 文字で切られるので、長い題より先に操作の影響を伝える。
+  const agentConfirmation = t('agent', { title });
   const action = (
     <>
       <UndoIcon />
@@ -240,7 +247,7 @@ function TrashItem({
                 <AlertDialogClose
                   value="confirm"
                   action={restore}
-                  data-agent-confirm={t('agent', { title })}
+                  data-agent-confirm={agentConfirmation}
                 >
                   {action}
                 </AlertDialogClose>
@@ -248,11 +255,7 @@ function TrashItem({
             </AlertDialogContent>
           </AlertDialog>
         ) : (
-          <Button
-            {...label}
-            onClick={() => void restore()}
-            data-agent-confirm={t('agent', { title })}
-          >
+          <Button {...label} onClick={() => void restore()} data-agent-confirm={agentConfirmation}>
             {action}
           </Button>
         )}
