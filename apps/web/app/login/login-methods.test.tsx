@@ -39,7 +39,7 @@ vi.mock('next-intl/server', () => ({
 
 /** ログインの画面を開いたときの、SSO のリンク・アドレスの欄・知らせ */
 async function open(
-  params: { next?: string; sso?: string },
+  params: { next?: string; sso?: string; confirm?: string },
   enabled: Partial<typeof methods> = {},
 ) {
   Object.assign(methods, { code: true, sso: true, mail: true }, enabled);
@@ -74,6 +74,16 @@ describe('ログインの方式', () => {
     );
   });
 
+  it('本人確認なら、ログイン中でも、わけを添えてログインの方式を出す。SSO には確かめ直すよう頼む', async () => {
+    me.current = { profileConfirmed: true };
+    const ssoHref = '/api/v1/auth/oidc/start?next=%2F&confirm=1';
+    expect(await open({ confirm: '1' })).toMatchObject({ ssoHref, hasEmail: true });
+    expect(document.body.textContent).toContain(ja.Login.confirm);
+    expect(await open({ confirm: '1' }, { sso: false })).toMatchObject({ hasEmail: true });
+    expect(document.body.textContent).toContain(ja.Login.confirm);
+    me.current = null;
+  });
+
   it('SSO は、この端末で選んだ言語を持って始める。知らない言語は持たない', async () => {
     chosen.current = 'en';
     expect((await open({})).ssoHref).toBe('/api/v1/auth/oidc/start?next=%2F&locale=en');
@@ -94,6 +104,23 @@ describe('ログインの方式', () => {
       status: expect.stringContaining('管理者に連絡し'),
     });
     expect(await open({ sso: '知らない値' })).toMatchObject({ alert: null, status: null });
+  });
+
+  it('同じアドレスのアカウントにつなぐ前は、確認コードの欄と、SSO でログインし直すリンクだけを出す', async () => {
+    expect(await open({ sso: 'link_code', next: '/tags' })).toEqual({
+      ssoHref: '/api/v1/auth/oidc/start?next=%2Ftags',
+      hasEmail: false,
+      alert: null,
+      status: null,
+    });
+    expect(document.body.textContent).toContain('メールで届いた 6 桁の確認コード');
+    // 前の人がログインしたままのブラウザーでも、戻り先へ移さずに入力させる
+    me.current = { profileConfirmed: true };
+    await open({ sso: 'link_code' });
+    expect(document.body.textContent).toContain('メールで届いた 6 桁の確認コード');
+    me.current = null;
+    expect((await open({ sso: 'link_throttled' })).alert).toContain('しばらく待ってから');
+    expect((await open({ sso: 'link_without_mail' })).alert).toContain('管理者に');
   });
 
   it('もうログインしている人は、戻り先へ移す。表示名がまだなら初回の画面へ、ほかのサイトへは移さない', async () => {

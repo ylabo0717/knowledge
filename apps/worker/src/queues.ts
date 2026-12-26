@@ -12,6 +12,7 @@ export const QUEUES = {
   deleteUnusedAttachments: 'attachments.delete-unused',
   rollupViews: 'insights.rollup',
   rollupUsage: 'usage.rollup',
+  purgeUsage: 'usage.purge',
   cleanUpStorage: 'storage.cleanup',
   purgeEvents: 'outbox.purge',
   sendNotifications: 'notifications.send',
@@ -56,6 +57,9 @@ const RULES: Record<QueueName, QueueRule> = {
   [QUEUES.rollupViews]: { cron: '*/10 * * * *' },
   // 使った人の日ごとの記録を作り直す。管理者の画面の数は、使ってから最長で 10 分遅れる
   [QUEUES.rollupUsage]: { cron: '*/10 * * * *' },
+  // 残さないと決めた利用の記録（保存期間を過ぎたものと、残さない検索した言葉）を消す。
+  // 設定を変えてから消えるまでは、最長で 1 時間
+  [QUEUES.purgeUsage]: { cron: '0 * * * *' },
   // 登録できなかった添付・アイコンの実体と、替えた・外したアイコンの画像を消す
   [QUEUES.cleanUpStorage]: { cron: '*/10 * * * *' },
   // 配り終えて 30 日たったイベントと、送り終えて 30 日たった新しいノートの知らせを消す

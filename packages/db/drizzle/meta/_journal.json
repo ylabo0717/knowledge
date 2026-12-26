@@ -785,6 +785,55 @@
       "when": 1798278842310,
       "tag": "0111_pgboss_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1798279675243,
+      "tag": "0112_search_outdated",
+      "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1798279747825,
+      "tag": "0113_note_successor",
+      "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1798293504178,
+      "tag": "0114_revoke_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1798294266066,
+      "tag": "0115_session_confirmed_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1798297249001,
+      "tag": "0116_audit_security_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1798299299977,
+      "tag": "0117_usage_records_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1798301681560,
+      "tag": "0118_sso_link_code",
+      "breakpoints": true
     }
   ]
 }

@@ -29,12 +29,15 @@ export function ConfirmChange({
   text: Record<
     'change' | 'label' | 'title' | 'description' | 'confirm' | 'cancel' | 'failed',
     string
-  >;
+  > & {
+    /** 済んでも行の見た目が変わらない変更で、済んだことを知らせる文 */
+    done?: string;
+  };
   change: () => Promise<unknown>;
   user: AdminUser;
   headingId: string;
 }) {
-  const { error, run } = useUserChange(user, headingId);
+  const { error, done, run } = useUserChange(user, headingId);
 
   return (
     <>
@@ -64,6 +67,11 @@ export function ConfirmChange({
         </AlertDialogContent>
       </AlertDialog>
       {error && <RowFailure>{error}</RowFailure>}
+      {done && text.done && (
+        <p role="status" className="m-0 max-w-72 whitespace-normal">
+          {text.done}
+        </p>
+      )}
     </>
   );
 }

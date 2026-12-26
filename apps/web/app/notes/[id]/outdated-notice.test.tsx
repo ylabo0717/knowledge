@@ -1,0 +1,163 @@
+// @vitest-environment jsdom
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { WithMessages } from '../../../i18n/testing';
+
+const router = vi.hoisted(() => ({ bfcacheId: 'first', refresh: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
+const api = vi.hoisted(() => ({ changeStatus: vi.fn(), search: vi.fn() }));
+vi.mock('../../../lib/api', () => ({
+  browserApi: { notes: { changeStatus: api.changeStatus }, search: api.search },
+}));
+
+import { OutdatedNotice } from './outdated-notice';
+
+const newer = { id: 'n-2', title: '新しい手順', status: 'normal' } as const;
+const author = { id: 'u-1', handle: 'sato', displayName: '佐藤', disabled: false };
+const found = (id: string, title: string) => ({ id, title, status: 'normal', emoji: null, author });
+
+let root: Root;
+const show = (props: Partial<Parameters<typeof OutdatedNotice>[0]>) =>
+  act(async () =>
+    root.render(
+      <WithMessages>
+        <OutdatedNotice id="n-1" successor={null} manages={false} {...props} />
+      </WithMessages>,
+    ),
+  );
+const link = () => document.querySelector('a');
+const input = () => document.querySelector('input');
+const removeButton = () => document.querySelector('button[data-agent-confirm]');
+const told = () => document.querySelector('p[role=status]')?.textContent;
+
+/** 欄に q を打ち、出た候補を返す */
+const search = async (q: string) => {
+  await act(async () => {
+    const box = input();
+    box?.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(box, q);
+    box?.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => vi.advanceTimersByTime(1000));
+  return [...document.querySelectorAll<HTMLElement>('[role=option]')];
+};
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.useFakeTimers();
+  api.changeStatus.mockReset();
+  api.search.mockReset();
+  router.refresh.mockReset();
+  root = createRoot(document.body);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+it('読める新しいノートがあれば、題のリンクを出す。それも古ければ「古い情報」の印を添える', async () => {
+  await show({ successor: newer });
+  expect(link()?.getAttribute('href')).toBe('/notes/n-2');
+  expect(link()?.textContent).toBe('新しい手順');
+  expect(document.body.textContent).not.toContain('古い情報');
+  await show({ successor: { ...newer, title: '', status: 'outdated' } });
+  expect(link()?.textContent).toBe('無題');
+  expect(document.body.textContent).toContain('古い情報');
+});
+
+it('新しいノートを選んでいないか、読めなければ、リンクも、あることも出さない。ほかの人には選ぶ欄を出さない', async () => {
+  await show({});
+  expect(document.body.textContent).toBe(
+    '書いた人が、このノートの情報は古いとしています。新しい情報を確認してください。',
+  );
+  expect(input()).toBeNull();
+});
+
+it('持ち主が候補から選ぶとすぐ保存し、画面を読み直す。このノート自身と、いま選んであるノートは候補に出さない', async () => {
+  api.search.mockResolvedValue({
+    results: [found('n-1', 'このノート'), found('n-2', '新しい手順'), found('n-3', '別の手順')],
+    nextCursor: null,
+  });
+  await show({ manages: true, successor: newer });
+  const options = await search('手順');
+  expect(options.map((option) => option.textContent)).toEqual([
+    expect.stringContaining('別の手順'),
+  ]);
+  api.changeStatus.mockResolvedValue({
+    status: 'outdated',
+    successor: { ...newer, id: 'n-3', title: '別の手順' },
+  });
+  await act(async () => options[0]?.click());
+  expect(api.changeStatus.mock.calls).toEqual([[{ id: 'n-1', successorId: 'n-3' }]]);
+  expect(told()).toBe('「別の手順」へのリンクを表示しました');
+  expect(router.refresh).toHaveBeenCalledTimes(1);
+});
+
+it('リンクを削除すると、フォーカスを選ぶ欄へ移す。送れなければ、できなかったことを知らせる', async () => {
+  await show({ manages: true, successor: newer });
+  api.changeStatus.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  await act(async () => (removeButton() as HTMLElement | null)?.click());
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('変更できませんでした');
+  // 応答だけが届かず、変わっていることがある
+  expect(router.refresh).toHaveBeenCalledTimes(1);
+  api.changeStatus.mockResolvedValue({ status: 'outdated', successor: null });
+  await act(async () => (removeButton() as HTMLElement | null)?.click());
+  expect(api.changeStatus).toHaveBeenLastCalledWith({ id: 'n-1', successorId: null });
+  expect(told()).toBe('リンクを削除しました');
+  expect(document.activeElement).toBe(input());
+  await show({ manages: true });
+  expect(removeButton()).toBeNull();
+});
+
+it('保存を待つ間に選び直すと、続けて送り、最後に選んだものの結果だけを知らせる', async () => {
+  api.search.mockResolvedValue({
+    results: [found('n-2', '間違えた手順'), found('n-3', '別の手順')],
+    nextCursor: null,
+  });
+  const answers: ((saved: unknown) => void)[] = [];
+  api.changeStatus.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+  await show({ manages: true });
+  const [wrong] = await search('手順');
+  await act(async () => wrong?.click());
+  const right = (await search('別の手順')).at(-1);
+  await act(async () => right?.click());
+  expect(api.changeStatus.mock.calls).toEqual([[{ id: 'n-1', successorId: 'n-2' }]]);
+  await act(async () => answers[0]?.({ status: 'outdated', successor: newer }));
+  expect(told()).toBe('');
+  expect(api.changeStatus).toHaveBeenLastCalledWith({ id: 'n-1', successorId: 'n-3' });
+  const chosen = { ...newer, id: 'n-3', title: '別の手順' };
+  await act(async () => answers[1]?.({ status: 'outdated', successor: chosen }));
+  expect(told()).toBe('「別の手順」へのリンクを表示しました');
+});
+
+it('選び直したものだけ送れなければ、できなかったことを知らせ、先に保存されたものに画面を合わせる', async () => {
+  api.search.mockResolvedValue({
+    results: [found('n-2', '間違えた手順'), found('n-3', '別の手順')],
+    nextCursor: null,
+  });
+  const answers: { resolve: (saved: unknown) => void; reject: (e: unknown) => void }[] = [];
+  api.changeStatus.mockImplementation(
+    () => new Promise((resolve, reject) => answers.push({ resolve, reject })),
+  );
+  await show({ manages: true });
+  const [wrong] = await search('手順');
+  await act(async () => wrong?.click());
+  const right = (await search('別の手順')).at(-1);
+  await act(async () => right?.click());
+  await act(async () => answers[0]?.resolve({ status: 'outdated', successor: newer }));
+  expect(router.refresh).not.toHaveBeenCalled();
+  await act(async () => answers[1]?.reject(new TypeError('Failed to fetch')));
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('変更できませんでした');
+  expect(router.refresh).toHaveBeenCalledTimes(1);
+});
+
+it('ほかの画面で印を外していたら、変えたとは知らせずに画面を読み直す', async () => {
+  await show({ manages: true, successor: newer });
+  api.changeStatus.mockResolvedValue({ status: 'normal', successor: null });
+  await act(async () => (removeButton() as HTMLElement | null)?.click());
+  expect(told()).toBe('');
+  expect(router.refresh).toHaveBeenCalledTimes(1);
+});

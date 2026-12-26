@@ -1408,6 +1408,13 @@ describe('公開する', () => {
     expect(state.secretsFound).toBeNull();
   });
 
+  it('「情報が古い」の知らせをやめて公開するときだけ、その印を付けて送る', () => {
+    const [request] = run(existing(), publish).saves;
+    expect(request).not.toHaveProperty('clearOutdated');
+    const clearing = (state: AutosaveState) => ({ ...publish(state), clearOutdated: true });
+    expect(run(existing(), clearing).saves).toEqual([{ ...request, clearOutdated: true }]);
+  });
+
   it('止められたあとに書き換えたら、見つけた箇所を下ろす（もう一度「公開する」で調べ直す）', () => {
     const stopped = run(existing(), publish, secretsFound);
     const { state } = run(stopped.state, edited('題', '消した'));
@@ -1451,7 +1458,7 @@ describe('保存はできて、公開の結果だけが分からない', () => {
   /** 公開中の版を読んだ結果。既定は、送った公開が届いていた（押したときの内容を版 1 として公開中） */
   const checked = (over: Partial<Publication> = {}): AutosaveEvent => ({
     type: 'publicationChecked',
-    published: { visibility: 'public', revision: 1, content: pressed, ...over },
+    published: { visibility: 'public', revision: 1, outdated: false, content: pressed, ...over },
   });
   /** 公開中の版がない（まだ公開していない） */
   const notYetPublished: AutosaveEvent = { type: 'publicationChecked', published: null };
@@ -1467,6 +1474,7 @@ describe('保存はできて、公開の結果だけが分からない', () => {
     expect(statusLabel(state)).toBe('saved');
     expect(state.publishTrouble).toEqual({
       kind: 'unknown',
+      clearOutdated: false,
       checking: true,
       sent: pressed,
       audience: unpublished,
@@ -1551,6 +1559,7 @@ describe('保存はできて、公開の結果だけが分からない', () => {
     const failedCheck = run(lostPublish().state, unreadable);
     expect(failedCheck.state.publishTrouble).toEqual({
       kind: 'unknown',
+      clearOutdated: false,
       checking: false,
       sent: pressed,
       audience: unpublished,
@@ -1564,6 +1573,7 @@ describe('保存はできて、公開の結果だけが分からない', () => {
     expect(saves).toEqual([{ kind: 'check', id: 'n1' }]);
     expect(state.publishTrouble).toEqual({
       kind: 'unknown',
+      clearOutdated: false,
       checking: true,
       sent: pressed,
       audience: unpublished,
@@ -1657,6 +1667,7 @@ describe('保存はできて、公開の結果だけが分からない', () => {
     ]);
     expect(state.publishTrouble).toEqual({
       kind: 'unknown',
+      clearOutdated: false,
       checking: false,
       sent: pressed,
       audience: unpublished,
@@ -1669,6 +1680,7 @@ describe('保存はできて、公開の結果だけが分からない', () => {
     expect(state.publishTrouble).toBeNull();
     expect(state.status).toEqual({
       kind: 'publishing',
+      clearOutdated: false,
       flush: false,
       target: unpublished,
       audience: unpublished,
@@ -2058,7 +2070,7 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
     const content = opened.saved;
     const { state } = run(lostIt, {
       type: 'publicationChecked',
-      published: { visibility: 'private', revision: 1, content },
+      published: { visibility: 'private', revision: 1, outdated: false, content },
     });
     expect(state.target).toEqual({ ...toPrivate, publishedRevision: 1, coEditors: [] });
     expect(state.note).toMatchObject({ visibility: 'private', coEditors: [] });
@@ -2066,10 +2078,24 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
     // 前の公開範囲で公開されていれば、ほかの画面の公開なので、確かめ直させる
     const other = run(lostIt, {
       type: 'publicationChecked',
-      published: { visibility: 'public', revision: 1, content },
+      published: { visibility: 'public', revision: 1, outdated: false, content },
     }).state;
     expect(other.publishTrouble).toEqual({ kind: 'notPublished' });
     expect(other.targetChanged).toMatchObject({ visibility: 'public', publishedRevision: 1 });
+  });
+
+  it('知らせをやめた公開の結果が分からず、同じ内容が知らせを残して公開されていれば、公開できたとはしない', () => {
+    const clearing = (state: AutosaveState) => ({ ...publish(state), clearOutdated: true });
+    const lostIt = run(existing(), clearing, lost).state;
+    const seen = (outdated: boolean): AutosaveEvent => ({
+      type: 'publicationChecked',
+      published: { visibility: 'public', revision: 1, outdated, content: existing().saved },
+    });
+    expect(run(lostIt, seen(true)).state.publishTrouble).toEqual({ kind: 'notPublished' });
+    expect(run(lostIt, seen(false)).state.lastPublish).toMatchObject({ kind: 'published' });
+    // 残すとしていたなら、知らせがあっても公開できている
+    const keeping = run(existing(), publish, lost).state;
+    expect(run(keeping, seen(true)).state.lastPublish).toMatchObject({ kind: 'published' });
   });
 
   it('ほかの画面で共同編集者だけが変わっていても、確かめた公開先とは違うとみなす', () => {
@@ -2614,6 +2640,7 @@ describe('この画面での公開の結果（lastPublish）', () => {
       published: {
         visibility: 'public',
         revision: 1,
+        outdated: false,
         content: { title: '題', tags: [], emoji: null, aiGenerated: false, markdown: '本文' },
       },
     });
@@ -2626,6 +2653,7 @@ describe('この画面での公開の結果（lastPublish）', () => {
       published: {
         visibility: 'public',
         revision: 3,
+        outdated: false,
         content: { title: '題', tags: [], emoji: null, aiGenerated: false, markdown: '本文' },
       },
     });

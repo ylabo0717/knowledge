@@ -48,7 +48,12 @@ import { storableUrl } from './storable-text.js';
 import { tagsRouter } from './tags.js';
 import { limitTokenRequests } from './token-rate-limit.js';
 import { tokensRouter } from './tokens.js';
-import { recordStumbles, usageRouter, usageStatsRouter } from './usage.js';
+import {
+  recordStumbles,
+  usageRecordSettingsRouter,
+  usageRouter,
+  usageStatsRouter,
+} from './usage.js';
 import { pickNotesRouter, usersRouter } from './users.js';
 
 /**
@@ -131,6 +136,7 @@ function createRouter(deps: AppDeps) {
     notifications: notificationsRouter(deps),
     announcement: announcementRouter(deps),
     recordUsage: usageRouter(deps),
+    usageRecordSettings: usageRecordSettingsRouter(deps),
     usage: usageStatsRouter(deps),
     auth: authRouter(deps),
     users: { ...usersRouter(deps), ...userFollowRouter(deps) },

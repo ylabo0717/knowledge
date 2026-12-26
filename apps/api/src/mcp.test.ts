@@ -158,17 +158,19 @@ function setup() {
       clock,
     });
 
+  /** いるユーザーのトークンを作り、秘密の値を返す */
+  const insertToken = (userId: string, scopes: TokenScope[]) => {
+    const secret = `secret-${crypto.randomUUID()}`;
+    tokens.insert({ secret, userId, scopes, expiresAt: null, revokedAt: null });
+    return secret;
+  };
+
   /** ユーザーを作り、そのユーザーのトークンの秘密の値を返す */
   const token = (
     handle: string,
     scopes: TokenScope[] = ['notes:write'],
     role: UserRole = 'member',
-  ) => {
-    const userId = users.insert({ handle, displayName: `${handle} さん`, role });
-    const secret = `secret-${crypto.randomUUID()}`;
-    tokens.insert({ secret, userId, scopes, expiresAt: null, revokedAt: null });
-    return secret;
-  };
+  ) => insertToken(users.insert({ handle, displayName: `${handle} さん`, role }), scopes);
 
   /** そのトークンで /mcp につないだクライアント */
   const connect = async (secret: string) => {
@@ -189,6 +191,7 @@ function setup() {
     sessions,
     users,
     token,
+    insertToken,
     connect,
     deliver,
     setAt,
@@ -518,7 +521,7 @@ describe('MCP（/mcp）', () => {
     }
   });
 
-  it('持ち主が「この情報は古い」としたノートは get_note と list_notes の status で分かり、うのみにしないよう案内する', async () => {
+  it('持ち主が「この情報は古い」としたノートは get_note と list_notes の status で分かり、うのみにしないよう案内する。新しいノートを選んであれば successor で読める', async () => {
     const s = setup();
     const secret = s.token('alice');
     const ai = await s.connect(secret);
@@ -534,14 +537,30 @@ describe('MCP（/mcp）', () => {
       visibility: created.visibility,
       publishedRevision: created.publishedRevision,
     });
+    const newer = await call<Draft>(ai, 'create_note', {
+      title: '新しい手順書',
+      markdown: '手順',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    await call(ai, 'publish_note', {
+      id: newer.id,
+      version: newer.version,
+      visibility: newer.visibility,
+      publishedRevision: newer.publishedRevision,
+    });
     const marked = await s.app.request(`/api/v1/notes/${created.id}/status`, {
       method: 'PUT',
       headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ status: 'outdated' }),
+      body: JSON.stringify({ status: 'outdated', successorId: newer.id }),
     });
     expect(marked.status).toBe(200);
-    expect(await call(bob, 'get_note', { id: created.id })).toMatchObject({ status: 'outdated' });
-    expect(await call(bob, 'list_notes', {})).toMatchObject({ notes: [{ status: 'outdated' }] });
+    expect(await call(bob, 'get_note', { id: created.id })).toMatchObject({
+      status: 'outdated',
+      successor: { id: newer.id, title: '新しい手順書' },
+    });
+    expect(await call(bob, 'list_notes', {})).toMatchObject({
+      notes: [{ status: 'normal' }, { status: 'outdated' }],
+    });
     expect(bob.getInstructions()).toContain('status が outdated');
   });
 
@@ -804,7 +823,7 @@ describe('MCP（/mcp）', () => {
     expect(refused.code).toBe('CONFLICT');
   });
 
-  it('publish_note は、公開範囲を変える audience を受け付けず、公開しない。説明でも使わせない', async () => {
+  it('publish_note は、公開範囲を変える audience と「この情報は古い」の印を外す clearOutdated を受け付けず、公開しない。説明でも使わせない', async () => {
     const s = setup();
     const ai = await s.connect(s.token('alice'));
     const { id, version } = await call<Draft>(ai, 'create_note', {
@@ -813,21 +832,18 @@ describe('MCP（/mcp）', () => {
       idempotencyKey: crypto.randomUUID(),
     });
     // 知らない項目を捨てて公開すると、非公開にするつもりのノートが全員に見える
-    const result = await ai.callTool({
-      name: 'publish_note',
-      arguments: {
-        id,
-        version,
-        visibility: 'public',
-        publishedRevision: null,
-        audience: { visibility: 'private' },
-      },
-    });
-    expect(result.isError).toBe(true);
-    expect(await call<Draft>(ai, 'get_draft', { id })).toMatchObject({ publishedRevision: null });
+    for (const refused of [{ audience: { visibility: 'private' } }, { clearOutdated: true }]) {
+      const result = await ai.callTool({
+        name: 'publish_note',
+        arguments: { id, version, visibility: 'public', publishedRevision: null, ...refused },
+      });
+      expect(result.isError).toBe(true);
+      expect(await call<Draft>(ai, 'get_draft', { id })).toMatchObject({ publishedRevision: null });
+    }
     const { tools } = await ai.listTools();
     const description = tools.find(({ name }) => name === 'publish_note')?.description;
-    expect(description).not.toMatch(/audience|coEditors/);
+    expect(description).not.toMatch(/audience|clearOutdated/);
+    expect(description).toContain('coEditors');
   });
 
   it('publish_note は、確かめたあとに公開範囲だけが変わっていれば PUBLISH_TARGET_CHANGED を返して公開しない', async () => {
@@ -1310,6 +1326,84 @@ describe('MCP（/mcp）', () => {
       (await callError(client, 'create_note', { title: 't', idempotencyKey: crypto.randomUUID() }))
         .code,
     ).toBe('FORBIDDEN');
+  });
+
+  it('下書きまでのトークンは、MCP で下書きを作って直せるが、MCP でも REST でも公開と公開範囲の変更はできない', async () => {
+    const s = setup();
+    const secret = s.token('alice', ['notes:draft']);
+    const ai = await s.connect(secret);
+    const bob = await s.connect(s.token('bob', ['notes:read']));
+    const created = await call<Draft>(ai, 'create_note', {
+      title: '手順',
+      markdown: '一',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const draft = await call<Draft>(ai, 'update_note', {
+      id: created.id,
+      version: created.version,
+      markdown: '二',
+    });
+    expect((await call<{ url: string }>(ai, 'create_attachment_upload_url', {})).url).toBeTruthy();
+
+    const seen = { visibility: draft.visibility, publishedRevision: draft.publishedRevision };
+    const refused = await callError(ai, 'publish_note', {
+      id: draft.id,
+      version: draft.version,
+      ...seen,
+    });
+    expect(refused.code).toBe('FORBIDDEN');
+    const send = (method: string, path: string, body: unknown = {}) =>
+      s.app.request(`/api/v1/notes/${draft.id}${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${secret}`,
+          'if-match': String(draft.version),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+    const statuses = await Promise.all([
+      send('POST', '/publish', seen),
+      send('PUT', '/visibility', { ...seen, visibility: 'public' }),
+      send('PUT', '/readers/bob', { publishedRevision: null }),
+      send('PUT', '/co-editors/bob', { publishedRevision: null }),
+      send('DELETE', ''),
+    ]);
+    expect(statuses.map(({ status }) => status)).toEqual([403, 403, 403, 403, 403]);
+    expect((await callError(bob, 'get_note', { id: draft.id })).code).toBe('NOT_FOUND');
+    expect(await call(ai, 'get_draft', { id: draft.id })).toMatchObject({
+      markdown: '二',
+      version: draft.version,
+      publishedRevision: null,
+    });
+  });
+
+  it('下書きまでのトークンで公開中のノートを直しても、読む人には公開中の版が見えたまま', async () => {
+    const s = setup();
+    const alice = s.users.insert({ handle: 'alice', displayName: 'alice さん' });
+    const writer = await s.connect(s.insertToken(alice, ['notes:write']));
+    const drafter = await s.connect(s.insertToken(alice, ['notes:draft']));
+    expect(writer.getInstructions()).not.toContain('権限は下書きまで');
+    expect(drafter.getInstructions()).toContain('権限は下書きまで');
+    const bob = await s.connect(s.token('bob', ['notes:read']));
+    const published = await publishSeen(
+      writer,
+      await call<Draft>(writer, 'create_note', {
+        title: '手順',
+        markdown: '一',
+        idempotencyKey: crypto.randomUUID(),
+      }),
+    );
+    await call(drafter, 'update_note', {
+      id: published.id,
+      version: published.version,
+      title: '書き換えた題',
+      markdown: '二',
+    });
+    expect(await call(bob, 'get_note', { id: published.id })).toMatchObject({
+      title: '手順',
+      markdown: '一',
+    });
   });
 
   it('トークンがないか使えなければ、つなぐ時点で 401 を返す', async () => {

@@ -1,6 +1,7 @@
 {
   "ApiErrors": {
     "UNAUTHORIZED": "Your session has expired. Log in again in another tab, then try again.",
+    "RECENT_LOGIN_REQUIRED": "For security, confirm it's you before you do this. Log in again in another tab, then try again.",
     "LOGIN_FAILED": "The code is incorrect or expired. Resend the code.",
     "APPROVAL_PENDING": "Waiting for an admin to approve your account. We'll email you when it's approved.",
     "EMAIL_DOMAIN_NOT_ALLOWED": "Enter an email address from an allowed domain",
@@ -22,6 +23,7 @@
     "BOOK_NOT_FOUND": "The book doesn't exist, or you don't have permission to view it",
     "MANUAL_PAGE_NOT_FOUND": "The help page doesn't exist",
     "BOOK_NOTES_UNAVAILABLE": "Some notes can't be added to the book. You can add only notes that have been published and that you can read.",
+    "SUCCESSOR_UNAVAILABLE": "You can't choose this note. You can choose only other notes that have been published and that you can read.",
     "COMMENT_NOT_FOUND": "The comment doesn't exist, was deleted, or you don't have permission to view it",
     "INVALID_QUOTE": "This text can't be quoted. You can only quote from a published version of this note, and not in a reply.",
     "COMMENTS_CLOSED": "Comments are turned off for this note.",
@@ -54,12 +56,16 @@
   },
   "Login": {
     "title": "Log in",
+    "confirm": "For security, log in again to confirm it's you. Then go back to the original tab and try again.",
     "usageNotice": "We record how the service is used so we can improve it. <a>About usage records</a>",
     "sso": "Log in with SSO",
     "ssoFailures": {
       "failed": "Couldn't log in with SSO. Try again.",
       "email": "Couldn't log in because your SSO account has no valid email address. Contact an admin.",
-      "disabled": "Couldn't log in because your account is disabled. Contact an admin to enable it."
+      "disabled": "Couldn't log in because your account is disabled. Contact an admin to enable it.",
+      "unconfirmed": "Couldn't confirm it's you with SSO. If trying again doesn't help, contact an admin.",
+      "link_throttled": "You've reached the limit for sending verification codes. Wait a while, then try again.",
+      "link_without_mail": "There's already an account with this email address, but we couldn't send a verification code because email isn't set up. Contact an admin."
     }
   },
   "LoginForm": {
@@ -67,6 +73,7 @@
     "email": "Email address",
     "sendCode": "Send code",
     "codeSent": "Enter the {digits}-digit code we sent to <strong>{email}</strong>. It's valid for {minutes} minutes.",
+    "ssoLinkCodeSent": "There's already an account with this email address. To link your SSO account to it, enter the {digits}-digit verification code we emailed you. It's valid for {minutes} minutes.",
     "code": "Code",
     "submit": "Log in",
     "checking": "Checking…",
@@ -75,6 +82,7 @@
     "resendIn": "Resend code (in {cooldown, plural, one {# second} other {# seconds}})",
     "codeResent": "We sent a new code. The previous code no longer works.",
     "changeEmail": "Use a different email",
+    "ssoAgain": "Log in with SSO again to get a new code",
     "failed": "Couldn't log in. Wait a while, then try again.",
     "awaitingApproval": "Waiting for an admin to approve your account. We'll email you when it's approved. Then log in again.",
     "awaitingApprovalWithoutMail": "Waiting for an admin to approve your account. Contact an admin, and log in again once it's approved."
@@ -604,10 +612,6 @@
     "headingEmpty": "Not shown in the contents because there's no note right below it.",
     "headingRequired": "The book wasn't saved because a heading is empty. Enter the heading or delete it.",
     "headingsFull": "A book can have up to {max} headings. Delete one to add another.",
-    "searching": "Searching…",
-    "searchFailed": "Couldn't load notes. Check your connection and type again.",
-    "found": "{count, plural, one {# match} other {# matches}}",
-    "noneFound": "No notes you can add match “{q}”",
     "visibility": "Visibility",
     "choice": {
       "public": "Public",
@@ -623,6 +627,12 @@
     "agent": "Save the book. If its visibility is Public, everyone can read it",
     "unavailable": "The book wasn't saved because some notes can't be added. Remove these notes, then save again: {titles}",
     "unsettled": "Couldn't confirm whether the book was saved. Check your connection and save again."
+  },
+  "NoteFinder": {
+    "searching": "Searching…",
+    "searchFailed": "Couldn't load notes. Check your connection and type again.",
+    "found": "{count, plural, one {# match} other {# matches}}",
+    "noneFound": "No notes you can choose match “{q}”"
   },
   "BookNav": {
     "position": "{position} of {count}",
@@ -784,6 +794,7 @@
     "tags": "Tags",
     "stale": "This note was last updated more than {staleYears, plural, one {# year} other {# years}} ago.",
     "outdated": "The author marked this note as outdated. Check for newer information before relying on it.",
+    "outdatedReplaced": "The author marked this note as outdated. Read this note instead:",
     "comments": "Comments",
     "unpublished": "{audience, select, unshared {No version has been saved yet. Saving without recipients won’t share this note. To share it, add readers under “Publish settings” in the editor.} private {You haven't saved this note as private yet. The visibility is set to private, so saving a version from “Publish settings” in the editor won't publish it to everyone.} other {Not published yet. To let other people see it, open the editor and select “Publish settings”.}}"
   },
@@ -953,6 +964,17 @@
     "agent": "Tell readers that this note is outdated, or stop telling them",
     "mark": "Outdated"
   },
+  "Successor": {
+    "label": "Note to read instead",
+    "placeholder": "Search for the newer note",
+    "guide": "A link to the note you choose is shown here. It's not shown to people who can't read that note.",
+    "agent": "Tell readers of this note to read “{title}” instead",
+    "chosen": "Added a link to “{title}”",
+    "failed": "Couldn't change the link. Try again.",
+    "remove": "Remove link",
+    "agentRemove": "Remove the link to the newer note from this note",
+    "removed": "Removed the link"
+  },
   "PickNote": {
     "full": "You can choose up to {count} notes. Remove one before you choose another.",
     "failed": "Couldn't choose the note. Check your connection and try again.",
@@ -1035,6 +1057,18 @@
       "public": "After you apply this, visibility is set to public. This note stays unpublished.",
       "restricted": "After you apply this, visibility is set to specific people. This note stays unpublished.",
       "private": "After you apply this, visibility is set to private. This note stays unpublished."
+    },
+    "widen": {
+      "readers": "People who will newly be able to read this note: {count} ({names})",
+      "revision": "They will see <a>version {revision}</a>.",
+      "changed": "{closed, select, yes {Your changes that aren't in the saved version stay hidden. To show the new content, save it in the <a>editor</a> first.} other {Your unpublished changes stay hidden. To show the new content, publish it in the <a>editor</a> first.}}",
+      "comments": "They will also see <a>{count, plural, one {# comment} other {# comments}}</a>.",
+      "noComments": "There are no comments.",
+      "earlier": "If earlier versions were shown while this note was public, people can read them again in the <a>version history</a>.",
+      "moved": "Your change wasn't applied because the comments or your draft changed. Check what's shown now, then select “Apply changes” again.",
+      "failedToRecheck": "Your change wasn't applied because the comments and your draft couldn't be checked. To apply it anyway, select “Apply changes” again. If there are comments, they will also become visible.",
+      "loading": "Checking comments and your draft…",
+      "failed": "Couldn't check the number of comments or whether your draft has changes. If there are comments, they will also become visible."
     },
     "applyAction": "Apply changes",
     "applying": "Applying…",
@@ -1286,6 +1320,12 @@
     "unsettled": "Couldn't confirm whether your changes were saved (the connection was lost or there was a server problem)"
   },
   "Publish": {
+    "outdated": {
+      "keep": "Keep the “Outdated” notice",
+      "guide": "If you clear this and {closed, select, yes {save the version} other {publish}}, the notice is removed. If you chose a newer note, its link is removed too.",
+      "stays": "This note shows the “Outdated” notice. It stays after you {closed, select, yes {save the version} other {publish}}. Only the owner can remove it.",
+      "agent": "Choose whether to keep or remove the “Outdated” notice on this note"
+    },
     "secrets": {
       "found": "We found text that may contain secrets, such as passwords or access keys. Make sure it's OK for other people to see.",
       "item": "Line {line} ({description}): <code>{excerpt}</code>",
@@ -1681,14 +1721,19 @@
     "days": "The days you use it",
     "notes": "Notes you open, how long you view them, and where you open them from",
     "searches": "Words you search for and notes you open from the results",
+    "searchesWithoutWords": "That you searched, and notes you open from the results (we don't record the words you search for)",
     "reactions": "When you publish notes, like them, or react in other ways",
     "failures": "When an error or something else stops you from finishing an action",
+    "notRecorded": "These records don't include the contents of unpublished notes or text you're still typing.",
     "purpose": "What we use it for",
     "purposeGuide": "We use these records to find and fix things that are hard to find or hard to use. We don't use them to evaluate individuals.",
     "readers": "Who can see it",
-    "readersGuide": "The admin pages, and any AI that admins use for analysis, receive only totals, such as numbers of people and times, and never whose records they are. Search words are also passed on without who searched for them. Search words found to contain secrets, such as passwords, aren't recorded.",
+    "readersGuide": "The admin pages, and any AI that admins use for analysis, receive only totals, such as numbers of people and times, and never whose records they are. However, when only a few people use this service, it may be possible to guess whose records they are from the totals.",
+    "wordsReaders": "Search words are also passed on without who searched for them. Search words found to contain secrets, such as passwords, aren't recorded.",
     "period": "How long we keep it",
-    "periodGuide": "We keep these records with no time limit. They don't include the contents of unpublished notes or text you're still typing.",
+    "unlimited": "We keep these records with no time limit.",
+    "limited": "We delete these records after {period}.",
+    "remaining": "Published notes, likes and other reactions, the total number of times each note was read, and the records used to tell which notes you haven't read are kept after this period.",
     "home": "Go to home"
   },
   "Welcome": {
@@ -1711,7 +1756,7 @@
     "activity": "Activity",
     "activityGuide": "An edit runs from when you start writing until you pause or publish. Each comment you write also counts once. Autosaves, AI edits, and deleted comments don't count.",
     "months": "By month",
-    "monthsGuide": "Readers is the total of each day's readers. Someone counts once a day no matter how many of your notes they read, so reading on two days counts twice. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Neither includes your own views.",
+    "monthsGuide": "Readers is the total of each day's readers. Someone counts once a day no matter how many of your notes they read, so reading on two days counts twice. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Neither includes your own views. If an admin has set how long records are kept, views older than that aren't counted.",
     "byNote": "By note",
     "write": "Write a new note",
     "none": "No published notes yet.",
@@ -1720,7 +1765,7 @@
     "aiReferences": "AI references",
     "note": "Notes",
     "backlinks": "Backlinks",
-    "byNoteGuide": "Notes are listed by number of readers. Readers is the number of people who have read the note so far (each person counts once). AI references is the total so far. Likes is the current number. Backlinks is the number of notes that link to the note. Readers and AI references are updated every 10 minutes.",
+    "byNoteGuide": "Notes are listed by number of readers. Readers is the number of people who have read the note so far (each person counts once). AI references is the total so far. Likes is the current number. Backlinks is the number of notes that link to the note. Readers and AI references are updated every 10 minutes. If an admin has set how long records are kept, someone who reads a note again after that period counts as another reader.",
     "likes": "Likes",
     "month": "Month",
     "yearReviewReady": "Your {year} year in review is ready",
@@ -1741,7 +1786,7 @@
     "longRead": "Still being read",
     "readerCount": "{readers, plural, one {# person} other {# people}}",
     "none": "There is nothing to show for {year}. When you write and publish a note, it appears in the review for that year.",
-    "guide": "We count from January 1 to December 31, Japan time (up to today for the current year). Notes written is the number of notes you created that year and published, including ones that are now private. Each reader counts once, no matter how many of your notes they read or on how many days. Likes is the number you received that year. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Readers, likes, and AI references don't include your own. Notes in the trash don't count. Still being read is the note from an earlier year that the most people read that year."
+    "guide": "We count from January 1 to December 31, Japan time (up to today for the current year). Notes written is the number of notes you created that year and published, including ones that are now private. Each reader counts once, no matter how many of your notes they read or on how many days. Likes is the number you received that year. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Readers, likes, and AI references don't include your own. Notes in the trash don't count. Still being read is the note from an earlier year that the most people read that year. If an admin has set how long records are kept, views older than that aren't counted."
   },
   "OwnNotes": {
     "title": "My notes",
@@ -1939,7 +1984,7 @@
     "title": "2. Set up your AI agent",
     "before": "Create a token, replace {placeholder} below with its value, and add the settings to your AI agent.",
     "after": "Your new token is already filled in. Copy the settings as they are and add them to your AI agent.",
-    "plugin": "A plugin is available with skills for searching notes and turning your work into a draft. Run this command in a terminal to install it and set up the connection. Creating drafts requires a token with the “Read and write” permission.",
+    "plugin": "A plugin is available with skills for searching notes and turning your work into a draft. Run this command in a terminal to install it and set up the connection. Creating drafts requires a token with the “Drafts only” or “Read and write” permission.",
     "copyPlugin": "Copy the plugin command",
     "pluginUpdate": "To get plugin updates automatically, open /plugin in Claude Code and turn on auto-update for ylabo0717-knowledge under Marketplaces.",
     "pluginReplace": "If you already added only the connection, run claude mcp remove --scope user knowledge first. Otherwise, the token in that connection is used instead.",
@@ -2042,11 +2087,14 @@
   "TokenPermission": {
     "full": {
       "read": "Read only (search and view notes)",
-      "write": "Read and write (can also create, update, and publish notes)",
+      "draft": "Drafts only (can also create and update drafts, but not publish)",
+      "write": "Read and write (can also publish, change visibility, and delete)",
       "usage": "Usage statistics only",
       "usage-read": "Usage statistics and reading notes"
     },
     "short": {
+      "draft-usage": "Drafts only, statistics",
+      "draft": "Drafts only",
       "write-usage": "Read and write, statistics",
       "write": "Read and write",
       "read-usage": "Read only, statistics",
@@ -2173,13 +2221,23 @@
       "change": "Make member",
       "label": "Make member: {displayName}",
       "title": "Make {displayName} (@{handle}) a member?",
-      "description": "They will lose their admin privileges. Anyone listed in ADMIN_EMAILS becomes an admin again the next time they log in. This change is recorded in the audit log.",
+      "description": "They will lose their admin privileges. This change is recorded in the audit log.",
       "confirm": "Change {displayName} (@{handle})'s role to Member"
     }
   },
   "RefusalNotice": {
     "refused": "{displayName} (@{handle}): {reason}",
     "unsettled": "Couldn't confirm whether the change was made. Check your connection and reload the page."
+  },
+  "RevokeAccess": {
+    "change": "Revoke access",
+    "label": "Revoke access: {displayName}",
+    "title": "Revoke all logins and tokens for {displayName} (@{handle})?",
+    "description": "They'll be logged out on every device, and all API tokens they've created will stop working. This can't be undone. Unless the account is disabled, they can log in again and create new API tokens. They won't be notified. This change is recorded in the audit log.",
+    "confirm": "Revoke all of {displayName} (@{handle})'s logins and API tokens",
+    "cancel": "Cancel",
+    "failed": "Couldn't revoke access. Try again.",
+    "done": "All logins and tokens revoked"
   },
   "DisableUser": {
     "cancel": "Cancel",
@@ -2203,7 +2261,7 @@
       "change": "Enable",
       "label": "Enable {displayName}",
       "title": "Enable {displayName} (@{handle})?",
-      "description": "They'll be able to log in again, but they won't be notified. Any API tokens that haven't expired will work again too. This change is recorded in the audit log.",
+      "description": "They'll be able to log in again, but they won't be notified. Any API tokens that haven't expired will work again too. To prevent that, select “Revoke access” first. This change is recorded in the audit log.",
       "confirm": "Enable {displayName} (@{handle})'s account",
       "failed": "Couldn't enable the account. Try again."
     }
@@ -2230,12 +2288,13 @@
   },
   "AuditLogs": {
     "title": "Audit log",
-    "guide": "Actions taken in <a>Admin</a>, newest first.",
+    "guide": "Actions taken in <a>Admin</a> and account security events, such as logins and new API tokens, newest first.",
     "empty": "No records yet.",
     "at": "Date and time",
     "actor": "User",
     "detail": "Details",
     "byConfig": "Settings (ADMIN_EMAILS)",
+    "unknownActor": "Unknown",
     "next": "Next",
     "deletedUser": "a deleted user",
     "action": {
@@ -2244,17 +2303,25 @@
       "approved": "Approved <user>{name}</user>",
       "disabled": "Disabled <user>{name}</user>",
       "enabled": "Enabled <user>{name}</user>",
+      "accessRevoked": "Revoked logins and tokens for <user>{name}</user>",
       "notesTransferred": "Changed the owner of {count, plural, one {# note} other {# notes}} by <user>{name}</user> to @{to}",
       "promoted": "Changed <user>{name}</user>'s role to Admin",
       "demoted": "Changed <user>{name}</user>'s role to Member",
       "webhookCreated": "Added a webhook ({url})",
       "webhookDeleted": "Deleted a webhook ({url})",
+      "ssoLinked": "Linked an SSO account ({issuer})",
+      "loginBlocked": "Paused logins for <user>{name}</user> after too many wrong login codes",
+      "loginLinkUsed": "Logged in with a link issued on the server",
+      "tokenIssued": "Issued the API token “{name}”",
+      "tokenRevoked": "Revoked the API token “{name}”",
+      "notesExported": "Exported all public notes",
       "loginSettingsChanged": "Changed the login settings",
       "mailSettingsChanged": "Changed the email settings",
       "ssoSettingsChanged": "Changed the SSO settings",
       "semanticSearchSettingsChanged": "Changed the semantic search settings",
       "announcementChanged": "Changed the announcement",
-      "mailTemplateChanged": "Changed the email text ({kind})"
+      "mailTemplateChanged": "Changed the email text ({kind})",
+      "usageRecordsChanged": "Changed the usage record settings"
     }
   },
   "Deliveries": {
@@ -2293,6 +2360,7 @@
       "revisionCreated": "Version created",
       "published": "Published",
       "visibilityChanged": "Visibility changed",
+      "statusChanged": "Outdated status changed",
       "firstShared": "First published",
       "ownerChanged": "Owner changed",
       "trashed": "Moved to trash",
@@ -2409,7 +2477,8 @@
     "mailGuide": "These settings control the server used to send email. Changes apply from the next email and are recorded in the <a>audit log</a>.",
     "mailTemplatesGuide": "The subjects and bodies of the emails the app sends. Changes apply from the next email and are recorded in the <a>audit log</a>. Each email uses the language its recipient has chosen.",
     "semanticSearchGuide": "These settings let people find notes that are similar in meaning even if the words differ. Changes apply from the next search and are recorded in the <a>audit log</a>. You can check whether the index is ready on the <b>delivery status</b> page.",
-    "announcementGuide": "An announcement shown to everyone who's logged in. Use it for things like planned maintenance. Changes are recorded in the <a>audit log</a>."
+    "announcementGuide": "An announcement shown to everyone who's logged in. Use it for things like planned maintenance. Changes are recorded in the <a>audit log</a>.",
+    "usageRecordsGuide": "These settings decide how records of searches, note views, and other usage are kept. Anyone can see the current settings in <b>About usage records</b>. Changes are recorded in the <a>audit log</a>."
   },
   "GlobalSettingsForm": {
     "noParaphrases": "None",
@@ -2442,7 +2511,8 @@
       "sso": "SSO",
       "mail": "Email",
       "mailTemplates": "Email text",
-      "semanticSearch": "Semantic search"
+      "semanticSearch": "Semantic search",
+      "usageRecords": "Usage records"
     }
   },
   "LoginSettingsForm": {
@@ -2573,11 +2643,30 @@
     "tooLong": "Enter an announcement of {max} characters or less.",
     "confirm": "Change the announcement shown to everyone"
   },
+  "UsageRecordsForm": {
+    "words": "Search words",
+    "wordsKept": "Record",
+    "wordsNotKept": "Don't record",
+    "wordsGuide": "Even if you don't record them, we still keep the fact that someone searched and the number of results. Words already recorded are deleted within about an hour, and this can't be undone.",
+    "period": "How long to keep records",
+    "unlimited": "No time limit",
+    "periods": {
+      "90": "90 days",
+      "365": "1 year",
+      "1095": "3 years"
+    },
+    "periodGuide": "Records of searches, views, days of use, and so on are deleted within about an hour after this period ends, and this can't be undone. Usage statistics, the monthly numbers on My page, and the year in review count only the records that remain. Each note's total number of readers is kept, but someone who reads the note again after the period counts as another reader.",
+    "confirm": "Change how everyone's usage records are kept (search words and how long). Records you choose not to keep are deleted, and this can't be undone"
+  },
   "MailTemplates": {
     "kind": {
       "login_code": {
         "name": "Login code",
         "guide": "Sent to people who enter their email address on the login page."
+      },
+      "sso_link_code": {
+        "name": "Verification code to link SSO",
+        "guide": "Sent when someone logs in with SSO for the first time and there's already an account with the same email address. It goes to that address to confirm it's them before linking."
       },
       "login_disabled": {
         "name": "Disabled account notice",
@@ -2837,6 +2926,7 @@
       "BOOK_NOT_FOUND": "Book not found",
       "MANUAL_PAGE_NOT_FOUND": "Help page not found",
       "BOOK_NOTES_UNAVAILABLE": "Some notes can't be added to the book",
+      "SUCCESSOR_UNAVAILABLE": "The note can't be chosen as the newer note",
       "COMMENT_NOT_FOUND": "Comment not found",
       "COMMENTS_CLOSED": "Comments are turned off for the note",
       "SECRETS_FOUND": "Contains text that may be a secret",
@@ -2860,7 +2950,8 @@
     }
   },
   "UsageCharts": {
-    "partial": "{label} (in progress)",
+    "ongoing": "{label} (in progress)",
+    "recordsMissing": "{label} (some records missing)",
     "showTable": "View as table",
     "people": "{count, plural, one {# person} other {# people}}"
   },
@@ -3010,6 +3101,7 @@
       "periodCompared": "In the last 28 days. {diff} vs. the previous 28 days"
     },
     "quests": {
+      "found": "Found",
       "direct": "Found right away",
       "retried": "Found after searching again",
       "notOpened": "Ended without opening a note",
@@ -3022,7 +3114,6 @@
     "unfound": {
       "title": "Searches that didn't succeed",
       "note": "The last words searched for. Consider adding a note or changing a title",
-      "none": "None.",
       "words": "Search words",
       "end": "Outcome",
       "times": "Times",
@@ -3031,7 +3122,6 @@
     "retried": {
       "title": "Searches that succeeded on another try",
       "note": "The first words searched for, and the words that worked",
-      "none": "None.",
       "first": "First",
       "found": "Succeeded",
       "people": "People",
@@ -3049,7 +3139,9 @@
       "note": "Visits by time actually spent viewing ({count, plural, one {# visit} other {# visits}})",
       "empty": "No one has opened a note.",
       "count": "{count, plural, one {# time} other {# times}}"
-    }
+    },
+    "noWords": "None.",
+    "wordsNotKept": "Not shown because search words aren't recorded."
   },
   "UsageWrite": {
     "growth": {

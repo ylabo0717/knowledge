@@ -47,6 +47,7 @@ const note = (id: string): Note => ({
   revision: 1,
   deletedAt: null,
   acceptsComments: true,
+  successorId: null,
 });
 
 const person = (id: string): User => ({
@@ -285,6 +286,7 @@ function setup(
   const views: NoteViewRepository = {
     record: unused,
     markRead: unused,
+    deleteBefore: unused,
     readNoteIds: unused,
     removeAll: async (noteId) => {
       viewsRemoved.push(noteId);
@@ -432,6 +434,14 @@ describe('deliverEvents', () => {
     expect(await deliverEvents(s.deps)).toEqual({ delivered: 2, failed: [] });
     expect(s.indexed).toEqual(['n-1']);
     expect(s.viewsOwners).toEqual([['n-1', note('n-1').owner.id]]);
+    expect(s.reserved).toEqual([]);
+    expect(s.added).toEqual([]);
+  });
+
+  it('「この情報は古い」の印を変えたイベントを受けて、そのノートの索引だけを作り直す。埋め込みと通知は作らず、フィードは変えない', async () => {
+    const s = setup([note('n-1')], [{ type: 'note.status_changed', noteId: 'n-1' }]);
+    expect(await deliverEvents(s.deps)).toEqual({ delivered: 1, failed: [] });
+    expect(s.indexed).toEqual(['n-1']);
     expect(s.reserved).toEqual([]);
     expect(s.added).toEqual([]);
   });

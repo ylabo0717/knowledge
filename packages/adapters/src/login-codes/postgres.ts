@@ -1,9 +1,15 @@
-import type { LoginCodeRepository } from '@knowledge/core';
+import type { LoginCodeRepository, SsoIdentity } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import { and, eq, gt, lte } from 'drizzle-orm';
 import { newChallenge, newLoginCode, sha256 } from './secrets.js';
 
 const { loginCodes, loginLinks } = schema;
+
+/** そのアドレスに送ったコードと、発行したリンクを消す。ユーザーの変更と同じトランザクションで呼ぶ */
+export async function deleteLoginCodes(tx: Pick<Db, 'delete'>, email: string) {
+  await tx.delete(loginCodes).where(eq(loginCodes.email, email));
+  await tx.delete(loginLinks).where(eq(loginLinks.email, email));
+}
 
 /**
  * ログインのコード。認証のモジュールが持つテーブル（login_codes）を読み書きする。
@@ -12,10 +18,21 @@ const { loginCodes, loginLinks } = schema;
 export class PostgresLoginCodeRepository implements LoginCodeRepository {
   constructor(private readonly db: Db) {}
 
-  async issue(email: string, expiresAt: Date): Promise<{ challenge: string; code: string }> {
+  async issue(
+    email: string,
+    expiresAt: Date,
+    sso?: SsoIdentity,
+  ): Promise<{ challenge: string; code: string }> {
     const challenge = newChallenge();
     const code = newLoginCode();
-    const row = { challengeHash: sha256(challenge), codeHash: sha256(code), expiresAt };
+    const row = {
+      challengeHash: sha256(challenge),
+      codeHash: sha256(code),
+      expiresAt,
+      // 置き換えるときに、前のコードの値を残さない
+      ssoIssuer: sso?.issuer ?? null,
+      ssoSubject: sso?.subject ?? null,
+    };
     await this.db
       .insert(loginCodes)
       .values({ email, ...row })
@@ -23,12 +40,21 @@ export class PostgresLoginCodeRepository implements LoginCodeRepository {
     return { challenge, code };
   }
 
-  async findEmail(challenge: string, now: Date): Promise<string | null> {
+  async find(
+    challenge: string,
+    now: Date,
+  ): Promise<{ email: string; sso: SsoIdentity | null } | null> {
     const [row] = await this.db
-      .select({ email: loginCodes.email })
+      .select({
+        email: loginCodes.email,
+        issuer: loginCodes.ssoIssuer,
+        subject: loginCodes.ssoSubject,
+      })
       .from(loginCodes)
       .where(and(eq(loginCodes.challengeHash, sha256(challenge)), gt(loginCodes.expiresAt, now)));
-    return row?.email ?? null;
+    if (row === undefined) return null;
+    const { email, issuer, subject } = row;
+    return { email, sso: issuer === null || subject === null ? null : { issuer, subject } };
   }
 
   async consume(challenge: string, code: string, now: Date): Promise<string | null> {

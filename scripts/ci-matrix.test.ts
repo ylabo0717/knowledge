@@ -30,8 +30,12 @@ it('リポジトリ全体のテスト（test:repo）を、どれかのジョブ�
 
 it('E2E テストは、すべてのプロジェクトのすべての分割を走らせる', () => {
   const rows = all(/\{ project: (\S+), shard: (\d+\/\d+) \}/g);
-  // ほかのプロジェクトが頼るもの（データの用意）は、頼る側と一緒に走る
-  const needed = new Set(playwright.projects?.flatMap(({ dependencies = [] }) => dependencies));
+  // ほかのプロジェクトが頼るもの（データの用意）と、その後始末は、頼る側と一緒に走る
+  const needed = new Set(
+    playwright.projects?.flatMap(({ dependencies = [], teardown = [] }) =>
+      dependencies.concat(teardown),
+    ),
+  );
   const names = playwright.projects?.map(({ name = '' }) => name).filter((n) => !needed.has(n));
   expect(new Set(rows.map(([project]) => project))).toEqual(new Set(names));
   for (const name of names ?? [])

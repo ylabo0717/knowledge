@@ -15,7 +15,8 @@ export function notesZipRoute(deps: AppDeps) {
   return new Hono().get('/notes.zip', async (c) => {
     const viewer = await authenticateRoute(deps, c, notesZip);
     if (viewer instanceof Response) return viewer;
-    return c.body(makeZip(zipFiles(deps)), 200, {
+    const notes = await exportPublicNotes(deps, viewer);
+    return c.body(makeZip(zipFiles(notes, deps.webOrigin)), 200, {
       'content-type': 'application/zip',
       'content-disposition': 'attachment; filename="knowledge-notes.zip"',
     });
@@ -31,8 +32,7 @@ const logger = getLogger(['api']);
 const MAX_FILES = 65_535;
 
 /** ZIP に入れるファイルを順に作る。応答を始めたあとの失敗は 500 にできないので、記録してから投げ、ダウンロードを途中で切る */
-async function* zipFiles(deps: AppDeps) {
-  const notes = exportPublicNotes(deps);
+async function* zipFiles(notes: Awaited<ReturnType<typeof exportPublicNotes>>, webOrigin: string) {
   for (let files = 1; ; files++) {
     let next: Awaited<ReturnType<typeof notes.next>>;
     // yield を try に入れない。受け取る側がやめると client-zip が yield の所に例外を投げ込み、読む失敗と見分けられなくなる
@@ -51,7 +51,7 @@ async function* zipFiles(deps: AppDeps) {
       // 番号は変わらず、本文の #番号 のリンクとも合う
       name: `${note.number}.md`,
       lastModified: new TokyoClock(note.updatedAt),
-      input: markdownFile(note, deps.webOrigin),
+      input: markdownFile(note, webOrigin),
     };
   }
 }

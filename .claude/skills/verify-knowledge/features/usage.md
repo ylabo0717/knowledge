@@ -10,10 +10,11 @@
 - `usage-header-search`: ヘッダーの検索は、記事の候補を開いたときに `search` と `search_open`、開かずに閉じたときに `search` だけを送る。打つたびには送らない。
 - `usage-secret`: 秘密情報（`ghp_…` など）を検索すると、行は残るが `detail.q` は null。
 - `usage-stumble`: 画面のセッションでの書き込みが断られると `detail` に操作の名前とコード。見つからない画面・エラーの画面・大きすぎるファイルは画面が送る（`operation` は null）。
-- `usage-notice`: ログインの画面の下の 1 行と、設定の「利用状況の記録」から `/usage-records` が開く。ログインなしで読める。
+- `usage-notice`: ログインの画面の下の 1 行と、設定の「利用状況の記録」から `/usage-records` が開く。ログインなしで読め、いまの残し方のとおりに書いてある。
+- `usage-purge`: 全体設定の「利用状況の記録」（[admin.md](./admin.md)）で決めた残し方に、`usage.purge`（1 時間ごと）がそろえる。言葉を記録しないなら、次の検索から `detail.q` が null になり、もう残っている言葉も null になる（行は残る）。保存期間を過ぎた `usage_events`・`note_views`・`user_active_days` の行は消え、`note_daily_stats`・`note_reads` は残る。
 - `usage-rollup`: `usage.rollup`（10 分ごと）が「人×日」の `user_active_days` を作り直す。初めては記録を始めた日から、そのあとは昨日と今日（止まっていればその間も）。もう一度動かしても行は変わらない。
 - `usage-stats`: `GET /usage/series?metric=active_users|publishers|frequency|quests&unit=day|week|month|fiscal_year|year`・`/usage/distribution`・`/usage/retention`。管理者のセッションと `usage:read` のトークンは 200、一般の人とほかのトークンは 403。応答に人の ID も名前も入らない。
-- `usage-metrics`: `GET /usage/metrics` は指標と数え方、記録を始めた日。MCP では `usage:read` のトークンにだけ、統計のツール 8 つ（`list_usage_metrics` など）が出て、同じ JSON を返す。
+- `usage-metrics`: `GET /usage/metrics` は指標と数え方、残っている記録のいちばん古い日。MCP では `usage:read` のトークンにだけ、統計のツール 8 つ（`list_usage_metrics` など）が出て、同じ JSON を返す。
 - `usage-quests`: `usage.rollup` は `user_active_days.quests`・`found` も作る。同じ人が 5 分以内に続けた検索は 1 件で、最後に結果を開けば見つかった。
 - `usage-reading`: `GET /usage/searches`・`/usage/reading`（`from`・`to` は任意、既定は昨日までの 28 日）と `GET /usage/series?metric=quests`。権限は `usage-stats` と同じ。言葉は返すが、だれが探したかは返さない。
 - `web-usage-read`: `/admin/usage` の「読む」のタブから `/admin/usage/read`。タブを替えても単位を持ち越す。「言い換えに追加」は全体設定の欄に 2 つの言葉を足した状態で開き、保存するまで効かない。保存すると「登録済み」になる。
@@ -29,6 +30,7 @@
 - **行。** `$V sql "select kind, channel, day, seconds, detail, note_id, search_id from usage_events order by created_at"` が操作の順に並び、`search_open` の `search_id` が直前の `search` の `id` と同じ。
 - **トークン。** `R=$($V token bob notes:read)` で `GET /search?q=VPN` を呼ぶと `channel = api`、`detail.place = token` の行が 1 つ。
 - **集計。** `$V sql "insert into pgboss.job(name) values ('usage.rollup')"` で、10 分待たずに集計のジョブを動かせる。`$V sql "select * from user_active_days"` と画面の数を突き合わせる。
+- **消すところ。** `$V sql "update note_views set day = day - 100"` のように日をずらし、保存期間を 90 日にしてから、`usage.purge` を同じように動かす。
 
 ## Gotchas
 

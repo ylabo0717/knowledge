@@ -6,7 +6,7 @@ import { shots } from './shots.ts';
 
 shots(
   'admin-users',
-  async ({ browser, page, main, t, sample, shoot }) => {
+  async ({ browser, page, main, t, sample, confirm, shoot }) => {
     /** ログインの設定の、初めての人の扱いを変える */
     const requireApproval = async (required: boolean) => {
       const base = await call<{ emailDomains: string[] }>(page, 'GET', '/admin/settings/login');
@@ -16,6 +16,7 @@ shots(
     };
     const { member } = sample;
 
+    await confirm();
     await requireApproval(true);
     try {
       // 承認されるまでログインできず、ログインの画面に残る
@@ -39,6 +40,7 @@ shots(
         users.getByRole('search'),
         found.getByRole('button', { name: t.ChangeRole.promote.change }),
         found.getByRole('button', { name: t.DisableUser.disable.change }),
+        found.getByRole('button', { name: t.RevokeAccess.change }),
       ]);
     } finally {
       await requireApproval(false);

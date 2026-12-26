@@ -20,6 +20,7 @@ const log = (action: string, detail: string | null = null) => ({
 const logs = [
   log('user.disabled'),
   log('user.enabled'),
+  log('user.access_revoked'),
   log('user.approved'),
   log('user.role_changed', 'admin'),
   log('user.role_changed', 'member'),
@@ -29,7 +30,18 @@ const logs = [
   log('settings.sso_changed'),
   log('settings.semantic_search_changed'),
   log('settings.announcement_changed'),
+  log('settings.usage_records_changed'),
   log('settings.mail_template_changed', '{"kind":"approved"}'),
+  { ...log('user.login_blocked'), actor: null },
+  log('user.sso_linked', 'https://idp.example.com'),
+  log('user.login_link_used'),
+  log('token.issued', '検索用'),
+  log('token.revoked', '検索用'),
+  log('notes.exported'),
+  { ...log('user.role_changed', 'admin'), actor: null },
+  { ...log('user.approved'), actor: null },
+  // バックアップから戻して、いなくなった人
+  { ...log('token.issued', '戻す前'), actor: null },
 ];
 vi.mock('server-only', () => ({}));
 vi.mock('../../../lib/api-server', () => ({
@@ -60,6 +72,7 @@ it('ユーザーへの操作と設定の変更を、それぞれの文で出す'
   for (const sentence of [
     'ボブを無効に変更',
     'ボブを有効に変更',
+    'ボブのログインとトークンを失効',
     'ボブを承認',
     'ボブの役割を「管理者」に変更',
     'ボブの役割を「一般」に変更',
@@ -69,7 +82,17 @@ it('ユーザーへの操作と設定の変更を、それぞれの文で出す'
     'SSO の設定を変更',
     '意味検索の設定を変更',
     'お知らせを変更',
+    '利用状況の記録の設定を変更',
     'メールの文面を変更（承認の完了）',
+    '不明ボブのログインを一時停止（コードの間違いが続いた）',
+    'SSO のアカウント（https://idp.example.com）と連携',
+    'サーバーで発行したリンクでログイン',
+    'API トークン「検索用」を発行',
+    'API トークン「検索用」を失効',
+    '公開ノートをまとめて書き出し',
+    '設定（ADMIN_EMAILS）ボブの役割を「管理者」に変更',
+    '設定（ADMIN_EMAILS）ボブを承認',
+    '不明API トークン「戻す前」を発行',
   ]) {
     expect(text).toContain(sentence);
   }

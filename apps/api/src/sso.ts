@@ -4,12 +4,25 @@ import {
   SSO_START_PATH,
   type ssoFailure,
 } from '@knowledge/contract';
-import { currentSso, loginWithSso, type SsoAccount, type SsoLoginResult } from '@knowledge/core';
+import {
+  currentSso,
+  LOGIN_CODE_LIFETIME_MS,
+  loginWithSso,
+  type SsoAccount,
+  type SsoLoginResult,
+} from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import { type Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { SSO_COOKIE, secondsUntil, sessionCookie, ssoCookie } from './authenticate.js';
+import {
+  loginChallengeCookie,
+  SESSION_COOKIE,
+  SSO_COOKIE,
+  secondsUntil,
+  sessionCookie,
+  ssoCookie,
+} from './authenticate.js';
 import { API_PREFIX, type AppDeps } from './context.js';
 
 /** ID プロバイダーから戻るパス（/api/v1 の下）。ID プロバイダーに登録する URL になる */
@@ -41,21 +54,28 @@ export function ssoRoute(deps: AppDeps) {
     if (sso === null) throw new Error('SSO を設定していない');
     return sso;
   };
-  const toFailure = (reason: z.infer<typeof ssoFailure>, next: string) =>
-    toWeb('/login', { sso: reason, next });
+  const toFailure = (
+    reason: z.infer<typeof ssoFailure>,
+    { next, confirm }: Pick<Started, 'next' | 'confirm'>,
+  ) => toWeb('/login', { sso: reason, next, ...(confirm && { confirm: '1' }) });
 
   app.get(SSO_START_PATH, async (c) => {
     const next = c.req.query('next') ?? '/';
     // 知らない言語は、選んでいないのと同じにしてログインを続ける
     const locale = localeSchema.safeParse(c.req.query('locale')).data;
+    // 重要な操作の前の本人確認。ID プロバイダーにログイン済みでも、確かめ直させる
+    const confirm = c.req.query('confirm') === '1';
     try {
       const { provider } = await enabledSso();
-      const { url, secret } = await provider.begin();
-      setCookie(c, ssoCookie(encodeCookie({ secret, next, locale }), SSO_LIFETIME_SECONDS));
+      const { url, secret } = await provider.begin({ confirm });
+      setCookie(
+        c,
+        ssoCookie(encodeCookie({ secret, next, locale, confirm }), SSO_LIFETIME_SECONDS),
+      );
       return moveTo(c, url);
     } catch (error) {
       logger.error('SSO のログインを始められなかった', { error });
-      return moveTo(c, toFailure('failed', next));
+      return moveTo(c, toFailure('failed', { next, confirm }));
     }
   });
 
@@ -63,8 +83,8 @@ export function ssoRoute(deps: AppDeps) {
     // 合っても違っても 1 回で使い終える
     setCookie(c, ssoCookie('', 0));
     const cookie = decodeCookie(getCookie(c, SSO_COOKIE));
-    if (cookie === null) return moveTo(c, toFailure('failed', '/'));
-    const { secret, next, locale } = cookie;
+    if (cookie === null) return moveTo(c, toFailure('failed', { next: '/', confirm: false }));
+    const { secret, next } = cookie;
     let account: SsoAccount;
     let trustSsoEmail: boolean;
     try {
@@ -73,17 +93,27 @@ export function ssoRoute(deps: AppDeps) {
       account = await provider.finish(new URL(c.req.url).search, secret);
     } catch (error) {
       logger.warn('SSO の戻りを確かめられなかった', { error });
-      return moveTo(c, toFailure('failed', next));
+      return moveTo(c, toFailure('failed', cookie));
     }
+    const previous = getCookie(c, SESSION_COOKIE);
     let result: SsoLoginResult;
     try {
       // 表示名に使えない氏名（長すぎるなど）は、ないものとしてログインを続ける
       const name = displayNameInput.safeParse(account.name).data ?? null;
-      result = await loginWithSso({ ...deps, trustSsoEmail }, { ...account, name }, locale);
+      result = await loginWithSso(
+        { ...deps, trustSsoEmail },
+        { ...account, name },
+        { ...cookie, ...(previous !== undefined && { session: previous }) },
+      );
     } catch (error) {
       // ブラウザーが開いているページなので、API のエラーの JSON を見せずに画面へ戻す
       logger.error('SSO で確かめた人をログインさせられなかった', { error });
-      return moveTo(c, toFailure('failed', next));
+      return moveTo(c, toFailure('failed', cookie));
+    }
+    if (result.kind === 'unconfirmed') {
+      logger.warn('ID プロバイダーが、いま本人を確かめたと知らせなかった', {
+        hasAuthTime: account.authenticatedAt !== null,
+      });
     }
     if (result.kind === 'email_unusable') {
       // アドレスは個人の情報なので書かない。確かめてあるかだけで、SSO の設定の trustEmail が要るかが分かる
@@ -91,9 +121,14 @@ export function ssoRoute(deps: AppDeps) {
         hasEmail: account.email !== null,
         emailVerified: account.emailVerified,
       });
-      return moveTo(c, toFailure('email', next));
+      return moveTo(c, toFailure('email', cookie));
     }
-    if (result.kind !== 'ok') return moveTo(c, toFailure(result.kind, next));
+    if (result.kind === 'link_code') {
+      setCookie(c, loginChallengeCookie(result.challenge, LOGIN_CODE_LIFETIME_MS / 1000));
+    }
+    if (result.kind !== 'ok') return moveTo(c, toFailure(result.kind, cookie));
+    // コードでのログイン（auth.ts の startedSession）と同じで、前のセッションを残さない
+    if (previous !== undefined) await deps.sessions.deleteBySecret(previous);
     setCookie(c, sessionCookie(result.secret, secondsUntil(deps.clock, result.expiresAt)));
     return moveTo(c, toWeb('/login/done', { next }));
   });
@@ -113,6 +148,8 @@ const started = z.object({
   secret: z.string(),
   next: z.string(),
   locale: localeSchema.optional(),
+  // この項目がない前の版の Cookie を持って、更新のあとに戻ってくる人がいる
+  confirm: z.boolean().default(false),
 });
 type Started = z.infer<typeof started>;
 

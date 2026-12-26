@@ -48,6 +48,7 @@ function setup() {
   /** いまの時刻。期限切れや最終利用を確かめるテストが進める */
   const clock = { current: now, now: () => clock.current };
   const notes = new MemoryNoteRepository(users);
+  const tokens = new MemoryApiTokenRepository(users);
   const app = createApp({
     notes,
     attachments: new MemoryAttachmentRepository(),
@@ -67,7 +68,7 @@ function setup() {
     views: new MemoryNoteViewRepository(),
     usage: new MemoryUsageEventRepository(),
     usageStats: new MemoryUsageStatsRepository(),
-    tokens: new MemoryApiTokenRepository(users),
+    tokens,
     loginCodes: new MemoryLoginCodeRepository(),
     mailer: new MemoryMailer(),
     mailServer: memoryMailServer(),
@@ -120,7 +121,11 @@ function setup() {
   /** ユーザーを作ってログインのセッションを作り、Cookie ヘッダーの値を返す */
   const signIn = async (handle: string) => {
     const userId = users.insert({ handle });
-    const secret = await sessions.create({ userId, expiresAt: after(365 * DAY_MS) });
+    const secret = await sessions.create({
+      userId,
+      expiresAt: after(365 * DAY_MS),
+      confirmedAt: after(0),
+    });
     return `${SESSION_COOKIE}=${secret}`;
   };
 
@@ -140,7 +145,7 @@ function setup() {
     return ((await res.json()) as { tokens: { id: string; [key: string]: unknown }[] }).tokens;
   };
 
-  return { app, notes, call, signIn, issue, list, clock };
+  return { app, notes, users, tokens, call, signIn, issue, list, clock };
 }
 
 describe('API トークンの発行（POST /api/v1/me/tokens）', () => {
@@ -215,6 +220,24 @@ describe('API トークンの発行（POST /api/v1/me/tokens）', () => {
       expect(res.status, JSON.stringify(body)).toBe(400);
     }
     expect(await list(alice)).toEqual([]);
+  });
+
+  it('発行の途中でセッションが失効したら、401 で断る', async () => {
+    const { call, signIn, users, tokens } = setup();
+    const alice = await signIn('alice');
+    const create = tokens.create.bind(tokens);
+    // ログインを確かめたあと、トークンを書く直前に失効が入った順番にする
+    tokens.create = (...args) => {
+      users.sessions.clear();
+      return create(...args);
+    };
+    const res = await call('POST', '/me/tokens', alice, {
+      name: 'Claude Code',
+      scopes: ['notes:read'],
+      expiresInDays: 90,
+    });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ code: 'UNAUTHORIZED' });
   });
 
   it('名前は 100 文字まで、期限は 1 日から 365 日まで受け付ける', async () => {

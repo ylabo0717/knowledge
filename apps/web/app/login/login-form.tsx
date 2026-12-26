@@ -7,7 +7,7 @@ import {
 } from '@knowledge/contract';
 import { isDefinedError, safe } from '@orpc/client';
 import { type Locale, useLocale, useTranslations } from 'next-intl';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { CodeInput } from '../../components/ui/code-input';
 import { Field, FieldLabel } from '../../components/ui/field';
@@ -17,7 +17,7 @@ import { browserApi } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
 import { enterApp } from '../../lib/enter-app';
 import { safeNextPath } from '../../lib/next-path';
-import { form, touchTarget } from '../styles';
+import { form, textLink, touchTarget } from '../styles';
 
 /** 文中の小さな操作。preflight がないので、ボタンの既定の枠と背景を消す。押せない間もフォーカスを残すよう、aria-disabled で止める */
 const textButton = `${touchTarget} cursor-pointer border-0 bg-transparent p-0 text-accent hover:underline aria-disabled:cursor-default aria-disabled:text-muted aria-disabled:no-underline`;
@@ -59,11 +59,19 @@ export function LoginForm({
   if (sentTo !== null) {
     return (
       <CodeStep
-        email={sentTo}
         chosen={chosen}
-        onChangeEmail={() => {
-          setSentTo(null);
-          setError(null);
+        description={t.rich('codeSent', {
+          strong: (text) => <strong className="font-semibold">{text}</strong>,
+          email: sentTo,
+          digits: LOGIN_CODE_LENGTH,
+          minutes: LOGIN_CODE_LIFETIME_MINUTES,
+        })}
+        again={{
+          resend: () => browserApi.auth.requestCode({ email: sentTo, locale }),
+          onChangeEmail: () => {
+            setSentTo(null);
+            setError(null);
+          },
         }}
       />
     );
@@ -99,21 +107,45 @@ export function LoginForm({
 }
 
 /**
+ * 同じアドレスのアカウントに SSO のアカウントをつなぐ前に、届いたコードを入れるフォーム。
+ * コードは SSO でログインし直すと送り直されるので、startHref（SSO を始めるリンク先）を出す
+ */
+export function SsoLinkForm({
+  chosen,
+  startHref,
+}: {
+  chosen: Locale | undefined;
+  startHref: string;
+}) {
+  const t = useTranslations('LoginForm');
+  return (
+    <CodeStep
+      chosen={chosen}
+      description={t('ssoLinkCodeSent', {
+        digits: LOGIN_CODE_LENGTH,
+        minutes: LOGIN_CODE_LIFETIME_MINUTES,
+      })}
+      again={{ startHref }}
+    />
+  );
+}
+
+/**
  * 届いたコードを入れる段。すべての桁がそろったらすぐに送る（ボタンは押さなくてよい）。
  * 違えばマスを揺らして空にし、打ち直せるようにする。届かないなど、コードを確かめられなかったときは、
  * 打ったコードを残し、同じコードでもう一度送れるようにする
  */
 function CodeStep({
-  email,
   chosen,
-  onChangeEmail,
+  description,
+  again,
 }: {
-  email: string;
   chosen: Locale | undefined;
-  onChangeEmail: () => void;
+  description: ReactNode;
+  /** コードが届かないときにすること。この画面から送り直すか、SSO でログインし直す */
+  again: { resend: () => Promise<unknown>; onChangeEmail: () => void } | { startHref: string };
 }) {
   const t = useTranslations('LoginForm');
-  const locale = useLocale();
   const errorMessage = useApiErrorMessage();
   const [code, setCode] = useState('');
   /** rejected はコードが違ったときだけ true。マスを赤くするのはこのときだけ（通信やコードの送り直しの失敗では赤くしない） */
@@ -122,15 +154,8 @@ function CodeStep({
   const [failures, setFailures] = useState(0);
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_SECONDS);
   /** コードは合ったが、管理者の承認を待っている（初めてのログインで、承認が要る設定のとき） */
   const [awaitingApproval, setAwaitingApproval] = useState(false);
-
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const timer = setTimeout(() => setCooldown((s) => s - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [cooldown]);
 
   async function login(value: string) {
     if (pending) return;
@@ -155,11 +180,10 @@ function CodeStep({
     setFailures((n) => n + 1);
   }
 
-  async function resend() {
+  async function resend(send: () => Promise<unknown>) {
     setError(null);
     setNotice(null);
-    setCooldown(RESEND_COOLDOWN_SECONDS);
-    const result = await safe(browserApi.auth.requestCode({ email, locale }));
+    const result = await safe(send());
     if (result.error === null) {
       setCode('');
       setNotice(t('codeResent'));
@@ -168,7 +192,6 @@ function CodeStep({
     }
   }
 
-  const resendable = cooldown === 0 && !pending;
   if (awaitingApproval) {
     return (
       <div role="status" className={form}>
@@ -185,14 +208,7 @@ function CodeStep({
         void login(code);
       }}
     >
-      <p>
-        {t.rich('codeSent', {
-          strong: (text) => <strong className="font-semibold">{text}</strong>,
-          email,
-          digits: LOGIN_CODE_LENGTH,
-          minutes: LOGIN_CODE_LIFETIME_MINUTES,
-        })}
-      </p>
+      <p>{description}</p>
       <div key={failures}>
         <CodeInput
           length={LOGIN_CODE_LENGTH}
@@ -224,24 +240,52 @@ function CodeStep({
       <div className="flex flex-col gap-1 text-meta">
         <p className="text-muted">{t('spamHint')}</p>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
-          <button
-            type="button"
-            className={textButton}
-            aria-disabled={!resendable}
-            onClick={() => resendable && void resend()}
-          >
-            {cooldown > 0 ? t('resendIn', { cooldown }) : t('resend')}
-          </button>
-          <button
-            type="button"
-            className={textButton}
-            aria-disabled={pending}
-            onClick={() => !pending && onChangeEmail()}
-          >
-            {t('changeEmail')}
-          </button>
+          {'startHref' in again ? (
+            // API が ID プロバイダーへ移すので、先読みする Link にしない
+            <a href={again.startHref} className={textLink}>
+              {t('ssoAgain')}
+            </a>
+          ) : (
+            <>
+              <ResendButton disabled={pending} onResend={() => void resend(again.resend)} />
+              <button
+                type="button"
+                className={textButton}
+                aria-disabled={pending}
+                onClick={() => !pending && again.onChangeEmail()}
+              >
+                {t('changeEmail')}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </form>
+  );
+}
+
+/** コードを送り直すボタン。送ってすぐは押せず、押せるまでの秒数を出す */
+function ResendButton({ disabled, onResend }: { disabled: boolean; onResend: () => void }) {
+  const t = useTranslations('LoginForm');
+  const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_SECONDS);
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown((s) => s - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+  const resendable = cooldown === 0 && !disabled;
+  return (
+    <button
+      type="button"
+      className={textButton}
+      aria-disabled={!resendable}
+      onClick={() => {
+        if (!resendable) return;
+        setCooldown(RESEND_COOLDOWN_SECONDS);
+        onResend();
+      }}
+    >
+      {cooldown > 0 ? t('resendIn', { cooldown }) : t('resend')}
+    </button>
   );
 }

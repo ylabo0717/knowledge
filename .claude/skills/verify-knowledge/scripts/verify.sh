@@ -93,8 +93,8 @@ pg_ready() {
 }
 api_ready() { curl -fsS "$API/health" | grep -q '"status":"ok"'; }
 worker_ready() {
-  # 起動の最後に登録する 13 の定期実行が DB に入っていること
-  [ "$(sql_q "select count(*) from pgboss.schedule where name in ('revisions.close-idle-sessions','search.embed-notes','search.embed-attachments','auth.purge-expired','notes.purge-trash','insights.rollup','notifications.send','notifications.send-weekly','attachments.read-contents','attachments.convert-office','attachments.delete-unused','storage.cleanup','usage.rollup')")" = 13 ]
+  # 起動の最後に登録する 15 の定期実行が DB に入っていること
+  [ "$(sql_q "select count(*) from pgboss.schedule where name in ('revisions.close-idle-sessions','search.embed-notes','search.embed-attachments','auth.purge-expired','notes.purge-trash','insights.rollup','notifications.send','notifications.send-weekly','attachments.read-contents','attachments.convert-office','attachments.delete-unused','storage.cleanup','usage.rollup','usage.purge','outbox.purge')")" = 15 ]
 }
 # grep -q は見つけたところで読むのをやめ、curl が書き込みの失敗で終わる（pipefail で NG になる）ので、最後まで読ませる
 web_ready() { curl -fsS "$WEB/" | grep 'ナレッジ共有サービス' >/dev/null; }
@@ -301,12 +301,12 @@ cmd_sql() {
 # 発行の API（/me/tokens）はログインのセッションからだけ使えるので、DB に直接書く。
 # 保存するのは値の SHA-256（小文字の 16 進）だけ。API の PostgresApiTokenRepository と同じ形
 cmd_token() {
-  [ $# -ge 2 ] || die "使い方: verify.sh token <ユーザー名> <スコープ（notes:read / notes:write）...>"
+  [ $# -ge 2 ] || die "使い方: verify.sh token <ユーザー名> <スコープ（notes:read / notes:draft / notes:write）...>"
   local handle=$1; shift
   [[ "$handle" =~ ^[a-z0-9-]+$ ]] || die "ユーザー名は英小文字・数字・ハイフンだけにしてください"
   local scope scopes=""
   for scope in "$@"; do
-    [[ "$scope" =~ ^(notes:(read|write)|usage:read)$ ]] || die "知らないスコープです: $scope"
+    [[ "$scope" =~ ^(notes:(read|draft|write)|usage:read)$ ]] || die "知らないスコープです: $scope"
     scopes+="${scopes:+,}'$scope'"
   done
   local secret

@@ -42,6 +42,7 @@ const logger = getLogger(['api', 'search']);
 /** cursor に入れる、全文検索の並びの中の位置（中核の SearchCursor） */
 const position = z.object({
   titleMatch: z.boolean(),
+  outdated: z.boolean(),
   updatedAt: dateTimeInput,
   id: z.guid(),
 });
@@ -104,8 +105,8 @@ const hybridCursor = cursorCodec(
 /**
  * 結果と並びを決める条件の指紋。cursor を作ったときと違えば、その cursor の位置はいまの並びの位置ではない。
  * 探す語は英字の大文字と小文字を区別せずに探すので、小文字にそろえて比べる（同じ語なら partial と literal は同じ結果になる）。
- * all は識別子の照合が違うので指紋に足す。hybrid は並びが違うので指紋に足し、意味検索で埋め込む q もそのまま足す（語に分けると同じでも、大小・空白・重ねた語が違えば
- * 意味検索の並びが違う）
+ * all は識別子の照合が違うので指紋に足す。hybrid は並びが違うので指紋に足し、意味検索で埋め込む q もそのまま足す（語に分けると同じでも、
+ * 大小・空白・重ねた語が違えば意味検索の並びが違う）
  */
 function conditionsOf(query: {
   q: string;
@@ -158,17 +159,22 @@ function decodeCursor(cursor: string, conditions: string): { after: SearchCursor
 }
 
 /** cursor の位置を、全文検索の並びの位置に戻す */
-const positionOf = ({ titleMatch, updatedAt, id }: z.output<typeof position>): SearchCursor => ({
+const positionOf = ({
   titleMatch,
+  outdated,
+  updatedAt,
+  id,
+}: z.output<typeof position>): SearchCursor => ({
+  titleMatch,
+  outdated,
   updatedAt: new Date(updatedAt),
   id,
 });
 
 /** 全文検索の並びの位置を、cursor の位置にする */
-const encodePosition = ({ titleMatch, updatedAt, id }: SearchCursor) => ({
-  titleMatch,
-  updatedAt: updatedAt.toISOString(),
-  id,
+const encodePosition = (after: SearchCursor) => ({
+  ...after,
+  updatedAt: after.updatedAt.toISOString(),
 });
 
 /** おすすめの検索の cursor を、並びの位置と期間の起点に戻す。形が違うか、作ったときと条件が違えば 400 */

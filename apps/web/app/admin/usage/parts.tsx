@@ -5,6 +5,7 @@ import { segments } from '../../../components/ui/surface';
 import type { UsageSeries } from '../../../lib/api';
 import {
   type Period,
+  partialReason,
   USAGE_PAGES,
   USAGE_UNITS,
   type UsagePage,
@@ -26,13 +27,14 @@ export function periodNames(
   { unit, points }: { unit: UsageSeries['unit']; points: Period[] },
   i: number,
 ) {
-  const { from, to, complete } = points[i] as Period;
+  const point = points[i] as Period;
+  const { from, to } = point;
   const label = periodLabel(unit, from, points[i - 1]?.from);
   return {
     key: from,
     label,
     title: unit === 'week' ? rangeLabel({ from, to }) : periodLabel(unit, from),
-    partial: !complete,
+    partial: partialReason(point),
   };
 }
 

@@ -8,7 +8,9 @@ import {
   heatLevel,
   nextMonthReturns,
   notesReadBy,
+  partialReason,
   percent,
+  questRows,
   questTotals,
   recentTotals,
   seriesRange,
@@ -142,6 +144,16 @@ describe('読む人の使い方', () => {
     const quests = { direct: 5, retried: 2, notOpened: 1, noResults: 2 };
     expect(questTotals(quests)).toEqual({ found: 7, unfound: 3, all: 10 });
   });
+
+  it('言葉を記録しない設定では、すぐ見つかった分と探し直して見つかった分をまとめる', () => {
+    const quests = { direct: 5, retried: 2, notOpened: 1, noResults: 2 };
+    const unfound = [
+      ['notOpened', 1],
+      ['noResults', 2],
+    ];
+    expect(questRows(quests, true)).toEqual([['direct', 5], ['retried', 2], ...unfound]);
+    expect(questRows(quests, false)).toEqual([['found', 7], ...unfound]);
+  });
 });
 
 describe('書く人の使い方', () => {
@@ -205,4 +217,14 @@ it('タグの表は、選んだ列の多い順に並べる。同じ値は読ま�
     'なし・少',
   ]);
   expect(sortThemes(themes, 'reads').map((t) => t.reads)).toEqual([9, 7, 5, 3, 1]);
+});
+
+describe('ほかの期間と比べられない理由', () => {
+  it.each([
+    [{ complete: true, recordsMissing: false }, undefined],
+    [{ complete: false, recordsMissing: false }, 'ongoing'],
+    [{ complete: false, recordsMissing: true }, 'recordsMissing'],
+  ])('%o は %s', (period, reason) => {
+    expect(partialReason(period)).toBe(reason);
+  });
 });

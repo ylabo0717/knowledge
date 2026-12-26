@@ -92,6 +92,23 @@ export function describeNoteViewRepository(
       expect(await f.repository.ownerDailyTotals(purged.ownerId, '2026-01-01')).toEqual([]);
     });
 
+    it('決めた日より前の閲覧だけを消し、消した数を返す。読んだ人の累計と既読は残る', async () => {
+      const f = await create();
+      const old = { ...view(), day: '2026-11-27' };
+      const kept = { ...old, viewerId: id(), day: '2026-11-28' };
+      for (const v of [old, kept]) await f.repository.record(v);
+      await f.repository.markRead(old.viewerId, old.noteId);
+      await f.repository.rollup([old.day, kept.day]);
+
+      expect(await f.repository.deleteBefore('2026-11-28')).toBe(1);
+      expect(await f.repository.deleteBefore('2026-11-28')).toBe(0);
+      expect(await f.recorded()).toEqual([kept]);
+      expect(await f.repository.noteTotals([old.noteId], kept.day)).toEqual(
+        new Map([[old.noteId, { readers: 2, readersToday: 1, aiReferences: 0 }]]),
+      );
+      expect(await f.repository.readNoteIds(old.viewerId)).toEqual([old.noteId]);
+    });
+
     describe('既読（markRead・readNoteIds）', () => {
       it('読んだノートの ID を、読んだ人ごとに返す。何度読んでも 1 つで、読んでいなければ空', async () => {
         const f = await create();

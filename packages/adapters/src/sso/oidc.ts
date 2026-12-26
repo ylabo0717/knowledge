@@ -45,7 +45,7 @@ export class OidcSsoProvider implements SsoProvider {
 
   constructor(private readonly config: OidcConfig) {}
 
-  async begin(): Promise<{ url: string; secret: string }> {
+  async begin({ confirm }: { confirm: boolean }): Promise<{ url: string; secret: string }> {
     const configuration = await this.configuration();
     const checks: Checks = {
       state: client.randomState(),
@@ -59,6 +59,8 @@ export class OidcSsoProvider implements SsoProvider {
       nonce: checks.nonce,
       code_challenge: await client.calculatePKCECodeChallenge(checks.codeVerifier),
       code_challenge_method: 'S256',
+      // max_age を付けると、確かめた時刻（auth_time）が必ず返る（OpenID Connect Core 3.1.2.1）
+      ...(confirm && { prompt: 'login', max_age: '0' }),
     });
     return { url: url.href, secret: JSON.stringify(checks) };
   }
@@ -89,6 +91,7 @@ export class OidcSsoProvider implements SsoProvider {
       email: typeof source.email === 'string' ? source.email : null,
       emailVerified: toBoolean(source.email_verified),
       name: typeof name === 'string' ? name : null,
+      authenticatedAt: claims.auth_time === undefined ? null : new Date(claims.auth_time * 1000),
     };
   }
 

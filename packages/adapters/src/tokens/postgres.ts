@@ -8,10 +8,11 @@ import {
   type TokenScope,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, desc, eq, gt, gte, isNull, lte, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, isNull, lte, type SQL } from 'drizzle-orm';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
+import { auditRow } from '../users/audit-row.js';
 
-const { apiTokens, uploadSecrets, users } = schema;
+const { apiTokens, uploadSecrets, users, sessions, auditLogs } = schema;
 
 /** 秘密の値は保存せず、その SHA-256（小文字の 16 進）を token_hash に保存する */
 const hashSecret = (secret: string) => createHash('sha256').update(secret).digest('hex');
@@ -29,7 +30,15 @@ const summaryColumns = {
   expiresAt: apiTokens.expiresAt,
 };
 
-/** API トークンの保存。認証のモジュールが持つテーブル（api_tokens / upload_secrets / users）を読み書きする */
+/** その人のまだ失効していないトークンを、すべて失効させる。ユーザーの変更と同じトランザクションで呼ぶ */
+export async function revokeTokens(tx: Pick<Db, 'update'>, userId: string, at: Date) {
+  await tx
+    .update(apiTokens)
+    .set({ revokedAt: at })
+    .where(and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt)));
+}
+
+/** API トークンの保存。認証のモジュールが持つテーブル（api_tokens / upload_secrets）を読み書きし、持ち主とセッションを読む。発行と失効は監査ログに書く */
 export class PostgresApiTokenRepository implements ApiTokenRepository {
   constructor(private readonly db: Db) {}
 
@@ -65,17 +74,39 @@ export class PostgresApiTokenRepository implements ApiTokenRepository {
     };
   }
 
-  async create(token: {
-    userId: string;
-    name: string;
-    scopes: TokenScope[];
-    createdAt: Date;
-    expiresAt: Date | null;
-  }): Promise<{ id: string; secret: string }> {
+  async create(
+    token: {
+      userId: string;
+      name: string;
+      scopes: TokenScope[];
+      createdAt: Date;
+      expiresAt: Date | null;
+    },
+    session: string,
+  ): Promise<{ id: string; secret: string } | null> {
     const secret = newSecret();
     const id = uuidV7Ids.newId();
-    await this.db.insert(apiTokens).values({ id, tokenHash: hashSecret(secret), ...token });
-    return { id, secret };
+    return this.db.transaction(async (tx) => {
+      // 一括の失効は、ユーザーの行をロックしてからセッションを消し、トークンを失効させる。先に同じ行を押さえてから
+      // セッションを見るので、失効が先なら作らず、こちらが先なら、作ったトークンも失効する
+      await tx.select().from(users).where(eq(users.id, token.userId)).for('key share');
+      const [live] = await tx
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(and(eq(sessions.tokenHash, hashSecret(session)), eq(sessions.userId, token.userId)));
+      if (live === undefined) return null;
+      await tx.insert(apiTokens).values({ id, tokenHash: hashSecret(secret), ...token });
+      await tx.insert(auditLogs).values(
+        auditRow({
+          actorId: token.userId,
+          action: 'token.issued',
+          targetId: id,
+          detail: token.name,
+          at: token.createdAt,
+        }),
+      );
+      return { id, secret };
+    });
   }
 
   async listActive(userId: string): Promise<ApiTokenSummary[]> {
@@ -109,15 +140,29 @@ export class PostgresApiTokenRepository implements ApiTokenRepository {
 
   async revoke(userId: string, tokenId: string, at: Date): Promise<boolean> {
     if (!isUuid(tokenId)) return false;
-    // もう失効していれば最初の日時を残す。読んでから書くと、同時に失効させたときに日時が入れ替わるので 1 つの文で決める
-    const revoked = await this.db
-      .update(apiTokens)
-      .set({
-        revokedAt: sql`coalesce(${apiTokens.revokedAt}, ${at.toISOString()}::timestamptz)`,
-      })
-      .where(and(eq(apiTokens.id, tokenId), eq(apiTokens.userId, userId)))
-      .returning({ id: apiTokens.id });
-    return revoked.length > 0;
+    const own = and(eq(apiTokens.id, tokenId), eq(apiTokens.userId, userId));
+    return this.db.transaction(async (tx) => {
+      // もう失効していれば最初の日時を残す。読んでから書くと、同時に失効させたときに日時が入れ替わるので 1 つの文で決める
+      const [revoked] = await tx
+        .update(apiTokens)
+        .set({ revokedAt: at })
+        .where(and(own, isNull(apiTokens.revokedAt)))
+        .returning({ name: apiTokens.name });
+      if (revoked === undefined) {
+        const [token] = await tx.select({ id: apiTokens.id }).from(apiTokens).where(own);
+        return token !== undefined;
+      }
+      await tx.insert(auditLogs).values(
+        auditRow({
+          actorId: userId,
+          action: 'token.revoked',
+          targetId: tokenId,
+          detail: revoked.name,
+          at,
+        }),
+      );
+      return true;
+    });
   }
 
   async markUsed(tokenId: string, at: Date): Promise<void> {

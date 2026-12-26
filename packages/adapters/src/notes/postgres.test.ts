@@ -666,6 +666,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           feedWorthy,
           share: { added: 4, removed: 0 },
           access: null,
+          clearOutdated: false,
           at: publishedAt,
           lastFeedAt: feedWorthy ? publishedAt : null,
           events: [
@@ -794,6 +795,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           feedWorthy: false,
           share: null,
           access: null,
+          clearOutdated: false,
           at,
           lastFeedAt: null,
           events: [],
@@ -1035,6 +1037,18 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       const republished = await repository.findById(c.id);
       expect(republished?.firstPublishedAt).toEqual(new Date(old));
       expect(republished?.updatedAt).not.toEqual(new Date(old));
+    });
+
+    it('setStatus は、印が変わったときだけ、索引を作り直すイベントを 1 件書く', async () => {
+      const { owner, tokenId } = await insertOwner();
+      const c = agentCreation(owner, tokenId);
+      const repository = new PostgresNoteRepository(testDb.db);
+      await repository.create(c);
+      for (const status of ['normal', 'outdated', 'outdated'] as const) {
+        await repository.setStatus(c.id, owner.id, { status }, at);
+      }
+      const { events } = await rowsOf(c.id);
+      expect(events.filter(({ type }) => type === 'note.status_changed')).toHaveLength(1);
     });
 
     describe('changeAccess', () => {

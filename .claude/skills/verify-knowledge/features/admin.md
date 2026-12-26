@@ -4,11 +4,13 @@
 
 ## Sub-features
 
-- `admin-emails`: `ADMIN_EMAILS` にある人はログインのたびに管理者になる。初めてなったときだけ監査ログに操作した人が空（`actor: null`）の記録。
+- `admin-emails`: `ADMIN_EMAILS` にある人は、初めてのログインのときか、有効な管理者が 1 人もいないときに管理者になる（管理画面で外した人は、ログインし直しても一般のまま）。なったときは監査ログに操作した人が空（`actor: null`）の記録。
 - `admin-users`: 一覧は承認待ちが先、次にユーザー名の順で、`email`・役割・`lastLoginAt`。`q`（表示名・ユーザー名・メールアドレスに含む）と `filter`（`pending`・`disabled`・`admin`）で絞れる。`limit` と `cursor` で続き。画面は `/admin` の `search` の欄と `navigation "ユーザーの絞り込み"`。
 - `admin-role`: `PATCH {"role":"admin"|"member"}` で変える。変わったときだけ監査ログに残る。自分は 409 `OWN_ROLE`、いない人は 404 `USER_NOT_FOUND`。
+- `admin-revoke-access`: `POST /admin/users/<id>/revoke-access`。その人のセッション・トークン・ログインのコードとリンク・一時 URL がすべて使えなくなる。アカウントの状態は変わらず、無効→失効→有効の順に行っても前のトークンは 401 のまま。自分にもできる（いまのセッションも 401 になる）。監査ログは毎回 `user.access_revoked`。画面は `/admin` の行（承認待ちの人を除く）の `button "<名前>のログインとトークンを失効"` → 確かめるダイアログ → 行に「ログインとトークンを失効させました」。
 - `admin-disable`: `POST /admin/users/<id>/disable`・`/enable`。無効にすると、その人のセッションもトークンもすぐ 401。自分は 409 `OWN_ACCOUNT`。承認待ちの人は `POST /admin/users/<id>/reject` で却下（無効）にし、もう承認されていれば 409 `USER_ALREADY_APPROVED`。戻しても前のセッションは 401 のままで、トークンはまた使える。監査ログは `user.disabled`・`user.enabled`。画面は `/admin` の行の `button "<名前>を無効にする"`・`"<名前>を却下"`・`"<名前>を有効に戻す"` → 確かめるダイアログ。 応答が届かなければ「変更できたかどうかを確認できませんでした。」と出し、一覧は読み直さない。
 - `admin-transfer-notes`: `POST /admin/users/<id>/transfer-notes` に `{"to":"<ユーザー名>"}` の JSON。無効の人のノートのうち、公開したことのある公開ノートと指定した人だけのノートの持ち主を替え、200 `{"count":<数>}`。非公開・未公開・ゴミ箱のノートは替えない。もう一度送ると `count` が 0。無効でない人は 409 `USER_NOT_DISABLED`、いないか有効でない人への引き継ぎは 422 `NEW_OWNER_NOT_FOUND`。画面は `/admin?filter=disabled` の行の「ノートを引き継ぐ」。監査ログは `user.notes_transferred`
+- `audit-security`: 管理者の操作のほかに、`user.sso_linked`（SSO の初めてのログイン。`detail` は発行者）、`user.login_blocked`（11 回目の照合で 1 回だけ。`actor` は null、いない人のアドレスでは残らない）、`user.login_link_used`、`token.issued`・`token.revoked`（`targetId` はトークン、`detail` は名前。もう失効したものは残らない）、`notes.exported`（`GET /notes.zip`。トークンでも）が残る。秘密の値とメールアドレスは入らない。
 - `admin-auth`: 管理者でないセッションとトークンは 403。画面は管理者でなければ 404 の画面。
 - `admin-notes`: `POST /admin/notes/<id>/read` は他人の非公開ノートと、自分が選ばれていない「指定した人だけ」のノートも返し（`markdown` と `html`）、返す前に監査ログ `note.read_by_admin`（対象はノートの ID）。公開ノートと自分のノートは残さない。まだ公開していないノートとゴミ箱は 404。一般の人とトークンは 403。
 - `web-admin-links`: `/admin` の上の `navigation "管理画面のメニュー"` に「利用状況」「全体設定」「監査ログ」「配信の状態」「Webhook」。入口はマイページと、管理者だけのヘッダーのメニューの `menuitem "管理画面"`。
@@ -27,6 +29,7 @@
 - `admin-deliveries`: `GET /admin/deliveries` は、未配信（`pending`）・再試行待ち（`retrying`）・隔離（`quarantined`）の件数、最も古い未配信の時刻（`oldestPendingAt`）、失敗したイベント（`failed`。種類・対象の ID・失敗した回数・失敗の種類・次の時刻。隔離したら `nextAttemptAt` が null）。ノートの題と本文は出ない。`POST /admin/deliveries/<id>/retry` は隔離したイベントを次の配信に乗せて 204（隔離していなければ何もせず 204、なければ 404 `EVENT_NOT_FOUND`）。一般の人とトークンは 403。失敗するイベントの作り方は [worker-queues.md](./worker-queues.md) の「失敗するイベントを飛ばす」。
 - `web-admin-deliveries`: `/admin` の `link "配信の状態"` → `/admin/deliveries`。4 つの数と、失敗したイベントの表。隔離した行に `button "<イベント>（<ID>）の配信を再実行"`（`data-agent-confirm`）。押すと行が消えて「未配信」が 1 増える。失敗がなければ「失敗したイベントはありません。」。
 - `admin-announcement`: `GET`・`PATCH /admin/settings/announcement` は `{message}`（PATCH は `base: {message}` も）。空でなければ、ログイン中の全員の `GET /announcement` が `{announcement: {id, message}}` になり、空なら `null`。文を変えると `id` が変わる。トークンは 403。画面は `/admin/settings` のタブ `link "お知らせ"`。どの画面でも右下に `region "お知らせ"` が出て、`button "お知らせを閉じる"` で閉じると、文が変わるまで出ない（localStorage の `closed-announcement`）。監査ログは `settings.announcement_changed`。
+- `admin-usage-records`: `GET`・`PATCH /admin/settings/usage-records` は `{keepSearchWords, retentionDays}`（PATCH は `base` も。`retentionDays` は 90・365・1095 か `null`）。画面は `/admin/settings` のタブ `link "利用状況の記録"`。保存すると、ログインなしの `GET /usage-records` と `/usage-records` の画面がすぐ変わる。消えるところは [usage.md](./usage.md) の `usage-purge`。
 - `admin-semantic-index`: `GET /admin/semantic-index` は、意味検索の索引を使えるか（`state` が `ready`・`notStarted`・`building`・`tooManyQuarantined`）、初期構築の残りと隔離と許す数（`initialBuild`）、未処理（`pending`）・隔離（`quarantined`）の件数、最も古い未処理の時刻（`oldestPendingAt`）、失敗したノート（`failed`。`noteId`・失敗した回数・失敗の種類・次の時刻）。ノートの題と本文は出ない。意味検索を設定していなければ `{"configured":false}` だけ。`POST /admin/semantic-index/notes/<id>/retry` は隔離したノートだけを次のジョブに乗せて 204（隔離していなければ何もせず 204）。一般の人とトークンは 403。失敗するノートの作り方は [semantic-index.md](./semantic-index.md) の「1 つのノートだけ失敗させる」。
 - `web-admin-semantic-index`: `/admin/deliveries` の `region "意味検索"`（イベントは `region "イベント"`）。「索引」（使える・作成前・作成中・停止）・「未処理」・「隔離」・「最も古い未処理」と、使えないときのわけの 1 行、失敗したノートの表。隔離した行に `button "ノート（<ID>）の埋め込みを再実行"`（`data-agent-confirm`）。設定がなければ「意味検索は設定されていません。」だけ。
 

@@ -1,7 +1,7 @@
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import type { Words } from '../../../i18n/words';
-import { axisMax } from '../../../lib/usage-display';
+import { axisMax, type PartialReason } from '../../../lib/usage-display';
 import { ScrollArea } from '../../scroll-area';
 import { columnHeader, numberCell, numberColumnHeader, rowHeader, table } from '../../styles';
 
@@ -89,16 +89,16 @@ export interface Column {
   note?: string | undefined;
   /** 吹き出しと表に出す名前。なければ label */
   title?: string;
-  /** まだ終わっていない期間。棒を薄くする */
-  partial?: boolean;
+  /** 数がそろっていない理由。棒を薄くして、名前に印を添える */
+  partial?: PartialReason | undefined;
   values: number[];
 }
 
-/** 吹き出しと表に出す期間の名前。終わっていない期間には印を添える */
+/** 吹き出しと表に出す期間の名前。数がそろっていない期間には印を添える */
 const fullTitle = (
   { title, label, partial }: Pick<Column, 'title' | 'label' | 'partial'>,
   t: Words<'UsageCharts'>,
-) => (partial ? t('partial', { label: title ?? label }) : (title ?? label));
+) => (partial ? t(partial, { label: title ?? label }) : (title ?? label));
 
 /**
  * 人数の棒を積んだグラフ。棒の上に合計を出す。列が多いときは、数と名前を間引き（吹き出しと表では全部読める）、狭い画面では横に送る。
@@ -233,7 +233,7 @@ export interface RatePoint {
   key: string;
   label: string;
   title?: string;
-  partial?: boolean;
+  partial?: PartialReason | undefined;
   rates: (number | null)[];
 }
 

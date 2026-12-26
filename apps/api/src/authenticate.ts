@@ -1,9 +1,10 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { type OperationAuth, otherUser } from '@knowledge/contract';
+import { type OperationAuth, otherUser, recentLoginRequired } from '@knowledge/contract';
 import {
   authenticateSession,
   authenticateToken,
   type Clock,
+  hasRecentLogin,
   hasScope,
   type SessionViewer,
   type TokenScope,
@@ -122,12 +123,13 @@ export async function authenticateRoute(
 
 /**
  * 要求の持ち主（authenticateRequest）を context に入れる。確かめられなければ 401、
- * 書いた人（契約の WRITER_HEADER）が添えてあって持ち主と違えば 409
+ * 書いた人（契約の WRITER_HEADER）が添えてあって持ち主と違えば 409、最近のログインが要る手続きでそうでなければ 403
  */
 export const signedIn =
   (deps: Pick<AppDeps, 'tokens' | 'sessions' | 'clock'>) =>
   async <TOutput>({
     context,
+    procedure,
     next,
     errors,
   }: {
@@ -142,6 +144,18 @@ export const signedIn =
     if (viewer === null) throw errors.UNAUTHORIZED();
     if (context.writer !== undefined && context.writer !== viewer.userId) {
       const { code, status, message } = otherUser;
+      throw new ORPCError(code, { status, message });
+    }
+    // 手続きごとに付け足すと忘れるので、どの手続きにも付けるここで、契約の条件を見て確かめる。
+    // もともとできない人（トークン、管理者でない人）には、ログインし直させずに、このあとで断る
+    const { auth } = procedure['~orpc'].meta;
+    if (
+      'recentLogin' in auth &&
+      viewer.kind === 'session' &&
+      (auth.kind !== 'admin' || viewer.role === 'admin') &&
+      !(await hasRecentLogin(deps, context.session ?? ''))
+    ) {
+      const { code, status, message } = recentLoginRequired;
       throw new ORPCError(code, { status, message });
     }
     return next({ context: { viewer } });
@@ -166,7 +180,7 @@ export const requireScope = async <TOutput>({
 };
 
 /**
- * 画面のログインのセッションの人だけを通し、context.viewer をその人（SessionViewer）に狭める。トークンなら 403。
+ * 画面のログインのセッションの人だけを通し、context.viewer をその人（SessionViewer）に、context.session をそのセッションの秘密の値に狭める。トークンなら 403。
  * トークンから許すと権限を広げられてしまう操作（トークンの管理）に付ける。signedIn のあとに付ける
  */
 export const requireSession = async <TOutput>({
@@ -174,18 +188,18 @@ export const requireSession = async <TOutput>({
   next,
   errors,
 }: {
-  context: SignedInContext;
+  context: SignedInContext & Pick<RequestContext, 'session'>;
   procedure: ProcedureWith<{ kind: 'session' }>;
   next: MiddlewareNextFn<TOutput>;
   errors: { FORBIDDEN: (options: { message: string }) => Error };
-}): Promise<MiddlewareResult<{ viewer: SessionViewer }, TOutput>> => {
-  const { viewer } = context;
-  if (viewer.kind !== 'session') {
+}): Promise<MiddlewareResult<{ viewer: SessionViewer; session: string }, TOutput>> => {
+  const { viewer, session } = context;
+  if (viewer.kind !== 'session' || session === undefined) {
     throw errors.FORBIDDEN({
       message: 'この操作は API トークンではできません。画面にログインして行ってください。',
     });
   }
-  return next({ context: { viewer } });
+  return next({ context: { viewer, session } });
 };
 
 /** API トークンの人だけを通し、context.viewer をその人（TokenViewer）に狭める。画面のログインなら 403。signedIn のあとに付ける */

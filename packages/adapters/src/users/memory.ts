@@ -8,13 +8,14 @@ import {
   type AuditLogRepository,
   avatarStorageKey,
   foldName,
-  type Locale,
   type MentionCandidate,
   type MentionTarget,
   type NoteOwner,
+  type SignInOptions,
   type SiteSettings,
   type SiteSettingsRepository,
   type SsoIdentity,
+  SsoLinkUnconfirmedError,
   type User,
   type UserProfileChanges,
   type UserRepository,
@@ -44,16 +45,40 @@ const ALL_MAILS: User['notificationMails'] = {
   weekly: true,
 };
 
+/** メモリーに持つ API トークンの行 */
+export interface TokenRow {
+  id: string;
+  userId: string;
+  name: string;
+  /** 保存されている文字列のまま。知らないスコープも入れられる */
+  scopes: string[];
+  createdAt: Date;
+  lastUsedAt: Date | null;
+  expiresAt: Date | null;
+  revokedAt: Date | null;
+}
+
 /**
  * メモリーに持つユーザー。テストや手元の試行で使う。
- * ノート・セッション・トークンのメモリー実装はこれを持ち主の表として共有する
+ * ノート・セッション・トークン・ログインのコードのメモリー実装はこれを持ち主の表として共有する
  */
 export class MemoryUserRepository implements UserRepository {
   private readonly rows = new Map<string, UserRow>();
   /** 監査ログ。MemoryAuditLogRepository が読む */
   readonly audits: (AuditEntry & { id: string })[] = [];
   /** 秘密の値 → 画面のセッション。MemorySessionRepository が読み書きする。有効に戻すときに一緒に消すので、ここに持つ */
-  readonly sessions = new Map<string, { id: string; userId: string; expiresAt: Date }>();
+  readonly sessions = new Map<
+    string,
+    { id: string; userId: string; expiresAt: Date; confirmedAt: Date | null }
+  >();
+  /** 秘密の値 → API トークン。MemoryApiTokenRepository が読み書きする。sessions と同じ理由でここに持つ */
+  readonly tokens = new Map<string, TokenRow>();
+  /** アドレス → ログインのコードとリンク（どちらも最新の 1 つだけ）。MemoryLoginCodeRepository が読み書きする。sessions と同じ理由でここに持つ */
+  readonly loginCodes = new Map<
+    string,
+    { challengeHash: string; codeHash: string; expiresAt: Date; sso: SsoIdentity | null }
+  >();
+  readonly loginLinks = new Map<string, { tokenHash: string; expiresAt: Date }>();
 
   /** storageCleanups はアイコンの画像の予約で、MemoryAttachmentRepository と共有できる */
   constructor(readonly storageCleanups = new MemoryStorageCleanupRepository()) {}
@@ -89,31 +114,47 @@ export class MemoryUserRepository implements UserRepository {
     return id;
   }
 
-  async signIn(
-    email: string,
-    at: Date,
-    options: {
-      pending?: boolean;
-      sso?: SsoIdentity;
-      displayName?: string;
-      locale?: Locale;
-    } = {},
-  ): Promise<User> {
+  async signIn(email: string, at: Date, options: SignInOptions = {}): Promise<User> {
     const identity = options.sso ? ssoKey(options.sso) : `email:${email}`;
     const rows = [...this.rows.values()];
     const local = email.slice(0, email.lastIndexOf('@'));
+    const linked = rows.find((r) => options.sso && r.identities.has(identity));
+    const existing = linked ?? rows.find((r) => r.email === email);
+    if (options.sso && !options.linkConfirmed && !linked && existing) {
+      throw new SsoLinkUnconfirmedError();
+    }
     const row =
-      rows.find((r) => options.sso && r.identities.has(identity)) ??
-      rows.find((r) => r.email === email) ??
+      existing ??
       this.rows.get(
         this.insert({
           handle: freeHandle(local, rows),
           displayName: options.displayName ?? local,
           email,
           pending: options.pending ?? false,
+          role: options.admin ? 'admin' : 'member',
         }),
       );
     if (row === undefined) throw new Error('作ったユーザーが見つからない');
+    if (options.admin && !existing) {
+      this.audits.push({
+        id: uuidV7Ids.newId(),
+        actorId: null,
+        action: 'user.role_changed',
+        targetId: row.id,
+        detail: 'admin',
+        at,
+      });
+    }
+    if (options.sso && !row.identities.has(identity)) {
+      this.audits.push({
+        id: uuidV7Ids.newId(),
+        actorId: row.id,
+        action: 'user.sso_linked',
+        targetId: row.id,
+        detail: options.sso.issuer,
+        at,
+      });
+    }
     row.identities.add(identity);
     row.lastLoginAt = at;
     row.locale ??= options.locale ?? null;
@@ -227,13 +268,27 @@ export class MemoryUserRepository implements UserRepository {
   ): Promise<User | null | 'actor_not_admin'> {
     return this.changeAsAdmin(id, audit, (row) => {
       if (row.disabled === disabled) return null;
-      if (!disabled) {
-        for (const [secret, session] of this.sessions) {
-          if (session.userId === id) this.sessions.delete(secret);
-        }
-      }
+      if (!disabled) this.deleteSessions(id);
       return { disabled, pending: row.pending && !disabled };
     });
+  }
+
+  async revokeAccess(id: string, audit: AuditEntry): Promise<User | null | 'actor_not_admin'> {
+    return this.changeAsAdmin(id, audit, ({ email }) => {
+      this.deleteSessions(id);
+      this.loginCodes.delete(email);
+      this.loginLinks.delete(email);
+      for (const token of this.tokens.values()) {
+        if (token.userId === id) token.revokedAt ??= audit.at;
+      }
+      return {};
+    });
+  }
+
+  private deleteSessions(userId: string): void {
+    for (const [secret, session] of this.sessions) {
+      if (session.userId === userId) this.sessions.delete(secret);
+    }
   }
 
   private changeAsAdmin(

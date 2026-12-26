@@ -52,6 +52,7 @@ import { seenTarget } from './testing.js';
 const now = new Date('2026-11-26T10:00:00+09:00');
 
 interface Result {
+  status: string;
   id: string;
   title: string;
   url: string;
@@ -829,6 +830,7 @@ describe('GET /search', () => {
       tagKeys: [],
       revision: 1,
       updatedAt: now,
+      outdated: false,
       attachmentIds: [],
     });
     expect(await s.searchFor({ q: '人事' }, aliceToken)).toEqual({
@@ -984,6 +986,47 @@ describe('GET /search', () => {
     await s.deliver();
     return { classic, preparation, ledger, importErrors };
   }
+
+  it('古いとしたノートは、あとから公開しても、一致順で同じ合い方のノートの後ろに出る。検索から消えず、更新順では先に出る', async () => {
+    const s = setup();
+    const token = s.user('alice').token();
+    const current = await s.createNote(token, { title: 'ERR_42 復旧手順', markdown: 'A 系統' });
+    s.setNow(1);
+    const old = await s.createNote(token, { title: 'ERR_42 復旧手順', markdown: 'B 系統' });
+    await s.deliver();
+    expect(idsOf(await s.searchFor({ q: 'ERR_42' }, token))).toEqual([old, current]);
+
+    const mark = async (status: string) => {
+      const res = await s.app.request(`/api/v1/notes/${old}/status`, {
+        method: 'PUT',
+        headers: { authorization: token, 'content-type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      expect(res.status).toBe(200);
+      await s.deliver();
+    };
+    await mark('outdated');
+    for (const match of ['literal', 'all', 'hybrid']) {
+      const page = await s.searchFor({ q: 'ERR_42', match }, token);
+      expect(page.results.map((r) => [r.id, r.status])).toEqual([
+        [current, 'normal'],
+        [old, 'outdated'],
+      ]);
+    }
+    const first = await s.searchFor({ q: 'ERR_42', limit: '1' }, token);
+    const rest = await s.searchFor(
+      { q: 'ERR_42', limit: '1', cursor: first.nextCursor ?? '' },
+      token,
+    );
+    expect([first, rest].map(idsOf)).toEqual([[current], [old]]);
+    expect(idsOf(await s.searchFor({ q: 'ERR_42', sort: 'updated' }, token))).toEqual([
+      old,
+      current,
+    ]);
+
+    await mark('normal');
+    expect(idsOf(await s.searchFor({ q: 'ERR_42' }, token))).toEqual([old, current]);
+  });
 
   it('結果に語がそろったところ（coverage）を添える。sort=updated は題に含むかによらず公開日時の新しい順、period=7d はいまから 7 日前より後に公開したものだけ', async () => {
     const s = setup();
@@ -1463,6 +1506,8 @@ describe('GET /search', () => {
     for (const cursor of [
       'not-a-cursor',
       encode({ updatedAt: '2026-11-26T01:00:00.000Z', id: crypto.randomUUID() }),
+      // 古いかの印のない位置
+      encode({ titleMatch: true, updatedAt: '2026-11-26T01:00:00.000Z', id: crypto.randomUUID() }),
       encode({ titleMatch: 'yes', updatedAt: '2026-11-26T01:00:00.000Z', id: crypto.randomUUID() }),
     ]) {
       await expectProblem(

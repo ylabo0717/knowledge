@@ -1,9 +1,19 @@
-import type { ApiTokenRepository, TokenScope, UserRole } from '@knowledge/core';
+import type {
+  ApiTokenRepository,
+  AuditLogRepository,
+  SessionRepository,
+  TokenScope,
+  UserRole,
+} from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 
 /** 共通テストに渡すもの */
 export interface ApiTokenRepositoryFixture {
   repository: ApiTokenRepository;
+  /** トークンを作るときに要る、画面のセッション */
+  sessions: SessionRepository;
+  /** 発行と失効で書いた監査ログを読む */
+  auditLogs: AuditLogRepository;
   /** トークンの持ち主になるユーザーを書き、ID を返す */
   insertUser(user: { disabled: boolean; role?: UserRole }): Promise<string>;
   /**
@@ -28,7 +38,7 @@ export function describeApiTokenRepository(
     const at = (iso: string) => new Date(`${iso}+09:00`);
 
     /** userId のトークンを作る。指定しなかった項目は既定の値 */
-    const issue = (
+    const issue = async (
       f: ApiTokenRepositoryFixture,
       userId: string,
       over: Partial<{
@@ -37,15 +47,35 @@ export function describeApiTokenRepository(
         createdAt: Date;
         expiresAt: Date | null;
       }> = {},
-    ) =>
-      f.repository.create({
+    ) => {
+      const token = {
         userId,
         name: 'Claude Code',
-        scopes: ['notes:read'],
+        scopes: ['notes:read' as const],
         createdAt,
         expiresAt,
         ...over,
-      });
+      };
+      const created = await f.repository.create(token, await signIn(f, userId));
+      if (created === null) throw new Error('セッションがあるのに作れない');
+      return created;
+    };
+
+    const signIn = (f: ApiTokenRepositoryFixture, userId: string) =>
+      f.sessions.create({ userId, createdAt, expiresAt, confirmedAt: null });
+
+    it('本人のセッションが残っていなければ、作らない', async () => {
+      const f = await create();
+      const userId = await f.insertUser({ disabled: false });
+      const other = await f.insertUser({ disabled: false });
+      const deleted = await signIn(f, userId);
+      await f.sessions.deleteBySecret(deleted);
+      const token = { userId, name: 'x', scopes: [], createdAt, expiresAt };
+      for (const session of [deleted, await signIn(f, other), '']) {
+        expect(await f.repository.create(token, session)).toBeNull();
+      }
+      expect(await f.repository.listActive(userId)).toEqual([]);
+    });
 
     it('作ったトークンを、返した秘密の値で読み出せる', async () => {
       const f = await create();
@@ -184,6 +214,22 @@ export function describeApiTokenRepository(
       expect(await f.repository.revoke(userId, gone.id, at('2026-11-28T11:00:00'))).toBe(true);
       expect((await f.repository.listActive(userId)).map((t) => t.id)).toEqual([kept.id]);
       expect((await f.repository.findBySecret(kept.secret))?.revokedAt).toBeNull();
+    });
+
+    it('発行したときと、初めて失効させたときだけ、だれのどのトークンかを監査ログに残す。秘密の値は残さない', async () => {
+      const f = await create();
+      const userId = await f.insertUser({ disabled: false });
+      const { id, secret } = await issue(f, userId, { name: '検索用' });
+      const revokedAt = at('2026-11-28T11:00:00');
+      await f.repository.revoke(await f.insertUser({ disabled: false }), id, revokedAt);
+      await f.repository.revoke(userId, id, revokedAt);
+      await f.repository.revoke(userId, id, at('2026-11-28T12:00:00'));
+      const logs = (await f.auditLogs.list(null, 100)).filter((log) => log.targetId === id);
+      expect(logs).toMatchObject([
+        { action: 'token.revoked', actor: { id: userId }, detail: '検索用', at: revokedAt },
+        { action: 'token.issued', actor: { id: userId }, detail: '検索用', at: createdAt },
+      ]);
+      expect(JSON.stringify(logs)).not.toContain(secret);
     });
 
     it('listRevoked は、持ち主の since 以降に失効させたトークンを、失効した日時の新しい順に返す', async () => {

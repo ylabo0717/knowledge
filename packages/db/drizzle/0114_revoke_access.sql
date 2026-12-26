@@ -1,0 +1,1 @@
+ALTER TYPE "public"."audit_action" ADD VALUE 'user.access_revoked' BEFORE 'user.notes_transferred';

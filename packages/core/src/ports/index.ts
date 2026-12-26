@@ -51,12 +51,13 @@ import type {
   NoteDraft,
   NoteHeading,
   NoteOwner,
-  NoteStatus,
   NoteSummary,
   NoteTrash,
+  OutdatedState,
   OutgoingLink,
   PublicNote,
   PublishedNote,
+  StatusChange,
   TrashedNote,
   Visibility,
 } from '../domain/note.js';
@@ -101,14 +102,22 @@ export interface ApiTokenRepository {
    * 失効・期限切れでも保存されていれば返す（使えるかは中核が決める）
    */
   findBySecret(secret: string): Promise<ApiToken | null>;
-  /** トークンを保存し、ID と秘密の値（持ち主に一度だけ見せる）を返す。保存するのは秘密の値のハッシュだけ */
-  create(token: {
-    userId: string;
-    name: string;
-    scopes: TokenScope[];
-    createdAt: Date;
-    expiresAt: Date | null;
-  }): Promise<{ id: string; secret: string }>;
+  /**
+   * トークンを保存し、ID と秘密の値（持ち主に一度だけ見せる）を返す。保存するのは秘密の値のハッシュだけ。
+   * session（発行を頼んだ画面のセッションの秘密の値）が userId のものとして残っていなければ、保存せずに null。
+   * 一括の失効（UserRepository の revokeAccess）と同時でも、失効したセッションで作ったトークンは残らない。
+   * 保存したら、同じトランザクションで監査ログに token.issued を書く
+   */
+  create(
+    token: {
+      userId: string;
+      name: string;
+      scopes: TokenScope[];
+      createdAt: Date;
+      expiresAt: Date | null;
+    },
+    session: string,
+  ): Promise<{ id: string; secret: string } | null>;
   /** userId のトークンのうち失効していないもの（期限切れも含む）を、作った日時の新しい順（同じなら ID の大きい順）にすべて返す */
   listActive(userId: string): Promise<ApiTokenSummary[]>;
   /** userId のトークンのうち since 以降に失効させたものを、失効した日時の新しい順（同じなら ID の大きい順）にすべて返す */
@@ -117,7 +126,8 @@ export interface ApiTokenRepository {
   findName(userId: string, tokenId: string): Promise<string | null>;
   /**
    * userId の tokenId のトークンを at に失効させる。もう失効していれば、失効した日時を変えない。
-   * userId のトークンなら（もう失効していても）true。ないか、ほかの人のトークンか、ID の形が正しくなければ false
+   * userId のトークンなら（もう失効していても）true。ないか、ほかの人のトークンか、ID の形が正しくなければ false。
+   * 失効させたときだけ、同じトランザクションで監査ログに token.revoked を書く
    */
   revoke(userId: string, tokenId: string, at: Date): Promise<boolean>;
   /** tokenId のトークンの最終利用を at にする。なければ何もしない */
@@ -147,9 +157,14 @@ export interface LoginCodeRepository {
    * email（normalizeEmail でまとめたもの）の新しいコード（6 桁の数字）と秘密の値を作り、前のコードと置き換えて、
    * 秘密の値とコードを返す。前のコードはもう使えない
    */
-  issue(email: string, expiresAt: Date): Promise<{ challenge: string; code: string }>;
-  /** 秘密の値のコードのアドレス。ないか、期限（expiresAt ちょうどから使えない）が切れていれば null */
-  findEmail(challenge: string, now: Date): Promise<string | null>;
+  issue(
+    email: string,
+    expiresAt: Date,
+    /** コードが合ったら email の人につなぐ SSO の ID。省けばログインのコード */
+    sso?: SsoIdentity,
+  ): Promise<{ challenge: string; code: string }>;
+  /** 秘密の値のコードのアドレスと、つなぐ SSO の ID（ログインのコードなら null）。ないか、期限（expiresAt ちょうどから使えない）が切れていれば null */
+  find(challenge: string, now: Date): Promise<{ email: string; sso: SsoIdentity | null } | null>;
   /**
    * 秘密の値のコードが code と同じで期限が切れていなければ、コードを消してアドレスを返す。違えば消さずに null。
    * 同時に呼ばれても、1 つのコードで返すアドレスは 1 回だけ
@@ -208,6 +223,14 @@ export interface Announcement {
   message: string;
 }
 
+/** だれが何をしたかの記録（利用の記録・閲覧・使った日）の残し方 */
+export interface UsageRecordSettings {
+  /** 検索した言葉を残すか。残さなくても、検索したこととその件数は残す */
+  keepSearchWords: boolean;
+  /** 残す日数。null なら期限なし */
+  retentionDays: 90 | 365 | 1095 | null;
+}
+
 /** 管理画面で変えるサーバーの設定。まとまりごとに 1 つの値として読み書きする */
 export interface SettingGroups {
   login: LoginSettings;
@@ -218,6 +241,7 @@ export interface SettingGroups {
   sso: SsoSettings & { sealedSecret: string | null };
   semanticSearch: SemanticSearchSettings;
   announcement: Announcement;
+  usageRecords: UsageRecordSettings;
 }
 
 /** 保存する秘密の値（SMTP のパスワードなど）の暗号化。鍵は DB の外（環境変数）に置き、DB だけが漏れても読めないようにする */
@@ -320,15 +344,19 @@ export interface SsoAccount extends SsoIdentity {
   emailVerified: boolean | null;
   /** 氏名。ID プロバイダーが知らせなければ null。新しく作るユーザーの表示名の最初の値にだけ使う */
   name: string | null;
+  /** ID プロバイダーが本人だと確かめた時刻（前からログインしていれば、そのときの時刻）。知らせなければ null */
+  authenticatedAt: Date | null;
 }
 
 /** SSO（OpenID Connect）の ID プロバイダー */
 export interface SsoProvider {
   /**
    * ログインを始める。url はブラウザーを送り出す ID プロバイダーの URL、secret は戻りを確かめる値。
-   * secret は始めたブラウザーの Cookie にだけ入れ、finish に渡す
+   * secret は始めたブラウザーの Cookie にだけ入れ、finish に渡す。
+   * confirm なら、ID プロバイダーにログイン済みでも本人だと確かめ直すよう頼む。頼みは URL に入り、ブラウザーで外せるので、
+   * 確かめ直したかは finish の authenticatedAt で見る
    */
-  begin(): Promise<{ url: string; secret: string }>;
+  begin(options: { confirm: boolean }): Promise<{ url: string; secret: string }>;
   /**
    * 戻りの URL のクエリ（query）を secret と ID プロバイダーで確かめ、ログインした人を返す。
    * 確かめられないとき（本人が取りやめた、ほかのブラウザーで始めた、使ったあとのコードなど）と、届かないときは投げる
@@ -352,6 +380,22 @@ export interface SsoConnector {
   check(connection: SsoConnection): Promise<void>;
 }
 
+export interface SignInOptions {
+  pending?: boolean;
+  admin?: boolean;
+  sso?: SsoIdentity;
+  linkConfirmed?: boolean;
+  displayName?: string;
+  locale?: Locale;
+}
+
+/** SSO の ID を、もういるユーザーに紐付けようとしたが、本人がその人だと確かめていない */
+export class SsoLinkUnconfirmedError extends Error {
+  constructor() {
+    super('SSO の ID を、確かめずにいるユーザーへ紐付けられません');
+  }
+}
+
 export interface UserRepository {
   /**
    * 確かめたメールアドレス（normalizeEmail でまとめたもの）の人のユーザーを返す。なければ作る。
@@ -359,15 +403,13 @@ export interface UserRepository {
    * 表示名は displayName で、省けばアドレスの @ の前（もういるユーザーの表示名は変えない）。
    * ユーザー名は作ったときのまま変えない。最終ログインを at にする。1 つのトランザクションで行う。
    * pending なら、作るユーザーを承認待ちにする（もういるユーザーの状態は変えない）。
+   * admin なら、作るユーザーを管理者にし、監査ログに操作した人なしの user.role_changed を書く（もういるユーザーの役割は変えない）。
    * sso は SSO でログインした人の ID。紐付いたユーザーがいれば、email によらずその人を返し、いなければ email の人に紐付ける。
-   * 省けばメールのコードでのログインとして記録する。
+   * もういる人に紐付けるのは linkConfirmed（本人がその人だと確かめた）のときだけで、確かめていなければ、何も書かずに SsoLinkUnconfirmedError を投げる。
+   * 新しく紐付けたときは、同じトランザクションで監査ログに user.sso_linked を書く。省けばメールのコードでのログインとして記録する。
    * locale はログインの前に選んだ言語。本人がまだ選んでいなければ残す（承認待ちで作るユーザーにも）
    */
-  signIn(
-    email: string,
-    at: Date,
-    options?: { pending?: boolean; sso?: SsoIdentity; displayName?: string; locale?: Locale },
-  ): Promise<User>;
+  signIn(email: string, at: Date, options?: SignInOptions): Promise<User>;
   /** SSO の ID に紐付いたユーザーを探す。見つからなければ null */
   findBySsoIdentity(identity: SsoIdentity): Promise<User | null>;
   /** メールアドレス（normalizeEmail でまとめたもの）で探す。見つからなければ null */
@@ -421,6 +463,12 @@ export interface UserRepository {
     disabled: boolean,
     audit: AuditEntry,
   ): Promise<User | null | 'actor_not_admin'>;
+  /**
+   * ユーザーの画面のセッションと、ログインのコードとリンクをすべて消し、API トークンをすべて audit の時刻に失効させて、ユーザーを返す
+   * （アップロード用の一時 URL は、発行に使ったトークンと一緒に使えなくなる）。ユーザーの状態は変えない。見つからなければ何もせず null。
+   * 操作した人の確かめ方（actor_not_admin）は setRole と同じ。監査ログは、消すものがなくても毎回書く
+   */
+  revokeAccess(id: string, audit: AuditEntry): Promise<User | null | 'actor_not_admin'>;
   /** 有効な管理者のメールアドレスと選んだ言語（承認を待っている人がいると知らせる宛先） */
   activeAdminContacts(): Promise<Pick<User, 'email' | 'locale'>[]>;
   /** 有効な人（無効な人と承認を待っている人を除く）全員の、メールの受け取り方。順番は決めない */
@@ -443,7 +491,12 @@ export interface AuditLogRepository {
 
 export interface SessionRepository {
   /** セッションを保存し、秘密の値（Cookie に入れる）を返す。保存するのは秘密の値のハッシュだけ */
-  create(session: { userId: string; createdAt: Date; expiresAt: Date }): Promise<string>;
+  create(session: {
+    userId: string;
+    createdAt: Date;
+    expiresAt: Date;
+    confirmedAt: Date | null;
+  }): Promise<string>;
   /** 秘密の値で探す。見つからなければ null。期限切れでも保存されていれば返す（使えるかは中核が決める） */
   findBySecret(secret: string): Promise<LoginSession | null>;
   /** 秘密の値のセッションを消す。なければ何もしない */
@@ -669,6 +722,8 @@ export interface NotePublication {
    * 公開範囲の変更も書く。null なら変えない
    */
   access: NoteAccess | null;
+  /** 公開と一緒に「この情報は古い」の印を外す（新しいノートの選択も忘れる）。印がなければ何も変わらない。変更履歴に残すのは公開だけ */
+  clearOutdated: boolean;
   /** 公開した時刻 */
   at: Date;
   lastFeedAt: Date | null;
@@ -939,11 +994,16 @@ export interface NoteRepository {
    */
   setAcceptsComments(id: string, ownerId: string, acceptsComments: boolean): Promise<boolean>;
   /**
-   * ownerId の、ゴミ箱にないノートの「この情報は古い」の印を status にする。何度しても同じ結果になる。
-   * 更新した日時・バージョン番号・版・公開の状態は変えない。いまと違うときだけ書き、同じトランザクションで変更履歴に残す
-   * （同じ切り替えが同時に届いても 1 行だけ）。当てはまるノートがなければ（ID の形が正しくないときも）false
+   * ownerId の、ゴミ箱にないノートの「この情報は古い」の印を change のとおりに変え（changedStatus）、変えたあとの印を返す。何度しても同じ結果になる。
+   * 更新した日時・バージョン番号・版・公開の状態は変えない。いまと違うときだけ書き、同じトランザクションで変更履歴と note.status_changed を残す
+   * （同じ切り替えが同時に届いても 1 行だけ）。当てはまるノートがなければ（ID の形が正しくないときも）null
    */
-  setStatus(id: string, ownerId: string, status: NoteStatus, at: Date): Promise<boolean>;
+  setStatus(
+    id: string,
+    ownerId: string,
+    change: StatusChange,
+    at: Date,
+  ): Promise<OutdatedState | null>;
   /**
    * ids のノートのうち、isListedFor(ノート, readableBy) が真のものを、一覧と同じ形で返す。
    * ないノートと、readableBy に並べないノート（他人の非公開、ゴミ箱）は含めない。順番は決めない
@@ -1267,6 +1327,8 @@ export interface SearchDocument {
   /** 索引に入れた公開中の版の番号 */
   revision: number;
   updatedAt: Date;
+  /** 書いた人が「この情報は古い」としたか。relevance の並びで、同じ合い方のノートの後ろにする */
+  outdated: boolean;
   /**
    * 公開中の版の本文が使う、中身を読む種類の添付ファイルのうち、アップロードした人が自分で書き入れたものの ID（本文に出てくる順）。
    * target が withAttachments の検索で、この添付ファイルの文字でも探す。ほかの人がアップロードしたファイル（再利用）は入れない
@@ -1275,8 +1337,8 @@ export interface SearchDocument {
 }
 
 /**
- * 検索の並び。relevance（一致順）はすべての語をタイトルに含むものが先、同じなら更新日時の新しい順。
- * updated（更新順）はタイトルに含むかによらず更新日時の新しい順。どちらも同じなら ID の大きい順
+ * 検索の並び。relevance（一致順）はすべての語をタイトルに含むものが先、同じなら書いた人が古いとしていないものが先、それも同じなら更新日時の新しい順。
+ * updated（更新順）はタイトルに含むかと古いかによらず更新日時の新しい順。どちらも同じなら ID の大きい順
  */
 export type SearchSort = 'relevance' | 'updated';
 
@@ -1286,6 +1348,8 @@ export type SearchSort = 'relevance' | 'updated';
 export interface SearchCursor {
   /** relevance なら、すべての語をタイトルに含むか。updated では並びに使わず、いつも false */
   titleMatch: boolean;
+  /** relevance なら、書いた人が古いとしたか。updated では並びに使わず、いつも false */
+  outdated: boolean;
   updatedAt: Date;
   id: string;
 }
@@ -2090,7 +2154,7 @@ export interface ContentReading {
 /**
  * 閲覧の記録と、その日ごとの集計と、人ごとの既読の保存（note_views・note_daily_stats・note_reads）。計測のモジュールのもの。
  * 記録はノート・閲覧者・日・経路の組で 1 つ。数えるかはノートの公開範囲と持ち主で決まるので、記録する前に確かめる。
- * 集計はノートと日の組で 1 つ。記録は決まった日数で消すが、集計は残す。
+ * 集計はノートと日の組で 1 つ。記録は設定（UsageRecordSettings）の保存期間を過ぎたら消すが、集計は残す。
  * 既読は人とノートの組で 1 つ。本人の未読の絞り込みにだけ使い、数には入れない
  */
 /** 日（YYYY-MM-DD）の範囲。両端を含む */
@@ -2113,6 +2177,8 @@ export interface NoteViewRepository {
   markRead(userId: string, noteId: string): Promise<void>;
   /** userId が画面で一度でも読んだノートの ID をすべて返す。順番は決めない */
   readNoteIds(userId: string): Promise<string[]>;
+  /** day より前の閲覧の記録をすべて消し、消した数を返す。だれが読んだか分からない日ごとの集計と、既読は残す */
+  deleteBefore(day: string): Promise<number>;
   /** noteId の閲覧の記録と集計と既読をすべて消す（ノートを完全に消したとき）。なければ何もしない */
   removeAll(noteId: string): Promise<void>;
   /**
@@ -2146,13 +2212,17 @@ export interface NoteViewRepository {
   listReadNotes(period: DayPeriod): Promise<ReadNote[]>;
 }
 
-/** 利用の記録。行動を 1 件 1 行で残し、期限では消さない */
+/** 利用の記録。行動を 1 件 1 行で残す。いつまで残すかは設定（UsageRecordSettings）で決める */
 export interface UsageEventRepository {
   /**
    * 行動を記録する。同じ id の記録がもうあれば増やさない。画面が見ていた時間を送り直したとき（同じ人の、同じ id の note_open）だけ、
    * 秒数を大きいほうにする。届く順が入れ替わっても、何度届いても同じ記録になる
    */
   record(event: UsageEvent): Promise<void>;
+  /** day より前の記録をすべて消し、消した数を返す */
+  deleteBefore(day: string): Promise<number>;
+  /** 残っている検索した言葉をすべて消し（検索したことは残す）、言葉を消した記録の数を返す */
+  eraseSearchWords(): Promise<number>;
 }
 
 /** 登録した人。承認待ちの人は含めない */
@@ -2290,13 +2360,15 @@ export interface UsageStatsRepository {
    * トークンで取得するか探す、のどれかをした人。何度呼んでも、もとの記録が同じなら同じ結果になる。ほかの日は変えない
    */
   rollup(range: DayRange): Promise<void>;
+  /** day より前の「使った日」をすべて消し、消した数を返す */
+  deleteActiveDaysBefore(day: string): Promise<number>;
   /** 「使った日」のうち、いちばん古い日といちばん新しい日。1 つもなければ null */
   activeRange(): Promise<DayRange | null>;
   /** 利用の記録（usage_events）のいちばん古い日。1 つもなければ null */
   firstEventDay(): Promise<string | null>;
   /**
    * range に使った人の数を、unit の期間ごとに数える。range は期間の始まりから終わりまで（期間の途中で切らない）。
-   * 使った人のいない期間は含めない。鍵は期間の最初の日
+   * 使った人のいない期間は含めない。鍵は期間の最初の日。deleteActiveDaysBefore で消した日より前からいる人を、初めての人に数えない
    */
   activeUsers(unit: UsageUnit, range: DayRange): Promise<Map<string, ActiveUserCounts>>;
   /** range にノートを新しく公開した人の数を、activeUsers と同じ分け方で数える。前に公開した期間と比べる */
@@ -2338,7 +2410,7 @@ export interface UsageStatsRepository {
   content(range: DayRange, limit: number): Promise<ContentSummary>;
   /** range に記事が読まれた数を、unit の期間ごとに数える。range は期間の途中で切らない。読まれなかった期間は含めない */
   readCounts(unit: UsageUnit, range: DayRange): Promise<Map<string, ReadCounts>>;
-  /** ノートを新しく公開した月（月の最初の日）。人と月の組で、重なりはない */
+  /** ノートを新しく公開した月（月の最初の日）。人と月の組で、重なりはない。deleteActiveDaysBefore で消した月も、ノートが残っていれば含む */
   publishedMonths(): Promise<{ userId: string; month: string }[]>;
   /** userIds の人が自分のノートに、ほかの人から初めていいねかコメントをもらった日。もらっていない人は含めない */
   firstReactions(userIds: string[]): Promise<Map<string, string>>;

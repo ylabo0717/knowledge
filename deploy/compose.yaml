@@ -50,12 +50,14 @@ services:
     logging: *logging
     image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
     restart: unless-stopped
-    command: ["--port", ":7070", "posix", "/data"]
+    command: ["--iam-dir", "/accounts", "--port", ":7070", "posix", "/data"]
+    # 管理者の鍵。API とジョブ処理には、create-bucket が作るアカウントの鍵だけを渡す
     environment:
-      ROOT_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?}
-      ROOT_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
+      ROOT_ACCESS_KEY_ID: storage-admin
+      ROOT_SECRET_ACCESS_KEY: ${S3_ADMIN_SECRET_ACCESS_KEY:?}
     volumes:
       - object-data:/data
+      - storage-accounts:/accounts
 
   # 添付の Word と PowerPoint を、画面に表示するための PDF に変換する。信用できないファイルを LibreOffice で開くので、
   # 秘密の値を渡さず、ジョブ処理からだけつながる、外へ出られないネットワークに置く
@@ -85,16 +87,19 @@ services:
     mem_limit: 2g
     networks: [converter]
 
-  # バケットがなければ作る。毎回の起動で動き、あれば何もしない
+  # API とジョブ処理が使うアカウントとバケットを用意する。毎回の起動で動き、いまの設定にそろえる
   create-bucket:
     logging: *logging
     image: amazon/aws-cli:2.44.5@sha256:ac9e777bb646806860458cb4f10d89301e3208f3c0e8d44dc20fc47af12d0835
     depends_on:
       - versitygw
     environment:
-      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?}
-      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
-      AWS_DEFAULT_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: storage-admin
+      AWS_SECRET_ACCESS_KEY: ${S3_ADMIN_SECRET_ACCESS_KEY:?}
+      S3_ENDPOINT: http://versitygw:7070
+      S3_BUCKET: knowledge
+      S3_ACCESS_KEY_ID: knowledge
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
     volumes:
       - ./create-bucket.sh:/create-bucket.sh:ro
     entrypoint: ["/bin/sh", "-c"]
@@ -146,7 +151,7 @@ services:
       S3_ENDPOINT: http://versitygw:7070
       S3_REGION: us-east-1
       S3_BUCKET: knowledge
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?}
+      S3_ACCESS_KEY_ID: knowledge
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
       S3_FORCE_PATH_STYLE: "true"
       WEB_READER_SECRET: ${WEB_READER_SECRET:?}
@@ -180,6 +185,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      create-bucket:
+        condition: service_completed_successfully
     networks: [default, converter]
     # 社内の SMTP サーバーや Webhook の送り先の証明書を社内の CA が発行しているなら、deploy/ca/ca.pem で信頼する（API と同じ）
     volumes:
@@ -191,7 +198,7 @@ services:
       S3_ENDPOINT: http://versitygw:7070
       S3_REGION: us-east-1
       S3_BUCKET: knowledge
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?}
+      S3_ACCESS_KEY_ID: knowledge
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
       S3_FORCE_PATH_STYLE: "true"
       OFFICE_CONVERTER_URL: http://gotenberg:3000
@@ -218,7 +225,7 @@ services:
           "CMD",
           "node",
           "-e",
-          "fetch('http://localhost:3000/usage-records').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+          "fetch('http://localhost:3000/login/link').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
         ]
       interval: 30s
       timeout: 5s
@@ -265,3 +272,4 @@ networks:
 volumes:
   postgres-data:
   object-data:
+  storage-accounts:

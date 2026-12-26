@@ -10,11 +10,12 @@ type Scopes = ApiToken['scopes'];
 
 /** 発行の画面で選ぶ権限（説明の文言は TokenPermission の full）。admin は、管理者にだけ出す */
 export const PERMISSIONS: {
-  value: 'read' | 'write' | 'usage' | 'usage-read';
+  value: 'read' | 'draft' | 'write' | 'usage' | 'usage-read';
   scopes: Scopes;
   admin?: true;
 }[] = [
   { value: 'read', scopes: ['notes:read'] },
+  { value: 'draft', scopes: ['notes:draft'] },
   { value: 'write', scopes: ['notes:write'] },
   { value: 'usage', scopes: ['usage:read'], admin: true },
   { value: 'usage-read', scopes: ['usage:read', 'notes:read'], admin: true },
@@ -32,16 +33,18 @@ export function issueErrorText(
   }).message;
 }
 
-/** 権限の表示。書き込み可（notes:write）は読み取りも含む */
+/** 権限の表示。書き込み可（notes:write）は下書きまで（notes:draft）を、下書きまでは読み取りを含む */
 export function permissionLabel(scopes: Scopes, t: Words<'TokenPermission'>): string {
   const usage = scopes.includes('usage:read');
-  if (canWriteNotes(scopes)) return t(usage ? 'short.write-usage' : 'short.write');
+  if (scopes.includes('notes:write')) return t(usage ? 'short.write-usage' : 'short.write');
+  if (scopes.includes('notes:draft')) return t(usage ? 'short.draft-usage' : 'short.draft');
   if (scopes.includes('notes:read')) return t(usage ? 'short.read-usage' : 'short.read');
   return t('short.usage');
 }
 
-/** ノートを書き込めるか */
-export const canWriteNotes = (scopes: Scopes): boolean => scopes.includes('notes:write');
+/** ノートか下書きを書き込めるか */
+export const canWriteNotes = (scopes: Scopes): boolean =>
+  scopes.includes('notes:write') || scopes.includes('notes:draft');
 
 /** 有効期限が切れているか。API と同じく、期限ちょうどから使えない */
 export function isExpired(token: Pick<ApiToken, 'expiresAt'>, now: Date): boolean {

@@ -431,7 +431,12 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
   const signIn = async (name: string, options?: { pending: boolean }) => {
     const user = await deps.users.signIn(`${name}@example.com`, now, options);
     const expiresAt = new Date(now.getTime() + 86_400_000);
-    const secret = await deps.sessions.create({ userId: user.id, createdAt: now, expiresAt });
+    const secret = await deps.sessions.create({
+      userId: user.id,
+      createdAt: now,
+      expiresAt,
+      confirmedAt: now,
+    });
     return { id: user.id, headers: { ...anyone, cookie: `${SESSION_COOKIE}=${secret}` } };
   };
   const call = async <T = { id: string; version: number }>(
@@ -663,6 +668,11 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'POST /admin/settings/mail-templates/{kind}/preview': { kind: 'approved', ...mailTexts },
     'PATCH /admin/settings/sso': { ...ssoSettings, clientSecret: 's', base: ssoSettings },
     'POST /admin/settings/sso/check': { settings: { ...ssoSettings, clientSecret: 's' } },
+    'PATCH /admin/settings/usage-records': {
+      keepSearchWords: false,
+      retentionDays: 90,
+      base: { keepSearchWords: true, retentionDays: null },
+    },
     'PATCH /admin/settings/announcement': { message: 'x', base: { message: '' } },
     'PATCH /admin/settings/semantic-search': {
       ...semanticSearchSettings,
@@ -675,6 +685,8 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'DELETE /notes/{id}/readers/{handle}': { id: limited.id },
     'PUT /notes/{id}/mute': { id: theirs.id },
     'GET /books/{id}': { id: books[0]?.id },
+    // 新しいノートは、outdated のときだけ、読めるほかのノートを選べる
+    'PUT /notes/{id}/status': { status: 'outdated', successorId: theirs.id },
     // 並びは noteIds か outline のどちらか 1 つで送る。題を持つ outline を送る
     'POST /books': { noteIds: undefined },
     'PATCH /books/{id}': { id: books[1]?.id, 'if-match': '"1"', noteIds: undefined },
@@ -693,6 +705,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'POST /admin/users/{id}/reject': { id: carol.id },
     'POST /admin/users/{id}/disable': { id: carol.id },
     'POST /admin/users/{id}/enable': { id: carol.id },
+    'POST /admin/users/{id}/revoke-access': { id: carol.id },
     'POST /admin/users/{id}/transfer-notes': { id: dave.id, to: 'bob' },
     'POST /admin/deliveries/{id}/retry': { id: event?.id },
     'DELETE /admin/webhooks/{id}': { id: webhook.id },

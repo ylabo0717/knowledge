@@ -69,6 +69,12 @@ describe('前回の合格を使い回す条件', () => {
     );
   });
 
+  it('DB のテストは、バックアップから戻したあとの SQL が変わればやり直す', () => {
+    expect(Object.keys(tasks.get('@knowledge/db#test')?.inputs ?? {})).toContain(
+      '../../deploy/after-restore.sql',
+    );
+  });
+
   it('画面のテストは、文言と突き合わせるスキルの文書が変わればやり直す', () => {
     expect(Object.keys(tasks.get('@knowledge/web#test')?.inputs ?? {})).toEqual(
       expect.arrayContaining([

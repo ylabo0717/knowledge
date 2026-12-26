@@ -1,0 +1,1 @@
+ALTER TYPE "public"."audit_action" ADD VALUE 'settings.usage_records_changed' BEFORE 'webhook.created';

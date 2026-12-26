@@ -187,6 +187,7 @@ describe('API', () => {
       record: untouched,
       markRead: untouched,
       readNoteIds: untouched,
+      deleteBefore: untouched,
       removeAll: untouched,
       changeOwner: untouched,
       rollup: untouched,
@@ -198,6 +199,7 @@ describe('API', () => {
     usage: { record: untouched },
     usageStats: {
       rollup: untouched,
+      deleteActiveDaysBefore: untouched,
       activeRange: untouched,
       firstEventDay: untouched,
       activeUsers: untouched,
@@ -245,6 +247,7 @@ describe('API', () => {
       usesStorageKey: untouched,
       setRole: untouched,
       setDisabled: untouched,
+      revokeAccess: untouched,
       approve: untouched,
       reject: untouched,
       listActiveMailChoices: untouched,
@@ -264,7 +267,7 @@ describe('API', () => {
     loginEnv: {},
     loginCodes: {
       issue: untouched,
-      findEmail: untouched,
+      find: untouched,
       consume: untouched,
       issueLink: untouched,
       consumeLink: untouched,
@@ -408,6 +411,7 @@ describe('API', () => {
         'GET /auth/methods',
         'GET /health',
         'GET /health/ready',
+        'GET /usage-records',
         'POST /attachments/uploads/{secret}',
         'POST /auth/code',
         'POST /auth/login',
@@ -439,12 +443,12 @@ describe('API', () => {
         under(/ \/usage\//),
       );
       expect(securityIs([{ bearerAuth: [] }, { sessionCookie: [] }])).toEqual(['GET /me']);
-      expect(securityIs([{ bearerAuth: ['notes:write'] }])).toEqual([
+      expect(securityIs([{ bearerAuth: ['notes:draft'] }])).toEqual([
         'POST /attachments/upload-urls',
       ]);
     });
 
-    it('トークンに要るスコープを、読む操作は notes:read、書く操作は notes:write と示す', async () => {
+    it('トークンに要るスコープを、読む操作は notes:read、下書きを書く操作は notes:draft、ほかの書く操作は notes:write と示す', async () => {
       const { operations } = await readDocument();
       const security = (name: string) => operations.get(name)?.security;
       for (const name of [
@@ -456,6 +460,9 @@ describe('API', () => {
         expect(security(name)).toEqual([{ bearerAuth: ['notes:read'] }, { sessionCookie: [] }]);
       }
       for (const name of ['PATCH /notes/{id}', 'POST /attachments', 'POST /preview']) {
+        expect(security(name)).toEqual([{ bearerAuth: ['notes:draft'] }, { sessionCookie: [] }]);
+      }
+      for (const name of ['POST /notes/{id}/publish', 'DELETE /notes/{id}']) {
         expect(security(name)).toEqual([{ bearerAuth: ['notes:write'] }, { sessionCookie: [] }]);
       }
     });

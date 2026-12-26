@@ -58,12 +58,15 @@ export async function rollupUsage(deps: UsageStatsDeps): Promise<void> {
   await deps.stats.rollup({ from: earlierDay(resume, yesterday), to: today });
 }
 
-/** 期間ごとの数。complete が false の期間はまだ途中で、終わった期間とは比べられない */
-export type UsagePoint<T> = DayRange & { complete: boolean } & T;
+/**
+ * 期間ごとの数。complete が false の期間は、まだ途中か、数えるのに要る記録の一部が残っていない（recordsMissing）ので、
+ * ほかの期間とは比べられない
+ */
+export type UsagePoint<T> = DayRange & { complete: boolean; recordsMissing: boolean } & T;
 
 export type UsageSeries = {
   unit: UsageUnit;
-  /** 記録を始めた日。これより前の期間は返さない。まだ何も記録がなければ null */
+  /** 残っている記録のいちばん古い日（記録を始めた日か、保存期間の始まり）。これより前の期間は返さない。まだ何も記録がなければ null */
   recordedSince: string | null;
   /** 続けて前と後の期間を読むときの to。前の記録がないか、後の期間がまだ来ていなければ null */
   previousTo: string | null;
@@ -93,7 +96,7 @@ export interface UsageFrequency {
   daily: number | null;
 }
 
-/** 記録を始めた日。まだ何も記録がなければ null。これより前のことは分からない */
+/** 残っている記録のいちばん古い日。まだ何も記録がなければ null。これより前のことは分からない */
 export async function getUsageRecordedSince(
   deps: Pick<UsageStatsDeps, 'stats'>,
   viewer: Viewer,
@@ -104,7 +107,7 @@ export async function getUsageRecordedSince(
 
 /**
  * 推移（GET /usage/series）。from と to は、それぞれを含む期間に広げる。to を省けば今日まで、from を省けば to から DEFAULT_PERIODS の数だけ。
- * 記録を始めた日より前と、今日より後は返さない
+ * recordedSince より前と、今日より後は返さない
  */
 export async function getUsageSeries(
   deps: UsageStatsDeps & TagNameDeps,
@@ -130,22 +133,20 @@ export async function getUsageSeries(
   const periods = periodsBetween(unit, { from: laterDay(from, recordedSince), to });
   const [first, last] = [periods[0], periods.at(-1)];
   if (first === undefined || last === undefined) return { ...none, metric, points: [] };
-  const complete = (period: DayRange) => period.to < today;
+  const ended = (period: DayRange) => period.to < today;
   const base = {
     unit,
     recordedSince,
     previousTo: first.from > recordedSince ? shiftDay(first.from, -1) : null,
     // from を省いて読むと、次の期間からちょうど count 個並ぶところ。日数で進めると、うるう年などでずれる
     nextTo:
-      count !== null && complete(last)
-        ? shiftDay(shiftPeriod(unit, last.from, count + 1), -1)
-        : null,
+      count !== null && ended(last) ? shiftDay(shiftPeriod(unit, last.from, count + 1), -1) : null,
   };
-  const point = <T>(period: DayRange, values: T) => ({
-    ...period,
-    complete: complete(period),
-    ...values,
-  });
+  /** countedFrom は、期間の数に使う記録の最初の日 */
+  const point = <T>(period: DayRange, values: T, countedFrom = period.from) => {
+    const recordsMissing = countedFrom < recordedSince;
+    return { ...period, complete: ended(period) && !recordsMissing, recordsMissing, ...values };
+  };
 
   if (metric === 'active_users' || metric === 'publishers') {
     const range = { from: first.from, to: last.to };
@@ -192,12 +193,15 @@ export async function getUsageSeries(
 
   const yesterday = shiftDay(today, -1);
   const endOf = (period: DayRange) => earlierDay(period.to, yesterday);
-  const enough = (day: string) => lastDays(day, RECENT_DAYS).from >= recordedSince;
-  const overlaps = await deps.stats.overlaps([...new Set(periods.map(endOf).filter(enough))]);
+  const countedFrom = (period: DayRange) => lastDays(endOf(period), RECENT_DAYS).from;
+  const enough = (period: DayRange) => countedFrom(period) >= recordedSince;
+  const overlaps = await deps.stats.overlaps([...new Set(periods.filter(enough).map(endOf))]);
   return {
     ...base,
     metric,
-    points: periods.map((period) => point(period, frequencyOf(overlaps.get(endOf(period))))),
+    points: periods.map((period) =>
+      point(period, frequencyOf(overlaps.get(endOf(period))), countedFrom(period)),
+    ),
   };
 }
 
@@ -237,7 +241,7 @@ export interface UsageDistribution {
   recordedSince: string | null;
   /** 分布と分け方で数えた人（登録していて、無効でない人） */
   people: number;
-  /** to までの YEAR_DAYS 日の、使った日数ごとの人数。記録がそれより短ければ、記録を始めた日から数える */
+  /** to までの YEAR_DAYS 日の、使った日数ごとの人数。記録がそれより短ければ、recordedSince から数える */
   daysUsed: DayRange & { bins: DaysUsedBin[] };
   /**
    * daysUsed と同じ期間の、読んだ回数ごとの人数。topTenth は、いちばん多く読む 1 割の人が読んだ回数の、全体に占める割合（0〜1）。
@@ -376,7 +380,7 @@ export interface UsageRetention {
 }
 
 /**
- * 登録したあとの継続（GET /usage/retention）。使ったかが分かるのは記録を始めてからなので、
+ * 登録したあとの継続（GET /usage/retention）。使ったかが分かるのは記録が残っている日からなので、
  * その日以降に登録した人だけを数える。publishers だけは、公開の記録から数えるので、登録した日によらない
  */
 export async function getUsageRetention(

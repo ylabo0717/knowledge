@@ -31,6 +31,7 @@ import {
   getSemanticSearchSettings,
   getSiteSettings,
   getSsoSettings,
+  getUsageRecordSettings,
   isAdmin,
   type LoginSettingsView,
   listAuditLogs,
@@ -46,6 +47,7 @@ import {
   retryEventDelivery,
   retryNoteEmbedding,
   retryWebhook,
+  revokeUserAccess,
   type SemanticIndexReport,
   type SemanticSearchSettingsView,
   type SsoSettingsView,
@@ -61,6 +63,7 @@ import {
   updateSemanticSearchSettings,
   updateSiteSettings,
   updateSsoSettings,
+  updateUsageRecordSettings,
   type Webhook,
 } from '@knowledge/core';
 import { z } from 'zod';
@@ -188,7 +191,7 @@ export function adminRouter(deps: AppDeps) {
         if (result.kind === 'forbidden') throw errors.FORBIDDEN();
         if (result.kind === 'not_found') throw errors.NOT_FOUND();
         const { note } = result;
-        const state = await readerStateOf(deps, context.viewer, note.id);
+        const state = await readerStateOf(deps, context.viewer, note);
         return toNoteOutput(note, state, context.viewer, 'both');
       }),
     },
@@ -395,6 +398,27 @@ export function adminRouter(deps: AppDeps) {
           }
         }),
     },
+    usageRecords: {
+      get: os.admin.usageRecords.get.use(signedIn(deps)).handler(async ({ context, errors }) => {
+        const settings = await getUsageRecordSettings(deps, context.viewer);
+        if (settings === 'forbidden') throw errors.FORBIDDEN();
+        return settings;
+      }),
+      update: os.admin.usageRecords.update
+        .use(signedIn(deps))
+        .handler(async ({ context, input, errors }) => {
+          const { base, ...next } = input;
+          const result = await updateUsageRecordSettings(deps, context.viewer, next, base);
+          switch (result.kind) {
+            case 'saved':
+              return result.settings;
+            case 'forbidden':
+              throw errors.FORBIDDEN();
+            case 'changed':
+              throw errors.CONFLICT({ data: { current: result.current } });
+          }
+        }),
+    },
     mailTemplates: {
       list: os.admin.mailTemplates.list.use(signedIn(deps)).handler(async ({ context, errors }) => {
         const templates = await listMailTemplates(deps, context.viewer);
@@ -519,6 +543,19 @@ export function adminRouter(deps: AppDeps) {
           if (result.kind === 'forbidden') throw errors.FORBIDDEN();
           if (result.kind !== 'changed') throw errors.USER_NOT_FOUND();
           return toChangedUserOutput(result.user);
+        }),
+      revokeAccess: os.admin.users.revokeAccess
+        .use(signedIn(deps))
+        .handler(async ({ context, input, errors }) => {
+          const result = await revokeUserAccess(deps, context.viewer, input.id);
+          switch (result.kind) {
+            case 'forbidden':
+              throw errors.FORBIDDEN();
+            case 'not_found':
+              throw errors.USER_NOT_FOUND();
+            case 'revoked':
+              return toChangedUserOutput(result.user);
+          }
         }),
       transferNotes: os.admin.users.transferNotes
         .use(signedIn(deps))

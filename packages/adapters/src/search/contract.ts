@@ -48,6 +48,7 @@ export function describeSearchIndex(name: string, create: () => Promise<SearchIn
       tagKeys: [tag],
       revision: 1,
       updatedAt: at,
+      outdated: false,
       attachmentIds: [],
       ...over,
     });
@@ -340,6 +341,30 @@ export function describeSearchIndex(name: string, create: () => Promise<SearchIn
         bodyNewest.noteId,
         ...[sameA.noteId, sameB.noteId].toSorted((a, b) => (a < b ? 1 : -1)),
       ]);
+    });
+
+    it('relevance では、書いた人が古いとしたノートを、同じ合い方（タイトルに含むか）のノートの後ろにする。続きも同じ並びで、更新順の並びは変えない', async () => {
+      const f = await create();
+      const tag = ownTag();
+      const current = doc(f, tag, { title: '復旧手順', updatedAt: minutes(1) });
+      // あとから登録した旧版
+      const old = doc(f, tag, { title: '復旧手順', updatedAt: minutes(9), outdated: true });
+      const older = doc(f, tag, { title: '復旧手順', updatedAt: minutes(8), outdated: true });
+      const inBody = doc(f, tag, { body: '復旧手順', updatedAt: minutes(2) });
+      const oldInBody = doc(f, tag, { body: '復旧手順', updatedAt: minutes(7), outdated: true });
+      await upsertAll(f, [current, older, oldInBody, inBody, old]);
+
+      const q = query(f, { terms: ['復旧手順'], tag });
+      const expected = [current, old, older, inBody, oldInBody].map((d) => d.noteId);
+      expect(idsOf(await f.index.search(q))).toEqual(expected);
+      expect(await idsOfAllPages(f, { ...q, limit: 1 })).toEqual(expected);
+
+      const byUpdated = [old, older, oldInBody, inBody, current].map((d) => d.noteId);
+      expect(await idsOfAllPages(f, { ...q, sort: 'updated', limit: 1 })).toEqual(byUpdated);
+
+      // 印を外すと、更新日時の順に戻る
+      await f.index.upsert({ ...old, outdated: false });
+      expect(idsOf(await f.index.search(q))[0]).toBe(old.noteId);
     });
 
     it('limit 件ずつ返し、続きがあれば next の位置から次のページを返す。最後のページの next は null', async () => {

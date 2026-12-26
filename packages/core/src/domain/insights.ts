@@ -27,7 +27,7 @@ export interface ViewTotals {
 }
 
 /**
- * ノートごとの、これまでに読まれた数。readers は画面で読んだ人の数で、同じ人が何度読んでも 1 人。readersToday はそのうち今日初めて読んだ人。
+ * ノートごとの、これまでに読まれた数。readers は画面で読んだ人の数で、同じ人が何度読んでも 1 人（保存期間を過ぎて閲覧の記録が消えてからまた読んだ人は、もう 1 人と数える）。readersToday はそのうち今日初めて読んだ人。
  * aiReferences は ViewTotals と同じ
  */
 export interface NoteViewTotals {
