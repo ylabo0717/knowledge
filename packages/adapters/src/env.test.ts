@@ -212,6 +212,10 @@ describe('OUTBOUND_ALLOWED_HOSTS', () => {
     'user@search.example.com',
     'b.example.com;c.example.com',
     'b.example.com、c.example.com',
+    'b.example.com|c.example.com',
+    'b.example.com\tc.example.com',
+    'b.example.com\nc.example.com',
+    "'b.example.com'",
   ])('ホストの名前でない「%s」があれば、起動を止める', (written) => {
     expect(() => allows(`a.example.com,${written}`, 'https://a.example.com/')).toThrow(
       /^OUTBOUND_ALLOWED_HOSTS /,
