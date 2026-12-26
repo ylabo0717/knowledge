@@ -179,7 +179,15 @@ export async function login(
     new Date(now.getTime() + LOGIN_CODE_CHECK_WINDOW_MS),
   );
   if (attempt.count > LOGIN_CODE_CHECK_LIMIT) {
-    if (attempt.count === LOGIN_CODE_CHECK_LIMIT + 1) await recordLoginBlocked(deps, email, now);
+    if (attempt.count === LOGIN_CODE_CHECK_LIMIT + 1) {
+      try {
+        await recordLoginBlocked(deps, email, now);
+      } catch (error) {
+        // 数えたままにすると次は上限 + 2 回目になり、この窓では二度と残せない
+        await deps.loginAttempts.undo(key, attempt.expiresAt);
+        throw error;
+      }
+    }
     return { kind: 'throttled', retryAt: attempt.expiresAt };
   }
   if ((await deps.loginCodes.consume(challenge, code, now)) === null) return { kind: 'failed' };

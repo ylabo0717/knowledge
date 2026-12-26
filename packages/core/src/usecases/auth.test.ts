@@ -682,6 +682,23 @@ describe('login の回数制限', () => {
     expect(unknown.audits).toEqual([]);
   });
 
+  it('ログインを止めたことを監査ログに書けなければ、回数に入れず、書けるようになった次の照合で残す', async () => {
+    const s = setup({ role: 'member' });
+    await failUpToLimit(s);
+    s.setNow(new Date(now.getTime() + LOGIN_CODE_SEND_WINDOW_MS));
+    const [challenge] = await s.codeFor('alice@example.com');
+    const { auditLogs } = s.deps;
+    s.deps.auditLogs = { add: () => Promise.reject(new Error('DB が止まっている')) };
+    for (let i = 0; i < 2; i++) {
+      await expect(login(s.deps, challenge, '000000')).rejects.toThrow('止まっている');
+    }
+    s.deps.auditLogs = auditLogs;
+    for (let i = 0; i < 2; i++) {
+      expect(await login(s.deps, challenge, '000000')).toMatchObject({ kind: 'throttled' });
+    }
+    expect(s.audits).toMatchObject([{ action: 'user.login_blocked', targetId: 'u-1' }]);
+  });
+
   it('窓が終われば、また照合する', async () => {
     const s = setup();
     await failUpToLimit(s);
@@ -927,6 +944,17 @@ describe('サーバーで発行するログインのリンク', () => {
     expect(audits.filter((entry) => entry.action === 'user.login_link_used')).toEqual([
       { action: 'user.login_link_used', actorId: 'u-1', targetId: 'u-1', detail: null, at: now },
     ]);
+  });
+
+  it('使ったことを監査ログに残せなければ、ログインさせない', async () => {
+    const { deps } = setup({}, boss, true);
+    const link = await issueLoginLink(deps, 'boss@example.net');
+    deps.auditLogs = {
+      add: async ({ action }) => {
+        if (action === 'user.login_link_used') throw new Error('DB が止まっている');
+      },
+    };
+    await expect(loginWithLink(deps, link ?? '')).rejects.toThrow('止まっている');
   });
 
   it('いまの管理者には発行し、一般の人・いない人・無効の人・承認待ちの人には発行しない', async () => {

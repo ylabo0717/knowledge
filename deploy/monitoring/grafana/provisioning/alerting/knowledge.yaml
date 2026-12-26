@@ -257,7 +257,7 @@ groups:
         noDataState: OK
         execErrState: Alerting
         annotations:
-          summary: コードの間違いか、間違いすぎて断ったログインが 10 分に 20 回を超えた。管理画面の監査ログで、ログインを止められた人を見る。続きは deploy/README.md の「ログインについて知らされたら」
+          summary: 断ったログイン（コードの間違い、間違いすぎて止めたあとの試行、使えないリンク）が 10 分に 20 回を超えた。管理画面の監査ログで、ログインを止められた人を見る。続きは deploy/README.md の「ログインについて知らされたら」
         data:
           - refId: value
             datasourceUid: prometheus
@@ -265,7 +265,7 @@ groups:
             model:
               refId: value
               instant: true
-              # コードの打ち間違いでは知らせないよう、1 人が 1 日に間違えられる 10 回より多くする。increase の扱いは「API の失敗が続いている」と同じ
+              # 1 人が 1 日に間違えられるのは 10 回までなので、打ち間違いだけでは届かない。止められたあと（429）の試行も数えるのは、1 人だけを狙って試し続けられたことに気づくため。本人が送り直し続けても届く。increase の扱いは「API の失敗が続いている」と同じ
               expr: 'sum((increase(http_server_request_duration_seconds_count{http_route=~"/api/v1/auth/(login|login-link)", http_response_status_code=~"401|429"}[10m]) and http_server_request_duration_seconds_count{http_route=~"/api/v1/auth/(login|login-link)", http_response_status_code=~"401|429"} offset 10m) or (max_over_time(http_server_request_duration_seconds_count{http_route=~"/api/v1/auth/(login|login-link)", http_response_status_code=~"401|429"}[10m]) and on() (up{job="knowledge-metrics"} offset 10m == 1)) or increase(http_server_request_duration_seconds_count{http_route=~"/api/v1/auth/(login|login-link)", http_response_status_code=~"401|429"}[10m]))'
           - refId: over
             datasourceUid: __expr__
