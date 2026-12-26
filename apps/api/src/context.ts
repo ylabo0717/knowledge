@@ -109,6 +109,8 @@ export interface AppDeps extends NoteDeps {
   ssoServer: SsoSettingsDeps['ssoServer'];
   /** 画面サーバーが公開ノートの本文を読むときに Bearer で送る秘密の値（WEB_READER_SECRET） */
   webReaderSecret: string;
+  /** 動いているバージョン。イメージに入れた KNOWLEDGE_VERSION で、なければ dev */
+  version: string;
 }
 
 /** oRPC の手続きに渡す、要求ごとの情報。resHeaders には応答に足すヘッダー（Set-Cookie）を書く */

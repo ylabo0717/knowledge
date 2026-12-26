@@ -74,6 +74,7 @@
 | テストが、いまの時刻や経過時間に頼らない                                                                                             | `pnpm lint`（`deterministic-tests.grit`）                                                                                                                                                                                                     |
 | 配布の設定（外に開くのは前段だけ、ログの上限、秘密の値、バックアップの順と消すもの）                                                 | `scripts/deploy-config.test.ts`、`scripts/backup.test.ts`                                                                                                                                                                                     |
 | 使ってよいライセンスだけを使う                                                                                                       | `pnpm run sbom`（`license-policy.json`）                                                                                                                                                                                                      |
+| 使われなくなったファイル・export・依存は、使わなくしたプルリクエストで消す                                                           | `pnpm unused`（`knip.jsonc`）                                                                                                                                                                                                                 |
 | 見直しを終えてから push する                                                                                                         | Git フック（`scripts/review-gate.mjs`）                                                                                                                                                                                                       |
 | CI が通り、レビューの指摘がすべて解決してから main にマージする                                                                      | GitHub の main のルールセット（`check` の成功、スレッドの解決、プルリクエスト経由を必須にする）                                                                                                                                               |
 
@@ -126,7 +127,7 @@ pnpm install
 docker compose up -d postgres versitygw create-bucket mailpit gotenberg   # PostgreSQL（pg_bigm, pgvector）、VersityGW、Mailpit（ログインのコードと通知のメールは http://localhost:8025）、Gotenberg（Word・PowerPoint の変換）
 pnpm --filter @knowledge/db db:migrate
 pnpm dev                    # web: http://localhost:3000 / api: http://localhost:8787/api/v1
-pnpm check               # lint + typecheck + test + depcheck
+pnpm check               # lint + typecheck + test + depcheck + unused
 ```
 
 S3 互換ストレージでの共通テストは `S3_TEST_ENDPOINT=http://localhost:7070 pnpm --filter @knowledge/adapters test` で実行する。

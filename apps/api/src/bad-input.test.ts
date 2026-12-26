@@ -110,6 +110,7 @@ const compose = (db: Db) => ({
   mailServer: memoryMailServer(),
   ssoServer: memorySsoServer(),
   webReaderSecret: 'web-reader-secret',
+  version: 'dev',
   webOrigin: 'https://knowledge.example.com',
   ids: uuidV7Ids,
   clock,
