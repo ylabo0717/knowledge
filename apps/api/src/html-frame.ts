@@ -44,7 +44,7 @@ const INTERACTIVE_POLICY = [
 ].join('; ');
 
 /**
- * スクリプトを動かさない表示（HTML_ATTACHMENT_SCRIPTS=false）。CDN も、新しいタブも許さない。CSP で止まらない接続は withoutEarlyConnections で除く
+ * スクリプトを動かさない表示（HTML_ATTACHMENT_SCRIPTS=false）。CDN も、新しいタブも許さない。CSP で止まらない接続は DISARMED で除く
  */
 const STATIC_POLICY = [
   'sandbox',
@@ -86,30 +86,63 @@ const SCRIPTS_STOPPED = `
 `;
 
 /**
- * <link> の先読み（preconnect・prerender など）と枠の行き先へは、CSP で止める前に接続するので、開いただけで外へ届く。
- * 同じ名前の属性は先に書いたものだけが効くので、行き先を空にする属性をタグの初めに足す。
- * 対象のタグは、Chromium で外へ届くかを 1 つずつ測って決めた。
- * どの文字コードでも当たるよう、1 バイトを 1 文字として読む。ESC は、ISO-2022-JP でタグの名前を分けて書けるので空白にする
+ * CSP は読み込みを止めるが、その前の接続は止めないので、開くか押すだけで外へ届くタグがある。どれで届くかは Chromium で 1 つずつ測った。
+ * 同じ名前の属性は先に書いたものだけが効くので、タグの初めに属性を足して打ち消す。どの文字コードでも当たるよう、1 バイトを 1 文字として読む
  */
-const withoutEarlyConnections = (html: string) =>
-  html
-    .replaceAll('\x1b', ' ')
-    .replace(/<(?:link|i?frame)(?=[\s/>])/gi, (tag) => `${tag} rel="" src="" srcdoc=""`);
+const DISARMED: [RegExp | string, string][] = [
+  // ESC。ISO-2022-JP では、文字の切り替えをはさんでタグの名前を分けて書ける
+  ['\x1b', ' '],
+  // 先読み（preconnect・prerender など）をさせない。埋め込んだ（data: の）見た目の指定は残る
+  [/<link(?=[\s/>])/gi, '$& rel="stylesheet"'],
+  [/<i?frame(?=[\s/>])/gi, '$& src="" srcdoc=""'],
+  // sandbox で開けない新しいタブに向けると、押しても何も起きない。ページの中の節へのリンクと分かる書き方だけは残す
+  [
+    /<(?:a|area)(?=[\s/>])(?!(?:\s+(?!href|xlink)[\w-]{1,40}="[^"]{0,200}"){0,8}\s+href="#)/gi,
+    '$& target="_blank"',
+  ],
+  // SVG の動きは、スクリプトがなくてもリンク先を替えられる
+  [/<(?:set|animate)(?=[\s/>])/gi, '$& attributename=""'],
+];
+
+const CHUNK_BYTES = 1024 * 1024;
+
+/** 大きな HTML でもほかの要求を待たせずメモリーも増やさないよう、少しずつ読み替えて送る */
+function* disarmed(html: Uint8Array): Generator<Uint8Array> {
+  const source = Buffer.from(html.buffer, html.byteOffset, html.byteLength);
+  let hasScript = false;
+  for (let start = 0; start < source.length; ) {
+    const rest = source.subarray(start, start + CHUNK_BYTES);
+    // タグの途中で切らない
+    const lastTag = start + rest.length < source.length ? rest.lastIndexOf('<') : 0;
+    const chunk = lastTag > 0 ? rest.subarray(0, lastTag) : rest;
+    start += chunk.length;
+    const text = chunk.toString('latin1');
+    hasScript ||= /<script\b/i.test(text);
+    yield Buffer.from(
+      DISARMED.reduce((replaced, [tag, by]) => replaced.replaceAll(tag, by), text),
+      'latin1',
+    );
+  }
+  if (hasScript) yield Buffer.from(SCRIPTS_STOPPED);
+}
 
 /** スクリプトを動かし、外部へのリンクを新しいタブで開く表示 */
 const interactive = (html: Uint8Array) => ({
-  body: [html as Uint8Array<ArrayBuffer>, OPEN_LINKS_IN_NEW_TAB],
+  body: new Blob([html as Uint8Array<ArrayBuffer>, OPEN_LINKS_IN_NEW_TAB]),
   headers: { 'content-security-policy': INTERACTIVE_POLICY },
 });
 
 /** スクリプトを動かさず、外から何も読み込まない表示 */
 function contained(html: Uint8Array) {
-  const text = Buffer.from(html.buffer, html.byteOffset, html.byteLength).toString('latin1');
+  const chunks = disarmed(html);
   return {
-    body: [
-      Buffer.from(withoutEarlyConnections(text), 'latin1'),
-      /<script\b/i.test(text) ? SCRIPTS_STOPPED : '',
-    ],
+    body: new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const { done, value } = chunks.next();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      },
+    }),
     headers: {
       'content-security-policy': STATIC_POLICY,
       // リンク先の名前を、押す前に引かせない
@@ -124,7 +157,7 @@ function contained(html: Uint8Array) {
  */
 export function htmlFrameResponse(html: Uint8Array, staticOnly = false): Response {
   const { body, headers } = staticOnly ? contained(html) : interactive(html);
-  return new Response(new Blob(body), {
+  return new Response(body, {
     headers: {
       ...headers,
       'content-type': isUtf8(html) ? 'text/html; charset=utf-8' : 'text/html',

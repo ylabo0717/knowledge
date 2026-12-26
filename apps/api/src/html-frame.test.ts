@@ -55,25 +55,52 @@ describe('スクリプトを止めた HTML', () => {
   };
 
   it.each([
-    ['先読み', '<link rel="prerender" href="//example.com">', 'link'],
-    ['大文字の先読み', '<LINK/rel="preconnect" href="//example.com">', 'link'],
-    [
-      'ISO-2022-JP の切り替えをはさむ先読み',
-      '<l\x1b(Bink rel="prerender" href="//example.com">',
-      'link',
-    ],
-    ['枠', '<iframe\nSRC="//example.com"></iframe>', 'iframe'],
-    [
-      '枠の中の文書',
-      '<iframe srcdoc="&lt;link rel=prerender href=//example.com>"></iframe>',
-      'iframe',
-    ],
-  ])('CSP で止まらない接続の行き先を残さない: %s', async (_, tag, name) => {
-    const document = await opened(Buffer.from(`<!doctype html>${tag}<p>本文</p>`), 'iso-2022-jp');
-    const element = document.querySelector(name);
-    for (const attribute of ['rel', 'src', 'srcdoc']) {
-      expect(element?.getAttribute(attribute) ?? '').toBe('');
-    }
+    ['先読み', '<link rel="prerender" href="//example.com">'],
+    ['大文字の先読み', '<LINK/rel="preconnect" href="//example.com">'],
+  ])('CSP で止まらない先読みをさせない: %s', async (_, tag) => {
+    const document = await opened(Buffer.from(`<!doctype html>${tag}<p>本文</p>`));
+    expect(document.querySelector('link').rel).toBe('stylesheet');
+  });
+
+  it('ISO-2022-JP の文字の切り替えをはさんで、タグの名前を分けて書かせない', async () => {
+    const split = '<!doctype html><l\x1b(Bink rel="prerender" href="//example.com">';
+    expect((await opened(Buffer.from(split), 'iso-2022-jp')).querySelector('link')).toBeNull();
+  });
+
+  it.each([
+    ['行き先', '<iframe\nSRC="//example.com"></iframe>'],
+    ['中の文書', '<iframe srcdoc="&lt;link rel=prerender href=//example.com>"></iframe>'],
+  ])('枠を空にする: %s', async (_, tag) => {
+    const frame = (await opened(Buffer.from(`<!doctype html>${tag}`))).querySelector('iframe');
+    expect([frame.getAttribute('src'), frame.getAttribute('srcdoc')]).toEqual(['', '']);
+  });
+
+  it.each([
+    ['外部', '<a id="x" href="https://example.com/">x</a>', '_blank'],
+    ['画像の地図', '<map><area target="_self" href="//example.com"></map>', '_blank'],
+    ['SVG', '<svg><a xlink:href="//example.com"><text>x</text></a></svg>', '_blank'],
+    ['節に見せかけた外部', '<a href="//example.com" href="#end">x</a>', '_blank'],
+    ['属性の値に書いた節', `<a title=' href="#end' href="//example.com">x</a>`, '_blank'],
+    ['ページの中の節', '<a class="toc" href="#end">x</a>', null],
+  ])('リンクは、ページの中の節へのものだけ押せる: %s', async (_, tag, target) => {
+    const document = await opened(Buffer.from(`<!doctype html>${tag}`));
+    expect(document.querySelector('a, area').getAttribute('target')).toBe(target);
+  });
+
+  it('SVG の動きでリンク先を替えさせない', async () => {
+    const link = '<svg><a href="#x"><set attributeName="href" to="//example.com"/></a></svg>';
+    const document = await opened(Buffer.from(`<!doctype html>${link}`));
+    expect(document.querySelector('set').getAttribute('attributeName')).toBe('');
+  });
+
+  it('分けて送る境目にあるタグも読み替え、スクリプトの知らせは終わりに 1 回だけ出す', async () => {
+    const link = '<link rel="prerender" href="//example.com"><script></script>';
+    // 1 MiB ごとの境目が、タグのどの位置に来ても見落とさない
+    const html = `<!doctype html>${`<p>${'あ'.repeat(9)}</p>${link}`.repeat(30_000)}`;
+    const text = await htmlFrameResponse(Buffer.from(html), true).text();
+    expect(text.match(/<link rel="stylesheet"/g)).toHaveLength(30_000);
+    expect(text.match(/position:sticky/g)).toHaveLength(1);
+    expect(text.replaceAll(' rel="stylesheet"', '')).toContain(html.slice(0, -10));
   });
 
   it('ほかのバイトは変えない', async () => {
