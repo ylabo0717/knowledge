@@ -70,6 +70,20 @@ describe('本番の compose.yaml', () => {
   });
 });
 
+describe('Compose のプロジェクト名', () => {
+  // ボリュームの名前はプロジェクト名で決まる。同じだと、同じ Docker で試したときに本番の DB につながり、README の `down -v` で本番のデータが消える。
+  // 書かなければフォルダーの名前になり、リポジトリの名前は本番の構成と同じ
+  it('手元・本番・監視で違い、互いのデータに触れない', () => {
+    const names = [
+      'docker-compose.yml',
+      'deploy/compose.yaml',
+      'deploy/monitoring/compose.yaml',
+    ].map((path) => read(path).match(/^name: (\S+)$/m)?.[1]);
+    // 本番の名前を変えると、すでに動いているサーバーが空のデータで起動する
+    expect(names).toEqual(['knowledge-dev', 'knowledge', 'knowledge-monitoring']);
+  });
+});
+
 describe('deploy/.env.example', () => {
   // 見本の値を書くと、埋め忘れたまま起動し、公開されている値で入れてしまう
   it.each([

@@ -5,13 +5,13 @@ runs:
   using: composite
   steps:
     # PostgreSQL のイメージは pg_bigm を毎回ビルドすると 40 秒以上かかるので、できたイメージをキャッシュに置く。
-    # knowledge-postgres は、docker compose が postgres サービスに付ける名前（ディレクトリの名前-サービス名）。
+    # knowledge-dev-postgres は、docker compose が postgres サービスに付ける名前（プロジェクト名-サービス名）。
     # 起動は --no-build なので、名前が食い違えば、ビルドし直さずに失敗する
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       id: image
       with:
         path: ~/postgres-image.tar
-        key: postgres-image-${{ runner.arch }}-${{ hashFiles('docker/postgres/**') }}
+        key: knowledge-dev-postgres-image-${{ runner.arch }}-${{ hashFiles('docker/postgres/**') }}
     - name: PostgreSQL のイメージの用意
       env:
         CACHED: ${{ steps.image.outputs.cache-hit }}
@@ -20,7 +20,7 @@ runs:
           docker load --input ~/postgres-image.tar
         else
           docker compose build postgres
-          docker save --output ~/postgres-image.tar knowledge-postgres
+          docker save --output ~/postgres-image.tar knowledge-dev-postgres
         fi
       shell: bash
     # compose のヘルスチェックは 5 秒おきなので、--wait を使わずに自分で細かく確かめる。初期化の間だけ動く一時サーバーは
