@@ -99,11 +99,16 @@ export function describeWebhookRepository(
       expect(second?.secret).not.toBe(first);
       // 応答が届かずにもう一度交換しても、受け取る側に入っている最初の値を捨てない
       const third = await rotate(at('10:20:00'), at('11:20:00'));
+      // 受け取る側にどの値が入っていても間に合うよう、返す期限は、残っている前の値のうちいちばん早いもの
+      expect(second?.previousUntil).toEqual(at('11:10:00'));
+      expect(third?.previousUntil).toEqual(at('11:10:00'));
       const secretsAt = async (now: Date) =>
         (await f.repository.listDue(0, now)).find(({ id }) => id === webhook.id)?.secrets;
       expect(await secretsAt(at('11:09:59'))).toEqual([third?.secret, second?.secret, first]);
       expect(await secretsAt(at('11:10:00'))).toEqual([third?.secret, second?.secret]);
       expect(await secretsAt(at('11:20:00'))).toEqual([third?.secret]);
+      const fourth = await rotate(at('11:15:00'), at('12:15:00'));
+      expect(fourth?.previousUntil).toEqual(at('11:20:00'));
       const due = await f.repository.listDue(0, at('10:30:00'));
       expect(due.find(({ id }) => id === other.webhook.id)?.secrets).toEqual([other.secret]);
       const [log] = await f.auditLogs.list(null, 1);

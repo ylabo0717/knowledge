@@ -2443,7 +2443,7 @@
   "ResendWebhook": {
     "failed": "Couldn't resend. Try again.",
     "resend": "Resend now",
-    "label": "Resend to {url} now",
+    "label": "Resend now to {url}",
     "confirm": "Resend the webhook to {url} now"
   },
   "RotateWebhookSecret": {
@@ -2451,7 +2451,7 @@
     "unsettled": "Couldn't confirm whether the signing secret was rotated. Check your connection, and then rotate it again.",
     "rotated": "This is the new signing secret for {url}. You'll see it only once. Copy it and add it to the system that receives the webhook by <time>{until}</time>. The previous secret also works until then.",
     "rotatedNow": "This is the new signing secret for {url}. You'll see it only once. The previous secret no longer works, so copy this one and add it to the system that receives the webhook right away.",
-    "label": "Rotate the signing secret for {url}",
+    "label": "Rotate secret for {url}",
     "rotate": "Rotate secret",
     "title": "Rotate the signing secret?",
     "description": "Webhooks sent to {url} will be signed with a new secret. The previous secret keeps working for a while, but you need to update the receiving system before it expires. The new secret and the deadline are shown after you rotate.",

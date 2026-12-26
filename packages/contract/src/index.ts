@@ -6227,7 +6227,7 @@ export const contract = {
           method: 'POST',
           path: '/admin/webhooks/{id}/rotate-secret',
           summary: 'Webhook の署名の値の交換（管理）',
-          description: `送った知らせの署名を確かめる値を新しくする。secret（新しい値）を返すのはこの応答だけで、あとから読み出せない。previousUntil までは前の値でも署名し、webhook-signature に新しいものから空白で区切って並べるので、その間に受け取る側の値を替える。応答を受け取れなければ、もう一度呼ぶ（前の値の期限は変わらない）。前の値を読み出せない（lastError が SECRET_UNREADABLE の）ときは、previousUntil が null で、新しい値だけで署名してすぐ送り直す。監査ログ（GET /admin/audit-logs）に残す。ない送り先は 404 WEBHOOK_NOT_FOUND。${ADMIN_ONLY}`,
+          description: `送った知らせの署名を確かめる値を新しくする。secret（新しい値）を返すのはこの応答だけで、あとから読み出せない。previousUntil までは前の値でも署名し、webhook-signature に新しいものから空白で区切って並べるので、その間に受け取る側の値を替える。応答を受け取れなければ、もう一度呼ぶ（前の値の期限は変わらず、previousUntil は残っている前の値の期限のうちいちばん早いもの）。前の値を読み出せない（lastError が SECRET_UNREADABLE の）ときは、previousUntil が null で、新しい値だけで署名してすぐ送り直す。監査ログ（GET /admin/audit-logs）に残す。ない送り先は 404 WEBHOOK_NOT_FOUND。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({

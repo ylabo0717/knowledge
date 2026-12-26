@@ -103,7 +103,8 @@ export class PostgresWebhookRepository implements WebhookRepository {
       return {
         webhook: toWebhook({ ...row, ...resume }),
         secret,
-        previousUntil: readable ? previousUntil : null,
+        // 新しい順に並ぶので、いちばん早い期限は最後にある
+        previousUntil: readable ? new Date(previousSecrets.at(-1)?.until ?? previousUntil) : null,
       };
     });
   }

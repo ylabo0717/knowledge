@@ -64,7 +64,11 @@ export class MemoryWebhookRepository implements WebhookRepository {
     ];
     row.secret = newWebhookSecret();
     this.users.audits.push({ id: uuidV7Ids.newId(), ...audit(row.url) });
-    return { webhook: toWebhook(row), secret: row.secret, previousUntil };
+    return {
+      webhook: toWebhook(row),
+      secret: row.secret,
+      previousUntil: row.previous.at(-1)?.until ?? previousUntil,
+    };
   }
 
   async delete(id: string, audit: (url: string) => AuditEntry): Promise<void> {

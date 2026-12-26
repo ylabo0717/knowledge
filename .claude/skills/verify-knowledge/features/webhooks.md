@@ -52,10 +52,10 @@ require("node:http").createServer(async (req, res) => {
 - **断る。** `ftp://…`・`https://u:p@…`・`…#x` は 400。`-H "authorization: Bearer $W"` の `GET` と `POST` は 403。どれも `select count(*) from webhooks` が増えない。
 - **消す。** `$V capture webhooks-delete -X DELETE -H "$C" $A/admin/webhooks/<id>` が 2 回とも 204。`$V sql "select action, detail from audit_logs where action like 'webhook.%' order by created_at"` の `detail` はオリジンだけで、`/hooks` も `?key=k1` もない。
 - **ログ。** `grep 'Webhook' .verify/run/worker.log`。`へ知らせた` と `へ知らせられなかった`。`/hooks` も `?key=k1` も `whsec_` も出ない。
-- **画面。** `/admin/webhooks` で上の流れ（追加・コピー・失敗・今すぐ再送・削除）を行い、1280px と 390px で横にはみ出さないことを見る。`/admin/audit-logs` に「Webhook の送り先（<オリジン>）を追加」と「…の署名の値を交換」。
+- **画面。** `/admin/webhooks` で上の流れ（追加・コピー・失敗・今すぐ再送・署名の値の交換・削除）を行い、1280px と 390px で横にはみ出さないことを見る。`/admin/audit-logs` に「Webhook の送り先（<オリジン>）を追加」と「…の署名の値を交換」。
 
 ## Gotchas
 
-- 追加と再送のあと、一覧はすぐと 3 秒後の 2 回だけ自分で読み直す。それより遅く出た結果（時間切れなど）は、読み込み直すまで出ない。読み込み直すと `whsec_…` は消えるので、先に写す。
-- `webhooks-create` の応答には秘密の値がそのまま残る。外に貼るときは伏せる（`pr-artifact.mjs` は `"secret"` の値を伏せる）。
+- 追加・再送・交換のあと、一覧はすぐと 3 秒後の 2 回だけ自分で読み直す。それより遅く出た結果（時間切れなど）は、読み込み直すまで出ない。読み込み直すと `whsec_…` は消えるので、先に写す。
+- `webhooks-create` と `webhooks-rotate` の応答には秘密の値がそのまま残る。外に貼るときは伏せる（`pr-artifact.mjs` は `"secret"` の値を伏せる）。
 - 1 回の配信は全部の送り先の応答を待ってから次に進む。応答しない送り先を残したまま時間を計ると、ほかの送り先への知らせが最長 10 秒遅れる。
