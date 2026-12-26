@@ -3,6 +3,7 @@ import {
   type ApiToken,
   type ApiTokenRepository,
   type ApiTokenSummary,
+  type AuditEntry,
   isTokenScope,
   type RevokedToken,
   type TokenScope,
@@ -71,7 +72,13 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
       lastUsedAt: null,
       revokedAt: null,
     });
-    this.audit('token.issued', token.userId, id, token.name, token.createdAt);
+    this.audit({
+      actorId: token.userId,
+      action: 'token.issued',
+      targetId: id,
+      detail: token.name,
+      at: token.createdAt,
+    });
     return { id, secret };
   }
 
@@ -125,19 +132,19 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
     if (row === undefined || row.userId !== userId) return false;
     if (row.revokedAt === null) {
       row.revokedAt = at;
-      this.audit('token.revoked', userId, row.id, row.name, at);
+      this.audit({
+        actorId: userId,
+        action: 'token.revoked',
+        targetId: row.id,
+        detail: row.name,
+        at,
+      });
     }
     return true;
   }
 
-  private audit(
-    action: 'token.issued' | 'token.revoked',
-    actorId: string,
-    targetId: string,
-    detail: string,
-    at: Date,
-  ) {
-    this.users.audits.push({ id: uuidV7Ids.newId(), actorId, action, targetId, detail, at });
+  private audit(entry: AuditEntry) {
+    this.users.audits.push({ id: uuidV7Ids.newId(), ...entry });
   }
 
   async markUsed(tokenId: string, at: Date): Promise<void> {

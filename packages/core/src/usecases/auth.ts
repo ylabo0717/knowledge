@@ -179,17 +179,7 @@ export async function login(
     new Date(now.getTime() + LOGIN_CODE_CHECK_WINDOW_MS),
   );
   if (attempt.count > LOGIN_CODE_CHECK_LIMIT) {
-    const target =
-      attempt.count === LOGIN_CODE_CHECK_LIMIT + 1 ? await deps.users.findByEmail(email) : null;
-    if (target !== null) {
-      await deps.auditLogs.add({
-        actorId: null,
-        action: 'user.login_blocked',
-        targetId: target.id,
-        detail: null,
-        at: now,
-      });
-    }
+    if (attempt.count === LOGIN_CODE_CHECK_LIMIT + 1) await recordLoginBlocked(deps, email, now);
     return { kind: 'throttled', retryAt: attempt.expiresAt };
   }
   if ((await deps.loginCodes.consume(challenge, code, now)) === null) return { kind: 'failed' };
@@ -201,6 +191,23 @@ export async function login(
   // コードは合ったので、承認待ちでも数え直す
   if (result.kind !== 'disabled') await deps.loginAttempts.clear(key);
   return result.kind === 'disabled' ? { kind: 'failed' } : result;
+}
+
+async function recordLoginBlocked(
+  deps: { users: Pick<UserRepository, 'findByEmail'>; auditLogs: Pick<AuditLogRepository, 'add'> },
+  email: string,
+  at: Date,
+) {
+  const target = await deps.users.findByEmail(email);
+  // いない人のアドレスは残さない。だれでも好きな文字を監査ログに書けてしまう
+  if (target === null) return;
+  await deps.auditLogs.add({
+    actorId: null,
+    action: 'user.login_blocked',
+    targetId: target.id,
+    detail: null,
+    at,
+  });
 }
 
 /** 1 回限りのログインのリンクで入れる人か。ADMIN_EMAILS の人か、いまの管理者だけで、無効の人と承認待ちの人は入れない（ADMIN_EMAILS の人は承認を待たない） */

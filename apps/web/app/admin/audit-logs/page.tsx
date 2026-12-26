@@ -106,6 +106,11 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
 const changedMailKind = (log: AuditLog): MailTemplate['kind'] =>
   JSON.parse(log.detail ?? '{}').kind;
 
+/** URL や人の付けた名前の入る文。長くても、表を横に広げない */
+function Wrapped({ children }: { children: ReactNode }) {
+  return <div className="wrap-anywhere min-w-[12em] whitespace-normal">{children}</div>;
+}
+
 /** 操作の中身を 1 行の文にする */
 function Description({ log }: { log: AuditLog }) {
   const t = useTranslations('AuditLogs');
@@ -122,10 +127,14 @@ function Description({ log }: { log: AuditLog }) {
   }
   if (log.action === 'settings.announcement_changed') return t('action.announcementChanged');
   if (log.action === 'user.login_link_used') return t('action.loginLinkUsed');
-  if (log.action === 'user.sso_linked') return t('action.ssoLinked', { issuer: log.detail ?? '' });
+  if (log.action === 'user.sso_linked') {
+    return <Wrapped>{t('action.ssoLinked', { issuer: log.detail ?? '' })}</Wrapped>;
+  }
   if (log.action === 'notes.exported') return t('action.notesExported');
-  if (log.action === 'token.issued') return t('action.tokenIssued', { name: log.detail ?? '' });
-  if (log.action === 'token.revoked') return t('action.tokenRevoked', { name: log.detail ?? '' });
+  if (log.action === 'token.issued' || log.action === 'token.revoked') {
+    const action = log.action === 'token.issued' ? 'tokenIssued' : 'tokenRevoked';
+    return <Wrapped>{t(`action.${action}`, { name: log.detail ?? '' })}</Wrapped>;
+  }
   if (log.action === 'note.read_by_admin') {
     return t.rich('action.noteRead', {
       targetId: log.targetId ?? '',
@@ -138,12 +147,7 @@ function Description({ log }: { log: AuditLog }) {
   }
   if (log.action === 'webhook.created' || log.action === 'webhook.deleted') {
     const action = log.action === 'webhook.created' ? 'webhookCreated' : 'webhookDeleted';
-    return (
-      // URL が長くても、表を横に広げない
-      <div className="wrap-anywhere min-w-[12em] whitespace-normal">
-        {t(`action.${action}`, { url: log.detail ?? '' })}
-      </div>
-    );
+    return <Wrapped>{t(`action.${action}`, { url: log.detail ?? '' })}</Wrapped>;
   }
   const { targetUser } = log;
   const target = {
