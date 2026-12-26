@@ -166,7 +166,7 @@ export const requireScope = async <TOutput>({
 };
 
 /**
- * 画面のログインのセッションの人だけを通し、context.viewer をその人（SessionViewer）に狭める。トークンなら 403。
+ * 画面のログインのセッションの人だけを通し、context.viewer をその人（SessionViewer）に、context.session をそのセッションの秘密の値に狭める。トークンなら 403。
  * トークンから許すと権限を広げられてしまう操作（トークンの管理）に付ける。signedIn のあとに付ける
  */
 export const requireSession = async <TOutput>({
@@ -174,18 +174,18 @@ export const requireSession = async <TOutput>({
   next,
   errors,
 }: {
-  context: SignedInContext;
+  context: SignedInContext & Pick<RequestContext, 'session'>;
   procedure: ProcedureWith<{ kind: 'session' }>;
   next: MiddlewareNextFn<TOutput>;
   errors: { FORBIDDEN: (options: { message: string }) => Error };
-}): Promise<MiddlewareResult<{ viewer: SessionViewer }, TOutput>> => {
-  const { viewer } = context;
-  if (viewer.kind !== 'session') {
+}): Promise<MiddlewareResult<{ viewer: SessionViewer; session: string }, TOutput>> => {
+  const { viewer, session } = context;
+  if (viewer.kind !== 'session' || session === undefined) {
     throw errors.FORBIDDEN({
       message: 'この操作は API トークンではできません。画面にログインして行ってください。',
     });
   }
-  return next({ context: { viewer } });
+  return next({ context: { viewer, session } });
 };
 
 /** API トークンの人だけを通し、context.viewer をその人（TokenViewer）に狭める。画面のログインなら 403。signedIn のあとに付ける */

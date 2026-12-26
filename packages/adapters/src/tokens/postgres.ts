@@ -11,7 +11,7 @@ import { type Db, schema } from '@knowledge/db';
 import { and, desc, eq, gt, gte, isNull, lte, type SQL, sql } from 'drizzle-orm';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 
-const { apiTokens, uploadSecrets, users } = schema;
+const { apiTokens, uploadSecrets, users, sessions } = schema;
 
 /** 秘密の値は保存せず、その SHA-256（小文字の 16 進）を token_hash に保存する */
 const hashSecret = (secret: string) => createHash('sha256').update(secret).digest('hex');
@@ -37,7 +37,7 @@ export async function revokeTokens(tx: Pick<Db, 'update'>, userId: string, at: D
     .where(and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt)));
 }
 
-/** API トークンの保存。認証のモジュールが持つテーブル（api_tokens / upload_secrets / users）を読み書きする */
+/** API トークンの保存。認証のモジュールが持つテーブル（api_tokens / upload_secrets）を読み書きし、持ち主とセッションを読む */
 export class PostgresApiTokenRepository implements ApiTokenRepository {
   constructor(private readonly db: Db) {}
 
@@ -73,17 +73,30 @@ export class PostgresApiTokenRepository implements ApiTokenRepository {
     };
   }
 
-  async create(token: {
-    userId: string;
-    name: string;
-    scopes: TokenScope[];
-    createdAt: Date;
-    expiresAt: Date | null;
-  }): Promise<{ id: string; secret: string }> {
+  async create(
+    token: {
+      userId: string;
+      name: string;
+      scopes: TokenScope[];
+      createdAt: Date;
+      expiresAt: Date | null;
+    },
+    session: string,
+  ): Promise<{ id: string; secret: string } | null> {
     const secret = newSecret();
     const id = uuidV7Ids.newId();
-    await this.db.insert(apiTokens).values({ id, tokenHash: hashSecret(secret), ...token });
-    return { id, secret };
+    return this.db.transaction(async (tx) => {
+      // 一括の失効は、ユーザーの行をロックしてからセッションを消し、トークンを失効させる。先に同じ行を押さえてから
+      // セッションを見るので、失効が先なら作らず、こちらが先なら、作ったトークンも失効する
+      await tx.select().from(users).where(eq(users.id, token.userId)).for('key share');
+      const [live] = await tx
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(and(eq(sessions.tokenHash, hashSecret(session)), eq(sessions.userId, token.userId)));
+      if (live === undefined) return null;
+      await tx.insert(apiTokens).values({ id, tokenHash: hashSecret(secret), ...token });
+      return { id, secret };
+    });
   }
 
   async listActive(userId: string): Promise<ApiTokenSummary[]> {

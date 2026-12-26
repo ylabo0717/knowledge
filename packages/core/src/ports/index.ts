@@ -101,14 +101,21 @@ export interface ApiTokenRepository {
    * 失効・期限切れでも保存されていれば返す（使えるかは中核が決める）
    */
   findBySecret(secret: string): Promise<ApiToken | null>;
-  /** トークンを保存し、ID と秘密の値（持ち主に一度だけ見せる）を返す。保存するのは秘密の値のハッシュだけ */
-  create(token: {
-    userId: string;
-    name: string;
-    scopes: TokenScope[];
-    createdAt: Date;
-    expiresAt: Date | null;
-  }): Promise<{ id: string; secret: string }>;
+  /**
+   * トークンを保存し、ID と秘密の値（持ち主に一度だけ見せる）を返す。保存するのは秘密の値のハッシュだけ。
+   * session（発行を頼んだ画面のセッションの秘密の値）が userId のものとして残っていなければ、保存せずに null。
+   * 一括の失効（UserRepository の revokeAccess）と同時でも、失効したセッションで作ったトークンは残らない
+   */
+  create(
+    token: {
+      userId: string;
+      name: string;
+      scopes: TokenScope[];
+      createdAt: Date;
+      expiresAt: Date | null;
+    },
+    session: string,
+  ): Promise<{ id: string; secret: string } | null>;
   /** userId のトークンのうち失効していないもの（期限切れも含む）を、作った日時の新しい順（同じなら ID の大きい順）にすべて返す */
   listActive(userId: string): Promise<ApiTokenSummary[]>;
   /** userId のトークンのうち since 以降に失効させたものを、失効した日時の新しい順（同じなら ID の大きい順）にすべて返す */

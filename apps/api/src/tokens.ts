@@ -44,7 +44,8 @@ export function tokensRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireSession)
       .handler(async ({ context, input, errors }) => {
-        const issued = await issueToken(deps, context.viewer, input);
+        const issued = await issueToken(deps, context.viewer, context.session, input);
+        if (issued === 'signed_out') throw errors.UNAUTHORIZED();
         if (issued === 'forbidden') {
           throw errors.FORBIDDEN({
             message: '利用状況の統計を読み取るトークンは、管理者だけが発行できます',

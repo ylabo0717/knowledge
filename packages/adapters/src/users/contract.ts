@@ -753,16 +753,16 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         detail: null,
         at: later,
       });
+      const createToken = async (f: UserRepositoryFixture, userId: string, session: string) => {
+        const token = { userId, name: 'テスト', scopes: [], createdAt: at, expiresAt: null };
+        const created = await f.tokens.create(token, session);
+        if (created === null) throw new Error('セッションがあるのに作れない');
+        return created;
+      };
       /** その人のログインの手段をひととおり作り、いま使えるものの名前を答える関数を返す */
       const issueAll = async (f: UserRepositoryFixture, userId: string, email: string) => {
         const session = await f.sessions.create({ userId, createdAt: at, expiresAt });
-        const token = await f.tokens.create({
-          userId,
-          name: 'テスト',
-          scopes: ['notes:write'],
-          createdAt: at,
-          expiresAt: null,
-        });
+        const token = await createToken(f, userId, session);
         const upload = await f.tokens.createUploadSecret(token.id, expiresAt);
         const { challenge } = await f.loginCodes.issue(email, expiresAt);
         const link = await f.loginCodes.issueLink(email, expiresAt);
@@ -811,13 +811,8 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
       it('呼ぶたびに監査ログに残す。先に失効したトークンの日時は変えない', async () => {
         const f = await create();
         const user = await f.repository.signIn(newEmail(), at);
-        const { id } = await f.tokens.create({
-          userId: user.id,
-          name: 'テスト',
-          scopes: [],
-          createdAt: at,
-          expiresAt: null,
-        });
+        const session = await f.sessions.create({ userId: user.id, createdAt: at, expiresAt });
+        const { id } = await createToken(f, user.id, session);
         await f.tokens.revoke(user.id, id, at);
         for (let i = 0; i < 2; i++) {
           await f.repository.revokeAccess(user.id, audit(null, user.id));

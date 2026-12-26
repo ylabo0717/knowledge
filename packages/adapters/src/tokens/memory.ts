@@ -51,13 +51,17 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
     return id;
   }
 
-  async create(token: {
-    userId: string;
-    name: string;
-    scopes: TokenScope[];
-    createdAt: Date;
-    expiresAt: Date | null;
-  }): Promise<{ id: string; secret: string }> {
+  async create(
+    token: {
+      userId: string;
+      name: string;
+      scopes: TokenScope[];
+      createdAt: Date;
+      expiresAt: Date | null;
+    },
+    session: string,
+  ): Promise<{ id: string; secret: string } | null> {
+    if (this.users.sessions.get(session)?.userId !== token.userId) return null;
     const secret = newSecret();
     const id = uuidV7Ids.newId();
     this.rows.set(secret, {

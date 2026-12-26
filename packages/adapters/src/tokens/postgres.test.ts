@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
 import type { UserRole } from '@knowledge/core';
-import { schema } from '@knowledge/db';
+import { createDb, schema } from '@knowledge/db';
 import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uuidV7Ids } from '../ids/uuidv7.js';
+import { deleteSessions, PostgresSessionRepository } from '../sessions/postgres.js';
 import { describeApiTokenRepository } from './contract.js';
-import { PostgresApiTokenRepository } from './postgres.js';
+import { PostgresApiTokenRepository, revokeTokens } from './postgres.js';
 
 /**
  * TEST_DATABASE_URL（作成・削除の権限がある接続先）があるときだけ、使い捨ての DB で確かめる。
@@ -54,6 +55,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
 
   describeApiTokenRepository('postgres', async () => ({
     repository: new PostgresApiTokenRepository(testDb.db),
+    sessions: new PostgresSessionRepository(testDb.db),
     insertUser,
     insert: (t) => insert(t),
   }));
@@ -73,19 +75,53 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     it('作るときは秘密の値を保存せず、その SHA-256 を token_hash に保存する', async () => {
       const userId = await insertUser({ disabled: false });
       const repository = new PostgresApiTokenRepository(testDb.db);
-      const { id, secret } = await repository.create({
+      const createdAt = new Date('2026-11-28T10:00:00+09:00');
+      const session = await new PostgresSessionRepository(testDb.db).create({
         userId,
-        name: 'Claude Code',
-        scopes: ['notes:read'],
-        createdAt: new Date('2026-11-28T10:00:00+09:00'),
-        expiresAt: null,
+        createdAt,
+        expiresAt: createdAt,
       });
+      const created = await repository.create(
+        { userId, name: 'Claude Code', scopes: ['notes:read'], createdAt, expiresAt: null },
+        session,
+      );
+      if (created === null) throw new Error('セッションがあるのに作れない');
+      const { id, secret } = created;
       const [row] = await testDb.db
         .select()
         .from(schema.apiTokens)
         .where(eq(schema.apiTokens.id, id));
       expect(row?.tokenHash).toBe(sha256(secret));
       expect(JSON.stringify(row)).not.toContain(secret);
+    });
+
+    it('一括の失効と同時に発行を頼んでも、失効したセッションのトークンは残らない', async () => {
+      const userId = await insertUser({ disabled: false });
+      const at = new Date('2026-11-28T10:00:00+09:00');
+      const session = await new PostgresSessionRepository(testDb.db).create({
+        userId,
+        createdAt: at,
+        expiresAt: at,
+      });
+      const gate = createDb(testDb.url);
+      const issuer = createDb(testDb.url);
+      const repository = new PostgresApiTokenRepository(issuer.db);
+      try {
+        let issuing: Promise<unknown> | undefined;
+        await gate.db.transaction(async (tx) => {
+          // PostgresUserRepository の revokeAccess と同じ順
+          await tx.select().from(schema.users).where(eq(schema.users.id, userId)).for('update');
+          const token = { userId, name: 'x', scopes: [], createdAt: at, expiresAt: null };
+          issuing = repository.create(token, session);
+          await testDb.untilWaiting(1);
+          await deleteSessions(tx, userId);
+          await revokeTokens(tx, userId, at);
+        });
+        expect(await issuing).toBeNull();
+        expect(await repository.listActive(userId)).toEqual([]);
+      } finally {
+        await Promise.all([gate.close(), issuer.close()]);
+      }
     });
 
     it('アップロード用の秘密の値も保存せず、その SHA-256 だけを保存する', async () => {

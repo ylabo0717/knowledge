@@ -83,12 +83,16 @@ export interface TokenRequest {
   expiresInDays: number | null;
 }
 
-/** 本人のトークンを発行する。秘密の値を返すのはこのときだけ。利用の統計を読むスコープ（usage:read）は、管理者にだけ発行する */
+/**
+ * 本人のトークンを発行する。秘密の値を返すのはこのときだけ。利用の統計を読むスコープ（usage:read）は、管理者にだけ発行する。
+ * session は viewer を確かめたセッションの秘密の値。確かめたあとに失効していれば signed_out
+ */
 export async function issueToken(
   deps: { tokens: ApiTokenRepository; clock: Clock },
   viewer: SessionViewer,
+  session: string,
   request: TokenRequest,
-): Promise<{ token: ApiTokenSummary; secret: string } | 'forbidden'> {
+): Promise<{ token: ApiTokenSummary; secret: string } | 'forbidden' | 'signed_out'> {
   if (request.scopes.includes('usage:read') && viewer.role !== 'admin') return 'forbidden';
   const now = deps.clock.now();
   const scopes = [...new Set(request.scopes)];
@@ -96,13 +100,12 @@ export async function issueToken(
     request.expiresInDays === null
       ? null
       : new Date(now.getTime() + request.expiresInDays * DAY_MS);
-  const { id, secret } = await deps.tokens.create({
-    userId: viewer.userId,
-    name: request.name,
-    scopes,
-    createdAt: now,
-    expiresAt,
-  });
+  const created = await deps.tokens.create(
+    { userId: viewer.userId, name: request.name, scopes, createdAt: now, expiresAt },
+    session,
+  );
+  if (created === null) return 'signed_out';
+  const { id, secret } = created;
   return {
     token: { id, name: request.name, scopes, createdAt: now, lastUsedAt: null, expiresAt },
     secret,
