@@ -339,3 +339,14 @@ it('Claude のジョブに、書き込みの権限と、外へ出られる道具
     "--json-schema '$" + "{{ steps.collect.outputs.schema }}'",
   ]);
 });
+
+it('書く間だけ外したロックを、書けなくても掛け直す', () => {
+  const [, unlock = '', write = '', lock = ''] =
+    /name: Unlock while writing([\s\S]*)name: Publish the result([\s\S]*)(- if: [\s\S]*name: Lock again[\s\S]*)/.exec(
+      workflow,
+    ) ?? [];
+  expect(unlock).toContain('gh api -X DELETE "$LOCK"');
+  expect(write).toContain('claude-review.mjs publish');
+  expect(lock).toMatch(/^- if: \$\{\{ always\(\) && /);
+  expect(lock).toContain('gh api -X PUT "$LOCK"');
+});

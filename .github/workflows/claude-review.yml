@@ -130,6 +130,14 @@ jobs:
           sparse-checkout: scripts/claude-review.mjs
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      # ロックしたプルリクエスト（lock-pull-request.yml）には、このジョブのトークンではレビューを書けない（422 lock prevents review）。
+      # 書く間だけ外し、書けなくても止められても掛け直す。間に部外者のコメントが付いても、Claude には読ませない
+      - if: ${{ needs.read.outputs.unchanged != 'true' }}
+        name: Unlock while writing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOCK: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/lock
+        run: gh api -X DELETE "$LOCK"
       # 結果が空なら（Claude が途中で止まったなど）、ここで失敗する
       - if: ${{ needs.read.outputs.unchanged != 'true' }}
         name: Publish the result
@@ -142,3 +150,9 @@ jobs:
           DIFF_HASH: ${{ needs.read.outputs.diff_hash }}
           RESULT: ${{ needs.read.outputs.result }}
         run: node scripts/claude-review.mjs publish
+      - if: ${{ always() && needs.read.outputs.unchanged != 'true' }}
+        name: Lock again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOCK: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/lock
+        run: gh api -X PUT "$LOCK"
