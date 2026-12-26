@@ -324,30 +324,30 @@ async function shareRevision(
     .where(and(eq(notes.id, noteId), isNull(notes.firstSharedAt)));
 }
 
-/** 作れなかった作成の key をすでに持っている、同じ持ち主のノートの ID と指紋 */
-async function existingByKey(tx: Tx, c: NoteCreation): Promise<NoteCreationResult> {
+/** 同じ日のメモと同じ key のノートが別々にあれば、元の要求への応答を優先する */
+async function existingCreation(tx: Tx, c: NoteCreation): Promise<NoteCreationResult> {
   const key = c.idempotency?.key;
-  const [row] =
-    key === undefined
-      ? []
-      : await tx
-          .select({
-            id: notes.id,
-            fingerprint: notes.idempotencyFingerprint,
-            deletedAt: notes.deletedAt,
-          })
-          .from(notes)
-          .where(and(eq(notes.ownerId, c.ownerId), eq(notes.idempotencyKey, key)));
-  const draft = row === undefined ? null : await readDraft(tx, row.id);
-  if (row === undefined || row.fingerprint === null || draft === null) {
-    throw new Error(`ノート ${c.id} を作れず、同じ Idempotency-Key のノートも見つかりませんでした`);
-  }
-  return {
-    kind: 'exists',
-    fingerprint: row.fingerprint,
-    draft,
-    trashed: row.deletedAt !== null,
-  };
+  const match = or(
+    key === undefined ? undefined : eq(notes.idempotencyKey, key),
+    c.dailyDate === undefined ? undefined : eq(notes.dailyDate, c.dailyDate),
+  );
+  if (!match) throw new Error(`ノート ${c.id} を作れませんでした`);
+  const rows = await tx
+    .select({
+      ...draftColumns,
+      key: notes.idempotencyKey,
+      fingerprint: notes.idempotencyFingerprint,
+    })
+    .from(notes)
+    .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+    .where(and(eq(notes.ownerId, c.ownerId), match));
+  const row = rows.find((r) => r.key === key) ?? rows[0];
+  if (!row) throw new Error(`ノート ${c.id} と重なったノートが見つかりませんでした`);
+  const { key: found, fingerprint, ...columns } = row;
+  const draft = toDraft(columns);
+  if (found !== key) return { kind: 'daily_exists', draft };
+  if (fingerprint === null) throw new Error(`ノート ${row.id} に指紋がありません`);
+  return { kind: 'exists', fingerprint, draft, trashed: row.deletedAt !== null };
 }
 
 /** ノートのタグを names に置き換える */
@@ -438,13 +438,14 @@ export class PostgresNoteRepository implements NoteRepository {
     const sessionAt = c.history.kind === 'session' ? c.at : null;
     const revision = c.history.kind === 'revision' ? c.history.revision : null;
     return this.db.transaction(async (tx): Promise<NoteCreationResult> => {
-      // 同じ持ち主の同じ key の行があれば入れない。その行を書いているトランザクションがまだ終わっていなければ、
+      // 同じ持ち主の同じ key または同じ日のメモがあれば入れない。その行を書いているトランザクションがまだ終わっていなければ、
       // 終わるのを待ってから決めるので、同時に届いた作成も 1 つになる
       const inserted = await tx
         .insert(notes)
         .values({
           id: c.id,
           ownerId: c.ownerId,
+          dailyDate: c.dailyDate,
           createdByType: c.authorType,
           lastEditedByType: c.authorType,
           title: c.title,
@@ -462,12 +463,9 @@ export class PostgresNoteRepository implements NoteRepository {
           createdAt: c.at,
           updatedAt: c.at,
         })
-        .onConflictDoNothing({
-          target: [notes.ownerId, notes.idempotencyKey],
-          where: isNotNull(notes.idempotencyKey),
-        })
+        .onConflictDoNothing()
         .returning({ id: notes.id });
-      if (inserted.length === 0) return existingByKey(tx, c);
+      if (inserted.length === 0) return existingCreation(tx, c);
 
       if (revision) await insertRevisions(tx, [revisionRow(c.id, revision, c, c.at)]);
       await replaceAttachments(tx, c.id, { draft: c.body, published: null });
@@ -678,6 +676,8 @@ export class PostgresNoteRepository implements NoteRepository {
         .set({
           visibility,
           deletedAt: trash?.deletedAt ?? null,
+          // 同じ日のメモを作り直せるよう、捨てたときに日付を外す。ゴミ箱から戻しても新しいメモと重ならない
+          dailyDate: trash ? null : undefined,
           purgeAfter: trash?.purgeAfter ?? null,
           lastFeedAt,
         })
@@ -744,6 +744,7 @@ export class PostgresNoteRepository implements NoteRepository {
         .update(notes)
         .set({
           ownerId: toId,
+          dailyDate: null,
           originalOwnerId: sql`coalesce(${notes.originalOwnerId}, ${notes.ownerId})`,
           pinned: false,
           // 人が記録されていないセッションは持ち主のものとみなす（openSession）ので、前の持ち主の記録にする
@@ -946,6 +947,9 @@ export class PostgresNoteRepository implements NoteRepository {
           inDraftState(q.state ?? 'drafts'),
           q.tag === undefined ? undefined : sql`${tagKeyText(q.tag)} = any(${notes.tagKeys})`,
           q.title === undefined ? undefined : eq(notes.title, q.title),
+          q.dailyDate === undefined
+            ? undefined
+            : and(eq(notes.ownerId, q.userId), eq(notes.dailyDate, q.dailyDate)),
           // 探すのは 1 人の書ける下書きだけなので、索引を作らずに持ち主か共同編集者で絞った行を読む
           ...(q.terms ?? []).map((term) =>
             containsTerm([notes.title, notes.body], term, q.wholeIdentifiers),

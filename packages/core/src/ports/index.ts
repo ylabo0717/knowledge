@@ -544,6 +544,8 @@ export interface IdempotencyKey {
 
 /** ノートの作成で書き込むものすべて。リポジトリはこれを 1 つのトランザクションで書く */
 export interface NoteCreation {
+  /** 持ち主が「今日のメモ」を開いた日（日本時間） */
+  dailyDate?: string;
   id: string;
   ownerId: string;
   authorType: AuthorType;
@@ -570,6 +572,7 @@ export interface NoteCreation {
  * ノートがゴミ箱にあるか
  */
 export type NoteCreationResult =
+  | { kind: 'daily_exists'; draft: NoteDraft }
   | { kind: 'created'; draft: NoteDraft }
   | { kind: 'exists'; fingerprint: string; draft: NoteDraft; trashed: boolean };
 
@@ -883,6 +886,8 @@ export interface DraftListQuery extends TextSearch {
   tag?: TagKey;
   /** 下書きの題がこれとそのまま同じものだけを返す */
   title?: string;
+  /** 自分のこの日の「今日のメモ」だけを返す */
+  dailyDate?: string;
   /** 留めたノートを先に並べるか。省けば留めたかによらない */
   pinnedFirst?: boolean;
   /** 同じ pinnedFirst で読んだ前のページの next。並び（下書きを更新した日時の新しい順、同じなら ID の大きい順）の中でこの位置より後ろを返す */

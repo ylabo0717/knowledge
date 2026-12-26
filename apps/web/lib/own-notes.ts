@@ -57,21 +57,16 @@ const dates = (locale: string) => ({
 });
 const formats = { ja: dates('ja-JP'), en: dates('en-US') } satisfies Record<Locale, unknown>;
 
-/** 今日のメモの題（日本時間の今日の日付）。題がこれと同じ自分のノートを今日のメモとする */
-const todayNoteTitle = (now: Date): string => isoDay.format(now);
-
 /** 今日のメモを開くパス（me/notes/today/page.tsx）。別のタブで開くときと、押したときに行き先を調べられなかったときに使う */
 export const TODAY_NOTE_PATH = '/me/notes/today';
 
-/**
- * 今日のメモを開くパスを調べる。題が今日の日付の自分のノートがあればそれ（留めたもの、更新の新しいものの順に見て先頭の 1 つ）、
- * なければ、その題を入れた新しいノート（書き始めたときに作る）
- */
+/** 題は書き始める前にも変えられるので、開いた日（日本時間）で探す。まだなければ最初の入力で作る */
 export async function findTodayNote(api: ApiClient, now: Date): Promise<string> {
-  const title = todayNoteTitle(now);
-  const { notes } = await api.me.notes.list({ title, limit: 1 });
-  const [found] = notes;
-  return found ? ownNotesPath({ state: 'all' }, found.id) : newNotePath({ title });
+  const dailyDate = isoDay.format(now);
+  const {
+    notes: [found],
+  } = await api.me.notes.list({ dailyDate, limit: 1 });
+  return found ? ownNotesPath({ state: 'all' }, found.id) : newNotePath({ dailyDate });
 }
 
 /** 未完了タスクの画面のパス。cursor は続きの位置 */

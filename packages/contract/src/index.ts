@@ -3696,7 +3696,7 @@ export const contract = {
         inputStructure: 'detailed',
         successStatus: 201,
         summary: 'ノートの作成',
-        description: `作ったノートは下書きで、POST /notes/{id}/publish で公開するまで本人にしか見えない。Idempotency-Key ヘッダーに作るノートごとの一意の値を付けると、結果を受け取れずに送り直してもノートを二重に作らない。同じ人が同じ値で、同じ中身（既定値を当てたあとの title・tags・emoji・markdown・visibility と、送ったままの aiGenerated）を送れば、新しく作らずに先に作ったノートの下書きを 201 で返す。ただし作ったあとにほかの画面や AI が題・タグ・絵文字・AI 生成の印・本文を書き換えていれば、送った中身の作成としては返さず、409 CONFLICT で data.current にいまの下書きを添える（返った version で公開すると、確かめていない内容を公開してしまうため。いまの下書きを確かめてから続ける）。先に作ったノートがゴミ箱にあれば 409 NOTE_TRASHED で data.id にその ID を返す（POST /notes/{id}/restore で戻せば続けられる）。中身が違えば 422 IDEMPOTENCY_KEY_REUSED。値は人ごとに別に数え、期限はない。201 の下書きは、送った題・タグ・絵文字・本文そのままで、作ったあとのほかの書き込みを混ぜない。${NOTE_TAGS_RULE}。${AI_GENERATED_RULE}`,
+        description: `作ったノートは下書きで、POST /notes/{id}/publish で公開するまで本人にしか見えない。dailyDate（YYYY-MM-DD）を付けると、その日の自分の「今日のメモ」として作る。すでにあれば 409 CONFLICT で data.current にその下書きを返す。ゴミ箱に移すか、ほかの人に引き継ぐと日付との対応は外れる。Idempotency-Key ヘッダーに作るノートごとの一意の値を付けると、結果を受け取れずに送り直してもノートを二重に作らない。同じ人が同じ値で、同じ中身（既定値を当てたあとの title・tags・emoji・markdown・visibility と、送ったままの aiGenerated・dailyDate）を送れば、新しく作らずに先に作ったノートの下書きを 201 で返す。ただし作ったあとにほかの画面や AI が題・タグ・絵文字・AI 生成の印・本文を書き換えていれば、送った中身の作成としては返さず、409 CONFLICT で data.current にいまの下書きを添える（返った version で公開すると、確かめていない内容を公開してしまうため。いまの下書きを確かめてから続ける）。先に作ったノートがゴミ箱にあれば 409 NOTE_TRASHED で data.id にその ID を返す（POST /notes/{id}/restore で戻せば続けられる）。中身が違えば 422 IDEMPOTENCY_KEY_REUSED。値は人ごとに別に数え、期限はない。201 の下書きは、送った題・タグ・絵文字・本文そのままで、作ったあとのほかの書き込みを混ぜない。${NOTE_TAGS_RULE}。${AI_GENERATED_RULE}`,
         tags: ['notes'],
       })
       .errors({
@@ -3711,6 +3711,7 @@ export const contract = {
           headers: z.object({ 'idempotency-key': idempotencyKey.optional() }),
           body: z.object({
             title: z.string().max(NOTE_TITLE_MAX_LENGTH).default(''),
+            dailyDate: dayInput.optional(),
             tags: noteTags.default([]),
             emoji: noteEmoji.default(null),
             aiGenerated: z.boolean().optional(),
@@ -5438,7 +5439,7 @@ export const contract = {
           path: '/me/notes',
           summary: '自分のノート',
           description:
-            '自分のノートを、公開したかによらず、下書きの内容で返す。並びは、留めたもの（PUT /notes/{id}/pin）を先に、それぞれ updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも、ほかの人のノートは返さない。ただし state を co_editing にすると、自分のノートの代わりに、自分が共同編集者になっているほかの人のノートを、留めたかによらず updatedAt の新しい順で、持ち主（owner）を付けて返す（読んだ人の数は持ち主だけのものなので null）。state で絞れ、unpublished はまだ公開していないもの、changed は公開したことのあるもののうち公開していない変更があるもの、public と private は公開したことのあるもののうち公開範囲がそれのもの。tag を付けると、下書きにそのタグが付いたものだけを、title を付けると、下書きの題がそのまま同じものだけを返す。q と match を付けると、GET /me/drafts と同じ決まりで下書きの題か本文で探し、一致したところの抜粋（excerpt）を付ける。公開したノートも、公開中の版ではなく下書きの内容で探す。state・tag・title・q はどれも満たすものだけを返す。仮見出しと書き出しと抜粋は本文の断片なので、応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付け、同じ state・tag・title・q・match で読む',
+            '自分のノートを、公開したかによらず、下書きの内容で返す。並びは、留めたもの（PUT /notes/{id}/pin）を先に、それぞれ updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも、ほかの人のノートは返さない。ただし state を co_editing にすると、自分のノートの代わりに、自分が共同編集者になっているほかの人のノートを、留めたかによらず updatedAt の新しい順で、持ち主（owner）を付けて返す（読んだ人の数は持ち主だけのものなので null）。state で絞れ、unpublished はまだ公開していないもの、changed は公開したことのあるもののうち公開していない変更があるもの、public と private は公開したことのあるもののうち公開範囲がそれのもの。tag を付けると、下書きにそのタグが付いたものだけを、title を付けると、下書きの題がそのまま同じものだけを返す。q と match を付けると、GET /me/drafts と同じ決まりで下書きの題か本文で探し、一致したところの抜粋（excerpt）を付ける。公開したノートも、公開中の版ではなく下書きの内容で探す。dailyDate（YYYY-MM-DD）を付けると、その日の自分の「今日のメモ」だけを返す。state・tag・title・dailyDate・q はどれも満たすものだけを返す。仮見出しと書き出しと抜粋は本文の断片なので、応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付け、同じ state・tag・title・dailyDate・q・match で読む',
           tags: ['me'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -5448,6 +5449,7 @@ export const contract = {
               state: ownNoteState.default('all'),
               tag: z.string().optional(),
               title: z.string().min(1).max(NOTE_TITLE_MAX_LENGTH).optional(),
+              dailyDate: dayInput.optional(),
               /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る */
               cursor: z.string().optional(),
               limit: z.coerce.number().int().min(1).max(100).default(20),

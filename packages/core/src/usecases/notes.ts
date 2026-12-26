@@ -112,6 +112,7 @@ export const resolversFor = (
 });
 
 export interface NewNoteInput {
+  dailyDate?: string;
   title: string;
   /** 付けるタグ。表記は uniqueTagNames でそろえる */
   tags: string[];
@@ -252,12 +253,14 @@ export async function createNote(
     authorType,
     ...content,
     visibility: input.visibility,
+    dailyDate: input.dailyDate,
     at,
     history,
     events: history.kind === 'revision' ? [revisionCreated(id, history.revision)] : [],
     idempotency,
   });
   if (created.kind === 'created') return { kind: 'created', draft: created.draft };
+  if (created.kind === 'daily_exists') return { kind: 'changed', current: created.draft };
   if (created.fingerprint !== idempotency?.fingerprint) return { kind: 'key_reused' };
   const { draft } = created;
   if (created.trashed) return { kind: 'trashed', id: draft.id };
@@ -1521,6 +1524,7 @@ export async function listOwnNotes(
     state: Exclude<DraftState, 'drafts'>;
     tag?: string;
     title?: string;
+    dailyDate?: string;
     after?: DraftCursor;
     limit: number;
   },

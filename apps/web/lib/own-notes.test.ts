@@ -198,31 +198,35 @@ describe('未完了タスクの画面のパス（openTasksPath）', () => {
   });
 });
 
-/** 題が title の自分のノートとして ids を返す API */
-const apiWith = (title: string, ids: string[]) =>
+/** 指定した日のメモと、日付を題にした通常のノートがある */
+const apiWith = (day: string) =>
   ({
     me: {
       notes: {
-        list: async (query: { title: string }) => ({
-          notes: query.title === title ? ids.map((id) => ({ id })) : [],
+        list: async (query: { title?: string; dailyDate?: string }) => ({
+          notes: query.title
+            ? [{ id: 'ordinary' }]
+            : query.dailyDate === day
+              ? [{ id: 'n1', title: 'シフトメモ' }]
+              : [],
         }),
       },
     },
   }) as unknown as ApiClient;
 
 describe('今日のメモを開くパス（findTodayNote）', () => {
-  it('題が今日の日付の自分のノートがあれば、一覧の右で開く', async () => {
-    const api = apiWith('2026-12-22', ['n1', 'n2']);
+  it('今日のメモを改題しても日付を題にした通常のノートと取り違えず、一覧の右で開く', async () => {
+    const api = apiWith('2026-12-22');
     expect(await findTodayNote(api, new Date('2026-12-22T01:00:00Z'))).toBe('/me/notes/n1');
   });
 
   it('なければ、今日の日付を題に入れた新しいノートを開く。日付は日本時間で変わる', async () => {
-    const api = apiWith('2026-12-20', ['n1']);
+    const api = apiWith('2026-12-20');
     expect(await findTodayNote(api, new Date('2026-12-21T14:59:59Z'))).toBe(
-      '/notes/new?title=2026-12-21',
+      '/notes/new?dailyDate=2026-12-21',
     );
     expect(await findTodayNote(api, new Date('2026-12-21T15:00:00Z'))).toBe(
-      '/notes/new?title=2026-12-22',
+      '/notes/new?dailyDate=2026-12-22',
     );
   });
 });

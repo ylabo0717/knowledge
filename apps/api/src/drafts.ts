@@ -111,6 +111,7 @@ export function ownNotesRouter(deps: AppDeps) {
           state: input.state,
           tag: input.tag,
           title: input.title,
+          dailyDate: input.dailyDate,
           ...search,
           after: input.cursor === undefined ? undefined : decodeOwnNotesCursor(input.cursor),
           limit: input.limit,
