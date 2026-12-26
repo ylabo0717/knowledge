@@ -269,6 +269,7 @@ describe('検索の結果の見せ方', () => {
     ['ｖ１．２', 'v1.2'],
     ['ｾﾝｻｰ', 'センサー'],
     ['ﾊﾞｯｸｱｯﾌﾟ', 'バックアップ'],
+    ['ﾃﾞｰﾀ･ｾﾝﾀｰ', 'データ・センター'],
     // 英字の大文字と小文字と、英数字とつながらない記号は変えない
     ['Ｅｒｒ＿４２ ｶﾅ （ＣＳＶ）！', 'Err_42 カナ （CSV）！'],
   ])('文字の幅をそろえる提案は、「%s」を「%s」に変える', (q, width) => {
@@ -288,6 +289,11 @@ describe('検索の結果の見せ方', () => {
     const words = (q: string, match?: SearchMatch) => changedWords(q, match).map(([to]) => to);
     expect(words('ERR_42の復旧', 'hybrid')).toEqual(['ERR_42 復旧']);
     expect(words('サーバーの障害を連絡')).toEqual(['サーバー 障害 連絡']);
+    // 濁点を分けて書いた文字（NFD）も、見た目どおりに見分ける
+    expect(words('サーバの障害'.normalize('NFD'))).toEqual(['サーバ 障害']);
+    // 半角のカナは、幅をそろえる提案と並べて出す
+    expect(words('ｻｰﾊﾞｰの障害')).toEqual(['サーバーの障害', 'ｻｰﾊﾞｰ 障害']);
+    expect(words('ｻｲｽﾞの変更')).toEqual(['サイズの変更', 'ｻｲｽﾞ 変更']);
     // ひらがなに接するものは、助詞とは限らない
     expect(words('この手順')).toEqual([]);
     expect(words('手順のとき')).toEqual([]);

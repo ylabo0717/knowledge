@@ -276,8 +276,8 @@ export interface SearchRetry {
 const ALNUM_RUN = /[0-9A-Za-z_.#\-０-９Ａ-Ｚａ-ｚ＿．＃－]+/g;
 /** 全角の英数字と記号。半角との差は同じ（U+FEE0） */
 const FULL_WIDTH = /[！-～]/g;
-/** 半角カナの並び（濁点・半濁点も） */
-const HALF_WIDTH_KANA = /[\uFF66-\uFF9F]+/g;
+/** 半角カナの並び（濁点・半濁点と、カナに付く ･ や ｢｣ も） */
+const HALF_WIDTH_KANA = /[\uFF61-\uFF9F]+/g;
 
 /**
  * 言葉の文字の幅を、ふつうの書き方（英数字は半角、カナは全角）にそろえる。全角の記号は、英数字とつながるもの（ＥＲＲ＿４２ の ＿）だけを
@@ -293,10 +293,11 @@ const usualWidth = (text: string) =>
     .replace(HALF_WIDTH_KANA, (run) => run.normalize('NFKC'));
 
 /**
- * 漢字・カタカナ・英数字に挟まれた 1 文字の助詞（復旧の手順 の の）。ひらがなに接するもの（この手順、手順のとき）は、助詞とは限らないので含めない
+ * 漢字・カタカナ・英数字に挟まれた 1 文字の助詞（復旧の手順 の の）。ひらがなに接するもの（この手順、手順のとき）は、助詞とは限らないので含めない。
+ * 長音と半角の濁点・半濁点は、文字の種類がカタカナに入らないので足す
  */
 const PARTICLE =
-  /(?<=[\p{sc=Han}\p{sc=Katakana}ーA-Za-z0-9])[のをにがはでとへも](?=[\p{sc=Han}\p{sc=Katakana}A-Za-z0-9])/gu;
+  /(?<=[\p{sc=Han}\p{sc=Katakana}\p{sc=Latin}0-9０-９ーｰﾞﾟ])[のをにがはでとへも](?=[\p{sc=Han}\p{sc=Katakana}\p{sc=Latin}0-9０-９ーｰﾞﾟ])/gu;
 
 /**
  * 提案のもと。いまの条件で出せるなら、何をどう変えるかと、変える条件（1 つ）を返す。並べる順に書く。
@@ -334,8 +335,12 @@ const wordRules: readonly RetryRule[] = [
   },
   ({ q, match }, t) => {
     // 語はそのまま続けて含むところに一致するので、「復旧の手順」では「復旧手順」が見つからない。連続一致では、区切っても続けて探すので変わらない
-    const words = q.replace(PARTICLE, ' ');
-    return words === q || match === 'literal' || searchTerms(words, match).length > SEARCH_TERMS_MAX
+    // 濁点を分けて書いた文字（NFD）でも、検索と同じ形にそろえてから助詞を見分ける
+    const composed = q.normalize('NFC');
+    const words = composed.replace(PARTICLE, ' ');
+    return words === composed ||
+      match === 'literal' ||
+      searchTerms(words, match).length > SEARCH_TERMS_MAX
       ? null
       : { label: t.text('retryWords', { q, words }), change: { q: words } };
   },
