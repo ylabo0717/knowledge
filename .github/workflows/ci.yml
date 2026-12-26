@@ -144,6 +144,9 @@ jobs:
       - name: 依存の向きの検査
         if: steps.merged.outputs.same != 'true'
         run: pnpm depcheck
+      - name: 使われないコードと依存の検査
+        if: steps.merged.outputs.same != 'true'
+        run: pnpm unused
       - name: Build
         if: steps.merged.outputs.same != 'true'
         run: pnpm build
