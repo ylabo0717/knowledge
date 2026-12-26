@@ -69,7 +69,9 @@ export async function rotateWebhookSecret(
   deps: { webhooks: Pick<WebhookRepository, 'rotateSecret'>; clock: Clock },
   viewer: Viewer,
   id: string,
-): Promise<{ webhook: Webhook; secret: string; previousUntil: Date | null } | 'forbidden' | 'not_found'> {
+): Promise<
+  { webhook: Webhook; secret: string; previousUntil: Date | null } | 'forbidden' | 'not_found'
+> {
   if (!isAdmin(viewer)) return 'forbidden';
   const now = deps.clock.now();
   const previousUntil = new Date(now.getTime() + WEBHOOK_SECRET_OVERLAP_MS);
