@@ -133,6 +133,38 @@ docker compose restart caddy gotenberg otel-collector             # Caddyfile �
 
 監視のマシンでは、配布物の `monitoring/` を同じ場所に重ねて展開し、`docker compose pull` のあと `docker compose up -d --force-recreate` する。知らせの条件とグラフの設定も、起動し直さないと変わらない。ためた計測は残る。
 
+### 使わなくなったイメージを消す
+
+上げるたびに、前の版のイメージがディスクに残る。新しい版で問題なく動くことを確かめたら消す。
+
+```bash
+docker image prune -a   # どのコンテナも使っていないイメージをすべて消す
+```
+
+`-a` を付けないと、配布物のイメージは消えない（ダイジェストで指しているので、使っていなくても「名前のないイメージ」とみなされない）。DB と添付ファイルのボリュームは消えない。同じサーバーで動かしているほかのサービスのイメージも、止めて削除したコンテナのものなら消える。前の版に戻すときは、もう一度取りに行く。
+
+### PostgreSQL のメジャー版が変わるとき
+
+PostgreSQL は、メジャー版（17 から 18 など）が違うとデータのファイルを読めず、新しいイメージに替えただけでは起動しない。Releases の説明に「PostgreSQL のメジャー版が変わる」とあるときは、上の手順の代わりに、中身を書き出して新しいボリュームに入れ直す。ボリュームを消すので、先に別のマシンで、下の「戻す」の手順で戻せることを確かめておく。
+
+```bash
+cd /opt/knowledge
+docker compose stop caddy web api worker              # 書き込みを止める。ここから最後まで使えない
+backup="$(./backup.sh /backup/knowledge)"             # 前の版の PostgreSQL で書き出す
+ls -lh "$backup"                                      # db.dump と objects.tar があることを確かめる。なければ、ここでやめて docker compose up -d で戻す
+docker compose rm -sf postgres
+docker volume rm knowledge_postgres-data              # 前の版のデータを消す
+tar -xzf knowledge-<新しい版>.tar.gz -C . --strip-components=1
+docker compose pull
+docker compose up -d --wait postgres                  # 新しい版の、空の DB ができる
+docker compose exec -T postgres pg_restore -U knowledge -d knowledge --exit-on-error < "$backup/db.dump"
+docker compose up -d
+docker compose restart caddy gotenberg otel-collector
+./record-backup.sh                                    # 入れ直した中身はバックアップにあるので、取れていないと知らされないよう記録する
+```
+
+前の版に戻すときも同じで、前の版の配布物を展開し、ボリュームを消して作り直してから、上げる前のバックアップを入れる。
+
 ### 前の版に戻す
 
 前の版の配布物を重ねて展開し、`docker compose up -d` と `docker compose restart caddy gotenberg otel-collector` を実行する。DB は新しい版の形のまま残る。前の版がそれで動かなければ、下の「戻す」で、上げる前に取ったバックアップの中身に戻す（上げたあとに書かれたものは失われる）。
@@ -148,6 +180,27 @@ echo | openssl s_client -connect <SITE_ADDRESS>:443 -servername <SITE_ADDRESS> 2
 ```
 
 社内の CA の証明書（`ca/ca.pem`）を置くか替えたときは `docker compose restart api worker`、監視のマシンの `monitoring/ca/` なら、そのマシンで `docker compose restart` する。
+
+## 秘密の値を替える
+
+`.env` の値が漏れたおそれがあるときや、知っている人が管理から外れたときに替える。新しい値は `openssl rand -hex 32` で作り、`.env` を書き換えて `docker compose up -d` を実行すると、その値を使うサービスだけが起動し直す（1 分ほど使えなくなることがある）。控えてある `.env` も新しくする。
+
+| 値                               | `.env` を書き換えるほかに要ること                                                                                                                                                                                                                          |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`              | 先に DB のパスワードを変える（下）。`.env` は初めて起動したときにしか DB に反映されない                                                                                                                                                                    |
+| `S3_SECRET_ACCESS_KEY`           | なし                                                                                                                                                                                                                                                       |
+| `WEB_READER_SECRET`              | なし                                                                                                                                                                                                                                                       |
+| `METRICS_TOKEN`                  | 監視のマシンの `monitoring/.env` も同じ値にして、そこで `docker compose up -d --force-recreate` する                                                                                                                                                       |
+| `SETTINGS_SECRET`                | 管理画面で決めた SMTP のパスワードと SSO のクライアントシークレットを、起動し直したあとに入力し直す。それまでは、メールの送信と SSO のログインが止まる。先に管理者でログインしておく。ログインできなくなったら、上の「メールを使わずにログインする」で入る |
+| `SMTP_URL`・`OIDC_CLIENT_SECRET` | メールのサーバーと ID プロバイダーで発行し直した値を書く。管理画面で決めているなら、管理画面で入力し直す（`.env` は変えない）                                                                                                                              |
+
+DB のパスワードは、次のコマンドで新しい値を 2 回入力して変える。SQL に値を書くとログや統計に残ることがあるので、`alter user` は使わない。変えてから `.env` を書き換えて `docker compose up -d` を終えるまで、API とジョブ処理は新しい接続を開けない。
+
+```bash
+docker compose exec postgres psql -U knowledge -c '\password'
+```
+
+利用者が発行した API トークンが漏れたときは、本人が「AI とつなぐ（MCP）」の画面で失効させる。本人ができなければ、管理画面でその人を無効にすると、その人のトークンはすべてすぐに使えなくなる。
 
 ## 意味検索（任意）
 
