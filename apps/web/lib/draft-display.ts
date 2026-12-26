@@ -60,7 +60,7 @@ export function draftsBesideBacklinks(
 }
 
 /**
- * 検索の結果の先頭に出す下書き。drafts は一致した下書きの先頭で、more はその続きがあるか。記事に並んだものを除いて何も残らなくても、
+ * 検索結果の最初のページに出す下書き。drafts は一致した下書きの先頭で、more はその続きがあるか。記事に並んだものを除いて何も残らなくても、
  * 続きがあれば、そちらへ行けるよう空の一覧で返す。出すものがなければ null
  */
 export function draftsBesideResults(

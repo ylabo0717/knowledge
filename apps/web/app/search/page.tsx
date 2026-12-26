@@ -14,7 +14,6 @@ import { getNoteWords } from '../../lib/get-note-words';
 import { type ListPage, type ListWords, listPage } from '../../lib/list-page';
 import { listedBookmarks } from '../../lib/listed-bookmarks';
 import {
-  NEW_SEARCH_TARGET,
   type SearchPageStart,
   type SearchQuery,
   searchPageStart,
@@ -126,14 +125,29 @@ async function SearchView({ searchParams }: { searchParams: SearchParams }) {
         await getNoteWords(),
       )
     : '';
-  return (
+  const form = (
     <>
       {/* 条件が変わったら欄を作り直す（「外す」で外した値が欄に残って、次の検索でまた付かないように） */}
       <SearchForm key={searchPath(query)} {...query} authorLabel={authorLabel} filters />
       {/* 探せる条件のときだけ、いまの条件を端末に保存できる。条件が変わったら作り直し、前の条件の操作の結果を残さない */}
-      <ClientMessages names={['SavedSearches', 'SearchConditions']}>
+      <ClientMessages names={['SavedSearches', 'SearchConditions', 'CopyLink']}>
         <SaveSearch key={`save:${searchPath(query)}`} query={query} />
       </ClientMessages>
+    </>
+  );
+  return (
+    <>
+      {start.kind === 'search' ? (
+        <details key={searchPath(query)} className="mb-3">
+          <summary className="w-fit cursor-pointer py-2 text-meta">
+            {t('editSearch')} ·{' '}
+            {(await getTranslations('SearchConditions'))(`match.${query.match}`)}
+          </summary>
+          {form}
+        </details>
+      ) : (
+        form
+      )}
       {start.kind === 'filtered' ? (
         <SkeletonWhenSlow kind="list" content={FilteredNotes({ query, cursor, authorLabel })} />
       ) : start.kind === 'search' ? (
@@ -399,13 +413,46 @@ async function SearchResults({
   // 自分のノートでは下書きのタグでも絞れる。言葉の照合は検索結果に並べる下書きとそろえる
   const search = besideNotesByAnyone({ ...query, tag: undefined });
   const taggedPath = tag && search ? ownNotesPath({ state: 'all', tag, ...search }) : null;
+  const otherMatches = [
+    manual && { id: 'search-manual', label: t('manual') },
+    books && { id: 'search-books', label: t('books') },
+    drafts && { id: 'search-drafts', label: t('myDrafts') },
+  ].filter((section) => section !== null);
+  const extraResults = (
+    <>
+      {manual && <MatchingManual pages={manual} />}
+      {books && <MatchingBooks {...books} />}
+      {myDrafts && drafts && (
+        <section aria-labelledby="search-drafts" className="mb-6">
+          <h3 id="search-drafts">{t('myDrafts')}</h3>
+          <DraftList drafts={drafts.items} highlights={myDrafts.highlights} />
+          {drafts.more && (
+            <p className="mt-3 mb-0 text-meta">
+              <Link
+                href={ownNotesPath({ state: 'all', ...myDrafts.search })}
+                className={actionLink}
+              >
+                {t('allOwnNotes')}
+              </Link>
+            </p>
+          )}
+        </section>
+      )}
+    </>
+  );
   return (
     <section aria-labelledby="search-results">
       <h2 id="search-results" className="wrap-anywhere">
         {scope === 'bookmarks' ? t('resultsInBookmarks', { q }) : t('results', { q })}
-        {total}
+        {page.kind === 'none' && otherMatches.length > 0 ? '' : total}
       </h2>
-      <ResultStatus query={query} cursor={cursor} kind={page.kind} total={total} />
+      <ResultStatus
+        query={query}
+        cursor={cursor}
+        kind={page.kind}
+        total={total}
+        matches={otherMatches}
+      />
       {names && (
         <ul className="mb-4 flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
           {names.tag && (
@@ -444,30 +491,19 @@ async function SearchResults({
           </Link>
         </p>
       )}
+      {/* 0 件でも、意味の近いノートがなかったのか、意味検索を使えなかったのかを区別できるよう結果の前に示す */}
       {data?.semanticSearch === 'unavailable' && (
-        // 0 件でも、意味の近いノートがないのか、意味検索を使えなかったのかを取り違えないよう、結果の上に書く
-        <p className={notice}>{t('semanticUnavailable')}</p>
+        <p className={hint}>
+          {data.semanticReason === 'temporary'
+            ? t('semanticTemporary')
+            : data.semanticReason === 'notConfigured'
+              ? t('semanticNotConfigured')
+              : t('semanticUnavailable')}
+        </p>
       )}
       {data?.attachmentSearch === 'failed' && <p className={notice}>{t('attachmentsFailed')}</p>}
-      {manual && <MatchingManual pages={manual} />}
-      {books && <MatchingBooks {...books} />}
-      {myDrafts && drafts && (
-        <section aria-labelledby="search-drafts" className="mb-6">
-          <h3 id="search-drafts">{t('myDrafts')}</h3>
-          <DraftList drafts={drafts.items} highlights={myDrafts.highlights} />
-          {drafts.more && (
-            <p className="mt-3 mb-0 text-meta">
-              <Link
-                href={ownNotesPath({ state: 'all', ...myDrafts.search })}
-                className={actionLink}
-              >
-                {t('allOwnNotes')}
-              </Link>
-            </p>
-          )}
-        </section>
-      )}
-      {(manual || books || drafts) && <h3>{t('notes')}</h3>}
+      {page.kind !== 'items' && extraResults}
+      {otherMatches.length > 0 && page.kind !== 'none' && <h3>{t('notes')}</h3>}
       {data && (
         <SearchUsage
           searchKey={searchPath({ ...query, related: undefined })}
@@ -482,18 +518,17 @@ async function SearchResults({
         nextPath={(next) => searchPath({ ...query, cursor: next })}
         none={
           <>
-            <EmptyState>
-              {t.rich('none', {
-                scope: scope ?? DEFAULT_SEARCH_SCOPE,
-                target,
-                a: (text) => (
-                  <Link href={taggedPath ?? ownNotesPath({ state: 'all' })} className={textLink}>
-                    {text}
-                  </Link>
-                ),
-              })}
-            </EmptyState>
+            {otherMatches.length === 0 && (
+              <p>{t('noNotes', { scope: scope ?? DEFAULT_SEARCH_SCOPE })}</p>
+            )}
             <RetryLinks query={query} hasIdentifierTerms={data?.hasIdentifierTerms ?? false} />
+            <Link href={taggedPath ?? ownNotesPath({ state: 'all' })} className={actionLink}>
+              {t('ownNotes')}
+            </Link>
+            <details className={`mt-3 ${hint}`}>
+              <summary className="w-fit cursor-pointer py-2">{t('limits')}</summary>
+              {t('none', { target })}
+            </details>
           </>
         }
       >
@@ -512,6 +547,7 @@ async function SearchResults({
           ))
         }
       </PagedList>
+      {page.kind === 'items' && extraResults}
       {paraphrase && (
         <RelatedCandidates
           query={query}
@@ -525,7 +561,7 @@ async function SearchResults({
   );
 }
 
-/** 検索の結果の上に出す、一致した自分の下書きの数。残りは自分のノート（/me/notes）で読む */
+/** 検索結果の最初のページに出す、一致した自分の下書きの数。残りは自分のノート（/me/notes）で読む */
 const DRAFTS_SHOWN = 3;
 
 /**
@@ -565,7 +601,7 @@ async function matchingNames(api: ApiClient, path: string, query: SearchQuery) {
   return tag || authors.length > 0 ? { tag, authors } : null;
 }
 
-/** 検索の結果の上に出す、一致した本の数。残りは本の一覧（/books）で読む */
+/** 検索結果の最初のページに出す、一致した本の数。残りは本の一覧（/books）で読む */
 const BOOKS_SHOWN = 3;
 
 /**
@@ -680,19 +716,29 @@ function ResultStatus({
   query,
   cursor,
   kind,
+  matches = [],
   total = '',
 }: {
   total?: string;
   query: SearchQuery;
   cursor: string | undefined;
   kind: ListPage<unknown>['kind'];
+  matches?: readonly { id: string; label: string }[];
 }) {
+  const t = useTranslations('Search');
   const tSearch = useSearchWords();
   if (cursor !== undefined) return null;
+  const onlyOthers = kind === 'none' && matches.length > 0;
   return (
-    <p role="status" className="sr-only">
-      {searchStatus(query, kind, tSearch)}
-      {total}
+    <p role="status" className={matches.length ? 'flex flex-wrap gap-x-4 text-meta' : 'sr-only'}>
+      <span className="sr-only">{searchStatus(query, kind, tSearch, matches.length > 0)}</span>
+      {matches.length > 0 && kind === 'items' && <span>{t('notes')}</span>}
+      {matches.map(({ id, label }) => (
+        <a key={id} className={textLink} href={`#${id}`}>
+          {label}
+        </a>
+      ))}
+      {total && <span className={onlyOthers ? undefined : 'sr-only'}>{total}</span>}
     </p>
   );
 }
@@ -729,9 +775,8 @@ function RetryLinks({
 }
 
 /**
- * 探す範囲（すべてのノート・ブックマーク内）と並び順（一致順・更新順）と、開いて選ぶ探すところ（タイトルと本文・タイトルのみ・添付ファイルも含む）・期間。
- * 選ぶと続きの位置を捨てて先頭から読み直す。範囲はほかの条件を残したまま切り替わるので、記事を開かずに行き来できる。
- * 探すところか期間を既定から変えていれば、開いておいて選んでいるものを見せる
+ * 探す範囲・並び順・探すところ・期間を開いて選ぶ。閉じても選んだ条件を見せる。
+ * 条件を変えたら続きの位置を捨てて先頭から読み直す
  */
 function SearchConditions({
   query,
@@ -746,13 +791,18 @@ function SearchConditions({
   return (
     <div className="mb-4 grid gap-1 text-meta pointer-coarse:gap-0">
       {paraphrases.length > 0 && <OptionLinks label={t('relatedOptions')} options={paraphrases} />}
-      <OptionLinks label={t('scope')} options={options.scope} />
-      <OptionLinks label={t('sort')} options={options.sort} />
-      <details open={query.target !== NEW_SEARCH_TARGET || query.period !== undefined}>
+      <details>
         <summary className="w-fit cursor-pointer text-muted pointer-coarse:py-2">
-          {t('targetAndPeriod')}
+          {t('targetAndPeriod')} ·{' '}
+          {Object.values(options)
+            .flat()
+            .filter((option) => option.current)
+            .map((option) => option.label)
+            .join(' · ')}
         </summary>
         <div className="mt-1 grid gap-1 pointer-coarse:gap-0">
+          <OptionLinks label={t('scope')} options={options.scope} />
+          <OptionLinks label={t('sort')} options={options.sort} />
           <OptionLinks label={t('target')} options={options.target} />
           <OptionLinks label={t('period')} options={options.period} />
         </div>

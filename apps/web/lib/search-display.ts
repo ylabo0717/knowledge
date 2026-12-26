@@ -427,6 +427,7 @@ export function searchStatus(
   query: SearchQuery,
   kind: ListPage<unknown>['kind'],
   t: SearchWords,
+  hasOtherMatches = false,
 ): string {
   const joinFilters = (filters: string[]) =>
     filters.reduce((first, second) => t.text('joinFilters', { first, second }));
@@ -454,7 +455,11 @@ export function searchStatus(
     ...(query.target === 'withAttachments' ? [t.text('includingAttachments')] : []),
     ...(filters.length === 0 ? [] : [t.text('filteredBy', { filters: joinFilters(filters) })]),
   ].reduce((first, second) => t.text('joinSearched', { first, second }));
-  return t.text('status', { q: query.q, searched, outcome: statusOutcome(kind, false, t) });
+  return t.text('status', {
+    q: query.q,
+    searched,
+    outcome: hasOtherMatches ? '' : statusOutcome(kind, false, t),
+  });
 }
 
 /** 言い換えの関連候補の枠の id。提案のリンクは、選んだ言い換えの関連候補を出した検索のこの枠へ移る */

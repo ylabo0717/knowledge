@@ -20,12 +20,12 @@ If there are too many results, or you can't find the note, change the conditions
 
 ![The search results, with numbers on the matching options, the author, the scope and date range, and a result](/manual/en/search-results.png)
 
-1. Choose how to match your words. **Recommended** works for most searches. To find the exact text you typed, choose **Exact phrase**.
+1. Open **Edit or save search** and choose how to match your words. **Recommended** works for most searches. To find the exact text you typed, choose **Exact phrase**.
 2. Enter an author or a tag to show only their notes.
 3. Select **Select search scope and date range** to search titles only or show only recently updated notes.
 4. Select the title of a note to open it.
 
-If you often repeat a search, select **Save this search**. You can open it next time from **Saved searches** on the home page. Saved searches stay on the device you're using.
+If you often repeat a search, select **Save this search**. You can open it next time from **Saved searches** on the home page. Saved searches stay on this device only. Logging out deletes them. To keep a search, select **Copy link** and save the link.
 
 ## If something goes wrong
 

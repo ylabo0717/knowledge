@@ -398,7 +398,11 @@
     "noteTotal": " ({count, plural, one {# note} other {# notes}})",
     "resultsInBookmarks": "Results for “{q}” in bookmarks",
     "results": "Search results for “{q}”",
-    "semanticUnavailable": "Showing full-text results only. Semantic search isn't available right now, so notes that use different words may be missing. Try again later.",
+    "editSearch": "Edit or save search",
+    "semanticUnavailable": "Showing full-text results only.",
+    "semanticNotConfigured": "Semantic search is not configured. Showing full-text results only.",
+    "semanticTemporary": "Semantic search failed. Showing full-text results only. Try again later.",
+    "limits": "What search covers",
     "attachmentsFailed": "Showing results from titles and bodies only, because we couldn't search the text in attachments. Try again later.",
     "manual": "Help",
     "books": "Books",
@@ -436,7 +440,9 @@
     "tooManyTerms": "“{match}” supports up to {count} words. Use fewer words, or <a>search with “{literal}”</a>.",
     "author": "Author: <author>{authorLabel}</author> (<remove>Remove</remove>)",
     "tag": "Tag: <page>{tag}</page> (<remove>Remove</remove>)",
-    "none": "{scope, select, bookmarks {No matching bookmarked notes.} other {No matching notes.}} Search covers published versions, including versions of your own notes that you saved as private. A note appears in search a few seconds after you publish it. Your drafts are also searched unless you filter by tag, date range, title only, or bookmarks. You can open them from <a>My notes</a> too.{target, select, withAttachments { Attachments are searched only if they're PDF, Word, PowerPoint, HTML, or text files and we could read their text. Files that are still being read, Excel files, older Office formats, password-protected files, and text in images aren't searched.} other {}}"
+    "ownNotes": "My notes",
+    "noNotes": "{scope, select, bookmarks {No matching bookmarked notes.} other {No matching notes.}}",
+    "none": "Search covers published versions, including versions of your own notes that you saved as private. A note appears in search a few seconds after you publish it. Your drafts are also searched unless you filter by tag, date range, title only, or bookmarks.{target, select, withAttachments { Attachments are searched only if they're PDF, Word, PowerPoint, HTML, or text files and we could read their text. Files that are still being read, Excel files, older Office formats, password-protected files, and text in images aren't searched.} other {}}"
   },
   "MatchedSection": {
     "go": "Go to match",
@@ -499,7 +505,8 @@
   "SavedSearches": {
     "checkFailed": "Couldn't check whether you're logged in. Check your connection and try again.",
     "section": "Save this search",
-    "saved": "Saved. You can open it from “Saved searches” on the home page.",
+    "saved": "Saved on this device only. Logging out deletes this search. Open it from “Saved searches” on the home page.",
+    "link": "Link to this search",
     "already": "You already saved this search.",
     "full": "You can save up to {count} searches. Open one you don't need and delete it, then save this one.",
     "saveOff": "Searches can't be saved because this device is set not to record them.",

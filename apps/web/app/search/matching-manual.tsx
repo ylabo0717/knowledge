@@ -4,10 +4,10 @@ import type { ManualEntry } from '../../lib/api';
 import { helpPath } from '../../lib/help';
 import { textLink } from '../styles';
 
-/** 検索の結果の上に出す「使い方」のページの数。題に一致したものが先に届くので、残りは出さない */
+/** 検索結果の最初のページに出す「使い方」のページの数。題に一致したものが先に届くので、残りは出さない */
 const PAGES_SHOWN = 3;
 
-/** 検索の結果の上に出す、同じ言葉に一致した「使い方」のページ。探しているのはふつうノートなので、1 行に詰める */
+/** 検索結果の最初のページに出す、同じ言葉に一致した「使い方」のページ。探しているのはふつうノートなので、1 行に詰める */
 export function MatchingManual({ pages }: { pages: readonly ManualEntry[] }) {
   const t = useTranslations('Search');
   return (

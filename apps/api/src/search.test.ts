@@ -2157,11 +2157,15 @@ describe('GET /search の match=hybrid（おすすめ）', () => {
     const query = { q: 'ERR_42 二重', match: 'hybrid', author: 'bob', limit: '1' };
     const first = await s.searchFor(query, token);
     expect(first.results.map((r) => [r.id, r.foundBy])).toEqual([[newer, 'fulltext']]);
-    expect(first.semanticSearch).toBe('unavailable');
+    expect(first).toMatchObject({ semanticSearch: 'unavailable', semanticReason: 'temporary' });
     // 推論サーバーが戻っても、最初のページと同じ全文検索だけの並びで続きを読む
     s.stopEmbedder(false);
     const second = await s.searchFor({ ...query, cursor: first.nextCursor ?? '' }, token);
-    expect(second).toMatchObject({ nextCursor: null, semanticSearch: 'unavailable' });
+    expect(second).toMatchObject({
+      nextCursor: null,
+      semanticSearch: 'unavailable',
+      semanticReason: 'continued',
+    });
     expect(idsOf(second)).toEqual([older]);
   });
 
@@ -2207,7 +2211,7 @@ describe('GET /search の match=hybrid（おすすめ）', () => {
       [fulltextOnly, 'fulltext'],
       [both, 'fulltext'],
     ]);
-    expect(page.semanticSearch).toBe('unavailable');
+    expect(page).toMatchObject({ semanticSearch: 'unavailable', semanticReason: 'notConfigured' });
   });
 
   it('意味が近くても、読めないノート（他人の非公開・ゴミ箱）と、公開し直して埋め込みがまだ前の版のノートは、意味検索で返さない', async () => {

@@ -363,6 +363,12 @@ export function searchRouter(deps: AppDeps) {
               page.next &&
               hybridCursor.encode(withConditions({ at: encodeHybridPosition(page.next) })),
             semanticSearch: page.semanticSearch.status,
+            ...(page.semanticSearch.status === 'unavailable' && {
+              semanticReason:
+                'error' in page.semanticSearch
+                  ? ('temporary' as const)
+                  : page.semanticSearch.reason,
+            }),
             ...(page.attachmentSearch !== null && {
               attachmentSearch: page.attachmentSearch.status,
             }),
