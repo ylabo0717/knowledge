@@ -1,0 +1,32 @@
+# Approve people, make them admins, or disable accounts
+
+To see everyone who uses the service, open the menu and select **Admin**. Everyone who has logged in is listed under **Users**.
+
+## Approve a new person
+
+If approval is required, admins get an email when someone logs in for the first time. That person can't use the service until you approve them.
+
+![People waiting for approval, with numbers on Pending approval, Approve, and Reject](/manual/en/admin-users-pending.png)
+
+1. Select **Pending approval** to show only the people who are waiting.
+2. Check the name and email address, and select **Approve**.
+3. If you don't recognize the person, select **Reject**. They aren't notified.
+
+## Make someone an admin or disable an account
+
+Search by name or email address to find a person quickly.
+
+![The list of users, with numbers on search, Make admin, and Disable](/manual/en/admin-users-list.png)
+
+1. Enter a name or an email address and select **Search**.
+2. Select **Make admin** to let the person use these pages. They can also read other people's private notes.
+3. Select **Disable** to stop the person from logging in right away. Use this for people who no longer use the service.
+
+Notes and comments that the person published stay available. Select **Enable** to let them log in again.
+
+Every change is recorded in the **Audit log**.
+
+## If something goes wrong
+
+- If a person isn't in the list, they haven't logged in yet.
+- If someone you made a member becomes an admin again, their email address is in `ADMIN_EMAILS` on the server.

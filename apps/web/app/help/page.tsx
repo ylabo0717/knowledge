@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { forPage, serverApi } from '../../lib/api-server';
-import { HELP_PATH, helpPath, helpSections } from '../../lib/help';
+import { HELP_PATH, helpPath, helpSectionId, helpSections } from '../../lib/help';
 import { headingTitle } from '../../lib/page-title';
 import { EmptyState } from '../empty-state';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
@@ -25,8 +25,8 @@ async function HelpIndex() {
   const { pages } = await forPage(HELP_PATH, api.manual.list({ locale }));
   if (pages.length === 0) return <EmptyState>{t('none')}</EmptyState>;
   return helpSections(pages).map(([section, entries]) => (
-    <section key={section} aria-labelledby={`help-${section}`}>
-      <h2 id={`help-${section}`}>{t(`section.${section}`)}</h2>
+    <section key={section} aria-labelledby={helpSectionId(section)}>
+      <h2 id={helpSectionId(section)}>{t(`section.${section}`)}</h2>
       <ul className="m-0 grid list-none gap-2 p-0">
         {entries.map(({ slug, title }) => (
           <li key={slug}>

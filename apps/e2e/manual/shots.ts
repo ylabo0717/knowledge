@@ -1,69 +1,15 @@
 import { fileURLToPath } from 'node:url';
-import type { Locator, Page } from '@playwright/test';
+import { type Browser, test as base, type Locator, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import en from '../../web/messages/en.json' with { type: 'json' };
 import ja from '../../web/messages/ja.json' with { type: 'json' };
 import { call, published } from '../tests/awkward-data.ts';
-import { test as base, chooseLocale } from '../tests/people.ts';
+import { chooseLocale } from '../tests/people.ts';
+import { samples } from './samples.ts';
+import { sessionFile } from './setup.ts';
 
 /** 画面の文言。ボタンを名前で探すのに使い、文言を変えても撮り直せるようにする */
 const words = { ja, en };
-
-/** 画像に写る人とノート。どれも作り話 */
-const samples = {
-  ja: {
-    reader: '佐藤 花子',
-    writer: '田中 健',
-    notes: [
-      {
-        title: '議事録の書き方',
-        emoji: '🗒️',
-        markdown: '決まったことを先に書きます。',
-        tags: ['会議'],
-      },
-      {
-        title: 'はじめて参加する人へ',
-        emoji: '👋',
-        markdown: '最初の 1 週間でやることをまとめました。',
-        tags: ['案内'],
-      },
-      {
-        title: '問い合わせに早く答えるコツ',
-        emoji: '💡',
-        markdown:
-          'よくある質問への答えを、ノートにまとめておくと早く返せます。\n\n## 手順\n\n1. 届いた質問を種類ごとに分けます。\n2. 種類ごとに答えの例を書きます。',
-        tags: ['問い合わせ', 'コツ'],
-      },
-    ],
-    practice: { title: '練習のノート', body: 'はじめて書いたノートです。' },
-  },
-  en: {
-    reader: 'Emma Clark',
-    writer: 'Liam Reed',
-    notes: [
-      {
-        title: 'How to write meeting notes',
-        emoji: '🗒️',
-        markdown: 'Start with what was decided.',
-        tags: ['meetings'],
-      },
-      {
-        title: 'Welcome, newcomers',
-        emoji: '👋',
-        markdown: 'What to do in your first week.',
-        tags: ['guide'],
-      },
-      {
-        title: 'Answer questions faster',
-        emoji: '💡',
-        markdown:
-          'Keep answers to common questions in a note, and you can reply right away.\n\n## Steps\n\n1. Sort the questions you get by type.\n2. Write a sample answer for each type.',
-        tags: ['support', 'tips'],
-      },
-    ],
-    practice: { title: 'Practice note', body: 'This is the first note I wrote.' },
-  },
-};
 
 interface Stage {
   /** 画像に写る人の画面 */
@@ -72,6 +18,10 @@ interface Stage {
   sample: (typeof samples)['ja'];
   /** 先に公開してあるノートの ID。sample.notes と同じ順 */
   notes: string[];
+  /** page の人のノートを公開し、ID を返す */
+  publish(note: Parameters<typeof published>[1]): Promise<string>;
+  /** page を管理者の画面に切り替える */
+  becomeAdmin(): Promise<void>;
   /** 画面の area の範囲を撮って packages/manual/images に置く。marks の場所を枠で囲み、並んだ順の番号を付ける */
   shoot(name: string, area: Locator, marks: Locator[]): Promise<void>;
 }
@@ -111,13 +61,19 @@ async function mark(page: Page, marks: Locator[]) {
   }, boxes);
 }
 
+/** address の人がログインした画面 */
+export const open = async (browser: Browser, address: string): Promise<Page> =>
+  (await browser.newContext({ storageState: sessionFile(address) })).newPage();
+
 /** 言語ごとに、同じ場面を用意して撮る */
 export function shots(slug: string, take: (stage: Stage) => Promise<void>) {
   for (const locale of ['ja', 'en'] as const) {
-    base(`${slug}（${locale}）`, async ({ writer, reader: page }) => {
+    base(`${slug}（${locale}）`, async ({ browser }) => {
       const sample = samples[locale];
-      await call(writer, 'PATCH', '/me', { data: { displayName: sample.writer } });
-      await call(page, 'PATCH', '/me', { data: { displayName: sample.reader, locale } });
+      const writer = await open(browser, sample.writer.address);
+      const page = await open(browser, sample.reader.address);
+      await call(writer, 'PATCH', '/me', { data: { displayName: sample.writer.name } });
+      await call(page, 'PATCH', '/me', { data: { displayName: sample.reader.name } });
       await chooseLocale(page, locale);
       const notes: string[] = [];
       try {
@@ -127,6 +83,12 @@ export function shots(slug: string, take: (stage: Stage) => Promise<void>) {
           t: words[locale],
           sample,
           notes,
+          publish: (note) => published(page, note),
+          async becomeAdmin() {
+            await page.context().setStorageState(sessionFile(sample.admin.address));
+            await call(page, 'PATCH', '/me', { data: { displayName: sample.admin.name } });
+            await chooseLocale(page, locale);
+          },
           async shoot(name, area, marks) {
             await mark(page, marks);
             const box = await area.boundingBox();
@@ -152,8 +114,14 @@ export function shots(slug: string, take: (stage: Stage) => Promise<void>) {
           },
         });
       } finally {
-        // 次に撮る一覧に写り込まないようにする。途中で失敗しても片付ける
-        for (const id of notes) await call(writer, 'DELETE', `/notes/${id}`);
+        // 次に撮る一覧とゴミ箱に写り込まないようにする。途中で失敗しても片付ける
+        for (const owner of [writer, page]) {
+          const own = await call<{ notes: { id: string }[] }>(owner, 'GET', '/me/notes');
+          for (const { id } of own.notes) await call(owner, 'DELETE', `/notes/${id}`);
+          const trash = await call<{ notes: { id: string }[] }>(owner, 'GET', '/trash');
+          for (const { id } of trash.notes) await call(owner, 'DELETE', `/trash/${id}`);
+          await owner.context().close();
+        }
       }
     });
   }
