@@ -443,12 +443,17 @@ export const noteCoEditors = pgTable(
 );
 
 /** 外部連携向けの変更履歴。GET /changes はこの連番で返す */
-export const noteChanges = pgTable('note_changes', {
-  seq: bigserial('seq', { mode: 'number' }).primaryKey(),
-  noteId: uuid('note_id').notNull(),
-  kind: text('kind').notNull(), // 'publish' | 'visibility' | 'delete' | 'status'
-  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const noteChanges = pgTable(
+  'note_changes',
+  {
+    seq: bigserial('seq', { mode: 'number' }).primaryKey(),
+    noteId: uuid('note_id').notNull(),
+    kind: text('kind').notNull(), // 'publish' | 'visibility' | 'delete' | 'status'
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  // ノートごとの最後の変更を引く
+  (t) => [index('note_changes_note').on(t.noteId, t.seq)],
+);
 
 /**
  * ノートの下書きと公開中の版の本文が使っているファイル（本文の /files/{ID}/）と、使う本文（used_in）。ノートのモジュールが、

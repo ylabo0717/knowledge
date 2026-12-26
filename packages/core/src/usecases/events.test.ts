@@ -192,6 +192,7 @@ function setup(
     purgeTrashedNote: unused,
     listChanges: unused,
     latestChangeSeq: unused,
+    latestChangeSeqs: unused,
   };
   const search: SearchIndex = {
     upsert: async (d) => {

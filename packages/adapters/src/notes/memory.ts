@@ -1020,6 +1020,13 @@ export class MemoryNoteRepository implements NoteRepository {
       .map((change) => ({ ...change }));
   }
 
+  async latestChangeSeqs(ids: string[]): Promise<Map<string, number>> {
+    // 書いた順に並ぶので、同じノートでは後ろの行の seq が残る
+    return new Map(
+      this.changes.filter((c) => ids.includes(c.noteId)).map((c) => [c.noteId, c.seq]),
+    );
+  }
+
   async latestChangeSeq(): Promise<number> {
     return this.changes.at(-1)?.seq ?? 0;
   }

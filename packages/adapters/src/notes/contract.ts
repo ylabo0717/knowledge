@@ -4123,6 +4123,15 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const next = await f.repository.listChanges(first, 1);
         expect(next).toHaveLength(1);
         expect(next[0]?.seq).toBeGreaterThan(first);
+
+        const untouched = await published(f);
+        const unpublished = creation(f);
+        await f.repository.create(unpublished);
+        const latest = await f.repository.latestChangeSeqs([c.id, unpublished.id]);
+        // 変更のないノートと、頼んでいないノート（untouched）は含めない
+        expect(latest).toEqual(new Map([[c.id, seqs.at(-1)]]));
+        expect((await f.repository.latestChangeSeqs([untouched.id])).size).toBe(1);
+        expect(await f.repository.latestChangeSeqs([])).toEqual(new Map());
       });
 
       it('初めて公開した日時は、公開し直しても変わらない。非公開で公開したノートにもある', async () => {

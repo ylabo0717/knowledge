@@ -772,6 +772,15 @@ export class PostgresNoteRepository implements NoteRepository {
     return rows.map((row) => ({ ...row, kind: changeKind(row.kind) }));
   }
 
+  async latestChangeSeqs(ids: string[]): Promise<Map<string, number>> {
+    const rows = await this.db
+      .select({ noteId: noteChanges.noteId, seq: max(noteChanges.seq) })
+      .from(noteChanges)
+      .where(inArray(noteChanges.noteId, ids))
+      .groupBy(noteChanges.noteId);
+    return new Map(rows.map((row) => [row.noteId, row.seq ?? 0]));
+  }
+
   async latestChangeSeq(): Promise<number> {
     // recordChanges が書き込みを直列にしているので、いま見える最大の seq より小さい行が後からコミットされることはない
     const [row] = await this.db.select({ seq: max(noteChanges.seq) }).from(noteChanges);

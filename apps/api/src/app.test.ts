@@ -79,6 +79,7 @@ describe('API', () => {
       listWriters: untouched,
       listChanges: untouched,
       latestChangeSeq: untouched,
+      latestChangeSeqs: untouched,
     },
     attachments: {
       create: untouched,

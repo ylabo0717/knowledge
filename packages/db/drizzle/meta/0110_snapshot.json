@@ -1,5 +1,5 @@
 {
-  "id": "e5891f17-06b4-40d0-b6dc-95170afbf388",
+  "id": "c89ac08d-1037-440a-b76a-07939c0be94e",
   "prevId": "526e197e-0230-40be-9ce9-cc00a36174a4",
   "version": "7",
   "dialect": "postgresql",
@@ -1669,7 +1669,29 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "note_changes_note": {
+          "name": "note_changes_note",
+          "columns": [
+            {
+              "expression": "note_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
@@ -3543,13 +3565,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
-        },
-        "outdated": {
-          "name": "outdated",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "attachment_ids": {
           "name": "attachment_ids",

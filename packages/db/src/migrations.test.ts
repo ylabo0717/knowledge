@@ -1233,10 +1233,10 @@ describe.skipIf(!baseUrl)('マイグレーション 0109（公開ノートとし
   });
 });
 
-describe.skipIf(!baseUrl)('マイグレーション 0110（索引に古いかを写す）のデータの移行', () => {
+describe.skipIf(!baseUrl)('マイグレーション 0111（索引に古いかを写す）のデータの移行', () => {
   it('前から「この情報は古い」としてあるノートの索引の行だけに、印を付ける', async () => {
     await acrossMigration(
-      109,
+      110,
       async (sql, owner) => {
         for (const [title, status] of [
           ['旧手順', 'outdated'],

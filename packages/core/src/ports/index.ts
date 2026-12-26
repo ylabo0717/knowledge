@@ -961,6 +961,8 @@ export interface NoteRepository {
    * visibility と delete は changeAccess と同じトランザクションで書く
    */
   listChanges(afterSeq: number | null, limit: number): Promise<NoteChange[]>;
+  /** ids のノートごとの、変更履歴の最後の seq。変更のないノートは含めない */
+  latestChangeSeqs(ids: string[]): Promise<Map<string, number>>;
   /** 変更履歴の最後の seq。1 行もなければ 0。これより小さい seq の行が、あとから現れることはない */
   latestChangeSeq(): Promise<number>;
   /**
