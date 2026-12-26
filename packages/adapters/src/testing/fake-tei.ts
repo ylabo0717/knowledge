@@ -25,6 +25,8 @@ export class FakeTei {
   reply: (request: FakeTeiRequest) => FakeTeiReply;
   /** GET /info の応答。null なら 404 */
   info: { model_id: string; model_sha: string | null } | null = null;
+  /** GET /info を転送する先。null なら転送しない */
+  infoLocation: string | null = null;
 
   private constructor(
     private readonly server: Server,
@@ -41,6 +43,10 @@ export class FakeTei {
     const server = createServer();
     const tei = new FakeTei(server, dimensions);
     server.on('request', async (req, res) => {
+      if (req.method === 'GET' && req.url === '/info' && tei.infoLocation !== null) {
+        res.writeHead(307, { location: tei.infoLocation }).end();
+        return;
+      }
       if (req.method === 'GET' && req.url === '/info' && tei.info !== null) {
         res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(tei.info));
         return;

@@ -90,12 +90,12 @@ export function loginSettingsFromEnv(env: Env): Partial<LoginSettings> {
  * 名前はそのまま照合し、サブドメインや、名前を引いた先のアドレスでは許さない。ポートは見ない
  */
 export function outboundPolicyFromEnv(env: Env): OutboundPolicy {
-  const written = (env.OUTBOUND_ALLOWED_HOSTS ?? '')
-    .split(',')
-    .map((host) => host.trim())
-    .filter((host) => host !== '');
-  const hosts = new Set(written.map(hostnameOf));
-  return { allows: (url) => hosts.size === 0 || hosts.has(new URL(url).hostname) };
+  const written = env.OUTBOUND_ALLOWED_HOSTS?.trim() ?? '';
+  if (written === '') return { allows: () => true };
+  const hosts = new Set([...parseAddressList(written)].map(hostnameOf));
+  // 「,」だけのような書き間違いで、限っているつもりのまま限りが外れないようにする
+  if (hosts.size === 0) throw new Error('OUTBOUND_ALLOWED_HOSTS にホストの名前がありません');
+  return { allows: (url) => hosts.has(new URL(url).hostname) };
 }
 
 /** 送り先の URL の hostname と比べられるよう、小文字や Punycode に直す。書き間違いで黙って広くも狭くもならないよう、ホストのほかを書いていれば起動を止める */

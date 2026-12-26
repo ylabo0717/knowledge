@@ -195,13 +195,15 @@ export class TeiConnector implements EmbeddingConnector {
     );
   }
 
-  /** TEI の GET /info が名乗るモデル。revision は --revision を付けて起動していなければ null。読めなければ null（確かめない） */
-  private async loadedModel(url: string): Promise<EmbeddingConnectionError['actual']> {
+  /** TEI の GET /info が名乗るモデル。転送されたら redirected（転送先を見ていないので、名乗らない TEI と同じ扱いにしない）。revision は --revision を付けて起動していなければ null。読めなければ null（確かめない） */
+  private async loadedModel(url: string): Promise<LoadedModel> {
     try {
       const info = await withDeadline(this.timers, TEI_CHECK_TIMEOUT_MS, async (signal) => {
         const response = await fetch(endpointOf(url, 'info'), { signal, redirect: 'manual' });
+        if (response.status >= 300 && response.status < 400) return 'redirected';
         return (await response.json()) as { model_id?: unknown; model_sha?: unknown } | null;
       });
+      if (info === 'redirected') return info;
       if (typeof info?.model_id !== 'string') return null;
       const revision = typeof info.model_sha === 'string' ? info.model_sha : null;
       return { model: info.model_id, revision };
@@ -211,8 +213,13 @@ export class TeiConnector implements EmbeddingConnector {
   }
 }
 
-/** 推論サーバーの名乗ったモデルが、設定と違えば投げる。名乗らなければ確かめない */
-function assertModel(actual: EmbeddingConnectionError['actual'], server: EmbeddingServer): void {
+type LoadedModel = EmbeddingConnectionError['actual'] | 'redirected';
+
+/** 推論サーバーの名乗ったモデルが、設定と違うか、転送されて分からなければ投げる。名乗らなければ確かめない */
+function assertModel(actual: LoadedModel, server: EmbeddingServer): void {
+  if (actual === 'redirected') {
+    throw new EmbeddingConnectionError('not_embedding', '推論サーバーの GET /info が転送された');
+  }
   if (actual === null || sameModel(actual, server)) return;
   throw new EmbeddingConnectionError(
     'model_mismatch',

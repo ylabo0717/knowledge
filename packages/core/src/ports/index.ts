@@ -1458,7 +1458,7 @@ export interface EmbeddingConnector {
   check(server: EmbeddingServer): Promise<void>;
   /**
    * 推論サーバーの名乗るモデルとリビジョンが、設定と同じかだけを確かめる。違えば model_mismatch の EmbeddingConnectionError を投げる。
-   * 名乗らないか応答がなければ何もしない
+   * 転送されたら、転送先には従わずに not_embedding の失敗にする。名乗らないか応答がなければ何もしない
    */
   checkModel(server: EmbeddingServer): Promise<void>;
 }

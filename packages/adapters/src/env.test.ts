@@ -166,7 +166,7 @@ describe('OUTBOUND_ALLOWED_HOSTS', () => {
     outboundPolicyFromEnv({ OUTBOUND_ALLOWED_HOSTS: hosts }).allows(url);
 
   it('空なら、どこへでも送れる', () => {
-    for (const hosts of ['', ' , ']) expect(allows(hosts, 'https://a.example.com/')).toBe(true);
+    for (const hosts of ['', ' ']) expect(allows(hosts, 'https://a.example.com/')).toBe(true);
     expect(outboundPolicyFromEnv({}).allows('https://a.example.com/')).toBe(true);
   });
 
@@ -189,6 +189,16 @@ describe('OUTBOUND_ALLOWED_HOSTS', () => {
     'http://10.0.0.50/',
   ])('書いていない %s へは送れない', (url) => {
     expect(allows('search.example.com,10.0.0.5', url)).toBe(false);
+  });
+
+  it('none と書くと、どこへも送れない', () => {
+    expect(allows('none', 'https://search.example.com/')).toBe(false);
+  });
+
+  it('区切りだけなら、限りを外さずに起動を止める', () => {
+    expect(() => outboundPolicyFromEnv({ OUTBOUND_ALLOWED_HOSTS: ' , ' })).toThrow(
+      /^OUTBOUND_ALLOWED_HOSTS /,
+    );
   });
 
   it.each([

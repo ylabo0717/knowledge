@@ -80,7 +80,7 @@ export function emailDomain(email: string): string | null {
 }
 
 /**
- * カンマ区切りのメールアドレスかドメインの設定（ADMIN_EMAILS・LOGIN_EMAIL_DOMAINS）を、
+ * カンマ区切りのメールアドレス・ドメイン・ホストの設定（ADMIN_EMAILS・LOGIN_EMAIL_DOMAINS・OUTBOUND_ALLOWED_HOSTS）を、
  * normalizeEmail でまとめたアドレスと比べられるよう、同じくまとめた集合にする。空の項目は捨てる
  */
 export function parseAddressList(value: string | undefined): ReadonlySet<string> {
