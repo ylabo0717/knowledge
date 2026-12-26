@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { semanticSearchFromEnv } from './embedding/tei.js';
-import { databaseUrlFromEnv, loginSettingsFromEnv, webOriginFromEnv } from './env.js';
+import {
+  databaseUrlFromEnv,
+  loginSettingsFromEnv,
+  outboundPolicyFromEnv,
+  webOriginFromEnv,
+} from './env.js';
 import { mailServerFromEnv } from './mail/smtp.js';
 import { officeConverterUrlFromEnv } from './office/gotenberg.js';
 import { ssoServerFromEnv } from './sso/oidc.js';
@@ -152,6 +157,78 @@ describe('loginSettingsFromEnv', () => {
   it('true と false のほかは、書き間違いとみなして断る', () => {
     expect(() => loginSettingsFromEnv({ LOGIN_REQUIRE_APPROVAL: 'yes' })).toThrow(
       'LOGIN_REQUIRE_APPROVAL は true か false',
+    );
+  });
+});
+
+describe('OUTBOUND_ALLOWED_HOSTS', () => {
+  const allows = (hosts: string, url: string) =>
+    outboundPolicyFromEnv({ OUTBOUND_ALLOWED_HOSTS: hosts }).allows(url);
+
+  it('空なら、どこへでも送れる', () => {
+    for (const hosts of ['', ' ']) expect(allows(hosts, 'https://a.example.com/')).toBe(true);
+    expect(outboundPolicyFromEnv({}).allows('https://a.example.com/')).toBe(true);
+  });
+
+  it.each([
+    'https://search.example.com/hooks?key=1',
+    'http://search.example.com:8080/',
+    'https://SEARCH.example.com/',
+    'http://10.0.0.5:8080/',
+    'http://[fd00::5]/',
+    'https://検索.example.com/',
+  ])('書いたホストの %s へは送れる', (url) => {
+    expect(allows('Search.example.com, 10.0.0.5,fd00:0::5，検索.example.com', url)).toBe(true);
+  });
+
+  it.each([
+    'https://example.com/',
+    'https://a.search.example.com/',
+    'https://search.example.com.evil.example/',
+    'https://evil.example/search.example.com',
+    'http://10.0.0.50/',
+  ])('書いていない %s へは送れない', (url) => {
+    expect(allows('search.example.com,10.0.0.5', url)).toBe(false);
+  });
+
+  it('日本語の名前は、Punycode で書いても許す', () => {
+    expect(allows('xn--f4v204b.example.com', 'https://検索.example.com/')).toBe(true);
+  });
+
+  it('none と書くと、どこへも送れない', () => {
+    expect(allows('none', 'https://search.example.com/')).toBe(false);
+  });
+
+  it('区切りだけなら、限りを外さずに起動を止める', () => {
+    expect(() => outboundPolicyFromEnv({ OUTBOUND_ALLOWED_HOSTS: ' , ' })).toThrow(
+      /^OUTBOUND_ALLOWED_HOSTS /,
+    );
+  });
+
+  it.each([
+    'https://search.example.com',
+    'search.example.com:80',
+    'search.example.com:8443',
+    '[::1]:80',
+    'search.example.com/hooks',
+    '*.example.com',
+    'a b',
+    'user@search.example.com',
+    'b.example.com;c.example.com',
+    'b.example.com、c.example.com',
+    'b.example.com|c.example.com',
+    'b.example.com。c.example.com',
+    'b.example.com・c.example.com',
+    '192.168.010.1',
+    '192.168.1',
+    '0x0a.0.0.1',
+    '256.1.1.1',
+    'b.example.com\tc.example.com',
+    'b.example.com\nc.example.com',
+    "'b.example.com'",
+  ])('ホストの名前でない「%s」があれば、起動を止める', (written) => {
+    expect(() => allows(`a.example.com,${written}`, 'https://a.example.com/')).toThrow(
+      /^OUTBOUND_ALLOWED_HOSTS /,
     );
   });
 });

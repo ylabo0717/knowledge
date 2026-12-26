@@ -1755,8 +1755,14 @@ export const semanticSearchSettingsInput = semanticSearchSettings
 export const embeddingCheckResult = z.object({
   failure: z
     .object({
-      /** unreachable: 応答がない、not_embedding: 埋め込みを作れない、dimensions: 次元が違う、model_mismatch: 読み込んでいるモデルが設定と違う */
-      reason: z.enum(['unreachable', 'not_embedding', 'dimensions', 'model_mismatch']),
+      /** unreachable: 応答がない、not_embedding: 埋め込みを作れない、dimensions: 次元が違う、model_mismatch: 読み込んでいるモデルが設定と違う、host_not_allowed: サーバーの設定（OUTBOUND_ALLOWED_HOSTS）で送信を許していないホスト */
+      reason: z.enum([
+        'unreachable',
+        'not_embedding',
+        'dimensions',
+        'model_mismatch',
+        'host_not_allowed',
+      ]),
       /** 推論サーバーが読み込んでいるモデル。model_mismatch でなければ null。revision は、推論サーバーが知らせなければ null */
       actual: z.object({ model: z.string(), revision: z.string().nullable() }).nullable(),
     })
@@ -2023,11 +2029,18 @@ const webhookUrl = z
 /**
  * Webhook が届かなかったわけの分類。HTTP_500 のような形は 2xx のほかの応答の状態、TIMEOUT は時間の上限までに応答がない、
  * CONNECTION_FAILED は名前を引けない・つながらない・証明書を確かめられない、ADDRESS_NOT_ALLOWED は送れないアドレス、
+ * HOST_NOT_ALLOWED はサーバーの設定（OUTBOUND_ALLOWED_HOSTS）で送信を許していないホスト、
  * SECRET_UNREADABLE は署名に使う秘密の値を読めない（サーバーの SETTINGS_SECRET が替わった。値を交換すれば送れる）
  */
 const webhookFailure = z.union([
   z.templateLiteral(['HTTP_', z.number().int()]),
-  z.enum(['TIMEOUT', 'CONNECTION_FAILED', 'ADDRESS_NOT_ALLOWED', 'SECRET_UNREADABLE']),
+  z.enum([
+    'TIMEOUT',
+    'CONNECTION_FAILED',
+    'ADDRESS_NOT_ALLOWED',
+    'HOST_NOT_ALLOWED',
+    'SECRET_UNREADABLE',
+  ]),
 ]);
 
 /** Webhook の送り先（管理画面の /admin/webhooks）。署名に使う秘密の値は、足したときと交換したときにだけ返す */
@@ -2574,6 +2587,11 @@ const errors = {
       'メールの設定をやめるとログインコードを送信できなくなり、SSO も設定されていないため、誰もログインできなくなります。先に SSO の設定をしてください。',
   },
   SSO_NOT_CONFIGURED: { status: 409, message: 'SSO が設定されていません。' },
+  HOST_NOT_ALLOWED: {
+    status: 422,
+    message:
+      'この URL のホストへの送信は、サーバーの設定（OUTBOUND_ALLOWED_HOSTS）で許可されていません。必要な場合は、サーバーの運用者に追加を依頼してください。',
+  },
   SEMANTIC_SEARCH_NOT_CONFIGURED: { status: 409, message: '意味検索が設定されていません。' },
   OWN_ACCOUNT: {
     status: 409,
@@ -5933,7 +5951,7 @@ export const contract = {
           method: 'PATCH',
           path: '/admin/settings/semantic-search',
           summary: '意味検索の設定の変更（管理）',
-          description: `意味検索の設定を変え、変えたあとの設定を返す。次の検索と、次の 1 分ごとの索引の更新から効く。model か revision を変えると、すべてのノートと添付ファイルの索引を作り直し、終わるまでおすすめの検索は全文検索だけで返す。base に、変えるもとにした設定（GET /admin/settings/semantic-search の応答）を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの設定を添える。もう送った内容になっていれば、base が違っても 200。環境変数で決めていれば 409 SETTING_MANAGED_BY_ENV。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${RECENT_LOGIN}。${ADMIN_ONLY}`,
+          description: `意味検索の設定を変え、変えたあとの設定を返す。次の検索と、次の 1 分ごとの索引の更新から効く。model か revision を変えると、すべてのノートと添付ファイルの索引を作り直し、終わるまでおすすめの検索は全文検索だけで返す。base に、変えるもとにした設定（GET /admin/settings/semantic-search の応答）を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの設定を添える。もう送った内容になっていれば、base が違っても 200。環境変数で決めていれば 409 SETTING_MANAGED_BY_ENV。サーバーの設定（OUTBOUND_ALLOWED_HOSTS）で許していないホストは 422 HOST_NOT_ALLOWED。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${RECENT_LOGIN}。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
@@ -5941,6 +5959,7 @@ export const contract = {
           FORBIDDEN: errors.FORBIDDEN,
           CONFLICT: semanticSearchSettingsChanged,
           SETTING_MANAGED_BY_ENV: errors.SETTING_MANAGED_BY_ENV,
+          HOST_NOT_ALLOWED: errors.HOST_NOT_ALLOWED,
         })
         .input(
           semanticSearchSettingsInput.safeExtend({
@@ -6185,10 +6204,14 @@ export const contract = {
           path: '/admin/webhooks',
           successStatus: 201,
           summary: 'Webhook の送り先の追加（管理）',
-          description: `ノートの公開・更新・公開範囲の変更・ゴミ箱・「古い」の切り替えがあったことを、1〜2 秒で知らせる送り先を足す。足した直後にも 1 回送るので、届くかどうかをすぐ確かめられる。送るのは変更があったことだけで、中身は受け取った側が GET /changes で読む。secret（送った知らせの署名を確かめる値）を返すのはこの応答だけで、あとから読み出せない。替えるときは POST /admin/webhooks/{id}/rotate-secret。url は http か https で、${WEBHOOK_URL_MAX_LENGTH} 文字まで。ユーザー名・パスワードと # は付けられない。監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
+          description: `ノートの公開・更新・公開範囲の変更・ゴミ箱・「古い」の切り替えがあったことを、1〜2 秒で知らせる送り先を足す。足した直後にも 1 回送るので、届くかどうかをすぐ確かめられる。送るのは変更があったことだけで、中身は受け取った側が GET /changes で読む。secret（送った知らせの署名を確かめる値）を返すのはこの応答だけで、あとから読み出せない。替えるときは POST /admin/webhooks/{id}/rotate-secret。url は http か https で、${WEBHOOK_URL_MAX_LENGTH} 文字まで。ユーザー名・パスワードと # は付けられない。サーバーの設定（OUTBOUND_ALLOWED_HOSTS）で許していないホストは 422 HOST_NOT_ALLOWED で、足したあとで許さなくなれば送らない（lastError が同じ値になる）。監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
-        .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+        .errors({
+          UNAUTHORIZED: errors.UNAUTHORIZED,
+          FORBIDDEN: errors.FORBIDDEN,
+          HOST_NOT_ALLOWED: errors.HOST_NOT_ALLOWED,
+        })
         .input(z.object({ url: webhookUrl }))
         .output(z.object({ webhook, secret: z.string() })),
 

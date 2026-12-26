@@ -29,6 +29,7 @@ import {
   memoryMailServer,
   memorySemanticSearch,
   memorySsoServer,
+  outboundPolicyFromEnv,
   uuidV7Ids,
 } from '@knowledge/adapters';
 import {
@@ -57,9 +58,12 @@ const SESSION_COOKIE = '__Host-knowledge-session';
 function setup({
   semanticSearch = true,
   loginEnv = {},
+  allowedHosts = '',
 }: {
   semanticSearch?: boolean;
   loginEnv?: Partial<LoginSettings>;
+  /** OUTBOUND_ALLOWED_HOSTS */
+  allowedHosts?: string;
 } = {}) {
   const users = new MemoryUserRepository();
   const tokens = new MemoryApiTokenRepository(users);
@@ -120,6 +124,7 @@ function setup({
     users,
     auditLogs: new MemoryAuditLogRepository(users),
     webhooks,
+    outbound: outboundPolicyFromEnv({ OUTBOUND_ALLOWED_HOSTS: allowedHosts }),
     siteSettings: new MemorySiteSettingsRepository(users),
     adminEmails: new Set<string>(),
     settingGroups: new MemorySettingGroupRepository(users),
@@ -1297,6 +1302,18 @@ describe('管理（/admin）', () => {
       expect(await refused.json()).toMatchObject({ code: 'SETTING_MANAGED_BY_ENV' });
     });
 
+    it('OUTBOUND_ALLOWED_HOSTS にないホストは保存できず（422）、確認でもつながない', async () => {
+      const s = setup({ semanticSearch: false, allowedHosts: 'search.example.com' });
+      const admin = await s.session('admin', 'admin');
+      const base = await (await s.request(path, admin.cookie)).json();
+      const refused = await s.request(path, admin.cookie, { ...next, base });
+      expect(refused.status).toBe(422);
+      expect(await refused.json()).toMatchObject({ code: 'HOST_NOT_ALLOWED' });
+      const check = await s.request(`${path}/check`, admin.cookie, { settings: next }, 'POST');
+      expect(await check.json()).toEqual({ failure: { reason: 'host_not_allowed', actual: null } });
+      expect(s.embeddingServer.connector.checked).toEqual([]);
+    });
+
     it('一般の人のセッションと管理者のトークンには使えない（403）', async () => {
       const s = setup();
       const member = await s.session('member');
@@ -1690,6 +1707,19 @@ describe('管理（/admin）', () => {
       webhook,
     ]);
     expect(JSON.stringify(list)).not.toContain('whsec_');
+  });
+
+  it('OUTBOUND_ALLOWED_HOSTS にないホストは 422 で、何も足さない', async () => {
+    const s = setup({ allowedHosts: 'search.example.com' });
+    const admin = await s.session('admin', 'admin');
+    const add = (url: string) => s.webhookRequest('POST', '', admin.cookie, { url });
+    const refused = await add('https://other.example.com/hooks');
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({ code: 'HOST_NOT_ALLOWED' });
+    expect(await (await s.request('/admin/webhooks', admin.cookie)).json()).toEqual({
+      webhooks: [],
+    });
+    expect((await add('https://search.example.com/hooks')).status).toBe(201);
   });
 
   it.each([

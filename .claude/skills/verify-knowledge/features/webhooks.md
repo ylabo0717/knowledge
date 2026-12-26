@@ -12,6 +12,7 @@
 - `webhooks-secret-stored`: DB の `webhooks.secret` と `previous_secrets` は `SETTINGS_SECRET` で暗号化した値で、`whsec_` は出ない。`SETTINGS_SECRET` を替えると送らずに `SECRET_UNREADABLE` になり、交換すると、再送の時刻を待たずに送り直す（前の値は使えないので `previousUntil` は null）。
 - `webhooks-retry`: 2xx のほか（転送も）・10 秒の時間切れ・つながらない・送れないアドレスは失敗。`attempts` が増え、`lastError` に分類、`nextAttemptAt` が 1・2・4・8・16・32・60 分後（その後は 60 分おき）。`POST /admin/webhooks/<id>/retry` は待たずに次の配信で送る（204。待っていなければ何もしない。なければ 404 `WEBHOOK_NOT_FOUND`）。
 - `webhooks-address`: `127.0.0.1`・`localhost`・`169.254.169.254`・`[::1]` などへは送らず、`ADDRESS_NOT_ALLOWED`。
+- `webhooks-allowed-hosts`: `OUTBOUND_ALLOWED_HOSTS` を渡して起動すると、ないホストは足すとき 422 `HOST_NOT_ALLOWED`。足したあとで外して（空にすると限らなくなるので、最後の 1 つなら `none` にして）起動し直すと、送らずに `lastError` が `HOST_NOT_ALLOWED`。
 - `webhooks-delete`: `DELETE /admin/webhooks/<id>` は 204（もうなくても）。
 - `webhooks-audit`: 監査ログの `webhook.created`・`webhook.secret_rotated`・`webhook.deleted`。`detail` は URL のオリジン（`https://host:port`）だけ。パスとクエリーに合言葉を入れる送り先があるため。
 - `webhooks-auth`: 一般の人のセッションと、トークン（管理者のものでも）は 403。

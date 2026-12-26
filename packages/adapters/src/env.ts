@@ -1,4 +1,11 @@
-import { emailDomain, type LoginSettings, parseAddressList } from '@knowledge/core';
+import { isIPv6 } from 'node:net';
+import { domainToUnicode } from 'node:url';
+import {
+  emailDomain,
+  type LoginSettings,
+  type OutboundPolicy,
+  parseAddressList,
+} from '@knowledge/core';
 
 /** 記号を %40 の形で書いた値として読めるか */
 function decodable(written: string): boolean {
@@ -77,4 +84,32 @@ export function loginSettingsFromEnv(env: Env): Partial<LoginSettings> {
     ...(emailDomains.length > 0 && { emailDomains }),
     ...(requireApproval !== undefined && { requireApproval }),
   };
+}
+
+/**
+ * 管理画面で決めた送り先に送ってよいか。OUTBOUND_ALLOWED_HOSTS（ホストの名前か IP アドレスのカンマ区切り）にあるホストだけを許し、空なら限らない。
+ * 名前はそのまま照合し、サブドメインや、名前を引いた先のアドレスでは許さない。ポートは見ない
+ */
+export function outboundPolicyFromEnv(env: Env): OutboundPolicy {
+  const written = env.OUTBOUND_ALLOWED_HOSTS?.trim() ?? '';
+  if (written === '') return { allows: () => true };
+  const hosts = new Set([...parseAddressList(written)].map(hostnameOf));
+  // 「,」だけのような書き間違いで、限っているつもりのまま限りが外れないようにする
+  if (hosts.size === 0) throw new Error('OUTBOUND_ALLOWED_HOSTS にホストの名前がありません');
+  return { allows: (url) => hosts.has(new URL(url).hostname) };
+}
+
+/** 送り先の URL の hostname と比べられるよう、小文字や Punycode に直す。書き間違いで黙って広くも狭くもならないよう、ホストのほかを書いていれば起動を止める */
+function hostnameOf(written: string): string {
+  const ipv6 = isIPv6(written);
+  const hostname = URL.parse(`http://${ipv6 ? `[${written}]` : written}/`)?.hostname ?? '';
+  // URL は、010 を 8 進数に、192.168.1 を 192.168.0.1 に、全角の句点を「.」に読み替え、ポートの 80 や途中のタブを黙って落とす。
+  // Punycode のほかに書いたものと変わっていれば、違うホストになっている。中黒のような記号は変わらずに通るので、使う文字も見る
+  const kept = written === hostname || written === domainToUnicode(hostname);
+  if (hostname === '' || !(ipv6 || (kept && /^[\p{L}\p{M}\p{N}._-]+$/u.test(written)))) {
+    throw new Error(
+      `OUTBOUND_ALLOWED_HOSTS の「${written}」はホストの名前として使えません。https:// やポートを付けず、search.example.com の形で書いてください`,
+    );
+  }
+  return hostname;
 }

@@ -362,6 +362,8 @@ export function adminRouter(deps: AppDeps) {
               });
             case 'managed_by_env':
               throw errors.SETTING_MANAGED_BY_ENV();
+            case 'host_not_allowed':
+              throw errors.HOST_NOT_ALLOWED();
           }
         }),
       check: os.admin.semanticSearchSettings.check
@@ -632,6 +634,7 @@ export function adminRouter(deps: AppDeps) {
         .handler(async ({ context, input, errors }) => {
           const added = await addWebhook(deps, context.viewer, input.url);
           if (added === 'forbidden') throw errors.FORBIDDEN();
+          if (added === 'host_not_allowed') throw errors.HOST_NOT_ALLOWED();
           return { webhook: toWebhookOutput(added.webhook), secret: added.secret };
         }),
       delete: os.admin.webhooks.delete

@@ -22,6 +22,8 @@ async function setup(...urls: string[]) {
   const createdBy = users.insert({ handle: 'admin', role: 'admin' });
   const webhooks = new MemoryWebhookRepository(users);
   const sent: { url: string; message: WebhookMessage }[] = [];
+  /** 運用者が送信を許していない URL。テストが足す */
+  const refused = new Set<string>();
   /** 送ったときの結果。テストが差し替える */
   let answer: WebhookSender['send'] = async () => delivered;
   const deps = {
@@ -33,6 +35,7 @@ async function setup(...urls: string[]) {
         return answer(target, message);
       },
     } satisfies WebhookSender,
+    outbound: { allows: (url: string) => !refused.has(url) },
     clock: { now: () => now },
   };
   const ids = new Map<string, string>();
@@ -47,6 +50,7 @@ async function setup(...urls: string[]) {
   return {
     webhooks,
     sent,
+    refused,
     idOf: (url: string) => ids.get(url) ?? '',
     /** 変更を count 件書く */
     change: (count = 1) => {
@@ -207,5 +211,16 @@ describe('deliverWebhooks', () => {
       { reason: 'SECRET_UNREADABLE', attempts: 1 },
     ]);
     expect(s.sent).toEqual([]);
+  });
+
+  it('足したあとで運用者が許さなくなった送り先には送らずに HOST_NOT_ALLOWED の失敗にし、許し直せば送る', async () => {
+    const s = await setup(A, B);
+    s.refused.add(A);
+    expect((await s.deliver()).failed).toMatchObject([{ reason: 'HOST_NOT_ALLOWED', attempts: 1 }]);
+    expect(s.sent.map(({ url }) => url)).toEqual([B]);
+    s.refused.clear();
+    s.at(1);
+    expect((await s.deliver()).failed).toEqual([]);
+    expect(s.sent.map(({ url }) => url)).toEqual([B, A]);
   });
 });

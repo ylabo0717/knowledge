@@ -23,6 +23,7 @@ import {
   type NoteViewRepository,
   type NotificationRepository,
   type ObjectStorage,
+  type OutboundPolicy,
   type SearchIndex,
   type SemanticIndex,
   type SemanticSearchSettingsDeps,
@@ -60,6 +61,8 @@ export interface AppDeps extends NoteDeps {
   semanticIndex: SemanticIndex;
   /** 環境変数で決めた意味検索の推論サーバーと、管理画面で意味検索の設定を変えて確かめるのに使うもの */
   embeddingServer: SemanticSearchSettingsDeps['embeddingServer'];
+  /** 管理画面で決めた送り先に送ってよいか */
+  outbound: OutboundPolicy;
   /** イベントの配信の状態。管理者が読み、隔離したイベントを再実行する。配るのはジョブ処理 */
   outbox: Pick<EventOutbox, 'status' | 'retry' | 'oldestDueAt'>;
   /** ジョブ処理が動いているか */
