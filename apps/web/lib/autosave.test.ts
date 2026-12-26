@@ -2721,6 +2721,24 @@ describe('ほかの人と交代で書く', () => {
     expect(logoutStep(state, noAttachments, false)).toBe('refuse');
   });
 
+  it('引き継ぎに失敗した後で外した人を、引き継ぎ直しても原稿と公開先に戻さない', () => {
+    const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };
+    const current = { ...latest(3, '題', '本文'), coEditors: [HANAKO] };
+    const { state } = run(
+      existing(),
+      beingEdited({ ...byHanako(3, '本文'), coEditors: [HANAKO] }),
+      { type: 'takeOver' },
+      { type: 'coEditorsChanged', visibility: 'public', coEditors: [HANAKO, bob] },
+      { type: 'takeOverFailed', message: '通信できませんでした' },
+      { type: 'coEditorsChanged', visibility: 'public', coEditors: [HANAKO] },
+      { type: 'takeOver' },
+      took(current),
+    );
+    expect(state.note).toMatchObject({ coEditors: [HANAKO] });
+    expect(state.target.coEditors).toEqual([HANAKO]);
+    expect(state.status.kind).toBe('idle');
+  });
+
   it('引き継ぎを待つ間に確定した招待を、引き継いだ原稿と公開先の両方に残す', () => {
     const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };
     const coEditors = [HANAKO, bob];
