@@ -1,0 +1,56 @@
+import { isDefinedError, safe } from '@orpc/client';
+import type { Words } from '../../i18n/words';
+import { browserApi } from '../../lib/api';
+import type { ApiErrorMessage } from '../../lib/api-error-message';
+import { sharingFiles, withCards } from '../../lib/body-cards';
+import type { BodyWords } from '../../lib/note-display';
+import { previewFailure, type Rendered } from '../../lib/preview-updates';
+import {
+  markUnavailableImages,
+  type UnavailableFile,
+  unavailableFiles,
+} from '../../lib/unavailable-files';
+
+/**
+ * プレビューに出すもの。公開するときと同じ変換で作った HTML を、読む画面と同じ見た目（.note-body）で出す。
+ * unavailable は本文が使っているのに書いている人が読めない添付（差し替えか削除を案内する）。converted は変換の結果のまま（カードを埋める前）の HTML
+ */
+export interface Shown {
+  html: string;
+  converted: string;
+  unavailable: UnavailableFile[];
+}
+
+/**
+ * 書いている本文を API で変換する（POST /preview）。変換も無害化も API が公開時と同じやり方でする。
+ */
+export async function renderPreview(
+  markdown: string,
+  words: BodyWords,
+  t: Words<'BodyEditor'>,
+  errorMessage: ApiErrorMessage,
+  idPrefix?: string,
+): Promise<Rendered<Shown>> {
+  const result = await safe(browserApi.preview({ markdown, idPrefix }));
+  if (result.error === null) {
+    const cardApi = sharingFiles(browserApi);
+    // ノートとファイルのカードは読む画面と同じく、書いている人に読めるものだけを埋める
+    const [html, unavailable] = await Promise.all([
+      withCards(result.data.html, cardApi, words),
+      unavailableFiles(result.data.html, (id) => cardApi.attachments.get({ id })),
+    ]);
+    return {
+      kind: 'shown',
+      value: {
+        html: markUnavailableImages(html, unavailable, words.cards, words.locale),
+        converted: result.data.html,
+        unavailable,
+      },
+    };
+  }
+  return previewFailure(
+    errorMessage(result.error, t('offline')),
+    isDefinedError(result.error) && result.error.code === 'BODY_TOO_COMPLEX',
+    t,
+  );
+}

@@ -1,6 +1,6 @@
 # Write and publish a note
 
-Only you can see a note while you're writing it. Other people can read it after you publish it.
+Only you and the [co-editors](/help/co-edit) you add can read a draft. People you select as readers can read the note after you publish it.
 
 ## Write a note
 

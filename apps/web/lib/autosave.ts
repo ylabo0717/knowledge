@@ -275,6 +275,7 @@ const publishResultOf = (revision: number | null, sent: PublishTarget): PublishR
 
 export type AutosaveEvent =
   | { type: 'edited'; draft: Draft }
+  | { type: 'coEditorsChanged'; coEditors: NoteDraft['coEditors'] }
   /** 入力が止まった、ページを離れる、または「再試行」。保存するものがあれば送る */
   | { type: 'save' }
   /** Ctrl+S。保存するものがあれば送る。送っている間なら、残りの入力は止まるのを待って送る（ページを離れるときの save と違い、急いで送らない） */
@@ -599,6 +600,15 @@ function resumeEditing(state: AutosaveState, current: NoteDraft): Step {
 export function transition(state: AutosaveState, event: AutosaveEvent): Step {
   const { status } = state;
   switch (event.type) {
+    case 'coEditorsChanged': {
+      if (state.note.id === null) return stay(state);
+      const { coEditors } = event;
+      return stay({
+        ...state,
+        note: { ...state.note, coEditors },
+        target: { ...state.target, coEditors },
+      });
+    }
     case 'edited':
       // 読み直した下書きを本文の欄に映すと、同じ内容のまま届く。書き始めたのではないので、出しているわけを下ろさない
       if (same(event.draft, state.draft)) return stay(state);

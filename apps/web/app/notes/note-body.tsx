@@ -1,6 +1,5 @@
 'use client';
 
-import { isDefinedError, safe } from '@orpc/client';
 import { EditorView } from 'codemirror';
 import { useTranslations } from 'next-intl';
 import {
@@ -27,10 +26,7 @@ import {
 import { Menu, MenuActionItem, MenuContent, MenuNote, MenuTrigger } from '../../components/ui/menu';
 import { Tabs, TabsList, TabsTab } from '../../components/ui/tabs';
 import { Toggle } from '../../components/ui/toggle';
-import type { Words } from '../../i18n/words';
-import { browserApi } from '../../lib/api';
-import { type ApiErrorMessage, useApiErrorMessage } from '../../lib/api-error-message';
-import { sharingFiles, withCards } from '../../lib/body-cards';
+import { useApiErrorMessage } from '../../lib/api-error-message';
 import { type BodyLayout, readBodyLayout, saveBodyLayout } from '../../lib/body-layout';
 import {
   diagramKey,
@@ -45,70 +41,15 @@ import {
   syncMarks,
 } from '../../lib/body-sync';
 import { bodyLang } from '../../lib/body-words';
-import type { BodyWords } from '../../lib/note-display';
-import {
-  type PreviewView,
-  previewFailure,
-  previewUpdates,
-  type Rendered,
-} from '../../lib/preview-updates';
+import { type PreviewView, previewUpdates } from '../../lib/preview-updates';
 import { treeUpTo } from '../../lib/syntax-tree';
-import {
-  markUnavailableImages,
-  type UnavailableFile,
-  unavailableFiles,
-} from '../../lib/unavailable-files';
 import { useBodyWords } from '../../lib/use-body-words';
 import { BodyHtml } from '../body-html';
 import { FailureMessage } from '../failure-message';
 import { alert } from '../styles';
 import { localStore } from './edit-position';
+import { renderPreview, type Shown } from './render-preview';
 import { UnavailableFiles } from './unavailable-files';
-
-/**
- * プレビューに出すもの。公開するときと同じ変換で作った HTML を、読む画面と同じ見た目（.note-body）で出す。
- * unavailable は本文が使っているのに書いている人が読めない添付（差し替えか削除を案内する）。converted は変換の結果のまま（カードを埋める前）の HTML
- */
-interface Shown {
-  html: string;
-  converted: string;
-  unavailable: UnavailableFile[];
-}
-
-/**
- * 書いている本文を API で変換する（POST /preview）。変換も無害化も API が公開時と同じやり方でする。
- * 本文欄のプレビューと、公開の確認（見た目に html、開けないリンクに converted）の両方に使う
- */
-export async function renderPreview(
-  markdown: string,
-  words: BodyWords,
-  t: Words<'BodyEditor'>,
-  errorMessage: ApiErrorMessage,
-  idPrefix?: string,
-): Promise<Rendered<Shown>> {
-  const result = await safe(browserApi.preview({ markdown, idPrefix }));
-  if (result.error === null) {
-    const cardApi = sharingFiles(browserApi);
-    // ノートとファイルのカードは読む画面と同じく、書いている人に読めるものだけを埋める
-    const [html, unavailable] = await Promise.all([
-      withCards(result.data.html, cardApi, words),
-      unavailableFiles(result.data.html, (id) => cardApi.attachments.get({ id })),
-    ]);
-    return {
-      kind: 'shown',
-      value: {
-        html: markUnavailableImages(html, unavailable, words.cards, words.locale),
-        converted: result.data.html,
-        unavailable,
-      },
-    };
-  }
-  return previewFailure(
-    errorMessage(result.error, t('offline')),
-    isDefinedError(result.error) && result.error.code === 'BODY_TOO_COMPLEX',
-    t,
-  );
-}
 
 /** 入力が止まってからプレビューを作り直すまで。打つたびに公開と同じ変換のスレッドを使わないよう、少し待つ */
 const PREVIEW_DELAY_MS = 400;

@@ -48,7 +48,7 @@ type Status =
   | { kind: 'unknown'; message: string };
 
 /**
- * 読む画面の、持ち主が公開範囲（公開・指定した人だけ・非公開）と読める人を変え、非公開でなければ共同編集者を足し引きする欄。
+ * 読む画面では公開範囲・読める人・共同編集者を選ぶ。書く画面では共同編集者だけを選び、結果を自動保存に渡す。
  * 公開範囲と読める人は、選んだだけでは画面の中だけの選択で、「変更を反映」を押したときに 1 つの要求でまとめて送る。
  * 選ぶたびに送ると、矢印キーで選択肢を通り過ぎただけで、ノートが全員に見えたり、選んでいた人が消えたりする。
  * 公開中の版はそのままで、だれに見せるかだけが変わる。押した人が見ていた公開中の版（publishedRevision。まだ公開していなければ null）と
@@ -60,11 +60,13 @@ export function VisibilityControl({
   id,
   initial,
   publishedRevision,
+  onCoEditorsChange,
 }: {
   id: string;
   /** people は、下書きを読み込めなければ null。反映すると外れる人を確かめられないので、公開範囲も変えさせない */
   initial: { visibility: Audience['visibility']; people: ChosenPeople | null };
   publishedRevision: number | null;
+  onCoEditorsChange?: (people: NoteDraft['coEditors']) => void;
 }) {
   const t = useTranslations('Visibility');
   const errorMessage = useApiErrorMessage();
@@ -132,7 +134,8 @@ export function VisibilityControl({
         people: { readers: now.readers, coEditors: now.coEditors },
       });
       finish(after);
-      router.refresh();
+      if (onCoEditorsChange) onCoEditorsChange(now.coEditors);
+      else router.refresh();
     };
     const settleOr = (now: Applied, otherwise: Status) =>
       settle(now, reached(now) ? onReached : otherwise);
@@ -209,6 +212,30 @@ export function VisibilityControl({
       },
     );
     return true;
+  }
+
+  const coEditors = people && (
+    <details className="min-w-0 open:basis-full">
+      <summary className="w-fit cursor-pointer text-muted">
+        {t('coEditors', { count: people.coEditors.length })}
+      </summary>
+      <div className="mt-2">
+        <PeoplePicker
+          kind="CoEditors"
+          people={people.coEditors}
+          busy={busy}
+          onChoose={({ handle }, writes) => changeCoEditor(handle, writes)}
+        />
+      </div>
+    </details>
+  );
+  if (onCoEditorsChange) {
+    return (
+      <>
+        {visibility !== 'private' && coEditors}
+        {status.kind === 'failed' && <Failure className="m-0">{status.message}</Failure>}
+      </>
+    );
   }
 
   return (
@@ -296,21 +323,8 @@ export function VisibilityControl({
             {/* 選ぶことは少ないので、人数だけを出して畳んでおく。足し引きはその場で反映するので、反映済みの公開範囲が非公開の間は出さない */}
             {applied.visibility !== 'private' &&
               chosen.visibility !== 'private' &&
-              status.kind !== 'unknown' && (
-                <details>
-                  <summary className="w-fit cursor-pointer text-muted">
-                    {t('coEditors', { count: people.coEditors.length })}
-                  </summary>
-                  <div className="mt-2">
-                    <PeoplePicker
-                      kind="CoEditors"
-                      people={people.coEditors}
-                      busy={busy}
-                      onChoose={({ handle }, writes) => changeCoEditor(handle, writes)}
-                    />
-                  </div>
-                </details>
-              )}
+              status.kind !== 'unknown' &&
+              coEditors}
           </div>
         )
       )}

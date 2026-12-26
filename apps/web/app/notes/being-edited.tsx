@@ -15,40 +15,44 @@ import { Failure } from '../failure-message';
 import { actions, alert, noticeBox } from '../styles';
 import { CopyDraft } from './copy-draft';
 
-/** ほかの人が編集している間、下書きを読み直す間隔 */
+/** 共同編集中に下書きを読み直す間隔 */
 export const LOOK_INTERVAL_MS = 5000;
 
 type BeingEdited = Extract<AutosaveState['status'], { kind: 'beingEdited' }>;
 
-/**
- * 共同編集者と交代で書くために、いまの下書きを読み直して画面を合わせる。ほかの人が編集している間は、編集が終わるまで LOOK_INTERVAL_MS ごとに、
- * 共同編集者のいるノートでは、ほかのタブやアプリから戻ってきたときにも読む（離れている間に書き始めた人がいれば、打つ前に分かるように）
- */
 export function useTurns(session: EditorSession, state: AutosaveState): void {
   const router = useRouter();
-  const look = useEffectEvent(async () => {
+  const look = useEffectEvent(async (onReturn: boolean) => {
     const { note, status } = session.state;
     if (note.id === null || document.visibilityState === 'hidden') return;
     const { error, data } = await safe(browserApi.notes.getDraft({ id: note.id }));
     // 読んでいる間に引き継ぎや保存を始めていれば、その結果に任せる
     if (session.state.status !== status) return;
-    if (error === null) session.fire(lookedEvent(note, data, session.writer));
-    // 共同編集者から外されたか、ゴミ箱に移された。ページを読み直し、書けないことを出す
-    else if (isDefinedError(error) && error.code === 'NOT_FOUND') router.refresh();
+    if (error !== null) {
+      // 共同編集者から外されたか、ゴミ箱に移された
+      if (isDefinedError(error) && error.code === 'NOT_FOUND') router.refresh();
+      return;
+    }
+    const event = lookedEvent(note, data, session.writer);
+    // 交代がない定期確認で、公開の確認中に選んだ公開先や保存の失敗を消さない
+    if (status.kind === 'beingEdited' || event.type === 'beingEdited' || onReturn) {
+      session.fire(event);
+    }
   });
   const waiting = state.status.kind === 'beingEdited' && !state.status.takingOver;
-  const shared = hasCoEditors(createdNote(state));
+  // 招待前に送った保存の応答が遅れて届いても、招待した人の交代を見逃さない
+  const shared = hasCoEditors(createdNote(state)) || hasCoEditors(state.target);
+  const watching = waiting || (state.status.kind === 'idle' && shared);
   useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(look, LOOK_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [waiting]);
-  useEffect(() => {
-    if (!waiting && !shared) return;
-    const onReturn = () => void look();
+    if (!watching) return;
+    const timer = setInterval(() => void look(false), LOOK_INTERVAL_MS);
+    const onReturn = () => void look(true);
     document.addEventListener('visibilitychange', onReturn);
-    return () => document.removeEventListener('visibilitychange', onReturn);
-  }, [waiting, shared]);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [watching]);
 }
 
 /**

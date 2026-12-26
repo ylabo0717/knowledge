@@ -1078,10 +1078,16 @@
     "guide": "People you choose are notified when they can read the note. If you switch to another visibility and confirm the change, this list is cleared.",
     "add": "Add people who can read"
   },
+  "DraftPreview": {
+    "read": "Read draft",
+    "join": "Join editing",
+    "empty": "There’s no text yet.",
+    "failed": "Couldn’t load the draft. Close it and open it again."
+  },
   "CoEditors": {
     "title": "Co-editors",
     "empty": "No one chosen yet",
-    "guide": "Co-editors can edit the draft and publish it. They can also read unpublished drafts and the entire version history. Only one person can edit at a time. If you switch the note to private and confirm the change, this list is cleared.",
+    "guide": "People you select are notified immediately. Only the owner and co-editors can read the draft. Selecting someone as a reader only gives them access after publication. Co-editors can also read the entire version history, edit and publish the note. Only one person can edit at a time. If you switch the note to private and confirm the change, this list is cleared.",
     "add": "Add co-editors"
   },
   "Revisions": {
@@ -1737,7 +1743,7 @@
     "filters": "Filter my notes",
     "myTags": "My tags",
     "write": "Write",
-    "empty": "No notes yet. Only you can see what you write until you publish it. See <a>Help</a> to learn how to write a note.",
+    "empty": "No notes yet. Only you and the co-editors you add can read your drafts. See <a>Help</a> to learn how to write a note.",
     "noMatch": "No matching notes.",
     "next": "Next",
     "otherTags": "{otherTags, plural, one {# more tag} other {# more tags}}",

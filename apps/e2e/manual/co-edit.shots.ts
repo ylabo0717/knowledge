@@ -5,12 +5,10 @@ import { shots } from './shots.ts';
 shots('co-edit', async ({ page, writer, main, t, sample, publish, shoot }) => {
   const { title, lead, added } = sample.article;
   const id = await publish({ title, markdown: lead });
-  await page.goto(`/notes/${id}`);
+  await page.goto(`/notes/${id}/edit`);
   await main.locator('summary').filter({ hasText: t.CoEditors.title }).click();
   const people = main.getByRole('region', { name: t.CoEditors.title });
-  await shoot('add', page.locator('body'), [
-    people.getByRole('combobox', { name: t.CoEditors.add }),
-  ]);
+  await shoot('add', main, [people.getByRole('combobox', { name: t.CoEditors.add })]);
 
   const { handle } = await call<{ handle: string }>(writer, 'GET', '/me');
   await call(page, 'PUT', `/notes/${id}/co-editors/${handle}`, { data: { publishedRevision: 1 } });

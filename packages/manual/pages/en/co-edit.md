@@ -4,15 +4,23 @@ Add co-editors to your note, and they can edit and publish it too. Only one pers
 
 ## Add a co-editor
 
-Open your own note and select “Co-editors” below the visibility choices.
+Once your note is saved, select “Co-editors” at the top of the editor. You can also add people below the visibility options on the reading page.
 
-![The visibility section of your own note, with a number on the box for adding co-editors](/manual/en/co-edit-add.png)
+![The editor, with a number on the box for adding co-editors](/manual/en/co-edit-add.png)
 
 1. Enter a person's name and select them from the list. The person is notified.
 
 You can add co-editors when the visibility is **Public** or **Specific people**, even if the note is still an unpublished draft. Co-editors can also read the unpublished draft and the entire version history.
 
+## Read a draft
+
+Open the note from the notification and select **Read draft**. The other person can keep writing. Close the draft and open it again to see the latest changes.
+
+People selected only as readers cannot read the draft.
+
 ## Take turns
+
+If you’re invited to an unpublished note, select **Join editing** to open the editor.
 
 While someone else is writing, their name is shown in the editor.
 
@@ -20,7 +28,7 @@ While someone else is writing, their name is shown in the editor.
 
 1. Wait until they finish, and you can write. If you can't wait, select **Take over editing**.
 
-What they saved is kept when you take over. Let them know first, so you don't stop them in the middle of a sentence.
+When you take over, your name appears in the other person’s editor. Their saved changes remain. They can copy any unsaved text. Let them know first, so you don't stop them in the middle of a sentence.
 
 To see the notes you co-edit, open **My notes** from the menu and select **Co-editing**.
 

@@ -74,19 +74,21 @@ import { arrival, useNewNoteOpens } from '../new-note-link';
 import { SettledLink } from '../settled-link';
 import { actionLink, actions, alert, badge, hint, textLink } from '../styles';
 import { TrashButton } from './[id]/trash-button';
+import { VisibilityControl } from './[id]/visibility-control';
 import { BeingEditedPanel, useTurns } from './being-edited';
 import { CopyDraft } from './copy-draft';
 import { useEditPosition } from './edit-position';
 import { EmojiPicker } from './emoji-picker';
 import { useFindReplace } from './find-replace';
 import { MarkdownEditor, type MarkdownEditorHandle } from './markdown-editor';
-import { NoteBody, renderPreview } from './note-body';
+import { NoteBody } from './note-body';
 import {
   PublishControl,
   publishTroubleText,
   readPublication,
   SecretWarning,
 } from './publish-dialog';
+import { renderPreview } from './render-preview';
 import { TagInput } from './tag-input';
 
 /**
@@ -591,6 +593,17 @@ function Editor({
         {publication && <p className={`${badge} m-0`}>{t(`publication.${publication}`, closed)}</p>}
         {/* 公開の状態は左に寄せ、公開先と公開の操作・履歴は右に寄せる */}
         <span aria-hidden="true" className="grow" />
+        {created && !coEditing && created.visibility !== 'private' && (
+          <VisibilityControl
+            id={created.id}
+            initial={{
+              visibility: created.visibility,
+              people: { readers: created.readers, coEditors: created.coEditors },
+            }}
+            publishedRevision={created.publishedRevision}
+            onCoEditorsChange={(coEditors) => fire({ type: 'coEditorsChanged', coEditors })}
+          />
+        )}
         {/* 確認を開くボタン（「公開設定へ」「変更を確認」）と公開の確認。添付が本文に入るまでは押させず、わけを出す */}
         <PublishControl
           state={state}

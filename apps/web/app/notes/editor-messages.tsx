@@ -9,6 +9,8 @@ export function EditorMessages({ children }: { children: ReactNode }) {
         'BodyCards',
         'BodyEditor',
         'BodyWords',
+        'CoEditors',
+        'Visibility',
         'CommentsSetting',
         'CopyLink',
         'Editor',

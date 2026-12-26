@@ -147,7 +147,6 @@ test('共同編集者を選ぶと、本人に通知が届き、交代で書け�
   const path = await write(writer, title, '持ち主の文');
   const me = await call<{ handle: string; displayName: string }>(reader, 'GET', '/me');
 
-  await writer.goto(path);
   await writer.getByText('共同編集者: なし').click();
   await writer.getByRole('combobox', { name: '共同編集者を追加' }).fill(me.handle);
   await writer.getByRole('option', { name: `@${me.handle}` }).click();
@@ -163,6 +162,10 @@ test('共同編集者を選ぶと、本人に通知が届き、交代で書け�
   await invited.getByRole('link').click();
   await expect(reader).toHaveURL(path);
   await read;
+  await reader.getByText('下書きを読む', { exact: true }).click();
+  await expect(reader.locator('.note-body')).toContainText('持ち主の文');
+  await reader.getByRole('link', { name: '編集に参加' }).click();
+  await expect(reader.getByRole('button', { name: '編集を引き継ぐ' })).toBeVisible();
   await reader.goto('/notifications');
   await expect(invited).toBeVisible();
   await expect(invited).not.toContainText('未読');
@@ -180,7 +183,6 @@ test('共同編集者を選ぶと、本人に通知が届き、交代で書け�
   await expect(saved(reader)).toBeVisible();
   await expect(body(reader)).toHaveText('持ち主の文、共同編集者の文');
 
-  await writer.goto(`${path}/edit`);
   await expect(writer.getByText(`${me.displayName}さんが編集しています`)).toBeVisible();
   await takeOver(writer);
   await writer.keyboard.press('ControlOrMeta+End');
@@ -399,6 +401,14 @@ test('指定した人だけに公開したノートは、選んだ人だけが�
   await other.goto(path);
   await expect(other).toHaveTitle('ページが見つかりません | knowledge');
   await otherContext.close();
+
+  await writer.goto(`${path}/edit`);
+  await writer.getByRole('textbox', { name: '本文' }).fill('未公開の追記');
+  await expect(saved(writer)).toBeVisible();
+  await reader.reload();
+  await expect(reader.getByRole('article')).toContainText('相談したい本文です。');
+  await expect(reader.getByText('下書きを読む')).toHaveCount(0);
+  await expect(reader.getByText('未公開の追記')).toHaveCount(0);
 
   await writer.goto(path);
   await writer.getByRole('button', { name: `${name}さんを外す` }).click();

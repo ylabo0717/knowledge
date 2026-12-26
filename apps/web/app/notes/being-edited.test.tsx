@@ -185,9 +185,39 @@ it('待っている間、書かれた内容を映し、編集が終わったら�
   await write('。太郎も書く');
   await pass(1500);
   expect(server.markdown).toBe('花子の文の続き。太郎も書く');
-  // 書けるようになったら、読み直しを続けない
-  notes.getDraft.mockClear();
-  await pass(LOOK_INTERVAL_MS * 3);
+});
+
+it('画面を開いたまま交代したら、確認に一度失敗しても次の確認で知らせる', async () => {
+  await open();
+  notes.getDraft.mockRejectedValueOnce(new TypeError('offline'));
+  hanakoWrites('花子の文');
+  await pass(LOOK_INTERVAL_MS);
+  expect(doc()).toBe('本文');
+  await pass(LOOK_INTERVAL_MS);
+  expect(shows('花子さんが編集しています')).toBe(true);
+  expect(title()?.readOnly).toBe(true);
+  expect(doc()).toBe('花子の文');
+});
+
+it('交代の確認と入力が重なっても、手元の文字と相手の保存を両方残す', async () => {
+  await open();
+  await pass(LOOK_INTERVAL_MS - 1);
+  await write('。太郎の続き');
+  hanakoWrites('花子の文');
+  await pass(1);
+  expect(button('手元の原稿をコピー')).toBeDefined();
+  await pass(LOOK_INTERVAL_MS);
+  expect(doc()).toBe('本文。太郎の続き');
+  expect(server.markdown).toBe('花子の文');
+  await press('編集を引き継ぐ');
+  await press('最新の内容を読み込む');
+  expect(doc()).toBe('花子の文');
+});
+
+it('共同編集者がいない間は定期的に読み直さない', async () => {
+  server = { ...server, coEditors: [] };
+  await open();
+  await pass(LOOK_INTERVAL_MS);
   expect(notes.getDraft).not.toHaveBeenCalled();
 });
 

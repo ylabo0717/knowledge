@@ -60,6 +60,7 @@ import { BookPager, BookStrip } from './book-nav';
 import { Comments } from './comments';
 import { Connections } from './connections';
 import { DraftLinks, draftLinksForPage } from './draft-links';
+import { DraftPreview } from './draft-preview';
 import { HeadingLinks } from './heading-links';
 import { HoldingBooks } from './holding-books';
 import { LikeButton, LikeScope } from './like-button';
@@ -153,6 +154,7 @@ export default function NotePage({
           'PeoplePicker',
           'Readers',
           'CoEditors',
+          'DraftPreview',
           'ReadingResume',
           'ReadingSettings',
           'SectionLink',
@@ -385,9 +387,12 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
             </FreshOnOpen>
           )}
           {draft?.hasUnpublishedChanges && (
-            <p className={`${notice} print:hidden`}>
-              {t('unpublishedChanges', closedOf(note.visibility))}
-            </p>
+            <>
+              <p className={`${notice} print:hidden`}>
+                {t('unpublishedChanges', closedOf(note.visibility))}
+              </p>
+              <DraftPreview id={draft.id} pageTitle={note.title} />
+            </>
           )}
           <UnavailableFiles files={unavailable} />
           {note.tags.length > 0 && (
@@ -575,9 +580,10 @@ async function NoteBacklinksJump({ backlinks }: { backlinks: Promise<Backlink[] 
   return <BacklinksJump initial={await backlinks} />;
 }
 
-/** まだ公開していないノートを、持ち主か共同編集者が開いたとき。下書きは書く画面で見る。manages は持ち主か */
+/** まだ公開していないノートを、持ち主か共同編集者が開いたとき。manages は持ち主か */
 function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean }) {
   const t = useTranslations('Note');
+  const preview = useTranslations('DraftPreview');
   const { displayTitle, t: note } = useNoteWords();
   return (
     <article className="surface">
@@ -586,7 +592,7 @@ function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean })
         <span className={badge}>{note('unpublished')}</span>
         <Link href={`/notes/${encodeURIComponent(draft.id)}/edit`} className={actionLink}>
           <PenIcon />
-          {t('edit')}
+          {manages ? t('edit') : preview('join')}
         </Link>
         <Link href={`/notes/${encodeURIComponent(draft.id)}/revisions`} className={actionLink}>
           <HistoryIcon />
@@ -601,6 +607,7 @@ function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean })
           people={draft}
         />
       )}
+      <DraftPreview id={draft.id} pageTitle={draft.title} />
       <p className={alert}>{t('unpublished', closedOf(draft.visibility))}</p>
       <NotificationReader id={draft.id} />
     </article>
