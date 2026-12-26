@@ -22,14 +22,7 @@ export class PostgresFeedRepository implements FeedRepository {
         .onConflictDoUpdate({
           target: feedItems.revisionId,
           // 番号も、足すときと同じく新しく振ったものにする
-          set: {
-            seq: sql`excluded.seq`,
-            kind: item.kind,
-            authorType: item.authorType,
-            firstPost: item.firstPost,
-            shared: item.shared,
-            at: item.at,
-          },
+          set: { ...item, seq: sql`excluded.seq` },
           setWhere: lt(feedItems.at, item.at),
         });
     });

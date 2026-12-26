@@ -223,6 +223,12 @@ function setup() {
     return id;
   };
 
+  /** 番号 version の下書きの本文を書き換えて公開する */
+  const republish = async (id: string, auth: string, version: number, markdown: string) => {
+    expect((await patch(id, auth, `${version}`, { markdown })).status).toBe(200);
+    await publish(id, auth, `${version + 1}`);
+  };
+
   /** 公開範囲を変える。publishedRevision は、いま公開中の版の番号 */
   const setVisibility = async (
     id: string,
@@ -250,6 +256,7 @@ function setup() {
     patch,
     publish,
     createPublished,
+    republish,
     setVisibility,
     feedFor,
     deliver,
@@ -427,8 +434,7 @@ describe('GET /feed', () => {
     const id = await s.createPublished(alice, { markdown: body, visibility: 'private' });
     s.setNow(1);
     // 少しだけ直した版は、それだけでは流れない
-    expect((await s.patch(id, alice, '0', { markdown: `${body}い` })).status).toBe(200);
-    await s.publish(id, alice, '1');
+    await s.republish(id, alice, 0, `${body}い`);
     await s.deliver();
     const seenBy = async (auth: string) =>
       (await s.feedFor(auth)).items.map(({ kind, revision, at }) => ({ kind, revision, at }));
@@ -452,8 +458,7 @@ describe('GET /feed', () => {
     const day = 24 * 60;
     s.setNow(2 * day);
     const longer = `${body}\n${'い'.repeat(300)}`;
-    expect((await s.patch(id, alice, '0', { markdown: longer })).status).toBe(200);
-    await s.publish(id, alice, '1');
+    await s.republish(id, alice, 0, longer);
     await s.deliver();
     // 自分には、非公開の間の更新として出ている
     expect((await s.feedFor(alice)).items[0]).toMatchObject({ kind: 'update', revision: 2 });
@@ -477,8 +482,7 @@ describe('GET /feed', () => {
 
     s.setNow(4 * day + 1);
     const longest = `${longer}\n${'う'.repeat(500)}`;
-    expect((await s.patch(id, alice, '1', { markdown: longest })).status).toBe(200);
-    await s.publish(id, alice, '2');
+    await s.republish(id, alice, 1, longest);
     await s.deliver();
     expect(await seen()).toEqual(items);
   });
@@ -490,10 +494,6 @@ describe('GET /feed', () => {
     const day = 24 * 60;
     const body = 'あ'.repeat(100);
     const long = `${body}\n${'い'.repeat(300)}`;
-    const republish = async (id: string, version: number, markdown: string) => {
-      expect((await s.patch(id, alice, `${version}`, { markdown })).status).toBe(200);
-      await s.publish(id, alice, `${version + 1}`);
-    };
     const revisionsOf = async (auth: string, id: string) =>
       (await s.feedFor(auth)).items.filter((i) => i.note.id === id).map((i) => i.revision);
 
@@ -502,10 +502,10 @@ describe('GET /feed', () => {
     const changed = await s.createPublished(alice, { markdown: body });
     await s.setVisibility(same, alice, 'private', 1);
     await s.setVisibility(changed, alice, 'private', 1);
-    await republish(same, 0, body);
+    await s.republish(same, alice, 0, body);
     s.setNow(2 * day);
-    await republish(same, 1, long);
-    await republish(changed, 0, long);
+    await s.republish(same, alice, 1, long);
+    await s.republish(changed, alice, 0, long);
     await s.deliver();
     expect(await revisionsOf(alice, same)).toEqual([3, 1]);
     expect(await revisionsOf(alice, changed)).toEqual([2, 1]);

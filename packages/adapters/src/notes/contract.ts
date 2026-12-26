@@ -1223,25 +1223,30 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await lockedRow(f, c.id)).toMatchObject({ sharedRevision: { number: 5 } });
       });
 
+      /** 公開ノートにする変更。over で書き換える */
+      const makePublic = (over: Partial<NoteAccessChange>): NoteAccessDecision => ({
+        kind: 'write',
+        change: {
+          visibility: 'public',
+          readerIds: [],
+          coEditorIds: [],
+          at: later,
+          trash: null,
+          share: null,
+          events: [],
+          ...over,
+        },
+      });
+
       it('公開範囲の変更で share を渡すと、公開中の版をほかの人に見せた版にする。null なら見せた版を変えない', async () => {
         const f = await create();
         const c = await published(f, { visibility: 'private', title: '1 の題', body: '版 1' });
         await publishNext(f, c.id, 2, '版 2', null);
-        const change = (share: NoteAccessChange['share']): NoteAccessDecision => ({
-          kind: 'write',
-          change: {
-            visibility: 'public',
-            readerIds: [],
-            coEditorIds: [],
-            at: later,
-            trash: null,
-            share,
-            events: [],
-          },
-        });
-        await f.repository.changeAccess(c.id, () => change(null));
+        await f.repository.changeAccess(c.id, () => makePublic({}));
         expect(await f.repository.listRevisions(c.id, 'shared')).toEqual([]);
-        await f.repository.changeAccess(c.id, () => change({ added: 2, removed: 0 }));
+        await f.repository.changeAccess(c.id, () =>
+          makePublic({ share: { added: 2, removed: 0 } }),
+        );
         expect(await f.repository.listRevisions(c.id, 'shared')).toMatchObject([
           { number: 2, charsAdded: 2, charsRemoved: 0 },
         ]);
@@ -1254,21 +1259,8 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       it('公開範囲の変更で lastFeedAt を渡すと、最後にフィードに流れた時刻にする。省けば変えない', async () => {
         const f = await create();
         const c = await published(f, { visibility: 'private', title: '1 の題', body: '版 1' });
-        const change = (over: Pick<NoteAccessChange, 'lastFeedAt'>): NoteAccessDecision => ({
-          kind: 'write',
-          change: {
-            visibility: 'public',
-            readerIds: [],
-            coEditorIds: [],
-            at: later,
-            trash: null,
-            share: null,
-            events: [],
-            ...over,
-          },
-        });
-        await f.repository.changeAccess(c.id, () => change({ lastFeedAt: later }));
-        await f.repository.changeAccess(c.id, () => change({}));
+        await f.repository.changeAccess(c.id, () => makePublic({ lastFeedAt: later }));
+        await f.repository.changeAccess(c.id, () => makePublic({}));
         expect(await lockedRow(f, c.id)).toMatchObject({ lastFeedAt: later });
       });
     });

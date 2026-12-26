@@ -74,22 +74,22 @@ export async function findFollowNews(
     viewer.userId,
   );
   const notes = new Map(summaries.map((n) => [n.id, n]));
+  // 版の番号で見せるかが決まるのは、指定した人だけのノートだけ
+  const revisions = await deps.notes.findRevisionNumbers(
+    items.filter((i) => notes.get(i.noteId)?.visibility === 'restricted').map((i) => i.revisionId),
+  );
 
-  const candidates = items.flatMap((item) => {
+  const matched = items.flatMap((item) => {
     const note = notes.get(item.noteId);
     if (note === undefined || note.owner.id === viewer.userId) return [];
     if (isMuted(note, viewer, muted)) return [];
+    if (!isFeedItemShownTo(note, item, revisions.get(item.revisionId), viewer.userId)) return [];
     const since = (followedAt: Date | undefined) =>
       followedAt !== undefined && followedAt <= item.at;
     const byTags = note.tags.map(tagOf).filter((tag) => since(tags.get(tag.key)));
     const byAuthor = since(authors.get(note.owner.id));
     return byTags.length > 0 || byAuthor ? [{ item, note, byTags, byAuthor }] : [];
   });
-  if (candidates.length === 0) return null;
-  const numbers = await deps.notes.findRevisionNumbers(candidates.map((c) => c.item.revisionId));
-  const matched = candidates.filter(({ item, note }) =>
-    isFeedItemShownTo(note, item, numbers.get(item.revisionId), viewer.userId),
-  );
   const newest = matched[0];
   if (newest === undefined) return null;
 

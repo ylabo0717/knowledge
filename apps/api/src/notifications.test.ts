@@ -144,21 +144,17 @@ function setup() {
     return (await res.json()) as Record<string, unknown>;
   };
 
-  /** auth の人が、ノートの、作ったままの下書きの本文を書き直す */
+  /** auth の人が、まだ公開していないノートの本文を書き直す */
   const revise = async (auth: string, id: string, markdown: string) => {
     const res = await app.request(`/api/v1/notes/${id}`, {
       method: 'PATCH',
-      headers: {
-        authorization: auth,
-        'if-match': '0',
-        'content-type': 'application/json',
-      },
+      headers: { authorization: auth, 'if-match': '0', 'content-type': 'application/json' },
       body: JSON.stringify({ markdown }),
     });
     expect(res.status).toBe(200);
   };
 
-  /** auth の人が、ノートのいまの下書き（version は番号）を公開する */
+  /** auth の人が、ノートのいまの下書き（version は番号）を初めて公開する */
   const publishDraft = async (auth: string, id: string, version = 0) => {
     const res = await app.request(`/api/v1/notes/${id}/publish`, {
       method: 'POST',
@@ -223,11 +219,8 @@ function setup() {
   /** ノートの公開をフィードに流す。流すたびに時計を 1 分進める */
   const flow = async (noteId: string) => {
     now = new Date(now.getTime() + 60_000);
-    const published = notes.events.flatMap((e) =>
-      e.type === 'note.published' && e.noteId === noteId ? [e.revisionId] : [],
-    );
     await feed.add({
-      revisionId: published.at(-1) ?? '',
+      revisionId: crypto.randomUUID(),
       noteId,
       kind: 'new',
       authorType: 'human',
@@ -739,8 +732,6 @@ describe('フォロー中の新着', () => {
     await s.flow(bobs);
     await s.flow(await s.publish(carol.auth, 'carol のノート'));
     // 同じノートがまた流れても、ノートの数は変わらない
-    await s.revise(bob.auth, bobs, '書き直した本文');
-    await s.publishDraft(bob.auth, bobs, 1);
     await s.flow(bobs);
 
     expect((await s.list(alice.auth)).followed).toEqual({
