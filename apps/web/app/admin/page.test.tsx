@@ -67,9 +67,9 @@ it('検索は絞り込みを、絞り込みは検索の言葉を保ち、どち�
   ]);
 });
 
-it('動いているバージョンと、新しいバージョンを確かめる先を出す', async () => {
+it('動いているバージョンと、新しいバージョンを確かめる先を、ユーザーの欄の外に出す', async () => {
   const html = await open({});
-  expect(html).toContain('いまのバージョンは 1.2.0 です。');
+  expect(html.slice(html.lastIndexOf('</section>'))).toContain('いまのバージョンは 1.2.0 です。');
   expect(html).toContain('href="https://github.com/ylabo0717/knowledge/releases"');
 });
 
