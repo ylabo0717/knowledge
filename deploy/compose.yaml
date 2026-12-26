@@ -278,7 +278,7 @@ services:
       - ./certs:/certs:ro
 
   # 計測を集めて前段の /metrics から渡す（deploy/README.md の「監視する」）。.env の COMPOSE_PROFILES=monitoring で動く
-  # サーバーのディスク全体を読めるので、DB にもストレージにも外にもつながらせず、計測を送る api・worker と読み出す caddy とだけつなぐ
+  # サーバーのだれでも読めるファイルを読めるので、DB にもストレージにも外にもつながらせない。つなぐコンテナは、計測を送る api・worker と読み出す caddy だけ
   otel-collector:
     logging: *logging
     profiles: [monitoring]
