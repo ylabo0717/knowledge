@@ -52,7 +52,7 @@ export default function Home({ searchParams }: { searchParams: SearchParams }) {
         </Suspense>
       </div>
       {/* この端末に保存した検索。保存がなければ何も出さない */}
-      <ClientMessages names={['SavedSearches', 'SearchConditions']}>
+      <ClientMessages names={['SavedSearches', 'SearchConditions', 'CopyLink']}>
         <SavedSearchLinks />
       </ClientMessages>
       <SkeletonWhenSlow kind="list" content={HomeLists({ searchParams })} />

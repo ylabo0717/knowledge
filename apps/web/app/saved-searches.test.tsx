@@ -129,6 +129,11 @@ it('名前を保存する間に、一緒に消える欄のボタンへ移って�
 it('条件を保存してから離れて「戻る」で来ても、ボタンへフォーカスを移さない', async () => {
   await act(async () => button('保存した検索を削除')?.click());
   await act(async () => button('この条件を保存')?.click());
+  const link = document.querySelector<HTMLInputElement>('input[aria-label="検索条件のリンク"]');
+  expect(link?.value).toBe(`${window.location.origin}/search?q=%E9%9A%9C%E5%AE%B3&match=hybrid`);
+  expect(document.body.textContent).toContain(
+    'この端末にだけ保存しました。ログアウトすると削除されます。',
+  );
   expect(field()).toBeNull();
   expect(document.activeElement?.textContent).toBe('名前を変更');
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();

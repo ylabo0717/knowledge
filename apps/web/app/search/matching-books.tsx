@@ -6,7 +6,7 @@ import { useNoteWords } from '../../lib/use-note-words';
 import { actionLink, badge, card, cardLink, noteMeta } from '../styles';
 
 /**
- * 検索の結果の上に出す、同じ言葉に一致した本。ノートの結果を画面の下へ押しやらないよう、本の一覧のカード（BookItem）でなく、
+ * 検索結果の最初のページに出す、同じ言葉に一致した本。本の一覧のカード（BookItem）と違い、
  * 1 枚のカードに詰めて並べる。allPath は、並べ切れなかったときの、一致する本をすべて並べるパス
  */
 export function MatchingBooks({

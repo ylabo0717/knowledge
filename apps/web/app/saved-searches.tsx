@@ -31,6 +31,7 @@ import {
   saveSearch,
 } from '../lib/saved-searches';
 import { writtenIn } from '../lib/written-in';
+import { CopyLink } from './copy-link';
 import { actions, hint, textLink } from './styles';
 
 /**
@@ -147,9 +148,9 @@ export function SaveSearch({ query }: { query: SearchQuery }) {
   };
   const conditions = savedConditionsOf(query);
   if (conditions === null || loaded.kind === 'none') return null;
-  // 読む前も同じ高さを空けておき、読んだあとに結果を押し下げない
   const row = 'mt-3 mb-4 grid min-h-8 gap-2 text-meta';
   if (loaded.kind === 'reading') return <div className={row} />;
+  const link = <CopyLink label={t('link')} url={window.location.origin + searchPath(conditions)} />;
   if (loaded.kind === 'unavailable') {
     return (
       <section aria-label={t('section')} className={row}>
@@ -162,6 +163,7 @@ export function SaveSearch({ query }: { query: SearchQuery }) {
             ),
           })}
         </p>
+        {link}
       </section>
     );
   }
@@ -247,6 +249,7 @@ export function SaveSearch({ query }: { query: SearchQuery }) {
       {current === undefined && others.length > 0 && (
         <ReplaceForm searches={others} onReplace={replace} />
       )}
+      {link}
       <details className={hint}>
         <summary className="w-fit cursor-pointer">{t('about')}</summary>
         <p className="mt-2 mb-0">{t('aboutText')}</p>

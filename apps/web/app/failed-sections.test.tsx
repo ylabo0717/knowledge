@@ -85,7 +85,7 @@ const book = {
 const healthy = {
   manual: { list: async () => ({ pages: [] as ManualEntry[] }) },
   books: {
-    list: async () => ({ books: [book], nextCursor: null }),
+    list: async ({ q }: { q?: string }) => ({ books: q ? [] : [book], nextCursor: null }),
     get: async () => ({ ...book, notes: [note], headings: [], noteIds: null, outline: null }),
   },
   search: async () => ({
@@ -357,7 +357,7 @@ it('タグで絞った検索から、言葉・タグ・連続一致を残して�
   expect(await link({})).toBe(`${path}&match=literal`);
 });
 
-it('検索の結果の上に、題か紹介文が一致した本を出し、並べ切れなければ同じ言葉の本の一覧へつなぐ。一致する本がなければ欄を出さない。本だけが取れなくても結果は出す。本に当てはまらない条件と続きのページでは出さない', async () => {
+it('検索結果の最初のページに、題か紹介文が一致した本を出し、並べ切れなければ同じ言葉の本の一覧へつなぐ。一致する本がなければ欄を出さない。本だけが取れなくても結果は出す。本に当てはまらない条件と続きのページでは出さない', async () => {
   const none = '一致するノートはありません。';
   const pageOf = (query: Record<string, string>) =>
     render(<SearchPage searchParams={params({ q: '運用', match: 'literal', ...query })} />);
@@ -369,7 +369,8 @@ it('検索の結果の上に、題か紹介文が一致した本を出し、並�
   expect(section?.querySelector('a[href="/books/b-1"]')?.textContent).toBe('運用の本');
   const all = `/books?${new URLSearchParams({ q: '運用', match: 'literal' })}`;
   expect(section?.querySelector(`a[href="${all}"]`)).not.toBeNull();
-  expect(page.body.textContent).toContain(none);
+  expect(page.querySelector('[role="status"] a[href="#search-books"]')?.textContent).toBe('本');
+  expect(page.body.textContent).not.toContain(none);
 
   list.mockResolvedValueOnce({ books: [book], nextCursor: null });
   const whole = await pageOf({});
@@ -394,12 +395,42 @@ it('検索の結果の上に、題か紹介文が一致した本を出し、並�
   expect(without.body.textContent).toContain(none);
 });
 
+it('下書きだけが一致したときは下書きへ案内し、ノートがないとは言わない', async () => {
+  const drafts = async () => ({ drafts: [ownNote], nextCursor: null, highlights: [] });
+  state.api = { ...healthy, me: { ...healthy.me, drafts } } as unknown as typeof healthy;
+  const page = await render(<SearchPage searchParams={params({ q: '手順書' })} />);
+  expect(page.querySelector('[role="status"] a[href="#search-drafts"]')?.textContent).toBe(
+    '自分の下書き',
+  );
+  expect(page.body.textContent).not.toContain('一致するノートはありません。');
+});
+
+it('意味検索の再試行を勧めるのは一時障害のときだけ', async () => {
+  for (const semanticReason of ['temporary', 'notConfigured', 'notBuilt', 'continued', undefined]) {
+    const search = async () => ({
+      ...(await healthy.search()),
+      semanticSearch: 'unavailable',
+      semanticReason,
+    });
+    state.api = { ...healthy, search };
+    const page = await render(<SearchPage searchParams={params({ q: '復旧', match: 'hybrid' })} />);
+    expect(page.body.textContent).toContain('全文検索の結果のみ');
+    expect(page.body.textContent?.includes('しばらくしてから')).toBe(
+      semanticReason === 'temporary',
+    );
+    expect(page.body.textContent?.includes('意味検索は未設定')).toBe(
+      semanticReason === 'notConfigured',
+    );
+  }
+});
+
 it('検索の結果が 0 件なら、応答が識別子の語を含むと答えたときだけ、番号の途中にも一致させる検索へのリンクを出す', async () => {
   const link = async (hasIdentifierTerms: boolean) => {
     const search = async () => ({ ...(await healthy.search()), hasIdentifierTerms });
     state.api = { ...healthy, search };
     const searchParams = params({ q: 'ERR_4', match: 'hybrid' });
     const page = await render(<SearchPage searchParams={searchParams} />);
+    expect(page.querySelector('details:not([open]) a[href="/me/notes"]')).not.toBeNull();
     const href = `/search?${new URLSearchParams({ q: 'ERR_4', match: 'partial' })}`;
     return page.querySelector(`a[href="${href}"]`)?.textContent;
   };
@@ -407,7 +438,7 @@ it('検索の結果が 0 件なら、応答が識別子の語を含むと答え�
   expect(await link(false)).toBeUndefined();
 });
 
-it('検索の結果の上に、一致した「使い方」のページを 3 件まで出す。一致しないか、取れないか、ノートだけにある条件か、続きのページでは出さない', async () => {
+it('検索結果の最初のページに、一致した「使い方」のページを 3 件まで出す。一致しないか、取れないか、ノートだけにある条件か、続きのページでは出さない', async () => {
   const none = '一致するノートはありません。';
   const pageOf = (query: Record<string, string>) =>
     render(<SearchPage searchParams={params({ q: '公開', match: 'all', ...query })} />);
@@ -424,7 +455,10 @@ it('検索の結果の上に、一致した「使い方」のページを 3 件�
     '/help/b',
     '/help/c',
   ]);
-  expect(page.body.textContent).toContain(none);
+  expect(page.querySelector('[role="status"] a[href="#search-manual"]')?.textContent).toBe(
+    '使い方',
+  );
+  expect(page.body.textContent).not.toContain(none);
 
   list.mockResolvedValueOnce({ pages: [] });
   expect((await pageOf({})).querySelector('#search-manual')).toBeNull();

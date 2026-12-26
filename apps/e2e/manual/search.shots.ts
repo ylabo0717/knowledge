@@ -12,6 +12,7 @@ shots('search', async ({ page, main, t, sample, shoot }) => {
     await page.reload();
     await expect(result).toBeVisible({ timeout: 1_000 });
   }).toPass();
+  await main.getByText(t.Search.editSearch, { exact: false }).click();
   // あとから出るボタンが、下を押し下げてから測る
   await main.getByRole('button', { name: t.SavedSearches.save }).waitFor();
   await shoot('results', page.locator('body'), [
