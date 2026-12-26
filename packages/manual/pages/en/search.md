@@ -12,6 +12,8 @@ Select **Search** at the top of the page. You can also press Ctrl+K (⌘K on a M
 2. To see every note that contains the words, select the option to search all notes.
 3. If the note you want is already listed, select it to open it.
 
+You can also press Enter without choosing a suggestion. If the words match a tag, display name, or username exactly, select the link above the results to see notes with that tag or by that person.
+
 ## Narrow down the results
 
 If there are too many results, or you can't find the note, change the conditions.

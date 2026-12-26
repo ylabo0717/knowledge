@@ -1311,8 +1311,8 @@ describe('listAuthors', () => {
     await listAuthors(deps, human, { q: '＠Ｓａｔｏ', limit: 5 });
     await listAuthors(deps, human, { q: '佐藤 Miki', limit: 10 });
     expect(authorQueries).toEqual([
-      { text: 'sato', readableBy: 'u-owner', limit: 5 },
-      { text: '佐藤 miki', readableBy: 'u-owner', limit: 10 },
+      { text: 'sato', readableBy: 'u-owner', limit: 5, exact: false },
+      { text: '佐藤 miki', readableBy: 'u-owner', limit: 10, exact: false },
     ]);
   });
 

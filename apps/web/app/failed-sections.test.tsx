@@ -83,6 +83,11 @@ const book = {
   updatedAt: note.createdAt,
 };
 const healthy = {
+  authors: {
+    list: async ({ q, match }: { q: string; match: string }) => ({
+      authors: match === 'exact' && q === '＠ＴＡＲＯ' ? [{ ...me, count: 1 }] : [],
+    }),
+  },
   manual: { list: async () => ({ pages: [] as ManualEntry[] }) },
   books: {
     list: async () => ({ books: [book], nextCursor: null }),
@@ -355,6 +360,55 @@ it('タグで絞った検索から、言葉・タグ・連続一致を残して�
   for (const over of unsupported) expect(await link(over)).toBeUndefined();
   fail('search');
   expect(await link({})).toBe(`${path}&match=literal`);
+});
+
+it('ノートが0件でも名前が一致する一覧に進める。片方が読めなくても、もう片方は残す', async () => {
+  const pageOf = (q: string, query: Record<string, string> = {}) =>
+    render(<SearchPage searchParams={params({ q, match: 'hybrid', ...query })} />);
+  fail('authors.list');
+  const tag = await pageOf('＃設計');
+  expect(tag.querySelector(`a[href="/tags/${encodeURIComponent('設計')}"]`)?.textContent).toBe(
+    '#設計',
+  );
+  expect(tag.body.textContent).toContain('一致するノートはありません。');
+  expect(tag.querySelector('#search-results')?.textContent).toContain('ノート 0 件');
+  fail('tags.list');
+  const author = 'a[href="/users/taro"]';
+  expect((await pageOf('＠ＴＡＲＯ')).querySelector(author)?.textContent).toContain('@taro');
+  expect((await pageOf('太郎', { cursor: 'next' })).querySelector(author)).toBeNull();
+  state.api = {
+    ...healthy,
+    authors: {
+      list: async () => ({
+        authors: [
+          { ...me, count: 1 },
+          { ...me, id: '2', handle: 'taro2', count: 2 },
+        ],
+      }),
+    },
+  };
+  const same = await pageOf('太郎');
+  expect(same.querySelector(author)?.textContent).toContain('太郎 @taro');
+  expect(same.querySelector('a[href="/users/taro2"]')?.textContent).toContain('太郎 @taro2');
+});
+
+it('検索結果を先頭ページで読み切ったときだけ総数を示す', async () => {
+  const results = Array.from({ length: 7 }, (_, i) => ({
+    ...note,
+    id: String(i),
+    excerpt: '当番',
+    matchedIn: 'body',
+  }));
+  const heading = async (nextCursor: string | null) => {
+    state.api = {
+      ...healthy,
+      search: async () => ({ ...(await healthy.search()), results, nextCursor }),
+    } as unknown as typeof healthy;
+    const page = await render(<SearchPage searchParams={params({ q: '当番' })} />);
+    return page.querySelector('#search-results')?.textContent;
+  };
+  expect(await heading(null)).toContain('ノート 7 件');
+  expect(await heading('next')).not.toContain('ノート 7 件');
 });
 
 it('検索の結果の上に、題か紹介文が一致した本を出し、並べ切れなければ同じ言葉の本の一覧へつなぐ。一致する本がなければ欄を出さない。本だけが取れなくても結果は出す。本に当てはまらない条件と続きのページでは出さない', async () => {

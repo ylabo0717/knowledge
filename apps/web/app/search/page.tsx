@@ -1,4 +1,4 @@
-import { DEFAULT_SEARCH_SCOPE } from '@knowledge/contract';
+import { DEFAULT_SEARCH_SCOPE, tagKey } from '@knowledge/contract';
 import { ORPCError } from '@orpc/client';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -20,6 +20,7 @@ import {
   searchPageStart,
   searchPath,
   searchQueryOf,
+  tagOfParam,
   tagPath,
   userPath,
 } from '../../lib/note-display';
@@ -350,7 +351,7 @@ async function SearchResults({
   const api = await serverApi();
   const path = searchPath({ ...query, cursor });
   // 取れなければ（壊れた cursor の 400 も）結果の場所に再試行を出し、言葉と絞り込みの欄はそのまま使える
-  const [data, myDrafts, books, manual] = await Promise.all([
+  const [data, myDrafts, books, manual, names] = await Promise.all([
     forPage(
       path,
       sectionData(
@@ -370,6 +371,7 @@ async function SearchResults({
     cursor === undefined ? matchingDrafts(api, path, query) : null,
     cursor === undefined ? matchingBooks(api, path, query) : null,
     cursor === undefined ? matchingManual(api, path, query) : null,
+    cursor === undefined ? matchingNames(api, path, query) : null,
   ]);
   // 題と抜粋で印を付ける語ごとの正規表現。照合と同じ決まりで API が作る
   const highlights = data?.highlights ?? [];
@@ -389,6 +391,10 @@ async function SearchResults({
   );
   const page = listPage(cursor, data && { items: data.results, nextCursor: data.nextCursor });
   const fullTextOnly = fullTextOnlyNotice(query, tSearch);
+  const total =
+    cursor === undefined && data?.nextCursor === null
+      ? t('noteTotal', { count: data.results.length })
+      : '';
   const drafts = myDrafts && draftsBesideResults(myDrafts, data?.results ?? []);
   // 自分のノートでは下書きのタグでも絞れる。言葉の照合は検索結果に並べる下書きとそろえる
   const search = besideNotesByAnyone({ ...query, tag: undefined });
@@ -397,8 +403,27 @@ async function SearchResults({
     <section aria-labelledby="search-results">
       <h2 id="search-results" className="wrap-anywhere">
         {scope === 'bookmarks' ? t('resultsInBookmarks', { q }) : t('results', { q })}
+        {total}
       </h2>
-      <ResultStatus query={query} cursor={cursor} kind={page.kind} />
+      <ResultStatus query={query} cursor={cursor} kind={page.kind} total={total} />
+      {names && (
+        <ul className="mb-4 flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
+          {names.tag && (
+            <li className="wrap-anywhere">
+              <Link href={tagPath(names.tag)} className={textLink}>
+                #{names.tag}
+              </Link>
+            </li>
+          )}
+          {names.authors.map(({ id, displayName, handle }) => (
+            <li key={id} className="wrap-anywhere">
+              <Link href={userPath(handle)} className={textLink}>
+                {displayName} @{handle}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
       <SearchConditions
         query={query}
         paraphrases={paraphraseOptions(query, paraphrases, tSearch)}
@@ -527,6 +552,19 @@ async function matchingDrafts(api: ApiClient, path: string, query: SearchQuery) 
   );
 }
 
+async function matchingNames(api: ApiClient, path: string, query: SearchQuery) {
+  if (besideNotesByAnyone(query) === null) return null;
+  const { q } = query;
+  const [tags, people] = await Promise.all([
+    forPage(path, sectionData(api.tags.list({}))),
+    forPage(path, sectionData(api.authors.list({ q, match: 'exact' }))),
+  ]);
+  const key = tagKey(tagOfParam(q));
+  const tag = tags?.tags.find(({ name }) => tagKey(name) === key)?.name;
+  const authors = people?.authors ?? [];
+  return tag || authors.length > 0 ? { tag, authors } : null;
+}
+
 /** 検索の結果の上に出す、一致した本の数。残りは本の一覧（/books）で読む */
 const BOOKS_SHOWN = 3;
 
@@ -642,7 +680,9 @@ function ResultStatus({
   query,
   cursor,
   kind,
+  total = '',
 }: {
+  total?: string;
   query: SearchQuery;
   cursor: string | undefined;
   kind: ListPage<unknown>['kind'];
@@ -652,6 +692,7 @@ function ResultStatus({
   return (
     <p role="status" className="sr-only">
       {searchStatus(query, kind, tSearch)}
+      {total}
     </p>
   );
 }
