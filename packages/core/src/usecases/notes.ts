@@ -1004,7 +1004,7 @@ export async function changeVisibility(
     const share = shown && shareOf(current, shown.body);
     // 見せる版を、前に見せた版と比べて、公開と同じ文字数の決まりでフィードに流す。
     // 前に流した時刻は、ほかの人に見せていない版のものかもしれないので、間隔は問わない。
-    // 流さないときは時刻を消さない。消すと、公開範囲の行き来で、あとの更新の間隔を何度でも外せる
+    // 間隔を問わないのは、ここで流すときだけ。流さなければ前の時刻を残し、あとの更新はそこから数える
     const kind =
       shown &&
       feedKindOf({
