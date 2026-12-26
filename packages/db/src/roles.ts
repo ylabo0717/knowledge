@@ -7,6 +7,12 @@ export interface DbLogin {
   password: string;
 }
 
+/** 接続先の URL に書いた利用者。URL の中で %40 の形にした記号を元に戻す */
+export function loginOf(databaseUrl: string): DbLogin {
+  const { username, password } = new URL(databaseUrl);
+  return { user: decodeURIComponent(username), password: decodeURIComponent(password) };
+}
+
 /**
  * API とジョブ処理がつなぐ利用者を用意し、それぞれに要る権限だけを渡す。マイグレーションの利用者（スーパーユーザー）で、
  * マイグレーションを当てたあとに毎回呼ぶ。何度呼んでも同じ形になるので、足した表への権限も、変えたパスワードも、

@@ -208,7 +208,7 @@ echo | openssl s_client -connect <SITE_ADDRESS>:443 -servername <SITE_ADDRESS> 2
 | `SETTINGS_SECRET`                       | 管理画面で決めた SMTP のパスワードと SSO のクライアントシークレットを、起動し直したあとに入力し直す。それまでは、メールの送信と SSO のログインが止まる。先に管理者でログインしておく。ログインできなくなったら、上の「メールを使わずにログインする」で入る |
 | `SMTP_URL`・`OIDC_CLIENT_SECRET`        | メールのサーバーと ID プロバイダーで発行し直した値を書く。管理画面で決めているなら、管理画面で入力し直す（`.env` は変えない）                                                                                                                              |
 
-`POSTGRES_PASSWORD` は、次のコマンドで新しい値を 2 回入力して変える。SQL に値を書くとログや統計に残ることがあるので、`alter user` は使わない。API とジョブ処理は別の利用者でつなぐので、変えても止まらない。
+`POSTGRES_PASSWORD` は、次のコマンドで新しい値を 2 回入力して変える。SQL に値を書くとログや統計に残ることがあるので、`alter user` は使わない。
 
 ```bash
 docker compose exec postgres psql -U knowledge -c '\password'

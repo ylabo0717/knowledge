@@ -1,6 +1,6 @@
 import { databaseUrlFromEnv } from '@knowledge/adapters';
 import { createDb, migrateToLatest } from '@knowledge/db';
-import { type DbLogin, setUpRoles } from '@knowledge/db/roles';
+import { loginOf, setUpRoles } from '@knowledge/db/roles';
 import { getLogger, setupLogger } from '@knowledge/logger';
 import { logUncaught } from '@knowledge/logger/uncaught';
 
@@ -13,15 +13,9 @@ setupLogger();
 const logger = getLogger(['migrate']);
 logUncaught(logger);
 
-/** 接続先の URL に書いた利用者 */
-function loginFromEnv(name: string): DbLogin {
-  const { username, password } = new URL(databaseUrlFromEnv(process.env, name));
-  return { user: decodeURIComponent(username), password: decodeURIComponent(password) };
-}
-
 const logins = {
-  api: loginFromEnv('API_DATABASE_URL'),
-  worker: loginFromEnv('WORKER_DATABASE_URL'),
+  api: loginOf(databaseUrlFromEnv(process.env, 'API_DATABASE_URL')),
+  worker: loginOf(databaseUrlFromEnv(process.env, 'WORKER_DATABASE_URL')),
 };
 const { db, close } = createDb(databaseUrlFromEnv(process.env));
 try {

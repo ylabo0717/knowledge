@@ -1,6 +1,6 @@
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { setUpRoles } from './roles.js';
+import { loginOf, setUpRoles } from './roles.js';
 import {
   createTestDatabase,
   createTestLogins,
@@ -13,6 +13,13 @@ const baseUrl = process.env.TEST_DATABASE_URL;
 
 /** PostgreSQL の「権限がない」 */
 const DENIED = { code: '42501' };
+
+it('接続先の URL から、記号を含む名前とパスワードをそのまま読む', () => {
+  expect(loginOf('postgres://a%40b:p%3Aw%2F%25%20%27@db:5432/knowledge')).toEqual({
+    user: 'a@b',
+    password: "p:w/% '",
+  });
+});
 
 describe.skipIf(!baseUrl)('DB の利用者', () => {
   let testDb: TestDatabase;
