@@ -1249,6 +1249,27 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           sharedRevision: { number: 2, body: '版 2' },
         });
       });
+
+      it('公開範囲の変更で lastFeedAt を渡すと、最後にフィードに流れた時刻にする。省けば変えない', async () => {
+        const f = await create();
+        const c = await published(f, { visibility: 'private', title: '1 の題', body: '版 1' });
+        const change = (over: Pick<NoteAccessChange, 'lastFeedAt'>): NoteAccessDecision => ({
+          kind: 'write',
+          change: {
+            visibility: 'public',
+            readerIds: [],
+            coEditorIds: [],
+            at: later,
+            trash: null,
+            share: null,
+            events: [],
+            ...over,
+          },
+        });
+        await f.repository.changeAccess(c.id, () => change({ lastFeedAt: later }));
+        await f.repository.changeAccess(c.id, () => change({}));
+        expect(await lockedRow(f, c.id)).toMatchObject({ lastFeedAt: later });
+      });
     });
 
     describe('listOpenSessions と closeSession', () => {

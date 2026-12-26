@@ -16,7 +16,21 @@ export class PostgresFeedRepository implements FeedRepository {
   async add(item: NewFeedItem): Promise<void> {
     await this.db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('feed_items'), 0)`);
-      await tx.insert(feedItems).values(item).onConflictDoNothing({ target: feedItems.revisionId });
+      await tx
+        .insert(feedItems)
+        .values(item)
+        .onConflictDoUpdate({
+          target: feedItems.revisionId,
+          // 番号も、足すときと同じく新しく振ったものにする
+          set: {
+            seq: sql`excluded.seq`,
+            kind: item.kind,
+            authorType: item.authorType,
+            firstPost: item.firstPost,
+            at: item.at,
+          },
+          setWhere: lt(feedItems.at, item.at),
+        });
     });
   }
 

@@ -1001,9 +1001,8 @@ export async function changeVisibility(
       sharedRevision?.number !== publishedRevision.number
         ? shareOf(current, publishedRevision.body)
         : null;
-    // 見せる版を、前に見せた版と比べて、公開と同じ決まりでフィードに流す。公開したときに流した版なら、項目は増えない。
-    // 前に流した時刻は、ほかの人に見せていない版のものかもしれないので、間隔は問わない。項目が増えたかは分からないので、
-    // 流した時刻も進めない（進めると、増えなかったときに、次の大きな更新まで流れなくなる）
+    // 見せる版を、前に見せた版と比べて、公開と同じ文字数の決まりでフィードに流す。
+    // 前に流した時刻は、ほかの人に見せていない版のものかもしれないので、間隔は問わない
     const kind =
       share === null || publishedRevision === null
         ? null
@@ -1033,6 +1032,7 @@ export async function changeVisibility(
         at,
         trash: null,
         share,
+        ...(kind === null ? {} : { lastFeedAt: at }),
         events: [
           { type: 'note.visibility_changed', noteId: id, ...feed },
           ...firstShared(id, current, share),

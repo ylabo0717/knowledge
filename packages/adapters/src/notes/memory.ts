@@ -915,9 +915,10 @@ export class MemoryNoteRepository implements NoteRepository {
       return { decision, draft: await this.findDraft(id) };
 
     // 本文は変えないので、バージョン番号・更新日時・セッション・公開中の版はそのまま
-    const { visibility, readerIds, coEditorIds, at, trash, share } = decision.change;
+    const { visibility, readerIds, coEditorIds, at, trash, share, lastFeedAt } = decision.change;
     this.rows.set(id, {
       ...row,
+      lastFeedAt: lastFeedAt ?? row.lastFeedAt,
       visibility,
       readerIds: [...readerIds],
       coEditorIds: [...coEditorIds],
