@@ -75,11 +75,14 @@ describe.each(['docker-compose.yml', '.claude/skills/verify-knowledge/compose.ve
   '手元で動かす %s',
   (path) => {
     it('ポートは、その機械の中だけに開く', () => {
-      const ports = [...read(path).matchAll(/^ {4}ports:.*\n((?: {6}.*\n)+)/gm)].flatMap(
-        ([, lines = '']) => lines.trimEnd().split('\n'),
-      );
-      expect(ports).not.toEqual([]);
-      expect(ports.filter((line) => !line.startsWith('      - "127.0.0.1:'))).toEqual([]);
+      const compose = read(path);
+      const blocks = [...compose.matchAll(/^ {4}ports:(?: !override)?\n((?: {6}.*\n|\n)+)/gm)];
+      // 1 行の書き方や字下げの違いで読み落とさないよう、読めた塊と ports の数も比べる
+      expect(blocks).not.toEqual([]);
+      expect(blocks).toHaveLength(compose.match(/\bports["']?:/g)?.length ?? 0);
+      const lines = blocks.flatMap(([, block = '']) => block.split('\n').filter((l) => l !== ''));
+      expect(lines.filter((line) => !line.startsWith('      - "127.0.0.1:'))).toEqual([]);
+      expect(compose).not.toContain('network_mode');
     });
   },
 );
