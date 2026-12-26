@@ -175,11 +175,12 @@ describe('監視の式', () => {
       ...(panel.targets ?? []).map(({ expr }) => ({ title: panel.title, expr })),
       ...targets(panel.panels ?? []),
     ]);
+  // 引用符は、式の中に " があるかどうかで Biome が決めるので、どちらでも読む
   const alerts = [
     ...read('deploy/monitoring/grafana/provisioning/alerting/knowledge.yaml').matchAll(
-      /^ {8}title: (.+)$|^ +expr: '(.+)'$/gm,
+      /^ {8}title: (.+)$|^ +expr: (['"])(.+)\2$/gm,
     ),
-  ].reduce<{ title: string; expr: string }[]>((found, [, title, expr]) => {
+  ].reduce<{ title: string; expr: string }[]>((found, [, title, , expr]) => {
     if (title !== undefined) found.push({ title, expr: '' });
     const last = found.at(-1);
     if (expr !== undefined && last !== undefined) last.expr = expr;
@@ -188,6 +189,10 @@ describe('監視の式', () => {
   const increases = [...alerts, ...targets(dashboard.panels)].filter(({ expr }) =>
     expr.includes('increase('),
   );
+
+  it('どの知らせの式も読み取れる（読み取れない書き方の式が、下の検査から漏れない）', () => {
+    expect(alerts.filter(({ expr }) => expr === '')).toEqual([]);
+  });
 
   it('増えた数を数える式を、知らせとグラフから見つけられる', () => {
     expect(increases.map(({ title }) => title)).toEqual([

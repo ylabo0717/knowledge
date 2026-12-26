@@ -1375,3 +1375,16 @@ export const settingGroups = pgTable('setting_groups', {
   value: jsonb('value').$type<object>().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull(),
 });
+
+/**
+ * 最後にバックアップが取れた日時。行は 1 つだけ（id は 1）。一度も取れていなければ行がない。
+ * 書くのは deploy/record-backup.sh で、ジョブ処理が計測に出し、取れていない日が続くと監視が知らせる
+ */
+export const lastBackup = pgTable(
+  'last_backup',
+  {
+    id: smallint('id').primaryKey().default(1),
+    completedAt: timestamp('completed_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [check('last_backup_single_row', sql`${t.id} = 1`)],
+);

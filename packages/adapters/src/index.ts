@@ -1,5 +1,6 @@
 export { MemoryAttachmentRepository } from './attachments/memory.js';
 export { PostgresAttachmentRepository } from './attachments/postgres.js';
+export { PostgresBackupMonitor } from './backups/postgres.js';
 export { MemoryBookmarkRepository } from './bookmarks/memory.js';
 export { PostgresBookmarkRepository } from './bookmarks/postgres.js';
 export { MemoryBookRepository } from './books/memory.js';

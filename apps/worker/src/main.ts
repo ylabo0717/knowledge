@@ -6,6 +6,7 @@ import {
   officeConverterUrlFromEnv,
   PostgresApiTokenRepository,
   PostgresAttachmentRepository,
+  PostgresBackupMonitor,
   PostgresBookmarkRepository,
   PostgresCommentRepository,
   PostgresEventOutbox,
@@ -63,6 +64,7 @@ import { getLogger, setupLogger } from '@knowledge/logger';
 import { logUncaught } from '@knowledge/logger/uncaught';
 import { setupMetrics } from '@knowledge/metrics';
 import { PgBoss } from 'pg-boss';
+import { observeBackup } from './backup-metrics.js';
 import { logBossErrors } from './boss-errors.js';
 import { observeOutbox } from './outbox-metrics.js';
 import { QUEUES, type QueueName, registerQueues } from './queues.js';
@@ -410,6 +412,7 @@ async function main() {
   stops.push(() => boss.stop({ timeout: STOP_LIMIT_MS }));
 
   observeOutbox(outbox);
+  observeBackup(new PostgresBackupMonitor(db));
   await registerQueues(boss, handlers, running);
 
   // アウトボックスのイベントを受け取る側へ配る。検索の索引の作り直しとフィードの項目はこれで行う。

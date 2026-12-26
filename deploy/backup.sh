@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # DB と添付ファイルを、動かしたまま 1 つのディレクトリに書き出す。使い方と戻し方は README.md の「バックアップ」。
 #
-#   ./backup.sh <置き場>   <置き場>/<日時>/ に db.dump と objects.tar を作り、その場所を表示する
+#   ./backup.sh <置き場> [残す日数]   <置き場>/<日時>/ に db.dump と objects.tar を作り、その場所を表示する。
+#                                     残す日数を渡すと、それより古いバックアップを消す。渡さなければ消さない
 set -euo pipefail
 
 root="${1:?置き場のディレクトリを渡してください}"
+days="${2-}"
+if [ $# -ge 2 ] && ! [[ "$days" =~ ^[1-9][0-9]*$ ]]; then
+  echo "残す日数は 1 以上の整数で渡してください" >&2
+  exit 1
+fi
 mkdir -p "$root"
 root="$(cd "$root" && pwd)"
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -29,3 +35,16 @@ docker run --rm --network none --volumes-from "${storage:?versitygw が動いて
 
 mv "$partial" "$root/$name"
 echo "$root/$name"
+
+# 新しいものが取れたあとにだけ消すので、失敗が続いても、最後に取れたものは残る。
+# 置き場のほかのファイルを消さないよう、このスクリプトが付ける名前（強制終了で残った .partial も）だけを見て、名前の日時で比べる
+if [ -n "$days" ]; then
+  oldest="$(date -d "$days days ago" +%Y%m%d-%H%M%S)"
+  for path in "$root"/*; do
+    old="${path##*/}"
+    if [[ "$old" =~ ^[0-9]{8}-[0-9]{6}(\.partial)?$ && "$old" < "$oldest" ]]; then rm -rf "$path"; fi
+  done
+fi
+
+# 記録できなくても古いものは消えるよう、最後に行う
+./record-backup.sh
