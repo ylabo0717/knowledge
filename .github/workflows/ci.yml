@@ -27,29 +27,65 @@ concurrency:
 permissions:
   contents: read
 
+# 検査を分けて並べて走らせ、いちばん長いジョブの時間で終わらせる。公開リポジトリのランナーは無料なので、準備がジョブごとに重なってもよい。
+# 同時に走れるのは 20 ジョブまでなので、1 回の実行はそれより少なくする。
+# ubuntu-slim（1 vCPU のコンテナ）は CPU がときどき数十秒止まり、ふだん 50 ミリ秒のテストが 30 秒かかって時間切れで落ちた。
+# また Docker もない。専用の VM で CPU が安定する arm64 で走らせる
 jobs:
-  # 静的な検査・単体テスト・ビルドと、実際の PostgreSQL と S3 互換ストレージを使うテストを 1 つのジョブで走らせる。
-  # E2E は同じジョブの Build とミドルウェアを使い、準備（checkout と install）もジョブごとにかかるので、分けるとその分ランナーの時間と枠を余計に使う
-  check:
-    # main への push では draft が空なので、いつも走る
-    if: ${{ !github.event.pull_request.draft }}
-    # ubuntu-slim（1 vCPU のコンテナ）は CPU がときどき数十秒止まり、ふだん 50 ミリ秒のテストが
-    # 30 秒かかって時間切れで落ちた。また Docker もない。専用の VM で CPU が安定する arm64 で走らせる
+  # main への push で、時間のかかる検査を省けるか
+  merged:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # プルリクエストの CI の結果を読む
+      actions: read
+    outputs:
+      same: ${{ steps.merged.outputs.same }}
+    steps:
+      # プルリクエストが main の先頭を取り込んでいて、その CI が通っていれば、マージ後の中身は確かめたものと同じになる。
+      # そのときは時間のかかる検査を省き、日によって結果が変わる脆弱性の検査と、main の版ごとに残す SBOM だけを通す。
+      # 確かめられなければ（マージコミットでない push や API の失敗も含む）、省かずに全部走らせる
+      - name: プルリクエストの CI で確かめた中身と同じかの確認
+        id: merged
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          commit=$(gh api "repos/$REPO/commits/$GITHUB_SHA" --jq '[.commit.tree.sha, .parents[].sha] | join(" ")')
+          read -r tree base head <<< "$commit"
+          if [[ -z "$head" ]]; then
+            echo "マージコミットではないので、全部走らせる"
+            exit 0
+          fi
+          behind=$(gh api "repos/$REPO/compare/$base...$head?per_page=1" --jq .behind_by)
+          head_tree=$(gh api "repos/$REPO/commits/$head" --jq .commit.tree.sha)
+          # 名前が同じ check はほかのワークフローにもあるので、このワークフローの、ドラフトで飛ばした回を除いた最後の実行を見る
+          passed=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request" \
+            --jq '[.workflow_runs[] | select(.conclusion != "skipped")][0].conclusion == "success"')
+          echo "取り込んでいない main のコミット: $behind / 中身: $head_tree → $tree / 最後の CI の成功: $passed"
+          if [[ "$behind" -eq 0 && "$head_tree" == "$tree" && "$passed" == true ]]; then
+            echo "same=true" >> "$GITHUB_OUTPUT"
+            echo "プルリクエストの CI で確かめた中身と同じなので、時間のかかる検査を省いた（$head）" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  static:
+    name: 静的な検査
+    needs: merged
+    # プルリクエストでは merged を飛ばすので、!cancelled() がないとこのジョブも飛ぶ。main への push では draft が空なので、いつも走る
+    if: ${{ !cancelled() && !github.event.pull_request.draft }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
-    env:
-      # 読み込んだ JavaScript のコンパイル結果を、このジョブの Node.js のプロセスどうしで使い回す。
-      # テストのファイルごとに jsdom などを読み直すので、画面のテストが 1 割ほど短くなる
-      NODE_COMPILE_CACHE: /tmp/node-compile-cache
     permissions:
       contents: read
       # 自動レビューの結果とスレッドを読む
       checks: read
-      # main への push で、プルリクエストの CI の結果を読む
-      actions: read
       pull-requests: read
     steps:
-      # レビューの指摘を直し終えていないのに ready になっていたら、時間のかかる検査に入る前に止める。
+      # レビューの指摘を直し終えていないのに ready になっていたら、この実行を失敗にする。
       # レビューの終わりは待たない（待つ間、ほかの CI の枠をふさぐ）。ready のまま push すると必ず止まるので、先にドラフトへ戻す。
       # main への push と、自動レビューの対象外のボットでは確かめない
       - name: 自動レビューが収束しているかの確認
@@ -82,50 +118,11 @@ jobs:
             echo "::error::自動レビューが収束していないので、CI を止めた（レビュー: $review、未解決の指摘: $unresolved 件）。プルリクエストをドラフトに戻し、レビューが終わって指摘が 0 件になってから ready for review にする。レビュー自体が failure なら、先に Claude review を再実行する。手順は CLAUDE.md「プルリクエストの流れ」"
             exit 1
           fi
-      # プルリクエストが main の先頭を取り込んでいて、その CI が通っていれば、マージ後の中身は確かめたものと同じになる。
-      # そのときは時間のかかる検査を省き、日によって結果が変わる脆弱性の検査と、main の版ごとに残す SBOM だけを通す。
-      # 確かめられなければ（マージコミットでない push や API の失敗も含む）、省かずに全部走らせる
-      - name: プルリクエストの CI で確かめた中身と同じかの確認
-        id: merged
-        if: github.event_name == 'push'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          commit=$(gh api "repos/$REPO/commits/$GITHUB_SHA" --jq '[.commit.tree.sha, .parents[].sha] | join(" ")')
-          read -r tree base head <<< "$commit"
-          if [[ -z "$head" ]]; then
-            echo "マージコミットではないので、全部走らせる"
-            exit 0
-          fi
-          behind=$(gh api "repos/$REPO/compare/$base...$head?per_page=1" --jq .behind_by)
-          head_tree=$(gh api "repos/$REPO/commits/$head" --jq .commit.tree.sha)
-          # 名前が同じ check はほかのワークフローにもあるので、このワークフローの、ドラフトで飛ばした回を除いた最後の実行を見る
-          passed=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request" \
-            --jq '[.workflow_runs[] | select(.conclusion != "skipped")][0].conclusion == "success"')
-          echo "取り込んでいない main のコミット: $behind / 中身: $head_tree → $tree / 最後の CI の成功: $passed"
-          if [[ "$behind" -eq 0 && "$head_tree" == "$tree" && "$passed" == true ]]; then
-            echo "same=true" >> "$GITHUB_OUTPUT"
-            echo "プルリクエストの CI で確かめた中身と同じなので、時間のかかる検査を省いた（$head）" >> "$GITHUB_STEP_SUMMARY"
-          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # actionlint 1.7.12 が self-repository 記法（$/）をまだ読めないので ./ で参照する
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
-      # 待ち時間の長い準備は裏で進め、そのあいだに静的な検査とビルドをする
-      - name: ミドルウェアの起動
-        if: steps.merged.outputs.same != 'true'
-        id: middleware
-        uses: ./.github/actions/middleware # zizmor: ignore[self-repository]
-        background: true
-      - name: E2E テストのブラウザーの用意
-        if: steps.merged.outputs.same != 'true'
-        id: browser
-        run: pnpm --filter @knowledge/e2e exec playwright install --with-deps --only-shell chromium
-        background: true
       # 本番で動く依存に重大な脆弱性があれば止める。開発用のツールは対象外
       - name: 依存の脆弱性の検査
         run: pnpm audit --prod --audit-level high
@@ -143,20 +140,17 @@ jobs:
           path: sbom.cdx.json
           retention-days: 90
       - name: Lint
-        if: steps.merged.outputs.same != 'true'
+        if: needs.merged.outputs.same != 'true'
         run: pnpm lint
       - name: Typecheck
-        if: steps.merged.outputs.same != 'true'
+        if: needs.merged.outputs.same != 'true'
         run: pnpm typecheck
       - name: 依存の向きの検査
-        if: steps.merged.outputs.same != 'true'
+        if: needs.merged.outputs.same != 'true'
         run: pnpm depcheck
-      - name: Build
-        if: steps.merged.outputs.same != 'true'
-        run: pnpm build
       # スキーマを変えたのにマイグレーションを作り忘れていたら止める
       - name: スキーマとマイグレーションの食い違いの検査
-        if: steps.merged.outputs.same != 'true'
+        if: needs.merged.outputs.same != 'true'
         run: |
           pnpm --filter @knowledge/db db:generate
           if [ -n "$(git status --porcelain packages/db/drizzle)" ]; then
@@ -164,28 +158,137 @@ jobs:
             git status --porcelain packages/db/drizzle
             exit 1
           fi
-      # wait のステップには if を書けない（書くとワークフロー全体が無効になる）。準備を省いた回は、待つものがなくすぐ終わる
-      - name: 裏で進めた準備を待つ
-        wait: [middleware, browser]
+
+  test:
+    name: テスト（${{ matrix.name }}）
+    needs: merged
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.merged.outputs.same != 'true' }}
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
+    env:
+      # 読み込んだ JavaScript のコンパイル結果を、このジョブの Node.js のプロセスどうしで使い回す。
+      # テストのファイルごとに jsdom などを読み直すので、画面のテストが 1 割ほど短くなる
+      NODE_COMPILE_CACHE: /tmp/node-compile-cache
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 画面 1/3, run: pnpm --filter @knowledge/web test --shard=1/3 }
+          - { name: 画面 2/3, run: pnpm --filter @knowledge/web test --shard=2/3 }
+          - { name: 画面 3/3, run: pnpm --filter @knowledge/web test --shard=3/3 }
+          - { name: API, run: pnpm --filter @knowledge/api test, middleware: true }
+          - { name: 接続口の実装, run: pnpm --filter @knowledge/adapters test, middleware: true }
+          # 上のほかのすべて。パッケージを足したらここに入る
+          - name: ほか
+            run: pnpm exec turbo run test --filter=!@knowledge/web --filter=!@knowledge/api --filter=!@knowledge/adapters && pnpm test:repo
+            middleware: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: ミドルウェアの起動
+        if: matrix.middleware
+        id: middleware
+        uses: ./.github/actions/middleware # zizmor: ignore[self-repository]
+        background: true
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      # wait のステップには if を書けない（書くとワークフロー全体が無効になる）。起動しない回は、待つものがなくすぐ終わる
+      - name: ミドルウェアを待つ
+        wait: [middleware]
       # DB・S3 互換ストレージを使うテストも一緒に走る（接続先がなければ飛ばされる）
-      - name: Test
-        if: steps.merged.outputs.same != 'true'
+      - name: テスト
         env:
           TEST_DATABASE_URL: postgres://knowledge:knowledge@localhost:5432/postgres
           S3_TEST_ENDPOINT: http://localhost:7070
-        run: pnpm test
-      # 主要な流れを、上の Build で作った本番の画面と API・ジョブ処理を起動してブラウザーで通す
+        run: ${{ matrix.run }}
+
+  # 主要な流れを、本番のビルドの画面と API・ジョブ処理を起動してブラウザーで通す
+  e2e:
+    name: E2E（${{ matrix.project }} ${{ matrix.shard }}）
+    needs: merged
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.merged.outputs.same != 'true' }}
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
+    env:
+      NODE_COMPILE_CACHE: /tmp/node-compile-cache
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { project: sweep, shard: 1/4 }
+          - { project: sweep, shard: 2/4 }
+          - { project: sweep, shard: 3/4 }
+          - { project: sweep, shard: 4/4 }
+          - { project: flows, shard: 1/3 }
+          - { project: flows, shard: 2/3 }
+          - { project: flows, shard: 3/3 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # 待ち時間の長い準備は裏で進め、そのあいだにビルドをする
+      - name: ミドルウェアの起動
+        id: middleware
+        uses: ./.github/actions/middleware # zizmor: ignore[self-repository]
+        background: true
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      - name: E2E テストのブラウザーの用意
+        id: browser
+        uses: ./.github/actions/browser # zizmor: ignore[self-repository]
+        background: true
+      # 前のビルドのキャッシュ（main への push で保存する）から、変わった所だけをビルドする。図のエディターのファイルも取り直さない
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/web/.next/cache
+            apps/web/public/drawio
+          key: web-build-${{ github.sha }}
+          restore-keys: web-build-
+      - name: ビルド
+        run: pnpm build
+      - name: 裏で進めた準備を待つ
+        wait: [middleware, browser]
       - name: E2E テスト
-        if: steps.merged.outputs.same != 'true'
+        env:
+          PROJECT: ${{ matrix.project }}
+          SHARD: ${{ matrix.shard }}
         run: |
           pnpm --filter @knowledge/db db:migrate
-          pnpm --filter @knowledge/e2e e2e
+          pnpm --filter @knowledge/e2e e2e --project="$PROJECT" --shard="$SHARD"
       # 落ちたときの画面のスクリーンショットと、そのときの画面の中身（error-context.md）
       - name: E2E テストの失敗の記録
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-test-results
+          name: e2e-test-results-${{ matrix.project }}-${{ strategy.job-index }}
           path: apps/e2e/test-results
           if-no-files-found: ignore
           retention-days: 7
+
+  # プルリクエストの CI が読むキャッシュを作る。プルリクエストで保存したキャッシュはほかのプルリクエストから読めないので、main で作る
+  cache:
+    name: キャッシュの保存
+    if: github.event_name == 'push'
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/middleware # zizmor: ignore[self-repository]
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      - uses: ./.github/actions/browser # zizmor: ignore[self-repository]
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/web/.next/cache
+            apps/web/public/drawio
+          key: web-build-${{ github.sha }}
+          restore-keys: web-build-
+      - run: pnpm build
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/web/.next/cache
+            apps/web/public/drawio
+          key: web-build-${{ github.sha }}

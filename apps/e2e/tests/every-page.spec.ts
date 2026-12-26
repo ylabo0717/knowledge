@@ -2,16 +2,10 @@ import { globSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import axe from 'axe-core';
-import {
-  awkwardDraft,
-  call,
-  draft,
-  editElsewhere,
-  fillWithAwkwardData,
-  type Places,
-} from './awkward-data.ts';
+import { awkwardDraft, call, draft, editElsewhere, type Places } from './awkward-data.ts';
 import { overflowing, overflowingPanels } from './layout.ts';
 import { chooseLocale, expect, requestCode, signInAsAdmin, test, unique } from './people.ts';
+import { ADMIN_STATE, SWEEP_TAG, savedPlaces } from './sweep-data.ts';
 
 /** 画面のすべてのページと、開くパス（1 つのページに形が 2 つあれば、どちらも）。ページを足したらここにも足す（足し忘れるとテストが落ちる） */
 const PAGES: Record<string, (places: Places) => string | string[]> = {
@@ -306,18 +300,26 @@ test('ログインを終える前のページに、エラー・見た目の崩�
   expect(found).toEqual([]);
 });
 
-test('どのページも、崩れやすいデータで、エラー・見た目の崩れ・読み上げの問題がない', async ({
-  page,
-  reader,
-}) => {
-  // 全ページを開くので、止まったと見なすまでの時間を延ばす
-  test.slow();
-  await signInAsAdmin(page);
-  const places = await fillWithAwkwardData(page, reader);
-  const paths = Object.entries(PAGES).flatMap(([route, pathOf]) =>
-    BEFORE_LOGIN.includes(route) ? [] : pathOf(places),
-  );
-  expect(await sweep(page, paths)).toEqual([]);
+/** 巡回で開くタブ。ページごとに開き直すと JavaScript も読み直すので、並べて走らせるプロセスごとに 1 つを使い続ける */
+const sweepTest = test.extend<object, { shared: Page }>({
+  shared: [
+    async ({ browser }, use, { project }) => {
+      const context = await browser.newContext({ ...project.use, storageState: ADMIN_STATE });
+      await use(await context.newPage());
+      await context.close();
+    },
+    { scope: 'worker' },
+  ],
+});
+
+test.describe('どのページも、崩れやすいデータで、エラー・見た目の崩れ・読み上げの問題がない', () => {
+  for (const [route, pathOf] of Object.entries(PAGES)) {
+    if (BEFORE_LOGIN.includes(route)) continue;
+    // 1 ページを 1 件にして、並べて走らせる。全ページを 1 件で順に開くと、E2E テストの時間の大半をこの 1 件が決める
+    sweepTest(route, { tag: SWEEP_TAG }, async ({ shared }) => {
+      expect(await sweep(shared, [pathOf(savedPlaces())].flat())).toEqual([]);
+    });
+  }
 });
 
 test('公開の確認と食い違いの知らせは、崩れやすい題と本文でも横にはみ出さない', async ({

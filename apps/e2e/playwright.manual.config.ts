@@ -9,6 +9,7 @@ export default defineConfig({
   ...base,
   testDir: 'manual',
   testMatch: '*.shots.ts',
+  projects: undefined,
   webServer: [],
   // 前のページのノートを片付けてから、次を撮る
   workers: 1,
