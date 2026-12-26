@@ -3,10 +3,19 @@ import { describe, expect, it } from 'vitest';
 import { addTags, endsWithSeparator, entersTag, pastedTags } from './tag-input';
 
 describe('addTags', () => {
-  it('読点・カンマ・改行・タブで区切って、付いているタグのあとに足す。空白では区切らない', () => {
+  it('読点・カンマ・改行・タブで区切って、付いているタグのあとに足す。名前の中の空白は残す', () => {
     expect(addTags(['設計'], 'API,GitHub Copilot、運用，手順\nC++\tC#\r\n全角　空白').tags).toEqual(
       ['設計', 'API', 'GitHub Copilot', '運用', '手順', 'C++', 'C#', '全角 空白'],
     );
+  });
+
+  it('番号を含む候補は 1 個のまま、ハッシュタグの並びだけを分ける', () => {
+    expect(addTags([], 'Issue #36, #当番 #鍵', ['Issue #36']).tags).toEqual([
+      'Issue #36',
+      '当番',
+      '鍵',
+    ]);
+    expect(addTags([], 'Issue ＃36').tags).toEqual(['Issue #36']);
   });
 
   it('全角と半角をそろえ、前後と続いた空白を詰める。大文字と小文字は打ったまま残す', () => {
@@ -60,7 +69,7 @@ describe('addTags', () => {
 });
 
 describe('endsWithSeparator', () => {
-  it('最後に読点・カンマを打ったか。空白では区切らない', () => {
+  it('最後に読点・カンマを打ったか。名前の中の空白は残す', () => {
     for (const typed of ['設計、', '設計,', '設計，']) {
       expect(endsWithSeparator(typed), typed).toBe(true);
     }

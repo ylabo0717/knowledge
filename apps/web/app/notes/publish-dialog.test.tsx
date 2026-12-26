@@ -138,6 +138,26 @@ it('見出しを選ぶと下書きと確認の題がそろい、その題で確�
   });
 });
 
+it('見出しを採用した直後も本文の警告を見てから確定できる', async () => {
+  let state: AutosaveState = {
+    ...unpublished({ title: '', markdown: '## 当番開始時の確認' }),
+    secretsFound: { findings: [], complete: false },
+  };
+  const fired: AutosaveEvent[] = [];
+  const fire = (event: AutosaveEvent) => {
+    fired.push(event);
+    state = transition(state, event).state;
+  };
+  await show(state, fire, false, preview);
+  await press('公開設定へ');
+  await press(useHeading);
+  await show(state, fire, false, preview);
+  expect(dialog()?.querySelector('dd')?.textContent).toBe(heading);
+  expect(dialog()?.textContent).toContain('最後まで確認できませんでした');
+  await press('確認して非公開で確定');
+  expect(fired.at(-1)).toMatchObject({ type: 'publish', confirmSecrets: true });
+});
+
 it('見出しを題にせずに本文だけでも確定できる', async () => {
   const fired: AutosaveEvent[] = [];
   const state = unpublished({ title: '', markdown: '## 当番開始時の確認' });

@@ -2564,6 +2564,17 @@ describe('確認で見せる秘密情報（secretsToConfirm）', () => {
     ]);
   });
 
+  it('題だけを変えて保存中に確定しても、本文の警告と確かめた印を保つ', () => {
+    const scan = { findings: [finding], complete: true };
+    for (const before of [withSecrets(scan), run(existing(), publish, secretsFound).state]) {
+      const saving = run(before, edited('見出し', '本文'), save).state;
+      expect(secretsToConfirm(saving)).toEqual(scan);
+      expect(run(saving, publishConfirmingSecrets, saved(4)).saves).toEqual([
+        { kind: 'publish', id: 'n1', version: 4, target: unpublished, confirmSecrets: true },
+      ]);
+    }
+  });
+
   it('調べきれなかったことも見せる（見つけたものとは別に）', () => {
     const incomplete = withSecrets({ findings: [], complete: false });
     expect(secretsToConfirm(incomplete)).toEqual({ findings: [], complete: false });
