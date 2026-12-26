@@ -98,7 +98,7 @@ describe('API のエラーの説明', () => {
     );
   });
 
-  it('契約のエラーは、画面に出ないものを除いてどれも文言があり、日本語は応答の説明と同じ（ログイン切れと、いまの上限を書くファイルの大きさを除く）', () => {
+  it('契約のエラーは、画面に出ないものを除いてどれも文言があり、日本語は応答の説明と同じ（どこでログインするかを書くログイン切れと本人確認、いまの上限を書くファイルの大きさを除く）', () => {
     const text = apiErrorText(wordsIn('ApiErrors'));
     const missing: string[] = [];
     for (const [code, messages] of contractErrors()) {
@@ -106,7 +106,7 @@ describe('API のエラーの説明', () => {
       if (code === 'UPLOAD_QUOTA_EXCEEDED' || code === 'READERS_NOT_FOUND') continue;
       const shown = text(new ORPCError(code, { defined: true, status: 400, message: '文言なし' }));
       if (shown === '文言なし') missing.push(code);
-      else if (code !== 'UNAUTHORIZED' && code !== 'PAYLOAD_TOO_LARGE')
+      else if (!['UNAUTHORIZED', 'RECENT_LOGIN_REQUIRED', 'PAYLOAD_TOO_LARGE'].includes(code))
         expect(messages).toContain(shown);
     }
     expect(missing.sort()).toEqual([
