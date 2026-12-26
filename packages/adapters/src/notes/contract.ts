@@ -4083,12 +4083,12 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const mine = (await f.repository.listChanges(null, 10_000)).filter(
           (r) => r.noteId === c.id,
         );
-        expect(mine.map(({ kind, at, last }) => ({ kind, at, last }))).toEqual([
-          { kind: 'publish', at: publishedAt, last: false },
-          { kind: 'visibility', at: later, last: false },
-          { kind: 'delete', at: later, last: false },
-          { kind: 'visibility', at, last: false },
-          { kind: 'delete', at: later, last: true },
+        expect(mine.map(({ kind, at, latest }) => ({ kind, at, latest }))).toEqual([
+          { kind: 'publish', at: publishedAt, latest: false },
+          { kind: 'visibility', at: later, latest: false },
+          { kind: 'delete', at: later, latest: false },
+          { kind: 'visibility', at, latest: false },
+          { kind: 'delete', at: later, latest: true },
         ]);
         const seqs = mine.map((r) => r.seq);
         expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
@@ -4097,7 +4097,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(next).toHaveLength(1);
         expect(next[0]?.seq).toBeGreaterThan(first);
         // 続きのページにある変更も見て、最後かを決める
-        expect(next[0]?.last).toBe(false);
+        expect(next[0]?.latest).toBe(false);
       });
 
       it('初めて公開した日時は、公開し直しても変わらない。非公開で公開したノートにもある', async () => {

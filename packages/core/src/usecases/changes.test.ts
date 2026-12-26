@@ -26,14 +26,17 @@ const summary = (id: string, over: Partial<NoteSummary> = {}): NoteSummary => ({
 });
 
 /** changes を変更履歴に、listed を viewer に並ぶノートにした偽物 */
-function notesOf(changes: Omit<NoteChange, 'last'>[], listed: NoteSummary[]) {
+function notesOf(changes: Omit<NoteChange, 'latest'>[], listed: NoteSummary[]) {
   const asked: string[][] = [];
   const notes = {
     listChanges: async (after: number | null, limit: number) =>
       changes
         .filter((c) => after === null || c.seq > after)
         .slice(0, limit)
-        .map((c) => ({ ...c, last: !changes.some((d) => d.noteId === c.noteId && d.seq > c.seq) })),
+        .map((c) => ({
+          ...c,
+          latest: !changes.some((d) => d.noteId === c.noteId && d.seq > c.seq),
+        })),
     latestChangeSeq: async () => changes.at(-1)?.seq ?? 0,
     findSummaries: async (ids: string[]) => {
       asked.push(ids);

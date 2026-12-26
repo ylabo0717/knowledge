@@ -19,8 +19,7 @@ export interface ChangesPage {
 
 /**
  * afterSeq より後ろの変更を limit 件読み、viewer から見た変更にする。読む人の権限は、変えたときでなくいまの状態で決める。
- * いま並ぶノートの行は、そのノートの最後の変更だけを返す。前の行は、読めなかったころの変更のこともあり、返すとその回数と日時を
- * 知らせてしまう。どの行にもいまの状態を添えるので、最後の 1 件で足りる。
+ * いま並ぶノートは、最後の変更だけを返す（前の行も返すと、読めなかったころの変更の回数と日時を知らせてしまう）。
  * 公開と「この情報は古い」の切り替えの行は、いま並ばないなら返さない（非公開のまま公開したノートや、ほかの人の非公開のノート・
  * 下書きに印を付けたことを、読めない人に知らせない）。
  * 公開範囲の変更とゴミ箱の行は、いま並ばなければ remove にする（前に受け取ったノートを外部が消せるように）。はじめから読めなかったノートの ID も
@@ -53,7 +52,7 @@ export async function listChanges(
 
 function entryOf(row: NoteChange, note: NoteSummary | undefined): ChangeEntry[] {
   if (note !== undefined && note.published) {
-    if (!row.last) return [];
+    if (!row.latest) return [];
     return [{ noteId: row.noteId, at: row.at, type: 'upsert', note }];
   }
   switch (row.kind) {

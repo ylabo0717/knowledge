@@ -769,7 +769,7 @@ export class PostgresNoteRepository implements NoteRepository {
     const rows = await this.db
       .select({
         ...getTableColumns(noteChanges),
-        last: notExists(
+        latest: notExists(
           this.db
             .select({ seq: later.seq })
             .from(later)
