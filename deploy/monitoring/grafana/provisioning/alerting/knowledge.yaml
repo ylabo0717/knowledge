@@ -102,7 +102,7 @@ groups:
               type: threshold
               expression: value
               conditions:
-                - evaluator: { type: gt, params: [5] }
+                - evaluator: { type: gt, params: [5.5] }
       - uid: knowledge-disk
         title: ディスクが足りなくなる
         condition: over
@@ -224,7 +224,7 @@ groups:
               type: threshold
               expression: value
               conditions:
-                - evaluator: { type: gt, params: [2] }
+                - evaluator: { type: gt, params: [2.5] }
       - uid: knowledge-mail
         title: 通知のメールを送れない
         condition: over
@@ -232,7 +232,7 @@ groups:
         noDataState: OK
         execErrState: Alerting
         annotations:
-          summary: SMTP サーバーに渡せない失敗が続いている。管理画面の /admin/settings/mail でテストメールを送り、失敗のわけを見る
+          summary: SMTP サーバーに渡せない失敗が続いている。管理画面の /admin/settings/mail でテストメールを送り、失敗のわけを見る。テストメールが届くなら、一部の宛先だけが断られている。サーバーで docker compose logs --since 1h worker の「メールを送れなかった」の行を見る
         data:
           - refId: value
             datasourceUid: prometheus
@@ -240,8 +240,8 @@ groups:
             model:
               refId: value
               instant: true
-              # 宛先が断られただけの失敗（refused）は、退職した人のアドレスなど 1 件でも続くので数えない。increase の扱いは「API の失敗が続いている」と同じ
-              expr: 'sum((increase(knowledge_mail_failures_total{reason!="refused"}[10m]) and knowledge_mail_failures_total{reason!="refused"} offset 10m) or (max_over_time(knowledge_mail_failures_total{reason!="refused"}[10m]) and on() (up{job="knowledge-metrics"} offset 10m == 1)) or increase(knowledge_mail_failures_total{reason!="refused"}[10m]))'
+              # 宛先 1 つが断られ続けているだけでも知らせる。差出人か中継を断られて全部が届かないときと、サーバーの返事だけでは見分けられない。increase の扱いは「API の失敗が続いている」と同じ
+              expr: 'sum((increase(knowledge_mail_failures_total[10m]) and knowledge_mail_failures_total offset 10m) or (max_over_time(knowledge_mail_failures_total[10m]) and on() (up{job="knowledge-metrics"} offset 10m == 1)) or increase(knowledge_mail_failures_total[10m]))'
           - refId: over
             datasourceUid: __expr__
             model:
@@ -249,4 +249,4 @@ groups:
               type: threshold
               expression: value
               conditions:
-                - evaluator: { type: gt, params: [2] }
+                - evaluator: { type: gt, params: [2.5] }

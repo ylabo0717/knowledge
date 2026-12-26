@@ -4,7 +4,7 @@ import { getMeter } from '@knowledge/metrics';
 /**
  * 送れなかったメールを、わけごとに数える関数を作る。メールの失敗は次の回に送り直すのでジョブの失敗にならず、
  * 数えなければ、SMTP サーバーにつながらないままでも監視から見えない。
- * わけを分けるのは、宛先 1 つが断られ続けているだけ（refused）のときに、サーバーの不調として知らせないため
+ * わけ（reason）は、つながらないのか、サーバーが断ったのかを、グラフで見分けるために付ける
  */
 export function mailFailureCounter(): (failed: readonly { error: unknown }[]) => void {
   const counter = getMeter().createCounter('knowledge.mail.failures', {
