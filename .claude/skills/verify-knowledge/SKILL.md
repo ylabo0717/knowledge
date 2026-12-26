@@ -8,7 +8,7 @@ description: knowledge（ナレッジ共有サービス）を実際に起動し�
 
 PostgreSQL・VersityGW（S3 互換）・Mailpit（SMTP）をコンテナで、偽物の TEI（意味検索の埋め込み）・API（Hono）・ジョブ処理（pg-boss）・画面（Next.js）を手元のプロセスで、開発用（`pnpm dev`）とは別のポートとデータで起動し、curl とブラウザーで操作して証拠を残す。操作はすべて `scripts/verify.sh` を通す。
 
-いまの段階（2026-11）で実装されている振る舞いは、死活確認・OpenAPI の仕様書・エラーの形・セキュリティヘッダー・ジョブ処理のキュー登録と編集セッションの区切り・画面のトップと、Bearer トークンでのノートの作成・下書きの取得・一覧・更新（`If-Match`）・公開（`POST /notes/{id}/publish`）、メールのコードでのログインと Cookie のセッション（`/auth/code`・`/auth/login`・`/auth/logout`・`/me`）、画面のログイン・ノートを書く（自動保存は本人だけの下書き）・公開する・読む、アウトボックスのイベントの配信と `GET /search` の全文検索（`target=withAttachments` で添付ファイルの文字も）、Bearer トークンでの MCP（`/mcp`）のノートの検索・読み書き・公開、ノートの項目 `tags` で付けるタグと書く画面のタグの欄、`GET /tags` のタグの一覧と件数、画面のタグの一覧（`/tags`）とタグのノートの一覧（`/tags/<タグ>`）、公開するときの本文の `[[リンク]]` の解決と `GET /notes/{id}/backlinks`・MCP の `get_backlinks`・読む画面の「このノートへのリンク」、公開のときのフィードの判定と `GET /feed`・画面のトップの「フィード」、`PUT` / `DELETE /notes/{id}/like` のいいねと読む画面のいいねのボタン、`GET` / `POST /notes/{id}/comments`・`PATCH` / `DELETE /comments/{id}` のコメントと読む画面のコメントの欄、`POST /notes/{id}/views` とトークンでの取得（REST と MCP）の閲覧の記録（`note_views`）と、読む画面を 5 秒表示したときの送信、10 分ごとの閲覧の集計（`note_daily_stats`）と 90 日より前の記録の削除・`GET /me/insights` のマイページの数字と画面のマイページ（`/me`）、ログインのセッションでの API トークンの発行・一覧・失効（`/me/tokens`）と画面の `/settings/tokens`、公開範囲の変更（`PUT /notes/{id}/visibility`）・ゴミ箱に移す（`DELETE /notes/{id}`）・戻す（`POST /notes/{id}/restore`）・ゴミ箱の一覧（`GET /trash`）・1 件ずつ完全に消す（`DELETE /trash/{id}`）と、30 日後に完全に消すジョブ、読む画面の公開範囲の切り替えと「ゴミ箱に移す」、画面のゴミ箱（`/trash`）、画像のアップロード（`POST /attachments`。位置情報などのメタデータを除いて保存する）と読める人にだけ返す本体（`GET /files/{id}/{ファイル名}`）、書く画面への画像の貼り付けと落とす操作、版の一覧（`GET /notes/{id}/revisions`）・版の全文と差分（`GET /notes/{id}/revisions/{number}?diff=`）・過去の版への復元（`POST /notes/{id}/revisions/{number}/restore`）と、読む画面・書く画面の「履歴」からの画面の版の一覧・差分と全文・「このバージョンに戻す」、コメント・返信・いいねの通知のメール（Mailpit で受け取る）、本人の下書きの一覧（`GET /me/drafts`）とヘッダーの「最近の下書き」・書く画面の編集位置の再開、タグと人のフォロー（`/tags/{tag}/follow`・`/users/{handle}/follow`・`GET /me/follows`・`GET /me/follows/notes`）とトップの「フォロー中」。機能の一覧と確かめ方は [features/README.md](./features/README.md) にある。
+実装されている機能の一覧と、機能ごとの確かめ方は [features/README.md](./features/README.md) にある。
 
 ## 起動（Launch）
 
@@ -159,7 +159,7 @@ curl -H "cookie: __Host-knowledge-session=$SA" http://localhost:18787/api/v1/me
 4. push したあとに確かめ直したら、同じ名前で載せ直す。古い版は artifact の履歴に残り、新しい版が新しい head に結びつく。確かめ直していないなら載せ直さない（古いコミットの証拠だと分かるままにする）。計測など別の観点の証拠は、名前を分けて載せる。
 5. 本文（HTML）の大きさには上限がある（2026-12 に試した限り、15 MB は通り 20 MB は 422 `body exceeds the size limit`）。base64 で 4/3 倍になるので、画像は合わせて 10 MB ほどに収める。超えるなら、要る画面に絞るか、名前を分けて載せる。
 
-artifacts はリポジトリを読める人なら誰でも見られる。スクリプトはトークン（`knw_…`）・`authorization: Bearer` の値・トークンの発行の応答の `secret`・セッションの Cookie の値を伏せるが、それ以外の秘密（パスワード、外の API のキーなど）はレポートに書かない。見るには GitHub の Feature preview で「Pull Request Artifacts」を有効にする（2026-12 時点で公開プレビュー）。
+リポジトリは公開なので、artifacts も PR・issue と同じく誰でも見られる。直っていない脆弱性の内容と再現の手順は、そのどれにも載せず、依頼を受けた会話（スレッド）で報告する。スクリプトはトークン（`knw_…`）・`authorization: Bearer` の値・トークンの発行の応答の `secret`・セッションの Cookie の値を伏せるが、それ以外の秘密（パスワード、外の API のキーなど）はレポートに書かない。見るには GitHub の Feature preview で「Pull Request Artifacts」を有効にする（2026-12 時点で公開プレビュー）。
 
 ### 画面の変更を見せる
 
@@ -207,6 +207,9 @@ artifacts はリポジトリを読める人なら誰でも見られる。スク�
 ## つまずきやすいところ
 
 - claude.ai のクラウド環境では、Docker のデーモンが止まっていて、`docker/postgres/Dockerfile` が使う Debian・PGDG の apt ミラーと GitHub のアーカイブにも出られないので、`up` がイメージのビルドで失敗する。先に `sudo dockerd > /tmp/dockerd.log 2>&1 &` でデーモンを起動し、`scripts/cloud-postgres-image.sh` で同じ中身のイメージを `knowledge-verify-postgres` の名前で作っておく。`up` はビルドを飛ばしてそれを使う。リポジトリの Dockerfile は書き換えない。
+- クラウド環境の `node` が 26 より古いときは、`npm i --prefix /tmp/n26 node@26` で入れ、`export PATH=/tmp/n26/node_modules/.bin:$PATH` で先に見つかるようにする。
+- クラウド環境では、Docker のデーモンが作業の途中で止まることがある。`Cannot connect to the Docker daemon` と出たら、`sudo rm -f /var/run/docker.pid` のあと、もう一度起動する。コンテナも止まっているので、`doctor` で確かめる。
+- Docker Hub からの取得が 429（Too Many Requests）で断られたら、デーモンを止め、`sudo dockerd --registry-mirror=https://mirror.gcr.io > /tmp/dockerd.log 2>&1 &` で起動し直す。
 - `next dev` は `cacheComponents` と `partialPrefetching` の警告を出すが、起動には関係ない。画面の CSP は開発中だけ `'unsafe-eval'` を含む。本番の値を確かめるときは `next build` と `next start` を使う（`verify.sh web-prod`）。
 - API は起動時に `DATABASE_URL`・`SETTINGS_SECRET`・`S3_BUCKET`・`S3_REGION` を読み、無ければ起動しない。`up` が検証用の DB の URL を渡し、メールと S3 は `.env.example` の値の接続先だけを検証用のポートに変えて渡す。`token` で先に作った人と `login` した人は、アドレス（`<ユーザー名>@example.com`）が同じなら同じユーザーになる。
 
