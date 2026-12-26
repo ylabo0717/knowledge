@@ -19,7 +19,7 @@ const SEVERITIES = ['🔴', '🟡', '🟣'];
 const RESULT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['findings', 'settled', 'replies', 'omitted'],
+  required: ['findings', 'settled', 'replies', 'omitted', 'undisclosed'],
   properties: {
     findings: {
       type: 'array',
@@ -48,6 +48,8 @@ const RESULT_SCHEMA = {
       },
     },
     omitted: { type: 'integer', minimum: 0 },
+    // main にある脆弱性の件数。結果は公開の実行ログにも出るので、内容を受け取る欄は作らない
+    undisclosed: { type: 'integer', minimum: 0 },
   },
 };
 
@@ -69,6 +71,14 @@ const placeOf = ({ path, line, comments }) => {
   const [, notedPath, notedLine] = PLACE_NOTE.exec(comments.nodes[0].body) ?? [];
   return notedPath === undefined ? { path, line } : { path: notedPath, line: Number(notedLine) };
 };
+
+const UNDISCLOSED = '🟣 **main にある脆弱性の疑い';
+
+/** main にある脆弱性を知らせるスレッドの本文。どの回のものか分かるように、読んだコミットを入れる */
+const undisclosedBody = (count) =>
+  `${UNDISCLOSED}: ${count} 件**\n\n直す前にだれでも読めてしまうので、内容は書かない。手元で調べてから、このスレッドを解決する。\n\nレビューしたコミット: ${env('HEAD_SHA')}`;
+
+const isUndisclosed = ({ comments }) => comments[0].body.startsWith(UNDISCLOSED);
 
 /** このレビューが始めた未解決のスレッド。ほかの人の返信は除く */
 const openThreads = (threads) =>
@@ -207,7 +217,18 @@ const collect = async () => {
   write('pull.md', `# ${title}\n\n${body ?? ''}\n`);
   write('diff.patch', diff);
   if (since !== undefined) write('since-last.patch', since);
-  write('threads.json', JSON.stringify(await fetchOpenThreads(), null, 2));
+  // main にある脆弱性のスレッドは、内容がなく Claude には片付いたか分からないので、読ませない。調べた人が解決する
+  const threads = (await fetchOpenThreads()).filter((thread) => !isUndisclosed(thread));
+  write('threads.json', JSON.stringify(threads, null, 2));
+};
+
+const postComment = (body) =>
+  request('POST', `${pull()}/comments`, { body: { commit_id: env('HEAD_SHA'), ...body } });
+
+/** 差分の最初のファイル。行にもファイルにも結びつかないスレッドを置く */
+const firstFile = async () => {
+  const [{ filename }] = await request('GET', `${pull()}/files?per_page=1`);
+  return { path: filename, subject_type: 'file' };
 };
 
 /**
@@ -220,18 +241,13 @@ const comment = async ({ path, line, startLine }, body) => {
   const places = [
     () => (startLine < line ? onLines : onLine),
     () => ({ path, subject_type: 'file' }),
-    async () => {
-      const [first] = await request('GET', `${pull()}/files?per_page=1`);
-      return { path: first.filename, subject_type: 'file' };
-    },
+    firstFile,
   ];
   for (const placeAt of places) {
     const place = await placeAt();
     const text = 'line' in place ? body : body + placeNote(path, line);
     try {
-      return await request('POST', `${pull()}/comments`, {
-        body: { body: text, commit_id: env('HEAD_SHA'), ...place },
-      });
+      return await postComment({ body: text, ...place });
     } catch (error) {
       if (error.status !== 422 || placeAt === places.at(-1)) throw error;
     }
@@ -310,6 +326,15 @@ const publish = async () => {
     if (isWritten) continue;
     added.push(finding);
     await comment(finding, body);
+  }
+  // 同じ脆弱性の近くをまた変えると、もう一度知らせることになる。内容がなく前のものと見分けられないので、別の脆弱性を見落とすより、重ねて知らせるほうを選ぶ
+  if (result.undisclosed > 0) {
+    const body = undisclosedBody(result.undisclosed);
+    if (!left.some(({ comments }) => comments[0].body === body)) {
+      const place = await firstFile();
+      await postComment({ body, ...place });
+      added.push({ path: place.path, ...headlineOf(body) });
+    }
   }
   const rowOf = ({ path, line, comments: [{ body }] }) => ({ path, line, ...headlineOf(body) });
   const open = [...left.map(rowOf), ...added];
