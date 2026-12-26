@@ -60,6 +60,16 @@ const isReviewer = ({ author }) =>
 const isTrusted = (comment) =>
   isReviewer(comment) || COLLABORATORS.includes(comment.authorAssociation);
 
+/** 指摘の場所にスレッドを置けなかったときに、本文の最後に書く、ほんとうの場所 */
+const placeNote = (path, line) => `\n\n場所: \`${path}:${line}\``;
+const PLACE_NOTE = new RegExp(`${placeNote('(.+)', '(\\d+)')}$`);
+
+/** スレッドの指摘の場所。本文に書いてあれば、スレッドを置いた場所より優先する */
+const placeOf = ({ path, line, comments }) => {
+  const [, notedPath, notedLine] = PLACE_NOTE.exec(comments.nodes[0].body) ?? [];
+  return notedPath === undefined ? { path, line } : { path: notedPath, line: Number(notedLine) };
+};
+
 /** このレビューが始めた未解決のスレッド。ほかの人の返信は除く */
 const openThreads = (threads) =>
   threads
@@ -67,12 +77,11 @@ const openThreads = (threads) =>
       const [first] = comments.nodes;
       return !isResolved && first !== undefined && isReviewer(first);
     })
-    .map(({ id, path, line, comments }) => ({
-      id,
-      path,
-      line,
-      commentId: comments.nodes[0].databaseId,
-      comments: comments.nodes
+    .map((thread) => ({
+      id: thread.id,
+      ...placeOf(thread),
+      commentId: thread.comments.nodes[0].databaseId,
+      comments: thread.comments.nodes
         .filter(isTrusted)
         .map(({ author, body }) => ({ author: author?.login ?? null, body })),
     }));
@@ -213,7 +222,7 @@ const comment = async ({ path, line, startLine }, body) => {
     { path: first.filename, subject_type: 'file' },
   ];
   for (const place of places) {
-    const text = 'line' in place ? body : `${body}\n\n場所: \`${path}:${line}\``;
+    const text = 'line' in place ? body : body + placeNote(path, line);
     try {
       return await request('POST', `${pull()}/comments`, {
         body: { body: text, commit_id: env('HEAD_SHA'), ...place },

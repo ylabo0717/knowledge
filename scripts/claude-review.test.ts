@@ -239,6 +239,40 @@ it('差分にない場所の指摘も、CI を止めるスレッドとして書�
   expect(summaryOf(writes[3])).toContain('🔴 1 /');
 });
 
+it('差分にない場所の指摘は、次の回も、ほんとうの場所で扱う', async () => {
+  const body = '🔴 **値が違う**\n\n2 になる\n\n場所: `lib/y.ts:30`';
+  threads = [thread('T1', [say(bot, 'NONE', body)])];
+  await run('collect');
+  expect(collected()).toMatchObject([{ path: 'lib/y.ts', line: 30 }]);
+  await run('publish', { RESULT: result({}) });
+  expect(summaryOf(writes[0])).toContain('| 🔴 | `lib/y.ts:30` |');
+});
+
+it('何行かにまたがる指摘は、その範囲に書く', async () => {
+  const findings = [
+    { ...finding, line: 5, startLine: 3 },
+    { ...finding, line: 5, startLine: 5, title: '1 行だけ' },
+  ];
+  await run('publish', { RESULT: result({ findings }) });
+  const lines = { line: 5, side: 'RIGHT' };
+  expect(writes[0]?.body).toMatchObject({ ...lines, start_line: 3, start_side: 'RIGHT' });
+  expect(writes[1]?.body).toMatchObject(lines);
+  expect(writes[1]?.body).not.toHaveProperty('start_line');
+});
+
+it('途中で失敗してやり直しても、同じ返信を重ねない', async () => {
+  threads = [thread('T1', [say(bot, 'NONE', '🔴 **残った**'), say(bot, 'NONE', '理由')])];
+  const replies = [
+    { thread: 'T1', body: '理由' },
+    { thread: 'T1', body: '別の理由' },
+  ];
+  await run('publish', { RESULT: result({ replies }) });
+  expect(writes.map(({ body }) => body.body)).toEqual([
+    '別の理由',
+    expect.stringContaining('🔴 1 /'),
+  ]);
+});
+
 it('途中で失敗してやり直しても、同じ指摘を重ねない', async () => {
   threads = [
     thread('T1', [say(bot, 'NONE', '🔴 **値が違う**\n\n`x.ts:1` で 2 になる\n\n場所: `x.ts:1`')]),
