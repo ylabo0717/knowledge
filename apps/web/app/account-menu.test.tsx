@@ -29,8 +29,6 @@ vi.mock('../lib/api', () => ({
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  // jsdom にはない。メニューが、選んでいる項目を見える所へ送るのに使う
-  Element.prototype.scrollIntoView = () => {};
   // biome-ignore lint/suspicious/noDocumentCookie: 前のテストが書いた Cookie を消す
   document.cookie = 'knowledge-locale=; Max-Age=0';
   root = createRoot(document.body.appendChild(document.createElement('div')));

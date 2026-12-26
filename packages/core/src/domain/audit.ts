@@ -17,7 +17,7 @@ import type { UserRole } from './user.js';
  * - settings.announcement_changed: 全員に出すお知らせを変えた。対象はなく（null）、detail は変えたあとの文（JSON。空ならやめた）
  * - settings.usage_records_changed: 利用の記録の残し方を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
  * - settings.mail_template_changed: メールの文面を変えた。対象はなく（null）、detail は種類と変えたあとの文面（JSON）
- * - webhook.created・webhook.deleted: Webhook の送り先を足した・消した。対象は送り先で、detail はクエリーを除いた URL
+ * - webhook.created・webhook.deleted・webhook.secret_rotated: Webhook の送り先を足した・消した・署名に使う秘密の値を交換した。対象は送り先で、detail は URL のオリジン
  * - user.sso_linked: ユーザーが SSO のアカウントで初めてログインし、ひも付いた（作ったばかりの人も）。操作した人も対象もその人で、detail は発行者（issuer）
  * - user.login_blocked: ログインコードの間違いが上限を超え、ユーザーのログインをしばらく止めた。だれが試したかは分からないので、操作した人は null。detail も null
  * - user.login_link_used: サーバーで発行した 1 回限りのリンクでログインした。操作した人も対象もその人で、detail は null
@@ -42,6 +42,7 @@ export type AuditAction =
   | 'settings.usage_records_changed'
   | 'webhook.created'
   | 'webhook.deleted'
+  | 'webhook.secret_rotated'
   | 'user.sso_linked'
   | 'user.login_blocked'
   | 'user.login_link_used'

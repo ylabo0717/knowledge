@@ -406,7 +406,7 @@ test('ヘッダーと見出しのメニューは、低い画面でも最後の�
   }
 });
 
-test('一覧の行の操作が失敗したときの文は、横に送らなくても読め、ページを広げない', async ({
+test('一覧の行の操作が失敗したときの文は、画面を送らなくても読め、ページを広げない', async ({
   page,
   // ユーザーの一覧で押すボタンは、自分以外の人の行にだけ出る
   reader: _reader,
@@ -431,7 +431,10 @@ test('一覧の行の操作が失敗したときの文は、横に送らなく�
     ['/admin', /を(管理者|一般)に変更$/, /に変更$/],
   ] as const) {
     await page.goto(path);
-    await page.getByRole('button', { name: open }).first().click();
+    const button = page.getByRole('button', { name: open }).first();
+    // 文はボタンの下に出る。ボタンが画面の下の端にあっても見えること
+    await button.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+    await button.click();
     await page.getByRole('alertdialog').getByRole('button', { name: confirm }).click();
     const failure = page.getByRole('main').getByRole('alert');
     await expect(failure).toContainText('ログインの有効期限が切れました');

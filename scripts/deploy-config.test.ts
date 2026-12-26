@@ -38,6 +38,14 @@ describe('本番の compose.yaml', () => {
     expect(grace).toBeGreaterThan(limitMs);
   });
 
+  it('送信先を限る設定は、決める API と送るジョブ処理の両方に渡す（片方だけだと、もう片方は限られない）', () => {
+    for (const name of ['api', 'worker']) {
+      expect(composeOf(name)).toMatch(
+        /^ +OUTBOUND_ALLOWED_HOSTS: \$\{OUTBOUND_ALLOWED_HOSTS:-\}$/m,
+      );
+    }
+  });
+
   it('ログには、どのサービスでも大きさの上限がある（なければディスクを使い切り、DB ごと止まる）', () => {
     expect(serviceNames).toContain('postgres');
     expect(serviceNames.filter((name) => !/^ +logging: \*logging$/m.test(composeOf(name)))).toEqual(

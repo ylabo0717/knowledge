@@ -22,6 +22,8 @@ async function setup(...urls: string[]) {
   const createdBy = users.insert({ handle: 'admin', role: 'admin' });
   const webhooks = new MemoryWebhookRepository(users);
   const sent: { url: string; message: WebhookMessage }[] = [];
+  /** 運用者が送信を許していない URL。テストが足す */
+  const refused = new Set<string>();
   /** 送ったときの結果。テストが差し替える */
   let answer: WebhookSender['send'] = async () => delivered;
   const deps = {
@@ -33,6 +35,7 @@ async function setup(...urls: string[]) {
         return answer(target, message);
       },
     } satisfies WebhookSender,
+    outbound: { allows: (url: string) => !refused.has(url) },
     clock: { now: () => now },
   };
   const ids = new Map<string, string>();
@@ -47,6 +50,7 @@ async function setup(...urls: string[]) {
   return {
     webhooks,
     sent,
+    refused,
     idOf: (url: string) => ids.get(url) ?? '',
     /** 変更を count 件書く */
     change: (count = 1) => {
@@ -112,7 +116,7 @@ describe('deliverWebhooks', () => {
       failed: [
         {
           id: s.idOf(A),
-          url: A,
+          origin: 'https://a.example.com',
           attempts: 1,
           reason: 'HTTP_500',
           code: null,
@@ -165,7 +169,10 @@ describe('deliverWebhooks', () => {
     const result = s.deliver();
     await sentToB;
     answerA(failed);
-    expect(await result).toMatchObject({ delivered: 1, failed: [{ url: A }] });
+    expect(await result).toMatchObject({
+      delivered: 1,
+      failed: [{ origin: 'https://a.example.com' }],
+    });
     expect((await s.webhooks.list()).map(({ url, attempts }) => [url, attempts])).toEqual(
       expect.arrayContaining([
         [A, 1],
@@ -186,10 +193,34 @@ describe('deliverWebhooks', () => {
     expect(await s.deliver()).toEqual({ delivered: 0, failed: [] });
   });
 
-  it('失敗の結果の URL には、受け取る側の秘密の値が入りうるクエリーを含めない', async () => {
-    const s = await setup(`${A}?key=s3cret`);
+  it('失敗の結果（ログに残す）には、署名の値も、受け取る側の秘密の値が入りうるパスとクエリーも含めない', async () => {
+    const url = 'https://a.example.com/hooks/s3cret-path?key=s3cret-query';
+    const s = await setup(url);
     s.respond(async () => failed);
-    expect((await s.deliver()).failed).toMatchObject([{ url: A }]);
-    expect(s.sent[0]?.url).toBe(`${A}?key=s3cret`);
+    const { failed: failures } = await s.deliver();
+    expect(failures).toMatchObject([{ origin: 'https://a.example.com' }]);
+    expect(JSON.stringify(failures)).not.toMatch(/s3cret|whsec_/);
+    expect(s.sent[0]?.url).toBe(url);
+  });
+
+  it('署名の値を読めない送り先には、署名のない知らせを送らずに SECRET_UNREADABLE の失敗にする', async () => {
+    const s = await setup(A);
+    const [due] = await s.webhooks.listDue(0, start);
+    s.webhooks.listDue = async () => (due ? [{ ...due, secrets: null }] : []);
+    expect((await s.deliver()).failed).toMatchObject([
+      { reason: 'SECRET_UNREADABLE', attempts: 1 },
+    ]);
+    expect(s.sent).toEqual([]);
+  });
+
+  it('足したあとで運用者が許さなくなった送り先には送らずに HOST_NOT_ALLOWED の失敗にし、許し直せば送る', async () => {
+    const s = await setup(A, B);
+    s.refused.add(A);
+    expect((await s.deliver()).failed).toMatchObject([{ reason: 'HOST_NOT_ALLOWED', attempts: 1 }]);
+    expect(s.sent.map(({ url }) => url)).toEqual([B]);
+    s.refused.clear();
+    s.at(1);
+    expect((await s.deliver()).failed).toEqual([]);
+    expect(s.sent.map(({ url }) => url)).toEqual([B, A]);
   });
 });

@@ -98,7 +98,7 @@ const compose = (db: Db) => ({
   tokens: new PostgresApiTokenRepository(db),
   users: new PostgresUserRepository(db),
   auditLogs: new PostgresAuditLogRepository(db),
-  webhooks: new PostgresWebhookRepository(db),
+  webhooks: new PostgresWebhookRepository(db, memorySsoServer().cipher),
   siteSettings: new PostgresSiteSettingsRepository(db),
   adminEmails: new Set(['alice@example.com']),
   settingGroups: new PostgresSettingGroupRepository(db),
@@ -710,6 +710,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'POST /admin/deliveries/{id}/retry': { id: event?.id },
     'DELETE /admin/webhooks/{id}': { id: webhook.id },
     'POST /admin/webhooks/{id}/retry': { id: webhook.id },
+    'POST /admin/webhooks/{id}/rotate-secret': { id: webhook.id },
   };
   return { callers, knownOf: (name: string) => ({ ...known, ...overrides[name] }) };
 }

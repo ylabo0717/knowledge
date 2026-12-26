@@ -48,6 +48,7 @@ import {
   retryNoteEmbedding,
   retryWebhook,
   revokeUserAccess,
+  rotateWebhookSecret,
   type SemanticIndexReport,
   type SemanticSearchSettingsView,
   type SsoSettingsView,
@@ -361,6 +362,8 @@ export function adminRouter(deps: AppDeps) {
               });
             case 'managed_by_env':
               throw errors.SETTING_MANAGED_BY_ENV();
+            case 'host_not_allowed':
+              throw errors.HOST_NOT_ALLOWED();
           }
         }),
       check: os.admin.semanticSearchSettings.check
@@ -631,6 +634,7 @@ export function adminRouter(deps: AppDeps) {
         .handler(async ({ context, input, errors }) => {
           const added = await addWebhook(deps, context.viewer, input.url);
           if (added === 'forbidden') throw errors.FORBIDDEN();
+          if (added === 'host_not_allowed') throw errors.HOST_NOT_ALLOWED();
           return { webhook: toWebhookOutput(added.webhook), secret: added.secret };
         }),
       delete: os.admin.webhooks.delete
@@ -645,6 +649,18 @@ export function adminRouter(deps: AppDeps) {
           const result = await retryWebhook(deps, context.viewer, input.id);
           if (result === 'forbidden') throw errors.FORBIDDEN();
           if (result === 'not_found') throw errors.WEBHOOK_NOT_FOUND();
+        }),
+      rotateSecret: os.admin.webhooks.rotateSecret
+        .use(signedIn(deps))
+        .handler(async ({ context, input, errors }) => {
+          const rotated = await rotateWebhookSecret(deps, context.viewer, input.id);
+          if (rotated === 'forbidden') throw errors.FORBIDDEN();
+          if (rotated === 'not_found') throw errors.WEBHOOK_NOT_FOUND();
+          return {
+            webhook: toWebhookOutput(rotated.webhook),
+            secret: rotated.secret,
+            previousUntil: rotated.previousUntil?.toISOString() ?? null,
+          };
         }),
     },
     auditLogs: os.admin.auditLogs

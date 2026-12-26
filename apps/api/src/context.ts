@@ -23,6 +23,7 @@ import {
   type NoteViewRepository,
   type NotificationRepository,
   type ObjectStorage,
+  type OutboundPolicy,
   type SearchIndex,
   type SemanticIndex,
   type SemanticSearchSettingsDeps,
@@ -60,6 +61,8 @@ export interface AppDeps extends NoteDeps {
   semanticIndex: SemanticIndex;
   /** 環境変数で決めた意味検索の推論サーバーと、管理画面で意味検索の設定を変えて確かめるのに使うもの */
   embeddingServer: SemanticSearchSettingsDeps['embeddingServer'];
+  /** 管理画面で決めた送り先に送ってよいか */
+  outbound: OutboundPolicy;
   /** イベントの配信の状態。管理者が読み、隔離したイベントを再実行する。配るのはジョブ処理 */
   outbox: Pick<EventOutbox, 'status' | 'retry' | 'oldestDueAt'>;
   /** ジョブ処理が動いているか */
@@ -88,7 +91,7 @@ export interface AppDeps extends NoteDeps {
   /** 監査ログ。API は読むだけで、書くのは各接続口が自分の変更と同じトランザクションで行う */
   auditLogs: AuditLogRepository;
   /** Webhook の送り先。知らせを送るのはジョブ処理（apps/worker） */
-  webhooks: Pick<WebhookRepository, 'list' | 'create' | 'delete' | 'retry'>;
+  webhooks: Pick<WebhookRepository, 'list' | 'create' | 'delete' | 'retry' | 'rotateSecret'>;
   siteSettings: SiteSettingsRepository;
   /** 最初の管理者にする人のメールアドレス（設定 ADMIN_EMAILS） */
   adminEmails: ReadonlySet<string>;

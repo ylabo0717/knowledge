@@ -141,6 +141,21 @@ async function rollUpUsage(admin: Page) {
   }).toPass();
 }
 
+/** 失敗している Webhook の送り先を足す。長い URL と失敗のわけが、操作のボタンと並ぶ。わけは、ジョブ処理が一度送ってみるまで出ない */
+async function failingWebhook(admin: Page) {
+  const { webhook } = await call<{ webhook: { id: string } }>(admin, 'POST', '/admin/webhooks', {
+    data: { url: `http://127.0.0.1/${UNBROKEN}` },
+  });
+  await expect(async () => {
+    const { webhooks } = await call<{ webhooks: { id: string; lastError: string | null }[] }>(
+      admin,
+      'GET',
+      '/admin/webhooks',
+    );
+    expect(webhooks.find(({ id }) => id === webhook.id)?.lastError).toBe('ADDRESS_NOT_ALLOWED');
+  }).toPass();
+}
+
 /** 本文の中でめくれる PDF を送り、読み終えるまで待つ。読み終えるまで、画面はめくる枠を出さない。本文に書く URL を返す */
 async function readableSlides(page: Page): Promise<string> {
   const { id, url } = await upload(page, `${UNBROKEN}.pdf`, 'application/pdf', PDF);
@@ -282,6 +297,7 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
       .map(({ kind, onComment }) => (onComment ? `${kind} on comment` : kind));
     expect(kinds).toEqual(expect.arrayContaining(['comment', 'like', 'like on comment']));
   }).toPass();
+  await failingWebhook(owner);
   await rollUpUsage(owner);
 
   const { createdAt } = await call<{ createdAt: string }>(owner, 'GET', `/notes/${note}`);

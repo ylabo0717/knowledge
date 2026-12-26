@@ -2,7 +2,8 @@ import { DEFAULT_VISIBILITY, uniqueTagNames, withLf } from '@knowledge/contract'
 import type { Words } from '../i18n/words';
 import type { NoteDraft, SecretScan } from './api';
 import { type Audience, applyAudience, peopleKey, sameAudience } from './audience';
-import { closedOf, type NoteWords } from './note-display';
+import type { NoteWords } from './note-display';
+import { publicationAudience } from './restricted-audience';
 
 /**
  * 書く画面の自動保存の状態遷移。
@@ -1169,13 +1170,21 @@ export const audienceLabel = (
 export const targetLabel = (
   target: PublishTarget,
   t: Words<'Publish'>,
-  words: Pick<NoteWords, 'joinNames'>,
+  words: Pick<NoteWords, 'joinNames' | 'authorName'>,
 ): string =>
   t('targetText', {
-    audience: audienceLabel(target, t, words),
+    audience:
+      target.visibility === 'restricted' && target.coEditors.length > 0
+        ? t('withCoEditors', {
+            audience: audienceLabel(target, t, words),
+            names: target.coEditors
+              .map((person) => `${words.authorName(person)} @${person.handle}`)
+              .join(t('nameSeparator')),
+          })
+        : audienceLabel(target, t, words),
     published: target.publishedRevision === null ? 'no' : 'yes',
     revision: target.publishedRevision ?? 0,
-    ...closedOf(target.visibility),
+    closed: publicationAudience(target).closed,
   });
 
 /** 画面に出す公開の状態（文言は Editor の publication）。作る前は出さない */

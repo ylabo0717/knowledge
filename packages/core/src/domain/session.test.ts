@@ -36,10 +36,9 @@ describe('emailDomain', () => {
 
 describe('parseAddressList', () => {
   it('カンマで区切り、normalizeEmail と同じくまとめる。空の項目と未設定は空', () => {
-    expect([...parseAddressList(' Alice@Example.com ,ｂob@example.com,, ')]).toEqual([
-      'alice@example.com',
-      'bob@example.com',
-    ]);
+    expect([
+      ...parseAddressList(' Alice@Example.com ,ｂob@example.com，carol@example.com,, '),
+    ]).toEqual(['alice@example.com', 'bob@example.com', 'carol@example.com']);
     expect(parseAddressList(undefined).size).toBe(0);
     expect(parseAddressList('').size).toBe(0);
   });

@@ -6,6 +6,7 @@ import {
   type AuditLogRecord,
   type AuditLogRepository,
   avatarStorageKey,
+  type MentionCandidate,
   type MentionTarget,
   type NoteOwner,
   type SignInOptions,
@@ -244,15 +245,31 @@ export class PostgresUserRepository implements UserRepository {
       );
   }
 
-  async searchActive(q: { text: string; excludeId: string; limit: number }): Promise<NoteOwner[]> {
-    const startsWith = (column: NameColumn) =>
-      sql`starts_with(${foldedName(column)}, ${q.text}::text)`;
+  async searchActive(q: {
+    text: string;
+    excludeId: string;
+    limit: number;
+  }): Promise<MentionCandidate[]> {
+    const compact = q.text.replaceAll(' ', '');
+    const namePosition = sql`strpos(replace(${foldedName(users.displayName)}, ' ', ''), ${compact})`;
+    const handlePosition = sql`strpos(${foldedName(users.handle)}, ${q.text})`;
     const rows = await this.db
-      .select({ id: users.id, handle: users.handle, displayName: users.displayName })
+      .select({
+        id: users.id,
+        handle: users.handle,
+        displayName: users.displayName,
+        affiliation: users.affiliation,
+      })
       .from(users)
-      .where(and(eq(users.status, 'active'), ne(users.id, q.excludeId), nameContains(q.text)))
+      .where(
+        and(
+          eq(users.status, 'active'),
+          ne(users.id, q.excludeId),
+          sql`(${namePosition} > 0 or ${handlePosition} > 0)`,
+        ),
+      )
       .orderBy(
-        sql`(${startsWith(users.displayName)} or ${startsWith(users.handle)}) desc`,
+        sql`(${namePosition} = 1 or ${handlePosition} = 1) desc`,
         sql`${users.handle} collate "C"`,
       )
       .limit(q.limit);

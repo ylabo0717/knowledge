@@ -2117,6 +2117,14 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
       changed({ version: 3, visibility: 'restricted', readers, publishedRevision });
     const opened = () => initialAutosave({ ...existing().note, ...shared([hanako]) });
 
+    it('宛先がない版は確定済みと書き、共同編集者がいればその名前と公開中の印を出す', () => {
+      const target = { ...opened().target, publishedRevision: 1, readers: [] };
+      expect(targetLabel(target, publishWords, jaNoteWords)).toContain('バージョン 1 を確定済み');
+      const label = targetLabel({ ...target, coEditors: [taro] }, publishWords, jaNoteWords);
+      expect(label).toContain('共同編集者：太郎 @taro');
+      expect(label).toContain('バージョン 1 を公開中');
+    });
+
     it('選んだ読める人を、公開の要求に入れて送る', () => {
       const audience = { visibility: 'restricted', readers: [hanako, taro] } as const;
       expect(run(opened(), publishTo({ ...audience, readers: [hanako, taro] })).saves).toEqual([

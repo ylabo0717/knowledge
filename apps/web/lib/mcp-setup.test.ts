@@ -2,23 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { mcpSetup } from './mcp-setup';
 
 describe('MCP と API のつなぎ方', () => {
-  it('開いている画面のオリジンの /mcp と /api/v1、発行したトークンの入ったヘッダーとコマンドを出す', () => {
+  it('開いている画面のオリジンの /mcp と /api/v1、発行したトークンの入ったヘッダーと、トークンの入っていないコマンドを出す', () => {
     expect(mcpSetup('https://knowledge.example.com', 'abc_-123', '<トークン>')).toEqual({
       url: 'https://knowledge.example.com/mcp',
       header: 'Authorization: Bearer abc_-123',
       plugin:
-        'claude plugin install knowledge --marketplace ylabo0717/knowledge --config url=https://knowledge.example.com/mcp --config "token=abc_-123"',
+        'claude plugin install knowledge --marketplace ylabo0717/knowledge --config url=https://knowledge.example.com/mcp',
+      pluginConfigure: '/plugin configure knowledge@ylabo0717-knowledge',
       claudeCode:
-        'claude mcp add --transport http --scope user knowledge https://knowledge.example.com/mcp --header "Authorization: Bearer abc_-123"',
+        "claude mcp add --transport http --scope user knowledge https://knowledge.example.com/mcp --header 'Authorization: Bearer ${KNOWLEDGE_TOKEN}'",
       apiUrl: 'https://knowledge.example.com/api/v1',
     });
   });
 
-  it('発行する前は、トークンの場所に置き換える印を出す', () => {
-    const { header, plugin, claudeCode } = mcpSetup('http://localhost:3000', null, '<トークン>');
+  it('発行する前は、ヘッダーのトークンの場所に置き換える印を出す', () => {
+    const { header } = mcpSetup('http://localhost:3000', null, '<トークン>');
     expect(header).toBe('Authorization: Bearer <トークン>');
-    // < と > はシェルの記号なので、引用符の中に入れる
-    expect(plugin).toContain('--config "token=<トークン>"');
-    expect(claudeCode).toContain('--header "Authorization: Bearer <トークン>"');
   });
 });

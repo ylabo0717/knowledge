@@ -18,7 +18,7 @@ import { commentLinkPath, parseCommentLink } from '../../../lib/comment-link';
 import { editorModeOf } from '../../../lib/editor-mode';
 import { getBodyWords } from '../../../lib/get-note-words';
 import { ageNotice } from '../../../lib/note-age';
-import { closedOf, commentHint, likeHint } from '../../../lib/note-display';
+import { commentHint, likeHint } from '../../../lib/note-display';
 import { DEFAULT_NOTE_EMOJI } from '../../../lib/note-emoji';
 import { noteReach } from '../../../lib/note-reach';
 import { COMMENTS_ID, holdsAnchor } from '../../../lib/note-sections';
@@ -27,6 +27,7 @@ import { dataTitle, noteTitle } from '../../../lib/page-title';
 import { publicNoteHtml } from '../../../lib/public-note-html';
 import { publishedNote } from '../../../lib/published-note';
 import { READING_COOKIE } from '../../../lib/reading-settings';
+import { publicationAudience } from '../../../lib/restricted-audience';
 import { addConnectionButtons, connectionsInTime } from '../../../lib/section-connections';
 import { parseSectionLink, sectionLinkPath } from '../../../lib/section-link';
 import { tocItems } from '../../../lib/toc';
@@ -393,7 +394,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           {draft?.hasUnpublishedChanges && (
             <>
               <p className={`${notice} print:hidden`}>
-                {t('unpublishedChanges', closedOf(note.visibility))}
+                {t('unpublishedChanges', { closed: publicationAudience(draft).closed })}
               </p>
               <DraftPreview id={draft.id} pageTitle={note.title} />
             </>
@@ -616,7 +617,7 @@ function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean })
         />
       )}
       <DraftPreview id={draft.id} pageTitle={draft.title} />
-      <p className={alert}>{t('unpublished', closedOf(draft.visibility))}</p>
+      <p className={alert}>{t('unpublished', { audience: publicationAudience(draft).audience })}</p>
       <NotificationReader id={draft.id} />
     </article>
   );

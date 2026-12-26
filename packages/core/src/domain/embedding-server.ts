@@ -24,9 +24,10 @@ export interface SemanticSearchSettings extends EmbeddingServer {
  * - not_embedding: 応答はあったが、埋め込みを作れない
  * - dimensions: 埋め込みの次元が、索引の次元と違う
  * - model_mismatch: 読み込んでいるモデルかリビジョンが、設定と違う
+ * - host_not_allowed: 運用者が送信を許していないホスト（OutboundPolicy）なので、つながなかった
  */
 export type EmbeddingFailureReason =
-  'unreachable' | 'not_embedding' | 'dimensions' | 'model_mismatch';
+  'unreachable' | 'not_embedding' | 'dimensions' | 'model_mismatch' | 'host_not_allowed';
 
 /** 推論サーバーを使えなかった。元のエラーは cause */
 export class EmbeddingConnectionError extends Error {

@@ -7,8 +7,8 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { browserApi, type CommentThread } from '../../../lib/api';
 import type { Audience, ChosenPeople } from '../../../lib/audience';
-import { closedOf } from '../../../lib/note-display';
 import { COMMENTS_ID } from '../../../lib/note-sections';
+import { publicationAudience } from '../../../lib/restricted-audience';
 import { revisionPagePath } from '../../../lib/revision-display';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { Failure } from '../../failure-message';
@@ -96,14 +96,14 @@ export function useWideningCheck(id: string, active: boolean) {
  */
 export function WideningCheck({
   id,
-  visibility,
+  applied,
   publishedRevision,
   gained,
   check: { found, retry },
 }: {
   id: string;
-  /** いまの公開範囲 */
-  visibility: Audience['visibility'];
+  /** 反映済みの公開範囲と指定読者、共同編集者 */
+  applied: Audience & ChosenPeople;
   publishedRevision: number;
   /** 新しく読めるようになる人（gainedReaders） */
   gained: 'everyone' | ChosenPeople['readers'];
@@ -145,7 +145,7 @@ export function WideningCheck({
             {found.changed && (
               <li>
                 {t.rich('changed', {
-                  ...closedOf(visibility),
+                  closed: publicationAudience(applied).closed,
                   a: (text) => (
                     <Link href={`/notes/${encodeURIComponent(id)}/edit`} className={textLink}>
                       {text}

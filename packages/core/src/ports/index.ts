@@ -302,6 +302,9 @@ export interface MentionTarget {
   handle: string;
 }
 
+/** 読者・共同編集者・メンションの候補。同姓同名の人を見分けるため、公開している所属も返す */
+export type MentionCandidate = NoteOwner & Pick<Introduction, 'affiliation'>;
+
 /** 本人が書いた自己紹介。人のページに出す。書いていない項目は空 */
 export interface Introduction {
   /** 所属や役割 */
@@ -419,9 +422,13 @@ export interface UserRepository {
   findActiveByHandles(handles: string[]): Promise<MentionTarget[]>;
   /**
    * 表示名かユーザー名に text を含む有効な人を limit 人まで返す。excludeId の人は除く。text は authorSearchText でそろえたもので、空なら全員から返す。
-   * 並びは、表示名かユーザー名が text で始まる人が先、同じならユーザー名の文字コードの順
+   * 表示名と比べるときだけ、両方の空白を除く。並びは、表示名かユーザー名が text で始まる人が先、同じならユーザー名の文字コードの順
    */
-  searchActive(query: { text: string; excludeId: string; limit: number }): Promise<NoteOwner[]>;
+  searchActive(query: {
+    text: string;
+    excludeId: string;
+    limit: number;
+  }): Promise<MentionCandidate[]>;
   /**
    * アイコンの画像の ID を avatarId に替える（null なら外す）。同じトランザクションで、新しい画像の予約（StorageCleanupRepository）を消し、
    * 前の画像の予約を期限 at で書く。新しい画像の予約がないか回収が始まっているか、ユーザーがいなければ、何もせず false
@@ -1434,6 +1441,15 @@ export interface Embedder {
   embed(inputs: string[]): Promise<number[][]>;
 }
 
+/**
+ * 管理画面で決めた送り先（Webhook と、意味検索の推論サーバー）に送ってよいか。管理者のセッションを奪われても、
+ * サーバーから外へノートの文を送らせたり、ネットワークの中を探らせたりしないよう、サーバーの運用者が決める
+ */
+export interface OutboundPolicy {
+  /** url は形を確かめ終えた http か https の URL */
+  allows(url: string): boolean;
+}
+
 /** 推論サーバーにつなぐ口。接続先は管理画面で変わるので、使うたびに渡す */
 export interface EmbeddingConnector {
   /** server で埋め込む口を返す。ここではつながない */
@@ -1442,7 +1458,7 @@ export interface EmbeddingConnector {
   check(server: EmbeddingServer): Promise<void>;
   /**
    * 推論サーバーの名乗るモデルとリビジョンが、設定と同じかだけを確かめる。違えば model_mismatch の EmbeddingConnectionError を投げる。
-   * 名乗らないか応答がなければ何もしない
+   * 転送されたら、転送先には従わずに not_embedding の失敗にする。名乗らないか応答がなければ何もしない
    */
   checkModel(server: EmbeddingServer): Promise<void>;
 }
@@ -2682,12 +2698,15 @@ export interface EventOutbox {
 
 /* ---------- Webhook ---------- */
 
+/** 署名に使う秘密の値。新しいものから並ぶ。署名のない知らせを送らないよう、空にできない型にする */
+export type WebhookSecrets = [string, ...string[]];
+
 /** 知らせを送る時刻が来た送り先 */
 export interface DueWebhook {
   id: string;
   url: string;
-  /** 署名に使う秘密の値 */
-  secret: string;
+  /** 署名に使う秘密の値。新しい順で、交換してからしばらくは前の値も入る。いまの値を読めなければ null */
+  secrets: WebhookSecrets | null;
   /** 続けて失敗した回数 */
   attempts: number;
 }
@@ -2701,12 +2720,24 @@ export interface WebhookRepository {
   list(): Promise<Webhook[]>;
   /**
    * 送り先を足し、足したものと、署名に使う秘密の値（登録した人に一度だけ見せる）を返す。監査ログも同じトランザクションで書く。
-   * 署名には元の値が要るので、ハッシュにはせずに保存する
+   * 署名には元の値が要るので、ハッシュではなく暗号化して保存する
    */
   create(
     webhook: { id: string; url: string; createdBy: string; createdAt: Date },
     audit: AuditEntry,
   ): Promise<{ webhook: Webhook; secret: string }>;
+  /**
+   * 署名に使う秘密の値を新しくし、送り先と新しい値を返す。前の値は previousUntil まで listDue で一緒に渡す。
+   * 続けて交換しても、期限の前の値は捨てない（応答が届かずにやり直しても、受け取る側に入っている値で確かめられる）。
+   * 返す previousUntil は、残っている前の値の期限のうちいちばん早いもの。どの前の値も、そこまでは使える。
+   * いまの値を読めなければ、previousUntil は null で、再送を待っていてもすぐ送るようにする。
+   * 監査ログも同じトランザクションで書く。送り先がなければ何も書かずに null
+   */
+  rotateSecret(
+    id: string,
+    times: { now: Date; previousUntil: Date },
+    audit: (url: string) => AuditEntry,
+  ): Promise<{ webhook: Webhook; secret: string; previousUntil: Date | null } | null>;
   /** 送り先を消し、消した送り先の URL から作る監査ログを同じトランザクションで書く。もうなければ何も書かない */
   delete(id: string, audit: (url: string) => AuditEntry): Promise<void>;
   /** 失敗して再送を待っている送り先を now に送るようにする。待っていなければ何もしない。送り先がなければ false */
@@ -2727,10 +2758,10 @@ export interface WebhookRepository {
 export type WebhookSendResult =
   { kind: 'delivered' } | { kind: 'failed'; reason: WebhookFailure; code: string | null };
 
-/** 送り先へ知らせを送る口。受け取った側が確かめられるよう、secret で署名する。届かなくても投げず、結果で返す */
+/** 送り先へ知らせを送る口。受け取った側が確かめられるよう、secrets のそれぞれで署名する。届かなくても投げず、結果で返す */
 export interface WebhookSender {
   send(
-    target: Pick<DueWebhook, 'url' | 'secret'>,
+    target: { url: string; secrets: WebhookSecrets },
     message: WebhookMessage,
   ): Promise<WebhookSendResult>;
 }

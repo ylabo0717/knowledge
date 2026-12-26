@@ -13,13 +13,17 @@ const steps = new URL('../../../.claude/skills/verify-knowledge/', import.meta.u
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 
-/** 文言に当たる正規表現。差し込む値には何でも入る。件数などで形が変わる文言は、形ごとに返す */
+// 手順書には具体的な数の代わりに「<数>」「<件数>」なども書ける
+const quantity = '(?:[0-9]+(?:,[0-9]{3})*|<[^>]+>)';
+
+/** 文言に当たる正規表現。件数などで形が変わる文言は、形ごとに返す */
 const patterns = (elements: MessageFormatElement[]): string[] =>
   elements.reduce<string[]>(
-    (heads, element) => heads.flatMap((head) => forms(element).map((form) => head + form)),
+    (heads, element, index) =>
+      heads.flatMap((head) => forms(element, elements[index + 1]).map((form) => head + form)),
     [''],
   );
-const forms = (element: MessageFormatElement): string[] => {
+const forms = (element: MessageFormatElement, next: MessageFormatElement | undefined): string[] => {
   switch (element.type) {
     case TYPE.literal:
       return [escaped(element.value)];
@@ -28,6 +32,16 @@ const forms = (element: MessageFormatElement): string[] => {
     case TYPE.select:
     case TYPE.plural:
       return Object.values(element.options).flatMap((option) => patterns(option.value));
+    case TYPE.argument:
+      // 「{publishers}人」のように差し込む値の名前が count でない人数もある
+      return [
+        element.value === 'count' || (next?.type === TYPE.literal && /^ *人/.test(next.value))
+          ? quantity
+          : '.+',
+      ];
+    case TYPE.pound:
+    case TYPE.number:
+      return [quantity];
     default:
       return ['.+'];
   }
@@ -68,3 +82,15 @@ it('検証の手順書とスクリプトに書いた画面の部品の名前は�
   });
   expect(stale).toEqual([]);
 });
+
+it.each(['{count}人', '{publishers}人'])(
+  '人数の文言 %s は部品の名前「読める人」には一致しない',
+  (text) => {
+    const matches = (name: string) =>
+      patterns(parse(text)).some((pattern) => new RegExp(`^${pattern}$`).test(name));
+    expect(matches('12人')).toBe(true);
+    expect(matches('1,234人')).toBe(true);
+    expect(matches('<人数>人')).toBe(true);
+    expect(matches('読める人')).toBe(false);
+  },
+);

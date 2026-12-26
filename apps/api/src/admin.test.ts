@@ -29,6 +29,7 @@ import {
   memoryMailServer,
   memorySemanticSearch,
   memorySsoServer,
+  outboundPolicyFromEnv,
   uuidV7Ids,
 } from '@knowledge/adapters';
 import {
@@ -57,9 +58,12 @@ const SESSION_COOKIE = '__Host-knowledge-session';
 function setup({
   semanticSearch = true,
   loginEnv = {},
+  allowedHosts = '',
 }: {
   semanticSearch?: boolean;
   loginEnv?: Partial<LoginSettings>;
+  /** OUTBOUND_ALLOWED_HOSTS */
+  allowedHosts?: string;
 } = {}) {
   const users = new MemoryUserRepository();
   const tokens = new MemoryApiTokenRepository(users);
@@ -120,6 +124,7 @@ function setup({
     users,
     auditLogs: new MemoryAuditLogRepository(users),
     webhooks,
+    outbound: outboundPolicyFromEnv({ OUTBOUND_ALLOWED_HOSTS: allowedHosts }),
     siteSettings: new MemorySiteSettingsRepository(users),
     adminEmails: new Set<string>(),
     settingGroups: new MemorySettingGroupRepository(users),
@@ -1297,6 +1302,18 @@ describe('管理（/admin）', () => {
       expect(await refused.json()).toMatchObject({ code: 'SETTING_MANAGED_BY_ENV' });
     });
 
+    it('OUTBOUND_ALLOWED_HOSTS にないホストは保存できず（422）、確認でもつながない', async () => {
+      const s = setup({ semanticSearch: false, allowedHosts: 'search.example.com' });
+      const admin = await s.session('admin', 'admin');
+      const base = await (await s.request(path, admin.cookie)).json();
+      const refused = await s.request(path, admin.cookie, { ...next, base });
+      expect(refused.status).toBe(422);
+      expect(await refused.json()).toMatchObject({ code: 'HOST_NOT_ALLOWED' });
+      const check = await s.request(`${path}/check`, admin.cookie, { settings: next }, 'POST');
+      expect(await check.json()).toEqual({ failure: { reason: 'host_not_allowed', actual: null } });
+      expect(s.embeddingServer.connector.checked).toEqual([]);
+    });
+
     it('一般の人のセッションと管理者のトークンには使えない（403）', async () => {
       const s = setup();
       const member = await s.session('member');
@@ -1692,6 +1709,19 @@ describe('管理（/admin）', () => {
     expect(JSON.stringify(list)).not.toContain('whsec_');
   });
 
+  it('OUTBOUND_ALLOWED_HOSTS にないホストは 422 で、何も足さない', async () => {
+    const s = setup({ allowedHosts: 'search.example.com' });
+    const admin = await s.session('admin', 'admin');
+    const add = (url: string) => s.webhookRequest('POST', '', admin.cookie, { url });
+    const refused = await add('https://other.example.com/hooks');
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({ code: 'HOST_NOT_ALLOWED' });
+    expect(await (await s.request('/admin/webhooks', admin.cookie)).json()).toEqual({
+      webhooks: [],
+    });
+    expect((await add('https://search.example.com/hooks')).status).toBe(201);
+  });
+
   it.each([
     ['http と https のほか', 'ftp://search.example.com/hooks'],
     ['URL でない文字列', 'search'],
@@ -1707,7 +1737,7 @@ describe('管理（/admin）', () => {
     });
   });
 
-  it('Webhook の送り先は何度消しても 204 で、足したことと消したことがクエリーを除いた URL で監査ログに 1 件ずつ残る', async () => {
+  it('Webhook の送り先は何度消しても 204 で、足したことと消したことが送り先のオリジンだけで監査ログに 1 件ずつ残る', async () => {
     const s = setup();
     const admin = await s.session('admin', 'admin');
     s.setNow(new Date('2026-12-15T10:00:00+09:00'));
@@ -1727,7 +1757,7 @@ describe('管理（/admin）', () => {
       actor: expect.objectContaining({ id: admin.id }),
       targetId: id,
       targetUser: null,
-      detail: 'https://search.example.com/hooks',
+      detail: 'https://search.example.com',
     };
     expect(logs).toEqual([
       expect.objectContaining({ ...common, action: 'webhook.deleted' }),
@@ -1764,7 +1794,36 @@ describe('管理（/admin）', () => {
     expect(await missing.json()).toMatchObject({ code: 'WEBHOOK_NOT_FOUND' });
   });
 
-  it('Webhook の一覧・追加・削除・再送も、一般の人のセッションと管理者のトークンは 403', async () => {
+  it('署名の値を交換すると、新しい値をその応答でだけ返し、監査ログに残す。ない送り先は 404 WEBHOOK_NOT_FOUND', async () => {
+    const s = setup();
+    const admin = await s.session('admin', 'admin');
+    const url = 'https://search.example.com/hooks?key=k1';
+    const created = await (await s.webhookRequest('POST', '', admin.cookie, { url })).json();
+    const { id } = created.webhook;
+    const rotated = await s.webhookRequest('POST', `/${id}/rotate-secret`, admin.cookie);
+    expect(rotated.status).toBe(200);
+    const body = await rotated.json();
+    expect(body).toEqual({
+      webhook: created.webhook,
+      secret: expect.stringMatching(/^whsec_/),
+      previousUntil: expect.any(String),
+    });
+    expect(body.secret).not.toBe(created.secret);
+    const { logs } = await (await s.request('/admin/audit-logs', admin.cookie)).json();
+    expect(logs[0]).toMatchObject({
+      action: 'webhook.secret_rotated',
+      targetId: id,
+      detail: 'https://search.example.com',
+    });
+    expect(JSON.stringify(logs)).not.toMatch(/whsec_|k1/);
+
+    const path = `/${crypto.randomUUID()}/rotate-secret`;
+    const missing = await s.webhookRequest('POST', path, admin.cookie);
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ code: 'WEBHOOK_NOT_FOUND' });
+  });
+
+  it('Webhook の一覧・追加・削除・再送・署名の値の交換も、一般の人のセッションと管理者のトークンは 403', async () => {
     const s = setup();
     const member = await s.session('member');
     const adminToken = s.token('admin2', { role: 'admin' });
@@ -1773,9 +1832,10 @@ describe('管理（/admin）', () => {
       expect((await s.request('/admin/webhooks', auth)).status).toBe(403);
       expect((await s.webhookRequest('POST', '', auth, { url })).status).toBe(403);
       expect((await s.webhookRequest('DELETE', `/${crypto.randomUUID()}`, auth)).status).toBe(403);
-      expect((await s.webhookRequest('POST', `/${crypto.randomUUID()}/retry`, auth)).status).toBe(
-        403,
-      );
+      for (const action of ['retry', 'rotate-secret']) {
+        const path = `/${crypto.randomUUID()}/${action}`;
+        expect((await s.webhookRequest('POST', path, auth)).status).toBe(403);
+      }
     }
   });
 });

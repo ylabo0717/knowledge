@@ -9,8 +9,8 @@ export interface FakeTeiRequest {
   truncate?: boolean;
 }
 
-/** 偽物の TEI の返し方。hang なら応答を返さない（テストが止めるまで待たせる） */
-export type FakeTeiReply = { status: number; body: unknown } | 'hang';
+/** 偽物の TEI の返し方。location は転送先。hang なら応答を返さない（テストが止めるまで待たせる） */
+export type FakeTeiReply = { status: number; body: unknown; location?: string } | 'hang';
 
 /** 1 回の要求で受け付ける入力の数。TEI の --max-client-batch-size の既定と同じ */
 export const FAKE_TEI_MAX_BATCH = 32;
@@ -25,6 +25,8 @@ export class FakeTei {
   reply: (request: FakeTeiRequest) => FakeTeiReply;
   /** GET /info の応答。null なら 404 */
   info: { model_id: string; model_sha: string | null } | null = null;
+  /** GET /info を転送する先。null なら転送しない */
+  infoLocation: string | null = null;
 
   private constructor(
     private readonly server: Server,
@@ -41,6 +43,10 @@ export class FakeTei {
     const server = createServer();
     const tei = new FakeTei(server, dimensions);
     server.on('request', async (req, res) => {
+      if (req.method === 'GET' && req.url === '/info' && tei.infoLocation !== null) {
+        res.writeHead(307, { location: tei.infoLocation }).end();
+        return;
+      }
       if (req.method === 'GET' && req.url === '/info' && tei.info !== null) {
         res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(tei.info));
         return;
@@ -53,7 +59,10 @@ export class FakeTei {
       tei.requests.push(request);
       const reply = tei.reply(request);
       if (reply === 'hang') return;
-      res.writeHead(reply.status, { 'content-type': 'application/json' });
+      res.writeHead(reply.status, {
+        'content-type': 'application/json',
+        ...(reply.location !== undefined && { location: reply.location }),
+      });
       res.end(JSON.stringify(reply.body));
     });
     await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));

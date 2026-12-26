@@ -59,7 +59,6 @@ import {
 } from '../../lib/autosave';
 import { bodyLang } from '../../lib/body-words';
 import { endSentence } from '../../lib/end-sentence';
-import { closedOf } from '../../lib/note-display';
 import type { Rendered } from '../../lib/preview-updates';
 import {
   type AttachmentRef,
@@ -75,6 +74,7 @@ import {
   reviewReady,
   shareUrl,
 } from '../../lib/publish-confirm';
+import { publicationAudience, publicationStatus } from '../../lib/restricted-audience';
 import { useNoteWords } from '../../lib/use-note-words';
 import { BodyHtml } from '../body-html';
 import { CopyLink } from '../copy-link';
@@ -84,6 +84,7 @@ import { PublishCheckUsage } from '../usage-recorders';
 import { CommentsCheckbox, type CommentsSetting, useCommentsSetting } from './comments-setting';
 import { LostPeople } from './lost-people';
 import { PeoplePicker } from './people-picker';
+import { RestrictedAudience } from './restricted-audience';
 
 /** 公開中の版を読む（GET /notes/{id}?format=markdown）。まだ公開していなければ（404）null、読めなければ failed */
 export async function readPublication(
@@ -138,6 +139,7 @@ export function publishTroubleText(
   trouble: PublishTrouble,
   { open, closed }: Pick<PublishPlan, 'open' | 'closed'>,
   t: Words<'Publish'>,
+  target: PublishTarget,
 ): string {
   switch (trouble.kind) {
     case 'failed':
@@ -146,7 +148,7 @@ export function publishTroubleText(
       // 公開と一緒に変えようとした公開範囲で書く。確定できていれば、画面が持つ公開先はまだ変わる前のもの
       return t(
         trouble.checking ? 'trouble.checking' : 'trouble.unknown',
-        closedOf(trouble.audience.visibility),
+        publicationStatus(target, trouble.audience),
       );
     case 'notPublished':
       return t('trouble.notPublished', { open, closed });
@@ -276,7 +278,7 @@ export function PublishControl({
               ? audienceLabel(state.target, t, words)
               : t(`audience.${state.target.visibility}`),
             publishedRevision,
-            ...closedOf(state.target.visibility),
+            closed: plan.closed,
             a: (text) => (
               <Link href={`/notes/${note.id}/revisions/${publishedRevision}`} className={textLink}>
                 {text}
@@ -473,7 +475,12 @@ function Confirming({
     <>
       <div className="grid gap-1">
         <DialogTitle>{plan.title}</DialogTitle>
-        <DialogDescription>{plan.readers}</DialogDescription>
+        <DialogDescription>
+          {plan.readers}
+          {next.visibility === 'restricted' && !plan.share && (
+            <span className="block">{t(`addReaders.${plan.review}`)}</span>
+          )}
+        </DialogDescription>
       </div>
       <section
         aria-label={t('review')}
@@ -482,6 +489,10 @@ function Confirming({
         tabIndex={0}
         className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto rounded-control"
       >
+        {next.visibility === 'restricted' &&
+          [...next.readers, ...next.coEditors].some((person) => person.disabled) && (
+            <p className={`m-0 ${hint}`}>{t('disabledAccess')}</p>
+          )}
         <Troubles
           state={state}
           plan={plan}
@@ -514,6 +525,11 @@ function Confirming({
             self={note?.id ?? null}
           />
         )}
+        {next.visibility === 'restricted' &&
+          plan.share &&
+          (coEditing || plan.review === 'changes' || next.coEditors.length > 0) && (
+            <RestrictedAudience readers={next.readers} coEditors={next.coEditors} />
+          )}
         {marked && (
           <OutdatedChoice
             keeps={keepsOutdated}
@@ -552,7 +568,7 @@ function Confirming({
           data-agent-confirm={plan.agentConfirm}
           onClick={confirm}
         >
-          <AudienceIcon visibility={next.visibility} />
+          {plan.share ? <AudienceIcon visibility={next.visibility} /> : <LockIcon />}
           {sending === 'sending'
             ? t('publishing', { closed })
             : sending === 'checking'
@@ -742,13 +758,15 @@ function Troubles({
       {publishTrouble !== null && (
         <div role="alert" className={alert}>
           <p className="m-0">
-            <FailureMessage>{publishTroubleText(publishTrouble, plan, t)}</FailureMessage>
+            <FailureMessage>
+              {publishTroubleText(publishTrouble, plan, t, state.target)}
+            </FailureMessage>
           </p>
           {publishTrouble.kind === 'unknown' && !publishTrouble.checking && (
             <div className={`${actions} mt-2`}>
               <Button onClick={() => fire({ type: 'checkPublication' })}>
                 <RefreshIcon />
-                {t('check', closedOf(publishTrouble.audience.visibility))}
+                {t('check', publicationStatus(state.target, publishTrouble.audience))}
               </Button>
             </div>
           )}
@@ -915,6 +933,7 @@ function useBase(
   const t = useTranslations('Publish');
   const [base, setBase] = useState<Base>({ kind: 'loading' });
   const { visibility, publishedRevision } = target;
+  const { closed } = publicationAudience(target);
   useEffect(() => {
     if (id === undefined) return;
     let current = true;
@@ -927,9 +946,7 @@ function useBase(
           setBase({
             kind: 'failed',
             message:
-              publication === null
-                ? t('base.missing', closedOf(visibility))
-                : t('base.failed', closedOf(visibility)),
+              publication === null ? t('base.missing', { closed }) : t('base.failed', { closed }),
             retry: load,
           });
           return;
@@ -948,7 +965,7 @@ function useBase(
     return () => {
       current = false;
     };
-  }, [id, visibility, publishedRevision, fire, t]);
+  }, [id, visibility, publishedRevision, closed, fire, t]);
   return base;
 }
 
@@ -956,7 +973,7 @@ function useBase(
 function Changes({ base, draft, target }: { base: Base; draft: Draft; target: PublishTarget }) {
   const t = useTranslations('Publish');
   const { displayTitle, joinTags, aiGeneratedText } = useNoteWords();
-  const closed = closedOf(target.visibility);
+  const closed = { closed: publicationAudience(target).closed };
   if (base.kind === 'loading') {
     return <p className={`m-0 ${hint}`}>{t('base.loading', closed)}</p>;
   }

@@ -9,6 +9,7 @@ import type {
   Clock,
   Embedder,
   EmbeddingConnector,
+  OutboundPolicy,
   SettingGroupRepository,
 } from '../ports/index.js';
 import { isAdmin } from './admin.js';
@@ -17,6 +18,7 @@ import type { EmbeddingSource } from './embeddings.js';
 /** 意味検索の設定を読み、推論サーバーにつなぐのに要るもの */
 export interface SemanticSearchSettingsDeps {
   settingGroups: SettingGroupRepository;
+  outbound: OutboundPolicy;
   embeddingServer: {
     /** 環境変数で決めた設定。あれば管理画面の設定より優先し、画面では変えられない */
     env: SemanticSearchSettings | null;
@@ -40,20 +42,51 @@ const settingsOf = async (deps: SemanticSearchSettingsDeps): Promise<SemanticSea
   (await deps.settingGroups.get('semanticSearch')) ??
   INITIAL_SEMANTIC_SEARCH_SETTINGS;
 
+/**
+ * 推論サーバーにつなぐ口。管理画面で決めた URL には、運用者が許していなければつながない。保存したあとで許さなくなることも
+ * あるので、保存するときだけでなく使うたびに照合する。環境変数の URL は運用者が決めたものなので照合しない
+ */
+function connectorOf({
+  outbound,
+  embeddingServer: { env, connector },
+}: SemanticSearchSettingsDeps): EmbeddingConnector {
+  if (env !== null) return connector;
+  const refused = () =>
+    new EmbeddingConnectionError(
+      'host_not_allowed',
+      '推論サーバーのホストが OUTBOUND_ALLOWED_HOSTS にない',
+    );
+  return {
+    connect: (server) => {
+      const embedder = connector.connect(server);
+      if (outbound.allows(server.url)) return embedder;
+      return { model: embedder.model, embed: () => Promise.reject(refused()) };
+    },
+    check: async (server) => {
+      if (!outbound.allows(server.url)) throw refused();
+      await connector.check(server);
+    },
+    checkModel: async (server) => {
+      if (!outbound.allows(server.url)) throw refused();
+      await connector.checkModel(server);
+    },
+  };
+}
+
 /** いま効いている、埋め込みを作る口と類似度の下限。意味検索を使わなければ null */
 export async function currentEmbedding(
   deps: SemanticSearchSettingsDeps,
 ): Promise<{ embedder: Embedder; minSimilarity: number } | null> {
   const { minSimilarity, ...server } = await settingsOf(deps);
   if (server.url === '') return null;
-  return { embedder: deps.embeddingServer.connector.connect(server), minSimilarity };
+  return { embedder: connectorOf(deps).connect(server), minSimilarity };
 }
 
 /** 索引を作るときに使う、埋め込みを作る口と、作っている間も設定が同じかを確かめる口。意味検索を使わなければ null */
 export async function embeddingForIndex(
   deps: SemanticSearchSettingsDeps,
 ): Promise<{ embedder: Embedder; source: EmbeddingSource } | null> {
-  const { connector } = deps.embeddingServer;
+  const connector = connectorOf(deps);
   const { url, model, revision } = await settingsOf(deps);
   if (url === '') return null;
   const server = { url, model, revision };
@@ -93,11 +126,13 @@ const sameSettings = (a: SemanticSearchSettings, b: SemanticSearchSettings) =>
 /**
  * - changed: base を見たあとにほかの管理者が変えていて、何も変えなかった。current はいまの設定
  * - managed_by_env: 環境変数で決めている
+ * - host_not_allowed: 運用者が送信を許していないホスト
  */
 export type SemanticSearchSettingsUpdateResult =
   | { kind: 'saved'; view: SemanticSearchSettingsView }
   | { kind: 'changed'; current: SemanticSearchSettingsView }
   | { kind: 'managed_by_env' }
+  | { kind: 'host_not_allowed' }
   | { kind: 'forbidden' };
 
 /** 意味検索の設定を next に変える。base は変える人が見ていた設定で、ログインの設定と同じく、いまの設定と照合する */
@@ -109,6 +144,7 @@ export async function updateSemanticSearchSettings(
 ): Promise<SemanticSearchSettingsUpdateResult> {
   if (!isAdmin(viewer)) return { kind: 'forbidden' };
   if (deps.embeddingServer.env !== null) return { kind: 'managed_by_env' };
+  if (next.url !== '' && !deps.outbound.allows(next.url)) return { kind: 'host_not_allowed' };
   const stored = await deps.settingGroups.get('semanticSearch');
   const current = stored ?? INITIAL_SEMANTIC_SEARCH_SETTINGS;
   const saved = { kind: 'saved', view: { settings: next, managedByEnv: false } } as const;
@@ -151,11 +187,10 @@ export async function checkEmbedding(
   draft: SemanticSearchSettings | null,
 ): Promise<EmbeddingCheckResult> {
   if (!isAdmin(viewer)) return { kind: 'forbidden' };
-  const { env, connector } = deps.embeddingServer;
-  const { url, model, revision } = env ?? draft ?? (await settingsOf(deps));
+  const { url, model, revision } = deps.embeddingServer.env ?? draft ?? (await settingsOf(deps));
   if (url === '') return { kind: 'not_configured' };
   try {
-    await connector.check({ url, model, revision });
+    await connectorOf(deps).check({ url, model, revision });
     return { kind: 'done', failure: null };
   } catch (error) {
     if (!(error instanceof EmbeddingConnectionError)) throw error;

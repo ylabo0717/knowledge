@@ -258,6 +258,7 @@ describe('API', () => {
     webhooks: {
       list: untouched,
       create: untouched,
+      rotateSecret: untouched,
       delete: untouched,
       retry: untouched,
     },
@@ -303,6 +304,7 @@ describe('API', () => {
       status: untouched,
       search: untouched,
     },
+    outbound: { allows: untouched },
     embeddingServer: {
       env: null,
       connector: { connect: untouched, check: untouched, checkModel: untouched },

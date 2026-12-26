@@ -127,7 +127,7 @@ const DESCRIPTION = `画面・AI エージェント・ほかのシステムが�
 
 - \`webhook-id\`: 知らせの ID。送り直しでは、その間に新しい変更がなければ同じ
 - \`webhook-timestamp\`: 送った時刻（UNIX 時間の秒）
-- \`webhook-signature\`: \`v1,\` に続けて、\`<webhook-id>.<webhook-timestamp>.<本文>\` の HMAC-SHA256 を Base64 にしたもの。鍵は、登録したときに一度だけ返す \`whsec_…\` の \`whsec_\` を除いた部分を Base64 で戻した 32 バイト
+- \`webhook-signature\`: \`v1,\` に続けて、\`<webhook-id>.<webhook-timestamp>.<本文>\` の HMAC-SHA256 を Base64 にしたもの。鍵を交換してからしばらくは、前の鍵で作ったものも空白で区切って並ぶので、どれか 1 つが合えばよい。鍵は、登録したときと交換したとき（\`POST /admin/webhooks/{id}/rotate-secret\`）に一度だけ返す \`whsec_…\` の \`whsec_\` を除いた部分を Base64 で戻した 32 バイト
 
 受け取る側は、次のようにする。
 

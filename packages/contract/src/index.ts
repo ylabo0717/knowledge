@@ -1755,8 +1755,14 @@ export const semanticSearchSettingsInput = semanticSearchSettings
 export const embeddingCheckResult = z.object({
   failure: z
     .object({
-      /** unreachable: 応答がない、not_embedding: 埋め込みを作れない、dimensions: 次元が違う、model_mismatch: 読み込んでいるモデルが設定と違う */
-      reason: z.enum(['unreachable', 'not_embedding', 'dimensions', 'model_mismatch']),
+      /** unreachable: 応答がない、not_embedding: 埋め込みを作れない、dimensions: 次元が違う、model_mismatch: 読み込んでいるモデルが設定と違う、host_not_allowed: サーバーの設定（OUTBOUND_ALLOWED_HOSTS）で送信を許していないホスト */
+      reason: z.enum([
+        'unreachable',
+        'not_embedding',
+        'dimensions',
+        'model_mismatch',
+        'host_not_allowed',
+      ]),
       /** 推論サーバーが読み込んでいるモデル。model_mismatch でなければ null。revision は、推論サーバーが知らせなければ null */
       actual: z.object({ model: z.string(), revision: z.string().nullable() }).nullable(),
     })
@@ -1896,7 +1902,7 @@ export const adminUser = userSummary.extend({
  * settings.announcement_changed（お知らせを変えた）なら targetId は null で、detail は変えたあとの文（JSON の message。空ならやめた）。
  * settings.usage_records_changed（利用の記録の残し方を変えた）なら targetId は null で、detail は変えたあとの設定（JSON）。
  * settings.mail_template_changed（メールの文面を変えた）なら targetId は null で、detail は種類（kind）と変えたあとの文面（JSON）。
- * webhook.created・webhook.deleted（Webhook の送り先を足した・消した）なら targetId は送り先の ID で、detail はクエリーを除いた URL。
+ * webhook.created・webhook.deleted・webhook.secret_rotated（Webhook の送り先を足した・消した・署名に使う秘密の値を交換した）なら targetId は送り先の ID で、detail は URL のオリジン（パスとクエリーは含まない）。
  * user.sso_linked（ユーザーに SSO のアカウントを初めてひも付けた）なら actor も対象もその人で、detail は発行者（issuer）。
  * user.login_blocked（ログインコードの間違いが上限を超え、ユーザーのログインをしばらく止めた）なら、だれが試したか分からないので actor は null で、detail も null。
  * user.login_link_used（サーバーで発行した 1 回限りのリンクでログインした）なら actor も対象もその人で、detail は null。
@@ -1923,6 +1929,7 @@ export const auditLog = z.object({
     'settings.usage_records_changed',
     'webhook.created',
     'webhook.deleted',
+    'webhook.secret_rotated',
     'user.sso_linked',
     'user.login_blocked',
     'user.login_link_used',
@@ -2021,14 +2028,22 @@ const webhookUrl = z
 
 /**
  * Webhook が届かなかったわけの分類。HTTP_500 のような形は 2xx のほかの応答の状態、TIMEOUT は時間の上限までに応答がない、
- * CONNECTION_FAILED は名前を引けない・つながらない・証明書を確かめられない、ADDRESS_NOT_ALLOWED は送れないアドレス
+ * CONNECTION_FAILED は名前を引けない・つながらない・証明書を確かめられない、ADDRESS_NOT_ALLOWED は送れないアドレス、
+ * HOST_NOT_ALLOWED はサーバーの設定（OUTBOUND_ALLOWED_HOSTS）で送信を許していないホスト、
+ * SECRET_UNREADABLE は署名に使う秘密の値を読めない（サーバーの SETTINGS_SECRET が替わった。値を交換すれば送れる）
  */
 const webhookFailure = z.union([
   z.templateLiteral(['HTTP_', z.number().int()]),
-  z.enum(['TIMEOUT', 'CONNECTION_FAILED', 'ADDRESS_NOT_ALLOWED']),
+  z.enum([
+    'TIMEOUT',
+    'CONNECTION_FAILED',
+    'ADDRESS_NOT_ALLOWED',
+    'HOST_NOT_ALLOWED',
+    'SECRET_UNREADABLE',
+  ]),
 ]);
 
-/** Webhook の送り先（管理画面の /admin/webhooks）。署名に使う秘密の値は、足したときにだけ返す */
+/** Webhook の送り先（管理画面の /admin/webhooks）。署名に使う秘密の値は、足したときと交換したときにだけ返す */
 export const webhook = z.object({
   id: z.string(),
   url: z.url(),
@@ -2572,6 +2587,11 @@ const errors = {
       'メールの設定をやめるとログインコードを送信できなくなり、SSO も設定されていないため、誰もログインできなくなります。先に SSO の設定をしてください。',
   },
   SSO_NOT_CONFIGURED: { status: 409, message: 'SSO が設定されていません。' },
+  HOST_NOT_ALLOWED: {
+    status: 422,
+    message:
+      'この URL のホストへの送信は、サーバーの設定（OUTBOUND_ALLOWED_HOSTS）で許可されていません。必要な場合は、サーバーの運用者に追加を依頼してください。',
+  },
   SEMANTIC_SEARCH_NOT_CONFIGURED: { status: 409, message: '意味検索が設定されていません。' },
   OWN_ACCOUNT: {
     status: 409,
@@ -3759,7 +3779,7 @@ export const contract = {
         inputStructure: 'detailed',
         summary: '公開する',
         description:
-          'いまの下書きを公開中の版にし、ほかの人に見せる。持ち主と共同編集者ができる。人も AI も同じ。ほかの共同編集者か持ち主が編集している間は、何も書かずに 409 NOTE_BEING_EDITED を返し、data.current にいまの下書き（編集している人は editing）を添える（If-Match の食い違いより先に確かめる。トークンでも同じ）。If-Match に、見ている下書きのバージョン番号を送る。本文の visibility と publishedRevision には、公開する人が確かめた公開範囲と、比べた公開中の版の番号（まだ公開していなければ null）を、下書きの値のまま必ず送る（AI も、直前に受け取った下書きの値を送る）。visibility が restricted なら、readers に下書きの readers のユーザー名（handle）をすべて送る（省くと、だれも指定していないと確かめたことになる）。If-Match と一緒に照合し、どれかがいまと違えば（ほかの画面で公開範囲か読める人を変えた・公開した）何もせずに 409 PUBLISH_TARGET_CHANGED を返し、data.current にいまの下書きを添える。まだ公開していなくても同じに照合する。visibility は確かめた値で、公開範囲は変えない（いまと違う値を送ると 409）。バージョン番号・公開範囲・公開中の版のどれかを省くと、照合しない公開になるので受け付けない（If-Match は 428、visibility と publishedRevision は 400）。If-Match も食い違えば、先に 409 CONFLICT を返す。下書きが公開中の版と同じ（まだ何も書いていないノートも含む）なら何もせずに 200 を返す。フィードに流すかは前に公開した版との差で決める。本文に秘密情報らしいもの（Gitleaks の既定のルール）があるか、長すぎて時間の上限までに調べきれなければ、人の公開は 422 SECRETS_FOUND で止め、確かめて confirmSecrets: true を付ければ公開する。トークン（AI）の公開は confirmSecrets を付けても 422 SECRETS_REFUSED で断る。本文はここで HTML に変換する（作成と下書きの更新では変換しない）。本文の @ユーザー名 で呼んだ有効な人のうち、このノートを読める人に知らせる（同じノートからは 1 人 1 回だけ）。下書きのタグ・絵文字・AI 生成の印もここでほかの人に見えるようになる。変換が時間の上限までに終わらなければ、人も AI も 422 BODY_TOO_COMPLEX で断る。本文は Content-Type: application/json の JSON で送る（本文のない POST はフォームの送信と区別できない）',
+          'いまの下書きを公開中の版にし、ほかの人に見せる。持ち主と共同編集者ができる。人も AI も同じ。ほかの共同編集者か持ち主が編集している間は、何も書かずに 409 NOTE_BEING_EDITED を返し、data.current にいまの下書き（編集している人は editing）を添える（If-Match の食い違いより先に確かめる。トークンでも同じ）。If-Match に、見ている下書きのバージョン番号を送る。本文の visibility と publishedRevision には、公開する人が確かめた公開範囲と、比べた公開中の版の番号（まだ公開していなければ null）を、下書きの値のまま必ず送る（AI も、直前に受け取った下書きの値を送る）。visibility が restricted なら、readers に下書きの readers のユーザー名（handle）をすべて送る（省くと、だれも指定していないと確かめたことになる）。共同編集者も確かめたときは、coEditors に同じ下書きの共同編集者全員のユーザー名を送る（いなければ空の配列。省けば共同編集者は照合しない）。If-Match と一緒に照合し、どれかがいまと違えば（ほかの画面で公開範囲か読める人を変えた・公開した）何もせずに 409 PUBLISH_TARGET_CHANGED を返し、data.current にいまの下書きを添える。まだ公開していなくても同じに照合する。visibility は確かめた値で、公開範囲は変えない（いまと違う値を送ると 409）。バージョン番号・公開範囲・公開中の版のどれかを省くと、照合しない公開になるので受け付けない（If-Match は 428、visibility と publishedRevision は 400）。If-Match も食い違えば、先に 409 CONFLICT を返す。下書きが公開中の版と同じ（まだ何も書いていないノートも含む）なら何もせずに 200 を返す。フィードに流すかは前に公開した版との差で決める。本文に秘密情報らしいもの（Gitleaks の既定のルール）があるか、長すぎて時間の上限までに調べきれなければ、人の公開は 422 SECRETS_FOUND で止め、確かめて confirmSecrets: true を付ければ公開する。トークン（AI）の公開は confirmSecrets を付けても 422 SECRETS_REFUSED で断る。本文はここで HTML に変換する（作成と下書きの更新では変換しない）。本文の @ユーザー名 で呼んだ有効な人のうち、このノートを読める人に知らせる（同じノートからは 1 人 1 回だけ）。下書きのタグ・絵文字・AI 生成の印もここでほかの人に見えるようになる。変換が時間の上限までに終わらなければ、人も AI も 422 BODY_TOO_COMPLEX で断る。本文は Content-Type: application/json の JSON で送る（本文のない POST はフォームの送信と区別できない）',
         tags: ['notes'],
       })
       .errors({
@@ -3792,13 +3812,13 @@ export const contract = {
              * 省くと、だれも指定していないと確かめたことにするので、照合しない公開にはならない
              */
             readers: z.array(z.string()).default([]),
-            // coEditors・audience・clearOutdated は MCP の publish_note が受け取らないので、ツールの説明にもなる上の description ではなく、ここで説明する
             coEditors: z
               .array(z.string())
               .optional()
               .describe(
-                '公開する人が確かめた共同編集者のユーザー名（順番は問わない）。いまと違えば公開せずに 409 PUBLISH_TARGET_CHANGED。省けば照合しない',
+                '同じ下書きの coEditors 全員のユーザー名（handle）。いなければ空の配列。順番を問わず照合し、いまと違えば公開せずに 409 PUBLISH_TARGET_CHANGED。省けば照合しない',
               ),
+            // MCP の publish_note は audience と clearOutdated を受け取らないので、ツールの説明にもなる上の description ではなく、ここで説明する
             audience: nextAudience
               .optional()
               .describe(
@@ -3821,7 +3841,7 @@ export const contract = {
         path: '/notes/{id}/visibility',
         summary: '公開範囲と読める人の変更',
         description:
-          '公開範囲を public（全員が読める）、restricted（本人と、本人が指定した人だけ）、private（本人だけ）のどれかに変える。restricted なら、読める人のユーザー名をすべて readers で送れば、一覧ごと同時に替わる（いない人・無効になった人・管理者の承認を待っている人がいれば、何も変えずに 404 READERS_NOT_FOUND で data.handles にその人のユーザー名を返す）。readers を省けば、restricted のままなら変えず、restricted にするならだれも指定しない。1 人ずつなら PUT /notes/{id}/readers/{handle} で足せる。restricted からほかに変えると、指定した人は残らない。private に変えると、共同編集者も残らない。変えられるのは持ち主だけ（共同編集者には 403）。人も AI も同じ。公開中の版はそのままで、誰に見せるかだけが変わる（公開中の版の範囲をすぐに変える、明示の操作）。本文を変えないので If-Match は要らず、バージョン番号も上げない。変えたあとに古い公開先を送った POST /notes/{id}/publish は 409 PUBLISH_TARGET_CHANGED になる。まだ公開していないノートの公開範囲も、公開する前にこれで変える（未公開のあいだは本人にしか見えない）。publishedRevision（比べた公開中の版の番号。まだ公開していないと見ていたなら null）を必ず送り、いまの公開中の版と違えば公開範囲を変えずに 409 PUBLISH_TARGET_CHANGED を返す（いまと同じ公開範囲を送っても照合する。見ていない版をほかの人に見せないため）。confirmed に、確かめたいまの公開範囲と読める人（共同編集者は省ける）を送れば、それも照合し、どれかが違えば同じ 409 を返す（だれが読めなくなるかを確かめてから変えるため。省けば照合しない）。いまと同じ公開範囲でも 200 で下書きを返す。検索の索引は数秒ほどで新しい公開範囲になるが、それまでもほかの人の検索には出ない。ゴミ箱のノートは本人にも 404',
+          '公開範囲を public（全員が読める）、restricted（持ち主と指定読者、共同編集者）、private（持ち主だけ）のどれかに変える。どの範囲でも管理者は画面から読める。restricted なら、読める人のユーザー名をすべて readers で送れば、一覧ごと同時に替わる（いない人・無効になった人・管理者の承認を待っている人がいれば、何も変えずに 404 READERS_NOT_FOUND で data.handles にその人のユーザー名を返す）。readers を省けば、restricted のままなら変えず、restricted にするならだれも指定しない。1 人ずつなら PUT /notes/{id}/readers/{handle} で足せる。restricted からほかに変えると、指定した人は残らない。private に変えると、共同編集者も残らない。変えられるのは持ち主だけ（共同編集者には 403）。人も AI も同じ。公開中の版はそのままで、誰に見せるかだけが変わる（公開中の版の範囲をすぐに変える、明示の操作）。本文を変えないので If-Match は要らず、バージョン番号も上げない。変えたあとに古い公開先を送った POST /notes/{id}/publish は 409 PUBLISH_TARGET_CHANGED になる。まだ公開していないノートの公開範囲も、公開する前にこれで変える（未公開のあいだは持ち主と共同編集者だけが読める）。publishedRevision（比べた公開中の版の番号。まだ公開していないと見ていたなら null）を必ず送り、いまの公開中の版と違えば公開範囲を変えずに 409 PUBLISH_TARGET_CHANGED を返す（いまと同じ公開範囲を送っても照合する。見ていない版をほかの人に見せないため）。confirmed に、確かめたいまの公開範囲と読める人（共同編集者は省ける）を送れば、それも照合し、どれかが違えば同じ 409 を返す（だれが読めなくなるかを確かめてから変えるため。省けば照合しない）。いまと同じ公開範囲でも 200 で下書きを返す。検索の索引は数秒ほどで新しい公開範囲になるが、それまでもほかの人の検索には出ない。ゴミ箱のノートは本人にも 404',
         tags: ['notes'],
       })
       .errors({
@@ -3841,7 +3861,7 @@ export const contract = {
             .object({
               visibility,
               readers: z.array(z.string()),
-              /** 非公開にすると外れるので、だれが外れるかを確かめたなら送る。省けば照合しない */
+              /** 変更前の共同編集者のユーザー名。変更後も読める人や非公開にすると外れる人を確かめたなら送る。省けば照合しない */
               coEditors: z.array(z.string()).optional(),
             })
             .optional(),
@@ -5058,7 +5078,7 @@ export const contract = {
         method: 'GET',
         path: '/users',
         summary: '@ユーザー名 で呼ぶ人の候補',
-        description: `本文とコメントに @ユーザー名 と書いて呼べる人を返す。表示名かユーザー名に q を含む人を、q で始まる人を先に（同じならユーザー名の文字コードの順）、limit 人まで返す。全角と半角、英字の大文字と小文字は区別せず、q の先頭の @ は除く。q を省くか @ だけなら全員から返す。自分と、無効になった人（退職者）、管理者の承認を待っている人は返さない。書いた人の候補（GET /authors）と違い、ノートを書いていない人（読むだけの人）も返す。メンションは、書いたことのない人にも届けるため。返すのは ID・ユーザー名・表示名だけで、メールアドレス・役割・最後にログインした日時は返さない。応答は読む人ごとに違うので、Cache-Control: private, no-store を付ける`,
+        description: `本文やコメントで呼ぶ人、指定読者、共同編集者の候補を返す。表示名の照合では空白を無視する。表示名かユーザー名に q を含む人を、q で始まる人を先に（同じならユーザー名の文字コードの順）、limit 人まで返す。全角と半角、英字の大文字と小文字は区別せず、q の先頭の @ は除く。q を省くか @ だけなら全員から返す。自分と、無効になった人（退職者）、管理者の承認を待っている人は返さない。書いた人の候補（GET /authors）と違い、ノートを書いていない人（読むだけの人）も返す。メンションは、書いたことのない人にも届けるため。ID・ユーザー名・表示名・無効かどうか・本人が公開している所属を返す。メールアドレス・管理者権限・最後にログインした日時は返さない。応答は読む人ごとに違うので、Cache-Control: private, no-store を付ける`,
         tags: ['users'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -5069,7 +5089,11 @@ export const contract = {
           limit: z.coerce.number().int().min(1).max(MENTION_CANDIDATES_MAX).default(10),
         }),
       )
-      .output(z.object({ users: z.array(userSummary) })),
+      .output(
+        z.object({
+          users: z.array(userSummary.extend({ affiliation: introduction.shape.affiliation })),
+        }),
+      ),
 
     get: reader
       .route({
@@ -5927,7 +5951,7 @@ export const contract = {
           method: 'PATCH',
           path: '/admin/settings/semantic-search',
           summary: '意味検索の設定の変更（管理）',
-          description: `意味検索の設定を変え、変えたあとの設定を返す。次の検索と、次の 1 分ごとの索引の更新から効く。model か revision を変えると、すべてのノートと添付ファイルの索引を作り直し、終わるまでおすすめの検索は全文検索だけで返す。base に、変えるもとにした設定（GET /admin/settings/semantic-search の応答）を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの設定を添える。もう送った内容になっていれば、base が違っても 200。環境変数で決めていれば 409 SETTING_MANAGED_BY_ENV。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${RECENT_LOGIN}。${ADMIN_ONLY}`,
+          description: `意味検索の設定を変え、変えたあとの設定を返す。次の検索と、次の 1 分ごとの索引の更新から効く。model か revision を変えると、すべてのノートと添付ファイルの索引を作り直し、終わるまでおすすめの検索は全文検索だけで返す。base に、変えるもとにした設定（GET /admin/settings/semantic-search の応答）を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの設定を添える。もう送った内容になっていれば、base が違っても 200。環境変数で決めていれば 409 SETTING_MANAGED_BY_ENV。サーバーの設定（OUTBOUND_ALLOWED_HOSTS）で許していないホストは 422 HOST_NOT_ALLOWED。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${RECENT_LOGIN}。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
@@ -5935,6 +5959,7 @@ export const contract = {
           FORBIDDEN: errors.FORBIDDEN,
           CONFLICT: semanticSearchSettingsChanged,
           SETTING_MANAGED_BY_ENV: errors.SETTING_MANAGED_BY_ENV,
+          HOST_NOT_ALLOWED: errors.HOST_NOT_ALLOWED,
         })
         .input(
           semanticSearchSettingsInput.safeExtend({
@@ -6179,10 +6204,14 @@ export const contract = {
           path: '/admin/webhooks',
           successStatus: 201,
           summary: 'Webhook の送り先の追加（管理）',
-          description: `ノートの公開・更新・公開範囲の変更・ゴミ箱・「古い」の切り替えがあったことを、1〜2 秒で知らせる送り先を足す。足した直後にも 1 回送るので、届くかどうかをすぐ確かめられる。送るのは変更があったことだけで、中身は受け取った側が GET /changes で読む。secret（送った知らせの署名を確かめる値）を返すのはこの応答だけで、あとから読み出せない。url は http か https で、${WEBHOOK_URL_MAX_LENGTH} 文字まで。ユーザー名・パスワードと # は付けられない。監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
+          description: `ノートの公開・更新・公開範囲の変更・ゴミ箱・「古い」の切り替えがあったことを、1〜2 秒で知らせる送り先を足す。足した直後にも 1 回送るので、届くかどうかをすぐ確かめられる。送るのは変更があったことだけで、中身は受け取った側が GET /changes で読む。secret（送った知らせの署名を確かめる値）を返すのはこの応答だけで、あとから読み出せない。替えるときは POST /admin/webhooks/{id}/rotate-secret。url は http か https で、${WEBHOOK_URL_MAX_LENGTH} 文字まで。ユーザー名・パスワードと # は付けられない。サーバーの設定（OUTBOUND_ALLOWED_HOSTS）で許していないホストは 422 HOST_NOT_ALLOWED で、足したあとで許さなくなれば送らない（lastError が同じ値になる）。監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
-        .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+        .errors({
+          UNAUTHORIZED: errors.UNAUTHORIZED,
+          FORBIDDEN: errors.FORBIDDEN,
+          HOST_NOT_ALLOWED: errors.HOST_NOT_ALLOWED,
+        })
         .input(z.object({ url: webhookUrl }))
         .output(z.object({ webhook, secret: z.string() })),
 
@@ -6215,6 +6244,28 @@ export const contract = {
         })
         .input(z.object({ id: z.string() }))
         .output(z.void()),
+
+      rotateSecret: adminOnly
+        .route({
+          method: 'POST',
+          path: '/admin/webhooks/{id}/rotate-secret',
+          summary: 'Webhook の署名の値の交換（管理）',
+          description: `送った知らせの署名を確かめる値を新しくする。secret（新しい値）を返すのはこの応答だけで、あとから読み出せない。previousUntil までは前の値でも署名し、webhook-signature に新しいものから空白で区切って並べるので、その間に受け取る側の値を替える。応答を受け取れなければ、もう一度呼ぶ（前の値の期限は変わらず、previousUntil は残っている前の値の期限のうちいちばん早いもの）。前の値を読み出せない（lastError が SECRET_UNREADABLE の）ときは、previousUntil が null で、新しい値だけで署名してすぐ送り直す。監査ログ（GET /admin/audit-logs）に残す。ない送り先は 404 WEBHOOK_NOT_FOUND。${ADMIN_ONLY}`,
+          tags: ['admin'],
+        })
+        .errors({
+          UNAUTHORIZED: errors.UNAUTHORIZED,
+          FORBIDDEN: errors.FORBIDDEN,
+          WEBHOOK_NOT_FOUND: errors.WEBHOOK_NOT_FOUND,
+        })
+        .input(z.object({ id: z.string() }))
+        .output(
+          z.object({
+            webhook,
+            secret: z.string(),
+            previousUntil: z.iso.datetime({ offset: true }).nullable(),
+          }),
+        ),
     },
 
     auditLogs: adminOnly
@@ -6222,7 +6273,7 @@ export const contract = {
         method: 'GET',
         path: '/admin/audit-logs',
         summary: '監査ログ（管理）',
-        description: `管理者の操作（役割の変更、ユーザーの承認、ほかの人の非公開ノートと指定した人だけのノートの閲覧、全体設定の変更、Webhook の送り先の追加と削除など）と、アカウントの安全に関わる出来事（SSO のアカウントとのひも付け、ログインの一時停止、API トークンの発行と失効、公開ノートの一括の書き出しなど）の記録を、at の新しい順（同じなら ID の大きい順）に返す。続きは、応答の nextCursor を cursor に付けて読む。${ADMIN_ONLY}`,
+        description: `管理者の操作（役割の変更、ユーザーの承認、ほかの人の非公開ノートと指定した人だけのノートの閲覧、全体設定の変更、Webhook の送り先の追加・削除と署名の値の交換など）と、アカウントの安全に関わる出来事（SSO のアカウントとのひも付け、ログインの一時停止、API トークンの発行と失効、公開ノートの一括の書き出しなど）の記録を、at の新しい順（同じなら ID の大きい順）に返す。続きは、応答の nextCursor を cursor に付けて読む。${ADMIN_ONLY}`,
         tags: ['admin'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

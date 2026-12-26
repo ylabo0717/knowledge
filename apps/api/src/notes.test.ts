@@ -2911,6 +2911,15 @@ describe('指定した人だけのノート（PUT / DELETE /notes/{id}/readers/{
       code: 'PUBLISH_TARGET_CHANGED',
       data: { current: { visibility: 'restricted', readers: [{ handle: 'bob' }] } },
     });
+    const changed = await putVisibility(id, alice, 'restricted', {
+      confirmed: { ...confirmed, coEditors: ['carol'] },
+      readers: [],
+    });
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toMatchObject({
+      code: 'PUBLISH_TARGET_CHANGED',
+      data: { current: { readers: [{ handle: 'bob' }], coEditors: [] } },
+    });
     const missing = await putVisibility(id, alice, 'restricted', { readers: ['carol', 'nobody'] });
     expect(missing.status).toBe(404);
     expect(await missing.json()).toMatchObject({

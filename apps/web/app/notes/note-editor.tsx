@@ -61,11 +61,11 @@ import { endSentence } from '../../lib/end-sentence';
 import { noteTitleFromHtml } from '../../lib/file-paste';
 import { focusStays } from '../../lib/focus-stays';
 import { focusesBodyOnOpen } from '../../lib/new-note-focus';
-import { closedOf } from '../../lib/note-display';
 import { listedAs } from '../../lib/own-notes';
 import { renameHere } from '../../lib/pending-move';
 import { readAfterSentSaves } from '../../lib/pending-saves';
 import { publishPlan } from '../../lib/publish-confirm';
+import { publicationAudience, publicationStatus } from '../../lib/restricted-audience';
 import { createdEvent, refusedEvent, updatedEvent } from '../../lib/save-events';
 import { wasTrashed } from '../../lib/trashed-notes';
 import { useBodyWords } from '../../lib/use-body-words';
@@ -157,8 +157,12 @@ async function send(
           visibility: target.visibility,
           publishedRevision: target.publishedRevision,
           readers: handlesOf(target.readers),
-          // 確認で外れる人の名前を見せたので、ほかの画面で変わった共同編集者を、見ないまま外さない
-          coEditors: audience?.visibility === 'private' ? handlesOf(target.coEditors) : undefined,
+          // 限定公開で読める人と、非公開にすると外れる人を、確認したときの共同編集者と照合する
+          coEditors:
+            audience?.visibility === 'private' ||
+            (audience?.visibility ?? target.visibility) === 'restricted'
+              ? handlesOf(target.coEditors)
+              : undefined,
           audience: audience && {
             visibility: audience.visibility,
             readers: handlesOf(audience.readers),
@@ -496,9 +500,10 @@ function Editor({
   const label = statusLabel(state);
   const publication = publicationLabel(state);
   // 公開を送っている間は、一緒に反映する公開範囲で書く
-  const closed = closedOf(
-    (state.status.kind === 'publishing' ? state.status.audience : state.target).visibility,
-  );
+  const closed =
+    state.status.kind === 'publishing'
+      ? publicationStatus(state.status.target, state.status.audience)
+      : { closed: publicationAudience(state.target).closed };
   const created = createdNote(state);
   const readPath = created && `/notes/${created.id}`;
 
@@ -649,14 +654,19 @@ function Editor({
         <div role="alert" className={alert}>
           <p className="m-0">
             <FailureMessage>
-              {publishTroubleText(state.publishTrouble, publishPlan(state.target, tp), tp)}
+              {publishTroubleText(
+                state.publishTrouble,
+                publishPlan(state.target, tp),
+                tp,
+                state.target,
+              )}
             </FailureMessage>
           </p>
           {state.publishTrouble.kind === 'unknown' && !state.publishTrouble.checking && (
             <div className={`${actions} mt-2`}>
               <Button onClick={() => fire({ type: 'checkPublication' })}>
                 <RefreshIcon />
-                {tp('check', closedOf(state.publishTrouble.audience.visibility))}
+                {tp('check', publicationStatus(state.target, state.publishTrouble.audience))}
               </Button>
             </div>
           )}

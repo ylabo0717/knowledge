@@ -99,6 +99,7 @@ describe('SemanticSearchSettingsForm', () => {
       [{ reason: 'unreachable', actual: null }, 'http://b:8080 に接続できませんでした'],
       [{ reason: 'not_embedding', actual: null }, '埋め込みを作成できません'],
       [{ reason: 'dimensions', actual: null }, '512 次元'],
+      [{ reason: 'host_not_allowed', actual: null }, 'http://b:8080 のホストへの送信は'],
       [{ reason: 'model_mismatch', actual: { model: 'other', revision: 'r-2' } }, 'r-2'],
       [{ reason: 'model_mismatch', actual: { model: 'other', revision: null } }, '不明'],
     ] as const) {
