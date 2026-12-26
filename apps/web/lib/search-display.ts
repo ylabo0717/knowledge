@@ -21,6 +21,7 @@ import {
   fullTextIfUnsupported,
   hybridReturnTarget,
   hybridSearchPath,
+  refusedText,
   type SearchQuery,
   searchPath,
 } from './note-display';
@@ -272,25 +273,15 @@ export interface SearchRetry {
   path: string;
 }
 
-/** 英数字と、番号の中で使う記号（_ . # -）の並び。全角も半角も含む */
-const ALNUM_RUN = /[0-9A-Za-z_.#\-０-９Ａ-Ｚａ-ｚ＿．＃－]+/g;
-/** 全角の英数字と記号。半角との差は同じ（U+FEE0） */
-const FULL_WIDTH = /[！-～]/g;
-/** 半角カナの並び（濁点・半濁点と、カナに付く ･ や ｢｣ も） */
-const HALF_WIDTH_KANA = /[\uFF61-\uFF9F]+/g;
-
 /**
- * 言葉の文字の幅を、ふつうの書き方（英数字は半角、カナは全角）にそろえる。全角の記号は、英数字とつながるもの（ＥＲＲ＿４２ の ＿）だけを
- * 半角にし、文の中の（）や ！ は変えない。英字の大文字と小文字も変えない
+ * 文字の幅がふつうの書き方と違うかもしれない並び。英数字と、つながる番号の記号（_ . # -。packages/core の identifier.ts と同じ）と、
+ * 半角カナ（･ や ｢｣ も）。英数字とつながらない全角の記号（（） や ！）は、文の記号なので含めない
  */
-const usualWidth = (text: string) =>
-  text
-    .replace(ALNUM_RUN, (run) =>
-      /[0-9A-Za-z０-９Ａ-Ｚａ-ｚ]/.test(run)
-        ? run.replace(FULL_WIDTH, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
-        : run,
-    )
-    .replace(HALF_WIDTH_KANA, (run) => run.normalize('NFKC'));
+const WIDTH_RUN =
+  /[_.#\-＿．＃－]*[0-9A-Za-z０-９Ａ-Ｚａ-ｚ][0-9A-Za-z_.#\-０-９Ａ-Ｚａ-ｚ＿．＃－]*|[\uFF61-\uFF9F]+/g;
+
+/** 言葉の文字の幅を、ふつうの書き方（英数字は半角、カナは全角）にそろえる。英字の大文字と小文字は変えない */
+const usualWidth = (text: string) => text.replace(WIDTH_RUN, (run) => run.normalize('NFKC'));
 
 /**
  * 漢字・カタカナ・英数字に挟まれた 1 文字の助詞（復旧の手順 の の）。ひらがなに接するもの（この手順、手順のとき）は、助詞とは限らないので含めない。
@@ -338,9 +329,7 @@ const wordRules: readonly RetryRule[] = [
     // 濁点を分けて書いた文字（NFD）でも、検索と同じ形にそろえてから助詞を見分ける
     const composed = q.normalize('NFC');
     const words = composed.replace(PARTICLE, ' ');
-    return words === composed ||
-      match === 'literal' ||
-      searchTerms(words, match).length > SEARCH_TERMS_MAX
+    return words === composed || match === 'literal' || refusedText(words, match) !== null
       ? null
       : { label: t.text('retryWords', { q, words }), change: { q: words } };
   },
