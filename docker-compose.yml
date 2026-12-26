@@ -36,22 +36,28 @@ services:
   # S3 互換ストレージ。ファイルはボリューム上に普通のファイルとして保存される
   versitygw:
     image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
-    command:
-      ["--access", "knowledge", "--secret", "knowledge-secret", "--port", ":7070", "posix", "/data"]
+    command: ["--iam-dir", "/accounts", "--port", ":7070", "posix", "/data"]
+    environment:
+      ROOT_ACCESS_KEY_ID: storage-admin
+      ROOT_SECRET_ACCESS_KEY: storage-admin-secret
     ports:
       - "127.0.0.1:7070:7070"
     volumes:
       - object-data:/data
+      - storage-accounts:/accounts
 
-  # 開発用のバケットを作る（初回のみ）
+  # API とジョブ処理が使うアカウントとバケットを用意する
   create-bucket:
     image: amazon/aws-cli:2.44.5@sha256:ac9e777bb646806860458cb4f10d89301e3208f3c0e8d44dc20fc47af12d0835
     depends_on:
       - versitygw
+    env_file: .env.example
     environment:
-      AWS_ACCESS_KEY_ID: knowledge
-      AWS_SECRET_ACCESS_KEY: knowledge-secret
+      AWS_ACCESS_KEY_ID: storage-admin
+      AWS_SECRET_ACCESS_KEY: storage-admin-secret
+      # このサービスで aws を使って中を見るとき（verify-knowledge スキルの attachments.md）のため
       AWS_DEFAULT_REGION: us-east-1
+      S3_ENDPOINT: http://versitygw:7070
     volumes:
       - ./deploy/create-bucket.sh:/create-bucket.sh:ro
     entrypoint: ["/bin/sh", "-c"]
@@ -161,3 +167,4 @@ services:
 volumes:
   postgres-data:
   object-data:
+  storage-accounts:

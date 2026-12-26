@@ -65,12 +65,12 @@ describe('本番の compose.yaml', () => {
     expect(gotenberg).toContain('WEBHOOK_DISABLE: "true"');
   });
 
-  // API かジョブ処理が乗っ取られても、DB の管理者にはなれないようにする
-  it('DB の管理者のパスワードは、DB とマイグレーションだけに渡す', () => {
-    expect(serviceNames.filter((name) => composeOf(name).includes('POSTGRES_PASSWORD'))).toEqual([
-      'postgres',
-      'migrate',
-    ]);
+  // API かジョブ処理が乗っ取られても、DB とストレージの管理者にはなれないようにする
+  it.each([
+    ['POSTGRES_PASSWORD', ['postgres', 'migrate']],
+    ['S3_ADMIN_SECRET_ACCESS_KEY', ['versitygw', 'create-bucket']],
+  ])('管理者の秘密の値 %s は、使うサービスだけに渡す', (key, services) => {
+    expect(serviceNames.filter((name) => composeOf(name).includes(key))).toEqual(services);
   });
 
   it('外に開くのは前段だけ', () => {
@@ -114,6 +114,7 @@ describe('deploy/.env.example', () => {
     'POSTGRES_PASSWORD',
     'API_DB_PASSWORD',
     'WORKER_DB_PASSWORD',
+    'S3_ADMIN_SECRET_ACCESS_KEY',
     'S3_SECRET_ACCESS_KEY',
     'WEB_READER_SECRET',
     'SETTINGS_SECRET',
