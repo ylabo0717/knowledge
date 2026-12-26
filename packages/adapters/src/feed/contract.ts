@@ -22,6 +22,7 @@ export function describeFeedRepository(name: string, create: () => Promise<FeedR
       kind: 'new',
       authorType: 'human',
       firstPost: false,
+      shared: true,
       at,
       ...over,
     });
@@ -97,12 +98,12 @@ export function describeFeedRepository(name: string, create: () => Promise<FeedR
 
     it('同じ版の項目を、あとの時刻で足すと、その中身で新しい番号に替えて先頭に出す（非公開で公開した版を、あとで見せたとき）', async () => {
       const f = await create();
-      const first = { ...item(1), kind: 'update' as const };
+      const first = item(1, { kind: 'update', shared: false });
       const other = item(2);
       await f.repository.add(first);
       await f.repository.add(other);
       const [before] = (await f.repository.list({ limit: 10 })).items;
-      const shown = { ...first, kind: 'new' as const, at: minutes(3) };
+      const shown: NewFeedItem = { ...first, kind: 'new', shared: true, at: minutes(3) };
       await f.repository.add(shown);
       // 前のイベントが届き直しても、替えた項目は変わらない
       await f.repository.add(first);

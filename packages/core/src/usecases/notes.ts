@@ -931,6 +931,7 @@ export async function publishNote(
             feed,
             authorType: target.authorType,
             firstPost: feed === 'new' && current.visibility === 'public' && !sharedBefore,
+            shared: current.visibility === 'public',
             at: at.toISOString(),
           },
           ...firstShared(id, current, share),

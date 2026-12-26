@@ -1,7 +1,7 @@
 import type { NoteOwner, Viewer } from '../domain/note.js';
 import { type Tag, type TagKey, type TagNameCount, tagOf } from '../domain/tag.js';
 import type { FeedRepository, FollowRepository, Follows, NoteRepository } from '../ports/index.js';
-import { isFeedRevisionShownTo } from './feed.js';
+import { isFeedItemShownTo } from './feed.js';
 import { isMuted, mutedOf } from './follows.js';
 
 export interface FollowNewsDeps {
@@ -47,7 +47,7 @@ export async function advanceFollowNews(
 /**
  * フォローしているタグと人の、まだ読んでいない新着。なければ null。フォローも、ノートを読めるかも、タグも、読むたびにいまの状態で決め、
  * 当たったノートを覚えておかない（フォロー中の一覧 listFollowedNotes と同じ）。フィードに流れたものだけを知らせ、
- * ほかの人に見せていない版の公開（isFeedRevisionShownTo）と、フォローする前の公開と、自分のノートと、ミュートしているノートと、ミュートしている人とタグのノートは除く。無効になった人のフォローは当てない。
+ * ほかの人に見せない項目（isFeedItemShownTo）と、フォローする前の公開と、自分のノートと、ミュートしているノートと、ミュートしている人とタグのノートは除く。無効になった人のフォローは当てない。
  * タグの表記は当たったノートのもので、一覧に見せるときは withSharedNames を通す（ベルの数を数えるだけのときに読む量を増やさない）。
  * follows は、呼ぶ側が読んだ viewer のいまのフォローとミュート
  */
@@ -86,11 +86,10 @@ export async function findFollowNews(
     return byTags.length > 0 || byAuthor ? [{ item, note, byTags, byAuthor }] : [];
   });
   if (candidates.length === 0) return null;
-  const heads = await deps.notes.findRevisionHeads(candidates.map((c) => c.item.revisionId));
-  const matched = candidates.filter(({ item, note }) => {
-    const head = heads.get(item.revisionId);
-    return head !== undefined && isFeedRevisionShownTo(note, head, viewer.userId);
-  });
+  const numbers = await deps.notes.findRevisionNumbers(candidates.map((c) => c.item.revisionId));
+  const matched = candidates.filter(({ item, note }) =>
+    isFeedItemShownTo(note, item, numbers.get(item.revisionId), viewer.userId),
+  );
   const newest = matched[0];
   if (newest === undefined) return null;
 

@@ -676,6 +676,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
               feed: feedWorthy ? ('new' as const) : null,
               authorType: 'human' as const,
               firstPost: false,
+              shared: true,
               at: publishedAt.toISOString(),
             },
           ],

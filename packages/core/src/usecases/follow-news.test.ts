@@ -21,13 +21,14 @@ interface FakeNote {
   restrictedAt?: number;
 }
 
-/** フィードに古い順で flowed を流した状態で、フォロー中の新着を探す。hidden はほかの人に見せていない版の番号 */
+/** フィードに古い順で flowed を流した状態で、フォロー中の新着を探す。hidden は公開ノートとして流していない項目の版の番号 */
 function find(follows: Follows, notes: FakeNote[], flowed: string[], hidden?: number) {
   const items = flowed
     .map((noteId, i) => ({
       seq: i + 1,
       noteId,
       revisionId: `r${i + 1}`,
+      shared: i + 1 !== hidden,
       at: new Date(followedAt.getTime() + i),
     }))
     .toReversed() as FeedItem[];
@@ -50,13 +51,8 @@ function find(follows: Follows, notes: FakeNote[], flowed: string[], hidden?: nu
             revision: restrictedAt,
           })) as NoteSummary[],
       // 流した順の番号を、そのまま版の番号とする
-      findRevisionHeads: async (ids: string[]) =>
-        new Map(
-          ids.map((id) => {
-            const number = Number(id.slice(1));
-            return [id, { number, shared: number !== hidden }];
-          }),
-        ),
+      findRevisionNumbers: async (ids: string[]) =>
+        new Map(ids.map((id) => [id, Number(id.slice(1))])),
     } as unknown as NoteRepository,
   };
   return findFollowNews(deps, alice, follows);
@@ -143,7 +139,7 @@ describe('findFollowNews', () => {
     expect(await find(follows, notes(1), ['n1'])).toMatchObject({ count: 1, seq: 1 });
   });
 
-  it('公開ノートの、ほかの人に見せていない版の項目は数えない', async () => {
+  it('公開ノートの、公開ノートとして流していない項目は数えない', async () => {
     const follows = followsOf({ authors: [{ author: author('bob'), at: followedAt }] });
     const notes = [{ id: 'n1', owner: 'bob', tags: [] }];
     expect(await find(follows, notes, ['n1'], 1)).toBeNull();

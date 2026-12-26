@@ -324,7 +324,7 @@ function setup() {
         previewQueries.push({ ids, readableBy });
         return previews.filter((p) => ids.includes(p.note.id));
       },
-      findRevisionHeads: async () => new Map(),
+      findRevisionNumbers: async () => new Map(),
       hasSharedNotes: async (ownerId) => sharers.has(ownerId),
       listPublicAfter: async () => [],
       findPublishedBodies: async () => [],
@@ -1754,6 +1754,7 @@ describe('publishNote', () => {
           feed: null,
           authorType: 'human',
           firstPost: false,
+          shared: true,
           at: at.toISOString(),
         },
         { type: 'note.first_shared', noteId: 'n-1' },
@@ -1835,7 +1836,7 @@ describe('publishNote', () => {
       await publishNote(deps, human, 'n-1', 3, seen);
       expect(
         published(onlyPublication()).events.find((e) => e.type === 'note.published'),
-      ).toMatchObject({ firstPost });
+      ).toMatchObject({ firstPost, shared: row.visibility === 'public' });
     }
   });
 

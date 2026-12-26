@@ -27,6 +27,7 @@ export class PostgresFeedRepository implements FeedRepository {
             kind: item.kind,
             authorType: item.authorType,
             firstPost: item.firstPost,
+            shared: item.shared,
             at: item.at,
           },
           setWhere: lt(feedItems.at, item.at),

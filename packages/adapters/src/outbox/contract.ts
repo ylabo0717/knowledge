@@ -28,6 +28,7 @@ export function describeEventOutbox(name: string, create: () => Promise<EventOut
         feed,
         authorType: 'human',
         firstPost: false,
+        shared: true,
         at: now.toISOString(),
       }) satisfies DomainEvent;
 

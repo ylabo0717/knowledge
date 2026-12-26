@@ -1186,3 +1186,40 @@ describe.skipIf(!baseUrl)('マイグレーション 0089（添付を書き入れ
     );
   });
 });
+
+describe.skipIf(!baseUrl)('マイグレーション 0109（公開ノートとして流したか）のデータの移行', () => {
+  it('ほかの人に見せた版の項目だけを、公開ノートの項目とする', async () => {
+    const noteId = crypto.randomUUID();
+    const [shared, hidden] = [crypto.randomUUID(), crypto.randomUUID()];
+    await acrossMigration(
+      108,
+      async (sql, userId) => {
+        await sql`
+          insert into notes (id, owner_id, title, created_by_type, last_edited_by_type)
+          values (${noteId}, ${userId}, '題', 'human', 'human')`;
+        for (const [id, number, chars] of [
+          [shared, 1, 0],
+          [hidden, 2, null],
+        ] as const) {
+          await sql`
+            insert into note_revisions (id, note_id, number, title, body, author_id, author_type,
+              started_at, ended_at, chars_added, chars_removed, shared_chars_added,
+              shared_chars_removed, trigger)
+            values (${id}, ${noteId}, ${number}, '題', '', ${userId}, 'human',
+              '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 0, 0, ${chars}, ${chars}, 'interrupted')`;
+          await sql`
+            insert into feed_items (revision_id, note_id, kind, author_type, at)
+            values (${id}, ${noteId}, 'new', 'human', '2026-01-01T00:00:00Z')`;
+        }
+      },
+      async (sql) => {
+        const rows = await sql<{ revision_id: string; shared: boolean }[]>`
+          select revision_id, shared from feed_items order by seq`;
+        expect(rows.map((row) => [row.revision_id, row.shared])).toEqual([
+          [shared, true],
+          [hidden, false],
+        ]);
+      },
+    );
+  });
+});

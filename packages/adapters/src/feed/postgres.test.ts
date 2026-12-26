@@ -36,6 +36,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       kind: 'new' as const,
       authorType: 'human' as const,
       firstPost: false,
+      shared: true,
       at: new Date('2026-12-17T10:00:00+09:00'),
     });
     const earlier = item(crypto.randomUUID());

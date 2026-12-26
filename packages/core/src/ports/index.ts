@@ -882,12 +882,6 @@ export interface NoteTransfer {
 
 export type NoteTransferRefusal = 'actor_not_admin' | 'owner_not_disabled' | 'recipient_not_active';
 
-/** フィードの項目が指す版。shared は、ほかの人に見せた版（公開ノートで公開した版と、公開ノートにしたときの公開中の版）か */
-export interface RevisionHead {
-  number: number;
-  shared: boolean;
-}
-
 export interface NoteRepository {
   /**
    * ノートを作る。creation.idempotency の key を同じ持ち主のノートがすでに持っていれば、何も書かずに exists を返す。
@@ -936,10 +930,10 @@ export interface NoteRepository {
    */
   findLinkPreviews(ids: string[], readableBy: string): Promise<LinkPreview[]>;
   /**
-   * revisionIds の版の番号と、ほかの人に見せた版かを、版の ID ごとに返す。ない版と、ID の形が正しくないものは含めない。
+   * revisionIds の版の番号を、版の ID ごとに返す。ない版と、ID の形が正しくないものは含めない。
    * 読めるかは確かめないので、ノートを読めるかは呼ぶ側がほかの口で確かめる。フィードの項目が指す版を見せるのに使う
    */
-  findRevisionHeads(revisionIds: string[]): Promise<Map<string, RevisionHead>>;
+  findRevisionNumbers(revisionIds: string[]): Promise<Map<string, number>>;
   /**
    * ownerId のノートに、ほかの人に見せた版があるか。
    * いま非公開のノートとゴミ箱のノートも数え、完全に消したノートは数えない
@@ -1546,9 +1540,9 @@ export interface SemanticIndex {
 
 /* ---------- フィード ---------- */
 
-/** フィードに足す公開。フィードのモジュールが、公開のイベントから作る */
+/** フィードに足す公開。フィードのモジュールが、公開と、公開範囲の変更のイベントから作る */
 export interface NewFeedItem {
-  /** 公開した版。1 つの版を公開するのは 1 度だけなので、項目はこれで決まる */
+  /** 公開した版。項目は版ごとに 1 件なので、これで決まる */
   revisionId: string;
   noteId: string;
   kind: FeedKind;
@@ -1556,7 +1550,12 @@ export interface NewFeedItem {
   authorType: AuthorType;
   /** 書いた人が初めてほかの人に見せたノートの公開か */
   firstPost: boolean;
-  /** 公開した時刻 */
+  /**
+   * 公開ノートの項目として流したか。非公開か指定した人だけのノートの公開は false で、あとで公開ノートにしても、流し直さなければ
+   * ほかの人には見せない（前の番号の項目が、あとから見えるようにはしない。前の版と比べた種類から、見せていない版があることも知らせない）
+   */
+  shared: boolean;
+  /** 公開した時刻か、公開ノートに変えて流したときの時刻 */
   at: Date;
 }
 
@@ -1584,7 +1583,7 @@ export interface FeedPage {
 export interface FeedRepository {
   /**
    * 項目を足し、届いた順の番号を付ける。項目は版ごとに 1 件。同じ版の項目がもうあれば、item の at があとのとき
-   * （非公開で公開した版を、あとでほかの人に見せたとき）だけ、新しい番号の item に替える。そうでなければ何もしない（同じイベントを何度受け取っても変わらない）。
+   * （公開ノートにする前に流した版を、公開ノートにしたときに流し直したとき）だけ、新しい番号の item に替える。そうでなければ何もしない（同じイベントを何度受け取っても変わらない）。
    * もう見えている項目より小さい番号の項目が、あとから見えるようにはしない（番号で覚えた境目や続きの位置が、あとから届いた項目を取りこぼさないように）
    */
   add(item: NewFeedItem): Promise<void>;

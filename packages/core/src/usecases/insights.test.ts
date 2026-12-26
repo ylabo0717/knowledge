@@ -92,7 +92,7 @@ describe('getMyInsights', () => {
       list: unused,
       findSummaries: unused,
       findLinkPreviews: unused,
-      findRevisionHeads: unused,
+      findRevisionNumbers: unused,
       hasSharedNotes: unused,
       listPublicAfter: unused,
       findPublishedBodies: unused,

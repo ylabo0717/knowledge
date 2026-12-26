@@ -1,6 +1,6 @@
 # ログインとセッション
 
-画面の利用者が、許可したドメインのメールアドレスに届いた 6 桁のコードか SSO でログインし、Cookie のセッションで API を使う。初めてログインした人はユーザーができ、ユーザー名はアドレスの `@` の前（使われていれば `-2`、`-3`）、表示名は SSO で届いた氏名か、なければ `@` の前になる。トークンで先にできたユーザーとはアドレスでつながる。コードは 10 分・1 回だけで、頼んだブラウザーの Cookie と組でしか使えず、頼み直すと前のコードは使えない。セッションはログインから 30 日（SSO なら 7 日）で切れ、ログアウトで消える。アドレスごとに、送るのは 15 分に 5 回、照合は 24 時間に 10 回まで。期限切れのセッションとコード、終わった試行の回数はジョブ処理が毎時消す。ほかのサイトからのフォーム送信は 403。ここでは API の入口を確かめる。画面のログインのページは [web-notes.md](./web-notes.md)。
+画面の利用者が、許可したドメインのメールアドレスに届いた 6 桁のコードか SSO でログインし、Cookie のセッションで API を使う。初めてログインした人はユーザーができ、ユーザー名はアドレスの `@` の前（使われていれば `-2`、`-3`）、表示名は SSO で届いた氏名か、なければ `@` の前になる。トークンで先にできたユーザーとはアドレスでつながる。コードは 10 分・1 回だけで、頼んだブラウザーの Cookie と組でしか使えず、頼み直すと前のコードは使えない。セッションはログインから 30 日（SSO なら 7 日）で切れ、ログアウトで消える。送るのは同じ受信箱（アドレスの `+` から `@` の前までを除いて同じもの）ごとに 15 分に 5 回、照合はアドレスごとに 24 時間に 10 回まで。期限切れのセッションとコード、終わった試行の回数はジョブ処理が毎時消す。ほかのサイトからのフォーム送信は 403。ここでは API の入口を確かめる。画面のログインのページは [web-notes.md](./web-notes.md)。
 
 ## Sub-features
 
@@ -12,7 +12,7 @@
 - `auth-me-update`: Cookie で `PATCH /me` に `{"editorMode":"source"}`（か `live`）。200 で変えた自分の情報を返し、`users.editor_mode` が変わる。`{"locale":"en"}`（か `ja`）は表示する言語で、`users.locale` が変わる（選ぶまでは null）。`{"displayName":" 山田 太郎 "}` は前後の空白を除いて保存し、`profileConfirmed` が true になる（`users.profile_confirmed_at` が入る）。新しく作ったユーザーの `GET /me` は `profileConfirmed: false`。ほかの値・空や 51 文字以上の表示名・空の `{}` は 400、Bearer トークンでは 403（`FORBIDDEN`）。
 - `auth-logout`: `POST /auth/logout` は 204 で Cookie を消させ（`Max-Age=0`）、その Cookie は以後 401。ログインしていなくても 204。
 - `auth-csrf`: Cookie のセッションで、Origin が違うフォーム送信（`application/x-www-form-urlencoded` など）や、Content-Type も Origin もない POST は 403（`FORBIDDEN`）。Bearer トークンの要求は確かめない。
-- `auth-throttle`: 同じアドレスに 5 回送ったあとの `POST /auth/code` と、同じアドレスのコードで 10 回照合したあとの `POST /auth/login` は、送らず照合せずに 429（`TOO_MANY_LOGIN_ATTEMPTS`）と `Retry-After`（窓の終わりまでの秒数）。照合はログインできたら数え直す。ほかの人には効かない。
+- `auth-throttle`: 同じアドレスに 5 回送ったあと（`+` の後ろだけを変えて送った分も数える）の `POST /auth/code` と、同じアドレスのコードで 10 回照合したあとの `POST /auth/login` は、送らず照合せずに 429（`TOO_MANY_LOGIN_ATTEMPTS`）と `Retry-After`（窓の終わりまでの秒数）。照合はログインできたら数え直す。ほかの人には効かない。
 - `auth-purge`: ジョブ処理の `auth.purge-expired` が、期限の切れた `sessions` と `login_codes`、窓の終わった `login_attempts` を消す。
 - `auth-methods`: `GET /auth/methods` は認証なしで `{"code":true,"sso":false}`（使える方式）。
 - `auth-sso`: `VERIFY_SSO=true` のとき、`GET /auth/oidc/start?next=/tags` は 302 で ID プロバイダーへ移し、`__Host-knowledge-sso`（`Max-Age=600`）を渡す。戻りの `GET /auth/oidc/callback` はその Cookie を消し、合えばセッションの Cookie（`Max-Age=604800`）と `/login/done?next=…` への 302、合わなければ `/login?sso=failed|email|disabled|pending&next=…` への 302。SSO を設定していなければ、start は `/login?sso=failed&next=…` への 302。
@@ -59,6 +59,6 @@ Preconditions:
 
 - Cookie の名前は `__Host-` で始まり `Secure` が付く。curl の `-c`/`-b` は `http://localhost` でも扱えるが、ほかのホスト名の http では送らない。
 - ボディのない POST（`curl -X POST` だけ）は Content-Type がないので CSRF の検査で 403 になる。ログアウトにも `content-type: application/json` を付ける。
-- 同じアドレスに送れるのは 15 分に 5 回まで。`$V login` を繰り返すと 429 になるので、人を変えるか `login_attempts` の窓を終わらせる。
+- 同じ受信箱（`alice+x@…` と `alice@…` は同じ）に送れるのは 15 分に 5 回まで。`$V login` を繰り返すと 429 になるので、人を変えるか `login_attempts` の窓を終わらせる。
 - `capture` の `request.txt` と `headers.txt` にはセッションとコードの秘密の値が残る。外に貼るときは伏せる。
 - Mailpit はコンテナを作り直すまでメールを持っている。`search` は新しい順なので、最新のコードを読める。

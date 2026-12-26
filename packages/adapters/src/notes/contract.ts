@@ -197,6 +197,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
             feed: null,
             authorType: 'human',
             firstPost: false,
+            shared: true,
             at: publishedAt.toISOString(),
           },
         ],
@@ -3602,20 +3603,20 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       });
     });
 
-    describe('findRevisionHeads', () => {
-      it('版の ID ごとに、その版の番号と、ほかの人に見せた版かを返す。ない版と ID の形が正しくないものは含めない', async () => {
+    describe('findRevisionNumbers', () => {
+      it('版の ID ごとに、その版の番号を返す。ない版と ID の形が正しくないものは含めない', async () => {
         const f = await create();
         const c = creation(f, { title: '題', body: '本文', history: { kind: 'session' } });
         await f.repository.create(c);
         const first = publication(f, c.id);
         await publish(f, c.id, first);
-        const second = publication(f, c.id, { number: 2, share: { added: 1, removed: 0 } });
+        const second = publication(f, c.id, { number: 2 });
         await publish(f, c.id, second);
         const firstId = first.revision?.id ?? '';
         const secondId = second.revision?.id ?? '';
 
         expect(
-          await f.repository.findRevisionHeads([
+          await f.repository.findRevisionNumbers([
             secondId,
             firstId,
             crypto.randomUUID(),
@@ -3623,11 +3624,11 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           ]),
         ).toEqual(
           new Map([
-            [secondId, { number: 2, shared: true }],
-            [firstId, { number: 1, shared: false }],
+            [secondId, 2],
+            [firstId, 1],
           ]),
         );
-        expect(await f.repository.findRevisionHeads([])).toEqual(new Map());
+        expect(await f.repository.findRevisionNumbers([])).toEqual(new Map());
       });
     });
 
