@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Browser, chromium } from '@playwright/test';
+import { chromium, type FullConfig } from '@playwright/test';
 import { call } from '../tests/awkward-data.ts';
 import { requestCode } from '../tests/people.ts';
 import { samples } from './samples.ts';
@@ -20,15 +20,13 @@ interface LoginSettings {
 export const sessionFile = (address: string) =>
   join(process.env.MANUAL_SESSIONS ?? '', `${address}.json`);
 
-const newPage = (browser: Browser) =>
-  browser.newPage({ baseURL: 'http://localhost:3000', locale: 'ja-JP' });
-
 /**
  * メールとログインを、撮る前に管理画面と同じ API で設定する。環境変数で決めてあると、設定の画面に入力欄が出ず、撮れない。
  * まだメールを送れないので、最初の管理者はサーバーで発行するリンクでログインする。
  * 続けて、写る人をログインさせておく。1 人に送れるコードの数には上限があるので、ページごとにはログインし直さない
  */
-export default async function setup() {
+export default async function setup({ projects: [project] }: FullConfig) {
+  const { baseURL, locale } = project?.use ?? {};
   process.env.MANUAL_SESSIONS = mkdtempSync(join(tmpdir(), 'manual-'));
   const admin = samples.ja.admin.address;
   const issued = execFileSync(
@@ -38,7 +36,7 @@ export default async function setup() {
   );
   const browser = await chromium.launch();
   try {
-    const page = await newPage(browser);
+    const page = await browser.newPage({ baseURL, locale });
     await page.goto(issued.split('\n')[0] ?? '');
     await page.getByRole('button', { name: 'ログイン' }).click();
     await page.waitForURL((url) => !url.pathname.startsWith('/login'));
@@ -71,13 +69,16 @@ export default async function setup() {
       sample.writer,
       sample.member,
     ]);
-    for (const { address } of people) {
-      const person = await newPage(browser);
-      await person.goto('/login');
-      await (await requestCode(person, address))();
-      await person.waitForURL((url) => url.pathname !== '/login');
-      await person.context().storageState({ path: sessionFile(address) });
-    }
+    await Promise.all(
+      people.map(async ({ name, address }) => {
+        const person = await browser.newPage({ baseURL, locale });
+        await person.goto('/login');
+        await (await requestCode(person, address))();
+        await person.waitForURL((url) => url.pathname !== '/login');
+        await call(person, 'PATCH', '/me', { data: { displayName: name } });
+        await person.context().storageState({ path: sessionFile(address) });
+      }),
+    );
   } finally {
     await browser.close();
   }

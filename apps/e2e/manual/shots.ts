@@ -12,16 +12,20 @@ import { sessionFile } from './setup.ts';
 const words = { ja, en };
 
 interface Stage {
+  browser: Browser;
   /** 画像に写る人の画面 */
   page: Page;
+  main: Locator;
   t: typeof ja;
   sample: (typeof samples)['ja'];
   /** 先に公開してあるノートの ID。sample.notes と同じ順 */
   notes: string[];
   /** page の人のノートを公開し、ID を返す */
   publish(note: Parameters<typeof published>[1]): Promise<string>;
-  /** page を管理者の画面に切り替える */
-  becomeAdmin(): Promise<void>;
+  /** 新しいノートを書く画面を開いて題を入れ、題の欄を返す */
+  newNote(title: string): Promise<Locator>;
+  /** 書く画面の、保存の状態の知らせ */
+  status(state: keyof (typeof ja)['Editor']['status']): Locator;
   /** 画面の area の範囲を撮って packages/manual/images に置く。marks の場所を枠で囲み、並んだ順の番号を付ける */
   shoot(name: string, area: Locator, marks: Locator[]): Promise<void>;
 }
@@ -61,35 +65,51 @@ async function mark(page: Page, marks: Locator[]) {
   }, boxes);
 }
 
-/** address の人がログインした画面 */
-export const open = async (browser: Browser, address: string): Promise<Page> =>
-  (await browser.newContext({ storageState: sessionFile(address) })).newPage();
-
-/** 言語ごとに、同じ場面を用意して撮る */
-export function shots(slug: string, take: (stage: Stage) => Promise<void>) {
+/** 言語ごとに、同じ場面を用意して撮る。who は画像に写る人 */
+export function shots(
+  slug: string,
+  take: (stage: Stage) => Promise<void>,
+  who: 'reader' | 'admin' = 'reader',
+) {
   for (const locale of ['ja', 'en'] as const) {
     base(`${slug}（${locale}）`, async ({ browser }) => {
       const sample = samples[locale];
-      const writer = await open(browser, sample.writer.address);
-      const page = await open(browser, sample.reader.address);
-      await call(writer, 'PATCH', '/me', { data: { displayName: sample.writer.name } });
-      await call(page, 'PATCH', '/me', { data: { displayName: sample.reader.name } });
+      const t = words[locale];
+      const open = async ({ address }: { address: string }) =>
+        (await browser.newContext({ storageState: sessionFile(address) })).newPage();
+      const writer = await open(sample.writer);
+      const page = await open(sample[who]);
+      const main = page.getByRole('main');
+      // 管理者は 1 人なので、名前を言語ごとに付け替える
+      await call(page, 'PATCH', '/me', { data: { displayName: sample[who].name } });
       await chooseLocale(page, locale);
       const notes: string[] = [];
       try {
         for (const note of sample.notes) notes.push(await published(writer, note));
         await take({
+          browser,
           page,
-          t: words[locale],
+          main,
+          t,
           sample,
           notes,
           publish: (note) => published(page, note),
-          async becomeAdmin() {
-            await page.context().setStorageState(sessionFile(sample.admin.address));
-            await call(page, 'PATCH', '/me', { data: { displayName: sample.admin.name } });
-            await chooseLocale(page, locale);
+          async newNote(title) {
+            await page.goto('/notes/new');
+            const box = page.getByRole('textbox', { name: t.Editor.title });
+            await box.fill(title);
+            await page.waitForURL(/\/edit$/);
+            return box;
           },
+          status: (state) =>
+            page.getByRole('status').filter({ hasText: new RegExp(`^${t.Editor.status[state]}`) }),
           async shoot(name, area, marks) {
+            await Promise.all(marks.map((target) => target.waitFor()));
+            // 周りの余白に、上に貼り付くヘッダーの切れ端が入らない所まで送る
+            await area.evaluate((element) => {
+              element.scrollIntoView();
+              window.scrollBy(0, -20);
+            });
             await mark(page, marks);
             const box = await area.boundingBox();
             if (box === null) throw new Error(`${name} に撮る範囲がない`);

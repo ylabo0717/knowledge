@@ -1,12 +1,11 @@
 import { expect } from '@playwright/test';
 import { shots } from './shots.ts';
 
-shots('search', async ({ page, t, sample, shoot }) => {
+shots('search', async ({ page, main, t, sample, shoot }) => {
   const [, , target] = sample.notes;
   await page.goto(
     `/search?${new URLSearchParams({ q: sample.word, match: 'hybrid', target: 'withAttachments' })}`,
   );
-  const main = page.getByRole('main');
   const result = main.getByRole('link', { name: target?.title });
   // 公開してから検索に出るまで、少しかかる
   await expect(async () => {
@@ -29,6 +28,5 @@ shots('search', async ({ page, t, sample, shoot }) => {
   await input.fill(sample.word);
   const all = dialog.getByRole('option').first();
   const candidate = dialog.getByRole('option').filter({ hasText: target?.title }).first();
-  await candidate.waitFor();
   await shoot('dialog', dialog, [input, all, candidate]);
 });

@@ -1,11 +1,8 @@
 import { shots } from './shots.ts';
 
-shots('visibility', async ({ page, t, sample, publish, shoot }) => {
-  const main = page.getByRole('main');
+shots('visibility', async ({ page, main, t, sample, publish, newNote, shoot }) => {
   const { title, lead } = sample.article;
-  await page.goto('/notes/new');
-  await page.getByRole('textbox', { name: t.Editor.title }).fill(title);
-  await page.waitForURL(/\/edit$/);
+  await newNote(title);
   await page.getByRole('button', { name: t.Publish.openAction.settings }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('radio', { name: t.Publish.audience.restricted }).check();
@@ -23,6 +20,5 @@ shots('visibility', async ({ page, t, sample, publish, shoot }) => {
   const id = await publish({ title, markdown: lead });
   await page.goto(`/notes/${id}`);
   const choices = main.getByRole('radiogroup', { name: t.Visibility.title });
-  await choices.waitFor();
   await shoot('change', page.locator('body'), [choices]);
 });

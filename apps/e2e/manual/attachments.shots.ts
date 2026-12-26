@@ -1,19 +1,15 @@
 import { shots } from './shots.ts';
 
-shots('attachments', async ({ page, t, sample, shoot }) => {
+shots('attachments', async ({ page, main, t, sample, newNote, status, shoot }) => {
   // 本文に入れる画像。何が写っていてもよいので、トップの画面を使う
   await page.goto('/');
   const image = await page.screenshot();
   await page.setViewportSize({ width: 900, height: 600 });
-  const main = page.getByRole('main');
-  await page.goto('/notes/new');
-  await page.getByRole('textbox', { name: t.Editor.title }).fill(sample.article.title);
-  await page.waitForURL(/\/edit$/);
+  await newNote(sample.article.title);
   const editor = main.locator('.cm-editor');
   await editor.click();
   await page.keyboard.insertText(`${sample.article.lead}\n\n`);
   const attach = main.getByRole('button', { name: t.BodyEditor.attach });
-  await page.evaluate(() => window.scrollTo(0, 0));
   await shoot('button', main, [attach]);
 
   const chosen = page.waitForEvent('filechooser');
@@ -25,11 +21,7 @@ shots('attachments', async ({ page, t, sample, shoot }) => {
   });
   const edit = editor.getByRole('button', { name: t.BodyEditor.photo.edit });
   await edit.waitFor();
-  await page
-    .getByRole('status')
-    .filter({ hasText: new RegExp(`^${t.Editor.status.saved}`) })
-    .waitFor();
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await status('saved').waitFor();
   await shoot('added', main, [
     editor.locator('.cm-line').filter({ hasText: '/files/' }),
     edit,
