@@ -70,6 +70,19 @@ describe('本番の compose.yaml', () => {
   });
 });
 
+describe('deploy/.env.example', () => {
+  // 見本の値を書くと、埋め忘れたまま起動し、公開されている値で入れてしまう
+  it.each([
+    'POSTGRES_PASSWORD',
+    'S3_SECRET_ACCESS_KEY',
+    'WEB_READER_SECRET',
+    'SETTINGS_SECRET',
+    'ADMIN_EMAILS',
+  ])('%s は空で、埋めるまで起動しない', (key) => {
+    expect(read('deploy/.env.example')).toMatch(new RegExp(`^${key}=$`, 'm'));
+  });
+});
+
 // 秘密の値が公開してあるので、ほかの機械から届くと、だれでも管理者になれる
 describe.each(['docker-compose.yml', '.claude/skills/verify-knowledge/compose.verify.yml'])(
   '手元で動かす %s',
