@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
+import { SWEEP_TAG } from './tests/sweep-data.ts';
 
 // 値は .env.example のもの（手元の開発と同じ接続先）。もう設定されている環境変数はそのまま使う
 process.loadEnvFile(new URL('../../.env.example', import.meta.url));
@@ -15,7 +16,7 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 export default defineConfig({
   testDir: 'tests',
   fullyParallel: true,
-  workers: 2,
+  workers: 4,
   // まれに落ちるテストを隠さない。落ちたら原因を直す
   retries: 0,
   forbidOnly: ci,
@@ -30,6 +31,12 @@ export default defineConfig({
     timezoneId: 'Asia/Tokyo',
     screenshot: 'only-on-failure',
   },
+  // 全ページの巡回だけは、1 度用意したデータを使い回す。sweep でないものはすべて flows に入る
+  projects: [
+    { name: 'sweep-data', testMatch: 'sweep-data.setup.ts' },
+    { name: 'sweep', grep: new RegExp(SWEEP_TAG), dependencies: ['sweep-data'] },
+    { name: 'flows', grepInvert: new RegExp(SWEEP_TAG) },
+  ],
   webServer: [
     {
       name: 'api',

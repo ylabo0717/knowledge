@@ -14,7 +14,7 @@ const bytes = new TextEncoder().encode('社外秘の手順');
 /** 偽物の変換のサーバー。受け取った要求を requests に残し、reply の状態と本文を返す（hang なら返さず、drop なら接続を切り、drop-body なら本文の途中で切る） */
 let server: Server;
 let url: string;
-let requests: { path: string; files: { name: string; bytes: Uint8Array }[] }[];
+let requests: { path: string; locale: unknown; files: { name: string; bytes: Uint8Array }[] }[];
 let reply: { status: number; body: string } | 'hang' | 'drop' | 'drop-body';
 
 beforeAll(async () => {
@@ -27,6 +27,7 @@ beforeAll(async () => {
     const files = form.getAll('files').filter((file) => file instanceof File);
     requests.push({
       path: `${req.method} ${req.url}`,
+      locale: form.get('locale'),
       files: await Promise.all(
         files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })),
       ),
@@ -51,16 +52,17 @@ beforeEach(() => {
 });
 
 describe('GotenbergOfficeConverter', () => {
-  it('中身を、種類に合う拡張子の名前で送り、返ってきた PDF を返す', async () => {
+  it('中身を、種類に合う拡張子の名前と日本語の地域の指定で送り、返ってきた PDF を返す', async () => {
     const converter = new GotenbergOfficeConverter(`${url}/`);
     expect(await converter.toPdf(bytes, DOCX)).toEqual({
       kind: 'converted',
       pdf: new TextEncoder().encode('%PDF-1.7'),
     });
     await converter.toPdf(bytes, 'application/vnd.ms-powerpoint');
+    const path = 'POST /forms/libreoffice/convert';
     expect(requests).toEqual([
-      { path: 'POST /forms/libreoffice/convert', files: [{ name: 'file.docx', bytes }] },
-      { path: 'POST /forms/libreoffice/convert', files: [{ name: 'file.ppt', bytes }] },
+      { path, locale: 'ja-JP', files: [{ name: 'file.docx', bytes }] },
+      { path, locale: 'ja-JP', files: [{ name: 'file.ppt', bytes }] },
     ]);
   });
 
