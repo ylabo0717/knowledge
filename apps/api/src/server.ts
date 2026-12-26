@@ -149,6 +149,7 @@ const deps: AppDeps = {
   mailServer,
   ssoServer,
   webReaderSecret: requiredFromEnv(process.env, 'WEB_READER_SECRET'),
+  version: process.env.KNOWLEDGE_VERSION ?? 'dev',
   webOrigin,
   ids: uuidV7Ids,
   clock: systemClock,

@@ -120,6 +120,7 @@ function setup() {
     ids: uuidV7Ids,
     clock,
     webReaderSecret: 'web-reader-secret',
+    version: 'dev',
     webOrigin: 'https://knowledge.example.com',
     // [[ ]] で囲んだ語を resolve で解決したリンクとして取り出す（変換そのものは markdown のテストで確かめる）
     markdown: {

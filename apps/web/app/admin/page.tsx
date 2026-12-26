@@ -118,67 +118,86 @@ async function Users({ searchParams }: { searchParams: SearchParams }) {
   const here = adminUsersPath(query);
   const tooLong = query.q !== undefined && refusedText(query.q, 'literal') === 'tooLong';
   const api = await serverApi();
-  const [me, { users, nextCursor }] = await Promise.all([
+  const [me, { version }, { users, nextCursor }] = await Promise.all([
     forAdminPage(here, api.me.get()),
+    forAdminPage(here, api.admin.version()),
     // 長すぎる言葉は API が断るので、言葉を除いて管理者かだけを確かめる
     forAdminPage(here, api.admin.users.list(tooLong ? { limit: 1 } : { ...query, limit: 100 })),
   ]);
   return (
-    <section aria-labelledby="users">
-      <h2 id="users" tabIndex={-1}>
-        {t('users')}
-      </h2>
-      <p>{t('usersGuide')}</p>
-      <UserSearch query={first} />
-      <UserFilters query={first} />
-      <ListStart at={here} label={t('users')}>
-        {tooLong ? (
-          <QueryTooLong />
-        ) : (
-          <>
-            {query.q !== undefined && (
-              <p className="wrap-anywhere mt-0">
-                {t.rich('containing', {
-                  q: query.q,
-                  a: (text) => (
-                    <ListLink
-                      href={adminUsersPath({ ...first, q: undefined })}
-                      className={textLink}
-                    >
-                      {text}
-                    </ListLink>
-                  ),
-                })}
-              </p>
-            )}
-            <ClientMessages
-              names={[
-                'ApproveUser',
-                'ChangeRole',
-                'DisableUser',
-                'PeoplePicker',
-                'RefusalNotice',
-                'TransferNotes',
-              ]}
+    <>
+      <section aria-labelledby="users">
+        <h2 id="users" tabIndex={-1}>
+          {t('users')}
+        </h2>
+        <p>{t('usersGuide')}</p>
+        <UserSearch query={first} />
+        <UserFilters query={first} />
+        <ListStart at={here} label={t('users')}>
+          {tooLong ? (
+            <QueryTooLong />
+          ) : (
+            <>
+              {query.q !== undefined && (
+                <p className="wrap-anywhere mt-0">
+                  {t.rich('containing', {
+                    q: query.q,
+                    a: (text) => (
+                      <ListLink
+                        href={adminUsersPath({ ...first, q: undefined })}
+                        className={textLink}
+                      >
+                        {text}
+                      </ListLink>
+                    ),
+                  })}
+                </p>
+              )}
+              <ClientMessages
+                names={[
+                  'ApproveUser',
+                  'ChangeRole',
+                  'DisableUser',
+                  'PeoplePicker',
+                  'RefusalNotice',
+                  'TransferNotes',
+                ]}
+              >
+                <RefusalNotice key={here}>
+                  {users.length === 0 ? (
+                    <EmptyState>{t(query.cursor === undefined ? 'noMatch' : 'end')}</EmptyState>
+                  ) : (
+                    <UserTable users={users} me={me} />
+                  )}
+                </RefusalNotice>
+              </ClientMessages>
+              <Pager
+                more={t('next')}
+                next={nextCursor && adminUsersPath({ ...first, cursor: nextCursor })}
+                continued={query.cursor !== undefined}
+                firstPath={adminUsersPath(first)}
+              />
+            </>
+          )}
+        </ListStart>
+      </section>
+      {/* 「使い方」はユーザーの欄をまるごと撮るので、版が写らないよう欄の外に置く */}
+      <p className="mt-8 mb-0 text-meta text-muted">
+        {t.rich('version', {
+          version,
+          a: (text) => (
+            <a
+              href="https://github.com/ylabo0717/knowledge/releases"
+              target="_blank"
+              className={textLink}
+              rel="noopener"
             >
-              <RefusalNotice key={here}>
-                {users.length === 0 ? (
-                  <EmptyState>{t(query.cursor === undefined ? 'noMatch' : 'end')}</EmptyState>
-                ) : (
-                  <UserTable users={users} me={me} />
-                )}
-              </RefusalNotice>
-            </ClientMessages>
-            <Pager
-              more={t('next')}
-              next={nextCursor && adminUsersPath({ ...first, cursor: nextCursor })}
-              continued={query.cursor !== undefined}
-              firstPath={adminUsersPath(first)}
-            />
-          </>
-        )}
-      </ListStart>
-    </section>
+              {text}
+            </a>
+          ),
+        })}
+      </p>
+    </>
   );
 }
 

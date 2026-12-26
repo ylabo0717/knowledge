@@ -129,6 +129,7 @@ function setup({
     ids: uuidV7Ids,
     clock: { now: () => now },
     webReaderSecret: 'web-reader-secret',
+    version: '1.2.0',
     webOrigin: 'https://knowledge.example.com',
     markdown: {
       render: async (markdown) => ({
@@ -1372,6 +1373,18 @@ describe('管理（/admin）', () => {
     });
     for (const auth of [alice.cookie, s.token('root', { role: 'admin' })]) {
       expect((await s.request('/admin/attachments/usage', auth)).status).toBe(403);
+    }
+  });
+
+  it('管理者だけが、動いているバージョンを読める', async () => {
+    const s = setup();
+    const admin = await s.session('admin', 'admin');
+    const alice = await s.session('alice');
+    expect(await (await s.request('/admin/version', admin.cookie)).json()).toEqual({
+      version: '1.2.0',
+    });
+    for (const auth of [alice.cookie, s.token('root', { role: 'admin' })]) {
+      expect((await s.request('/admin/version', auth)).status).toBe(403);
     }
   });
 

@@ -125,6 +125,7 @@ function setup() {
     ids: uuidV7Ids,
     clock: { now: () => current },
     webReaderSecret: 'web-reader-secret',
+    version: 'dev',
     webOrigin: 'https://knowledge.example.com',
     markdown: {
       render: async (markdown) => ({
