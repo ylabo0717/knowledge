@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { tablesIn } from './markdown-table';
+import { treeUpTo } from './syntax-tree';
 import {
   insertColumn,
   insertRow,
@@ -17,7 +18,7 @@ import { stateOf } from './testing/marked-state';
 
 function sourceOf(doc: string) {
   const state = stateOf(doc);
-  const table = tablesIn(state, 0, doc.length)[0];
+  const table = tablesIn(state, 0, doc.length, treeUpTo(state, doc.length))[0];
   if (table === undefined) throw new Error('表がありません');
   return readTableSource(state, table);
 }

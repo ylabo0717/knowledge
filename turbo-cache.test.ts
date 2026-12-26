@@ -69,6 +69,15 @@ describe('前回の合格を使い回す条件', () => {
     );
   });
 
+  it('画面のテストは、文言と突き合わせるスキルの文書が変わればやり直す', () => {
+    expect(Object.keys(tasks.get('@knowledge/web#test')?.inputs ?? {})).toEqual(
+      expect.arrayContaining([
+        '../../.claude/skills/verify-knowledge/features/web-notes.md',
+        '../../.claude/skills/wording/SKILL.md',
+      ]),
+    );
+  });
+
   it('TypeScript の共通の設定が変われば、すべてやり直す', () => {
     expect(Object.keys(plan.globalCacheInputs.files)).toContain('tsconfig.base.json');
   });

@@ -27,6 +27,6 @@ If you apply another choice, the list of people is cleared. If you choose specif
 
 ## If something goes wrong
 
-- If a person isn't in the list, they haven't logged in yet. Ask them to log in once.
+- If a person isn't in the list, they haven't logged in yet, are waiting for an admin's approval, or have a disabled account. If they haven't logged in, ask them to log in once.
 - If someone can't open your link, check whether they're included in the people who can read the note.
 - If you can't find these choices, the note belongs to someone else. Only the owner can change who reads it.

@@ -1,21 +1,21 @@
 import { readManual } from '@knowledge/manual';
 import { expect, it } from 'vitest';
+import { AVOIDED_WORDS } from '../../lib/testing/avoided-words';
+import { messageTexts } from '../../lib/testing/message-texts';
 import en from '../../messages/en.json';
 import ja from '../../messages/ja.json';
 
-type Tree = { [name: string]: string | Tree };
-
-const wordsIn = (tree: Tree): string[] =>
-  Object.values(tree).flatMap((value) => (typeof value === 'string' ? [value] : wordsIn(value)));
-
-const messages = { ja: new Set(wordsIn(ja)), en: new Set(wordsIn(en)) };
+const messages = { ja: new Set(messageTexts(ja)), en: new Set(messageTexts(en)) };
 const pages = readManual();
 const nameOf = ({ locale, slug }: (typeof pages)[number]) => `${locale}/${slug}`;
 
-/** それぞれのページの本文で pattern に当たったもののうち、ok でないもの。「ページ: 文字」で返す */
+/** コードとして見せている、Markdown の書き方の例 */
+const CODE = /`[^`]*`/g;
+
+/** それぞれのページの、コードを除いた本文で pattern に当たったもののうち、ok でないもの。「ページ: 文字」で返す */
 const wrong = (pattern: RegExp, ok: (found: string, page: (typeof pages)[number]) => boolean) =>
   pages.flatMap((page) =>
-    [...page.markdown.matchAll(pattern)].flatMap(([, found = '']) =>
+    [...page.markdown.replace(CODE, '').matchAll(pattern)].flatMap(([, found = '']) =>
       ok(found, page) ? [] : [`${nameOf(page)}: ${found}`],
     ),
   );
@@ -26,6 +26,19 @@ const wrong = (pattern: RegExp, ok: (found: string, page: (typeof pages)[number]
  */
 it('太字は画面のボタンやメニューの名前だけに使い、いまの画面の文言と同じに書く', () => {
   expect(wrong(/\*\*(.+?)\*\*/g, (name, { locale }) => messages[locale].has(name))).toEqual([]);
+});
+
+it('日本語の本文で、wording スキルの用語の表にある使わない言葉を使わない', () => {
+  expect(
+    pages
+      .filter(({ locale }) => locale === 'ja')
+      .flatMap((page) =>
+        page.markdown
+          .split('\n')
+          .filter((line) => AVOIDED_WORDS.test(line))
+          .map((line) => `${nameOf(page)}: ${line}`),
+      ),
+  ).toEqual([]);
 });
 
 it('ほかのページへのリンクと画像は、同じ言語の、あるものを指す', () => {

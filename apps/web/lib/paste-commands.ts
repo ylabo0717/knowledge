@@ -19,8 +19,8 @@ import {
 import { WIKI_LINK } from './markdown-syntax';
 import { insideCode } from './note-completion';
 import type { RichText } from './rich-markdown';
+import { treeUpTo } from './syntax-tree';
 import { linkDestination, parseCellRange, pastedUrl, tableMarkdown } from './text-paste';
-import { treeUpTo } from './tree-up-to';
 
 /**
  * 書く画面に文字を貼り付けたときの編集処理。判定は lib/text-paste.ts の純粋な関数で、ここはエディターの状態に当てる。
@@ -119,7 +119,7 @@ const SPACED_MARKS = new Set(['HeaderMark', 'ListMark', 'TaskMarker']);
  */
 function linkable(state: EditorState, from: number, to: number): boolean {
   const tree = treeUpTo(state, to);
-  if (insideCode(state, from, tree)) return false;
+  if (insideCode(tree, from)) return false;
   let ok = true;
   tree.iterate({
     from,
@@ -178,7 +178,7 @@ function linkPasteSpec(state: EditorState, url: string): TransactionSpec | null 
  */
 function tablePasteSpec(state: EditorState, text: string, html: string): TransactionSpec | null {
   const { ranges, main } = state.selection;
-  if (ranges.length > 1 || insideCode(state, main.from, treeUpTo(state, main.from))) return null;
+  if (ranges.length > 1 || insideCode(treeUpTo(state, main.from), main.from)) return null;
   // エディターと同じく改行を \n にそろえてから読み、範囲の位置を本文に合わせる
   const insert = state.toText(text).toString();
   const range = parseCellRange(insert, html);
@@ -203,11 +203,7 @@ function richPasteTransactions(
   toRich: ToRichText,
 ): readonly Transaction[] | null {
   const { ranges, main } = state.selection;
-  if (
-    state.readOnly ||
-    ranges.length > 1 ||
-    insideCode(state, main.from, treeUpTo(state, main.from))
-  )
+  if (state.readOnly || ranges.length > 1 || insideCode(treeUpTo(state, main.from), main.from))
     return null;
   const rich = toRich(html, text);
   if (rich === null) return null;
