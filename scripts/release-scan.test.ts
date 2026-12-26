@@ -1,0 +1,57 @@
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { fixable, imagesOf, isOwn, summarize } from './release-scan.mjs';
+
+const vulnerability = (Severity: string, FixedVersion?: string) => ({
+  VulnerabilityID: 'CVE-2026-1',
+  PkgName: 'tar',
+  InstalledVersion: '1.0',
+  Severity,
+  ...(FixedVersion && { FixedVersion }),
+});
+
+it('compose.yaml のイメージを、重ねずにすべて調べる', () => {
+  const compose = readFileSync(new URL('../deploy/compose.yaml', import.meta.url), 'utf8');
+  const images = imagesOf(compose);
+  // api は migrate と api の 2 か所で使う
+  expect(images.filter(isOwn).map((image) => image.split(/[/:]/)[2])).toEqual([
+    'knowledge-postgres',
+    'knowledge-api',
+    'knowledge-worker',
+    'knowledge-web',
+  ]);
+  expect(images.map((image) => image.split(':')[0])).toContain('caddy');
+});
+
+it('直した版の出ている、重大な脆弱性だけを数える', () => {
+  const critical = vulnerability('CRITICAL', '1.1');
+  const high = vulnerability('HIGH', '1.1');
+  const report = {
+    Results: [
+      { Target: 'debian', Vulnerabilities: [critical, vulnerability('CRITICAL')] },
+      { Target: 'Node.js', Vulnerabilities: [high, vulnerability('MEDIUM', '1.1')] },
+      { Target: 'usr/local/bin/gosu', Vulnerabilities: [critical] },
+      { Target: '脆弱性のないもの' },
+    ],
+  };
+  expect(fixable(report)).toEqual([critical, high]);
+  // 中身のないイメージ（scratch から作ったもの）の結果には Results がない
+  expect(fixable({})).toEqual([]);
+});
+
+it('まとめには、すべてのイメージの数と、knowledge のイメージで直すものを並べる', () => {
+  const found = [vulnerability('HIGH', '1.1')];
+  expect(
+    summarize([
+      { image: 'ghcr.io/ylabo0717/knowledge-api:1.2.0@sha256:a', found },
+      { image: 'caddy:2@sha256:b', found },
+    ]),
+  ).toBe(`| イメージ | 直した版のある重大な脆弱性 |
+| --- | --- |
+| ghcr.io/ylabo0717/knowledge-api:1.2.0 | 1 |
+| caddy:2 | 1 |
+
+直すもの:
+
+- ghcr.io/ylabo0717/knowledge-api:1.2.0: tar 1.0 → 1.1（HIGH、CVE-2026-1）`);
+});

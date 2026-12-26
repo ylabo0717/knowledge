@@ -8,7 +8,9 @@ ARG PG_BIGM_VERSION=1.2-20261118
 
 # GitHub が作る .tar.gz は、中身が同じでもバイトが変わることがあるので、使うファイルを 1 つずつ取って照合する
 COPY pg_bigm.sha256 /tmp/
+# もとのイメージが作られたあとに出た、OS のパッケージのセキュリティ修正も入れる
 RUN apt-get update \
+  && apt-get upgrade -y --no-install-recommends \
   && apt-get install -y --no-install-recommends build-essential ca-certificates curl postgresql-server-dev-${PG_MAJOR} \
   && mkdir /tmp/pg_bigm && cd /tmp/pg_bigm \
   && sed "s|^.*  |https://raw.githubusercontent.com/pgbigm/pg_bigm/v${PG_BIGM_VERSION}/|" ../pg_bigm.sha256 | xargs curl -fsSL --retry 5 --remote-name-all \
