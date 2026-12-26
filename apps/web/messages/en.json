@@ -436,8 +436,9 @@
     "tooManyTerms": "“{match}” supports up to {count} words. Use fewer words, or <a>search with “{literal}”</a>.",
     "author": "Author: <author>{authorLabel}</author> (<remove>Remove</remove>)",
     "tag": "Tag: <page>{tag}</page> (<remove>Remove</remove>)",
+    "ownNotes": "My notes",
     "noNotes": "{scope, select, bookmarks {No matching bookmarked notes.} other {No matching notes.}}",
-    "none": "Search covers published versions, including versions of your own notes that you saved as private. A note appears in search a few seconds after you publish it. Your drafts are also searched unless you filter by tag, date range, title only, or bookmarks. You can open them from <a>My notes</a> too.{target, select, withAttachments { Attachments are searched only if they're PDF, Word, PowerPoint, HTML, or text files and we could read their text. Files that are still being read, Excel files, older Office formats, password-protected files, and text in images aren't searched.} other {}}"
+    "none": "Search covers published versions, including versions of your own notes that you saved as private. A note appears in search a few seconds after you publish it. Your drafts are also searched unless you filter by tag, date range, title only, or bookmarks.{target, select, withAttachments { Attachments are searched only if they're PDF, Word, PowerPoint, HTML, or text files and we could read their text. Files that are still being read, Excel files, older Office formats, password-protected files, and text in images aren't searched.} other {}}"
   },
   "MatchedSection": {
     "go": "Go to match",

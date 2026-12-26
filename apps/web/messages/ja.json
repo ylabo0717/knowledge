@@ -436,8 +436,9 @@
     "tooManyTerms": "{match}で検索できるのは {count} 語までです。語を減らすか、<a>{literal}で検索して</a>ください。",
     "author": "書いた人: <author>{authorLabel}</author>（<remove>外す</remove>）",
     "tag": "タグ: <page>{tag}</page>（<remove>外す</remove>）",
+    "ownNotes": "自分のノート",
     "noNotes": "{scope, select, bookmarks {ブックマークしたノートに一致するノートはありません。} other {一致するノートはありません。}}",
-    "none": "検索の対象は公開した内容です（非公開で確定した自分のノートも含みます）。公開してから検索に出るまでは数秒ほどかかります。自分の下書きは、タグ・期間・タイトルのみ・ブックマーク内で絞り込んでいないときに一緒に検索します。<a>自分のノート</a>からも開けます。{target, select, withAttachments {添付ファイルは、PDF・Word・PowerPoint・HTML・テキストのうち、文字を読み取れたものだけを検索します。読み取り中のファイル、Excel、古い形式の Office ファイル、パスワードが掛かったファイル、画像の中の文字は検索できません。} other {}}"
+    "none": "検索の対象は公開した内容です（非公開で確定した自分のノートも含みます）。公開してから検索に出るまでは数秒ほどかかります。自分の下書きは、タグ・期間・タイトルのみ・ブックマーク内で絞り込んでいないときに一緒に検索します。{target, select, withAttachments {添付ファイルは、PDF・Word・PowerPoint・HTML・テキストのうち、文字を読み取れたものだけを検索します。読み取り中のファイル、Excel、古い形式の Office ファイル、パスワードが掛かったファイル、画像の中の文字は検索できません。} other {}}"
   },
   "MatchedSection": {
     "go": "該当箇所へ",

@@ -126,7 +126,9 @@ async function SearchView({ searchParams }: { searchParams: SearchParams }) {
     : '';
   const form = (
     <>
+      {/* 条件が変わったら欄を作り直す（「外す」で外した値が欄に残って、次の検索でまた付かないように） */}
       <SearchForm key={searchPath(query)} {...query} authorLabel={authorLabel} filters />
+      {/* 探せる条件のときだけ、いまの条件を端末に保存できる。条件が変わったら作り直し、前の条件の操作の結果を残さない */}
       <ClientMessages names={['SavedSearches', 'SearchConditions', 'CopyLink']}>
         <SaveSearch key={`save:${searchPath(query)}`} query={query} />
       </ClientMessages>
@@ -488,16 +490,12 @@ async function SearchResults({
               <p>{t('noNotes', { scope: scope ?? DEFAULT_SEARCH_SCOPE })}</p>
             )}
             <RetryLinks query={query} hasIdentifierTerms={data?.hasIdentifierTerms ?? false} />
+            <Link href={taggedPath ?? ownNotesPath({ state: 'all' })} className={actionLink}>
+              {t('ownNotes')}
+            </Link>
             <details className={`mt-3 ${hint}`}>
               <summary className="w-fit cursor-pointer py-2">{t('limits')}</summary>
-              {t.rich('none', {
-                target,
-                a: (text) => (
-                  <Link href={taggedPath ?? ownNotesPath({ state: 'all' })} className={textLink}>
-                    {text}
-                  </Link>
-                ),
-              })}
+              {t('none', { target })}
             </details>
           </>
         }
@@ -728,9 +726,8 @@ function RetryLinks({
 }
 
 /**
- * 探す範囲（すべてのノート・ブックマーク内）と並び順（一致順・更新順）と、開いて選ぶ探すところ（タイトルと本文・タイトルのみ・添付ファイルも含む）・期間。
- * 選ぶと続きの位置を捨てて先頭から読み直す。範囲はほかの条件を残したまま切り替わるので、記事を開かずに行き来できる。
- * 閉じていても選んだ条件は見えるようにする
+ * 探す範囲・並び順・探すところ・期間を開いて選ぶ。閉じても選んだ条件を見せる。
+ * 条件を変えたら続きの位置を捨てて先頭から読み直す
  */
 function SearchConditions({
   query,

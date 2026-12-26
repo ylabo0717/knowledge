@@ -341,7 +341,9 @@ it('タグで絞った検索から、言葉・タグ・連続一致を残して�
   const query = { q: '南34', tag: '夜間当番', match: 'literal' };
   const link = async (over: Record<string, string>) => {
     const page = await render(<SearchPage searchParams={params({ ...query, ...over })} />);
-    return page.querySelector('a[href^="/me/notes?"]')?.getAttribute('href');
+    const own = page.querySelector('a[href^="/me/notes?"]');
+    expect(own?.closest('details:not([open])')).toBeFalsy();
+    return own?.getAttribute('href');
   };
   const path = `/me/notes?${new URLSearchParams({ tag: '夜間当番', q: '南34' })}`;
   expect(await link({})).toBe(`${path}&match=literal`);
@@ -405,6 +407,40 @@ it('下書きだけが一致したときは下書きへ案内し、ノートが�
   expect(page.body.textContent).not.toContain('一致するノートはありません。');
 });
 
+it('ノートとほかの種類が一致したら種類ごとに案内し、ノートの後に各欄を一度だけ出す', async () => {
+  const result = { ...note, matchedIn: 'body', coverage: 'section', excerpt: '運用手順' };
+  state.api = {
+    ...healthy,
+    search: async () => ({ ...(await healthy.search()), results: [result] }),
+    manual: {
+      list: async () => ({ pages: [{ slug: 'search', section: 'write', title: '探し方' }] }),
+    },
+    books: { list: async () => ({ books: [book], nextCursor: null }) },
+    me: {
+      ...healthy.me,
+      bookmarked: async () => ({ noteIds: [] }),
+      drafts: async () => ({
+        drafts: [{ ...ownNote, id: 'd-1' }],
+        nextCursor: null,
+        highlights: [],
+      }),
+    },
+  } as unknown as typeof healthy;
+  const page = await render(<SearchPage searchParams={params({ q: '運用' })} />);
+  const status = page.querySelector('[role="status"]');
+  expect(status?.textContent).toContain('ノート');
+  expect([...page.querySelectorAll('h3')].map((h) => h.textContent)).toEqual([
+    'ノート',
+    '使い方',
+    '本',
+    '自分の下書き',
+  ]);
+  const links = [...(status?.querySelectorAll('a') ?? [])];
+  expect(links.map((a) => a.textContent)).toEqual(['使い方', '本', '自分の下書き']);
+  for (const link of links)
+    expect(page.querySelector(link.hash)?.textContent).toBe(link.textContent);
+});
+
 it('意味検索の再試行を勧めるのは一時障害のときだけ', async () => {
   for (const semanticReason of ['temporary', 'notConfigured', 'notBuilt', 'continued', undefined]) {
     const search = async () => ({
@@ -430,7 +466,11 @@ it('検索の結果が 0 件なら、応答が識別子の語を含むと答え�
     state.api = { ...healthy, search };
     const searchParams = params({ q: 'ERR_4', match: 'hybrid' });
     const page = await render(<SearchPage searchParams={searchParams} />);
-    expect(page.querySelector('details:not([open]) a[href="/me/notes"]')).not.toBeNull();
+    expect(
+      [...page.querySelectorAll('details:not([open])')].some((el) =>
+        el.textContent?.includes('公開してから検索に出るまで'),
+      ),
+    ).toBe(true);
     const href = `/search?${new URLSearchParams({ q: 'ERR_4', match: 'partial' })}`;
     return page.querySelector(`a[href="${href}"]`)?.textContent;
   };
