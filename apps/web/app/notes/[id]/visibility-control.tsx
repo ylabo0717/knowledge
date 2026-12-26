@@ -68,7 +68,7 @@ export function VisibilityControl({
   /** people は、下書きを読み込めなければ null。反映すると外れる人を確かめられないので、公開範囲も変えさせない */
   initial: { visibility: Audience['visibility']; people: ChosenPeople | null };
   publishedRevision: number | null;
-  onCoEditorsChange?: (people: NoteDraft['coEditors']) => void;
+  onCoEditorsChange?: (now: Applied) => void;
 }) {
   const t = useTranslations('Visibility');
   const errorMessage = useApiErrorMessage();
@@ -154,7 +154,7 @@ export function VisibilityControl({
         people: { readers: now.readers, coEditors: now.coEditors },
       });
       finish(after);
-      if (onCoEditorsChange) onCoEditorsChange(now.coEditors);
+      if (onCoEditorsChange) onCoEditorsChange(now);
       else router.refresh();
     };
     const settleOr = (now: Applied, otherwise: Status) =>
@@ -242,7 +242,7 @@ export function VisibilityControl({
   }
 
   const coEditors = people && (
-    <details className="min-w-0 open:basis-full">
+    <details data-co-editors className="min-w-0 open:basis-full">
       <summary className="w-fit cursor-pointer text-muted">
         {t('coEditors', { count: people.coEditors.length })}
       </summary>

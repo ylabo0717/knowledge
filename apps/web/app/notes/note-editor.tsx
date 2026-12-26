@@ -584,7 +584,9 @@ function Editor({
         id={id}
         publishedRevision={publishedRevision}
         initial={{ visibility, people: { readers, coEditors } }}
-        onCoEditorsChange={(people) => fire({ type: 'coEditorsChanged', coEditors: people })}
+        onCoEditorsChange={({ visibility, coEditors }) =>
+          fire({ type: 'coEditorsChanged', visibility, coEditors })
+        }
       />
     );
   }, [created, coEditing, fire]);

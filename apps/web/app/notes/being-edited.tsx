@@ -41,7 +41,11 @@ export function useTurns(session: EditorSession, state: AutosaveState): void {
     }
     const event = lookedEvent(note, data, session.writer);
     // 交代がない定期確認で、公開の確認中に選んだ公開先や保存の失敗を消さない
-    if (status.kind === 'beingEdited' || event.type === 'beingEdited' || onReturn) {
+    if (
+      status.kind === 'beingEdited' ||
+      event.type === 'beingEdited' ||
+      (onReturn && (hasCoEditors(note) || hasCoEditors(data)))
+    ) {
       session.fire(event);
     }
   });

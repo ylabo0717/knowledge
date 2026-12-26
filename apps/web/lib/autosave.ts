@@ -44,6 +44,8 @@ export interface Draft {
   markdown: string;
 }
 
+type CoEditorChange = Pick<NoteDraft, 'visibility' | 'coEditors'>;
+
 /**
  * 保存したノートを指すものと、公開の状態と、保存した本文で見つけた秘密情報と、保存した時刻。更新と公開の If-Match にバージョン番号を付ける。
  * どれもサーバーの応答のままで、公開範囲と公開中の版も、本人が確かめた公開先（AutosaveState.target）とは別に持つ
@@ -188,7 +190,7 @@ export type AutosaveStatus =
    * 要求を 1 つ送っている。sent は送った内容。
    * flush は送っている間にページを離れようとした印で、返ったら残りの入力を待たずに送る
    */
-  | { kind: 'saving'; sent: Draft; flush: boolean; coEditorsAfterSend?: NoteDraft['coEditors'] }
+  | { kind: 'saving'; sent: Draft; flush: boolean; coEditorsAfterSend?: CoEditorChange }
   /**
    * 公開を送っている。flush は saving と同じ。target は送った公開先（応答の版と比べて、新しい版を公開したかを決める）、
    * audience は公開と同時に反映する公開範囲と読める人
@@ -198,7 +200,7 @@ export type AutosaveStatus =
       flush: boolean;
       target: PublishTarget;
       audience: Audience;
-      coEditorsAfterSend?: NoteDraft['coEditors'];
+      coEditorsAfterSend?: CoEditorChange;
       clearOutdated: boolean;
     }
   /**
@@ -291,7 +293,7 @@ const publishResultOf = (revision: number | null, sent: PublishTarget): PublishR
 
 export type AutosaveEvent =
   | { type: 'edited'; draft: Draft }
-  | { type: 'coEditorsChanged'; coEditors: NoteDraft['coEditors'] }
+  | ({ type: 'coEditorsChanged' } & CoEditorChange)
   /** 入力が止まった、ページを離れる、または「再試行」。保存するものがあれば送る */
   | { type: 'save' }
   /** Ctrl+S。保存するものがあれば送る。送っている間なら、残りの入力は止まるのを待って送る（ページを離れるときの save と違い、急いで送らない） */
@@ -415,11 +417,13 @@ export const refOf = (note: NoteDraft): NoteRef => ({
   secrets: note.secrets,
   updatedAt: note.updatedAt,
 });
-const withLaterCoEditors = (
-  note: NoteRef,
-  coEditors: NoteDraft['coEditors'] | undefined,
-): NoteRef =>
-  note.visibility === 'private' || coEditors === undefined ? note : { ...note, coEditors };
+
+function withLaterCoEditors<T extends NoteRef>(note: T, change?: CoEditorChange): T {
+  if (!change || note.visibility === 'private') return note;
+  if (change.visibility === 'private')
+    return { ...note, visibility: 'private', readers: [], coEditors: [] };
+  return { ...note, coEditors: change.coEditors };
+}
 
 /** 作ったノート。まだ作っていなければ null */
 export const createdNote = (state: AutosaveState): NoteRef | null =>
@@ -637,9 +641,11 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         // 先に送った保存や公開の応答で、あとから確定した共同編集者を元に戻さない
         status:
           status.kind === 'saving' || status.kind === 'publishing'
-            ? { ...status, coEditorsAfterSend: coEditors }
-            : status,
-        note: { ...state.note, coEditors },
+            ? { ...status, coEditorsAfterSend: event }
+            : status.kind === 'conflict'
+              ? { ...status, current: withLaterCoEditors(status.current, event) }
+              : status,
+        note: withLaterCoEditors(state.note, event),
         target: { ...state.target, coEditors },
       });
     }
@@ -764,11 +770,13 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       const next = { ...state, status: IDLE, secretsFound };
       return status.flush ? startSave(next) : stay(next);
     }
-    case 'conflicted':
-      if (status.kind === 'saving') {
-        return reconcile(state, event.current, status.sent, status.flush);
-      }
-      return stay(status.kind === 'publishing' ? conflictWith(state, event.current) : state);
+    case 'conflicted': {
+      if (status.kind !== 'saving' && status.kind !== 'publishing') return stay(state);
+      const current = withLaterCoEditors(event.current, status.coEditorsAfterSend);
+      return status.kind === 'saving'
+        ? reconcile(state, current, status.sent, status.flush)
+        : stay(conflictWith(state, current));
+    }
     case 'failed': {
       const { note } = state;
       if (status.kind === 'saving') {

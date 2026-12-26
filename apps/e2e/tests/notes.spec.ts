@@ -150,9 +150,15 @@ test('共同編集者を選ぶと、本人に通知が届き、交代で書け�
   const me = await call<{ handle: string; displayName: string }>(reader, 'GET', '/me');
 
   await writer.getByText('共同編集者: なし').click();
+  await writer.getByRole('combobox', { name: '共同編集者を追加' }).click();
   await writer.getByRole('combobox', { name: '共同編集者を追加' }).fill(me.handle);
   await writer.getByRole('option', { name: `@${me.handle}` }).click();
   await expect(writer.getByText('共同編集者: 1 人')).toBeVisible();
+
+  await writer.getByRole('button', { name: '公開設定へ' }).click();
+  await expect(writer.getByRole('dialog')).toBeVisible();
+  await writer.keyboard.press('Escape');
+  await expect(writer.getByRole('textbox', { name: '本文' })).toBeFocused();
 
   // まだ公開していないノートでも通知が届き、開くと既読になる
   const invited = reader.getByRole('listitem').filter({ hasText: `「${title}」の共同編集者に` });

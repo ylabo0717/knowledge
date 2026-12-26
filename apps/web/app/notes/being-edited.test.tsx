@@ -15,6 +15,7 @@ vi.mock('next/navigation', () => ({
 const notes = vi.hoisted(() => ({
   update: vi.fn(),
   getDraft: vi.fn(),
+  removeCoEditor: vi.fn(),
   takeOver: vi.fn(),
   publish: vi.fn(),
 }));
@@ -212,6 +213,36 @@ it('交代の確認と入力が重なっても、手元の文字と相手の保�
   await press('編集を引き継ぐ');
   await press('最新の内容を読み込む');
   expect(doc()).toBe('花子の文');
+});
+
+it('ほかのタブで非公開にした後、共同編集者を外しても招待欄を出さない', async () => {
+  await open();
+  server = { ...server, visibility: 'private', coEditors: [] };
+  notes.removeCoEditor.mockResolvedValueOnce(server);
+  const remove = document.querySelector<HTMLButtonElement>('button[aria-label="花子さんを外す"]');
+  expect(remove).not.toBeNull();
+  await act(async () => remove?.click());
+  expect(shows('共同編集者: なし')).toBe(false);
+});
+
+it('共同編集者のいないノートでタブに戻っても、公開を止めた理由を残す', async () => {
+  server = { ...server, coEditors: [] };
+  await open();
+  notes.publish.mockImplementationOnce(async () => {
+    server = { ...server, visibility: 'private' };
+    throw new ORPCError('PUBLISH_TARGET_CHANGED', {
+      defined: true,
+      status: 409,
+      data: { current: server },
+    });
+  });
+  await press('公開設定へ');
+  await pass(0);
+  await press('全員に公開');
+  await pass(0);
+  expect(shows('いまの公開先:')).toBe(true);
+  await returnToTab();
+  expect(shows('いまの公開先:')).toBe(true);
 });
 
 it('共同編集者がいない間は定期的に読み直さない', async () => {
