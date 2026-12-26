@@ -16,7 +16,7 @@ export function RevisionMeta({
   counts = true,
 }: {
   revision: RevisionSummary;
-  /** いま読む画面に出る版か。非公開のノートでは、ほかの人には見えない */
+  /** いま読む画面に出る版か。非公開や、共有相手がいない限定公開で確定した版も含む */
   published: boolean;
   /** 非公開か、共有相手がいない限定公開なら「確定済み」と書く。下書きを取れなければ「公開中」と書く */
   closed: 'yes' | 'no';
