@@ -1317,7 +1317,7 @@
     "title": "タイトル",
     "untitled": "無題",
     "aiGenerated": "AI 生成",
-    "aiGeneratedHint": "AI が半分以上書いた場合は、チェックを入れてください",
+    "aiGeneratedHint": "AI が本文の半分以上を書いた場合は、チェックを入れてください。構成案の作成、翻訳、誤字の修正だけに利用した場合は不要です。",
     "status": {
       "saving": "保存中…",
       "publishing": "{closed, select, yes {確定中…} other {公開しています…}}",
@@ -1390,7 +1390,7 @@
     "tags": "タグ",
     "emoji": "絵文字",
     "aiGenerated": "AI 生成",
-    "aiGeneratedHint": "AI が半分以上書いた場合は、編集画面でチェックを入れてください",
+    "aiGeneratedHint": "AI が本文の半分以上を書いた場合は、編集画面でチェックを入れてください。構成案の作成、翻訳、誤字の修正だけに利用した場合は不要です。",
     "attachments": "添付",
     "appearance": "公開したときの見た目",
     "useHeading": "「{heading}」をタイトルにする",
