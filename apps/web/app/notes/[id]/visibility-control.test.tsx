@@ -13,7 +13,8 @@ const api = vi.hoisted(() => ({
   removeCoEditor: vi.fn(),
 }));
 const users = vi.hoisted(() => ({ list: vi.fn() }));
-vi.mock('../../../lib/api', () => ({ browserApi: { notes: api, users } }));
+const comments = vi.hoisted(() => ({ list: vi.fn() }));
+vi.mock('../../../lib/api', () => ({ browserApi: { notes: api, users, comments } }));
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh, bfcacheId: 'opened' }) }));
 
@@ -41,7 +42,9 @@ const showDraft = ({
   show({ visibility, people });
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  for (const mock of [...Object.values(api), users.list, refresh]) mock.mockReset();
+  for (const mock of [...Object.values(api), users.list, comments.list, refresh]) mock.mockReset();
+  comments.list.mockResolvedValue({ comments: [] });
+  api.getDraft.mockResolvedValue({ hasUnpublishedChanges: false });
   const container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -200,8 +203,9 @@ it('届かず、変わっていなければ、選んだものを残して知ら�
 
 it('届かず、読み直しもできなければ、いまの公開範囲が分からないので、元に戻したようには見せない', async () => {
   api.changeVisibility.mockRejectedValue(lost);
+  await choosePublic();
   api.getDraft.mockRejectedValueOnce(lost);
-  await applyPublic();
+  await apply();
   expect(alertText()).toBe(
     '公開範囲を変更できたかどうかを確認できませんでした。通信状況を確認して、もう一度「変更を反映」を押してください。',
   );
@@ -233,8 +237,9 @@ it('変えられたか分からないあとに、別の公開範囲を選んで�
 
 it('変えられたか分からないあとに、もう一度送って断られたら、分からないままわけを出す', async () => {
   api.changeVisibility.mockRejectedValueOnce(lost);
+  await choosePublic();
   api.getDraft.mockRejectedValueOnce(lost);
-  await applyPublic();
+  await apply();
   api.changeVisibility.mockRejectedValueOnce(
     new ORPCError('FORBIDDEN', { defined: true, status: 403 }),
   );
@@ -510,4 +515,79 @@ it('共同編集者を続けて外しても、1 人ずつ順に送り、取り�
   expect(answers).toHaveLength(0);
   expect(api.removeCoEditor).toHaveBeenCalledTimes(2);
   expect(people('共同編集者')).toEqual([]);
+});
+
+/** 削除したコメントは、返信が残っていれば印だけが並ぶ */
+const threads = [
+  { deleted: false, replies: [{}, {}] },
+  { deleted: true, replies: [{}] },
+];
+const linkTo = (text: string) =>
+  [...document.querySelectorAll('a')].find((a) => a.textContent === text)?.getAttribute('href');
+
+it('広げる前に、見えるようになる版・確定していない変更・返信も入れたコメントの件数を出し、反映するまで何も送らない', async () => {
+  comments.list.mockResolvedValue({ comments: threads });
+  api.getDraft.mockResolvedValue({ hasUnpublishedChanges: true });
+  await choosePublic();
+  const described = button('変更を反映')?.getAttribute('aria-describedby') ?? '';
+  const text = document.getElementById(described)?.textContent;
+  expect(text).toContain('バージョン 1 の内容です');
+  expect(text).toContain('確定していない変更は、反映しても見えません。');
+  expect(text).toContain('コメント 4 件も見えるようになります。');
+  expect(linkTo('バージョン 1')).toBe('/notes/n-1/revisions/1?view=full');
+  expect(linkTo('編集画面')).toBe('/notes/n-1/edit');
+  await click(button('キャンセル'));
+  expect(document.body.textContent).not.toContain('コメント');
+  expect(api.changeVisibility).not.toHaveBeenCalled();
+});
+
+it('「指定した人だけ」から公開に広げるときは、未公開の変更と書く。変更もコメントもなければ、ないと分かる', async () => {
+  api.getDraft.mockResolvedValue({ hasUnpublishedChanges: true });
+  await showDraft(restricted(hanako));
+  await choosePublic();
+  expect(document.body.textContent).toContain('未公開の変更は、反映しても見えません。');
+  await click(button('キャンセル'));
+  api.getDraft.mockResolvedValue({ hasUnpublishedChanges: false });
+  await choosePublic();
+  expect(document.body.textContent).not.toContain('反映しても見えません');
+  expect(document.body.textContent).toContain('コメントはありません。');
+});
+
+it('コメントと下書きを確かめ終えるまでは反映できない。確かめられなければ、そう知らせたうえで反映でき、もう一度確かめられる', async () => {
+  let fail = (_: Error) => {};
+  comments.list.mockReturnValueOnce(
+    new Promise((_, reject) => {
+      fail = reject;
+    }),
+  );
+  await choosePublic();
+  expect(button('変更を反映')?.getAttribute('aria-disabled') === 'true').toBe(true);
+  await act(async () => fail(lost));
+  expect(alertText()).toContain('コメントの件数と、下書きに変更があるかを確認できませんでした。');
+  expect(button('変更を反映')?.getAttribute('aria-disabled') === 'true').toBe(false);
+  comments.list.mockResolvedValue({ comments: threads });
+  await click(button('もう一度確認'));
+  expect(alertText()).toBeUndefined();
+  expect(document.body.textContent).toContain('コメント 4 件も見えるようになります。');
+});
+
+it('読める人を足すと、新しく読めるようになる人の名前を出す。もう読める人と、狭める変更では出さない', async () => {
+  users.list.mockResolvedValue({ users: [taro] });
+  await showDraft(restricted(hanako));
+  await search('taro');
+  await click(document.querySelector('[role=option]'));
+  expect(document.body.textContent).toContain('新しく読めるようになる人: 1 人（太郎）');
+  await choose('非公開');
+  expect(document.body.textContent).not.toContain('新しく読めるようになる人');
+  expect(document.body.textContent).not.toContain('見えるようになるのは');
+  await showDraft({ visibility: 'public', readers: [], coEditors: [] });
+  await choose('指定した人だけ');
+  expect(document.body.textContent).not.toContain('見えるようになるのは');
+});
+
+it('まだ公開していなければ、反映しても何も見えないので、版とコメントを出さない', async () => {
+  await show({ visibility: 'private', people: { readers: [], coEditors: [] } }, null);
+  await choosePublic();
+  expect(comments.list).not.toHaveBeenCalled();
+  expect(document.body.textContent).not.toContain('見えるようになるのは');
 });

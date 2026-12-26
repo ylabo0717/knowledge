@@ -60,3 +60,15 @@ export function lostPeople(from: Audience & ChosenPeople, to: Audience): ChosenP
     coEditors: without(from.coEditors, after.coEditors),
   };
 }
+
+/** from を to に変えると、新しく読めるようになる人。全員に公開するなら everyone（人数は数えられない）。広がらなければ null */
+export function gainedReaders(
+  from: Audience & ChosenPeople,
+  to: Audience,
+): 'everyone' | Person[] | null {
+  if (from.visibility === 'public') return null;
+  if (to.visibility === 'public') return 'everyone';
+  const already = new Set(handlesOf([...from.readers, ...from.coEditors]));
+  const gained = settledAudience(to).readers.filter(({ handle }) => !already.has(handle));
+  return gained.length === 0 ? null : gained;
+}

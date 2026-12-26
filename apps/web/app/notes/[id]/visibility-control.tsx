@@ -13,6 +13,7 @@ import { useApiErrorMessage } from '../../../lib/api-error-message';
 import {
   type Audience,
   type ChosenPeople,
+  gainedReaders,
   handlesOf,
   lostPeople,
   sameAudience,
@@ -24,6 +25,7 @@ import { Failure } from '../../failure-message';
 import { actions, noticeBox } from '../../styles';
 import { LostPeople } from '../lost-people';
 import { PeoplePicker } from '../people-picker';
+import { useWideningCheck, WideningCheck } from './widening-check';
 
 /** 公開範囲・読める人・共同編集者を変える要求 */
 type Change = (typeof browserApi.notes)['changeVisibility' | 'addCoEditor'];
@@ -87,6 +89,10 @@ export function VisibilityControl({
   const next = settledAudience(chosen);
   const busy = status.kind === 'sending';
   const pending = people !== null && (status.kind === 'unknown' || !sameAudience(next, applied));
+
+  // まだ公開していなければ、反映しても何も見えるようにならない
+  const gained = pending && !unpublished ? gainedReaders(applied, next) : null;
+  const widening = useWideningCheck(id, gained !== null);
 
   // 反映するかキャンセルすると、押したボタンは消える。フォーカスを、いまの公開範囲へ戻す
   const wasPending = useRef(pending);
@@ -266,11 +272,21 @@ export function VisibilityControl({
                     {t(`${unpublished ? 'applyUnpublished' : 'apply'}.${next.visibility}`)}
                   </p>
                   <LostPeople {...lostPeople(applied, next)} />
+                  {gained !== null && widening !== null && publishedRevision !== null && (
+                    <WideningCheck
+                      id={id}
+                      visibility={visibility}
+                      publishedRevision={publishedRevision}
+                      gained={gained}
+                      check={widening}
+                    />
+                  )}
                 </div>
                 <div className={actions}>
                   <Button
                     tone="primary"
-                    disabled={busy}
+                    // 見えるようになるものを見せる前に、反映させない。確かめられなければ、そのことを見せたうえで反映できる
+                    disabled={busy || widening?.found.kind === 'loading'}
                     aria-describedby={pendingId}
                     data-agent-confirm={t('agent', { visibility: next.visibility })}
                     onClick={apply}
