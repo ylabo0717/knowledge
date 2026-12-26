@@ -22,7 +22,7 @@ Search by name or email address to find a person quickly.
 2. Select **Make admin** to let the person use these pages. They can also read other people's private notes.
 3. Select **Disable** to stop the person from logging in right away. Use this for people who no longer use the service.
 
-Notes and comments that the person published stay available. Select **Enable** to let them log in again.
+Notes and comments that the person published stay available. Select **Enable** to let them log in again. To hand a disabled person's notes to someone else, select **Transfer notes**.
 
 Every change is recorded in the **Audit log**.
 
