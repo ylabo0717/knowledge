@@ -3,6 +3,7 @@ import type { Words } from '../i18n/words';
 import type { LinkPreview } from './api';
 import { type AutosaveState, type Draft, type PublishTarget, publicationLabel } from './autosave';
 import { draftDiff } from './draft-diff';
+import { closedOf } from './note-display';
 import { restrictedAudience } from './restricted-audience';
 
 /**
@@ -28,6 +29,10 @@ export interface PublishPlan {
   agentConfirm: string;
   /** 反映できたときの文。フィードに載るかは書いた量で決まるので、載るとは書かない */
   done: (revision: number) => string;
+  /** 文言の「公開中」を「確定済み」に替えるか（closedOf） */
+  closed: ReturnType<typeof closedOf>['closed'];
+  /** 確定した版を読む画面へのリンク */
+  read: string;
   /** 共有のリンクを出すか。非公開の版は、ほかの人に共有できるように案内しない */
   share: boolean;
   /** フィードに載るかの決まりを案内するか。前に公開したバージョンと比べる説明なので、公開し直したときだけ出す */
@@ -63,6 +68,8 @@ export function publishPlan(
     confirm: t(`confirm.${action}`),
     agentConfirm: t(`agentConfirm.${audience}`),
     done: (revision) => t(`done.${done[audience]}`, { revision }),
+    ...closedOf(share ? visibility : 'private'),
+    read: t(share ? 'read.published' : 'read.saved'),
     share,
     feedGuide: !first && share,
   };

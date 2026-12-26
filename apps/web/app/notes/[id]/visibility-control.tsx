@@ -202,7 +202,11 @@ export function VisibilityControl({
             ))}
           </RadioGroup>
         </fieldset>
-        <span role="status">{status.kind === 'saved' && t(`saved.${visibility}`)}</span>
+        <span role="status">
+          {status.kind === 'saved' &&
+            // まだ公開していなければ、変わるのは次に公開するときの公開先だけ。もう読めるようになったとは書かない
+            t(`${publishedRevision === null ? 'savedUnpublished' : 'saved'}.${visibility}`)}
+        </span>
         {(status.kind === 'failed' || status.kind === 'unknown') && (
           <Failure className="m-0">{status.message}</Failure>
         )}

@@ -1,5 +1,6 @@
 import { useTranslations } from 'next-intl';
-import type { RevisionSummary } from '../../../../lib/api';
+import type { NoteDraft, RevisionSummary } from '../../../../lib/api';
+import { closedOf } from '../../../../lib/note-display';
 import { revisionAiLabel, revisionTriggerLabel } from '../../../../lib/revision-display';
 import { useNoteWords } from '../../../../lib/use-note-words';
 import { AuthorLink } from '../../../author-link';
@@ -12,11 +13,14 @@ import { aiBadge, badge, noteMeta } from '../../../styles';
 export function RevisionMeta({
   revision,
   published,
+  visibility,
   counts = true,
 }: {
   revision: RevisionSummary;
-  /** 公開中の版（ほかの人に見えている版）か */
+  /** いま読む画面に出る版か。非公開のノートでは、ほかの人には見えない */
   published: boolean;
+  /** いまの公開範囲。非公開なら「公開中」を「確定済み」と書く。持ち主と共同編集者のほかには分からず、下書きを取れなかったときも分からないので undefined（「公開中」と書く） */
+  visibility: NoteDraft['visibility'] | undefined;
   /** 前の版から足した・消した文字数を出すか。比べている 2 つの版を並べるときは、比べた差と取り違えないよう出さない */
   counts?: boolean;
 }) {
@@ -34,7 +38,7 @@ export function RevisionMeta({
           <span className="text-danger">−{revision.charsRemoved}</span>
         </span>
       )}
-      {published && <span className={badge}>{t('published')}</span>}
+      {published && <span className={badge}>{t('published', closedOf(visibility))}</span>}
       {ai && (
         <span className={aiBadge} title={ai}>
           AI

@@ -1,7 +1,7 @@
 import { DEFAULT_VISIBILITY, uniqueTagNames, withLf } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
 import type { NoteDraft, SecretScan } from './api';
-import type { NoteWords } from './note-display';
+import { closedOf, type NoteWords } from './note-display';
 
 /**
  * 書く画面の自動保存の状態遷移。
@@ -331,7 +331,7 @@ export type AutosaveEvent =
   | { type: 'conflicted'; current: NoteDraft }
   /** 保存か公開が失敗した。unknown は結果を受け取れなかった（届いたかが分からない）。false ならサーバーが断った */
   | { type: 'failed'; message: string; unknown: boolean }
-  /** 「公開の状態を確かめる」 */
+  /** 「公開状態を確認」（非公開なら「確定できたかを確認」） */
   | { type: 'checkPublication' }
   /** 公開の結果を確かめるために読んだ公開中の版。まだ公開していなければ（404）null */
   | { type: 'publicationChecked'; published: Publication | null }
@@ -1241,6 +1241,7 @@ export const targetLabel = (
         : audienceLabel(target, t, words),
     published: target.publishedRevision === null ? 'no' : 'yes',
     revision: target.publishedRevision ?? 0,
+    ...closedOf(target.visibility),
   });
 
 /** 画面に出す公開の状態（文言は Editor の publication）。作る前は出さない */
