@@ -8,7 +8,7 @@
  * 読ませるのは共同作業者とこのレビュー自身のコメントだけにし、GitHub への書き込みは Claude にさせずにここで行う。
  */
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 
 /** Claude に読ませるものの置き場。作業ディレクトリの外は読ませないので、中に置く */
 const INPUT_DIR = '.review';
@@ -167,12 +167,12 @@ const fetchLastSummary = async () => {
   }
 };
 
-/** 前回のレビューからの差分。履歴を書き換えたあとなどで比べられなければ undefined */
+/** 前回のレビューからの差分。前回のコミットがない（404）か、main を大きく取り込んで差分が大きすぎる（406）なら undefined */
 const fetchDiffSince = async (head) => {
   try {
     return await request('GET', `${repo()}/compare/${head}...${env('HEAD_SHA')}`, DIFF);
   } catch (error) {
-    if (error.status === 404) return undefined;
+    if (error.status === 404 || error.status === 406) return undefined;
     throw error;
   }
 };
@@ -180,15 +180,18 @@ const fetchDiffSince = async (head) => {
 const collect = async () => {
   const diff = await request('GET', pull(), DIFF);
   const last = await fetchLastSummary();
-  const unchanged = last?.diff === fingerprint(diff);
+  const diffHash = fingerprint(diff);
+  const unchanged = last?.diff === diffHash;
   appendFileSync(
     env('GITHUB_OUTPUT'),
-    `unchanged=${unchanged}\nschema=${JSON.stringify(RESULT_SCHEMA)}\n`,
+    `unchanged=${unchanged}\ndiff_hash=${diffHash}\nschema=${JSON.stringify(RESULT_SCHEMA)}\n`,
   );
   if (unchanged) return;
   const { title, body } = await request('GET', pull());
   const since = last && (await fetchDiffSince(last.head));
-  mkdirSync(INPUT_DIR, { recursive: true });
+  // プルリクエストが同じ名前のファイルを持っていても、読ませない
+  rmSync(INPUT_DIR, { recursive: true, force: true });
+  mkdirSync(INPUT_DIR);
   const write = (name, content) => writeFileSync(`${INPUT_DIR}/${name}`, content);
   write('pull.md', `# ${title}\n\n${body ?? ''}\n`);
   write('diff.patch', diff);
@@ -196,22 +199,29 @@ const collect = async () => {
   write('threads.json', JSON.stringify(await fetchOpenThreads(), null, 2));
 };
 
-/** 行ごとのコメントを書く。行が差分になければファイルへのコメントにし、ファイルも差分になければ false */
+/**
+ * 指摘をスレッドとして書く。未解決のスレッドの数で CI を止め、次の回にも渡すので、必ずスレッドにする。
+ * 行が差分になければファイルへのコメントに、ファイルも差分になければ、差分の最初のファイルへのコメントにする
+ */
 const comment = async ({ path, line, startLine }, body) => {
-  const onLine = { line, side: 'RIGHT' };
+  const onLine = { path, line, side: 'RIGHT' };
   const onLines = { ...onLine, start_line: startLine, start_side: 'RIGHT' };
-  const places = [startLine < line ? onLines : onLine, { subject_type: 'file' }];
+  const [first] = await request('GET', `${pull()}/files?per_page=1`);
+  const places = [
+    startLine < line ? onLines : onLine,
+    { path, subject_type: 'file' },
+    { path: first.filename, subject_type: 'file' },
+  ];
   for (const place of places) {
+    const text = 'line' in place ? body : `${body}\n\n場所: \`${path}:${line}\``;
     try {
-      await request('POST', `${pull()}/comments`, {
-        body: { body, path, commit_id: env('HEAD_SHA'), ...place },
+      return await request('POST', `${pull()}/comments`, {
+        body: { body: text, commit_id: env('HEAD_SHA'), ...place },
       });
-      return true;
     } catch (error) {
-      if (error.status !== 422) throw error;
+      if (error.status !== 422 || place === places.at(-1)) throw error;
     }
   }
-  return false;
 };
 
 /** 書いた指摘の 1 行目を、重さと題に分ける */
@@ -220,7 +230,7 @@ const headlineOf = (body) => {
   return { severity, title: body.split('\n')[0].replace(severity, '').trim() };
 };
 
-const summary = ({ open, resolvedCount, omitted, unplaced, diffHash }) => {
+const summary = ({ open, resolvedCount, omitted }) => {
   const count = (mark) => `${mark} ${open.filter(({ severity }) => severity === mark).length}`;
   const cell = (text) => text.replaceAll('|', '\\|').replaceAll('\n', ' ');
   const rows = open.map(
@@ -241,9 +251,8 @@ const summary = ({ open, resolvedCount, omitted, unplaced, diffHash }) => {
         ]),
     '',
     `この回に解決したスレッド: ${resolvedCount} 件 / 範囲の外で出さなかった指摘: ${omitted} 件`,
-    ...unplaced.flatMap(({ body, path, line }) => ['', `**\`${path}:${line}\`** ${body}`]),
     '',
-    markerOf(diffHash, env('HEAD_SHA')),
+    markerOf(env('DIFF_HASH'), env('HEAD_SHA')),
   ].join('\n');
 };
 
@@ -265,28 +274,19 @@ const publish = async () => {
     if (target === undefined || target.comments.some((c) => c.body === body)) continue;
     await request('POST', `${pull()}/comments/${target.commentId}/replies`, { body: { body } });
   }
-  const unplaced = [];
   const added = [];
   for (const finding of result.findings) {
     const body = `${finding.severity} **${finding.title}**\n\n${finding.body}`;
     // 途中で失敗してやり直したときに、書いてある指摘を重ねない
-    if (left.some(({ path, comments }) => path === finding.path && comments[0].body === body)) {
-      continue;
-    }
+    if (left.some(({ comments }) => comments[0].body.startsWith(body))) continue;
     added.push(finding);
-    if (!(await comment(finding, body))) unplaced.push({ ...finding, body });
+    await comment(finding, body);
   }
   const open = [
     ...left.map(({ path, line, comments: [{ body }] }) => ({ path, line, ...headlineOf(body) })),
     ...added,
   ];
-  const text = summary({
-    open,
-    resolvedCount: resolved.length,
-    omitted: result.omitted,
-    unplaced,
-    diffHash: fingerprint(await request('GET', pull(), DIFF)),
-  });
+  const text = summary({ open, resolvedCount: resolved.length, omitted: result.omitted });
   const last = await fetchLastSummary();
   await (last
     ? request('PATCH', `${repo()}/issues/comments/${last.id}`, { body: { body: text } })

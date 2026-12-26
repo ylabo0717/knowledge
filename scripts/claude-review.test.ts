@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -62,6 +62,8 @@ let threads: object[];
 let comments: { id: number; user: { login: string }; body: string }[];
 /** 行ごとのコメントを断るか */
 let refuses: (body: Record<string, unknown>) => boolean;
+/** 前回からの差分を返すときのステータス */
+let compareStatus: number;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'claude-review-'));
@@ -69,6 +71,7 @@ beforeEach(async () => {
   threads = [];
   comments = [];
   refuses = () => false;
+  compareStatus = 200;
   server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -90,7 +93,8 @@ beforeEach(async () => {
       return send({ data: { repository: { pullRequest: { reviewThreads } } } });
     }
     if (call.method === 'GET') {
-      if (call.path.includes('/compare/')) return send('前回からの差分');
+      if (call.path.includes('/compare/')) return send('前回からの差分', compareStatus);
+      if (call.path.includes('/files')) return send([{ filename: 'first.ts' }]);
       if (call.path.includes('/comments')) return send(comments);
       const isDiff = request.headers.accept?.endsWith('diff');
       return send(isDiff ? DIFF : { title: '題', body: '本文' });
@@ -118,6 +122,7 @@ const run = async (command: string, env: Record<string, string> = {}) => {
       REPO: 'o/r',
       PR: '5',
       HEAD_SHA: HEAD,
+      DIFF_HASH: 'c'.repeat(64),
       ...env,
     },
   });
@@ -158,8 +163,11 @@ it('部外者のコメントは、Claude に読ませない', async () => {
 });
 
 it('まとめの印は、このレビューが書いたものだけを信じ、同じ差分なら読み直さない', async () => {
-  await run('publish', { RESULT: result({}) });
-  const body = summaryOf(writes[0]).replaceAll(HEAD, LAST_HEAD);
+  await run('collect');
+  const [, hash = ''] = /diff_hash=(\w+)/.exec(readFileSync(join(dir, 'output'), 'utf8')) ?? [];
+  await run('publish', { RESULT: result({}), DIFF_HASH: hash });
+  const body = summaryOf(writes[0]);
+  rmSync(join(dir, 'output'));
   comments = [{ id: 1, user: { login: 'stranger' }, body }];
   await run('collect');
   expect(readFileSync(join(dir, 'output'), 'utf8')).toContain('unchanged=false');
@@ -214,15 +222,27 @@ it('指摘を書き、直ったスレッドを解決し、まとめを書き換�
   expect(summary).toContain(`head=${HEAD} -->`);
 });
 
-it('行にもファイルにも書けない指摘は、まとめに書く', async () => {
-  refuses = () => true;
+it('前回から比べられなければ、差分を渡さない。プルリクエストが持つ同じ名前のファイルも読ませない', async () => {
+  comments = [lastSummary(1)];
+  compareStatus = 406;
+  mkdirSync(join(dir, '.review'));
+  writeFileSync(join(dir, '.review/since-last.patch'), '偽の差分');
+  expect(await run('collect')).toBe(0);
+  expect(existsSync(join(dir, '.review/since-last.patch'))).toBe(false);
+});
+
+it('差分にない場所の指摘も、CI を止めるスレッドとして書く', async () => {
+  refuses = ({ path }) => path !== 'first.ts';
   expect(await run('publish', { RESULT: result({ findings: [finding] }) })).toBe(0);
-  expect(writes[1]?.body.subject_type).toBe('file');
-  expect(summaryOf(writes[2])).toContain('`x.ts:1` で 2 になる');
+  expect(writes[2]?.body).toMatchObject({ path: 'first.ts', subject_type: 'file' });
+  expect(writes[2]?.body.body).toContain('場所: `x.ts:1`');
+  expect(summaryOf(writes[3])).toContain('🔴 1 /');
 });
 
 it('途中で失敗してやり直しても、同じ指摘を重ねない', async () => {
-  threads = [thread('T1', [say(bot, 'NONE', '🔴 **値が違う**\n\n`x.ts:1` で 2 になる')])];
+  threads = [
+    thread('T1', [say(bot, 'NONE', '🔴 **値が違う**\n\n`x.ts:1` で 2 になる\n\n場所: `x.ts:1`')]),
+  ];
   await run('publish', { RESULT: result({ findings: [finding] }) });
   expect(writes.map(({ path }) => path)).toEqual(['/repos/o/r/issues/5/comments']);
   expect(summaryOf(writes[0])).toContain('🔴 1 /');
