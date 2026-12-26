@@ -2587,6 +2587,14 @@ export interface JobMonitor {
   lastCompletedAt(): Promise<Date | null>;
 }
 
+/* ---------- バックアップ ---------- */
+
+/** バックアップが取れているかを確かめる口。取るのは配布物のスクリプト（deploy/backup.sh） */
+export interface BackupMonitor {
+  /** 最後に取れた日時。1 度もなければ null */
+  lastCompletedAt(): Promise<Date | null>;
+}
+
 /* ---------- 時計 ---------- */
 
 export interface Clock {

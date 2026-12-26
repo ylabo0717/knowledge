@@ -175,3 +175,28 @@ groups:
               expression: value
               conditions:
                 - evaluator: { type: gt, params: [0] }
+      - uid: knowledge-backup
+        title: バックアップが取れていない
+        condition: over
+        for: 10m
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: 最後に取れてから 30 時間を過ぎたか、まだ一度も取れていない。サーバーで deploy/README.md の「バックアップ」のとおりに backup.sh を動かし、失敗するわけを見る
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: value
+              instant: true
+              expr: "(time() - max(knowledge_backup_last_completed_seconds)) / 3600"
+          - refId: over
+            datasourceUid: __expr__
+            model:
+              refId: over
+              type: threshold
+              expression: value
+              conditions:
+                # 毎日取るので 1 日に、書き出しにかかる時間の幅を足す
+                - evaluator: { type: gt, params: [30] }
