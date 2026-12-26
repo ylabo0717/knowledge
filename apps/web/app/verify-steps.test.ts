@@ -10,8 +10,6 @@ import ja from '../messages/ja.json';
  * 利用者のデータの名前は、`link "<題>"` や `link "<代替テキスト>（外部の画像は表示されません）"` のように書くか、「人事の手順」の `link` のように名前の外に書く
  */
 const steps = new URL('../../../.claude/skills/verify-knowledge/', import.meta.url).pathname;
-const ROLES =
-  'alert|alertdialog|button|checkbox|combobox|dialog|group|heading|img|link|listbox|menuitem|navigation|option|radio|region|searchbox|status|switch|tab|textbox';
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 
@@ -51,11 +49,8 @@ const names = messageTexts(ja)
 /** 訳さないので文言のファイルに置いていない、画面の名前 */
 const UNTRANSLATED = new Set(['knowledge', 'Markdown']);
 
-/** 部品を探す書き方。手順書の `button "公開する"` と、スクリプトの getByRole('button', { name: '公開する' }) */
-const LOOKUPS = [
-  new RegExp(`\`(?:${ROLES}) "([^"\`]+)"`, 'g'),
-  /getByRole\('\w+', \{\s*name: '([^']+)'/g,
-];
+/** 部品を探す書き方（`insert "…"` は部品ではなく、版の差分の行）。手順書の `button "公開する"` と、スクリプトの getByRole('button', { name: '公開する' }) */
+const LOOKUPS = [/`(?!insert )[a-z]+ "([^"`]+)"/g, /getByRole\('\w+', \{\s*name: '([^']+)'/g];
 
 it('検証の手順書とスクリプトに書いた画面の部品の名前は、いまの画面の文言にある', () => {
   const stale = globSync('**/*.{md,mjs}', { cwd: steps }).flatMap((file) => {
