@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type FullConfig } from '@playwright/test';
@@ -27,7 +27,10 @@ export const sessionFile = (address: string) =>
  */
 export default async function setup({ projects: [project] }: FullConfig) {
   const { baseURL, locale } = project?.use ?? {};
-  process.env.MANUAL_SESSIONS = mkdtempSync(join(tmpdir(), 'manual-'));
+  const sessions = mkdtempSync(join(tmpdir(), 'manual-'));
+  process.env.MANUAL_SESSIONS = sessions;
+  // ログインしたままの Cookie を手元に残さない。準備の途中で失敗しても消す
+  process.on('exit', () => rmSync(sessions, { recursive: true }));
   const admin = samples.ja.admin.address;
   const issued = execFileSync(
     'pnpm',

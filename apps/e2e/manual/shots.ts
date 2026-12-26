@@ -134,14 +134,15 @@ export function shots(
           },
         });
       } finally {
-        // 次に撮る一覧とゴミ箱に写り込まないようにする。途中で失敗しても片付ける
-        for (const owner of [writer, page]) {
+        // 次に撮る一覧とゴミ箱に写り込まないようにする。途中で失敗しても片付ける。
+        // 管理者だけは手元の本当の人のことがあり、撮るときにノートも作らないので、何も消さない
+        for (const owner of who === 'admin' ? [writer] : [writer, page]) {
           const own = await call<{ notes: { id: string }[] }>(owner, 'GET', '/me/notes');
           for (const { id } of own.notes) await call(owner, 'DELETE', `/notes/${id}`);
           const trash = await call<{ notes: { id: string }[] }>(owner, 'GET', '/trash');
           for (const { id } of trash.notes) await call(owner, 'DELETE', `/trash/${id}`);
-          await owner.context().close();
         }
+        await Promise.all([writer, page].map((owner) => owner.context().close()));
       }
     });
   }
