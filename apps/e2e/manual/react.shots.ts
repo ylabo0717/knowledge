@@ -1,0 +1,30 @@
+import { call } from '../tests/awkward-data.ts';
+import { shots } from './shots.ts';
+
+shots('react', async ({ page, writer, main, t, sample, notes, shoot }) => {
+  const [, , id] = notes;
+  const { question, welcome } = sample.comments;
+  await page.setViewportSize({ width: 900, height: 1400 });
+  await page.goto(`/notes/${id}`);
+  const comments = main.getByRole('region', { name: t.Note.comments });
+  await comments.getByRole('textbox', { name: t.Comments.label }).fill(question);
+  await shoot('write', main, [
+    main.getByRole('button', { name: t.Like.like }).last(),
+    comments.getByRole('textbox', { name: t.Comments.label }),
+    comments.getByRole('button', { name: t.Comments.submit }),
+  ]);
+
+  await call(writer, 'POST', `/notes/${id}/comments`, { data: { body: welcome } });
+  await page.setViewportSize({ width: 900, height: 700 });
+  await page.reload();
+  await main.locator('.note-body li').first().selectText();
+  await shoot('quote', page.locator('body'), [
+    // 英語では、コメントの欄の投稿のボタンと同じ名前になる
+    page
+      .getByRole('button', { name: t.QuoteButton.comment, exact: true })
+      .and(page.locator('[aria-keyshortcuts]')),
+  ]);
+
+  await page.reload();
+  await shoot('reply', comments, [comments.getByRole('button', { name: t.Comments.reply })]);
+});

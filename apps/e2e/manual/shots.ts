@@ -15,6 +15,8 @@ interface Stage {
   browser: Browser;
   /** 画像に写る人の画面 */
   page: Page;
+  /** 先に公開してあるノートを書いた人の画面 */
+  writer: Page;
   main: Locator;
   t: typeof ja;
   sample: (typeof samples)['ja'];
@@ -89,6 +91,7 @@ export function shots(
         await take({
           browser,
           page,
+          writer,
           main,
           t,
           sample,
