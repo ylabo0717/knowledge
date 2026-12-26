@@ -2748,14 +2748,12 @@ describe('公開範囲とゴミ箱', () => {
       expect(await feedOf(long, { lastFeedAt: at })).toEqual({ ...item, kind: 'new' });
       expect(await feedOf('短い')).toBeUndefined();
       const seen = { number: 2, body: long };
-      expect(await feedOf(`${long}\n${long}`, { sharedRevision: seen })).toEqual({
+      // 前に流したのは、ほかの人に見せていない版かもしれないので、間隔は問わない
+      expect(await feedOf(`${long}\n${long}`, { sharedRevision: seen, lastFeedAt: at })).toEqual({
         ...item,
         kind: 'update',
       });
       expect(await feedOf(`${long}\n少し`, { sharedRevision: seen })).toBeUndefined();
-      expect(
-        await feedOf(`${long}\n${long}`, { sharedRevision: seen, lastFeedAt: at }),
-      ).toBeUndefined();
     });
 
     it('公開ノートにしても、公開中の版がもう見せた版か、まだ公開していなければ、見せた版を変えない。非公開にするときも変えない', async () => {
