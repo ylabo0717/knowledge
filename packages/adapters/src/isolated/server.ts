@@ -15,31 +15,67 @@ const failedFor = (error: unknown, codes: Set<string>): boolean => {
   return cause instanceof Error && 'code' in cause && codes.has(String(cause.code));
 };
 
-/** ファイルを送ったあとに接続が切れたか。大きなファイルでメモリーを使い切ってサーバーごと落ちたときや、途中でサーバーを入れ替えたときに起きる（つながらないときは含めない） */
-export const isDropped = (error: unknown): boolean => failedFor(error, DROPPED);
-
-/** つながらないときに、次に試すまでの時間 */
+/** 次に試すまでの時間 */
 export const RETRY_MS = 1000;
 /** つながるまで試し直す回数。落ちたコンテナは数秒で起動し直す */
 const RETRIES = 30;
 
+interface Limits {
+  timeoutMs: number;
+  maxBytes: number;
+  timers: Timers;
+}
+
+/** 応答。body は成功（2xx）の本文で、maxBytes を超えたら null。ほかの状態の本文は読まない */
+interface Reply {
+  status: number;
+  body: Uint8Array | null;
+}
+
 /**
- * サーバーにつながらなければ、つながるまで RETRY_MS ごとに request を試し直す。RETRIES 回試してもつながらなければ、その失敗を投げる。
+ * ファイルを POST して、応答を受け取る。つながらなければ、つながるまで RETRY_MS ごとに試し直し、RETRIES 回試してもつながらなければその失敗を投げる。
  * ファイルを開いて落ちたサーバーが起動し直すのを待たないと、後ろの正常なファイルが、落とすファイルをあきらめるまで何分も処理されない
  */
-export async function whenReachable<T>(request: () => Promise<T>, timers: Timers): Promise<T> {
+export async function postFile(
+  url: string,
+  init: Pick<RequestInit, 'body' | 'headers'>,
+  limits: Limits,
+): Promise<Reply | 'interrupted'> {
   for (let retries = 0; ; retries++) {
     try {
-      return await request();
+      return await postOnce(url, init, limits);
     } catch (error) {
       if (retries === RETRIES || !failedFor(error, UNREACHABLE)) throw error;
     }
-    await new Promise<void>((resolve) => timers.setTimeout(resolve, RETRY_MS));
+    await new Promise<void>((resolve) => limits.timers.setTimeout(resolve, RETRY_MS));
+  }
+}
+
+/** 時間の上限までに返らないか、送ったあとに接続が切れたら（メモリーを使い切ってサーバーごと落ちた、途中でサーバーを入れ替えた）'interrupted' */
+async function postOnce(
+  url: string,
+  init: Pick<RequestInit, 'body' | 'headers'>,
+  { timeoutMs, maxBytes, timers }: Limits,
+): Promise<Reply | 'interrupted'> {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const timer = timers.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    // 転送に従うと、切り離したサーバーが、ジョブ処理からだけつながる所へ送らせることができる
+    const response = await fetch(url, { ...init, method: 'POST', redirect: 'error', signal });
+    if (response.ok) return { status: response.status, body: await readUpTo(response, maxBytes) };
+    await response.body?.cancel();
+    return { status: response.status, body: null };
+  } catch (error) {
+    if (signal.aborted || failedFor(error, DROPPED)) return 'interrupted';
+    throw error;
+  } finally {
+    timers.clearTimeout(timer);
   }
 }
 
 /** 応答の本文を maxBytes まで読む。超えたら、呼んだ側のメモリーを使い切らせないよう、そこで受け取るのをやめて null */
-export async function readUpTo(response: Response, maxBytes: number): Promise<Uint8Array | null> {
+async function readUpTo(response: Response, maxBytes: number): Promise<Uint8Array | null> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of response.body ?? []) {
@@ -47,5 +83,6 @@ export async function readUpTo(response: Response, maxBytes: number): Promise<Ui
     if (size > maxBytes) return null;
     chunks.push(chunk);
   }
-  return new Uint8Array(Buffer.concat(chunks));
+  const { buffer, byteOffset, byteLength } = Buffer.concat(chunks);
+  return new Uint8Array(buffer, byteOffset, byteLength);
 }

@@ -1,6 +1,6 @@
 import type { ContentReader, ContentReading } from '@knowledge/core';
 import { type Env, httpUrlFromEnv } from '../env.js';
-import { isDropped, readUpTo, whenReachable } from '../isolated/server.js';
+import { postFile } from '../isolated/server.js';
 import { realTimers, type Timers } from '../timers.js';
 import { READ_TIMEOUT_MS, WorkerContentReader } from './pdf.js';
 import { type ReadingMessage, UNREADABLE_STATUS } from './reader-server.js';
@@ -25,8 +25,7 @@ function parseReading(body: Uint8Array): ContentReading | null {
     return null;
   }
   if (typeof message?.text !== 'string') return null;
-  // 保存が失敗し続けないよう、PostgreSQL の text に入らない NUL は、受け取った側でも除く
-  const text = message.text.replaceAll('\u0000', '');
+  const { text } = message;
   if (message.pdf === null) return { text, pdf: null };
   const { pageCount, cover } = message.pdf ?? {};
   if (!isSize(pageCount) || !isSize(cover?.width) || !isSize(cover.height)) return null;
@@ -45,38 +44,22 @@ export class HttpContentReader implements ContentReader {
     private readonly timers: Timers = realTimers,
   ) {}
 
-  read(bytes: Uint8Array, contentType: string) {
-    return whenReachable(() => this.request(bytes, contentType), this.timers);
-  }
-
-  private async request(
+  async read(
     bytes: Uint8Array,
     contentType: string,
   ): Promise<ContentReading | 'interrupted' | null> {
-    const controller = new AbortController();
-    const timer = this.timers.setTimeout(() => controller.abort(), READER_TIMEOUT_MS);
-    try {
-      const response = await fetch(this.url, {
-        method: 'POST',
-        headers: { 'content-type': contentType },
-        // ストレージから読んだ中身は SharedArrayBuffer でない
-        body: bytes as Uint8Array<ArrayBuffer>,
-        redirect: 'error',
-        signal: controller.signal,
-      });
-      if (response.ok) {
-        const body = await readUpTo(response, MAX_RESPONSE_BYTES);
-        return (body && parseReading(body)) ?? 'interrupted';
-      }
-      await response.body?.cancel();
-      if (response.status === UNREADABLE_STATUS) return null;
-      throw new Error(`添付ファイルを読むサーバーが ${response.status} を返した`);
-    } catch (error) {
-      if (controller.signal.aborted || isDropped(error)) return 'interrupted';
-      throw error;
-    } finally {
-      this.timers.clearTimeout(timer);
+    const reply = await postFile(
+      this.url,
+      // ストレージから読んだ中身は SharedArrayBuffer でない
+      { headers: { 'content-type': contentType }, body: bytes as Uint8Array<ArrayBuffer> },
+      { timeoutMs: READER_TIMEOUT_MS, maxBytes: MAX_RESPONSE_BYTES, timers: this.timers },
+    );
+    if (reply === 'interrupted') return reply;
+    if (reply.status === UNREADABLE_STATUS) return null;
+    if (reply.status !== 200) {
+      throw new Error(`添付ファイルを読むサーバーが ${reply.status} を返した`);
     }
+    return (reply.body && parseReading(reply.body)) ?? 'interrupted';
   }
 }
 

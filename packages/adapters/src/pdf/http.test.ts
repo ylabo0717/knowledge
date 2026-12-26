@@ -39,7 +39,7 @@ describeContentReader(
 
 describe('createReaderServer', () => {
   /** reader で読むサーバーにつなぐ。サーバーに残った失敗は errors に入る */
-  const connect = async (reader: ContentReader) => {
+  const connect = async (reader: Pick<WorkerContentReader, 'read'>) => {
     const errors: unknown[] = [];
     const url = await listen(createReaderServer(reader, (error) => errors.push(error)));
     return { url, errors, client: new HttpContentReader(url) };
@@ -172,12 +172,6 @@ describe('HttpContentReader', () => {
     JSON.stringify({ text: 'a', pdf: { pageCount: 1, cover: { ...cover, base64: null } } }),
   ])('決めた形でない応答（%s）は使わない', async (body) => {
     expect(await read(await connect((_, response) => response.end(body)))).toBe('interrupted');
-  });
-
-  it('保存できない文字（U+0000）は、受け取った側でも除く', async () => {
-    const body = JSON.stringify({ text: 'x\u0000y', pdf: null });
-    const reader = await connect((_, response) => response.end(body));
-    expect(await read(reader)).toEqual({ text: 'xy', pdf: null });
   });
 });
 

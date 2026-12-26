@@ -462,11 +462,15 @@ async function convertOfficeFile(deps: PreviewDeps, attachment: Attachment): Pro
   if (stored === null) return fail(withoutBody(id));
   const conversion = await deps.converter.toPdf(stored.body, contentType);
   if (conversion.kind === 'interrupted') return fail(`添付ファイル ${id} の変換が途中で切れた`);
-  const pdf = conversion.kind === 'converted' ? conversion.pdf : null;
-  const reading = pdf && (await deps.contents.read(pdf, 'application/pdf'));
+  if (conversion.kind === 'unconvertible') {
+    await unavailable();
+    return;
+  }
+  const { pdf } = conversion;
+  const reading = await deps.contents.read(pdf, 'application/pdf');
   if (reading === 'interrupted') return fail(readingInterrupted(id));
   const pages = reading?.pdf ?? null;
-  if (pdf === null || pages === null) {
+  if (pages === null) {
     await unavailable();
     return;
   }

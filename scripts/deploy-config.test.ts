@@ -61,28 +61,37 @@ describe('本番の compose.yaml', () => {
     expect(command).not.toMatch(/log_min_duration|log_statement|log_parameter|auto_explain/);
   });
 
-  it('信用できないファイルを開く変換のサーバーは、秘密の値を持たず、外へ出られず、ジョブ処理からだけつながる', () => {
+  it.each([
+    ['変換のサーバー', 'gotenberg', 'converter'],
+    ['添付ファイルの中身を読むサーバー', 'reader', 'reader'],
+  ])(
+    '信用できないファイルを開く%sは、秘密の値を持たず、外へ出られず、ジョブ処理からだけつながる',
+    (_, name, network) => {
+      const block = composeOf(name);
+      expect(block).toMatch(new RegExp(`^ {4}networks: \\[${network}\\]$`, 'm'));
+      expect(compose).toMatch(
+        new RegExp(`^networks:\\n(?: .*\\n)*? {2}${network}:\\n {4}internal: true$`, 'm'),
+      );
+      const joins = new RegExp(`^ +(?:networks:.*|- )\\b${network}\\b`, 'm');
+      expect(serviceNames.filter((service) => joins.test(composeOf(service)))).toEqual([
+        name,
+        'worker',
+      ]);
+      expect(block).not.toMatch(/\$\{|<<:|^ {4}(ports|env_file|secrets):/m);
+      expect(block).toMatch(/^ {4}read_only: true$/m);
+      expect(block).toMatch(/^ {4}cap_drop: \[ALL\]$/m);
+      expect(block).toMatch(/^ {4}mem_limit: /m);
+    },
+  );
+
+  it('変換のサーバーに、URL を渡して取りに行かせる機能を使わせない', () => {
     const gotenberg = composeOf('gotenberg');
-    expect(gotenberg).toMatch(/^ {4}networks: \[converter\]$/m);
-    expect(compose).toMatch(/^networks:\n(?: .*\n)*? {2}converter:\n {4}internal: true$/m);
-    expect(
-      serviceNames.filter((name) => /^ +(?:networks:.*|- |)\bconverter\b/m.test(composeOf(name))),
-    ).toEqual(['gotenberg', 'worker']);
-    expect(gotenberg).not.toMatch(/\$\{|<<:|^ {4}(ports|env_file):/m);
     expect(gotenberg).toContain('API_DISABLE_DOWNLOAD_FROM: "true"');
     expect(gotenberg).toContain('WEBHOOK_DISABLE: "true"');
   });
 
-  it('添付ファイルの中身を読むサーバーは、環境変数もボリュームも持たず、外へ出られず、ジョブ処理からだけつながる', () => {
-    const reader = composeOf('reader');
-    expect(reader).toMatch(/^ {4}networks: \[reader\]$/m);
-    expect(compose).toMatch(/^networks:\n(?: .*\n)*? {2}reader:\n {4}internal: true$/m);
-    expect(
-      serviceNames.filter((name) => /^ {4}networks:.*\breader\b/m.test(composeOf(name))),
-    ).toEqual(['reader', 'worker']);
-    expect(reader).not.toMatch(/\$\{|<<:|^ {4}(ports|env_file|environment|volumes|secrets):/m);
-    expect(reader).toMatch(/^ {4}read_only: true$/m);
-    expect(reader).toMatch(/^ {4}mem_limit: /m);
+  it('添付ファイルの中身を読むサーバーに、環境変数もボリュームも渡さない', () => {
+    expect(composeOf('reader')).not.toMatch(/^ {4}(environment|volumes):/m);
     expect(composeOf('worker')).toContain('CONTENT_READER_URL: http://reader:3000');
   });
 

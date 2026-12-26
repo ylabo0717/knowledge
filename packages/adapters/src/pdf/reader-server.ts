@@ -1,10 +1,7 @@
 import { createServer, type Server } from 'node:http';
-import {
-  type ContentReader,
-  type ContentReading,
-  isReadableContentType,
-  normalizeContentText,
-} from '@knowledge/core';
+import { buffer } from 'node:stream/consumers';
+import { type ContentReading, isReadableContentType, normalizeContentText } from '@knowledge/core';
+import type { WorkerContentReader } from './pdf.js';
 
 /** 読んだ結果を送る形。表紙は base64 の文字にする */
 export type ReadingMessage = Pick<ContentReading, 'text'> & {
@@ -21,7 +18,7 @@ export const UNREADABLE_STATUS = 422;
  * 1 度に 1 件だけ読む。reader はプロセス全体のメモリーの増え方で上限を見るので、重ねると、ほかのファイルの分まで数えてしまう
  */
 export function createReaderServer(
-  reader: ContentReader,
+  reader: Pick<WorkerContentReader, 'read'>,
   onError: (error: unknown) => void,
 ): Server {
   let previous: Promise<unknown> = Promise.resolve();
@@ -35,10 +32,8 @@ export function createReaderServer(
     const turn = previous.then(async () => {
       // 待つあいだに、送った側があきらめて接続を切った
       if (response.destroyed) return;
-      const chunks: Uint8Array[] = [];
-      for await (const chunk of request) chunks.push(chunk);
-      const reading = await reader.read(new Uint8Array(Buffer.concat(chunks)), contentType);
-      if (reading === null || reading === 'interrupted') {
+      const reading = await reader.read(await buffer(request), contentType);
+      if (reading === null) {
         response.writeHead(UNREADABLE_STATUS).end();
         return;
       }

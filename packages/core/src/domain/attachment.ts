@@ -103,9 +103,10 @@ export const CONTENT_TEXT_MAX = 2_000_000;
 
 /**
  * 取り出した文字を、記録する形にする。空白しかなければ（画像だけの PDF など）文字がないことにして空にし、
- * CONTENT_TEXT_MAX を超えた分は捨てる
+ * CONTENT_TEXT_MAX を超えた分は捨てる。PostgreSQL の text に入らず、保存を失敗させる NUL（U+0000）も、読む側が除き忘れていれば除く
  */
-export function normalizeContentText(text: string): string {
+export function normalizeContentText(extracted: string): string {
+  const text = extracted.replaceAll('\u0000', '');
   if (!/\S/u.test(text)) return '';
   // コードポイントの数は、文字列の長さを超えない
   if (text.length <= CONTENT_TEXT_MAX) return text;

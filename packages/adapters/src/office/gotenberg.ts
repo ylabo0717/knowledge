@@ -1,6 +1,6 @@
 import type { OfficeConversion, OfficeConverter, PreviewableContentType } from '@knowledge/core';
 import { type Env, httpUrlFromEnv } from '../env.js';
-import { isDropped, readUpTo, whenReachable } from '../isolated/server.js';
+import { postFile } from '../isolated/server.js';
 import { realTimers, type Timers } from '../timers.js';
 
 /**
@@ -42,40 +42,23 @@ export class GotenbergOfficeConverter implements OfficeConverter {
     this.endpoint = `${url.replace(/\/+$/, '')}/forms/libreoffice/convert`;
   }
 
-  toPdf(bytes: Uint8Array, contentType: PreviewableContentType): Promise<OfficeConversion> {
-    return whenReachable(() => this.convert(bytes, contentType), this.timers);
-  }
-
-  private async convert(
-    bytes: Uint8Array,
-    contentType: PreviewableContentType,
-  ): Promise<OfficeConversion> {
+  async toPdf(bytes: Uint8Array, contentType: PreviewableContentType): Promise<OfficeConversion> {
     const form = new FormData();
     // ストレージから読んだ中身は SharedArrayBuffer でない
     const file = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: contentType });
     form.append('files', file, `file.${EXTENSIONS[contentType]}`);
     // 渡さないと、スライドの和文と英数字の間に PowerPoint にはないすき間が入り、枠の中の改行の位置が変わる（9.16 で確認）
     form.append('locale', 'ja-JP');
-    const controller = new AbortController();
-    const timer = this.timers.setTimeout(() => controller.abort(), OFFICE_CONVERT_TIMEOUT_MS);
-    try {
-      const response = await fetch(this.endpoint, {
-        method: 'POST',
-        body: form,
-        signal: controller.signal,
-      });
-      if (response.ok) {
-        const pdf = await readUpTo(response, this.maxPdfBytes);
-        return pdf === null ? { kind: 'unconvertible' } : { kind: 'converted', pdf };
-      }
-      await response.body?.cancel();
-      if (UNCONVERTIBLE.has(response.status)) return { kind: 'unconvertible' };
-      throw new Error(`Office ファイルの変換のサーバーが ${response.status} を返した`);
-    } catch (error) {
-      if (controller.signal.aborted || isDropped(error)) return { kind: 'interrupted' };
-      throw error;
-    } finally {
-      this.timers.clearTimeout(timer);
+    const reply = await postFile(
+      this.endpoint,
+      { body: form },
+      { timeoutMs: OFFICE_CONVERT_TIMEOUT_MS, maxBytes: this.maxPdfBytes, timers: this.timers },
+    );
+    if (reply === 'interrupted') return { kind: 'interrupted' };
+    if (UNCONVERTIBLE.has(reply.status)) return { kind: 'unconvertible' };
+    if (reply.status !== 200) {
+      throw new Error(`Office ファイルの変換のサーバーが ${reply.status} を返した`);
     }
+    return reply.body === null ? { kind: 'unconvertible' } : { kind: 'converted', pdf: reply.body };
   }
 }
