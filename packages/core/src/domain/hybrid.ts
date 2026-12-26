@@ -12,6 +12,25 @@ export const RRF_K = 60;
 /** 統合する前に、それぞれの経路から取るノートの数。本物のモデルの評価では、どちらの経路の候補もこの数に届かなかった */
 export const HYBRID_CANDIDATES = 50;
 
+/**
+ * 書いた人が古いとしたノートを、意味検索の並びで後ろにする数。同じ内容の新旧のノートは続けて並ぶことが多いので、
+ * 数件の差なら入れ替える。はっきり近いノートは、古くても見つかるよう上のほうに残す
+ */
+const OUTDATED_DEMOTION = 3;
+
+/** 意味検索の並びの 1 件。outdated は、書いた人が古いとしたか */
+export interface SemanticRank {
+  noteId: string;
+  outdated: boolean;
+}
+
+/** 意味検索の並び（近い順）で、古いとしたノートを、すぐ後ろの OUTDATED_DEMOTION 件までのいまのノートの後ろにする */
+const demoteOutdated = (semantic: readonly SemanticRank[]) =>
+  semantic
+    // 端数で、ちょうど OUTDATED_DEMOTION 件後ろのノートとの同点をなくす
+    .map((rank, i) => ({ ...rank, position: rank.outdated ? i + OUTDATED_DEMOTION + 0.5 : i }))
+    .toSorted((a, b) => a.position - b.position);
+
 /** 統合した並びの 1 件。経路ごとの順位（1 から）。その経路の候補になければ null */
 export interface FusedRank {
   noteId: string;
@@ -28,13 +47,14 @@ const byRank = (a: number | null, b: number | null) =>
 
 /**
  * 全文検索と意味検索のノートの並び（どちらもよいものから順で、同じノートは 1 度だけ）を RRF で 1 つにする。
+ * 全文検索の並びは、索引が古いとしたノートを後ろにしている。意味検索の並びは近さだけの順なので、ここで少し後ろにしてから順位を付ける。
  * 得点は経路ごとの 1/(RRF_K + 順位) の和で、大きい順。同じ得点なら全文の順位、意味の順位、ノートの ID の順で決める。
  * 各経路の候補の数（HYBRID_CANDIDATES）までの得点は、分母の組が違えば和も違うので、同じ得点になるのは経路を入れ替えた組だけ
  * （小数の丸めで順が入れ替わらない）
  */
 export function fuseRankings(
   fulltext: readonly string[],
-  semantic: readonly string[],
+  semantic: readonly SemanticRank[],
 ): FusedRank[] {
   const ranks = new Map<string, FusedRank>();
   const rankOf = (noteId: string) => {
@@ -48,7 +68,7 @@ export function fuseRankings(
   fulltext.forEach((noteId, i) => {
     rankOf(noteId).fulltext = i + 1;
   });
-  semantic.forEach((noteId, i) => {
+  demoteOutdated(semantic).forEach(({ noteId }, i) => {
     rankOf(noteId).semantic = i + 1;
   });
   const score = (rank: FusedRank) => scoreOf(rank.fulltext) + scoreOf(rank.semantic);

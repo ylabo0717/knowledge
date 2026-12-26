@@ -20,6 +20,7 @@ describe('orderKeyOf', () => {
       published,
       { type: 'note.revision_created', noteId: 'n-1', revisionId: 'r-1' },
       { type: 'note.visibility_changed', noteId: 'n-1' },
+      { type: 'note.status_changed', noteId: 'n-1' },
       { type: 'note.trashed', noteId: 'n-1' },
       { type: 'note.restored', noteId: 'n-1' },
       { type: 'note.purged', noteId: 'n-1' },
