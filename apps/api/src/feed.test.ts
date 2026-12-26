@@ -518,11 +518,15 @@ describe('GET /feed', () => {
     expect(await revisionsOf(bob, same)).toEqual([1]);
     expect(await revisionsOf(bob, changed)).toEqual([2, 1]);
 
-    // 見せずに流した時刻は、ほかの人に見せる更新を止めない
-    s.setNow(2 * day + 120);
+    // 流し直さずに公開ノートにしても、更新の間隔は、最後に流したときから数え続ける
+    s.setNow(3 * day - 1);
     await s.republish(same, alice, 2, `${long}\n${'う'.repeat(500)}`);
     await s.deliver();
-    expect(await revisionsOf(bob, same)).toEqual([4, 1]);
+    expect(await revisionsOf(bob, same)).toEqual([1]);
+    s.setNow(3 * day);
+    await s.republish(same, alice, 3, `${long}\n${'え'.repeat(900)}`);
+    await s.deliver();
+    expect(await revisionsOf(bob, same)).toEqual([5, 1]);
   });
 
   it('公開ノートと自分の非公開ノートだけを返し、他人の非公開ノートは管理者のトークンでも返さない', async () => {

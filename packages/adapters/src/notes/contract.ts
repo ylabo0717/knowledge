@@ -1256,14 +1256,12 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         });
       });
 
-      it('公開範囲の変更で lastFeedAt を渡すと、最後にフィードに流れた時刻にする。null なら消し、省けば変えない', async () => {
+      it('公開範囲の変更で lastFeedAt を渡すと、最後にフィードに流れた時刻にする。省けば変えない', async () => {
         const f = await create();
         const c = await published(f, { visibility: 'private', title: '1 の題', body: '版 1' });
         await f.repository.changeAccess(c.id, () => makePublic({ lastFeedAt: later }));
         await f.repository.changeAccess(c.id, () => makePublic({}));
         expect(await lockedRow(f, c.id)).toMatchObject({ lastFeedAt: later });
-        await f.repository.changeAccess(c.id, () => makePublic({ lastFeedAt: null }));
-        expect(await lockedRow(f, c.id)).toMatchObject({ lastFeedAt: null });
       });
     });
 
