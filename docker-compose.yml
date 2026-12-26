@@ -2,6 +2,7 @@
 # ミドルウェア（PostgreSQL・VersityGW・Mailpit・Gotenberg）がまとめて起動する（画面は http://localhost:3000、届いたメールは http://localhost:8025）。
 # アプリのイメージは本番と同じ deploy/Dockerfile で作る。値は .env.example のものを使い、
 # 宛先だけ compose の中のサービス名に差し替える。
+# パスワードも管理者のアドレスも公開してある値で、ログインのコードもだれでも読めるので、ポートはこの機械の中（127.0.0.1）だけに開く。
 # pnpm dev で変更をすぐ反映しながら開発するときは、ミドルウェアだけを起動する（CONTRIBUTING.md）。
 
 x-app-build: &app-build
@@ -19,7 +20,7 @@ services:
       POSTGRES_PASSWORD: knowledge
       POSTGRES_DB: knowledge
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -34,7 +35,7 @@ services:
     command:
       ["--access", "knowledge", "--secret", "knowledge-secret", "--port", ":7070", "posix", "/data"]
     ports:
-      - "7070:7070"
+      - "127.0.0.1:7070:7070"
     volumes:
       - object-data:/data
 
@@ -56,8 +57,8 @@ services:
   mailpit:
     image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
 
   # 添付の Word と PowerPoint を、画面に表示するための PDF に変換する（LibreOffice）。本番（deploy/compose.yaml）と違い、ホストで動くジョブ処理からもつながるようポートを開ける
   gotenberg:
@@ -83,7 +84,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 2g
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
 
   # DB を最新の形にしてから API とジョブ処理を起動する
   migrate:
@@ -116,7 +117,7 @@ services:
       S3_ENDPOINT: http://versitygw:7070
       SMTP_URL: smtp://mailpit:1025
     ports:
-      - "8787:8787"
+      - "127.0.0.1:8787:8787"
 
   worker:
     build:
@@ -149,7 +150,7 @@ services:
     environment:
       API_URL: http://api:8787
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
 
 volumes:
   postgres-data:

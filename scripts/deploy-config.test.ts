@@ -70,6 +70,20 @@ describe('本番の compose.yaml', () => {
   });
 });
 
+// 秘密の値が公開してあるので、ほかの機械から届くと、だれでも管理者になれる
+describe.each(['docker-compose.yml', '.claude/skills/verify-knowledge/compose.verify.yml'])(
+  '手元で動かす %s',
+  (path) => {
+    it('ポートは、その機械の中だけに開く', () => {
+      const ports = [...read(path).matchAll(/^ {4}ports:.*\n((?: {6}.*\n)+)/gm)].flatMap(
+        ([, lines = '']) => lines.trimEnd().split('\n'),
+      );
+      expect(ports).not.toEqual([]);
+      expect(ports.filter((line) => !line.startsWith('      - "127.0.0.1:'))).toEqual([]);
+    });
+  },
+);
+
 describe('deploy/backup.sh', () => {
   const script = read('deploy/backup.sh');
   const at = (part: string) => {
