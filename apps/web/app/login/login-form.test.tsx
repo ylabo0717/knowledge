@@ -200,6 +200,15 @@ describe('コードを確かめられなかったとき', () => {
         ?.click(),
     );
     expect(alert()).toContain('Too many code requests. Request another code on Dec 27');
+    await type('1');
+    expect(alert()).toContain('Too many code requests. Request another code on Dec 27');
+    expect(document.body.textContent).not.toContain('Resend code (in');
+    auth.login.mockRejectedValueOnce(new ORPCError('LOGIN_FAILED', { status: 401, defined: true }));
+    await type('123456');
+    expect(document.body.textContent).toContain('enter it again');
+    expect(document.body.textContent).toContain(
+      'Too many code requests. Request another code on Dec 27',
+    );
     expect(document.body.textContent).not.toContain('Resend code (in');
   });
 

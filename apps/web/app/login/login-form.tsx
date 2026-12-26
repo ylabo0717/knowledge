@@ -176,8 +176,8 @@ function CodeStep({
   const [error, setError] = useState<{
     message: string;
     rejected: boolean;
-    requestLimited?: boolean;
   } | null>(null);
+  const [requestLimit, setRequestLimit] = useState<string | null>(null);
   /** 違うコードを送った回数。揺れのアニメーションを毎回やり直すため、マスの key に使う */
   const [failures, setFailures] = useState(0);
   const [pending, setPending] = useState(false);
@@ -211,16 +211,15 @@ function CodeStep({
   async function resend(send: () => Promise<unknown>) {
     setError(null);
     setNotice(null);
+    setRequestLimit(null);
     const result = await safe(send());
     if (result.error === null) {
       setCode('');
       setNotice(t('codeResent'));
     } else {
-      setError({
-        message: errorMessage(result.error, 'requestLimit'),
-        rejected: false,
-        requestLimited: isLoginLimit(result.error),
-      });
+      const message = errorMessage(result.error, 'requestLimit');
+      if (isLoginLimit(result.error)) setRequestLimit(message);
+      else setError({ message, rejected: false });
     }
   }
 
@@ -260,6 +259,11 @@ function CodeStep({
           {error.message}
         </p>
       )}
+      {requestLimit && (
+        <p role="alert" className="text-danger">
+          {requestLimit}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button type="submit" tone="primary" disabled={pending || code.length < LOGIN_CODE_LENGTH}>
           <LogInIcon />
@@ -280,7 +284,7 @@ function CodeStep({
           ) : (
             <>
               <ResendButton
-                limited={error?.requestLimited ?? false}
+                limited={requestLimit !== null}
                 disabled={pending}
                 onResend={() => void resend(again.resend)}
               />
@@ -300,7 +304,7 @@ function CodeStep({
   );
 }
 
-/** コードを送り直すボタン。送ってすぐは押せず、押せるまでの秒数を出す */
+/** コードを送り直すボタン。送信回数の上限を案内している間は、通常の秒読みを隠す */
 function ResendButton({
   limited,
   disabled,
