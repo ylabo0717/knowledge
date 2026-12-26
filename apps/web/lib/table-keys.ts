@@ -7,7 +7,7 @@ import {
   type TableRow,
   tablesIn,
 } from './markdown-table';
-import { treeUpTo } from './tree-up-to';
+import { treeUpTo } from './syntax-tree';
 
 /**
  * 書く画面の表の中でのキーの編集処理。Tab で次のセル、Shift+Tab で前のセル、Enter で下の行に移る。

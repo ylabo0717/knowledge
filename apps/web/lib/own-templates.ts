@@ -11,6 +11,7 @@ import type { ApiClient } from './api';
 import { draftHeading } from './draft-display';
 import { belowTable, blockPadding, includesQuery, insertTriggerAt } from './markdown-commands';
 import { type NoteWords, newNotePath } from './note-display';
+import { treeUpTo } from './syntax-tree';
 
 /**
  * 自分のひな形。タグ「ひな形」を付けた自分のノートを、行頭の / と「挿入」の候補に
@@ -47,7 +48,7 @@ export function ownTemplateSource(
   },
 ): CompletionSource {
   return async (context) => {
-    const trigger = insertTriggerAt(context.state, context.pos, context.explicit);
+    const trigger = insertTriggerAt(context.state, context.pos, context.explicit, treeUpTo);
     if (trigger === null) return null;
     let choices: { completion: Completion; names: string[] }[];
     try {

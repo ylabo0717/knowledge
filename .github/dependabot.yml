@@ -49,8 +49,3 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-    ignore:
-      # Gotenberg 9 は、スライドの和文と英数字の間に PowerPoint にはないすき間を入れ、枠の中の改行の位置を変える
-      # （9.15 で確認。Word は変わらない）。LibreOffice か Gotenberg で直ったら外す
-      - dependency-name: gotenberg/gotenberg
-        update-types: [version-update:semver-major]
