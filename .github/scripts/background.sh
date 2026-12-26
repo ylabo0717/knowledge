@@ -25,7 +25,9 @@ case "$1" in
     shift
     for name in "$@"; do
       echo "::group::$name"
-      tail --lines=+1 --follow --sleep-interval=0.1 --pid="$(< "$directory/$name.pid")" "$directory/$name.log"
+      pid=$(< "$directory/$name.pid")
+      while kill -0 "$pid" 2> /dev/null; do sleep 0.1; done
+      cat "$directory/$name.log"
       echo '::endgroup::'
       status=$(< "$directory/$name.status")
       if [[ "$status" -ne 0 ]]; then
