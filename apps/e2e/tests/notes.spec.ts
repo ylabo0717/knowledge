@@ -459,6 +459,9 @@ test('指定した人だけに公開したノートは、選んだ人だけが�
   await expect(reader.getByText('未公開の追記')).toHaveCount(0);
 
   await writer.goto(path);
+  await writer.getByText('下書きを読む', { exact: true }).click();
+  await expect(writer.getByText('未公開の追記', { exact: true })).toBeVisible();
+  await expect(writer.getByRole('article')).toContainText('相談したい本文です。');
   await writer.getByRole('button', { name: `${name}さんを外す` }).click();
   await expect(
     writer.getByRole('region', { name: '指定読者' }).getByText('なし', { exact: true }),

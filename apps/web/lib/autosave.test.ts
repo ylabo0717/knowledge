@@ -2721,6 +2721,42 @@ describe('ほかの人と交代で書く', () => {
     expect(logoutStep(state, noAttachments, false)).toBe('refuse');
   });
 
+  it('引き継ぎを待つ間に確定した招待を、引き継いだ原稿と公開先の両方に残す', () => {
+    const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };
+    const coEditors = [HANAKO, bob];
+    const { state } = run(
+      existing(),
+      beingEdited({ ...byHanako(3, '本文'), coEditors: [HANAKO] }),
+      { type: 'takeOver' },
+      { type: 'coEditorsChanged', visibility: 'public', coEditors },
+      took({ ...latest(3, '題', '本文'), coEditors: [HANAKO] }),
+    );
+    expect(state).toMatchObject({ note: { coEditors }, target: { coEditors } });
+  });
+
+  it('公開を断られて交代を知ったときにも、送信後に確定した招待を残す', () => {
+    const { state } = run(
+      existing(),
+      publish,
+      { type: 'coEditorsChanged', visibility: 'public', coEditors: [HANAKO] },
+      beingEdited(byHanako(3, '本文')),
+    );
+    expect(state.note).toMatchObject({ coEditors: [HANAKO] });
+    expect(state.status).toMatchObject({ kind: 'beingEdited', current: { coEditors: [HANAKO] } });
+  });
+
+  it('保存の応答が送った文と違っても、上書きするときに招待を取り消さない', () => {
+    const { state } = run(
+      existing(),
+      edited('題', '私の文'),
+      save,
+      { type: 'coEditorsChanged', visibility: 'public', coEditors: [HANAKO] },
+      { type: 'saved', current: latest(4, '題', '別の文') },
+      { type: 'overwrite' },
+    );
+    expect(state.note).toMatchObject({ version: 4, coEditors: [HANAKO] });
+  });
+
   it('引き継ぐと、残っていた入力を続けて保存する。続けて押しても 1 回だけ送る', () => {
     const { state, saves } = run(
       existing(),

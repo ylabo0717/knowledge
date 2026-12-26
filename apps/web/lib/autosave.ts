@@ -212,7 +212,13 @@ export type AutosaveStatus =
    * ほかの人が編集している。編集が終わるか引き継ぐまで、自動保存を止めて書かせない。current はその人の書いたいまの下書き。
    * takingOver は引き継ぎを送っている、failure は引き継げなかったわけ
    */
-  | { kind: 'beingEdited'; current: NoteDraft; takingOver: boolean; failure: string | null }
+  | {
+      kind: 'beingEdited';
+      current: NoteDraft;
+      takingOver: boolean;
+      failure: string | null;
+      coEditorsAfterSend?: CoEditorChange;
+    }
   /** 保存に失敗したか、保存できたかが分からない。次の入力か「再試行」（かページを離れるとき）に保存し直す */
   | { kind: 'error'; message: string };
 
@@ -639,9 +645,11 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       const { coEditors } = event;
       return stay({
         ...state,
-        // 先に送った保存や公開の応答で、あとから確定した共同編集者を元に戻さない
+        // 先に送った保存・公開・引き継ぎの応答で、あとから確定した共同編集者を元に戻さない
         status:
-          status.kind === 'saving' || status.kind === 'publishing'
+          status.kind === 'saving' ||
+          status.kind === 'publishing' ||
+          (status.kind === 'beingEdited' && status.takingOver)
             ? { ...status, coEditorsAfterSend: event }
             : status.kind === 'conflict'
               ? { ...status, current: withLaterCoEditors(status.current, event) }
@@ -684,7 +692,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
     }
     case 'saved': {
       if (status.kind !== 'saving') return stay(state);
-      const { current } = event;
+      const current = withLaterCoEditors(event.current, status.coEditorsAfterSend);
       // 成功の応答でも、送った内容と違えば保存済みにしない。手元の原稿を残し、食い違いと同じく選ばせる
       if (!sameContent(contentOf(current), status.sent)) {
         return stay({
@@ -697,7 +705,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       return afterSaved(
         {
           ...state,
-          note: withLaterCoEditors(refOf(current), status.coEditorsAfterSend),
+          note: refOf(current),
           saved: status.sent,
           lastSavedAt: current.updatedAt,
           status: IDLE,
@@ -959,13 +967,20 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         return stay(state);
       // 食い違いは、どちらを残すかを選ばせてから送る（そのとき、まだ編集していれば断られてここに来る）
       if (status.kind === 'conflict') return stay(state);
-      const { current } = event;
+      const current = withLaterCoEditors(
+        event.current,
+        'coEditorsAfterSend' in status ? status.coEditorsAfterSend : undefined,
+      );
       // 保存できていない入力がなければ、その人の書いた内容を映す。あれば消さずに残し、書けるようになったら続ける
       const followed = unsaved(state) ? { ...state, publishWanted: null } : follow(state, current);
       // 待っている間に読み直しただけなら、引き継ぎの成り行きは残す
-      const { takingOver, failure } =
-        status.kind === 'beingEdited' ? status : { takingOver: false, failure: null };
-      return stay({ ...followed, status: { kind: 'beingEdited', current, takingOver, failure } });
+      return stay({
+        ...followed,
+        status:
+          status.kind === 'beingEdited'
+            ? { ...status, current }
+            : { kind: 'beingEdited', current, takingOver: false, failure: null },
+      });
     }
     case 'takeOver':
       if (status.kind !== 'beingEdited' || status.takingOver) return stay(state);
@@ -974,10 +989,20 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         save: { kind: 'takeOver', id: status.current.id },
       };
     case 'tookOver':
-      return status.kind === 'beingEdited' ? resumeEditing(state, event.current) : stay(state);
+      return status.kind === 'beingEdited'
+        ? resumeEditing(state, withLaterCoEditors(event.current, status.coEditorsAfterSend))
+        : stay(state);
     case 'takeOverFailed':
       if (status.kind !== 'beingEdited') return stay(state);
-      return stay({ ...state, status: { ...status, takingOver: false, failure: event.message } });
+      return stay({
+        ...state,
+        status: {
+          ...status,
+          takingOver: false,
+          failure: event.message,
+          coEditorsAfterSend: undefined,
+        },
+      });
   }
 }
 
