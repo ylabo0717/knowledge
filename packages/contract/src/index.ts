@@ -4493,7 +4493,7 @@ export const contract = {
          */
         highlights: z.array(z.string()),
         /**
-         * q に、頭か終わりが識別子（ERR_42・v1.2・#123 など）の語があるか。あれば、all と partial で結果が違うことがある。
+         * q を空白で区切った語に、頭か終わりが識別子（ERR_42・v1.2・#123 など）のものがあるか（match によらない）。あれば、all と partial で結果が違うことがある。
          * ヘッダーの検索の候補は、これを見て番号が一致するノートを分けて先に出し、検索の結果のページは、0 件のときに partial を提案する
          */
         hasIdentifierTerms: z.boolean(),

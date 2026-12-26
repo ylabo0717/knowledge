@@ -270,7 +270,7 @@ describe('検索の結果の見せ方', () => {
     expect(searchRetries({ ...base, q: 'CSV 先頭ゼロ（＿）' }, t, false)).toEqual([]);
   });
 
-  it('番号の途中にも一致させる提案は、識別子の語があって、識別子全体で照合したとき（おすすめ・すべての語）だけ出す。ほかの条件は変えない', () => {
+  it('番号の途中にも一致させる提案は、識別子の語があって、一致が広くなるときだけ出す。ほかの条件は変えない', () => {
     const base = { q: 'ERR_4 復旧', sort: 'updated', target: 'withAttachments' } as const;
     const partial = (match: SearchMatch, hasIdentifierTerms = true) =>
       searchRetries({ ...base, match }, t, hasIdentifierTerms);
@@ -285,10 +285,9 @@ describe('検索の結果の見せ方', () => {
     expect(partial('hybrid')).toMatchObject([{ path }]);
     expect(partial('partial')).toEqual([]);
     expect(partial('all', false)).toEqual([]);
-    // 連続一致は、もともと番号の途中にも一致する
-    expect(partial('literal').map((retry) => retry.label)).toEqual([
-      '検索方法を「連続一致」から「すべての語」に変更',
-    ]);
+    // 連続一致は番号の途中にも一致するので、語に分けるときも、番号全体で照合するすべての語ではなくこちらに変える
+    expect(partial('literal')).toMatchObject([{ path }]);
+    expect(searchRetries({ ...base, q: 'ERR_4', match: 'literal' }, t, true)).toEqual([]);
   });
 
   it('すべての語に変える提案は、連続一致で言葉に空白があり、すべての語で探せる数（上限まで）のときだけ出す', () => {

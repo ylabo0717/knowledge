@@ -290,6 +290,13 @@ type RetryRule = (
   hasIdentifierTerms: boolean,
 ) => { label: string; change: Partial<SearchQuery> } | null;
 
+/**
+ * 連続一致から、語に分けて探すように変えると広くなるか。空白がなければ一致は変わらない（同じ語の繰り返しは、すべての語なら 1 語で
+ * 探すので広くなる）。上限より多ければ語に分けては探せない（searchPageStart の tooManyTerms）
+ */
+const widensBySplitting = (q: string) =>
+  /\s/.test(q.trim()) && searchTerms(q, 'all').length <= SEARCH_TERMS_MAX;
+
 /** 言葉で探すときだけの条件（探す対象・言葉・一致のしかた・期間・探すところ）を変える提案 */
 const wordRules: readonly RetryRule[] = [
   ({ scope }, t) =>
@@ -311,9 +318,10 @@ const wordRules: readonly RetryRule[] = [
           change: { q: halfWidth },
         };
   },
-  ({ match }, t, hasIdentifierTerms) =>
-    // ヘッダーの候補では、入力の途中の番号（ERR_4）に続く番号（ERR_42）のノートが見えていたので、もう一度開けるようにする
-    hasIdentifierTerms && (match === 'hybrid' || match === 'all')
+  ({ q, match }, t, hasIdentifierTerms) =>
+    // ヘッダーの候補では、入力の途中の番号（ERR_4）に続く番号（ERR_42）のノートが見えていたので、もう一度開けるようにする。
+    // 連続一致は番号の途中にも一致するので、すべての語に変えると狭くなる。語に分けるときも partial にする
+    hasIdentifierTerms && match !== 'partial' && (match !== 'literal' || widensBySplitting(q))
       ? {
           label: t.text('retryPartial', {
             match: t.condition(`match.${match}`),
@@ -322,10 +330,8 @@ const wordRules: readonly RetryRule[] = [
           change: { match: 'partial' },
         }
       : null,
-  ({ q, match }, t) =>
-    // 空白がなければ一致は変わらない（同じ語の繰り返しは、すべての語なら 1 語で探すので広くなる）。
-    // 上限より多ければすべての語では探せない（searchPageStart の tooManyTerms）
-    match === 'literal' && /\s/.test(q.trim()) && searchTerms(q, 'all').length <= SEARCH_TERMS_MAX
+  ({ q, match }, t, hasIdentifierTerms) =>
+    match === 'literal' && !hasIdentifierTerms && widensBySplitting(q)
       ? {
           label: t.text('retryMatch', {
             literal: t.condition('match.literal'),

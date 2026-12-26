@@ -1862,14 +1862,15 @@ describe('GET /search の match=hybrid（おすすめ）', () => {
     expect(marked(literal.highlights, 'v1.20 と v1.2 の手順')).toEqual([[8, 'v1.2 の']]);
   });
 
-  it('hasIdentifierTerms は、頭か終わりが識別子の語があるか（一致のしかたによって結果が変わりうるか）', async () => {
+  it('hasIdentifierTerms は、頭か終わりが識別子の語があるか（一致のしかたによって結果が変わりうるか）。連続一致でも、空白で区切った語で決める', async () => {
     const s = setup();
     const token = s.user('alice').token();
-    const has = async (q: string) =>
-      (await s.searchFor({ q, match: 'partial' }, token)).hasIdentifierTerms;
+    const has = async (q: string, match = 'partial') =>
+      (await s.searchFor({ q, match }, token)).hasIdentifierTerms;
     expect(await has('ERR_42')).toBe(true);
     expect(await has('復旧 ERR_42')).toBe(true);
     expect(await has('ERR_42の復旧')).toBe(true);
+    expect(await has('復旧 ERR_42 手順', 'literal')).toBe(true);
     expect(await has('復旧 手順')).toBe(false);
     expect(await has('CSV 0')).toBe(false);
   });

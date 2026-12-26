@@ -397,7 +397,8 @@ export function searchRouter(deps: AppDeps) {
         paraphrases,
         nextCursor,
         highlights,
-        hasIdentifierTerms: terms.some(hasIdentifierEdge),
+        // 連続一致でも、語に分けて探し直すと結果が変わるかがわかるよう、一致のしかたによらず空白で区切った語で決める
+        hasIdentifierTerms: searchTerms(input.q, 'all').some(hasIdentifierEdge),
         ...marks,
       };
     });
