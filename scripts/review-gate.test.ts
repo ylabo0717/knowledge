@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -60,10 +60,27 @@ const push = (extraEnv?: Record<string, string>) =>
     extraEnv,
   );
 
+/** 見直しの結果をファイルに書いて記録する */
+const record = (name: string, report: string) => {
+  const path = join(dir, 'report.md');
+  writeFileSync(path, report);
+  return run(['record', name, path]);
+};
+
+/** main から変えたファイルのすべてに、コミットと見直しごとに違う結果を書いて記録する */
+const review = (name: string) => {
+  const commitId = git('rev-parse', 'HEAD');
+  const files = git('diff', '--name-only', '--no-renames', '-z', 'origin/main', 'HEAD').split('\0');
+  return record(
+    name,
+    files.map((file) => `- ${file}: ${commitId} を ${name} で見た結果\n`).join(''),
+  );
+};
+
 /** コードの見直しをすべて記録する */
 const recordCodeReviews = () => {
   for (const name of ['simplify', 'code-review', 'security-review']) {
-    expect(run(['record', name]).status).toBe(0);
+    expect(review(name).status).toBe(0);
   }
 };
 
@@ -105,7 +122,7 @@ it.each([
   ['security-review', 'セキュリティレビューの記録がない'],
 ])('/%s だけを記録したら、ほかの見直しだけを求める', (done, notAsked) => {
   commit('a.ts', 'export const a = 2;\n');
-  run(['record', done]);
+  review(done);
   const result = push();
   expect(result.status).toBe(1);
   expect(result.stderr.match(/記録がない/g)).toHaveLength(2);
@@ -133,7 +150,7 @@ it('main を取り込んだだけで自分の変更が同じなら、記録は�
 it('コミットしていない変更があれば記録しない', () => {
   commit('a.ts', 'export const a = 2;\n');
   write('a.ts', 'export const a = 3;\n');
-  expect(run(['record', 'security-review']).status).toBe(1);
+  expect(record('security-review', '- a.ts: 入力を扱わない\n').status).toBe(1);
   expect(push().status).toBe(1);
 });
 
@@ -187,6 +204,147 @@ it('何のレビューの記録かを書かなければ記録しない', () => {
   expect(push().status).toBe(1);
 });
 
+it('結果を渡さなければ記録せず、結果を書くファイルを伝える', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  commit('b.ts', 'export const b = 2;\n');
+  const result = run(['record', 'simplify']);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('- a.ts\n- b.ts');
+  expect(push().stderr).toContain('コードを整理した記録がない');
+});
+
+it.each([
+  ['書いていないファイルがある', '- a.ts: 重なりはない\n'],
+  ['ファイルの名前だけ', '- a.ts: 重なりはない\n- b.ts\n'],
+  ['結果が空', '- a.ts: 重なりはない\n- b.ts:  \n'],
+  ['名前が途中まで同じ別のファイル', '- a.ts: 重なりはない\n- b.tsx: 重なりはない\n'],
+])('%sなら記録しない', (_, report) => {
+  commit('a.ts', 'export const a = 2;\n');
+  commit('b.ts', 'export const b = 2;\n');
+  const result = record('simplify', report);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('- b.ts');
+  expect(result.stderr).not.toContain('- a.ts');
+});
+
+it('ほかの見直しに使った結果では記録しない', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  expect(record('simplify', '- a.ts: 問題なし\n').status).toBe(0);
+  const result = record('code-review', '- `a.ts`： 問題なし\n');
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('- a.ts');
+  expect(record('code-review', '- a.ts: 呼び出し元を確かめた\n').status).toBe(0);
+});
+
+it('直したあとの記録では、直したファイルの結果だけを求める', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  commit('b.ts', 'export const b = 2;\n');
+  expect(review('simplify').status).toBe(0);
+  commit('b.ts', 'export const b = 3;\n');
+  const result = run(['record', 'simplify']);
+  expect(result.stderr).toContain('- b.ts');
+  expect(result.stderr).not.toContain('- a.ts');
+  expect(record('simplify', '- b.ts: 値だけを直した\n').status).toBe(0);
+  expect(push().stderr).not.toContain('コードを整理した記録がない');
+});
+
+it('同じフォルダーのファイルは、フォルダーの 1 行にまとめられる。下のフォルダーは含めない', () => {
+  commit('images/ノート 1.png', '1');
+  commit('images/2.png', '2');
+  commit('images/sub/3.png', '3');
+  const result = record('simplify', '- images/: 画像を足しただけ\n');
+  expect(result.status).toBe(1);
+  expect(result.stderr.match(/^- .+$/gm)).toEqual(['- images/sub/3.png']);
+});
+
+it('記録した結果を、いまの変更の分だけ見直しごとに出す', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  commit('b.ts', 'export const b = 2;\n');
+  record('simplify', '- a.ts: 重なりはない\n- b.ts: 長い\n');
+  commit('b.ts', 'export const b = 3;\n');
+  record('simplify', '- b.ts: 短くした\n');
+  record('security-review', '- ./: 入力を扱わない\n');
+  expect(run(['results']).stdout).toBe(
+    '### /simplify\n\n- a.ts: 重なりはない\n- b.ts: 短くした\n\n### /security-review\n\n- ./: 入力を扱わない\n\n',
+  );
+});
+
+it('ファイルをリンクに変えても、ほかのファイルの記録とずれない', () => {
+  rmSync(join(repo, 'a.ts'));
+  symlinkSync('b.ts', join(repo, 'a.ts'));
+  commit('b.ts', 'export const b = 2;\n');
+  expect(record('simplify', '- a.ts: リンクにした\n').stderr.match(/^- .+$/gm)).toEqual(['- b.ts']);
+});
+
+it('見直したファイルの変更を取り消したら、残りの全体の結果を求める', () => {
+  commit('b.ts', 'export const b = 2;\n');
+  commit('a.ts', 'export const a = 2;\n');
+  recordCodeReviews();
+  commit('a.ts', 'export const a = 1;\n');
+  expect(push().status).toBe(1);
+  expect(run(['record', 'simplify']).stderr.match(/^- .+$/gm)).toEqual(['- 全体']);
+  expect(record('simplify', '- ./: 値だけ\n').status).toBe(1);
+  expect(record('simplify', '- 全体: b.ts は a.ts を使わない\n').status).toBe(0);
+  expect(push().stderr).not.toContain('コードを整理した記録がない');
+  expect(run(['results']).stdout).toContain('- 全体: b.ts は a.ts を使わない');
+});
+
+it('直したファイルに、直す前の結果を使い回しても記録しない', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  expect(record('simplify', '- a.ts: 重なりはない\n').status).toBe(0);
+  commit('a.ts', 'export const a = 3;\n');
+  expect(record('simplify', '- a.ts: 重なりはない\n').status).toBe(1);
+});
+
+it('フォルダーの行があっても、ファイルの行の結果を残す', () => {
+  commit('s/a.ts', '1');
+  commit('s/b.ts', '1');
+  record('simplify', '- s/: 値だけ\n- s/a.ts: 名前を変えた\n');
+  expect(run(['results']).stdout).toContain('- s/a.ts: 名前を変えた\n- s/: 値だけ');
+});
+
+it('記録のないファイルがあれば、結果を出すときに伝える', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  review('simplify');
+  const result = run(['results']);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('/code-review の記録がありません: a.ts');
+  expect(result.stderr).not.toContain('/simplify');
+});
+
+it.each(['- 画像/メモ：1: a.png: 足しただけ\n', '- `画像/メモ：1: a.png`： 足しただけ\n'])(
+  '名前にコロンがあるファイルの結果も読む（%s）',
+  (report) => {
+    commit('画像/メモ：1: a.png', '1');
+    expect(record('simplify', report).status).toBe(0);
+    expect(run(['results']).stdout).toContain('- 画像/メモ：1: a.png: 足しただけ');
+  },
+);
+
+it('改行が CRLF の結果も読む', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  expect(record('simplify', '- a.ts: 重なりはない\r\n').status).toBe(0);
+});
+
+it('中身に差分の見出しと同じ文字があっても、ほかのファイルの名前とずれない', () => {
+  commit('a.ts', 'x\rdiff --git a/q b/q\n');
+  commit('b.ts', 'export const b = 2;\n');
+  expect(run(['record', 'simplify']).stderr.match(/^- .+$/gm)).toEqual(['- a.ts', '- b.ts']);
+});
+
+it('記録のファイルが壊れていたら、記録がないものとして扱い、記録し直せる', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  writeFileSync(join(repo, '.git/simplify-reviewed.jsonl'), '{"print":"');
+  expect(push().stderr).toContain('コードを整理した記録がない');
+  expect(review('simplify').status).toBe(0);
+  expect(push().stderr).not.toContain('コードを整理した記録がない');
+});
+
+it('結果のファイルを読めなければ記録しない', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  expect(run(['record', 'simplify', join(dir, 'なし.md')]).status).toBe(1);
+});
+
 const JA = 'apps/web/messages/ja.json';
 
 it('画面の文章を足したら、コードのレビューとは別に /yomiyasu での見直しも求める', () => {
@@ -196,13 +354,13 @@ it('画面の文章を足したら、コードのレビューとは別に /yomiy
   expect(result.status).toBe(1);
   expect(result.stderr).toContain('文章を見直した記録がない');
   expect(result.stderr).not.toContain('セキュリティレビューの記録がない');
-  run(['record', 'yomiyasu']);
+  review('yomiyasu');
   expect(push().status).toBe(0);
 });
 
 it('文章を見直しただけでは、コードのレビューの記録にならない', () => {
   commit(JA, '{\n  "save": "保存する"\n}\n');
-  run(['record', 'yomiyasu']);
+  review('yomiyasu');
   const result = push();
   expect(result.status).toBe(1);
   expect(result.stderr).toContain('コードを整理した記録がない');
@@ -213,7 +371,7 @@ it('文章を見直しただけでは、コードのレビューの記録にな�
 
 it('見直したあとに文章を変えたら、もう一度見直しを求める', () => {
   commit(JA, '{\n  "save": "保存する"\n}\n');
-  run(['record', 'yomiyasu']);
+  review('yomiyasu');
   commit(JA, '{\n  "save": "保存"\n}\n');
   recordCodeReviews();
   expect(push().status).toBe(1);
@@ -221,7 +379,7 @@ it('見直したあとに文章を変えたら、もう一度見直しを求め�
 
 it('見直したあとに文章のほかのコードを変えても、見直しの記録は有効のまま', () => {
   commit(JA, '{\n  "save": "保存する"\n}\n');
-  run(['record', 'yomiyasu']);
+  review('yomiyasu');
   commit('a.ts', 'export const a = 2;\n');
   recordCodeReviews();
   expect(push().status).toBe(0);
