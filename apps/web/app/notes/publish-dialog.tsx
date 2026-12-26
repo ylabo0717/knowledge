@@ -192,7 +192,11 @@ function useLastEditing() {
       if (!(event.target instanceof Element)) return;
       const field = event.target.closest<HTMLElement>('input, textarea, [contenteditable="true"]');
       if (field === null || field.closest('main') === null) return;
-      if (field.closest('dialog, [role="dialog"], [role="alertdialog"]') !== null) return;
+      if (
+        field.closest('[data-people-picker], dialog, [role="dialog"], [role="alertdialog"]') !==
+        null
+      )
+        return;
       last.current = field;
     };
     document.addEventListener('pointerdown', remember);

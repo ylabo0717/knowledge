@@ -11,6 +11,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useMemo,
   useReducer,
   useRef,
   useState,
@@ -52,6 +53,7 @@ import {
   type SaveRequest,
   statusLabel,
   waitingToSave,
+  withLaterCoEditors,
 } from '../../lib/autosave';
 import { hasCoEditors, isCoEditor, lookedEvent, openedAutosave } from '../../lib/co-editing';
 import { draftDiff } from '../../lib/draft-diff';
@@ -74,19 +76,21 @@ import { arrival, useNewNoteOpens } from '../new-note-link';
 import { SettledLink } from '../settled-link';
 import { actionLink, actions, alert, badge, hint, textLink } from '../styles';
 import { TrashButton } from './[id]/trash-button';
+import { VisibilityControl } from './[id]/visibility-control';
 import { BeingEditedPanel, useTurns } from './being-edited';
 import { CopyDraft } from './copy-draft';
 import { useEditPosition } from './edit-position';
 import { EmojiPicker } from './emoji-picker';
 import { useFindReplace } from './find-replace';
 import { MarkdownEditor, type MarkdownEditorHandle } from './markdown-editor';
-import { NoteBody, renderPreview } from './note-body';
+import { NoteBody } from './note-body';
 import {
   PublishControl,
   publishTroubleText,
   readPublication,
   SecretWarning,
 } from './publish-dialog';
+import { renderPreview } from './render-preview';
 import { TagInput } from './tag-input';
 
 /**
@@ -350,7 +354,7 @@ interface EditorProps {
 }
 
 /**
- * 書く画面。題・タグ・絵文字・AI 生成の印・本文を入力が止まって 1.5 秒で本人だけの下書きに保存し、公開の確認（「公開設定へ」「変更を確認」）の確定でほかの人に見せる。状態遷移は lib/autosave.ts にあり、
+ * 書く画面。題・タグ・絵文字・AI 生成の印・本文を入力が止まって 1.5 秒で下書きに保存し、公開の確認（「公開設定へ」「変更を確認」）の確定でほかの人に見せる。状態遷移は lib/autosave.ts にあり、
  * ここはタイマー・API の呼び出し・ページを離れるときの保存をつなぐだけ。
  * 新しいノート（note が null）は最初の入力で作り、URL を書く画面のものに置き換える。title は新しいノートの題の初期値。
  *
@@ -448,11 +452,15 @@ function Editor({
     const { id } = session.state.note;
     if (id === null) return null;
     const since = session.state.draft;
+    const before = session.state.note;
     const { error, data } = await safe(browserApi.notes.getDraft({ id }));
     if (error !== null) return errorMessage(error, t('loadLatestFailed'));
-    fire({ type: 'loadLatest', since, current: data });
+    // 本文を読み直している間にも、共同編集者は変更できる
+    const now = createdNote(session.state);
+    const current = withLaterCoEditors(data, now && now !== before ? now : undefined);
+    fire({ type: 'loadLatest', since, current });
     // 選んでいる間にほかの人が編集し始めていれば、書かせずに待つ
-    fire(lookedEvent(session.state.note, data, userId));
+    fire(lookedEvent(session.state.note, current, userId));
     return null;
   }
   const editMarkdown = useCallback((markdown: string) => edit({ markdown }), [edit]);
@@ -577,6 +585,21 @@ function Editor({
   // ほかの人が編集している間も書かせない。保存を断られ、打った分が残せないため
   const locked = trashing || waiting;
   const coEditing = created !== null && isCoEditor(created, userId);
+  // 本文の入力のたびに公開先の一覧を比較し直さない
+  const sharing = useMemo(() => {
+    if (!created || coEditing) return null;
+    const { id, visibility, publishedRevision, readers, coEditors } = created;
+    return (
+      <VisibilityControl
+        id={id}
+        publishedRevision={publishedRevision}
+        initial={{ visibility, people: { readers, coEditors } }}
+        onCoEditorsChange={({ visibility, coEditors }) =>
+          fire({ type: 'coEditorsChanged', visibility, coEditors })
+        }
+      />
+    );
+  }, [created, coEditing, fire]);
   // 引き継いだら、押したボタンが消えるので、本文から続けて書けるようにする
   const takingOver = state.status.kind === 'beingEdited' && state.status.takingOver;
   const mayFocus = useRef<(() => boolean) | null>(null);
@@ -597,6 +620,7 @@ function Editor({
         {publication && <p className={`${badge} m-0`}>{t(`publication.${publication}`, closed)}</p>}
         {/* 公開の状態は左に寄せ、公開先と公開の操作・履歴は右に寄せる */}
         <span aria-hidden="true" className="grow" />
+        {sharing}
         {/* 確認を開くボタン（「公開設定へ」「変更を確認」）と公開の確認。添付が本文に入るまでは押させず、わけを出す */}
         <PublishControl
           state={state}

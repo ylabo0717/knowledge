@@ -61,6 +61,7 @@ import { BookPager, BookStrip } from './book-nav';
 import { Comments } from './comments';
 import { Connections } from './connections';
 import { DraftLinks, draftLinksForPage } from './draft-links';
+import { DraftPreview } from './draft-preview';
 import { HeadingLinks } from './heading-links';
 import { HoldingBooks } from './holding-books';
 import { LikeButton, LikeScope } from './like-button';
@@ -89,7 +90,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 }
 
 /**
- * 読む画面。公開中の版を出す。ログインが要り、編集できる人（持ち主と共同編集者）には「編集する」と下書きの状態を、
+ * 読む画面。公開中の版を出す。ログインが要り、編集できる人（持ち主と共同編集者）には編集へのリンクと下書きの状態を出す。
+ * 未公開の原稿か未公開の変更があれば、持ち主と共同編集者だけが「下書きを読む」を開くたびに最新の下書きを読める。
  * 持ち主には公開範囲の切り替えと「ゴミ箱へ移す」も出す。
  * 「履歴」はだれにでも出す（ほかの人には、API がほかの人に見せた版だけに絞る）。
  * 持ち主のほかの人には、履歴と並べて「ミュート」を出し、このノートをトップと自分への通知から除けるようにする（MuteNoteButton）。
@@ -156,6 +158,7 @@ export default function NotePage({
           'PeoplePicker',
           'Readers',
           'CoEditors',
+          'DraftPreview',
           'ReadingResume',
           'ReadingSettings',
           'SectionLink',
@@ -389,9 +392,12 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
             </FreshOnOpen>
           )}
           {draft?.hasUnpublishedChanges && (
-            <p className={`${notice} print:hidden`}>
-              {t('unpublishedChanges', { closed: publicationAudience(draft).closed })}
-            </p>
+            <>
+              <p className={`${notice} print:hidden`}>
+                {t('unpublishedChanges', { closed: publicationAudience(draft).closed })}
+              </p>
+              <DraftPreview id={draft.id} pageTitle={note.title} />
+            </>
           )}
           <UnavailableFiles files={unavailable} />
           {note.tags.length > 0 && (
@@ -583,9 +589,10 @@ async function NoteBacklinksJump({ backlinks }: { backlinks: Promise<Backlink[] 
   return <BacklinksJump initial={await backlinks} />;
 }
 
-/** まだ公開していないノートを、持ち主か共同編集者が開いたとき。下書きは書く画面で見る。manages は持ち主か */
+/** まだ公開していないノートを、持ち主か共同編集者が開いたとき。manages は持ち主か */
 function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean }) {
   const t = useTranslations('Note');
+  const preview = useTranslations('DraftPreview');
   const { displayTitle, t: note } = useNoteWords();
   return (
     <article className="surface">
@@ -594,7 +601,7 @@ function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean })
         <span className={badge}>{note('unpublished')}</span>
         <Link href={`/notes/${encodeURIComponent(draft.id)}/edit`} className={actionLink}>
           <PenIcon />
-          {t('edit')}
+          {manages ? t('edit') : preview('join')}
         </Link>
         <Link href={`/notes/${encodeURIComponent(draft.id)}/revisions`} className={actionLink}>
           <HistoryIcon />
@@ -609,6 +616,7 @@ function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean })
           people={draft}
         />
       )}
+      <DraftPreview id={draft.id} pageTitle={draft.title} />
       <p className={alert}>{t('unpublished', { audience: publicationAudience(draft).audience })}</p>
       <NotificationReader id={draft.id} />
     </article>

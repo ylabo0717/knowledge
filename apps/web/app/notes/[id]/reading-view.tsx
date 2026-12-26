@@ -128,7 +128,7 @@ export function ReadingView({ initial, children }: { initial: string; children: 
 
 /** 読む位置の線にある本文の要素を覚える。線が本文より上なら、本文を組み直しても見えている所は動かないので null */
 function keepReadingPlace(article: HTMLElement | null): Kept | null {
-  const body = article?.querySelector('.note-body');
+  const body = article?.querySelector('.note-body[data-heading-links]');
   if (!body) return null;
   // 目次と同じ線（上に残るヘッダーの下から、見えている所の上から 3 分の 1）
   const top = Math.max(

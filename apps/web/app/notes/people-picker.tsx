@@ -13,7 +13,7 @@ type Person = NoteDraft['readers'][number];
 
 /**
  * 持ち主がノートごとに選ぶ人の一覧と、足す欄。kind は、公開範囲「指定した人だけ」の読める人（書く画面の公開の確認と、読む画面の公開範囲の欄）か、
- * 共同編集者（読む画面の公開範囲の欄）。
+ * 共同編集者（書く画面と読む画面）。
  * 名前かユーザー名を打つと候補（GET /users。自分と無効になった人は出ない）を出し、選ぶと足す。× で外す。
  * 選んだ結果は onChoose に任せ、渡された一覧（people）だけを見せる。読める人は確定するまで画面の中だけの選択で、共同編集者は選ぶと
  * すぐ保存する。AI エージェントには、すぐ保存する共同編集者だけ、選ぶときに人に確かめさせる。
@@ -74,7 +74,7 @@ export function PeoplePicker({
   }, [people]);
 
   return (
-    <section ref={root} aria-label={tKind('title')} className="grid gap-2">
+    <section data-people-picker ref={root} aria-label={tKind('title')} className="grid gap-2">
       <p className="m-0 text-meta text-muted">
         {tKind('title')} {/* 足した・外したことを、読み上げでも分かるようにする */}
         <span role="status">

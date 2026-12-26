@@ -15,6 +15,7 @@ vi.mock('next/navigation', () => ({
 const notes = vi.hoisted(() => ({
   update: vi.fn(),
   getDraft: vi.fn(),
+  removeCoEditor: vi.fn(),
   takeOver: vi.fn(),
   publish: vi.fn(),
 }));
@@ -185,10 +186,77 @@ it('待っている間、書かれた内容を映し、編集が終わったら�
   await write('。太郎も書く');
   await pass(1500);
   expect(server.markdown).toBe('花子の文の続き。太郎も書く');
-  // 書けるようになったら、読み直しを続けない
-  notes.getDraft.mockClear();
-  await pass(LOOK_INTERVAL_MS * 3);
+});
+
+it('画面を開いたまま交代したら、確認に一度失敗しても次の確認で知らせる', async () => {
+  await open();
+  notes.getDraft.mockRejectedValueOnce(new TypeError('offline'));
+  hanakoWrites('花子の文');
+  await pass(LOOK_INTERVAL_MS);
+  expect(doc()).toBe('本文');
+  await pass(LOOK_INTERVAL_MS);
+  expect(shows('花子さんが編集しています')).toBe(true);
+  expect(title()?.readOnly).toBe(true);
+  expect(doc()).toBe('花子の文');
+});
+
+it('交代の確認と入力が重なっても、手元の文字と相手の保存を両方残す', async () => {
+  await open();
+  await pass(LOOK_INTERVAL_MS - 1);
+  await write('。太郎の続き');
+  hanakoWrites('花子の文');
+  await pass(1);
+  expect(button('手元の原稿をコピー')).toBeDefined();
+  await pass(LOOK_INTERVAL_MS);
+  expect(doc()).toBe('本文。太郎の続き');
+  expect(server.markdown).toBe('花子の文');
+  await press('編集を引き継ぐ');
+  await press('最新の内容を読み込む');
+  expect(doc()).toBe('花子の文');
+});
+
+it('ほかのタブで非公開にした後、共同編集者を外しても招待欄を出さない', async () => {
+  await open();
+  server = { ...server, visibility: 'private', coEditors: [] };
+  notes.removeCoEditor.mockResolvedValueOnce(server);
+  const remove = document.querySelector<HTMLButtonElement>('button[aria-label="花子さんを外す"]');
+  expect(remove).not.toBeNull();
+  await act(async () => remove?.click());
+  expect(notes.removeCoEditor).toHaveBeenCalledOnce();
+  expect(shows('共同編集者:')).toBe(false);
+  expect(shows('ほかの画面で公開範囲が変更されたため')).toBe(true);
+});
+
+it('共同編集者のいないノートでタブに戻っても、公開を止めた理由を残す', async () => {
+  server = { ...server, coEditors: [] };
+  await open();
+  notes.publish.mockImplementationOnce(async () => {
+    server = { ...server, visibility: 'private' };
+    throw new ORPCError('PUBLISH_TARGET_CHANGED', {
+      defined: true,
+      status: 409,
+      data: { current: server },
+    });
+  });
+  await press('公開設定へ');
+  await pass(0);
+  await press('全員に公開');
+  await pass(0);
+  expect(shows('いまの公開先:')).toBe(true);
+  await returnToTab();
+  expect(shows('いまの公開先:')).toBe(true);
+});
+
+it('共同編集者がいない間は定期的に読み直さない', async () => {
+  server = { ...server, coEditors: [] };
+  await open();
+  await pass(LOOK_INTERVAL_MS);
   expect(notes.getDraft).not.toHaveBeenCalled();
+  server = { ...server, coEditors: [HANAKO] };
+  await returnToTab();
+  hanakoWrites('花子の文');
+  await pass(LOOK_INTERVAL_MS);
+  expect(shows('花子さんが編集しています')).toBe(true);
 });
 
 it('「編集を引き継ぐ」で書けるようになり、本文から続けられる', async () => {
@@ -310,6 +378,33 @@ it('公開したあとにほかのタブへ行って戻っても、公開した�
   expect(shows(done)).toBe(true);
   await returnToTab();
   expect(shows(done)).toBe(true);
+});
+
+it('最新の内容を読み込む間に外した共同編集者を古い応答で戻さない', async () => {
+  await open();
+  await write('。太郎の続き');
+  server = { ...server, markdown: '別の文', version: 5 };
+  notes.update.mockRejectedValueOnce(
+    new ORPCError('CONFLICT', { defined: true, status: 409, data: { current: server } }),
+  );
+  await pass(1500);
+  let answer = (_: NoteDraft) => {};
+  notes.getDraft.mockReturnValueOnce(
+    new Promise<NoteDraft>((resolve) => {
+      answer = resolve;
+    }),
+  );
+  await press('最新の内容を読み込む');
+  const before = server;
+  server = { ...server, coEditors: [] };
+  notes.removeCoEditor.mockResolvedValueOnce(server);
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('button[aria-label="花子さんを外す"]')?.click(),
+  );
+  expect(shows('共同編集者: なし')).toBe(true);
+  await act(async () => answer(before));
+  expect(doc()).toBe('別の文');
+  expect(shows('共同編集者: なし')).toBe(true);
 });
 
 it('食い違いで最新の内容を読み込んだとき、ほかの人が編集していれば、書かせずに待つ', async () => {

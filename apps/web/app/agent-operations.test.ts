@@ -44,7 +44,7 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     writes: ['attachments.upload', 'browserApi'],
     why: '上げた添付ファイルは、書いた文を公開するか送るまで、人に見えない',
   },
-  'app/notes/note-body.tsx': {
+  'app/notes/render-preview.ts': {
     writes: ['browserApi', 'preview'],
     why: 'プレビューは保存しない',
   },
