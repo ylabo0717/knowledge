@@ -2282,7 +2282,7 @@
       "webhookCreated": "Webhook の送り先（{url}）を追加",
       "webhookDeleted": "Webhook の送り先（{url}）を削除",
       "ssoLinked": "SSO のアカウント（{issuer}）と連携",
-      "loginBlocked": "ログインコードの間違いが続いたため、<user>{name}</user>のログインを一時停止",
+      "loginBlocked": "<user>{name}</user>のログインを一時停止（コードの間違いが続いた）",
       "loginLinkUsed": "サーバーで発行したリンクでログイン",
       "tokenIssued": "API トークン「{name}」を発行",
       "tokenRevoked": "API トークン「{name}」を失効",
