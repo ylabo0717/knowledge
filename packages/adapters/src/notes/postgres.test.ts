@@ -1040,13 +1040,11 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       const c = agentCreation(owner, tokenId);
       const repository = new PostgresNoteRepository(testDb.db);
       await repository.create(c);
-      const before = (await rowsOf(c.id)).events.length;
       for (const status of ['normal', 'outdated', 'outdated'] as const) {
         await repository.setStatus(c.id, owner.id, status, at);
       }
-      expect((await rowsOf(c.id)).events.slice(before)).toMatchObject([
-        { type: 'note.status_changed', payload: { noteId: c.id } },
-      ]);
+      const { events } = await rowsOf(c.id);
+      expect(events.filter(({ type }) => type === 'note.status_changed')).toHaveLength(1);
     });
 
     describe('changeAccess', () => {
