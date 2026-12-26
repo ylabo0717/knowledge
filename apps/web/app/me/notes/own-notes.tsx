@@ -9,6 +9,7 @@ import { ClientMessages } from '../../../i18n/client-messages';
 import type { OwnNote, TagCount } from '../../../lib/api';
 import { forPage, serverApi } from '../../../lib/api-server';
 import { draftHeading } from '../../../lib/draft-display';
+import { guidePath } from '../../../lib/help';
 import { refusedText } from '../../../lib/note-display';
 import { readBy } from '../../../lib/note-reach';
 import {
@@ -175,7 +176,15 @@ export async function ownNotesView(
       )}
       {notes.length === 0 ? (
         <EmptyState action={{ href: '/notes/new', icon: <PenIcon />, label: t('write') }}>
-          {wroteNothing ? t('empty') : t('noMatch')}
+          {wroteNothing
+            ? t.rich('empty', {
+                a: (text) => (
+                  <Link href={guidePath('publish')} className={textLink}>
+                    {text}
+                  </Link>
+                ),
+              })
+            : t('noMatch')}
         </EmptyState>
       ) : (
         groupByUpdated(notes, now).map((group) => (

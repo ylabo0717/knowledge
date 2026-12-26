@@ -10,6 +10,7 @@ import type { Words } from '../i18n/words';
 import type { MyFollows } from '../lib/api';
 import { findForPage, forPage, serverApi } from '../lib/api-server';
 import { FEED_VIEW_COOKIE, parseFeedView, readableFeedRevisions } from '../lib/feed-rows';
+import { guidePath } from '../lib/help';
 import { type HomeList, homeListPath, homePosition, homeTabs } from '../lib/home-lists';
 import type { ListWords } from '../lib/list-page';
 import { listPage } from '../lib/list-page';
@@ -162,7 +163,13 @@ async function PublishedNotes({ list, cursor }: { list: 'updates' | 'unread'; cu
             <EmptyState>{t('unreadNone')}</EmptyState>
           ) : (
             <EmptyState action={{ href: '/notes/new', icon: <PenIcon />, label: t('writeNote') }}>
-              {t('noNotes')}
+              {t.rich('noNotes', {
+                a: (text) => (
+                  <Link href={guidePath('getting-started')} className={textLink}>
+                    {text}
+                  </Link>
+                ),
+              })}
             </EmptyState>
           )
         }

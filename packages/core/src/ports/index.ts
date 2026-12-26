@@ -177,6 +177,8 @@ export interface SiteSettings {
   searchParaphrases: string[][];
   /** 画像でないファイルの 1 件の大きさの上限（MiB） */
   fileMaxMib: number;
+  /** 1 人がアップロードして残しているファイルの大きさの合計の上限（GiB）。null なら上限なし */
+  uploadQuotaGib: number | null;
 }
 
 /** 全体設定の保存 */
@@ -1977,6 +1979,10 @@ export interface AttachmentRepository {
   ): Promise<boolean>;
   /** 画面に表示するための PDF の状態。Word でも PowerPoint でもないか、ファイルがなければ null */
   findPreview(id: string): Promise<PreviewState | null>;
+  /** その人がアップロードして残っているファイルの、本体の大きさの合計（バイト） */
+  uploadedBytes(uploaderId: string): Promise<number>;
+  /** 残っているファイルの数と本体の大きさの合計を、全体と、合計の大きい順（同じならユーザー名の順）に limit 人まで返す */
+  usage(limit: number): Promise<AttachmentUsage>;
   /** ID が after より大きい（null なら最初から）ファイルの ID を、小さい順に limit 件まで返す */
   listIds(after: string | null, limit: number): Promise<string[]>;
   /**
@@ -1990,6 +1996,17 @@ export interface AttachmentRepository {
    * 中身を読む種類のファイルは、読み終えるまで消さない（読んでいる途中に消すと、あとから置いた表紙がどこからも参照されずに残る）
    */
   deleteUnused(ids: string[], since: Date, at: Date): Promise<number>;
+}
+
+/** 添付ファイルの数と、本体の大きさの合計（バイト）。表紙と、画面に表示するための PDF は含まない */
+export interface FileTotals {
+  files: number;
+  bytes: number;
+}
+
+/** 添付ファイルの使用量。全体と、アップロードした人ごと */
+export interface AttachmentUsage extends FileTotals {
+  uploaders: (FileTotals & { user: NoteOwner })[];
 }
 
 /** 本文に書いたファイルのうち、書く人がアップロードしたもの */

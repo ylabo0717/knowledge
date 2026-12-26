@@ -240,10 +240,12 @@ describeNoteViewRepository('memory', async () => {
 });
 
 describeAttachmentRepository('memory', async () => {
-  const repository = new MemoryAttachmentRepository();
+  const users = new MemoryUserRepository();
+  const repository = new MemoryAttachmentRepository([], users.storageCleanups, users);
   return {
     repository,
     uploaderId: crypto.randomUUID(),
+    addUser: async (user) => users.insert(user),
     outbox: new MemoryEventOutbox(repository.events),
     cleanups: repository.storageCleanups,
   };

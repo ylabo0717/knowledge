@@ -1,0 +1,32 @@
+# Find a note to read
+
+You can find notes by words, tags, or people's names. Search also covers the text inside attachments.
+
+## Search by words
+
+Select **Search** at the top of the page. You can also press Ctrl+K (⌘K on a Mac).
+
+![The search box, with numbers on the text field, the search across all notes, and a suggested note](/manual/en/search-dialog.png)
+
+1. Enter the words you're looking for. You can also enter a tag or a person's name.
+2. To see every note that contains the words, select the option to search all notes.
+3. If the note you want is already listed, select it to open it.
+
+## Narrow down the results
+
+If there are too many results, or you can't find the note, change the conditions.
+
+![The search results, with numbers on the matching options, the author, the scope and date range, and a result](/manual/en/search-results.png)
+
+1. Choose how to match your words. **Recommended** works for most searches. To find the exact text you typed, choose **Exact phrase**.
+2. Enter an author or a tag to show only their notes.
+3. Select **Select search scope and date range** to search titles only or show only recently updated notes.
+4. Select the title of a note to open it.
+
+If you often repeat a search, select **Save this search**. You can open it next time from **Saved searches** on the home page. Saved searches stay on the device you're using.
+
+## If something goes wrong
+
+- If nothing is found, use fewer words or remove a filter.
+- It takes a few seconds for a newly published note to appear in search.
+- Notes you can't read don't appear in the results. Ask the author to share the note with you.

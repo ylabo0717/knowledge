@@ -87,7 +87,12 @@ const EDITED = '保存中に変更した内容は、まだ保存されていま�
 const CHANGED = 'ほかの画面で変更されました。ページを再読み込みしてください。';
 
 const introduction = { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null };
-const settings = { defaultEditorMode: 'live' as const, searchParaphrases: [], fileMaxMib: 100 };
+const settings = {
+  defaultEditorMode: 'live' as const,
+  searchParaphrases: [],
+  fileMaxMib: 100,
+  uploadQuotaGib: null,
+};
 const forms = [
   {
     name: '自己紹介',

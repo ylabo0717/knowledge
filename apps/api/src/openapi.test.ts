@@ -209,7 +209,13 @@ const BODIES: Record<string, Record<string, unknown>> = {
     defaultEditorMode: 'live',
     searchParaphrases: [],
     fileMaxMib: 100,
-    base: { defaultEditorMode: 'live', searchParaphrases: [], fileMaxMib: 100 },
+    uploadQuotaGib: null,
+    base: {
+      defaultEditorMode: 'live',
+      searchParaphrases: [],
+      fileMaxMib: 100,
+      uploadQuotaGib: null,
+    },
   },
   'PATCH /admin/settings/login': {
     emailDomains: ['example.com'],

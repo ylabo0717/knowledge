@@ -1,4 +1,5 @@
 import {
+  ATTACHMENT_USAGE_UPLOADERS_MAX,
   type adminUser,
   type auditLog,
   dateTimeInput,
@@ -17,6 +18,7 @@ import {
   type AuditLogRecord,
   addWebhook,
   approveUser,
+  attachmentUsage,
   changeUserRole,
   checkEmbedding,
   checkSso,
@@ -534,6 +536,13 @@ export function adminRouter(deps: AppDeps) {
               return { count: result.count };
           }
         }),
+    },
+    attachments: {
+      usage: os.admin.attachments.usage.use(signedIn(deps)).handler(async ({ context, errors }) => {
+        const usage = await attachmentUsage(deps, context.viewer, ATTACHMENT_USAGE_UPLOADERS_MAX);
+        if (usage === 'forbidden') throw errors.FORBIDDEN();
+        return usage;
+      }),
     },
     deliveries: {
       get: os.admin.deliveries.get.use(signedIn(deps)).handler(async ({ context, errors }) => {

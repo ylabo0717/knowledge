@@ -547,6 +547,8 @@ export const attachments = pgTable(
     index('attachments_pending_contents')
       .on(t.contentType, t.createdAt, t.id)
       .where(sql`${t.contentReadAt} is null`),
+    // 1 人の合計を、行を読まずに索引だけで数える
+    index('attachments_uploader_size').on(t.uploaderId, t.size),
     check('attachments_image_size', sql`(${t.width} is null) = (${t.height} is null)`),
     check(
       'attachments_content_read',
@@ -1365,6 +1367,8 @@ export const siteSettings = pgTable(
       .default(sql`'[]'::jsonb`),
     /** 画像でないファイルの 1 件の大きさの上限（MiB） */
     fileMaxMib: smallint('file_max_mib').notNull().default(100),
+    /** 1 人がアップロードして残しているファイルの合計の上限（GiB）。null なら上限なし */
+    uploadQuotaGib: smallint('upload_quota_gib'),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull(),
   },
   (t) => [check('site_settings_single_row', sql`${t.id} = 1`)],

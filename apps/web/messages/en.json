@@ -36,6 +36,7 @@
     "BODY_TOO_COMPLEX": "Couldn't publish because the body is too long or too complex. Split the note.",
     "IDEMPOTENCY_KEY_REUSED": "This Idempotency-Key was already used for a request with different content. To create something new, use a new value.",
     "PAYLOAD_TOO_LARGE": "The file is too large. Images can be up to {imageMax} MB, and other files up to {fileMax} MB.",
+    "UPLOAD_QUOTA_EXCEEDED": "You can't attach this file because your attachments would exceed the limit of {quota} GB per person. You're using {used}. Contact an admin.",
     "UNSUPPORTED_MEDIA_TYPE": "The file type isn't supported, or the image or video is corrupted. You can attach images (PNG, JPEG, GIF, WebP), videos (MP4, MOV, WebM), PDFs, Office files (Word, Excel, PowerPoint), and text or CSV files.",
     "REQUEST_TOO_LARGE": "Content is too large",
     "OTHER_USER": "Couldn't send because the logged-in user has changed. In another tab, log in again as the original user",
@@ -240,7 +241,7 @@
   "Home": {
     "switchLists": "Switch lists",
     "writeNote": "Write a note",
-    "noNotes": "No published notes yet.",
+    "noNotes": "No published notes yet. See <a>Help</a> to learn how to write a note.",
     "unreadNone": "No unread notes. When other people publish notes, they appear here.",
     "feedNone": "No notes in the feed yet.",
     "findTags": "Find tags",
@@ -1650,7 +1651,7 @@
   },
   "Welcome": {
     "title": "Welcome",
-    "guide": "Enter the name other people will see. You can change your picture later in Settings."
+    "guide": "Enter the name other people will see. You can change your picture later in Settings. If you need help, open the menu and select “Help”."
   },
   "WelcomeForm": {
     "start": "Get started"
@@ -1710,7 +1711,7 @@
     "filters": "Filter my notes",
     "myTags": "My tags",
     "write": "Write",
-    "empty": "No notes yet. Only you can see what you write until you publish it.",
+    "empty": "No notes yet. Only you can see what you write until you publish it. See <a>Help</a> to learn how to write a note.",
     "noMatch": "No matching notes.",
     "next": "Next",
     "otherTags": "{otherTags, plural, one {# more tag} other {# more tags}}",
@@ -2063,12 +2064,17 @@
         "name": "Delivery status",
         "guide": "Check updates to search, the feed, and notifications."
       },
+      "attachments": {
+        "name": "Attachment usage",
+        "guide": "See the total size of attachments and who uses the most space."
+      },
       "webhooks": {
         "name": "Webhooks",
         "guide": "Set the URLs to notify other systems when notes change."
       }
     },
     "usersGuide": "Everyone who has logged in at least once. Admins can also view other people's private notes and notes shown only to specific people. Disable an account, such as when someone leaves, to stop them from logging in. Changes are recorded in the audit log.",
+    "help": "See <a>Help</a> for how to manage settings and users.",
     "readNote": "Read a note",
     "readNoteGuide": "Open other people's private notes and notes shown only to specific people here. Each view is recorded in the audit log.",
     "users": "Users",
@@ -2268,6 +2274,19 @@
       "attachment": "Attachment {id}"
     }
   },
+  "AttachmentUsage": {
+    "title": "Attachment usage",
+    "files": "Files",
+    "bytes": "Total size",
+    "guide": "This is the total of all uploaded files that remain. Files that aren't used in any note or comment are deleted automatically after about a day.",
+    "limit": "The limit is {quota} GB per person. <a>Change it in global settings</a>",
+    "noLimit": "There's no limit per person. <a>Set one in global settings</a>",
+    "uploaders": "Who uses the most",
+    "uploadersGuide": "Shows up to {max} people, largest total first.",
+    "name": "Name",
+    "disabled": "Disabled",
+    "empty": "There are no attachments."
+  },
   "RetryDelivery": {
     "failed": "Couldn't retry. Try again.",
     "retry": "Retry",
@@ -2358,6 +2377,9 @@
     "paraphrasesGuide": "Enter terms that mean the same thing, one group per line, separated by commas. When a search contains one of the terms, we suggest the same search with another term from its group. Results for a suggestion appear under “Related results”, separate from the search results. Codes such as ERR_42 aren't replaced.",
     "fileMax": "Size limit for non-image attachments (MB)",
     "fileMaxGuide": "Enter a whole number from 1 to {max}. This limits the size of each video, PDF, Office, or text file, and people see it when they write notes and comments. Files that are already attached stay even if you lower the limit. The limit for images is {imageMax} MB and can't be changed. While receiving uploads, the server uses about 5 times their total size in memory.",
+    "uploadQuota": "Attachment limit per person (GB)",
+    "noUploadQuota": "No limit",
+    "uploadQuotaGuide": "Enter a whole number from 1 to {max}. Leave it empty for no limit. Files that would take someone over the limit can't be attached. Files that are already attached stay. You can see current totals in <a>Attachment usage</a>.",
     "confirm": "Change the global settings that apply to everyone (default editor view, search synonyms, and attachment size limit)"
   },
   "SettingsFrame": {
@@ -2781,6 +2803,7 @@
       "NOTE_PRIVATE": "Tried to add a co-editor to a private note",
       "PUBLISH_TARGET_CHANGED": "Visibility, readers, or published version changed on another screen",
       "PAYLOAD_TOO_LARGE": "Too large",
+      "UPLOAD_QUOTA_EXCEEDED": "Over the attachment limit per person",
       "UNSUPPORTED_MEDIA_TYPE": "File type can't be attached",
       "INTERNAL_SERVER_ERROR": "Server error"
     }

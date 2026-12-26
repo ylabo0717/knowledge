@@ -66,3 +66,7 @@ it('検索は絞り込みを、絞り込みは検索の言葉を保ち、どち�
     '/admin?q=bob&amp;filter=admin',
   ]);
 });
+
+it('設定やユーザーの管理のしかたを読めるよう、「使い方」の管理の分類へのリンクを出す', async () => {
+  expect(await open({})).toContain('href="/help#help-admin"');
+});

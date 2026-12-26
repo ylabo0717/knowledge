@@ -959,6 +959,7 @@ describe('MCP（/mcp）', () => {
         defaultEditorMode: 'live',
         searchParaphrases: [['先頭の0が消える', '先頭ゼロが落ちる']],
         fileMaxMib: 100,
+        uploadQuotaGib: null,
       },
       null,
       {

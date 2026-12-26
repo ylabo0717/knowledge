@@ -68,7 +68,7 @@ const gpsExif = jpegSegment(
     '\0\x01\0\x01\0\x02\0\0\0\x02N\0\0\0\0\0\0\0',
 );
 /** 種類ごとの大きさの上限。試すために小さくする */
-const limits = { image: 1024, file: 2048 };
+const limits = { image: 1024, file: 2048, total: null };
 const pdf = Uint8Array.from('%PDF-1.7\n%%EOF\n', (c) => c.charCodeAt(0));
 /** API が渡す SHA-256 の代わり。中身をそのまま 16 進数にするので、どの中身から計算したかが分かる */
 const sha256 = (bytes: Uint8Array) =>
@@ -130,6 +130,11 @@ function setup(listedFor: [attachmentId: string, readableBy: string][] = []) {
       postponed.content.set(id, at);
     },
     countContentFailure: countFailure(failures.content),
+    uploadedBytes: async (uploaderId) =>
+      [...rows.values()]
+        .filter((a) => a.uploaderId === uploaderId)
+        .reduce((sum, a) => sum + a.size, 0),
+    usage: unused,
     listIds: unused,
     recordUsage: unused,
     deleteUnused: unused,
@@ -247,6 +252,20 @@ describe('uploadAttachment', () => {
       limits,
     );
     expect(result).toMatchObject({ kind: 'uploaded', attachment: { uploaderId: 'u-alice' } });
+  });
+
+  it('置くと 1 人の合計の上限を超えるファイルは、何も置かずに断る。ほかの人の分は数えない', async () => {
+    const s = setup();
+    const total = pdf.byteLength * 2 + png.byteLength;
+    const send = (viewer: Viewer, bytes: Uint8Array) =>
+      uploadAttachment(s.deps, viewer, { filename: 'a', bytes }, sha256, { ...limits, total });
+    for (const bytes of [pdf, pdf]) expect((await send(alice, bytes)).kind).toBe('uploaded');
+    for (const bytes of [pdf, pdf]) expect((await send(bob, bytes)).kind).toBe('uploaded');
+    // ちょうど上限までは置ける
+    expect((await send(alice, png)).kind).toBe('uploaded');
+    const stored = s.objects.size;
+    expect(await send(alice, png)).toEqual({ kind: 'over_quota', usedBytes: total, limit: total });
+    expect(s.objects.size).toBe(stored);
   });
 
   it('画像の位置情報（Exif）を除いてから置き、大きさと SHA-256 は置いた中身のものを記録する', async () => {

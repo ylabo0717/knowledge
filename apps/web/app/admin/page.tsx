@@ -2,11 +2,19 @@ import { adminUserFilter } from '@knowledge/contract';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
-import { EyeIcon, HistoryIcon, SendIcon, SettingsIcon, SyncIcon } from '../../components/ui/icons';
+import {
+  EyeIcon,
+  HistoryIcon,
+  ImageIcon,
+  SendIcon,
+  SettingsIcon,
+  SyncIcon,
+} from '../../components/ui/icons';
 import { ClientMessages } from '../../i18n/client-messages';
 import { type AdminUsersQuery, adminUsersPath, adminUsersQuery } from '../../lib/admin-users';
 import type { AdminUser } from '../../lib/api';
 import { forAdminPage, serverApi } from '../../lib/api-server';
+import { HELP_PATH, helpSectionId } from '../../lib/help';
 import { refusedText, userPath } from '../../lib/note-display';
 import { headingTitle } from '../../lib/page-title';
 import { useNoteWords } from '../../lib/use-note-words';
@@ -49,6 +57,15 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
     <main>
       <h1>{t('title')}</h1>
       <AdminLinks />
+      <p>
+        {t.rich('help', {
+          a: (text) => (
+            <Link href={`${HELP_PATH}#${helpSectionId('admin')}`} className={textLink}>
+              {text}
+            </Link>
+          ),
+        })}
+      </p>
       <section aria-labelledby="read-note">
         <h2 id="read-note">{t('readNote')}</h2>
         <p>{t('readNoteGuide')}</p>
@@ -67,6 +84,7 @@ const links = [
   { key: 'settings', href: '/admin/settings', Icon: SettingsIcon },
   { key: 'audit', href: '/admin/audit-logs', Icon: HistoryIcon },
   { key: 'deliveries', href: '/admin/deliveries', Icon: SyncIcon },
+  { key: 'attachments', href: '/admin/attachments', Icon: ImageIcon },
   { key: 'webhooks', href: '/admin/webhooks', Icon: SendIcon },
 ] as const;
 

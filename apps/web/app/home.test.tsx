@@ -143,6 +143,13 @@ describe('トップの未読', () => {
     expect(api.notes.list.mock.calls).toEqual([[all]]);
   });
 
+  it('公開されたノートがまだなければ、書く案内と「使い方」へのリンクを出す', async () => {
+    state.noNotes = true;
+    const html = await home();
+    expect(html).toContain('ノートを書く');
+    expect(html).toContain('href="/help/getting-started"');
+  });
+
   it('すべて読んだら、未読がないことと、どうすれば並ぶかを出し、ノートを書く案内は出さない', async () => {
     state.noNotes = true;
     const html = await home('unread');
