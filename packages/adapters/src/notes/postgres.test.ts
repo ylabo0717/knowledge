@@ -12,6 +12,7 @@ import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
 import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uuidV7Ids } from '../ids/uuidv7.js';
+import { PostgresUsageStatsRepository } from '../usage/stats-postgres.js';
 import { describeNoteRepository, purgeWays } from './contract.js';
 import { PostgresNoteRepository } from './postgres.js';
 
@@ -802,6 +803,56 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           ...over,
         },
       }));
+
+    it.each(['ゴミ箱から戻す', '引き継ぐ'])(
+      '今日のメモを%s場合も、作った人の利用日が残る',
+      async (action) => {
+        const { owner } = await insertOwner();
+        const { owner: heir } = await insertOwner();
+        const repository = new PostgresNoteRepository(testDb.db);
+        const stats = new PostgresUsageStatsRepository(testDb.db);
+        const day = '2026-11-26';
+        const memo = creation(owner.id, { dailyDate: day });
+        await repository.create(memo);
+        await publishFirst(repository, owner.id, memo.id);
+        const usage = async () =>
+          (await stats.featureDays({ from: day, to: day }, ['daily_note'])).filter(
+            (row) => row.userId === owner.id || row.userId === heir.id,
+          );
+        const expected = [{ userId: owner.id, feature: 'daily_note', days: 1 }];
+        expect(await usage()).toEqual(expected);
+        if (action === '引き継ぐ') {
+          await testDb.sql`update users set status = 'disabled' where id = ${owner.id}`;
+          expect(
+            await repository.transferNotes({
+              fromId: owner.id,
+              toId: heir.id,
+              audit: { actorId: null, action: 'user.notes_transferred', targetId: owner.id, at },
+              detail: String,
+            }),
+          ).toBe(1);
+        } else {
+          for (const trash of [
+            { deletedAt: at, purgeAfter: new Date('2026-12-26T00:00:00Z') },
+            null,
+          ]) {
+            await repository.changeAccess(memo.id, () => ({
+              kind: 'write',
+              change: {
+                visibility: 'public',
+                readerIds: [],
+                coEditorIds: [],
+                at,
+                trash,
+                share: null,
+                events: [],
+              },
+            }));
+          }
+        }
+        expect(await usage()).toEqual(expected);
+      },
+    );
 
     describe('同じ時に進む書き込みとの待ち合い', () => {
       /** テスト・書き込み 2 つの、別々の接続。testDb.db は接続が 1 本なので、並べて待たせられない */

@@ -446,6 +446,7 @@ export class PostgresNoteRepository implements NoteRepository {
           id: c.id,
           ownerId: c.ownerId,
           dailyDate: c.dailyDate,
+          createdAsDailyNote: c.dailyDate !== undefined,
           createdByType: c.authorType,
           lastEditedByType: c.authorType,
           title: c.title,

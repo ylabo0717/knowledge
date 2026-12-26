@@ -165,7 +165,12 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         ...{ contentType: 'image/png', size: 1, sha256: '0', createdAt: at },
       });
     } else if (feature === 'daily_note') {
-      await insertNote(userId, 'public', { dailyDate: day, title: 'シフトメモ', createdAt: at });
+      await insertNote(userId, 'public', {
+        dailyDate: day,
+        createdAsDailyNote: true,
+        title: 'シフトメモ',
+        createdAt: at,
+      });
       // 作った日が題の通常のノートは数えない
       await insertNote(userId, 'public', { title: '2026-12-21', createdAt: noon('2026-12-21') });
     } else {

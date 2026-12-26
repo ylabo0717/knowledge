@@ -129,7 +129,7 @@ const FEATURE_USES: Record<UsageFeature, SQL> = {
   tag: sql`select author_id, created_at from note_revisions
     where author_type = 'human' and tags <> '{}'`,
   daily_note: sql`select ${NOTE_AUTHOR}, created_at from notes n
-    where created_by_type = 'human' and daily_date is not null`,
+    where created_by_type = 'human' and created_as_daily_note`,
   ai: sql`select author_id, created_at from note_revisions where author_type = 'agent'`,
 };
 

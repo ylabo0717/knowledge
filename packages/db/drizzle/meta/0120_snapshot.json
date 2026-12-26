@@ -1,5 +1,5 @@
 {
-  "id": "7d4eab0e-5e9c-457d-a558-9213ad3acbf2",
+  "id": "58f688ad-76ed-4ddd-bf80-6f40309a4158",
   "prevId": "61c96233-d015-4b4f-b36c-675d20986623",
   "version": "7",
   "dialect": "postgresql",
@@ -2607,6 +2607,13 @@
           "type": "date",
           "primaryKey": false,
           "notNull": false
+        },
+        "created_as_daily_note": {
+          "name": "created_as_daily_note",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "original_owner_id": {
           "name": "original_owner_id",
