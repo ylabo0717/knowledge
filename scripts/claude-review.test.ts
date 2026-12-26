@@ -183,7 +183,7 @@ it('まとめの印は、このレビューが書いたものだけを信じ、�
   expect(readFileSync(join(dir, '.review/since-last.patch'), 'utf8')).toBe('前回からの差分');
 });
 
-it('指摘を書き、直ったスレッドを解決し、まとめを書き換える', async () => {
+it('指摘を書き、片付いたスレッドには解決してよいと返信し、まとめを書き換える', async () => {
   threads = [
     thread('T1', [say(bot, 'NONE', '🔴 **直った**\n\n')]),
     thread('T2', [say(bot, 'NONE', '🟡 **残った**\n\n')]),
@@ -202,12 +202,13 @@ it('指摘を書き、直ったスレッドを解決し、まとめを書き換�
   });
   expect(code).toBe(0);
   expect(writes.map(({ method, path }) => `${method} ${path}`)).toEqual([
-    'POST /graphql',
+    'POST /repos/o/r/pulls/5/comments/7/replies',
     'POST /repos/o/r/pulls/5/comments/7/replies',
     'POST /repos/o/r/pulls/5/comments',
     'PATCH /repos/o/r/issues/comments/9',
   ]);
-  expect(writes[0]?.body.variables).toEqual({ id: 'T1' });
+  expect(writes[0]?.body.body).toContain('解決してよい');
+  expect(writes[1]?.body.body).toBe('理由');
   expect(writes[2]?.body).toEqual({
     body: '🔴 **値が違う**\n\n`x.ts:1` で 2 になる',
     path: 'x.ts',
@@ -219,7 +220,15 @@ it('指摘を書き、直ったスレッドを解決し、まとめを書き換�
   expect(summary).toContain('🔴 1 / 🟡 1 / 🟣 0');
   expect(summary).toContain('| 🟡 | `x.ts:1` | **残った** |');
   expect(summary).toContain('| 🔴 | `x.ts:1` | 値が違う |');
+  expect(summary).toContain('解決してよいスレッド: 1 件');
   expect(summary).toContain(`head=${HEAD} -->`);
+
+  // 解決されないまま次の回になっても、同じ返信を重ねない
+  const settled = String(writes[0]?.body.body);
+  threads = [thread('T1', [say(bot, 'NONE', '🔴 **直った**'), say(bot, 'NONE', settled)])];
+  writes = [];
+  await run('publish', { RESULT: result({ resolved: ['T1'] }) });
+  expect(writes.map(({ path }) => path)).toEqual(['/repos/o/r/issues/comments/9']);
 });
 
 it('前回から比べられなければ、差分を渡さない。プルリクエストが持つ同じ名前のファイルも読ませない', async () => {

@@ -2,7 +2,7 @@
  * プルリクエストの自動レビュー（.github/workflows/claude-review.yml）の、Claude の前と後の仕事。
  *
  *   node scripts/claude-review.mjs collect   Claude に読ませるもの（.review/）を集める
- *   node scripts/claude-review.mjs publish   Claude が返した結果を、行ごとのコメント・スレッドの解決・まとめとして書く
+ *   node scripts/claude-review.mjs publish   Claude が返した結果を、行ごとのコメント・スレッドへの返信・まとめとして書く
  *
  * リポジトリは公開で、プルリクエストにはだれでもコメントできる。コメントに混ぜた指示に Claude が従っても何もできないように、
  * 読ませるのは共同作業者とこのレビュー自身のコメントだけにし、GitHub への書き込みは Claude にさせずにここで行う。
@@ -239,7 +239,7 @@ const headlineOf = (body) => {
   return { severity, title: body.split('\n')[0].replace(severity, '').trim() };
 };
 
-const summary = ({ open, resolvedCount, omitted }) => {
+const summary = ({ open, settledCount, omitted }) => {
   const count = (mark) => `${mark} ${open.filter(({ severity }) => severity === mark).length}`;
   const cell = (text) => text.replaceAll('|', '\\|').replaceAll('\n', ' ');
   const rows = open.map(
@@ -259,27 +259,33 @@ const summary = ({ open, resolvedCount, omitted }) => {
           ...rows,
         ]),
     '',
-    `この回に解決したスレッド: ${resolvedCount} 件 / 範囲の外で出さなかった指摘: ${omitted} 件`,
+    `片付いたので解決してよいスレッド: ${settledCount} 件 / 範囲の外で出さなかった指摘: ${omitted} 件`,
     '',
     markerOf(env('DIFF_HASH'), env('HEAD_SHA')),
   ].join('\n');
 };
 
+/**
+ * 片付いた指摘のスレッドへの返信。GITHUB_TOKEN でスレッドを解決するには contents の書き込み（コードの push）の権限も要るので、
+ * ここでは解決せず、直した人に任せる
+ */
+const SETTLED = '✅ この指摘は片付いた。スレッドを解決してよい。';
+
 const publish = async () => {
   const result = JSON.parse(env('RESULT'));
   // Claude が返した ID はそのまま使わず、いま未解決の、このレビューのスレッドだけを動かす
   const threads = await fetchOpenThreads();
-  const resolved = threads.filter(({ id }) => result.resolved.includes(id));
-  for (const { id } of resolved) {
-    await graphql(
-      'mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { id } } }',
-      { id },
-    );
-  }
-  const left = threads.filter((thread) => !resolved.includes(thread));
-  for (const { thread, body } of result.replies) {
-    const target = left.find(({ id }) => id === thread);
-    // 送り直したときに、同じ返信を重ねない
+  const settled = threads.filter(({ id }) => result.resolved.includes(id));
+  const left = threads.filter((thread) => !settled.includes(thread));
+  const replies = [
+    ...settled.map((target) => ({ target, body: SETTLED })),
+    ...result.replies.map(({ thread, body }) => ({
+      target: left.find(({ id }) => id === thread),
+      body,
+    })),
+  ];
+  for (const { target, body } of replies) {
+    // 送り直したときや、解決されないまま次の回になったときに、同じ返信を重ねない
     if (target === undefined || target.comments.some((c) => c.body === body)) continue;
     await request('POST', `${pull()}/comments/${target.commentId}/replies`, { body: { body } });
   }
@@ -295,7 +301,7 @@ const publish = async () => {
     ...left.map(({ path, line, comments: [{ body }] }) => ({ path, line, ...headlineOf(body) })),
     ...added,
   ];
-  const text = summary({ open, resolvedCount: resolved.length, omitted: result.omitted });
+  const text = summary({ open, settledCount: settled.length, omitted: result.omitted });
   const last = await fetchLastSummary();
   await (last
     ? request('PATCH', `${repo()}/issues/comments/${last.id}`, { body: { body: text } })
