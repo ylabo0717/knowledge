@@ -535,6 +535,27 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       .where(gt(schema.userActiveDays.published, 0));
     expect(published).toEqual([{ userId: writer }]);
     expect(await stats.firstReactions([writer, heir])).toEqual(new Map([[writer, day]]));
+    // 引き継いだ人のいいねも、最初の持ち主が自分で付けたものではないので、もらった反応のまま
+    expect(await stats.publishedNotes(range)).toEqual([{ readers: 0, reactedAfterDays: 0 }]);
+  });
+
+  it('引き継いだノートの読まれ方も、最初の持ち主が書いたものとして数える', async () => {
+    await clear();
+    const day = '2026-12-10';
+    const range = { from: day, to: day };
+    const [writer, heir] = [await insertUser(), await insertUser()];
+    const article = (title: string, ownerId: string) => ({
+      ...{ id: id(), title, ownerId, tags: ['手順'], characters: 1 },
+    });
+    await insertArticle(article('自分のまま', writer), []);
+    // 引き継いだ人が、いいねを付けて 500 秒読む
+    await insertArticle(article('引き継いだ', heir), [{ day, reads: 1, likes: 0, seconds: [] }], {
+      originalOwnerId: writer,
+    });
+
+    const content = await stats.content(range, 10);
+    expect(content).toMatchObject({ likes: 1, averageSeconds: 500 });
+    expect(content.tags.items).toMatchObject([{ notes: 2, writers: 1 }]);
   });
 
   describe('rollup', () => {

@@ -139,6 +139,7 @@ function setup(
   const bookmarksRemoved: string[] = [];
   const mutesRemoved: string[] = [];
   const viewsRemoved: string[] = [];
+  const viewsOwners: [noteId: string, ownerId: string][] = [];
   const reserved: string[] = [];
   const notified: Parameters<NotificationRepository['add']>[0] = [];
   const unused = async (): Promise<never> => {
@@ -286,6 +287,9 @@ function setup(
     removeAll: async (noteId) => {
       viewsRemoved.push(noteId);
     },
+    changeOwner: async (noteId, ownerId) => {
+      viewsOwners.push([noteId, ownerId]);
+    },
     rollup: unused,
     ownerDailyTotals: unused,
     noteTotals: unused,
@@ -349,6 +353,7 @@ function setup(
     bookmarksRemoved,
     mutesRemoved,
     viewsRemoved,
+    viewsOwners,
     reserved,
   };
 }
@@ -414,10 +419,15 @@ describe('deliverEvents', () => {
     expect(s.added).toEqual([]);
   });
 
-  it('持ち主が替わったイベントを受けて、そのノートの索引を作り直す。埋め込みと通知は作らず、フィードは変えない', async () => {
-    const s = setup([note('n-1')], [{ type: 'note.owner_changed', noteId: 'n-1' }]);
-    expect(await deliverEvents(s.deps)).toEqual({ delivered: 1, failed: [] });
+  it('持ち主が替わったイベントを受けて、そのノートの索引を作り直し、閲覧の記録をいまの持ち主のものにする。埋め込みと通知は作らず、フィードは変えない', async () => {
+    const events: DomainEvent[] = ['n-1', 'n-purged'].map((noteId) => ({
+      type: 'note.owner_changed',
+      noteId,
+    }));
+    const s = setup([note('n-1')], events);
+    expect(await deliverEvents(s.deps)).toEqual({ delivered: 2, failed: [] });
     expect(s.indexed).toEqual(['n-1']);
+    expect(s.viewsOwners).toEqual([['n-1', note('n-1').owner.id]]);
     expect(s.reserved).toEqual([]);
     expect(s.added).toEqual([]);
   });

@@ -63,6 +63,10 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
     await this.db.delete(noteReads).where(eq(noteReads.noteId, noteId));
   }
 
+  async changeOwner(noteId: string, ownerId: string): Promise<void> {
+    await this.db.update(noteViews).set({ ownerId }).where(eq(noteViews.noteId, noteId));
+  }
+
   async rollup(days: string[]): Promise<void> {
     if (days.length === 0) return;
     // その日の記録から数え直して上書きするので、何度集計し直しても同じになる。列の並びは note_daily_stats と同じにする

@@ -44,6 +44,12 @@ export class MemoryNoteViewRepository implements NoteViewRepository {
     for (const noteIds of this.reads.values()) noteIds.delete(noteId);
   }
 
+  async changeOwner(noteId: string, ownerId: string): Promise<void> {
+    for (const [key, view] of this.views) {
+      if (view.noteId === noteId) this.views.set(key, { ...view, ownerId });
+    }
+  }
+
   async rollup(days: string[]): Promise<void> {
     const fresh = new Map<string, DailyStat>();
     for (const { noteId, ownerId, viewerId, day, channel } of this.views.values()) {

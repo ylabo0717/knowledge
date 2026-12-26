@@ -108,6 +108,7 @@ function setup(notes: Note[]) {
     },
     readNoteIds: unused,
     removeAll: unused,
+    changeOwner: unused,
     rollup: unused,
     ownerDailyTotals: unused,
     noteTotals: unused,

@@ -1144,7 +1144,7 @@ export const noteViews = pgTable(
   'note_views',
   {
     noteId: uuid('note_id').notNull(),
-    /** 読んだときのノートの持ち主。人ごとの集計で、ノートのテーブルを読まずに数えるために持つ */
+    /** ノートの持ち主。人ごとの集計で、ノートのテーブルを読まずに数えるために持つ。引き継いだら、ジョブ処理がいまの持ち主に直す */
     ownerId: uuid('owner_id').notNull(),
     viewerId: uuid('viewer_id').notNull(),
     /** 読んだ日（Asia/Tokyo の暦の日） */

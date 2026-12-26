@@ -185,6 +185,7 @@ describe('API', () => {
       markRead: untouched,
       readNoteIds: untouched,
       removeAll: untouched,
+      changeOwner: untouched,
       rollup: untouched,
       ownerDailyTotals: untouched,
       noteTotals: untouched,

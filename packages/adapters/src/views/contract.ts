@@ -155,6 +155,27 @@ export function describeNoteViewRepository(
         );
       });
 
+      it('持ち主を替えると、替える前の分も、新しい持ち主の 1 つのノートとして数える。ほかのノートは変えない', async () => {
+        const f = await create();
+        const [n, other, owner, heir] = [id(), id(), id(), id()];
+        await f.repository.record(read(n, owner, id()));
+        await f.repository.record(read(n, heir, id()));
+        await f.repository.record(read(other, owner, id()));
+        await f.repository.changeOwner(n, heir);
+
+        const notes = await f.repository.listReadNotes({ from: day, to: day });
+        expect(notes.toSorted((a, b) => b.readers - a.readers)).toEqual([
+          { noteId: n, ownerId: heir, readers: 2 },
+          { noteId: other, ownerId: owner, readers: 1 },
+        ]);
+        expect(await f.repository.ownerDailyTotals(heir, day)).toEqual([
+          { day, readers: 2, aiReferences: 0 },
+        ]);
+        expect(await f.repository.ownerDailyTotals(owner, day)).toEqual([
+          { day, readers: 1, aiReferences: 0 },
+        ]);
+      });
+
       it('ノートと日ごとに、画面で読んだ人の数と、トークンでの取得の記録の数を数える', async () => {
         const f = await create();
         const [owner, other, alice, bob, carol] = [id(), id(), id(), id(), id()];

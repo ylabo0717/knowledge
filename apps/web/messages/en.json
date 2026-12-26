@@ -2176,6 +2176,7 @@
     "close": "Close",
     "done": "{count, plural, =0 {There were no notes to transfer.} one {Transferred # note to {displayName} (@{handle}).} other {Transferred # notes to {displayName} (@{handle}).}}",
     "failed": "Couldn't transfer the notes. Try again.",
+    "nothingLeft": "There are no notes left to transfer. You can see the result of your previous attempt in the audit log.",
     "unsettled": "We couldn't confirm whether the notes were transferred. Check your connection, then select Transfer again."
   },
   "AuditLogs": {

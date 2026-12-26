@@ -50,6 +50,8 @@ function TransferForm({ user, me }: { user: AdminUser; me: Recipient }) {
   const [to, setTo] = useState<Recipient | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 書いたかどうかが分からない要求があったか。あれば、押し直した結果の 0 件は、前の要求で済んでいるからかもしれない */
+  const [unsettled, setUnsettled] = useState(false);
   const [done, setDone] = useState<{ count: number; to: Recipient } | null>(null);
 
   const result = useRef<HTMLParagraphElement>(null);
@@ -72,7 +74,9 @@ function TransferForm({ user, me }: { user: AdminUser; me: Recipient }) {
     setPending(false);
     if (sent.error !== null) {
       const reason = errorMessage(sent.error, t('failed'));
-      setError(requestFailure(sent.error, t('unsettled'), () => reason).message);
+      const failure = requestFailure(sent.error, t('unsettled'), () => reason);
+      setError(failure.message);
+      if (failure.unknown) setUnsettled(true);
       return;
     }
     setDone({ count: sent.data.count, to: recipient });
@@ -83,7 +87,9 @@ function TransferForm({ user, me }: { user: AdminUser; me: Recipient }) {
       <div className="grid content-start gap-3 overflow-y-auto overscroll-contain p-0.5">
         {done !== null ? (
           <p ref={result} tabIndex={-1} role="status" className="m-0 wrap-anywhere">
-            {t('done', { count: done.count, ...done.to })}
+            {done.count === 0 && unsettled
+              ? t('nothingLeft')
+              : t('done', { count: done.count, ...done.to })}
           </p>
         ) : (
           <>

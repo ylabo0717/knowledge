@@ -103,12 +103,12 @@ const OUTCOME_COUNTS = sql.join(
   sql`, `,
 );
 
-/** 記事を開いた記録のうち、ほかの人のノートのもの。完全に消したノートは、だれのものか分からないので含める */
-const OPENED_OTHERS = sql`usage_events e left join notes n on n.id = e.note_id
-  where e.kind = 'note_open' and e.user_id is not null and n.owner_id is distinct from e.user_id`;
-
 /** ノートを書き、公開した人。引き継いだノートでは、最初の持ち主 */
 const NOTE_AUTHOR = sql`coalesce(n.original_owner_id, n.owner_id)`;
+
+/** 記事を開いた記録のうち、ほかの人のノートのもの。完全に消したノートは、だれのものか分からないので含める */
+const OPENED_OTHERS = sql`usage_events e left join notes n on n.id = e.note_id
+  where e.kind = 'note_open' and e.user_id is not null and ${NOTE_AUTHOR} is distinct from e.user_id`;
 
 /**
  * 機能を使った記録。user_id と created_at を持つ。取り消したものは行が残らない。
@@ -130,7 +130,7 @@ const FEATURE_USES: Record<UsageFeature, SQL> = {
 };
 
 /** 公開中の公開ノート（記事の統計で数えるもの） */
-const PUBLISHED_NOTES = sql`select id, owner_id, published_revision_id from notes
+const PUBLISHED_NOTES = sql`select id, ${NOTE_AUTHOR} as author_id, published_revision_id from notes n
   where visibility = 'public' and published_revision_id is not null and deleted_at is null`;
 
 /**
@@ -411,11 +411,11 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
           select min(r.created_at) from (
             select user_id, created_at from likes where note_id = p.note_id
             union all select author_id, created_at from comments where note_id = p.note_id
-          ) r where r.user_id <> p.owner_id and r.created_at >= p.at
+          ) r where r.user_id <> p.author_id and r.created_at >= p.at
         ) - p.at) / 86400)::int as "reactedAfterDays"
       from (
-        select id as note_id, owner_id, first_shared_at as at, ${tokyoDay(sql`first_shared_at`)} as day
-        from notes where visibility = 'public' and ${duringDays(range)(sql`first_shared_at`)}
+        select id as note_id, ${NOTE_AUTHOR} as author_id, first_shared_at as at, ${tokyoDay(sql`first_shared_at`)} as day
+        from notes n where visibility = 'public' and ${duringDays(range)(sql`first_shared_at`)}
       ) p`);
     return rows.map((row) => ({ ...row }));
   }
@@ -451,7 +451,7 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
         select note_id, user_id from likes where ${duringDays(range)(sql`created_at`)}
       ),
       counted as materialized (
-        select p.id, p.owner_id, p.published_revision_id,
+        select p.id, p.author_id, p.published_revision_id,
           coalesce(r.reads, 0) as reads, coalesce(l.likes, 0) as likes, o.openings, o.seconds
         from (${PUBLISHED_NOTES}) p
         left join (
@@ -460,13 +460,13 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
         ) r on r.note_id = p.id
         left join (
           select n.id, count(*) as likes from liked join notes n on n.id = liked.note_id
-          where liked.user_id <> n.owner_id group by n.id
+          where liked.user_id <> ${NOTE_AUTHOR} group by n.id
         ) l on l.id = p.id
         left join opened o on o.note_id = p.id
       ),
       tagged as (
         select t.key, sum(c.reads) as reads, count(*) as notes,
-          count(distinct c.owner_id) as writers, ${average} as "averageSeconds",
+          count(distinct c.author_id) as writers, ${average} as "averageSeconds",
           row_number() over (order by sum(c.reads) desc, t.key collate "C") as rank
         from counted c join note_tags nt on nt.note_id = c.id join tags t on t.id = nt.tag_id
         group by t.id

@@ -80,13 +80,20 @@ it('応答を待つ間は、もう一度押しても送らない', async () => {
 });
 
 it.each([
-  ['応答が届かなければ', new TypeError('届かない'), '引き継げたかどうかを確認できませんでした'],
+  [
+    '応答が届かなければ',
+    new TypeError('届かない'),
+    '引き継げたかどうかを確認できませんでした',
+    // 前の要求で引き継げているかもしれないので、なかったとは言わない
+    '引き継ぐノートは残っていません。',
+  ],
   [
     '引き継ぐ人が無効になっていれば',
     new ORPCError('NEW_OWNER_NOT_FOUND', { defined: true, status: 422 }),
     '引き継ぐ人が見つからないか、有効なユーザーではありません',
+    '引き継ぐノートはありませんでした。',
   ],
-])('%s、わけを出し、もう一度押せる', async (_, error, message) => {
+])('%s、わけを出し、もう一度押せる', async (_, error, message, retried) => {
   calls.answer = async () => {
     throw error;
   };
@@ -96,5 +103,5 @@ it.each([
   expect(document.querySelector('[role=alert]')?.textContent).toContain(message);
   calls.answer = async () => ({ count: 0 });
   await press('引き継ぐ');
-  expect(document.body.textContent).toContain('引き継ぐノートはありませんでした。');
+  expect(document.body.textContent).toContain(retried);
 });
