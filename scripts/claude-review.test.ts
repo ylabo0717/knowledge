@@ -46,7 +46,7 @@ const lastSummary = (id: number, body = OLD_MARKER) => ({
   body,
 });
 const result = (values: object) =>
-  JSON.stringify({ findings: [], settled: [], replies: [], omitted: 0, ...values });
+  JSON.stringify({ findings: [], settled: [], replies: [], omitted: 0, undisclosed: 0, ...values });
 
 interface Call {
   method: string;
@@ -275,6 +275,30 @@ it('何行かにまたがる指摘は、その範囲に書く', async () => {
   expect(writes[0]?.body).toMatchObject({ ...lines, start_line: 3, start_side: 'RIGHT' });
   expect(writes[1]?.body).toMatchObject(lines);
   expect(writes[1]?.body).not.toHaveProperty('start_line');
+});
+
+it('main にある脆弱性は、件数だけのスレッドにして CI を止め、Claude には片付けさせない', async () => {
+  await run('publish', { RESULT: result({ undisclosed: 2 }) });
+  expect(writes[0]).toMatchObject({
+    path: '/repos/o/r/pulls/5/comments',
+    body: { path: 'first.ts', subject_type: 'file', commit_id: HEAD },
+  });
+  const body = String(writes[0]?.body.body);
+  expect(body).toContain('main にある脆弱性の疑い: 2 件');
+  expect(summaryOf(writes[1])).toContain('🟣 1');
+
+  // やり直しでは重ねず、次の push で見つけたものは、件数が同じでも別のスレッドにする
+  threads = [thread('T1', [say(bot, 'NONE', body)])];
+  writes = [];
+  await run('publish', { RESULT: result({ undisclosed: 2 }) });
+  expect(writes.map(({ path }) => path)).toEqual(['/repos/o/r/issues/5/comments']);
+  writes = [];
+  await run('publish', { RESULT: result({ undisclosed: 2 }), HEAD_SHA: LAST_HEAD });
+  expect(writes[0]?.path).toBe('/repos/o/r/pulls/5/comments');
+  expect(summaryOf(writes[1])).toContain('🟣 2');
+
+  await run('collect');
+  expect(collected()).toEqual([]);
 });
 
 it('途中で失敗してやり直しても、同じ返信を重ねない', async () => {
