@@ -36,7 +36,7 @@
 - 管理者。他人の公開範囲の限られたノートも、画面からなら読める。読んだことは監査ログに残る。下書きとゴミ箱のノートは、管理者でも読めない
 - 設定した ID プロバイダー、SMTP サーバー、埋め込みのサーバー
 
-Office ファイルの変換サーバーは信頼しません。投稿されたファイルに乗っ取られうるものとして、ほかから切り離して動かします。
+Office ファイルの変換サーバーは信頼しません。投稿されたファイルに乗っ取られうるものとして切り離し、データベースにも、ストレージの鍵にも、外のネットワークにも届かないようにしています。ただし、乗っ取られると、そのあとに変換する添付ファイル（非公開のノートのものも含む）の中身を読まれ、プレビューの PDF を書き換えられます。
 
 ## 知ったうえで受け入れていること
 
@@ -79,7 +79,7 @@ What we trust:
 - Administrators. From the screens they can read other people's restricted and private notes, and each read is recorded in the audit log. They cannot read other people's drafts or notes in the trash.
 - The configured identity provider, SMTP server and embedding server.
 
-We do not trust the Office file converter. An uploaded file might compromise it, so it runs isolated from the rest.
+We do not trust the Office file converter. An uploaded file might compromise it, so it runs isolated, with no access to the database, storage credentials or outside networks. A compromised converter could still read the attachments it converts afterwards, including those of private notes, and alter their preview PDFs.
 
 ## Accepted risks
 
