@@ -441,10 +441,14 @@ function registerUsageTools(
   );
 }
 
-/** /mcp の要求を受ける。トークンがないか使えなければ、つなぐ時点で 401 にする */
+/**
+ * /mcp の要求を受ける。トークンがないか使えなければ、つなぐ時点で 401 にする。
+ * ブラウザーから来た要求（Origin が付く）は、画面のオリジンのほかは、トークンを見る前に 403 で断る（MCP の仕様の「Origin を確かめる」）。
+ * ほかのサイトを開いただけで、そのページから手元の AI の接続先を使わせないため。CLI は Origin を付けないので、そのまま通る
+ */
 export function mcpEndpoint(
   router: Router<typeof contract, RequestContext>,
-  deps: Pick<AppDeps, 'tokens' | 'clock'>,
+  deps: Pick<AppDeps, 'tokens' | 'clock' | 'webOrigin'>,
 ) {
   const handler = createMcpHandler(
     ({ requestInfo, authInfo }) =>
@@ -456,6 +460,16 @@ export function mcpEndpoint(
     { onerror: (error) => logger.warn('MCP の要求を断った', { error }) },
   );
   return async (request: Request) => {
+    const origin = request.headers.get('origin');
+    if (origin !== null && origin !== deps.webOrigin) {
+      return problemResponse(
+        toProblem({
+          code: 'FORBIDDEN',
+          status: 403,
+          message: 'ほかのサイトからの要求は受け付けません',
+        }),
+      );
+    }
     const secret = bearerSecret(request.headers.get('authorization') ?? undefined);
     const viewer = secret === null ? null : await authenticateToken(deps, secret);
     if (secret === null || viewer?.kind !== 'token') {

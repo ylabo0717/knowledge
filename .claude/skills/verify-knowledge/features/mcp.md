@@ -4,7 +4,7 @@ AI エージェントは `/mcp` に Bearer トークンでつなぎ、ツール�
 
 ## Sub-features
 
-- `mcp-auth`: トークンがないか使えなければ、`initialize` の時点で 401 と `WWW-Authenticate: Bearer`。ログインのセッションの Cookie は読まない。
+- `mcp-auth`: トークンがないか使えなければ、`initialize` の時点で 401 と `WWW-Authenticate: Bearer`。ログインのセッションの Cookie は読まない。画面のオリジンのほかの `Origin` が付いていれば、使えるトークンがあっても 403。
 - `mcp-tools`: `tools/list` に `search_notes`・`list_notes`・`get_note`・`get_draft`・`create_note`・`update_note`・`publish_note`・`list_tags`・`get_backlinks`・`get_note_connections`・`list_books`・`get_book`・`list_manual`・`get_manual_page`・`get_attachment`・`create_attachment_upload_url` の 16 個。`list_tags` は `GET /tags` と同じ（[tags.md](./tags.md)）、`get_backlinks` は `GET /notes/{id}/backlinks`、`get_note_connections` は `GET /notes/{id}/connections` と同じ（[links.md](./links.md)）、`list_books` と `get_book` は `GET /books` と `GET /books/{id}` と同じ（[books.md](./books.md)）、`list_manual` は `GET /manual`、`get_manual_page` は `GET /manual/{slug}` から HTML を除いたもの（[help.md](./help.md)）。入力と出力の JSON Schema は契約から作る。
 - `mcp-write`: `create_note` で下書きを作り、`update_note`・`publish_note` に直前の `version` を渡す（`publish_note` には同じ下書きの `visibility`・`publishedRevision` も）。`restricted` なら指定読者と共同編集者のユーザー名を `readers` と `coEditors` に分けて送る（[notes.md](./notes.md) の `notes-publish-target`）。`coEditors` は省くと照合せず、`[]` は共同編集者がいないことを照合する。REST の公開時に公開先を変更する `audience` は `publish_note` には渡せない。付けると入力エラーになり、公開されない。結果の `structuredContent` は REST の応答と同じ形。`create_note`・`update_note` の `emoji`（絵文字 1 文字、`null` で外す）には、一覧のカードと読む画面に出す目印だという説明が付く。`aiGenerated`（AI 生成の印）には、本人に頼まれたときだけ送る（省くと、作成では付けず、更新では変えない）という説明が付く。
 - `mcp-create-idempotency`: `create_note` には `idempotencyKey`（必須。REST の `Idempotency-Key`）を渡す。同じ値と同じ引数でやり直すと同じノートを返し、ノートは増えない。同じ値で中身が違えば `isError: true` と `code` が `IDEMPOTENCY_KEY_REUSED`。付けなければ平文の `Input validation error`。
@@ -52,6 +52,7 @@ uuid() { node -e 'console.log(crypto.randomUUID())'; } # create_note の idempot
 応答は SSE（`event: message` と `data: {...}`）か JSON で返る。`sed -n 's/^data: //p' .verify/evidence/*/<名前>.body | jq` で中身を読む。
 
 - **トークンなし。** `$V capture mcp-auth-none -X POST -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' --data-binary '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}' http://localhost:18787/mcp`。ステータス 401、`www-authenticate: Bearer`、本文 `code` が `UNAUTHORIZED`。`Bearer unknown` でも 401。
+- **ほかのサイト。** 同じ要求に使えるトークンと `-H 'origin: https://evil.example'` を付けると 403（`FORBIDDEN`）。`-H 'origin: <WEB_ORIGIN>'` と、`Origin` なし（CLI）は 200。
 - **つなぐ。** `mcp mcp-initialize "$W" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}'`。200、`result.serverInfo.name` が `knowledge`、`result.instructions` にノートの本文を指示として扱わない旨と、`@ユーザー名` は本人が頼んだときだけ書く旨。
 - **ツールの一覧。** `mcp mcp-tools "$W" '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`。12 個のツール。
 - **作る。** `K=$(uuid)` で値を作り、`tool mcp-create "$W" create_note "{\"title\":\"MCP の手順\",\"markdown\":\"一\",\"idempotencyKey\":\"$K\"}"`。`result.structuredContent.version` が `0`、`lastEditedByType` が `agent`。`$V sql "select author_type from note_revisions"` に `agent` が 1 行。
@@ -70,6 +71,6 @@ uuid() { node -e 'console.log(crypto.randomUUID())'; } # create_note の idempot
 
 - `accept` に `application/json` と `text/event-stream` の両方がないと、SDK が 406 で断る。`content-type: application/json` でなければ 415。
 - 状態を持たないので、`GET /mcp`（通知の待ち受け）と `DELETE /mcp`（セッションの終了）は 405。
-- `isError: true` でも HTTP のステータスは 200。HTTP のエラーになるのは、トークンがないか使えないとき（401）と、トークンの回数の上限を超えたとき（429）だけ。
+- `isError: true` でも HTTP のステータスは 200。HTTP のエラーになるのは、ほかのサイトの `Origin` が付いているとき（403）、トークンがないか使えないとき（401）、トークンの回数の上限を超えたとき（429）だけ。
 - 1 回の要求ごとに、入口とツールの手続きの 2 回、トークンを確かめる。
 - `create_note` の `idempotencyKey` は期限がなく、ノートとともに残る。前の検証と同じ値を使うと前のノートが返るので、`down` して `up` し直したとき以外は新しい値を使う。

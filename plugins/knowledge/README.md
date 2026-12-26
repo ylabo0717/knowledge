@@ -11,14 +11,20 @@ knowledge は特定のツールを前提にしないので、サーバーにこ�
 
 ## 入れ方
 
-knowledge の画面の「AI とつなぐ（MCP）」で API トークンを発行し、次のコマンドの URL とトークンを置き換えて実行する。
+knowledge の画面の「AI とつなぐ（MCP）」で API トークンを発行し、次のコマンドの URL を置き換えて実行する。
 
 ```bash
 claude plugin install knowledge --marketplace ylabo0717/knowledge \
-  --config url=https://knowledge.example.com/mcp --config token=<API トークン>
+  --config url=https://knowledge.example.com/mcp
 ```
 
-- トークンの値は、Claude Code の認証情報の保存先に入る。コマンドの履歴に残したくなければ `--config` を付けずに入れ、Claude Code の中で `/plugin configure knowledge@ylabo0717-knowledge` を実行して入力する
+続けて Claude Code の中で次のコマンドを実行し、トークンを入力してから、Claude Code を起動し直す。値は Claude Code の認証情報の保存先に入る。
+
+```
+/plugin configure knowledge@ylabo0717-knowledge
+```
+
+- トークンの有効期限が近づいたら、新しいトークンを発行し、同じ `/plugin configure` で入れ替えて Claude Code を起動し直してから、前のトークンを失効させる
 - 新しい版を自動で受け取るには、`/plugin` の Marketplaces で `ylabo0717-knowledge` の自動更新をオンにする
 - 先に `claude mcp add` で同じ URL を登録していると、プラグインの設定より優先され、前のトークンが使われる。`claude mcp remove --scope user knowledge` で外してから入れる
 

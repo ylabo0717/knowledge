@@ -3,13 +3,13 @@
 import { useTranslations } from 'next-intl';
 import { useSyncExternalStore } from 'react';
 import { API_PREFIX } from '../../../lib/api';
-import { mcpSetup } from '../../../lib/mcp-setup';
+import { mcpSetup, TOKEN_VARIABLE } from '../../../lib/mcp-setup';
 import { actionLink, copyValue } from '../../styles';
 import { CopyButton } from './copy-button';
 
 const subscribe = () => () => {};
 
-/** AI エージェントを MCP でつなぐ手順と、そのあとに、同じトークンで API を使う方法。発行したばかりのトークン（secret）があれば、貼ればそのまま使える形で出す */
+/** AI エージェントを MCP でつなぐ手順と、そのあとに、同じトークンで API を使う方法。発行したばかりのトークン（secret）があれば、ヘッダーに入れて出す */
 export function McpGuide({ secret }: { secret: string | null }) {
   const t = useTranslations('McpGuide');
   // オリジンはブラウザーでしか分からないので、サーバーでの描画では空にしておく
@@ -27,9 +27,11 @@ export function McpGuide({ secret }: { secret: string | null }) {
         <h3>Claude Code</h3>
         <p>{t('plugin')}</p>
         <CopyRow value={setup.plugin} label={t('copyPlugin')} />
+        <p>{t('pluginConfigure')}</p>
+        <CopyRow value={setup.pluginConfigure} label={t('copyConfigure')} />
         <p>{t('pluginReplace')}</p>
         <p>{t('pluginUpdate')}</p>
-        <p>{t('connectOnly')}</p>
+        <p>{t('connectOnly', { variable: TOKEN_VARIABLE })}</p>
         <CopyRow value={setup.claudeCode} label={t('copyCommand')} />
         <h3>{t('others')}</h3>
         <p>{t('http')}</p>

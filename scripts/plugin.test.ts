@@ -32,18 +32,26 @@ describe('プラグインの定義', () => {
   });
 
   it('画面と README の入れ方が、プラグインとマーケットプレイスの名前・設定と合う', () => {
-    const { plugin: command } = mcpSetup('https://knowledge.example.com', null, '<token>');
+    const { plugin: command, pluginConfigure } = mcpSetup(
+      'https://knowledge.example.com',
+      null,
+      '<token>',
+    );
     const repository = new URL(manifest.repository).pathname.slice(1);
     const install = `claude plugin install ${manifest.name} --marketplace ${repository} `;
     const readme = read('plugins/knowledge/README.md');
     const marketplace = JSON.parse(read('.claude-plugin/marketplace.json')).name;
     expect(command).toContain(install);
     expect(readme).toContain(install);
+    // 秘密の値は、コマンドの履歴と引数に残らないよう、あとから入力してもらう
+    const notSecret = Object.keys(manifest.userConfig).filter(
+      (key) => !manifest.userConfig[key].sensitive,
+    );
     for (const text of [command, readme]) {
-      expect(Array.from(text.matchAll(/--config "?(\w+)=/g), ([, key]) => key)).toEqual(
-        Object.keys(manifest.userConfig),
-      );
+      expect(Array.from(text.matchAll(/--config "?(\w+)=/g), ([, key]) => key)).toEqual(notSecret);
     }
+    expect(pluginConfigure).toBe(`/plugin configure ${manifest.name}@${marketplace}`);
+    expect(readme).toContain(pluginConfigure);
     for (const locale of ['ja', 'en']) {
       expect(JSON.parse(read(`apps/web/messages/${locale}.json`)).McpGuide.pluginUpdate).toContain(
         marketplace,

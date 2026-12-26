@@ -1,6 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
+import { type Ref, useEffect, useRef } from 'react';
 import { textLink } from './styles';
 
 /**
@@ -29,15 +30,38 @@ export function FailureMessage({ children }: { children: string }) {
 }
 
 /** 操作ができなかったとき、欄やボタンのそばに出す赤い段落。余白は置く所ごとに className で決める */
-export function Failure({ children, className = '' }: { children: string; className?: string }) {
+export function Failure({
+  children,
+  className = '',
+  ref,
+}: {
+  children: string;
+  className?: string;
+  ref?: Ref<HTMLParagraphElement>;
+}) {
   return (
-    <p role="alert" className={`${className} text-danger`}>
+    <p ref={ref} role="alert" className={`${className} text-danger`}>
       <FailureMessage>{children}</FailureMessage>
     </p>
   );
 }
 
-/** 一覧の行の操作ができなかったとき、ボタンのそばに出す文。表のセルは折り返さない（dataCell）ので、幅を決めて折り返す */
+/**
+ * 一覧の行の操作ができなかったとき、ボタンのそばに出す文。表のセルは折り返さない（dataCell）ので、幅を決めて折り返す。
+ * 長い一覧では、押したボタンが画面の端にあると、文は画面の外に入り、何も起きなかったように見える。出したときに見える所まで送る。
+ * ほかのページから戻ると effect はもう一度動く（Activity）が、読んでいる所から動かさないよう、送るのは 1 回だけ
+ */
 export function RowFailure({ children }: { children: string }) {
-  return <Failure className="max-w-72 whitespace-normal">{children}</Failure>;
+  const message = useRef<HTMLParagraphElement>(null);
+  const brought = useRef(false);
+  useEffect(() => {
+    if (brought.current) return;
+    brought.current = true;
+    message.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  return (
+    <Failure ref={message} className="max-w-72 whitespace-normal">
+      {children}
+    </Failure>
+  );
 }

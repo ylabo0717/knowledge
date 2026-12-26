@@ -259,6 +259,23 @@ async function setVisibility(
   return (await res.json()) as Draft;
 }
 
+/** MCP のクライアントを通さずに、/mcp へ要求を 1 つ送る */
+const postMcp = (
+  app: ReturnType<typeof setup>['app'],
+  headers: Record<string, string>,
+  method: string,
+  params?: object,
+) =>
+  app.request('/mcp', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      ...headers,
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+  });
+
 describe('MCP（/mcp）', () => {
   it('ノートを読み書きするツールを並べる', async () => {
     const s = setup();
@@ -1409,23 +1426,10 @@ describe('MCP（/mcp）', () => {
   it('トークンがないか使えなければ、つなぐ時点で 401 を返す', async () => {
     const s = setup();
     const initialize = (headers: Record<string, string>) =>
-      s.app.request('/mcp', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          accept: 'application/json, text/event-stream',
-          ...headers,
-        },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'initialize',
-          params: {
-            protocolVersion: '2025-06-18',
-            capabilities: {},
-            clientInfo: { name: 'test', version: '0.0.0' },
-          },
-        }),
+      postMcp(s.app, headers, 'initialize', {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'test', version: '0.0.0' },
       });
     for (const headers of [{}, { authorization: 'Bearer unknown' }] as Record<string, string>[]) {
       const res = await initialize(headers);
@@ -1433,6 +1437,27 @@ describe('MCP（/mcp）', () => {
       expect(res.headers.get('www-authenticate')).toBe('Bearer');
     }
     expect((await initialize({ authorization: `Bearer ${s.token('alice')}` })).status).toBe(200);
+  });
+
+  it('Origin のない CLI と画面のオリジンは通し、ほかのサイトのブラウザーからの要求は、使えるトークンが付いていても 403 で断る', async () => {
+    const s = setup();
+    const authorization = `Bearer ${s.token('alice')}`;
+    const listTools = (headers: Record<string, string>) =>
+      postMcp(s.app, { authorization, ...headers }, 'tools/list');
+    expect((await listTools({})).status).toBe(200);
+    expect((await listTools({ origin: 'https://knowledge.example.com' })).status).toBe(200);
+    for (const origin of [
+      'https://evil.example',
+      // 画面のオリジンで始まるだけの別のサイト、スキームやポートの違い、枠の中のページ
+      'https://knowledge.example.com.evil.example',
+      'http://knowledge.example.com',
+      'https://knowledge.example.com:8443',
+      'null',
+    ]) {
+      const res = await listTools({ origin });
+      expect(res.status, origin).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'FORBIDDEN' });
+    }
   });
 
   it('ログインのセッションの Cookie は読まず、401 を返す', async () => {
@@ -1445,16 +1470,7 @@ describe('MCP（/mcp）', () => {
     const cookie = `__Host-knowledge-session=${session}`;
     // REST では使えるセッション
     expect((await s.app.request('/api/v1/me', { headers: { cookie } })).status).toBe(200);
-    const res = await s.app.request('/mcp', {
-      method: 'POST',
-      headers: {
-        cookie,
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-      },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
-    });
-    expect(res.status).toBe(401);
+    expect((await postMcp(s.app, { cookie }, 'tools/list')).status).toBe(401);
   });
 
   it('get_attachment で、アップロードした PDF の読んだテキストを読める。読めないファイルは ATTACHMENT_NOT_FOUND', async () => {

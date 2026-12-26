@@ -183,8 +183,6 @@ describe('新しいノートの書く画面を PC で開いたとき', () => {
       vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
         frames.push(callback),
       );
-      // jsdom にはない
-      Element.prototype.scrollIntoView ??= () => {};
       const scrolled = vi.fn();
       vi.stubGlobal('scrollBy', scrolled);
       vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (

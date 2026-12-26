@@ -12,6 +12,7 @@ shots('connect-ai', async ({ page, main, t, sample, confirm, shoot }) => {
   await shoot('issue', form, [
     name,
     form.getByRole('radiogroup', { name: t.IssueToken.permission }),
+    form.getByRole('combobox', { name: t.IssueToken.expiration }),
     submit,
   ]);
 
@@ -27,6 +28,7 @@ shots('connect-ai', async ({ page, main, t, sample, confirm, shoot }) => {
     await guide.getByText(secret).first().waitFor();
     await shoot('setup', guide, [
       guide.getByRole('button', { name: t.McpGuide.copyPlugin }),
+      guide.getByRole('button', { name: t.McpGuide.copyConfigure }),
       guide.getByRole('button', { name: t.McpGuide.copyUrl }),
     ]);
   } finally {
