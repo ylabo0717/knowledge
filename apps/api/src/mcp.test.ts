@@ -1034,7 +1034,7 @@ describe('MCP（/mcp）', () => {
       nextCursor: null,
       paraphrases: [{ from: '先頭の0が消える', to: '先頭ゼロが落ちる', q: 'CSV 先頭ゼロが落ちる' }],
       highlights: ['CSV', '先頭の0が消える'],
-      identifiersOnly: false,
+      hasIdentifierTerms: false,
     });
     const related = await call<Found>(ai, 'search_notes', {
       q: original.paraphrases[0]?.q,

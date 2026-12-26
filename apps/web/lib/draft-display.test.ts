@@ -50,8 +50,12 @@ describe('draftSearchOf', () => {
     ...over,
   });
 
-  it('言葉だけか、自分で絞った検索なら、下書きも探す。おすすめはすべての語で探す', () => {
+  it('言葉だけか、自分で絞った検索なら、下書きも探す。おすすめはすべての語で、ほかはノートと同じ一致のしかたで探す', () => {
     expect(draftSearchOf(query({ match: 'hybrid' }), 'alice')).toEqual({ q: '予算', match: 'all' });
+    expect(draftSearchOf(query({ match: 'partial' }), 'alice')).toEqual({
+      q: '予算',
+      match: 'partial',
+    });
     expect(draftSearchOf(query({ match: 'literal', author: 'alice' }), 'alice')).toEqual({
       q: '予算',
       match: 'literal',
