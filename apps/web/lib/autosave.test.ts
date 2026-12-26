@@ -1886,7 +1886,7 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
     const state = shownPrivate();
     expect(state.target).toEqual(opened);
     expect(targetLabel(state.target, publishWords, jaNoteWords)).toBe(
-      '非公開（自分と管理者だけ）・バージョン 2 を公開中',
+      '非公開（自分と管理者だけ）・バージョン 2 を確定済み',
     );
 
     const { saves } = run(state, { type: 'edited', draft: appended }, publish, saved(4));
@@ -1990,7 +1990,7 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
     });
     expect(state.targetChanged).toEqual(current);
     expect(targetLabel(current, publishWords, jaNoteWords)).toBe(
-      '非公開（自分と管理者だけ）・バージョン 3 を公開中',
+      '非公開（自分と管理者だけ）・バージョン 3 を確定済み',
     );
     expect(run(state, { type: 'acceptTarget' }, publish).saves).toEqual([
       { kind: 'publish', id: 'n1', version: 4, target: current },

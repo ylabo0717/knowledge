@@ -77,6 +77,8 @@ export function VisibilityControl({
   const fieldset = useRef<HTMLFieldSetElement>(null);
   const legendId = useId();
   const pendingId = useId();
+  // まだ公開していなければ、変わるのは次に公開するときの公開先だけ。もう読める・読めるようになるとは書かない
+  const unpublished = publishedRevision === null;
 
   const applied: Applied = { visibility, readers: [], coEditors: [], ...people };
   // 公開範囲が変わったら（反映できた、ほかの画面で変わった）、前の公開範囲を見て選んだものは捨てる
@@ -231,7 +233,10 @@ export function VisibilityControl({
           </RadioGroup>
         </fieldset>
         <span role="status">
-          {pending ? t('pending') : status.kind === 'saved' && t(`saved.${visibility}`)}
+          {pending
+            ? t('pending')
+            : status.kind === 'saved' &&
+              t(`${unpublished ? 'savedUnpublished' : 'saved'}.${visibility}`)}
         </span>
         {(status.kind === 'failed' || status.kind === 'unknown') && (
           <Failure className="m-0">{status.message}</Failure>
@@ -256,7 +261,9 @@ export function VisibilityControl({
             {pending && (
               <div className={`grid gap-2 ${noticeBox}`}>
                 <div id={pendingId} className="grid gap-1">
-                  <p className="m-0">{t(`apply.${next.visibility}`)}</p>
+                  <p className="m-0">
+                    {t(`${unpublished ? 'applyUnpublished' : 'apply'}.${next.visibility}`)}
+                  </p>
                   <LostPeople {...lostPeople(applied, next)} />
                 </div>
                 <div className={actions}>

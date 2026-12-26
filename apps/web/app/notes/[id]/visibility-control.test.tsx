@@ -21,7 +21,7 @@ import { VisibilityControl } from './visibility-control';
 
 type Initial = Parameters<typeof VisibilityControl>[0]['initial'];
 let root: Root;
-const show = (initial: Initial) =>
+const show = (initial: Initial, publishedRevision: number | null = 1) =>
   act(async () =>
     root.render(
       <WithMessages>
@@ -29,7 +29,7 @@ const show = (initial: Initial) =>
           key={JSON.stringify(initial)}
           id="n-1"
           initial={initial}
-          publishedRevision={1}
+          publishedRevision={publishedRevision}
         />
       </WithMessages>,
     ),
@@ -155,6 +155,23 @@ it('反映する前に、読めなくなる人と、共同編集者から外れ�
   expect(document.getElementById(described)?.textContent).toContain('花子');
   await choosePublic();
   expect(document.body.textContent).not.toContain('外れる人');
+});
+
+it('まだ公開していなければ、公開先を設定しただけで未公開のままだと知らせ、もう読めるとは書かない', async () => {
+  const people = { readers: [], coEditors: [] };
+  for (const [visibility, name] of [
+    ['public', '公開'],
+    ['restricted', '指定した人だけ'],
+  ] as const) {
+    await show({ visibility: 'private', people }, null);
+    api.changeVisibility.mockResolvedValue({ visibility, ...people });
+    await choose(name);
+    expect(document.body.textContent).toContain('未公開のまま');
+    expect(document.body.textContent).not.toMatch(/読め(ます|る)ようになります/);
+    await click(button('変更を反映'));
+    expect(statusText()).toContain('未公開');
+    expect(statusText()).not.toMatch(/読め(ます|る)/);
+  }
 });
 
 it('応答だけが届かず、変わっていたら、いまの公開範囲を出す（公開なのに非公開と見せない）', async () => {

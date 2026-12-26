@@ -23,7 +23,7 @@ describe('版のきっかけの見せ方', () => {
       idle: '自動作成',
       leave: '自動作成',
       max_duration: '自動作成',
-      publish: '公開',
+      publish: '公開・確定',
       agent: 'AI による編集',
       restore: '復元',
       interrupted: '編集途中の下書き',
