@@ -5,8 +5,9 @@ import { apiErrorText } from './api-error-message';
 import { isExpired, issueErrorText, permissionLabel } from './token-display';
 
 describe('API トークンの表示', () => {
-  it('書き込み可（notes:write）があれば「書き込み可」、読み取りだけなら「読み取りのみ」', () => {
+  it('書き込み可（notes:write）があれば「書き込み可」、下書きまで（notes:draft）なら「下書きまで」、読み取りだけなら「読み取りのみ」', () => {
     expect(permissionLabel(['notes:read'], wordsIn('TokenPermission'))).toBe('読み取りのみ');
+    expect(permissionLabel(['notes:draft'], wordsIn('TokenPermission'))).toBe('下書きまで');
     expect(permissionLabel(['notes:write'], wordsIn('TokenPermission'))).toBe('書き込み可');
     expect(permissionLabel(['notes:read', 'notes:write'], wordsIn('TokenPermission'))).toBe(
       '書き込み可',
@@ -20,6 +21,9 @@ describe('API トークンの表示', () => {
     );
     expect(permissionLabel(['usage:read', 'notes:write'], wordsIn('TokenPermission'))).toBe(
       '書き込み可・統計',
+    );
+    expect(permissionLabel(['usage:read', 'notes:draft'], wordsIn('TokenPermission'))).toBe(
+      '下書きまで・統計',
     );
   });
 

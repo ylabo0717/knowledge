@@ -54,7 +54,7 @@ export async function issueUploadSecret(
 
 /**
  * アップロード用の秘密の値を確かめ、発行に使ったトークンの Viewer を返す。
- * 値の期限が切れたか、トークンがいまは書き込みに使えなければ（失効・期限切れ・持ち主が無効）null
+ * 値の期限が切れたか、トークンがいまは下書きを書けなければ（失効・期限切れ・持ち主が無効）null
  */
 export async function authenticateUploadSecret(
   deps: { tokens: Pick<ApiTokenRepository, 'findByUploadSecret'>; clock: Clock },
@@ -64,7 +64,7 @@ export async function authenticateUploadSecret(
   const token = await deps.tokens.findByUploadSecret(secret, now);
   if (token === null || !isUsable(token, now)) return null;
   const scopes = effectiveScopes(token);
-  if (!hasScope(scopes, 'notes:write')) return null;
+  if (!hasScope(scopes, 'notes:draft')) return null;
   return { kind: 'token', userId: token.user.id, tokenId: token.id, scopes };
 }
 

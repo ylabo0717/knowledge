@@ -293,9 +293,11 @@ describe('authenticateUploadSecret', () => {
       'upload-secret',
     );
 
-  it('発行に使ったトークンがいまも書き込みに使えるときだけ、その持ち主として通す', async () => {
+  it('発行に使ったトークンがいまも下書きを書けるときだけ、その持ち主として通す', async () => {
     const writer = token({ scopes: ['notes:write'] });
+    const drafter = token({ scopes: ['notes:draft'] });
     expect(await authenticate(writer)).toMatchObject({ kind: 'token', userId: writer.user.id });
+    expect(await authenticate(drafter)).toMatchObject({ kind: 'token', userId: drafter.user.id });
     expect(await authenticate(null)).toBeNull();
     expect(await authenticate({ ...writer, scopes: ['notes:read'] })).toBeNull();
     expect(await authenticate({ ...writer, revokedAt: now })).toBeNull();

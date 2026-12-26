@@ -1968,7 +1968,7 @@
     "title": "2. Set up your AI agent",
     "before": "Create a token, replace {placeholder} below with its value, and add the settings to your AI agent.",
     "after": "Your new token is already filled in. Copy the settings as they are and add them to your AI agent.",
-    "plugin": "A plugin is available with skills for searching notes and turning your work into a draft. Run this command in a terminal to install it and set up the connection. Creating drafts requires a token with the “Read and write” permission.",
+    "plugin": "A plugin is available with skills for searching notes and turning your work into a draft. Run this command in a terminal to install it and set up the connection. Creating drafts requires a token with the “Drafts only” or “Read and write” permission.",
     "copyPlugin": "Copy the plugin command",
     "pluginUpdate": "To get plugin updates automatically, open /plugin in Claude Code and turn on auto-update for ylabo0717-knowledge under Marketplaces.",
     "pluginReplace": "If you already added only the connection, run claude mcp remove --scope user knowledge first. Otherwise, the token in that connection is used instead.",
@@ -2071,11 +2071,14 @@
   "TokenPermission": {
     "full": {
       "read": "Read only (search and view notes)",
-      "write": "Read and write (can also create, update, and publish notes)",
+      "draft": "Drafts only (can also create and update drafts, but not publish)",
+      "write": "Read and write (can also publish, change visibility, and delete)",
       "usage": "Usage statistics only",
       "usage-read": "Usage statistics and reading notes"
     },
     "short": {
+      "draft-usage": "Drafts only, statistics",
+      "draft": "Drafts only",
       "write-usage": "Read and write, statistics",
       "write": "Read and write",
       "read-usage": "Read only, statistics",
