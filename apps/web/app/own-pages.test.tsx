@@ -54,7 +54,9 @@ const api = {
           title: '準備',
           provisionalTitle: null,
           updatedAt: '2026-11-26T01:00:00Z',
-          tasks: ['会場を取る'],
+          tasks: ['会場を取る', '会場を取る'],
+          version: 3,
+          taskLines: [2, 17],
         },
       ],
       nextCursor: null,
@@ -130,6 +132,7 @@ it('題のないノートを薄く出すのは、仮見出しのときだけに�
 
 it('未完了タスクの一覧は、ノートを ul の直下の li に並べる', async () => {
   const html = await htmlOf(<OpenTasksPage searchParams={Promise.resolve({})} />);
-  expect(html).toContain('会場を取る');
+  expect(html).toMatch(/href="\/me\/notes\/n-1#task-3-2"[^>]*>会場を取る.*?2 行目<\/span><\/a>/);
+  expect(html).toMatch(/href="\/me\/notes\/n-1#task-3-17"[^>]*>会場を取る.*?17 行目<\/span><\/a>/);
   expect(html).not.toMatch(/<ul[^>]*>\s*<ul/);
 });

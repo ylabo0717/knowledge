@@ -1194,8 +1194,15 @@ describe('listOpenTasks', () => {
       );
       const { items } = await listOpenTasks(deps, viewer, { exceptTag: 'ひな形', limit: 5 });
       expect(items.map((i) => [i.draft.id, i.provisionalTitle, i.tasks])).toEqual([
-        ['n-1', null, ['予算', '会場']],
-        ['n-3', '買い物', ['牛乳']],
+        [
+          'n-1',
+          null,
+          [
+            { text: '予算', line: 1 },
+            { text: '会場', line: 3 },
+          ],
+        ],
+        ['n-3', '買い物', [{ text: '牛乳', line: 2 }]],
       ]);
       expect(draftQueries).toEqual([
         { userId: viewer.userId, state: 'all', terms: ['[ ]'], limit: 5 },

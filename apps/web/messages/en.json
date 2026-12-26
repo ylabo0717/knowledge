@@ -1838,6 +1838,7 @@
     "unpinFailed": "Couldn't unpin the note. Check your connection and try again."
   },
   "Tasks": {
+    "line": "Line {line}",
     "ownNotes": "Go to my notes",
     "title": "Unfinished tasks",
     "more": "Show more tasks",

@@ -178,6 +178,52 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+describe('未完了タスクのリンクから開く', () => {
+  beforeEach(() => {
+    server.markdown = '- [ ] 同じ文\n本文\n- [ ] 同じ文';
+  });
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('前に離れた位置よりも選んだ行を優先し、同じ文のどちらも書き換えない', async () => {
+    window.history.replaceState(null, '', '#task-1-1');
+    await page(server);
+    expect(view().state.selection.main.head).toBe(view().state.doc.line(1).to);
+    await page(server, false);
+    window.history.replaceState(null, '', '#task-1-3');
+    await reopen(server);
+    expect(view().state.selection.main.head).toBe(view().state.doc.line(3).to);
+    expect(doc()).toBe(server.markdown);
+    expect(api.update).not.toHaveBeenCalled();
+  });
+
+  it('改行が CRLF でも同じ行を開く', async () => {
+    server.markdown = server.markdown.replaceAll('\n', '\r\n');
+    window.history.replaceState(null, '', '#task-1-3');
+    await page(server);
+    expect(view().state.selection.main.head).toBe(view().state.doc.line(3).to);
+  });
+
+  it('未保存の入力が残る原稿に一覧の行を当てはめない', async () => {
+    await page(server);
+    api.update.mockRejectedValue(new TypeError('Failed to fetch'));
+    await write('追記');
+    await page(server, false);
+    window.history.replaceState(null, '', '#task-1-3');
+    await reopen(server);
+    expect(doc()).toBe(`${server.markdown}追記`);
+    expect(view().state.selection.main.head).toBe(0);
+  });
+
+  it.each(['#task-0-3', '#task-1-4', '#task-1-0'])(
+    '古い版や本文にない行には移らない（%s）',
+    async (hash) => {
+      window.history.replaceState(null, '', hash);
+      await page(server);
+      expect(view().state.selection.main.head).toBe(0);
+    },
+  );
+});
+
 describe('保存できていないまま、ほかのページへ移った', () => {
   it('同じノートを開き直したら、サーバーの下書きではなく書いた内容を出し、保存できていないと知らせる', async () => {
     const opened = server;

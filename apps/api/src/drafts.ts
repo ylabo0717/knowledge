@@ -156,7 +156,9 @@ export function openTasksRouter(deps: AppDeps) {
           title: draft.title,
           updatedAt: draft.updatedAt.toISOString(),
           provisionalTitle,
-          tasks,
+          version: draft.version,
+          tasks: tasks?.map(({ text }) => text) ?? null,
+          taskLines: tasks?.map(({ line }) => line) ?? null,
         })),
         nextCursor: page.next && encodeCursor(page.next),
       };

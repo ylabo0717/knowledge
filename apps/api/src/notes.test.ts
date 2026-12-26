@@ -3533,6 +3533,8 @@ describe('GET /me/tasks', () => {
           updatedAt: today.toISOString(),
           provisionalTitle: '買い物',
           tasks: ['牛乳', '卵'],
+          version: 0,
+          taskLines: [2, 3],
         },
         expect.objectContaining({ id: published, title: '定例', tasks: ['予算'] }),
       ],

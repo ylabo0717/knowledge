@@ -1,7 +1,8 @@
 'use client';
 
 import { EditorView } from 'codemirror';
-import { type RefObject, useEffect } from 'react';
+import { type RefObject, useEffect, useEffectEvent } from 'react';
+import type { AutosaveState } from '../../lib/autosave';
 import { readEditPosition, saveEditPosition } from '../../lib/edit-position';
 
 /** localStorage。使えない設定のブラウザーでは読むだけで例外になるので、そのときは null（位置を残さない） */
@@ -21,13 +22,33 @@ export function localStore(): Storage | null {
  */
 export function useEditPosition(
   userId: string,
-  noteId: string | null,
+  { note, saved }: Pick<AutosaveState, 'note' | 'saved'>,
   area: RefObject<HTMLElement | null>,
 ) {
+  const noteId = note.id;
+  // 一覧を開いたときの版と行番号。同じ文がいくつあってもその行に移る。
+  // 保存のたびに移らないよう、開いたときだけ照合する。保存前の入力で行がずれていても移らない。
+  const taskPosition = useEffectEvent((view: EditorView) => {
+    const match = /^#task-(\d+)-([1-9]\d*)$/.exec(window.location.hash);
+    if (!match || note.id === null || Number(match[1]) !== note.version) return null;
+    const line = Number(match[2]);
+    const { doc } = view.state;
+    if (line > doc.lines || doc.toString() !== saved.markdown) return null;
+    return doc.line(line).to;
+  });
   useEffect(() => {
     const view = area.current && EditorView.findFromDOM(area.current);
+    if (noteId === null || !view) return;
+    const task = taskPosition(view);
+    if (task !== null) {
+      view.dispatch({
+        selection: { anchor: task },
+        effects: EditorView.scrollIntoView(task, { y: 'center' }),
+      });
+      view.focus();
+    }
     const storage = localStore();
-    if (noteId === null || !view || !storage) return;
+    if (!storage) return;
     // カーソルの行の上端が画面のどこにあるか。エディターの文書の上端（documentTop）は見えている間しか測れないので、
     // 見えている間に覚えておき、行の高さはエディターの見積もり（隠れても残る）から足す。
     // 見えているかはエディターそのもので確かめる（area は display: contents で箱を持たず、いつも見えない扱いになる）
@@ -40,7 +61,8 @@ export function useEditPosition(
     // 開いたとき。離れたときと同じ本文なら、カーソルを戻し、カーソルの行を画面の同じ高さに見せて続きから書けるようにする。
     // 違えば先頭のまま。開いた直後は見ていない行の高さが見積もりなので、まずエディターに送らせて行を測らせ、
     // 測ったあと（エディターの次の描画のあと）に行の上端で合わせ直す
-    let restoring = readEditPosition(storage, userId, noteId, view.state.doc.toString());
+    let restoring =
+      task === null ? readEditPosition(storage, userId, noteId, view.state.doc.toString()) : null;
     let frame = 0;
     if (restoring !== null) {
       const { anchor, head, top } = restoring;

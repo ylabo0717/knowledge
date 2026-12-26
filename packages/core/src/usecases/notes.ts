@@ -19,6 +19,7 @@ import {
   type NoteOwner,
   type NoteStatus,
   type NoteSummary,
+  type OpenTask,
   openingOf,
   openTasksOf,
   provisionalTitleOf,
@@ -1645,11 +1646,11 @@ export async function setAcceptsComments(
   return changed ? { acceptsComments } : null;
 }
 
-/** 済んでいないタスクのある自分のノート。tasks は文を本文の順に並べたもので、出せなければ null（あることだけを伝える） */
+/** 済んでいないタスクのある自分のノート。tasks は文と行番号を本文の順に並べたもので、出せなければ null（あることだけを伝える） */
 export interface OpenTasksItem {
   draft: NoteDraft;
   provisionalTitle: string | null;
-  tasks: string[] | null;
+  tasks: OpenTask[] | null;
 }
 
 /**

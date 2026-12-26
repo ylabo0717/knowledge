@@ -431,7 +431,7 @@ function Editor({
   const editor = useRef<MarkdownEditorHandle>(null);
   const screen = useRef<HTMLDivElement>(null);
   const editorArea = useRef<HTMLDivElement>(null);
-  useEditPosition(userId, state.note?.id ?? null, editorArea);
+  useEditPosition(userId, state, editorArea);
   useTurns(session, state);
   const find = useFindReplace(editorArea);
   const uploading = attachments.uploading;

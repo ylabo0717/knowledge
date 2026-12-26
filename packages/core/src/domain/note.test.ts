@@ -260,12 +260,21 @@ describe('openingOf', () => {
 });
 
 describe('openTasksOf', () => {
+  it('コードを除き、同じ文のタスクも元の行番号で区別する', () => {
+    expect(openTasksOf('- [ ] 会場\r\n~~~\n- [ ] 会場\n~~~\r> - [ ] 会場')).toEqual([
+      { text: '会場', line: 1 },
+      { text: '会場', line: 5 },
+    ]);
+  });
+
+  const taskTexts = (body: string) => openTasksOf(body).map(({ text }) => text);
+
   it('記号がとても多い文も返す', () => {
-    expect(openTasksOf(`- [ ] ${'~~a~~ '.repeat(150_000)}`)).toEqual([`${'a '.repeat(100)}…`]);
+    expect(taskTexts(`- [ ] ${'~~a~~ '.repeat(150_000)}`)).toEqual([`${'a '.repeat(100)}…`]);
   });
 
   it('``` や ~~~ で始まる文は、コードのブロックにしないで返す', () => {
-    expect(openTasksOf('- [ ] ```経費を精算する\n- [ ] ~~~ 締め ~~~')).toEqual([
+    expect(taskTexts('- [ ] ```経費を精算する\n- [ ] ~~~ 締め ~~~')).toEqual([
       '```経費を精算する',
       '~~~ 締め ~~~',
     ]);
@@ -274,82 +283,82 @@ describe('openTasksOf', () => {
   it('済んでいないタスクの文を、リストの記号によらず上から順に返す', () => {
     const body =
       '# 定例\n- [ ] 予算を   決める\n- [x] 日程\n* [ ] 会場\n1. [ ] 案内を送る\n> - [ ] 返事';
-    expect(openTasksOf(body)).toEqual(['予算を 決める', '会場', '案内を送る', '返事']);
+    expect(taskTexts(body)).toEqual(['予算を 決める', '会場', '案内を送る', '返事']);
   });
 
   it('入れ子のタスクは、字下げの幅によらず返す', () => {
     const body = '- 準備\n  - [ ] 机\n    - [ ] 椅子\n\n    - [ ] 電源\n1. 当日\n\t- [ ] 受付';
-    expect(openTasksOf(body)).toEqual(['机', '椅子', '電源', '受付']);
+    expect(taskTexts(body)).toEqual(['机', '椅子', '電源', '受付']);
   });
 
   it('コードブロックの中、リストでない行、文のない項目は返さない', () => {
     const body =
       '```\n- [ ] 書き方の例\n```\n[ ] 記号だけ\n- [ ]\n- [ ]\n\n段落\n\n    - [ ] 字下げのコード\n\n- [ ] 本物';
-    expect(openTasksOf(body)).toEqual(['本物']);
+    expect(taskTexts(body)).toEqual(['本物']);
   });
 
   it('引用の中の深い入れ子も返す', () => {
-    expect(openTasksOf('> - a\n>   - b\n>     - [ ] c\n>\n>       - [ ] d')).toEqual(['c', 'd']);
+    expect(taskTexts('> - a\n>   - b\n>     - [ ] c\n>\n>       - [ ] d')).toEqual(['c', 'd']);
   });
 
   it('リストの項目の中や、リストが終わったあとのコードブロックの中は返さない', () => {
-    expect(openTasksOf('- a\n\n    ```\n    - [ ] コード\n    ```\n\n  - [ ] 本物')).toEqual([
+    expect(taskTexts('- a\n\n    ```\n    - [ ] コード\n    ```\n\n  - [ ] 本物')).toEqual([
       '本物',
     ]);
-    expect(openTasksOf('- a\n\n        - [ ] コード')).toEqual([]);
-    expect(openTasksOf('- * * *\n      - [ ] コード')).toEqual([]);
-    expect(openTasksOf('-     - [ ] コード')).toEqual([]);
-    expect(openTasksOf('- [ ] a\n## 例\n    - [ ] コード')).toEqual(['a']);
-    expect(openTasksOf('- [ ] a\n```\nx\n```\n    - [ ] コード')).toEqual(['a']);
+    expect(taskTexts('- a\n\n        - [ ] コード')).toEqual([]);
+    expect(taskTexts('- * * *\n      - [ ] コード')).toEqual([]);
+    expect(taskTexts('-     - [ ] コード')).toEqual([]);
+    expect(taskTexts('- [ ] a\n## 例\n    - [ ] コード')).toEqual(['a']);
+    expect(taskTexts('- [ ] a\n```\nx\n```\n    - [ ] コード')).toEqual(['a']);
   });
 
   it('空の項目の下に字下げしたタスクも返す。項目の記号と同じ行にない [ ] は返さない', () => {
-    expect(openTasksOf('- [ ] x\n-\n    - [ ] t')).toEqual(['x', 't']);
-    expect(openTasksOf('1.\n    - [ ] t')).toEqual(['t']);
-    expect(openTasksOf('-\n  [ ] 次の行')).toEqual([]);
-    expect(openTasksOf('-\n\n    - [ ] コード')).toEqual([]);
+    expect(taskTexts('- [ ] x\n-\n    - [ ] t')).toEqual(['x', 't']);
+    expect(taskTexts('1.\n    - [ ] t')).toEqual(['t']);
+    expect(taskTexts('-\n  [ ] 次の行')).toEqual([]);
+    expect(taskTexts('-\n\n    - [ ] コード')).toEqual([]);
   });
 
   it('段落の続きの文になる番号の行（1 以外から始まるもの）は返さない', () => {
-    expect(openTasksOf('手順の続き\n3. [ ] 申請する')).toEqual([]);
-    expect(openTasksOf('手順の続き\n1. [ ] 申請する\n2. [ ] 待つ')).toEqual(['申請する', '待つ']);
-    expect(openTasksOf('手順の続き\n\n3. [ ] 申請する')).toEqual(['申請する']);
+    expect(taskTexts('手順の続き\n3. [ ] 申請する')).toEqual([]);
+    expect(taskTexts('手順の続き\n1. [ ] 申請する\n2. [ ] 待つ')).toEqual(['申請する', '待つ']);
+    expect(taskTexts('手順の続き\n\n3. [ ] 申請する')).toEqual(['申請する']);
   });
 
   it('HTML のコメントと HTML のブロックの中は返さない', () => {
-    expect(openTasksOf('<!--\n- [ ] 隠れている\n\n- [ ] 空行のあとも\n-->\n- [ ] 本物')).toEqual([
+    expect(taskTexts('<!--\n- [ ] 隠れている\n\n- [ ] 空行のあとも\n-->\n- [ ] 本物')).toEqual([
       '本物',
     ]);
-    expect(openTasksOf('<!-- - [ ] 1 行目\n- [ ] 2 行目 --> - [ ] 閉じた行\n- [ ] 本物')).toEqual([
+    expect(taskTexts('<!-- - [ ] 1 行目\n- [ ] 2 行目 --> - [ ] 閉じた行\n- [ ] 本物')).toEqual([
       '本物',
     ]);
-    expect(openTasksOf('<!-- 閉じた -->\n- [ ] 本物')).toEqual(['本物']);
-    expect(openTasksOf('<!-- 閉じていない\n\n- [ ] 隠れている')).toEqual([]);
-    expect(openTasksOf('段落\n<!--\n- [ ] 隠れている\n-->')).toEqual([]);
+    expect(taskTexts('<!-- 閉じた -->\n- [ ] 本物')).toEqual(['本物']);
+    expect(taskTexts('<!-- 閉じていない\n\n- [ ] 隠れている')).toEqual([]);
+    expect(taskTexts('段落\n<!--\n- [ ] 隠れている\n-->')).toEqual([]);
     // 箱のタグは、空行までが HTML
-    expect(openTasksOf('<div>\n- [ ] 隠れている\n\n- [ ] 本物\n</div>')).toEqual(['本物']);
-    expect(openTasksOf('<span class="x">\n- [ ] 隠れている\n\n- [ ] 本物')).toEqual(['本物']);
-    expect(openTasksOf('<pre>\n\n- [ ] 隠れている\n</pre>\n- [ ] 本物')).toEqual(['本物']);
+    expect(taskTexts('<div>\n- [ ] 隠れている\n\n- [ ] 本物\n</div>')).toEqual(['本物']);
+    expect(taskTexts('<span class="x">\n- [ ] 隠れている\n\n- [ ] 本物')).toEqual(['本物']);
+    expect(taskTexts('<pre>\n\n- [ ] 隠れている\n</pre>\n- [ ] 本物')).toEqual(['本物']);
   });
 
   it('引用やリストの中の HTML のコメントは、その引用やリストが終わると終わる', () => {
-    expect(openTasksOf('- a\n  <!--\n  - [ ] 隠れている\n  -->\n  - [ ] 子')).toEqual(['子']);
-    expect(openTasksOf('> <!--\n> - [ ] 隠れている\n\n- [ ] 本物')).toEqual(['本物']);
+    expect(taskTexts('- a\n  <!--\n  - [ ] 隠れている\n  -->\n  - [ ] 子')).toEqual(['子']);
+    expect(taskTexts('> <!--\n> - [ ] 隠れている\n\n- [ ] 本物')).toEqual(['本物']);
   });
 
   it('HTML に見えても画面に出る行のあとは返す（文の途中の <!--、段落の中のタグだけの行、コードの中）', () => {
-    expect(openTasksOf('文の途中 <!--\n- [ ] 本物')).toEqual(['本物']);
-    expect(openTasksOf('段落\n<b>\n- [ ] 本物')).toEqual(['本物']);
-    expect(openTasksOf('a < b\n- [ ] 本物')).toEqual(['本物']);
-    expect(openTasksOf('```html\n<!--\n```\n- [ ] 本物')).toEqual(['本物']);
-    expect(openTasksOf('    <!--\n- [ ] 本物')).toEqual(['本物']);
+    expect(taskTexts('文の途中 <!--\n- [ ] 本物')).toEqual(['本物']);
+    expect(taskTexts('段落\n<b>\n- [ ] 本物')).toEqual(['本物']);
+    expect(taskTexts('a < b\n- [ ] 本物')).toEqual(['本物']);
+    expect(taskTexts('```html\n<!--\n```\n- [ ] 本物')).toEqual(['本物']);
+    expect(taskTexts('    <!--\n- [ ] 本物')).toEqual(['本物']);
   });
 
   it('長い文は切って「…」を付ける。本文の後ろのほうにあるものも返す', () => {
-    expect(openTasksOf(`- [ ] ${'𠮷'.repeat(TASK_TEXT_MAX_LENGTH + 1)}`)).toEqual([
+    expect(taskTexts(`- [ ] ${'𠮷'.repeat(TASK_TEXT_MAX_LENGTH + 1)}`)).toEqual([
       `${'𠮷'.repeat(TASK_TEXT_MAX_LENGTH)}…`,
     ]);
-    expect(openTasksOf(`${'文\n'.repeat(PROVISIONAL_TITLE_SCAN_LENGTH)}\n- [ ] 最後に`)).toEqual([
+    expect(taskTexts(`${'文\n'.repeat(PROVISIONAL_TITLE_SCAN_LENGTH)}\n- [ ] 最後に`)).toEqual([
       '最後に',
     ]);
   });

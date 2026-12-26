@@ -455,11 +455,15 @@ export const ownNote = noteDraft
   });
 
 /** 済んでいないタスク（リストの項目の `[ ]`）のある自分のノート（GET /me/tasks） */
-export const openTasksNote = noteDraft.pick({ id: true, title: true, updatedAt: true }).extend({
-  provisionalTitle: draftItem.shape.provisionalTitle,
-  /** 済んでいないタスクの文を、下書きの本文の順に並べたもの。本文に秘密情報のおそれがあるか調べきれなければ null（タスクはある） */
-  tasks: z.array(z.string()).nullable(),
-});
+export const openTasksNote = noteDraft
+  .pick({ id: true, title: true, updatedAt: true, version: true })
+  .extend({
+    provisionalTitle: draftItem.shape.provisionalTitle,
+    /** 済んでいないタスクの文を、下書きの本文の順に並べたもの。本文に秘密情報のおそれがあるか調べきれなければ null（タスクはある） */
+    tasks: z.array(z.string()).nullable(),
+    /** tasks と同じ順の本文の行番号（1 から）。tasks が null ならこちらも null */
+    taskLines: z.array(z.number().int().positive()).nullable(),
+  });
 
 /**
  * 版を区切ったきっかけ。idle は編集が止まった、leave は画面を離れた（いまは使わない。画面を離れても区切らず、idle で区切る）、max_duration はセッションが長すぎた、publish は「公開する」、
