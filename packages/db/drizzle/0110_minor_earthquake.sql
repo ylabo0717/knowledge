@@ -1,0 +1,1 @@
+CREATE INDEX "note_changes_note" ON "note_changes" USING btree ("note_id","seq");

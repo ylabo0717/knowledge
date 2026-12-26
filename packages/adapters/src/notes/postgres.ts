@@ -66,6 +66,7 @@ import {
   desc,
   eq,
   exists,
+  getTableColumns,
   gt,
   gte,
   inArray,
@@ -75,6 +76,7 @@ import {
   max,
   ne,
   not,
+  notExists,
   notInArray,
   or,
   type SQL,
@@ -763,8 +765,17 @@ export class PostgresNoteRepository implements NoteRepository {
   }
 
   async listChanges(afterSeq: number | null, limit: number): Promise<NoteChange[]> {
+    const later = alias(noteChanges, 'later');
     const rows = await this.db
-      .select()
+      .select({
+        ...getTableColumns(noteChanges),
+        last: notExists(
+          this.db
+            .select({ seq: later.seq })
+            .from(later)
+            .where(and(eq(later.noteId, noteChanges.noteId), gt(later.seq, noteChanges.seq))),
+        ).mapWith(Boolean),
+      })
       .from(noteChanges)
       .where(afterSeq === null ? undefined : gt(noteChanges.seq, afterSeq))
       .orderBy(asc(noteChanges.seq))

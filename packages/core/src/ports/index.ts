@@ -837,6 +837,8 @@ export interface NoteChange {
   noteId: string;
   kind: 'publish' | 'visibility' | 'delete' | 'status';
   at: Date;
+  /** このノートの、いまのところ最後の変更か */
+  last: boolean;
 }
 
 /** トークンが版を書いたノート（NoteRepository.listTokenWrites）。「トークンの版」は、そのトークンが since 以降に書いた版 */
