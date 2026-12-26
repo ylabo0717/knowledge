@@ -395,7 +395,7 @@ async function main() {
       }
       countMailFailures(failed);
       for (const { recipientId, error } of failed) {
-        logger.warn('{recipientId} への週次のお知らせを送れなかった。次の回に送り直す', {
+        logger.warn('{recipientId} への週次のお知らせのメールを送れなかった。次の回に送り直す', {
           recipientId,
           error,
         });
