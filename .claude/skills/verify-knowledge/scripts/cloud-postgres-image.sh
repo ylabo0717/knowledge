@@ -2,16 +2,16 @@
 # claude.ai のクラウド環境専用。docker/postgres/Dockerfile と同じ中身（pgvector:pg17 + pg_bigm）のイメージを、
 # ネットワークの制限の中で作り、verify.sh up が使う名前 <プロジェクト名>-postgres（既定は knowledge-verify-postgres）で登録する。
 #
-# クラウド環境では Debian・PGDG の apt ミラーと GitHub のアーカイブ（codeload）に出られないため、
-# pg_bigm のソースは raw.githubusercontent.com から 1 ファイルずつ取り、出られる archive.ubuntu.com の
-# Ubuntu 25.04 で PostgreSQL 17 向けにビルドしてから、pgvector/pgvector:pg17 に写す。
+# クラウド環境では Debian・PGDG の apt ミラーに出られないため、出られる archive.ubuntu.com の
+# Ubuntu 25.04 で pg_bigm を PostgreSQL 17 向けにビルドしてから、pgvector/pgvector:pg17 に写す。
 # 手元の Mac や Linux では使わない（verify.sh up が docker/postgres/Dockerfile からビルドする）。
 #
 #   sudo dockerd &   # デーモンが動いていなければ先に起動する
 #   .claude/skills/verify-knowledge/scripts/cloud-postgres-image.sh
 set -euo pipefail
 
-PG_BIGM_VERSION=$(sed -n 's/^ARG PG_BIGM_VERSION=//p' "$(dirname "$0")/../../../../docker/postgres/Dockerfile")
+POSTGRES=$(realpath "$(dirname "$0")/../../../../docker/postgres")
+PG_BIGM_VERSION=$(sed -n 's/^ARG PG_BIGM_VERSION=//p' "$POSTGRES/Dockerfile")
 CA=/root/.ccr/ca-bundle.crt
 PROXY="${HTTPS_PROXY:-${https_proxy:-}}"
 [ -r "$CA" ] && [ -n "$PROXY" ] || { echo "クラウド環境のプロキシ（$CA と HTTPS_PROXY）が見つかりません" >&2; exit 1; }
@@ -21,9 +21,7 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/src"
 cp "$CA" "$WORK/ca.crt"
 base="https://raw.githubusercontent.com/pgbigm/pg_bigm/v$PG_BIGM_VERSION"
-for f in Makefile bigm.h bigm_op.c bigm_gin.c pg_bigm.control pg_bigm--1.2.sql pg_bigm--1.1--1.2.sql pg_bigm--1.0--1.1.sql; do
-  curl -fsS -o "$WORK/src/$f" "$base/$f"
-done
+(cd "$WORK/src" && sed "s|^.*  |$base/|" "$POSTGRES/pg_bigm.sha256" | xargs curl -fsS --remote-name-all && sha256sum --check --strict "$POSTGRES/pg_bigm.sha256")
 
 cat >"$WORK/Dockerfile" <<'DOCKERFILE'
 FROM ubuntu:25.04 AS build
