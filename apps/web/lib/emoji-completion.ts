@@ -4,7 +4,7 @@ import type { Locale } from 'next-intl';
 import { type EmojiEntry, emojiNamed, loadEmoji, searchEmoji } from './emoji-table';
 import { blockParser, MATH_BLOCK } from './markdown-syntax';
 import { insideCode } from './note-completion';
-import { treeSoFar } from './syntax-tree';
+import { type SyntaxTree, treeUpTo } from './syntax-tree';
 
 /**
  * 書く画面の絵文字の補完。: のあとに名前を打つと候補を出し、選ぶと絵文字そのものを本文に入れる。
@@ -37,8 +37,8 @@ const LITERAL = new Set([
   'CommentBlock',
 ]);
 /** 構文の木で、pos の直前が LITERAL の中か */
-function insideLiteral(state: EditorState, pos: number): boolean {
-  let node = treeSoFar(state).resolveInner(pos, -1);
+function insideLiteral(tree: SyntaxTree, pos: number): boolean {
+  let node = tree.resolveInner(pos, -1);
   while (!LITERAL.has(node.name)) {
     if (node.parent === null) return false;
     node = node.parent;
@@ -119,9 +119,10 @@ function triggerAt(state: EditorState, pos: number) {
   const match = OPEN_EMOJI.exec(before) ?? CLOSED_EMOJI.exec(before);
   if (match === null) return null;
   const from = line.from + match.index;
+  const tree = treeUpTo(state, pos);
   if (
     insideSpan(line.text, match.index) ||
-    [from + 1, pos].some((at) => insideCode(treeSoFar(state), at) || insideLiteral(state, at)) ||
+    [from + 1, pos].some((at) => insideCode(tree, at) || insideLiteral(tree, at)) ||
     insideMathOrCode(state, pos)
   ) {
     return null;

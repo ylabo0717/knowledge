@@ -45,7 +45,7 @@ import {
 } from '../../lib/paste-commands';
 import { pendingMark, replacing, samePending } from '../../lib/pending-images';
 import { HANDLE_SPACE, visibleArea } from '../../lib/selection-place';
-import { treeGrew, treeSoFar } from '../../lib/syntax-tree';
+import { treeGrew, treeSoFar, treeUpTo } from '../../lib/syntax-tree';
 import { readTableSource, type TableSource } from '../../lib/table-grid';
 
 /**
@@ -333,7 +333,7 @@ class EditTableButton extends WidgetType {
     button.addEventListener('click', () => {
       if (view.state.readOnly) return;
       const at = view.posAtDOM(button);
-      const [table] = tablesIn(view.state, at, at, treeSoFar(view.state));
+      const [table] = tablesIn(view.state, at, at, treeUpTo(view.state, at));
       if (table !== undefined) this.edit(readTableSource(view.state, table));
     });
     return button;

@@ -20,15 +20,16 @@ interface Completed {
 
 /**
  * 補完のテストの道具。カーソルを「«»」で書いた文書で、打ち込んだときと同じく補完を求める。
- * どの補完も出なければ null。補完が 2 つ同時に出ることはない
+ * どの補完も出なければ null。補完が 2 つ同時に出ることはない。read に何もしない関数を渡すと、構文をまだ読んでいない状態で求める
  */
 export async function complete(
   sources: CompletionSource[],
   input: string,
+  read: (state: EditorState) => EditorState = parsed,
 ): Promise<Completed | null> {
   const pos = input.indexOf('«»');
   const doc = input.replace('«»', '');
-  const state = parsed(
+  const state = read(
     EditorState.create({
       doc,
       selection: { anchor: pos },

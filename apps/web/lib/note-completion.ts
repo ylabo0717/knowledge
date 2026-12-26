@@ -2,7 +2,7 @@ import type { Completion, CompletionContext, CompletionSource } from '@codemirro
 import { NOTE_NUMBER_START, WIKILINK_TITLE, WIKILINK_TITLE_CHAR } from '@knowledge/contract';
 import type { ApiClient, DraftItem, LinkPreview, NoteSummary } from './api';
 import type { NoteWords } from './note-display';
-import { type SyntaxTree, treeSoFar } from './syntax-tree';
+import { type SyntaxTree, treeUpTo } from './syntax-tree';
 
 /**
  * 書く画面の補完。[[ のあとにノートの題を出し、選ぶと選んだノートの ID を指すリンク
@@ -63,7 +63,7 @@ export const insideOpenLink = (before: string): boolean => OPEN_LINK.test(before
 function triggerAt({ state, pos }: CompletionContext): Trigger | null {
   const line = state.doc.lineAt(pos);
   const match = OPEN_LINK.exec(line.text.slice(0, pos - line.from));
-  if (match === null || insideCode(treeSoFar(state), pos)) return null;
+  if (match === null || insideCode(treeUpTo(state, pos), pos)) return null;
   const query = match[1] ?? '';
   return { from: pos - query.length, query };
 }
@@ -76,7 +76,8 @@ function numberTriggerAt({ state, pos }: CompletionContext): Trigger | null {
   const line = state.doc.lineAt(pos);
   const before = line.text.slice(0, pos - line.from);
   const match = OPEN_NUMBER.exec(before);
-  if (match === null || insideOpenLink(before) || insideCode(treeSoFar(state), pos)) return null;
+  if (match === null || insideOpenLink(before) || insideCode(treeUpTo(state, pos), pos))
+    return null;
   const query = match[1] ?? '';
   if (/^[0-9]+$/.test(query) || (query === '' && match.index === 0)) return null;
   return { from: pos - query.length - '#'.length, query };
