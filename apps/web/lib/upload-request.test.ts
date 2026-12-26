@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiClient } from './api';
+import { until } from './testing/until';
 
 const attachment = {
   id: 'a1',
@@ -60,7 +61,7 @@ const start = async (signal?: AbortSignal) => {
   const result = api.attachments.upload({ file }, { context: { onUploadProgress }, signal });
   // 失敗を待つ前に「処理されない拒否」にしない
   result.catch(() => {});
-  const xhr = await vi.waitFor(() => {
+  const xhr = await until(() => {
     if (FakeXhr.last?.body == null) throw new Error('まだ送っていない');
     return FakeXhr.last;
   });

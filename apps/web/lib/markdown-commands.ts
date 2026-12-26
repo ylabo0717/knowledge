@@ -11,7 +11,7 @@ import {
 } from '@codemirror/state';
 import type { Words } from '../i18n/words';
 import { insideCode } from './note-completion';
-import { treeUpTo } from './tree-up-to';
+import { treeSoFar, treeUpTo } from './syntax-tree';
 
 /**
  * 書く画面の書式の操作と挿入の候補。選択ツールバーとキーボードのショートカットは formats を、
@@ -360,20 +360,21 @@ const QUERY_LINE = /^[^\s/]*$/;
 /**
  * pos で挿入の候補を開くなら、候補で置き換える範囲（行頭から pos まで）と絞り込みの文字。開かないなら null。
  * 行が / と絞り込みの文字だけで、pos が行の終わりのときだけ開く（文の中・URL・パスの途中の / では開かない）。
- * explicit（「挿入」や Ctrl+Space で開いた）なら / がなくてもよい。コードの中では開かない
+ * explicit（「挿入」や Ctrl+Space で開いた）なら / がなくてもよい。コードの中では開かない（readTree で読んだ構文木で見分ける）
  */
 export function insertTriggerAt(
   state: EditorState,
   pos: number,
   explicit: boolean,
+  readTree: typeof treeUpTo,
 ): { from: number; to: number; query: string } | null {
   const line = state.doc.lineAt(pos);
-  if (pos !== line.to || insideCode(state, pos)) return null;
-  const slash = SLASH_LINE.exec(line.text);
-  if (slash !== null) return { from: line.from, to: pos, query: slash[1] ?? '' };
-  return explicit && QUERY_LINE.test(line.text)
-    ? { from: line.from, to: pos, query: line.text }
-    : null;
+  if (pos !== line.to) return null;
+  const query =
+    SLASH_LINE.exec(line.text)?.[1] ?? (explicit ? QUERY_LINE.exec(line.text)?.[0] : undefined);
+  // 構文木を読むのは時間がかかるので、文字の形が合ったときだけにする
+  if (query === undefined || insideCode(readTree(state, pos), pos)) return null;
+  return { from: line.from, to: pos, query };
 }
 
 /**
@@ -381,7 +382,7 @@ export function insertTriggerAt(
  */
 export function insertButtonAt(state: EditorState, focused: boolean): number | null {
   const { main } = state.selection;
-  const trigger = focused && main.empty ? insertTriggerAt(state, main.head, true) : null;
+  const trigger = focused && main.empty ? insertTriggerAt(state, main.head, true, treeSoFar) : null;
   // 候補を開ける行のうち、/ も絞り込みの文字もない空の行だけ
   return trigger !== null && trigger.from === trigger.to ? trigger.from : null;
 }
@@ -480,7 +481,7 @@ export function insertCompletionSource(
   t: Words<'BodyEditor'>,
 ): CompletionSource {
   return (context) => {
-    const trigger = insertTriggerAt(context.state, context.pos, context.explicit);
+    const trigger = insertTriggerAt(context.state, context.pos, context.explicit, treeUpTo);
     const items = trigger === null ? [] : matchInsertItems(trigger.query, t);
     if (trigger === null || items.length === 0) return null;
     return {

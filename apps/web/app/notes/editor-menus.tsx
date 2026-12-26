@@ -1,7 +1,6 @@
 'use client';
 
 import { startCompletion } from '@codemirror/autocomplete';
-import { syntaxTree } from '@codemirror/language';
 import type { EditorState, Extension, Range, StateCommand } from '@codemirror/state';
 import {
   Decoration,
@@ -46,6 +45,7 @@ import {
 } from '../../lib/paste-commands';
 import { pendingMark, replacing, samePending } from '../../lib/pending-images';
 import { HANDLE_SPACE, visibleArea } from '../../lib/selection-place';
+import { treeGrew, treeSoFar, treeUpTo } from '../../lib/syntax-tree';
 import { readTableSource, type TableSource } from '../../lib/table-grid';
 
 /**
@@ -231,7 +231,7 @@ function visibleWidgets(
         if (
           update.docChanged ||
           update.viewportChanged ||
-          syntaxTree(update.startState) !== syntaxTree(update.state) ||
+          treeGrew(update) ||
           !samePending(update.startState, update.state)
         ) {
           this.decorations = decorations(update.view);
@@ -333,7 +333,7 @@ class EditTableButton extends WidgetType {
     button.addEventListener('click', () => {
       if (view.state.readOnly) return;
       const at = view.posAtDOM(button);
-      const [table] = tablesIn(view.state, at, at);
+      const [table] = tablesIn(view.state, at, at, treeUpTo(view.state, at));
       if (table !== undefined) this.edit(readTableSource(view.state, table));
     });
     return button;
@@ -347,7 +347,9 @@ export function editTableButtons(
 ): Extension {
   const widget = Decoration.widget({ widget: new EditTableButton(edit, t), side: 1 });
   return visibleWidgets((view, from, to) =>
-    tablesIn(view.state, from, to).map(({ delimiter }) => widget.range(delimiter.to)),
+    tablesIn(view.state, from, to, treeSoFar(view.state)).map(({ delimiter }) =>
+      widget.range(delimiter.to),
+    ),
   );
 }
 

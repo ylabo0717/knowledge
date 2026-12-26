@@ -27,5 +27,11 @@ or {
   },
   `$_.waitForTimeout($...)` as $call where {
     register_diagnostic(span=$call, message="決まった時間だけ待っている。画面に出るものや URL を待つ（CLAUDE.md「テストは決定的に」）")
+  },
+  or {
+    `vi.waitFor($...)`,
+    `vi.waitUntil($...)`
+  } as $call where {
+    register_diagnostic(span=$call, message="1 秒であきらめるので、機械が混むと落ちる。終わりを知らせる Promise を待つ。React の更新のように知らせる口がなければ、apps/web/lib/testing/until.ts の until を使う（CLAUDE.md「テストは決定的に」）")
   }
 }

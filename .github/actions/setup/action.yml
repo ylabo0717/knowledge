@@ -4,10 +4,13 @@ description: pnpm と Node.js（.nvmrc の版）を入れて依存を install �
 runs:
   using: composite
   steps:
-    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version-file: .nvmrc
-        cache: pnpm
-    - run: pnpm install --frozen-lockfile
+        # 依存の取得は 4 秒ほどで終わり、キャッシュを戻しても縮まない
+        package-manager-cache: false
+    # pnpm/action-setup は自分を入れ替えるのに 6 秒かかるので、package.json で固定した版を npm から直に入れる
+    - run: | # zizmor: ignore[adhoc-packages]
+        npm install --global --no-audit --no-fund "$(node --print 'require("./package.json").packageManager')"
+        pnpm install --frozen-lockfile
       shell: bash
