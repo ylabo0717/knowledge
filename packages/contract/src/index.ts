@@ -1873,6 +1873,7 @@ export const adminUser = userSummary.extend({
  * action が user.role_changed なら detail は変えたあとの役割（member / admin）。
  * user.approved（承認待ちのユーザーを承認した）なら detail は null。
  * user.disabled（ユーザーを無効にしたか、承認待ちのユーザーを却下した）・user.enabled（無効のユーザーを有効に戻した）なら detail は null。
+ * user.access_revoked（ユーザーのログイン中の画面・API トークン・ログインのコードとリンクを、すべて使えなくした）なら detail は null。
  * user.notes_transferred（無効のユーザーのノートを、ほかの人に引き継いだ）なら detail は引き継いだ人のユーザー名（to）とノートの数（count）の JSON。
  * note.read_by_admin（管理者がほかの人の非公開ノートか、指定した人だけのノートを読んだ）なら targetId はノートの ID で、detail は null。
  * settings.changed（全体設定を変えた）なら targetId は null で、detail は変えたあとの全体設定（JSON）。
@@ -1891,6 +1892,7 @@ export const auditLog = z.object({
     'user.approved',
     'user.disabled',
     'user.enabled',
+    'user.access_revoked',
     'user.notes_transferred',
     'note.read_by_admin',
     'settings.changed',
@@ -5584,7 +5586,23 @@ export const contract = {
           method: 'POST',
           path: '/admin/users/{id}/enable',
           summary: '無効のユーザーの有効化（管理）',
-          description: `無効のユーザーを有効に戻し、変えたあとのユーザーを返す。無効にする前の画面のセッションは戻らないので、本人がログインし直す。API トークンは、期限が切れておらず失効もしていなければ、また使えるようになる。変わったときは監査ログ（GET /admin/audit-logs）に残し、無効でなければ何もしない（承認待ちの人は承認しない）。いない人は 404 USER_NOT_FOUND。${ADMIN_ONLY}`,
+          description: `無効のユーザーを有効に戻し、変えたあとのユーザーを返す。無効にする前の画面のセッションは戻らないので、本人がログインし直す。API トークンは、期限が切れておらず失効もしていなければ、また使えるようになる（使わせないなら、先に POST /admin/users/{id}/revoke-access で失効させる）。変わったときは監査ログ（GET /admin/audit-logs）に残し、無効でなければ何もしない（承認待ちの人は承認しない）。いない人は 404 USER_NOT_FOUND。${ADMIN_ONLY}`,
+          tags: ['admin'],
+        })
+        .errors({
+          UNAUTHORIZED: errors.UNAUTHORIZED,
+          FORBIDDEN: errors.FORBIDDEN,
+          USER_NOT_FOUND: errors.USER_NOT_FOUND,
+        })
+        .input(z.object({ id: z.string() }))
+        .output(adminUser.omit({ lastLoginAt: true })),
+
+      revokeAccess: adminOnly
+        .route({
+          method: 'POST',
+          path: '/admin/users/{id}/revoke-access',
+          summary: 'ユーザーのログインとトークンの一括失効（管理）',
+          description: `端末をなくしたときなどに、ユーザーがこれまでに得たログインの手段をすべて使えなくし、ユーザーを返す。使えなくなるのは、ログイン中の画面、API トークンと、それで発行したアップロード用の一時 URL、まだ使っていないログインのコードと 1 回限りのログインのリンク。アカウントの状態は変えないので、有効な人は新しくログインでき、トークンも発行し直せる。無効の人は、有効に戻しても前のトークンを使えない。取り消す操作はない。本人には知らせない。呼ぶたびに監査ログ（GET /admin/audit-logs）に残す。自分にも使え、そのときは自分の画面もログアウトになる。いない人は 404 USER_NOT_FOUND。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({

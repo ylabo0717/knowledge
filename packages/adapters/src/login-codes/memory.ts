@@ -1,20 +1,26 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { LoginCodeRepository } from '@knowledge/core';
+import { MemoryUserRepository } from '../users/memory.js';
 import { newChallenge, newLoginCode, sha256 } from './secrets.js';
 
-/** メモリーに持つログインのコード。テストと手元の試行で使う。アドレスごとに最新の 1 つだけを持つ */
+/** メモリーに持つログインのコード。テストと手元の試行で使う。users を渡すと、失効の操作で一緒に消える */
 export class MemoryLoginCodeRepository implements LoginCodeRepository {
-  private readonly codes = new Map<
-    string,
-    { challengeHash: string; codeHash: string; expiresAt: Date }
-  >();
+  private readonly codes: MemoryUserRepository['loginCodes'];
+  private readonly links: MemoryUserRepository['loginLinks'];
 
-  private readonly links = new Map<string, { tokenHash: string; expiresAt: Date }>();
+  constructor(users = new MemoryUserRepository()) {
+    this.codes = users.loginCodes;
+    this.links = users.loginLinks;
+  }
 
   async issue(email: string, expiresAt: Date): Promise<{ challenge: string; code: string }> {
     const challenge = newChallenge();
     const code = newLoginCode();
-    this.codes.set(email, { challengeHash: sha256(challenge), codeHash: sha256(code), expiresAt });
+    this.codes.set(email, {
+      challengeHash: sha256(challenge),
+      codeHash: sha256(code),
+      expiresAt,
+    });
     return { challenge, code };
   }
 

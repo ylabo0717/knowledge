@@ -113,7 +113,7 @@ function setup({
     usage: new MemoryUsageEventRepository(),
     usageStats: new MemoryUsageStatsRepository(),
     tokens,
-    loginCodes: new MemoryLoginCodeRepository(),
+    loginCodes: new MemoryLoginCodeRepository(users),
     mailer,
     mailServer,
     ssoServer,
@@ -210,7 +210,7 @@ function setup({
 
   /** POST /admin/users/{id}/{action}（画面と同じく同じオリジンからの要求として送る） */
   const userAction = (
-    action: 'approve' | 'reject' | 'disable' | 'enable',
+    action: 'approve' | 'reject' | 'disable' | 'enable' | 'revoke-access',
     id: string,
     auth: string,
   ) =>
@@ -444,6 +444,32 @@ describe('管理（/admin）', () => {
         'user.disabled',
         'user.enabled',
       ]);
+    });
+
+    it('一括失効は、無効にして有効に戻した人の前のトークンも使えなくする。管理者の画面からだけでき、監査ログに残る', async () => {
+      const s = setup();
+      const admin = await s.session('admin', 'admin');
+      const auth = s.token('bob');
+      const { id } = (await (await s.request('/me', auth)).json()) as { id: string };
+      const status = async () => (await s.request('/me', auth)).status;
+      for (const other of [auth, s.token('boss', { role: 'admin' })]) {
+        expect((await s.userAction('revoke-access', id, other)).status).toBe(403);
+      }
+      expect(await status()).toBe(200);
+
+      await s.userAction('disable', id, admin.cookie);
+      const revoked = await s.userAction('revoke-access', id, admin.cookie);
+      expect(revoked.status).toBe(200);
+      expect(await revoked.json()).toMatchObject({ id, disabled: true });
+      await s.userAction('enable', id, admin.cookie);
+      expect(await status()).toBe(401);
+
+      const { logs } = await (await s.request('/admin/audit-logs', admin.cookie)).json();
+      expect(logs).toContainEqual(
+        expect.objectContaining({ action: 'user.access_revoked', targetId: id, detail: null }),
+      );
+      const missing = await s.userAction('revoke-access', crypto.randomUUID(), admin.cookie);
+      expect(missing.status).toBe(404);
     });
 
     it('無効にした人のノートを引き継ぐと、引き継いだ人のノートになって編集できる。非公開のノートは引き継がない。監査ログに残る', async () => {

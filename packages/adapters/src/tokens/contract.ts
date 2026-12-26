@@ -1,9 +1,11 @@
-import type { ApiTokenRepository, TokenScope, UserRole } from '@knowledge/core';
+import type { ApiTokenRepository, SessionRepository, TokenScope, UserRole } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 
 /** 共通テストに渡すもの */
 export interface ApiTokenRepositoryFixture {
   repository: ApiTokenRepository;
+  /** トークンを作るときに要る、画面のセッション */
+  sessions: SessionRepository;
   /** トークンの持ち主になるユーザーを書き、ID を返す */
   insertUser(user: { disabled: boolean; role?: UserRole }): Promise<string>;
   /**
@@ -28,7 +30,7 @@ export function describeApiTokenRepository(
     const at = (iso: string) => new Date(`${iso}+09:00`);
 
     /** userId のトークンを作る。指定しなかった項目は既定の値 */
-    const issue = (
+    const issue = async (
       f: ApiTokenRepositoryFixture,
       userId: string,
       over: Partial<{
@@ -37,15 +39,35 @@ export function describeApiTokenRepository(
         createdAt: Date;
         expiresAt: Date | null;
       }> = {},
-    ) =>
-      f.repository.create({
+    ) => {
+      const token = {
         userId,
         name: 'Claude Code',
-        scopes: ['notes:read'],
+        scopes: ['notes:read' as const],
         createdAt,
         expiresAt,
         ...over,
-      });
+      };
+      const created = await f.repository.create(token, await signIn(f, userId));
+      if (created === null) throw new Error('セッションがあるのに作れない');
+      return created;
+    };
+
+    const signIn = (f: ApiTokenRepositoryFixture, userId: string) =>
+      f.sessions.create({ userId, createdAt, expiresAt });
+
+    it('本人のセッションが残っていなければ、作らない', async () => {
+      const f = await create();
+      const userId = await f.insertUser({ disabled: false });
+      const other = await f.insertUser({ disabled: false });
+      const deleted = await signIn(f, userId);
+      await f.sessions.deleteBySecret(deleted);
+      const token = { userId, name: 'x', scopes: [], createdAt, expiresAt };
+      for (const session of [deleted, await signIn(f, other), '']) {
+        expect(await f.repository.create(token, session)).toBeNull();
+      }
+      expect(await f.repository.listActive(userId)).toEqual([]);
+    });
 
     it('作ったトークンを、返した秘密の値で読み出せる', async () => {
       const f = await create();

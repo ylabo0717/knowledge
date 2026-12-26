@@ -43,9 +43,22 @@ const ALL_MAILS: User['notificationMails'] = {
   weekly: true,
 };
 
+/** メモリーに持つ API トークンの行 */
+export interface TokenRow {
+  id: string;
+  userId: string;
+  name: string;
+  /** 保存されている文字列のまま。知らないスコープも入れられる */
+  scopes: string[];
+  createdAt: Date;
+  lastUsedAt: Date | null;
+  expiresAt: Date | null;
+  revokedAt: Date | null;
+}
+
 /**
  * メモリーに持つユーザー。テストや手元の試行で使う。
- * ノート・セッション・トークンのメモリー実装はこれを持ち主の表として共有する
+ * ノート・セッション・トークン・ログインのコードのメモリー実装はこれを持ち主の表として共有する
  */
 export class MemoryUserRepository implements UserRepository {
   private readonly rows = new Map<string, UserRow>();
@@ -53,6 +66,14 @@ export class MemoryUserRepository implements UserRepository {
   readonly audits: (AuditEntry & { id: string })[] = [];
   /** 秘密の値 → 画面のセッション。MemorySessionRepository が読み書きする。有効に戻すときに一緒に消すので、ここに持つ */
   readonly sessions = new Map<string, { id: string; userId: string; expiresAt: Date }>();
+  /** 秘密の値 → API トークン。MemoryApiTokenRepository が読み書きする。sessions と同じ理由でここに持つ */
+  readonly tokens = new Map<string, TokenRow>();
+  /** アドレス → ログインのコードとリンク（どちらも最新の 1 つだけ）。MemoryLoginCodeRepository が読み書きする。sessions と同じ理由でここに持つ */
+  readonly loginCodes = new Map<
+    string,
+    { challengeHash: string; codeHash: string; expiresAt: Date }
+  >();
+  readonly loginLinks = new Map<string, { tokenHash: string; expiresAt: Date }>();
 
   /** storageCleanups はアイコンの画像の予約で、MemoryAttachmentRepository と共有できる */
   constructor(readonly storageCleanups = new MemoryStorageCleanupRepository()) {}
@@ -214,13 +235,27 @@ export class MemoryUserRepository implements UserRepository {
   ): Promise<User | null | 'actor_not_admin'> {
     return this.changeAsAdmin(id, audit, (row) => {
       if (row.disabled === disabled) return null;
-      if (!disabled) {
-        for (const [secret, session] of this.sessions) {
-          if (session.userId === id) this.sessions.delete(secret);
-        }
-      }
+      if (!disabled) this.deleteSessions(id);
       return { disabled, pending: row.pending && !disabled };
     });
+  }
+
+  async revokeAccess(id: string, audit: AuditEntry): Promise<User | null | 'actor_not_admin'> {
+    return this.changeAsAdmin(id, audit, ({ email }) => {
+      this.deleteSessions(id);
+      this.loginCodes.delete(email);
+      this.loginLinks.delete(email);
+      for (const token of this.tokens.values()) {
+        if (token.userId === id) token.revokedAt ??= audit.at;
+      }
+      return {};
+    });
+  }
+
+  private deleteSessions(userId: string): void {
+    for (const [secret, session] of this.sessions) {
+      if (session.userId === userId) this.sessions.delete(secret);
+    }
   }
 
   private changeAsAdmin(

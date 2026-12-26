@@ -64,6 +64,8 @@ describeUserRepository('memory', async () => {
     repository,
     auditLogs: new MemoryAuditLogRepository(repository),
     sessions: new MemorySessionRepository(repository),
+    tokens: new MemoryApiTokenRepository(repository),
+    loginCodes: new MemoryLoginCodeRepository(repository),
     siteSettings: new MemorySiteSettingsRepository(repository),
     cleanups: repository.storageCleanups,
     insertUser: async (user) => repository.insert(user),
@@ -93,6 +95,7 @@ describeApiTokenRepository('memory', async () => {
   const repository = new MemoryApiTokenRepository(users);
   return {
     repository,
+    sessions: new MemorySessionRepository(users),
     insertUser: async (user) => users.insert({ handle: handle(), ...user }),
     insert: async (token) => repository.insert({ ...token, expiresAt: null, revokedAt: null }),
   };

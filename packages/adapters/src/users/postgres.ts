@@ -21,9 +21,12 @@ import { type Db, schema } from '@knowledge/db';
 import { and, asc, desc, eq, inArray, isNull, lt, max, ne, or, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
+import { deleteLoginCodes } from '../login-codes/postgres.js';
+import { deleteSessions } from '../sessions/postgres.js';
 import { reserveCleanup, takeReservation } from '../storage-cleanups/postgres.js';
+import { revokeTokens } from '../tokens/postgres.js';
 
-const { users, userIdentities, sessions, auditLogs, siteSettings } = schema;
+const { users, userIdentities, auditLogs, siteSettings } = schema;
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -246,14 +249,23 @@ export class PostgresUserRepository implements UserRepository {
     return this.changeAsAdmin(id, audit, async ({ status }, tx) => {
       if (disabled === (status === 'disabled')) return null;
       if (disabled) return { status: 'disabled', disabledAt: audit.at };
-      await tx.delete(sessions).where(eq(sessions.userId, id));
+      await deleteSessions(tx, id);
       return { status: 'active', disabledAt: null };
+    });
+  }
+
+  async revokeAccess(id: string, audit: AuditEntry): Promise<User | null | 'actor_not_admin'> {
+    return this.changeAsAdmin(id, audit, async ({ email }, tx) => {
+      await deleteSessions(tx, id);
+      await deleteLoginCodes(tx, email);
+      await revokeTokens(tx, id, audit.at);
+      return {};
     });
   }
 
   /**
    * 操作した人がいまも有効な管理者であることを確かめて、ユーザーを変え、監査ログに audit を書く。
-   * change はいまの行から変える列を決める。null なら何も変えず、監査ログにも書かない
+   * change はいまの行から変える列を決める。null なら何も変えず、監査ログにも書かない。空なら監査ログだけを書く
    */
   private async changeAsAdmin(
     id: string,
@@ -276,7 +288,12 @@ export class PostgresUserRepository implements UserRepository {
       }
       const changes = await change(before, tx);
       if (changes === null) return toUser(before);
-      const [row] = await tx.update(users).set(changes).where(eq(users.id, id)).returning(columns);
+      const [row] = await tx
+        .update(users)
+        // 変える列がないときも行を返すよう、変わらない列を書く
+        .set({ id: sql`${users.id}`, ...changes })
+        .where(eq(users.id, id))
+        .returning(columns);
       if (!row) return null;
       await tx.insert(auditLogs).values(auditRow(audit));
       return toUser(row);

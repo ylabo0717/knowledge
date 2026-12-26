@@ -39,6 +39,7 @@ shots(
         users.getByRole('search'),
         found.getByRole('button', { name: t.ChangeRole.promote.change }),
         found.getByRole('button', { name: t.DisableUser.disable.change }),
+        found.getByRole('button', { name: t.RevokeAccess.change }),
       ]);
     } finally {
       await requireApproval(false);

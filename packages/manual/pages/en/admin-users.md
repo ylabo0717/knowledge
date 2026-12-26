@@ -16,13 +16,16 @@ If approval is required, admins get an email when someone logs in for the first 
 
 Search by name or email address to find a person quickly.
 
-![The list of users, with numbers on search, Make admin, and Disable](/manual/en/admin-users-list.png)
+![The list of users, with numbers on search, Make admin, Disable, and Revoke access](/manual/en/admin-users-list.png)
 
 1. Enter a name or an email address and select **Search**.
 2. Select **Make admin** to let the person use these pages. They can also read other people's private notes.
 3. Select **Disable** to stop the person from logging in right away. Use this for people who no longer use the service.
+4. Select **Revoke access** to log the person out on every device and stop all their existing API tokens from working. Use this when someone loses a device or an API token may have leaked.
 
 Notes and comments that the person published stay available. Select **Enable** to let them log in again. To hand a disabled person's notes to someone else, select **Transfer notes**.
+
+After you select **Revoke access**, the person can log in again right away unless their account is disabled. If you use SSO, also sign them out at your identity provider. Otherwise, the lost device can log in again. When you enable a disabled account, its old API tokens work again. To prevent that, revoke access before you enable it.
 
 Every change is recorded in the **Audit log**.
 
