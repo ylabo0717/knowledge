@@ -385,6 +385,9 @@ function setup() {
         if (closing !== null) closed.set(id, closing);
         return { decision: closing, draft: drafts.get(id) ?? null };
       },
+      transferNotes: async () => {
+        throw new Error('ノートの操作では使わない');
+      },
       changeAccess: async (id, decide) => {
         const decision = decide(lockedRows.get(id) ?? null);
         accessChanges.push(decision);

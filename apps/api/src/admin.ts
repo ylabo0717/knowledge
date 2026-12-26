@@ -49,6 +49,7 @@ import {
   semanticIndexStatus,
   sendTestMail,
   setUserDisabled,
+  transferUserNotes,
   type User,
   updateAnnouncement,
   updateLoginSettings,
@@ -515,6 +516,23 @@ export function adminRouter(deps: AppDeps) {
           if (result.kind === 'forbidden') throw errors.FORBIDDEN();
           if (result.kind !== 'changed') throw errors.USER_NOT_FOUND();
           return toChangedUserOutput(result.user);
+        }),
+      transferNotes: os.admin.users.transferNotes
+        .use(signedIn(deps))
+        .handler(async ({ context, input, errors }) => {
+          const result = await transferUserNotes(deps, context.viewer, input.id, input.to);
+          switch (result.kind) {
+            case 'forbidden':
+              throw errors.FORBIDDEN();
+            case 'not_found':
+              throw errors.USER_NOT_FOUND();
+            case 'not_disabled':
+              throw errors.USER_NOT_DISABLED();
+            case 'recipient_not_found':
+              throw errors.NEW_OWNER_NOT_FOUND();
+            case 'transferred':
+              return { count: result.count };
+          }
         }),
     },
     deliveries: {

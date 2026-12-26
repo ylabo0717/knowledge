@@ -107,6 +107,7 @@ function setup(page: FeedPage, published: Published, numbers: Record<string, num
     closeSession: unused,
     publish: unused,
     changeAccess: unused,
+    transferNotes: unused,
     listTrash: unused,
     listDrafts: unused,
     countOwn: unused,

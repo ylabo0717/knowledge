@@ -155,5 +155,8 @@ function Description({ log }: { log: AuditLog }) {
   if (log.action === 'user.approved') return t.rich('action.approved', target);
   if (log.action === 'user.disabled') return t.rich('action.disabled', target);
   if (log.action === 'user.enabled') return t.rich('action.enabled', target);
+  if (log.action === 'user.notes_transferred') {
+    return t.rich('action.notesTransferred', { ...target, ...JSON.parse(log.detail ?? '{}') });
+  }
   return t.rich(log.detail === 'admin' ? 'action.promoted' : 'action.demoted', target);
 }

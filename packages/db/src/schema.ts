@@ -71,6 +71,7 @@ export const auditActionEnum = pgEnum('audit_action', [
   'user.approved',
   'user.disabled',
   'user.enabled',
+  'user.notes_transferred',
   'note.read_by_admin',
   'settings.changed',
   'settings.login_changed',
@@ -220,6 +221,8 @@ export const notes = pgTable(
     ownerId: uuid('owner_id')
       .notNull()
       .references(() => users.id),
+    /** ほかの人に引き継いだノートの、最初の持ち主。引き継いでいなければ null。書いたことや公開したことの統計は、この人のものとして数える */
+    originalOwnerId: uuid('original_owner_id').references(() => users.id),
     createdByType: authorTypeEnum('created_by_type').notNull(),
     lastEditedByType: authorTypeEnum('last_edited_by_type').notNull(),
     /** 下書き（本人だけが見る）のタイトルと本文。ほかの人には公開中の版（published_revision_id）を見せる */
@@ -273,8 +276,11 @@ export const notes = pgTable(
   (t) => [
     index('notes_owner').on(t.ownerId),
     uniqueIndex('notes_number').on(t.number),
-    // 同じ人の同じ key の作成を 1 つにする。null どうしは重ならないので、key のないノートはいくつでも作れる
-    uniqueIndex('notes_idempotency_key').on(t.ownerId, t.idempotencyKey),
+    // 同じ人の同じ key の作成を 1 つにする。条件のない一意の索引にすると、owner_id を書き換える引き継ぎが行を FOR UPDATE でロックし、
+    // このノートへのリンクを書く公開（FOR KEY SHARE）と待ち合う
+    uniqueIndex('notes_idempotency_key')
+      .on(t.ownerId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} is not null`),
     // 一覧の並び。公開したノートは公開した日時、まだ公開していないノートは下書きを更新した日時で並べる
     index('notes_listed').on(sql`coalesce(${t.publishedAt}, ${t.updatedAt})`, t.id),
     index('notes_open_session').on(t.lastEditedAt).where(sql`${t.sessionStartedAt} is not null`),
@@ -1138,7 +1144,7 @@ export const noteViews = pgTable(
   'note_views',
   {
     noteId: uuid('note_id').notNull(),
-    /** 読んだときのノートの持ち主。人ごとの集計で、ノートのテーブルを読まずに数えるために持つ */
+    /** ノートの持ち主。人ごとの集計で、ノートのテーブルを読まずに数えるために持つ。引き継いだら、ジョブ処理がいまの持ち主に直す */
     ownerId: uuid('owner_id').notNull(),
     viewerId: uuid('viewer_id').notNull(),
     /** 読んだ日（Asia/Tokyo の暦の日） */
@@ -1185,8 +1191,6 @@ export const noteDailyStats = pgTable(
   'note_daily_stats',
   {
     noteId: uuid('note_id').notNull(),
-    /** ノートの持ち主 */
-    ownerId: uuid('owner_id').notNull(),
     /** 集計した日（Asia/Tokyo の暦の日） */
     day: date('day', { mode: 'string' }).notNull(),
     /** その日に画面で読んだ人の数（ユニーク読者） */
