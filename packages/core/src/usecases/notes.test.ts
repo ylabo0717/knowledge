@@ -1091,6 +1091,21 @@ describe('setNoteStatus', () => {
       successor: chosen,
     });
   });
+
+  it('選んだものを保存した直後に相手が読めなくなっても、選んだものを返す', async () => {
+    const { deps, summaries } = setup();
+    const chosen = note({ id: 'n-2', title: '新しい手順' });
+    summaries.push(chosen);
+    const save = deps.notes.setStatus.bind(deps.notes);
+    deps.notes.setStatus = async (...args) => {
+      const state = await save(...args);
+      summaries.length = 0;
+      return state;
+    };
+    expect(
+      await setNoteStatus(deps, human, 'n-1', { status: 'outdated', successorId: 'n-2' }),
+    ).toEqual({ kind: 'changed', status: 'outdated', successor: chosen });
+  });
 });
 
 describe('setAcceptsComments', () => {

@@ -3702,6 +3702,18 @@ describe('PUT /notes/{id}/status', () => {
     }
     await expectProblem(await putStatus(id, alice, 'normal', hidden), 400, 'BAD_REQUEST');
     await expectProblem(await putStatus(id, alice, 'outdated', 'n-1'), 400, 'BAD_REQUEST');
+    // 選べるかは、持ち主や印より先に確かめる
+    await expectProblem(
+      await putStatus(id, alice, undefined, hidden),
+      422,
+      'SUCCESSOR_UNAVAILABLE',
+    );
+    await expectProblem(await putStatus(hidden, alice, 'outdated', id), 404, 'NOT_FOUND');
+    await expectProblem(
+      await putStatus(hidden, alice, 'outdated', hidden),
+      422,
+      'SUCCESSOR_UNAVAILABLE',
+    );
     expect(await read(await request(`/notes/${id}`, alice))).toMatchObject({
       status: 'normal',
       successor: null,

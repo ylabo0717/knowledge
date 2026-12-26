@@ -1609,15 +1609,14 @@ export async function setNoteStatus(
     (await readableNotes(deps, viewer.userId, [noteId])).get(noteId) ?? null;
   const { successorId } = change;
   // パスの ID は大文字でも同じノートを指す
-  if (
-    successorId != null &&
-    (successorId === id.toLowerCase() || (await readable(successorId)) === null)
-  ) {
-    return { kind: 'successor_unavailable' };
-  }
+  const chosen =
+    successorId == null || successorId === id.toLowerCase() ? null : await readable(successorId);
+  if (successorId != null && chosen === null) return { kind: 'successor_unavailable' };
   const state = await deps.notes.setStatus(id, viewer.userId, change, deps.clock.now());
   if (state === null) return { kind: 'not_found' };
-  const successor = state.successorId === null ? null : await readable(state.successorId);
+  if (state.successorId === null) return { kind: 'changed', status: state.status, successor: null };
+  // 選んだものは読み直さない。保存した直後に相手が読めなくなると、選べたのに外したように見える
+  const successor = state.successorId === chosen?.id ? chosen : await readable(state.successorId);
   return { kind: 'changed', status: state.status, successor };
 }
 

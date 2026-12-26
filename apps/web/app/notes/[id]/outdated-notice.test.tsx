@@ -101,7 +101,8 @@ it('リンクを削除すると、フォーカスを選ぶ欄へ移す。送れ�
   api.changeStatus.mockRejectedValueOnce(new TypeError('Failed to fetch'));
   await act(async () => (removeButton() as HTMLElement | null)?.click());
   expect(document.querySelector('[role=alert]')?.textContent).toContain('変更できませんでした');
-  expect(router.refresh).not.toHaveBeenCalled();
+  // 応答だけが届かず、変わっていることがある
+  expect(router.refresh).toHaveBeenCalledTimes(1);
   api.changeStatus.mockResolvedValue({ status: 'outdated', successor: null });
   await act(async () => (removeButton() as HTMLElement | null)?.click());
   expect(api.changeStatus).toHaveBeenLastCalledWith({ id: 'n-1', successorId: null });
@@ -130,6 +131,27 @@ it('保存を待つ間に選び直すと、続けて送り、最後に選んだ�
   const chosen = { ...newer, id: 'n-3', title: '別の手順' };
   await act(async () => answers[1]?.({ status: 'outdated', successor: chosen }));
   expect(told()).toBe('「別の手順」へのリンクを表示しました');
+});
+
+it('選び直したものだけ送れなければ、できなかったことを知らせ、先に保存されたものに画面を合わせる', async () => {
+  api.search.mockResolvedValue({
+    results: [found('n-2', '間違えた手順'), found('n-3', '別の手順')],
+    nextCursor: null,
+  });
+  const answers: { resolve: (saved: unknown) => void; reject: (e: unknown) => void }[] = [];
+  api.changeStatus.mockImplementation(
+    () => new Promise((resolve, reject) => answers.push({ resolve, reject })),
+  );
+  await show({ manages: true });
+  const [wrong] = await search('手順');
+  await act(async () => wrong?.click());
+  const right = (await search('別の手順')).at(-1);
+  await act(async () => right?.click());
+  await act(async () => answers[0]?.resolve({ status: 'outdated', successor: newer }));
+  expect(router.refresh).not.toHaveBeenCalled();
+  await act(async () => answers[1]?.reject(new TypeError('Failed to fetch')));
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('変更できませんでした');
+  expect(router.refresh).toHaveBeenCalledTimes(1);
 });
 
 it('ほかの画面で印を外していたら、変えたとは知らせずに画面を読み直す', async () => {

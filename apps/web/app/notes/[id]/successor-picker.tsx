@@ -48,6 +48,8 @@ export function SuccessorPicker({ id, successorId }: { id: string; successorId: 
       router.refresh();
     } catch (e) {
       setResult({ error: errorMessage(e, t('failed')) });
+      // 選び直す前のものや、応答だけが届かなかったものは、保存されていることがある
+      router.refresh();
     }
   };
 
