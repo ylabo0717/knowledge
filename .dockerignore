@@ -6,8 +6,10 @@
 **/coverage
 .git
 .verify
-.env
-.env.*
-!.env.example
-deploy/.env
-deploy/certs
+# 秘密の値。イメージに写ると、受け取った人が読める。Next.js は apps/web/.env* をビルドに読み込みもする
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+# サーバーで使うファイル（.env・証明書・CA）が入るフォルダー。Dockerfile はここから読まれるが、中身はイメージに要らない
+deploy
