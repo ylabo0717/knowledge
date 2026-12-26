@@ -12,6 +12,7 @@ const book = (index: number, count = 3, headings: OpenBook['headings'] = []): Op
   emoji: null,
   notes: Array.from({ length: count }, (_, i) => ({
     id: `n-${i}`,
+    number: 80 - i,
     title: `題 ${i}`,
     status: i === 2 ? 'outdated' : 'normal',
   })),
@@ -64,7 +65,7 @@ it('本の目次は、いま読んでいるノートだけを強め、その下�
   expect(html).not.toContain('aria-labelledby');
 });
 
-it('本の目次に見出しを挟み、番号は通しにする。1 ページに 2 つ出しても、それぞれの見出しを名前にする', () => {
+it('本の目次に見出しを挟み、ノート番号を表示する。1 ページに 2 つ出しても、それぞれの見出しを名前にする', () => {
   const headings = [
     { title: '準備', noteId: 'n-1' },
     { title: '実行', noteId: 'n-2' },
@@ -78,7 +79,18 @@ it('本の目次に見出しを挟み、番号は通しにする。1 ページ�
     </WithMessages>,
   );
   const texts = [...html.matchAll(/>([^<>]+)</g)].map(([, text]) => text?.trim());
-  const once = ['1.', '題 0', '準備', '2.', '題 1', '節の目次', '実行', '3.', '題 2', '古い情報'];
+  const once = [
+    '#80',
+    '題 0',
+    '準備',
+    '#79',
+    '題 1',
+    '節の目次',
+    '実行',
+    '#78',
+    '題 2',
+    '古い情報',
+  ];
   expect(texts).toEqual([...once, ...once.filter((text) => text !== '節の目次')]);
   expect([...html.matchAll(/start="(\d+)"/g)].map(([, start]) => start)).toEqual([
     '1',

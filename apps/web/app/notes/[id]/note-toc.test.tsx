@@ -14,7 +14,7 @@ const book = {
   id: 'b-1',
   title: '運用の本',
   emoji: null,
-  notes: [{ id: 'n-1', title: '手順', status: 'normal' as const }],
+  notes: [{ id: 'n-1', number: 87, title: '手順', status: 'normal' as const }],
   headings: [],
   index: 0,
 };

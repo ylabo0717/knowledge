@@ -29,6 +29,7 @@ import BookPage from './page';
 const author = { id: 'u-1', handle: 'sato', displayName: '佐藤', disabled: false };
 const note = {
   id: 'n-1',
+  number: 51,
   published: true,
   title: '手順',
   author,
@@ -80,8 +81,13 @@ it('編集と削除、読めない人には出ないノートの印は、作っ�
   ]);
 });
 
-it('目次に見出しを挟み、番号は見出しをまたいで通しにする', async () => {
-  const notes = ['一', '二', '三'].map((title, i) => ({ ...note, id: `n-${i + 1}`, title }));
+it('目次に見出しを挟み、読む順とノート番号を区別する', async () => {
+  const notes = ['一', '二', '三'].map((title, i) => ({
+    ...note,
+    id: `n-${i + 1}`,
+    number: 51 - i,
+    title,
+  }));
   const headings = [
     { title: '準備', noteId: 'n-2' },
     { title: '準備', noteId: 'n-3' },
@@ -90,13 +96,32 @@ it('目次に見出しを挟み、番号は見出しをまたいで通しにす�
   const page = new DOMParser().parseFromString(html, 'text/html');
   const parts = [...page.querySelectorAll('h2, h3, ol')].map((part) =>
     part instanceof HTMLOListElement
-      ? [part.start, ...[...part.querySelectorAll('li > span')].map((n) => n.textContent)]
+      ? [
+          part.start,
+          ...[...part.querySelectorAll('a[href*="?book="]')].map((n) => n.textContent.trim()),
+        ]
       : part.textContent,
   );
-  expect(parts).toEqual(['目次', [1, '1'], '準備', [2, '2'], '準備', [3, '3']]);
+  expect(parts).toEqual(['目次', [1, '#51 一'], '準備', [2, '#50 二'], '準備', [3, '#49 三']]);
   const plain = await textOf(<BookPage params={params} />, { ...book, notes });
   expect(plain).not.toContain('<h3');
   expect(plain.match(/<ol[^>]*>/g)).toEqual([expect.stringContaining('start="1"')]);
+});
+
+it('目次での位置が変わっても、同じノート番号から同じ手順に進める', async () => {
+  const current = { ...note, id: 'current', number: 87, title: '現行手順', visibility: 'public' };
+  const old = { ...note, id: 'old', number: 12, title: '旧手順', visibility: 'public' };
+  for (const notes of [
+    [old, note, current],
+    [old, current],
+  ]) {
+    const shown = theirsOf({ ...book, notes, noteCount: notes.length });
+    const html = await textOf(<BookPage params={params} />, shown);
+    const page = new DOMParser().parseFromString(html, 'text/html');
+    const link = page.querySelector('a[href="/notes/current?book=b-1"]');
+    expect(link?.textContent.trim()).toBe('#87 現行手順');
+    expect(page.body.textContent.includes('#51')).toBe(notes.includes(note));
+  }
 });
 
 it('空の本では、作った人にだけ、ノートの足し方を案内する', async () => {
@@ -105,7 +130,7 @@ it('空の本では、作った人にだけ、ノートの足し方を案内す�
   const mine = { ...empty, noteIds: [], outline: [] };
   expect(await textOf(<BookPage params={params} />, mine)).toContain(guide);
   const theirs = await textOf(<BookPage params={params} />, theirsOf(empty));
-  expect(theirs).toContain('まだノートがありません');
+  expect(theirs).toContain('現在表示できるノートはありません');
   expect(theirs).not.toContain(guide);
 });
 
@@ -115,7 +140,7 @@ it('読めないノートだけが残った本では、作った人に、ノー�
   expect(mine).toContain('いま読めるノートがありません');
   expect(mine).not.toContain('まだノートがありません');
   const theirs = await textOf(<BookPage params={params} />, theirsOf(unreadable));
-  expect(theirs).toContain('まだノートがありません');
+  expect(theirs).toContain('現在表示できるノートはありません');
 });
 
 it('編集画面は、作った人だけに出し、ほかの人は本のページへ移す', async () => {
@@ -130,10 +155,13 @@ it('編集画面は、作った人だけに出し、ほかの人は本のペー�
 });
 
 it('書いた人が古いとしたノートは、開く前に分かるよう、目次のリンクの名前に「古い情報」が入る', async () => {
-  const notes = [note, { ...note, id: 'n-2', title: '前の手順', status: 'outdated' }];
+  const notes = [note, { ...note, id: 'n-2', number: 32, title: '前の手順', status: 'outdated' }];
   const html = await textOf(<BookPage params={params} />, theirsOf({ ...book, notes }));
   const links = new DOMParser()
     .parseFromString(html, 'text/html')
     .querySelectorAll('a[href*="?book="]');
-  expect([...links].map((a) => a.textContent?.trim())).toEqual(['手順', '前の手順 古い情報']);
+  expect([...links].map((a) => a.textContent?.trim())).toEqual([
+    '#51 手順',
+    '#32 前の手順 古い情報',
+  ]);
 });
