@@ -371,7 +371,11 @@ export async function loginWithSso(
   if (email === null) return { kind: 'email_unusable' };
   return startSession(deps, email, now, {
     sso,
-    confirmedAt: account.authenticatedAt,
+    // ID プロバイダーの時計が進んでいると先の時刻になり、その分だけ長く本人確認が済んだままになる
+    confirmedAt:
+      account.authenticatedAt !== null && account.authenticatedAt > now
+        ? now
+        : account.authenticatedAt,
     ...(account.name !== null && { displayName: account.name }),
     ...(locale && { locale }),
   });

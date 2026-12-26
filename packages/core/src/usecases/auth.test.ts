@@ -850,6 +850,25 @@ describe('hasRecentLogin', () => {
     expect(await hasRecentLogin(deps, session?.secret ?? '')).toBe(true);
   });
 
+  it('ID プロバイダーの時計が進んでいても、ログインから 15 分で false', async () => {
+    const s = setup();
+    const result = await loginWithSso(
+      { ...s.deps, trustSsoEmail: false },
+      {
+        issuer: 'https://idp.example.com',
+        subject: 's-1',
+        email: 'alice@example.com',
+        emailVerified: true,
+        name: null,
+        authenticatedAt: minutes(10),
+      },
+    );
+    const secret = result.kind === 'ok' ? result.secret : '';
+    expect(await hasRecentLogin(s.deps, secret)).toBe(true);
+    s.setNow(minutes(15));
+    expect(await hasRecentLogin(s.deps, secret)).toBe(false);
+  });
+
   it.each([
     ['いま確かめた', 0, true],
     ['前からログインしていた', -15, false],

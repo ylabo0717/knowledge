@@ -13,7 +13,7 @@
 - `auth-logout`: `POST /auth/logout` は 204 で Cookie を消させ（`Max-Age=0`）、その Cookie は以後 401。ログインしていなくても 204。
 - `auth-csrf`: Cookie のセッションで、Origin が違うフォーム送信（`application/x-www-form-urlencoded` など）や、Content-Type も Origin もない POST は 403（`FORBIDDEN`）。Bearer トークンの要求は確かめない。
 - `auth-throttle`: 同じアドレスに 5 回送ったあと（`+` の後ろだけを変えて送った分も数える）の `POST /auth/code` と、同じアドレスのコードで 10 回照合したあとの `POST /auth/login` は、送らず照合せずに 429（`TOO_MANY_LOGIN_ATTEMPTS`）と `Retry-After`（窓の終わりまでの秒数）。照合はログインできたら数え直す。ほかの人には効かない。
-- `auth-recent`: ログインから 15 分を過ぎたセッション（`sessions.confirmed_at`）で、API トークンの発行、`/admin/notes/{id}/read`、役割の変更、全体設定の login・mail・sso の `PATCH` を呼ぶと 403（`RECENT_LOGIN_REQUIRED`）で何も変わらない。ほかの操作はそのまま使える。画面はエラーに `/login?confirm=1` のリンクを添え、ログイン中でもログインの画面が開く。そこで入り直すと元のタブで続けられる。対象の一覧は `apps/api/src/openapi.test.ts`。
+- `auth-recent`: ログインから 15 分を過ぎたセッション（`sessions.confirmed_at`）で、API トークンの発行、`/admin/notes/{id}/read`、役割の変更、ノートの引き継ぎ、全体設定の login・mail・sso・semantic-search の `PATCH` を呼ぶと 403（`RECENT_LOGIN_REQUIRED`）で何も変わらない。ほかの操作はそのまま使える。画面はエラーに `/login?confirm=1` のリンクを添え、ログイン中でもログインの画面が開く。そこで入り直すと元のタブで続けられる。対象の一覧は `apps/api/src/openapi.test.ts`。
 - `auth-purge`: ジョブ処理の `auth.purge-expired` が、期限の切れた `sessions` と `login_codes`、窓の終わった `login_attempts` を消す。
 - `auth-methods`: `GET /auth/methods` は認証なしで `{"code":true,"sso":false}`（使える方式）。
 - `auth-sso`: `VERIFY_SSO=true` のとき、`GET /auth/oidc/start?next=/tags` は 302 で ID プロバイダーへ移し、`__Host-knowledge-sso`（`Max-Age=600`）を渡す。戻りの `GET /auth/oidc/callback` はその Cookie を消し、合えばセッションの Cookie（`Max-Age=604800`）と `/login/done?next=…` への 302、合わなければ `/login?sso=failed|email|disabled|pending&next=…` への 302。SSO を設定していなければ、start は `/login?sso=failed&next=…` への 302。

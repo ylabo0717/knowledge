@@ -9,7 +9,13 @@ import { getLogger } from '@knowledge/logger';
 import { type Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { SSO_COOKIE, secondsUntil, sessionCookie, ssoCookie } from './authenticate.js';
+import {
+  SESSION_COOKIE,
+  SSO_COOKIE,
+  secondsUntil,
+  sessionCookie,
+  ssoCookie,
+} from './authenticate.js';
 import { API_PREFIX, type AppDeps } from './context.js';
 
 /** ID プロバイダーから戻るパス（/api/v1 の下）。ID プロバイダーに登録する URL になる */
@@ -106,6 +112,9 @@ export function ssoRoute(deps: AppDeps) {
       return moveTo(c, toFailure('email', cookie));
     }
     if (result.kind !== 'ok') return moveTo(c, toFailure(result.kind, cookie));
+    // コードでのログイン（auth.ts の startedSession）と同じで、前のセッションを残さない
+    const previous = getCookie(c, SESSION_COOKIE);
+    if (previous !== undefined) await deps.sessions.deleteBySecret(previous);
     setCookie(c, sessionCookie(result.secret, secondsUntil(deps.clock, result.expiresAt)));
     return moveTo(c, toWeb('/login/done', { next }));
   });

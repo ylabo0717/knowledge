@@ -631,6 +631,13 @@ describe('SSO のログイン', () => {
     }
   });
 
+  it('ログイン中に SSO で入り直すと、前のセッションは使えなくなる', async () => {
+    const { app, loggedIn } = setup({ sso: idp() });
+    const before = await loggedIn();
+    await callback(app, `${(await start(app)).cookie}; ${before}`);
+    expect((await app.request('/api/v1/me', { headers: { cookie: before } })).status).toBe(401);
+  });
+
   it('ID プロバイダーに届かなければ、ログインの画面へ戻す', async () => {
     const down = idp();
     down.provider.begin = async () => {
@@ -951,6 +958,22 @@ describe('自分の設定の変更（PATCH /api/v1/me）', () => {
     expect(await res.json()).toMatchObject({ code: 'FORBIDDEN' });
     const me = await app.request('/api/v1/me', { headers: { cookie } });
     expect(await me.json()).toMatchObject({ editorMode: null });
+  });
+});
+
+describe('ログイン中の入り直し（重要な操作の前の本人確認）', () => {
+  it('前のセッションは使えなくなる。失敗したら前のまま使える', async () => {
+    const { app, loggedIn, requestCode, login } = setup();
+    const before = await loggedIn();
+    const me = async () =>
+      (await app.request('/api/v1/me', { headers: { cookie: before } })).status;
+    const { cookie, code } = await requestCode();
+    expect(
+      (await login(code === '000000' ? '000001' : '000000', `${cookie}; ${before}`)).status,
+    ).toBe(401);
+    expect(await me()).toBe(200);
+    expect((await login(code, `${cookie}; ${before}`)).status).toBe(200);
+    expect(await me()).toBe(401);
   });
 });
 

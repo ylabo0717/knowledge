@@ -77,10 +77,12 @@ docker compose exec api node --import tsx src/login-link.ts admin@example.com
 
 - API トークンの発行
 - 管理者が、ほかの人の非公開ノートを監査ログに残して読む
-- ユーザーの役割の変更
-- 全体設定の「ログイン」「メール」「SSO」の変更
+- ユーザーの役割の変更と、ノートの引き継ぎ
+- 全体設定の「ログイン」「メール」「SSO」「意味検索」の変更
 
 無効化と「ログインとトークンを失効」は、急ぐときに止まらないよう対象にしていない。上の 1 回限りのリンクでのログインも本人確認になる。
+
+SSO での本人確認には、ID プロバイダーがログインし直しの求め（`prompt=login`・`max_age`）に応じ、確かめた時刻（`auth_time`）を返すことが要る。Google は[応じない](https://developers.google.com/identity/siwg/security-bundle)ので、Google Workspace を使うなら SSO だけにせず、ログインの設定のドメインも入れておき、メールのコードで確認する。SSO だけにすると、管理者でない人は、API トークンを発行できなくなる。
 
 ## SSO（任意）
 

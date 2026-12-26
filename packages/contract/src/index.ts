@@ -5638,12 +5638,12 @@ export const contract = {
         .input(z.object({ id: z.string() }))
         .output(adminUser.omit({ lastLoginAt: true })),
 
-      transferNotes: adminOnly
+      transferNotes: recentAdminOnly
         .route({
           method: 'POST',
           path: '/admin/users/{id}/transfer-notes',
           summary: '無効のユーザーのノートの引き継ぎ（管理）',
-          description: `無効のユーザーが持ち主のノートを、ユーザー名 to の人に引き継ぎ、引き継いだ数（count）を返す。引き継いだ人が持ち主になり、書きかけの下書きと過去の版も読めて、編集・公開範囲の変更・ゴミ箱への移動ができる。過去の版の書いた人は変えない。引き継ぐのは、公開したことのある公開ノートと指定した人だけのノート。非公開・未公開・ゴミ箱のノートは、もとの持ち主のまま残す。どちらの人にも知らせない。1 件でも引き継いだら監査ログ（GET /admin/audit-logs）に残す。もう引き継ぐノートがなければ count が 0。取り消す操作はない。いない人は 404 USER_NOT_FOUND。無効でない人は 409 USER_NOT_DISABLED。引き継ぐ人がいないか、有効でなければ 422 NEW_OWNER_NOT_FOUND。${ADMIN_ONLY}`,
+          description: `無効のユーザーが持ち主のノートを、ユーザー名 to の人に引き継ぎ、引き継いだ数（count）を返す。引き継いだ人が持ち主になり、書きかけの下書きと過去の版も読めて、編集・公開範囲の変更・ゴミ箱への移動ができる。過去の版の書いた人は変えない。引き継ぐのは、公開したことのある公開ノートと指定した人だけのノート。非公開・未公開・ゴミ箱のノートは、もとの持ち主のまま残す。どちらの人にも知らせない。1 件でも引き継いだら監査ログ（GET /admin/audit-logs）に残す。もう引き継ぐノートがなければ count が 0。取り消す操作はない。いない人は 404 USER_NOT_FOUND。無効でない人は 409 USER_NOT_DISABLED。引き継ぐ人がいないか、有効でなければ 422 NEW_OWNER_NOT_FOUND。${RECENT_LOGIN}${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
@@ -5852,12 +5852,12 @@ export const contract = {
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
         .output(managedSemanticSearchSettings),
 
-      update: adminOnly
+      update: recentAdminOnly
         .route({
           method: 'PATCH',
           path: '/admin/settings/semantic-search',
           summary: '意味検索の設定の変更（管理）',
-          description: `意味検索の設定を変え、変えたあとの設定を返す。次の検索と、次の 1 分ごとの索引の更新から効く。model か revision を変えると、すべてのノートと添付ファイルの索引を作り直し、終わるまでおすすめの検索は全文検索だけで返す。base に、変えるもとにした設定（GET /admin/settings/semantic-search の応答）を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの設定を添える。もう送った内容になっていれば、base が違っても 200。環境変数で決めていれば 409 SETTING_MANAGED_BY_ENV。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
+          description: `意味検索の設定を変え、変えたあとの設定を返す。次の検索と、次の 1 分ごとの索引の更新から効く。model か revision を変えると、すべてのノートと添付ファイルの索引を作り直し、終わるまでおすすめの検索は全文検索だけで返す。base に、変えるもとにした設定（GET /admin/settings/semantic-search の応答）を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの設定を添える。もう送った内容になっていれば、base が違っても 200。環境変数で決めていれば 409 SETTING_MANAGED_BY_ENV。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${RECENT_LOGIN}${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
