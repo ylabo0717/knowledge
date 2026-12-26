@@ -4,6 +4,7 @@ import { serve } from '@hono/node-server';
 import {
   CachedSecretScanner,
   databaseUrlFromEnv,
+  flagFromEnv,
   GitleaksSecretScanner,
   loginSettingsFromEnv,
   mailServerFromEnv,
@@ -123,6 +124,7 @@ const deps: AppDeps = {
     connector: new TeiConnector(schema.EMBEDDING_DIMENSIONS, SEARCH_EMBED_TIMEOUT_MS),
   },
   outbound: outboundPolicyFromEnv(process.env),
+  staticHtml: flagFromEnv(process.env, 'HTML_ATTACHMENT_SCRIPTS') === false,
   outbox: new PostgresEventOutbox(db),
   jobs: new PostgresJobMonitor(db),
   feed: new PostgresFeedRepository(db),

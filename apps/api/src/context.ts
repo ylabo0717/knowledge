@@ -63,6 +63,8 @@ export interface AppDeps extends NoteDeps {
   embeddingServer: SemanticSearchSettingsDeps['embeddingServer'];
   /** 管理画面で決めた送り先に送ってよいか */
   outbound: OutboundPolicy;
+  /** 投稿された HTML を、スクリプトを動かさず、外から何も読み込まずに表示する */
+  staticHtml?: boolean;
   /** イベントの配信の状態。管理者が読み、隔離したイベントを再実行する。配るのはジョブ処理 */
   outbox: Pick<EventOutbox, 'status' | 'retry' | 'oldestDueAt'>;
   /** ジョブ処理が動いているか */

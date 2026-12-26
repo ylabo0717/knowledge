@@ -1,6 +1,7 @@
 import {
   type AttachmentVariant,
   attachmentKind,
+  canReadAttachment,
   DIAGRAM_CONTENT_TYPE,
   HTML_CONTENT_TYPE,
   hasScope,
@@ -14,6 +15,7 @@ import { type Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { authenticateRequest, SESSION_COOKIE } from './authenticate.js';
 import type { AppDeps } from './context.js';
+import { cachedTag, REVALIDATE } from './etag.js';
 import { htmlFrameResponse } from './html-frame.js';
 import { problemResponse, toProblem } from './problem.js';
 
@@ -22,9 +24,6 @@ import { problemResponse, toProblem } from './problem.js';
  * Hono のルートにし、/api/v1 の外に置く。本文に貼った URL を、画像は画面がそのまま画像として読み、そのほかはリンクからダウンロードする。
  * URL のファイル名は人が見て分かるためのもので、ID だけでファイルを探す
  */
-
-/** ブラウザーに 300 秒まで置いてよい。読む権限が外れても、置いた分はこのあいだ見える */
-const CACHE_CONTROL = 'private, max-age=300';
 
 /**
  * Content-Disposition。画像は本文の中に出すので inline、そのほか（PDF・Office・テキスト）はダウンロードさせる。
@@ -52,22 +51,23 @@ async function fileReader(deps: AppDeps, c: Context): Promise<Viewer | null> {
 }
 
 /**
- * Range ヘッダーの求める部分。1 つの部分だけに応える。読めない書き方・いくつもの部分・条件（If-Range。応答に ETag などを
- * 付けていないので、合うことがない）の付いたものは、HTTP の決まりのとおり無いものとして全体を返す
+ * Range ヘッダーの求める部分。1 つの部分だけに応える。読めない書き方・いくつもの部分・条件（If-Range）が etag と合わないものは、
+ * HTTP の決まりのとおり無いものとして全体を返す
  */
-function requestedRange(c: Context): RequestedRange | null {
+function requestedRange(c: Context, etag: string): RequestedRange | null {
   const [, start = '', end = ''] =
     /^bytes=(\d{0,15})-(\d{0,15})$/.exec(c.req.header('range') ?? '') ?? [];
-  if (c.req.header('if-range') !== undefined) return null;
+  if ((c.req.header('if-range') ?? etag) !== etag) return null;
   if (start === '') return end === '' ? null : { last: Number(end) };
   if (end === '') return { start: Number(start) };
   return Number(start) <= Number(end) ? { start: Number(start), end: Number(end) } : null;
 }
 
-const fileHeaders = (filename: string, contentType: string) => ({
+const fileHeaders = (filename: string, contentType: string, etag: string) => ({
   'content-type': contentType,
   'content-disposition': contentDisposition(filename, contentType),
-  'cache-control': CACHE_CONTROL,
+  'cache-control': REVALIDATE,
+  etag,
   ...(isVideoType(contentType) ? { 'accept-ranges': 'bytes' } : {}),
 });
 
@@ -95,7 +95,14 @@ export function filesRoute(deps: AppDeps) {
     const viewer = await fileReader(deps, c);
     if (viewer === null) return notFound();
     const id = c.req.param('id');
-    const range = variant === undefined ? requestedRange(c) : null;
+    // 中身は ID ごとに変わらないので、ID を印にする。持っていても、読めるかは毎回確かめる
+    const tag = variant === undefined ? id : `${id}-${variant}`;
+    const etag = `"${tag}"`;
+    if (cachedTag(c) === tag) {
+      if (!(await canReadAttachment(deps, viewer, id, variant))) return notFound();
+      return c.body(null, 304, { etag, 'cache-control': REVALIDATE });
+    }
+    const range = variant === undefined ? requestedRange(c, etag) : null;
     const part = range && (await readVideoPart(deps, viewer, id, range));
     if (part?.kind === 'out_of_range') {
       return c.body(null, 416, { 'content-range': `bytes */${part.attachment.size}` });
@@ -103,7 +110,7 @@ export function filesRoute(deps: AppDeps) {
     if (part) {
       const { attachment, span } = part;
       return c.body(part.body as Uint8Array<ArrayBuffer>, 206, {
-        ...fileHeaders(attachment.filename, attachment.contentType),
+        ...fileHeaders(attachment.filename, attachment.contentType, etag),
         'content-range': `bytes ${span.start}-${span.end}/${attachment.size}`,
       });
     }
@@ -114,7 +121,7 @@ export function filesRoute(deps: AppDeps) {
     return c.body(
       file.body as Uint8Array<ArrayBuffer>,
       200,
-      fileHeaders(`${file.attachment.filename}${extension}`, file.contentType),
+      fileHeaders(`${file.attachment.filename}${extension}`, file.contentType, etag),
     );
   });
 }
@@ -133,6 +140,6 @@ export function htmlRoute(deps: AppDeps) {
     const viewer = await fileReader(deps, c);
     const file = viewer && (await readAttachment(deps, viewer, id));
     if (file?.contentType !== HTML_CONTENT_TYPE) return notFound();
-    return htmlFrameResponse(file.body, CACHE_CONTROL);
+    return htmlFrameResponse(file.body, deps.staticHtml);
   });
 }

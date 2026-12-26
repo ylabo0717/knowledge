@@ -45,6 +45,7 @@ import {
 } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
+import type { AppDeps } from './context.js';
 import { seenTarget } from './testing.js';
 
 const now = new Date('2026-11-28T10:00:00+09:00');
@@ -134,7 +135,7 @@ const jpegImage = [
 ];
 
 /** メモリーに持つ依存で API を組み立てる。ユーザーとトークンは発行の API がまだないので、テストから直接書く */
-function setup() {
+function setup(overrides: Pick<AppDeps, 'staticHtml'> = {}) {
   const users = new MemoryUserRepository();
   const tokens = new MemoryApiTokenRepository(users);
   const sessions = new MemorySessionRepository(users);
@@ -193,6 +194,7 @@ function setup() {
       }),
     },
     secrets: { scan: async () => ({ findings: [], complete: true }) },
+    ...overrides,
   });
 
   /** ユーザーを作る。token と session は、そのユーザーとしての認証のヘッダーを返す */
@@ -912,7 +914,7 @@ describe('GET /files/{id}/{ファイル名}', () => {
     }
   });
 
-  it('アップロードした人は、どのノートも使っていなくても読める。記録した種類で返し、ファイル名を示し、中身を推測させず、本人のブラウザーだけに少しのあいだ置かせる', async () => {
+  it('アップロードした人は、どのノートも使っていなくても読める。記録した種類で返し、ファイル名を示し、中身を推測させず、ブラウザーには置かせるが、使うたびに確かめさせる', async () => {
     const s = setup();
     const alice = s.user('alice').token();
     const url = await s.uploaded(alice, png('スクリーンショット 1.png', 100));
@@ -924,8 +926,33 @@ describe('GET /files/{id}/{ファイル名}', () => {
       `inline; filename*=UTF-8''${encodeURIComponent('スクリーンショット')}%201.png`,
     );
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
-    expect(res.headers.get('cache-control')).toBe('private, max-age=300');
+    expect(res.headers.get('cache-control')).toBe('private, no-cache');
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(pngBytes(100));
+  });
+
+  it('ブラウザーが持っていれば 304 で本体を送らず、読めなくなったら、持っていてもすぐ 404 にする', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const bob = s.user('bob').token();
+    const url = await s.uploaded(alice, png('図.png', 100));
+    const note = await s.createNote(alice, { markdown: `![](${url})` });
+    await s.publish(alice, note, 0);
+    const etag = (await s.app.request(url, { headers: bob })).headers.get('etag') ?? '';
+    const again = (headers: Record<string, string> = bob, tag = etag, path = url) =>
+      s.app.request(path, { headers: { ...headers, 'if-none-match': tag } });
+
+    const kept = await again();
+    expect(kept.status).toBe(304);
+    expect(kept.headers.get('cache-control')).toBe('private, no-cache');
+    expect((await again(bob, '"other"')).status).toBe(200);
+    // 作っていない表紙を、本体の印で「変わっていない」にしない
+    expect((await again(bob, etag, `${url}?variant=cover`)).status).toBe(404);
+
+    const visibility = { visibility: 'private', publishedRevision: 1 };
+    expect((await s.send('PUT', `/notes/${note}/visibility`, alice, visibility)).status).toBe(200);
+    await expectProblem(await again(), 404, 'NOT_FOUND');
+    await expectProblem(await again({}), 404, 'NOT_FOUND');
+    expect((await again(alice)).status).toBe(304);
   });
 
   it('画像でないファイルは、本文の中に開かずダウンロードさせる（attachment）', async () => {
@@ -1010,7 +1037,7 @@ describe('GET /files/{id}/{ファイル名}', () => {
         expect(res.status, range).toBe(206);
         expect(res.headers.get('content-range')).toBe(`bytes ${start}-${end}/${size}`);
         expect(res.headers.get('content-type')).toBe('video/mp4');
-        expect(res.headers.get('cache-control')).toBe('private, max-age=300');
+        expect(res.headers.get('cache-control')).toBe('private, no-cache');
         expect(await res.text()).toBe(text);
       }
     });
@@ -1033,7 +1060,10 @@ describe('GET /files/{id}/{ファイル名}', () => {
       for (const range of ['bytes=5-2', 'bytes=0-1,3-4', 'bytes=-', 'items=0-1']) {
         expect((await s.read(range)).status, range).toBe(200);
       }
-      expect((await s.read('bytes=0-1', { ...s.alice, 'if-range': '"1"' })).status).toBe(200);
+      const ifRange = async (tag: string) =>
+        (await s.read('bytes=0-1', { ...s.alice, 'if-range': tag })).status;
+      expect(await ifRange('"1"')).toBe(200);
+      expect(await ifRange((await s.read('bytes=0-1')).headers.get('etag') ?? '')).toBe(206);
     });
 
     it('一部だけを読むのも、読める人は全体と同じ。読めない人・ログインしていない人には 404', async () => {
@@ -1218,8 +1248,8 @@ describe('GET /html/{id}（投稿された HTML の表示）', () => {
   const html = (content: BlobPart = source) => new File([content], '報告.html');
   /** 枠（iframe）の中で開くときに、ブラウザーが付けるヘッダー */
   const framed = { 'sec-fetch-dest': 'iframe' };
-  const posted = async (file = html()) => {
-    const s = setup();
+  const posted = async (file = html(), deps: Parameters<typeof setup>[0] = {}) => {
+    const s = setup(deps);
     const alice = s.user('alice').token();
     const { id, url } = (await (await s.upload(alice, file)).json()) as { id: string; url: string };
     return { ...s, alice, id, url };
@@ -1234,7 +1264,7 @@ describe('GET /html/{id}（投稿された HTML の表示）', () => {
     expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect(res.headers.get('x-frame-options')).toBeNull();
-    expect(res.headers.get('vary')).toBe('sec-fetch-dest');
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
     // 外から読み込めるのは、決めた CDN のスクリプト・スタイル・フォントだけ。ホストを絞らない書き方（https: や *）を許さない
     const cdn = [
       'https://cdn.jsdelivr.net',
@@ -1268,6 +1298,35 @@ describe('GET /html/{id}（投稿された HTML の表示）', () => {
     const body = await res.text();
     expect(body.startsWith(source)).toBe(true);
     expect(body.slice(source.length).trim()).toMatch(/^<script>[^<]*<\/script>$/);
+  });
+
+  it('スクリプトを止める設定なら、外から何も読み込ませず、新しいタブも開かせない。スクリプトがあれば、止めていることを足す', async () => {
+    const view = async (source: string) => {
+      const s = await posted(html(source), { staticHtml: true });
+      const res = await s.app.request(`/html/${s.id}`, { headers: { ...s.alice, ...framed } });
+      return { policy: res.headers.get('content-security-policy'), body: await res.text() };
+    };
+    const plain = await view(source);
+    expect(plain.body).toBe(source);
+    expect(plain.policy?.split('; ').toSorted()).toEqual(
+      [
+        'sandbox',
+        "default-src 'none'",
+        "style-src 'unsafe-inline' data:",
+        'font-src data:',
+        'img-src data: blob:',
+        'media-src data: blob:',
+        "form-action 'none'",
+        "base-uri 'none'",
+        "frame-ancestors 'self'",
+      ].toSorted(),
+    );
+    const chart = `${source}<SCRIPT src="https://cdn.plot.ly/plotly.js"></SCRIPT>`;
+    const { body } = await view(chart);
+    expect(body.startsWith(chart)).toBe(true);
+    // どの文字コードの HTML に足しても読める
+    expect(body.slice(chart.length)).toMatch(/^[\0-\x7f]+$/);
+    expect(body.slice(chart.length)).toContain('Scripts in this HTML are turned off');
   });
 
   it('アドレス欄から開くか、枠の中かどうかが分からなければ、表示せずに画面のビューアへ移す', async () => {

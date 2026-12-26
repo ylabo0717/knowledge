@@ -1,7 +1,7 @@
 /**
  * 投稿された HTML を、画面から切り離して表示するための応答。
- * HTML はスクリプトごと動かすので、無害化はせず、ブラウザーの sandbox と CSP で閉じ込める。
- * WebRTC と、新しいタブの URL に乗せる送信は CSP で止めきれないが、書けるのはログインした人だけで、だれが上げたかも残るので受け入れている
+ * 無害化はせず、ブラウザーの sandbox と CSP で閉じ込める。
+ * スクリプトごと動かす表示（初期値）では、WebRTC・<link> の先読み・新しいタブの URL に乗せる送信は CSP で止めきれないが、書けるのはログインした人だけで、だれが上げたかも残るので受け入れている
  */
 
 /** 読み込みを許す CDN。AI が作る HTML がグラフ・見た目・フォントに使うもの。画像と通信の行き先には使わない */
@@ -18,22 +18,37 @@ const CDN_ORIGINS = [
   'https://fonts.gstatic.com',
 ].join(' ');
 
+/** 自分の中身だけで足りるもの。どちらの表示でも許し、ほかのページの枠には入れない */
+const SELF_CONTAINED = [
+  "default-src 'none'",
+  'img-src data: blob:',
+  'media-src data: blob:',
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'self'",
+];
+
 /**
  * sandbox に allow-same-origin を付けないので、HTML はこのサービスのオリジンを持たず、Cookie・保存した値・API・親の画面に触れない。
  * allow-popups は、外部へのリンクを新しいタブで開くため（開いたページには制限を引き継がない）
  */
-const CONTENT_SECURITY_POLICY = [
+const INTERACTIVE_POLICY = [
   'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox',
-  "default-src 'none'",
   `script-src 'unsafe-inline' 'unsafe-eval' blob: data: ${CDN_ORIGINS}`,
   `style-src 'unsafe-inline' data: ${CDN_ORIGINS}`,
   `font-src data: ${CDN_ORIGINS}`,
-  'img-src data: blob:',
-  'media-src data: blob:',
   'worker-src blob:',
-  "base-uri 'none'",
-  "form-action 'none'",
-  "frame-ancestors 'self'",
+  ...SELF_CONTAINED,
+].join('; ');
+
+/**
+ * スクリプトを動かさない表示（HTML_ATTACHMENT_SCRIPTS=false）。CDN も、新しいタブも許さない。CSP で止まらない接続は withoutEarlyConnections で除く
+ */
+const STATIC_POLICY = [
+  'sandbox',
+  "style-src 'unsafe-inline' data:",
+  'font-src data:',
+  ...SELF_CONTAINED,
 ].join('; ');
 
 /**
@@ -65,16 +80,52 @@ function isUtf8(bytes: Uint8Array): boolean {
   }
 }
 
-export function htmlFrameResponse(html: Uint8Array, cacheControl: string): Response {
-  return new Response(new Blob([html as Uint8Array<ArrayBuffer>, OPEN_LINKS_IN_NEW_TAB]), {
+/**
+ * スクリプトを止めた HTML に足す知らせ。グラフが出ないのは故障でないと分かるようにする。枠の中の言語は分からないので、日本語と英語を並べる。
+ * どの文字コードの HTML に足しても読めるよう、数字の参照で書く。HTML の側の見た目の指定が混ざらないよう、all: initial で始める
+ */
+const SCRIPTS_STOPPED = `
+<p style="all:initial;display:block;position:sticky;bottom:0;padding:8px 12px;border-top:1px solid #888;background:#fff;color:#222;font:14px/1.6 sans-serif">${[
+  'サーバーの設定により、この HTML のスクリプトは停止しています。グラフやボタンが動作しないことがあります。',
+  'Scripts in this HTML are turned off by the server settings, so some charts and buttons may not work.',
+]
+  .join('<br>')
+  .replace(/[^\0-\x7f]/gu, (char) => `&#${char.codePointAt(0)};`)}</p>
+`;
+
+/**
+ * <link> の先読み（preconnect・prerender など）と枠の行き先へは、CSP で止める前に接続するので、開いただけで外へ届く。
+ * 同じ名前の属性は先に書いたものだけが効くので、行き先を空にする属性をタグの初めに足す。
+ * どの文字コードでも当たるよう、1 バイトを 1 文字として読む。ESC は、ISO-2022-JP でタグの名前を分けて書けるので空白にする
+ */
+const withoutEarlyConnections = (html: string) =>
+  html
+    .replaceAll('\x1b', ' ')
+    .replace(/<(?:link|i?frame)(?=[\s/>])/gi, (tag) => `${tag} rel="" src="" srcdoc=""`);
+
+function staticBody(html: Uint8Array): BlobPart[] {
+  const text = Buffer.from(html.buffer, html.byteOffset, html.byteLength).toString('latin1');
+  return [
+    new Uint8Array(Buffer.from(withoutEarlyConnections(text), 'latin1')),
+    /<script\b/i.test(text) ? SCRIPTS_STOPPED : '',
+  ];
+}
+
+/** staticOnly なら、スクリプトを動かさず、外から何も読み込まない */
+export function htmlFrameResponse(html: Uint8Array, staticOnly = false): Response {
+  const body = staticOnly
+    ? staticBody(html)
+    : [html as Uint8Array<ArrayBuffer>, OPEN_LINKS_IN_NEW_TAB];
+  return new Response(new Blob(body), {
     headers: {
       'content-type': isUtf8(html) ? 'text/html; charset=utf-8' : 'text/html',
-      'content-security-policy': CONTENT_SECURITY_POLICY,
+      'content-security-policy': staticOnly ? STATIC_POLICY : INTERACTIVE_POLICY,
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
-      'cache-control': cacheControl,
-      // 枠の中だけに返す（files.ts）ので、枠で読んだ応答をアドレス欄から開いたときに使わせない
-      vary: 'sec-fetch-dest',
+      // リンク先の名前を、押す前に引かせない。スクリプトを動かす表示では受け入れているので、止める表示だけに付ける
+      ...(staticOnly && { 'x-dns-prefetch-control': 'off' }),
+      // ブラウザーに残さない。読む権限が外れたあとや、スクリプトを止めたあとに、前の応答で開かせない
+      'cache-control': 'private, no-store',
     },
   });
 }

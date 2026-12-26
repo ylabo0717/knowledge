@@ -6,7 +6,7 @@ import { htmlFrameResponse } from './html-frame.js';
 describe('投稿された HTML の中のリンク', () => {
   /** 応答の HTML を開いて #link を押したあとの、リンクの target と rel */
   const click = async (html: string) => {
-    const response = htmlFrameResponse(new TextEncoder().encode(html), 'no-store');
+    const response = htmlFrameResponse(new TextEncoder().encode(html));
     const { window } = new JSDOM(await response.text(), {
       url: 'https://knowledge.example/html/1',
       runScripts: 'dangerously',
@@ -43,5 +43,42 @@ describe('投稿された HTML の中のリンク', () => {
     ['href がない', '<a id="link">x</a>'],
   ])('そのほかのリンクには手を加えない: %s', async (_, html) => {
     expect(await click(html)).toEqual(untouched);
+  });
+});
+
+describe('スクリプトを止めた HTML', () => {
+  /** 応答の HTML を、その文字コードで読んだブラウザーの中の要素 */
+  const opened = async (html: Buffer, charset = 'utf-8') => {
+    const response = htmlFrameResponse(html, true);
+    const text = new TextDecoder(charset).decode(await response.arrayBuffer());
+    return new JSDOM(text).window.document;
+  };
+
+  it.each([
+    ['先読み', '<link rel="prerender" href="//example.com">', 'link'],
+    ['大文字の先読み', '<LINK/rel="preconnect" href="//example.com">', 'link'],
+    [
+      'ISO-2022-JP の切り替えをはさむ先読み',
+      '<l\x1b(Bink rel="prerender" href="//example.com">',
+      'link',
+    ],
+    ['枠', '<iframe\nSRC="//example.com"></iframe>', 'iframe'],
+    [
+      '枠の中の文書',
+      '<iframe srcdoc="&lt;link rel=prerender href=//example.com>"></iframe>',
+      'iframe',
+    ],
+  ])('CSP で止まらない接続の行き先を残さない: %s', async (_, tag, name) => {
+    const document = await opened(Buffer.from(`<!doctype html>${tag}<p>本文</p>`), 'iso-2022-jp');
+    const element = document.querySelector(name);
+    for (const attribute of ['rel', 'src', 'srcdoc']) {
+      expect(element?.getAttribute(attribute) ?? '').toBe('');
+    }
+  });
+
+  it('ほかのバイトは変えない', async () => {
+    const html = Buffer.from([...Buffer.from('<!doctype html><p>'), 0x82, 0xa0, 0xff, 0x0a]);
+    const body = Buffer.from(await htmlFrameResponse(html, true).arrayBuffer());
+    expect(body.subarray(0, html.length)).toEqual(html);
   });
 });
