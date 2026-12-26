@@ -21,13 +21,14 @@ interface FakeNote {
   restrictedAt?: number;
 }
 
-/** フィードに古い順で flowed を流した状態で、フォロー中の新着を探す */
-function find(follows: Follows, notes: FakeNote[], flowed: string[]) {
+/** フィードに古い順で flowed を流した状態で、フォロー中の新着を探す。hidden は公開ノートとして流していない項目の版の番号 */
+function find(follows: Follows, notes: FakeNote[], flowed: string[], hidden?: number) {
   const items = flowed
     .map((noteId, i) => ({
       seq: i + 1,
       noteId,
       revisionId: `r${i + 1}`,
+      shared: i + 1 !== hidden,
       at: new Date(followedAt.getTime() + i),
     }))
     .toReversed() as FeedItem[];
@@ -136,6 +137,13 @@ describe('findFollowNews', () => {
     // 版 1 が流れたあと、流れない小さな直しで版 2 を公開した
     expect(await find(follows, notes(2), ['n1'])).toBeNull();
     expect(await find(follows, notes(1), ['n1'])).toMatchObject({ count: 1, seq: 1 });
+  });
+
+  it('公開ノートの、公開ノートとして流していない項目は数えない', async () => {
+    const follows = followsOf({ authors: [{ author: author('bob'), at: followedAt }] });
+    const notes = [{ id: 'n1', owner: 'bob', tags: [] }];
+    expect(await find(follows, notes, ['n1'], 1)).toBeNull();
+    expect(await find(follows, notes, ['n1', 'n1'], 1)).toMatchObject({ count: 1, seq: 2 });
   });
 
   it('フィードの新しい 100 件までから探す', async () => {

@@ -534,12 +534,14 @@ export interface NoteForUpdate {
   latestRevision: { id: string; number: number; body: string; authorType: AuthorType } | null;
   /** 公開中の版。まだ公開していなければ null */
   publishedRevision: {
+    id: string;
     number: number;
     title: string;
     tags: string[];
     emoji: string | null;
     aiGenerated: boolean;
     body: string;
+    authorType: AuthorType;
   } | null;
   /**
    * ほかの人に最後に見せた版。まだ見せていなければ null。
@@ -698,6 +700,8 @@ export interface NoteAccessChange {
    * これを保存する。null なら見せた版を変えない
    */
   share: DiffStats | null;
+  /** フィードに流すなら、その時刻（NoteForUpdate.lastFeedAt）。省けば変えない */
+  lastFeedAt?: Date;
   /** 同じトランザクションでアウトボックスに記録するイベント */
   events: DomainEvent[];
 }
@@ -1536,9 +1540,9 @@ export interface SemanticIndex {
 
 /* ---------- フィード ---------- */
 
-/** フィードに足す公開。フィードのモジュールが、公開のイベントから作る */
+/** フィードに足す公開。フィードのモジュールが、公開と、公開範囲の変更のイベントから作る */
 export interface NewFeedItem {
-  /** 公開した版。1 つの版を公開するのは 1 度だけなので、項目はこれで決まる */
+  /** 公開した版。項目は版ごとに 1 件なので、これで決まる */
   revisionId: string;
   noteId: string;
   kind: FeedKind;
@@ -1546,7 +1550,12 @@ export interface NewFeedItem {
   authorType: AuthorType;
   /** 書いた人が初めてほかの人に見せたノートの公開か */
   firstPost: boolean;
-  /** 公開した時刻 */
+  /**
+   * 公開ノートの項目として流したか。非公開か指定した人だけのノートの公開は false で、あとで公開ノートにしても、流し直さなければ
+   * ほかの人には見せない（前の番号の項目が、あとから見えるようにはしない。前の版と比べた種類から、見せていない版があることも知らせない）
+   */
+  shared: boolean;
+  /** 公開した時刻か、公開ノートに変えて流したときの時刻 */
   at: Date;
 }
 
@@ -1573,7 +1582,8 @@ export interface FeedPage {
 /** フィードの項目の保存。見せてよいかはノートの公開範囲で決まるので、読むときにノートのモジュールで確かめる */
 export interface FeedRepository {
   /**
-   * 項目を足し、届いた順の番号を付ける。同じ版の項目がもうあれば何もしない（同じイベントを何度受け取っても 1 件で、番号も変えない）。
+   * 項目を足し、届いた順の番号を付ける。項目は版ごとに 1 件。同じ版の項目がもうあれば、item の at があとのとき
+   * （公開ノートにする前に流した版を、公開ノートにしたときに流し直したとき）だけ、新しい番号の item に替える。そうでなければ何もしない（同じイベントを何度受け取っても変わらない）。
    * もう見えている項目より小さい番号の項目が、あとから見えるようにはしない（番号で覚えた境目や続きの位置が、あとから届いた項目を取りこぼさないように）
    */
   add(item: NewFeedItem): Promise<void>;

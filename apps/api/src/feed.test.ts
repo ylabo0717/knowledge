@@ -223,13 +223,45 @@ function setup() {
     return id;
   };
 
+  /** 番号 version の下書きの本文を書き換えて公開する */
+  const republish = async (id: string, auth: string, version: number, markdown: string) => {
+    expect((await patch(id, auth, `${version}`, { markdown })).status).toBe(200);
+    await publish(id, auth, `${version + 1}`);
+  };
+
+  /** 公開範囲を変える。publishedRevision は、いま公開中の版の番号 */
+  const setVisibility = async (
+    id: string,
+    auth: string,
+    visibility: 'public' | 'private',
+    publishedRevision: number,
+  ) => {
+    const res = await app.request(`/api/v1/notes/${id}/visibility`, {
+      method: 'PUT',
+      headers: { ...credential(auth), 'content-type': 'application/json' },
+      body: JSON.stringify({ visibility, publishedRevision }),
+    });
+    expect(res.status).toBe(200);
+  };
+
   const feedFor = async (auth: string, query: Record<string, string> = {}) => {
     const res = await request(`/feed?${new URLSearchParams(query)}`, auth);
     expect(res.status).toBe(200);
     return (await res.json()) as Page;
   };
 
-  return { user, request, patch, publish, createPublished, feedFor, deliver, setNow };
+  return {
+    user,
+    request,
+    patch,
+    publish,
+    createPublished,
+    republish,
+    setVisibility,
+    feedFor,
+    deliver,
+    setNow,
+  };
 }
 
 /** 項目を、ノートの ID・種類・書いた人の種類・日時だけにする */
@@ -392,6 +424,109 @@ describe('GET /feed', () => {
       { id: agent, kind: 'new', authorType: 'agent', at: minutesLater(1) },
       { id: human, kind: 'new', authorType: 'human', at: now.toISOString() },
     ]);
+  });
+
+  it('非公開のまま公開し直したノートを公開ノートにすると、ほかの人には、見せた版の項目だけを返す', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const bob = s.user('bob').token();
+    const body = 'あ'.repeat(100);
+    const id = await s.createPublished(alice, { markdown: body, visibility: 'private' });
+    s.setNow(1);
+    // 少しだけ直した版は、それだけでは流れない
+    await s.republish(id, alice, 0, `${body}い`);
+    await s.deliver();
+    const seenBy = async (auth: string) =>
+      (await s.feedFor(auth)).items.map(({ kind, revision, at }) => ({ kind, revision, at }));
+    const first = { kind: 'new', revision: 1, at: minutesLater(0) };
+    expect(await seenBy(alice)).toEqual([first]);
+
+    s.setNow(2);
+    await s.setVisibility(id, alice, 'public', 2);
+    await s.deliver();
+    const shared = { kind: 'new', revision: 2, at: minutesLater(2) };
+    expect(await seenBy(bob)).toEqual([shared]);
+    expect(await seenBy(alice)).toEqual([shared, first]);
+  });
+
+  it('非公開で流した版を公開ノートにすると、その項目を新しいノートとして流し直し、24 時間は更新を流さない', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const bob = s.user('bob').token();
+    const body = 'あ'.repeat(100);
+    const id = await s.createPublished(alice, { markdown: body, visibility: 'private' });
+    const day = 24 * 60;
+    s.setNow(2 * day);
+    const longer = `${body}\n${'い'.repeat(300)}`;
+    await s.republish(id, alice, 0, longer);
+    await s.deliver();
+    // 自分には、非公開の間の更新として出ている
+    expect((await s.feedFor(alice)).items[0]).toMatchObject({ kind: 'update', revision: 2 });
+    const other = await s.createPublished(bob, { markdown: body });
+
+    s.setNow(4 * day);
+    await s.setVisibility(id, alice, 'public', 2);
+    await s.deliver();
+    const seen = async () =>
+      (await s.feedFor(bob)).items.map((i) => ({
+        id: i.note.id,
+        kind: i.kind,
+        revision: i.revision,
+        at: i.at,
+      }));
+    const items = [
+      { id, kind: 'new', revision: 2, at: minutesLater(4 * day) },
+      { id: other, kind: 'new', revision: 1, at: minutesLater(2 * day) },
+    ];
+    expect(await seen()).toEqual(items);
+
+    s.setNow(4 * day + 1);
+    const longest = `${longer}\n${'う'.repeat(500)}`;
+    await s.republish(id, alice, 1, longest);
+    await s.deliver();
+    expect(await seen()).toEqual(items);
+  });
+
+  it('非公開で流した版を、流し直さずに公開ノートにしたら、前の項目はほかの人に返さない。流し直すときも、届くまでは返さない', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const bob = s.user('bob').token();
+    const day = 24 * 60;
+    const body = 'あ'.repeat(100);
+    const long = `${body}\n${'い'.repeat(300)}`;
+    const revisionsOf = async (auth: string, id: string) =>
+      (await s.feedFor(auth)).items.filter((i) => i.note.id === id).map((i) => i.revision);
+
+    // 版 1 を見せたあと、見せずに版 2 で減らし、版 3 で元に戻す。版 3 は版 2 と比べると大きな更新で、見せた版 1 とは同じ
+    const same = await s.createPublished(alice, { markdown: long });
+    const changed = await s.createPublished(alice, { markdown: body });
+    await s.setVisibility(same, alice, 'private', 1);
+    await s.setVisibility(changed, alice, 'private', 1);
+    await s.republish(same, alice, 0, body);
+    s.setNow(2 * day);
+    await s.republish(same, alice, 1, long);
+    await s.republish(changed, alice, 0, long);
+    await s.deliver();
+    expect(await revisionsOf(alice, same)).toEqual([3, 1]);
+    expect(await revisionsOf(alice, changed)).toEqual([2, 1]);
+
+    s.setNow(2 * day + 60);
+    await s.setVisibility(same, alice, 'public', 3);
+    await s.setVisibility(changed, alice, 'public', 2);
+    expect(await revisionsOf(bob, changed)).toEqual([1]);
+    await s.deliver();
+    expect(await revisionsOf(bob, same)).toEqual([1]);
+    expect(await revisionsOf(bob, changed)).toEqual([2, 1]);
+
+    // 流し直さずに公開ノートにしても、更新の間隔は、最後に流したときから数え続ける
+    s.setNow(3 * day - 1);
+    await s.republish(same, alice, 2, `${long}\n${'う'.repeat(500)}`);
+    await s.deliver();
+    expect(await revisionsOf(bob, same)).toEqual([1]);
+    s.setNow(3 * day);
+    await s.republish(same, alice, 3, `${long}\n${'え'.repeat(900)}`);
+    await s.deliver();
+    expect(await revisionsOf(bob, same)).toEqual([5, 1]);
   });
 
   it('公開ノートと自分の非公開ノートだけを返し、他人の非公開ノートは管理者のトークンでも返さない', async () => {

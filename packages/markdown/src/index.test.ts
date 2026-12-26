@@ -523,6 +523,12 @@ describe('renderNote', () => {
     expect(r.headings.map((h) => h.anchor)).toEqual(['a', 'a-1', 'a-1-1', 'a-1-2']);
   });
 
+  it('アンカーは __ で始めない。id は window の同じ名前の変数を隠し、画面が動き出さなくなる', async () => {
+    const r = await renderNote('## __next_f\n\n## a__b\n');
+    expect(r.headings.map((h) => h.anchor)).toEqual(['h__next_f', 'a__b']);
+    expect(r.html).not.toContain('id="__');
+  });
+
   it('見出しは最上位に書いたものだけを返す。引用・リスト・脚注の定義の中の見出しは、アンカーは付けるが含めない', async () => {
     const markdown = '[^1]: # 注の見出し\n\n## A\n\n> ## 引用\n\n- ## 項目\n\n本文[^1]\n\n## B\n';
     const r = await renderNote(markdown);

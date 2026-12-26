@@ -8,7 +8,8 @@ export class MemoryFeedRepository implements FeedRepository {
   private lastSeq = 0;
 
   async add(item: NewFeedItem): Promise<void> {
-    if (!this.items.has(item.revisionId)) {
+    const existing = this.items.get(item.revisionId);
+    if (existing === undefined || existing.at < item.at) {
       this.items.set(item.revisionId, { ...item, seq: ++this.lastSeq });
     }
   }

@@ -1,6 +1,6 @@
 import type { StoredComment } from './comment.js';
 import type { Locale } from './locale.js';
-import { type MailTemplates, type MailText, renderMail } from './mail-template.js';
+import { type MailTemplates, type MailText, renderMail, toMailLine } from './mail-template.js';
 import type { AuthorType } from './note.js';
 
 /**
@@ -187,7 +187,7 @@ export function notificationMail(
   templates: MailTemplates,
 ): MailText {
   const words = mailWords[locale];
-  const titleOf = (title: string) => words.title(title.trim() === '' ? words.untitled : title);
+  const titleOf = (title: string) => words.title(toMailLine(title) || words.untitled);
   const { url, settingsUrl } = content;
   const common = { note: titleOf(content.noteTitle), url, settingsUrl };
   if (content.kind === 'like') {
@@ -228,13 +228,13 @@ export function notificationMail(
   return renderMail(content.kind, locale, { ...common, actor, quote }, templates);
 }
 
-/** 引用の行。長ければ先頭だけにする */
+/** 引用の行。長ければ先頭だけにする。改行として見せるメールソフトがある文字は、どれも行の区切りにし、「> 」の付かない行を作らせない */
 function quoted(body: string): string {
   const chars = [...body];
   const excerpt =
     chars.length > MAIL_EXCERPT_LENGTH ? `${chars.slice(0, MAIL_EXCERPT_LENGTH).join('')}…` : body;
   return excerpt
-    .split(/\r?\n/)
+    .split(/\r\n?|[\n\v\f\u0085\u2028\u2029]/)
     .map((line) => `> ${line}`)
     .join('\n');
 }
