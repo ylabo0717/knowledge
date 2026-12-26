@@ -1,4 +1,5 @@
 import {
+  ATTACHMENT_USAGE_UPLOADERS_MAX,
   type adminUser,
   type auditLog,
   dateTimeInput,
@@ -538,7 +539,7 @@ export function adminRouter(deps: AppDeps) {
     },
     attachments: {
       usage: os.admin.attachments.usage.use(signedIn(deps)).handler(async ({ context, errors }) => {
-        const usage = await attachmentUsage(deps, context.viewer);
+        const usage = await attachmentUsage(deps, context.viewer, ATTACHMENT_USAGE_UPLOADERS_MAX);
         if (usage === 'forbidden') throw errors.FORBIDDEN();
         return usage;
       }),

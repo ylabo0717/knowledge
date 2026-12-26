@@ -526,9 +526,7 @@ export class PostgresSiteSettingsRepository implements SiteSettingsRepository {
                   eq(siteSettings.defaultEditorMode, base.defaultEditorMode),
                   eq(siteSettings.searchParaphrases, base.searchParaphrases),
                   eq(siteSettings.fileMaxMib, base.fileMaxMib),
-                  base.uploadQuotaGib === null
-                    ? isNull(siteSettings.uploadQuotaGib)
-                    : eq(siteSettings.uploadQuotaGib, base.uploadQuotaGib),
+                  sql`${siteSettings.uploadQuotaGib} is not distinct from ${base.uploadQuotaGib}`,
                 ),
               )
               .returning({ id: siteSettings.id });

@@ -337,16 +337,14 @@ export async function updateSiteSettings(
   return updateSiteSettings(deps, viewer, next, base);
 }
 
-/** 管理画面に並べる、添付ファイルの多い人の数。容量を使っている人を見つけるためのもので、全員は並べない */
-const USAGE_UPLOADERS_LIMIT = 100;
-
-/** 添付ファイルの使用量 */
+/** 添付ファイルの使用量。人は、合計の大きい順に limit 人まで */
 export async function attachmentUsage(
   deps: { attachments: Pick<AttachmentRepository, 'usage'> },
   viewer: Viewer,
+  limit: number,
 ): Promise<AttachmentUsage | 'forbidden'> {
   if (!isAdmin(viewer)) return 'forbidden';
-  return deps.attachments.usage(USAGE_UPLOADERS_LIMIT);
+  return deps.attachments.usage(limit);
 }
 
 /** 管理画面に並べる、失敗したイベントの数。再実行して減れば、残りが出てくる */

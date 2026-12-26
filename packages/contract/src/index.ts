@@ -1927,9 +1927,12 @@ export const failedDelivery = z.object({
 /** 添付ファイルの数と、本体の大きさの合計（バイト）。表紙と、画面に表示するための PDF は含まない */
 const fileTotals = z.object({ files: z.int(), bytes: z.int() });
 
+/** 添付ファイルの使用量に並べる人の数。容量を使っている人を見つけるためのもので、全員は並べない */
+export const ATTACHMENT_USAGE_UPLOADERS_MAX = 100;
+
 /** 添付ファイルの使用量（管理画面の /admin/attachments） */
 export const attachmentUsage = fileTotals.extend({
-  /** アップロードした人ごと。合計の大きい順に 100 人まで */
+  /** アップロードした人ごと。合計の大きい順に ATTACHMENT_USAGE_UPLOADERS_MAX 人まで */
   uploaders: z.array(fileTotals.extend({ user: userSummary })),
 });
 
@@ -5856,7 +5859,7 @@ export const contract = {
           method: 'GET',
           path: '/admin/attachments/usage',
           summary: '添付ファイルの使用量（管理）',
-          description: `残っている添付ファイルの数と大きさの合計（バイト）を、全体（files・bytes）と、アップロードした人ごと（uploaders。合計の大きい順に 100 人まで）に返す。無効にした人も含む。数えるのはアップロードされた本体で、サーバーが作った表紙と表示用の PDF、アイコンは含まない。どのノートとコメントにも使われていないファイルも、ジョブが消すまでは数える。${ADMIN_ONLY}`,
+          description: `残っている添付ファイルの数と大きさの合計（バイト）を、全体（files・bytes）と、アップロードした人ごと（uploaders。合計の大きい順に ${ATTACHMENT_USAGE_UPLOADERS_MAX} 人まで）に返す。無効にした人も含む。数えるのはアップロードされた本体で、サーバーが作った表紙と表示用の PDF、アイコンは含まない。どのノートとコメントにも使われていないファイルも、ジョブが消すまでは数える。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

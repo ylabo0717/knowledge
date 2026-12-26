@@ -183,13 +183,9 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
     const ids = new Set([...this.rows.values()].map((a) => a.uploaderId));
     const uploaders: AttachmentUsage['uploaders'] = [];
     for (const uploaderId of ids) {
-      const user = await this.users.findById(uploaderId);
+      const user = this.users.owner(uploaderId);
       if (user === null) continue;
-      const { id, handle, displayName, disabled } = user;
-      uploaders.push({
-        user: { id, handle, displayName, disabled },
-        ...this.totals((a) => a.uploaderId === id),
-      });
+      uploaders.push({ user, ...this.totals((a) => a.uploaderId === uploaderId) });
     }
     uploaders.sort((a, b) => b.bytes - a.bytes || (a.user.handle < b.user.handle ? -1 : 1));
     return { ...this.totals(() => true), uploaders: uploaders.slice(0, limit) };

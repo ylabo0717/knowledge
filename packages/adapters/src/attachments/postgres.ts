@@ -29,6 +29,7 @@ import {
 import { isUuid } from '../ids/uuidv7.js';
 import { outboxRow } from '../outbox/postgres.js';
 import { reserveCleanup, takeReservation } from '../storage-cleanups/postgres.js';
+import { ownerColumns, toOwner } from '../users/owner.js';
 
 const { attachments, attachmentPreviews, attachmentVariants, outboxEvents, users } = schema;
 
@@ -351,28 +352,21 @@ export class PostgresAttachmentRepository implements AttachmentRepository {
     // 全体と人ごとを別に数えると、間に増えたファイルで合わなくなるので、1 つの文で数える
     const rows = await this.db
       .select({
-        id: users.id,
-        handle: users.handle,
-        displayName: users.displayName,
-        status: users.status,
+        user: ownerColumns,
         files,
         bytes: totalBytes,
         allFiles: sql<number>`sum(count(*)) over ()`.mapWith(Number),
-        allBytes: sql<number>`sum(sum(${attachments.size})) over ()`.mapWith(Number),
+        allBytes: sql<number>`sum(${totalBytes}) over ()`.mapWith(Number),
       })
       .from(attachments)
       .innerJoin(users, eq(users.id, attachments.uploaderId))
       .groupBy(users.id)
-      .orderBy(desc(sql`sum(${attachments.size})`), sql`${users.handle} collate "C"`)
+      .orderBy(desc(totalBytes), sql`${users.handle} collate "C"`)
       .limit(limit);
     return {
       files: rows[0]?.allFiles ?? 0,
       bytes: rows[0]?.allBytes ?? 0,
-      uploaders: rows.map(({ id, handle, displayName, status, files, bytes }) => ({
-        user: { id, handle, displayName, disabled: status === 'disabled' },
-        files,
-        bytes,
-      })),
+      uploaders: rows.map(({ user, files, bytes }) => ({ user: toOwner(user), files, bytes })),
     };
   }
 

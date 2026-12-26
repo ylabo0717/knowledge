@@ -1,3 +1,4 @@
+import { ATTACHMENT_USAGE_UPLOADERS_MAX } from '@knowledge/contract';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
@@ -64,7 +65,7 @@ async function Usage() {
           <EmptyState>{t('empty')}</EmptyState>
         ) : (
           <>
-            <p>{t('uploadersGuide', { max: 100 })}</p>
+            <p>{t('uploadersGuide', { max: ATTACHMENT_USAGE_UPLOADERS_MAX })}</p>
             <ScrollArea label={t('uploaders')}>
               <table className={table}>
                 <thead>
