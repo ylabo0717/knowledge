@@ -1002,7 +1002,18 @@ export class MemoryNoteRepository implements NoteRepository {
     return [...this.rows.values()]
       .flatMap((row) =>
         row.ownerId === ownerId && row.trash !== null
-          ? [{ id: row.id, title: row.title, body: row.body, ...row.trash }]
+          ? [
+              {
+                id: row.id,
+                title: row.title,
+                body: row.body,
+                visibility: row.visibility,
+                readers: this.peopleOf(row.readerIds),
+                coEditors: this.peopleOf(row.coEditorIds),
+                publishedRevision: row.published?.revision.number ?? null,
+                ...row.trash,
+              },
+            ]
           : [],
       )
       .toSorted(

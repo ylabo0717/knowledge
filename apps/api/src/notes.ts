@@ -267,6 +267,10 @@ function toTrashedOutput({ note, provisionalTitle }: TrashListItem): z.input<typ
     id: note.id,
     title: note.title,
     provisionalTitle,
+    visibility: note.visibility,
+    readers: note.readers,
+    coEditors: note.coEditors,
+    publishedRevision: note.publishedRevision,
     deletedAt: note.deletedAt.toISOString(),
     purgeAfter: note.purgeAfter.toISOString(),
   };

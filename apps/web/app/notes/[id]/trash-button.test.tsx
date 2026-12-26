@@ -16,12 +16,12 @@ import { TrashButton } from './trash-button';
 let root: Root;
 let finish: () => Promise<void>;
 /** ノートの画面。shown が false なら、ほかのページへ移って隠れている */
-const page = (shown = true) =>
+const page = (shown = true, shared = false) =>
   act(async () =>
     root.render(
       <WithMessages>
         <Activity mode={shown ? 'visible' : 'hidden'}>
-          <TrashButton id="n-1" />
+          <TrashButton id="n-1" shared={shared} />
         </Activity>
       </WithMessages>,
     ),
@@ -46,6 +46,13 @@ afterEach(async () => {
   await act(async () => root.unmount());
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+});
+
+it('共有中だけ、移す前に読者への影響を示す', async () => {
+  expect(document.body.textContent).not.toContain('ブックマーク');
+  await page(true, true);
+  expect(document.body.textContent).toContain('ブックマーク');
+  expect(trash).not.toHaveBeenCalled();
 });
 
 it('移せなければ、ゴミ箱へ移したノートとして覚えない', async () => {

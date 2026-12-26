@@ -3,7 +3,7 @@
 import { isDefinedError, safe } from '@orpc/client';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { TrashIcon } from '../../../components/ui/icons';
 import { browserApi } from '../../../lib/api';
@@ -25,12 +25,15 @@ import { Failure } from '../../failure-message';
  */
 export function TrashButton({
   id,
+  shared,
   onMovingChange,
 }: {
   id: string;
+  shared: boolean;
   onMovingChange?: (moving: boolean) => void;
 }) {
   const t = useTranslations('TrashButton');
+  const impact = useId();
   const errorMessage = useApiErrorMessage();
   const router = useRouter();
   const [pending, setPendingState] = useState(false);
@@ -83,7 +86,17 @@ export function TrashButton({
 
   return (
     <div>
-      <Button onClick={moveToTrash} disabled={pending} data-agent-confirm={t('agent')}>
+      {shared && (
+        <p id={impact} className="mt-0 mb-1 text-meta">
+          {t('impact')}
+        </p>
+      )}
+      <Button
+        aria-describedby={shared ? impact : undefined}
+        onClick={moveToTrash}
+        disabled={pending}
+        data-agent-confirm={t('agent')}
+      >
         <TrashIcon />
         {t('trash')}
       </Button>

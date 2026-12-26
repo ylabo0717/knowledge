@@ -568,11 +568,12 @@ export interface NoteTrash {
 }
 
 /** ゴミ箱の一覧に並べるノート。本人にだけ見せるので、題と本文は下書きのもの */
-export interface TrashedNote extends NoteTrash {
-  id: string;
-  title: string;
-  body: string;
-}
+export interface TrashedNote
+  extends NoteTrash,
+    Pick<
+      NoteDraft,
+      'id' | 'title' | 'body' | 'visibility' | 'readers' | 'coEditors' | 'publishedRevision'
+    > {}
 
 export interface NoteAccessInfo {
   ownerId: string;

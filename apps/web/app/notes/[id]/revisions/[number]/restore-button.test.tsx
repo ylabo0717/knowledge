@@ -102,3 +102,19 @@ it('ほかのノートの保存には巻き込まれない', async () => {
   await confirmRestore();
   expect(push).toHaveBeenCalledWith('/notes/n-1/edit');
 });
+
+it('確認時に下書きで変わる項目と公開版への影響が分かる', async () => {
+  await press('main');
+  const text = document.querySelector('[role=alertdialog]')?.textContent;
+  for (const field of [
+    'タイトル',
+    '本文',
+    'タグ',
+    '絵文字',
+    'AI 生成',
+    '公開中の内容は変わりません',
+  ]) {
+    expect(text).toContain(field);
+  }
+  expect(restore).not.toHaveBeenCalled();
+});

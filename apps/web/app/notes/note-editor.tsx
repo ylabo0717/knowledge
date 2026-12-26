@@ -66,7 +66,11 @@ import { listedAs } from '../../lib/own-notes';
 import { renameHere } from '../../lib/pending-move';
 import { readAfterSentSaves } from '../../lib/pending-saves';
 import { publishPlan } from '../../lib/publish-confirm';
-import { publicationAudience, publicationStatus } from '../../lib/restricted-audience';
+import {
+  hasTrashAudience,
+  publicationAudience,
+  publicationStatus,
+} from '../../lib/restricted-audience';
 import { createdEvent, refusedEvent, updatedEvent } from '../../lib/save-events';
 import { wasTrashed } from '../../lib/trashed-notes';
 import { useBodyWords } from '../../lib/use-body-words';
@@ -792,7 +796,11 @@ function Editor({
       {created && !coEditing && (
         // 持ち主は、読む画面に寄らなくても、書く画面からゴミ箱へ移せる。移す前に、書いた内容の保存が済むのを待つ（TrashButton）
         <div className="flex justify-end">
-          <TrashButton id={created.id} onMovingChange={setTrashing} />
+          <TrashButton
+            id={created.id}
+            shared={hasTrashAudience(created.publishedRevision, created.coEditors)}
+            onMovingChange={setTrashing}
+          />
         </div>
       )}
     </div>

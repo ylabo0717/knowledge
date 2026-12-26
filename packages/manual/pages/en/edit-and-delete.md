@@ -35,7 +35,7 @@ When you select **Move to trash**, the note goes to the trash and others can no 
 
 ![The trash, with numbers on Restore and Permanently delete](/manual/en/edit-and-delete-trash.png)
 
-1. Select **Restore** to put the note back.
+1. Select **Restore**. If a dialog opens, check who can read the note and select **Restore** again. Previous links and bookmarks work immediately.
 2. Select **Permanently delete** to delete it right away. You can't undo this.
 
 Notes are deleted permanently after 30 days in the trash. You can open the trash from the menu.

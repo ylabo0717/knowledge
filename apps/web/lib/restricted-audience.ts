@@ -32,3 +32,10 @@ export function publicationAudience({
 export function publicationStatus(target: ChosenPeople, audience: Audience) {
   return { closed: publicationAudience(applyAudience(target, audience)).closed };
 }
+
+export function hasTrashAudience(
+  publishedRevision: NoteDraft['publishedRevision'],
+  coEditors: NoteDraft['coEditors'],
+) {
+  return publishedRevision !== null || coEditors.some((person) => !person.disabled);
+}
