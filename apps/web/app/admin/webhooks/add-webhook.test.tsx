@@ -10,6 +10,7 @@ vi.mock('../../../lib/api', () => ({ browserApi: { admin: { webhooks: { create }
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
 import { AddWebhook } from './add-webhook';
+import { SecretNotices } from './secret-notices';
 
 let root: Root;
 beforeEach(async () => {
@@ -18,7 +19,7 @@ beforeEach(async () => {
   await act(async () =>
     root.render(
       <WithMessages>
-        <AddWebhook />
+        <SecretNotices form={<AddWebhook />}>{null}</SecretNotices>
       </WithMessages>,
     ),
   );

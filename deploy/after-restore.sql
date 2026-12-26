@@ -185,10 +185,10 @@ begin
     as p (name text, value jsonb, updated_at timestamptz);
   delete from webhooks;
   create temp table previous_webhooks on commit drop as
-  select * from dblink(source, 'select id, url, secret, created_by, created_at from webhooks')
-    as p (id uuid, url text, secret text, created_by uuid, created_at timestamptz);
-  insert into webhooks (id, url, secret, created_by, created_at)
-  select w.id, w.url, w.secret, w.created_by, w.created_at
+  select * from dblink(source, 'select id, url, secret, previous_secrets, created_by, created_at from webhooks')
+    as p (id uuid, url text, secret text, previous_secrets jsonb, created_by uuid, created_at timestamptz);
+  insert into webhooks (id, url, secret, previous_secrets, created_by, created_at)
+  select w.id, w.url, w.secret, w.previous_secrets, w.created_by, w.created_at
   from previous_webhooks w join users u on u.id = w.created_by;
   get diagnostics n = row_count;
   insert into restored (what, count) values ('戻す前と同じにした Webhook', n);

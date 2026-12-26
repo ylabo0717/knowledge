@@ -9,9 +9,14 @@ import { uuidV7Ids } from '../ids/uuidv7.js';
 import type { MemoryUserRepository } from '../users/memory.js';
 import { newWebhookSecret } from './secret.js';
 
-type Row = Webhook & { secret: string; deliveredSeq: number | null };
+type Row = Webhook & {
+  secret: string;
+  previous: { secret: string; until: Date }[];
+  deliveredSeq: number | null;
+};
 
-const toWebhook = ({ secret: _, deliveredSeq: __, ...webhook }: Row): Webhook => webhook;
+const toWebhook = ({ secret: _, previous: __, deliveredSeq: ___, ...webhook }: Row): Webhook =>
+  webhook;
 
 /** メモリーに持つ Webhook の送り先。監査ログは users の audits に書く */
 export class MemoryWebhookRepository implements WebhookRepository {
@@ -38,11 +43,32 @@ export class MemoryWebhookRepository implements WebhookRepository {
       lastError: null,
       nextAttemptAt: null,
       secret: newWebhookSecret(),
+      previous: [],
       deliveredSeq: null,
     };
     this.rows.set(id, row);
     this.users.audits.push({ id: uuidV7Ids.newId(), ...audit });
     return { webhook: toWebhook(row), secret: row.secret };
+  }
+
+  async rotateSecret(
+    id: string,
+    { now, previousUntil }: { now: Date; previousUntil: Date },
+    audit: (url: string) => AuditEntry,
+  ): Promise<{ webhook: Webhook; secret: string; previousUntil: Date | null } | null> {
+    const row = this.rows.get(id);
+    if (row === undefined) return null;
+    row.previous = [
+      { secret: row.secret, until: previousUntil },
+      ...row.previous.filter(({ until }) => until > now),
+    ];
+    row.secret = newWebhookSecret();
+    this.users.audits.push({ id: uuidV7Ids.newId(), ...audit(row.url) });
+    return {
+      webhook: toWebhook(row),
+      secret: row.secret,
+      previousUntil: row.previous.at(-1)?.until ?? previousUntil,
+    };
   }
 
   async delete(id: string, audit: (url: string) => AuditEntry): Promise<void> {
@@ -66,7 +92,12 @@ export class MemoryWebhookRepository implements WebhookRepository {
           (deliveredSeq === null || deliveredSeq < latestSeq) &&
           (nextAttemptAt === null || nextAttemptAt <= now),
       )
-      .map(({ id, url, secret, attempts }) => ({ id, url, secret, attempts }));
+      .map(({ id, url, secret, previous, attempts }) => ({
+        id,
+        url,
+        secrets: [secret, ...previous.filter(({ until }) => until > now).map((p) => p.secret)],
+        attempts,
+      }));
   }
 
   async recordDelivered(id: string, seq: number, at: Date): Promise<void> {

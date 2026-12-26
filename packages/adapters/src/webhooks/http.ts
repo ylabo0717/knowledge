@@ -6,6 +6,7 @@ import { isIP, type LookupFunction } from 'node:net';
 import type {
   WebhookFailure,
   WebhookMessage,
+  WebhookSecrets,
   WebhookSender,
   WebhookSendResult,
 } from '@knowledge/core';
@@ -21,7 +22,7 @@ class AddressNotAllowedError extends Error {
   override readonly name = 'AddressNotAllowedError';
 }
 
-/** Standard Webhooks の署名（webhook-signature の値）。timestamp は送る時刻の UNIX 時間（秒） */
+/** Standard Webhooks の署名（webhook-signature に並べる値の 1 つ）。timestamp は送る時刻の UNIX 時間（秒） */
 function webhookSignature(secret: string, id: string, timestamp: number, body: string): string {
   const signature = createHmac('sha256', webhookKey(secret)).update(`${id}.${timestamp}.${body}`);
   return `v1,${signature.digest('base64')}`;
@@ -46,7 +47,7 @@ export class HttpWebhookSender implements WebhookSender {
   }
 
   async send(
-    target: { url: string; secret: string },
+    target: { url: string; secrets: WebhookSecrets },
     { id, type, at }: WebhookMessage,
   ): Promise<WebhookSendResult> {
     const url = new URL(target.url);
@@ -66,7 +67,10 @@ export class HttpWebhookSender implements WebhookSender {
           'content-type': 'application/json',
           'webhook-id': id,
           'webhook-timestamp': timestamp,
-          'webhook-signature': webhookSignature(target.secret, id, timestamp, body),
+          // 受け取る側は、どれか 1 つが合えばよい（Standard Webhooks の、秘密の値を交換するときの形）
+          'webhook-signature': target.secrets
+            .map((secret) => webhookSignature(secret, id, timestamp, body))
+            .join(' '),
         },
       });
       const timer = this.timers.setTimeout(() => finish(failed('TIMEOUT')), WEBHOOK_TIMEOUT_MS);

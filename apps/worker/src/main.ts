@@ -136,7 +136,8 @@ async function main() {
   const storageCleanups = new PostgresStorageCleanupRepository(db);
   const contents = new WorkerContentReader();
   const converter = new GotenbergOfficeConverter(officeConverterUrlFromEnv(process.env));
-  const webhooks = new PostgresWebhookRepository(db);
+  const cipher = secretCipherFromEnv(process.env);
+  const webhooks = new PostgresWebhookRepository(db, cipher);
   const webhookSender = new HttpWebhookSender();
   const settingGroups = new PostgresSettingGroupRepository(db);
   const mailSettings = {
@@ -144,7 +145,7 @@ async function main() {
     mailServer: {
       env: mailServerFromEnv(process.env),
       sender: new SmtpMailSender(),
-      cipher: secretCipherFromEnv(process.env),
+      cipher,
     },
   };
   /** メールに書く画面の URL の起点 */
@@ -206,7 +207,7 @@ async function main() {
     if (delivered > 0) logger.info('{delivered} 件の Webhook へ知らせた', { delivered });
     for (const failure of failed) {
       logger.warn(
-        'Webhook {id}（{url}）へ知らせられなかった（{reason}）。{nextAttemptAt} に送り直す',
+        'Webhook {id}（{origin}）へ知らせられなかった（{reason}）。{nextAttemptAt} に送り直す',
         { ...failure },
       );
     }

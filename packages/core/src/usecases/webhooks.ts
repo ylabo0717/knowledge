@@ -1,7 +1,9 @@
+import type { AuditEntry } from '../domain/audit.js';
 import type { Viewer } from '../domain/note.js';
 import {
   nextWebhookAttemptAt,
-  urlWithoutQuery,
+  urlOrigin,
+  WEBHOOK_SECRET_OVERLAP_MS,
   type Webhook,
   type WebhookFailure,
 } from '../domain/webhook.js';
@@ -12,8 +14,18 @@ import type {
   NoteRepository,
   WebhookRepository,
   WebhookSender,
+  WebhookSendResult,
 } from '../ports/index.js';
 import { isAdmin } from './admin.js';
+
+/** 監査ログの記録。URL のパスとクエリーには合言葉が入ることがあるので、オリジンだけを残す */
+const webhookAudit = (
+  viewer: Viewer,
+  action: 'webhook.created' | 'webhook.secret_rotated' | 'webhook.deleted',
+  targetId: string,
+  url: string,
+  at: Date,
+): AuditEntry => ({ actorId: viewer.userId, action, targetId, detail: urlOrigin(url), at });
 
 /** 登録した送り先を、新しい順に返す。管理者だけが使える */
 export async function listWebhooks(
@@ -35,13 +47,7 @@ export async function addWebhook(
   const now = deps.clock.now();
   return deps.webhooks.create(
     { id, url, createdBy: viewer.userId, createdAt: now },
-    {
-      actorId: viewer.userId,
-      action: 'webhook.created',
-      targetId: id,
-      detail: urlWithoutQuery(url),
-      at: now,
-    },
+    webhookAudit(viewer, 'webhook.created', id, url, now),
   );
 }
 
@@ -52,14 +58,27 @@ export async function deleteWebhook(
   id: string,
 ): Promise<'deleted' | 'forbidden'> {
   if (!isAdmin(viewer)) return 'forbidden';
-  await deps.webhooks.delete(id, (url) => ({
-    actorId: viewer.userId,
-    action: 'webhook.deleted',
-    targetId: id,
-    detail: urlWithoutQuery(url),
-    at: deps.clock.now(),
-  }));
+  await deps.webhooks.delete(id, (url) =>
+    webhookAudit(viewer, 'webhook.deleted', id, url, deps.clock.now()),
+  );
   return 'deleted';
+}
+
+/** 署名に使う秘密の値を交換し、新しい値を返す（返すのはこのときだけ）。previousUntil までは、前の値でも署名する。前の値を読めなければ null */
+export async function rotateWebhookSecret(
+  deps: { webhooks: Pick<WebhookRepository, 'rotateSecret'>; clock: Clock },
+  viewer: Viewer,
+  id: string,
+): Promise<
+  { webhook: Webhook; secret: string; previousUntil: Date | null } | 'forbidden' | 'not_found'
+> {
+  if (!isAdmin(viewer)) return 'forbidden';
+  const now = deps.clock.now();
+  const previousUntil = new Date(now.getTime() + WEBHOOK_SECRET_OVERLAP_MS);
+  const rotated = await deps.webhooks.rotateSecret(id, { now, previousUntil }, (url) =>
+    webhookAudit(viewer, 'webhook.secret_rotated', id, url, now),
+  );
+  return rotated === null ? 'not_found' : rotated;
 }
 
 /** 失敗して再送を待っている送り先へ、次の配信ですぐ送る。待っていなければ何もしない */
@@ -80,10 +99,10 @@ export interface WebhookDeps {
   clock: Clock;
 }
 
-/** 届かなかった送信。ログに残すので、url はクエリーを除いたもの */
+/** 届かなかった送信。ログに残すので、URL はオリジンだけ */
 export interface FailedWebhook {
   id: string;
-  url: string;
+  origin: string;
   attempts: number;
   reason: WebhookFailure;
   code: string | null;
@@ -110,13 +129,17 @@ export async function deliverWebhooks(
 /** 1 つの送り先へ送り、結果を記録する。届けば null */
 async function deliverTo(
   { webhooks, sender, clock }: WebhookDeps,
-  { id, url, secret, attempts: before }: DueWebhook,
+  { id, url, secrets, attempts: before }: DueWebhook,
   latestSeq: number,
 ): Promise<FailedWebhook | null> {
-  const result = await sender.send(
-    { url, secret },
-    { id: `msg_${id}_${latestSeq}`, type: 'notes.changed', at: clock.now() },
-  );
+  // 署名のない知らせは、受け取る側が本物か確かめられないので送らない
+  const result: WebhookSendResult =
+    secrets === null
+      ? { kind: 'failed', reason: 'SECRET_UNREADABLE', code: null }
+      : await sender.send(
+          { url, secrets },
+          { id: `msg_${id}_${latestSeq}`, type: 'notes.changed', at: clock.now() },
+        );
   const now = clock.now();
   if (result.kind === 'delivered') {
     await webhooks.recordDelivered(id, latestSeq, now);
@@ -126,5 +149,5 @@ async function deliverTo(
   const attempts = before + 1;
   const nextAttemptAt = nextWebhookAttemptAt(attempts, now);
   await webhooks.recordFailed(id, latestSeq, { attempts, reason, nextAttemptAt });
-  return { id, url: urlWithoutQuery(url), attempts, reason, code, nextAttemptAt };
+  return { id, origin: urlOrigin(url), attempts, reason, code, nextAttemptAt };
 }

@@ -1,0 +1,2 @@
+ALTER TYPE "public"."audit_action" ADD VALUE 'webhook.secret_rotated' BEFORE 'user.sso_linked';--> statement-breakpoint
+ALTER TABLE "webhooks" ADD COLUMN "previous_secrets" jsonb DEFAULT '[]'::jsonb NOT NULL;

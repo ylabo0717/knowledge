@@ -32,6 +32,7 @@ vi.mock('./settings/avatar-form', () => ({ AvatarForm: () => null }));
 
 import { SettingsForm } from './admin/settings/settings-form';
 import { AddWebhook } from './admin/webhooks/add-webhook';
+import { SecretNotices } from './admin/webhooks/secret-notices';
 import { DisplayNameForm } from './settings/display-name-form';
 import { IntroductionForm } from './settings/introduction-form';
 import { MyDisplayName } from './settings/my-display-name';
@@ -218,7 +219,7 @@ describe('足したら欄を空にするフォーム', () => {
     },
     {
       name: '送り先の追加',
-      form: <AddWebhook />,
+      form: <SecretNotices form={<AddWebhook />}>{null}</SecretNotices>,
       field: 'url',
       sent: 'https://example.com/a',
       next: 'https://example.com/b',

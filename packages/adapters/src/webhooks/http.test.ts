@@ -52,7 +52,9 @@ describe('HttpWebhookSender', () => {
   });
 
   it('変更があったことだけを、署名を付けた JSON の POST で送る', async () => {
-    expect(await local().send({ url: `${origin}/hooks?key=1`, secret }, message)).toEqual({
+    expect(
+      await local().send({ url: `${origin}/hooks?key=1`, secrets: [secret] }, message),
+    ).toEqual({
       kind: 'delivered',
     });
     expect(received).toHaveLength(1);
@@ -70,11 +72,19 @@ describe('HttpWebhookSender', () => {
     });
   });
 
+  it('秘密の値が 2 つあれば（交換してすぐ）、両方の署名を空白で区切って付ける', async () => {
+    const newer = `whsec_${Buffer.from('n'.repeat(32)).toString('base64')}`;
+    await local().send({ url: origin, secrets: [newer] }, message);
+    await local().send({ url: origin, secrets: [newer, secret] }, message);
+    const [only, both] = received.map(({ headers }) => headers['webhook-signature']);
+    expect(both).toBe(`${only} v1,t8YIuXShmGB/C7aAwRiP6bbsbBCRlpeYXxcl6yt2DpU=`);
+  });
+
   it.each([400, 404, 410, 500, 503])(
     '2xx でない応答（%i）は、状態を分類にした失敗',
     async (status) => {
       respond = (res) => res.writeHead(status).end('受け取る側の説明');
-      expect(await local().send({ url: origin, secret }, message)).toEqual(
+      expect(await local().send({ url: origin, secrets: [secret] }, message)).toEqual(
         failed(`HTTP_${status}`),
       );
     },
@@ -82,7 +92,7 @@ describe('HttpWebhookSender', () => {
 
   it.each([301, 302, 307, 308])('転送（%i）は追わずに失敗にする', async (status) => {
     respond = (res) => res.writeHead(status, { location: `${origin}/moved` }).end();
-    expect(await local().send({ url: `${origin}/hooks`, secret }, message)).toEqual(
+    expect(await local().send({ url: `${origin}/hooks`, secrets: [secret] }, message)).toEqual(
       failed(`HTTP_${status}`),
     );
     expect(received.map(({ path }) => path)).toEqual(['/hooks']);
@@ -95,7 +105,9 @@ describe('HttpWebhookSender', () => {
         res.writeHead(200).write('終わらない本文');
       };
     });
-    expect(await local().send({ url: origin, secret }, message)).toEqual({ kind: 'delivered' });
+    expect(await local().send({ url: origin, secrets: [secret] }, message)).toEqual({
+      kind: 'delivered',
+    });
     await closed;
   });
 
@@ -110,7 +122,7 @@ describe('HttpWebhookSender', () => {
     });
     let settled = false;
     const result = local(timers)
-      .send({ url: origin, secret }, message)
+      .send({ url: origin, secrets: [secret] }, message)
       .finally(() => {
         settled = true;
       });
@@ -129,14 +141,14 @@ describe('HttpWebhookSender', () => {
     await new Promise<void>((resolve) => stopped.listen(0, '127.0.0.1', resolve));
     const { port } = stopped.address() as AddressInfo;
     await new Promise<void>((resolve) => stopped.close(() => resolve()));
-    expect(await local().send({ url: `http://127.0.0.1:${port}/`, secret }, message)).toEqual(
-      failed('CONNECTION_FAILED', 'ECONNREFUSED'),
-    );
+    expect(
+      await local().send({ url: `http://127.0.0.1:${port}/`, secrets: [secret] }, message),
+    ).toEqual(failed('CONNECTION_FAILED', 'ECONNREFUSED'));
   });
 
   it('https の送り先には TLS でつなぎ、相手が TLS を話さなくても平文では送らない', async () => {
     const url = origin.replace('http:', 'https:');
-    expect(await local().send({ url, secret }, message)).toMatchObject({
+    expect(await local().send({ url, secrets: [secret] }, message)).toMatchObject({
       kind: 'failed',
       reason: 'CONNECTION_FAILED',
     });
@@ -145,14 +157,14 @@ describe('HttpWebhookSender', () => {
 
   it('応答を返さずに切られても、HTTP でない切り替え（101）を返されても、待ち続けずに失敗にする', async () => {
     respond = (res) => res.destroy();
-    expect(await local().send({ url: origin, secret }, message)).toEqual(
+    expect(await local().send({ url: origin, secrets: [secret] }, message)).toEqual(
       failed('CONNECTION_FAILED', 'ECONNRESET'),
     );
     respond = (res) => {
       res.writeHead(101, { connection: 'upgrade', upgrade: 'websocket' });
       res.end();
     };
-    expect(await local().send({ url: origin, secret }, message)).toMatchObject({
+    expect(await local().send({ url: origin, secrets: [secret] }, message)).toMatchObject({
       kind: 'failed',
       reason: 'CONNECTION_FAILED',
     });
@@ -162,7 +174,10 @@ describe('HttpWebhookSender', () => {
     const { port } = new URL(origin);
     for (const host of ['127.0.0.1', '[::ffff:127.0.0.1]', '2130706433', 'localhost']) {
       expect(
-        await new HttpWebhookSender().send({ url: `http://${host}:${port}/`, secret }, message),
+        await new HttpWebhookSender().send(
+          { url: `http://${host}:${port}/`, secrets: [secret] },
+          message,
+        ),
       ).toEqual(failed('ADDRESS_NOT_ALLOWED'));
     }
     expect(received).toEqual([]);
@@ -177,7 +192,7 @@ describe('HttpWebhookSender', () => {
       },
     });
     const url = origin.replace('127.0.0.1', 'localhost');
-    expect(await sender.send({ url, secret }, message)).toEqual({ kind: 'delivered' });
+    expect(await sender.send({ url, secrets: [secret] }, message)).toEqual({ kind: 'delivered' });
     expect(checked).toContain('127.0.0.1');
     expect(received[0]?.headers.host).toBe(new URL(url).host);
   });

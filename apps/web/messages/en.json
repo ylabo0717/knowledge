@@ -2310,6 +2310,7 @@
       "promoted": "Changed <user>{name}</user>'s role to Admin",
       "demoted": "Changed <user>{name}</user>'s role to Member",
       "webhookCreated": "Added a webhook ({url})",
+      "webhookSecretRotated": "Rotated the signing secret of a webhook ({url})",
       "webhookDeleted": "Deleted a webhook ({url})",
       "ssoLinked": "Linked an SSO account ({issuer})",
       "loginBlocked": "Paused logins for <user>{name}</user> after too many wrong login codes",
@@ -2426,12 +2427,13 @@
       "http": "HTTP {status} response",
       "TIMEOUT": "no response in time",
       "CONNECTION_FAILED": "couldn't connect",
-      "ADDRESS_NOT_ALLOWED": "address not allowed"
+      "ADDRESS_NOT_ALLOWED": "address not allowed",
+      "SECRET_UNREADABLE": "the signing secret can't be read and must be rotated"
     }
   },
   "AddWebhook": {
     "failed": "Couldn't add the webhook. Check that the URL starts with http:// or https:// and doesn't include a username, password, or #, and then try again.",
-    "unsettled": "Couldn't confirm whether the webhook was added. Check your connection, then open this page in another tab and look at the list. If it's there, its signing secret can't be shown, so delete it and add it again.",
+    "unsettled": "Couldn't confirm whether the webhook was added. Check your connection, then open this page in another tab and look at the list. If it's there, select “Rotate secret” to get a signing secret.",
     "added": "{url} was added. You'll see the signing secret only once. Copy it and add it to the system that receives the webhook.",
     "url": "Webhook URL",
     "urlExample": "https://search.example.com/hooks",
@@ -2441,8 +2443,21 @@
   "ResendWebhook": {
     "failed": "Couldn't resend. Try again.",
     "resend": "Resend now",
-    "label": "Resend to {url} now",
+    "label": "Resend now to {url}",
     "confirm": "Resend the webhook to {url} now"
+  },
+  "RotateWebhookSecret": {
+    "failed": "Couldn't rotate the signing secret. Try again.",
+    "unsettled": "Couldn't confirm whether the signing secret was rotated. Check your connection, and then rotate it again.",
+    "rotated": "This is the new signing secret for {url}. You'll see it only once. Copy it and add it to the system that receives the webhook by <time>{until}</time>. The previous secret also works until then.",
+    "rotatedNow": "This is the new signing secret for {url}. You'll see it only once. The previous secret no longer works, so copy this one and add it to the system that receives the webhook right away.",
+    "label": "Rotate secret for {url}",
+    "rotate": "Rotate secret",
+    "title": "Rotate the signing secret?",
+    "description": "Webhooks sent to {url} will be signed with a new secret. The previous secret keeps working for a while, but you need to update the receiving system before it expires. The new secret and the deadline are shown after you rotate.",
+    "cancel": "Cancel",
+    "submit": "Rotate",
+    "confirm": "Rotate the signing secret of the webhook for {url}"
   },
   "DeleteWebhook": {
     "failed": "Couldn't delete the webhook. Try again.",

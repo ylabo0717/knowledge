@@ -48,6 +48,7 @@ import {
   retryNoteEmbedding,
   retryWebhook,
   revokeUserAccess,
+  rotateWebhookSecret,
   type SemanticIndexReport,
   type SemanticSearchSettingsView,
   type SsoSettingsView,
@@ -645,6 +646,18 @@ export function adminRouter(deps: AppDeps) {
           const result = await retryWebhook(deps, context.viewer, input.id);
           if (result === 'forbidden') throw errors.FORBIDDEN();
           if (result === 'not_found') throw errors.WEBHOOK_NOT_FOUND();
+        }),
+      rotateSecret: os.admin.webhooks.rotateSecret
+        .use(signedIn(deps))
+        .handler(async ({ context, input, errors }) => {
+          const rotated = await rotateWebhookSecret(deps, context.viewer, input.id);
+          if (rotated === 'forbidden') throw errors.FORBIDDEN();
+          if (rotated === 'not_found') throw errors.WEBHOOK_NOT_FOUND();
+          return {
+            webhook: toWebhookOutput(rotated.webhook),
+            secret: rotated.secret,
+            previousUntil: rotated.previousUntil?.toISOString() ?? null,
+          };
         }),
     },
     auditLogs: os.admin.auditLogs

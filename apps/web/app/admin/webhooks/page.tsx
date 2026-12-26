@@ -13,10 +13,12 @@ import { actions, columnHeader, dataCell, rowHeader, table } from '../../styles'
 import { AddWebhook } from './add-webhook';
 import { DeleteWebhookButton } from './delete-webhook-button';
 import { ResendButton } from './resend-button';
+import { RotateSecretButton } from './rotate-secret-button';
+import { SecretNotices } from './secret-notices';
 
 export const generateMetadata = headingTitle('Webhooks');
 
-/** ノートに変更があったことを知らせる送り先（Webhook）を足し、届いているかを見て、消す。管理者だけが開ける */
+/** ノートに変更があったことを知らせる送り先（Webhook）を足し、届いているかを見て、署名の値を交換し、消す。管理者だけが開ける */
 export default async function WebhooksPage() {
   const t = await getTranslations('Webhooks');
   return (
@@ -33,23 +35,22 @@ async function Webhooks() {
   const api = await serverApi();
   const { webhooks } = await forAdminPage('/admin/webhooks', api.admin.webhooks.list());
   return (
-    <>
-      <ClientMessages names={['AddWebhook', 'CopyButton']}>
-        <AddWebhook />
-      </ClientMessages>
-      <section aria-labelledby="webhook-list">
-        <h2 id="webhook-list" tabIndex={-1}>
-          {t('list')}
-        </h2>
-        {webhooks.length === 0 ? (
-          <EmptyState>{t('none')}</EmptyState>
-        ) : (
-          <ClientMessages names={['ResendWebhook', 'DeleteWebhook']}>
+    <ClientMessages
+      names={['AddWebhook', 'ResendWebhook', 'RotateWebhookSecret', 'DeleteWebhook', 'CopyButton']}
+    >
+      <SecretNotices form={<AddWebhook />}>
+        <section aria-labelledby="webhook-list">
+          <h2 id="webhook-list" tabIndex={-1}>
+            {t('list')}
+          </h2>
+          {webhooks.length === 0 ? (
+            <EmptyState>{t('none')}</EmptyState>
+          ) : (
             <WebhookTable webhooks={webhooks} />
-          </ClientMessages>
-        )}
-      </section>
-    </>
+          )}
+        </section>
+      </SecretNotices>
+    </ClientMessages>
   );
 }
 
@@ -98,6 +99,7 @@ function WebhookTable({ webhooks }: { webhooks: Webhook[] }) {
                   {webhookState(webhook) === 'failing' && (
                     <ResendButton webhook={webhook} headingId="webhook-list" />
                   )}
+                  <RotateSecretButton webhook={webhook} />
                   <DeleteWebhookButton webhook={webhook} headingId="webhook-list" />
                 </div>
               </td>
@@ -118,7 +120,8 @@ function State({ webhook }: { webhook: Webhook }) {
   if (state !== 'failing') return t(`stateOf.${state}`);
   return (
     <>
-      <div className="text-danger">
+      {/* 長いわけが、操作のボタンを表の外へ押し出さないよう折り返す */}
+      <div className="min-w-[10em] whitespace-normal text-danger">
         {t('stateOf.failing', {
           reason: lastError === null ? '' : webhookFailureText(lastError, t),
         })}

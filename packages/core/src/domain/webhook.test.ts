@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextWebhookAttemptAt, urlWithoutQuery } from './webhook.js';
+import { nextWebhookAttemptAt, urlOrigin } from './webhook.js';
 
 const now = new Date('2026-12-23T10:00:00+09:00');
 
@@ -12,13 +12,11 @@ describe('nextWebhookAttemptAt', () => {
   });
 });
 
-describe('urlWithoutQuery', () => {
-  it('クエリー（受け取る側の秘密の値が入ることがある）だけを落とす', () => {
-    expect(urlWithoutQuery('https://search.example.com/hooks/1?key=s3cret&a=?')).toBe(
-      'https://search.example.com/hooks/1',
+describe('urlOrigin', () => {
+  it('パスとクエリー（受け取る側の秘密の値が入ることがある）を落とし、どこへ送るかだけを残す', () => {
+    expect(urlOrigin('https://search.example.com/hooks/1?key=s3cret&a=?')).toBe(
+      'https://search.example.com',
     );
-    expect(urlWithoutQuery('http://search.internal:8080/hooks')).toBe(
-      'http://search.internal:8080/hooks',
-    );
+    expect(urlOrigin('http://search.internal:8080/hooks')).toBe('http://search.internal:8080');
   });
 });

@@ -23,6 +23,7 @@ export function webhookFailureText(
     case 'TIMEOUT':
     case 'CONNECTION_FAILED':
     case 'ADDRESS_NOT_ALLOWED':
+    case 'SECRET_UNREADABLE':
       return t(`failure.${reason}`);
     default:
       return t('failure.http', { status: httpStatus(reason) });
