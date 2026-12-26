@@ -8,18 +8,20 @@ Open **Admin** from the menu, then **Delivery status**.
 
 ![The delivery status page, with numbers on the counts for undelivered, waiting for retry, and quarantined](/manual/en/admin-troubleshoot-status.png)
 
-1. **Undelivered** is the number of changes still to be applied to search and notifications. If it goes back to 0 after a while, everything is fine.
+1. **Undelivered** is the number of changes still to be applied to search and notifications. If it goes back to 0 after a while and **Quarantined** is also 0, everything is fine.
 2. **Waiting for retry** is the number of changes that failed and will be tried again later.
 3. **Quarantined** is the number of changes that failed many times and are no longer tried automatically.
 
 ## Retry what failed
 
-Changes that failed are listed in the table below the counts.
+Changes that failed are listed in the table below the counts. Changes waiting for a retry are tried again automatically, so they have no **Retry** button.
 
 ![The table of failures, with numbers on the reason and Retry](/manual/en/admin-troubleshoot-failed.png)
 
-1. Look at the reason, then find and fix the cause using the server logs.
-2. Select **Retry**. When it succeeds, the row goes away.
+1. For a quarantined change, look at the reason, then find and fix the cause using the server logs.
+2. Select **Retry** in that row. The row leaves the table and counts as **Undelivered** again.
+
+If **Undelivered** goes back to 0 after a while and the row doesn't come back, the retry worked. If the cause is still there, the change fails again and returns to the table.
 
 ## If something goes wrong
 

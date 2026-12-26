@@ -27,7 +27,9 @@ When you're done, ask the AI something like “Search knowledge for notes about 
 
 ## When you no longer need it
 
-On the same page, under **Your tokens**, select **Revoke** to stop the token from working right away. To undo what the AI wrote, select **Undo writes**.
+On the same page, under **Your tokens**, select **Revoke** and then **Revoke** again to confirm. The token stops working right away.
+
+To undo what the AI wrote, select **Undo writes**, choose a period, and select **Undo all**. This changes only your drafts. For published notes, check the draft and publish it again so that readers see the restored text.
 
 ## If something goes wrong
 

@@ -8,13 +8,13 @@ Open **Admin** from the menu, then **Global settings**, and select **SSO**.
 
 ![The SSO settings, with numbers on the redirect URI, the issuer URL, the client ID, the connection check, and Save](/manual/en/admin-sso-form.png)
 
-1. Select **Copy redirect URI** and register the URI in your identity provider's admin console as the place to return to. You then get a client ID and a client secret.
+1. Select **Copy** next to **Redirect URI** and register the URI in your identity provider's admin console as the place to return to. You then get a client ID and a client secret.
 2. Enter the issuer URL of the identity provider.
 3. Enter the client ID and the client secret.
 4. Select **Check connection** and make sure it connects.
 5. Select **Save**.
 
-For Entra ID, change **Email addresses to accept** to **Also those it doesn't report on**.
+For Entra ID, change **Email addresses to accept** to **Also those it doesn't report on**. You also need to set up Entra ID to send email addresses. The steps are in the server operations document (`deploy/README.md`). Don't choose this for an identity provider that lets people change their own email address, because they could log in as someone else.
 
 ## Check that you can log in
 

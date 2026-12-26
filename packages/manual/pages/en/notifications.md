@@ -6,8 +6,8 @@ You're notified about activity on your notes by the bell in the app and by email
 
 ![The notification list, with numbers on the bell and a notification](/manual/en/notifications-bell.png)
 
-1. The bell shows a number when there's something new. Select it to open the list.
-2. Select a notification to open the note or comment.
+1. The bell shows a number when there's something new. If it's only new notes from people and tags you follow, it shows a blue dot. Select it to open the list.
+2. Select a notification to open the note or its comments.
 
 ## Choose which emails you get
 
@@ -20,11 +20,13 @@ Open **Settings** from the menu and go to **Email notifications**.
 
 Even if you turn an email off, notifications such as comments still appear under the bell.
 
-## Stop notifications for one note
+## Stop notifications for someone else's note
 
-To stop notifications for a single note, such as one with many comments, open it and select **Mute**. The note also stops appearing on the home page.
+To stop reply and mention notifications for a single note, open the note and select **Mute**. The note also stops appearing on the home page.
+
+You can't mute your own notes. If you get too many comment emails, turn off **Comments** in the settings above.
 
 ## If something goes wrong
 
-- If emails don't arrive, check your spam folder and check that you haven't turned them off in the settings above.
+- If emails don't arrive, check your spam folder and check that you haven't turned them off in the settings above. You don't get an email for a notification you read in the app before the email was sent.
 - To undo muting a person or a note, go to **Following and muted** in the settings.

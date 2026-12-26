@@ -10,7 +10,7 @@ Open your own note and select “Co-editors” below the visibility choices.
 
 1. Enter a person's name and select them from the list. The person is notified.
 
-You can add co-editors to notes that are public or shared with specific people. Co-editors can also read the unpublished draft and the entire version history.
+You can add co-editors when the visibility is **Public** or **Specific people**, even if the note is still an unpublished draft. Co-editors can also read the unpublished draft and the entire version history.
 
 ## Take turns
 
@@ -26,6 +26,6 @@ To see the notes you co-edit, open **My notes** from the menu and select **Co-ed
 
 ## If something goes wrong
 
-- If a person isn't in the list, they haven't logged in yet.
+- If a person isn't in the list, they haven't logged in yet, are waiting for an admin's approval, or have a disabled account.
 - If you change the note to **Private**, the list of co-editors is cleared. Add them again after you share the note again.
 - Co-editors can't change who can read the note or delete it. Ask the owner.

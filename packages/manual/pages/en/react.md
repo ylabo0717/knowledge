@@ -28,9 +28,9 @@ To show which part your comment is about, select a sentence in the note.
 
 1. Select **Reply** and write your reply.
 
-Type `@` and a name to choose a person from the list. The person is notified.
+Type `@` and a name to choose a person from the list. They're notified if they can read the note.
 
 ## If something goes wrong
 
 - If there's no comment box, the author has turned off comments for the note.
-- If you aren't sure whether your comment was posted, select **Comment** again. The same comment isn't posted twice.
+- If you aren't sure whether your comment was posted, select **Comment** again without reloading the page. The same comment isn't posted twice.

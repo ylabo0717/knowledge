@@ -27,11 +27,11 @@ When you open a note again, the heading you were reading is shown above the text
 
 ![A note opened again, with a number on Resume reading](/manual/en/read-later-resume.png)
 
-1. Select **Resume reading** to go to that heading.
+1. Select **Resume reading** to go to that heading. If the note has changed since then, you see **Updated since you last read it** instead.
 
 Your reading position is kept only on that device. To stop keeping it, open **Settings** from the menu and go to **Data on this device**.
 
 ## If something goes wrong
 
-- If a bookmarked note isn't in the list, its author made it private or deleted it.
-- If **Resume reading** doesn't appear, you read the note only briefly, or it has no headings. Logging out also clears your reading positions.
+- If a bookmarked note isn't in the list, its author changed who can read it or deleted it.
+- If **Resume reading** doesn't appear, you may have read the note only briefly, or it may have no headings. Reading positions are also cleared after 90 days and when you log out.

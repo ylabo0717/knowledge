@@ -32,5 +32,5 @@ Open the book and choose a note from the contents. Select **Next note** below a 
 
 ## If something goes wrong
 
-- If a note isn't in the list, it isn't published yet or you can't read it.
+- If a note isn't in the list, it isn't published yet or you can't read it. Notes already in the book aren't listed either.
 - If readers can't see one of the notes, check who can read that note. It doesn't appear in the contents for people who can't read it.

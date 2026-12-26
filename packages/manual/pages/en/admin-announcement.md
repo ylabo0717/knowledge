@@ -23,4 +23,4 @@ When it's no longer needed, clear the text and select **Save**.
 
 ## If something goes wrong
 
-- If someone doesn't see the announcement, they've already closed it.
+- If someone already has a page open, the announcement can take about 5 minutes to appear. If they still don't see it, they've already closed it.
