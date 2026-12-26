@@ -304,6 +304,24 @@ describe('getUsageSeries', () => {
       ...{ from: '2026-01-01', complete: false, recordsMissing: false },
     });
   });
+
+  it('頻度は、期間が終わっていてはじめから記録があっても、数える 28 日が記録より前にかかれば、記録が欠けているとする', async () => {
+    // 記録は 2026-01-05（月曜）から
+    const deps = setup({ overlaps: async () => new Map() });
+    const series = await getUsageSeries(deps, admin, {
+      ...{ metric: 'frequency', unit: 'week' },
+      ...{ from: '2026-01-05', to: '2026-02-01' },
+    });
+    expect(series).toMatchObject({
+      points: [
+        { from: '2026-01-05', complete: false, recordsMissing: true, weekly: null },
+        { from: '2026-01-12', complete: false, recordsMissing: true },
+        { from: '2026-01-19', complete: false, recordsMissing: true },
+        // 4 週目の終わりまでで、ちょうど 28 日になる
+        { from: '2026-01-26', complete: true, recordsMissing: false },
+      ],
+    });
+  });
 });
 
 describe('getUsageDistribution', () => {

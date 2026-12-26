@@ -6,6 +6,7 @@ import type {
   UsageReading,
   UsageRetention,
   UsageSearches,
+  UsageSeries,
   UsageUnit,
   UsageWriting,
 } from './api';
@@ -55,12 +56,11 @@ const BEFORE_RECORDS = '2000-01-01';
 export const seriesRange = ({ to, all }: UsageView): { from?: string; to?: string } =>
   all ? { from: BEFORE_RECORDS } : to === undefined ? {} : { to };
 
-export interface Period {
-  from: string;
-  to: string;
-  complete: boolean;
-  recordsMissing: boolean;
-}
+/** 推移の 1 つの期間。どの指標にもある項目だけ */
+export type Period = Pick<
+  UsageSeries['points'][number],
+  'from' | 'to' | 'complete' | 'recordsMissing'
+>;
 
 /** ほかの期間と比べられない理由。recordsMissing は、はじめのほうの記録が残っていない（終わっていても、まだ途中でも） */
 export type PartialReason = 'ongoing' | 'recordsMissing';
