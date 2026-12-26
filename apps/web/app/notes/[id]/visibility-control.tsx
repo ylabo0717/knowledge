@@ -272,9 +272,7 @@ export function VisibilityControl({
       </div>
       {/* 選んだ人と、反映の操作は、ほかの操作の下に幅いっぱいで出す */}
       {people === null ? (
-        <p role="alert" className="order-last m-0 basis-full text-danger">
-          {t('peopleMissing')}
-        </p>
+        <Failure className="order-last m-0 basis-full">{t('peopleMissing')}</Failure>
       ) : (
         (pending || chosen.visibility !== 'private') && (
           <div className="order-last grid basis-full gap-3">

@@ -122,7 +122,6 @@ beforeEach(() => {
   // jsdom は文字の位置を測れず、送れない
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
   Range.prototype.getBoundingClientRect = () => new DOMRect();
-  Element.prototype.scrollIntoView = () => {};
   const container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
