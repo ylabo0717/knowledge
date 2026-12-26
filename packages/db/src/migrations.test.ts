@@ -792,42 +792,42 @@ async function acrossMigration(
   }
 }
 
+/** ノートを 1 件入れて、ID を返す */
+async function insertNote(
+  sql: TestDatabase['sql'],
+  userId: string,
+  { title = '題', body = '', visibility = 'public' } = {},
+): Promise<string> {
+  const [row] = await sql<{ id: string }[]>`
+    insert into notes (id, owner_id, title, body, visibility, created_by_type, last_edited_by_type)
+    values (gen_random_uuid(), ${userId}, ${title}, ${body}, ${visibility}, 'human', 'human') returning id`;
+  return row?.id ?? '';
+}
+
+/** 版を 1 つ入れて、ID を返す。shared ならほかの人に見せた版にする */
+async function insertRevision(
+  sql: TestDatabase['sql'],
+  userId: string,
+  noteId: string,
+  {
+    number = 1,
+    body = '',
+    html = null as string | null,
+    headings = null as { text: string; offset: number }[] | null,
+    shared = false,
+  } = {},
+): Promise<string> {
+  const chars = shared ? 0 : null;
+  const [row] = await sql<{ id: string }[]>`
+    insert into note_revisions (id, note_id, number, title, body, rendered_html, headings, author_id, author_type,
+      started_at, ended_at, chars_added, chars_removed, trigger, shared_chars_added, shared_chars_removed)
+    values (gen_random_uuid(), ${noteId}, ${number}, '題', ${body}, ${html},
+      ${headings === null ? null : JSON.stringify(headings)}::text::jsonb, ${userId}, 'human',
+      '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 0, 0, 'publish', ${chars}, ${chars}) returning id`;
+  return row?.id ?? '';
+}
+
 describe.skipIf(!baseUrl)('マイグレーション 0080 のデータの移行', () => {
-  /** ノートを 1 件入れて、ID を返す */
-  async function insertNote(
-    sql: TestDatabase['sql'],
-    userId: string,
-    { title = '題', body = '', visibility = 'public' } = {},
-  ): Promise<string> {
-    const [row] = await sql<{ id: string }[]>`
-      insert into notes (id, owner_id, title, body, visibility, created_by_type, last_edited_by_type)
-      values (gen_random_uuid(), ${userId}, ${title}, ${body}, ${visibility}, 'human', 'human') returning id`;
-    return row?.id ?? '';
-  }
-
-  /** 版を 1 つ入れて、ID を返す。shared ならほかの人に見せた版にする */
-  async function insertRevision(
-    sql: TestDatabase['sql'],
-    userId: string,
-    noteId: string,
-    {
-      number = 1,
-      body = '',
-      html = null as string | null,
-      headings = null as { text: string; offset: number }[] | null,
-      shared = false,
-    } = {},
-  ): Promise<string> {
-    const chars = shared ? 0 : null;
-    const [row] = await sql<{ id: string }[]>`
-      insert into note_revisions (id, note_id, number, title, body, rendered_html, headings, author_id, author_type,
-        started_at, ended_at, chars_added, chars_removed, trigger, shared_chars_added, shared_chars_removed)
-      values (gen_random_uuid(), ${noteId}, ${number}, '題', ${body}, ${html},
-        ${headings === null ? null : JSON.stringify(headings)}::text::jsonb, ${userId}, 'human',
-        '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 0, 0, 'publish', ${chars}, ${chars}) returning id`;
-    return row?.id ?? '';
-  }
-
   /** 見出しの位置から後ろの本文。位置が合っていれば見出しの行から始まる */
   const sectionsOf = (row: { body: string; headings: { offset: number }[] } | undefined) =>
     row?.headings.map(({ offset }) => row.body.slice(offset, offset + 6));
@@ -1194,6 +1194,40 @@ describe.skipIf(!baseUrl)('マイグレーション 0089（添付を書き入れ
         expect(written.toSorted()).toEqual(
           [everywhere, onlyDraft, onlyPast].map((id) => [noteId, id, ownerId].join()).toSorted(),
         );
+      },
+    );
+  });
+});
+
+describe.skipIf(!baseUrl)('マイグレーション 0109（公開ノートとして流したか）のデータの移行', () => {
+  it('ほかの人に見せた版の、項目とまだ配っていない公開のイベントだけを、公開ノートのものとする', async () => {
+    let expected: [string, boolean][] = [];
+    await acrossMigration(
+      108,
+      async (sql, userId) => {
+        const noteId = await insertNote(sql, userId);
+        const shown = await insertRevision(sql, userId, noteId, { shared: true });
+        const hidden = await insertRevision(sql, userId, noteId, { number: 2 });
+        for (const id of [shown, hidden]) {
+          await sql`
+            insert into feed_items (revision_id, note_id, kind, author_type, at)
+            values (${id}, ${noteId}, 'new', 'human', '2026-01-01T00:00:00Z')`;
+          await sql`
+            insert into outbox_events (id, type, payload, order_key)
+            values (${id}, 'note.published', ${JSON.stringify({ noteId, revisionId: id })}::text::jsonb, ${noteId})`;
+        }
+        expected = [
+          [shown, true],
+          [hidden, false],
+        ];
+      },
+      async (sql) => {
+        const rows = await sql<{ revision_id: string; shared: boolean }[]>`
+          select revision_id, shared from feed_items order by seq`;
+        expect(rows.map((row) => [row.revision_id, row.shared])).toEqual(expected);
+        const events = await sql<{ id: string; shared: boolean }[]>`
+          select id, (payload->>'shared')::boolean as shared from outbox_events`;
+        expect(new Map(events.map((row) => [row.id, row.shared]))).toEqual(new Map(expected));
       },
     );
   });

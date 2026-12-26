@@ -110,17 +110,23 @@ export async function editElsewhere(page: Page, id: string): Promise<void> {
   });
 }
 
-/** ジョブ処理にいま頼む。定期実行に任せると、データがそろうかが走らせた時刻で変わる */
-async function runJob(queue: string) {
+/** ジョブの DB につないで use を呼び、終わったら切る。定期実行と見回りは、動いているジョブ処理に任せる */
+export async function withBoss(use: (boss: PgBoss) => Promise<unknown>) {
   const boss = new PgBoss({
     connectionString: process.env.DATABASE_URL ?? '',
     supervise: false,
     schedule: false,
   });
   await boss.start();
-  await boss.send(queue);
-  await boss.stop();
+  try {
+    await use(boss);
+  } finally {
+    await boss.stop();
+  }
 }
+
+/** ジョブ処理にいま頼む。定期実行に任せると、データがそろうかが走らせた時刻で変わる */
+const runJob = (queue: string) => withBoss((boss) => boss.send(queue));
 
 /** 利用状況のグラフのもとになる集計を頼む。集計が済むまで利用状況のページは空 */
 async function rollUpUsage(admin: Page) {
@@ -186,6 +192,8 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
   await call(owner, 'DELETE', `/notes/${trashed}`);
 
   const theirs = await published(other, { title: LONG_TITLE, markdown: `[[${LONG_TITLE}]]` });
+  // 「古い情報」の印は、一覧・検索の候補・本の目次で、長い題と並ぶ
+  await call(other, 'PUT', `/notes/${theirs}/status`, { data: { status: 'outdated' } });
   await call(owner, 'PUT', `/notes/${theirs}/bookmark`);
   await call(owner, 'PUT', `/tags/${encodeURIComponent(tag)}/follow`);
   await call(other, 'PUT', `/notes/${note}/like`);

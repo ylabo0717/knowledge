@@ -225,6 +225,7 @@ function setup() {
       kind: 'new',
       authorType: 'human',
       firstPost: false,
+      shared: true,
       at: now,
     });
   };

@@ -84,6 +84,22 @@ describe('Compose のプロジェクト名', () => {
   });
 });
 
+describe('イメージのビルド', () => {
+  it('pnpm は、開発と同じ版を入れる', () => {
+    const [, version] = JSON.parse(read('package.json')).packageManager.split('@');
+    expect(read('deploy/Dockerfile')).toContain(`\nARG PNPM_VERSION=${version}\n`);
+  });
+
+  it('どのフォルダーにある秘密の値も、ビルドに渡さない', () => {
+    const ignored = read('.dockerignore').split('\n');
+    expect(ignored).toEqual(
+      expect.arrayContaining(['**/.env', '**/.env.*', '**/*.pem', '**/*.key', 'deploy']),
+    );
+    // ! で戻すと、上の行が効かなくなることがある
+    expect(ignored.filter((line) => line.startsWith('!'))).toEqual([]);
+  });
+});
+
 describe('deploy/.env.example', () => {
   // 見本の値を書くと、埋め忘れたまま起動し、公開されている値で入れてしまう
   it.each([

@@ -223,6 +223,9 @@ export type MailTemplates = {
 /** 名前の前後の空白は、使うときに除く（ここで空白も数えると、長い空白で手間が跳ね上がる） */
 const VARIABLE = /\{\{([^{}]*)\}\}/g;
 
+/** 空白・改行・制御文字をまとめて 1 行にする。件名と、本文に入れるノートの題に使う（題の改行で、案内に見える文を足せないように） */
+export const toMailLine = (text: string) => text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+
 /** 文面の {{名前}} を値に替える。値の中の {{…}} は替えない（ノートの題などに書いてあっても、文面として扱わない） */
 export function renderMail(
   kind: MailTemplateKind,
@@ -241,7 +244,7 @@ export function renderMail(
   );
   return {
     // 名前や題に改行があっても、件名は 1 行にする
-    subject: fill(subject).replace(/\s+/g, ' ').trim(),
+    subject: toMailLine(fill(subject)),
     text: `${fill(kept.join('\n'))}\n`,
   };
 }

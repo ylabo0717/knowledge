@@ -277,12 +277,14 @@ async function lockNote(
       authorType: latestRevision.authorType,
     },
     publishedRevision: published && {
+      id: published.id,
       number: published.number,
       title: published.title,
       tags: published.tags,
       emoji: published.emoji,
       aiGenerated: published.aiGenerated,
       body: published.body,
+      authorType: published.authorType,
     },
     sharedRevision: shared,
     lastFeedAt: row.lastFeedAt,
@@ -650,7 +652,8 @@ export class PostgresNoteRepository implements NoteRepository {
         return { decision, draft: await readDraft(tx, id) };
 
       // 本文は変えないので、バージョン番号・更新日時・セッション・公開中の版・タグ・リンクはそのまま
-      const { visibility, readerIds, coEditorIds, at, trash, share, events } = decision.change;
+      const { visibility, readerIds, coEditorIds, at, trash, share, lastFeedAt, events } =
+        decision.change;
       if (share) {
         if (locked.publishedRevisionId === null) {
           throw new Error(`ノート ${id} には、ほかの人に見せる公開中の版がありません`);
@@ -663,6 +666,7 @@ export class PostgresNoteRepository implements NoteRepository {
           visibility,
           deletedAt: trash?.deletedAt ?? null,
           purgeAfter: trash?.purgeAfter ?? null,
+          lastFeedAt,
         })
         .where(eq(notes.id, id));
       await replacePeople(tx, noteReaders, id, readerIds);

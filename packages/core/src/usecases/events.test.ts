@@ -83,6 +83,7 @@ const published = (noteId: string, feed: FeedKind | null = null): DomainEvent =>
   feed,
   authorType: 'agent',
   firstPost: false,
+  shared: true,
   at: at.toISOString(),
 });
 
@@ -387,6 +388,7 @@ describe('deliverEvents', () => {
         kind: 'new',
         authorType: 'agent',
         firstPost: false,
+        shared: true,
         at,
       },
       {
@@ -395,6 +397,7 @@ describe('deliverEvents', () => {
         kind: 'update',
         authorType: 'agent',
         firstPost: false,
+        shared: true,
         at,
       },
     ]);

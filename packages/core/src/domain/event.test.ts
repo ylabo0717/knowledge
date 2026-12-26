@@ -10,6 +10,7 @@ const published: DomainEvent = {
   feed: 'new',
   authorType: 'human',
   firstPost: false,
+  shared: true,
   at: now.toISOString(),
 };
 

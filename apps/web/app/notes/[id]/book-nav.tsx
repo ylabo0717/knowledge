@@ -10,6 +10,7 @@ import {
   type OpenBook,
 } from '../../../lib/books';
 import { useNoteWords } from '../../../lib/use-note-words';
+import { OutdatedMark } from '../../outdated-mark';
 import { tocLink } from '../../styles';
 
 /** 本のページへのリンク */
@@ -57,7 +58,9 @@ export function BookContents({ book, children }: { book: OpenBook; children?: Re
                   <span aria-hidden="true" className="tabular-nums">
                     {first + i}.
                   </span>
-                  <span className="min-w-0 wrap-anywhere">{displayTitle(note.title)}</span>
+                  <span className="min-w-0 wrap-anywhere">
+                    {displayTitle(note.title)} <OutdatedMark status={note.status} />
+                  </span>
                 </Link>
                 {isCurrent && children}
               </li>
@@ -129,7 +132,9 @@ function PagerLink({
         {t(isNext ? 'next' : 'previous')}
         {isNext && <ArrowRightIcon />}
       </span>
-      <span className="wrap-anywhere font-semibold">{displayTitle(note.title)}</span>
+      <span className="wrap-anywhere font-semibold">
+        {displayTitle(note.title)} <OutdatedMark status={note.status} />
+      </span>
     </Link>
   );
 }
