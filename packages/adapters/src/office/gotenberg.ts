@@ -1,5 +1,6 @@
 import type { OfficeConversion, OfficeConverter, PreviewableContentType } from '@knowledge/core';
 import { type Env, httpUrlFromEnv } from '../env.js';
+import { isDropped, readUpTo, whenReachable } from '../isolated/server.js';
 import { realTimers, type Timers } from '../timers.js';
 
 /**
@@ -19,14 +20,8 @@ const EXTENSIONS: Record<PreviewableContentType, string> = {
 /** そのファイルを変換できないときに返る状態。400 は LibreOffice が開けない（壊れているか、パスワードが掛かっている）とき、500 は途中で落ちるなど原因が分からないとき、422 はメモリーが足りないとき */
 const UNCONVERTIBLE = new Set([400, 422, 500]);
 
-/** つながったあとに接続が切れたときの、fetch の失敗の原因（cause.code） */
-const DROPPED = new Set(['UND_ERR_SOCKET', 'ECONNRESET', 'EPIPE']);
-
-/** ファイルを送ったあとに接続が切れたか。大きなファイルでメモリーを使い切って変換のサーバーごと落ちたときや、変換の途中でサーバーを入れ替えたときに起きる（つながらないときは含めない） */
-function isDropped(error: unknown): boolean {
-  const cause = error instanceof Error ? error.cause : undefined;
-  return cause instanceof Error && 'code' in cause && DROPPED.has(String(cause.code));
-}
+/** 受け取る PDF の大きさの上限（バイト）。受け付ける添付ファイルの上限（100 MiB）の 2 倍 */
+const MAX_PDF_BYTES = 200 * 1024 ** 2;
 
 /** 環境変数（OFFICE_CONVERTER_URL）の設定。Gotenberg の起点の URL（例 http://gotenberg:3000） */
 export const officeConverterUrlFromEnv = (env: Env) => httpUrlFromEnv(env, 'OFFICE_CONVERTER_URL');
@@ -42,11 +37,19 @@ export class GotenbergOfficeConverter implements OfficeConverter {
   constructor(
     url: string,
     private readonly timers: Timers = realTimers,
+    private readonly maxPdfBytes = MAX_PDF_BYTES,
   ) {
     this.endpoint = `${url.replace(/\/+$/, '')}/forms/libreoffice/convert`;
   }
 
-  async toPdf(bytes: Uint8Array, contentType: PreviewableContentType): Promise<OfficeConversion> {
+  toPdf(bytes: Uint8Array, contentType: PreviewableContentType): Promise<OfficeConversion> {
+    return whenReachable(() => this.convert(bytes, contentType), this.timers);
+  }
+
+  private async convert(
+    bytes: Uint8Array,
+    contentType: PreviewableContentType,
+  ): Promise<OfficeConversion> {
     const form = new FormData();
     // ストレージから読んだ中身は SharedArrayBuffer でない
     const file = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: contentType });
@@ -62,7 +65,8 @@ export class GotenbergOfficeConverter implements OfficeConverter {
         signal: controller.signal,
       });
       if (response.ok) {
-        return { kind: 'converted', pdf: new Uint8Array(await response.arrayBuffer()) };
+        const pdf = await readUpTo(response, this.maxPdfBytes);
+        return pdf === null ? { kind: 'unconvertible' } : { kind: 'converted', pdf };
       }
       await response.body?.cancel();
       if (UNCONVERTIBLE.has(response.status)) return { kind: 'unconvertible' };

@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ManualTimers } from '../testing/manual-timers.js';
+import { retryingAtOnce, stoppedServer } from '../testing/stopped-server.js';
 import {
   GotenbergOfficeConverter,
   OFFICE_CONVERT_TIMEOUT_MS,
@@ -66,6 +67,12 @@ describe('GotenbergOfficeConverter', () => {
     ]);
   });
 
+  it('PDF が大きさの上限を超えたら、受け取るのをやめて、変換できないファイルとして返す', async () => {
+    const limited = (max: number) => new GotenbergOfficeConverter(url, undefined, max);
+    expect(await limited(7).toPdf(bytes, DOCX)).toEqual({ kind: 'unconvertible' });
+    expect(await limited(8).toPdf(bytes, DOCX)).toMatchObject({ kind: 'converted' });
+  });
+
   it.each([400, 422, 500])('%i は変換できないファイルとして返す', async (status) => {
     reply = { status, body: 'だめ' };
     expect(await new GotenbergOfficeConverter(url).toPdf(bytes, DOCX)).toEqual({
@@ -94,13 +101,15 @@ describe('GotenbergOfficeConverter', () => {
     },
   );
 
-  it('サーバーにつながらなければ失敗にする', async () => {
-    const stopped = createServer();
-    await new Promise<void>((resolve) => stopped.listen(0, '127.0.0.1', resolve));
-    const { port } = stopped.address() as AddressInfo;
-    await new Promise((resolve) => stopped.close(resolve));
-    const converter = new GotenbergOfficeConverter(`http://127.0.0.1:${port}`);
+  it('サーバーにつながらないままなら失敗にする', async () => {
+    const converter = new GotenbergOfficeConverter((await stoppedServer()).url, retryingAtOnce());
     await expect(converter.toPdf(bytes, DOCX)).rejects.toThrow('fetch failed');
+  });
+
+  it('前のファイルで落ちたサーバーが起動し直すのを待って変換する', async () => {
+    const { url: down, start } = await stoppedServer((_, response) => response.end('%PDF'));
+    const converter = new GotenbergOfficeConverter(down, retryingAtOnce(start));
+    expect(await converter.toPdf(bytes, DOCX)).toMatchObject({ kind: 'converted' });
   });
 
   it('時間の上限までに返らなければ、要求をやめて、途中で切れたと返す', async () => {

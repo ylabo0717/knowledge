@@ -2129,9 +2129,10 @@ export interface BodyFile extends Pick<Attachment, 'imageSize'> {
 export interface ContentReader {
   /**
    * contentType（中身を読む種類）のファイルから文字を取り出す。壊れているか、暗号化されているか、時間の上限までに
-   * 読みきれなければ null。読む仕組みの失敗（ファイルのせいではないもの）は reject する
+   * 読みきれなければ null。読んでいる途中で読む側が落ちたら 'interrupted'（そのファイルのせいかは分からない）。
+   * 読む仕組みの失敗（ファイルのせいではないもの）は reject する
    */
-  read(bytes: Uint8Array, contentType: string): Promise<ContentReading | null>;
+  read(bytes: Uint8Array, contentType: string): Promise<ContentReading | 'interrupted' | null>;
 }
 
 /** Word か PowerPoint のファイルを PDF に変換した結果 */

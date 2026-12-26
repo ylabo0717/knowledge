@@ -572,6 +572,32 @@ describe('添付ファイルの中身', () => {
     expect(await read()).toBe(0);
   });
 
+  it('読んでいる途中で切れるファイルは、後ろのファイルを待たせず、3 回目で unreadable にして、読み直さない', async () => {
+    const s = setup();
+    const crashing = await upload(s, '落とす.pdf', '%PDF-1.7 crash');
+    const doc = await upload(s, '資料.pdf', '%PDF-1.7\n');
+    const contents: ContentReader = {
+      read: async (bytes, contentType) =>
+        String.fromCharCode(...bytes).includes('crash')
+          ? 'interrupted'
+          : reader().read(bytes, contentType),
+    };
+    const read = () => readPendingContents({ ...s.deps, contents });
+    await expect(read()).rejects.toMatchObject({
+      errors: [new Error('添付ファイル a-1 を読んでいる途中で切れた（1 回目）')],
+    });
+    expect((await getAttachment(s.deps, alice, doc.id))?.content).toMatchObject({ status: 'read' });
+    await expect(read()).rejects.toThrow('1 件読めませんでした');
+    expect((await getAttachment(s.deps, alice, crashing.id))?.content).toEqual({
+      status: 'pending',
+    });
+    await expect(read()).rejects.toThrow('1 件読めませんでした');
+    expect((await getAttachment(s.deps, alice, crashing.id))?.content).toEqual({
+      status: 'unreadable',
+    });
+    expect(await read()).toBe(0);
+  });
+
   it('ストレージにつながらない間は、何回失敗しても unreadable にせず、つながれば読む', async () => {
     const s = setup();
     const doc = await upload(s, '資料.pdf', '%PDF-1.7\n');
@@ -698,6 +724,20 @@ describe('Word と PowerPoint の表示', () => {
   };
   const convert = (s: ReturnType<typeof setup>, calls?: string[]) =>
     convertPendingOfficeFiles({ ...s.deps, converter: converter(calls), contents: pdfReader });
+
+  it('変換した PDF を読んでいる途中で切れたら変換し直し、3 回目で変換できないファイルにする', async () => {
+    const s = setup();
+    const doc = word(s, 'w-1', '3');
+    const contents: ContentReader = { read: async () => 'interrupted' };
+    const run = () => convertPendingOfficeFiles({ ...s.deps, converter: converter(), contents });
+    const preview = async () => (await getAttachment(s.deps, alice, doc.id))?.preview;
+    await expect(run()).rejects.toThrow('1 件変換できませんでした');
+    await expect(run()).rejects.toThrow('1 件変換できませんでした');
+    expect(await preview()).toEqual({ status: 'pending' });
+    await expect(run()).rejects.toThrow('1 件変換できませんでした');
+    expect(await preview()).toEqual({ status: 'unavailable' });
+    expect(await run()).toBe(0);
+  });
 
   it('まだ変換していないファイルを PDF にして表紙と一緒に置き、本人はどちらも読める。変換したものは変換し直さない', async () => {
     const s = setup();

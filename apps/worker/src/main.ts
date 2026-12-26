@@ -1,4 +1,5 @@
 import {
+  contentReaderFromEnv,
   databaseUrlFromEnv,
   GotenbergOfficeConverter,
   HttpWebhookSender,
@@ -37,7 +38,6 @@ import {
   systemClock,
   TeiConnector,
   uuidV7Ids,
-  WorkerContentReader,
   webOriginFromEnv,
 } from '@knowledge/adapters';
 import {
@@ -135,7 +135,7 @@ async function main() {
   const attachments = new PostgresAttachmentRepository(db);
   const storage = new S3ObjectStorage(s3ConfigFromEnv(process.env));
   const storageCleanups = new PostgresStorageCleanupRepository(db);
-  const contents = new WorkerContentReader();
+  const contents = contentReaderFromEnv(process.env);
   const converter = new GotenbergOfficeConverter(officeConverterUrlFromEnv(process.env));
   const cipher = secretCipherFromEnv(process.env);
   const webhooks = new PostgresWebhookRepository(db, cipher);

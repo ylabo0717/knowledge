@@ -66,6 +66,13 @@ echo "配布物だけで起動し、API・ジョブ処理・画面が動き、�
 mkdir -m 700 keys
 echo '戻すファイル' >restore.txt
 file="$(get /api/v1/attachments -H 'sec-fetch-site: same-origin' -F file=@restore.txt | sed -E 's/.*"url":"([^"]+)".*/\1/')"
+# 中身を読むのは、環境変数も外のネットワークもない別のコンテナ（reader）
+id="$(cut -d/ -f3 <<<"$file")"
+for _ in $(seq 45); do
+  if get "/api/v1/attachments/$id" | grep '"status":"read"' >/dev/null; then read_ok=1; break; fi
+  sleep 2
+done
+[ "${read_ok:-}" = 1 ] || { echo "添付ファイルの中身が読まれない" >&2; exit 1; }
 gpg() { docker run --rm -i --network none --user "$(id -u):$(id -g)" -v "$work/keys:/keys" --entrypoint gpg "$(docker inspect -f '{{.Image}}' "$(docker compose ps -q postgres)")" --homedir /keys --batch --quiet "$@"; }
 gpg --passphrase '' --quick-generate-key 'knowledge backup' default default never
 gpg --armor --export 'knowledge backup' >backup-key.asc

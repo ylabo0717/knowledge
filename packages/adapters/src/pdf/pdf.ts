@@ -8,7 +8,7 @@ import {
 import { realTimers, type Timers } from '../timers.js';
 
 /** 1 件を読む時間の上限。100 MiB・数百ページの PDF も読みきれる長さにする */
-const READ_TIMEOUT_MS = 120_000;
+export const READ_TIMEOUT_MS = 120_000;
 
 /**
  * 1 件を読むあいだに増えてよいプロセスのメモリー（バイト）。画像やページの中身は圧縮されていて、数 MB のファイルでも数 GB に
