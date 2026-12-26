@@ -176,6 +176,31 @@ export function describeNoteViewRepository(
         ]);
       });
 
+      it('引き継ぐ前に読んでいた人が持ち主になると、その人は自分のノートの読者に数えない', async () => {
+        const f = await create();
+        const [owner, heir, alice] = [id(), id(), id()];
+        const [both, onlyHeir] = [id(), id()];
+        await f.repository.record(read(both, owner, heir));
+        await f.repository.record(read(both, owner, heir, { channel: 'api', tokenId: id() }));
+        await f.repository.record(read(both, owner, alice));
+        await f.repository.record(read(onlyHeir, owner, heir));
+        await f.repository.changeOwner(both, heir);
+        await f.repository.changeOwner(onlyHeir, heir);
+
+        const today = { from: day, to: day };
+        expect(await f.repository.listReadNotes(today)).toEqual([
+          { noteId: both, ownerId: heir, readers: 1 },
+        ]);
+        expect(await f.repository.ownerDailyTotals(heir, day)).toEqual([
+          { day, readers: 1, aiReferences: 0 },
+        ]);
+        expect(await f.repository.periodTotals([both, onlyHeir], today)).toEqual({
+          readers: 1,
+          aiReferences: 0,
+          readersByNote: new Map([[both, 1]]),
+        });
+      });
+
       it('ノートと日ごとに、画面で読んだ人の数と、トークンでの取得の記録の数を数える', async () => {
         const f = await create();
         const [owner, other, alice, bob, carol] = [id(), id(), id(), id(), id()];

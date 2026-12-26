@@ -8,7 +8,7 @@ import type {
   ReadNote,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, between, countDistinct, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, between, countDistinct, eq, gte, inArray, ne, sql } from 'drizzle-orm';
 
 const { noteViews, noteDailyStats, noteReads } = schema;
 
@@ -24,6 +24,9 @@ const firstReadersOfDay = sql<number>`(count(distinct ${noteViews.viewerId}) fil
     and earlier.channel = 'web' and earlier.day < note_views.day
 )))::int`;
 const aiReferencesOfRows = sql<number>`(count(*) filter (where ${noteViews.channel} <> 'web'))::int`;
+
+/** 持ち主が自分で読んだ記録を除く。持ち主の閲覧は記録しないが、引き継ぐ前に読んでいた人は、引き継ぐと自分のノートの読者になる */
+const readByOthers = ne(noteViews.viewerId, noteViews.ownerId);
 
 /** 閲覧の記録と集計と既読。計測のモジュールが持つテーブル（note_views・note_daily_stats・note_reads）だけを読み書きする */
 export class PostgresNoteViewRepository implements NoteViewRepository {
@@ -103,7 +106,7 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
         aiReferences: aiReferencesOfRows,
       })
       .from(noteViews)
-      .where(and(eq(noteViews.ownerId, ownerId), gte(noteViews.day, since)))
+      .where(and(eq(noteViews.ownerId, ownerId), gte(noteViews.day, since), readByOthers))
       .groupBy(noteViews.day);
   }
 
@@ -134,7 +137,11 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
       })
       .from(noteViews)
       .where(
-        and(inArray(noteViews.noteId, noteIds), between(noteViews.day, period.from, period.to)),
+        and(
+          inArray(noteViews.noteId, noteIds),
+          between(noteViews.day, period.from, period.to),
+          readByOthers,
+        ),
       )
       .groupBy(sql`grouping sets ((${noteViews.noteId}), ())`);
     const total = rows.find(({ noteId }) => noteId === null);
@@ -157,7 +164,7 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
         readers: countDistinct(noteViews.viewerId),
       })
       .from(noteViews)
-      .where(and(eq(noteViews.channel, 'web'), between(noteViews.day, from, to)))
+      .where(and(eq(noteViews.channel, 'web'), between(noteViews.day, from, to), readByOthers))
       .groupBy(noteViews.noteId, noteViews.ownerId);
   }
 }

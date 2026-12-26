@@ -13,7 +13,7 @@ export type ViewChannel = { channel: 'web' } | { channel: ApiEntry; tokenId: str
 /** 1 件の閲覧。ノート・閲覧者・日・経路の組で 1 つだけ記録する */
 export type NoteView = {
   noteId: string;
-  /** 読んだときのノートの持ち主。人ごとの読者数を、ノートのモジュールを読まずに数えるために持つ */
+  /** ノートの持ち主。引き継いだら、いまの持ち主に直す。人ごとの読者数を、ノートのモジュールを読まずに数えるために持つ */
   ownerId: string;
   viewerId: string;
   /** 読んだ日。Asia/Tokyo の暦の日（YYYY-MM-DD） */

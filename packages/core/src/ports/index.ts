@@ -2061,7 +2061,11 @@ export interface NoteViewRepository {
   readNoteIds(userId: string): Promise<string[]>;
   /** noteId の閲覧の記録と集計と既読をすべて消す（ノートを完全に消したとき）。なければ何もしない */
   removeAll(noteId: string): Promise<void>;
-  /** noteId の閲覧の記録を、すべて ownerId のノートのものにする（ノートを引き継いだとき）。前の持ち主の数からは外れる */
+  /**
+   * noteId の閲覧の記録を、すべて ownerId のノートのものにする（ノートを引き継いだとき）。前の持ち主の数からは外れる。
+   * ownerId が前に読んだ記録は残すが、持ち主に見せる読者（ownerDailyTotals・periodTotals・listReadNotes）には数えない。
+   * これまでに読んだ人の累計（noteTotals）には、前に読んだ人として残る
+   */
   changeOwner(noteId: string, ownerId: string): Promise<void>;
   /**
    * days の日の集計を、その日の記録から作り直す。ノートと日の組ごとに、readers は画面（web）で読んだ人の数、

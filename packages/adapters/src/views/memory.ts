@@ -83,7 +83,7 @@ export class MemoryNoteViewRepository implements NoteViewRepository {
   async ownerDailyTotals(ownerId: string, since: string): Promise<DailyViewTotals[]> {
     const days = new Map<string, { readers: Set<string>; aiReferences: number }>();
     for (const view of this.views.values()) {
-      if (view.ownerId !== ownerId || view.day < since) continue;
+      if (view.ownerId !== ownerId || view.viewerId === ownerId || view.day < since) continue;
       const total = days.get(view.day) ?? { readers: new Set(), aiReferences: 0 };
       if (view.channel === 'web') total.readers.add(view.viewerId);
       else total.aiReferences++;
@@ -114,8 +114,8 @@ export class MemoryNoteViewRepository implements NoteViewRepository {
     const all = new Set<string>();
     const byNote = new Map<string, Set<string>>();
     let aiReferences = 0;
-    for (const { noteId, viewerId, day, channel } of this.views.values()) {
-      if (!noteIds.includes(noteId) || day < from || day > to) continue;
+    for (const { noteId, ownerId, viewerId, day, channel } of this.views.values()) {
+      if (!noteIds.includes(noteId) || viewerId === ownerId || day < from || day > to) continue;
       if (channel === 'web') {
         all.add(viewerId);
         byNote.set(noteId, (byNote.get(noteId) ?? new Set()).add(viewerId));
@@ -141,10 +141,10 @@ export class MemoryNoteViewRepository implements NoteViewRepository {
     }));
   }
 
-  /** period の日の、画面での閲覧の記録 */
+  /** period の日の、持ち主のほかの人の、画面での閲覧の記録 */
   private webViews({ from, to }: DayPeriod): NoteView[] {
     return [...this.views.values()].filter(
-      (v) => v.channel === 'web' && v.day >= from && v.day <= to,
+      (v) => v.channel === 'web' && v.viewerId !== v.ownerId && v.day >= from && v.day <= to,
     );
   }
 
