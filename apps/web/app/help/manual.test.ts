@@ -25,7 +25,10 @@ const wrong = (pattern: RegExp, ok: (found: string, page: (typeof pages)[number]
  * 画像は撮り直す（verify-knowledge スキルの features/help.md）
  */
 it('太字は画面のボタンやメニューの名前だけに使い、いまの画面の文言と同じに書く', () => {
-  expect(wrong(/\*\*(.+?)\*\*/g, (name, { locale }) => messages[locale].has(name))).toEqual([]);
+  // Markdown の書き方の例（`**` のように、コードとして見せるもの）は除く
+  expect(wrong(/(?<!`)\*\*(.+?)\*\*/g, (name, { locale }) => messages[locale].has(name))).toEqual(
+    [],
+  );
 });
 
 it('ほかのページへのリンクと画像は、同じ言語の、あるものを指す', () => {

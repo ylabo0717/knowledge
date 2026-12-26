@@ -23,6 +23,6 @@ Changes that failed are listed in the table below the counts.
 
 ## If something goes wrong
 
-- If **Undelivered** keeps growing, check whether the server that does this work (worker) has stopped. The steps are in the server operations document (`deploy/README.md`).
+- If **Undelivered** keeps growing, check whether the program that does this work on the server (worker) has stopped. The steps are in the server operations document (`deploy/README.md`).
 - If only one person can't see a note, the cause may be who can read it, not a failure. Check the note's visibility.
 - If only emails don't arrive, select **Send test email** in [the mail and login settings](/help/admin-setup).
