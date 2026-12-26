@@ -71,7 +71,7 @@ function setup({
   const events: DomainEvent[] = [];
   const outbox = new MemoryEventOutbox(events, { now: () => now });
   const notes = new MemoryNoteRepository(users);
-  const attachments = new MemoryAttachmentRepository();
+  const attachments = new MemoryAttachmentRepository([], users.storageCleanups, users);
   const search = new MemorySearchIndex(users);
   const semantic = new MemorySemanticIndex(search);
   const webhooks = new MemoryWebhookRepository(users);
@@ -267,6 +267,7 @@ function setup({
 
   return {
     app,
+    attachments,
     users,
     sessions,
     token,
@@ -689,7 +690,12 @@ describe('管理（/admin）', () => {
     expect(logs).toEqual([]);
   });
 
-  const initialSettings = { defaultEditorMode: 'live', searchParaphrases: [], fileMaxMib: 100 };
+  const initialSettings = {
+    defaultEditorMode: 'live',
+    searchParaphrases: [],
+    fileMaxMib: 100,
+    uploadQuotaGib: null,
+  };
 
   it('管理者は全体設定を読んで変えられ、変えたエディタの既定値は GET /me の defaultEditorMode に出る。変えたことは監査ログに残る', async () => {
     const s = setup();
@@ -702,6 +708,7 @@ describe('管理（/admin）', () => {
       defaultEditorMode: 'source',
       searchParaphrases: [],
       fileMaxMib: 100,
+      uploadQuotaGib: null,
       base: initialSettings,
     });
     expect(changed.status).toBe(200);
@@ -709,6 +716,7 @@ describe('管理（/admin）', () => {
       defaultEditorMode: 'source',
       searchParaphrases: [],
       fileMaxMib: 100,
+      uploadQuotaGib: null,
     });
     expect(await (await s.request('/me', member.cookie)).json()).toMatchObject({
       editorMode: null,
@@ -722,7 +730,8 @@ describe('管理（/admin）', () => {
         actor: expect.objectContaining({ id: admin.id }),
         targetId: null,
         targetUser: null,
-        detail: '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100}',
+        detail:
+          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null}',
       }),
     ]);
   });
@@ -735,12 +744,14 @@ describe('管理（/admin）', () => {
       defaultEditorMode: 'live',
       searchParaphrases: [[' 先頭の0が消える ', '先頭ゼロが落ちる']],
       fileMaxMib: 100,
+      uploadQuotaGib: null,
       base: initialSettings,
     });
     expect(await changed.json()).toEqual({
       defaultEditorMode: 'live',
       searchParaphrases: [['先頭の0が消える', '先頭ゼロが落ちる']],
       fileMaxMib: 100,
+      uploadQuotaGib: null,
     });
     const search = await s.request(
       `/search?${new URLSearchParams({ q: 'CSV 先頭の0が消える' })}`,
@@ -767,6 +778,7 @@ describe('管理（/admin）', () => {
         defaultEditorMode: 'live',
         searchParaphrases: [group],
         fileMaxMib: 100,
+        uploadQuotaGib: null,
         base: initialSettings,
       });
       expect(res.status).toBe(400);
@@ -777,6 +789,7 @@ describe('管理（/admin）', () => {
           defaultEditorMode: 'live',
           searchParaphrases: [ten],
           fileMaxMib: 100,
+          uploadQuotaGib: null,
           base: initialSettings,
         })
       ).status,
@@ -785,6 +798,7 @@ describe('管理（/admin）', () => {
       defaultEditorMode: 'live',
       searchParaphrases: [ten],
       fileMaxMib: 100,
+      uploadQuotaGib: null,
     });
   });
 
@@ -1310,6 +1324,57 @@ describe('管理（/admin）', () => {
     expect(await limit()).toBe(500);
   });
 
+  it('1 人の合計の上限は 1〜10000 GiB の整数か null（上限なし）で変えられる。ほかの値は 400 で、保存しない', async () => {
+    const s = setup();
+    const admin = await s.session('admin', 'admin');
+    const read = async () => (await s.request('/admin/settings', admin.cookie)).json();
+    const save = async (uploadQuotaGib: unknown) => {
+      const base = await read();
+      return s.request('/admin/settings', admin.cookie, { ...base, uploadQuotaGib, base });
+    };
+    for (const wrong of [0, 10_001, 1.5, '10', undefined]) {
+      expect((await save(wrong)).status).toBe(400);
+    }
+    expect((await read()).uploadQuotaGib).toBeNull();
+    for (const right of [10_000, null]) {
+      expect((await save(right)).status).toBe(200);
+      expect((await read()).uploadQuotaGib).toBe(right);
+    }
+  });
+
+  it('管理者だけが、添付ファイルの使用量を、全体と、アップロードした人ごとに読める', async () => {
+    const s = setup();
+    const admin = await s.session('admin', 'admin');
+    const alice = await s.session('alice');
+    for (const [id, size] of [
+      ['a-1', 5],
+      ['a-2', 7],
+    ] as const) {
+      await s.attachments.storageCleanups.reserve(id, new Date(0));
+      await s.attachments.create({
+        id,
+        uploaderId: alice.id,
+        storageKey: id,
+        filename: '図.png',
+        contentType: 'image/png',
+        size,
+        sha256: '',
+        imageSize: null,
+        createdAt: new Date(0),
+      });
+    }
+    expect(await (await s.request('/admin/attachments/usage', admin.cookie)).json()).toMatchObject({
+      files: 2,
+      bytes: 12,
+      uploaders: [
+        { user: { id: alice.id, handle: 'alice', disabled: false }, files: 2, bytes: 12 },
+      ],
+    });
+    for (const auth of [alice.cookie, s.token('root', { role: 'admin' })]) {
+      expect((await s.request('/admin/attachments/usage', auth)).status).toBe(403);
+    }
+  });
+
   it('全体設定は、一般の人のセッションと管理者のトークンには読めず変えられない（403）', async () => {
     const s = setup();
     const member = await s.session('member');
@@ -1322,6 +1387,7 @@ describe('管理（/admin）', () => {
             defaultEditorMode: 'source',
             searchParaphrases: [],
             fileMaxMib: 100,
+            uploadQuotaGib: null,
             base: initialSettings,
           })
         ).status,
@@ -1338,6 +1404,7 @@ describe('管理（/admin）', () => {
         defaultEditorMode: 'live',
         searchParaphrases: [pair],
         fileMaxMib: 100,
+        uploadQuotaGib: null,
         base,
       });
     expect((await save(bob.cookie, ['稟議', '決裁'], initialSettings)).status).toBe(200);
@@ -1345,6 +1412,7 @@ describe('管理（/admin）', () => {
       defaultEditorMode: 'live',
       searchParaphrases: [['稟議', '決裁']],
       fileMaxMib: 100,
+      uploadQuotaGib: null,
     };
 
     const conflicted = await save(alice.cookie, ['PC', 'パソコン'], initialSettings);

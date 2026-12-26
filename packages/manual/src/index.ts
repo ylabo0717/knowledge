@@ -6,9 +6,20 @@ import { imageSize, locales, type ManualSection, type ManualSource } from '@know
  * ページを足すときは、ここに 1 行足し、日本語と英語の両方を書く（どちらかがないとテストが落ちる）。
  * 分類は人ではなくやりたいことで分ける（だれでも読むし書く）。admin は管理者の一覧にだけ並ぶ
  */
-const MANUAL_PAGES: { slug: string; section: ManualSection }[] = [
+const MANUAL_PAGES = [
   { slug: 'getting-started', section: 'start' },
-];
+  { slug: 'search', section: 'read' },
+  { slug: 'follow-updates', section: 'read' },
+  { slug: 'publish', section: 'write' },
+  { slug: 'visibility', section: 'write' },
+  { slug: 'attachments', section: 'write' },
+  { slug: 'edit-and-delete', section: 'write' },
+  { slug: 'admin-setup', section: 'admin' },
+  { slug: 'admin-users', section: 'admin' },
+] as const satisfies { slug: string; section: ManualSection }[];
+
+/** あるページの slug。画面からリンクするとき、ないページを指さないようにする */
+export type ManualSlug = (typeof MANUAL_PAGES)[number]['slug'];
 
 /** 本文の画像（![…](/manual/ja/….png)）。画面が public/manual/ に写して配る（apps/web/scripts/copy-manual-images.mjs） */
 const IMAGE = /\]\((\/manual\/([^)]+\.png))\)/g;

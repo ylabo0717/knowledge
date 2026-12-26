@@ -11,8 +11,13 @@ export type SettingsSaved<S> =
   | { kind: 'failed'; error: unknown };
 
 /** 全体設定を、比べられる 1 つの文字列にする */
-export const settingsKey = ({ defaultEditorMode, searchParaphrases, fileMaxMib }: SiteSettings) =>
-  JSON.stringify([defaultEditorMode, searchParaphrases, fileMaxMib]);
+export const settingsKey = ({
+  defaultEditorMode,
+  searchParaphrases,
+  fileMaxMib,
+  uploadQuotaGib,
+}: SiteSettings) =>
+  JSON.stringify([defaultEditorMode, searchParaphrases, fileMaxMib, uploadQuotaGib]);
 
 /**
  * 1 つのフォームから管理画面の設定（全体設定・ログインの設定）を保存する関数を作る。opened は開いたときの設定で、keyOf は変えられる値を

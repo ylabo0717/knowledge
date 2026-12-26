@@ -11,6 +11,7 @@ export default defineConfig({
   testMatch: '*.shots.ts',
   projects: undefined,
   webServer: [],
+  globalSetup: './manual/setup.ts',
   // 前のページのノートを片付けてから、次を撮る
   workers: 1,
   fullyParallel: false,

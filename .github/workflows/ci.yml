@@ -1,23 +1,16 @@
 name: CI
 
-# 文書だけの変更では CI を回さない。deploy/README.md は、ライセンスの検査がイメージとモデルの版を読むので除かない。
-# ドラフトのプルリクエストでも回さず、自動レビュー（claude-review.yml）の指摘を直し終えて ready for review にしたときに回す。
+# 文書だけの変更でも走らせる。main のルールセットが check の成功をマージの条件にしているので、paths で絞ると check が現れず、マージできない。
+# 「使い方」の本文（packages/manual）や Skill のように、テストが中身を確かめる .md もある。
+# ドラフトのプルリクエストでは回さず、自動レビュー（claude-review.yml）の指摘を直し終えて ready for review にしたときに回す。
 # レビューの直しのたびに全部を回し直さないため
 on:
   pull_request:
     # ほかのブランチに向けたプルリクエストで確かめた中身は、main に向け直すと変わる。main への push で検査を省く判断に混ぜない
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-    paths: &paths
-      - "**"
-      - "!**.md"
-      - "!docs/**"
-      - "deploy/README.md"
-      # Skill の文章に書いたツールの名前は、scripts/plugin.test.ts が確かめる
-      - "plugins/**"
   push:
     branches: [main]
-    paths: *paths
 
 # 同じブランチに続けて push したら、古い実行を止める。main に続けてマージしたときも、確かめるのは最後の状態だけでよい
 concurrency:

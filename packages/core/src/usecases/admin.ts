@@ -19,6 +19,8 @@ import {
 import type { UserRole } from '../domain/user.js';
 import type {
   AdminUserListQuery,
+  AttachmentRepository,
+  AttachmentUsage,
   AuditLogRepository,
   Clock,
   Embedder,
@@ -271,11 +273,12 @@ export async function readNoteAsAdmin(
   return { kind: 'found', note };
 }
 
-/** 全体設定の初期値（一度も保存していないとき）。エディタは当面ライブプレビュー、言い換えの辞書は空、画像でないファイルの上限は 100 MiB */
+/** 全体設定の初期値（一度も保存していないとき）。エディタは当面ライブプレビュー、言い換えの辞書は空、画像でないファイルの上限は 100 MiB、1 人の合計の上限はなし */
 export const INITIAL_SITE_SETTINGS: SiteSettings = {
   defaultEditorMode: 'live',
   searchParaphrases: [],
   fileMaxMib: 100,
+  uploadQuotaGib: null,
 };
 
 /** いまの全体設定。誰でも使う値（自分の情報の defaultEditorMode など）なので、権限は問わない */
@@ -297,6 +300,7 @@ export async function getSiteSettings(
 const sameSettings = (a: SiteSettings, b: SiteSettings) =>
   a.defaultEditorMode === b.defaultEditorMode &&
   a.fileMaxMib === b.fileMaxMib &&
+  a.uploadQuotaGib === b.uploadQuotaGib &&
   JSON.stringify(a.searchParaphrases) === JSON.stringify(b.searchParaphrases);
 
 /** changed は、base を見たあとにほかの管理者が変えていて、何も変えなかったこと。current はいまの設定 */
@@ -331,6 +335,16 @@ export async function updateSiteSettings(
   if (saved) return { kind: 'saved', settings: next };
   // 読んでから書くまでの間に、ほかの管理者が変えた。いまの設定ともう一度照合する（同じ内容が先に保存されていれば、保存済みになる）
   return updateSiteSettings(deps, viewer, next, base);
+}
+
+/** 添付ファイルの使用量。人は、合計の大きい順に limit 人まで */
+export async function attachmentUsage(
+  deps: { attachments: Pick<AttachmentRepository, 'usage'> },
+  viewer: Viewer,
+  limit: number,
+): Promise<AttachmentUsage | 'forbidden'> {
+  if (!isAdmin(viewer)) return 'forbidden';
+  return deps.attachments.usage(limit);
 }
 
 /** 管理画面に並べる、失敗したイベントの数。再実行して減れば、残りが出てくる */

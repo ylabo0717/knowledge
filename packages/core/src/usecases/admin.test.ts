@@ -479,6 +479,7 @@ describe('全体設定', () => {
     defaultEditorMode: 'live',
     searchParaphrases: [],
     fileMaxMib: 100,
+    uploadQuotaGib: null,
   };
 
   it('一度も保存していなければ、エディタの既定値はライブプレビューで、言い換えの辞書は空', async () => {
@@ -493,6 +494,7 @@ describe('全体設定', () => {
       defaultEditorMode: 'source',
       searchParaphrases: [],
       fileMaxMib: 100,
+      uploadQuotaGib: null,
     };
     const done = { kind: 'saved', settings: source };
     expect(await updateSiteSettings(deps, admin, source, initial)).toEqual(done);
@@ -503,7 +505,8 @@ describe('全体設定', () => {
         actorId: 'u-admin',
         action: 'settings.changed',
         targetId: null,
-        detail: '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100}',
+        detail:
+          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null}',
         at: now,
       },
     ]);
@@ -515,11 +518,13 @@ describe('全体設定', () => {
       defaultEditorMode: 'live',
       searchParaphrases: [],
       fileMaxMib: 100,
+      uploadQuotaGib: null,
     });
     const next: SiteSettings = {
       defaultEditorMode: 'live',
       searchParaphrases: [zero],
       fileMaxMib: 100,
+      uploadQuotaGib: null,
     };
     const done = { kind: 'saved', settings: next };
     expect(await updateSiteSettings(deps, admin, next, initial)).toEqual(done);
@@ -528,7 +533,12 @@ describe('全体設定', () => {
       await updateSiteSettings(
         deps,
         admin,
-        { defaultEditorMode: 'live', searchParaphrases: [[...zero]], fileMaxMib: 100 },
+        {
+          defaultEditorMode: 'live',
+          searchParaphrases: [[...zero]],
+          fileMaxMib: 100,
+          uploadQuotaGib: null,
+        },
         next,
       ),
     ).toEqual(done);
@@ -543,7 +553,12 @@ describe('全体設定', () => {
         await updateSiteSettings(
           deps,
           viewer,
-          { defaultEditorMode: 'source', searchParaphrases: [], fileMaxMib: 100 },
+          {
+            defaultEditorMode: 'source',
+            searchParaphrases: [],
+            fileMaxMib: 100,
+            uploadQuotaGib: null,
+          },
           initial,
         ),
       ).toEqual({ kind: 'forbidden' });
@@ -556,11 +571,13 @@ describe('全体設定', () => {
       defaultEditorMode: 'live',
       searchParaphrases: [['稟議', '決裁']],
       fileMaxMib: 100,
+      uploadQuotaGib: null,
     };
     const mine: SiteSettings = {
       defaultEditorMode: 'live',
       searchParaphrases: [['PC', 'パソコン']],
       fileMaxMib: 100,
+      uploadQuotaGib: null,
     };
 
     it('何も変えず、いまの設定を返す。いまの設定をもとに送り直せば変わる', async () => {

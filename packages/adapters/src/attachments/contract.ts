@@ -13,6 +13,8 @@ export interface AttachmentRepositoryFixture {
   repository: AttachmentRepository;
   /** アップロードした人にするユーザーの ID */
   uploaderId: string;
+  /** ほかの人を作り、ID を返す */
+  addUser: (user: { handle: string; displayName: string }) => Promise<string>;
   /** repository が書いたイベントを配るアウトボックス。create の時点で配っていないイベントはない */
   outbox: EventOutbox;
   /** repository と同じ予約の表に書くもの */
@@ -72,6 +74,48 @@ export function describeAttachmentRepository(
       expect(await f.repository.create(collected)).toBe(false);
       expect(await f.repository.findById(unreserved.id)).toBeNull();
       expect(await f.repository.findById(collected.id)).toBeNull();
+    });
+
+    it('残っているファイルの数と大きさの合計を、全体と、合計の大きい順の人ごとに返す', async () => {
+      const f = await create();
+      expect(await f.repository.usage(10)).toEqual({ files: 0, bytes: 0, uploaders: [] });
+      expect(await f.repository.uploadedBytes(f.uploaderId)).toBe(0);
+
+      const handles = ['big', 'same-b', 'same-a'] as const;
+      const ids: string[] = [];
+      for (const handle of handles) ids.push(await f.addUser({ handle, displayName: handle }));
+      const [big = '', sameB = '', sameA = ''] = ids;
+      const GIB = 1024 ** 3;
+      // 合計は 32 ビットの整数に収まらない
+      for (const [uploaderId, size] of [
+        [big, GIB],
+        [big, GIB],
+        [big, GIB],
+        [sameB, 5],
+        [sameA, 2],
+        [sameA, 3],
+      ] as const) {
+        await register(f, { ...attachment(f), uploaderId, size });
+      }
+      const user = (id: string, handle: string) => ({
+        user: { id, handle, displayName: handle, disabled: false },
+      });
+      const usage = {
+        files: 6,
+        bytes: 3 * GIB + 10,
+        uploaders: [
+          { ...user(big, 'big'), files: 3, bytes: 3 * GIB },
+          { ...user(sameA, 'same-a'), files: 2, bytes: 5 },
+          { ...user(sameB, 'same-b'), files: 1, bytes: 5 },
+        ],
+      };
+      expect(await f.repository.usage(10)).toEqual(usage);
+      expect(await f.repository.usage(1)).toEqual({
+        ...usage,
+        uploaders: usage.uploaders.slice(0, 1),
+      });
+      expect(await f.repository.uploadedBytes(big)).toBe(3 * GIB);
+      expect(await f.repository.uploadedBytes(crypto.randomUUID())).toBe(0);
     });
 
     it('ファイルの種類と縦横は、書き入れた人が自分でアップロードしたものだけを返す', async () => {

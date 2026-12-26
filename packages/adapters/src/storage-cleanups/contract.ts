@@ -37,7 +37,7 @@ const png = Uint8Array.from([
   ...[0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, ...Array(17).fill(0)],
   ...[0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, ...Array(4).fill(0)],
 ]);
-const limits = { image: 1024, file: 1024 };
+const limits = { image: 1024, file: 1024, total: null };
 
 /**
  * 消してよいかもしれない実体の予約の接続口と、それを使う登録・切替・回収に共通のテスト。
