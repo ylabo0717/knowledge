@@ -158,10 +158,69 @@ describe('コードを確かめられなかったとき', () => {
     },
   );
 
+  it('照合の上限は、再送の秒読みとは別に翌日の時刻まで示す', async () => {
+    await enterCode(
+      new ORPCError('TOO_MANY_LOGIN_ATTEMPTS', {
+        status: 429,
+        defined: true,
+        data: new Date(2026, 11, 28, 13, 5, 7),
+      }),
+    );
+    expect(document.querySelector('[role=alert]')?.textContent).toContain(
+      'Too many code checks. Try again on Dec 28',
+    );
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('1:05:07');
+    expect(document.body.textContent).toContain('Resend code (in 30 seconds)');
+  });
+
+  it('送信の上限は初回も送り直しも送信を再開できる時刻を示す', async () => {
+    const limited = new ORPCError('TOO_MANY_LOGIN_ATTEMPTS', {
+      status: 429,
+      defined: true,
+      data: new Date(2026, 11, 27, 13, 5, 7),
+    });
+    auth.requestCode
+      .mockRejectedValueOnce(limited)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(limited);
+    await show(<LoginForm chosen="en" />);
+    await type('alice@example.com');
+    const send = () => act(async () => document.querySelector('form')?.requestSubmit());
+    await send();
+    const alert = () => document.querySelector('[role=alert]')?.textContent;
+    expect(alert()).toContain('Too many code requests. Request another code on Dec 27');
+    await send();
+    for (let i = 0; i < 30; i++)
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+    await act(async () =>
+      [...document.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Resend code')
+        ?.click(),
+    );
+    expect(alert()).toContain('Too many code requests. Request another code on Dec 27');
+    await type('1');
+    expect(alert()).toContain('Too many code requests. Request another code on Dec 27');
+    expect(document.body.textContent).not.toContain('Resend code (in');
+    auth.login.mockRejectedValueOnce(new ORPCError('LOGIN_FAILED', { status: 401, defined: true }));
+    await type('123456');
+    expect(document.body.textContent).toContain('enter it again');
+    expect(document.body.textContent).toContain(
+      'Too many code requests. Request another code on Dec 27',
+    );
+    expect(document.body.textContent).not.toContain('Resend code (in');
+  });
+
   it('違うコードなら、マスを赤くして空にし、打ち直せるよう欄にフォーカスを置く', async () => {
     await enterCode(new ORPCError('LOGIN_FAILED', { status: 401, defined: true }));
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('enter it again');
     expect(code()?.value).toBe('');
     expect(code()?.getAttribute('aria-invalid')).toBe('true');
     expect(document.activeElement).toBe(code());
+    auth.login.mockResolvedValue({ id: 'u-1', profileConfirmed: true, locale: null });
+    await type('654321');
+    expect(auth.requestCode).toHaveBeenCalledOnce();
+    expect(replace).toHaveBeenCalledWith('/tags');
   });
 });

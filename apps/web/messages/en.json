@@ -2,7 +2,7 @@
   "ApiErrors": {
     "UNAUTHORIZED": "Your session has expired. Log in again in another tab, then try again.",
     "RECENT_LOGIN_REQUIRED": "For security, confirm it's you before you do this. Log in again in another tab, then try again.",
-    "LOGIN_FAILED": "The code is incorrect or expired. Resend the code.",
+    "LOGIN_FAILED": "Check the code and enter it again. If it has expired, you can request a new one.",
     "APPROVAL_PENDING": "Waiting for an admin to approve your account. We'll email you when it's approved.",
     "EMAIL_DOMAIN_NOT_ALLOWED": "Enter an email address from an allowed domain",
     "LOGIN_LINK_INVALID": "This link has already been used or has expired. Create a new link on the server.",
@@ -81,6 +81,8 @@
     "spamHint": "If it doesn't arrive, check your spam folder.",
     "resend": "Resend code",
     "resendIn": "Resend code (in {cooldown, plural, one {# second} other {# seconds}})",
+    "requestLimit": "Too many code requests. Request another code on {time}.",
+    "checkLimit": "Too many code checks. Try again on {time}.",
     "codeResent": "We sent a new code. The previous code no longer works.",
     "changeEmail": "Use a different email",
     "ssoAgain": "Log in with SSO again to get a new code",
