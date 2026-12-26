@@ -83,7 +83,11 @@ const book = {
   updatedAt: note.createdAt,
 };
 const healthy = {
-  authors: { list: async () => ({ authors: [{ ...me, count: 1 }] }) },
+  authors: {
+    list: async ({ q, match }: { q: string; match: string }) => ({
+      authors: match === 'exact' && q === '＠ＴＡＲＯ' ? [{ ...me, count: 1 }] : [],
+    }),
+  },
   manual: { list: async () => ({ pages: [] as ManualEntry[] }) },
   books: {
     list: async () => ({ books: [book], nextCursor: null }),
@@ -371,7 +375,6 @@ it('ノートが0件でも名前が一致する一覧に進める。片方が読
   fail('tags.list');
   const author = 'a[href="/users/taro"]';
   expect((await pageOf('＠ＴＡＲＯ')).querySelector(author)?.textContent).toContain('@taro');
-  expect((await pageOf('太')).querySelector(author)).toBeNull();
   expect((await pageOf('太郎', { cursor: 'next' })).querySelector(author)).toBeNull();
   state.api = {
     ...healthy,

@@ -557,16 +557,11 @@ async function matchingNames(api: ApiClient, path: string, query: SearchQuery) {
   const { q } = query;
   const [tags, people] = await Promise.all([
     forPage(path, sectionData(api.tags.list({}))),
-    forPage(path, sectionData(api.authors.list({ q }))),
+    forPage(path, sectionData(api.authors.list({ q, match: 'exact' }))),
   ]);
   const key = tagKey(tagOfParam(q));
   const tag = tags?.tags.find(({ name }) => tagKey(name) === key)?.name;
-  const fold = (name: string) => name.normalize('NFKC').toLowerCase();
-  const text = fold(q).replace(/^@/, '');
-  const authors =
-    people?.authors.filter(
-      ({ displayName, handle }) => fold(displayName) === text || fold(handle) === text,
-    ) ?? [];
+  const authors = people?.authors ?? [];
   return tag || authors.length > 0 ? { tag, authors } : null;
 }
 

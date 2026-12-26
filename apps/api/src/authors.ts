@@ -9,7 +9,11 @@ export function authorsRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireScope)
       .handler(async ({ context, input }) => {
-        const authors = await listAuthors(deps, context.viewer, { q: input.q, limit: input.limit });
+        const authors = await listAuthors(deps, context.viewer, {
+          q: input.q,
+          limit: input.limit,
+          exact: input.match === 'exact',
+        });
         return {
           authors: authors.map(({ id, handle, displayName, disabled, count }) => ({
             id,

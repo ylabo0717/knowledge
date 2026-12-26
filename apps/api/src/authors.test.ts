@@ -195,6 +195,24 @@ describe('GET /authors', () => {
     });
   });
 
+  it('完全一致で絞ってから上限を適用する。ノートが多い部分一致の人で枠が埋まらない', async () => {
+    const s = setup();
+    const more = s.token('satoshi', { displayName: '佐藤 美穂子' });
+    const exact = s.token('sato', { displayName: '佐藤 美穂' });
+    await s.published(more, { title: '朝' });
+    await s.published(more, { title: '昼' });
+    await s.published(exact, { title: '夜' });
+    for (const name of ['＠ＳＡＴＯ', '佐藤 美穂']) {
+      const query = new URLSearchParams({ q: name, limit: '1' });
+      expect(counts(await s.authorsFor(exact, query.toString()))).toEqual([
+        { handle: 'satoshi', count: 2 },
+      ]);
+      expect(counts(await s.authorsFor(exact, `${query}&match=exact`))).toEqual([
+        { handle: 'sato', count: 1 },
+      ]);
+    }
+  });
+
   it('ユーザー名でも探せる。先頭の @、全角と半角、英字の大文字と小文字は区別しない', async () => {
     const s = setup();
     const miki = s.token('sato-m', { displayName: '佐藤 美紀' });

@@ -5208,7 +5208,7 @@ export const contract = {
         method: 'GET',
         path: '/authors',
         summary: '書いた人の候補',
-        description: `表示名かユーザー名に q を含む人のうち、読む人に並べるノート（GET /notes と同じで、公開したノートのうち公開ノート・自分の非公開ノート・自分が読める人に指定されたノート、まだ公開していない自分のノート。ゴミ箱のノートは数えず、管理者でも他人の非公開ノートは数えない）を 1 つ以上書いた人を、そのノートの数（count）を添えて返す。全角と半角、英字の大文字と小文字は区別しない。q の先頭の @ は除く（@ユーザー名 で探せる）。@ だけなら探す文字がないので空の一覧を返す。無効になった人（退職者）は返さない。並びは count の多い順（同じならユーザー名の文字コードの順）で、limit 人まで。ログインした人の一覧ではなく、メールアドレス・役割・最後にログインした日時は返さない。その人のノートは GET /notes の author に handle を渡して読む。応答は読む人ごとに違うので、Cache-Control: private, no-store を付ける`,
+        description: `表示名かユーザー名に q を含む人（match=exact なら q と一致する人）のうち、読む人に並べるノート（GET /notes と同じで、公開したノートのうち公開ノート・自分の非公開ノート・自分が読める人に指定されたノート、まだ公開していない自分のノート。ゴミ箱のノートは数えず、管理者でも他人の非公開ノートは数えない）を 1 つ以上書いた人を、そのノートの数（count）を添えて返す。全角と半角、英字の大文字と小文字は区別しない。q の先頭の @ は除く（@ユーザー名 で探せる）。@ だけなら探す文字がないので空の一覧を返す。無効になった人（退職者）は返さない。並びは count の多い順（同じならユーザー名の文字コードの順）で、limit 人まで。ログインした人の一覧ではなく、メールアドレス・役割・最後にログインした日時は返さない。その人のノートは GET /notes の author に handle を渡して読む。応答は読む人ごとに違うので、Cache-Control: private, no-store を付ける`,
         tags: ['users'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -5216,6 +5216,7 @@ export const contract = {
         z.object({
           /** 探す文字列。前後の空白は除く */
           q: z.string().trim().min(1).max(SEARCH_QUERY_MAX_LENGTH),
+          match: z.enum(['contains', 'exact']).default('contains'),
           limit: z.coerce.number().int().min(1).max(AUTHOR_CANDIDATES_MAX).default(10),
         }),
       )

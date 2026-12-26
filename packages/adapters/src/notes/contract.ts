@@ -3054,6 +3054,24 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         ]);
       });
 
+      it('完全一致のときは表示名かユーザー名が一致する人だけを数の多い順に並べる', async () => {
+        const f = await create();
+        const prefix = ownPrefix();
+        const exact = await f.addUser({ displayName: `${prefix} Ａ` });
+        const partial = await f.addUser({ displayName: `${prefix} ABC` });
+        await published(f, { ownerId: exact.id });
+        for (let i = 0; i < 2; i++) await published(f, { ownerId: partial.id });
+        for (const text of [`${prefix} a`, exact.handle.toLowerCase()]) {
+          const found = await f.repository.listAuthors({
+            text,
+            readableBy: f.other.id,
+            limit: 1,
+            exact: true,
+          });
+          expect(ofCounts(found)).toEqual([{ handle: exact.handle, count: 1 }]);
+        }
+      });
+
       it('ユーザー名に text を含む人も返す', async () => {
         const f = await create();
         await published(f);
