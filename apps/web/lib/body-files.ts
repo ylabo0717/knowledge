@@ -1,6 +1,6 @@
 import { isolateHistory } from '@codemirror/commands';
-import { ensureSyntaxTree } from '@codemirror/language';
 import type { EditorState, TransactionSpec } from '@codemirror/state';
+import { treeIfReady } from './syntax-tree';
 
 /** 最上位の行にファイルだけを書いた記法の場所。embedded は、本文の中に表示する書き方（![名前](/files/…)）か */
 export interface BodyFileLine {
@@ -15,7 +15,7 @@ const EMBEDDABLE_URL = /^\/files\/[^/]+\/[^/?#]+\.(?:pdf|docx?|pptx?|mp4|m4v|mov
 /** 本文の from〜to にある、公開するとカードか埋め込みになるファイル（めくって読む資料と動画）の行 */
 export function embeddableFiles(state: EditorState, from: number, to: number): BodyFileLine[] {
   const found: BodyFileLine[] = [];
-  ensureSyntaxTree(state, to)?.iterate({
+  treeIfReady(state, to)?.iterate({
     from,
     to,
     enter({ name, node }) {

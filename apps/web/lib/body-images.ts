@@ -1,5 +1,5 @@
-import { ensureSyntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
+import { treeIfReady } from './syntax-tree';
 
 /** 本文にある画像の URL の場所。from〜to が URL の文字 */
 export interface BodyImage {
@@ -11,7 +11,7 @@ export interface BodyImage {
 /** 本文の from〜to にある画像のうち、URL が pattern に合うもの。at は画像の記法の終わり（編集のボタンを置く場所） */
 export function bodyImages(state: EditorState, from: number, to: number, pattern: RegExp) {
   const found: (BodyImage & { at: number })[] = [];
-  ensureSyntaxTree(state, to)?.iterate({
+  treeIfReady(state, to)?.iterate({
     from,
     to,
     enter(node) {

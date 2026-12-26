@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { until } from './testing/until';
 
 /** ブラウザーのスレッドの偽物。知らせとエラーは、テストが送る */
 class FakeWorker extends EventTarget {
@@ -36,7 +37,7 @@ async function opening(url: string) {
   const opened = openPdf(url, new AbortController().signal);
   // 確かめる前に失敗しても、受け取り手のない失敗として扱わせない
   opened.catch(() => {});
-  await vi.waitFor(() => expect(answers.length).toBe(asked + 1));
+  await until(() => expect(answers.length).toBe(asked + 1));
   return { opened, answer: answers[asked] };
 }
 

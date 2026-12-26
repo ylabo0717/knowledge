@@ -14,6 +14,7 @@ vi.mock('../../lib/api', () => ({
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
+import { until } from '../../lib/testing/until';
 import { AvatarForm } from './avatar-form';
 
 let root: Root;
@@ -51,7 +52,7 @@ it('「画像を削除」は画像を上げているときだけ出す。押す�
   // act は積んだ更新を先に反映してしまうので、応答のあとはブラウザーと同じ順で進ませる
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
   respond();
-  await vi.waitFor(() => expect(deletion()).toBeUndefined());
+  await until(() => expect(deletion()).toBeUndefined());
   expect(document.activeElement).toBe(document.querySelector('input[type=file]'));
 });
 
@@ -62,6 +63,6 @@ it('削除を待つ間にほかの所へ移ったら、フォーカスを奪わ�
   document.querySelector('a')?.focus();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
   respond();
-  await vi.waitFor(() => expect(deletion()).toBeUndefined());
+  await until(() => expect(deletion()).toBeUndefined());
   expect(document.activeElement).toBe(document.querySelector('a'));
 });

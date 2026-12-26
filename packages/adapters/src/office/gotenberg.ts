@@ -16,7 +16,7 @@ const EXTENSIONS: Record<PreviewableContentType, string> = {
   'application/vnd.ms-powerpoint': 'ppt',
 };
 
-/** そのファイルを変換できないときに返る状態。400 は受け付けない要求、500 は LibreOffice が開けない（壊れているか、パスワードが掛かっている）か途中で落ちたとき、422 はメモリーが足りないとき（9.14 以降） */
+/** そのファイルを変換できないときに返る状態。400 は LibreOffice が開けない（壊れているか、パスワードが掛かっている）とき、500 は途中で落ちるなど原因が分からないとき、422 はメモリーが足りないとき */
 const UNCONVERTIBLE = new Set([400, 422, 500]);
 
 /** つながったあとに接続が切れたときの、fetch の失敗の原因（cause.code） */
@@ -51,6 +51,8 @@ export class GotenbergOfficeConverter implements OfficeConverter {
     // ストレージから読んだ中身は SharedArrayBuffer でない
     const file = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: contentType });
     form.append('files', file, `file.${EXTENSIONS[contentType]}`);
+    // 渡さないと、スライドの和文と英数字の間に PowerPoint にはないすき間が入り、枠の中の改行の位置が変わる（9.16 で確認）
+    form.append('locale', 'ja-JP');
     const controller = new AbortController();
     const timer = this.timers.setTimeout(() => controller.abort(), OFFICE_CONVERT_TIMEOUT_MS);
     try {

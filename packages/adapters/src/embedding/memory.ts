@@ -29,7 +29,9 @@ export class MemoryEmbeddingConnector implements EmbeddingConnector {
   }
 
   async checkModel(server: EmbeddingServer): Promise<void> {
-    await this.check(server);
+    // 届かないときなど、モデルを名乗らない失敗では、本物と同じく何もしない
+    if (this.failure?.[0] === 'model_mismatch') throw new EmbeddingConnectionError(...this.failure);
+    this.checked.push(server);
   }
 }
 
