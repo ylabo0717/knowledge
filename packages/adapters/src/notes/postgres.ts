@@ -1013,6 +1013,7 @@ export class PostgresNoteRepository implements NoteRepository {
       if (current.status === status) return true;
       await tx.update(notes).set({ status }).where(eq(notes.id, id));
       await recordChanges(tx, [{ noteId: id, kind: 'status', at }]);
+      await tx.insert(outboxEvents).values(outboxRow({ type: 'note.status_changed', noteId: id }));
       return true;
     });
   }

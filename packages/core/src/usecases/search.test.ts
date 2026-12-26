@@ -232,10 +232,18 @@ describe('reindexNote', () => {
         tagKeys: [tagKey('設計'), tagKey('db')],
         revision: 2,
         updatedAt: at,
+        outdated: false,
         attachmentIds: [],
       },
     ]);
     expect(s.removed).toEqual([]);
+  });
+
+  it('書いた人が古いとしたノートは、その印も索引に入れる', async () => {
+    const n = note({ status: 'outdated' });
+    const s = setup({ notes: [n] });
+    await reindexNote(s.deps, n.id);
+    expect(s.upserted).toMatchObject([{ noteId: n.id, outdated: true }]);
   });
 
   it('公開中の版の本文が使うファイルのうち、中身を読む種類で、アップロードした人が書き入れたものだけを、本文に出てくる順に attachmentIds に入れる', async () => {
@@ -323,7 +331,7 @@ describe('reindexAttachment', () => {
 describe('searchNotes', () => {
   it('読む人の ID を付けて索引を探し、絞り込みと続きの位置を渡す', async () => {
     const s = setup();
-    const after = { titleMatch: true, updatedAt: at, id: 'n-0' };
+    const after = { titleMatch: true, outdated: false, updatedAt: at, id: 'n-0' };
     await searchNotes(s.deps, viewer, {
       terms: ['検索'],
       ownerHandle: 'owner',
@@ -421,7 +429,7 @@ describe('searchNotes', () => {
   it('索引の版が公開中の版と同じなら、一致した順に、ノートのいまの見出し・索引の本文の抜粋・版の番号を返し、続きの位置を返す。本文は読み直さない', async () => {
     const first = summary({ id: 'n-1', title: '新しい題', revision: 3 });
     const second = summary({ id: 'n-2', revision: 1 });
-    const next = { titleMatch: false, updatedAt: at, id: 'n-2' };
+    const next = { titleMatch: false, outdated: false, updatedAt: at, id: 'n-2' };
     const s = setup({
       page: {
         hits: [
@@ -572,7 +580,7 @@ describe('searchNotes', () => {
   });
 
   it('索引の版が公開中の版より古く、公開中の版が一致しなければ、古い版の抜粋を返さない。0 件になっても続きの位置は返す', async () => {
-    const next = { titleMatch: false, updatedAt: at, id: 'n-1' };
+    const next = { titleMatch: false, outdated: false, updatedAt: at, id: 'n-1' };
     const s = setup({
       page: {
         hits: [

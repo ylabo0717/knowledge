@@ -436,6 +436,14 @@ describe('deliverEvents', () => {
     expect(s.added).toEqual([]);
   });
 
+  it('「この情報は古い」の印を変えたイベントを受けて、そのノートの索引だけを作り直す。埋め込みと通知は作らず、フィードは変えない', async () => {
+    const s = setup([note('n-1')], [{ type: 'note.status_changed', noteId: 'n-1' }]);
+    expect(await deliverEvents(s.deps)).toEqual({ delivered: 1, failed: [] });
+    expect(s.indexed).toEqual(['n-1']);
+    expect(s.reserved).toEqual([]);
+    expect(s.added).toEqual([]);
+  });
+
   it('完全削除のイベントを受けて、そのノートのいいね・コメント・ブックマーク・ミュート・閲覧の記録を消す。索引とフィードは変えない（索引はゴミ箱に移したときに外している）', async () => {
     const s = setup([], [{ type: 'note.purged', noteId: 'n-purged' }]);
     expect(await deliverEvents(s.deps)).toEqual({ delivered: 1, failed: [] });

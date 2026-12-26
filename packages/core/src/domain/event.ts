@@ -32,6 +32,8 @@ export type DomainEvent =
       noteId: string;
       feed?: { revisionId: string; kind: FeedKind; authorType: AuthorType; at: string };
     }
+  /** 「この情報は古い」の印を付けたか外した。中身も見せる相手も変わらない */
+  | { type: 'note.status_changed'; noteId: string }
   /** 持ち主が替わった。ほかの人に見せる中身は変わらない */
   | { type: 'note.owner_changed'; noteId: string }
   /**
@@ -68,6 +70,7 @@ export function orderKeyOf(event: DomainEvent): string {
     case 'note.revision_created':
     case 'note.published':
     case 'note.visibility_changed':
+    case 'note.status_changed':
     case 'note.owner_changed':
     case 'note.trashed':
     case 'note.restored':
