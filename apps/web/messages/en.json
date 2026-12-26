@@ -1127,7 +1127,7 @@
   "CoEditors": {
     "title": "Co-editors",
     "empty": "No one chosen yet",
-    "guide": "Each person you select is notified once per note. Only the owner and co-editors can read the draft. Selecting someone as a reader only gives them access after publication. Co-editors can also read the entire version history, edit and publish the note. Only one person can edit at a time. If you switch the note to private and confirm the change, this list is cleared.",
+    "guide": "Each person you select is notified once per note. Only the owner and co-editors can read the draft. Choosing who can read the published note does not give them access to the draft. Co-editors can also read the entire version history, edit and publish the note. Only one person can edit at a time. If you switch the note to private and confirm the change, this list is cleared.",
     "add": "Add co-editors"
   },
   "Revisions": {

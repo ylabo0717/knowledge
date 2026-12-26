@@ -16,7 +16,7 @@ You can add co-editors when the visibility is **Public** or **Specific people**,
 
 Open the note from the notification and select **Read draft**. The other person can keep writing. Close the draft and open it again to see the latest changes.
 
-People selected only as readers cannot read the draft.
+Choosing who can read the published note does not give them access to the draft.
 
 ## Take turns
 
