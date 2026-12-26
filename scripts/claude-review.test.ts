@@ -340,13 +340,8 @@ it('Claude のジョブに、書き込みの権限と、外へ出られる道具
   ]);
 });
 
-it('書く間だけ外したロックを、書けなくても掛け直す', () => {
-  const [, unlock = '', write = '', lock = ''] =
-    /name: Unlock while writing([\s\S]*)name: Publish the result([\s\S]*)(- if: [\s\S]*name: Lock again[\s\S]*)/.exec(
-      workflow,
-    ) ?? [];
-  expect(unlock).toContain('gh api -X DELETE "$LOCK"');
-  expect(write).toContain('claude-review.mjs publish');
-  expect(lock).toMatch(/^- if: \$\{\{ always\(\) && /);
-  expect(lock).toContain('gh api -X PUT "$LOCK"');
+it('書く間だけ外したロックを、どの回でも掛け直す', () => {
+  expect(workflow).toMatch(
+    /-X DELETE "[^"]*\/lock"[\s\S]*claude-review\.mjs publish[\s\S]*- if: \$\{\{ always\(\) \}\}\n\s+name: Lock again\n\s+run: gh api -X PUT "[^"]*\/lock"/,
+  );
 });
