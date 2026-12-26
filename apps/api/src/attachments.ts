@@ -94,7 +94,8 @@ export function attachmentsRouter(deps: AppDeps) {
       viewer,
       { filename: file.name, bytes: new Uint8Array(await file.arrayBuffer()) },
       sha256,
-      // 上限は種類で変わるので、中身で種類を見分けたあとに中核が確かめる。超えたことは 400 ではなく 413 で知らせる
+      // 1 件の上限は種類で変わるので、中身で種類を見分けたあとに中核が確かめる。超えたことは 400 ではなく 413 で知らせる。
+      // 1 人の合計の上限（total）は種類によらず、超えたことは 409 で知らせる
       {
         image: IMAGE_MAX_BYTES,
         file: fileMaxMib * MIB,

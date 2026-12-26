@@ -146,6 +146,34 @@ describe('SettingsForm', () => {
     expect(text()).toContain('保存しました');
   });
 
+  it('1 人あたりの合計の上限は、入れた値を数で送り、空欄なら上限なしで送る', async () => {
+    const limited = { ...opened, uploadQuotaGib: 5 };
+    api.answers = [accept(limited), conflict({ ...opened, uploadQuotaGib: 7 }), accept(opened)];
+    await show(<SettingsForm initial={opened} />);
+    const quota = document.querySelector<HTMLInputElement>('[name=uploadQuotaGib]');
+    if (quota === null) throw new Error('合計の上限の欄がない');
+    expect(quota.value).toBe('');
+    quota.value = '5';
+    await save();
+    expect(api.sent[0]).toEqual({ ...limited, base: opened });
+
+    quota.value = '';
+    await save();
+    expect(api.sent[1]).toEqual({ ...opened, base: limited });
+    expect(document.querySelector('dl')?.textContent).toContain('7');
+    await save();
+    expect(text()).toContain('保存しました');
+  });
+
+  it('ほかの画面が先に合計の上限をなくしていたら、上限なしと見せる', async () => {
+    const limited = { ...opened, uploadQuotaGib: 5 };
+    api.answers = [conflict(opened)];
+    await show(<SettingsForm initial={limited} />);
+    expect(document.querySelector<HTMLInputElement>('[name=uploadQuotaGib]')?.value).toBe('5');
+    await save();
+    expect(document.querySelector('dl')?.textContent).toContain('上限なし');
+  });
+
   it('最新の設定に言い換えがなければ、ないと分かるように見せる', async () => {
     api.answers = [conflict(settingsOf())];
     await show(<SettingsForm initial={opened} />);
