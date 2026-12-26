@@ -26,6 +26,8 @@ import { API_PREFIX, type AppDeps, os } from './context.js';
 /** アップロード用の一時 URL のパス。このあとに秘密の値が続く */
 export const UPLOAD_URL_PATH = '/attachments/uploads';
 
+const GIB = 1024 * MIB;
+
 /** 保存する中身の SHA-256（16 進数の小文字）。中核は暗号の実装を持たないので、ここで計算して渡す */
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
@@ -81,19 +83,32 @@ export function attachmentsRouter(deps: AppDeps) {
     errors: {
       UNSUPPORTED_MEDIA_TYPE: () => Error;
       PAYLOAD_TOO_LARGE: (options: { data: { fileMaxMib: number } }) => Error;
+      UPLOAD_QUOTA_EXCEEDED: (options: {
+        data: { uploadQuotaGib: number; usedBytes: number };
+      }) => Error;
     },
   ) => {
-    const { fileMaxMib } = await siteSettings(deps);
+    const { fileMaxMib, uploadQuotaGib } = await siteSettings(deps);
     const result = await uploadAttachment(
       deps,
       viewer,
       { filename: file.name, bytes: new Uint8Array(await file.arrayBuffer()) },
       sha256,
-      // 上限は種類で変わるので、中身で種類を見分けたあとに中核が確かめる。超えたことは 400 ではなく 413 で知らせる
-      { image: IMAGE_MAX_BYTES, file: fileMaxMib * MIB },
+      // 1 件の上限は種類で変わるので、中身で種類を見分けたあとに中核が確かめる。超えたことは 400 ではなく 413 で知らせる。
+      // 1 人の合計の上限（total）は種類によらず、超えたことは 409 で知らせる
+      {
+        image: IMAGE_MAX_BYTES,
+        file: fileMaxMib * MIB,
+        total: uploadQuotaGib === null ? null : uploadQuotaGib * GIB,
+      },
     );
     if (result.kind === 'unsupported_type') throw errors.UNSUPPORTED_MEDIA_TYPE();
     if (result.kind === 'too_large') throw errors.PAYLOAD_TOO_LARGE({ data: { fileMaxMib } });
+    if (result.kind === 'over_quota') {
+      throw errors.UPLOAD_QUOTA_EXCEEDED({
+        data: { uploadQuotaGib: result.limit / GIB, usedBytes: result.usedBytes },
+      });
+    }
     return toAttachmentOutput(result.attachment);
   };
 

@@ -118,6 +118,9 @@ it('つまずきを、起きたこととわけで書く。知らない操作と�
     what: 'ノートの「情報が古い」を変更できなかった',
     why: 'ノートがない',
   });
+  expect(
+    stumbleText({ operation: 'attachments.upload', code: 'UPLOAD_QUOTA_EXCEEDED' }),
+  ).toMatchObject({ why: '添付ファイルの合計が 1 人あたりの上限を超える' });
   expect(stumbleText({ operation: 'x.y', code: 'NEW' })).toEqual({
     what: '操作を進められなかった（x.y）',
     why: 'NEW',

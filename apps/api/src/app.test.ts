@@ -87,6 +87,8 @@ describe('API', () => {
       postponeContent: untouched,
       saveContent: untouched,
       findUploaded: untouched,
+      uploadedBytes: untouched,
+      usage: untouched,
       findContent: untouched,
       findText: untouched,
       listPendingPreviews: untouched,

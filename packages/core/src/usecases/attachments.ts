@@ -49,10 +49,12 @@ export type UploadAttachmentResult =
   /** 中身が受け付ける種類でないか、途中で切れているか壊れていて画像と動画の位置情報などを除ききれない */
   | { kind: 'unsupported_type' }
   /** 見分けた種類の大きさの上限を超えた */
-  | { kind: 'too_large' };
+  | { kind: 'too_large' }
+  /** 1 人の合計の上限を超える。usedBytes は、いま残っているファイルの合計、limit はその上限 */
+  | { kind: 'over_quota'; usedBytes: number; limit: number };
 
-/** 種類ごとの大きさの上限（バイト数）。API の契約が決める */
-export type AttachmentLimits = Record<AttachmentKind, number>;
+/** 大きさの上限（バイト数）。種類ごとの 1 件の上限は API の契約が、1 人の合計の上限（total。null なら上限なし）は全体設定が決める */
+export type AttachmentLimits = Record<AttachmentKind, number> & { total: number | null };
 
 /** アップロードされたファイル */
 export interface UploadedFile {
@@ -66,6 +68,8 @@ export interface UploadedFile {
  * 画像と動画は位置情報や撮った人を示しうるメタデータを除いた中身を置き（withoutMetadata）、大きさ・SHA-256・縦横もその中身のものを記録する。
  * SHA-256（16 進数の小文字）は、中核が暗号の実装を持たないので、API が sha256 で渡す。
  * 受け付ける種類でないか、除ききれなければ何も置かずに unsupported_type。
+ * 置くと 1 人の合計の上限を超えるなら、何も置かずに over_quota。同時に送ったファイルは互いを数えないので、その分だけ上限を超えることがある。
+ * ディスクを使い切らせないための目安なので、アップロードを 1 件ずつに並べてまでは防がない
  * 本体を先にストレージに置いてから情報を記録するので、記録のあるファイルには必ず本体がある。記録できなかった本体は、あとでジョブが消す（putAndRegister）
  */
 export async function uploadAttachment(
@@ -80,6 +84,12 @@ export async function uploadAttachment(
   if (file.bytes.byteLength > limits[attachmentKind(contentType)]) return { kind: 'too_large' };
   const bytes = withoutMetadata(file.bytes, contentType);
   if (bytes === null) return { kind: 'unsupported_type' };
+  if (limits.total !== null) {
+    const usedBytes = await deps.attachments.uploadedBytes(viewer.userId);
+    if (usedBytes + bytes.byteLength > limits.total) {
+      return { kind: 'over_quota', usedBytes, limit: limits.total };
+    }
+  }
   const id = deps.ids.newId();
   const attachment: Attachment = {
     id,

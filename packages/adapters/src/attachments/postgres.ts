@@ -3,6 +3,7 @@ import {
   type AttachmentContent,
   type AttachmentContentResult,
   type AttachmentRepository,
+  type AttachmentUsage,
   type AttachmentWriter,
   attachmentKind,
   type BodyFile,
@@ -14,6 +15,7 @@ import { type Db, schema } from '@knowledge/db';
 import {
   and,
   asc,
+  desc,
   eq,
   gt,
   inArray,
@@ -27,11 +29,15 @@ import {
 import { isUuid } from '../ids/uuidv7.js';
 import { outboxRow } from '../outbox/postgres.js';
 import { reserveCleanup, takeReservation } from '../storage-cleanups/postgres.js';
+import { ownerColumns, toOwner } from '../users/owner.js';
 
-const { attachments, attachmentPreviews, attachmentVariants, outboxEvents } = schema;
+const { attachments, attachmentPreviews, attachmentVariants, outboxEvents, users } = schema;
 
 /** 中身を読む種類（中核の READABLE_CONTENT_TYPES）か */
 const readable = inArray(attachments.contentType, [...READABLE_CONTENT_TYPES]);
+
+/** 本体の大きさの合計（バイト）。行がなければ 0 */
+const totalBytes = sql<number>`coalesce(sum(${attachments.size}), 0)`.mapWith(Number);
 
 /** attachments の行から、ファイルの情報の列だけを選ぶ */
 const attachmentColumns = {
@@ -330,6 +336,37 @@ export class PostgresAttachmentRepository implements AttachmentRepository {
         width: coverWidth ?? 0,
         height: coverHeight ?? 0,
       },
+    };
+  }
+
+  async uploadedBytes(uploaderId: string): Promise<number> {
+    const [row] = await this.db
+      .select({ bytes: totalBytes })
+      .from(attachments)
+      .where(eq(attachments.uploaderId, uploaderId));
+    return row?.bytes ?? 0;
+  }
+
+  async usage(limit: number): Promise<AttachmentUsage> {
+    const files = sql<number>`count(*)`.mapWith(Number);
+    // 全体と人ごとを別に数えると、間に増えたファイルで合わなくなるので、1 つの文で数える
+    const rows = await this.db
+      .select({
+        user: ownerColumns,
+        files,
+        bytes: totalBytes,
+        allFiles: sql<number>`sum(count(*)) over ()`.mapWith(Number),
+        allBytes: sql<number>`sum(${totalBytes}) over ()`.mapWith(Number),
+      })
+      .from(attachments)
+      .innerJoin(users, eq(users.id, attachments.uploaderId))
+      .groupBy(users.id)
+      .orderBy(desc(totalBytes), sql`${users.handle} collate "C"`)
+      .limit(limit);
+    return {
+      files: rows[0]?.allFiles ?? 0,
+      bytes: rows[0]?.allBytes ?? 0,
+      uploaders: rows.map(({ user, files, bytes }) => ({ user: toOwner(user), files, bytes })),
     };
   }
 
