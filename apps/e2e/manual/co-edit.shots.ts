@@ -5,7 +5,6 @@ import { shots } from './shots.ts';
 shots('co-edit', async ({ page, writer, main, t, sample, publish, shoot }) => {
   const { title, lead, added } = sample.article;
   const id = await publish({ title, markdown: lead });
-  await page.setViewportSize({ width: 900, height: 760 });
   await page.goto(`/notes/${id}`);
   await main.locator('summary').filter({ hasText: t.CoEditors.title }).click();
   const people = main.getByRole('region', { name: t.CoEditors.title });
@@ -20,6 +19,7 @@ shots('co-edit', async ({ page, writer, main, t, sample, publish, shoot }) => {
   await editor.click();
   await writer.keyboard.press('Control+End');
   await writer.keyboard.insertText(`\n\n${added}`);
+  // 書いた人の画面は、どちらの言語を撮るときも日本語のまま
   await writer.getByRole('status').filter({ hasText: ja.Editor.status.saved }).waitFor();
   await page.goto(`/notes/${id}/edit`);
   await shoot('turn', main, [main.getByRole('button', { name: t.Editor.beingEdited.takeOver })]);

@@ -14,19 +14,16 @@ shots('connect-ai', async ({ page, main, t, sample, shoot }) => {
     submit,
   ]);
 
+  const secret = 'x'.repeat(32);
+  // 本物のトークンの値を写真に残さないよう、画面に届く前に差し替える
+  await page.route('**/me/tokens', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), secret } });
+  });
   await submit.click();
   try {
-    const secret = await form.getByRole('status').locator('code').textContent();
-    // 本物のトークンの値は、写真に残さない
-    await main.evaluate((element, value) => {
-      const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-      while (texts.nextNode()) {
-        const text = texts.currentNode;
-        text.nodeValue =
-          text.nodeValue?.replaceAll(value, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx') ?? '';
-      }
-    }, secret ?? '');
     const guide = main.getByRole('region', { name: t.McpGuide.title });
+    await guide.getByText(secret).first().waitFor();
     await shoot('setup', guide, [
       guide.getByRole('button', { name: t.McpGuide.copyPlugin }),
       guide.getByRole('button', { name: t.McpGuide.copyUrl }),

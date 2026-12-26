@@ -96,6 +96,6 @@ export const samples = {
       welcome: 'If anything is unclear, ask here.',
     },
     book: 'Getting started at work',
-    token: 'Claude Code (my computer)',
+    token: 'Claude Code (my PC)',
   },
 };

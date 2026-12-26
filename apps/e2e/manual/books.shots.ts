@@ -3,9 +3,9 @@ import { call } from '../tests/awkward-data.ts';
 import { shots } from './shots.ts';
 
 shots('books', async ({ page, main, t, sample, notes, shoot }) => {
-  const [first, second, third] = sample.notes;
+  const [first, second] = sample.notes;
   // 候補は検索で探すので、索引に入るまで待つ
-  for (const note of [first, second, third]) {
+  for (const note of [first, second]) {
     await expect(async () => {
       const q = new URLSearchParams({ q: note?.title ?? '' });
       const { results } = await call<{ results: unknown[] }>(page, 'GET', `/search?${q}`);

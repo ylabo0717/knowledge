@@ -17,6 +17,10 @@ shots('react', async ({ page, writer, main, t, sample, notes, shoot }) => {
   await call(writer, 'POST', `/notes/${id}/comments`, { data: { body: welcome } });
   await page.setViewportSize({ width: 900, height: 700 });
   await page.reload();
+  await shoot('reply', comments, [comments.getByRole('button', { name: t.Comments.reply })]);
+
+  // 選んだあとに画面が動くとボタンが消えるので、開き直して一番上から撮る（再読み込みは、前の位置まで送り直す）
+  await page.goto(`/notes/${id}`);
   await main.locator('.note-body li').first().selectText();
   await shoot('quote', page.locator('body'), [
     // 英語では、コメントの欄の投稿のボタンと同じ名前になる
@@ -24,7 +28,4 @@ shots('react', async ({ page, writer, main, t, sample, notes, shoot }) => {
       .getByRole('button', { name: t.QuoteButton.comment, exact: true })
       .and(page.locator('[aria-keyshortcuts]')),
   ]);
-
-  await page.reload();
-  await shoot('reply', comments, [comments.getByRole('button', { name: t.Comments.reply })]);
 });

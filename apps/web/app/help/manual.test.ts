@@ -12,10 +12,13 @@ const messages = { ja: new Set(wordsIn(ja)), en: new Set(wordsIn(en)) };
 const pages = readManual();
 const nameOf = ({ locale, slug }: (typeof pages)[number]) => `${locale}/${slug}`;
 
-/** それぞれのページの本文で pattern に当たったもののうち、ok でないもの。「ページ: 文字」で返す */
+/** コードとして見せている、Markdown の書き方の例 */
+const CODE = /`[^`]*`/g;
+
+/** それぞれのページの、コードを除いた本文で pattern に当たったもののうち、ok でないもの。「ページ: 文字」で返す */
 const wrong = (pattern: RegExp, ok: (found: string, page: (typeof pages)[number]) => boolean) =>
   pages.flatMap((page) =>
-    [...page.markdown.matchAll(pattern)].flatMap(([, found = '']) =>
+    [...page.markdown.replace(CODE, '').matchAll(pattern)].flatMap(([, found = '']) =>
       ok(found, page) ? [] : [`${nameOf(page)}: ${found}`],
     ),
   );
@@ -25,10 +28,7 @@ const wrong = (pattern: RegExp, ok: (found: string, page: (typeof pages)[number]
  * 画像は撮り直す（verify-knowledge スキルの features/help.md）
  */
 it('太字は画面のボタンやメニューの名前だけに使い、いまの画面の文言と同じに書く', () => {
-  // Markdown の書き方の例（`**` のように、コードとして見せるもの）は除く
-  expect(wrong(/(?<!`)\*\*(.+?)\*\*/g, (name, { locale }) => messages[locale].has(name))).toEqual(
-    [],
-  );
+  expect(wrong(/\*\*(.+?)\*\*/g, (name, { locale }) => messages[locale].has(name))).toEqual([]);
 });
 
 it('ほかのページへのリンクと画像は、同じ言語の、あるものを指す', () => {

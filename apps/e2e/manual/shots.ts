@@ -119,13 +119,23 @@ export function shots(
             const { width, height } = page.viewportSize() ?? box;
             const x = Math.max(0, box.x - 20);
             const y = Math.max(0, box.y - 20);
+            const right = Math.min(width, box.x + box.width + 20);
+            const bottom = Math.min(height, box.y + box.height + 20);
+            // 本文の欄のように大きなものは、下が切れていてもよい。左上の番号と始まりは写す
+            for (const [index, target] of marks.entries()) {
+              const at = await target.boundingBox();
+              if (
+                at === null ||
+                at.x < x ||
+                at.y < y ||
+                at.x + Math.min(at.width, 30) > right ||
+                at.y + Math.min(at.height, 30) > bottom
+              ) {
+                throw new Error(`${name} の ${index + 1} 番が写真からはみ出す。画面の高さを変える`);
+              }
+            }
             const png = await page.screenshot({
-              clip: {
-                x,
-                y,
-                width: Math.min(width, box.x + box.width + 20) - x,
-                height: Math.min(height, box.y + box.height + 20) - y,
-              },
+              clip: { x, y, width: right - x, height: bottom - y },
             });
             const file = new URL(
               `../../../packages/manual/images/${locale}/${slug}-${name}.png`,
