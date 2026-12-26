@@ -1,0 +1,40 @@
+# 使い方（/help）
+
+このサービスの使い方を、画面の写真付きで読むページ。本文と画像は `packages/manual/` にあり、API が起動するときにデータベースの `manual_pages` を丸ごと入れ替える。
+
+## Sub-features
+
+- `help-list`: `GET /manual?locale=ja` は、`packages/manual/src/index.ts` に書いた順の一覧を返す。分類が `admin` のページは、画面にログインした管理者にだけ並ぶ（管理者のトークンでも並ばない）。
+- `help-page`: `GET /manual/{slug}?locale=ja` は題と変換済みの HTML を返す。画像には縦横が付く。ないページは 404 `MANUAL_PAGE_NOT_FOUND`。
+- `help-replace`: API を起動し直すと、消したページは消え、直したページは新しい中身になる。変換に失敗したときは前のページを残し、API はそのまま起動する。
+- `web-help`: 画面の言語（日本語・英語）に合ったページと画像が出る。画像を押すと拡大する。
+
+## How to get to it (user POV)
+
+- ヘッダーのメニュー（自分のアイコン）の「使い方」（`/help`）。
+- `/help/<slug>` を直接開く。
+- API の `GET /manual` と `GET /manual/{slug}`（`notes:read` のトークンか画面のセッション）。
+
+## Driving it with verify.sh
+
+Preconditions: `$V up` で起動し、`$V doctor` がすべて `ok` であること。
+
+1. `T=$($V token alice notes:read)` でトークンを作る。
+2. `$V capture help-list -H "authorization: Bearer $T" 'http://localhost:18787/api/v1/manual?locale=ja'` は 200 で、`getting-started` が先頭に並ぶ。
+3. `$V capture help-page -H "authorization: Bearer $T" 'http://localhost:18787/api/v1/manual/getting-started?locale=ja'` は 200 で、`html` の `img` に `width` と `height` がある。
+4. 画面でログインし、メニューの「使い方」から「ノートを 1 つ読んで、1 つ書いてみる」を開く。写真がすべて出て、押すと拡大する。
+
+### 画面の写真を撮り直す
+
+画面の見た目や文言を変えて写真が古くなったら、撮り直して一緒にコミットする。写真の中の番号は本文の番号と対応する。
+
+1. いつもの開発用のポートで起動し、画面を本番のビルドにする（撮影は `http://localhost:3000` を開く）。`export VERIFY_WEB_PORT=3000 VERIFY_API_PORT=8787 VERIFY_MAIL_PORT=8025 VERIFY_PG_PORT=5432 VERIFY_S3_PORT=7070 VERIFY_SMTP_PORT=1025` のあと、`$V up` と `$V web-prod`。
+2. `pnpm --filter @knowledge/e2e manual`。`packages/manual/images/{ja,en}/` が書き換わる。1 ページだけなら `pnpm --filter @knowledge/e2e manual -g <slug>`。
+3. 写真を目で確かめる。枠が指すものと、本文の番号が合っているか。
+
+ページを足すときは、`packages/manual/src/index.ts` の一覧、`pages/{ja,en}/<slug>.md`、`apps/e2e/manual/<slug>.shots.ts` を足す。
+
+## Gotchas
+
+- 本文を直しても、API を起動し直すまで画面は変わらない。画像は、画面をビルドし直すまで（`pnpm dev` なら起動し直すまで）変わらない。
+- 撮影は一覧にノートが並んだ画面も撮る。ほかの検証で作ったノートがあると写り込むので、`$V down` と `$V up` で空にしてから撮る。

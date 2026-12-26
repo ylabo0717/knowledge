@@ -64,6 +64,9 @@ importers:
       '@knowledge/logger':
         specifier: workspace:*
         version: link:../../packages/logger
+      '@knowledge/manual':
+        specifier: workspace:*
+        version: link:../../packages/manual
       '@knowledge/metrics':
         specifier: workspace:*
         version: link:../../packages/metrics
@@ -110,6 +113,9 @@ importers:
       pg-boss:
         specifier: ^12.43.0
         version: 12.43.0(@opentelemetry/api@1.10.0)
+      sharp:
+        specifier: ^0.35.6
+        version: 0.35.6(@types/node@26.6.12)
 
   apps/web:
     dependencies:
@@ -216,6 +222,9 @@ importers:
       '@formatjs/icu-messageformat-parser':
         specifier: ^3.5.23
         version: 3.5.23
+      '@knowledge/manual':
+        specifier: workspace:*
+        version: link:../../packages/manual
       '@knowledge/markdown':
         specifier: workspace:*
         version: link:../../packages/markdown
@@ -358,6 +367,12 @@ importers:
       '@logtape/logtape':
         specifier: 2.4.2
         version: 2.4.2(patch_hash=e95c62f17add268af937989415013fac6eac60a2bb6880b4487b4048388d91d1)
+
+  packages/manual:
+    dependencies:
+      '@knowledge/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/markdown:
     dependencies:
@@ -4812,8 +4827,7 @@ snapshots:
     dependencies:
       hono: 5.0.5
 
-  '@img/colour@1.1.0':
-    optional: true
+  '@img/colour@1.1.0': {}
 
   '@img/sharp-darwin-arm64@0.35.6':
     optionalDependencies:
@@ -7501,7 +7515,6 @@ snapshots:
       '@img/sharp-win32-ia32': 0.35.6
       '@img/sharp-win32-x64': 0.35.6
       '@types/node': 26.6.12
-    optional: true
 
   shebang-command@2.0.0:
     dependencies:

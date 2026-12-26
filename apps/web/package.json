@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "assets": "node scripts/copy-pdfjs-assets.mjs && node --use-env-proxy scripts/fetch-drawio.mjs",
+    "assets": "node scripts/copy-pdfjs-assets.mjs && node scripts/copy-manual-images.mjs && node --use-env-proxy scripts/fetch-drawio.mjs",
     "dev": "pnpm assets && next dev --port 3000",
     "build": "pnpm assets && next build",
     "start": "next start --port 3000",
@@ -48,6 +48,7 @@
   },
   "devDependencies": {
     "@formatjs/icu-messageformat-parser": "^3.5.23",
+    "@knowledge/manual": "workspace:*",
     "@knowledge/markdown": "workspace:*",
     "@tailwindcss/postcss": "4.3.5",
     "@types/mdast": "^4.0.4",

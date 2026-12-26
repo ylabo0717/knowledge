@@ -15,6 +15,7 @@ test('メニューの各ページが開き、中身が出る', async ({ reader }
       shown: '発行したトークンはありません。',
     },
     { item: '設定', heading: '設定', shown: '所属や役割' },
+    { item: '使い方', heading: '使い方', shown: 'はじめに' },
   ];
   for (const { item, heading, shown } of pages) {
     await reader.getByRole('button', { name: /^メニュー/ }).click();

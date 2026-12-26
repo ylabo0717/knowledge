@@ -136,6 +136,7 @@ describe('API', () => {
       update: untouched,
       delete: untouched,
     },
+    manual: { replaceAll: untouched, list: untouched, find: untouched },
     follows: {
       add: untouched,
       remove: untouched,

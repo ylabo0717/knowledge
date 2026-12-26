@@ -31,6 +31,8 @@ export { MemoryLoginCodeRepository } from './login-codes/memory.js';
 export { PostgresLoginCodeRepository } from './login-codes/postgres.js';
 export { MemoryMailer, MemoryMailSender, memoryMailServer } from './mail/memory.js';
 export { mailServerFromEnv, SmtpMailSender } from './mail/smtp.js';
+export { MemoryManualRepository } from './manual/memory.js';
+export { PostgresManualRepository } from './manual/postgres.js';
 export { WorkerMarkdownRenderer } from './markdown/worker.js';
 export { MemoryNoteRepository } from './notes/memory.js';
 export { PostgresNoteRepository } from './notes/postgres.js';

@@ -24,6 +24,7 @@
 | `packages/db`       | Drizzle のスキーマとマイグレーション                                                                                                                                                                                           |
 | `packages/adapters` | 接続口の実装（S3 互換ストレージなど）。各接続口に共通テストを用意する                                                                                                                                                          |
 | `packages/markdown` | unified による Markdown → HTML の変換と無害化、リンク・タグ・見出しの抽出                                                                                                                                                      |
+| `packages/manual`   | アプリの「使い方」（`/help`）の本文（Markdown）と画面の写真。API が起動時に DB へ入れる。写真は `apps/e2e/manual/` のスクリプトで撮る                                                                                          |
 | `packages/logger`   | 画面（ブラウザー・サーバー）・API・ジョブ処理で共通のロガー（LogTape）。各プロセスの入口で `setupLogger()` を呼ぶ                                                                                                              |
 | `packages/metrics`  | API・ジョブ処理で共通の OpenTelemetry の計測。各プロセスの入口で `setupMetrics()` を呼ぶ。送り先の環境変数がなければ何もしない                                                                                                 |
 
@@ -64,6 +65,7 @@
 | 画面の色・文字の大きさ・角丸は `globals.css` の `@theme` の値だけを使う                                                              | `pnpm lint`（`biome-plugins/design-tokens*.grit`）                                                                                                                                                                                            |
 | 画面の文言を直に書かない。日本語と英語でそろえる。使う場所を会社に限定しない                                                         | `pnpm lint`（`no-hardcoded-copy.grit`）、`apps/web/i18n/messages.test.ts`                                                                                                                                                                     |
 | ほかの人に見えるものを AI エージェントが変えるときは、人に確かめる                                                                   | `apps/web/app/agent-operations.test.ts`                                                                                                                                                                                                       |
+| 「使い方」に書くボタンやメニューの名前は、画面の文言と同じ。リンクと写真の先がある                                                   | `apps/web/app/help/manual.test.ts`                                                                                                                                                                                                            |
 | どのページにもタブのタイトルがある                                                                                                   | `apps/web/app/page-titles.test.ts`                                                                                                                                                                                                            |
 | どのページも、狭い幅・2 つの言語・文字 200% で崩れず、読み上げられる                                                                 | `apps/e2e/tests/every-page.spec.ts`                                                                                                                                                                                                           |
 | テストが、いまの時刻や経過時間に頼らない                                                                                             | `pnpm lint`（`deterministic-tests.grit`）                                                                                                                                                                                                     |
@@ -93,6 +95,7 @@
 - プルリクエストに付ける動作の証拠（スクリーンショット・API の応答・計測）は、その PR の artifacts に載せる。共有フォルダーやスレッドに置くだけにしない（手順は verify-knowledge スキルの「プルリクエストに載せる」）
 - 実際に動かして確かめるときは、応答の速さも確かめる。画面か API の振る舞いを変えたら、変えた操作の、押してから結果が出るまでの時間を本番のビルドで測り、変更前と変更後の値を PR に書く（手順・目安・目安を超えたときの扱いは verify-knowledge スキルの「応答の速さを確かめる」）
 - 画面を変えたら、変わった部分を切り出した変更前（BEFORE）と変更後（AFTER）のスクリーンショットを 1 枚に並べ、PR の artifacts に加えて、依頼を受けた会話（スレッド）の返信にも必ず貼る。全画面を並べるだけにしない（手順は verify-knowledge スキルの「画面の変更を見せる」）
+- 「使い方」（`packages/manual`）に書いてある画面や操作を変えたら、同じプルリクエストで本文（日英）と写真も直す（撮り方は verify-knowledge スキルの [features/help.md](./.claude/skills/verify-knowledge/features/help.md)）
 - コメントやドキュメントは日本語で書く
 - 個人開発の OSS なので、特定の会社の情報（社名、社内のシステム・人・規則・事情、本物の社内データ）を、コード・文書・コミット・プルリクエスト・issue に書かない。例やテストのデータは作ったものを使い、理由は「会社で使うとき」のように一般の言い方で書く
 

@@ -66,6 +66,13 @@ export async function signInAsAdmin(page: Page) {
   await page.waitForURL('/');
 }
 
+/** 画面の言語を選んだことにする。画面の「English」「日本語」で選んだときに残る Cookie を置く */
+export async function chooseLocale(page: Page, locale: 'ja' | 'en') {
+  await page
+    .context()
+    .addCookies([{ name: 'knowledge-locale', value: locale, domain: 'localhost', path: '/' }]);
+}
+
 /** ほかのテストや前に走らせたときのデータと重ならない名前 */
 export const unique = (name: string) => `${name}-${crypto.randomUUID().slice(0, 8)}`;
 

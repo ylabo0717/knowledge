@@ -33,6 +33,7 @@ import type {
   managedMailSettings,
   managedSemanticSearchSettings,
   managedSsoSettings,
+  manualEntry,
   myFollows,
   myInsights,
   note,
@@ -100,6 +101,7 @@ export type AttachmentDetail = InferSchemaOutput<typeof attachmentDetail>;
 export type Note = InferSchemaOutput<typeof note>;
 export type Book = InferSchemaOutput<typeof book>;
 export type BookSummary = InferSchemaOutput<typeof bookSummary>;
+export type ManualEntry = InferSchemaOutput<typeof manualEntry>;
 export type NoteSummary = InferSchemaOutput<typeof noteSummary>;
 export type Backlink = InferSchemaOutput<typeof backlink>;
 export type LinkPreview = InferSchemaOutput<typeof linkPreview>;

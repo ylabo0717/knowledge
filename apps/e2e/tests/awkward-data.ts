@@ -76,10 +76,12 @@ interface Draft {
   publishedRevision: number | null;
 }
 
-export const draft = (page: Page, note: { title: string; markdown: string; tags?: string[] }) =>
-  call<Draft>(page, 'POST', '/notes', { data: note });
+export const draft = (
+  page: Page,
+  note: { title: string; markdown: string; tags?: string[]; emoji?: string },
+) => call<Draft>(page, 'POST', '/notes', { data: note });
 
-async function published(page: Page, note: Parameters<typeof draft>[1]): Promise<string> {
+export async function published(page: Page, note: Parameters<typeof draft>[1]): Promise<string> {
   const { id, version, visibility, publishedRevision } = await draft(page, note);
   await call(page, 'POST', `/notes/${id}/publish`, {
     data: { visibility, publishedRevision },

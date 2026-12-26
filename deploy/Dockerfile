@@ -43,7 +43,7 @@ WORKDIR /app
 ENV HOSTNAME=0.0.0.0 PORT=3000
 COPY --from=build --chown=node:node /repo/apps/web/.next/standalone ./
 COPY --from=build --chown=node:node /repo/apps/web/.next/static ./apps/web/.next/static
-# standalone は public/ を含まないので写す（PDF のビューアが読む pdfjs-dist のファイルと、図のエディター draw.io）
+# standalone は public/ を含まないので写す（PDF のビューアが読む pdfjs-dist のファイル・図のエディター draw.io・使い方の画像）
 COPY --from=build --chown=node:node /repo/apps/web/public ./apps/web/public
 COPY --from=build /licenses /licenses
 USER node

@@ -16,6 +16,8 @@ next-env.d.ts
 apps/web/AGENTS.md
 # PDF のビューアが読む pdfjs-dist のファイル。pnpm dev と pnpm build が写す（apps/web/scripts/copy-pdfjs-assets.mjs）
 apps/web/public/pdfjs/
+# 「使い方」の画像の写し。pnpm dev と pnpm build が写す（apps/web/scripts/copy-manual-images.mjs）
+apps/web/public/manual/
 # 図のエディター draw.io のファイル。pnpm dev と pnpm build が取る（apps/web/scripts/fetch-drawio.mjs）
 apps/web/public/drawio/
 

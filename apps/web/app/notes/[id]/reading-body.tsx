@@ -24,11 +24,14 @@ import { LinkPreviewPopover, type PreviewTarget } from './link-preview';
 export function ReadingBody({
   html,
   lang,
-  previews,
+  previews = [],
+  headingLinks = false,
 }: {
   html: string;
   lang: Locale;
-  previews: LinkPreview[];
+  previews?: LinkPreview[];
+  /** 見出しのリンクのアイコンを出すか。押したときに写すのは heading-links.tsx なので、一緒に置くページだけが付ける */
+  headingLinks?: boolean;
 }) {
   const t = useTranslations('Figure');
   const locale = useLocale();
@@ -97,8 +100,7 @@ export function ReadingBody({
         ref={body}
         className="note-body"
         lang={lang}
-        // 見出しのリンクのアイコンを出し、押すと節のリンクを写す（heading-links.tsx）
-        data-heading-links
+        data-heading-links={headingLinks || undefined}
         html={html}
       />
       <LinkPreviewPopover target={preview} open={previewOpen} onOpenChange={setPreviewOpen} />

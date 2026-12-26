@@ -16,6 +16,7 @@
     "@knowledge/core": "workspace:*",
     "@knowledge/db": "workspace:*",
     "@knowledge/logger": "workspace:*",
+    "@knowledge/manual": "workspace:*",
     "@knowledge/metrics": "workspace:*",
     "@modelcontextprotocol/server": "2.6.0",
     "@orpc/openapi": "^1.17.4",

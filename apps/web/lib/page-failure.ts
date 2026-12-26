@@ -1,12 +1,13 @@
 import { getLogger } from '@knowledge/logger';
 import { ORPCError } from '@orpc/client';
 
-/** 見つからない画面にする、契約のエラーのコード（ノート・人・ファイル・本が見つからない） */
+/** 見つからない画面にする、契約のエラーのコード（ノート・人・ファイル・本・使い方のページが見つからない） */
 const notFoundCodes = new Set([
   'NOT_FOUND',
   'USER_NOT_FOUND',
   'ATTACHMENT_NOT_FOUND',
   'BOOK_NOT_FOUND',
+  'MANUAL_PAGE_NOT_FOUND',
 ]);
 
 /**

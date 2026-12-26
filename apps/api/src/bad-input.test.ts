@@ -16,6 +16,7 @@ import {
   PostgresLikeRepository,
   PostgresLoginAttemptRepository,
   PostgresLoginCodeRepository,
+  PostgresManualRepository,
   PostgresNoteRepository,
   PostgresNoteViewRepository,
   PostgresNotificationRepository,
@@ -87,6 +88,7 @@ const compose = (db: Db) => ({
   likes: new PostgresLikeRepository(db),
   bookmarks: new PostgresBookmarkRepository(db),
   books: new PostgresBookRepository(db),
+  manual: new PostgresManualRepository(db),
   follows: new PostgresFollowRepository(db),
   comments: new PostgresCommentRepository(db),
   notifications: new PostgresNotificationRepository(db),
@@ -506,6 +508,10 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     await call(alice.headers, `PATCH /admin/users/${bob.id}`, { role });
   }
 
+  await deps.manual.replaceAll([
+    { locale: 'ja', slug: 'getting-started', section: 'start', title: 'はじめに', html: '' },
+  ]);
+
   const books = [];
   for (const title of ['検索の本', '検索の本 2', '消す本']) {
     books.push(await call(alice.headers, 'POST /books', { title, noteIds: [mine.id, theirs.id] }));
@@ -658,6 +664,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'PATCH /books/{id}': { id: books[1]?.id, 'if-match': '"1"', noteIds: undefined },
     'DELETE /books/{id}': { id: books[2]?.id },
     'GET /books': { author: 'alice' },
+    'GET /manual/{slug}': { slug: 'getting-started' },
     'PATCH /comments/{id}': { id: comment.id },
     'DELETE /comments/{id}': { id: comment.id },
     'PUT /comments/{id}/like': { id: comment.id },
@@ -857,6 +864,18 @@ describe.skipIf(!baseUrl)('PostgreSQL で組み立てた API に、悪い値を 
       const body = JSON.stringify({ body: '直した' });
       expect(await send('PATCH /comments/{id}', { body })).toMatchObject({ likes: liked });
       expect(await send('DELETE /comments/{id}/like')).toEqual({ count: 0, liked: false });
+    });
+  });
+
+  it('ない「使い方」のページは、決まったコードの 404 で断る', async () => {
+    await undone(async (tx) => {
+      const app = createApp(compose(tx));
+      const read = (slug: string) =>
+        app.request(`${API_PREFIX}/manual/${slug}?locale=ja`, { headers: seed.callers.session });
+      expect(await (await read('getting-started')).json()).toMatchObject({ title: 'はじめに' });
+      const missing = await read('missing');
+      expect(missing.status).toBe(404);
+      expect(await missing.json()).toMatchObject({ code: 'MANUAL_PAGE_NOT_FOUND' });
     });
   });
 });

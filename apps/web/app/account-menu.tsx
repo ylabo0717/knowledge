@@ -7,6 +7,7 @@ import { buttonClass, press } from '../components/ui/button';
 import {
   BookmarkIcon,
   BookOpenIcon,
+  HelpIcon,
   LogOutIcon,
   MenuIcon,
   NotebookIcon,
@@ -28,6 +29,7 @@ import {
 } from '../components/ui/menu';
 import { forgetClosedAnnouncement } from '../lib/announcement';
 import { browserApi, type DraftItem } from '../lib/api';
+import { HELP_PATH } from '../lib/help';
 import { rememberLocale } from '../lib/locale';
 import { onMeChanged } from '../lib/me-changed';
 import { newestRead } from '../lib/newest-read';
@@ -159,6 +161,9 @@ export function AccountMenu() {
               {t('admin')}
             </MenuLinkItem>
           )}
+          <MenuLinkItem href={HELP_PATH} icon={<HelpIcon />}>
+            {t('help')}
+          </MenuLinkItem>
           <MenuSeparator />
           {/* AI エージェントに押させる理由がなく、押すと人のセッションが切れるので、WebMCP には出さない */}
           <MenuActionItem
