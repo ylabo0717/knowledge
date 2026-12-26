@@ -11,7 +11,7 @@ import {
 } from '@codemirror/state';
 import type { Words } from '../i18n/words';
 import { insideCode } from './note-completion';
-import { treeUpTo } from './tree-up-to';
+import { treeSoFar, treeUpTo } from './syntax-tree';
 
 /**
  * 書く画面の書式の操作と挿入の候補。選択ツールバーとキーボードのショートカットは formats を、
@@ -368,7 +368,7 @@ export function insertTriggerAt(
   explicit: boolean,
 ): { from: number; to: number; query: string } | null {
   const line = state.doc.lineAt(pos);
-  if (pos !== line.to || insideCode(state, pos)) return null;
+  if (pos !== line.to || insideCode(treeSoFar(state), pos)) return null;
   const slash = SLASH_LINE.exec(line.text);
   if (slash !== null) return { from: line.from, to: pos, query: slash[1] ?? '' };
   return explicit && QUERY_LINE.test(line.text)

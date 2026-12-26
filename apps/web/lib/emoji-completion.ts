@@ -1,10 +1,10 @@
 import type { CompletionSource } from '@codemirror/autocomplete';
-import { syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import type { Locale } from 'next-intl';
 import { type EmojiEntry, emojiNamed, loadEmoji, searchEmoji } from './emoji-table';
 import { blockParser, MATH_BLOCK } from './markdown-syntax';
 import { insideCode } from './note-completion';
+import { treeSoFar } from './syntax-tree';
 
 /**
  * 書く画面の絵文字の補完。: のあとに名前を打つと候補を出し、選ぶと絵文字そのものを本文に入れる。
@@ -38,7 +38,7 @@ const LITERAL = new Set([
 ]);
 /** 構文の木で、pos の直前が LITERAL の中か */
 function insideLiteral(state: EditorState, pos: number): boolean {
-  let node = syntaxTree(state).resolveInner(pos, -1);
+  let node = treeSoFar(state).resolveInner(pos, -1);
   while (!LITERAL.has(node.name)) {
     if (node.parent === null) return false;
     node = node.parent;
@@ -121,7 +121,7 @@ function triggerAt(state: EditorState, pos: number) {
   const from = line.from + match.index;
   if (
     insideSpan(line.text, match.index) ||
-    [from + 1, pos].some((at) => insideCode(state, at) || insideLiteral(state, at)) ||
+    [from + 1, pos].some((at) => insideCode(treeSoFar(state), at) || insideLiteral(state, at)) ||
     insideMathOrCode(state, pos)
   ) {
     return null;

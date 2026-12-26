@@ -1,4 +1,3 @@
-import { syntaxTree } from '@codemirror/language';
 import { type EditorState, Prec, type Range } from '@codemirror/state';
 import {
   Decoration,
@@ -8,6 +7,7 @@ import {
   type ViewUpdate,
 } from '@codemirror/view';
 import { tablesIn } from './markdown-table';
+import { treeGrew, treeSoFar } from './syntax-tree';
 
 /**
  * 表の列を見た目だけそろえる。本文には空白を足さない（1 つのセルを直しただけで、列のそろえ直しが全部の行の差分として版に出るため）。
@@ -32,7 +32,7 @@ export function columnDecorations(
 ): DecorationSet {
   const ranges: Range<Decoration>[] = [];
   for (const { from, to } of visible) {
-    for (const { header, delimiter, body } of tablesIn(state, from, to)) {
+    for (const { header, delimiter, body } of tablesIn(state, from, to, treeSoFar(state))) {
       // 列が最小の幅で収まらなければ、細かく折り返して読めなくなるので、そろえずに書いたまま見せる
       if (header.cells.length * MIN_COLUMN_WIDTH + OUTSIDE_COLUMNS > width) continue;
       for (const row of [header, delimiter, ...body]) {
@@ -67,7 +67,7 @@ const columns = ViewPlugin.fromClass(
         update.docChanged ||
         update.viewportChanged ||
         update.geometryChanged ||
-        syntaxTree(update.startState) !== syntaxTree(update.state)
+        treeGrew(update)
       ) {
         this.decorations = columnDecorations(view.state, view.visibleRanges, this.width);
       }

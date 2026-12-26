@@ -1,6 +1,5 @@
-import { syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
-import { treeUpTo } from './tree-up-to';
+import { type SyntaxNode, type SyntaxTree, treeUpTo } from './syntax-tree';
 
 /**
  * 書く画面の本文にある GFM の表を、エディターの構文木から行とセルとして読む。
@@ -8,7 +7,6 @@ import { treeUpTo } from './tree-up-to';
  */
 
 /** 構文木の節 */
-type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
 /** セル。start〜end は | と | の間、from〜to は前後の空白を除いた文字の範囲（空のセルでは文字を書き始める場所） */
 export interface TableCell {
@@ -76,12 +74,12 @@ function readTable(state: EditorState, table: SyntaxNode): MarkdownTable | null 
   };
 }
 
-/** from〜to にかかる表を、文書の順に返す。tree は、渡さなければ状態が持つ構文木（長い本文では、まだ途中までのことがある） */
+/** from〜to にかかる表を、文書の順に返す */
 export function tablesIn(
   state: EditorState,
   from: number,
   to: number,
-  tree = syntaxTree(state),
+  tree: SyntaxTree,
 ): MarkdownTable[] {
   const tables: MarkdownTable[] = [];
   tree.iterate({

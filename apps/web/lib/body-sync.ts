@@ -1,10 +1,5 @@
-import { syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
-
-/** 構文木 */
-type Tree = ReturnType<typeof syntaxTree>;
-/** 構文木の節 */
-type SyntaxNode = Tree['topNode'];
+import { type SyntaxNode, type SyntaxTree, treeSoFar } from './syntax-tree';
 
 /** 原稿の見出し。from は見出しの行の初めの位置、line は行番号（1 から）、level は段（1〜6） */
 export interface SourceHeading {
@@ -30,12 +25,8 @@ function headingText(state: EditorState, from: number, to: number, setext: boole
 /**
  * 原稿の最上位に書いた見出しを、原稿の順に返す。公開の変換が節にする見出し（引用・リストの中は除く）と同じ並びになり、
  * プレビューの見出しと出現の順で対応づけられる。文字のない見出しも対応のために返す。
- * tree はより先まで読んだ構文木（ensureSyntaxTree）。なければ状態が持つ構文木（文書の初めの一部だけのことがある）
  */
-export function sourceHeadings(
-  state: EditorState,
-  tree: Tree = syntaxTree(state),
-): SourceHeading[] {
+export function sourceHeadings(state: EditorState, tree: SyntaxTree): SourceHeading[] {
   const headings: SourceHeading[] = [];
   const top = tree.topNode;
   for (let node = top.firstChild; node !== null; node = node.nextSibling) {
@@ -247,7 +238,7 @@ export function sourceBlocks<P>(
   place: (at: number, edge: 'top' | 'bottom') => P,
 ): SyncBlock<P>[] {
   const blocks: SyncBlock<P>[] = [];
-  for (let node = syntaxTree(state).topNode.firstChild; node !== null; node = node.nextSibling) {
+  for (let node = treeSoFar(state).topNode.firstChild; node !== null; node = node.nextSibling) {
     if (ATX.test(node.name) || SETEXT.test(node.name)) {
       blocks.push({ kind: 'heading', top: place(node.from, 'top') });
       continue;
