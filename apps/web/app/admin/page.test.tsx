@@ -3,7 +3,14 @@ import { expect, it, vi } from 'vitest';
 import { WithMessages, wordsIn } from '../../i18n/testing';
 import messages from '../../messages/ja.json';
 
-const list = vi.hoisted(() => vi.fn(async () => ({ users: [], nextCursor: null })));
+const list = vi.hoisted(() =>
+  vi.fn(
+    async (): Promise<{ users: object[]; nextCursor: null }> => ({
+      users: [],
+      nextCursor: null,
+    }),
+  ),
+);
 vi.mock('server-only', () => ({}));
 vi.mock('../../lib/api-server', () => ({
   forAdminPage: (_path: string, result: Promise<unknown>) => result,
@@ -64,6 +71,43 @@ it('検索は絞り込みを、絞り込みは検索の言葉を保ち、どち�
     '/admin?q=bob&amp;filter=pending',
     '/admin?q=bob&amp;filter=disabled',
     '/admin?q=bob&amp;filter=admin',
+  ]);
+});
+
+it('行のボタンは、自分・承認待ち・無効・そのほかの人で、できることだけを出す', async () => {
+  const user = (id: string, state: object = {}) => ({
+    id,
+    handle: id,
+    displayName: id,
+    email: `${id}@example.com`,
+    role: 'member',
+    disabled: false,
+    pending: false,
+    lastLoginAt: null,
+    ...state,
+  });
+  list.mockResolvedValueOnce({
+    users: [
+      user('u-1', { role: 'admin' }),
+      user('waiting', { pending: true }),
+      user('left', { disabled: true }),
+      user('bob'),
+    ],
+    nextCursor: null,
+  });
+  const rows = (await open({})).match(/<tbody.*<\/tbody>/s)?.[0].split('</tr>') ?? [];
+  const buttons = rows
+    .slice(0, -1)
+    .map((row) =>
+      [...row.matchAll(/<button[^>]*>(.*?)<\/button>/gs)].map(([, label]) =>
+        label?.replace(/<[^>]*>/g, ''),
+      ),
+    );
+  expect(buttons).toEqual([
+    ['ログインとトークンを失効'],
+    ['承認', '管理者に変更', '却下'],
+    ['管理者に変更', '有効に戻す', 'ログインとトークンを失効', 'ノートを引き継ぐ'],
+    ['管理者に変更', '無効にする', 'ログインとトークンを失効'],
   ]);
 });
 

@@ -58,7 +58,7 @@ export interface TokenRow {
 
 /**
  * メモリーに持つユーザー。テストや手元の試行で使う。
- * ノート・セッション・トークンのメモリー実装はこれを持ち主の表として共有する
+ * ノート・セッション・トークン・ログインのコードのメモリー実装はこれを持ち主の表として共有する
  */
 export class MemoryUserRepository implements UserRepository {
   private readonly rows = new Map<string, UserRow>();
