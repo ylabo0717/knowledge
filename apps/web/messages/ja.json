@@ -2260,7 +2260,7 @@
   },
   "AuditLogs": {
     "title": "監査ログ",
-    "guide": "<a>管理</a>で行った操作と、ログインや API トークンなど、アカウントの安全に関わる記録を新しい順に表示します。",
+    "guide": "<a>管理</a>で行った操作と、ログインや API トークンの発行など、アカウントの安全に関わる記録を新しい順に表示します。",
     "empty": "記録はまだありません。",
     "at": "日時",
     "actor": "操作した人",
@@ -2282,7 +2282,7 @@
       "webhookCreated": "Webhook の送り先（{url}）を追加",
       "webhookDeleted": "Webhook の送り先（{url}）を削除",
       "ssoLinked": "SSO のアカウント（{issuer}）と連携",
-      "loginBlocked": "<user>{name}</user>のログインコードの間違いが続いたため、ログインを一時停止",
+      "loginBlocked": "ログインコードの間違いが続いたため、<user>{name}</user>のログインを一時停止",
       "loginLinkUsed": "サーバーで発行したリンクでログイン",
       "tokenIssued": "API トークン「{name}」を発行",
       "tokenRevoked": "API トークン「{name}」を失効",

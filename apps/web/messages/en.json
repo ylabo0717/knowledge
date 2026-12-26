@@ -2260,7 +2260,7 @@
   },
   "AuditLogs": {
     "title": "Audit log",
-    "guide": "Actions taken in <a>Admin</a> and account security events, such as logins and API tokens, newest first.",
+    "guide": "Actions taken in <a>Admin</a> and account security events, such as logins and new API tokens, newest first.",
     "empty": "No records yet.",
     "at": "Date and time",
     "actor": "User",
