@@ -158,27 +158,19 @@ function setup() {
       clock,
     });
 
+  /** いるユーザーのトークンを作り、秘密の値を返す */
+  const insertToken = (userId: string, scopes: TokenScope[]) => {
+    const secret = `secret-${crypto.randomUUID()}`;
+    tokens.insert({ secret, userId, scopes, expiresAt: null, revokedAt: null });
+    return secret;
+  };
+
   /** ユーザーを作り、そのユーザーのトークンの秘密の値を返す */
   const token = (
     handle: string,
     scopes: TokenScope[] = ['notes:write'],
     role: UserRole = 'member',
   ) => insertToken(users.insert({ handle, displayName: `${handle} さん`, role }), scopes);
-
-  /** 秘密の値の持ち主に、もう 1 つ別の権限のトークンを作る */
-  const tokenOf = (secret: string, scopes: TokenScope[]) => {
-    const userId = owners.get(secret);
-    if (userId === undefined) throw new Error('トークンがない');
-    return insertToken(userId, scopes);
-  };
-
-  const owners = new Map<string, string>();
-  const insertToken = (userId: string, scopes: TokenScope[]) => {
-    const secret = `secret-${crypto.randomUUID()}`;
-    tokens.insert({ secret, userId, scopes, expiresAt: null, revokedAt: null });
-    owners.set(secret, userId);
-    return secret;
-  };
 
   /** そのトークンで /mcp につないだクライアント */
   const connect = async (secret: string) => {
@@ -199,7 +191,7 @@ function setup() {
     sessions,
     users,
     token,
-    tokenOf,
+    insertToken,
     connect,
     deliver,
     setAt,
@@ -1354,9 +1346,11 @@ describe('MCP（/mcp）', () => {
 
   it('下書きまでのトークンで公開中のノートを直しても、読む人には公開中の版が見えたまま', async () => {
     const s = setup();
-    const alice = s.token('alice');
-    const writer = await s.connect(alice);
-    const drafter = await s.connect(s.tokenOf(alice, ['notes:draft']));
+    const alice = s.users.insert({ handle: 'alice', displayName: 'alice さん' });
+    const writer = await s.connect(s.insertToken(alice, ['notes:write']));
+    const drafter = await s.connect(s.insertToken(alice, ['notes:draft']));
+    expect(writer.getInstructions()).not.toContain('権限は下書きまで');
+    expect(drafter.getInstructions()).toContain('権限は下書きまで');
     const bob = await s.connect(s.token('bob', ['notes:read']));
     const published = await publishSeen(
       writer,

@@ -35,9 +35,12 @@ const INSTRUCTIONS = [
   '手元の Markdown を投稿するときは、./images/a.png のような手元のパスや外部の URL のままでは画像が表示されないので、create_note・update_note に渡す本文だけを /files/… に書き換えます。手元のファイルは、頼まれないかぎり書き換えません。同じファイルを送り直すと別のファイルになるので、ノートを更新するときは get_draft の本文にある /files/… を使い回します。ファイルを送る手段がなければ、画面から添付するよう本人に伝えてください。',
   'HTML のレポートやスライドは、Markdown に直さず、同じように送って [ファイル名](url) だけの行を本文に書くと、ノートの中にそのまま表示されます。表示されるのは 1 つのファイルで完結した HTML だけです。手元のパス・/files/…・外部の URL の画像と、手元のパスの CSS・スクリプトは読み込まれないので、送る前に写しを作り、画像（CSS の背景も）は data: の URL に、CSS とスクリプトは HTML の中に埋め込みます。base64 は書き写さず、スクリプトで変換します。cdn.jsdelivr.net などの主な CDN の CSS・スクリプト・フォントは、そのままで読み込まれます。fetch などの通信と localStorage は使えません。HTML の中の文字は target を withAttachments にした検索にだけ出て、スクリプトが描いた文字はどの検索にも出ないので、内容の要約も本文に書きます。',
   '本文に @ユーザー名 と書くと、その人のページへのリンクになり、公開するとその人に通知が届きます。本人が頼んだときだけ書いてください。',
-  'publish_note が FORBIDDEN になったら、このトークンは下書きまでの権限です。くり返し送らず、下書きを開く /notes/{id}/edit を本人に伝え、確かめて公開してもらってください。',
   '公開すると、visibility が public なら全員に、restricted なら本人が指定した人（readers）に見えます。本人が公開を頼んだときだけ publish_note を呼んでください。',
 ].join('\n');
+
+/** 下書きまでのトークンにだけ足す案内 */
+const DRAFT_ONLY_INSTRUCTIONS =
+  'このトークンの権限は下書きまでです。publish_note は使えません（FORBIDDEN になります）。書き終えたら、下書きを開く /notes/{id}/edit を本人に伝え、確かめて公開してもらってください。';
 
 /** 利用の統計を読めるトークンにだけ足す案内 */
 const USAGE_INSTRUCTIONS = [
@@ -138,6 +141,7 @@ function createServer(
   scopes: readonly TokenScope[],
 ) {
   const readsUsage = hasScope(scopes, 'usage:read');
+  const draftsOnly = hasScope(scopes, 'notes:draft') && !hasScope(scopes, 'notes:write');
   const api = createRouterClient(router, {
     context: {
       authorization,
@@ -149,7 +153,13 @@ function createServer(
   });
   const server = new McpServer(
     { name: 'knowledge', version: '0.1.0' },
-    { instructions: readsUsage ? `${INSTRUCTIONS}\n${USAGE_INSTRUCTIONS}` : INSTRUCTIONS },
+    {
+      instructions: [
+        INSTRUCTIONS,
+        ...(draftsOnly ? [DRAFT_ONLY_INSTRUCTIONS] : []),
+        ...(readsUsage ? [USAGE_INSTRUCTIONS] : []),
+      ].join('\n'),
+    },
   );
   const readOnly = { readOnlyHint: true, openWorldHint: false };
 
