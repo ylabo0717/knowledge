@@ -46,6 +46,7 @@ import {
   forkKeepsDraft,
   hasSecretWarning,
   newAutosave,
+  type PublishTarget,
   publicationLabel,
   refOf,
   type SaveRequest,
@@ -99,28 +100,6 @@ async function send(
   errorText: ApiErrorText,
 ): Promise<AutosaveEvent> {
   const options = { context: { keepalive, writer } };
-  if (request.kind === 'visibility' || request.kind === 'reader') {
-    const { id, publishedRevision } = request;
-    const { changeVisibility, addReader, removeReader } = browserApi.notes;
-    const result = await safe(
-      request.kind === 'visibility'
-        ? changeVisibility({ id, visibility: request.visibility, publishedRevision }, options)
-        : request.reads
-          ? addReader({ id, handle: request.handle, publishedRevision }, options)
-          : removeReader({ id, handle: request.handle }, options),
-    );
-    if (result.error === null) return { type: 'visibilityChanged', current: result.data };
-    if (isDefinedError(result.error) && result.error.code === 'PUBLISH_TARGET_CHANGED') {
-      return { type: 'targetChanged', current: result.error.data.current };
-    }
-    return {
-      type: 'visibilityFailed',
-      message: apiErrorMessage(errorText)(
-        result.error,
-        t(request.kind === 'reader' ? 'readerFailed' : 'visibilityFailed'),
-      ),
-    };
-  }
   if (request.kind === 'create' || request.kind === 'fork') {
     // 作るノートごとの Idempotency-Key を付けるので、結果を受け取れずに送り直してもノートは 1 つ
     const result = await safe(
@@ -165,13 +144,22 @@ async function send(
     );
     return updatedEvent(result, t, errorText);
   }
+  const { target, audience } = request;
+  const handles = (people: PublishTarget['readers']) => people.map(({ handle }) => handle);
   const result = await safe(
     browserApi.notes.publish(
       {
         ...versioned,
         body: {
-          ...request.target,
-          readers: request.target.readers.map(({ handle }) => handle),
+          visibility: target.visibility,
+          publishedRevision: target.publishedRevision,
+          readers: handles(target.readers),
+          // 確認で外れる人の名前を見せたので、ほかの画面で変わった共同編集者を、見ないまま外さない
+          coEditors: audience?.visibility === 'private' ? handles(target.coEditors) : undefined,
+          audience: audience && {
+            visibility: audience.visibility,
+            readers: audience.visibility === 'restricted' ? handles(audience.readers) : undefined,
+          },
           confirmSecrets: request.confirmSecrets,
         },
       },

@@ -883,6 +883,7 @@ export class MemoryNoteRepository implements NoteRepository {
     // 本文は変えないので、バージョン番号・更新日時はそのまま
     this.rows.set(id, {
       ...row,
+      ...p.access,
       session: null,
       revisions: [...created.slice(0, -1), revision],
       published: {
@@ -897,6 +898,7 @@ export class MemoryNoteRepository implements NoteRepository {
       },
       lastFeedAt: p.lastFeedAt,
     });
+    if (p.access !== null) this.recordChange(id, 'visibility', p.at);
     this.recordChange(id, 'publish', p.at);
     this.events.push(...p.events);
     return { decision, draft: await this.findDraft(id) };

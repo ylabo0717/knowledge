@@ -30,8 +30,16 @@ import { SecondPressGuard } from '../../components/ui/second-press-guard';
 import type { Words } from '../../i18n/words';
 import { browserApi, type SecretScan } from '../../lib/api';
 import {
+  type Audience,
+  lostPeople,
+  peopleKey,
+  settledAudience,
+  withPerson,
+} from '../../lib/audience';
+import {
   type AutosaveEvent,
   type AutosaveState,
+  appliedTarget,
   audienceLabel,
   canOpenPublish,
   canPublish,
@@ -43,6 +51,7 @@ import {
   type PublishTarget,
   type PublishTrouble,
   publishWaitReason,
+  sameTarget,
   secretsToConfirm,
   targetLabel,
   type WaitingAttachments,
@@ -68,10 +77,11 @@ import {
 import { useNoteWords } from '../../lib/use-note-words';
 import { BodyHtml } from '../body-html';
 import { CopyLink } from '../copy-link';
-import { Failure, FailureMessage } from '../failure-message';
+import { FailureMessage } from '../failure-message';
 import { actions, alert, hint, linkButton, plainChip, tagList, textLink } from '../styles';
 import { PublishCheckUsage } from '../usage-recorders';
 import { CommentsCheckbox, type CommentsSetting, useCommentsSetting } from './comments-setting';
+import { LostPeople } from './lost-people';
 import { PeoplePicker } from './people-picker';
 
 /** 公開中の版を読む（GET /notes/{id}?format=markdown）。まだ公開していなければ（404）null、読めなければ failed */
@@ -144,10 +154,13 @@ type Base =
 
 /**
  * 開いている公開の確認。draft は開いたとき（か「いまの内容で確かめ直す」を押したとき）の題・タグ・絵文字・AI 生成の印・本文で、確かめる内容として固定する。
- * submitted は確定を押したときの公開先（反映できたときの文をそのときの状態で決める）
+ * choice は、初めての公開で選んだ公開範囲と読める人（to）と、選んだときに見ていた公開先（from）。確定するまでは画面の中だけの選択で、
+ * 確認を閉じると捨てる。ほかの画面で公開先が変わり、確かめ直したら、前の公開先を見て選んだものは使わない。
+ * submitted は確定を押したときの、反映する公開先（反映できたときの文をそのときの状態で決める）
  */
 interface Session {
   draft: Draft;
+  choice: { from: PublishTarget; to: Audience } | null;
   submitted: PublishTarget | null;
 }
 
@@ -217,7 +230,7 @@ export function PublishControl({
       setSession(null);
       return;
     }
-    setSession({ draft: state.draft, submitted: null });
+    setSession({ draft: state.draft, choice: null, submitted: null });
     // まだ作り終えていない・入力が止まるのを待っている内容を、待たずに保存する（確定は作ってから。秘密情報を調べた結果も早く出る）
     fire({ type: 'save' });
   }
@@ -282,7 +295,8 @@ export function PublishControl({
               renderPreview={renderPreview}
               coEditing={coEditing}
               onResubmit={(submitted) => setSession({ ...session, submitted })}
-              onRefresh={() => setSession({ draft: state.draft, submitted: null })}
+              onChoose={(to) => setSession({ ...session, choice: { from: state.target, to } })}
+              onRefresh={() => setSession({ ...session, draft: state.draft, submitted: null })}
               onClose={() => setSession(null)}
             />
           </DialogContent>
@@ -311,6 +325,7 @@ function PublishReview({
   fire,
   renderPreview,
   coEditing,
+  onChoose,
   onResubmit,
   onRefresh,
   onClose,
@@ -322,6 +337,7 @@ function PublishReview({
   fire: (event: AutosaveEvent) => void;
   renderPreview: (markdown: string) => Promise<PreviewResult>;
   coEditing: boolean;
+  onChoose: (audience: Audience) => void;
   onResubmit: (target: PublishTarget) => void;
   onRefresh: () => void;
   onClose: () => void;
@@ -349,6 +365,7 @@ function PublishReview({
       fire={fire}
       renderPreview={renderPreview}
       coEditing={coEditing}
+      onChoose={onChoose}
       onSubmit={onResubmit}
       onRefresh={onRefresh}
       sending={session.submitted !== null ? outcome.kind : null}
@@ -364,6 +381,7 @@ function Confirming({
   fire,
   renderPreview,
   coEditing,
+  onChoose,
   onSubmit,
   onRefresh,
   sending,
@@ -375,6 +393,7 @@ function Confirming({
   fire: (event: AutosaveEvent) => void;
   renderPreview: (markdown: string) => Promise<PreviewResult>;
   coEditing: boolean;
+  onChoose: (audience: Audience) => void;
   onSubmit: (target: PublishTarget) => void;
   onRefresh: () => void;
   /** 確定を押したあとの成り行き。押していなければ null */
@@ -382,9 +401,15 @@ function Confirming({
 }) {
   const t = useTranslations('Publish');
   const { target } = state;
+  const { choice } = session;
   const note = createdNote(state);
-  const plan = publishPlan(target, t, hasCoEditors(note));
-  const confirmation = { draft: session.draft, target };
+  const chosen = choice !== null && sameTarget(choice.from, target) ? choice.to : target;
+  const audience = settledAudience(chosen);
+  /** 確定すると反映される公開先 */
+  const next = appliedTarget(target, audience);
+  const lostId = useId();
+  const plan = publishPlan(next, t, hasCoEditors(next));
+  const confirmation = { draft: session.draft, target, audience };
   // 開いたあとに、画面の内容が変わった（AI エージェントの書き込み、最新の内容の読み込みなど）
   const stale = !confirms(state, confirmation);
   const secrets = stale ? null : secretsToConfirm(state);
@@ -396,7 +421,7 @@ function Confirming({
     session.draft,
   );
   // 公開したときの見た目と、開けないリンクの知らせの両方に使う
-  const shown = target.visibility !== 'private';
+  const shown = next.visibility !== 'private';
   const preview = usePreview(
     plan.review === 'settings' || shown ? session.draft.markdown : null,
     renderPreview,
@@ -407,7 +432,7 @@ function Confirming({
 
   function confirm() {
     fire({ type: 'publish', confirmed: confirmation, confirmSecrets: secrets !== null });
-    onSubmit(target);
+    onSubmit(next);
   }
 
   return (
@@ -453,9 +478,11 @@ function Confirming({
           <Settings
             state={state}
             draft={session.draft}
+            chosen={chosen}
+            lostId={lostId}
             comments={comments}
             busy={busy}
-            fire={fire}
+            onChoose={onChoose}
             preview={preview}
             coEditing={coEditing}
           />
@@ -472,10 +499,11 @@ function Confirming({
         <Button
           tone="primary"
           disabled={!confirmable}
+          aria-describedby={lostId}
           data-agent-confirm={plan.agentConfirm}
           onClick={confirm}
         >
-          <AudienceIcon visibility={state.target.visibility} />
+          <AudienceIcon visibility={next.visibility} />
           {sending === 'sending'
             ? t('publishing')
             : sending === 'checking'
@@ -571,6 +599,10 @@ function Troubles({
   const t = useTranslations('Publish');
   const words = useNoteWords();
   const { status, publishTrouble, targetChanged } = state;
+  const names = (people: PublishTarget['coEditors']) =>
+    people.length === 0
+      ? t('target.nobody')
+      : people.map(words.authorName).join(t('nameSeparator'));
   return (
     <>
       {targetChanged !== null && (
@@ -579,6 +611,14 @@ function Troubles({
           <ul className="mt-0 mb-2">
             <li>{t('target.reviewed', { target: targetLabel(state.target, t, words) })}</li>
             <li>{t('target.current', { targetChanged: targetLabel(targetChanged, t, words) })}</li>
+            {peopleKey(state.target.coEditors) !== peopleKey(targetChanged.coEditors) && (
+              <li>
+                {t('target.coEditors', {
+                  before: names(state.target.coEditors),
+                  after: names(targetChanged.coEditors),
+                })}
+              </li>
+            )}
           </ul>
           <Button tone="primary" onClick={() => fire({ type: 'acceptTarget' })}>
             <RefreshIcon />
@@ -624,9 +664,6 @@ function Troubles({
           )}
         </div>
       )}
-      {state.visibilityChange?.kind === 'failed' && (
-        <Failure className="m-0">{state.visibilityChange.message}</Failure>
-      )}
     </>
   );
 }
@@ -652,25 +689,31 @@ function AttachmentList({ items }: { items: AttachmentRef[] }) {
 }
 
 /**
- * 初めての公開の確認。公開先（指定した人だけなら読める人も）とコメントを受け付けるかを選び（選ぶとその場で保存する。未公開のあいだは本人にしか見えない）、
+ * 初めての公開の確認。公開先（指定した人だけなら読める人も。確定したときに反映する）と、コメントを受け付けるか（選ぶとその場で保存する）を選び、
  * 題・タグ・絵文字・AI 生成の印・添付と、公開したときの見た目を見せる。
  * 付けていないタグ・絵文字・添付の行は出さず、見た目を先に確かめられるようにする
  */
 function Settings({
   state,
   draft,
+  chosen,
+  lostId,
   comments,
   busy,
-  fire,
+  onChoose,
   preview,
   coEditing,
 }: {
   state: AutosaveState;
   draft: Draft;
+  /** 選んでいる公開範囲と読める人。まだ反映していない */
+  chosen: Audience;
+  /** 確定すると外れる人を出す所の id（確定のボタンの説明にする） */
+  lostId: string;
   comments: CommentsSetting;
   /** 公開を送っているか */
   busy: boolean;
-  fire: (event: AutosaveEvent) => void;
+  onChoose: (audience: Audience) => void;
   preview: PreviewResult | null;
   coEditing: boolean;
 }) {
@@ -678,7 +721,6 @@ function Settings({
   const words = useNoteWords();
   const { displayTitle, aiGeneratedText } = words;
   const legendId = useId();
-  const change = state.visibilityChange;
   const attachments = attachmentsIn(draft.markdown);
   return (
     <>
@@ -691,12 +733,10 @@ function Settings({
             <RadioGroup
               aria-labelledby={legendId}
               className="flex flex-wrap items-center gap-x-4 gap-y-1"
-              value={change?.kind === 'saving' ? change.visibility : state.target.visibility}
-              disabled={
-                state.note.id === null || change?.kind === 'saving' || state.publishWanted !== null
-              }
-              onValueChange={(next) =>
-                next !== null && fire({ type: 'chooseVisibility', visibility: next })
+              value={chosen.visibility}
+              disabled={busy}
+              onValueChange={(visibility) =>
+                visibility !== null && onChoose({ ...chosen, visibility })
               }
             >
               {noteVisibility.options.map((visibility) => (
@@ -706,17 +746,21 @@ function Settings({
               ))}
             </RadioGroup>
           </fieldset>
-          {state.target.visibility === 'restricted' && (
+          {chosen.visibility === 'restricted' && (
             <PeoplePicker
               kind="Readers"
-              people={state.target.readers}
-              busy={change?.kind === 'saving'}
-              onChoose={(handle, reads) => {
-                fire({ type: 'chooseReader', handle, reads });
+              people={chosen.readers}
+              busy={busy}
+              onChoose={(person, reads) => {
+                if (busy) return false;
+                onChoose({ ...chosen, readers: withPerson(chosen.readers, person, reads) });
                 return true;
               }}
             />
           )}
+          <div id={lostId} className="empty:hidden">
+            <LostPeople {...lostPeople(state.target, settledAudience(chosen))} />
+          </div>
           <CommentsCheckbox setting={comments} disabled={state.note.id === null || busy} />
         </>
       )}

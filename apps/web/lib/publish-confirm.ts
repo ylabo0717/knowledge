@@ -35,7 +35,7 @@ export interface PublishPlan {
 
 /** 公開先（確かめる公開範囲と、公開中の版）から、操作名と確認の中身を引く。文言は Publish に、状態ごとに置く */
 export function publishPlan(
-  { visibility, publishedRevision, readers }: PublishTarget,
+  { visibility, publishedRevision, readers }: Omit<PublishTarget, 'coEditors'>,
   t: Words<'Publish'>,
   /** 共同編集者がいるか */
   shared = false,

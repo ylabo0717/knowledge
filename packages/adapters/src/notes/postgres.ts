@@ -611,8 +611,13 @@ export class PostgresNoteRepository implements NoteRepository {
           firstPublishedAt: sql`coalesce(${notes.firstPublishedAt}, ${notes.publishedAt}, ${p.at.toISOString()}::timestamptz)`,
           ...closedSession,
           lastFeedAt: p.lastFeedAt,
+          ...(p.access && { visibility: p.access.visibility }),
         })
         .where(eq(notes.id, id));
+      if (p.access) {
+        await replacePeople(tx, noteReaders, id, p.access.readerIds);
+        await replacePeople(tx, noteCoEditors, id, p.access.coEditorIds);
+      }
       await tx
         .update(noteRevisions)
         .set({
@@ -632,7 +637,10 @@ export class PostgresNoteRepository implements NoteRepository {
         draft: locked.draft.body,
         published: latest?.body ?? locked.draft.body,
       });
-      await recordChanges(tx, [{ noteId: id, kind: 'publish', at: p.at }]);
+      await recordChanges(tx, [
+        ...(p.access ? [{ noteId: id, kind: 'visibility' as const, at: p.at }] : []),
+        { noteId: id, kind: 'publish', at: p.at },
+      ]);
       if (p.events.length > 0) await tx.insert(outboxEvents).values(p.events.map(outboxRow));
       return { decision, draft: await readDraft(tx, id) };
     });

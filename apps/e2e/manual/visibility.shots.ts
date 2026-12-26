@@ -20,5 +20,9 @@ shots('visibility', async ({ page, main, t, sample, publish, newNote, shoot }) =
   const id = await publish({ title, markdown: lead });
   await page.goto(`/notes/${id}`);
   const choices = main.getByRole('radiogroup', { name: t.Visibility.title });
-  await shoot('change', page.locator('body'), [choices]);
+  await choices.getByRole('radio', { name: t.Visibility.choice.private }).check();
+  await shoot('change', page.locator('body'), [
+    choices,
+    main.getByRole('button', { name: t.Visibility.applyAction }),
+  ]);
 });

@@ -655,6 +655,11 @@ export interface NotePublication {
    * 足した・消した文字数。リポジトリは公開する版をほかの人に見せた版にし、これを保存する。null なら見せた版にしない
    */
   share: DiffStats | null;
+  /**
+   * 公開と一緒に変える、だれに見せるか。リポジトリは公開と同じトランザクションで書き、外部連携向けの変更履歴（listChanges）には
+   * 公開範囲の変更も書く。null なら変えない
+   */
+  access: NoteAccess | null;
   /** 公開した時刻 */
   at: Date;
   lastFeedAt: Date | null;
@@ -676,18 +681,24 @@ export type NotePublishDecision =
   | { kind: 'being_edited' }
   | { kind: 'conflict' }
   /** 押した人が確かめた公開範囲か、比べた公開中の版が、いまのノートと違うので、公開させない */
-  | { kind: 'target_changed' };
+  | { kind: 'target_changed' }
+  /** 読める人に選んだ人の中に、いない人か有効でない人がいるので、公開させない */
+  | { kind: 'user_not_found' };
 
-/**
- * 公開範囲とゴミ箱の書き換えで書くもの。本文・バージョン番号・更新日時・編集セッション・公開中の版は変えない（ほかの人に見せた版は share のとおり）。
- * リポジトリは、ロックした行にこれを同じトランザクションで書く
- */
-export interface NoteAccessChange {
+/** だれに見せ、だれに書かせるか */
+export interface NoteAccess {
   visibility: Visibility;
   /** 読める人として指定した人の ID（重複なし）。リポジトリはこれに置き換える。visibility が restricted でなければ空 */
   readerIds: string[];
   /** 共同編集者の ID（重複なし）。リポジトリはこれに置き換える。非公開ノートでは空 */
   coEditorIds: string[];
+}
+
+/**
+ * 公開範囲とゴミ箱の書き換えで書くもの。本文・バージョン番号・更新日時・編集セッション・公開中の版は変えない（ほかの人に見せた版は share のとおり）。
+ * リポジトリは、ロックした行にこれを同じトランザクションで書く
+ */
+export interface NoteAccessChange extends NoteAccess {
   /** 変えた日時。外部連携向けの変更履歴（listChanges）に書く */
   at: Date;
   /** ゴミ箱にあるなら、移した日時と完全に消す予定の日時。ゴミ箱になければ（戻すなら）null */
@@ -709,7 +720,9 @@ export type NoteAccessDecision =
   | { kind: 'not_found' }
   | { kind: 'forbidden' }
   /** 公開範囲か読める人を変える人が確かめた公開先が、いまのノートと違うので、変えさせない */
-  | { kind: 'target_changed' };
+  | { kind: 'target_changed' }
+  /** 足すか、読める人に選んだ人の中に、いない人か有効でない人がいるので、変えさせない */
+  | { kind: 'user_not_found' };
 
 /** 一覧の並び（更新日時の新しい順、同じなら ID の大きい順）の中の、1 つのノートの位置 */
 export interface NoteCursor {

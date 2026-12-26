@@ -9,11 +9,14 @@ import { hint, tagList, touchTarget } from '../styles';
 import { UserAvatar } from '../user-avatar';
 import { PersonSearch } from './person-search';
 
+type Person = NoteDraft['readers'][number];
+
 /**
  * 持ち主がノートごとに選ぶ人の一覧と、足す欄。kind は、公開範囲「指定した人だけ」の読める人（書く画面の公開の確認と、読む画面の公開範囲の欄）か、
  * 共同編集者（読む画面の公開範囲の欄）。
  * 名前かユーザー名を打つと候補（GET /users。自分と無効になった人は出ない）を出し、選ぶと足す。× で外す。
- * 保存は onChoose に任せ、保存できた一覧（people）だけを見せる（保存できていない人を、選んだ人として見せない）。
+ * 選んだ結果は onChoose に任せ、渡された一覧（people）だけを見せる。読める人は確定するまで画面の中だけの選択で、共同編集者は選ぶと
+ * すぐ保存する。AI エージェントには、すぐ保存する共同編集者だけ、選ぶときに人に確かめさせる。
  * 保存を待つ間（busy）に選んだ人は覚えておき、終わったら順に送る（続けて選んでも取りこぼさない）
  */
 export function PeoplePicker({
@@ -25,29 +28,29 @@ export function PeoplePicker({
   kind: 'Readers' | 'CoEditors';
   people: NoteDraft['readers'];
   busy: boolean;
-  /** 送れば true。ほかの変更を送っていて送れなければ false を返し、選んだ人は busy が終わるまで待たせる */
-  onChoose: (handle: string, chosen: boolean) => boolean;
+  /** 受け付ければ true。ほかの変更を送っていて送れなければ false を返し、選んだ人は busy が終わるまで待たせる */
+  onChoose: (person: Person, chosen: boolean) => boolean;
 }) {
   const t = useTranslations('PeoplePicker');
   const tKind = useTranslations(kind);
   const { authorName } = useNoteWords();
   const root = useRef<HTMLElement>(null);
   const removed = useRef<number | null>(null);
-  const waiting = useRef<{ handle: string; chosen: boolean }[]>([]);
+  const waiting = useRef<{ person: Person; chosen: boolean }[]>([]);
   const isChosen = (handle: string) => people.some((person) => person.handle === handle);
 
-  function choose(handle: string, chosen: boolean) {
-    waiting.current.push({ handle, chosen });
+  function choose(person: Person, chosen: boolean) {
+    waiting.current.push({ person, chosen });
     if (!busy) sendNext();
   }
   /** 待たせている選択を 1 つ送る。待つ間に同じ人をもう一度選んでいて、もうそのとおりになっているものは飛ばす */
   function sendNext() {
-    for (const { handle, chosen } of [...waiting.current]) {
-      const needed = isChosen(handle) !== chosen;
-      if (needed && !onChoose(handle, chosen)) return;
+    for (const { person, chosen } of [...waiting.current]) {
+      const needed = isChosen(person.handle) !== chosen;
+      if (needed && !onChoose(person, chosen)) return;
       waiting.current.shift();
       if (!needed) continue;
-      if (!chosen) removed.current = people.findIndex((person) => person.handle === handle);
+      if (!chosen) removed.current = people.findIndex(({ handle }) => handle === person.handle);
       return;
     }
   }
@@ -89,8 +92,10 @@ export function PeoplePicker({
                 type="button"
                 className={`inline-flex cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0.5 text-muted hover:bg-accent-soft hover:text-accent ${touchTarget}`}
                 aria-label={t('remove', { name: authorName(person) })}
-                data-agent-confirm={tKind('agentRemove', { name: authorName(person) })}
-                onClick={() => choose(person.handle, false)}
+                data-agent-confirm={
+                  kind === 'CoEditors' ? t('agentRemove', { name: authorName(person) }) : undefined
+                }
+                onClick={() => choose(person, false)}
               >
                 <XIcon />
               </button>
@@ -101,9 +106,9 @@ export function PeoplePicker({
       <PersonSearch
         label={tKind('add')}
         placeholder={t('placeholder')}
-        confirmText={(name) => tKind('agentAdd', { name })}
+        confirmText={kind === 'CoEditors' ? (name) => t('agentAdd', { name }) : undefined}
         isChosen={isChosen}
-        onSelect={(user) => choose(user.handle, true)}
+        onSelect={(user) => choose(user, true)}
       />
       <p className={`${hint} m-0`}>{tKind('guide')}</p>
     </section>
