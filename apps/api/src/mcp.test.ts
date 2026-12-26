@@ -819,7 +819,7 @@ describe('MCP（/mcp）', () => {
     expect(refused.code).toBe('CONFLICT');
   });
 
-  it('publish_note は、公開範囲を変える audience を受け付けず、公開しない。説明でも使わせない', async () => {
+  it('publish_note は、公開範囲を変える audience と「この情報は古い」の印を外す clearOutdated を受け付けず、公開しない。説明でも使わせない', async () => {
     const s = setup();
     const ai = await s.connect(s.token('alice'));
     const { id, version } = await call<Draft>(ai, 'create_note', {
@@ -828,21 +828,17 @@ describe('MCP（/mcp）', () => {
       idempotencyKey: crypto.randomUUID(),
     });
     // 知らない項目を捨てて公開すると、非公開にするつもりのノートが全員に見える
-    const result = await ai.callTool({
-      name: 'publish_note',
-      arguments: {
-        id,
-        version,
-        visibility: 'public',
-        publishedRevision: null,
-        audience: { visibility: 'private' },
-      },
-    });
-    expect(result.isError).toBe(true);
-    expect(await call<Draft>(ai, 'get_draft', { id })).toMatchObject({ publishedRevision: null });
+    for (const refused of [{ audience: { visibility: 'private' } }, { clearOutdated: true }]) {
+      const result = await ai.callTool({
+        name: 'publish_note',
+        arguments: { id, version, visibility: 'public', publishedRevision: null, ...refused },
+      });
+      expect(result.isError).toBe(true);
+      expect(await call<Draft>(ai, 'get_draft', { id })).toMatchObject({ publishedRevision: null });
+    }
     const { tools } = await ai.listTools();
     const description = tools.find(({ name }) => name === 'publish_note')?.description;
-    expect(description).not.toMatch(/audience|coEditors/);
+    expect(description).not.toMatch(/audience|coEditors|clearOutdated/);
   });
 
   it('publish_note は、確かめたあとに公開範囲だけが変わっていれば PUBLISH_TARGET_CHANGED を返して公開しない', async () => {

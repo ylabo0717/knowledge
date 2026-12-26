@@ -264,7 +264,7 @@ export interface NoteDraft {
   pinned: boolean;
   /** コメントを受け付けるか。Note の acceptsComments と同じ */
   acceptsComments: boolean;
-  /** outdated なら、持ち主がこのノートの情報は古いとしている。公開しても変わらない */
+  /** outdated なら、持ち主がこのノートの情報は古いとしている。clearOutdated を付けて公開したときだけ、公開で外れる */
   status: NoteStatus;
   /** 下書きを最後に書いた人の種類。食い違ったときに AI の書き込みかを見せる */
   lastEditedByType: AuthorType;
