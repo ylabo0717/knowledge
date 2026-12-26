@@ -29,7 +29,7 @@ permissions:
 
 jobs:
   # 静的な検査・単体テスト・ビルドと、実際の PostgreSQL と S3 互換ストレージを使うテストを 1 つのジョブで走らせる。
-  # ジョブごとに準備（checkout と install）がかかるので、分けない
+  # E2E は同じジョブの Build とミドルウェアを使い、準備（checkout と install）もジョブごとにかかるので、分けるとその分ランナーの時間と枠を余計に使う
   check:
     # main への push では draft が空なので、いつも走る
     if: ${{ !github.event.pull_request.draft }}
