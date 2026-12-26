@@ -14,6 +14,28 @@
 - 使っているライブラリの既知の脆弱性で、knowledge への影響が分からないもの
 - 下の「知ったうえで受け入れていること」
 
+## 何を、だれから守るか
+
+設計とレビューで、守る範囲を決めるときの前提です。
+
+守るもの:
+
+- 非公開のノート、指定した人だけのノート、下書き、ゴミ箱のノートと、それらの添付ファイル。中身だけでなく、題や、あること自体も、読めない人に知らせない（例外は下の `GET /changes`）
+- ログインのコード、セッション、API トークンと、画面で設定したパスワードなどの秘密の値
+- 書いた内容。失わず、ほかの人に書き換えさせない
+
+想定する相手:
+
+- **ログインしていない人**: ネットワークから届くところには、何でも送ってくる。ログインの前に届く口では、秘密の値を返さず、大きな処理もさせない
+- **ログインした人**: ふつうの利用者だが、他人のノートを読もうとしたり、スクリプトを仕込んだ本文やファイルを投稿したりするかもしれない。権限は、画面ではなく API で確かめる
+- **API トークンを持つ AI エージェント**: ノートに書かれた指示にだまされるかもしれない。トークンでできることは、発行した人の権限のうち、選んだ範囲までにする。管理者が発行しても、他人の非公開ノートを読むなど管理者の権限は使えない（利用状況の統計を読む `usage:read` だけは例外）
+
+信頼するもの:
+
+- サーバー、データベース、ストレージ、`.env` を扱える運用者。運用者からデータを隠す仕組みはない
+- 管理者。他人の公開範囲の限られたノートも、画面からなら読める。読んだことは監査ログに残る。下書きとゴミ箱のノートは、管理者でも読めない
+- 設定した ID プロバイダー、SMTP サーバー、埋め込みのサーバー
+
 ## 知ったうえで受け入れていること
 
 - 投稿された HTML は、画面から切り離した枠の中でスクリプトごと動く。読む人のセッションとほかのノートには届かないが、WebRTC や、読む人の操作で開く新しいタブを使えば、その HTML の中身と、読んだ人の接続元を外へ送れる。投稿できるのはログインした人だけで、だれが投稿したかが残る
@@ -32,6 +54,28 @@ Please do not open a public issue. Use "Report a vulnerability" under this repos
 - We publish the details after a fixed release is out.
 
 Misconfigured deployments, known vulnerabilities in dependencies with no shown impact on knowledge, and the accepted risks below are out of scope.
+
+## What we protect, and from whom
+
+These assumptions set the scope of design and review.
+
+What we protect:
+
+- Private notes, notes shared with specific people, drafts and notes in the trash, with their attachments. People who cannot read a note should not learn its title or even that it exists (`GET /changes`, below, is the exception).
+- Sign-in codes, sessions, API tokens, and secrets entered in the settings screens, such as passwords.
+- What people wrote. It must not be lost, or changed by someone without permission.
+
+Who we defend against:
+
+- **People who are not signed in** can send anything to whatever the network lets them reach. Endpoints that work before sign-in must not return secrets or do heavy work.
+- **Signed-in users** are mostly ordinary users, but may try to read other people's notes or post text and files that carry scripts. The API checks permissions, not the screens.
+- **AI agents holding an API token** may be fooled by instructions written in a note. A token can do only what its scopes allow within its owner's permissions, and an administrator's token carries no administrator rights, such as reading private notes (`usage:read`, which reads usage statistics, is the only exception).
+
+What we trust:
+
+- Operators who can access the server, database, storage and `.env`. Nothing hides data from them.
+- Administrators. From the screens they can read other people's restricted and private notes, and each read is recorded in the audit log. They cannot read other people's drafts or notes in the trash.
+- The configured identity provider, SMTP server and embedding server.
 
 ## Accepted risks
 
