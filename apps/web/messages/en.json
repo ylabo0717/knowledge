@@ -620,7 +620,7 @@
       "private": "Private"
     },
     "visibilityGuide": {
-      "public": "Everyone who signs in can see the book’s title and description. Each note keeps its own visibility.",
+      "public": "Everyone who logs in can see the book’s title and description. Each note keeps its own visibility.",
       "private": "Only you can see the book’s title and description. Each note keeps its own visibility."
     },
     "save": "Save",
