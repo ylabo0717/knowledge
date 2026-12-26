@@ -28,10 +28,20 @@ export function FailureMessage({ children }: { children: string }) {
   );
 }
 
-/** 操作ができなかったとき、欄やボタンのそばに出す赤い段落。余白は置く所ごとに className で決める */
+/**
+ * 押したボタンが画面の端にあると、そばに出した文は画面の外に入り、何も起きなかったように見える。出したときに見える所まで送る。
+ * 見えていれば動かさない
+ */
+const bringIntoView = (message: HTMLElement | null) =>
+  message?.scrollIntoView({ block: 'nearest' });
+
+/**
+ * 操作ができなかったとき、欄やボタンのそばに出す赤い段落。余白は置く所ごとに className で決める。
+ * ページを開いたときから出す文には使わない（読んでいる所から勝手に送ってしまう）
+ */
 export function Failure({ children, className = '' }: { children: string; className?: string }) {
   return (
-    <p role="alert" className={`${className} text-danger`}>
+    <p ref={bringIntoView} role="alert" className={`${className} text-danger`}>
       <FailureMessage>{children}</FailureMessage>
     </p>
   );

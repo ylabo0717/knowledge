@@ -25,6 +25,7 @@ export default defineConfig({
     // 既定では CPU を 1 つ空けるので、2 コアの CI ではテストのファイルを 1 つずつしか走らせない
     maxWorkers: '100%',
     ...timeouts,
+    setupFiles: ['./vitest.setup.ts'],
     projects: [
       { extends: true, test: { name: 'isolated', include: isolated } },
       {
