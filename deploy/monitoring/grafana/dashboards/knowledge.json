@@ -1028,7 +1028,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (reason) (((increase(knowledge_mail_failures_total[1h]) and knowledge_mail_failures_total offset 1h) or (max_over_time(knowledge_mail_failures_total[1h]) and on() (up{job=\"knowledge-metrics\"} offset 1h == 1)) or increase(knowledge_mail_failures_total[1h])))",
+          "expr": "sum by (reason) ((increase(knowledge_mail_failures_total[1h]) and knowledge_mail_failures_total offset 1h) or (max_over_time(knowledge_mail_failures_total[1h]) and on() (up{job=\"knowledge-metrics\"} offset 1h == 1)) or increase(knowledge_mail_failures_total[1h]))",
           "legendFormat": "{{reason}}"
         }
       ],
