@@ -2802,6 +2802,7 @@
       "NOTE_PRIVATE": "Tried to add a co-editor to a private note",
       "PUBLISH_TARGET_CHANGED": "Visibility, readers, or published version changed on another screen",
       "PAYLOAD_TOO_LARGE": "Too large",
+      "UPLOAD_QUOTA_EXCEEDED": "Over the attachment limit per person",
       "UNSUPPORTED_MEDIA_TYPE": "File type can't be attached",
       "INTERNAL_SERVER_ERROR": "Server error"
     }

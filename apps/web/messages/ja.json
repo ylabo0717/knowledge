@@ -2802,6 +2802,7 @@
       "NOTE_PRIVATE": "非公開のノートに共同編集者を追加しようとした",
       "PUBLISH_TARGET_CHANGED": "ほかの画面で公開範囲・読める人・公開中のバージョンのどれかが変わった",
       "PAYLOAD_TOO_LARGE": "大きすぎる",
+      "UPLOAD_QUOTA_EXCEEDED": "添付ファイルの合計が 1 人あたりの上限を超える",
       "UNSUPPORTED_MEDIA_TYPE": "添付できない種類のファイル",
       "INTERNAL_SERVER_ERROR": "サーバーのエラー"
     }
