@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "start": "node --import tsx src/server.ts",
+    "migrate": "node --import tsx src/migrate.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },

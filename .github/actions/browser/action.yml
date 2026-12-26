@@ -1,5 +1,5 @@
-name: E2E テストのブラウザーの用意
-description: Playwright の Chromium と、画面の文字の幅に関わるフォントなどのパッケージを入れる。セットアップのあとに使う
+name: E2E テストのブラウザーの用意を始める
+description: Playwright の Chromium とフォントを裏で入れ始める。セットアップのあとに使い、テストの前に .github/scripts/background.sh wait browser で待つ
 
 runs:
   using: composite
@@ -9,24 +9,10 @@ runs:
       run: echo "key=browser-$ImageOS-$(pnpm --filter @knowledge/e2e exec playwright --version | tr -dc '0-9.')-$RUNNER_ARCH" >> "$GITHUB_OUTPUT"
       shell: bash
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      id: browser
       with:
         path: |
           ~/.cache/ms-playwright
           ~/browser-packages
         key: ${{ steps.versions.outputs.key }}
-    # apt の取得は、ふだんは 20 秒ほどで、取得先が遅いと 5 分かかる。取ったフォントのパッケージを残しておき、そのまま入れ直す。
-    # Chromium が使うライブラリはランナーのイメージに入っているので、残さない（イメージのものより古い版に戻さないため）
-    - env:
-        CACHED: ${{ steps.browser.outputs.cache-hit }}
-      run: |
-        if [[ "$CACHED" == true ]]; then
-          sudo dpkg --install ~/browser-packages/*.deb
-        else
-          sudo apt-get clean
-          echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99keep-packages
-          pnpm --filter @knowledge/e2e exec playwright install --with-deps --only-shell chromium
-          mkdir ~/browser-packages
-          cp /var/cache/apt/archives/{fonts,xfonts}-*.deb ~/browser-packages
-        fi
+    - run: .github/scripts/background.sh start browser .github/scripts/install-browser.sh
       shell: bash

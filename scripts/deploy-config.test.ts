@@ -65,6 +65,14 @@ describe('本番の compose.yaml', () => {
     expect(gotenberg).toContain('WEBHOOK_DISABLE: "true"');
   });
 
+  // API かジョブ処理が乗っ取られても、DB の管理者にはなれないようにする
+  it('DB の管理者のパスワードは、DB とマイグレーションだけに渡す', () => {
+    expect(serviceNames.filter((name) => composeOf(name).includes('POSTGRES_PASSWORD'))).toEqual([
+      'postgres',
+      'migrate',
+    ]);
+  });
+
   it('外に開くのは前段だけ', () => {
     expect(serviceNames.filter((name) => /^ {4}ports:/m.test(composeOf(name)))).toEqual(['caddy']);
   });
@@ -104,6 +112,8 @@ describe('deploy/.env.example', () => {
   // 見本の値を書くと、埋め忘れたまま起動し、公開されている値で入れてしまう
   it.each([
     'POSTGRES_PASSWORD',
+    'API_DB_PASSWORD',
+    'WORKER_DB_PASSWORD',
     'S3_SECRET_ACCESS_KEY',
     'WEB_READER_SECRET',
     'SETTINGS_SECRET',

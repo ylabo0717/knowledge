@@ -110,10 +110,14 @@ export async function editElsewhere(page: Page, id: string): Promise<void> {
   });
 }
 
-/** ジョブの DB につないで use を呼び、終わったら切る。定期実行と見回りは、動いているジョブ処理に任せる */
+/**
+ * ジョブの DB につないで use を呼び、終わったら切る。定期実行と見回りは、動いているジョブ処理に任せる。
+ * ジョブ処理より先に表を作ることがあるので、ジョブ処理と同じ利用者でつなぐ（ほかの利用者が作った表は、ジョブ処理が使えない）
+ */
 export async function withBoss(use: (boss: PgBoss) => Promise<unknown>) {
   const boss = new PgBoss({
-    connectionString: process.env.DATABASE_URL ?? '',
+    connectionString: process.env.WORKER_DATABASE_URL ?? '',
+    createSchema: false,
     supervise: false,
     schedule: false,
   });

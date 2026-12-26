@@ -63,8 +63,8 @@ import { createDb, schema } from '@knowledge/db';
 import { getLogger, setupLogger } from '@knowledge/logger';
 import { logUncaught } from '@knowledge/logger/uncaught';
 import { setupMetrics } from '@knowledge/metrics';
-import { PgBoss } from 'pg-boss';
 import { observeBackup } from './backup-metrics.js';
+import { createBoss } from './boss.js';
 import { logBossErrors } from './boss-errors.js';
 import { mailFailureCounter } from './mail-metrics.js';
 import { observeOutbox } from './outbox-metrics.js';
@@ -403,12 +403,7 @@ async function main() {
     },
   };
 
-  const boss = new PgBoss({
-    connectionString: url,
-    // 落ちたプロセスのジョブを見つける間隔。既定の 60 秒では、起動し直してから続きを始めるまで 2 分かかることがある
-    superviseIntervalSeconds: 30,
-    monitorIntervalSeconds: 30,
-  });
+  const boss = createBoss(url);
   logBossErrors(boss);
   // 時間の上限を超えて動き続けるジョブや、たまったキューの知らせ。data には SQL の値が入ることがあるので書かない
   boss.on('warning', ({ message }) => logger.warn('pg-boss の警告: {message}', { message }));
