@@ -1,77 +1,31 @@
 import { fileURLToPath } from 'node:url';
-import type { Locator, Page } from '@playwright/test';
+import { type Browser, test as base, type Locator, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import en from '../../web/messages/en.json' with { type: 'json' };
 import ja from '../../web/messages/ja.json' with { type: 'json' };
 import { call, published } from '../tests/awkward-data.ts';
-import { test as base, chooseLocale } from '../tests/people.ts';
+import { chooseLocale } from '../tests/people.ts';
+import { samples } from './samples.ts';
+import { sessionFile } from './setup.ts';
 
 /** 画面の文言。ボタンを名前で探すのに使い、文言を変えても撮り直せるようにする */
 const words = { ja, en };
 
-/** 画像に写る人とノート。どれも作り話 */
-const samples = {
-  ja: {
-    reader: '佐藤 花子',
-    writer: '田中 健',
-    notes: [
-      {
-        title: '議事録の書き方',
-        emoji: '🗒️',
-        markdown: '決まったことを先に書きます。',
-        tags: ['会議'],
-      },
-      {
-        title: 'はじめて参加する人へ',
-        emoji: '👋',
-        markdown: '最初の 1 週間でやることをまとめました。',
-        tags: ['案内'],
-      },
-      {
-        title: '問い合わせに早く答えるコツ',
-        emoji: '💡',
-        markdown:
-          'よくある質問への答えを、ノートにまとめておくと早く返せます。\n\n## 手順\n\n1. 届いた質問を種類ごとに分けます。\n2. 種類ごとに答えの例を書きます。',
-        tags: ['問い合わせ', 'コツ'],
-      },
-    ],
-    practice: { title: '練習のノート', body: 'はじめて書いたノートです。' },
-  },
-  en: {
-    reader: 'Emma Clark',
-    writer: 'Liam Reed',
-    notes: [
-      {
-        title: 'How to write meeting notes',
-        emoji: '🗒️',
-        markdown: 'Start with what was decided.',
-        tags: ['meetings'],
-      },
-      {
-        title: 'Welcome, newcomers',
-        emoji: '👋',
-        markdown: 'What to do in your first week.',
-        tags: ['guide'],
-      },
-      {
-        title: 'Answer questions faster',
-        emoji: '💡',
-        markdown:
-          'Keep answers to common questions in a note, and you can reply right away.\n\n## Steps\n\n1. Sort the questions you get by type.\n2. Write a sample answer for each type.',
-        tags: ['support', 'tips'],
-      },
-    ],
-    practice: { title: 'Practice note', body: 'This is the first note I wrote.' },
-  },
-};
-
 interface Stage {
+  browser: Browser;
   /** 画像に写る人の画面 */
   page: Page;
+  main: Locator;
   t: typeof ja;
   sample: (typeof samples)['ja'];
   /** 先に公開してあるノートの ID。sample.notes と同じ順 */
   notes: string[];
+  /** page の人のノートを公開し、ID を返す */
+  publish(note: Parameters<typeof published>[1]): Promise<string>;
+  /** 新しいノートを書く画面を開いて題を入れ、題の欄を返す */
+  newNote(title: string): Promise<Locator>;
+  /** 書く画面の、保存の状態の知らせ */
+  status(state: keyof (typeof ja)['Editor']['status']): Locator;
   /** 画面の area の範囲を撮って packages/manual/images に置く。marks の場所を枠で囲み、並んだ順の番号を付ける */
   shoot(name: string, area: Locator, marks: Locator[]): Promise<void>;
 }
@@ -111,23 +65,51 @@ async function mark(page: Page, marks: Locator[]) {
   }, boxes);
 }
 
-/** 言語ごとに、同じ場面を用意して撮る */
-export function shots(slug: string, take: (stage: Stage) => Promise<void>) {
+/** 言語ごとに、同じ場面を用意して撮る。who は画像に写る人 */
+export function shots(
+  slug: string,
+  take: (stage: Stage) => Promise<void>,
+  who: 'reader' | 'admin' = 'reader',
+) {
   for (const locale of ['ja', 'en'] as const) {
-    base(`${slug}（${locale}）`, async ({ writer, reader: page }) => {
+    base(`${slug}（${locale}）`, async ({ browser }) => {
       const sample = samples[locale];
-      await call(writer, 'PATCH', '/me', { data: { displayName: sample.writer } });
-      await call(page, 'PATCH', '/me', { data: { displayName: sample.reader, locale } });
+      const t = words[locale];
+      const open = async ({ address }: { address: string }) =>
+        (await browser.newContext({ storageState: sessionFile(address) })).newPage();
+      const writer = await open(sample.writer);
+      const page = await open(sample[who]);
+      const main = page.getByRole('main');
+      // 管理者は 1 人なので、名前を言語ごとに付け替える
+      await call(page, 'PATCH', '/me', { data: { displayName: sample[who].name } });
       await chooseLocale(page, locale);
       const notes: string[] = [];
       try {
         for (const note of sample.notes) notes.push(await published(writer, note));
         await take({
+          browser,
           page,
-          t: words[locale],
+          main,
+          t,
           sample,
           notes,
+          publish: (note) => published(page, note),
+          async newNote(title) {
+            await page.goto('/notes/new');
+            const box = page.getByRole('textbox', { name: t.Editor.title });
+            await box.fill(title);
+            await page.waitForURL(/\/edit$/);
+            return box;
+          },
+          status: (state) =>
+            page.getByRole('status').filter({ hasText: new RegExp(`^${t.Editor.status[state]}`) }),
           async shoot(name, area, marks) {
+            await Promise.all(marks.map((target) => target.waitFor()));
+            // 周りの余白に、上に貼り付くヘッダーの切れ端が入らない所まで送る
+            await area.evaluate((element) => {
+              element.scrollIntoView();
+              window.scrollBy(0, -20);
+            });
             await mark(page, marks);
             const box = await area.boundingBox();
             if (box === null) throw new Error(`${name} に撮る範囲がない`);
@@ -152,8 +134,15 @@ export function shots(slug: string, take: (stage: Stage) => Promise<void>) {
           },
         });
       } finally {
-        // 次に撮る一覧に写り込まないようにする。途中で失敗しても片付ける
-        for (const id of notes) await call(writer, 'DELETE', `/notes/${id}`);
+        // 次に撮る一覧とゴミ箱に写り込まないようにする。途中で失敗しても片付ける。
+        // 管理者だけは手元の本当の人のことがあり、撮るときにノートも作らないので、何も消さない
+        for (const owner of who === 'admin' ? [writer] : [writer, page]) {
+          const own = await call<{ notes: { id: string }[] }>(owner, 'GET', '/me/notes');
+          for (const { id } of own.notes) await call(owner, 'DELETE', `/notes/${id}`);
+          const trash = await call<{ notes: { id: string }[] }>(owner, 'GET', '/trash');
+          for (const { id } of trash.notes) await call(owner, 'DELETE', `/trash/${id}`);
+        }
+        await Promise.all([writer, page].map((owner) => owner.context().close()));
       }
     });
   }

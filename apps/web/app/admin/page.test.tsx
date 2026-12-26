@@ -72,3 +72,7 @@ it('動いているバージョンと、新しいバージョンを確かめる�
   expect(html).toContain('いまのバージョンは 1.2.0 です。');
   expect(html).toContain('href="https://github.com/ylabo0717/knowledge/releases"');
 });
+
+it('設定やユーザーの管理のしかたを読めるよう、「使い方」の管理の分類へのリンクを出す', async () => {
+  expect(await open({})).toContain('href="/help#help-admin"');
+});

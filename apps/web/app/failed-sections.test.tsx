@@ -264,7 +264,9 @@ it('自分のノートの件数を取れないときの空の一覧は、絞り�
   fail('me.notes.counts');
   state.api.me.notes.list = async () => ({ notes: [], nextCursor: null, highlights: [] });
   const textOf = async (view: { list: ReactNode }) => (await render(view.list)).body.textContent;
-  expect(await textOf(await ownNotesView({ state: 'all' }))).toContain(words('empty'));
+  expect(await textOf(await ownNotesView({ state: 'all' }))).toContain(
+    words.markup('empty', { a: (chunks) => chunks }),
+  );
   expect(await textOf(await ownNotesView({ state: 'public' }))).toContain(words('noMatch'));
 });
 

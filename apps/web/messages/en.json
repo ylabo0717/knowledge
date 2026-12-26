@@ -241,7 +241,7 @@
   "Home": {
     "switchLists": "Switch lists",
     "writeNote": "Write a note",
-    "noNotes": "No published notes yet.",
+    "noNotes": "No published notes yet. See <a>Help</a> to learn how to write a note.",
     "unreadNone": "No unread notes. When other people publish notes, they appear here.",
     "feedNone": "No notes in the feed yet.",
     "findTags": "Find tags",
@@ -1651,7 +1651,7 @@
   },
   "Welcome": {
     "title": "Welcome",
-    "guide": "Enter the name other people will see. You can change your picture later in Settings."
+    "guide": "Enter the name other people will see. You can change your picture later in Settings. If you need help, open the menu and select “Help”."
   },
   "WelcomeForm": {
     "start": "Get started"
@@ -1711,7 +1711,7 @@
     "filters": "Filter my notes",
     "myTags": "My tags",
     "write": "Write",
-    "empty": "No notes yet. Only you can see what you write until you publish it.",
+    "empty": "No notes yet. Only you can see what you write until you publish it. See <a>Help</a> to learn how to write a note.",
     "noMatch": "No matching notes.",
     "next": "Next",
     "otherTags": "{otherTags, plural, one {# more tag} other {# more tags}}",
@@ -2075,6 +2075,7 @@
     },
     "version": "Current version: {version}. <a>See new versions and changes</a>",
     "usersGuide": "Everyone who has logged in at least once. Admins can also view other people's private notes and notes shown only to specific people. Disable an account, such as when someone leaves, to stop them from logging in. Changes are recorded in the audit log.",
+    "help": "See <a>Help</a> for how to manage settings and users.",
     "readNote": "Read a note",
     "readNoteGuide": "Open other people's private notes and notes shown only to specific people here. Each view is recorded in the audit log.",
     "users": "Users",
