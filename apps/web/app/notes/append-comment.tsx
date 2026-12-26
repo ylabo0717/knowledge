@@ -120,6 +120,7 @@ export function AppendComment({
                     {commentAiLabel(comment, t)}
                   </p>
                   <p className="whitespace-pre-wrap">{comment.body}</p>
+                  {/* 他の人が添付したファイルは、持ち主が本文にリンクを写しても、元のコメントが消えると読者が開けなくなることがある */}
                   {attachmentsIn(comment.body).length > 0 ? (
                     <p className={hint}>{t('appendAttachment')}</p>
                   ) : (
