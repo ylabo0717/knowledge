@@ -23,7 +23,16 @@ import { alias } from 'drizzle-orm/pg-core';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { reserveCleanup, takeReservation } from '../storage-cleanups/postgres.js';
 
-const { users, userIdentities, sessions, auditLogs, siteSettings } = schema;
+const {
+  users,
+  userIdentities,
+  sessions,
+  apiTokens,
+  loginCodes,
+  loginLinks,
+  auditLogs,
+  siteSettings,
+} = schema;
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -251,9 +260,22 @@ export class PostgresUserRepository implements UserRepository {
     });
   }
 
+  async revokeAccess(id: string, audit: AuditEntry): Promise<User | null | 'actor_not_admin'> {
+    return this.changeAsAdmin(id, audit, async ({ email }, tx) => {
+      await tx.delete(sessions).where(eq(sessions.userId, id));
+      await tx.delete(loginCodes).where(eq(loginCodes.email, email));
+      await tx.delete(loginLinks).where(eq(loginLinks.email, email));
+      await tx
+        .update(apiTokens)
+        .set({ revokedAt: audit.at })
+        .where(and(eq(apiTokens.userId, id), isNull(apiTokens.revokedAt)));
+      return {};
+    });
+  }
+
   /**
    * 操作した人がいまも有効な管理者であることを確かめて、ユーザーを変え、監査ログに audit を書く。
-   * change はいまの行から変える列を決める。null なら何も変えず、監査ログにも書かない
+   * change はいまの行から変える列を決める。null なら何も変えず、監査ログにも書かない。空なら監査ログだけを書く
    */
   private async changeAsAdmin(
     id: string,
@@ -276,7 +298,11 @@ export class PostgresUserRepository implements UserRepository {
       }
       const changes = await change(before, tx);
       if (changes === null) return toUser(before);
-      const [row] = await tx.update(users).set(changes).where(eq(users.id, id)).returning(columns);
+      // Drizzle は、変える列のない update を断る
+      const [row] =
+        Object.keys(changes).length === 0
+          ? [before]
+          : await tx.update(users).set(changes).where(eq(users.id, id)).returning(columns);
       if (!row) return null;
       await tx.insert(auditLogs).values(auditRow(audit));
       return toUser(row);

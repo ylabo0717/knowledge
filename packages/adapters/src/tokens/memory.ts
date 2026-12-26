@@ -8,21 +8,9 @@ import {
   type TokenScope,
 } from '@knowledge/core';
 import { uuidV7Ids } from '../ids/uuidv7.js';
-import type { MemoryUserRepository } from '../users/memory.js';
+import type { MemoryUserRepository, TokenRow } from '../users/memory.js';
 
 const newSecret = () => randomBytes(32).toString('base64url');
-
-interface TokenRow {
-  id: string;
-  userId: string;
-  name: string;
-  /** 保存されている文字列のまま。知らないスコープも入れられる */
-  scopes: string[];
-  createdAt: Date;
-  lastUsedAt: Date | null;
-  expiresAt: Date | null;
-  revokedAt: Date | null;
-}
 
 const summaryOf = (row: TokenRow): ApiTokenSummary => ({
   id: row.id,
@@ -35,8 +23,6 @@ const summaryOf = (row: TokenRow): ApiTokenSummary => ({
 
 /** メモリーに持つ API トークン。持ち主は users から読む */
 export class MemoryApiTokenRepository implements ApiTokenRepository {
-  /** 秘密の値 → トークン */
-  private readonly rows = new Map<string, TokenRow>();
   /** アップロード用の秘密の値 → 発行に使ったトークンの ID と期限 */
   private readonly uploads = new Map<string, { tokenId: string; expiresAt: Date }>();
 
@@ -51,7 +37,7 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
   ): string {
     const { secret, ...row } = token;
     const id = uuidV7Ids.newId();
-    this.rows.set(secret, {
+    this.users.tokens.set(secret, {
       id,
       name: 'テスト用',
       createdAt: new Date(),
@@ -70,7 +56,7 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
   }): Promise<{ id: string; secret: string }> {
     const secret = newSecret();
     const id = uuidV7Ids.newId();
-    this.rows.set(secret, {
+    this.users.tokens.set(secret, {
       id,
       ...token,
       scopes: [...token.scopes],
@@ -81,7 +67,7 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
   }
 
   async findBySecret(secret: string): Promise<ApiToken | null> {
-    return this.toToken(this.rows.get(secret));
+    return this.toToken(this.users.tokens.get(secret));
   }
 
   private async toToken(row: TokenRow | undefined): Promise<ApiToken | null> {
@@ -98,7 +84,7 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
   }
 
   async listActive(userId: string): Promise<ApiTokenSummary[]> {
-    return [...this.rows.values()]
+    return [...this.users.tokens.values()]
       .filter((row) => row.userId === userId && row.revokedAt === null)
       .sort(
         (a, b) =>
@@ -108,7 +94,7 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
   }
 
   async listRevoked(userId: string, since: Date): Promise<RevokedToken[]> {
-    return [...this.rows.values()]
+    return [...this.users.tokens.values()]
       .flatMap((row) =>
         row.userId === userId && row.revokedAt !== null && row.revokedAt >= since
           ? [{ ...summaryOf(row), revokedAt: row.revokedAt }]
@@ -157,6 +143,6 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
 
   private byId(tokenId: string): TokenRow | undefined {
     // uuid は大文字小文字を区別しない（PostgreSQL の uuid 列と同じ）。作る ID は小文字
-    return [...this.rows.values()].find((row) => row.id === tokenId.toLowerCase());
+    return [...this.users.tokens.values()].find((row) => row.id === tokenId.toLowerCase());
   }
 }

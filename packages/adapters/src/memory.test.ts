@@ -64,6 +64,8 @@ describeUserRepository('memory', async () => {
     repository,
     auditLogs: new MemoryAuditLogRepository(repository),
     sessions: new MemorySessionRepository(repository),
+    tokens: new MemoryApiTokenRepository(repository),
+    loginCodes: new MemoryLoginCodeRepository(repository.loginCodes),
     siteSettings: new MemorySiteSettingsRepository(repository),
     cleanups: repository.storageCleanups,
     insertUser: async (user) => repository.insert(user),

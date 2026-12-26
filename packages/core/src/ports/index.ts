@@ -414,6 +414,12 @@ export interface UserRepository {
     disabled: boolean,
     audit: AuditEntry,
   ): Promise<User | null | 'actor_not_admin'>;
+  /**
+   * ユーザーの画面のセッションと、ログインのコードとリンクをすべて消し、API トークンをすべて audit の時刻に失効させて、ユーザーを返す
+   * （アップロード用の一時 URL は、発行に使ったトークンと一緒に使えなくなる）。ユーザーの状態は変えない。見つからなければ何もせず null。
+   * 操作した人の確かめ方（actor_not_admin）は setRole と同じ。監査ログは、消すものがなくても毎回書く
+   */
+  revokeAccess(id: string, audit: AuditEntry): Promise<User | null | 'actor_not_admin'>;
   /** 有効な管理者のメールアドレスと選んだ言語（承認を待っている人がいると知らせる宛先） */
   activeAdminContacts(): Promise<Pick<User, 'email' | 'locale'>[]>;
   /** 有効な人（無効な人と承認を待っている人を除く）全員の、メールの受け取り方。順番は決めない */

@@ -245,6 +245,7 @@ describe('API', () => {
       usesStorageKey: untouched,
       setRole: untouched,
       setDisabled: untouched,
+      revokeAccess: untouched,
       approve: untouched,
       reject: untouched,
       listActiveMailChoices: untouched,

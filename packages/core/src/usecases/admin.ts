@@ -166,7 +166,8 @@ export type SetUserDisabledResult =
 
 /**
  * ユーザーを無効にするか、有効に戻す。変わったときは監査ログに残す。承認待ちの人を無効にすると却下になる。
- * 無効の間はセッションもトークンも使えない。有効に戻すと、トークンはまた使える（本人が発行し直さずに済むように）。セッションは戻すときに消える
+ * 無効の間はセッションもトークンも使えない。有効に戻すと、トークンはまた使える（本人が発行し直さずに済むように）。セッションは戻すときに消える。
+ * 戻したあとも前のトークンを使わせないときは、revokeUserAccess で失効させる
  */
 export async function setUserDisabled(
   deps: { users: UserRepository; clock: Clock },
@@ -185,6 +186,30 @@ export async function setUserDisabled(
   });
   if (user === 'actor_not_admin') return { kind: 'forbidden' };
   return user === null ? { kind: 'not_found' } : { kind: 'changed', user };
+}
+
+export type RevokeUserAccessResult =
+  { kind: 'revoked'; user: User } | { kind: 'forbidden' } | { kind: 'not_found' };
+
+/**
+ * 端末をなくしたときなどに、ユーザーがこれまでに得たログインの手段（セッション・トークン・コード・リンク・一時 URL）をすべて使えなくする。
+ * アカウントの状態は変えないので、有効な人はログインし直せる。無効の人は、有効に戻しても前のトークンを使えない。監査ログに残す
+ */
+export async function revokeUserAccess(
+  deps: { users: UserRepository; clock: Clock },
+  viewer: Viewer,
+  userId: string,
+): Promise<RevokeUserAccessResult> {
+  if (!isAdmin(viewer)) return { kind: 'forbidden' };
+  const user = await deps.users.revokeAccess(userId, {
+    actorId: viewer.userId,
+    action: 'user.access_revoked',
+    targetId: userId,
+    detail: null,
+    at: deps.clock.now(),
+  });
+  if (user === 'actor_not_admin') return { kind: 'forbidden' };
+  return user === null ? { kind: 'not_found' } : { kind: 'revoked', user };
 }
 
 export type TransferNotesResult =

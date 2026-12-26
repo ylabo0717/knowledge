@@ -46,6 +46,7 @@ import {
   retryEventDelivery,
   retryNoteEmbedding,
   retryWebhook,
+  revokeUserAccess,
   type SemanticIndexReport,
   type SemanticSearchSettingsView,
   type SsoSettingsView,
@@ -519,6 +520,19 @@ export function adminRouter(deps: AppDeps) {
           if (result.kind === 'forbidden') throw errors.FORBIDDEN();
           if (result.kind !== 'changed') throw errors.USER_NOT_FOUND();
           return toChangedUserOutput(result.user);
+        }),
+      revokeAccess: os.admin.users.revokeAccess
+        .use(signedIn(deps))
+        .handler(async ({ context, input, errors }) => {
+          const result = await revokeUserAccess(deps, context.viewer, input.id);
+          switch (result.kind) {
+            case 'forbidden':
+              throw errors.FORBIDDEN();
+            case 'not_found':
+              throw errors.USER_NOT_FOUND();
+            case 'revoked':
+              return toChangedUserOutput(result.user);
+          }
         }),
       transferNotes: os.admin.users.transferNotes
         .use(signedIn(deps))

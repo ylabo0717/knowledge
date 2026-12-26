@@ -693,6 +693,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'POST /admin/users/{id}/reject': { id: carol.id },
     'POST /admin/users/{id}/disable': { id: carol.id },
     'POST /admin/users/{id}/enable': { id: carol.id },
+    'POST /admin/users/{id}/revoke-access': { id: carol.id },
     'POST /admin/users/{id}/transfer-notes': { id: dave.id, to: 'bob' },
     'POST /admin/deliveries/{id}/retry': { id: event?.id },
     'DELETE /admin/webhooks/{id}': { id: webhook.id },

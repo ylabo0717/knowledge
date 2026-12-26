@@ -20,6 +20,7 @@ const log = (action: string, detail: string | null = null) => ({
 const logs = [
   log('user.disabled'),
   log('user.enabled'),
+  log('user.access_revoked'),
   log('user.approved'),
   log('user.role_changed', 'admin'),
   log('user.role_changed', 'member'),
@@ -60,6 +61,7 @@ it('ユーザーへの操作と設定の変更を、それぞれの文で出す'
   for (const sentence of [
     'ボブを無効に変更',
     'ボブを有効に変更',
+    'ボブのログインとトークンを失効',
     'ボブを承認',
     'ボブの役割を「管理者」に変更',
     'ボブの役割を「一般」に変更',

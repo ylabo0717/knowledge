@@ -10,6 +10,7 @@ import { PostgresLoginCodeRepository } from '../login-codes/postgres.js';
 import { describeSessionRepository } from '../sessions/contract.js';
 import { PostgresSessionRepository } from '../sessions/postgres.js';
 import { PostgresStorageCleanupRepository } from '../storage-cleanups/postgres.js';
+import { PostgresApiTokenRepository } from '../tokens/postgres.js';
 import { describeUserRepository } from './contract.js';
 import {
   PostgresAuditLogRepository,
@@ -58,6 +59,8 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       repository: new PostgresUserRepository(testDb.db),
       auditLogs: new PostgresAuditLogRepository(testDb.db),
       sessions: new PostgresSessionRepository(testDb.db),
+      tokens: new PostgresApiTokenRepository(testDb.db),
+      loginCodes: new PostgresLoginCodeRepository(testDb.db),
       siteSettings: new PostgresSiteSettingsRepository(testDb.db),
       cleanups: new PostgresStorageCleanupRepository(testDb.db),
       insertUser,

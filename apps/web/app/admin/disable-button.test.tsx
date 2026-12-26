@@ -21,6 +21,7 @@ vi.mock('../../lib/api', () => {
     reject: call('reject'),
     disable: call('disable'),
     enable: call('enable'),
+    revokeAccess: call('revokeAccess'),
     update: call('update'),
   };
   return { browserApi: { admin: { users } } };
@@ -36,6 +37,7 @@ vi.mock('next/navigation', () => ({
 
 import { DisableButton } from './disable-button';
 import { RefusalNotice } from './refusal-notice';
+import { RevokeAccessButton } from './revoke-access-button';
 import { RoleButton } from './role-button';
 
 let root: Root;
@@ -164,3 +166,29 @@ it.each([
     expect(alert).toContain(`キャロル（@carol）: ${reason}`);
   },
 );
+
+it('ログインとトークンを失効させたら、行に知らせる。失敗したら、知らせを失敗に替える', async () => {
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <RevokeAccessButton
+          headingId="list"
+          user={{ id: 'u-1', handle: 'carol', displayName: 'キャロル' } as AdminUser}
+        />
+      </WithMessages>,
+    ),
+  );
+  const status = () => document.querySelector('[role=status]')?.textContent;
+  await press('ログインとトークンを失効');
+  expect(calls.list).toEqual([]);
+  expect(status()).toBeUndefined();
+  await press('ログインとトークンを失効');
+  expect(calls.list).toEqual(['revokeAccess', 'refresh']);
+  expect(status()).toBe('ログインとトークンを失効させました');
+
+  calls.fail = new TypeError('届かない');
+  await press('ログインとトークンを失効');
+  await press('ログインとトークンを失効');
+  expect(status()).toBeUndefined();
+  expect(document.body.textContent).toContain('変更できたかどうかを確認できませんでした');
+});

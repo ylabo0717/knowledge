@@ -1,7 +1,9 @@
 import {
   type AdminUserListQuery,
+  type ApiTokenRepository,
   type AuditLogRepository,
   avatarStorageKey,
+  type LoginCodeRepository,
   type SessionRepository,
   type SiteSettingsRepository,
   type StorageCleanupRepository,
@@ -18,6 +20,9 @@ export interface UserRepositoryFixture {
   auditLogs: AuditLogRepository;
   /** 画面のセッション。有効に戻すときに消えることを確かめる */
   sessions: SessionRepository;
+  /** API トークンと、ログインのコードとリンク。まとめて失効させると使えなくなることを確かめる */
+  tokens: ApiTokenRepository;
+  loginCodes: LoginCodeRepository;
   /** 全体設定。書いた監査ログは auditLogs で読む */
   siteSettings: SiteSettingsRepository;
   /** repository と同じ予約の表に書くもの。create の時点で予約はない */
@@ -735,6 +740,105 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
           );
         }
         expect(await f.repository.findById(waiting.id)).toEqual(waiting);
+      });
+    });
+
+    describe('ログインとトークンの一括失効', () => {
+      const later = new Date(at.getTime() + 60_000);
+      const expiresAt = new Date(at.getTime() + 7 * 86_400_000);
+      const audit = (actorId: string | null, targetId: string) => ({
+        actorId,
+        action: 'user.access_revoked' as const,
+        targetId,
+        detail: null,
+        at: later,
+      });
+      /** その人のログインの手段をひととおり作り、いま使えるものの名前を答える関数を返す */
+      const issueAll = async (f: UserRepositoryFixture, userId: string, email: string) => {
+        const session = await f.sessions.create({ userId, createdAt: at, expiresAt });
+        const token = await f.tokens.create({
+          userId,
+          name: 'テスト',
+          scopes: ['notes:write'],
+          createdAt: at,
+          expiresAt: null,
+        });
+        const upload = await f.tokens.createUploadSecret(token.id, expiresAt);
+        const { challenge } = await f.loginCodes.issue(email, expiresAt);
+        const link = await f.loginCodes.issueLink(email, expiresAt);
+        const unrevoked = (found: { revokedAt: Date | null } | null) => found?.revokedAt === null;
+        return async () => {
+          const usable = {
+            session: (await f.sessions.findBySecret(session)) !== null,
+            token: unrevoked(await f.tokens.findBySecret(token.secret)),
+            upload: unrevoked(await f.tokens.findByUploadSecret(upload, later)),
+            code: (await f.loginCodes.findEmail(challenge, later)) !== null,
+            link: (await f.loginCodes.consumeLink(link, later)) !== null,
+          };
+          return Object.entries(usable).flatMap(([kind, ok]) => (ok ? [kind] : []));
+        };
+      };
+      const ALL = ['session', 'token', 'upload', 'code', 'link'];
+
+      it.each([
+        ['有効な人', false],
+        ['無効の人を、あとで有効に戻しても、', true],
+      ])(
+        '%s前のものは 1 つも使えず、新しく作ったものは使える。ほかの人のものは変えない',
+        async (_, disabled) => {
+          const f = await create();
+          const user = await f.repository.signIn(newEmail(), at);
+          const other = await f.repository.signIn(newEmail(), at);
+          const before = await issueAll(f, user.id, user.email);
+          const others = await issueAll(f, other.id, other.email);
+          const setDisabled = (to: boolean) =>
+            f.repository.setDisabled(user.id, to, {
+              ...audit(null, user.id),
+              action: 'user.enabled',
+            });
+          if (disabled) await setDisabled(true);
+          expect(await f.repository.revokeAccess(user.id, audit(null, user.id))).toEqual({
+            ...user,
+            disabled,
+          });
+          if (disabled) await setDisabled(false);
+          expect(await before()).toEqual([]);
+          expect(await (await issueAll(f, user.id, user.email))()).toEqual(ALL);
+          expect(await others()).toEqual(ALL);
+        },
+      );
+
+      it('呼ぶたびに監査ログに残す。先に失効したトークンの日時は変えない', async () => {
+        const f = await create();
+        const user = await f.repository.signIn(newEmail(), at);
+        const { id } = await f.tokens.create({
+          userId: user.id,
+          name: 'テスト',
+          scopes: [],
+          createdAt: at,
+          expiresAt: null,
+        });
+        await f.tokens.revoke(user.id, id, at);
+        for (let i = 0; i < 2; i++) {
+          await f.repository.revokeAccess(user.id, audit(null, user.id));
+        }
+        expect((await f.tokens.listRevoked(user.id, at)).map((t) => t.revokedAt)).toEqual([at]);
+        const logs = (await f.auditLogs.list(null, 100)).filter((l) => l.targetId === user.id);
+        expect(logs.map((l) => l.action)).toEqual(['user.access_revoked', 'user.access_revoked']);
+      });
+
+      it('いない人は null。管理者でない人は actor_not_admin で、何も失効させない', async () => {
+        const f = await create();
+        for (const id of [crypto.randomUUID(), 'not-a-uuid']) {
+          expect(await f.repository.revokeAccess(id, audit(null, id))).toBeNull();
+        }
+        const user = await f.repository.signIn(newEmail(), at);
+        const member = await f.repository.signIn(newEmail(), at);
+        const usable = await issueAll(f, user.id, user.email);
+        expect(await f.repository.revokeAccess(user.id, audit(member.id, user.id))).toBe(
+          'actor_not_admin',
+        );
+        expect(await usable()).toEqual(ALL);
       });
     });
 

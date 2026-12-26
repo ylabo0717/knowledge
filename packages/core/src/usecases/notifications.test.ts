@@ -256,6 +256,7 @@ function setup() {
       usesStorageKey: unused,
       setRole: unused,
       setDisabled: unused,
+      revokeAccess: unused,
       approve: unused,
       reject: unused,
       activeAdminContacts: unused,

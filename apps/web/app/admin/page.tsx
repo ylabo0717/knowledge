@@ -40,6 +40,7 @@ import { ApproveButton } from './approve-button';
 import { DisableButton } from './disable-button';
 import { OpenNoteForm } from './open-note-form';
 import { RefusalNotice } from './refusal-notice';
+import { RevokeAccessButton } from './revoke-access-button';
 import { RoleButton } from './role-button';
 import { TransferNotesButton } from './transfer-notes-button';
 
@@ -158,6 +159,7 @@ async function Users({ searchParams }: { searchParams: SearchParams }) {
                   'ApproveUser',
                   'ChangeRole',
                   'DisableUser',
+                  'RevokeAccess',
                   'PeoplePicker',
                   'RefusalNotice',
                   'TransferNotes',
@@ -292,12 +294,16 @@ function UserTable({
               </td>
               <td className={dataCell}>
                 {user.id === me.id ? (
-                  <span className="text-muted">{t('you')}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-muted">{t('you')}</span>
+                    <RevokeAccessButton user={user} headingId="users" />
+                  </div>
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     {user.pending && <ApproveButton user={user} headingId="users" />}
                     <RoleButton user={user} headingId="users" />
                     <DisableButton user={user} headingId="users" />
+                    {!user.pending && <RevokeAccessButton user={user} headingId="users" />}
                     {user.disabled && <TransferNotesButton user={user} me={me} />}
                   </div>
                 )}

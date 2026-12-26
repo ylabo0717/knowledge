@@ -189,6 +189,7 @@ function setup(
       },
       reject: async () => user,
       setDisabled: async () => user,
+      revokeAccess: async () => user,
       listActiveMailChoices: async () => [],
       activeAdminContacts: async () => [
         { email: 'boss@example.com', locale: null },
