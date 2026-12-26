@@ -133,6 +133,7 @@ function setup() {
       },
     },
     webReaderSecret: 'web-reader-secret',
+    version: 'dev',
     webOrigin: 'https://knowledge.example.com',
     markdown,
     secrets: { scan: async () => ({ findings: [], complete: true }) },

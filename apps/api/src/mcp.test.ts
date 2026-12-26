@@ -100,6 +100,7 @@ function setup() {
     ids: uuidV7Ids,
     clock,
     webReaderSecret: 'web-reader-secret',
+    version: 'dev',
     webOrigin: 'https://knowledge.example.com',
     // `[[ ]]` で囲んだ語を resolve で解決したリンクとして、行頭の `## 題` を見出しとして取り出す。
     // 抜粋とリンクのまわりの文は本文そのままとする（変換そのものは markdown のテストで確かめる）

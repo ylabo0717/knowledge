@@ -27,6 +27,9 @@ FROM base AS api
 WORKDIR /app
 COPY --from=build /out/api ./
 COPY --from=build /licenses /licenses
+# 管理画面に出すバージョン。リリースでは docker-bake.hcl が渡す
+ARG VERSION=dev
+ENV KNOWLEDGE_VERSION=$VERSION
 USER node
 EXPOSE 8787
 CMD ["node", "--import", "tsx", "src/server.ts"]

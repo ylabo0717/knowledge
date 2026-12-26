@@ -9,7 +9,7 @@ vi.mock('../../lib/api-server', () => ({
   forAdminPage: (_path: string, result: Promise<unknown>) => result,
   serverApi: async () => ({
     me: { get: async () => ({ id: 'u-1', role: 'admin' }) },
-    admin: { users: { list } },
+    admin: { users: { list }, version: async () => ({ version: '1.2.0' }) },
   }),
 }));
 vi.mock('next-intl/server', () => ({
@@ -65,6 +65,12 @@ it('検索は絞り込みを、絞り込みは検索の言葉を保ち、どち�
     '/admin?q=bob&amp;filter=disabled',
     '/admin?q=bob&amp;filter=admin',
   ]);
+});
+
+it('動いているバージョンと、新しいバージョンを確かめる先を、ユーザーの欄の外に出す', async () => {
+  const html = await open({});
+  expect(html.slice(html.lastIndexOf('</section>'))).toContain('いまのバージョンは 1.2.0 です。');
+  expect(html).toContain('href="https://github.com/ylabo0717/knowledge/releases"');
 });
 
 it('設定やユーザーの管理のしかたを読めるよう、「使い方」の管理の分類へのリンクを出す', async () => {

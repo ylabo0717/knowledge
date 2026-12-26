@@ -19,6 +19,7 @@ target "app" {
   }
   dockerfile = "deploy/Dockerfile"
   target     = service
+  args       = { VERSION = VERSION }
   tags       = ["ghcr.io/ylabo0717/knowledge-${service}:${VERSION}"]
   labels     = labels()
 }
