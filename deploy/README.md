@@ -462,6 +462,7 @@ gpg --armor --export-secret-keys 'knowledge backup' > backup-secret.asc
 暗号化したバックアップは、秘密鍵のある手元のマシンで先に復号し、`db.dump` と `objects.tar` をサーバーに送る。秘密鍵はサーバーに置かない。復号したものは、戻し終わったら消す。
 
 ```bash
+umask 077    # 非公開のノートも入るので、自分だけが読めるようにする
 for name in db.dump objects.tar; do gpg --output "$name" --decrypt "$name.gpg"; done
 ```
 
@@ -518,6 +519,8 @@ docker compose up -d
 ```bash
 ./restore.sh /backup/knowledge/20270103-030000 knowledge_before_<日時>
 ```
+
+1 回目に戻したあとで使い始めていたなら、それからした無効化・管理者を外す操作・公開範囲の変更・設定の変更は写らない。使い始める前に、もう一度行う。何をしたかは、2 回目に戻す前の DB の監査ログに残っている。
 
 #### 戻す前の DB と比べられないとき
 

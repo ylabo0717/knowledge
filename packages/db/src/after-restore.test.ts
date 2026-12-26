@@ -163,10 +163,20 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     await addUser(previous.sql, uuid(6), 'carol2', { status: 'disabled' });
     await identity(previous.sql, uuid(17), uuid(6));
 
-    expect(await run(previous)).toHaveProperty('無効のままにした人', 3);
+    // 管理者だったが、別の ID で入り直してからは一般の人
+    await addUser(restored.sql, DAVE, 'dave', { role: 'admin' });
+    await addUser(previous.sql, uuid(7), 'dave');
+
+    expect(await run(previous)).toMatchObject({
+      無効のままにした人: 3,
+      管理者から外したままにした人: 1,
+    });
     expect(
-      await restored.sql`select handle from users where status = 'active' order by handle`,
-    ).toEqual([{ handle: 'alice' }]);
+      await restored.sql`select handle, role from users where status = 'active' order by handle`,
+    ).toEqual([
+      { handle: 'alice', role: 'member' },
+      { handle: 'dave', role: 'member' },
+    ]);
   });
 
   it('バックアップのあとに読める人を減らしたノートと本は非公開にし、減らしていないものは変えない', async () => {
@@ -234,7 +244,7 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     expect(
       await restored.sql`select visibility, reader_ids from search_documents order by note_id`,
     ).toEqual([
-      { visibility: 'public', reader_ids: [BOB] },
+      { visibility: 'public', reader_ids: [] },
       { visibility: 'private', reader_ids: [] },
     ]);
     expect(await restored.sql`select visibility from books order by id`).toEqual([

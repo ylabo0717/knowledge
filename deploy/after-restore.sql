@@ -82,31 +82,29 @@ begin
   join previous_users p on p.id = i.user_id and p.status = 'disabled'
   join users u on u.id = i.user_id
   on conflict do nothing;
-  -- 前にも戻したことがあると、同じ人が別の ID になっていることがあるので、ログインに使うアドレスと SSO の人でも探す
-  create temp table disabled_people on commit drop as
-  select u.id, p.id as previous_id, p.disabled_at
+  -- 前にも戻したことがあると、同じ人が別の ID になっていることがあるので、ログインに使うアドレスと SSO の人でも結び付ける
+  create temp table same_people on commit drop as
+  select u.id, p.id as previous_id, p.status, p.role, p.disabled_at
   from previous_users p
   join users u on u.id = p.id or u.email = p.email
-  where p.status = 'disabled'
   union
-  select i.user_id, p.id, p.disabled_at
+  select i.user_id, p.id, p.status, p.role, p.disabled_at
   from previous_users p
   join previous_identities pi on pi.user_id = p.id
-  join user_identities i using (provider, subject)
-  where p.status = 'disabled';
-  update users u set status = 'disabled', disabled_at = d.disabled_at
-  from disabled_people d where d.id = u.id and u.status <> 'disabled';
-  select count(distinct id) into n from disabled_people;
+  join user_identities i using (provider, subject);
+  update users u set status = 'disabled', disabled_at = s.disabled_at
+  from same_people s where s.id = u.id and s.status = 'disabled' and u.status <> 'disabled';
+  select count(distinct id) into n from same_people where status = 'disabled';
   insert into restored (what, count) values ('無効のままにした人', n);
   select string_agg(email, ', ' order by email) into missed
-  from previous_users where status = 'disabled' and id not in (select previous_id from disabled_people);
+  from previous_users where status = 'disabled' and id not in (select previous_id from same_people);
   if missed is not null then
     raise warning '同じユーザー名の人がいて、無効のまま引き継げませんでした。ログインしてきたら管理画面で無効にしてください: %', missed;
   end if;
 
+  -- 戻す前の DB で管理者だと分からない人は外す。ADMIN_EMAILS の人は、ログインすると管理者に戻る
   update users u set role = 'member'
-  from previous_users p
-  where p.id = u.id and p.role <> 'admin' and u.role = 'admin';
+  where role = 'admin' and not exists (select from same_people s where s.id = u.id and s.role = 'admin');
   get diagnostics n = row_count;
   insert into restored (what, count) values ('管理者から外したままにした人', n);
 
@@ -156,11 +154,20 @@ begin
   select id, 'visibility' from narrowed join notes using (id) where deleted_at is null;
   insert into restored (what, count) values ('非公開にしたノート', n);
 
-  delete from note_co_editors c
-  where not exists (
-    select from previous_co_editors p where p.note_id = c.note_id and p.user_id = c.user_id
-  );
+  create temp table removed_co_editors on commit drop as
+  select note_id, user_id from note_co_editors except select note_id, user_id from previous_co_editors;
+  delete from note_co_editors where (note_id, user_id) in (select note_id, user_id from removed_co_editors);
   get diagnostics n = row_count;
+  -- 検索で見つかる人は、読める人と共同編集者を合わせた写しなので、一緒に外す
+  update search_documents d
+  set reader_ids = array(
+    select unnest(d.reader_ids)
+    except (
+      select user_id from removed_co_editors where note_id = d.note_id
+      except select user_id from note_readers where note_id = d.note_id
+    )
+  )
+  where note_id in (select note_id from removed_co_editors);
   insert into restored (what, count) values ('外したままにした共同編集者', n);
 
   update books set visibility = 'private'
