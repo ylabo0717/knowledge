@@ -376,12 +376,14 @@ test('ヘッダーと見出しのメニューは、低い画面でも最後の�
   // 横に持ったスマートフォンの高さ
   await writer.setViewportSize({ width: 844, height: 340 });
   await writer.goto(`/notes/${id}/edit`);
-  for (const [button, last] of [
-    [/^メニュー（/, 'ログアウト'],
-    ['見出し', /^見出し 40/],
+  // メニューの下書きは、開いたあとに届いて項目の高さを変える。届く前に送ると、変わった分だけ最後の項目が隠れたままになる
+  for (const [button, arriving, last] of [
+    [/^メニュー（/, '見出しの多いノート', 'ログアウト'],
+    ['見出し', /^見出し 40/, /^見出し 40/],
   ] as const) {
     await writer.getByRole('button', { name: button }).click();
     const items = writer.getByRole('menuitem');
+    await expect(items.filter({ hasText: arriving })).toBeVisible();
     await items.first().hover();
     await writer.mouse.wheel(0, 3000);
     await expect(items.filter({ hasText: last })).toBeInViewport({ ratio: 1 });
