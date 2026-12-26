@@ -25,7 +25,7 @@ trap finish EXIT
 
 # README.md の「初めて起動する」と同じ手順。秘密の値・証明書・最初の管理者は、この場限りのもの
 admin=admin@example.com
-sed -E -e 's/^(POSTGRES_PASSWORD|S3_SECRET_ACCESS_KEY|WEB_READER_SECRET|SETTINGS_SECRET)=$/\1='"$(openssl rand -hex 32)"'/' \
+sed -E -e 's/^(POSTGRES_PASSWORD|API_DB_PASSWORD|WORKER_DB_PASSWORD|S3_SECRET_ACCESS_KEY|WEB_READER_SECRET|SETTINGS_SECRET)=$/\1='"$(openssl rand -hex 32)"'/' \
   -e 's/^SITE_ADDRESS=.*/SITE_ADDRESS=knowledge.test/' -e "s/^ADMIN_EMAILS=$/ADMIN_EMAILS=$admin/" .env.example >.env
 mkdir -p certs ca
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=knowledge.test \

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./roles": "./src/roles.ts",
     "./schema": "./src/schema.ts",
     "./testing": "./src/testing.ts"
   },

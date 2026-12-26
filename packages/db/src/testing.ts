@@ -1,6 +1,7 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { type Db, migrateToLatest } from './index.js';
+import type { DbLogin } from './roles.js';
 import * as schema from './schema.js';
 
 /**
@@ -58,4 +59,37 @@ export async function createTestDatabase(baseUrl: string): Promise<TestDatabase>
     throw error;
   }
   return testDb;
+}
+
+/** テスト用の、使い捨ての DB の利用者 */
+export interface TestLogins {
+  api: DbLogin;
+  worker: DbLogin;
+  /** その利用者で DB につなぐ接続先 */
+  urlOf(login: DbLogin): string;
+  /** 利用者を消す。利用者はサーバー全体のものなので、DB を消したあとに呼ぶ */
+  drop(): Promise<void>;
+}
+
+/** ほかのテストと重ならない名前の利用者を決める。作るのは setUpRoles */
+export function createTestLogins(baseUrl: string, testDb: TestDatabase): TestLogins {
+  const id = crypto.randomUUID().replaceAll('-', '');
+  // 名前とパスワードの記号が、SQL の中でそのまま使われないことも確かめる
+  const api = { user: `api "${id}"`, password: `it's ${id}` };
+  const worker = { user: `worker "${id}"`, password: `$$ ${id}` };
+  return {
+    api,
+    worker,
+    urlOf({ user, password }) {
+      const url = new URL(testDb.url);
+      url.username = encodeURIComponent(user);
+      url.password = encodeURIComponent(password);
+      return url.toString();
+    },
+    async drop() {
+      const admin = postgres(baseUrl, { max: 1, onnotice: () => {} });
+      for (const { user } of [api, worker]) await admin`drop role if exists ${admin(user)}`;
+      await admin.end();
+    },
+  };
 }

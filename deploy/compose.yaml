@@ -6,8 +6,10 @@
 
 name: knowledge
 
-x-database-url: &database-url
-  DATABASE_URL: postgres://knowledge:${POSTGRES_PASSWORD:?}@postgres:5432/knowledge
+# API とジョブ処理は、表の行を読み書きできるだけの利用者でつなぐ（packages/db/src/roles.ts）。
+# 何でもできる POSTGRES_PASSWORD の利用者は、マイグレーションとバックアップにだけ使う
+x-api-database-url: &api-database-url postgres://knowledge_api:${API_DB_PASSWORD:?}@postgres:5432/knowledge
+x-worker-database-url: &worker-database-url postgres://knowledge_worker:${WORKER_DB_PASSWORD:?}@postgres:5432/knowledge
 
 # ログの上限。Docker の既定（json-file）は切り替えずに溜め続け、ディスクを使い切ることがある
 x-logging: &logging
@@ -104,7 +106,10 @@ services:
     image: ghcr.io/ylabo0717/knowledge-api:dev
     command: ["node", "--import", "tsx", "src/migrate.ts"]
     environment:
-      <<: *database-url
+      DATABASE_URL: postgres://knowledge:${POSTGRES_PASSWORD:?}@postgres:5432/knowledge
+      # 当てたあとに、この 2 つの利用者を用意する
+      API_DATABASE_URL: *api-database-url
+      WORKER_DATABASE_URL: *worker-database-url
     depends_on:
       postgres:
         condition: service_healthy
@@ -136,7 +141,7 @@ services:
     volumes:
       - ./ca:/ca:ro
     environment:
-      <<: *database-url
+      DATABASE_URL: *api-database-url
       NODE_EXTRA_CA_CERTS: /ca/ca.pem
       S3_ENDPOINT: http://versitygw:7070
       S3_REGION: us-east-1
@@ -180,7 +185,7 @@ services:
     volumes:
       - ./ca:/ca:ro
     environment:
-      <<: *database-url
+      DATABASE_URL: *worker-database-url
       NODE_EXTRA_CA_CERTS: /ca/ca.pem
       # 添付ファイルの中身を読み、Word と PowerPoint を変換して、PDF と表紙を置くので、API と同じストレージを使う
       S3_ENDPOINT: http://versitygw:7070

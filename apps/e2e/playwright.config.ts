@@ -7,6 +7,8 @@ process.loadEnvFile(new URL('../../.env.example', import.meta.url));
 
 const web = 'http://localhost:3000';
 const ci = Boolean(process.env.CI);
+/** API とジョブ処理の DB の接続先。CI では、本番と同じく権限を絞った利用者にする */
+const databaseUrl = (name: string) => process.env[name] ?? process.env.DATABASE_URL ?? '';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
 /**
@@ -43,14 +45,14 @@ export default defineConfig({
       command: 'pnpm --filter @knowledge/api start',
       cwd: root,
       url: 'http://localhost:8787/api/v1/health',
-      env: { NODE_ENV: 'production' },
+      env: { NODE_ENV: 'production', DATABASE_URL: databaseUrl('API_DATABASE_URL') },
       reuseExistingServer: !ci,
     },
     {
       name: 'worker',
       command: 'pnpm --filter @knowledge/worker start',
       cwd: root,
-      env: { NODE_ENV: 'production' },
+      env: { NODE_ENV: 'production', DATABASE_URL: databaseUrl('WORKER_DATABASE_URL') },
       // 待ち受ける口がないので、起動を待たない。検索のテストは、索引に入るまで探し直す
     },
     {

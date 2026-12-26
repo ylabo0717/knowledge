@@ -8,7 +8,7 @@
 | `web`            | 画面（Next.js）。ブラウザーからの `/api/v1` と `/files` を API へ中継する                                                                                                  |
 | `api`            | API サーバー（REST と MCP）                                                                                                                                                |
 | `worker`         | ジョブ処理（版の区切り、検索の索引と意味検索の埋め込み、フィード、集計、掃除）                                                                                             |
-| `migrate`        | 起動のたびに DB を最新の形にして終わる。終わってから `api` と `worker` が起動する                                                                                          |
+| `migrate`        | 起動のたびに DB を最新の形にし、`api` と `worker` がつなぐ DB の利用者を用意して終わる。終わってから 2 つが起動する                                                        |
 | `postgres`       | PostgreSQL（pg_bigm・pgvector）                                                                                                                                            |
 | `versitygw`      | 添付ファイルを置く S3 互換ストレージ                                                                                                                                       |
 | `gotenberg`      | 添付の Word と PowerPoint を、画面に表示する PDF に変換する（LibreOffice）。`worker` からだけつながり、外へは出られない                                                    |
@@ -170,7 +170,7 @@ docker volume rm knowledge_postgres-data              # 前の版のデータを
 tar -xzf knowledge-<新しい版>.tar.gz -C . --strip-components=1
 docker compose pull
 docker compose up -d --wait postgres                  # 新しい版の、空の DB ができる
-docker compose exec -T postgres pg_restore -U knowledge -d knowledge --exit-on-error < "$backup/db.dump"
+docker compose exec -T postgres pg_restore -U knowledge -d knowledge --no-owner --no-privileges --exit-on-error < "$backup/db.dump"
 docker compose up -d
 docker compose restart caddy gotenberg otel-collector
 ./record-backup.sh                                    # 入れ直した中身はバックアップにあるので、取れていないと知らされないよう記録する
@@ -198,16 +198,17 @@ echo | openssl s_client -connect <SITE_ADDRESS>:443 -servername <SITE_ADDRESS> 2
 
 `.env` の値が漏れたおそれがあるときや、知っている人が管理から外れたときに替える。新しい値は `openssl rand -hex 32` で作り、`.env` を書き換えて `docker compose up -d` を実行すると、その値を使うサービスだけが起動し直す（1 分ほど使えなくなることがある）。控えてある `.env` も新しくする。
 
-| 値                               | `.env` を書き換えるほかに要ること                                                                                                                                                                                                                          |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POSTGRES_PASSWORD`              | 先に DB のパスワードを変える（下）。`.env` は初めて起動したときにしか DB に反映されない                                                                                                                                                                    |
-| `S3_SECRET_ACCESS_KEY`           | なし                                                                                                                                                                                                                                                       |
-| `WEB_READER_SECRET`              | なし                                                                                                                                                                                                                                                       |
-| `METRICS_TOKEN`                  | 監視のマシンの `monitoring/.env` も同じ値にして、そこで `docker compose up -d --force-recreate` する                                                                                                                                                       |
-| `SETTINGS_SECRET`                | 管理画面で決めた SMTP のパスワードと SSO のクライアントシークレットを、起動し直したあとに入力し直す。それまでは、メールの送信と SSO のログインが止まる。先に管理者でログインしておく。ログインできなくなったら、上の「メールを使わずにログインする」で入る |
-| `SMTP_URL`・`OIDC_CLIENT_SECRET` | メールのサーバーと ID プロバイダーで発行し直した値を書く。管理画面で決めているなら、管理画面で入力し直す（`.env` は変えない）                                                                                                                              |
+| 値                                      | `.env` を書き換えるほかに要ること                                                                                                                                                                                                                          |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`                     | 先に DB のパスワードを変える（下）。`.env` は初めて起動したときにしか DB に反映されない                                                                                                                                                                    |
+| `API_DB_PASSWORD`・`WORKER_DB_PASSWORD` | なし                                                                                                                                                                                                                                                       |
+| `S3_SECRET_ACCESS_KEY`                  | なし                                                                                                                                                                                                                                                       |
+| `WEB_READER_SECRET`                     | なし                                                                                                                                                                                                                                                       |
+| `METRICS_TOKEN`                         | 監視のマシンの `monitoring/.env` も同じ値にして、そこで `docker compose up -d --force-recreate` する                                                                                                                                                       |
+| `SETTINGS_SECRET`                       | 管理画面で決めた SMTP のパスワードと SSO のクライアントシークレットを、起動し直したあとに入力し直す。それまでは、メールの送信と SSO のログインが止まる。先に管理者でログインしておく。ログインできなくなったら、上の「メールを使わずにログインする」で入る |
+| `SMTP_URL`・`OIDC_CLIENT_SECRET`        | メールのサーバーと ID プロバイダーで発行し直した値を書く。管理画面で決めているなら、管理画面で入力し直す（`.env` は変えない）                                                                                                                              |
 
-DB のパスワードは、次のコマンドで新しい値を 2 回入力して変える。SQL に値を書くとログや統計に残ることがあるので、`alter user` は使わない。変えてから `.env` を書き換えて `docker compose up -d` を終えるまで、API とジョブ処理は新しい接続を開けない。
+`POSTGRES_PASSWORD` は、次のコマンドで新しい値を 2 回入力して変える。SQL に値を書くとログや統計に残ることがあるので、`alter user` は使わない。API とジョブ処理は別の利用者でつなぐので、変えても止まらない。
 
 ```bash
 docker compose exec postgres psql -U knowledge -c '\password'
@@ -425,7 +426,7 @@ docker compose up -d --wait postgres versitygw
 docker compose stop caddy web api worker    # 書き込みを止める
 docker compose exec -T postgres dropdb -U knowledge --if-exists --force knowledge
 docker compose exec -T postgres createdb -U knowledge knowledge
-docker compose exec -T postgres pg_restore -U knowledge -d knowledge --exit-on-error < "$backup/db.dump"
+docker compose exec -T postgres pg_restore -U knowledge -d knowledge --no-owner --no-privileges --exit-on-error < "$backup/db.dump"
 docker run --rm -i --volumes-from "$(docker compose ps -q versitygw)" --entrypoint tar \
   "$(docker inspect -f '{{.Image}}' "$(docker compose ps -q postgres)")" \
   --xattrs --xattrs-include='user.*' -C /data -xf - < "$backup/objects.tar"
