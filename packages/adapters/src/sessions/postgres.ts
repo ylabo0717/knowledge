@@ -9,6 +9,11 @@ const { sessions, users } = schema;
 /** 秘密の値は保存せず、その SHA-256（小文字の 16 進）を token_hash に保存する */
 const hashSecret = (secret: string) => createHash('sha256').update(secret).digest('hex');
 
+/** その人のセッションをすべて消す。ユーザーの変更と同じトランザクションで呼ぶ */
+export async function deleteSessions(tx: Pick<Db, 'delete'>, userId: string) {
+  await tx.delete(sessions).where(eq(sessions.userId, userId));
+}
+
 /** 画面のログインのセッション。認証のモジュールが持つテーブル（sessions / users）を読み書きする */
 export class PostgresSessionRepository implements SessionRepository {
   constructor(private readonly db: Db) {}

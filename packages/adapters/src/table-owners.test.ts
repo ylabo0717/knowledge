@@ -5,15 +5,11 @@ import { expect, it } from 'vitest';
 
 /**
  * テーブルに書くのは、そのテーブルを持つ 1 つのモジュールだけにする。ほかから書くと、持ち主が守る決まり（ロックの順や一緒に書くイベント）が破れる。
- * 例外は、どのモジュールも自分の変更と同じトランザクションで書く記録と、無効にした人や端末をなくした人のログインの手段をまとめて使えなくするユーザーのモジュール
+ * 例外は、どのモジュールも自分の変更と同じトランザクションで書く記録。ほかのテーブルを一緒に変えるときは、持ち主の関数にトランザクションを渡す
  */
 const SHARED = new Map([
-  ['api_tokens', new Set(['tokens', 'users'])],
   ['audit_logs', new Set(['notes', 'setting-groups', 'users', 'webhooks'])],
-  ['login_codes', new Set(['login-codes', 'users'])],
-  ['login_links', new Set(['login-codes', 'users'])],
   ['outbox_events', new Set(['attachments', 'comments', 'likes', 'notes', 'outbox'])],
-  ['sessions', new Set(['sessions', 'users'])],
 ]);
 
 const tables = new Map(

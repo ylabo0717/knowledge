@@ -647,6 +647,9 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
       expect((await f.auditLogs.list(null, 100)).some((l) => l.targetId === target.id)).toBe(false);
     });
 
+    const actionsOn = async (f: UserRepositoryFixture, id: string) =>
+      (await f.auditLogs.list(null, 100)).filter((l) => l.targetId === id).map((l) => l.action);
+
     describe('無効化', () => {
       const audit = (actorId: string | null, targetId: string, disabled: boolean) => ({
         actorId,
@@ -655,9 +658,6 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         detail: null,
         at,
       });
-      const actionsOn = async (f: UserRepositoryFixture, id: string) =>
-        (await f.auditLogs.list(null, 100)).filter((l) => l.targetId === id).map((l) => l.action);
-
       it('無効にして有効に戻せる。変わったときだけ監査ログに残す', async () => {
         const f = await create();
         const user = await f.repository.signIn(newEmail(), at);
@@ -796,12 +796,12 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
               ...audit(null, user.id),
               action: 'user.enabled',
             });
-          if (disabled) await setDisabled(true);
+          await setDisabled(disabled);
           expect(await f.repository.revokeAccess(user.id, audit(null, user.id))).toEqual({
             ...user,
             disabled,
           });
-          if (disabled) await setDisabled(false);
+          await setDisabled(false);
           expect(await before()).toEqual([]);
           expect(await (await issueAll(f, user.id, user.email))()).toEqual(ALL);
           expect(await others()).toEqual(ALL);
@@ -823,8 +823,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
           await f.repository.revokeAccess(user.id, audit(null, user.id));
         }
         expect((await f.tokens.listRevoked(user.id, at)).map((t) => t.revokedAt)).toEqual([at]);
-        const logs = (await f.auditLogs.list(null, 100)).filter((l) => l.targetId === user.id);
-        expect(logs.map((l) => l.action)).toEqual(['user.access_revoked', 'user.access_revoked']);
+        expect(await actionsOn(f, user.id)).toEqual(['user.access_revoked', 'user.access_revoked']);
       });
 
       it('いない人は null。管理者でない人は actor_not_admin で、何も失効させない', async () => {

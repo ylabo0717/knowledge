@@ -26,7 +26,11 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
   /** アップロード用の秘密の値 → 発行に使ったトークンの ID と期限 */
   private readonly uploads = new Map<string, { tokenId: string; expiresAt: Date }>();
 
-  constructor(private readonly users: MemoryUserRepository) {}
+  private readonly rows: MemoryUserRepository['tokens'];
+
+  constructor(private readonly users: MemoryUserRepository) {
+    this.rows = users.tokens;
+  }
 
   /**
    * 秘密の値を決めてトークンを書き、ID を返す。テストで、create では作れない状態（決めた秘密の値、知らないスコープ、
@@ -37,7 +41,7 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
   ): string {
     const { secret, ...row } = token;
     const id = uuidV7Ids.newId();
-    this.users.tokens.set(secret, {
+    this.rows.set(secret, {
       id,
       name: 'テスト用',
       createdAt: new Date(),
@@ -56,7 +60,7 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
   }): Promise<{ id: string; secret: string }> {
     const secret = newSecret();
     const id = uuidV7Ids.newId();
-    this.users.tokens.set(secret, {
+    this.rows.set(secret, {
       id,
       ...token,
       scopes: [...token.scopes],
@@ -67,7 +71,7 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
   }
 
   async findBySecret(secret: string): Promise<ApiToken | null> {
-    return this.toToken(this.users.tokens.get(secret));
+    return this.toToken(this.rows.get(secret));
   }
 
   private async toToken(row: TokenRow | undefined): Promise<ApiToken | null> {
@@ -84,7 +88,7 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
   }
 
   async listActive(userId: string): Promise<ApiTokenSummary[]> {
-    return [...this.users.tokens.values()]
+    return [...this.rows.values()]
       .filter((row) => row.userId === userId && row.revokedAt === null)
       .sort(
         (a, b) =>
@@ -94,7 +98,7 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
   }
 
   async listRevoked(userId: string, since: Date): Promise<RevokedToken[]> {
-    return [...this.users.tokens.values()]
+    return [...this.rows.values()]
       .flatMap((row) =>
         row.userId === userId && row.revokedAt !== null && row.revokedAt >= since
           ? [{ ...summaryOf(row), revokedAt: row.revokedAt }]
@@ -143,6 +147,6 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
 
   private byId(tokenId: string): TokenRow | undefined {
     // uuid は大文字小文字を区別しない（PostgreSQL の uuid 列と同じ）。作る ID は小文字
-    return [...this.users.tokens.values()].find((row) => row.id === tokenId.toLowerCase());
+    return [...this.rows.values()].find((row) => row.id === tokenId.toLowerCase());
   }
 }

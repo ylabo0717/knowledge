@@ -56,12 +56,6 @@ export interface TokenRow {
   revokedAt: Date | null;
 }
 
-/** メモリーに持つログインのコードとリンク。どちらもアドレスごとに最新の 1 つだけ */
-export class LoginCodeRows {
-  readonly codes = new Map<string, { challengeHash: string; codeHash: string; expiresAt: Date }>();
-  readonly links = new Map<string, { tokenHash: string; expiresAt: Date }>();
-}
-
 /**
  * メモリーに持つユーザー。テストや手元の試行で使う。
  * ノート・セッション・トークンのメモリー実装はこれを持ち主の表として共有する
@@ -74,8 +68,12 @@ export class MemoryUserRepository implements UserRepository {
   readonly sessions = new Map<string, { id: string; userId: string; expiresAt: Date }>();
   /** 秘密の値 → API トークン。MemoryApiTokenRepository が読み書きする。sessions と同じ理由でここに持つ */
   readonly tokens = new Map<string, TokenRow>();
-  /** MemoryLoginCodeRepository に渡すと読み書きする。sessions と同じ理由でここに持つ */
-  readonly loginCodes = new LoginCodeRows();
+  /** アドレス → ログインのコードとリンク（どちらも最新の 1 つだけ）。MemoryLoginCodeRepository が読み書きする。sessions と同じ理由でここに持つ */
+  readonly loginCodes = new Map<
+    string,
+    { challengeHash: string; codeHash: string; expiresAt: Date }
+  >();
+  readonly loginLinks = new Map<string, { tokenHash: string; expiresAt: Date }>();
 
   /** storageCleanups はアイコンの画像の予約で、MemoryAttachmentRepository と共有できる */
   constructor(readonly storageCleanups = new MemoryStorageCleanupRepository()) {}
@@ -245,8 +243,8 @@ export class MemoryUserRepository implements UserRepository {
   async revokeAccess(id: string, audit: AuditEntry): Promise<User | null | 'actor_not_admin'> {
     return this.changeAsAdmin(id, audit, ({ email }) => {
       this.deleteSessions(id);
-      this.loginCodes.codes.delete(email);
-      this.loginCodes.links.delete(email);
+      this.loginCodes.delete(email);
+      this.loginLinks.delete(email);
       for (const token of this.tokens.values()) {
         if (token.userId === id) token.revokedAt ??= audit.at;
       }

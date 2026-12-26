@@ -113,7 +113,7 @@ function setup({
     usage: new MemoryUsageEventRepository(),
     usageStats: new MemoryUsageStatsRepository(),
     tokens,
-    loginCodes: new MemoryLoginCodeRepository(users.loginCodes),
+    loginCodes: new MemoryLoginCodeRepository(users),
     mailer,
     mailServer,
     ssoServer,

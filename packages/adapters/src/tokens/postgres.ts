@@ -29,6 +29,14 @@ const summaryColumns = {
   expiresAt: apiTokens.expiresAt,
 };
 
+/** その人のまだ失効していないトークンを、すべて失効させる。ユーザーの変更と同じトランザクションで呼ぶ */
+export async function revokeTokens(tx: Pick<Db, 'update'>, userId: string, at: Date) {
+  await tx
+    .update(apiTokens)
+    .set({ revokedAt: at })
+    .where(and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt)));
+}
+
 /** API トークンの保存。認証のモジュールが持つテーブル（api_tokens / upload_secrets / users）を読み書きする */
 export class PostgresApiTokenRepository implements ApiTokenRepository {
   constructor(private readonly db: Db) {}

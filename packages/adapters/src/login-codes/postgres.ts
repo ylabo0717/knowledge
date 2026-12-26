@@ -5,6 +5,12 @@ import { newChallenge, newLoginCode, sha256 } from './secrets.js';
 
 const { loginCodes, loginLinks } = schema;
 
+/** そのアドレスに送ったコードと、発行したリンクを消す。ユーザーの変更と同じトランザクションで呼ぶ */
+export async function deleteLoginCodes(tx: Pick<Db, 'delete'>, email: string) {
+  await tx.delete(loginCodes).where(eq(loginCodes.email, email));
+  await tx.delete(loginLinks).where(eq(loginLinks.email, email));
+}
+
 /**
  * ログインのコード。認証のモジュールが持つテーブル（login_codes）を読み書きする。
  * コードも秘密の値もハッシュ値だけを保存し、アドレスを主キーにして最新の 1 つだけを持つ

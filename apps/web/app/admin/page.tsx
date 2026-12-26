@@ -293,20 +293,19 @@ function UserTable({
                 )}
               </td>
               <td className={dataCell}>
-                {user.id === me.id ? (
-                  <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {user.id === me.id ? (
                     <span className="text-muted">{t('you')}</span>
-                    <RevokeAccessButton user={user} headingId="users" />
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {user.pending && <ApproveButton user={user} headingId="users" />}
-                    <RoleButton user={user} headingId="users" />
-                    <DisableButton user={user} headingId="users" />
-                    {!user.pending && <RevokeAccessButton user={user} headingId="users" />}
-                    {user.disabled && <TransferNotesButton user={user} me={me} />}
-                  </div>
-                )}
+                  ) : (
+                    <>
+                      {user.pending && <ApproveButton user={user} headingId="users" />}
+                      <RoleButton user={user} headingId="users" />
+                      <DisableButton user={user} headingId="users" />
+                    </>
+                  )}
+                  {!user.pending && <RevokeAccessButton user={user} headingId="users" />}
+                  {user.disabled && <TransferNotesButton user={user} me={me} />}
+                </div>
               </td>
             </tr>
           ))}
