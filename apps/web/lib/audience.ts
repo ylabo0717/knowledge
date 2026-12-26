@@ -45,6 +45,9 @@ export const withPerson = (
   ...(chosen ? [person] : []),
 ];
 
+const without = (people: readonly Person[], excluded: readonly Person[]) =>
+  people.filter(({ handle }) => !excluded.some((person) => person.handle === handle));
+
 /**
  * from を to に変えると、読めなくなる人（readers）と、共同編集者でなくなる人（coEditors）。非公開にすると共同編集者は全員外れる。
  * 共同編集者のまま残る人は、読める人から外れても読めるので入れない。全員が読めるようになるなら、読めなくなる人はいない。
@@ -52,11 +55,20 @@ export const withPerson = (
  */
 export function lostPeople(from: Audience & ChosenPeople, to: Audience): ChosenPeople {
   if (to.visibility === 'public') return { readers: [], coEditors: [] };
-  const without = (people: readonly Person[], kept: readonly Person[]) =>
-    people.filter(({ handle }) => !kept.some((person) => person.handle === handle));
   const after = applyAudience(from, to);
   return {
     readers: without(from.readers, [...after.readers, ...from.coEditors]),
     coEditors: without(from.coEditors, after.coEditors),
   };
+}
+
+/** from を to に変えると、新しく読めるようになる人。全員に公開するなら everyone（人数は数えられない）。広がらなければ null */
+export function gainedReaders(
+  from: Audience & ChosenPeople,
+  to: Audience,
+): 'everyone' | Person[] | null {
+  if (from.visibility === 'public') return null;
+  if (to.visibility === 'public') return 'everyone';
+  const gained = without(settledAudience(to).readers, [...from.readers, ...from.coEditors]);
+  return gained.length === 0 ? null : gained;
 }
