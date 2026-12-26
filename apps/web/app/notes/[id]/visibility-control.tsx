@@ -272,7 +272,7 @@ export function VisibilityControl({
                     {t(`${unpublished ? 'applyUnpublished' : 'apply'}.${next.visibility}`)}
                   </p>
                   <LostPeople {...lostPeople(applied, next)} />
-                  {gained !== null && widening !== null && publishedRevision !== null && (
+                  {gained !== null && publishedRevision !== null && (
                     <WideningCheck
                       id={id}
                       visibility={visibility}
@@ -286,7 +286,7 @@ export function VisibilityControl({
                   <Button
                     tone="primary"
                     // 見えるようになるものを見せる前に、反映させない。確かめられなければ、そのことを見せたうえで反映できる
-                    disabled={busy || widening?.found.kind === 'loading'}
+                    disabled={busy || (gained !== null && widening.found.kind === 'loading')}
                     aria-describedby={pendingId}
                     data-agent-confirm={t('agent', { visibility: next.visibility })}
                     onClick={apply}

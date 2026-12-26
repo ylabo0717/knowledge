@@ -387,7 +387,7 @@ test('公開範囲を広げる前に、見える版と未公開の変更とコ�
     writer.getByRole('radiogroup', { name: '公開範囲' }).getByText(name, { exact: true }).click();
   await choose('公開');
   await expect(writer.getByText('見えるようになるのは、バージョン 1 の内容です。')).toBeVisible();
-  await expect(writer.getByText('確定していない変更は、反映しても見えません。')).toBeVisible();
+  await expect(writer.getByText('確定していない変更は反映しても見えません。')).toBeVisible();
   await expect(writer.getByText('コメント 1 件も見えるようになります。')).toBeVisible();
   expect(await writer.evaluate(overflowing)).toEqual([]);
   await writer.getByRole('button', { name: 'キャンセル' }).click();

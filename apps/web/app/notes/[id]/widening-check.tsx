@@ -4,15 +4,14 @@ import { safe } from '@orpc/client';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
-import { Button } from '../../../components/ui/button';
-import { RefreshIcon } from '../../../components/ui/icons';
 import { browserApi, type CommentThread } from '../../../lib/api';
-import type { gainedReaders } from '../../../lib/audience';
+import type { Audience, ChosenPeople } from '../../../lib/audience';
 import { closedOf } from '../../../lib/note-display';
 import { COMMENTS_ID } from '../../../lib/note-sections';
+import { revisionPagePath } from '../../../lib/revision-display';
 import { useNoteWords } from '../../../lib/use-note-words';
-import { Failure } from '../../failure-message';
 import { textLink } from '../../styles';
+import { SectionRetry } from './section';
 
 /** 新しく読める人に見えるもののうち、開いたページの内容では古いかもしれないもの */
 type Found =
@@ -26,7 +25,7 @@ const countComments = (threads: readonly CommentThread[]): number =>
 
 /**
  * 公開範囲を広げる前に確かめるものを、広げる選択をしたとき（active）に読む。ページを開いたあとに、コメントが付いたり、
- * ほかの画面で書き直したりしていることがあるので、ページの内容は使わない。active でなければ null
+ * ほかの画面で書き直したりしていることがあるので、ページの内容は使わない。active でない間は loading のまま
  */
 export function useWideningCheck(id: string, active: boolean) {
   const [found, setFound] = useState<Found>({ kind: 'loading' });
@@ -56,7 +55,7 @@ export function useWideningCheck(id: string, active: boolean) {
       setFound({ kind: 'loading' });
     };
   }, [id, active, attempt]);
-  return active ? { found, retry: () => setAttempt((n) => n + 1) } : null;
+  return { found, retry: () => setAttempt((n) => n + 1) };
 }
 
 /**
@@ -72,14 +71,14 @@ export function WideningCheck({
 }: {
   id: string;
   /** いまの公開範囲 */
-  visibility: Parameters<typeof closedOf>[0];
+  visibility: Audience['visibility'];
   publishedRevision: number;
-  gained: NonNullable<ReturnType<typeof gainedReaders>>;
-  check: NonNullable<ReturnType<typeof useWideningCheck>>;
+  /** 新しく読めるようになる人（gainedReaders） */
+  gained: 'everyone' | ChosenPeople['readers'];
+  check: ReturnType<typeof useWideningCheck>;
 }) {
   const t = useTranslations('Visibility.widen');
   const { joinNames } = useNoteWords();
-  const note = `/notes/${encodeURIComponent(id)}`;
   return (
     <>
       <ul className="wrap-anywhere m-0 pl-5">
@@ -90,48 +89,46 @@ export function WideningCheck({
           {t.rich('revision', {
             revision: publishedRevision,
             a: (text) => (
-              <Link href={`${note}/revisions/${publishedRevision}?view=full`} className={textLink}>
+              <Link href={revisionPagePath(id, publishedRevision, 'full')} className={textLink}>
                 {text}
               </Link>
             ),
           })}
         </li>
         {found.kind === 'loading' && <li>{t('loading')}</li>}
-        {found.kind === 'loaded' && found.changed && (
-          <li>
-            {t.rich('changed', {
-              ...closedOf(visibility),
-              a: (text) => (
-                <Link href={`${note}/edit`} className={textLink}>
-                  {text}
-                </Link>
-              ),
-            })}
-          </li>
-        )}
         {found.kind === 'loaded' && (
-          <li>
-            {found.comments === 0
-              ? t('noComments')
-              : t.rich('comments', {
-                  count: found.comments,
+          <>
+            {found.changed && (
+              <li>
+                {t.rich('changed', {
+                  ...closedOf(visibility),
                   a: (text) => (
-                    <a href={`#${COMMENTS_ID}`} className={textLink}>
+                    <Link href={`/notes/${encodeURIComponent(id)}/edit`} className={textLink}>
                       {text}
-                    </a>
+                    </Link>
                   ),
                 })}
-          </li>
+              </li>
+            )}
+            <li>
+              {found.comments === 0
+                ? t('noComments')
+                : t.rich('comments', {
+                    count: found.comments,
+                    a: (text) => (
+                      <a href={`#${COMMENTS_ID}`} className={textLink}>
+                        {text}
+                      </a>
+                    ),
+                  })}
+            </li>
+          </>
         )}
       </ul>
       {found.kind === 'failed' && (
-        <>
-          <Failure className="m-0">{t('failed')}</Failure>
-          <Button className="justify-self-start" onClick={retry}>
-            <RefreshIcon />
-            {t('retry')}
-          </Button>
-        </>
+        <SectionRetry pending={false} onRetry={retry}>
+          {t('failed')}
+        </SectionRetry>
       )}
     </>
   );

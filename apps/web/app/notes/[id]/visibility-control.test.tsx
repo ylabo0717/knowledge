@@ -532,7 +532,7 @@ it('広げる前に、見えるようになる版・確定していない変更�
   const described = button('変更を反映')?.getAttribute('aria-describedby') ?? '';
   const text = document.getElementById(described)?.textContent;
   expect(text).toContain('バージョン 1 の内容です');
-  expect(text).toContain('確定していない変更は、反映しても見えません。');
+  expect(text).toContain('確定していない変更は反映しても見えません。');
   expect(text).toContain('コメント 4 件も見えるようになります。');
   expect(linkTo('バージョン 1')).toBe('/notes/n-1/revisions/1?view=full');
   expect(linkTo('編集画面')).toBe('/notes/n-1/edit');
@@ -545,7 +545,7 @@ it('「指定した人だけ」から公開に広げるときは、未公開の�
   api.getDraft.mockResolvedValue({ hasUnpublishedChanges: true });
   await showDraft(restricted(hanako));
   await choosePublic();
-  expect(document.body.textContent).toContain('未公開の変更は、反映しても見えません。');
+  expect(document.body.textContent).toContain('未公開の変更は反映しても見えません。');
   await click(button('キャンセル'));
   api.getDraft.mockResolvedValue({ hasUnpublishedChanges: false });
   await choosePublic();
@@ -561,12 +561,12 @@ it('コメントと下書きを確かめ終えるまでは反映できない。�
     }),
   );
   await choosePublic();
-  expect(button('変更を反映')?.getAttribute('aria-disabled') === 'true').toBe(true);
+  expect(button('変更を反映')?.getAttribute('aria-disabled')).toBe('true');
   await act(async () => fail(lost));
   expect(alertText()).toContain('コメントの件数と、下書きに変更があるかを確認できませんでした。');
-  expect(button('変更を反映')?.getAttribute('aria-disabled') === 'true').toBe(false);
+  expect(button('変更を反映')?.getAttribute('aria-disabled')).not.toBe('true');
   comments.list.mockResolvedValue({ comments: threads });
-  await click(button('もう一度確認'));
+  await click(button('再読み込み'));
   expect(alertText()).toBeUndefined();
   expect(document.body.textContent).toContain('コメント 4 件も見えるようになります。');
 });

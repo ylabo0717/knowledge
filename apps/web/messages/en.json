@@ -1043,8 +1043,7 @@
       "comments": "They will also see <a>{count, plural, one {# comment} other {# comments}}</a>.",
       "noComments": "There are no comments.",
       "loading": "Checking comments and your draft…",
-      "failed": "Couldn't check the number of comments or whether your draft has changes. If there are comments, they will also become visible.",
-      "retry": "Check again"
+      "failed": "Couldn't check the number of comments or whether your draft has changes. If there are comments, they will also become visible."
     },
     "applyAction": "Apply changes",
     "applying": "Applying…",
