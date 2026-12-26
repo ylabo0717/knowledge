@@ -268,14 +268,19 @@ describe('無効のユーザーのノートの引き継ぎ', () => {
       kind: 'transferred',
       count: 3,
     });
-    expect(transfers).toMatchObject([{ fromId: bob.id, toId: alice.userId, at: now }]);
-    expect(transfers[0]?.audit(3)).toEqual({
-      actorId: 'u-admin',
-      action: 'user.notes_transferred',
-      targetId: bob.id,
-      detail: '{"to":"alice","count":3}',
-      at: now,
-    });
+    expect(transfers).toMatchObject([
+      {
+        fromId: bob.id,
+        toId: alice.userId,
+        audit: {
+          actorId: 'u-admin',
+          action: 'user.notes_transferred',
+          targetId: bob.id,
+          at: now,
+        },
+      },
+    ]);
+    expect(transfers[0]?.detail(3)).toBe('{"to":"alice","count":3}');
   });
 
   it('一般の人と管理者のトークンは forbidden。いない人と、引き継ぐ人が見つからないときは、何も変えない', async () => {

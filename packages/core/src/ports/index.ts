@@ -869,8 +869,9 @@ export interface TagCountQuery {
 export interface NoteTransfer {
   fromId: string;
   toId: string;
-  at: Date;
-  audit: (count: number) => AuditEntry;
+  audit: Omit<AuditEntry, 'detail'>;
+  /** 監査ログの detail。count は引き継いだノートの数 */
+  detail: (count: number) => string;
 }
 
 export type NoteTransferRefusal = 'actor_not_admin' | 'owner_not_disabled' | 'recipient_not_active';

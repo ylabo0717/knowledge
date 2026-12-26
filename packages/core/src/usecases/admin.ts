@@ -209,18 +209,16 @@ export async function transferUserNotes(
   if ((await deps.users.findById(userId)) === null) return { kind: 'not_found' };
   const [recipient] = await deps.users.findActiveByHandles([handle]);
   if (recipient === undefined) return { kind: 'recipient_not_found' };
-  const at = deps.clock.now();
   const result = await deps.notes.transferNotes({
     fromId: userId,
     toId: recipient.userId,
-    at,
-    audit: (count) => ({
+    audit: {
       actorId: viewer.userId,
       action: 'user.notes_transferred',
       targetId: userId,
-      detail: JSON.stringify({ to: recipient.handle, count }),
-      at,
-    }),
+      at: deps.clock.now(),
+    },
+    detail: (count) => JSON.stringify({ to: recipient.handle, count }),
   });
   switch (result) {
     case 'actor_not_admin':

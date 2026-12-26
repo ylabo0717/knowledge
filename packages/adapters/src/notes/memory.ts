@@ -69,11 +69,10 @@ import {
   tagKey,
   tagOf,
   tokyoDay,
-  type User,
   type Visibility,
 } from '@knowledge/core';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
-import type { MemoryUserRepository } from '../users/memory.js';
+import { isActive, isActiveAdmin, type MemoryUserRepository } from '../users/memory.js';
 import { draftCursor } from './draft-cursor.js';
 
 /** 版。作った時点の下書きを写したもの */
@@ -930,17 +929,16 @@ export class MemoryNoteRepository implements NoteRepository {
   async transferNotes({
     fromId,
     toId,
-    at,
     audit,
+    detail,
   }: NoteTransfer): Promise<number | NoteTransferRefusal> {
-    const { actorId } = audit(0);
-    const [from, to, actor] = await Promise.all(
-      [fromId, toId, actorId ?? ''].map((id) => this.users.findById(id)),
-    );
-    const isActive = (user?: User | null) => user && !user.disabled && !user.pending;
-    if (actorId !== null && !(actor?.role === 'admin' && isActive(actor))) return 'actor_not_admin';
-    if (!from?.disabled) return 'owner_not_disabled';
-    if (!isActive(to)) return 'recipient_not_active';
+    const { actorId, at } = audit;
+    if (actorId !== null && !isActiveAdmin(await this.users.findById(actorId))) {
+      return 'actor_not_admin';
+    }
+    if (!(await this.users.findById(fromId))?.disabled) return 'owner_not_disabled';
+    const to = await this.users.findById(toId);
+    if (to === null || !isActive(to)) return 'recipient_not_active';
 
     const shared = [...this.rows.values()].filter(
       (row) =>
@@ -962,7 +960,7 @@ export class MemoryNoteRepository implements NoteRepository {
       this.events.push({ type: 'note.owner_changed', noteId: row.id });
     }
     if (shared.length > 0) {
-      this.users.audits.push({ id: uuidV7Ids.newId(), ...audit(shared.length) });
+      this.users.audits.push({ id: uuidV7Ids.newId(), ...audit, detail: detail(shared.length) });
     }
     return shared.length;
   }

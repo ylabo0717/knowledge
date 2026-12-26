@@ -86,7 +86,7 @@ import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { outboxRow } from '../outbox/postgres.js';
 import { containsTerm } from '../search/contains-term.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
-import { auditRow, nameContains } from '../users/postgres.js';
+import { auditRow, isActiveAdmin, nameContains } from '../users/postgres.js';
 import { draftCursor } from './draft-cursor.js';
 
 const {
@@ -673,11 +673,11 @@ export class PostgresNoteRepository implements NoteRepository {
   async transferNotes({
     fromId,
     toId,
-    at,
     audit,
+    detail,
   }: NoteTransfer): Promise<number | NoteTransferRefusal> {
     return this.db.transaction(async (tx) => {
-      const { actorId } = audit(0);
+      const { actorId, at } = audit;
       // 確かめてから書き終えるまでに、有効に戻したり、無効にしたり、管理者から外したりできないようにする
       const people = await tx
         .select({ id: users.id, status: users.status, role: users.role })
@@ -686,10 +686,7 @@ export class PostgresNoteRepository implements NoteRepository {
         .orderBy(asc(users.id))
         .for('share');
       const person = (id: string | null) => people.find((p) => p.id === id);
-      const actor = person(actorId);
-      if (actorId !== null && !(actor?.role === 'admin' && actor.status === 'active')) {
-        return 'actor_not_admin';
-      }
+      if (actorId !== null && !isActiveAdmin(person(actorId))) return 'actor_not_admin';
       if (person(fromId)?.status !== 'disabled') return 'owner_not_disabled';
       if (person(toId)?.status !== 'active') return 'recipient_not_active';
 
@@ -735,12 +732,11 @@ export class PostgresNoteRepository implements NoteRepository {
           idempotencyFingerprint: null,
         })
         .where(sql`${notes.id} = any(${ids})`);
-      await tx
-        .delete(noteReaders)
-        .where(and(sql`${noteReaders.noteId} = any(${ids})`, eq(noteReaders.userId, toId)));
-      await tx
-        .delete(noteCoEditors)
-        .where(and(sql`${noteCoEditors.noteId} = any(${ids})`, eq(noteCoEditors.userId, toId)));
+      for (const listed of [noteReaders, noteCoEditors]) {
+        await tx
+          .delete(listed)
+          .where(and(sql`${listed.noteId} = any(${ids})`, eq(listed.userId, toId)));
+      }
       // 1 つの SQL に渡せる引数の数に上限（65535）があるので、分けて書く
       for (let i = 0; i < locked.length; i += 1000) {
         const part = locked.slice(i, i + 1000);
@@ -752,7 +748,7 @@ export class PostgresNoteRepository implements NoteRepository {
           .insert(outboxEvents)
           .values(part.map(({ id }) => outboxRow({ type: 'note.owner_changed', noteId: id })));
       }
-      await tx.insert(auditLogs).values(auditRow(audit(locked.length)));
+      await tx.insert(auditLogs).values(auditRow({ ...audit, detail: detail(locked.length) }));
       return locked.length;
     });
   }

@@ -106,6 +106,10 @@ async function linkedUserId(
   return row?.userId;
 }
 
+/** 管理者の操作を書く直前に、操作した人がいまも有効な管理者かを確かめる */
+export const isActiveAdmin = (row: Pick<Row, 'role' | 'status'> | undefined): boolean =>
+  row?.role === 'admin' && row.status === 'active';
+
 /** 監査ログの 1 行。各モジュールが、自分の変更と同じトランザクションで書く */
 export const auditRow = ({ at, ...audit }: AuditEntry) => ({
   id: uuidV7Ids.newId(),
@@ -267,9 +271,8 @@ export class PostgresUserRepository implements UserRepository {
         .for('update');
       const before = locked.find((r) => r.id === id);
       if (before === undefined) return null;
-      if (audit.actorId !== null) {
-        const actor = locked.find((r) => r.id === audit.actorId);
-        if (actor?.role !== 'admin' || actor.status !== 'active') return 'actor_not_admin';
+      if (audit.actorId !== null && !isActiveAdmin(locked.find((r) => r.id === audit.actorId))) {
+        return 'actor_not_admin';
       }
       const changes = await change(before, tx);
       if (changes === null) return toUser(before);

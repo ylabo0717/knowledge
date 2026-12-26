@@ -1,5 +1,4 @@
 import type {
-  AuditEntry,
   CommentRepository,
   DomainEvent,
   DraftListQuery,
@@ -225,17 +224,18 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
     };
 
     describe('transferNotes', () => {
-      const entry =
-        (f: NoteRepositoryFixture, fromId: string, actorId: string | null = null) =>
-        (count: number): AuditEntry => ({
-          actorId,
-          action: 'user.notes_transferred',
-          targetId: fromId,
-          detail: JSON.stringify({ to: f.other.handle, count }),
-          at: later,
+      const transfer = (
+        f: NoteRepositoryFixture,
+        fromId: string,
+        toId = f.other.id,
+        actorId: string | null = null,
+      ) =>
+        f.repository.transferNotes({
+          fromId,
+          toId,
+          audit: { actorId, action: 'user.notes_transferred', targetId: fromId, at: later },
+          detail: (count) => JSON.stringify({ to: f.other.handle, count }),
         });
-      const transfer = (f: NoteRepositoryFixture, fromId: string, toId = f.other.id) =>
-        f.repository.transferNotes({ fromId, toId, at: later, audit: entry(f, fromId) });
       const ownerOf = async (f: NoteRepositoryFixture, id: string) =>
         (await f.repository.findDraft(id))?.ownerId;
 
@@ -320,14 +320,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const [note, active] = [await published(f, { ownerId: left.id }), await published(f)];
         expect(await transfer(f, f.owner.id)).toBe('owner_not_disabled');
         expect(await transfer(f, left.id, gone.id)).toBe('recipient_not_active');
-        expect(
-          await f.repository.transferNotes({
-            fromId: left.id,
-            toId: f.other.id,
-            at: later,
-            audit: entry(f, left.id, f.owner.id),
-          }),
-        ).toBe('actor_not_admin');
+        expect(await transfer(f, left.id, f.other.id, f.owner.id)).toBe('actor_not_admin');
         expect(await ownerOf(f, note.id)).toBe(left.id);
         expect(await ownerOf(f, active.id)).toBe(f.owner.id);
       });

@@ -414,11 +414,11 @@ describe('deliverEvents', () => {
     expect(s.added).toEqual([]);
   });
 
-  it('持ち主が替わったイベントを受けて、そのノートの索引と埋め込みを作り直す。通知は作らず、フィードは変えない', async () => {
+  it('持ち主が替わったイベントを受けて、そのノートの索引を作り直す。埋め込みと通知は作らず、フィードは変えない', async () => {
     const s = setup([note('n-1')], [{ type: 'note.owner_changed', noteId: 'n-1' }]);
     expect(await deliverEvents(s.deps)).toEqual({ delivered: 1, failed: [] });
     expect(s.indexed).toEqual(['n-1']);
-    expect(s.reserved).toEqual(['n-1']);
+    expect(s.reserved).toEqual([]);
     expect(s.added).toEqual([]);
   });
 
