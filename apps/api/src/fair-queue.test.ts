@@ -1,0 +1,169 @@
+import { tooManyWaiting } from '@knowledge/contract';
+import { Hono } from 'hono';
+import { describe, expect, it } from 'vitest';
+import { SESSION_COOKIE } from './authenticate.js';
+import { shareFairly } from './fair-queue.js';
+
+/** 応答を返す時をテストが決める API。started は処理を始めた順の要求 */
+function setup() {
+  const started: string[] = [];
+  const finish = new Map<string, () => void>();
+  const app = new Hono();
+  app.use(
+    '*',
+    shareFairly({ webReaderSecret: 'web' }, (path) => /^\/up\/(.+)$/.exec(path)?.[1] ?? null),
+  );
+  app.all('*', async (c) => {
+    const name = c.req.query('n') ?? '';
+    started.push(name);
+    await new Promise<void>((resolve) => finish.set(name, resolve));
+    if (name.startsWith('fail')) throw new Error('失敗');
+    if (!name.startsWith('stream')) return c.text(name);
+    let close = () => {};
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('a'));
+        close = () => controller.close();
+      },
+    });
+    finish.set(`${name}:end`, () => close());
+    return c.body(body);
+  });
+  app.onError((_, c) => c.text('', 500));
+  /** 待っている処理を、始められるところまで進める */
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  return {
+    started,
+    settle,
+    end: async (name: string) => {
+      finish.get(name)?.();
+      await settle();
+    },
+    send: async (
+      name: string,
+      as: { cookie?: string; bearer?: string } = {},
+      { path = '/notes', signal }: { path?: string; signal?: AbortSignal } = {},
+    ) => {
+      const headers = {
+        ...(as.cookie && { cookie: `${SESSION_COOKIE}=${as.cookie}` }),
+        ...(as.bearer && { authorization: `Bearer ${as.bearer}` }),
+      };
+      const response = Promise.resolve(app.request(`${path}?n=${name}`, { headers, signal }));
+      await settle();
+      return { response };
+    },
+  };
+}
+
+const alice = { cookie: 'alice' };
+const names = (prefix: string, count: number) =>
+  Array.from({ length: count }, (_, i) => `${prefix}${i + 1}`);
+
+describe('1 人の要求が、ほかの人の要求を待たせない', () => {
+  it('同じログインの要求は 6 件まで同時に進め、残りは届いた順に待たせる。ほかの人・トークン・ログイン前は待たない', async () => {
+    const s = setup();
+    for (const name of names('a', 8)) await s.send(name, alice);
+    expect(s.started).toEqual(names('a', 6));
+
+    await s.send('b', { cookie: 'bob' });
+    await s.send('t', { bearer: 'token' });
+    await s.send('anonymous');
+    expect(s.started.slice(6)).toEqual(['b', 't', 'anonymous']);
+
+    await s.end('a3');
+    expect(s.started.at(-1)).toBe('a7');
+    await s.end('a1');
+    expect(s.started.at(-1)).toBe('a8');
+  });
+
+  it('失敗した要求も、終わったら次に譲る', async () => {
+    const s = setup();
+    for (const name of [...names('fail', 6), 'next']) await s.send(name, alice);
+    await s.end('fail1');
+    expect(s.started.at(-1)).toBe('next');
+  });
+
+  it('待っている間に切れた要求は、処理しない', async () => {
+    const s = setup();
+    for (const name of names('a', 6)) await s.send(name, alice);
+    const gone = new AbortController();
+    await s.send('gone', alice, { signal: gone.signal });
+    await s.send('next', alice);
+    gone.abort();
+    await s.end('a1');
+    expect(s.started.at(-1)).toBe('next');
+    await s.end('a2');
+    expect(s.started).not.toContain('gone');
+  });
+
+  it('300 件を超えて待たせず、429 で断る。空けば、また受ける', async () => {
+    const s = setup();
+    for (const name of names('a', 306)) void s.send(name, alice);
+    await s.settle();
+    const { response } = await s.send('over', alice);
+    const refused = await response;
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe('1');
+    expect(await refused.json()).toMatchObject({
+      code: 'TOO_MANY_REQUESTS',
+      title: tooManyWaiting.message,
+    });
+    await s.end('a1');
+    await s.send('again', alice);
+    for (const name of names('a', 306).slice(1)) await s.end(name);
+    expect(s.started.at(-1)).toBe('again');
+  });
+
+  it('一括の書き出しは 1 つずつで、送り終えるか受け取る側がやめるまで次を始めない。ほかの要求は待たせない', async () => {
+    const s = setup();
+    const zip = { path: '/api/v1/notes.zip' };
+    const first = await s.send('stream1', alice, zip);
+    const second = await s.send('stream2', alice, zip);
+    await s.send('stream3', alice, zip);
+    await s.send('page', alice);
+    await s.end('stream1');
+    const body = (await first.response).text();
+    await s.settle();
+    expect(s.started).toEqual(['stream1', 'page']);
+
+    await s.end('stream1:end');
+    expect(await body).toBe('a');
+    await s.settle();
+    expect(s.started.at(-1)).toBe('stream2');
+
+    await s.end('stream2');
+    await (await second.response).body?.cancel();
+    await s.settle();
+    expect(s.started.at(-1)).toBe('stream3');
+  });
+
+  it('大きなファイルのアップロードが続いても、同じ人のほかの要求は待たない', async () => {
+    const s = setup();
+    const upload = { path: '/api/v1/attachments' };
+    for (const name of names('u', 4)) await s.send(name, alice, upload);
+    await s.send('page', alice);
+    expect(s.started).toEqual([...names('u', 3), 'page']);
+  });
+
+  it('一時 URL へのアップロードは URL ごとに分ける', async () => {
+    const s = setup();
+    for (const name of names('u', 4)) await s.send(name, {}, { path: '/up/one' });
+    await s.send('other', {}, { path: '/up/two' });
+    expect(s.started).toEqual([...names('u', 3), 'other']);
+  });
+
+  it('ログインしていない要求は、パスごとに分ける', async () => {
+    const s = setup();
+    for (const name of names('m', 7)) await s.send(name, {}, { path: '/mcp' });
+    await s.send('login', {}, { path: '/api/v1/auth/code' });
+    expect(s.started).toEqual([...names('m', 6), 'login']);
+  });
+
+  it('みんなの分を送る画面サーバーと、死活確認は待たせない', async () => {
+    const s = setup();
+    for (const name of names('w', 8)) await s.send(name, { bearer: 'web' });
+    for (const name of names('n', 6)) await s.send(name);
+    await s.send('ready', {}, { path: '/api/v1/health/ready' });
+    expect(s.started).toHaveLength(15);
+  });
+});

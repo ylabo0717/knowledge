@@ -5,6 +5,7 @@ import {
   notesZip,
   type OperationAuth,
   tooManyRequests,
+  tooManyWaiting,
 } from '@knowledge/contract';
 import { WEBHOOK_RETRY_LAST_MINUTES, WEBHOOK_RETRY_MINUTES } from '@knowledge/core';
 import { type OpenAPI, OpenAPIGenerator } from '@orpc/openapi';
@@ -91,11 +92,15 @@ function matchActualApi(
   // 入力の検証と本文の上限は、どの操作でも共通の処理が断るので、契約のエラーには並ばない
   if (parameters.length > 0 || requestBody) responses['400'] ??= problem(400);
   if (requestBody) responses['413'] ??= problem(413);
-  // トークンか一時 URL ごとの回数の上限（tooManyRequests）も、手続きに届く前に断る
-  if (security?.some((scheme) => scheme.bearerAuth) || path.startsWith(`${UPLOAD_URL_PATH}/`)) {
-    responses['429'] = {
+  // 要求の多すぎ（tooManyRequests と tooManyWaiting）も、手続きに届く前に断る。死活確認だけは断らない
+  if (!path.startsWith('/health')) {
+    const counted =
+      security?.some((scheme) => scheme.bearerAuth) || path.startsWith(`${UPLOAD_URL_PATH}/`);
+    responses['429'] ??= {
       ...problem(429),
-      description: tooManyRequests.message,
+      description: [...(counted ? [tooManyRequests] : []), tooManyWaiting]
+        .map(({ message }) => message)
+        .join('\n'),
       headers: { 'Retry-After': { schema: { type: 'integer' } } },
     };
   }

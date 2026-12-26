@@ -28,6 +28,7 @@ import { changesRouter } from './changes.js';
 import { commentsRouter } from './comments.js';
 import { API_PREFIX, type AppDeps, os } from './context.js';
 import { draftsRouter, openTasksRouter, ownNotesRouter } from './drafts.js';
+import { shareFairly } from './fair-queue.js';
 import { feedRouter } from './feed.js';
 import { filesRoute, htmlRoute } from './files.js';
 import { myFollowsRouter, tagFollowRouter, userFollowRouter } from './follows.js';
@@ -184,7 +185,8 @@ export function createApp(deps: AppDeps) {
   });
 
   // 投稿された HTML の表示。下の共通の CSP（すべて禁じる）では動かないので、先に受けて専用の CSP を付ける
-  app.use('/html/*', storableUrl);
+  const fairly = shareFairly(deps, uploadUrlSecret);
+  app.use('/html/*', storableUrl, fairly);
   app.route('/html', htmlRoute(deps));
 
   // API の応答は、開いても何も読み込ませず、ほかのページの枠にも入れさせない
@@ -198,6 +200,7 @@ export function createApp(deps: AppDeps) {
   app.use('*', storableUrl);
   // 断る要求で DB にも本文にも触れないよう、ほかの確かめより先に置く
   app.use('*', limitTokenRequests(deps, uploadUrlSecret));
+  app.use('*', fairly);
   const jsonBodyLimit = limitBody(MAX_BODY_BYTES, '本文が大きすぎます');
   const uploadBodyLimit: MiddlewareHandler = async (c, next) => {
     const { fileMaxMib } = await siteSettings(deps);

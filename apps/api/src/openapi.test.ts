@@ -485,13 +485,17 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     );
   });
 
-  it('トークンか一時 URL で呼べる操作には、回数の上限の 429 と Retry-After を載せる', () => {
+  it('死活確認のほかの操作には、要求が多すぎるときの 429 と Retry-After を載せる。回数の上限は、トークンか一時 URL で呼べる操作だけ', () => {
     // 一時 URL へのアップロードは、トークンの代わりに URL ごとに数える
     for (const name of ['GET /notes/{id}', 'POST /attachments/uploads/{secret}']) {
       const { responses } = endpointOf(name).operation;
       expect(Object.keys(responses['429']?.headers ?? {}), name).toEqual(['Retry-After']);
+      expect(responses['429']?.description, name).toContain('1 分に 600 回まで');
     }
-    expect(endpointOf('GET /me/tokens').operation.responses['429']).toBeUndefined();
+    const session = endpointOf('GET /me/tokens').operation.responses['429'];
+    expect(session?.description).toContain('処理を待っているリクエストが多すぎます');
+    expect(session?.description).not.toContain('1 分に');
+    expect(endpointOf('GET /health/ready').operation.responses['429']).toBeUndefined();
   });
 
   it('本文のない 204 の応答には、本文の形を載せない', () => {

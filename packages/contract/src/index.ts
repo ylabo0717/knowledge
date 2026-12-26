@@ -3246,6 +3246,14 @@ export const tooManyRequests = {
   message: `リクエストを送れるのは、1 つのトークンか一時 URL につき、1 分に ${TOKEN_REQUESTS_PER_MINUTE} 回までです。Retry-After の秒数だけ待ってから、もう一度送ってください。`,
 } as const;
 
+/** 1 つのログインかトークンの要求が、待てる数を超えてたまったとき。tooManyRequests と同じく、どの操作でも起こる */
+export const tooManyWaiting = {
+  code: 'TOO_MANY_REQUESTS',
+  status: 429,
+  message:
+    '処理を待っているリクエストが多すぎます。Retry-After の秒数だけ待ってから、もう一度送ってください。',
+} as const;
+
 /** コメントの本文を変換しきれなかったとき。コードはノートの公開と同じで、文言だけコメント向けにする */
 const commentTooComplex = {
   ...errors.BODY_TOO_COMPLEX,
