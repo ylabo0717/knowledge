@@ -27,8 +27,13 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # 読み込んだ JavaScript のコンパイル結果を、同じジョブの Node.js のプロセスどうしで使い回す。
+  # テストのファイルごとに jsdom などを読み直すので、画面のテストが 1 割ほど短くなる
+  NODE_COMPILE_CACHE: /tmp/node-compile-cache
+
 # 検査を分けて並べて走らせ、いちばん長いジョブの時間で終わらせる。公開リポジトリのランナーは無料なので、準備がジョブごとに重なってもよい。
-# 同時に走れるのは 20 ジョブまでなので、1 回の実行はそれより少なくする。
+# 行を消したときなどに走らなくなるテストは、scripts/ci-matrix.test.ts が見つける。同時に走れるのは 20 ジョブまでなので、1 回の実行はそれより少なくする。
 # ubuntu-slim（1 vCPU のコンテナ）は CPU がときどき数十秒止まり、ふだん 50 ミリ秒のテストが 30 秒かかって時間切れで落ちた。
 # また Docker もない。専用の VM で CPU が安定する arm64 で走らせる
 jobs:
@@ -115,7 +120,7 @@ jobs:
             }' --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not) | "x"' | wc -l)
           echo "自動レビュー: $review / 未解決の指摘: $unresolved 件"
           if [[ ! "$review" =~ ^(success|skipped)$ || "$unresolved" -ne 0 ]]; then
-            echo "::error::自動レビューが収束していないので、CI を止めた（レビュー: $review、未解決の指摘: $unresolved 件）。プルリクエストをドラフトに戻し、レビューが終わって指摘が 0 件になってから ready for review にする。レビュー自体が failure なら、先に Claude review を再実行する。手順は CLAUDE.md「プルリクエストの流れ」"
+            echo "::error::自動レビューが収束していないので、この CI の実行を失敗にした（レビュー: $review、未解決の指摘: $unresolved 件）。プルリクエストをドラフトに戻し、レビューが終わって指摘が 0 件になってから ready for review にする。レビュー自体が failure なら、先に Claude review を再実行する。手順は CLAUDE.md「プルリクエストの流れ」"
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -165,10 +170,6 @@ jobs:
     if: ${{ !cancelled() && !github.event.pull_request.draft && needs.merged.outputs.same != 'true' }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
-    env:
-      # 読み込んだ JavaScript のコンパイル結果を、このジョブの Node.js のプロセスどうしで使い回す。
-      # テストのファイルごとに jsdom などを読み直すので、画面のテストが 1 割ほど短くなる
-      NODE_COMPILE_CACHE: /tmp/node-compile-cache
     strategy:
       fail-fast: false
       matrix:
@@ -209,8 +210,6 @@ jobs:
     if: ${{ !cancelled() && !github.event.pull_request.draft && needs.merged.outputs.same != 'true' }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
-    env:
-      NODE_COMPILE_CACHE: /tmp/node-compile-cache
     strategy:
       fail-fast: false
       matrix:
@@ -236,16 +235,7 @@ jobs:
         id: browser
         uses: ./.github/actions/browser # zizmor: ignore[self-repository]
         background: true
-      # 前のビルドのキャッシュ（main への push で保存する）から、変わった所だけをビルドする。図のエディターのファイルも取り直さない
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            apps/web/.next/cache
-            apps/web/public/drawio
-          key: web-build-${{ github.sha }}
-          restore-keys: web-build-
-      - name: ビルド
-        run: pnpm build
+      - uses: ./.github/actions/build # zizmor: ignore[self-repository]
       - name: 裏で進めた準備を待つ
         wait: [middleware, browser]
       - name: E2E テスト
@@ -278,17 +268,6 @@ jobs:
       - uses: ./.github/actions/middleware # zizmor: ignore[self-repository]
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
       - uses: ./.github/actions/browser # zizmor: ignore[self-repository]
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/build # zizmor: ignore[self-repository]
         with:
-          path: |
-            apps/web/.next/cache
-            apps/web/public/drawio
-          key: web-build-${{ github.sha }}
-          restore-keys: web-build-
-      - run: pnpm build
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            apps/web/.next/cache
-            apps/web/public/drawio
-          key: web-build-${{ github.sha }}
+          save: true
