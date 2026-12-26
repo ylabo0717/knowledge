@@ -324,7 +324,7 @@ export type AutosaveEvent =
   | { type: 'conflicted'; current: NoteDraft }
   /** 保存か公開が失敗した。unknown は結果を受け取れなかった（届いたかが分からない）。false ならサーバーが断った */
   | { type: 'failed'; message: string; unknown: boolean }
-  /** 「公開の状態を確かめる」 */
+  /** 「公開状態を確認」（非公開なら「確定できたかを確認」） */
   | { type: 'checkPublication' }
   /** 公開の結果を確かめるために読んだ公開中の版。まだ公開していなければ（404）null */
   | { type: 'publicationChecked'; published: Publication | null }

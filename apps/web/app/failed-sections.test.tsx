@@ -472,22 +472,29 @@ it('非公開で確定したノートの変更履歴・差分・全文は、確�
         publishedRevision: 2,
         revisions: [{ ...revision, number: 2 }, revision],
       }),
-      get: async () => ({ ...revision, markdown: '当時の本文' }),
+      get: async () => ({
+        ...revision,
+        markdown: '当時の本文',
+        diff: { title: '手順書', lines: [{ op: 'insert', text: '![図](/files/1/a.png)' }] },
+      }),
     },
-  };
-  const version = (query: Record<string, string>) => (
-    <RevisionPage params={params({ id: 'n-1', number: '1' })} searchParams={params(query)} />
+  } as unknown as typeof healthy;
+  const version = (query: Record<string, string>, number = '1') => (
+    <RevisionPage params={params({ id: 'n-1', number })} searchParams={params(query)} />
   );
   const list = await render(<RevisionsPage params={params({ id: 'n-1' })} />);
   const shownTexts = [
     list,
     await render(version({ view: 'full' })),
     await render(version({ from: '9' })),
+    // 変わった画像があり、比べる版が使う添付の案内も出る
+    await render(version({}, '2')),
   ].map((page) => page.body.textContent);
   for (const text of shownTexts) {
     expect(text).toContain('確定済み');
     expect(text).not.toContain('公開中');
   }
+  expect(shownTexts.at(-1)).toContain('確定済みのバージョンで使われていない場合');
 });
 
 it('未公開のノートは、公開先が非公開なら、確定するとほかの人にも見えるとは書かない', async () => {

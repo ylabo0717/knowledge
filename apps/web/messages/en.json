@@ -775,12 +775,12 @@
     "reads": "Reads",
     "edit": "Edit",
     "history": "History",
-    "unpublishedChanges": "{closed, select, yes {You have changes since the version you saved as private. This page shows that version.} other {You have unpublished changes. Other people see the published version.}}",
+    "unpublishedChanges": "{closed, select, yes {You have changes that aren't in the saved version. This page shows the saved version.} other {You have unpublished changes. Other people see the published version.}}",
     "tags": "Tags",
     "stale": "This note was last updated more than {staleYears, plural, one {# year} other {# years}} ago.",
     "outdated": "The author marked this note as outdated. Check for newer information before relying on it.",
     "comments": "Comments",
-    "unpublished": "{closed, select, yes {No version saved yet. The visibility is set to private, so saving a version from “Publish settings” in the editor won't publish it to everyone.} other {Not published yet. To let other people see it, open the editor and select “Publish settings”.}}"
+    "unpublished": "{closed, select, yes {You haven't saved this note as private yet. The visibility is set to private, so saving a version from “Publish settings” in the editor won't publish it to everyone.} other {Not published yet. To let other people see it, open the editor and select “Publish settings”.}}"
   },
   "Backlinks": {
     "title": "Links to this note",
@@ -1124,7 +1124,7 @@
     "restore": "Restore this version",
     "title": "Restore version {number}?",
     "guide": "This replaces the title and body of your draft with this version. Your current draft is kept as a version, so you can go back to it.",
-    "visibility": "Other people won't see it until you publish.",
+    "visibility": "Restoring alone doesn't show it to other people.",
     "cancel": "Cancel"
   },
   "UnavailableFiles": {
@@ -1349,8 +1349,8 @@
     "readers": {
       "public": "Everyone who logs in can read this note.",
       "restricted": "{shared, select, yes {{count, plural, =0 {Only the owner and co-editors of this note and admins can read the published version.} one {Only the owner and co-editors of this note, the person chosen, and admins can read it.} other {Only the owner and co-editors of this note, the # people chosen, and admins can read it.}}} other {{count, plural, =0 {Only you and admins can read the published version.} one {Only you, the person you chose, and admins can read it.} other {Only you, the # people you chose, and admins can read it.}}}}",
-      "firstPrivate": "This note is private. Only you and admins can read the published version. As before, only you can see your draft.",
-      "privateRevision": "This note stays private. Only you and admins can read the published version. As before, only you can see your draft."
+      "firstPrivate": "This note is private. Only you and admins can read the saved version. As before, only you can see your draft.",
+      "privateRevision": "This note stays private. Only you and admins can read the saved version. As before, only you can see your draft."
     },
     "confirm": {
       "public": "Publish to everyone",
@@ -1361,7 +1361,7 @@
     "agentConfirm": {
       "public": "Publish the draft and show it to everyone",
       "restricted": "Publish the draft and show it to the people chosen and admins",
-      "private": "Publish the draft so that you and admins can read it"
+      "private": "Save the draft as a private version that you and admins can read"
     },
     "done": {
       "firstPublic": "Published to everyone",
