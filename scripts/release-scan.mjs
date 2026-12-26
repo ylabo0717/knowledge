@@ -68,12 +68,15 @@ if (import.meta.main) {
       ],
       { stdio: 'inherit' },
     );
+  // GitHub のトークンを渡して調べる前に取っておく。いっしょに取ると、脆弱性の一覧を配るレジストリーにもトークンが送られる
+  trivy(['image', '--download-db-only']);
   const results = imagesOf(composeFiles).map((image) => {
     const [, name] = image.match(/([^/:]+):[^/]+$/) ?? [];
     const report = `${name}.trivy.json`;
-    const scan = ['image', '--image-src', 'remote', '--scanners', 'vuln', '--list-all-pkgs'];
+    const scan =
+      'image --skip-db-update --image-src remote --scanners vuln --list-all-pkgs --timeout 10m --format json';
     trivy(
-      [...scan, '--timeout', '10m', '--format', 'json', '--output', `/out/${report}`, image],
+      [...scan.split(' '), '--output', `/out/${report}`, image],
       // GitHub のトークンを、ほかのレジストリーに送らない
       isOwn(image) ? ['-e', 'TRIVY_USERNAME', '-e', 'TRIVY_PASSWORD'] : [],
     );

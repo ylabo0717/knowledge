@@ -94,6 +94,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
       - name: 配布物の取得
         env:
           GH_TOKEN: ${{ github.token }}
@@ -110,6 +113,7 @@ jobs:
         with:
           name: scan
           path: scan
+          if-no-files-found: error
           retention-days: 7
 
   # リポジトリに書き込める権限を、依存の install やビルドを動かすジョブに渡さないよう分ける
