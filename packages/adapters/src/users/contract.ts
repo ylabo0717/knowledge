@@ -120,6 +120,17 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         expect(created).toMatchObject({ email, pending: true });
       });
 
+      it('新しく紐付けたときだけ、相手の発行者を監査ログに残す', async () => {
+        const f = await create();
+        const sso = newSso();
+        const user = await f.repository.signIn(newEmail(), at);
+        await Promise.all([1, 2].map(() => f.repository.signIn(user.email, at, { sso })));
+        const logs = (await f.auditLogs.list(null, 100)).filter((l) => l.targetId === user.id);
+        expect(logs).toMatchObject([
+          { action: 'user.sso_linked', actor: { id: user.id }, detail: sso.issuer, at },
+        ]);
+      });
+
       it('紐付いたあとは、アドレスが違っても同じ人を返し、その人のアドレスを変えない', async () => {
         const f = await create();
         const sso = newSso();

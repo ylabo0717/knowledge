@@ -16,6 +16,7 @@ import {
   SSO_SESSION_LIFETIME_MS,
 } from '../domain/session.js';
 import type {
+  AuditLogRepository,
   Clock,
   LoginAttemptRepository,
   LoginCodeRepository,
@@ -151,12 +152,15 @@ export type LoginResult =
 
 /**
  * 画面のログイン。コードを頼んだブラウザーの秘密の値（challenge）でコードを探し、照合の回数を数えてから照合する。
- * 合えば、そのアドレスの人のセッションを作る（startSession）。locale はログインの前に選んだ言語
+ * 合えば、そのアドレスの人のセッションを作る（startSession）。locale はログインの前に選んだ言語。
+ * 上限を超えたときは、だれかがその人になろうとしているかもしれないので、窓ごとに 1 回だけ監査ログに残す。
+ * いない人のアドレスは残さない（守るアカウントがなく、試すアドレスを変えるだけで記録を増やせてしまう）
  */
 export async function login(
   deps: StartSessionDeps & {
     loginCodes: LoginCodeRepository;
     loginAttempts: LoginAttemptRepository;
+    auditLogs: Pick<AuditLogRepository, 'add'>;
   } & SsoSettingsDeps &
     CodeLoginDeps,
   challenge: string,
@@ -174,8 +178,18 @@ export async function login(
     now,
     new Date(now.getTime() + LOGIN_CODE_CHECK_WINDOW_MS),
   );
-  if (attempt.count > LOGIN_CODE_CHECK_LIMIT)
+  if (attempt.count > LOGIN_CODE_CHECK_LIMIT) {
+    if (attempt.count === LOGIN_CODE_CHECK_LIMIT + 1) {
+      try {
+        await recordLoginBlocked(deps, email, now);
+      } catch (error) {
+        // 数えたままにすると次は上限 + 2 回目になり、この窓では二度と残せない
+        await deps.loginAttempts.undo(key, attempt.expiresAt);
+        throw error;
+      }
+    }
     return { kind: 'throttled', retryAt: attempt.expiresAt };
+  }
   if ((await deps.loginCodes.consume(challenge, code, now)) === null) return { kind: 'failed' };
 
   const result = await startSession(deps, email, now, {
@@ -185,6 +199,22 @@ export async function login(
   // コードは合ったので、承認待ちでも数え直す
   if (result.kind !== 'disabled') await deps.loginAttempts.clear(key);
   return result.kind === 'disabled' ? { kind: 'failed' } : result;
+}
+
+async function recordLoginBlocked(
+  deps: { users: Pick<UserRepository, 'findByEmail'>; auditLogs: Pick<AuditLogRepository, 'add'> },
+  email: string,
+  at: Date,
+) {
+  const target = await deps.users.findByEmail(email);
+  if (target === null) return;
+  await deps.auditLogs.add({
+    actorId: null,
+    action: 'user.login_blocked',
+    targetId: target.id,
+    detail: null,
+    at,
+  });
 }
 
 /** 1 回限りのログインのリンクで入れる人か。ADMIN_EMAILS の人か、いまの管理者だけで、無効の人と承認待ちの人は入れない（ADMIN_EMAILS の人は承認を待たない） */
@@ -222,10 +252,14 @@ export async function issueLoginLink(
 
 /**
  * リンクの秘密の値でログインする。秘密の値は推測できないので、回数は数えない。
+ * サーバーを扱える人ならだれのリンクでも作れるので、使ったことを監査ログに残し、残せなければログインさせない。
  * 使えないリンクか、発行したあとに無効になった人・管理者でなくなった人なら null
  */
 export async function loginWithLink(
-  deps: StartSessionDeps & { loginCodes: LoginCodeRepository },
+  deps: StartSessionDeps & {
+    loginCodes: LoginCodeRepository;
+    auditLogs: Pick<AuditLogRepository, 'add'>;
+  },
   token: string,
   locale?: Locale,
 ): Promise<{ secret: string; expiresAt: Date; user: User } | null> {
@@ -237,7 +271,15 @@ export async function loginWithLink(
     confirmedAt: now,
     ...(locale && { locale }),
   });
-  return result.kind === 'ok' ? result : null;
+  if (result.kind !== 'ok') return null;
+  await deps.auditLogs.add({
+    actorId: result.user.id,
+    action: 'user.login_link_used',
+    targetId: result.user.id,
+    detail: null,
+    at: now,
+  });
+  return result;
 }
 
 /** ログインした人が決まったあとの処理に要るもの */

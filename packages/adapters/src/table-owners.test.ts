@@ -8,7 +8,7 @@ import { expect, it } from 'vitest';
  * 例外は、どのモジュールも自分の変更と同じトランザクションで書く記録。ほかのテーブルを一緒に変えるときは、持ち主の関数にトランザクションを渡す
  */
 const SHARED = new Map([
-  ['audit_logs', new Set(['notes', 'setting-groups', 'users', 'webhooks'])],
+  ['audit_logs', new Set(['notes', 'setting-groups', 'tokens', 'users', 'webhooks'])],
   ['outbox_events', new Set(['attachments', 'comments', 'likes', 'notes', 'outbox'])],
 ]);
 

@@ -137,6 +137,16 @@ export class MemoryUserRepository implements UserRepository {
         }),
       );
     if (row === undefined) throw new Error('作ったユーザーが見つからない');
+    if (options.sso && !row.identities.has(identity)) {
+      this.audits.push({
+        id: uuidV7Ids.newId(),
+        actorId: row.id,
+        action: 'user.sso_linked',
+        targetId: row.id,
+        detail: options.sso.issuer,
+        at,
+      });
+    }
     row.identities.add(identity);
     row.lastLoginAt = at;
     row.locale ??= options.locale ?? null;

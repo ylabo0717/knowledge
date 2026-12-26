@@ -88,8 +88,9 @@ import { alias, union } from 'drizzle-orm/pg-core';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { outboxRow } from '../outbox/postgres.js';
 import { containsTerm } from '../search/contains-term.js';
+import { auditRow } from '../users/audit-row.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
-import { auditRow, isActiveAdmin, nameContains } from '../users/postgres.js';
+import { isActiveAdmin, nameContains } from '../users/postgres.js';
 import { draftCursor } from './draft-cursor.js';
 
 const {

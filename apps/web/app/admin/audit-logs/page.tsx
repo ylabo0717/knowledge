@@ -23,7 +23,7 @@ const logsPath = (cursor?: string) =>
 
 export const generateMetadata = headingTitle('AuditLogs');
 
-/** 監査ログ。管理者の操作（役割の変更、ユーザーの無効化、ほかの人の非公開ノートの閲覧、Webhook の送り先の追加と削除など）を新しい順に出す。管理者だけが開ける */
+/** 監査ログ。管理者の操作と、アカウントの安全に関わる出来事（SSO との連携、ログインの一時停止、API トークンの発行など）を新しい順に出す。管理者だけが開ける */
 export default async function AuditLogsPage({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations('AuditLogs');
   return (
@@ -79,7 +79,7 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
                 </th>
                 <td className={dataCell}>
                   {log.actor === null ? (
-                    t('byConfig')
+                    t(BY_CONFIG.has(log.action) ? 'byConfig' : 'unknownActor')
                   ) : (
                     <Link href={userPath(log.actor.handle)}>{log.actor.displayName}</Link>
                   )}
@@ -102,9 +102,17 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
   );
 }
 
+/** 設定が人の代わりにすることのある操作。ほかで操作した人がいないのは、だれか分からないか、バックアップから戻していなくなった人 */
+const BY_CONFIG: ReadonlySet<AuditLog['action']> = new Set(['user.approved', 'user.role_changed']);
+
 /** 文面を変えたメールの種類。detail は種類と文面（JSON） */
 const changedMailKind = (log: AuditLog): MailTemplate['kind'] =>
   JSON.parse(log.detail ?? '{}').kind;
+
+/** URL や人の付けた名前の入る文。長くても、表を横に広げない */
+function Wrapped({ children }: { children: ReactNode }) {
+  return <div className="wrap-anywhere min-w-[12em] whitespace-normal">{children}</div>;
+}
 
 /** 操作の中身を 1 行の文にする */
 function Description({ log }: { log: AuditLog }) {
@@ -121,6 +129,15 @@ function Description({ log }: { log: AuditLog }) {
     return t('action.semanticSearchSettingsChanged');
   }
   if (log.action === 'settings.announcement_changed') return t('action.announcementChanged');
+  if (log.action === 'user.login_link_used') return t('action.loginLinkUsed');
+  if (log.action === 'user.sso_linked') {
+    return <Wrapped>{t('action.ssoLinked', { issuer: log.detail ?? '' })}</Wrapped>;
+  }
+  if (log.action === 'notes.exported') return t('action.notesExported');
+  if (log.action === 'token.issued' || log.action === 'token.revoked') {
+    const action = log.action === 'token.issued' ? 'tokenIssued' : 'tokenRevoked';
+    return <Wrapped>{t(`action.${action}`, { name: log.detail ?? '' })}</Wrapped>;
+  }
   if (log.action === 'note.read_by_admin') {
     return t.rich('action.noteRead', {
       targetId: log.targetId ?? '',
@@ -133,12 +150,7 @@ function Description({ log }: { log: AuditLog }) {
   }
   if (log.action === 'webhook.created' || log.action === 'webhook.deleted') {
     const action = log.action === 'webhook.created' ? 'webhookCreated' : 'webhookDeleted';
-    return (
-      // URL が長くても、表を横に広げない
-      <div className="wrap-anywhere min-w-[12em] whitespace-normal">
-        {t(`action.${action}`, { url: log.detail ?? '' })}
-      </div>
-    );
+    return <Wrapped>{t(`action.${action}`, { url: log.detail ?? '' })}</Wrapped>;
   }
   const { targetUser } = log;
   const target = {
@@ -152,6 +164,7 @@ function Description({ log }: { log: AuditLog }) {
         </Link>
       ),
   };
+  if (log.action === 'user.login_blocked') return t.rich('action.loginBlocked', target);
   if (log.action === 'user.approved') return t.rich('action.approved', target);
   if (log.action === 'user.disabled') return t.rich('action.disabled', target);
   if (log.action === 'user.enabled') return t.rich('action.enabled', target);

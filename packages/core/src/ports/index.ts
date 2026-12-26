@@ -105,7 +105,8 @@ export interface ApiTokenRepository {
   /**
    * トークンを保存し、ID と秘密の値（持ち主に一度だけ見せる）を返す。保存するのは秘密の値のハッシュだけ。
    * session（発行を頼んだ画面のセッションの秘密の値）が userId のものとして残っていなければ、保存せずに null。
-   * 一括の失効（UserRepository の revokeAccess）と同時でも、失効したセッションで作ったトークンは残らない
+   * 一括の失効（UserRepository の revokeAccess）と同時でも、失効したセッションで作ったトークンは残らない。
+   * 保存したら、同じトランザクションで監査ログに token.issued を書く
    */
   create(
     token: {
@@ -125,7 +126,8 @@ export interface ApiTokenRepository {
   findName(userId: string, tokenId: string): Promise<string | null>;
   /**
    * userId の tokenId のトークンを at に失効させる。もう失効していれば、失効した日時を変えない。
-   * userId のトークンなら（もう失効していても）true。ないか、ほかの人のトークンか、ID の形が正しくなければ false
+   * userId のトークンなら（もう失効していても）true。ないか、ほかの人のトークンか、ID の形が正しくなければ false。
+   * 失効させたときだけ、同じトランザクションで監査ログに token.revoked を書く
    */
   revoke(userId: string, tokenId: string, at: Date): Promise<boolean>;
   /** tokenId のトークンの最終利用を at にする。なければ何もしない */
@@ -369,7 +371,7 @@ export interface UserRepository {
    * ユーザー名は作ったときのまま変えない。最終ログインを at にする。1 つのトランザクションで行う。
    * pending なら、作るユーザーを承認待ちにする（もういるユーザーの状態は変えない）。
    * sso は SSO でログインした人の ID。紐付いたユーザーがいれば、email によらずその人を返し、いなければ email の人に紐付ける。
-   * 省けばメールのコードでのログインとして記録する。
+   * 新しく紐付けたときは、同じトランザクションで監査ログに user.sso_linked を書く。省けばメールのコードでのログインとして記録する。
    * locale はログインの前に選んだ言語。本人がまだ選んでいなければ残す（承認待ちで作るユーザーにも）
    */
   signIn(

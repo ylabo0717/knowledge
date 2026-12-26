@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uuidV7Ids } from '../ids/uuidv7.js';
 import { deleteSessions, PostgresSessionRepository } from '../sessions/postgres.js';
+import { PostgresAuditLogRepository } from '../users/postgres.js';
 import { describeApiTokenRepository } from './contract.js';
 import { PostgresApiTokenRepository, revokeTokens } from './postgres.js';
 
@@ -56,6 +57,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
   describeApiTokenRepository('postgres', async () => ({
     repository: new PostgresApiTokenRepository(testDb.db),
     sessions: new PostgresSessionRepository(testDb.db),
+    auditLogs: new PostgresAuditLogRepository(testDb.db),
     insertUser,
     insert: (t) => insert(t),
   }));

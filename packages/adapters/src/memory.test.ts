@@ -96,6 +96,7 @@ describeApiTokenRepository('memory', async () => {
   return {
     repository,
     sessions: new MemorySessionRepository(users),
+    auditLogs: new MemoryAuditLogRepository(users),
     insertUser: async (user) => users.insert({ handle: handle(), ...user }),
     insert: async (token) => repository.insert({ ...token, expiresAt: null, revokedAt: null }),
   };

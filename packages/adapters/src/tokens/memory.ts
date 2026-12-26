@@ -3,6 +3,7 @@ import {
   type ApiToken,
   type ApiTokenRepository,
   type ApiTokenSummary,
+  type AuditEntry,
   isTokenScope,
   type RevokedToken,
   type TokenScope,
@@ -71,6 +72,13 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
       lastUsedAt: null,
       revokedAt: null,
     });
+    this.audit({
+      actorId: token.userId,
+      action: 'token.issued',
+      targetId: id,
+      detail: token.name,
+      at: token.createdAt,
+    });
     return { id, secret };
   }
 
@@ -122,8 +130,21 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
   async revoke(userId: string, tokenId: string, at: Date): Promise<boolean> {
     const row = this.byId(tokenId);
     if (row === undefined || row.userId !== userId) return false;
-    row.revokedAt ??= at;
+    if (row.revokedAt === null) {
+      row.revokedAt = at;
+      this.audit({
+        actorId: userId,
+        action: 'token.revoked',
+        targetId: row.id,
+        detail: row.name,
+        at,
+      });
+    }
     return true;
+  }
+
+  private audit(entry: AuditEntry) {
+    this.users.audits.push({ id: uuidV7Ids.newId(), ...entry });
   }
 
   async markUsed(tokenId: string, at: Date): Promise<void> {
