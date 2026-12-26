@@ -5,9 +5,9 @@ import { getTranslations } from 'next-intl/server';
 import { ClientMessages } from '../../../../../i18n/client-messages';
 import { findForPage, forPage, serverApi } from '../../../../../lib/api-server';
 import { getNoteWords } from '../../../../../lib/get-note-words';
-import { closedOf } from '../../../../../lib/note-display';
 import { sectionData } from '../../../../../lib/page-failure';
 import { dataTitle, notFoundTitle } from '../../../../../lib/page-title';
+import { publicationAudience } from '../../../../../lib/restricted-audience';
 import { addedLines } from '../../../../../lib/revision-diff';
 import {
   adjacentRevisions,
@@ -92,7 +92,7 @@ async function RevisionView({
     // 下書きを読めるのは持ち主と共同編集者だけ。その人にだけ「このバージョンに戻す」を出す。取れなければ出さない
     findForPage(path, sectionData(api.notes.getDraft({ id }))),
   ]);
-  const closed = closedOf(draft?.visibility);
+  const closed = draft ? publicationAudience(draft).closed : 'no';
   const { older, newer } = adjacentRevisions(revisions, number);
   // 差分は既定でこの人が読める 1 つ前の版と、選べばこの人がいま読める古い版と比べる。比べる版がない（最初の版）ときと全文では比べない
   const compare = compareBase(revisions, number, from);
@@ -120,11 +120,7 @@ async function RevisionView({
         {t('number', { number })}
         <span className="ml-3 font-normal wrap-anywhere">{displayTitle(revision.title)}</span>
       </h1>
-      <RevisionMeta
-        revision={revision}
-        published={number === publishedRevision}
-        visibility={draft?.visibility}
-      />
+      <RevisionMeta revision={revision} published={number === publishedRevision} closed={closed} />
       {draft && (
         <div className="my-3">
           <ClientMessages names={['RestoreRevision']}>
@@ -162,7 +158,7 @@ async function RevisionView({
           {/* 見出しからコピーした「この版の全文」のリンクでも来るので、当時の原文で、いまの版とは限らないことを書く */}
           <p className={hint}>
             {publishedRevision !== null && publishedRevision !== number
-              ? t('originalOutdated', { number, published: publishedRevision, ...closed })
+              ? t('originalOutdated', { number, published: publishedRevision, closed })
               : t('original', { number })}
           </p>
           {revision.markdown === '' ? (
@@ -187,7 +183,7 @@ async function RevisionView({
                 <>
                   {' '}
                   <Link href={`/notes/${encodeURIComponent(id)}`} className={textLink}>
-                    {t('readLatest', { publishedRevision, ...closed })}
+                    {t('readLatest', { publishedRevision, closed })}
                   </Link>
                 </>
               )}
@@ -203,7 +199,7 @@ async function RevisionView({
           ) : (
             <ComparedRevisions
               revisions={revisions}
-              visibility={draft?.visibility}
+              closed={closed}
               base={base}
               number={number}
               publishedRevision={publishedRevision}
@@ -232,13 +228,7 @@ async function RevisionView({
               ) : (
                 <p className={hint}>{lines.length === 0 ? t('empty') : t('bodySame')}</p>
               )}
-              <UnlinedNotice
-                id={id}
-                lines={lines}
-                base={base}
-                number={number}
-                visibility={draft?.visibility}
-              />
+              <UnlinedNotice id={id} lines={lines} base={base} number={number} closed={closed} />
             </>
           )}
           {lines.length > 0 && <LineDiff lines={lines} />}

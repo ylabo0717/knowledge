@@ -1076,7 +1076,7 @@
     "none": "No versions yet.",
     "number": "Version {number}",
     "charsHint": "Characters added and removed since the previous version (excluding spaces)",
-    "published": "{closed, select, yes {Saved as private} other {Published}}",
+    "published": "{closed, select, yes {Saved} other {Published}}",
     "compared": "Versions compared",
     "from": "From (−)",
     "to": "To (+)",

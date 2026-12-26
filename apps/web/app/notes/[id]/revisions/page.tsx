@@ -5,6 +5,7 @@ import { findForPage, forPage, serverApi } from '../../../../lib/api-server';
 import { getNoteWords } from '../../../../lib/get-note-words';
 import { sectionData } from '../../../../lib/page-failure';
 import { dataTitle, historyTitle } from '../../../../lib/page-title';
+import { publicationAudience } from '../../../../lib/restricted-audience';
 import { historyNoteTitle } from '../../../../lib/revision-display';
 import { EmptyState } from '../../../empty-state';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
@@ -42,6 +43,7 @@ async function RevisionList({ params }: { params: Params }) {
     // 下書きを読めるのは持ち主と共同編集者だけ。その人への説明と、まだ版のないノートの題に使う。取れなければ説明を出さない
     findForPage(path, sectionData(api.notes.getDraft({ id }))),
   ]);
+  const closed = draft ? publicationAudience(draft).closed : 'no';
   const title = historyNoteTitle(draft, revisions);
 
   return (
@@ -67,7 +69,7 @@ async function RevisionList({ params }: { params: Params }) {
               <RevisionMeta
                 revision={revision}
                 published={revision.number === publishedRevision}
-                visibility={draft?.visibility}
+                closed={closed}
               />
             </li>
           ))}

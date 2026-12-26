@@ -17,6 +17,7 @@ vi.mock('../new-note-link', () => ({
 }));
 
 import { WithMessages } from '../../i18n/testing';
+import type { NoteDraft } from '../../lib/api';
 import { settlePendingSaves } from '../../lib/pending-saves';
 import { parseView } from '../../lib/testing/parsed-state';
 import { NoteEditor } from './note-editor';
@@ -44,9 +45,9 @@ const ME = {
 };
 const asksWho = (input: Request) => new URL(input.url).pathname.endsWith('/me');
 
-const pageOf = (userId: string) => (
+const pageOf = (userId: string, note: NoteDraft | null = null) => (
   <WithMessages>
-    <NoteEditor note={null} title="" editorMode="live" fileMaxMib={100} userId={userId} />
+    <NoteEditor note={note} title="" editorMode="live" fileMaxMib={100} userId={userId} />
   </WithMessages>
 );
 const page = pageOf(ME.id);
@@ -86,6 +87,20 @@ const start = () =>
   act(async () => {
     root = hydrateRoot(container, page);
   });
+const saved = {
+  id: '0197f000-0000-7000-8000-000000000001',
+  visibility: 'public',
+  version: 2,
+  publishedRevision: null,
+  readers: [],
+  coEditors: [],
+  editing: null,
+  hasUnpublishedChanges: true,
+  lastEditedByType: 'human',
+  acceptsComments: true,
+  secrets: { findings: [], complete: true },
+  updatedAt: '2026-12-24T10:00:00+09:00',
+} satisfies Partial<NoteDraft>;
 /** 送ったノートを、そのまま保存したと応える API。別の人がログインしたあとのログアウトでは、いまの人を聞かれる */
 const acceptNote = async (input: Request) =>
   asksWho(input)
@@ -93,21 +108,29 @@ const acceptNote = async (input: Request) =>
     : Response.json(
         {
           ...(await input.json()),
-          id: '0197f000-0000-7000-8000-000000000001',
-          visibility: 'public',
-          version: 2,
-          publishedRevision: null,
-          readers: [],
-          coEditors: [],
-          editing: null,
-          hasUnpublishedChanges: true,
-          lastEditedByType: 'human',
-          acceptsComments: true,
-          secrets: { findings: [], complete: true },
-          updatedAt: '2026-12-24T10:00:00+09:00',
+          ...saved,
         },
         { status: input.method === 'POST' ? 201 : 200 },
       );
+
+it('指定読者も共同編集者もいないノートを確定すると、書く画面の印は「確定済み」になる', async () => {
+  const note: NoteDraft = {
+    ...saved,
+    title: '手順書',
+    tags: [],
+    emoji: null,
+    aiGenerated: false,
+    markdown: '本文',
+    visibility: 'restricted',
+    publishedRevision: 1,
+    hasUnpublishedChanges: false,
+  };
+  await start();
+  await act(async () => root.render(pageOf(ME.id, note)));
+  const labels = [...container.querySelectorAll('p')].map((p) => p.textContent);
+  expect(labels).toContain('確定済み');
+  expect(labels).not.toContain('公開済み');
+});
 
 describe('新しいノートの書く画面を PC で開いたとき', () => {
   it('どの欄も選んでいなければ、本文にカーソルを置く', async () => {
