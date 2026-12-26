@@ -13,7 +13,7 @@
 | `versitygw`      | 添付ファイルを置く S3 互換ストレージ                                                                                                                                       |
 | `gotenberg`      | 添付の Word と PowerPoint を、画面に表示する PDF に変換する（LibreOffice）。`worker` からだけつながり、外へは出られない                                                    |
 | `reader`         | 添付の PDF・Word・PowerPoint・HTML・テキストから、検索に使う文字と PDF の表紙を取り出す。`worker` からだけつながり、外へは出られない                                       |
-| `otel-collector` | 計測を集めて Prometheus に渡す（任意、下の「監視する」）                                                                                                                   |
+| `otel-collector` | 計測を集めて Prometheus に渡す（任意、下の「監視する」）。`api`・`worker`・`caddy` とだけつながり、外へは出られない                                                        |
 | `create-bucket`  | API とジョブ処理が使うストレージのアカウントとバケットを用意して終わる                                                                                                     |
 
 ログインは許可したドメインのメールアドレスに送るコードか、SSO（下の「SSO」）で行う。メールは SMTP サーバーに渡す。渡す先は管理画面で決める。

@@ -158,6 +158,7 @@ services:
         condition: service_completed_successfully
       create-bucket:
         condition: service_completed_successfully
+    networks: [default, metrics]
     # 社内の SMTP サーバーや ID プロバイダーの証明書を社内の CA が発行しているなら、deploy/ca/ca.pem を Node.js に足して信頼する（ないときは起動時に警告を 1 行出して続ける）
     volumes:
       - ./ca:/ca:ro
@@ -207,7 +208,7 @@ services:
         condition: service_completed_successfully
       create-bucket:
         condition: service_completed_successfully
-    networks: [default, converter, reader]
+    networks: [default, converter, reader, metrics]
     # 社内の SMTP サーバーや Webhook の送り先の証明書を社内の CA が発行しているなら、deploy/ca/ca.pem で信頼する（API と同じ）
     volumes:
       - ./ca:/ca:ro
@@ -265,6 +266,7 @@ services:
     depends_on:
       - web
       - api
+    networks: [default, metrics]
     ports:
       - "80:80"
       - "443:443"
@@ -276,11 +278,15 @@ services:
       - ./certs:/certs:ro
 
   # 計測を集めて前段の /metrics から渡す（deploy/README.md の「監視する」）。.env の COMPOSE_PROFILES=monitoring で動く
+  # サーバーのディスク全体を読めるので、DB にもストレージにも外にもつながらせず、計測を送る api・worker と読み出す caddy とだけつなぐ
   otel-collector:
     logging: *logging
     profiles: [monitoring]
     image: otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
     restart: unless-stopped
+    networks: [metrics]
+    read_only: true
+    cap_drop: [ALL]
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
       - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
@@ -291,6 +297,8 @@ networks:
   converter:
     internal: true
   reader:
+    internal: true
+  metrics:
     internal: true
 
 volumes:

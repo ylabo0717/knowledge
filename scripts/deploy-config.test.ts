@@ -90,6 +90,20 @@ describe('本番の compose.yaml', () => {
     },
   );
 
+  it('サーバーのディスク全体を読む計測の収集は、外へ出られず、計測を送る側と読み出す前段とだけつながる', () => {
+    const block = composeOf('otel-collector');
+    expect(block).toMatch(/^ {4}networks: \[metrics\]$/m);
+    expect(block).toMatch(/^ {4}read_only: true$/m);
+    expect(block).toMatch(/^ {4}cap_drop: \[ALL\]$/m);
+    expect(block).toMatch(/^ {6}- \/:\/hostfs:ro$/m);
+    expect(block).not.toMatch(/\$\{|^ {4}(ports|environment|env_file|secrets|user|privileged):/m);
+    expect(compose).toMatch(/^networks:\n(?: .*\n)*? {2}metrics:\n {4}internal: true$/m);
+    const joined = serviceNames.filter((name) =>
+      /^ +networks:.*\bmetrics\b/m.test(composeOf(name)),
+    );
+    expect(joined.toSorted()).toEqual(['api', 'caddy', 'otel-collector', 'worker']);
+  });
+
   it('変換のサーバーに、URL を渡して取りに行かせる機能を使わせない', () => {
     const gotenberg = composeOf('gotenberg');
     expect(gotenberg).toContain('API_DISABLE_DOWNLOAD_FROM: "true"');
