@@ -217,7 +217,8 @@ describe('検索の結果の見せ方', () => {
         }),
       },
       {
-        label: '言葉を「ＣＳＶ 先頭ゼロ」から「CSV 先頭ゼロ」に変更（全角の英数字を半角に）',
+        label:
+          '言葉を「ＣＳＶ 先頭ゼロ」から「CSV 先頭ゼロ」に変更（英数字は半角、カタカナは全角に統一）',
         path: url({ q: 'CSV 先頭ゼロ', author: 'alice', tag: '取込', ...kept }),
       },
       {
@@ -257,17 +258,42 @@ describe('検索の結果の見せ方', () => {
     ]);
   });
 
-  it('全角を半角にする提案は全角の英数字だけを変え、英字の大文字と小文字・記号・かなは変えない。全角の英数字がなければ出さない', () => {
-    // 探すところはいちばん広い（添付ファイルも含む）ので、広げる提案は出ない
-    const base = { match: 'all', sort: 'relevance', target: 'withAttachments' } as const;
-    expect(searchRetries({ ...base, q: 'Ｅｒｒ＿４２ ｶﾅ ＣＳＶ' }, t, false)).toEqual([
-      {
-        label:
-          '言葉を「Ｅｒｒ＿４２ ｶﾅ ＣＳＶ」から「Err＿42 ｶﾅ CSV」に変更（全角の英数字を半角に）',
-        path: `/search?${new URLSearchParams({ q: 'Err＿42 ｶﾅ CSV', match: 'all', target: 'withAttachments' })}`,
-      },
+  /** 言葉だけを変える提案の、変えたあとの言葉。検索範囲はいちばん広い（添付ファイルも含む）ので、広げる提案は出ない */
+  const changedWords = (q: string, match: SearchMatch = 'all') =>
+    searchRetries({ q, match, sort: 'relevance', target: 'withAttachments' }, t, false).map(
+      ({ label, path }) => [new URL(path, 'http://localhost').searchParams.get('q'), label],
+    );
+
+  it.each([
+    ['ＥＲＲ＿４２', 'ERR_42'],
+    ['ｖ１．２', 'v1.2'],
+    ['ｾﾝｻｰ', 'センサー'],
+    ['ﾊﾞｯｸｱｯﾌﾟ', 'バックアップ'],
+    // 英字の大文字と小文字と、英数字とつながらない記号は変えない
+    ['Ｅｒｒ＿４２ ｶﾅ （ＣＳＶ）！', 'Err_42 カナ （CSV）！'],
+  ])('文字の幅をそろえる提案は、「%s」を「%s」に変える', (q, width) => {
+    expect(changedWords(q)).toEqual([
+      [width, `言葉を「${q}」から「${width}」に変更（英数字は半角、カタカナは全角に統一）`],
     ]);
-    expect(searchRetries({ ...base, q: 'CSV 先頭ゼロ（＿）' }, t, false)).toEqual([]);
+  });
+
+  it('文字の幅がそろっていれば、幅の提案は出さない', () => {
+    expect(changedWords('CSV 先頭ゼロ（＿） センサー')).toEqual([]);
+  });
+
+  it('助詞で区切る提案は、漢字・カタカナ・英数字に挟まれた助詞を除いて、語に分ける', () => {
+    expect(changedWords('復旧の手順')).toEqual([
+      ['復旧 手順', '言葉を「復旧の手順」から「復旧 手順」に変更（助詞を除き、語ごとに検索）'],
+    ]);
+    const words = (q: string, match?: SearchMatch) => changedWords(q, match).map(([to]) => to);
+    expect(words('ERR_42の復旧', 'hybrid')).toEqual(['ERR_42 復旧']);
+    expect(words('サーバーの障害を連絡')).toEqual(['サーバー 障害 連絡']);
+    // ひらがなに接するものは、助詞とは限らない
+    expect(words('この手順')).toEqual([]);
+    expect(words('手順のとき')).toEqual([]);
+    // 連続一致では、区切っても続けて探す。語が多すぎれば API が断る
+    expect(words('復旧の手順', 'literal')).toEqual([]);
+    expect(words('a b c d e f g 復旧の手順')).toEqual([]);
   });
 
   it('番号の途中にも一致させる提案は、識別子の語があって、一致が広くなるときだけ出す。ほかの条件は変えない', () => {
