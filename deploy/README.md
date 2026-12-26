@@ -151,7 +151,12 @@ PostgreSQL は、メジャー版（17 から 18 など）が違うとデータ�
 cd /opt/knowledge
 docker compose stop caddy web api worker              # 書き込みを止める。ここから最後まで使えない
 backup="$(./backup.sh /backup/knowledge)"             # 前の版の PostgreSQL で書き出す
-ls -lh "$backup"                                      # db.dump と objects.tar があることを確かめる。なければ、ここでやめて docker compose up -d で戻す
+ls -lh "$backup"
+```
+
+`db.dump` と `objects.tar` があり、大きさが 0 でないことを確かめる。なければ先へ進まず、`docker compose up -d` で動かし直す。あれば、同じシェルで続ける。
+
+```bash
 docker compose rm -sf postgres
 docker volume rm knowledge_postgres-data              # 前の版のデータを消す
 tar -xzf knowledge-<新しい版>.tar.gz -C . --strip-components=1
@@ -200,7 +205,7 @@ DB のパスワードは、次のコマンドで新しい値を 2 回入力し�
 docker compose exec postgres psql -U knowledge -c '\password'
 ```
 
-利用者が発行した API トークンが漏れたときは、本人が「AI とつなぐ（MCP）」の画面で失効させる。本人ができなければ、管理画面でその人を無効にすると、その人のトークンはすべてすぐに使えなくなる。
+利用者が発行した API トークンが漏れたときは、本人が「AI とつなぐ（MCP）」の画面で失効させる。本人ができなければ、管理画面でその人を無効にすると、その人のトークンはすべてすぐに使えなくなる。有効に戻すと、失効させていないトークンはまた使えるので、戻したらすぐ、本人に失効させてもらう。
 
 ## 意味検索（任意）
 
