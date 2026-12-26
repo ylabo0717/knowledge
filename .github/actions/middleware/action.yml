@@ -4,7 +4,9 @@ description: テストで使う PostgreSQL・VersityGW・Mailpit を docker comp
 runs:
   using: composite
   steps:
-    # PostgreSQL のイメージは pg_bigm を毎回ビルドすると 40 秒以上かかるので、できたイメージをキャッシュに置く
+    # PostgreSQL のイメージは pg_bigm を毎回ビルドすると 40 秒以上かかるので、できたイメージをキャッシュに置く。
+    # knowledge-postgres は、docker compose が postgres サービスに付ける名前（ディレクトリの名前-サービス名）。
+    # 起動は --no-build なので、名前が食い違えば、ビルドし直さずに失敗する
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       id: image
       with:
