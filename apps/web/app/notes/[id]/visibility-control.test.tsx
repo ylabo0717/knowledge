@@ -576,10 +576,27 @@ it('コメントと下書きを確かめ終えるまでは反映できない。�
   await act(async () => fail(lost));
   expect(alertText()).toContain('コメントの件数と、下書きに変更があるかを確認できませんでした。');
   expect(button('変更を反映')?.getAttribute('aria-disabled')).not.toBe('true');
+  // 読み直している間も、また失敗しても、押したボタンは残り、フォーカスも動かない
+  comments.list.mockReturnValueOnce(
+    new Promise((_, reject) => {
+      fail = reject;
+    }),
+  );
+  const retry = button('再読み込み');
+  retry?.focus();
+  await click(retry);
+  expect(retry?.getAttribute('aria-disabled')).toBe('true');
+  await act(async () => fail(lost));
+  expect(retry?.getAttribute('aria-disabled')).not.toBe('true');
+  expect(document.activeElement).toBe(retry);
   comments.list.mockResolvedValue({ comments: threads });
-  await click(button('再読み込み'));
+  await click(retry);
   expect(alertText()).toBeUndefined();
   expect(document.body.textContent).toContain('コメント 4 件も見えるようになります。');
+  // 読めるとボタンは消えるので、確かめるもののすぐ前の文へ移す。ノートの題へは飛ばない
+  expect(document.activeElement?.textContent).toBe(
+    '反映すると、ログインした人は全員読めるようになります。',
+  );
 });
 
 it('読める人を足すと、新しく読めるようになる人の名前を出す。もう読める人と、狭める変更では出さない', async () => {

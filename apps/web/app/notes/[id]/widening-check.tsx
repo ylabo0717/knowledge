@@ -17,13 +17,14 @@ import { SectionRetry } from './section';
 
 /**
  * 新しく読める人に見えるもののうち、開いたページの内容では古いかもしれないもの。
- * refused は、反映を押したときの読み直しで、見せたものと違ったか読めなかったため、送らずに戻したか
+ * refused は、反映を押したときの読み直しで、見せたものと違ったか読めなかったため、送らずに戻したか。
+ * retrying は、「再読み込み」で読み直している間か。その間も failed のままにして、押したボタンとフォーカスを残す
  */
 type Found =
   | { kind: 'loading' }
   /** comments は、返信も入れたコメントの数。changed は、確定した版と違う下書きがあるか */
   | { kind: 'loaded'; comments: number; changed: boolean; refused?: boolean }
-  | { kind: 'failed'; refused?: boolean };
+  | { kind: 'failed'; refused?: boolean; retrying?: boolean };
 
 const countComments = (threads: readonly CommentThread[]): number =>
   threads.reduce((sum, { deleted, replies }) => sum + (deleted ? 0 : 1) + replies.length, 0);
@@ -49,9 +50,7 @@ async function read(id: string): Promise<Exclude<Found, { kind: 'loading' }>> {
  */
 export function useWideningCheck(id: string, active: boolean) {
   const [found, setFound] = useState<Found>({ kind: 'loading' });
-  const [attempt, setAttempt] = useState(0);
   const { refresh } = useRouter();
-  // biome-ignore lint/correctness/useExhaustiveDependencies(attempt): もう一度確かめるたびに読み直す
   useEffect(() => {
     if (!active) return;
     let current = true;
@@ -65,10 +64,18 @@ export function useWideningCheck(id: string, active: boolean) {
       // 次に広げる選択をしたとき、前に読んだものを一瞬でも見せない
       setFound({ kind: 'loading' });
     };
-  }, [id, active, attempt, refresh]);
+  }, [id, active, refresh]);
   return {
     found,
-    retry: () => setAttempt((n) => n + 1),
+    /** 確かめられなかったときの「再読み込み」 */
+    retry: async () => {
+      if (found.kind !== 'failed') return;
+      const retrying: Found = { ...found, retrying: true };
+      setFound(retrying);
+      const now = await read(id);
+      setFound((shown) => (shown === retrying ? now : shown));
+      if (now.kind === 'loaded' && now.comments > 0) refresh();
+    },
     /** 見せたものから変わっていなければ true。確かめられなかったことを見せていたなら、分かったうえで押しているので、読み直さない */
     recheck: async (): Promise<boolean> => {
       if (found.kind !== 'loaded') return true;
@@ -163,7 +170,7 @@ export function WideningCheck({
         )}
       </ul>
       {found.kind === 'failed' && (
-        <SectionRetry pending={false} onRetry={retry}>
+        <SectionRetry pending={found.retrying === true} onRetry={() => void retry()}>
           {t(found.refused ? 'failedToRecheck' : 'failed')}
         </SectionRetry>
       )}

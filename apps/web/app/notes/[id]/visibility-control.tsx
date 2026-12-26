@@ -79,6 +79,7 @@ export function VisibilityControl({
   const fieldset = useRef<HTMLFieldSetElement>(null);
   const legendId = useId();
   const pendingId = useId();
+  const applyId = useId();
   // まだ公開していなければ、変わるのは次に公開するときの公開先だけ。もう読める・読めるようになるとは書かない
   const unpublished = publishedRevision === null;
 
@@ -286,9 +287,10 @@ export function VisibilityControl({
               />
             )}
             {pending && (
-              <div className={`grid gap-2 ${noticeBox}`}>
+              // 確かめるものの「再読み込み」（SectionRetry）が消えるとき、フォーカスをこの欄の初めの文へ移せるよう、名前のある section にする
+              <section aria-labelledby={applyId} className={`grid gap-2 ${noticeBox}`}>
                 <div id={pendingId} className="grid gap-1">
-                  <p className="m-0">
+                  <p id={applyId} className="m-0">
                     {t(`${unpublished ? 'applyUnpublished' : 'apply'}.${next.visibility}`)}
                   </p>
                   <LostPeople {...lostPeople(applied, next)} />
@@ -327,7 +329,7 @@ export function VisibilityControl({
                     </Button>
                   )}
                 </div>
-              </div>
+              </section>
             )}
             {/* 選ぶことは少ないので、人数だけを出して畳んでおく。足し引きはその場で反映するので、反映済みの公開範囲が非公開の間は出さない */}
             {applied.visibility !== 'private' &&
