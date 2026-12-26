@@ -354,7 +354,10 @@ export class MemoryNoteRepository implements NoteRepository {
           inDraftState(draft, q.state ?? 'drafts') &&
           (q.tag === undefined || tagKeysOf(draft).includes(q.tag)) &&
           (q.title === undefined || draft.title === q.title) &&
-          matchesSearch({ ...draft, attachments: [] }, { terms: q.terms ?? [], target: 'any' }) &&
+          matchesSearch(
+            { ...draft, attachments: [] },
+            { terms: q.terms ?? [], target: 'any', wholeIdentifiers: q.wholeIdentifiers },
+          ) &&
           (after === undefined || order(after, draft) < 0),
       )
       .toSorted(order);
@@ -1016,6 +1019,13 @@ export class MemoryNoteRepository implements NoteRepository {
       .filter((change) => afterSeq === null || change.seq > afterSeq)
       .slice(0, limit)
       .map((change) => ({ ...change }));
+  }
+
+  async latestChangeSeqs(ids: string[]): Promise<Map<string, number>> {
+    // 書いた順に並ぶので、同じノートでは後ろの行の seq が残る
+    return new Map(
+      this.changes.filter((c) => ids.includes(c.noteId)).map((c) => [c.noteId, c.seq]),
+    );
   }
 
   async latestChangeSeq(): Promise<number> {

@@ -98,6 +98,7 @@ function setup(notes: Note[]) {
     purgeTrashedNote: unused,
     listChanges: unused,
     latestChangeSeq: unused,
+    latestChangeSeqs: unused,
   };
   const views: NoteViewRepository = {
     record: async (view) => {

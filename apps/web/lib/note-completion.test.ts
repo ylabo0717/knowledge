@@ -81,7 +81,7 @@ function fakeApi({
       nextCursor: null,
       paraphrases: [],
       highlights: [],
-      identifiersOnly: false,
+      hasIdentifierTerms: false,
     })),
     notes: {
       list: vi.fn<CompletionApi['notes']['list']>(async () => ({

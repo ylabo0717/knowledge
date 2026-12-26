@@ -1,11 +1,4 @@
-import {
-  dateTimeInput,
-  type draftItem,
-  type ownNote,
-  searchTerms,
-  TEMPLATE_TAG,
-  type TextMatch,
-} from '@knowledge/contract';
+import { dateTimeInput, type draftItem, type ownNote, TEMPLATE_TAG } from '@knowledge/contract';
 import {
   countNoteReaders,
   countOwnNotes,
@@ -15,6 +8,7 @@ import {
   listOpenTasks,
   listOwnNotes,
   type OwnNoteItem,
+  type TextSearch,
   termPattern,
 } from '@knowledge/core';
 import { z } from 'zod';
@@ -22,6 +16,7 @@ import { requireScope, signedIn } from './authenticate.js';
 import { type AppDeps, os } from './context.js';
 import { cursorCodec } from './cursor.js';
 import { decodeCursor, encodeCursor } from './notes.js';
+import { textSearchOf } from './search-terms.js';
 
 function toDraftItemOutput({
   draft,
@@ -40,11 +35,9 @@ function toDraftItemOutput({
   };
 }
 
-/** q と match で下書きを探す語と、抜粋の一致したところに印を付ける正規表現。q がなければ探さない */
-function draftSearchOf({ q, match }: { q?: string | undefined; match: TextMatch }) {
-  const terms = q === undefined ? undefined : searchTerms(q, match);
-  return { terms, highlights: (terms ?? []).map((term) => termPattern(term, false)) };
-}
+/** 下書きを探した語に一致したところに、題と抜粋で印を付ける正規表現。照合と同じ決まりで作る */
+const highlightsOf = ({ terms = [], wholeIdentifiers = false }: TextSearch): string[] =>
+  terms.map((term) => termPattern(term, wholeIdentifiers));
 
 /** 自分の下書きの一覧（GET /me/drafts） */
 export function draftsRouter(deps: AppDeps) {
@@ -52,9 +45,9 @@ export function draftsRouter(deps: AppDeps) {
     .use(signedIn(deps))
     .use(requireScope)
     .handler(async ({ context, input }) => {
-      const { terms, highlights } = draftSearchOf(input);
+      const search = textSearchOf(input);
       const page = await listDrafts(deps, context.viewer, {
-        terms,
+        ...search,
         state: input.state === 'unpublished' ? 'unpublished' : 'drafts',
         after: input.cursor === undefined ? undefined : decodeCursor(input.cursor),
         limit: input.limit,
@@ -62,7 +55,7 @@ export function draftsRouter(deps: AppDeps) {
       return {
         drafts: page.items.map(toDraftItemOutput),
         nextCursor: page.next && encodeCursor(page.next),
-        highlights,
+        highlights: highlightsOf(search),
       };
     });
 }
@@ -113,12 +106,12 @@ export function ownNotesRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireScope)
       .handler(async ({ context, input }) => {
-        const { terms, highlights } = draftSearchOf(input);
+        const search = textSearchOf(input);
         const page = await listOwnNotes(deps, context.viewer, {
           state: input.state,
           tag: input.tag,
           title: input.title,
-          terms,
+          ...search,
           after: input.cursor === undefined ? undefined : decodeOwnNotesCursor(input.cursor),
           limit: input.limit,
         });
@@ -132,7 +125,7 @@ export function ownNotesRouter(deps: AppDeps) {
             toOwnNoteOutput(item, item.owner === null ? (readers.get(item.draft.id) ?? 0) : null),
           ),
           nextCursor: page.next && encodeOwnNotesCursor(page.next),
-          highlights,
+          highlights: highlightsOf(search),
         };
       }),
 

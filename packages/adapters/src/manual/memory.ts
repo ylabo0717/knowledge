@@ -5,6 +5,7 @@ import {
   type ManualRepository,
   matchesSearch,
   type SearchableManualPage,
+  type TextSearch,
 } from '@knowledge/core';
 
 /** テスト用 */
@@ -15,9 +16,15 @@ export class MemoryManualRepository implements ManualRepository {
     this.pages = structuredClone(pages);
   }
 
-  async list(locale: Locale, terms: readonly string[] = []): Promise<ManualEntry[]> {
+  async list(
+    locale: Locale,
+    { terms = [], wholeIdentifiers }: TextSearch = {},
+  ): Promise<ManualEntry[]> {
     const matches = ({ title, searchText }: SearchableManualPage, target: 'any' | 'title') =>
-      matchesSearch({ title, body: searchText, tags: [], attachments: [] }, { terms, target });
+      matchesSearch(
+        { title, body: searchText, tags: [], attachments: [] },
+        { terms, target, wholeIdentifiers },
+      );
     return this.pages
       .filter((page) => page.locale === locale && matches(page, 'any'))
       .toSorted((a, b) => Number(matches(b, 'title')) - Number(matches(a, 'title')))

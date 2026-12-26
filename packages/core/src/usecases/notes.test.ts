@@ -454,6 +454,7 @@ function setup() {
       },
       listChanges: async () => [],
       latestChangeSeq: async () => 0,
+      latestChangeSeqs: async () => new Map(),
       latestPublicLink: async () => null,
     },
     // 有効な人は bob だけ

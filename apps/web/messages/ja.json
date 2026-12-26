@@ -696,7 +696,8 @@
     "match": {
       "all": "すべての語",
       "literal": "連続一致",
-      "hybrid": "おすすめ"
+      "hybrid": "おすすめ",
+      "partial": "番号の部分一致"
     },
     "sort": {
       "relevance": "一致順",
@@ -740,6 +741,7 @@
     "joinOptions": "{first}{second}",
     "retryScope": "検索対象を「{scope}」から「{defaultScope}」に変更",
     "retryHalfWidth": "言葉を「{q}」から「{halfWidth}」に変更（全角の英数字を半角に）",
+    "retryPartial": "検索方法を「{match}」から「{partial}」に変更（番号の一部だけが一致するノートも表示）",
     "retryMatch": "検索方法を「{literal}」から「{all}」に変更",
     "retryPeriod": "期間を「{period}」から「{anyTime}」に変更",
     "retryTarget": "検索範囲を「{target}」から「{wider}」に変更",
