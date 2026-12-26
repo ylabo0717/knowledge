@@ -666,6 +666,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           feedWorthy,
           share: { added: 4, removed: 0 },
           access: null,
+          clearOutdated: false,
           at: publishedAt,
           lastFeedAt: feedWorthy ? publishedAt : null,
           events: [
@@ -794,6 +795,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           feedWorthy: false,
           share: null,
           access: null,
+          clearOutdated: false,
           at,
           lastFeedAt: null,
           events: [],

@@ -1786,6 +1786,7 @@ describe('publishNote', () => {
       // 公開ノートなので、ほかの人に見せる。まだ見せた版がないので、空の本文と比べる
       share: { added: 10, removed: 0 },
       access: null,
+      clearOutdated: false,
       at,
       lastFeedAt: null,
       events: [
@@ -1949,6 +1950,23 @@ describe('publishNote', () => {
     });
     const allowed = shared();
     expect((await publishNote(allowed.deps, dave, 'n-1', 3, allowed.seen)).kind).toBe('published');
+  });
+
+  it('「この情報は古い」の印は、持ち主が clearOutdated を付けて公開したときだけ外す。共同編集者は外せない', async () => {
+    const shared = () => withLocked(locked({ coEditors: [person('dave')] }));
+    const dave: Viewer = { ...human, userId: 'u-dave' };
+    for (const viewer of [human, dave]) {
+      const kept = shared();
+      await publishNote(kept.deps, viewer, 'n-1', 3, kept.seen);
+      expect(published(kept.onlyPublication()).clearOutdated).toBe(false);
+    }
+    const cleared = shared();
+    await publishNote(cleared.deps, human, 'n-1', 3, { ...cleared.seen, clearOutdated: true });
+    expect(published(cleared.onlyPublication()).clearOutdated).toBe(true);
+    const refused = shared();
+    expect(
+      await publishNote(refused.deps, dave, 'n-1', 3, { ...refused.seen, clearOutdated: true }),
+    ).toEqual({ kind: 'forbidden' });
   });
 
   it('ほかの人にノートを見せたことのない人が、初めて公開してフィードに流すノートだけを、はじめての投稿にする', async () => {

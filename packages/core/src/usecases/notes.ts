@@ -919,7 +919,8 @@ export type PublishNoteResult =
  * options の visibility・publishedRevision・readers は、押した人が確かめた公開先で、バージョン番号と同じく行をロックして照合する
  * （targetChanged）。食い違えば何も書かずに target_changed を返す。
  * audience を渡せば、公開と同じトランザクションで見せる相手をこれに替える（変えられるのは持ち主だけで、共同編集者は forbidden）。
- * 公開範囲を先に変えてから公開すると、公開だけが止められたときに相手だけが変わって残るため。公開しなければ（unchanged も）相手も変えない
+ * 公開範囲を先に変えてから公開すると、公開だけが止められたときに相手だけが変わって残るため。公開しなければ（unchanged も）相手も変えない。
+ * clearOutdated も同じく、公開と一緒に「この情報は古い」の印を外す（持ち主だけ）。付けなければ印は残る。軽い直しで公開しただけで、古いという知らせが消えないように、勝手には外さない
  */
 export async function publishNote(
   deps: Pick<
@@ -929,7 +930,11 @@ export async function publishNote(
   viewer: Viewer,
   id: string,
   expectedVersion: number,
-  options: { confirmSecrets?: boolean; audience?: NextAudience } & PublishTarget,
+  options: {
+    confirmSecrets?: boolean;
+    audience?: NextAudience;
+    clearOutdated?: boolean;
+  } & PublishTarget,
 ): Promise<PublishNoteResult> {
   const at = deps.clock.now();
   // HTML を作る変換と秘密情報の検知は、行をロックする前に済ませる。変換できなければ、秘密情報は調べない。ロックした行のバージョン番号が同じなら、本文も同じ
@@ -963,7 +968,7 @@ export async function publishNote(
   const blockedBySecrets =
     (secrets.findings.length > 0 || !secrets.complete) &&
     (viewer.kind === 'token' || !options.confirmSecrets);
-  const { audience, publishedRevision: comparedRevision } = options;
+  const { audience, clearOutdated = false, publishedRevision: comparedRevision } = options;
   const [sharedBefore, found] = await Promise.all([
     // はじめての投稿になりうるのは、まだ公開していないノートだけ。公開し直すときは調べない
     draft === null || draft.publishedRevision !== null || deps.notes.hasSharedNotes(draft.ownerId),
@@ -972,7 +977,8 @@ export async function publishNote(
 
   const decided = await deps.notes.publish(id, (current): NotePublishDecision => {
     const refusal =
-      denyWrite(current, viewer) ?? (audience === undefined ? null : denyManage(current, viewer));
+      denyWrite(current, viewer) ??
+      (audience === undefined && !clearOutdated ? null : denyManage(current, viewer));
     if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
     if (current.version !== expectedVersion || seen?.version !== expectedVersion) {
       return { kind: 'conflict' };
@@ -1017,6 +1023,7 @@ export async function publishNote(
         feedWorthy: feed !== null,
         share,
         access,
+        clearOutdated,
         at,
         lastFeedAt: feed === null ? current.lastFeedAt : at,
         events: [

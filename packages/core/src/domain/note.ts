@@ -24,6 +24,9 @@ export interface OutdatedState {
   successorId: string | null;
 }
 
+/** 印のない状態 */
+export const NOT_OUTDATED: OutdatedState = { status: 'normal', successorId: null };
+
 /**
  * 「この情報は古い」の印の変更。省いたものは変えない。
  * 新しいノートだけを変えるときは status を省く。印を外したことを知らない画面から選んでも、印を付け直さないため
@@ -261,7 +264,7 @@ export interface NoteDraft {
   pinned: boolean;
   /** コメントを受け付けるか。Note の acceptsComments と同じ */
   acceptsComments: boolean;
-  /** outdated なら、持ち主がこのノートの情報は古いとしている。公開しても変わらない */
+  /** outdated なら、持ち主がこのノートの情報は古いとしている。clearOutdated を付けて公開したときだけ、公開で外れる */
   status: NoteStatus;
   /** 下書きを最後に書いた人の種類。食い違ったときに AI の書き込みかを見せる */
   lastEditedByType: AuthorType;
