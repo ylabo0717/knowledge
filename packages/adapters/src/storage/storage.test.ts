@@ -31,15 +31,13 @@ if (endpoint) {
   });
 
   // 上の共通テストと同じ鍵で確かめるので、許しすぎても、足りなくても落ちる
+  const client = new S3Client({ endpoint, region, credentials, forcePathStyle: true });
   it.each([
-    ['ファイルを一覧する', new ListObjectsV2Command({ Bucket })],
-    ['バケットを作る', new CreateBucketCommand({ Bucket: 'another' })],
-    ['バケットを消す', new DeleteBucketCommand({ Bucket })],
-  ])('API とジョブ処理の鍵では、%sことができない', async (_, command) => {
-    const client = new S3Client({ endpoint, region, credentials, forcePathStyle: true });
-    await expect(client.send(command as ListObjectsV2Command)).rejects.toMatchObject({
-      name: 'AccessDenied',
-    });
+    ['ファイルを一覧する', () => client.send(new ListObjectsV2Command({ Bucket }))],
+    ['バケットを作る', () => client.send(new CreateBucketCommand({ Bucket: 'another' }))],
+    ['バケットを消す', () => client.send(new DeleteBucketCommand({ Bucket }))],
+  ])('API とジョブ処理の鍵では、%sことができない', async (_, send) => {
+    await expect(send()).rejects.toMatchObject({ name: 'AccessDenied' });
   });
 } else {
   describe('ObjectStorage: s3', () => {

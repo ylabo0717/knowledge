@@ -3,11 +3,7 @@
 # AWS_ACCESS_KEY_ID と AWS_SECRET_ACCESS_KEY は、VersityGW の管理者の鍵
 set -eu
 
-# 別の名前でないと、アカウントを作れず、API とジョブ処理が管理者のまま動く
-[ "$S3_ACCESS_KEY_ID" != "$AWS_ACCESS_KEY_ID" ] || { echo "S3_ACCESS_KEY_ID を $AWS_ACCESS_KEY_ID 以外にしてください" >&2; exit 1; }
-
 quote() { printf %s "$1" | sed 's/[\\"]/\\&/g'; }
-xml() { printf %s "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
 
 # call <成功とみなす状態コード> <メソッド> <パス> [本文]。秘密の値がプロセスの一覧に出ないよう、curl には標準入力で渡す
 call() {
@@ -27,9 +23,10 @@ EOF
 # 起動を待つ。応答があればよいので、鍵なしで断られても成功とみなす
 curl --silent --show-error --output /dev/null --retry 30 --retry-all-errors --retry-delay 1 "$S3_ENDPOINT/"
 
-id="$(xml "$S3_ACCESS_KEY_ID")" secret="$(xml "$S3_SECRET_ACCESS_KEY")"
-call "201 409" PATCH create-user "<Account><Access>$id</Access><Secret>$secret</Secret><Role>user</Role></Account>"
-call 200 PATCH "update-user?access=$S3_ACCESS_KEY_ID" "<MutableProps><Secret>$secret</Secret><Role>user</Role></MutableProps>"
+# XML に入れる形
+secret="$(printf %s "$S3_SECRET_ACCESS_KEY" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')"
+call "201 409" PATCH create-user "<Account><Access>$S3_ACCESS_KEY_ID</Access><Secret>$secret</Secret><Role>user</Role></Account>"
+call 200 PATCH "update-user?access=$S3_ACCESS_KEY_ID" "<MutableProps><Secret>$secret</Secret></MutableProps>"
 call "200 409" PUT "$S3_BUCKET"
 # 管理者の鍵を分ける前に作ったバケットは、いまのアカウントが持ち主で、バケットごと消せるので、管理者に移す
 call 200 PATCH "change-bucket-owner?bucket=$S3_BUCKET&owner=$AWS_ACCESS_KEY_ID"

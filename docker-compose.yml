@@ -36,19 +36,10 @@ services:
   # S3 互換ストレージ。ファイルはボリューム上に普通のファイルとして保存される
   versitygw:
     image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
-    command:
-      [
-        "--access",
-        "storage-admin",
-        "--secret",
-        "storage-admin-secret",
-        "--iam-dir",
-        "/accounts",
-        "--port",
-        ":7070",
-        "posix",
-        "/data",
-      ]
+    command: ["--iam-dir", "/accounts", "--port", ":7070", "posix", "/data"]
+    environment:
+      ROOT_ACCESS_KEY_ID: storage-admin
+      ROOT_SECRET_ACCESS_KEY: storage-admin-secret
     ports:
       - "127.0.0.1:7070:7070"
     volumes:
@@ -64,6 +55,7 @@ services:
     environment:
       AWS_ACCESS_KEY_ID: storage-admin
       AWS_SECRET_ACCESS_KEY: storage-admin-secret
+      # このサービスで aws を使って中を見るとき（verify-knowledge スキルの attachments.md）のため
       AWS_DEFAULT_REGION: us-east-1
       S3_ENDPOINT: http://versitygw:7070
     volumes:
