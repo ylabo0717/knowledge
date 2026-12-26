@@ -1,0 +1,290 @@
+import { EditorState } from '@codemirror/state';
+import { IMAGE_MAX_BYTES } from '@knowledge/contract';
+import { describe, expect, it } from 'vitest';
+import { wordsIn } from '../i18n/testing';
+import {
+  attachmentFilename,
+  attachmentMarkdown,
+  carriesFiles,
+  carriesText,
+  filesTarget,
+  planFilePaste,
+} from './file-paste';
+import { stateOf, unreadStateOf } from './testing/marked-state';
+
+const file = (name: string, type: string, size = 8) =>
+  new File([new Uint8Array(size)], name, { type });
+
+/** 呼ぶたびに k1, k2, … を返す */
+const keys = () => {
+  let n = 0;
+  return () => `k${++n}`;
+};
+
+describe('planFilePaste', () => {
+  it('ファイルがなければ null（文字の貼り付けなど、エディターの既定の動きに任せる）', () => {
+    expect(planFilePaste([], keys(), 100, wordsIn('BodyEditor'))).toBeNull();
+  });
+
+  it('画像もそのほかのファイルも、ファイルごとに違う key を付けて送る', () => {
+    const a = file('a.png', 'image/png');
+    const memo = file('memo.txt', 'text/plain');
+    const b = file('b.pdf', 'application/pdf');
+    expect(planFilePaste([a, memo, b], keys(), 100, wordsIn('BodyEditor'))).toEqual({
+      uploads: [
+        { file: a, key: 'k1' },
+        { file: memo, key: 'k2' },
+        { file: b, key: 'k3' },
+      ],
+      rejected: [],
+    });
+  });
+
+  it(`画像は ${IMAGE_MAX_BYTES} バイト、そのほかは全体設定の上限を超えれば送らず、そのわけを返す`, () => {
+    const max = file('max.png', 'image/png', IMAGE_MAX_BYTES);
+    const pdf = file('資料.pdf', 'application/pdf', 21 * 1024 * 1024);
+    const plan = planFilePaste(
+      [
+        file('大きい.png', 'image/png', IMAGE_MAX_BYTES + 1),
+        max,
+        pdf,
+        file('大きい.zip', '', 21 * 1024 * 1024 + 1),
+      ],
+      keys(),
+      21,
+      wordsIn('BodyEditor'),
+    );
+    const why =
+      'はサイズが大きすぎます。アップロードできるのは、画像は 20 MB、そのほかのファイルは 21 MB までです。';
+    expect(plan).toEqual({
+      uploads: [
+        { file: max, key: 'k1' },
+        { file: pdf, key: 'k2' },
+      ],
+      rejected: [`「大きい.png」${why}`, `「大きい.zip」${why}`],
+    });
+  });
+
+  it('すべて大きすぎれば、わけだけを返す（既定の動きにはしない）', () => {
+    expect(
+      planFilePaste(
+        [file('a.png', 'image/png', IMAGE_MAX_BYTES + 1)],
+        keys(),
+        100,
+        wordsIn('BodyEditor'),
+      ),
+    ).toEqual({
+      uploads: [],
+      rejected: [
+        '「a.png」はサイズが大きすぎます。アップロードできるのは、画像は 20 MB、そのほかのファイルは 100 MB までです。',
+      ],
+    });
+  });
+});
+
+describe('carriesText', () => {
+  const png = file('セル.png', 'image/png');
+
+  it('文字がなければ偽（画像だけのスクリーンショットなど）', () => {
+    expect(carriesText('', [png])).toBe(false);
+    expect(carriesText(' \n', [png])).toBe(false);
+  });
+
+  it('文字がファイル名だけなら偽（Finder などでファイルをコピーしたとき）', () => {
+    const b = file('b.jpg', 'image/jpeg');
+    expect(carriesText('セル.png', [png])).toBe(false);
+    expect(carriesText('セル.png\r\nb.jpg\n', [png, b])).toBe(false);
+  });
+
+  it('ファイル名のほかの文字があれば真（Excel や Word が文字と一緒に絵を入れたとき）', () => {
+    expect(carriesText('売上\t120', [png])).toBe(true);
+    expect(carriesText('セル.png\n売上', [png])).toBe(true);
+  });
+});
+
+describe('attachmentMarkdown', () => {
+  it('拡張子を除いたファイル名を説明にした、画像の Markdown にする', () => {
+    expect(
+      attachmentMarkdown({
+        filename: 'スクリーンショット 1.png',
+        url: '/files/i/x.png',
+        contentType: 'image/png',
+      }),
+    ).toBe('![スクリーンショット 1](/files/i/x.png)');
+    expect(
+      attachmentMarkdown({ filename: 'v1.2.webp', url: '/files/i/x', contentType: 'image/png' }),
+    ).toBe('![v1.2](/files/i/x)');
+    expect(
+      attachmentMarkdown({ filename: 'README', url: '/files/i/x', contentType: 'image/png' }),
+    ).toBe('![README](/files/i/x)');
+  });
+
+  it('説明を閉じてしまう [ ] \\ と、表のセルを閉じてしまう | は逃がし、改行は空白にする', () => {
+    expect(
+      attachmentMarkdown({
+        filename: 'a]b[c\\d|\ne.png',
+        url: '/files/i/x',
+        contentType: 'image/png',
+      }),
+    ).toBe('![a\\]b\\[c\\\\d\\| e](/files/i/x)');
+  });
+
+  it('動画は、ファイル名（拡張子つき）を説明にした、本文の中で再生する書き方にする', () => {
+    expect(
+      attachmentMarkdown({ filename: '操作.mp4', url: '/files/i/x', contentType: 'video/mp4' }),
+    ).toBe('![操作.mp4](/files/i/x)');
+  });
+
+  it('画像でなければ、ファイル名（拡張子つき）のリンクにする', () => {
+    expect(
+      attachmentMarkdown({
+        filename: '設計 [案].pdf',
+        url: '/files/i/x',
+        contentType: 'application/pdf',
+      }),
+    ).toBe('[設計 \\[案\\].pdf](/files/i/x)');
+    expect(
+      attachmentMarkdown({ filename: 'a.svg', url: '/files/i/x', contentType: 'text/plain' }),
+    ).toBe('[a.svg](/files/i/x)');
+  });
+});
+
+describe('carriesFiles', () => {
+  it('ファイルを運ぶドラッグだけを受ける（文字や本文の中の選択を動かすドラッグは受けない）', () => {
+    expect(carriesFiles(['Files'])).toBe(true);
+    expect(carriesFiles(['text/plain', 'Files'])).toBe(true);
+    expect(carriesFiles(['text/plain', 'text/html'])).toBe(false);
+    expect(carriesFiles([])).toBe(false);
+  });
+});
+
+describe('filesTarget', () => {
+  /** «» の選択に入れたあとの、[ファイル] を 2 つ置いた本文 */
+  const placed = (input: string) => {
+    const state = stateOf(input);
+    const { at, to, prefix, separator } = filesTarget(state, state.selection.main);
+    return `${state.sliceDoc(0, at)}${prefix}[1]${separator}[2]${state.sliceDoc(to)}`;
+  };
+  const FILES = '[1]\n[2]';
+  const TABLE = '| a | b |\n| --- | --- |\n| 1 | 2 |';
+  const BARE = 'a | b\n--- | ---\n1 | 2';
+  const QUOTED = '> | a | b |\n> | --- | --- |\n> | 1 | 2 |';
+  const LISTED = '- | a | b |\n  | --- | --- |\n  | 1 | 2 |';
+
+  it.each([
+    ['最後の行の終わり', `${TABLE}«»`, `${TABLE}\n\n${FILES}`],
+    ['最後の行の先頭', TABLE.replace('| 1', '«»| 1'), `${TABLE}\n\n${FILES}`],
+    ['見出しの行の終わり', TABLE.replace('b |', 'b |«»'), `${TABLE}\n\n${FILES}`],
+    ['区切りの行', TABLE.replace('---', '-«»--'), `${TABLE}\n\n${FILES}`],
+    ['行の終わり（空行のあとに文）', `${TABLE}«»\n\n後`, `${TABLE}\n\n${FILES}\n\n後`],
+    ['行の終わり（すぐ下も表の行になる文）', `${TABLE}«»\n後`, `${TABLE}\n後\n\n${FILES}`],
+    [
+      '行の終わり（すぐ下がコード）',
+      `${TABLE}«»\n~~~\nx\n~~~`,
+      `${TABLE}\n\n${FILES}\n~~~\nx\n~~~`,
+    ],
+    ['すぐ次の空の行', `${TABLE}\n«»`, `${TABLE}\n\n${FILES}`],
+    ['すぐ次の空の行（両端に | のない表）', `${BARE}\n«»`, `${BARE}\n\n${FILES}`],
+    ['行の終わり（引用の中）', `${QUOTED}«»`, `${QUOTED}\n>\n> [1]\n> [2]`],
+    ['すぐ次の空の行（引用の中）', `${QUOTED}\n> «»`, `${QUOTED}\n> \n> [1]\n> [2]`],
+    [
+      '見出しの行の終わり（リストの中）',
+      LISTED.replace('b |', 'b |«»'),
+      `${LISTED}\n\n  [1]\n  [2]`,
+    ],
+  ])('表の%sでは、表の行にならないよう、表の後ろに空行を挟んで入れる', (_, input, expected) => {
+    expect(placed(input)).toBe(expected);
+  });
+
+  it.each([
+    ['空行を挟んだ行', `${TABLE}\n\n«»`],
+    ['段落の終わり', '前\n文«»\n後'],
+    ['| を使った、表でない段落', '| ただの文 |«»\n後'],
+    ['コードの中の表', `~~~\n${TABLE}«»\n~~~`],
+    ['選んでいた文字', '前«文»後'],
+    ['行の端だけを含む選択', `${TABLE.replace('| 1', '«| 1»')}`],
+  ])('%sでは、その場所に 1 行ずつ入れる', (_, input) => {
+    expect(placed(input)).toBe(input.replace(/«.*»/, FILES));
+  });
+
+  it('引用の中では、引用が割れないよう > を付けて並べる', () => {
+    expect(placed('> 前«»\n> 後')).toBe('> 前[1]\n> [2]\n> 後');
+  });
+
+  it('表の途中の行を丸ごと選んでいれば、下の行が表から外れないよう、その行に並べて入れる', () => {
+    expect(placed('| a |\n| - |\n«| 0 |»\n| 1 |')).toBe('| a |\n| - |\n[1] [2]\n| 1 |');
+    expect(placed('> | a |\n> | - |\n> «| 0 |»\n> | 1 |')).toBe(
+      '> | a |\n> | - |\n> [1] [2]\n> | 1 |',
+    );
+  });
+
+  it('行の終わりの改行まで選んでいても（3 回クリック）、次の行につなげない', () => {
+    expect(placed('前\n«文\n»## 後')).toBe(`前\n${FILES}\n## 後`);
+    expect(placed('| a |\n| - |\n«| 0 |\n»| 1 |')).toBe('| a |\n| - |\n[1] [2]\n| 1 |');
+  });
+
+  it.each([
+    ['引用の文', '«> 前\n»> 後', '> [1]\n> [2]\n> 後'],
+    [
+      '引用の中の表の途中の行',
+      '> | a |\n> | - |\n«> | 0 |\n»> | 1 |',
+      '> | a |\n> | - |\n> [1] [2]\n> | 1 |',
+    ],
+    [
+      'リストの中の表の途中の行',
+      '- | a |\n  | - |\n«  | 0 |\n»  | 1 |',
+      '- | a |\n  | - |\n  [1] [2]\n  | 1 |',
+    ],
+    ['引用の中の表の最後の行', '> | a |\n> | - |\n«> | 0 |»', '> | a |\n> | - |\n> \n> [1]\n> [2]'],
+  ])('%sを行頭から選んでいても、> や字下げを残して入れる', (_, input, expected) => {
+    expect(placed(input)).toBe(expected);
+  });
+
+  it('表の最後の行を丸ごと選んでいれば、その行の代わりに、表の後ろに空行を挟んで入れる', () => {
+    expect(placed('| a |\n| - |\n| 0 |\n«| 1 |»')).toBe(`| a |\n| - |\n| 0 |\n\n${FILES}`);
+  });
+
+  it('長い本文で構文をまだ途中までしか読んでいなくても、末尾の表を見落とさない', () => {
+    const state = unreadStateOf(`${TABLE}«»`);
+    const end = state.doc.length;
+    expect(filesTarget(state, { from: end, to: end })).toMatchObject({ at: end, prefix: '\n\n' });
+    const inCell = unreadStateOf('| a |\n| - |\n| 1«» |');
+    expect(filesTarget(inCell, inCell.selection.main)).toMatchObject({ separator: ' ' });
+    const row = unreadStateOf('| a |\n| - |\n«| 0 |»\n| 1 |');
+    expect(filesTarget(row, row.selection.main)).toMatchObject({
+      at: row.selection.main.from,
+      separator: ' ',
+    });
+  });
+
+  it('表のセルの中では、行が割れないよう空白で並べて入れる', () => {
+    expect(placed('| a |\n| --- |\n| 1«» |')).toBe('| a |\n| --- |\n| 1[1] [2] |');
+    expect(placed('a | b\n--- | ---\n1 | «2»')).toBe('a | b\n--- | ---\n1 | [1] [2]');
+  });
+
+  it.each([
+    ['abc', '\n\n'],
+    ['abc\n', '\n'],
+    ['abc\n\n', ''],
+    ['', ''],
+  ])(
+    '本文 %j をまだ触っていなければ、末尾に、前の行（表なども）と空行を挟んで入れる',
+    (doc, prefix) => {
+      const end = doc.length;
+      expect(filesTarget(EditorState.create({ doc }), null)).toEqual({
+        at: end,
+        to: end,
+        prefix,
+        separator: '\n',
+      });
+    },
+  );
+});
+
+it('編集した画像のファイル名は、もとの画像のものを引き継ぐ', () => {
+  expect(attachmentFilename(null, '図.drawio.svg')).toBe('図.drawio.svg');
+  expect(
+    attachmentFilename('/files/01a/%E6%A7%8B%E6%88%90%20(1).drawio.svg', '図.drawio.svg'),
+  ).toBe('構成 (1).drawio.svg');
+  expect(attachmentFilename('/files/01a/100%.svg', '図.drawio.svg')).toBe('図.drawio.svg');
+});

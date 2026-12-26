@@ -1,0 +1,31 @@
+{
+  "name": "knowledge",
+  "private": true,
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test && vitest run --testTimeout=30000 scripts/review-gate.test.ts scripts/sbom.test.ts scripts/release-bundle.test.ts scripts/third-party-notices.test.ts scripts/deploy-config.test.ts scripts/plugin.test.ts turbo-cache.test.ts",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "depcheck": "depcruise apps packages --config .dependency-cruiser.cjs && vitest run --testTimeout=30000 dependency-rules.test.ts",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm depcheck",
+    "sbom": "node scripts/sbom.mjs",
+    "prepare": "lefthook install"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "^26.6.12",
+    "dependency-cruiser": "^18.9.1",
+    "lefthook": "^2.3.3",
+    "spdx-satisfies": "^6.0.1",
+    "turbo": "^2.11.17",
+    "typescript": "~7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

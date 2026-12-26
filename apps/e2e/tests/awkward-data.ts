@@ -1,0 +1,284 @@
+import type { Page } from '@playwright/test';
+import { PgBoss } from 'pg-boss';
+import { expect, unique } from './people.ts';
+
+/** 切れ目のない長い語。折り返しを忘れた欄が、画面の幅を超える */
+const UNBROKEN = 'supercalifragilisticexpialidocious_identifier_that_never_ends_404';
+const LONG_TITLE = `とても長いタイトルが一覧や表の中でどう折り返すかを確かめるノート ${UNBROKEN}`;
+const LONG_URL = `https://example.com/${'OutputABC/'.repeat(28)}`;
+/** 製品の名前のような空白と大文字、URL の区切りやエンコードと紛れる記号も含める */
+const LONG_TAG = 'GitHub Copilot と C++/C# の長い名前のタグ 100%?&';
+
+/** 1 つの一覧に収まらず、続きのページができる件数 */
+const MANY = 21;
+
+/** 「# Comments」は、画面の欄の id と見出しのアンカーが重なると見つかる */
+const BODY = `${LONG_URL}
+
+## ${UNBROKEN} の使い方
+
+| 項目 | ${UNBROKEN} | 説明 |
+| --- | --- | --- |
+| 値 | \`${UNBROKEN}\` | ${'長い説明。'.repeat(20)} |
+
+\`\`\`ts
+const value = '${UNBROKEN}${UNBROKEN}';
+\`\`\`
+
+- [ ] ${UNBROKEN} のタスク
+- [ ] 2 つめのタスク
+
+## まとめ
+
+### Comments
+
+### Backlinks
+
+### Draft links
+
+> 引用した ${LONG_URL}
+`;
+
+/** 2 ページの PDF。文字も絵もなく、場所の表（xref）を省いた小さいもの（読む側が組み立て直す） */
+const PDF = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2/MediaBox[0 0 480 270]>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R>>endobj
+4 0 obj<</Type/Page/Parent 2 0 R>>endobj
+trailer<</Root 1 0 R>>
+%%EOF`;
+
+type Sent = Pick<Parameters<Page['request']['fetch']>[1] & {}, 'data' | 'multipart' | 'headers'>;
+
+/** 画面の API を、その人のセッションで呼ぶ */
+export async function call<T>(page: Page, method: string, path: string, sent: Sent = {}) {
+  const response = await page.request.fetch(`/api/v1${path}`, { method, ...sent });
+  if (!response.ok())
+    throw new Error(`${method} ${path} ${response.status()}: ${await response.text()}`);
+  return (response.status() === 204 ? undefined : await response.json()) as T;
+}
+
+const upload = (page: Page, name: string, mimeType: string, content: string) =>
+  call<{ id: string; url: string }>(page, 'POST', '/attachments', {
+    // ブラウザーが、同じサイトの画面からの送信に付けるもの
+    headers: { 'Sec-Fetch-Site': 'same-origin' },
+    multipart: { file: { name, mimeType, buffer: Buffer.from(content) } },
+  });
+
+/** HTML のファイルを添付する */
+export const attachHtml = (page: Page, name: string) =>
+  upload(page, name, 'text/html', '<!doctype html><p>報告</p>');
+
+interface Draft {
+  id: string;
+  version: number;
+  visibility: 'public' | 'restricted' | 'private';
+  publishedRevision: number | null;
+}
+
+export const draft = (page: Page, note: { title: string; markdown: string; tags?: string[] }) =>
+  call<Draft>(page, 'POST', '/notes', { data: note });
+
+async function published(page: Page, note: Parameters<typeof draft>[1]): Promise<string> {
+  const { id, version, visibility, publishedRevision } = await draft(page, note);
+  await call(page, 'POST', `/notes/${id}/publish`, {
+    data: { visibility, publishedRevision },
+    headers: { 'If-Match': String(version) },
+  });
+  return id;
+}
+
+/** 崩れやすい題と本文の下書きを作る */
+export const awkwardDraft = async (page: Page): Promise<string> =>
+  (await draft(page, { title: UNBROKEN, markdown: BODY })).id;
+
+/** 下書きの題と本文の先頭を、ほかの画面で書き換えたことにする */
+export async function editElsewhere(page: Page, id: string): Promise<void> {
+  const current = await call<Draft & { title: string; markdown: string }>(
+    page,
+    'GET',
+    `/notes/${id}/draft`,
+  );
+  await call(page, 'PATCH', `/notes/${id}`, {
+    data: {
+      title: `${UNBROKEN}${current.version}`,
+      markdown: `${LONG_URL}${current.version} ${'改行しない長い段落。'.repeat(20)}\n\n${current.markdown}`,
+    },
+    headers: { 'If-Match': String(current.version) },
+  });
+}
+
+/** ジョブ処理にいま頼む。定期実行に任せると、データがそろうかが走らせた時刻で変わる */
+async function runJob(queue: string) {
+  const boss = new PgBoss({
+    connectionString: process.env.DATABASE_URL ?? '',
+    supervise: false,
+    schedule: false,
+  });
+  await boss.start();
+  await boss.send(queue);
+  await boss.stop();
+}
+
+/** 利用状況のグラフのもとになる集計を頼む。集計が済むまで利用状況のページは空 */
+async function rollUpUsage(admin: Page) {
+  await runJob('usage.rollup');
+  await expect(async () => {
+    const usage = await call<{ recordedSince: string | null }>(admin, 'GET', '/usage/metrics');
+    expect(usage.recordedSince).not.toBeNull();
+  }).toPass();
+}
+
+/** 本文の中でめくれる PDF を送り、読み終えるまで待つ。読み終えるまで、画面はめくる枠を出さない。本文に書く URL を返す */
+async function readableSlides(page: Page): Promise<string> {
+  const { id, url } = await upload(page, `${UNBROKEN}.pdf`, 'application/pdf', PDF);
+  await runJob('attachments.read-contents');
+  await expect(async () => {
+    const { content } = await call<{ content: { status: string } }>(
+      page,
+      'GET',
+      `/attachments/${id}`,
+    );
+    expect(content.status).toBe('read');
+  }).toPass();
+  return url;
+}
+
+/** ページを開くのに要る ID など */
+export interface Places {
+  book: string;
+  note: string;
+  draft: string;
+  attachment: string;
+  token: string;
+  tag: string;
+  handle: string;
+  /** note を作った年（日本時間） */
+  year: string;
+}
+
+/**
+ * どのページにも、表示の崩れやすいデータ（長い題・切れ目のない語・題のない下書き・続きのある一覧・グラフ）が出るようにする。
+ * 管理者の owner のノートと一覧を作り、other がコメントなどで反応する
+ */
+export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Places> {
+  const tag = unique(LONG_TAG);
+  const note = await published(owner, {
+    title: LONG_TITLE,
+    markdown: `${BODY}\n![${UNBROKEN}](${await readableSlides(owner)})\n`,
+    tags: [tag, UNBROKEN.slice(0, 50)],
+  });
+  const numbers = Array.from({ length: MANY }, (_, i) => i);
+  const others = await Promise.all(
+    numbers.map((i) =>
+      published(owner, { title: `${i} ${LONG_TITLE}`, markdown: BODY, tags: [tag] }),
+    ),
+  );
+  const untitled = await Promise.all(
+    numbers.map((i) =>
+      draft(owner, { title: '', markdown: `${UNBROKEN} ${i}\n\n[[${LONG_TITLE}]]` }),
+    ),
+  );
+
+  const trashed = await published(owner, { title: LONG_TITLE, markdown: BODY });
+  await call(owner, 'DELETE', `/notes/${trashed}`);
+
+  const theirs = await published(other, { title: LONG_TITLE, markdown: `[[${LONG_TITLE}]]` });
+  await call(owner, 'PUT', `/notes/${theirs}/bookmark`);
+  await call(owner, 'PUT', `/tags/${encodeURIComponent(tag)}/follow`);
+  await call(other, 'PUT', `/notes/${note}/like`);
+  // 年間のふりかえりは、読まれたノートがある年だけ、非公開の印と読んだ人の数を題の横に並べる
+  const hidden = await published(owner, { title: UNBROKEN, markdown: BODY });
+  await call(other, 'POST', `/notes/${hidden}/views`, { data: {} });
+  await call(owner, 'PUT', `/notes/${hidden}/visibility`, {
+    data: { visibility: 'private', publishedRevision: 1 },
+  });
+  // 指定した人だけのノートは、公開範囲の印と選んだ人の名前が、本人と選ばれた人のページに出る
+  const { handle: chosen } = await call<{ handle: string }>(other, 'GET', '/me');
+  const shared = await call<Draft>(owner, 'PUT', `/notes/${others[0]}/visibility`, {
+    data: { visibility: 'restricted', publishedRevision: 1 },
+  });
+  await call(owner, 'PUT', `/notes/${others[0]}/readers/${chosen}`, {
+    data: { publishedRevision: shared.publishedRevision },
+  });
+  // 本には、公開範囲の印の付くノートと、入れたあとに読めなくなったノート（編集画面にだけ出る）も入れる。note は前後にノートのある所に置く。
+  // 見出しは、長い題と切れ目のない語のほか、読む人に出ない続いた見出しと最後の空の見出し（編集画面にだけ出る）も入れる
+  const lost = await published(other, { title: LONG_TITLE, markdown: BODY });
+  const books = await Promise.all(
+    numbers.map(() =>
+      call<{ id: string }>(owner, 'POST', '/books', {
+        data: {
+          title: LONG_TITLE,
+          description: `${LONG_URL}\n${UNBROKEN}`,
+          outline: [
+            { kind: 'heading', title: LONG_TITLE },
+            { kind: 'note', id: theirs },
+            { kind: 'note', id: note },
+            { kind: 'heading', title: LONG_TITLE },
+            { kind: 'heading', title: UNBROKEN },
+            { kind: 'note', id: lost },
+            { kind: 'note', id: hidden },
+            { kind: 'heading', title: UNBROKEN },
+          ],
+        },
+      }),
+    ),
+  );
+  await call(other, 'PUT', `/notes/${lost}/visibility`, {
+    data: { visibility: 'private', publishedRevision: 1 },
+  });
+  // コメントの吹き出しは、ほかの人のものと自分のもの、返信で置き方が違う
+  const body = `${LONG_URL}\n\n${UNBROKEN}`;
+  const { id: parentId } = await call<{ id: string }>(other, 'POST', `/notes/${note}/comments`, {
+    data: { body },
+  });
+  const reply = await call<{ id: string }>(owner, 'POST', `/notes/${note}/comments`, {
+    data: { body, parentId },
+  });
+  await call(other, 'PUT', `/comments/${reply.id}/like`);
+
+  const token = await call<{ id: string }>(owner, 'POST', '/me/tokens', {
+    data: { name: UNBROKEN, scopes: ['notes:write'], expiresInDays: 1 },
+  });
+  const attachment = await attachHtml(owner, `${UNBROKEN}.html`);
+  // 検索・フィード・通知にはジョブ処理があとから入れるので、すべて出るまで待つ
+  await expect(async () => {
+    const [found, feed, news] = await Promise.all([
+      call<{ results: unknown[] }>(
+        owner,
+        'GET',
+        `/search?${new URLSearchParams({ q: UNBROKEN, tag, limit: '100' })}`,
+      ),
+      call<{ items: { note: { id: string } }[] }>(owner, 'GET', '/feed?limit=100'),
+      call<{ items: { kind: string; onComment?: boolean; note: { id: string } }[] }>(
+        owner,
+        'GET',
+        '/notifications',
+      ),
+    ]);
+    expect(found.results).toHaveLength(MANY + 1);
+    const fed = feed.items.map((item) => item.note.id);
+    expect(fed).toEqual(expect.arrayContaining([note, ...others]));
+    const kinds = news.items
+      .filter((item) => item.note.id === note)
+      .map(({ kind, onComment }) => (onComment ? `${kind} on comment` : kind));
+    expect(kinds).toEqual(expect.arrayContaining(['comment', 'like', 'like on comment']));
+  }).toPass();
+  await rollUpUsage(owner);
+
+  const { createdAt } = await call<{ createdAt: string }>(owner, 'GET', `/notes/${note}`);
+  const me = await call<{ handle: string }>(owner, 'GET', '/me');
+  return {
+    book: books[0]?.id ?? '',
+    note,
+    draft: untitled[0]?.id ?? '',
+    attachment: attachment.id,
+    token: token.id,
+    tag,
+    handle: me.handle,
+    year: new Date(createdAt).toLocaleDateString('en', {
+      year: 'numeric',
+      timeZone: 'Asia/Tokyo',
+    }),
+  };
+}

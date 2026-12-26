@@ -1,0 +1,569 @@
+// @vitest-environment jsdom
+
+import { EditorView } from '@codemirror/view';
+import { ORPCError } from '@orpc/client';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WithMessages } from '../../../i18n/testing';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
+const comments = vi.hoisted(() => ({
+  create: vi.fn(),
+  update: vi.fn(),
+  list: vi.fn(),
+  like: vi.fn(),
+  unlike: vi.fn(),
+}));
+const { create } = comments;
+vi.mock('../../../lib/api', () => ({ browserApi: { comments } }));
+
+import type { CommentThread, NoteComment } from '../../../lib/api';
+import { Comments } from './comments';
+
+const mine: CommentThread = {
+  id: 'c-1',
+  deleted: false,
+  parentId: null,
+  author: { id: 'u-1', handle: 'sato', displayName: '佐藤', disabled: false },
+  authorType: 'human',
+  body: '先に書いた',
+  html: '<p>先に書いた</p>',
+  quote: null,
+  createdAt: '2026-12-23T10:00:00+09:00',
+  editedAt: null,
+  likes: { count: 0, liked: false },
+  permissions: { edit: true },
+  replies: [],
+};
+const CLOSED = 'このノートではコメントを受け付けていません。';
+
+let root: Root;
+const text = () => document.body.textContent;
+const buttons = () => [...document.querySelectorAll('button')].map((b) => b.textContent);
+const press = (name: string) =>
+  act(async () =>
+    [...document.querySelectorAll('button')].find((b) => b.textContent === name)?.click(),
+  );
+const forms = () => document.querySelectorAll('.comment-form').length;
+/** 名前が label の書く欄。なければ null */
+const editor = (label: string) => {
+  const element = document.querySelector<HTMLElement>(`.cm-content[aria-label="${label}"]`);
+  return element && EditorView.findFromDOM(element);
+};
+const written = (label: string) => editor(label)?.state.doc.toString();
+const write = (label: string, body: string) =>
+  act(async () => {
+    const view = editor(label);
+    view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: body } });
+  });
+const alerts = () => [...document.querySelectorAll('[role=alert]')].map((e) => e.textContent);
+const show = (
+  threads: CommentThread[] | null,
+  acceptsComments: boolean,
+  userId: string | null = 'u-1',
+) =>
+  act(async () =>
+    root.render(
+      <WithMessages>
+        <Comments
+          noteId="n-1"
+          initial={threads}
+          acceptsComments={acceptsComments}
+          writer={userId === null ? null : { userId, editorMode: 'source', fileMaxMib: 100 }}
+          withoutWriter="コメントを読み込めませんでした"
+        />
+      </WithMessages>,
+    ),
+  );
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('matchMedia', () => ({
+    matches: true,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  for (const call of Object.values(comments)) call.mockReset();
+  // 書けたら、送った内容を返す
+  comments.update.mockImplementation(async ({ body }: { body: string }) => ({ ...mine, body }));
+  comments.list.mockResolvedValue({ comments: [mine] });
+  // jsdom は文字の位置を測れない
+  Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+  const container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+it('受け付けないノートでは、書く欄と「返信」の代わりにそのことを出し、すでにあるコメントは編集・削除できる', async () => {
+  await show([mine], false);
+  expect(text()).toContain(CLOSED);
+  expect(text()).toContain('先に書いた');
+  expect(forms()).toBe(0);
+  expect(buttons()).toEqual(['いいね 0', 'リンクをコピー', '編集', '削除']);
+  await press('編集');
+  expect(forms()).toBe(1);
+});
+
+it('受け付けないノートにコメントがなければ、受け付けていないことだけを出す', async () => {
+  await show([], false);
+  expect(text()).toBe(CLOSED);
+});
+
+it('受け付けるノートでは、書く欄と「返信」を出す', async () => {
+  await show([mine], true);
+  expect(text()).not.toContain(CLOSED);
+  expect(forms()).toBe(1);
+  expect(buttons()).toContain('返信');
+});
+
+it('書く欄は、空のとき「コメントを書く」と案内し、「見出し」のメニューを出さない', async () => {
+  await show([], true);
+  expect(document.querySelector('.cm-placeholder')?.textContent).toBe('コメントを書く');
+  expect(buttons()).toContain('プレビュー');
+  expect(buttons()).not.toContain('見出し');
+});
+
+it('開いている書く欄と返信の欄は、受け付けなくすると消える。また受け付けると書く欄だけが戻る', async () => {
+  await show([mine], true);
+  await press('返信');
+  expect(forms()).toBe(2);
+  await show([mine], false);
+  expect(forms()).toBe(0);
+  await show([mine], true);
+  expect(forms()).toBe(1);
+});
+
+it('開いたあとに受け付けなくなったノートに送ると、原稿を残して、受け付けていないことを知らせる', async () => {
+  create.mockRejectedValue(
+    new ORPCError('COMMENTS_CLOSED', { status: 403, defined: true, message: CLOSED }),
+  );
+  await show([], true);
+  await write('コメント', '書きかけ');
+  await press('コメントする');
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(alerts()).toEqual([CLOSED]);
+  expect(written('コメント')).toBe('書きかけ');
+});
+
+it('書きかけのある欄は、受け付けなくしても残す。何も書いていない欄だけを消す', async () => {
+  await show([mine], true);
+  await press('返信');
+  await write('返信', '書きかけの返信');
+  await show([mine], false);
+  expect(forms()).toBe(1);
+  expect(written('返信')).toBe('書きかけの返信');
+  await show([mine], true);
+  await write('コメント', '書きかけ');
+  await show([mine], false);
+  expect([written('コメント'), written('返信')]).toEqual(['書きかけ', '書きかけの返信']);
+  expect(text()).toContain(CLOSED);
+});
+
+describe('書いている間に、ほかの画面でコメントが変わる', () => {
+  const reply: NoteComment = { ...mine, id: 'c-2', parentId: mine.id, body: '前の返信' };
+  /** 下の欄からコメントを書き、一覧を latest に読み直させる */
+  const postAnother = async (latest: CommentThread[]) => {
+    create.mockImplementation(async ({ body }) => ({ ...mine, ...body, id: 'c-9' }));
+    comments.list.mockResolvedValue({ comments: latest });
+    await write('コメント', '別のコメント');
+    await press('コメントする');
+    expect(comments.list).toHaveBeenCalled();
+  };
+
+  it('返信を書いている間に返信先が削除されても、別のコメントを書いたあとに書きかけの返信が残り、送れないわけが分かる', async () => {
+    await show([mine], true);
+    await press('返信');
+    await write('返信', '書きかけの返信');
+    await postAnother([]);
+    expect(text()).toContain('このコメントは削除されました');
+    expect(text()).not.toContain('先に書いた');
+    expect(written('返信')).toBe('書きかけの返信');
+
+    create.mockRejectedValue(
+      new ORPCError('INVALID_PARENT', { status: 422, defined: true, message: '' }),
+    );
+    await press('返信する');
+    expect(alerts()[0]).toMatch(/^返信先のコメントが見つかりません。/);
+    expect(written('返信')).toBe('書きかけの返信');
+    // やめれば、削除した印も消える
+    await press('キャンセル');
+    expect(text()).not.toContain('このコメントは削除されました');
+  });
+
+  it.each([
+    ['コメント', { ...mine }],
+    ['返信', { ...mine, replies: [reply] }],
+  ])(
+    '編集している%sが削除されても、別のコメントを書いたあとに書きかけが残る',
+    async (_, thread) => {
+      await show([thread], true);
+      const edits = [...document.querySelectorAll('button')].filter(
+        (b) => b.textContent === '編集',
+      );
+      await act(async () => edits.at(-1)?.click());
+      await write('コメントを編集', '書きかけの編集');
+      await postAnother([]);
+      expect(written('コメントを編集')).toBe('書きかけの編集');
+      await press('キャンセル');
+      expect(forms()).toBe(1);
+      expect(document.querySelectorAll('article')).toHaveLength(0);
+    },
+  );
+
+  it('編集している間にほかの画面が書き直していれば、保存せずに最新の内容を見せ、もう一度押すと上書きする', async () => {
+    const other = {
+      ...mine,
+      body: 'ほかの画面の **編集**',
+      html: '<p>ほかの画面の編集</p>',
+      editedAt: '2026-12-23T11:00:00.000Z',
+    };
+    await show([mine], true);
+    await press('編集');
+    await write('コメントを編集', 'この画面の編集');
+    comments.update.mockRejectedValueOnce(
+      new ORPCError('CONFLICT', { status: 409, defined: true, data: { current: other } }),
+    );
+    comments.list.mockResolvedValue({ comments: [other] });
+    await press('保存する');
+    expect(comments.update).toHaveBeenLastCalledWith({
+      id: mine.id,
+      body: 'この画面の編集',
+      baseEditedAt: null,
+    });
+    expect(written('コメントを編集')).toBe('この画面の編集');
+    expect(alerts()).toEqual([expect.stringContaining('ほかの画面で編集されていたため')]);
+    // 書き足せるよう、Markdown の原文を見せる
+    expect(text()).toContain('ほかの画面の **編集**');
+
+    const saved = { ...mine, body: 'この画面の編集', html: '<p>この画面の編集</p>' };
+    comments.update.mockResolvedValue(saved);
+    comments.list.mockResolvedValue({ comments: [saved] });
+    await press('保存する');
+    expect(comments.update).toHaveBeenLastCalledWith({
+      id: mine.id,
+      body: 'この画面の編集',
+      baseEditedAt: other.editedAt,
+    });
+    expect(forms()).toBe(1);
+    expect(document.querySelector('article')?.textContent).toContain('この画面の編集');
+  });
+
+  it('食い違ったあとに編集をやめると、最新の内容が出る', async () => {
+    const other = {
+      ...mine,
+      body: 'ほか',
+      html: '<p>ほかの画面の編集</p>',
+      editedAt: mine.createdAt,
+    };
+    await show([mine], true);
+    await press('編集');
+    await write('コメントを編集', 'この画面の編集');
+    comments.update.mockRejectedValue(
+      new ORPCError('CONFLICT', { status: 409, defined: true, data: { current: other } }),
+    );
+    comments.list.mockResolvedValue({ comments: [other] });
+    await press('保存する');
+    await press('キャンセル');
+    expect(document.querySelector('article')?.textContent).toContain('ほかの画面の編集');
+  });
+});
+
+it('Ctrl+Enter で送り、空のあいだは送らず空の行も入れない', async () => {
+  create.mockRejectedValue(new Error('offline'));
+  await show([], true);
+  const element = document.querySelector<HTMLElement>('.cm-editor');
+  const editor = element && EditorView.findFromDOM(element);
+  if (!editor) throw new Error('書く欄がない');
+  const ctrlEnter = () =>
+    act(async () => {
+      editor.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          keyCode: 13,
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  await ctrlEnter();
+  expect(create).not.toHaveBeenCalled();
+  expect(editor.state.doc.toString()).toBe('');
+  await act(async () => editor.dispatch({ changes: { from: 0, insert: 'わかりやすい' } }));
+  await ctrlEnter();
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(create.mock.calls[0]?.[0]).toMatchObject({ body: { body: 'わかりやすい' } });
+  expect(create.mock.calls[0]?.[1]).toEqual({ context: { writer: 'u-1' } });
+});
+
+it('別の人がログインして描き直したら、前の人の書きかけを残さず、いまの人として投稿する', async () => {
+  const editor = () => {
+    const view = EditorView.findFromDOM(
+      document.querySelector<HTMLElement>('.cm-editor') as HTMLElement,
+    );
+    if (!view) throw new Error('書く欄がない');
+    return view;
+  };
+  await show([], true);
+  await act(async () => editor().dispatch({ changes: { from: 0, insert: '前の人の書きかけ' } }));
+  await show([], true, 'u-2');
+  expect(editor().state.doc.toString()).toBe('');
+  await act(async () => editor().dispatch({ changes: { from: 0, insert: 'いまの人' } }));
+  await press('コメントする');
+  expect(create.mock.calls[0]?.[1]).toEqual({ context: { writer: 'u-2' } });
+});
+
+it('ページを読み直したときに一覧か読む人を取れなくても、書きかけのコメントを残す', async () => {
+  await show([mine], true);
+  await write('コメント', '書きかけ');
+  await show(null, true);
+  expect(written('コメント')).toBe('書きかけ');
+  expect(text()).toContain('先に書いた');
+  expect(alerts()).toHaveLength(1);
+  await show([mine], true, null);
+  expect(written('コメント')).toBe('書きかけ');
+  expect(alerts()).toEqual([]);
+});
+
+it('読む人を一度も取れていなければ、書く欄の代わりに読み込めなかったことを出す', async () => {
+  await show([mine], true, null);
+  expect(text()).toBe('コメントを読み込めませんでした');
+});
+
+it('書く欄では Ctrl+F を受けず、読んでいるページのブラウザーの検索に任せる', async () => {
+  await show([mine], true);
+  const key = new KeyboardEvent('keydown', {
+    key: 'f',
+    keyCode: 70,
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => {
+    document.querySelector('.comment-form .cm-content')?.dispatchEvent(key);
+  });
+  expect(document.querySelector('.comment-form .cm-content')).not.toBeNull();
+  expect(key.defaultPrevented).toBe(false);
+});
+
+const focused = () => document.activeElement?.textContent;
+const status = () => document.querySelector('[role=status]')?.textContent;
+/** index 番目の書く欄に打つ */
+const typeAt = (index: number, insert: string) => {
+  const element = document.querySelectorAll<HTMLElement>('.cm-editor')[index];
+  const editor = element && EditorView.findFromDOM(element);
+  if (!editor) throw new Error('書く欄がない');
+  return act(async () => {
+    editor.focus();
+    editor.dispatch({ changes: { from: 0, insert } });
+  });
+};
+/** 送った内容のまま書けたことにする */
+const accepted = () =>
+  create.mockImplementation(async ({ body }: { body: object }) => ({ ...mine, ...body }));
+
+it('編集と返信をやめたら、フォーカスを開いたボタンに戻す', async () => {
+  await show([mine], true);
+  for (const name of ['編集', '返信']) {
+    await press(name);
+    expect(document.activeElement?.closest('.cm-editor')).not.toBeNull();
+    await press('キャンセル');
+    expect(focused()).toBe(name);
+  }
+});
+
+it('編集を保存したら「編集」に、返信を送ったら「返信」にフォーカスを戻し、済んだことを読み上げる', async () => {
+  accepted();
+  await show([mine], true);
+  expect(status()).toBe('');
+  await press('編集');
+  await press('保存する');
+  expect(comments.update).toHaveBeenCalledTimes(1);
+  expect(focused()).toBe('編集');
+  expect(status()).toBe('コメントを保存しました');
+
+  await press('返信');
+  await typeAt(0, '返す');
+  await press('返信する');
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(focused()).toBe('返信');
+  expect(status()).toBe('コメントを投稿しました');
+});
+
+it('送っている間にほかの所へ移っていたら、送り終えてもフォーカスを奪わない', async () => {
+  let answer = () => {};
+  create.mockImplementation(
+    ({ body }: { body: object }) =>
+      new Promise((resolve) => {
+        answer = () => resolve({ ...mine, ...body });
+      }),
+  );
+  await show([mine], true);
+  await press('返信');
+  await typeAt(0, '返す');
+  await press('返信する');
+  await typeAt(1, '次のコメント');
+  const elsewhere = document.activeElement;
+  await act(async () => answer());
+  expect(forms()).toBe(1);
+  expect(document.activeElement).toBe(elsewhere);
+
+  await press('コメントする');
+  const edit = [...document.querySelectorAll('button')].find((b) => b.textContent === '編集');
+  edit?.focus();
+  await act(async () => answer());
+  expect(written('コメント')).toBe('');
+  expect(document.activeElement).toBe(edit);
+});
+
+it('書く欄から投稿したら、空にした欄にフォーカスを戻し、投稿したことを読み上げる', async () => {
+  accepted();
+  await show([], true);
+  await typeAt(0, 'わかりやすい');
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        keyCode: 13,
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(status()).toBe('コメントを投稿しました');
+  const editors = document.querySelectorAll('.cm-content');
+  expect(editors[editors.length - 1]?.textContent).not.toContain('わかりやすい');
+  expect(document.activeElement).toBe(editors[editors.length - 1]);
+});
+
+it('読み直せなかったときは、保存したあとなら保存できたことを添え、何も保存していなければ、最新を読み込めなかったことだけを知らせる', async () => {
+  const failed = (saved: boolean) =>
+    saved
+      ? '保存しましたが、一覧を再読み込みできませんでした。'
+      : '最新のコメントを読み込めませんでした。';
+  comments.list.mockRejectedValue(new Error('offline'));
+  await show([mine], true);
+  await press('編集');
+  await write('コメントを編集', 'この画面の編集');
+  comments.update.mockRejectedValueOnce(
+    new ORPCError('CONFLICT', { status: 409, defined: true, data: { current: mine } }),
+  );
+  await press('保存する');
+  expect(alerts()).toContainEqual(expect.stringContaining(failed(false)));
+  await press('保存する');
+  expect(alerts()).toEqual([expect.stringContaining(failed(true))]);
+  // 押し直しても読み直せなければ、保存できたことを出したままにする
+  await press('再読み込み');
+  expect(alerts()).toEqual([expect.stringContaining(failed(true))]);
+  // ページを読み直して新しい一覧が届けば、知らせを消す
+  await show([{ ...mine, body: 'この画面の編集', html: '<p>この画面の編集</p>' }], true);
+  expect(alerts()).toEqual([]);
+});
+
+it('投稿の応答を待つ間に一覧が新しくなっても、投稿したあとに読み直せなければ、保存できたことを添える', async () => {
+  let respond = () => {};
+  create.mockImplementation(
+    ({ body }: { body: { body: string } }) =>
+      new Promise((resolve) => {
+        respond = () => resolve({ ...mine, id: 'c-9', parentId: null, body: body.body });
+      }),
+  );
+  await show([mine], true);
+  await write('コメント', '新しいコメント');
+  await press('コメントする');
+  await press('編集');
+  await write('コメントを編集', '直した');
+  await press('保存する');
+  expect(alerts()).toEqual([]);
+  comments.list.mockRejectedValue(new Error('offline'));
+  await act(async () => respond());
+  expect(written('コメント')).toBe('');
+  expect(alerts()).toEqual([
+    expect.stringContaining('保存しましたが、一覧を再読み込みできませんでした。'),
+  ]);
+});
+
+describe('コメントのいいね', () => {
+  const theirs: CommentThread = {
+    ...mine,
+    id: 'c-2',
+    author: { ...mine.author, id: 'u-2', displayName: '鈴木' },
+    likes: { count: 2, liked: false },
+    permissions: { edit: false },
+    replies: [{ ...mine, id: 'c-3', parentId: 'c-2' }],
+  };
+  const likes = () => [...document.querySelectorAll<HTMLElement>('article button[aria-pressed]')];
+  const shown = () => likes().map((b) => [b.textContent, b.getAttribute('aria-pressed')]);
+  const pressLike = (index: number) => act(async () => likes()[index]?.click());
+
+  it('コメントと返信ごとに出し、押すと API が返した数と状態になる。もう一度押すと取り消す', async () => {
+    await show([theirs], true);
+    expect(shown()).toEqual([
+      ['いいね 2', 'false'],
+      ['いいね 0', 'false'],
+    ]);
+    // 押すまでの間に、ほかの人も付けていた
+    comments.like.mockResolvedValue({ count: 4, liked: true });
+    await pressLike(0);
+    expect(comments.like).toHaveBeenCalledWith({ id: 'c-2' });
+    expect(shown()).toEqual([
+      ['いいね 4', 'true'],
+      ['いいね 0', 'false'],
+    ]);
+    comments.unlike.mockResolvedValue({ count: 3, liked: false });
+    await pressLike(0);
+    expect(comments.unlike).toHaveBeenCalledWith({ id: 'c-2' });
+    expect(shown()[0]).toEqual(['いいね 3', 'false']);
+  });
+
+  it('応答を待つ間に続けて押しても、1 回しか送らない', async () => {
+    let answer = () => {};
+    comments.like.mockImplementation(
+      () => new Promise((resolve) => (answer = () => resolve({ count: 3, liked: true }))),
+    );
+    await show([theirs], true);
+    await pressLike(0);
+    await pressLike(0);
+    await act(async () => answer());
+    expect(comments.like).toHaveBeenCalledTimes(1);
+    expect(shown()[0]).toEqual(['いいね 3', 'true']);
+  });
+
+  it('できなければ状態を変えずにわけを出し、もう一度押せる', async () => {
+    comments.like.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await show([theirs], true);
+    await pressLike(0);
+    expect(alerts()).toEqual([expect.stringContaining('いいねできませんでした')]);
+    // わけは操作の並びの下に出し、「返信」などとの間に割り込ませない
+    expect(likes()[0]?.parentElement?.querySelector('[role="alert"]')).toBeNull();
+    expect(shown()[0]).toEqual(['いいね 2', 'false']);
+    comments.like.mockResolvedValue({ count: 3, liked: true });
+    await pressLike(0);
+    expect(alerts()).toEqual([]);
+    expect(shown()[0]).toEqual(['いいね 3', 'true']);
+  });
+
+  it('自分のコメントに付けてから、編集を開いてやめても、付けたまま', async () => {
+    await show([mine], true);
+    comments.like.mockResolvedValue({ count: 1, liked: true });
+    await pressLike(0);
+    await press('編集');
+    expect(likes()).toEqual([]);
+    await press('キャンセル');
+    expect(shown()).toEqual([['いいね 1', 'true']]);
+  });
+
+  it('だれに届くかは、ほかの人のコメントにだけ添える。受け付けないノートでも押せる', async () => {
+    await show([theirs], false);
+    expect(likes().map((b) => b.title !== '')).toEqual([true, false]);
+    expect(likes()[0]?.title).toContain('書いた人に通知され');
+  });
+});

@@ -1,0 +1,217 @@
+// @vitest-environment jsdom
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WithMessages } from '../../../i18n/testing';
+
+const router = vi.hoisted(() => ({ bfcacheId: 'first', refresh: () => {} }));
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
+/** いまのページに来た操作 */
+const arrived = vi.hoisted(() => ({ by: 'push' }));
+vi.mock('../../new-note-link', () => ({ arrival: { current: () => arrived.by } }));
+const comments = vi.hoisted(() => ({ list: vi.fn() }));
+vi.mock('../../../lib/api', () => ({ browserApi: { comments } }));
+
+import type { CommentThread, NoteComment } from '../../../lib/api';
+import { COMMENTS_ID } from '../../../lib/note-sections';
+import { Comments } from './comments';
+
+const comment = (id: string, parentId: string | null = null): NoteComment => ({
+  id,
+  deleted: false,
+  parentId,
+  author: { id: 'u-1', handle: 'sato', displayName: '佐藤', disabled: false },
+  authorType: 'human',
+  body: id,
+  html: `<p>${id}</p>`,
+  quote: null,
+  createdAt: '2026-12-23T10:00:00+09:00',
+  editedAt: null,
+  likes: { count: 0, liked: false },
+  permissions: { edit: false },
+});
+const threads: CommentThread[] = [
+  { ...comment('c-1'), replies: [comment('c-2', 'c-1')] },
+  {
+    id: 'c-3',
+    deleted: true,
+    createdAt: '2026-12-23T11:00:00+09:00',
+    replies: [comment('c-4', 'c-3')],
+  },
+];
+const MISSING = 'リンク先のコメントは見つかりません。削除された可能性があります。';
+
+let root: Root;
+let container: HTMLElement;
+/** 移った先の文字 */
+let landed: (string | null)[];
+const page = (linked: string | null, initial: CommentThread[] | null) => (
+  <WithMessages>
+    <section aria-labelledby={COMMENTS_ID}>
+      <h2 id={COMMENTS_ID}>コメントの見出し</h2>
+      <Comments
+        noteId="n-1"
+        initial={initial}
+        acceptsComments={false}
+        writer={{ userId: 'u-1', editorMode: 'source', fileMaxMib: 100 }}
+        linked={linked}
+      />
+    </section>
+  </WithMessages>
+);
+const show = (linked: string | null, initial: CommentThread[] | null = threads) =>
+  act(async () => root.render(page(linked, initial)));
+const press = (name: string, index = 0) =>
+  act(async () =>
+    [...document.querySelectorAll('button')].filter((b) => b.textContent === name)[index]?.click(),
+  );
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  router.bfcacheId = 'first';
+  arrived.by = 'push';
+  landed = [];
+  Element.prototype.scrollIntoView = function (this: Element) {
+    landed.push(this.querySelector('.note-body')?.textContent ?? this.textContent);
+  };
+  container = document.body.appendChild(document.createElement('div'));
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  window.history.replaceState(null, '', '/');
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('リンクをコピー', () => {
+  it('押すと、そのコメントのリンクをコピーし、少しの間ボタンでも読み上げでも知らせる', async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    await show(null);
+    // 返信にも付き、削除した印には付かない
+    const labels = () => [...document.querySelectorAll('button')].map((b) => b.textContent);
+    expect(labels().filter((name) => name === 'リンクをコピー')).toHaveLength(3);
+    await press('リンクをコピー', 1);
+    expect(writeText.mock.calls).toEqual([[`${location.origin}/notes/n-1?comment=c-2`]]);
+    expect(labels()).toContain('コピーしました');
+    const read = () => [...document.querySelectorAll('[role=status]')].map((e) => e.textContent);
+    expect(read()).toContain('コピーしました');
+    await act(async () => vi.runAllTimers());
+    expect(labels()).not.toContain('コピーしました');
+    expect(read()).not.toContain('コピーしました');
+  });
+
+  it('クリップボードを使えなければ、手でコピーできるようリンクを出す。次にコピーできたら消す', async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', {});
+    await show(null);
+    await press('リンクをコピー');
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('コピーできませんでした');
+    expect(document.querySelector('input')?.value).toBe(`${location.origin}/notes/n-1?comment=c-1`);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    await press('リンクをコピー');
+    expect(document.querySelector('input')).toBeNull();
+  });
+});
+
+describe('コメントのリンクで開く', () => {
+  it.each(['c-1', 'c-2'])('%s へ移り、フォーカスを置く', async (id) => {
+    await show(id);
+    expect(landed).toEqual([id]);
+    expect(document.activeElement?.querySelector('.note-body')?.textContent).toBe(id);
+  });
+
+  it.each(['animationend', 'animationcancel'])(
+    '囲みの表示が %s で終わったら、囲む印を外す',
+    async (type) => {
+      await show('c-1');
+      const bubble = document.querySelector('[data-landed] .comment-bubble');
+      expect(bubble).not.toBeNull();
+      // 途中で「編集」を開くと、吹き出しの見た目が変わって animationcancel になる
+      bubble?.dispatchEvent(new Event(type, { bubbles: true }));
+      expect(document.querySelector('[data-landed]')).toBeNull();
+    },
+  );
+
+  it('リンクでなければ移らない', async () => {
+    await show(null);
+    expect(landed).toEqual([]);
+  });
+
+  it('削除されても返信が残っていれば、削除した印へ移る', async () => {
+    await show('c-3');
+    expect(landed).toEqual(['このコメントは削除されました']);
+  });
+
+  it('コメントが見つからなければ、コメントの欄へ移って知らせる', async () => {
+    await show('gone');
+    expect(landed).toEqual(['コメントの見出し']);
+    expect(container.textContent).toContain(MISSING);
+  });
+
+  it('開いたあとでそのコメントがなくなっても、もう移らず、知らせも出さない', async () => {
+    await show('c-1');
+    await show('c-1', []);
+    expect(landed).toHaveLength(1);
+    expect(container.textContent).not.toContain(MISSING);
+  });
+
+  it('同じノートのほかのコメントのリンクで開き直したら移る。戻ったときは移らない', async () => {
+    await show('c-1');
+    router.bfcacheId = 'second';
+    await show('c-2');
+    expect(landed).toEqual(['c-1', 'c-2']);
+    router.bfcacheId = 'first';
+    arrived.by = 'traverse';
+    await show('c-1');
+    expect(landed).toHaveLength(2);
+  });
+
+  it('一覧を読み込めなければコメントの欄へ移り、読み込み直せたらコメントへ移る', async () => {
+    comments.list.mockResolvedValue({ comments: threads });
+    await show('c-2', null);
+    expect(landed).toEqual(['コメントの見出し']);
+    expect(container.textContent).not.toContain(MISSING);
+    vi.stubGlobal('scrollY', 300);
+    await press('再読み込み');
+    expect(landed).toEqual(['コメントの見出し', 'c-2']);
+  });
+
+  it('読み込み直しを待つ間にコメントの欄から離れたら、一覧が届いても移らない', async () => {
+    await show('c-2', null);
+    const heading = document.getElementById(COMMENTS_ID) as HTMLElement;
+    heading.getBoundingClientRect = () => new DOMRect(0, 5000, 100, 30);
+    await show('c-2');
+    expect(landed).toEqual(['コメントの見出し']);
+    expect(container.textContent).not.toContain(MISSING);
+  });
+
+  it('最新の一覧を読み込めず前の一覧を出しているときは、見つからないとは知らせず、読み込み直せたら移る', async () => {
+    await show(null, [threads[0] as CommentThread]);
+    router.bfcacheId = 'second';
+    await show('c-4', null);
+    expect(landed).toEqual(['コメントの見出し']);
+    expect(container.textContent).not.toContain(MISSING);
+    comments.list.mockResolvedValue({ comments: threads });
+    await press('再読み込み');
+    expect(landed).toEqual(['コメントの見出し', 'c-4']);
+  });
+
+  it.each([
+    ['読む人がもう送っている', () => vi.stubGlobal('scrollY', 300)],
+    [
+      'URL に # がある',
+      () => window.history.replaceState(null, '', '/notes/n-1?comment=c-1#setup'),
+    ],
+    ['戻る・進むで来た', () => (arrived.by = 'traverse')],
+  ])('%s ときは移らない', async (_, arrange) => {
+    arrange();
+    await show('c-1');
+    expect(landed).toEqual([]);
+  });
+});

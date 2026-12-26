@@ -1,0 +1,555 @@
+import {
+  type Attachment,
+  type AttachmentRepository,
+  type DomainEvent,
+  type EventOutbox,
+  READABLE_CONTENT_TYPES,
+  type StorageCleanupRepository,
+} from '@knowledge/core';
+import { describe, expect, it } from 'vitest';
+
+/** 共通テストに渡すもの。ユーザーは認証のモジュールが持つので、用意する側が作る */
+export interface AttachmentRepositoryFixture {
+  repository: AttachmentRepository;
+  /** アップロードした人にするユーザーの ID */
+  uploaderId: string;
+  /** repository が書いたイベントを配るアウトボックス。create の時点で配っていないイベントはない */
+  outbox: EventOutbox;
+  /** repository と同じ予約の表に書くもの */
+  cleanups: StorageCleanupRepository;
+}
+
+/**
+ * 添付ファイルの情報の保存の接続口に共通のテスト。
+ * どの実装も、このテストを通ること。create はテストごとに呼ぶ。
+ */
+export function describeAttachmentRepository(
+  name: string,
+  create: () => Promise<AttachmentRepositoryFixture>,
+) {
+  describe(`AttachmentRepository: ${name}`, () => {
+    const attachment = (f: AttachmentRepositoryFixture): Attachment => {
+      const id = crypto.randomUUID();
+      return {
+        id,
+        uploaderId: f.uploaderId,
+        storageKey: `attachments/${id}`,
+        filename: 'スクリーンショット 1.png',
+        contentType: 'image/png',
+        size: 20 * 1024 * 1024,
+        sha256: 'ab'.repeat(32),
+        imageSize: { width: 1280, height: 720 },
+        createdAt: new Date('2026-11-28T10:00:00.123+09:00'),
+      };
+    };
+
+    /** 本体を置く前の予約をしてから登録する */
+    const register = async (f: AttachmentRepositoryFixture, a: Attachment) => {
+      await f.cleanups.reserve(a.storageKey, a.createdAt);
+      return f.repository.create(a);
+    };
+
+    it('保存したファイルの情報を、ID で同じ内容で読める', async () => {
+      const f = await create();
+      const [saved, other] = [attachment(f), attachment(f)];
+      expect(await register(f, saved)).toBe(true);
+      expect(await register(f, other)).toBe(true);
+
+      expect(await f.repository.findById(saved.id)).toEqual(saved);
+      expect(await f.repository.findById(other.id)).toEqual(other);
+    });
+
+    it('登録すると本体の予約を消す。予約がないか、回収が始まっていれば、登録せず false', async () => {
+      const f = await create();
+      const [saved, unreserved, collected] = [attachment(f), attachment(f), attachment(f)];
+      const [due, retryAt] = [saved.createdAt, new Date(saved.createdAt.getTime() + 1)];
+      expect(await register(f, saved)).toBe(true);
+      expect(await f.cleanups.claimDue(due, retryAt)).toBeNull();
+
+      expect(await f.repository.create(unreserved)).toBe(false);
+      await f.cleanups.reserve(collected.storageKey, due);
+      expect(await f.cleanups.claimDue(due, retryAt)).toBe(collected.storageKey);
+      expect(await f.repository.create(collected)).toBe(false);
+      expect(await f.repository.findById(unreserved.id)).toBeNull();
+      expect(await f.repository.findById(collected.id)).toBeNull();
+    });
+
+    it('ファイルの種類と縦横は、書き入れた人が自分でアップロードしたものだけを返す', async () => {
+      const f = await create();
+      const image = attachment(f);
+      const unknown = { ...attachment(f), imageSize: null };
+      const pdf = { ...attachment(f), contentType: 'application/pdf', imageSize: null };
+      for (const a of [image, unknown, pdf, attachment(f)]) await register(f, a);
+
+      const ids = [image.id, unknown.id, pdf.id, crypto.randomUUID(), 'x'];
+      const writtenBy = (writerId: string) =>
+        ids.map((attachmentId) => ({ attachmentId, writerId }));
+      const other = crypto.randomUUID();
+      expect(await f.repository.findById(unknown.id)).toEqual(unknown);
+      const found = await f.repository.findUploaded([
+        ...writtenBy(other),
+        ...writtenBy(f.uploaderId),
+      ]);
+      expect(new Map(found.map((file) => [file.attachmentId, file]))).toEqual(
+        new Map([
+          [
+            image.id,
+            { attachmentId: image.id, kind: 'image', imageSize: { width: 1280, height: 720 } },
+          ],
+          [unknown.id, { attachmentId: unknown.id, kind: 'image', imageSize: null }],
+          [pdf.id, { attachmentId: pdf.id, kind: 'file', imageSize: null }],
+        ]),
+      );
+      expect(await f.repository.findUploaded(writtenBy(other))).toEqual([]);
+      expect(await f.repository.findUploaded([])).toEqual([]);
+    });
+
+    it('本体の保存先のキーを使うファイルがあるかを答える', async () => {
+      const f = await create();
+      const saved = attachment(f);
+      await register(f, saved);
+      expect(await f.repository.usesStorageKey(saved.storageKey)).toBe(true);
+      expect(await f.repository.usesStorageKey(attachment(f).storageKey)).toBe(false);
+    });
+
+    const readAt = new Date('2026-11-28T10:01:00+09:00');
+    const pdf = (f: AttachmentRepositoryFixture, createdAt: string): Attachment => ({
+      ...attachment(f),
+      filename: '資料.pdf',
+      contentType: 'application/pdf',
+      imageSize: null,
+      createdAt: new Date(createdAt),
+    });
+    const read = (id: string, pageCount = 3) =>
+      ({
+        status: 'read',
+        text: `1 ページ目\n\n2 ページ目の ${id}`,
+        pdf: {
+          pageCount,
+          cover: {
+            storageKey: `attachments/${id}/cover.webp`,
+            contentType: 'image/webp',
+            width: 480,
+            height: 679,
+          },
+        },
+      }) as const;
+
+    /** 記録したあとに findContent が返すもの。文字の代わりに数だけを返す */
+    const found = <T extends { text: string }>({ text, ...rest }: T) => ({
+      ...rest,
+      textLength: text.length,
+    });
+
+    it('まだ読んでいない PDF を、アップロードの古い順に limit 件まで返す。画像と読んだ PDF は返さない', async () => {
+      const f = await create();
+      const later = pdf(f, '2026-11-28T10:00:02+09:00');
+      const earlier = pdf(f, '2026-11-28T10:00:01+09:00');
+      const done = pdf(f, '2026-11-28T10:00:00+09:00');
+      const failed = pdf(f, '2026-11-28T10:00:00+09:00');
+      for (const a of [later, attachment(f), earlier, done, failed]) await register(f, a);
+      await f.repository.saveContent(done.id, read(done.id), readAt);
+      await f.repository.saveContent(failed.id, { status: 'unreadable' }, readAt);
+
+      const mine = new Set([later.id, earlier.id, done.id, failed.id]);
+      const pending = (await f.repository.listPendingContents(1000)).filter((a) => mine.has(a.id));
+      expect(pending).toEqual([earlier, later]);
+      expect(await f.repository.listPendingContents(0)).toEqual([]);
+    });
+
+    it('読めずに後ろへ回したファイルは、まだ試していないファイルのあとに、回した古い順で返す', async () => {
+      const f = await create();
+      const files = [1, 2, 3, 4].map((s) => pdf(f, `2026-11-28T10:00:0${s}+09:00`));
+      const [a, b, c, d] = files.map((file) => file.id) as [string, string, string, string];
+      for (const file of files) await register(f, file);
+      await f.repository.postponeContent(b, readAt);
+      await f.repository.postponeContent(a, new Date(readAt.getTime() + 1));
+      await f.repository.postponeContent(crypto.randomUUID(), readAt);
+
+      const mine = new Set(files.map((file) => file.id));
+      const pending = (await f.repository.listPendingContents(1000)).filter((x) => mine.has(x.id));
+      expect(pending.map((x) => x.id)).toEqual([c, d, b, a]);
+      expect(await f.repository.findContent(a)).toEqual({ status: 'pending' });
+    });
+
+    it('中身を読むのに失敗した回数を、ファイルごとに数えて返す。後ろへ回しても、変換に失敗しても増えない', async () => {
+      const f = await create();
+      const [doc, other] = [
+        pdf(f, '2026-11-28T10:00:00+09:00'),
+        pdf(f, '2026-11-28T10:00:01+09:00'),
+      ];
+      for (const file of [doc, other]) await register(f, file);
+      expect(await f.repository.countContentFailure(doc.id)).toBe(1);
+      await f.repository.postponeContent(doc.id, readAt);
+      await f.repository.countPreviewFailure(doc.id);
+      expect(await f.repository.countContentFailure(doc.id)).toBe(2);
+      expect(await f.repository.countContentFailure(other.id)).toBe(1);
+      // 読んでいるあいだに消されたファイル
+      expect(await f.repository.countContentFailure(crypto.randomUUID())).toBe(0);
+    });
+
+    it('中身を読む種類はどれも、まだ読んでいないものとして返し、読んだ文字を記録できる。PDF でなければ pdf は null', async () => {
+      const f = await create();
+      const files = READABLE_CONTENT_TYPES.filter((type) => type !== 'application/pdf').map(
+        (contentType, i) => ({
+          ...pdf(f, `2026-11-28T10:00:0${i}+09:00`),
+          contentType,
+        }),
+      );
+      const legacy = { ...pdf(f, '2026-11-28T10:00:09+09:00'), contentType: 'application/msword' };
+      for (const a of [...files, legacy]) await register(f, a);
+
+      const mine = new Set([...files, legacy].map((a) => a.id));
+      const pending = (await f.repository.listPendingContents(1000)).filter((a) => mine.has(a.id));
+      expect(pending).toEqual(files);
+      for (const a of files) {
+        const content = { status: 'read', text: `# ${a.contentType}`, pdf: null } as const;
+        await f.repository.saveContent(a.id, content, readAt);
+        expect(await f.repository.findContent(a.id)).toEqual(found(content));
+        expect(await f.repository.findText(a.id)).toBe(content.text);
+      }
+      expect(await f.repository.findContent(legacy.id)).toBeNull();
+    });
+
+    it('取り出した文字を、コードポイントで数えた範囲だけ読める。読む前・読めなかったもの・ないファイルは null', async () => {
+      const f = await create();
+      const doc = pdf(f, '2026-11-28T10:00:00+09:00');
+      await register(f, doc);
+      expect(await f.repository.findText(doc.id)).toBeNull();
+
+      const text = '𠮷野家の\n手順😀書';
+      await f.repository.saveContent(doc.id, { ...read(doc.id), text }, readAt);
+      expect(await f.repository.findContent(doc.id)).toMatchObject({ textLength: 9 });
+      expect(await f.repository.findText(doc.id)).toBe(text);
+      expect(await f.repository.findText(doc.id, { offset: 0, limit: 2 })).toBe('𠮷野');
+      expect(await f.repository.findText(doc.id, { offset: 5, limit: 3 })).toBe('手順😀');
+      expect(await f.repository.findText(doc.id, { offset: 8, limit: 100 })).toBe('書');
+      expect(await f.repository.findText(doc.id, { offset: 9, limit: 1 })).toBe('');
+
+      await f.repository.saveContent(doc.id, { status: 'unreadable' }, readAt);
+      expect(await f.repository.findText(doc.id)).toBeNull();
+      expect(await f.repository.findText(crypto.randomUUID())).toBeNull();
+      expect(await f.repository.findText('not-a-uuid')).toBeNull();
+    });
+
+    it('中身を読んだ結果を記録して読める。読む前は pending、中身を読まないファイルは null。記録し直すと最後の結果になる', async () => {
+      const f = await create();
+      const doc = pdf(f, '2026-11-28T10:00:00+09:00');
+      const image = attachment(f);
+      await register(f, doc);
+      await register(f, image);
+
+      expect(await f.repository.findContent(doc.id)).toEqual({ status: 'pending' });
+      expect(await f.repository.findContent(image.id)).toBeNull();
+      expect(await f.repository.findContent(crypto.randomUUID())).toBeNull();
+      expect(await f.repository.findContent('not-a-uuid')).toBeNull();
+
+      await f.repository.saveContent(doc.id, read(doc.id), readAt);
+      expect(await f.repository.findContent(doc.id)).toEqual(found(read(doc.id)));
+      await f.repository.saveContent(doc.id, read(doc.id, 5), readAt);
+      expect(await f.repository.findContent(doc.id)).toEqual(found(read(doc.id, 5)));
+      await f.repository.saveContent(doc.id, { status: 'unreadable' }, readAt);
+      expect(await f.repository.findContent(doc.id)).toEqual({ status: 'unreadable' });
+      // ファイルの情報は変わらない
+      expect(await f.repository.findById(doc.id)).toEqual(doc);
+
+      // 中身を読まないファイルには記録しない
+      await f.repository.saveContent(image.id, read(image.id), readAt);
+      expect(await f.repository.findContent(image.id)).toBeNull();
+    });
+
+    it('中身を読めたと記録したときだけ、中身を読めたイベントを記録する。読めなかったときと、中身を読まないファイルには記録しない', async () => {
+      const f = await create();
+      const [doc, broken] = [
+        pdf(f, '2026-11-28T10:00:00+09:00'),
+        pdf(f, '2026-11-28T10:00:01+09:00'),
+      ];
+      const image = attachment(f);
+      for (const a of [doc, broken, image]) await register(f, a);
+
+      await f.repository.saveContent(doc.id, read(doc.id), readAt);
+      await f.repository.saveContent(broken.id, { status: 'unreadable' }, readAt);
+      await f.repository.saveContent(image.id, read(image.id), readAt);
+      // 読み直して記録し直したら、また記録する（受け取る側は何度受け取っても同じになる）
+      await f.repository.saveContent(doc.id, read(doc.id), readAt);
+      const events: DomainEvent[] = [];
+      await f.outbox.deliver(10, readAt, async (e) => {
+        events.push(e);
+      });
+      const contentRead = { type: 'attachment.content_read', attachmentId: doc.id };
+      expect(events).toEqual([contentRead, contentRead]);
+    });
+
+    describe('Word と PowerPoint を変換した PDF', () => {
+      const office = (f: AttachmentRepositoryFixture, contentType: string, seconds = 0) => ({
+        ...pdf(f, `2026-11-28T10:00:0${seconds}+09:00`),
+        filename: '資料',
+        contentType,
+      });
+      const docx =
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document' as const;
+      const ready = (id: string, pageCount = 3) =>
+        ({
+          status: 'ready',
+          pdfStorageKey: `attachment-variants/${id}/preview.pdf`,
+          pageCount,
+          cover: {
+            storageKey: `attachment-variants/${id}/preview-cover.webp`,
+            contentType: 'image/webp',
+            width: 480,
+            height: 270,
+          },
+        }) as const;
+      const keysOf = (id: string) => [ready(id).pdfStorageKey, ready(id).cover.storageKey];
+      const reserve = async (f: AttachmentRepositoryFixture, id: string) => {
+        for (const key of keysOf(id)) await f.cleanups.reserve(key, readAt);
+      };
+
+      it('まだ変換していない Word と PowerPoint だけを、アップロードの古い順に limit 件まで返す', async () => {
+        const f = await create();
+        const pending = [
+          office(f, 'application/msword', 1),
+          office(f, 'application/vnd.ms-powerpoint', 2),
+          office(f, docx, 3),
+          office(f, 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 4),
+        ];
+        const [done, failed] = [office(f, docx), office(f, docx)];
+        const others = [
+          attachment(f),
+          pdf(f, '2026-11-28T10:00:00+09:00'),
+          office(f, 'application/vnd.ms-excel'),
+          office(f, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+          office(f, 'application/octet-stream'),
+        ];
+        for (const a of [...pending.toReversed(), done, failed, ...others]) await register(f, a);
+        await reserve(f, done.id);
+        await f.repository.savePreview(done.id, ready(done.id), readAt);
+        await f.repository.savePreview(failed.id, { status: 'unavailable' }, readAt);
+
+        const mine = new Set([...pending, done, failed, ...others].map((a) => a.id));
+        const found = (await f.repository.listPendingPreviews(1000)).filter((a) => mine.has(a.id));
+        expect(found).toEqual(pending);
+        expect(await f.repository.listPendingPreviews(0)).toEqual([]);
+      });
+
+      it('変換できずに後ろへ回したファイルは、まだ試していないファイルのあとに、回した古い順で返す', async () => {
+        const f = await create();
+        const files = [1, 2, 3, 4].map((s) => office(f, docx, s));
+        const [a, b, c, d] = files.map((file) => file.id) as [string, string, string, string];
+        for (const file of files) await register(f, file);
+        await f.repository.postponePreview(b, readAt);
+        await f.repository.postponePreview(a, new Date(readAt.getTime() + 1));
+        await f.repository.postponePreview(crypto.randomUUID(), readAt);
+        // 中身の読み取りの失敗は、変換の順に関わらない
+        await f.repository.postponeContent(c, readAt);
+
+        const mine = new Set(files.map((file) => file.id));
+        const pending = (await f.repository.listPendingPreviews(1000)).filter((x) =>
+          mine.has(x.id),
+        );
+        expect(pending.map((x) => x.id)).toEqual([c, d, b, a]);
+        expect(await f.repository.findPreview(a)).toEqual({ status: 'pending' });
+      });
+
+      it('変換に失敗した回数を、ファイルごとに数えて返す。後ろへ回しても、中身を読むのに失敗しても増えない', async () => {
+        const f = await create();
+        const [doc, other] = [office(f, docx), office(f, docx)];
+        for (const file of [doc, other]) await register(f, file);
+        expect(await f.repository.countPreviewFailure(doc.id)).toBe(1);
+        await f.repository.postponePreview(doc.id, readAt);
+        await f.repository.countContentFailure(doc.id);
+        expect(await f.repository.countPreviewFailure(doc.id)).toBe(2);
+        expect(await f.repository.countPreviewFailure(other.id)).toBe(1);
+        // 変換しているあいだに消されたファイル
+        expect(await f.repository.countPreviewFailure(crypto.randomUUID())).toBe(0);
+      });
+
+      it('変換した結果を記録して読める。変換する前は pending、変換しない種類は null。もう記録があれば変えずに false', async () => {
+        const f = await create();
+        const doc = office(f, docx);
+        const image = attachment(f);
+        for (const a of [doc, image]) await register(f, a);
+        expect(await f.repository.findPreview(doc.id)).toEqual({ status: 'pending' });
+        expect(await f.repository.findPreview(image.id)).toBeNull();
+        expect(await f.repository.findPreview(crypto.randomUUID())).toBeNull();
+        expect(await f.repository.findPreview('not-a-uuid')).toBeNull();
+
+        const unavailable = { status: 'unavailable' } as const;
+        const broken = office(f, docx);
+        await register(f, broken);
+        expect(await f.repository.savePreview(broken.id, unavailable, readAt)).toBe(true);
+        expect(await f.repository.findPreview(broken.id)).toEqual(unavailable);
+        await reserve(f, doc.id);
+        expect(await f.repository.savePreview(doc.id, ready(doc.id), readAt)).toBe(true);
+        // 変換が重なったときは、先の結果を残す（置き換えると、先に置いた PDF がだれにも使われないまま残る）
+        await reserve(f, doc.id);
+        expect(await f.repository.savePreview(doc.id, ready(doc.id, 5), readAt)).toBe(false);
+        expect(await f.repository.savePreview(doc.id, unavailable, readAt)).toBe(false);
+        expect(await f.repository.findPreview(doc.id)).toEqual(ready(doc.id));
+        expect(await f.repository.findById(doc.id)).toEqual(doc);
+
+        // 変換しない種類と、消されたファイルには記録しない
+        expect(await f.repository.savePreview(image.id, unavailable, readAt)).toBe(false);
+        expect(await f.repository.findPreview(image.id)).toBeNull();
+        expect(await f.repository.savePreview(crypto.randomUUID(), unavailable, readAt)).toBe(
+          false,
+        );
+      });
+
+      it('変換できたと記録すると PDF と表紙の予約を消し、使っているキーと答える。予約がなければ記録せず false', async () => {
+        const f = await create();
+        const doc = office(f, docx);
+        await register(f, doc);
+        expect(await f.repository.savePreview(doc.id, ready(doc.id), readAt)).toBe(false);
+        expect(await f.repository.findPreview(doc.id)).toEqual({ status: 'pending' });
+
+        await reserve(f, doc.id);
+        expect(await f.repository.savePreview(doc.id, ready(doc.id), readAt)).toBe(true);
+        expect(await f.cleanups.claimDue(readAt, readAt)).toBeNull();
+        for (const key of keysOf(doc.id)) expect(await f.repository.usesStorageKey(key)).toBe(true);
+      });
+    });
+
+    it('すべてのファイルの ID を、小さい順に limit 件ずつ、after の続きから返す', async () => {
+      const f = await create();
+      const mine = [attachment(f), attachment(f), attachment(f)];
+      for (const a of mine) await register(f, a);
+
+      const found: string[] = [];
+      for (let after: string | null = null; ; ) {
+        const page: string[] = await f.repository.listIds(after, 2);
+        if (page.length === 0) break;
+        expect(page.length).toBeLessThanOrEqual(2);
+        found.push(...page);
+        after = page.at(-1) ?? null;
+      }
+      expect(found).toEqual(found.toSorted());
+      expect(found.filter((id) => mine.some((a) => a.id === id))).toEqual(
+        mine.map((a) => a.id).toSorted(),
+      );
+    });
+
+    describe('deleteUnused', () => {
+      const first = new Date('2026-12-24T10:00:00+09:00');
+      const minutes = (n: number) => new Date(first.getTime() + n * 60_000);
+      const eventsOf = async (f: AttachmentRepositoryFixture) => {
+        const events: DomainEvent[] = [];
+        await f.outbox.deliver(10, minutes(0), async (e) => {
+          events.push(e);
+        });
+        return events;
+      };
+      /** 期限の来た予約のキーを、すべて回収を始めて返す */
+      const reservedKeys = async (f: AttachmentRepositoryFixture, now: Date) => {
+        const keys: string[] = [];
+        for (;;) {
+          const key = await f.cleanups.claimDue(now, new Date(now.getTime() + 1));
+          if (key === null) return keys.toSorted();
+          keys.push(key);
+        }
+      };
+
+      it('使われなくなったのが since 以前のファイルだけを消し、同じ時刻に本体を予約して、消したイベントを記録する', async () => {
+        const f = await create();
+        const [old, recent, used] = [attachment(f), attachment(f), attachment(f)];
+        for (const a of [old, recent, used]) await register(f, a);
+        await f.repository.recordUsage({ used: [recent.id, used.id], unused: [old.id] }, first);
+        await f.repository.recordUsage({ used: [used.id], unused: [recent.id] }, minutes(1));
+
+        const ids = [old.id, recent.id, used.id];
+        expect(await f.repository.deleteUnused(ids, minutes(-1), minutes(2))).toBe(0);
+        expect(await f.repository.deleteUnused(ids, first, minutes(2))).toBe(1);
+        expect(await f.repository.findById(old.id)).toBeNull();
+        expect(await f.repository.findById(recent.id)).toEqual(recent);
+        expect(await f.repository.findById(used.id)).toEqual(used);
+        expect(await reservedKeys(f, minutes(1))).toEqual([]);
+        expect(await reservedKeys(f, minutes(2))).toEqual([old.storageKey]);
+        expect(await eventsOf(f)).toEqual([{ type: 'attachment.deleted', attachmentId: old.id }]);
+        // もう一度呼んでも、消すものも予約もイベントも増えない
+        expect(await f.repository.deleteUnused(ids, first, minutes(3))).toBe(0);
+        expect(await eventsOf(f)).toEqual([]);
+      });
+
+      it('使われないままなら最初に気づいた時刻から数え、また使われたら数え直す', async () => {
+        const f = await create();
+        const [kept, back] = [attachment(f), attachment(f)];
+        for (const a of [kept, back]) await register(f, a);
+        const ids = [kept.id, back.id];
+        await f.repository.recordUsage({ used: [], unused: ids }, first);
+        await f.repository.recordUsage({ used: [back.id], unused: [kept.id] }, minutes(1));
+        await f.repository.recordUsage({ used: [], unused: ids }, minutes(2));
+
+        expect(await f.repository.deleteUnused(ids, first, minutes(3))).toBe(1);
+        expect(await f.repository.findById(kept.id)).toBeNull();
+        expect(await f.repository.findById(back.id)).toEqual(back);
+      });
+
+      it('ids にないファイルは、使われていなくても消さない', async () => {
+        const f = await create();
+        const a = attachment(f);
+        await register(f, a);
+        await f.repository.recordUsage({ used: [], unused: [a.id] }, first);
+        expect(await f.repository.deleteUnused([], first, first)).toBe(0);
+        expect(await f.repository.findById(a.id)).toEqual(a);
+      });
+
+      it('読み終えた PDF は表紙の実体も予約する。中身を読む種類でまだ読んでいないファイルは、読む途中かもしれないので消さない', async () => {
+        const f = await create();
+        const [done, broken] = [
+          pdf(f, '2026-11-28T10:00:00+09:00'),
+          pdf(f, '2026-11-28T10:00:00+09:00'),
+        ];
+        const pending = READABLE_CONTENT_TYPES.map((contentType) => ({
+          ...pdf(f, '2026-11-28T10:00:00+09:00'),
+          contentType,
+        }));
+        for (const a of [done, broken, ...pending]) await register(f, a);
+        await f.repository.saveContent(done.id, read(done.id), readAt);
+        await f.repository.saveContent(broken.id, { status: 'unreadable' }, readAt);
+        const ids = [done, broken, ...pending].map((a) => a.id);
+        await f.repository.recordUsage({ used: [], unused: ids }, first);
+
+        expect(await f.repository.deleteUnused(ids, first, first)).toBe(2);
+        expect(await f.repository.findContent(done.id)).toBeNull();
+        for (const a of pending) {
+          expect(await f.repository.findContent(a.id)).toEqual({ status: 'pending' });
+        }
+        expect(await reservedKeys(f, first)).toEqual(
+          [done.storageKey, read(done.id).pdf.cover.storageKey, broken.storageKey].toSorted(),
+        );
+      });
+
+      it('Word と PowerPoint は、変換した PDF とその表紙の実体も予約する。まだ変換していなくても消す', async () => {
+        const f = await create();
+        const doc = () => ({
+          ...pdf(f, '2026-11-28T10:00:00+09:00'),
+          contentType: 'application/msword',
+        });
+        const [done, pending] = [doc(), doc()];
+        for (const a of [done, pending]) await register(f, a);
+        const { cover } = read(done.id).pdf;
+        const pdfStorageKey = `attachment-variants/${done.id}/preview.pdf`;
+        for (const key of [pdfStorageKey, cover.storageKey]) await f.cleanups.reserve(key, readAt);
+        await f.repository.savePreview(
+          done.id,
+          { status: 'ready', pdfStorageKey, pageCount: 1, cover },
+          readAt,
+        );
+        const ids = [done.id, pending.id];
+        await f.repository.recordUsage({ used: [], unused: ids }, first);
+
+        expect(await f.repository.deleteUnused(ids, first, first)).toBe(2);
+        expect(await f.repository.findPreview(done.id)).toBeNull();
+        expect(await reservedKeys(f, first)).toEqual(
+          [done.storageKey, pdfStorageKey, cover.storageKey, pending.storageKey].toSorted(),
+        );
+      });
+    });
+
+    it('ないファイルと、ID の形が正しくないものは、例外にせず null を返す', async () => {
+      const f = await create();
+      expect(await f.repository.findById(crypto.randomUUID())).toBeNull();
+      expect(await f.repository.findById('not-a-uuid')).toBeNull();
+    });
+  });
+}

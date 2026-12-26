@@ -1,0 +1,1 @@
+ALTER TABLE "notes" ADD COLUMN "accepts_comments" boolean DEFAULT true NOT NULL;

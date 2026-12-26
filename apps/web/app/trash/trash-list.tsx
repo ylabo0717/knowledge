@@ -1,0 +1,252 @@
+'use client';
+
+import { isDefinedError, safe } from '@orpc/client';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '../../components/ui/alert-dialog';
+import { Button } from '../../components/ui/button';
+import { TrashIcon, UndoIcon, XIcon } from '../../components/ui/icons';
+import { browserApi, type TrashedNote } from '../../lib/api';
+import { useApiErrorMessage } from '../../lib/api-error-message';
+import { draftHeading } from '../../lib/draft-display';
+import { rememberLeftTrash } from '../../lib/trashed-notes';
+import { useNoteWords } from '../../lib/use-note-words';
+import { EmptyState } from '../empty-state';
+import { Failure } from '../failure-message';
+import { actions, badge, card, noteList, noteMeta, notice, textLink } from '../styles';
+
+/** 行の操作。済むと、その行は一覧から外れる。行のボタンの data-operation に付け、次の行の同じボタンを探すのに使う */
+type Operation = 'restore' | 'purge';
+
+/**
+ * ゴミ箱のノートの一覧。「戻す」か「完全に削除」が済んだノートは一覧から外し、済んだことを一覧の上に出す（戻したノートは読む画面へのリンクを付ける）。
+ * 押したボタンは行ごと消えるので、フォーカスを次のノートの同じボタンへ（最後の行なら前の行へ、なくなれば済んだことの知らせへ）移す。
+ * 同じボタンにするのは、続けて Enter を押したときに、確かめずに戻す「戻す」を、消すつもりのノートで押させないため。
+ * 済んだら画面を読み直し、「戻る」で前の一覧に来たときに、戻したノートを出す。済んだことの知らせとフォーカスは、読み直しても残る
+ */
+export function TrashList({ notes }: { notes: TrashedNote[] }) {
+  const t = useTranslations('TrashList');
+  const router = useRouter();
+  const words = useNoteWords();
+  const [done, setDone] = useState<{ note: TrashedNote; operation: Operation }[]>([]);
+  const remaining = notes.filter((note) => !done.some((d) => d.note.id === note.id));
+  const notices = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+
+  /** 最後に「戻す」を押したノートの ID */
+  const restoring = useRef<string>(null);
+
+  function onDone(note: TrashedNote, operation: Operation) {
+    const rows = [...(list.current?.querySelectorAll('li') ?? [])];
+    const at = rows.findIndex(({ dataset }) => dataset.note === note.id);
+    // 送っている間の、押せないボタンは飛ばす
+    const next = [...rows.slice(at + 1), ...rows.slice(0, at).reverse()]
+      .map((el) =>
+        el.querySelector<HTMLElement>(`[data-operation="${operation}"]:not([data-disabled])`),
+      )
+      .find((el) => el !== null);
+    // 「戻す」は送っている間も、押せないままフォーカスを残す。ほかへ移っていたら、その場所から動かさない。
+    // 「完全に削除」は、済むまで確かめるダイアログが開いたままなので、フォーカスはほかへ移っていない
+    const moved =
+      operation === 'restore' &&
+      (restoring.current !== note.id ||
+        (document.activeElement?.matches('button:not([data-disabled]), a, input') ?? false));
+    flushSync(() => setDone((before) => [{ note, operation }, ...before]));
+    router.refresh();
+    if (moved) return;
+    (next ?? notices.current?.querySelector<HTMLElement>('a, [tabindex]'))?.focus();
+  }
+
+  return (
+    <>
+      <div ref={notices} role="status">
+        {done.map(({ note, operation }) => {
+          const title = draftHeading(note, words).text;
+          return operation === 'restore' ? (
+            <p key={note.id} className={notice}>
+              {t.rich('restored', {
+                title,
+                a: (text) => (
+                  <Link href={`/notes/${encodeURIComponent(note.id)}`} className={textLink}>
+                    {text}
+                  </Link>
+                ),
+              })}
+            </p>
+          ) : (
+            <p key={note.id} tabIndex={-1} className={notice}>
+              {t('deleted', { title })}
+            </p>
+          );
+        })}
+      </div>
+      {remaining.length === 0 ? (
+        <EmptyState>{t('empty')}</EmptyState>
+      ) : (
+        <ul ref={list} className={noteList}>
+          {remaining.map((note) => (
+            <TrashItem
+              key={note.id}
+              note={note}
+              onRestore={() => {
+                restoring.current = note.id;
+              }}
+              onDone={(operation) => onDone(note, operation)}
+            />
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function TrashItem({
+  note,
+  onRestore,
+  onDone,
+}: {
+  note: TrashedNote;
+  /** 「戻す」を押したとき */
+  onRestore: () => void;
+  /** 操作が済んだとき */
+  onDone: (operation: Operation) => void;
+}) {
+  const errorMessage = useApiErrorMessage();
+  const t = useTranslations('TrashList');
+  const words = useNoteWords();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { text: title, untitled } = draftHeading(note, words);
+
+  async function restore() {
+    onRestore();
+    setPending(true);
+    setError(null);
+    const result = await safe(browserApi.notes.restore({ params: { id: note.id }, body: {} }));
+    if (result.error === null) {
+      rememberLeftTrash(note.id);
+      onDone('restore');
+      return;
+    }
+    setPending(false);
+    // 自分のゴミ箱にあったノートが見つからないのは、完全に削除されたとき
+    const purged = isDefinedError(result.error) && result.error.code === 'NOT_FOUND';
+    if (purged) rememberLeftTrash(note.id);
+    setError(purged ? t('purged') : errorMessage(result.error, t('failed')));
+  }
+
+  // 確かめるダイアログで「完全に削除」を押したときに呼ぶ。終わるまでダイアログが開いたままで、ほかの操作はできない
+  async function purge() {
+    setError(null);
+    const result = await safe(browserApi.notes.purge({ id: note.id }));
+    if (result.error === null) {
+      rememberLeftTrash(note.id);
+      onDone('purge');
+      return;
+    }
+    // 見つからないのは、ほかの画面で戻したか、もう完全に消えたとき。どちらかは分からないので、消したことにはしない
+    const gone = isDefinedError(result.error) && result.error.code === 'NOT_FOUND';
+    if (gone) rememberLeftTrash(note.id);
+    setError(gone ? t('gone') : errorMessage(result.error, t('deleteFailed')));
+  }
+
+  return (
+    // 狭い画面では、操作を題と日時の下に置く
+    <li
+      data-note={note.id}
+      className={`flex flex-col gap-x-4 gap-y-2 sm:flex-row sm:items-center sm:justify-between ${card}`}
+    >
+      <div>
+        <span className={`wrap-anywhere font-semibold ${untitled ? 'text-muted' : ''}`}>
+          {title}
+        </span>
+        <div className={noteMeta}>
+          {untitled && title !== words.t('untitled') && (
+            <span className={badge}>{words.t('untitled')}</span>
+          )}
+          <span>
+            {t.rich('moved', {
+              deletedAt: words.formatDateTime(note.deletedAt),
+              time: (text) => <time dateTime={note.deletedAt}>{text}</time>,
+            })}
+          </span>
+          <span>
+            {t.rich('purge', {
+              purgeAfter: words.formatDateTime(note.purgeAfter),
+              time: (text) => <time dateTime={note.purgeAfter}>{text}</time>,
+            })}
+          </span>
+        </div>
+        {error && <Failure className="mt-1 mb-0">{error}</Failure>}
+      </div>
+      {/* 元に戻せない「完全に削除」は、枠のない弱い見た目にして「戻す」のあとに置く。狭い画面では左右の端に離す */}
+      <div className="flex flex-wrap justify-between gap-2 sm:shrink-0">
+        <Button
+          onClick={() => void restore()}
+          disabled={pending}
+          aria-label={t('restoreNote', { title })}
+          data-operation="restore"
+          // 題は長いことがあり、確認の文は 200 文字で切られるので、操作の説明を先に置く
+          data-agent-confirm={t('agent', { title })}
+        >
+          <UndoIcon />
+          {t('restore')}
+        </Button>
+        <PurgeButton title={title} disabled={pending} purge={purge} />
+      </div>
+    </li>
+  );
+}
+
+/** 行の「完全に削除」。元に戻せないので、ダイアログで確かめてから消し、AI エージェントには確かめるダイアログごと出さない */
+function PurgeButton({
+  title,
+  disabled,
+  purge,
+}: {
+  title: string;
+  disabled: boolean;
+  purge: () => Promise<void>;
+}) {
+  const t = useTranslations('TrashList');
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger
+        tone="ghost"
+        disabled={disabled}
+        aria-label={t('deleteNote', { title })}
+        data-operation="purge"
+        data-agent-hidden=""
+      >
+        <TrashIcon />
+        {t('delete')}
+      </AlertDialogTrigger>
+      <AlertDialogContent data-agent-hidden="">
+        <AlertDialogTitle>
+          <span className="wrap-anywhere">{t('confirmTitle', { title })}</span>
+        </AlertDialogTitle>
+        <AlertDialogDescription>{t('confirmGuide')}</AlertDialogDescription>
+        <div className={actions}>
+          <AlertDialogClose>
+            <XIcon />
+            {t('cancel')}
+          </AlertDialogClose>
+          <AlertDialogClose value="confirm" tone="danger" action={purge}>
+            <TrashIcon />
+            {t('delete')}
+          </AlertDialogClose>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

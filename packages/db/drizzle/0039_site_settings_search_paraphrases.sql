@@ -1,0 +1,1 @@
+ALTER TABLE "site_settings" ADD COLUMN "search_paraphrases" jsonb DEFAULT '[]'::jsonb NOT NULL;

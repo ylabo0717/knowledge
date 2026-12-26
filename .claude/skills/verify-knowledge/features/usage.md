@@ -1,0 +1,37 @@
+# 利用の記録
+
+使いにくいところを直すために、人の行動（検索、結果を開いた、記事を開いた、公開の確認を開いた、つまずき）を `usage_events` に 1 件 1 行で残す。決まりは `packages/core/src/domain/usage.ts`。画面の行動はブラウザーが `POST /api/v1/usage-events` で送り、トークンでの検索と API が断った操作は API が記録する。
+
+## Sub-features
+
+- `usage-post`: 画面のセッションからは 204。トークンは 403、認証なしは 401、形が違えば 400。同じ `id` の `note_open` を送り直すと、`seconds` が大きいほうになる（ほかの人の `id` は変わらない）。
+- `usage-note-open`: 記事を開くと `note_open` が `seconds: 0` で 1 件。別の画面へ移る・タブを離れると、同じ `id` で秒数を送り直す。自分の記事でも送る。`detail.from` は入口（`updates`・`search`・`header_search`・`outside` など）。
+- `usage-search`: 検索のページは結果が出たときに `search` を 1 回。結果を開くと `search_open`（`rank` は 1 から、続きのページは null）。戻っても送り直さない。
+- `usage-header-search`: ヘッダーの検索は、記事の候補を開いたときに `search` と `search_open`、開かずに閉じたときに `search` だけを送る。打つたびには送らない。
+- `usage-secret`: 秘密情報（`ghp_…` など）を検索すると、行は残るが `detail.q` は null。
+- `usage-stumble`: 画面のセッションでの書き込みが断られると `detail` に操作の名前とコード。見つからない画面・エラーの画面・大きすぎるファイルは画面が送る（`operation` は null）。
+- `usage-notice`: ログインの画面の下の 1 行と、設定の「利用状況の記録」から `/usage-records` が開く。ログインなしで読める。
+- `usage-rollup`: `usage.rollup`（10 分ごと）が「人×日」の `user_active_days` を作り直す。初めては記録を始めた日から、そのあとは昨日と今日（止まっていればその間も）。もう一度動かしても行は変わらない。
+- `usage-stats`: `GET /usage/series?metric=active_users|publishers|frequency|quests&unit=day|week|month|fiscal_year|year`・`/usage/distribution`・`/usage/retention`。管理者のセッションと `usage:read` のトークンは 200、一般の人とほかのトークンは 403。応答に人の ID も名前も入らない。
+- `usage-metrics`: `GET /usage/metrics` は指標と数え方、記録を始めた日。MCP では `usage:read` のトークンにだけ、統計のツール 8 つ（`list_usage_metrics` など）が出て、同じ JSON を返す。
+- `usage-quests`: `usage.rollup` は `user_active_days.quests`・`found` も作る。同じ人が 5 分以内に続けた検索は 1 件で、最後に結果を開けば見つかった。
+- `usage-reading`: `GET /usage/searches`・`/usage/reading`（`from`・`to` は任意、既定は昨日までの 28 日）と `GET /usage/series?metric=quests`。権限は `usage-stats` と同じ。言葉は返すが、だれが探したかは返さない。
+- `web-usage-read`: `/admin/usage` の「読む」のタブから `/admin/usage/read`。タブを替えても単位を持ち越す。「言い換えに追加」は全体設定の欄に 2 つの言葉を足した状態で開き、保存するまで効かない。保存すると「登録済み」になる。
+- `usage-writing`: `GET /usage/writing`（`from`・`to` は `usage-reading` と同じ）と `GET /usage/series?metric=publishers`。`followed` は 7 日前にずらした期間で、公開の確認からの進み方・読まれ方・反応を数える。
+- `web-usage-write`: 「書く」のタブから `/admin/usage/write`。公開の確認を開いて閉じ、もう一度開いて公開したノートは「開き直して公開した」に入る（7 日たつまで出ない）。
+- `usage-content`: `GET /usage/content`（`from`・`to` は `usage-reading` と同じ）と `GET /usage/series?metric=reads`。公開中の公開ノートだけを、いま付いているタグで数える。読まれた数は `note_daily_stats.first_readers` の合計と合う。
+- `web-usage-notes`: 「記事」のタブから `/admin/usage/notes`。タグの表は見出しを押すとその列の多い順になる。単位を替えると「推移」の列だけが変わる。
+- `web-usage`: 管理画面の「利用状況」から `/admin/usage`。単位を替えると上の 2 つの推移だけが変わり、`‹` `›` で前後の期間、月だけ「全期間」。管理者でなければ「ページが見つかりません」。記録がまだなければ、その旨だけが出る。
+
+## Driving it with verify.sh
+
+- **画面。** `SA=$($V login alice)` の Cookie を入れた playwright で、トップから記事を開く → 戻る → `/search?q=<言葉>` で探して 1 件目を開く → 戻る → Ctrl+K で探して候補を Enter で開く → Ctrl+K で探して閉じる → ない記事を開く、の順に操作する。
+- **行。** `$V sql "select kind, channel, day, seconds, detail, note_id, search_id from usage_events order by created_at"` が操作の順に並び、`search_open` の `search_id` が直前の `search` の `id` と同じ。
+- **トークン。** `R=$($V token bob notes:read)` で `GET /search?q=VPN` を呼ぶと `channel = api`、`detail.place = token` の行が 1 つ。
+- **集計。** `$V sql "insert into pgboss.job(name) values ('usage.rollup')"` で、10 分待たずに集計のジョブを動かせる。`$V sql "select * from user_active_days"` と画面の数を突き合わせる。
+
+## Gotchas
+
+- 見ていた時間は、最後の操作から 60 秒を過ぎると止まる。playwright で待つだけだと 60 秒で頭打ちになる。
+- 今日の分は 28 日の数に入らない（昨日まで）。いま操作した検索を画面で確かめるには、`usage_events` の `day` を前の日にずらしてから集計を動かす。
+- 同じタブで同じ条件を 30 分のうちに探し直しても、`search` は増えない。

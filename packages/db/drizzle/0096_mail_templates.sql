@@ -1,0 +1,1 @@
+ALTER TYPE "public"."audit_action" ADD VALUE 'settings.mail_template_changed' BEFORE 'webhook.created';

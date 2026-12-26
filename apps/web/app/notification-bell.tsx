@@ -1,0 +1,207 @@
+'use client';
+
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Button } from '../components/ui/button';
+import { ArrowRightIcon, BellIcon, CheckIcon } from '../components/ui/icons';
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../components/ui/popover';
+import { browserApi, type ShownNotifications } from '../lib/api';
+import { newestRead } from '../lib/newest-read';
+import {
+  isUnread,
+  type NotificationLine,
+  notificationLines,
+  shownThrough,
+  unseenBadge,
+} from '../lib/notification-display';
+import { unseenNotifications } from '../lib/unseen-notifications';
+import { usageFrom } from '../lib/usage';
+import { afterVisibleFor, whileVisible } from '../lib/visible-time';
+import { Failure } from './failure-message';
+import { NotificationRow } from './notification-row';
+import { hint, linkButton } from './styles';
+import { useReadAll } from './use-read-all';
+
+/** ベルに並べる数。残りは「すべての通知を見る」（/notifications）で読む */
+const BELL_LIMIT = 8;
+/** 画面が見えている間、数を数え直す間隔 */
+export const RECOUNT_MS = 60_000;
+
+type Items =
+  | { kind: 'loading' }
+  | { kind: 'shown'; lines: NotificationLine[]; shown: ShownNotifications | undefined }
+  | { kind: 'failed' };
+
+/**
+ * ヘッダーのベル。まだ見ていない通知の数を（フォロー中の新着だけなら青い点を）重ね、押すと新しい通知を並べる。並べたら見たことにして数を消し、
+ * 既読（太字と青い点）はノートを開くか「すべて既読にする」まで残す。
+ * 通知はポインターを載せたときとフォーカスしたときに先に読み始め、開くたびに読み直す（ヘッダーのメニューと同じ）。
+ * ログインしていなければ（数えられなければ）出さない。数えるまでは場所だけを取り、出たときに並びをずらさない
+ */
+export function NotificationBell() {
+  const t = useTranslations('Notifications');
+  const unseen = useUnseen();
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<Items>({ kind: 'loading' });
+  const [load] = useState(() =>
+    newestRead(
+      () => browserApi.notifications.list({ limit: BELL_LIMIT }),
+      (page) =>
+        setList({ kind: 'shown', lines: notificationLines(page), shown: shownThrough(page) }),
+      () => setList({ kind: 'failed' }),
+    ),
+  );
+  const { error, clearError, readAll } = useReadAll(load);
+  const shown = list.kind === 'shown' ? list.shown : undefined;
+  useSeen(open ? shown : undefined);
+
+  if (unseen === 'unavailable') return null;
+  const badge = unseen === 'loading' ? null : unseenBadge(unseen.unseen);
+  // 自分宛てではないので数にせず、自分宛ての通知がないときだけ点で示す
+  const dot = badge === null && unseen !== 'loading' && unseen.followed;
+
+  return (
+    <div className={`relative shrink-0 ${unseen === 'loading' ? 'invisible' : ''}`}>
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          clearError();
+          if (next) load();
+        }}
+      >
+        <PopoverTrigger
+          tone="ghost"
+          size="icon"
+          aria-label={
+            badge !== null ? t('bellUnseen', { badge }) : dot ? t('bellFollowed') : t('title')
+          }
+          onPointerEnter={load}
+          onFocus={load}
+        >
+          <BellIcon className="size-5" />
+        </PopoverTrigger>
+        <PopoverContent
+          align="end"
+          sideOffset={8}
+          // 読み込み中は押せるものが最後の「すべての通知を見る」しかないので、面そのものに置いて、届いた通知を上から読めるようにする
+          initialFocus={list.kind === 'loading' ? 'content' : 'auto'}
+        >
+          <div {...usageFrom('notifications')} className="grid min-w-0 grid-cols-1 gap-2">
+            <div className="flex min-h-8 items-center justify-between gap-2">
+              <PopoverTitle>{t('title')}</PopoverTitle>
+              {shown !== undefined && list.kind === 'shown' && list.lines.some(isUnread) && (
+                <Button
+                  tone="ghost"
+                  size="small"
+                  className="-mr-3.5"
+                  onClick={() => readAll(shown)}
+                >
+                  <CheckIcon />
+                  {t('readAll')}
+                </Button>
+              )}
+            </div>
+            {error && <Failure className="m-0">{error}</Failure>}
+            {list.kind === 'loading' && (
+              <p role="status" className={`${hint} m-0`}>
+                {t('loading')}
+              </p>
+            )}
+            {list.kind === 'failed' && (
+              <p role="status" className={`${hint} m-0`}>
+                {t('failed')}
+              </p>
+            )}
+            {list.kind === 'shown' && list.lines.length === 0 && (
+              <p className={`${hint} m-0`}>{t('none')}</p>
+            )}
+            {list.kind === 'shown' && list.lines.length > 0 && (
+              <ul className="-mx-2 my-0 grid list-none grid-cols-1 p-0">
+                {list.lines.map((item) => (
+                  <NotificationRow
+                    key={item.id}
+                    item={item}
+                    className="rounded-card p-2 hover:bg-subtle-bg"
+                    onOpen={() => setOpen(false)}
+                  />
+                ))}
+              </ul>
+            )}
+            <Link
+              href="/notifications"
+              onClick={() => setOpen(false)}
+              className={`${linkButton('default', 'small')} justify-self-center`}
+            >
+              {t('viewAll')}
+              <ArrowRightIcon />
+            </Link>
+          </div>
+        </PopoverContent>
+      </Popover>
+      {dot && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1.5 right-1.5 size-2.5 rounded-full bg-primary forced-color-adjust-none"
+        />
+      )}
+      {badge !== null && (
+        // 数はボタンの名前で伝えるので、読み上げでは飛ばす。ボタンを押すのを邪魔しない
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-1 -right-1 box-border grid h-5 min-w-5 place-items-center rounded-full bg-danger forced-color-adjust-none px-1 font-bold text-label text-on-primary leading-none tabular-nums"
+        >
+          {badge}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** ベルの数。開いたときと、タブに戻ったときと、タブが見えている間は 1 分ごとに数え直す */
+function useUnseen() {
+  useEffect(
+    () =>
+      whileVisible(document, RECOUNT_MS, () =>
+        unseenNotifications.track(browserApi.notifications.count()),
+      ),
+    [],
+  );
+  return useSyncExternalStore(
+    unseenNotifications.subscribe,
+    unseenNotifications.get,
+    () => 'loading' as const,
+  );
+}
+
+/** 画面に出したところまでを、1 回だけ見たことにする。出していなければ undefined */
+function useSeen(shown: ShownNotifications | undefined) {
+  const last = useRef<string>(undefined);
+  const { through, followedThrough } = shown ?? {};
+  useEffect(() => {
+    if (through === undefined && followedThrough === undefined) return;
+    const key = `${through} ${followedThrough}`;
+    if (key === last.current) return;
+    last.current = key;
+    unseenNotifications.track(browserApi.notifications.seen({ through, followedThrough }));
+  }, [through, followedThrough]);
+}
+
+/** 通知のページ（/notifications）に置き、並べたところまでを見たことにする。何も描かない */
+export function NotificationsSeen({ shown }: { shown: ShownNotifications }) {
+  useSeen(shown);
+  return null;
+}
+
+/** トップの「フォロー中」に置き、見えたら、フォロー中の新着を through まで既読にする。ベルから開かなくても同じ。何も描かない */
+export function FollowNewsReader({ through }: { through: number }) {
+  useEffect(
+    () =>
+      afterVisibleFor(document, 0, () => {
+        unseenNotifications.track(browserApi.notifications.read({ followedThrough: through }));
+      }),
+    [through],
+  );
+  return null;
+}

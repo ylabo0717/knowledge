@@ -1,0 +1,42 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**", "!**/.next", "!**/dist", "!**/drizzle", "!**/tag-logos"] },
+  "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
+  "css": { "parser": { "tailwindDirectives": true } },
+  "javascript": { "formatter": { "quoteStyle": "single", "semicolons": "always" } },
+  "linter": { "enabled": true, "rules": { "preset": "recommended" } },
+  "overrides": [
+    {
+      "includes": ["**/*.test.ts", "**/*.test.tsx", "apps/e2e/tests/**/*.ts"],
+      "plugins": ["./biome-plugins/deterministic-tests.grit"]
+    },
+    {
+      "includes": ["apps/web/**/*.ts", "apps/web/**/*.tsx", "!**/*.test.ts", "!**/*.test.tsx"],
+      "plugins": ["./biome-plugins/design-tokens.grit", "./biome-plugins/focus-outline.grit"]
+    },
+    {
+      "includes": [
+        "apps/web/app/**",
+        "apps/web/components/**",
+        "apps/web/lib/**",
+        "!apps/web/lib/testing/**",
+        "!apps/web/lib/agent-tools.ts",
+        "!apps/web/lib/diagram-image.ts",
+        "!apps/web/lib/emoji-table.ts",
+        "!apps/web/lib/markdown-commands.ts",
+        "!apps/web/lib/own-templates.ts",
+        "!apps/web/lib/page-failure.ts",
+        "!apps/web/lib/public-note-html.ts",
+        "!apps/web/lib/tag-icon.ts",
+        "!**/*.test.ts",
+        "!**/*.test.tsx"
+      ],
+      "plugins": ["./biome-plugins/no-hardcoded-copy.grit"]
+    },
+    {
+      "includes": ["apps/web/**/*.css"],
+      "plugins": ["./biome-plugins/design-tokens-css.grit"]
+    }
+  ]
+}

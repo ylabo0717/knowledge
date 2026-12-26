@@ -1,0 +1,2 @@
+# コンテナの中で動かすシェルスクリプトは、Windows で取り出しても LF のままにする（deploy/create-bucket.sh）
+*.sh text eol=lf

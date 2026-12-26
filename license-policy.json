@@ -1,0 +1,108 @@
+{
+  "allow": [
+    "0BSD",
+    "Apache-2.0",
+    "BlueOak-1.0.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "PostgreSQL",
+    "Unlicense"
+  ],
+  "exceptions": [
+    {
+      "package": "@img/sharp-*",
+      "allow": ["LGPL-3.0-or-later"],
+      "reason": "画像を処理する libvips。Next.js が sharp を通して使う。本番で動かす Linux 版は動的にリンクする別のファイルで、変更せずに使い、差し替えられる"
+    },
+    {
+      "package": "lightningcss*",
+      "allow": ["MPL-2.0"],
+      "reason": "CSS を変換するビルドの道具（Tailwind CSS と Vite が使う）。変更せずに使い、本番のイメージには入れない"
+    },
+    {
+      "package": "axe-core",
+      "allow": ["MPL-2.0"],
+      "reason": "読み上げとキーボードの問題を調べる E2E テストの道具。変更せずに使い、本番のイメージには入れない"
+    },
+    {
+      "package": "@fontsource-variable/noto-sans-jp",
+      "allow": ["OFL-1.1"],
+      "reason": "画面の書体。変更せずに配り、書体だけを売ることはしない。著作権の表示とライセンスの URL は書体のファイルの中にある"
+    },
+    {
+      "package": "caniuse-lite",
+      "allow": ["CC-BY-4.0"],
+      "reason": "ブラウザーの対応状況のデータ。Next.js が使う。変更せずに使い、ライセンスの表示はパッケージの中にある"
+    },
+    {
+      "package": "spdx-*",
+      "allow": ["CC-BY-3.0"],
+      "reason": "この検査が使う SPDX の一覧のデータ。変更せずに開発だけで使う"
+    },
+    {
+      "package": "grafana/grafana",
+      "allow": ["AGPL-3.0-only"],
+      "reason": "監視の画面だけに使う。knowledge とは別のプロセスで、配布元のイメージを変更せずに動かす"
+    }
+  ],
+  "images": {
+    "amazon/aws-cli": "Apache-2.0",
+    "axllent/mailpit": "MIT",
+    "caddy": "Apache-2.0",
+    "ghcr.io/huggingface/text-embeddings-inference": "Apache-2.0",
+    "gotenberg/gotenberg": "MIT",
+    "grafana/grafana": "AGPL-3.0-only",
+    "node": "MIT",
+    "otel/opentelemetry-collector": "Apache-2.0",
+    "pgvector/pgvector": "PostgreSQL",
+    "prom/blackbox-exporter": "Apache-2.0",
+    "prom/prometheus": "Apache-2.0",
+    "versity/versitygw": "Apache-2.0"
+  },
+  "others": [
+    {
+      "name": "draw.io",
+      "type": "application",
+      "license": "Apache-2.0",
+      "file": "apps/web/drawio.json",
+      "pattern": "\"version\": \"([^\"]+)\"",
+      "purl": "pkg:github/jgraph/drawio@v{version}"
+    },
+    {
+      "name": "pg_bigm",
+      "type": "library",
+      "license": "PostgreSQL",
+      "file": "docker/postgres/Dockerfile",
+      "pattern": "ARG PG_BIGM_VERSION=(\\S+)",
+      "purl": "pkg:github/pgbigm/pg_bigm@v{version}"
+    },
+    {
+      "name": "gitleaks.toml",
+      "type": "data",
+      "license": "MIT",
+      "file": "packages/adapters/src/secrets/gitleaks-worker.ts",
+      "pattern": "gitleaks\\.toml、v([\\d.]+) をそのまま写したもの",
+      "purl": "pkg:github/gitleaks/gitleaks@v{version}",
+      "text": "packages/adapters/src/secrets/LICENSE.gitleaks"
+    },
+    {
+      "name": "Lucide",
+      "type": "data",
+      "license": "ISC AND MIT",
+      "purl": "pkg:github/lucide-icons/lucide",
+      "text": "apps/web/components/ui/LICENSE.lucide"
+    },
+    {
+      "name": "cl-nagoya/ruri-v3-130m",
+      "type": "machine-learning-model",
+      "license": "Apache-2.0",
+      "file": "deploy/README.md",
+      "pattern": "--model-id cl-nagoya/ruri-v3-130m --revision ([0-9a-f]{40})",
+      "purl": "pkg:huggingface/cl-nagoya/ruri-v3-130m@{version}"
+    }
+  ]
+}

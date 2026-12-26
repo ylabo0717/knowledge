@@ -1,0 +1,13 @@
+# イメージのビルドに渡さないもの（deploy/Dockerfile）
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+**/coverage
+.git
+.verify
+.env
+.env.*
+!.env.example
+deploy/.env
+deploy/certs

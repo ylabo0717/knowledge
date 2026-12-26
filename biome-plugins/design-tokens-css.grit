@@ -1,0 +1,18 @@
+// globals.css が色を 3 層に分けて使っているかを調べる。決まりは globals.css の冒頭。
+// 生の色（#fff、rgb() など）を書けるのは :root の原始の色だけ。:root と @theme の外で参照できる変数は、@theme の意味の名前（--color-・--radius-・--text-・--font-・--ease-）だけ。
+language css
+
+or {
+  CssDeclaration() as $d where {
+    $d <: r"(?s).*(?:#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\().*",
+    not $d <: within CssQualifiedRule(prelude=$p) where { $p <: r"\s*:root\s*" },
+    register_diagnostic(span=$d, message="生の色を書いている。:root に原始の色として置き、@theme の意味の色から参照する（globals.css の冒頭）")
+  },
+  CssFunction() as $f where {
+    $f <: r"(?s)var\(\s*--.*",
+    not $f <: r"(?s)var\(\s*--(?:color|radius|text|font|ease)-.*",
+    not $f <: within TwThemeAtRule(),
+    not $f <: within CssQualifiedRule(prelude=$p) where { $p <: r"\s*:root\s*" },
+    register_diagnostic(span=$f, message="@theme の色・角丸・文字の大きさ・書体・緩急でない変数（原始の色、Tailwind の --spacing など）を使っている。var(--color-fg) のような @theme の値を使う（globals.css の冒頭）")
+  }
+}

@@ -1,0 +1,1 @@
+ALTER TABLE "feed_items" ADD COLUMN "first_post" boolean DEFAULT false NOT NULL;

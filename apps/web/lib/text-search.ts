@@ -1,0 +1,45 @@
+import type { TextMatch } from '@knowledge/contract';
+import type { SearchQuery } from './note-display';
+
+/** 自分の下書きか本を言葉で探す条件（GET /me/drafts・GET /me/notes・GET /books の q と match）。match を省けばすべての語 */
+export interface TextSearch {
+  q?: string | undefined;
+  match?: TextMatch | undefined;
+}
+
+/** URL の値。空か空白だけか、2 つ以上あれば、ないものとする */
+export const paramText = (value: string | string[] | undefined): string | undefined =>
+  typeof value === 'string' && value.trim() !== '' ? value : undefined;
+
+/** URL の q と match を読む。match は言葉があって、既定のすべての語でないときだけ持つ */
+export function textSearchParams(
+  params: Record<string, string | string[] | undefined>,
+): TextSearch {
+  const q = paramText(params.q);
+  if (q === undefined) return {};
+  return params.match === 'literal' ? { q, match: 'literal' } : { q };
+}
+
+/** q と match を URL に付ける。既定のすべての語なら match は付けない */
+export function setTextSearch(params: URLSearchParams, { q, match }: TextSearch): void {
+  if (!q) return;
+  params.set('q', q);
+  if (match === 'literal') params.set('match', match);
+}
+
+/**
+ * 検索の結果のページで、自分の下書きと本も一緒に探す条件。どちらにもタグ・期間・ブックマーク・タイトルのみの絞り込みがなく、
+ * 絞っているのに絞らないものを混ぜると取り違えるので、そのどれかで絞っていれば探さない（null）。
+ * おすすめは、意味検索の索引に下書きも本も入れないので、すべての語で探す
+ */
+export function besideNotes({
+  q,
+  match,
+  tag,
+  target,
+  period,
+  scope,
+}: SearchQuery): TextSearch | null {
+  if (tag || period || scope === 'bookmarks' || target === 'title') return null;
+  return { q, match: match === 'hybrid' ? 'all' : match };
+}

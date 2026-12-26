@@ -1,0 +1,162 @@
+import { createHash } from 'node:crypto';
+import {
+  type attachmentDetail,
+  type attachment as attachmentSchema,
+  IMAGE_MAX_BYTES,
+  MIB,
+} from '@knowledge/contract';
+import {
+  type Attachment,
+  type AttachmentContent,
+  attachmentPath,
+  authenticateUploadSecret,
+  contentIsTruncated,
+  getAttachment,
+  issueUploadSecret,
+  type PreviewState,
+  readAttachmentText,
+  siteSettings,
+  uploadAttachment,
+  type Viewer,
+} from '@knowledge/core';
+import type { z } from 'zod';
+import { requireScope, requireToken, signedIn } from './authenticate.js';
+import { API_PREFIX, type AppDeps, os } from './context.js';
+
+/** アップロード用の一時 URL のパス。このあとに秘密の値が続く */
+export const UPLOAD_URL_PATH = '/attachments/uploads';
+
+/** 保存する中身の SHA-256（16 進数の小文字）。中核は暗号の実装を持たないので、ここで計算して渡す */
+const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+function toAttachmentOutput(attachment: Attachment): z.input<typeof attachmentSchema> {
+  return {
+    id: attachment.id,
+    filename: attachment.filename,
+    contentType: attachment.contentType,
+    size: attachment.size,
+    url: attachmentPath(attachment),
+  };
+}
+
+type ReadContent = Extract<AttachmentContent, { status: 'read' }>;
+
+function toReadOutput(attachment: Attachment, content: ReadContent) {
+  return {
+    status: 'read' as const,
+    hasText: content.textLength > 0,
+    truncated: contentIsTruncated(content.textLength),
+    pdf: content.pdf && {
+      pageCount: content.pdf.pageCount,
+      coverUrl: `${attachmentPath(attachment)}?variant=cover`,
+      coverWidth: content.pdf.cover.width,
+      coverHeight: content.pdf.cover.height,
+    },
+  };
+}
+
+function toPreviewOutput(
+  attachment: Attachment,
+  preview: PreviewState | null,
+): z.input<typeof attachmentDetail>['preview'] {
+  if (preview?.status !== 'ready') return preview;
+  return {
+    status: 'ready',
+    pdfUrl: `${attachmentPath(attachment)}?variant=pdf`,
+    pageCount: preview.pageCount,
+    coverUrl: `${attachmentPath(attachment)}?variant=cover`,
+    coverWidth: preview.cover.width,
+    coverHeight: preview.cover.height,
+  };
+}
+
+/**
+ * 添付ファイルの手続き。ファイル本体を返す GET /files/{id}/{ファイル名} は
+ * JSON の API ではないので、ここではなく files.ts に置く
+ */
+export function attachmentsRouter(deps: AppDeps) {
+  const upload = async (
+    viewer: Viewer,
+    file: File,
+    errors: {
+      UNSUPPORTED_MEDIA_TYPE: () => Error;
+      PAYLOAD_TOO_LARGE: (options: { data: { fileMaxMib: number } }) => Error;
+    },
+  ) => {
+    const { fileMaxMib } = await siteSettings(deps);
+    const result = await uploadAttachment(
+      deps,
+      viewer,
+      { filename: file.name, bytes: new Uint8Array(await file.arrayBuffer()) },
+      sha256,
+      // 上限は種類で変わるので、中身で種類を見分けたあとに中核が確かめる。超えたことは 400 ではなく 413 で知らせる
+      { image: IMAGE_MAX_BYTES, file: fileMaxMib * MIB },
+    );
+    if (result.kind === 'unsupported_type') throw errors.UNSUPPORTED_MEDIA_TYPE();
+    if (result.kind === 'too_large') throw errors.PAYLOAD_TOO_LARGE({ data: { fileMaxMib } });
+    return toAttachmentOutput(result.attachment);
+  };
+
+  return {
+    upload: os.attachments.upload
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(({ input: { file }, context, errors }) => upload(context.viewer, file, errors)),
+    createUploadUrl: os.attachments.createUploadUrl
+      .use(signedIn(deps))
+      .use(requireToken)
+      .use(requireScope)
+      .handler(async ({ context }) => {
+        const [{ secret, expiresAt }, { fileMaxMib }] = await Promise.all([
+          issueUploadSecret(deps, context.viewer),
+          siteSettings(deps),
+        ]);
+        return {
+          url: `${deps.webOrigin}${API_PREFIX}${UPLOAD_URL_PATH}/${secret}`,
+          expiresAt: expiresAt.toISOString(),
+          fileMaxMib,
+        };
+      }),
+    uploadToUrl: os.attachments.uploadToUrl.handler(async ({ input: { secret, file }, errors }) => {
+      const viewer = await authenticateUploadSecret(deps, secret);
+      if (viewer === null) throw errors.UPLOAD_URL_NOT_FOUND();
+      return upload(viewer, file, errors);
+    }),
+    get: os.attachments.get
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(async ({ input: { id }, context, errors }) => {
+        const found = await getAttachment(deps, context.viewer, id);
+        if (found === null) throw errors.ATTACHMENT_NOT_FOUND();
+        return {
+          ...toAttachmentOutput(found.attachment),
+          dimensions: found.attachment.imageSize,
+          content:
+            found.content?.status === 'read'
+              ? toReadOutput(found.attachment, found.content)
+              : found.content,
+          preview: toPreviewOutput(found.attachment, found.preview),
+        };
+      }),
+    text: os.attachments.text
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(async ({ input: { id, offset, limit }, context, errors }) => {
+        const found = await readAttachmentText(deps, context.viewer, id, { offset, limit });
+        if (found === null) throw errors.ATTACHMENT_NOT_FOUND();
+        const { attachment, content, text } = found;
+        const end = offset + limit;
+        return {
+          ...toAttachmentOutput(attachment),
+          content:
+            content?.status === 'read'
+              ? {
+                  ...toReadOutput(attachment, content),
+                  text: text ?? '',
+                  nextOffset: end < content.textLength ? end : null,
+                }
+              : content,
+        };
+      }),
+  };
+}

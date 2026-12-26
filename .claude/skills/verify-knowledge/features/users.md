@@ -1,0 +1,45 @@
+# ユーザー
+
+`GET /api/v1/users/<ユーザー名>` は、そのユーザー名の人（`id`・`handle`・`displayName`・`disabled`・`email`・`introduction`・`pickedNotes`）を返す。ユーザー名は大文字と小文字を区別する（`GET /notes?author=` と同じ）。退職などで無効になった人も返し、`disabled: true` で知らせ、`email` と `introduction` は null。いなければ 404 `USER_NOT_FOUND`。その人のノートは `GET /notes?author=<ユーザー名>` で読む（[notes.md](./notes.md)）。`GET /api/v1/authors?q=<語>` は、表示名かユーザー名に語を含む「書いた人」の候補を、その人の読めるノートの数とともに返す（ユーザーの一覧ではない。画面のヘッダーの検索の「人」の候補。[web-home.md](./web-home.md)）。
+
+## Sub-features
+
+- `users-get`: いる人は 200 で `{"id":…,"handle":…,"displayName":…,"disabled":…,"email":…,"introduction":{"affiliation":…,"bio":…,"interests":[…],"interestsUpdatedAt":…}}`。画面の `/users/<ユーザー名>` は名前の下に `@ユーザー名` と `mailto:` のアドレスのリンク（無効の人は出さない）。
+- `users-introduction`: 本人がログインのセッションで `PATCH /api/v1/me` に `{"introduction":{"affiliation":…,"bio":…,"interests":[…]}}`（3 つともまとめて）を送ると 200 で、`GET /users/<ユーザー名>` に出る。空白はまとめ、NFKC と小文字でそろえて同じ興味は 1 つにする。興味が変わったときだけ `interestsUpdatedAt` が新しくなり、空にすると null。6 つ以上・区切り（`,` `，` `、`）入り・項目の不足は 400。
+- `web-users-introduction`: 設定の `heading "自己紹介"` の下の `textbox "所属や役割"`・`"ひとこと"`・`"最近の興味"`（「、」区切り）を書いて「保存する」を押すと「保存しました」。人のページの `region "プロフィール"` に出て、書いていない項目は欄ごと出ない。自分のページには `link "自己紹介を編集"`。
+- `web-users-tags`: 人のページの `navigation "よく書くタグ"` に、その人の読めるノートに多いタグが 5 つまで（API は `GET /api/v1/tags?author=<ユーザー名>`）。押すと `/users/<ユーザー名>?tag=<タグ>` でそのタグのノートだけになり、選んだタグは `link "タグ「<タグ>」の絞り込みを外す"`。
+- `users-picked-notes`: ログインのセッションで `PUT /api/v1/me/picked-notes` に `{"noteIds":[…]}`（3 つまで）を送ると、送った順の `pickedNotes` が返り、`GET /users/<ユーザー名>` にも出る。ほかの人のノート・未公開のノートが混ざると 404 で何も変えない。4 つ以上・重なりは 400、トークンは 403。
+- `web-users-picked-notes`: 自分のノートの読む画面の `button "まず読んでほしい"` を押すと `[pressed]` になり、人のページの `heading "まず読んでほしいノート"` の下にカードが出る。4 つ目を選ぶと `alert`「選べるのは 3 つまでです…」。非公開にしたノートは、ほかの人には出ない。
+- `users-common-ground`: `GET /api/v1/users/<ユーザー名>/common-ground` は `items` に `comment`・`link`（`by` は `me` か `them`）・`interests`・`tag` の順で接点を返す。非公開のノートと AI（トークン）のコメントは使わない。自分・無効の人・接点なしは空、いない人は 404。画面では、ほかの人のページの `heading "あなたとの接点"` の下に文で並び、接点がなければ見出しごと出ない。
+- `users-not-found`: いないユーザー名と、大文字と小文字だけが違うユーザー名は 404 `USER_NOT_FOUND`（題「このユーザー名の人は見つかりません」）。
+- `web-users-page`: 画面の `/users/<ユーザー名>` に `heading "<表示名>" [level=1]` と `@<ユーザー名>`、その人のノートのカードの `list`（トップの一覧と同じ項目、続きは `link "次へ"`）。自分のページには「あなたのノートです。…」と、自分の未公開（「未公開」の印。題がなければ下書きの一覧と同じ仮見出しを薄い字で）と非公開のノートも出る。ほかの人のページには、その人の下書きは出ない。いない人は「ページが見つかりません」。無効の人は「退職者」でユーザー名を出さない。ほかの人のページの `@ユーザー名` の下に `button "フォロー"`（[follows.md](./follows.md) の `web-follows-button`）。
+- `web-users-links`: ノートのカードと読む画面の書いた人の名前が `link`（`/url: /users/<ユーザー名>`）。マイページに `link "自分のノートの一覧（下書きを含む）"`。
+- `users-auth`: トークンなしは 401、スコープのないトークンは 403、`notes:read` で読める。
+- `users-list`: `GET /users?q=<語>&limit=<1〜20、既定 10>` が 200 で `{"users":[{"id":…,"handle":…,"displayName":…,"disabled":false}]}`。`@ユーザー名` で呼ぶ人の候補で、表示名かユーザー名に語を含む有効な人を、語で始まる人を先に、同じならユーザー名の文字コードの順。ノートを書いていない人も返し、自分・無効になった人・承認待ちの人は返さない。`q` を省くか `@` だけなら全員から。語のそろえ方は `authors-list` と同じ。`email`・`role` は返さない。応答に `cache-control: private, no-store`。201 文字以上の `q` と範囲の外の `limit` は 400、トークンなしは 401、スコープのないトークンは 403。
+- `authors-list`: `GET /authors?q=<語>&limit=<1〜20、既定 10>` が 200 で `{"authors":[{"id":…,"handle":…,"displayName":…,"disabled":false,"count":…}]}`。表示名かユーザー名に語を含む人（NFKC でそろえて英字の大小を問わず、先頭の `@` は外す。`＠Ｓａｔｏ` でも `sato` を探す。`@` だけなら `{"authors":[]}`）を、`count` の多い順、同じならユーザー名の文字コードの順。`email`・`role` は返さない。応答に `cache-control: private, no-store`。
+- `authors-visibility`: 数えるのは読む人に読めるノート（公開ノートと自分のノート。ゴミ箱を除く）だけ。他人の非公開ノートしかない人は返さず、管理者のトークンでも数えない。無効になった人は返さない。
+- `authors-validation`: `q` がない・空白だけ・201 文字以上、`limit` が 1〜20 の整数でないと 400。トークンなしは 401、スコープのないトークンは 403。
+
+## How to get to it (user POV)
+
+- API の `GET /api/v1/users/<ユーザー名>`（OpenAPI の `/users/{handle}`）と `GET /api/v1/authors?q=`（OpenAPI の `/authors`）、`GET /api/v1/users?q=`（OpenAPI の `/users`）。
+- 画面の `/users/<ユーザー名>`。ノートのカードと読む画面の書いた人の名前、マイページの「自分のノートの一覧（下書きを含む）」から移る。
+
+## Driving it with verify.sh
+
+Preconditions: `$V up` 済み。
+
+- `R=$($V token alice notes:read)`、`$V token bob notes:read`（bob を作る）。
+- `$V capture users-get-200 -H "authorization: Bearer $R" http://localhost:18787/api/v1/users/bob` が 200 で `"handle":"bob"`、`"displayName":"検証 bob"`、`"disabled":false`、`"email":"bob@example.com"`。
+- `$V capture users-get-404 -H "authorization: Bearer $R" http://localhost:18787/api/v1/users/nobody` が 404 `USER_NOT_FOUND`。`/users/BOB` も 404。
+- `$V capture users-get-401 http://localhost:18787/api/v1/users/bob` が 401。
+
+- 書いた人の候補: sato-m（佐藤 美紀、公開 2 件）・sato-r（佐藤 亮、公開 1 件と非公開 1 件）・bob・alice とノートを作る。`T=$($V token carol notes:read)` のあと `$V capture authors-list -G --data-urlencode 'q=佐藤' -H "authorization: Bearer $T" http://localhost:18787/api/v1/authors` が 200 で sato-m（`count` 2）、sato-r（`count` 1。非公開は数えない）の順、`cache-control: private, no-store`。`q=@sato&limit=1` で sato-m だけ。sato-r のトークンで同じ要求をすると sato-r の `count` は 2（自分の非公開も数える）。
+- 呼ぶ人の候補: `$V token` で alice・bob・carol を作り（ノートは作らない）、alice のトークン（`notes:read`）で `$V capture users-list -H "authorization: Bearer $T" http://localhost:18787/api/v1/users` が 200 で bob・carol（alice は出ない）、`cache-control: private, no-store`。`?q=@bo` で bob だけ。`$V sql "update users set status = 'disabled' where handle = 'bob'"` のあとは bob が出ない。
+- 画面: alice と bob でノート（公開・下書き・非公開）を作り、自分のページ・bob のページ・いない人・カードの名前・マイページのリンクを確かめる。
+
+## Gotchas
+
+- ログインで作った人の表示名はアドレスの `@` の前（bob は「bob」。SSO で氏名が届いた人は氏名）、`$V token` で先に作った人は「検証 <名前>」のまま。
+- ユーザーは最初のログインか `$V token` で作られる。一度も作られていない人は 404。
+- API は `NODE_ENV=production` で動くので、コードを変えたら `down` して `up` し直さないと古いまま。

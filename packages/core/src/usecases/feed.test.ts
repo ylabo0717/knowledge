@@ -1,0 +1,260 @@
+import { describe, expect, it } from 'vitest';
+import type { NoteSummary, Viewer } from '../domain/note.js';
+import { tagKey } from '../domain/tag.js';
+import type { FeedCursor, FeedItem, FeedPage, Muted, NoteRepository } from '../ports/index.js';
+import { listFeed } from './feed.js';
+
+const at = new Date('2026-11-26T10:00:00+09:00');
+const minutes = (n: number) => new Date(at.getTime() + n * 60_000);
+
+const viewer: Viewer = { kind: 'session', userId: 'u-reader', role: 'member' };
+
+const summary = (id: string, revision = 1): NoteSummary => ({
+  id,
+  owner: { id: 'u-owner', handle: 'owner', displayName: '持ち主', disabled: false },
+  published: true,
+  title: `題 ${id}`,
+  number: 1,
+  tags: [],
+  emoji: null,
+  aiGenerated: false,
+  revision,
+  visibility: 'public',
+  status: 'normal',
+  createdByType: 'human',
+  lastEditedByType: 'human',
+  createdAt: at,
+  updatedAt: at,
+});
+
+const item = (
+  noteId: string,
+  revisionId: string,
+  seq: number,
+  over: Partial<FeedItem> = {},
+): FeedItem => ({
+  revisionId,
+  noteId,
+  kind: 'new',
+  authorType: 'human',
+  firstPost: false,
+  at,
+  seq,
+  ...over,
+});
+
+/** 公開中の版。ノートの ID ごとに、その番号と、公開したときに作った書き出し（作る前に公開した版は null） */
+type Published = Record<
+  string,
+  { revision: number; excerpt: string | null; note?: Partial<NoteSummary> }
+>;
+
+/**
+ * フィードの項目の page を返し、published のノートを読む人に並べるとする依存。版の ID は numbers の番号を持つ。
+ * 受け取った条件を覚えておく
+ */
+function setup(page: FeedPage, published: Published, numbers: Record<string, number> = {}) {
+  const feedQueries: { after?: FeedCursor; limit: number }[] = [];
+  const summaryQueries: { ids: string[]; readableBy: string }[] = [];
+  const revisionQueries: string[][] = [];
+  const unused = async (): Promise<never> => {
+    throw new Error('この操作では使わない');
+  };
+  const notes: NoteRepository = {
+    create: unused,
+    findById: unused,
+    findDraft: unused,
+    list: unused,
+    findSummaries: unused,
+    findLinkPreviews: async (ids, readableBy) => {
+      summaryQueries.push({ ids, readableBy });
+      // 順番は決めないので、逆に返す
+      return ids
+        .flatMap((id) => {
+          const p = published[id];
+          return p ? [{ note: { ...summary(id, p.revision), ...p.note }, excerpt: p.excerpt }] : [];
+        })
+        .toReversed();
+    },
+    hasSharedNotes: unused,
+    findRevisionNumbers: async (ids) => {
+      revisionQueries.push(ids);
+      return new Map(ids.flatMap((id) => (id in numbers ? [[id, numbers[id] ?? 0]] : [])));
+    },
+    listPublicAfter: unused,
+    findPublishedBodies: unused,
+    countTags: unused,
+    latestPublicLink: unused,
+    listAuthors: unused,
+    resolveLinks: unused,
+    listBacklinks: unused,
+    listOutgoingLinks: unused,
+    listMentions: unused,
+    findPublishedByTitles: unused,
+    countBacklinks: unused,
+    listPublished: unused,
+    countHumanRevisionsByDay: unused,
+    listRevisions: unused,
+    findRevision: unused,
+    isPublishedRevision: unused,
+    usedAttachmentIds: unused,
+    listAttachmentWriters: unused,
+    listWriters: unused,
+    isAttachmentListedFor: unused,
+    listTokenWrites: unused,
+    update: unused,
+    listOpenSessions: unused,
+    closeSession: unused,
+    publish: unused,
+    changeAccess: unused,
+    listTrash: unused,
+    listDrafts: unused,
+    countOwn: unused,
+    setPinned: unused,
+    setAcceptsComments: unused,
+    setStatus: unused,
+    purgeTrashed: unused,
+    purgeTrashedNote: unused,
+    listChanges: unused,
+    latestChangeSeq: unused,
+  };
+  const feed = {
+    add: unused,
+    list: async (query: { after?: FeedCursor; limit: number }) => {
+      feedQueries.push(query);
+      return page;
+    },
+  };
+  return { deps: { feed, notes }, feedQueries, summaryQueries, revisionQueries };
+}
+
+describe('listFeed', () => {
+  it('指定した人だけのノートは、指定された人には公開中の版の項目だけを返し、選ぶ前に公開した版があることを知らせない。持ち主にはすべて返す', async () => {
+    const restricted = { visibility: 'restricted' } as const;
+    const s = setup(
+      { items: [item('n-1', 'r-2', 9, { kind: 'update' }), item('n-1', 'r-1', 8)], next: null },
+      { 'n-1': { revision: 2, excerpt: '書き出し', note: restricted } },
+      { 'r-1': 1, 'r-2': 2 },
+    );
+    const revisions = async (userId: string) =>
+      (await listFeed(s.deps, { ...viewer, userId }, { limit: 20 })).items.map((i) => i.revision);
+    expect(await revisions(viewer.userId)).toEqual([2]);
+    expect(await revisions('u-owner')).toEqual([2, 1]);
+  });
+
+  it('フィードの項目を並びのまま、ノートのいまの見出しと、種類・公開した版の番号・書いた人の種類・公開した時刻・届いた順の番号を付けて返す', async () => {
+    const next: FeedCursor = { seq: 7 };
+    const s = setup(
+      {
+        items: [
+          item('n-2', 'r-5', 9, { kind: 'update', authorType: 'agent', at: minutes(-10) }),
+          // あとから届いた項目は、公開した時刻が前でも先に並ぶ
+          item('n-1', 'r-4', 8, { at: minutes(-40) }),
+          // 同じノートが新規と書き足しで 2 度流れることがある
+          item('n-2', 'r-3', 7, { at: minutes(-30) }),
+        ],
+        next,
+      },
+      {
+        'n-1': { revision: 1, excerpt: '一つ目の書き出し' },
+        'n-2': { revision: 2, excerpt: null },
+      },
+      { 'r-5': 2, 'r-4': 1, 'r-3': 1 },
+    );
+    const after: FeedCursor = { seq: 10 };
+
+    expect(await listFeed(s.deps, viewer, { after, limit: 3 })).toEqual({
+      items: [
+        {
+          note: summary('n-2', 2),
+          kind: 'update',
+          revision: 2,
+          excerpt: null,
+          authorType: 'agent',
+          firstPost: false,
+          at: minutes(-10),
+          seq: 9,
+        },
+        {
+          note: summary('n-1', 1),
+          kind: 'new',
+          revision: 1,
+          excerpt: '一つ目の書き出し',
+          authorType: 'human',
+          firstPost: false,
+          at: minutes(-40),
+          seq: 8,
+        },
+        {
+          note: summary('n-2', 2),
+          kind: 'new',
+          revision: 1,
+          excerpt: null,
+          authorType: 'human',
+          firstPost: false,
+          at: minutes(-30),
+          seq: 7,
+        },
+      ],
+      next,
+    });
+    expect(s.feedQueries).toEqual([{ after, limit: 3 }]);
+    expect(s.revisionQueries).toEqual([['r-5', 'r-4', 'r-3']]);
+  });
+
+  it('書き出しは、項目の版がいまも公開中の版のときだけ添える。前の版の項目には、いまの版の書き出しを添えない', async () => {
+    const s = setup(
+      { items: [item('n-1', 'r-7', 2, { kind: 'update' }), item('n-1', 'r-2', 1)], next: null },
+      { 'n-1': { revision: 3, excerpt: 'いまの版の書き出し' } },
+      { 'r-7': 3, 'r-2': 1 },
+    );
+
+    const page = await listFeed(s.deps, viewer, { limit: 2 });
+    expect(page.items.map(({ revision, excerpt }) => ({ revision, excerpt }))).toEqual([
+      { revision: 3, excerpt: 'いまの版の書き出し' },
+      { revision: 1, excerpt: null },
+    ]);
+  });
+
+  it('読む人の一覧に並ばないノート（他人の非公開、ゴミ箱、なくなったもの）の項目は除く。続きがあっても limit 件より少ないことがある', async () => {
+    const next: FeedCursor = { seq: 1 };
+    const s = setup(
+      {
+        items: [item('n-hidden', 'r-3', 3), item('n-1', 'r-2', 2), item('n-gone', 'r-1', 1)],
+        next,
+      },
+      { 'n-1': { revision: 1, excerpt: null } },
+      { 'r-3': 1, 'r-2': 1 },
+    );
+
+    const page = await listFeed(s.deps, viewer, { limit: 3 });
+    expect(page.items.map((i) => i.note.id)).toEqual(['n-1']);
+    expect(page.next).toEqual(next);
+    // 一覧と同じ判定（isListedFor）で、読む人として読む
+    expect(s.summaryQueries).toEqual([
+      { ids: ['n-hidden', 'n-1', 'n-gone'], readableBy: 'u-reader' },
+    ]);
+  });
+
+  it('muted を渡すと、ミュートした人のノートと、ミュートしたタグの付いたノートと、ミュートしたノートの項目を除く。同じノートの項目はすべて除く', async () => {
+    const s = setup(
+      {
+        items: [item('n-1', 'r-3', 3), item('n-2', 'r-2', 2), item('n-1', 'r-1', 1)],
+        next: null,
+      },
+      { 'n-1': { revision: 2, excerpt: null }, 'n-2': { revision: 1, excerpt: null } },
+      { 'r-3': 2, 'r-2': 1, 'r-1': 1 },
+    );
+    const idsWith = async (over: Partial<Muted>, reader = viewer) => {
+      const muted = { tags: [], authorIds: [], noteIds: [], ...over };
+      return (await listFeed(s.deps, reader, { limit: 3, muted })).items.map((i) => i.note.id);
+    };
+    expect(
+      await idsWith({ tags: [tagKey('日報')], authorIds: ['u-other'], noteIds: ['n-9'] }),
+    ).toEqual(['n-1', 'n-2', 'n-1']);
+    expect(await idsWith({ authorIds: ['u-owner'] })).toEqual([]);
+    expect(await idsWith({ noteIds: ['n-1'] })).toEqual(['n-2']);
+    // 自分のノートは隠さない
+    expect(await idsWith({ noteIds: ['n-1'] }, { ...viewer, userId: 'u-owner' })).toHaveLength(3);
+  });
+});

@@ -1,0 +1,128 @@
+# knowledge
+
+ナレッジ共有サービス。決まりは、破ると落ちる形（構造 → 型 → lint → テスト）でコードに書く。この順に、できるだけ手前で守る。
+「なぜそうしたか」は、それを守るコードのすぐ上のコメントに書く。設計の文書は別に作らない。文書に書くのは、コードで守れない決まりと手順だけ（このファイル、`.claude/skills/`、`deploy/README.md`）。
+
+## コンセプト
+
+- Web で書く Markdown ノート。書いたものは基本的に公開（非公開は例外で、管理者は閲覧可）
+- ノートの持ち主は 1 人。持ち主が選んだ共同編集者も書けるが、書くのは同時に 1 人で、交代で書く。リアルタイム共同編集はしない
+- API ファースト。画面・AI エージェント（MCP）・ほかのシステムはすべて同じ API を使う
+- 人が書いたものと AI が書いたものを、版・ノート・フィードで区別する
+
+## 構成
+
+| パス                | 役割                                                                                                                                                                                                                           |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/web`          | Next.js 16。表示専用の層。業務ロジックを持たず、API を呼ぶだけ                                                                                                                                                                 |
+| `apps/api`          | 独立した Hono サーバー。oRPC で REST（`/api/v1`）と OpenAPI を提供し、MCP（`/mcp`）も載せる                                                                                                                                    |
+| `apps/worker`       | pg-boss のジョブ処理（アウトボックスの配信、版の区切り、索引更新、集計、通知）                                                                                                                                                 |
+| `apps/e2e`          | 主要な流れの E2E テスト（Playwright）。本番のビルドの画面・API・ジョブ処理をまとめて動かし、画面だけを操作する                                                                                                                 |
+| `plugins/knowledge` | AI エージェントに MCP の接続と Skill を配るプラグイン。リポジトリがそのままマーケットプレイス（`.claude-plugin/marketplace.json`）になる。中身を変えたら `plugin.json` の `version` を上げる（上げないと、入れた人に届かない） |
+| `packages/core`     | 中核のロジックと接続口（ポート）。外部の製品もほかのパッケージも読み込まない                                                                                                                                                   |
+| `packages/contract` | API の契約（oRPC + zod）。画面・API・MCP・外部クライアントが共有する                                                                                                                                                           |
+| `packages/db`       | Drizzle のスキーマとマイグレーション                                                                                                                                                                                           |
+| `packages/adapters` | 接続口の実装（S3 互換ストレージなど）。各接続口に共通テストを用意する                                                                                                                                                          |
+| `packages/markdown` | unified による Markdown → HTML の変換と無害化、リンク・タグ・見出しの抽出                                                                                                                                                      |
+| `packages/logger`   | 画面（ブラウザー・サーバー）・API・ジョブ処理で共通のロガー（LogTape）。各プロセスの入口で `setupLogger()` を呼ぶ                                                                                                              |
+| `packages/metrics`  | API・ジョブ処理で共通の OpenTelemetry の計測。各プロセスの入口で `setupMetrics()` を呼ぶ。送り先の環境変数がなければ何もしない                                                                                                 |
+
+## 開発の原則
+
+- **TDD**: 振る舞いを変える変更は、先に失敗するテストを書いてから実装する。バグ修正は再現するテストから始める。テストは実装の詳細ではなく、外から見える振る舞い（中核の関数、API の契約）を確かめる
+- **テストは決定的に**: CI で走るテストの結果は、機械の速さ・混み具合・いまの時刻で変わってはならない。同じコードなら何度走らせても同じ結果になるようにする
+  - かかった時間を測って比べない。速さは `*.bench.ts` のベンチマークで測り、CI では走らせない（`pnpm --filter <パッケージ> bench`）。計算の手間に上限があることは、時間ではなく上限を超える入力での結果で確かめる
+  - 時刻は時計を、時間の上限はタイマーを注入し、テストが決めて進める（例: `packages/adapters/src/testing/manual-timers.ts`）
+  - 別のスレッドや外の処理と時間で競わせない。終わらない処理は、テストが止めるまで返らない偽物で作る（例: `packages/adapters/src/testing/blocking-worker.ts`）
+  - テストの時間の上限は止まったテストを見つけるためだけに使い、上限に近い重さのテストは書かない
+  - `pnpm lint`（Biome）のプラグイン `biome-plugins/deterministic-tests.grit` が、テストの中のいまの時刻や経過時間に頼る書き方を落とす（落とす書き方の一覧はプラグインが正本）
+- **自分の想定の外を確かめる**: 振る舞いを足すか変えたら、実装を始める前に次の 4 つに当てはまる場面を挙げ、当てはまるものにテストを書く。これまでの総点検で見つかった不具合の多くは、このどれかの漏れだった
+  - **順番**: 応答を待つ間に続けて打つ・もう一度押す、ほかのページへ移って戻る、ほかのタブや人が先に変える
+  - **失敗**: 応答だけが届かずに送り直す、途中の 1 件だけが失敗する、読み込みに失敗する
+  - **データ**: 0 件、続きのページがある件数、題がない、切れ目のない長い語、記号を含む語、同じ人や同じ名前の重なり
+  - **ほかの画面**: 同じ部品・同じデータを使うほかの画面、非公開・下書き・ゴミ箱のノート、狭い幅（下限の 320px まで）、キーボードだけの操作
+- **不具合は種類ごと直す**: 不具合を直すときは、同じ原因の箇所をリポジトリ全体で探して一緒に直し、探した範囲と結果を PR の説明に書く。機械で見分けられる種類なら、lint・型・共通のテスト・全ページの巡回（`apps/e2e/tests/every-page.spec.ts`。どのページにも、崩れやすいデータ・いくつもの幅・2 つの言語で、エラー・見た目の崩れ・読み上げの問題がないか）のどれかで再び入らないようにする。崩れ方がデータによるときは、巡回のデータ（`awkward-data.ts`）に足す
+- **品質特性ごとに確かめる**: テストだけでは確かめられず、実際に動かして確かめることは verify-knowledge スキルの [release-checklist.md](./.claude/skills/verify-knowledge/release-checklist.md)（ISO/IEC 25010）が正本。振る舞いを変えたら関係する特性の項目を、リリースの前は「実機」の項目を全部確かめる。項目が足りなければ同じプルリクエストで足す
+- **YAGNI**: 依頼にない機能・設定・引数・汎用化は作らない。拡張点は必要になった時点で足す
+- **DRY**: 同じ知識を二か所に書かない。型と入力検証は `packages/contract` の zod スキーマから導き、画面・API・MCP で書き直さない。偶然似ているだけのコードは無理にまとめない
+- **SSOT**: API の形は `packages/contract`、DB の形は `packages/db` のスキーマ、決まりは下の表の仕組みが正本。ほかの文書やコードに写さず、正本を参照する
+- **小さく変える**: 1 つのプルリクエストに目的は 1 つ。リファクタリングと振る舞いの変更を同じコミットに混ぜない。`pnpm check` が通るまでを完了とする
+
+## 仕組みで守っている決まり
+
+破ると、右の仕組みが落ちる。決まりを変えるときは、右の仕組みを直す。同じ注意を 2 回書きたくなったら、文に書き足さず、ここに 1 行増やす。
+
+| 決まり                                                                                                                               | 守らせる仕組み                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 中核に外部の製品を持ち込まない。依存は外から中への一方向。UI SDK は `apps/web/components/ui/` からだけ使う。計測の自動計装を使わない | `pnpm depcheck`（`.dependency-cruiser.cjs`）                                                                                                                                                                                                  |
+| テーブルに書くのは、持ち主のモジュールだけ                                                                                           | `packages/adapters/src/table-owners.test.ts`                                                                                                                                                                                                  |
+| PostgreSQL の拡張は、オンプレと Amazon RDS の両方で使えるものに限る                                                                  | `packages/db/src/migrations.test.ts`                                                                                                                                                                                                          |
+| 同じ接続口の実装は、入れ替えても同じ約束を守る                                                                                       | 接続口ごとの共通テスト（`packages/adapters/src/*/contract.ts`）                                                                                                                                                                               |
+| 版の約束（保存した本文を失わない、確かめた内容だけを公開する）                                                                       | 実装は `packages/adapters/src/notes/contract.ts` と `packages/core/src/usecases/notes.test.ts`。すべての順番はモデルの検査（`packages/core/src/verification/`）で調べ、実装との一致は verify-revision-sessions スキルの手順で人が突き合わせる |
+| API は壊れた入力を決まったエラーで断る。操作を足すと自動で増える                                                                     | `apps/api/src/bad-input.test.ts`                                                                                                                                                                                                              |
+| 利用者が書いた文字を返す MCP のツールは、その中の指示に従わないよう伝える                                                            | `apps/api/src/mcp.test.ts`                                                                                                                                                                                                                    |
+| 画面の色・文字の大きさ・角丸は `globals.css` の `@theme` の値だけを使う                                                              | `pnpm lint`（`biome-plugins/design-tokens*.grit`）                                                                                                                                                                                            |
+| 画面の文言を直に書かない。日本語と英語でそろえる。使う場所を会社に限定しない                                                         | `pnpm lint`（`no-hardcoded-copy.grit`）、`apps/web/i18n/messages.test.ts`                                                                                                                                                                     |
+| ほかの人に見えるものを AI エージェントが変えるときは、人に確かめる                                                                   | `apps/web/app/agent-operations.test.ts`                                                                                                                                                                                                       |
+| どのページにもタブのタイトルがある                                                                                                   | `apps/web/app/page-titles.test.ts`                                                                                                                                                                                                            |
+| どのページも、狭い幅・2 つの言語・文字 200% で崩れず、読み上げられる                                                                 | `apps/e2e/tests/every-page.spec.ts`                                                                                                                                                                                                           |
+| テストが、いまの時刻や経過時間に頼らない                                                                                             | `pnpm lint`（`deterministic-tests.grit`）                                                                                                                                                                                                     |
+| 配布の設定（外に開くのは前段だけ、ログの上限、秘密の値、バックアップの順）                                                           | `scripts/deploy-config.test.ts`                                                                                                                                                                                                               |
+| 使ってよいライセンスだけを使う                                                                                                       | `pnpm run sbom`（`license-policy.json`）                                                                                                                                                                                                      |
+| 見直しを終えてから push する                                                                                                         | Git フック（`scripts/review-gate.mjs`）                                                                                                                                                                                                       |
+
+## 守ること
+
+仕組みだけでは守りきれないものと、手順。守らせる仕組みを作れたら、上の表に移す。
+
+- 書き込みは、次の「書き込みの原則」の 3 つに従う
+  1. 書き込み API は、その操作で確定した状態を同じトランザクションで返し、読み直さない
+  2. クライアントは、送った内容と応答を比べてから保存済みにする
+  3. 公開は、利用者が確かめたバージョン番号・公開範囲・公開中の版をまとめて照合する
+- 接続口の形はこちらの言葉で定義し、SQL・S3・検索製品の型を中核に漏らさない
+- 接続口の実装を足したら、その接続口の共通テストに登録する。共通テストがなければ作る
+- Markdown の変換は閲覧時ではなく公開時（コメントは書いたとき）に行い、結果を DB に保存する（自動保存では変換しない）。書く画面の「プレビュー」（`POST /preview`）だけは、プレビューが見えている間、入力が止まるたびに変換して返し、保存しない
+- 依存・コンテナイメージ・同梱するファイルを足したり替えたりしたら、`pnpm run sbom` でライセンスを確かめる（CI でも走る）。使ってよいライセンスと例外の理由は `license-policy.json` が正本。例外を足すときは、使い方（配るか、変更するか、画面に出すか）がライセンスの条件に合うことを確かめて理由に書く
+- オブジェクトストレージは S3 の標準的な操作（保存・取得・削除・情報取得・分割アップロード）だけを使う
+- 管理者の権限は API トークンに付けない。他人の非公開ノートはトークン経由では読めない
+- 画面かメールの日本語の文章を足すか変えたら、プルリクエストを出す前に `/yomiyasu`（Skill ツールの `yomiyasu:yomiyasu`）で精査して見直す。見直す文章は、コミットしたあと `node scripts/review-gate.mjs wording` で出す。wording スキル（.claude/skills/wording/SKILL.md）の決まりと用語は yomiyasu の決まりより優先し、日本語の意味が変わったら英語も直す。終わったら `node scripts/review-gate.mjs record yomiyasu` で記録し、直した文（前 → 後）を PR の説明に書く。記録のない push は、次の `/simplify`・`/code-review`・`/security-review` と同じ Git フックが止める。文章を直すとコードも変わるので、この 3 つより先に行う
+- コードを変えたら、実装とテストを終えたあと、プルリクエストを出す前に `/simplify origin/main...HEAD`（Skill ツールの `simplify`）で、main から変えたコードを整理する。対象は変えたコードと、それと重なる既存のコードまでにし、もっと広い整理は別のプルリクエストにする。振る舞いは変えず、テストで確かめてから、整理だけのコミットにする。終わったら `node scripts/review-gate.mjs record simplify` で記録する
+- 続けて `/code-review medium origin/main...HEAD`（Skill ツールの `code-review`）を実行する。そのあと [REVIEW.md](./REVIEW.md) の「差分の外も読んで確かめるもの」を、差分に 1 つずつ当てはめて確かめる（`/code-review` は REVIEW.md を読まないことがあり、変えた振る舞いのテスト漏れと、コメントや CLAUDE.md とのずれを見落としやすい）。見つかった問題を直し、直した所を確かめ直してから `node scripts/review-gate.mjs record code-review` で記録する。直さない指摘は、理由を PR の説明に書く
+- 続けて `/security-review`（Skill ツールの `security-review`）も実行する（`origin/HEAD` がないと落ちるので、先に `git remote set-head origin main`）。見つかった問題は直してもう一度レビューし、問題がないことを確かめてから `node scripts/review-gate.mjs record security-review` で記録して push する。結果は PR の説明に書く。`/simplify`・`/code-review`・`/security-review` のどれでも、コードを直すとそれまでの記録は無効になるので、直した所を前の見直しの観点でも確かめて記録し直す。記録のない push は Git フックが止めるので、先に `pnpm install` でフックを入れておく。レビューせずに記録したり、`--no-verify` で飛ばしたりしない（文書だけの変更は対象外）
+- プルリクエストはドラフトで出し、自動レビューが収束するまでドラフトのままにする（下の「プルリクエストの流れ」）
+- プルリクエストに付ける動作の証拠（スクリーンショット・API の応答・計測）は、その PR の artifacts に載せる。共有フォルダーやスレッドに置くだけにしない（手順は verify-knowledge スキルの「プルリクエストに載せる」）
+- 実際に動かして確かめるときは、応答の速さも確かめる。画面か API の振る舞いを変えたら、変えた操作の、押してから結果が出るまでの時間を本番のビルドで測り、変更前と変更後の値を PR に書く（手順・目安・目安を超えたときの扱いは verify-knowledge スキルの「応答の速さを確かめる」）
+- 画面を変えたら、変わった部分を切り出した変更前（BEFORE）と変更後（AFTER）のスクリーンショットを 1 枚に並べ、PR の artifacts に加えて、依頼を受けた会話（スレッド）の返信にも必ず貼る。全画面を並べるだけにしない（手順は verify-knowledge スキルの「画面の変更を見せる」）
+- コメントやドキュメントは日本語で書く
+- 個人開発の OSS なので、特定の会社の情報（社名、社内のシステム・人・規則・事情、本物の社内データ）を、コード・文書・コミット・プルリクエスト・issue に書かない。例やテストのデータは作ったものを使い、理由は「会社で使うとき」のように一般の言い方で書く
+
+## プルリクエストの流れ
+
+自動レビューが収束する（いまの head のレビューが終わり、未解決の指摘が 🟡 と 🟣 も含めて 0 件になる）までは、必ずドラフトにしておく。使っている道具の既定が ready でも、この流れを優先する。
+
+1. **ドラフトで出す**: `gh pr create --draft`（REST なら `draft=true`）。ドラフトの間は自動レビューだけが走り、CI は走らない
+2. **指摘を直す**: push のたびにレビューし直される。直さない指摘には理由を返信し、スレッドを解決する。これを 0 件になるまで繰り返す。`review` 自体が時間切れなどで失敗したときは、ready の切り替えでは走り直さないので、Claude review の実行を再実行する（`gh run rerun`、REST なら `actions/runs/<実行の ID>/rerun-failed-jobs`）
+3. **ready for review にする**: `gh pr ready <番号>`。ここで初めて CI が走る
+4. **CI が通ったらマージする**: ドラフトのときの `check`（skipped）ではなく、ready にしたあとの `check` の成功を確かめる。CI のあとに main が進んでいたら、main を手元で取り込み、`pnpm check` と、変えた画面に関わる E2E テストを通してからマージする（別々に通った 2 つの変更が、合わさると落ちることがある）。取り込んで直しが要らなければ、push はしない
+5. **ready にしたあとに push するとき**: 直すときも main を取り込むだけのときも、先にドラフトへ戻し（`gh pr ready <番号> --undo`）、push して 2 からやり直す。閉じて開き直すときも同じ。CI とレビューは同時に始まるので、ready のままだと CI はレビューを待たずに失敗する
+
+クラウドのセッションなどで `gh pr` が使えないときは、`gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/ready_for_review` と `.../ccr/convert_to_draft` で切り替え、スレッドは `.../ccr/comments/<コメントの ID>/resolve` で解決する。
+収束する前に ready にすると、CI の最初の「自動レビューが収束しているかの確認」が失敗する。ドラフトに戻して 2 から進める。
+
+## コマンド
+
+```bash
+docker compose up --build   # アプリもミドルウェアもまとめてコンテナで起動（web: http://localhost:3000）
+
+# 開発（pnpm dev で変更をすぐ反映する）ではミドルウェアだけをコンテナで起動する
+pnpm install
+docker compose up -d postgres versitygw create-bucket mailpit gotenberg   # PostgreSQL（pg_bigm, pgvector）、VersityGW、Mailpit（ログインのコードと通知のメールは http://localhost:8025）、Gotenberg（Word・PowerPoint の変換）
+pnpm --filter @knowledge/db db:migrate
+pnpm dev                    # web: http://localhost:3000 / api: http://localhost:8787/api/v1
+pnpm check               # lint + typecheck + test + depcheck
+```
+
+S3 互換ストレージでの共通テストは `S3_TEST_ENDPOINT=http://localhost:7070 pnpm --filter @knowledge/adapters test` で実行する。
+DB を使うテストは `TEST_DATABASE_URL=postgres://knowledge:knowledge@localhost:5432/postgres pnpm --filter @knowledge/db test` で実行する（テストごとに使い捨ての DB を作って消す）。CI ではこれらも `check` ジョブで走らせる。
+E2E テストは、上のミドルウェアを起動してマイグレーションを当て、`pnpm build` のあと `pnpm --filter @knowledge/e2e e2e` で実行する（初回は `pnpm --filter @knowledge/e2e exec playwright install chromium`。`pnpm dev` が動いていればそれを使い、ビルドは要らない）。1 件ごとに時間がかかるので、壊れると困る流れと全ページの巡回だけを置き、細かい場合分けは単体テストで確かめる。巡回のデータだけは、画面ではなく API で用意する。
+スキーマを変えたら `db:generate` でマイグレーションを作って一緒にコミットする。CI は生成し忘れを検出する。

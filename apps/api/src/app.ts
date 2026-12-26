@@ -1,0 +1,302 @@
+import { contract, IMAGE_MAX_BYTES, MIB, WRITER_HEADER } from '@knowledge/contract';
+import { authenticateUploadSecret, checkReadiness, siteSettings } from '@knowledge/core';
+import { getLogger } from '@knowledge/logger';
+import { OpenAPIHandler } from '@orpc/openapi/fetch';
+import { ORPCError, onError } from '@orpc/server';
+import { ResponseHeadersPlugin } from '@orpc/server/plugins';
+import { Hono, type MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { getCookie } from 'hono/cookie';
+import { csrf } from 'hono/csrf';
+import { HTTPException } from 'hono/http-exception';
+import { secureHeaders } from 'hono/secure-headers';
+import { adminRouter } from './admin.js';
+import { announcementRouter } from './announcement.js';
+import { attachmentsRouter, UPLOAD_URL_PATH } from './attachments.js';
+import { authRouter, meRouter } from './auth.js';
+import {
+  authenticateRequest,
+  bearerSecret,
+  LOGIN_CHALLENGE_COOKIE,
+  SESSION_COOKIE,
+} from './authenticate.js';
+import { authorsRouter } from './authors.js';
+import { avatarsRoute } from './avatars.js';
+import { bookmarkedRouter, bookmarksRouter } from './bookmarks.js';
+import { booksRouter } from './books.js';
+import { changesRouter } from './changes.js';
+import { commentsRouter } from './comments.js';
+import { API_PREFIX, type AppDeps, os } from './context.js';
+import { draftsRouter, openTasksRouter, ownNotesRouter } from './drafts.js';
+import { feedRouter } from './feed.js';
+import { filesRoute, htmlRoute } from './files.js';
+import { myFollowsRouter, tagFollowRouter, userFollowRouter } from './follows.js';
+import { insightsRouter, noteInsightRouter, yearReviewRouter } from './insights.js';
+import { mcpEndpoint } from './mcp.js';
+import { noteMarkdownRoute } from './note-markdown.js';
+import { notesRouter, previewRouter } from './notes.js';
+import { notesZipRoute } from './notes-zip.js';
+import { notificationsRouter } from './notifications.js';
+import { generateOpenApi } from './openapi.js';
+import { PROBLEM_CONTENT_TYPE, problemResponse, toProblem } from './problem.js';
+import { type RequestLogEnv, requestLog } from './request-log.js';
+import { revisionsRouter } from './revisions.js';
+import { searchRouter } from './search.js';
+import { ssoRoute } from './sso.js';
+import { storableUrl } from './storable-text.js';
+import { tagsRouter } from './tags.js';
+import { tokensRouter } from './tokens.js';
+import { recordStumbles, usageRouter, usageStatsRouter } from './usage.js';
+import { pickNotesRouter, usersRouter } from './users.js';
+
+/**
+ * API サーバー。画面とは独立して動き、REST（/api/v1）・添付ファイルの本体（/files）・MCP（/mcp）を提供する。
+ * 業務ロジックは @knowledge/core に置き、手続きは機能ごとのファイル（notes.ts、drafts.ts、revisions.ts、attachments.ts、comments.ts、books.ts、tags.ts、authors.ts、search.ts、feed.ts、notifications.ts、follows.ts、auth.ts、tokens.ts、insights.ts、admin.ts、usage.ts）に置く。
+ * ここでは手続きを束ね、HTTP の共通の処理（ヘッダー・本文の上限・CSRF・エラーの形）をつなぐ。
+ */
+
+export type { AppDeps } from './context.js';
+export { API_PREFIX } from './context.js';
+
+/** JSON の本文の上限。添付ファイルのアップロードは、そのルートで別の上限を設ける */
+const MAX_BODY_BYTES = 1024 * 1024;
+
+/** 添付ファイルのアップロードのパス */
+const UPLOAD_PATH = `${API_PREFIX}${contract.attachments.upload['~orpc'].route.path}`;
+const UPLOAD_URL_PREFIX = `${API_PREFIX}${UPLOAD_URL_PATH}/`;
+
+const logger = getLogger(['api']);
+
+/**
+ * 本文が maxSize バイトを超える要求を 413 で断る。
+ * 長さ（Content-Length）が分かれば、本文に触れずに決める。本文のストリームに触れてから読み切らずに答えると（413 だけでなく、あとの処理が返す
+ * 403 や 404 も）、あとで接続が切れ、同じ接続を使い回していたほかの人の要求が失敗する。触れなければ、Node のサーバーが残りを読み捨てる。
+ * 長さを偽った要求は Node のサーバーが断る。長さが分からなければ数えながら読むしかないので、超えたら接続を閉じると知らせて使い回させない
+ */
+function limitBody(maxSize: number, message: string, data?: unknown): MiddlewareHandler {
+  const refuse = () =>
+    problemResponse(toProblem({ code: 'PAYLOAD_TOO_LARGE', status: 413, message, data }));
+  const countWhileReading = bodyLimit({
+    maxSize,
+    onError: () => {
+      const response = refuse();
+      response.headers.set('connection', 'close');
+      return response;
+    },
+  });
+  return async (c, next) => {
+    const length = c.req.header('content-length');
+    if (length === undefined) return countWhileReading(c, next);
+    return Number(length) > maxSize ? refuse() : next();
+  };
+}
+
+/**
+ * ログインした人ごとの内容なので、既定では共有のキャッシュにもブラウザーのキャッシュにも残させない。
+ * 手続きごとに書くと付け忘れるので、ここでまとめて付ける。残してよいもの（ファイルの本体・アイコン）だけが、自分のルートで決める
+ */
+const noStoreByDefault: MiddlewareHandler = async (c, next) => {
+  await next();
+  if (!c.res.headers.has('cache-control')) c.res.headers.set('cache-control', 'private, no-store');
+};
+
+function createRouter(deps: AppDeps) {
+  return os.router({
+    health: os.health.handler(() => ({ status: 'ok' as const })),
+    readiness: os.readiness.handler(async ({ errors }) => {
+      const unready = await checkReadiness(deps);
+      if (unready.length === 0) return { status: 'ok' as const };
+      for (const { part, error } of unready) logger.error('{part} を使えない', { part, error });
+      throw errors.NOT_READY();
+    }),
+    notes: { ...notesRouter(deps), insights: noteInsightRouter(deps) },
+    revisions: revisionsRouter(deps),
+    attachments: attachmentsRouter(deps),
+    comments: commentsRouter(deps),
+    books: booksRouter(deps),
+    tags: { ...tagsRouter(deps), ...tagFollowRouter(deps) },
+    preview: previewRouter(deps),
+    search: searchRouter(deps),
+    changes: changesRouter(deps),
+    feed: feedRouter(deps),
+    notifications: notificationsRouter(deps),
+    announcement: announcementRouter(deps),
+    recordUsage: usageRouter(deps),
+    usage: usageStatsRouter(deps),
+    auth: authRouter(deps),
+    users: { ...usersRouter(deps), ...userFollowRouter(deps) },
+    authors: authorsRouter(deps),
+    admin: adminRouter(deps),
+    me: {
+      ...meRouter(deps),
+      insights: insightsRouter(deps),
+      yearReview: yearReviewRouter(deps),
+      pickNotes: pickNotesRouter(deps),
+      bookmarks: bookmarksRouter(deps),
+      bookmarked: bookmarkedRouter(deps),
+      follows: myFollowsRouter(deps),
+      drafts: draftsRouter(deps),
+      notes: ownNotesRouter(deps),
+      tasks: openTasksRouter(deps),
+      tokens: tokensRouter(deps),
+    },
+  });
+}
+
+export function createApp(deps: AppDeps) {
+  const app = new Hono<RequestLogEnv>();
+  // ほかの処理より先に置き、断った要求も書く
+  app.use('*', requestLog());
+  app.use('*', noStoreByDefault);
+  const router = createRouter(deps);
+  const handler = new OpenAPIHandler(router, {
+    customErrorResponseBodyEncoder: toProblem,
+    plugins: [new ResponseHeadersPlugin()],
+    clientInterceptors: [
+      ({ next, context, procedure }) => {
+        context.onRoute?.(procedure['~orpc'].route.path ?? '');
+        return next();
+      },
+      // 画面からの書き込みを断ったら、つまずきとして記録する
+      recordStumbles(deps),
+    ],
+    interceptors: [
+      // 手続きの中で起きた想定外のエラー（DB につながらないなど）。応答は 500 にし、中身は記録だけする
+      onError((error) => {
+        if (!(error instanceof ORPCError)) logger.error('想定外のエラー', { error });
+      }),
+    ],
+  });
+
+  // 投稿された HTML の表示。下の共通の CSP（すべて禁じる）では動かないので、先に受けて専用の CSP を付ける
+  app.use('/html/*', storableUrl);
+  app.route('/html', htmlRoute(deps));
+
+  // API の応答は、開いても何も読み込ませず、ほかのページの枠にも入れさせない
+  app.use(
+    '*',
+    secureHeaders({
+      contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+      xFrameOptions: 'DENY',
+    }),
+  );
+  app.use('*', storableUrl);
+  const jsonBodyLimit = limitBody(MAX_BODY_BYTES, '本文が大きすぎます');
+  const uploadBodyLimit: MiddlewareHandler = async (c, next) => {
+    const { fileMaxMib } = await siteSettings(deps);
+    const { message } = contract.attachments.upload['~orpc'].errorMap.PAYLOAD_TOO_LARGE;
+    // いちばん大きいファイル（画像か、管理者が決めた上限のそのほかのファイル）に、multipart の区切りとヘッダーの分を足す
+    const maxSize = Math.max(IMAGE_MAX_BYTES, fileMaxMib * MIB) + 64 * 1024;
+    return limitBody(maxSize, message, { fileMaxMib })(c, next);
+  };
+  // ログインなしで大きな本文を読ませないよう、一時 URL の秘密の値は本文を読む前に確かめる。
+  // 手続きの照合は末尾の / を見ないので、パスの形で絞らず、この前置きの要求をすべて確かめる
+  app.post(`${UPLOAD_URL_PREFIX}*`, async (c, next) => {
+    const secret = c.req.path.slice(UPLOAD_URL_PREFIX.length).replace(/\/+$/, '');
+    if ((await authenticateUploadSecret(deps, secret)) !== null) return next();
+    const { status, message } =
+      contract.attachments.uploadToUrl['~orpc'].errorMap.UPLOAD_URL_NOT_FOUND;
+    return problemResponse(toProblem({ code: 'UPLOAD_URL_NOT_FOUND', status, message }));
+  });
+  // アップロードの本文は大きいので、だれのものか分からない要求の分は読まない。スコープなどは手続きが確かめる
+  app.post(UPLOAD_PATH, async (c, next) => {
+    const viewer = await authenticateRequest(deps, {
+      authorization: c.req.header('authorization'),
+      session: getCookie(c, SESSION_COOKIE),
+    });
+    if (viewer !== null) return next();
+    const { message } = contract.attachments.upload['~orpc'].errorMap.UNAUTHORIZED;
+    const res = problemResponse(toProblem({ code: 'UNAUTHORIZED', status: 401, message }));
+    res.headers.set('www-authenticate', 'Bearer');
+    return res;
+  });
+  app.use('*', (c, next) =>
+    c.req.path === UPLOAD_PATH || c.req.path.startsWith(UPLOAD_URL_PREFIX)
+      ? uploadBodyLimit(c, next)
+      : jsonBodyLimit(c, next),
+  );
+
+  // セッションの Cookie で認証するので、ほかのサイトからのフォーム送信（CORS の事前確認がない要求）を断る。
+  // JSON の要求と、PUT・DELETE・PATCH はほかのサイトからは事前確認が要り、CORS を許していないので届かない。
+  // フォームが送れるのは GET と POST だけなので、本文のない PUT・DELETE（いいね）まで断らないよう、POST だけを確かめる。
+  // Bearer トークンの要求は Cookie で認証せず（signedIn）、フォームは Authorization を付けられないので確かめない
+  // （トークンで multipart のアップロードを送れるようにする）。アップロード用の一時 URL も、Cookie ではなく URL の秘密の値で
+  // 確かめるので同じ。同じオリジンの画面からの送信は Sec-Fetch-Site で通す
+  const rejectCrossSiteForm = csrf();
+  app.use(`${API_PREFIX}/*`, (c, next) =>
+    c.req.method === 'POST' &&
+    bearerSecret(c.req.header('authorization')) === null &&
+    !c.req.path.startsWith(UPLOAD_URL_PREFIX)
+      ? rejectCrossSiteForm(c, next)
+      : next(),
+  );
+
+  app.get(`${API_PREFIX}/openapi.json`, async (c) => c.json(await generateOpenApi(API_PREFIX)));
+
+  // 公開中の版の Markdown の原文（/notes/{id}.md）。手続きの /notes/{id} に取られないよう先に受ける
+  app.route(`${API_PREFIX}/notes`, noteMarkdownRoute(deps));
+  // 公開ノートの一括の書き出し（/notes.zip）
+  app.route(API_PREFIX, notesZipRoute(deps));
+
+  // SSO のログイン。ブラウザーを ID プロバイダーへ移して戻すので、手続きではなく移動の応答を返す
+  app.route(API_PREFIX, ssoRoute(deps));
+
+  app.use(`${API_PREFIX}/*`, async (c, next) => {
+    const { matched, response } = await handler.handle(c.req.raw, {
+      prefix: API_PREFIX,
+      context: {
+        authorization: c.req.header('authorization'),
+        session: getCookie(c, SESSION_COOKIE),
+        loginChallenge: getCookie(c, LOGIN_CHALLENGE_COOKIE),
+        writer: c.req.header(WRITER_HEADER),
+        entry: 'api',
+        onRoute: (path) => c.set('route', `${API_PREFIX}${path}`),
+      },
+    });
+    if (matched) {
+      if (response.status >= 400) response.headers.set('content-type', PROBLEM_CONTENT_TYPE);
+      // トークンで認証する方式であることを示す（RFC 6750）
+      if (response.status === 401) response.headers.set('www-authenticate', 'Bearer');
+      return c.newResponse(response.body, response);
+    }
+    await next();
+  });
+
+  // 添付ファイルの本体。本文に貼る URL なので /api/v1 の外に置く
+  app.route('/files', filesRoute(deps));
+  // 人のアイコンの画像。画面が <img> で読むので /files と同じく /api/v1 の外に置く
+  app.route('/avatars', avatarsRoute(deps));
+
+  // MCP は同じサーバーの /mcp に載せ、REST と同じ手続きを呼ぶ
+  const mcp = mcpEndpoint(router, deps);
+  app.all('/mcp', (c) => mcp(c.req.raw));
+
+  app.notFound(() =>
+    problemResponse(
+      toProblem({ code: 'NOT_FOUND', status: 404, message: 'ページが見つかりません' }),
+    ),
+  );
+  // oRPC の外で起きた想定外のエラー。中身は応答に出さず、記録だけする
+  app.onError((error) => {
+    // csrf() が断った要求
+    if (error instanceof HTTPException && error.status === 403) {
+      return problemResponse(
+        toProblem({
+          code: 'FORBIDDEN',
+          status: 403,
+          message: 'ほかのサイトからのフォーム送信は受け付けません',
+        }),
+      );
+    }
+    logger.error('想定外のエラー', { error });
+    return problemResponse(
+      toProblem({
+        code: 'INTERNAL_SERVER_ERROR',
+        status: 500,
+        message: 'サーバーでエラーが発生しました',
+      }),
+    );
+  });
+
+  return app;
+}

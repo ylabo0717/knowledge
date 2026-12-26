@@ -1,0 +1,191 @@
+import { describe, expect, it } from 'vitest';
+import {
+  addEdit,
+  arrowPath,
+  averageColor,
+  drawnEdit,
+  framePath,
+  type ImageEdit,
+  mosaicBlocks,
+  noEdits,
+  redoEdit,
+  strokeWidth,
+  toImagePoint,
+  undoEdit,
+  visibleArea,
+} from './image-edit';
+
+const area = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+const crop = (...rect: Parameters<typeof area>): ImageEdit => ({
+  tool: 'crop',
+  area: area(...rect),
+});
+const mosaic: ImageEdit = { tool: 'mosaic', area: area(0, 0, 50, 50) };
+
+describe('編集の並び', () => {
+  it('元に戻すと最後の編集が外れ、やり直すと戻る', () => {
+    const two = addEdit(addEdit(noEdits, mosaic), crop(0, 0, 10, 10));
+    expect(undoEdit(two).edits).toEqual([mosaic]);
+    expect(redoEdit(undoEdit(two))).toEqual(two);
+  });
+
+  it('元に戻したあとに編集を足すと、戻した編集はやり直せない', () => {
+    const next = addEdit(undoEdit(addEdit(noEdits, mosaic)), crop(0, 0, 10, 10));
+    expect(redoEdit(next)).toEqual(next);
+    expect(next.edits).toEqual([crop(0, 0, 10, 10)]);
+  });
+
+  it('戻すものもやり直すものもなければ、変わらない', () => {
+    expect(undoEdit(noEdits)).toEqual(noEdits);
+    expect(redoEdit(noEdits)).toEqual(noEdits);
+  });
+});
+
+describe('visibleArea（切り抜いて残る範囲）', () => {
+  const size = { width: 100, height: 80 };
+
+  it('切り抜きがなければ、画像の全体', () => {
+    expect(visibleArea(size, [mosaic])).toEqual(area(0, 0, 100, 80));
+  });
+
+  it('切り抜きを重ねると、すべてに入る範囲だけが残る', () => {
+    expect(visibleArea(size, [crop(10, 10, 60, 60), mosaic, crop(40, 0, 60, 30)])).toEqual(
+      area(40, 10, 30, 20),
+    );
+  });
+});
+
+describe('toImagePoint（画面の座標から画像の座標へ）', () => {
+  // 画像の (100, 50) から 400×200 を、画面の (20, 30) に半分の大きさで見せている
+  const box = { left: 20, top: 30, width: 200, height: 100 };
+  const visible = area(100, 50, 400, 200);
+
+  it('見せている倍率と切り抜きのずれを戻し、画素の位置に丸める', () => {
+    expect(toImagePoint({ clientX: 70.2, clientY: 40 }, box, visible)).toEqual({ x: 200, y: 70 });
+  });
+
+  it('画像の外の位置は、見えている範囲の端に寄せる', () => {
+    expect(toImagePoint({ clientX: -50, clientY: 999 }, box, visible)).toEqual({ x: 100, y: 250 });
+  });
+});
+
+describe('drawnEdit（引いた線から作る編集）', () => {
+  it('どの向きに引いても、囲んだ範囲になる', () => {
+    expect(drawnEdit('mosaic', { x: 60, y: 10 }, { x: 20, y: 40 }, 4)).toEqual({
+      tool: 'mosaic',
+      area: area(20, 10, 40, 30),
+    });
+  });
+
+  it('矢印は、引き始めから引き終わりへ向く', () => {
+    expect(drawnEdit('arrow', { x: 60, y: 10 }, { x: 20, y: 10 }, 4)).toEqual({
+      tool: 'arrow',
+      from: { x: 60, y: 10 },
+      to: { x: 20, y: 10 },
+    });
+  });
+
+  it('押しただけの小さなずれでは、何も作らない', () => {
+    const at = { x: 10, y: 10 };
+    expect(drawnEdit('crop', at, { x: 40, y: 13 }, 4)).toBeNull();
+    expect(drawnEdit('rect', at, at, 4)).toBeNull();
+    expect(drawnEdit('arrow', at, { x: 12, y: 12 }, 4)).toBeNull();
+  });
+});
+
+describe('モザイク', () => {
+  const screen = { width: 1280, height: 800 };
+
+  it('範囲を、隙間も重なりもはみ出しもなく分ける', () => {
+    const target = area(7, 11, 333, 95);
+    const covered = new Set<string>();
+    let count = 0;
+    for (const { x, y, width, height } of mosaicBlocks(screen, target)) {
+      for (let px = x; px < x + width; px++) {
+        for (let py = y; py < y + height; py++) {
+          covered.add(`${px},${py}`);
+          count++;
+        }
+      }
+    }
+    expect(count).toBe(333 * 95);
+    expect(covered.size).toBe(count);
+    expect(covered.has('7,11')).toBe(true);
+    expect(covered.has('339,105')).toBe(true);
+  });
+
+  const smallest = (size: typeof screen, target: ReturnType<typeof area>) =>
+    Math.min(...mosaicBlocks(size, target).flatMap(({ width, height }) => [width, height]));
+
+  it('1 つの区切りは、画面の写真のふつうの文字（高さが短い辺の 50 分の 1 ほど）の 2 倍より小さくしない', () => {
+    expect(smallest(screen, area(0, 0, 640, 100))).toBeGreaterThanOrEqual(32);
+    // 高解像度の画面の写真は文字の画素も増えるので、区切りも大きくする
+    expect(smallest({ width: 2560, height: 1600 }, area(0, 0, 1280, 200))).toBeGreaterThanOrEqual(
+      64,
+    );
+  });
+
+  it('小さな画像でも、読める細かさにしない', () => {
+    expect(smallest({ width: 300, height: 60 }, area(0, 0, 200, 50))).toBeGreaterThanOrEqual(24);
+  });
+
+  it('大きな文字を囲んでも、短い辺を 4 つより細かく分けない', () => {
+    const rows = new Set(mosaicBlocks(screen, area(0, 0, 900, 400)).map(({ y }) => y));
+    expect(rows.size).toBeLessThanOrEqual(4);
+  });
+
+  it('区切りより小さな範囲は、1 色にする', () => {
+    expect(mosaicBlocks(screen, area(5, 6, 20, 9))).toEqual([area(5, 6, 20, 9)]);
+  });
+
+  it('区切りの色は、画素の平均にする', () => {
+    const pixels = Uint8ClampedArray.of(0, 0, 0, 255, 100, 200, 40, 255);
+    expect(averageColor(pixels)).toEqual({ red: 50, green: 100, blue: 20, alpha: 1 });
+  });
+
+  it('透けた画素の色は、透けた分だけ軽く数える', () => {
+    const pixels = Uint8ClampedArray.of(200, 0, 0, 255, 0, 200, 0, 0);
+    expect(averageColor(pixels)).toEqual({ red: 200, green: 0, blue: 0, alpha: 0.5 });
+    expect(averageColor(Uint8ClampedArray.of(9, 9, 9, 0))).toEqual({
+      red: 0,
+      green: 0,
+      blue: 0,
+      alpha: 0,
+    });
+  });
+});
+
+describe('線', () => {
+  it('太さは、残る範囲の短い辺に合わせ、細くなりすぎない', () => {
+    expect(strokeWidth({ width: 1280, height: 800 })).toBe(5);
+    expect(strokeWidth({ width: 2560, height: 1600 })).toBe(10);
+    // 縦に長いページの写真でも、太くしすぎない
+    expect(strokeWidth({ width: 1280, height: 10_000 })).toBe(8);
+    expect(strokeWidth({ width: 200, height: 100 })).toBe(3);
+  });
+
+  /** パスに出てくる点 */
+  const points = (path: string) =>
+    [...path.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map(([, x, y]) => ({
+      x: Number(x),
+      y: Number(y),
+    }));
+
+  it('矢印の先は、引き終わりに届いて越えない', () => {
+    const drawn = points(arrowPath({ x: 10, y: 50 }, { x: 110, y: 50 }, 5));
+    expect(Math.max(...drawn.map(({ x }) => x))).toBe(110);
+    expect(Math.min(...drawn.map(({ x }) => x))).toBe(10);
+    expect(drawn).toContainEqual({ x: 110, y: 50 });
+  });
+
+  it('短い矢印でも、引き始めより後ろに出ない', () => {
+    const drawn = points(arrowPath({ x: 10, y: 50 }, { x: 18, y: 50 }, 5));
+    expect(Math.min(...drawn.map(({ x }) => x))).toBe(10);
+  });
+
+  it('枠は、囲んだ範囲の内側に描く', () => {
+    const drawn = points(framePath(area(10, 20, 100, 60), 5));
+    expect(new Set(drawn.map(({ x }) => x))).toEqual(new Set([10, 110, 15, 105]));
+    expect(new Set(drawn.map(({ y }) => y))).toEqual(new Set([20, 80, 25, 75]));
+  });
+});

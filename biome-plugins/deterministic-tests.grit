@@ -1,0 +1,31 @@
+// テストが決定的か（機械の速さや混み具合、いまの時刻で結果が変わらないか）を調べる。決まりは CLAUDE.md の「テストは決定的に」。
+// biome.json の overrides でテストのファイル（*.test.ts / *.test.tsx と apps/e2e/tests）だけに掛ける。ベンチマーク（*.bench.ts）は CI で走らせないので調べない。
+language js
+
+or {
+  or {
+    `Date.now()`,
+    `$_.Date.now()`,
+    `new Date()`,
+    `new $_.Date()`
+  } as $call where {
+    register_diagnostic(span=$call, message="いまの時刻に頼っている。時計（clock や Timers）を注入するか、決まった日時を渡す（CLAUDE.md「テストは決定的に」）")
+  },
+  or {
+    `performance.now()`,
+    `$_.performance.now()`,
+    `process.hrtime($...)`,
+    `process.hrtime.bigint()`
+  } as $call where {
+    register_diagnostic(span=$call, message="経過時間を測っている。速さはベンチマーク（*.bench.ts）で測る（CLAUDE.md「テストは決定的に」）")
+  },
+  or {
+    `setInterval($...)`,
+    `$_.setInterval($...)`
+  } as $call where {
+    register_diagnostic(span=$call, message="時間の流れで数えている。タイマーを注入し、テストが進める（CLAUDE.md「テストは決定的に」）")
+  },
+  `$_.waitForTimeout($...)` as $call where {
+    register_diagnostic(span=$call, message="決まった時間だけ待っている。画面に出るものや URL を待つ（CLAUDE.md「テストは決定的に」）")
+  }
+}

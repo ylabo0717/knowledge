@@ -1,0 +1,211 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { DRAIN_LIMIT_MS } from '../apps/api/src/drain.ts';
+import { STOP_LIMIT_MS } from '../apps/worker/src/register-job.ts';
+import { OFFICE_CONVERT_TIMEOUT_MS } from '../packages/adapters/src/office/gotenberg.ts';
+import { INITIAL_SEMANTIC_SEARCH_SETTINGS } from '../packages/core/src/usecases/semantic-search-settings.ts';
+
+/**
+ * 設定ファイルは動かさないと誤りに気づきにくいので、コードの定数との大小など、読めば分かる約束だけをここで確かめる
+ */
+const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+
+/** compose のファイルの、サービス 1 つの設定 */
+function service(path: string, name: string): string {
+  const [, block] = read(path).match(new RegExp(`^  ${name}:\\n((?:(?:    .*)?\\n)+)`, 'm')) ?? [];
+  if (block === undefined) throw new Error(`${path} に ${name} がない`);
+  return block;
+}
+
+const compose = read('deploy/compose.yaml');
+const composeOf = (name: string) => service('deploy/compose.yaml', name);
+const [, services = ''] = compose.split(/^(?:services|networks):$/m);
+const serviceNames = [...services.matchAll(/^ {2}([a-z-]+):$/gm)].map(([, name = '']) => name);
+
+/** サービスの設定にある、秒で書いた時間（ミリ秒） */
+function milliseconds(block: string, key: string): number {
+  const [, seconds] = block.match(new RegExp(`^ +${key}: (\\d+)s$`, 'm')) ?? [];
+  if (seconds === undefined) throw new Error(`${key} がないか、秒で書いていない`);
+  return Number(seconds) * 1000;
+}
+
+describe('本番の compose.yaml', () => {
+  it.each([
+    { name: 'api', limitMs: DRAIN_LIMIT_MS },
+    { name: 'worker', limitMs: STOP_LIMIT_MS },
+  ])('$name が自分で止まるのを待つ上限より先に、強制終了しない', ({ name, limitMs }) => {
+    const grace = milliseconds(composeOf(name), 'stop_grace_period');
+    expect(grace).toBeGreaterThan(limitMs);
+  });
+
+  it('ログには、どのサービスでも大きさの上限がある（なければディスクを使い切り、DB ごと止まる）', () => {
+    expect(serviceNames).toContain('postgres');
+    expect(serviceNames.filter((name) => !/^ +logging: \*logging$/m.test(composeOf(name)))).toEqual(
+      [],
+    );
+    expect(compose).toMatch(/^x-logging: &logging\n(?: .*\n)*? +max-size: \d+m$/m);
+  });
+
+  it('PostgreSQL のログに、本文や検索語を残さない', () => {
+    const command = composeOf('postgres');
+    expect(command).toContain('"log_error_verbosity=terse"');
+    // 遅い SQL は値ごとログに出る。pg_stat_statements は値を印に替えて残す
+    expect(command).not.toMatch(/log_min_duration|log_statement|log_parameter|auto_explain/);
+  });
+
+  it('信用できないファイルを開く変換のサーバーは、秘密の値を持たず、外へ出られず、ジョブ処理からだけつながる', () => {
+    const gotenberg = composeOf('gotenberg');
+    expect(gotenberg).toMatch(/^ {4}networks: \[converter\]$/m);
+    expect(compose).toMatch(/^networks:\n {2}converter:\n {4}internal: true$/m);
+    expect(
+      serviceNames.filter((name) => /^ +(?:networks:.*|- |)\bconverter\b/m.test(composeOf(name))),
+    ).toEqual(['gotenberg', 'worker']);
+    expect(gotenberg).not.toMatch(/\$\{|<<:|^ {4}(ports|env_file):/m);
+    expect(gotenberg).toContain('API_DISABLE_DOWNLOAD_FROM: "true"');
+    expect(gotenberg).toContain('WEBHOOK_DISABLE: "true"');
+  });
+
+  it('外に開くのは前段だけ', () => {
+    expect(serviceNames.filter((name) => /^ {4}ports:/m.test(composeOf(name)))).toEqual(['caddy']);
+  });
+});
+
+describe('deploy/backup.sh', () => {
+  const script = read('deploy/backup.sh');
+  const at = (part: string) => {
+    const index = script.indexOf(part);
+    if (index === -1) throw new Error(`${part} がない`);
+    return index;
+  };
+
+  it('DB を先に写す。後に写すと、DB にある添付ファイルの本体が欠けることがある', () => {
+    expect(at('pg_dump')).toBeLessThan(at('docker run'));
+  });
+
+  it('書き出す前に、実行した人だけが読める権限にする', () => {
+    expect(at('\numask 077\n')).toBeLessThan(at('mkdir "$partial"'));
+  });
+});
+
+describe('新しい版に上げる手順', () => {
+  // 配布物を重ねて展開しても、compose.yaml の中身が変わらないサービスは起動し直されず、前の設定ファイルのまま動き続ける
+  it('配布物の設定ファイルを読んで動き続けるサービスを、すべて起動し直す', () => {
+    const mounting = serviceNames.filter((name) => {
+      const block = composeOf(name);
+      return /^ +- \.\/(?!certs:|ca:)/m.test(block) && block.includes('restart: unless-stopped');
+    });
+    expect(mounting).toEqual(['gotenberg', 'caddy', 'otel-collector']);
+    const [, restarted] =
+      read('deploy/README.md').match(/^docker compose restart (.+?) +# Caddyfile/m) ?? [];
+    expect(restarted?.split(' ').toSorted()).toEqual(mounting.toSorted());
+  });
+});
+
+describe('意味検索の推論サーバーの起動', () => {
+  // 違うと、手順どおりに起動しても、管理画面の初期値のままではモデルが違うと断られる
+  it('手順に書いたモデルとリビジョンが、管理画面の初期値と同じ', () => {
+    const [, model, revision] =
+      read('deploy/README.md').match(/--model-id (\S+) --revision (\S+)/) ?? [];
+    expect({ model, revision }).toEqual({
+      model: INITIAL_SEMANTIC_SEARCH_SETTINGS.model,
+      revision: INITIAL_SEMANTIC_SEARCH_SETTINGS.revision,
+    });
+  });
+});
+
+describe('deploy/Caddyfile', () => {
+  const caddyfile = read('deploy/Caddyfile');
+
+  it('ログに要求の URL とヘッダーを残さない（検索語・アップロードの一時 URL・SSO のコードが入る）', () => {
+    const [, filter] = caddyfile.match(/^\{\n\tlog \{\n\t\tformat filter \{\n([^}]*)\}/m) ?? [];
+    expect(filter?.trim().split(/\s*\n\s*/)).toEqual([
+      'request>uri delete',
+      'request>headers delete',
+    ]);
+  });
+
+  it('計測は、トークンを設定していて、同じトークンを付けた要求にだけ返す', () => {
+    const [, block] = caddyfile.match(/^\thandle \/metrics \{\n([\s\S]*?)^\t\}/m) ?? [];
+    expect(block?.trim().split(/\s*\n\s*/)).toEqual([
+      '@denied expression `{env.METRICS_TOKEN} == "" || {http.request.header.Authorization} != "Bearer " + {env.METRICS_TOKEN}`',
+      'respond @denied 404',
+      'reverse_proxy otel-collector:9464',
+    ]);
+  });
+
+  it('画面に渡す本文に上限がある（画面はログインの確認より先に本文をメモリーに溜める）', () => {
+    expect(caddyfile).toMatch(
+      /^\thandle \{\n\t\trequest_body \{\n\t\t\tmax_size 2MiB\n\t\t\}\n\t\treverse_proxy web:/m,
+    );
+    expect(caddyfile).toMatch(/^\t@api path .*\/api\/v1\/attachments\/uploads\/\*$/m);
+  });
+
+  it('次から HTTP でつながせず、検索エンジンにも載せない', () => {
+    expect(caddyfile).toMatch(/^\theader >Strict-Transport-Security max-age=31536000$/m);
+    expect(caddyfile).toMatch(/^\theader X-Robots-Tag noindex$/m);
+  });
+
+  it('画面と API への使わない接続を、Node.js が閉じる（既定の 5 秒）より先に使うのをやめる', () => {
+    expect(
+      Number(/\(reuse\) \{\s*transport http \{\s*keepalive (\d+)s/.exec(caddyfile)?.[1]),
+    ).toBeLessThan(5);
+    const proxies = [...caddyfile.matchAll(/reverse_proxy (api|web):\d+(.*\n.*)/g)];
+    expect(proxies.map(([, name]) => name)).toEqual(['api', 'web']);
+    for (const [, , options] of proxies) expect(options).toContain('import reuse');
+  });
+});
+
+describe.each(['deploy/compose.yaml', 'docker-compose.yml'])('%s の変換のサーバー', (path) => {
+  it('ジョブ処理が待つ時間より先に、変換を時間切れにしない', () => {
+    expect(milliseconds(service(path, 'gotenberg'), 'API_TIMEOUT')).toBeGreaterThan(
+      OFFICE_CONVERT_TIMEOUT_MS,
+    );
+  });
+
+  it('1 件ごとに LibreOffice を起こし直し、終わらない変換で後ろのファイルを詰まらせない', () => {
+    expect(service(path, 'gotenberg')).toContain('LIBREOFFICE_RESTART_AFTER: "1"');
+  });
+});
+
+describe('監視の式', () => {
+  const dashboard = JSON.parse(read('deploy/monitoring/grafana/dashboards/knowledge.json'));
+  type Panel = { title: string; targets?: { expr: string }[]; panels?: Panel[] };
+  const targets = (panels: Panel[]): { title: string; expr: string }[] =>
+    panels.flatMap((panel) => [
+      ...(panel.targets ?? []).map(({ expr }) => ({ title: panel.title, expr })),
+      ...targets(panel.panels ?? []),
+    ]);
+  const alerts = [
+    ...read('deploy/monitoring/grafana/provisioning/alerting/knowledge.yaml').matchAll(
+      /^ {8}title: (.+)$|^ +expr: '(.+)'$/gm,
+    ),
+  ].reduce<{ title: string; expr: string }[]>((found, [, title, expr]) => {
+    if (title !== undefined) found.push({ title, expr: '' });
+    const last = found.at(-1);
+    if (expr !== undefined && last !== undefined) last.expr = expr;
+    return found;
+  }, []);
+  const increases = [...alerts, ...targets(dashboard.panels)].filter(({ expr }) =>
+    expr.includes('increase('),
+  );
+
+  it('増えた数を数える式を、知らせとグラフから見つけられる', () => {
+    expect(increases.map(({ title }) => title)).toEqual([
+      'API の失敗が続いている',
+      '500 番台の応答',
+      '遅い API（表示中の期間）',
+      'ジョブの失敗（1 時間あたり）',
+    ]);
+  });
+
+  // increase だけでは、現れたばかりの系列の最初の値を数えない。API を入れ替えた直後の失敗は、30 回でも 0 になる。
+  // 期間の始まりに計測を読めていて系列がなければ、値がそのまま増えた数になる。読めていなければ、前からの累計かもしれないので increase に任せる
+  it.each(increases)('$title は、現れたばかりの系列の最初の値も数える', ({ expr }) => {
+    const [increase, series, range] = expr.match(/increase\(([^[]+)\[([^\]]+)\]\)/) ?? [];
+    expect(expr).toContain(
+      `((${increase} and ${series} offset ${range})` +
+        ` or (max_over_time(${series}[${range}]) and on() (up{job="knowledge-metrics"} offset ${range} == 1))` +
+        ` or ${increase})`,
+    );
+  });
+});

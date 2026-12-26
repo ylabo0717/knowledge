@@ -1,0 +1,1732 @@
+import {
+  type Attachment,
+  type AttachmentWriter,
+  type AuthorCount,
+  attachmentIdsIn,
+  type Backlink,
+  type DayCount,
+  type Decided,
+  type DiffStats,
+  type DomainEvent,
+  type DraftListPage,
+  type DraftListQuery,
+  type DraftState,
+  type LinkedNote,
+  type LinkPreview,
+  type Muted,
+  type NewRevision,
+  type Note,
+  type NoteAccessDecision,
+  type NoteChange,
+  type NoteCreation,
+  type NoteCreationResult,
+  type NoteDraft,
+  type NoteForUpdate,
+  type NoteLink,
+  type NoteLinkRef,
+  type NoteListPage,
+  type NoteListQuery,
+  type NoteMention,
+  type NoteOwner,
+  type NotePublishDecision,
+  type NoteRef,
+  type NoteRepository,
+  type NoteStatus,
+  type NoteSummary,
+  type NoteUpdateDecision,
+  newAttachmentWriters,
+  type OpenSession,
+  type OpenSessionEntry,
+  type OutgoingLink,
+  type OwnNoteCounts,
+  type PublicNote,
+  type PublishedBody,
+  type PublishedNote,
+  type Revision,
+  type RevisionScope,
+  type RevisionSummary,
+  type SessionClosing,
+  type TagCountQuery,
+  type TagKey,
+  type TagNameCount,
+  type TokenWrittenNote,
+  type TrashedNote,
+  tagKey,
+  tagKeyText,
+  tagOf,
+} from '@knowledge/core';
+import { type Db, schema } from '@knowledge/db';
+import {
+  and,
+  asc,
+  count,
+  countDistinct,
+  desc,
+  eq,
+  exists,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  max,
+  ne,
+  not,
+  notInArray,
+  or,
+  type SQL,
+  type SQLWrapper,
+  sql,
+} from 'drizzle-orm';
+import { alias, union } from 'drizzle-orm/pg-core';
+import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
+import { outboxRow } from '../outbox/postgres.js';
+import { containsTerm } from '../search/contains-term.js';
+import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
+import { nameContains } from '../users/postgres.js';
+import { draftCursor } from './draft-cursor.js';
+
+const {
+  notes,
+  noteRevisions,
+  tags,
+  noteTags,
+  noteLinks,
+  noteMentions,
+  noteCoEditors,
+  noteReaders,
+  noteChanges,
+  noteAttachments,
+  noteAttachmentWriters,
+  revisionAttachments,
+  outboxEvents,
+  users,
+} = schema;
+
+/** 公開中の版。最新の版（noteRevisions）と同じ表を、別の名前で結合する */
+const publishedRevisions = alias(noteRevisions, 'published_revisions');
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+/** 下書きを読む。トランザクションの中で読めば、そのトランザクションで書いたものが見える */
+async function readDraft(db: Db | Tx, id: string): Promise<NoteDraft | null> {
+  const [row] = await db
+    .select(draftColumns)
+    .from(notes)
+    .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+    .where(eq(notes.id, id));
+  return row ? toDraft(row) : null;
+}
+
+/** 下書きの内容。版にはこれをそのまま写す */
+interface DraftContent {
+  title: string;
+  tags: string[];
+  emoji: string | null;
+  aiGenerated: boolean;
+  body: string;
+}
+
+/** 版の行。版にはその時点の下書きの全文を写す。HTML は公開するときに作る */
+const revisionRow = (noteId: string, revision: NewRevision, content: DraftContent, at: Date) => ({
+  ...revision,
+  noteId,
+  title: content.title,
+  tags: content.tags,
+  emoji: content.emoji,
+  aiGenerated: content.aiGenerated,
+  body: content.body,
+  createdAt: at,
+});
+
+const keyTextOf = (name: string): string => tagKeyText(tagKey(name));
+
+/** 下書きのタグの列。表記と、絞り込みに使う鍵をいつも一緒に書く */
+const draftTags = (names: string[]) => ({ tags: names, tagKeys: names.map(keyTextOf) });
+
+/**
+ * ノートにタグを付ける。タグは鍵で一意で、まだなければ足し、付けた人の表記はノートとの組に持つ。同じ新しいタグを足す公開どうしは、
+ * 先に足したほうの終わりを待つので、鍵の順に足して、互いに待ち合わないようにする
+ */
+async function addTags(tx: Tx, noteId: string, names: string[]) {
+  if (names.length === 0) return;
+  const nameOf = new Map(names.map((name) => [keyTextOf(name), name]));
+  const keys = [...nameOf.keys()].toSorted();
+  await tx
+    .insert(tags)
+    .values(keys.map((key) => ({ id: uuidV7Ids.newId(), key })))
+    .onConflictDoNothing({ target: tags.key });
+  const rows = await tx.select().from(tags).where(inArray(tags.key, keys));
+  await tx
+    .insert(noteTags)
+    .values(rows.map(({ id, key }) => ({ noteId, tagId: id, name: nameOf.get(key) ?? key })));
+}
+
+/** 版の番号・本文・書いた人の種類を読む。id が null なら null */
+async function revisionOf(tx: Tx, id: string | null) {
+  if (id === null) return null;
+  const [row] = await tx
+    .select({
+      id: noteRevisions.id,
+      number: noteRevisions.number,
+      title: noteRevisions.title,
+      tags: noteRevisions.tags,
+      emoji: noteRevisions.emoji,
+      aiGenerated: noteRevisions.aiGenerated,
+      body: noteRevisions.body,
+      authorType: noteRevisions.authorType,
+    })
+    .from(noteRevisions)
+    .where(eq(noteRevisions.id, id));
+  return row ?? null;
+}
+
+/** ほかの人に最後に見せた版（見せた版のうち番号のいちばん大きいもの）の番号と本文。まだ見せていなければ null */
+async function sharedRevisionOf(tx: Tx, noteId: string) {
+  const [row] = await tx
+    .select({ number: noteRevisions.number, body: noteRevisions.body })
+    .from(noteRevisions)
+    .where(and(eq(noteRevisions.noteId, noteId), isNotNull(noteRevisions.sharedCharsAdded)))
+    .orderBy(desc(noteRevisions.number))
+    .limit(1);
+  return row ?? null;
+}
+
+/** 持ち主が指定した人（読める人か共同編集者）を、userIds に置き換える */
+async function replacePeople(
+  tx: Tx,
+  table: typeof noteReaders | typeof noteCoEditors,
+  noteId: string,
+  userIds: string[],
+) {
+  await tx.delete(table).where(eq(table.noteId, noteId));
+  if (userIds.length === 0) return;
+  await tx.insert(table).values(userIds.map((userId) => ({ noteId, userId })));
+}
+
+/** セッションが開いていないノートの、セッションの列 */
+const closedSession = { sessionEditorId: null, sessionStartedAt: null, lastEditedAt: null };
+
+/**
+ * ノートの行のセッションの列から、編集中のセッションを組み立てる。開いていなければ null。
+ * 人が空なら、人の列がない前の版が開いたセッションで、書けたのは持ち主だけなので持ち主のものにする。前の版は閉じるときに人を消さないので、
+ * 前の版に戻して書いたあとは、前に編集していた人が残っていることがある。書けるのが持ち主だけの間は、残るのも持ち主なので違いは出ない
+ */
+const openSession = ({
+  ownerId,
+  sessionEditorId,
+  sessionStartedAt: startedAt,
+  lastEditedAt,
+}: Pick<
+  typeof notes.$inferSelect,
+  'ownerId' | 'sessionEditorId' | 'sessionStartedAt' | 'lastEditedAt'
+>): OpenSession | null =>
+  startedAt === null ? null : { editorId: sessionEditorId ?? ownerId, startedAt, lastEditedAt };
+
+/**
+ * ノートの行を FOR NO KEY UPDATE でロックして読み直す。ノートがなければ null。ID は書き換えないので、同じノートの書き込みと
+ * 完全削除（purge の FOR UPDATE）だけを待たせ、このノートへのリンクを書くほかの公開（replaceLinks の FOR KEY SHARE）は待たせない。
+ * FOR UPDATE にすると、互いにリンクしたノートの公開が待ち合う。
+ * 版を写すための下書きの内容と、公開中の版の ID（まだ公開していなければ null）も返す
+ */
+async function lockNote(
+  tx: Tx,
+  id: string,
+): Promise<{
+  current: NoteForUpdate;
+  draft: DraftContent;
+  publishedRevisionId: string | null;
+} | null> {
+  // 行をロックしてから、別の文で版を読む。版を結合して 1 つの文で読むと、ロックを待ったときに
+  // ノートの行だけが読み直され、結合した版は待つ前のまま残る（READ COMMITTED の行のロック）
+  const [row] = await tx.select().from(notes).where(eq(notes.id, id)).for('no key update');
+  if (!row) return null;
+  const latestRevision = await revisionOf(tx, row.currentRevisionId);
+  const published = await revisionOf(tx, row.publishedRevisionId);
+  const shared = await sharedRevisionOf(tx, id);
+  // 読める人か共同編集者を指定できるのは、非公開でないノートだけ
+  const [people] =
+    row.visibility === 'private'
+      ? []
+      : await tx
+          .select({ readers: peopleOf(noteReaders), coEditors: peopleOf(noteCoEditors) })
+          .from(notes)
+          .innerJoin(users, eq(users.id, notes.ownerId))
+          .where(eq(notes.id, id));
+  const current: NoteForUpdate = {
+    ownerId: row.ownerId,
+    visibility: row.visibility,
+    readers: people?.readers ?? [],
+    coEditors: people?.coEditors ?? [],
+    deletedAt: row.deletedAt,
+    version: row.version,
+    title: row.title,
+    tags: row.tags,
+    emoji: row.emoji,
+    aiGenerated: row.aiGenerated,
+    body: row.body,
+    session: openSession(row),
+    latestRevision: latestRevision && {
+      id: latestRevision.id,
+      number: latestRevision.number,
+      body: latestRevision.body,
+      authorType: latestRevision.authorType,
+    },
+    publishedRevision: published && {
+      number: published.number,
+      title: published.title,
+      tags: published.tags,
+      emoji: published.emoji,
+      aiGenerated: published.aiGenerated,
+      body: published.body,
+    },
+    sharedRevision: shared,
+    lastFeedAt: row.lastFeedAt,
+  };
+  return {
+    current,
+    draft: {
+      title: row.title,
+      tags: row.tags,
+      emoji: row.emoji,
+      aiGenerated: row.aiGenerated,
+      body: row.body,
+    },
+    publishedRevisionId: row.publishedRevisionId,
+  };
+}
+
+/** ノート noteId の版 revisionId を、at にほかの人に見せた版にする。share は 1 つ前に見せた版から足した・消した文字数 */
+async function shareRevision(
+  tx: Tx,
+  noteId: string,
+  revisionId: string,
+  share: DiffStats,
+  at: Date,
+) {
+  await tx
+    .update(noteRevisions)
+    .set({ sharedCharsAdded: share.added, sharedCharsRemoved: share.removed })
+    .where(eq(noteRevisions.id, revisionId));
+  await tx
+    .update(notes)
+    .set({ firstSharedAt: at })
+    .where(and(eq(notes.id, noteId), isNull(notes.firstSharedAt)));
+}
+
+/** 作れなかった作成の key をすでに持っている、同じ持ち主のノートの ID と指紋 */
+async function existingByKey(tx: Tx, c: NoteCreation): Promise<NoteCreationResult> {
+  const key = c.idempotency?.key;
+  const [row] =
+    key === undefined
+      ? []
+      : await tx
+          .select({
+            id: notes.id,
+            fingerprint: notes.idempotencyFingerprint,
+            deletedAt: notes.deletedAt,
+          })
+          .from(notes)
+          .where(and(eq(notes.ownerId, c.ownerId), eq(notes.idempotencyKey, key)));
+  const draft = row === undefined ? null : await readDraft(tx, row.id);
+  if (row === undefined || row.fingerprint === null || draft === null) {
+    throw new Error(`ノート ${c.id} を作れず、同じ Idempotency-Key のノートも見つかりませんでした`);
+  }
+  return {
+    kind: 'exists',
+    fingerprint: row.fingerprint,
+    draft,
+    trashed: row.deletedAt !== null,
+  };
+}
+
+/** ノートのタグを names に置き換える */
+async function replaceTags(tx: Tx, noteId: string, names: string[]) {
+  await tx.delete(noteTags).where(eq(noteTags.noteId, noteId));
+  await addTags(tx, noteId, names);
+}
+
+/** ノートが使うファイルを、下書きと公開中の版（まだ公開していなければ null）の本文が使うものに、使う本文ごとに置き換える */
+async function replaceAttachments(
+  tx: Tx,
+  noteId: string,
+  bodies: { draft: string; published: string | null },
+) {
+  await tx.delete(noteAttachments).where(eq(noteAttachments.noteId, noteId));
+  const rows = (['draft', 'published'] as const).flatMap((usedIn) =>
+    attachmentIdsIn(bodies[usedIn] ?? '').map((attachmentId) => ({ noteId, attachmentId, usedIn })),
+  );
+  if (rows.length === 0) return;
+  await tx.insert(noteAttachments).values(rows);
+}
+
+/** 本文に新しく入ったファイルを、書き入れた人（newAttachmentWriters）と一緒に記録する */
+async function addAttachmentWriters(tx: Tx, noteId: string, writers: AttachmentWriter[]) {
+  if (writers.length === 0) return;
+  await tx
+    .insert(noteAttachmentWriters)
+    .values(writers.map((w) => ({ noteId, ...w })))
+    .onConflictDoNothing();
+}
+
+/** 版を作り、その本文が使うファイルを記録する */
+async function insertRevisions(tx: Tx, rows: ReturnType<typeof revisionRow>[]) {
+  await tx.insert(noteRevisions).values(rows);
+  const used = rows.flatMap(({ id: revisionId, body }) =>
+    attachmentIdsIn(body).map((attachmentId) => ({ revisionId, attachmentId })),
+  );
+  if (used.length > 0) await tx.insert(revisionAttachments).values(used);
+}
+
+/**
+ * ノートから出ているリンクを、links（リンク先とそのまわり）に置き換える。リンク先を決めたあとに完全に消えたノートへのリンクは書かない。
+ * 行を書き換える前に、前のリンク先と新しいリンク先を ID の順に FOR KEY SHARE で押さえる。完全削除（purge）も消すノートを ID の順に
+ * 押さえてからリンクの行を消すので、どちらかが先に全部終わり、互いに待ち合わない。リンク先の公開や編集は待たせない
+ */
+async function replaceLinks(tx: Tx, noteId: string, links: OutgoingLink[]) {
+  const before = tx
+    .select({ id: noteLinks.targetNoteId })
+    .from(noteLinks)
+    .where(eq(noteLinks.sourceNoteId, noteId));
+  const held = await tx
+    .select({ id: notes.id })
+    .from(notes)
+    .where(
+      or(
+        inArray(notes.id, before),
+        inArray(
+          notes.id,
+          links.map((l) => l.targetId),
+        ),
+      ),
+    )
+    .orderBy(asc(notes.id))
+    .for('key share');
+  const existing = new Set(held.map((r) => r.id));
+  await tx.delete(noteLinks).where(eq(noteLinks.sourceNoteId, noteId));
+  const rows = links
+    .filter(({ targetId }) => existing.has(targetId))
+    .map(({ targetId, context }) => ({ sourceNoteId: noteId, targetNoteId: targetId, context }));
+  if (rows.length > 0) await tx.insert(noteLinks).values(rows);
+}
+
+/** ノートの本文で呼んだ人を、mentions（人と、呼んだ所の一文）に置き換える */
+async function replaceMentions(tx: Tx, noteId: string, mentions: NoteMention[]) {
+  await tx.delete(noteMentions).where(eq(noteMentions.noteId, noteId));
+  if (mentions.length === 0) return;
+  await tx.insert(noteMentions).values(mentions.map((m) => ({ noteId, ...m })));
+}
+
+/**
+ * ノートの保存。ノートのモジュールが持つテーブル（notes / note_revisions / tags / note_tags / note_links / note_mentions / note_readers /
+ * note_changes / note_attachments / revision_attachments）とアウトボックスを書く
+ */
+export class PostgresNoteRepository implements NoteRepository {
+  constructor(private readonly db: Db) {}
+
+  async create(c: NoteCreation): Promise<NoteCreationResult> {
+    const sessionAt = c.history.kind === 'session' ? c.at : null;
+    const revision = c.history.kind === 'revision' ? c.history.revision : null;
+    return this.db.transaction(async (tx): Promise<NoteCreationResult> => {
+      // 同じ持ち主の同じ key の行があれば入れない。その行を書いているトランザクションがまだ終わっていなければ、
+      // 終わるのを待ってから決めるので、同時に届いた作成も 1 つになる
+      const inserted = await tx
+        .insert(notes)
+        .values({
+          id: c.id,
+          ownerId: c.ownerId,
+          createdByType: c.authorType,
+          lastEditedByType: c.authorType,
+          title: c.title,
+          ...draftTags(c.tags),
+          emoji: c.emoji,
+          aiGenerated: c.aiGenerated,
+          body: c.body,
+          visibility: c.visibility,
+          currentRevisionId: revision?.id ?? null,
+          sessionEditorId: sessionAt && c.ownerId,
+          sessionStartedAt: sessionAt,
+          lastEditedAt: sessionAt,
+          idempotencyKey: c.idempotency?.key ?? null,
+          idempotencyFingerprint: c.idempotency?.fingerprint ?? null,
+          createdAt: c.at,
+          updatedAt: c.at,
+        })
+        .onConflictDoNothing({ target: [notes.ownerId, notes.idempotencyKey] })
+        .returning({ id: notes.id });
+      if (inserted.length === 0) return existingByKey(tx, c);
+
+      if (revision) await insertRevisions(tx, [revisionRow(c.id, revision, c, c.at)]);
+      await replaceAttachments(tx, c.id, { draft: c.body, published: null });
+      await addAttachmentWriters(tx, c.id, newAttachmentWriters('', c.body, c.ownerId));
+      // 公開するまではほかの人に見えないので、タグも外部連携向けの変更履歴も書かない
+      if (c.events.length > 0) await tx.insert(outboxEvents).values(c.events.map(outboxRow));
+      // 応答の下書きも同じトランザクションで読む。終えてから読み直すと、ほかの画面の保存が混ざる
+      const draft = await readDraft(tx, c.id);
+      if (draft === null) throw new Error(`作ったノート ${c.id} を読めませんでした`);
+      return { kind: 'created', draft };
+    });
+  }
+
+  async update(
+    id: string,
+    decide: (current: NoteForUpdate | null) => NoteUpdateDecision,
+  ): Promise<Decided<NoteUpdateDecision>> {
+    if (!isUuid(id)) return { decision: decide(null), draft: null };
+    return this.db.transaction(async (tx) => {
+      const locked = await lockNote(tx, id);
+      const decision = decide(locked?.current ?? null);
+      if (decision.kind !== 'write' || locked === null)
+        return { decision, draft: await readDraft(tx, id) };
+
+      const u = decision.update;
+      const { history } = u;
+      const written: DraftContent = {
+        title: u.title,
+        tags: u.tags,
+        emoji: u.emoji,
+        aiGenerated: u.aiGenerated,
+        body: u.body,
+      };
+      await tx
+        .update(notes)
+        .set({
+          ...written,
+          ...draftTags(written.tags),
+          // 自動保存は人、独立した版を作る書き込みはその版を書いた人
+          lastEditedByType: history.kind === 'standalone' ? history.revision.authorType : 'human',
+          version: u.version,
+          ...(history.kind === 'standalone'
+            ? { currentRevisionId: history.revision.id, ...closedSession }
+            : {
+                sessionEditorId: history.session.editorId,
+                sessionStartedAt: history.session.startedAt,
+                lastEditedAt: u.at,
+              }),
+          updatedAt: u.at,
+        })
+        .where(eq(notes.id, id));
+      if (history.kind === 'standalone') {
+        await insertRevisions(tx, [
+          // 割り込まれた人の版には書く前の内容を、書き込みの版には書いた内容を写す
+          ...(history.interrupted
+            ? [revisionRow(id, history.interrupted, locked.draft, u.at)]
+            : []),
+          revisionRow(id, history.revision, written, u.at),
+        ]);
+      }
+      await replaceAttachments(tx, id, {
+        draft: u.body,
+        published: locked.current.publishedRevision?.body ?? null,
+      });
+      if (u.filesWrittenBy !== null) {
+        const writers = newAttachmentWriters(locked.draft.body, u.body, u.filesWrittenBy);
+        await addAttachmentWriters(tx, id, writers);
+      }
+      // 下書きだけを変えたので、タグと外部連携向けの変更履歴は公開するまで変えない
+      if (u.events.length > 0) await tx.insert(outboxEvents).values(u.events.map(outboxRow));
+      return { decision, draft: await readDraft(tx, id) };
+    });
+  }
+
+  async listOpenSessions(): Promise<OpenSessionEntry[]> {
+    const rows = await this.db
+      .select({
+        noteId: notes.id,
+        ownerId: notes.ownerId,
+        sessionEditorId: notes.sessionEditorId,
+        sessionStartedAt: notes.sessionStartedAt,
+        lastEditedAt: notes.lastEditedAt,
+      })
+      .from(notes)
+      .where(isNotNull(notes.sessionStartedAt));
+    return rows.flatMap(({ noteId, ...row }) => {
+      const session = openSession(row);
+      return session === null ? [] : [{ noteId, session }];
+    });
+  }
+
+  async closeSession(
+    id: string,
+    decide: (current: NoteForUpdate | null) => SessionClosing | null,
+  ): Promise<Decided<SessionClosing | null>> {
+    if (!isUuid(id)) return { decision: decide(null), draft: null };
+    return this.db.transaction(async (tx) => {
+      const locked = await lockNote(tx, id);
+      const closing = decide(locked?.current ?? null);
+      if (closing === null || locked === null)
+        return { decision: closing, draft: await readDraft(tx, id) };
+
+      const { revision, next } = closing;
+      // 本文は変えないので、バージョン番号・更新日時・最後に書いた人・タグ・変更履歴はそのまま。公開中の版も変えない
+      await tx
+        .update(notes)
+        .set({
+          ...(revision && { currentRevisionId: revision.id }),
+          ...closedSession,
+          ...(next && { sessionEditorId: next.editorId, sessionStartedAt: next.startedAt }),
+        })
+        .where(eq(notes.id, id));
+      if (revision) {
+        await insertRevisions(tx, [revisionRow(id, revision, locked.draft, closing.at)]);
+      }
+      if (closing.events.length > 0) {
+        await tx.insert(outboxEvents).values(closing.events.map(outboxRow));
+      }
+      return { decision: closing, draft: await readDraft(tx, id) };
+    });
+  }
+
+  async publish(
+    id: string,
+    decide: (current: NoteForUpdate | null) => NotePublishDecision,
+  ): Promise<Decided<NotePublishDecision>> {
+    if (!isUuid(id)) return { decision: decide(null), draft: null };
+    return this.db.transaction(async (tx) => {
+      const locked = await lockNote(tx, id);
+      const decision = decide(locked?.current ?? null);
+      if (decision.kind !== 'publish' || locked === null)
+        return { decision, draft: await readDraft(tx, id) };
+
+      const p = decision.publication;
+      const revisionId = p.revision?.id ?? locked.current.latestRevision?.id;
+      if (revisionId === undefined) throw new Error(`ノート ${id} には公開する版がありません`);
+      if (p.revision) {
+        await insertRevisions(tx, [revisionRow(id, p.revision, locked.draft, p.at)]);
+      }
+      // 本文は変えないので、バージョン番号・更新日時はそのまま
+      await tx
+        .update(notes)
+        .set({
+          currentRevisionId: revisionId,
+          publishedRevisionId: revisionId,
+          publishedAt: p.at,
+          firstPublishedAt: sql`coalesce(${notes.firstPublishedAt}, ${notes.publishedAt}, ${p.at.toISOString()}::timestamptz)`,
+          ...closedSession,
+          lastFeedAt: p.lastFeedAt,
+        })
+        .where(eq(notes.id, id));
+      await tx
+        .update(noteRevisions)
+        .set({
+          renderedHtml: p.renderedHtml,
+          headings: p.headings,
+          excerpt: p.excerpt,
+          feedWorthy: p.feedWorthy,
+        })
+        .where(eq(noteRevisions.id, revisionId));
+      if (p.share) await shareRevision(tx, id, revisionId, p.share, p.at);
+      // 公開する版のタグと本文は、版を作ったなら下書きのもの、作らなければ最新の版のもの
+      const latest = p.revision ? null : await revisionOf(tx, revisionId);
+      await replaceTags(tx, id, latest?.tags ?? locked.draft.tags);
+      await replaceLinks(tx, id, p.links);
+      await replaceMentions(tx, id, p.mentions);
+      await replaceAttachments(tx, id, {
+        draft: locked.draft.body,
+        published: latest?.body ?? locked.draft.body,
+      });
+      await recordChange(tx, { noteId: id, kind: 'publish', at: p.at });
+      if (p.events.length > 0) await tx.insert(outboxEvents).values(p.events.map(outboxRow));
+      return { decision, draft: await readDraft(tx, id) };
+    });
+  }
+
+  async changeAccess(
+    id: string,
+    decide: (current: NoteForUpdate | null) => NoteAccessDecision,
+  ): Promise<Decided<NoteAccessDecision>> {
+    if (!isUuid(id)) return { decision: decide(null), draft: null };
+    return this.db.transaction(async (tx) => {
+      const locked = await lockNote(tx, id);
+      const decision = decide(locked?.current ?? null);
+      if (decision.kind !== 'write' || locked === null)
+        return { decision, draft: await readDraft(tx, id) };
+
+      // 本文は変えないので、バージョン番号・更新日時・セッション・公開中の版・タグ・リンクはそのまま
+      const { visibility, readerIds, coEditorIds, at, trash, share, events } = decision.change;
+      if (share) {
+        if (locked.publishedRevisionId === null) {
+          throw new Error(`ノート ${id} には、ほかの人に見せる公開中の版がありません`);
+        }
+        await shareRevision(tx, id, locked.publishedRevisionId, share, at);
+      }
+      await tx
+        .update(notes)
+        .set({
+          visibility,
+          deletedAt: trash?.deletedAt ?? null,
+          purgeAfter: trash?.purgeAfter ?? null,
+        })
+        .where(eq(notes.id, id));
+      await replacePeople(tx, noteReaders, id, readerIds);
+      await replacePeople(tx, noteCoEditors, id, coEditorIds);
+      await recordChange(tx, { noteId: id, kind: trash === null ? 'visibility' : 'delete', at });
+      if (events.length > 0) await tx.insert(outboxEvents).values(events.map(outboxRow));
+      return { decision, draft: await readDraft(tx, id) };
+    });
+  }
+
+  async listChanges(afterSeq: number | null, limit: number): Promise<NoteChange[]> {
+    const rows = await this.db
+      .select()
+      .from(noteChanges)
+      .where(afterSeq === null ? undefined : gt(noteChanges.seq, afterSeq))
+      .orderBy(asc(noteChanges.seq))
+      .limit(limit);
+    return rows.map((row) => ({ ...row, kind: changeKind(row.kind) }));
+  }
+
+  async latestChangeSeq(): Promise<number> {
+    // recordChange が書き込みを直列にしているので、いま見える最大の seq より小さい行が後からコミットされることはない
+    const [row] = await this.db.select({ seq: max(noteChanges.seq) }).from(noteChanges);
+    return row?.seq ?? 0;
+  }
+
+  async listTrash(ownerId: string): Promise<TrashedNote[]> {
+    const rows = await this.db
+      .select({
+        id: notes.id,
+        title: notes.title,
+        body: notes.body,
+        deletedAt: notes.deletedAt,
+        purgeAfter: notes.purgeAfter,
+      })
+      .from(notes)
+      .where(and(eq(notes.ownerId, ownerId), isNotNull(notes.deletedAt)))
+      .orderBy(desc(notes.deletedAt), desc(notes.id));
+    // ゴミ箱に移すときは、削除日時と完全に消す予定の日時を一緒に書く
+    return rows.flatMap(({ deletedAt, purgeAfter, ...note }) =>
+      deletedAt === null || purgeAfter === null ? [] : [{ ...note, deletedAt, purgeAfter }],
+    );
+  }
+
+  purgeTrashed(now: Date, eventsFor: (noteId: string) => DomainEvent[]): Promise<number> {
+    return this.purge(lte(notes.purgeAfter, now), eventsFor);
+  }
+
+  async purgeTrashedNote(
+    id: string,
+    ownerId: string,
+    eventsFor: (noteId: string) => DomainEvent[],
+  ): Promise<boolean> {
+    if (!isUuid(id)) return false;
+    return (await this.purge(and(eq(notes.id, id), eq(notes.ownerId, ownerId)), eventsFor)) > 0;
+  }
+
+  /** ゴミ箱のノートのうち which に当たるものを完全に消し、消した数を返す */
+  private purge(
+    which: SQL | undefined,
+    eventsFor: (noteId: string) => DomainEvent[],
+  ): Promise<number> {
+    return this.db.transaction(async (tx) => {
+      // 行をロックしながら選ぶ。戻す操作やほかの完全削除が行を押さえていれば、その終わりを待ってから条件を確かめ直すので
+      // （READ COMMITTED の FOR UPDATE）、戻されたノートも、もう消えたノートも選ばない。ID の順に押さえるのは、消すノートへの
+      // リンクを書いている公開（replaceLinks）と、互いに待ち合わないため
+      const locked = await tx
+        .select({ id: notes.id })
+        .from(notes)
+        .where(and(isNotNull(notes.deletedAt), which))
+        .orderBy(asc(notes.id))
+        .for('update');
+      const ids = locked.map((r) => r.id);
+      if (ids.length === 0) return 0;
+      await tx.delete(noteTags).where(inArray(noteTags.noteId, ids));
+      await tx.delete(noteAttachments).where(inArray(noteAttachments.noteId, ids));
+      await tx.delete(noteAttachmentWriters).where(inArray(noteAttachmentWriters.noteId, ids));
+      await tx.delete(noteMentions).where(inArray(noteMentions.noteId, ids));
+      await tx.delete(noteReaders).where(inArray(noteReaders.noteId, ids));
+      await tx.delete(noteCoEditors).where(inArray(noteCoEditors.noteId, ids));
+      await tx.delete(noteLinks).where(inArray(noteLinks.sourceNoteId, ids));
+      // ほかのノートからのリンクの行も消す（バックリンクに数えない）。リンク元の公開中の版の HTML のリンクはそのまま残る
+      await tx.delete(noteLinks).where(inArray(noteLinks.targetNoteId, ids));
+      await tx.delete(noteRevisions).where(inArray(noteRevisions.noteId, ids));
+      // 外部連携向けの変更履歴（note_changes）はノートを外部キーにしていないので、そのまま残す
+      await tx.delete(notes).where(inArray(notes.id, ids));
+      const events = ids.flatMap(eventsFor);
+      if (events.length > 0) await tx.insert(outboxEvents).values(events.map(outboxRow));
+      return ids.length;
+    });
+  }
+
+  async findById(id: string): Promise<Note | null> {
+    if (!isUuid(id)) return null;
+    const [row] = await this.db
+      .select({
+        ...summaryColumns,
+        body: publishedRevisions.body,
+        renderedHtml: publishedRevisions.renderedHtml,
+        headings: publishedRevisions.headings,
+        // DB へ直接移したなどでこの列の空いた公開済みのノートでは、最後に公開した日時にする（公開し直すときも同じ）
+        firstPublishedAt: sql<Date>`coalesce(${notes.firstPublishedAt}, ${listedAt})`.mapWith(
+          notes.firstPublishedAt,
+        ),
+        deletedAt: notes.deletedAt,
+        acceptsComments: notes.acceptsComments,
+        readerIds: sql<
+          string[]
+        >`array(select ${noteReaders.userId} from ${noteReaders} where ${noteReaders.noteId} = ${notes.id})`,
+        coEditorIds: sql<
+          string[]
+        >`array(select ${noteCoEditors.userId} from ${noteCoEditors} where ${noteCoEditors.noteId} = ${notes.id})`,
+      })
+      .from(notes)
+      .innerJoin(users, eq(users.id, notes.ownerId))
+      .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(eq(notes.id, id));
+    if (!row) return null;
+    const { body, renderedHtml, headings, ...rest } = row;
+    const { firstPublishedAt, deletedAt, acceptsComments, readerIds, coEditorIds, ...summary } =
+      rest;
+    // 公開するときに必ず HTML と見出しを書くので、公開中の版にはどちらもある
+    if (renderedHtml === null || headings === null) {
+      throw new Error(`ノート ${id} の公開中の版に HTML か見出しがありません`);
+    }
+    return {
+      ...toSummary(summary),
+      published: true,
+      body,
+      renderedHtml,
+      headings,
+      revision: summary.revision,
+      firstPublishedAt,
+      deletedAt,
+      acceptsComments,
+      readerIds,
+      coEditorIds,
+    };
+  }
+
+  async findDraft(id: string): Promise<NoteDraft | null> {
+    if (!isUuid(id)) return null;
+    return readDraft(this.db, id);
+  }
+
+  async listDrafts(q: DraftListQuery): Promise<DraftListPage> {
+    const { after } = q;
+    // 留めたものを先に並べないときは、どのノートも同じ組として並べる
+    const pinned = sql`(${q.pinnedFirst ?? false}::boolean and ${notes.pinned})`;
+    // 続きがあるかを知るために 1 件多く読む
+    const rows = await this.db
+      .select(draftColumns)
+      .from(notes)
+      .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(
+        and(
+          q.state === 'co_editing'
+            ? includesUser(noteCoEditors, q.userId)
+            : eq(notes.ownerId, q.userId),
+          isNull(notes.deletedAt),
+          inDraftState(q.state ?? 'drafts'),
+          q.tag === undefined ? undefined : sql`${tagKeyText(q.tag)} = any(${notes.tagKeys})`,
+          q.title === undefined ? undefined : eq(notes.title, q.title),
+          // 探すのは 1 人の書ける下書きだけなので、索引を作らずに持ち主か共同編集者で絞った行を読む
+          ...(q.terms ?? []).map((term) => containsTerm([notes.title, notes.body], term)),
+          after === undefined
+            ? undefined
+            : sql`(${pinned}, ${notes.updatedAt}, ${notes.id}) < (${after.pinned ?? false}::boolean, ${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`,
+        ),
+      )
+      .orderBy(desc(pinned), desc(notes.updatedAt), desc(notes.id))
+      .limit(q.limit + 1);
+    const drafts = rows.slice(0, q.limit).map(toDraft);
+    const last = drafts.at(-1);
+    return {
+      drafts,
+      next: rows.length > q.limit && last ? draftCursor(last, q) : null,
+    };
+  }
+
+  async countOwn(userId: string): Promise<OwnNoteCounts> {
+    const own = and(eq(notes.ownerId, userId), isNull(notes.deletedAt));
+    const countIn = (state: DraftState) =>
+      sql<number>`count(*) filter (where ${inDraftState(state)})`.mapWith(Number);
+    const name = sql<string>`unnest(${notes.tags})`;
+    const [counts, tagCounts, coEditing] = await Promise.all([
+      this.db
+        .select({
+          all: count(),
+          unpublished: countIn('unpublished'),
+          changed: countIn('changed'),
+          public: countIn('public'),
+          restricted: countIn('restricted'),
+          private: countIn('private'),
+        })
+        .from(notes)
+        .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+        .where(own),
+      this.db.select({ name, count: count() }).from(notes).where(own).groupBy(name),
+      this.db
+        .select({ count: count() })
+        .from(noteCoEditors)
+        .innerJoin(notes, eq(notes.id, noteCoEditors.noteId))
+        .where(and(eq(noteCoEditors.userId, userId), isNull(notes.deletedAt))),
+    ]);
+    return {
+      ...(counts[0] ?? {
+        all: 0,
+        unpublished: 0,
+        changed: 0,
+        public: 0,
+        restricted: 0,
+        private: 0,
+      }),
+      co_editing: coEditing[0]?.count ?? 0,
+      tags: tagCounts.map((tag) => ({ ...tagOf(tag.name), count: tag.count })),
+    };
+  }
+
+  async setPinned(id: string, ownerId: string, pinned: boolean): Promise<boolean> {
+    if (!isUuid(id)) return false;
+    const updated = await this.db
+      .update(notes)
+      .set({ pinned })
+      .where(and(eq(notes.id, id), eq(notes.ownerId, ownerId), isNull(notes.deletedAt)))
+      .returning({ id: notes.id });
+    return updated.length > 0;
+  }
+
+  async setStatus(id: string, ownerId: string, status: NoteStatus, at: Date): Promise<boolean> {
+    if (!isUuid(id)) return false;
+    return this.db.transaction(async (tx) => {
+      // 行をロックしてから比べ、同じ切り替えが同時に届いても変更履歴に残すのを 1 回だけにする（強さは lockNote と同じ）
+      const [current] = await tx
+        .select({ status: notes.status })
+        .from(notes)
+        .where(and(eq(notes.id, id), eq(notes.ownerId, ownerId), isNull(notes.deletedAt)))
+        .for('no key update');
+      if (current === undefined) return false;
+      if (current.status === status) return true;
+      await tx.update(notes).set({ status }).where(eq(notes.id, id));
+      await recordChange(tx, { noteId: id, kind: 'status', at });
+      return true;
+    });
+  }
+
+  async setAcceptsComments(
+    id: string,
+    ownerId: string,
+    acceptsComments: boolean,
+  ): Promise<boolean> {
+    if (!isUuid(id)) return false;
+    const updated = await this.db
+      .update(notes)
+      .set({ acceptsComments })
+      .where(and(eq(notes.id, id), eq(notes.ownerId, ownerId), isNull(notes.deletedAt)))
+      .returning({ id: notes.id });
+    return updated.length > 0;
+  }
+
+  async list(q: NoteListQuery): Promise<NoteListPage> {
+    const { after } = q;
+    // 続きがあるかを知るために 1 件多く読む
+    const rows = await this.db
+      .select(summaryColumns)
+      .from(notes)
+      .innerJoin(users, eq(users.id, notes.ownerId))
+      .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(
+        and(
+          listedFor(q.readableBy),
+          q.publishedOnly ? isNotNull(notes.publishedRevisionId) : undefined,
+          q.publicOnly ? eq(notes.visibility, 'public') : undefined,
+          q.ownerHandle === undefined ? undefined : eq(users.handle, q.ownerHandle),
+          q.tag === undefined ? undefined : inArray(notes.id, this.taggedAny([q.tag])),
+          q.updatedSince === undefined
+            ? undefined
+            : sql`${listedAt} >= ${q.updatedSince.toISOString()}::timestamptz`,
+          q.followed === undefined ? undefined : this.followedBy(q.followed),
+          q.muted === undefined ? undefined : this.notMuted(q.muted, q.readableBy),
+          q.unread === undefined
+            ? undefined
+            : and(ne(notes.ownerId, q.readableBy), noneOf(q.unread.readNoteIds)),
+          after === undefined
+            ? undefined
+            : sql`(${listedAt}, ${notes.id}) < (${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`,
+        ),
+      )
+      .orderBy(desc(listedAt), desc(notes.id))
+      .limit(q.limit + 1);
+    const page = rows.slice(0, q.limit).map(toSummary);
+    const last = page.at(-1);
+    return {
+      notes: page,
+      next: rows.length > q.limit && last ? { updatedAt: last.updatedAt, id: last.id } : null,
+    };
+  }
+
+  /** 持ち主が ownerIds のだれかか、公開中の版のタグ（note_tags）に tags のどれかがあるノート。どちらも空なら偽 */
+  private followedBy({ ownerIds, tags: keys }: { ownerIds: string[]; tags: TagKey[] }): SQL {
+    const byOwner = ownerIds.length === 0 ? undefined : inArray(notes.ownerId, ownerIds);
+    const byTag = keys.length === 0 ? undefined : inArray(notes.id, this.taggedAny(keys));
+    return or(byOwner, byTag) ?? sql`false`;
+  }
+
+  /** muted のどれにも当たらないか、readableBy のノート。muted が空なら絞らない */
+  private notMuted({ tags: keys, authorIds, noteIds }: Muted, readableBy: string): SQL | undefined {
+    const visible = and(
+      authorIds.length === 0 ? undefined : notInArray(notes.ownerId, authorIds),
+      keys.length === 0 ? undefined : notInArray(notes.id, this.taggedAny(keys)),
+      noteIds.length === 0 ? undefined : noneOf(noteIds),
+    );
+    return visible && or(eq(notes.ownerId, readableBy), visible);
+  }
+
+  /** 公開中の版に keys のどれかのタグが付いたノートの ID */
+  private taggedAny(keys: TagKey[]) {
+    return this.db
+      .select({ noteId: noteTags.noteId })
+      .from(noteTags)
+      .innerJoin(tags, eq(tags.id, noteTags.tagId))
+      .where(inArray(tags.key, keys.map(tagKeyText)));
+  }
+
+  async findSummaries(ids: string[], readableBy: string): Promise<NoteSummary[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.db
+      .select(summaryColumns)
+      .from(notes)
+      .innerJoin(users, eq(users.id, notes.ownerId))
+      .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(and(inArray(notes.id, ids.filter(isUuid)), listedFor(readableBy)));
+    return rows.map(toSummary);
+  }
+
+  async findPublishedBodies(ids: string[], readableBy: string): Promise<PublishedBody[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.db
+      .select({
+        id: notes.id,
+        revision: publishedRevisions.number,
+        body: publishedRevisions.body,
+        headings: publishedRevisions.headings,
+      })
+      .from(notes)
+      .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(and(inArray(notes.id, ids.filter(isUuid)), listedFor(readableBy)));
+    return rows.map(({ headings, ...row }) => {
+      // 公開するときに必ず見出しを書くので、公開中の版にはある（findById と同じ）
+      if (headings === null) throw new Error(`ノート ${row.id} の公開中の版に見出しがありません`);
+      return { ...row, headings };
+    });
+  }
+
+  async listPublicAfter(afterNumber: number, limit: number): Promise<PublicNote[]> {
+    const rows = await this.db
+      .select({ ...summaryColumns, body: publishedRevisions.body })
+      .from(notes)
+      .innerJoin(users, eq(users.id, notes.ownerId))
+      .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(
+        and(gt(notes.number, afterNumber), eq(notes.visibility, 'public'), isNull(notes.deletedAt)),
+      )
+      .orderBy(asc(notes.number))
+      .limit(limit);
+    return rows.map(({ body, ...row }) => ({ ...toSummary(row), body }));
+  }
+
+  async countTags({
+    readableBy,
+    author,
+    publicOnly,
+    keys,
+  }: TagCountQuery): Promise<TagNameCount[]> {
+    // タグはそのタグのノートがなくなっても行が残るので、読む人に並べるノートとの結合で数え、0 件のタグを除く
+    const rows = await this.db
+      .select({ name: noteTags.name, count: count() })
+      .from(tags)
+      .innerJoin(noteTags, eq(noteTags.tagId, tags.id))
+      .innerJoin(notes, eq(notes.id, noteTags.noteId))
+      .innerJoin(users, eq(users.id, notes.ownerId))
+      .where(
+        and(
+          listedFor(readableBy),
+          author === undefined ? undefined : eq(users.handle, author),
+          publicOnly ? eq(notes.visibility, 'public') : undefined,
+          // 利用状況などで多くのタグを渡されても値の数の上限に当たらないよう、1 つの配列で渡す
+          keys === undefined
+            ? undefined
+            : sql`${tags.key} = any(${sql.param(keys.map(tagKeyText))}::text[])`,
+        ),
+      )
+      .groupBy(tags.key, noteTags.name);
+    return rows.map((row) => ({ ...tagOf(row.name), count: row.count }));
+  }
+
+  async latestPublicLink(
+    fromOwnerId: string,
+    toOwnerId: string,
+  ): Promise<{ from: NoteRef; to: NoteRef } | null> {
+    const [target, targetRevisions] = [
+      alias(notes, 'target_notes'),
+      alias(noteRevisions, 'target_revisions'),
+    ];
+    const [row] = await this.db
+      .select({
+        from: { id: notes.id, title: publishedRevisions.title },
+        to: { id: target.id, title: targetRevisions.title },
+      })
+      .from(noteLinks)
+      .innerJoin(notes, eq(notes.id, noteLinks.sourceNoteId))
+      .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .innerJoin(target, eq(target.id, noteLinks.targetNoteId))
+      .innerJoin(targetRevisions, eq(targetRevisions.id, target.publishedRevisionId))
+      .where(
+        and(
+          eq(notes.ownerId, fromOwnerId),
+          eq(notes.visibility, 'public'),
+          isNull(notes.deletedAt),
+          eq(target.ownerId, toOwnerId),
+          eq(target.visibility, 'public'),
+          isNull(target.deletedAt),
+        ),
+      )
+      .orderBy(desc(listedAt), desc(notes.id), desc(target.id))
+      .limit(1);
+    return row ?? null;
+  }
+
+  async listAuthors(q: {
+    text: string;
+    readableBy: string;
+    limit: number;
+  }): Promise<AuthorCount[]> {
+    const noteCount = count();
+    const rows = await this.db
+      .select({
+        id: users.id,
+        handle: users.handle,
+        displayName: users.displayName,
+        count: noteCount,
+      })
+      .from(notes)
+      .innerJoin(users, eq(users.id, notes.ownerId))
+      .where(and(listedFor(q.readableBy), ne(users.status, 'disabled'), nameContains(q.text)))
+      .groupBy(users.id)
+      .orderBy(desc(noteCount), sql`${users.handle} collate "C"`)
+      .limit(q.limit);
+    return rows.map((row) => ({ ...row, disabled: false }));
+  }
+
+  async resolveLinks(
+    refs: NoteLinkRef[],
+    readableBy: string,
+    writers: string[] = [],
+  ): Promise<NoteLink[]> {
+    const linkable = and(...[...new Set([readableBy, ...writers])].map(listedFor));
+    const titles = refs.flatMap((r) => (r.kind === 'title' ? [r.title] : []));
+    const numbers = refs.flatMap((r) => (r.kind === 'number' ? [r.number] : []));
+    const ids = refs.flatMap((r) => (r.kind === 'id' && isUuid(r.id) ? [r.id] : []));
+    // 公開中の版と内部結合するので、まだ公開していないノートは選ばない。題ごとに、並びの先頭の 1 つを選ぶ
+    const byTitle =
+      titles.length === 0
+        ? []
+        : await this.db
+            .selectDistinctOn([publishedRevisions.title], {
+              title: publishedRevisions.title,
+              id: notes.id,
+            })
+            .from(notes)
+            .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+            .where(and(inArray(publishedRevisions.title, titles), linkable))
+            .orderBy(
+              publishedRevisions.title,
+              desc(eq(notes.ownerId, readableBy)),
+              desc(notes.publishedAt),
+              desc(notes.id),
+            );
+    const byId =
+      ids.length === 0
+        ? []
+        : await this.db
+            .select({ id: notes.id })
+            .from(notes)
+            .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+            .where(and(inArray(notes.id, ids), linkable));
+    // 番号は ID と同じく、読む人に並ぶ公開したノートだけを選ぶ
+    const byNumber =
+      numbers.length === 0
+        ? []
+        : await this.db
+            .select({ number: notes.number, id: notes.id })
+            .from(notes)
+            .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+            .where(and(inArray(notes.number, numbers), linkable));
+    const titleTargets = new Map(byTitle.map((r) => [r.title, r.id]));
+    const numberTargets = new Map(byNumber.map((r) => [r.number, r.id]));
+    const linkableIds = new Set(byId.map((r) => r.id));
+    return refs.map((ref) => ({
+      ...ref,
+      targetId:
+        ref.kind === 'title'
+          ? (titleTargets.get(ref.title) ?? null)
+          : ref.kind === 'number'
+            ? (numberTargets.get(ref.number) ?? null)
+            : linkableIds.has(ref.id)
+              ? ref.id
+              : null,
+    }));
+  }
+
+  async listBacklinks(targetId: string, readableBy: string): Promise<Backlink[]> {
+    if (!isUuid(targetId)) return [];
+    // リンクの行は公開するたびに公開中の版と同じトランザクションで作り直すので、いまある行のまわりは公開中の版のもの。
+    // リンク元とリンク先の組は 1 行なので、リンク元ごとに 1 件になる
+    const rows = await this.db
+      .select({
+        ...summaryColumns,
+        publishedNumber: publishedRevisions.number,
+        context: noteLinks.context,
+      })
+      .from(noteLinks)
+      .innerJoin(notes, eq(notes.id, noteLinks.sourceNoteId))
+      .innerJoin(users, eq(users.id, notes.ownerId))
+      .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(
+        and(eq(noteLinks.targetNoteId, targetId), ne(notes.id, targetId), listedFor(readableBy)),
+      )
+      .orderBy(desc(listedAt), desc(notes.id));
+    return rows.map(({ publishedNumber, context, ...summary }) => ({
+      note: toSummary(summary),
+      revision: publishedNumber,
+      context,
+    }));
+  }
+
+  async listOutgoingLinks(sourceId: string, readableBy: string): Promise<LinkedNote[]> {
+    if (!isUuid(sourceId)) return [];
+    const rows = await this.db
+      .select({
+        ...summaryColumns,
+        publishedNumber: publishedRevisions.number,
+        context: noteLinks.context,
+      })
+      .from(noteLinks)
+      .innerJoin(notes, eq(notes.id, noteLinks.targetNoteId))
+      .innerJoin(users, eq(users.id, notes.ownerId))
+      .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(
+        and(eq(noteLinks.sourceNoteId, sourceId), ne(notes.id, sourceId), listedFor(readableBy)),
+      )
+      .orderBy(desc(listedAt), desc(notes.id));
+    return rows.map(({ publishedNumber, context, ...summary }) => ({
+      note: toSummary(summary),
+      revision: publishedNumber,
+      context,
+    }));
+  }
+
+  async listMentions(noteId: string): Promise<NoteMention[]> {
+    if (!isUuid(noteId)) return [];
+    return this.db
+      .select({ userId: noteMentions.userId, sentence: noteMentions.sentence })
+      .from(noteMentions)
+      .where(eq(noteMentions.noteId, noteId));
+  }
+
+  async findPublishedByTitles(titles: string[], readableBy: string): Promise<PublishedNote[]> {
+    if (titles.length === 0) return [];
+    const rows = await this.db
+      .select({ ...summaryColumns, publishedNumber: publishedRevisions.number })
+      .from(notes)
+      .innerJoin(users, eq(users.id, notes.ownerId))
+      .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(
+        and(
+          // 題ごとに引数を作る in (…) は引数の数の上限（65535）に当たるので、配列 1 つで渡す
+          sql`${publishedRevisions.title} = any(${sql.param(titles)}::text[])`,
+          listedFor(readableBy),
+        ),
+      );
+    return rows.map(({ publishedNumber, ...summary }) => ({
+      note: toSummary(summary),
+      revision: publishedNumber,
+    }));
+  }
+
+  async findLinkPreviews(ids: string[], readableBy: string): Promise<LinkPreview[]> {
+    const valid = ids.filter(isUuid);
+    if (valid.length === 0) return [];
+    const rows = await this.db
+      .select({ ...summaryColumns, excerpt: publishedRevisions.excerpt })
+      .from(notes)
+      .innerJoin(users, eq(users.id, notes.ownerId))
+      .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(and(inArray(notes.id, valid), listedFor(readableBy)));
+    return rows.map(({ excerpt, ...summary }) => ({ note: toSummary(summary), excerpt }));
+  }
+
+  async findRevisionNumbers(revisionIds: string[]): Promise<Map<string, number>> {
+    const valid = revisionIds.filter(isUuid);
+    if (valid.length === 0) return new Map();
+    const rows = await this.db
+      .select({ id: noteRevisions.id, number: noteRevisions.number })
+      .from(noteRevisions)
+      .where(inArray(noteRevisions.id, valid));
+    return new Map(rows.map((r) => [r.id, r.number]));
+  }
+
+  async hasSharedNotes(ownerId: string): Promise<boolean> {
+    const rows = await this.db
+      .select({ id: noteRevisions.id })
+      .from(noteRevisions)
+      .innerJoin(notes, eq(notes.id, noteRevisions.noteId))
+      .where(and(eq(notes.ownerId, ownerId), isNotNull(noteRevisions.sharedCharsAdded)))
+      .limit(1);
+    return rows.length > 0;
+  }
+
+  async countBacklinks(targetIds: string[], readableBy: string): Promise<Map<string, number>> {
+    const ids = targetIds.filter(isUuid);
+    if (ids.length === 0) return new Map();
+    // listBacklinks と同じく、リンクの行のリンク元を読む人に並べるノートに絞る
+    const rows = await this.db
+      .select({ targetId: noteLinks.targetNoteId, count: countDistinct(noteLinks.sourceNoteId) })
+      .from(noteLinks)
+      .innerJoin(notes, eq(notes.id, noteLinks.sourceNoteId))
+      .where(
+        and(
+          inArray(noteLinks.targetNoteId, ids),
+          ne(noteLinks.sourceNoteId, noteLinks.targetNoteId),
+          listedFor(readableBy),
+        ),
+      )
+      .groupBy(noteLinks.targetNoteId);
+    return new Map(rows.map((r) => [r.targetId, r.count]));
+  }
+
+  async countHumanRevisionsByDay(authorId: string, since: Date): Promise<DayCount[]> {
+    // 日は中核の tokyoDay と同じく Asia/Tokyo の暦の日。作者と作った時刻の索引（note_revisions_author_day）で読む
+    const day = sql<string>`to_char(${noteRevisions.createdAt} at time zone 'Asia/Tokyo', 'YYYY-MM-DD')`;
+    return this.db
+      .select({ day, count: count() })
+      .from(noteRevisions)
+      .where(
+        and(
+          eq(noteRevisions.authorId, authorId),
+          eq(noteRevisions.authorType, 'human'),
+          gte(noteRevisions.createdAt, since),
+        ),
+      )
+      .groupBy(day);
+  }
+
+  async listRevisions(noteId: string, scope: RevisionScope): Promise<RevisionSummary[]> {
+    if (!isUuid(noteId)) return [];
+    // ノートと番号の一意の索引（note_revisions_note_number）を逆にたどる
+    const rows = await this.db
+      .select(revisionSummaryColumns(scope))
+      .from(noteRevisions)
+      .innerJoin(users, eq(users.id, noteRevisions.authorId))
+      .where(and(eq(noteRevisions.noteId, noteId), inScope(scope)))
+      .orderBy(desc(noteRevisions.number));
+    return rows.map(toRevision);
+  }
+
+  async findRevision(
+    noteId: string,
+    number: number,
+    scope: RevisionScope,
+  ): Promise<Revision | null> {
+    if (!isRevisionNumber(noteId, number)) return null;
+    const [row] = await this.db
+      .select({
+        ...revisionSummaryColumns(scope),
+        tags: noteRevisions.tags,
+        emoji: noteRevisions.emoji,
+        aiGenerated: noteRevisions.aiGenerated,
+        body: noteRevisions.body,
+      })
+      .from(noteRevisions)
+      .innerJoin(users, eq(users.id, noteRevisions.authorId))
+      .where(
+        and(eq(noteRevisions.noteId, noteId), eq(noteRevisions.number, number), inScope(scope)),
+      );
+    return row ? toRevision(row) : null;
+  }
+
+  async isPublishedRevision(
+    noteId: string,
+    number: number,
+    scope: RevisionScope,
+  ): Promise<boolean> {
+    if (!isRevisionNumber(noteId, number)) return false;
+    const rows = await this.db
+      .select({ id: noteRevisions.id })
+      .from(noteRevisions)
+      .where(
+        and(
+          eq(noteRevisions.noteId, noteId),
+          eq(noteRevisions.number, number),
+          // 変換した HTML は、公開したことのある版だけが持つ
+          isNotNull(noteRevisions.renderedHtml),
+          inScope(scope),
+        ),
+      );
+    return rows.length > 0;
+  }
+
+  async usedAttachmentIds(ids: string[]): Promise<string[]> {
+    const inBodies = this.db
+      .select({ id: noteAttachments.attachmentId })
+      .from(noteAttachments)
+      .where(inArray(noteAttachments.attachmentId, ids));
+    const inRevisions = this.db
+      .select({ id: revisionAttachments.attachmentId })
+      .from(revisionAttachments)
+      .where(inArray(revisionAttachments.attachmentId, ids));
+    return (await union(inBodies, inRevisions)).map((r) => r.id);
+  }
+
+  async listTokenWrites(
+    userId: string,
+    tokenId: string,
+    since: Date | null,
+  ): Promise<TokenWrittenNote[]> {
+    if (!isUuid(tokenId)) return [];
+    const byToken = and(
+      eq(noteRevisions.tokenId, tokenId),
+      since === null ? undefined : gte(noteRevisions.createdAt, since),
+    );
+    const { noteId, number, trigger, createdAt } = noteRevisions;
+    // トークンでない版（token_id が null）では byToken が null になるので、偽にそろえてから否定する
+    const others = sql`not coalesce(${byToken}, false)`;
+    const written = this.db
+      .select({
+        noteId,
+        latest: sql<number>`max(${number})`.as('latest'),
+        before: sql<number | null>`max(${number}) filter (where ${others})`.as('before'),
+        restoredSince:
+          sql<boolean>`coalesce(max(${number}) filter (where ${others} and ${trigger} = 'restore'), 0) > max(${number}) filter (where ${byToken})`.as(
+            'restored_since',
+          ),
+        writtenAt: sql`max(${createdAt}) filter (where ${byToken})`.as('written_at'),
+      })
+      .from(noteRevisions)
+      .where(inArray(noteId, this.db.select({ noteId }).from(noteRevisions).where(byToken)))
+      .groupBy(noteId)
+      .as('written');
+    const before = alias(noteRevisions, 'before_revisions');
+    // 前の版がなければ、中核の EMPTY_CONTENT（何も書いていないノート）と比べる
+    const contentBefore: ContentColumns = {
+      title: sql`coalesce(${before.title}, '')`,
+      tags: sql`coalesce(${before.tags}, '{}')`,
+      emoji: before.emoji,
+      aiGenerated: sql`coalesce(${before.aiGenerated}, false)`,
+      body: sql`coalesce(${before.body}, '')`,
+    };
+    return this.db
+      .select({
+        id: notes.id,
+        title: notes.title,
+        createdByType: notes.createdByType,
+        editing: sql<boolean>`${notes.sessionStartedAt} is not null`,
+        latestRevision: written.latest,
+        revisionBefore: written.before,
+        restoredSince: written.restoredSince,
+        draftAsBefore: sameContent(notes, contentBefore),
+        publishedRevision: publishedRevisions.number,
+        publishedAsBefore: sql<boolean>`coalesce(${sameContent(publishedRevisions, contentBefore)}, false)`,
+      })
+      .from(written)
+      .innerJoin(notes, eq(notes.id, written.noteId))
+      .leftJoin(before, and(eq(before.noteId, written.noteId), eq(before.number, written.before)))
+      .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(draftShownTo(userId))
+      .orderBy(desc(written.writtenAt), desc(notes.id));
+  }
+
+  async isAttachmentListedFor(
+    { id: attachmentId, uploaderId }: Pick<Attachment, 'id' | 'uploaderId'>,
+    readableBy: string,
+  ): Promise<boolean> {
+    if (!isUuid(attachmentId)) return false;
+    const writersWhere = (condition?: SQL) =>
+      exists(
+        this.db
+          .select({ writerId: noteAttachmentWriters.writerId })
+          .from(noteAttachmentWriters)
+          .where(
+            and(
+              eq(noteAttachmentWriters.noteId, notes.id),
+              eq(noteAttachmentWriters.attachmentId, attachmentId),
+              condition,
+            ),
+          ),
+      );
+    const [row] = await this.db
+      .select({ noteId: noteAttachments.noteId })
+      .from(noteAttachments)
+      .innerJoin(notes, eq(notes.id, noteAttachments.noteId))
+      .where(
+        and(
+          eq(noteAttachments.attachmentId, attachmentId),
+          // hasWritten と同じ判定。だれの記録もなければ、持ち主が書き入れたものとする
+          or(
+            writersWhere(eq(noteAttachmentWriters.writerId, uploaderId)),
+            and(eq(notes.ownerId, uploaderId), not(writersWhere())),
+          ),
+          // isBodyShownTo と同じ判定
+          or(
+            and(eq(noteAttachments.usedIn, 'published'), listedFor(readableBy)),
+            and(eq(noteAttachments.usedIn, 'draft'), draftShownTo(readableBy)),
+          ),
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
+  }
+
+  async listAttachmentWriters(noteId: string): Promise<AttachmentWriter[]> {
+    if (!isUuid(noteId)) return [];
+    const { attachmentId, writerId } = noteAttachmentWriters;
+    return this.db
+      .select({ attachmentId, writerId })
+      .from(noteAttachmentWriters)
+      .where(eq(noteAttachmentWriters.noteId, noteId));
+  }
+
+  async listWriters(noteId: string): Promise<string[]> {
+    if (!isUuid(noteId)) return [];
+    const { authorId } = noteRevisions;
+    const rows = await this.db
+      .selectDistinct({ authorId })
+      .from(noteRevisions)
+      .where(eq(noteRevisions.noteId, noteId));
+    return rows.map((row) => row.authorId);
+  }
+
+  async listPublished(ownerId: string): Promise<NoteSummary[]> {
+    const rows = await this.db
+      .select(summaryColumns)
+      .from(notes)
+      .innerJoin(users, eq(users.id, notes.ownerId))
+      .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(
+        and(
+          eq(notes.ownerId, ownerId),
+          isNotNull(notes.publishedRevisionId),
+          isNull(notes.deletedAt),
+        ),
+      )
+      .orderBy(desc(listedAt), desc(notes.id));
+    return rows.map(toSummary);
+  }
+}
+
+/** PostgreSQL の integer（版の番号の列）の最大値 */
+const INTEGER_MAX = 2_147_483_647;
+
+/** 版の番号の列と比べられる値か。integer の範囲を超える数を送ると、PostgreSQL が値の範囲の誤りで断る */
+const isRevisionNumber = (noteId: string, number: number) =>
+  isUuid(noteId) && Number.isInteger(number) && number >= 1 && number <= INTEGER_MAX;
+
+/** scope の範囲の版か。shared ならほかの人に見せた版だけ */
+const inScope = (scope: RevisionScope) =>
+  scope === 'all' ? undefined : isNotNull(noteRevisions.sharedCharsAdded);
+
+/**
+ * scope の範囲で版の一覧に並べる内容（RevisionSummary）を読む列。noteRevisions と書いた人の users を結合して読み、toRevision で直す。
+ * 追加・削除文字数は、all なら 1 つ前の版と、shared なら 1 つ前に見せた版と比べたもの（inScope で絞るので、見せた版の文字数の列は null にならない）
+ */
+const revisionSummaryColumns = (scope: RevisionScope) => ({
+  number: noteRevisions.number,
+  title: noteRevisions.title,
+  author: ownerColumns,
+  authorType: noteRevisions.authorType,
+  trigger: noteRevisions.trigger,
+  ...(scope === 'all'
+    ? { charsAdded: noteRevisions.charsAdded, charsRemoved: noteRevisions.charsRemoved }
+    : {
+        charsAdded: sql<number>`${noteRevisions.sharedCharsAdded}`,
+        charsRemoved: sql<number>`${noteRevisions.sharedCharsRemoved}`,
+      }),
+  startedAt: noteRevisions.startedAt,
+  endedAt: noteRevisions.endedAt,
+  createdAt: noteRevisions.createdAt,
+});
+
+/** revisionSummaryColumns で読んだ行の、書いた人を直す */
+const toRevision = <T extends { author: OwnerRow }>(row: T) => ({
+  ...row,
+  author: toOwner(row.author),
+});
+
+type ContentColumns = Record<'title' | 'tags' | 'emoji' | 'aiGenerated' | 'body', SQLWrapper>;
+
+/** 題・タグ・絵文字・AI 生成の印・本文がすべて同じか。中核の sameContent と同じ決まり */
+const sameContent = (a: ContentColumns, b: ContentColumns) =>
+  sql<boolean>`(${a.title} = ${b.title} and ${a.tags} = ${b.tags}
+    and ${a.emoji} is not distinct from ${b.emoji}
+    and ${a.aiGenerated} = ${b.aiGenerated} and ${a.body} = ${b.body})`;
+
+/**
+ * 下書きに公開中の版と違う内容があるか。notes と公開中の版（publishedRevisions）を結合して読む。
+ * 中核の publishNote と同じ決まり。公開したことがあれば題・タグ（並びも）・絵文字・AI 生成の印・本文で比べ、なければ書いたものがあるか
+ */
+const hasUnpublishedChanges = sql<boolean>`case when ${notes.publishedRevisionId} is null
+  then ${notes.sessionStartedAt} is not null or ${notes.currentRevisionId} is not null
+  else not ${sameContent(notes, publishedRevisions)} end`;
+
+/** listDrafts の state に当たるノートか。notes と公開中の版（publishedRevisions）を結合して読む */
+const inDraftState = (state: DraftState): SQL | undefined => {
+  switch (state) {
+    case 'drafts':
+      return or(inDraftState('unpublished'), inDraftState('changed'));
+    case 'unpublished':
+      return isNull(notes.publishedRevisionId);
+    case 'changed':
+      return and(isNotNull(notes.publishedRevisionId), hasUnpublishedChanges);
+    case 'public':
+    case 'restricted':
+    case 'private':
+      return and(isNotNull(notes.publishedRevisionId), eq(notes.visibility, state));
+    case 'all':
+    case 'co_editing':
+      return sql`true`;
+  }
+};
+
+/** users の行を NoteOwner の形にする */
+const ownerJson = sql`json_build_object('id', ${users.id}, 'handle', ${users.handle},
+  'displayName', ${users.displayName}, 'disabled', ${users.status} = 'disabled')`;
+
+/**
+ * 持ち主が指定した人（読める人か共同編集者）。ユーザー名の文字コードの順。
+ * notes にほかの表を結合した select で使う（1 つの表だけを読むと Drizzle が列に表の名前を付けず、notes.id が users.id と取り違えられる）
+ */
+const peopleOf = (table: typeof noteReaders | typeof noteCoEditors) =>
+  sql<NoteOwner[]>`coalesce((
+    select json_agg(${ownerJson}
+      order by ${users.handle} collate "C")
+    from ${table} join ${users} on ${users.id} = ${table.userId}
+    where ${table.noteId} = ${notes.id}), '[]')`;
+
+/** 持ち主と共同編集者だけが見る下書き（NoteDraft）を読む列。notes と公開中の版（publishedRevisions）を結合して読む */
+const draftColumns = {
+  id: notes.id,
+  ownerId: notes.ownerId,
+  visibility: notes.visibility,
+  readers: peopleOf(noteReaders),
+  coEditors: peopleOf(noteCoEditors),
+  // 編集セッションが開いていれば、編集している人（人の列が空なら持ち主。openSession と同じ）と日時
+  editor: sql<NoteOwner | null>`(
+    select ${ownerJson}
+    from ${users}
+    where ${notes.sessionStartedAt} is not null
+      and ${users.id} = coalesce(${notes.sessionEditorId}, ${notes.ownerId}))`,
+  sessionStartedAt: notes.sessionStartedAt,
+  lastEditedAt: notes.lastEditedAt,
+  deletedAt: notes.deletedAt,
+  title: notes.title,
+  tags: notes.tags,
+  emoji: notes.emoji,
+  aiGenerated: notes.aiGenerated,
+  body: notes.body,
+  version: notes.version,
+  publishedRevision: publishedRevisions.number,
+  hasUnpublishedChanges,
+  pinned: notes.pinned,
+  acceptsComments: notes.acceptsComments,
+  status: notes.status,
+  lastEditedByType: notes.lastEditedByType,
+  updatedAt: notes.updatedAt,
+};
+
+/** ids のどれでもないノート。ミュートしたノートも読んだノートも増え続けるので、値の数だけ引数を作らず、1 つの配列で渡す */
+const noneOf = (ids: string[]) => sql`${notes.id} <> all(${sql.param(ids)}::uuid[])`;
+
+type DraftRow = Omit<NoteDraft, 'editing'> & {
+  editor: NoteOwner | null;
+  sessionStartedAt: Date | null;
+  lastEditedAt: Date | null;
+};
+
+/** draftColumns で読んだ行を下書きにする */
+const toDraft = ({ editor, sessionStartedAt: startedAt, lastEditedAt, ...draft }: DraftRow) => ({
+  ...draft,
+  editing: editor === null || startedAt === null ? null : { editor, startedAt, lastEditedAt },
+});
+
+/** 持ち主が指定した人（読める人か共同編集者）に userId の人が入っているか */
+const includesUser = (table: typeof noteReaders | typeof noteCoEditors, userId: string) =>
+  sql`exists (select 1 from ${table} where ${table.noteId} = ${notes.id} and ${table.userId} = ${userId})`;
+
+/** 一覧や検索で userId の人に並べるノートか。isListedFor と同じ判定 */
+const listedFor = (userId: string) =>
+  and(
+    isNull(notes.deletedAt),
+    or(
+      eq(notes.ownerId, userId),
+      and(
+        isNotNull(notes.publishedRevisionId),
+        or(
+          eq(notes.visibility, 'public'),
+          and(
+            eq(notes.visibility, 'restricted'),
+            or(includesUser(noteReaders, userId), includesUser(noteCoEditors, userId)),
+          ),
+        ),
+      ),
+    ),
+  );
+
+/** 下書きを userId の人に見せるノートか。中核の isDraftShownTo と同じ判定 */
+const draftShownTo = (userId: string) =>
+  and(isNull(notes.deletedAt), or(eq(notes.ownerId, userId), includesUser(noteCoEditors, userId)));
+
+/** 一覧の並びと updatedAt に使う日時。公開したノートは公開した日時、まだ公開していないノートは下書きを更新した日時 */
+const listedAt = sql<Date>`coalesce(${notes.publishedAt}, ${notes.updatedAt})`.mapWith(
+  notes.updatedAt,
+);
+
+/**
+ * ノートの見出し（NoteSummary）を読む列。notes と持ち主の users と公開中の版（publishedRevisions）を結合して読む。
+ * 公開したノートは公開中の版の内容を、まだ公開していないノートは下書きの題と AI 生成の印を見せる
+ */
+const summaryColumns = {
+  id: notes.id,
+  number: notes.number,
+  owner: ownerColumns,
+  published: sql<boolean>`${notes.publishedRevisionId} is not null`,
+  title: sql<string>`coalesce(${publishedRevisions.title}, ${notes.title})`,
+  // 公開中の版のタグ（付けた順）。まだ公開していなければない
+  tags: sql<string[]>`coalesce(${publishedRevisions.tags}, '{}')`,
+  // 公開中の版の絵文字。付けていないノートと、まだ公開していないノートは null
+  emoji: publishedRevisions.emoji,
+  aiGenerated: sql<boolean>`coalesce(${publishedRevisions.aiGenerated}, ${notes.aiGenerated})`,
+  revision: publishedRevisions.number,
+  visibility: notes.visibility,
+  status: notes.status,
+  createdByType: notes.createdByType,
+  lastEditedByType: sql<
+    'human' | 'agent'
+  >`coalesce(${publishedRevisions.authorType}, ${notes.lastEditedByType})`,
+  createdAt: notes.createdAt,
+  updatedAt: listedAt,
+};
+
+type SummaryRow = Omit<NoteSummary, 'owner'> & { owner: OwnerRow };
+
+const toSummary = ({ owner, ...note }: SummaryRow): NoteSummary => ({
+  ...note,
+  owner: toOwner(owner),
+});
+
+/**
+ * 外部連携向けの変更履歴に 1 行足す。seq は INSERT で決まりコミットの順とは限らないので、
+ * 同じキーのロックをコミットまで持ち、note_changes への書き込みをトランザクションをまたいで直列にする。
+ * こうすると小さい seq の行が後からコミットされることがなく、GET /changes が取りこぼさない
+ */
+async function recordChange(tx: Tx, change: typeof noteChanges.$inferInsert): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('note_changes'), 0)`);
+  await tx.insert(noteChanges).values(change);
+}
+
+/** note_changes の kind（text）を中核の種類にする。書くのはこのファイルだけなので、ほかの値は壊れた行 */
+function changeKind(kind: string): NoteChange['kind'] {
+  if (kind === 'publish' || kind === 'visibility' || kind === 'delete' || kind === 'status') {
+    return kind;
+  }
+  throw new Error(`変更履歴の種類 ${kind} を読めません`);
+}

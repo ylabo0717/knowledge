@@ -1,0 +1,232 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { type OperationAuth, otherUser } from '@knowledge/contract';
+import {
+  authenticateSession,
+  authenticateToken,
+  type Clock,
+  hasScope,
+  type SessionViewer,
+  type TokenScope,
+  type TokenViewer,
+  type Viewer,
+} from '@knowledge/core';
+import { type MiddlewareNextFn, type MiddlewareResult, ORPCError } from '@orpc/server';
+import type { Context } from 'hono';
+import { getCookie } from 'hono/cookie';
+import type { AppDeps, RequestContext } from './context.js';
+import { problemResponse, toProblem } from './problem.js';
+
+/**
+ * 認証のミドルウェア。操作ごとの認証の条件は契約の OperationAuth が正本で、条件に合わないミドルウェアを付けると型の検査で止まる。
+ * 手続きは `.use(signedIn(deps))` を付けたものだけが context.viewer を読めるので、認証を付け忘れた手続きも型の検査で止まる。
+ * トークンのスコープは `.use(requireScope)` で重ねて確かめ、トークンからはさせない操作は `.use(requireSession)` で
+ * 画面のログインのセッションに限る（重ね忘れは openapi.test.ts が見つける）。管理者かどうかは中核が確かめる。
+ * 付けない手続き（死活確認・ログイン）は DB に触れない。
+ */
+
+/** at までの秒数（切り上げ）。Cookie の Max-Age と Retry-After に書く */
+export const secondsUntil = (clock: Clock, at: Date) =>
+  Math.ceil((at.getTime() - clock.now().getTime()) / 1000);
+
+/**
+ * 画面のログインのセッションの Cookie。__Host- の名前は、Secure で Path=/ で Domain なしのときだけ
+ * ブラウザーが受け付けるので、このホストの外に Cookie が広がらない
+ */
+export const SESSION_COOKIE = '__Host-knowledge-session';
+
+/**
+ * スクリプトから読めず（HttpOnly）、HTTPS だけで送り（Secure。localhost は http でも送る）、
+ * ほかのサイトからの POST には付かない（SameSite=Lax）
+ */
+export const sessionCookie = (value: string, maxAgeSeconds: number) =>
+  `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
+
+/** ログインのコードを頼んだブラウザーの Cookie。セッションの Cookie と同じ属性で、ホストの外に広げない */
+export const LOGIN_CHALLENGE_COOKIE = '__Host-knowledge-login';
+
+export const loginChallengeCookie = (value: string, maxAgeSeconds: number) =>
+  `${LOGIN_CHALLENGE_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
+
+/** SSO のログインを始めたブラウザーの Cookie。ID プロバイダーからの戻り（ほかのサイトからの GET の移動）にも付くよう Lax にする */
+export const SSO_COOKIE = '__Host-knowledge-sso';
+
+export const ssoCookie = (value: string, maxAgeSeconds: number) =>
+  `${SSO_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
+
+/** Bearer の値を取り出す。方式の名前は大文字小文字を区別しない（RFC 6750）。ほかの形はトークンなしとみなす */
+export function bearerSecret(authorization: string | undefined): string | null {
+  return /^Bearer +(\S+)$/i.exec(authorization ?? '')?.[1] ?? null;
+}
+
+/** 契約で認証の条件（OperationAuth）が TAuth の手続き */
+interface ProcedureWith<TAuth extends OperationAuth> {
+  '~orpc': { meta: { auth: TAuth } };
+}
+
+/** 認証したあとの context */
+export interface SignedInContext {
+  viewer: Viewer;
+}
+
+/**
+ * 要求の持ち主を確かめる。Bearer トークンがあればそれを、なければセッションの Cookie を確かめる。
+ * どちらも使えなければ null
+ */
+export async function authenticateRequest(
+  deps: Pick<AppDeps, 'tokens' | 'sessions' | 'clock'>,
+  { authorization, session }: Pick<RequestContext, 'authorization' | 'session'>,
+): Promise<Viewer | null> {
+  const secret = bearerSecret(authorization);
+  if (secret !== null) return authenticateToken(deps, secret);
+  return session === undefined ? null : authenticateSession(deps, session);
+}
+
+/** 契約が決めたエラーの status と文言 */
+interface DefinedError {
+  status: number;
+  message: string;
+}
+
+/**
+ * 手続きにしない Hono のルートの認証。signedIn と requireScope と同じことを確かめ、通れば要求の持ち主を、
+ * 通らなければ契約の文言で 401 か 403 の応答を返す
+ */
+export async function authenticateRoute(
+  deps: Pick<AppDeps, 'tokens' | 'sessions' | 'clock'>,
+  c: Context,
+  procedure: {
+    '~orpc': {
+      meta: { auth: Extract<OperationAuth, { kind: 'signedIn' }> & { scope: TokenScope } };
+      errorMap: { UNAUTHORIZED: DefinedError; FORBIDDEN: DefinedError };
+    };
+  },
+): Promise<Viewer | Response> {
+  const { meta, errorMap } = procedure['~orpc'];
+  const viewer = await authenticateRequest(deps, {
+    authorization: c.req.header('authorization'),
+    session: getCookie(c, SESSION_COOKIE),
+  });
+  if (viewer === null) {
+    const { status, message } = errorMap.UNAUTHORIZED;
+    const response = problemResponse(toProblem({ code: 'UNAUTHORIZED', status, message }));
+    // トークンで認証する方式であることを示す（RFC 6750）。/api/v1 の手続きと同じ
+    response.headers.set('www-authenticate', 'Bearer');
+    return response;
+  }
+  if (viewer.kind === 'token' && !hasScope(viewer.scopes, meta.auth.scope)) {
+    const { status, message } = errorMap.FORBIDDEN;
+    return problemResponse(toProblem({ code: 'FORBIDDEN', status, message }));
+  }
+  return viewer;
+}
+
+/**
+ * 要求の持ち主（authenticateRequest）を context に入れる。確かめられなければ 401、
+ * 書いた人（契約の WRITER_HEADER）が添えてあって持ち主と違えば 409
+ */
+export const signedIn =
+  (deps: Pick<AppDeps, 'tokens' | 'sessions' | 'clock'>) =>
+  async <TOutput>({
+    context,
+    next,
+    errors,
+  }: {
+    context: RequestContext;
+    procedure: ProcedureWith<
+      Extract<OperationAuth, { kind: 'signedIn' | 'token' | 'session' | 'admin' | 'adminOrToken' }>
+    >;
+    next: MiddlewareNextFn<TOutput>;
+    errors: { UNAUTHORIZED: () => Error };
+  }): Promise<MiddlewareResult<SignedInContext, TOutput>> => {
+    const viewer = await authenticateRequest(deps, context);
+    if (viewer === null) throw errors.UNAUTHORIZED();
+    if (context.writer !== undefined && context.writer !== viewer.userId) {
+      const { code, status, message } = otherUser;
+      throw new ORPCError(code, { status, message });
+    }
+    return next({ context: { viewer } });
+  };
+
+/** トークンなら契約が決めたスコープを持っているかを確かめ、なければ 403。画面のログインはここでは止めない。signedIn のあとに付ける */
+export const requireScope = async <TOutput>({
+  context,
+  procedure,
+  next,
+  errors,
+}: {
+  context: SignedInContext;
+  procedure: ProcedureWith<{ kind: 'signedIn' | 'token' | 'adminOrToken'; scope: TokenScope }>;
+  next: MiddlewareNextFn<TOutput>;
+  errors: { FORBIDDEN: () => Error };
+}): Promise<MiddlewareResult<Record<never, never>, TOutput>> => {
+  const { viewer } = context;
+  const { scope } = procedure['~orpc'].meta.auth;
+  if (viewer.kind === 'token' && !hasScope(viewer.scopes, scope)) throw errors.FORBIDDEN();
+  return next();
+};
+
+/**
+ * 画面のログインのセッションの人だけを通し、context.viewer をその人（SessionViewer）に狭める。トークンなら 403。
+ * トークンから許すと権限を広げられてしまう操作（トークンの管理）に付ける。signedIn のあとに付ける
+ */
+export const requireSession = async <TOutput>({
+  context,
+  next,
+  errors,
+}: {
+  context: SignedInContext;
+  procedure: ProcedureWith<{ kind: 'session' }>;
+  next: MiddlewareNextFn<TOutput>;
+  errors: { FORBIDDEN: (options: { message: string }) => Error };
+}): Promise<MiddlewareResult<{ viewer: SessionViewer }, TOutput>> => {
+  const { viewer } = context;
+  if (viewer.kind !== 'session') {
+    throw errors.FORBIDDEN({
+      message: 'この操作は API トークンではできません。画面にログインして行ってください。',
+    });
+  }
+  return next({ context: { viewer } });
+};
+
+/** API トークンの人だけを通し、context.viewer をその人（TokenViewer）に狭める。画面のログインなら 403。signedIn のあとに付ける */
+export const requireToken = async <TOutput>({
+  context,
+  next,
+  errors,
+}: {
+  context: SignedInContext;
+  procedure: ProcedureWith<{ kind: 'token'; scope: TokenScope }>;
+  next: MiddlewareNextFn<TOutput>;
+  errors: { FORBIDDEN: (options: { message: string }) => Error };
+}): Promise<MiddlewareResult<{ viewer: TokenViewer }, TOutput>> => {
+  const { viewer } = context;
+  if (viewer.kind !== 'token') {
+    throw errors.FORBIDDEN({ message: 'この操作は API トークンでだけできます。' });
+  }
+  return next({ context: { viewer } });
+};
+
+const digest = (value: string) => createHash('sha256').update(value).digest();
+
+/**
+ * 画面サーバーだけが使う手続きの認証。Bearer の値が画面サーバーの秘密の値と同じでなければ 401。
+ * 人の権限を持たないので context.viewer は入れない。比べる時間で値が漏れないよう、ハッシュを定数時間で比べる
+ */
+export const webReader =
+  (deps: Pick<AppDeps, 'webReaderSecret'>) =>
+  async <TOutput>({
+    context,
+    next,
+    errors,
+  }: {
+    context: RequestContext;
+    procedure: ProcedureWith<{ kind: 'webServer' }>;
+    next: MiddlewareNextFn<TOutput>;
+    errors: { UNAUTHORIZED: () => Error };
+  }): Promise<MiddlewareResult<Record<never, never>, TOutput>> => {
+    const secret = bearerSecret(context.authorization);
+    if (secret === null || !timingSafeEqual(digest(secret), digest(deps.webReaderSecret))) {
+      throw errors.UNAUTHORIZED();
+    }
+    return next();
+  };

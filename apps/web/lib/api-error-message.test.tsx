@@ -1,0 +1,101 @@
+import { contract } from '@knowledge/contract';
+import { ORPCError } from '@orpc/client';
+import { NextIntlClientProvider } from 'next-intl';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { wordsIn } from '../i18n/testing';
+import en from '../messages/en.json';
+import { apiErrorText, useApiErrorMessage } from './api-error-message';
+
+function Shown({ error }: { error: Error }) {
+  return useApiErrorMessage()(error, 'fallback');
+}
+
+/** 英語の画面で error を出したときの説明 */
+const shown = (error: Error) =>
+  renderToStaticMarkup(
+    <NextIntlClientProvider locale="en" messages={en}>
+      <Shown error={error} />
+    </NextIntlClientProvider>,
+  );
+
+const apiError = (code: string, defined: boolean) =>
+  new ORPCError(code, { status: 401, message: '応答の説明', defined });
+
+/** 契約のどこかの手続きが返すエラーの code と、その説明（手続きによって違うことがある） */
+function contractErrors(): Map<string, Set<string>> {
+  const found = new Map<string, Set<string>>();
+  const visit = (node: unknown) => {
+    if (typeof node !== 'object' || node === null) return;
+    if (!('~orpc' in node)) {
+      for (const child of Object.values(node)) visit(child);
+      return;
+    }
+    const { errorMap } = node['~orpc'] as { errorMap: Record<string, { message: string }> };
+    for (const [code, { message }] of Object.entries(errorMap)) {
+      found.set(code, (found.get(code) ?? new Set()).add(message));
+    }
+  };
+  visit(contract);
+  return found;
+}
+
+describe('API のエラーの説明', () => {
+  it('契約にあるエラーは、応答の説明ではなく画面の言語の文言で出す', () => {
+    expect(shown(apiError('LOGIN_FAILED', true))).toBe(
+      'The code is incorrect or expired. Resend the code.',
+    );
+  });
+
+  it('まだ文言のないエラーは、応答の説明をそのまま出す', () => {
+    expect(shown(apiError('NEW_CODE', true))).toBe('応答の説明');
+  });
+
+  it('契約にないエラーと、届かなかったときは、次にすることを書いた渡した文を出す', () => {
+    expect(shown(apiError('INTERNAL_SERVER_ERROR', false))).toBe('fallback');
+    expect(shown(apiError('BAD_REQUEST', false))).toBe('fallback');
+    expect(shown(new Error('HTTP 502'))).toBe('fallback');
+  });
+
+  it('大きすぎる要求は、契約になくても画面の言語で出す', () => {
+    expect(shown(apiError('PAYLOAD_TOO_LARGE', false))).toBe('Content is too large');
+    const text = apiErrorText(wordsIn('ApiErrors', 'en'));
+    expect(text(apiError('PAYLOAD_TOO_LARGE', false))).toBe('Content is too large');
+    expect(text(apiError('PAYLOAD_TOO_LARGE', true))).toBe('Content is too large');
+    const tooLargeFile = new ORPCError('PAYLOAD_TOO_LARGE', {
+      status: 413,
+      defined: true,
+      data: { fileMaxMib: 250 },
+    });
+    expect(text(tooLargeFile)).toBe(
+      'The file is too large. Images can be up to 20 MB, and other files up to 250 MB.',
+    );
+  });
+
+  it('ログインが切れたら、画面には、トークンのことではなく次にすることを書く', () => {
+    expect(apiErrorText(wordsIn('ApiErrors'))(apiError('UNAUTHORIZED', true))).toBe(
+      'ログインの有効期限が切れました。別のタブでログインし直してから、もう一度試してください。',
+    );
+  });
+
+  it('契約のエラーは、画面に出ないものを除いてどれも文言があり、日本語は応答の説明と同じ（ログイン切れと、いまの上限を書くファイルの大きさを除く）', () => {
+    const text = apiErrorText(wordsIn('ApiErrors'));
+    const missing: string[] = [];
+    for (const [code, messages] of contractErrors()) {
+      const shown = text(new ORPCError(code, { defined: true, status: 400, message: '文言なし' }));
+      if (shown === '文言なし') missing.push(code);
+      else if (code !== 'UNAUTHORIZED' && code !== 'PAYLOAD_TOO_LARGE')
+        expect(messages).toContain(shown);
+    }
+    expect(missing.sort()).toEqual([
+      // どれも、AI やスクリプトの要求だけに起きるか、画面が文を出さずに扱う
+      'HEADING_NOT_FOUND',
+      'NOT_READY',
+      'PRECONDITION_REQUIRED',
+      'REVISION_CHANGED',
+      'SECRETS_FOUND',
+      'SECRETS_REFUSED',
+      'UPLOAD_URL_NOT_FOUND',
+    ]);
+  });
+});

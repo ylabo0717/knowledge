@@ -1,0 +1,305 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+
+const gate = join(import.meta.dirname, 'review-gate.mjs');
+
+// push の前のフックから走ると、git が GIT_DIR などを渡してくる。使い捨てのリポジトリだけを見せるために除く
+const env = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')),
+);
+
+let dir: string;
+let repo: string;
+
+const git = (...args: string[]) =>
+  execFileSync('git', args, { cwd: repo, env, encoding: 'utf8', stdio: 'pipe' }).trim();
+
+const write = (path: string, content: string) => {
+  mkdirSync(dirname(join(repo, path)), { recursive: true });
+  writeFileSync(join(repo, path), content);
+};
+
+const commit = (path: string, content: string) => {
+  write(path, content);
+  git('add', '-A');
+  git('commit', '-m', path);
+};
+
+/** 出ているプルリクエストの数を返す偽の gh を置く。'fail' なら問い合わせに失敗する */
+const fakeGh = (openPulls: number | 'fail') => {
+  const path = join(dir, 'bin', 'gh');
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(
+    path,
+    openPulls === 'fail' ? '#!/bin/sh\nexit 1\n' : `#!/bin/sh\necho ${openPulls}\n`,
+  );
+  chmodSync(path, 0o755);
+};
+
+const run = (args: string[], input = '', extraEnv: Record<string, string> = {}) =>
+  spawnSync(process.execPath, [gate, ...args], {
+    cwd: repo,
+    input,
+    encoding: 'utf8',
+    env: {
+      ...env,
+      CLAUDECODE: '1',
+      PATH: `${join(dir, 'bin')}${delimiter}${env.PATH}`,
+      ...extraEnv,
+    },
+  });
+
+/** git が pre-push に渡すのと同じ形で、作業中のブランチの push を確かめる */
+const push = (extraEnv?: Record<string, string>) =>
+  run(
+    ['check'],
+    `refs/heads/work ${git('rev-parse', 'HEAD')} refs/heads/work ${'0'.repeat(40)}\n`,
+    extraEnv,
+  );
+
+/** コードの見直しをすべて記録する */
+const recordCodeReviews = () => {
+  for (const name of ['simplify', 'code-review', 'security-review']) {
+    expect(run(['record', name]).status).toBe(0);
+  }
+};
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'review-gate-'));
+  repo = join(dir, 'repo');
+  mkdirSync(repo);
+  git('init', '-b', 'main');
+  git('config', 'user.name', 'test');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'commit.gpgsign', 'false');
+  commit('a.ts', 'export const a = 1;\n');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('switch', '-c', 'work');
+  fakeGh(0);
+});
+
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+it('レビューを記録していないコードの push を止め、やることを伝える', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  const result = push();
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('コードを整理した記録がない');
+  expect(result.stderr).toContain('コードレビューの記録がない');
+  expect(result.stderr).toContain('セキュリティレビューの記録がない');
+  expect(result.stderr).toContain('記録し直すこと');
+});
+
+it('記録したあとは push できる', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  recordCodeReviews();
+  expect(push().status).toBe(0);
+});
+
+it.each([
+  ['simplify', 'コードを整理した記録がない'],
+  ['code-review', 'コードレビューの記録がない'],
+  ['security-review', 'セキュリティレビューの記録がない'],
+])('/%s だけを記録したら、ほかの見直しだけを求める', (done, notAsked) => {
+  commit('a.ts', 'export const a = 2;\n');
+  run(['record', done]);
+  const result = push();
+  expect(result.status).toBe(1);
+  expect(result.stderr.match(/記録がない/g)).toHaveLength(2);
+  expect(result.stderr).not.toContain(notAsked);
+});
+
+it('記録したあとにコードが変わったら、もう一度止める', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  recordCodeReviews();
+  commit('a.ts', 'export const a = 3;\n');
+  expect(push().status).toBe(1);
+});
+
+it('main を取り込んだだけで自分の変更が同じなら、記録は有効のまま', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  recordCodeReviews();
+  git('switch', 'main');
+  commit('b.ts', 'export const b = 1;\n');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('switch', 'work');
+  git('merge', '--no-edit', 'main');
+  expect(push().status).toBe(0);
+});
+
+it('コミットしていない変更があれば記録しない', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  write('a.ts', 'export const a = 3;\n');
+  expect(run(['record', 'security-review']).status).toBe(1);
+  expect(push().status).toBe(1);
+});
+
+it('文書だけの変更は止めない', () => {
+  commit('README.md', '説明\n');
+  commit('docs/figure.svg', '<svg/>\n');
+  expect(push().status).toBe(0);
+});
+
+it('文書をコードに変える名前の変更は止める', () => {
+  git('switch', 'main');
+  commit('docs/tool.ts', 'export const tool = 1;\n');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('switch', '-C', 'work');
+  mkdirSync(join(repo, 'src'));
+  git('mv', 'docs/tool.ts', 'src/tool.ts');
+  git('commit', '-m', 'move');
+  expect(push().status).toBe(1);
+});
+
+it('プルリクエストがもう出ているブランチへの続きの push は止めない', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  fakeGh(1);
+  expect(push().status).toBe(0);
+});
+
+it('プルリクエストの有無がわからないときは止める', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  fakeGh('fail');
+  expect(push().status).toBe(1);
+});
+
+it('Claude Code の外からの push とブランチの削除は止めない', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  expect(push({ CLAUDECODE: '' }).status).toBe(0);
+  expect(
+    run(['check'], `(delete) ${'0'.repeat(40)} refs/heads/work ${git('rev-parse', 'HEAD')}\n`)
+      .status,
+  ).toBe(0);
+});
+
+it('送り元の式に空白があっても止める', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  const line = `HEAD^{/some msg} ${git('rev-parse', 'HEAD')} refs/heads/work ${'0'.repeat(40)}\n`;
+  expect(run(['check'], line).status).toBe(1);
+});
+
+it('何のレビューの記録かを書かなければ記録しない', () => {
+  commit('a.ts', 'export const a = 2;\n');
+  expect(run(['record']).status).toBe(2);
+  expect(push().status).toBe(1);
+});
+
+const JA = 'apps/web/messages/ja.json';
+
+it('画面の文章を足したら、コードのレビューとは別に /yomiyasu での見直しも求める', () => {
+  commit(JA, '{\n  "save": "保存する"\n}\n');
+  recordCodeReviews();
+  const result = push();
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('文章を見直した記録がない');
+  expect(result.stderr).not.toContain('セキュリティレビューの記録がない');
+  run(['record', 'yomiyasu']);
+  expect(push().status).toBe(0);
+});
+
+it('文章を見直しただけでは、コードのレビューの記録にならない', () => {
+  commit(JA, '{\n  "save": "保存する"\n}\n');
+  run(['record', 'yomiyasu']);
+  const result = push();
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('コードを整理した記録がない');
+  expect(result.stderr).toContain('コードレビューの記録がない');
+  expect(result.stderr).toContain('セキュリティレビューの記録がない');
+  expect(result.stderr).not.toContain('文章を見直した記録がない');
+});
+
+it('見直したあとに文章を変えたら、もう一度見直しを求める', () => {
+  commit(JA, '{\n  "save": "保存する"\n}\n');
+  run(['record', 'yomiyasu']);
+  commit(JA, '{\n  "save": "保存"\n}\n');
+  recordCodeReviews();
+  expect(push().status).toBe(1);
+});
+
+it('見直したあとに文章のほかのコードを変えても、見直しの記録は有効のまま', () => {
+  commit(JA, '{\n  "save": "保存する"\n}\n');
+  run(['record', 'yomiyasu']);
+  commit('a.ts', 'export const a = 2;\n');
+  recordCodeReviews();
+  expect(push().status).toBe(0);
+});
+
+it('メールの文面を足したら見直しを求め、コメントとテストの日本語では求めない', () => {
+  commit('packages/core/src/mail.test.ts', "expect(subject).toBe('件名');\n");
+  commit('packages/core/src/mail.ts', '/** 件名 */\n// 件名\nexport const a = 1; // 件名\n');
+  recordCodeReviews();
+  expect(push().status).toBe(0);
+  commit('packages/core/src/mail.ts', "export const subject = 'ログインコード';\n");
+  recordCodeReviews();
+  expect(push().status).toBe(1);
+});
+
+it('文章を消しただけなら見直しを求めない', () => {
+  git('switch', 'main');
+  commit(JA, '{\n  "a": "消す",\n  "b": "残す"\n}\n');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('switch', '-C', 'work');
+  commit(JA, '{\n  "b": "残す"\n}\n');
+  recordCodeReviews();
+  expect(push().status).toBe(0);
+});
+
+it('最後の項目を消して前の行のカンマが消えても、見直しを求めない', () => {
+  git('switch', 'main');
+  commit(JA, '{\n  "a": "残す",\n  "b": "消す"\n}\n');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('switch', '-C', 'work');
+  commit(JA, '{\n  "a": "残す"\n}\n');
+  expect(run(['wording']).stdout).toBe('');
+});
+
+it('ほかの場所から消した文と同じ文に変えても、見直しを求める', () => {
+  const words = (first: string, second: string) =>
+    `{\n  "A": {\n${first}    "x": "閉じる"\n  },\n  "B": {\n    "cancel": "${second}"\n  }\n}\n`;
+  git('switch', 'main');
+  commit(JA, words('    "cancel": "キャンセル",\n', '添付を取り消す'));
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('switch', '-C', 'work');
+  commit(JA, words('', 'キャンセル'));
+  expect(run(['wording']).stdout).toBe('"cancel": "キャンセル"\n');
+});
+
+it('消した文と同じ文を 2 つ足したら、増えた 1 つの見直しを求める', () => {
+  git('switch', 'main');
+  commit(JA, '{\n  "x": "保存",\n  "n": 1\n}\n');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('switch', '-C', 'work');
+  commit(JA, '{\n  "x": "保存"\n  "x": "保存"\n  "n": 1\n}\n');
+  expect(run(['wording']).stdout).toBe('"x": "保存"\n');
+});
+
+it.each(['{a}、{b}', '「{a}」', '{a} → {b}', '{a}…', '{a}――{b}', 'ー'])(
+  '記号だけの文 %s も見直す',
+  (text) => {
+    commit(JA, `{\n  "text": "${text}"\n}\n`);
+    expect(run(['wording']).stdout).toBe(`"text": "${text}"\n`);
+  },
+);
+
+it('英語の文と、例外の文・設計の検査・ベンチマークの日本語は見直さない', () => {
+  commit(
+    'packages/core/src/mail.ts',
+    "export const text = 'Owner’s “Approve” (Mon – Sun) — read';\n",
+  );
+  commit('packages/core/src/a.ts', "throw new Error('例外の文');\n");
+  commit('packages/core/src/verification/v.ts', "export const label = '検査';\n");
+  commit('packages/core/src/x.bench.ts', "bench('計測');\n");
+  expect(run(['wording']).stdout).toBe('');
+});
+
+it('見直す文章として、足した文と変えた文だけを出す', () => {
+  git('switch', 'main');
+  commit(JA, '{\n  "a": "前からある文",\n  "b": "前の文"\n}\n');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('switch', '-C', 'work');
+  commit(JA, '{\n  "a": "前からある文",\n  "b": "変えた文"\n}\n');
+  expect(run(['wording']).stdout).toBe('"b": "変えた文"\n');
+});

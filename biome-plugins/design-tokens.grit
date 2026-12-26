@@ -1,0 +1,24 @@
+// 画面のコードが、色・文字の大きさ・角丸に globals.css の @theme の値だけを使っているかを調べる。
+// biome.json の overrides で apps/web の .ts / .tsx（テストを除く）に掛ける。クラスは文字列に書くので、文字列とテンプレートの中を見る。
+// 例外はその行に `// biome-ignore lint/plugin: 理由` を書く。
+language js
+
+or {
+  JsStringLiteralExpression(),
+  JsxString(),
+  JsTemplateChunkElement()
+} as $s where {
+  or {
+    // 地の色・文字（色と大きさ）・角丸に、任意の値（-[…]）か CSS 変数（-(…)）を渡している（hover: などの前置きも含める）
+    $s <: r"(?s).*(?:^|[\s\"'`])(?:[^\s\"'`]*:)?!?-?(?:bg|text|rounded(?:-(?:[tlrbse]|tl|tr|bl|br|ss|se|es|ee))?)-[\[(].*",
+    // 線・影・塗りなど、色も太さも取るユーティリティに、色の CSS 変数（-(--x)・-(color:--x)）か、色（生の色・var()）の任意の値を渡している。太さや位置（border-[3px]、border-(length:--w)、from-[10%]）は通す
+    $s <: r"(?s).*(?:^|[\s\"'`])(?:[^\s\"'`]*:)?!?-?(?:border(?:-[xytrblse])?|outline|ring-offset|inset-ring|inset-shadow|drop-shadow|text-shadow|ring|fill|stroke|decoration|accent|caret|shadow|from|via|to|divide|placeholder)-(?:\((?:--|color:)|\[[^\]\s]*(?:#[0-9a-fA-F]{3,8}\b|(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color-mix|var)\()).*",
+    // どのユーティリティでも、任意の値に生の色を書いている
+    $s <: r"(?s).*-\[[^\]\s]*(?:#[0-9a-fA-F]{3,8}\b|(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color-mix)\().*",
+    // 任意のプロパティに生の色を書いている
+    $s <: r"(?s).*\[[a-z-]+:[^\]\s]*(?:#[0-9a-fA-F]{3,8}\b|(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color-mix)\().*",
+    // 色・文字の大きさ・角丸を決める任意のプロパティ（[color:…]・[font-size:…]・[border-radius:…]・[border:…] など）は、値を問わず落とす
+    $s <: r"(?s).*\[(?:[a-z-]*(?:color|radius|shadow)|font|font-size|background(?:-image)?|border(?:-(?:top|right|bottom|left|inline|block|x|y)(?:-(?:start|end))?)?|border-image(?:-source)?|outline|text-decoration|fill|stroke):.*"
+  },
+  register_diagnostic(span=$s, message="色・文字の大きさ・角丸に任意の値を使っている。globals.css の @theme の値（text-fg、bg-canvas、text-meta、rounded-control など）を使い、足りなければ @theme に意味の名前で足す")
+}

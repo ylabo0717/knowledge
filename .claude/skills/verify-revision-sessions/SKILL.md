@@ -1,0 +1,122 @@
+---
+
+name: verify-revision-sessions
+description: 版の設計（自動保存・編集セッション・版の区切り・AI の書き込み・版の復元・公開・バージョン番号の照合）に触れる変更をしたときに使う。ノート更新 API、公開 API、版の区切りのジョブ、版の復元、sessionCloseReason、notes / note_revisions のセッション列と公開中の版の列を変えたら、すべての実行順を調べる検査を走らせて、版の約束が崩れていないかを確かめる。
+---
+
+# 版の設計の検証（編集セッションと版）
+
+同じノートに、2 つのタブ（同じ人のものか、持ち主と共同編集者のもの）、持ち主の AI（トークン経由）、1 分ごとの版の区切りのジョブが、どんな順番で割り込んでも版の約束が崩れないかを、状態をすべて列挙して確かめる。テストが思いつかない割り込みの順番を、上限の範囲内ですべて試す。
+
+## 確かめている性質
+
+| 名前                  | 約束（一文）                                                                                                                                                                                                     | 破れたときの害（一文）                                                                                             |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `NoLostHistory`       | 保存された本文は、次の本文に置き換わる前か、セッションが閉じる時点までに、かならず版に残る。                                                                                                                     | 編集がどの版にも残らず、版の一覧・版の復元・トークン単位の巻き戻し・版をきっかけにした索引更新から消える。         |
+| `NoMixedRevision`     | 1 つの版には、1 人の編集か AI の編集のどちらかしか入らない。                                                                                                                                                     | 人と AI の区別（フィードの印、草の数え方、トークン単位の巻き戻し）と、版の作者が壊れる。                           |
+| `NoEmptyRevision`     | 版は、まだどの版にも入っていない書き込みがあるときだけ作られる。                                                                                                                                                 | 同じ内容の版が二重にでき、草が水増しされ、フィードに同じ内容が二度流れる。                                         |
+| `NoLostUpdate`        | 本文を書き換えられるのは、いまの本文を読んだうえで書いた人だけ。                                                                                                                                                 | 別のタブや AI の書き込みを、気づかないまま上書きして消す。                                                         |
+| `SessionsCloseOnTime` | 区切りのジョブが動いたあと、開いたままのセッションは、止まってから 10 分未満かつ始まってから 60 分未満。                                                                                                         | 版が区切られず、フィード・草・検索の更新が止まる。                                                                 |
+| `NoUnseenPublish`     | 「公開する」で公開されるのは、押した人が見ていた下書きだけ。                                                                                                                                                     | 別のタブや AI が書いた、本人が見ていない内容をほかの人に見せてしまう。                                             |
+| `PublishedIsRevision` | 公開中の内容は、かならずどれかの版。                                                                                                                                                                             | 公開した内容が版の一覧から消え、何を見せたかをたどれない。                                                         |
+| `NoUnconfirmedTarget` | 「公開する」で公開した内容が届くのは、押した人が確かめた公開範囲で、差し替えるのは押した人が比べた公開中の版。書く画面で選んだ公開範囲が変えるのも、選んだ人が比べた公開中の版（まだ公開していない）の範囲だけ。 | ほかの画面で公開範囲を広げた・先に公開したことに気づかないまま、想定より広い範囲に追記や公開中の版を見せてしまう。 |
+
+モデルが正しい実装として前提にしている決まり（`Rules`。どれか 1 つでも外すと上の性質が破れることを、テストで毎回確かめている）:
+
+1. `workerClosesInOneTransaction`: 区切りのジョブは、1 つのトランザクションの中で notes の行を押さえ（`FOR NO KEY UPDATE`）、`sessionCloseReason` で判定し直し、その時点の本文で版を作り、セッションを閉じる。読んでから別のトランザクションで閉じると `NoLostHistory` が破れる。
+2. `publishOnlyClosesOpenSession`: 「公開する」は、開いているセッションがあるときだけ版を作る。ないのに作ると `NoEmptyRevision` が破れる。
+3. `agentClosesHumanSessionFirst`: AI が書く前に、開いている人のセッションを人の版として閉じ、そのあと AI の版を作る（人の版のきっかけは `interrupted`）。閉じずに書くと `NoMixedRevision` と `NoLostHistory` が破れる。
+4. `restoreClosesSessionFirst`: 版を戻す前に、開いているセッションを版として閉じる（きっかけは `interrupted`）。閉じずに戻すと `NoLostHistory` が破れる。
+5. `restoreBumpsVersion`: 版を戻したらバージョン番号を上げる。上げないと、ほかのタブの自動保存が戻した内容を上書きし、`NoLostUpdate` が破れる。
+6. `publishChecksVersion`: 「公開する」は `If-Match` のバージョン番号を照合し、食い違えば 409 にする（公開ではバージョン番号を上げない）。照合しないと `NoUnseenPublish` が破れる。
+7. `onlyEditorWrites`: 自動保存・AI の書き込み・公開・版の復元は、ほかの人のセッションが開いていれば断る（409 `NOTE_BEING_EDITED`）。断らないと、2 人の編集が 1 つの版に混ざり、`NoMixedRevision` が破れる。
+8. `takeoverClosesSession`: 引き継ぐときは、相手のセッションを相手の版（`interrupted`）にして閉じてから、同じトランザクションで自分のセッションを開く。閉じずに人だけを入れ替えると、相手の書いた分が版にならないまま公開でき、`PublishedIsRevision` が破れる。
+9. `unwrittenSessionLeavesNoRevision`: 引き継いでからまだ書いていないセッションは、版を作らずに閉じる。作ると `NoEmptyRevision` が破れる。
+10. `publishChecksTarget`（`publish-target.ts`）: 「公開する」は押した人が確かめた公開先（公開範囲と、比べた公開中の版）も、バージョン番号と同じトランザクションで照合し、食い違えば 409 にする。まだ公開していなくても同じに照合し、公開は公開範囲を変えない。照合しないと `NoUnconfirmedTarget` が破れる。
+11. `visibilityChoiceChecksTarget`（`publish-target.ts`）: 書く画面で初めての公開の前に選んだ公開範囲の保存（`PUT /notes/{id}/visibility` に `publishedRevision: null` を付ける）は、比べた公開中の版を範囲の書き込みと同じトランザクションで照合し、ほかの画面が先に公開していれば 409 にする（`changeVisibility` の `targetChanged`）。照合しないと、ほかのタブが公開した版の範囲を、まだ公開していないつもりで変えてしまい、`NoUnconfirmedTarget` が破れる。
+
+`NoUnconfirmedTarget` と 10・11 は、公開範囲を入れると `model.ts` の状態数が上限（200 万）を大きく超えるので、本文・バージョン番号・公開範囲・公開中の版だけを持つ別のモデル（`publish-target.ts`）で確かめている。公開範囲は公開と非公開の 2 つだけで表す。「指定した人だけ」と、指定した人の一覧も、実装では公開範囲と同じ所でまとめて照合する（`targetChanged`）ので、値の種類は増やさない。書く画面の 2 つのタブ（自動保存・初めての公開の前に公開範囲を選んでその場で保存する（比べた公開中の版を照合する）・「公開する」・閉じて開き直す）と、読む画面での公開範囲の切り替え（`PUT /notes/{id}/visibility`。`publishedRevision` を送らないので照合しない）を、すべての順番で動かす。タブが確かめる公開先は、開いたときの値で始め、保存や読み直しでは変えない（`apps/web/lib/autosave.ts` の `target`）。
+
+## この変更が対象か
+
+次のどれかを変えたら、この検査を走らせる。
+
+| ファイル                                           | 対象                                                                                                                                                                                                                                                                                                                                |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core/src/domain/revision.ts`             | `sessionCloseReason`、`RevisionTrigger`、`defaultRevisionSettings`（`idleMs`・`maxSessionMs`）                                                                                                                                                                                                                                      |
+| `packages/db/src/schema.ts`                        | `notes` の `version`・`sessionEditorId`・`sessionStartedAt`・`lastEditedAt`・`lastEditedByType`・`publishedRevisionId`、`noteRevisions`、`revisionTriggerEnum`                                                                                                                                                                      |
+| `packages/contract/src/index.ts`                   | `notes.update`・`notes.publish`（`If-Match` のバージョン番号と、本文の `visibility`・`publishedRevision` の照合）、`notes.changeVisibility`（本文の `publishedRevision` の照合）、`notes.takeOver`（編集の引き継ぎ）、`revisions.restore`（版の復元。バージョン番号を照合しない）                                                   |
+| `apps/api/src/notes.ts`                            | `notes.update`・`notes.publish`・`notes.changeVisibility`・`notes.takeOver` のハンドラー                                                                                                                                                                                                                                            |
+| `apps/api/src/revisions.ts`                        | `revisions.restore` のハンドラー                                                                                                                                                                                                                                                                                                    |
+| `packages/core/src/usecases/notes.ts`              | `updateNote`（自動保存と AI の書き込み）、`publishNote`（「公開する」と `targetChanged`）、`changeVisibility`（公開範囲の切り替えと `targetChanged`）、`restoreRevision`（版の復元）、`takeOverEditing`（引き継ぎ）、`denyWrite`（ほかの人が編集中なら断る）、`closeIdleSessions`（区切りのジョブ）。それぞれモデルの同じ名前の遷移 |
+| `apps/web/lib/autosave.ts`                         | 書く画面が確かめる公開先（`target`）を変える場面。`publish-target.ts` のタブの公開先と同じ決まり                                                                                                                                                                                                                                    |
+| `packages/adapters/src/notes/postgres.ts`          | `PostgresNoteRepository` の `update`（版の復元も通る）・`publish`・`closeSession`（区切りのジョブと引き継ぎ。notes の行を `FOR NO KEY UPDATE` で押さえ、読み直しから書き込みまでを 1 つのトランザクションで行う）                                                                                                                   |
+| `apps/worker/src/main.ts`                          | `QUEUES.closeIdleSessions` のジョブ（`closeIdleSessions` を呼ぶ）                                                                                                                                                                                                                                                                   |
+| `packages/core/src/verification/revision-session/` | モデル（`model.ts`・`publish-target.ts`）、検査器（`explore.ts`）、テスト（`model.test.ts`・`publish-target.test.ts`）                                                                                                                                                                                                              |
+
+**同期したコミット: `d17bb19`**（このコミットの上記のコードを、モデルが表していることを確かめた）。`publish-target.ts` は、公開先の照合を入れたプルリクエストのコードに合わせて書いた
+
+このコミット以降に上の対象が変わったかは次で分かる。何か出たら、その差分をモデルと突き合わせる。
+
+```bash
+git diff --stat d17bb19 -- packages/core/src/domain/revision.ts packages/db/src/schema.ts packages/contract/src/index.ts apps/api/src/notes.ts apps/api/src/revisions.ts packages/core/src/usecases/notes.ts packages/adapters/src/notes/postgres.ts apps/worker/src/main.ts
+```
+
+同期したコミットは、変わったコードをモデルが表していると確かめてから、そのコミットに進める。走らせて通っただけでは進めない。
+
+## 走らせる
+
+```bash
+pnpm --filter @knowledge/core exec vitest run src/verification
+```
+
+ツールはリポジトリの vitest だけで、追加のインストールはいらない。20 秒ほどで終わり、16 件のテストが通れば正常。`pnpm check`（`pnpm test`）にも含まれる。
+
+- 「同じ人の 2 つのタブと AI が…」「持ち主と共同編集者が…」: 正しい決まりのモデルで、到達できる約 43 万（同じ人）と約 66 万（2 人）の状態すべてで性質が成り立つか。
+- 「〇〇 を守らないと 〇〇 が破れる」（1 人の 6 件と 2 人の 3 件）と「区切りの判定が『編集が止まった』を見落とすと…」: 決まりや判定を壊した版で、検査がちゃんと失敗するか。これが通らなくなったら、検査が何も見なくなっている。
+- 「どの順番で動いても、公開した内容は押した人の確かめた公開先にだけ届く」（`publish-target.test.ts`）: 公開先のモデルの到達できる約 3,900 の状態すべてで成り立つか。続く 3 件は、バージョン番号の照合、公開の公開先の照合、書く画面で選んだ公開範囲の保存の照合をそれぞれ壊した版で失敗するか。
+
+上限（`model.ts` の先頭）: タブ 2 つ、AI 1 つ、時計は 4 分まで、本文の書き換えは合計 5 回まで。状態数を抑えるため 10 分・60 分を 2 分・3 分に縮めている（`modelSettings`。「止まった時間 < 最大長」の大小は保つ）。区切りの判定には本物の `sessionCloseReason` を `modelSettings` 付きで呼んでいる。
+
+## 結果の読み方
+
+正しいモデルのテストが落ちると、失敗の説明に、破れた性質の名前と、そこに至るいちばん短い手順が出る（幅優先で探すため）。例:
+
+```
+NoLostHistory が破れる:
+  tab1 でノートを開く
+  tab1 が自動保存する（本文 1、新しいセッション）
+  ...
+  区切りのジョブが、読んだときの本文 1 で版を作り、セッションを閉じる
+```
+
+「本文 N」は N 回目の書き換えでできた本文。手順を 1 行ずつコードに当てはめる。
+
+- **本物のバグ**: どの手順もコードで起こりうる（とくに、1 行が実装でも 1 つのトランザクションになっている）。この場合は性質やモデルを弱めず、手順をコードの言葉で説明して報告する。依頼がなければ製品のコードは直さない。
+- **モデルの誤り**: コードでは起こらない手順が入っている（実装では同じトランザクションで済ませている処理をモデルが 2 行に分けている、API にない操作をしている、など）。この場合はモデルをコードに合わせて直し、直した理由をコミットに書く。
+
+本物のコード（たとえば `sessionCloseReason`）を壊すと、正しいモデルのテストに加えて、壊した版のテストも「別の性質が先に破れた」として落ちることがある。まず正しいモデルのテストの手順を読む。
+
+壊した版のテストだけが落ちた（検査が失敗しなくなった）ときは、モデルがその決まりを見なくなっている。性質の検査（`createRevision`・`writeBody`・`invariants`）が外れていないかを見る。
+
+## 意図して変えるとき
+
+モデルの 1 つの遷移は、実装の 1 つのトランザクションに当たる。ハンドラーやジョブを実装・変更するときは、次を守る。
+
+1. 新しい書き込みの経路を足したら、`next()` に遷移を足す。本文を変えるなら `writeBody`、版を作るなら `createRevision` を通し、性質の検査を迂回しない。
+2. 実装が 1 つの処理を複数のトランザクションに分けるなら、モデルの遷移も分ける（壊れた版の `workerSnapshot` が分け方の例）。
+3. 決まりを変えるなら、決まりの正本である `Rules` とこのスキルの決まりの一覧、それに実装を、同じプルリクエストで直す。壊した版のテストは残し、新しい決まりにも 1 件足す。
+4. 数字（10 分・60 分）を変えても、大小が同じなら `modelSettings` はそのままでよい。`sessionCloseReason` の判定の形を変えたら `SessionsCloseOnTime` の式と突き合わせる。
+5. 上限を広げたら実行時間を測り、数秒に収まる範囲にする。
+
+この検証が、確かめないまま入った変更でコードとずれたときは、pstack の `/pstack:maintain-formal-verification-skill` で合わせ直す。
+
+## 範囲外
+
+- 実装されているのはノートの更新（`PATCH /notes/{id}`）、「公開する」（`POST /notes/{id}/publish`）、版の復元（`POST /notes/{id}/revisions/{number}/restore`）、区切りのジョブ。「公開する」の遷移は `publishNote` と `PostgresNoteRepository.publish` に突き合わせた（行をロックしてバージョン番号を照合し、セッションがあれば `publish` の版にして閉じ、最新の版を公開中の版にする。バージョン番号は上げない）。「自動保存」「AI が書く」の遷移は `updateNote` と `PostgresNoteRepository.update` に突き合わせた。「区切りのジョブ」の遷移は `closeIdleSessions` と `PostgresNoteRepository.closeSession` に突き合わせた（行をロックして `sessionCloseReason` で判定し直し、その時点の本文で人の版を作り、バージョン番号を上げずにセッションを閉じる）。「過去の版に戻す」（タブと AI）の遷移は `restoreRevision` と `PostgresNoteRepository.update` に突き合わせた（行をロックし、バージョン番号は照合せず、セッションがあれば `interrupted` の人の版にして閉じ、戻した内容で戻した人の種類の `restore` の版を作り、バージョン番号を上げる。下書きがもう戻す版と同じなら何も書かない `unchanged` で、状態が変わらないので遷移にしていない）。「トークンの書き込みをまとめて戻す」の遷移は `revertTokenWrites`（`overwriteDraft`）に突き合わせた（ノートごとに 1 トランザクション。人のセッションが開いているか、最新の版が選んだときと違えば何も書かない。ほかは版の復元と同じ）。画面を離れても区切らないので、「タブを閉じる」の遷移はセッションを開いたままにする。
+- 「引き継ぐ」の遷移は `takeOverEditing` と `PostgresNoteRepository.closeSession` に突き合わせた（行をロックし、ほかの人のセッションが開いていれば、書いた分があれば `interrupted` の版にして閉じ、自分のセッションを最終編集なしで開く。バージョン番号は上げず、照合もしない）。書ける人かの判定（`canWrite`）と共同編集者の足し引きは入れていない（`notes.test.ts` で確かめる）。共同編集者の AI と、3 人以上も入れていない。
+- 1 つのノートだけを見る。版の一覧と取得（読むだけ）、誰にどの版を見せるかは入れていない。ノートをまたぐ処理、ゴミ箱と完全削除は入れていない。公開範囲の変更は `publish-target.ts` だけが入れ、`model.ts` には入れていない。
+- `publish-target.ts` は、編集セッション・版の区切り・AI・版の復元を入れていない（どれも公開範囲と公開中の版を変えず、バージョン番号の照合は `model.ts` が確かめる）。MCP の `publish_note` など公開先を送らないクライアントは照合しないので、このモデルの外。
+- フィードに流すかとその種類の判定（`feedKindOf`）、文字数の数え方、アウトボックスへのイベント記録は入れていない。
+- 画面の入力中でまだ保存していない文字（409 のあと読み直すときに画面で失われうるもの）は見ていない。
+- 時計は分単位。1 分の中での細かい時刻の差は、遷移の順番として表している。

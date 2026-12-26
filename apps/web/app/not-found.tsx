@@ -1,0 +1,36 @@
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import { HomeIcon, SearchIcon } from '../components/ui/icons';
+import { newSearchPath } from '../lib/note-display';
+import { headingTitle } from '../lib/page-title';
+import { actions, linkButton } from './styles';
+import { UnlessTrashed } from './trashed-note';
+
+export const generateMetadata = headingTitle('NotFound');
+
+/**
+ * ページが見つからないとき（ない URL と、API が 404 を返したページ）。
+ * ノートは非公開にされたりゴミ箱に移されたりすると、持ち主のほかの人には 404 になるので、その場合もあると伝える。
+ * 自分がこのタブでゴミ箱へ移したノートなら、ゴミ箱の画面へ移る（UnlessTrashed）
+ */
+export default function NotFound() {
+  const t = useTranslations('NotFound');
+  return (
+    <main>
+      <UnlessTrashed>
+        <h1>{t('title')}</h1>
+        <p className="text-muted">{t('description')}</p>
+        <div className={`${actions} mt-6`}>
+          <Link href="/" className={linkButton('primary')}>
+            <HomeIcon />
+            {t('home')}
+          </Link>
+          <Link href={newSearchPath()} className={linkButton()}>
+            <SearchIcon />
+            {t('searchNotes')}
+          </Link>
+        </div>
+      </UnlessTrashed>
+    </main>
+  );
+}

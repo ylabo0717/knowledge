@@ -1,0 +1,68 @@
+import { prerender } from 'react-dom/static';
+import { expect, it, vi } from 'vitest';
+import { WithMessages, wordsIn } from '../../i18n/testing';
+import messages from '../../messages/ja.json';
+
+const list = vi.hoisted(() => vi.fn(async () => ({ users: [], nextCursor: null })));
+vi.mock('server-only', () => ({}));
+vi.mock('../../lib/api-server', () => ({
+  forAdminPage: (_path: string, result: Promise<unknown>) => result,
+  serverApi: async () => ({
+    me: { get: async () => ({ id: 'u-1', role: 'admin' }) },
+    admin: { users: { list } },
+  }),
+}));
+vi.mock('next-intl/server', () => ({
+  getTranslations: async (namespace: Parameters<typeof wordsIn>[0]) => wordsIn(namespace),
+  getLocale: async () => 'ja',
+  getMessages: async () => messages,
+}));
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof import('next/navigation')>()),
+  useRouter: () => ({ refresh() {} }),
+}));
+
+import AdminPage from './page';
+
+const open = async (params: Record<string, string>) => {
+  const { prelude } = await prerender(
+    <WithMessages>
+      <AdminPage searchParams={Promise.resolve(params)} />
+    </WithMessages>,
+  );
+  return new Response(prelude).text();
+};
+
+it('当てはまる人がいなければ、そう知らせる', async () => {
+  const html = await open({ filter: 'disabled' });
+  expect(list).toHaveBeenLastCalledWith({ filter: 'disabled', limit: 100 });
+  expect(html).toContain('条件に合うユーザーはいません。');
+  expect(html).not.toContain('先頭に戻る');
+});
+
+it('続きのページの最後の人が絞り込みから外れたら、だれもいないとは言わず、先頭のページへ戻れる', async () => {
+  const html = await open({ filter: 'disabled', cursor: 'c-1' });
+  expect(html).not.toMatch(/[^に]条件に合うユーザーはいません。/);
+  expect(html).toContain('これより後に条件に合うユーザーはいません。');
+  expect(html).toMatch(/<a [^>]*href="\/admin\?filter=disabled"[^>]*>先頭/);
+});
+
+it('長すぎる言葉は API に送らずに知らせる', async () => {
+  const html = await open({ q: 'あ'.repeat(201) });
+  expect(list).toHaveBeenLastCalledWith({ limit: 1 });
+  expect(html).toContain('200');
+});
+
+it('検索は絞り込みを、絞り込みは検索の言葉を保ち、どちらも先頭のページから出す', async () => {
+  const html = await open({ filter: 'disabled', q: 'bob', cursor: 'c-1' });
+  const form = html.match(/<form[^>]*role="search".*?<\/form>/s)?.[0];
+  expect(form).toMatch(/<input[^>]*name="filter"[^>]*value="disabled"/);
+  expect(form).not.toContain('name="cursor"');
+  const filters = html.match(/<nav[^>]*aria-label="ユーザーの絞り込み".*?<\/nav>/s)?.[0] ?? '';
+  expect([...filters.matchAll(/href="([^"]*)"/g)].map(([, href]) => href)).toEqual([
+    '/admin?q=bob',
+    '/admin?q=bob&amp;filter=pending',
+    '/admin?q=bob&amp;filter=disabled',
+    '/admin?q=bob&amp;filter=admin',
+  ]);
+});

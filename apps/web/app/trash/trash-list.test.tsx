@@ -1,0 +1,237 @@
+// @vitest-environment jsdom
+
+import { ORPCError } from '@orpc/client';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { WithMessages } from '../../i18n/testing';
+
+/** 戻す要求と完全に消す要求。テストが置き換えて、返す順と失敗を決める */
+const api = vi.hoisted(() => ({
+  restore: async (_id: string): Promise<unknown> => ({}),
+  purge: async (_id: string): Promise<unknown> => ({}),
+}));
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+vi.mock('../../lib/api', () => ({
+  browserApi: {
+    notes: {
+      restore: ({ params }: { params: { id: string } }) => api.restore(params.id),
+      purge: ({ id }: { id: string }) => api.purge(id),
+    },
+  },
+}));
+
+import { rememberTrashed, showsTrashedNote } from '../../lib/trashed-notes';
+import { TrashList } from './trash-list';
+
+let root: Root;
+beforeEach(() => {
+  refresh.mockReset();
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  root = createRoot(document.body);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  vi.unstubAllGlobals();
+  api.restore = async () => ({});
+  api.purge = async () => ({});
+});
+
+const dates = { deletedAt: '2026-11-26T01:00:00Z', purgeAfter: '2026-12-26T01:00:00Z' };
+const note = (id: string) => ({ id, title: id, provisionalTitle: null, ...dates });
+const show = (ids: string[]) =>
+  act(async () =>
+    root.render(
+      <WithMessages>
+        <TrashList notes={ids.map(note)} />
+      </WithMessages>,
+    ),
+  );
+/** 読み上げの名前（見えている文字か aria-label）が name のボタン */
+const button = (name: string) =>
+  [...document.querySelectorAll('button')].find(
+    (el) => (el.getAttribute('aria-label') ?? el.textContent) === name,
+  );
+const press = (name: string) =>
+  act(async () => {
+    const found = button(name);
+    if (found === undefined) throw new Error(`ボタン「${name}」がない`);
+    found.focus();
+    found.click();
+  });
+const restore = (title: string) => press(`「${title}」を元に戻す`);
+/** 「完全に削除」を押し、ダイアログで確かめて消す */
+const purge = async (title: string) => {
+  await press(`「${title}」を完全に削除`);
+  await press('完全に削除');
+};
+const focusedName = () => document.activeElement?.getAttribute('aria-label');
+const titles = () =>
+  [...document.querySelectorAll('li')].map((li) => li.querySelector('span')?.textContent);
+
+it('題のないノートは仮見出しで見分けられ、仮見出しがなければ「無題」だけを出す。戻したあとの案内も同じ名前にする', async () => {
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <TrashList
+          notes={[
+            { id: 'n-1', title: '経費の手順', provisionalTitle: null, ...dates },
+            { id: 'n-2', title: '', provisionalTitle: '打ち合わせのメモ', ...dates },
+            { id: 'n-3', title: '', provisionalTitle: null, ...dates },
+          ]}
+        />
+      </WithMessages>,
+    ),
+  );
+  const untitled = () =>
+    [...document.querySelectorAll('li')].map((li) => li.textContent?.split('無題').length);
+  expect(untitled()).toEqual([1, 2, 2]);
+  const button = document.querySelector<HTMLButtonElement>('[aria-label*="打ち合わせのメモ"]');
+  await act(async () => button?.click());
+  expect(document.querySelector('[role=status]')?.textContent).toContain('打ち合わせのメモ');
+  expect(untitled()).toEqual([1, 2]);
+});
+
+it('戻したあと、フォーカスを次のノートの「戻す」に移す。最後の行なら前の行に、なくなれば戻したノートのリンクに移す', async () => {
+  await show(['甲', '乙', '丙']);
+  await restore('乙');
+  expect(focusedName()).toBe('「丙」を元に戻す');
+  await restore('丙');
+  expect(focusedName()).toBe('「甲」を元に戻す');
+  await restore('甲');
+  expect(document.activeElement?.getAttribute('href')).toContain(encodeURIComponent('甲'));
+});
+
+it('返る前にほかのノートも戻したら、最後に押した行の次の、押せる「戻す」にフォーカスを移す', async () => {
+  const answers = new Map<string, () => void>();
+  api.restore = (id) => new Promise((resolve) => answers.set(id, () => resolve({})));
+  await show(['甲', '乙', '丙', '丁', '戊']);
+  const answer = (id: string) => act(async () => answers.get(id)?.());
+  await restore('甲');
+  await restore('丁');
+  await restore('丙');
+  // 先に押した行が返っても、フォーカスをほかの「戻す」へ移さない（あとで押した「丙」は、まだ送っている間で押せない）
+  await answer('甲');
+  expect(focusedName()).toBe('「丙」を元に戻す');
+  // 次の行（丁）は送っている間で押せないので、その次へ移す
+  await answer('丙');
+  expect(focusedName()).toBe('「戊」を元に戻す');
+  await answer('丁');
+  expect(focusedName()).toBe('「戊」を元に戻す');
+});
+
+it('「完全に削除」は、題と元に戻せないことを示して確かめてから消し、一覧から外して知らせる。キャンセルすれば消さない', async () => {
+  const purged: string[] = [];
+  api.purge = async (id) => purged.push(id);
+  await show(['甲', '乙']);
+  await press('「甲」を完全に削除');
+  const dialog = document.querySelector('[role=alertdialog]');
+  expect(dialog?.textContent).toContain('甲');
+  expect(dialog?.textContent).toContain('元に戻せません');
+  await press('キャンセル');
+  expect(purged).toEqual([]);
+  expect(titles()).toEqual(['甲', '乙']);
+
+  await purge('甲');
+  expect(purged).toEqual(['甲']);
+  expect(titles()).toEqual(['乙']);
+  expect(document.querySelector('[role=status]')?.textContent).toBe('「甲」を完全に削除しました');
+});
+
+it('完全に削除したあと、フォーカスを次のノートの「完全に削除」に移す。最後の行なら前の行に、なくなれば消したことの知らせに移す', async () => {
+  await show(['甲', '乙', '丙']);
+  await purge('乙');
+  expect(focusedName()).toBe('「丙」を完全に削除');
+  await purge('丙');
+  expect(focusedName()).toBe('「甲」を完全に削除');
+  await purge('甲');
+  expect(document.activeElement?.textContent).toBe('「甲」を完全に削除しました');
+});
+
+it('戻している間の行は「完全に削除」も押せない。先に戻した行が返っても、確かめているダイアログを閉じず、フォーカスも動かさない', async () => {
+  let answer = () => {};
+  api.restore = () =>
+    new Promise((resolve) => {
+      answer = () => resolve({});
+    });
+  await show(['甲', '乙']);
+  await restore('甲');
+  expect(button('「甲」を完全に削除')?.getAttribute('aria-disabled')).toBe('true');
+  await press('「乙」を完全に削除');
+  const focused = document.activeElement;
+  await act(async () => answer());
+  expect(titles()).toEqual(['乙']);
+  expect(document.querySelector('[role=alertdialog]')).not.toBeNull();
+  expect(document.activeElement).toBe(focused);
+});
+
+it.each([
+  [
+    '通信が切れた',
+    new Error('offline'),
+    'ノートを完全に削除できませんでした。もう一度試してください。',
+  ],
+  ['もうゴミ箱にない', new ORPCError('NOT_FOUND', { defined: true }), 'ゴミ箱にありません'],
+])('%sために完全に削除できなければ、行を残してわけを出す', async (_name, error, text) => {
+  api.purge = async () => {
+    throw error;
+  };
+  await show(['甲']);
+  await purge('甲');
+  expect(titles()).toEqual(['甲']);
+  expect(document.querySelector('li [role=alert]')?.textContent).toContain(text);
+  expect(document.querySelector('[role=status]')?.textContent).toBe('');
+});
+
+it('「完全に削除」は、ブラウザーの AI エージェントには出さない。「戻す」は出す', async () => {
+  await show(['甲']);
+  await press('「甲」を完全に削除');
+  const hidden = (el: Element | null | undefined) => el?.closest('[data-agent-hidden]') != null;
+  expect(hidden(button('「甲」を完全に削除'))).toBe(true);
+  expect(hidden(document.querySelector('[role=alertdialog]'))).toBe(true);
+  expect(hidden(button('「甲」を元に戻す'))).toBe(false);
+});
+
+it('戻すか完全に削除したノートは、もうゴミ箱にあるものとして扱わない。できなければ、まだゴミ箱にあるものとして扱う', async () => {
+  for (const id of ['n-1', 'n-2', 'n-3']) rememberTrashed(id);
+  await show(['n-1', 'n-2', 'n-3']);
+  await restore('n-1');
+  await purge('n-2');
+  api.restore = async () => {
+    throw new Error('offline');
+  };
+  await restore('n-3');
+  expect(['n-1', 'n-2', 'n-3'].map((id) => showsTrashedNote(`/notes/${id}`))).toEqual([
+    false,
+    false,
+    true,
+  ]);
+});
+
+it('戻すか完全に削除しようとして、もうゴミ箱になかったと分かったノートも、ゴミ箱にあるものとして扱わない', async () => {
+  const missing = async () => {
+    throw new ORPCError('NOT_FOUND', { defined: true, status: 404 });
+  };
+  api.restore = missing;
+  api.purge = missing;
+  for (const id of ['n-4', 'n-5']) rememberTrashed(id);
+  await show(['n-4', 'n-5']);
+  await restore('n-4');
+  await purge('n-5');
+  expect(['n-4', 'n-5'].map((id) => showsTrashedNote(`/notes/${id}`))).toEqual([false, false]);
+});
+
+it('戻すか消したら画面を読み直し、一覧から外れたあとも、済んだことの知らせとフォーカスを残す', async () => {
+  await show(['a', 'b', 'c']);
+  await restore('a');
+  expect(refresh).toHaveBeenCalledTimes(1);
+  await show(['b', 'c']);
+  expect(document.querySelector('[role=status]')?.textContent).toContain('a');
+  expect(focusedName()).toBe('「b」を元に戻す');
+  await purge('b');
+  expect(refresh).toHaveBeenCalledTimes(2);
+  await show(['c']);
+  expect(titles()).toEqual(['c']);
+  expect(document.querySelectorAll('[role=status] p')).toHaveLength(2);
+});

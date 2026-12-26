@@ -1,0 +1,110 @@
+import {
+  type Book,
+  type BookContent,
+  type BookCreationResult,
+  type BookCursor,
+  type BookListQuery,
+  type BookRepository,
+  type BookUpdateResult,
+  type IdempotencyKey,
+  type KeyedBook,
+  matchesSearch,
+  type NewBook,
+  noteIdsOf,
+} from '@knowledge/core';
+import type { MemoryUserRepository } from '../users/memory.js';
+
+/** メモリーに持つ本の行。作った人は ID だけを持ち、読むときに users から引く */
+type Row = Omit<Book, 'owner'> & { ownerId: string; idempotency: IdempotencyKey | null };
+
+/** メモリーに持つ本。テストや手元の試行で使う */
+export class MemoryBookRepository implements BookRepository {
+  private readonly rows = new Map<string, Row>();
+
+  constructor(private readonly users: MemoryUserRepository) {}
+
+  async create({ at, ...book }: NewBook): Promise<BookCreationResult> {
+    const existing = book.idempotency && this.keyed(book.ownerId, book.idempotency.key);
+    if (existing) return { kind: 'exists', ...existing };
+    const row: Row = {
+      ...book,
+      outline: structuredClone(book.outline),
+      version: 1,
+      createdAt: at,
+      updatedAt: at,
+    };
+    this.rows.set(row.id, row);
+    return { kind: 'created', book: this.toBook(row) };
+  }
+
+  async findByIdempotencyKey(ownerId: string, key: string): Promise<KeyedBook | null> {
+    return this.keyed(ownerId, key);
+  }
+
+  async findById(id: string): Promise<Book | null> {
+    const row = this.rows.get(id);
+    return row === undefined ? null : this.toBook(row);
+  }
+
+  async list({ readableBy, author, note, terms = [], after, limit }: BookListQuery) {
+    const sorted = [...this.rows.values()]
+      .map((row) => this.toBook(row))
+      .filter((book) => book.visibility === 'public' || book.owner.id === readableBy)
+      .filter((book) => author === undefined || book.owner.handle === author)
+      .filter((book) => note === undefined || noteIdsOf(book.outline).includes(note))
+      .filter(({ title, description }) =>
+        matchesSearch(
+          { title, body: description, tags: [], attachments: [] },
+          { terms, target: 'any' },
+        ),
+      )
+      .filter((book) => after === undefined || newestFirst(after, book) < 0)
+      .toSorted(newestFirst);
+    const books = sorted.slice(0, limit);
+    const last = books.at(-1);
+    return {
+      books,
+      next: sorted.length > limit && last ? { updatedAt: last.updatedAt, id: last.id } : null,
+    };
+  }
+
+  async update(
+    id: string,
+    version: number,
+    content: BookContent,
+    at: Date,
+  ): Promise<BookUpdateResult> {
+    const row = this.rows.get(id);
+    if (row === undefined) return { kind: 'gone' };
+    if (row.version !== version) return { kind: 'stale', book: this.toBook(row) };
+    Object.assign(row, content, {
+      outline: structuredClone(content.outline),
+      version: version + 1,
+      updatedAt: at,
+    });
+    return { kind: 'updated', book: this.toBook(row) };
+  }
+
+  async delete(id: string): Promise<void> {
+    this.rows.delete(id);
+  }
+
+  private keyed(ownerId: string, key: string): KeyedBook | null {
+    for (const row of this.rows.values()) {
+      if (row.ownerId === ownerId && row.idempotency?.key === key) {
+        return { fingerprint: row.idempotency.fingerprint, book: this.toBook(row) };
+      }
+    }
+    return null;
+  }
+
+  private toBook({ ownerId, idempotency: _, ...row }: Row): Book {
+    const owner = this.users.owner(ownerId);
+    if (owner === null) throw new Error(`本を作った人（${ownerId}）が users にいない`);
+    return { ...row, outline: structuredClone(row.outline), owner };
+  }
+}
+
+/** 一覧の並び（更新した日時の新しい順、同じなら ID の大きい順）で、a が b より前なら負、後ろなら正 */
+const newestFirst = (a: BookCursor, b: BookCursor): number =>
+  b.updatedAt.getTime() - a.updatedAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);

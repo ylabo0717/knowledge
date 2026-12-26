@@ -1,0 +1,14 @@
+// 画面の文言をコードに直に書いていないかを調べる。決まりは .claude/skills/wording/SKILL.md「文言の置き方」。
+// biome.json の overrides で、文言を messages/ に移し終えた所に掛ける。日本語（かな・カナ・漢字）を含む文字列と、JSX の中の文を落とす。
+// 例外はその行に `// biome-ignore lint/plugin: 理由` を書く。
+language js
+
+or {
+  JsStringLiteralExpression(),
+  JsxString(),
+  JsxText(),
+  JsTemplateChunkElement()
+} as $s where {
+  $s <: r"(?s).*[\p{Hiragana}\p{Katakana}\p{Han}].*",
+  register_diagnostic(span=$s, message="画面の文言を直に書いている。apps/web/messages/ja.json と en.json に置き、next-intl で引く（.claude/skills/wording/SKILL.md「文言の置き方」）")
+}

@@ -1,0 +1,1658 @@
+import { writersOf } from '../domain/attachment.js';
+import type { DomainEvent } from '../domain/event.js';
+import {
+  type AuthorCount,
+  accessOf,
+  authorSearchText,
+  authorTypeOf,
+  type Backlink,
+  canManage,
+  canRead,
+  canReadDraft,
+  canWrite,
+  isAdminOverride,
+  isListedFor,
+  isPublic,
+  type LinkPreview,
+  type Note,
+  type NoteDraft,
+  type NoteOwner,
+  type NoteStatus,
+  openingOf,
+  openTasksOf,
+  provisionalTitleOf,
+  type SessionViewer,
+  TRASH_RETENTION_DAYS,
+  type TrashedNote,
+  type Viewer,
+  type Visibility,
+} from '../domain/note.js';
+import {
+  type DiffLine,
+  type DiffStats,
+  diffStats,
+  feedKindOf,
+  lineDiff,
+  type NewRevision,
+  type OpenSession,
+  type Revision,
+  type RevisionScope,
+  type RevisionSummary,
+  type RevisionTrigger,
+  sessionCloseReason,
+} from '../domain/revision.js';
+import { searchEvidence } from '../domain/search.js';
+import {
+  mergeTagNames,
+  type TagCount,
+  type TagNameCount,
+  tagKey,
+  tagKeyText,
+  uniqueTagNames,
+} from '../domain/tag.js';
+import type {
+  AttachmentRepository,
+  Clock,
+  Decided,
+  DraftCursor,
+  DraftState,
+  IdempotencyKey,
+  IdGenerator,
+  MarkdownRenderer,
+  NoteAccessDecision,
+  NoteCursor,
+  NoteForUpdate,
+  NoteHistory,
+  NoteLink,
+  NoteListPage,
+  NoteListQuery,
+  NotePublishDecision,
+  NoteRepository,
+  NoteUpdate,
+  NoteUpdateDecision,
+  OwnNoteCounts,
+  RenderOptions,
+  RenderResolvers,
+  SecretScan,
+  SecretScanner,
+  SessionClosing,
+  UserRepository,
+} from '../ports/index.js';
+import { findPeople } from './people.js';
+import { withSharedNames } from './tag-names.js';
+
+/** ノートの操作が使う接続口。各操作は必要なものだけを受け取る */
+export interface NoteDeps {
+  notes: NoteRepository;
+  ids: IdGenerator;
+  clock: Clock;
+  markdown: MarkdownRenderer;
+  secrets: SecretScanner;
+  users: Pick<UserRepository, 'findActiveByHandles'>;
+  attachments: Pick<AttachmentRepository, 'findUploaded'>;
+}
+
+/**
+ * 本文の変換（MarkdownRenderer）に渡す、参照の行き先を決める口。内部リンクは writerId の人に読める公開したノートに、
+ * @ユーザー名 は有効な人に決める。ファイルの種類と縦横は、writerId の人がアップロードしたものだけを答える
+ */
+export const resolversFor = (
+  deps: Pick<NoteDeps, 'notes' | 'users' | 'attachments'>,
+  writerId: string,
+): RenderResolvers => ({
+  links: (refs) => deps.notes.resolveLinks(refs, writerId),
+  mentions: (handles) => deps.users.findActiveByHandles(handles),
+  files: (ids) =>
+    deps.attachments.findUploaded(ids.map((attachmentId) => ({ attachmentId, writerId }))),
+});
+
+export interface NewNoteInput {
+  title: string;
+  /** 付けるタグ。表記は uniqueTagNames でそろえる */
+  tags: string[];
+  /** 付ける絵文字（絵文字 1 文字は契約で確かめる）。付けなければ null */
+  emoji: string | null;
+  /** AI 生成の印。省けば付けない */
+  aiGenerated?: boolean;
+  body: string;
+  visibility: Visibility;
+}
+
+/** 版を作る。追加・削除文字数は、版を作る直前の本文 before と比べる */
+function newRevision(
+  revision: Omit<NewRevision, 'charsAdded' | 'charsRemoved'>,
+  content: { before: string; body: string },
+): NewRevision {
+  const { added, removed } = diffStats(content.before, content.body);
+  return { ...revision, charsAdded: added, charsRemoved: removed };
+}
+
+/** 下書きに書き、版に写す内容 */
+type NoteContent = Pick<NoteDraft, 'title' | 'tags' | 'emoji' | 'aiGenerated' | 'body'>;
+/** 何も書いていないノートの内容 */
+export const EMPTY_CONTENT: NoteContent = {
+  title: '',
+  tags: [],
+  emoji: null,
+  aiGenerated: false,
+  body: '',
+};
+
+/** 題・タグ・絵文字・AI 生成の印・本文がすべて同じか。タグは付けた順も比べる */
+export const sameContent = (a: NoteContent, b: NoteContent): boolean =>
+  a.title === b.title &&
+  a.body === b.body &&
+  a.emoji === b.emoji &&
+  a.aiGenerated === b.aiGenerated &&
+  a.tags.length === b.tags.length &&
+  a.tags.every((tag, i) => tag === b.tags[i]);
+
+/**
+ * 下書きに、公開中の版と違う内容があるか。公開したことがあれば題・タグ・絵文字・AI 生成の印・本文で比べる。
+ * まだ公開していなければ、書いたもの（セッションか版）があるか。findDraft の hasUnpublishedChanges も同じ決まり
+ */
+const hasUnpublishedChanges = (n: NoteForUpdate): boolean =>
+  n.publishedRevision === null
+    ? n.session !== null || n.latestRevision !== null
+    : !sameContent(n, n.publishedRevision);
+
+/**
+ * body の版をほかの人に見せるときの、1 つ前に見せた版（なければ空の本文）から足した・消した文字数
+ */
+const shareOf = (current: NoteForUpdate, body: string): DiffStats =>
+  diffStats(current.sharedRevision?.body ?? '', body);
+
+/** 版をほかの人に見せる（share が null でない）書き込みで、見せるのが初めてなら、そのイベント */
+const firstShared = (
+  noteId: string,
+  current: NoteForUpdate,
+  share: DiffStats | null,
+): DomainEvent[] =>
+  share !== null && current.sharedRevision === null ? [{ type: 'note.first_shared', noteId }] : [];
+
+const revisionCreated = (noteId: string, revision: NewRevision): DomainEvent => ({
+  type: 'note.revision_created',
+  noteId,
+  revisionId: revision.id,
+});
+
+/**
+ * ノートの作成の結果。created の draft は、この作成（送り直しなら先の作成）で確定した内容の下書き。
+ * key_reused は、同じ人が同じ Idempotency-Key を中身の違う作成ですでに使っていたこと。
+ * trashed は、送り直しで、先に作ったノートがゴミ箱にあったこと。
+ * changed は、送り直しで、先に作ったノートの下書きが作ったあとに書き換わっていたことで、current はいまの下書き
+ */
+export type CreateNoteResult =
+  | { kind: 'created'; draft: NoteDraft }
+  | { kind: 'key_reused' }
+  | { kind: 'trashed'; id: string }
+  | { kind: 'changed'; current: NoteDraft };
+
+/**
+ * ノートを作る（POST /notes）。持ち主は作った人で、トークン経由なら AI が書いたものとする。
+ * 作った時点の版とセッションの扱いは NoteHistory のとおり。作ったノートは下書きで、「公開する」までは本人にしか見えない。
+ * idempotency の key で同じ人がすでにノートを作っていれば、新しく作らない。中身の指紋が違えば key_reused を返す。
+ * 同じでも、そのノートがゴミ箱にあれば、戻すまで読むことも公開することもできないので trashed を返す。
+ * なければ、そのノートのいまの下書きの題・タグ・絵文字・AI 生成の印・本文が送った中身のままのときだけ created で返し、作ったあとに書き換わって
+ * いれば changed を返す。書き換わった下書きを作成の結果として返すと、受け取った側は確かめていない内容をそのバージョン番号で
+ * 公開できてしまう
+ */
+export async function createNote(
+  deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
+  viewer: Viewer,
+  input: NewNoteInput,
+  idempotency: IdempotencyKey | null,
+): Promise<CreateNoteResult> {
+  const id = deps.ids.newId();
+  const at = deps.clock.now();
+  const authorType = authorTypeOf(viewer);
+  const content: NoteContent = {
+    title: input.title,
+    tags: uniqueTagNames(input.tags),
+    emoji: input.emoji,
+    aiGenerated: input.aiGenerated ?? false,
+    body: input.body,
+  };
+
+  let history: NoteHistory;
+  if (sameContent(content, EMPTY_CONTENT)) {
+    history = { kind: 'empty' };
+  } else if (viewer.kind === 'session') {
+    history = { kind: 'session' };
+  } else {
+    const revision = newRevision(
+      {
+        id: deps.ids.newId(),
+        number: 1,
+        authorId: viewer.userId,
+        authorType,
+        tokenId: viewer.tokenId,
+        startedAt: at,
+        endedAt: at,
+        trigger: 'agent',
+      },
+      { before: '', body: input.body },
+    );
+    history = { kind: 'revision', revision };
+  }
+
+  const created = await deps.notes.create({
+    id,
+    ownerId: viewer.userId,
+    authorType,
+    ...content,
+    visibility: input.visibility,
+    at,
+    history,
+    events: history.kind === 'revision' ? [revisionCreated(id, history.revision)] : [],
+    idempotency,
+  });
+  if (created.kind === 'created') return { kind: 'created', draft: created.draft };
+  if (created.fingerprint !== idempotency?.fingerprint) return { kind: 'key_reused' };
+  const { draft } = created;
+  if (created.trashed) return { kind: 'trashed', id: draft.id };
+  return sameContent(draft, content)
+    ? { kind: 'created', draft }
+    : { kind: 'changed', current: draft };
+}
+
+/**
+ * ノートを読む（GET /notes/{id}）。返すのは公開中の版の内容で、まだ公開していなければ本人にも null。
+ * 返すのは公開ノートか本人のノートだけで、それ以外は見つからないときと同じく null。ゴミ箱のノートは、戻すまで本人にも null。
+ * 管理者が他人の非公開ノートを読むのは、監査ログに残す別の入口（POST /admin/notes/{id}/read）に限り、ここでは返さない。
+ */
+export async function getNote(
+  deps: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  id: string,
+): Promise<Note | null> {
+  const note = await deps.notes.findById(id);
+  if (note === null) return null;
+  const access = accessOf(note);
+  if (!canRead(access, viewer) || isAdminOverride(access, viewer)) return null;
+  return note;
+}
+
+/**
+ * 下書きを読む（GET /notes/{id}/draft）。本人だけで、それ以外は管理者でも見つからないときと同じく null。
+ * ゴミ箱のノートの下書きは、戻すまで本人にも null
+ */
+export async function getDraft(
+  deps: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  id: string,
+): Promise<NoteDraft | null> {
+  const draft = await deps.notes.findDraft(id);
+  return draft !== null && canReadDraft(draft, viewer) ? draft : null;
+}
+
+/**
+ * 公開ノートを読む（画面サーバーが、人をまたいで共有するキャッシュに載せる本文を取る）。
+ * 読む人を問わない代わりに、公開ノートしか返さない。それ以外は見つからないときと同じく null
+ */
+export async function getPublicNote(
+  deps: Pick<NoteDeps, 'notes'>,
+  id: string,
+): Promise<Note | null> {
+  const note = await deps.notes.findById(id);
+  return note !== null && isPublic(accessOf(note)) ? note : null;
+}
+
+/**
+ * ノートの一覧（GET /notes）。返すのは公開したことのある公開ノートと viewer 本人のノート（非公開、まだ公開していないもの）で、
+ * ゴミ箱のノートは含めない。
+ * 管理者でも他人の非公開ノートは返さない（isListedFor）。
+ * タグの絞り込みは、大文字と小文字などの表記の違いを区別しない（tagKey）
+ */
+export function listNotes(
+  deps: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  filter: Omit<NoteListQuery, 'readableBy' | 'tag'> & { tag?: string },
+): Promise<NoteListPage> {
+  return deps.notes.list({
+    ...filter,
+    tag: filter.tag === undefined ? undefined : tagKey(filter.tag),
+    readableBy: viewer.userId,
+  });
+}
+
+/**
+ * タグの一覧と、それぞれが付いたノートの数（GET /tags）。数えるのは一覧（listNotes）に並ぶノートと同じで、
+ * 公開ノート・viewer 本人の非公開ノート・viewer が読める人に指定されたノート。ゴミ箱のノートと、管理者でも他人の非公開ノートは数えない。
+ * 数えるノートのないタグは返さない。並びはノートの数の多い順、同じなら大文字と小文字を区別しない名前の順（文字コードの順）。
+ * 同じタグに違う表記があれば、viewer の一覧に並ぶ公開済みのノートでいちばん多い表記にする（mergeTagNames）。
+ * author（ユーザー名）を付けると、その人が書いたノートだけを数える（人のページの「よく書くタグ」）。表記は、author を付けないときと同じにする
+ */
+export async function listTags(
+  deps: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  author?: string,
+): Promise<TagCount[]> {
+  const tags = mergeTagNames(await deps.notes.countTags({ readableBy: viewer.userId, author }));
+  return sortTagCounts(author === undefined ? tags : await withSharedNames(deps, viewer, tags));
+}
+
+/** 数の多い順、同じなら鍵の文字コードの順（見せる表記が変わっても並びを変えない） */
+const sortTagCounts = (tags: readonly TagNameCount[]): TagCount[] =>
+  tags
+    .toSorted((a, b) => b.count - a.count || (tagKeyText(a.key) < tagKeyText(b.key) ? -1 : 1))
+    .map(({ name, count }) => ({ name, count }));
+
+/**
+ * 書いた人の候補（GET /authors）。表示名かユーザー名に q を含む人のうち、viewer に並べるノート（一覧と同じ isListedFor。
+ * 管理者でも他人の非公開ノートは数えない）を書いた、無効でない人を、そのノートの数の多い順に limit 人まで。
+ * q は authorSearchText でそろえてから比べる（全角と半角、英字の大文字と小文字を区別せず、先頭の @ を除く）。@ だけなら空
+ */
+export async function listAuthors(
+  deps: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  query: { q: string; limit: number },
+): Promise<AuthorCount[]> {
+  const text = authorSearchText(query.q);
+  // @ だけなら探す文字がない。空の文字はだれにでも含まれるので、尋ねずに空を返す（入力と関係のない人を出さない）
+  if (text === '') return [];
+  return deps.notes.listAuthors({ text, readableBy: viewer.userId, limit: query.limit });
+}
+
+/**
+ * ノートへリンクしているノート（GET /notes/{id}/backlinks）。リンクは公開中の版の本文の内部リンクを公開したときに
+ * 解決したもので、リンク先を改題しても残る。返すのは一覧（listNotes）に並ぶノートと同じで、公開ノート・viewer 本人の非公開ノート・viewer が読める人に指定されたノート。
+ * ゴミ箱のノートと、管理者でも他人の非公開ノートは返さない。並びは一覧と同じ（公開した日時の新しい順）で、ページ送りはしない。
+ * ノート自体を読めなければ、getNote と同じく null（見つからないときと同じ）
+ */
+export async function listBacklinks(
+  deps: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  id: string,
+): Promise<Backlink[] | null> {
+  if ((await getNote(deps, viewer, id)) === null) return null;
+  return deps.notes.listBacklinks(id, viewer.userId);
+}
+
+/**
+ * 内部リンクの下見（GET /notes/link-previews）。ids のノートのうち、いま viewer に並べる公開したノート（一覧と同じ isListedFor。
+ * 管理者でも他人の非公開ノートは返さない）の公開中の版の見出しと抜粋を、送った順に重複なく返す。読めないノートは含めない。
+ * 閲覧としては記録しない（下見はノートを読んだことにしない）
+ */
+export async function previewLinks(
+  deps: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  ids: string[],
+): Promise<LinkPreview[]> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return [];
+  const found = new Map(
+    (await deps.notes.findLinkPreviews(unique, viewer.userId)).map((p) => [p.note.id, p]),
+  );
+  return unique.flatMap((id) => found.get(id) ?? []);
+}
+
+/** 更新で送られた内容。送られなかったものはそのまま。少なくとも 1 つがあることは API の契約で確かめる */
+export interface NoteChanges {
+  title?: string;
+  /** 送ると下書きのタグをこれに置き換える。表記は uniqueTagNames でそろえる */
+  tags?: string[];
+  /** 送ると下書きの絵文字をこれに置き換える。null で外す */
+  emoji?: string | null;
+  /** 送ると下書きの AI 生成の印をこれにする */
+  aiGenerated?: boolean;
+  body?: string;
+}
+
+export type UpdateNoteResult =
+  | { kind: 'updated'; draft: NoteDraft }
+  | { kind: 'not_found' }
+  | { kind: 'forbidden' }
+  /** ほかの人が編集している。何も書かず、いまの下書き（編集している人は editing）を返す */
+  | { kind: 'being_edited'; current: NoteDraft }
+  | { kind: 'conflict'; current: NoteDraft };
+
+const idsOf = (people: readonly { id: string }[]) => people.map(({ id }) => id);
+
+/** ロックした行から、読めるか・書けるかの判定に使う情報を取り出す */
+const lockedAccess = (current: NoteForUpdate) => ({
+  ownerId: current.ownerId,
+  visibility: current.visibility,
+  readerIds: idsOf(current.readers),
+  coEditorIds: idsOf(current.coEditors),
+  deletedAt: current.deletedAt,
+  published: current.publishedRevision !== null,
+});
+
+type Denied = { kind: 'not_found' } | { kind: 'forbidden' };
+
+/** できない人への答え。ノートか下書きを読める人には forbidden、どちらも読めない人には見つからないときと同じ not_found */
+const denied = (access: ReturnType<typeof lockedAccess>, viewer: Viewer): Denied => ({
+  kind: canWrite(access, viewer) || isListedFor(access, viewer.userId) ? 'forbidden' : 'not_found',
+});
+
+/**
+ * ロックした行の内容を viewer が書き換えてよいかの判定。よければ null。書けない人には denied の答えを返す。
+ * 書ける人でも、ほかの人の編集セッションが開いている間は being_edited。同時に書かせないのは、自動保存どうしがほとんど食い違い、
+ * 自動で混ぜても、日本語の変換中に本文が動くと入力がおかしくなるため。
+ * トークンの書き込みは、そのトークンの持ち主が書くものとして同じに扱う。
+ * ゴミ箱のノートは本人にも読めないので not_found（戻すまで書き換えられない）
+ */
+function denyWrite(
+  current: NoteForUpdate | null,
+  viewer: Viewer,
+): Denied | { kind: 'being_edited' } | null {
+  if (current === null) return { kind: 'not_found' };
+  const access = lockedAccess(current);
+  if (!canWrite(access, viewer)) return denied(access, viewer);
+  return current.session !== null && current.session.editorId !== viewer.userId
+    ? { kind: 'being_edited' }
+    : null;
+}
+
+/** ロックした行の、公開範囲・共同編集者・ゴミ箱を viewer が変えてよいかの判定。よければ null。だれが編集していても変えられる */
+function denyManage(current: NoteForUpdate | null, viewer: Viewer): Denied | null {
+  if (current === null) return { kind: 'not_found' };
+  const access = lockedAccess(current);
+  return canManage(access, viewer) ? null : denied(access, viewer);
+}
+
+/**
+ * リポジトリが決定と同じトランザクションで読んだ下書き。トランザクションを終えてから読み直すと、ほかの画面の書き込みが
+ * 挟まって、決めたときと違う下書きを返してしまう。ノートを渡されて決めたなら、ノートはある
+ */
+function decidedDraft(id: string, draft: NoteDraft | null): NoteDraft {
+  if (draft === null) throw new Error(`更新したノート ${id} の下書きがありません`);
+  return draft;
+}
+
+/**
+ * ノートの下書きを更新する（PATCH /notes/{id}。自動保存もこれ）。公開中の版は変えない。画面のログインからなら人の自動保存、
+ * トークン経由なら AI の書き込みとし、版とセッションの扱いは NoteUpdateHistory のとおり。
+ * 読めるか、書けるか、バージョン番号が合うかは、リポジトリがロックした行で確かめる。
+ * 読めなければ見つからないときと同じく not_found、読めても持ち主でなければ forbidden、
+ * バージョン番号が食い違えば最新のノートを添えて conflict を返し、どれも何も書かない。
+ */
+export async function updateNote(
+  deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
+  viewer: Viewer,
+  id: string,
+  expectedVersion: number,
+  changes: NoteChanges,
+): Promise<UpdateNoteResult> {
+  const at = deps.clock.now();
+
+  const decided = await deps.notes.update(id, (current): NoteUpdateDecision => {
+    const refusal = denyWrite(current, viewer);
+    if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
+    if (current.version !== expectedVersion) return { kind: 'conflict' };
+
+    const body = changes.body ?? current.body;
+    const written = {
+      version: current.version + 1,
+      title: changes.title ?? current.title,
+      tags: changes.tags === undefined ? current.tags : uniqueTagNames(changes.tags),
+      emoji: changes.emoji === undefined ? current.emoji : changes.emoji,
+      aiGenerated: changes.aiGenerated ?? current.aiGenerated,
+      body,
+      filesWrittenBy: viewer.userId,
+      at,
+    };
+    if (viewer.kind === 'session') {
+      return {
+        kind: 'write',
+        update: {
+          ...written,
+          history: {
+            kind: 'autosave',
+            session: current.session ?? { editorId: viewer.userId, startedAt: at },
+          },
+          events: [],
+        },
+      };
+    }
+    return {
+      kind: 'write',
+      update: {
+        ...written,
+        ...standaloneRevisions(deps.ids, current, {
+          noteId: id,
+          viewer,
+          trigger: 'agent',
+          body,
+          at,
+        }),
+      },
+    };
+  });
+
+  const { decision } = decided;
+  if (decision.kind === 'not_found' || decision.kind === 'forbidden') return decision;
+  const draft = decidedDraft(id, decided.draft);
+  // decide は unchanged を返さない
+  return decision.kind === 'conflict' || decision.kind === 'being_edited'
+    ? { kind: decision.kind, current: draft }
+    : { kind: 'updated', draft };
+}
+
+/**
+ * viewer に見せる版の範囲と、公開中の版の番号。published は、指定された人に見せる公開中の版だけ。前の版は、いまは指定していない人や
+ * 書いた本人だけに向けたものかもしれないので見せない
+ */
+type RevisionAccess =
+  | { scope: RevisionScope; publishedRevision: number | null }
+  | { scope: 'published'; publishedRevision: number };
+
+/**
+ * viewer がノートの版をどこまで読めるか。下書きを読める本人（getDraft）は、作業途中の版も含めてすべて読める。
+ * ほかの人は、ノートを読めるとき（getNote）だけ、公開ノートならほかの人に見せた版を、指定した人だけのノートなら公開中の版だけを読める。
+ * 管理者も同じで、他人の非公開ノートはここでは読めない。
+ * どちらでもなければ（ないノート、ゴミ箱のノート、まだ公開していない他人のノート、他人の非公開ノート）null
+ */
+async function revisionAccess(
+  deps: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  id: string,
+): Promise<RevisionAccess | null> {
+  const draft = await getDraft(deps, viewer, id);
+  if (draft !== null) return { publishedRevision: draft.publishedRevision, scope: 'all' };
+  const note = await getNote(deps, viewer, id);
+  if (note === null) return null;
+  const scope = note.visibility === 'public' ? 'shared' : 'published';
+  return { publishedRevision: note.revision, scope };
+}
+
+/** access の範囲の、番号が number の版。範囲の外の版は、ないときと同じく null */
+async function revisionIn(
+  notes: NoteRepository,
+  id: string,
+  number: number,
+  access: RevisionAccess,
+): Promise<Revision | null> {
+  if (access.scope !== 'published') return notes.findRevision(id, number, access.scope);
+  if (number !== access.publishedRevision) return null;
+  const revision = await notes.findRevision(id, number, 'all');
+  if (revision === null) return null;
+  // 前の版があることも、その長さも明かさないよう、初めて見せる版と同じく空の本文と比べる
+  const { added, removed } = diffStats('', revision.body);
+  return { ...revision, charsAdded: added, charsRemoved: removed };
+}
+
+/** ノートの版の一覧と、公開中の版の番号（まだ公開していなければ null） */
+export interface RevisionHistory {
+  publishedRevision: number | null;
+  revisions: RevisionSummary[];
+}
+
+/**
+ * ノートの版の一覧（GET /notes/{id}/revisions）。番号の大きい順にすべて返し、ページ送りはしない。
+ * 本人にはすべての版を、ほかの人にはほかの人に見せた版だけを、1 つ前に見せた版と比べた文字数で返す。
+ * 指定した人だけのノートで指定された人には、公開中の版だけを返す（revisionAccess）。
+ * 読めなければ見つからないときと同じく null
+ */
+export async function listRevisions(
+  deps: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  id: string,
+): Promise<RevisionHistory | null> {
+  const access = await revisionAccess(deps, viewer, id);
+  if (access === null) return null;
+  const { publishedRevision, scope } = access;
+  if (scope !== 'published') {
+    return { publishedRevision, revisions: await deps.notes.listRevisions(id, scope) };
+  }
+  const published = await revisionIn(deps.notes, id, publishedRevision, access);
+  if (published === null) return { publishedRevision, revisions: [] };
+  const { tags: _tags, emoji: _emoji, aiGenerated: _ai, body: _body, ...summary } = published;
+  return { publishedRevision, revisions: [summary] };
+}
+
+/**
+ * 番号が number の版が、viewer が読める、公開したことのある版か（コメントが指す版を確かめるため）。
+ * 読める範囲は版の一覧と同じ（revisionAccess）。編集の区切りでできただけの版は、本人でも false
+ */
+export async function canCitePublishedRevision(
+  deps: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  id: string,
+  number: number,
+): Promise<boolean> {
+  const access = await revisionAccess(deps, viewer, id);
+  if (access === null) return false;
+  if (access.scope === 'published') return number === access.publishedRevision;
+  return deps.notes.isPublishedRevision(id, number, access.scope);
+}
+
+/** 比べる版（base）からその版への、行ごとの差分 */
+export interface RevisionDiff {
+  base: number;
+  /** 比べる版の題 */
+  title: string;
+  lines: DiffLine[];
+}
+
+/**
+ * 1 つの版の全文（GET /notes/{id}/revisions/{number}）。diffBase に版の番号を渡すと、その版からこの版への行ごとの差分を添える。
+ * 読める版の範囲と追加・削除文字数は listRevisions と同じで、範囲の外の版は、ないときと同じく null
+ * （ほかの人に、見せていない版の中身もあるかどうかも明かさない）。比べる版がないか範囲の外でも null。閲覧としては記録しない
+ */
+export async function getRevision(
+  deps: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  id: string,
+  number: number,
+  diffBase: number | null,
+): Promise<{ revision: Revision; diff: RevisionDiff | null } | null> {
+  const access = await revisionAccess(deps, viewer, id);
+  if (access === null) return null;
+  const revision = await revisionIn(deps.notes, id, number, access);
+  if (revision === null) return null;
+  if (diffBase === null) return { revision, diff: null };
+  const base = await revisionIn(deps.notes, id, diffBase, access);
+  if (base === null) return null;
+  return {
+    revision,
+    diff: { base: base.number, title: base.title, lines: lineDiff(base.body, revision.body) },
+  };
+}
+
+export type RestoreRevisionResult =
+  | { kind: 'restored'; draft: NoteDraft }
+  | { kind: 'unchanged'; draft: NoteDraft }
+  | { kind: 'not_found' }
+  | { kind: 'forbidden' }
+  /** ほかの人が編集している。何も書かず、いまの下書きを返す */
+  | { kind: 'being_edited'; current: NoteDraft };
+
+/**
+ * 過去の版に戻す（POST /notes/{id}/revisions/{number}/restore）。版の題・タグ・絵文字・AI 生成の印・本文を下書きに書き、戻した内容を新しい版にする。
+ * 人も AI も同じで、トークン経由なら戻した版は AI の版。公開中の版は変えないので、ほかの人に見せるには「公開する」を押す。
+ * 編集中の人のセッションがあれば、戻す前の下書きで割り込みの人の版を作って先に閉じるので、上書きする下書きも版に残る。
+ * そのためバージョン番号は照合しない。上げたバージョン番号で、ほかのタブや AI の次の書き込みは食い違いになる。
+ * 下書きの題・タグ・絵文字・AI 生成の印・本文が戻す版と同じなら、何も書かずに unchanged を返す（同じ内容の版を重ねず、草にも数えない）。
+ * 読めるか・書けるかの扱いは updateNote と同じで、ない版は not_found
+ */
+export async function restoreRevision(
+  deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
+  viewer: Viewer,
+  id: string,
+  number: number,
+): Promise<RestoreRevisionResult> {
+  // 版の題・タグ・本文は作ったあと書き換えないので、行をロックする前に読んでよい。戻せるのは持ち主だけなので、すべての版から探す
+  const target = await deps.notes.findRevision(id, number, 'all');
+  const result = await overwriteDraft(deps, viewer, id, target);
+  if (result.kind === 'conflict') throw new Error(`条件なしの復元が食い違いました（ノート ${id}）`);
+  return result;
+}
+
+/**
+ * 下書きを前の内容 target で書き換えて restore の版にする、restoreRevision の本体。target が null なら not_found。
+ * allowed を渡すと、ロックした行がそれを満たさなければ何も書かずに conflict を返す
+ */
+export async function overwriteDraft(
+  deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
+  viewer: Viewer,
+  id: string,
+  target: NoteContent | null,
+  allowed: (current: NoteForUpdate) => boolean = () => true,
+): Promise<RestoreRevisionResult | { kind: 'conflict' }> {
+  const at = deps.clock.now();
+  const decided = await deps.notes.update(id, (current): NoteUpdateDecision => {
+    const refusal = denyWrite(current, viewer);
+    if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
+    if (target === null) return { kind: 'not_found' };
+    if (!allowed(current)) return { kind: 'conflict' };
+    if (sameContent(current, target)) return { kind: 'unchanged' };
+    return {
+      kind: 'write',
+      update: {
+        version: current.version + 1,
+        title: target.title,
+        tags: target.tags,
+        emoji: target.emoji,
+        aiGenerated: target.aiGenerated,
+        body: target.body,
+        filesWrittenBy: null,
+        at,
+        ...standaloneRevisions(deps.ids, current, {
+          noteId: id,
+          viewer,
+          trigger: 'restore',
+          body: target.body,
+          at,
+        }),
+      },
+    };
+  });
+
+  const { decision } = decided;
+  switch (decision.kind) {
+    case 'being_edited':
+      return { kind: 'being_edited', current: decidedDraft(id, decided.draft) };
+    case 'unchanged':
+      return { kind: 'unchanged', draft: decidedDraft(id, decided.draft) };
+    case 'write':
+      return { kind: 'restored', draft: decidedDraft(id, decided.draft) };
+    default:
+      return decision;
+  }
+}
+
+export type PreviewMarkdownResult =
+  | { kind: 'rendered'; html: string }
+  /** 本文の変換が時間の上限までに終わらなかった */
+  | { kind: 'too_complex' };
+
+/**
+ * 書いている本文を、公開するときと同じ変換で HTML にする（POST /preview、書く画面の「プレビュー」）。
+ * 公開したときの見た目を、公開する前に確かめるためのもの。結果はどこにも保存しない。
+ * 内部リンクは、見る人に読める公開したノートに解決する。見る人だけが書いたノートなら、その人が公開したときと同じリンクになる。
+ * ほかにも書いた人がいれば、公開するとその全員にも読めるノートだけに解決する（publishNote）ので、未作成のリンクか、同じ題のほかのノートへのリンクに変わることがある
+ */
+export async function previewMarkdown(
+  deps: Pick<NoteDeps, 'notes' | 'markdown' | 'users' | 'attachments'>,
+  viewer: Viewer,
+  markdown: string,
+  options: RenderOptions = {},
+): Promise<PreviewMarkdownResult> {
+  const rendered = await deps.markdown.render(markdown, resolversFor(deps, viewer.userId), options);
+  return rendered === null ? { kind: 'too_complex' } : { kind: 'rendered', html: rendered.html };
+}
+
+/**
+ * 「公開する」を押した人が確かめた公開先。公開範囲と、比べた公開中の版の番号（まだ公開していなければ null）と、
+ * 読める人として指定していた人のユーザー名（順番は問わない。公開範囲が restricted でなければ空）。
+ * どれも省けない（省けば照合しない公開の道が残る）
+ */
+export interface PublishTarget {
+  visibility: Visibility;
+  publishedRevision: number | null;
+  readers: string[];
+}
+
+/**
+ * 押した人が確かめた公開先が、ロックして読み直したノートと食い違うか。公開範囲・比べた公開中の版・指定した人のどれかが違えば食い違い。
+ * まだ公開していなくても公開したあとでも同じに照合する。「公開する」は公開範囲を変えない（変えるのは PUT /notes/{id}/visibility だけ）
+ */
+function targetChanged(current: NoteForUpdate, confirmed: PublishTarget): boolean {
+  return (
+    publishedRevisionChanged(current, confirmed) ||
+    confirmed.visibility !== current.visibility ||
+    readersChanged(current, confirmed.readers)
+  );
+}
+
+/** 指定していた人のユーザー名 confirmed が、いま指定している人と違うか */
+function readersChanged(current: NoteForUpdate, confirmed: readonly string[]): boolean {
+  const seen = new Set(confirmed);
+  return seen.size !== current.readers.length || current.readers.some((r) => !seen.has(r.handle));
+}
+
+/** 比べた公開中の版（まだ公開していないと見ていたなら null）が、ロックして読み直したノートと違うか */
+function publishedRevisionChanged(
+  current: NoteForUpdate,
+  { publishedRevision }: Pick<PublishTarget, 'publishedRevision'>,
+): boolean {
+  return publishedRevision !== (current.publishedRevision?.number ?? null);
+}
+
+/** 内部リンクのリンク先のノート ID（重複なし）。同じノートを何度指しても、題と ID の両方で指しても 1 つ */
+function linkedNoteIds(links: NoteLink[]): string[] {
+  return [...new Set(links.flatMap((l) => (l.targetId === null ? [] : [l.targetId])))];
+}
+
+/** 「公開する」の結果。下書きを返すときの secrets は、返す下書きの本文を調べた結果 */
+export type PublishNoteResult =
+  | { kind: 'published'; draft: NoteDraft; secrets: SecretScan }
+  | { kind: 'unchanged'; draft: NoteDraft; secrets: SecretScan }
+  | { kind: 'not_found' }
+  | { kind: 'forbidden' }
+  | { kind: 'conflict'; current: NoteDraft; secrets: SecretScan }
+  /** ほかの人が編集している。何も書かず、いまの下書きを返す */
+  | { kind: 'being_edited'; current: NoteDraft; secrets: SecretScan }
+  /** 押した人が確かめた公開範囲か、比べた公開中の版か、指定した人が、いまのノートと違った。何も書かず、いまの下書きを返す */
+  | { kind: 'target_changed'; current: NoteDraft; secrets: SecretScan }
+  /** 人の公開で秘密情報が見つかった（または調べきれなかった）。本人が確かめて confirmSecrets を付ければ公開できる */
+  | { kind: 'secrets_found'; secrets: SecretScan }
+  /** AI の公開で秘密情報が見つかった（または調べきれなかった）。AI には公開させず、本人に任せる */
+  | { kind: 'secrets_refused'; secrets: SecretScan }
+  /** 本文の変換が時間の上限までに終わらず、HTML を作れなかった。人も AI も公開できない */
+  | { kind: 'too_complex' };
+
+/**
+ * ノートを公開する（POST /notes/{id}/publish、「公開する」）。人も AI も同じ。
+ * 編集中のセッションがあれば、いまの下書きで版を作って閉じ、その版を公開中の版にする。なければ最新の版を公開中の版にする。
+ * 下書きの題・タグ・絵文字・AI 生成の印・本文が公開中の版と同じ（まだ何も書いていないノートも含む）なら何も書かずに unchanged を返す。
+ * 打って消しただけのセッションや、中身の同じ版があっても、公開し直さない。
+ * 見ている下書きを公開するために、バージョン番号を照合する。読めるか・書けるか・バージョン番号の扱いは updateNote と同じ。
+ * 本文に秘密情報があるか、長すぎて調べきれなければ、人の公開は confirmSecrets を付けるまで止め、AI の公開は断る。
+ * 公開する本文はここで HTML に変換する（自動保存では変換しない）。下書きのタグ・絵文字・AI 生成の印も、公開した版のものとしてほかの人に見えるようになる。変換が時間の上限までに終わらなければ、人も AI も公開できない。
+ * 本文の内部リンクは、公開する人と、このノートを書いたことのある人の全員に読める公開したノートの ID に解決し、[[タイトル]] はその ID を HTML に書き込むので、リンク先を改題してもリンクは切れない
+ * （解決の決まりは NoteRepository.resolveLinks）。見つからなかったリンクは、このノートを公開し直すまで未作成のまま。
+ * 解決したリンク先は重複なく、本文で最初に出てくるリンクのまわり（節の見出しと一文）を添えて、バックリンクのために保存する。
+ * 本文で呼んだ人（@ユーザー名）も、呼んだ所の一文と一緒に、通知のために保存する。
+ * 本文の書き出し（抜粋）も、内部リンクの下見のために公開する版に保存する。
+ * フィードに流すかは前に公開した版と比べて決める。
+ * 書いた人がほかの人にノートを見せるのが初めてで、フィードにも流すなら、はじめての投稿としてイベントに載せる。
+ * 公開ノートなら、公開する版をほかの人に見せた版にする。非公開ノートと指定した人だけのノートで公開した版は、あとで公開ノートにしたときにまだ公開中なら見せる
+ * （changeVisibility）
+ * options の visibility・publishedRevision・readers は、押した人が確かめた公開先で、バージョン番号と同じく行をロックして照合する
+ * （targetChanged）。食い違えば何も書かずに target_changed を返す
+ */
+export async function publishNote(
+  deps: Pick<
+    NoteDeps,
+    'notes' | 'ids' | 'clock' | 'markdown' | 'secrets' | 'users' | 'attachments'
+  >,
+  viewer: Viewer,
+  id: string,
+  expectedVersion: number,
+  options: { confirmSecrets?: boolean } & PublishTarget,
+): Promise<PublishNoteResult> {
+  const at = deps.clock.now();
+  // HTML を作る変換と秘密情報の検知は、行をロックする前に済ませる。変換できなければ、秘密情報は調べない。ロックした行のバージョン番号が同じなら、本文も同じ
+  const seen = await deps.notes.findDraft(id);
+  const draft = seen?.version === expectedVersion ? seen : null;
+  // 内部リンクは、公開する人と、版を書いた人の全員に読めるノートから探す。公開する人だけで決めると、ほかの人が下書きに書いたリンクから、
+  // 公開する人の非公開ノートがあるかと ID が分かってしまう
+  const rendered =
+    draft === null
+      ? { html: '', links: [], headings: [], excerpt: '', linkContexts: new Map(), mentions: [] }
+      : await deps.markdown.render(draft.body, {
+          ...resolversFor(deps, viewer.userId),
+          links: async (refs) =>
+            deps.notes.resolveLinks(refs, viewer.userId, [
+              ...(await deps.notes.listWriters(id)),
+              // まだ版になっていない分を書いている人
+              ...(draft.editing === null ? [] : [draft.editing.editor.id]),
+            ]),
+          // ファイルの種類と縦横は、公開する人がアップロードしていなくても、ほかの人に見せるもの（hasWritten）なら答える
+          files: async (ids) => {
+            const { ownerId } = draft;
+            const writers = await deps.notes.listAttachmentWriters(id);
+            return deps.attachments.findUploaded(
+              ids.flatMap((fileId) => writersOf({ ownerId, writers }, fileId)),
+            );
+          },
+        });
+  const checkedBody = draft === null || rendered === null ? null : draft.body;
+  const secrets: SecretScan =
+    checkedBody === null ? { findings: [], complete: true } : await deps.secrets.scan(checkedBody);
+  const blockedBySecrets =
+    (secrets.findings.length > 0 || !secrets.complete) &&
+    (viewer.kind === 'token' || !options.confirmSecrets);
+  // はじめての投稿になりうるのは、まだ公開していないノートだけ。公開し直すときは調べない
+  const sharedBefore =
+    draft === null ||
+    draft.publishedRevision !== null ||
+    (await deps.notes.hasSharedNotes(draft.ownerId));
+
+  const decided = await deps.notes.publish(id, (current): NotePublishDecision => {
+    const refusal = denyWrite(current, viewer);
+    if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
+    if (current.version !== expectedVersion || seen?.version !== expectedVersion) {
+      return { kind: 'conflict' };
+    }
+    if (targetChanged(current, options)) return { kind: 'target_changed' };
+    const { session, latestRevision, publishedRevision } = current;
+    if (!hasUnpublishedChanges(current)) return { kind: 'unchanged' };
+    if (rendered === null) return { kind: 'too_complex' };
+    if (blockedBySecrets) return { kind: 'secrets' };
+
+    const revision =
+      session === null ? null : sessionRevision(deps.ids, current, session, 'publish');
+    // 公開する版。セッションを区切った版か、なければ最新の版
+    const target = revision ?? latestRevision;
+    if (target === null) return { kind: 'unchanged' };
+    const feed = feedKindOf({
+      previousBody: publishedRevision?.body ?? null,
+      body: current.body,
+      lastFeedAt: current.lastFeedAt,
+      now: at,
+    });
+    const share = current.visibility === 'public' ? shareOf(current, current.body) : null;
+    return {
+      kind: 'publish',
+      publication: {
+        revision,
+        renderedHtml: rendered.html,
+        excerpt: rendered.excerpt,
+        links: linkedNoteIds(rendered.links).map((targetId) => ({
+          targetId,
+          context: rendered.linkContexts.get(targetId) ?? null,
+        })),
+        mentions: rendered.mentions,
+        headings: rendered.headings,
+        feedWorthy: feed !== null,
+        share,
+        at,
+        lastFeedAt: feed === null ? current.lastFeedAt : at,
+        events: [
+          ...createdEvents(id, [revision]),
+          {
+            type: 'note.published',
+            noteId: id,
+            revisionId: target.id,
+            feed,
+            authorType: target.authorType,
+            firstPost: feed === 'new' && current.visibility === 'public' && !sharedBefore,
+            at: at.toISOString(),
+          },
+          ...firstShared(id, current, share),
+        ],
+      },
+    };
+  });
+
+  const { decision } = decided;
+  switch (decision.kind) {
+    case 'secrets':
+      return { kind: viewer.kind === 'session' ? 'secrets_found' : 'secrets_refused', secrets };
+    case 'not_found':
+    case 'forbidden':
+    case 'too_complex':
+      return decision;
+  }
+  const returned = decidedDraft(id, decided.draft);
+  // 競合では、判定で調べた本文と違うもの（ほかの画面が書いた下書き）を返すので、返す本文を調べ直す
+  const returnedSecrets =
+    returned.body === checkedBody ? secrets : await deps.secrets.scan(returned.body);
+  switch (decision.kind) {
+    case 'publish':
+      return { kind: 'published', draft: returned, secrets: returnedSecrets };
+    case 'unchanged':
+      return { kind: 'unchanged', draft: returned, secrets: returnedSecrets };
+    case 'conflict':
+    case 'being_edited':
+    case 'target_changed':
+      return { kind: decision.kind, current: returned, secrets: returnedSecrets };
+  }
+}
+
+export type ChangeVisibilityResult =
+  | { kind: 'updated'; draft: NoteDraft }
+  | { kind: 'not_found' }
+  | { kind: 'forbidden' }
+  /** 変える人が比べた公開中の版が、いまのノートと違った。何も書かず、いまの下書きを返す */
+  | { kind: 'target_changed'; current: NoteDraft };
+
+/**
+ * 公開範囲を変える（PUT /notes/{id}/visibility）。人も AI も同じ。本文を変えないので、バージョン番号は照合も上げもしない。
+ * 公開中の版はそのままで、誰に見せるかだけが変わる。いまと同じ公開範囲なら何も書かずにいまの下書きを返す。
+ * 公開ノートにするとき、公開中の版をまだほかの人に見せていなければ、見せた版にする。
+ * 非公開にしても、もう見せた版はそのまま。restricted にした直後はだれも指定していないので、addReader で足すまで本人だけが読める。
+ * restricted でなくすと、指定した人は残さない（あとで戻したときに、覚えのない人に見せないため）。
+ * 読めるか・書けるかの扱いは updateNote と同じ（ゴミ箱のノートは本人にも not_found）。
+ * expected の publishedRevision は、変える人が比べた公開中の版（省けない）。行をロックして照合し（targetChanged）、
+ * 食い違えば何も書かずに target_changed を返す。同じ公開範囲を送っても照合する
+ */
+export async function changeVisibility(
+  deps: Pick<NoteDeps, 'notes' | 'clock'>,
+  viewer: Viewer,
+  id: string,
+  visibility: Visibility,
+  expected: Pick<PublishTarget, 'publishedRevision'>,
+): Promise<ChangeVisibilityResult> {
+  const at = deps.clock.now();
+  const decided = await deps.notes.changeAccess(id, (current): NoteAccessDecision => {
+    const refusal = denyManage(current, viewer);
+    if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
+    if (publishedRevisionChanged(current, expected)) return { kind: 'target_changed' };
+    if (current.visibility === visibility) return { kind: 'unchanged' };
+    const { publishedRevision, sharedRevision } = current;
+    const share =
+      visibility === 'public' &&
+      publishedRevision !== null &&
+      sharedRevision?.number !== publishedRevision.number
+        ? shareOf(current, publishedRevision.body)
+        : null;
+    return {
+      kind: 'write',
+      change: {
+        visibility,
+        readerIds: [],
+        coEditorIds: visibility === 'private' ? [] : idsOf(current.coEditors),
+        at,
+        trash: null,
+        share,
+        events: [
+          { type: 'note.visibility_changed', noteId: id },
+          ...firstShared(id, current, share),
+        ],
+      },
+    };
+  });
+  return audienceResult(id, decided);
+}
+
+function audienceResult(
+  id: string,
+  { decision, draft }: Decided<NoteAccessDecision>,
+): ChangeVisibilityResult {
+  if (decision.kind === 'not_found' || decision.kind === 'forbidden') return decision;
+  if (decision.kind === 'target_changed') {
+    return { kind: 'target_changed', current: decidedDraft(id, draft) };
+  }
+  return { kind: 'updated', draft: decidedDraft(id, draft) };
+}
+
+/** 公開範囲と、読める人・共同編集者を、いまのまま書く値 */
+const keptAccess = (current: NoteForUpdate) => ({
+  visibility: current.visibility,
+  readerIds: idsOf(current.readers),
+  coEditorIds: idsOf(current.coEditors),
+});
+
+/** 公開範囲はそのままで、一覧 list の人を userIds に替える決定 */
+const replacePeople = (
+  id: string,
+  current: NoteForUpdate,
+  list: PeopleList,
+  userIds: string[],
+  at: Date,
+): NoteAccessDecision => ({
+  kind: 'write',
+  change: {
+    ...keptAccess(current),
+    [list === 'readers' ? 'readerIds' : 'coEditorIds']: userIds,
+    at,
+    trash: null,
+    share: null,
+    events: [{ type: 'note.visibility_changed', noteId: id }],
+  },
+});
+
+/** 持ち主が指定する人の一覧。読める人か共同編集者 */
+type PeopleList = 'readers' | 'coEditors';
+
+/**
+ * 一覧 list に、ユーザー名 handle の人を足す。changed は、足す前提（公開範囲や公開中の版）が変わっていて target_changed を返すかの判定。
+ * 足せるのは有効な人だけで、いない人・無効な人・承認待ちの人は user_not_found。もう足した人と持ち主なら何も書かない
+ */
+async function addPerson(
+  deps: Pick<NoteDeps, 'notes' | 'users' | 'clock'>,
+  viewer: Viewer,
+  id: string,
+  handle: string,
+  list: PeopleList,
+  changed: (current: NoteForUpdate) => boolean,
+): Promise<ChangeVisibilityResult | { kind: 'user_not_found' }> {
+  const at = deps.clock.now();
+  const [user] = await deps.users.findActiveByHandles([handle]);
+  const decided = await deps.notes.changeAccess(id, (current): NoteAccessDecision => {
+    const refusal = denyManage(current, viewer);
+    if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
+    if (changed(current)) return { kind: 'target_changed' };
+    if (user === undefined) return { kind: 'unchanged' };
+    const ids = idsOf(current[list]);
+    if (user.userId === current.ownerId || ids.includes(user.userId)) return { kind: 'unchanged' };
+    return replacePeople(id, current, list, [...ids, user.userId], at);
+  });
+  // 足す人がいなくて変えなかった。書けないことと前提の食い違いは、いない人を送っても先に知らせる
+  if (user === undefined && decided.decision.kind === 'unchanged')
+    return { kind: 'user_not_found' };
+  return audienceResult(id, decided);
+}
+
+/** 一覧 list から、ユーザー名 handle の人を外す。いない人なら何も書かない。足したあとに無効になった人も外せる */
+async function removePerson(
+  deps: Pick<NoteDeps, 'notes' | 'clock'>,
+  viewer: Viewer,
+  id: string,
+  handle: string,
+  list: PeopleList,
+): Promise<Exclude<ChangeVisibilityResult, { kind: 'target_changed' }>> {
+  const at = deps.clock.now();
+  const { decision, draft } = await deps.notes.changeAccess(id, (current): NoteAccessDecision => {
+    const refusal = denyManage(current, viewer);
+    if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
+    const rest = current[list].filter((person) => person.handle !== handle);
+    if (rest.length === current[list].length) return { kind: 'unchanged' };
+    return replacePeople(id, current, list, idsOf(rest), at);
+  });
+  if (decision.kind === 'not_found' || decision.kind === 'forbidden') return decision;
+  return { kind: 'updated', draft: decidedDraft(id, draft) };
+}
+
+/**
+ * 指定した人だけのノートに、読める人を足す（PUT /notes/{id}/readers/{handle}）。人も AI も同じ。公開中の版があれば、足した人はすぐに読める。
+ * 読める人が増えるので、changeVisibility と同じく比べた公開中の版を照合し、公開範囲が restricted でなくなっていたときも target_changed を返す。
+ * 足せるのは有効な人だけで、いない人・無効な人・承認待ちの人は user_not_found。もう足した人と持ち主なら何も書かない
+ */
+export function addReader(
+  deps: Pick<NoteDeps, 'notes' | 'users' | 'clock'>,
+  viewer: Viewer,
+  id: string,
+  handle: string,
+  expected: Pick<PublishTarget, 'publishedRevision'>,
+): Promise<ChangeVisibilityResult | { kind: 'user_not_found' }> {
+  return addPerson(
+    deps,
+    viewer,
+    id,
+    handle,
+    'readers',
+    (current) => publishedRevisionChanged(current, expected) || current.visibility !== 'restricted',
+  );
+}
+
+/**
+ * 指定した人だけのノートから、読める人を外す（DELETE /notes/{id}/readers/{handle}）。人も AI も同じ。外した人はすぐに読めなくなる。
+ * 見せる相手を減らすだけなので公開先は照合せず、指定していない人（公開範囲が restricted でないときを含む）なら何も書かない。
+ * 指定したあとに無効になった人も外せる
+ */
+export function removeReader(
+  deps: Pick<NoteDeps, 'notes' | 'clock'>,
+  viewer: Viewer,
+  id: string,
+  handle: string,
+): Promise<Exclude<ChangeVisibilityResult, { kind: 'target_changed' }>> {
+  return removePerson(deps, viewer, id, handle, 'readers');
+}
+
+/**
+ * 共同編集者を足す（PUT /notes/{id}/co-editors/{handle}）。足せるのは持ち主だけ。人も AI も同じ。
+ * 足した人は、下書きとすべての版を読め、内容を書き換えて公開できる。公開範囲・共同編集者・ゴミ箱は変えられない。
+ * 非公開ノートでは選べず（本人だけが読むノートのため）、target_changed でいまの下書きを返す。足した人に下書きを見せる明示の操作なので、
+ * 公開中の版は照合しない。足せるのは有効な人だけで、もう足した人と持ち主なら何も書かない
+ */
+export function addCoEditor(
+  deps: Pick<NoteDeps, 'notes' | 'users' | 'clock'>,
+  viewer: Viewer,
+  id: string,
+  handle: string,
+): Promise<ChangeVisibilityResult | { kind: 'user_not_found' }> {
+  return addPerson(
+    deps,
+    viewer,
+    id,
+    handle,
+    'coEditors',
+    (current) => current.visibility === 'private',
+  );
+}
+
+/**
+ * 共同編集者を外す（DELETE /notes/{id}/co-editors/{handle}）。外せるのは持ち主だけ。外した人は、すぐに下書きを読めず書けなくなる。
+ * 外した人が編集していたら、書いた分は下書きに残り、セッションはふだんどおり時間で区切るか、だれかが引き継ぐと閉じる。
+ * 共同編集者でない人なら何も書かない。無効になった人も外せる
+ */
+export function removeCoEditor(
+  deps: Pick<NoteDeps, 'notes' | 'clock'>,
+  viewer: Viewer,
+  id: string,
+  handle: string,
+): Promise<Exclude<ChangeVisibilityResult, { kind: 'target_changed' }>> {
+  return removePerson(deps, viewer, id, handle, 'coEditors');
+}
+
+export type TakeOverResult = { kind: 'taken_over'; draft: NoteDraft } | Denied;
+
+/**
+ * ほかの人が編集しているノートを引き継ぐ（POST /notes/{id}/takeover）。編集していた人のセッションを、いまの下書きでその人の割り込みの版に
+ * して閉じ、同じトランザクションで viewer のセッションを開く。書いた分は版に残り、編集していた人の次の保存は being_edited になる。
+ * 開いたセッションは、viewer が書かないまま止まれば、版を作らずに時間で閉じる。だれも編集していないか、viewer が編集していれば何も書かない。
+ * 編集していた人の承諾は求めない（席を外した人を待って、だれも書けなくなるため）。
+ * 書く画面を開いている人のための操作なので、トークンからは受け付けない（SessionViewer しか受け取らない）。受け付けると、AI が人の編集を続けて中断できる
+ */
+export async function takeOverEditing(
+  deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
+  viewer: SessionViewer,
+  id: string,
+): Promise<TakeOverResult> {
+  const at = deps.clock.now();
+  let refusal: Denied | null = null;
+  const { draft } = await deps.notes.closeSession(id, (current): SessionClosing | null => {
+    const answer = denyWrite(current, viewer);
+    if (answer?.kind !== 'being_edited') {
+      refusal = answer;
+      return null;
+    }
+    // ここに来るのはほかの人のセッションが開いているときだけで、型を絞るために確かめる
+    if (current === null || current.session === null) return null;
+    const revision = sessionRevision(deps.ids, current, current.session, 'interrupted');
+    return {
+      revision,
+      next: { editorId: viewer.userId, startedAt: at },
+      at,
+      events: createdEvents(id, [revision]),
+    };
+  });
+  return refusal ?? { kind: 'taken_over', draft: decidedDraft(id, draft) };
+}
+
+export type TrashNoteResult = { kind: 'trashed' } | { kind: 'not_found' } | { kind: 'forbidden' };
+
+/**
+ * ノートをゴミ箱に移す（DELETE /notes/{id}）。人も AI も同じ。完全に消す予定の日時は TRASH_RETENTION_DAYS 日後。
+ * 公開範囲・下書き・公開中の版はそのまま残し、戻せば元どおりに見える。ゴミ箱のノートは本人にも読めないので、
+ * 二度目は not_found。読めるか・書けるかの扱いは updateNote と同じ
+ */
+export async function trashNote(
+  deps: Pick<NoteDeps, 'notes' | 'clock'>,
+  viewer: Viewer,
+  id: string,
+): Promise<TrashNoteResult> {
+  const result = await moveToTrash(deps, viewer, id);
+  if (result.kind === 'conflict') throw new Error(`条件なしの移動が食い違いました（ノート ${id}）`);
+  return result;
+}
+
+/** trashNote の本体。allowed を渡すと、ロックした行がそれを満たさなければ何も書かずに conflict を返す */
+export async function moveToTrash(
+  deps: Pick<NoteDeps, 'notes' | 'clock'>,
+  viewer: Viewer,
+  id: string,
+  allowed: (current: NoteForUpdate) => boolean = () => true,
+): Promise<TrashNoteResult | { kind: 'conflict' }> {
+  const at = deps.clock.now();
+  const { decision } = await deps.notes.changeAccess(id, (current): NoteAccessDecision => {
+    const refusal = denyManage(current, viewer);
+    if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
+    if (!allowed(current)) return { kind: 'unchanged' };
+    return {
+      kind: 'write',
+      change: {
+        ...keptAccess(current),
+        at,
+        trash: {
+          deletedAt: at,
+          purgeAfter: new Date(at.getTime() + TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000),
+        },
+        share: null,
+        events: [{ type: 'note.trashed', noteId: id }],
+      },
+    };
+  });
+  if (decision.kind === 'write') return { kind: 'trashed' };
+  if (decision.kind === 'unchanged') return { kind: 'conflict' };
+  return decision.kind === 'forbidden' ? decision : { kind: 'not_found' };
+}
+
+export type RestoreNoteResult = { kind: 'restored'; draft: NoteDraft } | { kind: 'not_found' };
+
+/**
+ * ゴミ箱のノートを戻す（POST /notes/{id}/restore）。人も AI も同じ。公開範囲・下書き・公開中の版は移す前のまま。
+ * ゴミ箱になければ何も書かずにいまの下書きを返す。
+ * 戻せるのは持ち主だけ。ほかの人には、管理者でも、ゴミ箱にあるかどうかによらず not_found を返し、ゴミ箱にあることを明かさない
+ */
+export async function restoreNote(
+  deps: Pick<NoteDeps, 'notes' | 'clock'>,
+  viewer: Viewer,
+  id: string,
+): Promise<RestoreNoteResult> {
+  const at = deps.clock.now();
+  const decided = await deps.notes.changeAccess(id, (current): NoteAccessDecision => {
+    if (current === null || current.ownerId !== viewer.userId) return { kind: 'not_found' };
+    if (current.deletedAt === null) return { kind: 'unchanged' };
+    return {
+      kind: 'write',
+      change: {
+        ...keptAccess(current),
+        at,
+        trash: null,
+        share: null,
+        events: [{ type: 'note.restored', noteId: id }],
+      },
+    };
+  });
+  const { decision } = decided;
+  if (decision.kind === 'not_found' || decision.kind === 'forbidden') return { kind: 'not_found' };
+  return { kind: 'restored', draft: decidedDraft(id, decided.draft) };
+}
+
+/** 自分のゴミ箱の 1 件。provisionalTitle は listDrafts のものと同じ */
+export interface TrashListItem {
+  note: TrashedNote;
+  provisionalTitle: string | null;
+}
+
+/**
+ * 自分のゴミ箱（GET /trash）。管理者でも、ほかの人のゴミ箱は見せない。並びは移した日時の新しい順。
+ * 題のないノートには、どれを戻すか見分けられるよう、listDrafts と同じ決まりで仮見出しを付ける
+ */
+export async function listTrash(
+  deps: Pick<NoteDeps, 'notes' | 'secrets'>,
+  viewer: Viewer,
+): Promise<TrashListItem[]> {
+  const trashed = await deps.notes.listTrash(viewer.userId);
+  return Promise.all(
+    trashed.map(async (note) => {
+      const candidate = note.title.trim() === '' ? provisionalTitleOf(note.body) : null;
+      const shown = candidate !== null && (await showsBody(deps, note));
+      return { note, provisionalTitle: shown ? candidate : null };
+    }),
+  );
+}
+
+/** 自分の下書きの一覧の 1 件。provisionalTitle は題のない下書きの仮見出しで、題があるか出せなければ null */
+export interface DraftListItem {
+  draft: NoteDraft;
+  provisionalTitle: string | null;
+  /** 語で探したとき、下書きの本文の一致したところの抜粋（題だけの一致なら本文の書き出し）。探していないか出せなければ null */
+  excerpt: string | null;
+}
+
+/**
+ * 自分の下書きの一覧（GET /me/drafts）。まだ公開していないノートと、公開したあとに公開していない変更があるノートの下書きを、
+ * 下書きを更新した日時の新しい順に返す。管理者でも、ほかの人の下書きは返さない。ゴミ箱のノートは含めない。
+ * 題のない下書きには、本文から作った仮見出し（provisionalTitleOf）を付ける。本文に秘密情報のおそれがあるか調べきれなければ
+ * （下書きの secrets と同じ検査）、本文の断片を一覧に出さないよう付けない。
+ * terms があれば、どの語も下書きの題か本文に含むものだけを返し、抜粋を付ける（公開中の版を探す searchNotes とは別に、本人にだけ返す）。
+ * 書いてすぐ探せるよう、索引を作らずに下書きそのものを探す
+ */
+export async function listDrafts(
+  deps: Pick<NoteDeps, 'notes' | 'secrets'>,
+  viewer: Viewer,
+  page: {
+    terms?: readonly string[];
+    state?: 'drafts' | 'unpublished';
+    after?: NoteCursor;
+    limit: number;
+  },
+): Promise<{ items: DraftListItem[]; next: NoteCursor | null }> {
+  const { drafts, next } = await deps.notes.listDrafts({ userId: viewer.userId, ...page });
+  const items = await Promise.all(
+    drafts.map(async (draft) => {
+      const candidate = draft.title.trim() === '' ? provisionalTitleOf(draft.body) : null;
+      const excerpt = page.terms === undefined ? null : draftExcerpt(draft, page.terms);
+      if (candidate === null && excerpt === null) {
+        return { draft, provisionalTitle: null, excerpt: null };
+      }
+      const safe = await showsBody(deps, draft);
+      return {
+        draft,
+        provisionalTitle: safe ? candidate : null,
+        excerpt: safe ? excerpt : null,
+      };
+    }),
+  );
+  return { items, next };
+}
+
+/** 自分のノートの一覧の 1 件。opening は題の下に出す書き出し（openingOf）で、出せなければ null */
+export interface OwnNoteItem extends DraftListItem {
+  opening: string | null;
+  /** 共同編集のノートの持ち主。自分のノートなら null */
+  owner: NoteOwner | null;
+}
+
+/**
+ * 自分のノートの一覧（GET /me/notes）。公開したかによらず自分のノートの下書きを、留めたものを先に、下書きを更新した日時の新しい順に返す。
+ * state が co_editing なら、代わりに自分が共同編集者になっているほかの人のノートを、持ち主を添えて返す。留めるのは持ち主だけのものなので、
+ * 留めたかによらず並べ、留めたことも見せない。
+ * 管理者でも、共同編集者でなければほかの人のノートは返さない。ゴミ箱のノートは含めない。
+ * terms があれば、listDrafts と同じく下書きを探して抜粋を付ける。
+ * 仮見出しと書き出しと抜粋は本文の断片なので、listDrafts と同じく、秘密情報のおそれがあるか調べきれなければ付けない
+ */
+export async function listOwnNotes(
+  deps: Pick<NoteDeps, 'notes' | 'secrets'> & { users: Pick<UserRepository, 'findById'> },
+  viewer: Viewer,
+  page: {
+    state: Exclude<DraftState, 'drafts'>;
+    tag?: string;
+    title?: string;
+    terms?: readonly string[];
+    after?: DraftCursor;
+    limit: number;
+  },
+): Promise<{ items: OwnNoteItem[]; next: DraftCursor | null }> {
+  const coEditing = page.state === 'co_editing';
+  const { drafts: found, next } = await deps.notes.listDrafts({
+    userId: viewer.userId,
+    ...page,
+    pinnedFirst: !coEditing,
+    tag: page.tag === undefined ? undefined : tagKey(page.tag),
+  });
+  const drafts = coEditing ? found.map((draft) => ({ ...draft, pinned: false })) : found;
+  const owners = await findPeople(
+    deps.users,
+    coEditing ? drafts.map((draft) => draft.ownerId) : [],
+  );
+  const items = await Promise.all(
+    drafts.map(async (draft) => {
+      const provisionalTitle = draft.title.trim() === '' ? provisionalTitleOf(draft.body) : null;
+      const owner = owners.get(draft.ownerId) ?? null;
+      const opening = openingOf(draft);
+      const excerpt = page.terms === undefined ? null : draftExcerpt(draft, page.terms);
+      if (provisionalTitle === null && opening === null && excerpt === null) {
+        return { draft, owner, provisionalTitle, opening, excerpt };
+      }
+      return (await showsBody(deps, draft))
+        ? { draft, owner, provisionalTitle, opening, excerpt }
+        : { draft, owner, provisionalTitle: null, opening: null, excerpt: null };
+    }),
+  );
+  return { items, next };
+}
+
+/**
+ * 自分のノートを一覧（GET /me/notes）の先頭に留める（pinned が true）か外す（false）（PUT / DELETE /notes/{id}/pin）。何度送っても同じ結果になる。
+ * 内容を変えないので、更新した日時もバージョン番号も変えない。自分のノートでなければ（ない・ほかの人の・ゴミ箱）、管理者でも null
+ */
+export async function setPin(
+  deps: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  id: string,
+  pinned: boolean,
+): Promise<{ pinned: boolean } | null> {
+  return (await deps.notes.setPinned(id, viewer.userId, pinned)) ? { pinned } : null;
+}
+
+/**
+ * 自分のノートに「この情報は古い」の印を付ける（outdated）か外す（normal）（PUT /notes/{id}/status）。何度送っても同じ結果になる。
+ * 内容を変えないので、更新した日時もバージョン番号も変えない。自分のノートでなければ（ない・ほかの人の・ゴミ箱）、管理者でも null
+ */
+export async function setNoteStatus(
+  deps: Pick<NoteDeps, 'notes' | 'clock'>,
+  viewer: Viewer,
+  id: string,
+  status: NoteStatus,
+): Promise<{ status: NoteStatus } | null> {
+  const changed = await deps.notes.setStatus(id, viewer.userId, status, deps.clock.now());
+  return changed ? { status } : null;
+}
+
+/**
+ * 自分のノートがコメントを受け付けるかを変える（PUT /notes/{id}/accepts-comments）。何度送っても同じ結果になる。
+ * 内容を変えないので、更新した日時もバージョン番号も変えない。自分のノートでなければ（ない・ほかの人の・ゴミ箱）、管理者でも null
+ */
+export async function setAcceptsComments(
+  deps: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  id: string,
+  acceptsComments: boolean,
+): Promise<{ acceptsComments: boolean } | null> {
+  const changed = await deps.notes.setAcceptsComments(id, viewer.userId, acceptsComments);
+  return changed ? { acceptsComments } : null;
+}
+
+/** 済んでいないタスクのある自分のノート。tasks は文を本文の順に並べたもので、出せなければ null（あることだけを伝える） */
+export interface OpenTasksItem {
+  draft: NoteDraft;
+  provisionalTitle: string | null;
+  tasks: string[] | null;
+}
+
+/**
+ * 自分のノートの下書きの、済んでいないタスク（GET /me/tasks）。公開したかによらず、下書きを更新した日時の新しい順に、タスクのあるノートだけを返す。
+ * 管理者でも、ほかの人のノートは返さない。ゴミ箱のノートと、タグ exceptTag の付いたノート（ひな形）は含めない。書いてすぐ出るよう、表を作らずに下書きそのものを読む。
+ * [ ] をコードの中だけに書いたノートとひな形は読んだあとに除くので、続きがあっても limit 件より少なく（0 件のことも）返す。
+ * 本文に秘密情報のおそれがあるか調べきれなければ、listDrafts と同じく本文の断片を付けない
+ */
+export async function listOpenTasks(
+  deps: Pick<NoteDeps, 'notes' | 'secrets'>,
+  viewer: Viewer,
+  page: { exceptTag: string; after?: DraftCursor; limit: number },
+): Promise<{ items: OpenTasksItem[]; next: DraftCursor | null }> {
+  const { exceptTag, ...range } = page;
+  const except = tagKey(exceptTag);
+  const { drafts, next } = await deps.notes.listDrafts({
+    userId: viewer.userId,
+    state: 'all',
+    terms: ['[ ]'],
+    ...range,
+  });
+  const items = drafts.flatMap((draft) => {
+    // ひな形に書いたタスクは、入れた先のノートでやること
+    const tasks = draft.tags.some((name) => tagKey(name) === except) ? [] : openTasksOf(draft.body);
+    return tasks.length === 0 ? [] : [{ draft, tasks }];
+  });
+  return {
+    items: await Promise.all(
+      items.map(async ({ draft, tasks }) =>
+        (await showsBody(deps, draft))
+          ? {
+              draft,
+              tasks,
+              provisionalTitle: draft.title.trim() === '' ? provisionalTitleOf(draft.body) : null,
+            }
+          : { draft, tasks: null, provisionalTitle: null },
+      ),
+    ),
+    next,
+  };
+}
+
+/**
+ * 自分のノートと、共同編集のノートの数（GET /me/notes/counts）。タグの並びと表記は listTags と同じで、公開済みのノートにないタグは、自分の下書きでいちばん多い表記にする
+ */
+export async function countOwnNotes(
+  deps: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+): Promise<Omit<OwnNoteCounts, 'tags'> & { tags: TagCount[] }> {
+  const counts = await deps.notes.countOwn(viewer.userId);
+  const tags = await withSharedNames(deps, viewer, mergeTagNames(counts.tags));
+  return { ...counts, tags: sortTagCounts(tags) };
+}
+
+/** 本文の断片を一覧に出してよいか。秘密情報のおそれがあるか調べきれなければ出さない（下書きの secrets と同じ検査） */
+async function showsBody(
+  deps: Pick<NoteDeps, 'secrets'>,
+  draft: Pick<NoteDraft, 'body'>,
+): Promise<boolean> {
+  const secrets = await deps.secrets.scan(draft.body);
+  return secrets.complete && secrets.findings.length === 0;
+}
+
+/** 下書きの本文の一致したところの抜粋。下書きは見出しを持たないので、本文全体を 1 つの節として探す */
+function draftExcerpt(draft: NoteDraft, terms: readonly string[]): string | null {
+  const evidence = searchEvidence({ title: draft.title, body: draft.body, headings: [] }, terms);
+  return 'excerpt' in evidence ? evidence.excerpt : null;
+}
+
+/** 完全に消したノートごとに記録するイベント */
+const purgedEvents = (noteId: string): DomainEvent[] => [{ type: 'note.purged', noteId }];
+
+/**
+ * 完全削除のジョブ（毎時）。完全に消す予定の日時を過ぎたゴミ箱のノートを、版・タグ・リンクとともに消し、消した数を返す。
+ * ほかのノートに書き込んだそのノートへのリンクは残り、たどると 404 になる。
+ * ほかのモジュールの行（いいね）は、消したノートごとに記録する完全削除のイベントを受けて、そのモジュールが消す
+ */
+export function purgeTrash(deps: Pick<NoteDeps, 'notes' | 'clock'>): Promise<number> {
+  return deps.notes.purgeTrashed(deps.clock.now(), purgedEvents);
+}
+
+/**
+ * 自分のゴミ箱のノートを、予定の日時を待たずに 1 件だけ完全に消す（DELETE /trash/{id}）。消すものと残すものは purgeTrash と同じ。
+ * 元に戻せないので、AI やスクリプトのトークンからは受け付けない（SessionViewer しか受け取らない）。
+ * 自分のゴミ箱になければ（ほかの人のノートは管理者でも）何もせず false
+ */
+export function purgeNote(
+  deps: Pick<NoteDeps, 'notes'>,
+  viewer: SessionViewer,
+  id: string,
+): Promise<boolean> {
+  return deps.notes.purgeTrashedNote(id, viewer.userId, purgedEvents);
+}
+
+/**
+ * 版の区切りのジョブ（1 分ごと）。止まってから 10 分か、始まってから 60 分経った人の編集セッションを、
+ * その時点の本文で人の版にして閉じ、閉じた数を返す。候補はロックせずに選び、行をロックしてから判定し直す。
+ * 選んだあとに自動保存や AI の書き込みがあっても、ロックした行で判定するので、書き込みを版から落とさず、
+ * 同じセッションを二度区切らない
+ */
+export async function closeIdleSessions(
+  deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
+): Promise<number> {
+  const at = deps.clock.now();
+  const candidates = (await deps.notes.listOpenSessions()).filter(
+    ({ session }) => sessionCloseReason(session, at) !== null,
+  );
+  let closed = 0;
+  for (const { noteId } of candidates) {
+    const { decision: closing } = await deps.notes.closeSession(
+      noteId,
+      (current): SessionClosing | null => {
+        const session = current?.session ?? null;
+        if (current === null || session === null) return null;
+        const reason = sessionCloseReason(session, at);
+        if (reason === null) return null;
+        const revision = sessionRevision(deps.ids, current, session, reason);
+        return { revision, next: null, at, events: createdEvents(noteId, [revision]) };
+      },
+    );
+    if (closing !== null) closed++;
+  }
+  return closed;
+}
+
+/**
+ * 開いている人のセッションを、いまの本文で、編集していた人の版にする。
+ * 版の番号は最新の版から続け、追加・削除文字数は最新の版の本文と比べる。引き継いでからまだ書いていなければ、版にするものがないので null
+ */
+function sessionRevision(
+  ids: IdGenerator,
+  current: NoteForUpdate,
+  session: OpenSession,
+  trigger: RevisionTrigger,
+): NewRevision | null {
+  if (session.lastEditedAt === null) return null;
+  const latest = current.latestRevision;
+  return newRevision(
+    {
+      id: ids.newId(),
+      number: (latest?.number ?? 0) + 1,
+      authorId: session.editorId,
+      authorType: 'human',
+      tokenId: null,
+      startedAt: session.startedAt,
+      endedAt: session.lastEditedAt,
+      trigger,
+    },
+    { before: latest?.body ?? '', body: current.body },
+  );
+}
+
+/**
+ * 人の編集と混ぜず、書いた内容を独立した版にする書き込み（AI の書き込み）。開いている人のセッションがあれば、
+ * 書く前の内容で人の版にして先に閉じ、そのあと書いた内容で viewer の版を作る。どちらも下書きの版で、公開はしない
+ */
+function standaloneRevisions(
+  ids: IdGenerator,
+  current: NoteForUpdate,
+  write: { noteId: string; viewer: Viewer; trigger: RevisionTrigger; body: string; at: Date },
+): Pick<NoteUpdate, 'history' | 'events'> {
+  const { noteId, viewer, trigger, body, at } = write;
+  const { session } = current;
+  const interrupted =
+    session === null ? null : sessionRevision(ids, current, session, 'interrupted');
+  const latestNumber = interrupted?.number ?? current.latestRevision?.number ?? 0;
+  const revision = newRevision(
+    {
+      id: ids.newId(),
+      number: latestNumber + 1,
+      authorId: viewer.userId,
+      authorType: authorTypeOf(viewer),
+      tokenId: viewer.kind === 'token' ? viewer.tokenId : null,
+      startedAt: at,
+      endedAt: at,
+      trigger,
+    },
+    { before: current.body, body },
+  );
+
+  return {
+    history: { kind: 'standalone', interrupted, revision },
+    events: createdEvents(noteId, [interrupted, revision]),
+  };
+}
+
+/** 作った版ごとのイベント。null は作らなかった版 */
+const createdEvents = (noteId: string, revisions: (NewRevision | null)[]): DomainEvent[] =>
+  revisions.flatMap((r) => (r === null ? [] : [revisionCreated(noteId, r)]));

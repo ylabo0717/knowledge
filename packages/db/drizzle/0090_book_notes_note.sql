@@ -1,0 +1,1 @@
+CREATE INDEX "book_notes_note" ON "book_notes" USING btree ("note_id");

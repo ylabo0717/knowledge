@@ -1,0 +1,344 @@
+import type { NoteView, NoteViewRepository, ReadNote, ViewChannel } from '@knowledge/core';
+import { describe, expect, it } from 'vitest';
+
+/** 共通テストに渡すもの。create はテストごとに呼び、記録のない状態で返す */
+export interface NoteViewRepositoryFixture {
+  repository: NoteViewRepository;
+  /** 保存されている閲覧の記録をすべて読む。接続口に読む口はまだないので、実装ごとに中身を直接読む */
+  recorded(): Promise<NoteView[]>;
+}
+
+/** 記録の並びは決めないので、比べる前にそろえる */
+const sorted = (views: NoteView[]) =>
+  views.toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+
+/**
+ * 閲覧の記録と集計の保存の接続口に共通のテスト。
+ * どの実装も、このテストを通ること。
+ */
+export function describeNoteViewRepository(
+  name: string,
+  create: () => Promise<NoteViewRepositoryFixture>,
+) {
+  describe(`NoteViewRepository: ${name}`, () => {
+    const id = () => crypto.randomUUID();
+    const view = (channel: ViewChannel = { channel: 'web' }): NoteView => ({
+      noteId: id(),
+      ownerId: id(),
+      viewerId: id(),
+      day: '2026-11-28',
+      ...channel,
+    });
+
+    it('記録がなければ空', async () => {
+      const f = await create();
+      expect(await f.recorded()).toEqual([]);
+    });
+
+    it('画面の閲覧はトークンなしで、API と MCP の取得は使ったトークンとともに、渡したとおりに記録する', async () => {
+      const f = await create();
+      const web = view();
+      const api = view({ channel: 'api', tokenId: id() });
+      const mcp = view({ channel: 'mcp', tokenId: id() });
+      for (const v of [web, api, mcp]) await f.repository.record(v);
+
+      expect(sorted(await f.recorded())).toEqual(sorted([web, api, mcp]));
+    });
+
+    it('同じノート・閲覧者・日・経路は 1 件で、最初の記録のまま', async () => {
+      const f = await create();
+      const first = view({ channel: 'api', tokenId: id() });
+      await f.repository.record(first);
+      // 同じ人が同じ日に別のトークンで読んでも、経路が同じなら数え直さない
+      await f.repository.record({ ...first, channel: 'api', tokenId: id() });
+      await f.repository.record(first);
+
+      expect(await f.recorded()).toEqual([first]);
+    });
+
+    it('ノート・閲覧者・日・経路のどれかが違えば、別に記録する', async () => {
+      const f = await create();
+      const base = view();
+      const others: NoteView[] = [
+        { ...base, noteId: id() },
+        { ...base, viewerId: id() },
+        { ...base, day: '2026-11-29' },
+        { ...base, channel: 'mcp', tokenId: id() },
+      ];
+      for (const v of [base, ...others]) await f.repository.record(v);
+
+      expect(sorted(await f.recorded())).toEqual(sorted([base, ...others]));
+    });
+
+    it('ノートの記録をまとめて消すと、そのノートの記録と集計だけがなくなる。記録のないノートは何もしない', async () => {
+      const f = await create();
+      const purged = view();
+      const sameNote: NoteView = {
+        ...view({ channel: 'api', tokenId: id() }),
+        noteId: purged.noteId,
+        ownerId: purged.ownerId,
+      };
+      const other = view();
+      for (const v of [purged, sameNote, other]) await f.repository.record(v);
+      await f.repository.rollup([purged.day]);
+      await f.repository.removeAll(purged.noteId);
+      await f.repository.removeAll(purged.noteId);
+      await f.repository.removeAll(id());
+
+      expect(await f.recorded()).toEqual([other]);
+      expect(await f.repository.noteTotals([purged.noteId, other.noteId], other.day)).toEqual(
+        new Map([[other.noteId, { readers: 1, readersToday: 1, aiReferences: 0 }]]),
+      );
+      expect(await f.repository.ownerDailyTotals(purged.ownerId, '2026-01-01')).toEqual([]);
+    });
+
+    describe('既読（markRead・readNoteIds）', () => {
+      it('読んだノートの ID を、読んだ人ごとに返す。何度読んでも 1 つで、読んでいなければ空', async () => {
+        const f = await create();
+        const [alice, bob, n, m] = [id(), id(), id(), id()];
+        expect(await f.repository.readNoteIds(alice)).toEqual([]);
+        await f.repository.markRead(alice, n);
+        await f.repository.markRead(alice, n);
+        await f.repository.markRead(alice, m);
+        await f.repository.markRead(bob, n);
+
+        expect((await f.repository.readNoteIds(alice)).toSorted()).toEqual([n, m].toSorted());
+        expect(await f.repository.readNoteIds(bob)).toEqual([n]);
+      });
+
+      it('既読にしても閲覧の記録は増えず、閲覧を記録しても既読にならない', async () => {
+        const f = await create();
+        const read = view();
+        await f.repository.markRead(read.viewerId, id());
+        expect(await f.recorded()).toEqual([]);
+        const reader = id();
+        await f.repository.record({ ...read, viewerId: reader });
+        expect(await f.repository.readNoteIds(reader)).toEqual([]);
+      });
+
+      it('ノートの記録をまとめて消すと、そのノートの既読だけが、だれの分もなくなる', async () => {
+        const f = await create();
+        const [alice, bob, purged, other] = [id(), id(), id(), id()];
+        for (const userId of [alice, bob]) {
+          await f.repository.markRead(userId, purged);
+        }
+        await f.repository.markRead(alice, other);
+        await f.repository.removeAll(purged);
+
+        expect(await f.repository.readNoteIds(alice)).toEqual([other]);
+        expect(await f.repository.readNoteIds(bob)).toEqual([]);
+      });
+    });
+
+    describe('数（rollup・ownerDailyTotals・noteTotals・periodTotals）', () => {
+      const day = '2026-11-28';
+      const nextDay = '2026-11-29';
+      const byDay = (a: { day: string }, b: { day: string }) => (a.day < b.day ? -1 : 1);
+
+      /** owner のノート noteId を、viewer が day に channel で読んだ記録 */
+      const read = (
+        noteId: string,
+        ownerId: string,
+        viewerId: string,
+        channel: ViewChannel = { channel: 'web' },
+        on = day,
+      ): NoteView => ({ noteId, ownerId, viewerId, day: on, ...channel });
+
+      it('ノートと日ごとに、画面で読んだ人の数と、トークンでの取得の記録の数を数える', async () => {
+        const f = await create();
+        const [owner, other, alice, bob, carol] = [id(), id(), id(), id(), id()];
+        const [n, m, others] = [id(), id(), id()];
+        const views = [
+          // n: 画面で 2 人、トークンで 3 件（同じ人の REST と MCP は別に数える）
+          read(n, owner, alice),
+          read(n, owner, bob),
+          read(n, owner, alice, { channel: 'api', tokenId: id() }),
+          read(n, owner, alice, { channel: 'mcp', tokenId: id() }),
+          read(n, owner, carol, { channel: 'api', tokenId: id() }),
+          // m: 画面で 1 人。次の日にも 1 人
+          read(m, owner, carol),
+          read(m, owner, carol, { channel: 'web' }, nextDay),
+          // ほかの人のノート
+          read(others, other, alice),
+        ];
+        for (const v of views) await f.repository.record(v);
+        await f.repository.rollup([day, nextDay]);
+
+        expect(await f.repository.noteTotals([n, m, others, id()], nextDay)).toEqual(
+          new Map([
+            [n, { readers: 2, readersToday: 0, aiReferences: 3 }],
+            // ノートごとの読者は人の数なので、同じ人が別の日に読んでも 1 人
+            [m, { readers: 1, readersToday: 0, aiReferences: 0 }],
+            [others, { readers: 1, readersToday: 0, aiReferences: 0 }],
+          ]),
+        );
+        expect(await f.repository.noteTotals([], day)).toEqual(new Map());
+      });
+
+      it('ownerDailyTotals は、持ち主のノートを画面で読んだ人を、同じ日にいくつ読んでも 1 人と数え、トークンでの取得の記録の数を添える。集計を待たずに記録から数える', async () => {
+        const f = await create();
+        const [owner, other, alice, bob] = [id(), id(), id(), id()];
+        const [n, m, others] = [id(), id(), id()];
+        const web: ViewChannel = { channel: 'web' };
+        const views = [
+          // alice は同じ日に 2 つのノートを読み、次の日にも読む。bob は 1 つだけ
+          read(n, owner, alice),
+          read(m, owner, alice),
+          read(m, owner, alice, web, nextDay),
+          read(n, owner, bob),
+          // トークンでの取得は、ノートと経路ごとに数え、読んだ人には数えない
+          read(n, owner, alice, { channel: 'api', tokenId: id() }),
+          read(n, owner, alice, { channel: 'mcp', tokenId: id() }),
+          read(m, owner, bob, { channel: 'api', tokenId: id() }, '2026-11-30'),
+          // 数え始める日より前と、ほかの人のノート
+          read(n, owner, alice, web, '2026-11-27'),
+          read(others, other, bob),
+        ];
+        for (const v of views) await f.repository.record(v);
+
+        expect((await f.repository.ownerDailyTotals(owner, day)).toSorted(byDay)).toEqual([
+          { day, readers: 2, aiReferences: 2 },
+          { day: nextDay, readers: 1, aiReferences: 0 },
+          { day: '2026-11-30', readers: 0, aiReferences: 1 },
+        ]);
+        expect(await f.repository.ownerDailyTotals(id(), day)).toEqual([]);
+      });
+
+      it('同じ日を何度集計し直しても同じ。記録が増えてから集計し直すと、その日の数を置き換える', async () => {
+        const f = await create();
+        const [owner, alice, bob, n] = [id(), id(), id(), id()];
+        await f.repository.record(read(n, owner, alice));
+        await f.repository.rollup([day]);
+        await f.repository.rollup([day]);
+        expect(await f.repository.noteTotals([n], day)).toEqual(
+          new Map([[n, { readers: 1, readersToday: 1, aiReferences: 0 }]]),
+        );
+
+        await f.repository.record(read(n, owner, bob));
+        await f.repository.record(read(n, owner, bob, { channel: 'mcp', tokenId: id() }));
+        await f.repository.rollup([day]);
+        expect(await f.repository.noteTotals([n], day)).toEqual(
+          new Map([[n, { readers: 2, readersToday: 2, aiReferences: 1 }]]),
+        );
+      });
+
+      it('noteTotals の読者は、画面で初めて読んだ日にだけ数える。トークンでの取得や、ほかのノートを読んだことは「初めて」を変えない', async () => {
+        const f = await create();
+        const [owner, alice, bob, n, m] = [id(), id(), id(), id(), id()];
+        const lastDay = '2026-11-30';
+        const views = [
+          read(n, owner, alice),
+          read(n, owner, alice, { channel: 'web' }, nextDay),
+          read(n, owner, alice, { channel: 'web' }, lastDay),
+          read(n, owner, bob, { channel: 'api', tokenId: id() }),
+          read(m, owner, bob),
+          read(n, owner, bob, { channel: 'web' }, nextDay),
+        ];
+        for (const v of views) await f.repository.record(v);
+        await f.repository.rollup([day, nextDay, lastDay]);
+
+        const readersOn = async (today: string) =>
+          (await f.repository.noteTotals([n], today)).get(n);
+        expect(await readersOn(day)).toEqual({ readers: 2, readersToday: 1, aiReferences: 1 });
+        expect(await readersOn(nextDay)).toEqual({ readers: 2, readersToday: 1, aiReferences: 1 });
+        expect(await readersOn(lastDay)).toEqual({ readers: 2, readersToday: 0, aiReferences: 1 });
+      });
+
+      it('何年あけて読み直しても、同じ人は 1 人と数える', async () => {
+        const f = await create();
+        const [owner, alice, n] = [id(), id(), id()];
+        await f.repository.record(read(n, owner, alice, { channel: 'web' }, '2023-11-28'));
+        await f.repository.record(read(n, owner, alice));
+        await f.repository.rollup(['2023-11-28', day]);
+        expect(await f.repository.noteTotals([n], day)).toEqual(
+          new Map([[n, { readers: 1, readersToday: 0, aiReferences: 0 }]]),
+        );
+      });
+
+      it('periodTotals は、渡したノートを期間（両端の日を含む）に画面で読んだ人を、どのノートを何日読んでも 1 人と数え、ノートごとの人数と、トークンでの取得の記録の数を添える', async () => {
+        const f = await create();
+        const owner = id();
+        const [alice, bob, carol] = [id(), id(), id()];
+        const [n, m, byToken, notAsked] = [id(), id(), id(), id()];
+        const [first, last] = ['2026-01-01', '2026-12-31'];
+        const web: ViewChannel = { channel: 'web' };
+        const views = [
+          // alice は 2 つのノートを 3 日に分けて読む。bob は n だけ
+          read(n, owner, alice, web, first),
+          read(n, owner, alice, web, last),
+          read(m, owner, alice),
+          read(n, owner, bob),
+          // 同じ人の API と MCP は別に数える。トークンでの取得は読んだ人に数えない
+          read(n, owner, carol, { channel: 'api', tokenId: id() }, first),
+          read(n, owner, carol, { channel: 'mcp', tokenId: id() }, first),
+          read(byToken, owner, carol, { channel: 'mcp', tokenId: id() }, last),
+          // 期間の前の日と次の日、渡さないノート
+          read(n, owner, carol, web, '2025-12-31'),
+          read(n, owner, carol, web, '2027-01-01'),
+          read(n, owner, carol, { channel: 'api', tokenId: id() }, '2027-01-01'),
+          read(notAsked, owner, carol),
+        ];
+        for (const v of views) await f.repository.record(v);
+
+        const year = { from: first, to: last };
+        expect(await f.repository.periodTotals([n, m, byToken, id()], year)).toEqual({
+          readers: 2,
+          aiReferences: 3,
+          readersByNote: new Map([
+            [n, 2],
+            [m, 1],
+          ]),
+        });
+        const none = { readers: 0, aiReferences: 0, readersByNote: new Map() };
+        expect(await f.repository.periodTotals([m], { from: first, to: first })).toEqual(none);
+        expect(await f.repository.periodTotals([], year)).toEqual(none);
+      });
+
+      it('listReadNotes は、両端を含む期間に画面で読んだ人を、ノートごとに、何日読んでも 1 人と数える。トークンでの取得と期間の外の閲覧は数えない', async () => {
+        const f = await create();
+        const [alice, bob] = [id(), id()];
+        const [v1, v2, v3] = [id(), id(), id()];
+        const [a1, a2, b1, byToken, outside] = [id(), id(), id(), id(), id()];
+        const web = { channel: 'web' } as const;
+        const views = [
+          read(a1, alice, v1, web, '2026-12-14'),
+          read(a1, alice, v1, web, '2026-12-20'),
+          read(a1, alice, v2, web, '2026-12-20'),
+          read(a2, alice, v1, web, '2026-12-16'),
+          read(b1, bob, v3, web, '2026-12-17'),
+          read(byToken, alice, v3, { channel: 'mcp', tokenId: id() }, '2026-12-17'),
+          read(outside, alice, v3, web, '2026-12-13'),
+          read(outside, alice, v3, web, '2026-12-21'),
+        ];
+        for (const v of views) await f.repository.record(v);
+
+        const week = { from: '2026-12-14', to: '2026-12-20' };
+        const byNote = (notes: ReadNote[]) =>
+          notes.toSorted((a, b) => (a.noteId < b.noteId ? -1 : 1));
+        expect(byNote(await f.repository.listReadNotes(week))).toEqual(
+          byNote([
+            { noteId: a1, ownerId: alice, readers: 2 },
+            { noteId: a2, ownerId: alice, readers: 1 },
+            { noteId: b1, ownerId: bob, readers: 1 },
+          ]),
+        );
+      });
+
+      it('渡さなかった日は集計しない。集計し直さなければ、あとから増えた記録は数に入らない', async () => {
+        const f = await create();
+        const [owner, alice, bob, n] = [id(), id(), id(), id()];
+        const token = (on: string) => read(n, owner, alice, { channel: 'api', tokenId: id() }, on);
+        const totals = async () => (await f.repository.noteTotals([n], day)).get(n);
+        await f.repository.record(token(day));
+        await f.repository.record(token(nextDay));
+        await f.repository.rollup([nextDay]);
+        expect(await totals()).toEqual({ readers: 0, readersToday: 0, aiReferences: 1 });
+
+        await f.repository.rollup([day]);
+        await f.repository.record(read(n, owner, bob));
+        await f.repository.rollup([nextDay]);
+        expect(await totals()).toEqual({ readers: 0, readersToday: 0, aiReferences: 2 });
+      });
+    });
+  });
+}

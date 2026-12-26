@@ -1,0 +1,313 @@
+// @vitest-environment jsdom
+
+import { EditorView } from '@codemirror/view';
+import { Activity, act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { WithMessages } from '../../../i18n/testing';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
+const api = vi.hoisted(() => ({ create: vi.fn(), list: vi.fn(), revisions: vi.fn() }));
+vi.mock('../../../lib/api', () => ({
+  browserApi: {
+    comments: { create: api.create, list: api.list },
+    revisions: { list: api.revisions },
+  },
+}));
+
+import type { CommentThread } from '../../../lib/api';
+import { COMMENTS_ID } from '../../../lib/note-sections';
+import { Comments } from './comments';
+import { QuoteButton, QuoteScope } from './quote-comment';
+
+const BODY = '<p>版 1 は<b>金曜</b>に出す。</p>\n<p>版 2 は木曜に出す。</p>';
+const thread = (over: Partial<Extract<CommentThread, { deleted: false }>> = {}): CommentThread => ({
+  id: 'c-1',
+  deleted: false,
+  parentId: null,
+  author: { id: 'u-1', handle: 'sato', displayName: '佐藤', disabled: false },
+  authorType: 'human',
+  body: '木曜では？',
+  html: '<p>木曜では？</p>',
+  quote: null,
+  createdAt: '2026-12-23T10:00:00+09:00',
+  editedAt: null,
+  likes: { count: 0, liked: false },
+  permissions: { edit: false },
+  replies: [],
+  ...over,
+});
+const quote = { exact: '木曜に出す', prefix: '版 2 は', suffix: '。', revision: 3 };
+
+let root: Root;
+const text = () => document.body.textContent ?? '';
+const button = (name: string) =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === name);
+const press = (name: string) => act(async () => button(name)?.click());
+/** コメントを書く欄に出している引用 */
+const quoted = () => document.querySelector('.comment-form blockquote')?.textContent;
+const editor = () => {
+  const element = document.querySelector<HTMLElement>('.comment-form .cm-editor');
+  const view = element && EditorView.findFromDOM(element);
+  if (!view) throw new Error('書く欄がない');
+  return view;
+};
+
+const show = (
+  threads: CommentThread[] = [],
+  acceptsComments = true,
+  body = BODY,
+  mode: 'visible' | 'hidden' = 'visible',
+) =>
+  act(async () =>
+    root.render(
+      <WithMessages>
+        <Activity mode={mode}>
+          <main>
+            <QuoteScope>
+              <h1>本文の外</h1>
+              <div
+                className="note-body"
+                data-heading-links
+                // biome-ignore lint/security/noDangerouslySetInnerHtml: テストの本文
+                dangerouslySetInnerHTML={{ __html: body }}
+              />
+              {acceptsComments && <QuoteButton revision={3} />}
+              <h2 id={COMMENTS_ID}>コメント</h2>
+              <Comments
+                noteId="n-1"
+                initial={threads}
+                acceptsComments={acceptsComments}
+                writer={{ userId: 'u-1', editorMode: 'source', fileMaxMib: 100 }}
+              />
+            </QuoteScope>
+          </main>
+        </Activity>
+      </WithMessages>,
+    ),
+  );
+
+/** node の中を選び、ブラウザーが知らせるのと同じく selectionchange を送る。null なら選択を解く */
+const select = (node: Node | null) =>
+  act(async () => {
+    const selection = document.getSelection();
+    selection?.removeAllRanges();
+    if (node) selection?.selectAllChildren(node);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+const pointer = (type: string, target: Element = document.body) =>
+  act(async () => {
+    const event = new MouseEvent(type, { bubbles: true, button: 0 });
+    Object.assign(event, { pointerType: 'mouse' });
+    target.dispatchEvent(event);
+  });
+const key = (init: KeyboardEventInit) =>
+  act(async () => document.dispatchEvent(new KeyboardEvent('keydown', init)));
+const paragraph = (index: number) => {
+  const found = document.querySelectorAll('.note-body[data-heading-links] p')[index];
+  if (!found) throw new Error('段落がない');
+  return found;
+};
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  vi.stubGlobal('visualViewport', null);
+  vi.stubGlobal('scrollBy', () => {});
+  for (const mock of [api.create, api.list, api.revisions]) mock.mockReset();
+  // jsdom は文字の位置を測れず、送れない
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  Element.prototype.scrollIntoView = () => {};
+  const container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+it('本文の文を選んで「コメント」を押すと、書く欄に移って引用を示し、投稿に付ける。投稿したら引用は消える', async () => {
+  await show();
+  expect(button('コメント')).toBeUndefined();
+  await select(paragraph(0));
+  await press('コメント');
+  expect(quoted()).toBe('版 1 は金曜に出す。');
+  expect(editor().hasFocus).toBe(true);
+  expect(document.getSelection()?.isCollapsed).toBe(true);
+  expect(button('コメント')).toBeUndefined();
+
+  const sent = {
+    exact: '版 1 は金曜に出す。',
+    prefix: '',
+    suffix: '\n版 2 は木曜に出す。',
+    revision: 3,
+  };
+  api.create.mockImplementation(async ({ body }) => thread({ body: body.body, quote: body.quote }));
+  api.list.mockResolvedValue({ comments: [] });
+  await act(async () => editor().dispatch({ changes: { from: 0, insert: '早めたい' } }));
+  await press('コメントする');
+  expect(api.create.mock.calls[0]?.[0].body).toEqual({
+    body: '早めたい',
+    parentId: null,
+    quote: sent,
+  });
+  expect(quoted()).toBeUndefined();
+});
+
+it('送っている間に選び直した文は、送り終えても次のコメントの引用に残る', async () => {
+  await show();
+  await select(paragraph(0));
+  await press('コメント');
+  await act(async () => editor().dispatch({ changes: { from: 0, insert: '早めたい' } }));
+  let answer = () => {};
+  api.create.mockImplementation(
+    ({ body }) =>
+      new Promise((resolve) => {
+        answer = () => resolve(thread({ body: body.body, quote: body.quote }));
+      }),
+  );
+  api.list.mockResolvedValue({ comments: [] });
+  await press('コメントする');
+  await select(paragraph(1));
+  await press('コメント');
+  await act(async () => answer());
+  expect(quoted()).toBe('版 2 は木曜に出す。');
+});
+
+it('引用を付けたままほかのページへ移って戻っても、書く欄へ飛ばさない', async () => {
+  await show();
+  await select(paragraph(0));
+  await press('コメント');
+  await show([], true, BODY, 'hidden');
+  await show();
+  expect(quoted()).toBe('版 1 は金曜に出す。');
+  expect(editor().hasFocus).toBe(false);
+});
+
+it('引用は、書いている本文を残したまま、選び直せて、外せる。外すと書く欄に戻る', async () => {
+  await show();
+  await select(paragraph(0));
+  await press('コメント');
+  await act(async () => editor().dispatch({ changes: { from: 0, insert: '書きかけ' } }));
+  await select(paragraph(1));
+  await press('コメント');
+  expect(quoted()).toBe('版 2 は木曜に出す。');
+  await press('引用を外す');
+  expect(quoted()).toBeUndefined();
+  expect(editor().hasFocus).toBe(true);
+  expect(editor().state.doc.toString()).toBe('書きかけ');
+});
+
+it('題・コメント・本文の外の選択と、受け付けないノートでは出さない', async () => {
+  await show([thread()]);
+  for (const outside of ['h1', 'article .note-body']) {
+    await select(document.querySelector(outside));
+    expect(button('コメント')).toBeUndefined();
+  }
+  await show([thread()], false);
+  await select(paragraph(0));
+  expect(button('コメント')).toBeUndefined();
+});
+
+it('マウスで選んでいる間は出さず、離したら出す。選択を解くと消える', async () => {
+  await show();
+  await pointer('pointerdown', paragraph(0));
+  await select(paragraph(0));
+  expect(button('コメント')).toBeUndefined();
+  await pointer('pointerup', paragraph(0));
+  expect(button('コメント')).toBeDefined();
+  await select(null);
+  expect(button('コメント')).toBeUndefined();
+});
+
+it('ボタンを押した瞬間に選択が解けても（iPhone の Safari）、押した文にコメントできる', async () => {
+  await show();
+  await select(paragraph(1));
+  const target = button('コメント');
+  await pointer('pointerdown', target);
+  await select(null);
+  await pointer('pointerup', target);
+  await press('コメント');
+  expect(quoted()).toBe('版 2 は木曜に出す。');
+});
+
+it('Alt+F10 でボタンに移り、Esc で消える', async () => {
+  await show();
+  await key({ key: 'F10', altKey: true });
+  expect(document.activeElement).toBe(document.body);
+  await select(paragraph(0));
+  await key({ key: 'F10', altKey: true });
+  expect(document.activeElement).toBe(button('コメント'));
+  await key({ key: 'Escape' });
+  expect(button('コメント')).toBeUndefined();
+});
+
+it('1,000 文字を超える文では、ボタンの代わりに長さの上限を知らせる', async () => {
+  await show([], true, `<p>${'字'.repeat(1000)}</p>\n<p>${'字'.repeat(1001)}</p>`);
+  await select(paragraph(0));
+  expect(button('コメント')).toBeDefined();
+  await select(paragraph(1));
+  expect(button('コメント')).toBeUndefined();
+  expect(text()).toContain('コメントできるのは 1,000 文字までの文です');
+});
+
+it('一覧の引用は、HTML にせず文字のまま出す', async () => {
+  await show([thread({ quote: { ...quote, exact: '<b>木曜</b>' } })]);
+  expect(document.querySelector('article blockquote')?.textContent).toContain('<b>木曜</b>');
+  expect(document.querySelector('article blockquote b')).toBeNull();
+});
+
+it('一覧の引用を押すと、本文の文へ移る', async () => {
+  await show([thread({ quote })]);
+  const link = document.querySelector<HTMLElement>('article blockquote button');
+  expect(link?.textContent).toBe('本文のこの文へ移動: 木曜に出す');
+  await act(async () => link?.click());
+  expect(document.activeElement).toBe(paragraph(1));
+  expect(text()).not.toContain('いまの本文にはない文です');
+  expect(api.revisions).not.toHaveBeenCalled();
+});
+
+it.each([
+  [
+    '読める版なら、選んだときの版の全文へのリンクも出す',
+    async () => ({ revisions: [{ number: 3 }] }),
+    1,
+  ],
+  ['読めない版なら、リンクは出さない', async () => ({ revisions: [{ number: 4 }] }), 0],
+  [
+    '版を確かめられなければ、リンクは出さない',
+    async () => {
+      throw new TypeError('Failed to fetch');
+    },
+    0,
+  ],
+])('いまの本文にない引用を押すと、そのことを出す。%s', async (_, revisions, links) => {
+  api.revisions.mockImplementation(revisions);
+  await show([thread({ quote: { ...quote, exact: '水曜に出す' } })]);
+  await act(async () => document.querySelector<HTMLElement>('article blockquote button')?.click());
+  expect(document.querySelector('article [role=status]')?.textContent).toContain(
+    'いまの本文にはない文です',
+  );
+  const found = document.querySelectorAll('article [role=status] a');
+  expect(found).toHaveLength(links);
+  for (const link of found) {
+    expect(link.textContent).toBe('引用元: バージョン 3 の全文');
+    expect(link.getAttribute('href')).toBe('/notes/n-1/revisions/3?view=full');
+  }
+});
+
+it('引用を付けたあとに受け付けなくなったら引用を捨て、また受け付けても付けない', async () => {
+  await show();
+  await select(paragraph(0));
+  await press('コメント');
+  await show([], false);
+  await show();
+  expect(quoted()).toBeUndefined();
+});

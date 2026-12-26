@@ -1,0 +1,21 @@
+{
+  "name": "@knowledge/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "node --import tsx src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@knowledge/adapters": "workspace:*",
+    "@knowledge/core": "workspace:*",
+    "@knowledge/db": "workspace:*",
+    "@knowledge/logger": "workspace:*",
+    "@knowledge/metrics": "workspace:*",
+    "pg-boss": "^12.43.0",
+    "tsx": "^4.23.16"
+  }
+}

@@ -1,0 +1,1 @@
+ALTER TABLE "site_settings" ADD COLUMN "file_max_mib" smallint DEFAULT 100 NOT NULL;

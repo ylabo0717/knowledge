@@ -1,0 +1,177 @@
+// @vitest-environment jsdom
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { WithMessages } from '../i18n/testing';
+import type { FollowNews, Notification } from '../lib/api';
+
+const api = vi.hoisted(() => ({
+  unseen: 0,
+  followed: null as FollowNews | null,
+  items: [] as Notification[],
+  sent: [] as unknown[],
+  lost: false,
+}));
+vi.mock('../lib/api', () => ({
+  browserApi: {
+    notifications: {
+      count: async () => ({ unseen: api.unseen, followed: api.followed !== null }),
+      list: async () => ({
+        items: api.items,
+        followed: api.followed,
+        nextCursor: null,
+      }),
+      seen: async (input: unknown) => {
+        api.sent.push({ seen: input });
+        return { unseen: 0, followed: false };
+      },
+      read: async (input: unknown) => {
+        if (api.lost) throw new TypeError('Failed to fetch');
+        api.sent.push({ read: input });
+        api.items = api.items.map((item) => ({ ...item, read: true }));
+        return { unseen: 0, followed: false };
+      },
+    },
+  },
+}));
+
+import { FollowNewsReader, NotificationBell, RECOUNT_MS } from './notification-bell';
+
+const like: Notification = {
+  id: 'nt-1',
+  kind: 'like',
+  at: '2026-12-22T01:00:00Z',
+  read: false,
+  note: { id: 'n-1', title: '手順' },
+  count: 2,
+  onComment: false,
+  excerpt: '',
+};
+
+let root: Root;
+const bell = () => document.querySelector<HTMLElement>('button[aria-haspopup]');
+const button = (name: string) =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent === name);
+
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.useFakeTimers({
+    toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'],
+  });
+  Object.assign(api, { unseen: 1, items: [like], followed: null, sent: [], lost: false });
+  const container = document.createElement('div');
+  document.body.replaceChildren(container);
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <NotificationBell />
+      </WithMessages>,
+    ),
+  );
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+it('まだ見ていない数をボタンの名前に添え、見えている間 1 分ごとに数え直す', async () => {
+  expect(bell()?.getAttribute('aria-label')).toBe('通知（新着 1 件）');
+  api.unseen = 2;
+  await act(async () => vi.advanceTimersByTime(RECOUNT_MS));
+  expect(bell()?.getAttribute('aria-label')).toBe('通知（新着 2 件）');
+});
+
+it('すべて既読にできなければ、未読のまま、わけを出す', async () => {
+  await act(async () => bell()?.click());
+  api.lost = true;
+  await act(async () => button('すべて既読にする')?.click());
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('既読にできませんでした');
+  api.lost = false;
+  await act(async () => button('すべて既読にする')?.click());
+  expect(document.querySelector('[role=alert]')).toBeNull();
+  expect(button('すべて既読にする')).toBeUndefined();
+});
+
+it('開くと並べた先頭までを見たことにして数を消し、「すべて既読にする」まで未読のまま見せる', async () => {
+  expect(api.sent).toEqual([]);
+  await act(async () => bell()?.click());
+  expect(api.sent).toEqual([{ seen: { through: 'nt-1' } }]);
+  expect(bell()?.getAttribute('aria-label')).toBe('通知');
+  const row = () => document.querySelector('a[href="/notes/n-1"]')?.textContent;
+  expect(row()).toBe('未読: 「手順」にいいねが 2 件付きました');
+  await act(async () => button('すべて既読にする')?.click());
+  expect(api.sent).toEqual([{ seen: { through: 'nt-1' } }, { read: { through: 'nt-1' } }]);
+  expect(row()).toBe('「手順」にいいねが 2 件付きました');
+  expect(button('すべて既読にする')).toBeUndefined();
+});
+
+it('メンションの行には、呼んだ所の文を添える', async () => {
+  api.items = [
+    {
+      ...like,
+      kind: 'mention',
+      actor: { id: 'u-2', handle: 'bob', displayName: '田中', disabled: false },
+      actorType: 'human',
+      excerpt: '@alice 見てください',
+      quoteExcerpt: null,
+      onComment: false,
+    },
+  ];
+  await act(async () => bell()?.click());
+  const row = document.querySelector('a[href="/notes/n-1"]');
+  expect(row?.textContent).toBe('未読: 田中さんが「手順」であなたにメンションしました');
+  expect(row?.nextElementSibling?.textContent).toBe('@alice 見てください');
+});
+
+it('本文の文を選んで書いたコメントの行には、選んだ文を引用にして、コメントの前に添える', async () => {
+  api.items = [
+    {
+      ...like,
+      kind: 'comment',
+      actor: { id: 'u-2', handle: 'bob', displayName: '田中', disabled: false },
+      actorType: 'human',
+      excerpt: '木曜では？',
+      quoteExcerpt: '<b>金曜</b>に出す',
+    },
+  ];
+  await act(async () => bell()?.click());
+  const quote = document.querySelector('a[href="/notes/n-1#note:comments"]')?.nextElementSibling;
+  expect(quote?.tagName).toBe('BLOCKQUOTE');
+  expect(quote?.textContent).toBe('<b>金曜</b>に出す');
+  expect(quote?.nextElementSibling?.textContent).toBe('木曜では？');
+});
+
+it('フォロー中の新着だけなら数を出さずに印を付け、開くと 1 行にまとめて並べ、そこまでを見たことにする', async () => {
+  api.unseen = 0;
+  api.items = [];
+  api.followed = {
+    count: 4,
+    at: '2026-12-22T02:00:00Z',
+    through: 7,
+    tags: [{ name: 'react', count: 4 }],
+    authors: [],
+  };
+  await act(async () => vi.advanceTimersByTime(RECOUNT_MS));
+  expect(bell()?.getAttribute('aria-label')).toBe('通知（フォロー中の新着あり）');
+  await act(async () => bell()?.click());
+  expect(api.sent).toEqual([{ seen: { followedThrough: 7 } }]);
+  expect(bell()?.getAttribute('aria-label')).toBe('通知');
+  expect(document.querySelector('a[href="/?list=following"]')?.textContent).toBe(
+    '未読: フォロー中の新着が 4 件',
+  );
+});
+
+it('トップの「フォロー中」が見えたら、フォロー中の新着をそこまで既読にする', async () => {
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <FollowNewsReader through={7} />
+      </WithMessages>,
+    ),
+  );
+  await act(async () => vi.advanceTimersByTime(0));
+  expect(api.sent).toEqual([{ read: { followedThrough: 7 } }]);
+});

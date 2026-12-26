@@ -1,0 +1,152 @@
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  type ApiToken,
+  type ApiTokenRepository,
+  type ApiTokenSummary,
+  isTokenScope,
+  type RevokedToken,
+  type TokenScope,
+} from '@knowledge/core';
+import { type Db, schema } from '@knowledge/db';
+import { and, desc, eq, gt, gte, isNull, lte, type SQL, sql } from 'drizzle-orm';
+import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
+
+const { apiTokens, uploadSecrets, users } = schema;
+
+/** 秘密の値は保存せず、その SHA-256（小文字の 16 進）を token_hash に保存する */
+const hashSecret = (secret: string) => createHash('sha256').update(secret).digest('hex');
+
+/** 256 ビットの乱数。推測できないことだけが、持ち主以外に使わせない根拠になる */
+const newSecret = () => randomBytes(32).toString('base64url');
+
+/** 持ち主に見せる列 */
+const summaryColumns = {
+  id: apiTokens.id,
+  name: apiTokens.name,
+  scopes: apiTokens.scopes,
+  createdAt: apiTokens.createdAt,
+  lastUsedAt: apiTokens.lastUsedAt,
+  expiresAt: apiTokens.expiresAt,
+};
+
+/** API トークンの保存。認証のモジュールが持つテーブル（api_tokens / upload_secrets / users）を読み書きする */
+export class PostgresApiTokenRepository implements ApiTokenRepository {
+  constructor(private readonly db: Db) {}
+
+  findBySecret(secret: string): Promise<ApiToken | null> {
+    return this.findOne(eq(apiTokens.tokenHash, hashSecret(secret)));
+  }
+
+  private async findOne(condition: SQL): Promise<ApiToken | null> {
+    const [row] = await this.db
+      .select({
+        id: apiTokens.id,
+        scopes: apiTokens.scopes,
+        expiresAt: apiTokens.expiresAt,
+        revokedAt: apiTokens.revokedAt,
+        lastUsedAt: apiTokens.lastUsedAt,
+        user: { id: users.id, status: users.status, role: users.role },
+      })
+      .from(apiTokens)
+      .innerJoin(users, eq(users.id, apiTokens.userId))
+      .where(condition);
+    if (!row) return null;
+    return {
+      id: row.id,
+      user: {
+        id: row.user.id,
+        disabled: row.user.status === 'disabled',
+        role: row.user.role,
+      },
+      scopes: row.scopes.filter(isTokenScope),
+      expiresAt: row.expiresAt,
+      revokedAt: row.revokedAt,
+      lastUsedAt: row.lastUsedAt,
+    };
+  }
+
+  async create(token: {
+    userId: string;
+    name: string;
+    scopes: TokenScope[];
+    createdAt: Date;
+    expiresAt: Date | null;
+  }): Promise<{ id: string; secret: string }> {
+    const secret = newSecret();
+    const id = uuidV7Ids.newId();
+    await this.db.insert(apiTokens).values({ id, tokenHash: hashSecret(secret), ...token });
+    return { id, secret };
+  }
+
+  async listActive(userId: string): Promise<ApiTokenSummary[]> {
+    const rows = await this.db
+      .select(summaryColumns)
+      .from(apiTokens)
+      .where(and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt)))
+      .orderBy(desc(apiTokens.createdAt), desc(apiTokens.id));
+    return rows.map((row) => ({ ...row, scopes: row.scopes.filter(isTokenScope) }));
+  }
+
+  async listRevoked(userId: string, since: Date): Promise<RevokedToken[]> {
+    const rows = await this.db
+      .select({ ...summaryColumns, revokedAt: apiTokens.revokedAt })
+      .from(apiTokens)
+      .where(and(eq(apiTokens.userId, userId), gte(apiTokens.revokedAt, since)))
+      .orderBy(desc(apiTokens.revokedAt), desc(apiTokens.id));
+    return rows.flatMap(({ revokedAt, ...row }) =>
+      revokedAt === null ? [] : [{ ...row, scopes: row.scopes.filter(isTokenScope), revokedAt }],
+    );
+  }
+
+  async findName(userId: string, tokenId: string): Promise<string | null> {
+    if (!isUuid(tokenId)) return null;
+    const [row] = await this.db
+      .select({ name: apiTokens.name })
+      .from(apiTokens)
+      .where(and(eq(apiTokens.id, tokenId), eq(apiTokens.userId, userId)));
+    return row?.name ?? null;
+  }
+
+  async revoke(userId: string, tokenId: string, at: Date): Promise<boolean> {
+    if (!isUuid(tokenId)) return false;
+    // もう失効していれば最初の日時を残す。読んでから書くと、同時に失効させたときに日時が入れ替わるので 1 つの文で決める
+    const revoked = await this.db
+      .update(apiTokens)
+      .set({
+        revokedAt: sql`coalesce(${apiTokens.revokedAt}, ${at.toISOString()}::timestamptz)`,
+      })
+      .where(and(eq(apiTokens.id, tokenId), eq(apiTokens.userId, userId)))
+      .returning({ id: apiTokens.id });
+    return revoked.length > 0;
+  }
+
+  async markUsed(tokenId: string, at: Date): Promise<void> {
+    await this.db.update(apiTokens).set({ lastUsedAt: at }).where(eq(apiTokens.id, tokenId));
+  }
+
+  async createUploadSecret(tokenId: string, expiresAt: Date): Promise<string> {
+    const secret = newSecret();
+    await this.db
+      .insert(uploadSecrets)
+      .values({ secretHash: hashSecret(secret), tokenId, expiresAt });
+    return secret;
+  }
+
+  async findByUploadSecret(secret: string, now: Date): Promise<ApiToken | null> {
+    const [upload] = await this.db
+      .select({ tokenId: uploadSecrets.tokenId })
+      .from(uploadSecrets)
+      .where(
+        and(eq(uploadSecrets.secretHash, hashSecret(secret)), gt(uploadSecrets.expiresAt, now)),
+      );
+    return upload === undefined ? null : this.findOne(eq(apiTokens.id, upload.tokenId));
+  }
+
+  async deleteExpiredUploadSecrets(now: Date): Promise<number> {
+    const deleted = await this.db
+      .delete(uploadSecrets)
+      .where(lte(uploadSecrets.expiresAt, now))
+      .returning({ tokenId: uploadSecrets.tokenId });
+    return deleted.length;
+  }
+}

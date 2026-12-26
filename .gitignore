@@ -1,0 +1,31 @@
+node_modules/
+dist/
+.next/
+.turbo/
+coverage/
+.vitest/
+# E2E テスト（apps/e2e）が落ちたときの画面
+test-results/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+next-env.d.ts
+# next dev が起動のたびに作り直す
+apps/web/AGENTS.md
+# PDF のビューアが読む pdfjs-dist のファイル。pnpm dev と pnpm build が写す（apps/web/scripts/copy-pdfjs-assets.mjs）
+apps/web/public/pdfjs/
+# 図のエディター draw.io のファイル。pnpm dev と pnpm build が取る（apps/web/scripts/fetch-drawio.mjs）
+apps/web/public/drawio/
+
+# 使っているソフトウェアの一覧。pnpm run sbom が作る（scripts/sbom.mjs）
+sbom.cdx.json
+
+# 検証スキル（.claude/skills/verify-knowledge）の実行状態と証拠
+.verify/
+
+# 本番の証明書と社内の CA（deploy/README.md）
+deploy/certs/
+deploy/ca/
+deploy/monitoring/ca/

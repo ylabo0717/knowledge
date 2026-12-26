@@ -1,0 +1,51 @@
+# 本番のイメージ。リポジトリの直下をビルドの文脈にして、ターゲットで作るものを選ぶ（deploy/compose.yaml）。
+#   api     API サーバー（REST /api/v1 と /mcp）。migrate もこのイメージで動かす
+#   worker  ジョブ処理（pg-boss）
+#   web     画面（Next.js の standalone）
+# API とジョブ処理は TypeScript のまま tsx で動かす。パッケージが src の .ts を直接出し、
+# Markdown の変換と秘密情報の検査が .ts のファイルを Worker で読むため、ひとつに束ねずに開発と同じ形で動かす
+
+FROM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS base
+ENV NODE_ENV=production
+
+FROM base AS build
+# Node.js 25 から corepack が同梱されないので、package.json の packageManager と同じ版を入れる
+RUN npm install --global pnpm@10.34.9
+WORKDIR /repo
+COPY . .
+# Git のない場所なので、lefthook を入れる prepare などの install のスクリプトは動かさない
+RUN pnpm install --frozen-lockfile --ignore-scripts
+RUN pnpm --filter @knowledge/web build
+# 自分のライセンスと、使っているパッケージのライセンスの文書。画面のイメージにはパッケージの LICENSE が残らないので、まとめて入れる
+RUN mkdir /licenses && cp LICENSE NOTICE /licenses/ \
+  && node scripts/third-party-notices.mjs > /licenses/THIRD-PARTY-NOTICES.txt
+# 本番の依存だけを、ワークスペースのパッケージごと 1 つのフォルダーに集める
+RUN pnpm --filter @knowledge/api deploy --legacy --prod --ignore-scripts /out/api \
+  && pnpm --filter @knowledge/worker deploy --legacy --prod --ignore-scripts /out/worker
+
+FROM base AS api
+WORKDIR /app
+COPY --from=build /out/api ./
+COPY --from=build /licenses /licenses
+USER node
+EXPOSE 8787
+CMD ["node", "--import", "tsx", "src/server.ts"]
+
+FROM base AS worker
+WORKDIR /app
+COPY --from=build /out/worker ./
+COPY --from=build /licenses /licenses
+USER node
+CMD ["node", "--import", "tsx", "src/main.ts"]
+
+FROM base AS web
+WORKDIR /app
+ENV HOSTNAME=0.0.0.0 PORT=3000
+COPY --from=build --chown=node:node /repo/apps/web/.next/standalone ./
+COPY --from=build --chown=node:node /repo/apps/web/.next/static ./apps/web/.next/static
+# standalone は public/ を含まないので写す（PDF のビューアが読む pdfjs-dist のファイルと、図のエディター draw.io）
+COPY --from=build --chown=node:node /repo/apps/web/public ./apps/web/public
+COPY --from=build /licenses /licenses
+USER node
+EXPOSE 3000
+CMD ["node", "apps/web/server.js"]

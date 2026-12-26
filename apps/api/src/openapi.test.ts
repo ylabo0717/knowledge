@@ -1,0 +1,451 @@
+import {
+  MemoryApiTokenRepository,
+  MemoryAttachmentRepository,
+  MemoryAuditLogRepository,
+  MemoryBookmarkRepository,
+  MemoryBookRepository,
+  MemoryCommentRepository,
+  MemoryEventOutbox,
+  MemoryFeedRepository,
+  MemoryFollowRepository,
+  MemoryLikeRepository,
+  MemoryLoginAttemptRepository,
+  MemoryLoginCodeRepository,
+  MemoryMailer,
+  MemoryNoteRepository,
+  MemoryNoteViewRepository,
+  MemoryNotificationRepository,
+  MemoryObjectStorage,
+  MemorySearchIndex,
+  MemorySessionRepository,
+  MemorySettingGroupRepository,
+  MemorySiteSettingsRepository,
+  MemoryUsageEventRepository,
+  MemoryUsageStatsRepository,
+  MemoryUserRepository,
+  MemoryWebhookRepository,
+  memoryMailServer,
+  memorySemanticSearch,
+  memorySsoServer,
+  uuidV7Ids,
+} from '@knowledge/adapters';
+import type { TokenScope, UserRole } from '@knowledge/core';
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { createApp } from './app.js';
+import { type Endpoint, endpointsOf, type Operation, png } from './testing.js';
+
+/**
+ * GET /openapi.json だけを頼りに作った要求が、実際の API で文書のとおりに扱われるかを確かめる。
+ * 操作は文書から数え上げるので、操作を足すとここでも確かめられる
+ */
+
+const now = new Date('2026-12-21T10:00:00+09:00');
+
+/** メモリーに持つ依存で API を組み立て、alice として送る要求のヘッダーを作れるようにする */
+function setup() {
+  const users = new MemoryUserRepository();
+  const tokens = new MemoryApiTokenRepository(users);
+  const sessions = new MemorySessionRepository(users);
+  const app = createApp({
+    notes: new MemoryNoteRepository(users),
+    attachments: new MemoryAttachmentRepository([], users.storageCleanups),
+    storage: new MemoryObjectStorage(),
+    storageCleanups: users.storageCleanups,
+    search: new MemorySearchIndex(users),
+    outbox: new MemoryEventOutbox([]),
+    jobs: { lastCompletedAt: async () => null },
+    feed: new MemoryFeedRepository(),
+    likes: new MemoryLikeRepository(),
+    bookmarks: new MemoryBookmarkRepository(),
+    books: new MemoryBookRepository(users),
+    follows: new MemoryFollowRepository(users),
+    comments: new MemoryCommentRepository(users),
+    notifications: new MemoryNotificationRepository(),
+    views: new MemoryNoteViewRepository(),
+    usage: new MemoryUsageEventRepository(),
+    usageStats: new MemoryUsageStatsRepository(),
+    tokens,
+    loginCodes: new MemoryLoginCodeRepository(),
+    mailer: new MemoryMailer(),
+    mailServer: memoryMailServer(),
+    ...memorySemanticSearch(),
+    ssoServer: memorySsoServer(),
+    users,
+    auditLogs: new MemoryAuditLogRepository(users),
+    webhooks: new MemoryWebhookRepository(users),
+    siteSettings: new MemorySiteSettingsRepository(users),
+    adminEmails: new Set<string>(),
+    settingGroups: new MemorySettingGroupRepository(users),
+    loginEnv: { emailDomains: ['example.com'] },
+    sessions,
+    loginAttempts: new MemoryLoginAttemptRepository(),
+    ids: uuidV7Ids,
+    clock: { now: () => now },
+    webReaderSecret: 'web-reader-secret',
+    webOrigin: 'https://knowledge.example.com',
+    markdown: {
+      render: async (markdown) => ({
+        html: markdown,
+        links: [],
+        headings: [],
+        excerpt: '',
+        linkContexts: new Map(),
+        mentions: [],
+      }),
+    },
+    secrets: { scan: async () => ({ findings: [], complete: true }) },
+  });
+  users.insert({ handle: 'bob' });
+  const token = (scopes: TokenScope[], role: UserRole = 'member') => {
+    const userId = users.insert({ handle: 'alice', role });
+    tokens.insert({ secret: 'secret', userId, scopes, expiresAt: null, revokedAt: null });
+    return { authorization: 'Bearer secret' };
+  };
+  /** 画面からの要求。ブラウザーは同じオリジンへの要求に Sec-Fetch-Site を付ける */
+  const session = async (role: UserRole = 'member') => {
+    const userId = users.insert({ handle: 'alice', role });
+    const expiresAt = new Date(now.getTime() + 86_400_000);
+    const secret = await sessions.create({ userId, expiresAt });
+    return { cookie: `__Host-knowledge-session=${secret}`, 'sec-fetch-site': 'same-origin' };
+  };
+  return { app, token, session };
+}
+type Setup = ReturnType<typeof setup>;
+
+const doc = (await (await setup().app.request('/api/v1/openapi.json')).json()) as {
+  servers: { url: string }[];
+  paths: Record<string, Record<string, Operation>>;
+};
+const endpoints = endpointsOf(doc);
+const byName = endpoints.map((endpoint) => [endpoint.name, endpoint] as const);
+const endpointOf = (name: string): Endpoint => {
+  const found = byName.find(([key]) => key === name);
+  if (found === undefined) throw new Error(`文書に ${name} がない`);
+  return found[1];
+};
+
+/** 必須のパラメーターに入れる値。ノートなどの ID は、どれもないもの */
+const PARAMETERS: Record<string, string | string[]> = {
+  id: '019b0000-0000-7000-8000-000000000000',
+  secret: 'no-such-secret',
+  tokenId: '019b0000-0000-7000-8000-000000000000',
+  number: '1',
+  year: '2025',
+  revision: '1',
+  tag: 'api',
+  handle: 'bob',
+  kind: 'approved',
+  q: '検索',
+  ids: ['019b0000-0000-7000-8000-000000000000'],
+  noteIds: ['019b0000-0000-7000-8000-000000000000'],
+  'if-match': '"0"',
+  metric: 'active_users',
+  unit: 'week',
+};
+
+const mailTexts = {
+  ja: { subject: '件名', text: '本文' },
+  en: { subject: 'Subject', text: 'Text' },
+};
+
+const mailSettings = {
+  host: '',
+  port: 587,
+  security: 'starttls',
+  username: '',
+  fromAddress: '',
+  fromName: '',
+};
+
+const ssoSettings = { issuer: '', clientId: '', trustEmail: false };
+
+const semanticSearchSettings = { url: '', model: '', revision: '', minSimilarity: 0.5 };
+
+/** 本文を送る操作の本文 */
+const BODIES: Record<string, Record<string, unknown>> = {
+  'POST /notes': { title: '題', markdown: '本文' },
+  'PATCH /notes/{id}': { markdown: '書き直した本文' },
+  'POST /notes/{id}/views': {},
+  'POST /notes/{id}/publish': { visibility: 'public', publishedRevision: null },
+  'PUT /notes/{id}/visibility': { visibility: 'private', publishedRevision: null },
+  'PUT /notes/{id}/readers/{handle}': { publishedRevision: null },
+  'PUT /notes/{id}/co-editors/{handle}': {},
+  'POST /notes/{id}/takeover': {},
+  'PUT /notes/{id}/accepts-comments': { acceptsComments: false },
+  'PUT /notes/{id}/status': { status: 'outdated' },
+  'POST /notes/{id}/restore': {},
+  'POST /notes/{id}/revisions/{number}/restore': {},
+  'POST /notes/{id}/comments': { body: 'コメント' },
+  'PATCH /comments/{id}': { body: 'コメント' },
+  'POST /books': { title: '本' },
+  'PATCH /books/{id}': { title: '本' },
+  'POST /attachments': { file: png() },
+  'POST /attachments/uploads/{secret}': { file: png() },
+  'POST /preview': { markdown: '本文' },
+  'POST /notifications/seen': { through: '019b0000-0000-7000-8000-000000000000' },
+  'POST /notifications/read': { through: '019b0000-0000-7000-8000-000000000000' },
+  'POST /usage-events': {
+    id: '019b0000-0000-7000-8000-000000000000',
+    kind: 'stumble',
+    code: 'PAGE_ERROR',
+  },
+  'POST /auth/code': { email: 'alice@example.com' },
+  'POST /auth/login': { code: '123456' },
+  'POST /auth/login-link': { token: 'x' },
+  'PATCH /me': { editorMode: 'live', locale: 'en' },
+  'PUT /me/avatar': { file: png() },
+  'PUT /me/picked-notes': { noteIds: [] },
+  'POST /me/tokens': { name: '連携', scopes: ['notes:read'], expiresInDays: 90 },
+  'POST /me/tokens/{tokenId}/revert': { since: null },
+  'PATCH /admin/users/{id}': { role: 'member' },
+  'POST /admin/webhooks': { url: 'https://search.example.com/hooks' },
+  'PATCH /admin/settings': {
+    defaultEditorMode: 'live',
+    searchParaphrases: [],
+    fileMaxMib: 100,
+    base: { defaultEditorMode: 'live', searchParaphrases: [], fileMaxMib: 100 },
+  },
+  'PATCH /admin/settings/login': {
+    emailDomains: ['example.com'],
+    requireApproval: false,
+    base: { emailDomains: ['example.com'], requireApproval: false },
+  },
+  'PATCH /admin/settings/mail': { ...mailSettings, base: mailSettings },
+  'PATCH /admin/settings/sso': { ...ssoSettings, base: ssoSettings },
+  'POST /admin/settings/sso/check': { settings: ssoSettings },
+  'PATCH /admin/settings/announcement': { message: '', base: { message: '' } },
+  'PATCH /admin/settings/semantic-search': {
+    ...semanticSearchSettings,
+    base: semanticSearchSettings,
+  },
+  'POST /admin/settings/semantic-search/check': { settings: semanticSearchSettings },
+  'POST /admin/settings/mail/test': { settings: mailSettings },
+  'PATCH /admin/settings/mail-templates/{kind}': { ...mailTexts, base: mailTexts },
+  'POST /admin/settings/mail-templates/{kind}/preview': mailTexts,
+};
+
+/** JSON ではファイルを Base64 の文字列にし、multipart では項目ごとに入れる */
+async function encode(mediaType: string, body: Record<string, unknown>): Promise<RequestInit> {
+  if (mediaType === 'multipart/form-data') {
+    const form = new FormData();
+    for (const [name, value] of Object.entries(body)) {
+      form.set(name, value instanceof File ? value : String(value));
+    }
+    return { body: form };
+  }
+  const entries = Object.entries(body).map(async ([name, value]) => [
+    name,
+    value instanceof File ? Buffer.from(await value.arrayBuffer()).toString('base64') : value,
+  ]);
+  return {
+    headers: { 'content-type': mediaType },
+    body: JSON.stringify(Object.fromEntries(await Promise.all(entries))),
+  };
+}
+
+/** 文書が必須とするパラメーターと本文だけを付けて送る。配列のクエリーは、文書の名前のまま値ごとに繰り返す */
+async function send(
+  { app }: Setup,
+  { method, path, operation }: Endpoint,
+  caller: Record<string, string>,
+  {
+    parameters = {},
+    mediaType = Object.keys(operation.requestBody?.content ?? {})[0],
+  }: { parameters?: Record<string, string>; mediaType?: string } = {},
+): Promise<Response> {
+  let url = path;
+  const query = new URLSearchParams();
+  const headers = new Headers(caller);
+  for (const { name, in: where } of (operation.parameters ?? []).filter((p) => p.required)) {
+    const value = parameters[name] ?? PARAMETERS[name.replace(/\[\]$/, '')];
+    if (value === undefined) throw new Error(`${method} ${path} の ${name} に入れる値がない`);
+    if (where === 'path') url = url.replace(`{${name}}`, encodeURIComponent(String(value)));
+    else if (where === 'header') headers.set(name, String(value));
+    else for (const item of [value].flat()) query.append(name, item);
+  }
+  let init: RequestInit = {};
+  if (mediaType !== undefined) {
+    const body = BODIES[`${method} ${path}`];
+    if (body === undefined) throw new Error(`${method} ${path} の本文がない`);
+    init = await encode(mediaType, body);
+    for (const [name, value] of new Headers(init.headers)) headers.set(name, value);
+  }
+  return app.request(`${doc.servers[0]?.url}${url}?${query}`, { ...init, method, headers });
+}
+
+/** 要求を送る人。scheme は文書の securitySchemes の名前、grants はその人が持つスコープか役割 */
+const CALLERS: Record<
+  string,
+  {
+    scheme: string | null;
+    grants: string[];
+    headers: (s: Setup) => Record<string, string> | Promise<Record<string, string>>;
+  }
+> = {
+  認証なし: { scheme: null, grants: [], headers: () => ({ 'sec-fetch-site': 'same-origin' }) },
+  スコープのないトークン: { scheme: 'bearerAuth', grants: [], headers: (s) => s.token([]) },
+  'notes:read のトークン': {
+    scheme: 'bearerAuth',
+    grants: ['notes:read'],
+    headers: (s) => s.token(['notes:read']),
+  },
+  '管理者の notes:write のトークン': {
+    scheme: 'bearerAuth',
+    grants: ['notes:read', 'notes:write'],
+    headers: (s) => s.token(['notes:write'], 'admin'),
+  },
+  '管理者の usage:read のトークン': {
+    scheme: 'bearerAuth',
+    grants: ['usage:read'],
+    headers: (s) => s.token(['usage:read'], 'admin'),
+  },
+  '管理者でない人の usage:read のトークン': {
+    scheme: 'bearerAuth',
+    grants: [],
+    headers: (s) => s.token(['usage:read']),
+  },
+  セッション: { scheme: 'sessionCookie', grants: [], headers: (s) => s.session() },
+  管理者のセッション: {
+    scheme: 'sessionCookie',
+    grants: ['admin'],
+    headers: (s) => s.session('admin'),
+  },
+};
+
+/** 文書の security を満たすか。並びのどれか 1 つを満たせばよく、空なら認証は要らない */
+const satisfies = (
+  { security = [] }: Operation,
+  { scheme, grants }: { scheme: string | null; grants: string[] },
+) =>
+  security.length === 0 ||
+  security.some(
+    (requirement) =>
+      scheme !== null &&
+      (requirement[scheme]?.every((required) => grants.includes(required)) ?? false),
+  );
+
+describe('GET /openapi.json の文書どおりに送る', () => {
+  it.each(byName)('%s の security を満たす人だけを通す', async (_, endpoint) => {
+    const expected: Record<string, string> = {};
+    const actual: Record<string, string> = {};
+    for (const [name, caller] of Object.entries(CALLERS)) {
+      const s = setup();
+      const res = await send(s, endpoint, await caller.headers(s));
+      const code = res.status >= 400 ? ((await res.json()) as { code: string }).code : '';
+      actual[name] = code === 'UNAUTHORIZED' || code === 'FORBIDDEN' ? code : '通す';
+      if (satisfies(endpoint.operation, caller)) expected[name] = '通す';
+      else expected[name] = caller.scheme === null ? 'UNAUTHORIZED' : 'FORBIDDEN';
+    }
+    expect(actual).toEqual(expected);
+  });
+
+  it.each(byName)('%s を、必須のものをそろえて送れば形の誤りで断られない', async (_, endpoint) => {
+    const mediaTypes = Object.keys(endpoint.operation.requestBody?.content ?? {});
+    for (const mediaType of mediaTypes.length === 0 ? [undefined] : mediaTypes) {
+      const s = setup();
+      const res = await send(s, endpoint, await s.session('admin'), { mediaType });
+      expect([400, 413, 415, 422, 428, 500]).not.toContain(res.status);
+      expect(Object.keys(endpoint.operation.responses)).toContain(String(res.status));
+    }
+  });
+
+  it('ノートの更新・公開・Markdown の原文の取得が、トークンで成功する', async () => {
+    const s = setup();
+    const writer = s.token(['notes:write']);
+    const draft = async (name: string, parameters: Record<string, string> = {}) => {
+      const res = await send(s, endpointOf(name), writer, { parameters });
+      expect(res.ok).toBe(true);
+      return (await res.json()) as { id: string; version: number };
+    };
+    const created = await draft('POST /notes');
+    const { id } = created;
+    const updated = await draft('PATCH /notes/{id}', { id, 'if-match': `"${created.version}"` });
+    await draft('POST /notes/{id}/publish', { id, 'if-match': `"${updated.version}"` });
+
+    const markdown = endpointOf('GET /notes/{id}.md');
+    const res = await send(s, markdown, writer, { parameters: { id } });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('書き直した本文');
+    expect(Object.keys(markdown.operation.responses['200']?.content ?? {})).toEqual([
+      res.headers.get('content-type')?.split(';')[0],
+    ]);
+  });
+
+  it('公開ノートの一括の書き出しが、文書のとおりの形式で成功する', async () => {
+    const s = setup();
+    const zip = endpointOf('GET /notes.zip');
+    const res = await send(s, zip, s.token(['notes:read']));
+    expect(res.status).toBe(200);
+    expect(Object.keys(zip.operation.responses['200']?.content ?? {})).toEqual([
+      res.headers.get('content-type'),
+    ]);
+  });
+
+  it('文書では必須の If-Match を省くと、入力の誤り（400）ではなく 428 で知らせる', async () => {
+    const s = setup();
+    const writer = s.token(['notes:write']);
+    const requiring = endpoints.filter(({ operation }) =>
+      operation.parameters?.some((p) => p.name === 'if-match' && p.required),
+    );
+    expect(requiring.map(({ name }) => name)).toEqual([
+      'PATCH /notes/{id}',
+      'POST /notes/{id}/publish',
+      'PATCH /books/{id}',
+    ]);
+    for (const endpoint of requiring) {
+      const { operation } = endpoint;
+      const parameters = operation.parameters?.filter((p) => p.name !== 'if-match');
+      const res = await send(s, { ...endpoint, operation: { ...operation, parameters } }, writer);
+      expect(res.status).toBe(428);
+    }
+  });
+
+  it('添付のアップロードは 201、アイコンの差し替えは 204 で成功する', async () => {
+    const s = setup();
+    const session = await s.session();
+    expect((await send(s, endpointOf('POST /attachments'), session)).status).toBe(201);
+    expect((await send(s, endpointOf('PUT /me/avatar'), session)).status).toBe(204);
+  });
+
+  it('入力のある操作には形の誤りの 400 を、本文のある操作には大きすぎる本文の 413 を載せる', () => {
+    const namesOf = (matches: (operation: Operation) => boolean) =>
+      byName.flatMap(([name, { operation }]) => (matches(operation) ? [name] : []));
+    expect(namesOf(({ responses }) => '400' in responses)).toEqual(
+      namesOf(({ parameters = [], requestBody }) => parameters.length > 0 || !!requestBody),
+    );
+    expect(namesOf(({ responses }) => '413' in responses)).toEqual(
+      namesOf(({ requestBody }) => !!requestBody),
+    );
+  });
+
+  it('本文のない 204 の応答には、本文の形を載せない', () => {
+    const noContent = byName.flatMap(([name, { operation }]) =>
+      operation.responses['204'] ? [[name, operation.responses['204'].content]] : [],
+    );
+    expect(noContent).toContainEqual(['DELETE /me/avatar', undefined]);
+    expect(noContent.filter(([, content]) => content !== undefined)).toEqual([]);
+  });
+
+  it('契約に定義したエラーの応答が、文書のスキーマに合う', async () => {
+    const endpoint = endpointOf('GET /notes/{id}');
+    const res = await send(setup(), endpoint, {});
+    expect(res.status).toBe(401);
+    const documented = endpoint.operation.responses['401']?.content?.['application/problem+json'];
+    if (documented === undefined) throw new Error('401 の形が文書にない');
+    const parsed = z.fromJSONSchema(documented.schema).safeParse(await res.json());
+    expect(parsed.error?.issues).toBeUndefined();
+  });
+
+  it('401 には、トークンで認証する方式を示す WWW-Authenticate を付ける', async () => {
+    for (const name of ['GET /notes/{id}', 'GET /notes/{id}.md', 'GET /notes.zip']) {
+      const endpoint = endpointOf(name);
+      const res = await send(setup(), endpoint, {});
+      expect(res.status).toBe(401);
+      expect(res.headers.get('www-authenticate')).toBe('Bearer');
+      expect(Object.keys(endpoint.operation.responses['401']?.headers ?? {})).toEqual([
+        'WWW-Authenticate',
+      ]);
+    }
+  });
+});

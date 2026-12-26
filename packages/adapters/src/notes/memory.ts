@@ -1,0 +1,1082 @@
+import {
+  type Attachment,
+  type AttachmentWriter,
+  type AuthorCount,
+  type AuthorType,
+  attachmentIdsIn,
+  type Backlink,
+  type DayCount,
+  type Decided,
+  type DiffStats,
+  type DomainEvent,
+  type DraftCursor,
+  type DraftListPage,
+  type DraftListQuery,
+  type DraftState,
+  EMPTY_CONTENT,
+  foldName,
+  hasWritten,
+  type IdempotencyKey,
+  isBodyShownTo,
+  isDraftShownTo,
+  isListedFor,
+  isMuted,
+  type LinkedNote,
+  type LinkPreview,
+  matchesSearch,
+  type NewRevision,
+  type Note,
+  type NoteAccessDecision,
+  type NoteChange,
+  type NoteCreation,
+  type NoteCreationResult,
+  type NoteCursor,
+  type NoteDraft,
+  type NoteForUpdate,
+  type NoteHeading,
+  type NoteLink,
+  type NoteLinkRef,
+  type NoteListPage,
+  type NoteListQuery,
+  type NoteMention,
+  type NoteOwner,
+  type NotePublishDecision,
+  type NoteRepository,
+  type NoteStatus,
+  type NoteSummary,
+  type NoteTrash,
+  type NoteUpdateDecision,
+  newAttachmentWriters,
+  type OpenSession,
+  type OpenSessionEntry,
+  type OutgoingLink,
+  type OwnNoteCounts,
+  type PublicNote,
+  type PublishedBody,
+  type PublishedNote,
+  type Revision,
+  type RevisionScope,
+  type RevisionSummary,
+  type SessionClosing,
+  sameContent,
+  type TagCountQuery,
+  type TagKey,
+  type TagNameCount,
+  type TokenWrittenNote,
+  type TrashedNote,
+  tagKey,
+  tagOf,
+  tokyoDay,
+  type Visibility,
+} from '@knowledge/core';
+import { isUuid } from '../ids/uuidv7.js';
+import type { MemoryUserRepository } from '../users/memory.js';
+import { draftCursor } from './draft-cursor.js';
+
+/** 版。作った時点の下書きを写したもの */
+interface RevisionRow extends Omit<Revision, 'author'> {
+  id: string;
+  authorId: string;
+  tokenId: string | null;
+  /** ほかの人に見せた版なら、1 つ前に見せた版から足した・消した文字数。見せていなければ null */
+  shared: DiffStats | null;
+  /** 公開したことがあるか */
+  everPublished: boolean;
+}
+
+/** メモリーに持つノートの行。notes と、版・公開中の版のリンクを 1 つにまとめたもの */
+interface NoteRow {
+  id: string;
+  /** 通し番号 */
+  number: number;
+  ownerId: string;
+  /** 下書き */
+  title: string;
+  tags: string[];
+  emoji: string | null;
+  aiGenerated: boolean;
+  body: string;
+  visibility: Visibility;
+  /** 読める人として指定した人の ID。visibility が restricted でなければ空 */
+  readerIds: string[];
+  /** 共同編集者の ID。非公開ノートでは空 */
+  coEditorIds: string[];
+  createdByType: AuthorType;
+  lastEditedByType: AuthorType;
+  version: number;
+  session: OpenSession | null;
+  /** 古い順 */
+  revisions: RevisionRow[];
+  /** 本文にファイルを書き入れた人（重なりなし） */
+  attachmentWriters: AttachmentWriter[];
+  /** 公開中の版と、公開するときに変換した HTML。まだ公開していなければ null */
+  published: {
+    revision: RevisionRow;
+    renderedHtml: string;
+    headings: NoteHeading[];
+    /** 公開するときに本文から作った書き出し */
+    excerpt: string;
+    at: Date;
+    /** 初めて公開した日時 */
+    firstAt: Date;
+    /** 公開中の版の本文の内部リンクのリンク先（重複なし）と、そのまわり */
+    links: OutgoingLink[];
+    /** 公開中の版の本文で呼んだ人（重複なし）と、呼んだ所の一文 */
+    mentions: NoteMention[];
+  } | null;
+  lastFeedAt: Date | null;
+  /** 持ち主が一覧の先頭に留めているか */
+  pinned: boolean;
+  acceptsComments: boolean;
+  status: NoteStatus;
+  /** ゴミ箱に移したときの記録。ゴミ箱になければ null */
+  trash: NoteTrash | null;
+  /** 作成の要求の Idempotency-Key。持ち主ごとに一意 */
+  idempotency: IdempotencyKey | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** listDrafts の state に当たるノートか */
+function inDraftState(draft: NoteDraft, state: DraftState): boolean {
+  const { publishedRevision, visibility, hasUnpublishedChanges } = draft;
+  switch (state) {
+    case 'drafts':
+      return inDraftState(draft, 'unpublished') || inDraftState(draft, 'changed');
+    case 'unpublished':
+      return publishedRevision === null;
+    case 'changed':
+      return publishedRevision !== null && hasUnpublishedChanges;
+    case 'public':
+    case 'restricted':
+    case 'private':
+      return publishedRevision !== null && visibility === state;
+    case 'all':
+    case 'co_editing':
+      return true;
+  }
+}
+
+/**
+ * メモリーに持つノート。テストや手元の試行で使う。
+ * 1 つのプロセスの中で、decide の前後に await を挟まないので、読み直しから書き込みまでがほかの操作と混ざらない
+ */
+export class MemoryNoteRepository implements NoteRepository {
+  private readonly rows = new Map<string, NoteRow>();
+  /** アウトボックスに記録したイベント（古い順） */
+  readonly events: DomainEvent[] = [];
+  /** 外部連携向けの変更履歴（書いた順） */
+  private readonly changes: NoteChange[] = [];
+  /** 最後に振った通し番号 */
+  private lastNumber = 0;
+
+  constructor(private readonly users: MemoryUserRepository) {}
+
+  async create(c: NoteCreation): Promise<NoteCreationResult> {
+    const key = c.idempotency?.key;
+    const existing =
+      key === undefined
+        ? undefined
+        : [...this.rows.values()].find(
+            (r) => r.ownerId === c.ownerId && r.idempotency?.key === key,
+          );
+    if (existing?.idempotency) {
+      return {
+        kind: 'exists',
+        fingerprint: existing.idempotency.fingerprint,
+        draft: this.draftOf(existing),
+        trashed: existing.trash !== null,
+      };
+    }
+    const revision = c.history.kind === 'revision' ? c.history.revision : null;
+    const draft = {
+      title: c.title,
+      tags: [...c.tags],
+      emoji: c.emoji,
+      aiGenerated: c.aiGenerated,
+      body: c.body,
+    };
+    this.lastNumber += 1;
+    const row: NoteRow = {
+      id: c.id,
+      number: this.lastNumber,
+      ownerId: c.ownerId,
+      ...draft,
+      visibility: c.visibility,
+      readerIds: [],
+      coEditorIds: [],
+      createdByType: c.authorType,
+      lastEditedByType: c.authorType,
+      version: 0,
+      session:
+        c.history.kind === 'session'
+          ? { editorId: c.ownerId, startedAt: c.at, lastEditedAt: c.at }
+          : null,
+      revisions: revision ? [revisionRow(revision, draft, c.at)] : [],
+      attachmentWriters: newAttachmentWriters('', c.body, c.ownerId),
+      published: null,
+      lastFeedAt: null,
+      pinned: false,
+      acceptsComments: true,
+      status: 'normal',
+      trash: null,
+      idempotency: c.idempotency,
+      createdAt: c.at,
+      updatedAt: c.at,
+    };
+    this.rows.set(c.id, row);
+    this.events.push(...c.events);
+    return { kind: 'created', draft: this.draftOf(row) };
+  }
+
+  async findById(id: string): Promise<Note | null> {
+    const row = this.lock(id);
+    const summary = row && this.summaryOf(row);
+    if (!row?.published || !summary) return null;
+    const { revision, renderedHtml, headings } = row.published;
+    return {
+      ...summary,
+      published: true,
+      body: revision.body,
+      renderedHtml,
+      headings,
+      revision: revision.number,
+      firstPublishedAt: row.published.firstAt,
+      deletedAt: row.trash?.deletedAt ?? null,
+      acceptsComments: row.acceptsComments,
+      readerIds: [...row.readerIds],
+      coEditorIds: [...row.coEditorIds],
+    };
+  }
+
+  async findDraft(id: string): Promise<NoteDraft | null> {
+    const row = this.lock(id);
+    return row ? this.draftOf(row) : null;
+  }
+
+  /** 持ち主が指定した人（読める人か共同編集者）。ユーザー名の順 */
+  private peopleOf(ids: string[]): NoteOwner[] {
+    return ids
+      .flatMap((id) => this.users.owner(id) ?? [])
+      .toSorted((a, b) => (a.handle < b.handle ? -1 : 1));
+  }
+
+  private editingOf({ session }: NoteRow): NoteDraft['editing'] {
+    const editor = session && this.users.owner(session.editorId);
+    if (!editor) return null;
+    return { editor, startedAt: session.startedAt, lastEditedAt: session.lastEditedAt };
+  }
+
+  private forUpdate(row: NoteRow): NoteForUpdate {
+    return {
+      ...forUpdate(row),
+      readers: this.peopleOf(row.readerIds),
+      coEditors: this.peopleOf(row.coEditorIds),
+    };
+  }
+
+  private draftOf(row: NoteRow): NoteDraft {
+    return {
+      id: row.id,
+      ownerId: row.ownerId,
+      visibility: row.visibility,
+      readers: this.peopleOf(row.readerIds),
+      coEditors: this.peopleOf(row.coEditorIds),
+      editing: this.editingOf(row),
+      deletedAt: row.trash?.deletedAt ?? null,
+      title: row.title,
+      tags: [...row.tags],
+      emoji: row.emoji,
+      aiGenerated: row.aiGenerated,
+      body: row.body,
+      version: row.version,
+      publishedRevision: row.published?.revision.number ?? null,
+      // 中核の publishNote と同じ決まり。公開したことがあれば題・タグ（並びも）・絵文字・AI 生成の印・本文で比べ、なければ書いたものがあるか
+      hasUnpublishedChanges:
+        row.published === null
+          ? row.session !== null || row.revisions.length > 0
+          : row.title !== row.published.revision.title ||
+            row.tags.join('\n') !== row.published.revision.tags.join('\n') ||
+            row.emoji !== row.published.revision.emoji ||
+            row.aiGenerated !== row.published.revision.aiGenerated ||
+            row.body !== row.published.revision.body,
+      pinned: row.pinned,
+      acceptsComments: row.acceptsComments,
+      status: row.status,
+      lastEditedByType: row.lastEditedByType,
+      updatedAt: row.updatedAt,
+    };
+  }
+
+  async list(q: NoteListQuery): Promise<NoteListPage> {
+    const { after } = q;
+    const matched = [...this.rows.values()]
+      .flatMap((row) => this.listedSummary(row, q.readableBy) ?? [])
+      .filter(
+        (note) =>
+          (!q.publishedOnly || note.published) &&
+          (!q.publicOnly || note.visibility === 'public') &&
+          (q.ownerHandle === undefined || note.owner.handle === q.ownerHandle) &&
+          (q.tag === undefined || tagKeysOf(note).includes(q.tag)) &&
+          (q.followed === undefined ||
+            q.followed.ownerIds.includes(note.owner.id) ||
+            tagKeysOf(note).some((key) => q.followed?.tags.includes(key))) &&
+          (q.muted === undefined || !isMuted(note, { userId: q.readableBy }, q.muted)) &&
+          (q.unread === undefined ||
+            (note.owner.id !== q.readableBy && !q.unread.readNoteIds.includes(note.id))) &&
+          (q.updatedSince === undefined || note.updatedAt >= q.updatedSince) &&
+          (after === undefined || newestFirst(after, note) < 0),
+      )
+      .toSorted(newestFirst);
+    const notes = matched.slice(0, q.limit);
+    const last = notes.at(-1);
+    return {
+      notes,
+      next: matched.length > q.limit && last ? { updatedAt: last.updatedAt, id: last.id } : null,
+    };
+  }
+
+  async listDrafts(q: DraftListQuery): Promise<DraftListPage> {
+    const { after } = q;
+    const order = (a: DraftCursor, b: DraftCursor) =>
+      (q.pinnedFirst ? Number(b.pinned ?? false) - Number(a.pinned ?? false) : 0) ||
+      newestFirst(a, b);
+    const matched = (await Promise.all([...this.rows.keys()].map((id) => this.findDraft(id))))
+      .filter(
+        (draft): draft is NoteDraft =>
+          draft !== null &&
+          (q.state === 'co_editing'
+            ? draft.coEditors.some((person) => person.id === q.userId)
+            : draft.ownerId === q.userId) &&
+          draft.deletedAt === null &&
+          inDraftState(draft, q.state ?? 'drafts') &&
+          (q.tag === undefined || tagKeysOf(draft).includes(q.tag)) &&
+          (q.title === undefined || draft.title === q.title) &&
+          matchesSearch({ ...draft, attachments: [] }, { terms: q.terms ?? [], target: 'any' }) &&
+          (after === undefined || order(after, draft) < 0),
+      )
+      .toSorted(order);
+    const drafts = matched.slice(0, q.limit);
+    const last = drafts.at(-1);
+    return {
+      drafts,
+      next: matched.length > q.limit && last ? draftCursor(last, q) : null,
+    };
+  }
+
+  async countOwn(userId: string): Promise<OwnNoteCounts> {
+    const limit = Number.POSITIVE_INFINITY;
+    const drafts = async (state: DraftState) =>
+      (await this.listDrafts({ userId, state, limit })).drafts;
+    const all = await drafts('all');
+    return {
+      all: all.length,
+      unpublished: (await drafts('unpublished')).length,
+      changed: (await drafts('changed')).length,
+      public: (await drafts('public')).length,
+      restricted: (await drafts('restricted')).length,
+      private: (await drafts('private')).length,
+      co_editing: (await drafts('co_editing')).length,
+      tags: nameCounts(all.flatMap((draft) => draft.tags)),
+    };
+  }
+
+  async setPinned(id: string, ownerId: string, pinned: boolean): Promise<boolean> {
+    const row = this.lock(id);
+    if (row === null || row.ownerId !== ownerId || row.trash !== null) return false;
+    row.pinned = pinned;
+    return true;
+  }
+
+  async setStatus(id: string, ownerId: string, status: NoteStatus, at: Date): Promise<boolean> {
+    const row = this.lock(id);
+    if (row === null || row.ownerId !== ownerId || row.trash !== null) return false;
+    if (row.status === status) return true;
+    row.status = status;
+    this.recordChange(id, 'status', at);
+    return true;
+  }
+
+  async setAcceptsComments(
+    id: string,
+    ownerId: string,
+    acceptsComments: boolean,
+  ): Promise<boolean> {
+    const row = this.lock(id);
+    if (row === null || row.ownerId !== ownerId || row.trash !== null) return false;
+    row.acceptsComments = acceptsComments;
+    return true;
+  }
+
+  async findSummaries(ids: string[], readableBy: string): Promise<NoteSummary[]> {
+    return ids.flatMap((id) => {
+      const row = this.lock(id);
+      const note = row && this.listedSummary(row, readableBy);
+      return note ? [note] : [];
+    });
+  }
+
+  async findLinkPreviews(ids: string[], readableBy: string): Promise<LinkPreview[]> {
+    return ids.flatMap((id) => {
+      const row = this.lock(id);
+      const note = row && this.listedSummary(row, readableBy);
+      return row?.published && note ? [{ note, excerpt: row.published.excerpt }] : [];
+    });
+  }
+
+  async findRevisionNumbers(revisionIds: string[]): Promise<Map<string, number>> {
+    const wanted = new Set(revisionIds);
+    return new Map(
+      [...this.rows.values()].flatMap((row) =>
+        row.revisions.filter((r) => wanted.has(r.id)).map((r) => [r.id, r.number] as const),
+      ),
+    );
+  }
+
+  async hasSharedNotes(ownerId: string): Promise<boolean> {
+    return [...this.rows.values()].some(
+      (row) => row.ownerId === ownerId && row.revisions.some((r) => r.shared !== null),
+    );
+  }
+
+  async findPublishedBodies(ids: string[], readableBy: string): Promise<PublishedBody[]> {
+    return ids.flatMap((id) => {
+      const row = this.lock(id);
+      const published = row?.published;
+      return row && published && isListedFor(accessOf(row), readableBy)
+        ? [
+            {
+              id,
+              revision: published.revision.number,
+              body: published.revision.body,
+              headings: published.headings,
+            },
+          ]
+        : [];
+    });
+  }
+
+  async listPublicAfter(afterNumber: number, limit: number): Promise<PublicNote[]> {
+    return [...this.rows.values()]
+      .filter((row) => row.visibility === 'public' && row.trash === null)
+      .flatMap((row) => {
+        const note = this.summaryOf(row);
+        return row.published && note && note.number > afterNumber
+          ? [{ ...note, body: row.published.revision.body }]
+          : [];
+      })
+      .toSorted((a, b) => a.number - b.number)
+      .slice(0, limit);
+  }
+
+  async countTags({
+    readableBy,
+    author,
+    publicOnly,
+    keys,
+  }: TagCountQuery): Promise<TagNameCount[]> {
+    const listed = [...this.rows.values()]
+      .flatMap((row) => this.listedSummary(row, readableBy) ?? [])
+      .filter(
+        (note) =>
+          (author === undefined || note.owner.handle === author) &&
+          (!publicOnly || note.visibility === 'public'),
+      );
+    return nameCounts(listed.flatMap((note) => note.tags)).filter(
+      ({ key }) => keys === undefined || keys.includes(key),
+    );
+  }
+
+  async latestPublicLink(fromOwnerId: string, toOwnerId: string) {
+    const isPublicOf = (row: NoteRow | undefined, ownerId: string) =>
+      row !== undefined &&
+      row.ownerId === ownerId &&
+      row.published !== null &&
+      row.visibility === 'public' &&
+      accessOf(row).deletedAt === null;
+    const [latest] = [...this.rows.values()]
+      .filter((row) => isPublicOf(row, fromOwnerId))
+      .flatMap((row) =>
+        (row.published?.links ?? [])
+          .filter((link) => isPublicOf(this.rows.get(link.targetId), toOwnerId))
+          .flatMap((link) => {
+            const target = this.rows.get(link.targetId);
+            const from = this.summaryOf(row);
+            const to = target && this.summaryOf(target);
+            return from && to ? [{ from, to }] : [];
+          }),
+      )
+      .toSorted((a, b) => newestFirst(a.from, b.from) || (a.to.id < b.to.id ? 1 : -1));
+    return latest === undefined
+      ? null
+      : {
+          from: { id: latest.from.id, title: latest.from.title },
+          to: { id: latest.to.id, title: latest.to.title },
+        };
+  }
+
+  async listAuthors(q: {
+    text: string;
+    readableBy: string;
+    limit: number;
+  }): Promise<AuthorCount[]> {
+    const counts = new Map<string, AuthorCount>();
+    for (const row of this.rows.values()) {
+      const owner = this.listedSummary(row, q.readableBy)?.owner;
+      if (!owner || owner.disabled) continue;
+      if (![owner.displayName, owner.handle].some((name) => foldName(name).includes(q.text))) {
+        continue;
+      }
+      const counted = counts.get(owner.id);
+      counts.set(owner.id, { ...owner, count: (counted?.count ?? 0) + 1 });
+    }
+    return [...counts.values()]
+      .toSorted(
+        (a, b) => b.count - a.count || (a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0),
+      )
+      .slice(0, q.limit);
+  }
+
+  async resolveLinks(
+    refs: NoteLinkRef[],
+    readableBy: string,
+    writers: string[] = [],
+  ): Promise<NoteLink[]> {
+    const own = (note: NoteSummary) => (note.owner.id === readableBy ? 0 : 1);
+    // リンク先にできるのは、公開中の版があって読む人に並べるノート。
+    // 題は、読む人のノートを先に、同じなら一覧の並び（公開した日時の新しい順、同じなら ID の大きい順）で選ぶ
+    const linkable = [...this.rows.values()]
+      .flatMap((row) => {
+        const note = this.listedSummary(row, readableBy);
+        const readableByWriters = writers.every((id) => isListedFor(accessOf(row), id));
+        return row.published !== null && note !== null && readableByWriters ? [note] : [];
+      })
+      .toSorted((a, b) => own(a) - own(b) || newestFirst(a, b));
+    return refs.map((ref) => ({
+      ...ref,
+      targetId:
+        linkable.find((n) =>
+          ref.kind === 'title'
+            ? n.title === ref.title
+            : ref.kind === 'number'
+              ? n.number === ref.number
+              : n.id === ref.id,
+        )?.id ?? null,
+    }));
+  }
+
+  async listBacklinks(targetId: string, readableBy: string): Promise<Backlink[]> {
+    return [...this.rows.values()]
+      .flatMap((row) => {
+        const note = this.listedSummary(row, readableBy);
+        const link = row.published?.links.find((l) => l.targetId === targetId);
+        return note !== null && row.published && row.id !== targetId && link
+          ? [{ note, revision: row.published.revision.number, context: link.context }]
+          : [];
+      })
+      .toSorted((a, b) => newestFirst(a.note, b.note));
+  }
+
+  async listOutgoingLinks(sourceId: string, readableBy: string): Promise<LinkedNote[]> {
+    const links = this.lock(sourceId)?.published?.links ?? [];
+    return links
+      .flatMap(({ targetId, context }) => {
+        const target = targetId === sourceId ? null : this.publishedNote(targetId, readableBy);
+        return target === null ? [] : [{ ...target, context }];
+      })
+      .toSorted((a, b) => newestFirst(a.note, b.note));
+  }
+
+  async listMentions(noteId: string): Promise<NoteMention[]> {
+    return (this.lock(noteId)?.published?.mentions ?? []).map((m) => ({ ...m }));
+  }
+
+  async findPublishedByTitles(titles: string[], readableBy: string): Promise<PublishedNote[]> {
+    const wanted = new Set(titles);
+    return [...this.rows.keys()].flatMap((id) => {
+      const found = this.publishedNote(id, readableBy);
+      return found !== null && wanted.has(found.note.title) ? [found] : [];
+    });
+  }
+
+  async countBacklinks(targetIds: string[], readableBy: string): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    for (const targetId of targetIds) {
+      const count = (await this.listBacklinks(targetId, readableBy)).length;
+      if (count > 0) counts.set(targetId, count);
+    }
+    return counts;
+  }
+
+  async listPublished(ownerId: string): Promise<NoteSummary[]> {
+    return [...this.rows.values()]
+      .flatMap((row) => {
+        const note = row.ownerId === ownerId ? this.listedSummary(row, ownerId) : null;
+        return note?.published ? [note] : [];
+      })
+      .toSorted(newestFirst);
+  }
+
+  async countHumanRevisionsByDay(authorId: string, since: Date): Promise<DayCount[]> {
+    const counts = new Map<string, number>();
+    for (const row of this.rows.values()) {
+      for (const r of row.revisions) {
+        if (r.authorId !== authorId || r.authorType !== 'human' || r.createdAt < since) continue;
+        const day = tokyoDay(r.createdAt);
+        counts.set(day, (counts.get(day) ?? 0) + 1);
+      }
+    }
+    return [...counts].map(([day, count]) => ({ day, count }));
+  }
+
+  async listRevisions(noteId: string, scope: RevisionScope): Promise<RevisionSummary[]> {
+    return this.revisionsIn(noteId, scope)
+      .map(({ tags, emoji, aiGenerated, body, ...summary }) => summary)
+      .toReversed();
+  }
+
+  async findRevision(
+    noteId: string,
+    number: number,
+    scope: RevisionScope,
+  ): Promise<Revision | null> {
+    return this.revisionsIn(noteId, scope).find((r) => r.number === number) ?? null;
+  }
+
+  async isPublishedRevision(
+    noteId: string,
+    number: number,
+    scope: RevisionScope,
+  ): Promise<boolean> {
+    return (this.lock(noteId)?.revisions ?? []).some(
+      (r) => r.number === number && r.everPublished && (scope === 'all' || r.shared !== null),
+    );
+  }
+
+  async listTokenWrites(
+    userId: string,
+    tokenId: string,
+    since: Date | null,
+  ): Promise<TokenWrittenNote[]> {
+    return [...this.rows.values()]
+      .flatMap((row) => {
+        const byToken = (r: RevisionRow) =>
+          r.tokenId === tokenId && (since === null || r.createdAt >= since);
+        const last = row.revisions.findLast(byToken);
+        const latest = row.revisions.at(-1);
+        const before = row.revisions.findLast((r) => !byToken(r));
+        if (!isDraftShownTo(accessOf(row), userId) || !last || !latest) return [];
+        const note: TokenWrittenNote = {
+          id: row.id,
+          title: row.title,
+          createdByType: row.createdByType,
+          editing: row.session !== null,
+          latestRevision: latest.number,
+          revisionBefore: before?.number ?? null,
+          restoredSince: row.revisions.some(
+            (r) => !byToken(r) && r.trigger === 'restore' && r.number > last.number,
+          ),
+          draftAsBefore: sameContent(row, before ?? EMPTY_CONTENT),
+          publishedRevision: row.published?.revision.number ?? null,
+          publishedAsBefore:
+            row.published !== null && sameContent(row.published.revision, before ?? EMPTY_CONTENT),
+        };
+        return [{ note, writtenAt: last.createdAt }];
+      })
+      .toSorted(
+        (a, b) => b.writtenAt.getTime() - a.writtenAt.getTime() || (a.note.id < b.note.id ? 1 : -1),
+      )
+      .map(({ note }) => note);
+  }
+
+  /** scope の範囲の版を古い順に。shared ならほかの人に見せた版だけを、1 つ前に見せた版と比べた文字数にする */
+  private revisionsIn(noteId: string, scope: RevisionScope): Revision[] {
+    return (this.lock(noteId)?.revisions ?? []).flatMap(
+      ({ id, authorId, tokenId, shared, everPublished, ...rest }) => {
+        const author = this.users.owner(authorId);
+        if (!author) return [];
+        const revision = { ...rest, author };
+        if (scope === 'all') return [revision];
+        return shared === null
+          ? []
+          : [{ ...revision, charsAdded: shared.added, charsRemoved: shared.removed }];
+      },
+    );
+  }
+
+  async usedAttachmentIds(ids: string[]): Promise<string[]> {
+    // 公開中の版も版の 1 つ
+    const bodies = [...this.rows.values()].flatMap((r) => [
+      r.body,
+      ...r.revisions.map((v) => v.body),
+    ]);
+    const used = new Set(bodies.flatMap(attachmentIdsIn));
+    return ids.filter((id) => used.has(id));
+  }
+
+  async isAttachmentListedFor(
+    { id: attachmentId, uploaderId }: Pick<Attachment, 'id' | 'uploaderId'>,
+    readableBy: string,
+  ): Promise<boolean> {
+    // 下書きと公開中の版の本文から、その都度読み取る（PostgreSQL の実装は書くたびに note_attachments へ記録する）
+    return [...this.rows.values()].some((row) => {
+      const { ownerId, attachmentWriters: writers } = row;
+      if (!hasWritten({ ownerId, writers }, { attachmentId, writerId: uploaderId })) return false;
+      const bodies = { draft: row.body, published: row.published?.revision.body ?? '' };
+      return (['draft', 'published'] as const).some(
+        (body) =>
+          isBodyShownTo(accessOf(row), body, readableBy) &&
+          attachmentIdsIn(bodies[body]).includes(attachmentId),
+      );
+    });
+  }
+
+  async listAttachmentWriters(noteId: string): Promise<AttachmentWriter[]> {
+    return [...(this.lock(noteId)?.attachmentWriters ?? [])];
+  }
+
+  async listWriters(noteId: string): Promise<string[]> {
+    return [...new Set((this.lock(noteId)?.revisions ?? []).map((r) => r.authorId))];
+  }
+
+  /** readableBy の人に並べるノート（isListedFor）なら、その見出し。並べないか持ち主がいなければ null */
+  private listedSummary(row: NoteRow, readableBy: string): NoteSummary | null {
+    return isListedFor(accessOf(row), readableBy) ? this.summaryOf(row) : null;
+  }
+
+  /** readableBy の人に並べる、公開したノートの見出しと公開中の版の番号。ほかは null */
+  private publishedNote(id: string, readableBy: string): PublishedNote | null {
+    const row = this.lock(id);
+    const note = row && this.listedSummary(row, readableBy);
+    return row?.published && note ? { note, revision: row.published.revision.number } : null;
+  }
+
+  /**
+   * 公開したノートは公開中の版の内容を、まだ公開していないノートは下書きの題と AI 生成の印を見せる。持ち主がいなければ null
+   */
+  private summaryOf(row: NoteRow): NoteSummary | null {
+    const owner = this.users.owner(row.ownerId);
+    if (!owner) return null;
+    const { published } = row;
+    return {
+      id: row.id,
+      number: row.number,
+      owner,
+      published: published !== null,
+      title: published?.revision.title ?? row.title,
+      tags: [...(published?.revision.tags ?? [])],
+      emoji: published?.revision.emoji ?? null,
+      aiGenerated: published?.revision.aiGenerated ?? row.aiGenerated,
+      revision: published?.revision.number ?? null,
+      visibility: row.visibility,
+      status: row.status,
+      createdByType: row.createdByType,
+      lastEditedByType: published?.revision.authorType ?? row.lastEditedByType,
+      createdAt: row.createdAt,
+      updatedAt: published?.at ?? row.updatedAt,
+    };
+  }
+
+  async update(
+    id: string,
+    decide: (current: NoteForUpdate | null) => NoteUpdateDecision,
+  ): Promise<Decided<NoteUpdateDecision>> {
+    const row = this.lock(id);
+    const decision = decide(row && this.forUpdate(row));
+    if (decision.kind !== 'write' || row === null)
+      return { decision, draft: await this.findDraft(id) };
+
+    const u = decision.update;
+    const { history } = u;
+    const written = {
+      title: u.title,
+      tags: [...u.tags],
+      emoji: u.emoji,
+      aiGenerated: u.aiGenerated,
+      body: u.body,
+    };
+    this.rows.set(id, {
+      ...row,
+      ...written,
+      // 自動保存は人、独立した版を作る書き込みはその版を書いた人
+      lastEditedByType: history.kind === 'standalone' ? history.revision.authorType : 'human',
+      version: u.version,
+      ...(history.kind === 'standalone'
+        ? {
+            session: null,
+            revisions: [
+              ...row.revisions,
+              // 割り込まれた人の版には書く前の内容を、書き込みの版には書いた内容を写す
+              ...(history.interrupted ? [revisionRow(history.interrupted, row, u.at)] : []),
+              revisionRow(history.revision, written, u.at),
+            ],
+          }
+        : { session: { ...history.session, lastEditedAt: u.at } }),
+      attachmentWriters: [
+        ...row.attachmentWriters,
+        ...(u.filesWrittenBy === null
+          ? []
+          : newAttachmentWriters(row.body, u.body, u.filesWrittenBy)
+        ).filter(
+          (added) =>
+            !row.attachmentWriters.some(
+              (w) => w.attachmentId === added.attachmentId && w.writerId === added.writerId,
+            ),
+        ),
+      ],
+      updatedAt: u.at,
+    });
+    this.events.push(...u.events);
+    return { decision, draft: await this.findDraft(id) };
+  }
+
+  async listOpenSessions(): Promise<OpenSessionEntry[]> {
+    return [...this.rows.values()].flatMap((row) =>
+      row.session === null ? [] : [{ noteId: row.id, session: row.session }],
+    );
+  }
+
+  async closeSession(
+    id: string,
+    decide: (current: NoteForUpdate | null) => SessionClosing | null,
+  ): Promise<Decided<SessionClosing | null>> {
+    const row = this.lock(id);
+    const closing = decide(row && this.forUpdate(row));
+    if (closing === null || row === null)
+      return { decision: closing, draft: await this.findDraft(id) };
+
+    // 本文は変えないので、バージョン番号・更新日時・最後に書いた人・タグ・公開中の版はそのまま
+    this.rows.set(id, {
+      ...row,
+      session: closing.next && { ...closing.next, lastEditedAt: null },
+      revisions: closing.revision
+        ? [...row.revisions, revisionRow(closing.revision, row, closing.at)]
+        : row.revisions,
+    });
+    this.events.push(...closing.events);
+    return { decision: closing, draft: await this.findDraft(id) };
+  }
+
+  async publish(
+    id: string,
+    decide: (current: NoteForUpdate | null) => NotePublishDecision,
+  ): Promise<Decided<NotePublishDecision>> {
+    const row = this.lock(id);
+    const decision = decide(row && this.forUpdate(row));
+    if (decision.kind !== 'publish' || row === null)
+      return { decision, draft: await this.findDraft(id) };
+
+    const p = decision.publication;
+    const created = p.revision
+      ? [...row.revisions, revisionRow(p.revision, row, p.at)]
+      : row.revisions;
+    const latest = created.at(-1);
+    if (latest === undefined) throw new Error(`ノート ${id} には公開する版がありません`);
+    // 公開する版は最新の版。ほかの人に見せるなら、見せた版にする
+    const revision = {
+      ...latest,
+      everPublished: true,
+      ...(p.share === null ? {} : { shared: { ...p.share } }),
+    };
+    // 本文は変えないので、バージョン番号・更新日時はそのまま
+    this.rows.set(id, {
+      ...row,
+      session: null,
+      revisions: [...created.slice(0, -1), revision],
+      published: {
+        revision,
+        renderedHtml: p.renderedHtml,
+        headings: [...p.headings],
+        excerpt: p.excerpt,
+        at: p.at,
+        firstAt: row.published?.firstAt ?? p.at,
+        links: p.links.map((l) => ({ ...l })),
+        mentions: p.mentions.map((m) => ({ ...m })),
+      },
+      lastFeedAt: p.lastFeedAt,
+    });
+    this.recordChange(id, 'publish', p.at);
+    this.events.push(...p.events);
+    return { decision, draft: await this.findDraft(id) };
+  }
+
+  async changeAccess(
+    id: string,
+    decide: (current: NoteForUpdate | null) => NoteAccessDecision,
+  ): Promise<Decided<NoteAccessDecision>> {
+    const row = this.lock(id);
+    const decision = decide(row && this.forUpdate(row));
+    if (decision.kind !== 'write' || row === null)
+      return { decision, draft: await this.findDraft(id) };
+
+    // 本文は変えないので、バージョン番号・更新日時・セッション・公開中の版はそのまま
+    const { visibility, readerIds, coEditorIds, at, trash, share } = decision.change;
+    this.rows.set(id, {
+      ...row,
+      visibility,
+      readerIds: [...readerIds],
+      coEditorIds: [...coEditorIds],
+      trash: trash && { ...trash },
+      ...(share === null ? {} : this.sharePublished(row, share)),
+    });
+    this.recordChange(id, trash === null ? 'visibility' : 'delete', at);
+    this.events.push(...decision.change.events);
+    return { decision, draft: await this.findDraft(id) };
+  }
+
+  async listTrash(ownerId: string): Promise<TrashedNote[]> {
+    return [...this.rows.values()]
+      .flatMap((row) =>
+        row.ownerId === ownerId && row.trash !== null
+          ? [{ id: row.id, title: row.title, body: row.body, ...row.trash }]
+          : [],
+      )
+      .toSorted(
+        (a, b) =>
+          b.deletedAt.getTime() - a.deletedAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+      );
+  }
+
+  async purgeTrashed(now: Date, eventsFor: (noteId: string) => DomainEvent[]): Promise<number> {
+    return this.purge((row) => row.trash !== null && row.trash.purgeAfter <= now, eventsFor);
+  }
+
+  async purgeTrashedNote(
+    id: string,
+    ownerId: string,
+    eventsFor: (noteId: string) => DomainEvent[],
+  ): Promise<boolean> {
+    const mine = (row: NoteRow) => row.id === id && row.ownerId === ownerId && row.trash !== null;
+    return this.purge(mine, eventsFor) > 0;
+  }
+
+  /** which に当たるノートを完全に消し、消した数を返す */
+  private purge(which: (row: NoteRow) => boolean, eventsFor: (noteId: string) => DomainEvent[]) {
+    const purged = new Set([...this.rows.values()].filter(which).map((row) => row.id));
+    for (const id of purged) {
+      this.rows.delete(id);
+      this.events.push(...eventsFor(id));
+    }
+    // ほかのノートから消したノートへのリンクは、バックリンクに数えないので外す（リンク元の HTML のリンクはそのまま）
+    for (const row of this.rows.values()) {
+      const { published } = row;
+      if (!published?.links.some((l) => purged.has(l.targetId))) continue;
+      const links = published.links.filter((l) => !purged.has(l.targetId));
+      this.rows.set(row.id, { ...row, published: { ...published, links } });
+    }
+    return purged.size;
+  }
+
+  async listChanges(afterSeq: number | null, limit: number): Promise<NoteChange[]> {
+    return this.changes
+      .filter((change) => afterSeq === null || change.seq > afterSeq)
+      .slice(0, limit)
+      .map((change) => ({ ...change }));
+  }
+
+  async latestChangeSeq(): Promise<number> {
+    return this.changes.at(-1)?.seq ?? 0;
+  }
+
+  /** 外部連携向けの変更履歴に 1 行足す。完全に消しても残す */
+  private recordChange(noteId: string, kind: NoteChange['kind'], at: Date) {
+    this.changes.push({ seq: this.changes.length + 1, noteId, kind, at });
+  }
+
+  /** 公開中の版をほかの人に見せた版にした、版と公開中の版 */
+  private sharePublished(row: NoteRow, share: DiffStats): Pick<NoteRow, 'revisions' | 'published'> {
+    const { published } = row;
+    if (published === null) throw new Error(`ノート ${row.id} には公開中の版がありません`);
+    const revision = { ...published.revision, shared: { ...share } };
+    return {
+      revisions: row.revisions.map((r) => (r.id === revision.id ? revision : r)),
+      published: { ...published, revision },
+    };
+  }
+
+  /** PostgreSQL の実装の「行をロックして読み直す」にあたる。ID の形が正しくなければ null */
+  private lock(id: string): NoteRow | null {
+    return isUuid(id) ? (this.rows.get(id) ?? null) : null;
+  }
+}
+
+const revisionRow = (
+  revision: NewRevision,
+  draft: Pick<NoteDraft, 'title' | 'tags' | 'emoji' | 'aiGenerated' | 'body'>,
+  at: Date,
+): RevisionRow => ({
+  id: revision.id,
+  number: revision.number,
+  title: draft.title,
+  tags: [...draft.tags],
+  emoji: draft.emoji,
+  aiGenerated: draft.aiGenerated,
+  body: draft.body,
+  authorId: revision.authorId,
+  tokenId: revision.tokenId,
+  authorType: revision.authorType,
+  trigger: revision.trigger,
+  charsAdded: revision.charsAdded,
+  charsRemoved: revision.charsRemoved,
+  startedAt: revision.startedAt,
+  endedAt: revision.endedAt,
+  shared: null,
+  everPublished: false,
+  createdAt: at,
+});
+
+const tagKeysOf = ({ tags }: { tags: string[] }): TagKey[] => tags.map(tagKey);
+
+/** タグの表記ごとの数 */
+function nameCounts(names: string[]): TagNameCount[] {
+  const counts = new Map<string, number>();
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return [...counts].map(([name, count]) => ({ ...tagOf(name), count }));
+}
+
+/** 一覧に並べるかの判定に使う情報 */
+const accessOf = (row: NoteRow) => ({
+  ownerId: row.ownerId,
+  visibility: row.visibility,
+  readerIds: row.readerIds,
+  coEditorIds: row.coEditorIds,
+  deletedAt: row.trash?.deletedAt ?? null,
+  published: row.published !== null,
+});
+
+/** 一覧の並び（更新日時の新しい順、同じなら ID の大きい順）で、a が b より前なら負、後ろなら正 */
+const newestFirst = (a: NoteCursor, b: NoteCursor): number =>
+  b.updatedAt.getTime() - a.updatedAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+
+const forUpdate = (row: NoteRow): Omit<NoteForUpdate, 'readers' | 'coEditors'> => {
+  const latest = row.revisions.at(-1);
+  const published = row.published?.revision;
+  const shared = row.revisions.findLast((r) => r.shared !== null);
+  return {
+    ownerId: row.ownerId,
+    visibility: row.visibility,
+    deletedAt: row.trash?.deletedAt ?? null,
+    version: row.version,
+    title: row.title,
+    tags: [...row.tags],
+    emoji: row.emoji,
+    aiGenerated: row.aiGenerated,
+    body: row.body,
+    session: row.session,
+    latestRevision: latest
+      ? { id: latest.id, number: latest.number, body: latest.body, authorType: latest.authorType }
+      : null,
+    publishedRevision: published
+      ? {
+          number: published.number,
+          title: published.title,
+          tags: [...published.tags],
+          emoji: published.emoji,
+          aiGenerated: published.aiGenerated,
+          body: published.body,
+        }
+      : null,
+    sharedRevision: shared ? { number: shared.number, body: shared.body } : null,
+    lastFeedAt: row.lastFeedAt,
+  };
+};

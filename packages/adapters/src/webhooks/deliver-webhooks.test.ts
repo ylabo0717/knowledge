@@ -1,0 +1,195 @@
+import {
+  deliverWebhooks,
+  type WebhookMessage,
+  type WebhookSender,
+  type WebhookSendResult,
+} from '@knowledge/core';
+import { describe, expect, it } from 'vitest';
+import { uuidV7Ids } from '../ids/uuidv7.js';
+import { MemoryUserRepository } from '../users/memory.js';
+import { MemoryWebhookRepository } from './memory.js';
+
+/** 送り先・変更履歴の位置・送る口をつないだ、知らせの配信の全体の振る舞い */
+
+const start = new Date('2026-12-23T10:00:00+09:00');
+const delivered: WebhookSendResult = { kind: 'delivered' };
+const failed: WebhookSendResult = { kind: 'failed', reason: 'HTTP_500', code: null };
+
+async function setup(...urls: string[]) {
+  let now = start;
+  let latest = 0;
+  const users = new MemoryUserRepository();
+  const createdBy = users.insert({ handle: 'admin', role: 'admin' });
+  const webhooks = new MemoryWebhookRepository(users);
+  const sent: { url: string; message: WebhookMessage }[] = [];
+  /** 送ったときの結果。テストが差し替える */
+  let answer: WebhookSender['send'] = async () => delivered;
+  const deps = {
+    notes: { latestChangeSeq: async () => latest },
+    webhooks,
+    sender: {
+      send: (target, message) => {
+        sent.push({ url: target.url, message });
+        return answer(target, message);
+      },
+    } satisfies WebhookSender,
+    clock: { now: () => now },
+  };
+  const ids = new Map<string, string>();
+  for (const url of urls) {
+    const id = uuidV7Ids.newId();
+    ids.set(url, id);
+    await webhooks.create(
+      { id, url, createdBy, createdAt: start },
+      { actorId: createdBy, action: 'webhook.created', targetId: id, detail: url, at: start },
+    );
+  }
+  return {
+    webhooks,
+    sent,
+    idOf: (url: string) => ids.get(url) ?? '',
+    /** 変更を count 件書く */
+    change: (count = 1) => {
+      latest += count;
+    },
+    /** 時計を、始めから minutes 分後にする */
+    at: (minutes: number) => {
+      now = new Date(start.getTime() + minutes * 60_000);
+      return now;
+    },
+    respond: (next: WebhookSender['send']) => {
+      answer = next;
+    },
+    deliver: () => deliverWebhooks(deps),
+  };
+}
+
+const A = 'https://a.example.com/hooks';
+const B = 'https://b.example.com/hooks';
+
+describe('deliverWebhooks', () => {
+  it('登録した送り先には、変更がなくても一度すぐ送り、届けば次の変更まで送らない', async () => {
+    const s = await setup(A);
+    expect(await s.deliver()).toEqual({ delivered: 1, failed: [] });
+    expect(await s.deliver()).toEqual({ delivered: 0, failed: [] });
+    s.change();
+    expect((await s.deliver()).delivered).toBe(1);
+    expect((await s.deliver()).delivered).toBe(0);
+  });
+
+  it('続けて起きた変更は 1 回にまとめ、変更があったことと送る時刻だけを知らせる', async () => {
+    const s = await setup(A);
+    await s.deliver();
+    s.change(25);
+    const at = s.at(3);
+    await s.deliver();
+    expect(s.sent).toHaveLength(2);
+    expect(s.sent[1]).toEqual({
+      url: A,
+      message: { id: expect.any(String), type: 'notes.changed', at },
+    });
+    expect(s.sent[1]?.message.id).not.toBe(s.sent[0]?.message.id);
+  });
+
+  it('送っている間に起きた変更は、次の回に知らせる', async () => {
+    const s = await setup(A);
+    s.respond(async () => {
+      s.change();
+      return delivered;
+    });
+    await s.deliver();
+    s.respond(async () => delivered);
+    expect((await s.deliver()).delivered).toBe(1);
+    expect((await s.deliver()).delivered).toBe(0);
+  });
+
+  it('届かなければ間をあけて同じ ID で送り直し、届けば失敗の回数を数え直す', async () => {
+    const s = await setup(A);
+    s.change();
+    s.respond(async () => failed);
+    expect(await s.deliver()).toEqual({
+      delivered: 0,
+      failed: [
+        {
+          id: s.idOf(A),
+          url: A,
+          attempts: 1,
+          reason: 'HTTP_500',
+          code: null,
+          nextAttemptAt: new Date(start.getTime() + 60_000),
+        },
+      ],
+    });
+    // 1 分後、そこから 2 分後に送り直す
+    const failures: number[] = [];
+    for (const minute of [0.5, 1, 2.9, 3, 6.9, 7]) {
+      s.at(minute);
+      if ((await s.deliver()).failed.length > 0) failures.push(minute);
+    }
+    expect(failures).toEqual([1, 3, 7]);
+    expect(new Set(s.sent.map(({ message }) => message.id)).size).toBe(1);
+
+    s.respond(async () => delivered);
+    s.at(15);
+    expect((await s.deliver()).delivered).toBe(1);
+    s.change();
+    s.respond(async () => failed);
+    expect((await s.deliver()).failed).toMatchObject([
+      { attempts: 1, nextAttemptAt: new Date(start.getTime() + 16 * 60_000) },
+    ]);
+  });
+
+  it('次に送り直す時刻は、送り始めたときでなく失敗が分かったときから数える', async () => {
+    const s = await setup(A);
+    s.respond(async () => {
+      s.at(0.5);
+      return failed;
+    });
+    expect((await s.deliver()).failed).toMatchObject([
+      { nextAttemptAt: new Date(start.getTime() + 1.5 * 60_000) },
+    ]);
+  });
+
+  it('送り先は並べて送り、1 つが返事を待たせても失敗しても、ほかの送り先には届く', async () => {
+    const s = await setup(A, B);
+    let answerA: (result: WebhookSendResult) => void = () => {};
+    let arrivedB: () => void = () => {};
+    const sentToB = new Promise<void>((resolve) => {
+      arrivedB = resolve;
+    });
+    s.respond(({ url }) => {
+      if (url === A) return new Promise((resolve) => (answerA = resolve));
+      arrivedB();
+      return Promise.resolve(delivered);
+    });
+    const result = s.deliver();
+    await sentToB;
+    answerA(failed);
+    expect(await result).toMatchObject({ delivered: 1, failed: [{ url: A }] });
+    expect((await s.webhooks.list()).map(({ url, attempts }) => [url, attempts])).toEqual(
+      expect.arrayContaining([
+        [A, 1],
+        [B, 0],
+      ]),
+    );
+  });
+
+  it('送っている間に消された送り先は、失敗にせずに終える', async () => {
+    const s = await setup(A, B);
+    s.respond(async ({ url }) => {
+      const audit = { actorId: null, targetId: null, detail: null, at: start };
+      await s.webhooks.delete(s.idOf(url), () => ({ ...audit, action: 'webhook.deleted' }));
+      return url === A ? delivered : failed;
+    });
+    await s.deliver();
+    expect(await s.webhooks.list()).toEqual([]);
+    expect(await s.deliver()).toEqual({ delivered: 0, failed: [] });
+  });
+
+  it('失敗の結果の URL には、受け取る側の秘密の値が入りうるクエリーを含めない', async () => {
+    const s = await setup(`${A}?key=s3cret`);
+    s.respond(async () => failed);
+    expect((await s.deliver()).failed).toMatchObject([{ url: A }]);
+    expect(s.sent[0]?.url).toBe(`${A}?key=s3cret`);
+  });
+});

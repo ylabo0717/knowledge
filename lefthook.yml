@@ -1,0 +1,26 @@
+# Git フック。pnpm install のときに lefthook install で入る
+# コミットの前は変えたファイルだけを速く確かめ、push の前に pnpm check で全体を確かめる
+
+pre-commit:
+  parallel: true
+  jobs:
+    - name: biome
+      run: pnpm exec biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+      stage_fixed: true
+    - name: gitleaks
+      run: |
+        if ! command -v gitleaks >/dev/null 2>&1; then
+          echo "gitleaks が見つかりません。入れ方: https://github.com/gitleaks/gitleaks#installing"
+          exit 1
+        fi
+        gitleaks git --pre-commit --staged --redact --no-banner
+
+pre-push:
+  piped: true
+  jobs:
+    # Claude Code が書いたものは、プルリクエストを出す前に見直しを通す（種類は scripts/review-gate.mjs の REVIEWS）
+    - name: review-gate
+      run: node scripts/review-gate.mjs check
+      use_stdin: true
+    - name: check
+      run: pnpm check

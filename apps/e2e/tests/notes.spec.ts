@@ -1,0 +1,407 @@
+import type { Locator, Page } from '@playwright/test';
+import { attachHtml, call } from './awkward-data.ts';
+import { overflowing, overflowingPanels } from './layout.ts';
+import { expect, signUpToTop, test, unique } from './people.ts';
+
+const saved = (page: Page) => page.getByRole('status').filter({ hasText: /^保存済み/ });
+
+/** 新しいノートを書き、保存されるのを待つ。ノートの読む画面のパスを返す */
+async function write(page: Page, title: string, body: string): Promise<string> {
+  await page.goto('/notes/new');
+  await page.getByRole('textbox', { name: 'タイトル' }).fill(title);
+  await page.getByRole('textbox', { name: '本文' }).click();
+  // 空の本文は 1 文字目で行が描き直される。カーソルが戻る前に続きを打つと、Safari は続きを先頭に入れる（人の打つ速さでは起きない）
+  const first = body.slice(0, 1);
+  await page.keyboard.type(first);
+  await expect.poll(() => page.evaluate(() => getSelection()?.anchorOffset)).toBe(first.length);
+  await page.keyboard.type(body.slice(1));
+  await page.waitForURL(/\/notes\/[^/]+\/edit$/);
+  await expect(saved(page)).toBeVisible();
+  return new URL(page.url()).pathname.replace(/\/edit$/, '');
+}
+
+/** 公開の確認を開いて公開し、書く画面に戻る。open は確認を開くボタンの名前 */
+async function publish(page: Page, open: '公開設定へ' | '変更を確認') {
+  await page.getByRole('button', { name: open }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: '全員に公開' }).click();
+  await page.getByRole('button', { name: '編集を続ける' }).click();
+}
+
+/** 見えている要素の、画面の中の位置 */
+async function boxOf(locator: Locator) {
+  await expect(locator).toBeVisible();
+  return locator.evaluate((element) => {
+    const { top, right, bottom, left } = element.getBoundingClientRect();
+    return { top, right, bottom, left };
+  });
+}
+
+test('公開したノートを、ほかの人が読める', async ({ writer, reader }) => {
+  const title = unique('公開するノート');
+  const path = await write(
+    writer,
+    title,
+    '# 使い方\n読んでほしい本文です。\n# 注意\n気をつけることです。',
+  );
+  await publish(writer, '公開設定へ');
+
+  await reader.goto(path);
+  await expect(reader.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+  // 絵文字を付けていないノートでも、題の上に既定の絵文字を出す
+  await expect(reader.getByRole('main').getByText('📝', { exact: true })).toBeVisible();
+  // 広い画面で目次（見出しが 2 つ以上）があれば、目次の下にだけ出す
+  await expect(reader.getByRole('button', { name: '表示を調整' })).toHaveCount(1);
+  await expect(reader.getByRole('article')).toContainText('読んでほしい本文です。');
+  await expect(reader).toHaveTitle(`${title} | knowledge`);
+
+  // ロゴの左端は記事の面の左端にそろえる。目次を面の右の外に置く幅でも、置かない幅でも同じ
+  const size = reader.viewportSize();
+  if (size === null) throw new Error('画面の大きさがない');
+  for (const width of [1440, 1100]) {
+    await reader.setViewportSize({ ...size, width });
+    const logo = await boxOf(reader.getByRole('banner').getByRole('link', { name: 'knowledge' }));
+    expect(logo.left).toBe((await boxOf(reader.locator('main .surface'))).left);
+  }
+  await reader.setViewportSize(size);
+  // 「書く」は自分のメニューの右に置く
+  const writeLink = await boxOf(reader.getByRole('banner').getByRole('link', { name: '書く' }));
+  const menuButton = await boxOf(
+    reader.getByRole('banner').getByRole('button', { name: /^メニュー/ }),
+  );
+  expect(menuButton.right).toBeLessThan(writeLink.left);
+
+  // コメントは記事の面の下に置き、自分のものは右に、ほかの人のものは左に寄せる
+  const { url } = await attachHtml(writer, 'report.html');
+  await Promise.all([
+    call(writer, 'POST', `${path}/comments`, { data: { body: '書いた人から' } }),
+    call(writer, 'POST', `${path}/comments`, { data: { body: `[report.html](${url})` } }),
+    call(reader, 'POST', `${path}/comments`, { data: { body: '読んだ人から' } }),
+  ]);
+  await reader.reload();
+  const area = await boxOf(reader.getByRole('region', { name: 'コメント' }));
+  expect(area.top).toBeGreaterThanOrEqual((await boxOf(reader.locator('main .surface'))).bottom);
+  const theirs = await boxOf(reader.getByText('書いた人から'));
+  expect(theirs.left - area.left).toBeLessThan(area.right - theirs.right);
+  const mine = await boxOf(reader.getByText('読んだ人から'));
+  expect(mine.left - area.left).toBeGreaterThan(area.right - mine.right);
+  // その場に表示する HTML は、吹き出しの中でも縮めず、欄の幅の大半を使う
+  const embed = await boxOf(reader.getByRole('region', { name: 'コメント' }).locator('iframe'));
+  expect(embed.right - embed.left).toBeGreaterThan((area.right - area.left) * 0.75);
+
+  // 印刷では、題と本文だけを残し、ヘッダーとコメントの欄を出さない
+  const header = reader.getByRole('banner');
+  const comments = reader.getByRole('region', { name: 'コメント' });
+  await expect(header).toBeVisible();
+  await expect(comments).toBeVisible();
+  await reader.emulateMedia({ media: 'print' });
+  await expect(header).toBeHidden();
+  await expect(comments).toBeHidden();
+  await expect(reader.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+  await expect(reader.getByText('読んでほしい本文です。')).toBeVisible();
+  await expect(reader.getByRole('main').getByText('📝', { exact: true })).toBeHidden();
+});
+
+// Cookie のパスと履歴の書き換えの関わりは本物のブラウザーでしか再現しないので、ここで確かめる
+test('トップからリンクで開いたノートでも、本文の表示を調整でき、読み込み直しても残る', async ({
+  writer,
+  reader,
+}) => {
+  const title = unique('表示を変えるノート');
+  await write(writer, title, '読みやすくしたい本文です。');
+  await publish(writer, '公開設定へ');
+
+  await reader.goto('/');
+  await reader.getByRole('link', { name: title }).click();
+  await reader.getByRole('button', { name: '表示を調整' }).click();
+  const size = reader.getByRole('radiogroup', { name: '文字の大きさ' });
+  await size.getByText('特大').click();
+  await expect(size.getByRole('radio', { name: '特大' })).toBeChecked();
+  const body = reader.getByText('読みやすくしたい本文です。');
+  await expect(body).toHaveCSS('font-size', '20px');
+
+  await reader.reload();
+  await expect(body).toHaveCSS('font-size', '20px');
+});
+
+// 戻る・進むと、隠れて残った前の画面の関わりは本物のブラウザーでしか再現しないので、ここで確かめる
+test('新しく書いたノートが、「戻る」で来た自分のノートの一覧に出る', async ({ writer }) => {
+  await writer.goto('/me/notes');
+  await writer.getByRole('banner').getByRole('link', { name: '書く' }).click();
+  await writer.waitForURL('/notes/new');
+  const title = unique('戻って探すノート');
+  await writer.getByRole('textbox', { name: 'タイトル' }).fill(title);
+  await writer.waitForURL(/\/notes\/[^/]+\/edit$/);
+  await expect(saved(writer)).toBeVisible();
+
+  await writer.goBack();
+  await expect(writer).toHaveURL('/me/notes');
+  await expect(writer.getByRole('link', { name: title })).toBeVisible();
+});
+
+test('共同編集者を選ぶと、本人に通知が届き、交代で書けて、変更履歴に書いた人が残る', async ({
+  writer,
+  reader,
+}) => {
+  const title = unique('交代で書くノート');
+  const path = await write(writer, title, '持ち主の文');
+  const me = await call<{ handle: string; displayName: string }>(reader, 'GET', '/me');
+
+  await writer.goto(path);
+  await writer.getByText('共同編集者: なし').click();
+  await writer.getByRole('combobox', { name: '共同編集者を追加' }).fill(me.handle);
+  await writer.getByRole('option', { name: `@${me.handle}` }).click();
+  await expect(writer.getByText('共同編集者: 1 人')).toBeVisible();
+
+  // まだ公開していないノートでも通知が届き、開くと既読になる
+  const invited = reader.getByRole('listitem').filter({ hasText: `「${title}」の共同編集者に` });
+  await expect(async () => {
+    await reader.goto('/notifications');
+    await expect(invited).toContainText('未読', { timeout: 1000 });
+  }).toPass();
+  const read = reader.waitForResponse((response) => response.url().endsWith('/notifications/read'));
+  await invited.getByRole('link').click();
+  await expect(reader).toHaveURL(path);
+  await read;
+  await reader.goto('/notifications');
+  await expect(invited).toBeVisible();
+  await expect(invited).not.toContainText('未読');
+
+  const body = (page: Page) => page.getByRole('textbox', { name: '本文' });
+  // 編集中の人がいる間は書けず、引き継ぐと、その人の書いた分に続けて書ける。引き継げると、本文にフォーカスが移る
+  const takeOver = async (page: Page) => {
+    await page.goto(`${path}/edit`);
+    await page.getByRole('button', { name: '編集を引き継ぐ' }).click();
+    await expect(body(page)).toBeFocused();
+  };
+  await takeOver(reader);
+  await reader.keyboard.press('ControlOrMeta+End');
+  await reader.keyboard.type('、共同編集者の文');
+  await expect(saved(reader)).toBeVisible();
+  await expect(body(reader)).toHaveText('持ち主の文、共同編集者の文');
+
+  await writer.goto(`${path}/edit`);
+  await expect(writer.getByText(`${me.displayName}さんが編集しています`)).toBeVisible();
+  await takeOver(writer);
+  await writer.keyboard.press('ControlOrMeta+End');
+  await writer.keyboard.type('、もう一度持ち主');
+  await expect(body(writer)).toHaveText('持ち主の文、共同編集者の文、もう一度持ち主');
+  await publish(writer, '公開設定へ');
+
+  await writer.goto(`${path}/revisions`);
+  const taken = writer.getByRole('listitem').filter({ hasText: '編集途中の下書き' });
+  await expect(taken.getByRole('link', { name: me.displayName })).toBeVisible();
+});
+
+test('言葉で探して選んだ絵文字が、公開したノートに出る', async ({ writer, reader }) => {
+  const path = await write(writer, unique('絵文字のノート'), '本文です。');
+  await writer.getByRole('button', { name: '絵文字を選ぶ' }).click();
+  await writer.getByRole('searchbox', { name: '絵文字を検索' }).fill('らくだ');
+  await writer.getByRole('button', { name: 'ラクダ', exact: true }).click();
+  await expect(writer.getByRole('button', { name: '絵文字を選ぶ' })).toHaveText('🐪');
+  await publish(writer, '公開設定へ');
+
+  await reader.goto(path);
+  await expect(reader.getByRole('main').getByText('🐪', { exact: true })).toBeVisible();
+});
+
+test('検索欄に貼り付けた、一覧にない絵文字が、公開したノートに出る', async ({ writer, reader }) => {
+  const path = await write(writer, unique('国旗のノート'), '本文です。');
+  await writer.getByRole('button', { name: '絵文字を選ぶ' }).click();
+  await writer.getByRole('searchbox', { name: '絵文字を検索' }).fill('🇯🇵');
+  await writer.getByRole('button', { name: '旗: 日本', exact: true }).click();
+  await expect(writer.getByRole('button', { name: '絵文字を選ぶ' })).toHaveText('🇯🇵');
+  await publish(writer, '公開設定へ');
+
+  await reader.goto(path);
+  await expect(reader.getByRole('main').getByText('🇯🇵', { exact: true })).toBeVisible();
+});
+
+test('公開していない下書きは、ほかの人には見えない', async ({ writer, reader }) => {
+  const path = await write(writer, unique('下書き'), 'まだ見せない本文です。');
+
+  await reader.goto(path);
+  await expect(reader.getByRole('heading', { name: 'ページが見つかりません' })).toBeVisible();
+  await expect(reader.getByText('まだ見せない本文です。')).toHaveCount(0);
+  // 読めないノートの題は、ブラウザーのタブにも出さない
+  await expect(reader).toHaveTitle('ページが見つかりません | knowledge');
+});
+
+test('公開したあとの書き直しは、公開し直すまでほかの人には見えない', async ({ writer, reader }) => {
+  const path = await write(writer, unique('書き直すノート'), '初めの本文です。');
+  await publish(writer, '公開設定へ');
+  await writer.getByRole('textbox', { name: '本文' }).press('ControlOrMeta+End');
+  await writer.keyboard.type('書き足した一文です。');
+  await expect(writer.getByRole('button', { name: '変更を確認' })).toBeVisible();
+  await expect(saved(writer)).toBeVisible();
+
+  await reader.goto(path);
+  await expect(reader.getByRole('article')).toContainText('初めの本文です。');
+  await expect(reader.getByRole('article')).not.toContainText('書き足した一文です。');
+
+  await publish(writer, '変更を確認');
+  await reader.reload();
+  await expect(reader.getByRole('article')).toContainText('書き足した一文です。');
+});
+
+// 読む画面は公開した本文を共有のキャッシュから出すので、読めなくなることは画面まで通して確かめる
+test('公開したノートを非公開に戻すと、読んでいた人も読めなくなる', async ({ writer, reader }) => {
+  const path = await write(writer, unique('非公開に戻すノート'), '見せるのをやめる本文です。');
+  await publish(writer, '公開設定へ');
+  await reader.goto(path);
+  await expect(reader.getByRole('article')).toContainText('見せるのをやめる本文です。');
+
+  await writer.goto(path);
+  await writer
+    .getByRole('radiogroup', { name: '公開範囲' })
+    .getByText('非公開', { exact: true })
+    .click();
+  await expect(writer.getByText('非公開にしました。')).toBeVisible();
+
+  await reader.reload();
+  await expect(reader.getByRole('heading', { name: 'ページが見つかりません' })).toBeVisible();
+  await expect(reader.getByText('見せるのをやめる本文です。')).toHaveCount(0);
+});
+
+test('公開したノートを、ほかの人が検索で見つけて開ける', async ({ writer, reader }) => {
+  const title = unique('探すノート');
+  await write(writer, title, '検索で見つけてほしい本文です。');
+  await publish(writer, '公開設定へ');
+
+  // 索引にはジョブ処理が少し遅れて入れるので、出るまで探し直す
+  const found = reader.getByRole('main').getByRole('link', { name: title });
+  await expect(async () => {
+    await reader.goto(`/search?q=${encodeURIComponent(title)}`);
+    await expect(found).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  await found.click();
+  await expect(reader.getByRole('article')).toContainText('検索で見つけてほしい本文です。');
+});
+
+test('図を描いて本文に入れ、描き直して公開すると、ほかの人が見られる', async ({
+  writer,
+  reader,
+}) => {
+  const path = await write(writer, unique('図のあるノート'), '図を入れます。');
+  const editor = writer.frameLocator('iframe[title="図のエディター"]');
+  const dialog = writer.getByRole('dialog', { name: /^図を/ });
+  const image = writer.getByRole('textbox', { name: '本文' }).getByText(/\/files\/.+\.svg/);
+  const done = dialog.getByRole('button', { name: /^(本文に挿入|変更を反映)$/ });
+  /** 図形の一覧の先頭の図形を足して文字を書く。図形が入って確定できるようになってから、ダブルクリックで文字の欄を開く */
+  const draw = async (text: string) => {
+    await expect(done).toBeDisabled();
+    await editor.locator('.geSidebar a.geItem').first().click();
+    await expect(done).toBeEnabled();
+    await editor.locator('.geDiagramContainer rect[fill="#ffffff"]').last().dblclick();
+    await expect(editor.locator('.mxCellEditor')).toBeVisible();
+    await writer.keyboard.type(text);
+    await writer.keyboard.press('Escape');
+    await expect(editor.getByText(text)).toBeVisible();
+  };
+
+  await writer.getByRole('button', { name: '図を描く' }).click();
+  await draw('受注');
+  await done.click();
+  await expect(dialog).toHaveCount(0);
+  const first = await image.innerText();
+
+  await writer.getByText('図を編集').click();
+  await expect(editor.getByText('受注')).toBeVisible();
+  await draw('出荷');
+  await done.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(image).not.toHaveText(first);
+  await expect(saved(writer)).toBeVisible();
+  await publish(writer, '公開設定へ');
+
+  await reader.goto(path);
+  const shown = reader.getByRole('article').getByRole('img', { name: '図' });
+  // 読み込めた画像だけが、代わりの文字ではなく図形の大きさ（幅 120px）で出る
+  await expect.poll(async () => (await shown.boundingBox())?.width).toBeGreaterThan(100);
+});
+
+test('本文の画像を切り抜いてモザイクを付けると、その画像だけが替わり、1 回の取り消しで戻る', async ({
+  writer,
+}) => {
+  await write(writer, unique('画像のあるノート'), '画像を入れます。');
+  const body = writer.getByRole('textbox', { name: '本文' });
+  await writer.locator('input[type="file"]').setInputFiles({
+    name: '画面.png',
+    mimeType: 'image/png',
+    buffer: await writer.screenshot({ clip: { x: 0, y: 0, width: 800, height: 400 } }),
+  });
+  const edit = writer.getByRole('button', { name: '画像を編集' });
+  await expect(edit).toBeVisible();
+  const imageUrl = async () => (await body.innerText()).match(/\/files\/[^)\s]+/)?.[0] ?? '';
+  const original = await imageUrl();
+
+  await edit.click();
+  const dialog = writer.getByRole('dialog', { name: '画像を編集' });
+  const image = dialog.getByRole('img', { name: '編集中の画像' });
+  /** 画像の幅と高さに対する割合で、from から to まで引く */
+  const draw = async (tool: string, from: [number, number], to: [number, number]) => {
+    await dialog.getByRole('button', { name: tool }).click();
+    const box = await image.boundingBox();
+    if (box === null) throw new Error('画像が見えていない');
+    await writer.mouse.move(box.x + from[0] * box.width, box.y + from[1] * box.height);
+    await writer.mouse.down();
+    await writer.mouse.move(box.x + to[0] * box.width, box.y + to[1] * box.height, { steps: 3 });
+    await writer.mouse.up();
+  };
+  await draw('モザイク', [0.1, 0.1], [0.6, 0.4]);
+  await expect(dialog.getByText('モザイクがかかるのは、編集した画像だけです')).toBeVisible();
+  await draw('切り抜き', [0, 0], [0.5, 1]);
+  await dialog.getByRole('button', { name: '変更を反映' }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(imageUrl).not.toBe(original);
+
+  // PNG の幅と高さは、先頭の IHDR のチャンクにある
+  const png = await (await writer.request.get(await imageUrl())).body();
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([400, 400]);
+
+  await body.press('ControlOrMeta+z');
+  await expect.poll(imageUrl).toBe(original);
+});
+
+test('指定した人だけに公開したノートは、選んだ人だけが読め、外すと読めなくなる', async ({
+  writer,
+  reader,
+  browser,
+  contextOptions,
+}) => {
+  // 確認のいちばん狭い幅で、長い名前の人を選んでも横にはみ出さないことも見る
+  const name = `${unique('長い名前の人')}${'あ'.repeat(30)}`;
+  const { handle } = await call<{ handle: string }>(reader, 'PATCH', '/me', {
+    data: { displayName: name },
+  });
+  const otherContext = await browser.newContext(contextOptions);
+  const other = await otherContext.newPage();
+  await signUpToTop(other);
+
+  const title = unique('相談中の案');
+  const path = await write(writer, title, '相談したい本文です。');
+  await writer.setViewportSize({ width: 320, height: 800 });
+  await writer.getByRole('button', { name: '公開設定へ' }).click();
+  const dialog = writer.getByRole('dialog');
+  await dialog.getByRole('radio', { name: '指定した人だけ' }).click();
+  await dialog.getByRole('combobox', { name: '読める人を追加' }).fill(handle);
+  await writer.getByRole('option', { name }).click();
+  const remove = dialog.getByRole('button', { name: `${name}さんを外す` });
+  await expect(remove).toBeVisible();
+  expect(await writer.evaluate(overflowing)).toEqual([]);
+  expect(await writer.evaluate(overflowingPanels)).toEqual([]);
+  await dialog.getByRole('button', { name: '指定した人だけに公開' }).click();
+  await expect(dialog.getByRole('link', { name: '公開したノートを読む' })).toBeVisible();
+
+  await reader.goto(path);
+  await expect(reader.getByRole('article')).toContainText('相談したい本文です。');
+  await other.goto(path);
+  await expect(other).toHaveTitle('ページが見つかりません | knowledge');
+  await otherContext.close();
+
+  await writer.goto(path);
+  await writer.getByRole('button', { name: `${name}さんを外す` }).click();
+  await expect(writer.getByText('まだ誰も指定していません')).toBeVisible();
+  await reader.reload();
+  await expect(reader).toHaveTitle('ページが見つかりません | knowledge');
+});

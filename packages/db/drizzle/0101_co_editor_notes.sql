@@ -1,0 +1,1 @@
+CREATE INDEX "note_co_editors_user" ON "note_co_editors" USING btree ("user_id");

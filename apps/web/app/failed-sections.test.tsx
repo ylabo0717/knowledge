@@ -1,0 +1,495 @@
+// @vitest-environment jsdom
+import { ORPCError } from '@orpc/client';
+import type { ReactNode } from 'react';
+import { prerender } from 'react-dom/static';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { WithMessages, wordsIn } from '../i18n/testing';
+import ja from '../messages/ja.json';
+
+const me = {
+  id: 'u-me',
+  handle: 'taro',
+  displayName: '太郎',
+  disabled: false,
+  email: null,
+  introduction: null,
+  pickedNotes: [],
+  role: 'admin',
+  editorMode: 'live',
+};
+const note = {
+  id: 'n-1',
+  published: true,
+  title: '手順書',
+  number: 1,
+  tags: ['設計'],
+  emoji: null,
+  aiGenerated: false,
+  author: me,
+  visibility: 'private',
+  status: 'normal',
+  createdByType: 'human',
+  lastEditedByType: 'human',
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-01T00:00:00.000Z',
+  likeCount: 0,
+  commentCount: 0,
+  revision: 1,
+};
+const shown = {
+  ...note,
+  firstPublishedAt: note.createdAt,
+  html: '<p>本文の文章</p>',
+  headings: [],
+  permissions: { edit: true, manage: true, like: false },
+  likes: { count: 0, liked: false, users: [] },
+  bookmarked: false,
+  muted: false,
+  acceptsComments: true,
+};
+const ownNote = {
+  ...note,
+  provisionalTitle: null,
+  opening: '書き出し',
+  excerpt: null,
+  publishedRevision: 1,
+  hasUnpublishedChanges: false,
+  pinned: false,
+  readers: 0,
+};
+const revision = {
+  number: 1,
+  title: '手順書',
+  author: note.author,
+  authorType: 'human',
+  trigger: 'publish',
+  charsAdded: 5,
+  charsRemoved: 0,
+  startedAt: note.createdAt,
+  endedAt: note.createdAt,
+  createdAt: note.createdAt,
+};
+const book = {
+  id: 'b-1',
+  title: '運用の本',
+  emoji: null,
+  description: '',
+  author: me,
+  visibility: 'public',
+  noteCount: 1,
+  version: 1,
+  createdAt: note.createdAt,
+  updatedAt: note.createdAt,
+};
+const healthy = {
+  books: {
+    list: async () => ({ books: [book], nextCursor: null }),
+    get: async () => ({ ...book, notes: [note], headings: [], noteIds: null, outline: null }),
+  },
+  search: async () => ({
+    results: [],
+    nextCursor: null,
+    highlights: [],
+    paraphrases: [],
+    semanticSearch: 'off',
+    attachmentSearch: 'off',
+  }),
+  tags: { list: async () => ({ tags: [{ name: '設計', count: 3 }] }) },
+  notes: {
+    get: async () => shown,
+    getDraft: async () => ({
+      ...ownNote,
+      markdown: '',
+      hasUnpublishedChanges: true,
+      readers: [],
+      coEditors: [] as { id: string }[],
+    }),
+    insights: async () => ({
+      readers: 12,
+      readersToday: 0,
+      aiReferences: 0,
+      likeCount: 0,
+      commentCount: 0,
+      backlinks: 0,
+    }),
+    list: async () => ({ notes: [note], nextCursor: null }),
+    connections: async () => ({ relations: [], suggestions: [] }),
+    backlinks: async () => ({ notes: [] }),
+    linkPreviews: async () => ({ notes: [] }),
+    draftLinks: async () => ({ drafts: [] }),
+  },
+  comments: { list: async () => ({ comments: [] }) },
+  users: { get: async () => me, commonGround: async () => ({ items: [] }) },
+  revisions: {
+    list: async () => ({ publishedRevision: 1, revisions: [revision] }),
+    get: async () => ({ ...revision, markdown: '当時の本文' }),
+  },
+  me: {
+    get: async () => me,
+    drafts: async () => ({ drafts: [], nextCursor: null, highlights: [] }),
+    follows: {
+      list: async () => ({
+        tags: [],
+        mutedTags: [],
+        authors: [],
+        mutedAuthors: [],
+        mutedNotes: [],
+      }),
+    },
+    notes: {
+      list: async () => ({ notes: [ownNote], nextCursor: null, highlights: [] }),
+      counts: async () => ({
+        all: 7,
+        unpublished: 0,
+        changed: 0,
+        public: 7,
+        private: 0,
+        tags: [{ name: '設計', count: 5 }],
+      }),
+    },
+  },
+  admin: {
+    deliveries: {
+      get: async () => ({
+        pending: 41,
+        retrying: 0,
+        quarantined: 0,
+        oldestPendingAt: null,
+        failed: [],
+      }),
+    },
+    semanticIndex: { get: async () => ({ configured: false }) },
+  },
+};
+const state = { api: healthy };
+
+vi.mock('server-only', () => ({}));
+vi.mock('../lib/api-server', async (original) => ({
+  ...(await original<typeof import('../lib/api-server')>()),
+  serverApi: async () => state.api,
+}));
+vi.mock('next-intl/server', () => ({
+  getTranslations: async (namespace: Parameters<typeof wordsIn>[0]) => wordsIn(namespace),
+  getLocale: async () => 'ja',
+  getMessages: async () => ja,
+}));
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof import('next/navigation')>()),
+  useRouter: () => ({ refresh() {} }),
+  usePathname: () => '/',
+}));
+
+import DeliveriesPage from './admin/deliveries/page';
+import NewBookPage from './books/new/page';
+import BooksPage from './books/page';
+import { ownNotesView } from './me/notes/own-notes';
+import NotePage from './notes/[id]/page';
+import RevisionPage from './notes/[id]/revisions/[number]/page';
+import RevisionsPage from './notes/[id]/revisions/page';
+import Home from './page';
+import { PopularTags } from './popular-tags';
+import SearchPage from './search/page';
+import TagPage, { generateMetadata as tagMetadata } from './tags/[tag]/page';
+import UserPage from './users/[handle]/page';
+
+beforeEach(() => {
+  state.api = healthy;
+});
+
+/** API の path の手続きを、500 などの失敗（error）にする */
+function fail(path: string, error: Error = new Error('500')) {
+  const [name = '', ...rest] = path.split('.');
+  const failing = (target: object, [key = '', ...keys]: string[]): object => ({
+    ...target,
+    [key]:
+      keys.length === 0
+        ? async () => {
+            throw error;
+          }
+        : failing(target[key as keyof typeof target], keys),
+  });
+  state.api = failing(healthy, [name, ...rest]) as typeof healthy;
+}
+
+async function render(page: ReactNode): Promise<Document> {
+  const { prelude } = await prerender(<WithMessages>{page}</WithMessages>);
+  return new DOMParser().parseFromString(await new Response(prelude).text(), 'text/html');
+}
+
+const params = <T,>(value: T) => Promise.resolve(value);
+const refused = (code: string, status: number) => new ORPCError(code, { defined: true, status });
+
+it('人気のタグを取れなければ、その欄だけを出さない。ログインが切れていれば、欄で受けずにログインの画面へ移す', async () => {
+  expect(await PopularTags({ path: '/' })).not.toBeNull();
+  fail('tags.list');
+  expect(await PopularTags({ path: '/' })).toBeNull();
+  fail('tags.list', refused('UNAUTHORIZED', 401));
+  await expect(PopularTags({ path: '/' })).rejects.toThrow('NEXT_REDIRECT');
+});
+
+it('タグのページは、URL の表記が違っても、集めて見せる表記を見出しと題に出す。タグの一覧を取れなければ、URL の表記をそろえて出す', async () => {
+  const title = (tag: string) => wordsIn('Tag')('title', { tag });
+  const shown = async () => {
+    const tag = 'github%20%20copilot';
+    const page = await render(<TagPage params={params({ tag })} searchParams={params({})} />);
+    const { title: tab } = await tagMetadata({ params: params({ tag: decodeURIComponent(tag) }) });
+    return [page.querySelector('h1')?.textContent, tab];
+  };
+  state.api = {
+    ...healthy,
+    tags: { list: async () => ({ tags: [{ name: 'GitHub Copilot', count: 3 }] }) },
+  };
+  expect(await shown()).toEqual([title('GitHub Copilot'), title('GitHub Copilot')]);
+  fail('tags.list');
+  expect(await shown()).toEqual([title('github copilot'), title('github copilot')]);
+});
+
+it('自分のノートの件数とタグを取れなくても、一覧と状態の絞り込みは出し、件数だけを出さない', async () => {
+  const all = await ownNotesView({ state: 'all' });
+  expect((await render(all.filters)).body.textContent).toContain('7');
+
+  fail('me.notes.counts');
+  const view = await ownNotesView({ state: 'all', tag: '設計' });
+  expect((await render(view.list)).body.textContent).toContain('手順書');
+  const filters = await render(view.filters);
+  expect(filters.body.textContent).toContain('公開中');
+  expect(filters.body.textContent).not.toMatch(/[0-9]/);
+  // 選んでいるタグは、絞り込みを外せるよう残す
+  expect(filters.querySelector('[aria-current="true"][href="/me/notes"]')).not.toBeNull();
+});
+
+it('自分のノートの件数を取れないときの空の一覧は、絞り込んでいなければまだ書いていないこと、絞り込んでいれば一致しないことを書く', async () => {
+  const words = wordsIn('OwnNotes');
+  fail('me.notes.counts');
+  state.api.me.notes.list = async () => ({ notes: [], nextCursor: null, highlights: [] });
+  const textOf = async (view: { list: ReactNode }) => (await render(view.list)).body.textContent;
+  expect(await textOf(await ownNotesView({ state: 'all' }))).toContain(words('empty'));
+  expect(await textOf(await ownNotesView({ state: 'public' }))).toContain(words('noMatch'));
+});
+
+it('自分のノートを読む画面で、読まれた数か未公開の変更の知らせだけが取れなければ、それだけを出さずに本文を出す', async () => {
+  const text = async () =>
+    (await render(<NotePage params={params({ id: 'n-1' })} searchParams={params({})} />)).body
+      .textContent;
+  const reach = '12 人に読まれました';
+  const unpublished = wordsIn('Note')('unpublishedChanges');
+  for (const part of [reach, unpublished, '本文の文章']) expect(await text()).toContain(part);
+  fail('notes.insights');
+  const withoutReach = await text();
+  expect(withoutReach).not.toContain(reach);
+  for (const part of [unpublished, '本文の文章']) expect(withoutReach).toContain(part);
+  fail('notes.getDraft');
+  const withoutDraft = await text();
+  expect(withoutDraft).not.toContain(unpublished);
+  for (const part of [reach, '本文の文章']) expect(withoutDraft).toContain(part);
+});
+
+it('読む画面で読む人の情報だけが取れなければ、本文を出し、書く人の要るコメントの欄にだけ「再読み込み」を出す', async () => {
+  fail('me.get');
+  const page = await render(<NotePage params={params({ id: 'n-1' })} searchParams={params({})} />);
+  expect(page.body.textContent).toContain('本文の文章');
+  // 欄の中身は本文のあとから届くので、ページ全体から探す
+  const alerts = [...page.querySelectorAll('[role="alert"]')].map((alert) => alert.textContent);
+  expect(alerts).toEqual([expect.stringContaining('コメントを読み込めませんでした')]);
+  expect(page.querySelector('textarea, .comment-form')).toBeNull();
+});
+
+it('本から開いたノートは、本の目次か入っている本を取れなくても本文を出す。その本が読めなければ、ふだんの画面にする', async () => {
+  const contents = wordsIn('BookNav')('contents');
+  const holding = wordsIn('HoldingBooks');
+  const text = async () => {
+    const searchParams = params({ book: 'b-1' });
+    const page = await render(
+      <NotePage params={params({ id: 'n-1' })} searchParams={searchParams} />,
+    );
+    return page.documentElement.outerHTML;
+  };
+  const opened = await text();
+  for (const part of ['本文の文章', contents, holding('title')]) expect(opened).toContain(part);
+  for (const error of [undefined, refused('BOOK_NOT_FOUND', 404)]) {
+    fail('books.get', error);
+    const withoutBook = await text();
+    expect(withoutBook).toContain('本文の文章');
+    expect(withoutBook).not.toContain(contents);
+  }
+  fail('books.list');
+  const withoutList = await text();
+  for (const part of ['本文の文章', contents, holding('failed')])
+    expect(withoutList).toContain(part);
+});
+
+it('読む画面から本を作る画面へ移ると、そのノートを初めから並べる。読めないノートか、ID の形でない値なら、何も並べずに画面を出す', async () => {
+  const empty = wordsIn('BookForm')('notesEmpty');
+  const opened = async () => {
+    const searchParams = params({ note: 'n-1' });
+    return (await render(<NewBookPage searchParams={searchParams} />)).body.textContent;
+  };
+  const withNote = await opened();
+  expect(withNote).toContain('手順書');
+  expect(withNote).not.toContain(empty);
+  fail('notes.get', refused('NOT_FOUND', 404));
+  expect(await opened()).toContain(empty);
+});
+
+it('検索の結果の上に、題か紹介文が一致した本を出し、並べ切れなければ同じ言葉の本の一覧へつなぐ。一致する本がなければ欄を出さない。本だけが取れなくても結果は出す。本に当てはまらない条件と続きのページでは出さない', async () => {
+  const none = '一致するノートはありません。';
+  const pageOf = (query: Record<string, string>) =>
+    render(<SearchPage searchParams={params({ q: '運用', match: 'literal', ...query })} />);
+  const list = vi.fn(async () => ({ books: [book], nextCursor: 'next' as string | null }));
+  state.api = { ...healthy, books: { ...healthy.books, list } } as unknown as typeof healthy;
+  const page = await pageOf({});
+  expect(list).toHaveBeenCalledWith({ q: '運用', match: 'literal', limit: 3 });
+  const section = page.querySelector('section[aria-labelledby="search-books"]');
+  expect(section?.querySelector('a[href="/books/b-1"]')?.textContent).toBe('運用の本');
+  const all = `/books?${new URLSearchParams({ q: '運用', match: 'literal' })}`;
+  expect(section?.querySelector(`a[href="${all}"]`)).not.toBeNull();
+  expect(page.body.textContent).toContain(none);
+
+  list.mockResolvedValueOnce({ books: [book], nextCursor: null });
+  const whole = await pageOf({});
+  expect(whole.querySelector('a[href="/books/b-1"]')).not.toBeNull();
+  expect(whole.querySelector(`a[href="${all}"]`)).toBeNull();
+  list.mockResolvedValueOnce({ books: [], nextCursor: null });
+  expect((await pageOf({})).querySelector('#search-books')).toBeNull();
+
+  list.mockClear();
+  const elsewhere: Record<string, string>[] = [
+    { author: 'taro' },
+    { tag: '設計' },
+    { target: 'title' },
+    { cursor: 'c' },
+  ];
+  for (const query of elsewhere) await pageOf(query);
+  expect(list).not.toHaveBeenCalled();
+
+  fail('books.list');
+  const without = await pageOf({});
+  expect(without.querySelector('#search-books')).toBeNull();
+  expect(without.body.textContent).toContain(none);
+});
+
+it('本の一覧は、言葉で絞ると言葉を外すリンクを出し、一致する本がなければまだ本がないとは言わない。API が断る語の数なら連続一致を案内する', async () => {
+  const words = wordsIn('Books');
+  const list = vi.fn(async () => ({ books: [], nextCursor: null }));
+  state.api = { ...healthy, books: { ...healthy.books, list } } as unknown as typeof healthy;
+  const pageOf = (query: Record<string, string>) =>
+    render(<BooksPage searchParams={params(query)} />);
+  expect((await pageOf({})).body.textContent).toContain(words('none'));
+  const page = await pageOf({ q: '当番' });
+  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ q: '当番' }));
+  expect(page.querySelector<HTMLInputElement>('input[name="q"]')?.value).toBe('当番');
+  expect(page.querySelector('p a[href="/books"]')).not.toBeNull();
+  expect(page.body.textContent).toContain(words('noMatch'));
+  expect(page.body.textContent).not.toContain(words('none'));
+
+  list.mockClear();
+  const refusedPage = await pageOf({ q: 'a b c d e f g h i' });
+  expect(list).not.toHaveBeenCalled();
+  const literal = `/books?${new URLSearchParams({ q: 'a b c d e f g h i', match: 'literal' })}`;
+  expect(refusedPage.querySelector(`a[href="${literal}"]`)).not.toBeNull();
+});
+
+it('トップと本の一覧の上に、ノートと本の切り替えを出す。一覧を取れなくても残り、いまの方だけに印を付ける', async () => {
+  const links = async (page: ReactNode) => {
+    const words = wordsIn('SectionSwitch');
+    const nav = (await render(page)).querySelector(`main > nav[aria-label="${words('label')}"]`);
+    return [...(nav?.querySelectorAll('a') ?? [])].map((link) => [
+      link.textContent,
+      link.getAttribute('href'),
+      link.getAttribute('aria-current'),
+    ]);
+  };
+  fail('notes.list');
+  expect(await links(<Home searchParams={params({ list: 'unread' })} />)).toEqual([
+    ['ノート', '/', 'page'],
+    ['本', '/books', null],
+  ]);
+  fail('books.list');
+  expect(await links(<BooksPage searchParams={params({ q: '運用' })} />)).toEqual([
+    ['ノート', '/', null],
+    ['本', '/books', 'page'],
+  ]);
+});
+
+it('変更履歴とバージョンの画面で下書きだけが取れなくても、一覧とその版の内容を出し、持ち主だけの操作を出さない', async () => {
+  const version = () =>
+    render(<RevisionPage params={params({ id: 'n-1', number: '1' })} searchParams={params({})} />);
+  const restore = wordsIn('RestoreRevision')('restore');
+  expect((await version()).body.textContent).toContain(restore);
+  fail('notes.getDraft');
+  const list = await render(<RevisionsPage params={params({ id: 'n-1' })} />);
+  expect(list.querySelector('a[href="/notes/n-1/revisions/1"]')).not.toBeNull();
+  const page = await version();
+  expect(page.body.textContent).toContain('当時の本文');
+  expect(page.body.textContent).not.toContain(restore);
+});
+
+it('共同編集者にも、書く画面への入口（未公開のノートの「編集」と「このバージョンに戻す」）を出し、公開範囲の欄は出さない', async () => {
+  const entries = async () => {
+    const version = await render(
+      <RevisionPage params={params({ id: 'n-1', number: '1' })} searchParams={params({})} />,
+    );
+    const restore = version.body.textContent?.includes(wordsIn('RestoreRevision')('restore'));
+    const note = await render(
+      <NotePage params={params({ id: 'n-1' })} searchParams={params({})} />,
+    );
+    const links = [...note.querySelectorAll('a[href^="/notes/n-1/"]')];
+    return {
+      restore,
+      links: links.map((link) => link.getAttribute('href')),
+      visibility: note.querySelector('[role=radiogroup]') !== null,
+    };
+  };
+  const show = (coEditors: { id: string }[]) => {
+    fail('notes.get', refused('NOT_FOUND', 404));
+    const { getDraft } = healthy.notes;
+    state.api.notes.getDraft = async () => ({ ...(await getDraft()), coEditors });
+  };
+  const both = { restore: true, links: ['/notes/n-1/edit', '/notes/n-1/revisions'] };
+  show([]);
+  expect(await entries()).toEqual({ ...both, visibility: true });
+  show([me]);
+  expect(await entries()).toEqual({ ...both, visibility: false });
+});
+
+it('人のページで読む人の情報だけが取れなければ、ノートの一覧は出し、自分のページかで変わる操作は出さない', async () => {
+  const pageOf = () =>
+    render(<UserPage params={params({ handle: 'taro' })} searchParams={params({})} />);
+  expect((await pageOf()).querySelector('a[href="/settings#introduction"]')).not.toBeNull();
+  fail('me.get');
+  const page = await pageOf();
+  expect(page.querySelector('a[href="/notes/n-1"]')).not.toBeNull();
+  expect(page.querySelector('a[href="/settings#introduction"]')).toBeNull();
+  expect(page.body.textContent).not.toContain(wordsIn('Follow')('follow'));
+});
+
+it('管理画面の配信で片方の状態だけが取れなくても、もう片方を出し、取れなかった欄に「再読み込み」を出す', async () => {
+  fail('admin.semanticIndex.get');
+  const page = await render(<DeliveriesPage />);
+  const section = (id: string) => page.querySelector(`section[aria-labelledby="${id}"]`);
+  expect(section('events')?.textContent).toContain('41');
+  expect(section('semantic-index')?.textContent).toContain('読み込めませんでした');
+  expect(section('semantic-index')?.querySelector('button')?.textContent).toBe('再読み込み');
+  // 管理者でなければ、欄で受けずに 404 の画面にする
+  fail('admin.semanticIndex.get', refused('FORBIDDEN', 403));
+  await expect(render(<DeliveriesPage />)).rejects.toThrow('404');
+});
+
+it('読む画面の題の下に、投稿した日時と更新した日時を言葉で分けて出す。一度も公開し直していなければ投稿した日時だけにする', async () => {
+  const times = async () =>
+    [
+      ...(
+        await render(<NotePage params={params({ id: 'n-1' })} searchParams={params({})} />)
+      ).querySelectorAll('header time'),
+    ].map((time) => time.textContent);
+  expect(await times()).toEqual(['2026/12/01 9:00 に投稿']);
+  state.api = {
+    ...healthy,
+    notes: {
+      ...healthy.notes,
+      get: async () => ({ ...shown, updatedAt: '2026-12-20T03:04:00.000Z' }),
+    },
+  };
+  expect(await times()).toEqual(['2026/12/01 9:00 に投稿', '2026/12/20 12:04 に更新']);
+});

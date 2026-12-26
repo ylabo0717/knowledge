@@ -1,0 +1,186 @@
+import type {
+  Book,
+  BookContent,
+  BookCreationResult,
+  BookEntry,
+  BookListQuery,
+  BookRepository,
+  BookUpdateResult,
+  KeyedBook,
+  NewBook,
+} from '@knowledge/core';
+import { type Db, schema } from '@knowledge/db';
+import { and, desc, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
+import { isUuid } from '../ids/uuidv7.js';
+import { containsTerm } from '../search/contains-term.js';
+import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
+
+const { bookHeadings, bookNotes, books, users } = schema;
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+/** 本を読む列。並びも同じ文で読むので、更新の途中の本と並びが混ざらない */
+const columns = {
+  id: books.id,
+  owner: ownerColumns,
+  title: books.title,
+  emoji: books.emoji,
+  description: books.description,
+  visibility: books.visibility,
+  outline: sql<BookEntry[]>`(
+    select coalesce(json_agg(entry order by position), '[]') from (
+      select ${bookNotes.position}, json_build_object('kind', 'note', 'id', ${bookNotes.noteId}) as entry
+      from ${bookNotes} where ${bookNotes.bookId} = ${books.id}
+      union all
+      select ${bookHeadings.position}, json_build_object('kind', 'heading', 'title', ${bookHeadings.title})
+      from ${bookHeadings} where ${bookHeadings.bookId} = ${books.id}
+    ) entries
+  )`,
+  version: books.version,
+  createdAt: books.createdAt,
+  updatedAt: books.updatedAt,
+};
+
+type BookRow = Omit<Book, 'owner'> & { owner: OwnerRow };
+
+const toBook = ({ owner, ...book }: BookRow): Book => ({ ...book, owner: toOwner(owner) });
+
+async function findOne(db: Db | Tx, where: SQL | undefined): Promise<Book | null> {
+  const [row] = await db
+    .select(columns)
+    .from(books)
+    .innerJoin(users, eq(users.id, books.ownerId))
+    .where(where);
+  return row === undefined ? null : toBook(row);
+}
+
+/** 書いたばかりの本を、同じトランザクションで読む */
+async function written(tx: Tx, id: string): Promise<Book> {
+  const book = await findOne(tx, eq(books.id, id));
+  if (book === null) throw new Error(`書いた本 ${id} を読めませんでした`);
+  return book;
+}
+
+/** 並びを書く。位置は、ノートと見出しを合わせた通し番号 */
+async function insertOutline(tx: Tx, bookId: string, outline: BookEntry[]): Promise<void> {
+  const notes = outline.flatMap((entry, position) =>
+    entry.kind === 'note' ? { bookId, noteId: entry.id, position } : [],
+  );
+  const headings = outline.flatMap((entry, position) =>
+    entry.kind === 'heading' ? { bookId, title: entry.title, position } : [],
+  );
+  if (notes.length > 0) await tx.insert(bookNotes).values(notes);
+  if (headings.length > 0) await tx.insert(bookHeadings).values(headings);
+}
+
+async function findKeyed(db: Db | Tx, ownerId: string, key: string): Promise<KeyedBook | null> {
+  const [row] = await db
+    .select({ ...columns, fingerprint: books.idempotencyFingerprint })
+    .from(books)
+    .innerJoin(users, eq(users.id, books.ownerId))
+    .where(and(eq(books.ownerId, ownerId), eq(books.idempotencyKey, key)));
+  if (row === undefined) return null;
+  const { fingerprint, ...book } = row;
+  if (fingerprint === null) throw new Error(`本 ${book.id} の Idempotency-Key に指紋がない`);
+  return { fingerprint, book: toBook(book) };
+}
+
+/** 本。本のモジュールが持つテーブル（books・book_notes・book_headings）だけを書く */
+export class PostgresBookRepository implements BookRepository {
+  constructor(private readonly db: Db) {}
+
+  async create({ outline, at, idempotency, ...book }: NewBook): Promise<BookCreationResult> {
+    return this.db.transaction(async (tx): Promise<BookCreationResult> => {
+      // 同じ人の同じ key の行があれば入れない。書いている途中のトランザクションがあれば、終わるのを待ってから決める
+      const inserted = await tx
+        .insert(books)
+        .values({
+          ...book,
+          idempotencyKey: idempotency?.key ?? null,
+          idempotencyFingerprint: idempotency?.fingerprint ?? null,
+          createdAt: at,
+          updatedAt: at,
+        })
+        .onConflictDoNothing({ target: [books.ownerId, books.idempotencyKey] })
+        .returning({ id: books.id });
+      if (inserted.length === 0) {
+        const existing = idempotency && (await findKeyed(tx, book.ownerId, idempotency.key));
+        if (!existing) throw new Error('同じ Idempotency-Key の本を読めませんでした');
+        return { kind: 'exists', ...existing };
+      }
+      await insertOutline(tx, book.id, outline);
+      return { kind: 'created', book: await written(tx, book.id) };
+    });
+  }
+
+  async findByIdempotencyKey(ownerId: string, key: string): Promise<KeyedBook | null> {
+    return findKeyed(this.db, ownerId, key);
+  }
+
+  async findById(id: string): Promise<Book | null> {
+    return isUuid(id) ? findOne(this.db, eq(books.id, id)) : null;
+  }
+
+  async list({ readableBy, author, note, terms = [], after, limit }: BookListQuery) {
+    // 続きがあるかを知るために 1 件多く読む
+    const rows = await this.db
+      .select(columns)
+      .from(books)
+      .innerJoin(users, eq(users.id, books.ownerId))
+      .where(
+        and(
+          or(eq(books.visibility, 'public'), eq(books.ownerId, readableBy)),
+          author === undefined ? undefined : eq(users.handle, author),
+          note === undefined
+            ? undefined
+            : inArray(
+                books.id,
+                this.db
+                  .select({ id: bookNotes.bookId })
+                  .from(bookNotes)
+                  .where(eq(bookNotes.noteId, note)),
+              ),
+          // 本はノートに比べて少なく、題と紹介文も短いので、索引を作らずに読む
+          ...terms.map((term) => containsTerm([books.title, books.description], term)),
+          after === undefined
+            ? undefined
+            : sql`(${books.updatedAt}, ${books.id}) < (${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`,
+        ),
+      )
+      .orderBy(desc(books.updatedAt), desc(books.id))
+      .limit(limit + 1);
+    const page = rows.slice(0, limit).map(toBook);
+    const last = page.at(-1);
+    return {
+      books: page,
+      next: rows.length > limit && last ? { updatedAt: last.updatedAt, id: last.id } : null,
+    };
+  }
+
+  async update(
+    id: string,
+    version: number,
+    { outline, ...content }: BookContent,
+    at: Date,
+  ): Promise<BookUpdateResult> {
+    return this.db.transaction(async (tx): Promise<BookUpdateResult> => {
+      const updated = await tx
+        .update(books)
+        .set({ ...content, version: version + 1, updatedAt: at })
+        .where(and(eq(books.id, id), eq(books.version, version)))
+        .returning({ id: books.id });
+      if (updated.length === 0) {
+        const current = await findOne(tx, eq(books.id, id));
+        return current === null ? { kind: 'gone' } : { kind: 'stale', book: current };
+      }
+      await tx.delete(bookNotes).where(eq(bookNotes.bookId, id));
+      await tx.delete(bookHeadings).where(eq(bookHeadings.bookId, id));
+      await insertOutline(tx, id, outline);
+      return { kind: 'updated', book: await written(tx, id) };
+    });
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.db.delete(books).where(eq(books.id, id));
+  }
+}

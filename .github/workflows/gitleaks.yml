@@ -1,0 +1,33 @@
+name: Gitleaks
+
+# 秘密情報はコードにも文書にも紛れ込むので、変更の種類で絞らずに毎回調べる。
+# コミット前のフックを --no-verify で飛ばしたときの受け皿でもある
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  scan:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # プルリクエストのコミットの一覧を読むのに使う
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # プルリクエストに書き込む権限は渡さない。結果はジョブのログで見る
+          GITLEAKS_ENABLE_COMMENTS: false

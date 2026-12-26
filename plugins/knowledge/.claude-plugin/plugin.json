@@ -1,0 +1,31 @@
+{
+  "name": "knowledge",
+  "version": "0.1.1",
+  "description": "knowledge のノートを探して出典つきで答え、作業の結果をノートの下書きにまとめる",
+  "author": { "name": "ylabo0717" },
+  "homepage": "https://github.com/ylabo0717/knowledge",
+  "repository": "https://github.com/ylabo0717/knowledge",
+  "license": "Apache-2.0",
+  "userConfig": {
+    "url": {
+      "type": "string",
+      "title": "MCP の URL",
+      "description": "knowledge の画面「AI とつなぐ（MCP）」に出る URL（例: https://knowledge.example.com/mcp）",
+      "required": true
+    },
+    "token": {
+      "type": "string",
+      "title": "API トークン",
+      "description": "同じ画面で発行した値。ノートを書くなら、書き込みもできるトークンにする",
+      "sensitive": true,
+      "required": true
+    }
+  },
+  "mcpServers": {
+    "knowledge": {
+      "type": "http",
+      "url": "${user_config.url}",
+      "headers": { "Authorization": "Bearer ${user_config.token}" }
+    }
+  }
+}

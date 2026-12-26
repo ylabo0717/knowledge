@@ -1,0 +1,62 @@
+import {
+  CompletionContext,
+  type CompletionResult,
+  type CompletionSource,
+  insertCompletionText,
+} from '@codemirror/autocomplete';
+import { markdown } from '@codemirror/lang-markdown';
+import { EditorState } from '@codemirror/state';
+import { expect } from 'vitest';
+import { noteSyntax } from '../markdown-syntax';
+import { parsed } from './parsed-state';
+
+interface Completed {
+  result: CompletionResult;
+  /** 候補の名前と、添えた説明 */
+  options: [string, string | undefined][];
+  /** label の候補（detail を渡せば、それを添えた候補）を選んだあとの文書。カーソルを「«»」で書く */
+  pick(label: string, detail?: string): string;
+}
+
+/**
+ * 補完のテストの道具。カーソルを「«»」で書いた文書で、打ち込んだときと同じく補完を求める。
+ * どの補完も出なければ null。補完が 2 つ同時に出ることはない
+ */
+export async function complete(
+  sources: CompletionSource[],
+  input: string,
+): Promise<Completed | null> {
+  const pos = input.indexOf('«»');
+  const doc = input.replace('«»', '');
+  const state = parsed(
+    EditorState.create({
+      doc,
+      selection: { anchor: pos },
+      // エディターと同じく、Markdown を GFM で読む
+      extensions: [markdown({ extensions: noteSyntax })],
+    }),
+  );
+  const results = (
+    await Promise.all(sources.map((source) => source(new CompletionContext(state, pos, false))))
+  ).filter((r) => r !== null);
+  expect(results.length).toBeLessThanOrEqual(1);
+  const result = results[0];
+  if (result === undefined) return null;
+  return {
+    result,
+    options: result.options.map((o) => [o.label, o.detail]),
+    pick(label, detail) {
+      const option = result.options.find(
+        (o) => o.label === label && (detail === undefined || o.detail === detail),
+      );
+      if (option === undefined) throw new Error(`候補に「${label}」がない`);
+      const apply = option.apply ?? option.label;
+      if (typeof apply !== 'string') throw new Error('文字列で入れる候補だけを扱う');
+      // エディターが候補を選んだときと同じく、補完する範囲を候補の文字に置き換える
+      const next = state.update(insertCompletionText(state, apply, result.from, result.to ?? pos));
+      const head = next.state.selection.main.head;
+      const text = next.state.doc.toString();
+      return `${text.slice(0, head)}«»${text.slice(head)}`;
+    },
+  };
+}

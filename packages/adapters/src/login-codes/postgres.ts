@@ -1,0 +1,75 @@
+import type { LoginCodeRepository } from '@knowledge/core';
+import { type Db, schema } from '@knowledge/db';
+import { and, eq, gt, lte } from 'drizzle-orm';
+import { newChallenge, newLoginCode, sha256 } from './secrets.js';
+
+const { loginCodes, loginLinks } = schema;
+
+/**
+ * ログインのコード。認証のモジュールが持つテーブル（login_codes）を読み書きする。
+ * コードも秘密の値もハッシュ値だけを保存し、アドレスを主キーにして最新の 1 つだけを持つ
+ */
+export class PostgresLoginCodeRepository implements LoginCodeRepository {
+  constructor(private readonly db: Db) {}
+
+  async issue(email: string, expiresAt: Date): Promise<{ challenge: string; code: string }> {
+    const challenge = newChallenge();
+    const code = newLoginCode();
+    const row = { challengeHash: sha256(challenge), codeHash: sha256(code), expiresAt };
+    await this.db
+      .insert(loginCodes)
+      .values({ email, ...row })
+      .onConflictDoUpdate({ target: loginCodes.email, set: row });
+    return { challenge, code };
+  }
+
+  async findEmail(challenge: string, now: Date): Promise<string | null> {
+    const [row] = await this.db
+      .select({ email: loginCodes.email })
+      .from(loginCodes)
+      .where(and(eq(loginCodes.challengeHash, sha256(challenge)), gt(loginCodes.expiresAt, now)));
+    return row?.email ?? null;
+  }
+
+  async consume(challenge: string, code: string, now: Date): Promise<string | null> {
+    // 1 文で照合して消すので、同時に使われても返すのは 1 回だけ。コードはハッシュ値どうしを DB で比べる
+    const [row] = await this.db
+      .delete(loginCodes)
+      .where(
+        and(
+          eq(loginCodes.challengeHash, sha256(challenge)),
+          eq(loginCodes.codeHash, sha256(code)),
+          gt(loginCodes.expiresAt, now),
+        ),
+      )
+      .returning({ email: loginCodes.email });
+    return row?.email ?? null;
+  }
+
+  async issueLink(email: string, expiresAt: Date): Promise<string> {
+    const token = newChallenge();
+    const row = { tokenHash: sha256(token), expiresAt };
+    await this.db
+      .insert(loginLinks)
+      .values({ email, ...row })
+      .onConflictDoUpdate({ target: loginLinks.email, set: row });
+    return token;
+  }
+
+  async consumeLink(token: string, now: Date): Promise<string | null> {
+    const [row] = await this.db
+      .delete(loginLinks)
+      .where(and(eq(loginLinks.tokenHash, sha256(token)), gt(loginLinks.expiresAt, now)))
+      .returning({ email: loginLinks.email });
+    return row?.email ?? null;
+  }
+
+  async deleteExpired(now: Date): Promise<number> {
+    await this.db.delete(loginLinks).where(lte(loginLinks.expiresAt, now));
+    const deleted = await this.db
+      .delete(loginCodes)
+      .where(lte(loginCodes.expiresAt, now))
+      .returning({ email: loginCodes.email });
+    return deleted.length;
+  }
+}

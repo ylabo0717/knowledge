@@ -1,0 +1,1 @@
+CREATE INDEX "note_daily_stats_day" ON "note_daily_stats" USING btree ("day");

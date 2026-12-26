@@ -1,0 +1,136 @@
+import type {
+  AuditEntry,
+  DueWebhook,
+  Webhook,
+  WebhookFailure,
+  WebhookRepository,
+} from '@knowledge/core';
+import { type Db, schema } from '@knowledge/db';
+import { and, desc, eq, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { isUuid } from '../ids/uuidv7.js';
+import { auditRow } from '../users/postgres.js';
+import { newWebhookSecret } from './secret.js';
+
+const { auditLogs, webhooks } = schema;
+
+const columns = {
+  id: webhooks.id,
+  url: webhooks.url,
+  createdAt: webhooks.createdAt,
+  lastDeliveredAt: webhooks.lastDeliveredAt,
+  attempts: webhooks.attempts,
+  lastError: webhooks.lastError,
+  nextAttemptAt: webhooks.nextAttemptAt,
+};
+
+/** last_error（text）を中核の分類にする。書くのは recordFailed だけなので、形は確かめない */
+const toWebhook = (row: Omit<Webhook, 'lastError'> & { lastError: string | null }): Webhook => ({
+  ...row,
+  lastError: row.lastError as WebhookFailure | null,
+});
+
+/** seq までの変更をまだ知らせ終えていないか */
+const notDelivered = (seq: number) =>
+  or(isNull(webhooks.deliveredSeq), lt(webhooks.deliveredSeq, seq));
+
+/** Webhook の送り先。外部連携のモジュールが持つテーブル webhooks を読み書きし、足す・消すときは監査ログも同じトランザクションで書く */
+export class PostgresWebhookRepository implements WebhookRepository {
+  constructor(private readonly db: Db) {}
+
+  async list(): Promise<Webhook[]> {
+    const rows = await this.db
+      .select(columns)
+      .from(webhooks)
+      .orderBy(desc(webhooks.createdAt), desc(webhooks.id));
+    return rows.map(toWebhook);
+  }
+
+  async create(
+    webhook: { id: string; url: string; createdBy: string; createdAt: Date },
+    audit: AuditEntry,
+  ): Promise<{ webhook: Webhook; secret: string }> {
+    const secret = newWebhookSecret();
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(webhooks)
+        .values({ ...webhook, secret })
+        .returning(columns);
+      if (!row) throw new Error(`Webhook ${webhook.id} を書けなかった`);
+      await tx.insert(auditLogs).values(auditRow(audit));
+      return { webhook: toWebhook(row), secret };
+    });
+  }
+
+  async delete(id: string, audit: (url: string) => AuditEntry): Promise<void> {
+    if (!isUuid(id)) return;
+    await this.db.transaction(async (tx) => {
+      const [deleted] = await tx
+        .delete(webhooks)
+        .where(eq(webhooks.id, id))
+        .returning({ url: webhooks.url });
+      if (deleted) await tx.insert(auditLogs).values(auditRow(audit(deleted.url)));
+    });
+  }
+
+  async retry(id: string, now: Date): Promise<boolean> {
+    if (!isUuid(id)) return false;
+    const at = sql`${now.toISOString()}::timestamptz`;
+    // 待っていない送り先（null か、もう来た時刻）は、そのままの値を書いて、あるかどうかだけを返す
+    const rows = await this.db
+      .update(webhooks)
+      .set({
+        nextAttemptAt: sql`case when ${webhooks.nextAttemptAt} > ${at} then ${at} else ${webhooks.nextAttemptAt} end`,
+      })
+      .where(eq(webhooks.id, id))
+      .returning({ id: webhooks.id });
+    return rows.length > 0;
+  }
+
+  async listDue(latestSeq: number, now: Date): Promise<DueWebhook[]> {
+    return this.db
+      .select({
+        id: webhooks.id,
+        url: webhooks.url,
+        secret: webhooks.secret,
+        attempts: webhooks.attempts,
+      })
+      .from(webhooks)
+      .where(
+        and(
+          notDelivered(latestSeq),
+          or(isNull(webhooks.nextAttemptAt), lte(webhooks.nextAttemptAt, now)),
+        ),
+      );
+  }
+
+  async recordDelivered(id: string, seq: number, at: Date): Promise<void> {
+    if (!isUuid(id)) return;
+    await this.db
+      .update(webhooks)
+      .set({
+        // greatest は null を無視するので、まだ一度も届いていなければ seq になる
+        deliveredSeq: sql`greatest(${webhooks.deliveredSeq}, ${seq})`,
+        lastDeliveredAt: at,
+        attempts: 0,
+        nextAttemptAt: null,
+        lastError: null,
+      })
+      .where(eq(webhooks.id, id));
+  }
+
+  async recordFailed(
+    id: string,
+    seq: number,
+    failure: { attempts: number; reason: WebhookFailure; nextAttemptAt: Date },
+  ): Promise<void> {
+    if (!isUuid(id)) return;
+    await this.db
+      .update(webhooks)
+      .set({
+        attempts: failure.attempts,
+        lastError: failure.reason,
+        nextAttemptAt: failure.nextAttemptAt,
+      })
+      .where(and(eq(webhooks.id, id), notDelivered(seq)));
+  }
+}

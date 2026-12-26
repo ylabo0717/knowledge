@@ -1,0 +1,1 @@
+ALTER TABLE "author_follows" ADD COLUMN "muted" boolean DEFAULT false NOT NULL;

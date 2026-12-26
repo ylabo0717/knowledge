@@ -1,0 +1,12 @@
+{
+  "name": "ylabo0717-knowledge",
+  "description": "knowledge（ナレッジ共有サービス）を AI エージェントから使うためのプラグイン",
+  "owner": { "name": "ylabo0717" },
+  "plugins": [
+    {
+      "name": "knowledge",
+      "source": "./plugins/knowledge",
+      "description": "knowledge のノートを探して出典つきで答え、作業の結果をノートの下書きにまとめる"
+    }
+  ]
+}

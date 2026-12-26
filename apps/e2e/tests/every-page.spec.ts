@@ -1,0 +1,413 @@
+import { globSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import type { Page } from '@playwright/test';
+import axe from 'axe-core';
+import {
+  awkwardDraft,
+  call,
+  draft,
+  editElsewhere,
+  fillWithAwkwardData,
+  type Places,
+} from './awkward-data.ts';
+import { overflowing, overflowingPanels } from './layout.ts';
+import { expect, requestCode, signInAsAdmin, test, unique } from './people.ts';
+
+/** 画面のすべてのページと、開くパス（1 つのページに形が 2 つあれば、どちらも）。ページを足したらここにも足す（足し忘れるとテストが落ちる） */
+const PAGES: Record<string, (places: Places) => string | string[]> = {
+  '/': () => '/',
+  '/admin': () => '/admin',
+  '/admin/audit-logs': () => '/admin/audit-logs',
+  '/admin/deliveries': () => '/admin/deliveries',
+  '/admin/notes/[id]': ({ note }) => `/admin/notes/${note}`,
+  '/admin/settings': () => '/admin/settings',
+  '/admin/settings/announcement': () => '/admin/settings/announcement',
+  '/admin/settings/login': () => '/admin/settings/login',
+  '/admin/settings/mail': () => '/admin/settings/mail',
+  '/admin/settings/mail-templates': () => '/admin/settings/mail-templates',
+  '/admin/settings/mail-templates/[kind]': () => '/admin/settings/mail-templates/link',
+  '/admin/settings/semantic-search': () => '/admin/settings/semantic-search',
+  '/admin/settings/sso': () => '/admin/settings/sso',
+  '/admin/usage': () => '/admin/usage',
+  '/admin/usage/notes': () => '/admin/usage/notes',
+  '/admin/usage/read': () => '/admin/usage/read',
+  '/admin/usage/write': () => '/admin/usage/write',
+  '/admin/webhooks': () => '/admin/webhooks',
+  '/attachments/[id]': ({ attachment }) => `/attachments/${attachment}`,
+  '/bookmarks': () => '/bookmarks',
+  '/books': () => ['/books', '/books?q=never_ends_404'],
+  '/books/[id]': ({ book }) => `/books/${book}`,
+  '/books/[id]/edit': ({ book }) => `/books/${book}/edit`,
+  '/books/new': () => '/books/new',
+  '/login': () => '/login',
+  '/login/link': () => '/login/link',
+  '/me': () => '/me',
+  '/me/notes': () => '/me/notes',
+  '/me/notes/[id]': ({ draft }) => `/me/notes/${draft}`,
+  '/me/notes/tasks': () => '/me/notes/tasks',
+  '/me/notes/today': () => '/me/notes/today',
+  '/me/years/[year]': ({ year }) => `/me/years/${year}`,
+  // 本から開いた形では、本の目次と前後のノートへのリンクが、ふだんの読む画面に加わる
+  '/notes/[id]': ({ note, book }) => [`/notes/${note}`, `/notes/${note}?book=${book}`],
+  '/notes/[id]/edit': ({ note }) => `/notes/${note}/edit`,
+  '/notes/[id]/revisions': ({ note }) => `/notes/${note}/revisions`,
+  '/notes/[id]/revisions/[number]': ({ note }) => `/notes/${note}/revisions/1`,
+  '/notes/new': () => '/notes/new',
+  '/notifications': () => '/notifications',
+  '/search': () => '/search?q=never_ends_404',
+  '/settings': () => '/settings',
+  '/settings/tokens': () => '/settings/tokens',
+  '/settings/tokens/[tokenId]/revert': ({ token }) => `/settings/tokens/${token}/revert`,
+  '/tags': () => '/tags',
+  '/tags/[tag]': ({ tag }) => `/tags/${encodeURIComponent(tag)}`,
+  '/trash': () => '/trash',
+  '/usage-records': () => '/usage-records',
+  '/users/[handle]': ({ handle }) => `/users/${handle}`,
+  '/welcome': () => '/welcome',
+};
+
+/** ログインを終えた人には出ないページ */
+const BEFORE_LOGIN = ['/login', '/login/link', '/welcome'];
+
+/**
+ * 開く言語と幅。読み上げの問題はこの幅で調べる。読み込みに時間がかかるので、ページを開くのは言語ごとに 1 回だけにする。
+ * 日本語を最後にし、続けて日本語の名前でログインの画面を操作できるようにする。
+ * 開くもの（確かめるダイアログなど）は、語が長くて崩れやすい英語では文字を 200% に広げて、日本語ではいちばん狭い幅で調べる
+ */
+const VISITS = [
+  { locale: 'en', width: 1280, largeText: true },
+  { locale: 'ja', width: 320, largeText: false },
+] as const;
+
+/** はみ出しと折れ方を調べる幅。開き直さずに、開いたまま画面の幅だけを変える */
+const WIDTHS = [320, 375, 480, 1280];
+/** 文字を 200% に広げて調べる幅（WCAG 1.4.4） */
+const LARGE_TEXT_WIDTH = 390;
+const HEIGHT = 900;
+
+/** 1 つのページで重なっている id。URL の `#…` や読み上げの結び付けが、別の所を指す */
+function duplicatedIds(): string[] {
+  const ids = [...document.querySelectorAll('[id]')].map(({ id }) => id);
+  const repeated = ids.filter((id, index) => ids.indexOf(id) !== index);
+  return repeated.length === 0 ? [] : [`id の重なり: ${repeated.join(' ')}`];
+}
+
+/** 隣に場所を取られ、2 文字分ほどの幅しか残らずに、1、2 文字ずつ縦に折れている文字 */
+function squeezed(): string[] {
+  const boxOf = (element: Element): Element =>
+    getComputedStyle(element).display === 'inline' && element.parentElement
+      ? boxOf(element.parentElement)
+      : element;
+  const found: string[] = [];
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  while (texts.nextNode()) {
+    const element = texts.currentNode.parentElement;
+    const text = texts.currentNode.textContent?.trim() ?? '';
+    // 読み上げだけの文字は 1px の枠に入れてあるので、いつも折れている
+    if (text.length < 3 || !element?.checkVisibility() || element.closest('.sr-only')) continue;
+    const box = boxOf(element);
+    const { fontSize, paddingLeft, paddingRight } = getComputedStyle(box);
+    const room = box.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
+    if (room >= Number.parseFloat(fontSize) * 2.5) continue;
+    range.selectNodeContents(texts.currentNode);
+    const lines = new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+    if (lines > 1) found.push(`「${text}」が ${lines} 行に折れる: ${box.outerHTML.slice(0, 160)}`);
+  }
+  return found;
+}
+
+/**
+ * Windows のコントラストテーマで、地の色と同じになって消えるもの。グラフの棒・凡例・印のような、
+ * 文字も枠もなく塗った色だけで見せるものは、forced-color-adjust-none などで色を残す
+ */
+async function vanishing(page: Page): Promise<string[]> {
+  const painted = await page.evaluateHandle(() =>
+    [...document.body.querySelectorAll('*')].filter((element) => {
+      const { width, height } = element.getBoundingClientRect();
+      return (
+        element.childNodes.length === 0 &&
+        // 入力欄は、文字を中の要素ではなく値で持つ
+        !element.matches('input, textarea') &&
+        // 細い線は区切りの飾り
+        Math.min(width, height) >= 4 &&
+        element.checkVisibility() &&
+        getComputedStyle(element).backgroundColor !== 'rgba(0, 0, 0, 0)'
+      );
+    }),
+  );
+  await page.emulateMedia({ forcedColors: 'active' });
+  const gone = await painted.evaluate((elements) => {
+    const colorBehind = (element: Element): string => {
+      const parent = element.parentElement;
+      if (parent === null) return 'rgb(255, 255, 255)';
+      const { backgroundColor } = getComputedStyle(parent);
+      // コントラストテーマでは、透明な地の色が rgba(255, 255, 255, 0) になる
+      return /^rgba\(.*, 0\)$/.test(backgroundColor) ? colorBehind(parent) : backgroundColor;
+    };
+    return elements
+      .filter((element) => {
+        const { backgroundColor, borderTopWidth } = getComputedStyle(element);
+        return borderTopWidth === '0px' && backgroundColor === colorBehind(element);
+      })
+      .map((element) => element.outerHTML.slice(0, 160));
+  });
+  await page.emulateMedia({ forcedColors: null });
+  await painted.dispose();
+  return gone.length === 0
+    ? []
+    : [`コントラストテーマで ${gone.length} か所の色が消える: ${gone[0]}`];
+}
+
+/** 読み上げとキーボードの問題（WCAG 2.2 の A と AA）。見える文字を名前に含まないボタンは、音声の操作で押せない */
+async function violations(page: Page): Promise<string[]> {
+  await page.evaluate(axe.source);
+  const results = await page.evaluate(() =>
+    axe.run(document, {
+      // 使わない結果（合格した要素の一覧など）を組み立てさせない
+      resultTypes: ['violations'],
+      runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+      // 試験中の規則なので、名指ししないと動かない
+      rules: { 'label-content-name-mismatch': { enabled: true } },
+    }),
+  );
+  return results.violations.map(
+    ({ id, help, nodes }) =>
+      `${id}（${help}）${nodes.length} か所: ${nodes[0]?.html.slice(0, 200)}`,
+  );
+}
+
+/**
+ * ページの中のボタンで開くもの（確かめるダイアログなど）を順に開いて見つけた、横のはみ出し。
+ * 一覧の行ごとに同じボタンが並ぶので、先頭の行だけを開く
+ */
+async function openedProblems(page: Page): Promise<string[]> {
+  const found: string[] = [];
+  const panel = page.locator('[role=dialog]:visible, [role=alertdialog]:visible');
+  for (const button of await page
+    .locator(
+      'main [aria-haspopup=dialog]:not(:disabled, [aria-disabled=true], li:not(:first-child) *, tbody tr:not(:first-child) *):visible',
+    )
+    .all()) {
+    await button.click();
+    await expect(panel).toHaveCount(1);
+    // 開いてから中身を読み込むものは、出そろうのを待つ
+    await expect(
+      panel.getByRole('status').filter({ hasText: /^(読み込み中|Loading)/ }),
+    ).toHaveCount(0);
+    found.push(...(await page.evaluate(overflowingPanels)));
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+  }
+  return found;
+}
+
+/** いま開いている画面の問題。幅を変えて調べるので、終わると画面の幅が変わっている */
+async function inspect(page: Page): Promise<string[]> {
+  // 畳んである中身（出典、数の表など）も調べる
+  await page.evaluate(() => {
+    for (const details of document.querySelectorAll('details')) details.open = true;
+  });
+  const found = [...(await violations(page)), ...(await page.evaluate(duplicatedIds))];
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: HEIGHT });
+    // 幅を見て形を変える部品（matchMedia や ResizeObserver）が、次の描画で変え終えるのを待つ
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    const broken = [...(await page.evaluate(overflowing)), ...(await page.evaluate(squeezed))];
+    found.push(...broken.map((problem) => `幅 ${width}px で、${problem}`));
+  }
+  found.push(...(await vanishing(page)));
+  return found;
+}
+
+/** 狭い画面で、ブラウザーの設定の文字を 200% に広げている間だけ、調べる。html の font-size を変えるのでは、メディアクエリーの rem が広がらない */
+async function withLargeText(page: Page, look: () => Promise<string[]>): Promise<string[]> {
+  await page.setViewportSize({ width: LARGE_TEXT_WIDTH, height: HEIGHT });
+  const browser = await page.context().newCDPSession(page);
+  const standard = 16;
+  await browser.send('Page.setFontSizes', { fontSizes: { standard: standard * 2 } });
+  await expect(page.locator('html')).toHaveCSS('font-size', `${standard * 2}px`);
+  const found = await look();
+  await browser.send('Page.setFontSizes', { fontSizes: { standard } });
+  await browser.detach();
+  return found;
+}
+
+/** path を開いて見つけた問題。largeText なら、文字を 200% に広げても調べる */
+async function problems(page: Page, path: string, largeText: boolean): Promise<string[]> {
+  const errors: string[] = [];
+  const onError = (error: Error) => errors.push(`例外: ${error.message}`);
+  page.on('pageerror', onError);
+  await page.goto(path);
+  // ヘッダーのボタンの名前は、画面が動き出して自分を取り終えると替わる
+  if (BEFORE_LOGIN.includes(path))
+    await expect(page.locator('main form, main button').first()).toBeVisible();
+  else await expect(page.getByRole('button', { name: /^(メニュー（|Menu \()/ })).toBeVisible();
+  // 題と中身はあとから届くことがある。今日のメモのように題のないページは、移った先の題を待つ
+  await expect(page).toHaveTitle(path === '/' ? 'knowledge' : / \| knowledge$/);
+  await expect(page.getByRole('status', { name: /^(読み込み中|Loading)$/ })).toHaveCount(0);
+  const failed = page.getByRole('heading', {
+    name: /^(ページを表示できませんでした|ページが見つかりません|Couldn't show the page|Page not found)$/,
+  });
+  if ((await failed.count()) > 0) errors.push(await failed.first().innerText());
+  errors.push(...(await inspect(page)));
+  if (largeText) {
+    const large = await withLargeText(page, async () => [
+      ...(await page.evaluate(overflowing)),
+      ...(await openedProblems(page)),
+    ]);
+    errors.push(...large.map((problem) => `文字 200% で、${problem}`));
+  } else {
+    await page.setViewportSize({ width: Math.min(...WIDTHS), height: HEIGHT });
+    errors.push(...(await openedProblems(page)));
+  }
+  page.off('pageerror', onError);
+  return errors.map((error) => `${path} ${error}`);
+}
+
+test('画面のすべてのページが、巡回の一覧にある', () => {
+  const app = fileURLToPath(new URL('../../web/app', import.meta.url));
+  const pages = globSync('**/page.tsx', { cwd: app }).map(
+    (file) => `/${file.replace(/\/?page\.tsx$/, '')}`,
+  );
+  expect(Object.keys(PAGES).sort()).toEqual(pages.sort());
+});
+
+/** 言語ごとに paths を順に開き、見つけた問題を集める */
+async function sweep(page: Page, paths: string[]): Promise<string[]> {
+  const found: string[] = [];
+  for (const { locale, width, largeText } of VISITS) {
+    // 画面の「English」「日本語」で選んだときに残る Cookie
+    await page
+      .context()
+      .addCookies([{ name: 'knowledge-locale', value: locale, domain: 'localhost', path: '/' }]);
+    for (const path of paths) {
+      await page.setViewportSize({ width, height: HEIGHT });
+      found.push(
+        ...(await problems(page, path, largeText)).map((problem) => `[${locale}] ${problem}`),
+      );
+    }
+  }
+  return found;
+}
+
+test('ログインを終える前のページに、エラー・見た目の崩れ・読み上げの問題がない', async ({
+  page,
+}) => {
+  const found = await sweep(page, ['/login', '/login/link']);
+  // コードを入れる段は、パスが同じでも出るものが違う
+  await page.goto('/login');
+  const enterCode = await requestCode(page, `${unique('e2e')}@example.com`);
+  found.push(...(await inspect(page)).map((problem) => `/login のコードを入れる段 ${problem}`));
+  await enterCode();
+  await expect(page).toHaveURL(/\/welcome\b/);
+  found.push(...(await sweep(page, ['/welcome'])));
+  expect(found).toEqual([]);
+});
+
+test('どのページも、崩れやすいデータで、エラー・見た目の崩れ・読み上げの問題がない', async ({
+  page,
+  reader,
+}) => {
+  // 全ページを開くので、止まったと見なすまでの時間を延ばす
+  test.slow();
+  await signInAsAdmin(page);
+  const places = await fillWithAwkwardData(page, reader);
+  const paths = Object.entries(PAGES).flatMap(([route, pathOf]) =>
+    BEFORE_LOGIN.includes(route) ? [] : pathOf(places),
+  );
+  expect(await sweep(page, paths)).toEqual([]);
+});
+
+test('公開の確認と食い違いの知らせは、崩れやすい題と本文でも横にはみ出さない', async ({
+  writer: page,
+}) => {
+  await page.setViewportSize({ width: WIDTHS[0] ?? 0, height: HEIGHT });
+  const problemsHere = async () => [
+    ...(await page.evaluate(overflowing)),
+    ...(await page.evaluate(overflowingPanels)),
+  ];
+  const dialog = page.getByRole('dialog');
+  const id = await awkwardDraft(page);
+  await page.goto(`/notes/${id}/edit`);
+
+  // 初めての公開の確認と、その結果
+  await page.getByRole('button', { name: '公開設定へ' }).click();
+  await expect(dialog.getByRole('table')).toBeVisible();
+  expect(await problemsHere()).toEqual([]);
+  await dialog.getByRole('button', { name: '全員に公開' }).click();
+  await expect(dialog.getByRole('link', { name: '公開したノートを読む' })).toBeVisible();
+  expect(await problemsHere()).toEqual([]);
+
+  // 公開中のバージョンとの差の確認
+  await editElsewhere(page, id);
+  await page.reload();
+  await page.getByRole('button', { name: '変更を確認' }).click();
+  await expect(dialog.getByRole('region', { name: '下書きの違う行' })).toBeVisible();
+  expect(await problemsHere()).toEqual([]);
+  await page.keyboard.press('Escape');
+
+  // ほかの画面の変更との食い違い
+  await editElsewhere(page, id);
+  await page.getByRole('textbox', { name: 'タイトル' }).press('End');
+  await page.keyboard.type('手元');
+  await page.getByText('最新の内容「').click();
+  expect(await problemsHere()).toEqual([]);
+});
+
+test('ヘッダーと見出しのメニューは、低い画面でも最後の項目まで送れる', async ({ writer }) => {
+  const headings = Array.from({ length: 40 }, (_, i) => `## 見出し ${i + 1}`);
+  const { id } = await draft(writer, {
+    title: '見出しの多いノート',
+    markdown: headings.join('\n\n'),
+  });
+  // 横に持ったスマートフォンの高さ
+  await writer.setViewportSize({ width: 844, height: 340 });
+  await writer.goto(`/notes/${id}/edit`);
+  for (const [button, last] of [
+    [/^メニュー（/, 'ログアウト'],
+    ['見出し', /^見出し 40/],
+  ] as const) {
+    await writer.getByRole('button', { name: button }).click();
+    const items = writer.getByRole('menuitem');
+    await items.first().hover();
+    await writer.mouse.wheel(0, 3000);
+    await expect(items.filter({ hasText: last })).toBeInViewport({ ratio: 1 });
+    await writer.keyboard.press('Escape');
+    await expect(items).toHaveCount(0);
+  }
+});
+
+test('一覧の行の操作が失敗したときの文は、横に送らなくても読め、ページを広げない', async ({
+  page,
+}) => {
+  // 行のボタンの横に、いちばん長い失敗の文（ログインの期限切れ）が並ぶ幅
+  await page.setViewportSize({ width: 800, height: HEIGHT });
+  await signInAsAdmin(page);
+  await call(page, 'POST', '/me/tokens', {
+    data: { name: unique('token'), scopes: ['notes:read'], expiresInDays: 1 },
+  });
+  await page.route('**/api/v1/**', (route) =>
+    route.request().method() === 'GET'
+      ? route.continue()
+      : route.fulfill({
+          status: 401,
+          contentType: 'application/problem+json',
+          json: { type: 'about:blank', title: '', status: 401, code: 'UNAUTHORIZED' },
+        }),
+  );
+  for (const [path, open, confirm] of [
+    ['/settings/tokens', /を失効$/, '失効させる'],
+    ['/admin', /を(管理者|一般)に変更$/, /に変更$/],
+  ] as const) {
+    await page.goto(path);
+    await page.getByRole('button', { name: open }).first().click();
+    await page.getByRole('alertdialog').getByRole('button', { name: confirm }).click();
+    const failure = page.getByRole('main').getByRole('alert');
+    await expect(failure).toContainText('ログインの有効期限が切れました');
+    await expect(failure).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(overflowing)).toEqual([]);
+  }
+});

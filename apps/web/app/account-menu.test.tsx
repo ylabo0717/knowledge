@@ -1,0 +1,145 @@
+// @vitest-environment jsdom
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { WithMessages } from '../i18n/testing';
+import { registerPendingSave } from '../lib/pending-saves';
+import { READING_KEY } from '../lib/reading-marks';
+import { asksBeforeUnload } from '../lib/testing/asks-before-unload';
+import { UnsavedMark } from '../lib/unsaved-mark';
+import { AccountMenu } from './account-menu';
+import { CornerNotices } from './corner-notices';
+
+const me = vi.hoisted(() => ({
+  locale: null as 'ja' | 'en' | null,
+  role: 'member' as 'member' | 'admin',
+}));
+vi.mock('../lib/api', () => ({
+  browserApi: {
+    announcement: async () => ({ announcement: null }),
+    auth: { logout: async () => undefined },
+    me: {
+      get: async () => ({ id: 'u-1', displayName: '佐藤 美紀', disabled: false, ...me }),
+      drafts: async () => ({ drafts: [] }),
+    },
+  },
+}));
+
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  // jsdom にはない。メニューが、選んでいる項目を見える所へ送るのに使う
+  Element.prototype.scrollIntoView = () => {};
+  // biome-ignore lint/suspicious/noDocumentCookie: 前のテストが書いた Cookie を消す
+  document.cookie = 'knowledge-locale=; Max-Age=0';
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+it.each([
+  [
+    'ほかの端末で選んだ言語がこの画面と違えば、次に開く画面のために Cookie に写す',
+    'en',
+    'knowledge-locale=en',
+  ],
+  ['言語をまだ選んでいなければ、Cookie に写さない', null, ''],
+] as const)('%s', async (_, locale, cookie) => {
+  me.locale = locale;
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <AccountMenu />
+      </WithMessages>,
+    ),
+  );
+  expect(document.querySelector('button')?.getAttribute('aria-label')).toContain('佐藤 美紀');
+  expect(document.cookie).toBe(cookie);
+});
+
+it.each([
+  ['admin', true],
+  ['member', false],
+] as const)('メニューに「管理画面」を出すのは管理者だけ（%s）', async (role, shown) => {
+  me.locale = null;
+  me.role = role;
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <AccountMenu />
+      </WithMessages>,
+    ),
+  );
+  await act(async () => document.querySelector('button')?.click());
+  const items = [...document.querySelectorAll('[role=menuitem]')];
+  const hrefs = items.map((el) => el.getAttribute('href'));
+  expect(hrefs).toContain('/settings');
+  // つなぎ方は、設定を開かなくても、だれでもメニューから開ける
+  const connect = items.find((el) => el.textContent === 'AI とつなぐ（MCP）');
+  expect(connect?.getAttribute('href')).toBe('/settings/tokens');
+  expect(hrefs.includes('/admin')).toBe(shown);
+});
+
+it('ログアウトできなかったわけは、次に何かを押すと消える', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const unregister = registerPendingSave(
+    async () => false,
+    () => 'n-1',
+  );
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <AccountMenu />
+        <CornerNotices />
+      </WithMessages>,
+    ),
+  );
+  const alert = () => document.querySelector('[role=alert]')?.textContent;
+  await act(async () => document.querySelector('button')?.click());
+  const logOut = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find((el) =>
+    el.textContent?.includes('ログアウト'),
+  );
+  // エージェントが押すと、人のセッションが切れる
+  expect(logOut?.hasAttribute('data-agent-hidden')).toBe(true);
+  await act(async () => logOut?.click());
+  expect(alert()).toContain('ログアウトしませんでした');
+  await act(async () =>
+    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })),
+  );
+  expect(alert()).toBeUndefined();
+  unregister();
+});
+
+it('ログアウトすると、保存していない変更があっても止めず、この端末に残した読み位置とお知らせを閉じた記録を消して、ログインの画面へ移る', async () => {
+  const replace = vi.fn();
+  vi.stubGlobal('location', { replace });
+  window.localStorage.setItem(READING_KEY, '{}');
+  window.localStorage.setItem('closed-announcement', '{}');
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <AccountMenu />
+        <UnsavedMark />
+      </WithMessages>,
+    ),
+  );
+  await act(async () => document.querySelector('button')?.click());
+  const logOut = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find((el) =>
+    el.textContent?.includes('ログアウト'),
+  );
+  await act(async () => logOut?.click());
+  expect(replace).toHaveBeenCalledWith('/login');
+  expect(asksBeforeUnload()).toBe(false);
+  expect(window.localStorage.getItem(READING_KEY)).toBeNull();
+  expect(window.localStorage.getItem('closed-announcement')).toBeNull();
+});

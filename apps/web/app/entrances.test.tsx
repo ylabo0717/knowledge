@@ -1,0 +1,179 @@
+import type { ReactNode } from 'react';
+import { prerender } from 'react-dom/static';
+import { expect, it, vi } from 'vitest';
+import { WithMessages, wordsIn } from '../i18n/testing';
+import ja from '../messages/ja.json';
+
+const ids = vi.hoisted(() => ({ newest: 'n-9', older: 'n-1' }));
+const notification = (id: string) => ({
+  id,
+  kind: 'like',
+  read: false,
+  createdAt: '2026-11-26T01:00:00Z',
+  note: { id: 'note-1', title: '手順' },
+  actors: [],
+  count: 1,
+});
+const token = {
+  id: 't-1',
+  name: '連携',
+  scopes: ['notes:read', 'notes:write'],
+  createdAt: '2026-11-26T01:00:00Z',
+  lastUsedAt: null,
+  expiresAt: null,
+};
+const bookmarked = {
+  id: 'note-1',
+  number: 1,
+  title: '手順',
+  emoji: null,
+  tags: [],
+  published: true,
+  visibility: 'public',
+  status: null,
+  likeCount: 0,
+  commentCount: 0,
+  updatedAt: '2026-11-26T01:00:00Z',
+  author: { id: 'u-2', handle: 'hanako', displayName: '花子', disabled: false },
+};
+const api = {
+  me: {
+    get: async () => ({
+      id: 'u-1',
+      role: 'member',
+      displayName: '太郎',
+      introduction: { affiliation: null, tagline: null, interests: [] },
+      locale: null,
+      editorMode: 'live',
+      notificationMails: {},
+    }),
+    follows: {
+      list: async () => ({
+        tags: [],
+        mutedTags: [],
+        authors: [],
+        mutedAuthors: [],
+        mutedNotes: [],
+      }),
+    },
+    bookmarks: async () => ({ items: [{ note: bookmarked }], nextCursor: null }),
+    notes: {
+      list: async () => ({ notes: [], nextCursor: null }),
+      counts: async () => ({ all: 3, unpublished: 0, public: 3, private: 0, tags: [] }),
+    },
+    tokens: { list: async () => ({ tokens: [token], revoked: [] }) },
+  },
+  notifications: {
+    list: async ({ cursor, limit }: { cursor?: string; limit?: number }) => ({
+      items: (cursor === undefined ? [ids.newest, ids.older] : [ids.older])
+        .slice(0, limit)
+        .map(notification),
+      followed: null,
+      nextCursor: null,
+    }),
+  },
+};
+vi.mock('server-only', () => ({}));
+vi.mock('../lib/api-server', async (original) => ({
+  ...(await original<typeof import('../lib/api-server')>()),
+  serverApi: async () => api,
+}));
+vi.mock('next-intl/server', () => ({
+  getTranslations: async (namespace: Parameters<typeof wordsIn>[0]) => wordsIn(namespace),
+  getLocale: async () => 'ja',
+  getMessages: async () => ja,
+}));
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof import('next/navigation')>()),
+  useRouter: () => ({ refresh() {} }),
+  usePathname: () => '/',
+}));
+/** 「すべて既読にする」が既読にするところ */
+vi.mock('./notifications/read-all-button', () => ({
+  ReadAllButton: ({ shown }: { shown: { through?: string } }) => <b>既読:{shown.through}</b>,
+}));
+vi.mock('./notification-bell', () => ({
+  NotificationsSeen: ({ shown }: { shown: { through?: string } }) => <b>見た:{shown.through}</b>,
+}));
+vi.mock('./notification-row', () => ({ NotificationRow: () => <li>行</li> }));
+
+import BookmarksPage from './bookmarks/page';
+import OwnNotesPage from './me/notes/page';
+import NotificationsPage from './notifications/page';
+import SettingsPage from './settings/page';
+import TokensPage from './settings/tokens/page';
+
+async function htmlOf(page: ReactNode) {
+  const { prelude } = await prerender(<WithMessages>{page}</WithMessages>);
+  return (await new Response(prelude).text()).replaceAll('<!-- -->', '');
+}
+/** 名前が name のリンクの行き先 */
+const hrefOf = (html: string, name: string) =>
+  [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g)].find(([, , inner]) =>
+    inner?.replaceAll(/<[^>]*>/g, '').includes(name),
+  )?.[1];
+
+it('自分のノートの続きのページから、絞り込みを保って先頭に戻れる。先頭のページには出さない', async () => {
+  const page = (params: Record<string, string>) =>
+    htmlOf(<OwnNotesPage searchParams={Promise.resolve(params)} />);
+  expect(hrefOf(await page({ state: 'public', cursor: 'c' }), '先頭に戻る')).toBe(
+    '/me/notes?state=public',
+  );
+  expect(hrefOf(await page({ state: 'public' }), '先頭に戻る')).toBeUndefined();
+});
+
+it('通知の続きのページでも、いちばん新しい通知までをすべて既読にできる。見たことにはしない', async () => {
+  const page = (params: Record<string, string>) =>
+    htmlOf(<NotificationsPage searchParams={Promise.resolve(params)} />);
+  const first = await page({});
+  expect(first).toContain(`既読:${ids.newest}`);
+  expect(first).toContain(`見た:${ids.newest}`);
+  const second = await page({ cursor: 'c' });
+  expect(second).toContain(`既読:${ids.newest}`);
+  expect(second).not.toContain('見た:');
+  expect(hrefOf(second, '先頭に戻る')).toBe('/notifications');
+});
+
+/** 見出しの文字を上から並べる */
+const headingsOf = (html: string, level: 1 | 2 | 3) =>
+  [...html.matchAll(new RegExp(`<h${level}[^>]*>(.*?)</h${level}>`, 'g'))].map(
+    ([, title]) => title,
+  );
+
+it('AI とつなぐ画面は、MCP のつなぎ方を先に、API をあとに案内する。設定に戻れる', async () => {
+  const page = await htmlOf(<TokensPage />);
+  expect(hrefOf(page, '設定に戻る')).toBe('/settings');
+  expect(headingsOf(page, 1)).toEqual(['AI とつなぐ（MCP）']);
+  expect(headingsOf(page, 2)).toEqual([
+    '1. トークンを発行する',
+    '2. AI エージェントに設定する',
+    'スクリプトやほかのシステムから使う（API）',
+    '発行したトークン',
+  ]);
+  expect(hrefOf(page, 'API の仕様書（OpenAPI）を開く')).toBe('/api/v1/openapi.json');
+});
+
+it('使わなくなったトークンの失効は、発行したトークンがあるときだけ勧める', async () => {
+  const advice = '使わなくなったトークンは失効させてください。';
+  expect(await htmlOf(<TokensPage />)).toContain(advice);
+  vi.spyOn(api.me.tokens, 'list').mockResolvedValueOnce({ tokens: [], revoked: [] });
+  const none = await htmlOf(<TokensPage />);
+  expect(none).toContain('発行したトークンはありません。');
+  expect(none).not.toContain(advice);
+});
+
+it('設定は 4 つに分かれ、「この端末の記録」へのリンクが指す欄がある。ブックマークのページには置かない', async () => {
+  const settings = await htmlOf(<SettingsPage searchParams={Promise.resolve({})} />);
+  expect(headingsOf(settings, 2)).toEqual(['プロフィール', '表示', '通知', '連携とデータ']);
+  expect(headingsOf(settings, 3)).toContain('AI とつなぐ（MCP）');
+  expect(hrefOf(settings, 'つなぎ方と API トークン')).toBe('/settings/tokens');
+  expect(settings).toContain('id="reading-records"');
+  const bookmarks = await htmlOf(<BookmarksPage searchParams={Promise.resolve({})} />);
+  expect(bookmarks).toContain('ブックマークしたノートを検索');
+  expect(bookmarks).not.toContain('id="reading-records"');
+});
+
+it('ブックマークの一覧のカードに、ブックマークを外すボタンがある', async () => {
+  const html = await htmlOf(<BookmarksPage searchParams={Promise.resolve({})} />);
+  expect(html).toMatch(/<button[^>]*aria-pressed="true"/);
+});

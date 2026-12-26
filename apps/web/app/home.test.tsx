@@ -1,0 +1,155 @@
+import type { ReactNode } from 'react';
+import { prerender } from 'react-dom/static';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { WithMessages, wordsIn } from '../i18n/testing';
+import type { MyFollows, NoteSummary } from '../lib/api';
+import ja from '../messages/ja.json';
+
+const me = { id: 'u-me', handle: 'taro', displayName: '太郎', disabled: false };
+const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };
+const note = (id: string, title: string, author = bob): NoteSummary => ({
+  id,
+  published: true,
+  title,
+  number: 1,
+  tags: [],
+  emoji: null,
+  aiGenerated: false,
+  author,
+  visibility: 'public',
+  status: 'normal',
+  createdByType: 'human',
+  lastEditedByType: 'human',
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-01T00:00:00.000Z',
+  likeCount: 0,
+  commentCount: 0,
+});
+const listed = [note('n-1', 'ほかの人のノート'), note('n-2', '自分のノート', me)];
+const noFollows: MyFollows = {
+  tags: [],
+  mutedTags: [],
+  authors: [],
+  mutedAuthors: [],
+  mutedNotes: [],
+};
+const state = { follows: noFollows, knownViewer: true, noNotes: false };
+const api = {
+  notes: {
+    list: vi.fn(async (_query: { unread?: 'only' }) => ({
+      notes: state.noNotes ? [] : listed,
+      nextCursor: null,
+    })),
+  },
+  feed: async () => ({
+    items: listed.map((item, at) => ({
+      seq: 9 - at,
+      kind: 'new',
+      firstPost: false,
+      at: item.updatedAt,
+      revision: 1,
+      publishedRevision: 1,
+      authorType: 'human',
+      note: item,
+      excerpt: null,
+    })),
+    nextCursor: null,
+  }),
+  tags: { list: async () => ({ tags: [] }) },
+  notifications: { list: async () => ({ items: [], followed: null, nextCursor: null }) },
+  me: {
+    get: async () => {
+      if (!state.knownViewer) throw new TypeError('Failed to fetch');
+      return me;
+    },
+    bookmarked: async () => ({ noteIds: [] }),
+    follows: {
+      list: async () => state.follows,
+      notes: async () => ({
+        items: listed.map((item) => ({ note: item, reasons: { author: true, tags: [] } })),
+        nextCursor: null,
+      }),
+    },
+  },
+};
+vi.mock('server-only', () => ({}));
+vi.mock('../lib/api-server', async (original) => ({
+  ...(await original<typeof import('../lib/api-server')>()),
+  serverApi: async () => api,
+}));
+vi.mock('next-intl/server', () => ({
+  getTranslations: async (namespace: Parameters<typeof wordsIn>[0]) => wordsIn(namespace),
+  getLocale: async () => 'ja',
+  getMessages: async () => ja,
+}));
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof import('next/navigation')>()),
+  useRouter: () => ({ refresh() {} }),
+  usePathname: () => '/',
+}));
+
+import Home from './page';
+
+async function htmlOf(page: ReactNode) {
+  const { prelude } = await prerender(<WithMessages>{page}</WithMessages>);
+  return (await new Response(prelude).text()).replaceAll('<!-- -->', '');
+}
+const home = (list?: string) =>
+  htmlOf(<Home searchParams={Promise.resolve(list === undefined ? {} : { list })} />);
+/** ミュートのボタンの名前 */
+const muteButtons = (html: string) =>
+  [...html.matchAll(/<button.*?<\/button>/gs)]
+    .map(([button]) => button.replaceAll(/<[^>]*>/g, ''))
+    .filter((name) => name.endsWith('をミュート'));
+
+beforeEach(() => {
+  Object.assign(state, { follows: noFollows, knownViewer: true, noNotes: false });
+  api.notes.list.mockClear();
+});
+
+describe('トップのミュート', () => {
+  it.each([undefined, 'unread', 'feed', 'following'])(
+    'どの一覧（%s）でも、ほかの人のノートのカードだけにミュートのボタンがある',
+    async (list) => {
+      const html = await home(list);
+      expect(html).toContain('自分のノート');
+      expect(muteButtons(html)).toEqual(['「ほかの人のノート」をミュート']);
+      // だれが見ているか取れなければ、自分のノートか分からないので出さない
+      state.knownViewer = false;
+      expect(muteButtons(await home(list))).toEqual([]);
+    },
+  );
+
+  it('ノートだけをミュートしていても、一覧の終わりに、除いていることと変える所を示す', async () => {
+    const says = async () =>
+      (await home()).includes('ミュート中のノート・人・タグは表示していません');
+    expect(await says()).toBe(false);
+    state.follows = {
+      ...noFollows,
+      mutedNotes: [{ id: 'n-3', title: '題', author: bob, mutedAt: '2026-12-01T00:00:00.000Z' }],
+    };
+    expect(await says()).toBe(true);
+  });
+});
+
+describe('トップの未読', () => {
+  it('「すべての更新」と同じ範囲から、まだ読んでいないノートだけを取る。「すべての更新」では絞らない', async () => {
+    await home('unread');
+    const all = { state: 'published', muted: 'hide' };
+    expect(api.notes.list.mock.calls).toEqual([[{ ...all, unread: 'only' }]]);
+    api.notes.list.mockClear();
+    await home();
+    expect(api.notes.list.mock.calls).toEqual([[all]]);
+  });
+
+  it('すべて読んだら、未読がないことと、どうすれば並ぶかを出し、ノートを書く案内は出さない', async () => {
+    state.noNotes = true;
+    const html = await home('unread');
+    expect(html).toContain(
+      '未読のノートはありません。ほかの人がノートを公開すると、ここに並びます。',
+    );
+    expect(html).not.toContain('ノートを書く');
+    expect(html).not.toContain('未読の続きを表示');
+  });
+});

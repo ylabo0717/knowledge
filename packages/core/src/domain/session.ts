@@ -1,0 +1,75 @@
+/**
+ * 画面のログインのセッション。
+ */
+
+import type { UserRole } from './user.js';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * ログインしてから使える期間。使っても延ばさない（NIST SP 800-63B-4 の AAL1 の目安の上限の 30 日）。
+ * 通知のメールからノートを開くたびに、コードを入れ直さずに済む長さにする。代わりに通知のメールのリンクでログインさせることはしない。
+ * メールを転送すると、受け取った人が本人としてログインできてしまうため
+ */
+export const SESSION_LIFETIME_MS = 30 * DAY_MS;
+
+/** SSO でログインしてから使える期間。ID プロバイダーで無効にした人が残る時間を短くする。切れても、コードを入れずにログインし直せる */
+export const SSO_SESSION_LIFETIME_MS = 7 * DAY_MS;
+
+/** 保存されているセッション。秘密の値は持たない */
+export interface LoginSession {
+  id: string;
+  user: { id: string; role: UserRole; disabled: boolean };
+  expiresAt: Date;
+}
+
+/** 使えるセッションか。期限（expiresAt ちょうどから使えない）が切れていない、持ち主が無効でない */
+export function isSessionUsable(session: LoginSession, now: Date): boolean {
+  return !session.user.disabled && now < session.expiresAt;
+}
+
+/** ログインのコードと、サーバーで発行する 1 回限りのログインのリンクが使える期間（NIST SP 800-63B-4 の上限の 10 分） */
+export const LOGIN_CODE_LIFETIME_MS = 10 * 60 * 1000;
+
+/**
+ * ログインの回数制限。アドレスごとに、コードを送るのは窓（最初の送信から LOGIN_CODE_SEND_WINDOW_MS）の間に
+ * LOGIN_CODE_SEND_LIMIT 回まで、照合は窓（最初の照合から LOGIN_CODE_CHECK_WINDOW_MS）の間に LOGIN_CODE_CHECK_LIMIT 回まで。
+ * 照合はログインできたら数え直す。照合の上限で、6 桁のコードを 1 年当て続けても 3,650 回しか試せない
+ */
+export const LOGIN_CODE_SEND_LIMIT = 5;
+export const LOGIN_CODE_SEND_WINDOW_MS = 15 * 60 * 1000;
+export const LOGIN_CODE_CHECK_LIMIT = 10;
+export const LOGIN_CODE_CHECK_WINDOW_MS = DAY_MS;
+
+/**
+ * 入力されたメールアドレスを一つの書き方にまとめる。前後の空白を除き、全角半角をそろえ（NFKC）、小文字にする。
+ * 社内のメールサーバーはアドレスの大文字と小文字を区別しないので、その違いで別の人や別の回数にしない
+ */
+export function normalizeEmail(input: string): string {
+  return input.normalize('NFKC').trim().toLowerCase();
+}
+
+/**
+ * 社内のメールアドレスとして受け付ける形。@ は 1 つ、前は英数字と ._%+- だけ、後ろは点で区切った 2 つ以上のラベル。
+ * 宛先を分ける記号（, ;）・空白・引用・山かっこを入れさせないのは、送信で社外の宛先に分かれないようにするため。
+ * ドメインの形は、契約の emailDomainInput と同じにする
+ */
+const EMAIL_SHAPE = /^[a-z0-9._%+-]+@((?:[a-z0-9-]+\.)+[a-z0-9-]+)$/;
+
+/** normalizeEmail でまとめたアドレスのドメイン（@ より後ろ）。受け付ける形でなければ null */
+export function emailDomain(email: string): string | null {
+  return EMAIL_SHAPE.exec(email)?.[1] ?? null;
+}
+
+/**
+ * カンマ区切りのメールアドレスかドメインの設定（ADMIN_EMAILS・LOGIN_EMAIL_DOMAINS）を、
+ * normalizeEmail でまとめたアドレスと比べられるよう、同じくまとめた集合にする。空の項目は捨てる
+ */
+export function parseAddressList(value: string | undefined): ReadonlySet<string> {
+  return new Set(
+    (value ?? '')
+      .split(',')
+      .map((item) => normalizeEmail(item))
+      .filter((item) => item !== ''),
+  );
+}

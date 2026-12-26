@@ -1,0 +1,468 @@
+// @vitest-environment jsdom
+import { IMAGE_MAX_BYTES } from '@knowledge/contract';
+import { EditorView } from 'codemirror';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { upload, photoRefused } = vi.hoisted(() => ({
+  upload: vi.fn(),
+  /** 確定した画像を本文に入れられないわけ（入れられれば null）を受け取る */
+  photoRefused: vi.fn<(reason: string | null) => void>(),
+}));
+vi.mock('../../lib/api', () => ({ browserApi: { attachments: { upload } } }));
+// 上限を超える図を軽く作れるよう、上限を小さくする
+vi.mock('@knowledge/contract', async (original) => ({
+  ...(await original<typeof import('@knowledge/contract')>()),
+  IMAGE_MAX_BYTES: 1024,
+}));
+
+// jsdom には canvas がないので、画像の編集は、決まった画像を確定するだけの偽物にする（本物は photo-dialog.test.tsx と E2E テストで確かめる）
+vi.mock('./photo-dialog', () => ({
+  PhotoDialog: ({ url, onSave }: { url: string; onSave: (file: File) => string | null }) => (
+    <button type="button" onClick={() => photoRefused(onSave(new File(['edited'], 'a.png')))}>
+      {url} の編集を反映
+    </button>
+  ),
+}));
+
+import { WithMessages } from '../../i18n/testing';
+import { finishImageUpload, startImageUploads } from '../../lib/pending-images';
+import { parseView } from '../../lib/testing/parsed-state';
+import { MarkdownEditor } from './markdown-editor';
+
+let root: Root;
+let container: HTMLElement;
+/** 止めてあるアップロードに応答を返す */
+let answer: () => void;
+const uploadsChanged = vi.fn();
+const editorOf = (initialDoc: string, readOnly = false) => (
+  <WithMessages>
+    <MarkdownEditor
+      writer="u"
+      fileMaxMib={50}
+      key={initialDoc}
+      initialDoc={initialDoc}
+      mode="source"
+      readOnly={readOnly}
+      onChange={() => {}}
+      onUploadsChange={uploadsChanged}
+      ref={null}
+    />
+  </WithMessages>
+);
+const editorView = () => {
+  const editor = document.querySelector<HTMLElement>('.cm-editor');
+  const view = editor && EditorView.findFromDOM(editor);
+  if (!view) throw new Error('エディターがない');
+  return view;
+};
+/** 画面を操作し、変わった本文の表や画像にボタンが出るところまで進める */
+const step = async (operate: () => void) => {
+  await act(async () => operate());
+  await act(async () => parseView(editorView()));
+};
+const render = (initialDoc: string) => step(() => root.render(editorOf(initialDoc)));
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  upload.mockReset();
+  upload.mockReturnValue(
+    new Promise((resolve) => {
+      answer = () =>
+        resolve({
+          filename: '図.drawio.svg',
+          url: '/files/01/a.svg',
+          contentType: 'image/svg+xml',
+        });
+    }),
+  );
+  // jsdom は文字の位置を測れない
+  Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  await render('本文です');
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+const body = () => document.querySelector('.cm-content')?.textContent;
+const dialog = () => document.querySelector('[role="dialog"]');
+const press = (name: string) =>
+  step(() => {
+    const button = [...document.querySelectorAll('button')].find(
+      (b) => b.getAttribute('aria-label') === name || b.textContent === name,
+    );
+    if (button === undefined) throw new Error(`「${name}」のボタンがない`);
+    button.click();
+  });
+/** 図のエディターの枠からの知らせ */
+const fromEditor = (message: object) =>
+  act(async () => {
+    const source = document.querySelector('iframe')?.contentWindow;
+    window.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message), source }));
+  });
+
+const exported = (svg: string) => ({
+  event: 'export',
+  data: `data:image/svg+xml;base64,${btoa(svg)}`,
+});
+/** 図を描いて確定し、書き出しを待つ所まで進める */
+async function drawAndConfirm() {
+  await press('図を描く');
+  await fromEditor({ event: 'init' });
+  await fromEditor({ event: 'autosave', xml: '<mxfile/>' });
+  await press('本文に挿入');
+}
+
+it('保存できない文字（NUL など）を含む文字を本文に入れても、取り除いて入れる', async () => {
+  await step(() => editorView().dispatch({ changes: { from: 0, insert: '題\0と' } }));
+  expect(body()).toBe('題と本文です');
+});
+
+const BEING_EDITED = 'ほかの人が編集しているため、本文に反映できませんでした';
+
+it('添付できる大きさの上限（管理者が決めた値）を、送る前から欄の下に見せる', () => {
+  expect(document.body.textContent).toContain(
+    '動画・PDF などのファイルは 50 MB まで添付できます。',
+  );
+});
+
+describe('図を描いて確定したとき', () => {
+  it('描いている間にほかの人が編集を始めたら、閉じずにわけを出し、書けるようになればもう一度確定できる', async () => {
+    await drawAndConfirm();
+    await step(() => root.render(editorOf('本文です', true)));
+    await fromEditor(exported('<svg/>'));
+    expect(dialog()?.textContent).toContain(BEING_EDITED);
+    expect(upload).not.toHaveBeenCalled();
+    await step(() => root.render(editorOf('本文です')));
+    await press('本文に挿入');
+    await fromEditor(exported('<svg/>'));
+    expect(dialog()).toBeNull();
+    expect(upload).toHaveBeenCalledOnce();
+  });
+
+  it('貼った画像と同じに、閉じて書き続けられ、届くと本文に入れる', async () => {
+    await drawAndConfirm();
+    await fromEditor(exported('<svg/>'));
+    expect(dialog()).toBeNull();
+    // 図の行にフォーカスがあれば「挿入」も並ぶので、後ろは見ない
+    expect(body()).toContain('本文ですアップロード中…');
+    expect(uploadsChanged).toHaveBeenLastCalledWith({ uploading: 1, failed: 0 });
+    await step(() => answer());
+    expect(body()).toContain('![図](/files/01/a.svg)');
+    expect(uploadsChanged).toHaveBeenLastCalledWith({ uploading: 0, failed: 0 });
+  });
+
+  it('送れなければわけを残し、「再試行」で描き直さずに送り直せる。取り消せば、届いても入れない', async () => {
+    upload.mockRejectedValueOnce(new Error('offline'));
+    await drawAndConfirm();
+    await fromEditor(exported('<svg/>'));
+    expect(container.querySelector('li')?.textContent).toContain('アップロードできませんでした');
+    await press('「図.drawio.svg」を再試行');
+    expect(await upload.mock.lastCall?.[0].file.text()).toBe('<svg/>');
+    expect(upload.mock.lastCall?.[1].context.writer).toBe('u');
+    await press('「図.drawio.svg」の添付を取り消す');
+    await step(() => answer());
+    expect(editorView().state.doc.toString()).not.toContain('図');
+  });
+
+  it('書き出しを待つ間に破棄したら、あとで書き出せても入れない', async () => {
+    await drawAndConfirm();
+    const late = document.querySelector('iframe')?.contentWindow;
+    await press('キャンセル');
+    await press('破棄する');
+    expect(dialog()).toBeNull();
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: JSON.stringify(exported('<svg/>')),
+          source: late ?? null,
+        }),
+      );
+    });
+    expect(upload).not.toHaveBeenCalled();
+    expect(body()).toBe('本文です');
+  });
+
+  it('アップロードの上限を超える図は、送らずにわけを出し、描いた図を残す', async () => {
+    await drawAndConfirm();
+    await fromEditor(exported('x'.repeat(IMAGE_MAX_BYTES + 1)));
+    expect(upload).not.toHaveBeenCalled();
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain('大きすぎます');
+    // 減らして、もう一度確定できる
+    await press('本文に挿入');
+    await fromEditor(exported('<svg/>'));
+    expect(dialog()).toBeNull();
+  });
+
+  it('描き直した図は、届くまで元の図のまま待っていると知らせ、届くとその図をすべて替える', async () => {
+    const old = '![全体の構成](/files/00/old.svg)';
+    vi.stubGlobal('fetch', async () => new Response('<svg content="&lt;mxfile/&gt;"/>'));
+    await render(`${old} と ${old}`);
+    await press('図を編集');
+    await fromEditor({ event: 'init' });
+    await fromEditor({ event: 'autosave', xml: '<mxfile/>' });
+    await press('変更を反映');
+    await fromEditor(exported('<svg/>'));
+    expect(body()).toBe(`${old}アップロード中… と ${old}アップロード中…`);
+    await step(() => answer());
+    const next = '![全体の構成](/files/01/a.svg)図を編集';
+    expect(body()).toBe(`${next} と ${next}`);
+  });
+});
+
+describe('表を編集', () => {
+  const lines = () => [...document.querySelectorAll('.cm-line')].map((line) => line.textContent);
+  const cell = (label: string) => {
+    const field = document.querySelector(`textarea[aria-label="${label}"]`);
+    if (!(field instanceof HTMLTextAreaElement)) throw new Error(`「${label}」のセルがない`);
+    return field;
+  };
+  /** React が気づくよう、欄の値を書き換えて input を知らせる */
+  const type = (label: string, text: string) =>
+    act(async () => {
+      const field = cell(label);
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+        field,
+        text,
+      );
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  const key = async (label: string, name: string, init: KeyboardEventInit = {}) => {
+    // jsdom はダイアログの中にフォーカスを移さないので、移った知らせだけを送る
+    await act(async () => cell(label).dispatchEvent(new FocusEvent('focusin', { bubbles: true })));
+    await act(async () => {
+      cell(label).dispatchEvent(
+        new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init }),
+      );
+    });
+  };
+  beforeEach(() => render('前\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n後'));
+
+  it('セルを変えて行を足し、「変更を反映」で本文に戻して閉じる', async () => {
+    await press('表を編集');
+    await type('1行目、1列目', 'x\ny');
+    await key('1行目、2列目', 'Tab');
+    await type('2行目、1列目', 'z');
+    await press('変更を反映');
+    expect(dialog()).toBeNull();
+    expect(lines()).toEqual([
+      '前',
+      '',
+      '| a | b |',
+      '| --- | --- |表を編集',
+      '| x<br>y | 2 |',
+      '| z |  |',
+      '',
+      '後',
+    ]);
+  });
+
+  it('日本語の変換中の Enter では移らない', async () => {
+    await press('表を編集');
+    await key('1行目、1列目', 'Enter', { isComposing: true });
+    // Safari は、変換を確定する Enter を変換が終わったあとに keyCode 229 で送る
+    await key('1行目、1列目', 'Enter', { keyCode: 229 });
+    expect(document.querySelectorAll('textarea')).toHaveLength(4);
+    await key('1行目、1列目', 'Enter');
+    expect(document.querySelectorAll('textarea')).toHaveLength(6);
+  });
+
+  /** ダイアログを開いている間に、本文の text のすぐ前か後ろに文字を足す（添付が届いたときなど） */
+  const addToBody = (text: string, change: { at: 'start' | 'end'; insert: string }) =>
+    step(() => {
+      const view = editorView();
+      const start = view.state.doc.toString().indexOf(text);
+      const from = change.at === 'start' ? start : start + text.length;
+      view.dispatch({ changes: { from, insert: change.insert } });
+    });
+
+  it('開いている間に表のすぐ前と後ろの本文が変わっても、同じ表に戻す', async () => {
+    await press('表を編集');
+    await type('1行目、1列目', 'x');
+    await addToBody('| a | b |', { at: 'start', insert: '画像\n\n' });
+    await addToBody('| 1 | 2 |', { at: 'end', insert: '\n\n添付' });
+    await press('変更を反映');
+    expect(dialog()).toBeNull();
+    expect(lines()).toEqual([
+      '前',
+      '',
+      '画像',
+      '',
+      '| a | b |',
+      '| --- | --- |表を編集',
+      '| x | 2 |',
+      '',
+      '添付',
+      '',
+      '後',
+    ]);
+  });
+
+  it('編集した画像を送っている間に、ほかのセルを変えて反映しても、その画像を替える', async () => {
+    const photo = '![画面](/files/01/a.png)';
+    await render(`| a | b |\n| --- | --- |\n| ${photo} | ${photo} |\n| c | d |`);
+    await press('画像を編集');
+    await press('/files/01/a.png の編集を反映');
+    await press('表を編集');
+    await type('2行目、2列目', 'D');
+    await press('変更を反映');
+    await step(() => answer());
+    expect(lines().slice(2)).toEqual([
+      `| ![画面](/files/01/a.svg)図を編集 | ${photo}画像を編集 |`,
+      '| c | D |',
+    ]);
+  });
+
+  it('セルにいくつも貼っても、行を割らずに空白で並べる', async () => {
+    await render('| a |\n| --- |\n| b |');
+    const view = editorView();
+    await step(() => view.dispatch({ selection: { anchor: view.state.doc.length - 2 } }));
+    const files = ['1.png', '2.png'].map((name) => new File(['x'], name, { type: 'image/png' }));
+    await step(() => {
+      const paste = new Event('paste', { bubbles: true, cancelable: true });
+      Object.assign(paste, { clipboardData: { files, types: ['Files'], getData: () => '' } });
+      view.contentDOM.dispatchEvent(paste);
+    });
+    await step(() => answer());
+    const image = '![図](/files/01/a.svg)';
+    expect(view.state.doc.toString()).toBe(`| a |\n| --- |\n| b${image} ${image} |`);
+  });
+
+  it('表に貼った画像を送っている間に、その上と下の行を変えて反映しても、貼ったセルに入れる', async () => {
+    await render('| a |\n| --- |\n| b |\n| 図 |\n| c |');
+    const at = editorView().state.doc.toString().indexOf('図') + 1;
+    await step(() => editorView().dispatch(startImageUploads(['k'], at, at, 'input.paste')));
+    await press('表を編集');
+    await type('1行目、1列目', 'B');
+    await type('3行目、1列目', 'C');
+    await press('変更を反映');
+    await step(() => {
+      const view = editorView();
+      const spec = finishImageUpload(view.state, 'k', {
+        markdown: '![](/files/01/a.svg)',
+        url: '',
+      });
+      if (spec === null) throw new Error('待っている画像がない');
+      view.dispatch(spec);
+    });
+    expect(editorView().state.doc.toString()).toBe(
+      '| a |\n| --- |\n| B |\n| 図![](/files/01/a.svg) |\n| C |',
+    );
+  });
+
+  it('開いている間に表が変わったら、上書きせずに知らせ、変えた内容を残す', async () => {
+    await press('表を編集');
+    await type('1行目、1列目', 'x');
+    await addToBody('| 1 | 2', { at: 'end', insert: '3' });
+    await press('変更を反映');
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('反映できませんでした');
+    expect(cell('1行目、1列目').value).toBe('x');
+    expect(lines()).toContain('| 1 | 23 |');
+  });
+
+  it('変えたまま閉じるときは確かめ、破棄すると本文を変えない', async () => {
+    const before = lines();
+    await press('表を編集');
+    await type('見出し、1列目', 'x');
+    await press('キャンセル');
+    expect(dialog()).not.toBeNull();
+    await press('破棄する');
+    expect(dialog()).toBeNull();
+    expect(lines()).toEqual(before);
+  });
+});
+describe('画像を編集して確定したとき', () => {
+  const photo = '![画面](/files/01/a.png)';
+  /** 画像を編集して確定し、アップロードの応答を待つ所まで進める */
+  async function editPhoto() {
+    await render(`${photo} と ${photo}`);
+    await press('画像を編集');
+    await press('/files/01/a.png の編集を反映');
+  }
+
+  it('届くまでは元の画像のまま待っていると知らせ、届くと編集した画像だけを替える', async () => {
+    await editPhoto();
+    expect(body()).toBe(`${photo}アップロード中… と ${photo}画像を編集`);
+    expect(uploadsChanged).toHaveBeenLastCalledWith({ uploading: 1, failed: 0 });
+    await step(() => answer());
+    expect(body()).toBe(`![画面](/files/01/a.svg)図を編集 と ${photo}画像を編集`);
+    expect(uploadsChanged).toHaveBeenLastCalledWith({ uploading: 0, failed: 0 });
+  });
+
+  it('送った割合を出し、応答が届くまでは 100% にしない。送り直すと割合を出し直す', async () => {
+    let fail = () => {};
+    upload.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = () => reject(new Error('offline'));
+      }),
+    );
+    await editPhoto();
+    const row = () => container.querySelector('li')?.textContent;
+    const sent = (ratio: number) =>
+      act(async () => upload.mock.lastCall?.[1].context.onUploadProgress(ratio));
+    expect(row()).toContain('「a.png」をアップロード中…添付を取り消す');
+    await sent(0.409);
+    expect(row()).toContain('「a.png」をアップロード中… 40%');
+    expect(body()).toContain(`${photo}アップロード中… 40%`);
+    await sent(1);
+    expect(row()).toContain('「a.png」をアップロード中… 99%');
+    await act(async () => fail());
+    await press('「a.png」を再試行');
+    expect(row()).toContain('「a.png」をアップロード中…添付を取り消す');
+  });
+
+  it('送れなければ元の画像とわけを残し、「再試行」で編集し直さずに送り直せる', async () => {
+    upload.mockRejectedValueOnce(new Error('offline'));
+    await editPhoto();
+    expect(body()).toContain(`${photo}アップロードできませんでした`);
+    await press('「a.png」を再試行');
+    await step(() => answer());
+    expect(body()).toContain('![画面](/files/01/a.svg)');
+    expect(await upload.mock.lastCall?.[0].file.text()).toBe('edited');
+  });
+
+  it('開いている間にほかの人が編集を始めたら、閉じずにわけを返し、書けるようになれば入れる', async () => {
+    await render(photo);
+    await press('画像を編集');
+    await step(() => root.render(editorOf(photo, true)));
+    await press('/files/01/a.png の編集を反映');
+    expect(photoRefused).toHaveBeenLastCalledWith(expect.stringContaining(BEING_EDITED));
+    expect(upload).not.toHaveBeenCalled();
+    await step(() => root.render(editorOf(photo)));
+    await press('/files/01/a.png の編集を反映');
+    expect(photoRefused).toHaveBeenLastCalledWith(null);
+    expect(upload).toHaveBeenCalledOnce();
+  });
+
+  it('編集の画面を読み込む間に読み取り専用になったら、編集を捨てることになるので開かない', async () => {
+    await render(photo);
+    // 読み込みの応答は、押したのと読み取り専用になったのより後に届く
+    act(() => document.querySelector<HTMLElement>('.cm-content button')?.click());
+    act(() => root.render(editorOf(photo, true)));
+    await act(async () => void (await import('./photo-dialog')));
+    expect(container.textContent).not.toContain('の編集を反映');
+    // 読み取り専用でなくなれば、また開ける
+    await render(photo);
+    await press('画像を編集');
+    expect(container.textContent).toContain('/files/01/a.png の編集を反映');
+  });
+});
+
+it('画像の編集を読み込めなければ、わけを出す', async () => {
+  vi.resetModules();
+  vi.doMock('./photo-dialog', () => {
+    throw new Error('読み込めない');
+  });
+  await render('![画面](/files/01/b.png)');
+  await press('画像を編集');
+  // 部品の読み込みが失敗し終えるまで待つ
+  await act(async () => void (await import('./photo-dialog').catch(() => {})));
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+    '画像の編集を開始できませんでした',
+  );
+});

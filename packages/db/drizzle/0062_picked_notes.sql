@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "picked_note_ids" uuid[] DEFAULT '{}' NOT NULL;

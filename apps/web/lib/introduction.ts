@@ -1,0 +1,41 @@
+import { INTEREST_SEPARATORS, introductionInput } from '@knowledge/contract';
+import type { Locale } from 'next-intl';
+import type { Words } from '../i18n/words';
+import type { Introduction } from './api';
+import { inputErrorText } from './input-error';
+
+/** 設定の自己紹介の欄の文字。最近の興味は 1 つの欄に「、」（英語の画面では , ）でつないで書く */
+export interface IntroductionText {
+  affiliation: string;
+  bio: string;
+  interests: string;
+}
+
+const SEPARATORS = new RegExp(`[${INTEREST_SEPARATORS}]`);
+
+/** 最近の興味を欄の文字にする */
+export const interestsText = (interests: readonly string[], locale: Locale): string =>
+  interests.join(locale === 'ja' ? '、' : ', ');
+
+/** 欄の文字を、送る自己紹介にする。空の興味は除く。契約に合わなければ、わけを返す */
+export function introductionFromText(
+  text: IntroductionText,
+  t: Words<'Introduction'>,
+  tInput: Words<'InputErrors'>,
+): { introduction: Omit<Introduction, 'interestsUpdatedAt'> } | { error: string } {
+  const parsed = introductionInput.safeParse({
+    ...text,
+    interests: text.interests.split(SEPARATORS).filter((interest) => interest.trim() !== ''),
+  });
+  return parsed.success
+    ? { introduction: parsed.data }
+    : { error: inputErrorText(parsed.error, tInput) ?? t('invalid') };
+}
+
+/** 最近の興味を最後に変えた月（「2026年12月」） */
+export const interestsMonth = (iso: string, locale: Locale): string =>
+  new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'long',
+    timeZone: 'Asia/Tokyo',
+  }).format(new Date(iso));

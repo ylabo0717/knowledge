@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { WithMessages } from '../../../i18n/testing';
+import { ReadingBody } from './reading-body';
+
+let root: Root;
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  // jsdom は大きさの変化と字の読み込みを知らせない
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  Object.defineProperty(document, 'fonts', {
+    value: { ready: Promise.resolve() },
+    configurable: true,
+  });
+  root = createRoot(document.body);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  Reflect.deleteProperty(document, 'fonts');
+  vi.unstubAllGlobals();
+});
+
+const show = (html: string, locale: 'ja' | 'en' = 'ja') =>
+  act(async () =>
+    root.render(
+      <WithMessages locale={locale}>
+        <ReadingBody html={html} lang="ja" previews={[]} />
+      </WithMessages>,
+    ),
+  );
+
+it('図の「拡大」のボタンは、本文の言語が違っても画面の言語で読み上げるよう lang を付ける', async () => {
+  await show('<p>手順</p><div class="mermaid"><svg></svg></div>', 'en');
+  const button = document.querySelector<HTMLElement>('.mermaid button');
+  expect(button?.textContent).toBe('Enlarge');
+  expect(button?.lang).toBe('en');
+  expect(button?.closest('[lang="ja"]')?.className).toBe('note-body');
+});
+
+it('まだ読み込んでいない画像にも、縦横が書いてあれば「拡大」を付け、読み込めなくても外さない', async () => {
+  await show(
+    '<p><a href="/notes/1"><img src="/files/1/a.png" alt="構成" width="640" height="480" loading="lazy"></a></p>',
+  );
+  const button = document.querySelector<HTMLElement>('.figure-zoom > a + button');
+  expect(button?.getAttribute('aria-label')).toContain('構成');
+
+  button?.focus();
+  await act(async () => document.querySelector('img')?.dispatchEvent(new Event('error')));
+  expect(document.activeElement).toBe(button);
+});
+
+it('まだ読み込んでいない画像の「拡大」を押すと、書いてある縦横の大きさで開く', async () => {
+  vi.stubGlobal('fetch', async () => new Response());
+  await show(
+    '<p><img src="/files/1/a.png" alt="構成" width="640" height="480" loading="lazy"></p>',
+  );
+  await act(async () => document.querySelector<HTMLElement>('.figure-zoom > button')?.click());
+  const enlarged = document.querySelector('[role="dialog"] img');
+  expect(enlarged?.getAttribute('width')).toBe('640');
+  expect(enlarged?.getAttribute('height')).toBe('480');
+});
+
+it('読み込めなかった画像の「拡大」を押すと、画像の代わりに、表示できないことを出す', async () => {
+  vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }));
+  await show('<p><img src="/files/1/a.png" alt="構成" width="640" height="480"></p>');
+  await act(async () => document.querySelector('img')?.dispatchEvent(new Event('error')));
+  await act(async () => document.querySelector<HTMLElement>('.figure-zoom > button')?.click());
+  const dialog = document.querySelector('[role="dialog"]');
+  expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain('表示できません');
+  expect(dialog?.querySelector('img')).toBeNull();
+});
+
+it.each([
+  ['縦横が書いてあれば「拡大」を付ける', ' width="640" height="480"', 1],
+  ['縦横がなければ「拡大」を付けない', '', 0],
+])('開いたときに、もう読み込みに失敗していた画像: %s', async (_, size, buttons) => {
+  const complete = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
+  await show(`<p><img src="/files/1/a.png" alt="構成"${size}></p>`);
+  expect(document.querySelectorAll('.note-body button')).toHaveLength(buttons);
+  complete.mockRestore();
+});
+
+it('縦横の書いていない画像には、読み込めるまで「拡大」を付けない', async () => {
+  await show('<p><img src="/files/1/a.png" alt="構成"></p>');
+  expect(document.querySelector('.note-body button')).toBeNull();
+});
+
+it('印刷の前に、まだ読み込んでいない画像を読み込ませる', async () => {
+  await show('<p><img src="/files/1/a.png" alt="" width="640" height="480" loading="lazy"></p>');
+  window.dispatchEvent(new Event('beforeprint'));
+  expect(document.querySelector('img')?.getAttribute('loading')).toBe('eager');
+});

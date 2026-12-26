@@ -1,0 +1,161 @@
+import type {
+  DailyViewTotals,
+  DayPeriod,
+  NoteView,
+  NoteViewRepository,
+  NoteViewTotals,
+  PeriodViewTotals,
+  ReadNote,
+} from '@knowledge/core';
+import { type Db, schema } from '@knowledge/db';
+import { and, between, countDistinct, eq, gte, inArray, sql } from 'drizzle-orm';
+
+const { noteViews, noteDailyStats, noteReads } = schema;
+
+/**
+ * 選んだ閲覧の記録から数える列（日ごとの集計・ownerDailyTotals・periodTotals）。記録は経路ごとに閲覧者で 1 つなので、トークンでの取得はノート・閲覧者・日・経路の組で 1 回。
+ * count は bigint なので int に戻す。insert … select の列の名前は note_daily_stats に合わせる
+ */
+const readersOfRows = sql<number>`(count(distinct ${noteViews.viewerId}) filter (where ${noteViews.channel} = 'web'))::int`;
+/** その日に初めて画面で読んだ人の数。前の日までに記録がない人を数える。副問い合わせの外の行は、列の名前にテーブルの名前を付けて指す */
+const firstReadersOfDay = sql<number>`(count(distinct ${noteViews.viewerId}) filter (where ${noteViews.channel} = 'web' and not exists (
+  select 1 from ${noteViews} earlier
+  where earlier.note_id = note_views.note_id and earlier.viewer_id = note_views.viewer_id
+    and earlier.channel = 'web' and earlier.day < note_views.day
+)))::int`;
+const aiReferencesOfRows = sql<number>`(count(*) filter (where ${noteViews.channel} <> 'web'))::int`;
+
+/** 閲覧の記録と集計と既読。計測のモジュールが持つテーブル（note_views・note_daily_stats・note_reads）だけを読み書きする */
+export class PostgresNoteViewRepository implements NoteViewRepository {
+  constructor(private readonly db: Db) {}
+
+  async record(view: NoteView): Promise<void> {
+    const { noteId, ownerId, viewerId, day, channel } = view;
+    await this.db
+      .insert(noteViews)
+      .values({
+        noteId,
+        ownerId,
+        viewerId,
+        day,
+        channel,
+        tokenId: view.channel === 'web' ? null : view.tokenId,
+      })
+      .onConflictDoNothing();
+  }
+
+  async markRead(userId: string, noteId: string): Promise<void> {
+    await this.db.insert(noteReads).values({ userId, noteId }).onConflictDoNothing();
+  }
+
+  async readNoteIds(userId: string): Promise<string[]> {
+    const rows = await this.db
+      .select({ noteId: noteReads.noteId })
+      .from(noteReads)
+      .where(eq(noteReads.userId, userId));
+    return rows.map((row) => row.noteId);
+  }
+
+  async removeAll(noteId: string): Promise<void> {
+    // 完全削除のイベントは何度でも届くので、途中で止まっても次の配信で残りを消す
+    await this.db.delete(noteViews).where(eq(noteViews.noteId, noteId));
+    await this.db.delete(noteDailyStats).where(eq(noteDailyStats.noteId, noteId));
+    await this.db.delete(noteReads).where(eq(noteReads.noteId, noteId));
+  }
+
+  async rollup(days: string[]): Promise<void> {
+    if (days.length === 0) return;
+    // その日の記録から数え直して上書きするので、何度集計し直しても同じになる。列の並びは note_daily_stats と同じにする。
+    // ノートの持ち主は変わらないので、ノートと日の組ごとに 1 行になる
+    await this.db
+      .insert(noteDailyStats)
+      .select(
+        this.db
+          .select({
+            noteId: noteViews.noteId,
+            ownerId: noteViews.ownerId,
+            day: noteViews.day,
+            readers: readersOfRows.as(noteDailyStats.readers.name),
+            aiReferences: aiReferencesOfRows.as(noteDailyStats.aiReferences.name),
+            firstReaders: firstReadersOfDay.as(noteDailyStats.firstReaders.name),
+          })
+          .from(noteViews)
+          .where(inArray(noteViews.day, days))
+          .groupBy(noteViews.noteId, noteViews.ownerId, noteViews.day),
+      )
+      .onConflictDoUpdate({
+        target: [noteDailyStats.noteId, noteDailyStats.day],
+        set: {
+          readers: sql`excluded.${sql.identifier(noteDailyStats.readers.name)}`,
+          aiReferences: sql`excluded.${sql.identifier(noteDailyStats.aiReferences.name)}`,
+          firstReaders: sql`excluded.${sql.identifier(noteDailyStats.firstReaders.name)}`,
+        },
+      });
+  }
+
+  async ownerDailyTotals(ownerId: string, since: string): Promise<DailyViewTotals[]> {
+    return this.db
+      .select({
+        day: noteViews.day,
+        readers: readersOfRows,
+        aiReferences: aiReferencesOfRows,
+      })
+      .from(noteViews)
+      .where(and(eq(noteViews.ownerId, ownerId), gte(noteViews.day, since)))
+      .groupBy(noteViews.day);
+  }
+
+  async noteTotals(noteIds: string[], today: string): Promise<Map<string, NoteViewTotals>> {
+    if (noteIds.length === 0) return new Map();
+    const rows = await this.db
+      .select({
+        noteId: noteDailyStats.noteId,
+        readers: sql<number>`sum(${noteDailyStats.firstReaders})::int`,
+        readersToday: sql<number>`coalesce(sum(${noteDailyStats.firstReaders}) filter (where ${noteDailyStats.day} = ${today}), 0)::int`,
+        // sum は bigint なので int に戻す
+        aiReferences: sql<number>`sum(${noteDailyStats.aiReferences})::int`,
+      })
+      .from(noteDailyStats)
+      .where(inArray(noteDailyStats.noteId, noteIds))
+      .groupBy(noteDailyStats.noteId);
+    return new Map(rows.map(({ noteId, ...t }) => [noteId, t]));
+  }
+
+  async periodTotals(noteIds: string[], period: DayPeriod): Promise<PeriodViewTotals> {
+    if (noteIds.length === 0) return { readers: 0, aiReferences: 0, readersByNote: new Map() };
+    // ノートごとの行と、全体を合わせた行（ノートが null）を 1 回で数える。同じ人がいくつものノートを読むので、ノートごとの人数を足しても全体の人数にはならない
+    const rows = await this.db
+      .select({
+        noteId: sql<string | null>`${noteViews.noteId}`,
+        readers: readersOfRows,
+        aiReferences: aiReferencesOfRows,
+      })
+      .from(noteViews)
+      .where(
+        and(inArray(noteViews.noteId, noteIds), between(noteViews.day, period.from, period.to)),
+      )
+      .groupBy(sql`grouping sets ((${noteViews.noteId}), ())`);
+    const total = rows.find(({ noteId }) => noteId === null);
+    return {
+      readers: total?.readers ?? 0,
+      aiReferences: total?.aiReferences ?? 0,
+      readersByNote: new Map(
+        rows.flatMap(({ noteId, readers }) =>
+          noteId === null || readers === 0 ? [] : [[noteId, readers] as const],
+        ),
+      ),
+    };
+  }
+
+  async listReadNotes({ from, to }: DayPeriod): Promise<ReadNote[]> {
+    return this.db
+      .select({
+        noteId: noteViews.noteId,
+        ownerId: noteViews.ownerId,
+        readers: countDistinct(noteViews.viewerId),
+      })
+      .from(noteViews)
+      .where(and(eq(noteViews.channel, 'web'), between(noteViews.day, from, to)))
+      .groupBy(noteViews.noteId, noteViews.ownerId);
+  }
+}

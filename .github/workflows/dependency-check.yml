@@ -1,0 +1,49 @@
+name: Dependency check
+
+# 依存を変えていない週でも、脆弱性は新しく見つかる。週に一度、main の依存の脆弱性とライセンスを調べ直す。
+# 依存を変えたときの検査は ci.yml
+on:
+  schedule:
+    # 月曜 7:23（日本時間）。毎時 0 分は GitHub が混み、遅れたり飛んだりしやすいので避ける
+    - cron: "23 22 * * 0"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # 問題が見つかったら issue を立てる
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      - name: 依存の脆弱性の検査
+        run: pnpm audit --prod --audit-level high
+      # 脆弱性が見つかっても、ライセンスまで調べる
+      - name: ライセンスの検査
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: node scripts/sbom.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      # 予定の実行の失敗は見落としやすいので、issue にする。開いたままの issue があれば、重ねて立てない
+      - name: 問題を issue にする
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: 依存の週次の検査で問題が見つかった
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          open=$(gh issue list --state open --limit 500 --json title --jq 'map(select(.title == env.TITLE)) | length')
+          if [ "$open" -eq 0 ]; then
+            gh issue create --title "$TITLE" --body "脆弱性かライセンスの検査が失敗した。どの依存かは実行のログと Summary にある: $RUN_URL"
+          fi

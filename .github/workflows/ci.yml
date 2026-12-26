@@ -1,0 +1,192 @@
+name: CI
+
+# 文書だけの変更では CI を回さない。deploy/README.md は、ライセンスの検査がイメージとモデルの版を読むので除かない。
+# ドラフトのプルリクエストでも回さず、自動レビュー（claude-review.yml）の指摘を直し終えて ready for review にしたときに回す。
+# レビューの直しのたびに全部を回し直さないため
+on:
+  pull_request:
+    # ほかのブランチに向けたプルリクエストで確かめた中身は、main に向け直すと変わる。main への push で検査を省く判断に混ぜない
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: &paths
+      - "**"
+      - "!**.md"
+      - "!docs/**"
+      - "deploy/README.md"
+      # Skill の文章に書いたツールの名前は、scripts/plugin.test.ts が確かめる
+      - "plugins/**"
+  push:
+    branches: [main]
+    paths: *paths
+
+# 同じブランチに続けて push したら、古い実行を止める。main に続けてマージしたときも、確かめるのは最後の状態だけでよい
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # 静的な検査・単体テスト・ビルドと、実際の PostgreSQL と S3 互換ストレージを使うテストを 1 つのジョブで走らせる。
+  # 料金はジョブごとに分単位で切り上げられ、ジョブごとに準備（checkout と install）もかかるので、分けると分が余計にかかる
+  check:
+    # main への push では draft が空なので、いつも走る
+    if: ${{ !github.event.pull_request.draft }}
+    # ubuntu-slim（1 vCPU のコンテナ）は CPU がときどき数十秒止まり、ふだん 50 ミリ秒のテストが
+    # 30 秒かかって時間切れで落ちた。また Docker もない。専用の VM で CPU が安定するもののうち、
+    # x64 の ubuntu-latest より 1 分の単価が安い arm64 で走らせる（同じ 2 コアで $0.006 → $0.005）
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
+    env:
+      # 読み込んだ JavaScript のコンパイル結果を、このジョブの Node.js のプロセスどうしで使い回す。
+      # テストのファイルごとに jsdom などを読み直すので、画面のテストが 1 割ほど短くなる
+      NODE_COMPILE_CACHE: /tmp/node-compile-cache
+    permissions:
+      contents: read
+      # 自動レビューの結果とスレッドを読む
+      checks: read
+      # main への push で、プルリクエストの CI の結果を読む
+      actions: read
+      pull-requests: read
+    steps:
+      # レビューの指摘を直し終えていないのに ready になっていたら、時間のかかる検査に入る前に止める。
+      # レビューの終わりは待たない（待つ間も料金がかかる）。ready のまま push すると必ず止まるので、先にドラフトへ戻す。
+      # main への push と、自動レビューの対象外のボットでは確かめない
+      - name: 自動レビューが収束しているかの確認
+        if: ${{ github.event_name == 'pull_request' && !endsWith(github.actor, '[bot]') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          NAME: ${{ github.event.repository.name }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          review=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=review" \
+            --jq '.check_runs[0] | .conclusion // .status // "none"')
+          # shellcheck disable=SC2016 # $ で始まるのは GraphQL の変数
+          unresolved=$(gh api graphql --paginate -F owner="$OWNER" -F name="$NAME" -F pr="$PR" -f query='
+            query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
+              repository(owner: $owner, name: $name) {
+                pullRequest(number: $pr) {
+                  reviewThreads(first: 100, after: $endCursor) {
+                    nodes { isResolved }
+                    pageInfo { hasNextPage endCursor }
+                  }
+                }
+              }
+            }' --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not) | "x"' | wc -l)
+          echo "自動レビュー: $review / 未解決の指摘: $unresolved 件"
+          if [[ ! "$review" =~ ^(success|skipped)$ || "$unresolved" -ne 0 ]]; then
+            echo "::error::自動レビューが収束していないので、CI を止めた（レビュー: $review、未解決の指摘: $unresolved 件）。プルリクエストをドラフトに戻し、レビューが終わって指摘が 0 件になってから ready for review にする。レビュー自体が failure なら、先に Claude review を再実行する。手順は CLAUDE.md「プルリクエストの流れ」"
+            exit 1
+          fi
+      # プルリクエストが main の先頭を取り込んでいて、その CI が通っていれば、マージ後の中身は確かめたものと同じになる。
+      # そのときは時間のかかる検査を省き、日によって結果が変わる脆弱性の検査と、main の版ごとに残す SBOM だけを通す。
+      # 確かめられなければ（マージコミットでない push や API の失敗も含む）、省かずに全部走らせる
+      - name: プルリクエストの CI で確かめた中身と同じかの確認
+        id: merged
+        if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          commit=$(gh api "repos/$REPO/commits/$GITHUB_SHA" --jq '[.commit.tree.sha, .parents[].sha] | join(" ")')
+          read -r tree base head <<< "$commit"
+          if [[ -z "$head" ]]; then
+            echo "マージコミットではないので、全部走らせる"
+            exit 0
+          fi
+          behind=$(gh api "repos/$REPO/compare/$base...$head?per_page=1" --jq .behind_by)
+          head_tree=$(gh api "repos/$REPO/commits/$head" --jq .commit.tree.sha)
+          # 名前が同じ check はほかのワークフローにもあるので、このワークフローの、ドラフトで飛ばした回を除いた最後の実行を見る
+          passed=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request" \
+            --jq '[.workflow_runs[] | select(.conclusion != "skipped")][0].conclusion == "success"')
+          echo "取り込んでいない main のコミット: $behind / 中身: $head_tree → $tree / 最後の CI の成功: $passed"
+          if [[ "$behind" -eq 0 && "$head_tree" == "$tree" && "$passed" == true ]]; then
+            echo "same=true" >> "$GITHUB_OUTPUT"
+            echo "プルリクエストの CI で確かめた中身と同じなので、時間のかかる検査を省いた（$head）" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # actionlint 1.7.12 が self-repository 記法（$/）をまだ読めないので ./ で参照する
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      # 待ち時間の長い準備は裏で進め、そのあいだに静的な検査とビルドをする
+      - name: ミドルウェアの起動
+        if: steps.merged.outputs.same != 'true'
+        id: middleware
+        uses: ./.github/actions/middleware # zizmor: ignore[self-repository]
+        background: true
+      - name: E2E テストのブラウザーの用意
+        if: steps.merged.outputs.same != 'true'
+        id: browser
+        run: pnpm --filter @knowledge/e2e exec playwright install --with-deps --only-shell chromium
+        background: true
+      # 本番で動く依存に重大な脆弱性があれば止める。開発用のツールは対象外
+      - name: 依存の脆弱性の検査
+        run: pnpm audit --prod --audit-level high
+      # 使ってよいと決めたライセンス（license-policy.json）だけか、コンテナイメージなども含めて調べ、一覧（SBOM）を作る。
+      # shell: bash を書くと pipefail が付き、tee につないでも検査の失敗で止まる
+      - name: ライセンスの検査と SBOM の作成
+        shell: bash
+        run: node scripts/sbom.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      # main の版ごとに残す。もっと前の版の SBOM は、そのコミットで pnpm run sbom を走らせれば作り直せる
+      - name: SBOM の保存
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ github.sha }}
+          path: sbom.cdx.json
+          retention-days: 90
+      - name: Lint
+        if: steps.merged.outputs.same != 'true'
+        run: pnpm lint
+      - name: Typecheck
+        if: steps.merged.outputs.same != 'true'
+        run: pnpm typecheck
+      - name: 依存の向きの検査
+        if: steps.merged.outputs.same != 'true'
+        run: pnpm depcheck
+      - name: Build
+        if: steps.merged.outputs.same != 'true'
+        run: pnpm build
+      # スキーマを変えたのにマイグレーションを作り忘れていたら止める
+      - name: スキーマとマイグレーションの食い違いの検査
+        if: steps.merged.outputs.same != 'true'
+        run: |
+          pnpm --filter @knowledge/db db:generate
+          if [ -n "$(git status --porcelain packages/db/drizzle)" ]; then
+            echo "::error::マイグレーションがスキーマと合っていません。pnpm --filter @knowledge/db db:generate の結果をコミットしてください"
+            git status --porcelain packages/db/drizzle
+            exit 1
+          fi
+      # wait のステップには if を書けない（書くとワークフロー全体が無効になる）。準備を省いた回は、待つものがなくすぐ終わる
+      - name: 裏で進めた準備を待つ
+        wait: [middleware, browser]
+      # DB・S3 互換ストレージを使うテストも一緒に走る（接続先がなければ飛ばされる）
+      - name: Test
+        if: steps.merged.outputs.same != 'true'
+        env:
+          TEST_DATABASE_URL: postgres://knowledge:knowledge@localhost:5432/postgres
+          S3_TEST_ENDPOINT: http://localhost:7070
+        run: pnpm test
+      # 主要な流れを、上の Build で作った本番の画面と API・ジョブ処理を起動してブラウザーで通す
+      - name: E2E テスト
+        if: steps.merged.outputs.same != 'true'
+        run: |
+          pnpm --filter @knowledge/db db:migrate
+          pnpm --filter @knowledge/e2e e2e
+      # 落ちたときの画面のスクリーンショットと、そのときの画面の中身（error-context.md）
+      - name: E2E テストの失敗の記録
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-test-results
+          path: apps/e2e/test-results
+          if-no-files-found: ignore
+          retention-days: 7

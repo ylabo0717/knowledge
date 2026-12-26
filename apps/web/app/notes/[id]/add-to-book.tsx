@@ -1,0 +1,217 @@
+'use client';
+
+import { BOOK_NOTES_MAX } from '@knowledge/contract';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { useRef, useState } from 'react';
+import { Dialog, DialogClose, DialogContent, DialogTitle } from '../../../components/ui/dialog';
+import { BookOpenIcon, CheckIcon, PlusIcon, XIcon } from '../../../components/ui/icons';
+import { Toggle } from '../../../components/ui/toggle';
+import { type BookSummary, browserApi } from '../../../lib/api';
+import { useApiErrorMessage } from '../../../lib/api-error-message';
+import { type MyBooks, myBooks, setInBook } from '../../../lib/book-membership';
+import { DEFAULT_BOOK_EMOJI, newBookPath } from '../../../lib/books';
+import { useNoteWords } from '../../../lib/use-note-words';
+import { Failure } from '../../failure-message';
+import { actionButton, actions, badge, linkButton } from '../../styles';
+import { SectionRetry } from './section';
+
+/** 自分の本。読み込む前は null、読めなければ failed */
+type LoadedBooks = MyBooks | 'failed' | null;
+
+/**
+ * 読む画面の題の下に、履歴や Markdown と並べる「本に入れる」。押すと自分の本を並べたダイアログを開き、
+ * 本ごとのボタンで、このノートを本の最後に入れるか外す。押すたびに送り、閉じるのを待たない。
+ * 新しい本を作る画面へも移れる。reader は読んでいる人
+ */
+export function AddToBook({
+  noteId,
+  reader,
+}: {
+  noteId: string;
+  reader: { id: string; handle: string };
+}) {
+  const t = useTranslations('AddToBook');
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [mine, setMine] = useState<LoadedBooks>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  /** 最後に始めた読み込みの番号。閉じて開き直したあとに届いた、前の読み込みの結果は使わない */
+  const latest = useRef(0);
+  /** 送っている途中の入れる・外す。すべて終わると済む */
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+
+  async function load() {
+    latest.current += 1;
+    const order = latest.current;
+    setMine(null);
+    // 送っている途中で閉じて開き直したときに、書く前の並びを読まない
+    await saving.current;
+    const loaded = await myBooks(browserApi.books, reader.handle, noteId).catch(
+      () => 'failed' as const,
+    );
+    if (order === latest.current) setMine(loaded);
+  }
+
+  function save(bookId: string, included: boolean) {
+    const sent = setInBook(browserApi.books, { bookId, noteId, writer: reader.id }, included);
+    saving.current = Promise.allSettled([saving.current, sent]);
+    return sent;
+  }
+
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        aria-haspopup="dialog"
+        onClick={() => {
+          setOpen(true);
+          void load();
+        }}
+        className={actionButton}
+      >
+        <BookOpenIcon />
+        {t('open')}
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent finalFocus={() => trigger.current}>
+          <DialogTitle>{t('title')}</DialogTitle>
+          <div className="overflow-y-auto overscroll-contain">
+            <MyBookList
+              mine={mine}
+              onRetry={load}
+              save={save}
+              // 「このノートが入っている本」と、戻った本のページにも出す
+              onSaved={() => router.refresh()}
+            />
+          </div>
+          <div className={actions}>
+            {/* 移った先から戻ると、この画面は開いたときの状態のまま出るので、閉じておく */}
+            <Link
+              href={newBookPath(noteId)}
+              onClick={() => setOpen(false)}
+              className={`${linkButton()} box-border`}
+            >
+              <PlusIcon />
+              {t('create')}
+            </Link>
+            <DialogClose>
+              <XIcon />
+              {t('close')}
+            </DialogClose>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+/** ダイアログの中の、自分の本の並び。読み込み中・失敗・0 冊のときは、そのことを出す */
+function MyBookList({
+  mine,
+  onRetry,
+  save,
+  onSaved,
+}: {
+  mine: LoadedBooks;
+  onRetry: () => void;
+  save: (bookId: string, included: boolean) => Promise<'done' | 'full'>;
+  onSaved: () => void;
+}) {
+  const t = useTranslations('AddToBook');
+  if (mine === null) {
+    return (
+      <p role="status" className="m-0 text-muted">
+        {t('loading')}
+      </p>
+    );
+  }
+  if (mine === 'failed') {
+    return (
+      <SectionRetry pending={false} onRetry={onRetry}>
+        {t('loadFailed')}
+      </SectionRetry>
+    );
+  }
+  if (mine.books.length === 0) return <p className="m-0">{t('none')}</p>;
+  return (
+    <ul className="m-0 grid list-none grid-cols-[minmax(0,1fr)] p-0">
+      {mine.books.map((book) => (
+        <BookChoice
+          key={book.id}
+          book={book}
+          initial={mine.holding.has(book.id)}
+          save={(included) => save(book.id, included)}
+          onSaved={onSaved}
+        />
+      ))}
+    </ul>
+  );
+}
+
+/** 自分の本 1 冊と、入れる・外すのボタン。initial は、開いたときに入っていたか */
+function BookChoice({
+  book,
+  initial,
+  save,
+  onSaved,
+}: {
+  book: BookSummary;
+  initial: boolean;
+  save: (included: boolean) => Promise<'done' | 'full'>;
+  onSaved: () => void;
+}) {
+  const t = useTranslations('AddToBook');
+  const words = useNoteWords();
+  const errorMessage = useApiErrorMessage();
+  const [included, setIncluded] = useState(initial);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function toggle() {
+    setPending(true);
+    setError(null);
+    try {
+      if ((await save(!included)) === 'full') {
+        setError(t('full', { max: BOOK_NOTES_MAX }));
+        return;
+      }
+      setIncluded(!included);
+      onSaved();
+    } catch (e) {
+      setError(errorMessage(e, t(included ? 'removeFailed' : 'failed')));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <li className="grid gap-1 border-b border-b-border py-2 last:border-b-0">
+      {/* 文字を大きくして題の幅が足りなくなったら、ボタンを次の行に送る */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span aria-hidden="true">{book.emoji ?? DEFAULT_BOOK_EMOJI}</span>
+        <span className="min-w-0 grow basis-24 wrap-anywhere">
+          {book.title}{' '}
+          {book.visibility === 'private' && <span className={badge}>{words.t('private')}</span>}
+        </span>
+        <span className="ml-auto shrink-0">
+          <Toggle
+            tone="accent"
+            size="small"
+            pressed={included}
+            onPressedChange={toggle}
+            disabled={pending}
+            aria-label={t(included ? 'isIn' : 'put', { title: book.title })}
+            data-agent-confirm={t(included ? 'agentRemove' : 'agent', { title: book.title })}
+          >
+            {included ? <CheckIcon /> : <PlusIcon />}
+            {t(included ? 'included' : 'add')}
+          </Toggle>
+        </span>
+      </div>
+      {error !== null && <Failure className="m-0 text-meta">{error}</Failure>}
+    </li>
+  );
+}

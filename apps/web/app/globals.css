@@ -1,0 +1,1772 @@
+/*
+ * 画面全体の見た目。見た目は Tailwind のユーティリティで各部品（ボタンや入力欄は components/ui/）に書き、
+ * ここには色などの値、ページの要素の見た目と、クラスを付けられない HTML（公開時に変換した本文、CodeMirror）の見た目だけを置く。
+ * Tailwind の preflight（要素の既定の見た目を消す）は読み込まず、ブラウザーの既定の見た目の上に書く。
+ * UI SDK の層（ui-sdk）は最初に宣言して、いちばん弱くする
+ */
+@layer ui-sdk;
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* 面を広げる、HTML だけの記事（下の「HTML だけの記事は」）の中。main の右の外に物を置く場所がない */
+@custom-variant html-only (main:has(.note-body[data-heading-links] > .html-embed:only-child) &);
+/* 文字を入力している間（コメントを書くときなど）。画面の下に浮かぶボタンを隠すのに使う */
+@custom-variant typing (body:has(:is(input, textarea, [contenteditable]):focus) &);
+
+/*
+ * 色は 3 層に分ける。
+ * 1. 原始の色（:root の --sky-600 など）: 色の目盛り。Tailwind のクラスにはならず、2 の中からだけ参照する
+ * 2. 意味の色（@theme の --color-fg など）: 画面のコードが使うのはこの層だけ（text-fg、bg-canvas など）
+ * 3. 部品の色: ボタンなどの塗り分けは components/ui/ の部品が 2 の色を組み合わせて決める
+ * ダークモードを入れるときは、2 の層だけを差し替える
+ */
+:root {
+  --gray-0: #ffffff;
+  --gray-50: #f5f8fb;
+  --gray-100: #eef3f7;
+  --gray-200: #e1e9f0;
+  --gray-400: #a3b1be;
+  --gray-600: #5d6b78;
+  --gray-900: #1f2a35;
+  /* 空色の目盛り。淡い地から、白い文字を載せられる濃い色まで */
+  --sky-50: #edf5fe;
+  --sky-100: #dcecfd;
+  --sky-300: #a9cef6;
+  --sky-400: #3ea8ff;
+  --sky-600: #0b72d9;
+  --sky-700: #0a62bb;
+  --blue-50: #e8efff;
+  --blue-700: #2452c8;
+  --purple-50: #f2ecff;
+  --purple-600: #7c4ddb;
+  --red-50: #fdecee;
+  --red-600: #c8323f;
+  --green-50: #dafbe1;
+  --green-700: #1a7f37;
+  --navy-800: #0a3069;
+  --blue-800: #0550ae;
+  --orange-800: #953800;
+  --yellow-50: #fdf8e1;
+  --yellow-500: #e3a500;
+  /* 草の濃さ（GitHub の草と同じ目盛り） */
+  --grass-0: #ebedf0;
+  --grass-1: #9be9a8;
+  --grass-2: #40c463;
+  --grass-3: #30a14e;
+  --grass-4: #216e39;
+}
+
+/*
+ * Windows のコントラストテーマ（forced-colors）では、面の色と影が消え、文字と枠だけが利用者の選んだ色で残る。
+ * 面の色だけで示している状態は、forced-colors: と組み合わせて次の 3 つで示し直す
+ */
+/* 矢印のキーで移った項目（メニュー、候補） */
+@utility contrast-outline {
+  outline: 2px solid Highlight;
+  outline-offset: -2px;
+}
+/* 選んでいるもの、押したもの。枠線はフォーカスと紛れるので塗って示し、フォーカスの枠は塗った面から離す */
+@utility contrast-selected {
+  forced-color-adjust: none;
+  border-color: Highlight;
+  background-color: Highlight;
+  color: HighlightText;
+
+  &:focus-visible {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
+}
+/* 面だけで描いた印（スイッチのつまみ、ログインのコードの欄の入力位置） */
+@utility contrast-mark {
+  forced-color-adjust: none;
+  background-color: ButtonText;
+
+  [data-checked] > & {
+    background-color: HighlightText;
+  }
+}
+
+@theme static {
+  /* 色はここに並べたものだけを使う（Tailwind の既定の色は使わない） */
+  --color-*: initial;
+  --color-fg: var(--gray-900);
+  --color-muted: var(--gray-600);
+  /* ページの地。面（bg）はこの上に置く */
+  --color-canvas: var(--sky-50);
+  /* 面（本文の入れ物、ヘッダー、入力欄、ダイアログ） */
+  --color-bg: var(--gray-0);
+  --color-subtle-bg: var(--gray-50);
+  --color-border: var(--gray-200);
+  /* 引用の左の線のように、枠より目立たせる線 */
+  --color-border-strong: var(--gray-400);
+  /* 面の中で一段沈める所（本文のコード、表の見出し） */
+  --color-dim-bg: var(--gray-100);
+  /* リンクの文字とフォーカスの色。淡い空色の面（accent-soft、5.02:1）と地（canvas、5.49:1）の上でも読めるよう、主なボタンより一段濃くする */
+  --color-accent: var(--sky-700);
+  /* 飾りの明るい空色（主なボタンの光の輪、タグにかざしたときの枠）。白い文字とのコントラストが 2.5:1 なので、文字や文字を載せる面には使わない */
+  --color-brand: var(--sky-400);
+  /* お知らせ、「新規」の印、タグにかざしたときの淡い面 */
+  --color-accent-soft: var(--sky-100);
+  /* 主なボタン（公開する、ログインなど）の塗り。白い文字を載せる */
+  --color-primary: var(--sky-600);
+  --color-primary-hover: var(--sky-700);
+  --color-on-primary: var(--gray-0);
+  --color-danger: var(--red-600);
+  --color-danger-bg: var(--red-50);
+  /* 版の差分の足した行（消した行は danger） */
+  --color-added: var(--green-700);
+  --color-added-bg: var(--green-50);
+  /* コードの色付け（GitHub の明るい色合いに倣う）。どれもコードの地（dim-bg）に対して 4.5:1 以上 */
+  --color-code-keyword: var(--red-600);
+  --color-code-string: var(--navy-800);
+  --color-code-comment: var(--gray-600);
+  --color-code-number: var(--blue-800);
+  --color-code-function: var(--purple-600);
+  --color-code-variable: var(--orange-800);
+  /* 本文の補足のメッセージ（:::message）。警告（:::message alert）は danger を使う */
+  --color-notice: var(--yellow-500);
+  --color-notice-bg: var(--yellow-50);
+  /* AI が書いたことの印 */
+  --color-ai: var(--purple-600);
+  --color-ai-bg: var(--purple-50);
+  /* 草の色の濃さ（0 は編集セッションのない日） */
+  --color-grass-0: var(--grass-0);
+  --color-grass-1: var(--grass-1);
+  --color-grass-2: var(--grass-2);
+  --color-grass-3: var(--grass-3);
+  --color-grass-4: var(--grass-4);
+
+  /* グラフの色分け。並べる順に 1 から使う（隣り合う色を、色の見え方の違う人にも見分けられる順）。文字には使わない */
+  --color-chart-1: var(--sky-600);
+  --color-chart-2: var(--yellow-500);
+  --color-chart-3: var(--green-700);
+  /* 割合の表の濃さ。大きいほど濃い。いちばん濃い 4 だけ文字を on-primary にする */
+  --color-heat-1: var(--sky-50);
+  --color-heat-2: var(--sky-100);
+  --color-heat-3: var(--sky-300);
+  --color-heat-4: var(--sky-600);
+
+  /* 人のアイコン（頭文字）の色。人ごとに ID から 1 つ選ぶ（lib/avatar.ts の AVATAR_TONES と数を揃える） */
+  --color-avatar-1-bg: var(--blue-50);
+  --color-avatar-1-fg: var(--blue-700);
+  --color-avatar-2-bg: var(--purple-50);
+  --color-avatar-2-fg: var(--purple-600);
+  --color-avatar-3-bg: var(--green-50);
+  --color-avatar-3-fg: var(--green-700);
+  --color-avatar-4-bg: var(--red-50);
+  --color-avatar-4-fg: var(--red-600);
+  --color-avatar-5-bg: var(--yellow-50);
+  --color-avatar-5-fg: var(--orange-800);
+
+  /* 角丸もここに並べた 3 段だけを使う（ほかに丸ごと丸める rounded-full） */
+  --radius-*: initial;
+  /* 印（タグ・バッジ） */
+  --radius-tag: 6px;
+  /* 入力欄・警告（ボタンは丸ごと丸める） */
+  --radius-control: 10px;
+  /* 面（本文の入れ物、ダイアログ、メニュー） */
+  --radius-card: 18px;
+
+  /* 押したボタンが戻るときの、少し行き過ぎて戻るばねの動き */
+  --ease-spring: linear(0, 0.44 18%, 0.77 32%, 0.97 40%, 1.01 50%, 1.005 65%, 1);
+
+  /*
+   * 文字の大きさもここに並べた段だけを使う。置いた場所の文字に対する比（em）で決め、ダイアログのように置いた場所から切り離すものだけ body を使う。
+   * 行間は置いた場所のものを引き継ぐ
+   */
+  --text-*: initial;
+  /* 印（タグ・バッジ）、草の目盛り */
+  --text-label: 0.8em;
+  /* コード */
+  --text-code: 0.85em;
+  /* 補足（書いた人と日時、ヒント、小さなボタン、表） */
+  --text-meta: 0.9em;
+  --text-body: 1rem;
+  /* カードやダイアログの題 */
+  --text-lead: 1.1em;
+  /* 書く画面の題の入力欄 */
+  --text-title: 1.6em;
+  /* ノートと本の絵文字（一覧のカードの札、本のページの題の上） */
+  --text-emoji: 2em;
+  /* 読む画面の題の上に大きく出すノートの絵文字。低い画面や文字を拡大した画面で本文を押し出さないよう、画面の高さの 1 割までにする */
+  --text-emoji-hero: min(4.5em, 10vh);
+  /* 読む画面で読む人が選ぶ本文の大きさ（標準は置いた場所の大きさのまま、つまりブラウザーと OS の文字の大きさ） */
+  --text-reading-small: 0.875em;
+  --text-reading-large: 1.125em;
+  --text-reading-xlarge: 1.25em;
+
+  /*
+   * 本文の書体。Noto Sans JP を自分のサーバーから配り（@fontsource-variable/noto-sans-jp、layout.tsx で読み込む）、
+   * どの OS でも同じ字形にする。読み込めないあいだは OS の日本語の書体で出す
+   */
+  --font-sans:
+    "Noto Sans JP Variable", system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN",
+    "Yu Gothic UI", Meiryo, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* コードの入力欄（components/ui/code-input.tsx）の、空いたマスで点滅するカーソルと、違うコードのときの横揺れ */
+  --animate-caret-blink: caret-blink 1.1s steps(1) infinite;
+  --animate-shake: shake 0.4s ease-in-out;
+
+  @keyframes caret-blink {
+    50% {
+      opacity: 0;
+    }
+  }
+  @keyframes shake {
+    20%,
+    60% {
+      translate: -6px 0;
+    }
+    40%,
+    80% {
+      translate: 6px 0;
+    }
+  }
+}
+
+/* UI SDK が閉じた中身に付ける hidden を、クラスの display より優先する（preflight がないので自分で書く） */
+@layer ui-sdk {
+  :where([data-slot][hidden]:not([hidden="until-found"])) {
+    /* biome-ignore lint/complexity/noImportantStyles: クラスで display を付けた部品も、閉じたら隠す */
+    display: none !important;
+  }
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+    font-family: var(--font-sans);
+    line-height: 1.7;
+    /* 見出しのアンカーへ飛んだとき、上に残るヘッダーの下に隠れないようにする */
+    scroll-padding-top: 4rem;
+    /* 画面の右下に残る知らせの高さ（app/corner-notices.tsx が測って入れる）と、画面の下に浮かぶボタンの高さ。Tab で移った先がその下に隠れないようにする */
+    --corner-height: 0px;
+    --floating-height: 0px;
+    scroll-padding-bottom: calc(var(--floating-height) + var(--corner-height));
+    /* 読む画面（main[data-layout="note"]）の、記事の面とその右の外の目次を合わせた幅。ヘッダーと「自分のノート」の中身も同じ幅にして、ロゴの左端を面の左端にそろえる。
+       画面を移ってもヘッダーが動かないよう、幅は画面ごとに変えない。HTML だけの記事は面を広げて真ん中に置くので、ロゴは面とそろわない */
+    --toc-column: 0rem;
+    --page-width: calc(842px + var(--toc-column));
+  }
+
+  /* 目次を面の右の外に置く幅（xl 以上）。目次と間隔の幅（ml-6 + w-56）。面は、これを含めた --page-width が真ん中に来るよう左へ寄せている（notes/[id]/page.tsx） */
+  @media (width >= 80rem) {
+    :root {
+      --toc-column: 15.5rem;
+    }
+  }
+
+  /* 読む画面の右下に「目次」のボタンが浮かんでいる間（xl 未満） */
+  @media (width < 80rem) {
+    :root:has([data-toc-button]) {
+      --floating-height: 5rem;
+    }
+  }
+
+  /* 画面の左下にいいねとブックマークが浮かんでいる間（lg 未満）も同じ */
+  @media (width < 64rem) {
+    :root:has([data-side-reactions]) {
+      --floating-height: 5rem;
+    }
+  }
+
+  body {
+    margin: 0;
+    color: var(--color-fg);
+    background: var(--color-canvas);
+    /* 切れ目のない長い語（識別子や URL）も折り返し、ページを横に広げない。行の中に並べる欄では、欄に wrap-anywhere も付ける */
+    overflow-wrap: break-word;
+  }
+
+  a {
+    color: var(--color-accent);
+    text-decoration: none;
+  }
+
+  a:hover {
+    text-decoration: underline;
+  }
+
+  /* 各画面の中身は、地の上に置いた白い面に入れる。面は main そのもの。地の上に直に並べる一覧と、一部だけを載せる読む画面の main は面にせず、載せる所に .surface を付ける */
+  main {
+    max-width: 760px;
+    margin: 32px auto 64px;
+  }
+
+  main:where(:not([data-layout="list"], [data-layout="note"])),
+  .surface {
+    padding: 32px 40px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-bg);
+  }
+
+  /* 一覧の画面は白い面に入れず、地の上にカードを直に並べる（面の中のカードは枠で区切り、地の上のカードは枠を消す。styles.ts の card） */
+  main[data-layout="list"] {
+    padding: 0 16px;
+  }
+
+  /* 読む画面は、記事だけを白い面（.surface）に載せ、コメントなどはその下の地に置く。幅は、ほかの画面の面の外の幅（760px + 余白と枠）と同じにする */
+  main[data-layout="note"] {
+    max-width: 842px;
+  }
+
+  /* 書く画面で本文とプレビューを横に並べている間だけ、面を広げる（読む画面ほかの幅は変えない） */
+  main:has(.note-body-side) {
+    max-width: 1600px;
+  }
+
+  /* グラフと表を並べる画面 */
+  main[data-layout="wide"] {
+    max-width: 1120px;
+  }
+
+  /* 狭い画面では面を画面いっぱいに広げる */
+  @media (max-width: 640px) {
+    main {
+      margin: 0 0 32px;
+    }
+
+    main:where(:not([data-layout="list"], [data-layout="note"])),
+    .surface {
+      padding: 20px 16px;
+      border-width: 0 0 1px;
+      border-radius: 0;
+    }
+
+    main[data-layout="list"] {
+      padding: 8px 12px;
+    }
+  }
+
+  /* ログインのコードの欄は、マスの上に透明な文字の入力欄を重ねている。コントラストテーマでも透明のままにし、打った文字を二重に見せない */
+  [data-slot="otp-input-control"] {
+    forced-color-adjust: none;
+  }
+
+  /* ボタンと入力欄も、ページの書体と文字の大きさを引き継ぐ（preflight の代わり）。見た目は components/ui/ に書く */
+  button,
+  input,
+  textarea {
+    font: inherit;
+  }
+
+  /*
+   * 公開した本文。長い文章を読みやすく組む。
+   * 間隔は段落・リスト・コードなどの要素ごとに上下に持たせ、見出しの直後は詰めて、見出しが下の段落の題だとわかるようにする
+   * 本文は箱の外に描かせない。数式（KaTeX）の負の \kern・\raisebox などは本文の外へずらせるので、
+   * 上にある作者名や AI の印に重ねて偽れないように切る。フォーカスの枠が切れないよう、切る線は少し外に置く
+   */
+  .note-body {
+    overflow: clip;
+    overflow-clip-margin: 4px;
+    overflow-wrap: anywhere;
+    line-height: 1.85;
+  }
+
+  .note-body > :first-child {
+    margin-top: 0;
+  }
+
+  .note-body > :last-child {
+    margin-bottom: 0;
+  }
+
+  .note-body p {
+    margin: 0;
+  }
+
+  .note-body p + p {
+    margin-top: 1.5em;
+  }
+
+  /* 文中のリンクは色だけに頼らず、下線でも見分けられるようにする */
+  .note-body a:not(.heading-anchor, .note-card, .file-card) {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .note-body h1,
+  .note-body h2,
+  .note-body h3,
+  .note-body h4,
+  .note-body h5,
+  .note-body h6 {
+    margin: 2.25em 0 0.5em;
+    line-height: 1.45;
+  }
+
+  /* 目次や見出しのリンクで移ったとき、上に残るヘッダーの下に見出しが隠れないようにする */
+  .note-body :is(h1, h2, h3, h4, h5, h6) {
+    scroll-margin-top: 4.5rem;
+  }
+
+  /*
+   * 見出しのリンクのアイコン。押すとその節のリンクをコピーする（heading-links.tsx）。
+   * 見出しの文字の位置をずらさないよう、見出しの左の外（1 行目の高さ）に置き、
+   * 読む邪魔にならないよう、見出しにポインターを載せたときとフォーカスしたときだけ見せる。
+   * 押して写せるのは読む画面の本文（data-heading-links）だけなので、プレビューや管理者の画面では出さない
+   */
+  .note-body:not([data-heading-links]) .heading-anchor {
+    display: none;
+  }
+
+  .note-body[data-heading-links] :is(h1, h2, h3, h4, h5, h6):has(> .heading-anchor) {
+    position: relative;
+  }
+
+  .note-body[data-heading-links] .heading-anchor {
+    position: absolute;
+    top: 0;
+    right: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 1lh;
+    color: var(--color-muted);
+    text-decoration: none;
+    opacity: 0;
+    /* 指で押したときに見出しの行ごと塗らない（結果はアイコンの右に出す） */
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* 見出しの大きさによらず、アイコンは本文の文字ほどの大きさにそろえる */
+  .note-body .heading-anchor > svg {
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+
+  .note-body[data-heading-links] .heading-anchor:hover {
+    color: var(--color-fg);
+  }
+
+  .note-body[data-heading-links]
+    :is(
+      :is(h1, h2, h3, h4, h5, h6):hover .heading-anchor,
+      .heading-anchor:focus-visible,
+      .heading-anchor[data-copied]
+    ) {
+    opacity: 1;
+  }
+
+  /*
+   * 本文は箱の外に描かせない（上の .note-body）ので、アイコンを置く左の外の分だけ、切る線を面の余白の中へ広げる。
+   * 広げた所は面の余白で、作者名や AI の印は上にあって左にはないので、数式がずれてきても重ねて偽れない
+   */
+  @media (min-width: 641px) {
+    .note-body[data-heading-links] {
+      margin-left: -2rem;
+      padding-left: 2rem;
+    }
+  }
+
+  /* 狭い画面は面の余白に置けないので、見出しの左に場所を空けてそこに置く */
+  @media (max-width: 640px) {
+    .note-body[data-heading-links] :is(h1, h2, h3, h4, h5, h6):has(> .heading-anchor) {
+      padding-left: 1.75rem;
+    }
+
+    .note-body[data-heading-links] .heading-anchor {
+      right: auto;
+      left: -0.25rem;
+    }
+  }
+
+  /* 押した結果（「リンクをコピーしました」など）を、アイコンの右（見出しの文字の上）に少しの間出す */
+  .note-body[data-heading-links] .heading-anchor[data-copied]::after {
+    content: attr(data-copied);
+    position: absolute;
+    top: 50%;
+    left: 100%;
+    translate: 0 -50%;
+    padding: 0.2em 0.6em;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-tag);
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font-size: var(--text-body);
+    font-weight: 400;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+
+  /* ポインターのない端末（指で触る）ではいつも見せる */
+  @media (hover: none) {
+    .note-body[data-heading-links] .heading-anchor {
+      opacity: 1;
+    }
+  }
+
+  /* 大きな見出しは下に線を引き、節の切れ目を見せる */
+  .note-body h1,
+  .note-body h2 {
+    margin-bottom: 0.8em;
+    padding-bottom: 0.25em;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .note-body h1 {
+    font-size: 1.6em;
+  }
+
+  .note-body h2 {
+    font-size: 1.4em;
+  }
+
+  .note-body h3 {
+    font-size: 1.2em;
+  }
+
+  .note-body h4 {
+    font-size: 1.1em;
+  }
+
+  .note-body h5 {
+    font-size: 1em;
+  }
+
+  .note-body h6 {
+    color: var(--color-muted);
+    font-size: 0.9em;
+  }
+
+  .note-body :is(h1, h2, h3, h4, h5, h6) + p {
+    margin-top: 0.3em;
+  }
+
+  /* 項目は本文より行間を詰め、項目どうしの間を少し空ける */
+  .note-body ul,
+  .note-body ol {
+    margin: 1.4em 0;
+    padding-left: 1.8em;
+    line-height: 1.7;
+  }
+
+  /* 本文の一番外のリストは黒丸にする。コメントは一覧のリストの中に置くので、ブラウザーの既定では入れ子の白丸になる */
+  .note-body > ul {
+    list-style-type: disc;
+  }
+
+  .note-body li {
+    margin: 0.4em 0;
+  }
+
+  .note-body li :is(ul, ol) {
+    margin: 0.2em 0;
+  }
+
+  .note-body li > p {
+    margin: 0;
+  }
+
+  .note-body li > p + p {
+    margin-top: 1em;
+  }
+
+  .note-body li::marker {
+    color: var(--color-muted);
+  }
+
+  .note-body ol > li::marker {
+    font-weight: 600;
+  }
+
+  /* チェックリストは点を消し、チェックの印を点の位置に置く */
+  .note-body li.task-list-item {
+    list-style: none;
+  }
+
+  /* 項目の間に空行のあるリストでは、印が段落の中に入る */
+  .note-body li.task-list-item > input[type="checkbox"],
+  .note-body li.task-list-item > p:first-child > input[type="checkbox"] {
+    margin: 0 0.5em 0 -1.4em;
+  }
+
+  .note-body code {
+    padding: 0.2em 0.4em;
+    border-radius: var(--radius-tag);
+    background: var(--color-dim-bg);
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+  }
+
+  .note-body pre {
+    overflow-x: auto;
+    margin: 1.3em 0;
+    padding: 1em 1.1em;
+    border-radius: var(--radius-control);
+    background: var(--color-dim-bg);
+    line-height: 1.6;
+  }
+
+  .note-body pre code {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  /* コードブロックの入れ物。ファイル名を上に、コピーのボタンを右上に置く */
+  .note-body .code-block {
+    position: relative;
+    margin: 1.3em 0;
+  }
+
+  .note-body .code-block > pre {
+    margin: 0;
+  }
+
+  .note-body .code-filename {
+    display: inline-block;
+    padding: 0.3em 0.9em;
+    border-radius: var(--radius-control) var(--radius-control) 0 0;
+    background: var(--color-border);
+    font-family: var(--font-mono);
+    font-size: var(--text-code);
+  }
+
+  .note-body .code-filename + pre {
+    border-top-left-radius: 0;
+  }
+
+  /* Mermaid の図（Pele が公開時に描いた SVG）。コピーと拡大のボタンは図の下に置く */
+  .note-body .mermaid {
+    position: relative;
+    margin: 1.3em 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+
+  /* Mermaid の図の色と字。--pele-* の変数で画面の色に合わせる（拡大した図も同じ） */
+  :is(.note-body .mermaid, .diagram-zoom) {
+    --pele-bg: var(--color-bg);
+    --pele-fg: var(--color-fg);
+    --pele-muted: var(--color-muted);
+    --pele-line: var(--color-muted);
+    --pele-surface: var(--color-subtle-bg);
+    --pele-surface-alt: var(--color-dim-bg);
+    --pele-border: var(--color-border-strong);
+    --pele-accent: var(--color-accent);
+    --pele-font: var(--font-sans);
+    --pele-font-mono: var(--font-mono);
+    --pele-radius: var(--radius-tag);
+  }
+
+  /*
+   * 図の「画像をコピー」「ソースをコピー」と、読む画面が最後に足す「拡大」を、図の下の右に横に並べる。
+   * 図に重ねると、小さな図でも横に長い図でも中身を隠すので、ボタンを見せていないときも 1 行分の場所を取っておく
+   */
+  .note-body .diagram-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.4em;
+    margin-top: 0.4em;
+  }
+
+  .note-body .mermaid-error {
+    margin-bottom: 0.4em;
+    color: var(--color-danger);
+    font-size: var(--text-meta);
+  }
+
+  .note-body .mermaid-error + .code-block {
+    margin-top: 0;
+  }
+
+  /*
+   * コードの「コピー」と、画像の「拡大」（読む画面が画像に重ねる）を右上に置く。図のボタン（.diagram-actions）も見た目は同じ。読む邪魔にならないよう、
+   * ポインターを載せたときとフォーカスしたときだけ見せる。ポインターのない端末ではいつも見せる
+   */
+  .note-body :is(.code-copy, .figure-zoom-button, .diagram-copy) {
+    position: absolute;
+    top: 0.5em;
+    right: 0.5em;
+    padding: 0.2em 0.6em;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-tag);
+    background: var(--color-bg);
+    color: var(--color-muted);
+    font-size: var(--text-label);
+    line-height: 1.5;
+    cursor: pointer;
+    opacity: 0;
+  }
+
+  .note-body
+    :is(
+      .code-block:hover .code-copy,
+      .code-copy:focus-visible,
+      .code-copy[data-copied],
+      :is(.figure-zoom, .mermaid):hover .figure-zoom-button,
+      .figure-zoom-button:focus-visible,
+      .mermaid:is(:hover, :focus-within) :is(.diagram-copy, .figure-zoom-button),
+      .diagram-copy[data-copied]
+    ) {
+    opacity: 1;
+  }
+
+  /* 並びの中のボタンは並びが置く */
+  .note-body .diagram-actions > * {
+    position: static;
+  }
+
+  @media (hover: none) {
+    .note-body :is(.code-copy, .figure-zoom-button, .diagram-copy) {
+      opacity: 1;
+    }
+  }
+
+  .note-body .hljs-comment,
+  .note-body .hljs-quote,
+  .note-body .hljs-meta {
+    color: var(--color-code-comment);
+    font-style: italic;
+  }
+
+  .note-body .hljs-keyword,
+  .note-body .hljs-built_in,
+  .note-body .hljs-type,
+  .note-body .hljs-literal,
+  .note-body .hljs-selector-tag,
+  .note-body .hljs-name,
+  .note-body .hljs-section {
+    color: var(--color-code-keyword);
+  }
+
+  .note-body .hljs-string,
+  .note-body .hljs-regexp {
+    color: var(--color-code-string);
+  }
+
+  .note-body .hljs-number,
+  .note-body .hljs-symbol,
+  .note-body .hljs-bullet {
+    color: var(--color-code-number);
+  }
+
+  .note-body .hljs-title {
+    color: var(--color-code-function);
+  }
+
+  .note-body .hljs-attr,
+  .note-body .hljs-attribute,
+  .note-body .hljs-variable,
+  .note-body .hljs-params,
+  .note-body .hljs-property,
+  .note-body .hljs-template-variable {
+    color: var(--color-code-variable);
+  }
+
+  .note-body .hljs-addition {
+    background: var(--color-added-bg);
+    color: var(--color-added);
+  }
+
+  .note-body .hljs-deletion {
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+  }
+
+  /* 引用は面に塗らず（アクセントは広い面に使わない）、左の線と弱い文字で本文と分ける */
+  .note-body blockquote {
+    margin: 1.4em 0;
+    padding: 0.1em 0 0.1em 0.9em;
+    border-left: 3px solid var(--color-border-strong);
+    color: var(--color-muted);
+  }
+
+  /* 独立した数式（$$…$$）は、横に長いときに本文からはみ出さず横に送れるようにする */
+  .note-body .katex-display {
+    margin: 1.3em 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  /* メッセージ（:::message）。左に「!」の印を置く */
+  .note-body .message {
+    position: relative;
+    margin: 1.4em 0;
+    padding: 1em 1.2em 1em 3.2em;
+    border-radius: var(--radius-control);
+    background: var(--color-notice-bg);
+  }
+
+  .note-body .message::before {
+    content: "!";
+    position: absolute;
+    top: 1em;
+    left: 1.1em;
+    width: 1.4em;
+    height: 1.4em;
+    border-radius: 50%;
+    background: var(--color-notice);
+    color: var(--color-bg);
+    font-size: var(--text-meta);
+    font-weight: 700;
+    line-height: 1.4em;
+    text-align: center;
+  }
+
+  .note-body .message-alert {
+    background: var(--color-danger-bg);
+  }
+
+  .note-body .message-alert::before {
+    background: var(--color-danger);
+  }
+
+  .note-body :is(.message, .details-content) > :first-child {
+    margin-top: 0;
+  }
+
+  .note-body :is(.message, .details-content) > :last-child {
+    margin-bottom: 0;
+  }
+
+  /* アコーディオン（:::details） */
+  .note-body details {
+    margin: 1.4em 0;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+  }
+
+  .note-body summary {
+    padding: 0.7em 1em;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .note-body details[open] > summary {
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .note-body .details-content {
+    padding: 1em 1.2em;
+  }
+
+  .note-body blockquote p + p {
+    margin-top: 1em;
+  }
+
+  /* 引用の中のリストやコードの余白を、線の内側に残さない */
+  .note-body blockquote > :first-child {
+    margin-top: 0;
+  }
+
+  .note-body blockquote > :last-child {
+    margin-bottom: 0;
+  }
+
+  .note-body hr {
+    margin: 2.5em 0;
+    border: 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  /* 広い表は語の途中で折らず、横に送る */
+  .note-body table {
+    display: block;
+    overflow-x: auto;
+    overflow-wrap: normal;
+    margin: 1.4em 0;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.95em;
+    line-height: 1.6;
+  }
+
+  /*
+   * 狭い画面でも日本語の列が 1 文字ずつに折れないよう、列に最小の幅を持たせる。
+   * 線はセルの右と下に引き、左端の列に左、先頭の行に上を足す（線をセルに持たせ、固定した先頭列の線が送っても列と一緒に残るようにする）
+   */
+  .note-body th,
+  .note-body td {
+    min-width: 5em;
+    padding: 0.5em 0.75em;
+    border: 0 solid var(--color-border);
+    border-width: 0 1px 1px 0;
+  }
+
+  .note-body :is(th, td):first-child {
+    border-left-width: 1px;
+  }
+
+  .note-body table > :first-child > tr:first-child > :is(th, td) {
+    border-top-width: 1px;
+  }
+
+  .note-body th {
+    background: var(--color-dim-bg);
+  }
+
+  /* 揃えを指定していない列の見出しは、値と同じく左に寄せる（指定した列は align のまま） */
+  .note-body th:not([align]) {
+    text-align: left;
+  }
+
+  /*
+   * 収まらず横に送る領域（本文の表・コード・数式は読む画面が、マイページの表と草は ScrollArea が、data-overflow に続きのある側を付ける）。
+   * 続きのある側の端を薄くして、横に続きがあることを示す。フォーカスしている間は、枠が欠けないよう薄くしない
+   * （マスクの色は透けるかどうかにだけ使う）
+   */
+  [data-overflow="end"] {
+    mask-image: linear-gradient(to left, transparent, var(--color-fg) 2em);
+  }
+
+  [data-overflow="start"] {
+    mask-image: linear-gradient(to right, transparent, var(--color-fg) 2em);
+  }
+
+  [data-overflow="start end"] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--color-fg) 2em,
+      var(--color-fg) calc(100% - 2em),
+      transparent
+    );
+  }
+
+  /* 先頭列を固定した表は、左の端を薄くしない（固定した列が薄くなる）。送ったあとは固定した列の右に影を落とす */
+  .note-body table[data-pin-first][data-overflow="start"] {
+    mask-image: none;
+  }
+
+  .note-body table[data-pin-first][data-overflow="start end"] {
+    mask-image: linear-gradient(to left, transparent, var(--color-fg) 2em);
+  }
+
+  [data-overflow]:focus-visible,
+  .note-body table[data-pin-first][data-overflow]:focus-visible {
+    mask-image: none;
+  }
+
+  /* 項目名がそろった細い先頭列（読む画面が data-pin-first を付ける）は、左に残して、ほかの列だけを送る。送ったあとは右に影を落とす */
+  .note-body table[data-pin-first] :is(th, td):first-child {
+    position: sticky;
+    left: 0;
+    background: var(--color-bg);
+  }
+
+  .note-body table[data-pin-first] th:first-child {
+    background: var(--color-dim-bg);
+  }
+
+  .note-body table[data-pin-first][data-overflow~="start"] :is(th, td):first-child {
+    box-shadow: 4px 0 6px -2px color-mix(in oklab, var(--color-fg) 25%, transparent);
+  }
+
+  .note-body img {
+    max-width: 100%;
+    height: auto;
+  }
+
+  /* 読めない添付の画像の代わりに、書いた人にだけ出す印（lib/unavailable-files.ts の markUnavailableImages） */
+  .note-body .unavailable-image {
+    display: inline-block;
+    padding: 12px 16px;
+    border: 1px dashed var(--color-border-strong);
+    border-radius: var(--radius-tag);
+    color: var(--color-muted);
+    font-size: var(--text-meta);
+  }
+
+  /* 外部の画像の代わりに出すリンクに添える、画像を出していないわけ */
+  .note-body .external-image-note {
+    color: var(--color-muted);
+    font-size: var(--text-meta);
+  }
+
+  /*
+   * 拡大できる画像（読む画面が、読み込めた画像をボタンと一緒に包む。リンク付きの画像はリンクごと包む）。
+   * 入れ物は画像の幅に合わせ、本文の幅を超えない。リンクのない画像は、画像を押しても拡大する
+   */
+  .note-body .figure-zoom {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+  }
+
+  .note-body .figure-zoom > :is(img, a) {
+    display: block;
+  }
+
+  .note-body .figure-zoom > img {
+    cursor: zoom-in;
+  }
+
+  .note-body .mermaid > svg {
+    cursor: zoom-in;
+  }
+
+  /*
+   * キャプションつきの画像（![説明](url) の次の行に *キャプション*）。キャプションは画像の下に弱い文字で置く。
+   * 図の幅を画像とキャプションの広いほうに合わせ、画像とキャプションをその真ん中に揃える
+   * （小さな画像に長いキャプションを付けても、キャプションを画像の幅で細かく折らずに、画像をキャプションの真ん中に置く）。
+   * リストの項目の中では、キャプションのない画像と同じく項目の間を空けない
+   */
+  .note-body figure {
+    width: fit-content;
+    max-width: 100%;
+    margin: 1.4em 0;
+    text-align: center;
+  }
+
+  .note-body li > figure {
+    margin: 0;
+  }
+
+  .note-body figcaption {
+    margin-top: 0.4em;
+    color: var(--color-muted);
+    font-size: var(--text-meta);
+    line-height: 1.5;
+  }
+
+  /*
+   * ノートのカード（行にノートの URL だけを書いたもの）。一覧のノートのカード（note-item.tsx）と同じ面に、題と書いた人・日時を載せる。
+   * カードのどこを押してもノートに移る
+   */
+  .note-body a.note-card {
+    display: block;
+    padding: 0.75em 1em;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-bg);
+    color: var(--color-fg);
+    line-height: 1.5;
+    text-decoration: none;
+    transition: border-color 150ms;
+  }
+
+  .note-body a.note-card:hover {
+    border-color: var(--color-accent);
+  }
+
+  .note-body .note-card-title {
+    display: block;
+    font-weight: 600;
+  }
+
+  .note-body a.note-card:hover .note-card-title {
+    color: var(--color-accent);
+  }
+
+  .note-body .note-card-meta {
+    display: block;
+    margin-top: 0.25em;
+    color: var(--color-muted);
+    font-size: var(--text-meta);
+  }
+
+  /*
+   * ファイルのカード（行に添付ファイルへのリンクだけを書いたもの）。ノートのカードと同じ面に、名前と種類・大きさを載せる。
+   * 読み終えた PDF は左に表紙を置いてビューアへ、そのほかはダウンロードへ向ける
+   */
+  .note-body a.file-card {
+    display: flex;
+    gap: 1em;
+    align-items: center;
+    padding: 0.75em 1em;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-bg);
+    color: var(--color-fg);
+    line-height: 1.5;
+    text-decoration: none;
+    transition: border-color 150ms;
+  }
+
+  .note-body a.file-card:hover {
+    border-color: var(--color-accent);
+  }
+
+  /* 表紙は小さく、紙の縁が見えるように線で囲む。本文の画像の決まり（幅いっぱい・枠）を受けない */
+  .note-body img.file-card-cover {
+    flex: none;
+    width: 6em;
+    height: auto;
+    margin: 0;
+    border: 1px solid var(--color-border);
+    border-radius: 0;
+  }
+
+  .note-body .file-card-text {
+    min-width: 0;
+  }
+
+  .note-body .file-card-name {
+    display: block;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .note-body a.file-card:hover .file-card-name {
+    color: var(--color-accent);
+  }
+
+  .note-body .file-card-meta {
+    display: block;
+    margin-top: 0.25em;
+    color: var(--color-muted);
+    font-size: var(--text-meta);
+  }
+
+  /* 本文の中に表示するファイル（lib/file-cards.ts）。どの種類にも共通 */
+  .note-body .file-embed {
+    margin: 1.4em 0;
+  }
+
+  /*
+   * 本文の中に表示する HTML（投稿された HTML のファイル。lib/file-cards.ts の htmlEmbed）。中身の高さは枠の外から分からず、
+   * 画面の高さに合わせて組むもの（スライド）もあるので、見えている高さに近い枠にして中で送る
+   */
+  .html-embed-frame {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    height: 80dvh;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-bg);
+  }
+
+  /* 本文の中に表示したもの（HTML と、めくる資料）の下の行 */
+  .note-body .embed-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25em 1em;
+    margin: 0.5em 0 0;
+    color: var(--color-muted);
+    font-size: var(--text-meta);
+  }
+
+  .note-body .embed-name {
+    overflow-wrap: anywhere;
+  }
+
+  /* 本文の中で再生する動画（lib/file-cards.ts の video）。場所は動画の縦横（HTML の style に書く）で決める */
+  .note-body .video-embed video {
+    display: block;
+    border-radius: var(--radius-control);
+    background: var(--color-canvas);
+  }
+
+  /*
+   * 本文の中でめくる資料（lib/file-cards.ts の slides。操作とページの絵は app/slides.tsx が足す）。
+   * 場所は 1 ページ目の縦横（HTML の style に書く）で決めて動かさず、縦横の違うページは中に収める。絵を描き終えるまでは表紙の画像を見せる
+   */
+  .slides-stage {
+    position: relative;
+    /* 紙の縁の線は外側に引き、中を 1 ページ目の縦横とぴったり同じにする */
+    margin: 0 -1px;
+    border: 1px solid var(--color-border);
+    background: var(--color-canvas);
+  }
+
+  .note-body .slides-stage :is(img, canvas) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .slides-stage:has(canvas) .slides-cover {
+    visibility: hidden;
+  }
+
+  /* めくったページや、開けなかったわけ。絵に重ねて出し、高さを変えない */
+  .slides-stage :is(.slides-loading, .slides-failed) {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    padding: 0.75em 1em;
+    border-top: 1px solid var(--color-border);
+    background: var(--color-bg);
+    font-size: var(--text-meta);
+    text-align: center;
+  }
+
+  /* すぐ描けるページでは出さない */
+  .slides-stage .slides-loading {
+    color: var(--color-muted);
+    animation: slides-loading 0s 300ms backwards;
+  }
+
+  @keyframes slides-loading {
+    from {
+      visibility: hidden;
+    }
+  }
+
+  .slides-stage .slides-failed {
+    display: grid;
+    gap: 0.5em;
+    justify-items: center;
+  }
+
+  /* 操作の行。部品が足す前から高さを空け、下の文章を動かさない */
+  .slides-controls {
+    box-sizing: border-box;
+    min-height: 3rem;
+    padding: 0.5rem 0;
+  }
+
+  /*
+   * 縦に長いページは、広い画面では画面の高さに収まらない。どこを読んでいてもめくれるよう、操作の行を画面の下に残す。
+   * 狭い画面では収まるので、下に浮かぶボタン（いいねなど）と重ならないよう残さない
+   */
+  @media (width >= 64rem) {
+    .slides-controls {
+      position: sticky;
+      bottom: 0;
+      background: var(--color-bg);
+    }
+  }
+
+  .note-body .slides:fullscreen {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    background: var(--color-canvas);
+  }
+
+  .slides:fullscreen .slides-stage {
+    flex: 1;
+    min-height: 0;
+    border: 0;
+  }
+
+  .slides:fullscreen .slides-controls {
+    padding-inline: 1rem;
+    background: var(--color-bg);
+  }
+
+  .note-body .slides:fullscreen .embed-meta {
+    display: none;
+  }
+
+  /*
+   * HTML だけの記事は、レポートやスライドが広く見えるよう、読む画面の面を広げる。
+   * 目次の場所を空けるために面を左へ寄せるのは、見出しがなく目次も出ないので、同じ条件でやめる（notes/[id]/page.tsx）。
+   * data-heading-links は記事の本文だけにあり、HTML だけのコメントでは広げない
+   */
+  main:has(.note-body[data-heading-links] > .html-embed:only-child) {
+    max-width: 1202px;
+  }
+
+  /* いいねとブックマークを左の外に置く幅（lg 以上）では、その場所（左右に 5rem ずつ）を残して広げる */
+  @media (width >= 64rem) {
+    main:has(.note-body[data-heading-links] > .html-embed:only-child) {
+      max-width: min(1202px, calc(100vw - 10rem));
+    }
+  }
+
+  /* HTML のビューア。上に残るヘッダーと、名前の行の下を、画面いっぱいに使う */
+  main:has(> .html-viewer) {
+    max-width: none;
+    margin: 0;
+    padding: 0 16px 16px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .html-viewer .html-embed-frame {
+    height: calc(100dvh - 9rem);
+  }
+
+  /* 脚注は本文の後ろに、線で区切って小さく置く */
+  .note-body section[data-footnotes] {
+    margin-top: 3em;
+    padding-top: 0.5em;
+    border-top: 1px solid var(--color-border);
+    color: var(--color-muted);
+    font-size: 0.9em;
+  }
+
+  /*
+   * 自分のコメントの吹き出し（notes/[id]/comments.tsx）は淡い空色なので、本文の線はふだんの枠の色では紛れる。濃い枠の色で引く。
+   * 数式と図の誤りの赤い文字は、そのままでは 4.5:1 に届かないので、淡い赤の地を敷く
+   */
+  .own-comment .note-body :is(h1, h2, hr, th, td, details, summary, section[data-footnotes]) {
+    border-color: var(--color-border-strong);
+  }
+
+  .own-comment .note-body :is(.mermaid-error, [style*="color-danger"]) {
+    background: var(--color-danger-bg);
+  }
+
+  /* 本文の [[リンク]] のうち、公開したときにリンク先のノートが見つからなかったもの（押すと、その題で新しいノートを書く） */
+  .note-body a.wikilink-missing {
+    color: var(--color-muted);
+    text-decoration-style: dashed;
+  }
+
+  /* 本文の @ユーザー名（その人のページへのリンク）。@ で見分けられるので下線を外し、少し太くしてほかのリンクと分ける */
+  .note-body a.mention {
+    font-weight: 600;
+  }
+
+  .note-body a.mention:not(:hover) {
+    text-decoration: none;
+  }
+
+  /*
+   * 内部リンクの後ろの「概要」（読む画面が、読めたリンク先にだけ足す）。押すとリンク先の下見を出す。
+   * 本文の行の高さを変えないよう本文より小さい字にし、指でもキーでも押せるよう、いつも見せる
+   */
+  .note-body .link-preview {
+    margin-left: 0.25em;
+    padding: 0 0.45em;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-tag);
+    background: var(--color-bg);
+    color: var(--color-muted);
+    font: inherit;
+    font-size: var(--text-label);
+    line-height: 1.5;
+    white-space: nowrap;
+    vertical-align: 0.1em;
+    cursor: pointer;
+  }
+
+  /*
+   * 節の見出しの下の「この節の関連」と、本文の終わりの「このノートの関連」（lib/section-connections.ts が足す）。
+   * 見出しに続く 1 行に小さく置き、本文の段落とは空ける
+   */
+  .note-body .section-connections {
+    margin-bottom: 0.8em;
+  }
+
+  .note-body .note-connections {
+    margin-top: 1.5em;
+  }
+
+  .note-body .connections-button {
+    padding: 0.25em 0.8em;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-tag);
+    background: var(--color-bg);
+    color: var(--color-muted);
+    font-size: var(--text-label);
+    line-height: 1.5;
+    cursor: pointer;
+  }
+
+  .note-body :is(.link-preview, .connections-button):is(:hover, [aria-expanded="true"]) {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
+
+  /* ポインターのない端末（指で触る）では、押せる幅を広げる */
+  @media (hover: none) {
+    .note-body .link-preview {
+      padding: 0.15em 0.7em;
+    }
+
+    .note-body .connections-button {
+      padding: 0.5em 1em;
+    }
+  }
+
+  /* 節へのリンク（見出しからコピーしたものと、検索の結果の「該当箇所へ」）で移った見出し（SectionLinkLanding が付け、塗り終えたら外す）。どこに着いたかが分かるよう、少しの間だけ淡く塗る */
+  .note-body [data-landed] {
+    animation: landed 2.4s ease-out;
+  }
+
+  /* コメントのリンクで着いたコメント（CommentLanding）。吹き出しの地はコメントを書いた人で違うので、塗らずに周りを囲む */
+  [data-landed] .comment-bubble,
+  .comment-deleted[data-landed] {
+    animation: comment-landed 2.4s ease-out;
+  }
+
+  @keyframes comment-landed {
+    0%,
+    40% {
+      outline: 3px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+    100% {
+      outline: 3px solid transparent;
+      outline-offset: 2px;
+    }
+  }
+
+  @keyframes landed {
+    0%,
+    40% {
+      background-color: var(--color-accent-soft);
+    }
+    100% {
+      background-color: transparent;
+    }
+  }
+
+  /* コメントの引用から移った本文の文（lib/body-quote.ts が少しの間だけ付ける）。移った見出しと同じ色で塗り、灰色のコードの中でも見つかるように下線も引く */
+  .note-body ::highlight(quoted-passage) {
+    background-color: var(--color-accent-soft);
+    text-decoration: underline 2px var(--color-accent);
+  }
+
+  /*
+   * 読む人が選んだ本文の表示（読む画面の「表示を調整」、notes/[id]/reading-view.tsx の data-reading-*）。標準は上の組み方のまま。
+   * 文字の大きさは置いた場所に対する比なので、ブラウザーと OS の文字の大きさの設定に重ねて効く
+   */
+  [data-reading-size="small"] .note-body {
+    font-size: var(--text-reading-small);
+  }
+
+  [data-reading-size="large"] .note-body {
+    font-size: var(--text-reading-large);
+  }
+
+  [data-reading-size="xlarge"] .note-body {
+    font-size: var(--text-reading-xlarge);
+  }
+
+  /* 行間。リストは本文より詰める決まりを保ったまま、同じだけ詰める・広げる */
+  [data-reading-leading="tight"] .note-body {
+    line-height: 1.6;
+  }
+
+  [data-reading-leading="tight"] .note-body :is(ul, ol) {
+    line-height: 1.45;
+  }
+
+  [data-reading-leading="loose"] .note-body {
+    line-height: 2.1;
+  }
+
+  [data-reading-leading="loose"] .note-body :is(ul, ol) {
+    line-height: 1.95;
+  }
+
+  /*
+   * 短めの幅。文章のかたまりだけを 1 行 35 字ほどに詰め、図・表・コード・数式は面の幅いっぱいのまま出す。
+   * かたまりの中（リストの項目・引用・囲み・画像の段落）に図・表・コード・数式があれば、そのかたまりごと詰めない。
+   * 数式は行に立てたもの（.katex-display）だけを見る。文中の数式は文と同じに詰める（KaTeX が \sqrt などを svg で描いても）
+   * 字下げや囲みの余白も 35 字に含め、右の端をそろえる。見出しは短く、大きな見出しの線は節の切れ目なので面の幅のまま
+   */
+  [data-reading-width="narrow"]
+    .note-body
+    > :is(p, ul, ol, dl, blockquote, aside, details, section):not(
+      :has(pre, table, img, figure, .katex-display, .mermaid)
+    ) {
+    box-sizing: border-box;
+    max-inline-size: 35em;
+  }
+}
+
+/* CodeMirror は自分の見た目を層の外に差し込むので、上書きする見た目も層の外に置く */
+.markdown-editor .cm-editor {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-bg);
+}
+
+.markdown-editor .cm-editor.cm-focused {
+  /* ふだんは見えず、コントラストテーマでだけ見える（枠の色と影が消えるため） */
+  outline: 2px solid transparent;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-accent) 20%, transparent);
+}
+
+.markdown-editor .cm-scroller {
+  min-height: 50vh;
+  font-family: inherit;
+  line-height: 1.7;
+}
+
+/* コメントの書く欄は短く始め、書くにつれて伸ばす */
+.comment-form .markdown-editor .cm-scroller {
+  min-height: 8rem;
+}
+
+.markdown-editor .cm-content {
+  padding: 12px 16px;
+}
+
+/* 表の列を見た目だけそろえる（lib/table-columns.ts）。続いた行は、ブラウザーが 1 つの表としてまとめる */
+.markdown-editor .cm-table-row {
+  display: table-row;
+}
+
+/* 表の行には余白を付けられないので、ほかの行の左の余白（CodeMirror の 6px）を空のセルで空ける */
+.markdown-editor .cm-table-row::before {
+  display: table-cell;
+  padding-left: 6px;
+  content: "";
+}
+
+/* 長いセルの隣の短い列が、数文字ごとに折り返すほど狭くならないようにする（幅は lib/table-columns.ts の MIN_COLUMN_WIDTH） */
+.markdown-editor .cm-table-cell {
+  display: table-cell;
+  min-width: 96px;
+}
+
+/* 列の幅が足りなくても、字下げの空白は折り返さない（空白だけの行ができて、行が高くなる） */
+.markdown-editor .cm-table-indent {
+  min-width: 0;
+  white-space: pre;
+}
+
+/* 列をそろえた表では、「表を編集」に幅を使うと列が狭くなるので、区切りの行の右端に重ねる（--- は短く、右端は空いている） */
+.markdown-editor .cm-table-row .cm-edit-table {
+  position: absolute;
+  right: 16px;
+  margin: 0;
+}
+
+/* CodeMirror の既定（#888）は白い地で 3.5:1 しかなく、薄くて読みにくい */
+.markdown-editor .cm-placeholder {
+  color: var(--color-muted);
+}
+
+/* 貼った画像を送り終えるまで、入る場所に重ねて出す（本文には入れない） */
+.markdown-editor .cm-uploading {
+  color: var(--color-muted);
+  font-size: 0.9em;
+  padding: 0 4px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-tag);
+}
+/* 送れなかった添付の場所。再試行か取り消しを待つ */
+.markdown-editor .cm-upload-failed {
+  color: var(--color-danger);
+  border-color: var(--color-danger);
+}
+
+/*
+ * React で描かないボタン（公開時に変換した本文と、CodeMirror の中）のアイコン。形は components/ui/icons.tsx と同じ Lucide。
+ * 公開したときの HTML に入れると、前に公開したノートに付かないので、ここで付ける。色は文字の色を引き継ぐ
+ */
+.note-body :is(.code-copy, .figure-zoom-button, .diagram-copy, .connections-button)::before,
+.markdown-editor
+  :is(
+    .cm-insert-button,
+    .cm-edit-diagram,
+    .cm-edit-photo,
+    .cm-edit-table,
+    .cm-toggle-embed
+  )::before {
+  content: "";
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  margin-right: 0.35em;
+  vertical-align: -0.2em;
+  background: currentColor;
+  mask: center / contain no-repeat;
+}
+.note-body .code-copy::before {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='14' height='14' x='8' y='8' rx='2' ry='2' /%3E%3Cpath d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2' /%3E%3C/svg%3E");
+}
+.note-body .diagram-copy[data-copy="image"]::before {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2' ry='2' /%3E%3Ccircle cx='9' cy='9' r='2' /%3E%3Cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21' /%3E%3C/svg%3E");
+}
+.note-body .diagram-copy[data-copy="source"]::before {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m16 18 6-6-6-6' /%3E%3Cpath d='m8 6-6 6 6 6' /%3E%3C/svg%3E");
+}
+.note-body .figure-zoom-button::before {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8' /%3E%3Cline x1='21' x2='16.65' y1='21' y2='16.65' /%3E%3Cline x1='11' x2='11' y1='8' y2='14' /%3E%3Cline x1='8' x2='14' y1='11' y2='11' /%3E%3C/svg%3E");
+}
+.note-body .connections-button::before {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m10.586 5.414-5.172 5.172' /%3E%3Cpath d='m18.586 13.414-5.172 5.172' /%3E%3Cpath d='M6 12h12' /%3E%3Ccircle cx='12' cy='20' r='2' /%3E%3Ccircle cx='12' cy='4' r='2' /%3E%3Ccircle cx='20' cy='12' r='2' /%3E%3Ccircle cx='4' cy='12' r='2' /%3E%3C/svg%3E");
+}
+.markdown-editor .cm-insert-button::before {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14' /%3E%3Cpath d='M12 5v14' /%3E%3C/svg%3E");
+}
+.markdown-editor :is(.cm-edit-diagram, .cm-edit-photo, .cm-edit-table)::before {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9' /%3E%3Cpath d='M16.38 3.62a1 1 0 0 1 3 3L7.37 18.64a2 2 0 0 1-.86.5l-2.87.84a.5.5 0 0 1-.62-.62l.84-2.87a2 2 0 0 1 .5-.86z' /%3E%3C/svg%3E");
+}
+.markdown-editor .cm-toggle-embed::before {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 3 4 7l4 4' /%3E%3Cpath d='M4 7h16' /%3E%3Cpath d='m16 21 4-4-4-4' /%3E%3Cpath d='M20 17H4' /%3E%3C/svg%3E");
+}
+
+/* 空の行の「挿入」。押すと行頭の / と同じ候補を開く（本文には入れない）。
+   本文の図の後ろの「図を編集」、画像の後ろの「画像を編集」、表の「表を編集」、ファイルの行の「本文の中に表示」も同じ見た目にする */
+.markdown-editor
+  :is(.cm-insert-button, .cm-edit-diagram, .cm-edit-photo, .cm-edit-table, .cm-toggle-embed) {
+  margin: 0 8px 0 4px;
+  padding: 0 8px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-tag);
+  background: var(--color-bg);
+  color: var(--color-muted);
+  font: inherit;
+  font-size: var(--text-meta);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.markdown-editor
+  :is(.cm-insert-button, .cm-edit-diagram, .cm-edit-photo, .cm-edit-table, .cm-toggle-embed):hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+/* 文字を選んだときの書式のツールバーと、セルの範囲を貼ったときの「表にする」の案内。
+   見た目は中の部品（components/ui/toolbar.tsx）が付けるので、CodeMirror の枠と地を外す */
+.markdown-editor .cm-editor .cm-tooltip.cm-selection-toolbar,
+.markdown-editor .cm-editor .cm-tooltip.cm-table-offer {
+  border: 0;
+  background: transparent;
+}
+/* 本文にもツールバーにもフォーカスがないとき（ほかの欄へ移ったとき）は、選択や案内が残っていても出さない */
+.markdown-editor .cm-editor:not(.cm-focused) .cm-selection-toolbar:not(:focus-within),
+.markdown-editor .cm-editor:not(.cm-focused) .cm-table-offer:not(:focus-within) {
+  display: none;
+}
+
+/* 本文の検索の欄。上に残る行（NoteBody）とヘッダーの下に重ならないよう、本文よりだけ上に出す。残す高さは部品（find-replace.tsx）が決める */
+.markdown-editor .cm-editor .cm-panels {
+  z-index: 4;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  background: var(--color-subtle-bg);
+  color: var(--color-fg);
+}
+/* 検索の言葉に一致した所。選んでいる一致は枠でも見分ける */
+.markdown-editor .cm-editor .cm-searchMatch {
+  background: var(--color-accent-soft);
+}
+.markdown-editor .cm-editor .cm-searchMatch-selected {
+  outline: 2px solid var(--color-accent);
+}
+
+/* [[ と挿入の候補の一覧。候補に移ったときの説明（.cm-completionInfo）は一覧の外の横に出るので、一覧の枠で切らない（角は ul で丸める） */
+.markdown-editor .cm-editor .cm-tooltip.cm-tooltip-autocomplete {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-bg);
+  box-shadow: 0 4px 12px color-mix(in oklab, var(--color-fg) 12%, transparent);
+}
+.markdown-editor .cm-editor .cm-tooltip-autocomplete > ul {
+  /* 決まった挿入の候補の下に、自分のひな形も見える高さ。低い画面では本文を隠しすぎない */
+  max-height: min(26em, 50dvh);
+  border-radius: inherit;
+  font-family: inherit;
+}
+/* 題と書いた人が同じ [[ の候補に移ったときの、そのノートの概要か本文の抜粋（lib/note-completion.ts） */
+.markdown-editor .cm-editor .cm-tooltip.cm-completionInfo {
+  max-width: 20em;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-size: var(--text-meta);
+  box-shadow: 0 4px 12px color-mix(in oklab, var(--color-fg) 12%, transparent);
+}
+.markdown-editor .cm-editor .cm-tooltip-autocomplete > ul > li {
+  padding: 4px 10px;
+  line-height: 1.5;
+}
+.markdown-editor .cm-editor .cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--color-accent-soft);
+  color: var(--color-fg);
+}
+@media (forced-colors: active) {
+  .markdown-editor .cm-editor .cm-tooltip-autocomplete > ul > li[aria-selected] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .markdown-editor .cm-editor .cm-searchMatch {
+    forced-color-adjust: none;
+    background: Mark;
+    color: MarkText;
+  }
+}
+/* 候補の横の、入る記法の説明 */
+.markdown-editor .cm-editor .cm-completionDetail {
+  margin-left: 0.75em;
+  color: var(--color-muted);
+  font-style: normal;
+  font-size: var(--text-meta);
+}
+
+/*
+ * 印刷と PDF への保存。題・書いた人・日時（通し番号・版・非公開などの印も）と本文だけを出す（ほかの部品は print:hidden で隠す）。
+ * 紙では横に送ることも押すこともできないので、長いコードと広い表は折り返し、本文の中のボタンを隠し、閉じた折りたたみも開いて出す
+ */
+@media print {
+  /* 読む画面の記事。面の下（コメントなど）を隠し、面の中も題の周りと、本文、古いノートの注意だけを残す */
+  article[data-reading-size] > :not(.surface),
+  article[data-reading-size] > .surface > :not(header, .note-body, p[role="note"]) {
+    display: none;
+  }
+  body,
+  main {
+    background: var(--color-bg);
+  }
+  main,
+  .surface {
+    margin: 0 auto;
+    padding: 0;
+    border: 0;
+  }
+  /* 面の余白と枠がないので、本文の幅をほかの画面にそろえる */
+  main[data-layout="note"] {
+    max-width: 760px;
+  }
+  .note-body
+    :is(
+      .code-copy,
+      .figure-zoom-button,
+      .diagram-actions,
+      .heading-anchor,
+      .link-preview,
+      .section-connections,
+      .note-connections,
+      .connections-button,
+      .slides-controls,
+      .slides-stage > :not(.slides-cover)
+    ) {
+    display: none;
+  }
+  /* 本文の中の資料は、めくった先のページではなく表紙と名前を、紙の 1 枚に収めて出す */
+  .slides-stage {
+    max-height: 80vh;
+  }
+  .slides-stage .slides-cover {
+    visibility: visible;
+  }
+  .note-body pre,
+  .note-body pre code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .note-body :is(pre, table, .mermaid, .katex-display) {
+    overflow: visible;
+    mask: none;
+  }
+  .note-body table {
+    overflow-wrap: anywhere;
+  }
+  /* 列が多くても紙の幅に収める */
+  .note-body :is(th, td) {
+    min-width: 0;
+  }
+  .note-body table[data-pin-first] :is(th, td):first-child {
+    position: static;
+  }
+  .note-body details::details-content {
+    display: block;
+    content-visibility: visible;
+  }
+  .note-body :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
+  }
+  .note-body .code-filename + pre {
+    break-before: avoid;
+  }
+  .note-body :is(figure, img, .mermaid, .katex-display, tr, .note-card, .file-card, .file-embed) {
+    break-inside: avoid;
+  }
+}

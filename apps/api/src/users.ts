@@ -1,0 +1,83 @@
+import type { introduction as introductionSchema } from '@knowledge/contract';
+import { COMMON_COMMENTED_NOTES_MAX, COMMON_TAGS_MAX } from '@knowledge/contract';
+import {
+  commonGround,
+  type Introduction,
+  listMentionCandidates,
+  listPickedNotes,
+  pickNotes,
+} from '@knowledge/core';
+import type { z } from 'zod';
+import { requireScope, requireSession, signedIn } from './authenticate.js';
+import { type AppDeps, os } from './context.js';
+import { summaryOutputs } from './notes.js';
+
+/** 中核の自己紹介を、応答の形にする */
+export const toIntroductionOutput = ({
+  interestsUpdatedAt,
+  ...written
+}: Introduction): z.input<typeof introductionSchema> => ({
+  ...written,
+  interestsUpdatedAt: interestsUpdatedAt?.toISOString() ?? null,
+});
+
+/** ユーザーの手続き。GET /users/{ユーザー名} の決まりは packages/contract にある */
+export function usersRouter(deps: AppDeps) {
+  return {
+    list: os.users.list
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(async ({ context, input }) => {
+        const users = await listMentionCandidates(deps, context.viewer, input);
+        return { users };
+      }),
+    get: os.users.get
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(async ({ context, input, errors }) => {
+        const user = await deps.users.findByHandle(input.handle);
+        if (user === null) throw errors.USER_NOT_FOUND();
+        const pickedNotes = await listPickedNotes(deps, context.viewer, user);
+        const toOutput = await summaryOutputs(deps, pickedNotes);
+        return {
+          id: user.id,
+          handle: user.handle,
+          displayName: user.displayName,
+          disabled: user.disabled,
+          email: user.disabled ? null : user.email,
+          introduction: user.disabled ? null : toIntroductionOutput(user.introduction),
+          pickedNotes: pickedNotes.map(toOutput),
+        };
+      }),
+    commonGround: os.users.commonGround
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(async ({ context, input, errors }) => {
+        const [me, them] = await Promise.all([
+          deps.users.findById(context.viewer.userId),
+          deps.users.findByHandle(input.handle),
+        ]);
+        if (me === null) throw errors.UNAUTHORIZED();
+        if (them === null) throw errors.USER_NOT_FOUND();
+        return {
+          items: await commonGround(deps, me, them, {
+            maxTags: COMMON_TAGS_MAX,
+            maxCommentedNotes: COMMON_COMMENTED_NOTES_MAX,
+          }),
+        };
+      }),
+  };
+}
+
+/** 自分の「まず読んでほしいノート」を選び直す（PUT /me/picked-notes） */
+export function pickNotesRouter(deps: AppDeps) {
+  return os.me.pickNotes
+    .use(signedIn(deps))
+    .use(requireSession)
+    .handler(async ({ context, input, errors }) => {
+      const picked = await pickNotes(deps, context.viewer, input.noteIds);
+      if (picked === null) throw errors.NOT_FOUND();
+      const toOutput = await summaryOutputs(deps, picked);
+      return { pickedNotes: picked.map(toOutput) };
+    });
+}

@@ -1,0 +1,201 @@
+import { COMMENT_QUOTE_LIMITS } from '@knowledge/contract';
+import type { NoteComment } from './api';
+import { readingLine } from './toc';
+
+/**
+ * 読む画面の本文から選んだ文を、コメントに付ける引用（API の quote）にし、あとで本文の中の同じ文を探して見せる。
+ * 選ぶときも探すときも、本文の文字は readBodyText で取り出す。画面が足した部品の文字を除き、段落の境を改行にそろえるので、
+ * 描き方（折り返し・開いている折りたたみ・読む人ごとに違うカード）によらず、同じ本文からは同じ文字になる
+ */
+
+/** コメントが指す本文の文 */
+export type CommentQuote = NonNullable<NoteComment['quote']>;
+
+/** 前後の文字も含めた、選んだ文の文字 */
+type QuoteText = Pick<CommentQuote, 'exact' | 'prefix' | 'suffix'>;
+
+/**
+ * 本文の文字として読まないもの。画面が足した部品（ボタン、カード、画像の代わりの文、題のない折りたたみの見出し、読み上げだけの文字）と、
+ * 脚注の番号と戻るリンク、図
+ */
+const SKIPPED =
+  'button, svg, .mermaid, .mermaid-error, .note-card-slot, .file-card-slot, .file-embed-slot, .file-embed, .external-image-note, .unavailable-image, .details-untitled, [data-footnote-ref], [data-footnote-backref], .sr-only';
+
+/** 前後で行を改める要素のうち、変換した HTML で隣に改行の文字がないことのあるもの。ほかの段落やリストは、改行の文字で分かる */
+const BLOCKS = 'p, pre, div, figcaption, summary';
+
+/** 本文の文字のひと続き。text の start から length 文字が、node の文字にあたる */
+interface Run {
+  node: Node;
+  start: number;
+  length: number;
+  /** 途中で分けられないか。数式は TeX の原文を文字とするので、描いた記号の一部だけを指せない */
+  whole: boolean;
+}
+
+/** 本文の文字と、それぞれの文字が本文のどこにあるか */
+export function readBodyText(body: Element): { text: string; runs: Run[] } {
+  const runs: Run[] = [];
+  let text = '';
+  // 行を改める所を通ったか。続く文字があるときに 1 つだけ改行を入れる
+  let broken = false;
+  const add = (node: Node, value: string, whole: boolean) => {
+    if (value === '') return;
+    if (broken && text !== '' && !text.endsWith('\n')) text += '\n';
+    broken = false;
+    runs.push({ node, start: text.length, length: value.length, whole });
+    text += value;
+  };
+  const visit = (parent: Element, inCode: boolean) => {
+    for (const child of parent.childNodes) {
+      if (child instanceof Text) {
+        // ブロックの間の改行。コードの中の空の行は、そのまま読む
+        if (!inCode && child.data.includes('\n') && child.data.trim() === '') broken = true;
+        else add(child, child.data, false);
+      } else if (child instanceof Element && !child.matches(SKIPPED)) {
+        if (child.matches('.katex')) {
+          add(child, child.querySelector('annotation')?.textContent ?? '', true);
+          continue;
+        }
+        const block = child.matches(BLOCKS);
+        if (block) broken = true;
+        visit(child, inCode || child.matches('pre'));
+        if (block) broken = true;
+      }
+    }
+  };
+  visit(body, false);
+  return { text, runs };
+}
+
+/** 本文の文字の start から end までの、描いた文字の範囲 */
+function rangesOf(runs: readonly Run[], start: number, end: number): Range[] {
+  return runs.flatMap((run) => {
+    const from = Math.max(start - run.start, 0);
+    const to = Math.min(end - run.start, run.length);
+    if (from >= to) return [];
+    const range = document.createRange();
+    if (run.whole) {
+      const drawn = run.node instanceof Element && run.node.querySelector('.katex-html');
+      range.selectNodeContents(drawn || run.node);
+    } else {
+      range.setStart(run.node, from);
+      range.setEnd(run.node, to);
+    }
+    return [range];
+  });
+}
+
+/** 前後の文字の端で、絵文字などの 2 つ組の文字（サロゲートペア）が片方だけになっていれば落とす */
+const wholeChars = (text: string) => text.replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, '');
+
+/**
+ * 選んだ範囲（range）のうち本文（body）の中の文と、描いた文字の範囲。前後の空白は選んだ文に含めない（API も除いて保存する）。
+ * 本文の文字を選んでいないか、本文の外から外まで選んだ（ページをすべて選択した）なら null。
+ * 長さの上限は見ない（呼ぶ側が COMMENT_QUOTE_LIMITS と比べる）
+ */
+export function passageIn(
+  body: Element,
+  range: Range,
+): { quote: QuoteText; ranges: Range[] } | null {
+  if (!body.contains(range.startContainer) && !body.contains(range.endContainer)) return null;
+  const { text, runs } = readBodyText(body);
+  let [start, end] = [text.length, 0];
+  for (const run of runs) {
+    if (!range.intersectsNode(run.node)) continue;
+    const from = !run.whole && run.node === range.startContainer ? range.startOffset : 0;
+    const to = !run.whole && run.node === range.endContainer ? range.endOffset : run.length;
+    if (from >= to) continue;
+    start = Math.min(start, run.start + from);
+    end = Math.max(end, run.start + to);
+  }
+  const selected = text.slice(start, end);
+  const exact = selected.trim();
+  if (exact === '') return null;
+  start += selected.length - selected.trimStart().length;
+  end = start + exact.length;
+  const { context } = COMMENT_QUOTE_LIMITS;
+  return {
+    quote: {
+      exact,
+      prefix: wholeChars(text.slice(Math.max(start - context, 0), start)),
+      suffix: wholeChars(text.slice(end, end + context)),
+    },
+    ranges: rangesOf(runs, start, end),
+  };
+}
+
+/**
+ * 本文の文字（text）の中で、引用した文がある位置。同じ文がいくつもあれば、前後の文字が長く一致する所（同じなら最初の所）。なければ null。
+ * 文が少しでも書き直されていれば見つからないとする。似た文を引用した文として見せると、コメントの意味が変わるため
+ */
+export function findQuote(text: string, { exact, prefix, suffix }: QuoteText): number | null {
+  let best: { at: number; matched: number } | null = null;
+  for (let at = text.indexOf(exact); at !== -1; at = text.indexOf(exact, at + 1)) {
+    let before = 0;
+    while (before < prefix.length && prefix.at(-1 - before) === text[at - 1 - before]) before++;
+    let after = 0;
+    const end = at + exact.length;
+    while (after < suffix.length && suffix[after] === text[end + after]) after++;
+    if (best === null || before + after > best.matched) best = { at, matched: before + after };
+  }
+  return best?.at ?? null;
+}
+
+/** 移った先の文を塗っておく時間 */
+export const SHOWN_MS = 3_000;
+/** 塗る文字に付ける名前（globals.css の ::highlight） */
+const HIGHLIGHT = 'quoted-passage';
+let clearing: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * 引用した文を本文（body）の中に探し、読む位置へ送って、少しの間だけ塗る。いまの本文になければ何もせず false。
+ * 文字は CSS Custom Highlight API で塗り、本文の HTML を書き換えない。使えないブラウザーでは送るだけにする。
+ * 読み上げとキーボードが続きから始まるよう、文を囲む要素にフォーカスを置く
+ */
+export function showQuote(body: Element, quote: QuoteText): boolean {
+  const { text, runs } = readBodyText(body);
+  const at = findQuote(text, quote);
+  const ranges = at === null ? [] : rangesOf(runs, at, at + quote.exact.length);
+  const [first] = ranges;
+  if (first === undefined) return false;
+  for (const { startContainer } of ranges) openDetails(startContainer);
+
+  const holder = elementOf(first.startContainer);
+  scrollSideways(holder, first);
+  const top = first.getBoundingClientRect().top;
+  window.scrollBy(0, top - readingLine(0, window.innerHeight));
+  const block = holder.closest<HTMLElement>('p, li, td, th, pre, summary, h1, h2, h3, h4, h5, h6');
+  if (block && body.contains(block)) {
+    // ふだんフォーカスを受けない要素なので、移った先として受けられるようにする（Tab で止まる所は増やさない）
+    if (!block.hasAttribute('tabindex')) block.setAttribute('tabindex', '-1');
+    block.focus({ preventScroll: true });
+  }
+
+  if (typeof Highlight === 'undefined' || !CSS.highlights) return true;
+  CSS.highlights.set(HIGHLIGHT, new Highlight(...ranges));
+  clearTimeout(clearing);
+  clearing = setTimeout(() => CSS.highlights.delete(HIGHLIGHT), SHOWN_MS);
+  return true;
+}
+
+const elementOf = (node: Node): Element =>
+  node instanceof Element ? node : (node.parentElement ?? document.body);
+
+/** node を囲む折りたたみを、すべて開く */
+function openDetails(node: Node) {
+  let closed = elementOf(node).closest<HTMLDetailsElement>('details:not([open])');
+  while (closed) {
+    closed.open = true;
+    closed = closed.closest<HTMLDetailsElement>('details:not([open])');
+  }
+}
+
+/** holder が横に送る領域（表・コード・数式）の中で、range の始めが隠れていれば、見える所まで送る */
+function scrollSideways(holder: Element, range: Range) {
+  const area = holder.closest('table, pre, .katex-display');
+  if (area === null) return;
+  const { left, right } = area.getBoundingClientRect();
+  const start = range.getBoundingClientRect().left;
+  if (start < left || start > right) area.scrollLeft += start - left - area.clientWidth / 3;
+}

@@ -1,0 +1,64 @@
+import { timingSafeEqual } from 'node:crypto';
+import type { LoginCodeRepository } from '@knowledge/core';
+import { newChallenge, newLoginCode, sha256 } from './secrets.js';
+
+/** メモリーに持つログインのコード。テストと手元の試行で使う。アドレスごとに最新の 1 つだけを持つ */
+export class MemoryLoginCodeRepository implements LoginCodeRepository {
+  private readonly codes = new Map<
+    string,
+    { challengeHash: string; codeHash: string; expiresAt: Date }
+  >();
+
+  private readonly links = new Map<string, { tokenHash: string; expiresAt: Date }>();
+
+  async issue(email: string, expiresAt: Date): Promise<{ challenge: string; code: string }> {
+    const challenge = newChallenge();
+    const code = newLoginCode();
+    this.codes.set(email, { challengeHash: sha256(challenge), codeHash: sha256(code), expiresAt });
+    return { challenge, code };
+  }
+
+  async findEmail(challenge: string, now: Date): Promise<string | null> {
+    return this.find(challenge, now)?.[0] ?? null;
+  }
+
+  async consume(challenge: string, code: string, now: Date): Promise<string | null> {
+    const found = this.find(challenge, now);
+    if (found === undefined) return null;
+    const [email, row] = found;
+    if (!timingSafeEqual(Buffer.from(row.codeHash), Buffer.from(sha256(code)))) return null;
+    this.codes.delete(email);
+    return email;
+  }
+
+  async issueLink(email: string, expiresAt: Date): Promise<string> {
+    const token = newChallenge();
+    this.links.set(email, { tokenHash: sha256(token), expiresAt });
+    return token;
+  }
+
+  async consumeLink(token: string, now: Date): Promise<string | null> {
+    const hash = sha256(token);
+    const found = [...this.links].find(([, row]) => row.tokenHash === hash && now < row.expiresAt);
+    if (found === undefined) return null;
+    this.links.delete(found[0]);
+    return found[0];
+  }
+
+  async deleteExpired(now: Date): Promise<number> {
+    for (const [email, row] of this.links) if (row.expiresAt <= now) this.links.delete(email);
+    let deleted = 0;
+    for (const [email, row] of this.codes) {
+      if (row.expiresAt <= now) {
+        this.codes.delete(email);
+        deleted += 1;
+      }
+    }
+    return deleted;
+  }
+
+  private find(challenge: string, now: Date) {
+    const hash = sha256(challenge);
+    return [...this.codes].find(([, row]) => row.challengeHash === hash && now < row.expiresAt);
+  }
+}

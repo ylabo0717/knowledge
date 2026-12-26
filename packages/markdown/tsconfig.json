@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  // 契約（@knowledge/contract）を読み込むので、契約と同じく Web の標準の型（アップロードの File）を使う
+  "compilerOptions": { "lib": ["ES2023", "DOM"] },
+  "include": ["src"]
+}

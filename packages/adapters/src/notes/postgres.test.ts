@@ -1,0 +1,1295 @@
+import type {
+  NewRevision,
+  NoteCreation,
+  NoteCreationResult,
+  NoteForUpdate,
+  NoteOwner,
+  NotePublication,
+  NoteUpdate,
+} from '@knowledge/core';
+import { createDb, type Db, schema } from '@knowledge/db';
+import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
+import { asc, eq, inArray, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { uuidV7Ids } from '../ids/uuidv7.js';
+import { describeNoteRepository, purgeWays } from './contract.js';
+import { PostgresNoteRepository } from './postgres.js';
+
+/**
+ * TEST_DATABASE_URL（作成・削除の権限がある接続先）があるときだけ、使い捨ての DB で確かめる。
+ */
+const baseUrl = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!baseUrl)('PostgreSQL', () => {
+  let testDb: TestDatabase;
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase(baseUrl ?? '');
+  });
+
+  afterAll(async () => {
+    await testDb?.drop();
+  });
+
+  /** ノートの持ち主とそのトークンを作る（notes と note_revisions の外部キーのため） */
+  async function insertOwner(
+    status: 'active' | 'disabled' = 'active',
+    displayName = 'テスト 太郎',
+  ) {
+    const id = uuidV7Ids.newId();
+    const handle = `user-${id}`;
+    await testDb.db.insert(schema.users).values({
+      id,
+      email: `${handle}@example.com`,
+      handle,
+      displayName,
+      status,
+    });
+    const tokenId = uuidV7Ids.newId();
+    await testDb.db.insert(schema.apiTokens).values({
+      id: tokenId,
+      userId: id,
+      name: 'テスト用',
+      tokenHash: tokenId,
+      scopes: ['notes:write'],
+    });
+    const owner: NoteOwner = { id, handle, displayName, disabled: status === 'disabled' };
+    return { owner, tokenId };
+  }
+
+  describeNoteRepository('postgres', async () => ({
+    repository: new PostgresNoteRepository(testDb.db),
+    ...(await insertOwner()),
+    other: (await insertOwner()).owner,
+    addUser: async ({ displayName, disabled = false }) =>
+      (await insertOwner(disabled ? 'disabled' : 'active', displayName)).owner,
+  }));
+
+  describe('PostgresNoteRepository', () => {
+    const at = new Date('2026-11-26T10:00:00.123+09:00');
+
+    const creation = (ownerId: string, over: Partial<NoteCreation> = {}): NoteCreation => {
+      const id = over.id ?? uuidV7Ids.newId();
+      return {
+        id,
+        ownerId,
+        authorType: 'human',
+        title: 'タイトル',
+        tags: [`タグ-${id}`],
+        emoji: null,
+        aiGenerated: false,
+        body: '本文',
+        visibility: 'public',
+        at,
+        history: { kind: 'session' },
+        events: [],
+        idempotency: null,
+        ...over,
+      };
+    };
+
+    const agentCreation = (owner: NoteOwner, tokenId: string): NoteCreation => {
+      const id = uuidV7Ids.newId();
+      const revisionId = uuidV7Ids.newId();
+      return creation(owner.id, {
+        id,
+        authorType: 'agent',
+        history: {
+          kind: 'revision',
+          revision: {
+            id: revisionId,
+            number: 1,
+            authorId: owner.id,
+            authorType: 'agent',
+            tokenId,
+            startedAt: at,
+            endedAt: at,
+            charsAdded: 2,
+            charsRemoved: 0,
+            trigger: 'agent',
+          },
+        },
+        events: [{ type: 'note.revision_created', noteId: id, revisionId }],
+      });
+    };
+
+    const rowsOf = async (noteId: string) => {
+      const { db } = testDb;
+      const [note] = await db.select().from(schema.notes).where(eq(schema.notes.id, noteId));
+      return {
+        note,
+        revisions: await db
+          .select()
+          .from(schema.noteRevisions)
+          .where(eq(schema.noteRevisions.noteId, noteId)),
+        changes: await db
+          .select({ kind: schema.noteChanges.kind, at: schema.noteChanges.at })
+          .from(schema.noteChanges)
+          .where(eq(schema.noteChanges.noteId, noteId)),
+        links: await db
+          .select({ targetId: schema.noteLinks.targetNoteId })
+          .from(schema.noteLinks)
+          .where(eq(schema.noteLinks.sourceNoteId, noteId)),
+        mentions: await db
+          .select({ userId: schema.noteMentions.userId, sentence: schema.noteMentions.sentence })
+          .from(schema.noteMentions)
+          .where(eq(schema.noteMentions.noteId, noteId)),
+        events: (await db.select().from(schema.outboxEvents)).filter(
+          (e) => (e.payload as { noteId?: string }).noteId === noteId,
+        ),
+      };
+    };
+    /** 書いたイベント。同じ文でまとめて書いた行の順番は決まらないので、順番は比べない */
+    const eventsIn = ({ events }: Awaited<ReturnType<typeof rowsOf>>) =>
+      new Set(events.map((e) => ({ type: e.type, ...(e.payload as object) })));
+
+    it('AI の版を伴う作成では、版の行（下書きの全文と HTML を写す）・最新の版・イベントを書く。公開はせず、変更履歴も書かない', async () => {
+      const { owner, tokenId } = await insertOwner();
+      const c = agentCreation(owner, tokenId);
+      if (c.history.kind !== 'revision') throw new Error('版がない');
+      const revision = c.history.revision;
+      await new PostgresNoteRepository(testDb.db).create(c);
+
+      const rows = await rowsOf(c.id);
+      expect(rows.note).toMatchObject({
+        currentRevisionId: revision.id,
+        publishedRevisionId: null,
+        publishedAt: null,
+        sessionStartedAt: null,
+        lastEditedAt: null,
+        lastFeedAt: null,
+      });
+      expect(rows.revisions).toEqual([
+        {
+          ...revision,
+          noteId: c.id,
+          title: c.title,
+          tags: c.tags,
+          emoji: c.emoji,
+          aiGenerated: c.aiGenerated,
+          body: c.body,
+          // HTML は公開するときに作る
+          renderedHtml: null,
+          headings: null,
+          excerpt: null,
+          feedWorthy: false,
+          sharedCharsAdded: null,
+          sharedCharsRemoved: null,
+          createdAt: at,
+        },
+      ]);
+      expect(rows.events).toMatchObject([
+        {
+          type: 'note.revision_created',
+          orderKey: `note:${c.id}`,
+          payload: { noteId: c.id, revisionId: revision.id },
+          dispatchedAt: null,
+          attempts: 0,
+        },
+      ]);
+      expect(rows.changes).toEqual([]);
+    });
+
+    it('同じ key のノートを別の接続がまだ書いている間は、その終わりを待ってそのノートを返し、版もイベントも書かない', async () => {
+      const { owner, tokenId } = await insertOwner();
+      const key = uuidV7Ids.newId();
+      const firstId = uuidV7Ids.newId();
+      const again: NoteCreation = {
+        ...agentCreation(owner, tokenId),
+        idempotency: { key, fingerprint: 'fp-again' },
+      };
+      const other = createDb(testDb.url);
+      let pending: Promise<NoteCreationResult> | undefined;
+      try {
+        await other.db.transaction(async (tx) => {
+          await tx.insert(schema.notes).values({
+            id: firstId,
+            ownerId: owner.id,
+            createdByType: 'agent',
+            lastEditedByType: 'agent',
+            idempotencyKey: key,
+            idempotencyFingerprint: 'fp-first',
+          });
+          pending = new PostgresNoteRepository(testDb.db).create(again);
+          // create が先の書き込みの終わりを待ち始めるまで待つ（待たない実装なら、2 秒で先へ進む）
+          for (let i = 0; i < 100; i++) {
+            const [waiting] = await tx.execute<{ n: number }>(
+              sql`select count(*)::int as n from pg_stat_activity
+                  where datname = current_database() and wait_event_type = 'Lock'`,
+            );
+            if ((waiting?.n ?? 0) > 0) break;
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+        });
+        // コミットしたので、待っていた create が進む
+        expect(await pending).toMatchObject({
+          kind: 'exists',
+          fingerprint: 'fp-first',
+          draft: { id: firstId },
+        });
+      } finally {
+        await other.close();
+      }
+      const rows = await rowsOf(again.id);
+      expect(rows.note).toBeUndefined();
+      expect(rows.revisions).toEqual([]);
+      expect(rows.events).toEqual([]);
+    });
+
+    it('人が中身を書いた作成では、編集セッションを開いた状態で書き、版は作らない', async () => {
+      const { owner } = await insertOwner();
+      const c = creation(owner.id);
+      await new PostgresNoteRepository(testDb.db).create(c);
+
+      const rows = await rowsOf(c.id);
+      expect(rows.note).toMatchObject({
+        currentRevisionId: null,
+        sessionEditorId: owner.id,
+        sessionStartedAt: at,
+        lastEditedAt: at,
+        lastFeedAt: null,
+      });
+      expect(rows.revisions).toEqual([]);
+      expect(rows.events).toEqual([]);
+      expect(rows.changes).toEqual([]);
+    });
+
+    it('空のノートは、セッションも版もない状態で書く', async () => {
+      const { owner } = await insertOwner();
+      const c = creation(owner.id, { title: '', body: '', history: { kind: 'empty' } });
+      await new PostgresNoteRepository(testDb.db).create(c);
+
+      const rows = await rowsOf(c.id);
+      expect(rows.note).toMatchObject({
+        sessionEditorId: null,
+        sessionStartedAt: null,
+        lastEditedAt: null,
+      });
+      expect(rows.revisions).toEqual([]);
+    });
+
+    it('人の列がない前の版が開いたセッションは、持ち主のものとして読む', async () => {
+      const { owner } = await insertOwner();
+      const c = creation(owner.id);
+      const repository = new PostgresNoteRepository(testDb.db);
+      await repository.create(c);
+      await testDb.db
+        .update(schema.notes)
+        .set({ sessionEditorId: null })
+        .where(eq(schema.notes.id, c.id));
+
+      const session = { editorId: owner.id, startedAt: at, lastEditedAt: at };
+      expect(await repository.listOpenSessions()).toContainEqual({ noteId: c.id, session });
+      await repository.closeSession(c.id, (current) => {
+        expect(current?.session).toEqual(session);
+        return null;
+      });
+    });
+
+    it('書き入れた人の表がない前の版が書いたファイルは、持ち主が書き入れたものとして見せる', async () => {
+      const { owner } = await insertOwner();
+      const { owner: other } = await insertOwner();
+      const [a, b] = [uuidV7Ids.newId(), uuidV7Ids.newId()];
+      const c = creation(owner.id, {
+        body: `![図](/files/${a}/zu.png)\n![図](/files/${b}/zu.png)`,
+      });
+      const repository = new PostgresNoteRepository(testDb.db);
+      await repository.create(c);
+      const { noteAttachmentWriters } = schema;
+      await testDb.db.delete(noteAttachmentWriters).where(eq(noteAttachmentWriters.noteId, c.id));
+      // b には、ほかの人の記録だけがある
+      await testDb.db
+        .insert(noteAttachmentWriters)
+        .values({ noteId: c.id, attachmentId: b, writerId: other.id });
+
+      const listed = (id: string, uploaderId: string) =>
+        repository.isAttachmentListedFor({ id, uploaderId }, owner.id);
+      expect(await listed(a, owner.id)).toBe(true);
+      expect(await listed(a, other.id)).toBe(false);
+      expect(await listed(b, owner.id)).toBe(false);
+      expect(await listed(b, other.id)).toBe(true);
+    });
+
+    it('途中で失敗したら、ノートもイベントも残さない', async () => {
+      const { owner } = await insertOwner();
+      // 存在しないトークンの版は外部キーで失敗する
+      const c = agentCreation(owner, uuidV7Ids.newId());
+      const repository = new PostgresNoteRepository(testDb.db);
+      await expect(repository.create(c)).rejects.toThrow();
+
+      expect(await repository.findDraft(c.id)).toBeNull();
+      expect(await rowsOf(c.id)).toEqual({
+        note: undefined,
+        revisions: [],
+        changes: [],
+        links: [],
+        mentions: [],
+        events: [],
+      });
+    });
+
+    /**
+     * 別の接続で先にノートの行を押さえ、版を作って本文を書き換えている間に read を呼び、
+     * コミットしたあとに read の decide が受け取った内容を返す
+     */
+    const readAfterConcurrentWrite = async (
+      read: (
+        repository: PostgresNoteRepository,
+        id: string,
+        see: (current: NoteForUpdate | null) => void,
+      ) => Promise<unknown>,
+    ) => {
+      const { owner } = await insertOwner();
+      const c = creation(owner.id);
+      const repository = new PostgresNoteRepository(testDb.db);
+      await repository.create(c);
+      const other = createDb(testDb.url);
+      let seen: NoteForUpdate | null = null;
+      let pending: Promise<unknown> | undefined;
+      try {
+        await other.db.transaction(async (tx) => {
+          await tx.select().from(schema.notes).where(eq(schema.notes.id, c.id)).for('update');
+          pending = read(repository, c.id, (current) => {
+            seen = current;
+          });
+          // read がロックを待ち始めるまで待つ（待たずに読む実装なら、待つ相手がいないまま 2 秒で先へ進む）
+          for (let i = 0; i < 100; i++) {
+            const [waiting] = await tx.execute<{ n: number }>(
+              sql`select count(*)::int as n from pg_stat_activity
+                  where datname = current_database() and wait_event_type = 'Lock'`,
+            );
+            if ((waiting?.n ?? 0) > 0) break;
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          const r = {
+            id: uuidV7Ids.newId(),
+            number: 1,
+            authorId: owner.id,
+            authorType: 'agent' as const,
+            tokenId: null,
+            startedAt: at,
+            endedAt: at,
+            charsAdded: 0,
+            charsRemoved: 0,
+            trigger: 'agent' as const,
+          };
+          await tx.insert(schema.noteRevisions).values({
+            ...r,
+            noteId: c.id,
+            title: c.title,
+            body: '先に書いた本文',
+          });
+          await tx
+            .update(schema.notes)
+            .set({ version: 1, body: '先に書いた本文', currentRevisionId: r.id })
+            .where(eq(schema.notes.id, c.id));
+        });
+        // コミットしたので、待っていた read が進む
+        await pending;
+      } finally {
+        await other.close();
+      }
+      return seen as NoteForUpdate | null;
+    };
+
+    describe('update', () => {
+      const later = new Date('2026-11-26T10:05:00.456+09:00');
+
+      const revision = (over: Partial<NewRevision> & Pick<NewRevision, 'authorId'>) => ({
+        id: uuidV7Ids.newId(),
+        number: 1,
+        authorType: 'agent' as const,
+        tokenId: null,
+        startedAt: later,
+        endedAt: later,
+        charsAdded: 1,
+        charsRemoved: 2,
+        trigger: 'agent' as const,
+        ...over,
+      });
+
+      const update = (over: Partial<NoteUpdate> & Pick<NoteUpdate, 'history'>): NoteUpdate => ({
+        version: 1,
+        title: '新しい題',
+        tags: [],
+        emoji: null,
+        aiGenerated: false,
+        body: '新しい本文',
+        filesWrittenBy: null,
+        at: later,
+        events: [],
+        ...over,
+      });
+
+      it('AI の書き込みでは、割り込まれた人の版に書く前の全文を、AI の版に書いた全文を写し（HTML は公開するときに作る）、イベントを書く。変更履歴は公開するまで書かない', async () => {
+        const { owner, tokenId } = await insertOwner();
+        const c = creation(owner.id, { title: '人の題', body: '人の本文' });
+        const repository = new PostgresNoteRepository(testDb.db);
+        await repository.create(c);
+        const interrupted = revision({
+          authorId: owner.id,
+          authorType: 'human',
+          startedAt: at,
+          endedAt: at,
+          trigger: 'interrupted',
+        });
+        const agentRevision = revision({ authorId: owner.id, number: 2, tokenId });
+        const events = [interrupted, agentRevision].map((r) => ({
+          type: 'note.revision_created' as const,
+          noteId: c.id,
+          revisionId: r.id,
+        }));
+        await repository.update(c.id, () => ({
+          kind: 'write',
+          update: update({
+            tags: ['新しいタグ'],
+            history: { kind: 'standalone', interrupted, revision: agentRevision },
+            events,
+          }),
+        }));
+
+        const rows = await rowsOf(c.id);
+        expect(rows.note).toMatchObject({
+          title: '新しい題',
+          body: '新しい本文',
+          lastEditedByType: 'agent',
+          version: 1,
+          currentRevisionId: agentRevision.id,
+          sessionStartedAt: null,
+          lastEditedAt: null,
+          publishedRevisionId: null,
+          updatedAt: later,
+        });
+        expect(rows.revisions.toSorted((a, b) => a.number - b.number)).toEqual([
+          {
+            ...interrupted,
+            noteId: c.id,
+            title: '人の題',
+            tags: c.tags,
+            emoji: c.emoji,
+            aiGenerated: c.aiGenerated,
+            body: '人の本文',
+            renderedHtml: null,
+            headings: null,
+            excerpt: null,
+            feedWorthy: false,
+            sharedCharsAdded: null,
+            sharedCharsRemoved: null,
+            createdAt: later,
+          },
+          {
+            ...agentRevision,
+            noteId: c.id,
+            title: '新しい題',
+            tags: ['新しいタグ'],
+            emoji: null,
+            aiGenerated: false,
+            body: '新しい本文',
+            renderedHtml: null,
+            headings: null,
+            excerpt: null,
+            feedWorthy: false,
+            sharedCharsAdded: null,
+            sharedCharsRemoved: null,
+            createdAt: later,
+          },
+        ]);
+        expect(eventsIn(rows)).toEqual(new Set(events));
+        expect(rows.changes).toEqual([]);
+      });
+
+      it('自動保存では、下書きと編集セッションの列を書き、版・イベント・変更履歴は書かない', async () => {
+        const { owner } = await insertOwner();
+        const c = creation(owner.id);
+        const repository = new PostgresNoteRepository(testDb.db);
+        await repository.create(c);
+        const session = { editorId: owner.id, startedAt: at };
+        await repository.update(c.id, () => ({
+          kind: 'write',
+          update: update({ history: { kind: 'autosave', session } }),
+        }));
+
+        const rows = await rowsOf(c.id);
+        expect(rows.note).toMatchObject({
+          title: '新しい題',
+          body: '新しい本文',
+          lastEditedByType: 'human',
+          version: 1,
+          currentRevisionId: null,
+          sessionEditorId: owner.id,
+          sessionStartedAt: at,
+          lastEditedAt: later,
+        });
+        expect(rows.revisions).toEqual([]);
+        expect(rows.events).toEqual([]);
+        expect(rows.changes).toEqual([]);
+      });
+
+      it('ほかのトランザクションがノートの行を押さえている間は待ち、その書き込みが済んでから行と最新の版を読む', async () => {
+        const seen = await readAfterConcurrentWrite((repository, id, see) =>
+          repository.update(id, (current) => {
+            see(current);
+            return { kind: 'conflict' };
+          }),
+        );
+        expect(seen).toMatchObject({
+          version: 1,
+          body: '先に書いた本文',
+          latestRevision: { number: 1, body: '先に書いた本文' },
+        });
+      });
+
+      it('更新の途中で失敗したら、ノートも版もイベントも変えない', async () => {
+        const { owner } = await insertOwner();
+        const c = creation(owner.id);
+        const repository = new PostgresNoteRepository(testDb.db);
+        await repository.create(c);
+        const before = await rowsOf(c.id);
+        // 存在しないトークンの版は外部キーで失敗する
+        const broken = revision({ authorId: owner.id, tokenId: uuidV7Ids.newId() });
+        const write = update({
+          history: { kind: 'standalone', interrupted: null, revision: broken },
+          events: [{ type: 'note.revision_created', noteId: c.id, revisionId: broken.id }],
+        });
+        await expect(
+          repository.update(c.id, () => ({ kind: 'write', update: write })),
+        ).rejects.toThrow();
+
+        expect(await rowsOf(c.id)).toEqual(before);
+      });
+    });
+
+    describe('closeSession', () => {
+      const closedAt = new Date('2026-11-26T10:20:00.789+09:00');
+
+      it('版の行に、ロックした時点の下書きのタイトル・本文・HTML を写してイベントを書き、セッションを閉じる。変更履歴は書かない', async () => {
+        const { owner } = await insertOwner();
+        const c = creation(owner.id, { title: '人の題', body: '人の本文' });
+        const repository = new PostgresNoteRepository(testDb.db);
+        await repository.create(c);
+        const revision = {
+          id: uuidV7Ids.newId(),
+          number: 1,
+          authorId: owner.id,
+          authorType: 'human' as const,
+          tokenId: null,
+          startedAt: at,
+          endedAt: at,
+          charsAdded: 4,
+          charsRemoved: 0,
+          trigger: 'idle' as const,
+        };
+        const events = [
+          { type: 'note.revision_created' as const, noteId: c.id, revisionId: revision.id },
+        ];
+        await repository.closeSession(c.id, () => ({
+          revision,
+          next: null,
+          at: closedAt,
+          events,
+        }));
+
+        const rows = await rowsOf(c.id);
+        expect(rows.note).toMatchObject({
+          title: '人の題',
+          body: '人の本文',
+          lastEditedByType: 'human',
+          version: 0,
+          currentRevisionId: revision.id,
+          sessionStartedAt: null,
+          lastEditedAt: null,
+          publishedRevisionId: null,
+          updatedAt: at,
+        });
+        expect(rows.revisions).toEqual([
+          {
+            ...revision,
+            noteId: c.id,
+            title: '人の題',
+            tags: c.tags,
+            emoji: c.emoji,
+            aiGenerated: c.aiGenerated,
+            body: '人の本文',
+            renderedHtml: null,
+            headings: null,
+            excerpt: null,
+            feedWorthy: false,
+            sharedCharsAdded: null,
+            sharedCharsRemoved: null,
+            createdAt: closedAt,
+          },
+        ]);
+        expect(eventsIn(rows)).toEqual(new Set(events));
+        // 公開していないので、外部連携向けの変更履歴は書かない
+        expect(rows.changes).toEqual([]);
+      });
+
+      it('ほかのトランザクションがノートの行を押さえている間は待ち、その書き込みが済んでから行と最新の版を読む', async () => {
+        const seen = await readAfterConcurrentWrite((repository, id, see) =>
+          repository.closeSession(id, (current) => {
+            see(current);
+            return null;
+          }),
+        );
+        expect(seen).toMatchObject({
+          version: 1,
+          body: '先に書いた本文',
+          latestRevision: { number: 1, body: '先に書いた本文' },
+        });
+      });
+    });
+
+    describe('publish', () => {
+      const publishedAt = new Date('2026-11-26T10:30:00.789+09:00');
+
+      const publication = (ownerId: string, noteId: string, feedWorthy = true) => {
+        const revision = {
+          id: uuidV7Ids.newId(),
+          number: 1,
+          authorId: ownerId,
+          authorType: 'human' as const,
+          tokenId: null,
+          startedAt: at,
+          endedAt: at,
+          charsAdded: 2,
+          charsRemoved: 0,
+          trigger: 'publish' as const,
+        };
+        return {
+          revision,
+          renderedHtml: '<p>公開した本文</p>',
+          excerpt: '公開した本文',
+          headings: [{ depth: 1, text: '題', anchor: '題', offset: 0 }],
+          // リンク先は外部キーがあるので、公開するノート自身にする
+          links: [{ targetId: noteId, context: { heading: null, sentence: '自分を指す。' } }],
+          mentions: [{ userId: ownerId, sentence: '自分を呼ぶ。' }],
+          feedWorthy,
+          share: { added: 4, removed: 0 },
+          at: publishedAt,
+          lastFeedAt: feedWorthy ? publishedAt : null,
+          events: [
+            { type: 'note.revision_created' as const, noteId, revisionId: revision.id },
+            {
+              type: 'note.published' as const,
+              noteId,
+              revisionId: revision.id,
+              feed: feedWorthy ? ('new' as const) : null,
+              authorType: 'human' as const,
+              firstPost: false,
+              at: publishedAt.toISOString(),
+            },
+          ],
+        };
+      };
+
+      it('版の行に下書きと公開するときに作った HTML・見出しを写してフィードに流したかを書き、公開中の版・公開した日時・タグ・リンク・イベント・変更履歴を書く', async () => {
+        const { owner } = await insertOwner();
+        const c = creation(owner.id, { title: '人の題', body: '人の本文' });
+        const repository = new PostgresNoteRepository(testDb.db);
+        await repository.create(c);
+        const p = publication(owner.id, c.id);
+        await repository.publish(c.id, () => ({ kind: 'publish', publication: p }));
+
+        const rows = await rowsOf(c.id);
+        expect(rows.note).toMatchObject({
+          version: 0,
+          currentRevisionId: p.revision.id,
+          publishedRevisionId: p.revision.id,
+          publishedAt,
+          sessionStartedAt: null,
+          lastEditedAt: null,
+          lastFeedAt: publishedAt,
+          updatedAt: at,
+        });
+        expect(rows.revisions).toEqual([
+          {
+            ...p.revision,
+            noteId: c.id,
+            title: '人の題',
+            tags: c.tags,
+            emoji: c.emoji,
+            aiGenerated: c.aiGenerated,
+            body: '人の本文',
+            renderedHtml: '<p>公開した本文</p>',
+            headings: [{ depth: 1, text: '題', anchor: '題', offset: 0 }],
+            excerpt: '公開した本文',
+            feedWorthy: true,
+            // ほかの人に見せた版として、渡された文字数を書く
+            sharedCharsAdded: 4,
+            sharedCharsRemoved: 0,
+            createdAt: publishedAt,
+          },
+        ]);
+        expect(eventsIn(rows)).toEqual(new Set(p.events));
+        expect(rows.changes).toEqual([{ kind: 'publish', at: publishedAt }]);
+        expect((await repository.findById(c.id))?.tags).toEqual(c.tags);
+        expect(rows.links).toEqual([{ targetId: c.id }]);
+        expect(rows.mentions).toEqual(p.mentions);
+      });
+
+      it('公開の途中で失敗したら、ノートも版もタグもイベントも変えない', async () => {
+        const { owner } = await insertOwner();
+        const c = creation(owner.id);
+        const repository = new PostgresNoteRepository(testDb.db);
+        await repository.create(c);
+        const before = await rowsOf(c.id);
+        // 存在しないユーザーが書いた版は外部キーで失敗する
+        const p = publication(uuidV7Ids.newId(), c.id);
+        await expect(
+          repository.publish(c.id, () => ({ kind: 'publish', publication: p })),
+        ).rejects.toThrow();
+
+        expect(await rowsOf(c.id)).toEqual(before);
+        const tagRows = await testDb.db
+          .select()
+          .from(schema.tags)
+          .where(eq(schema.tags.key, c.tags[0] ?? ''));
+        expect(tagRows).toEqual([]);
+      });
+
+      it('ほかのトランザクションがノートの行を押さえている間は待ち、その書き込みが済んでから行と最新の版を読む', async () => {
+        const seen = await readAfterConcurrentWrite((repository, id, see) =>
+          repository.publish(id, (current) => {
+            see(current);
+            return { kind: 'conflict' };
+          }),
+        );
+        expect(seen).toMatchObject({
+          version: 1,
+          body: '先に書いた本文',
+          latestRevision: { number: 1, body: '先に書いた本文' },
+        });
+      });
+    });
+
+    /** 人の版 1 を作って公開する */
+    const publishFirst = (
+      repository: PostgresNoteRepository,
+      ownerId: string,
+      noteId: string,
+      over: Partial<NotePublication> = {},
+    ) =>
+      repository.publish(noteId, () => ({
+        kind: 'publish',
+        publication: {
+          revision: {
+            id: uuidV7Ids.newId(),
+            number: 1,
+            authorId: ownerId,
+            authorType: 'human',
+            tokenId: null,
+            startedAt: at,
+            endedAt: at,
+            charsAdded: 2,
+            charsRemoved: 0,
+            trigger: 'publish',
+          },
+          renderedHtml: '<p>本文</p>',
+          excerpt: '本文',
+          links: [],
+          mentions: [],
+          headings: [],
+          feedWorthy: false,
+          share: null,
+          at,
+          lastFeedAt: null,
+          events: [],
+          ...over,
+        },
+      }));
+
+    describe('同じ時に進む書き込みとの待ち合い', () => {
+      /** テスト・書き込み 2 つの、別々の接続。testDb.db は接続が 1 本なので、並べて待たせられない */
+      const withConnections = async (
+        run: (gate: Db, first: PostgresNoteRepository, second: PostgresNoteRepository) => unknown,
+      ) => {
+        const opened = [createDb(testDb.url), createDb(testDb.url), createDb(testDb.url)] as const;
+        const [gate, first, second] = opened;
+        try {
+          await run(
+            gate.db,
+            new PostgresNoteRepository(first.db),
+            new PostgresNoteRepository(second.db),
+          );
+        } finally {
+          await Promise.all(opened.map((o) => o.close()));
+        }
+      };
+
+      /** まだ公開していないノートを n 件作り、ID の順に返す */
+      const drafts = async (n: number, over: (i: number) => Partial<NoteCreation> = () => ({})) => {
+        const { owner } = await insertOwner();
+        const repository = new PostgresNoteRepository(testDb.db);
+        const ids = Array.from({ length: n }, () => uuidV7Ids.newId()).toSorted();
+        const created = ids.map((id, i) => creation(owner.id, { id, ...over(i) }));
+        // 表の並びが ID の順と逆になるよう、ID の大きいものから書く
+        for (const c of created.toReversed()) await repository.create(c);
+        return { owner, repository, notes: created as [NoteCreation, ...NoteCreation[]] };
+      };
+      const linksTo = (...notes: { id: string }[]) =>
+        notes.map(({ id }) => ({ targetId: id, context: null }));
+
+      it('互いにリンクした 2 件の公開が、どちらも自分のノートを押さえてからリンクを書くところまで進んでも、どちらも終わる', async () => {
+        const tag = uuidV7Ids.newId();
+        const { owner, notes } = await drafts(2, () => ({ tags: [tag] }));
+        const [a, b] = notes as [NoteCreation, NoteCreation];
+        await withConnections(async (gate, first, second) => {
+          let publishing: Promise<unknown> | undefined;
+          await gate.transaction(async (tx) => {
+            // どちらの公開も、自分のノートを押さえたあと、リンクを書く前に、このタグを待つ
+            await tx.insert(schema.tags).values({ id: uuidV7Ids.newId(), key: tag });
+            publishing = Promise.all([
+              publishFirst(first, owner.id, a.id, { links: linksTo(b) }),
+              publishFirst(second, owner.id, b.id, { links: linksTo(a) }),
+            ]);
+            await testDb.untilWaiting(2);
+          });
+          await publishing;
+        });
+        expect((await rowsOf(a.id)).links).toEqual([{ targetId: b.id }]);
+        expect((await rowsOf(b.id)).links).toEqual([{ targetId: a.id }]);
+      });
+
+      it('同じ新しいタグを逆の順に付けた 2 件の公開が、途中まで書いて重なっても、どちらも終わる', async () => {
+        const [x, gated, y] = [uuidV7Ids.newId(), uuidV7Ids.newId(), uuidV7Ids.newId()];
+        const { owner, repository, notes } = await drafts(2, (i) => ({
+          tags: i === 0 ? [x, gated, y] : [y, gated, x],
+        }));
+        const [a, b] = notes as [NoteCreation, NoteCreation];
+        await withConnections(async (gate, first, second) => {
+          let publishing: Promise<unknown> | undefined;
+          await gate.transaction(async (tx) => {
+            await tx.insert(schema.tags).values({ id: uuidV7Ids.newId(), key: gated });
+            publishing = Promise.all([
+              publishFirst(first, owner.id, a.id),
+              publishFirst(second, owner.id, b.id),
+            ]);
+            await testDb.untilWaiting(2);
+          });
+          await publishing;
+        });
+        expect((await repository.findById(a.id))?.tags).toEqual([x, gated, y]);
+        expect((await repository.findById(b.id))?.tags).toEqual([y, gated, x]);
+      });
+
+      it('公開の途中でリンク先のノートが完全に消えたら、そのリンクだけを書かずに公開する', async () => {
+        const { owner, notes } = await drafts(3);
+        const [source, gone, kept] = notes as [NoteCreation, NoteCreation, NoteCreation];
+        await withConnections(async (gate, first) => {
+          let publishing: Promise<unknown> | undefined;
+          await gate.transaction(async (tx) => {
+            await tx.delete(schema.notes).where(eq(schema.notes.id, gone.id));
+            publishing = publishFirst(first, owner.id, source.id, {
+              // 前から消えているノートへのリンクも、同じように書かない
+              links: linksTo(gone, kept, { id: uuidV7Ids.newId() }),
+            });
+            await testDb.untilWaiting(1);
+          });
+          await publishing;
+        });
+        const rows = await rowsOf(source.id);
+        expect(rows.note?.publishedRevisionId).not.toBeNull();
+        expect(rows.links).toEqual([{ targetId: kept.id }]);
+      });
+
+      it('公開は、前のリンク先と新しいリンク先を ID の順に押さえるので、同じノートを消す処理と待ち合わない', async () => {
+        const { owner, notes } = await drafts(3);
+        const [low, high, source] = notes as [NoteCreation, NoteCreation, NoteCreation];
+        await withConnections(async (gate, first) => {
+          let publishing: Promise<unknown> | undefined;
+          await gate.transaction(async (tx) => {
+            const hold = (id: string) =>
+              tx.select().from(schema.notes).where(eq(schema.notes.id, id)).for('update');
+            await hold(low.id);
+            publishing = publishFirst(first, owner.id, source.id, { links: linksTo(high, low) });
+            await testDb.untilWaiting(1);
+            await hold(high.id);
+          });
+          await publishing;
+        });
+        expect((await rowsOf(source.id)).links).toHaveLength(2);
+      });
+
+      it('公開し直して外したリンク先のノートが、同じ時にまとめて完全に消えても、待ち合わない', async () => {
+        const { owner, repository, notes } = await drafts(3);
+        const [low, high, source] = notes as [NoteCreation, NoteCreation, NoteCreation];
+        await publishFirst(repository, owner.id, source.id, { links: linksTo(low, high) });
+        await withConnections(async (gate, first) => {
+          let publishing: Promise<unknown> | undefined;
+          await gate.transaction(async (tx) => {
+            for (const { id } of [low, high]) {
+              await tx.select().from(schema.notes).where(eq(schema.notes.id, id)).for('update');
+            }
+            const unlink = (id: string) =>
+              tx.delete(schema.noteLinks).where(eq(schema.noteLinks.targetNoteId, id));
+            // 消す側がリンクの行をどの順に消すかは、DB の実行計画しだいで決まらない
+            await unlink(high.id);
+            publishing = publishFirst(first, owner.id, source.id, { revision: null, links: [] });
+            await testDb.untilWaiting(1);
+            await unlink(low.id);
+            await tx.delete(schema.notes).where(inArray(schema.notes.id, [low.id, high.id]));
+          });
+          await publishing;
+        });
+        expect((await rowsOf(source.id)).links).toEqual([]);
+      });
+
+      it('まとめて完全に消すノートも ID の順に押さえるので、そのノートへのリンクを書いている公開と待ち合わない', async () => {
+        const now = new Date('2002-01-01T00:00:00.000Z');
+        const { repository, notes } = await drafts(2);
+        const [low, high] = notes as [NoteCreation, NoteCreation];
+        // 書き換えた行は表の後ろに移るので、ここでも ID の大きいものから書く
+        for (const { id } of notes.toReversed()) {
+          await repository.changeAccess(id, () => ({
+            kind: 'write',
+            change: {
+              visibility: 'public',
+              readerIds: [],
+              coEditorIds: [],
+              at,
+              trash: { deletedAt: at, purgeAfter: now },
+              share: null,
+              events: [],
+            },
+          }));
+        }
+        await withConnections(async (gate, first) => {
+          let purging: Promise<number> | undefined;
+          await gate.transaction(async (tx) => {
+            const refer = (id: string) =>
+              tx.select().from(schema.notes).where(eq(schema.notes.id, id)).for('key share');
+            await refer(low.id);
+            purging = first.purgeTrashed(now, () => []);
+            await testDb.untilWaiting(1);
+            await refer(high.id);
+          });
+          expect(await purging).toBe(2);
+        });
+      });
+    });
+
+    describe('この機能より前に公開したままの版とリンク（excerpt・context が null の行）', () => {
+      it('下見の抜粋とバックリンクのまわりを null で返し、公開し直すと入る', async () => {
+        const { owner } = await insertOwner();
+        const repository = new PostgresNoteRepository(testDb.db);
+        const [target, source] = [creation(owner.id), creation(owner.id)];
+        await repository.create(target);
+        await repository.create(source);
+        await publishFirst(repository, owner.id, target.id);
+        await publishFirst(repository, owner.id, source.id, {
+          links: [{ targetId: target.id, context: { heading: null, sentence: '読む。' } }],
+        });
+        // マイグレーション 0034 より前の行と同じにする
+        await testDb.sql`update note_revisions set excerpt = null where note_id = ${target.id}`;
+        await testDb.sql`update note_links set context = null where source_note_id = ${source.id}`;
+
+        expect(await repository.findLinkPreviews([target.id], owner.id)).toEqual([
+          expect.objectContaining({ excerpt: null }),
+        ]);
+        expect(await repository.listBacklinks(target.id, owner.id)).toEqual([
+          expect.objectContaining({ context: null }),
+        ]);
+      });
+    });
+
+    it('初めて公開した日時の空いた公開済みのノートは、最後に公開した日時を返し、公開し直してもそれを残す', async () => {
+      const { owner } = await insertOwner();
+      const repository = new PostgresNoteRepository(testDb.db);
+      const c = creation(owner.id);
+      await repository.create(c);
+      await publishFirst(repository, owner.id, c.id);
+      // DB へ直接移したノートと同じにする
+      const old = '2020-11-10T08:34:00.000Z';
+      await testDb.sql`update notes set first_published_at = null, published_at = ${old} where id = ${c.id}`;
+      expect((await repository.findById(c.id))?.firstPublishedAt).toEqual(new Date(old));
+
+      await publishFirst(repository, owner.id, c.id, { revision: null });
+      const republished = await repository.findById(c.id);
+      expect(republished?.firstPublishedAt).toEqual(new Date(old));
+      expect(republished?.updatedAt).not.toEqual(new Date(old));
+    });
+
+    describe('changeAccess', () => {
+      const purgeAfter = new Date('2026-12-26T10:00:00.123+09:00');
+
+      it('notes の公開範囲・削除日時・完全に消す予定の日時とイベント、変更履歴の 1 行だけを書く。版・タグ・リンク・バージョン番号・更新日時は変えない', async () => {
+        const { owner } = await insertOwner();
+        const repository = new PostgresNoteRepository(testDb.db);
+        const c = creation(owner.id);
+        await repository.create(c);
+        await publishFirst(repository, owner.id, c.id, {
+          links: [{ targetId: c.id, context: null }],
+        });
+        const before = await rowsOf(c.id);
+        const events = [{ type: 'note.trashed' as const, noteId: c.id }];
+        await repository.changeAccess(c.id, () => ({
+          kind: 'write',
+          change: {
+            visibility: 'private',
+            readerIds: [],
+            coEditorIds: [],
+            at,
+            trash: { deletedAt: at, purgeAfter },
+            share: null,
+            events,
+          },
+        }));
+
+        const after = await rowsOf(c.id);
+        expect(after.note).toEqual({
+          ...before.note,
+          visibility: 'private',
+          deletedAt: at,
+          purgeAfter,
+        });
+        expect({ ...after, note: undefined, events: undefined, changes: undefined }).toEqual({
+          ...before,
+          note: undefined,
+          events: undefined,
+          changes: undefined,
+        });
+        expect(after.changes).toEqual([...before.changes, { kind: 'delete', at }]);
+        expect(eventsIn(after)).toEqual(new Set([...eventsIn(before), ...events]));
+        expect((await repository.findById(c.id))?.tags).toEqual([`タグ-${c.id}`]);
+      });
+
+      it('ゴミ箱から戻すと、削除日時と完全に消す予定の日時を空にする', async () => {
+        const { owner } = await insertOwner();
+        const repository = new PostgresNoteRepository(testDb.db);
+        const c = creation(owner.id);
+        await repository.create(c);
+        for (const trash of [{ deletedAt: at, purgeAfter }, null]) {
+          await repository.changeAccess(c.id, () => ({
+            kind: 'write',
+            change: {
+              visibility: 'public',
+              readerIds: [],
+              coEditorIds: [],
+              at,
+              trash,
+              share: null,
+              events: [],
+            },
+          }));
+        }
+        expect((await rowsOf(c.id)).note).toMatchObject({ deletedAt: null, purgeAfter: null });
+      });
+
+      it('変更履歴を書いた別のトランザクションがコミットするまで、後の変更履歴をコミットしない（小さい seq が後から見える取りこぼしを作らない）', async () => {
+        const { owner } = await insertOwner();
+        const repository = new PostgresNoteRepository(testDb.db);
+        const c = creation(owner.id);
+        await repository.create(c);
+        const earlierNoteId = uuidV7Ids.newId();
+        const other = createDb(testDb.url);
+        try {
+          let settled = false;
+          let pending: Promise<unknown> | undefined;
+          let seenWhileOpen: string[] = [];
+          await other.db.transaction(async (tx) => {
+            // 先に seq を取ったがまだコミットしていない書き込み
+            await tx.execute(sql`select pg_advisory_xact_lock(hashtext('note_changes'), 0)`);
+            await tx
+              .insert(schema.noteChanges)
+              .values({ noteId: earlierNoteId, kind: 'visibility', at });
+            pending = repository
+              .changeAccess(c.id, () => ({
+                kind: 'write',
+                change: {
+                  visibility: 'private',
+                  readerIds: [],
+                  coEditorIds: [],
+                  at,
+                  trash: null,
+                  share: null,
+                  events: [],
+                },
+              }))
+              .finally(() => {
+                settled = true;
+              });
+            // 後の書き込みがロックを待ち始めるか、待たずに終わるまで見る
+            for (;;) {
+              const [waiting] = await tx.execute<{ n: number }>(
+                sql`select count(*)::int as n from pg_locks
+                    where locktype = 'advisory' and not granted`,
+              );
+              if (settled || (waiting?.n ?? 0) > 0) break;
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            // READ COMMITTED なので、後の書き込みがコミットしていればここから見える
+            seenWhileOpen = (
+              await tx.select({ noteId: schema.noteChanges.noteId }).from(schema.noteChanges)
+            ).map((row) => row.noteId);
+          });
+          await pending;
+          expect(seenWhileOpen).not.toContain(c.id);
+          const changes = await testDb.db
+            .select({ noteId: schema.noteChanges.noteId })
+            .from(schema.noteChanges)
+            .where(inArray(schema.noteChanges.noteId, [earlierNoteId, c.id]))
+            .orderBy(asc(schema.noteChanges.seq));
+          expect(changes.map((row) => row.noteId)).toEqual([earlierNoteId, c.id]);
+        } finally {
+          await other.close();
+        }
+      });
+
+      it('ほかのトランザクションがノートの行を押さえている間は待ち、その書き込みが済んでから行を読む', async () => {
+        const seen = await readAfterConcurrentWrite((repository, id, see) =>
+          repository.changeAccess(id, (current) => {
+            see(current);
+            return { kind: 'unchanged' };
+          }),
+        );
+        expect(seen).toMatchObject({ version: 1, body: '先に書いた本文' });
+      });
+    });
+
+    describe.each(purgeWays)('%s', (_name, purge) => {
+      /** ほかのテストのゴミ箱のノートを消さないよう、ほかのテストより前の時刻を使う */
+      const now = new Date('2003-01-01T00:00:00.000Z');
+
+      /** owner の公開したノートをゴミ箱に移し、完全に消す予定の日時を now にする */
+      const trashedNote = async (
+        repository: PostgresNoteRepository,
+        ownerId: string,
+        over: Partial<NotePublication> = {},
+      ) => {
+        const c = creation(ownerId);
+        await repository.create(c);
+        await publishFirst(repository, ownerId, c.id, over);
+        await repository.changeAccess(c.id, () => ({
+          kind: 'write',
+          change: {
+            visibility: 'public',
+            readerIds: [],
+            coEditorIds: [],
+            at,
+            trash: { deletedAt: at, purgeAfter: now },
+            share: null,
+            events: [],
+          },
+        }));
+        return c;
+      };
+
+      it('ノートの行と、その版・タグ・出ているリンクと入ってくるリンクの行を消し、変更履歴は残す', async () => {
+        const { owner } = await insertOwner();
+        const repository = new PostgresNoteRepository(testDb.db);
+        const target = creation(owner.id);
+        await repository.create(target);
+        await publishFirst(repository, owner.id, target.id);
+        const purged = await trashedNote(repository, owner.id, {
+          links: [{ targetId: target.id, context: null }],
+        });
+        const source = creation(owner.id);
+        await repository.create(source);
+        await publishFirst(repository, owner.id, source.id, {
+          links: [{ targetId: purged.id, context: null }],
+        });
+        const changes = (await rowsOf(purged.id)).changes;
+
+        expect(await purge(repository, purged, now)).toBe(1);
+        const rows = await rowsOf(purged.id);
+        expect({ ...rows, events: undefined }).toEqual({
+          note: undefined,
+          revisions: [],
+          changes,
+          links: [],
+          mentions: [],
+          events: undefined,
+        });
+        // 消したノートごとに、渡したイベントを同じトランザクションでアウトボックスに記録する
+        expect(rows.events.map((e) => [e.type, e.payload])).toContainEqual([
+          'note.purged',
+          { noteId: purged.id },
+        ]);
+        const tagRows = await testDb.db
+          .select()
+          .from(schema.noteTags)
+          .where(eq(schema.noteTags.noteId, purged.id));
+        expect(tagRows).toEqual([]);
+        // 入ってくるリンクの行も消す。リンク元のノートは残る
+        expect((await rowsOf(source.id)).links).toEqual([]);
+        expect((await rowsOf(source.id)).note).toBeDefined();
+        // リンク先のノートは残る
+        expect((await rowsOf(target.id)).note).toBeDefined();
+      });
+
+      it('消したノートが使っていたファイルの行（note_attachments・note_attachment_writers）も消す', async () => {
+        const { owner } = await insertOwner();
+        const repository = new PostgresNoteRepository(testDb.db);
+        const c = creation(owner.id, { body: `![図](/files/${uuidV7Ids.newId()}/zu.png)` });
+        await repository.create(c);
+        await repository.changeAccess(c.id, () => ({
+          kind: 'write',
+          change: {
+            visibility: 'public',
+            readerIds: [],
+            coEditorIds: [],
+            at,
+            trash: { deletedAt: at, purgeAfter: now },
+            share: null,
+            events: [],
+          },
+        }));
+        const attachmentRows = () =>
+          testDb.db
+            .select()
+            .from(schema.noteAttachments)
+            .where(eq(schema.noteAttachments.noteId, c.id));
+        expect(await attachmentRows()).toHaveLength(1);
+        expect(await repository.listAttachmentWriters(c.id)).toHaveLength(1);
+
+        expect(await purge(repository, c, now)).toBe(1);
+        expect(await attachmentRows()).toEqual([]);
+        expect(await repository.listAttachmentWriters(c.id)).toEqual([]);
+      });
+
+      it('ほかのトランザクションがゴミ箱から戻している間は待ち、戻されたノートは消さない', async () => {
+        const { owner } = await insertOwner();
+        const repository = new PostgresNoteRepository(testDb.db);
+        const c = await trashedNote(repository, owner.id);
+        const other = createDb(testDb.url);
+        let pending: Promise<number> | undefined;
+        try {
+          await other.db.transaction(async (tx) => {
+            await tx.select().from(schema.notes).where(eq(schema.notes.id, c.id)).for('update');
+            pending = purge(repository, c, now);
+            // 消す側がロックを待ち始めるまで待つ（待たずに消す実装なら、待つ相手がいないまま 2 秒で先へ進む）
+            for (let i = 0; i < 100; i++) {
+              const [waiting] = await tx.execute<{ n: number }>(
+                sql`select count(*)::int as n from pg_stat_activity
+                    where datname = current_database() and wait_event_type = 'Lock'`,
+              );
+              if ((waiting?.n ?? 0) > 0) break;
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            await tx
+              .update(schema.notes)
+              .set({ deletedAt: null, purgeAfter: null })
+              .where(eq(schema.notes.id, c.id));
+          });
+          expect(await pending).toBe(0);
+        } finally {
+          await other.close();
+        }
+        expect(await repository.findDraft(c.id)).toMatchObject({ id: c.id, deletedAt: null });
+      });
+    });
+
+    it('アカウントが無効になった持ち主は、無効として返す', async () => {
+      const { owner } = await insertOwner('disabled');
+      const c = creation(owner.id);
+      const repository = new PostgresNoteRepository(testDb.db);
+      await repository.create(c);
+      const page = await repository.list({
+        readableBy: owner.id,
+        ownerHandle: owner.handle,
+        limit: 100,
+      });
+      expect(page.notes.map((n) => n.owner)).toEqual([{ ...owner, disabled: true }]);
+    });
+  });
+});

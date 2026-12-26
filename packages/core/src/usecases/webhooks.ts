@@ -1,0 +1,130 @@
+import type { Viewer } from '../domain/note.js';
+import {
+  nextWebhookAttemptAt,
+  urlWithoutQuery,
+  type Webhook,
+  type WebhookFailure,
+} from '../domain/webhook.js';
+import type {
+  Clock,
+  DueWebhook,
+  IdGenerator,
+  NoteRepository,
+  WebhookRepository,
+  WebhookSender,
+} from '../ports/index.js';
+import { isAdmin } from './admin.js';
+
+/** 登録した送り先を、新しい順に返す。管理者だけが使える */
+export async function listWebhooks(
+  deps: { webhooks: Pick<WebhookRepository, 'list'> },
+  viewer: Viewer,
+): Promise<Webhook[] | 'forbidden'> {
+  if (!isAdmin(viewer)) return 'forbidden';
+  return deps.webhooks.list();
+}
+
+/** 送り先を足す。署名に使う秘密の値を返すのはこのときだけ */
+export async function addWebhook(
+  deps: { webhooks: Pick<WebhookRepository, 'create'>; ids: IdGenerator; clock: Clock },
+  viewer: Viewer,
+  url: string,
+): Promise<{ webhook: Webhook; secret: string } | 'forbidden'> {
+  if (!isAdmin(viewer)) return 'forbidden';
+  const id = deps.ids.newId();
+  const now = deps.clock.now();
+  return deps.webhooks.create(
+    { id, url, createdBy: viewer.userId, createdAt: now },
+    {
+      actorId: viewer.userId,
+      action: 'webhook.created',
+      targetId: id,
+      detail: urlWithoutQuery(url),
+      at: now,
+    },
+  );
+}
+
+/** 送り先を消す。もうなくても deleted（同じ結果になる） */
+export async function deleteWebhook(
+  deps: { webhooks: Pick<WebhookRepository, 'delete'>; clock: Clock },
+  viewer: Viewer,
+  id: string,
+): Promise<'deleted' | 'forbidden'> {
+  if (!isAdmin(viewer)) return 'forbidden';
+  await deps.webhooks.delete(id, (url) => ({
+    actorId: viewer.userId,
+    action: 'webhook.deleted',
+    targetId: id,
+    detail: urlWithoutQuery(url),
+    at: deps.clock.now(),
+  }));
+  return 'deleted';
+}
+
+/** 失敗して再送を待っている送り先へ、次の配信ですぐ送る。待っていなければ何もしない */
+export async function retryWebhook(
+  deps: { webhooks: Pick<WebhookRepository, 'retry'>; clock: Clock },
+  viewer: Viewer,
+  id: string,
+): Promise<'accepted' | 'forbidden' | 'not_found'> {
+  if (!isAdmin(viewer)) return 'forbidden';
+  return (await deps.webhooks.retry(id, deps.clock.now())) ? 'accepted' : 'not_found';
+}
+
+/** 知らせの配信が使う接続口 */
+export interface WebhookDeps {
+  notes: Pick<NoteRepository, 'latestChangeSeq'>;
+  webhooks: Pick<WebhookRepository, 'listDue' | 'recordDelivered' | 'recordFailed'>;
+  sender: WebhookSender;
+  clock: Clock;
+}
+
+/** 届かなかった送信。ログに残すので、url はクエリーを除いたもの */
+export interface FailedWebhook {
+  id: string;
+  url: string;
+  attempts: number;
+  reason: WebhookFailure;
+  code: string | null;
+  nextAttemptAt: Date;
+}
+
+/**
+ * まだ知らせていない変更のある送り先へ、変更があったことを送る（ジョブ処理が 1 秒おきに呼ぶ）。
+ * 送り先ごとに変更履歴のどこまで知らせたかを持つので、続けて起きた変更は 1 回にまとまり、取りこぼさない。
+ * どこまでかは送る前に読む。送っている間に起きた変更は、次の回に知らせる。
+ * 送り先は並べて送り、失敗は送り先ごとに記録する。HTTP を待つ間、DB のトランザクションは開かない。
+ * 送ったあと、記録する前に止まれば同じ ID の知らせをもう一度送る
+ */
+export async function deliverWebhooks(
+  deps: WebhookDeps,
+): Promise<{ delivered: number; failed: FailedWebhook[] }> {
+  const latestSeq = await deps.notes.latestChangeSeq();
+  const due = await deps.webhooks.listDue(latestSeq, deps.clock.now());
+  const results = await Promise.all(due.map((webhook) => deliverTo(deps, webhook, latestSeq)));
+  const failed = results.filter((result) => result !== null);
+  return { delivered: results.length - failed.length, failed };
+}
+
+/** 1 つの送り先へ送り、結果を記録する。届けば null */
+async function deliverTo(
+  { webhooks, sender, clock }: WebhookDeps,
+  { id, url, secret, attempts: before }: DueWebhook,
+  latestSeq: number,
+): Promise<FailedWebhook | null> {
+  const result = await sender.send(
+    { url, secret },
+    { id: `msg_${id}_${latestSeq}`, type: 'notes.changed', at: clock.now() },
+  );
+  const now = clock.now();
+  if (result.kind === 'delivered') {
+    await webhooks.recordDelivered(id, latestSeq, now);
+    return null;
+  }
+  const { reason, code } = result;
+  const attempts = before + 1;
+  const nextAttemptAt = nextWebhookAttemptAt(attempts, now);
+  await webhooks.recordFailed(id, latestSeq, { attempts, reason, nextAttemptAt });
+  return { id, url: urlWithoutQuery(url), attempts, reason, code, nextAttemptAt };
+}

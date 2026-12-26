@@ -1,0 +1,67 @@
+import type { NoteOwner } from './note.js';
+import type { UserRole } from './user.js';
+
+/**
+ * 監査ログに残す操作。
+ * - user.role_changed: ユーザーの役割を変えた。detail は変えたあとの役割
+ * - user.approved: 承認待ちのユーザーを承認した。対象はユーザーで、detail は null
+ * - user.disabled・user.enabled: ユーザーを無効にした（承認待ちの人の却下も含む）・有効に戻した。対象はユーザーで、detail は null
+ * - note.read_by_admin: 管理者が他人の非公開ノートか、自分が指定されていないノートを読んだ。対象はノートで、detail は null
+ * - settings.changed: 全体設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
+ * - settings.login_changed: ログインの設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
+ * - settings.mail_changed: メールの設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON、パスワードは含まない）
+ * - settings.sso_changed: SSO の設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON、クライアントシークレットは含まない）
+ * - settings.semantic_search_changed: 意味検索の設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
+ * - settings.announcement_changed: 全員に出すお知らせを変えた。対象はなく（null）、detail は変えたあとの文（JSON。空ならやめた）
+ * - settings.mail_template_changed: メールの文面を変えた。対象はなく（null）、detail は種類と変えたあとの文面（JSON）
+ * - webhook.created・webhook.deleted: Webhook の送り先を足した・消した。対象は送り先で、detail はクエリーを除いた URL
+ */
+export type AuditAction =
+  | 'user.role_changed'
+  | 'user.approved'
+  | 'user.disabled'
+  | 'user.enabled'
+  | 'note.read_by_admin'
+  | 'settings.changed'
+  | 'settings.login_changed'
+  | 'settings.mail_changed'
+  | 'settings.mail_template_changed'
+  | 'settings.sso_changed'
+  | 'settings.semantic_search_changed'
+  | 'settings.announcement_changed'
+  | 'webhook.created'
+  | 'webhook.deleted';
+
+/** 監査ログに書く 1 件。actorId が null なら、設定（ADMIN_EMAILS と、初回の承認をやめたこと）による変更 */
+export interface AuditEntry {
+  actorId: string | null;
+  action: AuditAction;
+  /** 操作の対象（user.role_changed ならユーザー、note.read_by_admin ならノート、webhook.created なら送り先）の ID。対象のない操作は null */
+  targetId: string | null;
+  detail: string | null;
+  at: Date;
+}
+
+/** 読み出した監査ログの 1 件。操作した人と対象のユーザーは、いまの名前を添える（対象がユーザーでなければ null） */
+export interface AuditLogRecord {
+  id: string;
+  actor: NoteOwner | null;
+  action: AuditAction;
+  targetId: string | null;
+  targetUser: NoteOwner | null;
+  detail: string | null;
+  at: Date;
+}
+
+/** 管理画面のユーザーの一覧の 1 件 */
+export interface AdminUserSummary extends NoteOwner {
+  email: string;
+  role: UserRole;
+  /** 管理者の承認を待っているか */
+  pending: boolean;
+  /** 最後にログインした日時。まだなければ null */
+  lastLoginAt: Date | null;
+}
+
+/** 管理画面のユーザーの一覧の絞り込み。承認待ちの人・無効の人・管理者（無効の人も含む） */
+export type AdminUserFilter = 'pending' | 'disabled' | 'admin';

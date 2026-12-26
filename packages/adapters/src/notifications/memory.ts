@@ -1,0 +1,183 @@
+import {
+  type InboxKind,
+  isInboxKind,
+  type NotificationCursor,
+  type NotificationEntry,
+  type NotificationKind,
+  type NotificationOutcome,
+  type NotificationReadTarget,
+  type NotificationRepository,
+  type PendingNotification,
+  tokyoDay,
+} from '@knowledge/core';
+
+type Row = Omit<PendingNotification, 'read'> & {
+  key: string;
+  outcome: NotificationOutcome | null;
+  postponedAt: Date | null;
+  finishedAt: Date | null;
+  seenAt: Date | null;
+  readAt: Date | null;
+};
+
+type InboxRow = Row & { kind: InboxKind };
+
+/** 一覧の並び（作成日時の新しい順、同じなら ID の大きい順）で a が b より前なら負 */
+const newestFirst = (a: NotificationCursor, b: NotificationCursor) =>
+  b.at.getTime() - a.at.getTime() || (a.id === b.id ? 0 : a.id > b.id ? -1 : 1);
+
+const positionOf = ({ id, createdAt }: { id: string; createdAt: Date }): NotificationCursor => ({
+  at: createdAt,
+  id,
+});
+
+/** メモリーに持つ通知の記録。テストや手元の試行で使う */
+export class MemoryNotificationRepository implements NotificationRepository {
+  private rows: Row[] = [];
+
+  async add(notifications: Parameters<NotificationRepository['add']>[0]): Promise<void> {
+    for (const { key, at, ...n } of notifications) {
+      if (this.rows.some((r) => r.key === key)) continue;
+      this.rows.push({
+        ...n,
+        key,
+        createdAt: at,
+        outcome: null,
+        postponedAt: null,
+        finishedAt: null,
+        seenAt: null,
+        readAt: null,
+      });
+    }
+  }
+
+  async listNotifiedLinks(noteId: string): Promise<string[]> {
+    return this.rows
+      .filter((r) => r.noteId === noteId && r.outcome !== 'dropped')
+      .flatMap((r) => r.linkedNoteIds ?? []);
+  }
+
+  async listNotified(noteId: string, kinds: NotificationKind[], recipientIds: string[]) {
+    return this.rows
+      .filter((r) => r.noteId === noteId && r.commentId === null)
+      .filter((r) => kinds.some((kind) => kind === r.kind) && r.outcome !== 'dropped')
+      .filter((r) => recipientIds.includes(r.recipientId))
+      .map(({ kind, recipientId, actorId }) => ({ kind, recipientId, actorId }));
+  }
+
+  async listPending(limit: number): Promise<PendingNotification[]> {
+    return this.rows
+      .filter((r) => r.outcome === null)
+      .toSorted(
+        (a, b) =>
+          (a.postponedAt?.getTime() ?? -1) - (b.postponedAt?.getTime() ?? -1) ||
+          Number(a.kind === 'published') - Number(b.kind === 'published') ||
+          a.createdAt.getTime() - b.createdAt.getTime() ||
+          (a.id < b.id ? -1 : 1),
+      )
+      .slice(0, limit)
+      .map(
+        ({
+          key: _key,
+          outcome: _outcome,
+          postponedAt: _postponedAt,
+          finishedAt: _finishedAt,
+          seenAt: _seenAt,
+          readAt,
+          ...n
+        }) => ({ ...n, read: readAt !== null }),
+      );
+  }
+
+  async findPending(id: string): Promise<PendingNotification | null> {
+    return (await this.listPending(this.rows.length)).find((n) => n.id === id) ?? null;
+  }
+
+  async postpone(id: string, at: Date): Promise<void> {
+    const row = this.rows.find((r) => r.id === id && r.outcome === null);
+    if (row) row.postponedAt = at;
+  }
+
+  async expirePending(before: Date, at: Date): Promise<number> {
+    const old = this.rows.filter((r) => r.outcome === null && r.createdAt < before);
+    for (const row of old) Object.assign(row, { outcome: 'expired', finishedAt: at });
+    return old.length;
+  }
+
+  async deletePublished(before: Date): Promise<number> {
+    const kept = this.rows.filter(
+      (r) => r.kind !== 'published' || r.finishedAt === null || r.finishedAt > before,
+    );
+    const deleted = this.rows.length - kept.length;
+    this.rows = kept;
+    return deleted;
+  }
+
+  async finish(id: string, outcome: NotificationOutcome, at: Date): Promise<void> {
+    const row = this.rows.find((r) => r.id === id);
+    if (row && row.outcome === null) Object.assign(row, { outcome, finishedAt: at });
+  }
+
+  async list(
+    recipientId: string,
+    { after, limit, unseen, mutedNoteIds = [] }: Parameters<NotificationRepository['list']>[1],
+  ): Promise<{ items: NotificationEntry[]; next: NotificationCursor | null }> {
+    const groups = new Map<string, InboxRow[]>();
+    const rows = this.rows
+      .filter((r): r is InboxRow => isInboxKind(r.kind))
+      .filter((r) => r.recipientId === recipientId && r.outcome !== 'dropped')
+      .filter((r) => !unseen || r.seenAt === null)
+      .filter((r) => !mutedNoteIds.includes(r.noteId))
+      .toSorted((a, b) => newestFirst(positionOf(a), positionOf(b)));
+    for (const row of rows) {
+      const key =
+        row.kind === 'like' ? `${row.commentId ?? row.noteId}:${tokyoDay(row.createdAt)}` : row.id;
+      groups.set(key, [...(groups.get(key) ?? []), row]);
+    }
+    const entries = [...groups.values()].flatMap(([newest, ...rest]): NotificationEntry[] => {
+      if (newest === undefined) return [];
+      const { id, kind, noteId, actorId, commentId, linkedNoteIds, createdAt } = newest;
+      const read = [newest, ...rest].every((r) => r.readAt !== null);
+      return [
+        {
+          id,
+          kind,
+          noteId,
+          actorId,
+          commentId,
+          linkedNoteIds,
+          createdAt,
+          count: rest.length + 1,
+          read,
+        },
+      ];
+    });
+    const rest = entries.filter((e) => !after || newestFirst(after, positionOf(e)) < 0);
+    const items = rest.slice(0, limit);
+    const last = items.at(-1);
+    return { items, next: rest.length > limit && last ? positionOf(last) : null };
+  }
+
+  async markSeen(recipientId: string, throughId: string, at: Date): Promise<void> {
+    for (const row of this.through(recipientId, throughId)) row.seenAt ??= at;
+  }
+
+  async markRead(recipientId: string, target: NotificationReadTarget, at: Date): Promise<void> {
+    const rows =
+      'noteId' in target
+        ? this.rows.filter((r) => r.recipientId === recipientId && r.noteId === target.noteId)
+        : this.through(recipientId, target.throughId);
+    for (const row of rows) {
+      row.seenAt ??= at;
+      row.readAt ??= at;
+    }
+  }
+
+  /** recipientId への一覧に出す通知のうち、id のものと、一覧でそれより後ろに並ぶもの */
+  private through(recipientId: string, id: string): Row[] {
+    const mine = this.rows.filter((r) => r.recipientId === recipientId && isInboxKind(r.kind));
+    const top = mine.find((r) => r.id === id);
+    if (top === undefined) return [];
+    return mine.filter((r) => newestFirst(positionOf(top), positionOf(r)) <= 0);
+  }
+}

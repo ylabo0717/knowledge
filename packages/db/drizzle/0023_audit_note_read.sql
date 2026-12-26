@@ -1,0 +1,1 @@
+ALTER TYPE "public"."audit_action" ADD VALUE 'note.read_by_admin';

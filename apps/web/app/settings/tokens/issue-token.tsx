@@ -1,0 +1,143 @@
+'use client';
+
+import { TOKEN_NAME_MAX_LENGTH } from '@knowledge/contract';
+import { safe } from '@orpc/client';
+import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { type FormEvent, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { Button } from '../../../components/ui/button';
+import { Field, FieldLabel } from '../../../components/ui/field';
+import { KeyIcon } from '../../../components/ui/icons';
+import { Input } from '../../../components/ui/input';
+import { Radio, RadioGroup } from '../../../components/ui/radio';
+import { Select } from '../../../components/ui/select';
+import { browserApi } from '../../../lib/api';
+import { useApiErrorText } from '../../../lib/api-error-message';
+import { focusStays } from '../../../lib/focus-stays';
+import { issueErrorText, PERMISSIONS } from '../../../lib/token-display';
+import { writtenIn } from '../../../lib/written-in';
+import { Failure } from '../../failure-message';
+import { copyValue, form, hint, notice } from '../../styles';
+import { CopyButton } from './copy-button';
+import { McpGuide } from './mcp-guide';
+
+/** 発行したトークン。秘密の値は発行の応答でしか受け取れず、この画面を離れると二度と出せない */
+interface Issued {
+  name: string;
+  secret: string;
+}
+
+/** 有効期限の選択肢。値は日数（none は無期限） */
+const EXPIRIES = [30, 90, 365, 'none'] as const;
+
+/** 新しいトークンを発行するフォームと、発行したトークンでのつなぎ方。発行した値を入れたつなぎ方を出すので、状態を分けない */
+export function IssueToken({ admin }: { admin: boolean }) {
+  const t = useTranslations('IssueToken');
+  const errorText = useApiErrorText();
+  const tPermission = useTranslations('TokenPermission');
+  const router = useRouter();
+  const [issued, setIssued] = useState<Issued | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const issuedNotice = useRef<HTMLDivElement>(null);
+  const scopeLegendId = useId();
+  const permissions = PERMISSIONS.filter((permission) => admin || !permission.admin);
+
+  async function issue(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const sent = writtenIn(formElement);
+    const stays = focusStays();
+    const form = new FormData(formElement);
+    const expiry = String(form.get('expiry'));
+    setPending(true);
+    setError(null);
+    const result = await safe(
+      browserApi.me.tokens.create({
+        name: String(form.get('name')),
+        scopes: permissions.find(({ value }) => value === form.get('permission'))?.scopes ?? [],
+        expiresInDays: expiry === 'none' ? null : Number(expiry),
+      }),
+    );
+    setPending(false);
+    if (result.error !== null) {
+      setError(issueErrorText(result.error, t, errorText));
+      return;
+    }
+    flushSync(() => setIssued({ name: result.data.name, secret: result.data.secret }));
+    // 応答を待つ間に次のトークンを書き始めていれば、消さず、フォーカスも動かさない
+    if (writtenIn(formElement) === sent) {
+      formElement.reset();
+      // 次に写す値の欄へ移す
+      if (stays()) issuedNotice.current?.focus();
+    }
+    // 発行したトークンを一覧に出す
+    router.refresh();
+  }
+
+  return (
+    <>
+      <section aria-labelledby="issue-token">
+        <h2 id="issue-token">{t('title')}</h2>
+        <p>{t('guide')}</p>
+        {issued && (
+          <div ref={issuedNotice} role="status" tabIndex={-1} className={notice}>
+            <p className="mt-0 mb-2">{t('issued', { name: issued.name })}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <code className={copyValue}>{issued.secret}</code>
+              <CopyButton key={issued.secret} value={issued.secret} />
+            </div>
+          </div>
+        )}
+        <form className={form} onSubmit={issue}>
+          <Field>
+            <FieldLabel>{t('name')}</FieldLabel>
+            <Input
+              name="name"
+              required
+              maxLength={TOKEN_NAME_MAX_LENGTH}
+              placeholder={t('nameExample')}
+            />
+          </Field>
+          <fieldset className="m-0 grid gap-1 rounded-control border border-border px-3 py-2">
+            <legend id={scopeLegendId}>{t('permission')}</legend>
+            {/* ラジオボタンと説明を横に並べる */}
+            <RadioGroup
+              aria-labelledby={scopeLegendId}
+              name="permission"
+              defaultValue="read"
+              className="grid gap-1"
+            >
+              {permissions.map(({ value }) => (
+                <Radio key={value} value={value} className="flex items-center gap-2">
+                  {tPermission(`full.${value}`)}
+                </Radio>
+              ))}
+            </RadioGroup>
+            {admin && <p className={`m-0 ${hint}`}>{t('usageGuide')}</p>}
+          </fieldset>
+          <Field>
+            <FieldLabel>{t('expiration')}</FieldLabel>
+            <Select
+              name="expiry"
+              defaultValue="90"
+              items={EXPIRIES.map((days) => ({
+                value: String(days),
+                label: days === 'none' ? t('never') : t('days', { days }),
+              }))}
+            />
+          </Field>
+          {error && <Failure>{error}</Failure>}
+          <div>
+            <Button type="submit" tone="primary" disabled={pending}>
+              <KeyIcon />
+              {t('submit')}
+            </Button>
+          </div>
+        </form>
+      </section>
+      <McpGuide secret={issued?.secret ?? null} />
+    </>
+  );
+}

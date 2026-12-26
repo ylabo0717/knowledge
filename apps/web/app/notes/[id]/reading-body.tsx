@@ -1,0 +1,301 @@
+'use client';
+
+import { type Locale, useLocale, useTranslations } from 'next-intl';
+import { useEffect, useRef, useState } from 'react';
+import type { Words } from '../../../i18n/words';
+import type { LinkPreview } from '../../../lib/api';
+import { diagramSize } from '../../../lib/diagram-image';
+import { hiddenSides, pinsFirstColumn } from '../../../lib/scroll-area';
+import { BodyHtml } from '../../body-html';
+import { FigureZoom, type ZoomTarget } from './figure-zoom';
+import { LinkPreviewPopover, type PreviewTarget } from './link-preview';
+
+/**
+ * 読む画面の本文。公開時に変換して保存した HTML（変換も無害化も API が公開時に済ませたもの）を出し、読む画面で次を足す。
+ * 公開時の変換は変えないので、前に公開したノートにもそのまま効く（公開し直さなくてよい）。
+ * - 図（縦横の書いてある画像、読み込めた画像、Mermaid の図）に「拡大」のボタンを重ね、押すと図を拡大するダイアログを開く。リンクのない画像は、画像を押しても開く。
+ *   リンク付きの画像は、画像を押せばリンクへ移り、拡大はボタンでだけ開く。閉じたら「拡大」へフォーカスを戻し、図をもとの高さに見せる
+ * - 本文の幅に収まらず横に送る領域（表・コード・数式）は、Tab で止まって矢印のキーで送れるようにし、続きのある側の端を薄くする。
+ *   表は、項目名がそろった細い先頭列を左に固定する
+ * - 内部リンクの後ろの「概要」（読む画面が読めたリンク先にだけ HTML に足したもの。lib/link-previews.ts）を押すと、
+ *   previews（そのとき読む人の権限でまとめて取ったリンク先）からそのノートの下見を出す
+ * 本文の中の資料をめくる操作は、ほかの本文と同じ BodyHtml が足す
+ */
+export function ReadingBody({
+  html,
+  lang,
+  previews,
+}: {
+  html: string;
+  lang: Locale;
+  previews: LinkPreview[];
+}) {
+  const t = useTranslations('Figure');
+  const locale = useLocale();
+  const body = useRef<HTMLDivElement>(null);
+  const [target, setTarget] = useState<ZoomTarget | null>(null);
+  const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<PreviewTarget | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  // 押したときに読むので、描き直しで付け直さないよう ref に置く
+  const previewsById = useRef(new Map<string, LinkPreview>());
+  previewsById.current = new Map(previews.map((p) => [p.id, p]));
+  // 拡大を開いたときの「拡大」のボタンの高さ。閉じたあと、図を同じ高さに見せる
+  const openedAt = useRef(0);
+
+  // 読み上げに、押した「概要」の下見が開いているかを伝える（ボタンは HTML に書いたもので、部品のトリガーではない）
+  useEffect(() => {
+    if (preview === null || !previewOpen) return;
+    preview.trigger.setAttribute('aria-expanded', 'true');
+    return () => preview.trigger.setAttribute('aria-expanded', 'false');
+  }, [preview, previewOpen]);
+
+  // 画面に近づくまで読み込まない画像を、読み進めずに印刷しても空白にしない（Safari は印刷のときに読み込まない）
+  useEffect(() => {
+    const loadAll = () => {
+      for (const img of body.current?.querySelectorAll('img') ?? [])
+        img.setAttribute('loading', 'eager');
+    };
+    window.addEventListener('beforeprint', loadAll);
+    return () => window.removeEventListener('beforeprint', loadAll);
+  }, []);
+
+  // 本文が変わると（公開し直した版を読み直したなど）HTML が入れ替わるので、付け直す
+  // biome-ignore lint/correctness/useExhaustiveDependencies: html は付け直すきっかけで、副作用の中では DOM を読む
+  useEffect(() => {
+    const el = body.current;
+    if (el === null) return;
+    const stopFigures = addZoomButtons(el, t, locale);
+    const stopAreas = watchScrollAreas(el, t);
+    // 図とボタンのクリックは、本文の中のどこで押されたかを見て拾う（HTML は保存したものなので、要素ごとに付けない）
+    const onClick = (event: MouseEvent) => {
+      const clicked = event.target instanceof Element ? event.target : null;
+      const linkPreview = clicked && previewTargetOf(clicked, previewsById.current);
+      if (linkPreview) {
+        setPreview(linkPreview);
+        setPreviewOpen(true);
+        return;
+      }
+      const found = clicked && zoomTargetOf(clicked, t);
+      if (found === null) return;
+      event.preventDefault();
+      openedAt.current = found.trigger.getBoundingClientRect().top;
+      setTarget(found);
+      setOpen(true);
+    };
+    el.addEventListener('click', onClick);
+    return () => {
+      stopFigures();
+      stopAreas();
+      el.removeEventListener('click', onClick);
+    };
+  }, [html, t, locale]);
+
+  return (
+    <>
+      <BodyHtml
+        ref={body}
+        className="note-body"
+        lang={lang}
+        // 見出しのリンクのアイコンを出し、押すと節のリンクを写す（heading-links.tsx）
+        data-heading-links
+        html={html}
+      />
+      <LinkPreviewPopover target={preview} open={previewOpen} onOpenChange={setPreviewOpen} />
+      <FigureZoom
+        target={target}
+        open={open}
+        onOpenChange={setOpen}
+        onClosed={() => {
+          // 開いている間に上の欄（コメントなど）が読み込まれて図の位置がずれても、開いたときと同じ高さに図を見せる
+          if (target)
+            window.scrollBy(0, target.trigger.getBoundingClientRect().top - openedAt.current);
+        }}
+      />
+    </>
+  );
+}
+
+/** 「拡大」のボタン。押すと図を拡大する */
+const BUTTON = 'figure-zoom-button';
+
+/** 画像のうち、拡大しないもの（カードとめくる資料の表紙と、見出しの中の画像。見出しの中にボタンを置かない） */
+const NOT_FIGURE = '.file-card, .file-embed, .note-card, :is(h1, h2, h3, h4, h5, h6)';
+
+/**
+ * 本文の図に「拡大」のボタンを重ねる。縦横の書いてある画像には、読み込みを待たずに付け、読み込めなくても外さない。
+ * 縦横のない画像には、読み込めてから付ける。
+ * 画像はボタンと一緒に入れ物（span.figure-zoom）で包み、リンク付きの画像はリンクごと包む（ボタンをリンクの中に入れない）。
+ * Mermaid の図はコピーのボタンの並び（なければ図の箱）にボタンを足す。もう付けた図には付けない（開発中の副作用の 2 度の実行でも同じ形にする）。
+ * 読み込みを待つのをやめる関数を返す
+ */
+function addZoomButtons(body: HTMLElement, t: Words<'Figure'>, locale: Locale): () => void {
+  const stop = new AbortController();
+  const wrap = (img: HTMLImageElement) => {
+    const link = img.parentElement?.closest('a');
+    const holder = link && body.contains(link) ? link : img;
+    if (holder.parentElement?.classList.contains('figure-zoom')) return;
+    const wrapper = document.createElement('span');
+    wrapper.className = 'figure-zoom';
+    holder.replaceWith(wrapper);
+    wrapper.append(
+      holder,
+      zoomButton(img.alt ? t('enlargeNamed', { alt: img.alt }) : t('enlargeImage'), t, locale),
+    );
+  };
+  const wrapLoaded = (img: HTMLImageElement) => {
+    if (img.naturalWidth > 0) wrap(img);
+  };
+  for (const img of body.querySelectorAll('img')) {
+    if (img.closest(NOT_FIGURE)) continue;
+    if (img.hasAttribute('width')) wrap(img);
+    else if (img.complete) wrapLoaded(img);
+    else img.addEventListener('load', () => wrapLoaded(img), { once: true, signal: stop.signal });
+  }
+  for (const box of body.querySelectorAll('.mermaid:has(> svg)')) {
+    // コピーのボタンの並びの最後に置く（並びのない、前に公開した図は図の箱に置く）
+    const actions = box.querySelector(':scope > .diagram-actions') ?? box;
+    if (!actions.querySelector(`:scope > .${BUTTON}`))
+      actions.append(zoomButton(t('enlargeFigure'), t, locale));
+  }
+  return () => stop.abort();
+}
+
+function zoomButton(label: string, t: Words<'Figure'>, locale: Locale): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = BUTTON;
+  button.lang = locale;
+  button.textContent = t('enlarge');
+  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-haspopup', 'dialog');
+  return button;
+}
+
+/**
+ * 押された所（clicked）が図か「拡大」なら、拡大して見せる図。リンク付きの画像そのものはリンクに任せる（null）
+ */
+function zoomTargetOf(clicked: Element, t: Words<'Figure'>): ZoomTarget | null {
+  const button = clicked.closest<HTMLElement>(`.${BUTTON}`);
+  const image =
+    button?.parentElement?.querySelector('img') ??
+    clicked.closest<HTMLImageElement>('.figure-zoom > img');
+  const imageButton = image
+    ?.closest('.figure-zoom')
+    ?.querySelector<HTMLElement>(`:scope > .${BUTTON}`);
+  if (image && imageButton) {
+    return {
+      trigger: imageButton,
+      title: image.alt || t('image'),
+      caption: image.closest('figure')?.querySelector('figcaption')?.textContent ?? null,
+      // まだ読み込んでいない画像は、書いてある縦横を使う
+      natural: {
+        width: image.naturalWidth || Number(image.getAttribute('width')),
+        height: image.naturalHeight || Number(image.getAttribute('height')),
+      },
+      figure: { kind: 'image', src: image.currentSrc || image.src, alt: image.alt },
+    };
+  }
+  // Mermaid の図。図の中のリンクはリンクに任せる
+  const box = (button ?? (clicked.closest('a') ? null : clicked.closest('svg')))?.closest(
+    '.mermaid',
+  );
+  const svg = box?.querySelector<SVGSVGElement>(':scope > svg');
+  const trigger = box?.querySelector<HTMLElement>(
+    `:is(:scope, :scope > .diagram-actions) > .${BUTTON}`,
+  );
+  if (!svg || !trigger) return null;
+  return {
+    trigger,
+    title: t('figure'),
+    caption: null,
+    natural: diagramSize(svg),
+    figure: { kind: 'diagram', svg: svg.outerHTML },
+  };
+}
+
+/** 押された所（clicked）が内部リンクの「概要」なら、下見を出すノートとリンクの行き先 */
+function previewTargetOf(
+  clicked: Element,
+  previews: ReadonlyMap<string, LinkPreview>,
+): PreviewTarget | null {
+  const trigger = clicked.closest<HTMLElement>('.link-preview');
+  const preview = previews.get(trigger?.dataset.noteId ?? '');
+  if (!trigger || !preview) return null;
+  // ボタンはリンクのすぐ後ろに置いてある。「開く」は本文に書いた行き先（節や版を指すクエリーも含む）へ移る
+  const link = trigger.previousElementSibling;
+  const href = link?.matches('a[href]') ? link.getAttribute('href') : null;
+  return { trigger, href: href ?? `/notes/${preview.id}`, preview };
+}
+
+/** 横に送ることのある領域。表と、コード・数式・Mermaid の図の箱 */
+const AREAS = 'table, pre, .katex-display, .mermaid';
+
+/** 表のほかの領域の読み上げの名前（表は表として読まれるので名前を付けない） */
+function areaLabel(area: HTMLElement, t: Words<'Figure'>): string | null {
+  if (area.matches('table')) return null;
+  if (area.matches('pre')) {
+    const filename = area.previousElementSibling?.matches('.code-filename')
+      ? area.previousElementSibling.textContent
+      : null;
+    return filename ? t('codeNamed', { filename }) : t('code');
+  }
+  return area.matches('.katex-display') ? t('math') : t('figure');
+}
+
+/**
+ * 横に送る領域を見張り、本文の幅に収まらないものを Tab で止まる領域（tabindex、表のほかは名前付きの region）にして、
+ * 続きのある側（data-overflow に start・end）と、表なら先頭列を固定するか（data-pin-first）を付ける。
+ * 収まれば外す。画面の幅や字の読み込みで大きさが変わるたび、送るたびに付け直す。見張りをやめる関数を返す
+ */
+function watchScrollAreas(body: HTMLElement, t: Words<'Figure'>): () => void {
+  const areas = [...body.querySelectorAll<HTMLElement>(AREAS)];
+  const update = (area: HTMLElement) => {
+    const sides = hiddenSides(area);
+    const overflowing = area.scrollWidth - area.clientWidth >= 1;
+    const label = areaLabel(area, t);
+    setAttr(area, 'tabindex', overflowing ? '0' : null);
+    setAttr(area, 'data-overflow', overflowing ? sides.join(' ') : null);
+    setAttr(area, 'role', overflowing && label ? 'region' : null);
+    setAttr(area, 'aria-label', overflowing ? label : null);
+    if (area instanceof HTMLTableElement) {
+      const pinned = overflowing && pinsFirstColumn(firstColumn(area));
+      setAttr(area, 'data-pin-first', pinned ? '' : null);
+    }
+  };
+  const updateAll = () => {
+    for (const area of areas) update(area);
+  };
+  const observer = new ResizeObserver(updateAll);
+  const stop = new AbortController();
+  for (const area of areas) {
+    observer.observe(area);
+    area.addEventListener('scroll', () => update(area), { passive: true, signal: stop.signal });
+  }
+  // 字の読み込みで、領域の大きさを変えずに中身の幅だけが変わることがある
+  void document.fonts.ready.then(() => {
+    if (!stop.signal.aborted) updateAll();
+  });
+  return () => {
+    observer.disconnect();
+    stop.abort();
+  };
+}
+
+/** 値が変わるときだけ属性を書き換える（null なら外す） */
+function setAttr(el: Element, name: string, value: string | null) {
+  if (el.getAttribute(name) === value) return;
+  if (value === null) el.removeAttribute(name);
+  else el.setAttribute(name, value);
+}
+
+/** 表の先頭列の幅と、本文の行の先頭のセルの文字 */
+function firstColumn(table: HTMLTableElement) {
+  return {
+    viewWidth: table.clientWidth,
+    firstColumnWidth: table.rows[0]?.cells[0]?.getBoundingClientRect().width ?? 0,
+    labels: [...table.tBodies].flatMap((section) =>
+      [...section.rows].map((row) => row.cells[0]?.textContent ?? ''),
+    ),
+  };
+}

@@ -1,0 +1,148 @@
+// @vitest-environment jsdom
+
+import { history, undo } from '@codemirror/commands';
+import { markdown } from '@codemirror/lang-markdown';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
+import { describe, expect, it, vi } from 'vitest';
+import { wordsIn } from '../../i18n/testing';
+import { livePreview } from '../../lib/live-preview';
+import {
+  failImageUpload,
+  finishImageUpload,
+  pendingImages,
+  startImageReplacement,
+} from '../../lib/pending-images';
+import { parseView } from '../../lib/testing/parsed-state';
+import { editImageButtons, toggleEmbedButtons } from './editor-menus';
+
+const t = wordsIn('BodyEditor');
+
+it('本文の解析が後から終わったときも、図の後ろに「図を編集」を付ける', () => {
+  const language = new Compartment();
+  const view = new EditorView({
+    doc: '![図](/files/01/a.svg)',
+    extensions: [language.of([]), editImageButtons({ diagram: () => {}, photo: () => {} }, t)],
+  });
+  expect(view.dom.querySelector('.cm-edit-diagram')).toBeNull();
+  // 本文も見える範囲も変えずに、構文木だけを替える
+  view.dispatch({ effects: language.reconfigure(markdown()) });
+  parseView(view);
+  expect(view.dom.querySelector('.cm-edit-diagram')).not.toBeNull();
+  view.destroy();
+});
+
+describe('画像の後ろの「画像を編集」', () => {
+  const photo = '![画面](/files/01/a.png)';
+  const create = (doc: string) => {
+    const edited = vi.fn();
+    const view = new EditorView({
+      doc,
+      extensions: [
+        markdown(),
+        pendingImages(t),
+        editImageButtons({ diagram: () => {}, photo: edited }, t),
+      ],
+    });
+    parseView(view);
+    const buttons = () => [...view.dom.querySelectorAll<HTMLElement>('.cm-edit-photo')];
+    return { view, edited, buttons };
+  };
+
+  it('図には「図を編集」、画像には「画像を編集」を付け、GIF と外の画像には付けない', () => {
+    const { view } = create(
+      `${photo}\n![図](/files/02/b.svg)\n![動く絵](/files/03/c.gif)\n![外](https://example.com/d.png)`,
+    );
+    expect([...view.dom.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      '画像を編集',
+      '図を編集',
+    ]);
+  });
+
+  it('同じ画像が並んでいても、前に書き足されても、押したほうの場所で開く', () => {
+    const { view, edited, buttons } = create(`${photo} ${photo}`);
+    view.dispatch({ changes: { from: 0, insert: '書き足し' } });
+    parseView(view);
+    buttons()[1]?.click();
+    const from = view.state.doc.toString().lastIndexOf('/files/01/a.png');
+    expect(edited).toHaveBeenCalledWith(
+      expect.objectContaining({ url: '/files/01/a.png', from, to: from + 15 }),
+    );
+  });
+
+  it('編集した画像を送っている間は、ボタンの代わりに進み具合を出す', () => {
+    const { view, buttons } = create(photo);
+    const from = photo.indexOf('/files/');
+    const image = { from, to: from + 15, url: '/files/01/a.png' };
+    view.dispatch(startImageReplacement('k', image));
+    expect(buttons()).toEqual([]);
+    expect(view.contentDOM.textContent).toBe(`${photo}アップロード中…`);
+    const failed = failImageUpload(view.state, 'k', '通信状況を確認してください');
+    if (failed) view.dispatch(failed);
+    expect(view.contentDOM.textContent).toBe(`${photo}アップロードできませんでした`);
+    const finished = finishImageUpload(view.state, 'k', {
+      markdown: '![a](/files/02/a.png)',
+      url: '/files/02/a.png',
+    });
+    if (finished) view.dispatch(finished);
+    parseView(view);
+    expect(view.contentDOM.textContent).toBe('![画面](/files/02/a.png)画像を編集');
+  });
+});
+
+describe('ファイルの行の後ろの「本文の中に表示」「カードで表示」', () => {
+  const card = '[資料.pdf](/files/0190c3a2-1111-7000-8000-00000000000a/a.pdf)';
+  const create = (doc: string, extensions: Extension = []) => {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const view = new EditorView({
+      doc,
+      parent,
+      extensions: [markdown(), history(), toggleEmbedButtons(t), extensions],
+    });
+    parseView(view);
+    const buttons = () => [...view.dom.querySelectorAll<HTMLElement>('.cm-toggle-embed')];
+    return { view, buttons, labels: () => buttons().map((button) => button.textContent) };
+  };
+
+  it.each([
+    ['記法を常に表示', []],
+    ['ライブプレビュー', livePreview],
+  ])('%sで、押すと書き方を切り替え、1 回の取り消しで戻る。フォーカスは残る', (_, mode) => {
+    const { view, buttons, labels } = create(`前\n\n${card}\n\n後`, mode);
+    expect(labels()).toEqual(['本文の中に表示']);
+    view.dispatch({ changes: { from: 0, insert: '書いた' }, userEvent: 'input.type' });
+    parseView(view);
+    buttons()[0]?.focus();
+    buttons()[0]?.click();
+    parseView(view);
+    expect(view.state.doc.toString()).toBe(`書いた前\n\n!${card}\n\n後`);
+    expect(labels()).toEqual(['カードで表示']);
+    expect(document.activeElement).toBe(buttons()[0]);
+    undo(view);
+    parseView(view);
+    expect(view.state.doc.toString()).toBe(`書いた前\n\n${card}\n\n後`);
+    buttons()[0]?.click();
+    parseView(view);
+    buttons()[0]?.click();
+    parseView(view);
+    expect(view.state.doc.toString()).toBe(`書いた前\n\n${card}\n\n後`);
+    view.destroy();
+  });
+
+  it('同じファイルが並んでいても、押したほうだけを切り替える', () => {
+    const { view, buttons, labels } = create(`${card}\n\n${card}`);
+    buttons()[1]?.click();
+    parseView(view);
+    expect(view.state.doc.toString()).toBe(`${card}\n\n!${card}`);
+    expect(labels()).toEqual(['本文の中に表示', 'カードで表示']);
+    view.destroy();
+  });
+
+  it('読み取り専用の間は切り替えない', () => {
+    const { view, buttons } = create(card, EditorState.readOnly.of(true));
+    buttons()[0]?.click();
+    expect(view.state.doc.toString()).toBe(card);
+    view.destroy();
+  });
+});

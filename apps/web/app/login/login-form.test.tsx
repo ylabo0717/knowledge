@@ -1,0 +1,154 @@
+// @vitest-environment jsdom
+
+import { ORPCError } from '@orpc/client';
+import { act, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WithMessages } from '../../i18n/testing';
+import { whenSignedIn } from '../../lib/signed-in';
+import { asksBeforeUnload } from '../../lib/testing/asks-before-unload';
+import { UnsavedMark } from '../../lib/unsaved-mark';
+import { LanguageSwitch } from './language-switch';
+import { LoginForm } from './login-form';
+
+const auth = vi.hoisted(() => ({ requestCode: vi.fn(), login: vi.fn() }));
+vi.mock('../../lib/api', () => ({ browserApi: { auth } }));
+/** ページを読み込み直すか移るときの Cookie */
+let cookieOnLeave: string | null;
+/** ページを読み込み直すか移るときに、本の編集などに残った変更のためにブラウザーが確かめるか */
+let askedOnLeave: boolean | null;
+const leave = () => {
+  cookieOnLeave = document.cookie;
+  askedOnLeave = asksBeforeUnload();
+};
+const reload = vi.fn(leave);
+const replace = vi.fn(leave);
+
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('location', { protocol: 'http:', search: '?next=%2Ftags', reload, replace });
+  // 送り直せるまでの秒読みを進めない
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  // jsdom は大きさの変化を知らせず、点から要素を探せない
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  document.elementFromPoint ??= () => null;
+  // biome-ignore lint/suspicious/noDocumentCookie: 前のテストが書いた Cookie を消す
+  document.cookie = 'knowledge-locale=; Max-Age=0';
+  cookieOnLeave = null;
+  askedOnLeave = null;
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+const show = (children: ReactNode) =>
+  act(async () =>
+    root.render(
+      <WithMessages locale="en">
+        {children}
+        <UnsavedMark />
+      </WithMessages>,
+    ),
+  );
+
+/** 入力欄に書く。React が変わったと気づくよう、要素の元の設定の仕方を使う */
+const type = (value: string) =>
+  act(async () => {
+    const input = document.querySelector('input');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value);
+    input?.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
+describe('ログインの画面の言語', () => {
+  it('選ぶと、この端末に残してからページごと読み込み直す。いまの言語を押しても何もしない', async () => {
+    await show(<LanguageSwitch />);
+    const button = (name: string) =>
+      [...document.querySelectorAll('button')].find((b) => b.textContent === name);
+    expect(button('English')?.getAttribute('aria-pressed')).toBe('true');
+    await act(async () => button('English')?.click());
+    expect(reload).not.toHaveBeenCalled();
+    await act(async () => button('日本語')?.click());
+    expect(reload).toHaveBeenCalledOnce();
+    expect(cookieOnLeave).toBe('knowledge-locale=ja');
+    expect(askedOnLeave).toBe(false);
+  });
+
+  it.each([
+    ['選んでいれば、ログインに添える', 'en' as const],
+    ['選んでいなければ、ログインに添えない', undefined],
+  ])('コードのメールは画面の言語で頼む。この端末で%s', async (_, chosen) => {
+    auth.requestCode.mockResolvedValue(undefined);
+    // 本人は前に日本語を選んでいる
+    auth.login.mockResolvedValue({ id: 'u-1', profileConfirmed: true, locale: 'ja' });
+    // 前の人の原稿を、ページを離れるときに送らせない
+    const signedIn = vi.fn(() => expect(replace).not.toHaveBeenCalled());
+    whenSignedIn(signedIn);
+    await show(<LoginForm chosen={chosen} />);
+    await type('alice@example.com');
+    await act(async () => document.querySelector('form')?.requestSubmit());
+    expect(auth.requestCode).toHaveBeenCalledWith({ email: 'alice@example.com', locale: 'en' });
+    await type('123456');
+    expect(auth.login).toHaveBeenCalledWith({ code: '123456', locale: chosen });
+    // 本人が選んだ言語を Cookie に写してから、戻り先へ移る
+    expect(signedIn).toHaveBeenCalledWith('u-1');
+    expect(replace).toHaveBeenCalledWith('/tags');
+    expect(cookieOnLeave).toBe('knowledge-locale=ja');
+    expect(askedOnLeave).toBe(false);
+  });
+});
+
+describe('コードを確かめられなかったとき', () => {
+  /** コードを入れる段まで進み、failure でログインに失敗させる */
+  const enterCode = async (failure: Error) => {
+    auth.requestCode.mockResolvedValue(undefined);
+    auth.login.mockRejectedValue(failure);
+    await show(<LoginForm chosen={undefined} />);
+    await type('alice@example.com');
+    await act(async () => document.querySelector('form')?.requestSubmit());
+    await type('123456');
+  };
+  const code = () => document.querySelector('input');
+
+  it.each([
+    ['届かなければ', new Error('HTTP 502'), "Couldn't log in. Wait a while, then try again."],
+    [
+      '試しすぎなら',
+      new ORPCError('TOO_MANY_LOGIN_ATTEMPTS', { status: 429, defined: true }),
+      'Too many login attempts. Wait a while, then try again.',
+    ],
+  ])(
+    '%s、打ったコードを残し、違うコードの見た目にせず、同じコードで送り直せる',
+    async (_, failure, message) => {
+      await enterCode(failure);
+      expect(document.querySelector('[role=alert]')?.textContent).toBe(message);
+      expect(code()?.value).toBe('123456');
+      expect(code()?.getAttribute('aria-invalid')).toBeNull();
+      expect(document.activeElement).toBe(code());
+
+      auth.login.mockResolvedValue({ profileConfirmed: true, locale: null });
+      await act(async () => document.querySelector('form')?.requestSubmit());
+      expect(auth.login).toHaveBeenLastCalledWith({ code: '123456', locale: undefined });
+      expect(replace).toHaveBeenCalledWith('/tags');
+    },
+  );
+
+  it('違うコードなら、マスを赤くして空にし、打ち直せるよう欄にフォーカスを置く', async () => {
+    await enterCode(new ORPCError('LOGIN_FAILED', { status: 401, defined: true }));
+    expect(code()?.value).toBe('');
+    expect(code()?.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(code());
+  });
+});

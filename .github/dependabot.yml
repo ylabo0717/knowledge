@@ -1,0 +1,56 @@
+# 依存の更新のプルリクエストを週に一度まとめて作る。
+# 公開から数日待つのは、乗っ取られた版がすぐ取り下げられる間に入り込むのを防ぐため。
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # npm は pnpm-workspace.yaml の minimumReleaseAge（1 日）と同じ日数にする。
+    # Dependabot は cooldown の日数で minimumReleaseAge を上書きして install し直すため、
+    # これより長いと、lockfile にある公開から日の浅い版（間接依存も含む）で install が落ち、PR が 1 本も作られない
+    cooldown:
+      default-days: 1 # zizmor: ignore[dependabot-cooldown] 上のとおり minimumReleaseAge とそろえる
+    open-pull-requests-limit: 10
+    groups:
+      # react が core の同じ版にある機能を使うので、必ず一緒に上げる。ベータ版は下のまとめに入らず、別々の PR になる
+      # UI SDK はベータで、版の間で API や動作が変わりうる。版は完全に固定し、変更履歴を読んでから上げる
+      ui-sdk:
+        patterns: ["@ui-sdk/*"]
+      # 互換を壊さない更新は 1 本にまとめる。メジャー更新は個別に確かめる
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    # 共通のセットアップ（composite action）の中の版も更新する
+    directories: [/, /.github/actions/*]
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directories: [/docker/postgres, /deploy]
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # Node.js のメジャー版は .nvmrc と一緒に上げる
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: docker-compose
+    directories: [/, /deploy, /deploy/monitoring]
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # Gotenberg 9 は、スライドの和文と英数字の間に PowerPoint にはないすき間を入れ、枠の中の改行の位置を変える
+      # （9.15 で確認。Word は変わらない）。LibreOffice か Gotenberg で直ったら外す
+      - dependency-name: gotenberg/gotenberg
+        update-types: [version-update:semver-major]

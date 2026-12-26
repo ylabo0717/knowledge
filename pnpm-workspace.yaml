@@ -1,0 +1,28 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# 公開から 1 日たっていない版は入れない（乗っ取られた版がすぐ取り下げられる間に入り込むのを防ぐ）
+minimumReleaseAge: 1440
+# LogTape が記録の時刻を Date.now() で取るため、Next.js（cacheComponents）の事前描画で
+# サーバーコンポーネントからログを書くとビルドが止まる。Next.js が計測向けに勧める
+# performance.timeOrigin + performance.now() に置き換える。ブラウザーはスリープで単調時計が止まるので Date.now() のまま（https://github.com/dahlia/logtape/issues/267）。
+# 上流で直ったら外す。版を上げるとこのパッチは当たらなくなり、install が失敗して気づける
+patchedDependencies:
+  "@logtape/logtape@2.4.2": patches/@logtape__logtape@2.4.2.patch
+# TypeScript 7 はネイティブ実装で JavaScript の API（createProgram など）を持たない。
+# dependency-cruiser は typescript を require して .ts を読むため、7 のままだと 0 モジュールを調べて素通りする。
+# dependency-cruiser には API のある 6 系を持たせる。dependency-cruiser が 7 に対応したら外す
+packageExtensions:
+  dependency-cruiser:
+    dependencies:
+      typescript: "~6.0.3"
+# 数式は packages/markdown（rehype-katex の KaTeX）が公開時に HTML にし、画面（apps/web）が同じ KaTeX の CSS と字で見せる。
+# 版がずれると数式の見た目が崩れるので、画面の直接の依存と rehype-katex の依存をこの 1 か所の版に揃える
+catalog:
+  katex: 0.19.1
+# tesseract.js は officeparser が画像の文字を読む（OCR）ときだけ動的に読み込む。このサービスは OCR をせず、使うと言語のデータを
+# 外から取りに行くので入れない
+overrides:
+  katex: "catalog:"
+  "officeparser>tesseract.js": "-"

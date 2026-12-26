@@ -1,0 +1,380 @@
+import { type Locale, mailLocale } from '../domain/locale.js';
+import { type MailTemplates, renderMail } from '../domain/mail-template.js';
+import type { Viewer } from '../domain/note.js';
+import {
+  emailDomain,
+  isSessionUsable,
+  LOGIN_CODE_CHECK_LIMIT,
+  LOGIN_CODE_CHECK_WINDOW_MS,
+  LOGIN_CODE_LIFETIME_MS,
+  LOGIN_CODE_SEND_LIMIT,
+  LOGIN_CODE_SEND_WINDOW_MS,
+  normalizeEmail,
+  SESSION_LIFETIME_MS,
+  SSO_SESSION_LIFETIME_MS,
+} from '../domain/session.js';
+import type {
+  Clock,
+  LoginAttemptRepository,
+  LoginCodeRepository,
+  Mail,
+  Mailer,
+  SessionRepository,
+  SsoAccount,
+  SsoIdentity,
+  User,
+  UserRepository,
+} from '../ports/index.js';
+import { mailTemplates } from './current-mail-templates.js';
+import type { SsoSettingsDeps } from './current-sso.js';
+import {
+  admitsCodeLoginNow,
+  type CodeLoginDeps,
+  type LoginSettingsDeps,
+  loginSettings,
+} from './login-settings.js';
+import { sendIfConfigured } from './send-if-configured.js';
+
+/**
+ * ログインのコードを頼んだ結果。
+ * - sent: コードを作った。challenge はコードを頼んだブラウザーの Cookie に入れる秘密の値
+ *   （無効のユーザーのアドレスには、コードの代わりに無効だと知らせるメールを送って同じ結果を返し、無効かどうかを知らせない）
+ * - domain_not_allowed: ログインを許すドメイン（loginSettings）のアドレスでも ADMIN_EMAILS のアドレスでもないか、受け付ける形のアドレスでない
+ * - throttled: 同じアドレスに送りすぎたので送らなかった。retryAt から頼める
+ */
+export type LoginCodeRequestResult =
+  | { kind: 'sent'; challenge: string; expiresAt: Date }
+  | { kind: 'domain_not_allowed' }
+  | { kind: 'throttled'; retryAt: Date };
+
+/** ログインのコードのメール */
+export function loginCodeMail(
+  to: string,
+  code: string,
+  locale: Locale,
+  templates: MailTemplates,
+): Mail {
+  const minutes = String(LOGIN_CODE_LIFETIME_MS / 60_000);
+  return { to, ...renderMail('login_code', locale, { code, minutes }, templates) };
+}
+
+/**
+ * 無効のユーザーのアドレスに、コードの代わりに送るメール。
+ * 何も送らないと、応答の速さや SMTP の障害時の応答で、だれが無効かが外から分かってしまう
+ */
+export function disabledAccountMail(to: string, locale: Locale, templates: MailTemplates): Mail {
+  return { to, ...renderMail('login_disabled', locale, {}, templates) };
+}
+
+/** 承認を待っている人がいると管理者に知らせるメール */
+export function approvalRequestMail(
+  to: string,
+  email: string,
+  locale: Locale,
+  templates: MailTemplates,
+): Mail {
+  return { to, ...renderMail('approval_request', locale, { email }, templates) };
+}
+
+/**
+ * メールアドレスにログインのコードを送る。リンクでなくコードにするのは、メールを守る製品が届いたリンクを先に開き、1 回限りのリンクを使ってしまうため。
+ * 回数は送り元の IP アドレスでは数えない。API に届く送り元は画面のサーバーで、転送のヘッダーは偽れるため。
+ * そのため、ほかの人のアドレスで間違え続けて、その人のログインを上限の時間だけ止められるが、受け入れている。
+ * 許可していないドメインを断ると、ADMIN_EMAILS のアドレスかどうかが外から分かるが、送ったと答えるとドメインの設定の誤りに気づけないので、断る。
+ * アドレスをまとめてドメインを確かめ、送る回数を数えてから、コードを作って送る（数えてから送るので、同時の要求も上限を抜けない）。
+ * 断った分と送れなかった分は、数えたのを取り消す。メールサーバーが止まっていただけの人を、直ったあとも待たせないため。
+ * メールは本人が選んだ言語で書き、選んでいなければ locale（コードを頼んだ画面の言語）で書く
+ */
+export async function requestLoginCode(
+  deps: {
+    users: UserRepository;
+    loginCodes: LoginCodeRepository;
+    loginAttempts: LoginAttemptRepository;
+    mailer: Mailer;
+    clock: Clock;
+  } & CodeLoginDeps &
+    LoginSettingsDeps &
+    SsoSettingsDeps,
+  input: string,
+  locale?: Locale,
+): Promise<LoginCodeRequestResult> {
+  const email = normalizeEmail(input);
+  if (!(await admitsCodeLoginNow(deps, email))) {
+    return { kind: 'domain_not_allowed' };
+  }
+  const now = deps.clock.now();
+  const key = `send:${email}`;
+  const attempt = await deps.loginAttempts.hit(
+    key,
+    now,
+    new Date(now.getTime() + LOGIN_CODE_SEND_WINDOW_MS),
+  );
+  if (attempt.count > LOGIN_CODE_SEND_LIMIT) {
+    await deps.loginAttempts.undo(key, attempt.expiresAt);
+    return { kind: 'throttled', retryAt: attempt.expiresAt };
+  }
+
+  try {
+    const expiresAt = new Date(now.getTime() + LOGIN_CODE_LIFETIME_MS);
+    const { challenge, code } = await deps.loginCodes.issue(email, expiresAt);
+    const [user, templates] = await Promise.all([
+      deps.users.findByEmail(email),
+      mailTemplates(deps),
+    ]);
+    const language = mailLocale(user, locale);
+    await deps.mailer.send(
+      user?.disabled
+        ? disabledAccountMail(email, language, templates)
+        : loginCodeMail(email, code, language, templates),
+    );
+    return { kind: 'sent', challenge, expiresAt };
+  } catch (error) {
+    await deps.loginAttempts.undo(key, attempt.expiresAt);
+    throw error;
+  }
+}
+
+/**
+ * ログインの結果。
+ * - ok: セッションを作った
+ * - failed: コードが違う、切れている、ほかのブラウザーで頼んだ、頼んだあとにドメインを許さなくなった、またはアカウントが無効
+ * - pending: コードは合ったが、管理者の承認を待っている（初回の承認の設定）。セッションは作らない
+ * - throttled: 同じアドレスの照合が多すぎるので照合しなかった。retryAt から試せる
+ */
+export type LoginResult =
+  | { kind: 'ok'; secret: string; expiresAt: Date; user: User }
+  | { kind: 'failed' }
+  | { kind: 'pending' }
+  | { kind: 'throttled'; retryAt: Date };
+
+/**
+ * 画面のログイン。コードを頼んだブラウザーの秘密の値（challenge）でコードを探し、照合の回数を数えてから照合する。
+ * 合えば、そのアドレスの人のセッションを作る（startSession）。locale はログインの前に選んだ言語
+ */
+export async function login(
+  deps: StartSessionDeps & {
+    loginCodes: LoginCodeRepository;
+    loginAttempts: LoginAttemptRepository;
+  } & SsoSettingsDeps &
+    CodeLoginDeps,
+  challenge: string,
+  code: string,
+  locale?: Locale,
+): Promise<LoginResult> {
+  const now = deps.clock.now();
+  const email = await deps.loginCodes.findEmail(challenge, now);
+  if (email === null) return { kind: 'failed' };
+  // コードを頼んだあとに、管理者がドメインを外したかもしれない
+  if (!(await admitsCodeLoginNow(deps, email))) return { kind: 'failed' };
+  const key = `check:${email}`;
+  const attempt = await deps.loginAttempts.hit(
+    key,
+    now,
+    new Date(now.getTime() + LOGIN_CODE_CHECK_WINDOW_MS),
+  );
+  if (attempt.count > LOGIN_CODE_CHECK_LIMIT)
+    return { kind: 'throttled', retryAt: attempt.expiresAt };
+  if ((await deps.loginCodes.consume(challenge, code, now)) === null) return { kind: 'failed' };
+
+  const result = await startSession(deps, email, now, locale && { locale });
+  // コードは合ったので、承認待ちでも数え直す
+  if (result.kind !== 'disabled') await deps.loginAttempts.clear(key);
+  return result.kind === 'disabled' ? { kind: 'failed' } : result;
+}
+
+/** 1 回限りのログインのリンクで入れる人か。ADMIN_EMAILS の人か、いまの管理者だけで、無効の人と承認待ちの人は入れない（ADMIN_EMAILS の人は承認を待たない） */
+function admitsLoginLink(
+  user: User | null,
+  email: string,
+  adminEmails: ReadonlySet<string>,
+): boolean {
+  if (user?.disabled || emailDomain(email) === null) return false;
+  return adminEmails.has(email) || (user?.role === 'admin' && !user.pending);
+}
+
+/**
+ * サーバーで発行する、1 回限りのログインのリンクの秘密の値を作る。
+ * メールも SSO も使えないときに、管理者が入って設定するためのもの。サーバーで動かすコマンドだけが呼び、API からは発行できない。
+ * 発行できない人なら null
+ */
+export async function issueLoginLink(
+  deps: {
+    users: UserRepository;
+    loginCodes: LoginCodeRepository;
+    clock: Clock;
+    adminEmails: ReadonlySet<string>;
+  },
+  input: string,
+): Promise<string | null> {
+  const email = normalizeEmail(input);
+  const user = await deps.users.findByEmail(email);
+  if (!admitsLoginLink(user, email, deps.adminEmails)) return null;
+  return deps.loginCodes.issueLink(
+    email,
+    new Date(deps.clock.now().getTime() + LOGIN_CODE_LIFETIME_MS),
+  );
+}
+
+/**
+ * リンクの秘密の値でログインする。秘密の値は推測できないので、回数は数えない。
+ * 使えないリンクか、発行したあとに無効になった人・管理者でなくなった人なら null
+ */
+export async function loginWithLink(
+  deps: StartSessionDeps & { loginCodes: LoginCodeRepository },
+  token: string,
+  locale?: Locale,
+): Promise<{ secret: string; expiresAt: Date; user: User } | null> {
+  const now = deps.clock.now();
+  const email = await deps.loginCodes.consumeLink(token, now);
+  if (email === null) return null;
+  if (!admitsLoginLink(await deps.users.findByEmail(email), email, deps.adminEmails)) return null;
+  const result = await startSession(deps, email, now, locale && { locale });
+  return result.kind === 'ok' ? result : null;
+}
+
+/** ログインした人が決まったあとの処理に要るもの */
+interface StartSessionDeps extends LoginSettingsDeps {
+  users: UserRepository;
+  sessions: SessionRepository;
+  mailer: Mailer;
+  clock: Clock;
+  /** 管理者にする人のアドレス（parseAddressList で作る） */
+  adminEmails: ReadonlySet<string>;
+}
+
+/**
+ * 確かめたアドレスの人のユーザーを（なければ作って）セッションを作る。ログインの方式によらない後半（使える期間だけは SSO で変わる）。
+ * アドレスが adminEmails（設定 ADMIN_EMAILS）にある人は、
+ * 管理者でなければ管理者にする（最初の管理者を決めるため。外すのは設定から消してから管理画面で行う）。
+ * requireApproval なら、初めての人（adminEmails にある人を除く）は承認待ちで作ってセッションを作らず、有効な管理者に知らせる。
+ * requireApproval でなくなったら、承認待ちの人は次のログインで承認する
+ */
+async function startSession(
+  deps: StartSessionDeps,
+  email: string,
+  now: Date,
+  /** SSO でログインした人の ID と、新しく作るときの表示名と、ログインの前に選んだ言語 */
+  options: { sso?: SsoIdentity; displayName?: string; locale?: Locale } = {},
+): Promise<
+  | { kind: 'ok'; secret: string; expiresAt: Date; user: User }
+  | { kind: 'disabled' }
+  | { kind: 'pending' }
+> {
+  const { requireApproval } = await loginSettings(deps);
+  const mustWait = requireApproval && !deps.adminEmails.has(email);
+  // 知らせてから作る。だれにも知らせられなければ作らないので、次の試行でまた知らせる。
+  // 送れない管理者のアドレス（退職者など）が 1 つあっても止まらないよう、1 人にでも届けば作る。
+  // 有効な管理者がいなければ知らせずに作る（止めるとだれも登録できない。管理者は一覧で承認できる）
+  if (mustWait && (await deps.users.findByEmail(email)) === null) {
+    const [admins, templates] = await Promise.all([
+      deps.users.activeAdminContacts(),
+      mailTemplates(deps),
+    ]);
+    const results = await Promise.allSettled(
+      admins.map((admin) =>
+        sendIfConfigured(
+          deps.mailer,
+          approvalRequestMail(admin.email, email, mailLocale(admin), templates),
+        ),
+      ),
+    );
+    const failure = results.find((r) => r.status === 'rejected');
+    if (failure !== undefined && results.every((r) => r.status === 'rejected')) {
+      throw failure.reason;
+    }
+  }
+  let user = await deps.users.signIn(email, now, { pending: mustWait, ...options });
+  if (user.disabled) return { kind: 'disabled' };
+  if (user.pending) {
+    if (mustWait) return { kind: 'pending' };
+    // 設定による承認（操作した人なし）なので actor_not_admin にはならない
+    const approved = await deps.users.approve(user.id, {
+      actorId: null,
+      action: 'user.approved',
+      targetId: user.id,
+      detail: null,
+      at: now,
+    });
+    if (approved === null || approved === 'actor_not_admin' || approved.disabled) {
+      return { kind: 'disabled' };
+    }
+    user = approved;
+  }
+  if (user.role !== 'admin' && deps.adminEmails.has(email)) {
+    // 設定による変更（操作した人なし）なので actor_not_admin にはならない
+    const promoted = await deps.users.setRole(user.id, 'admin', {
+      actorId: null,
+      action: 'user.role_changed',
+      targetId: user.id,
+      detail: 'admin',
+      at: now,
+    });
+    if (promoted !== null && promoted !== 'actor_not_admin') user = promoted;
+  }
+  const lifetime = options.sso ? SSO_SESSION_LIFETIME_MS : SESSION_LIFETIME_MS;
+  const expiresAt = new Date(now.getTime() + lifetime);
+  const secret = await deps.sessions.create({ userId: user.id, createdAt: now, expiresAt });
+  return { kind: 'ok', secret, expiresAt, user };
+}
+
+/**
+ * SSO のログインの結果。
+ * - ok: セッションを作った
+ * - email_unusable: 初めての SSO のログインで、アドレスが届かないか、信用できないか、受け付ける形でない
+ * - disabled: アカウントが無効
+ * - pending: 管理者の承認を待っている（初回の承認の設定）
+ */
+export type SsoLoginResult =
+  | { kind: 'ok'; secret: string; expiresAt: Date; user: User }
+  | { kind: 'email_unusable' }
+  | { kind: 'disabled' }
+  | { kind: 'pending' };
+
+/**
+ * ID プロバイダーが確かめた人でログインする。
+ * 人は発行者と ID の組で見分け、アドレスは初めての SSO のログインで、いるユーザーにつなぐか新しく作るときにだけ使う。
+ * 氏名は新しく作るユーザーの表示名にだけ使い、その後の変更は追わない。
+ * だれを入れるかは ID プロバイダーが決めるので、コードのログインを許すドメインでは限らない。
+ * locale はログインの前に選んだ言語
+ */
+export async function loginWithSso(
+  deps: StartSessionDeps & {
+    /** 確かめてあるかを知らせない ID プロバイダーのアドレスを信用するか（SSO の設定の trustEmail） */
+    trustSsoEmail: boolean;
+  },
+  account: SsoAccount,
+  locale?: Locale,
+): Promise<SsoLoginResult> {
+  const sso = { issuer: account.issuer, subject: account.subject };
+  const linked = await deps.users.findBySsoIdentity(sso);
+  const email = linked?.email ?? usableSsoEmail(account, deps.trustSsoEmail);
+  if (email === null) return { kind: 'email_unusable' };
+  return startSession(deps, email, deps.clock.now(), {
+    sso,
+    ...(account.name !== null && { displayName: account.name }),
+    ...(locale && { locale }),
+  });
+}
+
+/**
+ * ユーザーにつないでよいアドレスを、小文字にして返す。だめなら null。
+ * 入力の書き方をそろえる normalizeEmail は使わない。別の文字（全角など）のアドレスを確かめてもらって、
+ * NFKC で同じ書き方になるほかの人につながるのを防ぐため
+ */
+function usableSsoEmail(account: SsoAccount, trustUnstated: boolean): string | null {
+  const { email, emailVerified } = account;
+  if (email === null || !(emailVerified ?? trustUnstated)) return null;
+  if (!/^[\x21-\x7e]+$/.test(email)) return null;
+  const lower = email.toLowerCase();
+  return emailDomain(lower) === null ? null : lower;
+}
+
+/** Cookie に付いてきた秘密の値でセッションを確かめ、使えれば持ち主の Viewer を返す。使えなければ null */
+export async function authenticateSession(
+  deps: { sessions: SessionRepository; clock: Clock },
+  secret: string,
+): Promise<Viewer | null> {
+  const session = await deps.sessions.findBySecret(secret);
+  if (session === null || !isSessionUsable(session, deps.clock.now())) return null;
+  return { kind: 'session', userId: session.user.id, role: session.user.role };
+}

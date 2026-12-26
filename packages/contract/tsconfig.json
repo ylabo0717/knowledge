@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  // アップロードの File は、ブラウザーと Node.js のどちらにもある Web の標準の型を使う
+  "compilerOptions": { "lib": ["ES2023", "DOM"] },
+  "include": ["src"]
+}

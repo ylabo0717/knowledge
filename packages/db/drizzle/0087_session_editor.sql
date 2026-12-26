@@ -1,0 +1,2 @@
+ALTER TABLE "notes" ADD COLUMN "session_editor_id" uuid;--> statement-breakpoint
+ALTER TABLE "notes" ADD CONSTRAINT "notes_session_editor_id_users_id_fk" FOREIGN KEY ("session_editor_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;

@@ -1,0 +1,104 @@
+# knowledge の監視（Prometheus と Grafana）。knowledge とは別のマシンで動かす。手順は deploy/README.md の「監視する」。
+# 開くのは Grafana（3001）だけ。knowledge の側へは HTTPS で読みに行くだけで、何も書かない
+
+name: knowledge-monitoring
+
+x-logging: &logging
+  driver: local
+  options:
+    max-size: 50m
+    max-file: "5"
+
+# 社内の CA が knowledge の証明書を発行しているなら、deploy/monitoring/ca/ に CA の証明書（PEM）を置いて信頼する
+x-ca-dirs: &ca-dirs
+  SSL_CERT_DIR: /etc/ssl/certs:/ca
+
+services:
+  # knowledge を外から開いて、使えるかと証明書の期限を確かめる
+  blackbox:
+    logging: *logging
+    image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
+    restart: unless-stopped
+    environment: *ca-dirs
+    volumes:
+      - ./ca:/ca:ro
+      - ./blackbox.yaml:/etc/blackbox_exporter/config.yml:ro
+
+  prometheus:
+    logging: *logging
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=90d
+    environment: *ca-dirs
+    configs:
+      - source: prometheus
+        target: /etc/prometheus/prometheus.yml
+    secrets:
+      - metrics_token
+    volumes:
+      - ./ca:/ca:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    logging: *logging
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?}
+      GF_SERVER_ROOT_URL: ${GRAFANA_URL:?}
+      # 利用の統計の送信と更新の確認で、社内のサーバーから外へつながせない
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/knowledge.json
+      GF_SMTP_ENABLED: "true"
+      GF_SMTP_HOST: ${SMTP_HOST:?}
+      GF_SMTP_USER: ${SMTP_USER:-}
+      GF_SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      GF_SMTP_FROM_ADDRESS: ${SMTP_FROM:?}
+      ALERT_EMAILS: ${ALERT_EMAILS:?}
+      SSL_CERT_DIR: /etc/ssl/certs:/ca
+    volumes:
+      - ./ca:/ca:ro
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
+configs:
+  prometheus:
+    content: |
+      global:
+        scrape_interval: 30s
+        scrape_timeout: 15s
+      scrape_configs:
+        # 使えるか（前段・画面・API・DB・ストレージ・ジョブ処理）
+        - job_name: knowledge-ready
+          metrics_path: /probe
+          params:
+            module: [ready]
+            target: ["https://${SITE_ADDRESS:?}/api/v1/health/ready"]
+          static_configs:
+            - targets: ["blackbox:9115"]
+        # API とジョブ処理の計測、サーバーの CPU・メモリー・ディスク
+        - job_name: knowledge-metrics
+          scheme: https
+          # 計測に付いている job（knowledge-api など）をそのまま使う
+          honor_labels: true
+          authorization:
+            credentials_file: /run/secrets/metrics_token
+          static_configs:
+            - targets: ["${SITE_ADDRESS:?}"]
+
+secrets:
+  metrics_token:
+    environment: METRICS_TOKEN
+
+volumes:
+  prometheus-data:
+  grafana-data:

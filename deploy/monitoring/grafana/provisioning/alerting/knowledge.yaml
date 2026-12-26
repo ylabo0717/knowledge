@@ -1,0 +1,177 @@
+# 知らせる条件と送り先。文面の対処は deploy/README.md の手順を指す。
+# 送り先（ALERT_EMAILS）は deploy/monitoring/.env で決める
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: 管理者
+    receivers:
+      - uid: knowledge-email
+        type: email
+        settings:
+          addresses: $ALERT_EMAILS
+          # データが取れないときの alertname は Grafana の決まった名前になるので、条件の名前（rulename）を先に使う
+          subject: '【knowledge】{{ if eq .Status "resolved" }}直りました: {{ end }}{{ or .CommonLabels.rulename .CommonLabels.alertname }}'
+          message: |-
+            {{ if eq .Status "resolved" }}この知らせの条件に当てはまらなくなりました。{{ else }}{{ .CommonAnnotations.summary }}{{ end }}
+
+            グラフ: {{ .ExternalURL }}d/knowledge
+
+policies:
+  - orgId: 1
+    receiver: 管理者
+    group_by: [alertname]
+    # 直るまで 4 時間おきに送り直す
+    repeat_interval: 4h
+
+groups:
+  - orgId: 1
+    name: knowledge
+    folder: knowledge
+    interval: 30s
+    rules:
+      - uid: knowledge-down
+        title: knowledge が使えない
+        condition: over
+        for: 2m
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: サーバーで docker compose ps と docker compose logs --since 10m api を見る（deploy/README.md の「監視する」）
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: value
+              instant: true
+              expr: 'min_over_time(probe_success{job="knowledge-ready"}[1m])'
+          - refId: over
+            datasourceUid: __expr__
+            model:
+              refId: over
+              type: threshold
+              expression: value
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+      - uid: knowledge-metrics-missing
+        title: knowledge の計測が読めない
+        condition: over
+        for: 10m
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: グラフと、ディスクなどの知らせが止まっている。サーバーで docker compose logs otel-collector を見て、METRICS_TOKEN が両方で同じかを確かめる
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: value
+              instant: true
+              expr: 'min(up{job="knowledge-metrics"})'
+          - refId: over
+            datasourceUid: __expr__
+            model:
+              refId: over
+              type: threshold
+              expression: value
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+      - uid: knowledge-errors
+        title: API の失敗が続いている
+        condition: over
+        for: 5m
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: 500 番台の応答が 10 分に 5 回を超えた。deploy/README.md の「ログを見る」で、500 番台を返した要求を探す
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: value
+              instant: true
+              # increase は、現れたばかりの系列の最初の値を数えない。10 分前に計測を読めていて系列がなければ、値をそのまま増えた数にする
+              expr: 'sum((increase(http_server_request_duration_seconds_count{http_route!~"/api/v1/health(/ready)?", http_response_status_code=~"5.."}[10m]) and http_server_request_duration_seconds_count{http_route!~"/api/v1/health(/ready)?", http_response_status_code=~"5.."} offset 10m) or (max_over_time(http_server_request_duration_seconds_count{http_route!~"/api/v1/health(/ready)?", http_response_status_code=~"5.."}[10m]) and on() (up{job="knowledge-metrics"} offset 10m == 1)) or increase(http_server_request_duration_seconds_count{http_route!~"/api/v1/health(/ready)?", http_response_status_code=~"5.."}[10m]))'
+          - refId: over
+            datasourceUid: __expr__
+            model:
+              refId: over
+              type: threshold
+              expression: value
+              conditions:
+                - evaluator: { type: gt, params: [5] }
+      - uid: knowledge-disk
+        title: ディスクが足りなくなる
+        condition: over
+        for: 10m
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: 使用率が 85% を超えた。埋まると DB が止まる。docker system df と df -h で何が増えたかを見る
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: value
+              instant: true
+              expr: 'max(system_filesystem_utilization_ratio{mode="rw"})'
+          - refId: over
+            datasourceUid: __expr__
+            model:
+              refId: over
+              type: threshold
+              expression: value
+              conditions:
+                - evaluator: { type: gt, params: [0.85] }
+      - uid: knowledge-certificate
+        title: 証明書の期限が近い
+        condition: over
+        for: 1h
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: 残りが 14 日を切った。deploy/README.md の「証明書を替える」のとおりに替える
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: value
+              instant: true
+              expr: '(min(probe_ssl_earliest_cert_expiry{job="knowledge-ready"}) - time()) / 86400'
+          - refId: over
+            datasourceUid: __expr__
+            model:
+              refId: over
+              type: threshold
+              expression: value
+              conditions:
+                - evaluator: { type: lt, params: [14] }
+      - uid: knowledge-quarantined
+        title: 配れなかったイベントがある
+        condition: over
+        for: 10m
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: 検索やフィードに反映されていないノートがある。管理者の画面 /admin/deliveries で再実行する
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: value
+              instant: true
+              expr: 'max(knowledge_outbox_events{state="quarantined"})'
+          - refId: over
+            datasourceUid: __expr__
+            model:
+              refId: over
+              type: threshold
+              expression: value
+              conditions:
+                - evaluator: { type: gt, params: [0] }

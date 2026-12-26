@@ -1,0 +1,401 @@
+import {
+  type Attachment,
+  type AttachmentContent,
+  type AttachmentContentResult,
+  type AttachmentRepository,
+  type AttachmentWriter,
+  attachmentKind,
+  type BodyFile,
+  PREVIEWABLE_CONTENT_TYPES,
+  type PreviewState,
+  READABLE_CONTENT_TYPES,
+} from '@knowledge/core';
+import { type Db, schema } from '@knowledge/db';
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
+import { isUuid } from '../ids/uuidv7.js';
+import { outboxRow } from '../outbox/postgres.js';
+import { reserveCleanup, takeReservation } from '../storage-cleanups/postgres.js';
+
+const { attachments, attachmentPreviews, attachmentVariants, outboxEvents } = schema;
+
+/** 中身を読む種類（中核の READABLE_CONTENT_TYPES）か */
+const readable = inArray(attachments.contentType, [...READABLE_CONTENT_TYPES]);
+
+/** attachments の行から、ファイルの情報の列だけを選ぶ */
+const attachmentColumns = {
+  id: attachments.id,
+  uploaderId: attachments.uploaderId,
+  storageKey: attachments.storageKey,
+  filename: attachments.filename,
+  contentType: attachments.contentType,
+  size: attachments.size,
+  sha256: attachments.sha256,
+  width: attachments.width,
+  height: attachments.height,
+  createdAt: attachments.createdAt,
+};
+
+type Row = Omit<Attachment, 'imageSize'> & { width: number | null; height: number | null };
+
+const toAttachment = ({ width, height, ...row }: Row): Attachment => ({
+  ...row,
+  imageSize: width === null || height === null ? null : { width, height },
+});
+
+/**
+ * 添付ファイルの情報。添付ファイルのモジュールが持つテーブル（attachments・attachment_variants・attachment_previews）を読み書きし、同じトランザクションで、
+ * 中身を読めたか、ファイルを消したら共通のアウトボックス（outbox_events）にイベントを記録し、登録か変換の結果を記録したら実体の予約（storage_cleanups）を消し、
+ * ファイルを消したら予約を書く
+ */
+export class PostgresAttachmentRepository implements AttachmentRepository {
+  constructor(private readonly db: Db) {}
+
+  async create({ imageSize, ...attachment }: Attachment): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      if (!(await takeReservation(tx, attachment.storageKey))) return false;
+      await tx.insert(attachments).values({ ...attachment, ...imageSize });
+      return true;
+    });
+  }
+
+  async usesStorageKey(storageKey: string): Promise<boolean> {
+    const rows = await this.db
+      .select({ id: attachments.id })
+      .from(attachments)
+      .leftJoin(attachmentPreviews, eq(attachmentPreviews.attachmentId, attachments.id))
+      .where(
+        or(
+          eq(attachments.storageKey, storageKey),
+          eq(attachmentPreviews.pdfStorageKey, storageKey),
+          eq(attachmentPreviews.coverStorageKey, storageKey),
+        ),
+      )
+      .limit(1);
+    return rows.length > 0;
+  }
+
+  async findById(id: string): Promise<Attachment | null> {
+    if (!isUuid(id)) return null;
+    const [row] = await this.db
+      .select(attachmentColumns)
+      .from(attachments)
+      .where(eq(attachments.id, id));
+    return row ? toAttachment(row) : null;
+  }
+
+  async findUploaded(writers: AttachmentWriter[]): Promise<BodyFile[]> {
+    const ids = writers.map((w) => w.attachmentId).filter(isUuid);
+    const rows = await this.db
+      .select(attachmentColumns)
+      .from(attachments)
+      .where(inArray(attachments.id, ids));
+    return rows
+      .map(toAttachment)
+      .filter((a) => writers.some((w) => w.attachmentId === a.id && w.writerId === a.uploaderId))
+      .map(({ id, contentType, imageSize }) => ({
+        attachmentId: id,
+        kind: attachmentKind(contentType),
+        imageSize,
+      }));
+  }
+
+  async listPendingContents(limit: number): Promise<Attachment[]> {
+    const rows = await this.db
+      .select(attachmentColumns)
+      .from(attachments)
+      .where(and(readable, isNull(attachments.contentReadAt)))
+      .orderBy(
+        sql`${attachments.contentPostponedAt} asc nulls first`,
+        asc(attachments.createdAt),
+        asc(attachments.id),
+      )
+      .limit(limit);
+    return rows.map(toAttachment);
+  }
+
+  async postponeContent(id: string, at: Date): Promise<void> {
+    await this.db.update(attachments).set({ contentPostponedAt: at }).where(eq(attachments.id, id));
+  }
+
+  async countContentFailure(id: string): Promise<number> {
+    const [row] = await this.db
+      .update(attachments)
+      .set({ contentFailures: sql`${attachments.contentFailures} + 1` })
+      .where(eq(attachments.id, id))
+      .returning({ count: attachments.contentFailures });
+    return row?.count ?? 0;
+  }
+
+  async saveContent(id: string, result: AttachmentContentResult, at: Date): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const read = result.status === 'read';
+      const updated = await tx
+        .update(attachments)
+        .set({
+          contentReadAt: at,
+          pageCount: read ? (result.pdf?.pageCount ?? null) : null,
+          extractedText: read ? result.text : null,
+        })
+        .where(and(eq(attachments.id, id), readable))
+        .returning({ id: attachments.id });
+      if (updated.length === 0) return;
+      await tx
+        .delete(attachmentVariants)
+        .where(
+          and(eq(attachmentVariants.attachmentId, id), eq(attachmentVariants.kind, 'pdf_cover')),
+        );
+      if (read) {
+        if (result.pdf !== null) {
+          await tx
+            .insert(attachmentVariants)
+            .values({ attachmentId: id, kind: 'pdf_cover', ...result.pdf.cover });
+        }
+        // 検索のモジュールが、このイベントを受けて文字を索引に入れる
+        await tx
+          .insert(outboxEvents)
+          .values(outboxRow({ type: 'attachment.content_read', attachmentId: id }));
+      }
+    });
+  }
+
+  async findContent(id: string): Promise<AttachmentContent | null> {
+    if (!isUuid(id)) return null;
+    const [row] = await this.db
+      .select({
+        contentReadAt: attachments.contentReadAt,
+        pageCount: attachments.pageCount,
+        textLength: sql<number | null>`char_length(${attachments.extractedText})`,
+        coverKey: attachmentVariants.storageKey,
+        coverWidth: attachmentVariants.width,
+        coverHeight: attachmentVariants.height,
+      })
+      .from(attachments)
+      .leftJoin(
+        attachmentVariants,
+        and(
+          eq(attachmentVariants.attachmentId, attachments.id),
+          eq(attachmentVariants.kind, 'pdf_cover'),
+        ),
+      )
+      .where(and(eq(attachments.id, id), readable));
+    if (row === undefined) return null;
+    if (row.contentReadAt === null) return { status: 'pending' };
+    if (row.textLength === null) return { status: 'unreadable' };
+    return {
+      status: 'read',
+      textLength: row.textLength,
+      pdf:
+        row.pageCount === null || row.coverKey === null
+          ? null
+          : {
+              pageCount: row.pageCount,
+              cover: {
+                storageKey: row.coverKey,
+                contentType: 'image/webp',
+                width: row.coverWidth ?? 0,
+                height: row.coverHeight ?? 0,
+              },
+            },
+    };
+  }
+
+  async findText(id: string, range?: { offset: number; limit: number }): Promise<string | null> {
+    if (!isUuid(id)) return null;
+    const [row] = await this.db
+      .select({
+        text:
+          range === undefined
+            ? attachments.extractedText
+            : sql<
+                string | null
+              >`substr(${attachments.extractedText}, ${range.offset + 1}::int, ${range.limit}::int)`,
+      })
+      .from(attachments)
+      .where(and(eq(attachments.id, id), readable));
+    return row?.text ?? null;
+  }
+
+  async listPendingPreviews(limit: number): Promise<Attachment[]> {
+    const rows = await this.db
+      .select(attachmentColumns)
+      .from(attachments)
+      .leftJoin(attachmentPreviews, eq(attachmentPreviews.attachmentId, attachments.id))
+      .where(
+        and(
+          inArray(attachments.contentType, [...PREVIEWABLE_CONTENT_TYPES]),
+          isNull(attachmentPreviews.attachmentId),
+        ),
+      )
+      .orderBy(
+        sql`${attachments.previewPostponedAt} asc nulls first`,
+        asc(attachments.createdAt),
+        asc(attachments.id),
+      )
+      .limit(limit);
+    return rows.map(toAttachment);
+  }
+
+  async postponePreview(id: string, at: Date): Promise<void> {
+    await this.db.update(attachments).set({ previewPostponedAt: at }).where(eq(attachments.id, id));
+  }
+
+  async countPreviewFailure(id: string): Promise<number> {
+    const [row] = await this.db
+      .update(attachments)
+      .set({ previewFailures: sql`${attachments.previewFailures} + 1` })
+      .where(eq(attachments.id, id))
+      .returning({ count: attachments.previewFailures });
+    return row?.count ?? 0;
+  }
+
+  async savePreview(
+    id: string,
+    result: Exclude<PreviewState, { status: 'pending' }>,
+    at: Date,
+  ): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      // deleteUnused と同じ行をロックし、消されたファイルには記録しない
+      const [target] = await tx
+        .select({ id: attachments.id })
+        .from(attachments)
+        .where(
+          and(
+            eq(attachments.id, id),
+            inArray(attachments.contentType, [...PREVIEWABLE_CONTENT_TYPES]),
+          ),
+        )
+        .for('update');
+      if (target === undefined) return false;
+      const recorded = await tx
+        .select({ id: attachmentPreviews.attachmentId })
+        .from(attachmentPreviews)
+        .where(eq(attachmentPreviews.attachmentId, id));
+      if (recorded.length > 0) return false;
+      const ready = result.status === 'ready' ? result : null;
+      if (ready !== null) {
+        for (const key of [ready.pdfStorageKey, ready.cover.storageKey]) {
+          if (!(await takeReservation(tx, key))) return false;
+        }
+      }
+      await tx.insert(attachmentPreviews).values({
+        attachmentId: id,
+        convertedAt: at,
+        pdfStorageKey: ready?.pdfStorageKey ?? null,
+        pageCount: ready?.pageCount ?? null,
+        coverStorageKey: ready?.cover.storageKey ?? null,
+        coverWidth: ready?.cover.width ?? null,
+        coverHeight: ready?.cover.height ?? null,
+      });
+      return true;
+    });
+  }
+
+  async findPreview(id: string): Promise<PreviewState | null> {
+    if (!isUuid(id)) return null;
+    const [row] = await this.db
+      .select({ preview: attachmentPreviews })
+      .from(attachments)
+      .leftJoin(attachmentPreviews, eq(attachmentPreviews.attachmentId, attachments.id))
+      .where(
+        and(
+          eq(attachments.id, id),
+          inArray(attachments.contentType, [...PREVIEWABLE_CONTENT_TYPES]),
+        ),
+      );
+    if (row === undefined) return null;
+    if (row.preview === null) return { status: 'pending' };
+    const { pdfStorageKey, pageCount, coverStorageKey, coverWidth, coverHeight } = row.preview;
+    if (pdfStorageKey === null || pageCount === null || coverStorageKey === null) {
+      return { status: 'unavailable' };
+    }
+    return {
+      status: 'ready',
+      pdfStorageKey,
+      pageCount,
+      cover: {
+        storageKey: coverStorageKey,
+        contentType: 'image/webp',
+        width: coverWidth ?? 0,
+        height: coverHeight ?? 0,
+      },
+    };
+  }
+
+  async listIds(after: string | null, limit: number): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: attachments.id })
+      .from(attachments)
+      .where(after === null ? undefined : gt(attachments.id, after))
+      .orderBy(asc(attachments.id))
+      .limit(limit);
+    return rows.map((r) => r.id);
+  }
+
+  async recordUsage(
+    { used, unused }: { used: string[]; unused: string[] },
+    at: Date,
+  ): Promise<void> {
+    await this.db
+      .update(attachments)
+      .set({ unusedSince: null })
+      .where(and(inArray(attachments.id, used), isNotNull(attachments.unusedSince)));
+    await this.db
+      .update(attachments)
+      .set({ unusedSince: at })
+      .where(and(inArray(attachments.id, unused), isNull(attachments.unusedSince)));
+  }
+
+  async deleteUnused(ids: string[], since: Date, at: Date): Promise<number> {
+    return this.db.transaction(async (tx) => {
+      const due = await tx
+        .select({ id: attachments.id, storageKey: attachments.storageKey })
+        .from(attachments)
+        .where(
+          and(
+            inArray(attachments.id, ids),
+            lte(attachments.unusedSince, since),
+            or(
+              notInArray(attachments.contentType, [...READABLE_CONTENT_TYPES]),
+              isNotNull(attachments.contentReadAt),
+            ),
+          ),
+        )
+        .for('update');
+      if (due.length === 0) return 0;
+      const dueIds = due.map((r) => r.id);
+      const variants = await tx
+        .delete(attachmentVariants)
+        .where(inArray(attachmentVariants.attachmentId, dueIds))
+        .returning({ storageKey: attachmentVariants.storageKey });
+      const previews = await tx
+        .delete(attachmentPreviews)
+        .where(inArray(attachmentPreviews.attachmentId, dueIds))
+        .returning({
+          pdf: attachmentPreviews.pdfStorageKey,
+          cover: attachmentPreviews.coverStorageKey,
+        });
+      await tx.delete(attachments).where(inArray(attachments.id, dueIds));
+      const keys = [
+        ...[...due, ...variants].map((r) => r.storageKey),
+        ...previews.flatMap(({ pdf, cover }) => [pdf, cover]).filter((key) => key !== null),
+      ];
+      for (const key of keys) await reserveCleanup(tx, key, at);
+      await tx
+        .insert(outboxEvents)
+        .values(dueIds.map((id) => outboxRow({ type: 'attachment.deleted', attachmentId: id })));
+      return due.length;
+    });
+  }
+}

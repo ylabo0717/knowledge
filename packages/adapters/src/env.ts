@@ -1,0 +1,80 @@
+import { emailDomain, type LoginSettings, parseAddressList } from '@knowledge/core';
+
+/** 記号を %40 の形で書いた値として読めるか */
+function decodable(written: string): boolean {
+  try {
+    decodeURIComponent(written);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 環境変数。どの設定も process.env をそのまま渡して読む */
+export type Env = Record<string, string | undefined>;
+
+/** なければ起動を止める環境変数 */
+export function requiredFromEnv(env: Env, name: string): string {
+  const value = env[name];
+  if (!value) throw new Error(`${name} が設定されていません`);
+  return value;
+}
+
+/**
+ * URL の環境変数。スキームの抜けなどを、使うときではなく起動したときに見つける（使うときまで気づけないと、起動は成功したように見える）。
+ * パスワードを含みうるので、失敗の文には値を出さず、値を持つ URL の失敗（ERR_INVALID_URL の input）も伝えない
+ */
+export function urlFromEnv(env: Env, name: string, schemes: readonly string[]): string {
+  const value = requiredFromEnv(env, name);
+  const url = URL.parse(value);
+  if (
+    url === null ||
+    url.hostname === '' ||
+    !decodable(url.username + url.password) ||
+    !schemes.includes(url.protocol.slice(0, -1))
+  ) {
+    const forms = schemes.map((scheme) => `${scheme}://`).join(' か ');
+    throw new Error(
+      `${name} を URL として読めません。${forms} で始め、ユーザー名とパスワードの記号は %40 の形で書いてください（値はログに出しません）`,
+    );
+  }
+  return value;
+}
+
+const HTTP = ['http', 'https'] as const;
+
+/** HTTP の接続先 */
+export const httpUrlFromEnv = (env: Env, name: string) => urlFromEnv(env, name, HTTP);
+
+/** PostgreSQL の接続先（DATABASE_URL） */
+export const databaseUrlFromEnv = (env: Env) =>
+  urlFromEnv(env, 'DATABASE_URL', ['postgres', 'postgresql']);
+
+/** 画面のオリジン（WEB_ORIGIN）。メールに書く URL と、SSO の戻り先に使う */
+export const webOriginFromEnv = (env: Env) => new URL(httpUrlFromEnv(env, 'WEB_ORIGIN')).origin;
+
+/** true か false の環境変数。空なら undefined。ほかの値は書き間違いとみなして起動を止める */
+export function flagFromEnv(env: Env, name: string): boolean | undefined {
+  const value = env[name]?.trim() ?? '';
+  if (value === '') return undefined;
+  if (value === 'true' || value === 'false') return value === 'true';
+  throw new Error(`${name} は true か false にしてください（いまは ${value}）`);
+}
+
+/** 環境変数で決めたログインの設定（LOGIN_EMAIL_DOMAINS はカンマ区切り）。空の項目は省き、管理画面で決める */
+export function loginSettingsFromEnv(env: Env): Partial<LoginSettings> {
+  const written = [...parseAddressList(env.LOGIN_EMAIL_DOMAINS)];
+  // 画面から同じ値を送り返して照合できるよう、画面の入力と同じく、先頭の @ と重なりを除いて形を確かめる
+  const emailDomains = [...new Set(written.map((domain) => domain.replace(/^@/, '')))];
+  const invalid = emailDomains.find((domain) => emailDomain(`a@${domain}`) === null);
+  if (invalid !== undefined) {
+    throw new Error(
+      `LOGIN_EMAIL_DOMAINS の「${invalid}」はドメインとして使えません。example.com の形で書いてください`,
+    );
+  }
+  const requireApproval = flagFromEnv(env, 'LOGIN_REQUIRE_APPROVAL');
+  return {
+    ...(emailDomains.length > 0 && { emailDomains }),
+    ...(requireApproval !== undefined && { requireApproval }),
+  };
+}

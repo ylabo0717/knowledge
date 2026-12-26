@@ -1,0 +1,392 @@
+import { isDeepStrictEqual } from 'node:util';
+import {
+  type AdminUserFilter,
+  type AdminUserListQuery,
+  type AdminUserSummary,
+  type AuditEntry,
+  type AuditLogRecord,
+  type AuditLogRepository,
+  avatarStorageKey,
+  foldName,
+  type Locale,
+  type MentionTarget,
+  type NoteOwner,
+  type SiteSettings,
+  type SiteSettingsRepository,
+  type SsoIdentity,
+  type User,
+  type UserProfileChanges,
+  type UserRepository,
+  type UserRole,
+} from '@knowledge/core';
+import { uuidV7Ids } from '../ids/uuidv7.js';
+import { MemoryStorageCleanupRepository } from '../storage-cleanups/memory.js';
+
+const ssoKey = ({ issuer, subject }: SsoIdentity) => `${issuer}:${subject}`;
+
+/** メモリーに持つユーザーの行。users と user_identities にあたる */
+interface UserRow extends User {
+  /** ログイン方式とその側の ID（`${provider}:${subject}`） */
+  identities: Set<string>;
+  lastLoginAt: Date | null;
+}
+
+const ALL_MAILS: User['notificationMails'] = {
+  published: 'all',
+  comment: true,
+  reply: true,
+  mention: true,
+  shared: true,
+  invited: true,
+  like: true,
+  link: true,
+  weekly: true,
+};
+
+/**
+ * メモリーに持つユーザー。テストや手元の試行で使う。
+ * ノート・セッション・トークンのメモリー実装はこれを持ち主の表として共有する
+ */
+export class MemoryUserRepository implements UserRepository {
+  private readonly rows = new Map<string, UserRow>();
+  /** 監査ログ。MemoryAuditLogRepository が読む */
+  readonly audits: (AuditEntry & { id: string })[] = [];
+  /** 秘密の値 → 画面のセッション。MemorySessionRepository が読み書きする。有効に戻すときに一緒に消すので、ここに持つ */
+  readonly sessions = new Map<string, { id: string; userId: string; expiresAt: Date }>();
+
+  /** storageCleanups はアイコンの画像の予約で、MemoryAttachmentRepository と共有できる */
+  constructor(readonly storageCleanups = new MemoryStorageCleanupRepository()) {}
+
+  /** ログイン方式と紐付いていないユーザーを書き、ID を返す。管理者や無効のユーザーを用意するのに使う */
+  insert(user: {
+    handle: string;
+    displayName?: string;
+    email?: string;
+    role?: UserRole;
+    disabled?: boolean;
+    pending?: boolean;
+  }): string {
+    const id = uuidV7Ids.newId();
+    this.rows.set(id, {
+      id,
+      handle: user.handle,
+      displayName: user.displayName ?? user.handle,
+      email: user.email ?? `${user.handle}@example.com`,
+      role: user.role ?? 'member',
+      disabled: user.disabled ?? false,
+      pending: user.pending ?? false,
+      editorMode: null,
+      locale: null,
+      avatarId: null,
+      notificationMails: { ...ALL_MAILS },
+      profileConfirmed: false,
+      introduction: { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null },
+      pickedNoteIds: [],
+      identities: new Set(),
+      lastLoginAt: null,
+    });
+    return id;
+  }
+
+  async signIn(
+    email: string,
+    at: Date,
+    options: {
+      pending?: boolean;
+      sso?: SsoIdentity;
+      displayName?: string;
+      locale?: Locale;
+    } = {},
+  ): Promise<User> {
+    const identity = options.sso ? ssoKey(options.sso) : `email:${email}`;
+    const rows = [...this.rows.values()];
+    const local = email.slice(0, email.lastIndexOf('@'));
+    const row =
+      rows.find((r) => options.sso && r.identities.has(identity)) ??
+      rows.find((r) => r.email === email) ??
+      this.rows.get(
+        this.insert({
+          handle: freeHandle(local, rows),
+          displayName: options.displayName ?? local,
+          email,
+          pending: options.pending ?? false,
+        }),
+      );
+    if (row === undefined) throw new Error('作ったユーザーが見つからない');
+    row.identities.add(identity);
+    row.lastLoginAt = at;
+    row.locale ??= options.locale ?? null;
+    return toUser(row);
+  }
+
+  async findByEmail(email: string): Promise<User | null> {
+    const row = [...this.rows.values()].find((r) => r.email === email);
+    return row ? toUser(row) : null;
+  }
+
+  async findBySsoIdentity(identity: SsoIdentity): Promise<User | null> {
+    const row = [...this.rows.values()].find((r) => r.identities.has(ssoKey(identity)));
+    return row ? toUser(row) : null;
+  }
+
+  async findById(id: string): Promise<User | null> {
+    const row = this.rows.get(id);
+    return row ? toUser(row) : null;
+  }
+
+  async findByHandle(handle: string): Promise<User | null> {
+    const row = [...this.rows.values()].find((r) => r.handle === handle);
+    return row ? toUser(row) : null;
+  }
+
+  async findActiveByHandles(handles: string[]): Promise<MentionTarget[]> {
+    const wanted = new Set(handles);
+    return [...this.rows.values()]
+      .filter((r) => wanted.has(r.handle) && isActive(r))
+      .map((r) => ({ userId: r.id, handle: r.handle }));
+  }
+
+  async searchActive(q: { text: string; excludeId: string; limit: number }): Promise<NoteOwner[]> {
+    const names = (r: UserRow) => [foldName(r.displayName), foldName(r.handle)];
+    const starts = (r: UserRow) => names(r).some((name) => name.startsWith(q.text));
+    return [...this.rows.values()]
+      .filter((r) => r.id !== q.excludeId && isActive(r))
+      .filter((r) => names(r).some((name) => name.includes(q.text)))
+      .toSorted((a, b) => Number(starts(b)) - Number(starts(a)) || (a.handle < b.handle ? -1 : 1))
+      .slice(0, q.limit)
+      .map(({ id, handle, displayName }) => ({ id, handle, displayName, disabled: false }));
+  }
+
+  async setAvatar(id: string, avatarId: string | null, at: Date): Promise<boolean> {
+    const row = this.rows.get(id);
+    if (row === undefined) return false;
+    if (avatarId !== null && !this.storageCleanups.take(avatarStorageKey(avatarId))) return false;
+    const previous = row.avatarId;
+    row.avatarId = avatarId;
+    if (previous !== null) await this.storageCleanups.reserve(avatarStorageKey(previous), at);
+    return true;
+  }
+
+  async usesStorageKey(storageKey: string): Promise<boolean> {
+    return [...this.rows.values()].some(
+      ({ avatarId }) => avatarId !== null && avatarStorageKey(avatarId) === storageKey,
+    );
+  }
+
+  async updateProfile(id: string, changes: UserProfileChanges): Promise<User | null> {
+    const row = this.rows.get(id);
+    if (row === undefined) return null;
+    if (changes.editorMode !== undefined) row.editorMode = changes.editorMode;
+    if (changes.locale !== undefined) row.locale = changes.locale;
+    const { notificationMails = {} } = changes;
+    const written = Object.entries(notificationMails).filter(([, choice]) => choice !== undefined);
+    Object.assign(row.notificationMails, Object.fromEntries(written));
+    if (changes.displayName !== undefined) {
+      row.displayName = changes.displayName;
+      row.profileConfirmed = true;
+    }
+    if (changes.introduction !== undefined) {
+      const { savedAt, ...written } = changes.introduction;
+      const before = row.introduction;
+      const same = JSON.stringify(before.interests) === JSON.stringify(written.interests);
+      row.introduction = {
+        ...written,
+        interestsUpdatedAt:
+          written.interests.length === 0 ? null : same ? before.interestsUpdatedAt : savedAt,
+      };
+    }
+    if (changes.pickedNoteIds !== undefined) row.pickedNoteIds = [...changes.pickedNoteIds];
+    return toUser(row);
+  }
+
+  async setRole(
+    id: string,
+    role: UserRole,
+    audit: AuditEntry,
+  ): Promise<User | null | 'actor_not_admin'> {
+    return this.changeAsAdmin(id, audit, (row) => (row.role === role ? null : { role }));
+  }
+
+  async setDisabled(
+    id: string,
+    disabled: boolean,
+    audit: AuditEntry,
+  ): Promise<User | null | 'actor_not_admin'> {
+    return this.changeAsAdmin(id, audit, (row) => {
+      if (row.disabled === disabled) return null;
+      if (!disabled) {
+        for (const [secret, session] of this.sessions) {
+          if (session.userId === id) this.sessions.delete(secret);
+        }
+      }
+      return { disabled, pending: row.pending && !disabled };
+    });
+  }
+
+  private changeAsAdmin(
+    id: string,
+    audit: AuditEntry,
+    change: (row: UserRow) => Partial<UserRow> | null,
+  ): User | null | 'actor_not_admin' {
+    const row = this.rows.get(id);
+    if (row === undefined) return null;
+    const actor = audit.actorId === null ? null : this.rows.get(audit.actorId);
+    if (actor !== null && !(actor?.role === 'admin' && isActive(actor))) return 'actor_not_admin';
+    const changes = change(row);
+    if (changes !== null) {
+      Object.assign(row, changes);
+      this.audits.push({ id: uuidV7Ids.newId(), ...audit });
+    }
+    return toUser(row);
+  }
+
+  async approve(id: string, audit: AuditEntry): Promise<User | null | 'actor_not_admin'> {
+    return this.changeAsAdmin(id, audit, (row) => (row.pending ? { pending: false } : null));
+  }
+
+  async reject(id: string, audit: AuditEntry): Promise<User | null | 'actor_not_admin'> {
+    return this.changeAsAdmin(id, audit, (row) =>
+      row.pending ? { pending: false, disabled: true } : null,
+    );
+  }
+
+  async activeAdminContacts(): Promise<Pick<User, 'email' | 'locale'>[]> {
+    return [...this.rows.values()]
+      .filter((row) => row.role === 'admin' && isActive(row))
+      .map(({ email, locale }) => ({ email, locale }));
+  }
+
+  async listActiveMailChoices(): Promise<Pick<User, 'id' | 'notificationMails'>[]> {
+    return [...this.rows.values()]
+      .filter(isActive)
+      .map(({ id, notificationMails }) => ({ id, notificationMails: { ...notificationMails } }));
+  }
+
+  async list({ text, filter, after, limit }: AdminUserListQuery): Promise<AdminUserSummary[]> {
+    const matches: Record<AdminUserFilter, (row: UserRow) => boolean> = {
+      pending: (row) => row.pending,
+      disabled: (row) => row.disabled,
+      admin: (row) => row.role === 'admin',
+    };
+    type Position = Pick<AdminUserSummary, 'handle' | 'pending'>;
+    const precedes = (a: Position, b: Position) =>
+      a.pending === b.pending ? a.handle < b.handle : a.pending;
+    return [...this.rows.values()]
+      .filter((row) => after === null || precedes(after, row))
+      .filter((row) => filter === null || matches[filter](row))
+      .filter((row) =>
+        [row.displayName, row.handle, row.email].some((name) => foldName(name).includes(text)),
+      )
+      .sort((a, b) => (precedes(a, b) ? -1 : 1))
+      .slice(0, limit)
+      .map((row) => ({
+        id: row.id,
+        handle: row.handle,
+        displayName: row.displayName,
+        email: row.email,
+        disabled: row.disabled,
+        pending: row.pending,
+        role: row.role,
+        lastLoginAt: row.lastLoginAt,
+      }));
+  }
+
+  /** ノートの持ち主として見せる情報。いなければ null */
+  owner(id: string): NoteOwner | null {
+    const row = this.rows.get(id);
+    return row
+      ? { id: row.id, handle: row.handle, displayName: row.displayName, disabled: row.disabled }
+      : null;
+  }
+}
+
+const isActive = (row: UserRow) => !row.disabled && !row.pending;
+
+const toUser = ({
+  id,
+  handle,
+  displayName,
+  email,
+  role,
+  disabled,
+  pending,
+  editorMode,
+  locale,
+  avatarId,
+  notificationMails,
+  profileConfirmed,
+  introduction,
+  pickedNoteIds,
+}: UserRow): User => ({
+  id,
+  handle,
+  displayName,
+  email,
+  role,
+  disabled,
+  pending,
+  editorMode,
+  locale,
+  avatarId,
+  notificationMails: { ...notificationMails },
+  profileConfirmed,
+  introduction: { ...introduction, interests: [...introduction.interests] },
+  pickedNoteIds: [...pickedNoteIds],
+});
+
+/** メモリーの監査ログ。MemoryUserRepository が書いたものを読む */
+export class MemoryAuditLogRepository implements AuditLogRepository {
+  constructor(private readonly users: MemoryUserRepository) {}
+
+  async add(entry: AuditEntry): Promise<void> {
+    this.users.audits.push({ id: uuidV7Ids.newId(), ...entry });
+  }
+
+  async list(before: { at: Date; id: string } | null, limit: number): Promise<AuditLogRecord[]> {
+    const newer = (a: { at: Date; id: string }, b: { at: Date; id: string }) =>
+      a.at.getTime() !== b.at.getTime() ? a.at.getTime() > b.at.getTime() : a.id > b.id;
+    return this.users.audits
+      .filter((entry) => before === null || newer(before, entry))
+      .sort((a, b) => (newer(a, b) ? -1 : 1))
+      .slice(0, limit)
+      .map((entry) => ({
+        id: entry.id,
+        actor: entry.actorId === null ? null : this.users.owner(entry.actorId),
+        action: entry.action,
+        targetId: entry.targetId,
+        targetUser: entry.targetId === null ? null : this.users.owner(entry.targetId),
+        detail: entry.detail,
+        at: entry.at,
+      }));
+  }
+}
+
+/** メモリーに持つ全体設定。監査ログは users の audits に書く */
+export class MemorySiteSettingsRepository implements SiteSettingsRepository {
+  private settings: SiteSettings | null = null;
+
+  constructor(private readonly users: MemoryUserRepository) {}
+
+  async get(): Promise<SiteSettings | null> {
+    return this.settings && structuredClone(this.settings);
+  }
+
+  async update(
+    settings: SiteSettings,
+    base: SiteSettings | null,
+    audit: AuditEntry,
+  ): Promise<boolean> {
+    if (!isDeepStrictEqual(this.settings, base)) return false;
+    this.settings = structuredClone(settings);
+    this.users.audits.push({ id: uuidV7Ids.newId(), ...audit });
+    return true;
+  }
+}
+
+/** local をユーザー名にする。使われていれば -2、-3 と番号を付けた、まだ使われていないもの */
+function freeHandle(local: string, rows: readonly UserRow[]): string {
+  const used = new Set(rows.map((r) => r.handle));
+  let handle = local;
+  for (let n = 2; used.has(handle); n++) handle = `${local}-${n}`;
+  return handle;
+}

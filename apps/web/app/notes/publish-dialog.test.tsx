@@ -1,0 +1,182 @@
+// @vitest-environment jsdom
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { WithMessages } from '../../i18n/testing';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
+vi.mock('../usage-recorders', () => ({ PublishCheckUsage: () => null }));
+const get = vi.hoisted(() => vi.fn());
+vi.mock('../../lib/api', () => ({ browserApi: { notes: { get }, users: { list: vi.fn() } } }));
+
+import {
+  type AutosaveEvent,
+  type AutosaveState,
+  type Draft,
+  initialAutosave,
+} from '../../lib/autosave';
+import { PublishControl, readPublication } from './publish-dialog';
+
+let root: Root;
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const press = (name: string) =>
+  act(async () =>
+    [...document.querySelectorAll('button')].find((button) => button.textContent === name)?.click(),
+  );
+
+/** まだ公開していないノートの書く画面の状態 */
+const unpublished = (over: Partial<Draft> = {}) =>
+  initialAutosave({
+    id: 'n-1',
+    version: 1,
+    visibility: 'private',
+    publishedRevision: null,
+    readers: [],
+    coEditors: [],
+    hasUnpublishedChanges: true,
+    acceptsComments: true,
+    secrets: { findings: [], complete: true },
+    updatedAt: '2026-12-23T10:00:00+09:00',
+    title: '題',
+    tags: [],
+    emoji: null,
+    aiGenerated: false,
+    markdown: '本文',
+    ...over,
+  });
+
+const html = '<p>本文</p>';
+const show = (
+  state: AutosaveState,
+  fire: (event: AutosaveEvent) => void = () => {},
+  coEditing = false,
+) =>
+  act(async () =>
+    root.render(
+      <WithMessages>
+        <PublishControl
+          state={state}
+          attachments={{ uploading: 0, failed: 0 }}
+          fire={fire}
+          renderPreview={async () => ({ kind: 'shown', value: { html, converted: html } })}
+          coEditing={coEditing}
+        />
+      </WithMessages>,
+    ),
+  );
+
+/** まだ公開していないノートの公開の確認を開き、内容の行の名前と中身を返す */
+async function rowsOf(over: Partial<Draft>) {
+  await show(unpublished(over));
+  await press('公開設定へ');
+  return [...document.querySelectorAll('[role=dialog] dt')].map((name) => [
+    name.textContent,
+    name.nextElementSibling?.textContent,
+  ]);
+}
+
+it('改行をそろえる前に公開した版（CRLF）も、確定で送った本文（LF）と同じと分かるように読む', async () => {
+  const published = { title: '題', tags: [], emoji: null, aiGenerated: false };
+  get.mockResolvedValue({
+    ...published,
+    visibility: 'internal',
+    revision: 2,
+    markdown: '甲\r\n乙',
+  });
+  expect(await readPublication('n-1')).toEqual({
+    visibility: 'internal',
+    revision: 2,
+    content: { ...published, markdown: '甲\n乙' },
+  });
+});
+
+it('付けていないタグ・絵文字・添付の行は出さない', async () => {
+  expect((await rowsOf({})).map(([name]) => name)).toEqual(['タイトル', 'AI 生成']);
+});
+
+it('付けたタグ・絵文字・添付は行にして出す', async () => {
+  const rows = await rowsOf({
+    tags: ['経費', '手順'],
+    emoji: '📝',
+    markdown: '![図](/files/0190c3a2-1111-7000-8000-000000000001/a.png)',
+  });
+  expect(rows).toContainEqual(['タグ', '経費手順']);
+  expect(rows).toContainEqual(['絵文字', '📝']);
+  expect(rows.map(([name]) => name)).toContain('添付');
+});
+
+it('指定した人だけなら、読める人の一覧と数を確かめられ、外すと保存を求める', async () => {
+  const state = unpublished();
+  const hanako = { id: 'u2', handle: 'hanako', displayName: '花子', disabled: false };
+  const fired: AutosaveEvent[] = [];
+  await show(
+    { ...state, target: { ...state.target, visibility: 'restricted', readers: [hanako] } },
+    (event) => fired.push(event),
+  );
+  await press('公開設定へ');
+  const dialog = document.querySelector('[role=dialog]');
+  expect(dialog?.textContent).toContain('読めるのは、あなたと、指定した 1 人と、管理者だけです。');
+  expect(dialog?.textContent).toContain('花子 @hanako');
+  expect(dialog?.textContent).toContain('指定した人だけに公開');
+  await act(async () =>
+    dialog?.querySelector<HTMLButtonElement>('button[aria-label="花子さんを外す"]')?.click(),
+  );
+  expect(fired).toContainEqual({ type: 'chooseReader', handle: 'hanako', reads: false });
+});
+
+it('公開済みの「指定した人だけ」の公開先は、共同編集者には、自分が選んだとは書かずに名前で出す', async () => {
+  const { target, ...state } = unpublished();
+  const hanako = { id: 'u2', handle: 'hanako', displayName: '花子', disabled: false };
+  const published: AutosaveState = {
+    ...state,
+    target: { ...target, visibility: 'restricted', publishedRevision: 1, readers: [hanako] },
+  };
+  await show(published, undefined, true);
+  expect(document.body.textContent).toContain('指定した人だけ（花子）');
+  expect(document.body.textContent).not.toContain('自分が選んだ人');
+  await show(published);
+  expect(document.body.textContent).toContain('自分が選んだ人');
+});
+
+it('確定を続けて押しても結果が読めるよう、結果に替わった直後は、同じ位置に出たものに覆いを重ね、外を押しても閉じない', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const state = unpublished();
+  await show(state);
+  await press('公開設定へ');
+  await act(async () => vi.advanceTimersByTime(500));
+  await press('非公開で確定');
+  await show({
+    ...state,
+    target: { ...state.target, publishedRevision: 1 },
+    lastPublish: { kind: 'published', revision: 1 },
+  });
+  const dialog = () => document.querySelector('[role=dialog]');
+  const covered = () => dialog()?.lastElementChild?.matches('[data-slot=second-press-guard]');
+  // 結果は確認より小さくなるので、2 回目はダイアログの外にも当たる
+  const pressOutside = () =>
+    act(async () => {
+      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'])
+        document.body.dispatchEvent(new MouseEvent(type, { bubbles: true, composed: true }));
+    });
+  expect(covered()).toBe(true);
+  await pressOutside();
+  expect(dialog()?.textContent).toContain('確定しました');
+  await act(async () => vi.advanceTimersByTime(500));
+  expect(covered()).toBe(false);
+  await pressOutside();
+  expect(dialog()).toBeNull();
+});

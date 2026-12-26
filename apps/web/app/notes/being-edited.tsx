@@ -1,0 +1,101 @@
+'use client';
+
+import { isDefinedError, safe } from '@orpc/client';
+import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { useEffect, useEffectEvent } from 'react';
+import { Button } from '../../components/ui/button';
+import { PenIcon } from '../../components/ui/icons';
+import { browserApi } from '../../lib/api';
+import { type AutosaveState, createdNote, keptAfter } from '../../lib/autosave';
+import { hasCoEditors, lookedEvent } from '../../lib/co-editing';
+import type { EditorSession } from '../../lib/editor-session';
+import { useNoteWords } from '../../lib/use-note-words';
+import { Failure } from '../failure-message';
+import { actions, alert, noticeBox } from '../styles';
+import { CopyDraft } from './copy-draft';
+
+/** ほかの人が編集している間、下書きを読み直す間隔 */
+export const LOOK_INTERVAL_MS = 5000;
+
+type BeingEdited = Extract<AutosaveState['status'], { kind: 'beingEdited' }>;
+
+/**
+ * 共同編集者と交代で書くために、いまの下書きを読み直して画面を合わせる。ほかの人が編集している間は、編集が終わるまで LOOK_INTERVAL_MS ごとに、
+ * 共同編集者のいるノートでは、ほかのタブやアプリから戻ってきたときにも読む（離れている間に書き始めた人がいれば、打つ前に分かるように）
+ */
+export function useTurns(session: EditorSession, state: AutosaveState): void {
+  const router = useRouter();
+  const look = useEffectEvent(async () => {
+    const { note, status } = session.state;
+    if (note.id === null || document.visibilityState === 'hidden') return;
+    const { error, data } = await safe(browserApi.notes.getDraft({ id: note.id }));
+    // 読んでいる間に引き継ぎや保存を始めていれば、その結果に任せる
+    if (session.state.status !== status) return;
+    if (error === null) session.fire(lookedEvent(note, data, session.writer));
+    // 共同編集者から外されたか、ゴミ箱に移された。ページを読み直し、書けないことを出す
+    else if (isDefinedError(error) && error.code === 'NOT_FOUND') router.refresh();
+  });
+  const waiting = state.status.kind === 'beingEdited' && !state.status.takingOver;
+  const shared = hasCoEditors(createdNote(state));
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(look, LOOK_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [waiting]);
+  useEffect(() => {
+    if (!waiting && !shared) return;
+    const onReturn = () => void look();
+    document.addEventListener('visibilitychange', onReturn);
+    return () => document.removeEventListener('visibilitychange', onReturn);
+  }, [waiting, shared]);
+}
+
+/**
+ * ほかの人が編集していることの知らせと「編集を引き継ぐ」。最後に書いた日時を出し、待つか引き継ぐかを決められるようにする。
+ * 保存できていない入力が残っていれば、そのことと、写す操作も出す。困ったことのないふつうの待ちは、エラーの色にしない
+ */
+export function BeingEditedPanel({
+  state,
+  status,
+  onTakeOver,
+}: {
+  state: AutosaveState;
+  status: BeingEdited;
+  onTakeOver: () => void;
+}) {
+  const t = useTranslations('Editor.beingEdited');
+  const { authorName, formatDateTime } = useNoteWords();
+  const { editing } = status.current;
+  if (editing === null) return null;
+  const name = authorName(editing.editor);
+  const kept = keptAfter(state);
+  return (
+    <div className={kept && status.failure === null ? noticeBox : alert}>
+      {/* 最後に書いた日時は読み直すたびに変わるので、変わらない文だけを読み上げる */}
+      <p role="alert" className="mt-0 mb-2 font-semibold wrap-anywhere">
+        {t('title', { name })}
+      </p>
+      <p className="mt-0 mb-2">
+        {editing.lastEditedAt === null
+          ? t('notWritten')
+          : t('lastEditedAt', { at: formatDateTime(editing.lastEditedAt) })}
+      </p>
+      <p className="mt-0 mb-2 wrap-anywhere">{t('guide', { name })}</p>
+      {!kept && <p className="mt-0 mb-2 font-semibold">{t('unsaved')}</p>}
+      {status.failure !== null && <Failure className="mt-0 mb-2">{status.failure}</Failure>}
+      <div className={actions}>
+        <Button
+          tone="primary"
+          disabled={status.takingOver}
+          data-agent-confirm={t('agent', { name })}
+          onClick={onTakeOver}
+        >
+          <PenIcon />
+          {t(status.takingOver ? 'takingOver' : 'takeOver')}
+        </Button>
+        {!kept && <CopyDraft draft={state.draft} />}
+      </div>
+    </div>
+  );
+}

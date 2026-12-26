@@ -1,0 +1,1 @@
+ALTER TABLE "note_daily_stats" ADD COLUMN "first_readers" integer DEFAULT 0 NOT NULL;

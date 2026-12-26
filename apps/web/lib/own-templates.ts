@@ -1,0 +1,142 @@
+import {
+  type Completion,
+  type CompletionSource,
+  closeCompletion,
+  pickedCompletion,
+} from '@codemirror/autocomplete';
+import type { EditorState, TransactionSpec } from '@codemirror/state';
+import { TEMPLATE_TAG, withLf } from '@knowledge/contract';
+import type { Words } from '../i18n/words';
+import type { ApiClient } from './api';
+import { draftHeading } from './draft-display';
+import { belowTable, blockPadding, includesQuery, insertTriggerAt } from './markdown-commands';
+import { type NoteWords, newNotePath } from './note-display';
+
+/**
+ * 自分のひな形。タグ「ひな形」を付けた自分のノートを、行頭の / と「挿入」の候補に
+ * 「ひな形：題」で出し、選ぶとその下書きの本文を入れる。専用の登録の画面は持たず、ふつうのノートとして書いて直す
+ */
+
+/** 「ひな形」のほかに絞り込みで当たる語 */
+const ALIASES = ['template', 'ひながた'];
+/** 候補に並べる数（GET /me/notes の上限） */
+const LIMIT = 100;
+
+/** ひな形を読む API。画面では browserApi を渡す */
+export type TemplateApi = {
+  me: { notes: Pick<ApiClient['me']['notes'], 'list'> };
+  notes: Pick<ApiClient['notes'], 'getDraft'>;
+};
+
+/**
+ * 挿入の候補の後ろに並べる、自分のひな形の候補。1 つも登録していなければ、代わりに作り方への入口を出す。
+ * editingId は本文を書いているノートで、自分自身は入れても意味がないので除く。report は選んだひな形を入れられなければわけを、入れたら null を渡して呼ぶ
+ */
+export function ownTemplateSource(
+  api: TemplateApi,
+  {
+    editingId,
+    report,
+    words,
+    t,
+  }: {
+    editingId: () => string | null;
+    report: (failure: string | null) => void;
+    words: NoteWords;
+    t: Words<'BodyEditor'>;
+  },
+): CompletionSource {
+  return async (context) => {
+    const trigger = insertTriggerAt(context.state, context.pos, context.explicit);
+    if (trigger === null) return null;
+    let choices: { completion: Completion; names: string[] }[];
+    try {
+      const { notes } = await api.me.notes.list({ tag: TEMPLATE_TAG, limit: LIMIT });
+      choices =
+        notes.length === 0
+          ? [{ completion: createTemplate(t), names: [] }]
+          : notes
+              .filter((note) => note.id !== editingId())
+              .map((note) => {
+                const { text } = draftHeading(note, words);
+                return {
+                  completion: {
+                    label: t('template.label', { title: text }),
+                    detail: t('template.mine'),
+                    apply: insertTemplate(api, note.id, report, t),
+                  },
+                  names: ALIASES,
+                };
+              });
+    } catch {
+      return null;
+    }
+    const options = choices
+      .filter(({ completion, names }) => includesQuery([completion.label, ...names], trigger.query))
+      .map(({ completion }) => completion);
+    if (context.aborted || options.length === 0) return null;
+    return { from: trigger.from, to: trigger.to, filter: false, options };
+  };
+}
+
+/** ひな形を 1 つも登録していないときの候補。書いている原稿から離れないよう、タグを付けた新しいノートを別のタブで開く */
+const createTemplate = (t: Words<'BodyEditor'>): Completion => ({
+  label: t('template.create'),
+  detail: t('template.createDetail', { tag: TEMPLATE_TAG }),
+  apply: (view, completion, from, to) => {
+    view.dispatch({ changes: { from, to }, annotations: pickedCompletion.of(completion) });
+    window.open(newNotePath({ tag: TEMPLATE_TAG }), '_blank', 'noopener');
+  },
+});
+
+/** 選んだひな形の下書きを読んで入れる。読んでいる間に打った行や、読み取り専用になった本文は変えない */
+const insertTemplate =
+  (
+    api: TemplateApi,
+    id: string,
+    report: (failure: string | null) => void,
+    t: Words<'BodyEditor'>,
+  ): Completion['apply'] =>
+  (view, completion, from, to) => {
+    const line = view.state.doc.lineAt(from).text;
+    closeCompletion(view);
+    void api.notes
+      .getDraft({ id })
+      .then(({ markdown }) => {
+        // 作り直されて画面から消えたエディターには入れない
+        if (!view.dom.isConnected) return;
+        const { state } = view;
+        const unchanged = from <= state.doc.length && state.doc.lineAt(from).text === line;
+        if (!unchanged || state.doc.lineAt(from).from !== from || state.readOnly) {
+          report(t('template.bodyChanged'));
+          return;
+        }
+        view.dispatch({
+          ...insertTemplateSpec(state, markdown, from, to),
+          annotations: pickedCompletion.of(completion),
+        });
+        report(null);
+      })
+      .catch(() => report(t('template.failed')));
+  };
+
+/** from〜to（打った / と絞り込みの文字）をひな形の本文に置き換える。カーソルは、書き始める所として最初の空行に、なければ終わり（表で終わるなら、空行を挟んだ行）に置く */
+export function insertTemplateSpec(
+  state: EditorState,
+  body: string,
+  from: number,
+  to: number,
+): TransactionSpec {
+  const text = withLf(body).trim();
+  const { before, after } = blockPadding(state, from, to);
+  const blank = text.indexOf('\n\n');
+  const below = blank === -1 ? belowTable(text) : '';
+  return {
+    changes: { from, to, insert: before + text + (below || after) },
+    selection: {
+      anchor: from + before.length + (blank === -1 ? text.length + below.length : blank + 1),
+    },
+    scrollIntoView: true,
+    userEvent: 'input.complete',
+  };
+}

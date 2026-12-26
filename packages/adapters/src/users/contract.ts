@@ -1,0 +1,1003 @@
+import {
+  type AdminUserListQuery,
+  type AuditLogRepository,
+  avatarStorageKey,
+  type SessionRepository,
+  type SiteSettingsRepository,
+  type StorageCleanupRepository,
+  type UserProfileChanges,
+  type UserRepository,
+  type UserRole,
+} from '@knowledge/core';
+import { describe, expect, it } from 'vitest';
+
+/** 共通テストに渡すもの */
+export interface UserRepositoryFixture {
+  repository: UserRepository;
+  /** setRole が書いた監査ログを読む */
+  auditLogs: AuditLogRepository;
+  /** 画面のセッション。有効に戻すときに消えることを確かめる */
+  sessions: SessionRepository;
+  /** 全体設定。書いた監査ログは auditLogs で読む */
+  siteSettings: SiteSettingsRepository;
+  /** repository と同じ予約の表に書くもの。create の時点で予約はない */
+  cleanups: StorageCleanupRepository;
+  /** ログイン方式と紐付いていないユーザーを書き、ID を返す。管理者や無効のユーザーを用意するのに使う */
+  insertUser(user: {
+    email: string;
+    handle: string;
+    role: UserRole;
+    disabled: boolean;
+  }): Promise<string>;
+}
+
+/**
+ * ユーザーの保存の接続口に共通のテスト。
+ * どの実装も、このテストを通ること。create はテストごとに呼ぶ。
+ */
+export function describeUserRepository(name: string, create: () => Promise<UserRepositoryFixture>) {
+  describe(`UserRepository: ${name}`, () => {
+    const at = new Date('2026-11-27T10:00:00.123+09:00');
+    /** ほかのテストと重ならないアドレス */
+    const newEmail = () => `user-${crypto.randomUUID().slice(0, 8)}@example.com`;
+
+    it('初めてログインした人は、@ の前をユーザー名と表示名にして、一般・有効・エディタ未設定のユーザーとして作る', async () => {
+      const f = await create();
+      const email = newEmail();
+      const user = await f.repository.signIn(email, at);
+      const handle = email.split('@')[0];
+      expect(user).toEqual({
+        id: expect.any(String),
+        handle,
+        displayName: handle,
+        email,
+        role: 'member',
+        disabled: false,
+        pending: false,
+        editorMode: null,
+        locale: null,
+        notificationMails: {
+          published: 'all',
+          comment: true,
+          reply: true,
+          mention: true,
+          shared: true,
+          invited: true,
+          like: true,
+          link: true,
+          weekly: true,
+        },
+        avatarId: null,
+        profileConfirmed: false,
+        introduction: { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null },
+        pickedNoteIds: [],
+      });
+      expect(await f.repository.findById(user.id)).toEqual(user);
+      expect(await f.repository.findByEmail(email)).toEqual(user);
+    });
+
+    it('displayName を渡すと、作るユーザーの表示名にする。ユーザー名は @ の前のままで、もういる人の表示名は変えない', async () => {
+      const f = await create();
+      const email = newEmail();
+      const user = await f.repository.signIn(email, at, { displayName: '佐藤 美紀' });
+      expect(user).toMatchObject({
+        handle: email.split('@')[0],
+        displayName: '佐藤 美紀',
+        profileConfirmed: false,
+      });
+      expect(await f.repository.signIn(email, at, { displayName: '鈴木 美紀' })).toEqual(user);
+    });
+
+    it('newUser.pending なら、作るユーザーを承認待ちにする。もういる人の状態は変えない', async () => {
+      const f = await create();
+      const email = newEmail();
+      const user = await f.repository.signIn(email, at, { pending: true });
+      expect(user.pending).toBe(true);
+      expect(await f.repository.signIn(email, at)).toEqual(user);
+      const active = await f.repository.signIn(newEmail(), at);
+      expect((await f.repository.signIn(active.email, at, { pending: true })).pending).toBe(false);
+    });
+
+    describe('SSO の ID との紐付け', () => {
+      /** ほかのテストと重ならない ID */
+      const newSso = () => ({ issuer: 'https://idp.example.com', subject: crypto.randomUUID() });
+
+      it('初めての SSO のログインは、アドレスが同じ人に紐付け、いなければ作る', async () => {
+        const f = await create();
+        const existing = await f.repository.signIn(newEmail(), at);
+        const sso = newSso();
+        expect(await f.repository.findBySsoIdentity(sso)).toBeNull();
+        expect(await f.repository.signIn(existing.email, at, { sso })).toEqual(existing);
+        expect(await f.repository.findBySsoIdentity(sso)).toEqual(existing);
+
+        const email = newEmail();
+        const created = await f.repository.signIn(email, at, { sso: newSso(), pending: true });
+        expect(created).toMatchObject({ email, pending: true });
+      });
+
+      it('紐付いたあとは、アドレスが違っても同じ人を返し、その人のアドレスを変えない', async () => {
+        const f = await create();
+        const sso = newSso();
+        const user = await f.repository.signIn(newEmail(), at, { sso });
+        const other = await f.repository.signIn(newEmail(), at);
+        expect(await f.repository.signIn(other.email, at, { sso })).toEqual(user);
+      });
+
+      it('ID が同じでも、発行者が違えばほかの人', async () => {
+        const f = await create();
+        const sso = newSso();
+        await f.repository.signIn(newEmail(), at, { sso });
+        expect(
+          await f.repository.findBySsoIdentity({ ...sso, issuer: 'https://other.example.com' }),
+        ).toBeNull();
+      });
+    });
+
+    it('承認すると有効にして監査ログに残す。承認待ちでなければ何もしない。いない人は null', async () => {
+      const f = await create();
+      const pending = await f.repository.signIn(newEmail(), at, { pending: true });
+      const audit = {
+        actorId: null,
+        action: 'user.approved' as const,
+        targetId: pending.id,
+        detail: null,
+        at,
+      };
+      const approved = { ...pending, pending: false };
+      expect(await f.repository.approve(pending.id, audit)).toEqual(approved);
+      expect(await f.repository.approve(pending.id, audit)).toEqual(approved);
+      // 承認したあとに、古い一覧から却下しても止めない
+      expect(await f.repository.reject(pending.id, audit)).toEqual(approved);
+      expect((await f.repository.findById(pending.id))?.pending).toBe(false);
+      const logs = (await f.auditLogs.list(null, 100)).filter((l) => l.targetId === pending.id);
+      expect(logs.map((l) => [l.action, l.actor, l.targetUser?.id])).toEqual([
+        ['user.approved', null, pending.id],
+      ]);
+      expect(await f.repository.approve(crypto.randomUUID(), audit)).toBeNull();
+      expect(await f.repository.approve('not-a-uuid', audit)).toBeNull();
+    });
+
+    it('却下した人は承認しても有効にならず、監査ログにも残らない', async () => {
+      const f = await create();
+      const pending = await f.repository.signIn(newEmail(), at, { pending: true });
+      const audit = { actorId: null, targetId: pending.id, detail: null, at };
+      const rejected = { ...pending, pending: false, disabled: true };
+      const reject = () => f.repository.reject(pending.id, { ...audit, action: 'user.disabled' });
+      expect(await reject()).toEqual(rejected);
+      expect(await reject()).toEqual(rejected);
+      expect(await f.repository.approve(pending.id, { ...audit, action: 'user.approved' })).toEqual(
+        rejected,
+      );
+      expect(await f.repository.findById(pending.id)).toEqual(rejected);
+      const logs = (await f.auditLogs.list(null, 100)).filter((l) => l.targetId === pending.id);
+      expect(logs.map((l) => l.action)).toEqual(['user.disabled']);
+    });
+
+    it('有効な管理者のアドレスを返す。一般の人と無効な管理者は含めない', async () => {
+      const f = await create();
+      const prefix = `admins-${crypto.randomUUID().slice(0, 8)}`;
+      for (const [suffix, role, disabled] of [
+        ['a', 'admin', false],
+        ['b', 'admin', true],
+        ['c', 'member', false],
+      ] as const) {
+        await f.insertUser({
+          email: `${prefix}-${suffix}@example.com`,
+          handle: `${prefix}-${suffix}`,
+          role,
+          disabled,
+        });
+      }
+      const contacts = async () =>
+        (await f.repository.activeAdminContacts()).filter((c) => c.email.startsWith(prefix));
+      const email = `${prefix}-a@example.com`;
+      expect(await contacts()).toEqual([{ email, locale: null }]);
+      const admin = await f.repository.findByEmail(email);
+      await f.repository.updateProfile(admin?.id ?? '', { locale: 'en' });
+      expect(await contacts()).toEqual([{ email, locale: 'en' }]);
+    });
+
+    it('同じアドレスでもう一度ログインしたら同じユーザーを返す', async () => {
+      const f = await create();
+      const email = newEmail();
+      const first = await f.repository.signIn(email, at);
+      expect(await f.repository.signIn(email, at)).toEqual(first);
+    });
+
+    it('違うアドレスは違うユーザーになる。@ の前が同じなら、ユーザー名に -2、-3 と番号を付ける', async () => {
+      const f = await create();
+      const local = `same-${crypto.randomUUID().slice(0, 8)}`;
+      const a = await f.repository.signIn(`${local}@example.com`, at);
+      const b = await f.repository.signIn(`${local}@sub.example.com`, at);
+      const c = await f.repository.signIn(`${local}@other.example.com`, at);
+      expect(new Set([a.id, b.id, c.id]).size).toBe(3);
+      expect([a.handle, b.handle, c.handle]).toEqual([local, `${local}-2`, `${local}-3`]);
+      expect(b.displayName).toBe(local);
+    });
+
+    it('同じアドレスで同時にログインしても、ユーザーは 1 人だけ作る', async () => {
+      const f = await create();
+      const email = newEmail();
+      const users = await Promise.all([1, 2, 3].map(() => f.repository.signIn(email, at)));
+      expect(new Set(users.map((u) => u.id)).size).toBe(1);
+    });
+
+    it('ログイン方式と紐付いていないユーザーともアドレスでつなぎ、役割と状態はそのまま返す', async () => {
+      const f = await create();
+      const email = newEmail();
+      const id = await f.insertUser({
+        email,
+        handle: `linked-${crypto.randomUUID().slice(0, 8)}`,
+        role: 'admin',
+        disabled: true,
+      });
+      expect(await f.repository.signIn(email, at)).toMatchObject({
+        id,
+        role: 'admin',
+        disabled: true,
+      });
+    });
+
+    it('アドレスで探す。いなければ null', async () => {
+      const f = await create();
+      expect(await f.repository.findByEmail(newEmail())).toBeNull();
+    });
+
+    it('自分の設定は書いた項目だけ変え、変えたユーザーを返す。ログインし直しても変わらない', async () => {
+      const f = await create();
+      const d = newEmail();
+      const user = await f.repository.signIn(d, at);
+      const other = await f.repository.signIn(newEmail(), at);
+      expect(await f.repository.updateProfile(user.id, { editorMode: 'source' })).toEqual({
+        ...user,
+        editorMode: 'source',
+      });
+      expect(await f.repository.updateProfile(user.id, { editorMode: 'live' })).toEqual({
+        ...user,
+        editorMode: 'live',
+      });
+      expect(await f.repository.updateProfile(user.id, {})).toEqual({
+        ...user,
+        editorMode: 'live',
+      });
+      expect((await f.repository.findById(user.id))?.editorMode).toBe('live');
+      expect((await f.repository.signIn(d, at)).editorMode).toBe('live');
+      expect((await f.repository.findById(other.id))?.editorMode).toBeNull();
+    });
+
+    it('表示する言語は、選んだ言語になり、ログインで渡した言語では変わらない', async () => {
+      const f = await create();
+      const d = newEmail();
+      const user = await f.repository.signIn(d, at);
+      expect(user.locale).toBeNull();
+      expect(await f.repository.updateProfile(user.id, { locale: 'en' })).toEqual({
+        ...user,
+        locale: 'en',
+      });
+      expect((await f.repository.signIn(d, at, { locale: 'ja' })).locale).toBe('en');
+      expect((await f.repository.findById(user.id))?.locale).toBe('en');
+    });
+
+    it('ログインで渡した言語は、新しく作る人（承認待ちも）と、まだ選んでいない人に残す', async () => {
+      const f = await create();
+      const pending = await f.repository.signIn(newEmail(), at, { pending: true, locale: 'en' });
+      expect(pending).toMatchObject({ pending: true, locale: 'en' });
+      const d = newEmail();
+      const { id } = await f.repository.signIn(d, at);
+      expect((await f.repository.signIn(d, at, { locale: 'en' })).locale).toBe('en');
+      expect((await f.repository.findById(id))?.locale).toBe('en');
+    });
+
+    it('listActiveMailChoices は、有効な人だけの、メールの受け取り方を返す', async () => {
+      const f = await create();
+      const [active, waiting, left] = [
+        await f.repository.signIn(newEmail(), at),
+        await f.repository.signIn(newEmail(), at, { pending: true }),
+        await f.repository.signIn(newEmail(), at),
+      ];
+      await f.repository.setDisabled(left.id, true, {
+        actorId: null,
+        action: 'user.disabled',
+        targetId: left.id,
+        detail: null,
+        at,
+      });
+      await f.repository.updateProfile(active.id, { notificationMails: { published: 'off' } });
+      const ids = [active.id, waiting.id, left.id];
+      const { notificationMails } = active;
+      expect(
+        (await f.repository.listActiveMailChoices()).filter((c) => ids.includes(c.id)),
+      ).toEqual([{ id: active.id, notificationMails: { ...notificationMails, published: 'off' } }]);
+    });
+
+    it('通知のメールは、書いた種類だけ受け取るかを変える', async () => {
+      const f = await create();
+      const d = newEmail();
+      const { id } = await f.repository.signIn(d, at);
+      const mails = async (changes: UserProfileChanges) =>
+        (await f.repository.updateProfile(id, changes))?.notificationMails;
+      const on = {
+        published: 'all',
+        comment: true,
+        reply: true,
+        mention: true,
+        shared: true,
+        invited: true,
+        like: true,
+        link: true,
+        weekly: true,
+      };
+      expect(await mails({ notificationMails: { like: false } })).toEqual({ ...on, like: false });
+      expect(await mails({ notificationMails: { published: 'following' } })).toMatchObject({
+        published: 'following',
+        like: false,
+      });
+      await mails({ notificationMails: { published: 'all' } });
+      expect(await mails({ notificationMails: { shared: false } })).toMatchObject({
+        shared: false,
+      });
+      expect(await mails({ notificationMails: { shared: true } })).toMatchObject({ shared: true });
+      expect(await mails({ notificationMails: { invited: false } })).toMatchObject({
+        invited: false,
+      });
+      expect(await mails({ notificationMails: { invited: true } })).toMatchObject({
+        invited: true,
+      });
+      expect(
+        await mails({ notificationMails: { reply: false, mention: false, link: false } }),
+      ).toEqual({ ...on, reply: false, mention: false, like: false, link: false });
+      const saved = { ...on, reply: false, mention: false, link: false, weekly: false };
+      expect(
+        await mails({ notificationMails: { like: true, weekly: false, comment: undefined } }),
+      ).toEqual(saved);
+      expect((await f.repository.findById(id))?.notificationMails).toEqual(saved);
+      expect((await f.repository.signIn(d, at)).notificationMails).toEqual(saved);
+    });
+
+    it('作ったばかりのユーザーは表示名を決めておらず、表示名を変えると決めたことになる（戻らない）', async () => {
+      const f = await create();
+      const d = newEmail();
+      const user = await f.repository.signIn(d, at);
+      expect(user.profileConfirmed).toBe(false);
+      expect(await f.repository.updateProfile(user.id, { editorMode: 'live' })).toMatchObject({
+        profileConfirmed: false,
+      });
+      expect(await f.repository.updateProfile(user.id, { displayName: '山田 太郎' })).toEqual({
+        ...user,
+        editorMode: 'live',
+        displayName: '山田 太郎',
+        profileConfirmed: true,
+      });
+      expect(await f.repository.updateProfile(user.id, { displayName: 'やまだ' })).toMatchObject({
+        displayName: 'やまだ',
+        profileConfirmed: true,
+      });
+      expect(await f.repository.signIn(d, at)).toMatchObject({
+        displayName: 'やまだ',
+        profileConfirmed: true,
+      });
+      expect(await f.repository.findByHandle(user.handle)).toMatchObject({ displayName: 'やまだ' });
+    });
+
+    it('自己紹介を書き換える。最近の興味の日時は、興味が変わったときだけ新しくし、空にすると消える', async () => {
+      const f = await create();
+      const d = newEmail();
+      const user = await f.repository.signIn(d, at);
+      const later = (days: number) => new Date(at.getTime() + days * 86_400_000);
+      const save = async (
+        introduction: { affiliation: string; bio: string; interests: string[] },
+        savedAt: Date,
+      ) =>
+        (await f.repository.updateProfile(user.id, { introduction: { ...introduction, savedAt } }))
+          ?.introduction;
+      const first = { affiliation: '開発部', bio: 'DB の係', interests: ['ベクトル検索', '菓子'] };
+      expect(await save(first, at)).toEqual({ ...first, interestsUpdatedAt: at });
+      const moved = { ...first, affiliation: '基盤部' };
+      expect(await save(moved, later(1))).toEqual({ ...moved, interestsUpdatedAt: at });
+      const changed = { ...moved, interests: ['菓子'] };
+      expect(await save(changed, later(2))).toEqual({ ...changed, interestsUpdatedAt: later(2) });
+      // ほかの設定を変えても、自己紹介はそのまま
+      await f.repository.updateProfile(user.id, { editorMode: 'live' });
+      expect((await f.repository.signIn(d, at)).introduction).toEqual({
+        ...changed,
+        interestsUpdatedAt: later(2),
+      });
+      const empty = { affiliation: '', bio: '', interests: [] };
+      expect(await save(empty, later(3))).toEqual({ ...empty, interestsUpdatedAt: null });
+    });
+
+    it('「まず読んでほしいノート」を選んだ順に覚え、ほかの設定を変えても残す', async () => {
+      const f = await create();
+      const d = newEmail();
+      const user = await f.repository.signIn(d, at);
+      const ids = ['0190d000-0000-7000-8000-000000000002', '0190d000-0000-7000-8000-000000000001'];
+      expect(await f.repository.updateProfile(user.id, { pickedNoteIds: ids })).toMatchObject({
+        pickedNoteIds: ids,
+      });
+      await f.repository.updateProfile(user.id, { editorMode: 'live' });
+      expect(await f.repository.findById(user.id)).toMatchObject({ pickedNoteIds: ids });
+      expect(await f.repository.updateProfile(user.id, { pickedNoteIds: [] })).toMatchObject({
+        pickedNoteIds: [],
+      });
+    });
+
+    it('いないユーザーの設定を変えると null で、何も作らない', async () => {
+      const f = await create();
+      const missing = '0190d000-0000-7000-8000-000000000000';
+      expect(await f.repository.updateProfile(missing, { displayName: 'x' })).toBeNull();
+      expect(await f.repository.findById(missing)).toBeNull();
+    });
+
+    it('ユーザー名で探す。大文字と小文字は区別し、いなければ null', async () => {
+      const f = await create();
+      const user = await f.repository.signIn(newEmail(), at);
+      expect(await f.repository.findByHandle(user.handle)).toEqual(user);
+      expect(await f.repository.findByHandle(user.handle.toUpperCase())).toBeNull();
+      expect(await f.repository.findByHandle('no-such-user')).toBeNull();
+    });
+
+    describe('@ユーザー名 で呼ぶ人を探す', () => {
+      /** ほかのテストと重ならない名前で始まる人たち。無効な人と承認を待っている人も用意する */
+      const people = async (f: UserRepositoryFixture) => {
+        const prefix = `call${crypto.randomUUID().slice(0, 8)}`;
+        const active = async (suffix: string, displayName: string) => {
+          const user = await f.repository.signIn(`${prefix}${suffix}@example.com`, at, {
+            displayName,
+          });
+          return { id: user.id, handle: user.handle, displayName, disabled: false };
+        };
+        const [ito, abe] = [
+          await active('-ito', `伊藤 ${prefix}`),
+          await active('-abe', `ＡＢＥ ${prefix}`),
+        ];
+        const retired = `${prefix}-retired`;
+        await f.insertUser({
+          email: `${retired}@example.com`,
+          handle: retired,
+          role: 'member',
+          disabled: true,
+        });
+        const waiting = `${prefix}-waiting`;
+        await f.repository.signIn(`${waiting}@example.com`, at, { pending: true });
+        return { prefix, ito, abe, retired, waiting };
+      };
+
+      it('findActiveByHandles は、ユーザー名がそのまま一致する有効な人だけを返す', async () => {
+        const f = await create();
+        const { ito, abe, retired, waiting } = await people(f);
+        const handles = [ito, abe].map((p) => p.handle);
+        const found = await f.repository.findActiveByHandles([
+          ...handles,
+          retired,
+          waiting,
+          'no-such-user',
+        ]);
+        expect(found.toSorted((a, b) => (a.handle < b.handle ? -1 : 1))).toEqual([
+          { userId: abe.id, handle: abe.handle },
+          { userId: ito.id, handle: ito.handle },
+        ]);
+        expect(await f.repository.findActiveByHandles([ito.handle.toUpperCase()])).toEqual([]);
+        expect(await f.repository.findActiveByHandles([])).toEqual([]);
+      });
+
+      it('findActiveByHandles は、名前がいくつあっても探せる', async () => {
+        const f = await create();
+        const { ito } = await people(f);
+        const many = Array.from({ length: 70_000 }, (_, i) => `nobody-${i}`);
+        expect(await f.repository.findActiveByHandles([...many, ito.handle])).toEqual([
+          { userId: ito.id, handle: ito.handle },
+        ]);
+      });
+
+      it('searchActive は、表示名かユーザー名に text を含む有効な人を、text で始まる人を先に、ユーザー名の順で返す', async () => {
+        const f = await create();
+        const { prefix, ito, abe } = await people(f);
+        const search = (text: string, over: { excludeId?: string; limit?: number } = {}) =>
+          f.repository.searchActive({ text, excludeId: crypto.randomUUID(), limit: 10, ...over });
+        // どちらもユーザー名が text で始まる
+        expect(await search(prefix)).toEqual([abe, ito]);
+        expect(await search(prefix, { limit: 1 })).toEqual([abe]);
+        expect(await search(prefix, { excludeId: abe.id })).toEqual([ito]);
+        // 表示名は全角と半角、英字の大文字と小文字をそろえて比べる
+        expect(await search(`abe ${prefix}`)).toEqual([abe]);
+        // 「伊藤 …」は途中に含み、ユーザー名が「 」で始まる人はいない
+        expect(await search(` ${prefix}`)).toEqual([abe, ito]);
+        // % と _ は、そのままの文字として探す
+        expect(await search(`${prefix}%`)).toEqual([]);
+        expect(await search(`${prefix}_ito`)).toEqual([]);
+      });
+
+      it('searchActive は、text で始まる人を、途中に含む人より先に返す', async () => {
+        const f = await create();
+        const word = `w${crypto.randomUUID().slice(0, 8)}`;
+        const named = async (handle: string, displayName: string) =>
+          (await f.repository.signIn(`${handle}@example.com`, at, { displayName })).handle;
+        await named(`a-${word}`, 'あ');
+        await named(`b-${word}`, `${word} が表示名の頭`);
+        await named(`${word}-c`, 'う');
+        const found = await f.repository.searchActive({
+          text: word,
+          excludeId: crypto.randomUUID(),
+          limit: 10,
+        });
+        expect(found.map((p) => p.handle)).toEqual([`b-${word}`, `${word}-c`, `a-${word}`]);
+      });
+
+      it('searchActive は、text が空なら全員から返す', async () => {
+        const f = await create();
+        const { ito } = await people(f);
+        const everyone = await f.repository.searchActive({
+          text: '',
+          excludeId: ito.id,
+          limit: 100_000,
+        });
+        const handles = everyone.map((p) => p.handle);
+        expect(handles).not.toContain(ito.handle);
+        expect(handles).toEqual(handles.toSorted((a, b) => (a < b ? -1 : 1)));
+        expect(handles.length).toBeGreaterThan(0);
+      });
+    });
+
+    it('いないユーザーの ID は null', async () => {
+      const f = await create();
+      expect(await f.repository.findById('0190d000-0000-7000-8000-000000000000')).toBeNull();
+    });
+
+    it('UUID の形でない ID は、いないユーザーとして null', async () => {
+      const f = await create();
+      expect(await f.repository.findById('abc')).toBeNull();
+    });
+
+    it('役割を変えると、変えたユーザーを返し、監査ログに操作した人と対象の名前を添えて残す。同じ役割なら残さない', async () => {
+      const f = await create();
+      const member = await f.repository.signIn(newEmail(), at);
+      const actor = { ...member, role: 'admin' as const };
+      await f.repository.setRole(actor.id, 'admin', {
+        actorId: null,
+        action: 'user.role_changed',
+        targetId: actor.id,
+        detail: 'admin',
+        at,
+      });
+      const target = await f.repository.signIn(newEmail(), at);
+      const audit = {
+        actorId: actor.id,
+        action: 'user.role_changed' as const,
+        targetId: target.id,
+        detail: 'admin',
+        at,
+      };
+      expect(await f.repository.setRole(target.id, 'admin', audit)).toEqual({
+        ...target,
+        role: 'admin',
+      });
+      expect(await f.repository.setRole(target.id, 'admin', audit)).toEqual({
+        ...target,
+        role: 'admin',
+      });
+      expect((await f.repository.findById(target.id))?.role).toBe('admin');
+      const logs = (await f.auditLogs.list(null, 100)).filter((l) => l.targetId === target.id);
+      const ref = (u: { id: string; handle: string; displayName: string }) => ({
+        id: u.id,
+        handle: u.handle,
+        displayName: u.displayName,
+        disabled: false,
+      });
+      expect(logs).toEqual([
+        {
+          id: expect.any(String),
+          actor: ref(actor),
+          action: 'user.role_changed',
+          targetId: target.id,
+          targetUser: ref(target),
+          detail: 'admin',
+          at,
+        },
+      ]);
+    });
+
+    it('操作した人が null（設定による変更）の監査ログは actor が null。いないユーザーの役割は変えず、残さない', async () => {
+      const f = await create();
+      const target = await f.repository.signIn(newEmail(), at);
+      const missing = '0190d000-0000-7000-8000-000000000000';
+      const audit = { action: 'user.role_changed' as const, detail: 'admin', at };
+      await f.repository.setRole(target.id, 'admin', {
+        ...audit,
+        actorId: null,
+        targetId: target.id,
+      });
+      expect(
+        await f.repository.setRole(missing, 'admin', {
+          ...audit,
+          actorId: null,
+          targetId: missing,
+        }),
+      ).toBeNull();
+      // 形の違う ID も「いない」とみなす
+      expect(
+        await f.repository.setRole('not-a-uuid', 'admin', {
+          ...audit,
+          actorId: null,
+          targetId: 'not-a-uuid',
+        }),
+      ).toBeNull();
+      const logs = await f.auditLogs.list(null, 100);
+      expect(logs.find((l) => l.targetId === target.id)?.actor).toBeNull();
+      expect(logs.some((l) => l.targetId === missing || l.targetId === 'not-a-uuid')).toBe(false);
+    });
+
+    it('操作した人がもう管理者でなければ、役割を変えず、監査ログも残さず actor_not_admin', async () => {
+      const f = await create();
+      const member = await f.repository.signIn(newEmail(), at);
+      const target = await f.repository.signIn(newEmail(), at);
+      const audit = {
+        actorId: member.id,
+        action: 'user.role_changed' as const,
+        targetId: target.id,
+        detail: 'admin',
+        at,
+      };
+      expect(await f.repository.setRole(target.id, 'admin', audit)).toBe('actor_not_admin');
+      expect((await f.repository.findById(target.id))?.role).toBe('member');
+      expect((await f.auditLogs.list(null, 100)).some((l) => l.targetId === target.id)).toBe(false);
+    });
+
+    describe('無効化', () => {
+      const audit = (actorId: string | null, targetId: string, disabled: boolean) => ({
+        actorId,
+        action: disabled ? ('user.disabled' as const) : ('user.enabled' as const),
+        targetId,
+        detail: null,
+        at,
+      });
+      const actionsOn = async (f: UserRepositoryFixture, id: string) =>
+        (await f.auditLogs.list(null, 100)).filter((l) => l.targetId === id).map((l) => l.action);
+
+      it('無効にして有効に戻せる。変わったときだけ監査ログに残す', async () => {
+        const f = await create();
+        const user = await f.repository.signIn(newEmail(), at);
+        const set = (disabled: boolean) =>
+          f.repository.setDisabled(user.id, disabled, audit(null, user.id, disabled));
+        expect(await set(false)).toEqual(user);
+        expect(await set(true)).toEqual({ ...user, disabled: true });
+        expect(await set(true)).toEqual({ ...user, disabled: true });
+        expect(await f.repository.findById(user.id)).toEqual({ ...user, disabled: true });
+        expect(await actionsOn(f, user.id)).toEqual(['user.disabled']);
+        expect(await set(false)).toEqual(user);
+        expect((await actionsOn(f, user.id)).sort()).toEqual(['user.disabled', 'user.enabled']);
+      });
+
+      it('有効に戻すと、その人のセッションだけを消す。無効にするときと、変わらないときは消さない', async () => {
+        const f = await create();
+        const [user, other] = [
+          await f.repository.signIn(newEmail(), at),
+          await f.repository.signIn(newEmail(), at),
+        ];
+        const signedIn = (userId: string) =>
+          f.sessions.create({
+            userId,
+            createdAt: at,
+            expiresAt: new Date(at.getTime() + 7 * 86_400_000),
+          });
+        const secrets = [await signedIn(user.id), await signedIn(user.id)];
+        const others = await signedIn(other.id);
+        const set = async (disabled: boolean) => {
+          await f.repository.setDisabled(user.id, disabled, audit(null, user.id, disabled));
+          return Promise.all(secrets.map(async (s) => (await f.sessions.findBySecret(s)) !== null));
+        };
+        expect(await set(false)).toEqual([true, true]);
+        expect(await set(true)).toEqual([true, true]);
+        expect(await set(false)).toEqual([false, false]);
+        expect(await f.sessions.findBySecret(others)).not.toBeNull();
+      });
+
+      it('承認待ちの人は、有効にはできず、無効にはできる', async () => {
+        const f = await create();
+        const waiting = await f.repository.signIn(newEmail(), at, { pending: true });
+        const set = (disabled: boolean) =>
+          f.repository.setDisabled(waiting.id, disabled, audit(null, waiting.id, disabled));
+        expect(await set(false)).toEqual(waiting);
+        expect(await set(true)).toEqual({ ...waiting, pending: false, disabled: true });
+      });
+
+      it('いない人は null', async () => {
+        const f = await create();
+        for (const id of [crypto.randomUUID(), 'not-a-uuid']) {
+          expect(await f.repository.setDisabled(id, true, audit(null, id, true))).toBeNull();
+        }
+      });
+
+      it('無効にされた管理者は、役割も無効も変えられず、承認も却下もできず actor_not_admin で、監査ログも残さない', async () => {
+        const f = await create();
+        const email = newEmail();
+        const actor = await f.insertUser({
+          email,
+          handle: email.split('@')[0] ?? '',
+          role: 'admin',
+          disabled: true,
+        });
+        const target = await f.repository.signIn(newEmail(), at);
+        expect(await f.repository.setDisabled(target.id, true, audit(actor, target.id, true))).toBe(
+          'actor_not_admin',
+        );
+        expect(
+          await f.repository.setRole(target.id, 'admin', {
+            ...audit(actor, target.id, true),
+            action: 'user.role_changed',
+          }),
+        ).toBe('actor_not_admin');
+        expect(await f.repository.findById(target.id)).toEqual(target);
+        expect(await actionsOn(f, target.id)).toEqual([]);
+        const waiting = await f.repository.signIn(newEmail(), at, { pending: true });
+        for (const settle of ['approve', 'reject'] as const) {
+          expect(await f.repository[settle](waiting.id, audit(actor, waiting.id, true))).toBe(
+            'actor_not_admin',
+          );
+        }
+        expect(await f.repository.findById(waiting.id)).toEqual(waiting);
+      });
+    });
+
+    describe('アイコン', () => {
+      const later = new Date(at.getTime() + 60_000);
+      /** 予約した新しいアイコンの ID */
+      const reserved = async (f: UserRepositoryFixture) => {
+        const avatarId = crypto.randomUUID();
+        await f.cleanups.reserve(avatarStorageKey(avatarId), later);
+        return avatarId;
+      };
+
+      it('ID は初めは null。setAvatar で替えると findById に出て、前の画像を at の期限で予約する', async () => {
+        const f = await create();
+        const user = await f.repository.signIn(newEmail(), at);
+        expect(user.avatarId).toBeNull();
+        const [first, second] = [await reserved(f), await reserved(f)];
+        const claim = (now: Date) => f.cleanups.claimDue(now, new Date(now.getTime() + 1));
+
+        expect(await f.repository.setAvatar(user.id, first, at)).toBe(true);
+        expect((await f.repository.findById(user.id))?.avatarId).toBe(first);
+        expect(await claim(at)).toBeNull();
+        expect(await f.repository.setAvatar(user.id, second, at)).toBe(true);
+        expect((await f.repository.findById(user.id))?.avatarId).toBe(second);
+        expect(await claim(at)).toBe(avatarStorageKey(first));
+        await f.cleanups.release(avatarStorageKey(first));
+        expect(await f.repository.setAvatar(user.id, null, at)).toBe(true);
+        expect((await f.repository.findById(user.id))?.avatarId).toBeNull();
+        expect(await claim(at)).toBe(avatarStorageKey(second));
+        await f.cleanups.release(avatarStorageKey(second));
+        // 登録した画像の、置く前の予約は残っていない
+        expect(await claim(later)).toBeNull();
+      });
+
+      it('予約がないか、回収が始まっていれば、替えず、前の画像も予約せず false。いない人も false', async () => {
+        const f = await create();
+        const user = await f.repository.signIn(newEmail(), at);
+        const current = await reserved(f);
+        await f.repository.setAvatar(user.id, current, at);
+
+        expect(await f.repository.setAvatar(user.id, crypto.randomUUID(), at)).toBe(false);
+        const collected = await reserved(f);
+        const claim = () => f.cleanups.claimDue(later, new Date(later.getTime() + 1));
+        expect(await claim()).toBe(avatarStorageKey(collected));
+        expect(await f.repository.setAvatar(user.id, collected, at)).toBe(false);
+        expect((await f.repository.findById(user.id))?.avatarId).toBe(current);
+        expect(await claim()).toBeNull();
+
+        const unused = await reserved(f);
+        expect(await f.repository.setAvatar(crypto.randomUUID(), unused, at)).toBe(false);
+        expect(await claim()).toBe(avatarStorageKey(unused));
+      });
+
+      it('画像の保存先のキーを使う人がいるかを答える', async () => {
+        const f = await create();
+        const user = await f.repository.signIn(newEmail(), at);
+        const avatarId = await reserved(f);
+        expect(await f.repository.usesStorageKey(avatarStorageKey(avatarId))).toBe(false);
+        await f.repository.setAvatar(user.id, avatarId, at);
+        expect(await f.repository.usesStorageKey(avatarStorageKey(avatarId))).toBe(true);
+        expect(await f.repository.usesStorageKey(`attachments/${avatarId}`)).toBe(false);
+      });
+    });
+
+    it('全体設定は保存するまで null。update で書くと言い換えの辞書の組の順まで読め、監査ログ（対象なし）も同じく残る。base がいまの設定と違えば何も書かず false', async () => {
+      const f = await create();
+      expect(await f.siteSettings.get()).toBeNull();
+      const audit = {
+        actorId: null,
+        action: 'settings.changed' as const,
+        targetId: null,
+        at,
+      };
+      const zero = ['先頭の0が消える', '先頭ゼロが落ちる'];
+      const first = {
+        defaultEditorMode: 'source' as const,
+        searchParaphrases: [zero],
+        fileMaxMib: 100,
+      };
+      expect(await f.siteSettings.update(first, first, { ...audit, detail: 'x' })).toBe(false);
+      expect(await f.siteSettings.get()).toBeNull();
+      expect(await f.siteSettings.update(first, null, { ...audit, detail: 'a' })).toBe(true);
+      expect(await f.siteSettings.get()).toEqual(first);
+      const login = ['ログイン', 'サインイン', 'ログオン'];
+      const second = {
+        defaultEditorMode: 'live' as const,
+        searchParaphrases: [login, zero],
+        fileMaxMib: 250,
+      };
+      expect(await f.siteSettings.update(second, first, { ...audit, detail: 'b' })).toBe(true);
+      expect(await f.siteSettings.get()).toEqual(second);
+      for (const stale of [
+        null,
+        first,
+        { ...second, defaultEditorMode: 'source' as const },
+        { ...second, searchParaphrases: [zero, login] },
+        { ...second, fileMaxMib: 100 },
+      ]) {
+        expect(await f.siteSettings.update(first, stale, { ...audit, detail: 'x' })).toBe(false);
+      }
+      expect(await f.siteSettings.get()).toEqual(second);
+      const logs = (await f.auditLogs.list(null, 100)).filter(
+        (l) => l.action === 'settings.changed',
+      );
+      expect(logs.map((l) => [l.targetId, l.targetUser, l.detail]).sort()).toEqual([
+        [null, null, 'a'],
+        [null, null, 'b'],
+      ]);
+    });
+
+    it('add で書いた監査ログも読める。対象がユーザーでなければ targetUser は null', async () => {
+      const f = await create();
+      const actor = await f.repository.signIn(newEmail(), at);
+      const noteId = '0190d000-0000-7000-8000-0000000000aa';
+      await f.auditLogs.add({
+        actorId: actor.id,
+        action: 'note.read_by_admin',
+        targetId: noteId,
+        detail: null,
+        at,
+      });
+      const logs = (await f.auditLogs.list(null, 100)).filter((l) => l.targetId === noteId);
+      expect(logs).toEqual([
+        {
+          id: expect.any(String),
+          actor: {
+            id: actor.id,
+            handle: actor.handle,
+            displayName: actor.displayName,
+            disabled: false,
+          },
+          action: 'note.read_by_admin',
+          targetId: noteId,
+          targetUser: null,
+          detail: null,
+          at,
+        },
+      ]);
+    });
+
+    it('監査ログは新しい順（同じ日時なら ID の大きい順）で、before より前から limit 件ずつ読める', async () => {
+      const f = await create();
+      const target = await f.repository.signIn(newEmail(), at);
+      const times = [0, 1, 1, 2].map((m) => new Date(at.getTime() + m * 60_000));
+      for (const [i, time] of times.entries()) {
+        await f.repository.setRole(target.id, i % 2 === 0 ? 'admin' : 'member', {
+          actorId: null,
+          action: 'user.role_changed',
+          targetId: target.id,
+          detail: null,
+          at: time,
+        });
+      }
+      const mine = async (before: { at: Date; id: string } | null, limit: number) =>
+        (await f.auditLogs.list(before, limit)).filter((l) => l.targetId === target.id);
+      const all = await mine(null, 1000);
+      expect(all.map((l) => l.at)).toEqual([times[3], times[2], times[1], times[0]]);
+      expect((all[1]?.id ?? '') > (all[2]?.id ?? '')).toBe(true);
+      const second = all[1];
+      if (second === undefined) throw new Error('2 件目がない');
+      expect((await mine({ at: second.at, id: second.id }, 1000)).map((l) => l.id)).toEqual(
+        all.slice(2).map((l) => l.id),
+      );
+    });
+
+    /** 一覧を絞らない条件 */
+    const everyone = { text: '', filter: null, after: null, limit: 10_000 };
+
+    it('一覧はユーザー名の順に after より後ろを limit 件まで返し、無効な人と最終ログインも含める', async () => {
+      const f = await create();
+      const prefix = `list-${crypto.randomUUID().slice(0, 8)}`;
+      const a = await f.repository.signIn(`${prefix}-a@example.com`, at);
+      const bId = await f.insertUser({
+        email: `${prefix}-b@example.com`,
+        handle: `${prefix}-b`,
+        role: 'admin',
+        disabled: true,
+      });
+      const listed = await f.repository.list({ ...everyone, text: prefix });
+      expect(listed).toEqual([
+        {
+          id: a.id,
+          handle: a.handle,
+          displayName: a.displayName,
+          email: a.email,
+          disabled: false,
+          pending: false,
+          role: 'member',
+          lastLoginAt: at,
+        },
+        {
+          id: bId,
+          handle: `${prefix}-b`,
+          displayName: expect.any(String),
+          email: `${prefix}-b@example.com`,
+          disabled: true,
+          pending: false,
+          role: 'admin',
+          lastLoginAt: null,
+        },
+      ]);
+      const after = await f.repository.list({
+        ...everyone,
+        after: { handle: a.handle, pending: false },
+        limit: 1,
+      });
+      expect(after.map((u) => u.id)).toEqual([bId]);
+    });
+
+    it('一覧は承認待ちの人を先に出し、途中の承認待ちの人からも、承認待ちでない人からも続きを読める', async () => {
+      const f = await create();
+      const prefix = `order-${crypto.randomUUID().slice(0, 8)}`;
+      const signIn = (name: string, pending: boolean) =>
+        f.repository.signIn(`${prefix}-${name}@example.com`, at, { pending });
+      await signIn('b', false);
+      await signIn('z', true);
+      await signIn('a', false);
+      await signIn('y', true);
+      const mine = async (after: AdminUserListQuery['after']) =>
+        (await f.repository.list({ ...everyone, text: prefix, after })).map((u) =>
+          u.handle.slice(prefix.length + 1),
+        );
+      expect(await mine(null)).toEqual(['y', 'z', 'a', 'b']);
+      expect(await mine({ handle: `${prefix}-y`, pending: true })).toEqual(['z', 'a', 'b']);
+      expect(await mine({ handle: `${prefix}-z`, pending: true })).toEqual(['a', 'b']);
+      expect(await mine({ handle: `${prefix}-a`, pending: false })).toEqual(['b']);
+    });
+
+    it('一覧は、表示名・ユーザー名・メールアドレスのどれかに文字を含む人に絞れる。% と _ もただの文字として比べる', async () => {
+      const f = await create();
+      const key = crypto.randomUUID().slice(0, 8);
+      const byEmail = await f.repository.signIn(`mail_${key}@example.com`, at);
+      await f.repository.updateProfile(byEmail.id, { displayName: `ＴＡＲＯ ${key}` });
+      await f.repository.signIn(`other-${key}@example.com`, at);
+      const found = async (text: string) =>
+        (await f.repository.list({ ...everyone, text })).map((u) => u.handle);
+      expect(await found(`taro ${key}`)).toEqual([byEmail.handle]);
+      expect(await found(`mail_${key}@example`)).toEqual([byEmail.handle]);
+      expect(await found(`%_${key}`)).toEqual([]);
+    });
+
+    it('一覧は、承認待ち・無効・管理者に絞れ、文字と合わせて絞れる', async () => {
+      const f = await create();
+      const prefix = `filter-${crypto.randomUUID().slice(0, 8)}`;
+      const insert = (name: string, role: UserRole, disabled: boolean) =>
+        f.insertUser({
+          email: `${prefix}-${name}@example.com`,
+          handle: `${prefix}-${name}`,
+          role,
+          disabled,
+        });
+      await insert('admin', 'admin', false);
+      await insert('left', 'member', true);
+      await insert('member', 'member', false);
+      await f.repository.signIn(`${prefix}-new@example.com`, at, { pending: true });
+      const listed = async (filter: AdminUserListQuery['filter']) =>
+        (await f.repository.list({ ...everyone, text: prefix, filter })).map((u) =>
+          u.handle.slice(prefix.length + 1),
+        );
+      expect(await listed(null)).toEqual(['new', 'admin', 'left', 'member']);
+      expect(await listed('pending')).toEqual(['new']);
+      expect(await listed('disabled')).toEqual(['left']);
+      expect(await listed('admin')).toEqual(['admin']);
+    });
+  });
+}

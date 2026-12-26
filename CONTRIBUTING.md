@@ -1,0 +1,60 @@
+# 開発の手引き / Contributing
+
+**プルリクエストは、いまは受け付けていません。** 不具合の報告は issue で受け付けますが、返信や修正は約束できません。脆弱性は issue に書かず、[SECURITY.md](./SECURITY.md) の方法で知らせてください。
+
+Apache License 2.0 の範囲で、フォークして自由に変更できます。下は、手元で開発するときと、新しい版を出すときの手順です。構成と開発の決まりは [CLAUDE.md](./CLAUDE.md) にあります。設計の理由は、それぞれのコードのコメントに書いています。
+
+**This project does not accept pull requests at the moment.** You can report bugs as issues, but replies and fixes are not guaranteed. Report vulnerabilities as described in [SECURITY.md](./SECURITY.md), not in an issue. You are free to fork and modify the code under the Apache License 2.0.
+
+## 開発を始める
+
+変更をすぐ反映しながら開発するときは、アプリ本体をホストの `pnpm dev` で動かし、Docker ではミドルウェアだけを起動する（アプリのコンテナと同じポートを使うので、両方は同時に動かさない）。
+
+必要なもの: Node.js 26（`.nvmrc`）、pnpm 10、Docker、[gitleaks](https://github.com/gitleaks/gitleaks#installing)（コミット前の秘密情報の検査に使う）
+
+```bash
+pnpm install
+cp .env.example .env
+docker compose up -d postgres versitygw create-bucket mailpit gotenberg
+pnpm --filter @knowledge/db db:migrate
+pnpm dev
+```
+
+- 画面: http://localhost:3000
+- API: http://localhost:8787/api/v1
+- 届いたメール（ログインのコード・通知）: http://localhost:8025
+
+SSO を手元で試すには、偽物の ID プロバイダーを別の端末で起動し、管理画面の「全体設定」の「SSO」に次の値を入れる（`.env` の `OIDC_*` に書いて `pnpm dev` し直してもよい）。ログインの画面の「SSO でログイン」から、並んだ人を押すとその人として入れる。
+
+```bash
+apps/worker/node_modules/.bin/tsx .claude/skills/verify-knowledge/scripts/fake-idp.mts 18090 http://localhost:3000
+# OIDC_ISSUER=http://127.0.0.1:18090 / OIDC_CLIENT_ID=knowledge / OIDC_CLIENT_SECRET=fake-idp-secret / OIDC_TRUST_EMAIL=true
+```
+
+`pnpm install` で Git フック（[lefthook.yml](./lefthook.yml)）も入る。コミットの前に変えたファイルの Biome と gitleaks、push の前に `pnpm check` が走る。Claude Code からの push では、先に、[CLAUDE.md](./CLAUDE.md) が求める見直し（`/code-review` など）の記録があるかも確かめる。
+
+## よく使うコマンド
+
+| コマンド                                  | 内容                                                         |
+| ----------------------------------------- | ------------------------------------------------------------ |
+| `pnpm check`                              | lint・型検査・テスト・依存の向きの検査をまとめて実行         |
+| `pnpm test`                               | テスト                                                       |
+| `pnpm --filter @knowledge/e2e e2e`        | 主要な流れの E2E テスト（始め方は CLAUDE.md の「コマンド」） |
+| `pnpm depcheck`                           | 依存の向きの検査（中核が外部の製品を読み込んでいないか）     |
+| `pnpm run sbom`                           | ライセンスの検査と SBOM（`sbom.cdx.json`）の作成             |
+| `pnpm --filter @knowledge/db db:generate` | スキーマからマイグレーションを生成                           |
+| `pnpm --filter @knowledge/db db:migrate`  | マイグレーションを DB に当てる                               |
+
+## 新しい版を出す
+
+新しい版は、`main` のコミットに `v1.2.0` の形のタグを付けて push すると出る。
+
+```bash
+git fetch origin main
+git tag v1.2.0 origin/main
+git push origin v1.2.0
+```
+
+[release.yml](./.github/workflows/release.yml) がイメージをビルドして GitHub のレジストリーに置き、配布物だけで起動することを確かめてから、SBOM と一緒に Releases に載せる。版は、使う人が上げるときに設定の変更などの作業が要るならメジャー、機能が増えたならマイナー、直しだけならパッチを上げる。
+
+リポジトリのコードのまま本番の構成を動かすには、`docker buildx bake -f deploy/docker-bake.hcl --load` でイメージを作ってから、`deploy/` で同じ手順を行う。

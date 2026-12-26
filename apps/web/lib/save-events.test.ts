@@ -1,0 +1,102 @@
+import { ORPCError, safe } from '@orpc/client';
+import { describe, expect, it } from 'vitest';
+import { jaErrorText, wordsIn } from '../i18n/testing';
+import type { NoteDraft } from './api';
+import { createdEvent, updatedEvent } from './save-events';
+
+const draft: NoteDraft = {
+  id: 'n1',
+  title: '題',
+  tags: [],
+  emoji: null,
+  aiGenerated: false,
+  markdown: '本文',
+  visibility: 'public',
+  version: 1,
+  publishedRevision: null,
+  readers: [],
+  coEditors: [],
+  editing: null,
+  hasUnpublishedChanges: true,
+  lastEditedByType: 'agent',
+  acceptsComments: true,
+  secrets: { findings: [], complete: true },
+  updatedAt: '2026-12-21T10:00:00+09:00',
+};
+/** 呼び出しの結果を、画面と同じく safe で包む（型は呼び出し先のものに合わせない） */
+const settled = async (promise: Promise<unknown>) => (await safe(promise)) as never;
+const ok = await settled(Promise.resolve(draft));
+/** API が定義したエラー。409 CONFLICT ならいまの下書きを添える */
+const defined = (code: string, status: number, data?: unknown) =>
+  settled(Promise.reject(new ORPCError(code, { defined: true, status, message: 'x', data })));
+const conflict = await defined('CONFLICT', 409, { current: draft });
+const lost = await settled(Promise.reject(new TypeError('fetch failed')));
+
+describe('作成の結果（createdEvent）', () => {
+  it('新しいノートの作成は、成功ならその下書きを、409 ならいまの下書きを食い違いとして渡す', () => {
+    expect(createdEvent('create', ok, wordsIn('Editor'), jaErrorText)).toEqual({
+      type: 'created',
+      current: draft,
+    });
+    expect(createdEvent('create', conflict, wordsIn('Editor'), jaErrorText)).toEqual({
+      type: 'conflicted',
+      current: draft,
+    });
+  });
+
+  it('別の下書きへの退避は、成功でも 409 でも返った下書きを渡し、送った原稿と比べさせる', () => {
+    expect(createdEvent('fork', ok, wordsIn('Editor'), jaErrorText)).toEqual({
+      type: 'forked',
+      current: draft,
+    });
+    expect(createdEvent('fork', conflict, wordsIn('Editor'), jaErrorText)).toEqual({
+      type: 'forked',
+      current: draft,
+    });
+  });
+
+  it('届いたか分からなければ、作成は保存の失敗に、退避は退避の失敗にする', () => {
+    expect(createdEvent('create', lost, wordsIn('Editor'), jaErrorText)).toMatchObject({
+      type: 'failed',
+      unknown: true,
+    });
+    expect(createdEvent('fork', lost, wordsIn('Editor'), jaErrorText)).toMatchObject({
+      type: 'forkFailed',
+      unknown: true,
+    });
+  });
+
+  it('同じ鍵で違う内容（422）は、断られた失敗にする', async () => {
+    const reused = await defined('IDEMPOTENCY_KEY_REUSED', 422);
+    expect(createdEvent('create', reused, wordsIn('Editor'), jaErrorText)).toMatchObject({
+      type: 'failed',
+      unknown: false,
+    });
+  });
+});
+
+describe('自動保存の結果（updatedEvent）', () => {
+  it('成功なら返った下書きを渡し（送った内容と比べるのは状態遷移）、409 ならいまの下書きを食い違いとして渡す', () => {
+    expect(updatedEvent(ok, wordsIn('Editor'), jaErrorText)).toEqual({
+      type: 'saved',
+      current: draft,
+    });
+    expect(updatedEvent(conflict, wordsIn('Editor'), jaErrorText)).toEqual({
+      type: 'conflicted',
+      current: draft,
+    });
+    expect(updatedEvent(lost, wordsIn('Editor'), jaErrorText)).toMatchObject({
+      type: 'failed',
+      unknown: true,
+    });
+  });
+
+  it('ほかの人が編集していて断られたら（409 NOTE_BEING_EDITED）、いまの下書きを渡す', async () => {
+    const refused = await defined('NOTE_BEING_EDITED', 409, { current: draft });
+    expect(updatedEvent(refused, wordsIn('Editor'), jaErrorText)).toEqual({
+      type: 'beingEdited',
+      since: null,
+      current: draft,
+    });
+  });
+});

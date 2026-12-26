@@ -1,0 +1,1 @@
+ALTER TYPE "public"."audit_action" ADD VALUE 'settings.sso_changed' BEFORE 'webhook.created';

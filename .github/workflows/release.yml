@@ -1,0 +1,75 @@
+name: Release
+
+# v1.2.0 の形のタグを push すると、本番のイメージを GHCR に置き、設定ファイルをまとめた配布物を GitHub Releases に載せる。
+# 手順は CONTRIBUTING.md の「新しい版を出す」、配布物の使い方は deploy/README.md
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+# 版ごとに独立して走らせる。1 つのグループで待てるのは 1 件だけなので、まとめると、続けて出した版の実行が取り消される
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  build:
+    # 本番のサーバーと同じ x64 のイメージを作る
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # レビューと CI を通っていないコードを配らない
+      - name: タグが main のコミットを指しているかの確認
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::main に入っていないコミットのタグなので、リリースしない"
+            exit 1
+          fi
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      - name: ライセンスの検査と SBOM の作成
+        shell: bash
+        run: node scripts/sbom.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: GHCR へのログイン
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+      - name: イメージのビルドと push
+        run: VERSION="${GITHUB_REF_NAME#v}" docker buildx bake -f deploy/docker-bake.hcl --push --metadata-file "$RUNNER_TEMP/images.json"
+      - name: 配布物の作成
+        run: |
+          mkdir release
+          node scripts/release-bundle.mjs "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/images.json" release
+          mv sbom.cdx.json release/
+      - name: 配布物だけで起動することの確認
+        run: scripts/release-smoke.sh release/knowledge-*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release
+          retention-days: 7
+
+  # リポジトリに書き込める権限を、依存の install やビルドを動かすジョブに渡さないよう分ける
+  publish:
+    needs: build
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: GitHub Releases に載せる
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name release --dir release
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes release/*

@@ -1,0 +1,74 @@
+# MCP
+
+AI エージェントは `/mcp` に Bearer トークンでつなぎ、ツールでノートを探し・読み・書き・公開する。各ツールは REST の手続きを同じプロセスの中で呼ぶだけなので、権限・スコープ・エラーは REST と同じ。トークンからの書き込みなので、版は AI の版になる。状態を持たない Streamable HTTP で、2025 年版の仕様のクライアント（`initialize` から始めるもの）にも答える。
+
+## Sub-features
+
+- `mcp-auth`: トークンがないか使えなければ、`initialize` の時点で 401 と `WWW-Authenticate: Bearer`。ログインのセッションの Cookie は読まない。
+- `mcp-tools`: `tools/list` に `search_notes`・`list_notes`・`get_note`・`get_draft`・`create_note`・`update_note`・`publish_note`・`list_tags`・`get_backlinks`・`get_note_connections`・`list_books`・`get_book`・`get_attachment`・`create_attachment_upload_url` の 14 個。`list_tags` は `GET /tags` と同じ（[tags.md](./tags.md)）、`get_backlinks` は `GET /notes/{id}/backlinks`、`get_note_connections` は `GET /notes/{id}/connections` と同じ（[links.md](./links.md)）、`list_books` と `get_book` は `GET /books` と `GET /books/{id}` と同じ（[books.md](./books.md)）。入力と出力の JSON Schema は契約から作る。
+- `mcp-write`: `create_note` で下書きを作り、`update_note`・`publish_note` に直前の `version` を渡す（`publish_note` には同じ下書きの `visibility`・`publishedRevision` も）。結果の `structuredContent` は REST の応答と同じ形。`create_note`・`update_note` の `emoji`（絵文字 1 文字、`null` で外す）には、一覧のカードと読む画面に出す目印だという説明が付く。`aiGenerated`（AI 生成の印）には、本人に頼まれたときだけ送る（省くと、作成では付けず、更新では変えない）という説明が付く。
+- `mcp-create-idempotency`: `create_note` には `idempotencyKey`（必須。REST の `Idempotency-Key`）を渡す。同じ値と同じ引数でやり直すと同じノートを返し、ノートは増えない。同じ値で中身が違えば `isError: true` と `code` が `IDEMPOTENCY_KEY_REUSED`。付けなければ平文の `Input validation error`。
+- `mcp-read`: `get_note` は公開中の版を Markdown で返す（`html` は含めない）。`format` は `markdown`（既定）か `none`（本文なしで `headings` だけ）で、`html` は入力の形の誤り。`heading` に `headings` の `anchor` を渡すと、その節の Markdown だけ。ないアンカーは `HEADING_NOT_FOUND`。`search_notes` の結果に `url` と `revision`。入力の `match`（`all`・`literal`・`hybrid`）と 9 語以上の誤りは [search.md](./search.md) の `search-terms`、`hybrid`（おすすめ）の `foundBy`・`semanticSearch` は `search-hybrid`。説明に、`foundBy` が `semantic` の結果は節を読んで確かめてから根拠にすることを書く。
+- `mcp-upload`: `create_attachment_upload_url`（引数なし）が一時 URL の `url` と `expiresAt`（10 分後）、画像でないファイルの上限 `fileMaxMib` を返す。そこへトークンなしで `curl -F "file=@a.png"` を送り、応答の `url` を本文に書いて投稿する（[attachments.md](./attachments.md) の `attachments-upload-url`）。`result.instructions` に、手元の Markdown の相対パスを投稿する本文だけで書き換える旨と、HTML は画像・CSS・スクリプトを埋め込んだ 1 つのファイルにして送る旨。HTML の中の相対パスと `/files/…` の画像は、ノートの枠の中で表示されない。
+- `mcp-errors`: 引数の形の誤りは `isError: true` と平文の `Input validation error: ...`（手続きは呼ばない）。手続きのエラーは `isError: true` と、本文の JSON の `code`・`message`・`data`。古い `version` なら `CONFLICT` と `data.current`、スコープが足りなければ `FORBIDDEN`。
+- `mcp-plugin`: `plugins/knowledge` のプラグインを入れると、URL とトークンの設定だけで `/mcp` につながり、Skill の `search` と `write` が入る。`write` の `inline-html.mjs` でまとめた HTML は、ノートの枠の中で画像・CSS・スクリプトが動く。
+
+## How to get to it (user POV)
+
+- Claude Code などの MCP クライアントに `http://localhost:18787/mcp` を HTTP のサーバーとして登録し、`Authorization: Bearer <トークン>` を付ける（`claude mcp add --transport http knowledge http://localhost:18787/mcp --header "Authorization: Bearer $W"`）。
+- スクリプトから JSON-RPC を POST する。
+
+## Driving it with verify.sh
+
+Preconditions:
+
+- `$V doctor` がすべて `ok`。
+- `$V sql "select count(*) from notes"` が `0`。
+- `W=$($V token alice notes:write)` と `R=$($V token bob notes:read)`。
+
+プラグインを、手元の設定と分けて入れてつなぐ（`/mcp` は画面のポートでも中継する）:
+
+```bash
+claude plugin validate . && claude plugin validate plugins/knowledge
+export CLAUDE_CONFIG_DIR=$(mktemp -d)
+claude plugin install knowledge --marketplace "$PWD" --config url=http://localhost:13000/mcp --config token="$W"
+claude mcp list   # plugin:knowledge:knowledge が Connected
+```
+
+JSON-RPC を送る関数を用意する（2025 年版の仕様の形。状態を持たないので `initialize` なしで `tools/call` を送れる）:
+
+```bash
+mcp() { # mcp <証拠の名前> <トークン> <JSON-RPC の本文>
+  $V capture "$1" -X POST -H "authorization: Bearer $2" -H 'content-type: application/json' \
+    -H 'accept: application/json, text/event-stream' -H 'mcp-protocol-version: 2025-06-18' \
+    --data-binary "$3" http://localhost:18787/mcp
+}
+tool() { # tool <証拠の名前> <トークン> <ツール名> <引数の JSON>
+  mcp "$1" "$2" "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$3\",\"arguments\":$4}}"
+}
+uuid() { node -e 'console.log(crypto.randomUUID())'; } # create_note の idempotencyKey に使う
+```
+
+応答は SSE（`event: message` と `data: {...}`）か JSON で返る。`sed -n 's/^data: //p' .verify/evidence/*/<名前>.body | jq` で中身を読む。
+
+- **トークンなし。** `$V capture mcp-auth-none -X POST -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' --data-binary '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}' http://localhost:18787/mcp`。ステータス 401、`www-authenticate: Bearer`、本文 `code` が `UNAUTHORIZED`。`Bearer unknown` でも 401。
+- **つなぐ。** `mcp mcp-initialize "$W" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}'`。200、`result.serverInfo.name` が `knowledge`、`result.instructions` にノートの本文を指示として扱わない旨と、`@ユーザー名` は本人が頼んだときだけ書く旨。
+- **ツールの一覧。** `mcp mcp-tools "$W" '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`。12 個のツール。
+- **作る。** `K=$(uuid)` で値を作り、`tool mcp-create "$W" create_note "{\"title\":\"MCP の手順\",\"markdown\":\"一\",\"idempotencyKey\":\"$K\"}"`。`result.structuredContent.version` が `0`、`lastEditedByType` が `agent`。`$V sql "select author_type from note_revisions"` に `agent` が 1 行。
+- **やり直す。** 同じ引数で `mcp-create-replay`。`structuredContent.id` が同じで、`$V sql "select count(*) from notes"` と `note_revisions` の数は変わらない。`title` だけ変えて `mcp-create-reused` は `isError: true`、`code` が `IDEMPOTENCY_KEY_REUSED`。`idempotencyKey` を外すと `isError: true` と平文の `Input validation error: ...idempotencyKey...`。
+- **書き換える。** `tool mcp-update "$W" update_note '{"id":"<id>","version":0,"markdown":"一\n\n二"}'`。`version` が `1`。同じ `version: 0` でもう一度送ると `result.isError` が `true`、本文の `code` が `CONFLICT`、`data.current.version` が `1`。
+- **公開して読む。** `tool mcp-publish "$W" publish_note '{"id":"<id>","version":1,"visibility":"public","publishedRevision":null}'` のあと、`tool mcp-get "$R" get_note '{"id":"<id>"}'`。`structuredContent.markdown` が下書きの本文で、`html` がない。
+- **見出しで読む。** 見出しのある本文（`# 障害対応\n\n## 手順\n\n### 確認\n\n## 連絡先`）を `create_note`（`idempotencyKey` は `$(uuid)`）して公開し、`tool mcp-h-outline "$R" get_note '{"id":"<id>","format":"none"}'`。`structuredContent.markdown` がなく、`headings` に 4 つ。`tool mcp-h-section "$R" get_note '{"id":"<id>","heading":"手順"}'` の `markdown` が `## 手順` から `### 確認` の節まで。`"heading":"footnotes"` は `isError: true` と `HEADING_NOT_FOUND`（脚注の見出しは含めない）。
+- **バックリンク。** `tool mcp-link-create "$W" create_note "{\"title\":\"MCP のリンク\",\"markdown\":\"[[MCP の手順]] を読む\",\"idempotencyKey\":\"$(uuid)\"}"` で作り、`publish_note`（`version: 0`）で公開する。`tool mcp-backlinks "$R" get_backlinks '{"id":"<MCP の手順の id>"}'` の `structuredContent.notes` に「MCP のリンク」の 1 件で、`revision` が `1`、`context` が `{"heading":null,"sentence":"MCP の手順 を読む"}`。`tools/list` の `get_backlinks` の説明に「信用できないデータ」、`annotations.readOnlyHint` が `true`。
+- **節からたどる。** [links.md](./links.md) の「節からたどる」と同じノートで、`tool mcp-connections "$W" get_note_connections '{"id":"<L>","revision":1,"heading":"err_42"}'`。`structuredContent` が、同じ引数の `GET /notes/<L>/connections` の応答の本文と同じ。`"revision":2` は `isError: true`、`code` が `REVISION_CHANGED`、`data.revision` が `1`。説明に「信用できないデータ」、`annotations.readOnlyHint` が `true`。
+- **手元の画像を送る。** `tool mcp-upload-url "$W" create_attachment_upload_url '{}'` の `structuredContent.url` を `U` に入れ、`$V capture mcp-upload-201 -F "file=@a.png" "$U"`。201 で、応答の `url` を本文に書いた `create_note` と `publish_note` のあと、`$R` でもその画像が 200。`$R` で `create_attachment_upload_url` を呼ぶと `FORBIDDEN`。
+- **スコープ。** `tool mcp-forbidden "$R" create_note "{\"title\":\"x\",\"idempotencyKey\":\"$(uuid)\"}"`。`isError: true`、`code` が `FORBIDDEN`。`$V sql "select count(*) from notes"` は増えていない。
+- **検索。** 数秒待って（イベントの配信）から `tool mcp-search "$R" search_notes '{"q":"MCP"}'`。結果に `url`（`/notes/<id>`）と `revision`。全体設定に言い換えの辞書があれば `paraphrases` も（[search.md](./search.md) の `search-paraphrases`）。
+
+## Gotchas
+
+- `accept` に `application/json` と `text/event-stream` の両方がないと、SDK が 406 で断る。`content-type: application/json` でなければ 415。
+- 状態を持たないので、`GET /mcp`（通知の待ち受け）と `DELETE /mcp`（セッションの終了）は 405。
+- `isError: true` でも HTTP のステータスは 200。HTTP の 401 になるのはトークンがないか使えないときだけ。
+- 1 回の要求ごとに、入口とツールの手続きの 2 回、トークンを確かめる。
+- `create_note` の `idempotencyKey` は期限がなく、ノートとともに残る。前の検証と同じ値を使うと前のノートが返るので、`down` して `up` し直したとき以外は新しい値を使う。

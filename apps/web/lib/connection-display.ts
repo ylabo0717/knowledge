@@ -1,0 +1,119 @@
+import type { Words } from '../i18n/words';
+import type { NoteConnections } from './api';
+import { sectionLinkPath } from './section-link';
+
+/** 読む画面の「この節の関連」の、つながりの見せ方。何を、なぜ読むかを、応答の根拠だけから言葉にする */
+
+type Relation = NoteConnections['relations'][number];
+type Reason = NoteConnections['suggestions'][number]['reasons'][number];
+type Evidence = NonNullable<Relation['evidence']>;
+
+/** 根拠の文（Markdown の原文の 1 行）が見出しの行か */
+const HEADING_LINE = /^#{1,6}\s/;
+
+/** 根拠の文と、それがどこにあるか */
+export interface EvidenceView {
+  /**
+   * 「このノートの「手順」」「相手のノートの「対処」」。最初の見出しより前なら、どちらのノートかだけ。
+   * いま見ている節そのものなら、書くまでもないので null
+   */
+  where: string | null;
+  /** その節。here はいま読んでいるページの中の見出し、note はほかのノートの節。最初の見出しより前なら null */
+  link: { kind: 'here'; anchor: string } | { kind: 'note'; href: string } | null;
+  /** リンクだけの行と見出しの行（節の名前と同じことを繰り返す）なら空文字列 */
+  text: string;
+}
+
+export interface ConnectionView {
+  note: Relation['note'];
+  /** 相手のどの節を読むかが分かればその節、分からなければノート */
+  href: string;
+  reasons: { label: string; evidence: EvidenceView[] }[];
+}
+
+export interface ConnectionGroup {
+  /** リンク先・候補・リンク元 */
+  kind: 'outgoing' | 'suggested' | 'incoming';
+  items: ConnectionView[];
+}
+
+/**
+ * つながりを、このノートから書いたリンク・候補・このノートへのリンクに分ける（空の組は返さない）。
+ * このノートへのリンクは節によらず同じで、数も多いことがあるので、節に固有の候補より後に置く
+ */
+export function connectionGroups(
+  { source, relations, suggestions }: NoteConnections,
+  t: Words<'Connections'>,
+): ConnectionGroup[] {
+  const range = source.heading === null ? 'note' : 'section';
+
+  const evidenceView = ({ noteId, revision, heading, text: line }: Evidence): EvidenceView => {
+    const text = HEADING_LINE.test(line) ? '' : line;
+    const here = noteId === source.id;
+    const owner = here ? 'here' : 'other';
+    if (heading === null) return { where: t(`owner.${owner}`), link: null, text };
+    const { anchor } = heading;
+    if (here && anchor === source.heading?.anchor) return { where: null, link: null, text };
+    return {
+      where: t(`ownerSection.${owner}`, { text: heading.text }),
+      link: here
+        ? { kind: 'here', anchor }
+        : { kind: 'note', href: sectionLinkPath(noteId, { revision, heading: anchor }) },
+      text,
+    };
+  };
+  /** 節への手掛かりも文もない根拠は、伝えることがないので除く */
+  const evidenceViews = (found: (Evidence | null)[]) =>
+    found
+      .filter((e) => e !== null)
+      .map(evidenceView)
+      .filter((e) => e.link !== null || e.text !== '');
+
+  const relationLabel = ({ direction, scope, evidence }: Relation): string => {
+    if (direction === 'incoming') return t('relation.incoming');
+    if (evidence === null) return t('relation.unknownSection');
+    return t(`relation.${scope}`);
+  };
+  const relationView = (relation: Relation): ConnectionView => ({
+    note: relation.note,
+    href: notePath(relation.note, relation.direction === 'incoming' ? relation.evidence : null),
+    reasons: [{ label: relationLabel(relation), evidence: evidenceViews([relation.evidence]) }],
+  });
+
+  const reasonLabel = (reason: Reason): string =>
+    reason.kind === 'title_mention'
+      ? t('mention', { range, sameTitle: reason.sameTitle ? 'yes' : 'no' })
+      : t('identifier', { identifier: reason.identifier });
+  const targetOf = (reason: Reason) =>
+    reason.kind === 'same_identifier' ? reason.targetEvidence : null;
+
+  const groups: ConnectionGroup[] = [
+    {
+      kind: 'outgoing',
+      items: relations.filter((r) => r.direction === 'outgoing').map(relationView),
+    },
+    {
+      kind: 'suggested',
+      items: suggestions.map(({ note, reasons }) => ({
+        note,
+        href: notePath(note, reasons.map(targetOf).find((e) => e?.heading) ?? null),
+        reasons: reasons.map((reason) => ({
+          label: reasonLabel(reason),
+          evidence: evidenceViews([reason.evidence, targetOf(reason)]),
+        })),
+      })),
+    },
+    {
+      kind: 'incoming',
+      items: relations.filter((r) => r.direction === 'incoming').map(relationView),
+    },
+  ];
+  return groups.filter((group) => group.items.length > 0);
+}
+
+/** 相手のノートのパス。target（相手のノートの根拠）の節が分かれば、その節へのリンク */
+function notePath(note: Relation['note'], target: Evidence | null): string {
+  return target?.heading
+    ? sectionLinkPath(note.id, { revision: target.revision, heading: target.heading.anchor })
+    : `/notes/${encodeURIComponent(note.id)}`;
+}

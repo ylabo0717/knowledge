@@ -1,0 +1,97 @@
+import type {
+  AuditEntry,
+  DueWebhook,
+  Webhook,
+  WebhookFailure,
+  WebhookRepository,
+} from '@knowledge/core';
+import { uuidV7Ids } from '../ids/uuidv7.js';
+import type { MemoryUserRepository } from '../users/memory.js';
+import { newWebhookSecret } from './secret.js';
+
+type Row = Webhook & { secret: string; deliveredSeq: number | null };
+
+const toWebhook = ({ secret: _, deliveredSeq: __, ...webhook }: Row): Webhook => webhook;
+
+/** メモリーに持つ Webhook の送り先。監査ログは users の audits に書く */
+export class MemoryWebhookRepository implements WebhookRepository {
+  private readonly rows = new Map<string, Row>();
+
+  constructor(private readonly users: MemoryUserRepository) {}
+
+  async list(): Promise<Webhook[]> {
+    return [...this.rows.values()]
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1))
+      .map(toWebhook);
+  }
+
+  async create(
+    { id, url, createdAt }: { id: string; url: string; createdBy: string; createdAt: Date },
+    audit: AuditEntry,
+  ): Promise<{ webhook: Webhook; secret: string }> {
+    const row: Row = {
+      id,
+      url,
+      createdAt,
+      lastDeliveredAt: null,
+      attempts: 0,
+      lastError: null,
+      nextAttemptAt: null,
+      secret: newWebhookSecret(),
+      deliveredSeq: null,
+    };
+    this.rows.set(id, row);
+    this.users.audits.push({ id: uuidV7Ids.newId(), ...audit });
+    return { webhook: toWebhook(row), secret: row.secret };
+  }
+
+  async delete(id: string, audit: (url: string) => AuditEntry): Promise<void> {
+    const row = this.rows.get(id);
+    if (row === undefined) return;
+    this.rows.delete(id);
+    this.users.audits.push({ id: uuidV7Ids.newId(), ...audit(row.url) });
+  }
+
+  async retry(id: string, now: Date): Promise<boolean> {
+    const row = this.rows.get(id);
+    if (row === undefined) return false;
+    if (row.nextAttemptAt !== null && row.nextAttemptAt > now) row.nextAttemptAt = now;
+    return true;
+  }
+
+  async listDue(latestSeq: number, now: Date): Promise<DueWebhook[]> {
+    return [...this.rows.values()]
+      .filter(
+        ({ deliveredSeq, nextAttemptAt }) =>
+          (deliveredSeq === null || deliveredSeq < latestSeq) &&
+          (nextAttemptAt === null || nextAttemptAt <= now),
+      )
+      .map(({ id, url, secret, attempts }) => ({ id, url, secret, attempts }));
+  }
+
+  async recordDelivered(id: string, seq: number, at: Date): Promise<void> {
+    const row = this.rows.get(id);
+    if (row === undefined) return;
+    row.deliveredSeq = Math.max(row.deliveredSeq ?? 0, seq);
+    row.lastDeliveredAt = at;
+    row.attempts = 0;
+    row.lastError = null;
+    row.nextAttemptAt = null;
+  }
+
+  async recordFailed(
+    id: string,
+    seq: number,
+    {
+      attempts,
+      reason,
+      nextAttemptAt,
+    }: { attempts: number; reason: WebhookFailure; nextAttemptAt: Date },
+  ): Promise<void> {
+    const row = this.rows.get(id);
+    if (row === undefined || (row.deliveredSeq !== null && row.deliveredSeq >= seq)) return;
+    row.attempts = attempts;
+    row.lastError = reason;
+    row.nextAttemptAt = nextAttemptAt;
+  }
+}

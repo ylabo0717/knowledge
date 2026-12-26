@@ -1,0 +1,98 @@
+diff --git a/dist/logger.cjs b/dist/logger.cjs
+index 5a39a8069635805925748c013c45607ce89eac17..9af0a0cedd4db052cd13fc41cf9b55708b6f3f53 100644
+--- a/dist/logger.cjs
++++ b/dist/logger.cjs
+@@ -645,7 +645,7 @@ var LoggerImpl = class LoggerImpl {
+ 				level,
+ 				message: [rawMessage],
+ 				rawMessage,
+-				timestamp: Date.now(),
++				timestamp: "window" in globalThis ? Date.now() : Math.floor(performance.timeOrigin + performance.now()),
+ 				properties: {}
+ 			};
+ 			attachSourceLocation(record$1, sourceLocation);
+@@ -658,7 +658,7 @@ var LoggerImpl = class LoggerImpl {
+ 		const record = typeof properties === "function" ? {
+ 			category: this.category,
+ 			level,
+-			timestamp: Date.now(),
++			timestamp: "window" in globalThis ? Date.now() : Math.floor(performance.timeOrigin + performance.now()),
+ 			get message() {
+ 				if (cachedMessage == null) cachedMessage = parseMessageTemplate(rawMessage, this.properties);
+ 				return cachedMessage;
+@@ -674,7 +674,7 @@ var LoggerImpl = class LoggerImpl {
+ 		} : {
+ 			category: this.category,
+ 			level,
+-			timestamp: Date.now(),
++			timestamp: "window" in globalThis ? Date.now() : Math.floor(performance.timeOrigin + performance.now()),
+ 			get message() {
+ 				if (cachedMessage == null) cachedMessage = parseMessageTemplate(rawMessage, this.properties);
+ 				return cachedMessage;
+@@ -716,7 +716,7 @@ var LoggerImpl = class LoggerImpl {
+ 			get rawMessage() {
+ 				return realizeMessage()[1];
+ 			},
+-			timestamp: Date.now(),
++			timestamp: "window" in globalThis ? Date.now() : Math.floor(performance.timeOrigin + performance.now()),
+ 			properties: {
+ 				...implicitContext ?? {},
+ 				...properties
+@@ -733,7 +733,7 @@ var LoggerImpl = class LoggerImpl {
+ 			level,
+ 			message: renderMessage(messageTemplate, values),
+ 			rawMessage: messageTemplate,
+-			timestamp: Date.now(),
++			timestamp: "window" in globalThis ? Date.now() : Math.floor(performance.timeOrigin + performance.now()),
+ 			properties: {
+ 				...implicitContext ?? {},
+ 				...properties
+diff --git a/dist/logger.js b/dist/logger.js
+index a9e76ee1659539ff46e6d14bd58bfcb0a25365e4..6e162467a110e8015ac41fc098c2f13f809fded1 100644
+--- a/dist/logger.js
++++ b/dist/logger.js
+@@ -645,7 +645,7 @@ var LoggerImpl = class LoggerImpl {
+ 				level,
+ 				message: [rawMessage],
+ 				rawMessage,
+-				timestamp: Date.now(),
++				timestamp: "window" in globalThis ? Date.now() : Math.floor(performance.timeOrigin + performance.now()),
+ 				properties: {}
+ 			};
+ 			attachSourceLocation(record$1, sourceLocation);
+@@ -658,7 +658,7 @@ var LoggerImpl = class LoggerImpl {
+ 		const record = typeof properties === "function" ? {
+ 			category: this.category,
+ 			level,
+-			timestamp: Date.now(),
++			timestamp: "window" in globalThis ? Date.now() : Math.floor(performance.timeOrigin + performance.now()),
+ 			get message() {
+ 				if (cachedMessage == null) cachedMessage = parseMessageTemplate(rawMessage, this.properties);
+ 				return cachedMessage;
+@@ -674,7 +674,7 @@ var LoggerImpl = class LoggerImpl {
+ 		} : {
+ 			category: this.category,
+ 			level,
+-			timestamp: Date.now(),
++			timestamp: "window" in globalThis ? Date.now() : Math.floor(performance.timeOrigin + performance.now()),
+ 			get message() {
+ 				if (cachedMessage == null) cachedMessage = parseMessageTemplate(rawMessage, this.properties);
+ 				return cachedMessage;
+@@ -716,7 +716,7 @@ var LoggerImpl = class LoggerImpl {
+ 			get rawMessage() {
+ 				return realizeMessage()[1];
+ 			},
+-			timestamp: Date.now(),
++			timestamp: "window" in globalThis ? Date.now() : Math.floor(performance.timeOrigin + performance.now()),
+ 			properties: {
+ 				...implicitContext ?? {},
+ 				...properties
+@@ -733,7 +733,7 @@ var LoggerImpl = class LoggerImpl {
+ 			level,
+ 			message: renderMessage(messageTemplate, values),
+ 			rawMessage: messageTemplate,
+-			timestamp: Date.now(),
++			timestamp: "window" in globalThis ? Date.now() : Math.floor(performance.timeOrigin + performance.now()),
+ 			properties: {
+ 				...implicitContext ?? {},
+ 				...properties

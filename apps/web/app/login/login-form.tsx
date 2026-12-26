@@ -1,0 +1,247 @@
+'use client';
+
+import {
+  EMAIL_MAX_LENGTH,
+  LOGIN_CODE_LENGTH,
+  LOGIN_CODE_LIFETIME_MINUTES,
+} from '@knowledge/contract';
+import { isDefinedError, safe } from '@orpc/client';
+import { type Locale, useLocale, useTranslations } from 'next-intl';
+import { type FormEvent, useEffect, useState } from 'react';
+import { Button } from '../../components/ui/button';
+import { CodeInput } from '../../components/ui/code-input';
+import { Field, FieldLabel } from '../../components/ui/field';
+import { LogInIcon, SendIcon } from '../../components/ui/icons';
+import { Input } from '../../components/ui/input';
+import { browserApi } from '../../lib/api';
+import { useApiErrorMessage } from '../../lib/api-error-message';
+import { enterApp } from '../../lib/enter-app';
+import { safeNextPath } from '../../lib/next-path';
+import { form, touchTarget } from '../styles';
+
+/** 文中の小さな操作。preflight がないので、ボタンの既定の枠と背景を消す。押せない間もフォーカスを残すよう、aria-disabled で止める */
+const textButton = `${touchTarget} cursor-pointer border-0 bg-transparent p-0 text-accent hover:underline aria-disabled:cursor-default aria-disabled:text-muted aria-disabled:no-underline`;
+/** コードを送り直せるようになるまでの秒数。続けて押してメールを重ねて送らないようにする */
+const RESEND_COOLDOWN_SECONDS = 30;
+
+/**
+ * メールアドレスにコードを送り、届いたコードでログインする 2 段階のフォーム。
+ * コードはこのブラウザーの Cookie と結びつくので、メールを開いた端末ではなくこの画面に入力する。
+ * alternative は SSO のボタンの下に置くとき。主なボタンを SSO に譲り、入力欄に最初の焦点を当てない。
+ * chosen はこの端末で選んだ言語。ログインに添えると、本人がまだ選んでいなければ API が本人の言語にする
+ */
+export function LoginForm({
+  chosen,
+  alternative = false,
+}: {
+  chosen: Locale | undefined;
+  alternative?: boolean;
+}) {
+  const t = useTranslations('LoginForm');
+  const locale = useLocale();
+  const errorMessage = useApiErrorMessage();
+  /** コードを送ったアドレス。null ならまだ送っていない */
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function requestCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const email = String(new FormData(event.currentTarget).get('email')).trim();
+    setPending(true);
+    setError(null);
+    const result = await safe(browserApi.auth.requestCode({ email, locale }));
+    setPending(false);
+    if (result.error === null) setSentTo(email);
+    else setError(errorMessage(result.error, t('failed')));
+  }
+
+  if (sentTo !== null) {
+    return (
+      <CodeStep
+        email={sentTo}
+        chosen={chosen}
+        onChangeEmail={() => {
+          setSentTo(null);
+          setError(null);
+        }}
+      />
+    );
+  }
+
+  return (
+    <form className={form} onSubmit={requestCode}>
+      <p>{t('description')}</p>
+      <Field>
+        <FieldLabel>{t('email')}</FieldLabel>
+        <Input
+          name="email"
+          type="email"
+          autoComplete="email"
+          required
+          maxLength={EMAIL_MAX_LENGTH}
+          autoFocus={!alternative}
+        />
+      </Field>
+      {error && (
+        <p role="alert" className="text-danger">
+          {error}
+        </p>
+      )}
+      <div>
+        <Button type="submit" tone={alternative ? 'default' : 'primary'} disabled={pending}>
+          <SendIcon />
+          {t('sendCode')}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * 届いたコードを入れる段。すべての桁がそろったらすぐに送る（ボタンは押さなくてよい）。
+ * 違えばマスを揺らして空にし、打ち直せるようにする。届かないなど、コードを確かめられなかったときは、
+ * 打ったコードを残し、同じコードでもう一度送れるようにする
+ */
+function CodeStep({
+  email,
+  chosen,
+  onChangeEmail,
+}: {
+  email: string;
+  chosen: Locale | undefined;
+  onChangeEmail: () => void;
+}) {
+  const t = useTranslations('LoginForm');
+  const locale = useLocale();
+  const errorMessage = useApiErrorMessage();
+  const [code, setCode] = useState('');
+  /** rejected はコードが違ったときだけ true。マスを赤くするのはこのときだけ（通信やコードの送り直しの失敗では赤くしない） */
+  const [error, setError] = useState<{ message: string; rejected: boolean } | null>(null);
+  /** 違うコードを送った回数。揺れのアニメーションを毎回やり直すため、マスの key に使う */
+  const [failures, setFailures] = useState(0);
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_SECONDS);
+  /** コードは合ったが、管理者の承認を待っている（初めてのログインで、承認が要る設定のとき） */
+  const [awaitingApproval, setAwaitingApproval] = useState(false);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown((s) => s - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  async function login(value: string) {
+    if (pending) return;
+    setPending(true);
+    setError(null);
+    setNotice(null);
+    const result = await safe(browserApi.auth.login({ code: value, locale: chosen }));
+    if (result.error === null) {
+      enterApp(result.data, safeNextPath(new URLSearchParams(window.location.search).get('next')));
+      return;
+    }
+    setPending(false);
+    const code = isDefinedError(result.error) ? result.error.code : null;
+    if (code === 'APPROVAL_PENDING') {
+      setAwaitingApproval(true);
+      return;
+    }
+    const rejected = code === 'LOGIN_FAILED';
+    setError({ message: errorMessage(result.error, t('failed')), rejected });
+    if (!rejected) return;
+    setCode('');
+    setFailures((n) => n + 1);
+  }
+
+  async function resend() {
+    setError(null);
+    setNotice(null);
+    setCooldown(RESEND_COOLDOWN_SECONDS);
+    const result = await safe(browserApi.auth.requestCode({ email, locale }));
+    if (result.error === null) {
+      setCode('');
+      setNotice(t('codeResent'));
+    } else {
+      setError({ message: errorMessage(result.error, t('failed')), rejected: false });
+    }
+  }
+
+  const resendable = cooldown === 0 && !pending;
+  if (awaitingApproval) {
+    return (
+      <div role="status" className={form}>
+        <p>{t('awaitingApproval')}</p>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      className={form}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void login(code);
+      }}
+    >
+      <p>
+        {t.rich('codeSent', {
+          strong: (text) => <strong className="font-semibold">{text}</strong>,
+          email,
+          digits: LOGIN_CODE_LENGTH,
+          minutes: LOGIN_CODE_LIFETIME_MINUTES,
+        })}
+      </p>
+      <div key={failures}>
+        <CodeInput
+          length={LOGIN_CODE_LENGTH}
+          label={t('code')}
+          value={code}
+          onValueChange={(value) => {
+            setCode(value);
+            if (value !== '') setError(null);
+          }}
+          onComplete={(value) => void login(value)}
+          invalid={error?.rejected ?? false}
+          readOnly={pending}
+        />
+      </div>
+      {error && (
+        <p role="alert" className="text-danger">
+          {error.message}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button type="submit" tone="primary" disabled={pending || code.length < LOGIN_CODE_LENGTH}>
+          <LogInIcon />
+          {t('submit')}
+        </Button>
+        <p aria-live="polite" className="text-meta text-muted">
+          {pending ? t('checking') : (notice ?? '')}
+        </p>
+      </div>
+      <div className="flex flex-col gap-1 text-meta">
+        <p className="text-muted">{t('spamHint')}</p>
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          <button
+            type="button"
+            className={textButton}
+            aria-disabled={!resendable}
+            onClick={() => resendable && void resend()}
+          >
+            {cooldown > 0 ? t('resendIn', { cooldown }) : t('resend')}
+          </button>
+          <button
+            type="button"
+            className={textButton}
+            aria-disabled={pending}
+            onClick={() => !pending && onChangeEmail()}
+          >
+            {t('changeEmail')}
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}

@@ -1,0 +1,214 @@
+// @vitest-environment jsdom
+import type { ReactNode } from 'react';
+import { prerender } from 'react-dom/static';
+import { expect, it, vi } from 'vitest';
+import { WithMessages, wordsIn } from '../../../i18n/testing';
+import type { OwnNote } from '../../../lib/api';
+import ja from '../../../messages/ja.json';
+
+const counts = {
+  all: 9,
+  unpublished: 4,
+  changed: 2,
+  public: 3,
+  private: 2,
+  co_editing: 0,
+  tags: [
+    { name: '定例', count: 5 },
+    { name: '設計', count: 1 },
+  ],
+};
+const memo: OwnNote = {
+  id: 'n-1',
+  title: '定例',
+  tags: [],
+  emoji: null,
+  aiGenerated: false,
+  visibility: 'public',
+  provisionalTitle: null,
+  opening: '準備するもの',
+  excerpt: '来年の予算を決める',
+  publishedRevision: null,
+  hasUnpublishedChanges: true,
+  pinned: false,
+  status: 'normal',
+  readers: 0,
+  owner: null,
+  lastEditedByType: 'human',
+  updatedAt: '2026-11-26T01:00:00Z',
+};
+const getCounts = vi.fn(async () => counts);
+const list = vi.fn(async () => ({
+  notes: [memo],
+  nextCursor: null,
+  highlights: ['予算'],
+}));
+vi.mock('server-only', () => ({}));
+vi.mock('../../../lib/api-server', async (original) => ({
+  ...(await original<typeof import('../../../lib/api-server')>()),
+  serverApi: async () => ({
+    me: {
+      notes: {
+        list: () => list(),
+        counts: () => getCounts(),
+      },
+    },
+  }),
+}));
+vi.mock('next-intl/server', () => ({
+  getTranslations: async (namespace: Parameters<typeof wordsIn>[0]) => wordsIn(namespace),
+  getLocale: async () => 'ja',
+  getMessages: async () => ja,
+}));
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof import('next/navigation')>()),
+  useRouter: () => ({ refresh() {} }),
+}));
+
+import type { OwnNotesQuery } from '../../../lib/own-notes';
+import { ownNotesView } from './own-notes';
+
+async function documentOf(part: ReactNode) {
+  const { prelude } = await prerender(<WithMessages>{part}</WithMessages>);
+  return new DOMParser().parseFromString(await new Response(prelude).text(), 'text/html');
+}
+
+/** 絞り込みのリンク。名前（読み上げの名前があればそれ）で引く */
+async function filtersOf(query: OwnNotesQuery, open?: string) {
+  const { filters } = await ownNotesView(query, open);
+  const links = [...(await documentOf(filters)).querySelectorAll('nav a')];
+  return Object.fromEntries(
+    links.map((link) => [
+      link.getAttribute('aria-label') ?? link.querySelector('span')?.textContent,
+      {
+        href: decodeURIComponent(link.getAttribute('href') ?? ''),
+        current: link.hasAttribute('aria-current'),
+        count: /(\d+) 件/.exec(link.textContent ?? '')?.[1],
+      },
+    ]),
+  );
+}
+
+it('状態とタグを重ねて絞れる。片方を押してももう片方を保ち、選んでいるタグをもう一度押すと外れる', async () => {
+  const filters = await filtersOf({ state: 'private', tag: '定例', cursor: 'c' }, 'n-1');
+  expect(filters).toMatchObject({
+    すべて: { href: '/me/notes/n-1?tag=定例', current: false },
+    未公開の変更: { href: '/me/notes/n-1?state=changed&tag=定例', current: false },
+    非公開: { href: '/me/notes/n-1?state=private&tag=定例', current: true },
+    'タグ「定例」の絞り込みを外す': { href: '/me/notes/n-1?state=private', current: true },
+    設計: { href: '/me/notes/n-1?state=private&tag=設計', current: false },
+  });
+});
+
+it('選んでいるタグのノートがなくなっても、そのタグを外せる', async () => {
+  expect(await filtersOf({ state: 'public', tag: '終わった企画' })).toMatchObject({
+    'タグ「終わった企画」の絞り込みを外す': { href: '/me/notes?state=public', current: true },
+  });
+});
+
+it('件数は、押した先に並ぶ件数と合うときだけ出す', async () => {
+  const shown = async (query: OwnNotesQuery) => {
+    const { 未公開の変更: state, 設計: tag } = await filtersOf(query);
+    return [state?.count, tag?.count];
+  };
+  expect(await shown({ state: 'all' })).toEqual(['2', '1']);
+  // 状態で絞っている間にタグを押すと両方で絞るので、タグだけの件数は合わない。逆も同じ
+  expect(await shown({ state: 'private' })).toEqual(['2', undefined]);
+  expect(await shown({ state: 'all', tag: '定例' })).toEqual([undefined, '1']);
+  expect(await shown({ state: 'private', tag: '定例' })).toEqual([undefined, undefined]);
+  expect(await shown({ state: 'all', q: '予算' })).toEqual([undefined, undefined]);
+});
+
+it('検索欄は、開いているノートと状態とタグを保って送る。言葉を外しても、状態とタグは残る', async () => {
+  const query = { state: 'changed', tag: '定例', q: '予算 会議', match: 'literal', cursor: 'c' };
+  const { search, list } = await ownNotesView(query as OwnNotesQuery, 'n-1');
+  const form = (await documentOf(search)).querySelector('form');
+  expect(form?.getAttribute('action')).toBe('/me/notes/n-1');
+  expect([...(form?.querySelectorAll('input') ?? [])].map((i) => [i.name, i.value])).toEqual([
+    ['q', '予算 会議'],
+    ['state', 'changed'],
+    ['tag', '定例'],
+  ]);
+  const clear = [...(await documentOf(list)).querySelectorAll('a')].find(
+    (a) => a.textContent === '検索の言葉を外す',
+  );
+  expect(decodeURIComponent(clear?.getAttribute('href') ?? '')).toBe(
+    '/me/notes/n-1?state=changed&tag=定例',
+  );
+});
+
+it('絞り込みを替えても、検索の言葉と一致のしかたを保つ', async () => {
+  const filters = await filtersOf({ state: 'all', q: '予算', match: 'literal' });
+  expect(filters).toMatchObject({
+    公開中: { href: '/me/notes?state=public&q=予算&match=literal' },
+    設計: { href: '/me/notes?tag=設計&q=予算&match=literal' },
+  });
+});
+
+it('検索すると、行の書き出しの代わりに、一致したところの抜粋を印を付けて出す', async () => {
+  const row = async (query: OwnNotesQuery) =>
+    (await documentOf((await ownNotesView(query)).list)).querySelector('li');
+  const found = await row({ state: 'all', q: '予算' });
+  expect(found?.textContent).toContain('来年の予算を決める');
+  expect(found?.textContent).not.toContain('準備するもの');
+  expect(found?.querySelector('mark')?.textContent).toBe('予算');
+});
+
+it('語が多すぎれば API を呼ばずに、語を減らすか連続一致で検索するよう案内する', async () => {
+  list.mockClear();
+  const q = 'a b c d e f g h i';
+  const view = await ownNotesView({ state: 'public', q });
+  const page = await documentOf(view.list);
+  expect(list).not.toHaveBeenCalled();
+  expect(page.body.textContent).toContain('8 語まで');
+  expect(page.querySelector('a')?.getAttribute('href')).toBe(
+    '/me/notes?state=public&q=a+b+c+d+e+f+g+h+i&match=literal',
+  );
+});
+
+it('言葉が長すぎれば API を呼ばずに、短くするよう案内する', async () => {
+  list.mockClear();
+  const view = await ownNotesView({ state: 'all', q: 'が'.repeat(201) });
+  const page = await documentOf(view.list);
+  expect(list).not.toHaveBeenCalled();
+  expect(page.body.textContent).toContain('200 文字まで');
+  expect(page.querySelector('button')).toBeNull();
+});
+
+it('共同編集の絞り込みは、共同編集のノートがあるか、選んでいるときだけ出す', async () => {
+  const shows = async (query: OwnNotesQuery) => (await filtersOf(query)).共同編集;
+  expect(await shows({ state: 'all' })).toBeUndefined();
+  expect(await shows({ state: 'co_editing' })).toMatchObject({ current: true });
+  counts.co_editing = 2;
+  expect(await shows({ state: 'all' })).toEqual({
+    href: '/me/notes?state=co_editing',
+    current: false,
+    count: '2',
+  });
+  counts.co_editing = 0;
+});
+
+it('件数を取れないときは、共同編集の絞り込みを件数なしで出す', async () => {
+  getCounts.mockRejectedValueOnce(new Error('500'));
+  expect((await filtersOf({ state: 'all' })).共同編集).toEqual({
+    href: '/me/notes?state=co_editing',
+    current: false,
+    count: undefined,
+  });
+});
+
+it('共同編集のノートの行には持ち主を出し、ピン留めのボタンと読まれた人数は出さない', async () => {
+  const owner = { id: 'u-bob', handle: 'bob', displayName: '鈴木', disabled: false };
+  const row = async () =>
+    (await documentOf((await ownNotesView({ state: 'co_editing' })).list)).querySelector('li');
+  expect((await row())?.querySelector('button')).not.toBeNull();
+  list.mockResolvedValueOnce({
+    notes: [{ ...memo, owner, readers: null }],
+    nextCursor: null,
+    highlights: [],
+  });
+  const shared = await row();
+  expect(shared?.textContent).toContain('持ち主: 鈴木');
+  expect(shared?.querySelector('button')).toBeNull();
+  expect(shared?.textContent).not.toContain('人に読まれ');
+});

@@ -1,0 +1,191 @@
+// @vitest-environment jsdom
+
+import { ORPCError } from '@orpc/client';
+import { act, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WithMessages } from '../../../i18n/testing';
+import type { SiteSettings } from '../../../lib/api';
+
+/** 送った要求と、順に返す応答 */
+const api = vi.hoisted(() => ({
+  sent: [] as unknown[],
+  answers: [] as (() => Promise<unknown>)[],
+}));
+vi.mock('../../../lib/api', () => ({
+  browserApi: {
+    admin: {
+      settings: {
+        update: (input: unknown) => {
+          api.sent.push(input);
+          const answer = api.answers.shift();
+          if (answer === undefined) throw new Error('応答を用意していない');
+          return answer();
+        },
+      },
+    },
+  },
+}));
+
+import { SettingsForm } from './settings-form';
+
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  api.sent = [];
+  api.answers = [];
+  const container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+const settingsOf = (...searchParaphrases: string[][]): SiteSettings => ({
+  defaultEditorMode: 'live',
+  searchParaphrases,
+  fileMaxMib: 100,
+});
+const opened = settingsOf(['見積', '見積り']);
+const others: SiteSettings = {
+  defaultEditorMode: 'source',
+  searchParaphrases: [
+    ['見積', '見積り'],
+    ['稟議', '決裁'],
+  ],
+  fileMaxMib: 200,
+};
+
+const show = (form: ReactNode) => act(async () => root.render(<WithMessages>{form}</WithMessages>));
+const textarea = () => {
+  const found = document.querySelector<HTMLTextAreaElement>('[name=searchParaphrases]');
+  if (found === null) throw new Error('言い換えの欄がない');
+  return found;
+};
+const type = (value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+      textarea(),
+      value,
+    );
+    textarea().dispatchEvent(new Event('input', { bubbles: true }));
+  });
+const save = () => act(async () => textarea().form?.requestSubmit());
+const text = () => document.body.textContent;
+const alertText = () => document.querySelector('[role=alert]')?.textContent;
+
+const accept = (settings: SiteSettings) => async () => settings;
+const conflict = (current: SiteSettings) => async () => {
+  throw new ORPCError('CONFLICT', { defined: true, status: 409, data: { current } });
+};
+const lost = async () => {
+  throw new TypeError('Failed to fetch');
+};
+
+describe('SettingsForm', () => {
+  it('開いたときの全体設定を一緒に送り、続けて保存するときは保存した設定をもとにする', async () => {
+    const [first, second] = [settingsOf(['PC', 'パソコン']), settingsOf(['重い', '遅い'])];
+    api.answers = [accept(first), accept(second)];
+    await show(<SettingsForm initial={opened} />);
+    await type('PC、パソコン');
+    await save();
+    await type('重い、遅い');
+    await save();
+    expect(api.sent).toEqual([
+      { ...first, base: opened },
+      { ...second, base: first },
+    ]);
+    expect(text()).toContain('保存しました');
+  });
+
+  it('利用状況から足しに来た言い換えは欄にだけ入れ、もとの設定には足さない', async () => {
+    const draft = settingsOf(['見積', '見積り'], ['有休', '有給']);
+    api.answers = [accept(draft)];
+    await show(<SettingsForm initial={opened} draft={draft} />);
+    expect(textarea().value).toBe('見積、見積り\n有休、有給');
+    await save();
+    expect(api.sent).toEqual([{ ...draft, base: opened }]);
+  });
+
+  it('ほかの画面が先に変えていたら、書いたものを残して最新の設定を見せ、もう一度保存すると、見せた設定をもとに上書きする', async () => {
+    const mine = settingsOf(['見積', '見積り'], ['PC', 'パソコン']);
+    api.answers = [conflict(others), accept(mine)];
+    await show(<SettingsForm initial={opened} />);
+    await type('見積、見積り\nPC、パソコン');
+    await save();
+    expect(text()).not.toContain('保存しました');
+    expect(alertText()).toContain('保存していません');
+    expect(text()).toContain('稟議、決裁');
+    expect(text()).toContain('記法を常に表示');
+    expect(textarea().value).toBe('見積、見積り\nPC、パソコン');
+
+    await save();
+    expect(api.sent[1]).toEqual({ ...mine, base: others });
+    expect(text()).toContain('保存しました');
+    expect(text()).not.toContain('稟議、決裁');
+  });
+
+  it('画像でないファイルの上限を変えて保存し、ほかの画面が先に変えていたら最新の上限も見せる', async () => {
+    const mine = { ...opened, fileMaxMib: 300 };
+    api.answers = [conflict(others), accept(mine)];
+    await show(<SettingsForm initial={opened} />);
+    const limit = document.querySelector<HTMLInputElement>('[name=fileMaxMib]');
+    if (limit === null) throw new Error('上限の欄がない');
+    expect(limit.value).toBe('100');
+    limit.value = '300';
+    await save();
+    expect(api.sent[0]).toEqual({ ...mine, base: opened });
+    expect(document.querySelector('dl')?.textContent).toContain('200');
+    await save();
+    expect(api.sent[1]).toEqual({ ...mine, base: others });
+    expect(text()).toContain('保存しました');
+  });
+
+  it('最新の設定に言い換えがなければ、ないと分かるように見せる', async () => {
+    api.answers = [conflict(settingsOf())];
+    await show(<SettingsForm initial={opened} />);
+    await type('PC、パソコン');
+    await save();
+    expect(text()).toContain('登録なし');
+  });
+
+  it('応答だけが届かなかった自分の保存とは食い違いにせず、それをもとに送り直す', async () => {
+    const [first, second] = [settingsOf(['PC', 'パソコン']), settingsOf(['重い', '遅い'])];
+    api.answers = [lost, conflict(first), accept(second)];
+    await show(<SettingsForm initial={opened} />);
+    await type('PC、パソコン');
+    await save();
+    expect(alertText()).toContain('保存できませんでした');
+    await type('重い、遅い');
+    await save();
+    expect(api.sent.slice(1)).toEqual([
+      { ...second, base: opened },
+      { ...second, base: first },
+    ]);
+    expect(text()).toContain('保存しました');
+  });
+
+  it.each([
+    ['保存できた', accept(settingsOf(['重い', '遅い']))],
+    ['ほかの画面の変更だと知らせた', conflict(settingsOf(['稟議', '決裁']))],
+  ])(
+    '応答の届かなかった保存のあとに%sら、あとでほかの管理者が同じ設定にしても、自分の保存と取り違えて上書きしない',
+    async (_, settled) => {
+      const first = settingsOf(['PC', 'パソコン']);
+      api.answers = [lost, settled, conflict(first)];
+      await show(<SettingsForm initial={opened} />);
+      await type('PC、パソコン');
+      await save();
+      await type('重い、遅い');
+      await save();
+      await type('有休、有給');
+      await save();
+      expect(api.sent).toHaveLength(3);
+      expect(alertText()).toContain('保存していません');
+      expect(text()).toContain('PC、パソコン');
+    },
+  );
+});

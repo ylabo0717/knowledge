@@ -1,0 +1,106 @@
+// @vitest-environment jsdom
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { WithMessages } from '../../../i18n/testing';
+
+const tokens = vi.hoisted(() => ({
+  create: vi.fn(async ({ name }: { name: string }) => ({ name, secret: 'issued-secret' })),
+  revoke: async () => ({}),
+}));
+vi.mock('../../../lib/api', () => ({ API_PREFIX: '/api/v1', browserApi: { me: { tokens } } }));
+/** 一覧の読み直し。失効した行が消える */
+const refresh = vi.hoisted(() => ({ current: () => {} }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: () => refresh.current() }),
+}));
+
+import { IssueToken } from './issue-token';
+import { RevokeTokenButton } from './revoke-token-button';
+
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  refresh.current = () => {};
+  vi.unstubAllGlobals();
+});
+
+const button = (name: string) =>
+  [...document.querySelectorAll('button')].find(
+    (el) => el.getAttribute('aria-label') === name || el.textContent === name,
+  );
+
+it('発行したら、フォーカスを発行した値の欄に移す。API の仕様書を開いても値を失わない', async () => {
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <IssueToken admin={false} />
+      </WithMessages>,
+    ),
+  );
+  const name = document.querySelector<HTMLInputElement>('input[name=name]');
+  if (name === null) throw new Error('名前の欄がない');
+  name.value = '連携';
+  await act(async () => name.form?.requestSubmit());
+  expect(document.activeElement?.getAttribute('role')).toBe('status');
+  expect(document.activeElement?.textContent).toContain('issued-secret');
+  // 同じタブで開くと、二度と出せない値がコピーする前に消える
+  const spec = document.querySelector('a[href="/api/v1/openapi.json"]');
+  expect(spec?.getAttribute('target')).toBe('_blank');
+});
+
+it('発行を待つ間にほかの所へ移ったら、フォーカスを奪わない', async () => {
+  let respond = () => {};
+  tokens.create.mockImplementationOnce(
+    ({ name }) =>
+      new Promise((resolve) => {
+        respond = () => resolve({ name, secret: 'issued-secret' });
+      }),
+  );
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <IssueToken admin={false} />
+        <button type="button" id="elsewhere">
+          ほかの操作
+        </button>
+      </WithMessages>,
+    ),
+  );
+  const name = document.querySelector<HTMLInputElement>('input[name=name]');
+  if (name === null) throw new Error('名前の欄がない');
+  name.value = '連携';
+  name.focus();
+  await act(async () => name.form?.requestSubmit());
+  document.getElementById('elsewhere')?.focus();
+  await act(async () => respond());
+  expect(document.querySelector('[role=status]')?.textContent).toContain('issued-secret');
+  expect(document.activeElement?.id).toBe('elsewhere');
+});
+
+it('失効させて行が消えたら、フォーカスを一覧の見出しに移す', async () => {
+  const list = (names: string[]) => (
+    <WithMessages>
+      <h2 id="token-list" tabIndex={-1}>
+        発行したトークン
+      </h2>
+      {names.map((name) => (
+        <RevokeTokenButton key={name} tokenId={name} name={name} headingId="token-list" />
+      ))}
+    </WithMessages>
+  );
+  await act(async () => root.render(list(['連携'])));
+  refresh.current = () => root.render(list([]));
+  await act(async () => document.querySelector('button')?.click());
+  await act(async () => button('失効させる')?.click());
+  expect(document.querySelector('button')).toBeNull();
+  expect(document.activeElement?.id).toBe('token-list');
+});

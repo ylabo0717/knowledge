@@ -1,0 +1,14 @@
+// フォーカスの線を、消すクラスで消していないかを調べる。
+// Tailwind の outline-none は、同じ要素の focus-visible:outline-2 などの線の種類も none にするので、並べると線が出ない。
+// 外側の線を ::after に描く書き方（focus-visible:after:outline-2）は、別の要素なので当てはまらない。
+language js
+
+or {
+  JsStringLiteralExpression(),
+  JsxString(),
+  JsTemplateChunkElement()
+} as $s where {
+  $s <: r"(?s).*(?:^|[\s\"'`])outline-none(?:[\s\"'`]|$).*",
+  $s <: r"(?s).*(?:^|[\s\"'`])focus(?:-visible|-within)?:outline-[0-9].*",
+  register_diagnostic(span=$s, message="outline-none があると、focus-visible:outline-2 などの線が出ない。outline-none を外す")
+}

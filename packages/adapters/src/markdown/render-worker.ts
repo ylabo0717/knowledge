@@ -1,0 +1,55 @@
+import { parentPort } from 'node:worker_threads';
+import type { BodyFile, MentionTarget, NoteLink } from '@knowledge/core';
+import { type LinkRef, renderNote } from '@knowledge/markdown';
+
+/**
+ * worker スレッドで動く、Markdown の変換の本体。WorkerMarkdownRenderer（worker.ts）が起動し、
+ * 本文と、内部リンクのリンク先・@ユーザー名 で呼んだ人・本文に書いたファイル（resolve が返したもの）を送ると、HTML・リンク・見出し・抜粋・リンクのまわり・呼んだ人を返す。
+ * HTML の [[タイトル]] と #番号 のリンクと、返すリンクのリンク先は、どちらも送られたリンク先から決める。
+ * Node が型を取り除いてそのまま読むので、TypeScript だけの書き方（enum など）は使わない。ここから読む
+ * パッケージ（@knowledge/markdown など）の中の相対パスの import は、.js ではなく .ts の拡張子で書く
+ */
+const port = parentPort;
+if (port === null) throw new Error('worker スレッドとして起動してください');
+type Request = {
+  markdown: string;
+  targets: NoteLink[];
+  people: MentionTarget[];
+  files: BodyFile[];
+  idPrefix?: string;
+};
+port.on('message', async ({ markdown, targets, people, files, idPrefix }: Request) => {
+  const byTitle = new Map<string, string | null>();
+  const byNumber = new Map<number, string | null>();
+  const byId = new Map<string, string | null>();
+  for (const l of targets) {
+    if (l.kind === 'title') byTitle.set(l.title, l.targetId);
+    else if (l.kind === 'number') byNumber.set(l.number, l.targetId);
+    else byId.set(l.id, l.targetId);
+  }
+  const targetOf = (ref: LinkRef): string | null =>
+    (ref.kind === 'title'
+      ? byTitle.get(ref.title)
+      : ref.kind === 'number'
+        ? byNumber.get(ref.number)
+        : byId.get(ref.id)) ?? null;
+  const byHandle = new Map(people.map((p) => [p.handle, p.userId]));
+  const byFile = new Map(files.map((file) => [file.attachmentId, file]));
+  const { html, links, headings, excerpt, linkContexts, mentions } = await renderNote(markdown, {
+    resolveTitle: (title) => byTitle.get(title) ?? undefined,
+    idPrefix,
+    resolveNumber: (number) => byNumber.get(number) ?? undefined,
+    resolveMention: (handle) => byHandle.get(handle),
+    resolveFile: (attachmentId) => byFile.get(attachmentId),
+  });
+  port.postMessage({
+    html,
+    links: links.map((ref) => ({ ...ref, targetId: targetOf(ref) })),
+    headings,
+    excerpt,
+    linkContexts,
+    mentions,
+  });
+});
+// 読み込み終えたことを知らせる
+port.postMessage('ready');

@@ -1,0 +1,126 @@
+// @vitest-environment jsdom
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { WithMessages } from '../../../i18n/testing';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({}), usePathname: () => '/notes/n' }));
+const notes = vi.hoisted(() => ({
+  like: vi.fn(),
+  unlike: vi.fn(),
+  bookmark: vi.fn(),
+  unbookmark: vi.fn(),
+}));
+vi.mock('../../../lib/api', () => ({ browserApi: { notes } }));
+
+import { BookmarkButton } from '../../bookmark-button';
+import { LikeButton, LikeScope } from './like-button';
+import { SideReactions } from './side-reactions';
+
+let root: Root;
+// ブックマークの状態はノートごとにタブで覚えるので、テストごとに別のノートにする
+let id = 'n-0';
+const inSide = (name: string) => find('aside', name);
+const inBody = (name: string) => find('section', name);
+const find = (area: string, name: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>(`${area} button`)].find((button) =>
+    button.textContent?.includes(name),
+  );
+const press = (button: HTMLButtonElement | undefined) => act(async () => button?.click());
+const pressed = (name: string) =>
+  [inSide(name), inBody(name)].map((button) => button?.getAttribute('aria-pressed'));
+
+const render = (canLike: boolean) =>
+  act(async () =>
+    root.render(
+      <WithMessages>
+        <LikeScope id={id} initial={{ count: 2, liked: false }} canLike={canLike} hint={null}>
+          <SideReactions id={id} bookmarked={false} />
+          <section>
+            <LikeButton place="bottom" />
+            <BookmarkButton id={id} initial={false} place="note-bottom" />
+          </section>
+        </LikeScope>
+      </WithMessages>,
+    ),
+  );
+
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  for (const call of Object.values(notes)) call.mockReset();
+  id = `n-${Number(id.slice(2)) + 1}`;
+  root = createRoot(document.body);
+  await render(true);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  vi.unstubAllGlobals();
+});
+
+it('いいねは、本文の横と下のどちらで押しても、両方の状態と数がそろう', async () => {
+  notes.like.mockResolvedValue({ count: 3, liked: true });
+  notes.unlike.mockResolvedValue({ count: 2, liked: false });
+  await press(inSide('いいね'));
+  expect(pressed('いいね')).toEqual(['true', 'true']);
+  expect(inBody('いいね')?.textContent).toContain('3');
+  await press(inBody('いいね'));
+  expect(pressed('いいね')).toEqual(['false', 'false']);
+  expect(inSide('いいね')?.textContent).toContain('2');
+});
+
+it('いいねを送っている間は、どちらのボタンからも送らない', async () => {
+  let answer: (likes: { count: number; liked: boolean }) => void = () => {};
+  notes.like.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  await press(inSide('いいね'));
+  await press(inBody('いいね'));
+  expect(notes.like).toHaveBeenCalledTimes(1);
+  await act(async () => answer({ count: 3, liked: true }));
+  expect(pressed('いいね')).toEqual(['true', 'true']);
+});
+
+it('いいねできなければ状態を変えず、押したボタンのそばにだけ知らせる', async () => {
+  notes.like.mockRejectedValue(new TypeError('Failed to fetch'));
+  await press(inSide('いいね'));
+  expect(pressed('いいね')).toEqual(['false', 'false']);
+  expect(document.querySelector('aside [role=alert]')?.textContent).toContain(
+    'いいねできませんでした',
+  );
+  expect(document.querySelector('section [role=alert]')).toBeNull();
+});
+
+it('本文の横のブックマークを押すと下のボタンもそろい、結果を読み上げる', async () => {
+  notes.bookmark.mockResolvedValue({ bookmarked: true });
+  await press(inSide('ブックマーク'));
+  expect(pressed('ブックマーク')).toEqual(['true', 'true']);
+  expect(document.querySelector('aside [role=status]')?.textContent).toContain(
+    'ブックマークしました',
+  );
+  // 読み上げだけの文なので、見えないリンクに Tab で止まらせない
+  expect(document.querySelector('aside a')).toBeNull();
+});
+
+it('いいねできない人には、本文の下に数だけを出し、ボタンはどこにも出さない', async () => {
+  await render(false);
+  expect(pressed('いいね')).toEqual([undefined, undefined]);
+  expect(document.querySelector('section')?.textContent).toContain('いいね 2');
+  expect(document.querySelector('aside')?.textContent).not.toContain('いいね');
+  expect(inSide('ブックマーク')).toBeDefined();
+});
+
+it('本文の横で続けて失敗したら、重ならないよう、後に押したほうのわけだけを出す', async () => {
+  notes.like.mockRejectedValue(new TypeError('Failed to fetch'));
+  notes.bookmark.mockRejectedValue(new TypeError('Failed to fetch'));
+  const alerts = () =>
+    [...document.querySelectorAll('aside [role=alert]')].map((alert) => alert.textContent);
+  await press(inSide('いいね'));
+  await press(inSide('ブックマーク'));
+  expect(alerts()).toEqual([expect.stringContaining('ブックマークできませんでした')]);
+  // ボタンの隣の数を押しただけでは変わらない
+  await act(async () =>
+    document.querySelector<HTMLElement>('aside button ~ span[aria-hidden]')?.click(),
+  );
+  expect(alerts()).toEqual([expect.stringContaining('ブックマークできませんでした')]);
+  await press(inSide('いいね'));
+  expect(alerts()).toEqual([expect.stringContaining('いいねできませんでした')]);
+});

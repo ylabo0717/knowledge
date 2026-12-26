@@ -1,0 +1,53 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+const recordView = vi.hoisted(() => vi.fn());
+vi.mock('../../../lib/api', () => ({ browserApi: { notes: { recordView } } }));
+
+import { noteReads } from '../../../lib/read-notes';
+import { READ_AFTER_MS, ViewRecorder } from './view-recorder';
+
+let root: Root;
+const open = (id: string) => act(async () => root.render(<ViewRecorder id={id} />));
+const wait = (ms: number) => act(async () => vi.advanceTimersByTime(ms));
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  recordView.mockReset().mockResolvedValue(undefined);
+  root = createRoot(document.createElement('div'));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+it('5 秒見えていたら 1 回だけ送り、記録が済んだノートを既読として覚える', async () => {
+  let finish = () => {};
+  recordView.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+  await open('n-1');
+  await wait(READ_AFTER_MS - 1);
+  expect(recordView).not.toHaveBeenCalled();
+  await wait(1);
+  expect(recordView).toHaveBeenCalledExactlyOnceWith({ params: { id: 'n-1' }, body: {} });
+  expect(noteReads.get('n-1')?.on).toBeUndefined();
+  await act(async () => finish());
+  expect(noteReads.get('n-1')?.on).toBe(true);
+});
+
+it('5 秒たつ前に離れたら送らず、記録に失敗したら覚えない', async () => {
+  await open('n-short');
+  await wait(READ_AFTER_MS - 1);
+  await act(async () => root.render(null));
+  await wait(READ_AFTER_MS);
+  expect(recordView).not.toHaveBeenCalled();
+
+  recordView.mockRejectedValue(new TypeError('Failed to fetch'));
+  await open('n-failed');
+  await wait(READ_AFTER_MS);
+  expect(recordView).toHaveBeenCalledOnce();
+  expect(noteReads.get('n-failed')?.on).toBeUndefined();
+});

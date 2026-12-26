@@ -1,0 +1,532 @@
+import {
+  type AdminUserFilter,
+  type AdminUserListQuery,
+  type AdminUserSummary,
+  type AuditEntry,
+  type AuditLogRecord,
+  type AuditLogRepository,
+  avatarStorageKey,
+  type Locale,
+  type MentionTarget,
+  type NoteOwner,
+  type SiteSettings,
+  type SiteSettingsRepository,
+  type SsoIdentity,
+  type User,
+  type UserProfileChanges,
+  type UserRepository,
+  type UserRole,
+} from '@knowledge/core';
+import { type Db, schema } from '@knowledge/db';
+import { and, asc, desc, eq, inArray, isNull, lt, max, ne, or, type SQL, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
+import { reserveCleanup, takeReservation } from '../storage-cleanups/postgres.js';
+
+const { users, userIdentities, sessions, auditLogs, siteSettings } = schema;
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+const columns = {
+  id: users.id,
+  handle: users.handle,
+  displayName: users.displayName,
+  email: users.email,
+  role: users.role,
+  status: users.status,
+  editorMode: users.editorMode,
+  locale: users.locale,
+  avatarId: users.avatarId,
+  notificationMails: {
+    published: users.mailOnPublished,
+    comment: users.mailOnComment,
+    reply: users.mailOnReply,
+    mention: users.mailOnMention,
+    shared: users.mailOnShared,
+    invited: users.mailOnInvited,
+    like: users.mailOnLike,
+    link: users.mailOnLink,
+    weekly: users.mailOnWeekly,
+  },
+  profileConfirmedAt: users.profileConfirmedAt,
+  introduction: {
+    affiliation: users.affiliation,
+    bio: users.bio,
+    interests: users.interests,
+    interestsUpdatedAt: users.interestsUpdatedAt,
+  },
+  pickedNoteIds: users.pickedNoteIds,
+};
+
+type Status = (typeof users.status.enumValues)[number];
+
+type Row = Omit<User, 'disabled' | 'pending' | 'profileConfirmed'> & {
+  status: Status;
+  profileConfirmedAt: Date | null;
+};
+
+const toUser = ({ status, profileConfirmedAt, ...row }: Row): User => ({
+  ...row,
+  disabled: status === 'disabled',
+  pending: status === 'pending',
+  profileConfirmed: profileConfirmedAt !== null,
+});
+
+type NameColumn = typeof users.displayName | typeof users.handle | typeof users.email;
+
+/** 人を探すときの、表示名・ユーザー名・メールアドレスのそろえ方。中核の foldName と同じ */
+const foldedName = (column: NameColumn) => sql`lower(normalize(${column}, NFKC))`;
+
+/**
+ * columns のどれかが text（中核の authorSearchText でそろえたもの）を含むか。空の text はだれにでも含まれる。
+ * like を使わないので、text の % と _ をエスケープしなくてよい
+ */
+const anyContains = (columns: NameColumn[], text: string) =>
+  or(...columns.map((column) => sql`strpos(${foldedName(column)}, ${text}) > 0`));
+
+/** 表示名かユーザー名が text を含むか */
+export const nameContains = (text: string) => anyContains([users.displayName, users.handle], text);
+
+/** 管理画面の一覧の絞り込みの条件 */
+const adminFilters: Record<AdminUserFilter, SQL> = {
+  pending: eq(users.status, 'pending'),
+  disabled: eq(users.status, 'disabled'),
+  admin: eq(users.role, 'admin'),
+};
+
+/** SSO の ID に紐付いたユーザーの ID */
+async function linkedUserId(
+  db: Pick<Db, 'select'>,
+  { issuer, subject }: SsoIdentity,
+): Promise<string | undefined> {
+  const [row] = await db
+    .select({ userId: userIdentities.userId })
+    .from(userIdentities)
+    .where(and(eq(userIdentities.provider, issuer), eq(userIdentities.subject, subject)));
+  return row?.userId;
+}
+
+/** 監査ログの 1 行。各モジュールが、自分の変更と同じトランザクションで書く */
+export const auditRow = ({ at, ...audit }: AuditEntry) => ({
+  id: uuidV7Ids.newId(),
+  ...audit,
+  createdAt: at,
+});
+
+/**
+ * ユーザー本体とログイン方式との紐付け。認証のモジュールが持つテーブル（users / user_identities）を読み書きし、
+ * アイコンを替えるときは同じトランザクションで共通のテーブル storage_cleanups に画像の予約を書く
+ */
+export class PostgresUserRepository implements UserRepository {
+  constructor(private readonly db: Db) {}
+
+  async signIn(
+    email: string,
+    at: Date,
+    {
+      pending = false,
+      sso,
+      displayName,
+      locale,
+    }: { pending?: boolean; sso?: SsoIdentity; displayName?: string; locale?: Locale } = {},
+  ): Promise<User> {
+    return this.db.transaction(async (tx) => {
+      const local = email.slice(0, email.lastIndexOf('@'));
+      let userId = sso && (await linkedUserId(tx, sso));
+      userId ??= (await tx.select({ id: users.id }).from(users).where(eq(users.email, email)))[0]
+        ?.id;
+      // ユーザー名が使われていれば -2、-3 と番号を付けて試す。同じアドレスを同時に作られたら、そのユーザーを使う
+      for (let n = 1; userId === undefined; n++) {
+        const [inserted] = await tx
+          .insert(users)
+          .values({
+            id: uuidV7Ids.newId(),
+            email,
+            handle: n === 1 ? local : `${local}-${n}`,
+            displayName: displayName ?? local,
+            status: pending ? 'pending' : 'active',
+          })
+          .onConflictDoNothing()
+          .returning({ id: users.id });
+        userId =
+          inserted?.id ??
+          (await tx.select({ id: users.id }).from(users).where(eq(users.email, email)))[0]?.id;
+      }
+      await tx
+        .insert(userIdentities)
+        .values({
+          id: uuidV7Ids.newId(),
+          userId,
+          provider: sso?.issuer ?? 'email',
+          subject: sso?.subject ?? email,
+          lastLoginAt: at,
+        })
+        .onConflictDoUpdate({
+          target: [userIdentities.provider, userIdentities.subject],
+          set: { lastLoginAt: at },
+        });
+      if (locale !== undefined) {
+        await tx
+          .update(users)
+          .set({ locale })
+          .where(and(eq(users.id, userId), isNull(users.locale)));
+      }
+      const [row] = await tx.select(columns).from(users).where(eq(users.id, userId));
+      if (!row) throw new Error(`ユーザー ${userId} がない`);
+      return toUser(row);
+    });
+  }
+
+  async findByEmail(email: string): Promise<User | null> {
+    const [row] = await this.db.select(columns).from(users).where(eq(users.email, email));
+    return row ? toUser(row) : null;
+  }
+
+  async findBySsoIdentity(identity: SsoIdentity): Promise<User | null> {
+    const id = await linkedUserId(this.db, identity);
+    return id === undefined ? null : this.findById(id);
+  }
+
+  async findById(id: string): Promise<User | null> {
+    if (!isUuid(id)) return null;
+    const [row] = await this.db.select(columns).from(users).where(eq(users.id, id));
+    return row ? toUser(row) : null;
+  }
+
+  async findByHandle(handle: string): Promise<User | null> {
+    const [row] = await this.db.select(columns).from(users).where(eq(users.handle, handle));
+    return row ? toUser(row) : null;
+  }
+
+  async findActiveByHandles(handles: string[]): Promise<MentionTarget[]> {
+    if (handles.length === 0) return [];
+    // 名前ごとに引数を作る in (…) は引数の数の上限（65535）に当たるので、配列 1 つで渡す
+    return this.db
+      .select({ userId: users.id, handle: users.handle })
+      .from(users)
+      .where(
+        and(sql`${users.handle} = any(${sql.param(handles)}::text[])`, eq(users.status, 'active')),
+      );
+  }
+
+  async searchActive(q: { text: string; excludeId: string; limit: number }): Promise<NoteOwner[]> {
+    const startsWith = (column: NameColumn) =>
+      sql`starts_with(${foldedName(column)}, ${q.text}::text)`;
+    const rows = await this.db
+      .select({ id: users.id, handle: users.handle, displayName: users.displayName })
+      .from(users)
+      .where(and(eq(users.status, 'active'), ne(users.id, q.excludeId), nameContains(q.text)))
+      .orderBy(
+        sql`(${startsWith(users.displayName)} or ${startsWith(users.handle)}) desc`,
+        sql`${users.handle} collate "C"`,
+      )
+      .limit(q.limit);
+    return rows.map((row) => ({ ...row, disabled: false }));
+  }
+
+  async setRole(
+    id: string,
+    role: UserRole,
+    audit: AuditEntry,
+  ): Promise<User | null | 'actor_not_admin'> {
+    return this.changeAsAdmin(id, audit, async (before) =>
+      before.role === role ? null : { role },
+    );
+  }
+
+  async setDisabled(
+    id: string,
+    disabled: boolean,
+    audit: AuditEntry,
+  ): Promise<User | null | 'actor_not_admin'> {
+    return this.changeAsAdmin(id, audit, async ({ status }, tx) => {
+      if (disabled === (status === 'disabled')) return null;
+      if (disabled) return { status: 'disabled', disabledAt: audit.at };
+      await tx.delete(sessions).where(eq(sessions.userId, id));
+      return { status: 'active', disabledAt: null };
+    });
+  }
+
+  /**
+   * 操作した人がいまも有効な管理者であることを確かめて、ユーザーを変え、監査ログに audit を書く。
+   * change はいまの行から変える列を決める。null なら何も変えず、監査ログにも書かない
+   */
+  private async changeAsAdmin(
+    id: string,
+    audit: AuditEntry,
+    change: (before: Row, tx: Tx) => Promise<Partial<typeof users.$inferInsert> | null>,
+  ): Promise<User | null | 'actor_not_admin'> {
+    if (!isUuid(id)) return null;
+    return this.db.transaction(async (tx) => {
+      // 対象と操作した人の行を ID の順にロックする（2 人が同時に外し合っても、順番待ちになり行き詰まらない）
+      const locked = await tx
+        .select(columns)
+        .from(users)
+        .where(inArray(users.id, audit.actorId === null ? [id] : [id, audit.actorId]))
+        .orderBy(asc(users.id))
+        .for('update');
+      const before = locked.find((r) => r.id === id);
+      if (before === undefined) return null;
+      if (audit.actorId !== null) {
+        const actor = locked.find((r) => r.id === audit.actorId);
+        if (actor?.role !== 'admin' || actor.status !== 'active') return 'actor_not_admin';
+      }
+      const changes = await change(before, tx);
+      if (changes === null) return toUser(before);
+      const [row] = await tx.update(users).set(changes).where(eq(users.id, id)).returning(columns);
+      if (!row) return null;
+      await tx.insert(auditLogs).values(auditRow(audit));
+      return toUser(row);
+    });
+  }
+
+  async list({ text, filter, after, limit }: AdminUserListQuery): Promise<AdminUserSummary[]> {
+    // false が先に並ぶので、承認待ちの人が先になる
+    const settled = sql`(${users.status} <> 'pending')`;
+    const rows = await this.db
+      .select({
+        id: users.id,
+        handle: users.handle,
+        displayName: users.displayName,
+        email: users.email,
+        status: users.status,
+        role: users.role,
+        lastLoginAt: max(userIdentities.lastLoginAt),
+      })
+      .from(users)
+      .leftJoin(userIdentities, eq(userIdentities.userId, users.id))
+      .where(
+        and(
+          text === ''
+            ? undefined
+            : anyContains([users.displayName, users.handle, users.email], text),
+          filter === null ? undefined : adminFilters[filter],
+          after === null
+            ? undefined
+            : sql`(${settled}, ${users.handle}) > (${!after.pending}::boolean, ${after.handle}::text)`,
+        ),
+      )
+      .groupBy(users.id)
+      .orderBy(settled, asc(users.handle))
+      .limit(limit);
+    return rows.map(({ status, ...row }) => ({
+      ...row,
+      disabled: status === 'disabled',
+      pending: status === 'pending',
+    }));
+  }
+
+  async approve(id: string, audit: AuditEntry): Promise<User | null | 'actor_not_admin'> {
+    return this.changeAsAdmin(id, audit, async ({ status }) =>
+      status === 'pending' ? { status: 'active' } : null,
+    );
+  }
+
+  async reject(id: string, audit: AuditEntry): Promise<User | null | 'actor_not_admin'> {
+    return this.changeAsAdmin(id, audit, async ({ status }) =>
+      status === 'pending' ? { status: 'disabled', disabledAt: audit.at } : null,
+    );
+  }
+
+  async activeAdminContacts(): Promise<Pick<User, 'email' | 'locale'>[]> {
+    return this.db
+      .select({ email: users.email, locale: users.locale })
+      .from(users)
+      .where(and(eq(users.role, 'admin'), eq(users.status, 'active')));
+  }
+
+  async listActiveMailChoices(): Promise<Pick<User, 'id' | 'notificationMails'>[]> {
+    return this.db
+      .select({ id: users.id, notificationMails: columns.notificationMails })
+      .from(users)
+      .where(eq(users.status, 'active'));
+  }
+
+  async setAvatar(id: string, avatarId: string | null, at: Date): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({ avatarId: users.avatarId })
+        .from(users)
+        .where(eq(users.id, id))
+        .for('update');
+      if (row === undefined) return false;
+      if (avatarId !== null && !(await takeReservation(tx, avatarStorageKey(avatarId)))) {
+        return false;
+      }
+      await tx.update(users).set({ avatarId }).where(eq(users.id, id));
+      if (row.avatarId !== null) await reserveCleanup(tx, avatarStorageKey(row.avatarId), at);
+      return true;
+    });
+  }
+
+  async usesStorageKey(storageKey: string): Promise<boolean> {
+    const rows = await this.db
+      .select({ id: users.id })
+      .from(users)
+      .where(sql`${avatarStorageKey('')} || ${users.avatarId}::text = ${storageKey}`)
+      .limit(1);
+    return rows.length > 0;
+  }
+
+  async updateProfile(id: string, changes: UserProfileChanges): Promise<User | null> {
+    const mails = changes.notificationMails;
+    const intro = changes.introduction;
+    const [row] = await this.db
+      .update(users)
+      .set({
+        // 何も変えないときも行を返すよう、変わらない列を書く
+        id: sql`${users.id}`,
+        ...(changes.editorMode !== undefined && { editorMode: changes.editorMode }),
+        // undefined の列は書かれない
+        locale: changes.locale,
+        mailOnPublished: mails?.published,
+        mailOnComment: mails?.comment,
+        mailOnReply: mails?.reply,
+        mailOnMention: mails?.mention,
+        mailOnShared: mails?.shared,
+        mailOnInvited: mails?.invited,
+        mailOnLike: mails?.like,
+        mailOnLink: mails?.link,
+        mailOnWeekly: mails?.weekly,
+        ...(changes.displayName !== undefined && {
+          displayName: changes.displayName,
+          profileConfirmedAt: sql`coalesce(${users.profileConfirmedAt}, now())`,
+        }),
+        pickedNoteIds: changes.pickedNoteIds,
+        ...(intro !== undefined && {
+          affiliation: intro.affiliation,
+          bio: intro.bio,
+          interests: intro.interests,
+          // 同じ文の中の users.interests は、書き換える前の値
+          interestsUpdatedAt:
+            intro.interests.length === 0
+              ? null
+              : sql`case when ${users.interests} = ${sql.param(intro.interests, users.interests)} then ${users.interestsUpdatedAt} else ${sql.param(intro.savedAt, users.interestsUpdatedAt)} end`,
+        }),
+      })
+      .where(eq(users.id, id))
+      .returning(columns);
+    return row ? toUser(row) : null;
+  }
+}
+
+const actors = alias(users, 'actors');
+const targets = alias(users, 'targets');
+
+/** 監査ログの操作した人・対象の人を、持ち主と同じ形にする。つないだ行がなければ null */
+const ownerOf = (
+  row: { id: string; handle: string; displayName: string; status: Status } | null,
+): NoteOwner | null =>
+  row === null
+    ? null
+    : {
+        id: row.id,
+        handle: row.handle,
+        displayName: row.displayName,
+        disabled: row.status === 'disabled',
+      };
+
+/** 監査ログ（audit_logs）を読む。操作した人と対象のユーザーのいまの名前を添える */
+export class PostgresAuditLogRepository implements AuditLogRepository {
+  constructor(private readonly db: Db) {}
+
+  async add(entry: AuditEntry): Promise<void> {
+    await this.db.insert(auditLogs).values(auditRow(entry));
+  }
+
+  async list(before: { at: Date; id: string } | null, limit: number): Promise<AuditLogRecord[]> {
+    const rows = await this.db
+      .select({
+        id: auditLogs.id,
+        action: auditLogs.action,
+        targetId: auditLogs.targetId,
+        detail: auditLogs.detail,
+        at: auditLogs.createdAt,
+        actor: {
+          id: actors.id,
+          handle: actors.handle,
+          displayName: actors.displayName,
+          status: actors.status,
+        },
+        target: {
+          id: targets.id,
+          handle: targets.handle,
+          displayName: targets.displayName,
+          status: targets.status,
+        },
+      })
+      .from(auditLogs)
+      .leftJoin(actors, eq(actors.id, auditLogs.actorId))
+      .leftJoin(targets, eq(targets.id, auditLogs.targetId))
+      .where(
+        before === null
+          ? undefined
+          : or(
+              lt(auditLogs.createdAt, before.at),
+              and(eq(auditLogs.createdAt, before.at), lt(auditLogs.id, before.id)),
+            ),
+      )
+      .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
+      .limit(limit);
+    return rows.map(({ actor, target, ...row }) => ({
+      ...row,
+      actor: ownerOf(actor),
+      targetUser: ownerOf(target),
+    }));
+  }
+}
+
+/** 全体設定。行は 1 つ（id は 1）で、書くときに作るか書き換える */
+export class PostgresSiteSettingsRepository implements SiteSettingsRepository {
+  constructor(private readonly db: Db) {}
+
+  async get(): Promise<SiteSettings | null> {
+    const [row] = await this.db
+      .select({
+        defaultEditorMode: siteSettings.defaultEditorMode,
+        searchParaphrases: siteSettings.searchParaphrases,
+        fileMaxMib: siteSettings.fileMaxMib,
+      })
+      .from(siteSettings)
+      .where(eq(siteSettings.id, 1));
+    return row ?? null;
+  }
+
+  async update(
+    settings: SiteSettings,
+    base: SiteSettings | null,
+    audit: AuditEntry,
+  ): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const values = {
+        defaultEditorMode: settings.defaultEditorMode,
+        searchParaphrases: settings.searchParaphrases,
+        fileMaxMib: settings.fileMaxMib,
+        updatedAt: audit.at,
+      };
+      // 照合と書き込みを 1 つの文で行う。ほかの書き込みの途中なら終わるのを待ち、書いたあとの行と比べる
+      const written =
+        base === null
+          ? await tx
+              .insert(siteSettings)
+              .values({ id: 1, ...values })
+              .onConflictDoNothing()
+              .returning({ id: siteSettings.id })
+          : await tx
+              .update(siteSettings)
+              .set(values)
+              .where(
+                and(
+                  eq(siteSettings.id, 1),
+                  eq(siteSettings.defaultEditorMode, base.defaultEditorMode),
+                  eq(siteSettings.searchParaphrases, base.searchParaphrases),
+                  eq(siteSettings.fileMaxMib, base.fileMaxMib),
+                ),
+              )
+              .returning({ id: siteSettings.id });
+      if (written.length === 0) return false;
+      await tx.insert(auditLogs).values(auditRow(audit));
+      return true;
+    });
+  }
+}

@@ -1,0 +1,381 @@
+import {
+  MemoryApiTokenRepository,
+  MemoryAttachmentRepository,
+  MemoryAuditLogRepository,
+  MemoryBookmarkRepository,
+  MemoryBookRepository,
+  MemoryCommentRepository,
+  MemoryEventOutbox,
+  MemoryFeedRepository,
+  MemoryFollowRepository,
+  MemoryLikeRepository,
+  MemoryLoginAttemptRepository,
+  MemoryLoginCodeRepository,
+  MemoryMailer,
+  MemoryNoteRepository,
+  MemoryNoteViewRepository,
+  MemoryNotificationRepository,
+  MemoryObjectStorage,
+  MemorySearchIndex,
+  MemorySessionRepository,
+  MemorySettingGroupRepository,
+  MemorySiteSettingsRepository,
+  MemoryUsageEventRepository,
+  MemoryUsageStatsRepository,
+  MemoryUserRepository,
+  MemoryWebhookRepository,
+  memoryMailServer,
+  memorySemanticSearch,
+  memorySsoServer,
+  uuidV7Ids,
+} from '@knowledge/adapters';
+import { rollupViews, type TokenScope } from '@knowledge/core';
+import { describe, expect, it } from 'vitest';
+import { createApp } from './app.js';
+import { seenTarget } from './testing.js';
+
+let now = new Date('2026-12-15T10:00:00+09:00');
+
+/** ログインのセッションの Cookie の名前 */
+const SESSION_COOKIE = '__Host-knowledge-session';
+
+/** 認証の値を要求のヘッダーにする。Cookie（セッション）ならそのまま、それ以外は Authorization（トークン） */
+const credential = (auth: string): Record<string, string> =>
+  auth.startsWith(`${SESSION_COOKIE}=`) ? { cookie: auth } : { authorization: auth };
+
+/** メモリーに持つ依存で API を組み立てる。ユーザーとトークンは発行の API がまだないので、テストから直接書く */
+function setup() {
+  const users = new MemoryUserRepository();
+  const tokens = new MemoryApiTokenRepository(users);
+  const sessions = new MemorySessionRepository(users);
+  const notes = new MemoryNoteRepository(users);
+  const views = new MemoryNoteViewRepository();
+  const clock = { now: () => now };
+  const app = createApp({
+    notes,
+    attachments: new MemoryAttachmentRepository(),
+    storage: new MemoryObjectStorage(),
+    storageCleanups: users.storageCleanups,
+    search: new MemorySearchIndex(users),
+    outbox: new MemoryEventOutbox([]),
+    jobs: { lastCompletedAt: async () => null },
+    feed: new MemoryFeedRepository(),
+    likes: new MemoryLikeRepository(),
+    bookmarks: new MemoryBookmarkRepository(),
+    books: new MemoryBookRepository(users),
+    follows: new MemoryFollowRepository(users),
+    comments: new MemoryCommentRepository(users),
+    notifications: new MemoryNotificationRepository(),
+    views,
+    usage: new MemoryUsageEventRepository(),
+    usageStats: new MemoryUsageStatsRepository(),
+    tokens,
+    loginCodes: new MemoryLoginCodeRepository(),
+    mailer: new MemoryMailer(),
+    mailServer: memoryMailServer(),
+    ...memorySemanticSearch(),
+    ssoServer: memorySsoServer(),
+    users,
+    auditLogs: new MemoryAuditLogRepository(users),
+    webhooks: new MemoryWebhookRepository(users),
+    siteSettings: new MemorySiteSettingsRepository(users),
+    adminEmails: new Set<string>(),
+    settingGroups: new MemorySettingGroupRepository(users),
+    loginEnv: {},
+    sessions,
+    loginAttempts: new MemoryLoginAttemptRepository(),
+    ids: uuidV7Ids,
+    clock,
+    webReaderSecret: 'web-reader-secret',
+    webOrigin: 'https://knowledge.example.com',
+    markdown: {
+      render: async (markdown) => ({
+        html: `<p>${markdown}</p>`,
+        links: [],
+        headings: [],
+        excerpt: '',
+        linkContexts: new Map(),
+        mentions: [],
+      }),
+    },
+    secrets: { scan: async () => ({ findings: [], complete: true }) },
+  });
+
+  /** ユーザーを作る。token と session は、そのユーザーとしての認証の値を返す */
+  const user = (handle: string, { role = 'member' }: { role?: 'member' | 'admin' } = {}) => {
+    const id = users.insert({ handle, displayName: `${handle} さん`, role });
+    const token = (scopes: TokenScope[] = ['notes:write']) => {
+      const secret = `secret-${crypto.randomUUID()}`;
+      tokens.insert({ secret, userId: id, scopes, expiresAt: null, revokedAt: null });
+      return `Bearer ${secret}`;
+    };
+    const session = async () =>
+      `${SESSION_COOKIE}=${await sessions.create({ userId: id, expiresAt: new Date(now.getTime() + 7 * 86_400_000) })}`;
+    return { token, session };
+  };
+
+  const send = (method: string, path: string, auth?: string, body?: unknown) =>
+    app.request(`/api/v1${path}`, {
+      method,
+      headers: {
+        ...(auth === undefined ? {} : credential(auth)),
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+
+  /** ノートを作って公開し、その ID を返す */
+  const createPublished = async (auth: string, visibility: 'public' | 'private' = 'public') => {
+    const created = await send('POST', '/notes', auth, {
+      title: '題',
+      markdown: '本文',
+      visibility,
+    });
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const res = await app.request(`/api/v1/notes/${id}/publish`, {
+      method: 'POST',
+      headers: { ...credential(auth), 'content-type': 'application/json', 'if-match': '0' },
+      body: await seenTarget(app, id, {
+        ...credential(auth),
+        'content-type': 'application/json',
+        'if-match': '0',
+      }),
+    });
+    expect(res.status).toBe(200);
+    return id;
+  };
+
+  const bookmark = (id: string, auth: string) => send('PUT', `/notes/${id}/bookmark`, auth);
+  const unbookmark = (id: string, auth: string) => send('DELETE', `/notes/${id}/bookmark`, auth);
+  /** GET /notes/{id} の bookmarked */
+  const bookmarkedOf = async (id: string, auth: string) => {
+    const res = await send('GET', `/notes/${id}?format=none`, auth);
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { bookmarked: boolean }).bookmarked;
+  };
+  /** GET /me/bookmarks の項目のノートの ID と、続きの cursor */
+  const listOf = async (auth: string, query = '') => {
+    const res = await send('GET', `/me/bookmarks${query}`, auth);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      items: { note: { id: string }; bookmarkedAt: string }[];
+      nextCursor: string | null;
+    };
+    return { ids: body.items.map((i) => i.note.id), items: body.items, next: body.nextCursor };
+  };
+  /** GET /me/bookmarks/contains の noteIds */
+  const containsOf = async (auth: string, noteIds: string[]) => {
+    const query = noteIds.map((id) => `noteIds[]=${encodeURIComponent(id)}`).join('&');
+    const res = await send('GET', `/me/bookmarks/contains?${query}`, auth);
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { noteIds: string[] }).noteIds;
+  };
+  const tick = () => {
+    now = new Date(now.getTime() + 1000);
+  };
+  /** ジョブ処理の閲覧の集計（insights.rollup）を 1 回動かす */
+  const rollup = () => rollupViews({ views, clock });
+
+  return {
+    send,
+    user,
+    createPublished,
+    bookmark,
+    unbookmark,
+    bookmarkedOf,
+    listOf,
+    containsOf,
+    tick,
+    rollup,
+  };
+}
+
+describe('PUT / DELETE /notes/{id}/bookmark', () => {
+  it('ほかの人のノートも自分のノートもブックマークでき、何度送っても同じ。GET /notes/{id} の bookmarked に出る', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const bob = s.user('bob').token();
+    const id = await s.createPublished(alice);
+
+    expect(await s.bookmarkedOf(id, bob)).toBe(false);
+    for (let i = 0; i < 2; i++) {
+      const res = await s.bookmark(id, bob);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ bookmarked: true });
+    }
+    expect(await s.bookmarkedOf(id, bob)).toBe(true);
+    // 本人だけのもので、持ち主にはブックマークされたかを見せない
+    expect(await s.bookmarkedOf(id, alice)).toBe(false);
+    expect((await s.bookmark(id, alice)).status).toBe(200);
+
+    for (let i = 0; i < 2; i++) {
+      const res = await s.unbookmark(id, bob);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ bookmarked: false });
+    }
+    expect(await s.bookmarkedOf(id, bob)).toBe(false);
+  });
+
+  it('読めないノートは 404、読み取りだけのトークンは 403、認証なしは 401', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const bob = s.user('bob');
+    const hidden = await s.createPublished(alice, 'private');
+    expect((await s.bookmark(hidden, bob.token())).status).toBe(404);
+    expect((await s.bookmark('no-such-note', bob.token())).status).toBe(404);
+    const id = await s.createPublished(alice);
+    expect((await s.bookmark(id, bob.token(['notes:read']))).status).toBe(403);
+    expect((await s.send('PUT', `/notes/${id}/bookmark`)).status).toBe(401);
+  });
+
+  it('ブックマークしても、閲覧にもいいねにも数えない', async () => {
+    const s = setup();
+    const alice = s.user('alice');
+    const aliceToken = alice.token(['notes:read']);
+    const id = await s.createPublished(alice.token());
+    const bob = s.user('bob');
+    // 画面のセッションからも、トークンからも残す（トークンでの GET /notes/{id} は閲覧に数えるが、ブックマークは数えない）
+    expect((await s.bookmark(id, await bob.session())).status).toBe(200);
+    expect((await s.unbookmark(id, bob.token())).status).toBe(200);
+    expect((await s.bookmark(id, bob.token())).status).toBe(200);
+    await s.rollup();
+
+    const res = await s.send('GET', '/me/insights', aliceToken);
+    expect(res.status).toBe(200);
+    const insights = (await res.json()) as {
+      notes: { id: string; readers: number; aiReferences: number; likeCount: number }[];
+    };
+    expect(insights.notes).toEqual([
+      expect.objectContaining({ id, readers: 0, aiReferences: 0, likeCount: 0 }),
+    ]);
+  });
+
+  it('画面のログインのセッションからも付けられる', async () => {
+    const s = setup();
+    const id = await s.createPublished(s.user('alice').token());
+    const bob = await s.user('bob').session();
+    expect((await s.bookmark(id, bob)).status).toBe(200);
+    expect((await s.listOf(bob)).ids).toEqual([id]);
+  });
+});
+
+describe('GET /me/bookmarks', () => {
+  it('ブックマークした新しい順に、一覧と同じ見出しとブックマークした日時を返し、本人のものだけを返す', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const bob = s.user('bob').token();
+    const [first, second] = [await s.createPublished(alice), await s.createPublished(alice)];
+    await s.bookmark(first, bob);
+    s.tick();
+    await s.bookmark(second, bob);
+
+    const list = await s.listOf(bob);
+    expect(list.ids).toEqual([second, first]);
+    expect(list.items[0]).toMatchObject({
+      note: { id: second, title: '題', author: { handle: 'alice' } },
+      bookmarkedAt: '2026-12-15T01:00:01.000Z',
+    });
+    expect(list.next).toBeNull();
+    expect((await s.listOf(alice)).ids).toEqual([]);
+  });
+
+  it('非公開にされたノートとゴミ箱のノートは除き、戻れば並ぶ', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const bob = s.user('bob').token();
+    const [a, b] = [await s.createPublished(alice), await s.createPublished(alice)];
+    await s.bookmark(a, bob);
+    await s.bookmark(b, bob);
+
+    expect(
+      (
+        await s.send('PUT', `/notes/${a}/visibility`, alice, {
+          visibility: 'private',
+          publishedRevision: 1,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await s.send('DELETE', `/notes/${b}`, alice)).status).toBe(204);
+    expect((await s.listOf(bob)).ids).toEqual([]);
+
+    await s.send('PUT', `/notes/${a}/visibility`, alice, {
+      visibility: 'public',
+      publishedRevision: 1,
+    });
+    expect((await s.listOf(bob)).ids).toEqual([a]);
+  });
+
+  it('limit 件ずつ、nextCursor で続きを読む。壊れた cursor は 400', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const bob = s.user('bob').token();
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const id = await s.createPublished(alice);
+      ids.push(id);
+      await s.bookmark(id, bob);
+      s.tick();
+    }
+    const first = await s.listOf(bob, '?limit=2');
+    expect(first.ids).toEqual([ids[2], ids[1]]);
+    const second = await s.listOf(bob, `?limit=2&cursor=${first.next}`);
+    expect(second).toMatchObject({ ids: [ids[0]], next: null });
+    expect((await s.send('GET', '/me/bookmarks?cursor=broken', bob)).status).toBe(400);
+  });
+});
+
+describe('GET /me/bookmarks/contains', () => {
+  it('送ったノートのうち、本人がブックマークしているものを送った順に返す。ほかの人のブックマークは返さない', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const bob = s.user('bob');
+    const [a, b, c] = [
+      await s.createPublished(alice),
+      await s.createPublished(alice),
+      await s.createPublished(alice),
+    ];
+    await s.bookmark(a, bob.token());
+    await s.bookmark(c, bob.token());
+    await s.bookmark(b, s.user('carol').token());
+
+    // 読み取りだけのトークンでも読める
+    const reader = bob.token(['notes:read']);
+    expect(await s.containsOf(reader, [c, b, a, 'no-such-note'])).toEqual([c, a]);
+    // 1 件だけでも配列として読む
+    expect(await s.containsOf(reader, [a])).toEqual([a]);
+    // ほかの人が残したかは、持ち主にもほかの人にも見せない
+    expect(await s.containsOf(alice, [a, b, c])).toEqual([]);
+  });
+
+  it('非公開にされたノートはブックマークが残り、公開に戻すとまた返る', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const bob = s.user('bob').token();
+    const id = await s.createPublished(alice);
+    await s.bookmark(id, bob);
+    await s.send('PUT', `/notes/${id}/visibility`, alice, {
+      visibility: 'private',
+      publishedRevision: 1,
+    });
+    // 一覧（GET /me/bookmarks）からは除くが、ブックマークは消さない
+    expect((await s.listOf(bob)).ids).toEqual([]);
+    await s.send('PUT', `/notes/${id}/visibility`, alice, {
+      visibility: 'public',
+      publishedRevision: 1,
+    });
+    expect(await s.containsOf(bob, [id])).toEqual([id]);
+    expect((await s.listOf(bob)).ids).toEqual([id]);
+  });
+
+  it('noteIds は 1〜100 件で、外れれば 400。認証なしは 401', async () => {
+    const s = setup();
+    const bob = s.user('bob').token(['notes:read']);
+    expect((await s.send('GET', '/me/bookmarks/contains', bob)).status).toBe(400);
+    const tooMany = Array.from({ length: 101 }, (_, i) => `noteIds[]=${i}`).join('&');
+    expect((await s.send('GET', `/me/bookmarks/contains?${tooMany}`, bob)).status).toBe(400);
+    const hundred = Array.from({ length: 100 }, (_, i) => `noteIds[]=${i}`).join('&');
+    expect((await s.send('GET', `/me/bookmarks/contains?${hundred}`, bob)).status).toBe(200);
+    expect((await s.send('GET', '/me/bookmarks/contains?noteIds[]=x')).status).toBe(401);
+  });
+});

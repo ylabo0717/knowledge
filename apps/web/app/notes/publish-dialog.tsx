@@ -1,0 +1,969 @@
+'use client';
+
+import { EditorView } from '@codemirror/view';
+import { visibility as noteVisibility } from '@knowledge/contract';
+import { isDefinedError, safe } from '@orpc/client';
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { Button } from '../../components/ui/button';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from '../../components/ui/dialog';
+import {
+  BookOpenIcon,
+  CompareIcon,
+  GlobeIcon,
+  LockIcon,
+  PenIcon,
+  PeopleIcon,
+  RefreshIcon,
+  XIcon,
+} from '../../components/ui/icons';
+import { Radio, RadioGroup } from '../../components/ui/radio';
+import { SecondPressGuard } from '../../components/ui/second-press-guard';
+import type { Words } from '../../i18n/words';
+import { browserApi, type SecretScan } from '../../lib/api';
+import {
+  type AutosaveEvent,
+  type AutosaveState,
+  audienceLabel,
+  canOpenPublish,
+  canPublish,
+  confirms,
+  contentOf,
+  createdNote,
+  type Draft,
+  type Publication,
+  type PublishTarget,
+  type PublishTrouble,
+  publishWaitReason,
+  secretsToConfirm,
+  targetLabel,
+  type WaitingAttachments,
+} from '../../lib/autosave';
+import { bodyLang } from '../../lib/body-words';
+import { hasCoEditors } from '../../lib/co-editing';
+import { endSentence } from '../../lib/end-sentence';
+import type { Rendered } from '../../lib/preview-updates';
+import {
+  type AttachmentRef,
+  anchorsIn,
+  attachmentsIn,
+  type ClosedLink,
+  closedLinks,
+  type PublishOutcome,
+  type PublishPlan,
+  publishChanges,
+  publishOutcome,
+  publishPlan,
+  reviewReady,
+  shareUrl,
+} from '../../lib/publish-confirm';
+import { useNoteWords } from '../../lib/use-note-words';
+import { BodyHtml } from '../body-html';
+import { CopyLink } from '../copy-link';
+import { Failure, FailureMessage } from '../failure-message';
+import { actions, alert, hint, linkButton, plainChip, tagList, textLink } from '../styles';
+import { PublishCheckUsage } from '../usage-recorders';
+import { CommentsCheckbox, type CommentsSetting, useCommentsSetting } from './comments-setting';
+import { PeoplePicker } from './people-picker';
+
+/** 公開中の版を読む（GET /notes/{id}?format=markdown）。まだ公開していなければ（404）null、読めなければ failed */
+export async function readPublication(
+  id: string,
+  keepalive = false,
+): Promise<Publication | null | 'failed'> {
+  const result = await safe(
+    browserApi.notes.get({ id, format: 'markdown' }, { context: { keepalive } }),
+  );
+  if (result.error === null) {
+    const { visibility, revision, markdown = '' } = result.data;
+    return { visibility, revision, content: contentOf({ ...result.data, markdown }) };
+  }
+  if (isDefinedError(result.error) && result.error.code === 'NOT_FOUND') return null;
+  return 'failed';
+}
+
+/** 秘密情報の警告。見つけたもの（行・種類・値を伏せた抜粋）と、本文が長すぎて調べきれなかったことを分けて出す */
+export function SecretWarning({ secrets }: { secrets: SecretScan }) {
+  const t = useTranslations('Publish');
+  return (
+    <>
+      {secrets.findings.length > 0 && (
+        <>
+          <p className="mt-0 mb-2">{t('secrets.found')}</p>
+          <ul className="mt-0 mb-2">
+            {secrets.findings.map((s) => (
+              <li key={`${s.line}-${s.ruleId}`}>
+                {t.rich('secrets.item', {
+                  line: s.line,
+                  description: s.description,
+                  excerpt: s.excerpt,
+                  code: (text) => <code>{text}</code>,
+                })}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {!secrets.complete && <p className="mt-0 mb-2">{t('secrets.incomplete')}</p>}
+    </>
+  );
+}
+
+/** 公開がうまくいかなかったときの文。下書きは保存してあることと、公開は送り直していないことを伝える。open は確認を開くボタンの名前 */
+export function publishTroubleText(
+  trouble: PublishTrouble,
+  open: string,
+  t: Words<'Publish'>,
+): string {
+  switch (trouble.kind) {
+    case 'failed':
+      return t('trouble.failed', { message: endSentence(trouble.message) });
+    case 'unknown':
+      return t(trouble.checking ? 'trouble.checking' : 'trouble.unknown');
+    case 'notPublished':
+      return t('trouble.notPublished', { open });
+  }
+}
+
+/** 公開の確認に出す、見た目（POST /preview で公開するときと同じに変換したもの。書く画面のプレビューと同じ変換を使う） */
+export type PreviewResult = Rendered<{ html: string; converted: string }>;
+
+/** 改訂の確認で比べる、読者がいま見ている公開中の版 */
+type Base =
+  | { kind: 'loading' }
+  | { kind: 'loaded'; publication: Publication }
+  | { kind: 'failed'; message: string; retry: () => void };
+
+/**
+ * 開いている公開の確認。draft は開いたとき（か「いまの内容で確かめ直す」を押したとき）の題・タグ・絵文字・AI 生成の印・本文で、確かめる内容として固定する。
+ * submitted は確定を押したときの公開先（反映できたときの文をそのときの状態で決める）
+ */
+interface Session {
+  draft: Draft;
+  submitted: PublishTarget | null;
+}
+
+/** フォーカスを移すだけのキー。これだけを押した欄は、書いていた欄とみなさない */
+const MOVING_KEYS = new Set(['Tab', 'Escape', 'Shift', 'Control', 'Alt', 'Meta']);
+
+/**
+ * 書く画面で最後に書いていた欄（題・タグ・本文）。確認を閉じたら、そこへフォーカスを戻す（本文はカーソルの位置もそのまま）。
+ * Tab で通り過ぎただけの欄ではなく、押して選んだか、キーを打った欄を覚える（キーボードで確認を開くボタンへ
+ * 戻る途中の題やタグの欄へ戻さないため）
+ */
+function useLastEditing() {
+  const last = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const remember = (event: Event) => {
+      if (event instanceof KeyboardEvent && MOVING_KEYS.has(event.key)) return;
+      if (!(event.target instanceof Element)) return;
+      const field = event.target.closest<HTMLElement>('input, textarea, [contenteditable="true"]');
+      if (field === null || field.closest('main') === null) return;
+      if (field.closest('dialog, [role="dialog"], [role="alertdialog"]') !== null) return;
+      last.current = field;
+    };
+    document.addEventListener('pointerdown', remember);
+    document.addEventListener('keydown', remember);
+    return () => {
+      document.removeEventListener('pointerdown', remember);
+      document.removeEventListener('keydown', remember);
+    };
+  }, []);
+  return () => (last.current?.isConnected ? last.current : null);
+}
+
+/**
+ * 書く画面の公開の操作。ノートの状態ごとの表（lib/publish-confirm.ts の publishPlan）で、確認を開くボタンの名前（「公開設定へ」
+ * 「変更を確認」）と確認の中身を決める。確認は開いたときの題・タグ・絵文字・AI 生成の印・本文を固定して見せ、確定ではそれと見せている公開先を送る
+ * （確かめたあとに内容か公開先が変われば、状態遷移が古い確認を使わない）。確定のあとは、送っているあいだは待ち、
+ * 反映できたら版と共有のリンクと「編集を続ける」を、止められたら確認に戻ってわけを出す。閉じると最後に入力していた欄へ戻る
+ */
+export function PublishControl({
+  state,
+  attachments,
+  fire,
+  renderPreview,
+  coEditing,
+}: {
+  state: AutosaveState;
+  attachments: WaitingAttachments;
+  fire: (event: AutosaveEvent) => void;
+  renderPreview: (markdown: string) => Promise<PreviewResult>;
+  /** 共同編集者として書いているか。公開先とコメントの受け付けは持ち主だけが変えられるので、選ばせない */
+  coEditing: boolean;
+}) {
+  const t = useTranslations('Publish');
+  const words = useNoteWords();
+  const [session, setSession] = useState<Session | null>(null);
+  const editingField = useLastEditing();
+  const reasonId = useId();
+  const plan = publishPlan(state.target, t);
+  const reason = publishWaitReason(state, attachments, t);
+  const note = createdNote(state);
+  // 確認を閉じても送っている途中の切り替えと選んだ値を失わないよう、確認の外で持つ
+  const comments = useCommentsSetting(note);
+  const { publishedRevision } = state.target;
+
+  function openChange(open: boolean) {
+    if (!open) {
+      setSession(null);
+      return;
+    }
+    setSession({ draft: state.draft, submitted: null });
+    // まだ作り終えていない・入力が止まるのを待っている内容を、待たずに保存する（確定は作ってから。秘密情報を調べた結果も早く出る）
+    fire({ type: 'save' });
+  }
+
+  /**
+   * 閉じたときのフォーカスの戻り先（最後に書いていた欄）。UI SDK は戻すときにスクロールしないので、カーソルを画面に出す。
+   * 本文は画面より大きく、キーボードで上の「公開設定へ」まで戻って開いたときなどは、欄にフォーカスが戻っても
+   * カーソルの行が画面の外に残る。本文のカーソルは CodeMirror が持っているので、CodeMirror に出させる
+   */
+  function returnTo() {
+    const field = editingField();
+    if (field === null) return null;
+    const view = EditorView.findFromDOM(field);
+    if (view === null) {
+      field.scrollIntoView({ block: 'nearest' });
+    } else {
+      view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head) });
+    }
+    return field;
+  }
+
+  return (
+    <>
+      {note !== null && publishedRevision !== null && (
+        <p className="m-0">
+          {t.rich('current', {
+            // 「自分が選んだ人」と書けるのは持ち主にだけ。共同編集者には、選ばれた人の名前を出す
+            visibility: coEditing
+              ? audienceLabel(state.target, t, words)
+              : t(`audience.${state.target.visibility}`),
+            publishedRevision,
+            a: (text) => (
+              <Link href={`/notes/${note.id}/revisions/${publishedRevision}`} className={textLink}>
+                {text}
+              </Link>
+            ),
+          })}
+        </p>
+      )}
+      <Dialog open={session !== null} onOpenChange={openChange}>
+        <DialogTrigger
+          tone="primary"
+          disabled={!canOpenPublish(state, attachments)}
+          aria-describedby={reason === null ? undefined : reasonId}
+        >
+          {plan.review === 'changes' ? (
+            <CompareIcon />
+          ) : (
+            <AudienceIcon visibility={state.target.visibility} />
+          )}
+          {plan.open}
+        </DialogTrigger>
+        {session !== null && (
+          <DialogContent finalFocus={returnTo}>
+            <PublishCheckUsage noteId={note?.id ?? null} />
+            <PublishReview
+              state={state}
+              attachments={attachments}
+              session={session}
+              comments={comments}
+              fire={fire}
+              renderPreview={renderPreview}
+              coEditing={coEditing}
+              onResubmit={(submitted) => setSession({ ...session, submitted })}
+              onRefresh={() => setSession({ draft: state.draft, submitted: null })}
+              onClose={() => setSession(null)}
+            />
+          </DialogContent>
+        )}
+      </Dialog>
+      {reason !== null && (
+        <p id={reasonId} className="m-0">
+          {reason}
+        </p>
+      )}
+      {session === null && state.targetChanged !== null && (
+        <p role="alert" className="m-0 text-danger">
+          {t('targetChanged', { open: plan.open })}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** 確認の中身（題・中身・操作の 3 行）。確定のあとに反映できていれば、その結果を出す */
+function PublishReview({
+  state,
+  attachments,
+  session,
+  comments,
+  fire,
+  renderPreview,
+  coEditing,
+  onResubmit,
+  onRefresh,
+  onClose,
+}: {
+  state: AutosaveState;
+  attachments: WaitingAttachments;
+  session: Session;
+  comments: CommentsSetting;
+  fire: (event: AutosaveEvent) => void;
+  renderPreview: (markdown: string) => Promise<PreviewResult>;
+  coEditing: boolean;
+  onResubmit: (target: PublishTarget) => void;
+  onRefresh: () => void;
+  onClose: () => void;
+}) {
+  const t = useTranslations('Publish');
+  const outcome = publishOutcome(state);
+  const note = createdNote(state);
+  if (session.submitted !== null && outcome.kind === 'done' && note !== null) {
+    return (
+      <Published
+        plan={publishPlan(session.submitted, t, hasCoEditors(note))}
+        id={note.id}
+        revision={outcome.revision}
+        leftover={outcome.leftover}
+        onLeave={onClose}
+      />
+    );
+  }
+  return (
+    <Confirming
+      state={state}
+      attachments={attachments}
+      session={session}
+      comments={comments}
+      fire={fire}
+      renderPreview={renderPreview}
+      coEditing={coEditing}
+      onSubmit={onResubmit}
+      onRefresh={onRefresh}
+      sending={session.submitted !== null ? outcome.kind : null}
+    />
+  );
+}
+
+function Confirming({
+  state,
+  attachments,
+  session,
+  comments,
+  fire,
+  renderPreview,
+  coEditing,
+  onSubmit,
+  onRefresh,
+  sending,
+}: {
+  state: AutosaveState;
+  attachments: WaitingAttachments;
+  session: Session;
+  comments: CommentsSetting;
+  fire: (event: AutosaveEvent) => void;
+  renderPreview: (markdown: string) => Promise<PreviewResult>;
+  coEditing: boolean;
+  onSubmit: (target: PublishTarget) => void;
+  onRefresh: () => void;
+  /** 確定を押したあとの成り行き。押していなければ null */
+  sending: PublishOutcome['kind'] | null;
+}) {
+  const t = useTranslations('Publish');
+  const { target } = state;
+  const note = createdNote(state);
+  const plan = publishPlan(target, t, hasCoEditors(note));
+  const confirmation = { draft: session.draft, target };
+  // 開いたあとに、画面の内容が変わった（AI エージェントの書き込み、最新の内容の読み込みなど）
+  const stale = !confirms(state, confirmation);
+  const secrets = stale ? null : secretsToConfirm(state);
+  const base = useBase(plan.review === 'changes' ? note?.id : undefined, target, fire);
+  const busy = sending === 'sending' || sending === 'checking';
+  const ready = reviewReady(
+    plan.review,
+    base.kind === 'loaded' ? base.publication.content : null,
+    session.draft,
+  );
+  // 公開したときの見た目と、開けないリンクの知らせの両方に使う
+  const shown = target.visibility !== 'private';
+  const preview = usePreview(
+    plan.review === 'settings' || shown ? session.draft.markdown : null,
+    renderPreview,
+  );
+  // 受け付けるかの切り替えが届く前に公開すると、受け付けないつもりのノートに書かれうるので、送り終えるまで待つ
+  const confirmable =
+    canPublish(state, attachments) && !stale && ready && !busy && !comments.sending;
+
+  function confirm() {
+    fire({ type: 'publish', confirmed: confirmation, confirmSecrets: secrets !== null });
+    onSubmit(target);
+  }
+
+  return (
+    <>
+      <div className="grid gap-1">
+        <DialogTitle>{plan.title}</DialogTitle>
+        <DialogDescription>{plan.readers}</DialogDescription>
+      </div>
+      <section
+        aria-label={t('review')}
+        // 長い差分でもキーボードで送れるよう、フォーカスを受ける
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: 送れる領域はキーボードで送れるようにする
+        tabIndex={0}
+        className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto rounded-control"
+      >
+        <Troubles state={state} plan={plan} fire={fire} />
+        {sending === 'unchanged' && (
+          <p role="status" className="m-0">
+            {t('unchanged')}
+          </p>
+        )}
+        {stale && (
+          <div role="alert" className={alert}>
+            <p className="mt-0 mb-2">{t('stale')}</p>
+            <Button onClick={onRefresh}>
+              <RefreshIcon />
+              {t('refresh')}
+            </Button>
+          </div>
+        )}
+        {secrets !== null && (
+          <div role="alert" className={alert}>
+            <SecretWarning secrets={secrets} />
+          </div>
+        )}
+        {shown && preview !== null && (
+          <ClosedLinks
+            html={preview.kind === 'shown' ? preview.value.converted : null}
+            self={note?.id ?? null}
+          />
+        )}
+        {plan.review === 'settings' ? (
+          <Settings
+            state={state}
+            draft={session.draft}
+            comments={comments}
+            busy={busy}
+            fire={fire}
+            preview={preview}
+            coEditing={coEditing}
+          />
+        ) : (
+          <Changes base={base} draft={session.draft} target={target} />
+        )}
+        {note === null && <p className={`m-0 ${hint}`}>{t('saving')}</p>}
+      </section>
+      <div className={`${actions} justify-end`}>
+        <DialogClose>
+          <XIcon />
+          {t('cancel')}
+        </DialogClose>
+        <Button
+          tone="primary"
+          disabled={!confirmable}
+          data-agent-confirm={plan.agentConfirm}
+          onClick={confirm}
+        >
+          <AudienceIcon visibility={state.target.visibility} />
+          {sending === 'sending'
+            ? t('publishing')
+            : sending === 'checking'
+              ? t('checking')
+              : secrets !== null
+                ? t('confirmAnyway', { confirm: plan.confirm })
+                : plan.confirm}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+/** 公開先のアイコン。全員なら地球、指定した人だけなら人、非公開なら鍵 */
+function AudienceIcon({ visibility }: Pick<PublishTarget, 'visibility'>) {
+  if (visibility === 'public') return <GlobeIcon />;
+  return visibility === 'restricted' ? <PeopleIcon /> : <LockIcon />;
+}
+
+/** 公開するときと同じ変換の結果。変換しているあいだと、markdown が null（使わない）なら null */
+function usePreview(
+  markdown: string | null,
+  renderPreview: (markdown: string) => Promise<PreviewResult>,
+): PreviewResult | null {
+  const [preview, setPreview] = useState<PreviewResult | null>(null);
+  useEffect(() => {
+    let current = true;
+    setPreview(null);
+    if (markdown === null) return;
+    void renderPreview(markdown).then((result) => {
+      if (current) setPreview(result);
+    });
+    return () => {
+      current = false;
+    };
+  }, [markdown, renderPreview]);
+  return preview;
+}
+
+/**
+ * 公開しても開けない人がいるリンクの知らせ（lib/publish-confirm.ts の closedLinks）。止めずに知らせるだけにする。
+ * html は公開するときと同じ変換の結果で、変換できなければ null
+ */
+function ClosedLinks({ html, self }: { html: string | null; self: string | null }) {
+  const t = useTranslations('Publish');
+  const [links, setLinks] = useState<ClosedLink[] | 'failed'>([]);
+  useEffect(() => {
+    if (html === null) {
+      setLinks('failed');
+      return;
+    }
+    let current = true;
+    closedLinks(
+      anchorsIn(html),
+      self,
+      async (ids) => (await browserApi.notes.linkPreviews({ ids })).notes,
+    ).then(
+      (found) => current && setLinks(found),
+      () => current && setLinks('failed'),
+    );
+    return () => {
+      current = false;
+    };
+  }, [html, self]);
+  if (links === 'failed') {
+    return <p className={`m-0 ${hint}`}>{t('linksFailed')}</p>;
+  }
+  if (links.length === 0) return null;
+  return (
+    <div role="note" className={alert}>
+      <p className="mt-0 mb-2">{t('closedLinks', { links: links.length })}</p>
+      <ul className="my-0">
+        {links.map((link) => (
+          <li key={link.id} className="wrap-anywhere">
+            {link.label}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** 公開先が変わった・保存の問題・公開の問題を、確認の上に出す（どれも状態遷移が持つ） */
+function Troubles({
+  state,
+  plan,
+  fire,
+}: {
+  state: AutosaveState;
+  plan: PublishPlan;
+  fire: (event: AutosaveEvent) => void;
+}) {
+  const t = useTranslations('Publish');
+  const words = useNoteWords();
+  const { status, publishTrouble, targetChanged } = state;
+  return (
+    <>
+      {targetChanged !== null && (
+        <div role="alert" className={alert}>
+          <p className="mt-0 mb-2">{t('target.changed')}</p>
+          <ul className="mt-0 mb-2">
+            <li>{t('target.reviewed', { target: targetLabel(state.target, t, words) })}</li>
+            <li>{t('target.current', { targetChanged: targetLabel(targetChanged, t, words) })}</li>
+          </ul>
+          <Button tone="primary" onClick={() => fire({ type: 'acceptTarget' })}>
+            <RefreshIcon />
+            {t('target.accept')}
+          </Button>
+        </div>
+      )}
+      {status.kind === 'conflict' && (
+        <p role="alert" className={`m-0 ${alert}`}>
+          {t('conflict')}
+        </p>
+      )}
+      {status.kind === 'beingEdited' && (
+        <p role="alert" className={`m-0 ${alert}`}>
+          {t('beingEdited')}
+        </p>
+      )}
+      {status.kind === 'error' && (
+        <div role="alert" className={alert}>
+          <p className="mt-0 mb-2">
+            <FailureMessage>
+              {t('saveFailed', { message: endSentence(status.message) })}
+            </FailureMessage>
+          </p>
+          <Button onClick={() => fire({ type: 'save' })}>
+            <RefreshIcon />
+            {t('retry')}
+          </Button>
+        </div>
+      )}
+      {publishTrouble !== null && (
+        <div role="alert" className={alert}>
+          <p className="m-0">
+            <FailureMessage>{publishTroubleText(publishTrouble, plan.open, t)}</FailureMessage>
+          </p>
+          {publishTrouble.kind === 'unknown' && !publishTrouble.checking && (
+            <div className={`${actions} mt-2`}>
+              <Button onClick={() => fire({ type: 'checkPublication' })}>
+                <RefreshIcon />
+                {t('check')}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+      {state.visibilityChange?.kind === 'failed' && (
+        <Failure className="m-0">{state.visibilityChange.message}</Failure>
+      )}
+    </>
+  );
+}
+
+/** 一覧の 1 行 */
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-0.5">
+      <dt className="text-meta text-muted">{label}</dt>
+      <dd className="wrap-anywhere m-0">{children}</dd>
+    </div>
+  );
+}
+
+function AttachmentList({ items }: { items: AttachmentRef[] }) {
+  return (
+    <ul className="m-0 pl-5">
+      {items.map((item) => (
+        <li key={item.id}>{item.name}</li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * 初めての公開の確認。公開先（指定した人だけなら読める人も）とコメントを受け付けるかを選び（選ぶとその場で保存する。未公開のあいだは本人にしか見えない）、
+ * 題・タグ・絵文字・AI 生成の印・添付と、公開したときの見た目を見せる。
+ * 付けていないタグ・絵文字・添付の行は出さず、見た目を先に確かめられるようにする
+ */
+function Settings({
+  state,
+  draft,
+  comments,
+  busy,
+  fire,
+  preview,
+  coEditing,
+}: {
+  state: AutosaveState;
+  draft: Draft;
+  comments: CommentsSetting;
+  /** 公開を送っているか */
+  busy: boolean;
+  fire: (event: AutosaveEvent) => void;
+  preview: PreviewResult | null;
+  coEditing: boolean;
+}) {
+  const t = useTranslations('Publish');
+  const words = useNoteWords();
+  const { displayTitle, aiGeneratedText } = words;
+  const legendId = useId();
+  const change = state.visibilityChange;
+  const attachments = attachmentsIn(draft.markdown);
+  return (
+    <>
+      {!coEditing && (
+        <>
+          <fieldset className="m-0 grid gap-1 border-none p-0">
+            <legend id={legendId} className="p-0 text-meta text-muted">
+              {t('visibility')}
+            </legend>
+            <RadioGroup
+              aria-labelledby={legendId}
+              className="flex flex-wrap items-center gap-x-4 gap-y-1"
+              value={change?.kind === 'saving' ? change.visibility : state.target.visibility}
+              disabled={
+                state.note.id === null || change?.kind === 'saving' || state.publishWanted !== null
+              }
+              onValueChange={(next) =>
+                next !== null && fire({ type: 'chooseVisibility', visibility: next })
+              }
+            >
+              {noteVisibility.options.map((visibility) => (
+                <Radio key={visibility} value={visibility} className="flex items-center gap-1">
+                  {t(`audience.${visibility}`)}
+                </Radio>
+              ))}
+            </RadioGroup>
+          </fieldset>
+          {state.target.visibility === 'restricted' && (
+            <PeoplePicker
+              kind="Readers"
+              people={state.target.readers}
+              busy={change?.kind === 'saving'}
+              onChoose={(handle, reads) => {
+                fire({ type: 'chooseReader', handle, reads });
+                return true;
+              }}
+            />
+          )}
+          <CommentsCheckbox setting={comments} disabled={state.note.id === null || busy} />
+        </>
+      )}
+      <dl className="m-0 grid gap-2">
+        {coEditing && (
+          <Row label={t('visibility')}>
+            {audienceLabel(state.target, t, words)}
+            <span className={`block ${hint}`}>{t('ownerChooses')}</span>
+          </Row>
+        )}
+        <Row label={t('title')}>{displayTitle(draft.title)}</Row>
+        {draft.tags.length > 0 && (
+          <Row label={t('tags')}>
+            <ul className={`${tagList} m-0`}>
+              {draft.tags.map((tag) => (
+                <li key={tag} className={plainChip}>
+                  {tag}
+                </li>
+              ))}
+            </ul>
+          </Row>
+        )}
+        {draft.emoji !== null && <Row label={t('emoji')}>{draft.emoji}</Row>}
+        <Row label={t('aiGenerated')}>
+          {aiGeneratedText(draft.aiGenerated)}{' '}
+          {!draft.aiGenerated && <span className={`ml-1 ${hint}`}>{t('aiGeneratedHint')}</span>}
+        </Row>
+        {attachments.length > 0 && (
+          <Row label={t('attachments')}>
+            <AttachmentList items={attachments} />
+          </Row>
+        )}
+      </dl>
+      <section aria-label={t('appearance')} className="grid grid-cols-[minmax(0,1fr)] gap-1">
+        <p className="m-0 text-meta text-muted">{t('appearance')}</p>
+        {preview === null && <p className={`m-0 ${hint}`}>{t('creatingPreview')}</p>}
+        {preview?.kind === 'failed' && (
+          <p className="m-0 text-danger">
+            <FailureMessage>{preview.message}</FailureMessage>
+          </p>
+        )}
+        {preview?.kind === 'shown' && (
+          <BodyHtml
+            className="note-body rounded-control border border-border px-3"
+            lang={bodyLang(preview.value.converted)}
+            html={preview.value.html}
+          />
+        )}
+      </section>
+    </>
+  );
+}
+
+/**
+ * 改訂の確認で比べる公開中の版を読む。確かめる公開先の版と違えば（ほかの画面で公開した・公開範囲を変えた）、状態遷移に知らせて
+ * 確かめ直させる（publicationSeen）。id がなければ（初回の確認）読まない
+ */
+function useBase(
+  id: string | undefined,
+  target: PublishTarget,
+  fire: (event: AutosaveEvent) => void,
+): Base {
+  const t = useTranslations('Publish');
+  const [base, setBase] = useState<Base>({ kind: 'loading' });
+  const { visibility, publishedRevision } = target;
+  useEffect(() => {
+    if (id === undefined) return;
+    let current = true;
+    const load = () => {
+      if (!current) return;
+      setBase({ kind: 'loading' });
+      void readPublication(id).then((publication) => {
+        if (!current) return;
+        if (publication === 'failed' || publication === null) {
+          setBase({
+            kind: 'failed',
+            message: publication === null ? t('base.missing') : t('base.failed'),
+            retry: load,
+          });
+          return;
+        }
+        const seen = {
+          visibility: publication.visibility,
+          publishedRevision: publication.revision,
+        };
+        if (seen.visibility !== visibility || seen.publishedRevision !== publishedRevision) {
+          fire({ type: 'publicationSeen', current: seen });
+        }
+        setBase({ kind: 'loaded', publication });
+      });
+    };
+    load();
+    return () => {
+      current = false;
+    };
+  }, [id, visibility, publishedRevision, fire, t]);
+  return base;
+}
+
+/** 改訂の確認。読者がいま見ている公開中の版と、確定する下書きの題・タグ・絵文字・AI 生成の印・本文・添付の差 */
+function Changes({ base, draft, target }: { base: Base; draft: Draft; target: PublishTarget }) {
+  const t = useTranslations('Publish');
+  const { displayTitle, joinTags, aiGeneratedText } = useNoteWords();
+  if (base.kind === 'loading') return <p className={`m-0 ${hint}`}>{t('base.loading')}</p>;
+  if (base.kind === 'failed') {
+    return (
+      <div role="alert" className={alert}>
+        <p className="mt-0 mb-2">{t('base.guide', { message: endSentence(base.message) })}</p>
+        <Button onClick={base.retry}>
+          <RefreshIcon />
+          {t('base.reload')}
+        </Button>
+      </div>
+    );
+  }
+  const changes = publishChanges(base.publication.content, draft);
+  const revision = target.publishedRevision ?? 0;
+  const { added, removed } = changes.attachments;
+  return (
+    <>
+      <p className="m-0">{t('compared', { revision })}</p>
+      {changes.none && added.length === 0 && removed.length === 0 ? (
+        <p className="m-0">{t('same')}</p>
+      ) : (
+        <dl className="m-0 grid gap-2">
+          {changes.title && (
+            <Row label={t('title')}>
+              {t('titleChange', {
+                before: displayTitle(changes.title.published),
+                after: displayTitle(changes.title.draft),
+              })}
+            </Row>
+          )}
+          {changes.tags && (
+            <Row label={t('tags')}>
+              {t('change', {
+                before: joinTags(changes.tags.published) || t('none'),
+                after: joinTags(changes.tags.draft) || t('none'),
+              })}
+            </Row>
+          )}
+          {changes.emoji && (
+            <Row label={t('emoji')}>
+              {t('change', {
+                before: changes.emoji.published ?? t('none'),
+                after: changes.emoji.draft ?? t('none'),
+              })}
+            </Row>
+          )}
+          {changes.aiGenerated && (
+            <Row label={t('aiGenerated')}>
+              {t('change', {
+                before: aiGeneratedText(changes.aiGenerated.published),
+                after: aiGeneratedText(changes.aiGenerated.draft),
+              })}
+            </Row>
+          )}
+          {changes.body && (
+            <Row label={t('body')}>
+              {t('differs', { line: changes.body.line })}
+              <div className="grid gap-2 sm:grid-cols-2">
+                <section aria-label={t('publishedLines')} className="min-w-0">
+                  <p className="m-0 font-semibold">{t('published', { revision })}</p>
+                  <pre className="m-0 whitespace-pre-wrap wrap-anywhere">
+                    {changes.body.published.join('\n') || t('empty')}
+                  </pre>
+                </section>
+                <section aria-label={t('draftLines')} className="min-w-0">
+                  <p className="m-0 font-semibold">{t('draft')}</p>
+                  <pre className="m-0 whitespace-pre-wrap wrap-anywhere">
+                    {changes.body.draft.join('\n') || t('empty')}
+                  </pre>
+                </section>
+              </div>
+            </Row>
+          )}
+          {(added.length > 0 || removed.length > 0) && (
+            <Row label={t('attachments')}>
+              {added.length > 0 && (
+                <>
+                  {t('added')}
+                  <AttachmentList items={added} />
+                </>
+              )}
+              {removed.length > 0 && (
+                <>
+                  {t('removed')}
+                  <AttachmentList items={removed} />
+                </>
+              )}
+            </Row>
+          )}
+        </dl>
+      )}
+    </>
+  );
+}
+
+/**
+ * 反映できたあと。反映した版、共有のリンクのコピー（非公開の版は全員に共有できるように案内しない）、読む画面への移動、
+ * 「編集を続ける」（閉じて、最後に入力していた欄へ戻る）。確定のあとに書いた分は下書きに残っていると出す
+ */
+function Published({
+  plan,
+  id,
+  revision,
+  leftover,
+  onLeave,
+}: {
+  plan: PublishPlan;
+  id: string;
+  revision: number;
+  leftover: boolean;
+  /** 読む画面へ移る前に確認を閉じる */
+  onLeave: () => void;
+}) {
+  const t = useTranslations('Publish');
+  const title = useRef<HTMLHeadingElement>(null);
+  // 確定のボタンが消えるので、反映した版の文へフォーカスを移して読み上げる
+  useEffect(() => title.current?.focus(), []);
+  return (
+    <>
+      <DialogTitle ref={title} tabIndex={-1}>
+        {plan.done(revision)}
+      </DialogTitle>
+      <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto">
+        <p className="m-0">{plan.readers}</p>
+        {leftover && <p className="m-0">{t('leftover')}</p>}
+        {plan.share && (
+          <>
+            <CopyLink label={t('shareLink')} url={shareUrl(window.location.origin, id)} />
+            {plan.feedGuide && <p className={`m-0 ${hint}`}>{t('feedGuide')}</p>}
+          </>
+        )}
+      </div>
+      <div className={`${actions} justify-end`}>
+        <Link href={`/notes/${id}`} className={linkButton()} onClick={onLeave}>
+          <BookOpenIcon />
+          {t('read')}
+        </Link>
+        <DialogClose tone="primary">
+          <PenIcon />
+          {t('keepEditing')}
+        </DialogClose>
+      </div>
+      {/* 確定を続けて押した 2 回目で、結果を読む前に閉じないようにする */}
+      <SecondPressGuard />
+    </>
+  );
+}

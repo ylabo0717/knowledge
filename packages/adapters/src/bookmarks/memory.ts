@@ -1,0 +1,56 @@
+import type { BookmarkCursor, BookmarkRepository } from '@knowledge/core';
+
+/** メモリーに持つブックマーク。テストや手元の試行で使う */
+export class MemoryBookmarkRepository implements BookmarkRepository {
+  private readonly rows: { userId: string; noteId: string; at: Date }[] = [];
+
+  async add(bookmark: { userId: string; noteId: string; at: Date }): Promise<void> {
+    if (await this.has(bookmark.userId, bookmark.noteId)) return;
+    this.rows.push({ ...bookmark });
+  }
+
+  async remove(userId: string, noteId: string): Promise<void> {
+    const i = this.rows.findIndex((r) => r.userId === userId && r.noteId === noteId);
+    if (i >= 0) this.rows.splice(i, 1);
+  }
+
+  async has(userId: string, noteId: string): Promise<boolean> {
+    return this.rows.some((r) => r.userId === userId && r.noteId === noteId);
+  }
+
+  async hasMany(userId: string, noteIds: string[]): Promise<Set<string>> {
+    return new Set(
+      this.rows
+        .filter((r) => r.userId === userId && noteIds.includes(r.noteId))
+        .map((r) => r.noteId),
+    );
+  }
+
+  async noteIdsOf(userId: string): Promise<string[]> {
+    return this.rows.filter((r) => r.userId === userId).map((r) => r.noteId);
+  }
+
+  async list(userId: string, { after, limit }: { after?: BookmarkCursor; limit: number }) {
+    const sorted = this.rows
+      .filter((r) => r.userId === userId)
+      .map(({ noteId, at }) => ({ noteId, at }))
+      .filter((r) => after === undefined || newestFirst(after, r) < 0)
+      .toSorted(newestFirst);
+    const items = sorted.slice(0, limit);
+    const last = items.at(-1);
+    return {
+      items,
+      next: sorted.length > limit && last ? { at: last.at, noteId: last.noteId } : null,
+    };
+  }
+
+  async removeAll(noteId: string): Promise<void> {
+    for (let i = this.rows.length - 1; i >= 0; i--) {
+      if (this.rows[i]?.noteId === noteId) this.rows.splice(i, 1);
+    }
+  }
+}
+
+/** 一覧の並び（付けた日時の新しい順、同じならノートの ID の大きい順）で、a が b より前なら負、後ろなら正 */
+const newestFirst = (a: BookmarkCursor, b: BookmarkCursor): number =>
+  b.at.getTime() - a.at.getTime() || (a.noteId < b.noteId ? 1 : a.noteId > b.noteId ? -1 : 0);

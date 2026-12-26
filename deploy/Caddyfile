@@ -1,0 +1,83 @@
+# 前段の HTTPS。ログインの Cookie（__Host-）は Secure なので、本番は HTTPS でしか動かない。
+# 証明書は deploy/certs/ に置く（社内の CA で発行したものなど）。HTTP で来たら HTTPS へ移す。
+# 画面がブラウザーからの /api/v1 と /files を API へ中継するので、ここで API へ直接渡すのは
+# AI エージェントの入口の /mcp と、添付ファイルのアップロード（一時 URL へのものも）だけ
+
+# 画面や API との通信が途中で切れると、Caddy は要求の URL とヘッダーをログに書く。検索語・アップロードの一時 URL・
+# SSO のコードが入るので消す
+{
+	log {
+		format filter {
+			request>uri delete
+			request>headers delete
+		}
+	}
+}
+
+# 画面と API（Node.js）は、5 秒使われなかった接続を閉じる。閉じる瞬間に次の要求を送ると 502 になるので、先に前段が使うのをやめる
+(reuse) {
+	transport http {
+		keepalive 4s
+	}
+}
+
+{$SITE_ADDRESS} {
+	tls /certs/cert.pem /certs/key.pem
+
+	# 一度開いたブラウザーには、次から HTTP でつながせない。API も同じヘッダーを付けるので、> で後から上書きして 1 つにする
+	header >Strict-Transport-Security max-age=31536000
+	# ログインの画面だけはログインなしで読めるので、外から開ける場所に置いても検索エンジンに載せない
+	header X-Robots-Tag noindex
+
+	@api path /mcp /mcp/* /api/v1/attachments /api/v1/attachments/uploads/*
+	handle @api {
+		reverse_proxy api:8787 {
+			import reuse
+		}
+	}
+	# 計測（otel-collector）。監視のマシンの Prometheus が、METRICS_TOKEN を付けて読みに来る。
+	# METRICS_TOKEN が空のときと違うときは、計測があることも知らせず 404 を返す
+	handle /metrics {
+		@denied expression `{env.METRICS_TOKEN} == "" || {http.request.header.Authorization} != "Bearer " + {env.METRICS_TOKEN}`
+		respond @denied 404
+		reverse_proxy otel-collector:9464
+	}
+	# 画面は中継する本文をログインの確認より先にメモリーに溜めるので、大きな本文は画面に渡さない。
+	# アップロードのほかの本文の上限（1 MiB）は API が確かめるので、それより少し大きくする
+	handle {
+		request_body {
+			max_size 2MiB
+		}
+		reverse_proxy web:3000 {
+			import reuse
+		}
+	}
+	# 画面が止まっている間（新しい版に上げる途中など）にブラウザーで開いた人への案内。中身のない 502 では、待てばよいのかも分からない。
+	# 画面が止まっていて言語を選べないので、日本語と英語を並べる。ブラウザーの中からの API の要求（Accept が text/html でない）には出さない
+	handle_errors 502 503 504 {
+		# 上の > で付ける HSTS は、エラーの応答には付かない
+		header Strict-Transport-Security max-age=31536000
+		@page header Accept *text/html*
+		header @page Content-Type "text/html; charset=utf-8"
+		header @page Cache-Control no-store
+		respond @page <<HTML
+			<!doctype html>
+			<html lang="ja">
+			<meta charset="utf-8">
+			<meta name="viewport" content="width=device-width">
+			<meta http-equiv="refresh" content="10">
+			<title>knowledge</title>
+			<style>body{font-family:sans-serif;line-height:1.8;max-width:36em;margin:20vh auto;padding:0 1em}</style>
+			<h1>ただいま利用できません</h1>
+			<p>更新中か、一時的に停止しています。このページは 10 秒ごとに再読み込みします。しばらくたっても開けないときは、管理者に連絡してください。</p>
+			<p lang="en">knowledge is being updated or is temporarily down. This page reloads every 10 seconds. If it still doesn't open after a while, contact your administrator.</p>
+			</html>
+			HTML {err.status_code}
+	}
+	# API が大きすぎる本文を断るときと同じ形の応答
+	handle_errors 413 {
+		header Strict-Transport-Security max-age=31536000
+		header Content-Type application/problem+json
+		respond `{"type":"about:blank","title":"本文が大きすぎます","status":413,"code":"PAYLOAD_TOO_LARGE"}` 413
+	}
+}

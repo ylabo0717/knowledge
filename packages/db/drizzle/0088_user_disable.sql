@@ -1,0 +1,2 @@
+ALTER TYPE "public"."audit_action" ADD VALUE 'user.disabled' BEFORE 'note.read_by_admin';--> statement-breakpoint
+ALTER TYPE "public"."audit_action" ADD VALUE 'user.enabled' BEFORE 'note.read_by_admin';

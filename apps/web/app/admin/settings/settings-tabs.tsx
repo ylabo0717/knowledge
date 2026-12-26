@@ -1,0 +1,29 @@
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import { segments } from '../../../components/ui/surface';
+import { segmentLink } from '../../styles';
+
+/** 全体設定の画面と、タブの名前（SettingsTabs の page）のキー */
+const pages = [
+  ['general', '/admin/settings'],
+  ['announcement', '/admin/settings/announcement'],
+  ['login', '/admin/settings/login'],
+  ['sso', '/admin/settings/sso'],
+  ['mail', '/admin/settings/mail'],
+  ['mailTemplates', '/admin/settings/mail-templates'],
+  ['semanticSearch', '/admin/settings/semantic-search'],
+] as const;
+
+/** 全体設定の画面を切り替える */
+export function SettingsTabs({ page }: { page: (typeof pages)[number][0] }) {
+  const t = useTranslations('SettingsTabs');
+  return (
+    <nav aria-label={t('pages')} className={`${segments} text-body`}>
+      {pages.map(([name, href]) => (
+        <Link key={name} href={href} aria-current={name === page} className={segmentLink}>
+          {t(`page.${name}`)}
+        </Link>
+      ))}
+    </nav>
+  );
+}

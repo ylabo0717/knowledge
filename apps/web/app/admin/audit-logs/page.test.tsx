@@ -1,0 +1,74 @@
+import { prerender } from 'react-dom/static';
+import { expect, it, vi } from 'vitest';
+import { WithMessages, wordsIn } from '../../../i18n/testing';
+
+const person = (handle: string, displayName: string) => ({
+  id: `u-${handle}`,
+  handle,
+  displayName,
+  disabled: false,
+});
+const log = (action: string, detail: string | null = null) => ({
+  id: action + detail,
+  action,
+  actor: person('alice', 'アリス'),
+  targetId: 'u-bob',
+  targetUser: person('bob', 'ボブ'),
+  detail,
+  at: '2026-12-25T10:00:00+09:00',
+});
+const logs = [
+  log('user.disabled'),
+  log('user.enabled'),
+  log('user.approved'),
+  log('user.role_changed', 'admin'),
+  log('user.role_changed', 'member'),
+  log('settings.login_changed'),
+  log('settings.mail_changed'),
+  log('settings.sso_changed'),
+  log('settings.semantic_search_changed'),
+  log('settings.announcement_changed'),
+  log('settings.mail_template_changed', '{"kind":"approved"}'),
+];
+vi.mock('server-only', () => ({}));
+vi.mock('../../../lib/api-server', () => ({
+  forAdminPage: (_path: string, result: Promise<unknown>) => result,
+  serverApi: async () => ({
+    admin: { auditLogs: async () => ({ logs, nextCursor: null }) },
+  }),
+}));
+vi.mock('next-intl/server', () => ({
+  getTranslations: async (namespace: Parameters<typeof wordsIn>[0]) => wordsIn(namespace),
+  getLocale: async () => 'ja',
+}));
+
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof import('next/navigation')>()),
+  useRouter: () => ({ refresh() {} }),
+}));
+
+import AuditLogsPage from './page';
+
+it('ユーザーへの操作と設定の変更を、それぞれの文で出す', async () => {
+  const { prelude } = await prerender(
+    <WithMessages>
+      <AuditLogsPage searchParams={Promise.resolve({})} />
+    </WithMessages>,
+  );
+  const text = (await new Response(prelude).text()).replace(/<[^>]*>/g, '');
+  for (const sentence of [
+    'ボブを無効に変更',
+    'ボブを有効に変更',
+    'ボブを承認',
+    'ボブの役割を「管理者」に変更',
+    'ボブの役割を「一般」に変更',
+    'ログインの設定を変更',
+    'メールの設定を変更',
+    'SSO の設定を変更',
+    '意味検索の設定を変更',
+    'お知らせを変更',
+    'メールの文面を変更（承認の完了）',
+  ]) {
+    expect(text).toContain(sentence);
+  }
+});

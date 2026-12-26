@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { WithMessages } from '../../../i18n/testing';
+
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+const api = vi.hoisted(() => ({ picked: [] as string[], sent: [] as string[][], lost: false }));
+vi.mock('../../../lib/api', () => ({
+  browserApi: {
+    users: { get: async () => ({ pickedNotes: api.picked.map((id) => ({ id })) }) },
+    me: {
+      pickNotes: async ({ noteIds }: { noteIds: string[] }) => {
+        if (api.lost) throw new TypeError('Failed to fetch');
+        api.sent.push(noteIds);
+        api.picked = noteIds;
+        return { pickedNotes: noteIds.map((id) => ({ id })) };
+      },
+    },
+  },
+}));
+
+import { PickNoteButton } from './pick-note-button';
+
+let root: Root;
+const button = () => document.querySelector('button');
+const press = () => act(async () => button()?.click());
+const show = (initial: boolean) =>
+  act(async () =>
+    root.render(
+      <WithMessages>
+        <PickNoteButton id="n-1" handle="sato" initial={initial} />
+      </WithMessages>,
+    ),
+  );
+
+beforeEach(() => {
+  refresh.mockReset();
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  Object.assign(api, { picked: [], sent: [], lost: false });
+  root = createRoot(document.body);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  vi.unstubAllGlobals();
+});
+
+it('押すと、ほかの画面で選んだものも残して最後に足し、もう一度押すと外す', async () => {
+  await show(false);
+  api.picked = ['n-2'];
+  await press();
+  expect(button()?.getAttribute('aria-pressed')).toBe('true');
+  await press();
+  expect(button()?.getAttribute('aria-pressed')).toBe('false');
+  expect(api.sent).toEqual([['n-2', 'n-1'], ['n-2']]);
+  // 前に開いた自分のページにも出るよう、変えるたびに読み直す
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+it('3 つ選んであれば送らず、自分のページへ案内する', async () => {
+  await show(false);
+  api.picked = ['n-2', 'n-3', 'n-4'];
+  await press();
+  expect(api.sent).toEqual([]);
+  expect(document.querySelector('[role=alert]')?.textContent).toContain(
+    '選べるノートは 3 つまでです',
+  );
+  expect(document.querySelector('[role=alert] a')?.getAttribute('href')).toBe('/users/sato');
+});
+
+it.each([
+  { picked: false, message: '選べませんでした' },
+  { picked: true, message: '外せませんでした' },
+])(
+  '届かなければ、押した操作（picked: $picked）ができなかったことを伝える',
+  async ({ picked, message }) => {
+    api.lost = true;
+    await show(picked);
+    await press();
+    expect(document.querySelector('[role=alert]')?.textContent).toContain(message);
+    expect(button()?.getAttribute('aria-pressed')).toBe(String(picked));
+  },
+);

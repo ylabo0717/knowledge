@@ -1,0 +1,404 @@
+// @vitest-environment jsdom
+import { otherUser, WRITER_HEADER } from '@knowledge/contract';
+import { EditorView } from 'codemirror';
+import { act } from 'react';
+import { hydrateRoot, type Root } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ bfcacheId: 'a', refresh: () => {}, replace: () => {} }),
+  usePathname: () => '/notes/new',
+}));
+// リンクで開いたことにする（jsdom には Navigation API がない）
+vi.mock('../new-note-link', () => ({
+  arrival: { current: () => 'push', opened: () => {} },
+  useNewNoteOpens: () => 0,
+}));
+
+import { WithMessages } from '../../i18n/testing';
+import { settlePendingSaves } from '../../lib/pending-saves';
+import { parseView } from '../../lib/testing/parsed-state';
+import { NoteEditor } from './note-editor';
+
+const ME = {
+  id: '0197f000-0000-7000-8000-00000000000a',
+  handle: 'alice',
+  displayName: 'Alice',
+  disabled: false,
+  role: 'member',
+  profileConfirmed: true,
+  editorMode: null,
+  locale: null,
+  defaultEditorMode: 'live',
+  notificationMails: {
+    published: 'all',
+    comment: true,
+    reply: true,
+    mention: true,
+    like: true,
+    link: true,
+    weekly: true,
+  },
+  introduction: { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null },
+};
+const asksWho = (input: Request) => new URL(input.url).pathname.endsWith('/me');
+
+const pageOf = (userId: string) => (
+  <WithMessages>
+    <NoteEditor note={null} title="" editorMode="live" fileMaxMib={100} userId={userId} />
+  </WithMessages>
+);
+const page = pageOf(ME.id);
+const title = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]');
+const body = () => document.querySelector('.cm-content');
+const button = (name: string) =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent === name);
+
+let root: Root;
+let container: HTMLElement;
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('matchMedia', () => ({
+    matches: true,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  // jsdom にはない
+  Element.prototype.checkVisibility ??= () => false;
+  // jsdom は文字の位置を測れない
+  Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+  // サーバーの HTML が先に画面に出る。画面の処理はまだ動いていない
+  container = document.createElement('div');
+  container.innerHTML = renderToString(page);
+  document.body.append(container);
+});
+afterEach(async () => {
+  // 保存できていない入力は、画面を閉じても残り、新しいノートを開き直すと続きになる。次のテストに持ち越さないよう、保存し終える
+  vi.stubGlobal('fetch', acceptNote);
+  await act(async () => root.unmount());
+  expect(await settlePendingSaves()).toBe(true);
+  container.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+const start = () =>
+  act(async () => {
+    root = hydrateRoot(container, page);
+  });
+/** 送ったノートを、そのまま保存したと応える API。別の人がログインしたあとのログアウトでは、いまの人を聞かれる */
+const acceptNote = async (input: Request) =>
+  asksWho(input)
+    ? Response.json(ME)
+    : Response.json(
+        {
+          ...(await input.json()),
+          id: '0197f000-0000-7000-8000-000000000001',
+          visibility: 'public',
+          version: 2,
+          publishedRevision: null,
+          readers: [],
+          coEditors: [],
+          editing: null,
+          hasUnpublishedChanges: true,
+          lastEditedByType: 'human',
+          acceptsComments: true,
+          secrets: { findings: [], complete: true },
+          updatedAt: '2026-12-24T10:00:00+09:00',
+        },
+        { status: input.method === 'POST' ? 201 : 200 },
+      );
+
+describe('新しいノートの書く画面を PC で開いたとき', () => {
+  it('どの欄も選んでいなければ、本文にカーソルを置く', async () => {
+    await start();
+    expect(body()).not.toBeNull();
+    expect(document.activeElement).toBe(body());
+  });
+
+  it('本文の欄には、本文の案内と「見出し」のメニューを出す', async () => {
+    await start();
+    expect(document.querySelector('.cm-placeholder')?.textContent).toBe('本文を Markdown で書く');
+    const buttons = [...document.querySelectorAll('button')].map((b) => b.textContent);
+    expect(buttons).toContain('見出し');
+  });
+
+  describe('本文の検索', () => {
+    const press = (name: string) =>
+      act(async () => {
+        const found = button(name);
+        if (found === undefined) throw new Error(`「${name}」のボタンがない`);
+        found.click();
+      });
+    beforeEach(() => {
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          observe() {}
+          disconnect() {}
+        },
+      );
+    });
+
+    it('本文の上の行の「検索」で、本文の検索の欄を開く', async () => {
+      await start();
+      await press('検索');
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('検索する文字');
+    });
+
+    it('「プレビュー」のタブでは「検索」を出さず、「書く」に戻ると出す', async () => {
+      await start();
+      expect(button('検索')).toBeDefined();
+      await press('プレビュー');
+      expect(button('検索')).toBeUndefined();
+      await press('書く');
+      expect(button('検索')).toBeDefined();
+    });
+
+    it('「見出し」で移った先が、開いている検索の欄の下に隠れない', async () => {
+      const frames: FrameRequestCallback[] = [];
+      vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+        frames.push(callback),
+      );
+      // jsdom にはない
+      Element.prototype.scrollIntoView ??= () => {};
+      const scrolled = vi.fn();
+      vi.stubGlobal('scrollBy', scrolled);
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        return this.classList.contains('cm-panels-top') ? 50 : 0;
+      });
+      await start();
+      const bar = document.querySelector<HTMLElement>('[data-body-bar]') as HTMLElement;
+      bar.style.top = '0px';
+      const view = EditorView.findFromDOM(body() as HTMLElement) as EditorView;
+      await act(async () => view.dispatch({ changes: { from: 0, insert: '# 猫\n\n本文' } }));
+      /** 「見出し」から移り、ページを送った量を返す */
+      const jump = async () => {
+        scrolled.mockClear();
+        await press('見出し');
+        await act(async () => document.querySelector<HTMLElement>('[role="menuitem"]')?.click());
+        await act(async () => {
+          while (frames.length > 0) frames.shift()?.(0);
+        });
+        return scrolled.mock.lastCall?.[1];
+      };
+      const closed = await jump();
+      expect(closed).toBeTypeOf('number');
+      expect(closed).not.toBeNaN();
+      await press('検索');
+      expect(await jump()).toBe(closed - 50);
+    });
+  });
+
+  it('書く画面の外（ヘッダーの検索など）にカーソルが残っていても、本文に移す', async () => {
+    const search = document.createElement('input');
+    document.body.prepend(search);
+    search.focus();
+    await start();
+    expect(document.activeElement).toBe(body());
+    search.remove();
+  });
+
+  it('画面の処理が動き出す前に題を選んでいたら、カーソルを題から動かさない', async () => {
+    title()?.focus();
+    expect(document.activeElement).toBe(title());
+    await start();
+    expect(body()).not.toBeNull();
+    expect(document.activeElement).toBe(title());
+  });
+});
+
+describe('書いている間の自動保存', () => {
+  /** API への要求。送っても応答を受け取れない（通信が切れている） */
+  const requests: string[] = [];
+  beforeEach(() => {
+    vi.useFakeTimers();
+    requests.length = 0;
+    vi.stubGlobal('fetch', async (input: Request | string | URL) => {
+      requests.push(new URL(input instanceof Request ? input.url : input, location.href).pathname);
+      throw new TypeError('Failed to fetch');
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const creations = () => requests.filter((path) => path.endsWith('/notes')).length;
+  const type = (value: string) =>
+    act(async () => {
+      const field = title();
+      if (field === null) return;
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set?.call(
+        field,
+        value,
+      );
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
+  it('手を止めずに打ち続けていても、10 秒で保存する', async () => {
+    await start();
+    for (let second = 1; second <= 9; second++) {
+      await type('あ'.repeat(second));
+      await pass(1000);
+    }
+    expect(creations()).toBe(0);
+    await type('あ'.repeat(10));
+    await pass(1000);
+    expect(creations()).toBe(1);
+  });
+
+  it('Ctrl+S ですぐ保存し、ブラウザーの「ページを保存」は開かせない', async () => {
+    await start();
+    await type('手順書');
+    const key = new KeyboardEvent('keydown', {
+      key: 's',
+      code: 'KeyS',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      title()?.dispatchEvent(key);
+    });
+    expect(key.defaultPrevented).toBe(true);
+    expect(creations()).toBe(1);
+  });
+
+  it('通信が切れて保存できなかった原稿を、通信が戻ったら保存し直す', async () => {
+    await start();
+    await type('手順書');
+    await pass(1500);
+    expect(creations()).toBe(1);
+    expect(document.body.textContent).toContain('保存できていません');
+    const created = vi.fn(acceptNote);
+    vi.stubGlobal('fetch', created);
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await pass(0);
+    expect(new URL(created.mock.calls[0]?.[0].url ?? '').pathname).toBe('/api/v1/notes');
+    expect(document.body.textContent).toContain('保存済み');
+  });
+
+  it('ゴミ箱へ移している間は、題・タグ・本文に打たせない（移したノートには保存できず、打った分が消える）', async () => {
+    await start();
+    vi.stubGlobal('fetch', acceptNote);
+    await type('手順書');
+    await pass(1500);
+    let refuse = () => {};
+    vi.stubGlobal(
+      'fetch',
+      () =>
+        new Promise((_, reject) => {
+          refuse = () => reject(new TypeError('Failed to fetch'));
+        }),
+    );
+    const locked = () => ({
+      title: title()?.readOnly,
+      tags: button('タグ')?.getAttribute('aria-disabled') === 'true',
+      body: body()?.getAttribute('contenteditable') === 'false',
+    });
+    expect(locked()).toEqual({ title: false, tags: false, body: false });
+    await act(async () => button('ゴミ箱に移す')?.click());
+    expect(locked()).toEqual({ title: true, tags: true, body: true });
+    // 移せなかったら、続きを書ける
+    await act(async () => refuse());
+    expect(locked()).toEqual({ title: false, tags: false, body: false });
+  });
+
+  it('書いた人を添えて作り、別の人がログインしていて断られたら、わけを出して入力を残す', async () => {
+    await start();
+    const refused = vi.fn(
+      async (_: Request) =>
+        new Response(JSON.stringify({ type: 'about:blank', ...otherUser, title: 'x' }), {
+          status: otherUser.status,
+          headers: { 'content-type': 'application/problem+json' },
+        }),
+    );
+    vi.stubGlobal('fetch', refused);
+    await type('異動の相談');
+    await pass(1500);
+    expect(refused.mock.calls[0]?.[0].headers.get(WRITER_HEADER)).toBe(ME.id);
+    expect(document.body.textContent).toContain('ログイン中のユーザーが変わったため');
+    expect(title()?.value).toBe('異動の相談');
+
+    // その人として画面を描き直したら、前の人の原稿を見せない
+    await act(async () => root.render(pageOf('0197f000-0000-7000-8000-00000000000b')));
+    expect(title()?.value).toBe('');
+  });
+});
+
+describe('題の欄', () => {
+  const enter = (init: KeyboardEventInit = {}) =>
+    act(async () => {
+      title()?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init }),
+      );
+    });
+
+  it('Enter で本文へ移り、日本語の変換を確定する Enter では移らない', async () => {
+    await start();
+    title()?.focus();
+    await enter({ isComposing: true });
+    expect(document.activeElement).toBe(title());
+    await enter();
+    expect(document.activeElement).toBe(body());
+  });
+
+  /** 題の欄の値を書き換え、カーソルを caret に置く */
+  const type = (value: string, caret: number) =>
+    act(async () => {
+      const field = title();
+      if (field === null) return;
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set?.call(
+        field,
+        value,
+      );
+      field.setSelectionRange(caret, caret);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+  it('保存できない文字（NUL と、絵文字の片方だけの文字）を貼り付けても、取り除いて入れる', async () => {
+    await start();
+    await type('手順\0書\ud83dの案', 5);
+    expect(title()?.value).toBe('手順書の案');
+    expect(title()?.selectionStart).toBe('手順書'.length);
+  });
+
+  it('改行を貼り付けても、空白にして 1 行のまま、カーソルの位置に入れる', async () => {
+    await start();
+    await type('リリース\n手順書', 5);
+    expect(title()?.value).toBe('リリース 手順書');
+    // 続けて打てるよう、カーソルは入れた所に残す
+    expect(title()?.selectionStart).toBe('リリース '.length);
+  });
+});
+
+describe('本文のリスト', () => {
+  it.each([
+    ['- a\n- ', '- a'],
+    ['- [ ] a\n- [ ] ', '- [ ] a'],
+    ['1. a\n2. ', '1. a'],
+  ])('%j の空の項目で Enter を押すと、リストを終える', async (input, kept) => {
+    await start();
+    const content = document.querySelector<HTMLElement>('.cm-content');
+    const view = content && EditorView.findFromDOM(content);
+    if (!view) throw new Error('エディターがない');
+    await act(async () => {
+      view.dispatch({ changes: { from: 0, insert: input }, selection: { anchor: input.length } });
+      parseView(view);
+      content.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          keyCode: 13,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(view.state.doc.toString()).toBe(`${kept}\n`);
+  });
+});

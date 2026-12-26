@@ -1,0 +1,49 @@
+# API とジョブ処理の計測を受け取り、このサーバーの CPU・メモリー・ディスクと合わせて、
+# 前段の /metrics（Caddyfile）から読めるようにする。監視のマシンの Prometheus が読みに来る（deploy/monitoring）
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+  host_metrics:
+    collection_interval: 30s
+    root_path: /hostfs
+    scrapers:
+      cpu:
+        metrics:
+          system.cpu.utilization:
+            enabled: true
+          system.cpu.time:
+            enabled: false
+      memory:
+        metrics:
+          system.memory.utilization:
+            enabled: true
+      filesystem:
+        metrics:
+          system.filesystem.utilization:
+            enabled: true
+        # 実体のあるディスクだけを見る
+        include_fs_types:
+          fs_types: [ext4, xfs, btrfs, zfs]
+          match_type: strict
+
+processors:
+  memory_limiter:
+    check_interval: 5s
+    limit_mib: 200
+
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:9464
+
+service:
+  # 自分自身の計測は出さない
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    metrics:
+      receivers: [otlp, host_metrics]
+      processors: [memory_limiter]
+      exporters: [prometheus]

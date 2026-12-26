@@ -1,0 +1,380 @@
+import { FEED_RULES } from '@knowledge/contract';
+import { cookies } from 'next/headers';
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import { getTranslations } from 'next-intl/server';
+import { type ReactElement, Suspense } from 'react';
+import { PenIcon, SearchIcon } from '../components/ui/icons';
+import { ClientMessages } from '../i18n/client-messages';
+import type { Words } from '../i18n/words';
+import type { MyFollows } from '../lib/api';
+import { findForPage, forPage, serverApi } from '../lib/api-server';
+import { FEED_VIEW_COOKIE, parseFeedView, readableFeedRevisions } from '../lib/feed-rows';
+import { type HomeList, homeListPath, homePosition, homeTabs } from '../lib/home-lists';
+import type { ListWords } from '../lib/list-page';
+import { listPage } from '../lib/list-page';
+import { listedBookmarks } from '../lib/listed-bookmarks';
+import { followNewsReadThrough } from '../lib/notification-display';
+import { sectionData } from '../lib/page-failure';
+import { EmptyState } from './empty-state';
+import { FeedCheck, FeedCheckBar } from './feed-check';
+import { FeedRows, FeedViewSwitch } from './feed-rows';
+import { FollowedLinks } from './followed-links';
+import { HomeNoteItem } from './home-note-item';
+import { FollowNewsReader } from './notification-bell';
+import { PagedList } from './paged-list';
+import { PopularTags } from './popular-tags';
+import { RereadAfterReading } from './reread-after-reading';
+import { SavedSearchLinks } from './saved-searches';
+import { SectionSwitch } from './section-switch';
+import { SkeletonWhenSlow } from './skeleton-when-slow';
+import { currentTab, hint, otherTab, textLink } from './styles';
+
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+/**
+ * トップ。人気のタグの下で、「すべての更新」（初め）・「未読」・「フィード」・「フォロー中」を切り替え、一度に 1 つの一覧を出す（どの一覧があるかは lib/home-lists.ts の表）。
+ * どれもログインが要る。出している一覧だけを取り、カードのブックマークの初期の状態はその一覧の分をまとめて 1 回で取る（本人の Cookie で取り、共有のキャッシュには載せない）。
+ * どの一覧でも、ほかの人のノートはカードの上でミュートできる（home-note-item.tsx）。自分のノートかを見分けるため、だれが見ているかも取る。
+ * 一覧を取れなければ一覧の場所に再試行を出し、人気のタグ・切り替えはそのまま使える。ノートを探す・新しいノートを書く・タグの一覧へはヘッダーから移る
+ */
+export default function Home({ searchParams }: { searchParams: SearchParams }) {
+  return (
+    <main data-layout="list">
+      {/* 名前はヘッダーにあるので、見出しは読み上げにだけ出す */}
+      <h1 className="sr-only">knowledge</h1>
+      <SectionSwitch section="notes" />
+      {/* 検索はどの画面でも同じヘッダーの検索を使い、トップに入力欄を二重に置かない */}
+      <div className="min-h-6">
+        <Suspense fallback={null}>
+          <HomePopularTags searchParams={searchParams} />
+        </Suspense>
+      </div>
+      {/* この端末に保存した検索。保存がなければ何も出さない */}
+      <ClientMessages names={['SavedSearches', 'SearchConditions']}>
+        <SavedSearchLinks />
+      </ClientMessages>
+      <SkeletonWhenSlow kind="list" content={HomeLists({ searchParams })} />
+    </main>
+  );
+}
+
+/** いま出している一覧の、いまの位置のパス（ログインが切れたときの戻り先） */
+async function herePath(searchParams: SearchParams): Promise<string> {
+  const { list, cursors } = homePosition(await searchParams);
+  return homeListPath(list, cursors[list]);
+}
+
+/** トップの人気のタグ。ログインが切れたときは、一覧と同じく送った位置のまま戻る */
+async function HomePopularTags({ searchParams }: { searchParams: SearchParams }) {
+  return <PopularTags path={await herePath(searchParams)} />;
+}
+
+/** 一覧ごとの中身。cursor はその一覧の続きの位置で、ほかの一覧の位置は受け取らない */
+const listViews: Record<HomeList, (props: { cursor?: string }) => Promise<ReactElement>> = {
+  updates: ({ cursor }) => PublishedNotes({ list: 'updates', cursor }),
+  unread: ({ cursor }) => PublishedNotes({ list: 'unread', cursor }),
+  feed: Feed,
+  following: Following,
+};
+
+/** 一覧の切り替えと、選んだ一覧の 1 行の説明と中身 */
+async function HomeLists({ searchParams }: { searchParams: SearchParams }) {
+  const t = await getTranslations('Home');
+  const position = homePosition(await searchParams);
+  const ListView = listViews[position.list];
+  const cursor = position.cursors[position.list];
+  // 一覧とミュートの有無を並べて取る。どちらかがログインの画面への移動（投げる）になったとき、もう一方を未処理の拒否にしない
+  const list = ListView({ cursor });
+  list.catch(() => {});
+  const muted = await MutedNote({ path: homeListPath(position.list, cursor) });
+  return (
+    <>
+      <nav aria-label={t('switchLists')} className="mt-6">
+        <ul className="m-0 flex list-none flex-wrap gap-1 p-0">
+          {homeTabs(position).map((item) => (
+            <li key={item.list}>
+              <Link
+                href={item.href}
+                aria-current={item.current ? 'page' : undefined}
+                title={t(`lists.${item.list}.description`)}
+                className={item.current ? currentTab : otherTab}
+              >
+                {t(`lists.${item.list}.label`)}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <section aria-labelledby="home-list" className="mt-3">
+        <h2 id="home-list" className="sr-only">
+          {t(`lists.${position.list}.label`)}
+        </h2>
+        {/* 何を並べるかは読み上げと切り替えの title で伝え、画面にはいつも出さない（一覧の名前で見当が付くため） */}
+        <p className="sr-only">{t(`lists.${position.list}.description`)}</p>
+        {/* 切り替えたら、すぐ届く一覧はそのまま替え、待たせるときは前の一覧を残さずに読み込み中の形を出す */}
+        <ClientMessages names={['Follow']}>
+          <SkeletonWhenSlow key={position.list} kind="list" content={list} />
+        </ClientMessages>
+        {muted}
+      </section>
+    </>
+  );
+}
+
+/** 一覧の続きと終わりの言葉 */
+const listWords = (t: Words<'Home'>, list: HomeList): ListWords => ({
+  label: t(`lists.${list}.label`),
+  more: t(`lists.${list}.more`),
+  end: t(`lists.${list}.end`),
+});
+
+/**
+ * 公開したノートを、公開の新しい順に（GET /notes の state=published）。自分のまだ公開していないノートは「自分のノート」に並ぶ。
+ * 「すべての更新」はすべて、「未読」は自分がまだ読んでいない、ほかの人のノートだけ（unread=only）を並べる
+ */
+async function PublishedNotes({ list, cursor }: { list: 'updates' | 'unread'; cursor?: string }) {
+  const t = await getTranslations('Home');
+  const here = homeListPath(list, cursor);
+  const unread = list === 'unread' ? 'only' : undefined;
+  const api = await serverApi();
+  const [data, me] = await Promise.all([
+    forPage(
+      here,
+      sectionData(api.notes.list({ state: 'published', muted: 'hide', unread, cursor })),
+    ),
+    forPage(here, sectionData(api.me.get())),
+  ]);
+  const bookmarked = await forPage(
+    here,
+    sectionData(listedBookmarks(data?.notes ?? [], (noteIds) => api.me.bookmarked({ noteIds }))),
+  );
+  return (
+    <>
+      {unread && <RereadAfterReading ids={data?.notes.map((note) => note.id) ?? []} />}
+      <PagedList
+        words={listWords(t, list)}
+        firstPath={homeListPath(list)}
+        nextPath={(next) => homeListPath(list, next)}
+        page={listPage(cursor, data && { items: data.notes, nextCursor: data.nextCursor })}
+        none={
+          unread ? (
+            <EmptyState>{t('unreadNone')}</EmptyState>
+          ) : (
+            <EmptyState action={{ href: '/notes/new', icon: <PenIcon />, label: t('writeNote') }}>
+              {t('noNotes')}
+            </EmptyState>
+          )
+        }
+      >
+        {(notes) =>
+          notes.map((note) => (
+            <HomeNoteItem
+              key={note.id}
+              note={note}
+              bookmarked={bookmarked?.has(note.id)}
+              viewerId={me?.id ?? null}
+            />
+          ))
+        }
+      </PagedList>
+    </>
+  );
+}
+
+/**
+ * フィードに流れた公開（GET /feed）を届いた新しい順に。この端末に残した前回の確認位置（feed-check.tsx）との境目に線を引き、
+ * 先頭のページの上に「ここまで確認」を出す。確認位置は利用者ごとなので、だれが見ているかも取る（取れなければ確認位置を示さない）。
+ * 同じノートの掲載は、このページの中で線をまたがずに 1 枚にまとめ（feed-rows.tsx。並べ方は端末の Cookie で時系列に戻せる）、
+ * 2 回以上並んだノートは、掲載のときの版へリンクしてよいかを版の一覧で確かめる（取れなければリンクしない）
+ */
+async function Feed({ cursor }: { cursor?: string }) {
+  const t = await getTranslations('Home');
+  const here = homeListPath('feed', cursor);
+  const api = await serverApi();
+  const [data, me, view] = await Promise.all([
+    forPage(here, sectionData(api.feed({ muted: 'hide', cursor }))),
+    forPage(here, sectionData(api.me.get())),
+    cookies().then((jar) => parseFeedView(jar.get(FEED_VIEW_COOKIE)?.value)),
+  ]);
+  const items = data?.items ?? [];
+  const [bookmarked, readable] = await Promise.all([
+    forPage(
+      here,
+      sectionData(
+        listedBookmarks(
+          items.map((item) => item.note),
+          (noteIds) => api.me.bookmarked({ noteIds }),
+        ),
+      ),
+    ),
+    readableFeedRevisions(items, (id) =>
+      findForPage(here, sectionData(api.revisions.list({ id }))),
+    ),
+  ]);
+  const page = listPage(cursor, data);
+  return (
+    <ClientMessages names={['FeedCheck', 'FeedRows', 'NoteItem']}>
+      <FeedCheck
+        userId={me?.id ?? null}
+        seqs={page.kind === 'items' ? page.items.map((item) => item.seq) : []}
+        continued={cursor !== undefined}
+      >
+        {/* 取れたときだけ、流れる条件を出す。流れたものがないときは開いておく */}
+        {page.kind !== 'failed' && <FeedRules open={page.kind === 'none'} />}
+        <FeedCheckBar />
+        {/* 並べ方を変えて見え方が変わるのは、同じノートが 2 回以上並ぶページ（readable にそのノートがある）だけ */}
+        {Object.keys(readable).length > 0 && <FeedViewSwitch initial={view} />}
+        <PagedList
+          words={listWords(t, 'feed')}
+          firstPath={homeListPath('feed')}
+          nextPath={(next) => homeListPath('feed', next)}
+          page={page}
+          none={<EmptyState>{t('feedNone')}</EmptyState>}
+        >
+          {(listed) => (
+            <FeedRows
+              items={listed}
+              initialView={view}
+              bookmarked={bookmarked && [...bookmarked]}
+              readable={readable}
+              viewerId={me?.id ?? null}
+            />
+          )}
+        </PagedList>
+      </FeedCheck>
+    </ClientMessages>
+  );
+}
+
+/**
+ * フォロー中（GET /me/follows/notes）。フォローしたタグと人のノートを、すべての更新と同じ範囲・並びで、両方に当たっても 1 回ずつ並べ、
+ * カードに掲載理由を添える。上にフォローしているタグと人を並べ、それぞれのページでフォローをやめられる。
+ * まだ何もフォローしていなければ、タグの一覧からタグを探してフォローするよう案内する（全体へは切り替えでいつでも戻れる）
+ */
+async function Following({ cursor }: { cursor?: string }) {
+  const t = await getTranslations('Home');
+  const here = homeListPath('following', cursor);
+  const api = await serverApi();
+  const [me, follows, data, news] = await Promise.all([
+    forPage(here, sectionData(api.me.get())),
+    forPage(here, sectionData(api.me.follows.list())),
+    forPage(here, sectionData(api.me.follows.notes({ cursor }))),
+    // 先頭のページを開いたら、ベルに出しているフォロー中の新着を既読にする
+    cursor === undefined ? forPage(here, sectionData(api.notifications.list({ limit: 1 }))) : null,
+  ]);
+  const bookmarked = await forPage(
+    here,
+    sectionData(
+      listedBookmarks(
+        (data?.items ?? []).map((item) => item.note),
+        (noteIds) => api.me.bookmarked({ noteIds }),
+      ),
+    ),
+  );
+  const readThrough = followNewsReadThrough(data, news);
+  const nothingFollowed = follows !== null && follows.tags.length + follows.authors.length === 0;
+  return (
+    <>
+      {readThrough !== undefined && <FollowNewsReader through={readThrough} />}
+      {follows !== null && !nothingFollowed && <FollowedTargets follows={follows} />}
+      <PagedList
+        words={listWords(t, 'following')}
+        firstPath={homeListPath('following')}
+        nextPath={(next) => homeListPath('following', next)}
+        page={listPage(cursor, data)}
+        none={
+          nothingFollowed ? (
+            <EmptyState action={{ href: '/tags', icon: <SearchIcon />, label: t('findTags') }}>
+              {t('nothingFollowed')}
+            </EmptyState>
+          ) : (
+            <EmptyState>{t('followingNone')}</EmptyState>
+          )
+        }
+      >
+        {(items) =>
+          items.map((item) => (
+            <HomeNoteItem
+              key={item.note.id}
+              note={item.note}
+              followed={item.reasons}
+              bookmarked={bookmarked?.has(item.note.id)}
+              viewerId={me?.id ?? null}
+            />
+          ))
+        }
+      </PagedList>
+    </>
+  );
+}
+
+/** 一覧の終わりに、ミュートしているノート・人・タグを除いていることと、変える所を示す。ミュートがなければ（取れなければ）出さない */
+async function MutedNote({ path }: { path: string }) {
+  const api = await serverApi();
+  const follows = await forPage(path, sectionData(api.me.follows.list()));
+  if (follows === null) return null;
+  const { mutedNotes, mutedTags, mutedAuthors } = follows;
+  if (mutedNotes.length + mutedTags.length + mutedAuthors.length === 0) return null;
+  const t = await getTranslations('Home');
+  return (
+    <p className={`${hint} mt-6 text-center`}>
+      {t.rich('mutedHidden', {
+        a: (text) => (
+          <Link href="/settings?follows=muted#follows" className={`${textLink} whitespace-nowrap`}>
+            {text}
+          </Link>
+        ),
+      })}
+    </p>
+  );
+}
+
+/** フォローしているタグと人。押すとそのページに移り、そこでフォローをやめられる。無効になった人は名前を「退職者」にして、やめられるよう残す */
+function FollowedTargets({ follows }: { follows: MyFollows }) {
+  const t = useTranslations('Home');
+  return (
+    <div className={`mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 ${hint}`}>
+      <span>
+        {t.rich('followedTargets', {
+          span: (text) => <span className="sr-only">{text}</span>,
+        })}
+      </span>
+      <FollowedLinks follows={follows} />
+    </div>
+  );
+}
+
+/**
+ * フィードに流れる条件の説明。項目があってもなくても、一覧の説明の下から開ける。
+ * 公開しても流れないノート（短い、変えた行が少ない、直近に流した）があるので、公開すれば流れるとも、小さな修正が届くとも書かない。
+ * 更新は変えた行の文字数で決まるので、長い 1 行の一部を直しただけでも流れうることを伝える。流れなかったものも「すべての更新」には並ぶ
+ */
+function FeedRules({ open }: { open: boolean }) {
+  const t = useTranslations('Home');
+  return (
+    <details open={open} className={`mb-3 ${hint}`}>
+      <summary className="cursor-pointer">{t('feedRules')}</summary>
+      <p className="mt-2 mb-1">{t('feedRulesIntro')}</p>
+      <ul className="m-0 grid gap-1 pl-5">
+        <li>{t('feedRuleNew', { newNoteMinChars: FEED_RULES.newNoteMinChars })}</li>
+        <li>
+          {t('feedRuleUpdate', {
+            updateMinAddedChars: FEED_RULES.updateMinAddedChars,
+            updateMinPercent: FEED_RULES.updateMinPercent,
+            cooldownHours: FEED_RULES.cooldownHours,
+          })}
+        </li>
+      </ul>
+      <p className="mt-1 mb-0">
+        {t.rich('feedRulesCount', {
+          a: (text) => (
+            <Link href={homeListPath('updates')} className={textLink}>
+              {text}
+            </Link>
+          ),
+        })}
+      </p>
+    </details>
+  );
+}
