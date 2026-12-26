@@ -1,6 +1,5 @@
 'use client';
 
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { isDefinedError, safe } from '@orpc/client';
 import { EditorView } from 'codemirror';
 import { useTranslations } from 'next-intl';
@@ -53,6 +52,7 @@ import {
   previewUpdates,
   type Rendered,
 } from '../../lib/preview-updates';
+import { treeUpTo } from '../../lib/syntax-tree';
 import {
   markUnavailableImages,
   type UnavailableFile,
@@ -407,7 +407,7 @@ export function NoteBody({
     const view = editorView();
     if (view === null) return;
     // 一覧には原稿の最後までの見出しを出す（開いた直後の構文木は、文書の初めの一部しか読んでいない）
-    const tree = ensureSyntaxTree(view.state, view.state.doc.length, 200) ?? syntaxTree(view.state);
+    const tree = treeUpTo(view.state, view.state.doc.length);
     setHeadings(sourceHeadings(view.state, tree));
   }
   // 選んだ見出し。メニューが閉じきってから（開いている間はページを送れない）送る

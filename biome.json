@@ -35,6 +35,33 @@
       "plugins": ["./biome-plugins/no-hardcoded-copy.grit"]
     },
     {
+      "includes": [
+        "apps/web/**/*.ts",
+        "apps/web/**/*.tsx",
+        "!apps/web/lib/syntax-tree.ts",
+        "!apps/web/lib/testing/**",
+        "!**/*.test.ts",
+        "!**/*.test.tsx"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@codemirror/language": {
+                    "importNames": ["syntaxTree", "ensureSyntaxTree"],
+                    "message": "長い本文では構文木が途中までしかない。lib/syntax-tree.ts の treeUpTo（1 回の操作）か treeSoFar・treeIfReady（表示）を使う"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["apps/web/**/*.css"],
       "plugins": ["./biome-plugins/design-tokens-css.grit"]
     }
