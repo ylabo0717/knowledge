@@ -202,10 +202,13 @@ it('届かず、変わっていなければ、選んだものを残して知ら�
 });
 
 it('届かず、読み直しもできなければ、いまの公開範囲が分からないので、元に戻したようには見せない', async () => {
+  // 公開範囲の変更も、そのあとの読み直しも届かない
+  api.changeVisibility.mockImplementationOnce(async () => {
+    api.getDraft.mockRejectedValueOnce(lost);
+    throw lost;
+  });
+  await applyPublic();
   api.changeVisibility.mockRejectedValue(lost);
-  await choosePublic();
-  api.getDraft.mockRejectedValueOnce(lost);
-  await apply();
   expect(alertText()).toBe(
     '公開範囲を変更できたかどうかを確認できませんでした。通信状況を確認して、もう一度「変更を反映」を押してください。',
   );
@@ -236,10 +239,12 @@ it('変えられたか分からないあとに、別の公開範囲を選んで�
 });
 
 it('変えられたか分からないあとに、もう一度送って断られたら、分からないままわけを出す', async () => {
-  api.changeVisibility.mockRejectedValueOnce(lost);
-  await choosePublic();
-  api.getDraft.mockRejectedValueOnce(lost);
-  await apply();
+  // 公開範囲の変更も、そのあとの読み直しも届かない
+  api.changeVisibility.mockImplementationOnce(async () => {
+    api.getDraft.mockRejectedValueOnce(lost);
+    throw lost;
+  });
+  await applyPublic();
   api.changeVisibility.mockRejectedValueOnce(
     new ORPCError('FORBIDDEN', { defined: true, status: 403 }),
   );
@@ -590,4 +595,47 @@ it('まだ公開していなければ、反映しても何も見えないので�
   await choosePublic();
   expect(comments.list).not.toHaveBeenCalled();
   expect(document.body.textContent).not.toContain('見えるようになるのは');
+});
+
+it('見せたあとにコメントが付いていたら、反映せずに新しい件数を見せ、確かめてからもう一度反映できる', async () => {
+  await choosePublic();
+  expect(document.body.textContent).toContain('コメントはありません。');
+  comments.list.mockResolvedValue({ comments: threads });
+  await apply();
+  expect(api.changeVisibility).not.toHaveBeenCalled();
+  expect(alertText()).toContain('コメントか下書きが変わったため、変更を反映していません。');
+  expect(document.body.textContent).toContain('コメント 4 件も見えるようになります。');
+  api.changeVisibility.mockResolvedValue({ visibility: 'public', readers: [], coEditors: [] });
+  await apply();
+  expect(api.changeVisibility).toHaveBeenCalledTimes(1);
+  expect(statusText()).toBe('公開にしました。ログインした人は全員読めます。');
+});
+
+it('反映する直前に読み直せなければ、送らずにそう見せる。分かったうえでもう一度押せば反映する', async () => {
+  await choosePublic();
+  comments.list.mockRejectedValue(lost);
+  await apply();
+  expect(api.changeVisibility).not.toHaveBeenCalled();
+  expect(alertText()).toContain('確認できませんでした');
+  api.changeVisibility.mockResolvedValue({ visibility: 'public', readers: [], coEditors: [] });
+  await apply();
+  expect(api.changeVisibility).toHaveBeenCalledTimes(1);
+});
+
+it('全員に公開すると、前に公開していたときの版も変更履歴に戻ることを知らせる。指定した人には見えないので出さない', async () => {
+  const text = 'バージョンがあれば、変更履歴からまた読めるようになります。';
+  await showDraft(restricted());
+  await choosePublic();
+  // 版が 1 つなら、前に見せた版はない
+  expect(document.body.textContent).not.toContain(text);
+  await show({ visibility: 'restricted', people: { readers: [], coEditors: [] } }, 2);
+  await choosePublic();
+  expect(document.body.textContent).toContain(text);
+  expect(linkTo('変更履歴')).toBe('/notes/n-1/revisions');
+  users.list.mockResolvedValue({ users: [taro] });
+  await choose('指定した人だけ');
+  await search('taro');
+  await click(document.querySelector('[role=option]'));
+  expect(document.body.textContent).toContain('見えるようになるのは、バージョン 2');
+  expect(document.body.textContent).not.toContain(text);
 });

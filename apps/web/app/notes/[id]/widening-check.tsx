@@ -23,9 +23,23 @@ type Found =
 const countComments = (threads: readonly CommentThread[]): number =>
   threads.reduce((sum, { deleted, replies }) => sum + (deleted ? 0 : 1) + replies.length, 0);
 
+async function read(id: string): Promise<Found> {
+  const [list, draft] = await Promise.all([
+    safe(browserApi.comments.list({ id })),
+    safe(browserApi.notes.getDraft({ id })),
+  ]);
+  if (list.error !== null || draft.error !== null) return { kind: 'failed' };
+  return {
+    kind: 'loaded',
+    comments: countComments(list.data.comments),
+    changed: draft.data.hasUnpublishedChanges,
+  };
+}
+
 /**
  * 公開範囲を広げる前に確かめるものを、広げる選択をしたとき（active）に読む。ページを開いたあとに、コメントが付いたり、
- * ほかの画面で書き直したりしていることがあるので、ページの内容は使わない。active でない間は loading のまま
+ * ほかの画面で書き直したりしていることがあるので、ページの内容は使わない。active でない間は loading のまま。
+ * 見せたあとにもコメントは付くので、反映する直前に recheck で読み直し、見せたものと違えば新しいものを見せて、反映させない
  */
 export function useWideningCheck(id: string, active: boolean) {
   const [found, setFound] = useState<Found>({ kind: 'loading' });
@@ -34,28 +48,31 @@ export function useWideningCheck(id: string, active: boolean) {
   useEffect(() => {
     if (!active) return;
     let current = true;
-    void Promise.all([
-      safe(browserApi.comments.list({ id })),
-      safe(browserApi.notes.getDraft({ id })),
-    ]).then(([list, draft]) => {
-      if (!current) return;
-      setFound(
-        list.error === null && draft.error === null
-          ? {
-              kind: 'loaded',
-              comments: countComments(list.data.comments),
-              changed: draft.data.hasUnpublishedChanges,
-            }
-          : { kind: 'failed' },
-      );
-    });
+    void read(id).then((now) => current && setFound(now));
     return () => {
       current = false;
       // 次に広げる選択をしたとき、前に読んだものを一瞬でも見せない
       setFound({ kind: 'loading' });
     };
   }, [id, active, attempt]);
-  return { found, retry: () => setAttempt((n) => n + 1) };
+  return {
+    found,
+    retry: () => setAttempt((n) => n + 1),
+    /** 見せたものから変わっていないか。確かめられなかったことを見せていたなら、分かったうえで押しているので、読み直さない */
+    recheck: async (): Promise<'same' | Found['kind']> => {
+      if (found.kind !== 'loaded') return 'same';
+      const now = await read(id);
+      if (
+        now.kind === 'loaded' &&
+        now.comments === found.comments &&
+        now.changed === found.changed
+      ) {
+        return 'same';
+      }
+      setFound(now);
+      return now.kind;
+    },
+  };
 }
 
 /**
@@ -95,6 +112,18 @@ export function WideningCheck({
             ),
           })}
         </li>
+        {/* 全員に公開すると、前に公開していたときに見せた版も、変更履歴に戻る（中核の revisionAccess）。版ごとに見せたかは API が返さないので、あればと書く */}
+        {gained === 'everyone' && publishedRevision > 1 && (
+          <li>
+            {t.rich('earlier', {
+              a: (text) => (
+                <Link href={`/notes/${encodeURIComponent(id)}/revisions`} className={textLink}>
+                  {text}
+                </Link>
+              ),
+            })}
+          </li>
+        )}
         {found.kind === 'loading' && <li>{t('loading')}</li>}
         {found.kind === 'loaded' && (
           <>

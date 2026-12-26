@@ -172,8 +172,19 @@ export function VisibilityControl({
     return true;
   }
 
-  function apply() {
+  async function apply() {
     if (sending.current) return;
+    if (gained !== null) {
+      sending.current = true;
+      setStatus({ kind: 'sending' });
+      const now = await widening.recheck();
+      sending.current = false;
+      if (now !== 'same') {
+        // 読み直せなかったことは、確かめるものの所に出る
+        const kind = status.kind === 'unknown' ? 'unknown' : 'failed';
+        return setStatus(now === 'loaded' ? { kind, message: t('widen.moved') } : status);
+      }
+    }
     const request = browserApi.notes.changeVisibility({
       id,
       visibility: next.visibility,
@@ -289,7 +300,7 @@ export function VisibilityControl({
                     disabled={busy || (gained !== null && widening.found.kind === 'loading')}
                     aria-describedby={pendingId}
                     data-agent-confirm={t('agent', { visibility: next.visibility })}
-                    onClick={apply}
+                    onClick={() => void apply()}
                   >
                     <CheckIcon />
                     {t(busy ? 'applying' : 'applyAction')}
