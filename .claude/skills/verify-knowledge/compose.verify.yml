@@ -3,14 +3,14 @@
 services:
   postgres:
     ports: !override
-      - "${VERIFY_PG_PORT:-15432}:5432"
+      - "127.0.0.1:${VERIFY_PG_PORT:-15432}:5432"
   versitygw:
     ports: !override
-      - "${VERIFY_S3_PORT:-17070}:7070"
+      - "127.0.0.1:${VERIFY_S3_PORT:-17070}:7070"
   mailpit:
     ports: !override
-      - "${VERIFY_SMTP_PORT:-11025}:1025"
-      - "${VERIFY_MAIL_PORT:-18025}:8025"
+      - "127.0.0.1:${VERIFY_SMTP_PORT:-11025}:1025"
+      - "127.0.0.1:${VERIFY_MAIL_PORT:-18025}:8025"
   gotenberg:
     ports: !override
-      - "${VERIFY_OFFICE_PORT:-13001}:3000"
+      - "127.0.0.1:${VERIFY_OFFICE_PORT:-13001}:3000"
