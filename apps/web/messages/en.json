@@ -238,7 +238,7 @@
   "Home": {
     "switchLists": "Switch lists",
     "writeNote": "Write a note",
-    "noNotes": "No published notes yet. If you're new here, <a>Help</a> shows you how to write one.",
+    "noNotes": "No published notes yet. See <a>Help</a> to learn how to write a note.",
     "unreadNone": "No unread notes. When other people publish notes, they appear here.",
     "feedNone": "No notes in the feed yet.",
     "findTags": "Find tags",

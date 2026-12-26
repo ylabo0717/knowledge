@@ -214,11 +214,14 @@ it('共同編集のノートの行には持ち主を出し、ピン留めのボ�
 });
 
 it('1 件も書いていない人にだけ、書き方の「使い方」へのリンクを出す', async () => {
+  const before = { ...counts };
+  Object.assign(counts, { all: 0 });
   const linksOf = async (query: OwnNotesQuery) => {
     list.mockResolvedValueOnce({ notes: [], nextCursor: null, highlights: [] });
     const { list: shown } = await ownNotesView(query);
     return (await documentOf(shown)).querySelectorAll('a[href="/help/publish"]').length;
   };
   expect(await linksOf({ state: 'all' })).toBe(1);
+  Object.assign(counts, before);
   expect(await linksOf({ state: 'all', q: 'ない言葉' })).toBe(0);
 });
