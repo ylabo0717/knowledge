@@ -159,7 +159,7 @@ curl -H "cookie: __Host-knowledge-session=$SA" http://localhost:18787/api/v1/me
 4. push したあとに確かめ直したら、同じ名前で載せ直す。古い版は artifact の履歴に残り、新しい版が新しい head に結びつく。確かめ直していないなら載せ直さない（古いコミットの証拠だと分かるままにする）。計測など別の観点の証拠は、名前を分けて載せる。
 5. 本文（HTML）の大きさには上限がある（2026-12 に試した限り、15 MB は通り 20 MB は 422 `body exceeds the size limit`）。base64 で 4/3 倍になるので、画像は合わせて 10 MB ほどに収める。超えるなら、要る画面に絞るか、名前を分けて載せる。
 
-リポジトリは公開なので、artifacts も PR・issue と同じく誰でも見られる。直っていない脆弱性の内容と再現の手順は、そのどれにも載せず、依頼を受けた会話（スレッド）で報告する。スクリプトはトークン（`knw_…`）・`authorization: Bearer` の値・トークンの発行の応答の `secret`・セッションの Cookie の値を伏せるが、それ以外の秘密（パスワード、外の API のキーなど）はレポートに書かない。見るには GitHub の Feature preview で「Pull Request Artifacts」を有効にする（2026-12 時点で公開プレビュー）。
+リポジトリは公開なので、artifacts も PR・issue と同じく誰でも見られる。作業で見つけた、直っていない脆弱性の内容と再現の手順は、そのどれにも書かず、依頼を受けた会話（スレッド）で報告する。スクリプトはトークン（`knw_…`）・`authorization: Bearer` の値・トークンの発行の応答の `secret`・セッションの Cookie の値を伏せるが、それ以外の秘密（パスワード、外の API のキーなど）はレポートに書かない。見るには GitHub の Feature preview で「Pull Request Artifacts」を有効にする（2026-12 時点で公開プレビュー）。
 
 ### 画面の変更を見せる
 
@@ -208,7 +208,7 @@ curl -H "cookie: __Host-knowledge-session=$SA" http://localhost:18787/api/v1/me
 
 - claude.ai のクラウド環境では、Docker のデーモンが止まっていて、`docker/postgres/Dockerfile` が使う Debian・PGDG の apt ミラーと GitHub のアーカイブにも出られないので、`up` がイメージのビルドで失敗する。先に `sudo dockerd > /tmp/dockerd.log 2>&1 &` でデーモンを起動し、`scripts/cloud-postgres-image.sh` で同じ中身のイメージを `knowledge-verify-postgres` の名前で作っておく。`up` はビルドを飛ばしてそれを使う。リポジトリの Dockerfile は書き換えない。
 - クラウド環境の `node` が 26 より古いときは、`npm i --prefix /tmp/n26 node@26` で入れ、`export PATH=/tmp/n26/node_modules/.bin:$PATH` で先に見つかるようにする。
-- クラウド環境では、Docker のデーモンが作業の途中で止まることがある。`Cannot connect to the Docker daemon` と出たら、`sudo rm -f /var/run/docker.pid` のあと、もう一度起動する。コンテナも止まっているので、`doctor` で確かめる。
+- クラウド環境では、Docker のデーモンが作業の途中で止まることがある。`Cannot connect to the Docker daemon` と出たら、`sudo rm -f /var/run/docker.pid` のあと、もう一度起動する。コンテナは止まったままなので、`sudo docker compose -p knowledge-verify start` で動かし直し（`VERIFY_PROJECT` を変えたなら `-p` も合わせる）、`doctor` で確かめる。ここで `down` をすると、作ったデータが消える。
 - Docker Hub からの取得が 429（Too Many Requests）で断られたら、デーモンを止め、`sudo dockerd --registry-mirror=https://mirror.gcr.io > /tmp/dockerd.log 2>&1 &` で起動し直す。
 - `next dev` は `cacheComponents` と `partialPrefetching` の警告を出すが、起動には関係ない。画面の CSP は開発中だけ `'unsafe-eval'` を含む。本番の値を確かめるときは `next build` と `next start` を使う（`verify.sh web-prod`）。
 - API は起動時に `DATABASE_URL`・`SETTINGS_SECRET`・`S3_BUCKET`・`S3_REGION` を読み、無ければ起動しない。`up` が検証用の DB の URL を渡し、メールと S3 は `.env.example` の値の接続先だけを検証用のポートに変えて渡す。`token` で先に作った人と `login` した人は、アドレス（`<ユーザー名>@example.com`）が同じなら同じユーザーになる。
