@@ -390,6 +390,9 @@ async function SearchResults({
   const page = listPage(cursor, data && { items: data.results, nextCursor: data.nextCursor });
   const fullTextOnly = fullTextOnlyNotice(query, tSearch);
   const drafts = myDrafts && draftsBesideResults(myDrafts, data?.results ?? []);
+  // 自分のノートでは下書きのタグでも絞れる。言葉の照合は検索結果に並べる下書きとそろえる
+  const search = besideNotesByAnyone({ ...query, tag: undefined });
+  const taggedPath = tag && search ? ownNotesPath({ state: 'all', tag, ...search }) : null;
   return (
     <section aria-labelledby="search-results">
       <h2 id="search-results" className="wrap-anywhere">
@@ -409,6 +412,13 @@ async function SearchResults({
         </p>
       )}
       <Conditions query={query} authorLabel={authorLabel} />
+      {taggedPath && page.kind !== 'none' && (
+        <p className="mb-4 text-meta">
+          <Link href={taggedPath} className={actionLink}>
+            {t('taggedOwnNotes')}
+          </Link>
+        </p>
+      )}
       {data?.semanticSearch === 'unavailable' && (
         // 0 件でも、意味の近いノートがないのか、意味検索を使えなかったのかを取り違えないよう、結果の上に書く
         <p className={notice}>{t('semanticUnavailable')}</p>
@@ -452,7 +462,7 @@ async function SearchResults({
                 scope: scope ?? DEFAULT_SEARCH_SCOPE,
                 target,
                 a: (text) => (
-                  <Link href={ownNotesPath({ state: 'all' })} className={textLink}>
+                  <Link href={taggedPath ?? ownNotesPath({ state: 'all' })} className={textLink}>
                     {text}
                   </Link>
                 ),

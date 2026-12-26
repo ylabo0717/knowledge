@@ -337,6 +337,26 @@ it('読む画面から本を作る画面へ移ると、そのノートを初め�
   expect(await opened()).toContain(empty);
 });
 
+it('タグで絞った検索から、言葉・タグ・連続一致を残して自分のノートに移れる。検索に失敗しても移れる', async () => {
+  const query = { q: '南34', tag: '夜間当番', match: 'literal' };
+  const link = async (over: Record<string, string>) => {
+    const page = await render(<SearchPage searchParams={params({ ...query, ...over })} />);
+    return page.querySelector('a[href^="/me/notes?"]')?.getAttribute('href');
+  };
+  const path = `/me/notes?${new URLSearchParams({ tag: '夜間当番', q: '南34' })}`;
+  expect(await link({})).toBe(`${path}&match=literal`);
+  expect(await link({ match: 'hybrid', target: 'withAttachments' })).toBe(`${path}&match=all`);
+  const unsupported: Record<string, string>[] = [
+    { period: '7d' },
+    { target: 'title' },
+    { scope: 'bookmarks' },
+    { author: 'hanako' },
+  ];
+  for (const over of unsupported) expect(await link(over)).toBeUndefined();
+  fail('search');
+  expect(await link({})).toBe(`${path}&match=literal`);
+});
+
 it('検索の結果の上に、題か紹介文が一致した本を出し、並べ切れなければ同じ言葉の本の一覧へつなぐ。一致する本がなければ欄を出さない。本だけが取れなくても結果は出す。本に当てはまらない条件と続きのページでは出さない', async () => {
   const none = '一致するノートはありません。';
   const pageOf = (query: Record<string, string>) =>
