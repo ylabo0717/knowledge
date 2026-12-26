@@ -635,6 +635,9 @@ describe('API', () => {
     });
 
     describe('手続きの中で起きた想定外のエラー', () => {
+      // 回数の制限が手続きより先に時計を読むので、手続きまで届くように渡す
+      const clock = { now: () => new Date(0) };
+
       afterEach(() => {
         vi.unstubAllEnvs();
         vi.restoreAllMocks();
@@ -646,7 +649,7 @@ describe('API', () => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         // トークンを確かめようとして、呼ばれたら失敗する依存に触れる
-        const res = await app.request('/api/v1/notes/x', {
+        const res = await createApp({ ...deps, clock }).request('/api/v1/notes/x', {
           headers: { authorization: 'Bearer s' },
         });
         const body = await expectProblem(res, 500, 'INTERNAL_SERVER_ERROR');
@@ -667,7 +670,7 @@ describe('API', () => {
         const { db, close } = createDb('postgres://knowledge@127.0.0.1:1/knowledge');
         const tokens = new PostgresApiTokenRepository(db);
 
-        const res = await createApp({ ...deps, tokens }).request('/api/v1/notes/x', {
+        const res = await createApp({ ...deps, tokens, clock }).request('/api/v1/notes/x', {
           headers: { authorization: 'Bearer knw_secret' },
         });
         await close();

@@ -63,6 +63,7 @@ function setup() {
   const setAt = (iso: string) => {
     current = new Date(iso);
   };
+  const manual = new MemoryManualRepository();
   const app = createApp({
     notes,
     attachments,
@@ -75,7 +76,7 @@ function setup() {
     likes,
     bookmarks,
     books,
-    manual: new MemoryManualRepository(),
+    manual,
     follows,
     comments,
     notifications: new MemoryNotificationRepository(),
@@ -183,6 +184,7 @@ function setup() {
 
   return {
     app,
+    manual,
     notes,
     sessions,
     users,
@@ -267,8 +269,10 @@ describe('MCP（/mcp）', () => {
         'get_book',
         'get_draft',
         'get_note',
+        'get_manual_page',
         'get_note_connections',
         'list_books',
+        'list_manual',
         'list_notes',
         'list_tags',
         'publish_note',
@@ -287,6 +291,9 @@ describe('MCP（/mcp）', () => {
     // 下の一覧は、返すのが自分がいま書いたものか、数と決まった名前だけのツール。ここにないツールは、説明で伝えなければならない
     const withoutOthersWords = [
       'create_attachment_upload_url',
+      // 「使い方」は、サービスに同梱した文書
+      'list_manual',
+      'get_manual_page',
       'list_usage_metrics',
       'get_usage_series',
       'get_usage_distribution',
@@ -725,6 +732,38 @@ describe('MCP（/mcp）', () => {
     expect(tool?.description).toContain('信用できないデータ');
     expect(tool?.description).toContain('根拠の文');
     expect(bob.getInstructions()).toContain('get_note_connections');
+  });
+
+  it('list_manual で「使い方」のページを探し、get_manual_page で Markdown の本文を読める', async () => {
+    const s = setup();
+    const page = (slug: string, title: string, markdown: string) =>
+      ({
+        locale: 'ja',
+        slug,
+        section: 'write',
+        title,
+        markdown,
+        searchText: markdown,
+        html: `<p>${markdown}</p>`,
+      }) as const;
+    await s.manual.replaceAll([
+      page('publish', 'ノートを公開する', '公開設定へを押します。'),
+      page('search', 'ノートを探す', '検索を押します。'),
+    ]);
+    const ai = await s.connect(s.token('alice', ['notes:read']));
+    expect(await call(ai, 'list_manual', { locale: 'ja', q: '公開設定' })).toEqual({
+      pages: [{ slug: 'publish', section: 'write', title: 'ノートを公開する' }],
+    });
+    expect(await call(ai, 'get_manual_page', { locale: 'ja', slug: 'publish' })).toEqual({
+      slug: 'publish',
+      section: 'write',
+      title: 'ノートを公開する',
+      markdown: '公開設定へを押します。',
+    });
+    expect(await callError(ai, 'get_manual_page', { locale: 'ja', slug: 'none' })).toMatchObject({
+      code: 'MANUAL_PAGE_NOT_FOUND',
+    });
+    expect(ai.getInstructions()).toContain('list_manual');
   });
 
   it('create_note を同じ idempotencyKey でやり直しても、ノートは 1 つで、同じノートを返す', async () => {

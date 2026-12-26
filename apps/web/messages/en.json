@@ -385,6 +385,7 @@
     "results": "Search results for “{q}”",
     "semanticUnavailable": "Showing full-text results only. Semantic search isn't available right now, so notes that use different words may be missing. Try again later.",
     "attachmentsFailed": "Showing results from titles and bodies only, because we couldn't search the text in attachments. Try again later.",
+    "manual": "Help",
     "books": "Books",
     "allBooks": "View all matching books",
     "myDrafts": "My drafts",

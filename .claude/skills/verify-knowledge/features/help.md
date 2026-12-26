@@ -5,8 +5,11 @@
 ## Sub-features
 
 - `help-list`: `GET /manual?locale=ja` は、`packages/manual/src/index.ts` に書いた順の一覧を返す。分類が `admin` のページは、画面にログインした管理者にだけ並ぶ（管理者のトークンでも並ばない）。
-- `help-page`: `GET /manual/{slug}?locale=ja` は題と変換済みの HTML を返す。画像には縦横が付く。ないページは 404 `MANUAL_PAGE_NOT_FOUND`。
+- `help-find`: `GET /manual?locale=ja&q=公開` は、題か本文に言葉を含むページだけを、題に含むものから返す（`match` は `GET /books` と同じ）。
+- `help-page`: `GET /manual/{slug}?locale=ja` は題と変換済みの HTML と、写真を除いた Markdown を返す。画像には縦横が付く。ないページは 404 `MANUAL_PAGE_NOT_FOUND`。
 - `help-replace`: API を起動し直すと、消したページは消え、直したページは新しい中身になる。変換に失敗したときは前のページを残し、API はそのまま起動する。
+- `web-search-help`: 検索の結果（`/search`）の上に `region "使い方"`。言葉が一致したページを 3 件まで 1 行に並べる。書いた人・タグ・期間・タイトルのみ・ブックマーク内で絞ったときと、続きのページには出ない。
+- `mcp-help`: MCP の `list_manual`（引数は `GET /manual` と同じ）と `get_manual_page`（HTML を除いた 1 ページ）。
 - `web-help`: 画面の言語（日本語・英語）に合ったページと画像が出る。画像を押すと拡大する。
 
 ## How to get to it (user POV)
