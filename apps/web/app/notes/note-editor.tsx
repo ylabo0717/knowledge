@@ -11,6 +11,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useMemo,
   useReducer,
   useRef,
   useState,
@@ -573,6 +574,20 @@ function Editor({
   // ほかの人が編集している間も書かせない。保存を断られ、打った分が残せないため
   const locked = trashing || waiting;
   const coEditing = created !== null && isCoEditor(created, userId);
+  const sharing = useMemo(
+    () =>
+      created && !coEditing && created.visibility !== 'private'
+        ? {
+            id: created.id,
+            publishedRevision: created.publishedRevision,
+            initial: {
+              visibility: created.visibility,
+              people: { readers: created.readers, coEditors: created.coEditors },
+            },
+          }
+        : null,
+    [created, coEditing],
+  );
   // 引き継いだら、押したボタンが消えるので、本文から続けて書けるようにする
   const takingOver = state.status.kind === 'beingEdited' && state.status.takingOver;
   const mayFocus = useRef<(() => boolean) | null>(null);
@@ -593,14 +608,9 @@ function Editor({
         {publication && <p className={`${badge} m-0`}>{t(`publication.${publication}`, closed)}</p>}
         {/* 公開の状態は左に寄せ、公開先と公開の操作・履歴は右に寄せる */}
         <span aria-hidden="true" className="grow" />
-        {created && !coEditing && created.visibility !== 'private' && (
+        {sharing && (
           <VisibilityControl
-            id={created.id}
-            initial={{
-              visibility: created.visibility,
-              people: { readers: created.readers, coEditors: created.coEditors },
-            }}
-            publishedRevision={created.publishedRevision}
+            {...sharing}
             onCoEditorsChange={(coEditors) => fire({ type: 'coEditorsChanged', coEditors })}
           />
         )}
