@@ -5,7 +5,8 @@ import { Button } from '../../../../../components/ui/button';
 import { Field, FieldLabel } from '../../../../../components/ui/field';
 import { CompareIcon } from '../../../../../components/ui/icons';
 import { Select } from '../../../../../components/ui/select';
-import type { DiffLine, RevisionSummary } from '../../../../../lib/api';
+import type { DiffLine, NoteDraft, RevisionSummary } from '../../../../../lib/api';
+import { closedOf } from '../../../../../lib/note-display';
 import { unlinedChanges } from '../../../../../lib/revision-diff';
 import { revisionAiLabel, revisionsInRange } from '../../../../../lib/revision-display';
 import { revisionTextPath } from '../../../../../lib/section-link';
@@ -22,11 +23,13 @@ export function ComparedRevisions({
   base,
   number,
   publishedRevision,
+  visibility,
 }: {
   revisions: RevisionSummary[];
   base: number;
   number: number;
   publishedRevision: number | null;
+  visibility: NoteDraft['visibility'] | undefined;
 }) {
   const t = useTranslations('Revisions');
   const { displayTitle } = useNoteWords();
@@ -49,6 +52,7 @@ export function ComparedRevisions({
               <RevisionMeta
                 revision={revision}
                 published={revision.number === publishedRevision}
+                visibility={visibility}
                 counts={false}
               />
             </dd>
@@ -145,11 +149,13 @@ export function UnlinedNotice({
   lines,
   base,
   number,
+  visibility,
 }: {
   id: string;
   lines: DiffLine[];
   base: number;
   number: number;
+  visibility: NoteDraft['visibility'] | undefined;
 }) {
   const t = useTranslations('Revisions');
   const kinds = unlinedChanges(lines);
@@ -172,7 +178,7 @@ export function UnlinedNotice({
           {t('fullTo', { number })}
         </Link>
       </p>
-      {files && <p className={`m-0 ${hint}`}>{t('oldFiles')}</p>}
+      {files && <p className={`m-0 ${hint}`}>{t('oldFiles', closedOf(visibility))}</p>}
     </div>
   );
 }
