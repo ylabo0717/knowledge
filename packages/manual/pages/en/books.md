@@ -30,6 +30,8 @@ Select **Add to a book** below the title of the note.
 
 Open the book and choose a note from the contents. Select **Next note** below a note to read on.
 
+To point someone to a note, share the number beside its title in the contents (for example, `#87`). The number stays the same even when readers see different lists.
+
 ## If something goes wrong
 
 - If a note isn't in the list, it isn't published yet or you can't read it. Notes already in the book aren't listed either.

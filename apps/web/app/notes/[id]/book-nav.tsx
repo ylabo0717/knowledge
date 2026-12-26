@@ -54,10 +54,7 @@ export function BookContents({ book, children }: { book: OpenBook; children?: Re
                   aria-current={isCurrent ? 'page' : undefined}
                   className={`${tocLink} flex gap-1.5`}
                 >
-                  {/* 番号は、list-none でも読み上げが並びとして伝えるので、見た目だけにする */}
-                  <span aria-hidden="true" className="tabular-nums">
-                    {first + i}.
-                  </span>
+                  <span className="text-muted tabular-nums">#{note.number}</span>
                   <span className="min-w-0 wrap-anywhere">
                     {displayTitle(note.title)} <OutdatedMark status={note.status} />
                   </span>

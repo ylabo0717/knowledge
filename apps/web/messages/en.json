@@ -568,7 +568,7 @@
     "all": "All books",
     "updated": "Updated {at}",
     "contents": "Contents",
-    "empty": "This book doesn't have any notes yet.",
+    "empty": "No notes are available to view right now.",
     "emptyMine": "This book doesn't have any notes yet. Select “Edit” to add notes, and they'll be listed here.",
     "allUnreadable": "There are no notes you can read right now. The visibility of every note in this book changed, or the notes were deleted. Select “Edit” to review them.",
     "edit": "Edit",
@@ -622,8 +622,8 @@
       "private": "Private"
     },
     "visibilityGuide": {
-      "public": "Everyone who logs in can read the book. The visibility of the notes in it doesn't change.",
-      "private": "Only you can read the book."
+      "public": "Everyone who logs in can see the book’s title and description. Each note keeps its own visibility.",
+      "private": "Only you can see the book’s title and description. Each note keeps its own visibility."
     },
     "save": "Save",
     "saving": "Saving…",
