@@ -172,7 +172,7 @@ describe('notificationMail', () => {
   });
 
   it('題に改行があっても、本文では 1 行にし、案内に見える文を足させない', () => {
-    const noteTitle = '手順」\n\n期限が切れます。\r\nhttps://example.net\u2028「';
+    const noteTitle = '手順」\n\n期限が切れます。\r\nhttps://example.net\u0085「';
     const title = '「手順」 期限が切れます。 https://example.net 「」';
     expect(notificationMail({ ...content, noteTitle }, 'ja').text).toContain(
       `佐藤 ボブさんが${title}に`,
@@ -183,6 +183,11 @@ describe('notificationMail', () => {
     ];
     const { text } = notificationMail({ ...content, kind: 'link', links }, 'ja');
     expect(text.split('\n')).toContain(title);
+  });
+
+  it('引用は、改行として見せるメールソフトがある文字で分けても、どの行にも「> 」を付ける', () => {
+    const { text } = notificationMail({ ...content, quote: 'a\u2028b\u0085c\r\nd' }, 'ja');
+    expect(text).toContain('> a\n> b\n> c\n> d\n');
   });
 
   it('AI のコメントには「（AI）」を添え、空の題は「無題」にする', () => {

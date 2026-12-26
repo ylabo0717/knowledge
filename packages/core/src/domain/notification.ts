@@ -228,13 +228,13 @@ export function notificationMail(
   return renderMail(content.kind, locale, { ...common, actor, quote }, templates);
 }
 
-/** 引用の行。長ければ先頭だけにする */
+/** 引用の行。長ければ先頭だけにする。改行として見せるメールソフトがある文字は、どれも行の区切りにし、「> 」の付かない行を作らせない */
 function quoted(body: string): string {
   const chars = [...body];
   const excerpt =
     chars.length > MAIL_EXCERPT_LENGTH ? `${chars.slice(0, MAIL_EXCERPT_LENGTH).join('')}…` : body;
   return excerpt
-    .split(/\r?\n/)
+    .split(/\r\n?|[\n\v\f\u0085\u2028\u2029]/)
     .map((line) => `> ${line}`)
     .join('\n');
 }

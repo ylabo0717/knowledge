@@ -47,7 +47,7 @@ export async function advanceFollowNews(
 /**
  * フォローしているタグと人の、まだ読んでいない新着。なければ null。フォローも、ノートを読めるかも、タグも、読むたびにいまの状態で決め、
  * 当たったノートを覚えておかない（フォロー中の一覧 listFollowedNotes と同じ）。フィードに流れたものだけを知らせ、
- * 指定した人だけのノートの前の版の公開と、フォローする前の公開と、自分のノートと、ミュートしているノートと、ミュートしている人とタグのノートは除く。無効になった人のフォローは当てない。
+ * ほかの人に見せていない版の公開（isFeedRevisionShownTo）と、フォローする前の公開と、自分のノートと、ミュートしているノートと、ミュートしている人とタグのノートは除く。無効になった人のフォローは当てない。
  * タグの表記は当たったノートのもので、一覧に見せるときは withSharedNames を通す（ベルの数を数えるだけのときに読む量を増やさない）。
  * follows は、呼ぶ側が読んだ viewer のいまのフォローとミュート
  */
@@ -74,22 +74,22 @@ export async function findFollowNews(
     viewer.userId,
   );
   const notes = new Map(summaries.map((n) => [n.id, n]));
-  const revisions = await deps.notes.findRevisionHeads(
-    items.filter((i) => notes.has(i.noteId)).map((i) => i.revisionId),
-  );
 
-  const matched = items.flatMap((item) => {
+  const candidates = items.flatMap((item) => {
     const note = notes.get(item.noteId);
-    const revision = revisions.get(item.revisionId);
-    if (note === undefined || revision === undefined) return [];
-    if (note.owner.id === viewer.userId) return [];
+    if (note === undefined || note.owner.id === viewer.userId) return [];
     if (isMuted(note, viewer, muted)) return [];
-    if (!isFeedRevisionShownTo(note, revision, viewer.userId)) return [];
     const since = (followedAt: Date | undefined) =>
       followedAt !== undefined && followedAt <= item.at;
     const byTags = note.tags.map(tagOf).filter((tag) => since(tags.get(tag.key)));
     const byAuthor = since(authors.get(note.owner.id));
     return byTags.length > 0 || byAuthor ? [{ item, note, byTags, byAuthor }] : [];
+  });
+  if (candidates.length === 0) return null;
+  const heads = await deps.notes.findRevisionHeads(candidates.map((c) => c.item.revisionId));
+  const matched = candidates.filter(({ item, note }) => {
+    const head = heads.get(item.revisionId);
+    return head !== undefined && isFeedRevisionShownTo(note, head, viewer.userId);
   });
   const newest = matched[0];
   if (newest === undefined) return null;

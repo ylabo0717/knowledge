@@ -144,13 +144,13 @@ function setup() {
     return (await res.json()) as Record<string, unknown>;
   };
 
-  /** auth の人が、ノートのいまの下書き（version は番号）の本文を書き直す */
-  const revise = async (auth: string, id: string, markdown: string, version = 0) => {
+  /** auth の人が、ノートの、作ったままの下書きの本文を書き直す */
+  const revise = async (auth: string, id: string, markdown: string) => {
     const res = await app.request(`/api/v1/notes/${id}`, {
       method: 'PATCH',
       headers: {
         authorization: auth,
-        'if-match': `${version}`,
+        'if-match': '0',
         'content-type': 'application/json',
       },
       body: JSON.stringify({ markdown }),
@@ -738,7 +738,7 @@ describe('フォロー中の新着', () => {
     await s.flow(bobs);
     await s.flow(await s.publish(carol.auth, 'carol のノート'));
     // 同じノートがまた流れても、ノートの数は変わらない
-    await s.revise(bob.auth, bobs, '書き直した本文', 0);
+    await s.revise(bob.auth, bobs, '書き直した本文');
     await s.publishDraft(bob.auth, bobs, 1);
     await s.flow(bobs);
 

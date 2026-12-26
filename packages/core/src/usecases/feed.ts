@@ -37,17 +37,17 @@ export async function addToFeed(
 }
 
 /**
- * 一覧に並ぶノート note の、版 revision を公開した項目を userId の人に見せるか。フィードとフォロー中の新着が使う。
- * 持ち主のほかの人には、見せていない版があることを知らせない（版の一覧と同じ）。公開ノートなら見せた版の項目だけを、
+ * 一覧に並ぶノート note の、版 head を公開した項目を userId の人に見せるか。フィードとフォロー中の新着が使う。
+ * 持ち主のほかの人（共同編集者も）には、見せていない版があることを知らせない。公開ノートなら見せた版の項目だけを、
  * 指定した人だけのノートなら、選ぶ前に公開した版かもしれないので公開中の版の項目だけを見せる
  */
 export function isFeedRevisionShownTo(
   note: NoteSummary,
-  revision: RevisionHead,
+  head: RevisionHead,
   userId: string,
 ): boolean {
   if (note.owner.id === userId) return true;
-  return note.visibility === 'restricted' ? revision.number === note.revision : revision.shared;
+  return note.visibility === 'restricted' ? head.number === note.revision : head.shared;
 }
 
 /** フィードの 1 件 */
@@ -101,13 +101,13 @@ export async function listFeed(
   return {
     items: page.items.flatMap(({ noteId, revisionId, kind, authorType, firstPost, at, seq }) => {
       const preview = byId.get(noteId);
-      const revision = heads.get(revisionId);
-      if (preview === undefined || revision === undefined) return [];
+      const head = heads.get(revisionId);
+      if (preview === undefined || head === undefined) return [];
       const { note } = preview;
       if (muted !== undefined && isMuted(note, viewer, muted)) return [];
-      if (!isFeedRevisionShownTo(note, revision, viewer.userId)) return [];
-      const excerpt = revision.number === note.revision ? preview.excerpt : null;
-      return [{ note, kind, revision: revision.number, excerpt, authorType, firstPost, at, seq }];
+      if (!isFeedRevisionShownTo(note, head, viewer.userId)) return [];
+      const excerpt = head.number === note.revision ? preview.excerpt : null;
+      return [{ note, kind, revision: head.number, excerpt, authorType, firstPost, at, seq }];
     }),
     next: page.next,
   };

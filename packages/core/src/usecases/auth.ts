@@ -41,7 +41,7 @@ import { sendIfConfigured } from './send-if-configured.js';
  * - sent: コードを作った。challenge はコードを頼んだブラウザーの Cookie に入れる秘密の値
  *   （無効のユーザーのアドレスには、コードの代わりに無効だと知らせるメールを送って同じ結果を返し、無効かどうかを知らせない）
  * - domain_not_allowed: ログインを許すドメイン（loginSettings）のアドレスでも ADMIN_EMAILS のアドレスでもないか、受け付ける形のアドレスでない
- * - throttled: 同じアドレスに送りすぎたので送らなかった。retryAt から頼める
+ * - throttled: 同じ受信箱（mailboxOf）に送りすぎたので送らなかった。retryAt から頼める
  */
 export type LoginCodeRequestResult =
   | { kind: 'sent'; challenge: string; expiresAt: Date }

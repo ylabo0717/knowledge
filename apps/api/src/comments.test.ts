@@ -936,7 +936,6 @@ describe('PATCH / DELETE /comments/{id}', () => {
       return render(...args);
     };
     await expectProblem(await s.edit(c.id, bob, '書き直したい'), 404, 'COMMENT_NOT_FOUND');
-    s.markdown.render = render;
     expect((await s.send('POST', `/notes/${id}/restore`, alice, {})).status).toBe(200);
     expect(await s.list(id, bob)).toEqual([{ ...c, replies: [] }]);
   });
