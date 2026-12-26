@@ -8,6 +8,7 @@ vi.mock('./refresh-signed-in', () => ({ refreshSignedIn: refresh }));
 import type { NoteDraft } from './api';
 import {
   type AutosaveEvent,
+  confirmationOf,
   type Draft,
   initialAutosave,
   newAutosave,
@@ -142,12 +143,10 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
     const api = heldApi();
     const { session } = open(editorSession(initialAutosave(shared), api.send, 'u'), api);
     takeWrites();
-    session.fire({ type: 'chooseReader', handle: 'bob', reads: true });
     const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };
-    await api.sent.at(-1)?.answer({
-      type: 'visibilityChanged',
-      current: { ...shared, readers: [bob] },
-    });
+    const audience = { visibility: 'restricted' as const, readers: [bob] };
+    session.fire({ type: 'publish', confirmed: { ...confirmationOf(session.state), audience } });
+    await api.sent.at(-1)?.answer({ type: 'published', note: { ...shared, readers: [bob] } });
     expect(takeWrites()).toBe(true);
   });
 

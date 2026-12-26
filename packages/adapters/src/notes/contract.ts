@@ -187,6 +187,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         headings: [],
         feedWorthy: false,
         share: null,
+        access: null,
         at: publishedAt,
         lastFeedAt: null,
         events: [
@@ -1220,6 +1221,42 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           5, 2,
         ]);
         expect(await lockedRow(f, c.id)).toMatchObject({ sharedRevision: { number: 5 } });
+      });
+
+      it('公開と一緒に、公開範囲・読める人・共同編集者を替える。渡さなければどれも変えない', async () => {
+        const f = await create();
+        const third = await f.addUser({ displayName: '三人目' });
+        const c = creation(f, { title: '題', body: '本文', history: { kind: 'session' } });
+        await f.repository.create(c);
+        await share(f, c.id, 'restricted', [f.other.id], null, [f.other.id]);
+        const before = await f.repository.latestChangeSeq();
+        await publish(
+          f,
+          c.id,
+          publication(f, c.id, {
+            access: { visibility: 'restricted', readerIds: [third.id], coEditorIds: [] },
+          }),
+        );
+        const now = {
+          visibility: 'restricted',
+          readers: [expect.objectContaining({ id: third.id })],
+          coEditors: [],
+        };
+        expect(await f.repository.findDraft(c.id)).toMatchObject(now);
+        expect((await f.repository.listChanges(before, 10)).map(({ kind }) => kind)).toEqual([
+          'visibility',
+          'publish',
+        ]);
+
+        await f.repository.update(c.id, () =>
+          write(f, { body: '続き', history: autosaveBy(f.owner.id, later) }),
+        );
+        const then = await f.repository.latestChangeSeq();
+        await publish(f, c.id, publication(f, c.id, { number: 2 }));
+        expect(await f.repository.findDraft(c.id)).toMatchObject(now);
+        expect((await f.repository.listChanges(then, 10)).map(({ kind }) => kind)).toEqual([
+          'publish',
+        ]);
       });
 
       it('公開範囲の変更で share を渡すと、公開中の版をほかの人に見せた版にする。null なら見せた版を変えない', async () => {

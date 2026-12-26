@@ -619,6 +619,9 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'idempotency-key': 'key-1',
     publishedRevision: mine.revision,
     readers: [],
+    coEditors: [],
+    audience: { visibility: 'public' },
+    confirmed: { visibility: 'public', readers: [], coEditors: [] },
     // まだ編集していないコメント
     baseEditedAt: null,
     revision: mine.revision,

@@ -1730,6 +1730,7 @@ describe('publishNote', () => {
       feedWorthy: false,
       // 公開ノートなので、ほかの人に見せる。まだ見せた版がないので、空の本文と比べる
       share: { added: 10, removed: 0 },
+      access: null,
       at,
       lastFeedAt: null,
       events: [
@@ -1790,6 +1791,84 @@ describe('publishNote', () => {
       expect(share).toBeNull();
       expect(events.map((e) => e.type)).not.toContain('note.first_shared');
     }
+  });
+
+  it('公開と一緒に見せる相手を変えると、変えたあとの公開範囲で公開し、公開範囲の変更のイベントも記録する', async () => {
+    const toPrivate = withLocked(locked({ session, coEditors: [person('dave')] }));
+    await publishNote(toPrivate.deps, human, 'n-1', 3, {
+      ...toPrivate.seen,
+      coEditors: ['dave'],
+      audience: { visibility: 'private' },
+    });
+    const hidden = published(toPrivate.onlyPublication());
+    expect(hidden).toMatchObject({
+      access: { visibility: 'private', readerIds: [], coEditorIds: [] },
+      share: null,
+    });
+    expect(hidden.events).toContainEqual({ type: 'note.visibility_changed', noteId: 'n-1' });
+    expect(hidden.events).not.toContainEqual({ type: 'note.first_shared', noteId: 'n-1' });
+
+    const toPublic = withLocked(
+      locked({ session, visibility: 'restricted', readers: [person('carol')] }),
+    );
+    await publishNote(toPublic.deps, human, 'n-1', 3, {
+      ...toPublic.seen,
+      audience: { visibility: 'public' },
+    });
+    expect(published(toPublic.onlyPublication())).toMatchObject({
+      access: { visibility: 'public', readerIds: [] },
+      share: { added: expect.any(Number) },
+    });
+  });
+
+  it('公開と一緒に、読める人を一覧ごと替える。いまと同じ相手を送れば、公開だけをする', async () => {
+    const row = () => locked({ session, visibility: 'restricted', readers: [person('carol')] });
+    for (const [readers, access] of [
+      [['carol', 'bob'], { visibility: 'restricted', readerIds: ['u-carol', 'u-bob'] }],
+      [['carol'], null],
+    ] as const) {
+      const { deps, seen, onlyPublication } = withLocked(row());
+      await publishNote(deps, human, 'n-1', 3, {
+        ...seen,
+        audience: { visibility: 'restricted', readers: [...readers] },
+      });
+      const p = published(onlyPublication());
+      if (access === null) expect(p.access).toBeNull();
+      else expect(p.access).toMatchObject(access);
+    }
+  });
+
+  it('公開を止めるときは、一緒に送った相手も変えない（確かめた共同編集者の食い違い・いない人・秘密情報）', async () => {
+    const audience = { visibility: 'private' as const };
+    const cases = [
+      { over: {}, options: { audience, coEditors: [] }, kind: 'target_changed' },
+      {
+        over: {},
+        options: { audience: { visibility: 'restricted' as const, readers: ['nobody'] } },
+        kind: 'user_not_found',
+      },
+      { over: { body: 'SECRET' }, options: { audience }, kind: 'secrets_found' },
+    ];
+    for (const { over, options, kind } of cases) {
+      const { deps, seen, onlyPublication } = withLocked(
+        locked({ session, coEditors: [person('dave')], ...over }),
+      );
+      const result = await publishNote(deps, human, 'n-1', 3, { ...seen, ...options });
+      expect(result.kind).toBe(kind);
+      expect(onlyPublication().kind).not.toBe('publish');
+    }
+  });
+
+  it('共同編集者は、公開と一緒に相手を変えられない。相手を変えなければ公開できる', async () => {
+    const shared = () => withLocked(locked({ coEditors: [person('dave')] }));
+    const dave: Viewer = { ...human, userId: 'u-dave' };
+    const refused = shared();
+    const audience = { visibility: 'private' as const };
+    expect(await publishNote(refused.deps, dave, 'n-1', 3, { ...refused.seen, audience })).toEqual({
+      kind: 'forbidden',
+    });
+    const allowed = shared();
+    expect((await publishNote(allowed.deps, dave, 'n-1', 3, allowed.seen)).kind).toBe('published');
   });
 
   it('ほかの人にノートを見せたことのない人が、初めて公開してフィードに流すノートだけを、はじめての投稿にする', async () => {
@@ -2637,7 +2716,13 @@ describe('公開範囲とゴミ箱', () => {
       for (const viewer of [human, agent]) {
         const { deps, drafts, onlyAccessChange } = withLocked(locked());
         expect(
-          await changeVisibility(deps, viewer, 'n-1', 'private', { publishedRevision: null }),
+          await changeVisibility(
+            deps,
+            viewer,
+            'n-1',
+            { visibility: 'private' },
+            { publishedRevision: null },
+          ),
         ).toEqual({
           kind: 'updated',
           draft: drafts.get('n-1'),
@@ -2673,7 +2758,13 @@ describe('公開範囲とゴミ箱', () => {
           sharedRevision: { number: 2, body: '見せた行\n消した行' },
         }),
       );
-      await changeVisibility(deps, human, 'n-1', 'public', { publishedRevision: 4 });
+      await changeVisibility(
+        deps,
+        human,
+        'n-1',
+        { visibility: 'public' },
+        { publishedRevision: 4 },
+      );
       expect(onlyAccessChange()).toMatchObject({
         kind: 'write',
         change: {
@@ -2698,7 +2789,13 @@ describe('公開範囲とゴミ箱', () => {
           },
         }),
       );
-      await changeVisibility(deps, human, 'n-1', 'public', { publishedRevision: 1 });
+      await changeVisibility(
+        deps,
+        human,
+        'n-1',
+        { visibility: 'public' },
+        { publishedRevision: 1 },
+      );
       expect(onlyAccessChange()).toMatchObject({
         change: {
           events: [
@@ -2732,9 +2829,15 @@ describe('公開範囲とゴミ箱', () => {
       ];
       for (const [row, visibility] of cases) {
         const { deps, onlyAccessChange } = withLocked(row);
-        await changeVisibility(deps, human, 'n-1', visibility, {
-          publishedRevision: row.publishedRevision?.number ?? null,
-        });
+        await changeVisibility(
+          deps,
+          human,
+          'n-1',
+          { visibility },
+          {
+            publishedRevision: row.publishedRevision?.number ?? null,
+          },
+        );
         expect(onlyAccessChange()).toMatchObject({ kind: 'write', change: { share: null } });
       }
     });
@@ -2742,7 +2845,13 @@ describe('公開範囲とゴミ箱', () => {
     it('いまと同じ公開範囲なら、何も書かずにいまの下書きを返す', async () => {
       const { deps, drafts, onlyAccessChange } = withLocked(locked({ visibility: 'private' }));
       expect(
-        await changeVisibility(deps, human, 'n-1', 'private', { publishedRevision: null }),
+        await changeVisibility(
+          deps,
+          human,
+          'n-1',
+          { visibility: 'private' },
+          { publishedRevision: null },
+        ),
       ).toEqual({
         kind: 'updated',
         draft: drafts.get('n-1'),
@@ -2767,7 +2876,7 @@ describe('公開範囲とゴミ箱', () => {
           }),
         );
         expect(
-          await changeVisibility(deps, human, 'n-1', visibility, { publishedRevision: null }),
+          await changeVisibility(deps, human, 'n-1', { visibility }, { publishedRevision: null }),
         ).toEqual({ kind: 'target_changed', current: drafts.get('n-1') });
         expect(onlyAccessChange()).toEqual({ kind: 'target_changed' });
       }
@@ -2788,7 +2897,13 @@ describe('公開範囲とゴミ箱', () => {
       ];
       for (const [row, expected] of cases) {
         const { deps, onlyAccessChange } = withLocked(row);
-        const result = await changeVisibility(deps, human, 'n-1', 'public', expected);
+        const result = await changeVisibility(
+          deps,
+          human,
+          'n-1',
+          { visibility: 'public' },
+          expected,
+        );
         expect(result.kind).toBe('updated');
         expect(onlyAccessChange()).toMatchObject({
           kind: 'write',
@@ -2801,7 +2916,13 @@ describe('公開範囲とゴミ箱', () => {
       for (const [row, viewer, kind] of deniedCases) {
         const { deps, onlyAccessChange } = withLocked(row);
         expect(
-          await changeVisibility(deps, viewer, 'n-1', 'private', { publishedRevision: null }),
+          await changeVisibility(
+            deps,
+            viewer,
+            'n-1',
+            { visibility: 'private' },
+            { publishedRevision: null },
+          ),
         ).toEqual({ kind });
         expect(onlyAccessChange()).toEqual({ kind });
       }
@@ -2811,13 +2932,19 @@ describe('公開範囲とゴミ箱', () => {
   describe('changeVisibility で指定した人だけにする', () => {
     it('指定した人だけにした直後はだれも指定せず、ほかの公開範囲に変えると指定した人を残さない', async () => {
       const opened = withLocked(locked());
-      await changeVisibility(opened.deps, human, 'n-1', 'restricted', { publishedRevision: null });
+      await changeVisibility(
+        opened.deps,
+        human,
+        'n-1',
+        { visibility: 'restricted' },
+        { publishedRevision: null },
+      );
       expect(opened.onlyAccessChange()).toMatchObject({
         change: { visibility: 'restricted', readerIds: [], coEditorIds: [], share: null },
       });
       for (const visibility of ['public', 'private'] as const) {
         const s = withLocked(locked({ visibility: 'restricted', readers: [person('bob')] }));
-        await changeVisibility(s.deps, human, 'n-1', visibility, { publishedRevision: null });
+        await changeVisibility(s.deps, human, 'n-1', { visibility }, { publishedRevision: null });
         expect(s.onlyAccessChange()).toMatchObject({ change: { visibility, readerIds: [] } });
       }
     });
@@ -2826,8 +2953,75 @@ describe('公開範囲とゴミ箱', () => {
       const { deps, onlyAccessChange } = withLocked(
         locked({ visibility: 'restricted', readers: [person('bob')] }),
       );
-      await changeVisibility(deps, human, 'n-1', 'restricted', { publishedRevision: null });
+      await changeVisibility(
+        deps,
+        human,
+        'n-1',
+        { visibility: 'restricted' },
+        { publishedRevision: null },
+      );
       expect(onlyAccessChange()).toEqual({ kind: 'unchanged' });
+    });
+  });
+
+  describe('changeVisibility で、公開範囲と読める人をまとめて変える', () => {
+    const shared = () =>
+      locked({
+        visibility: 'restricted',
+        readers: [person('carol')],
+        coEditors: [person('dave')],
+      });
+    const seen = { visibility: 'restricted' as const, readers: ['carol'], coEditors: ['dave'] };
+    const change = (
+      row: NoteForUpdate,
+      visibility: 'public' | 'restricted' | 'private',
+      readers?: string[],
+      confirmed?: Parameters<typeof changeVisibility>[4]['confirmed'],
+    ) => {
+      const s = withLocked(row);
+      return changeVisibility(
+        s.deps,
+        human,
+        'n-1',
+        { visibility, readers },
+        { publishedRevision: null, confirmed },
+      ).then((result) => ({ result, decision: s.onlyAccessChange() }));
+    };
+
+    it('読める人の一覧ごと替える。前から指定している人は、無効になっていても残せる。重なりは除く', async () => {
+      const { decision } = await change(shared(), 'restricted', ['carol', 'bob', 'bob']);
+      expect(decision).toMatchObject({
+        kind: 'write',
+        change: { visibility: 'restricted', readerIds: ['u-carol', 'u-bob'] },
+      });
+      // 共同編集者は変えない
+      expect(decision).toMatchObject({ change: { coEditorIds: ['u-dave'] } });
+    });
+
+    it('いまと同じ公開範囲と読める人なら、順番が違っても何も書かない', async () => {
+      const row = locked({ visibility: 'restricted', readers: [person('carol'), person('bob')] });
+      const { decision } = await change(row, 'restricted', ['bob', 'carol']);
+      expect(decision).toEqual({ kind: 'unchanged' });
+    });
+
+    it('いない人が 1 人でもいれば、公開範囲も読める人も変えずに user_not_found', async () => {
+      const { result, decision } = await change(locked(), 'restricted', ['bob', 'nobody']);
+      expect(result).toEqual({ kind: 'user_not_found' });
+      expect(decision).toEqual({ kind: 'user_not_found' });
+    });
+
+    it('確かめた公開範囲・読める人・共同編集者のどれかがいまと違えば、何も書かずに target_changed', async () => {
+      for (const confirmed of [
+        { ...seen, visibility: 'public' as const },
+        { ...seen, readers: [] },
+        { ...seen, coEditors: ['dave', 'erin'] },
+      ]) {
+        const { result, decision } = await change(shared(), 'private', undefined, confirmed);
+        expect(result.kind).toBe('target_changed');
+        expect(decision).toEqual({ kind: 'target_changed' });
+      }
+      const { decision } = await change(shared(), 'private', undefined, seen);
+      expect(decision).toMatchObject({ change: { readerIds: [], coEditorIds: [] } });
     });
   });
 
@@ -2862,7 +3056,7 @@ describe('公開範囲とゴミ箱', () => {
       expect(added.onlyAccessChange()).toEqual({ kind: 'unchanged' });
       const missing = withLocked(locked({ visibility: 'restricted' }));
       expect(await add(missing.deps, human, 'nobody')).toEqual({ kind: 'user_not_found' });
-      expect(missing.onlyAccessChange()).toEqual({ kind: 'unchanged' });
+      expect(missing.onlyAccessChange()).toEqual({ kind: 'user_not_found' });
     });
 
     it('自分を足しても何も書かない', async () => {
@@ -3589,7 +3783,13 @@ describe('共同編集者が交代で書く', () => {
 
   it('共同編集者は、公開範囲・読める人・共同編集者を変えられず、ゴミ箱にも移せない。持ち主は、だれが編集していても変えられる', async () => {
     const operations = (deps: NoteDeps, viewer: Viewer) => [
-      changeVisibility(deps, viewer, 'n-1', 'restricted', { publishedRevision: null }),
+      changeVisibility(
+        deps,
+        viewer,
+        'n-1',
+        { visibility: 'restricted' },
+        { publishedRevision: null },
+      ),
       removeReader(deps, viewer, 'n-1', 'carol'),
       addCoEditor(deps, viewer, 'n-1', 'bob'),
       removeCoEditor(deps, viewer, 'n-1', 'bob'),
@@ -3613,7 +3813,7 @@ describe('共同編集者が交代で書く', () => {
       ['restricted', ['u-bob']],
     ] as const) {
       const { deps, onlyAccessChange } = withLocked({});
-      await changeVisibility(deps, human, 'n-1', visibility, { publishedRevision: null });
+      await changeVisibility(deps, human, 'n-1', { visibility }, { publishedRevision: null });
       expect(onlyAccessChange()).toMatchObject({ change: { visibility, coEditorIds } });
     }
   });
@@ -3632,7 +3832,7 @@ describe('共同編集者が交代で書く', () => {
       }),
     ]);
     expect(await add({}, 'bob')).toEqual(['updated', unchanged]);
-    expect(await add({}, 'nobody')).toEqual(['user_not_found', unchanged]);
+    expect(await add({}, 'nobody')).toEqual(['user_not_found', { kind: 'user_not_found' }]);
     expect(await add({ visibility: 'private', coEditors: [] }, 'bob')).toEqual([
       'target_changed',
       { kind: 'target_changed' },

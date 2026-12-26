@@ -665,6 +665,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           mentions: [{ userId: ownerId, sentence: '自分を呼ぶ。' }],
           feedWorthy,
           share: { added: 4, removed: 0 },
+          access: null,
           at: publishedAt,
           lastFeedAt: feedWorthy ? publishedAt : null,
           events: [
@@ -791,6 +792,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           headings: [],
           feedWorthy: false,
           share: null,
+          access: null,
           at,
           lastFeedAt: null,
           events: [],

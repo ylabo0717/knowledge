@@ -170,7 +170,7 @@ describe('ノートの状態ごとの操作名と確認の中身（publishPlan�
         { visibility: 'private', publishedRevision: 2, readers: [] },
         'バージョン 1 を非公開のまま確定しました',
       ],
-    ] satisfies [PublishTarget, string][];
+    ] satisfies [Omit<PublishTarget, 'coEditors'>, string][];
     for (const [target, text] of cases) {
       const plan = publishPlan(target, wordsIn('Publish'));
       expect(plan.done(1)).toBe(text);
