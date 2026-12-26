@@ -35,7 +35,7 @@ interface Stage {
 /** 番号の丸が、印を付けるものの左上から外へ出る長さ。枠の 5px と、枠から外へ出る 14px */
 const NUMBER_OUTSET = 19;
 
-/** marks を枠で囲み、番号を付ける。ダイアログやメニューより上に出すため、最前面に開く */
+/** marks を枠で囲み、番号を付けて、それぞれの位置を返す。ダイアログやメニューより上に出すため、最前面に開く */
 async function mark(page: Page, marks: Locator[]) {
   // 開いたり切り替わったりする動きの途中で測ると、枠がずれる。カーソルの点滅のような終わらない動きは待たない
   await page.evaluate(() =>
@@ -46,7 +46,13 @@ async function mark(page: Page, marks: Locator[]) {
         .map(({ finished }) => finished),
     ),
   );
-  const boxes = await Promise.all(marks.map((target) => target.boundingBox()));
+  const boxes = await Promise.all(
+    marks.map(async (target, index) => {
+      const box = await target.boundingBox();
+      if (box === null) throw new Error(`${index + 1} 番の場所が画面にない`);
+      return box;
+    }),
+  );
   await page.evaluate((found) => {
     const layer = document.createElement('div');
     layer.id = 'manual-marks';
@@ -54,7 +60,6 @@ async function mark(page: Page, marks: Locator[]) {
     layer.style.cssText =
       'position:fixed;inset:0;width:auto;height:auto;margin:0;padding:0;border:0;background:none;overflow:visible;pointer-events:none';
     for (const [index, box] of found.entries()) {
-      if (box === null) throw new Error(`${index + 1} 番の場所が画面にない`);
       const frame = document.createElement('div');
       frame.style.cssText = `position:absolute;left:${box.x - 5}px;top:${box.y - 5}px;width:${box.width + 10}px;height:${box.height + 10}px;box-sizing:border-box;border:3px solid #d9480f;border-radius:10px`;
       const number = document.createElement('div');
@@ -68,6 +73,7 @@ async function mark(page: Page, marks: Locator[]) {
     document.body.append(layer);
     layer.showPopover();
   }, boxes);
+  return boxes;
 }
 
 /** 言語ごとに、同じ場面を用意して撮る。who は画像に写る人 */
@@ -116,15 +122,14 @@ export function shots(
               element.scrollIntoView();
               window.scrollBy(0, -20);
             });
-            await mark(page, marks);
+            const targets = await mark(page, marks);
             const box = await area.boundingBox();
             if (box === null) throw new Error(`${name} に撮る範囲がない`);
             const { width, height } = page.viewportSize() ?? box;
-            const targets = await Promise.all(marks.map((target) => target.boundingBox()));
             // 撮る範囲の左の外に浮くものは、番号まで入るように広げる
             const x = Math.max(
               0,
-              Math.min(box.x - 20, ...targets.map((at) => (at?.x ?? box.x) - NUMBER_OUTSET)),
+              Math.min(box.x - 20, ...targets.map((at) => at.x - NUMBER_OUTSET)),
             );
             const y = Math.max(0, box.y - 20);
             const right = Math.min(width, box.x + box.width + 20);
@@ -132,7 +137,6 @@ export function shots(
             // 本文の欄のように大きなものは、下が切れていてもよい。左上の番号と始まりは写す
             for (const [index, at] of targets.entries()) {
               if (
-                at === null ||
                 Math.max(0, at.y - NUMBER_OUTSET) < y ||
                 at.x + Math.min(at.width, 30) > right ||
                 at.y + Math.min(at.height, 30) > bottom
