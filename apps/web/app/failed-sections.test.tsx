@@ -522,6 +522,9 @@ it('検索の結果が 0 件なら、応答が識別子の語を含むと答え�
     state.api = { ...healthy, search };
     const searchParams = params({ q: 'ERR_4', match: 'hybrid' });
     const page = await render(<SearchPage searchParams={searchParams} />);
+    const own = page.querySelector('a[href="/me/notes"]');
+    expect(own?.textContent).toBe('自分のノート');
+    expect(own?.closest('details:not([open])')).toBeNull();
     expect(
       [...page.querySelectorAll('details:not([open])')].some((el) =>
         el.textContent?.includes('公開してから検索に出るまで'),

@@ -491,6 +491,7 @@ async function SearchResults({
           </Link>
         </p>
       )}
+      {/* 0 件でも、意味の近いノートがなかったのか、意味検索を使えなかったのかを区別できるよう結果の前に示す */}
       {data?.semanticSearch === 'unavailable' && (
         <p className={hint}>
           {data.semanticReason === 'temporary'
