@@ -10,6 +10,7 @@ import { canParaphrase, isParaphrased } from '../../../../lib/search-paraphrases
 import {
   duration,
   percent,
+  questRows,
   questTotals,
   recentTotals,
   seriesRange,
@@ -64,18 +65,26 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
       forAdminPage(path, api.usage.reading({ to })),
     ]);
   });
-  const [series, distribution, searches, now, settings, [distributionBefore, readingBefore]] =
-    await Promise.all([
-      forAdminPage(
-        path,
-        api.usage.series({ metric: 'quests', unit: view.unit, ...seriesRange(view) }),
-      ),
-      forAdminPage(path, api.usage.distribution({})),
-      forAdminPage(path, api.usage.searches({ limit: USAGE_ITEMS_MAX })),
-      reading,
-      forAdminPage(path, api.admin.settings.get()),
-      before,
-    ]);
+  const [
+    series,
+    distribution,
+    searches,
+    now,
+    settings,
+    { keepSearchWords },
+    [distributionBefore, readingBefore],
+  ] = await Promise.all([
+    forAdminPage(
+      path,
+      api.usage.series({ metric: 'quests', unit: view.unit, ...seriesRange(view) }),
+    ),
+    forAdminPage(path, api.usage.distribution({})),
+    forAdminPage(path, api.usage.searches({ limit: USAGE_ITEMS_MAX })),
+    reading,
+    forAdminPage(path, api.admin.settings.get()),
+    forAdminPage(path, api.admin.usageRecords.get()),
+    before,
+  ]);
   // biome-ignore lint/plugin: 開発者に向けた文で、画面には出ない
   if (series.metric !== 'quests') throw new Error('頼んだ指標と違う推移が返った');
   if (series.recordedSince === null) {
@@ -86,6 +95,8 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
       </>
     );
   }
+  /** 言葉が 1 つもないときの文 */
+  const noWords = t(keepSearchWords ? 'noWords' : 'wordsNotKept');
   return (
     <>
       <Tabs page={PAGE} view={view} />
@@ -104,10 +115,14 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
         }
       />
       <div className="grid gap-x-4 md:grid-cols-2">
-        <Quests searches={searches} />
+        <Quests searches={searches} wordsKept={keepSearchWords} />
         <Stumbles title={t('stumbles.title')} note={t('stumbles.note')} stumbles={now.stumbles} />
-        <UnfoundWords words={searches.words} />
-        <RetriedWords retried={searches.retried} paraphrases={settings.searchParaphrases} />
+        <UnfoundWords words={searches.words} none={noWords} />
+        <RetriedWords
+          retried={searches.retried}
+          paraphrases={settings.searchParaphrases}
+          none={noWords}
+        />
       </div>
       <Periods page={PAGE} view={view} series={series} />
       <Panel title={t('foundRate.title')} note={t('foundRate.note')}>
@@ -177,24 +192,24 @@ function Tiles({
   );
 }
 
-function Quests({ searches: { quests, ...range } }: { searches: UsageSearches }) {
+function Quests({
+  searches: { quests, ...range },
+  wordsKept,
+}: {
+  searches: UsageSearches;
+  wordsKept: boolean;
+}) {
   const t = useTranslations('UsageRead');
   const { rangeLabel } = useUsageWords();
   const { all } = questTotals(quests);
-  const rows = [
-    [t('quests.direct'), quests.direct],
-    [t('quests.retried'), quests.retried],
-    [t('quests.notOpened'), quests.notOpened],
-    [t('quests.noResults'), quests.noResults],
-  ] as const;
   return (
     <Panel title={t('quests.title')} note={t('quests.note', { range: rangeLabel(range) })}>
       {all === 0 ? (
         <EmptyState>{t('quests.empty')}</EmptyState>
       ) : (
         <Bars
-          rows={rows.map(([name, count]) => ({
-            name,
+          rows={questRows(quests, wordsKept).map(([outcome, count]) => ({
+            name: t(`quests.${outcome}`),
             values: [count],
             text: t('quests.count', { count }),
             note: percent(count, all),
@@ -205,7 +220,7 @@ function Quests({ searches: { quests, ...range } }: { searches: UsageSearches })
   );
 }
 
-function UnfoundWords({ words }: { words: UsageSearches['words'] }) {
+function UnfoundWords({ words, none }: { words: UsageSearches['words']; none: string }) {
   const t = useTranslations('UsageRead');
   const { unfoundEnd } = useUsageWords();
   // 見つからずに終わった数の多い順に並んでいる
@@ -213,7 +228,7 @@ function UnfoundWords({ words }: { words: UsageSearches['words'] }) {
   return (
     <Panel title={t('unfound.title')} note={t('unfound.note')}>
       {unfound.length === 0 ? (
-        <EmptyState>{t('unfound.none')}</EmptyState>
+        <EmptyState>{none}</EmptyState>
       ) : (
         <LongTable
           label={t('unfound.title')}
@@ -254,15 +269,17 @@ function UnfoundWords({ words }: { words: UsageSearches['words'] }) {
 function RetriedWords({
   retried,
   paraphrases,
+  none,
 }: {
   retried: UsageSearches['retried'];
   paraphrases: string[][];
+  none: string;
 }) {
   const t = useTranslations('UsageRead');
   return (
     <Panel title={t('retried.title')} note={t('retried.note')}>
       {retried.items.length === 0 ? (
-        <EmptyState>{t('retried.none')}</EmptyState>
+        <EmptyState>{none}</EmptyState>
       ) : (
         <LongTable
           label={t('retried.title')}

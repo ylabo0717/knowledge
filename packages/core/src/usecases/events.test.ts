@@ -286,6 +286,7 @@ function setup(
   const views: NoteViewRepository = {
     record: unused,
     markRead: unused,
+    deleteBefore: unused,
     readNoteIds: unused,
     removeAll: async (noteId) => {
       viewsRemoved.push(noteId);

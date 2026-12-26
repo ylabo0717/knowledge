@@ -31,6 +31,7 @@ import {
   getSemanticSearchSettings,
   getSiteSettings,
   getSsoSettings,
+  getUsageRecordSettings,
   isAdmin,
   type LoginSettingsView,
   listAuditLogs,
@@ -62,6 +63,7 @@ import {
   updateSemanticSearchSettings,
   updateSiteSettings,
   updateSsoSettings,
+  updateUsageRecordSettings,
   type Webhook,
 } from '@knowledge/core';
 import { z } from 'zod';
@@ -393,6 +395,27 @@ export function adminRouter(deps: AppDeps) {
               throw errors.FORBIDDEN();
             case 'changed':
               throw errors.CONFLICT({ data: { current: { message: result.current } } });
+          }
+        }),
+    },
+    usageRecords: {
+      get: os.admin.usageRecords.get.use(signedIn(deps)).handler(async ({ context, errors }) => {
+        const settings = await getUsageRecordSettings(deps, context.viewer);
+        if (settings === 'forbidden') throw errors.FORBIDDEN();
+        return settings;
+      }),
+      update: os.admin.usageRecords.update
+        .use(signedIn(deps))
+        .handler(async ({ context, input, errors }) => {
+          const { base, ...next } = input;
+          const result = await updateUsageRecordSettings(deps, context.viewer, next, base);
+          switch (result.kind) {
+            case 'saved':
+              return result.settings;
+            case 'forbidden':
+              throw errors.FORBIDDEN();
+            case 'changed':
+              throw errors.CONFLICT({ data: { current: result.current } });
           }
         }),
     },

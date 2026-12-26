@@ -81,6 +81,7 @@ export const auditActionEnum = pgEnum('audit_action', [
   'settings.sso_changed',
   'settings.semantic_search_changed',
   'settings.announcement_changed',
+  'settings.usage_records_changed',
   'webhook.created',
   'webhook.deleted',
   'user.sso_linked',
@@ -1164,7 +1165,7 @@ export const weeklyMails = pgTable('weekly_mails', {
 /**
  * 個人単位の閲覧の記録。計測のモジュールのテーブルで、ノートと人とトークンはほかのモジュールのものなので外部キーにしない。
  * ノート・閲覧者・日（Asia/Tokyo）・経路の組で 1 行。主キーの先頭がノートなので、ノートごとに消すときはこの索引を使う。
- * 日ごとの集計は日で選ぶので、日にも索引を張る。期限では消さない（ノートを完全に消したときだけ消す）
+ * 日ごとの集計は日で選ぶので、日にも索引を張る。ノートを完全に消したときと、管理者が決めた保存期間（UsageRecordSettings）を過ぎたときに消す
  */
 export const noteViews = pgTable(
   'note_views',
@@ -1243,7 +1244,7 @@ export const usageKindEnum = pgEnum('usage_kind', [
 
 /**
  * 利用の記録。人の行動を 1 件 1 行で残す（中核の UsageEvent）。計測のモジュールのテーブルで、人とノートはほかのモジュールのものなので
- * 外部キーにしない。期限では消さず、ノートを完全に消しても残す（ノートは ID だけで、題も本文も持たない）。
+ * 外部キーにしない。管理者が決めた保存期間（UsageRecordSettings）を過ぎたら消す。ノートを完全に消しても残す（ノートは ID だけで、題も本文も持たない）。
  * 集計は日で選ぶので、日に索引を張る
  */
 export const usageEvents = pgTable(
@@ -1271,7 +1272,8 @@ export const usageEvents = pgTable(
 
 /**
  * 人が使った日。人と日の組で 1 行で、使った人の数・定着率・使った日数の分布を、ここから数える。計測のモジュールのテーブルで、
- * ジョブ処理が利用の記録・閲覧の記録と、ほかのモジュールの公開・反応などから作り直す。人は外部キーにしない。期限では消さない
+ * ジョブ処理が利用の記録・閲覧の記録と、ほかのモジュールの公開・反応などから作り直す。人は外部キーにしない。
+ * 管理者が決めた保存期間（UsageRecordSettings）を過ぎたら消す
  */
 export const userActiveDays = pgTable(
   'user_active_days',

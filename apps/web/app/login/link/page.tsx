@@ -9,7 +9,7 @@ export const instant = false;
 
 export const generateMetadata = headingTitle('LoginLink');
 
-/** サーバーで発行した 1 回限りのリンク（/login/link#<秘密の値>）を開いたときの画面 */
+/** サーバーで発行した 1 回限りのリンク（/login/link#<秘密の値>）を開いたときの画面。配布の構成の死活の確認（deploy/compose.yaml）でも開くので、API は呼ばない */
 export default async function LoginLinkPage() {
   const [t, jar] = await Promise.all([getTranslations('LoginLink'), cookies()]);
   return (

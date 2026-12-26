@@ -28,6 +28,7 @@ describe('rollupViews', () => {
       record: unused,
       markRead: unused,
       readNoteIds: unused,
+      deleteBefore: unused,
       removeAll: unused,
       changeOwner: unused,
       rollup: async (days) => {
@@ -163,6 +164,7 @@ describe('getMyInsights', () => {
       record: unused,
       markRead: unused,
       readNoteIds: unused,
+      deleteBefore: unused,
       removeAll: unused,
       changeOwner: unused,
       rollup: unused,

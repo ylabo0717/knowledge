@@ -22,6 +22,7 @@ const PAGES: Record<string, (places: Places) => string | string[]> = {
   '/admin/settings/mail-templates': () => '/admin/settings/mail-templates',
   '/admin/settings/mail-templates/[kind]': () => '/admin/settings/mail-templates/link',
   '/admin/settings/semantic-search': () => '/admin/settings/semantic-search',
+  '/admin/settings/usage-records': () => '/admin/settings/usage-records',
   '/admin/settings/sso': () => '/admin/settings/sso',
   '/admin/usage': () => '/admin/usage',
   '/admin/usage/notes': () => '/admin/usage/notes',

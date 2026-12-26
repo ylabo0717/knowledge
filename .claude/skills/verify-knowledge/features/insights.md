@@ -7,7 +7,7 @@
 - `insights-rollup`: `insights.rollup` のジョブが、昨日と今日の `note_views` から `note_daily_stats` の行（ノート・日・`readers`・`ai_references`・`first_readers`）を作る。`first_readers` はその日に画面で読んだ人のうち、前の日までに `web` の記録がない人の数。`readers` はその日に画面（`web`）で読んだ人の数、`ai_references` は `api` と `mcp` の行の数。
 - `insights-rollup-idempotent`: もう一度動かしても `note_daily_stats` は変わらない。記録が増えてから動かすと、その日の数を置き換える（足し込まない）。
 - `insights-rollup-yesterday`: 前の回のあとに記録された昨日の閲覧（日をまたぐ直前の閲覧）は、次の回で昨日の行に入る。2 日前より古い日は数え直さない。
-- `insights-retention`: 閲覧の記録は期限で消さない。何年も前に読んだ人が今日読み直しても、`first_readers` に数えない。
+- `insights-retention`: 閲覧の記録は、保存期間を決めないかぎり消さない（決めたときは [usage.md](./usage.md) の `usage-purge`）。何年も前に読んだ人が今日読み直しても、`first_readers` に数えない。
 - `insights-purge`: ゴミ箱から完全に消したノートの `note_daily_stats` の行も、完全削除のイベント（`note.purged`）の配信で消える。
 - `insights-get`: `GET /me/insights` は 200 で `{"contributions":[{day,count}],"months":[{month,readers,aiReferences}],"notes":[{…一覧と同じノートの見出し（いいねの数は likeCount、コメントの数は commentCount）, readers, aiReferences, backlinks}]}`。`notes` は本人の公開したことのあるノート（非公開も含む。下書きだけのノートとゴミ箱のノートは除く）を `GET /notes` と同じ並びで、ページ送りせずに返す。`months` は 12 個で、読まれなかった月は 0。
 - `insights-note`: `GET /notes/{id}/insights` は持ち主に 200 で `{readers, readersToday, aiReferences, likeCount, backlinks}`（`Cache-Control: private, no-store`）。`readers` は `first_readers` の合計（同じ人が何度読んでも 1 人）、`readersToday` は今日の行の分。ほかの人・管理者・ゴミ箱のノートは 404、認証なしは 401。`GET /me/notes` の `readers` と `GET /me/insights` の `notes` の `readers` も同じ数。

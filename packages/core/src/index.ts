@@ -74,6 +74,7 @@ export * from './usecases/tokens.js';
 export * from './usecases/usage.js';
 export * from './usecases/usage-content.js';
 export * from './usecases/usage-reading.js';
+export * from './usecases/usage-records.js';
 export * from './usecases/usage-stats.js';
 export * from './usecases/usage-writing.js';
 export * from './usecases/views.js';

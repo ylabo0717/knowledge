@@ -73,5 +73,34 @@ export function describeUsageEventRepository(
       await f.repository.record({ ...search, q: '別の言葉' } as UsageEvent);
       expect((await f.recorded()).toSorted(byId)).toEqual([first, search].toSorted(byId));
     });
+
+    it('決めた日より前の記録だけを、種類を問わず消し、消した数を返す', async () => {
+      const f = await create();
+      const kept = opened(10);
+      const old = [
+        { ...opened(10), day: '2026-11-27' },
+        {
+          ...event({ kind: 'search', q: '有給', place: 'page', results: 3 }),
+          day: '2025-11-28',
+        },
+      ];
+      for (const e of [kept, ...old]) await f.repository.record(e);
+      expect(await f.repository.deleteBefore('2026-11-28')).toBe(2);
+      expect(await f.recorded()).toEqual([kept]);
+      expect(await f.repository.deleteBefore('2026-11-28')).toBe(0);
+    });
+
+    it('残っている言葉だけを消し、検索したことと件数、ほかの記録は変えない', async () => {
+      const f = await create();
+      const search = event({ kind: 'search', q: '有給', place: 'page', results: 3 });
+      const without = event({ kind: 'search', q: null, place: 'header', results: 0 });
+      const open = opened(10);
+      for (const e of [search, without, open]) await f.repository.record(e);
+      expect(await f.repository.eraseSearchWords()).toBe(1);
+      expect((await f.recorded()).toSorted(byId)).toEqual(
+        [{ ...search, q: null }, without, open].toSorted(byId),
+      );
+      expect(await f.repository.eraseSearchWords()).toBe(0);
+    });
   });
 }

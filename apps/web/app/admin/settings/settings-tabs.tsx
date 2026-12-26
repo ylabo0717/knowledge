@@ -12,6 +12,7 @@ const pages = [
   ['mail', '/admin/settings/mail'],
   ['mailTemplates', '/admin/settings/mail-templates'],
   ['semanticSearch', '/admin/settings/semantic-search'],
+  ['usageRecords', '/admin/settings/usage-records'],
 ] as const;
 
 /** 全体設定の画面を切り替える */

@@ -29,7 +29,7 @@ import type { UsageStatsDeps } from './usage-stats.js';
  */
 
 export interface UsageWriting extends DayRange {
-  /** 記録を始めた日。これより前のことは分からない */
+  /** 残っている記録のいちばん古い日。これより前のことは分からない */
   recordedSince: string | null;
   /** 新しく公開した公開ノートと、公開した人 */
   publications: { count: number; people: number };

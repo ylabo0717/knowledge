@@ -1,16 +1,25 @@
 import Link from 'next/link';
-import { useTranslations } from 'next-intl';
+import { getTranslations } from 'next-intl/server';
+import { serverApi } from '../../lib/api-server';
 import { headingTitle } from '../../lib/page-title';
 import { actionLink } from '../styles';
+
+/** いまの設定が分かるまで待ってから、画面をまとめて出す（ログインの画面と同じ） */
+export const instant = false;
 
 export const generateMetadata = headingTitle('UsageRecords');
 
 /**
- * 残している利用の記録の説明。ログインの画面からも読めるよう、ログインは要らない。
+ * 残している利用の記録の説明。ログインの画面からも読めるよう、ログインは要らない。残し方は、いまの設定のとおりに書く。
  * 記録するものか見せる相手を変えたら、ここも同じ変更で直す
  */
-export default function UsageRecordsPage() {
-  const t = useTranslations('UsageRecords');
+export default async function UsageRecordsPage() {
+  const api = await serverApi();
+  const [t, tForm, { keepSearchWords, retentionDays }] = await Promise.all([
+    getTranslations('UsageRecords'),
+    getTranslations('UsageRecordsForm'),
+    api.usageRecordSettings(),
+  ]);
   return (
     <main>
       <h1>{t('title')}</h1>
@@ -18,16 +27,23 @@ export default function UsageRecordsPage() {
       <ul>
         <li>{t('days')}</li>
         <li>{t('notes')}</li>
-        <li>{t('searches')}</li>
+        <li>{t(keepSearchWords ? 'searches' : 'searchesWithoutWords')}</li>
         <li>{t('reactions')}</li>
         <li>{t('failures')}</li>
       </ul>
+      <p>{t('notRecorded')}</p>
       <h2>{t('purpose')}</h2>
       <p>{t('purposeGuide')}</p>
       <h2>{t('readers')}</h2>
       <p>{t('readersGuide')}</p>
+      {keepSearchWords && <p>{t('wordsReaders')}</p>}
       <h2>{t('period')}</h2>
-      <p>{t('periodGuide')}</p>
+      <p>
+        {retentionDays === null
+          ? t('unlimited')
+          : t('limited', { period: tForm(`periods.${retentionDays}`) })}
+      </p>
+      {retentionDays !== null && <p>{t('remaining')}</p>}
       <p>
         <Link href="/" className={actionLink}>
           {t('home')}
