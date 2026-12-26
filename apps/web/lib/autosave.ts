@@ -405,6 +405,12 @@ export const refOf = (note: NoteDraft): NoteRef => ({
   secrets: note.secrets,
   updatedAt: note.updatedAt,
 });
+const withLaterCoEditors = (
+  note: NoteRef,
+  coEditors: NoteDraft['coEditors'] | undefined,
+): NoteRef =>
+  note.visibility === 'private' || coEditors === undefined ? note : { ...note, coEditors };
+
 /** 作ったノート。まだ作っていなければ null */
 export const createdNote = (state: AutosaveState): NoteRef | null =>
   state.note.id === null ? null : state.note;
@@ -667,7 +673,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       return afterSaved(
         {
           ...state,
-          note: { ...refOf(current), coEditors: status.coEditorsAfterSend ?? current.coEditors },
+          note: withLaterCoEditors(refOf(current), status.coEditorsAfterSend),
           saved: status.sent,
           lastSavedAt: current.updatedAt,
           status: IDLE,
@@ -705,10 +711,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
     case 'published': {
       if (status.kind !== 'publishing') return stay(state);
       // 押したときの公開先で公開できた（か、公開中の版と同じで何もしなかった）ので、そのあとの公開範囲と公開中の版を、次に確かめる公開先にする
-      const note =
-        event.note.visibility === 'private' || !status.coEditorsAfterSend
-          ? event.note
-          : { ...event.note, coEditors: status.coEditorsAfterSend };
+      const note = withLaterCoEditors(event.note, status.coEditorsAfterSend);
       const next = {
         ...state,
         note,

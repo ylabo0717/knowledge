@@ -152,6 +152,18 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
     expect(changed).toBe(true);
   });
 
+  it('招待後に別の画面で非公開になったら、自動保存の応答に共同編集者を戻さない', async () => {
+    const { session, api, id } = openNote();
+    write(session, { markdown: '変更' });
+    session.fire({ type: 'save' });
+    const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };
+    session.fire({ type: 'coEditorsChanged', coEditors: [bob] });
+    await api.sent
+      .at(-1)
+      ?.answer({ type: 'saved', current: { ...note(id, 2, '変更'), visibility: 'private' } });
+    expect(session.state.note).toMatchObject({ visibility: 'private', coEditors: [] });
+  });
+
   it('共同編集者を外した後に公開の応答が届いても、外した人を戻さない', async () => {
     const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };
     const shared = { ...note('n-shared', 1, '一'), coEditors: [bob] };
