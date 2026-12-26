@@ -213,6 +213,8 @@ describe('OUTBOUND_ALLOWED_HOSTS', () => {
     'b.example.com;c.example.com',
     'b.example.com、c.example.com',
     'b.example.com|c.example.com',
+    'b.example.com。c.example.com',
+    'b.example.com・c.example.com',
     'b.example.com\tc.example.com',
     'b.example.com\nc.example.com',
     "'b.example.com'",

@@ -100,15 +100,10 @@ export function outboundPolicyFromEnv(env: Env): OutboundPolicy {
 
 /** 送り先の URL の hostname と比べられるよう、小文字や Punycode に直す。書き間違いで黙って広くも狭くもならないよう、ホストのほかを書いていれば起動を止める */
 function hostnameOf(written: string): string {
-  const host = isIPv6(written) ? `[${written}]` : written;
-  const url = URL.parse(`http://${host}`);
-  const usable =
-    url?.href === `http://${url?.hostname}/` &&
-    // URL は、どのホストにも使わない記号（* や ; など）も通す
-    /^([a-z\d._-]+|\[[a-f\d:.]+\])$/.test(url.hostname) &&
-    // URL は、ポートの 80 と、途中のタブと改行を黙って落とし、読点を名前の一部にする
-    !/[\s、]|:\d+$/.test(host);
-  if (!usable) {
+  // URL は、ポートの 80 や途中のタブを黙って落とし、全角の句点を「.」に直す。読ませる前に、名前に使う文字だけかを見る
+  const name = /^[\p{L}\p{M}\p{N}._-]+$/u.test(written);
+  const url = URL.parse(`http://${isIPv6(written) ? `[${written}]` : written}/`);
+  if (url === null || !(name || isIPv6(written))) {
     throw new Error(
       `OUTBOUND_ALLOWED_HOSTS の「${written}」はホストの名前として使えません。https:// やポートを付けず、search.example.com の形で書いてください`,
     );
