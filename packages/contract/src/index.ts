@@ -3127,7 +3127,8 @@ const sessionOnly = withAuth({ kind: 'session' });
 const adminOnly = withAuth({ kind: 'admin' });
 /**
  * 最近ログインしたセッションにだけ許す、重要な操作の起点。開いたままの端末や盗まれた Cookie だけで、
- * あとまで残る権限（トークン・管理者・ログインの道）を作らせず、ほかの人の非公開のノートを読ませないため
+ * あとまで残る権限（トークン・管理者・ログインの道）を作らせず、ほかの人の非公開のノートを読ませないため。
+ * 同じことを別の道でできる操作（ノートの引き継ぎ、本文を送る先になる意味検索の設定、ログインコードを送るメールの文面）にも付ける
  */
 const recentSessionOnly = withAuth({ kind: 'session', recentLogin: true }).errors({
   RECENT_LOGIN_REQUIRED: errors.RECENT_LOGIN_REQUIRED,
@@ -5937,12 +5938,12 @@ export const contract = {
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
         .output(z.object({ templates: z.array(mailTemplate) })),
 
-      update: adminOnly
+      update: recentAdminOnly
         .route({
           method: 'PATCH',
           path: '/admin/settings/mail-templates/{kind}',
           summary: 'メールの文面の変更（管理）',
-          description: `メール 1 種類の件名と本文を、日本語と英語をまとめて変え、変えたあとの文面を返す。次に送るメールから効く。初期の文面（defaults）と同じ文を送った言語は、初期の文面に戻る。base に、変えるもとにした文面を必ず送る。そのあとにほかの管理者が同じ種類の文面を変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの文面を添える。もう送った内容になっていれば、base が違っても 200。使えない項目があるか、必要な項目がなければ 422 MAIL_TEMPLATE_INVALID。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
+          description: `メール 1 種類の件名と本文を、日本語と英語をまとめて変え、変えたあとの文面を返す。次に送るメールから効く。初期の文面（defaults）と同じ文を送った言語は、初期の文面に戻る。base に、変えるもとにした文面を必ず送る。そのあとにほかの管理者が同じ種類の文面を変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの文面を添える。もう送った内容になっていれば、base が違っても 200。使えない項目があるか、必要な項目がなければ 422 MAIL_TEMPLATE_INVALID。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${RECENT_LOGIN}${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({

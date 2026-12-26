@@ -386,6 +386,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       'PATCH /admin/settings/mail',
       'PATCH /admin/settings/sso',
       'PATCH /admin/settings/semantic-search',
+      'PATCH /admin/settings/mail-templates/{kind}',
     ]);
   });
 
