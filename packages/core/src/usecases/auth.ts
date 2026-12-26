@@ -3,6 +3,7 @@ import { type MailTemplates, renderMail } from '../domain/mail-template.js';
 import type { Viewer } from '../domain/note.js';
 import {
   emailDomain,
+  isRecentlyConfirmed,
   isSessionUsable,
   LOGIN_CODE_CHECK_LIMIT,
   LOGIN_CODE_CHECK_WINDOW_MS,
@@ -177,7 +178,10 @@ export async function login(
     return { kind: 'throttled', retryAt: attempt.expiresAt };
   if ((await deps.loginCodes.consume(challenge, code, now)) === null) return { kind: 'failed' };
 
-  const result = await startSession(deps, email, now, locale && { locale });
+  const result = await startSession(deps, email, now, {
+    confirmedAt: now,
+    ...(locale && { locale }),
+  });
   // コードは合ったので、承認待ちでも数え直す
   if (result.kind !== 'disabled') await deps.loginAttempts.clear(key);
   return result.kind === 'disabled' ? { kind: 'failed' } : result;
@@ -229,7 +233,10 @@ export async function loginWithLink(
   const email = await deps.loginCodes.consumeLink(token, now);
   if (email === null) return null;
   if (!admitsLoginLink(await deps.users.findByEmail(email), email, deps.adminEmails)) return null;
-  const result = await startSession(deps, email, now, locale && { locale });
+  const result = await startSession(deps, email, now, {
+    confirmedAt: now,
+    ...(locale && { locale }),
+  });
   return result.kind === 'ok' ? result : null;
 }
 
@@ -254,8 +261,11 @@ async function startSession(
   deps: StartSessionDeps,
   email: string,
   now: Date,
-  /** SSO でログインした人の ID と、新しく作るときの表示名と、ログインの前に選んだ言語 */
-  options: { sso?: SsoIdentity; displayName?: string; locale?: Locale } = {},
+  /** 本人だと確かめた時刻、SSO でログインした人の ID、新しく作るときの表示名、ログインの前に選んだ言語 */
+  {
+    confirmedAt,
+    ...options
+  }: { confirmedAt: Date | null; sso?: SsoIdentity; displayName?: string; locale?: Locale },
 ): Promise<
   | { kind: 'ok'; secret: string; expiresAt: Date; user: User }
   | { kind: 'disabled' }
@@ -314,19 +324,26 @@ async function startSession(
   }
   const lifetime = options.sso ? SSO_SESSION_LIFETIME_MS : SESSION_LIFETIME_MS;
   const expiresAt = new Date(now.getTime() + lifetime);
-  const secret = await deps.sessions.create({ userId: user.id, createdAt: now, expiresAt });
+  const secret = await deps.sessions.create({
+    userId: user.id,
+    createdAt: now,
+    expiresAt,
+    confirmedAt,
+  });
   return { kind: 'ok', secret, expiresAt, user };
 }
 
 /**
  * SSO のログインの結果。
  * - ok: セッションを作った
+ * - unconfirmed: 重要な操作の前の本人確認なのに、ID プロバイダーが、いま本人を確かめたと知らせなかった
  * - email_unusable: 初めての SSO のログインで、アドレスが届かないか、信用できないか、受け付ける形でない
  * - disabled: アカウントが無効
  * - pending: 管理者の承認を待っている（初回の承認の設定）
  */
 export type SsoLoginResult =
   | { kind: 'ok'; secret: string; expiresAt: Date; user: User }
+  | { kind: 'unconfirmed' }
   | { kind: 'email_unusable' }
   | { kind: 'disabled' }
   | { kind: 'pending' };
@@ -336,7 +353,7 @@ export type SsoLoginResult =
  * 人は発行者と ID の組で見分け、アドレスは初めての SSO のログインで、いるユーザーにつなぐか新しく作るときにだけ使う。
  * 氏名は新しく作るユーザーの表示名にだけ使い、その後の変更は追わない。
  * だれを入れるかは ID プロバイダーが決めるので、コードのログインを許すドメインでは限らない。
- * locale はログインの前に選んだ言語
+ * locale はログインの前に選んだ言語、confirm は重要な操作の前の本人確認か
  */
 export async function loginWithSso(
   deps: StartSessionDeps & {
@@ -344,14 +361,21 @@ export async function loginWithSso(
     trustSsoEmail: boolean;
   },
   account: SsoAccount,
-  locale?: Locale,
+  { locale, confirm = false }: { locale?: Locale; confirm?: boolean } = {},
 ): Promise<SsoLoginResult> {
+  const now = deps.clock.now();
+  if (confirm && !isRecentlyConfirmed(account.authenticatedAt, now)) return { kind: 'unconfirmed' };
   const sso = { issuer: account.issuer, subject: account.subject };
   const linked = await deps.users.findBySsoIdentity(sso);
   const email = linked?.email ?? usableSsoEmail(account, deps.trustSsoEmail);
   if (email === null) return { kind: 'email_unusable' };
-  return startSession(deps, email, deps.clock.now(), {
+  return startSession(deps, email, now, {
     sso,
+    // ID プロバイダーの時計が進んでいると先の時刻になり、その分だけ長く本人確認が済んだままになる
+    confirmedAt:
+      account.authenticatedAt !== null && account.authenticatedAt > now
+        ? now
+        : account.authenticatedAt,
     ...(account.name !== null && { displayName: account.name }),
     ...(locale && { locale }),
   });
@@ -378,4 +402,13 @@ export async function authenticateSession(
   const session = await deps.sessions.findBySecret(secret);
   if (session === null || !isSessionUsable(session, deps.clock.now())) return null;
   return { kind: 'session', userId: session.user.id, role: session.user.role };
+}
+
+/** 秘密の値のセッションの人を、重要な操作をさせてよいほど最近に、本人だと確かめたか */
+export async function hasRecentLogin(
+  deps: { sessions: SessionRepository; clock: Clock },
+  secret: string,
+): Promise<boolean> {
+  const session = await deps.sessions.findBySecret(secret);
+  return session !== null && isRecentlyConfirmed(session.confirmedAt, deps.clock.now());
 }

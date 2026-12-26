@@ -164,6 +164,7 @@ function setup({
     const secret = await sessions.create({
       userId: id,
       expiresAt: new Date(now.getTime() + 7 * 86_400_000),
+      confirmedAt: now,
     });
     return { id, cookie: `${SESSION_COOKIE}=${secret}` };
   };
@@ -591,7 +592,7 @@ describe('管理（/admin）', () => {
       role: 'admin',
       pending: false,
     });
-    s.setNow(new Date('2026-12-15T11:00:00+09:00'));
+    s.setNow(new Date('2026-12-15T10:10:00+09:00'));
     await s.request(`/admin/users/${bob.id}`, admin.cookie, { role: 'member' });
     const logs = await (await s.request('/admin/audit-logs?limit=1', admin.cookie)).json();
     const ref = (id: string, handle: string) => ({
@@ -608,7 +609,7 @@ describe('管理（/admin）', () => {
         targetId: bob.id,
         targetUser: ref(bob.id, 'bob'),
         detail: 'member',
-        at: '2026-12-15T02:00:00.000Z',
+        at: '2026-12-15T01:10:00.000Z',
       },
     ]);
     const older = await (

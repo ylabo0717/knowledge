@@ -24,8 +24,11 @@ async function setup(options: Partial<FakeIdpOptions> = {}) {
 }
 
 /** ブラウザーの代わりに ID プロバイダーの画面で as を選び、戻りの URL のクエリを返す */
-async function signInAtIdp(start: string, as: string): Promise<string> {
-  const cookies = new Map<string, string>();
+async function signInAtIdp(
+  start: string,
+  as: string,
+  cookies = new Map<string, string>(),
+): Promise<string> {
   let url = start;
   while (!url.startsWith(redirectUri)) {
     const res = await fetch(url, {
@@ -45,13 +48,14 @@ async function signInAtIdp(start: string, as: string): Promise<string> {
 describe('OidcSsoProvider', () => {
   it('ID プロバイダーでログインした人の、発行者・ID・アドレス・氏名を返す', async () => {
     const { idp, provider } = await setup();
-    const { url, secret } = await provider.begin();
+    const { url, secret } = await provider.begin({ confirm: false });
     expect(await provider.finish(await signInAtIdp(url, 'alice'), secret)).toEqual({
       issuer: idp.issuer,
       subject: 'alice',
       email: 'Alice@example.com',
       emailVerified: true,
       name: '佐藤 美紀',
+      authenticatedAt: null,
     });
   });
 
@@ -61,7 +65,7 @@ describe('OidcSsoProvider', () => {
     ['stated', { email: 'eve@example.com', emailVerified: false }],
   ])('%s の、知らせない項目は null、文字列の真偽はその値にする', async (as, expected) => {
     const { provider } = await setup();
-    const { url, secret } = await provider.begin();
+    const { url, secret } = await provider.begin({ confirm: false });
     expect(await provider.finish(await signInAtIdp(url, as), secret)).toMatchObject(expected);
   });
 
@@ -70,7 +74,7 @@ describe('OidcSsoProvider', () => {
       claimsOnlyInUserInfo: ['email', 'email_verified', 'name'],
       authMethod: 'client_secret_basic',
     });
-    const { url, secret } = await provider.begin();
+    const { url, secret } = await provider.begin({ confirm: false });
     expect(await provider.finish(await signInAtIdp(url, 'alice'), secret)).toMatchObject({
       email: 'Alice@example.com',
       emailVerified: true,
@@ -80,7 +84,7 @@ describe('OidcSsoProvider', () => {
 
   it('氏名だけがユーザー情報の API にあるときは、取りに行かずに null にする', async () => {
     const { provider } = await setup({ claimsOnlyInUserInfo: ['name'] });
-    const { url, secret } = await provider.begin();
+    const { url, secret } = await provider.begin({ confirm: false });
     expect(await provider.finish(await signInAtIdp(url, 'alice'), secret)).toMatchObject({
       email: 'Alice@example.com',
       name: null,
@@ -89,8 +93,8 @@ describe('OidcSsoProvider', () => {
 
   it('ほかのブラウザーで始めたログインの戻りと、使ったあとのコードは断る', async () => {
     const { provider } = await setup();
-    const mine = await provider.begin();
-    const others = await provider.begin();
+    const mine = await provider.begin({ confirm: false });
+    const others = await provider.begin({ confirm: false });
     const query = await signInAtIdp(mine.url, 'alice');
     await expect(provider.finish(query, others.secret)).rejects.toThrow();
     await provider.finish(query, mine.secret);
@@ -99,16 +103,16 @@ describe('OidcSsoProvider', () => {
 
   it.each(['nonce', 'codeVerifier'])('%s が違えば断る', async (name) => {
     const { provider } = await setup();
-    const { url, secret } = await provider.begin();
+    const { url, secret } = await provider.begin({ confirm: false });
     const query = await signInAtIdp(url, 'alice');
-    const other = JSON.parse((await provider.begin()).secret);
+    const other = JSON.parse((await provider.begin({ confirm: false })).secret);
     const swapped = JSON.stringify({ ...JSON.parse(secret), [name]: other[name] });
     await expect(provider.finish(query, swapped)).rejects.toThrow();
   });
 
   it('ID プロバイダーがエラーで戻したら断る', async () => {
     const { provider } = await setup();
-    const { secret } = await provider.begin();
+    const { secret } = await provider.begin({ confirm: false });
     const { state } = JSON.parse(secret);
     await expect(provider.finish(`?error=access_denied&state=${state}`, secret)).rejects.toThrow();
   });
@@ -118,9 +122,31 @@ describe('OidcSsoProvider', () => {
     vi.stubGlobal('fetch', async () => {
       throw new TypeError('fetch failed');
     });
-    await expect(provider.begin()).rejects.toThrow();
+    await expect(provider.begin({ confirm: false })).rejects.toThrow();
     vi.unstubAllGlobals();
-    expect((await provider.begin()).url).toContain(`${idp.issuer}/`);
+    expect((await provider.begin({ confirm: false })).url).toContain(`${idp.issuer}/`);
+  });
+});
+
+describe('OidcSsoProvider の本人確認', () => {
+  it('confirm なら、ログイン済みでも本人に確かめ直し、その時刻を返す。頼まなければ、確かめずに戻る', async () => {
+    const { provider } = await setup();
+    const browser = new Map<string, string>();
+    const first = await provider.begin({ confirm: false });
+    await signInAtIdp(first.url, 'alice', browser);
+
+    // ログイン済みなので画面が出ず、ほかの人を選ぶ機会もない
+    const silent = await provider.begin({ confirm: false });
+    const same = await provider.finish(
+      await signInAtIdp(silent.url, 'nobody', browser),
+      silent.secret,
+    );
+    expect(same.subject).toBe('alice');
+
+    const { url, secret } = await provider.begin({ confirm: true });
+    expect(new URL(url).searchParams.get('prompt')).toBe('login');
+    const confirmed = await provider.finish(await signInAtIdp(url, 'alice', browser), secret);
+    expect(confirmed).toMatchObject({ subject: 'alice', authenticatedAt: expect.any(Date) });
   });
 });
 
@@ -140,7 +166,7 @@ describe('OidcSsoProvider の発行者', () => {
       clientSecret: 'secret',
       redirectUri,
     });
-    await expect(provider.begin()).rejects.toThrow('テナント ID');
+    await expect(provider.begin({ confirm: false })).rejects.toThrow('テナント ID');
   });
 });
 

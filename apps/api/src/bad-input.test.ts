@@ -431,7 +431,12 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
   const signIn = async (name: string, options?: { pending: boolean }) => {
     const user = await deps.users.signIn(`${name}@example.com`, now, options);
     const expiresAt = new Date(now.getTime() + 86_400_000);
-    const secret = await deps.sessions.create({ userId: user.id, createdAt: now, expiresAt });
+    const secret = await deps.sessions.create({
+      userId: user.id,
+      createdAt: now,
+      expiresAt,
+      confirmedAt: now,
+    });
     return { id: user.id, headers: { ...anyone, cookie: `${SESSION_COOKIE}=${secret}` } };
   };
   const call = async <T = { id: string; version: number }>(

@@ -181,6 +181,8 @@ export const sessions = pgTable('sessions', {
     .references(() => users.id),
   tokenHash: text('token_hash').notNull().unique(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  /** 本人だと確かめた時刻。ID プロバイダーが知らせないときと、この列を足す前のセッションは null */
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
   createdAt: createdAt(),
 });
 

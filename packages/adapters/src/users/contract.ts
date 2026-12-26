@@ -683,6 +683,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
             userId,
             createdAt: at,
             expiresAt: new Date(at.getTime() + 7 * 86_400_000),
+            confirmedAt: null,
           });
         const secrets = [await signedIn(user.id), await signedIn(user.id)];
         const others = await signedIn(other.id);
@@ -761,7 +762,12 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
       };
       /** その人のログインの手段をひととおり作り、いま使えるものの名前を答える関数を返す */
       const issueAll = async (f: UserRepositoryFixture, userId: string, email: string) => {
-        const session = await f.sessions.create({ userId, createdAt: at, expiresAt });
+        const session = await f.sessions.create({
+          userId,
+          createdAt: at,
+          expiresAt,
+          confirmedAt: null,
+        });
         const token = await createToken(f, userId, session);
         const upload = await f.tokens.createUploadSecret(token.id, expiresAt);
         const { challenge } = await f.loginCodes.issue(email, expiresAt);
@@ -811,7 +817,12 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
       it('呼ぶたびに監査ログに残す。先に失効したトークンの日時は変えない', async () => {
         const f = await create();
         const user = await f.repository.signIn(newEmail(), at);
-        const session = await f.sessions.create({ userId: user.id, createdAt: at, expiresAt });
+        const session = await f.sessions.create({
+          userId: user.id,
+          createdAt: at,
+          expiresAt,
+          confirmedAt: null,
+        });
         const { id } = await createToken(f, user.id, session);
         await f.tokens.revoke(user.id, id, at);
         for (let i = 0; i < 2; i++) {

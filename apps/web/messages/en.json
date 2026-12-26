@@ -1,6 +1,7 @@
 {
   "ApiErrors": {
     "UNAUTHORIZED": "Your session has expired. Log in again in another tab, then try again.",
+    "RECENT_LOGIN_REQUIRED": "For security, confirm it's you before you do this. Log in again in another tab, then try again.",
     "LOGIN_FAILED": "The code is incorrect or expired. Resend the code.",
     "APPROVAL_PENDING": "Waiting for an admin to approve your account. We'll email you when it's approved.",
     "EMAIL_DOMAIN_NOT_ALLOWED": "Enter an email address from an allowed domain",
@@ -55,12 +56,14 @@
   },
   "Login": {
     "title": "Log in",
+    "confirm": "For security, log in again to confirm it's you. Then go back to the original tab and try again.",
     "usageNotice": "We record how the service is used so we can improve it. <a>About usage records</a>",
     "sso": "Log in with SSO",
     "ssoFailures": {
       "failed": "Couldn't log in with SSO. Try again.",
       "email": "Couldn't log in because your SSO account has no valid email address. Contact an admin.",
-      "disabled": "Couldn't log in because your account is disabled. Contact an admin to enable it."
+      "disabled": "Couldn't log in because your account is disabled. Contact an admin to enable it.",
+      "unconfirmed": "Couldn't confirm it's you with SSO. If trying again doesn't help, contact an admin."
     }
   },
   "LoginForm": {

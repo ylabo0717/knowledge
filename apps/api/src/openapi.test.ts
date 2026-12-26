@@ -106,10 +106,10 @@ function setup() {
     return { authorization: 'Bearer secret' };
   };
   /** 画面からの要求。ブラウザーは同じオリジンへの要求に Sec-Fetch-Site を付ける */
-  const session = async (role: UserRole = 'member') => {
+  const session = async (role: UserRole = 'member', confirmedAt: Date | null = now) => {
     const userId = users.insert({ handle: 'alice', role });
     const expiresAt = new Date(now.getTime() + 86_400_000);
-    const secret = await sessions.create({ userId, expiresAt });
+    const secret = await sessions.create({ userId, expiresAt, confirmedAt });
     return { cookie: `__Host-knowledge-session=${secret}`, 'sec-fetch-site': 'same-origin' };
   };
   return { app, token, session };
@@ -360,6 +360,36 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       expect([400, 413, 415, 422, 428, 500]).not.toContain(res.status);
       expect(Object.keys(endpoint.operation.responses)).toContain(String(res.status));
     }
+  });
+
+  it('重要な操作は、最近ログインしていないセッションでは断る。もともとできない人には、ログインし直させない', async () => {
+    const code = async (endpoint: Endpoint, role: UserRole, confirmedAt: Date | null) => {
+      const s = setup();
+      const res = await send(s, endpoint, await s.session(role, confirmedAt));
+      return res.status < 400 ? '' : ((await res.json()) as { code: string }).code;
+    };
+    const refused: string[] = [];
+    for (const endpoint of endpoints) {
+      if ((await code(endpoint, 'admin', null)) !== 'RECENT_LOGIN_REQUIRED') continue;
+      refused.push(endpoint.name);
+      expect(await code(endpoint, 'admin', now)).not.toBe('RECENT_LOGIN_REQUIRED');
+      expect(await code(endpoint, 'member', null)).toBe(
+        endpoint.name === 'POST /me/tokens' ? 'RECENT_LOGIN_REQUIRED' : 'FORBIDDEN',
+      );
+    }
+    expect(refused).toEqual([
+      'POST /me/tokens',
+      'POST /admin/notes/{id}/read',
+      'PATCH /admin/users/{id}',
+      'POST /admin/users/{id}/approve',
+      'POST /admin/users/{id}/enable',
+      'POST /admin/users/{id}/transfer-notes',
+      'PATCH /admin/settings/login',
+      'PATCH /admin/settings/mail',
+      'PATCH /admin/settings/sso',
+      'PATCH /admin/settings/semantic-search',
+      'PATCH /admin/settings/mail-templates/{kind}',
+    ]);
   });
 
   it('ノートの更新・公開・Markdown の原文の取得が、トークンで成功する', async () => {

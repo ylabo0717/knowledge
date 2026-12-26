@@ -54,7 +54,7 @@ export function describeApiTokenRepository(
     };
 
     const signIn = (f: ApiTokenRepositoryFixture, userId: string) =>
-      f.sessions.create({ userId, createdAt, expiresAt });
+      f.sessions.create({ userId, createdAt, expiresAt, confirmedAt: null });
 
     it('本人のセッションが残っていなければ、作らない', async () => {
       const f = await create();

@@ -65,7 +65,10 @@ export class MemoryUserRepository implements UserRepository {
   /** 監査ログ。MemoryAuditLogRepository が読む */
   readonly audits: (AuditEntry & { id: string })[] = [];
   /** 秘密の値 → 画面のセッション。MemorySessionRepository が読み書きする。有効に戻すときに一緒に消すので、ここに持つ */
-  readonly sessions = new Map<string, { id: string; userId: string; expiresAt: Date }>();
+  readonly sessions = new Map<
+    string,
+    { id: string; userId: string; expiresAt: Date; confirmedAt: Date | null }
+  >();
   /** 秘密の値 → API トークン。MemoryApiTokenRepository が読み書きする。sessions と同じ理由でここに持つ */
   readonly tokens = new Map<string, TokenRow>();
   /** アドレス → ログインのコードとリンク（どちらも最新の 1 つだけ）。MemoryLoginCodeRepository が読み書きする。sessions と同じ理由でここに持つ */

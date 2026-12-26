@@ -11,11 +11,13 @@ import { safeNextPath } from '../../lib/next-path';
 import { form, linkButton } from '../styles';
 import { LoginForm } from './login-form';
 
-export type LoginSearchParams = Promise<{ next?: string | string[]; sso?: string | string[] }>;
+export type LoginSearchParams = Promise<
+  Partial<Record<'next' | 'sso' | 'confirm', string | string[]>>
+>;
 
 /**
  * 設定してある方式だけを出す。SSO があれば先に置き、メールのコードは下に続ける。
- * もうログインしている人には出さず、戻り先（?next=）へ移す
+ * もうログインしている人には出さず、戻り先（?next=）へ移す。重要な操作の前の本人確認（?confirm=1）なら、もう一度ログインさせる
  */
 export async function LoginMethods({ searchParams }: { searchParams: LoginSearchParams }) {
   const api = await serverApi();
@@ -29,13 +31,27 @@ export async function LoginMethods({ searchParams }: { searchParams: LoginSearch
     cookies().then((jar) => chosenLocale(jar.get(LOCALE_COOKIE)?.value)),
   ]);
   const next = safeNextPath(typeof params.next === 'string' ? params.next : null);
-  if (me !== null) redirect(afterLoginPath(me, next));
+  const confirm = params.confirm === '1';
+  if (me !== null && !confirm) redirect(afterLoginPath(me, next));
   const failure = ssoFailure.safeParse(params.sso);
-  if (!methods.sso) return <LoginForm chosen={chosen} />;
-  const start = new URLSearchParams({ next, ...(chosen && { locale: chosen }) });
+  const notice = confirm && <p>{t('confirm')}</p>;
+  if (!methods.sso) {
+    return (
+      <>
+        {notice}
+        <LoginForm chosen={chosen} />
+      </>
+    );
+  }
+  const start = new URLSearchParams({
+    next,
+    ...(chosen && { locale: chosen }),
+    ...(confirm && { confirm: '1' }),
+  });
   return (
     <div className="flex flex-col gap-6">
       <div className={form}>
+        {notice}
         {failure.success && (
           <p
             role={failure.data === 'pending' ? 'status' : 'alert'}

@@ -39,7 +39,7 @@ vi.mock('next-intl/server', () => ({
 
 /** ログインの画面を開いたときの、SSO のリンク・アドレスの欄・知らせ */
 async function open(
-  params: { next?: string; sso?: string },
+  params: { next?: string; sso?: string; confirm?: string },
   enabled: Partial<typeof methods> = {},
 ) {
   Object.assign(methods, { code: true, sso: true, mail: true }, enabled);
@@ -72,6 +72,16 @@ describe('ログインの方式', () => {
     expect((await open({ next: '//evil.example/' })).ssoHref).toBe(
       '/api/v1/auth/oidc/start?next=%2F',
     );
+  });
+
+  it('本人確認なら、ログイン中でも、わけを添えてログインの方式を出す。SSO には確かめ直すよう頼む', async () => {
+    me.current = { profileConfirmed: true };
+    const ssoHref = '/api/v1/auth/oidc/start?next=%2F&confirm=1';
+    expect(await open({ confirm: '1' })).toMatchObject({ ssoHref, hasEmail: true });
+    expect(document.body.textContent).toContain(ja.Login.confirm);
+    expect(await open({ confirm: '1' }, { sso: false })).toMatchObject({ hasEmail: true });
+    expect(document.body.textContent).toContain(ja.Login.confirm);
+    me.current = null;
   });
 
   it('SSO は、この端末で選んだ言語を持って始める。知らない言語は持たない', async () => {
