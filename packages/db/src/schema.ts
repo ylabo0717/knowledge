@@ -84,6 +84,7 @@ export const auditActionEnum = pgEnum('audit_action', [
   'settings.usage_records_changed',
   'webhook.created',
   'webhook.deleted',
+  'webhook.secret_rotated',
   'user.sso_linked',
   'user.login_blocked',
   'user.login_link_used',
@@ -1308,8 +1309,13 @@ export const userActiveDays = pgTable(
 export const webhooks = pgTable('webhooks', {
   id: id(),
   url: text('url').notNull(),
-  /** 署名に使う秘密の値。署名のたびに元の値が要るので、ハッシュにせずそのまま保存する */
+  /** 署名に使う秘密の値。署名のたびに元の値が要るので、ハッシュではなく SETTINGS_SECRET で暗号化して保存する */
   secret: text('secret').notNull(),
+  /** 交換する前の秘密の値（これも暗号化したもの）と、使い終える時刻（ISO 8601）。新しい順。期限の過ぎたものは次に交換するときに消える */
+  previousSecrets: jsonb('previous_secrets')
+    .$type<{ secret: string; until: string }[]>()
+    .notNull()
+    .default([]),
   createdBy: uuid('created_by')
     .notNull()
     .references(() => users.id),

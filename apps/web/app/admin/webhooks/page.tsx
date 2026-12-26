@@ -13,10 +13,12 @@ import { actions, columnHeader, dataCell, rowHeader, table } from '../../styles'
 import { AddWebhook } from './add-webhook';
 import { DeleteWebhookButton } from './delete-webhook-button';
 import { ResendButton } from './resend-button';
+import { RotateSecretButton } from './rotate-secret-button';
+import { RotatedSecrets } from './rotated-secrets';
 
 export const generateMetadata = headingTitle('Webhooks');
 
-/** ノートに変更があったことを知らせる送り先（Webhook）を足し、届いているかを見て、消す。管理者だけが開ける */
+/** ノートに変更があったことを知らせる送り先（Webhook）を足し、届いているかを見て、署名の値を交換し、消す。管理者だけが開ける */
 export default async function WebhooksPage() {
   const t = await getTranslations('Webhooks');
   return (
@@ -44,8 +46,12 @@ async function Webhooks() {
         {webhooks.length === 0 ? (
           <EmptyState>{t('none')}</EmptyState>
         ) : (
-          <ClientMessages names={['ResendWebhook', 'DeleteWebhook']}>
-            <WebhookTable webhooks={webhooks} />
+          <ClientMessages
+            names={['ResendWebhook', 'RotateWebhookSecret', 'DeleteWebhook', 'CopyButton']}
+          >
+            <RotatedSecrets>
+              <WebhookTable webhooks={webhooks} />
+            </RotatedSecrets>
           </ClientMessages>
         )}
       </section>
@@ -98,6 +104,7 @@ function WebhookTable({ webhooks }: { webhooks: Webhook[] }) {
                   {webhookState(webhook) === 'failing' && (
                     <ResendButton webhook={webhook} headingId="webhook-list" />
                   )}
+                  <RotateSecretButton webhook={webhook} />
                   <DeleteWebhookButton webhook={webhook} headingId="webhook-list" />
                 </div>
               </td>
@@ -118,7 +125,8 @@ function State({ webhook }: { webhook: Webhook }) {
   if (state !== 'failing') return t(`stateOf.${state}`);
   return (
     <>
-      <div className="text-danger">
+      {/* 長いわけが、操作のボタンを表の外へ押し出さないよう折り返す */}
+      <div className="min-w-[10em] whitespace-normal text-danger">
         {t('stateOf.failing', {
           reason: lastError === null ? '' : webhookFailureText(lastError, t),
         })}

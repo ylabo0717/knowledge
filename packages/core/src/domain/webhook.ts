@@ -5,10 +5,11 @@
 
 /**
  * 届かなかったわけの分類。HTTP_ は 2xx でない応答（転送も含む）の状態、TIMEOUT は時間の上限までに応答がない、
- * CONNECTION_FAILED は名前を引けない・つながらない・証明書を確かめられない、ADDRESS_NOT_ALLOWED は知らせてはいけないアドレス
+ * CONNECTION_FAILED は名前を引けない・つながらない・証明書を確かめられない、ADDRESS_NOT_ALLOWED は知らせてはいけないアドレス、
+ * SECRET_UNREADABLE は署名に使う秘密の値を復号できない（SETTINGS_SECRET が替わった。交換すれば送れる）
  */
 export type WebhookFailure =
-  `HTTP_${number}` | 'TIMEOUT' | 'CONNECTION_FAILED' | 'ADDRESS_NOT_ALLOWED';
+  `HTTP_${number}` | 'TIMEOUT' | 'CONNECTION_FAILED' | 'ADDRESS_NOT_ALLOWED' | 'SECRET_UNREADABLE';
 
 /** 登録した送り先。署名に使う秘密の値は持たない */
 export interface Webhook {
@@ -47,5 +48,8 @@ export function nextWebhookAttemptAt(attempts: number, now: Date): Date {
   return new Date(now.getTime() + minutes * 60_000);
 }
 
-/** URL からクエリーを除く。受け取る側の秘密の値が入ることがあるので、監査ログとログにはこちらを残す */
-export const urlWithoutQuery = (url: string): string => url.replace(/\?.*$/s, '');
+/** 署名に使う秘密の値を交換したあと、前の値でも署名し続ける時間。受け取る側が新しい値に替えるまで、知らせを断られないようにする */
+export const WEBHOOK_SECRET_OVERLAP_MS = 24 * 60 * 60_000;
+
+/** URL の、どこへ送るかだけを残す。パスとクエリーには受け取る側の秘密の値が入ることがあるので、監査ログとログにはこちらを残す */
+export const urlOrigin = (url: string): string => /^https?:\/\/[^/?#]*/.exec(url)?.[0] ?? '';

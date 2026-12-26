@@ -88,7 +88,7 @@ export interface AppDeps extends NoteDeps {
   /** 監査ログ。API は読むだけで、書くのは各接続口が自分の変更と同じトランザクションで行う */
   auditLogs: AuditLogRepository;
   /** Webhook の送り先。知らせを送るのはジョブ処理（apps/worker） */
-  webhooks: Pick<WebhookRepository, 'list' | 'create' | 'delete' | 'retry'>;
+  webhooks: Pick<WebhookRepository, 'list' | 'create' | 'delete' | 'retry' | 'rotateSecret'>;
   siteSettings: SiteSettingsRepository;
   /** 最初の管理者にする人のメールアドレス（設定 ADMIN_EMAILS） */
   adminEmails: ReadonlySet<string>;

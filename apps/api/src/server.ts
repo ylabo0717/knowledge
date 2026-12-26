@@ -137,7 +137,7 @@ const deps: AppDeps = {
   tokens: new PostgresApiTokenRepository(db),
   users: new PostgresUserRepository(db),
   auditLogs: new PostgresAuditLogRepository(db),
-  webhooks: new PostgresWebhookRepository(db),
+  webhooks: new PostgresWebhookRepository(db, cipher),
   siteSettings: new PostgresSiteSettingsRepository(db),
   settingGroups,
   adminEmails,

@@ -1896,7 +1896,7 @@ export const adminUser = userSummary.extend({
  * settings.announcement_changed（お知らせを変えた）なら targetId は null で、detail は変えたあとの文（JSON の message。空ならやめた）。
  * settings.usage_records_changed（利用の記録の残し方を変えた）なら targetId は null で、detail は変えたあとの設定（JSON）。
  * settings.mail_template_changed（メールの文面を変えた）なら targetId は null で、detail は種類（kind）と変えたあとの文面（JSON）。
- * webhook.created・webhook.deleted（Webhook の送り先を足した・消した）なら targetId は送り先の ID で、detail はクエリーを除いた URL。
+ * webhook.created・webhook.deleted・webhook.secret_rotated（Webhook の送り先を足した・消した・署名に使う秘密の値を交換した）なら targetId は送り先の ID で、detail は URL のオリジン（パスとクエリーは含まない）。
  * user.sso_linked（ユーザーに SSO のアカウントを初めてひも付けた）なら actor も対象もその人で、detail は発行者（issuer）。
  * user.login_blocked（ログインコードの間違いが上限を超え、ユーザーのログインをしばらく止めた）なら、だれが試したか分からないので actor は null で、detail も null。
  * user.login_link_used（サーバーで発行した 1 回限りのリンクでログインした）なら actor も対象もその人で、detail は null。
@@ -1923,6 +1923,7 @@ export const auditLog = z.object({
     'settings.usage_records_changed',
     'webhook.created',
     'webhook.deleted',
+    'webhook.secret_rotated',
     'user.sso_linked',
     'user.login_blocked',
     'user.login_link_used',
@@ -2021,14 +2022,15 @@ const webhookUrl = z
 
 /**
  * Webhook が届かなかったわけの分類。HTTP_500 のような形は 2xx のほかの応答の状態、TIMEOUT は時間の上限までに応答がない、
- * CONNECTION_FAILED は名前を引けない・つながらない・証明書を確かめられない、ADDRESS_NOT_ALLOWED は送れないアドレス
+ * CONNECTION_FAILED は名前を引けない・つながらない・証明書を確かめられない、ADDRESS_NOT_ALLOWED は送れないアドレス、
+ * SECRET_UNREADABLE は署名に使う秘密の値を読めない（サーバーの SETTINGS_SECRET が替わった。値を交換すれば送れる）
  */
 const webhookFailure = z.union([
   z.templateLiteral(['HTTP_', z.number().int()]),
-  z.enum(['TIMEOUT', 'CONNECTION_FAILED', 'ADDRESS_NOT_ALLOWED']),
+  z.enum(['TIMEOUT', 'CONNECTION_FAILED', 'ADDRESS_NOT_ALLOWED', 'SECRET_UNREADABLE']),
 ]);
 
-/** Webhook の送り先（管理画面の /admin/webhooks）。署名に使う秘密の値は、足したときにだけ返す */
+/** Webhook の送り先（管理画面の /admin/webhooks）。署名に使う秘密の値は、足したときと交換したときにだけ返す */
 export const webhook = z.object({
   id: z.string(),
   url: z.url(),
@@ -6183,7 +6185,7 @@ export const contract = {
           path: '/admin/webhooks',
           successStatus: 201,
           summary: 'Webhook の送り先の追加（管理）',
-          description: `ノートの公開・更新・公開範囲の変更・ゴミ箱・「古い」の切り替えがあったことを、1〜2 秒で知らせる送り先を足す。足した直後にも 1 回送るので、届くかどうかをすぐ確かめられる。送るのは変更があったことだけで、中身は受け取った側が GET /changes で読む。secret（送った知らせの署名を確かめる値）を返すのはこの応答だけで、あとから読み出せない。url は http か https で、${WEBHOOK_URL_MAX_LENGTH} 文字まで。ユーザー名・パスワードと # は付けられない。監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
+          description: `ノートの公開・更新・公開範囲の変更・ゴミ箱・「古い」の切り替えがあったことを、1〜2 秒で知らせる送り先を足す。足した直後にも 1 回送るので、届くかどうかをすぐ確かめられる。送るのは変更があったことだけで、中身は受け取った側が GET /changes で読む。secret（送った知らせの署名を確かめる値）を返すのはこの応答だけで、あとから読み出せない。替えるときは POST /admin/webhooks/{id}/rotate-secret。url は http か https で、${WEBHOOK_URL_MAX_LENGTH} 文字まで。ユーザー名・パスワードと # は付けられない。監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -6219,6 +6221,28 @@ export const contract = {
         })
         .input(z.object({ id: z.string() }))
         .output(z.void()),
+
+      rotateSecret: adminOnly
+        .route({
+          method: 'POST',
+          path: '/admin/webhooks/{id}/rotate-secret',
+          summary: 'Webhook の署名の値の交換（管理）',
+          description: `送った知らせの署名を確かめる値を新しくする。secret（新しい値）を返すのはこの応答だけで、あとから読み出せない。previousUntil までは前の値でも署名し、webhook-signature に新しいものから空白で区切って並べるので、その間に受け取る側の値を替える。応答を受け取れなければ、もう一度呼ぶ（前の値の期限は変わらない）。監査ログ（GET /admin/audit-logs）に残す。ない送り先は 404 WEBHOOK_NOT_FOUND。${ADMIN_ONLY}`,
+          tags: ['admin'],
+        })
+        .errors({
+          UNAUTHORIZED: errors.UNAUTHORIZED,
+          FORBIDDEN: errors.FORBIDDEN,
+          WEBHOOK_NOT_FOUND: errors.WEBHOOK_NOT_FOUND,
+        })
+        .input(z.object({ id: z.string() }))
+        .output(
+          z.object({
+            webhook,
+            secret: z.string(),
+            previousUntil: z.iso.datetime({ offset: true }),
+          }),
+        ),
     },
 
     auditLogs: adminOnly
@@ -6226,7 +6250,7 @@ export const contract = {
         method: 'GET',
         path: '/admin/audit-logs',
         summary: '監査ログ（管理）',
-        description: `管理者の操作（役割の変更、ユーザーの承認、ほかの人の非公開ノートと指定した人だけのノートの閲覧、全体設定の変更、Webhook の送り先の追加と削除など）と、アカウントの安全に関わる出来事（SSO のアカウントとのひも付け、ログインの一時停止、API トークンの発行と失効、公開ノートの一括の書き出しなど）の記録を、at の新しい順（同じなら ID の大きい順）に返す。続きは、応答の nextCursor を cursor に付けて読む。${ADMIN_ONLY}`,
+        description: `管理者の操作（役割の変更、ユーザーの承認、ほかの人の非公開ノートと指定した人だけのノートの閲覧、全体設定の変更、Webhook の送り先の追加・削除と署名の値の交換など）と、アカウントの安全に関わる出来事（SSO のアカウントとのひも付け、ログインの一時停止、API トークンの発行と失効、公開ノートの一括の書き出しなど）の記録を、at の新しい順（同じなら ID の大きい順）に返す。続きは、応答の nextCursor を cursor に付けて読む。${ADMIN_ONLY}`,
         tags: ['admin'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

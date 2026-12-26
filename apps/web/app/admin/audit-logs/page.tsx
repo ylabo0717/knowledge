@@ -114,6 +114,13 @@ function Wrapped({ children }: { children: ReactNode }) {
   return <div className="wrap-anywhere min-w-[12em] whitespace-normal">{children}</div>;
 }
 
+/** Webhook の操作の文言の名前。どれも送り先のオリジンだけを添える */
+const WEBHOOK_ACTIONS = {
+  'webhook.created': 'webhookCreated',
+  'webhook.secret_rotated': 'webhookSecretRotated',
+  'webhook.deleted': 'webhookDeleted',
+} as const;
+
 /** 操作の中身を 1 行の文にする */
 function Description({ log }: { log: AuditLog }) {
   const t = useTranslations('AuditLogs');
@@ -151,9 +158,14 @@ function Description({ log }: { log: AuditLog }) {
       ),
     });
   }
-  if (log.action === 'webhook.created' || log.action === 'webhook.deleted') {
-    const action = log.action === 'webhook.created' ? 'webhookCreated' : 'webhookDeleted';
-    return <Wrapped>{t(`action.${action}`, { url: log.detail ?? '' })}</Wrapped>;
+  if (
+    log.action === 'webhook.created' ||
+    log.action === 'webhook.secret_rotated' ||
+    log.action === 'webhook.deleted'
+  ) {
+    return (
+      <Wrapped>{t(`action.${WEBHOOK_ACTIONS[log.action]}`, { url: log.detail ?? '' })}</Wrapped>
+    );
   }
   const { targetUser } = log;
   const target = {

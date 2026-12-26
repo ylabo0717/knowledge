@@ -2693,8 +2693,8 @@ export interface EventOutbox {
 export interface DueWebhook {
   id: string;
   url: string;
-  /** 署名に使う秘密の値 */
-  secret: string;
+  /** 署名に使う秘密の値。新しい順で、交換してからしばらくは前の値も入る。いまの値を読めなければ空 */
+  secrets: string[];
   /** 続けて失敗した回数 */
   attempts: number;
 }
@@ -2708,12 +2708,22 @@ export interface WebhookRepository {
   list(): Promise<Webhook[]>;
   /**
    * 送り先を足し、足したものと、署名に使う秘密の値（登録した人に一度だけ見せる）を返す。監査ログも同じトランザクションで書く。
-   * 署名には元の値が要るので、ハッシュにはせずに保存する
+   * 署名には元の値が要るので、ハッシュではなく暗号化して保存する
    */
   create(
     webhook: { id: string; url: string; createdBy: string; createdAt: Date },
     audit: AuditEntry,
   ): Promise<{ webhook: Webhook; secret: string }>;
+  /**
+   * 署名に使う秘密の値を新しくし、送り先と新しい値を返す。前の値は previousUntil まで listDue で一緒に渡す。
+   * 続けて交換しても、期限の前の値は捨てない（応答が届かずにやり直しても、受け取る側に入っている値で確かめられる）。
+   * 監査ログも同じトランザクションで書く。送り先がなければ何も書かずに null
+   */
+  rotateSecret(
+    id: string,
+    times: { now: Date; previousUntil: Date },
+    audit: (url: string) => AuditEntry,
+  ): Promise<{ webhook: Webhook; secret: string } | null>;
   /** 送り先を消し、消した送り先の URL から作る監査ログを同じトランザクションで書く。もうなければ何も書かない */
   delete(id: string, audit: (url: string) => AuditEntry): Promise<void>;
   /** 失敗して再送を待っている送り先を now に送るようにする。待っていなければ何もしない。送り先がなければ false */
@@ -2734,10 +2744,10 @@ export interface WebhookRepository {
 export type WebhookSendResult =
   { kind: 'delivered' } | { kind: 'failed'; reason: WebhookFailure; code: string | null };
 
-/** 送り先へ知らせを送る口。受け取った側が確かめられるよう、secret で署名する。届かなくても投げず、結果で返す */
+/** 送り先へ知らせを送る口。受け取った側が確かめられるよう、secrets のそれぞれで署名する（1 つ以上渡す）。届かなくても投げず、結果で返す */
 export interface WebhookSender {
   send(
-    target: Pick<DueWebhook, 'url' | 'secret'>,
+    target: Pick<DueWebhook, 'url' | 'secrets'>,
     message: WebhookMessage,
   ): Promise<WebhookSendResult>;
 }

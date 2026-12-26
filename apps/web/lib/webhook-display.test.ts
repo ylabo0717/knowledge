@@ -17,6 +17,9 @@ describe('Webhook の送り先の表示', () => {
     expect(webhookFailureText('TIMEOUT', ja)).toBe('時間内に応答なし');
     expect(webhookFailureText('CONNECTION_FAILED', ja)).toBe('接続できない');
     expect(webhookFailureText('ADDRESS_NOT_ALLOWED', ja)).toBe('送信が許可されていないアドレス');
+    expect(webhookFailureText('SECRET_UNREADABLE', ja)).toBe(
+      '署名の値を読み出せないため、交換が必要',
+    );
     expect(webhookFailureText('HTTP_404', wordsIn('Webhooks', 'en'))).toBe('HTTP 404 response');
   });
 });

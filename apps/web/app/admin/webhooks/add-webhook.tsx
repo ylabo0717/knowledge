@@ -13,11 +13,11 @@ import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { requestFailure } from '../../../lib/request-failure';
 import { writtenIn } from '../../../lib/written-in';
 import { Failure } from '../../failure-message';
-import { CopyButton } from '../../settings/tokens/copy-button';
-import { copyValue, form, notice } from '../../styles';
+import { form } from '../../styles';
+import { SecretNotice } from './secret-notice';
 import { useRefreshAfterSend } from './use-refresh-after-send';
 
-/** 送り先を足すフォーム。署名を確かめる値は足した応答でしか受け取れないので、足したすぐあとにだけ見せる */
+/** 送り先を足すフォーム */
 export function AddWebhook() {
   const t = useTranslations('AddWebhook');
   const errorMessage = useApiErrorMessage();
@@ -50,16 +50,7 @@ export function AddWebhook() {
 
   return (
     <>
-      {added && (
-        // 署名を確かめる値は人が受け取る側に設定するもので、AI エージェントの操作の結果には出さない
-        <div role="status" className={notice} data-agent-hidden="">
-          <p className="mt-0 mb-2 wrap-anywhere">{t('added', { url: added.url })}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <code className={copyValue}>{added.secret}</code>
-            <CopyButton key={added.secret} value={added.secret} />
-          </div>
-        </div>
-      )}
+      {added && <SecretNotice secret={added.secret}>{t('added', { url: added.url })}</SecretNotice>}
       <form className={form} onSubmit={add}>
         <Field>
           <FieldLabel>{t('url')}</FieldLabel>

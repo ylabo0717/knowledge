@@ -75,8 +75,42 @@ export function describeWebhookRepository(
       expect(due).toContainEqual({
         id: first.webhook.id,
         url: first.webhook.url,
-        secret: first.secret,
+        secrets: [first.secret],
         attempts: 0,
+      });
+      expect(JSON.stringify(await f.repository.list())).not.toContain('whsec_');
+    });
+
+    it('秘密の値を交換すると新しい値だけを返し、決めた時刻までは、送るときに前の値も新しい順に渡す。監査ログも書く', async () => {
+      const f = await create();
+      const { webhook, secret: first } = await add(f);
+      const other = await add(f);
+      const rotate = (now: Date, previousUntil: Date) =>
+        f.repository.rotateSecret(webhook.id, { now, previousUntil }, (url) => ({
+          actorId: f.adminId,
+          action: 'webhook.secret_rotated',
+          targetId: webhook.id,
+          detail: `交換した ${url}`,
+          at: now,
+        }));
+      const second = await rotate(at('10:10:00'), at('11:10:00'));
+      expect(second?.webhook).toEqual(webhook);
+      expect(second?.secret).toMatch(/^whsec_[A-Za-z0-9+/]{43}=$/);
+      expect(second?.secret).not.toBe(first);
+      // 応答が届かずにもう一度交換しても、受け取る側に入っている最初の値を捨てない
+      const third = await rotate(at('10:20:00'), at('11:20:00'));
+      const secretsAt = async (now: Date) =>
+        (await f.repository.listDue(0, now)).find(({ id }) => id === webhook.id)?.secrets;
+      expect(await secretsAt(at('11:09:59'))).toEqual([third?.secret, second?.secret, first]);
+      expect(await secretsAt(at('11:10:00'))).toEqual([third?.secret, second?.secret]);
+      expect(await secretsAt(at('11:20:00'))).toEqual([third?.secret]);
+      const due = await f.repository.listDue(0, at('10:30:00'));
+      expect(due.find(({ id }) => id === other.webhook.id)?.secrets).toEqual([other.secret]);
+      const [log] = await f.auditLogs.list(null, 1);
+      expect(log).toMatchObject({
+        action: 'webhook.secret_rotated',
+        targetId: webhook.id,
+        detail: `交換した ${webhook.url}`,
       });
       expect(JSON.stringify(await f.repository.list())).not.toContain('whsec_');
     });
@@ -186,9 +220,12 @@ export function describeWebhookRepository(
         expect(await f.repository.retry(id, createdAt)).toBe(false);
         await f.repository.recordDelivered(id, 1, createdAt);
         await f.repository.recordFailed(id, 1, failure(1, createdAt));
-        await f.repository.delete(id, () => {
-          throw new Error('消していないのに監査ログを作った');
-        });
+        const noAudit = () => {
+          throw new Error('何も変えていないのに監査ログを作った');
+        };
+        await f.repository.delete(id, noAudit);
+        const times = { now: createdAt, previousUntil: createdAt };
+        expect(await f.repository.rotateSecret(id, times, noAudit)).toBeNull();
       }
       expect(await f.repository.list()).toEqual([webhook]);
     });

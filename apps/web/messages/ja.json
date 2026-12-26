@@ -2310,6 +2310,7 @@
       "promoted": "<user>{name}</user>の役割を「管理者」に変更",
       "demoted": "<user>{name}</user>の役割を「一般」に変更",
       "webhookCreated": "Webhook の送り先（{url}）を追加",
+      "webhookSecretRotated": "Webhook の送り先（{url}）の署名の値を交換",
       "webhookDeleted": "Webhook の送り先（{url}）を削除",
       "ssoLinked": "SSO のアカウント（{issuer}）と連携",
       "loginBlocked": "<user>{name}</user>のログインを一時停止（コードの間違いが続いた）",
@@ -2426,12 +2427,13 @@
       "http": "応答が HTTP {status}",
       "TIMEOUT": "時間内に応答なし",
       "CONNECTION_FAILED": "接続できない",
-      "ADDRESS_NOT_ALLOWED": "送信が許可されていないアドレス"
+      "ADDRESS_NOT_ALLOWED": "送信が許可されていないアドレス",
+      "SECRET_UNREADABLE": "署名の値を読み出せないため、交換が必要"
     }
   },
   "AddWebhook": {
     "failed": "追加できませんでした。http:// か https:// で始まり、ユーザー名・パスワードと # を含まない URL かどうかを確認して、もう一度試してください。",
-    "unsettled": "追加できたかどうかを確認できませんでした。通信状況を確認してから、このページを別のタブで開き、一覧を確認してください。追加されていた場合は、署名を確認するための値を表示できないため、削除して追加し直してください。",
+    "unsettled": "追加できたかどうかを確認できませんでした。通信状況を確認してから、このページを別のタブで開き、一覧を確認してください。追加されていた場合は、「署名の値を交換」を押すと、署名を確認するための値を受け取れます。",
     "added": "{url} を追加しました。署名を確認するための値が表示されるのは今回だけです。コピーして、受け取るシステムに設定してください。",
     "url": "送り先の URL",
     "urlExample": "https://search.example.com/hooks",
@@ -2443,6 +2445,18 @@
     "resend": "今すぐ再送",
     "label": "{url} に今すぐ再送",
     "confirm": "{url} に Webhook を今すぐ再送する"
+  },
+  "RotateWebhookSecret": {
+    "failed": "交換できませんでした。もう一度試してください。",
+    "unsettled": "交換できたかどうかを確認できませんでした。通信状況を確認してから、もう一度交換してください。",
+    "rotated": "{url} の署名を確認するための新しい値です。表示されるのは今回だけです。コピーして、<time>{until}</time> までに、受け取るシステムに設定してください。それまでは前の値でも確認できます。",
+    "label": "{url} の署名の値を交換",
+    "rotate": "署名の値を交換",
+    "title": "署名を確認するための値を交換しますか？",
+    "description": "{url} に送る Webhook の署名を新しい値で作ります。前の値もしばらく使えますが、期限までに、受け取るシステムの値を新しいものに変更してください。新しい値と期限は交換したあとに表示します。",
+    "cancel": "キャンセル",
+    "submit": "交換",
+    "confirm": "{url} に送る Webhook の署名の値を交換する"
   },
   "DeleteWebhook": {
     "failed": "削除できませんでした。もう一度試してください。",

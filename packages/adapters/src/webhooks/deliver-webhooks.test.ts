@@ -112,7 +112,7 @@ describe('deliverWebhooks', () => {
       failed: [
         {
           id: s.idOf(A),
-          url: A,
+          origin: 'https://a.example.com',
           attempts: 1,
           reason: 'HTTP_500',
           code: null,
@@ -165,7 +165,10 @@ describe('deliverWebhooks', () => {
     const result = s.deliver();
     await sentToB;
     answerA(failed);
-    expect(await result).toMatchObject({ delivered: 1, failed: [{ url: A }] });
+    expect(await result).toMatchObject({
+      delivered: 1,
+      failed: [{ origin: 'https://a.example.com' }],
+    });
     expect((await s.webhooks.list()).map(({ url, attempts }) => [url, attempts])).toEqual(
       expect.arrayContaining([
         [A, 1],
@@ -186,10 +189,23 @@ describe('deliverWebhooks', () => {
     expect(await s.deliver()).toEqual({ delivered: 0, failed: [] });
   });
 
-  it('失敗の結果の URL には、受け取る側の秘密の値が入りうるクエリーを含めない', async () => {
-    const s = await setup(`${A}?key=s3cret`);
+  it('失敗の結果（ログに残す）には、署名の値も、受け取る側の秘密の値が入りうるパスとクエリーも含めない', async () => {
+    const url = 'https://a.example.com/hooks/s3cret-path?key=s3cret-query';
+    const s = await setup(url);
     s.respond(async () => failed);
-    expect((await s.deliver()).failed).toMatchObject([{ url: A }]);
-    expect(s.sent[0]?.url).toBe(`${A}?key=s3cret`);
+    const { failed: failures } = await s.deliver();
+    expect(failures).toMatchObject([{ origin: 'https://a.example.com' }]);
+    expect(JSON.stringify(failures)).not.toMatch(/s3cret|whsec_/);
+    expect(s.sent[0]?.url).toBe(url);
+  });
+
+  it('署名の値を読めない送り先には、署名のない知らせを送らずに SECRET_UNREADABLE の失敗にする', async () => {
+    const s = await setup(A);
+    const [due] = await s.webhooks.listDue(0, start);
+    s.webhooks.listDue = async () => (due ? [{ ...due, secrets: [] }] : []);
+    expect((await s.deliver()).failed).toMatchObject([
+      { reason: 'SECRET_UNREADABLE', attempts: 1 },
+    ]);
+    expect(s.sent).toEqual([]);
   });
 });

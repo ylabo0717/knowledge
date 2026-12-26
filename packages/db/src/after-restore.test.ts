@@ -288,7 +288,7 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
       await sql`insert into audit_logs (id, action, created_at) values (${uuid(30)}, 'settings.changed', now())`;
     }
     const hook = (sql: postgres.Sql, id: string, url: string) =>
-      sql`insert into webhooks (id, url, secret, created_by, delivered_seq) values (${id}, ${url}, 's', ${ALICE}, 9)`;
+      sql`insert into webhooks (id, url, secret, previous_secrets, created_by, delivered_seq) values (${id}, ${url}, 's', '[{"secret":"p"}]', ${ALICE}, 9)`;
     await hook(restored.sql, uuid(40), 'https://removed.example.com');
     await hook(previous.sql, uuid(41), 'https://added.example.com');
     // バックアップのあとに初めてログインした人が登録したもの
@@ -303,8 +303,15 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
       '登録した人がバックアップにいないので消した Webhook': 1,
       引き継いだ監査ログ: 1,
     });
-    expect(await restored.sql`select url, delivered_seq from webhooks`).toEqual([
-      { url: 'https://added.example.com', delivered_seq: null },
+    expect(
+      await restored.sql`select url, secret, previous_secrets, delivered_seq from webhooks`,
+    ).toEqual([
+      {
+        url: 'https://added.example.com',
+        secret: 's',
+        previous_secrets: [{ secret: 'p' }],
+        delivered_seq: null,
+      },
     ]);
     expect(await restored.sql`select name, value from setting_groups`).toEqual([
       { name: 'mail', value: { host: 'new' } },
