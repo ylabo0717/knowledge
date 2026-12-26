@@ -216,25 +216,33 @@ export async function readAttachment(
 ): Promise<{ attachment: Attachment; contentType: string; body: Uint8Array } | null> {
   const found = await findSource(deps, viewer, id, variant);
   if (found === null) return null;
-  const { attachment, storageKey, contentType } = found;
-  return { attachment, contentType, body: await readBody(deps.storage, id, storageKey) };
+  const { attachment, source } = found;
+  const body = await readBody(deps.storage, id, source.storageKey);
+  return { attachment, contentType: source.contentType, body };
 }
 
 /** readAttachment で読めるか。本体は取りに行かない */
-export const canReadAttachment = async (...args: Parameters<typeof findSource>): Promise<boolean> =>
-  (await findSource(...args)) !== null;
+export async function canReadAttachment(
+  deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments'>,
+  viewer: Viewer,
+  id: string,
+  variant?: AttachmentVariant,
+): Promise<boolean> {
+  return (await findSource(deps, viewer, id, variant)) !== null;
+}
 
+/** 読める添付と、その保存先のキーと種類。読めないか、variant がなければ null */
 async function findSource(
   deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments'>,
   viewer: Viewer,
   id: string,
   variant?: AttachmentVariant,
-): Promise<{ attachment: Attachment; storageKey: string; contentType: string } | null> {
+) {
   const attachment = await findReadable(deps, viewer, id);
   if (attachment === null) return null;
   const source =
     variant === undefined ? attachment : await findVariant(deps, attachment.id, variant);
-  return source && { attachment, storageKey: source.storageKey, contentType: source.contentType };
+  return source && { attachment, source };
 }
 
 /** 本体の代わりに作ったものの、保存先のキーと種類。まだ作っていないか、作れない種類なら null */

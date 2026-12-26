@@ -1,3 +1,5 @@
+import { isUtf8 } from 'node:buffer';
+
 /**
  * 投稿された HTML を、画面から切り離して表示するための応答。
  * 無害化はせず、ブラウザーの sandbox と CSP で閉じ込める。
@@ -70,16 +72,6 @@ const OPEN_LINKS_IN_NEW_TAB = `
 }, true);</script>
 `;
 
-/** 正しい UTF-8 か。違えば文字コードを示さず、HTML の meta とブラウザーの判定に任せる（社内には Shift_JIS のファイルもある） */
-function isUtf8(bytes: Uint8Array): boolean {
-  try {
-    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * スクリプトを止めた HTML に足す知らせ。グラフが出ないのは故障でないと分かるようにする。枠の中の言語は分からないので、日本語と英語を並べる。
  * どの文字コードの HTML に足しても読めるよう、数字の参照で書く。HTML の側の見た目の指定が混ざらないよう、all: initial で始める
@@ -96,6 +88,7 @@ const SCRIPTS_STOPPED = `
 /**
  * <link> の先読み（preconnect・prerender など）と枠の行き先へは、CSP で止める前に接続するので、開いただけで外へ届く。
  * 同じ名前の属性は先に書いたものだけが効くので、行き先を空にする属性をタグの初めに足す。
+ * 対象のタグは、Chromium で外へ届くかを 1 つずつ測って決めた。
  * どの文字コードでも当たるよう、1 バイトを 1 文字として読む。ESC は、ISO-2022-JP でタグの名前を分けて書けるので空白にする
  */
 const withoutEarlyConnections = (html: string) =>
@@ -103,29 +96,40 @@ const withoutEarlyConnections = (html: string) =>
     .replaceAll('\x1b', ' ')
     .replace(/<(?:link|i?frame)(?=[\s/>])/gi, (tag) => `${tag} rel="" src="" srcdoc=""`);
 
-function staticBody(html: Uint8Array): BlobPart[] {
+/** スクリプトを動かし、外部へのリンクを新しいタブで開く表示 */
+const interactive = (html: Uint8Array) => ({
+  body: [html as Uint8Array<ArrayBuffer>, OPEN_LINKS_IN_NEW_TAB],
+  headers: { 'content-security-policy': INTERACTIVE_POLICY },
+});
+
+/** スクリプトを動かさず、外から何も読み込まない表示 */
+function contained(html: Uint8Array) {
   const text = Buffer.from(html.buffer, html.byteOffset, html.byteLength).toString('latin1');
-  return [
-    new Uint8Array(Buffer.from(withoutEarlyConnections(text), 'latin1')),
-    /<script\b/i.test(text) ? SCRIPTS_STOPPED : '',
-  ];
+  return {
+    body: [
+      Buffer.from(withoutEarlyConnections(text), 'latin1'),
+      /<script\b/i.test(text) ? SCRIPTS_STOPPED : '',
+    ],
+    headers: {
+      'content-security-policy': STATIC_POLICY,
+      // リンク先の名前を、押す前に引かせない
+      'x-dns-prefetch-control': 'off',
+    },
+  };
 }
 
-/** staticOnly なら、スクリプトを動かさず、外から何も読み込まない */
+/**
+ * Cache-Control は付けず、初期値の no-store のままにする。読む権限が外れたあとや、スクリプトを止めたあとに、前の応答で開かせない。
+ * 正しい UTF-8 でなければ文字コードを示さず、HTML の meta とブラウザーの判定に任せる（Shift_JIS のファイルもある）
+ */
 export function htmlFrameResponse(html: Uint8Array, staticOnly = false): Response {
-  const body = staticOnly
-    ? staticBody(html)
-    : [html as Uint8Array<ArrayBuffer>, OPEN_LINKS_IN_NEW_TAB];
+  const { body, headers } = staticOnly ? contained(html) : interactive(html);
   return new Response(new Blob(body), {
     headers: {
+      ...headers,
       'content-type': isUtf8(html) ? 'text/html; charset=utf-8' : 'text/html',
-      'content-security-policy': staticOnly ? STATIC_POLICY : INTERACTIVE_POLICY,
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
-      // リンク先の名前を、押す前に引かせない。スクリプトを動かす表示では受け入れているので、止める表示だけに付ける
-      ...(staticOnly && { 'x-dns-prefetch-control': 'off' }),
-      // ブラウザーに残さない。読む権限が外れたあとや、スクリプトを止めたあとに、前の応答で開かせない
-      'cache-control': 'private, no-store',
     },
   });
 }
