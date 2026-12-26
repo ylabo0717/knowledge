@@ -14,9 +14,15 @@ export interface ManualEntry {
 /** 変換を終えた 1 ページ。html も markdown も題の行を含まない */
 export interface ManualPage extends ManualEntry {
   locale: Locale;
-  /** 言葉で探すときと、AI が読むときの本文。画面の写真は除く（写真の中の番号は、本文の番号の付いた手順が説明している） */
+  /** AI が読むときの本文。画面の写真は除く（写真の中の番号は、本文の番号の付いた手順が説明している） */
   markdown: string;
   html: string;
+}
+
+/** 入れ替えるときに渡す 1 ページ */
+export interface SearchableManualPage extends ManualPage {
+  /** 言葉で探すときに照らし合わせる本文。markdown から太字の記号とリンク先を除き、画面で読める文字だけにする */
+  searchText: string;
 }
 
 /** Git で管理しているファイルのままの 1 ページ。先頭の「# 」の行が題 */

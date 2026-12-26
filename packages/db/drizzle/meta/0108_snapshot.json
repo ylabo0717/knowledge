@@ -1,5 +1,5 @@
 {
-  "id": "02e2d58c-f9ee-47a9-821b-38e07e7c8331",
+  "id": "b9ebe191-b2e5-46ed-bbbe-d8c2cc5bd9e3",
   "prevId": "3479291c-8612-4246-8d63-bed6e2b9eb9f",
   "version": "7",
   "dialect": "postgresql",
@@ -1508,7 +1508,15 @@
           "name": "markdown",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": "''"
+        },
+        "search_text": {
+          "name": "search_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
         }
       },
       "indexes": {},

@@ -1412,7 +1412,9 @@ export const manualPages = pgTable(
     position: smallint('position').notNull(),
     title: text('title').notNull(),
     html: text('html').notNull(),
-    markdown: text('markdown').notNull(),
+    // 既定値は、この 2 列を知らない前の版に戻しても、起動のときにページを入れ直せるようにするため
+    markdown: text('markdown').notNull().default(''),
+    searchText: text('search_text').notNull().default(''),
   },
   (t) => [primaryKey({ columns: [t.locale, t.slug] })],
 );

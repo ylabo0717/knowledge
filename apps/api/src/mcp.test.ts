@@ -742,6 +742,7 @@ describe('MCP（/mcp）', () => {
         section: 'write',
         title,
         markdown,
+        searchText: markdown,
         html: `<p>${markdown}</p>`,
       }) as const;
     await s.manual.replaceAll([

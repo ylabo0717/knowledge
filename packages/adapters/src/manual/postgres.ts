@@ -1,4 +1,10 @@
-import type { Locale, ManualEntry, ManualPage, ManualRepository } from '@knowledge/core';
+import type {
+  Locale,
+  ManualEntry,
+  ManualPage,
+  ManualRepository,
+  SearchableManualPage,
+} from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { containsTerm } from '../search/contains-term.js';
@@ -15,7 +21,7 @@ const entry = {
 export class PostgresManualRepository implements ManualRepository {
   constructor(private readonly db: Db) {}
 
-  async replaceAll(pages: ManualPage[]): Promise<void> {
+  async replaceAll(pages: SearchableManualPage[]): Promise<void> {
     await this.db.transaction(async (tx) => {
       // 同時に起動した API が入れ替えると、消した行をもう一方が先に入れて主キーが重なる。表ごと順番を待たせる（読む人は待たない）
       await tx.execute(sql`lock table ${manualPages} in share row exclusive mode`);
@@ -33,7 +39,7 @@ export class PostgresManualRepository implements ManualRepository {
       .where(
         and(
           eq(manualPages.locale, locale),
-          ...terms.map((term) => containsTerm([manualPages.title, manualPages.markdown], term)),
+          ...terms.map((term) => containsTerm([manualPages.title, manualPages.searchText], term)),
         ),
       )
       .orderBy(

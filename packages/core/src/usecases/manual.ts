@@ -1,5 +1,5 @@
 import type { Locale } from '../domain/locale.js';
-import type { ManualEntry, ManualPage, ManualSource } from '../domain/manual.js';
+import type { ManualEntry, ManualSource, SearchableManualPage } from '../domain/manual.js';
 import type { Viewer } from '../domain/note.js';
 import type { ManualRepository, MarkdownRenderer, RenderResolvers } from '../ports/index.js';
 import { isAdmin } from './admin.js';
@@ -13,11 +13,13 @@ const NOTHING_TO_LINK: RenderResolvers = {
 
 /** 画面の写真だけの段落 */
 const PHOTO = /^!\[[^\]]*\]\([^)]*\)\n+/gm;
+/** 太字の記号か、リンク（$1 は文字） */
+const BOLD_OR_LINK = /\*\*|\[([^\]]*)\]\([^)]*\)/g;
 
 async function toPage(
   markdown: MarkdownRenderer,
   { markdown: source, imageSizes, ...entry }: ManualSource,
-): Promise<ManualPage> {
+): Promise<SearchableManualPage> {
   const [, title, body] = /^# ([^\n]+)\n+(.*)$/s.exec(source) ?? [];
   const rendered = body === undefined ? null : await markdown.render(body, NOTHING_TO_LINK);
   if (title === undefined || body === undefined || rendered === null) {
@@ -29,7 +31,8 @@ async function toPage(
       ? ''
       : ` width="${size.width}" height="${size.height}" loading="lazy"`;
   });
-  return { ...entry, title, html, markdown: body.replace(PHOTO, '') };
+  const text = body.replace(PHOTO, '');
+  return { ...entry, title, html, markdown: text, searchText: text.replace(BOLD_OR_LINK, '$1') };
 }
 
 /** 「使い方」のすべてのページを sources に入れ替える。1 ページでも変換できなければ、何も変えずに投げる */

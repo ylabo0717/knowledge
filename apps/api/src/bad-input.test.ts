@@ -518,6 +518,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
       title: 'はじめに',
       html: '',
       markdown: '',
+      searchText: '',
     },
   ]);
 

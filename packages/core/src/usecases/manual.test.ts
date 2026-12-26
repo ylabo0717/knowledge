@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ManualPage, ManualSource } from '../domain/manual.js';
+import type { ManualSource, SearchableManualPage } from '../domain/manual.js';
 import type { Viewer } from '../domain/note.js';
 import type { ManualRepository, RenderedMarkdown } from '../ports/index.js';
 import { listManual, replaceManual } from './manual.js';
@@ -21,7 +21,7 @@ const invite: ManualSource = {
 };
 
 function setup(rendered: Partial<RenderedMarkdown> | null = {}) {
-  const state: { pages: ManualPage[] } = { pages: [] };
+  const state: { pages: SearchableManualPage[] } = { pages: [] };
   const manual: ManualRepository = {
     replaceAll: async (pages) => {
       state.pages = pages;
@@ -56,6 +56,7 @@ describe('「使い方」のページ', () => {
         title: 'はじめに',
         html: '<p>本文\n\n続き\n</p>',
         markdown: '本文\n\n続き\n',
+        searchText: '本文\n\n続き\n',
       },
     ]);
   });
@@ -69,12 +70,13 @@ describe('「使い方」のページ', () => {
     );
   });
 
-  it('言葉で探すときと AI が読むときの本文からは、画面の写真だけを除く', async () => {
+  it('AI が読むときの本文からは画面の写真だけを、言葉で探すときの本文からは太字の記号とリンク先も除く', async () => {
     const { deps, state } = setup();
     const markdown =
-      '# はじめに\n\n押します。\n\n![画面](/manual/ja/a.png)\n\n1. [次](/help/b) を読む\n';
+      '# はじめに\n\n**検索** を押します。\n\n![画面](/manual/ja/a.png)\n\n1. [次](/help/b) を読む\n';
     await replaceManual(deps, [{ ...start, markdown }]);
-    expect(state.pages[0]?.markdown).toBe('押します。\n\n1. [次](/help/b) を読む\n');
+    expect(state.pages[0]?.markdown).toBe('**検索** を押します。\n\n1. [次](/help/b) を読む\n');
+    expect(state.pages[0]?.searchText).toBe('検索 を押します。\n\n1. 次 を読む\n');
     expect(state.pages[0]?.html).toContain('![画面]');
   });
 
