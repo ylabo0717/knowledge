@@ -40,6 +40,9 @@ const readers: [name: keyof typeof valid, read: (env: Env) => unknown][] = [
 describe('環境変数の設定', () => {
   it('正しい値は、そのまま読む', () => {
     expect(databaseUrlFromEnv(valid)).toBe(valid.DATABASE_URL);
+    const api = 'postgres://knowledge_api:himitsu@postgres:5432/knowledge';
+    expect(databaseUrlFromEnv({ ...valid, API_DATABASE_URL: api }, 'API_DATABASE_URL')).toBe(api);
+    expect(() => databaseUrlFromEnv(valid, 'API_DATABASE_URL')).toThrow(/^API_DATABASE_URL /);
     expect(mailServerFromEnv(valid)).toEqual({
       connection: {
         url: valid.SMTP_URL,

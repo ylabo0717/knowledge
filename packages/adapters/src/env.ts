@@ -46,9 +46,9 @@ const HTTP = ['http', 'https'] as const;
 /** HTTP の接続先 */
 export const httpUrlFromEnv = (env: Env, name: string) => urlFromEnv(env, name, HTTP);
 
-/** PostgreSQL の接続先（DATABASE_URL） */
-export const databaseUrlFromEnv = (env: Env) =>
-  urlFromEnv(env, 'DATABASE_URL', ['postgres', 'postgresql']);
+/** PostgreSQL の接続先 */
+export const databaseUrlFromEnv = (env: Env, name = 'DATABASE_URL') =>
+  urlFromEnv(env, name, ['postgres', 'postgresql']);
 
 /** 画面のオリジン（WEB_ORIGIN）。メールに書く URL と、SSO の戻り先に使う */
 export const webOriginFromEnv = (env: Env) => new URL(httpUrlFromEnv(env, 'WEB_ORIGIN')).origin;

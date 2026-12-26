@@ -229,8 +229,11 @@ jobs:
         env:
           PROJECT: ${{ matrix.project }}
           SHARD: ${{ matrix.shard }}
+          # 本番と同じく、API とジョブ処理を、表の行を読み書きできるだけの利用者で動かす。権限の足りない SQL をここで見つける
+          API_DATABASE_URL: postgres://knowledge_api:knowledge@localhost:5432/knowledge
+          WORKER_DATABASE_URL: postgres://knowledge_worker:knowledge@localhost:5432/knowledge
         run: |
-          pnpm --filter @knowledge/db db:migrate
+          DATABASE_URL=postgres://knowledge:knowledge@localhost:5432/knowledge pnpm --filter @knowledge/api migrate
           pnpm --filter @knowledge/e2e e2e --project="$PROJECT" --shard="$SHARD"
       # 落ちたときの画面のスクリーンショットと、そのときの画面の中身（error-context.md）
       - name: E2E テストの失敗の記録
