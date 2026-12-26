@@ -1361,7 +1361,12 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           body: '書き足した本文',
           session: { editorId: f.owner.id, startedAt: at, lastEditedAt: later },
           latestRevision: { number: 1, body: '公開した本文', authorType: 'human' },
-          publishedRevision: { number: 1, body: '公開した本文' },
+          publishedRevision: {
+            id: expect.any(String),
+            number: 1,
+            body: '公開した本文',
+            authorType: 'human',
+          },
         });
         expect(await f.repository.findById(c.id)).toEqual(note);
         // 版はできたが、まだ公開していない変更がある

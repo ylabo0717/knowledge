@@ -1112,12 +1112,14 @@ const forUpdate = (row: NoteRow): Omit<NoteForUpdate, 'readers' | 'coEditors'> =
       : null,
     publishedRevision: published
       ? {
+          id: published.id,
           number: published.number,
           title: published.title,
           tags: [...published.tags],
           emoji: published.emoji,
           aiGenerated: published.aiGenerated,
           body: published.body,
+          authorType: published.authorType,
         }
       : null,
     sharedRevision: shared ? { number: shared.number, body: shared.body } : null,

@@ -534,12 +534,14 @@ export interface NoteForUpdate {
   latestRevision: { id: string; number: number; body: string; authorType: AuthorType } | null;
   /** 公開中の版。まだ公開していなければ null */
   publishedRevision: {
+    id: string;
     number: number;
     title: string;
     tags: string[];
     emoji: string | null;
     aiGenerated: boolean;
     body: string;
+    authorType: AuthorType;
   } | null;
   /**
    * ほかの人に最後に見せた版。まだ見せていなければ null。

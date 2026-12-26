@@ -17,23 +17,24 @@ export interface FeedDeps {
 }
 
 /**
- * 公開のイベントを受けて、フィードに流すものなら項目を足す。
- * 流すかと種類はノートのモジュールが公開するときに決めて、イベントに載せている。項目はイベントの中身だけで作り、ノートは読まない。
+ * 公開か、公開範囲の変更のイベントを受けて、フィードに流すものなら項目を足す。
+ * 流すかと種類はノートのモジュールが書き込むときに決めて、イベントに載せている。項目はイベントの中身だけで作り、ノートは読まない。
  * 同じ版の項目は 1 件にするので、同じイベントを何度受け取っても同じ結果になる
  */
 export async function addToFeed(
   deps: Pick<FeedDeps, 'feed'>,
-  event: Extract<DomainEvent, { type: 'note.published' }>,
+  event: Extract<DomainEvent, { type: 'note.published' | 'note.visibility_changed' }>,
 ): Promise<void> {
-  if (event.feed === null) return;
-  await deps.feed.add({
-    revisionId: event.revisionId,
-    noteId: event.noteId,
-    kind: event.feed,
-    authorType: event.authorType,
-    firstPost: event.firstPost,
-    at: new Date(event.at),
-  });
+  const { noteId } = event;
+  if (event.type === 'note.published') {
+    const { revisionId, feed: kind, authorType, firstPost } = event;
+    if (kind === null) return;
+    const at = new Date(event.at);
+    await deps.feed.add({ revisionId, noteId, kind, authorType, firstPost, at });
+  } else if (event.feed !== undefined) {
+    const at = new Date(event.feed.at);
+    await deps.feed.add({ ...event.feed, noteId, firstPost: false, at });
+  }
 }
 
 /**

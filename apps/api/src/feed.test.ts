@@ -223,13 +223,23 @@ function setup() {
     return id;
   };
 
+  /** ノートを公開ノートにする。publishedRevision は、いま公開中の版の番号 */
+  const makePublic = async (id: string, auth: string, publishedRevision: number) => {
+    const res = await app.request(`/api/v1/notes/${id}/visibility`, {
+      method: 'PUT',
+      headers: { ...credential(auth), 'content-type': 'application/json' },
+      body: JSON.stringify({ visibility: 'public', publishedRevision }),
+    });
+    expect(res.status).toBe(200);
+  };
+
   const feedFor = async (auth: string, query: Record<string, string> = {}) => {
     const res = await request(`/feed?${new URLSearchParams(query)}`, auth);
     expect(res.status).toBe(200);
     return (await res.json()) as Page;
   };
 
-  return { user, request, patch, publish, createPublished, feedFor, deliver, setNow };
+  return { user, request, patch, publish, createPublished, makePublic, feedFor, deliver, setNow };
 }
 
 /** 項目を、ノートの ID・種類・書いた人の種類・日時だけにする */
@@ -392,6 +402,42 @@ describe('GET /feed', () => {
       { id: agent, kind: 'new', authorType: 'agent', at: minutesLater(1) },
       { id: human, kind: 'new', authorType: 'human', at: now.toISOString() },
     ]);
+  });
+
+  it('非公開のまま公開し直したノートを公開ノートにすると、ほかの人には、見せた版の項目だけを返す', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const bob = s.user('bob').token();
+    const body = 'あ'.repeat(100);
+    const id = await s.createPublished(alice, { markdown: body, visibility: 'private' });
+    s.setNow(1);
+    // 少しだけ直した版は、それだけでは流れない
+    expect((await s.patch(id, alice, '0', { markdown: `${body}い` })).status).toBe(200);
+    await s.publish(id, alice, '1');
+    await s.deliver();
+    const seenBy = async (auth: string) =>
+      (await s.feedFor(auth)).items.map(({ kind, revision, at }) => ({ kind, revision, at }));
+    const first = { kind: 'new', revision: 1, at: minutesLater(0) };
+    expect(await seenBy(alice)).toEqual([first]);
+
+    s.setNow(2);
+    await s.makePublic(id, alice, 2);
+    await s.deliver();
+    const shared = { kind: 'new', revision: 2, at: minutesLater(2) };
+    expect(await seenBy(bob)).toEqual([shared]);
+    expect(await seenBy(alice)).toEqual([shared, first]);
+  });
+
+  it('公開した版をそのまま公開ノートにしても、項目は増えない', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const id = await s.createPublished(alice, {
+      markdown: 'あ'.repeat(100),
+      visibility: 'private',
+    });
+    await s.makePublic(id, alice, 1);
+    await s.deliver();
+    expect((await s.feedFor(s.user('bob').token())).items).toMatchObject([{ revision: 1 }]);
   });
 
   it('公開ノートと自分の非公開ノートだけを返し、他人の非公開ノートは管理者のトークンでも返さない', async () => {

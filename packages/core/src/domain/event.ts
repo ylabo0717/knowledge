@@ -21,8 +21,15 @@ export type DomainEvent =
       /** 公開した時刻（ISO 8601）。イベントは JSON で記録するので、文字列で持つ */
       at: string;
     }
-  /** 公開範囲か、読める人に指定した人を変えた */
-  | { type: 'note.visibility_changed'; noteId: string }
+  /**
+   * 公開範囲か、読める人に指定した人を変えた。feed は、公開中の版をここで初めてほかの人に見せ、フィードに流すときだけ付ける。
+   * 公開したときの項目は、見せていない版のものなら、ほかの人には出ないため
+   */
+  | {
+      type: 'note.visibility_changed';
+      noteId: string;
+      feed?: { revisionId: string; kind: FeedKind; authorType: AuthorType; at: string };
+    }
   /** 持ち主が替わった。ほかの人に見せる中身は変わらない */
   | { type: 'note.owner_changed'; noteId: string }
   /**

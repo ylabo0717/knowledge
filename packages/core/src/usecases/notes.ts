@@ -1001,6 +1001,27 @@ export async function changeVisibility(
       sharedRevision?.number !== publishedRevision.number
         ? shareOf(current, publishedRevision.body)
         : null;
+    // 見せる版を、前に見せた版と比べて、公開と同じ決まりでフィードに流す。公開したときに流した版なら、項目は増えない
+    const kind =
+      share === null || publishedRevision === null
+        ? null
+        : feedKindOf({
+            previousBody: sharedRevision?.body ?? null,
+            body: publishedRevision.body,
+            lastFeedAt: current.lastFeedAt,
+            now: at,
+          });
+    const feed =
+      kind === null || publishedRevision === null
+        ? {}
+        : {
+            feed: {
+              revisionId: publishedRevision.id,
+              kind,
+              authorType: publishedRevision.authorType,
+              at: at.toISOString(),
+            },
+          };
     return {
       kind: 'write',
       change: {
@@ -1011,7 +1032,7 @@ export async function changeVisibility(
         trash: null,
         share,
         events: [
-          { type: 'note.visibility_changed', noteId: id },
+          { type: 'note.visibility_changed', noteId: id, ...feed },
           ...firstShared(id, current, share),
         ],
       },
