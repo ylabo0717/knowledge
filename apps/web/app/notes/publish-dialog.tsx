@@ -294,7 +294,9 @@ export function PublishControl({
               renderPreview={renderPreview}
               coEditing={coEditing}
               onResubmit={(submitted) => setSession({ ...session, submitted })}
-              onChoose={(to) => setSession({ ...session, choice: { from: state.target, to } })}
+              onChoose={(to) =>
+                setSession({ ...session, choice: to && { from: state.target, to } })
+              }
               onRefresh={() => setSession({ ...session, draft: state.draft, submitted: null })}
               onClose={() => setSession(null)}
             />
@@ -336,7 +338,7 @@ function PublishReview({
   fire: (event: AutosaveEvent) => void;
   renderPreview: (markdown: string) => Promise<PreviewResult>;
   coEditing: boolean;
-  onChoose: (audience: Audience) => void;
+  onChoose: (audience: Audience | null) => void;
   onResubmit: (target: PublishTarget) => void;
   onRefresh: () => void;
   onClose: () => void;
@@ -392,7 +394,7 @@ function Confirming({
   fire: (event: AutosaveEvent) => void;
   renderPreview: (markdown: string) => Promise<PreviewResult>;
   coEditing: boolean;
-  onChoose: (audience: Audience) => void;
+  onChoose: (audience: Audience | null) => void;
   onSubmit: (target: PublishTarget) => void;
   onRefresh: () => void;
   /** 確定を押したあとの成り行き。押していなければ null */
@@ -402,7 +404,9 @@ function Confirming({
   const { target } = state;
   const { choice } = session;
   const note = createdNote(state);
-  const chosen = choice !== null && sameTarget(choice.from, target) ? choice.to : target;
+  const chosen = choice?.to ?? target;
+  // 選んだあとに、読み直しで公開先が新しくなった。前の公開先を見て選んだものなので、いまの公開先を確かめるまで確定させない
+  const outdated = choice !== null && !sameTarget(choice.from, target) ? choice.from : null;
   const audience = settledAudience(chosen);
   /** 確定すると反映される公開先 */
   const next = applyAudience(target, audience);
@@ -427,7 +431,12 @@ function Confirming({
   );
   // 受け付けるかの切り替えが届く前に公開すると、受け付けないつもりのノートに書かれうるので、送り終えるまで待つ
   const confirmable =
-    canPublish(state, attachments) && !stale && ready && !busy && !comments.sending;
+    canPublish(state, attachments) &&
+    !stale &&
+    outdated === null &&
+    ready &&
+    !busy &&
+    !comments.sending;
 
   function confirm() {
     fire({ type: 'publish', confirmed: confirmation, confirmSecrets: secrets !== null });
@@ -447,7 +456,13 @@ function Confirming({
         tabIndex={0}
         className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto rounded-control"
       >
-        <Troubles state={state} plan={plan} fire={fire} />
+        <Troubles
+          state={state}
+          plan={plan}
+          fire={fire}
+          outdated={outdated}
+          onAccept={() => onChoose(null)}
+        />
         {sending === 'unchanged' && (
           <p role="status" className="m-0">
             {t('unchanged')}
@@ -590,14 +605,22 @@ function Troubles({
   state,
   plan,
   fire,
+  outdated,
+  onAccept,
 }: {
   state: AutosaveState;
   plan: PublishPlan;
   fire: (event: AutosaveEvent) => void;
+  /** 選んだときに見ていた公開先が、いまの公開先と違えば、その前の公開先 */
+  outdated: PublishTarget | null;
+  /** いまの公開先を確かめ直した。前の公開先を見て選んだものを捨てる */
+  onAccept: () => void;
 }) {
   const t = useTranslations('Publish');
   const words = useNoteWords();
-  const { status, publishTrouble, targetChanged } = state;
+  const { status, publishTrouble } = state;
+  const reviewed = outdated ?? state.target;
+  const targetChanged = state.targetChanged ?? (outdated && state.target);
   const names = (people: PublishTarget['coEditors']) =>
     people.length === 0 ? t('target.nobody') : words.joinNames(people);
   return (
@@ -606,18 +629,24 @@ function Troubles({
         <div role="alert" className={alert}>
           <p className="mt-0 mb-2">{t('target.changed')}</p>
           <ul className="mt-0 mb-2">
-            <li>{t('target.reviewed', { target: targetLabel(state.target, t, words) })}</li>
+            <li>{t('target.reviewed', { target: targetLabel(reviewed, t, words) })}</li>
             <li>{t('target.current', { targetChanged: targetLabel(targetChanged, t, words) })}</li>
-            {peopleKey(state.target.coEditors) !== peopleKey(targetChanged.coEditors) && (
+            {peopleKey(reviewed.coEditors) !== peopleKey(targetChanged.coEditors) && (
               <li>
                 {t('target.coEditors', {
-                  before: names(state.target.coEditors),
+                  before: names(reviewed.coEditors),
                   after: names(targetChanged.coEditors),
                 })}
               </li>
             )}
           </ul>
-          <Button tone="primary" onClick={() => fire({ type: 'acceptTarget' })}>
+          <Button
+            tone="primary"
+            onClick={() => {
+              if (state.targetChanged !== null) fire({ type: 'acceptTarget' });
+              onAccept();
+            }}
+          >
             <RefreshIcon />
             {t('target.accept')}
           </Button>

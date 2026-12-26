@@ -37,11 +37,13 @@ export function PeoplePicker({
   const root = useRef<HTMLElement>(null);
   const removed = useRef<number | null>(null);
   const waiting = useRef<{ person: Person; chosen: boolean }[]>([]);
+  /** 選んだ人を渡してから、描き直して people に入るまでの間か。その間に続けて選んだ人は、前の people をもとに足し引きさせずに待たせる */
+  const settling = useRef(false);
   const isChosen = (handle: string) => people.some((person) => person.handle === handle);
 
   function choose(person: Person, chosen: boolean) {
     waiting.current.push({ person, chosen });
-    if (!busy) sendNext();
+    if (!busy && !settling.current) sendNext();
   }
   /** 待たせている選択を 1 つ送る。待つ間に同じ人をもう一度選んでいて、もうそのとおりになっているものは飛ばす */
   function sendNext() {
@@ -50,11 +52,13 @@ export function PeoplePicker({
       if (needed && !onChoose(person, chosen)) return;
       waiting.current.shift();
       if (!needed) continue;
+      settling.current = true;
       if (!chosen) removed.current = people.findIndex(({ handle }) => handle === person.handle);
       return;
     }
   }
   useEffect(() => {
+    settling.current = false;
     if (!busy) sendNext();
   });
 

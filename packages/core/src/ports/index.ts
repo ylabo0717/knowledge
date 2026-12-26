@@ -682,8 +682,8 @@ export type NotePublishDecision =
   | { kind: 'conflict' }
   /** 押した人が確かめた公開範囲か、比べた公開中の版が、いまのノートと違うので、公開させない */
   | { kind: 'target_changed' }
-  /** 読める人に選んだ人の中に、いない人か有効でない人がいるので、公開させない */
-  | { kind: 'user_not_found' };
+  /** 読める人に選んだ人の中に、いない人か有効でない人（handles）がいるので、公開させない */
+  | { kind: 'user_not_found'; handles: string[] };
 
 /** だれに見せ、だれに書かせるか */
 export interface NoteAccess {
@@ -721,8 +721,8 @@ export type NoteAccessDecision =
   | { kind: 'forbidden' }
   /** 公開範囲か読める人を変える人が確かめた公開先が、いまのノートと違うので、変えさせない */
   | { kind: 'target_changed' }
-  /** 足すか、読める人に選んだ人の中に、いない人か有効でない人がいるので、変えさせない */
-  | { kind: 'user_not_found' };
+  /** 足すか、読める人に選んだ人の中に、いない人か有効でない人（handles）がいるので、変えさせない */
+  | { kind: 'user_not_found'; handles: string[] };
 
 /** 一覧の並び（更新日時の新しい順、同じなら ID の大きい順）の中の、1 つのノートの位置 */
 export interface NoteCursor {

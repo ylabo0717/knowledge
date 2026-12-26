@@ -174,7 +174,8 @@ export function VisibilityControl({
       confirmed: {
         visibility: applied.visibility,
         readers: handlesOf(applied.readers),
-        coEditors: handlesOf(applied.coEditors),
+        // 外れる人の名前を見せたのは、非公開にするときだけ。ほかでは変わらないので、ほかの画面での足し引きを理由に断らせない
+        ...(next.visibility === 'private' ? { coEditors: handlesOf(applied.coEditors) } : {}),
       },
     });
     void send(request, {

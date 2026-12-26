@@ -105,7 +105,7 @@ it('選んだだけでは送らず、「変更を反映」を押すと、見て�
     visibility: 'public',
     readers: [],
     publishedRevision: 1,
-    confirmed: { visibility: 'private', readers: [], coEditors: [] },
+    confirmed: { visibility: 'private', readers: [] },
   });
   expect(chosen()).toEqual(['公開']);
   expect(statusText()).toBe('公開にしました。ログインした人は全員読めます。');
@@ -302,7 +302,7 @@ it('検索して選ぶと足し、すでに足した人は候補に出さない�
     visibility: 'restricted',
     readers: ['taro', 'hanako'],
     publishedRevision: 1,
-    confirmed: { visibility: 'restricted', readers: ['taro'], coEditors: [] },
+    confirmed: { visibility: 'restricted', readers: ['taro'] },
   });
   expect(people()).toEqual(['花花子 @hanako', '太太郎 @taro']);
   expect(statusText()).toBe('指定した人だけが読めるようにしました。');
@@ -319,6 +319,16 @@ it('× で外し、フォーカスを次の人の × へ、だれもいなくな
   await click(remove('太郎'));
   expect(document.activeElement).toBe(input());
   expect(document.body.textContent).toContain('読める人から外れる人: 2 人（花子、太郎）');
+});
+
+it('描き直す前に続けて外しても、どちらも外れる', async () => {
+  await showDraft(restricted(hanako, taro));
+  const [first, second] = document.querySelectorAll<HTMLButtonElement>('li button');
+  await act(async () => {
+    first?.click();
+    second?.click();
+  });
+  expect(people()).toEqual([]);
 });
 
 it('一致する人が多くて、選んでいない人が候補に入りきらなければ、全員を選んだとは言わない', async () => {
@@ -369,6 +379,10 @@ it('非公開では共同編集者の欄を出さない。非公開に変えて�
   await choose('非公開');
   expect(picker('共同編集者')).toBeNull();
   await apply();
+  // 共同編集者が外れるときだけ、確かめた一覧も照合させる（外れない変更を、足し引きの食い違いで断らせない）
+  expect(api.changeVisibility.mock.lastCall?.[0].confirmed).toMatchObject({
+    coEditors: ['hanako'],
+  });
   expect(picker('共同編集者')).toBeNull();
   api.changeVisibility.mockResolvedValue(open());
   await applyPublic();

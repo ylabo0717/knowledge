@@ -3005,9 +3005,10 @@ describe('公開範囲とゴミ箱', () => {
     });
 
     it('いない人が 1 人でもいれば、公開範囲も読める人も変えずに user_not_found', async () => {
-      const { result, decision } = await change(locked(), 'restricted', ['bob', 'nobody']);
-      expect(result).toEqual({ kind: 'user_not_found' });
-      expect(decision).toEqual({ kind: 'user_not_found' });
+      const readers = ['bob', 'nobody', 'gone', 'nobody'];
+      const { result, decision } = await change(locked(), 'restricted', readers);
+      expect(result).toEqual({ kind: 'user_not_found', handles: ['nobody', 'gone'] });
+      expect(decision).toEqual(result);
     });
 
     it('確かめた公開範囲・読める人・共同編集者のどれかがいまと違えば、何も書かずに target_changed', async () => {
@@ -3055,8 +3056,11 @@ describe('公開範囲とゴミ箱', () => {
       expect((await add(added.deps)).kind).toBe('updated');
       expect(added.onlyAccessChange()).toEqual({ kind: 'unchanged' });
       const missing = withLocked(locked({ visibility: 'restricted' }));
-      expect(await add(missing.deps, human, 'nobody')).toEqual({ kind: 'user_not_found' });
-      expect(missing.onlyAccessChange()).toEqual({ kind: 'user_not_found' });
+      expect(await add(missing.deps, human, 'nobody')).toEqual({
+        kind: 'user_not_found',
+        handles: ['nobody'],
+      });
+      expect(missing.onlyAccessChange()).toEqual({ kind: 'user_not_found', handles: ['nobody'] });
     });
 
     it('自分を足しても何も書かない', async () => {
@@ -3832,7 +3836,10 @@ describe('共同編集者が交代で書く', () => {
       }),
     ]);
     expect(await add({}, 'bob')).toEqual(['updated', unchanged]);
-    expect(await add({}, 'nobody')).toEqual(['user_not_found', { kind: 'user_not_found' }]);
+    expect(await add({}, 'nobody')).toEqual([
+      'user_not_found',
+      { kind: 'user_not_found', handles: ['nobody'] },
+    ]);
     expect(await add({ visibility: 'private', coEditors: [] }, 'bob')).toEqual([
       'target_changed',
       { kind: 'target_changed' },

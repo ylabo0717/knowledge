@@ -566,7 +566,7 @@ export function notesRouter(deps: AppDeps) {
           case 'too_complex':
             throw errors.BODY_TOO_COMPLEX();
           case 'user_not_found':
-            throw errors.USER_NOT_FOUND();
+            throw errors.READERS_NOT_FOUND({ data: { handles: result.handles } });
         }
       }),
     changeVisibility: os.notes.changeVisibility
@@ -582,7 +582,7 @@ export function notesRouter(deps: AppDeps) {
           case 'forbidden':
             throw errors.FORBIDDEN();
           case 'user_not_found':
-            throw errors.USER_NOT_FOUND();
+            throw errors.READERS_NOT_FOUND({ data: { handles: result.handles } });
           case 'target_changed':
             throw errors.PUBLISH_TARGET_CHANGED({
               data: { current: await draftOutput(result.current) },

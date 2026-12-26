@@ -2905,7 +2905,11 @@ describe('指定した人だけのノート（PUT / DELETE /notes/{id}/readers/{
       data: { current: { visibility: 'restricted', readers: [{ handle: 'bob' }] } },
     });
     const missing = await putVisibility(id, alice, 'restricted', { readers: ['carol', 'nobody'] });
-    await expectProblem(missing, 404, 'USER_NOT_FOUND');
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({
+      code: 'READERS_NOT_FOUND',
+      data: { handles: ['nobody'] },
+    });
     const pointless = await putVisibility(id, alice, 'public', { readers: ['carol'] });
     expect(pointless.status).toBe(400);
     expect(await draft()).toMatchObject({ visibility: 'restricted', readers: [{ handle: 'bob' }] });

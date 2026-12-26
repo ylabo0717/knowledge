@@ -2452,6 +2452,15 @@ const errors = {
   NOT_FOUND: { status: 404, message: 'ノートが見つからないか、閲覧する権限がありません' },
   TOKEN_NOT_FOUND: { status: 404, message: 'トークンが見つかりません' },
   USER_NOT_FOUND: { status: 404, message: 'このユーザー名の人は見つかりません' },
+  READERS_NOT_FOUND: {
+    status: 404,
+    message:
+      '読める人に選んだ人の中に、見つからない人か、無効になった人がいます。その人を外してから、もう一度送信してください。',
+    data: z.object({
+      /** 見つからない人・無効になった人・管理者の承認を待っている人のユーザー名 */
+      handles: z.array(z.string()),
+    }),
+  },
   CANNOT_FOLLOW: {
     status: 422,
     message: '自分と、無効になった人（退職者など）はフォローできません',
@@ -2601,7 +2610,7 @@ const errors = {
   PUBLISH_TARGET_CHANGED: {
     status: 409,
     message:
-      'ほかの画面で公開範囲・読める人・公開中のバージョンのどれかが変更されたため、公開も公開範囲の変更もしていません。下書きはそのままです。最新の公開先を確認してから、もう一度送信してください。',
+      'ほかの画面で公開範囲・読める人・共同編集者・公開中のバージョンのどれかが変更されたため、公開も公開範囲の変更もしていません。下書きはそのままです。最新の公開先を確認してから、もう一度送信してください。',
     data: z.object({ current: noteDraft }),
   },
   PRECONDITION_REQUIRED: {
@@ -3639,7 +3648,7 @@ export const contract = {
         inputStructure: 'detailed',
         summary: '公開する',
         description:
-          'いまの下書きを公開中の版にし、ほかの人に見せる。持ち主と共同編集者ができる。人も AI も同じ。ほかの共同編集者か持ち主が編集している間は、何も書かずに 409 NOTE_BEING_EDITED を返し、data.current にいまの下書き（編集している人は editing）を添える（If-Match の食い違いより先に確かめる。トークンでも同じ）。If-Match に、見ている下書きのバージョン番号を送る。本文の visibility と publishedRevision には、公開する人が確かめた公開範囲と、比べた公開中の版の番号（まだ公開していなければ null）を、下書きの値のまま必ず送る（AI も、直前に受け取った下書きの値を送る）。visibility が restricted なら、readers に下書きの readers のユーザー名（handle）をすべて送る（省くと、だれも指定していないと確かめたことになる）。If-Match と一緒に照合し、どれかがいまと違えば（ほかの画面で公開範囲か読める人を変えた・公開した）何もせずに 409 PUBLISH_TARGET_CHANGED を返し、data.current にいまの下書きを添える。まだ公開していなくても同じに照合する。coEditors に共同編集者のユーザー名を送れば、それも照合する（省けば照合しない）。公開と一緒に見せる相手を変えるなら、変えたあとの公開範囲と読める人を audience で送る（持ち主だけ。共同編集者が送ると 403）。公開と同時に変わり、公開しなければ（200 で何もしないときも）相手も変わらない。readers にいない人・無効になった人・管理者の承認を待っている人がいれば、公開せずに 404 USER_NOT_FOUND。audience を省けば公開範囲は変わらず、visibility にいまと違う値を送ると 409。バージョン番号・公開範囲・公開中の版のどれかを省くと、照合しない公開になるので受け付けない（If-Match は 428、visibility と publishedRevision は 400）。If-Match も食い違えば、先に 409 CONFLICT を返す。下書きが公開中の版と同じ（まだ何も書いていないノートも含む）なら何もせずに 200 を返す。フィードに流すかは前に公開した版との差で決める。本文に秘密情報らしいもの（Gitleaks の既定のルール）があるか、長すぎて時間の上限までに調べきれなければ、人の公開は 422 SECRETS_FOUND で止め、確かめて confirmSecrets: true を付ければ公開する。トークン（AI）の公開は confirmSecrets を付けても 422 SECRETS_REFUSED で断る。本文はここで HTML に変換する（作成と下書きの更新では変換しない）。本文の @ユーザー名 で呼んだ有効な人のうち、このノートを読める人に知らせる（同じノートからは 1 人 1 回だけ）。下書きのタグ・絵文字・AI 生成の印もここでほかの人に見えるようになる。変換が時間の上限までに終わらなければ、人も AI も 422 BODY_TOO_COMPLEX で断る。本文は Content-Type: application/json の JSON で送る（本文のない POST はフォームの送信と区別できない）',
+          'いまの下書きを公開中の版にし、ほかの人に見せる。持ち主と共同編集者ができる。人も AI も同じ。ほかの共同編集者か持ち主が編集している間は、何も書かずに 409 NOTE_BEING_EDITED を返し、data.current にいまの下書き（編集している人は editing）を添える（If-Match の食い違いより先に確かめる。トークンでも同じ）。If-Match に、見ている下書きのバージョン番号を送る。本文の visibility と publishedRevision には、公開する人が確かめた公開範囲と、比べた公開中の版の番号（まだ公開していなければ null）を、下書きの値のまま必ず送る（AI も、直前に受け取った下書きの値を送る）。visibility が restricted なら、readers に下書きの readers のユーザー名（handle）をすべて送る（省くと、だれも指定していないと確かめたことになる）。If-Match と一緒に照合し、どれかがいまと違えば（ほかの画面で公開範囲か読める人を変えた・公開した）何もせずに 409 PUBLISH_TARGET_CHANGED を返し、data.current にいまの下書きを添える。まだ公開していなくても同じに照合する。visibility は確かめた値で、公開範囲は変えない（いまと違う値を送ると 409）。バージョン番号・公開範囲・公開中の版のどれかを省くと、照合しない公開になるので受け付けない（If-Match は 428、visibility と publishedRevision は 400）。If-Match も食い違えば、先に 409 CONFLICT を返す。下書きが公開中の版と同じ（まだ何も書いていないノートも含む）なら何もせずに 200 を返す。フィードに流すかは前に公開した版との差で決める。本文に秘密情報らしいもの（Gitleaks の既定のルール）があるか、長すぎて時間の上限までに調べきれなければ、人の公開は 422 SECRETS_FOUND で止め、確かめて confirmSecrets: true を付ければ公開する。トークン（AI）の公開は confirmSecrets を付けても 422 SECRETS_REFUSED で断る。本文はここで HTML に変換する（作成と下書きの更新では変換しない）。本文の @ユーザー名 で呼んだ有効な人のうち、このノートを読める人に知らせる（同じノートからは 1 人 1 回だけ）。下書きのタグ・絵文字・AI 生成の印もここでほかの人に見えるようになる。変換が時間の上限までに終わらなければ、人も AI も 422 BODY_TOO_COMPLEX で断る。本文は Content-Type: application/json の JSON で送る（本文のない POST はフォームの送信と区別できない）',
         tags: ['notes'],
       })
       .errors({
@@ -3653,7 +3662,7 @@ export const contract = {
         SECRETS_FOUND: errors.SECRETS_FOUND,
         SECRETS_REFUSED: errors.SECRETS_REFUSED,
         BODY_TOO_COMPLEX: errors.BODY_TOO_COMPLEX,
-        USER_NOT_FOUND: errors.USER_NOT_FOUND,
+        READERS_NOT_FOUND: errors.READERS_NOT_FOUND,
       })
       .input(
         z.object({
@@ -3672,10 +3681,18 @@ export const contract = {
              * 省くと、だれも指定していないと確かめたことにするので、照合しない公開にはならない
              */
             readers: z.array(z.string()).default([]),
-            /** 公開する人が確かめた共同編集者のユーザー名（順番は問わない）。いまと違えば公開しない。省けば照合しない */
-            coEditors: z.array(z.string()).optional(),
-            /** 公開と一緒に変える、見せる相手。省けば変えない */
-            audience: nextAudience.optional(),
+            // coEditors と audience は MCP の publish_note が受け取らないので、ツールの説明にもなる上の description ではなく、ここで説明する
+            coEditors: z
+              .array(z.string())
+              .optional()
+              .describe(
+                '公開する人が確かめた共同編集者のユーザー名（順番は問わない）。いまと違えば公開せずに 409 PUBLISH_TARGET_CHANGED。省けば照合しない',
+              ),
+            audience: nextAudience
+              .optional()
+              .describe(
+                '公開と一緒に見せる相手を変えるなら、変えたあとの公開範囲と読める人（持ち主だけ。共同編集者が送ると 403）。公開と同時に変わり、公開しなければ（200 で何もしないときも）相手も変わらない。readers にいない人・無効になった人・管理者の承認を待っている人がいれば、公開せずに 404 READERS_NOT_FOUND で data.handles にその人のユーザー名を返す。省けば変えない',
+              ),
           }),
         }),
       )
@@ -3687,14 +3704,14 @@ export const contract = {
         path: '/notes/{id}/visibility',
         summary: '公開範囲と読める人の変更',
         description:
-          '公開範囲を public（全員が読める）、restricted（本人と、本人が指定した人だけ）、private（本人だけ）のどれかに変える。restricted なら、読める人のユーザー名をすべて readers で送れば、一覧ごと同時に替わる（いない人・無効になった人・管理者の承認を待っている人がいれば、何も変えずに 404 USER_NOT_FOUND）。readers を省けば、restricted のままなら変えず、restricted にするならだれも指定しない。1 人ずつなら PUT /notes/{id}/readers/{handle} で足せる。restricted からほかに変えると、指定した人は残らない。private に変えると、共同編集者も残らない。変えられるのは持ち主だけ（共同編集者には 403）。人も AI も同じ。公開中の版はそのままで、誰に見せるかだけが変わる（公開中の版の範囲をすぐに変える、明示の操作）。本文を変えないので If-Match は要らず、バージョン番号も上げない。変えたあとに古い公開先を送った POST /notes/{id}/publish は 409 PUBLISH_TARGET_CHANGED になる。まだ公開していないノートの公開範囲も、公開する前にこれで変える（未公開のあいだは本人にしか見えない）。publishedRevision（比べた公開中の版の番号。まだ公開していないと見ていたなら null）を必ず送り、いまの公開中の版と違えば公開範囲を変えずに 409 PUBLISH_TARGET_CHANGED を返す（いまと同じ公開範囲を送っても照合する。見ていない版をほかの人に見せないため）。confirmed に、確かめたいまの公開範囲・読める人・共同編集者を送れば、それも照合し、どれかが違えば同じ 409 を返す（だれが読めなくなるかを確かめてから変えるため。省けば照合しない）。いまと同じ公開範囲でも 200 で下書きを返す。検索の索引は数秒ほどで新しい公開範囲になるが、それまでもほかの人の検索には出ない。ゴミ箱のノートは本人にも 404',
+          '公開範囲を public（全員が読める）、restricted（本人と、本人が指定した人だけ）、private（本人だけ）のどれかに変える。restricted なら、読める人のユーザー名をすべて readers で送れば、一覧ごと同時に替わる（いない人・無効になった人・管理者の承認を待っている人がいれば、何も変えずに 404 READERS_NOT_FOUND で data.handles にその人のユーザー名を返す）。readers を省けば、restricted のままなら変えず、restricted にするならだれも指定しない。1 人ずつなら PUT /notes/{id}/readers/{handle} で足せる。restricted からほかに変えると、指定した人は残らない。private に変えると、共同編集者も残らない。変えられるのは持ち主だけ（共同編集者には 403）。人も AI も同じ。公開中の版はそのままで、誰に見せるかだけが変わる（公開中の版の範囲をすぐに変える、明示の操作）。本文を変えないので If-Match は要らず、バージョン番号も上げない。変えたあとに古い公開先を送った POST /notes/{id}/publish は 409 PUBLISH_TARGET_CHANGED になる。まだ公開していないノートの公開範囲も、公開する前にこれで変える（未公開のあいだは本人にしか見えない）。publishedRevision（比べた公開中の版の番号。まだ公開していないと見ていたなら null）を必ず送り、いまの公開中の版と違えば公開範囲を変えずに 409 PUBLISH_TARGET_CHANGED を返す（いまと同じ公開範囲を送っても照合する。見ていない版をほかの人に見せないため）。confirmed に、確かめたいまの公開範囲と読める人（共同編集者は省ける）を送れば、それも照合し、どれかが違えば同じ 409 を返す（だれが読めなくなるかを確かめてから変えるため。省けば照合しない）。いまと同じ公開範囲でも 200 で下書きを返す。検索の索引は数秒ほどで新しい公開範囲になるが、それまでもほかの人の検索には出ない。ゴミ箱のノートは本人にも 404',
         tags: ['notes'],
       })
       .errors({
         UNAUTHORIZED: errors.UNAUTHORIZED,
         FORBIDDEN: errors.FORBIDDEN,
         NOT_FOUND: errors.NOT_FOUND,
-        USER_NOT_FOUND: errors.USER_NOT_FOUND,
+        READERS_NOT_FOUND: errors.READERS_NOT_FOUND,
         PUBLISH_TARGET_CHANGED: errors.PUBLISH_TARGET_CHANGED,
       })
       .input(
@@ -3707,7 +3724,8 @@ export const contract = {
             .object({
               visibility,
               readers: z.array(z.string()),
-              coEditors: z.array(z.string()),
+              /** 非公開にすると外れるので、だれが外れるかを確かめたなら送る。省けば照合しない */
+              coEditors: z.array(z.string()).optional(),
             })
             .optional(),
         }),

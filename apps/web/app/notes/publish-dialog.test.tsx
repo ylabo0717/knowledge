@@ -199,8 +199,32 @@ it('ほかの画面で変わった公開先を確かめ直したら、前の公�
   await show({ ...state, targetChanged: now });
   expect(dialog()?.textContent).toContain('共同編集者: 太郎 → 太郎、花子');
   expect(radio('非公開')?.getAttribute('aria-checked')).toBe('true');
+  await press('最新の公開先を確認');
   await show({ ...state, target: now });
   expect(radio('指定した人だけ')?.getAttribute('aria-checked')).toBe('true');
+});
+
+it('選んだあとに、読み直しで公開先が新しくなったら、選んだものを取り消したと知らせ、確かめるまで確定させない', async () => {
+  const fired: AutosaveEvent[] = [];
+  const state = {
+    ...shared(),
+    target: { ...shared().target, visibility: 'public' as const, readers: [] },
+  };
+  await show(state, (event) => fired.push(event));
+  await press('公開設定へ');
+  await choose('非公開');
+  // 共同編集者がいるノートでは、タブに戻ると下書きを読み直し、targetChanged を通らずに公開先が変わる
+  const now = { ...state, target: { ...state.target, coEditors: [taro, hanako] } };
+  await show(now, (event) => fired.push(event));
+  expect(dialog()?.querySelector('[role=alert]')?.textContent).toContain('太郎 → 太郎、花子');
+  expect(radio('非公開')?.getAttribute('aria-checked')).toBe('true');
+  await press('非公開で確定');
+  expect(fired).toEqual([{ type: 'save' }]);
+  await press('最新の公開先を確認');
+  expect(dialog()?.querySelector('[role=alert]')).toBeNull();
+  expect(radio('公開')?.getAttribute('aria-checked')).toBe('true');
+  await press('全員に公開');
+  expect(fired.at(-1)).toMatchObject({ type: 'publish', confirmed: { target: now.target } });
 });
 
 it('公開済みの「指定した人だけ」の公開先は、共同編集者には、自分が選んだとは書かずに名前で出す', async () => {

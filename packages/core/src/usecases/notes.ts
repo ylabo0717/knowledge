@@ -796,7 +796,7 @@ const findReaders = (deps: Pick<NoteDeps, 'users'>, next: NextAudience | undefin
 
 /**
  * 相手を next に替えるときに書く値。いまと同じなら null。found は findReaders の結果で、そこにも、いま指定している人にもいない人が
- * readers にいれば user_not_found（一部だけを替えると、確かめた相手と違ってしまう）。指定したあとに無効になった人は、そのまま残せる。
+ * readers にいれば、その人たちのユーザー名を添えて user_not_found（一部だけを替えると、確かめた相手と違ってしまう）。指定したあとに無効になった人は、そのまま残せる。
  * 持ち主はいつも読めるので、一覧に入れない。restricted でなくすと、指定した人は残さず、非公開にすると、共同編集者も残さない
  * （あとで戻したときに、覚えのない人に見せないため）
  */
@@ -804,7 +804,7 @@ function nextAccess(
   current: NoteForUpdate,
   next: NextAudience,
   found: readonly MentionTarget[],
-): NoteAccess | 'user_not_found' | null {
+): NoteAccess | { kind: 'user_not_found'; handles: string[] } | null {
   const { visibility } = next;
   const now = new Set(idsOf(current.readers));
   const known = new Map<string, string>([
@@ -812,11 +812,13 @@ function nextAccess(
     ...current.readers.map(({ handle, id }) => [handle, id] as const),
   ]);
   const chosen = new Set(next.readers === undefined ? now : []);
+  const missing = new Set<string>();
   for (const handle of next.readers ?? []) {
     const id = known.get(handle);
-    if (id === undefined) return 'user_not_found';
-    if (id !== current.ownerId) chosen.add(id);
+    if (id === undefined) missing.add(handle);
+    else if (id !== current.ownerId) chosen.add(id);
   }
+  if (missing.size > 0) return { kind: 'user_not_found', handles: [...missing] };
   const readerIds = visibility === 'restricted' ? [...chosen] : [];
   if (
     visibility === current.visibility &&
@@ -889,8 +891,8 @@ export type PublishNoteResult =
   | { kind: 'secrets_found'; secrets: SecretScan }
   /** AI の公開で秘密情報が見つかった（または調べきれなかった）。AI には公開させず、本人に任せる */
   | { kind: 'secrets_refused'; secrets: SecretScan }
-  /** options の audience の readers に、いない人か有効でない人がいた。何も書かない */
-  | { kind: 'user_not_found' }
+  /** options の audience の readers に、いない人か有効でない人（handles）がいた。何も書かない */
+  | { kind: 'user_not_found'; handles: string[] }
   /** 本文の変換が時間の上限までに終わらず、HTML を作れなかった。人も AI も公開できない */
   | { kind: 'too_complex' };
 
@@ -978,7 +980,7 @@ export async function publishNote(
     const { session, latestRevision, publishedRevision } = current;
     if (!hasUnpublishedChanges(current)) return { kind: 'unchanged' };
     const access = audience === undefined ? null : nextAccess(current, audience, found);
-    if (access === 'user_not_found') return { kind: 'user_not_found' };
+    if (access !== null && 'kind' in access) return access;
     if (rendered === null) return { kind: 'too_complex' };
     if (blockedBySecrets) return { kind: 'secrets' };
     const visibility = access?.visibility ?? current.visibility;
@@ -1065,8 +1067,8 @@ export type ChangeVisibilityResult =
   | RemovePersonResult
   /** 変える人が確かめた公開先が、いまのノートと違った。何も書かず、いまの下書きを返す */
   | { kind: 'target_changed'; current: NoteDraft }
-  /** 選んだ人の中に、いない人・無効な人・承認待ちの人がいた。何も書かない */
-  | { kind: 'user_not_found' };
+  /** 選んだ人の中に、いない人・無効な人・承認待ちの人（handles）がいた。何も書かない */
+  | { kind: 'user_not_found'; handles: string[] };
 
 /**
  * 公開範囲と読める人をまとめて変える（PUT /notes/{id}/visibility）。人も AI も同じ。本文を変えないので、バージョン番号は照合も上げもしない。
@@ -1091,8 +1093,8 @@ export async function changeVisibility(
     if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
     if (targetChanged(current, expected)) return { kind: 'target_changed' };
     const access = nextAccess(current, next, found);
-    if (access === 'user_not_found') return { kind: 'user_not_found' };
     if (access === null) return { kind: 'unchanged' };
+    if ('kind' in access) return access;
     const { publishedRevision, sharedRevision } = current;
     const share =
       access.visibility === 'public' &&
@@ -1179,7 +1181,7 @@ async function addPerson(
     if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
     if (changed(current)) return { kind: 'target_changed' };
     // 書けないことと前提の食い違いは、いない人を送っても先に知らせる
-    if (user === undefined) return { kind: 'user_not_found' };
+    if (user === undefined) return { kind: 'user_not_found', handles: [handle] };
     const ids = idsOf(current[list]);
     if (user.userId === current.ownerId || ids.includes(user.userId)) return { kind: 'unchanged' };
     return replacePeople(id, current, list, [...ids, user.userId], at);
