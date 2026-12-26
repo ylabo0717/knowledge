@@ -384,6 +384,7 @@ test('指定した人だけに公開したノートは、選んだ人だけが�
   await writer.getByRole('button', { name: '公開設定へ' }).click();
   const dialog = writer.getByRole('dialog');
   await dialog.getByRole('radio', { name: '指定した人だけ' }).click();
+  await expect(dialog.getByRole('button', { name: '共有せずに確定' })).toBeVisible();
   await dialog.getByRole('combobox', { name: '読める人を追加' }).fill(handle);
   await writer.getByRole('option', { name }).click();
   const remove = dialog.getByRole('button', { name: `${name}さんを外す` });
@@ -401,7 +402,48 @@ test('指定した人だけに公開したノートは、選んだ人だけが�
 
   await writer.goto(path);
   await writer.getByRole('button', { name: `${name}さんを外す` }).click();
-  await expect(writer.getByText('まだ誰も指定していません')).toBeVisible();
+  await expect(
+    writer.getByRole('region', { name: '指定読者' }).getByText('なし', { exact: true }),
+  ).toBeVisible();
   await reader.reload();
   await expect(reader).toHaveTitle('ページが見つかりません | knowledge');
+});
+
+test('共有せずに確定したあとで、指定読者から外しても共同編集者には読める', async ({
+  writer,
+  reader,
+}) => {
+  const name = unique('田中 彩香');
+  const { handle } = await call<{ handle: string }>(reader, 'PATCH', '/me', {
+    data: { displayName: name, introduction: { affiliation: '開発部', bio: '', interests: [] } },
+  });
+  const path = await write(writer, unique('限定公開の確認'), '相談したい本文です。');
+  await writer.getByRole('button', { name: '公開設定へ' }).click();
+  const dialog = writer.getByRole('dialog');
+  await dialog.getByRole('radio', { name: '指定した人だけ' }).click();
+  const confirm = dialog.getByRole('button', { name: '共有せずに確定' });
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(dialog.getByRole('heading')).toContainText('共有せずに確定しました');
+  await reader.goto(path);
+  await expect(reader).toHaveTitle('ページが見つかりません | knowledge');
+  await writer.goto(path);
+  await writer.getByRole('combobox', { name: '読める人を追加' }).fill(name.replace(' ', ''));
+  const option = writer.getByRole('option', { name: `@${handle}` });
+  await expect(option).toContainText('開発部');
+  await option.click();
+  await writer.getByText('共同編集者: なし').click();
+  await writer.getByRole('combobox', { name: '共同編集者を追加' }).fill(name.replace(' ', '　'));
+  await option.click();
+  const audience = writer.getByRole('region', { name: '公開先の内訳' });
+  await expect(audience).toContainText('指定読者・共同編集者');
+  await expect(audience.getByRole('listitem')).toHaveCount(1);
+  await writer
+    .getByRole('region', { name: '指定読者' })
+    .getByRole('button', { name: `${name}さんを外す` })
+    .click();
+  await expect(audience).not.toContainText('指定読者');
+  await expect(audience).toContainText(`@${handle}`);
+  await reader.reload();
+  await expect(reader.getByRole('article')).toContainText('相談したい本文です。');
 });

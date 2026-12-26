@@ -3,6 +3,7 @@ import type { Words } from '../i18n/words';
 import type { LinkPreview } from './api';
 import { type AutosaveState, type Draft, type PublishTarget, publicationLabel } from './autosave';
 import { draftDiff } from './draft-diff';
+import { restrictedAudience } from './restricted-audience';
 
 /**
  * 書く画面の公開の確認。ノートの状態ごとの操作名と確認の中身を 1 つの表で決め、
@@ -37,14 +38,17 @@ export interface PublishPlan {
 export function publishPlan(
   { visibility, publishedRevision, readers }: PublishTarget,
   t: Words<'Publish'>,
-  /** 共同編集者がいるか */
-  shared = false,
+  coEditors: PublishTarget['readers'] = [],
 ): PublishPlan {
   const first = publishedRevision === null;
   const review = first ? 'settings' : 'changes';
   const privately = first ? 'firstPrivate' : 'privateRevision';
-  const audience = visibility === 'private' ? privately : visibility;
+  const people = visibility === 'restricted' ? restrictedAudience(readers, coEditors) : [];
+  const audience = visibility === 'restricted' && people.length === 0 ? 'unshared' : visibility;
+  const action = audience === 'private' ? privately : audience;
+  const share = audience === 'public' || audience === 'restricted';
   const done = {
+    unshared: 'unshared',
     public: first ? 'firstPublic' : 'publicRevision',
     restricted: first ? 'firstRestricted' : 'restrictedRevision',
     private: privately,
@@ -53,12 +57,15 @@ export function publishPlan(
     open: t(`openAction.${review}`),
     title: t(`dialogTitle.${review}`),
     review,
-    readers: t(`readers.${audience}`, { count: readers.length, shared: shared ? 'yes' : 'no' }),
-    confirm: t(`confirm.${audience}`),
-    agentConfirm: t(`agentConfirm.${visibility}`),
-    done: (revision) => t(`done.${done[visibility]}`, { revision }),
-    share: visibility !== 'private',
-    feedGuide: !first && visibility !== 'private',
+    readers: t(`readers.${action}`, {
+      count: people.length,
+      shared: people.some(({ role }) => role !== 'reader') ? 'yes' : 'no',
+    }),
+    confirm: t(`confirm.${action}`),
+    agentConfirm: t(`agentConfirm.${audience}`),
+    done: (revision) => t(`done.${done[audience]}`, { revision }),
+    share,
+    feedGuide: !first && share,
   };
 }
 

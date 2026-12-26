@@ -156,9 +156,9 @@ const restricted = (...readers: (typeof hanako)[]) => ({
 });
 /** 選んだ人の一覧と足す欄。読める人の欄か、共同編集者の欄 */
 const picker = (title: string) => document.querySelector(`section[aria-label="${title}"]`);
-const people = (title = '読める人') =>
+const people = (title = '指定読者') =>
   [...(picker(title)?.querySelectorAll('li') ?? [])].map((li) => li.textContent);
-const input = (title = '読める人') =>
+const input = (title = '指定読者') =>
   picker(title)?.querySelector<HTMLInputElement>('input[role=combobox]') ?? null;
 const options = () => [...document.querySelectorAll('[role=option]')];
 /** 足す欄に打って、候補が出るまで待つ */
@@ -185,7 +185,7 @@ it('「指定した人だけ」を選ぶと、読める人の一覧と足す欄�
   await choose('指定した人だけ');
   expect(chosen()).toEqual(['指定した人だけ']);
   expect(input()).not.toBeNull();
-  expect(document.body.textContent).toContain('まだ誰も指定していません');
+  expect(picker('指定読者')?.textContent).toContain('なし');
 });
 
 it('検索して選ぶと足し、すでに足した人は候補に出さない。足したあとは続けて検索できる', async () => {
@@ -409,8 +409,8 @@ it('読める人と共同編集者を続けて変えても、1 つずつ順に�
   const remove = (title: string, nth: number) =>
     click(picker(title)?.querySelectorAll('li button')[nth]);
 
-  await remove('読める人', 0);
-  await remove('読める人', 1);
+  await remove('指定読者', 0);
+  await remove('指定読者', 1);
   await remove('共同編集者', 0);
   expect(answers).toHaveLength(1);
   await answer(shown([taro], [hanako]));
@@ -422,4 +422,40 @@ it('読める人と共同編集者を続けて変えても、1 つずつ順に�
   expect(api.removeReader).toHaveBeenCalledTimes(2);
   expect(api.removeCoEditor).toHaveBeenCalledTimes(1);
   expect([people(), people('共同編集者')]).toEqual([[], []]);
+});
+
+it('同姓同名の候補を所属とユーザー名で見分けて選べる', async () => {
+  await showDraft(restricted());
+  users.list.mockResolvedValue({
+    users: [
+      { ...hanako, displayName: '田中 彩香', affiliation: '開発部' },
+      { ...taro, displayName: '田中 彩香', affiliation: '営業部' },
+    ],
+  });
+  await search('田中彩香');
+  expect(options().map((option) => option.textContent)).toEqual([
+    '田田中 彩香@hanako開発部',
+    '田田中 彩香@taro営業部',
+  ]);
+  api.addReader.mockResolvedValue(restricted(taro));
+  await click(options()[1]);
+  expect(api.addReader).toHaveBeenCalledWith({ id: 'n-1', handle: 'taro', publishedRevision: 1 });
+});
+
+it('共同編集者の候補がなければ別の探し方を案内する', async () => {
+  await showDraft(restricted());
+  users.list.mockResolvedValue({ users: [] });
+  await search('田中', '共同編集者');
+  expect(document.body.textContent).toContain('名前の一部かユーザー名');
+});
+
+it('兼任者はひとりと数え、指定読者から外したあとも共同編集者として表示する', async () => {
+  await showDraft({ ...restricted(hanako), coEditors: [hanako] });
+  const audience = () => document.querySelector('[aria-label="公開先の内訳"]')?.textContent;
+  expect(audience()).toContain('1 人');
+  expect(audience()).toContain('花子 @hanako指定読者・共同編集者');
+  api.removeReader.mockResolvedValue({ ...restricted(), coEditors: [hanako] });
+  await click(picker('指定読者')?.querySelector('button'));
+  expect(audience()).toContain('花子 @hanako共同編集者');
+  expect(document.body.textContent).not.toContain('まだ誰も指定していません');
 });

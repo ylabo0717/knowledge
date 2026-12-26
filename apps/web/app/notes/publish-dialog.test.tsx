@@ -138,6 +138,55 @@ it('指定した人だけなら、読める人の一覧と数を確かめられ�
   expect(fired).toContainEqual({ type: 'chooseReader', handle: 'hanako', reads: false });
 });
 
+it('宛先が空なら人を追加するか共有せずに確定でき、確定後に共有を案内しない', async () => {
+  const state = unpublished();
+  const target = { ...state.target, visibility: 'restricted' } as const;
+  await show({ ...state, target });
+  await press('公開設定へ');
+  const dialog = () => document.querySelector('[role=dialog]');
+  expect(dialog()?.querySelector('input[aria-label="読める人を追加"]')).not.toBeNull();
+  expect(dialog()?.textContent).toContain(
+    '共有するには、名前かユーザー名で読者を追加してください。',
+  );
+  await press('共有せずに確定');
+  await show({
+    ...state,
+    target: { ...target, publishedRevision: 1 },
+    lastPublish: { kind: 'published', revision: 1 },
+  });
+  expect(dialog()?.textContent).toContain('共有せずに確定しました');
+  expect(dialog()?.textContent).not.toContain('共有のリンク');
+});
+
+it.each([null, 1])(
+  '限定公開の確認で共同編集者の名前と役割も分かる（公開中の版 %s）',
+  async (publishedRevision) => {
+    const state = unpublished();
+    if (state.note.id === null) throw new Error('未作成');
+    const hanako = { id: 'u2', handle: 'hanako', displayName: '花子', disabled: false };
+    const taro = { id: 'u3', handle: 'taro', displayName: '太郎', disabled: false };
+    const target: AutosaveState['target'] = {
+      visibility: 'restricted',
+      publishedRevision,
+      readers: [hanako],
+    };
+    get.mockResolvedValue({ ...state.draft, visibility: 'restricted', revision: 1 });
+    await show({
+      ...state,
+      note: { ...state.note, coEditors: [taro] },
+      target,
+    });
+    await press(publishedRevision === null ? '公開設定へ' : '変更を確認');
+    const dialog = document.querySelector('[role=dialog]');
+    const people = dialog?.querySelectorAll('[aria-label="公開先の内訳"] li') ?? [];
+    expect([...people].map((row) => row.textContent)).toEqual([
+      '花子 @hanako指定読者',
+      '太郎 @taro共同編集者',
+    ]);
+    expect(dialog?.textContent).toContain('共同編集者を含む 2 人');
+  },
+);
+
 it('公開済みの「指定した人だけ」の公開先は、共同編集者には、自分が選んだとは書かずに名前で出す', async () => {
   const { target, ...state } = unpublished();
   const hanako = { id: 'u2', handle: 'hanako', displayName: '花子', disabled: false };

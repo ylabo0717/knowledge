@@ -151,7 +151,7 @@ describe('ノートの状態ごとの操作名と確認の中身（publishPlan�
     expect(feedGuide('public', null)).toBe(false);
     expect(feedGuide('restricted', null)).toBe(false);
     expect(feedGuide('public', 2)).toBe(true);
-    expect(feedGuide('restricted', 2)).toBe(true);
+    expect(feedGuide('restricted', 2)).toBe(false);
     expect(feedGuide('private', 2)).toBe(false);
   });
 
@@ -198,23 +198,36 @@ describe('ノートの状態ごとの操作名と確認の中身（publishPlan�
     expect(plan(2, people).agentConfirm).toContain('指定した人');
   });
 
-  it('共同編集者がいれば、読める人に「あなた」ではなく持ち主と共同編集者を挙げる', () => {
-    const reader = { id: 'a', handle: 'a', displayName: 'a', disabled: false };
-    const readers = (locale: 'ja' | 'en', people: PublishTarget['readers']) =>
+  it('指定読者も共同編集者もいなければ、共有せずに確定し、共有のリンクを案内しない', () => {
+    const disabled = { id: 'a', handle: 'a', displayName: 'a', disabled: true };
+    for (const publishedRevision of [null, 2]) {
+      const plan = publishPlan(
+        { visibility: 'restricted', publishedRevision, readers: [disabled] },
+        wordsIn('Publish'),
+      );
+      expect(plan.confirm).toBe('共有せずに確定');
+      expect(plan.agentConfirm).toContain('共有せずに');
+      expect(plan.done(3)).toBe('バージョン 3 を共有せずに確定しました');
+      expect(plan.share).toBe(false);
+    }
+  });
+
+  it('共同編集者は指定読者を兼ねても 1 人と数え、指定読者から外しても読める', () => {
+    const editor = { id: 'a', handle: 'a', displayName: 'a', disabled: false };
+    const reader = { id: 'b', handle: 'b', displayName: 'b', disabled: false };
+    const plan = (people: PublishTarget['readers'], locale: 'ja' | 'en' = 'ja') =>
       publishPlan(
-        { visibility: 'restricted', publishedRevision: null, readers: people },
+        { visibility: 'restricted', publishedRevision: 2, readers: people },
         wordsIn('Publish', locale),
-        true,
-      ).readers;
-    expect(readers('ja', [reader])).toBe(
-      '読めるのは、このノートの持ち主と共同編集者、指定した 1 人、管理者だけです。',
-    );
-    expect(readers('ja', [])).toBe(
-      '確定した内容を読めるのは、このノートの持ち主と共同編集者、管理者だけです。',
-    );
-    expect(readers('en', [])).toBe(
-      'Only the owner and co-editors of this note and admins can read the published version.',
-    );
+        [editor],
+      );
+    expect(plan([editor, reader]).readers).toContain('共同編集者を含む 2 人');
+    expect(plan([editor]).readers).toBe(plan([]).readers);
+    expect(plan([]).readers).toContain('共同編集者を含む 1 人');
+    expect(plan([], 'en').readers).toContain('co-editor');
+    expect(plan([]).confirm).toBe('指定した人だけに公開');
+    expect(plan([]).share).toBe(true);
+    expect(plan([]).feedGuide).toBe(true);
   });
 
   it('AI エージェントが確定を押すときに人に見せる文は、だれに見せるかを含む', () => {

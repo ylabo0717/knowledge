@@ -48,7 +48,6 @@ import {
   type WaitingAttachments,
 } from '../../lib/autosave';
 import { bodyLang } from '../../lib/body-words';
-import { hasCoEditors } from '../../lib/co-editing';
 import { endSentence } from '../../lib/end-sentence';
 import type { Rendered } from '../../lib/preview-updates';
 import {
@@ -73,6 +72,7 @@ import { actions, alert, hint, linkButton, plainChip, tagList, textLink } from '
 import { PublishCheckUsage } from '../usage-recorders';
 import { CommentsCheckbox, type CommentsSetting, useCommentsSetting } from './comments-setting';
 import { PeoplePicker } from './people-picker';
+import { RestrictedAudience } from './restricted-audience';
 
 /** 公開中の版を読む（GET /notes/{id}?format=markdown）。まだ公開していなければ（404）null、読めなければ failed */
 export async function readPublication(
@@ -332,7 +332,7 @@ function PublishReview({
   if (session.submitted !== null && outcome.kind === 'done' && note !== null) {
     return (
       <Published
-        plan={publishPlan(session.submitted, t, hasCoEditors(note))}
+        plan={publishPlan(session.submitted, t, note.coEditors)}
         id={note.id}
         revision={outcome.revision}
         leftover={outcome.leftover}
@@ -383,7 +383,7 @@ function Confirming({
   const t = useTranslations('Publish');
   const { target } = state;
   const note = createdNote(state);
-  const plan = publishPlan(target, t, hasCoEditors(note));
+  const plan = publishPlan(target, t, note?.coEditors);
   const confirmation = { draft: session.draft, target };
   // 開いたあとに、画面の内容が変わった（AI エージェントの書き込み、最新の内容の読み込みなど）
   const stale = !confirms(state, confirmation);
@@ -414,7 +414,12 @@ function Confirming({
     <>
       <div className="grid gap-1">
         <DialogTitle>{plan.title}</DialogTitle>
-        <DialogDescription>{plan.readers}</DialogDescription>
+        <DialogDescription>
+          {plan.readers}
+          {target.visibility === 'restricted' && !plan.share && (
+            <span className="block">{t(`addReaders.${plan.review}`)}</span>
+          )}
+        </DialogDescription>
       </div>
       <section
         aria-label={t('review')}
@@ -449,6 +454,12 @@ function Confirming({
             self={note?.id ?? null}
           />
         )}
+        {target.visibility === 'restricted' &&
+          plan.share &&
+          note !== null &&
+          (plan.review === 'changes' || note.coEditors.length > 0) && (
+            <RestrictedAudience readers={target.readers} coEditors={note.coEditors} />
+          )}
         {plan.review === 'settings' ? (
           <Settings
             state={state}
@@ -475,7 +486,7 @@ function Confirming({
           data-agent-confirm={plan.agentConfirm}
           onClick={confirm}
         >
-          <AudienceIcon visibility={state.target.visibility} />
+          {plan.share ? <AudienceIcon visibility={state.target.visibility} /> : <LockIcon />}
           {sending === 'sending'
             ? t('publishing')
             : sending === 'checking'

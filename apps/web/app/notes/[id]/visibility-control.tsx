@@ -11,6 +11,7 @@ import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { useServerValue } from '../../../lib/server-value';
 import { Failure } from '../../failure-message';
 import { PeoplePicker } from '../people-picker';
+import { RestrictedAudience } from '../restricted-audience';
 
 type Visibility = NoteDraft['visibility'];
 
@@ -213,6 +214,9 @@ export function VisibilityControl({
             <Failure className="m-0">{t('peopleMissing')}</Failure>
           ) : (
             <>
+              {visibility === 'restricted' && people.coEditors.length > 0 && (
+                <RestrictedAudience {...people} />
+              )}
               {choosable.readers(visibility) && (
                 <PeoplePicker
                   kind="Readers"

@@ -1040,16 +1040,21 @@
     "searching": "検索中…",
     "failed": "候補を読み込めませんでした。通信状況を確認して、もう一度入力してください。",
     "found": "候補が {count} 件あります",
-    "none": "「{q}」に一致する人は見つかりませんでした",
+    "none": "「{q}」に一致する人は見つかりませんでした。名前の一部かユーザー名で探してみてください。",
     "already": "「{q}」に一致する人はすでに全員指定しています",
     "tooMany": "「{q}」に一致する人が多いため、まだ指定していない人を表示できません。検索する文字を増やしてください。"
   },
   "Readers": {
-    "title": "読める人",
-    "empty": "まだ誰も指定していません",
+    "title": "指定読者",
+    "empty": "なし",
+    "breakdown": "公開先の内訳",
+    "audience": "持ち主と管理者のほかに読める人（{count} 人）",
+    "reader": "指定読者",
+    "coEditor": "共同編集者",
+    "both": "指定読者・共同編集者",
     "guide": "指定した人には、ノートが読めるようになったときに通知します。公開範囲を変更すると、指定した人の一覧は消えます。",
     "add": "読める人を追加",
-    "agentRemove": "{name}さんがこのノートを読めないようにする",
+    "agentRemove": "{name}さんを指定読者から外す",
     "agentAdd": "{name}さんがこのノートを読めるようにする"
   },
   "CoEditors": {
@@ -1339,24 +1344,32 @@
       "settings": "公開設定",
       "changes": "変更を確認"
     },
+    "addReaders": {
+      "settings": "共有するには、名前かユーザー名で読者を追加してください。",
+      "changes": "共有するには、ノートを読む画面の「公開範囲」で読者を追加してください。"
+    },
     "readers": {
       "public": "ログインした人は全員読めます。",
-      "restricted": "{shared, select, yes {{count, plural, =0 {確定した内容を読めるのは、このノートの持ち主と共同編集者、管理者だけです。} other {読めるのは、このノートの持ち主と共同編集者、指定した {count} 人、管理者だけです。}}} other {{count, plural, =0 {確定した内容を読めるのは、あなたと管理者だけです。} other {読めるのは、あなたと、指定した {count} 人と、管理者だけです。}}}}",
+      "restricted": "{shared, select, yes {持ち主と管理者のほかに、共同編集者を含む {count} 人が読めます。} other {読めるのは、あなたと、指定した {count} 人と、管理者だけです。}}",
+      "unshared": "確定した内容を読めるのは、あなたと管理者だけです。",
       "firstPrivate": "非公開です。確定した内容を読めるのは、あなたと管理者だけです。下書きは、これまでどおりあなただけに見えます。",
       "privateRevision": "非公開のままです。確定した内容を読めるのは、あなたと管理者だけです。下書きは、これまでどおりあなただけに見えます。"
     },
     "confirm": {
+      "unshared": "共有せずに確定",
       "public": "全員に公開",
       "restricted": "指定した人だけに公開",
       "firstPrivate": "非公開で確定",
       "privateRevision": "非公開のまま確定"
     },
     "agentConfirm": {
+      "unshared": "下書きを共有せずに確定し、自分と管理者だけが読めるようにする",
       "public": "下書きの内容を公開し、全員に見せる",
-      "restricted": "下書きの内容を公開し、指定した人と管理者に見せる",
+      "restricted": "下書きの内容を公開し、指定した人と共同編集者、管理者に見せる",
       "private": "下書きの内容を確定し、自分と管理者が読めるようにする"
     },
     "done": {
+      "unshared": "バージョン {revision} を共有せずに確定しました",
       "firstPublic": "全員に公開しました",
       "firstRestricted": "指定した人だけに公開しました",
       "firstPrivate": "バージョン {revision} を非公開で確定しました",
@@ -1374,7 +1387,7 @@
       "restricted": "指定した人だけ（自分が選んだ人と管理者）",
       "private": "非公開（自分と管理者だけ）"
     },
-    "restrictedTo": "指定した人だけ（{count, plural, =0 {まだ誰も指定していない} other {{names}}}）",
+    "restrictedTo": "指定した人だけ（{count, plural, =0 {指定読者なし} other {{names}}}）",
     "nameSeparator": "、",
     "targetText": "{audience}・{published, select, yes {バージョン {revision} を公開中} other {まだ公開していない}}"
   },

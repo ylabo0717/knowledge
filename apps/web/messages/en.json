@@ -1040,16 +1040,21 @@
     "searching": "Searching…",
     "failed": "Couldn't load people. Check your connection and type again.",
     "found": "{count, plural, one {# match} other {# matches}}",
-    "none": "No one matches “{q}”",
+    "none": "No one matches “{q}”. Try part of the name or the username.",
     "already": "Everyone who matches “{q}” is already on the list",
     "tooMany": "Too many people match “{q}” to show the ones you haven't added. Type more of the name."
   },
   "Readers": {
-    "title": "Who can read",
-    "empty": "No one chosen yet",
+    "title": "Designated readers",
+    "empty": "None",
+    "breakdown": "Audience by role",
+    "audience": "Readers and co-editors ({count}). The owner and admins also have access.",
+    "reader": "Reader",
+    "coEditor": "Co-editor",
+    "both": "Reader and co-editor",
     "guide": "People you choose are notified when they can read the note. If you switch to another visibility, this list is cleared.",
     "add": "Add people who can read",
-    "agentRemove": "Stop {name} from reading this note",
+    "agentRemove": "Remove {name} as a designated reader",
     "agentAdd": "Let {name} read this note"
   },
   "CoEditors": {
@@ -1339,29 +1344,37 @@
       "settings": "Publish settings",
       "changes": "Review changes"
     },
+    "addReaders": {
+      "settings": "To share, add readers by name or username.",
+      "changes": "To share, open the note and add readers under Visibility."
+    },
     "readers": {
       "public": "Everyone who logs in can read this note.",
-      "restricted": "{shared, select, yes {{count, plural, =0 {Only the owner and co-editors of this note and admins can read the published version.} one {Only the owner and co-editors of this note, the person chosen, and admins can read it.} other {Only the owner and co-editors of this note, the # people chosen, and admins can read it.}}} other {{count, plural, =0 {Only you and admins can read the published version.} one {Only you, the person you chose, and admins can read it.} other {Only you, the # people you chose, and admins can read it.}}}}",
+      "restricted": "{shared, select, yes {Only the owner, admins, and {count, plural, one {one co-editor} other {# people including co-editors}} can read this version.} other {Only you, {count, plural, one {the person you chose} other {the # people you chose}}, and admins can read it.}}",
+      "unshared": "Only you and admins can read this version.",
       "firstPrivate": "This note is private. Only you and admins can read the published version. As before, only you can see your draft.",
       "privateRevision": "This note stays private. Only you and admins can read the published version. As before, only you can see your draft."
     },
     "confirm": {
+      "unshared": "Save without sharing",
       "public": "Publish to everyone",
       "restricted": "Publish to specific people",
       "firstPrivate": "Save version as private",
       "privateRevision": "Save and keep private"
     },
     "agentConfirm": {
+      "unshared": "Save the draft without sharing it. Only you and admins can read it.",
       "public": "Publish the draft and show it to everyone",
-      "restricted": "Publish the draft and show it to the people chosen and admins",
+      "restricted": "Publish the draft and show it to selected readers, co-editors, and admins",
       "private": "Publish the draft so that you and admins can read it"
     },
     "done": {
+      "unshared": "Version {revision} saved without sharing.",
       "firstPublic": "Published to everyone",
-      "firstRestricted": "Published to the people you chose",
+      "firstRestricted": "Published to selected people",
       "firstPrivate": "Version {revision} saved as private",
       "publicRevision": "Version {revision} published to everyone",
-      "restrictedRevision": "Version {revision} published to the people you chose",
+      "restrictedRevision": "Version {revision} published to selected people",
       "privateRevision": "Version {revision} saved. The note is still private."
     },
     "wait": {
@@ -1374,7 +1387,7 @@
       "restricted": "Specific people (people you choose and admins)",
       "private": "Private (only you and admins)"
     },
-    "restrictedTo": "Specific people ({count, plural, =0 {no one chosen yet} other {{names}}})",
+    "restrictedTo": "Specific people ({count, plural, =0 {no readers selected} other {{names}}})",
     "nameSeparator": ", ",
     "targetText": "{audience} · {published, select, yes {version {revision} is published} other {not published yet}}"
   },
