@@ -8,6 +8,7 @@ import {
   heatLevel,
   nextMonthReturns,
   notesReadBy,
+  partialReason,
   percent,
   questRows,
   questTotals,
@@ -216,4 +217,17 @@ it('タグの表は、選んだ列の多い順に並べる。同じ値は読ま�
     'なし・少',
   ]);
   expect(sortThemes(themes, 'reads').map((t) => t.reads)).toEqual([9, 7, 5, 3, 1]);
+});
+
+describe('ほかの期間と比べられない理由', () => {
+  const period = { from: '2026-09-01', complete: false };
+
+  it('はじめのほうの記録が残っていない期間を、まだ途中の期間と分ける', () => {
+    expect(partialReason(period, '2026-09-27')).toBe('recordsMissing');
+    expect(partialReason(period, '2026-09-01')).toBe('ongoing');
+  });
+
+  it('比べられる期間には、理由がない', () => {
+    expect(partialReason({ ...period, complete: true }, '2026-08-01')).toBeUndefined();
+  });
 });

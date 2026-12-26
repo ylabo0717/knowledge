@@ -2923,7 +2923,8 @@
     }
   },
   "UsageCharts": {
-    "partial": "{label} (in progress)",
+    "ongoing": "{label} (in progress)",
+    "recordsMissing": "{label} (some records missing)",
     "showTable": "View as table",
     "people": "{count, plural, one {# person} other {# people}}"
   },

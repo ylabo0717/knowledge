@@ -2923,7 +2923,8 @@
     }
   },
   "UsageCharts": {
-    "partial": "{label}（途中）",
+    "ongoing": "{label}（途中）",
+    "recordsMissing": "{label}（一部の記録なし）",
     "showTable": "表で見る",
     "people": "{count}人"
   },

@@ -235,7 +235,7 @@ export interface UsageDistribution {
   recordedSince: string | null;
   /** 分布と分け方で数えた人（登録していて、無効でない人） */
   people: number;
-  /** to までの YEAR_DAYS 日の、使った日数ごとの人数。記録がそれより短ければ、記録を始めた日から数える */
+  /** to までの YEAR_DAYS 日の、使った日数ごとの人数。記録がそれより短ければ、recordedSince から数える */
   daysUsed: DayRange & { bins: DaysUsedBin[] };
   /**
    * daysUsed と同じ期間の、読んだ回数ごとの人数。topTenth は、いちばん多く読む 1 割の人が読んだ回数の、全体に占める割合（0〜1）。

@@ -210,17 +210,19 @@ export class MemoryUsageStatsRepository implements UsageStatsRepository {
     }
     const counts = new Map<string, ActiveUserCounts>();
     for (const [userId, periods] of periodsOf) {
+      const first = [...periods].filter((p) => inRange(p, range)).toSorted()[0];
+      if (first === undefined) continue;
       const last = known
-        .filter((k) => k.userId === userId && k.day < range.from)
+        .filter((k) => k.userId === userId && k.day < first)
         .map((k) => periodStart(unit, k.day))
         .toSorted()
         .at(-1);
-      if (last !== undefined) periods.add(last);
+      const seen = new Set(last === undefined ? periods : [...periods, last]);
       for (const period of periods) {
         if (!inRange(period, range)) continue;
         const c = counts.get(period) ?? { continuing: 0, returning: 0, first: 0 };
-        if (periods.has(shiftPeriod(unit, period, -1))) c.continuing++;
-        else if ([...periods].some((p) => p < period)) c.returning++;
+        if (seen.has(shiftPeriod(unit, period, -1))) c.continuing++;
+        else if ([...seen].some((p) => p < period)) c.returning++;
         else c.first++;
         counts.set(period, c);
       }

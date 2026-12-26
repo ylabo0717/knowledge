@@ -231,14 +231,11 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
     counted: SQL,
     known: SQL,
   ): Promise<Map<string, ActiveUserCounts>> {
-    // 範囲の中では 1 つ前に使った期間を並べて見つけ、人ごとに最初の期間だけ、範囲より前を索引で引く
+    // 範囲の中では 1 つ前に使った期間を並べて見つけ、人ごとに最初の期間だけ、範囲より前を索引で引く。
+    // known は範囲で切らない。保存期間が範囲の途中から始まると、消えた日が範囲の中にもあるため
     const rows = await this.db.execute<{ period: string } & Record<keyof ActiveUserCounts, number>>(
       sql`
-        with known as (
-          select user_id, max(day) as day from (${known}) k(user_id, day)
-          where day < ${range.from} group by user_id
-        ),
-        used as (
+        with used as (
           select user_id, ${periodOf(unit, sql`day`)} as period
           from user_active_days where day between ${range.from} and ${range.to} and ${counted}
           group by 1, 2
@@ -246,6 +243,11 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
         ordered as (
           select user_id, period, lag(period) over (partition by user_id order by period) as previous
           from used
+        ),
+        known as (
+          select k.user_id, max(k.day) as day
+          from (${known}) k(user_id, day) join ordered using (user_id)
+          where previous is null and k.day < period group by k.user_id
         ),
         resolved as (
           select period, coalesce(previous, ${periodOf(

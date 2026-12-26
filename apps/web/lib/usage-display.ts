@@ -61,6 +61,17 @@ export interface Period {
   complete: boolean;
 }
 
+/** ほかの期間と比べられない理由。recordsMissing は、はじめのほうの記録が残っていない（終わっていても、まだ途中でも） */
+export type PartialReason = 'ongoing' | 'recordsMissing';
+
+export function partialReason(
+  { from, complete }: Pick<Period, 'from' | 'complete'>,
+  recordedSince: string | null,
+): PartialReason | undefined {
+  if (complete) return undefined;
+  return recordedSince !== null && from < recordedSince ? 'recordsMissing' : 'ongoing';
+}
+
 /** 割合を整数の % にする。割る数が 0 なら「−」 */
 export function percent(part: number, whole: number): string {
   return whole === 0 ? '−' : `${Math.round((part / whole) * 100)}%`;

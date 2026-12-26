@@ -5,6 +5,7 @@ import { segments } from '../../../components/ui/surface';
 import type { UsageSeries } from '../../../lib/api';
 import {
   type Period,
+  partialReason,
   USAGE_PAGES,
   USAGE_UNITS,
   type UsagePage,
@@ -23,16 +24,21 @@ export const dayBefore = (day: string) =>
 /** 推移の i 番目の期間の、グラフと表での名前 */
 export function periodNames(
   { periodLabel, rangeLabel }: UsageWords,
-  { unit, points }: { unit: UsageSeries['unit']; points: Period[] },
+  {
+    unit,
+    points,
+    recordedSince,
+  }: Pick<UsageSeries, 'unit' | 'recordedSince'> & { points: Period[] },
   i: number,
 ) {
-  const { from, to, complete } = points[i] as Period;
+  const point = points[i] as Period;
+  const { from, to } = point;
   const label = periodLabel(unit, from, points[i - 1]?.from);
   return {
     key: from,
     label,
     title: unit === 'week' ? rangeLabel({ from, to }) : periodLabel(unit, from),
-    partial: !complete,
+    partial: partialReason(point, recordedSince),
   };
 }
 
