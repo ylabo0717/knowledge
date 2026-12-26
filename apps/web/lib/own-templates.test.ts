@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { jaNoteWords, wordsIn } from '../i18n/testing';
 import { insertTemplateSpec, ownTemplateSource, type TemplateApi } from './own-templates';
 import { show, stateOf } from './testing/marked-state';
+import { until } from './testing/until';
 
 /** 自分のノートのうち、タグ「ひな形」の付いたものとして templates を返す API */
 function apiWith(templates: { id: string; title: string; provisionalTitle?: string | null }[]) {
@@ -102,7 +103,7 @@ describe('候補を選んだとき', () => {
       minutes,
       Promise.resolve({ markdown: '## 日時\n\n## 場所' }),
     );
-    await vi.waitFor(() => expect(report).toHaveBeenCalled());
+    await until(() => expect(report).toHaveBeenCalled());
     expect(getDraft).toHaveBeenCalledWith({ id: 't-1' });
     expect(show(editor.state)).toBe('前\n\n## 日時\n«»\n## 場所');
     expect(report.mock.calls).toEqual([[null]]);
@@ -120,7 +121,7 @@ describe('候補を選んだとき', () => {
       const { editor, report } = await pick('前\n\n/議事«»', minutes, draft);
       editor.dispatch({ changes });
       arrive({ markdown: '## 日時' });
-      await vi.waitFor(() => expect(report).toHaveBeenCalled());
+      await until(() => expect(report).toHaveBeenCalled());
       expect(show(editor.state)).toBe(after);
       expect(report.mock.calls).toEqual([[expect.stringContaining('本文が変わった')]]);
     }
@@ -132,7 +133,7 @@ describe('候補を選んだとき', () => {
       minutes,
       Promise.reject(new Error('届かない')),
     );
-    await vi.waitFor(() => expect(report).toHaveBeenCalled());
+    await until(() => expect(report).toHaveBeenCalled());
     expect(show(editor.state)).toBe('/議事«»');
     expect(report.mock.calls).toEqual([[expect.stringContaining('読み込めませんでした')]]);
   });

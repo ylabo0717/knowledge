@@ -1,8 +1,13 @@
-import { EmbeddingConnectionError, failureReason } from '@knowledge/core';
+import { failureReason } from '@knowledge/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FakeTei } from '../testing/fake-tei.js';
 import { ManualTimers } from '../testing/manual-timers.js';
-import { describeEmbedder } from './contract.js';
+import {
+  describeEmbedder,
+  describeEmbeddingConnector,
+  failureOf,
+  OTHER_MODEL,
+} from './contract.js';
 import {
   semanticSearchFromEnv,
   TEI_CHECK_TIMEOUT_MS,
@@ -25,6 +30,14 @@ beforeAll(async () => {
 afterAll(async () => {
   await tei?.close();
 });
+
+/** もう待ち受けていない推論サーバーの URL */
+async function closedUrl(): Promise<string> {
+  const closed = await FakeTei.start();
+  const { url } = closed;
+  await closed.close();
+  return url;
+}
 
 describeEmbedder('tei', async () => new TeiEmbedder({ url: tei.url, model }));
 
@@ -84,9 +97,7 @@ describe('TeiEmbedder', () => {
     timers.advance(TEI_TIMEOUT_MS);
     expect(await timedOut).toBe('EmbeddingError TIMEOUT');
 
-    const stopped = await FakeTei.start();
-    const unreachable = new TeiEmbedder({ url: stopped.url, model });
-    await stopped.close();
+    const unreachable = new TeiEmbedder({ url: await closedUrl(), model });
     expect(await reasonOf(unreachable)).toBe('TypeError ECONNREFUSED');
   });
 
@@ -124,25 +135,32 @@ describe('TeiEmbedder', () => {
   });
 
   it('推論サーバーに届かなければ失敗にする', async () => {
-    const closed = await FakeTei.start();
-    const url = closed.url;
-    await closed.close();
-    await expect(new TeiEmbedder({ url, model }).embed(['本文'])).rejects.toThrow();
+    await expect(
+      new TeiEmbedder({ url: await closedUrl(), model }).embed(['本文']),
+    ).rejects.toThrow();
   });
+});
+
+describeEmbeddingConnector('tei', async (state) => {
+  tei.reply = embedReply;
+  tei.info =
+    state === 'other_model'
+      ? { model_id: OTHER_MODEL.model, model_sha: OTHER_MODEL.revision }
+      : { model_id: model.name, model_sha: model.revision };
+  return {
+    connector: new TeiConnector(512, TEI_TIMEOUT_MS, new ManualTimers()),
+    server: {
+      url: state === 'unreachable' ? await closedUrl() : tei.url,
+      model: model.name,
+      revision: model.revision,
+    },
+  };
 });
 
 describe('TeiConnector', () => {
   const server = { url: '', model: model.name, revision: model.revision };
   const check = (changes = {}, timers = new ManualTimers()) =>
     new TeiConnector(512, 1_000, timers).check({ ...server, url: tei.url, ...changes });
-  const failureOf = (checked: Promise<void>) =>
-    checked.then(
-      () => null,
-      (error: unknown) => {
-        if (!(error instanceof EmbeddingConnectionError)) throw error;
-        return { reason: error.reason, actual: error.actual };
-      },
-    );
   beforeEach(() => {
     tei.reply = embedReply;
     tei.info = null;
@@ -183,7 +201,7 @@ describe('TeiConnector', () => {
     expect(await failureOf(checkModel())).toMatchObject({ reason: 'model_mismatch' });
   });
 
-  it('次元の違うモデル・埋め込めないサーバー・届かないサーバー・返事のないサーバーを見分ける', async () => {
+  it('次元の違うモデル・埋め込めないサーバー・返事のないサーバーを見分ける', async () => {
     tei.reply = () => ({ status: 200, body: [new Array(768).fill(0)] });
     expect(await failureOf(check())).toMatchObject({ reason: 'dimensions' });
     for (const reply of [
@@ -193,10 +211,6 @@ describe('TeiConnector', () => {
       tei.reply = () => reply;
       expect(await failureOf(check())).toMatchObject({ reason: 'not_embedding' });
     }
-    const closed = await FakeTei.start();
-    const { url } = closed;
-    await closed.close();
-    expect(await failureOf(check({ url }))).toMatchObject({ reason: 'unreachable' });
 
     tei.reply = () => 'hang';
     const timers = new ManualTimers();

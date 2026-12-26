@@ -15,10 +15,13 @@ import {
 import { noteSyntax } from './markdown-syntax';
 import { parsed } from './testing/parsed-state';
 
+/** 原稿の終わりまで読んだ見出しの、段と文字と行 */
+const headingsIn = (state: EditorState) =>
+  sourceHeadings(state, syntaxTree(state)).map(({ level, text, line }) => ({ level, text, line }));
 const headingsOf = (doc: string) =>
-  sourceHeadings(
+  headingsIn(
     parsed(EditorState.create({ doc, extensions: [markdown({ extensions: noteSyntax })] })),
-  ).map(({ level, text, line }) => ({ level, text, line }));
+  );
 
 describe('原稿の見出し（sourceHeadings）', () => {
   it('最上位の見出しを原稿の順に、段と文字と行で返す。同じ文字の見出しもそれぞれ返す', () => {
@@ -135,9 +138,7 @@ describe('原稿の見出し（sourceHeadings）', () => {
           extensions: [markdown({ extensions: noteSyntax })],
         }),
       );
-      const shape = (state: EditorState) =>
-        sourceHeadings(state).map(({ level, text, line }) => ({ level, text, line }));
-      expect(shape(edited)).toEqual(shape(fresh));
+      expect(headingsIn(edited)).toEqual(headingsIn(fresh));
     }
   });
 

@@ -15,6 +15,18 @@ import { createEmptyTestDatabase, createTestDatabase, type TestDatabase } from '
  */
 const baseUrl = process.env.TEST_DATABASE_URL;
 
+// 当てる側（drizzle-orm）は、最後に当てたものより when が新しいものだけを当て、古いものは何も言わずに飛ばす。
+// main を取り込んで番号を振り直すときは、消して db:generate で作り直す（番号だけを書き換えると、when が古いまま残る）
+it('マイグレーションの作った日時（when）は番号の順に新しくなり、途中まで当てた DB でも飛ばされない', () => {
+  const { entries } = JSON.parse(
+    readFileSync(new URL('../drizzle/meta/_journal.json', import.meta.url), 'utf8'),
+  ) as { entries: { tag: string; when: number }[] };
+  const skipped = entries.filter(({ when }, i) =>
+    entries.slice(0, i).some((earlier) => earlier.when >= when),
+  );
+  expect(skipped.map(({ tag }) => tag)).toEqual([]);
+});
+
 describe.skipIf(!baseUrl)('マイグレーション', () => {
   let testDb: TestDatabase;
 
