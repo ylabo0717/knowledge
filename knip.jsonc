@@ -1,0 +1,25 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  // パッケージの index.ts の export も、ほかのパッケージが使っていなければ落とす（どのパッケージも外に公開しない）
+  "includeEntryExports": true,
+  // 同じファイルの中で使っていれば、不要なコードではない
+  "ignoreExportsUsedInFile": true,
+  // 要らなくなった例外が残っていたら落とす
+  "treatConfigHintsAsErrors": true,
+  "workspaces": {
+    ".": {
+      // 人か AI エージェントが、手順書や Skill のとおりにコマンドで動かすもの
+      "entry": [".claude/skills/*/scripts/**/*.{mjs,mts}", "plugins/*/skills/*/scripts/*.mjs"],
+      // グローバルに入っているものを使う（理由は page.mjs）
+      "ignoreDependencies": ["playwright"]
+    },
+    "apps/api": {
+      // コンテナの中で、コマンドで動かすもの
+      "entry": ["src/{login-link,migrate}.ts"]
+    },
+    "packages/adapters": {
+      // pdf-worker.ts が、中のフォントのファイルを実行時に探して読む
+      "ignoreDependencies": ["@fontsource-variable/noto-sans-jp"]
+    }
+  }
+}

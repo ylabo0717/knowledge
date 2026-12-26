@@ -959,7 +959,6 @@ export const searchCoverage = z.enum([
   'attachment',
   'semantic',
 ]);
-export type SearchCoverage = z.infer<typeof searchCoverage>;
 
 /**
  * 公開してから検索とフィードに出るまでの目安。ジョブ処理（apps/worker）が公開のイベントを 1 秒おきに配るので、

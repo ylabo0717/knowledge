@@ -128,14 +128,6 @@ export function matchesSearch(
 }
 
 /**
- * 探した語が、公開中の版のどこで一致したか（題にある語は本文になくてもよい）。semantic: 語ではなく意味の近さで見つけた（意味検索だけで見つけた）。
- * body: 題にない語がどれも、本文の読む画面に文字として出るところの 1 つの節にそろった。sections: 題にない語が、画面に出るところの別々の節に散った。
- * source: 題にない語のどれかが、本文の原文にだけあって画面に出ないところ（リンクの行き先など）にしかない（どの語も題にあれば、
- * 本文では画面に出ないところにだけある）。title: どの語も本文にない（題だけに一致した）。attachment: 題にも本文にもない語が、添付ファイルの文字にある
- */
-export type MatchedIn = 'body' | 'sections' | 'source' | 'title' | 'attachment' | 'semantic';
-
-/**
  * 探した語がどこでそろったか（検索の結果のカードの印）。強いものから順に決める。
  * title: どの語も題にある（本文にもあってよい）。section: 題にない語があり、どの語も本文の読む画面に出る 1 つの節にある。
  * titleAndSection: 題にない語は画面に出る 1 つの節にそろい、その節にない語は題にある。sections: 題にない語が画面に出る別々の節に散った。
@@ -145,7 +137,13 @@ export type MatchedIn = 'body' | 'sections' | 'source' | 'title' | 'attachment' 
 export type Coverage =
   'title' | 'section' | 'titleAndSection' | 'sections' | 'source' | 'attachment' | 'semantic';
 
-/** 検索の結果に添える根拠。抜粋と節の見出しは、本文で一致したところから作る */
+/**
+ * 検索の結果に添える根拠。抜粋と節の見出しは、本文で一致したところから作る。
+ * matchedIn は、探した語が、公開中の版のどこで一致したか（題にある語は本文になくてもよい）。semantic: 語ではなく意味の近さで見つけた（意味検索だけで見つけた）。
+ * body: 題にない語がどれも、本文の読む画面に文字として出るところの 1 つの節にそろった。sections: 題にない語が、画面に出るところの別々の節に散った。
+ * source: 題にない語のどれかが、本文の原文にだけあって画面に出ないところ（リンクの行き先など）にしかない（どの語も題にあれば、
+ * 本文では画面に出ないところにだけある）。title: どの語も本文にない（題だけに一致した）。attachment: 題にも本文にもない語が、添付ファイルの文字にある
+ */
 export type SearchEvidence =
   | {
       matchedIn: 'body' | 'source' | 'title';
