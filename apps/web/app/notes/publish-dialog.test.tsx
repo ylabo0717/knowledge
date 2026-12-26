@@ -152,6 +152,15 @@ it('公開済みの「指定した人だけ」の公開先は、共同編集者�
   expect(document.body.textContent).toContain('自分が選んだ人');
 });
 
+it('非公開のノートを確定できたか分からないとき、公開したようには書かない', async () => {
+  const state = unpublished();
+  await show({ ...state, publishTrouble: { kind: 'unknown', checking: false, sent: state.draft } });
+  await press('公開設定へ');
+  const alert = document.querySelector('[role=dialog] [role=alert]')?.textContent;
+  expect(alert).toContain('確定できたかを確認できませんでした');
+  expect(alert).not.toContain('公開');
+});
+
 it('確定を続けて押しても結果が読めるよう、結果に替わった直後は、同じ位置に出たものに覆いを重ね、外を押しても閉じない', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const state = unpublished();

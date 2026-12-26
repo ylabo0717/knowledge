@@ -504,6 +504,7 @@ function Editor({
 
   const label = statusLabel(state);
   const publication = publicationLabel(state);
+  const closed = closedOf(state.target.visibility);
   const created = createdNote(state);
   const readPath = created && `/notes/${created.id}`;
 
@@ -597,11 +598,7 @@ function Editor({
     // 列の幅は面の幅に合わせる（既定の auto のままだと、エディターの中身の幅まで広がって狭い画面ではみ出す）
     <div ref={screen} className="grid grid-cols-[minmax(0,1fr)] gap-3">
       <div className="flex min-h-[1.7em] flex-wrap items-center gap-x-2 gap-y-1 text-meta text-muted">
-        {publication && (
-          <p className={`${badge} m-0`}>
-            {t(`publication.${publication}`, closedOf(state.target.visibility))}
-          </p>
-        )}
+        {publication && <p className={`${badge} m-0`}>{t(`publication.${publication}`, closed)}</p>}
         {/* 公開の状態は左に寄せ、公開先と公開の操作・履歴は右に寄せる */}
         <span aria-hidden="true" className="grow" />
         {/* 確認を開くボタン（「公開設定へ」「変更を確認」）と公開の確認。添付が本文に入るまでは押させず、わけを出す */}
@@ -642,19 +639,14 @@ function Editor({
         <div role="alert" className={alert}>
           <p className="m-0">
             <FailureMessage>
-              {publishTroubleText(
-                state.publishTrouble,
-                publishPlan(state.target, tp).open,
-                state.target.visibility,
-                tp,
-              )}
+              {publishTroubleText(state.publishTrouble, publishPlan(state.target, tp), tp)}
             </FailureMessage>
           </p>
           {state.publishTrouble.kind === 'unknown' && !state.publishTrouble.checking && (
             <div className={`${actions} mt-2`}>
               <Button onClick={() => fire({ type: 'checkPublication' })}>
                 <RefreshIcon />
-                {tp('check', closedOf(state.target.visibility))}
+                {tp('check', closed)}
               </Button>
             </div>
           )}
@@ -746,7 +738,7 @@ function Editor({
             role="status"
             className={`m-0 text-meta ${label === 'failed' || label === 'stopped' ? 'font-semibold text-danger' : 'text-muted'}`}
           >
-            {label && t(`status.${label}`)}
+            {label && t(`status.${label}`, closed)}
           </p>
         }
       >

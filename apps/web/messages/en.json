@@ -1245,7 +1245,7 @@
     "aiGeneratedHint": "Check this box if AI wrote half or more of the note",
     "status": {
       "saving": "Saving…",
-      "publishing": "Publishing…",
+      "publishing": "{closed, select, yes {Saving version…} other {Publishing…}}",
       "failed": "Couldn't save",
       "stopped": "Autosave paused",
       "unsaved": "Unsaved",
@@ -1271,9 +1271,9 @@
     },
     "trouble": {
       "failed": "{message} Your draft is saved.",
-      "checking": "Your draft is saved, but we couldn't confirm that it was {closed, select, yes {saved as a version. Checking…} other {published. Checking the publish status…}}",
-      "unknown": "Your draft is saved, but we couldn't confirm that it was {closed, select, yes {saved as a version} other {published}}. We won't retry automatically.",
-      "notPublished": "{closed, select, yes {We checked, but couldn't confirm that this content was saved as a version. Your draft is saved. To save a version,} other {We checked, but couldn't confirm that this content was published. Your draft is saved. To publish it,}} select “{open}” again."
+      "checking": "{closed, select, yes {Your draft is saved, but we couldn't confirm that the version was saved. Checking again…} other {Your draft is saved, but we couldn't confirm that it was published. Checking the publish status…}}",
+      "unknown": "{closed, select, yes {Your draft is saved, but we couldn't confirm that the version was saved. We won't retry automatically.} other {Your draft is saved, but we couldn't confirm that it was published. We won't retry automatically.}}",
+      "notPublished": "{closed, select, yes {We checked again, but couldn't confirm that this content was saved as a version. Your draft is saved. To save a version, select “{open}” again.} other {We checked, but couldn't confirm that this content was published. Your draft is saved. To publish it, select “{open}” again.}}"
     },
     "current": "{visibility} · <a>Version {publishedRevision}</a> {closed, select, yes {saved} other {published}}",
     "targetChanged": "The visibility changed on another screen. Select “{open}” and check again.",
@@ -1312,9 +1312,9 @@
     "appearance": "How it will look",
     "creatingPreview": "Creating preview…",
     "base": {
-      "missing": "Couldn't find the published version (it may be in the trash, or you may no longer have access)",
-      "failed": "Couldn't load the published version. Check your connection.",
-      "loading": "Loading the published version…",
+      "missing": "Couldn't find the {closed, select, yes {saved} other {published}} version (it may be in the trash, or you may no longer have access)",
+      "failed": "Couldn't load the {closed, select, yes {saved} other {published}} version. Check your connection.",
+      "loading": "Loading the {closed, select, yes {saved} other {published}} version…",
       "reload": "Reload",
       "guide": "{message} Reload to continue."
     },

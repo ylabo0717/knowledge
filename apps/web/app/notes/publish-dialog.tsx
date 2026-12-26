@@ -118,21 +118,19 @@ export function SecretWarning({ secrets }: { secrets: SecretScan }) {
   );
 }
 
-/** 公開がうまくいかなかったときの文。下書きは保存してあることと、公開は送り直していないことを伝える。open は確認を開くボタンの名前 */
+/** 公開がうまくいかなかったときの文。下書きは保存してあることと、公開は送り直していないことを伝える。open は確認を開くボタンの名前（publishPlan） */
 export function publishTroubleText(
   trouble: PublishTrouble,
-  open: string,
-  visibility: PublishTarget['visibility'],
+  { open, closed }: Pick<PublishPlan, 'open' | 'closed'>,
   t: Words<'Publish'>,
 ): string {
-  const closed = closedOf(visibility);
   switch (trouble.kind) {
     case 'failed':
       return t('trouble.failed', { message: endSentence(trouble.message) });
     case 'unknown':
-      return t(trouble.checking ? 'trouble.checking' : 'trouble.unknown', closed);
+      return t(trouble.checking ? 'trouble.checking' : 'trouble.unknown', { closed });
     case 'notPublished':
-      return t('trouble.notPublished', { open, ...closed });
+      return t('trouble.notPublished', { open, closed });
   }
 }
 
@@ -386,9 +384,9 @@ function Confirming({
 }) {
   const t = useTranslations('Publish');
   const { target } = state;
-  const closed = closedOf(target.visibility);
   const note = createdNote(state);
   const plan = publishPlan(target, t, hasCoEditors(note));
+  const { closed } = plan;
   const confirmation = { draft: session.draft, target };
   // 開いたあとに、画面の内容が変わった（AI エージェントの書き込み、最新の内容の読み込みなど）
   const stale = !confirms(state, confirmation);
@@ -431,7 +429,7 @@ function Confirming({
         <Troubles state={state} plan={plan} fire={fire} />
         {sending === 'unchanged' && (
           <p role="status" className="m-0">
-            {t('unchanged', closed)}
+            {t('unchanged', { closed })}
           </p>
         )}
         {stale && (
@@ -482,9 +480,9 @@ function Confirming({
         >
           <AudienceIcon visibility={state.target.visibility} />
           {sending === 'sending'
-            ? t('publishing', closed)
+            ? t('publishing', { closed })
             : sending === 'checking'
-              ? t('checking', closed)
+              ? t('checking', { closed })
               : secrets !== null
                 ? t('confirmAnyway', { confirm: plan.confirm })
                 : plan.confirm}
@@ -617,15 +615,13 @@ function Troubles({
       {publishTrouble !== null && (
         <div role="alert" className={alert}>
           <p className="m-0">
-            <FailureMessage>
-              {publishTroubleText(publishTrouble, plan.open, state.target.visibility, t)}
-            </FailureMessage>
+            <FailureMessage>{publishTroubleText(publishTrouble, plan, t)}</FailureMessage>
           </p>
           {publishTrouble.kind === 'unknown' && !publishTrouble.checking && (
             <div className={`${actions} mt-2`}>
               <Button onClick={() => fire({ type: 'checkPublication' })}>
                 <RefreshIcon />
-                {t('check', closedOf(state.target.visibility))}
+                {t('check', { closed: plan.closed })}
               </Button>
             </div>
           )}
@@ -800,7 +796,10 @@ function useBase(
         if (publication === 'failed' || publication === null) {
           setBase({
             kind: 'failed',
-            message: publication === null ? t('base.missing') : t('base.failed'),
+            message:
+              publication === null
+                ? t('base.missing', closedOf(visibility))
+                : t('base.failed', closedOf(visibility)),
             retry: load,
           });
           return;
@@ -827,7 +826,10 @@ function useBase(
 function Changes({ base, draft, target }: { base: Base; draft: Draft; target: PublishTarget }) {
   const t = useTranslations('Publish');
   const { displayTitle, joinTags, aiGeneratedText } = useNoteWords();
-  if (base.kind === 'loading') return <p className={`m-0 ${hint}`}>{t('base.loading')}</p>;
+  const closed = closedOf(target.visibility);
+  if (base.kind === 'loading') {
+    return <p className={`m-0 ${hint}`}>{t('base.loading', closed)}</p>;
+  }
   if (base.kind === 'failed') {
     return (
       <div role="alert" className={alert}>
@@ -841,7 +843,6 @@ function Changes({ base, draft, target }: { base: Base; draft: Draft; target: Pu
   }
   const changes = publishChanges(base.publication.content, draft);
   const revision = target.publishedRevision ?? 0;
-  const closed = closedOf(target.visibility);
   const { added, removed } = changes.attachments;
   return (
     <>
@@ -952,7 +953,7 @@ function Published({
       </DialogTitle>
       <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto">
         <p className="m-0">{plan.readers}</p>
-        {leftover && <p className="m-0">{t('leftover', { closed: plan.share ? 'no' : 'yes' })}</p>}
+        {leftover && <p className="m-0">{t('leftover', { closed: plan.closed })}</p>}
         {plan.share && (
           <>
             <CopyLink label={t('shareLink')} url={shareUrl(window.location.origin, id)} />
