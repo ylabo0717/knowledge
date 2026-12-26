@@ -107,6 +107,9 @@ const OUTCOME_COUNTS = sql.join(
 const OPENED_OTHERS = sql`usage_events e left join notes n on n.id = e.note_id
   where e.kind = 'note_open' and e.user_id is not null and n.owner_id is distinct from e.user_id`;
 
+/** ノートを書き、公開した人。引き継いだノートでは、最初の持ち主 */
+const NOTE_AUTHOR = sql`coalesce(n.original_owner_id, n.owner_id)`;
+
 /**
  * 機能を使った記録。user_id と created_at を持つ。取り消したものは行が残らない。
  * タグは、タグを付けたノートの版を作った日を、今日のメモは、題がその日の日付のノートを作った日を、使った日とする
@@ -121,7 +124,7 @@ const FEATURE_USES: Record<UsageFeature, SQL> = {
   attachment: sql`select uploader_id, created_at from attachments`,
   tag: sql`select author_id, created_at from note_revisions
     where author_type = 'human' and tags <> '{}'`,
-  daily_note: sql`select owner_id, created_at from notes
+  daily_note: sql`select ${NOTE_AUTHOR}, created_at from notes n
     where created_by_type = 'human' and title = ${tokyoDay(sql`created_at`)}::text`,
   ai: sql`select author_id, created_at from note_revisions where author_type = 'agent'`,
 };
@@ -164,8 +167,8 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
           union all ${acted('comments', 'author_id')}
           union all
           -- あとで非公開にしても、見せた日の数は変えない（集計し直すのは直近の日だけなので、変えると作り直した日で数が違う）
-          select owner_id, ${tokyoDay(sql`first_shared_at`)}, 0, 1, 0, 0
-          from notes where ${during(sql`first_shared_at`)}
+          select ${NOTE_AUTHOR}, ${tokyoDay(sql`first_shared_at`)}, 0, 1, 0, 0
+          from notes n where ${during(sql`first_shared_at`)}
         ) acts
         group by user_id, day
         on conflict (user_id, day) do update
@@ -546,15 +549,15 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
       sql`, `,
     );
     const rows = await this.db.execute<{ userId: string; day: string }>(sql`
-      select n.owner_id as "userId", min(${tokyoDay(sql`r.created_at`)})::text as day
+      select ${NOTE_AUTHOR} as "userId", min(${tokyoDay(sql`r.created_at`)})::text as day
       from notes n
       join (
         select note_id, user_id, created_at from likes
         union all
         select note_id, author_id, created_at from comments
-      ) r on r.note_id = n.id and r.user_id <> n.owner_id
-      where n.owner_id in (${owners})
-      group by n.owner_id`);
+      ) r on r.note_id = n.id and r.user_id <> ${NOTE_AUTHOR}
+      where ${NOTE_AUTHOR} in (${owners})
+      group by 1`);
     return new Map(rows.map(({ userId, day }) => [userId, day]));
   }
 }

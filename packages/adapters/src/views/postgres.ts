@@ -65,15 +65,13 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
 
   async rollup(days: string[]): Promise<void> {
     if (days.length === 0) return;
-    // その日の記録から数え直して上書きするので、何度集計し直しても同じになる。列の並びは note_daily_stats と同じにする。
-    // ノートの持ち主は変わらないので、ノートと日の組ごとに 1 行になる
+    // その日の記録から数え直して上書きするので、何度集計し直しても同じになる。列の並びは note_daily_stats と同じにする
     await this.db
       .insert(noteDailyStats)
       .select(
         this.db
           .select({
             noteId: noteViews.noteId,
-            ownerId: noteViews.ownerId,
             day: noteViews.day,
             readers: readersOfRows.as(noteDailyStats.readers.name),
             aiReferences: aiReferencesOfRows.as(noteDailyStats.aiReferences.name),
@@ -81,7 +79,7 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
           })
           .from(noteViews)
           .where(inArray(noteViews.day, days))
-          .groupBy(noteViews.noteId, noteViews.ownerId, noteViews.day),
+          .groupBy(noteViews.noteId, noteViews.day),
       )
       .onConflictDoUpdate({
         target: [noteDailyStats.noteId, noteDailyStats.day],

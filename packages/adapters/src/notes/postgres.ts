@@ -456,7 +456,10 @@ export class PostgresNoteRepository implements NoteRepository {
           createdAt: c.at,
           updatedAt: c.at,
         })
-        .onConflictDoNothing({ target: [notes.ownerId, notes.idempotencyKey] })
+        .onConflictDoNothing({
+          target: [notes.ownerId, notes.idempotencyKey],
+          where: isNotNull(notes.idempotencyKey),
+        })
         .returning({ id: notes.id });
       if (inserted.length === 0) return existingByKey(tx, c);
 
@@ -702,7 +705,7 @@ export class PostgresNoteRepository implements NoteRepository {
           ),
         )
         .orderBy(asc(notes.id))
-        .for('update');
+        .for('no key update');
       if (locked.length === 0) return 0;
       const ids = sql`${sql.param(locked.map(({ id }) => id))}::uuid[]`;
 
@@ -724,6 +727,7 @@ export class PostgresNoteRepository implements NoteRepository {
         .update(notes)
         .set({
           ownerId: toId,
+          originalOwnerId: sql`coalesce(${notes.originalOwnerId}, ${notes.ownerId})`,
           pinned: false,
           // 人が記録されていないセッションは持ち主のものとみなす（openSession）ので、前の持ち主の記録にする
           sessionEditorId: sql`case when ${notes.sessionStartedAt} is not null then coalesce(${notes.sessionEditorId}, ${fromId}::uuid) end`,
@@ -732,11 +736,12 @@ export class PostgresNoteRepository implements NoteRepository {
           idempotencyFingerprint: null,
         })
         .where(sql`${notes.id} = any(${ids})`);
-      for (const listed of [noteReaders, noteCoEditors]) {
-        await tx
-          .delete(listed)
-          .where(and(sql`${listed.noteId} = any(${ids})`, eq(listed.userId, toId)));
-      }
+      await tx
+        .delete(noteReaders)
+        .where(and(sql`${noteReaders.noteId} = any(${ids})`, eq(noteReaders.userId, toId)));
+      await tx
+        .delete(noteCoEditors)
+        .where(and(sql`${noteCoEditors.noteId} = any(${ids})`, eq(noteCoEditors.userId, toId)));
       // 1 つの SQL に渡せる引数の数に上限（65535）があるので、分けて書く
       for (let i = 0; i < locked.length; i += 1000) {
         const part = locked.slice(i, i + 1000);

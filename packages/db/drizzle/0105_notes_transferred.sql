@@ -1,1 +1,0 @@
-ALTER TYPE "public"."audit_action" ADD VALUE 'user.notes_transferred' BEFORE 'note.read_by_admin';

@@ -1,7 +1,7 @@
 import { type NotePublication, tagKey, tagKeyText, type WriterFeature } from '@knowledge/core';
 import { schema } from '@knowledge/db';
 import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
-import { eq } from 'drizzle-orm';
+import { eq, gt } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PostgresNoteRepository } from '../notes/postgres.js';
 import { describeUsageStatsRepository } from './stats-contract.js';
@@ -137,7 +137,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     }
     for (const { day, reads, likes, seconds } of days) {
       const counts = { readers: reads, aiReferences: 0, firstReaders: reads };
-      await db.insert(schema.noteDailyStats).values({ noteId, ownerId, day, ...counts });
+      await db.insert(schema.noteDailyStats).values({ noteId, day, ...counts });
       // 書いた人が自分で付けたいいねと、自分で開いた分は数えない
       const createdAt = noon(day);
       for (let i = 0; i < likes; i++) {
@@ -306,7 +306,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       const noteId = await insertNote(ownerId, 'public', { firstSharedAt: noon(day) });
       await db
         .insert(schema.noteDailyStats)
-        .values({ noteId, ownerId, day, readers, aiReferences: 0, firstReaders: readers });
+        .values({ noteId, day, readers, aiReferences: 0, firstReaders: readers });
       if (reactedAfterDays === null) continue;
       const createdAt = new Date(noon(day).getTime() + reactedAfterDays * DAY + MINUTE);
       await db.insert(schema.likes).values({ noteId, userId: id(), createdAt });
@@ -466,7 +466,6 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       const noteId = await insertNote(ownerId, 'public', { firstSharedAt: noon(day) });
       const read = (on: string, firstReaders: number) => ({
         noteId,
-        ownerId,
         day: on,
         ...{ readers: firstReaders, aiReferences: 0, firstReaders },
       });
@@ -517,6 +516,25 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     expect(await stats.readCounts('week', range)).toEqual(
       new Map([['2026-12-07', { reads: 2, tags: [{ key: tagKey('社内'), reads: 2 }] }]]),
     );
+  });
+
+  it('引き継いだノートを書いたことと、公開したことと、もらった反応は、最初の持ち主のものとして数える', async () => {
+    await clear();
+    const day = '2026-12-10';
+    const range = { from: day, to: day };
+    const [writer, heir] = [await insertUser(), await insertUser()];
+    const noteId = await insertNote(heir, 'public', {
+      ...{ originalOwnerId: writer, title: day, createdAt: noon(day), firstSharedAt: noon(day) },
+    });
+    await testDb.db.insert(schema.likes).values({ noteId, userId: heir, createdAt: noon(day) });
+    await stats.rollup(range);
+
+    const published = await testDb.db
+      .select({ userId: schema.userActiveDays.userId })
+      .from(schema.userActiveDays)
+      .where(gt(schema.userActiveDays.published, 0));
+    expect(published).toEqual([{ userId: writer }]);
+    expect(await stats.firstReactions([writer, heir])).toEqual(new Map([[writer, day]]));
   });
 
   describe('rollup', () => {

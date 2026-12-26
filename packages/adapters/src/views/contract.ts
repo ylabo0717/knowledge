@@ -144,6 +144,17 @@ export function describeNoteViewRepository(
         on = day,
       ): NoteView => ({ noteId, ownerId, viewerId, day: on, ...channel });
 
+      it('1 日の途中で持ち主が替わっても、ノートと日の 1 つの数にまとめる', async () => {
+        const f = await create();
+        const n = id();
+        await f.repository.record(read(n, id(), id()));
+        await f.repository.record(read(n, id(), id()));
+        await f.repository.rollup([day]);
+        expect(await f.repository.noteTotals([n], day)).toEqual(
+          new Map([[n, { readers: 2, readersToday: 2, aiReferences: 0 }]]),
+        );
+      });
+
       it('ノートと日ごとに、画面で読んだ人の数と、トークンでの取得の記録の数を数える', async () => {
         const f = await create();
         const [owner, other, alice, bob, carol] = [id(), id(), id(), id(), id()];

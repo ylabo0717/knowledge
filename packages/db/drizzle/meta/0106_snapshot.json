@@ -1,5 +1,5 @@
 {
-  "id": "2d70c30e-162d-4c8f-8044-c4309248ab86",
+  "id": "b185792f-2ff5-4cd2-9ebe-e4f0cb58af2c",
   "prevId": "2ab08fe0-573e-4922-a1bd-065fdbffefe3",
   "version": "7",
   "dialect": "postgresql",
@@ -1708,12 +1708,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "owner_id": {
-          "name": "owner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
         "day": {
           "name": "day",
           "type": "date",
@@ -2532,6 +2526,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "original_owner_id": {
+          "name": "original_owner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by_type": {
           "name": "created_by_type",
           "type": "author_type",
@@ -2765,6 +2765,7 @@
             }
           ],
           "isUnique": true,
+          "where": "\"notes\".\"idempotency_key\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -2814,6 +2815,19 @@
           "tableTo": "users",
           "columnsFrom": [
             "owner_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "notes_original_owner_id_users_id_fk": {
+          "name": "notes_original_owner_id_users_id_fk",
+          "tableFrom": "notes",
+          "tableTo": "users",
+          "columnsFrom": [
+            "original_owner_id"
           ],
           "columnsTo": [
             "id"
