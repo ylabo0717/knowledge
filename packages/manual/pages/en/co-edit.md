@@ -8,7 +8,7 @@ Once your note is saved, select “Co-editors” at the top of the editor. You c
 
 ![The editor, with a number on the box for adding co-editors](/manual/en/co-edit-add.png)
 
-1. Enter a person's name and select them from the list. The person is notified.
+1. Enter a person's name and select them from the list. Each person is notified once per note.
 
 You can add co-editors when the visibility is **Public** or **Specific people**, even if the note is still an unpublished draft. Co-editors can also read the unpublished draft and the entire version history.
 
