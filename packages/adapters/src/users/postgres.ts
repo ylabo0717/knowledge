@@ -25,6 +25,7 @@ import { deleteLoginCodes } from '../login-codes/postgres.js';
 import { deleteSessions } from '../sessions/postgres.js';
 import { reserveCleanup, takeReservation } from '../storage-cleanups/postgres.js';
 import { revokeTokens } from '../tokens/postgres.js';
+import { auditRow } from './audit-row.js';
 
 const { users, userIdentities, auditLogs, siteSettings } = schema;
 
@@ -113,13 +114,6 @@ async function linkedUserId(
 export const isActiveAdmin = (row: Pick<Row, 'role' | 'status'> | undefined): boolean =>
   row?.role === 'admin' && row.status === 'active';
 
-/** 監査ログの 1 行。各モジュールが、自分の変更と同じトランザクションで書く */
-export const auditRow = ({ at, ...audit }: AuditEntry) => ({
-  id: uuidV7Ids.newId(),
-  ...audit,
-  createdAt: at,
-});
-
 /**
  * ユーザー本体とログイン方式との紐付け。認証のモジュールが持つテーブル（users / user_identities）を読み書きし、
  * アイコンを替えるときは同じトランザクションで共通のテーブル storage_cleanups に画像の予約を書く
@@ -159,7 +153,7 @@ export class PostgresUserRepository implements UserRepository {
           inserted?.id ??
           (await tx.select({ id: users.id }).from(users).where(eq(users.email, email)))[0]?.id;
       }
-      await tx
+      const [identity] = await tx
         .insert(userIdentities)
         .values({
           id: uuidV7Ids.newId(),
@@ -171,7 +165,20 @@ export class PostgresUserRepository implements UserRepository {
         .onConflictDoUpdate({
           target: [userIdentities.provider, userIdentities.subject],
           set: { lastLoginAt: at },
-        });
+        })
+        // 同時に 2 回ログインしても、紐付けたのは行を作った 1 回だけ
+        .returning({ created: sql<boolean>`xmax = 0` });
+      if (sso && identity?.created) {
+        await tx.insert(auditLogs).values(
+          auditRow({
+            actorId: userId,
+            action: 'user.sso_linked',
+            targetId: userId,
+            detail: sso.issuer,
+            at,
+          }),
+        );
+      }
       if (locale !== undefined) {
         await tx
           .update(users)

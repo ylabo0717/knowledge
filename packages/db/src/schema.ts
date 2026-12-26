@@ -83,6 +83,12 @@ export const auditActionEnum = pgEnum('audit_action', [
   'settings.announcement_changed',
   'webhook.created',
   'webhook.deleted',
+  'user.sso_linked',
+  'user.login_blocked',
+  'user.login_link_used',
+  'token.issued',
+  'token.revoked',
+  'notes.exported',
 ]);
 export const revisionTriggerEnum = pgEnum('revision_trigger', [
   'idle',

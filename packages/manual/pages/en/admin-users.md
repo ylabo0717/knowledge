@@ -27,7 +27,7 @@ Notes and comments that the person published stay available. Select **Enable** t
 
 After you select **Revoke access**, the person can log in again right away unless their account is disabled. If you use SSO, also sign them out at your identity provider. Otherwise, the lost device can log in again. When you enable a disabled account, its old API tokens work again. To prevent that, revoke access before you enable it.
 
-Every change is recorded in the **Audit log**.
+Every change is recorded in the **Audit log**. It also records what people do with their own accounts, such as linking an SSO account, issuing or revoking API tokens, and exporting public notes. If someone enters a wrong login code more than 10 times in 24 hours, their logins are paused, and that's recorded too. If it wasn't them, someone else may have tried to log in as them.
 
 ## If something goes wrong
 

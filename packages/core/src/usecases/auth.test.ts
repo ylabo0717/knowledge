@@ -149,6 +149,7 @@ function setup(
     ...account,
   };
   const deps = {
+    auditLogs: { add: async (entry: AuditEntry) => void audits.push(entry) },
     users: {
       signIn: async (
         email: string,
@@ -663,6 +664,24 @@ describe('login の回数制限', () => {
     expect(s.created).toEqual([]);
   });
 
+  it('いる人のログインを止めたときだけ、窓ごとに 1 回、監査ログに残す', async () => {
+    const blocked = { action: 'user.login_blocked', actorId: null, targetId: 'u-1', detail: null };
+    const s = setup({ role: 'member' });
+    await failUpToLimit(s);
+    expect(s.audits).toEqual([]);
+    const later = new Date(now.getTime() + LOGIN_CODE_SEND_WINDOW_MS);
+    s.setNow(later);
+    const [challenge] = await s.codeFor('alice@example.com');
+    for (let i = 0; i < 3; i++) await login(s.deps, challenge, '000000');
+    expect(s.audits).toEqual([{ ...blocked, at: later }]);
+
+    const unknown = setup();
+    await failUpToLimit(unknown);
+    unknown.setNow(later);
+    await login(unknown.deps, (await unknown.codeFor('alice@example.com'))[0], '000000');
+    expect(unknown.audits).toEqual([]);
+  });
+
   it('窓が終われば、また照合する', async () => {
     const s = setup();
     await failUpToLimit(s);
@@ -897,7 +916,7 @@ describe('サーバーで発行するログインのリンク', () => {
   const boss = new Set(['boss@example.net']);
 
   it('まだだれも使っていないアプリに、ADMIN_EMAILS の人がメールなしで管理者として入れる。1 回だけ使える', async () => {
-    const { deps, sent } = setup({}, boss, true);
+    const { deps, sent, audits } = setup({}, boss, true);
     const link = await issueLoginLink(deps, ' Boss@Example.net ');
     expect(await loginWithLink(deps, link ?? '')).toMatchObject({
       expiresAt: new Date(now.getTime() + 30 * DAY_MS),
@@ -905,6 +924,9 @@ describe('サーバーで発行するログインのリンク', () => {
     });
     expect(await loginWithLink(deps, link ?? '')).toBeNull();
     expect(sent).toEqual([]);
+    expect(audits.filter((entry) => entry.action === 'user.login_link_used')).toEqual([
+      { action: 'user.login_link_used', actorId: 'u-1', targetId: 'u-1', detail: null, at: now },
+    ]);
   });
 
   it('いまの管理者には発行し、一般の人・いない人・無効の人・承認待ちの人には発行しない', async () => {

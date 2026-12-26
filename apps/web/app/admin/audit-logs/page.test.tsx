@@ -31,6 +31,12 @@ const logs = [
   log('settings.semantic_search_changed'),
   log('settings.announcement_changed'),
   log('settings.mail_template_changed', '{"kind":"approved"}'),
+  { ...log('user.login_blocked'), actor: null },
+  log('user.sso_linked', 'https://idp.example.com'),
+  log('user.login_link_used'),
+  log('token.issued', '検索用'),
+  log('token.revoked', '検索用'),
+  log('notes.exported'),
 ];
 vi.mock('server-only', () => ({}));
 vi.mock('../../../lib/api-server', () => ({
@@ -72,6 +78,12 @@ it('ユーザーへの操作と設定の変更を、それぞれの文で出す'
     '意味検索の設定を変更',
     'お知らせを変更',
     'メールの文面を変更（承認の完了）',
+    '不明ボブのログインコードの間違いが続いたため、ログインを一時停止',
+    'SSO のアカウント（https://idp.example.com）と連携',
+    'サーバーで発行したリンクでログイン',
+    'API トークン「検索用」を発行',
+    'API トークン「検索用」を失効',
+    '公開ノートをまとめて書き出し',
   ]) {
     expect(text).toContain(sentence);
   }

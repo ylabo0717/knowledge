@@ -1868,7 +1868,7 @@ export const adminUser = userSummary.extend({
 });
 
 /**
- * 監査ログの 1 件。actor は操作した人で、null なら設定（ADMIN_EMAILS と、初回の承認をやめたこと）による変更。
+ * 監査ログの 1 件。actor は操作した人で、null なら設定（ADMIN_EMAILS と、初回の承認をやめたこと）による変更か、user.login_blocked。
  * targetUser は対象がユーザーのときのいまの名前（それ以外は null）。
  * action が user.role_changed なら detail は変えたあとの役割（member / admin）。
  * user.approved（承認待ちのユーザーを承認した）なら detail は null。
@@ -1883,7 +1883,12 @@ export const adminUser = userSummary.extend({
  * settings.semantic_search_changed（意味検索の設定を変えた）なら targetId は null で、detail は変えたあとの設定（JSON）。
  * settings.announcement_changed（お知らせを変えた）なら targetId は null で、detail は変えたあとの文（JSON の message。空ならやめた）。
  * settings.mail_template_changed（メールの文面を変えた）なら targetId は null で、detail は種類（kind）と変えたあとの文面（JSON）。
- * webhook.created・webhook.deleted（Webhook の送り先を足した・消した）なら targetId は送り先の ID で、detail はクエリーを除いた URL
+ * webhook.created・webhook.deleted（Webhook の送り先を足した・消した）なら targetId は送り先の ID で、detail はクエリーを除いた URL。
+ * user.sso_linked（ユーザーに SSO のアカウントを初めてひも付けた）なら actor も対象もその人で、detail は発行者（issuer）。
+ * user.login_blocked（ログインコードの間違いが上限を超え、ユーザーのログインをしばらく止めた）なら、だれが試したか分からないので actor は null で、detail も null。
+ * user.login_link_used（サーバーで発行した 1 回限りのリンクでログインした）なら actor も対象もその人で、detail は null。
+ * token.issued・token.revoked（本人が API トークンを発行した・失効させた）なら targetId はトークンの ID で、detail はトークンの名前。
+ * notes.exported（公開ノートをまとめて書き出した）なら targetId も detail も null
  */
 export const auditLog = z.object({
   id: z.string(),
@@ -1904,6 +1909,12 @@ export const auditLog = z.object({
     'settings.announcement_changed',
     'webhook.created',
     'webhook.deleted',
+    'user.sso_linked',
+    'user.login_blocked',
+    'user.login_link_used',
+    'token.issued',
+    'token.revoked',
+    'notes.exported',
   ]),
   actor: userSummary.nullable(),
   targetId: z.string().nullable(),
@@ -6126,7 +6137,7 @@ export const contract = {
         method: 'GET',
         path: '/admin/audit-logs',
         summary: '監査ログ（管理）',
-        description: `管理者の操作の記録（役割の変更、ユーザーの承認、ほかの人の非公開ノートと指定した人だけのノートの閲覧、全体設定の変更、Webhook の送り先の追加と削除）を、at の新しい順（同じなら ID の大きい順）に返す。続きは、応答の nextCursor を cursor に付けて読む。${ADMIN_ONLY}`,
+        description: `管理者の操作（役割の変更、ユーザーの承認、ほかの人の非公開ノートと指定した人だけのノートの閲覧、全体設定の変更、Webhook の送り先の追加と削除など）と、アカウントの安全に関わる出来事（SSO のアカウントとのひも付け、ログインの一時停止、API トークンの発行と失効、公開ノートの一括の書き出しなど）の記録を、at の新しい順（同じなら ID の大きい順）に返す。続きは、応答の nextCursor を cursor に付けて読む。${ADMIN_ONLY}`,
         tags: ['admin'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -6172,7 +6183,7 @@ export const notesZip = reader
     path: '/notes.zip',
     summary: '公開ノートの一括の書き出し（ZIP）',
     description:
-      'すべての公開ノートの公開中の版を、1 件 1 ファイルの Markdown（番号.md）にした ZIP で返す。ファイルの先頭の YAML に、ID・番号・題・URL・書いた人・タグ・公開した日時・AI 生成の印・最後に書いたのが人か AI か・状態を書き、続けて本文をそのまま入れる。だれが頼んでも同じ中身で、頼んだ人の非公開ノートと下書き、添付ファイルは入れない。どのノートの閲覧にも数えない',
+      'すべての公開ノートの公開中の版を、1 件 1 ファイルの Markdown（番号.md）にした ZIP で返す。ファイルの先頭の YAML に、ID・番号・題・URL・書いた人・タグ・公開した日時・AI 生成の印・最後に書いたのが人か AI か・状態を書き、続けて本文をそのまま入れる。だれが頼んでも同じ中身で、頼んだ人の非公開ノートと下書き、添付ファイルは入れない。どのノートの閲覧にも数えないが、書き出したことは監査ログ（GET /admin/audit-logs）に残す',
     tags: ['notes'],
   })
   .errors({

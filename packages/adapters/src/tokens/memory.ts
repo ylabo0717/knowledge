@@ -71,6 +71,7 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
       lastUsedAt: null,
       revokedAt: null,
     });
+    this.audit('token.issued', token.userId, id, token.name, token.createdAt);
     return { id, secret };
   }
 
@@ -122,8 +123,21 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
   async revoke(userId: string, tokenId: string, at: Date): Promise<boolean> {
     const row = this.byId(tokenId);
     if (row === undefined || row.userId !== userId) return false;
-    row.revokedAt ??= at;
+    if (row.revokedAt === null) {
+      row.revokedAt = at;
+      this.audit('token.revoked', userId, row.id, row.name, at);
+    }
     return true;
+  }
+
+  private audit(
+    action: 'token.issued' | 'token.revoked',
+    actorId: string,
+    targetId: string,
+    detail: string,
+    at: Date,
+  ) {
+    this.users.audits.push({ id: uuidV7Ids.newId(), actorId, action, targetId, detail, at });
   }
 
   async markUsed(tokenId: string, at: Date): Promise<void> {

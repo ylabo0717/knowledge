@@ -23,7 +23,7 @@ const logsPath = (cursor?: string) =>
 
 export const generateMetadata = headingTitle('AuditLogs');
 
-/** 監査ログ。管理者の操作（役割の変更、ユーザーの無効化、ほかの人の非公開ノートの閲覧、Webhook の送り先の追加と削除など）を新しい順に出す。管理者だけが開ける */
+/** 監査ログ。管理者の操作と、アカウントの安全に関わる出来事（SSO との連携、ログインの一時停止、API トークンの発行など）を新しい順に出す。管理者だけが開ける */
 export default async function AuditLogsPage({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations('AuditLogs');
   return (
@@ -79,7 +79,7 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
                 </th>
                 <td className={dataCell}>
                   {log.actor === null ? (
-                    t('byConfig')
+                    t(log.action === 'user.login_blocked' ? 'unknownActor' : 'byConfig')
                   ) : (
                     <Link href={userPath(log.actor.handle)}>{log.actor.displayName}</Link>
                   )}
@@ -121,6 +121,11 @@ function Description({ log }: { log: AuditLog }) {
     return t('action.semanticSearchSettingsChanged');
   }
   if (log.action === 'settings.announcement_changed') return t('action.announcementChanged');
+  if (log.action === 'user.login_link_used') return t('action.loginLinkUsed');
+  if (log.action === 'user.sso_linked') return t('action.ssoLinked', { issuer: log.detail ?? '' });
+  if (log.action === 'notes.exported') return t('action.notesExported');
+  if (log.action === 'token.issued') return t('action.tokenIssued', { name: log.detail ?? '' });
+  if (log.action === 'token.revoked') return t('action.tokenRevoked', { name: log.detail ?? '' });
   if (log.action === 'note.read_by_admin') {
     return t.rich('action.noteRead', {
       targetId: log.targetId ?? '',
@@ -152,6 +157,7 @@ function Description({ log }: { log: AuditLog }) {
         </Link>
       ),
   };
+  if (log.action === 'user.login_blocked') return t.rich('action.loginBlocked', target);
   if (log.action === 'user.approved') return t.rich('action.approved', target);
   if (log.action === 'user.disabled') return t.rich('action.disabled', target);
   if (log.action === 'user.enabled') return t.rich('action.enabled', target);
