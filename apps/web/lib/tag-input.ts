@@ -10,27 +10,39 @@ import { inConversion } from './ime';
 
 /**
  * 書く画面のタグの欄で打った文字を、付けるタグにする。読点・カンマ・改行・タブで区切り、先頭の # と ＃ は外す（ハッシュタグの癖で打っても付くように）。
- * 空白では区切らない（「GitHub Copilot」のような名前を、正式な表記のまま付けられるように）。
+ * 先頭が # か ＃ のときだけ、空白の後の # と ＃ でも区切る（「GitHub Copilot」「Issue #36」は 1 個の名前）。
  * 小文字だけで打った語は、使われているタグ（known）に同じタグがあれば、その表記で付ける。大文字を打った表記は、選んで打ったものなので変えない。
  * known が届く前に付けたタグも、あとからそろえない（勝手に変わって、未公開の変更ができるため）。
- * 付いているものと同じタグ（大文字と小文字だけの違いも）は重ねず、NOTE_TAGS_MAX を超える分と API が受け付けないもの（noteTag）は付けない。
+ * 付いているものと同じタグ（大文字と小文字だけの違いも）は重ねず、NOTE_TAGS_MAX を超える分と API が受け付けないもの（noteTag）は入力欄に残す。
  * 付けると保存が 400 になり続けるため（保存できない文字は、その文字だけを取り除いて付ける）
  */
 export function addTags(
   current: readonly string[],
   typed: string,
   known: readonly string[] = [],
-): string[] {
-  const next = [...current];
-  for (const part of toStorableText(typed).split(/[,，、\r\n\t]+/)) {
+): { tags: string[]; remaining: string[]; invalid: boolean } {
+  const tags = [...current];
+  const seen = new Set(current.map(tagKey));
+  const remaining: string[] = [];
+  let invalid = false;
+  const parts = toStorableText(typed)
+    .split(/[,，、\r\n\t]+/)
+    .flatMap((part) => (/^\s*[#＃]/.test(part) ? part.split(/\s(?=[#＃])/) : [part]));
+  for (const part of parts) {
     const name = tagName(part).replace(/^[#\s]+/, '');
     const key = tagKey(name);
-    if (next.some((tag) => tagKey(tag) === key) || !noteTag.safeParse(name).success) continue;
-    if (next.length >= NOTE_TAGS_MAX) break;
+    if (!name || seen.has(key)) continue;
+    seen.add(key);
+    const valid = noteTag.safeParse(name).success;
+    if (!valid || tags.length >= NOTE_TAGS_MAX) {
+      remaining.push(name);
+      if (!valid) invalid = true;
+      continue;
+    }
     const shared = name === tagKeyText(key) ? known.find((tag) => tagKey(tag) === key) : undefined;
-    next.push(shared ?? name);
+    tags.push(shared ?? name);
   }
-  return next;
+  return { tags, remaining, invalid };
 }
 
 /** 打っている途中に区切りの文字を打ったか。打ったら、そこまでをタグにする */

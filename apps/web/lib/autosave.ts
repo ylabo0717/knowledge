@@ -270,7 +270,7 @@ export interface AutosaveState {
    * confirmSecrets は、見つけた秘密情報を確かめたうえで押した（確かめたのは draft と同じ、保存した本文）
    */
   publishWanted: (Confirmation & { confirmSecrets: boolean; clearOutdated: boolean }) | null;
-  /** 秘密情報らしいもの（か、調べきれなかったこと）で公開を止められた。本人が確かめるか書き換えるまで出す */
+  /** 秘密情報らしいもの（か、調べきれなかったこと）で公開を止められた。本人が確かめるか本文を書き換えるまで出す */
   secretsFound: SecretScan | null;
   publishTrouble: PublishTrouble | null;
   /**
@@ -666,7 +666,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         ...state,
         draft: event.draft,
         status: status.kind === 'error' ? IDLE : status,
-        secretsFound: null,
+        secretsFound: event.draft.markdown === state.draft.markdown ? state.secretsFound : null,
         // 結果の分からない公開は、確かめ終えるまで出す。断られた・確かめた公開は、保存の失敗と同じく書き始めたら下ろす
         publishTrouble: state.publishTrouble?.kind === 'unknown' ? state.publishTrouble : null,
       });
@@ -1173,13 +1173,18 @@ export function publishWaitReason(
 }
 
 /**
- * 公開の確認で見せる秘密情報の警告。公開で止められた一覧（secretsFound）か、いまの内容を保存したときに見つけたもの
- * （見つけたか、調べきれなかった）。いまの内容をまだ保存していなければ調べた結果がないので null（確定するとサーバーが調べて止める）
+ * 公開の確認で見せる秘密情報の警告。公開で止められた一覧（secretsFound）か、いまの本文を保存したときに見つけたもの
+ * （見つけたか、調べきれなかった）。サーバーが調べるのは本文だけなので、題やタグを変えても警告を残す
  */
 export function secretsToConfirm(state: AutosaveState): SecretScan | null {
   if (state.secretsFound !== null) return state.secretsFound;
   const { note } = state;
-  if (note.id === null || unsaved(state)) return null;
+  if (
+    note.id === null ||
+    state.updatesInDoubt.length > 0 ||
+    state.draft.markdown !== state.saved.markdown
+  )
+    return null;
   return hasSecretWarning(note.secrets) ? note.secrets : null;
 }
 
