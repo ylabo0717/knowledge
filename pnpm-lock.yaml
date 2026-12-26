@@ -368,7 +368,11 @@ importers:
         specifier: 2.4.2
         version: 2.4.2(patch_hash=e95c62f17add268af937989415013fac6eac60a2bb6880b4487b4048388d91d1)
 
-  packages/manual: {}
+  packages/manual:
+    dependencies:
+      '@knowledge/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/markdown:
     dependencies:

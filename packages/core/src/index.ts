@@ -8,6 +8,7 @@ export * from './domain/event.js';
 export * from './domain/failure.js';
 export * from './domain/hybrid.js';
 export * from './domain/identifier.js';
+export { imageSize } from './domain/image-size.js';
 export * from './domain/insights.js';
 export * from './domain/like.js';
 export * from './domain/locale.js';

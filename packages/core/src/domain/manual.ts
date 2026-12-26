@@ -1,8 +1,8 @@
 import type { Locale } from './locale.js';
+import type { ImageSize } from './size.js';
 
 /** 「使い方」のページの分類。人ではなく、やりたいことで分ける。admin だけは管理者のもの */
-export const manualSections = ['start', 'read', 'write', 'admin'] as const;
-export type ManualSection = (typeof manualSections)[number];
+export type ManualSection = 'start' | 'read' | 'write' | 'admin';
 
 /** 「使い方」の一覧の 1 行 */
 export interface ManualEntry {
@@ -24,5 +24,5 @@ export interface ManualSource {
   section: ManualSection;
   markdown: string;
   /** 本文の画像のパスと、画面で見せる大きさ。画像が届く前に場所を空けるために HTML に書く */
-  imageSizes: ReadonlyMap<string, { width: number; height: number }>;
+  imageSizes: ReadonlyMap<string, ImageSize>;
 }

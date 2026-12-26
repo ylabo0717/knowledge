@@ -4,6 +4,13 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 
 const { manualPages } = schema;
 
+/** 一覧の 1 行の列 */
+const entry = {
+  slug: manualPages.slug,
+  section: manualPages.section,
+  title: manualPages.title,
+};
+
 export class PostgresManualRepository implements ManualRepository {
   constructor(private readonly db: Db) {}
 
@@ -19,11 +26,7 @@ export class PostgresManualRepository implements ManualRepository {
 
   async list(locale: Locale): Promise<ManualEntry[]> {
     return this.db
-      .select({
-        slug: manualPages.slug,
-        section: manualPages.section,
-        title: manualPages.title,
-      })
+      .select(entry)
       .from(manualPages)
       .where(eq(manualPages.locale, locale))
       .orderBy(asc(manualPages.position));
@@ -33,9 +36,7 @@ export class PostgresManualRepository implements ManualRepository {
     const [row] = await this.db
       .select({
         locale: manualPages.locale,
-        slug: manualPages.slug,
-        section: manualPages.section,
-        title: manualPages.title,
+        ...entry,
         html: manualPages.html,
       })
       .from(manualPages)

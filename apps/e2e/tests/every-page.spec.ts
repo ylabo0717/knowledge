@@ -11,7 +11,7 @@ import {
   type Places,
 } from './awkward-data.ts';
 import { overflowing, overflowingPanels } from './layout.ts';
-import { expect, requestCode, signInAsAdmin, test, unique } from './people.ts';
+import { chooseLocale, expect, requestCode, signInAsAdmin, test, unique } from './people.ts';
 
 /** 画面のすべてのページと、開くパス（1 つのページに形が 2 つあれば、どちらも）。ページを足したらここにも足す（足し忘れるとテストが落ちる） */
 const PAGES: Record<string, (places: Places) => string | string[]> = {
@@ -281,10 +281,7 @@ test('画面のすべてのページが、巡回の一覧にある', () => {
 async function sweep(page: Page, paths: string[]): Promise<string[]> {
   const found: string[] = [];
   for (const { locale, width, largeText } of VISITS) {
-    // 画面の「English」「日本語」で選んだときに残る Cookie
-    await page
-      .context()
-      .addCookies([{ name: 'knowledge-locale', value: locale, domain: 'localhost', path: '/' }]);
+    await chooseLocale(page, locale);
     for (const path of paths) {
       await page.setViewportSize({ width, height: HEIGHT });
       found.push(

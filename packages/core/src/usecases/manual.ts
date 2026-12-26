@@ -22,7 +22,9 @@ async function toPage(
   }
   const html = rendered.html.replace(/(?<=<img src="([^"]*)")/g, (_, src: string) => {
     const size = imageSizes.get(src);
-    return size === undefined ? '' : ` width="${size.width}" height="${size.height}"`;
+    return size === undefined
+      ? ''
+      : ` width="${size.width}" height="${size.height}" loading="lazy"`;
   });
   return { ...entry, title, html };
 }

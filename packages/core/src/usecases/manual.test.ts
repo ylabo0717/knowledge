@@ -59,12 +59,12 @@ describe('「使い方」のページ', () => {
     ]);
   });
 
-  it('画像に縦横を書き、届く前に場所を空ける', async () => {
+  it('画像に縦横を書いて届く前に場所を空け、見える所まで来てから読み込ませる', async () => {
     const { deps, state } = setup({ html: '<p><img src="/manual/ja/a.png" alt="一覧"></p>' });
     const imageSizes = new Map([['/manual/ja/a.png', { width: 640, height: 360 }]]);
     await replaceManual(deps, [{ ...start, imageSizes }]);
     expect(state.pages[0]?.html).toBe(
-      '<p><img src="/manual/ja/a.png" width="640" height="360" alt="一覧"></p>',
+      '<p><img src="/manual/ja/a.png" width="640" height="360" loading="lazy" alt="一覧"></p>',
     );
   });
 

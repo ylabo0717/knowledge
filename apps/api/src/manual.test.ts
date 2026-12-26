@@ -13,7 +13,9 @@ it('「使い方」のどのページも本物の変換を通り、画像は縦�
   for (const { locale, slug, imageSizes } of sources) {
     const html = (await manual.find(locale, slug))?.html;
     for (const [path, { width, height }] of imageSizes) {
-      expect(html).toContain(`<img src="${path}" width="${width}" height="${height}"`);
+      expect(html).toContain(
+        `<img src="${path}" width="${width}" height="${height}" loading="lazy"`,
+      );
     }
   }
   expect(await manual.list('ja')).toHaveLength(sources.length / 2);

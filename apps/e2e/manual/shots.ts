@@ -4,11 +4,10 @@ import sharp from 'sharp';
 import en from '../../web/messages/en.json' with { type: 'json' };
 import ja from '../../web/messages/ja.json' with { type: 'json' };
 import { call, published } from '../tests/awkward-data.ts';
-import { test as base } from '../tests/people.ts';
+import { test as base, chooseLocale } from '../tests/people.ts';
 
 /** 画面の文言。ボタンを名前で探すのに使い、文言を変えても撮り直せるようにする */
 const words = { ja, en };
-export type Words = typeof ja;
 
 /** 画像に写る人とノート。どれも作り話 */
 const samples = {
@@ -66,10 +65,10 @@ const samples = {
   },
 };
 
-export interface Stage {
+interface Stage {
   /** 画像に写る人の画面 */
   page: Page;
-  t: Words;
+  t: typeof ja;
   sample: (typeof samples)['ja'];
   /** 先に公開してあるノートの ID。sample.notes と同じ順 */
   notes: string[];
@@ -119,13 +118,10 @@ export function shots(slug: string, take: (stage: Stage) => Promise<void>) {
       const sample = samples[locale];
       await call(writer, 'PATCH', '/me', { data: { displayName: sample.writer } });
       await call(page, 'PATCH', '/me', { data: { displayName: sample.reader, locale } });
-      await page
-        .context()
-        .addCookies([{ name: 'knowledge-locale', value: locale, domain: 'localhost', path: '/' }]);
+      await chooseLocale(page, locale);
       const notes: string[] = [];
-      for (const note of sample.notes) notes.push(await published(writer, note));
-
       try {
+        for (const note of sample.notes) notes.push(await published(writer, note));
         await take({
           page,
           t: words[locale],
