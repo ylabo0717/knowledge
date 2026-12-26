@@ -181,14 +181,19 @@ describe('GET /users', () => {
     return ((await res.json()) as { users: { handle: string }[] }).users.map((u) => u.handle);
   };
 
-  it('ノートを書いていない人も、ID・ユーザー名・表示名だけで返す。自分は返さない', async () => {
+  it('ノートを書いていない人も、公開している所属を添えて返す。自分は返さない', async () => {
     const s = setup();
     const alice = s.token('alice', { scopes: ['notes:read'] });
     const id = s.users.insert({ handle: 'bob', displayName: '鈴木 ボブ', role: 'admin' });
+    await s.users.updateProfile(id, {
+      introduction: { affiliation: '開発部', bio: 'ひとこと', interests: [], savedAt: now },
+    });
     const res = await s.request('/users', alice);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      users: [{ id, handle: 'bob', displayName: '鈴木 ボブ', disabled: false }],
+      users: [
+        { id, handle: 'bob', displayName: '鈴木 ボブ', disabled: false, affiliation: '開発部' },
+      ],
     });
     // 自分を除くので、読む人ごとに違う
     expect(res.headers.get('cache-control')).toBe('private, no-store');
