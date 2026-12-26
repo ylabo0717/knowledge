@@ -206,11 +206,15 @@ export const requireToken = async <TOutput>({
   return next({ context: { viewer } });
 };
 
-const digest = (value: string) => createHash('sha256').update(value).digest();
+export const digest = (value: string) => createHash('sha256').update(value).digest();
+
+/** 画面サーバーの秘密の値か。比べる時間で値が漏れないよう、ハッシュを定数時間で比べる */
+export const isWebReaderSecret = (deps: Pick<AppDeps, 'webReaderSecret'>, secret: string) =>
+  timingSafeEqual(digest(secret), digest(deps.webReaderSecret));
 
 /**
  * 画面サーバーだけが使う手続きの認証。Bearer の値が画面サーバーの秘密の値と同じでなければ 401。
- * 人の権限を持たないので context.viewer は入れない。比べる時間で値が漏れないよう、ハッシュを定数時間で比べる
+ * 人の権限を持たないので context.viewer は入れない
  */
 export const webReader =
   (deps: Pick<AppDeps, 'webReaderSecret'>) =>
@@ -225,8 +229,6 @@ export const webReader =
     errors: { UNAUTHORIZED: () => Error };
   }): Promise<MiddlewareResult<Record<never, never>, TOutput>> => {
     const secret = bearerSecret(context.authorization);
-    if (secret === null || !timingSafeEqual(digest(secret), digest(deps.webReaderSecret))) {
-      throw errors.UNAUTHORIZED();
-    }
+    if (secret === null || !isWebReaderSecret(deps, secret)) throw errors.UNAUTHORIZED();
     return next();
   };

@@ -431,6 +431,12 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     );
   });
 
+  it('トークンで呼べる操作には、回数の上限の 429 と Retry-After を載せる', () => {
+    const { responses } = endpointOf('GET /notes/{id}').operation;
+    expect(Object.keys(responses['429']?.headers ?? {})).toEqual(['Retry-After']);
+    expect(endpointOf('GET /me/tokens').operation.responses['429']).toBeUndefined();
+  });
+
   it('本文のない 204 の応答には、本文の形を載せない', () => {
     const noContent = byName.flatMap(([name, { operation }]) =>
       operation.responses['204'] ? [[name, operation.responses['204'].content]] : [],

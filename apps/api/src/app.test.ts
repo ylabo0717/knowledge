@@ -667,7 +667,8 @@ describe('API', () => {
         const { db, close } = createDb('postgres://knowledge@127.0.0.1:1/knowledge');
         const tokens = new PostgresApiTokenRepository(db);
 
-        const res = await createApp({ ...deps, tokens }).request('/api/v1/notes/x', {
+        const clock = { now: () => new Date(0) };
+        const res = await createApp({ ...deps, tokens, clock }).request('/api/v1/notes/x', {
           headers: { authorization: 'Bearer knw_secret' },
         });
         await close();

@@ -3094,6 +3094,19 @@ export const otherUser = {
     'ログイン中のユーザーが変わったため、送信できませんでした。別のタブで、元のユーザーでログインし直してください。',
 } as const;
 
+/**
+ * 1 つの API トークンが 1 分に送れる要求の数。止まらなくなったスクリプトや AI エージェントが、ほかの人の画面を遅くするのを防ぐ。
+ * 1 件ずつ順に送るふつうの使い方では届かず、並べて送り続けると届く数にする
+ */
+export const TOKEN_REQUESTS_PER_MINUTE = 600;
+
+/** トークンの要求が TOKEN_REQUESTS_PER_MINUTE を超えたとき。どの操作でも起こるので、操作ごとの契約には並べない */
+export const tooManyRequests = {
+  code: 'TOO_MANY_REQUESTS',
+  status: 429,
+  message: `1 つのトークンで送れるリクエストは 1 分に ${TOKEN_REQUESTS_PER_MINUTE} 回までです。Retry-After の秒数だけ待ってから、もう一度送ってください。`,
+} as const;
+
 /** コメントの本文を変換しきれなかったとき。コードはノートの公開と同じで、文言だけコメント向けにする */
 const commentTooComplex = {
   ...errors.BODY_TOO_COMPLEX,

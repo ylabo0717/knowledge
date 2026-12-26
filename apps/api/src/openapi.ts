@@ -1,5 +1,11 @@
 import { WEBHOOK_TIMEOUT_MS } from '@knowledge/adapters';
-import { contract, noteMarkdown, notesZip, type OperationAuth } from '@knowledge/contract';
+import {
+  contract,
+  noteMarkdown,
+  notesZip,
+  type OperationAuth,
+  tooManyRequests,
+} from '@knowledge/contract';
 import { WEBHOOK_RETRY_LAST_MINUTES, WEBHOOK_RETRY_MINUTES } from '@knowledge/core';
 import { type OpenAPI, OpenAPIGenerator } from '@orpc/openapi';
 import { traverseContractProcedures } from '@orpc/server';
@@ -69,7 +75,7 @@ const problem = (status: number): OpenAPI.ResponseObject => ({
 });
 
 /** 生成器が契約の型からは分からず、実際の API と違えて書くところを直す */
-function matchActualApi({ parameters = [], requestBody, responses }: GeneratedOperation) {
+function matchActualApi({ security, parameters = [], requestBody, responses }: GeneratedOperation) {
   for (const parameter of parameters) {
     // 省くと 400 ではなく 428 で知らせるために、契約では省略を許している
     if (parameter.name === 'if-match' && responses['428']) parameter.required = true;
@@ -81,6 +87,14 @@ function matchActualApi({ parameters = [], requestBody, responses }: GeneratedOp
   // 入力の検証と本文の上限は、どの操作でも共通の処理が断るので、契約のエラーには並ばない
   if (parameters.length > 0 || requestBody) responses['400'] ??= problem(400);
   if (requestBody) responses['413'] ??= problem(413);
+  // トークンごとの回数の上限（tooManyRequests）も、手続きに届く前に断る
+  if (security?.some((scheme) => scheme.bearerAuth)) {
+    responses['429'] = {
+      ...problem(429),
+      description: tooManyRequests.message,
+      headers: { 'Retry-After': { schema: { type: 'integer' } } },
+    };
+  }
   // ファイルは JSON では受け取れない
   if (requestBody?.content['multipart/form-data']) delete requestBody.content['application/json'];
   for (const [status, response] of Object.entries(responses)) {
