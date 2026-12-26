@@ -22,6 +22,12 @@
     "test": {
       "dependsOn": ["transit"],
       "env": ["TEST_DATABASE_URL", "S3_TEST_ENDPOINT"]
+    },
+    // 上の test に、パッケージの外から読むファイルを足す（パッケージごとの設定は上を引き継がないので、同じことを書く）
+    "@knowledge/adapters#test": {
+      "dependsOn": ["transit"],
+      "env": ["TEST_DATABASE_URL", "S3_TEST_ENDPOINT"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/deploy/record-backup.sh"]
     }
   }
 }

@@ -36,8 +36,6 @@ docker run --rm --network none --volumes-from "${storage:?versitygw が動いて
 mv "$partial" "$root/$name"
 echo "$root/$name"
 
-./record-backup.sh
-
 # 新しいものが取れたあとにだけ消すので、失敗が続いても、最後に取れたものは残る。
 # 置き場のほかのファイルを消さないよう、このスクリプトが付ける名前（強制終了で残った .partial も）だけを見て、名前の日時で比べる
 if [ -n "$days" ]; then
@@ -47,3 +45,6 @@ if [ -n "$days" ]; then
     if [[ "$old" =~ ^[0-9]{8}-[0-9]{6}(\.partial)?$ && "$old" < "$oldest" ]]; then rm -rf "$path"; fi
   done
 fi
+
+# 記録できなくても古いものは消えるよう、最後に行う
+./record-backup.sh

@@ -361,6 +361,7 @@ docker run --rm -i --volumes-from "$(docker compose ps -q versitygw)" --entrypoi
   "$(docker inspect -f '{{.Image}}' "$(docker compose ps -q postgres)")" \
   --xattrs --xattrs-include='user.*' -C /data -xf - < "$backup/objects.tar"
 docker compose up -d
+./record-backup.sh                          # 戻した中身はバックアップにあるので、取れていないと知らされないよう記録する
 ```
 
 ノートを開いて、本文と画像が見えることを確かめる。`GET /changes` でノートの写しを持つほかのシステムがあれば、覚えている `cursor` を捨てて、最初から読み直す（変更の連番もバックアップのときに戻るので、続きから読むと、戻したあとの変更が抜ける）。いざというときに戻せるよう、使い始める前に一度、別のマシンで戻してみる。

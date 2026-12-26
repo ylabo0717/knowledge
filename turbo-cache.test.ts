@@ -16,6 +16,7 @@ type Task = {
   directory: string;
   command: string;
   dependencies: string[];
+  inputs: Record<string, string>;
 };
 
 const plan: { globalCacheInputs: { files: Record<string, string> }; tasks: Task[] } = JSON.parse(
@@ -61,6 +62,12 @@ describe('前回の合格を使い回す条件', () => {
       expect(counted).toEqual(expect.arrayContaining([...needed]));
     },
   );
+
+  it('接続口のテストは、読んで実行するスクリプトが変わればやり直す', () => {
+    expect(Object.keys(tasks.get('@knowledge/adapters#test')?.inputs ?? {})).toContain(
+      '../../deploy/record-backup.sh',
+    );
+  });
 
   it('TypeScript の共通の設定が変われば、すべてやり直す', () => {
     expect(Object.keys(plan.globalCacheInputs.files)).toContain('tsconfig.base.json');

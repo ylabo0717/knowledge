@@ -82,8 +82,8 @@ it.each(['0', '-1', '14d', ''])('残す日数が %j なら、何もせずに失�
   expect(kept()).toEqual(before);
 });
 
-it('取れたことを記録できなければ失敗で終わる。取れたバックアップは残す', () => {
-  const { status } = backup([root, '14'], 'last_backup');
+it('取れたことを記録できなければ失敗で終わる。取れたバックアップは残し、古いものは消す', () => {
+  const { status, created } = backup([root, '14'], 'last_backup');
   expect(status).not.toBe(0);
-  expect(kept()).toHaveLength(6);
+  expect(kept()).toEqual(['20000101', created, NEW, 'other'].toSorted());
 });
