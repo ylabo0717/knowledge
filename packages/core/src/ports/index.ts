@@ -914,7 +914,7 @@ export interface NoteRepository {
   setAcceptsComments(id: string, ownerId: string, acceptsComments: boolean): Promise<boolean>;
   /**
    * ownerId の、ゴミ箱にないノートの「この情報は古い」の印を status にする。何度しても同じ結果になる。
-   * 更新した日時・バージョン番号・版・公開の状態は変えない。いまと違うときだけ書き、同じトランザクションで変更履歴に残す
+   * 更新した日時・バージョン番号・版・公開の状態は変えない。いまと違うときだけ書き、同じトランザクションで変更履歴と note.status_changed を残す
    * （同じ切り替えが同時に届いても 1 行だけ）。当てはまるノートがなければ（ID の形が正しくないときも）false
    */
   setStatus(id: string, ownerId: string, status: NoteStatus, at: Date): Promise<boolean>;
@@ -1239,6 +1239,8 @@ export interface SearchDocument {
   /** 索引に入れた公開中の版の番号 */
   revision: number;
   updatedAt: Date;
+  /** 書いた人が「この情報は古い」としたか。relevance の並びで、同じ合い方のノートの後ろにする */
+  outdated: boolean;
   /**
    * 公開中の版の本文が使う、中身を読む種類の添付ファイルのうち、アップロードした人が自分で書き入れたものの ID（本文に出てくる順）。
    * target が withAttachments の検索で、この添付ファイルの文字でも探す。ほかの人がアップロードしたファイル（再利用）は入れない
@@ -1247,8 +1249,8 @@ export interface SearchDocument {
 }
 
 /**
- * 検索の並び。relevance（一致順）はすべての語をタイトルに含むものが先、同じなら更新日時の新しい順。
- * updated（更新順）はタイトルに含むかによらず更新日時の新しい順。どちらも同じなら ID の大きい順
+ * 検索の並び。relevance（一致順）はすべての語をタイトルに含むものが先、同じなら書いた人が古いとしていないものが先、それも同じなら更新日時の新しい順。
+ * updated（更新順）はタイトルに含むかと古いかによらず更新日時の新しい順。どちらも同じなら ID の大きい順
  */
 export type SearchSort = 'relevance' | 'updated';
 
@@ -1258,6 +1260,8 @@ export type SearchSort = 'relevance' | 'updated';
 export interface SearchCursor {
   /** relevance なら、すべての語をタイトルに含むか。updated では並びに使わず、いつも false */
   titleMatch: boolean;
+  /** relevance なら、書いた人が古いとしたか。updated では並びに使わず、いつも false */
+  outdated: boolean;
   updatedAt: Date;
   id: string;
 }

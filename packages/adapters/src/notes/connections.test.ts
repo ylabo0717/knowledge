@@ -296,7 +296,7 @@ describe('listConnections の候補', () => {
     expect(await mentionsOf(carol)).toEqual([[others, false]]);
   });
 
-  it('題への言及、題にあるコード、起点での言及の位置、公開した日時の新しい順に並べる', async () => {
+  it('題への言及、題にあるコード、起点での言及の位置、古いとしていないもの、公開した日時の新しい順に並べる', async () => {
     const s = setup();
     const alice = s.user('alice');
     const source = await s.write(alice, {
@@ -310,6 +310,10 @@ describe('listConnections の候補', () => {
     await s.write(alice, { title: '古い記録', markdown: 'err_43 が出た' });
     await s.write(alice, { title: '新しい記録', markdown: 'ERR_43 と ERR_42 が出た' });
     await s.write(alice, { title: '別の記録', markdown: 'ERR_42 が出た' });
+    // いちばん新しいが、書いた人が古いとした
+    const old = await s.write(alice, { title: '旧版の記録', markdown: 'ERR_43 が出た' });
+    await s.notes.setStatus(old, alice.userId, 'outdated', new Date(0));
+    await s.reindex(old);
 
     const suggestions = [
       'title_mention+same_identifier ERR_42 の対処',
@@ -318,10 +322,11 @@ describe('listConnections の候補', () => {
       'same_identifier 題に ERR_42',
       'same_identifier+same_identifier 新しい記録',
       'same_identifier 古い記録',
+      'same_identifier 旧版の記録',
       'same_identifier 別の記録',
     ];
     expect(await s.outline(alice, source, { limit: 20 })).toEqual({ ...NOTHING, suggestions });
-    for (const limit of [1, 2, 3, 4, 5, 6]) {
+    for (const limit of [1, 2, 3, 4, 5, 6, 7]) {
       expect(await s.outline(alice, source, { limit })).toEqual({
         ...NOTHING,
         suggestions: suggestions.slice(0, limit),

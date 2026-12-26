@@ -104,8 +104,9 @@ export class MemorySearchIndex implements SearchIndex {
             : [];
         const inTitle = terms.every((has) => has(title));
         const position: SearchCursor = {
-          // 更新順ではタイトルに含むかで並べない
+          // 更新順ではタイトルに含むかと、古いかで並べない
           titleMatch: q.sort === 'relevance' && inTitle,
+          outdated: q.sort === 'relevance' && d.outdated,
           updatedAt: d.updatedAt,
           id: d.noteId,
         };
@@ -146,10 +147,11 @@ export class MemorySearchIndex implements SearchIndex {
 }
 
 /**
- * 検索の並び（一致順ならすべての語をタイトルに含むものが先、更新日時の新しい順、ID の大きい順）で、a が b より前なら負、後ろなら正。
- * 更新順の位置は titleMatch がいつも false なので、同じ比べ方で更新順になる
+ * 検索の並び（一致順ならすべての語をタイトルに含むものが先、書いた人が古いとしていないものが先、更新日時の新しい順、ID の大きい順）で、a が b より前なら負、後ろなら正。
+ * 更新順の位置は titleMatch と outdated がいつも false なので、同じ比べ方で更新順になる
  */
 const ranked = (a: SearchCursor, b: SearchCursor): number =>
   Number(b.titleMatch) - Number(a.titleMatch) ||
+  Number(a.outdated) - Number(b.outdated) ||
   b.updatedAt.getTime() - a.updatedAt.getTime() ||
   (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);

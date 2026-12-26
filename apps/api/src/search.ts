@@ -41,6 +41,7 @@ const logger = getLogger(['api', 'search']);
 /** cursor に入れる、全文検索の並びの中の位置（中核の SearchCursor） */
 const position = z.object({
   titleMatch: z.boolean(),
+  outdated: z.boolean(),
   updatedAt: dateTimeInput,
   id: z.guid(),
 });
@@ -156,17 +157,22 @@ function decodeCursor(cursor: string, conditions: string): { after: SearchCursor
 }
 
 /** cursor の位置を、全文検索の並びの位置に戻す */
-const positionOf = ({ titleMatch, updatedAt, id }: z.output<typeof position>): SearchCursor => ({
+const positionOf = ({
   titleMatch,
+  outdated,
+  updatedAt,
+  id,
+}: z.output<typeof position>): SearchCursor => ({
+  titleMatch,
+  outdated,
   updatedAt: new Date(updatedAt),
   id,
 });
 
 /** 全文検索の並びの位置を、cursor の位置にする */
-const encodePosition = ({ titleMatch, updatedAt, id }: SearchCursor) => ({
-  titleMatch,
-  updatedAt: updatedAt.toISOString(),
-  id,
+const encodePosition = (after: SearchCursor) => ({
+  ...after,
+  updatedAt: after.updatedAt.toISOString(),
 });
 
 /** おすすめの検索の cursor を、並びの位置と期間の起点に戻す。形が違うか、作ったときと条件が違えば 400 */

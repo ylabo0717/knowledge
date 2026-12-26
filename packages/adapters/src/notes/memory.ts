@@ -396,6 +396,7 @@ export class MemoryNoteRepository implements NoteRepository {
     if (row.status === status) return true;
     row.status = status;
     this.recordChange(id, 'status', at);
+    this.events.push({ type: 'note.status_changed', noteId: id });
     return true;
   }
 

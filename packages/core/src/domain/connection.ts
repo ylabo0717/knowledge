@@ -242,8 +242,8 @@ const byRank = (a: CandidateRank, b: CandidateRank) => a.group - b.group || a.at
 
 /**
  * 見つけたノートを、同じノートを 1 件にまとめて候補の順に並べる。題への言及があるもの、起点のコードが題にあるもの、起点での言及の位置、
- * 公開した日時の新しいもの、ID の大きいものの順。順番は見つけたコードごとに決まるので、コードごとの検索（題にあるものが先、
- * 公開した日時の新しい順、ID の大きい順）の先頭の n 件ずつを渡せば、まとめた並びの先頭の n 件は、すべてを渡したときと同じになる
+ * 書いた人が古いとしていないもの、公開した日時の新しいもの、ID の大きいものの順。順番は見つけたコードごとに決まるので、コードごとの検索
+ * （題にあるもの、古いとしていないもの、公開した日時の新しいもの、ID の大きいものの順）の先頭の n 件ずつを渡せば、まとめた並びの先頭の n 件は、すべてを渡したときと同じになる
  */
 export function rankCandidates(
   mentions: ConnectionMentions,
@@ -261,6 +261,8 @@ export function rankCandidates(
     .toSorted(
       (a, b) =>
         byRank(a.rank, b.rank) ||
+        Number(a.candidate.note.status === 'outdated') -
+          Number(b.candidate.note.status === 'outdated') ||
         b.candidate.note.updatedAt.getTime() - a.candidate.note.updatedAt.getTime() ||
         (a.candidate.note.id < b.candidate.note.id ? 1 : -1),
     )

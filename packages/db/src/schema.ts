@@ -626,6 +626,8 @@ export const searchDocuments = pgTable(
     /** 索引に入れた公開中の版の番号 */
     revision: integer('revision').notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+    /** 書いた人が「この情報は古い」としたか（notes.status の写し）。一致順で後ろにする */
+    outdated: boolean('outdated').notNull().default(false),
     /**
      * 公開中の版の本文が使う、中身を読む種類の添付ファイルのうち、アップロードした人が自分で書き入れたものの ID（本文に出てくる順）。
      * 添付ファイルはほかのモジュールのもので、まだ読んでいないものも入るので、外部キーにしない

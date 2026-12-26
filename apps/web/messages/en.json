@@ -2252,6 +2252,7 @@
       "revisionCreated": "Version created",
       "published": "Published",
       "visibilityChanged": "Visibility changed",
+      "statusChanged": "Outdated status changed",
       "firstShared": "First published",
       "ownerChanged": "Owner changed",
       "trashed": "Moved to trash",

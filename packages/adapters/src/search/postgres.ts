@@ -118,8 +118,9 @@ export class PostgresSearchIndex implements SearchIndex {
             ),
             sql` and `,
           );
-    // 一致順はすべての語をタイトルに含むものを先に並べる。更新順は更新日時と ID だけで並べ、位置の titleMatch はいつも false
+    // 一致順はすべての語をタイトルに含むもの、書いた人が古いとしていないものを先に並べる。更新順は更新日時と ID だけで並べ、位置の titleMatch と outdated はいつも false
     const byRelevance = q.sort === 'relevance';
+    const current = sql<boolean>`not ${searchDocuments.outdated}`;
     // 続きがあるかを知るために 1 件多く読む
     const rows = await this.db
       .select({
@@ -129,6 +130,7 @@ export class PostgresSearchIndex implements SearchIndex {
         headings: searchDocuments.headings,
         attachmentIds: searchDocuments.attachmentIds,
         titleMatch: byRelevance ? inTitle : sql<boolean>`false`,
+        outdated: byRelevance ? searchDocuments.outdated : sql<boolean>`false`,
         updatedAt: searchDocuments.updatedAt,
       })
       .from(searchDocuments)
@@ -139,12 +141,12 @@ export class PostgresSearchIndex implements SearchIndex {
           after === undefined
             ? undefined
             : byRelevance
-              ? sql`(${inTitle}, ${searchDocuments.updatedAt}, ${searchDocuments.noteId}) < (${after.titleMatch}::boolean, ${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`
+              ? sql`(${inTitle}, ${current}, ${searchDocuments.updatedAt}, ${searchDocuments.noteId}) < (${after.titleMatch}::boolean, ${!after.outdated}::boolean, ${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`
               : sql`(${searchDocuments.updatedAt}, ${searchDocuments.noteId}) < (${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`,
         ),
       )
       .orderBy(
-        ...(byRelevance ? [desc(inTitle)] : []),
+        ...(byRelevance ? [desc(inTitle), desc(current)] : []),
         desc(searchDocuments.updatedAt),
         desc(searchDocuments.noteId),
       )
@@ -171,7 +173,12 @@ export class PostgresSearchIndex implements SearchIndex {
       })),
       next:
         rows.length > q.limit && last
-          ? { titleMatch: last.titleMatch, updatedAt: last.updatedAt, id: last.noteId }
+          ? {
+              titleMatch: last.titleMatch,
+              outdated: last.outdated,
+              updatedAt: last.updatedAt,
+              id: last.noteId,
+            }
           : null,
     };
   }

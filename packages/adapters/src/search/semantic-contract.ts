@@ -66,6 +66,7 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
         tagKeys: [],
         revision: 1,
         updatedAt: at,
+        outdated: false,
         attachmentIds: [],
         ...over,
       };

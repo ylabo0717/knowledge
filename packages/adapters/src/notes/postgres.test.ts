@@ -1035,6 +1035,20 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       expect(republished?.updatedAt).not.toEqual(new Date(old));
     });
 
+    it('setStatus は、印が変わったときだけ、索引を作り直すイベントを 1 件書く', async () => {
+      const { owner, tokenId } = await insertOwner();
+      const c = agentCreation(owner, tokenId);
+      const repository = new PostgresNoteRepository(testDb.db);
+      await repository.create(c);
+      const before = (await rowsOf(c.id)).events.length;
+      for (const status of ['normal', 'outdated', 'outdated'] as const) {
+        await repository.setStatus(c.id, owner.id, status, at);
+      }
+      expect((await rowsOf(c.id)).events.slice(before)).toMatchObject([
+        { type: 'note.status_changed', payload: { noteId: c.id } },
+      ]);
+    });
+
     describe('changeAccess', () => {
       const purgeAfter = new Date('2026-12-26T10:00:00.123+09:00');
 
