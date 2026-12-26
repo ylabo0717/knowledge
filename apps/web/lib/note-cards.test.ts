@@ -13,6 +13,7 @@ const card = {
   author: { displayName: '山田 花子', disabled: false },
   updatedAt: '2026-12-14T01:00:00.000Z',
   visibility: 'public' as const,
+  status: 'normal' as const,
 };
 
 describe('noteCardIds', () => {
@@ -52,6 +53,13 @@ describe('fillNoteCards', () => {
     );
     expect(html).toContain(
       '<span class="note-card-meta" lang="ja">山田 花子 · 2026/12/14 10:00 · 非公開</span>',
+    );
+  });
+
+  it('書いた人が「この情報は古い」としたノートは、最後に「古い情報」と出す', () => {
+    const outdated = { ...card, visibility: 'restricted' as const, status: 'outdated' as const };
+    expect(fillNoteCards(slot(a), new Map([[a, outdated]]), jaNoteWords)).toContain(
+      '山田 花子 · 2026/12/14 10:00 · 指定した人だけ · 古い情報</span>',
     );
   });
 

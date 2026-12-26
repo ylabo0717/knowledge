@@ -15,6 +15,7 @@ import {
 import { Input } from '../../components/ui/input';
 import { type BookRow, type BookRowNote, moved } from '../../lib/books';
 import { useNoteWords } from '../../lib/use-note-words';
+import { OutdatedMark } from '../outdated-mark';
 import { badge, hint, noteMeta } from '../styles';
 
 /** 並びを変えたあとに、フォーカスを置くボタン */
@@ -213,6 +214,7 @@ function NoteCell({
             {note.visibility !== 'public' && (
               <span className={badge}>{words.t(note.visibility)}</span>
             )}
+            <OutdatedMark status={note.status} />
           </div>
         )}
       </div>

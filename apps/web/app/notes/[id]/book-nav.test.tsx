@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
@@ -8,7 +10,11 @@ const book = (index: number, count = 3, headings: OpenBook['headings'] = []): Op
   id: 'b-1',
   title: '検索の本',
   emoji: null,
-  notes: Array.from({ length: count }, (_, i) => ({ id: `n-${i}`, title: `題 ${i}` })),
+  notes: Array.from({ length: count }, (_, i) => ({
+    id: `n-${i}`,
+    title: `題 ${i}`,
+    status: i === 2 ? 'outdated' : 'normal',
+  })),
   headings,
   index,
 });
@@ -25,6 +31,23 @@ it('前後のノートへ、本を開いたまま移れる。端ではある側�
   expect(hrefs(pager(0))).toEqual(['/notes/n-1?book=b-1']);
   expect(hrefs(pager(2))).toEqual(['/notes/n-1?book=b-1']);
   expect(pager(0, 1)).toBe('');
+});
+
+it('書いた人が古いとしたノートへのリンクは、前後のリンクでも目次でも、名前に「古い情報」が入る', () => {
+  const doc = new DOMParser().parseFromString(
+    renderToStaticMarkup(
+      <WithMessages>
+        <BookPager book={book(1)} />
+        <BookContents book={book(1)} />
+      </WithMessages>,
+    ),
+    'text/html',
+  );
+  const marked = [...doc.querySelectorAll('a')].filter((a) => a.textContent.includes('古い情報'));
+  expect(marked.map((a) => a.getAttribute('href'))).toEqual([
+    '/notes/n-2?book=b-1',
+    '/notes/n-2?book=b-1',
+  ]);
 });
 
 it('本の目次は、いま読んでいるノートだけを強め、その下にノートの中の目次を置く', () => {
@@ -54,8 +77,8 @@ it('本の目次に見出しを挟み、番号は通しにする。1 ページ�
       <BookContents book={book(1, 3, headings)} />
     </WithMessages>,
   );
-  const texts = [...html.matchAll(/>([^<>]+)</g)].map(([, text]) => text);
-  const once = ['1.', '題 0', '準備', '2.', '題 1', '節の目次', '実行', '3.', '題 2'];
+  const texts = [...html.matchAll(/>([^<>]+)</g)].map(([, text]) => text?.trim());
+  const once = ['1.', '題 0', '準備', '2.', '題 1', '節の目次', '実行', '3.', '題 2', '古い情報'];
   expect(texts).toEqual([...once, ...once.filter((text) => text !== '節の目次')]);
   expect([...html.matchAll(/start="(\d+)"/g)].map(([, start]) => start)).toEqual([
     '1',

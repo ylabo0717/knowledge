@@ -186,6 +186,8 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
   await call(owner, 'DELETE', `/notes/${trashed}`);
 
   const theirs = await published(other, { title: LONG_TITLE, markdown: `[[${LONG_TITLE}]]` });
+  // 「古い情報」の印は、一覧・検索の候補・本の目次で、長い題と並ぶ
+  await call(other, 'PUT', `/notes/${theirs}/status`, { data: { status: 'outdated' } });
   await call(owner, 'PUT', `/notes/${theirs}/bookmark`);
   await call(owner, 'PUT', `/tags/${encodeURIComponent(tag)}/follow`);
   await call(other, 'PUT', `/notes/${note}/like`);

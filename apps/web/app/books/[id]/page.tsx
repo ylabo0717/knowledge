@@ -12,6 +12,7 @@ import { getNoteWords } from '../../../lib/get-note-words';
 import { bookTitle, dataTitle } from '../../../lib/page-title';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { AuthorLink } from '../../author-link';
+import { OutdatedMark } from '../../outdated-mark';
 import { RelativeTime } from '../../relative-time';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import { actionLink, actions, badge, cardLink, hint, linkButton, noteMeta } from '../../styles';
@@ -135,7 +136,8 @@ function BookNote({
           href={bookNotePath(bookId, note.id)}
           className={`${cardLink} wrap-anywhere font-bold text-fg text-lead leading-snug after:rounded-control`}
         >
-          {words.displayTitle(note.title)}
+          {/* 印もリンクの名前に入れ、リンクをたどって読み上げても、開く前に古いと分かるようにする */}
+          {words.displayTitle(note.title)} <OutdatedMark status={note.status} />
         </Link>
         <div className={`${noteMeta} mt-1`}>
           <AuthorLink user={note.author} />

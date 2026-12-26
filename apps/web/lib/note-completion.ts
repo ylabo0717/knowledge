@@ -123,15 +123,20 @@ async function withExcerpts(api: CompletionApi, notes: NoteSummary[]): Promise<C
   }
 }
 
+/** 候補に添える書いた人。書いた人が「この情報は古い」としたノートなら、その印を先に書く */
+const authorDetail = (n: NoteSummary, { t, authorName }: NoteWords) =>
+  [...(n.status === 'outdated' ? [t('outdated')] : []), authorName(n.author)].join(' · ');
+
 /**
  * 候補。同じ題のノートがありうるので、書いた人を添えて選び分けられるようにする。
  * 題も書いた人も同じ候補（同じ人の Windows 用と Mac 用の「環境設定」など）にだけ、タグと更新日時も添え、
  * 選ぶ前に（候補に移ると）本文の抜粋を見せる。ほかの候補は大きくしない
  */
-function options(notes: Candidate[], { authorName, joinTags, formatDateTime }: NoteWords) {
+function options(notes: Candidate[], words: NoteWords) {
+  const { joinTags, formatDateTime } = words;
   const ambiguous = sameTitleAndAuthor(notes);
   return notes.map((n) => {
-    const author = authorName(n.author);
+    const author = authorDetail(n, words);
     const option = { label: n.title, detail: author, apply: linkTo(n) };
     if (!ambiguous.has(n.id)) return option;
     const tags = joinTags(n.tags.map((tag) => `#${tag}`));
@@ -274,7 +279,7 @@ export function noteCompletionSources(
       to: context.pos,
       options: notes.map((n) => ({
         label: `#${n.number} ${words.displayTitle(n.title)}`,
-        detail: words.authorName(n.author),
+        detail: authorDetail(n, words),
         apply: `#${n.number}`,
       })),
       filter: false,

@@ -15,6 +15,7 @@ import { browserApi, type NoteSummary } from '../../lib/api';
 import { suggestionMatch } from '../../lib/header-search';
 import { DEFAULT_NOTE_EMOJI } from '../../lib/note-emoji';
 import { useNoteWords } from '../../lib/use-note-words';
+import { OutdatedMark } from '../outdated-mark';
 
 /** 候補の 1 件。value は送る ID、label は欄が読み上げる名前 */
 interface Candidate {
@@ -104,7 +105,10 @@ export function NoteFinder({
               (state.items as Candidate[]).map(({ value, label, note }) => (
                 <ComboboxItem key={value} value={value} label={label}>
                   <span aria-hidden="true">{note.emoji ?? DEFAULT_NOTE_EMOJI}</span>
-                  <span className="min-w-0 grow truncate">{label}</span>
+                  <span className="min-w-0 grow truncate">{label}</span>{' '}
+                  <span className="shrink-0">
+                    <OutdatedMark status={note.status} />
+                  </span>{' '}
                   <span className="max-w-2/5 shrink-0 truncate text-meta text-muted">
                     {authorName(note.author)}
                   </span>

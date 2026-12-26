@@ -121,6 +121,24 @@ describe('[[ でノートの題を補完する', () => {
     ]);
   });
 
+  it('書いた人が「この情報は古い」としたノートには、選ぶ前に分かるよう「古い情報」と添える', async () => {
+    const old = { status: 'outdated' as const };
+    const api = fakeApi({
+      recent: [note('手順', old)],
+      found: [searchResult('手順', old), searchResult('手順', { id: '新' })],
+    });
+    expect((await complete(sourcesFor(api), '[[«»'))?.options).toEqual([
+      ['手順', '古い情報 · 佐藤 アリス'],
+    ]);
+    expect((await complete(sourcesFor(api), '[[手順«»'))?.options).toEqual([
+      ['手順', '古い情報 · 佐藤 アリス · 2026/11/01 9:00'],
+      ['手順', '佐藤 アリス · 2026/11/01 9:00'],
+    ]);
+    expect(
+      (await complete(sourcesFor(api), '#手順«»'))?.options.map(([, detail]) => detail),
+    ).toEqual(['古い情報 · 佐藤 アリス', '佐藤 アリス']);
+  });
+
   it('打った文字を含む自分の未公開のノートも、題に含むものを先にして出す。公開したことのあるノートの下書きは求めない', async () => {
     const api = fakeApi({
       found: [searchResult('設計資料')],
