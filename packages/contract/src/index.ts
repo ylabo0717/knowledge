@@ -5866,6 +5866,17 @@ export const contract = {
         .output(attachmentUsage),
     },
 
+    version: adminOnly
+      .route({
+        method: 'GET',
+        path: '/admin/version',
+        summary: '動いているバージョン（管理）',
+        description: `動いている knowledge のバージョン（version）を返す。リリースのイメージなら Releases の版（例: 1.2.0）、そのほかは dev。新しい版があるかは確かめない。${ADMIN_ONLY}`,
+        tags: ['admin'],
+      })
+      .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+      .output(z.object({ version: z.string() })),
+
     deliveries: {
       get: adminOnly
         .route({

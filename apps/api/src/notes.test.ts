@@ -119,6 +119,7 @@ function setup() {
     ids: uuidV7Ids,
     clock: { now: () => current },
     webReaderSecret: WEB_READER_SECRET,
+    version: 'dev',
     webOrigin: 'https://knowledge.example.com',
     // [[ ]] で囲んだ語を題のリンク、](/notes/{ID}) を ID のリンクとして、resolve で解決したリンクとして取り出す。
     // 「TOO_COMPLEX」を含む本文は、時間の上限までに変換しきれなかったとする。

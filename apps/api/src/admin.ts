@@ -31,6 +31,7 @@ import {
   getSemanticSearchSettings,
   getSiteSettings,
   getSsoSettings,
+  isAdmin,
   type LoginSettingsView,
   listAuditLogs,
   listMailTemplates,
@@ -544,6 +545,10 @@ export function adminRouter(deps: AppDeps) {
         return usage;
       }),
     },
+    version: os.admin.version.use(signedIn(deps)).handler(({ context, errors }) => {
+      if (!isAdmin(context.viewer)) throw errors.FORBIDDEN();
+      return { version: deps.version };
+    }),
     deliveries: {
       get: os.admin.deliveries.get.use(signedIn(deps)).handler(async ({ context, errors }) => {
         const status = await eventDeliveryStatus(deps, context.viewer);

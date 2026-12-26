@@ -2073,6 +2073,7 @@
         "guide": "Set the URLs to notify other systems when notes change."
       }
     },
+    "version": "Current version: {version}. <a>See new versions and changes</a>",
     "usersGuide": "Everyone who has logged in at least once. Admins can also view other people's private notes and notes shown only to specific people. Disable an account, such as when someone leaves, to stop them from logging in. Changes are recorded in the audit log.",
     "readNote": "Read a note",
     "readNoteGuide": "Open other people's private notes and notes shown only to specific people here. Each view is recorded in the audit log.",

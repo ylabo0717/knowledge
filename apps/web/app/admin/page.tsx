@@ -108,8 +108,9 @@ async function Users({ searchParams }: { searchParams: SearchParams }) {
   const here = adminUsersPath(query);
   const tooLong = query.q !== undefined && refusedText(query.q, 'literal') === 'tooLong';
   const api = await serverApi();
-  const [me, { users, nextCursor }] = await Promise.all([
+  const [me, { version }, { users, nextCursor }] = await Promise.all([
     forAdminPage(here, api.me.get()),
+    forAdminPage(here, api.admin.version()),
     // 長すぎる言葉は API が断るので、言葉を除いて管理者かだけを確かめる
     forAdminPage(here, api.admin.users.list(tooLong ? { limit: 1 } : { ...query, limit: 100 })),
   ]);
@@ -168,6 +169,21 @@ async function Users({ searchParams }: { searchParams: SearchParams }) {
           </>
         )}
       </ListStart>
+      <p className="mt-8 mb-0 text-meta text-muted">
+        {t.rich('version', {
+          version,
+          a: (text) => (
+            <a
+              href="https://github.com/ylabo0717/knowledge/releases"
+              target="_blank"
+              className={textLink}
+              rel="noopener"
+            >
+              {text}
+            </a>
+          ),
+        })}
+      </p>
     </section>
   );
 }
