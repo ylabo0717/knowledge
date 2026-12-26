@@ -306,13 +306,14 @@ const sweepTest = test.extend<object, { shared: Page }>({
   shared: [
     async ({ browser }, use, { project }) => {
       const context = await browser.newContext({ ...project.use, storageState: ADMIN_STATE });
-      // 通知の既読や利用の記録のように、開いただけで書き込むものは届けない。どのページも同じデータを同時に開くので、
-      // 書き込むと、ベルの数などがほかのページを開く順番で変わる
-      await context.route('**/api/v1/**', (route) => {
-        const request = route.request();
-        const reads = request.method() === 'GET' || request.url().endsWith('/preview');
-        return reads ? route.continue() : route.abort();
-      });
+      // 開いただけで画面が書き込むもの（通知の既読、閲覧と利用の記録）は、API に届けずに成功の応答を返す。どのページも
+      // 同じデータを同時に開くので、本当に書き込むと、ベルの数などがほかのページを開く順番で変わる
+      await context.route(/\/api\/v1\/notifications\/(seen|read)$/, (route) =>
+        route.fulfill({ json: { unseen: 0, followed: false } }),
+      );
+      await context.route(/\/api\/v1\/(usage-events|notes\/[^/]+\/views)$/, (route) =>
+        route.fulfill({ status: 204 }),
+      );
       await use(await context.newPage());
       await context.close();
     },

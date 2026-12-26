@@ -3,7 +3,9 @@ import { expect, it } from 'vitest';
 import playwright from '../apps/e2e/playwright.config.ts';
 
 /** CI は、テストを分けて別々のジョブで走らせる。分け方を変えたときに、どのジョブでも走らないテストが出ないことを確かめる */
-const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')
+  // コメントにした行は走らない
+  .replace(/^\s*#.*$/gm, '');
 const all = (pattern: RegExp) => [...ci.matchAll(pattern)].map((match) => match.slice(1));
 
 /** 「1/3」の形で分けたテストの、分けた数だけの番号がそろっているか */
@@ -23,8 +25,7 @@ it('「ほか」のジョブで除いたパッケージのテストは、専用�
 });
 
 it('リポジトリ全体のテスト（test:repo）を、どれかのジョブが走らせる', () => {
-  // コメントに名前があるだけでは走らない
-  expect(all(/^[^#\n]*(\bpnpm test:repo)\b/gm)).toHaveLength(1);
+  expect(all(/\bpnpm test:repo\b/g)).toHaveLength(1);
 });
 
 it('E2E テストは、すべてのプロジェクトのすべての分割を走らせる', () => {
