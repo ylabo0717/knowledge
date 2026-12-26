@@ -1,4 +1,4 @@
-import { type book, type bookSummary, searchTerms } from '@knowledge/contract';
+import type { book, bookSummary } from '@knowledge/contract';
 import {
   createBook,
   deleteBook,
@@ -14,6 +14,7 @@ import { requireScope, signedIn } from './authenticate.js';
 import { type AppDeps, os } from './context.js';
 import { idempotencyOf } from './idempotency.js';
 import { decodeCursor, encodeCursor, summaryOutputs } from './notes.js';
+import { textSearchOf } from './search-terms.js';
 
 function toSummaryOutput({ book: b, noteCount }: ListedBook): z.input<typeof bookSummary> {
   return {
@@ -54,7 +55,7 @@ export function booksRouter(deps: AppDeps) {
         const page = await listBooks(deps, context.viewer, {
           author: input.author,
           note: input.note,
-          terms: input.q === undefined ? undefined : searchTerms(input.q, input.match),
+          ...textSearchOf(input),
           after: input.cursor === undefined ? undefined : decodeCursor(input.cursor),
           limit: input.limit,
         });

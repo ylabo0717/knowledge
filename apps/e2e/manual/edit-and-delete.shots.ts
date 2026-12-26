@@ -24,7 +24,7 @@ shots('edit-and-delete', async ({ page, main, t, sample, publish, shoot }) => {
   const confirm = dialog.getByRole('button', { name: t.Publish.confirm.public });
   await shoot('changes', dialog, [dialog.getByText(added), confirm]);
   await confirm.click();
-  await page.getByRole('link', { name: t.Publish.read }).waitFor();
+  await page.getByRole('link', { name: t.Publish.read.published }).waitFor();
 
   await page.goto(`/notes/${id}/revisions/1`);
   const restore = main.getByRole('button', { name: t.RestoreRevision.restore });

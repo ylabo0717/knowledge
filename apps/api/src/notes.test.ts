@@ -40,6 +40,7 @@ import {
   type PublicNote,
   type TokenScope,
   type UserRole,
+  wholeTermPattern,
 } from '@knowledge/core';
 import { setupLogger } from '@knowledge/logger';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -3762,9 +3763,14 @@ describe('GET /me/drafts', () => {
 
     const res = (await (await search({ q: '予算 アルパカ' })).json()) as Drafts;
     expect(res.drafts.map((d) => [d.id, d.excerpt])).toEqual([[memo, 'アルパカ計画の 予算']]);
-    // 番号の語も途中まで一致するので、印も同じ決まりで付けられるようにする
+    // 番号の語は、ノートの検索と同じく番号全体で照合する。partial なら途中にも一致し、印と抜粋も同じ決まりで付く
     const numbered = await createNote(alice, { title: '', markdown: 'ERR_420 の調査' });
-    expect(await (await search({ q: 'ERR_42' })).json()).toMatchObject({
+    expect(await idsOf(await search({ q: 'ERR_42' }))).toEqual([]);
+    expect(await (await search({ q: 'ERR_420' })).json()).toMatchObject({
+      drafts: [{ id: numbered, excerpt: 'ERR_420 の調査' }],
+      highlights: [wholeTermPattern('ERR_420')],
+    });
+    expect(await (await search({ q: 'ERR_42', match: 'partial' })).json()).toMatchObject({
       drafts: [{ id: numbered, excerpt: 'ERR_420 の調査' }],
       highlights: ['ERR_42'],
     });

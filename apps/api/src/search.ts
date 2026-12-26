@@ -14,7 +14,7 @@ import {
   errorKind,
   type HybridCursor,
   type HybridSearchResult,
-  identifiersOnly,
+  hasIdentifierEdge,
   type NoteSearchResult,
   paraphrasesOf,
   type SearchCursor,
@@ -32,6 +32,7 @@ import { requireScope, signedIn } from './authenticate.js';
 import { type AppDeps, currentSemanticSearch, os } from './context.js';
 import { cursorCodec } from './cursor.js';
 import { notePath, summaryOutputs, type ToSummaryOutput } from './notes.js';
+import { matchesWholeIdentifiers } from './search-terms.js';
 import { noteUsage } from './usage.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -103,9 +104,9 @@ const hybridCursor = cursorCodec(
 
 /**
  * 結果と並びを決める条件の指紋。cursor を作ったときと違えば、その cursor の位置はいまの並びの位置ではない。
- * 探す語は英字の大文字と小文字を区別せずに探すので、小文字にそろえて比べる（同じ語なら all と literal は同じ結果になる）。
- * hybrid は並びが違うので指紋に足し、意味検索で埋め込む q もそのまま足す（語に分けると同じでも、大小・空白・重ねた語が違えば
- * 意味検索の並びが違う）
+ * 探す語は英字の大文字と小文字を区別せずに探すので、小文字にそろえて比べる（同じ語なら partial と literal は同じ結果になる）。
+ * all は識別子の照合が違うので指紋に足す。hybrid は並びが違うので指紋に足し、意味検索で埋め込む q もそのまま足す（語に分けると同じでも、
+ * 大小・空白・重ねた語が違えば意味検索の並びが違う）
  */
 function conditionsOf(query: {
   q: string;
@@ -129,6 +130,7 @@ function conditionsOf(query: {
         target,
         period ?? null,
         scope,
+        ...(match === 'all' ? ['all'] : []),
         ...(match === 'hybrid' ? ['hybrid', q] : []),
       ]),
     )
@@ -307,6 +309,7 @@ export function searchRouter(deps: AppDeps) {
       const terms = searchTerms(input.q, input.match);
       const conditions = conditionsOf({ ...input, terms });
       const hybrid = input.match === 'hybrid';
+      const wholeIdentifiers = matchesWholeIdentifiers(input.match);
       const decoded =
         input.cursor === undefined
           ? undefined
@@ -367,6 +370,7 @@ export function searchRouter(deps: AppDeps) {
         }
         const page = await searchNotes(deps, context.viewer, {
           ...filters,
+          wholeIdentifiers,
           target: input.target,
           sort: input.sort,
           after: decoded && 'after' in decoded ? decoded.after : undefined,
@@ -393,13 +397,14 @@ export function searchRouter(deps: AppDeps) {
       const paraphrases = paraphrasesOf(input.q, searchParaphrases)
         .filter((paraphrase) => searchInput.safeParse({ ...input, q: paraphrase.q }).success)
         .slice(0, SEARCH_PARAPHRASES_MAX);
-      const highlights = terms.map((term) => termPattern(term, hybrid));
+      const highlights = terms.map((term) => termPattern(term, wholeIdentifiers));
       return {
         results,
         paraphrases,
         nextCursor,
         highlights,
-        identifiersOnly: identifiersOnly(terms),
+        // 連続一致でも、語に分けて探し直すと結果が変わるかがわかるよう、一致のしかたによらず空白で区切った語で決める
+        hasIdentifierTerms: searchTerms(input.q, 'all').some(hasIdentifierEdge),
         ...marks,
       };
     });

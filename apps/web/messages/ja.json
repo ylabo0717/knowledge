@@ -301,7 +301,7 @@
     "timeline": "同じノートの更新も、新しい順にすべて並べています。",
     "showTimeline": "まとめずに時系列で表示",
     "showGrouped": "同じノートをまとめる",
-    "historyGuide": "タイトルを押すと公開中のバージョン {publishedRevision} が開きます。バージョン番号のリンクを押すと、そのバージョンで変わったところが開きます。",
+    "historyGuide": "タイトルを押すとバージョン {publishedRevision} が開きます。バージョン番号のリンクを押すと、そのバージョンで変わったところが開きます。",
     "history": "更新の履歴（新しい順）",
     "count": "{scope, select, unseen {このページの未確認の} seen {このページの確認済みの} other {このページの}}更新 {count} 件"
   },
@@ -694,7 +694,8 @@
     "match": {
       "all": "すべての語",
       "literal": "連続一致",
-      "hybrid": "おすすめ"
+      "hybrid": "おすすめ",
+      "partial": "番号の部分一致"
     },
     "sort": {
       "relevance": "一致順",
@@ -738,6 +739,7 @@
     "joinOptions": "{first}{second}",
     "retryScope": "検索対象を「{scope}」から「{defaultScope}」に変更",
     "retryHalfWidth": "言葉を「{q}」から「{halfWidth}」に変更（全角の英数字を半角に）",
+    "retryPartial": "検索方法を「{match}」から「{partial}」に変更（番号の一部だけが一致するノートも表示）",
     "retryMatch": "検索方法を「{literal}」から「{all}」に変更",
     "retryPeriod": "期間を「{period}」から「{anyTime}」に変更",
     "retryTarget": "検索範囲を「{target}」から「{wider}」に変更",
@@ -775,12 +777,12 @@
     "reads": "読まれた数",
     "edit": "編集する",
     "history": "履歴",
-    "unpublishedChanges": "未公開の変更があります。ほかの人には公開中のバージョンが表示されます。",
+    "unpublishedChanges": "{closed, select, yes {確定していない変更があります。このページには確定済みのバージョンを表示しています。} other {未公開の変更があります。ほかの人には公開中のバージョンが表示されます。}}",
     "tags": "タグ",
     "stale": "このノートは最終更新日から {staleYears} 年以上が経過しています。",
     "outdated": "書いた人が、このノートの情報は古いとしています。新しい情報を確認してください。",
     "comments": "コメント",
-    "unpublished": "まだ公開していません。編集画面の「公開設定へ」から公開すると、ほかの人にも見えるようになります。"
+    "unpublished": "{closed, select, yes {まだ確定していません。公開先が「非公開」のため、編集画面の「公開設定へ」から確定しても、全員には公開されません。} other {まだ公開していません。編集画面の「公開設定へ」から公開すると、ほかの人にも見えるようになります。}}"
   },
   "Backlinks": {
     "title": "このノートへのリンク",
@@ -940,7 +942,7 @@
   "Toc": {
     "title": "目次",
     "close": "閉じる",
-    "missing": "URL の節「{missing}」は、公開中のノートに見つかりません。{toc, select, yes {目次から読みたい節を選んでください。} other {}}"
+    "missing": "URL の節「{missing}」は、このノートに見つかりません。{toc, select, yes {目次から読みたい節を選んでください。} other {}}"
   },
   "OutdatedButton": {
     "failed": "「情報が古い」を変更できませんでした。もう一度試してください。",
@@ -961,12 +963,12 @@
     "resume": "続きから読む",
     "updated": "前回から更新あり",
     "goTo": "バージョン {to} の「{text}」へ移動",
-    "revised": "前回読んだのはバージョン {from}{dated, select, yes {（{date}）} other {}}で、公開中のバージョンは {to} です。同じ節とは限らないため、前回の位置には自動で移動しません。{toc, select, yes {目次から読みたい節を選べます。} other {}}",
+    "revised": "前回読んだのはバージョン {from}{dated, select, yes {（{date}）} other {}}で、いま表示しているのはバージョン {to} です。同じ節とは限らないため、前回の位置には自動で移動しません。{toc, select, yes {目次から読みたい節を選べます。} other {}}",
     "changes": "変更点: <changes>前回読んだバージョン {from} からの変更</changes>・<history>変更履歴</history>",
     "device": "読んだ位置はこの端末だけに記録されます。<a>記録の設定を変更</a>",
     "same": "前回の続き: 「{heading}」{dated, select, yes {（{date}に読んだところ）} other {}}",
     "maybe": "前回の続き: バージョン {from} の「{heading}」{dated, select, yes {（{date}に読んだところ）} other {}}。更新後のバージョン {to} では同じ節とは限りません。",
-    "missing": "前回の続き: バージョン {from} の「{heading}」{dated, select, yes {（{date}に読んだところ）} other {}}は、公開中のバージョン {to} にありません。"
+    "missing": "前回の続き: バージョン {from} の「{heading}」{dated, select, yes {（{date}に読んだところ）} other {}}は、いま表示しているバージョン {to} にありません。"
   },
   "ReadingSettings": {
     "open": "表示を調整",
@@ -992,14 +994,14 @@
     }
   },
   "SectionLink": {
-    "revised": "このリンクはバージョン {from} の節「{heading}」を指していますが、公開中のバージョンは {to} です。バージョンが違うため、同じ節とは限りません。",
+    "revised": "このリンクはバージョン {from} の節「{heading}」を指していますが、いま表示しているのはバージョン {to} です。バージョンが違うため、同じ節とは限りません。",
     "goTo": "バージョン {to} の「{text}」へ移動",
-    "lost": "検索したあとにこのノートが更新されたため、検索した言葉が公開中のノートのどの節にあるかを確認できませんでした。目次から読みたい節を選ぶか、<a>もう一度検索</a>してください。",
-    "lostWithoutToc": "検索したあとにこのノートが更新されたため、検索した言葉が公開中のノートのどの節にあるかを確認できませんでした。<a>もう一度検索</a>してください。",
+    "lost": "検索したあとにこのノートが更新されたため、検索した言葉がどの節にあるかを確認できませんでした。目次から読みたい節を選ぶか、<a>もう一度検索</a>してください。",
+    "lostWithoutToc": "検索したあとにこのノートが更新されたため、検索した言葉がどの節にあるかを確認できませんでした。<a>もう一度検索</a>してください。",
     "choose": "目次から読みたい節を選ぶことも、<a>変更履歴</a>で変わったところを確認することもできます。",
     "history": "<a>変更履歴</a>で変わったところを確認することもできます。",
-    "missing": "このリンクの節「{heading}」は、公開中のバージョン {to} にありません。{toc, select, yes {目次から読みたい節を選んでください。} other {}}",
-    "missingFrom": "このリンクはバージョン {from} の節「{heading}」を指していますが、公開中のバージョン {to} にその節はありません。{toc, select, yes {目次から読みたい節を選んでください。} other {}}",
+    "missing": "このリンクの節「{heading}」は、いま表示しているバージョン {to} にありません。{toc, select, yes {目次から読みたい節を選んでください。} other {}}",
+    "missingFrom": "このリンクはバージョン {from} の節「{heading}」を指していますが、いま表示しているバージョン {to} にその節はありません。{toc, select, yes {目次から読みたい節を選んでください。} other {}}",
     "changes": "<a>変更履歴</a>で、変わったところを確認できます。"
   },
   "TrashButton": {
@@ -1009,8 +1011,8 @@
     "trash": "ゴミ箱に移す"
   },
   "Visibility": {
-    "conflict": "ほかの画面で新しいバージョンが公開されたため、公開範囲は変更していません。最新のバージョンを表示しました。内容を確認してから、もう一度選んでください。",
-    "readersConflict": "ほかの画面で公開範囲か公開中のバージョンが変更されたため、読める人は変更していません。最新の公開範囲を表示しました。内容を確認してから、もう一度選んでください。",
+    "conflict": "ほかの画面でバージョンが新しくなったため、公開範囲は変更していません。最新のバージョンを表示しました。内容を確認してから、もう一度選んでください。",
+    "readersConflict": "ほかの画面で公開範囲かバージョンが変更されたため、読める人は変更していません。最新の公開範囲を表示しました。内容を確認してから、もう一度選んでください。",
     "failed": "公開範囲を変更できませんでした。もう一度試してください。",
     "unknown": "公開範囲を変更できたかどうかを確認できませんでした。通信状況を確認して、もう一度選んでください。",
     "readersFailed": "読める人を変更できませんでした。もう一度試してください。",
@@ -1031,6 +1033,11 @@
       "public": "公開にしました。ログインした人は全員読めます。",
       "restricted": "指定した人だけが読めるようにしました。",
       "private": "非公開にしました。あなたと管理者だけが読めます。"
+    },
+    "savedUnpublished": {
+      "public": "公開先を「公開」に設定しました。ノートはまだ未公開です。",
+      "restricted": "公開先を「指定した人だけ」に設定しました。ノートはまだ未公開です。",
+      "private": "公開先を「非公開」に設定しました。ノートはまだ未公開です。"
     }
   },
   "PeoplePicker": {
@@ -1066,7 +1073,7 @@
     "none": "まだ変更履歴はありません。",
     "number": "バージョン {number}",
     "charsHint": "前のバージョンから足した文字数と消した文字数（空白を除く）",
-    "published": "公開中",
+    "published": "{closed, select, yes {確定済み} other {公開中}}",
     "compared": "比べているバージョン",
     "from": "比較元（−）",
     "to": "比較先（＋）",
@@ -1077,7 +1084,7 @@
     "legend": "+ はバージョン {number} で足した行（追加 {inserted} 行）、− はバージョン {base} から消した行（削除 {deleted} 行）です。",
     "fullFrom": "比較元: バージョン {base} の全文",
     "fullTo": "比較先: バージョン {number} の全文",
-    "oldFiles": "古いバージョンの図や添付は、公開中のバージョンで使われていない場合、開けないことがあります。",
+    "oldFiles": "古いバージョンの図や添付は、{closed, select, yes {確定済み} other {公開中}}のバージョンで使われていない場合、開けないことがあります。",
     "unchanged": "変わっていない {lines} 行",
     "nav": "バージョンの表示方法と前後のバージョン",
     "changes": "変更点",
@@ -1085,11 +1092,11 @@
     "older": "← バージョン {older}",
     "newer": "バージョン {newer} →",
     "empty": "本文は空です。",
-    "readLatest": "公開中のバージョン {publishedRevision} を読む",
+    "readLatest": "{closed, select, yes {確定済み} other {公開中}}のバージョン {publishedRevision} を読む",
     "bodySame": "本文は変わっていません。",
     "trigger": {
       "auto": "自動作成",
-      "publish": "公開",
+      "publish": "公開・確定",
       "agent": "AI による編集",
       "restore": "復元",
       "interrupted": "編集途中の下書き"
@@ -1108,7 +1115,7 @@
     "deleted": "削除: ",
     "added": "追加: ",
     "original": "バージョン {number} を作った時点の Markdown の原文です。",
-    "originalOutdated": "バージョン {number} を作った時点の Markdown の原文です。公開中のバージョンは {published} です。",
+    "originalOutdated": "バージョン {number} を作った時点の Markdown の原文です。{closed, select, yes {確定済み} other {公開中}}のバージョンは {published} です。",
     "unavailable": "バージョン {requested} とは比べられません。閲覧できないバージョン（未公開のものや、非公開に戻したノートのものなど）か、バージョン {number} 以降です。{compared, select, yes {代わりに 1 つ前のバージョン {base} と比べています。} other {}}",
     "firstRevision": "{first, select, yes {最初のバージョンです。} other {これより前に閲覧できるバージョンはありません。}}{body, select, empty {本文は空です。} same {本文は変わっていません。} other {}}",
     "titleChanged": "タイトルを「<del>{from}</del>」から「<ins>{to}</ins>」に変更しました。"
@@ -1119,7 +1126,7 @@
     "restore": "このバージョンに戻す",
     "title": "バージョン {number} に戻しますか？",
     "guide": "下書きのタイトルと本文を、このバージョンの内容に置き換えます。いまの下書きは変更履歴に残るため、あとから戻せます。",
-    "visibility": "公開するまで、ほかの人には見えません。",
+    "visibility": "戻しただけでは、ほかの人には見えません。",
     "cancel": "キャンセル"
   },
   "UnavailableFiles": {
@@ -1232,7 +1239,6 @@
     "history": "履歴",
     "widen": "広げる",
     "secretsGuide": "下書きは、{shared, select, yes {このノートの持ち主と共同編集者} other {自分}}だけに見えます。公開前の確認でも、同じプレビューを表示します。",
-    "check": "公開状態を確認",
     "saveFailed": "{message}{lastSavedAt}。{inDoubt, select, yes {再試行しても、ノートが二重に作られることはありません。} other {}}「再試行」を押すか、続けて入力すると、もう一度保存します。",
     "retry": "再試行",
     "title": "タイトル",
@@ -1241,7 +1247,7 @@
     "aiGeneratedHint": "AI が半分以上書いた場合は、チェックを入れてください",
     "status": {
       "saving": "保存中…",
-      "publishing": "公開しています…",
+      "publishing": "{closed, select, yes {確定中…} other {公開しています…}}",
       "failed": "保存できていません",
       "stopped": "自動保存を停止中",
       "unsaved": "未保存",
@@ -1249,8 +1255,8 @@
     },
     "publication": {
       "unpublished": "未公開",
-      "changed": "未公開の変更があります",
-      "published": "公開済み"
+      "changed": "{closed, select, yes {確定していない変更があります} other {未公開の変更があります}}",
+      "published": "{closed, select, yes {確定済み} other {公開済み}}"
     },
     "copy": {
       "tags": "タグ: {tags}",
@@ -1267,20 +1273,20 @@
     },
     "trouble": {
       "failed": "{message}下書きは保存されています。",
-      "checking": "下書きは保存しましたが、公開できたかを確認できませんでした。公開状態を確認しています…",
-      "unknown": "下書きは保存しましたが、公開できたかを確認できませんでした。公開は自動では再試行されません。",
-      "notPublished": "公開状態を確認しましたが、この内容が公開されたことを確認できませんでした。下書きは保存されています。公開するには、もう一度「{open}」から操作してください。"
+      "checking": "{closed, select, yes {下書きは保存しましたが、確定できたかを確認できませんでした。もう一度確認しています…} other {下書きは保存しましたが、公開できたかを確認できませんでした。公開状態を確認しています…}}",
+      "unknown": "{closed, select, yes {下書きは保存しましたが、確定できたかを確認できませんでした。確定は自動では再試行されません。} other {下書きは保存しましたが、公開できたかを確認できませんでした。公開は自動では再試行されません。}}",
+      "notPublished": "{closed, select, yes {もう一度確認しましたが、この内容を確定できたことを確認できませんでした。下書きは保存されています。確定するには、もう一度「{open}」から操作してください。} other {公開状態を確認しましたが、この内容が公開されたことを確認できませんでした。下書きは保存されています。公開するには、もう一度「{open}」から操作してください。}}"
     },
-    "current": "公開先: {visibility}・<a>バージョン {publishedRevision}</a> を公開中",
+    "current": "公開先: {visibility}・<a>バージョン {publishedRevision}</a> を{closed, select, yes {確定済み} other {公開中}}",
     "targetChanged": "ほかの画面で公開先が変わりました。「{open}」から、もう一度確認してください。",
     "review": "確認する内容",
-    "unchanged": "下書きが公開中のバージョンと同じため、新しいバージョンは作成していません。",
+    "unchanged": "下書きが{closed, select, yes {確定済み} other {公開中}}のバージョンと同じため、新しいバージョンは作成していません。",
     "stale": "確認を開いたあとに、タイトル・タグ・絵文字・AI 生成・本文のいずれかが変更されました。最新の内容をもう一度確認してください。",
     "refresh": "最新の内容を確認",
     "saving": "ノートを保存中…",
     "cancel": "キャンセル",
-    "publishing": "公開しています…",
-    "checking": "公開状態を確認中…",
+    "publishing": "{closed, select, yes {確定中…} other {公開しています…}}",
+    "checking": "{closed, select, yes {確定できたかを確認中…} other {公開状態を確認中…}}",
     "confirmAnyway": "確認して{confirm}",
     "linksFailed": "リンク先を読む人が開けるかどうかを確認できませんでした。",
     "closedLinks": "開けない人がいるリンクが {links} 件あります。リンク先が未公開か、一部の人だけに公開されているか、削除されています。リンクの文字は、このノートを読む全員に表示されます。",
@@ -1294,7 +1300,7 @@
     "beingEdited": "ほかの人が編集しているため、公開していません。この確認を閉じて、編集が終わるのを待つか、編集を引き継いでください。",
     "saveFailed": "{message}下書きを保存できていないため、公開していません。",
     "retry": "再試行",
-    "check": "公開状態を確認",
+    "check": "{closed, select, yes {確定できたかを確認} other {公開状態を確認}}",
     "none": "なし",
     "empty": "（なし）",
     "visibility": "公開先",
@@ -1308,28 +1314,31 @@
     "appearance": "公開したときの見た目",
     "creatingPreview": "プレビューを作成中…",
     "base": {
-      "missing": "公開中のバージョンが見つかりませんでした（ゴミ箱に移されたか、閲覧できなくなっています）",
-      "failed": "公開中のバージョンを読み込めませんでした。通信状況を確認してください。",
-      "loading": "公開中のバージョンを読み込み中…",
+      "missing": "{closed, select, yes {確定済み} other {公開中}}のバージョンが見つかりませんでした（ゴミ箱に移されたか、閲覧できなくなっています）",
+      "failed": "{closed, select, yes {確定済み} other {公開中}}のバージョンを読み込めませんでした。通信状況を確認してください。",
+      "loading": "{closed, select, yes {確定済み} other {公開中}}のバージョンを読み込み中…",
       "reload": "再読み込み",
       "guide": "{message}再読み込みするまで確定できません。"
     },
-    "compared": "比べる対象: バージョン {revision}（いま読者が見ている内容）と、今回確定する下書き",
-    "same": "タイトル・タグ・絵文字・AI 生成・本文は、公開中のバージョンと同じです。確定する変更はありません。",
+    "compared": "比べる対象: バージョン {revision}（{closed, select, yes {前回確定した内容} other {いま読者が見ている内容}}）と、今回確定する下書き",
+    "same": "タイトル・タグ・絵文字・AI 生成・本文は、{closed, select, yes {確定済み} other {公開中}}のバージョンと同じです。確定する変更はありません。",
     "change": "{before} → {after}",
     "titleChange": "「{before}」→「{after}」",
     "body": "本文",
     "differs": "{line} 行目から違いがあります",
-    "publishedLines": "公開中のバージョンの違う行",
-    "published": "公開中（バージョン {revision}）",
+    "publishedLines": "{closed, select, yes {確定済み} other {公開中}}のバージョンの違う行",
+    "published": "{closed, select, yes {確定済み} other {公開中}}（バージョン {revision}）",
     "draftLines": "下書きの違う行",
     "draft": "今回確定する下書き",
     "added": "追加される添付",
     "removed": "削除される添付",
-    "leftover": "確定したあとに書いた内容は、下書きに保存されています（まだ公開していません）。",
+    "leftover": "確定したあとに書いた内容は、下書きに保存されています（まだ{closed, select, yes {確定} other {公開}}していません）。",
     "shareLink": "共有のリンク",
     "feedGuide": "フィードに載るかどうかは、前に公開したバージョンからの変更の量などで決まります。",
-    "read": "公開したノートを読む",
+    "read": {
+      "published": "公開したノートを読む",
+      "saved": "確定したバージョンを読む"
+    },
     "keepEditing": "編集を続ける",
     "openAction": {
       "settings": "公開設定へ",
@@ -1376,7 +1385,7 @@
     },
     "restrictedTo": "指定した人だけ（{count, plural, =0 {まだ誰も指定していない} other {{names}}}）",
     "nameSeparator": "、",
-    "targetText": "{audience}・{published, select, yes {バージョン {revision} を公開中} other {まだ公開していない}}"
+    "targetText": "{audience}・{published, select, yes {バージョン {revision} を{closed, select, yes {確定済み} other {公開中}}} other {まだ公開していない}}"
   },
   "BodyEditor": {
     "beingEdited": "ほかの人が編集しているため、本文に反映できませんでした。この画面を閉じずに編集が終わるのを待って、もう一度試してください。",

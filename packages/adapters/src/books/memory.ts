@@ -46,7 +46,15 @@ export class MemoryBookRepository implements BookRepository {
     return row === undefined ? null : this.toBook(row);
   }
 
-  async list({ readableBy, author, note, terms = [], after, limit }: BookListQuery) {
+  async list({
+    readableBy,
+    author,
+    note,
+    terms = [],
+    wholeIdentifiers,
+    after,
+    limit,
+  }: BookListQuery) {
     const sorted = [...this.rows.values()]
       .map((row) => this.toBook(row))
       .filter((book) => book.visibility === 'public' || book.owner.id === readableBy)
@@ -55,7 +63,7 @@ export class MemoryBookRepository implements BookRepository {
       .filter(({ title, description }) =>
         matchesSearch(
           { title, body: description, tags: [], attachments: [] },
-          { terms, target: 'any' },
+          { terms, target: 'any', wholeIdentifiers },
         ),
       )
       .filter((book) => after === undefined || newestFirst(after, book) < 0)

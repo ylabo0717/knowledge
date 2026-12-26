@@ -2,10 +2,15 @@
 #
 #   docker buildx bake -f deploy/docker-bake.hcl --load   手元の Docker に :dev で作る（deploy/compose.yaml がそのまま使う）
 #
-# リリースのときは .github/workflows/release.yml が VERSION を渡し、レジストリーに置く
+# リリースのときは .github/workflows/release.yml が VERSION と TAG を渡し、レジストリーに置く
 
 variable "VERSION" {
   default = "dev"
+}
+
+# リリースでは、検査に通るまで正式な版のタグを付けないよう、候補の名前（1.2.0-candidate）を渡す
+variable "TAG" {
+  default = VERSION
 }
 
 group "default" {
@@ -20,14 +25,14 @@ target "app" {
   dockerfile = "deploy/Dockerfile"
   target     = service
   args       = { VERSION = VERSION }
-  tags       = ["ghcr.io/ylabo0717/knowledge-${service}:${VERSION}"]
+  tags       = ["ghcr.io/ylabo0717/knowledge-${service}:${TAG}"]
   labels     = labels()
 }
 
 # pg_bigm を足した PostgreSQL
 target "postgres" {
   context = "docker/postgres"
-  tags    = ["ghcr.io/ylabo0717/knowledge-postgres:${VERSION}"]
+  tags    = ["ghcr.io/ylabo0717/knowledge-postgres:${TAG}"]
   labels  = labels()
 }
 

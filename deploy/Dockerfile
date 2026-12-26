@@ -28,7 +28,13 @@ RUN mkdir /licenses && cp LICENSE NOTICE /licenses/ \
 RUN pnpm --filter @knowledge/api deploy --legacy --prod --ignore-scripts /out/api \
   && pnpm --filter @knowledge/worker deploy --legacy --prod --ignore-scripts /out/worker
 
-FROM base AS api
+# 動かすときのもと。npm はビルドにしか使わず、中のパッケージ（tar など）に脆弱性がよく見つかるので消す。
+# もとのイメージが作られたあとに出た、OS のパッケージのセキュリティ修正も入れる
+FROM base AS runtime
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+  && apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
+
+FROM runtime AS api
 WORKDIR /app
 COPY --from=build /out/api ./
 COPY --from=build /licenses /licenses
@@ -39,14 +45,14 @@ USER node
 EXPOSE 8787
 CMD ["node", "--import", "tsx", "src/server.ts"]
 
-FROM base AS worker
+FROM runtime AS worker
 WORKDIR /app
 COPY --from=build /out/worker ./
 COPY --from=build /licenses /licenses
 USER node
 CMD ["node", "--import", "tsx", "src/main.ts"]
 
-FROM base AS web
+FROM runtime AS web
 WORKDIR /app
 ENV HOSTNAME=0.0.0.0 PORT=3000
 COPY --from=build --chown=node:node /repo/apps/web/.next/standalone ./

@@ -93,6 +93,7 @@ const healthy = {
     nextCursor: null,
     highlights: [],
     paraphrases: [],
+    hasIdentifierTerms: false,
     semanticSearch: 'off',
     attachmentSearch: 'off',
   }),
@@ -277,7 +278,7 @@ it('自分のノートを読む画面で、読まれた数か未公開の変更�
     (await render(<NotePage params={params({ id: 'n-1' })} searchParams={params({})} />)).body
       .textContent;
   const reach = '12 人に読まれました';
-  const unpublished = wordsIn('Note')('unpublishedChanges');
+  const unpublished = wordsIn('Note')('unpublishedChanges', { closed: 'yes' });
   for (const part of [reach, unpublished, '本文の文章']) expect(await text()).toContain(part);
   fail('notes.insights');
   const withoutReach = await text();
@@ -373,6 +374,19 @@ it('検索の結果の上に、題か紹介文が一致した本を出し、並�
   expect(without.body.textContent).toContain(none);
 });
 
+it('検索の結果が 0 件なら、応答が識別子の語を含むと答えたときだけ、番号の途中にも一致させる検索へのリンクを出す', async () => {
+  const link = async (hasIdentifierTerms: boolean) => {
+    const search = async () => ({ ...(await healthy.search()), hasIdentifierTerms });
+    state.api = { ...healthy, search };
+    const searchParams = params({ q: 'ERR_4', match: 'hybrid' });
+    const page = await render(<SearchPage searchParams={searchParams} />);
+    const href = `/search?${new URLSearchParams({ q: 'ERR_4', match: 'partial' })}`;
+    return page.querySelector(`a[href="${href}"]`)?.textContent;
+  };
+  expect(await link(true)).toContain('番号の部分一致');
+  expect(await link(false)).toBeUndefined();
+});
+
 it('検索の結果の上に、一致した「使い方」のページを 3 件まで出す。一致しないか、取れないか、ノートだけにある条件か、続きのページでは出さない', async () => {
   const none = '一致するノートはありません。';
   const pageOf = (query: Record<string, string>) =>
@@ -408,7 +422,7 @@ it('検索の結果の上に、一致した「使い方」のページを 3 件�
   expect(without.body.textContent).toContain(none);
 });
 
-it('本の一覧は、言葉で絞ると言葉を外すリンクを出し、一致する本がなければまだ本がないとは言わない。API が断る語の数なら連続一致を案内する', async () => {
+it('本の一覧は、言葉で絞ると番号の途中にも一致させて探し、言葉を外すリンクを出し、一致する本がなければまだ本がないとは言わない。API が断る語の数なら連続一致を案内する', async () => {
   const words = wordsIn('Books');
   const list = vi.fn(async () => ({ books: [], nextCursor: null }));
   state.api = { ...healthy, books: { ...healthy.books, list } } as unknown as typeof healthy;
@@ -416,7 +430,7 @@ it('本の一覧は、言葉で絞ると言葉を外すリンクを出し、一�
     render(<BooksPage searchParams={params(query)} />);
   expect((await pageOf({})).body.textContent).toContain(words('none'));
   const page = await pageOf({ q: '当番' });
-  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ q: '当番' }));
+  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ q: '当番', match: 'partial' }));
   expect(page.querySelector<HTMLInputElement>('input[name="q"]')?.value).toBe('当番');
   expect(page.querySelector('p a[href="/books"]')).not.toBeNull();
   expect(page.body.textContent).toContain(words('noMatch'));
@@ -462,6 +476,56 @@ it('変更履歴とバージョンの画面で下書きだけが取れなくて�
   const page = await version();
   expect(page.body.textContent).toContain('当時の本文');
   expect(page.body.textContent).not.toContain(restore);
+});
+
+it('非公開で確定したノートの変更履歴・差分・全文は、確定済みと書き、公開中とは書かない', async () => {
+  state.api = {
+    ...healthy,
+    revisions: {
+      list: async () => ({
+        publishedRevision: 2,
+        revisions: [{ ...revision, number: 2 }, revision],
+      }),
+      get: async () => ({
+        ...revision,
+        markdown: '当時の本文',
+        diff: { title: '手順書', lines: [{ op: 'insert', text: '![図](/files/1/a.png)' }] },
+      }),
+    },
+  } as unknown as typeof healthy;
+  const version = (query: Record<string, string>, number = '1') => (
+    <RevisionPage params={params({ id: 'n-1', number })} searchParams={params(query)} />
+  );
+  const list = await render(<RevisionsPage params={params({ id: 'n-1' })} />);
+  const shownTexts = [
+    list,
+    await render(version({ view: 'full' })),
+    await render(version({ from: '9' })),
+    // 変わった画像があり、比べる版が使う添付の案内も出る
+    await render(version({}, '2')),
+  ].map((page) => page.body.textContent);
+  for (const text of shownTexts) {
+    expect(text).toContain('確定済み');
+    expect(text).not.toContain('公開中');
+  }
+  expect(shownTexts.at(-1)).toContain('確定済みのバージョンで使われていない場合');
+});
+
+it('未公開のノートは、公開先が非公開なら、確定するとほかの人にも見えるとは書かない', async () => {
+  const unpublishedText = async (visibility: string) => {
+    fail('notes.get', refused('NOT_FOUND', 404));
+    const { getDraft } = healthy.notes;
+    state.api.notes.getDraft = async () => ({ ...(await getDraft()), visibility });
+    const page = await render(
+      <NotePage params={params({ id: 'n-1' })} searchParams={params({})} />,
+    );
+    return page.body.textContent;
+  };
+  const opens = 'ほかの人にも見えるようになります';
+  expect(await unpublishedText('public')).toContain(opens);
+  const closed = await unpublishedText('private');
+  expect(closed).not.toContain(opens);
+  expect(closed).toContain('全員には公開されません');
 });
 
 it('共同編集者にも、書く画面への入口（未公開のノートの「編集」と「このバージョンに戻す」）を出し、公開範囲の欄は出さない', async () => {

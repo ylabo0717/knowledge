@@ -354,7 +354,10 @@ export class MemoryNoteRepository implements NoteRepository {
           inDraftState(draft, q.state ?? 'drafts') &&
           (q.tag === undefined || tagKeysOf(draft).includes(q.tag)) &&
           (q.title === undefined || draft.title === q.title) &&
-          matchesSearch({ ...draft, attachments: [] }, { terms: q.terms ?? [], target: 'any' }) &&
+          matchesSearch(
+            { ...draft, attachments: [] },
+            { terms: q.terms ?? [], target: 'any', wholeIdentifiers: q.wholeIdentifiers },
+          ) &&
           (after === undefined || order(after, draft) < 0),
       )
       .toSorted(order);

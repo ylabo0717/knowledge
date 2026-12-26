@@ -301,7 +301,7 @@
     "timeline": "Every update is listed, newest first, including repeated updates to the same note.",
     "showTimeline": "Show every update",
     "showGrouped": "Group by note",
-    "historyGuide": "Select a title to open the latest published version (version {publishedRevision}). Select a version number to see what changed in that version.",
+    "historyGuide": "Select a title to open version {publishedRevision}. Select a version number to see what changed in that version.",
     "history": "Update history (newest first)",
     "count": "{scope, select, unseen {Unseen updates on this page} seen {Seen updates on this page} other {Updates on this page}}: {count}"
   },
@@ -694,7 +694,8 @@
     "match": {
       "all": "All words",
       "literal": "Exact phrase",
-      "hybrid": "Recommended"
+      "hybrid": "Recommended",
+      "partial": "Partial numbers"
     },
     "sort": {
       "relevance": "Best match",
@@ -738,6 +739,7 @@
     "joinOptions": "{first} and {second}",
     "retryScope": "Change search scope from “{scope}” to “{defaultScope}”",
     "retryHalfWidth": "Change “{q}” to “{halfWidth}” (full-width letters and numbers to half-width)",
+    "retryPartial": "Change match from “{match}” to “{partial}” (also show notes that match only part of the number)",
     "retryMatch": "Change match from “{literal}” to “{all}”",
     "retryPeriod": "Change date range from “{period}” to “{anyTime}”",
     "retryTarget": "Change where to search from “{target}” to “{wider}”",
@@ -775,12 +777,12 @@
     "reads": "Reads",
     "edit": "Edit",
     "history": "History",
-    "unpublishedChanges": "You have unpublished changes. Other people see the published version.",
+    "unpublishedChanges": "{closed, select, yes {You have changes that aren't in the saved version. This page shows the saved version.} other {You have unpublished changes. Other people see the published version.}}",
     "tags": "Tags",
     "stale": "This note was last updated more than {staleYears, plural, one {# year} other {# years}} ago.",
     "outdated": "The author marked this note as outdated. Check for newer information before relying on it.",
     "comments": "Comments",
-    "unpublished": "Not published yet. To let other people see it, open the editor and select “Publish settings”."
+    "unpublished": "{closed, select, yes {You haven't saved this note as private yet. The visibility is set to private, so saving a version from “Publish settings” in the editor won't publish it to everyone.} other {Not published yet. To let other people see it, open the editor and select “Publish settings”.}}"
   },
   "Backlinks": {
     "title": "Links to this note",
@@ -940,7 +942,7 @@
   "Toc": {
     "title": "Contents",
     "close": "Close",
-    "missing": "The latest published version has no section “{missing}”, which the URL points to.{toc, select, yes { Choose a section from the contents.} other {}}"
+    "missing": "This note has no section “{missing}”, which the URL points to.{toc, select, yes { Choose a section from the contents.} other {}}"
   },
   "OutdatedButton": {
     "failed": "Couldn't change “Outdated”. Try again.",
@@ -961,12 +963,12 @@
     "resume": "Resume reading",
     "updated": "Updated since you last read it",
     "goTo": "Go to “{text}” in version {to}",
-    "revised": "You last read version {from}{dated, select, yes { ({date})} other {}}. The published version is now version {to}. The sections may differ, so we haven't moved you to where you left off.{toc, select, yes { You can choose a section from the contents.} other {}}",
+    "revised": "You last read version {from}{dated, select, yes { ({date})} other {}}. You're now viewing version {to}. The sections may differ, so we haven't moved you to where you left off.{toc, select, yes { You can choose a section from the contents.} other {}}",
     "changes": "See what changed: <changes>Changes since version {from}</changes> · <history>Version history</history>",
     "device": "Your reading position is recorded only on this device. <a>Change what's recorded</a>",
     "same": "Where you left off: “{heading}”{dated, select, yes { (read on {date})} other {}}",
     "maybe": "Where you left off: “{heading}” in version {from}{dated, select, yes { (read on {date})} other {}}. It may not be the same section in version {to}.",
-    "missing": "Where you left off, “{heading}” in version {from}{dated, select, yes { (read on {date})} other {}}, isn't in the published version (version {to})."
+    "missing": "Where you left off, “{heading}” in version {from}{dated, select, yes { (read on {date})} other {}}, isn't in the version you're viewing (version {to})."
   },
   "ReadingSettings": {
     "open": "Display options",
@@ -992,14 +994,14 @@
     }
   },
   "SectionLink": {
-    "revised": "This link points to “{heading}” in version {from}, but the published version is now version {to}. It may not be the same section.",
+    "revised": "This link points to “{heading}” in version {from}, but you're viewing version {to}. It may not be the same section.",
     "goTo": "Go to “{text}” in version {to}",
-    "lost": "This note was updated after your search, so we couldn't find which section of the latest published version contains your search words. Choose a section from the contents or <a>search again</a>.",
-    "lostWithoutToc": "This note was updated after your search, so we couldn't find which section of the latest published version contains your search words. <a>Search again</a>.",
+    "lost": "This note was updated after your search, so we couldn't find which section contains your search words. Choose a section from the contents or <a>search again</a>.",
+    "lostWithoutToc": "This note was updated after your search, so we couldn't find which section contains your search words. <a>Search again</a>.",
     "choose": "You can choose a section from the contents or see what changed in the <a>version history</a>.",
     "history": "You can see what changed in the <a>version history</a>.",
-    "missing": "The section this link points to, “{heading}”, isn't in the published version (version {to}).{toc, select, yes { Choose a section from the contents.} other {}}",
-    "missingFrom": "This link points to “{heading}” in version {from}, but that section isn't in the published version (version {to}).{toc, select, yes { Choose a section from the contents.} other {}}",
+    "missing": "The section this link points to, “{heading}”, isn't in the version you're viewing (version {to}).{toc, select, yes { Choose a section from the contents.} other {}}",
+    "missingFrom": "This link points to “{heading}” in version {from}, but that section isn't in the version you're viewing (version {to}).{toc, select, yes { Choose a section from the contents.} other {}}",
     "changes": "See what changed in the <a>version history</a>."
   },
   "TrashButton": {
@@ -1009,8 +1011,8 @@
     "trash": "Move to trash"
   },
   "Visibility": {
-    "conflict": "The visibility wasn't changed because a new version was published on another screen. The latest version is now shown. Check it, then choose again.",
-    "readersConflict": "The people who can read this note weren't changed because its visibility or published version was changed on another screen. The latest visibility is now shown. Check it, then choose again.",
+    "conflict": "The visibility wasn't changed because the version was updated on another screen. The latest version is now shown. Check it, then choose again.",
+    "readersConflict": "The people who can read this note weren't changed because its visibility or version was changed on another screen. The latest visibility is now shown. Check it, then choose again.",
     "failed": "Couldn't change the visibility. Try again.",
     "unknown": "Couldn't confirm whether the visibility changed. Check your connection, then choose again.",
     "readersFailed": "Couldn't change who can read this note. Try again.",
@@ -1031,6 +1033,11 @@
       "public": "This note is now public. Everyone who logs in can read it.",
       "restricted": "Only the people you choose can read this note now.",
       "private": "This note is now private. Only you and admins can read it."
+    },
+    "savedUnpublished": {
+      "public": "Visibility is set to public. This note isn't published yet.",
+      "restricted": "Visibility is set to specific people. This note isn't published yet.",
+      "private": "Visibility is set to private. This note isn't published yet."
     }
   },
   "PeoplePicker": {
@@ -1066,7 +1073,7 @@
     "none": "No versions yet.",
     "number": "Version {number}",
     "charsHint": "Characters added and removed since the previous version (excluding spaces)",
-    "published": "Published",
+    "published": "{closed, select, yes {Saved as private} other {Published}}",
     "compared": "Versions compared",
     "from": "From (−)",
     "to": "To (+)",
@@ -1077,7 +1084,7 @@
     "legend": "+ marks lines added in version {number} ({inserted, plural, one {# line} other {# lines}}). − marks lines removed from version {base} ({deleted, plural, one {# line} other {# lines}}).",
     "fullFrom": "From: full text of version {base}",
     "fullTo": "To: full text of version {number}",
-    "oldFiles": "Figures and attachments in older versions may not open if the latest published version doesn't use them.",
+    "oldFiles": "Figures and attachments in older versions may not open if the {closed, select, yes {latest saved} other {latest published}} version doesn't use them.",
     "unchanged": "{lines, plural, one {# unchanged line} other {# unchanged lines}}",
     "nav": "Version view, and previous and next versions",
     "changes": "Changes",
@@ -1085,11 +1092,11 @@
     "older": "← Version {older}",
     "newer": "Version {newer} →",
     "empty": "The body is empty.",
-    "readLatest": "Read the latest published version (version {publishedRevision})",
+    "readLatest": "Read the latest {closed, select, yes {saved} other {published}} version (version {publishedRevision})",
     "bodySame": "The body hasn't changed.",
     "trigger": {
       "auto": "Created automatically",
-      "publish": "Published",
+      "publish": "Published or saved",
       "agent": "Edited by AI",
       "restore": "Version restored",
       "interrupted": "Draft in progress"
@@ -1108,7 +1115,7 @@
     "deleted": "Deleted: ",
     "added": "Added: ",
     "original": "The original Markdown when version {number} was created.",
-    "originalOutdated": "The original Markdown when version {number} was created. The published version is now version {published}.",
+    "originalOutdated": "The original Markdown when version {number} was created. The {closed, select, yes {saved} other {published}} version is now version {published}.",
     "unavailable": "Can't compare with version {requested}. Either you can't view it (for example, it's unpublished, or from a note that was made private again), or it isn't older than version {number}.{compared, select, yes { Comparing with the previous version, version {base}, instead.} other {}}",
     "firstRevision": "{first, select, yes {This is the first version.} other {There are no earlier versions you can view.}}{body, select, empty { The body is empty.} same { The body hasn't changed.} other {}}",
     "titleChanged": "Title changed from “<del>{from}</del>” to “<ins>{to}</ins>”."
@@ -1119,7 +1126,7 @@
     "restore": "Restore this version",
     "title": "Restore version {number}?",
     "guide": "This replaces the title and body of your draft with this version. Your current draft is kept as a version, so you can go back to it.",
-    "visibility": "Other people won't see it until you publish.",
+    "visibility": "Restoring alone doesn't show it to other people.",
     "cancel": "Cancel"
   },
   "UnavailableFiles": {
@@ -1232,7 +1239,6 @@
     "history": "History",
     "widen": "Expand",
     "secretsGuide": "Only {shared, select, yes {this note''s owner and co-editors} other {you}} can see {shared, select, yes {its draft} other {your drafts}}. You''ll see this same preview before you publish.",
-    "check": "Check publish status",
     "saveFailed": "{message} {lastSavedAt}.{inDoubt, select, yes { Retrying won''t create a duplicate note.} other {}} Select “Retry” or keep typing to save again.",
     "retry": "Retry",
     "title": "Title",
@@ -1241,7 +1247,7 @@
     "aiGeneratedHint": "Check this box if AI wrote half or more of the note",
     "status": {
       "saving": "Saving…",
-      "publishing": "Publishing…",
+      "publishing": "{closed, select, yes {Saving version…} other {Publishing…}}",
       "failed": "Couldn't save",
       "stopped": "Autosave paused",
       "unsaved": "Unsaved",
@@ -1249,8 +1255,8 @@
     },
     "publication": {
       "unpublished": "Unpublished",
-      "changed": "You have unpublished changes",
-      "published": "Published"
+      "changed": "{closed, select, yes {You have changes since the version you saved} other {You have unpublished changes}}",
+      "published": "{closed, select, yes {Version saved} other {Published}}"
     },
     "copy": {
       "tags": "Tags: {tags}",
@@ -1267,20 +1273,20 @@
     },
     "trouble": {
       "failed": "{message} Your draft is saved.",
-      "checking": "Your draft is saved, but we couldn't confirm that it was published. Checking the publish status…",
-      "unknown": "Your draft is saved, but we couldn't confirm that it was published. We won't retry automatically.",
-      "notPublished": "We checked, but couldn't confirm that this content was published. Your draft is saved. To publish it, select “{open}” again."
+      "checking": "{closed, select, yes {Your draft is saved, but we couldn't confirm that the version was saved. Checking again…} other {Your draft is saved, but we couldn't confirm that it was published. Checking the publish status…}}",
+      "unknown": "{closed, select, yes {Your draft is saved, but we couldn't confirm that the version was saved. We won't retry automatically.} other {Your draft is saved, but we couldn't confirm that it was published. We won't retry automatically.}}",
+      "notPublished": "{closed, select, yes {We checked again, but couldn't confirm that this content was saved as a version. Your draft is saved. To save a version, select “{open}” again.} other {We checked, but couldn't confirm that this content was published. Your draft is saved. To publish it, select “{open}” again.}}"
     },
-    "current": "{visibility} · <a>Version {publishedRevision}</a> published",
+    "current": "{visibility} · <a>Version {publishedRevision}</a> {closed, select, yes {saved} other {published}}",
     "targetChanged": "The visibility changed on another screen. Select “{open}” and check again.",
     "review": "Review before publishing",
-    "unchanged": "No new version was created because the draft is the same as the published version.",
+    "unchanged": "No new version was created because the draft is the same as the {closed, select, yes {saved} other {published}} version.",
     "stale": "The title, tags, emoji, AI generated setting, or body changed after you opened this dialog. Review the latest content.",
     "refresh": "Review the latest content",
     "saving": "Saving the note…",
     "cancel": "Cancel",
-    "publishing": "Publishing…",
-    "checking": "Checking the publish status…",
+    "publishing": "{closed, select, yes {Saving version…} other {Publishing…}}",
+    "checking": "{closed, select, yes {Checking whether the version was saved…} other {Checking the publish status…}}",
     "confirmAnyway": "{confirm} anyway",
     "linksFailed": "Couldn't check whether other people can open the linked notes.",
     "closedLinks": "{links, plural, one {Some readers can't open # link} other {Some readers can't open # links}} because the linked notes are unpublished, shown only to some people, or deleted. Everyone who reads this note still sees the link text.",
@@ -1294,7 +1300,7 @@
     "beingEdited": "The note wasn't published because someone else is editing it. Close this dialog, then wait until they finish or take over editing.",
     "saveFailed": "{message} The note wasn't published because the draft couldn't be saved.",
     "retry": "Retry",
-    "check": "Check publish status",
+    "check": "{closed, select, yes {Check whether it was saved} other {Check publish status}}",
     "none": "None",
     "empty": "(None)",
     "visibility": "Visibility",
@@ -1308,28 +1314,31 @@
     "appearance": "How it will look",
     "creatingPreview": "Creating preview…",
     "base": {
-      "missing": "Couldn't find the published version (it may be in the trash, or you may no longer have access)",
-      "failed": "Couldn't load the published version. Check your connection.",
-      "loading": "Loading the published version…",
+      "missing": "Couldn't find the {closed, select, yes {saved} other {published}} version (it may be in the trash, or you may no longer have access)",
+      "failed": "Couldn't load the {closed, select, yes {saved} other {published}} version. Check your connection.",
+      "loading": "Loading the {closed, select, yes {saved} other {published}} version…",
       "reload": "Reload",
       "guide": "{message} Reload to continue."
     },
-    "compared": "Comparing version {revision} (what readers see now) with this draft",
-    "same": "The title, tags, emoji, AI generated setting, and body are the same as in the published version. There's nothing to publish.",
+    "compared": "Comparing version {revision} ({closed, select, yes {the last version you saved} other {what readers see now}}) with this draft",
+    "same": "The title, tags, emoji, AI generated setting, and body are the same as in the {closed, select, yes {saved version. There's nothing to save.} other {published version. There's nothing to publish.}}",
     "change": "{before} → {after}",
     "titleChange": "“{before}” → “{after}”",
     "body": "Body",
     "differs": "Differs from line {line}",
-    "publishedLines": "Lines that differ in the published version",
-    "published": "Published (version {revision})",
+    "publishedLines": "Lines that differ in the {closed, select, yes {saved} other {published}} version",
+    "published": "{closed, select, yes {Saved} other {Published}} (version {revision})",
     "draftLines": "Lines that differ in the draft",
     "draft": "This draft",
     "added": "Attachments to be added",
     "removed": "Attachments to be removed",
-    "leftover": "Anything you wrote after that is saved as a draft (not published yet).",
+    "leftover": "Anything you wrote after that is saved as a draft (not {closed, select, yes {included in this version} other {published yet}}).",
     "shareLink": "Share link",
     "feedGuide": "Whether the note appears in the feed depends on things like how much changed since the last published version.",
-    "read": "Read the published version",
+    "read": {
+      "published": "Read the published version",
+      "saved": "Read the saved version"
+    },
     "keepEditing": "Keep editing",
     "openAction": {
       "settings": "Publish settings",
@@ -1342,8 +1351,8 @@
     "readers": {
       "public": "Everyone who logs in can read this note.",
       "restricted": "{shared, select, yes {{count, plural, =0 {Only the owner and co-editors of this note and admins can read the published version.} one {Only the owner and co-editors of this note, the person chosen, and admins can read it.} other {Only the owner and co-editors of this note, the # people chosen, and admins can read it.}}} other {{count, plural, =0 {Only you and admins can read the published version.} one {Only you, the person you chose, and admins can read it.} other {Only you, the # people you chose, and admins can read it.}}}}",
-      "firstPrivate": "This note is private. Only you and admins can read the published version. As before, only you can see your draft.",
-      "privateRevision": "This note stays private. Only you and admins can read the published version. As before, only you can see your draft."
+      "firstPrivate": "This note is private. Only you and admins can read the saved version. As before, only you can see your draft.",
+      "privateRevision": "This note stays private. Only you and admins can read the saved version. As before, only you can see your draft."
     },
     "confirm": {
       "public": "Publish to everyone",
@@ -1354,7 +1363,7 @@
     "agentConfirm": {
       "public": "Publish the draft and show it to everyone",
       "restricted": "Publish the draft and show it to the people chosen and admins",
-      "private": "Publish the draft so that you and admins can read it"
+      "private": "Save the draft as a private version that you and admins can read"
     },
     "done": {
       "firstPublic": "Published to everyone",
@@ -1376,7 +1385,7 @@
     },
     "restrictedTo": "Specific people ({count, plural, =0 {no one chosen yet} other {{names}}})",
     "nameSeparator": ", ",
-    "targetText": "{audience} · {published, select, yes {version {revision} is published} other {not published yet}}"
+    "targetText": "{audience} · {published, select, yes {version {revision} is {closed, select, yes {saved} other {published}}} other {not published yet}}"
   },
   "BodyEditor": {
     "beingEdited": "Couldn't apply this to the body because someone else is editing. Keep this open, wait until they finish, then try again.",
