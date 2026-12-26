@@ -35,11 +35,7 @@ chmod 644 certs/key.pem
 compose up -d --quiet-pull
 
 # get <パス> [curl の引数…]
-get() {
-  local path="$1"
-  shift
-  curl -fsS -m 10 --noproxy '*' --cacert certs/cert.pem --resolve knowledge.test:443:127.0.0.1 -b cookies -c cookies "$@" "https://knowledge.test$path"
-}
+get() { curl -fsS -m 10 --noproxy '*' --cacert certs/cert.pem --resolve knowledge.test:443:127.0.0.1 -b cookies -c cookies "${@:2}" "https://knowledge.test$1"; }
 
 # /health/ready は、DB・ストレージ・ジョブ処理・イベントの配信がそろうと 200 を返す
 for _ in $(seq 60); do

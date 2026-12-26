@@ -72,17 +72,14 @@ describe('本番の compose.yaml', () => {
 
 describe('deploy/.env.example', () => {
   // 見本の値を書くと、埋め忘れたまま起動し、公開されている値で入れてしまう
-  it('秘密の値と最初の管理者は空で、埋めるまで起動しない', () => {
-    const empty = [...read('deploy/.env.example').matchAll(/^([A-Z_0-9]+)=$/gm)].map(([, k]) => k);
-    expect(empty).toEqual(
-      expect.arrayContaining([
-        'POSTGRES_PASSWORD',
-        'S3_SECRET_ACCESS_KEY',
-        'WEB_READER_SECRET',
-        'SETTINGS_SECRET',
-        'ADMIN_EMAILS',
-      ]),
-    );
+  it.each([
+    'POSTGRES_PASSWORD',
+    'S3_SECRET_ACCESS_KEY',
+    'WEB_READER_SECRET',
+    'SETTINGS_SECRET',
+    'ADMIN_EMAILS',
+  ])('%s は空で、埋めるまで起動しない', (key) => {
+    expect(read('deploy/.env.example')).toMatch(new RegExp(`^${key}=$`, 'm'));
   });
 });
 
