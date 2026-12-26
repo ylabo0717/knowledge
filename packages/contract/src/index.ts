@@ -3094,6 +3094,19 @@ export const otherUser = {
     'ログイン中のユーザーが変わったため、送信できませんでした。別のタブで、元のユーザーでログインし直してください。',
 } as const;
 
+/**
+ * 1 つの API トークンか、アップロード用の一時 URL で 1 分に送れる要求の数。止まらなくなったスクリプトや AI エージェントが、ほかの人の画面を遅くするのを防ぐ。
+ * 1 件ずつ順に送るふつうの使い方では届かず、並べて送り続けると届く数にする
+ */
+export const TOKEN_REQUESTS_PER_MINUTE = 600;
+
+/** 1 つのトークンか一時 URL の要求が TOKEN_REQUESTS_PER_MINUTE を超えたとき。どの操作でも起こるので、操作ごとの契約には並べない */
+export const tooManyRequests = {
+  code: 'TOO_MANY_REQUESTS',
+  status: 429,
+  message: `リクエストを送れるのは、1 つのトークンか一時 URL につき、1 分に ${TOKEN_REQUESTS_PER_MINUTE} 回までです。Retry-After の秒数だけ待ってから、もう一度送ってください。`,
+} as const;
+
 /** コメントの本文を変換しきれなかったとき。コードはノートの公開と同じで、文言だけコメント向けにする */
 const commentTooComplex = {
   ...errors.BODY_TOO_COMPLEX,
@@ -4117,8 +4130,7 @@ export const contract = {
         path: '/attachments/upload-urls',
         successStatus: 201,
         summary: 'アップロード用の一時 URL の発行',
-        description:
-          'トークンを渡さずにファイルを送れる一時的な URL（url）を返す。AI が MCP でつないでいて、API のトークンを自分では持っていないときに使う。url には POST /attachments/uploads/{secret} の要求を、期限（expiresAt。発行から 10 分か、発行に使ったトークンの期限の早い方）まで何度でも送れる。画像でないファイルの大きさの上限を fileMaxMib（MiB）で添える。できるのは、このトークンの持ち主としてファイルをアップロードすることだけ。発行に使ったトークンを失効させると、url も使えなくなる。画面のログインのセッションからはできない（POST /attachments へ直接送る）',
+        description: `トークンを渡さずにファイルを送れる一時的な URL（url）を返す。AI が MCP でつないでいて、API のトークンを自分では持っていないときに使う。url には POST /attachments/uploads/{secret} の要求を、期限（expiresAt。発行から 10 分か、発行に使ったトークンの期限の早い方）まで何度でも送れる（1 分に ${TOKEN_REQUESTS_PER_MINUTE} 回まで）。画像でないファイルの大きさの上限を fileMaxMib（MiB）で添える。できるのは、このトークンの持ち主としてファイルをアップロードすることだけ。発行に使ったトークンを失効させると、url も使えなくなる。画面のログインのセッションからはできない（POST /attachments へ直接送る）`,
         tags: ['attachments'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

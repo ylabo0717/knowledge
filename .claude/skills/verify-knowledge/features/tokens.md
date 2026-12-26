@@ -10,6 +10,7 @@
 - `tokens-last-used`: 発行した値で API を使うと `lastUsedAt` に時刻が入る。1 分以内に何度使っても `last_used_at` は変わらない。
 - `tokens-revoke`: `DELETE /me/tokens/{tokenId}` は 204 で、その値は以後 401、一覧から消える。もう失効していても 204。ほかの人のトークン・ないトークン・形の違う ID は 404（`TOKEN_NOT_FOUND`）。
 - `tokens-session-only`: Bearer トークンで一覧・発行・失効を呼ぶと 403（`FORBIDDEN`、`title` が「この操作は API トークンではできません。画面にログインして行ってください。」）で何も変わらない。ログインしていなければ 401。
+- `tokens-rate-limit`: 1 つのトークンで送れるのは 1 分に 600 回まで（REST・MCP・`/files` を合わせて数える。アップロード用の一時 URL は URL ごとに 1 分 600 回）。超えると 429（`TOO_MANY_REQUESTS`）と `Retry-After` で、次の 1 分にはまた使える。ほかのトークンと画面のログインは止まらない。
 - `tokens-usage`: `usage:read` は管理者だけが発行でき、ほかの人は 403。管理者から外すと、そのトークンの `/usage/*` は 403 になり、MCP の統計のツールも消える。画面の権限の選択肢は、管理者にだけ「利用状況の統計のみ」と「利用状況の統計と、ノートの読み取り」が増える。
 - `tokens-revert`: `GET /me/tokens/{tokenId}/writes?since=` が、戻すと何が起きるかを `{"tokenName","notes":[{id,title,action,published}]}` で返し、`POST /me/tokens/{tokenId}/revert` に `{"since":<日時か null>}` を送ると戻す。`action` は `restore`（書く前の版に戻す）・`trash`（トークンが作ったノートをゴミ箱へ）・`republish`（下書きは戻っているが、書いた内容が公開中。何も変えない）・`keep`（あとから編集があるので変えない）。失効したトークンでも使え、失効して 30 日以内のものは `GET /me/tokens` の `revoked` に出る。
 - `web-tokens-revert`: 書き込み可のトークンの行と「失効したトークン」の行の `link "「<名前>」の書き込みを戻す"` から `/settings/tokens/<id>/revert`。期間のリンク（既定は過去 24 時間）、ノートの一覧と印、`button "まとめて戻す"`（`alertdialog` に件数）、戻したあとは同じ場所に結果。

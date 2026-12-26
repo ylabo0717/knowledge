@@ -30,7 +30,7 @@ import {
   memorySsoServer,
   uuidV7Ids,
 } from '@knowledge/adapters';
-import { REVOKED_TOKEN_LISTED_DAYS } from '@knowledge/contract';
+import { REVOKED_TOKEN_LISTED_DAYS, TOKEN_REQUESTS_PER_MINUTE } from '@knowledge/contract';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 
@@ -673,5 +673,71 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
     const path = `/me/tokens/${s.agent.id}/revert`;
     expect((await s.call('POST', path, s.alice, {})).status).toBe(400);
     expect((await s.call('POST', path, s.alice, { since: '昨日' })).status).toBe(400);
+  });
+});
+
+describe('トークンごとの回数の上限', () => {
+  const issueTwo = async () => {
+    const world = setup();
+    const alice = await world.signIn('alice');
+    const first = `Bearer ${(await world.issue(alice)).secret}`;
+    const second = `Bearer ${(await world.issue(alice)).secret}`;
+    /** auth の要求を times 回送り、最後の応答を返す */
+    const repeat = async (auth: string, times: number) => {
+      let res = await world.call('GET', '/me', auth);
+      for (let sent = 1; sent < times; sent++) res = await world.call('GET', '/me', auth);
+      return res;
+    };
+    return { ...world, alice, first, second, repeat };
+  };
+
+  it('1 分の上限を超えると 429 で断り、Retry-After に待つ秒数を返す。次の 1 分からまた使える', async () => {
+    const { call, first, repeat, clock } = await issueTwo();
+    expect((await repeat(first, TOKEN_REQUESTS_PER_MINUTE)).status).toBe(200);
+    const refused = await call('GET', '/me', first);
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('content-type')).toBe('application/problem+json');
+    expect(await refused.json()).toMatchObject({ code: 'TOO_MANY_REQUESTS' });
+    const seconds = Number(refused.headers.get('retry-after'));
+    expect(seconds).toBeGreaterThan(0);
+    expect(seconds).toBeLessThanOrEqual(60);
+
+    clock.current = new Date(clock.current.getTime() + seconds * 1000);
+    expect((await call('GET', '/me', first)).status).toBe(200);
+  });
+
+  it('上限はトークンごとに数え、同じ人の画面とほかのトークンは止めない', async () => {
+    const { call, alice, first, second, repeat } = await issueTwo();
+    expect((await repeat(first, TOKEN_REQUESTS_PER_MINUTE + 1)).status).toBe(429);
+    expect((await call('GET', '/me', second)).status).toBe(200);
+    expect((await repeat(alice, TOKEN_REQUESTS_PER_MINUTE + 1)).status).toBe(200);
+  });
+
+  it('REST と MCP と添付のファイルを合わせて数える', async () => {
+    const { app, first, repeat } = await issueTwo();
+    await repeat(first, TOKEN_REQUESTS_PER_MINUTE);
+    const headers = { authorization: first };
+    expect((await app.request('/mcp', { method: 'POST', headers })).status).toBe(429);
+    expect((await app.request(`/files/${crypto.randomUUID()}/a.png`, { headers })).status).toBe(
+      429,
+    );
+  });
+
+  it('アップロード用の一時 URL への要求も、URL ごとに数える', async () => {
+    const { call } = setup();
+    const send = (secret: string) => call('POST', `/attachments/uploads/${secret}`);
+    for (let sent = 0; sent < TOKEN_REQUESTS_PER_MINUTE; sent++) await send('a');
+    expect((await send('a')).status).toBe(429);
+    // 末尾の / を足しても、同じ URL として数える
+    expect((await send('a/')).status).toBe(429);
+    expect((await send('b')).status).toBe(404);
+  });
+
+  it('画面サーバーの要求は、読む人みんなの分なので数えない', async () => {
+    const { repeat } = await issueTwo();
+    // 画面サーバーの秘密の値では /me を読めない（401）。上限の 429 にはならない
+    expect((await repeat('Bearer web-reader-secret', TOKEN_REQUESTS_PER_MINUTE + 1)).status).toBe(
+      401,
+    );
   });
 });

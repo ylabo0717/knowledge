@@ -1,4 +1,4 @@
-import { contract, noteDraft, noteFormat } from '@knowledge/contract';
+import { contract, noteDraft, noteFormat, TOKEN_REQUESTS_PER_MINUTE } from '@knowledge/contract';
 import { authenticateToken, hasScope, isTokenScope, type TokenScope } from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import { type CallToolResult, createMcpHandler, McpServer } from '@modelcontextprotocol/server';
@@ -271,8 +271,7 @@ function createServer(
   server.registerTool(
     'create_attachment_upload_url',
     {
-      description:
-        '手元の画像やファイルをアップロードするための一時 URL を発行する。url へ multipart/form-data の file としてファイルを送る（例: curl -F "file=@images/a.png" "<url>"）。認証のヘッダーは要らず、expiresAt まで何度でも送れる。応答の url（/files/{id}/{ファイル名}）を本文に書く。url を知っている人はだれでも本人としてファイルを送れるので、ノートの本文などに書かない',
+      description: `手元の画像やファイルをアップロードするための一時 URL を発行する。url へ multipart/form-data の file としてファイルを送る（例: curl -F "file=@images/a.png" "<url>"）。認証のヘッダーは要らず、expiresAt まで何度でも送れる（1 分に ${TOKEN_REQUESTS_PER_MINUTE} 回まで）。応答の url（/files/{id}/{ファイル名}）を本文に書く。url を知っている人はだれでも本人としてファイルを送れるので、ノートの本文などに書かない`,
       // 手続きに入力がないので、引数のないツールにする
       inputSchema: z.object({}),
       outputSchema: output(contract.attachments.createUploadUrl),

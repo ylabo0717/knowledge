@@ -69,6 +69,6 @@ uuid() { node -e 'console.log(crypto.randomUUID())'; } # create_note の idempot
 
 - `accept` に `application/json` と `text/event-stream` の両方がないと、SDK が 406 で断る。`content-type: application/json` でなければ 415。
 - 状態を持たないので、`GET /mcp`（通知の待ち受け）と `DELETE /mcp`（セッションの終了）は 405。
-- `isError: true` でも HTTP のステータスは 200。HTTP の 401 になるのはトークンがないか使えないときだけ。
+- `isError: true` でも HTTP のステータスは 200。HTTP のエラーになるのは、トークンがないか使えないとき（401）と、トークンの回数の上限を超えたとき（429）だけ。
 - 1 回の要求ごとに、入口とツールの手続きの 2 回、トークンを確かめる。
 - `create_note` の `idempotencyKey` は期限がなく、ノートとともに残る。前の検証と同じ値を使うと前のノートが返るので、`down` して `up` し直したとき以外は新しい値を使う。
