@@ -28,6 +28,11 @@ secret="$(printf %s "$S3_SECRET_ACCESS_KEY" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/
 call "201 409" PATCH create-user "<Account><Access>$S3_ACCESS_KEY_ID</Access><Secret>$secret</Secret><Role>user</Role></Account>"
 call 200 PATCH "update-user?access=$S3_ACCESS_KEY_ID" "<MutableProps><Secret>$secret</Secret></MutableProps>"
 call "200 409" PUT "$S3_BUCKET"
-# 管理者の鍵を分ける前に作ったバケットは、いまのアカウントが持ち主で、バケットごと消せるので、管理者に移す
-call 200 PATCH "change-bucket-owner?bucket=$S3_BUCKET&owner=$AWS_ACCESS_KEY_ID"
+# 管理者の鍵を分ける前に作ったバケットは、いまのアカウントが持ち主で、バケットごと消せるので、管理者に移す。
+# 移すと下の権限も消えるので、動いている API とジョブ処理が止まらないよう、もう管理者のものなら呼ばない
+call 200 PATCH list-buckets
+case "$response" in
+  *"<Name>$S3_BUCKET</Name><Owner>$AWS_ACCESS_KEY_ID</Owner>"*) ;;
+  *) call 200 PATCH "change-bucket-owner?bucket=$S3_BUCKET&owner=$AWS_ACCESS_KEY_ID" ;;
+esac
 call "200 204" PUT "$S3_BUCKET?policy" '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["'"$S3_ACCESS_KEY_ID"'"]},"Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],"Resource":["arn:aws:s3:::'"$S3_BUCKET"'/*"]}]}'
