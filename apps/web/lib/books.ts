@@ -1,12 +1,5 @@
 import type { Book, NoteSummary } from './api';
-import type { SearchQuery } from './note-display';
-import {
-  besideNotes,
-  paramText,
-  setTextSearch,
-  type TextSearch,
-  textSearchParams,
-} from './text-search';
+import { paramText, setTextSearch, type TextSearch, textSearchParams } from './text-search';
 
 /** 絵文字を選んでいない本に出す絵文字 */
 export const DEFAULT_BOOK_EMOJI = '📘';
@@ -29,10 +22,6 @@ export function booksPath({ cursor, ...search }: BooksQuery = {}): string {
   if (cursor) params.set('cursor', cursor);
   return params.size === 0 ? '/books' : `/books?${params}`;
 }
-
-/** 検索の結果のページで、本も一緒に探す条件（besideNotes）。書いた人の絞り込みはノートの書いた人なので、絞っていれば探さない */
-export const bookSearchOf = (query: SearchQuery): TextSearch | null =>
-  query.author ? null : besideNotes(query);
 
 /** 本のページのパス */
 export const bookPath = (id: string): string => `/books/${encodeURIComponent(id)}`;

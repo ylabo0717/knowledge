@@ -46,6 +46,7 @@ import { searchRouter } from './search.js';
 import { ssoRoute } from './sso.js';
 import { storableUrl } from './storable-text.js';
 import { tagsRouter } from './tags.js';
+import { limitTokenRequests } from './token-rate-limit.js';
 import { tokensRouter } from './tokens.js';
 import { recordStumbles, usageRouter, usageStatsRouter } from './usage.js';
 import { pickNotesRouter, usersRouter } from './users.js';
@@ -65,6 +66,12 @@ const MAX_BODY_BYTES = 1024 * 1024;
 /** 添付ファイルのアップロードのパス */
 const UPLOAD_PATH = `${API_PREFIX}${contract.attachments.upload['~orpc'].route.path}`;
 const UPLOAD_URL_PREFIX = `${API_PREFIX}${UPLOAD_URL_PATH}/`;
+
+/** 一時 URL のパスに入っている秘密の値。一時 URL でなければ null */
+const uploadUrlSecret = (path: string) =>
+  path.startsWith(UPLOAD_URL_PREFIX)
+    ? path.slice(UPLOAD_URL_PREFIX.length).replace(/\/+$/, '')
+    : null;
 
 const logger = getLogger(['api']);
 
@@ -183,6 +190,8 @@ export function createApp(deps: AppDeps) {
     }),
   );
   app.use('*', storableUrl);
+  // 断る要求で DB にも本文にも触れないよう、ほかの確かめより先に置く
+  app.use('*', limitTokenRequests(deps, uploadUrlSecret));
   const jsonBodyLimit = limitBody(MAX_BODY_BYTES, '本文が大きすぎます');
   const uploadBodyLimit: MiddlewareHandler = async (c, next) => {
     const { fileMaxMib } = await siteSettings(deps);
@@ -194,7 +203,7 @@ export function createApp(deps: AppDeps) {
   // ログインなしで大きな本文を読ませないよう、一時 URL の秘密の値は本文を読む前に確かめる。
   // 手続きの照合は末尾の / を見ないので、パスの形で絞らず、この前置きの要求をすべて確かめる
   app.post(`${UPLOAD_URL_PREFIX}*`, async (c, next) => {
-    const secret = c.req.path.slice(UPLOAD_URL_PREFIX.length).replace(/\/+$/, '');
+    const secret = uploadUrlSecret(c.req.path) ?? '';
     if ((await authenticateUploadSecret(deps, secret)) !== null) return next();
     const { status, message } =
       contract.attachments.uploadToUrl['~orpc'].errorMap.UPLOAD_URL_NOT_FOUND;

@@ -859,7 +859,7 @@ export function searchTerms(q: string, match: SearchMatch): string[] {
 }
 
 /**
- * 自分の下書きを題か本文で（GET /me/drafts と GET /me/notes）、本を題か紹介文で（GET /books）探す条件。
+ * 自分の下書きを題か本文で（GET /me/drafts と GET /me/notes）、本を題か紹介文で（GET /books）、「使い方」を題か本文で（GET /manual）探す条件。
  * ほかの条件を足してから limitTerms を付ける
  */
 const textSearch = z.object({
@@ -3094,6 +3094,19 @@ export const otherUser = {
     'ログイン中のユーザーが変わったため、送信できませんでした。別のタブで、元のユーザーでログインし直してください。',
 } as const;
 
+/**
+ * 1 つの API トークンか、アップロード用の一時 URL で 1 分に送れる要求の数。止まらなくなったスクリプトや AI エージェントが、ほかの人の画面を遅くするのを防ぐ。
+ * 1 件ずつ順に送るふつうの使い方では届かず、並べて送り続けると届く数にする
+ */
+export const TOKEN_REQUESTS_PER_MINUTE = 600;
+
+/** 1 つのトークンか一時 URL の要求が TOKEN_REQUESTS_PER_MINUTE を超えたとき。どの操作でも起こるので、操作ごとの契約には並べない */
+export const tooManyRequests = {
+  code: 'TOO_MANY_REQUESTS',
+  status: 429,
+  message: `リクエストを送れるのは、1 つのトークンか一時 URL につき、1 分に ${TOKEN_REQUESTS_PER_MINUTE} 回までです。Retry-After の秒数だけ待ってから、もう一度送ってください。`,
+} as const;
+
 /** コメントの本文を変換しきれなかったとき。コードはノートの公開と同じで、文言だけコメント向けにする */
 const commentTooComplex = {
   ...errors.BODY_TOO_COMPLEX,
@@ -4117,8 +4130,7 @@ export const contract = {
         path: '/attachments/upload-urls',
         successStatus: 201,
         summary: 'アップロード用の一時 URL の発行',
-        description:
-          'トークンを渡さずにファイルを送れる一時的な URL（url）を返す。AI が MCP でつないでいて、API のトークンを自分では持っていないときに使う。url には POST /attachments/uploads/{secret} の要求を、期限（expiresAt。発行から 10 分か、発行に使ったトークンの期限の早い方）まで何度でも送れる。画像でないファイルの大きさの上限を fileMaxMib（MiB）で添える。できるのは、このトークンの持ち主としてファイルをアップロードすることだけ。発行に使ったトークンを失効させると、url も使えなくなる。画面のログインのセッションからはできない（POST /attachments へ直接送る）',
+        description: `トークンを渡さずにファイルを送れる一時的な URL（url）を返す。AI が MCP でつないでいて、API のトークンを自分では持っていないときに使う。url には POST /attachments/uploads/{secret} の要求を、期限（expiresAt。発行から 10 分か、発行に使ったトークンの期限の早い方）まで何度でも送れる（1 分に ${TOKEN_REQUESTS_PER_MINUTE} 回まで）。画像でないファイルの大きさの上限を fileMaxMib（MiB）で添える。できるのは、このトークンの持ち主としてファイルをアップロードすることだけ。発行に使ったトークンを失効させると、url も使えなくなる。画面のログインのセッションからはできない（POST /attachments へ直接送る）`,
         tags: ['attachments'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4631,11 +4643,11 @@ export const contract = {
         path: '/manual',
         summary: '使い方のページの一覧',
         description:
-          'このサービスの使い方のページを、読む順に返す。section は分類で、start（はじめに）・read（読む）・write（書く）・admin（管理する）のどれか。admin のページは、画面にログインした管理者にだけ返す。本文は GET /manual/{slug} で読む',
+          'このサービスの使い方のページを、読む順に返す。section は分類で、start（はじめに）・read（読む）・write（書く）・admin（管理する）のどれか。admin のページは、画面にログインした管理者にだけ返す。q を付けると、題か本文に q を含むページだけを返す（一致のしかたは match。どの語も含むか、q をそのまま含むか）。題に含むページが先に並ぶ。本文は GET /manual/{slug} で読む',
         tags: ['manual'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
-      .input(z.object({ locale }))
+      .input(textSearch.extend({ locale }).superRefine(limitTerms))
       .output(z.object({ pages: z.array(manualEntry) })),
 
     get: reader
@@ -4643,7 +4655,8 @@ export const contract = {
         method: 'GET',
         path: '/manual/{slug}',
         summary: '使い方のページの取得',
-        description: '本文は html で返す。題は html に含まない',
+        description:
+          '本文は、画面に出す html と、画面の写真を除いた markdown で返す。どちらも題を含まない',
         tags: ['manual'],
       })
       .errors({
@@ -4652,7 +4665,7 @@ export const contract = {
         MANUAL_PAGE_NOT_FOUND: errors.MANUAL_PAGE_NOT_FOUND,
       })
       .input(z.object({ slug: z.string(), locale }))
-      .output(manualEntry.extend({ html: z.string() })),
+      .output(manualEntry.extend({ html: z.string(), markdown: z.string() })),
   },
 
   announcement: sessionOnly
