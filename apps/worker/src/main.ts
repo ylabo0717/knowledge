@@ -23,6 +23,7 @@ import {
   PostgresSessionRepository,
   PostgresSettingGroupRepository,
   PostgresStorageCleanupRepository,
+  PostgresUsageEventRepository,
   PostgresUsageStatsRepository,
   PostgresUserRepository,
   PostgresWebhookRepository,
@@ -53,6 +54,7 @@ import {
   purgeDeliveredEvents,
   purgePublishedNotifications,
   purgeTrash,
+  purgeUsageRecords,
   readPendingContents,
   rollupUsage,
   rollupViews,
@@ -120,6 +122,7 @@ async function main() {
   const follows = new PostgresFollowRepository(db);
   const comments = new PostgresCommentRepository(db);
   const views = new PostgresNoteViewRepository(db);
+  const usage = new PostgresUsageEventRepository(db);
   const usageStats = new PostgresUsageStatsRepository(db);
   const sessions = new PostgresSessionRepository(db);
   const loginAttempts = new PostgresLoginAttemptRepository(db);
@@ -320,6 +323,21 @@ async function main() {
     },
     [QUEUES.rollupUsage]: async () => {
       await rollupUsage({ stats: usageStats, clock: systemClock });
+    },
+    [QUEUES.purgeUsage]: async () => {
+      const { deleted, erasedWords } = await purgeUsageRecords({
+        settingGroups,
+        usage,
+        views,
+        stats: usageStats,
+        clock: systemClock,
+      });
+      if (deleted + erasedWords > 0) {
+        logger.info(
+          '保存期間を過ぎた利用の記録を {deleted} 件、検索した言葉を {erasedWords} 件消した',
+          { deleted, erasedWords },
+        );
+      }
     },
     [QUEUES.cleanUpStorage]: async () => {
       const { removed, failed } = await cleanUpStorage({

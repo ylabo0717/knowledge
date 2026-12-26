@@ -106,6 +106,7 @@ function setup() {
       revision,
       deletedAt: null,
       acceptsComments: true,
+      successorId: null,
     });
     events.push({
       type: 'note.published',

@@ -106,10 +106,10 @@ function setup() {
     return { authorization: 'Bearer secret' };
   };
   /** 画面からの要求。ブラウザーは同じオリジンへの要求に Sec-Fetch-Site を付ける */
-  const session = async (role: UserRole = 'member') => {
+  const session = async (role: UserRole = 'member', confirmedAt: Date | null = now) => {
     const userId = users.insert({ handle: 'alice', role });
     const expiresAt = new Date(now.getTime() + 86_400_000);
-    const secret = await sessions.create({ userId, expiresAt });
+    const secret = await sessions.create({ userId, expiresAt, confirmedAt });
     return { cookie: `__Host-knowledge-session=${secret}`, 'sec-fetch-site': 'same-origin' };
   };
   return { app, token, session };
@@ -226,6 +226,11 @@ const BODIES: Record<string, Record<string, unknown>> = {
   'PATCH /admin/settings/mail': { ...mailSettings, base: mailSettings },
   'PATCH /admin/settings/sso': { ...ssoSettings, base: ssoSettings },
   'POST /admin/settings/sso/check': { settings: ssoSettings },
+  'PATCH /admin/settings/usage-records': {
+    keepSearchWords: true,
+    retentionDays: null,
+    base: { keepSearchWords: true, retentionDays: null },
+  },
   'PATCH /admin/settings/announcement': { message: '', base: { message: '' } },
   'PATCH /admin/settings/semantic-search': {
     ...semanticSearchSettings,
@@ -302,9 +307,14 @@ const CALLERS: Record<
     grants: ['notes:read'],
     headers: (s) => s.token(['notes:read']),
   },
+  'notes:draft のトークン': {
+    scheme: 'bearerAuth',
+    grants: ['notes:read', 'notes:draft'],
+    headers: (s) => s.token(['notes:draft']),
+  },
   '管理者の notes:write のトークン': {
     scheme: 'bearerAuth',
-    grants: ['notes:read', 'notes:write'],
+    grants: ['notes:read', 'notes:draft', 'notes:write'],
     headers: (s) => s.token(['notes:write'], 'admin'),
   },
   '管理者の usage:read のトークン': {
@@ -352,6 +362,20 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     expect(actual).toEqual(expected);
   });
 
+  it('下書きまでのトークンで書けるのは、下書きと、下書きに使う添付とプレビューだけ', () => {
+    // 操作を足して writer でなく drafter にしたときに、公開や共有に当たらないかを必ず見直すよう、すべて並べる
+    const drafting = endpoints.filter(({ operation }) =>
+      operation.security?.some(({ bearerAuth }) => bearerAuth?.includes('notes:draft')),
+    );
+    expect(drafting.map(({ name }) => name).toSorted()).toEqual([
+      'PATCH /notes/{id}',
+      'POST /attachments',
+      'POST /attachments/upload-urls',
+      'POST /notes',
+      'POST /preview',
+    ]);
+  });
+
   it.each(byName)('%s を、必須のものをそろえて送れば形の誤りで断られない', async (_, endpoint) => {
     const mediaTypes = Object.keys(endpoint.operation.requestBody?.content ?? {});
     for (const mediaType of mediaTypes.length === 0 ? [undefined] : mediaTypes) {
@@ -360,6 +384,36 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       expect([400, 413, 415, 422, 428, 500]).not.toContain(res.status);
       expect(Object.keys(endpoint.operation.responses)).toContain(String(res.status));
     }
+  });
+
+  it('重要な操作は、最近ログインしていないセッションでは断る。もともとできない人には、ログインし直させない', async () => {
+    const code = async (endpoint: Endpoint, role: UserRole, confirmedAt: Date | null) => {
+      const s = setup();
+      const res = await send(s, endpoint, await s.session(role, confirmedAt));
+      return res.status < 400 ? '' : ((await res.json()) as { code: string }).code;
+    };
+    const refused: string[] = [];
+    for (const endpoint of endpoints) {
+      if ((await code(endpoint, 'admin', null)) !== 'RECENT_LOGIN_REQUIRED') continue;
+      refused.push(endpoint.name);
+      expect(await code(endpoint, 'admin', now)).not.toBe('RECENT_LOGIN_REQUIRED');
+      expect(await code(endpoint, 'member', null)).toBe(
+        endpoint.name === 'POST /me/tokens' ? 'RECENT_LOGIN_REQUIRED' : 'FORBIDDEN',
+      );
+    }
+    expect(refused).toEqual([
+      'POST /me/tokens',
+      'POST /admin/notes/{id}/read',
+      'PATCH /admin/users/{id}',
+      'POST /admin/users/{id}/approve',
+      'POST /admin/users/{id}/enable',
+      'POST /admin/users/{id}/transfer-notes',
+      'PATCH /admin/settings/login',
+      'PATCH /admin/settings/mail',
+      'PATCH /admin/settings/sso',
+      'PATCH /admin/settings/semantic-search',
+      'PATCH /admin/settings/mail-templates/{kind}',
+    ]);
   });
 
   it('ノートの更新・公開・Markdown の原文の取得が、トークンで成功する', async () => {

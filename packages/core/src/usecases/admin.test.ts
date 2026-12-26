@@ -19,6 +19,7 @@ import {
   listUsers,
   readNoteAsAdmin,
   rejectUser,
+  revokeUserAccess,
   setUserDisabled,
   siteSettings,
   transferUserNotes,
@@ -111,6 +112,13 @@ function setup() {
       const changed = { ...user, disabled, pending: false };
       users.set(id, changed);
       return changed;
+    },
+    revokeAccess: async (id, audit) => {
+      const user = users.get(id);
+      if (user === undefined) return null;
+      if (audit.actorId !== null && !admins.has(audit.actorId)) return 'actor_not_admin';
+      audits.push(audit);
+      return user;
     },
     listActiveMailChoices: async () => [],
     activeAdminContacts: async () => [],
@@ -243,6 +251,29 @@ describe('ユーザーの無効化', () => {
     const mailer = { send: async () => void admins.delete('u-admin') };
     expect(await approveUser({ ...deps, mailer }, admin, bob.id)).toEqual({ kind: 'forbidden' });
     expect(users.get(bob.id)).toEqual(waiting);
+  });
+});
+
+describe('ログインとトークンの一括失効', () => {
+  it('管理者の画面からだけでき、操作した人と日時を監査ログに残す', async () => {
+    const { deps, audits, admins } = setup();
+    for (const viewer of [member, adminToken]) {
+      expect(await revokeUserAccess(deps, viewer, bob.id)).toEqual({ kind: 'forbidden' });
+    }
+    expect(await revokeUserAccess(deps, admin, 'u-none')).toEqual({ kind: 'not_found' });
+    expect(audits).toEqual([]);
+    expect(await revokeUserAccess(deps, admin, bob.id)).toEqual({ kind: 'revoked', user: bob });
+    expect(audits).toEqual([
+      {
+        actorId: 'u-admin',
+        action: 'user.access_revoked',
+        targetId: bob.id,
+        detail: null,
+        at: now,
+      },
+    ]);
+    admins.delete('u-admin');
+    expect(await revokeUserAccess(deps, admin, bob.id)).toEqual({ kind: 'forbidden' });
   });
 });
 
@@ -384,6 +415,7 @@ const note = (over: Partial<Note> = {}): Note => ({
   firstPublishedAt: now,
   deletedAt: null,
   acceptsComments: true,
+  successorId: null,
   ...over,
 });
 

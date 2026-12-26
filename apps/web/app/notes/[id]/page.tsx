@@ -69,6 +69,7 @@ import { NoteAuthor } from './note-author';
 import { MissingSection, NoteToc } from './note-toc';
 import { NotificationReader } from './notification-reader';
 import { OutdatedButton } from './outdated-button';
+import { OutdatedNotice } from './outdated-notice';
 import { PickNoteButton } from './pick-note-button';
 import { QuoteButton, QuoteScope } from './quote-comment';
 import { ReadingBody } from './reading-body';
@@ -131,6 +132,7 @@ export default function NotePage({
       <ClientMessages
         names={[
           'AddToBook',
+          'NoteFinder',
           'NoteItem',
           'BodyCards',
           'BodyWords',
@@ -158,6 +160,7 @@ export default function NotePage({
           'ReadingResume',
           'ReadingSettings',
           'SectionLink',
+          'Successor',
           'Toc',
           'TrashButton',
           'UnavailableFiles',
@@ -416,14 +419,18 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
         >
           <SideReactions id={note.id} bookmarked={note.bookmarked} />
           {age !== null && (
-            <p role="note" className={staleNotice}>
+            <div role="note" className={staleNotice}>
               <InfoIcon className="mt-[0.3em] text-notice" />
-              <span>
-                {age.kind === 'outdated'
-                  ? t('outdated')
-                  : t('stale', { staleYears: age.staleYears })}
-              </span>
-            </p>
+              {age.kind === 'outdated' ? (
+                <OutdatedNotice
+                  id={note.id}
+                  successor={note.successor}
+                  manages={note.permissions.manage}
+                />
+              ) : (
+                <span>{t('stale', { staleYears: age.staleYears })}</span>
+              )}
+            </div>
           )}
           <MissingSection hasToc={toc.length > 0} />
           {link && (

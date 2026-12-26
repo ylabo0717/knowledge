@@ -71,6 +71,7 @@ export const auditActionEnum = pgEnum('audit_action', [
   'user.approved',
   'user.disabled',
   'user.enabled',
+  'user.access_revoked',
   'user.notes_transferred',
   'note.read_by_admin',
   'settings.changed',
@@ -80,8 +81,15 @@ export const auditActionEnum = pgEnum('audit_action', [
   'settings.sso_changed',
   'settings.semantic_search_changed',
   'settings.announcement_changed',
+  'settings.usage_records_changed',
   'webhook.created',
   'webhook.deleted',
+  'user.sso_linked',
+  'user.login_blocked',
+  'user.login_link_used',
+  'token.issued',
+  'token.revoked',
+  'notes.exported',
 ]);
 export const revisionTriggerEnum = pgEnum('revision_trigger', [
   'idle',
@@ -155,7 +163,7 @@ export const apiTokens = pgTable('api_tokens', {
     .references(() => users.id),
   name: text('name').notNull(),
   tokenHash: text('token_hash').notNull().unique(),
-  scopes: text('scopes').array().notNull(), // 'notes:read' | 'notes:write'
+  scopes: text('scopes').array().notNull(), // 'notes:read' | 'notes:draft' | 'notes:write' | 'usage:read'
   lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
   expiresAt: timestamp('expires_at', { withTimezone: true }),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
@@ -180,6 +188,8 @@ export const sessions = pgTable('sessions', {
     .references(() => users.id),
   tokenHash: text('token_hash').notNull().unique(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  /** 本人だと確かめた時刻。ID プロバイダーが知らせないときと、この列を足す前のセッションは null */
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
   createdAt: createdAt(),
 });
 
@@ -195,6 +205,9 @@ export const loginCodes = pgTable('login_codes', {
   /** コードのハッシュ値（SHA-256） */
   codeHash: text('code_hash').notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  /** コードが合ったら、このアドレスの人につなぐ SSO の ID（発行者と subject）。ログインのコードならどちらも空 */
+  ssoIssuer: text('sso_issuer'),
+  ssoSubject: text('sso_subject'),
 });
 /** サーバーで発行した、1 回限りのログインのリンク。アドレスごとに最新の 1 つだけを持つ */
 export const loginLinks = pgTable('login_links', {
@@ -238,6 +251,12 @@ export const notes = pgTable(
     body: text('body').notNull().default(''),
     visibility: visibilityEnum('visibility').notNull().default('public'),
     status: noteStatusEnum('status').notNull().default('normal'),
+    /**
+     * 「この情報は古い」としたノートの、代わりに読む新しいノート。選んでいなければ null。
+     * 外部キーにしない。完全に消したノートの ID が残っても、読むときに読む人が読めるかを必ず確かめるので、案内が出ないだけで済む。
+     * 古いとしていなければ null にする（changedStatus）。この列を知らない前の版に戻しても書けるよう、制約にはしない
+     */
+    successorId: uuid('successor_id'),
     /** 最新の版 */
     currentRevisionId: uuid('current_revision_id'),
     /** 公開中の版。まだ公開していなければ null */
@@ -631,6 +650,8 @@ export const searchDocuments = pgTable(
     /** 索引に入れた公開中の版の番号 */
     revision: integer('revision').notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+    /** 書いた人が「この情報は古い」としたか（notes.status の写し）。一致順で後ろにする */
+    outdated: boolean('outdated').notNull().default(false),
     /**
      * 公開中の版の本文が使う、中身を読む種類の添付ファイルのうち、アップロードした人が自分で書き入れたものの ID（本文に出てくる順）。
      * 添付ファイルはほかのモジュールのもので、まだ読んでいないものも入るので、外部キーにしない
@@ -1147,7 +1168,7 @@ export const weeklyMails = pgTable('weekly_mails', {
 /**
  * 個人単位の閲覧の記録。計測のモジュールのテーブルで、ノートと人とトークンはほかのモジュールのものなので外部キーにしない。
  * ノート・閲覧者・日（Asia/Tokyo）・経路の組で 1 行。主キーの先頭がノートなので、ノートごとに消すときはこの索引を使う。
- * 日ごとの集計は日で選ぶので、日にも索引を張る。期限では消さない（ノートを完全に消したときだけ消す）
+ * 日ごとの集計は日で選ぶので、日にも索引を張る。ノートを完全に消したときと、管理者が決めた保存期間（UsageRecordSettings）を過ぎたときに消す
  */
 export const noteViews = pgTable(
   'note_views',
@@ -1226,7 +1247,7 @@ export const usageKindEnum = pgEnum('usage_kind', [
 
 /**
  * 利用の記録。人の行動を 1 件 1 行で残す（中核の UsageEvent）。計測のモジュールのテーブルで、人とノートはほかのモジュールのものなので
- * 外部キーにしない。期限では消さず、ノートを完全に消しても残す（ノートは ID だけで、題も本文も持たない）。
+ * 外部キーにしない。管理者が決めた保存期間（UsageRecordSettings）を過ぎたら消す。ノートを完全に消しても残す（ノートは ID だけで、題も本文も持たない）。
  * 集計は日で選ぶので、日に索引を張る
  */
 export const usageEvents = pgTable(
@@ -1254,7 +1275,8 @@ export const usageEvents = pgTable(
 
 /**
  * 人が使った日。人と日の組で 1 行で、使った人の数・定着率・使った日数の分布を、ここから数える。計測のモジュールのテーブルで、
- * ジョブ処理が利用の記録・閲覧の記録と、ほかのモジュールの公開・反応などから作り直す。人は外部キーにしない。期限では消さない
+ * ジョブ処理が利用の記録・閲覧の記録と、ほかのモジュールの公開・反応などから作り直す。人は外部キーにしない。
+ * 管理者が決めた保存期間（UsageRecordSettings）を過ぎたら消す
  */
 export const userActiveDays = pgTable(
   'user_active_days',

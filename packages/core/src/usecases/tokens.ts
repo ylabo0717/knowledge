@@ -54,7 +54,7 @@ export async function issueUploadSecret(
 
 /**
  * アップロード用の秘密の値を確かめ、発行に使ったトークンの Viewer を返す。
- * 値の期限が切れたか、トークンがいまは書き込みに使えなければ（失効・期限切れ・持ち主が無効）null
+ * 値の期限が切れたか、トークンがいまは下書きを書けなければ（失効・期限切れ・持ち主が無効）null
  */
 export async function authenticateUploadSecret(
   deps: { tokens: Pick<ApiTokenRepository, 'findByUploadSecret'>; clock: Clock },
@@ -64,7 +64,7 @@ export async function authenticateUploadSecret(
   const token = await deps.tokens.findByUploadSecret(secret, now);
   if (token === null || !isUsable(token, now)) return null;
   const scopes = effectiveScopes(token);
-  if (!hasScope(scopes, 'notes:write')) return null;
+  if (!hasScope(scopes, 'notes:draft')) return null;
   return { kind: 'token', userId: token.user.id, tokenId: token.id, scopes };
 }
 
@@ -83,12 +83,16 @@ export interface TokenRequest {
   expiresInDays: number | null;
 }
 
-/** 本人のトークンを発行する。秘密の値を返すのはこのときだけ。利用の統計を読むスコープ（usage:read）は、管理者にだけ発行する */
+/**
+ * 本人のトークンを発行する。秘密の値を返すのはこのときだけ。利用の統計を読むスコープ（usage:read）は、管理者にだけ発行する。
+ * session は viewer を確かめたセッションの秘密の値。確かめたあとに失効していれば signed_out
+ */
 export async function issueToken(
   deps: { tokens: ApiTokenRepository; clock: Clock },
   viewer: SessionViewer,
+  session: string,
   request: TokenRequest,
-): Promise<{ token: ApiTokenSummary; secret: string } | 'forbidden'> {
+): Promise<{ token: ApiTokenSummary; secret: string } | 'forbidden' | 'signed_out'> {
   if (request.scopes.includes('usage:read') && viewer.role !== 'admin') return 'forbidden';
   const now = deps.clock.now();
   const scopes = [...new Set(request.scopes)];
@@ -96,13 +100,12 @@ export async function issueToken(
     request.expiresInDays === null
       ? null
       : new Date(now.getTime() + request.expiresInDays * DAY_MS);
-  const { id, secret } = await deps.tokens.create({
-    userId: viewer.userId,
-    name: request.name,
-    scopes,
-    createdAt: now,
-    expiresAt,
-  });
+  const created = await deps.tokens.create(
+    { userId: viewer.userId, name: request.name, scopes, createdAt: now, expiresAt },
+    session,
+  );
+  if (created === null) return 'signed_out';
+  const { id, secret } = created;
   return {
     token: { id, name: request.name, scopes, createdAt: now, lastUsedAt: null, expiresAt },
     secret,

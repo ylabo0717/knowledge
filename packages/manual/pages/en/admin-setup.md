@@ -29,6 +29,7 @@ When you're done, ask someone else to log in.
 
 ## If something goes wrong
 
+- If you're asked to confirm it's you when you save, log in again from the link shown, then select **Save** again in the original tab. This happens when more than 15 minutes have passed since you logged in.
 - If the test email doesn't arrive, check the reason shown on the page. Also check your spam folder.
 - If you see values instead of text fields, they're set on the server. Clear the environment variable named on the page to change the values here.
 - If you can no longer log in yourself, create a one-time login link on the server. The steps are in the server guide (`deploy/README.md`).

@@ -80,7 +80,7 @@ export interface AppDeps extends NoteDeps {
   /** 閲覧の記録。イベントを通さず、API が要求を受けたときに書く */
   views: NoteViewRepository;
   /** 利用の記録。閲覧と同じく、API が要求を受けたときに書く */
-  usage: UsageEventRepository;
+  usage: Pick<UsageEventRepository, 'record'>;
   /** 利用の統計。管理者に見せる */
   usageStats: UsageStatsRepository;
   tokens: ApiTokenRepository;
@@ -90,7 +90,7 @@ export interface AppDeps extends NoteDeps {
   /** Webhook の送り先。知らせを送るのはジョブ処理（apps/worker） */
   webhooks: Pick<WebhookRepository, 'list' | 'create' | 'delete' | 'retry'>;
   siteSettings: SiteSettingsRepository;
-  /** 管理者にする人のメールアドレス（設定 ADMIN_EMAILS） */
+  /** 最初の管理者にする人のメールアドレス（設定 ADMIN_EMAILS） */
   adminEmails: ReadonlySet<string>;
   /** 管理画面で変えるサーバーの設定（ログインの設定など） */
   settingGroups: SettingGroupRepository;

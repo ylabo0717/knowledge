@@ -15,7 +15,6 @@ import {
   usesMail,
   usesSso,
 } from '@knowledge/core';
-import type { ResponseHeadersPluginContext } from '@orpc/server/plugins';
 import type { z } from 'zod';
 import {
   loginChallengeCookie,
@@ -24,7 +23,7 @@ import {
   sessionCookie,
   signedIn,
 } from './authenticate.js';
-import { type AppDeps, os } from './context.js';
+import { type AppDeps, os, type RequestContext } from './context.js';
 import { toIntroductionOutput } from './users.js';
 
 /** 中核のユーザーを、自分の情報の応答の形にする */
@@ -43,12 +42,16 @@ const toMeOutput = (user: User, settings: SiteSettings): z.input<typeof meSchema
   introduction: toIntroductionOutput(user.introduction),
 });
 
-/** ログインできたあとの応答。セッションの Cookie を渡し、本人を返す */
+/**
+ * ログインできたあとの応答。セッションの Cookie を渡し、本人を返す。
+ * ログイン中に入り直したとき（重要な操作の前の本人確認）は、Cookie が入れ替わって前のセッションをログアウトで消せなくなるので、ここで消す
+ */
 async function startedSession(
   deps: AppDeps,
-  context: ResponseHeadersPluginContext,
+  context: RequestContext,
   { secret, expiresAt, user }: { secret: string; expiresAt: Date; user: User },
 ) {
+  if (context.session !== undefined) await deps.sessions.deleteBySecret(context.session);
   context.resHeaders?.append(
     'set-cookie',
     sessionCookie(secret, secondsUntil(deps.clock, expiresAt)),

@@ -38,6 +38,12 @@ export class MemoryNoteViewRepository implements NoteViewRepository {
     return [...(this.reads.get(userId) ?? [])];
   }
 
+  async deleteBefore(day: string): Promise<number> {
+    const old = [...this.views].filter(([, view]) => view.day < day);
+    for (const [key] of old) this.views.delete(key);
+    return old.length;
+  }
+
   async removeAll(noteId: string): Promise<void> {
     for (const [key, view] of this.views) if (view.noteId === noteId) this.views.delete(key);
     for (const [key, stat] of this.stats) if (stat.noteId === noteId) this.stats.delete(key);

@@ -27,7 +27,9 @@ const TIMEOUT_MS = 30_000;
 
 /**
  * 環境変数（S3_BUCKET・S3_REGION・S3_ENDPOINT・S3_FORCE_PATH_STYLE・S3_ACCESS_KEY_ID・S3_SECRET_ACCESS_KEY）の設定。
- * API とジョブ処理が同じ読み方をする。Amazon S3 なら S3_ENDPOINT と鍵を空にして、実行環境の資格情報（IAM ロールなど）を使う
+ * API とジョブ処理が同じ読み方をする。Amazon S3 なら S3_ENDPOINT と鍵を空にして、実行環境の資格情報（IAM ロールなど）を使う。
+ * 許すのは、オブジェクトの GetObject・PutObject・DeleteObject だけでよい（VersityGW では deploy/create-bucket.sh が用意する）。
+ * Amazon S3 では、バケットの ListBucket も許す。ないと、ないファイルを読んだときに 404 でなく 403 が返り、障害とみなす
  */
 export function s3ConfigFromEnv(env: Env): S3StorageConfig {
   return {

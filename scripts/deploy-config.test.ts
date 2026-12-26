@@ -65,12 +65,12 @@ describe('本番の compose.yaml', () => {
     expect(gotenberg).toContain('WEBHOOK_DISABLE: "true"');
   });
 
-  // API かジョブ処理が乗っ取られても、DB の管理者にはなれないようにする
-  it('DB の管理者のパスワードは、DB とマイグレーションだけに渡す', () => {
-    expect(serviceNames.filter((name) => composeOf(name).includes('POSTGRES_PASSWORD'))).toEqual([
-      'postgres',
-      'migrate',
-    ]);
+  // API かジョブ処理が乗っ取られても、DB とストレージの管理者にはなれないようにする
+  it.each([
+    ['POSTGRES_PASSWORD', ['postgres', 'migrate']],
+    ['S3_ADMIN_SECRET_ACCESS_KEY', ['versitygw', 'create-bucket']],
+  ])('管理者の秘密の値 %s は、使うサービスだけに渡す', (key, services) => {
+    expect(serviceNames.filter((name) => composeOf(name).includes(key))).toEqual(services);
   });
 
   it('外に開くのは前段だけ', () => {
@@ -114,6 +114,7 @@ describe('deploy/.env.example', () => {
     'POSTGRES_PASSWORD',
     'API_DB_PASSWORD',
     'WORKER_DB_PASSWORD',
+    'S3_ADMIN_SECRET_ACCESS_KEY',
     'S3_SECRET_ACCESS_KEY',
     'WEB_READER_SECRET',
     'SETTINGS_SECRET',
@@ -165,7 +166,7 @@ describe('deploy/backup.sh', () => {
   };
 
   it('DB を先に写す。後に写すと、DB にある添付ファイルの本体が欠けることがある', () => {
-    expect(at('pg_dump')).toBeLessThan(at('docker run'));
+    expect(at('pg_dump')).toBeLessThan(at('--volumes-from'));
   });
 
   it('書き出す前に、実行した人だけが読める権限にする', () => {
@@ -289,6 +290,8 @@ describe('監視の式', () => {
       'API の失敗が続いている',
       'ジョブの失敗が続いている',
       '通知のメールを送れない',
+      'ログインの失敗が増えた',
+      '1 回限りのリンクでログインした',
       '500 番台の応答',
       '遅い API（表示中の期間）',
       'ジョブの失敗（1 時間あたり）',
@@ -303,6 +306,8 @@ describe('監視の式', () => {
       ['API の失敗が続いている', 5.5],
       ['ジョブの失敗が続いている', 2.5],
       ['通知のメールを送れない', 2.5],
+      ['ログインの失敗が増えた', 20.5],
+      ['1 回限りのリンクでログインした', 0.5],
     ]);
   });
 

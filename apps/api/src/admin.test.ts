@@ -113,7 +113,7 @@ function setup({
     usage: new MemoryUsageEventRepository(),
     usageStats: new MemoryUsageStatsRepository(),
     tokens,
-    loginCodes: new MemoryLoginCodeRepository(),
+    loginCodes: new MemoryLoginCodeRepository(users),
     mailer,
     mailServer,
     ssoServer,
@@ -164,6 +164,7 @@ function setup({
     const secret = await sessions.create({
       userId: id,
       expiresAt: new Date(now.getTime() + 7 * 86_400_000),
+      confirmedAt: now,
     });
     return { id, cookie: `${SESSION_COOKIE}=${secret}` };
   };
@@ -210,7 +211,7 @@ function setup({
 
   /** POST /admin/users/{id}/{action}（画面と同じく同じオリジンからの要求として送る） */
   const userAction = (
-    action: 'approve' | 'reject' | 'disable' | 'enable',
+    action: 'approve' | 'reject' | 'disable' | 'enable' | 'revoke-access',
     id: string,
     auth: string,
   ) =>
@@ -446,6 +447,32 @@ describe('管理（/admin）', () => {
       ]);
     });
 
+    it('一括失効は、無効にして有効に戻した人の前のトークンも使えなくする。管理者の画面からだけでき、監査ログに残る', async () => {
+      const s = setup();
+      const admin = await s.session('admin', 'admin');
+      const auth = s.token('bob');
+      const { id } = (await (await s.request('/me', auth)).json()) as { id: string };
+      const status = async () => (await s.request('/me', auth)).status;
+      for (const other of [auth, s.token('boss', { role: 'admin' })]) {
+        expect((await s.userAction('revoke-access', id, other)).status).toBe(403);
+      }
+      expect(await status()).toBe(200);
+
+      await s.userAction('disable', id, admin.cookie);
+      const revoked = await s.userAction('revoke-access', id, admin.cookie);
+      expect(revoked.status).toBe(200);
+      expect(await revoked.json()).toMatchObject({ id, disabled: true });
+      await s.userAction('enable', id, admin.cookie);
+      expect(await status()).toBe(401);
+
+      const { logs } = await (await s.request('/admin/audit-logs', admin.cookie)).json();
+      expect(logs).toContainEqual(
+        expect.objectContaining({ action: 'user.access_revoked', targetId: id, detail: null }),
+      );
+      const missing = await s.userAction('revoke-access', crypto.randomUUID(), admin.cookie);
+      expect(missing.status).toBe(404);
+    });
+
     it('無効にした人のノートを引き継ぐと、引き継いだ人のノートになって編集できる。非公開のノートは引き継がない。監査ログに残る', async () => {
       const s = setup();
       const admin = await s.session('admin', 'admin');
@@ -565,7 +592,7 @@ describe('管理（/admin）', () => {
       role: 'admin',
       pending: false,
     });
-    s.setNow(new Date('2026-12-15T11:00:00+09:00'));
+    s.setNow(new Date('2026-12-15T10:10:00+09:00'));
     await s.request(`/admin/users/${bob.id}`, admin.cookie, { role: 'member' });
     const logs = await (await s.request('/admin/audit-logs?limit=1', admin.cookie)).json();
     const ref = (id: string, handle: string) => ({
@@ -582,7 +609,7 @@ describe('管理（/admin）', () => {
         targetId: bob.id,
         targetUser: ref(bob.id, 'bob'),
         detail: 'member',
-        at: '2026-12-15T02:00:00.000Z',
+        at: '2026-12-15T01:10:00.000Z',
       },
     ]);
     const older = await (
@@ -671,6 +698,28 @@ describe('管理（/admin）', () => {
         detail: null,
       }),
     ]);
+  });
+
+  it('管理者がほかの人の非公開ノートを読んでも、代わりに読む新しいノートは、管理者がふつうに読めるものだけ出る', async () => {
+    const s = setup();
+    const admin = await s.session('admin', 'admin');
+    const bob = s.token('bob');
+    const old = await s.publishedNote(bob, 'private');
+    const successorSeen = async (visibility: Visibility) => {
+      const successorId = await s.publishedNote(bob, visibility, '新しい題');
+      const chosen = await s.request(
+        `/notes/${old}/status`,
+        bob,
+        { status: 'outdated', successorId },
+        'PUT',
+      );
+      expect(await chosen.json()).toMatchObject({ successor: { id: successorId } });
+      const read = await s.readNote(old, admin.cookie);
+      const { successor } = (await read.json()) as { successor: { title: string } | null };
+      return successor?.title ?? null;
+    };
+    expect(await successorSeen('private')).toBeNull();
+    expect(await successorSeen('public')).toBe('新しい題');
   });
 
   it('ノートを読むのも、一般の人のセッションと管理者のトークンは 403。ないノートは 404。ほかのサイトからと GET では読めない', async () => {

@@ -17,6 +17,22 @@ export class MemoryUsageEventRepository implements UsageEventRepository {
     }
   }
 
+  async deleteBefore(day: string): Promise<number> {
+    const old = this.recorded().filter((event) => event.day < day);
+    for (const { id } of old) this.events.delete(id);
+    return old.length;
+  }
+
+  async eraseSearchWords(): Promise<number> {
+    let erased = 0;
+    for (const event of this.recorded()) {
+      if (event.kind !== 'search' || event.q === null) continue;
+      this.events.set(event.id, { ...event, q: null });
+      erased++;
+    }
+    return erased;
+  }
+
   /** 記録した行動を、記録した順に返す。接続口に記録を読む口はないので、テストが確かめるのに使う */
   recorded(): UsageEvent[] {
     return [...this.events.values()];

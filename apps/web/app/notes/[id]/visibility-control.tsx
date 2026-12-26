@@ -13,6 +13,7 @@ import { useApiErrorMessage } from '../../../lib/api-error-message';
 import {
   type Audience,
   type ChosenPeople,
+  gainedReaders,
   handlesOf,
   lostPeople,
   sameAudience,
@@ -24,6 +25,7 @@ import { Failure } from '../../failure-message';
 import { actions, noticeBox } from '../../styles';
 import { LostPeople } from '../lost-people';
 import { PeoplePicker } from '../people-picker';
+import { useWideningCheck, WideningCheck } from './widening-check';
 
 /** 公開範囲・読める人・共同編集者を変える要求 */
 type Change = (typeof browserApi.notes)['changeVisibility' | 'addCoEditor'];
@@ -38,7 +40,7 @@ const appliedOf = ({ visibility, readers, coEditors }: NoteDraft): Applied => ({
   coEditors,
 });
 
-/** API に送った変更の成り行き。sending の間は、公開範囲も共同編集者も続けて送らない（後から送った方が先に届くと、画面と食い違う） */
+/** API に送る変更の成り行き。sending（送る直前に確かめ直す間も）は、公開範囲も共同編集者も続けて送らない（後から送った方が先に届くと、画面と食い違う） */
 type Status =
   | { kind: 'idle' }
   | { kind: 'sending' }
@@ -79,16 +81,34 @@ export function VisibilityControl({
   const fieldset = useRef<HTMLFieldSetElement>(null);
   const legendId = useId();
   const pendingId = useId();
+  const applyId = useId();
   // まだ公開していなければ、変わるのは次に公開するときの公開先だけ。もう読める・読めるようになるとは書かない
   const unpublished = publishedRevision === null;
 
+  // 前に送ったものが届いたか分からないなら、変えたのはこの画面かもしれない
+  const conflictMessage = () => t(status.kind === 'unknown' ? 'conflictAfterUnknown' : 'conflict');
+
   const applied: Applied = { visibility, readers: [], coEditors: [], ...people };
-  // 公開範囲が変わったら（反映できた、ほかの画面で変わった）、前の公開範囲を見て選んだものは捨てる
-  if (choice !== null && !sameAudience(choice.from, applied)) setChoice(null);
+  // 公開範囲が変わったら（反映できた、ほかの画面で変わった）、前の公開範囲を見て選んだものは捨てる。送っている間は、結果が決まるまで待つ。
+  // 選んでいる間に届いた読み直し（WideningCheck）で変わったときは、選んだものが黙って消えないように、わけを出す
+  if (choice !== null && status.kind !== 'sending' && !sameAudience(choice.from, applied)) {
+    setChoice(null);
+    if (status.kind === 'idle' || status.kind === 'unknown') {
+      setStatus(
+        sameAudience(settledAudience(choice.to), applied)
+          ? { kind: 'saved' }
+          : { kind: 'failed', message: conflictMessage() },
+      );
+    }
+  }
   const chosen = choice?.to ?? applied;
   const next = settledAudience(chosen);
   const busy = status.kind === 'sending';
   const pending = people !== null && (status.kind === 'unknown' || !sameAudience(next, applied));
+
+  // まだ公開していなければ、反映しても何も見えるようにならない
+  const gained = pending && !unpublished ? gainedReaders(applied, next) : null;
+  const widening = useWideningCheck(id, gained !== null);
 
   // 反映するかキャンセルすると、押したボタンは消える。フォーカスを、いまの公開範囲へ戻す
   const wasPending = useRef(pending);
@@ -169,8 +189,16 @@ export function VisibilityControl({
     return true;
   }
 
-  function apply() {
+  async function apply() {
     if (sending.current) return;
+    if (gained !== null) {
+      sending.current = true;
+      setStatus({ kind: 'sending' });
+      const same = await widening.recheck();
+      sending.current = false;
+      // わけは、確かめるもの（WideningCheck）の所に出る
+      if (!same) return setStatus(status.kind === 'unknown' ? status : { kind: 'idle' });
+    }
     const request = browserApi.notes.changeVisibility({
       id,
       visibility: next.visibility,
@@ -186,8 +214,7 @@ export function VisibilityControl({
     void send(request, {
       reached: (now) => sameAudience(now, next),
       onReached: { kind: 'saved' },
-      // 前に送ったものが届いたか分からないなら、変えたのはこの画面かもしれない
-      conflict: t(status.kind === 'unknown' ? 'conflictAfterUnknown' : 'conflict'),
+      conflict: conflictMessage(),
       failed: t('failed'),
       canRetry: (now) => sameAudience(now, applied),
       unknown: { kind: 'unknown', message: t('unknown') },
@@ -287,20 +314,31 @@ export function VisibilityControl({
               />
             )}
             {pending && (
-              <div className={`grid gap-2 ${noticeBox}`}>
+              // 確かめるものの「再読み込み」（SectionRetry）が消えるとき、フォーカスをこの欄の初めの文へ移せるよう、名前のある section にする
+              <section aria-labelledby={applyId} className={`grid gap-2 ${noticeBox}`}>
                 <div id={pendingId} className="grid gap-1">
-                  <p className="m-0">
+                  <p id={applyId} className="m-0">
                     {t(`${unpublished ? 'applyUnpublished' : 'apply'}.${next.visibility}`)}
                   </p>
                   <LostPeople {...lostPeople(applied, next)} />
+                  {gained !== null && publishedRevision !== null && (
+                    <WideningCheck
+                      id={id}
+                      visibility={visibility}
+                      publishedRevision={publishedRevision}
+                      gained={gained}
+                      check={widening}
+                    />
+                  )}
                 </div>
                 <div className={actions}>
                   <Button
                     tone="primary"
-                    disabled={busy}
+                    // 見えるようになるものを見せる前に、反映させない。確かめられなければ、そのことを見せたうえで反映できる
+                    disabled={busy || (gained !== null && widening.found.kind === 'loading')}
                     aria-describedby={pendingId}
                     data-agent-confirm={t('agent', { visibility: next.visibility })}
-                    onClick={apply}
+                    onClick={() => void apply()}
                   >
                     <CheckIcon />
                     {t(busy ? 'applying' : 'applyAction')}
@@ -318,7 +356,7 @@ export function VisibilityControl({
                     </Button>
                   )}
                 </div>
-              </div>
+              </section>
             )}
             {/* 選ぶことは少ないので、人数だけを出して畳んでおく。足し引きはその場で反映するので、反映済みの公開範囲が非公開の間は出さない */}
             {applied.visibility !== 'private' &&

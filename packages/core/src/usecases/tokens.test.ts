@@ -164,7 +164,7 @@ describe('issueUploadSecret', () => {
 describe('issueToken', () => {
   it('持ち主・名前・スコープ・いまの時刻で保存し、秘密の値と持ち主に見せるトークンを返す', async () => {
     const deps = repository();
-    const issued = await issueToken(deps, alice, {
+    const issued = await issueToken(deps, alice, 'session', {
       name: 'Claude Code',
       scopes: ['notes:write'],
       expiresInDays: 30,
@@ -194,7 +194,7 @@ describe('issueToken', () => {
 
   it('期限の日数が null なら期限なし', async () => {
     const deps = repository();
-    const issued = await issueToken(deps, alice, {
+    const issued = await issueToken(deps, alice, 'session', {
       name: 'x',
       scopes: ['notes:read'],
       expiresInDays: null,
@@ -205,7 +205,7 @@ describe('issueToken', () => {
 
   it('同じスコープが重なっていれば 1 つにまとめる', async () => {
     const deps = repository();
-    const issued = await issueToken(deps, alice, {
+    const issued = await issueToken(deps, alice, 'session', {
       name: 'x',
       scopes: ['notes:read', 'notes:write', 'notes:read'],
       expiresInDays: 365,
@@ -221,11 +221,26 @@ describe('issueToken', () => {
       expiresInDays: 90,
     };
     const deps = repository();
-    expect(await issueToken(deps, alice, request)).toBe('forbidden');
+    expect(await issueToken(deps, alice, 'session', request)).toBe('forbidden');
     expect(deps.created).toEqual([]);
-    expect(await issueToken(deps, { ...alice, role: 'admin' }, request)).toMatchObject({
+    expect(await issueToken(deps, { ...alice, role: 'admin' }, 'session', request)).toMatchObject({
       token: { scopes: ['notes:read', 'usage:read'] },
     });
+  });
+});
+
+describe('失効したセッション', () => {
+  it('確かめたあとにセッションが失効していたら、発行しない', async () => {
+    const sessions: string[] = [];
+    const deps = repository({
+      create: async (_, session) => {
+        sessions.push(session);
+        return null;
+      },
+    });
+    const request = { name: 'x', scopes: ['notes:read' as const], expiresInDays: null };
+    expect(await issueToken(deps, alice, 'session', request)).toBe('signed_out');
+    expect(sessions).toEqual(['session']);
   });
 });
 
@@ -278,9 +293,11 @@ describe('authenticateUploadSecret', () => {
       'upload-secret',
     );
 
-  it('発行に使ったトークンがいまも書き込みに使えるときだけ、その持ち主として通す', async () => {
+  it('発行に使ったトークンがいまも下書きを書けるときだけ、その持ち主として通す', async () => {
     const writer = token({ scopes: ['notes:write'] });
+    const drafter = token({ scopes: ['notes:draft'] });
     expect(await authenticate(writer)).toMatchObject({ kind: 'token', userId: writer.user.id });
+    expect(await authenticate(drafter)).toMatchObject({ kind: 'token', userId: drafter.user.id });
     expect(await authenticate(null)).toBeNull();
     expect(await authenticate({ ...writer, scopes: ['notes:read'] })).toBeNull();
     expect(await authenticate({ ...writer, revokedAt: now })).toBeNull();

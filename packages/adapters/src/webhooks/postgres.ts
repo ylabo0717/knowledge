@@ -8,7 +8,7 @@ import type {
 import { type Db, schema } from '@knowledge/db';
 import { and, desc, eq, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
-import { auditRow } from '../users/postgres.js';
+import { auditRow } from '../users/audit-row.js';
 import { newWebhookSecret } from './secret.js';
 
 const { auditLogs, webhooks } = schema;

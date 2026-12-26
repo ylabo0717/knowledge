@@ -1,7 +1,7 @@
 import type { AuditEntry, SettingGroupRepository, SettingGroups } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import { and, eq } from 'drizzle-orm';
-import { auditRow } from '../users/postgres.js';
+import { auditRow } from '../users/audit-row.js';
 
 const { settingGroups, auditLogs } = schema;
 

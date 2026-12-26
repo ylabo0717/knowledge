@@ -39,6 +39,7 @@ import {
   INTERESTS_MAX,
   LOGIN_CODE_LENGTH,
   LOGIN_CODE_LIFETIME_MINUTES,
+  RECENT_LOGIN_MINUTES,
 } from '@knowledge/contract';
 import {
   LOGIN_CODE_CHECK_LIMIT,
@@ -47,6 +48,7 @@ import {
   LOGIN_CODE_SEND_LIMIT,
   LOGIN_CODE_SEND_WINDOW_MS,
   MailNotConfiguredError,
+  RECENT_LOGIN_MS,
   SESSION_LIFETIME_MS,
   type SsoAccount,
   type SsoProvider,
@@ -270,6 +272,7 @@ describe('ログインのコード（POST /api/v1/auth/code）', () => {
     const { code } = await requestCode();
     expect(code).toMatch(new RegExp(`^\\d{${LOGIN_CODE_LENGTH}}$`));
     expect(LOGIN_CODE_LIFETIME_MINUTES * 60_000).toBe(LOGIN_CODE_LIFETIME_MS);
+    expect(RECENT_LOGIN_MINUTES * 60_000).toBe(RECENT_LOGIN_MS);
   });
 
   it('社内のドメインでなければ 422 で、メールも Cookie も返さない', async () => {
@@ -460,13 +463,17 @@ describe('SSO のログイン', () => {
     email: 'alice@example.com',
     emailVerified: null,
     name: null,
+    authenticatedAt: null,
   };
 
   /** いつも signedIn の人がログインする ID プロバイダー。始めたときの秘密の値と戻りのクエリが合わなければ投げる */
   const idp = (signedIn: SsoAccount = account, trustEmail = true) => ({
     trustEmail,
     provider: {
-      begin: async () => ({ url: 'https://idp.example.com/authorize?x=1', secret: 'started' }),
+      begin: async ({ confirm }: { confirm: boolean }) => ({
+        url: `https://idp.example.com/authorize?${confirm ? 'confirm' : 'x'}=1`,
+        secret: 'started',
+      }),
       finish: async (query: string, secret: string) => {
         if (query !== '?code=good' || secret !== 'started') throw new Error('確かめられない');
         return signedIn;
@@ -528,6 +535,19 @@ describe('SSO のログイン', () => {
     expect(await me.json()).toMatchObject({ handle: 'alice' });
   });
 
+  it('本人確認の項目がない前の版の Cookie を持って戻っても、ログインでき、戻り先も失わない', async () => {
+    const { app } = setup({ sso: idp() });
+    const { cookie } = await start(app);
+    const { confirm: _, ...old } = JSON.parse(
+      Buffer.from(cookie.slice(SSO_COOKIE.length + 1), 'base64url').toString(),
+    );
+    const value = Buffer.from(JSON.stringify(old)).toString('base64url');
+    const res = await callback(app, `${SSO_COOKIE}=${value}`);
+    expect(res.headers.get('location')).toBe(
+      'https://knowledge.example.com/login/done?next=%2Fnotes%2F1%3Fx%3D1',
+    );
+  });
+
   it.each([
     ['氏名', '佐藤 美紀', '佐藤 美紀'],
     ['タブを含む氏名', '佐藤 美紀', '佐藤\t美紀'],
@@ -559,11 +579,33 @@ describe('SSO のログイン', () => {
     expect(await users.findByEmail('alice@example.com')).toMatchObject({ locale });
   });
 
-  it('メールのコードで登録した人が SSO で入ると、同じユーザーになる', async () => {
-    const { app, loggedIn, users } = setup({ sso: idp() });
+  it('メールのコードで登録した人が初めて SSO で入るときは、届いたコードで確かめてから同じユーザーにつなぐ', async () => {
+    const { app, loggedIn, login, users, mailer, sessionCount } = setup({ sso: idp() });
     await loggedIn();
-    await callback(app, (await start(app)).cookie);
+    await sessionCount();
+    const res = await callback(app, (await start(app)).cookie);
+    expect(res.headers.get('location')).toBe(
+      'https://knowledge.example.com/login?sso=link_code&next=%2Fnotes%2F1%3Fx%3D1',
+    );
+    const [, challenge] = res.headers.getSetCookie();
+    expect(challenge).toMatch(new RegExp(`^${LOGIN_COOKIE}=[^;]+;.*Max-Age=600$`));
+    expect(await users.findBySsoIdentity(account)).toBeNull();
+
+    const code = /\b(\d{6})\b/.exec(mailer.sent.at(-1)?.text ?? '')?.[1] ?? '';
+    const linked = await login(code, challenge?.split(';')[0]);
+    expect(linked.headers.get('set-cookie')).toMatch(
+      new RegExp(`${COOKIE}=[^;]+;.*Max-Age=604800`),
+    );
+    expect(await users.findBySsoIdentity(account)).toMatchObject({ email: account.email });
     expect(await users.list({ text: '', filter: null, after: null, limit: 10 })).toHaveLength(1);
+  });
+
+  it('最近ログインしたブラウザーなら、コードを求めずに自分のユーザーへつなぐ', async () => {
+    const { app, loggedIn, users } = setup({ sso: idp() });
+    const session = await loggedIn();
+    const res = await callback(app, `${(await start(app)).cookie}; ${session}`);
+    expect(res.headers.get('location')).toContain('/login/done');
+    expect(await users.findBySsoIdentity(account)).toMatchObject({ email: account.email });
   });
 
   it.each([
@@ -604,6 +646,31 @@ describe('SSO のログイン', () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('"hasEmail":true');
     expect(lines[0]).not.toContain('alice');
+  });
+
+  it('本人確認のログインは、ID プロバイダーに確かめ直させ、確かめた時刻が届いたときだけ済ませる', async () => {
+    const confirm = async (authenticatedAt: Date | null) => {
+      const { app } = setup({ sso: idp({ ...account, authenticatedAt }) });
+      const { res, cookie } = await start(app, '/', { confirm: '1' });
+      expect(res.headers.get('location')).toBe('https://idp.example.com/authorize?confirm=1');
+      const back = await callback(app, cookie);
+      return [back.headers.get('location'), back.headers.getSetCookie().length];
+    };
+    expect(await confirm(now)).toEqual(['https://knowledge.example.com/login/done?next=%2F', 2]);
+    // ログイン済みのまま通された（ブラウザーで URL から頼みを外した）か、時刻を知らせない
+    for (const at of [new Date(now.getTime() - 15 * 60_000), null]) {
+      expect(await confirm(at)).toEqual([
+        'https://knowledge.example.com/login?sso=unconfirmed&next=%2F&confirm=1',
+        1,
+      ]);
+    }
+  });
+
+  it('ログイン中に SSO で入り直すと、前のセッションは使えなくなる', async () => {
+    const { app, loggedIn } = setup({ sso: idp() });
+    const before = await loggedIn();
+    await callback(app, `${(await start(app)).cookie}; ${before}`);
+    expect((await app.request('/api/v1/me', { headers: { cookie: before } })).status).toBe(401);
   });
 
   it('ID プロバイダーに届かなければ、ログインの画面へ戻す', async () => {
@@ -926,6 +993,22 @@ describe('自分の設定の変更（PATCH /api/v1/me）', () => {
     expect(await res.json()).toMatchObject({ code: 'FORBIDDEN' });
     const me = await app.request('/api/v1/me', { headers: { cookie } });
     expect(await me.json()).toMatchObject({ editorMode: null });
+  });
+});
+
+describe('ログイン中の入り直し（重要な操作の前の本人確認）', () => {
+  it('前のセッションは使えなくなる。失敗したら前のまま使える', async () => {
+    const { app, loggedIn, requestCode, login } = setup();
+    const before = await loggedIn();
+    const me = async () =>
+      (await app.request('/api/v1/me', { headers: { cookie: before } })).status;
+    const { cookie, code } = await requestCode();
+    expect(
+      (await login(code === '000000' ? '000001' : '000000', `${cookie}; ${before}`)).status,
+    ).toBe(401);
+    expect(await me()).toBe(200);
+    expect((await login(code, `${cookie}; ${before}`)).status).toBe(200);
+    expect(await me()).toBe(401);
   });
 });
 

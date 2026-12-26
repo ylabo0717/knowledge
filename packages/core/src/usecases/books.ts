@@ -12,6 +12,7 @@ import type {
   KeyedBook,
   NoteRepository,
 } from '../ports/index.js';
+import { readableNotes } from './notes.js';
 
 /** 本の操作が使う接続口。ノートを読めるかとノートの見出しは、ノートのモジュールの公開している口で読む */
 export interface BookDeps {
@@ -121,13 +122,13 @@ export async function listBooks(
   viewer: Viewer,
   query: Omit<BookListQuery, 'readableBy'>,
 ): Promise<{ books: ListedBook[]; next: BookCursor | null }> {
-  if (query.note !== undefined && !(await readableNotes(deps, viewer, [query.note])).size) {
+  if (query.note !== undefined && !(await readableNotes(deps, viewer.userId, [query.note])).size) {
     return { books: [], next: null };
   }
   const page = await deps.books.list({ ...query, readableBy: viewer.userId });
   const readable = await readableNotes(
     deps,
-    viewer,
+    viewer.userId,
     page.books.flatMap((book) => noteIdsOf(book.outline)),
   );
   return {
@@ -206,24 +207,13 @@ async function readableBook(
   return book?.visibility === 'public' || book?.owner.id === viewer.userId ? book : null;
 }
 
-/** ids のうち、viewer に見せてよいノートの見出しを、ID ごとに返す */
-async function readableNotes(
-  deps: Pick<BookDeps, 'notes'>,
-  viewer: Viewer,
-  ids: string[],
-): Promise<Map<string, NoteSummary>> {
-  if (ids.length === 0) return new Map();
-  const found = await deps.notes.findSummaries([...new Set(ids)], viewer.userId);
-  return new Map(found.filter((note) => note.published).map((note) => [note.id, note]));
-}
-
 /** ids のうち、viewer が本に入れられないノート（ない、読めない、ゴミ箱にある、公開したことがない） */
 async function unavailableNotes(
   deps: Pick<BookDeps, 'notes'>,
   viewer: Viewer,
   ids: string[],
 ): Promise<string[]> {
-  const readable = await readableNotes(deps, viewer, ids);
+  const readable = await readableNotes(deps, viewer.userId, ids);
   return ids.filter((id) => !readable.has(id));
 }
 
@@ -233,7 +223,7 @@ async function open(
   { outline, ...book }: Book,
 ): Promise<OpenedBook> {
   const noteIds = noteIdsOf(outline);
-  const readable = await readableNotes(deps, viewer, noteIds);
+  const readable = await readableNotes(deps, viewer.userId, noteIds);
   return {
     book,
     notes: noteIds.flatMap((id) => readable.get(id) ?? []),

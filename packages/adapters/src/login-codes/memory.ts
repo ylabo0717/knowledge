@@ -1,29 +1,44 @@
 import { timingSafeEqual } from 'node:crypto';
-import type { LoginCodeRepository } from '@knowledge/core';
+import type { LoginCodeRepository, SsoIdentity } from '@knowledge/core';
+import { MemoryUserRepository } from '../users/memory.js';
 import { newChallenge, newLoginCode, sha256 } from './secrets.js';
 
-/** メモリーに持つログインのコード。テストと手元の試行で使う。アドレスごとに最新の 1 つだけを持つ */
+/** メモリーに持つログインのコード。テストと手元の試行で使う。users を渡すと、失効の操作で一緒に消える */
 export class MemoryLoginCodeRepository implements LoginCodeRepository {
-  private readonly codes = new Map<
-    string,
-    { challengeHash: string; codeHash: string; expiresAt: Date }
-  >();
+  private readonly codes: MemoryUserRepository['loginCodes'];
+  private readonly links: MemoryUserRepository['loginLinks'];
 
-  private readonly links = new Map<string, { tokenHash: string; expiresAt: Date }>();
+  constructor(users = new MemoryUserRepository()) {
+    this.codes = users.loginCodes;
+    this.links = users.loginLinks;
+  }
 
-  async issue(email: string, expiresAt: Date): Promise<{ challenge: string; code: string }> {
+  async issue(
+    email: string,
+    expiresAt: Date,
+    sso?: SsoIdentity,
+  ): Promise<{ challenge: string; code: string }> {
     const challenge = newChallenge();
     const code = newLoginCode();
-    this.codes.set(email, { challengeHash: sha256(challenge), codeHash: sha256(code), expiresAt });
+    this.codes.set(email, {
+      challengeHash: sha256(challenge),
+      codeHash: sha256(code),
+      expiresAt,
+      sso: sso ?? null,
+    });
     return { challenge, code };
   }
 
-  async findEmail(challenge: string, now: Date): Promise<string | null> {
-    return this.find(challenge, now)?.[0] ?? null;
+  async find(
+    challenge: string,
+    now: Date,
+  ): Promise<{ email: string; sso: SsoIdentity | null } | null> {
+    const found = this.usable(challenge, now);
+    return found === undefined ? null : { email: found[0], sso: found[1].sso };
   }
 
   async consume(challenge: string, code: string, now: Date): Promise<string | null> {
-    const found = this.find(challenge, now);
+    const found = this.usable(challenge, now);
     if (found === undefined) return null;
     const [email, row] = found;
     if (!timingSafeEqual(Buffer.from(row.codeHash), Buffer.from(sha256(code)))) return null;
@@ -57,7 +72,7 @@ export class MemoryLoginCodeRepository implements LoginCodeRepository {
     return deleted;
   }
 
-  private find(challenge: string, now: Date) {
+  private usable(challenge: string, now: Date) {
     const hash = sha256(challenge);
     return [...this.codes].find(([, row]) => row.challengeHash === hash && now < row.expiresAt);
   }

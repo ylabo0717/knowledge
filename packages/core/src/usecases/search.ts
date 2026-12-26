@@ -71,6 +71,7 @@ export async function reindexNote(deps: SearchDeps, noteId: string): Promise<voi
     tagKeys: note.tags.map(tagKey),
     revision: note.revision,
     updatedAt: note.updatedAt,
+    outdated: note.status === 'outdated',
     attachmentIds: files.flatMap((file) =>
       file !== null &&
       hasWritten(
@@ -310,8 +311,8 @@ export interface SemanticSearchDeps {
 }
 
 /**
- * おすすめの検索（GET /search の match が hybrid）。全文検索（題と本文の、すべての語の照合。題を含むもの
- * から更新日時の新しい順）と意味検索（検索語の埋め込みに近い節。ノートごとに一番近い節）の上位 HYBRID_CANDIDATES 件ずつを並行して取り、
+ * おすすめの検索（GET /search の match が hybrid）。全文検索（題と本文の、すべての語の照合。題を含むもの、
+ * 書いた人が古いとしていないものから、更新日時の新しい順）と意味検索（検索語の埋め込みに近い節。ノートごとに一番近い節。書いた人が古いとしたノートは少し後ろ）の上位 HYBRID_CANDIDATES 件ずつを並行して取り、
  * いまの見出しと公開中の版で確かめ直してから（読めなくなったノートと古い版の節は順位に使わない）、RRF（fuseRankings）で 1 つの並びにして
  * limit 件ずつ返す。統合した範囲を読み終えたら、全文検索の続き（上位の外）を、統合した並びに出したノートを除いて返す。
  * 絞り込み（読む人・持ち主・タグ・期間・ブックマーク）は両方の経路で上限を切る前に行う。言葉の識別子（ERR_42・v1.2 など）は、全文検索では
@@ -430,17 +431,18 @@ export async function searchNotesHybrid(
   });
   const byFulltext = new Map(lexical.map((result) => [result.note.id, result]));
   const bySemantic = new Map(semanticResults.map((result) => [result.note.id, result]));
-  const ranked = fuseRankings([...byFulltext.keys()], [...bySemantic.keys()]).flatMap(
-    (rank): HybridSearchResult[] => {
-      const lexicalResult = byFulltext.get(rank.noteId);
-      if (lexicalResult !== undefined) {
-        // 両方で見つけたら、文字の一致がある全文検索の根拠を見せる
-        return [{ ...lexicalResult, foundBy: rank.semantic === null ? 'fulltext' : 'both' }];
-      }
-      const semanticResult = bySemantic.get(rank.noteId);
-      return semanticResult === undefined ? [] : [{ ...semanticResult, foundBy: 'semantic' }];
-    },
-  );
+  const ranked = fuseRankings(
+    [...byFulltext.keys()],
+    semanticResults.map(({ note }) => ({ noteId: note.id, outdated: note.status === 'outdated' })),
+  ).flatMap((rank): HybridSearchResult[] => {
+    const lexicalResult = byFulltext.get(rank.noteId);
+    if (lexicalResult !== undefined) {
+      // 両方で見つけたら、文字の一致がある全文検索の根拠を見せる
+      return [{ ...lexicalResult, foundBy: rank.semantic === null ? 'fulltext' : 'both' }];
+    }
+    const semanticResult = bySemantic.get(rank.noteId);
+    return semanticResult === undefined ? [] : [{ ...semanticResult, foundBy: 'semantic' }];
+  });
   const unread = ranked.filter((result) => !at?.shown.includes(result.note.id));
   const results = unread.slice(0, limit);
   const read = [...(at?.shown ?? []), ...results.map((result) => result.note.id)];

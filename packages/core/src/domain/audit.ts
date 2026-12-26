@@ -6,6 +6,7 @@ import type { UserRole } from './user.js';
  * - user.role_changed: ユーザーの役割を変えた。detail は変えたあとの役割
  * - user.approved: 承認待ちのユーザーを承認した。対象はユーザーで、detail は null
  * - user.disabled・user.enabled: ユーザーを無効にした（承認待ちの人の却下も含む）・有効に戻した。対象はユーザーで、detail は null
+ * - user.access_revoked: ユーザーのログイン中のセッション・API トークン・ログインのコードとリンクを、すべて使えなくした。対象はユーザーで、detail は null
  * - user.notes_transferred: 無効のユーザーのノートを、ほかの人に引き継いだ。対象は前の持ち主で、detail は引き継いだ人のユーザー名（to）とノートの数（count）の JSON
  * - note.read_by_admin: 管理者が他人の非公開ノートか、自分が指定されていないノートを読んだ。対象はノートで、detail は null
  * - settings.changed: 全体設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
@@ -14,14 +15,21 @@ import type { UserRole } from './user.js';
  * - settings.sso_changed: SSO の設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON、クライアントシークレットは含まない）
  * - settings.semantic_search_changed: 意味検索の設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
  * - settings.announcement_changed: 全員に出すお知らせを変えた。対象はなく（null）、detail は変えたあとの文（JSON。空ならやめた）
+ * - settings.usage_records_changed: 利用の記録の残し方を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
  * - settings.mail_template_changed: メールの文面を変えた。対象はなく（null）、detail は種類と変えたあとの文面（JSON）
  * - webhook.created・webhook.deleted: Webhook の送り先を足した・消した。対象は送り先で、detail はクエリーを除いた URL
+ * - user.sso_linked: ユーザーが SSO のアカウントで初めてログインし、ひも付いた（作ったばかりの人も）。操作した人も対象もその人で、detail は発行者（issuer）
+ * - user.login_blocked: ログインコードの間違いが上限を超え、ユーザーのログインをしばらく止めた。だれが試したかは分からないので、操作した人は null。detail も null
+ * - user.login_link_used: サーバーで発行した 1 回限りのリンクでログインした。操作した人も対象もその人で、detail は null
+ * - token.issued・token.revoked: 本人が API トークンを発行した・失効させた。対象はトークンで、detail はトークンの名前
+ * - notes.exported: 公開ノートをまとめて書き出した。対象はなく（null）、detail は null
  */
 export type AuditAction =
   | 'user.role_changed'
   | 'user.approved'
   | 'user.disabled'
   | 'user.enabled'
+  | 'user.access_revoked'
   | 'user.notes_transferred'
   | 'note.read_by_admin'
   | 'settings.changed'
@@ -31,10 +39,17 @@ export type AuditAction =
   | 'settings.sso_changed'
   | 'settings.semantic_search_changed'
   | 'settings.announcement_changed'
+  | 'settings.usage_records_changed'
   | 'webhook.created'
-  | 'webhook.deleted';
+  | 'webhook.deleted'
+  | 'user.sso_linked'
+  | 'user.login_blocked'
+  | 'user.login_link_used'
+  | 'token.issued'
+  | 'token.revoked'
+  | 'notes.exported';
 
-/** 監査ログに書く 1 件。actorId が null なら、設定（ADMIN_EMAILS と、初回の承認をやめたこと）による変更 */
+/** 監査ログに書く 1 件。actorId が null なら、設定（ADMIN_EMAILS と、初回の承認をやめたこと）による変更か、だれがしたのか分からないこと（user.login_blocked） */
 export interface AuditEntry {
   actorId: string | null;
   action: AuditAction;

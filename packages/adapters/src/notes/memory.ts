@@ -5,6 +5,7 @@ import {
   type AuthorType,
   attachmentIdsIn,
   type Backlink,
+  changedStatus,
   type DayCount,
   type Decided,
   type DiffStats,
@@ -25,6 +26,7 @@ import {
   type LinkPreview,
   matchesSearch,
   type NewRevision,
+  NOT_OUTDATED,
   type Note,
   type NoteAccessDecision,
   type NoteChange,
@@ -51,6 +53,7 @@ import {
   newAttachmentWriters,
   type OpenSession,
   type OpenSessionEntry,
+  type OutdatedState,
   type OutgoingLink,
   type OwnNoteCounts,
   type PublicNote,
@@ -60,6 +63,7 @@ import {
   type RevisionScope,
   type RevisionSummary,
   type SessionClosing,
+  type StatusChange,
   sameContent,
   type TagCountQuery,
   type TagKey,
@@ -131,6 +135,7 @@ interface NoteRow {
   pinned: boolean;
   acceptsComments: boolean;
   status: NoteStatus;
+  successorId: string | null;
   /** ゴミ箱に移したときの記録。ゴミ箱になければ null */
   trash: NoteTrash | null;
   /** 作成の要求の Idempotency-Key。持ち主ごとに一意 */
@@ -220,7 +225,7 @@ export class MemoryNoteRepository implements NoteRepository {
       lastFeedAt: null,
       pinned: false,
       acceptsComments: true,
-      status: 'normal',
+      ...NOT_OUTDATED,
       trash: null,
       idempotency: c.idempotency,
       createdAt: c.at,
@@ -246,6 +251,7 @@ export class MemoryNoteRepository implements NoteRepository {
       firstPublishedAt: row.published.firstAt,
       deletedAt: row.trash?.deletedAt ?? null,
       acceptsComments: row.acceptsComments,
+      successorId: row.successorId,
       readerIds: [...row.readerIds],
       coEditorIds: [...row.coEditorIds],
     };
@@ -393,13 +399,21 @@ export class MemoryNoteRepository implements NoteRepository {
     return true;
   }
 
-  async setStatus(id: string, ownerId: string, status: NoteStatus, at: Date): Promise<boolean> {
+  async setStatus(
+    id: string,
+    ownerId: string,
+    change: StatusChange,
+    at: Date,
+  ): Promise<OutdatedState | null> {
     const row = this.lock(id);
-    if (row === null || row.ownerId !== ownerId || row.trash !== null) return false;
-    if (row.status === status) return true;
-    row.status = status;
+    if (row === null || row.ownerId !== ownerId || row.trash !== null) return null;
+    const current = { status: row.status, successorId: row.successorId };
+    const next = changedStatus(current, change);
+    if (next === current) return current;
+    Object.assign(row, next);
     this.recordChange(id, 'status', at);
-    return true;
+    this.events.push({ type: 'note.status_changed', noteId: id });
+    return next;
   }
 
   async setAcceptsComments(
@@ -887,6 +901,7 @@ export class MemoryNoteRepository implements NoteRepository {
     this.rows.set(id, {
       ...row,
       ...p.access,
+      ...(p.clearOutdated && NOT_OUTDATED),
       session: null,
       revisions: [...created.slice(0, -1), revision],
       published: {

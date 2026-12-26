@@ -228,6 +228,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     if (facts.activeDays.length > 0) {
       await db.insert(schema.userActiveDays).values(facts.activeDays);
     }
+    for (const { userId, day } of facts.shared) {
+      await insertNote(userId as ReturnType<typeof id>, 'public', { firstSharedAt: noon(day) });
+    }
     for (const { userId, day, from, seconds = 0, own } of facts.openings) {
       const event = { ...opened(userId, day, from), seconds };
       if (own) event.noteId = (await insertNote(userId)) as typeof event.noteId;
@@ -656,7 +659,15 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
               ...{ startedAt: at, endedAt: at, charsAdded: 2, charsRemoved: 0, trigger: 'publish' },
             },
             ...{ renderedHtml: '', excerpt: '', links: [], mentions: [], headings: [] },
-            ...{ feedWorthy: false, lastFeedAt: null, share, access: null, at, events: [] },
+            ...{
+              feedWorthy: false,
+              lastFeedAt: null,
+              share,
+              access: null,
+              clearOutdated: false,
+              at,
+              events: [],
+            },
           },
         }));
       const change = (

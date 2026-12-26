@@ -83,6 +83,10 @@ async function handleEvent(deps: Omit<EventDeps, 'outbox'>, event: DomainEvent):
     case 'note.restored':
       await noteAudienceChanged(deps, event.noteId);
       return;
+    case 'note.status_changed':
+      // 検索の並びに使う印だけが変わった。埋め込みは作り直さず、だれにも知らせない
+      await reindexNote(deps, event.noteId);
+      return;
     case 'note.owner_changed':
       // 索引と閲覧の記録は持ち主を写しているので、いまの持ち主に直す。中身も見せる相手も変わらないので、埋め込みは作り直さず、リンクやメンションも知らせない
       await reindexNote(deps, event.noteId);

@@ -5,16 +5,23 @@ import { textLink } from './styles';
 
 /**
  * 操作ができなかったときに、赤い知らせの中に出す文。ログインが切れたため（ApiErrors.UNAUTHORIZED）なら、ログインの画面へのリンクを添える。
+ * 重要な操作の前の本人確認（ApiErrors.RECENT_LOGIN_REQUIRED）なら、ログイン中でも開けるようにして添える。
  * 書きかけの入力を失わず、戻ってもう一度押せるよう、別のタブで開く
  */
 export function FailureMessage({ children }: { children: string }) {
   const t = useTranslations('ApiErrors');
   const common = useTranslations('Common');
-  if (!children.includes(t('UNAUTHORIZED'))) return children;
+  const confirm = children.includes(t('RECENT_LOGIN_REQUIRED'));
+  if (!confirm && !children.includes(t('UNAUTHORIZED'))) return children;
   return (
     <>
       {children}{' '}
-      <a href="/login" target="_blank" className={`${textLink} whitespace-nowrap`} rel="noopener">
+      <a
+        href={confirm ? '/login?confirm=1' : '/login'}
+        target="_blank"
+        className={`${textLink} whitespace-nowrap`}
+        rel="noopener"
+      >
         {common('openLogin')}
       </a>
     </>

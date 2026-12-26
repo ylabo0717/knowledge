@@ -75,6 +75,7 @@ const near = (noteId: string, revision = 1): SemanticHit => ({
 
 const positionOf = (noteId: string): SearchCursor => ({
   titleMatch: false,
+  outdated: false,
   updatedAt: at,
   id: noteId,
 });
@@ -275,6 +276,21 @@ describe('searchNotesHybrid', () => {
         ],
       },
     ]);
+  });
+
+  it('古いとしたノートは、意味検索で少し近いだけなら、いまのノートの後ろにする。はっきり近ければ先のまま', async () => {
+    const old = { ...summary('old'), status: 'outdated' as const };
+    const others = ['a', 'b', 'c', 'd'].map((id) => summary(id));
+    const near3 = setup({
+      semantic: [near('old'), near('a'), near('b')],
+      listed: [old, ...others],
+    });
+    expect(idsOf(found(await near3.run('二重')))).toEqual(['a', 'b', 'old']);
+    const near5 = setup({
+      semantic: [near('old'), ...others.map(({ id }) => near(id))],
+      listed: [old, ...others],
+    });
+    expect(idsOf(found(await near5.run('二重')))).toEqual(['a', 'b', 'c', 'old', 'd']);
   });
 
   it('全文検索が添付ファイルを含めて探せなければ、題と本文だけで探した候補を意味検索と統合し、失敗を添える', async () => {

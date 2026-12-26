@@ -2,15 +2,22 @@ import { ORPCError } from '@orpc/client';
 import { describe, expect, it } from 'vitest';
 import { jaErrorText, wordsIn } from '../i18n/testing';
 import { apiErrorText } from './api-error-message';
-import { isExpired, issueErrorText, permissionLabel } from './token-display';
+import { canWriteNotes, isExpired, issueErrorText, permissionLabel } from './token-display';
 
 describe('API トークンの表示', () => {
-  it('書き込み可（notes:write）があれば「書き込み可」、読み取りだけなら「読み取りのみ」', () => {
+  it('書き込み可（notes:write）があれば「書き込み可」、下書きまで（notes:draft）なら「下書きまで」、読み取りだけなら「読み取りのみ」', () => {
     expect(permissionLabel(['notes:read'], wordsIn('TokenPermission'))).toBe('読み取りのみ');
+    expect(permissionLabel(['notes:draft'], wordsIn('TokenPermission'))).toBe('下書きまで');
     expect(permissionLabel(['notes:write'], wordsIn('TokenPermission'))).toBe('書き込み可');
     expect(permissionLabel(['notes:read', 'notes:write'], wordsIn('TokenPermission'))).toBe(
       '書き込み可',
     );
+  });
+
+  it('下書きまでのトークンも書き込めるので、書き込みを戻す対象にする。読み取りと統計だけなら対象にしない', () => {
+    expect(canWriteNotes(['notes:draft'])).toBe(true);
+    expect(canWriteNotes(['notes:write'])).toBe(true);
+    expect(canWriteNotes(['notes:read', 'usage:read'])).toBe(false);
   });
 
   it('利用の統計（usage:read）は、ノートの権限と並べて出す', () => {
@@ -20,6 +27,9 @@ describe('API トークンの表示', () => {
     );
     expect(permissionLabel(['usage:read', 'notes:write'], wordsIn('TokenPermission'))).toBe(
       '書き込み可・統計',
+    );
+    expect(permissionLabel(['usage:read', 'notes:draft'], wordsIn('TokenPermission'))).toBe(
+      '下書きまで・統計',
     );
   });
 

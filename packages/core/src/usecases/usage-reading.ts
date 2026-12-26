@@ -29,7 +29,7 @@ import type { UsageStatsDeps } from './usage-stats.js';
  */
 
 export interface UsageSearches extends DayRange, SearchSummary {
-  /** 記録を始めた日。これより前のことは分からない */
+  /** 残っている記録のいちばん古い日。これより前のことは分からない */
   recordedSince: string | null;
 }
 

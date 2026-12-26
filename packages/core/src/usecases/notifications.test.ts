@@ -97,6 +97,7 @@ const note = (id: string, ownerId: string, over: Partial<Note> = {}): Note => ({
   revision: 1,
   deletedAt: null,
   acceptsComments: true,
+  successorId: null,
   ...over,
 });
 
@@ -256,6 +257,7 @@ function setup() {
       usesStorageKey: unused,
       setRole: unused,
       setDisabled: unused,
+      revokeAccess: unused,
       approve: unused,
       reject: unused,
       activeAdminContacts: unused,

@@ -207,6 +207,10 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
   await call(owner, 'PUT', `/notes/${hidden}/visibility`, {
     data: { visibility: 'private', publishedRevision: 1 },
   });
+  // 古いノートの知らせは、新しいノートの長い題のリンクと、持ち主が選ぶ欄を並べる
+  await call(owner, 'PUT', `/notes/${note}/status`, {
+    data: { status: 'outdated', successorId: hidden },
+  });
   // 指定した人だけのノートは、公開範囲の印と選んだ人の名前が、本人と選ばれた人のページに出る
   const { handle: chosen } = await call<{ handle: string }>(other, 'GET', '/me');
   const shared = await call<Draft>(owner, 'PUT', `/notes/${others[0]}/visibility`, {

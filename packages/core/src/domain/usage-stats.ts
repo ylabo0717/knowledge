@@ -14,7 +14,7 @@ export interface DayRange {
   to: string;
 }
 
-/** 推移で、期間の始まりを頼まれなかったときに並べる期間の数。null なら記録を始めた日から */
+/** 推移で、期間の始まりを頼まれなかったときに並べる期間の数。null なら残っている記録のすべて */
 export const DEFAULT_PERIODS: Record<UsageUnit, number | null> = {
   day: 28,
   week: 12,

@@ -31,6 +31,7 @@ export function describeUsageStatsRepository(name: string, create: CreateUsageSt
     const facts = (some: Partial<UsageFacts>): UsageFacts => ({
       registrations: [],
       activeDays: [],
+      shared: [],
       openings: [],
       quests: [],
       stumbles: [],
@@ -61,6 +62,17 @@ export function describeUsageStatsRepository(name: string, create: CreateUsageSt
       );
       expect(await stats.activeRange()).toEqual({ from: '2026-11-02', to: '2026-12-03' });
       expect(await stats.firstEventDay()).toBe('2026-11-01');
+    });
+
+    it('決めた日より前の「使った日」だけを消し、消した数を返す', async () => {
+      const stats = await create(
+        facts({
+          activeDays: [...used(alice, '2026-11-01', '2026-11-02'), ...used(bob, '2026-10-31')],
+        }),
+      );
+      expect(await stats.deleteActiveDaysBefore('2026-11-02')).toBe(2);
+      expect(await stats.activeRange()).toEqual({ from: '2026-11-02', to: '2026-11-02' });
+      expect(await stats.deleteActiveDaysBefore('2026-11-02')).toBe(0);
     });
 
     it('期間ごとに、使った人を、前の期間も使った人・しばらくぶりの人・初めての人に分けて数える', async () => {
@@ -117,6 +129,79 @@ export function describeUsageStatsRepository(name: string, create: CreateUsageSt
           { userId: carol, month: '2026-12-01' },
         ]),
       );
+    });
+
+    it('古い「使った日」を消したあとも、前から使っている人と、前に公開した人を、初めての人に数えない', async () => {
+      const wrote = (userId: string, ...days: string[]): ActiveDay[] =>
+        days.map((day) => ({ userId, day, ...nothing, published: 1 }));
+      const stats = await create(
+        facts({
+          registrations: [
+            { userId: alice, day: '2025-01-10', disabled: false },
+            { userId: bob, day: '2026-11-30', disabled: false },
+            { userId: carol, day: '2026-12-08', disabled: false },
+          ],
+          activeDays: [
+            ...wrote(alice, '2025-01-10', '2026-12-08'),
+            ...wrote(bob, '2026-11-30', '2026-12-08'),
+            ...wrote(carol, '2026-12-08'),
+          ],
+          shared: [
+            { userId: alice, day: '2025-01-10' },
+            { userId: alice, day: '2026-12-08' },
+            { userId: bob, day: '2026-11-30' },
+            { userId: bob, day: '2026-12-08' },
+            { userId: carol, day: '2026-12-08' },
+          ],
+        }),
+      );
+      await stats.deleteActiveDaysBefore('2026-12-01');
+      const range = { from: '2026-12-07', to: '2026-12-13' };
+      const counts = new Map([['2026-12-07', { continuing: 1, returning: 1, first: 1 }]]);
+      expect(await stats.activeUsers('week', range)).toEqual(counts);
+      expect(await stats.publishers('week', range)).toEqual(counts);
+      expect(byUser(await stats.publishedMonths())).toEqual(
+        byUser([
+          { userId: alice, month: '2025-01-01' },
+          { userId: alice, month: '2026-12-01' },
+          { userId: bob, month: '2026-11-01' },
+          { userId: bob, month: '2026-12-01' },
+          { userId: carol, month: '2026-12-01' },
+        ]),
+      );
+    });
+
+    it('消したところが範囲の最初の期間の途中でも、その期間に登録・公開した人を、次の期間で初めての人に数えない', async () => {
+      const wrote = (userId: string, ...days: string[]): ActiveDay[] =>
+        days.map((day) => ({ userId, day, ...nothing, published: 1 }));
+      const stats = await create(
+        facts({
+          registrations: [
+            { userId: alice, day: '2026-09-05', disabled: false },
+            { userId: bob, day: '2026-09-27', disabled: false },
+            { userId: carol, day: '2026-10-08', disabled: false },
+          ],
+          activeDays: [
+            ...wrote(alice, '2026-09-05', '2026-10-03'),
+            ...wrote(bob, '2026-09-27'),
+            ...wrote(carol, '2026-10-08'),
+          ],
+          shared: [
+            { userId: alice, day: '2026-09-05' },
+            { userId: alice, day: '2026-10-03' },
+            { userId: bob, day: '2026-09-27' },
+            { userId: carol, day: '2026-10-08' },
+          ],
+        }),
+      );
+      await stats.deleteActiveDaysBefore('2026-09-27');
+      const range = { from: '2026-09-01', to: '2026-10-31' };
+      const counts = new Map([
+        ['2026-09-01', { continuing: 0, returning: 0, first: 1 }],
+        ['2026-10-01', { continuing: 1, returning: 0, first: 1 }],
+      ]);
+      expect(await stats.activeUsers('month', range)).toEqual(counts);
+      expect(await stats.publishers('month', range)).toEqual(counts);
     });
 
     it.each([

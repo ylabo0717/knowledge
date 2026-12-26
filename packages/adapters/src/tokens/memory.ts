@@ -3,26 +3,15 @@ import {
   type ApiToken,
   type ApiTokenRepository,
   type ApiTokenSummary,
+  type AuditEntry,
   isTokenScope,
   type RevokedToken,
   type TokenScope,
 } from '@knowledge/core';
 import { uuidV7Ids } from '../ids/uuidv7.js';
-import type { MemoryUserRepository } from '../users/memory.js';
+import type { MemoryUserRepository, TokenRow } from '../users/memory.js';
 
 const newSecret = () => randomBytes(32).toString('base64url');
-
-interface TokenRow {
-  id: string;
-  userId: string;
-  name: string;
-  /** 保存されている文字列のまま。知らないスコープも入れられる */
-  scopes: string[];
-  createdAt: Date;
-  lastUsedAt: Date | null;
-  expiresAt: Date | null;
-  revokedAt: Date | null;
-}
 
 const summaryOf = (row: TokenRow): ApiTokenSummary => ({
   id: row.id,
@@ -35,12 +24,14 @@ const summaryOf = (row: TokenRow): ApiTokenSummary => ({
 
 /** メモリーに持つ API トークン。持ち主は users から読む */
 export class MemoryApiTokenRepository implements ApiTokenRepository {
-  /** 秘密の値 → トークン */
-  private readonly rows = new Map<string, TokenRow>();
   /** アップロード用の秘密の値 → 発行に使ったトークンの ID と期限 */
   private readonly uploads = new Map<string, { tokenId: string; expiresAt: Date }>();
 
-  constructor(private readonly users: MemoryUserRepository) {}
+  private readonly rows: MemoryUserRepository['tokens'];
+
+  constructor(private readonly users: MemoryUserRepository) {
+    this.rows = users.tokens;
+  }
 
   /**
    * 秘密の値を決めてトークンを書き、ID を返す。テストで、create では作れない状態（決めた秘密の値、知らないスコープ、
@@ -61,13 +52,17 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
     return id;
   }
 
-  async create(token: {
-    userId: string;
-    name: string;
-    scopes: TokenScope[];
-    createdAt: Date;
-    expiresAt: Date | null;
-  }): Promise<{ id: string; secret: string }> {
+  async create(
+    token: {
+      userId: string;
+      name: string;
+      scopes: TokenScope[];
+      createdAt: Date;
+      expiresAt: Date | null;
+    },
+    session: string,
+  ): Promise<{ id: string; secret: string } | null> {
+    if (this.users.sessions.get(session)?.userId !== token.userId) return null;
     const secret = newSecret();
     const id = uuidV7Ids.newId();
     this.rows.set(secret, {
@@ -76,6 +71,13 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
       scopes: [...token.scopes],
       lastUsedAt: null,
       revokedAt: null,
+    });
+    this.audit({
+      actorId: token.userId,
+      action: 'token.issued',
+      targetId: id,
+      detail: token.name,
+      at: token.createdAt,
     });
     return { id, secret };
   }
@@ -128,8 +130,21 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
   async revoke(userId: string, tokenId: string, at: Date): Promise<boolean> {
     const row = this.byId(tokenId);
     if (row === undefined || row.userId !== userId) return false;
-    row.revokedAt ??= at;
+    if (row.revokedAt === null) {
+      row.revokedAt = at;
+      this.audit({
+        actorId: userId,
+        action: 'token.revoked',
+        targetId: row.id,
+        detail: row.name,
+        at,
+      });
+    }
     return true;
+  }
+
+  private audit(entry: AuditEntry) {
+    this.users.audits.push({ id: uuidV7Ids.newId(), ...entry });
   }
 
   async markUsed(tokenId: string, at: Date): Promise<void> {

@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../../components/ui/button';
+import { Checkbox } from '../../components/ui/checkbox';
 import {
   Dialog,
   DialogClose,
@@ -93,8 +94,13 @@ export async function readPublication(
     browserApi.notes.get({ id, format: 'markdown' }, { context: { keepalive } }),
   );
   if (result.error === null) {
-    const { visibility, revision, markdown = '' } = result.data;
-    return { visibility, revision, content: contentOf({ ...result.data, markdown }) };
+    const { visibility, revision, status, markdown = '' } = result.data;
+    return {
+      visibility,
+      revision,
+      outdated: status === 'outdated',
+      content: contentOf({ ...result.data, markdown }),
+    };
   }
   if (isDefinedError(result.error) && result.error.code === 'NOT_FOUND') return null;
   return 'failed';
@@ -416,6 +422,8 @@ function Confirming({
   const audience = settledAudience(chosen);
   /** 確定すると反映される公開先 */
   const next = applyAudience(target, audience);
+  // 気づかずに消さないよう、残すで始める。確認を閉じると捨てる
+  const [keepsOutdated, setKeepsOutdated] = useState(true);
   const lostId = useId();
   const plan = publishPlan(next, t);
   const { closed } = plan;
@@ -430,6 +438,8 @@ function Confirming({
     base.kind === 'loaded' ? base.publication.content : null,
     session.draft,
   );
+  // 公開中の版と同じなら公開できないので、知らせを残すかも聞かない
+  const marked = ready && base.kind === 'loaded' && base.publication.outdated;
   // 公開したときの見た目と、開けないリンクの知らせの両方に使う
   const shown = next.visibility !== 'private';
   const preview = usePreview(
@@ -446,7 +456,12 @@ function Confirming({
     !comments.sending;
 
   function confirm() {
-    fire({ type: 'publish', confirmed: confirmation, confirmSecrets: secrets !== null });
+    fire({
+      type: 'publish',
+      confirmed: confirmation,
+      confirmSecrets: secrets !== null,
+      clearOutdated: marked && !keepsOutdated,
+    });
     onSubmit(next);
   }
 
@@ -495,6 +510,15 @@ function Confirming({
             self={note?.id ?? null}
           />
         )}
+        {marked && (
+          <OutdatedChoice
+            keeps={keepsOutdated}
+            closed={closed}
+            busy={busy}
+            coEditing={coEditing}
+            onKeep={setKeepsOutdated}
+          />
+        )}
         {plan.review === 'settings' ? (
           <Settings
             state={state}
@@ -535,6 +559,35 @@ function Confirming({
         </Button>
       </div>
     </>
+  );
+}
+
+/** 「情報が古い」としたノートを公開し直すとき、読む人への知らせを残すかを選ぶ。選べるのは持ち主だけで、共同編集者には残ることを知らせる */
+function OutdatedChoice({
+  keeps,
+  closed,
+  busy,
+  coEditing,
+  onKeep,
+}: {
+  keeps: boolean;
+  closed: PublishPlan['closed'];
+  busy: boolean;
+  coEditing: boolean;
+  onKeep: (keeps: boolean) => void;
+}) {
+  const t = useTranslations('Publish');
+  const guideId = useId();
+  if (coEditing) return <p className="m-0">{t('outdated.stays', { closed })}</p>;
+  return (
+    <div data-agent-confirm={t('outdated.agent')}>
+      <Checkbox checked={keeps} disabled={busy} aria-describedby={guideId} onCheckedChange={onKeep}>
+        {t('outdated.keep')}
+      </Checkbox>
+      <p id={guideId} className={`mt-1 mb-0 ${hint}`}>
+        {t('outdated.guide', { closed })}
+      </p>
+    </div>
   );
 }
 

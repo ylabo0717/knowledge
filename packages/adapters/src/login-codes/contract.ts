@@ -22,8 +22,8 @@ export function describeLoginCodeRepository(
       const { challenge, code } = await repository.issue(e, end);
       expect(code).toMatch(/^\d{6}$/);
       expect(challenge.length).toBeGreaterThanOrEqual(43);
-      expect(await repository.findEmail(challenge, t0)).toBe(e);
-      expect(await repository.findEmail('no-such-challenge', t0)).toBeNull();
+      expect(await repository.find(challenge, t0)).toEqual({ email: e, sso: null });
+      expect(await repository.find('no-such-challenge', t0)).toBeNull();
     });
 
     it('コードが合えば消してアドレスを返し、2 回目は null', async () => {
@@ -32,7 +32,18 @@ export function describeLoginCodeRepository(
       const { challenge, code } = await repository.issue(e, end);
       expect(await repository.consume(challenge, code, t0)).toBe(e);
       expect(await repository.consume(challenge, code, t0)).toBeNull();
-      expect(await repository.findEmail(challenge, t0)).toBeNull();
+      expect(await repository.find(challenge, t0)).toBeNull();
+    });
+
+    it('SSO の ID を付けて作ったコードは、その ID も返す。ログインのコードに置き換えると残らない', async () => {
+      const repository = await create();
+      const e = email();
+      const sso = { issuer: 'https://idp.example.com', subject: 's-1' };
+      const link = await repository.issue(e, end, sso);
+      expect(await repository.find(link.challenge, t0)).toEqual({ email: e, sso });
+      const login = await repository.issue(e, end);
+      expect(await repository.find(login.challenge, t0)).toEqual({ email: e, sso: null });
+      expect(await repository.find(link.challenge, t0)).toBeNull();
     });
 
     it('違うコードでは消さずに null。そのあと正しいコードは使える', async () => {
@@ -46,7 +57,7 @@ export function describeLoginCodeRepository(
     it('期限ちょうどから、引けず使えない', async () => {
       const repository = await create();
       const { challenge, code } = await repository.issue(email(), end);
-      expect(await repository.findEmail(challenge, end)).toBeNull();
+      expect(await repository.find(challenge, end)).toBeNull();
       expect(await repository.consume(challenge, code, end)).toBeNull();
     });
 
@@ -57,7 +68,7 @@ export function describeLoginCodeRepository(
       const first = await repository.issue(e, end);
       const second = await repository.issue(e, end);
       expect(second.challenge).not.toBe(first.challenge);
-      expect(await repository.findEmail(first.challenge, t0)).toBeNull();
+      expect(await repository.find(first.challenge, t0)).toBeNull();
       expect(await repository.consume(first.challenge, first.code, t0)).toBeNull();
       expect(await repository.consume(second.challenge, second.code, t0)).toBe(e);
       expect(await repository.consume(other.challenge, other.code, t0)).not.toBeNull();
@@ -104,7 +115,7 @@ export function describeLoginCodeRepository(
       const alive = await repository.issue(email(), end);
       expect(await repository.deleteExpired(t0)).toBeGreaterThanOrEqual(1);
       expect(await repository.consume(expired.challenge, expired.code, new Date(0))).toBeNull();
-      expect(await repository.findEmail(alive.challenge, t0)).not.toBeNull();
+      expect(await repository.find(alive.challenge, t0)).not.toBeNull();
     });
   });
 }

@@ -250,3 +250,53 @@ groups:
               expression: value
               conditions:
                 - evaluator: { type: gt, params: [2.5] }
+      - uid: knowledge-login-failures
+        title: ログインの失敗が増えた
+        condition: over
+        for: 0s
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: 断ったログイン（コードの間違い、間違いすぎて止めたあとの試行、使えないリンク）が 10 分に 20 回を超えた。管理画面の監査ログで、ログインを止められた人を見る。続きは deploy/README.md の「ログインについて知らされたら」
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: value
+              instant: true
+              # 1 人が 1 日に間違えられるのは 10 回までなので、打ち間違いだけでは届かない。止められたあと（429）の試行も数えるのは、1 人だけを狙って試し続けられたことに気づくため。本人が送り直し続けても届く。increase の扱いは「API の失敗が続いている」と同じ
+              expr: 'sum((increase(http_server_request_duration_seconds_count{http_route=~"/api/v1/auth/(login|login-link)", http_response_status_code=~"401|429"}[10m]) and http_server_request_duration_seconds_count{http_route=~"/api/v1/auth/(login|login-link)", http_response_status_code=~"401|429"} offset 10m) or (max_over_time(http_server_request_duration_seconds_count{http_route=~"/api/v1/auth/(login|login-link)", http_response_status_code=~"401|429"}[10m]) and on() (up{job="knowledge-metrics"} offset 10m == 1)) or increase(http_server_request_duration_seconds_count{http_route=~"/api/v1/auth/(login|login-link)", http_response_status_code=~"401|429"}[10m]))'
+          - refId: over
+            datasourceUid: __expr__
+            model:
+              refId: over
+              type: threshold
+              expression: value
+              conditions:
+                - evaluator: { type: gt, params: [20.5] }
+      - uid: knowledge-login-link
+        title: 1 回限りのリンクでログインした
+        condition: over
+        for: 0s
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: サーバーで発行したリンクで、管理者がログインした。だれも発行した覚えがなければ、サーバーに入られている。deploy/README.md の「ログインについて知らされたら」を見る
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: value
+              instant: true
+              # ふだんは使わないので、1 回でも知らせる。increase の扱いは「API の失敗が続いている」と同じ
+              expr: 'sum((increase(http_server_request_duration_seconds_count{http_route="/api/v1/auth/login-link", http_response_status_code="200"}[10m]) and http_server_request_duration_seconds_count{http_route="/api/v1/auth/login-link", http_response_status_code="200"} offset 10m) or (max_over_time(http_server_request_duration_seconds_count{http_route="/api/v1/auth/login-link", http_response_status_code="200"}[10m]) and on() (up{job="knowledge-metrics"} offset 10m == 1)) or increase(http_server_request_duration_seconds_count{http_route="/api/v1/auth/login-link", http_response_status_code="200"}[10m]))'
+          - refId: over
+            datasourceUid: __expr__
+            model:
+              refId: over
+              type: threshold
+              expression: value
+              conditions:
+                - evaluator: { type: gt, params: [0.5] }

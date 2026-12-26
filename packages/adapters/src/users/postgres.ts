@@ -6,12 +6,13 @@ import {
   type AuditLogRecord,
   type AuditLogRepository,
   avatarStorageKey,
-  type Locale,
   type MentionTarget,
   type NoteOwner,
+  type SignInOptions,
   type SiteSettings,
   type SiteSettingsRepository,
   type SsoIdentity,
+  SsoLinkUnconfirmedError,
   type User,
   type UserProfileChanges,
   type UserRepository,
@@ -21,9 +22,13 @@ import { type Db, schema } from '@knowledge/db';
 import { and, asc, desc, eq, inArray, isNull, lt, max, ne, or, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
+import { deleteLoginCodes } from '../login-codes/postgres.js';
+import { deleteSessions } from '../sessions/postgres.js';
 import { reserveCleanup, takeReservation } from '../storage-cleanups/postgres.js';
+import { revokeTokens } from '../tokens/postgres.js';
+import { auditRow } from './audit-row.js';
 
-const { users, userIdentities, sessions, auditLogs, siteSettings } = schema;
+const { users, userIdentities, auditLogs, siteSettings } = schema;
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -110,13 +115,6 @@ async function linkedUserId(
 export const isActiveAdmin = (row: Pick<Row, 'role' | 'status'> | undefined): boolean =>
   row?.role === 'admin' && row.status === 'active';
 
-/** 監査ログの 1 行。各モジュールが、自分の変更と同じトランザクションで書く */
-export const auditRow = ({ at, ...audit }: AuditEntry) => ({
-  id: uuidV7Ids.newId(),
-  ...audit,
-  createdAt: at,
-});
-
 /**
  * ユーザー本体とログイン方式との紐付け。認証のモジュールが持つテーブル（users / user_identities）を読み書きし、
  * アイコンを替えるときは同じトランザクションで共通のテーブル storage_cleanups に画像の予約を書く
@@ -129,16 +127,26 @@ export class PostgresUserRepository implements UserRepository {
     at: Date,
     {
       pending = false,
+      admin = false,
       sso,
+      linkConfirmed = false,
       displayName,
       locale,
-    }: { pending?: boolean; sso?: SsoIdentity; displayName?: string; locale?: Locale } = {},
+    }: SignInOptions = {},
   ): Promise<User> {
     return this.db.transaction(async (tx) => {
       const local = email.slice(0, email.lastIndexOf('@'));
-      let userId = sso && (await linkedUserId(tx, sso));
-      userId ??= (await tx.select({ id: users.id }).from(users).where(eq(users.email, email)))[0]
-        ?.id;
+      /**
+       * SSO の ID が付いている人か、アドレスの人の ID。付いていないアドレスの人は、本人だと確かめたときだけ返す。
+       * アドレスを先に読むのは、同じ人の 2 つのログインが重なり、もう一方がユーザーを作って付けたところでも見つけるため
+       */
+      const findExisting = async () => {
+        const [row] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
+        const linked = sso && (await linkedUserId(tx, sso));
+        if (row && sso && !linked && !linkConfirmed) throw new SsoLinkUnconfirmedError();
+        return linked ?? row?.id;
+      };
+      let userId = await findExisting();
       // ユーザー名が使われていれば -2、-3 と番号を付けて試す。同じアドレスを同時に作られたら、そのユーザーを使う
       for (let n = 1; userId === undefined; n++) {
         const [inserted] = await tx
@@ -149,14 +157,24 @@ export class PostgresUserRepository implements UserRepository {
             handle: n === 1 ? local : `${local}-${n}`,
             displayName: displayName ?? local,
             status: pending ? 'pending' : 'active',
+            role: admin ? 'admin' : 'member',
           })
           .onConflictDoNothing()
           .returning({ id: users.id });
-        userId =
-          inserted?.id ??
-          (await tx.select({ id: users.id }).from(users).where(eq(users.email, email)))[0]?.id;
+        if (inserted && admin) {
+          await tx.insert(auditLogs).values(
+            auditRow({
+              actorId: null,
+              action: 'user.role_changed',
+              targetId: inserted.id,
+              detail: 'admin',
+              at,
+            }),
+          );
+        }
+        userId = inserted?.id ?? (await findExisting());
       }
-      await tx
+      const [identity] = await tx
         .insert(userIdentities)
         .values({
           id: uuidV7Ids.newId(),
@@ -168,7 +186,20 @@ export class PostgresUserRepository implements UserRepository {
         .onConflictDoUpdate({
           target: [userIdentities.provider, userIdentities.subject],
           set: { lastLoginAt: at },
-        });
+        })
+        // 同時に 2 回ログインしても、紐付けたのは行を作った 1 回だけ
+        .returning({ created: sql<boolean>`xmax = 0` });
+      if (sso && identity?.created) {
+        await tx.insert(auditLogs).values(
+          auditRow({
+            actorId: userId,
+            action: 'user.sso_linked',
+            targetId: userId,
+            detail: sso.issuer,
+            at,
+          }),
+        );
+      }
       if (locale !== undefined) {
         await tx
           .update(users)
@@ -246,14 +277,23 @@ export class PostgresUserRepository implements UserRepository {
     return this.changeAsAdmin(id, audit, async ({ status }, tx) => {
       if (disabled === (status === 'disabled')) return null;
       if (disabled) return { status: 'disabled', disabledAt: audit.at };
-      await tx.delete(sessions).where(eq(sessions.userId, id));
+      await deleteSessions(tx, id);
       return { status: 'active', disabledAt: null };
+    });
+  }
+
+  async revokeAccess(id: string, audit: AuditEntry): Promise<User | null | 'actor_not_admin'> {
+    return this.changeAsAdmin(id, audit, async ({ email }, tx) => {
+      await deleteSessions(tx, id);
+      await deleteLoginCodes(tx, email);
+      await revokeTokens(tx, id, audit.at);
+      return {};
     });
   }
 
   /**
    * 操作した人がいまも有効な管理者であることを確かめて、ユーザーを変え、監査ログに audit を書く。
-   * change はいまの行から変える列を決める。null なら何も変えず、監査ログにも書かない
+   * change はいまの行から変える列を決める。null なら何も変えず、監査ログにも書かない。空なら監査ログだけを書く
    */
   private async changeAsAdmin(
     id: string,
@@ -276,7 +316,12 @@ export class PostgresUserRepository implements UserRepository {
       }
       const changes = await change(before, tx);
       if (changes === null) return toUser(before);
-      const [row] = await tx.update(users).set(changes).where(eq(users.id, id)).returning(columns);
+      const [row] = await tx
+        .update(users)
+        // 変える列がないときも行を返すよう、変わらない列を書く
+        .set({ id: sql`${users.id}`, ...changes })
+        .where(eq(users.id, id))
+        .returning(columns);
       if (!row) return null;
       await tx.insert(auditLogs).values(auditRow(audit));
       return toUser(row);

@@ -10,6 +10,7 @@ import { PostgresLoginCodeRepository } from '../login-codes/postgres.js';
 import { describeSessionRepository } from '../sessions/contract.js';
 import { PostgresSessionRepository } from '../sessions/postgres.js';
 import { PostgresStorageCleanupRepository } from '../storage-cleanups/postgres.js';
+import { PostgresApiTokenRepository } from '../tokens/postgres.js';
 import { describeUserRepository } from './contract.js';
 import {
   PostgresAuditLogRepository,
@@ -58,6 +59,8 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       repository: new PostgresUserRepository(testDb.db),
       auditLogs: new PostgresAuditLogRepository(testDb.db),
       sessions: new PostgresSessionRepository(testDb.db),
+      tokens: new PostgresApiTokenRepository(testDb.db),
+      loginCodes: new PostgresLoginCodeRepository(testDb.db),
       siteSettings: new PostgresSiteSettingsRepository(testDb.db),
       cleanups: new PostgresStorageCleanupRepository(testDb.db),
       insertUser,
@@ -163,7 +166,11 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     const at = new Date('2026-12-15T10:00:00+09:00');
     const session = { createdAt: at, expiresAt: new Date('2026-12-22T10:00:00+09:00') };
     const userId = await insertUser({ role: 'member', disabled: false });
-    const secret = await new PostgresSessionRepository(testDb.db).create({ userId, ...session });
+    const secret = await new PostgresSessionRepository(testDb.db).create({
+      userId,
+      ...session,
+      confirmedAt: null,
+    });
     const email = `user-${crypto.randomUUID().slice(0, 8)}@example.com`;
     const link = await new PostgresLoginCodeRepository(testDb.db).issueLink(
       email,

@@ -16,7 +16,7 @@ import type {
 } from '@knowledge/core';
 import { NOTE_FOLLOW_DAYS, QUEST_GAP_MINUTES, RECENT_DAYS } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, asc, count, desc, eq, gt, gte, inArray, ne, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, lt, ne, type SQL, sql } from 'drizzle-orm';
 
 const { userActiveDays, usageEvents, users } = schema;
 
@@ -106,6 +106,10 @@ const OUTCOME_COUNTS = sql.join(
 /** ノートを書き、公開した人。引き継いだノートでは、最初の持ち主 */
 const NOTE_AUTHOR = sql`coalesce(n.original_owner_id, n.owner_id)`;
 
+/** 人が、ノートを初めてほかの人に見せた日。「使った日」の published のもと */
+const SHARED_DAYS = sql`select ${NOTE_AUTHOR}, ${tokyoDay(sql`first_shared_at`)}
+  from notes n where first_shared_at is not null`;
+
 /** 記事を開いた記録のうち、ほかの人のノートのもの。完全に消したノートは、だれのものか分からないので含める */
 const OPENED_OTHERS = sql`usage_events e left join notes n on n.id = e.note_id
   where e.kind = 'note_open' and e.user_id is not null and ${NOTE_AUTHOR} is distinct from e.user_id`;
@@ -177,6 +181,11 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
     });
   }
 
+  async deleteActiveDaysBefore(day: string): Promise<number> {
+    const { count } = await this.db.delete(userActiveDays).where(lt(userActiveDays.day, day));
+    return count;
+  }
+
   async activeRange(): Promise<DayRange | null> {
     const day = { day: userActiveDays.day };
     const [first] = await this.db
@@ -202,20 +211,28 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
   }
 
   async activeUsers(unit: UsageUnit, range: DayRange) {
-    return this.countPeople(unit, range, sql`true`);
+    // 「使った日」の記録が始まるより前に登録した人は、そのときに使っている（古い「使った日」は、保存期間を過ぎると消える）
+    const registered = sql`select id, ${tokyoDay(sql`created_at`)} from users
+      where ${tokyoDay(sql`created_at`)} < (select min(day) from user_active_days)`;
+    return this.countPeople(unit, range, sql`true`, registered);
   }
 
   async publishers(unit: UsageUnit, range: DayRange) {
-    return this.countPeople(unit, range, sql`published > 0`);
+    return this.countPeople(unit, range, sql`published > 0`, SHARED_DAYS);
   }
 
-  /** 「使った日」のうち counted に当てはまる日だけを使った日とみなして、期間ごとの人数を数える */
+  /**
+   * 「使った日」のうち counted に当てはまる日だけを使った日とみなして、期間ごとの人数を数える。
+   * known（人と日の組）は、「使った日」に残っていなくても分かる、前に使った日。初めての人を見分けるのにだけ使う
+   */
   private async countPeople(
     unit: UsageUnit,
     range: DayRange,
     counted: SQL,
+    known: SQL,
   ): Promise<Map<string, ActiveUserCounts>> {
-    // 範囲の中では 1 つ前に使った期間を並べて見つけ、人ごとに最初の期間だけ、範囲より前を索引で引く
+    // 範囲の中では 1 つ前に使った期間を並べて見つけ、人ごとに最初の期間だけ、範囲より前を索引で引く。
+    // known は範囲で切らない。保存期間が範囲の途中から始まると、消えた日が範囲の中にもあるため
     const rows = await this.db.execute<{ period: string } & Record<keyof ActiveUserCounts, number>>(
       sql`
         with used as (
@@ -227,12 +244,20 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
           select user_id, period, lag(period) over (partition by user_id order by period) as previous
           from used
         ),
+        known as (
+          select k.user_id, max(k.day) as day
+          from (${known}) k(user_id, day) join ordered using (user_id)
+          where previous is null and k.day < period group by k.user_id
+        ),
         resolved as (
-          select period, coalesce(previous, (
-            select ${periodOf(unit, sql`max(e.day)`)} from user_active_days e
-            where e.user_id = ordered.user_id and e.day < ${range.from} and ${counted}
-          )) as previous
-          from ordered
+          select period, coalesce(previous, ${periodOf(
+            unit,
+            sql`greatest(known.day, (
+              select max(e.day) from user_active_days e
+              where e.user_id = ordered.user_id and e.day < ${range.from} and ${counted}
+            ))`,
+          )}) as previous
+          from ordered left join known using (user_id)
         )
         select period::text,
           (count(*) filter (where previous = period - ${LENGTH[unit]}))::int as continuing,
@@ -522,13 +547,13 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
   }
 
   async publishedMonths() {
-    return this.db
-      .selectDistinct({
-        userId: userActiveDays.userId,
-        month: sql<string>`${periodOf('month', sql`${userActiveDays.day}`)}::text`,
-      })
-      .from(userActiveDays)
-      .where(gt(userActiveDays.published, 0));
+    // 消したノートの分は「使った日」に、保存期間を過ぎた分はノートに残っている
+    const rows = await this.db.execute<{ userId: string; month: string }>(sql`
+      select user_id as "userId", ${periodOf('month', sql`day`)}::text as month
+      from user_active_days where published > 0
+      union
+      select user_id, ${periodOf('month', sql`day`)}::text from (${SHARED_DAYS}) s(user_id, day)`);
+    return rows.map((row) => ({ ...row }));
   }
 
   async activeMonths(userIds: string[], since: string) {

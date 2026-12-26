@@ -19,10 +19,12 @@ export function useUserChange(user: AdminUser, headingId: string) {
   const gone = useFocusWhenGone(headingId);
   const reportRefusal = useReportRefusal();
   const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
 
   /** change で変える。failed は、断られたわけの分からないときの文 */
   async function run(change: () => Promise<unknown>, failed: string) {
     setError(null);
+    setDone(false);
     reportRefusal(null);
     const result = await safe(change());
     if (result.error !== null) {
@@ -34,9 +36,11 @@ export function useUserChange(user: AdminUser, headingId: string) {
       }
       // サーバーが断ったなら、一覧を開いたあとにほかの管理者が変えているので、いまの状態を出す
       reportRefusal({ user, reason });
+    } else {
+      setDone(true);
     }
     gone();
     router.refresh();
   }
-  return { error, run };
+  return { error, done, run };
 }

@@ -1232,3 +1232,35 @@ describe.skipIf(!baseUrl)('マイグレーション 0109（公開ノートとし
     );
   });
 });
+
+describe.skipIf(!baseUrl)('マイグレーション 0112（索引に古いかを写す）のデータの移行', () => {
+  it('前から「この情報は古い」としてあるノートの索引の行だけに、印を付ける', async () => {
+    await acrossMigration(
+      111,
+      async (sql, owner) => {
+        for (const [title, status] of [
+          ['旧手順', 'outdated'],
+          ['現行の手順', 'normal'],
+        ] as const) {
+          const id = crypto.randomUUID();
+          await sql`
+            insert into notes (id, owner_id, title, status, created_by_type, last_edited_by_type)
+            values (${id}, ${owner}, ${title}, ${status}, 'human', 'human')`;
+          await sql`
+            insert into search_documents (note_id, owner_id, visibility, title, body, headings, tag_keys, revision,
+              updated_at, attachment_ids)
+            values (${id}, ${owner}, 'public', ${title}, '', '[]'::jsonb, '{}', 1, '2026-01-01T00:00:00Z', '{}')`;
+        }
+      },
+      async (sql) => {
+        const rows = await sql`select title, outdated from search_documents order by title`;
+        expect(new Map(rows.map((row) => [row.title, row.outdated]))).toEqual(
+          new Map([
+            ['旧手順', true],
+            ['現行の手順', false],
+          ]),
+        );
+      },
+    );
+  });
+});

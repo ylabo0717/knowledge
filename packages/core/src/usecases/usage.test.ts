@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import type { UsageEvent } from '../domain/usage.js';
-import type { SecretScan } from '../ports/index.js';
+import type { SecretScan, UsageRecordSettings } from '../ports/index.js';
+import { memorySettingGroup } from './memory-setting-group.js';
 import { recordUsage } from './usage.js';
 
 /** UTC ではまだ 28 日だが、日本時間では 29 日の 0 時 30 分 */
 const now = new Date('2026-11-29T00:30:00+09:00');
 
-function setup(scan: () => Promise<SecretScan> = async () => ({ findings: [], complete: true })) {
+function setup(
+  scan: () => Promise<SecretScan> = async () => ({ findings: [], complete: true }),
+  settings: UsageRecordSettings | null = null,
+) {
   const recorded: UsageEvent[] = [];
   const deps = {
     usage: { record: async (event: UsageEvent) => void recorded.push(event) },
+    settingGroups: memorySettingGroup('usageRecords', settings).settingGroups,
     secrets: { scan },
     clock: { now: () => now },
   };
@@ -49,6 +54,12 @@ describe('recordUsage', () => {
     ['検査が失敗した', () => Promise.reject(new Error('検査を起動できない'))],
   ])('検索した言葉から%sときは、言葉を除いて記録する', async (_, scan) => {
     const { deps, recorded } = setup(scan);
+    await recordUsage(deps, search);
+    expect(recorded).toMatchObject([{ kind: 'search', q: null, results: 3 }]);
+  });
+
+  it('検索した言葉を残さない設定なら、言葉を除いて記録する', async () => {
+    const { deps, recorded } = setup(undefined, { keepSearchWords: false, retentionDays: null });
     await recordUsage(deps, search);
     expect(recorded).toMatchObject([{ kind: 'search', q: null, results: 3 }]);
   });

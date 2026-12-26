@@ -16,16 +16,29 @@ export const SESSION_LIFETIME_MS = 30 * DAY_MS;
 /** SSO でログインしてから使える期間。ID プロバイダーで無効にした人が残る時間を短くする。切れても、コードを入れずにログインし直せる */
 export const SSO_SESSION_LIFETIME_MS = 7 * DAY_MS;
 
+/**
+ * 重要な操作（契約の recentLogin）を、もう一度ログインせずにできる時間。
+ * 開いたままの端末や盗まれた Cookie だけでは、操作させないため。設定の画面で試しながら直す間は、聞き直さない長さにする
+ */
+export const RECENT_LOGIN_MS = 15 * 60 * 1000;
+
 /** 保存されているセッション。秘密の値は持たない */
 export interface LoginSession {
   id: string;
   user: { id: string; role: UserRole; disabled: boolean };
   expiresAt: Date;
+  /** 本人だと確かめた時刻（コードかリンクでログインしたか、ID プロバイダーが本人に入力させた時刻）。分からなければ null */
+  confirmedAt: Date | null;
 }
 
 /** 使えるセッションか。期限（expiresAt ちょうどから使えない）が切れていない、持ち主が無効でない */
 export function isSessionUsable(session: LoginSession, now: Date): boolean {
   return !session.user.disabled && now < session.expiresAt;
+}
+
+/** confirmedAt に本人だと確かめてから、重要な操作をしてよい時間が過ぎていないか。分からなければ、過ぎたことにする */
+export function isRecentlyConfirmed(confirmedAt: Date | null, now: Date): boolean {
+  return confirmedAt !== null && now.getTime() - confirmedAt.getTime() < RECENT_LOGIN_MS;
 }
 
 /** ログインのコードと、サーバーで発行する 1 回限りのログインのリンクが使える期間（NIST SP 800-63B-4 の上限の 10 分） */

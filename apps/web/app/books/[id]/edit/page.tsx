@@ -30,7 +30,7 @@ async function EditBook({ params }: { params: Params }) {
   const book = await forPage(`${bookPath(id)}/edit`, (await serverApi()).books.get({ id }));
   if (book.noteIds === null) redirect(bookPath(id));
   return (
-    <ClientMessages names={['BookForm', 'EmojiPicker']}>
+    <ClientMessages names={['BookForm', 'EmojiPicker', 'NoteFinder']}>
       <BookForm book={book} userId={book.author.id} />
     </ClientMessages>
   );

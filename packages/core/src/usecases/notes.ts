@@ -18,10 +18,12 @@ import {
   type NoteDraft,
   type NoteOwner,
   type NoteStatus,
+  type NoteSummary,
   openingOf,
   openTasksOf,
   provisionalTitleOf,
   type SessionViewer,
+  type StatusChange,
   TRASH_RETENTION_DAYS,
   type TrashedNote,
   type Viewer,
@@ -917,7 +919,8 @@ export type PublishNoteResult =
  * options の visibility・publishedRevision・readers は、押した人が確かめた公開先で、バージョン番号と同じく行をロックして照合する
  * （targetChanged）。食い違えば何も書かずに target_changed を返す。
  * audience を渡せば、公開と同じトランザクションで見せる相手をこれに替える（変えられるのは持ち主だけで、共同編集者は forbidden）。
- * 公開範囲を先に変えてから公開すると、公開だけが止められたときに相手だけが変わって残るため。公開しなければ（unchanged も）相手も変えない
+ * 公開範囲を先に変えてから公開すると、公開だけが止められたときに相手だけが変わって残るため。公開しなければ（unchanged も）相手も変えない。
+ * clearOutdated も同じく、公開と一緒に「この情報は古い」の印を外す（持ち主だけ）。付けなければ印は残る。軽い直しで公開しただけで、古いという知らせが消えないように、勝手には外さない
  */
 export async function publishNote(
   deps: Pick<
@@ -927,7 +930,11 @@ export async function publishNote(
   viewer: Viewer,
   id: string,
   expectedVersion: number,
-  options: { confirmSecrets?: boolean; audience?: NextAudience } & PublishTarget,
+  options: {
+    confirmSecrets?: boolean;
+    audience?: NextAudience;
+    clearOutdated?: boolean;
+  } & PublishTarget,
 ): Promise<PublishNoteResult> {
   const at = deps.clock.now();
   // HTML を作る変換と秘密情報の検知は、行をロックする前に済ませる。変換できなければ、秘密情報は調べない。ロックした行のバージョン番号が同じなら、本文も同じ
@@ -961,7 +968,7 @@ export async function publishNote(
   const blockedBySecrets =
     (secrets.findings.length > 0 || !secrets.complete) &&
     (viewer.kind === 'token' || !options.confirmSecrets);
-  const { audience, publishedRevision: comparedRevision } = options;
+  const { audience, clearOutdated = false, publishedRevision: comparedRevision } = options;
   const [sharedBefore, found] = await Promise.all([
     // はじめての投稿になりうるのは、まだ公開していないノートだけ。公開し直すときは調べない
     draft === null || draft.publishedRevision !== null || deps.notes.hasSharedNotes(draft.ownerId),
@@ -970,7 +977,8 @@ export async function publishNote(
 
   const decided = await deps.notes.publish(id, (current): NotePublishDecision => {
     const refusal =
-      denyWrite(current, viewer) ?? (audience === undefined ? null : denyManage(current, viewer));
+      denyWrite(current, viewer) ??
+      (audience === undefined && !clearOutdated ? null : denyManage(current, viewer));
     if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
     if (current.version !== expectedVersion || seen?.version !== expectedVersion) {
       return { kind: 'conflict' };
@@ -1015,6 +1023,7 @@ export async function publishNote(
         feedWorthy: feed !== null,
         share,
         access,
+        clearOutdated,
         at,
         lastFeedAt: feed === null ? current.lastFeedAt : at,
         events: [
@@ -1558,18 +1567,64 @@ export async function setPin(
   return (await deps.notes.setPinned(id, viewer.userId, pinned)) ? { pinned } : null;
 }
 
+/** ids のうち、readerId の人に見せてよいノート（一覧（listNotes）に並ぶもの）の見出しを、ID ごとに返す */
+export async function readableNotes(
+  deps: { notes: Pick<NoteRepository, 'findSummaries'> },
+  readerId: string,
+  ids: string[],
+): Promise<Map<string, NoteSummary>> {
+  if (ids.length === 0) return new Map();
+  const found = await deps.notes.findSummaries([...new Set(ids)], readerId);
+  return new Map(found.filter((note) => note.published).map((note) => [note.id, note]));
+}
+
 /**
- * 自分のノートに「この情報は古い」の印を付ける（outdated）か外す（normal）（PUT /notes/{id}/status）。何度送っても同じ結果になる。
- * 内容を変えないので、更新した日時もバージョン番号も変えない。自分のノートでなければ（ない・ほかの人の・ゴミ箱）、管理者でも null
+ * 「この情報は古い」としたノートの、代わりに読む新しいノートを、viewer とノートの持ち主がどちらも読めるときだけ返す。
+ * 選んでいない・消えた・ゴミ箱にある・公開したことがない・読めないときは、どれも同じ null にし、あることも題も知らせない。
+ * 持ち主が読めなくなったもの（相手が公開範囲を狭めた、ノートを引き継いだ）は、持ち主の画面に出ず外せないので、だれにも出さない
+ */
+export async function findSuccessor(
+  deps: { notes: Pick<NoteRepository, 'findSummaries'> },
+  viewer: Viewer,
+  { owner, successorId }: Pick<Note, 'owner' | 'successorId'>,
+): Promise<NoteSummary | null> {
+  if (successorId === null) return null;
+  const readers = [...new Set([owner.id, viewer.userId])];
+  const [first, ...rest] = await Promise.all(
+    readers.map(async (id) => (await readableNotes(deps, id, [successorId])).get(successorId)),
+  );
+  return first && rest.every((note) => note) ? first : null;
+}
+
+export type SetNoteStatusResult =
+  | { kind: 'changed'; status: NoteStatus; successor: NoteSummary | null }
+  | { kind: 'not_found' }
+  | { kind: 'successor_unavailable' };
+
+/**
+ * 自分のノートに「この情報は古い」の印を付ける（outdated）か外し（normal）、印と一緒に、代わりに読む新しいノートを選ぶ
+ * （PUT /notes/{id}/status）。変えられるのは持ち主だけなので、viewer が読めるかだけを確かめる。何度送っても同じ結果になる。選べるのは、viewer が読める、公開したことのあるほかのノートだけ。
+ * 内容を変えないので、更新した日時もバージョン番号も変えない。自分のノートでなければ（ない・ほかの人の・ゴミ箱）、管理者でも not_found
  */
 export async function setNoteStatus(
   deps: Pick<NoteDeps, 'notes' | 'clock'>,
   viewer: Viewer,
   id: string,
-  status: NoteStatus,
-): Promise<{ status: NoteStatus } | null> {
-  const changed = await deps.notes.setStatus(id, viewer.userId, status, deps.clock.now());
-  return changed ? { status } : null;
+  change: StatusChange,
+): Promise<SetNoteStatusResult> {
+  const readable = async (noteId: string) =>
+    (await readableNotes(deps, viewer.userId, [noteId])).get(noteId) ?? null;
+  const { successorId } = change;
+  // パスの ID は大文字でも同じノートを指す
+  const chosen =
+    successorId == null || successorId === id.toLowerCase() ? null : await readable(successorId);
+  if (successorId != null && chosen === null) return { kind: 'successor_unavailable' };
+  const state = await deps.notes.setStatus(id, viewer.userId, change, deps.clock.now());
+  if (state === null) return { kind: 'not_found' };
+  if (state.successorId === null) return { kind: 'changed', status: state.status, successor: null };
+  // 選んだものは読み直さない。保存した直後に相手が読めなくなると、選べたのに外したように見える
+  const successor = state.successorId === chosen?.id ? chosen : await readable(state.successorId);
+  return { kind: 'changed', status: state.status, successor };
 }
 
 /**
