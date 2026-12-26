@@ -43,7 +43,7 @@ function contractErrors(): Map<string, Set<string>> {
 describe('API のエラーの説明', () => {
   it('契約にあるエラーは、応答の説明ではなく画面の言語の文言で出す', () => {
     expect(shown(apiError('LOGIN_FAILED', true))).toBe(
-      'The code is incorrect or expired. Resend the code.',
+      'Check the code and enter it again. If it has expired, you can request a new one.',
     );
   });
 

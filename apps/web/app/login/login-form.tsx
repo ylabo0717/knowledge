@@ -5,7 +5,7 @@ import {
   LOGIN_CODE_LENGTH,
   LOGIN_CODE_LIFETIME_MINUTES,
 } from '@knowledge/contract';
-import { isDefinedError, safe } from '@orpc/client';
+import { isDefinedError, ORPCError, safe } from '@orpc/client';
 import { type Locale, useLocale, useTranslations } from 'next-intl';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { Button } from '../../components/ui/button';
@@ -24,6 +24,30 @@ const textButton = `${touchTarget} cursor-pointer border-0 bg-transparent p-0 te
 /** コードを送り直せるようになるまでの秒数。続けて押してメールを重ねて送らないようにする */
 const RESEND_COOLDOWN_SECONDS = 30;
 
+function isLoginLimit(error: unknown): error is ORPCError<'TOO_MANY_LOGIN_ATTEMPTS', unknown> {
+  return error instanceof ORPCError && error.defined && error.code === 'TOO_MANY_LOGIN_ATTEMPTS';
+}
+
+function useLoginError() {
+  const t = useTranslations('LoginForm');
+  const locale = useLocale();
+  const message = useApiErrorMessage();
+  return (error: unknown, limit: 'requestLimit' | 'checkLimit') => {
+    if (isLoginLimit(error) && error.data instanceof Date) {
+      return t(limit, {
+        time: error.data.toLocaleString(locale, {
+          month: 'short',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+      });
+    }
+    return message(error, t('failed'));
+  };
+}
+
 /**
  * メールアドレスにコードを送り、届いたコードでログインする 2 段階のフォーム。
  * コードはこのブラウザーの Cookie と結びつくので、メールを開いた端末ではなくこの画面に入力する。
@@ -39,7 +63,7 @@ export function LoginForm({
 }) {
   const t = useTranslations('LoginForm');
   const locale = useLocale();
-  const errorMessage = useApiErrorMessage();
+  const errorMessage = useLoginError();
   /** コードを送ったアドレス。null ならまだ送っていない */
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +77,7 @@ export function LoginForm({
     const result = await safe(browserApi.auth.requestCode({ email, locale }));
     setPending(false);
     if (result.error === null) setSentTo(email);
-    else setError(errorMessage(result.error, t('failed')));
+    else setError(errorMessage(result.error, 'requestLimit'));
   }
 
   if (sentTo !== null) {
@@ -146,10 +170,14 @@ function CodeStep({
   again: { resend: () => Promise<unknown>; onChangeEmail: () => void } | { startHref: string };
 }) {
   const t = useTranslations('LoginForm');
-  const errorMessage = useApiErrorMessage();
+  const errorMessage = useLoginError();
   const [code, setCode] = useState('');
   /** rejected はコードが違ったときだけ true。マスを赤くするのはこのときだけ（通信やコードの送り直しの失敗では赤くしない） */
-  const [error, setError] = useState<{ message: string; rejected: boolean } | null>(null);
+  const [error, setError] = useState<{
+    message: string;
+    rejected: boolean;
+    requestLimited?: boolean;
+  } | null>(null);
   /** 違うコードを送った回数。揺れのアニメーションを毎回やり直すため、マスの key に使う */
   const [failures, setFailures] = useState(0);
   const [pending, setPending] = useState(false);
@@ -174,7 +202,7 @@ function CodeStep({
       return;
     }
     const rejected = code === 'LOGIN_FAILED';
-    setError({ message: errorMessage(result.error, t('failed')), rejected });
+    setError({ message: errorMessage(result.error, 'checkLimit'), rejected });
     if (!rejected) return;
     setCode('');
     setFailures((n) => n + 1);
@@ -188,7 +216,11 @@ function CodeStep({
       setCode('');
       setNotice(t('codeResent'));
     } else {
-      setError({ message: errorMessage(result.error, t('failed')), rejected: false });
+      setError({
+        message: errorMessage(result.error, 'requestLimit'),
+        rejected: false,
+        requestLimited: isLoginLimit(result.error),
+      });
     }
   }
 
@@ -247,7 +279,11 @@ function CodeStep({
             </a>
           ) : (
             <>
-              <ResendButton disabled={pending} onResend={() => void resend(again.resend)} />
+              <ResendButton
+                limited={error?.requestLimited ?? false}
+                disabled={pending}
+                onResend={() => void resend(again.resend)}
+              />
               <button
                 type="button"
                 className={textButton}
@@ -265,7 +301,15 @@ function CodeStep({
 }
 
 /** コードを送り直すボタン。送ってすぐは押せず、押せるまでの秒数を出す */
-function ResendButton({ disabled, onResend }: { disabled: boolean; onResend: () => void }) {
+function ResendButton({
+  limited,
+  disabled,
+  onResend,
+}: {
+  limited: boolean;
+  disabled: boolean;
+  onResend: () => void;
+}) {
   const t = useTranslations('LoginForm');
   const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_SECONDS);
   useEffect(() => {
@@ -285,7 +329,7 @@ function ResendButton({ disabled, onResend }: { disabled: boolean; onResend: () 
         onResend();
       }}
     >
-      {cooldown > 0 ? t('resendIn', { cooldown }) : t('resend')}
+      {cooldown > 0 && !limited ? t('resendIn', { cooldown }) : t('resend')}
     </button>
   );
 }

@@ -178,11 +178,23 @@ export type DiffLine = InferSchemaOutput<typeof diffLine>;
 const PROBLEM_CONTENT_TYPE = 'application/problem+json';
 
 /** API のエラーの本文（RFC 9457）を oRPC のエラーに戻す。title が説明、code がエラーの種類 */
-function decodeProblem(body: unknown): ORPCError<string, unknown> | null {
+function decodeProblem(
+  body: unknown,
+  retryAfter: string | string[] | undefined,
+): ORPCError<string, unknown> | null {
   if (typeof body !== 'object' || body === null) return null;
   const { code, title, status, data } = body as Record<string, unknown>;
   if (typeof code !== 'string' || typeof title !== 'string' || typeof status !== 'number') {
     return null;
+  }
+  if (
+    code === 'TOO_MANY_LOGIN_ATTEMPTS' &&
+    typeof retryAfter === 'string' &&
+    /^\d+$/.test(retryAfter)
+  ) {
+    const retryAt = new Date(Date.now() + Number(retryAfter) * 1000);
+    if (Number.isFinite(retryAt.getTime()))
+      return new ORPCError(code, { status, message: title, data: retryAt });
   }
   return new ORPCError(code, { status, message: title, data });
 }
@@ -229,7 +241,8 @@ export function createApiClient(
     headers: ({ context: { writer } }) =>
       writer === undefined ? headers : { ...headers, [WRITER_HEADER]: writer },
     fetch: (request, init, { context }) => fetchApi(request, init, context),
-    customErrorResponseBodyDecoder: decodeProblem,
+    customErrorResponseBodyDecoder: (body, response) =>
+      decodeProblem(body, response.headers['retry-after']),
     interceptors: [
       async ({ context: { writer }, next }) => {
         if (writer === undefined) return next();

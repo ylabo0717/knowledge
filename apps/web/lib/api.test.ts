@@ -50,6 +50,27 @@ const api = createApiClient('http://api.test/api/v1');
 const update = { params: { id: 'n1' }, headers: { 'if-match': '"3"' }, body: { markdown: 'x' } };
 
 describe('createApiClient', () => {
+  it.each(['86400', undefined, '1.5', '-1', '9e3', '999999999999999'])(
+    '上限の応答の Retry-After が %s のとき、秒数が分かれば次の時刻を返す',
+    async (seconds) => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-27T00:00:00Z') });
+      try {
+        respond(() => {
+          const res = problem({ code: 'TOO_MANY_LOGIN_ATTEMPTS', title: '上限' }, 429);
+          if (seconds) res.headers.set('Retry-After', seconds);
+          return res;
+        });
+        await expect(api.auth.login({ code: '123456' })).rejects.toMatchObject({
+          defined: true,
+          code: 'TOO_MANY_LOGIN_ATTEMPTS',
+          data: seconds === '86400' ? new Date('2026-12-28T00:00:00Z') : undefined,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('更新は If-Match にバージョン番号を付けて PATCH で送り、下書きを返す', async () => {
     const sent = respond(() => Response.json(draft));
 

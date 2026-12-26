@@ -2509,7 +2509,8 @@ const errors = {
   UNAUTHORIZED: { status: 401, message: 'ログインしていないか、トークンが無効です' },
   LOGIN_FAILED: {
     status: 401,
-    message: 'コードが正しくないか、有効期限が切れています。コードを送り直してください。',
+    message:
+      'メールのコードを確認して、もう一度入力してください。有効期限が切れていたら、新しいコードを受け取れます。',
   },
   LOGIN_LINK_INVALID: {
     status: 401,
