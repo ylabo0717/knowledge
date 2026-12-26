@@ -223,6 +223,109 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       return c;
     };
 
+    describe('transferNotes', () => {
+      const transfer = (
+        f: NoteRepositoryFixture,
+        fromId: string,
+        toId = f.other.id,
+        actorId: string | null = null,
+      ) =>
+        f.repository.transferNotes({
+          fromId,
+          toId,
+          audit: { actorId, action: 'user.notes_transferred', targetId: fromId, at: later },
+          detail: (count) => JSON.stringify({ to: f.other.handle, count }),
+        });
+      const ownerOf = async (f: NoteRepositoryFixture, id: string) =>
+        (await f.repository.findDraft(id))?.ownerId;
+
+      it('公開したことのある公開ノートと指定した人だけのノートを引き継ぐ。非公開・未公開・ゴミ箱・ほかの人のノートは残す', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const mine = { ownerId: left.id };
+        const [open, restricted, hidden, trashed, others] = [
+          await published(f, mine),
+          await published(f, mine),
+          await published(f, mine),
+          await published(f, mine),
+          await published(f),
+        ];
+        const draft = creation(f, mine);
+        await f.repository.create(draft);
+        await share(f, restricted.id, 'restricted', [f.owner.id, f.other.id], null, [f.other.id]);
+        await share(f, hidden.id, 'private', []);
+        await share(f, trashed.id, 'public', [], { deletedAt: later, purgeAfter: publishedAt });
+        await f.repository.setPinned(open.id, left.id, true);
+        const before = await f.repository.latestChangeSeq();
+
+        expect(await transfer(f, left.id)).toBe(2);
+
+        expect(await ownerOf(f, open.id)).toBe(f.other.id);
+        expect((await f.repository.findById(open.id))?.owner.id).toBe(f.other.id);
+        expect((await f.repository.findDraft(open.id))?.pinned).toBe(false);
+        expect(await f.repository.findDraft(restricted.id)).toMatchObject({
+          ownerId: f.other.id,
+          visibility: 'restricted',
+          readers: [{ id: f.owner.id }],
+          coEditors: [],
+        });
+        for (const kept of [hidden, trashed, draft]) {
+          expect(await ownerOf(f, kept.id)).toBe(left.id);
+        }
+        expect(await ownerOf(f, others.id)).toBe(f.owner.id);
+        // 版を書いた人は変えない
+        expect(await f.repository.listWriters(open.id)).toEqual([f.owner.id]);
+        const changes = await f.repository.listChanges(before, 10);
+        expect(changes.map(({ noteId, kind }) => [noteId, kind]).sort()).toEqual(
+          [open, restricted].map(({ id }) => [id, 'visibility']).sort(),
+        );
+        // もう引き継ぐノートがない
+        expect(await transfer(f, left.id)).toBe(0);
+      });
+
+      it('前の持ち主が編集していたセッションは、前の持ち主のまま残る', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const c = await published(f, { ownerId: left.id });
+        await f.repository.update(c.id, () =>
+          write(f, { version: 2, body: '続き', history: autosaveBy(left.id, later) }),
+        );
+        expect(await transfer(f, left.id)).toBe(1);
+        expect((await lockedRow(f, c.id))?.session?.editorId).toBe(left.id);
+      });
+
+      it('前の持ち主が書き入れたファイルは、引き継いだあとも読める', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const file = crypto.randomUUID();
+        await published(f, { ownerId: left.id, body: `![](/files/${file}/zu.png)` });
+        expect(await transfer(f, left.id)).toBe(1);
+        const attachment = { id: file, uploaderId: left.id };
+        expect(await f.repository.isAttachmentListedFor(attachment, f.owner.id)).toBe(true);
+      });
+
+      it('作成の要求の Idempotency-Key は引き継がない。引き継いだ人の同じ key と重ならない', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const idempotency = { key: 'k', fingerprint: 'x' };
+        await published(f, { ownerId: left.id, idempotency });
+        await published(f, { ownerId: f.other.id, idempotency });
+        expect(await transfer(f, left.id)).toBe(1);
+      });
+
+      it('無効でない人のノートと、無効な人への引き継ぎと、管理者でない人の操作は断り、何も変えない', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const gone = await f.addUser({ displayName: 'もう 1 人', disabled: true });
+        const [note, active] = [await published(f, { ownerId: left.id }), await published(f)];
+        expect(await transfer(f, f.owner.id)).toBe('owner_not_disabled');
+        expect(await transfer(f, left.id, gone.id)).toBe('recipient_not_active');
+        expect(await transfer(f, left.id, f.other.id, f.owner.id)).toBe('actor_not_admin');
+        expect(await ownerOf(f, note.id)).toBe(left.id);
+        expect(await ownerOf(f, active.id)).toBe(f.owner.id);
+      });
+    });
+
     describe('create と findById・findDraft', () => {
       it('作ったノートは下書きで、findDraft で読める。公開するまで findById は null', async () => {
         const f = await create();

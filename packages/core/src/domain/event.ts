@@ -23,6 +23,8 @@ export type DomainEvent =
     }
   /** 公開範囲か、読める人に指定した人を変えた */
   | { type: 'note.visibility_changed'; noteId: string }
+  /** 持ち主が替わった。ほかの人に見せる中身は変わらない */
+  | { type: 'note.owner_changed'; noteId: string }
   /**
    * 初めてほかの人に見せた（公開ノートとして公開したか、公開したあとに公開ノートにした）。1 つのノートで 1 回だけ、note.published か
    * note.visibility_changed と一緒に記録する
@@ -57,6 +59,7 @@ export function orderKeyOf(event: DomainEvent): string {
     case 'note.revision_created':
     case 'note.published':
     case 'note.visibility_changed':
+    case 'note.owner_changed':
     case 'note.trashed':
     case 'note.restored':
     case 'note.purged':

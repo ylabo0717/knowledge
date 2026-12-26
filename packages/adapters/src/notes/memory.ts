@@ -44,6 +44,8 @@ import {
   type NoteRepository,
   type NoteStatus,
   type NoteSummary,
+  type NoteTransfer,
+  type NoteTransferRefusal,
   type NoteTrash,
   type NoteUpdateDecision,
   newAttachmentWriters,
@@ -69,8 +71,8 @@ import {
   tokyoDay,
   type Visibility,
 } from '@knowledge/core';
-import { isUuid } from '../ids/uuidv7.js';
-import type { MemoryUserRepository } from '../users/memory.js';
+import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
+import { isActive, isActiveAdmin, type MemoryUserRepository } from '../users/memory.js';
 import { draftCursor } from './draft-cursor.js';
 
 /** 版。作った時点の下書きを写したもの */
@@ -922,6 +924,45 @@ export class MemoryNoteRepository implements NoteRepository {
     this.recordChange(id, trash === null ? 'visibility' : 'delete', at);
     this.events.push(...decision.change.events);
     return { decision, draft: await this.findDraft(id) };
+  }
+
+  async transferNotes({
+    fromId,
+    toId,
+    audit,
+    detail,
+  }: NoteTransfer): Promise<number | NoteTransferRefusal> {
+    const { actorId, at } = audit;
+    if (actorId !== null && !isActiveAdmin(await this.users.findById(actorId))) {
+      return 'actor_not_admin';
+    }
+    if (!(await this.users.findById(fromId))?.disabled) return 'owner_not_disabled';
+    const to = await this.users.findById(toId);
+    if (to === null || !isActive(to)) return 'recipient_not_active';
+
+    const shared = [...this.rows.values()].filter(
+      (row) =>
+        row.ownerId === fromId &&
+        row.trash === null &&
+        row.published !== null &&
+        row.visibility !== 'private',
+    );
+    for (const row of shared) {
+      this.rows.set(row.id, {
+        ...row,
+        ownerId: toId,
+        readerIds: row.readerIds.filter((id) => id !== toId),
+        coEditorIds: row.coEditorIds.filter((id) => id !== toId),
+        pinned: false,
+        idempotency: null,
+      });
+      this.recordChange(row.id, 'visibility', at);
+      this.events.push({ type: 'note.owner_changed', noteId: row.id });
+    }
+    if (shared.length > 0) {
+      this.users.audits.push({ id: uuidV7Ids.newId(), ...audit, detail: detail(shared.length) });
+    }
+    return shared.length;
   }
 
   async listTrash(ownerId: string): Promise<TrashedNote[]> {

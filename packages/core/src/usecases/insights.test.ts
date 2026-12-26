@@ -29,6 +29,7 @@ describe('rollupViews', () => {
       markRead: unused,
       readNoteIds: unused,
       removeAll: unused,
+      changeOwner: unused,
       rollup: async (days) => {
         calls.push(`rollup ${days.join(',')}`);
       },
@@ -114,6 +115,7 @@ describe('getMyInsights', () => {
       closeSession: unused,
       publish: unused,
       changeAccess: unused,
+      transferNotes: unused,
       listTrash: unused,
       listDrafts: unused,
       setAcceptsComments: unused,
@@ -161,6 +163,7 @@ describe('getMyInsights', () => {
       markRead: unused,
       readNoteIds: unused,
       removeAll: unused,
+      changeOwner: unused,
       rollup: unused,
       ownerDailyTotals: ask('ownerDailyTotals', data.daily ?? []),
       noteTotals: ask('noteTotals', data.totals ?? new Map()),

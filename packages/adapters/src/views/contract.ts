@@ -144,6 +144,63 @@ export function describeNoteViewRepository(
         on = day,
       ): NoteView => ({ noteId, ownerId, viewerId, day: on, ...channel });
 
+      it('1 日の途中で持ち主が替わっても、ノートと日の 1 つの数にまとめる', async () => {
+        const f = await create();
+        const n = id();
+        await f.repository.record(read(n, id(), id()));
+        await f.repository.record(read(n, id(), id()));
+        await f.repository.rollup([day]);
+        expect(await f.repository.noteTotals([n], day)).toEqual(
+          new Map([[n, { readers: 2, readersToday: 2, aiReferences: 0 }]]),
+        );
+      });
+
+      it('持ち主を替えると、替える前の分も、新しい持ち主の 1 つのノートとして数える。ほかのノートは変えない', async () => {
+        const f = await create();
+        const [n, other, owner, heir] = [id(), id(), id(), id()];
+        await f.repository.record(read(n, owner, id()));
+        await f.repository.record(read(n, heir, id()));
+        await f.repository.record(read(other, owner, id()));
+        await f.repository.changeOwner(n, heir);
+
+        const notes = await f.repository.listReadNotes({ from: day, to: day });
+        expect(notes.toSorted((a, b) => b.readers - a.readers)).toEqual([
+          { noteId: n, ownerId: heir, readers: 2 },
+          { noteId: other, ownerId: owner, readers: 1 },
+        ]);
+        expect(await f.repository.ownerDailyTotals(heir, day)).toEqual([
+          { day, readers: 2, aiReferences: 0 },
+        ]);
+        expect(await f.repository.ownerDailyTotals(owner, day)).toEqual([
+          { day, readers: 1, aiReferences: 0 },
+        ]);
+      });
+
+      it('引き継ぐ前に読んでいた人が持ち主になると、その人は自分のノートの読者に数えない', async () => {
+        const f = await create();
+        const [owner, heir, alice] = [id(), id(), id()];
+        const [both, onlyHeir] = [id(), id()];
+        await f.repository.record(read(both, owner, heir));
+        await f.repository.record(read(both, owner, heir, { channel: 'api', tokenId: id() }));
+        await f.repository.record(read(both, owner, alice));
+        await f.repository.record(read(onlyHeir, owner, heir));
+        await f.repository.changeOwner(both, heir);
+        await f.repository.changeOwner(onlyHeir, heir);
+
+        const today = { from: day, to: day };
+        expect(await f.repository.listReadNotes(today)).toEqual([
+          { noteId: both, ownerId: heir, readers: 1 },
+        ]);
+        expect(await f.repository.ownerDailyTotals(heir, day)).toEqual([
+          { day, readers: 1, aiReferences: 0 },
+        ]);
+        expect(await f.repository.periodTotals([both, onlyHeir], today)).toEqual({
+          readers: 1,
+          aiReferences: 0,
+          readersByNote: new Map([[both, 1]]),
+        });
+      });
+
       it('ノートと日ごとに、画面で読んだ人の数と、トークンでの取得の記録の数を数える', async () => {
         const f = await create();
         const [owner, other, alice, bob, carol] = [id(), id(), id(), id(), id()];
