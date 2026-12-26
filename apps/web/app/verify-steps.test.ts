@@ -1,6 +1,7 @@
 import { globSync, readFileSync } from 'node:fs';
 import { type MessageFormatElement, parse, TYPE } from '@formatjs/icu-messageformat-parser';
 import { expect, it } from 'vitest';
+import { messageTexts } from '../lib/testing/message-texts';
 import ja from '../messages/ja.json';
 
 /**
@@ -11,10 +12,6 @@ import ja from '../messages/ja.json';
 const steps = new URL('../../../.claude/skills/verify-knowledge/', import.meta.url).pathname;
 const ROLES =
   'alert|alertdialog|button|checkbox|combobox|dialog|group|heading|img|link|listbox|menuitem|navigation|option|radio|region|searchbox|status|switch|tab|textbox';
-
-type Tree = { [name: string]: string | Tree };
-const wordsIn = (tree: Tree): string[] =>
-  Object.values(tree).flatMap((value) => (typeof value === 'string' ? [value] : wordsIn(value)));
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 
@@ -45,7 +42,7 @@ const parts = (elements: MessageFormatElement[]): MessageFormatElement[][] => [
 ];
 
 /** 差し込む値と記号だけの文言（「{name}（{count}）」など）は、どんな名前にも当たってずれを見つけられないので使わない */
-const names = wordsIn(ja)
+const names = messageTexts(ja)
   .flatMap((text) => parts(parse(text)))
   .flatMap(patterns)
   .filter((name) => /\p{L}/u.test(name))

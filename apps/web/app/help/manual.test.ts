@@ -1,15 +1,11 @@
 import { readManual } from '@knowledge/manual';
 import { expect, it } from 'vitest';
 import { AVOIDED_WORDS } from '../../lib/testing/avoided-words';
+import { messageTexts } from '../../lib/testing/message-texts';
 import en from '../../messages/en.json';
 import ja from '../../messages/ja.json';
 
-type Tree = { [name: string]: string | Tree };
-
-const wordsIn = (tree: Tree): string[] =>
-  Object.values(tree).flatMap((value) => (typeof value === 'string' ? [value] : wordsIn(value)));
-
-const messages = { ja: new Set(wordsIn(ja)), en: new Set(wordsIn(en)) };
+const messages = { ja: new Set(messageTexts(ja)), en: new Set(messageTexts(en)) };
 const pages = readManual();
 const nameOf = ({ locale, slug }: (typeof pages)[number]) => `${locale}/${slug}`;
 

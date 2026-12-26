@@ -6,8 +6,6 @@ import { type SyntaxNode, type SyntaxTree, treeUpTo } from './syntax-tree';
  * セルの区切りは構文木の | で決めるので、逃がした | や引用・リストの中の表も、公開の変換と同じに読む
  */
 
-/** 構文木の節 */
-
 /** セル。start〜end は | と | の間、from〜to は前後の空白を除いた文字の範囲（空のセルでは文字を書き始める場所） */
 export interface TableCell {
   start: number;

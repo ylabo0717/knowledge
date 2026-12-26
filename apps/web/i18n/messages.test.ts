@@ -3,18 +3,9 @@ import { type MessageFormatElement, parse, TYPE } from '@formatjs/icu-messagefor
 import { PUBLISH_LAG } from '@knowledge/contract';
 import { describe, expect, it } from 'vitest';
 import { AVOIDED_WORDS, JUDGED_BY_PEOPLE } from '../lib/testing/avoided-words';
+import { flatten, type Messages } from '../lib/testing/message-texts';
 import en from '../messages/en.json';
 import ja from '../messages/ja.json';
-
-type Tree = { [name: string]: string | Tree };
-
-/** 文言を「画面.名前」の形に開く */
-const flatten = (tree: Tree, prefix = ''): [string, string][] =>
-  Object.entries(tree).flatMap(([name, value]) =>
-    typeof value === 'string'
-      ? [[prefix + name, value] as [string, string]]
-      : flatten(value, `${prefix}${name}.`),
-  );
 
 /** 文言に差し込む値（{name}）と囲む印（<name>）の名前 */
 const slots = (elements: MessageFormatElement[]): string[] =>
@@ -33,7 +24,7 @@ const slots = (elements: MessageFormatElement[]): string[] =>
     }
   });
 
-const slotsOf = (messages: Tree) =>
+const slotsOf = (messages: Messages) =>
   Object.fromEntries(
     flatten(messages).map(([name, text]) => [name, [...new Set(slots(parse(text)))].sort()]),
   );

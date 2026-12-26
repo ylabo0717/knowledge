@@ -66,6 +66,16 @@ export interface EmbeddingConnectorFixture {
 /** other_model のサーバーが読み込んでいる、設定と違うモデル */
 export const OTHER_MODEL = { model: 'other-model', revision: 'rev-9' };
 
+/** 確認に失敗したわけ。成功すれば null */
+export const failureOf = (checked: Promise<void>) =>
+  checked.then(
+    () => null,
+    (error: unknown) => {
+      if (!(error instanceof EmbeddingConnectionError)) throw error;
+      return { reason: error.reason, actual: error.actual };
+    },
+  );
+
 /**
  * 推論サーバーにつなぐ口に共通のテスト。どの実装も、このテストを通ること。create はテストごとに呼ぶ。
  * state は server の推論サーバーのようす。other_model なら、設定と違う OTHER_MODEL を読み込んでいる
@@ -75,15 +85,6 @@ export function describeEmbeddingConnector(
   create: (state: 'ready' | 'unreachable' | 'other_model') => Promise<EmbeddingConnectorFixture>,
 ) {
   describe(`EmbeddingConnector: ${name}`, () => {
-    const failureOf = (checked: Promise<void>) =>
-      checked.then(
-        () => null,
-        (error: unknown) => {
-          if (!(error instanceof EmbeddingConnectionError)) throw error;
-          return { reason: error.reason, actual: error.actual };
-        },
-      );
-
     it('使えるサーバーなら、どちらの確認も成功し、返した口で埋め込める', async () => {
       const { connector, server } = await create('ready');
       await connector.check(server);

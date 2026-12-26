@@ -18,28 +18,29 @@ for (const { text } of sources) {
   }
 }
 
-/** 接続口を受け取る共通テストの名前 */
-const contractsOf = (port: string) =>
-  sources
-    .filter(
-      ({ path, text }) => /contract\.ts$/.test(path) && new RegExp(`\\b${port}\\b`).test(text),
-    )
-    .flatMap(({ text }) => [...text.matchAll(/^export function (describe\w+)/gm)])
-    .map(([, name = '']) => name);
+/** 共通テストの名前は describe＋接続口の名前にする。ほかの接続口と一緒に確かめるものだけをここに書く */
+const CONTRACTS = new Map([
+  // 接続先を渡して送る口は、接続先を決めて Mailer にして通す
+  ['MailSender', 'describeMailer'],
+  // ユーザーのモジュールの、ユーザーの変更と同じトランザクションで書くもの
+  ['AuditLogRepository', 'describeUserRepository'],
+  ['SiteSettingsRepository', 'describeUserRepository'],
+]);
 
 it('実装が 2 つ以上ある接続口は、どの実装も共通テストを通す', () => {
   const missing = [...implementations].flatMap(([port, names]) => {
     if (names.length < 2) return [];
-    const contracts = contractsOf(port);
-    const passes = (name: string) =>
-      tests.some(
-        ({ text }) =>
-          new RegExp(`\\b${name}\\b`).test(text) &&
-          contracts.some((contract) => text.includes(`${contract}(`)),
-      );
-    return names
-      .filter((name) => !passes(name))
-      .map((name) => `${port} の共通テスト（contract.ts）を ${name} でも走らせる`);
+    const contract = CONTRACTS.get(port) ?? `describe${port}`;
+    const callers = tests.filter(({ text }) => text.includes(`${contract}(`));
+    const calls = callers.flatMap(({ text }) => text.split(`${contract}(`).slice(1)).length;
+    const unused = names.filter(
+      (name) => !callers.some(({ text }) => new RegExp(`\\b${name}\\b`).test(text)),
+    );
+    return [
+      ...unused.map((name) => `${name} も ${contract} に通す`),
+      // 1 つのファイルで多くの実装を確かめるので、呼び忘れは回数でも見る
+      ...(calls < names.length ? [`${names.join('・')} の数だけ ${contract} を呼ぶ`] : []),
+    ];
   });
   expect(missing).toEqual([]);
   // 実装を 1 つも見つけられない書き方に変わったら気づけるようにする

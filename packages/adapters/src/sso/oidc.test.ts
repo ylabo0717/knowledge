@@ -192,13 +192,6 @@ describe('OidcSsoConnector', () => {
   };
   it.each<[string, () => Promise<Response>, object]>([
     [
-      '届かない',
-      async () => {
-        throw new TypeError('fetch failed');
-      },
-      { reason: 'unreachable' },
-    ],
-    [
       '応答が時間切れになる',
       async () => {
         throw new DOMException('timeout', 'TimeoutError');

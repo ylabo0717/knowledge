@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { AuditEntry } from '../domain/audit.js';
 import { MailNotConfiguredError } from '../domain/mail-server.js';
 import type { MailTemplates } from '../domain/mail-template.js';
