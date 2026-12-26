@@ -1,4 +1,5 @@
 import { isIPv6 } from 'node:net';
+import { domainToUnicode } from 'node:url';
 import {
   emailDomain,
   type LoginSettings,
@@ -100,13 +101,15 @@ export function outboundPolicyFromEnv(env: Env): OutboundPolicy {
 
 /** 送り先の URL の hostname と比べられるよう、小文字や Punycode に直す。書き間違いで黙って広くも狭くもならないよう、ホストのほかを書いていれば起動を止める */
 function hostnameOf(written: string): string {
-  // URL は、ポートの 80 や途中のタブを黙って落とし、全角の句点を「.」に直す。読ませる前に、名前に使う文字だけかを見る
-  const name = /^[\p{L}\p{M}\p{N}._-]+$/u.test(written);
-  const url = URL.parse(`http://${isIPv6(written) ? `[${written}]` : written}/`);
-  if (url === null || !(name || isIPv6(written))) {
+  const ipv6 = isIPv6(written);
+  const hostname = URL.parse(`http://${ipv6 ? `[${written}]` : written}/`)?.hostname ?? '';
+  // URL は、010 を 8 進数に、192.168.1 を 192.168.0.1 に、全角の句点を「.」に読み替え、ポートの 80 や途中のタブを黙って落とす。
+  // Punycode のほかに書いたものと変わっていれば、違うホストになっている。中黒のような記号は変わらずに通るので、使う文字も見る
+  const kept = written === hostname || written === domainToUnicode(hostname);
+  if (hostname === '' || !(ipv6 || (kept && /^[\p{L}\p{M}\p{N}._-]+$/u.test(written)))) {
     throw new Error(
       `OUTBOUND_ALLOWED_HOSTS の「${written}」はホストの名前として使えません。https:// やポートを付けず、search.example.com の形で書いてください`,
     );
   }
-  return url.hostname;
+  return hostname;
 }

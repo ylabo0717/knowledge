@@ -191,6 +191,10 @@ describe('OUTBOUND_ALLOWED_HOSTS', () => {
     expect(allows('search.example.com,10.0.0.5', url)).toBe(false);
   });
 
+  it('日本語の名前は、Punycode で書いても許す', () => {
+    expect(allows('xn--f4v204b.example.com', 'https://検索.example.com/')).toBe(true);
+  });
+
   it('none と書くと、どこへも送れない', () => {
     expect(allows('none', 'https://search.example.com/')).toBe(false);
   });
@@ -215,6 +219,10 @@ describe('OUTBOUND_ALLOWED_HOSTS', () => {
     'b.example.com|c.example.com',
     'b.example.com。c.example.com',
     'b.example.com・c.example.com',
+    '192.168.010.1',
+    '192.168.1',
+    '0x0a.0.0.1',
+    '256.1.1.1',
     'b.example.com\tc.example.com',
     'b.example.com\nc.example.com',
     "'b.example.com'",
