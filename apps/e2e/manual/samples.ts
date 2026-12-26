@@ -44,7 +44,15 @@ export const samples = {
       lead: '会議室は、予約の画面から取ります。',
       list: ['日時を選びます。', '部屋を選びます。', '予約を押します。'],
       added: '使わなくなったら、早めに取り消します。',
+      markdown:
+        '## 予約する前に\n\n- 人数を確認します。\n- 使う道具を確認します。\n\n## 部屋の一覧\n\n| 部屋 | 人数 |\n| --- | --- |\n| 大会議室 | 20 人 |\n| 小会議室 | 6 人 |',
     },
+    comments: {
+      question: '種類は、いくつくらいに分けるとよいですか？',
+      welcome: '分からないところがあれば、ここで聞いてください。',
+    },
+    book: 'はじめての仕事の進め方',
+    token: 'Claude Code（自分の PC）',
   },
   en: {
     reader: { name: 'Emma Clark', address: 'emma.clark@example.com' },
@@ -80,6 +88,14 @@ export const samples = {
       lead: 'Book meeting rooms from the booking page.',
       list: ['Choose a date and time.', 'Choose a room.', 'Select Book.'],
       added: "Cancel early if you don't need the room anymore.",
+      markdown:
+        '## Before you book\n\n- Check how many people will come.\n- Check what equipment you need.\n\n## Rooms\n\n| Room | People |\n| --- | --- |\n| Large room | 20 |\n| Small room | 6 |',
     },
+    comments: {
+      question: 'How many types do you usually sort them into?',
+      welcome: 'If anything is unclear, ask here.',
+    },
+    book: 'Getting started at work',
+    token: 'Claude Code (my PC)',
   },
 };

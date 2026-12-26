@@ -9,10 +9,13 @@ const messages = { ja: new Set(messageTexts(ja)), en: new Set(messageTexts(en)) 
 const pages = readManual();
 const nameOf = ({ locale, slug }: (typeof pages)[number]) => `${locale}/${slug}`;
 
-/** それぞれのページの本文で pattern に当たったもののうち、ok でないもの。「ページ: 文字」で返す */
+/** コードとして見せている、Markdown の書き方の例 */
+const CODE = /`[^`]*`/g;
+
+/** それぞれのページの、コードを除いた本文で pattern に当たったもののうち、ok でないもの。「ページ: 文字」で返す */
 const wrong = (pattern: RegExp, ok: (found: string, page: (typeof pages)[number]) => boolean) =>
   pages.flatMap((page) =>
-    [...page.markdown.matchAll(pattern)].flatMap(([, found = '']) =>
+    [...page.markdown.replace(CODE, '').matchAll(pattern)].flatMap(([, found = '']) =>
       ok(found, page) ? [] : [`${nameOf(page)}: ${found}`],
     ),
   );
