@@ -49,6 +49,7 @@ import { type OpenForm, withOpenForms } from '../../../lib/comment-forms';
 import { commentErrorText, commentSaver, commentSender } from '../../../lib/comment-sender';
 import { commentAiLabel, userPath } from '../../../lib/note-display';
 import { commentAnchor } from '../../../lib/note-sections';
+import { UnsavedMark } from '../../../lib/unsaved-mark';
 import { useBodyWords } from '../../../lib/use-body-words';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { BodyHtml } from '../../body-html';
@@ -696,6 +697,7 @@ function CommentForm({
         void submit();
       }}
     >
+      {(text !== initial || waiting > 0) && <UnsavedMark />}
       {quote && (
         <div className="flex flex-wrap items-start justify-end gap-x-3 gap-y-1">
           <blockquote className={`line-clamp-3 min-w-0 flex-1 basis-60 ${quoted}`}>
