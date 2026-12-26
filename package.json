@@ -13,8 +13,9 @@
     "test": "turbo run test && vitest run --testTimeout=30000 scripts/review-gate.test.ts scripts/claude-review.test.ts scripts/sbom.test.ts scripts/release-bundle.test.ts scripts/third-party-notices.test.ts scripts/deploy-config.test.ts scripts/backup.test.ts scripts/plugin.test.ts turbo-cache.test.ts",
     "lint": "biome check .",
     "format": "biome format --write .",
+    "unused": "knip",
     "depcheck": "depcruise apps packages --config .dependency-cruiser.cjs && vitest run --testTimeout=30000 dependency-rules.test.ts",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm depcheck",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm depcheck && pnpm unused",
     "sbom": "node scripts/sbom.mjs",
     "prepare": "lefthook install"
   },
@@ -22,6 +23,7 @@
     "@biomejs/biome": "2.6.11",
     "@types/node": "^26.6.12",
     "dependency-cruiser": "^18.9.1",
+    "knip": "^6.58.0",
     "lefthook": "^2.3.3",
     "spdx-satisfies": "^6.0.1",
     "turbo": "^2.11.17",

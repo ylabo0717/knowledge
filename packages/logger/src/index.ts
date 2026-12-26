@@ -12,7 +12,7 @@ import { withoutValues } from './without-values.ts';
  * 呼び出す側は実行環境を気にせず `getLogger(['api', 'notes']).info('...', { ... })` と書く。
  * 書き出し先と形式は、各プロセスの入口で一度だけ呼ぶ `setupLogger()` が実行環境から決める。
  */
-export { getLogger, type Logger, withContext } from '@logtape/logtape';
+export { getLogger, withContext } from '@logtape/logtape';
 
 /**
  * サーバーの本番は 1 件 1 行の JSON（コンテナのログ収集向け）、開発は色付きの文字列、

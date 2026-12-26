@@ -318,6 +318,7 @@ describe('API', () => {
     ids: { newId: untouched },
     clock: { now: untouched },
     webReaderSecret: 'untouched',
+    version: 'dev',
     webOrigin: 'https://knowledge.example.com',
     markdown: { render: untouched },
     secrets: { scan: untouched },

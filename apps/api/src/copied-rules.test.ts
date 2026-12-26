@@ -8,14 +8,14 @@ describe('契約と中核に写した決まり', () => {
     const characters = ['', ' ', '　', '\n', 'a', '1', '１', '①', 'あ', '漢', '𠮷'];
     const symbols = ['.', '(', '$', '*', '_', '~', '「', '。', '・', '…', '→', '￥', '😀'];
     const all = [...characters, ...symbols];
-    const plain = ({ isPlainAsterisk }: Pick<typeof core, 'isPlainAsterisk'>) =>
+    const plain = (isPlainAsterisk: typeof core.isPlainAsterisk) =>
       all.flatMap((inside) =>
         all
           .filter((outside) => isPlainAsterisk(inside, outside))
           .map((outside) => [inside, outside]),
       );
-    expect(plain(core)).toEqual(plain(contract));
-    expect(plain(core)).toContainEqual(['.', 'あ']);
+    expect(plain(core.isPlainAsterisk)).toEqual(plain(contract.isPlainAsterisk));
+    expect(plain(core.isPlainAsterisk)).toContainEqual(['.', 'あ']);
   });
 
   it('ノートの題のリンク（[[題]]）の形は同じ', () => {

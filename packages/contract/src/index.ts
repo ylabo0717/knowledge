@@ -959,7 +959,6 @@ export const searchCoverage = z.enum([
   'attachment',
   'semantic',
 ]);
-export type SearchCoverage = z.infer<typeof searchCoverage>;
 
 /**
  * 公開してから検索とフィードに出るまでの目安。ジョブ処理（apps/worker）が公開のイベントを 1 秒おきに配るので、
@@ -5865,6 +5864,17 @@ export const contract = {
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
         .output(attachmentUsage),
     },
+
+    version: adminOnly
+      .route({
+        method: 'GET',
+        path: '/admin/version',
+        summary: '動いているバージョン（管理）',
+        description: `動いている knowledge のバージョン（version）を返す。リリースのイメージなら Releases の版（例: 1.2.0）、そのほかは dev。新しい版があるかは確かめない。${ADMIN_ONLY}`,
+        tags: ['admin'],
+      })
+      .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+      .output(z.object({ version: z.string() })),
 
     deliveries: {
       get: adminOnly

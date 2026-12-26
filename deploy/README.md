@@ -128,6 +128,7 @@ docker compose restart caddy gotenberg otel-collector             # Caddyfile �
 
 `migrate` が新しいマイグレーションを当ててから、`api` と `worker` が新しいイメージで起動し直す。
 どちらも、受けている要求と動いているジョブのいまの 1 件を終えてから止まるので、止まるまでに最長で 1 分ほどかかることがある。
+上がったかは、管理画面（`/admin`）のいちばん下に出るバージョンで確かめる。新しい版が出たことは、knowledge からは知らせない。GitHub のリポジトリの Watch → Custom → Releases で、メールで受け取れる。
 配布物のファイル（`compose.yaml`・`Caddyfile` など）を書き換えていると、展開で元に戻る。`compose.yaml` を変えたいときは、`compose.override.yaml` に書く。
 
 監視のマシンでは、配布物の `monitoring/` を同じ場所に重ねて展開し、`docker compose pull` のあと `docker compose up -d --force-recreate` する。知らせの条件とグラフの設定も、起動し直さないと変わらない。ためた計測は残る。

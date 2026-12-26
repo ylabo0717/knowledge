@@ -93,6 +93,7 @@ function setup() {
     sessions: new MemorySessionRepository(users),
     loginAttempts: new MemoryLoginAttemptRepository(),
     webReaderSecret: 'web-reader-secret',
+    version: 'dev',
     webOrigin: 'https://knowledge.example.com',
     markdown: {
       // 本文の @ユーザー名 を読み、行を一文とする
