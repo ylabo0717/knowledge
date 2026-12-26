@@ -13,7 +13,7 @@
 - `users-common-ground`: `GET /api/v1/users/<ユーザー名>/common-ground` は `items` に `comment`・`link`（`by` は `me` か `them`）・`interests`・`tag` の順で接点を返す。非公開のノートと AI（トークン）のコメントは使わない。自分・無効の人・接点なしは空、いない人は 404。画面では、ほかの人のページの `heading "あなたとの接点"` の下に文で並び、接点がなければ見出しごと出ない。
 - `users-not-found`: いないユーザー名と、大文字と小文字だけが違うユーザー名は 404 `USER_NOT_FOUND`（題「このユーザー名の人は見つかりません」）。
 - `web-users-page`: 画面の `/users/<ユーザー名>` に `heading "<表示名>" [level=1]` と `@<ユーザー名>`、その人のノートのカードの `list`（トップの一覧と同じ項目、続きは `link "次へ"`）。自分のページには「あなたのノートです。…」と、自分の未公開（「未公開」の印。題がなければ下書きの一覧と同じ仮見出しを薄い字で）と非公開のノートも出る。ほかの人のページには、その人の下書きは出ない。いない人は「ページが見つかりません」。無効の人は「退職者」でユーザー名を出さない。ほかの人のページの `@ユーザー名` の下に `button "フォロー"`（[follows.md](./follows.md) の `web-follows-button`）。
-- `web-users-links`: ノートのカードと読む画面の書いた人の名前が `link`（`/url: /users/<ユーザー名>`）。マイページに `link "自分のノートの一覧（下書きを含む）"`。
+- `web-users-links`: ノートのカードと読む画面の書いた人の名前が `link`（`/url: /users/<ユーザー名>`）。マイページに `link "自分のノート"`。
 - `users-auth`: トークンなしは 401、スコープのないトークンは 403、`notes:read` で読める。
 - `users-list`: `GET /users?q=<語>&limit=<1〜20、既定 10>` が 200 で `{"users":[{"id":…,"handle":…,"displayName":…,"disabled":false}]}`。`@ユーザー名` で呼ぶ人の候補で、表示名かユーザー名に語を含む有効な人を、語で始まる人を先に、同じならユーザー名の文字コードの順。ノートを書いていない人も返し、自分・無効になった人・承認待ちの人は返さない。`q` を省くか `@` だけなら全員から。語のそろえ方は `authors-list` と同じ。`email`・`role` は返さない。応答に `cache-control: private, no-store`。201 文字以上の `q` と範囲の外の `limit` は 400、トークンなしは 401、スコープのないトークンは 403。
 - `authors-list`: `GET /authors?q=<語>&limit=<1〜20、既定 10>` が 200 で `{"authors":[{"id":…,"handle":…,"displayName":…,"disabled":false,"count":…}]}`。表示名かユーザー名に語を含む人（NFKC でそろえて英字の大小を問わず、先頭の `@` は外す。`＠Ｓａｔｏ` でも `sato` を探す。`@` だけなら `{"authors":[]}`）を、`count` の多い順、同じならユーザー名の文字コードの順。`email`・`role` は返さない。応答に `cache-control: private, no-store`。

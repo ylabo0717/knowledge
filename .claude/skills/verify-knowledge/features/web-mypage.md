@@ -34,7 +34,7 @@ Preconditions:
 
 - **ログインへ移る。** ログインしていないブラウザーで `/me` を開くと、URL が `/login?next=%2Fme`。alice でログインすると `/me` に戻り、`heading "マイページ" [level=1]`。
 - **ヘッダー。** `button "メニュー"` を押すと、`menu` の `menuitem` が下書きのあとに順に `自分のノート`（`/me/notes`）・`マイページ`（`/me`）・`ブックマーク`・`タグ`（`/tags`）・`ゴミ箱`・`AI とつなぐ（MCP）`（`/settings/tokens`）・`設定`（`/settings`）・`管理画面`（`/admin`。管理者だけ）・`ログアウト`。
-- **草。** `main` の ARIA に `img "…"` が 365 個。最初が 364 日前、最後が `<日本時間の今日>: <API の今日の count> 回`。0 でないマスの数が、API の `contributions` の長さと同じ。合計の文が API の `count` の合計と同じ。月の名前が 12 個。
+- **活動の記録。** `main` の ARIA に `img "<日付>: <数> 回"` が 365 個。最初が 364 日前、最後が `<日本時間の今日>: <API の今日の count> 回`。0 でないマスの数が、API の `contributions` の長さと同じ。合計の文が API の `count` の合計と同じ。月の名前が 12 個。
 - **狭い画面。** 幅 390 で開き、`document.documentElement.scrollWidth` が 390、草のマスを囲む横に送れる枠（`region "活動の記録"` の中の `overflow-x: auto` の要素）の `scrollWidth` が `clientWidth` より大きい。今日のマスが枠の中に見えていて、`el.scrollBy({ left: -10000 })` のあとは 364 日前のマスが見え、今日のマスは見えない。
 - **月ごとの推移。** 表の 12 行の数が、API の `months` の `readers` と `aiReferences` と同じ。最後の行が `<今月>（今月）`。
 - **ノートごとの集計。** 表の行が読者数の多い順で、4 つの数が API の `notes` と同じ。非公開ノートに `非公開`、AI 生成の印を付けたノートに `AI`。題を押すと読む画面に移る。
