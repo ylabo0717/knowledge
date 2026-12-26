@@ -96,6 +96,7 @@ interface NoteRow {
   /** 通し番号 */
   number: number;
   ownerId: string;
+  dailyDate: string | null;
   /** 下書き */
   title: string;
   tags: string[];
@@ -195,6 +196,12 @@ export class MemoryNoteRepository implements NoteRepository {
         trashed: existing.trash !== null,
       };
     }
+    if (c.dailyDate !== undefined) {
+      const daily = [...this.rows.values()].find(
+        (row) => row.ownerId === c.ownerId && row.dailyDate === c.dailyDate,
+      );
+      if (daily) return { kind: 'daily_exists', draft: this.draftOf(daily) };
+    }
     const revision = c.history.kind === 'revision' ? c.history.revision : null;
     const draft = {
       title: c.title,
@@ -208,6 +215,7 @@ export class MemoryNoteRepository implements NoteRepository {
       id: c.id,
       number: this.lastNumber,
       ownerId: c.ownerId,
+      dailyDate: c.dailyDate ?? null,
       ...draft,
       visibility: c.visibility,
       readerIds: [],
@@ -364,6 +372,8 @@ export class MemoryNoteRepository implements NoteRepository {
             { ...draft, attachments: [] },
             { terms: q.terms ?? [], target: 'any', wholeIdentifiers: q.wholeIdentifiers },
           ) &&
+          (q.dailyDate === undefined ||
+            (draft.ownerId === q.userId && this.rows.get(draft.id)?.dailyDate === q.dailyDate)) &&
           (after === undefined || order(after, draft) < 0),
       )
       .toSorted(order);
@@ -940,6 +950,7 @@ export class MemoryNoteRepository implements NoteRepository {
       readerIds: [...readerIds],
       coEditorIds: [...coEditorIds],
       trash: trash && { ...trash },
+      dailyDate: trash ? null : row.dailyDate,
       ...(share === null ? {} : this.sharePublished(row, share)),
     });
     this.recordChange(id, trash === null ? 'visibility' : 'delete', at);
@@ -972,6 +983,7 @@ export class MemoryNoteRepository implements NoteRepository {
       this.rows.set(row.id, {
         ...row,
         ownerId: toId,
+        dailyDate: null,
         readerIds: row.readerIds.filter((id) => id !== toId),
         coEditorIds: row.coEditorIds.filter((id) => id !== toId),
         pinned: false,

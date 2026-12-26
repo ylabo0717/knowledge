@@ -3299,6 +3299,35 @@ describe('GET /me/notes', () => {
     return (await res.json()) as OwnNotes;
   };
 
+  it('今日のメモは改題しても持ち主と日付で見つかり、日付を題にした通常のノートとは混ざらない', async () => {
+    const { request, createNote, createPublished, createWithKey, patch, user } = setup();
+    const alice = await user('alice').session();
+    const bob = await user('bob').session();
+    const dailyDate = '2026-11-26';
+    const path = `/me/notes?dailyDate=${dailyDate}`;
+    await createPublished(alice, { title: dailyDate });
+    await createNote(bob, { dailyDate });
+    await createNote(alice, { dailyDate: '2026-11-25' });
+    expect((await read(await request(path, alice))).notes).toEqual([]);
+
+    const key = crypto.randomUUID();
+    const body = { dailyDate, title: dailyDate };
+    const first = await createWithKey(alice, key, body);
+    expect(first.status).toBe(201);
+    const { id } = (await first.json()) as { id: string };
+    expect((await createWithKey(alice, key, body)).status).toBe(201);
+    expect((await createWithKey(alice, key, { title: dailyDate })).status).toBe(422);
+    const title = 'シフトメモ';
+    expect((await patch(`/notes/${id}`, alice, '0', { title })).status).toBe(200);
+    const other = await request('/notes', alice, body);
+    expect(other.status).toBe(409);
+    expect(await other.json()).toMatchObject({
+      code: 'CONFLICT',
+      data: { current: { id, title } },
+    });
+    expect((await read(await request(path, alice))).notes).toMatchObject([{ id, title }]);
+  });
+
   it('公開したかによらず自分のノートを下書きの内容で返し、state と tag で絞れ、counts が同じ範囲の数を返す', async () => {
     const { request, createNote, createPublished, patch, trash, user, setNow } = setup();
     const alice = await user('alice').session();
@@ -3504,6 +3533,8 @@ describe('GET /me/tasks', () => {
           updatedAt: today.toISOString(),
           provisionalTitle: '買い物',
           tasks: ['牛乳', '卵'],
+          version: 0,
+          taskLines: [2, 3],
         },
         expect.objectContaining({ id: published, title: '定例', tasks: ['予算'] }),
       ],

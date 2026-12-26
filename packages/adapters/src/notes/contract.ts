@@ -309,6 +309,22 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await f.repository.isAttachmentListedFor(attachment, f.owner.id)).toBe(true);
       });
 
+      it('引き継いだ今日のメモは、引き継ぎ先の同じ日のメモと重ならない', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const dailyDate = '2026-11-26';
+        await published(f, { ownerId: left.id, dailyDate });
+        const own = await published(f, { ownerId: f.other.id, dailyDate });
+        expect(await transfer(f, left.id)).toBe(1);
+        const page = await f.repository.listDrafts({
+          userId: f.other.id,
+          state: 'all',
+          dailyDate,
+          limit: 5,
+        });
+        expect(page.drafts.map((d) => d.id)).toEqual([own.id]);
+      });
+
       it('作成の要求の Idempotency-Key は引き継がない。引き継いだ人の同じ key と重ならない', async () => {
         const f = await create();
         const left = await f.addUser({ displayName: '退職した人', disabled: true });
@@ -431,6 +447,16 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           expect(await f.repository.findDraft(id)).toBeNull();
         }
       });
+    });
+
+    it('同じ人が同じ日の今日のメモを同時に作っても、先の原稿を残す', async () => {
+      const f = await create();
+      const dailyDate = '2026-11-26';
+      const results = await Promise.all(
+        ['朝', '夜'].map((title) => f.repository.create(creation(f, { title, dailyDate }))),
+      );
+      expect(results.map((r) => r.kind).sort()).toEqual(['created', 'daily_exists']);
+      expect(results[0]?.draft).toEqual(results[1]?.draft);
     });
 
     describe('create の Idempotency-Key', () => {
@@ -4137,6 +4163,23 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
             events: [],
           },
         }));
+
+      it('今日のメモを捨てて作り直した後、ゴミ箱から戻しても新しいメモが開く', async () => {
+        const f = await create();
+        const dailyDate = '2026-11-26';
+        const first = await published(f, { dailyDate });
+        await trash(f, first.id);
+        const next = creation(f, { dailyDate });
+        expect((await f.repository.create(next)).kind).toBe('created');
+        await restore(f, first.id);
+        const page = await f.repository.listDrafts({
+          userId: f.owner.id,
+          state: 'all',
+          dailyDate,
+          limit: 5,
+        });
+        expect(page.drafts.map((d) => d.id)).toEqual([next.id]);
+      });
 
       it('ロックして読んだノートの内容を decide に渡し、決めた公開範囲を書く。下書き・バージョン番号・更新日時・編集セッション・公開中の版は変えない', async () => {
         const f = await create();

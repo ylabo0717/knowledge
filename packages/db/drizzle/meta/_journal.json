@@ -841,6 +841,13 @@
       "when": 1798305941943,
       "tag": "0119_webhook_secrets",
       "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1798323519616,
+      "tag": "0120_daily_notes",
+      "breakpoints": true
     }
   ]
 }

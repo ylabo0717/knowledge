@@ -103,6 +103,7 @@ async function send(
   writer: string,
   t: Words<'Editor'>,
   errorText: ApiErrorText,
+  dailyDate?: string,
 ): Promise<AutosaveEvent> {
   const options = { context: { keepalive, writer } };
   if (request.kind === 'create' || request.kind === 'fork') {
@@ -114,7 +115,7 @@ async function send(
           body:
             request.kind === 'fork'
               ? { ...request.draft, visibility: request.visibility }
-              : request.draft,
+              : { ...request.draft, dailyDate },
         },
         options,
       ),
@@ -341,6 +342,8 @@ function ConflictPanel({
 interface EditorProps {
   note: NoteDraft | null;
   title?: string;
+  /** 今日のメモを開いた日。別の下書きへの退避には引き継がない */
+  dailyDate?: string;
   /** 新しいノートに初めから付けておくタグ */
   tag?: string;
   /** 開いたときのエディタの表示方式（lib/editor-mode.ts） */
@@ -376,7 +379,7 @@ export function NoteEditor(props: EditorProps) {
         props.userId,
         bfcacheId,
         reopened,
-        ...(props.note === null ? [opens, props.title, props.tag] : []),
+        ...(props.note === null ? [opens, props.title, props.tag, props.dailyDate] : []),
       ].join(':')}
       onReopen={reopen}
       {...props}
@@ -387,6 +390,7 @@ export function NoteEditor(props: EditorProps) {
 function Editor({
   note,
   title,
+  dailyDate,
   tag,
   editorMode,
   fileMaxMib,
@@ -408,7 +412,7 @@ function Editor({
       note === null
         ? newAutosave(crypto.randomUUID(), title, tag === undefined ? [] : [tag])
         : openedAutosave(note, userId),
-      (request, keepalive) => send(request, keepalive, userId, t, errorText),
+      (request, keepalive) => send(request, keepalive, userId, t, errorText, dailyDate),
       userId,
     );
   });
@@ -427,7 +431,7 @@ function Editor({
   const editor = useRef<MarkdownEditorHandle>(null);
   const screen = useRef<HTMLDivElement>(null);
   const editorArea = useRef<HTMLDivElement>(null);
-  useEditPosition(userId, state.note?.id ?? null, editorArea);
+  useEditPosition(userId, state, editorArea);
   useTurns(session, state);
   const find = useFindReplace(editorArea);
   const uploading = attachments.uploading;

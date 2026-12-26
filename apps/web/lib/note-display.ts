@@ -189,8 +189,20 @@ export const NEW_SEARCH_MATCH = 'hybrid' satisfies SearchMatch;
 export const NEW_SEARCH_TARGET = 'withAttachments' satisfies SearchTarget;
 
 /** 新しいノートの書く画面のパス。title を渡すと題に、tag を渡すとタグに入れて開く */
-export function newNotePath({ title, tag }: { title?: string; tag?: string } = {}): string {
-  const query = new URLSearchParams({ ...(title && { title }), ...(tag && { tag }) });
+export function newNotePath({
+  title,
+  tag,
+  dailyDate,
+}: {
+  title?: string;
+  tag?: string;
+  dailyDate?: string;
+} = {}): string {
+  const query = new URLSearchParams({
+    ...(dailyDate && { dailyDate }),
+    ...(title && !dailyDate && { title }),
+    ...(tag && { tag }),
+  });
   return query.size === 0 ? '/notes/new' : `/notes/new?${query}`;
 }
 

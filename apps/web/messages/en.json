@@ -401,6 +401,7 @@
     "allBooks": "View all matching books",
     "myDrafts": "My drafts",
     "allOwnNotes": "View all my matching notes",
+    "taggedOwnNotes": "Search my notes and drafts with the same words and tag",
     "notes": "Notes",
     "related": "Related results for “{q}”",
     "relatedGuide": "Top notes from the same search with “{from}” replaced by “{to}”. The replacement comes from the synonyms your admins set up, and it doesn't affect the search results above.",
@@ -1837,6 +1838,7 @@
     "unpinFailed": "Couldn't unpin the note. Check your connection and try again."
   },
   "Tasks": {
+    "line": "Line {line}",
     "ownNotes": "Go to my notes",
     "title": "Unfinished tasks",
     "more": "Show more tasks",

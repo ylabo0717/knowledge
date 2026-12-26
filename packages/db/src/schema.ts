@@ -235,6 +235,10 @@ export const notes = pgTable(
     ownerId: uuid('owner_id')
       .notNull()
       .references(() => users.id),
+    /** 「今日のメモ」を開いた日（日本時間）。従来のノートは題だけでは通常の投稿と区別できないので空のままにする */
+    dailyDate: date('daily_date', { mode: 'string' }),
+    /** ゴミ箱や引き継ぎで日付との対応を外しても、作った人の利用日を統計に残す */
+    createdAsDailyNote: boolean('created_as_daily_note').notNull().default(false),
     /** ほかの人に引き継いだノートの、最初の持ち主。引き継いでいなければ null。書いたことや公開したことの統計は、この人のものとして数える */
     originalOwnerId: uuid('original_owner_id').references(() => users.id),
     createdByType: authorTypeEnum('created_by_type').notNull(),
@@ -296,6 +300,9 @@ export const notes = pgTable(
   (t) => [
     index('notes_owner').on(t.ownerId),
     uniqueIndex('notes_number').on(t.number),
+    uniqueIndex('notes_daily_date')
+      .on(t.ownerId, t.dailyDate)
+      .where(sql`${t.dailyDate} is not null`),
     // 同じ人の同じ key の作成を 1 つにする。条件のない一意の索引にすると、owner_id を書き換える引き継ぎが行を FOR UPDATE でロックし、
     // このノートへのリンクを書く公開（FOR KEY SHARE）と待ち合う
     uniqueIndex('notes_idempotency_key')

@@ -111,6 +111,7 @@ export function ownNotesRouter(deps: AppDeps) {
           state: input.state,
           tag: input.tag,
           title: input.title,
+          dailyDate: input.dailyDate,
           ...search,
           after: input.cursor === undefined ? undefined : decodeOwnNotesCursor(input.cursor),
           limit: input.limit,
@@ -155,7 +156,9 @@ export function openTasksRouter(deps: AppDeps) {
           title: draft.title,
           updatedAt: draft.updatedAt.toISOString(),
           provisionalTitle,
-          tasks,
+          version: draft.version,
+          tasks: tasks?.map(({ text }) => text) ?? null,
+          taskLines: tasks?.map(({ line }) => line) ?? null,
         })),
         nextCursor: page.next && encodeCursor(page.next),
       };

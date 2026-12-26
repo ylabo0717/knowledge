@@ -19,6 +19,7 @@ import {
   type NoteOwner,
   type NoteStatus,
   type NoteSummary,
+  type OpenTask,
   openingOf,
   openTasksOf,
   provisionalTitleOf,
@@ -112,6 +113,7 @@ export const resolversFor = (
 });
 
 export interface NewNoteInput {
+  dailyDate?: string;
   title: string;
   /** 付けるタグ。表記は uniqueTagNames でそろえる */
   tags: string[];
@@ -252,12 +254,14 @@ export async function createNote(
     authorType,
     ...content,
     visibility: input.visibility,
+    dailyDate: input.dailyDate,
     at,
     history,
     events: history.kind === 'revision' ? [revisionCreated(id, history.revision)] : [],
     idempotency,
   });
   if (created.kind === 'created') return { kind: 'created', draft: created.draft };
+  if (created.kind === 'daily_exists') return { kind: 'changed', current: created.draft };
   if (created.fingerprint !== idempotency?.fingerprint) return { kind: 'key_reused' };
   const { draft } = created;
   if (created.trashed) return { kind: 'trashed', id: draft.id };
@@ -1521,6 +1525,7 @@ export async function listOwnNotes(
     state: Exclude<DraftState, 'drafts'>;
     tag?: string;
     title?: string;
+    dailyDate?: string;
     after?: DraftCursor;
     limit: number;
   },
@@ -1641,11 +1646,11 @@ export async function setAcceptsComments(
   return changed ? { acceptsComments } : null;
 }
 
-/** 済んでいないタスクのある自分のノート。tasks は文を本文の順に並べたもので、出せなければ null（あることだけを伝える） */
+/** 済んでいないタスクのある自分のノート。tasks は文と行番号を本文の順に並べたもので、出せなければ null（あることだけを伝える） */
 export interface OpenTasksItem {
   draft: NoteDraft;
   provisionalTitle: string | null;
-  tasks: string[] | null;
+  tasks: OpenTask[] | null;
 }
 
 /**

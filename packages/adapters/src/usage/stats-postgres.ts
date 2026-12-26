@@ -116,7 +116,7 @@ const OPENED_OTHERS = sql`usage_events e left join notes n on n.id = e.note_id
 
 /**
  * 機能を使った記録。user_id と created_at を持つ。取り消したものは行が残らない。
- * タグは、タグを付けたノートの版を作った日を、今日のメモは、題がその日の日付のノートを作った日を、使った日とする
+ * タグは、タグを付けたノートの版を作った日を、今日のメモは、日付を指定してノートを作った日を、使った日とする
  */
 const FEATURE_USES: Record<UsageFeature, SQL> = {
   like: sql`select user_id, created_at from likes
@@ -129,7 +129,7 @@ const FEATURE_USES: Record<UsageFeature, SQL> = {
   tag: sql`select author_id, created_at from note_revisions
     where author_type = 'human' and tags <> '{}'`,
   daily_note: sql`select ${NOTE_AUTHOR}, created_at from notes n
-    where created_by_type = 'human' and title = ${tokyoDay(sql`created_at`)}::text`,
+    where created_by_type = 'human' and created_as_daily_note`,
   ai: sql`select author_id, created_at from note_revisions where author_type = 'agent'`,
 };
 

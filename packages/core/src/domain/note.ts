@@ -437,13 +437,19 @@ export const TASK_TEXT_MAX_LENGTH = 200;
 /** 済んでいないタスクの、リストの記号より後ろ。後ろに文が要る */
 const OPEN_TASK = /^\[ \]\s+(\S.*)$/;
 
+export interface OpenTask {
+  text: string;
+  /** 下書きの本文の行番号（1 から） */
+  line: number;
+}
+
 /**
  * 本文の済んでいないタスク（リストの記号と同じ行に書いた `[ ]`）の文を、空白をまとめて上から順に返す。コードブロックと HTML のブロック（コメントを含む）の中のものは除く。
  * 字下げした行は、囲む引用とリストによって入れ子の項目にもコードにもなるので、CommonMark に沿って囲むものを行をまたいで追う
  * （PROVISIONAL_TITLE_MAX_NESTING 段まで）。仮見出しと違って本文の後ろにもあるので、全体を 1 度だけ読む
  */
-export function openTasksOf(body: string): string[] {
-  const tasks: string[] = [];
+export function openTasksOf(body: string): OpenTask[] {
+  const tasks: OpenTask[] = [];
   /** いま開いている引用とリスト */
   let open: Container[] = [];
   /** 中にいるコードか HTML のブロック。外なら null */
@@ -452,7 +458,7 @@ export function openTasksOf(body: string): string[] {
   let inParagraph = false;
   /** 前の行が、まだ中身のないリストの項目か。空行が続けば項目は終わる */
   let inEmptyItem = false;
-  for (const line of body.split(/\r\n?|\n/)) {
+  for (const [index, line] of body.split(/\r\n?|\n/).entries()) {
     const { matched, rest: inner } = matchContainers(expandTabs(line), open);
     if (raw !== null && matched === open.length) {
       if (raw.ends(inner)) raw = null;
@@ -483,7 +489,10 @@ export function openTasksOf(body: string): string[] {
     inEmptyItem = isItem && rest.trim() === '';
     const text = isItem ? OPEN_TASK.exec(rest)?.[1] : undefined;
     if (text !== undefined)
-      tasks.push(cutTo(plainLine(text).replace(/\s+/g, ' ').trim(), TASK_TEXT_MAX_LENGTH));
+      tasks.push({
+        text: cutTo(plainLine(text).replace(/\s+/g, ' ').trim(), TASK_TEXT_MAX_LENGTH),
+        line: index + 1,
+      });
   }
   return tasks;
 }
