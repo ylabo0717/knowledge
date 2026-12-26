@@ -1317,7 +1317,7 @@
     "title": "Title",
     "untitled": "Untitled",
     "aiGenerated": "AI generated",
-    "aiGeneratedHint": "Check this box if AI wrote half or more of the note",
+    "aiGeneratedHint": "Check this box if AI wrote at least half of the body of your note. Leave it unchecked if you only used AI to create an outline, translate text, or fix typos.",
     "status": {
       "saving": "Saving…",
       "publishing": "{closed, select, yes {Saving version…} other {Publishing…}}",
@@ -1390,7 +1390,7 @@
     "tags": "Tags",
     "emoji": "Emoji",
     "aiGenerated": "AI generated",
-    "aiGeneratedHint": "If AI wrote half or more of the note, check the box in the editor",
+    "aiGeneratedHint": "Check the box in the editor if AI wrote at least half of the body of your note. Leave it unchecked if you only used AI to create an outline, translate text, or fix typos.",
     "attachments": "Attachments",
     "appearance": "How it will look",
     "useHeading": "Use “{heading}” as the title",
