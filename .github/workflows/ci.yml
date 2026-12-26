@@ -29,13 +29,12 @@ permissions:
 
 jobs:
   # 静的な検査・単体テスト・ビルドと、実際の PostgreSQL と S3 互換ストレージを使うテストを 1 つのジョブで走らせる。
-  # 料金はジョブごとに分単位で切り上げられ、ジョブごとに準備（checkout と install）もかかるので、分けると分が余計にかかる
+  # ジョブごとに準備（checkout と install）がかかるので、分けない
   check:
     # main への push では draft が空なので、いつも走る
     if: ${{ !github.event.pull_request.draft }}
     # ubuntu-slim（1 vCPU のコンテナ）は CPU がときどき数十秒止まり、ふだん 50 ミリ秒のテストが
-    # 30 秒かかって時間切れで落ちた。また Docker もない。専用の VM で CPU が安定するもののうち、
-    # x64 の ubuntu-latest より 1 分の単価が安い arm64 で走らせる（同じ 2 コアで $0.006 → $0.005）
+    # 30 秒かかって時間切れで落ちた。また Docker もない。専用の VM で CPU が安定する arm64 で走らせる
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
     env:
@@ -51,7 +50,7 @@ jobs:
       pull-requests: read
     steps:
       # レビューの指摘を直し終えていないのに ready になっていたら、時間のかかる検査に入る前に止める。
-      # レビューの終わりは待たない（待つ間も料金がかかる）。ready のまま push すると必ず止まるので、先にドラフトへ戻す。
+      # レビューの終わりは待たない（待つ間、ほかの CI の枠をふさぐ）。ready のまま push すると必ず止まるので、先にドラフトへ戻す。
       # main への push と、自動レビューの対象外のボットでは確かめない
       - name: 自動レビューが収束しているかの確認
         if: ${{ github.event_name == 'pull_request' && !endsWith(github.actor, '[bot]') }}
