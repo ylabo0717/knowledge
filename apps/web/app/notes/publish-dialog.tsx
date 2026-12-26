@@ -5,7 +5,7 @@ import { visibility as noteVisibility } from '@knowledge/contract';
 import { isDefinedError, safe } from '@orpc/client';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { Checkbox } from '../../components/ui/checkbox';
 import {
@@ -59,6 +59,7 @@ import {
 } from '../../lib/autosave';
 import { bodyLang } from '../../lib/body-words';
 import { endSentence } from '../../lib/end-sentence';
+import { noteTitleFromHtml } from '../../lib/file-paste';
 import type { Rendered } from '../../lib/preview-updates';
 import {
   type AttachmentRef,
@@ -165,7 +166,7 @@ type Base =
   | { kind: 'failed'; message: string; retry: () => void };
 
 /**
- * 開いている公開の確認。draft は開いたとき（か「いまの内容で確かめ直す」を押したとき）の題・タグ・絵文字・AI 生成の印・本文で、確かめる内容として固定する。
+ * 開いている公開の確認。draft は開いたとき（か「いまの内容で確かめ直す」を押したとき）の題・タグ・絵文字・AI 生成の印・本文で、確かめる内容として固定する。見出しを題に選んだときだけ題を差し替える。
  * choice は、初めての公開で選んだ公開範囲と読める人（to）と、選んだときに見ていた公開先（from）。確定するまでは画面の中だけの選択で、
  * 確認を閉じると捨てる。ほかの画面で公開先が変わり、確かめ直したら、前の公開先を見て選んだものは使わない。
  * submitted は確定を押したときの、反映する公開先（反映できたときの文をそのときの状態で決める）
@@ -315,7 +316,7 @@ export function PublishControl({
               onChoose={(to) =>
                 setSession({ ...session, choice: to && { from: state.target, to } })
               }
-              onRefresh={() => setSession({ ...session, draft: state.draft, submitted: null })}
+              onRefresh={(draft) => setSession({ ...session, draft, submitted: null })}
               onClose={() => setSession(null)}
             />
           </DialogContent>
@@ -358,7 +359,7 @@ function PublishReview({
   coEditing: boolean;
   onChoose: (audience: Audience | null) => void;
   onResubmit: (target: PublishTarget) => void;
-  onRefresh: () => void;
+  onRefresh: (draft: Draft) => void;
   onClose: () => void;
 }) {
   const t = useTranslations('Publish');
@@ -414,7 +415,7 @@ function Confirming({
   coEditing: boolean;
   onChoose: (audience: Audience | null) => void;
   onSubmit: (target: PublishTarget) => void;
-  onRefresh: () => void;
+  onRefresh: (draft: Draft) => void;
   /** 確定を押したあとの成り行き。押していなければ null */
   sending: PublishOutcome['kind'] | null;
 }) {
@@ -449,7 +450,9 @@ function Confirming({
   // 公開したときの見た目と、開けないリンクの知らせの両方に使う
   const shown = next.visibility !== 'private';
   const preview = usePreview(
-    plan.review === 'settings' || shown ? session.draft.markdown : null,
+    (plan.review === 'settings' || shown) && session.draft.markdown.trim() !== ''
+      ? session.draft.markdown
+      : null,
     renderPreview,
   );
   // 受け付けるかの切り替えが届く前に公開すると、受け付けないつもりのノートに書かれうるので、送り終えるまで待つ
@@ -460,6 +463,12 @@ function Confirming({
     ready &&
     !busy &&
     !comments.sending;
+
+  function adoptTitle(title: string) {
+    const draft = { ...session.draft, title };
+    fire({ type: 'edited', draft });
+    onRefresh(draft);
+  }
 
   function confirm() {
     fire({
@@ -508,7 +517,7 @@ function Confirming({
         {stale && (
           <div role="alert" className={alert}>
             <p className="mt-0 mb-2">{t('stale')}</p>
-            <Button onClick={onRefresh}>
+            <Button onClick={() => onRefresh(state.draft)}>
               <RefreshIcon />
               {t('refresh')}
             </Button>
@@ -548,6 +557,7 @@ function Confirming({
             comments={comments}
             busy={busy}
             onChoose={onChoose}
+            onTitle={confirmable ? adoptTitle : null}
             preview={preview}
             coEditing={coEditing}
           />
@@ -796,6 +806,17 @@ function AttachmentList({ items }: { items: AttachmentRef[] }) {
   );
 }
 
+function firstHeadingTitle(title: string, preview: PreviewResult | null): string | null {
+  if (title.trim() !== '' || preview?.kind !== 'shown') return null;
+  const page = new DOMParser().parseFromString(preview.value.converted, 'text/html');
+  const first = page.body.querySelector(':scope > :is(h1, h2, h3, h4, h5, h6)');
+  if (!first) return null;
+  // 目次と同じ文字なら、脚注の番号が混じらず、画像の代替テキストも残る
+  const text =
+    first.querySelector('.heading-anchor')?.getAttribute('aria-label') ?? first.textContent;
+  return noteTitleFromHtml(title, text.trim().replace(/\s+/g, ' '));
+}
+
 /**
  * 初めての公開の確認。公開先（指定した人だけなら読める人も。確定したときに反映する）と、コメントを受け付けるか（選ぶとその場で保存する）を選び、
  * 題・タグ・絵文字・AI 生成の印・添付と、公開したときの見た目を見せる。
@@ -809,6 +830,7 @@ function Settings({
   comments,
   busy,
   onChoose,
+  onTitle,
   preview,
   coEditing,
 }: {
@@ -822,6 +844,7 @@ function Settings({
   /** 公開を送っているか */
   busy: boolean;
   onChoose: (audience: Audience) => void;
+  onTitle: ((title: string) => void) | null;
   preview: PreviewResult | null;
   coEditing: boolean;
 }) {
@@ -830,6 +853,7 @@ function Settings({
   const { displayTitle, aiGeneratedText } = words;
   const legendId = useId();
   const attachments = attachmentsIn(draft.markdown);
+  const heading = useMemo(() => firstHeadingTitle(draft.title, preview), [draft.title, preview]);
   return (
     <>
       {!coEditing && (
@@ -878,7 +902,14 @@ function Settings({
             <span className={`block ${hint}`}>{t('ownerChooses')}</span>
           </Row>
         )}
-        <Row label={t('title')}>{displayTitle(draft.title)}</Row>
+        <Row label={t('title')}>
+          {displayTitle(draft.title)}
+          {heading && onTitle && (
+            <Button size="small" className="ms-2" onClick={() => onTitle(heading)}>
+              {t('useHeading', { heading })}
+            </Button>
+          )}
+        </Row>
         {draft.tags.length > 0 && (
           <Row label={t('tags')}>
             <ul className={`${tagList} m-0`}>
@@ -903,7 +934,11 @@ function Settings({
       </dl>
       <section aria-label={t('appearance')} className="grid grid-cols-[minmax(0,1fr)] gap-1">
         <p className="m-0 text-meta text-muted">{t('appearance')}</p>
-        {preview === null && <p className={`m-0 ${hint}`}>{t('creatingPreview')}</p>}
+        {preview === null && (
+          <p className={`m-0 ${hint}`}>
+            {draft.markdown.trim() === '' ? t('emptyBody') : t('creatingPreview')}
+          </p>
+        )}
         {preview?.kind === 'failed' && (
           <p className="m-0 text-danger">
             <FailureMessage>{preview.message}</FailureMessage>

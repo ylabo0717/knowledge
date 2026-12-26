@@ -1382,6 +1382,8 @@
     "aiGeneratedHint": "AI が半分以上書いた場合は、編集画面でチェックを入れてください",
     "attachments": "添付",
     "appearance": "公開したときの見た目",
+    "useHeading": "「{heading}」をタイトルにする",
+    "emptyBody": "本文は空です。",
     "creatingPreview": "プレビューを作成中…",
     "base": {
       "missing": "{closed, select, yes {確定済み} other {公開中}}のバージョンが見つかりませんでした（ゴミ箱に移されたか、閲覧できなくなっています）",

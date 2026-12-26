@@ -1382,6 +1382,8 @@
     "aiGeneratedHint": "If AI wrote half or more of the note, check the box in the editor",
     "attachments": "Attachments",
     "appearance": "How it will look",
+    "useHeading": "Use “{heading}” as the title",
+    "emptyBody": "The body is empty.",
     "creatingPreview": "Creating preview…",
     "base": {
       "missing": "Couldn't find the {closed, select, yes {saved} other {published}} version (it may be in the trash, or you may no longer have access)",

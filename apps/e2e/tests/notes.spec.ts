@@ -429,7 +429,7 @@ test('指定した人だけに公開したノートは、選んだ人だけが�
   await signUpToTop(other);
 
   const title = unique('相談中の案');
-  const path = await write(writer, title, '相談したい本文です。');
+  const path = await write(writer, '', `## ${title}\n相談したい本文です。`);
   await writer.setViewportSize({ width: 320, height: 800 });
   await writer.getByRole('button', { name: '公開設定へ' }).click();
   const dialog = writer.getByRole('dialog');
@@ -439,12 +439,15 @@ test('指定した人だけに公開したノートは、選んだ人だけが�
   await writer.getByRole('option', { name }).click();
   const remove = dialog.getByRole('button', { name: `${name}さんを外す` });
   await expect(remove).toBeVisible();
+  await dialog.getByRole('button', { name: `「${title}」をタイトルにする` }).click();
+  await expect(dialog.getByRole('definition').filter({ hasText: title })).toHaveText(title);
   expect(await writer.evaluate(overflowing)).toEqual([]);
   expect(await writer.evaluate(overflowingPanels)).toEqual([]);
   await dialog.getByRole('button', { name: '指定した人だけに公開' }).click();
   await expect(dialog.getByRole('link', { name: '公開したノートを読む' })).toBeVisible();
 
   await reader.goto(path);
+  await expect(reader.getByRole('heading', { level: 1, name: title })).toBeVisible();
   await expect(reader.getByRole('article')).toContainText('相談したい本文です。');
   await other.goto(path);
   await expect(other).toHaveTitle('ページが見つかりません | knowledge');
