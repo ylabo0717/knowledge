@@ -5,6 +5,9 @@
 # パスワードも管理者のアドレスも公開してある値で、ログインのコードもだれでも読めるので、ポートはこの機械の中（127.0.0.1）だけに開く。
 # pnpm dev で変更をすぐ反映しながら開発するときは、ミドルウェアだけを起動する（CONTRIBUTING.md）。
 
+# 本番の構成（deploy/compose.yaml の knowledge）とデータを分ける名前
+name: knowledge-dev
+
 x-app-build: &app-build
   context: .
   dockerfile: deploy/Dockerfile
