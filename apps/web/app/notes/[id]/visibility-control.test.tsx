@@ -305,9 +305,9 @@ const restricted = (...readers: (typeof hanako)[]) => ({
 });
 /** 選んだ人の一覧と足す欄。読める人の欄か、共同編集者の欄 */
 const picker = (title: string) => document.querySelector(`section[aria-label="${title}"]`);
-const people = (title = '読める人') =>
+const people = (title = '指定読者') =>
   [...(picker(title)?.querySelectorAll('li') ?? [])].map((li) => li.textContent);
-const input = (title = '読める人') =>
+const input = (title = '指定読者') =>
   picker(title)?.querySelector<HTMLInputElement>('input[role=combobox]') ?? null;
 const options = () => [...document.querySelectorAll('[role=option]')];
 /** 足す欄に打って、候補が出るまで待つ */
@@ -329,7 +329,7 @@ it('「指定した人だけ」を選ぶと、読める人の一覧と足す欄�
   await choose('指定した人だけ');
   expect(chosen()).toEqual(['指定した人だけ']);
   expect(input()).not.toBeNull();
-  expect(document.body.textContent).toContain('まだ誰も指定していません');
+  expect(picker('指定読者')?.textContent).toContain('なし');
 });
 
 it('検索して選ぶと足し、すでに足した人は候補に出さない。足したあとは続けて検索できる', async () => {
@@ -347,7 +347,7 @@ it('検索して選ぶと足し、すでに足した人は候補に出さない�
     visibility: 'restricted',
     readers: ['taro', 'hanako'],
     publishedRevision: 1,
-    confirmed: { visibility: 'restricted', readers: ['taro'] },
+    confirmed: { visibility: 'restricted', readers: ['taro'], coEditors: [] },
   });
   expect(people()).toEqual(['花花子 @hanako', '太太郎 @taro']);
   expect(statusText()).toBe('指定した人だけが読めるようにしました。');
@@ -525,6 +525,46 @@ it('共同編集者を続けて外しても、1 人ずつ順に送り、取り�
   expect(people('共同編集者')).toEqual([]);
 });
 
+it('同姓同名の候補を所属とユーザー名で見分けて選べる', async () => {
+  await showDraft(restricted());
+  users.list.mockResolvedValue({
+    users: [
+      { ...hanako, displayName: '田中 彩香', affiliation: '開発部' },
+      { ...taro, displayName: '田中 彩香', affiliation: '営業部' },
+    ],
+  });
+  await search('田中彩香');
+  expect(options().map((option) => option.textContent)).toEqual([
+    '田田中 彩香@hanako開発部',
+    '田田中 彩香@taro営業部',
+  ]);
+  await click(options()[1]);
+  expect(people()).toEqual(['田田中 彩香 @taro']);
+});
+
+it('共同編集者の候補がなければ別の探し方を案内する', async () => {
+  await showDraft(restricted());
+  users.list.mockResolvedValue({ users: [] });
+  await search('田中', '共同編集者');
+  expect(document.body.textContent).toContain('名前の一部かユーザー名');
+});
+
+it('兼任者はひとりと数え、指定読者から外したあとも共同編集者として表示する', async () => {
+  await showDraft({ ...restricted(hanako), coEditors: [hanako] });
+  const audience = () => document.querySelector('[aria-label="公開先の内訳"]')?.textContent;
+  expect(audience()).toContain('1 人');
+  expect(audience()).toContain('花子 @hanako指定読者・共同編集者');
+  await click(picker('指定読者')?.querySelector('button'));
+  expect(audience()).toContain('花子 @hanako共同編集者');
+  expect(picker('指定読者')?.textContent).toContain('なし');
+});
+
+it('無効な共同編集者しかいないとき、空の内訳を出さない', async () => {
+  await showDraft({ ...restricted(), coEditors: [{ ...hanako, disabled: true }] });
+  expect(document.querySelector('[aria-label="公開先の内訳"]')).toBeNull();
+  expect(people('共同編集者')).toHaveLength(1);
+});
+
 /** 削除したコメントは、返信が残っていれば印だけが並ぶ */
 const threads = [
   { deleted: false, replies: [{}, {}] },
@@ -549,6 +589,13 @@ it('広げる前に、見えるようになる版・確定していない変更�
   await click(button('キャンセル'));
   expect(document.body.textContent).not.toContain('コメント');
   expect(api.changeVisibility).not.toHaveBeenCalled();
+});
+
+it('共有相手がいない限定公開を広げるときは、確定していない変更と書く', async () => {
+  api.getDraft.mockResolvedValue({ hasUnpublishedChanges: true });
+  await showDraft(restricted());
+  await choosePublic();
+  expect(document.body.textContent).toContain('確定していない変更は反映しても見えません。');
 });
 
 it('「指定した人だけ」から公開に広げるときは、未公開の変更と書く。変更もコメントもなければ、ないと分かる', async () => {

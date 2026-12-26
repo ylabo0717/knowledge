@@ -25,6 +25,7 @@ import { Failure } from '../../failure-message';
 import { actions, noticeBox } from '../../styles';
 import { LostPeople } from '../lost-people';
 import { PeoplePicker } from '../people-picker';
+import { RestrictedAudience } from '../restricted-audience';
 import { useWideningCheck, WideningCheck } from './widening-check';
 
 /** 公開範囲・読める人・共同編集者を変える要求 */
@@ -204,8 +205,8 @@ export function VisibilityControl({
       confirmed: {
         visibility: applied.visibility,
         readers: handlesOf(applied.readers),
-        // 外れる人の名前を見せたのは、非公開にするときだけ。ほかでは変わらないので、ほかの画面での足し引きを理由に断らせない
-        ...(next.visibility === 'private' ? { coEditors: handlesOf(applied.coEditors) } : {}),
+        // 限定公開で読める人と、非公開にすると外れる人を確認したので、共同編集者の変更も照合する
+        ...(next.visibility !== 'public' ? { coEditors: handlesOf(applied.coEditors) } : {}),
       },
     });
     void send(request, {
@@ -276,6 +277,9 @@ export function VisibilityControl({
       ) : (
         (pending || chosen.visibility !== 'private') && (
           <div className="order-last grid basis-full gap-3">
+            {chosen.visibility === 'restricted' && people.coEditors.length > 0 && (
+              <RestrictedAudience readers={chosen.readers} coEditors={people.coEditors} />
+            )}
             {chosen.visibility === 'restricted' && (
               <PeoplePicker
                 kind="Readers"
@@ -297,7 +301,7 @@ export function VisibilityControl({
                   {gained !== null && publishedRevision !== null && (
                     <WideningCheck
                       id={id}
-                      visibility={visibility}
+                      applied={applied}
                       publishedRevision={publishedRevision}
                       gained={gained}
                       check={widening}

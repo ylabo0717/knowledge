@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { NoteSummary } from './api';
 import { type MentionApi, mentionCompletionSource } from './mention-completion';
 import { complete } from './testing/complete';
 
-type Person = NoteSummary['author'];
+type Person = Awaited<ReturnType<MentionApi['users']['list']>>['users'][number];
 
 const person = (handle: string, displayName: string): Person => ({
   id: `u-${handle}`,
   handle,
   displayName,
   disabled: false,
+  affiliation: '',
 });
 const yamada = person('yamada', '山田 太郎');
 

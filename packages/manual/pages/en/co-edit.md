@@ -26,6 +26,6 @@ To see the notes you co-edit, open **My notes** from the menu and select **Co-ed
 
 ## If something goes wrong
 
-- If a person isn't in the list, they haven't logged in yet, are waiting for an admin's approval, or have a disabled account.
+- If you can't find someone, try part of their name or their username. People who have never signed in, are waiting for approval, or have a disabled account do not appear.
 - If you change the note to **Private** and apply the change, the list of co-editors is cleared. Add them again after you share the note again.
 - Co-editors can't change who can read the note or delete it. Ask the owner.

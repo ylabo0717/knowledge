@@ -8,6 +8,7 @@ import {
   type AuditLogRepository,
   avatarStorageKey,
   foldName,
+  type MentionCandidate,
   type MentionTarget,
   type NoteOwner,
   type SignInOptions,
@@ -187,15 +188,27 @@ export class MemoryUserRepository implements UserRepository {
       .map((r) => ({ userId: r.id, handle: r.handle }));
   }
 
-  async searchActive(q: { text: string; excludeId: string; limit: number }): Promise<NoteOwner[]> {
-    const names = (r: UserRow) => [foldName(r.displayName), foldName(r.handle)];
-    const starts = (r: UserRow) => names(r).some((name) => name.startsWith(q.text));
+  async searchActive(q: {
+    text: string;
+    excludeId: string;
+    limit: number;
+  }): Promise<MentionCandidate[]> {
+    const compact = q.text.replaceAll(' ', '');
+    const displayName = (r: UserRow) => foldName(r.displayName).replaceAll(' ', '');
+    const starts = (r: UserRow) =>
+      displayName(r).startsWith(compact) || foldName(r.handle).startsWith(q.text);
     return [...this.rows.values()]
       .filter((r) => r.id !== q.excludeId && isActive(r))
-      .filter((r) => names(r).some((name) => name.includes(q.text)))
+      .filter((r) => displayName(r).includes(compact) || foldName(r.handle).includes(q.text))
       .toSorted((a, b) => Number(starts(b)) - Number(starts(a)) || (a.handle < b.handle ? -1 : 1))
       .slice(0, q.limit)
-      .map(({ id, handle, displayName }) => ({ id, handle, displayName, disabled: false }));
+      .map(({ id, handle, displayName, introduction }) => ({
+        id,
+        handle,
+        displayName,
+        disabled: false,
+        affiliation: introduction.affiliation,
+      }));
   }
 
   async setAvatar(id: string, avatarId: string | null, at: Date): Promise<boolean> {

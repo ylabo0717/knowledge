@@ -302,6 +302,9 @@ export interface MentionTarget {
   handle: string;
 }
 
+/** 読者・共同編集者・メンションの候補。同姓同名の人を見分けるため、公開している所属も返す */
+export type MentionCandidate = NoteOwner & Pick<Introduction, 'affiliation'>;
+
 /** 本人が書いた自己紹介。人のページに出す。書いていない項目は空 */
 export interface Introduction {
   /** 所属や役割 */
@@ -419,9 +422,13 @@ export interface UserRepository {
   findActiveByHandles(handles: string[]): Promise<MentionTarget[]>;
   /**
    * 表示名かユーザー名に text を含む有効な人を limit 人まで返す。excludeId の人は除く。text は authorSearchText でそろえたもので、空なら全員から返す。
-   * 並びは、表示名かユーザー名が text で始まる人が先、同じならユーザー名の文字コードの順
+   * 表示名と比べるときだけ、両方の空白を除く。並びは、表示名かユーザー名が text で始まる人が先、同じならユーザー名の文字コードの順
    */
-  searchActive(query: { text: string; excludeId: string; limit: number }): Promise<NoteOwner[]>;
+  searchActive(query: {
+    text: string;
+    excludeId: string;
+    limit: number;
+  }): Promise<MentionCandidate[]>;
   /**
    * アイコンの画像の ID を avatarId に替える（null なら外す）。同じトランザクションで、新しい画像の予約（StorageCleanupRepository）を消し、
    * 前の画像の予約を期限 at で書く。新しい画像の予約がないか回収が始まっているか、ユーザーがいなければ、何もせず false

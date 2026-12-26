@@ -113,8 +113,15 @@ export function PersonSearch({
                 data-agent-confirm={confirmText?.(authorName(user))}
               >
                 <UserAvatar user={user} />
-                <span className="min-w-0 truncate">{authorName(user)}</span>
-                <span className="min-w-0 truncate text-meta text-muted">@{user.handle}</span>
+                <span className="grid min-w-0">
+                  <span className="flex min-w-0 items-baseline gap-2">
+                    <span className="truncate">{authorName(user)}</span>
+                    <span className="truncate text-meta text-muted">@{user.handle}</span>
+                  </span>
+                  {user.affiliation && (
+                    <span className="truncate text-meta text-muted">{user.affiliation}</span>
+                  )}
+                </span>
               </ComboboxItem>
             ))
           }

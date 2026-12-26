@@ -16,7 +16,7 @@ const revision: ComponentProps<typeof RevisionMeta>['revision'] = {
   charsAdded: 3,
   charsRemoved: 0,
 };
-const shown = (props: Pick<ComponentProps<typeof RevisionMeta>, 'published' | 'visibility'>) =>
+const shown = (props: Pick<ComponentProps<typeof RevisionMeta>, 'published' | 'closed'>) =>
   renderToStaticMarkup(
     <WithMessages>
       <RevisionMeta revision={revision} {...props} />
@@ -24,11 +24,11 @@ const shown = (props: Pick<ComponentProps<typeof RevisionMeta>, 'published' | 'v
   );
 
 it('いま読む画面に出る版に印を付ける。非公開ならほかの人に見えないので「公開中」とは書かない', () => {
-  expect(shown({ published: true, visibility: 'public' })).toContain('公開中');
-  const closed = shown({ published: true, visibility: 'private' });
+  expect(shown({ published: true, closed: 'no' })).toContain('公開中');
+  const closed = shown({ published: true, closed: 'yes' });
   expect(closed).toContain('確定済み');
   expect(closed).not.toContain('公開中');
   // きっかけは、非公開のまま確定した版にも出る
   expect(closed).toContain('公開・確定');
-  expect(shown({ published: false, visibility: 'private' })).not.toContain('確定済み');
+  expect(shown({ published: false, closed: 'yes' })).not.toContain('確定済み');
 });

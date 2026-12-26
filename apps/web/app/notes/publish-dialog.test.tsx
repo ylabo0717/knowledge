@@ -153,7 +153,7 @@ it('公開範囲と読める人は、選んだだけでは何も送らず、キ�
   const fired: AutosaveEvent[] = [];
   await show(shared(), (event) => fired.push(event));
   await press('公開設定へ');
-  expect(dialog()?.textContent).toContain('共同編集者、指定した 1 人、管理者だけです。');
+  expect(dialog()?.textContent).toContain('共同編集者を含む 2 人が読めます。');
   await act(async () =>
     dialog()?.querySelector<HTMLButtonElement>('button[aria-label="花子さんを外す"]')?.click(),
   );
@@ -229,6 +229,68 @@ it('選んだあとに、読み直しで公開先が新しくなったら、選�
   await press('全員に公開');
   expect(fired.at(-1)).toMatchObject({ type: 'publish', confirmed: { target: now.target } });
 });
+
+it('宛先が空なら人を追加するか共有せずに確定でき、確定後に共有を案内しない', async () => {
+  const state = unpublished();
+  const target = { ...state.target, visibility: 'restricted' } as const;
+  await show({ ...state, target });
+  await press('公開設定へ');
+  const dialog = () => document.querySelector('[role=dialog]');
+  expect(dialog()?.querySelector('input[aria-label="読める人を追加"]')).not.toBeNull();
+  expect(dialog()?.textContent).toContain(
+    '共有するには、名前かユーザー名で読者を追加してください。',
+  );
+  await press('共有せずに確定');
+  await show({
+    ...state,
+    target: { ...target, publishedRevision: 1 },
+    lastPublish: { kind: 'published', revision: 1 },
+  });
+  expect(dialog()?.textContent).toContain('共有せずに確定しました');
+  expect(dialog()?.textContent).not.toContain('共有のリンク');
+  expect(dialog()?.textContent).toContain('確定したバージョンを読む');
+});
+
+it('無効な指定読者を人数に含めず、再び有効になると読めることを知らせる', async () => {
+  const state = unpublished();
+  const retired = { id: 'u2', handle: 'hanako', displayName: '花子', disabled: true };
+  await show({
+    ...state,
+    target: { ...state.target, visibility: 'restricted', readers: [retired] },
+  });
+  await press('公開設定へ');
+  const dialog = document.querySelector('[role=dialog]');
+  expect(dialog?.textContent).toContain('共有せずに確定');
+  expect(dialog?.textContent).toContain('アカウントが有効に戻ると読めます');
+});
+
+it.each([null, 1])(
+  '限定公開の確認で共同編集者の名前と役割も分かる（公開中の版 %s）',
+  async (publishedRevision) => {
+    const state = unpublished();
+    const hanako = { id: 'u2', handle: 'hanako', displayName: '花子', disabled: false };
+    const taro = { id: 'u3', handle: 'taro', displayName: '太郎', disabled: false };
+    const target: AutosaveState['target'] = {
+      visibility: 'restricted',
+      publishedRevision,
+      readers: [hanako],
+      coEditors: [taro],
+    };
+    get.mockResolvedValue({ ...state.draft, visibility: 'restricted', revision: 1 });
+    await show({
+      ...state,
+      target,
+    });
+    await press(publishedRevision === null ? '公開設定へ' : '変更を確認');
+    const dialog = document.querySelector('[role=dialog]');
+    const people = dialog?.querySelectorAll('[aria-label="公開先の内訳"] li') ?? [];
+    expect([...people].map((row) => row.textContent)).toEqual([
+      '花子 @hanako指定読者',
+      '太郎 @taro共同編集者',
+    ]);
+    expect(dialog?.textContent).toContain('共同編集者を含む 2 人');
+  },
+);
 
 it('公開済みの「指定した人だけ」の公開先は、共同編集者には、自分が選んだとは書かずに名前で出す', async () => {
   const { target, ...state } = unpublished();
@@ -360,4 +422,19 @@ it('確定を続けて押しても結果が読めるよう、結果に替わっ�
   expect(covered()).toBe(false);
   await pressOutside();
   expect(dialog()).toBeNull();
+});
+
+it('共有していない限定公開では比較する版も確定済みと書く', async () => {
+  const state = unpublished({ markdown: '直した本文' });
+  const target = { ...state.target, visibility: 'restricted' as const, publishedRevision: 1 };
+  get.mockResolvedValue({
+    ...state.draft,
+    visibility: target.visibility,
+    revision: 1,
+    markdown: '本文',
+  });
+  await show({ ...state, target });
+  await press('変更を確認');
+  expect(document.body.textContent).toContain('確定済み（バージョン 1）');
+  expect(document.body.textContent).not.toMatch(/公開中|公開済み/);
 });

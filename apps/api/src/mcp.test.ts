@@ -229,6 +229,7 @@ interface Draft {
   markdown: string;
   visibility: Visibility;
   readers: { handle: string }[];
+  coEditors: { handle: string }[];
   publishedRevision: number | null;
   lastEditedByType: string;
 }
@@ -841,7 +842,8 @@ describe('MCP（/mcp）', () => {
     }
     const { tools } = await ai.listTools();
     const description = tools.find(({ name }) => name === 'publish_note')?.description;
-    expect(description).not.toMatch(/audience|coEditors|clearOutdated/);
+    expect(description).not.toMatch(/audience|clearOutdated/);
+    expect(description).toContain('coEditors');
   });
 
   it('publish_note は、確かめたあとに公開範囲だけが変わっていれば PUBLISH_TARGET_CHANGED を返して公開しない', async () => {
@@ -904,6 +906,38 @@ describe('MCP（/mcp）', () => {
     expect((await callError(ai, 'publish_note', target)).code).toBe('PUBLISH_TARGET_CHANGED');
     expect((await callError(bob, 'get_note', { id })).code).toBe('NOT_FOUND');
     await call(ai, 'publish_note', { ...target, readers: readers.map((r) => r.handle) });
+    expect(await call(bob, 'get_note', { id })).toMatchObject({ markdown: '一' });
+  });
+
+  it('publish_note は、確認後に共同編集者が増えたら止まり、確認し直した一覧で公開できる', async () => {
+    const s = setup();
+    const secret = s.token('alice');
+    const ai = await s.connect(secret);
+    const bob = await s.connect(s.token('bob', ['notes:read']));
+    const seen = await call<Draft>(ai, 'create_note', {
+      title: '障害の手順',
+      markdown: '一',
+      visibility: 'restricted',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const { id, version, visibility, publishedRevision } = seen;
+    const added = await s.app.request(`/api/v1/notes/${id}/co-editors/bob`, {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(added.status).toBe(200);
+    const target = { id, version, visibility, publishedRevision };
+    expect(await callError(ai, 'publish_note', { ...target, coEditors: [] })).toMatchObject({
+      code: 'PUBLISH_TARGET_CHANGED',
+      data: { current: { coEditors: [{ handle: 'bob' }], publishedRevision: null } },
+    });
+    const current = await call<Draft>(ai, 'get_draft', { id });
+    expect(current.publishedRevision).toBeNull();
+    await call(ai, 'publish_note', {
+      ...target,
+      coEditors: current.coEditors.map((p) => p.handle),
+    });
     expect(await call(bob, 'get_note', { id })).toMatchObject({ markdown: '一' });
   });
 

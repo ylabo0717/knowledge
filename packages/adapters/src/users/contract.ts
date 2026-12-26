@@ -4,6 +4,7 @@ import {
   type AuditLogRepository,
   avatarStorageKey,
   type LoginCodeRepository,
+  listMentionCandidates,
   type SessionRepository,
   type SiteSettingsRepository,
   SsoLinkUnconfirmedError,
@@ -495,7 +496,13 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
           const user = await f.repository.signIn(`${prefix}${suffix}@example.com`, at, {
             displayName,
           });
-          return { id: user.id, handle: user.handle, displayName, disabled: false };
+          return {
+            id: user.id,
+            handle: user.handle,
+            displayName,
+            disabled: false,
+            affiliation: '',
+          };
         };
         const [ito, abe] = [
           await active('-ito', `伊藤 ${prefix}`),
@@ -556,6 +563,28 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         // % と _ は、そのままの文字として探す
         expect(await search(`${prefix}%`)).toEqual([]);
         expect(await search(`${prefix}_ito`)).toEqual([]);
+      });
+
+      it('候補は姓名の間の空白を問わず、同姓同名でも所属で見分けられる', async () => {
+        const { repository: users } = await create();
+        const viewer = { kind: 'session', userId: crypto.randomUUID(), role: 'member' } as const;
+        const search = (q: string) => listMentionCandidates({ users }, viewer, { q, limit: 3 });
+        const add = async (handle: string, displayName: string, affiliation: string) => {
+          const { id } = await users.signIn(`${handle}@example.com`, at, { displayName });
+          await users.updateProfile(id, {
+            introduction: { affiliation, bio: '自己紹介', interests: [], savedAt: at },
+          });
+          return { id, handle, displayName, disabled: false, affiliation };
+        };
+        await add('a-tanaka', '旧姓 田中彩香', '');
+        const compact = await add('b-tanaka', '田中彩香', '');
+        const narrow = await add('c-tanaka', '田中 彩香', '営業部');
+        const wide = await add('d-tanaka', '田中　彩香', '開発部');
+        for (const q of ['田中彩香', '田中 彩香', '田中　彩香']) {
+          expect(await search(q)).toEqual([compact, narrow, wide]);
+        }
+        expect(await search('@c-tanaka')).toEqual([narrow]);
+        expect(await search('c-tana ka')).toEqual([]);
       });
 
       it('searchActive は、text で始まる人を、途中に含む人より先に返す', async () => {

@@ -414,10 +414,3 @@ export function searchPageStart(query: SearchQuery): SearchPageStart {
   }
   return { kind: 'search' };
 }
-
-/**
- * 文言の「公開中」を「確定済み」に替えるかの値。非公開で確定した版はほかの人に見えないので、公開中とは書かない。
- * 公開範囲が分からない人（undefined）には、公開中と書く
- */
-export const closedOf = (visibility: Note['visibility'] | undefined) =>
-  ({ closed: visibility === 'private' ? 'yes' : 'no' }) as const;
