@@ -343,11 +343,16 @@ function setup() {
     });
 
   /** 「この情報は古い」の切り替え（PUT /notes/{id}/status） */
-  const putStatus = (id: string, authorization: string | undefined, status: unknown) =>
+  const putStatus = (
+    id: string,
+    authorization: string | undefined,
+    status: unknown,
+    successorId?: string | null,
+  ) =>
     app.request(`/api/v1/notes/${id}/status`, {
       method: 'PUT',
       headers: { ...credential(authorization), 'content-type': 'application/json' },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, successorId }),
     });
 
   /** コメントを受け付けるかの変更（PUT /notes/{id}/accepts-comments） */
@@ -1421,6 +1426,7 @@ describe('GET /notes/{id}', () => {
       bookmarked: false,
       muted: false,
       acceptsComments: true,
+      successor: null,
       permissions: { edit: true, manage: true, like: true },
     });
   });
@@ -3596,7 +3602,10 @@ describe('PUT /notes/{id}/status', () => {
 
     setNow(new Date('2026-11-27T10:00:00+09:00'));
     for (let i = 0; i < 2; i++) {
-      expect(await read(await putStatus(id, alice, 'outdated'))).toEqual({ status: 'outdated' });
+      expect(await read(await putStatus(id, alice, 'outdated'))).toEqual({
+        status: 'outdated',
+        successor: null,
+      });
     }
     expect(await read(await request(`/notes/${id}`, bob))).toEqual({
       ...before.note,
@@ -3613,8 +3622,102 @@ describe('PUT /notes/{id}/status', () => {
       status: 'outdated',
     });
 
-    expect(await read(await putStatus(id, alice, 'normal'))).toEqual({ status: 'normal' });
+    expect(await read(await putStatus(id, alice, 'normal'))).toEqual({
+      status: 'normal',
+      successor: null,
+    });
     expect(await statuses()).toEqual(['normal', 'normal']);
+  });
+
+  it('選んだ新しいノートは、それを読める人にだけ見える。非公開やゴミ箱に移ると、題もあることも見えず、戻すとまた見える', async () => {
+    const { request, createPublished, putStatus, putVisibility, trash, restore, user } = setup();
+    const alice = user('alice').token();
+    const bob = user('bob').token();
+    const old = await createPublished(alice, { title: '手順書', markdown: '手順' });
+    const current = await createPublished(alice, { title: '新しい手順書', markdown: '手順' });
+    const successor = { id: current, title: '新しい手順書', status: 'normal' };
+    const seenBy = async (who: string) =>
+      (await read(await request(`/notes/${old}`, who))).successor;
+    expect(await seenBy(bob)).toBeNull();
+
+    expect(await read(await putStatus(old, alice, 'outdated', current))).toEqual({
+      status: 'outdated',
+      successor,
+    });
+    expect(await seenBy(bob)).toEqual(successor);
+
+    await read(await putVisibility(current, alice, 'private'));
+    expect(await seenBy(bob)).toBeNull();
+    expect(await seenBy(alice)).toEqual(successor);
+    await read(await putVisibility(current, alice, 'public'));
+    expect((await trash(current, alice)).ok).toBe(true);
+    expect([await seenBy(alice), await seenBy(bob)]).toEqual([null, null]);
+    expect((await restore(current, alice)).ok).toBe(true);
+    expect(await seenBy(bob)).toEqual(successor);
+  });
+
+  it('持ち主が読めなくなった新しいノートは、読める人にも出さない', async () => {
+    const { request, createPublished, putStatus, putVisibility, user } = setup();
+    const alice = user('alice').token();
+    const bob = user('bob').token();
+    const old = await createPublished(alice, { title: '手順書' });
+    const current = await createPublished(bob, { title: '新しい手順書' });
+    await read(await putStatus(old, alice, 'outdated', current));
+    const seenBy = async (who: string) =>
+      (await read(await request(`/notes/${old}`, who))).successor;
+    expect(await seenBy(alice)).toMatchObject({ id: current });
+    expect(await seenBy(bob)).toMatchObject({ id: current });
+    await read(await putVisibility(current, bob, 'private'));
+    expect([await seenBy(alice), await seenBy(bob)]).toEqual([null, null]);
+  });
+
+  it('successorId だけを送ると、印のないノートには付け直さない。ID は大文字でも同じノートを選ぶ', async () => {
+    const { createPublished, putStatus, user } = setup();
+    const alice = user('alice').token();
+    const id = await createPublished(alice, { title: '手順書' });
+    const current = await createPublished(alice, { title: '新しい手順書' });
+    const choose = async (status?: string) =>
+      read(await putStatus(id, alice, status, current.toUpperCase()));
+    expect(await choose()).toEqual({ status: 'normal', successor: null });
+    expect(await choose('outdated')).toMatchObject({ successor: { id: current } });
+    expect(await choose()).toMatchObject({ successor: { id: current } });
+    await expectProblem(await putStatus(id, alice, undefined), 400, 'BAD_REQUEST');
+    await expectProblem(
+      await putStatus(id.toUpperCase(), alice, 'outdated', id),
+      422,
+      'SUCCESSOR_UNAVAILABLE',
+    );
+  });
+
+  it('自分自身・読めないノート・公開していないノートは 422 で何も変えない。印を付けずに選ぶのと、ID でない値は 400', async () => {
+    const { request, createNote, createPublished, putStatus, user } = setup();
+    const alice = user('alice').token();
+    const bob = user('bob').token();
+    const id = await createPublished(alice, { title: '手順書' });
+    const hidden = await createPublished(bob, { title: '秘密の題', visibility: 'private' });
+    for (const wrong of [id, hidden, await createNote(alice, {}), crypto.randomUUID()]) {
+      const res = await putStatus(id, alice, 'outdated', wrong);
+      expect(await res.clone().text()).not.toContain('秘密の題');
+      await expectProblem(res, 422, 'SUCCESSOR_UNAVAILABLE');
+    }
+    await expectProblem(await putStatus(id, alice, 'normal', hidden), 400, 'BAD_REQUEST');
+    await expectProblem(await putStatus(id, alice, 'outdated', 'n-1'), 400, 'BAD_REQUEST');
+    // 選べるかは、持ち主や印より先に確かめる
+    await expectProblem(
+      await putStatus(id, alice, undefined, hidden),
+      422,
+      'SUCCESSOR_UNAVAILABLE',
+    );
+    await expectProblem(await putStatus(hidden, alice, 'outdated', id), 404, 'NOT_FOUND');
+    await expectProblem(
+      await putStatus(hidden, alice, 'outdated', hidden),
+      422,
+      'SUCCESSOR_UNAVAILABLE',
+    );
+    expect(await read(await request(`/notes/${id}`, alice))).toMatchObject({
+      status: 'normal',
+      successor: null,
+    });
   });
 
   it('ほかの人のノートは管理者でも 404、ゴミ箱のノートも 404。読み取りだけのトークンは 403、ログインしていなければ 401、知らない値は 400', async () => {

@@ -43,7 +43,7 @@ async function NewBook({ searchParams }: { searchParams: SearchParams }) {
       ]
     : [];
   return (
-    <ClientMessages names={['BookForm', 'EmojiPicker']}>
+    <ClientMessages names={['BookForm', 'EmojiPicker', 'NoteFinder']}>
       <BookForm book={null} first={first} userId={me.id} />
     </ClientMessages>
   );

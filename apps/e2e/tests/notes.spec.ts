@@ -77,6 +77,7 @@ test('公開したノートを、ほかの人が読める', async ({ writer, rea
     call(writer, 'POST', `${path}/comments`, { data: { body: '書いた人から' } }),
     call(writer, 'POST', `${path}/comments`, { data: { body: `[report.html](${url})` } }),
     call(reader, 'POST', `${path}/comments`, { data: { body: '読んだ人から' } }),
+    call(writer, 'PUT', `${path}/status`, { data: { status: 'outdated' } }),
   ]);
   await reader.reload();
   const area = await boxOf(reader.getByRole('region', { name: 'コメント' }));
@@ -89,7 +90,7 @@ test('公開したノートを、ほかの人が読める', async ({ writer, rea
   const embed = await boxOf(reader.getByRole('region', { name: 'コメント' }).locator('iframe'));
   expect(embed.right - embed.left).toBeGreaterThan((area.right - area.left) * 0.75);
 
-  // 印刷では、題と本文だけを残し、ヘッダーとコメントの欄を出さない
+  // 印刷では、題と本文と、情報が古いという知らせだけを残し、ヘッダーとコメントの欄を出さない
   const header = reader.getByRole('banner');
   const comments = reader.getByRole('region', { name: 'コメント' });
   await expect(header).toBeVisible();
@@ -99,6 +100,7 @@ test('公開したノートを、ほかの人が読める', async ({ writer, rea
   await expect(comments).toBeHidden();
   await expect(reader.getByRole('heading', { name: title, level: 1 })).toBeVisible();
   await expect(reader.getByText('読んでほしい本文です。')).toBeVisible();
+  await expect(reader.getByRole('note')).toBeVisible();
   await expect(reader.getByRole('main').getByText('📝', { exact: true })).toBeHidden();
 });
 

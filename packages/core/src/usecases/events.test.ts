@@ -47,6 +47,7 @@ const note = (id: string): Note => ({
   revision: 1,
   deletedAt: null,
   acceptsComments: true,
+  successorId: null,
 });
 
 const person = (id: string): User => ({

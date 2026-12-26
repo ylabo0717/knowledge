@@ -4,6 +4,7 @@ import {
   type AuthorCount,
   attachmentIdsIn,
   type Backlink,
+  changedStatus,
   type DayCount,
   type Decided,
   type DiffStats,
@@ -31,7 +32,6 @@ import {
   type NotePublishDecision,
   type NoteRef,
   type NoteRepository,
-  type NoteStatus,
   type NoteSummary,
   type NoteTransfer,
   type NoteTransferRefusal,
@@ -39,6 +39,7 @@ import {
   newAttachmentWriters,
   type OpenSession,
   type OpenSessionEntry,
+  type OutdatedState,
   type OutgoingLink,
   type OwnNoteCounts,
   type PublicNote,
@@ -48,6 +49,7 @@ import {
   type RevisionScope,
   type RevisionSummary,
   type SessionClosing,
+  type StatusChange,
   type TagCountQuery,
   type TagKey,
   type TagNameCount,
@@ -875,6 +877,7 @@ export class PostgresNoteRepository implements NoteRepository {
         ),
         deletedAt: notes.deletedAt,
         acceptsComments: notes.acceptsComments,
+        successorId: notes.successorId,
         readerIds: sql<
           string[]
         >`array(select ${noteReaders.userId} from ${noteReaders} where ${noteReaders.noteId} = ${notes.id})`,
@@ -888,8 +891,15 @@ export class PostgresNoteRepository implements NoteRepository {
       .where(eq(notes.id, id));
     if (!row) return null;
     const { body, renderedHtml, headings, ...rest } = row;
-    const { firstPublishedAt, deletedAt, acceptsComments, readerIds, coEditorIds, ...summary } =
-      rest;
+    const {
+      firstPublishedAt,
+      deletedAt,
+      acceptsComments,
+      successorId,
+      readerIds,
+      coEditorIds,
+      ...summary
+    } = rest;
     // 公開するときに必ず HTML と見出しを書くので、公開中の版にはどちらもある
     if (renderedHtml === null || headings === null) {
       throw new Error(`ノート ${id} の公開中の版に HTML か見出しがありません`);
@@ -904,6 +914,7 @@ export class PostgresNoteRepository implements NoteRepository {
       firstPublishedAt,
       deletedAt,
       acceptsComments,
+      successorId,
       readerIds,
       coEditorIds,
     };
@@ -1000,21 +1011,27 @@ export class PostgresNoteRepository implements NoteRepository {
     return updated.length > 0;
   }
 
-  async setStatus(id: string, ownerId: string, status: NoteStatus, at: Date): Promise<boolean> {
-    if (!isUuid(id)) return false;
+  async setStatus(
+    id: string,
+    ownerId: string,
+    change: StatusChange,
+    at: Date,
+  ): Promise<OutdatedState | null> {
+    if (!isUuid(id)) return null;
     return this.db.transaction(async (tx) => {
       // 行をロックしてから比べ、同じ切り替えが同時に届いても変更履歴に残すのを 1 回だけにする（強さは lockNote と同じ）
       const [current] = await tx
-        .select({ status: notes.status })
+        .select({ status: notes.status, successorId: notes.successorId })
         .from(notes)
         .where(and(eq(notes.id, id), eq(notes.ownerId, ownerId), isNull(notes.deletedAt)))
         .for('no key update');
-      if (current === undefined) return false;
-      if (current.status === status) return true;
-      await tx.update(notes).set({ status }).where(eq(notes.id, id));
+      if (current === undefined) return null;
+      const next = changedStatus(current, change);
+      if (next === current) return current;
+      await tx.update(notes).set(next).where(eq(notes.id, id));
       await recordChanges(tx, [{ noteId: id, kind: 'status', at }]);
       await tx.insert(outboxEvents).values(outboxRow({ type: 'note.status_changed', noteId: id }));
-      return true;
+      return next;
     });
   }
 

@@ -24,7 +24,7 @@ const INSTRUCTIONS = [
   'get_note で読んだ節だけでは根拠が足りないときだけ、get_note_connections でその節から次に読むノートを探せます。suggestions は同じ題やエラーコードが書いてあるというだけの候補なので、get_note で相手の節を読み、対象と条件が合うことを確かめてから根拠にしてください。',
   'まとまった説明を順に読みたいときは、list_books で本（ノートを読む順に並べたもの）を探し、get_book で受け取った notes の順に get_note で読みます。search_notes は本を探しません。',
   'このサービスの操作のしかたや機能を聞かれたら、list_manual で「使い方」のページを探し、get_manual_page で読んで答えます。画面では /help/{slug} で読めます。locale は、本人が使っている言語にします。',
-  'ノートの status が outdated なら、書いた人が「この情報は古い」としたノートです。同じことを書いた新しいノートを探し、このノートを根拠にするときは、情報が古いかもしれないことを答えに書いてください。',
+  'ノートの status が outdated なら、書いた人が「この情報は古い」としたノートです。successor があれば、書いた人が選んだ新しいノートなので、その id を get_note に渡して読みます（それも outdated なら、さらにその successor を読みます。すでに読んだノートに戻ったら、そこで止めます）。successor がなければ、同じことを書いた新しいノートを探してください。このノートを根拠にするときは、情報が古いかもしれないことを答えに書いてください。',
   '書き込みは、本人（共同編集者がいるノートでは、持ち主と共同編集者）だけに見える下書きになります。update_note と publish_note には、直前に get_draft・create_note・update_note で受け取った version を渡します。publish_note には、同じ下書きの visibility と publishedRevision（visibility が restricted なら readers の handle も）も渡します。公開する前に、その version の下書きのタイトル・タグ・本文が、本人が公開を依頼した内容と同じかを確認してください。',
   'update_note か publish_note が NOTE_BEING_EDITED になったら、ほかの人がそのノートを編集しています（data.current.editing.editor がその人）。引き継ぐのは画面からだけです。くり返し送らず、だれが編集しているかを本人に伝えてください。編集が終わったら get_draft で読み直し、その人が書いた分を消さないように、その内容を元に書き直します。',
   'create_note には、作るノートごとに新しい idempotencyKey（UUID など）を渡します。結果を受け取れずにやり直すときは同じ値を渡すと、ノートを二重に作りません。やり直したときに、作ったあとでノートが書き換えられていれば CONFLICT になり、data.current にいまの下書きが返ります。その内容は自分が書いたものではないので、本人に確かめてもらうまで publish_note に進まないでください。先に作ったノートがゴミ箱にあれば NOTE_TRASHED になります。戻すかどうかは本人に聞いてください。',

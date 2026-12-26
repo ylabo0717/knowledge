@@ -22,6 +22,7 @@
     "BOOK_NOT_FOUND": "The book doesn't exist, or you don't have permission to view it",
     "MANUAL_PAGE_NOT_FOUND": "The help page doesn't exist",
     "BOOK_NOTES_UNAVAILABLE": "Some notes can't be added to the book. You can add only notes that have been published and that you can read.",
+    "SUCCESSOR_UNAVAILABLE": "You can't choose this note. You can choose only other notes that have been published and that you can read.",
     "COMMENT_NOT_FOUND": "The comment doesn't exist, was deleted, or you don't have permission to view it",
     "INVALID_QUOTE": "This text can't be quoted. You can only quote from a published version of this note, and not in a reply.",
     "COMMENTS_CLOSED": "Comments are turned off for this note.",
@@ -604,10 +605,6 @@
     "headingEmpty": "Not shown in the contents because there's no note right below it.",
     "headingRequired": "The book wasn't saved because a heading is empty. Enter the heading or delete it.",
     "headingsFull": "A book can have up to {max} headings. Delete one to add another.",
-    "searching": "Searching…",
-    "searchFailed": "Couldn't load notes. Check your connection and type again.",
-    "found": "{count, plural, one {# match} other {# matches}}",
-    "noneFound": "No notes you can add match “{q}”",
     "visibility": "Visibility",
     "choice": {
       "public": "Public",
@@ -623,6 +620,12 @@
     "agent": "Save the book. If its visibility is Public, everyone can read it",
     "unavailable": "The book wasn't saved because some notes can't be added. Remove these notes, then save again: {titles}",
     "unsettled": "Couldn't confirm whether the book was saved. Check your connection and save again."
+  },
+  "NoteFinder": {
+    "searching": "Searching…",
+    "searchFailed": "Couldn't load notes. Check your connection and type again.",
+    "found": "{count, plural, one {# match} other {# matches}}",
+    "noneFound": "No notes you can choose match “{q}”"
   },
   "BookNav": {
     "position": "{position} of {count}",
@@ -784,6 +787,7 @@
     "tags": "Tags",
     "stale": "This note was last updated more than {staleYears, plural, one {# year} other {# years}} ago.",
     "outdated": "The author marked this note as outdated. Check for newer information before relying on it.",
+    "outdatedReplaced": "The author marked this note as outdated. Read this note instead:",
     "comments": "Comments",
     "unpublished": "{closed, select, yes {You haven't saved this note as private yet. The visibility is set to private, so saving a version from “Publish settings” in the editor won't publish it to everyone.} other {Not published yet. To let other people see it, open the editor and select “Publish settings”.}}"
   },
@@ -952,6 +956,17 @@
     "guide": "Tells readers that the information in this note is outdated",
     "agent": "Tell readers that this note is outdated, or stop telling them",
     "mark": "Outdated"
+  },
+  "Successor": {
+    "label": "Note to read instead",
+    "placeholder": "Search for the newer note",
+    "guide": "A link to the note you choose is shown here. It's not shown to people who can't read that note.",
+    "agent": "Tell readers of this note to read “{title}” instead",
+    "chosen": "Added a link to “{title}”",
+    "failed": "Couldn't change the link. Try again.",
+    "remove": "Remove link",
+    "agentRemove": "Remove the link to the newer note from this note",
+    "removed": "Removed the link"
   },
   "PickNote": {
     "full": "You can choose up to {count} notes. Remove one before you choose another.",
@@ -2834,6 +2849,7 @@
       "BOOK_NOT_FOUND": "Book not found",
       "MANUAL_PAGE_NOT_FOUND": "Help page not found",
       "BOOK_NOTES_UNAVAILABLE": "Some notes can't be added to the book",
+      "SUCCESSOR_UNAVAILABLE": "The note can't be chosen as the newer note",
       "COMMENT_NOT_FOUND": "Comment not found",
       "COMMENTS_CLOSED": "Comments are turned off for the note",
       "SECRETS_FOUND": "Contains text that may be a secret",

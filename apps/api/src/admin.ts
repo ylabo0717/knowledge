@@ -188,7 +188,7 @@ export function adminRouter(deps: AppDeps) {
         if (result.kind === 'forbidden') throw errors.FORBIDDEN();
         if (result.kind === 'not_found') throw errors.NOT_FOUND();
         const { note } = result;
-        const state = await readerStateOf(deps, context.viewer, note.id);
+        const state = await readerStateOf(deps, context.viewer, note);
         return toNoteOutput(note, state, context.viewer, 'both');
       }),
     },

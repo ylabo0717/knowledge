@@ -15,6 +15,7 @@ import type {
   NoteOwner,
   NotePublication,
   NoteRepository,
+  NoteStatus,
   NoteSummary,
   NoteUpdate,
   NoteUpdateDecision,
@@ -22,6 +23,7 @@ import type {
   OutgoingLink,
   PublishedBody,
   SessionClosing,
+  StatusChange,
   TagCountQuery,
   TagNameCount,
   Viewer,
@@ -1520,6 +1522,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           firstPublishedAt: publishedAt,
           deletedAt: null,
           acceptsComments: true,
+          successorId: null,
           readerIds: [],
           coEditorIds: [],
         });
@@ -1649,6 +1652,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         firstPublishedAt: _firstPublishedAt,
         deletedAt: _deleted,
         acceptsComments: _acceptsComments,
+        successorId: _successorId,
         readerIds: _readerIds,
         coEditorIds: _coEditorIds,
         ...summary
@@ -2679,7 +2683,12 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(before.note).toMatchObject({ status: 'normal' });
 
         for (const time of [at, later]) {
-          expect(await f.repository.setStatus(c.id, f.owner.id, 'outdated', time)).toBe(true);
+          expect(
+            await f.repository.setStatus(c.id, f.owner.id, { status: 'outdated' }, time),
+          ).toEqual({
+            status: 'outdated',
+            successorId: null,
+          });
         }
         expect(await read()).toEqual({
           note: { ...before.note, status: 'outdated' },
@@ -2688,16 +2697,46 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         });
         expect(await statusChanges(f, c.id)).toEqual([at]);
 
-        expect(await f.repository.setStatus(c.id, f.owner.id, 'normal', later)).toBe(true);
+        expect(await f.repository.setStatus(c.id, f.owner.id, { status: 'normal' }, later)).toEqual(
+          {
+            status: 'normal',
+            successorId: null,
+          },
+        );
         expect(await read()).toEqual(before);
         expect(await statusChanges(f, c.id)).toEqual([at, later]);
+      });
+
+      it('新しいノートを選ぶと公開したノートに出る。印がなければ選べない。省けば変えず、null か印を外せば忘れる。変わったときだけ変更履歴に残す', async () => {
+        const f = await create();
+        const c = await published(f);
+        const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+        const steps: [StatusChange, string | null, changed: boolean][] = [
+          [{ successorId: first }, null, false],
+          [{ status: 'outdated', successorId: first }, first, true],
+          [{ status: 'outdated' }, first, false],
+          [{ successorId: second }, second, true],
+          [{ status: 'outdated', successorId: null }, null, true],
+          [{ status: 'outdated', successorId: first }, first, true],
+          [{ status: 'normal' }, null, true],
+          [{ status: 'outdated' }, null, true],
+        ];
+        let status: NoteStatus = 'normal';
+        for (const [change, successorId, changed] of steps) {
+          const before = (await statusChanges(f, c.id)).length;
+          status = change.status ?? status;
+          const state = { status, successorId };
+          expect(await f.repository.setStatus(c.id, f.owner.id, change, at)).toEqual(state);
+          expect(await f.repository.findById(c.id)).toMatchObject(state);
+          expect((await statusChanges(f, c.id)).length - before).toBe(changed ? 1 : 0);
+        }
       });
 
       it('まだ公開していないノートにも付けられ、書いても公開しても付いたまま', async () => {
         const f = await create();
         const c = creation(f);
         await f.repository.create(c);
-        await f.repository.setStatus(c.id, f.owner.id, 'outdated', at);
+        await f.repository.setStatus(c.id, f.owner.id, { status: 'outdated' }, at);
         await f.repository.update(c.id, () => write(f, { title: '題', body: '本文' }));
         await publish(f, c.id, publication(f, c.id));
         expect(await f.repository.findById(c.id)).toMatchObject({
@@ -2711,17 +2750,19 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const c = await published(f);
         const results = await Promise.all(
           Array.from({ length: 5 }, () =>
-            f.repository.setStatus(c.id, f.owner.id, 'outdated', later),
+            f.repository.setStatus(c.id, f.owner.id, { status: 'outdated' }, later),
           ),
         );
-        expect(results).toEqual([true, true, true, true, true]);
+        expect(results).toEqual(Array(5).fill({ status: 'outdated', successorId: null }));
         expect(await statusChanges(f, c.id)).toEqual([later]);
       });
 
-      it('ほかの人のノート・ゴミ箱のノート・ないノートは変えずに false を返し、変更履歴にも残さない', async () => {
+      it('ほかの人のノート・ゴミ箱のノート・ないノートは変えずに null を返し、変更履歴にも残さない', async () => {
         const f = await create();
         const c = await published(f);
-        expect(await f.repository.setStatus(c.id, f.other.id, 'outdated', at)).toBe(false);
+        expect(
+          await f.repository.setStatus(c.id, f.other.id, { status: 'outdated' }, at),
+        ).toBeNull();
         await f.repository.changeAccess(c.id, () => ({
           kind: 'write',
           change: {
@@ -2735,7 +2776,9 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           },
         }));
         for (const id of [c.id, crypto.randomUUID(), 'no-such-note']) {
-          expect(await f.repository.setStatus(id, f.owner.id, 'outdated', at)).toBe(false);
+          expect(
+            await f.repository.setStatus(id, f.owner.id, { status: 'outdated' }, at),
+          ).toBeNull();
         }
         expect(await f.repository.findDraft(c.id)).toMatchObject({ status: 'normal' });
         expect(await statusChanges(f, c.id)).toEqual([]);
