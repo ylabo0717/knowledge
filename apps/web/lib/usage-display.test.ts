@@ -9,6 +9,7 @@ import {
   nextMonthReturns,
   notesReadBy,
   percent,
+  questRows,
   questTotals,
   recentTotals,
   seriesRange,
@@ -141,6 +142,16 @@ describe('読む人の使い方', () => {
   it('探しものの終わり方を、見つかった数と見つからなかった数に分ける', () => {
     const quests = { direct: 5, retried: 2, notOpened: 1, noResults: 2 };
     expect(questTotals(quests)).toEqual({ found: 7, unfound: 3, all: 10 });
+  });
+
+  it('言葉を記録しない設定では、すぐ見つかった分と探し直して見つかった分をまとめる', () => {
+    const quests = { direct: 5, retried: 2, notOpened: 1, noResults: 2 };
+    const unfound = [
+      ['notOpened', 1],
+      ['noResults', 2],
+    ];
+    expect(questRows(quests, true)).toEqual([['direct', 5], ['retried', 2], ...unfound]);
+    expect(questRows(quests, false)).toEqual([['found', 7], ...unfound]);
   });
 });
 

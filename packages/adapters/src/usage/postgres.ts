@@ -1,6 +1,6 @@
 import type { UsageEvent, UsageEventRepository } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, lt, sql } from 'drizzle-orm';
 
 const { usageEvents } = schema;
 
@@ -22,6 +22,19 @@ export class PostgresUsageEventRepository implements UsageEventRepository {
           sql`${usageEvents.userId} = excluded.user_id`,
         ),
       });
+  }
+
+  async deleteBefore(day: string): Promise<number> {
+    const { count } = await this.db.delete(usageEvents).where(lt(usageEvents.day, day));
+    return count;
+  }
+
+  async eraseSearchWords(): Promise<number> {
+    const { count } = await this.db
+      .update(usageEvents)
+      .set({ detail: sql`jsonb_set(${usageEvents.detail}, '{q}', 'null')` })
+      .where(and(eq(usageEvents.kind, 'search'), sql`${usageEvents.detail}->>'q' is not null`));
+    return count;
   }
 }
 

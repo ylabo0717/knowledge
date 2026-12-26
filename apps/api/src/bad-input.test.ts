@@ -668,6 +668,11 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'POST /admin/settings/mail-templates/{kind}/preview': { kind: 'approved', ...mailTexts },
     'PATCH /admin/settings/sso': { ...ssoSettings, clientSecret: 's', base: ssoSettings },
     'POST /admin/settings/sso/check': { settings: { ...ssoSettings, clientSecret: 's' } },
+    'PATCH /admin/settings/usage-records': {
+      keepSearchWords: false,
+      retentionDays: 90,
+      base: { keepSearchWords: true, retentionDays: null },
+    },
     'PATCH /admin/settings/announcement': { message: 'x', base: { message: '' } },
     'PATCH /admin/settings/semantic-search': {
       ...semanticSearchSettings,

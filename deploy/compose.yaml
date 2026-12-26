@@ -225,7 +225,7 @@ services:
           "CMD",
           "node",
           "-e",
-          "fetch('http://localhost:3000/usage-records').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+          "fetch('http://localhost:3000/login/link').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
         ]
       interval: 30s
       timeout: 5s

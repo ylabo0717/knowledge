@@ -62,6 +62,7 @@ import type {
   usageContent,
   usageDistribution,
   usageReading,
+  usageRecordSettings,
   usageRetention,
   usageSearches,
   usageSeries,
@@ -156,6 +157,7 @@ export type Announcement = InferSchemaOutput<typeof announcement>;
 export type AnnouncementSettings = InferSchemaOutput<typeof announcementSettings>;
 export type SemanticSearchSettings = InferSchemaOutput<typeof semanticSearchSettings>;
 export type ManagedSemanticSearchSettings = InferSchemaOutput<typeof managedSemanticSearchSettings>;
+export type UsageRecordSettings = InferSchemaOutput<typeof usageRecordSettings>;
 export type TrashedNote = InferSchemaOutput<typeof trashedNote>;
 /** 自分のノート 1 つの読まれた数 */
 export type NoteInsight = InferSchemaOutput<typeof noteInsight>;

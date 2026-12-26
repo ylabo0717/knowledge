@@ -228,6 +228,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     if (facts.activeDays.length > 0) {
       await db.insert(schema.userActiveDays).values(facts.activeDays);
     }
+    for (const { userId, day } of facts.shared) {
+      await insertNote(userId as ReturnType<typeof id>, 'public', { firstSharedAt: noon(day) });
+    }
     for (const { userId, day, from, seconds = 0, own } of facts.openings) {
       const event = { ...opened(userId, day, from), seconds };
       if (own) event.noteId = (await insertNote(userId)) as typeof event.noteId;

@@ -258,6 +258,49 @@ describe('POST /usage-events', () => {
   });
 });
 
+describe('利用の記録の残し方', () => {
+  const path = '/admin/settings/usage-records';
+  const initial = { keepSearchWords: true, retentionDays: null };
+  const strict = { keepSearchWords: false, retentionDays: 90 };
+
+  it('管理者が変えると、ログインしていない人にも見え、次の検索から言葉を残さない。先に変わっていれば 409', async () => {
+    const s = setup();
+    const root = await s.user('root', { role: 'admin' }).session();
+    const shown = async () => (await s.send('GET', '/usage-records')).json();
+    expect(await shown()).toEqual(initial);
+    const search = { kind: 'search', q: '有給', place: 'page', results: 3 };
+    await s.send('POST', '/usage-events', root, { id: uuid(), ...search });
+
+    const saved = await s.send('PATCH', path, root, { ...strict, base: initial });
+    expect(await saved.json()).toEqual(strict);
+    expect(await shown()).toEqual(strict);
+    expect(await (await s.send('GET', path, root)).json()).toEqual(strict);
+    await s.send('POST', '/usage-events', root, { id: uuid(), ...search });
+    expect(s.recorded()).toMatchObject([{ q: '有給' }, { q: null, results: 3 }]);
+
+    const late = { keepSearchWords: true, retentionDays: 365, base: initial };
+    const conflicted = await s.send('PATCH', path, root, late);
+    expect(conflicted.status).toBe(409);
+    expect(await conflicted.json()).toMatchObject({ data: { current: strict } });
+  });
+
+  it('変えられるのは管理者のセッションだけ。選べない日数は 400 で、保存しない', async () => {
+    const s = setup();
+    const root = s.user('root', { role: 'admin' });
+    for (const auth of [await s.user('bob').session(), root.token().auth]) {
+      await expectProblem(await s.send('GET', path, auth), 403, 'FORBIDDEN');
+      const res = await s.send('PATCH', path, auth, { ...strict, base: initial });
+      await expectProblem(res, 403, 'FORBIDDEN');
+    }
+    for (const retentionDays of [0, 30, '90', undefined]) {
+      const body = { ...strict, retentionDays, base: initial };
+      const res = await s.send('PATCH', path, await root.session(), body);
+      await expectProblem(res, 400, 'BAD_REQUEST');
+    }
+    expect(await (await s.send('GET', '/usage-records')).json()).toEqual(initial);
+  });
+});
+
 describe('記録できなかったとき', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -433,6 +476,7 @@ describe('利用の統計', () => {
       quests: 2,
       found: 1,
     })),
+    shared: [],
     openings: [{ userId: alice, day: '2026-11-28', from: 'search', seconds: 30 }],
     reactions: [],
     quests: [
@@ -493,8 +537,9 @@ describe('利用の統計', () => {
     expect(series).toMatchObject({
       metric: 'active_users',
       recordedSince: '2026-10-05',
+      // 10 月は、4 日までの記録が残っていない
       points: [
-        { from: '2026-10-01', to: '2026-10-31', complete: true, users: 1, first: 1 },
+        { from: '2026-10-01', to: '2026-10-31', complete: false, users: 1, first: 1 },
         { from: '2026-11-01', to: '2026-11-30', complete: false, users: 1, continuing: 1 },
       ],
     });

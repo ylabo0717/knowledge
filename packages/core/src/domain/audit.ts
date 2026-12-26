@@ -15,6 +15,7 @@ import type { UserRole } from './user.js';
  * - settings.sso_changed: SSO の設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON、クライアントシークレットは含まない）
  * - settings.semantic_search_changed: 意味検索の設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
  * - settings.announcement_changed: 全員に出すお知らせを変えた。対象はなく（null）、detail は変えたあとの文（JSON。空ならやめた）
+ * - settings.usage_records_changed: 利用の記録の残し方を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
  * - settings.mail_template_changed: メールの文面を変えた。対象はなく（null）、detail は種類と変えたあとの文面（JSON）
  * - webhook.created・webhook.deleted: Webhook の送り先を足した・消した。対象は送り先で、detail はクエリーを除いた URL
  * - user.sso_linked: ユーザーが SSO のアカウントで初めてログインし、ひも付いた（作ったばかりの人も）。操作した人も対象もその人で、detail は発行者（issuer）
@@ -38,6 +39,7 @@ export type AuditAction =
   | 'settings.sso_changed'
   | 'settings.semantic_search_changed'
   | 'settings.announcement_changed'
+  | 'settings.usage_records_changed'
   | 'webhook.created'
   | 'webhook.deleted'
   | 'user.sso_linked'

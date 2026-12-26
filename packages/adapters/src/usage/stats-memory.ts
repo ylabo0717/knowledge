@@ -29,6 +29,8 @@ import {
 export interface UsageFacts {
   registrations: Registration[];
   activeDays: ActiveDay[];
+  /** ノートを新しく公開した日。「使った日」を消しても残る */
+  shared: { userId: string; day: string }[];
   /** 記事を開いた記録。own は自分のノート */
   openings: { userId: string; day: string; from: UsageEntrance; seconds?: number; own?: boolean }[];
   /** 探しもの。first ははじめの言葉、last は最後の言葉で、残さなかったら null */
@@ -148,6 +150,7 @@ export class MemoryUsageStatsRepository implements UsageStatsRepository {
     readonly facts: UsageFacts = {
       registrations: [],
       activeDays: [],
+      shared: [],
       openings: [],
       quests: [],
       stumbles: [],
@@ -162,6 +165,12 @@ export class MemoryUsageStatsRepository implements UsageStatsRepository {
   /** 「使った日」は facts のものをそのまま使うので、何もしない */
   async rollup(): Promise<void> {}
 
+  async deleteActiveDaysBefore(day: string): Promise<number> {
+    const { activeDays } = this.facts;
+    this.facts.activeDays = activeDays.filter((d) => d.day >= day);
+    return activeDays.length - this.facts.activeDays.length;
+  }
+
   async activeRange(): Promise<DayRange | null> {
     const days = this.facts.activeDays.map((d) => d.day).toSorted();
     const [from, to] = [days[0], days.at(-1)];
@@ -173,19 +182,24 @@ export class MemoryUsageStatsRepository implements UsageStatsRepository {
   }
 
   async activeUsers(unit: UsageUnit, range: DayRange) {
-    return this.countPeople(this.facts.activeDays, unit, range);
+    const { from = '' } = (await this.activeRange()) ?? {};
+    const registered = this.facts.registrations.filter((r) => r.day < from);
+    return this.countPeople(this.facts.activeDays, registered, unit, range);
   }
 
   async publishers(unit: UsageUnit, range: DayRange) {
     return this.countPeople(
       this.facts.activeDays.filter((d) => d.published > 0),
+      this.facts.shared,
       unit,
       range,
     );
   }
 
+  /** days の人を、期間ごとに数える。known は、days に残っていなくても分かる、前に使った日 */
   private countPeople(
     days: ActiveDay[],
+    known: { userId: string; day: string }[],
     unit: UsageUnit,
     range: DayRange,
   ): Map<string, ActiveUserCounts> {
@@ -195,7 +209,13 @@ export class MemoryUsageStatsRepository implements UsageStatsRepository {
       periodsOf.set(userId, periods.add(periodStart(unit, day)));
     }
     const counts = new Map<string, ActiveUserCounts>();
-    for (const periods of periodsOf.values()) {
+    for (const [userId, periods] of periodsOf) {
+      const last = known
+        .filter((k) => k.userId === userId && k.day < range.from)
+        .map((k) => periodStart(unit, k.day))
+        .toSorted()
+        .at(-1);
+      if (last !== undefined) periods.add(last);
       for (const period of periods) {
         if (!inRange(period, range)) continue;
         const c = counts.get(period) ?? { continuing: 0, returning: 0, first: 0 };
@@ -393,10 +413,13 @@ export class MemoryUsageStatsRepository implements UsageStatsRepository {
   }
 
   async publishedMonths() {
-    return this.monthsOf(this.facts.activeDays.filter((d) => d.published > 0));
+    return this.monthsOf([
+      ...this.facts.activeDays.filter((d) => d.published > 0),
+      ...this.facts.shared,
+    ]);
   }
 
-  private monthsOf(days: ActiveDay[]) {
+  private monthsOf(days: { userId: string; day: string }[]) {
     const months = new Map(
       days.map(({ userId, day }) => {
         const month = periodStart('month', day);

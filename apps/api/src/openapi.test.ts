@@ -226,6 +226,11 @@ const BODIES: Record<string, Record<string, unknown>> = {
   'PATCH /admin/settings/mail': { ...mailSettings, base: mailSettings },
   'PATCH /admin/settings/sso': { ...ssoSettings, base: ssoSettings },
   'POST /admin/settings/sso/check': { settings: ssoSettings },
+  'PATCH /admin/settings/usage-records': {
+    keepSearchWords: true,
+    retentionDays: null,
+    base: { keepSearchWords: true, retentionDays: null },
+  },
   'PATCH /admin/settings/announcement': { message: '', base: { message: '' } },
   'PATCH /admin/settings/semantic-search': {
     ...semanticSearchSettings,

@@ -109,6 +109,7 @@ function setup(notes: Note[]) {
       read.push(mark);
     },
     readNoteIds: unused,
+    deleteBefore: unused,
     removeAll: unused,
     changeOwner: unused,
     rollup: unused,

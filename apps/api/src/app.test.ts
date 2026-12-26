@@ -187,6 +187,7 @@ describe('API', () => {
       record: untouched,
       markRead: untouched,
       readNoteIds: untouched,
+      deleteBefore: untouched,
       removeAll: untouched,
       changeOwner: untouched,
       rollup: untouched,
@@ -198,6 +199,7 @@ describe('API', () => {
     usage: { record: untouched },
     usageStats: {
       rollup: untouched,
+      deleteActiveDaysBefore: untouched,
       activeRange: untouched,
       firstEventDay: untouched,
       activeUsers: untouched,
@@ -409,6 +411,7 @@ describe('API', () => {
         'GET /auth/methods',
         'GET /health',
         'GET /health/ready',
+        'GET /usage-records',
         'POST /attachments/uploads/{secret}',
         'POST /auth/code',
         'POST /auth/login',

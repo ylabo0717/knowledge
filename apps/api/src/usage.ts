@@ -13,6 +13,7 @@ import {
   recordUsage,
   type UsageAction,
   type UsageChannel,
+  usageRecordSettings,
 } from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import { ORPCError } from '@orpc/server';
@@ -28,7 +29,7 @@ const logger = getLogger(['api', 'usage']);
 
 type UsageDeps = Pick<
   AppDeps,
-  'usage' | 'secrets' | 'ids' | 'clock' | 'tokens' | 'sessions' | 'loginAttempts'
+  'usage' | 'settingGroups' | 'secrets' | 'ids' | 'clock' | 'tokens' | 'sessions' | 'loginAttempts'
 >;
 
 export function usageRouter(deps: AppDeps) {
@@ -41,6 +42,10 @@ export function usageRouter(deps: AppDeps) {
       await noteUsage(deps, { userId: context.viewer.userId, channel: 'web', action }, id);
     });
 }
+
+/** いま効いている、利用の記録の残し方。だれでも読める「利用状況の記録について」の画面が使う */
+export const usageRecordSettingsRouter = (deps: AppDeps) =>
+  os.usageRecordSettings.handler(() => usageRecordSettings(deps));
 
 /** 利用の統計。管理者のセッションと usage:read のトークンだけが読める（管理者かどうかは中核が確かめる）。人ごとの数は返さない */
 export function usageStatsRouter(deps: AppDeps) {
@@ -118,7 +123,7 @@ export function usageStatsRouter(deps: AppDeps) {
  * 検索した言葉とだれかが入る）。id は画面が作ったもので、API が自分で記録するときは省く
  */
 export async function noteUsage(
-  deps: Pick<UsageDeps, 'usage' | 'secrets' | 'ids' | 'clock'>,
+  deps: Pick<UsageDeps, 'usage' | 'settingGroups' | 'secrets' | 'ids' | 'clock'>,
   event: { userId: string | null; channel: UsageChannel; action: UsageAction },
   id: string = deps.ids.newId(),
 ): Promise<void> {
@@ -140,7 +145,7 @@ const AUTOMATIC: readonly (readonly string[])[] = [
   ['attachments', 'uploadToUrl'],
 ];
 
-/** ログインの前のつまずきを、1 時間に記録する上限。だれでも送れる要求なので、消さない表を際限なく増やさせない */
+/** ログインの前のつまずきを、1 時間に記録する上限。だれでも送れる要求なので、決めないかぎり消さない表を際限なく増やさせない */
 export const ANONYMOUS_STUMBLES_PER_HOUR = 1000;
 const HOUR_MS = 60 * 60 * 1000;
 

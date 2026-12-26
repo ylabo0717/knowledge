@@ -1701,14 +1701,19 @@
     "days": "The days you use it",
     "notes": "Notes you open, how long you view them, and where you open them from",
     "searches": "Words you search for and notes you open from the results",
+    "searchesWithoutWords": "That you searched, and notes you open from the results (we don't record the words you search for)",
     "reactions": "When you publish notes, like them, or react in other ways",
     "failures": "When an error or something else stops you from finishing an action",
+    "notRecorded": "These records don't include the contents of unpublished notes or text you're still typing.",
     "purpose": "What we use it for",
     "purposeGuide": "We use these records to find and fix things that are hard to find or hard to use. We don't use them to evaluate individuals.",
     "readers": "Who can see it",
-    "readersGuide": "The admin pages, and any AI that admins use for analysis, receive only totals, such as numbers of people and times, and never whose records they are. Search words are also passed on without who searched for them. Search words found to contain secrets, such as passwords, aren't recorded.",
+    "readersGuide": "The admin pages, and any AI that admins use for analysis, receive only totals, such as numbers of people and times, and never whose records they are. However, when only a few people use this service, it may be possible to guess whose records they are from the totals.",
+    "wordsReaders": "Search words are also passed on without who searched for them. Search words found to contain secrets, such as passwords, aren't recorded.",
     "period": "How long we keep it",
-    "periodGuide": "We keep these records with no time limit. They don't include the contents of unpublished notes or text you're still typing.",
+    "unlimited": "We keep these records with no time limit.",
+    "limited": "We delete these records after {period}.",
+    "remaining": "Published notes, likes and other reactions, the total number of times each note was read, and the records used to tell which notes you haven't read are kept after this period.",
     "home": "Go to home"
   },
   "Welcome": {
@@ -1731,7 +1736,7 @@
     "activity": "Activity",
     "activityGuide": "An edit runs from when you start writing until you pause or publish. Each comment you write also counts once. Autosaves, AI edits, and deleted comments don't count.",
     "months": "By month",
-    "monthsGuide": "Readers is the total of each day's readers. Someone counts once a day no matter how many of your notes they read, so reading on two days counts twice. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Neither includes your own views.",
+    "monthsGuide": "Readers is the total of each day's readers. Someone counts once a day no matter how many of your notes they read, so reading on two days counts twice. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Neither includes your own views. If an admin has set how long records are kept, views older than that aren't counted.",
     "byNote": "By note",
     "write": "Write a new note",
     "none": "No published notes yet.",
@@ -1740,7 +1745,7 @@
     "aiReferences": "AI references",
     "note": "Notes",
     "backlinks": "Backlinks",
-    "byNoteGuide": "Notes are listed by number of readers. Readers is the number of people who have read the note so far (each person counts once). AI references is the total so far. Likes is the current number. Backlinks is the number of notes that link to the note. Readers and AI references are updated every 10 minutes.",
+    "byNoteGuide": "Notes are listed by number of readers. Readers is the number of people who have read the note so far (each person counts once). AI references is the total so far. Likes is the current number. Backlinks is the number of notes that link to the note. Readers and AI references are updated every 10 minutes. If an admin has set how long records are kept, someone who reads a note again after that period counts as another reader.",
     "likes": "Likes",
     "month": "Month",
     "yearReviewReady": "Your {year} year in review is ready",
@@ -1761,7 +1766,7 @@
     "longRead": "Still being read",
     "readerCount": "{readers, plural, one {# person} other {# people}}",
     "none": "There is nothing to show for {year}. When you write and publish a note, it appears in the review for that year.",
-    "guide": "We count from January 1 to December 31, Japan time (up to today for the current year). Notes written is the number of notes you created that year and published, including ones that are now private. Each reader counts once, no matter how many of your notes they read or on how many days. Likes is the number you received that year. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Readers, likes, and AI references don't include your own. Notes in the trash don't count. Still being read is the note from an earlier year that the most people read that year."
+    "guide": "We count from January 1 to December 31, Japan time (up to today for the current year). Notes written is the number of notes you created that year and published, including ones that are now private. Each reader counts once, no matter how many of your notes they read or on how many days. Likes is the number you received that year. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Readers, likes, and AI references don't include your own. Notes in the trash don't count. Still being read is the note from an earlier year that the most people read that year. If an admin has set how long records are kept, views older than that aren't counted."
   },
   "OwnNotes": {
     "title": "My notes",
@@ -2292,7 +2297,8 @@
       "ssoSettingsChanged": "Changed the SSO settings",
       "semanticSearchSettingsChanged": "Changed the semantic search settings",
       "announcementChanged": "Changed the announcement",
-      "mailTemplateChanged": "Changed the email text ({kind})"
+      "mailTemplateChanged": "Changed the email text ({kind})",
+      "usageRecordsChanged": "Changed the usage record settings"
     }
   },
   "Deliveries": {
@@ -2448,7 +2454,8 @@
     "mailGuide": "These settings control the server used to send email. Changes apply from the next email and are recorded in the <a>audit log</a>.",
     "mailTemplatesGuide": "The subjects and bodies of the emails the app sends. Changes apply from the next email and are recorded in the <a>audit log</a>. Each email uses the language its recipient has chosen.",
     "semanticSearchGuide": "These settings let people find notes that are similar in meaning even if the words differ. Changes apply from the next search and are recorded in the <a>audit log</a>. You can check whether the index is ready on the <b>delivery status</b> page.",
-    "announcementGuide": "An announcement shown to everyone who's logged in. Use it for things like planned maintenance. Changes are recorded in the <a>audit log</a>."
+    "announcementGuide": "An announcement shown to everyone who's logged in. Use it for things like planned maintenance. Changes are recorded in the <a>audit log</a>.",
+    "usageRecordsGuide": "These settings decide how records of searches, note views, and other usage are kept. Anyone can see the current settings in <b>About usage records</b>. Changes are recorded in the <a>audit log</a>."
   },
   "GlobalSettingsForm": {
     "noParaphrases": "None",
@@ -2481,7 +2488,8 @@
       "sso": "SSO",
       "mail": "Email",
       "mailTemplates": "Email text",
-      "semanticSearch": "Semantic search"
+      "semanticSearch": "Semantic search",
+      "usageRecords": "Usage records"
     }
   },
   "LoginSettingsForm": {
@@ -2611,6 +2619,21 @@
     "empty": "None",
     "tooLong": "Enter an announcement of {max} characters or less.",
     "confirm": "Change the announcement shown to everyone"
+  },
+  "UsageRecordsForm": {
+    "words": "Search words",
+    "wordsKept": "Record",
+    "wordsNotKept": "Don't record",
+    "wordsGuide": "Even if you don't record them, we still keep the fact that someone searched and the number of results. Words already recorded are deleted within about an hour, and this can't be undone.",
+    "period": "How long to keep records",
+    "unlimited": "No time limit",
+    "periods": {
+      "90": "90 days",
+      "365": "1 year",
+      "1095": "3 years"
+    },
+    "periodGuide": "Records of searches, views, days of use, and so on are deleted within about an hour after this period ends, and this can't be undone. Usage statistics, the monthly numbers on My page, and the year in review count only the records that remain. Each note's total number of readers is kept, but someone who reads the note again after the period counts as another reader.",
+    "confirm": "Change how everyone's usage records are kept (search words and how long). Records you choose not to keep are deleted, and this can't be undone"
   },
   "MailTemplates": {
     "kind": {
@@ -3050,6 +3073,7 @@
       "periodCompared": "In the last 28 days. {diff} vs. the previous 28 days"
     },
     "quests": {
+      "found": "Found",
       "direct": "Found right away",
       "retried": "Found after searching again",
       "notOpened": "Ended without opening a note",
@@ -3062,7 +3086,6 @@
     "unfound": {
       "title": "Searches that didn't succeed",
       "note": "The last words searched for. Consider adding a note or changing a title",
-      "none": "None.",
       "words": "Search words",
       "end": "Outcome",
       "times": "Times",
@@ -3071,7 +3094,6 @@
     "retried": {
       "title": "Searches that succeeded on another try",
       "note": "The first words searched for, and the words that worked",
-      "none": "None.",
       "first": "First",
       "found": "Succeeded",
       "people": "People",
@@ -3089,7 +3111,9 @@
       "note": "Visits by time actually spent viewing ({count, plural, one {# visit} other {# visits}})",
       "empty": "No one has opened a note.",
       "count": "{count, plural, one {# time} other {# times}}"
-    }
+    },
+    "noWords": "None.",
+    "wordsNotKept": "Not shown because search words aren't recorded."
   },
   "UsageWrite": {
     "growth": {

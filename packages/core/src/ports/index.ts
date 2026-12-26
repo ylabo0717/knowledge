@@ -218,6 +218,14 @@ export interface Announcement {
   message: string;
 }
 
+/** だれが何をしたかの記録（利用の記録・閲覧・使った日）の残し方 */
+export interface UsageRecordSettings {
+  /** 検索した言葉を残すか。残さなくても、検索したこととその件数は残す */
+  keepSearchWords: boolean;
+  /** 残す日数。null なら期限なし */
+  retentionDays: 90 | 365 | 1095 | null;
+}
+
 /** 管理画面で変えるサーバーの設定。まとまりごとに 1 つの値として読み書きする */
 export interface SettingGroups {
   login: LoginSettings;
@@ -228,6 +236,7 @@ export interface SettingGroups {
   sso: SsoSettings & { sealedSecret: string | null };
   semanticSearch: SemanticSearchSettings;
   announcement: Announcement;
+  usageRecords: UsageRecordSettings;
 }
 
 /** 保存する秘密の値（SMTP のパスワードなど）の暗号化。鍵は DB の外（環境変数）に置き、DB だけが漏れても読めないようにする */
@@ -2119,7 +2128,7 @@ export interface ContentReading {
 /**
  * 閲覧の記録と、その日ごとの集計と、人ごとの既読の保存（note_views・note_daily_stats・note_reads）。計測のモジュールのもの。
  * 記録はノート・閲覧者・日・経路の組で 1 つ。数えるかはノートの公開範囲と持ち主で決まるので、記録する前に確かめる。
- * 集計はノートと日の組で 1 つ。記録は決まった日数で消すが、集計は残す。
+ * 集計はノートと日の組で 1 つ。記録は設定（UsageRecordSettings）の保存期間を過ぎたら消すが、集計は残す。
  * 既読は人とノートの組で 1 つ。本人の未読の絞り込みにだけ使い、数には入れない
  */
 /** 日（YYYY-MM-DD）の範囲。両端を含む */
@@ -2142,6 +2151,8 @@ export interface NoteViewRepository {
   markRead(userId: string, noteId: string): Promise<void>;
   /** userId が画面で一度でも読んだノートの ID をすべて返す。順番は決めない */
   readNoteIds(userId: string): Promise<string[]>;
+  /** day より前の閲覧の記録をすべて消し、消した数を返す。だれが読んだか分からない日ごとの集計と、既読は残す */
+  deleteBefore(day: string): Promise<number>;
   /** noteId の閲覧の記録と集計と既読をすべて消す（ノートを完全に消したとき）。なければ何もしない */
   removeAll(noteId: string): Promise<void>;
   /**
@@ -2175,13 +2186,17 @@ export interface NoteViewRepository {
   listReadNotes(period: DayPeriod): Promise<ReadNote[]>;
 }
 
-/** 利用の記録。行動を 1 件 1 行で残し、期限では消さない */
+/** 利用の記録。行動を 1 件 1 行で残す。いつまで残すかは設定（UsageRecordSettings）で決める */
 export interface UsageEventRepository {
   /**
    * 行動を記録する。同じ id の記録がもうあれば増やさない。画面が見ていた時間を送り直したとき（同じ人の、同じ id の note_open）だけ、
    * 秒数を大きいほうにする。届く順が入れ替わっても、何度届いても同じ記録になる
    */
   record(event: UsageEvent): Promise<void>;
+  /** day より前の記録をすべて消し、消した数を返す */
+  deleteBefore(day: string): Promise<number>;
+  /** 残っている検索した言葉をすべて消し（検索したことは残す）、言葉を消した記録の数を返す */
+  eraseSearchWords(): Promise<number>;
 }
 
 /** 登録した人。承認待ちの人は含めない */
@@ -2319,13 +2334,15 @@ export interface UsageStatsRepository {
    * トークンで取得するか探す、のどれかをした人。何度呼んでも、もとの記録が同じなら同じ結果になる。ほかの日は変えない
    */
   rollup(range: DayRange): Promise<void>;
+  /** day より前の「使った日」をすべて消し、消した数を返す */
+  deleteActiveDaysBefore(day: string): Promise<number>;
   /** 「使った日」のうち、いちばん古い日といちばん新しい日。1 つもなければ null */
   activeRange(): Promise<DayRange | null>;
   /** 利用の記録（usage_events）のいちばん古い日。1 つもなければ null */
   firstEventDay(): Promise<string | null>;
   /**
    * range に使った人の数を、unit の期間ごとに数える。range は期間の始まりから終わりまで（期間の途中で切らない）。
-   * 使った人のいない期間は含めない。鍵は期間の最初の日
+   * 使った人のいない期間は含めない。鍵は期間の最初の日。deleteActiveDaysBefore で消した日より前からいる人を、初めての人に数えない
    */
   activeUsers(unit: UsageUnit, range: DayRange): Promise<Map<string, ActiveUserCounts>>;
   /** range にノートを新しく公開した人の数を、activeUsers と同じ分け方で数える。前に公開した期間と比べる */
@@ -2367,7 +2384,7 @@ export interface UsageStatsRepository {
   content(range: DayRange, limit: number): Promise<ContentSummary>;
   /** range に記事が読まれた数を、unit の期間ごとに数える。range は期間の途中で切らない。読まれなかった期間は含めない */
   readCounts(unit: UsageUnit, range: DayRange): Promise<Map<string, ReadCounts>>;
-  /** ノートを新しく公開した月（月の最初の日）。人と月の組で、重なりはない */
+  /** ノートを新しく公開した月（月の最初の日）。人と月の組で、重なりはない。deleteActiveDaysBefore で消した月も、ノートが残っていれば含む */
   publishedMonths(): Promise<{ userId: string; month: string }[]>;
   /** userIds の人が自分のノートに、ほかの人から初めていいねかコメントをもらった日。もらっていない人は含めない */
   firstReactions(userIds: string[]): Promise<Map<string, string>>;

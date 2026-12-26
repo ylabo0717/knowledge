@@ -53,6 +53,7 @@ describe.skipIf(!baseUrl)('registerQueues', () => {
       'attachments.delete-unused': ['0 * * * *', 'UTC'],
       'insights.rollup': ['*/10 * * * *', 'UTC'],
       'usage.rollup': ['*/10 * * * *', 'UTC'],
+      'usage.purge': ['0 * * * *', 'UTC'],
       'storage.cleanup': ['*/10 * * * *', 'UTC'],
       'outbox.purge': ['0 * * * *', 'UTC'],
       'notifications.send': ['* * * * *', 'UTC'],

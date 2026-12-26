@@ -8,7 +8,7 @@ import type {
   ReadNote,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, between, countDistinct, eq, gte, inArray, ne, sql } from 'drizzle-orm';
+import { and, between, countDistinct, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
 
 const { noteViews, noteDailyStats, noteReads } = schema;
 
@@ -57,6 +57,11 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
       .from(noteReads)
       .where(eq(noteReads.userId, userId));
     return rows.map((row) => row.noteId);
+  }
+
+  async deleteBefore(day: string): Promise<number> {
+    const { count } = await this.db.delete(noteViews).where(lt(noteViews.day, day));
+    return count;
   }
 
   async removeAll(noteId: string): Promise<void> {

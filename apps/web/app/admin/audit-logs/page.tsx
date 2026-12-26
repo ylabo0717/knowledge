@@ -129,6 +129,9 @@ function Description({ log }: { log: AuditLog }) {
     return t('action.semanticSearchSettingsChanged');
   }
   if (log.action === 'settings.announcement_changed') return t('action.announcementChanged');
+  if (log.action === 'settings.usage_records_changed') {
+    return t('action.usageRecordsChanged');
+  }
   if (log.action === 'user.login_link_used') return t('action.loginLinkUsed');
   if (log.action === 'user.sso_linked') {
     return <Wrapped>{t('action.ssoLinked', { issuer: log.detail ?? '' })}</Wrapped>;

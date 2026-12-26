@@ -22,6 +22,7 @@ const unused = async (): Promise<never> => {
 function setup(answers: Partial<UsageStatsRepository> = {}, tags: TagNameCount[] = []) {
   const stats: UsageStatsRepository = {
     rollup: unused,
+    deleteActiveDaysBefore: unused,
     activeRange: async () => ({ from: '2026-01-05', to: '2026-12-22' }),
     firstEventDay: unused,
     activeUsers: unused,
@@ -217,6 +218,22 @@ describe('getUsageSeries', () => {
     expect(await getUsageSeries(empty, admin, { ...query, from: '2020-01-01' })).toMatchObject({
       recordedSince: null,
       points: [],
+    });
+  });
+
+  it('はじめのほうの記録が残っていない期間は、終わっていても complete にしない', async () => {
+    const deps = setup({
+      activeRange: async () => ({ from: '2026-09-27', to: '2026-12-22' }),
+      activeUsers: async () => new Map(),
+    });
+    const series = await getUsageSeries(deps, admin, { metric: 'active_users', unit: 'month' });
+    expect(series).toMatchObject({
+      points: [
+        { from: '2026-09-01', complete: false },
+        { from: '2026-10-01', complete: true },
+        { from: '2026-11-01', complete: true },
+        { from: '2026-12-01', complete: false },
+      ],
     });
   });
 

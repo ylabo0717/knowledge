@@ -25,7 +25,7 @@ export const USAGE_PAGES = [
 
 export type UsagePage = (typeof USAGE_PAGES)[number][0];
 
-/** 画面の URL で選ぶ、推移の期間。to がなければ今日まで。all なら記録を始めた日から */
+/** 画面の URL で選ぶ、推移の期間。to がなければ今日まで。all なら残っている記録のすべて */
 export interface UsageView {
   unit: UsageUnit;
   to?: string;
@@ -48,7 +48,7 @@ export function usagePath(page: UsagePage, { unit, to, all }: UsageView): string
   return params.size === 0 ? page : `${page}?${params}`;
 }
 
-/** 記録より必ず前の日。API は記録を始めた日より前を返さないので、全期間を頼むのに使う */
+/** 記録より必ず前の日。API は残っている記録より前を返さないので、全期間を頼むのに使う */
 const BEFORE_RECORDS = '2000-01-01';
 
 /** GET /usage/series に渡す期間 */
@@ -121,6 +121,18 @@ export function questTotals({ direct, retried, notOpened, noResults }: UsageSear
   const found = direct + retried;
   const unfound = notOpened + noResults;
   return { found, unfound, all: found + unfound };
+}
+
+/** 終わり方ごとの探しものの数。言葉が残っていないと、言葉を変えて見つかったのかは分からないので、見つかった分をまとめる */
+export function questRows(quests: UsageSearches['quests'], wordsKept: boolean) {
+  const { direct, retried, notOpened, noResults } = quests;
+  const found = wordsKept
+    ? ([
+        ['direct', direct],
+        ['retried', retried],
+      ] as const)
+    : ([['found', direct + retried]] as const);
+  return [...found, ['notOpened', notOpened], ['noResults', noResults]] as const;
 }
 
 /** 公開の確認を開いたノートの数と、公開まで進んだ数 */
