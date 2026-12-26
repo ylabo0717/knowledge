@@ -912,7 +912,9 @@ export class PostgresNoteRepository implements NoteRepository {
           q.tag === undefined ? undefined : sql`${tagKeyText(q.tag)} = any(${notes.tagKeys})`,
           q.title === undefined ? undefined : eq(notes.title, q.title),
           // 探すのは 1 人の書ける下書きだけなので、索引を作らずに持ち主か共同編集者で絞った行を読む
-          ...(q.terms ?? []).map((term) => containsTerm([notes.title, notes.body], term)),
+          ...(q.terms ?? []).map((term) =>
+            containsTerm([notes.title, notes.body], term, q.wholeIdentifiers),
+          ),
           after === undefined
             ? undefined
             : sql`(${pinned}, ${notes.updatedAt}, ${notes.id}) < (${after.pinned ?? false}::boolean, ${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`,

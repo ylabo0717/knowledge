@@ -52,7 +52,7 @@ export function describeManualRepository(name: string, create: () => Promise<Man
       };
       await manual.replaceAll([read, write, searchable('write', 'en', 'ノートを公開する')]);
       const found = async (...terms: string[]) =>
-        (await manual.list('ja', terms)).map(({ slug }) => slug);
+        (await manual.list('ja', { terms })).map(({ slug }) => slug);
       expect(await found('ノート')).toEqual(['read', 'write']);
       expect(await found('公開')).toEqual(['write', 'read']);
       expect(await found('ノート', 'tag')).toEqual(['write']);
@@ -60,6 +60,19 @@ export function describeManualRepository(name: string, create: () => Promise<Man
       expect(await found('%')).toEqual(['read']);
       expect(await found('<p>')).toEqual([]);
       expect(await found('公開', '見つからない')).toEqual([]);
+    });
+
+    it('wholeIdentifiers なら、語の識別子を識別子全体で照合し、題に含むものを先にする並びも同じ照合で決める', async () => {
+      const manual = await create();
+      await manual.replaceAll([
+        { ...searchable('other', 'ja', 'v1.20 の変更'), searchText: '別の版\n' },
+        { ...searchable('mixed', 'ja', 'v1.20 への移行'), searchText: 'v1.2 から移る\n' },
+        { ...searchable('same', 'ja', 'V1.2 の変更'), searchText: '本文\n' },
+      ]);
+      const found = async (wholeIdentifiers?: boolean) =>
+        (await manual.list('ja', { terms: ['v1.2'], wholeIdentifiers })).map(({ slug }) => slug);
+      expect(await found(true)).toEqual(['same', 'mixed']);
+      expect(await found()).toEqual(['other', 'mixed', 'same']);
     });
 
     it('同時に入れ替えても、どれか 1 回分のページだけが残る', async () => {

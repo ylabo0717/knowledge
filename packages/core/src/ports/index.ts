@@ -783,15 +783,21 @@ export interface OwnNoteCounts {
   tags: TagNameCount[];
 }
 
-/** 自分の下書きの一覧（GET /me/drafts と GET /me/notes）の読み方 */
-export interface DraftListQuery {
-  /** このユーザーのノートだけを返す。state が co_editing なら、このユーザーが共同編集者になっているノートだけを返す */
-  userId: string;
+/** 下書き・本・「使い方」を言葉で探す条件（検索の索引を使わず、行をそのまま読む） */
+export interface TextSearch {
   /**
-   * 探す語（濁点などを 1 文字にまとめた形（NFC））。どの語も下書きの題か本文にそのまま含むものだけを返す（英字の大小と、
-   * 下書きが濁点を分けて書いてあるかは区別しない）。省けば絞らない
+   * 探す語（濁点などを 1 文字にまとめた形（NFC））。どの語も、探すところのどれかにそのまま含むものだけを返す（英字の大小と、
+   * 探すところの文字が濁点を分けて書いてあるかは区別しない）。省けば絞らない
    */
   terms?: readonly string[];
+  /** SearchQuery の wholeIdentifiers と同じ（true なら、語の頭と終わりの識別子を識別子全体で照合する）。省けば部分一致 */
+  wholeIdentifiers?: boolean;
+}
+
+/** 自分の下書きの一覧（GET /me/drafts と GET /me/notes）の読み方。言葉は下書きの題と本文から探す */
+export interface DraftListQuery extends TextSearch {
+  /** このユーザーのノートだけを返す。state が co_editing なら、このユーザーが共同編集者になっているノートだけを返す */
+  userId: string;
   /** どのノートを返すか。省けば drafts */
   state?: DraftState;
   /** 下書きにこのタグが付いたものだけを返す */
@@ -1211,8 +1217,8 @@ export interface RenderOptions {
 export interface ManualRepository {
   /** すべてのページを pages に入れ替える。並べる順も pages の順にする。同時に呼ばれたら、あとから呼ばれたほうのページだけが残る */
   replaceAll(pages: SearchableManualPage[]): Promise<void>;
-  /** その言語のページを、並べる順に返す。terms を渡すと、どの語も題か本文に含むページだけにし、どの語も題に含むものを先にする */
-  list(locale: Locale, terms?: readonly string[]): Promise<ManualEntry[]>;
+  /** その言語のページを、並べる順に返す。search に語を渡すと、どの語も題か本文に含むページだけにし、どの語も題に含むものを先にする */
+  list(locale: Locale, search?: TextSearch): Promise<ManualEntry[]>;
   find(locale: Locale, slug: string): Promise<ManualPage | null>;
 }
 
@@ -1677,15 +1683,14 @@ export interface BookCursor {
   id: string;
 }
 
-export interface BookListQuery {
+/** 本の一覧の読み方。言葉は題と紹介文から探す */
+export interface BookListQuery extends TextSearch {
   /** この人が読める本（公開の本と、自分の本）だけを返す */
   readableBy: string;
   /** 作った人のユーザー名 */
   author?: string;
   /** このノートを入れた本だけ */
   note?: string;
-  /** 探す語（NFC）。どの語も題か紹介文にそのまま含む本だけを返す（比べ方は DraftListQuery の terms と同じ）。省けば絞らない */
-  terms?: readonly string[];
   after?: BookCursor;
   limit: number;
 }

@@ -32,6 +32,7 @@ import { requireScope, signedIn } from './authenticate.js';
 import { type AppDeps, currentSemanticSearch, os } from './context.js';
 import { cursorCodec } from './cursor.js';
 import { notePath, summaryOutputs, type ToSummaryOutput } from './notes.js';
+import { matchesWholeIdentifiers } from './search-terms.js';
 import { noteUsage } from './usage.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -302,7 +303,7 @@ export function searchRouter(deps: AppDeps) {
       const terms = searchTerms(input.q, input.match);
       const conditions = conditionsOf({ ...input, terms });
       const hybrid = input.match === 'hybrid';
-      const wholeIdentifiers = hybrid || input.match === 'all';
+      const wholeIdentifiers = matchesWholeIdentifiers(input.match);
       const decoded =
         input.cursor === undefined
           ? undefined

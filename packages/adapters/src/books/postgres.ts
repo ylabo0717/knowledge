@@ -121,7 +121,15 @@ export class PostgresBookRepository implements BookRepository {
     return isUuid(id) ? findOne(this.db, eq(books.id, id)) : null;
   }
 
-  async list({ readableBy, author, note, terms = [], after, limit }: BookListQuery) {
+  async list({
+    readableBy,
+    author,
+    note,
+    terms = [],
+    wholeIdentifiers,
+    after,
+    limit,
+  }: BookListQuery) {
     // 続きがあるかを知るために 1 件多く読む
     const rows = await this.db
       .select(columns)
@@ -141,7 +149,9 @@ export class PostgresBookRepository implements BookRepository {
                   .where(eq(bookNotes.noteId, note)),
               ),
           // 本はノートに比べて少なく、題と紹介文も短いので、索引を作らずに読む
-          ...terms.map((term) => containsTerm([books.title, books.description], term)),
+          ...terms.map((term) =>
+            containsTerm([books.title, books.description], term, wholeIdentifiers),
+          ),
           after === undefined
             ? undefined
             : sql`(${books.updatedAt}, ${books.id}) < (${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`,

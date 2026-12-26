@@ -38,7 +38,7 @@ const memo: OwnNote = {
   updatedAt: '2026-11-26T01:00:00Z',
 };
 const getCounts = vi.fn(async () => counts);
-const list = vi.fn(async () => ({
+const list = vi.fn(async (_input: { match?: string }) => ({
   notes: [memo],
   nextCursor: null,
   highlights: ['予算'],
@@ -49,7 +49,7 @@ vi.mock('../../../lib/api-server', async (original) => ({
   serverApi: async () => ({
     me: {
       notes: {
-        list: () => list(),
+        list: (input: { match?: string }) => list(input),
         counts: () => getCounts(),
       },
     },
@@ -117,6 +117,13 @@ it('件数は、押した先に並ぶ件数と合うときだけ出す', async (
   expect(await shown({ state: 'all', tag: '定例' })).toEqual([undefined, '1']);
   expect(await shown({ state: 'private', tag: '定例' })).toEqual([undefined, undefined]);
   expect(await shown({ state: 'all', q: '予算' })).toEqual([undefined, undefined]);
+});
+
+it('番号の途中にも一致させて探す。検索の結果から移ってきたら、そこと同じ一致のしかたのまま探す', async () => {
+  await ownNotesView({ state: 'all', q: 'ERR_42' });
+  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ match: 'partial' }));
+  await ownNotesView({ state: 'all', q: 'ERR_42', match: 'all' });
+  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ match: 'all' }));
 });
 
 it('検索欄は、開いているノートと状態とタグを保って送る。言葉を外しても、状態とタグは残る', async () => {

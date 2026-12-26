@@ -193,6 +193,18 @@ export function describeBookRepository(name: string, create: () => Promise<BookR
       });
     });
 
+    it('wholeIdentifiers なら、語の識別子を識別子全体で照合する。省けば識別子の途中にも一致する', async () => {
+      const f = await create();
+      await add(f, { id: ordered(1), title: 'ERR_420 の対応' });
+      await add(f, { id: ordered(2), title: '障害の対応', description: 'err_42 のとき' });
+      const list = async (over: { wholeIdentifiers?: boolean }) =>
+        (
+          await f.repository.list({ readableBy: f.alice.id, terms: ['ERR_42'], limit: 10, ...over })
+        ).books.map((b) => b.id);
+      expect(await list({ wholeIdentifiers: true })).toEqual([ordered(2)]);
+      expect((await list({})).toSorted()).toEqual([ordered(1), ordered(2)]);
+    });
+
     it('更新は中身と並びを置き換えてバージョン番号を 1 上げる。番号が違えば何も書かず、いまの本を返す', async () => {
       const f = await create();
       const [n1, n2, n3] = [ordered(1), ordered(2), ordered(3)];

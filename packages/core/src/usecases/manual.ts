@@ -1,7 +1,12 @@
 import type { Locale } from '../domain/locale.js';
 import type { ManualEntry, ManualSource, SearchableManualPage } from '../domain/manual.js';
 import type { Viewer } from '../domain/note.js';
-import type { ManualRepository, MarkdownRenderer, RenderResolvers } from '../ports/index.js';
+import type {
+  ManualRepository,
+  MarkdownRenderer,
+  RenderResolvers,
+  TextSearch,
+} from '../ports/index.js';
 import { isAdmin } from './admin.js';
 
 /** 「使い方」からは、ノート・人・ファイルを指さない（どのデータベースにも同じページを入れるので、指す先がない） */
@@ -60,15 +65,15 @@ export async function replaceManual(
 }
 
 /**
- * 「使い方」の一覧。terms があれば、どの語も含むページだけにする。管理者のページは管理者にだけ並べる。
+ * 「使い方」の一覧。search に語があれば、どの語も含むページだけにする。管理者のページは管理者にだけ並べる。
  * 使わない人の一覧を短くするためで、秘密だからではない（中身はリポジトリで公開している）。だから find では断らない
  */
 export async function listManual(
   deps: { manual: ManualRepository },
   viewer: Viewer,
   locale: Locale,
-  terms?: readonly string[],
+  search?: TextSearch,
 ): Promise<ManualEntry[]> {
-  const entries = await deps.manual.list(locale, terms);
+  const entries = await deps.manual.list(locale, search);
   return isAdmin(viewer) ? entries : entries.filter(({ section }) => section !== 'admin');
 }

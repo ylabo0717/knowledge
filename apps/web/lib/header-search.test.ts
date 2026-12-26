@@ -102,7 +102,7 @@ describe('loadSuggestions', () => {
       items: [draft('n-2')],
     });
     await loadSuggestions(sources, 'a b c d e f g h i', 5);
-    expect(asked).toEqual(['csv all 5', 'a b c d e f g h i literal 5']);
+    expect(asked).toEqual(['csv partial 5', 'a b c d e f g h i literal 5']);
     const failed = await loadSuggestions(
       { ...sources, drafts: async () => Promise.reject(new Error('届かない')) },
       'csv',

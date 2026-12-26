@@ -408,7 +408,7 @@ it('検索の結果の上に、一致した「使い方」のページを 3 件�
   expect(without.body.textContent).toContain(none);
 });
 
-it('本の一覧は、言葉で絞ると言葉を外すリンクを出し、一致する本がなければまだ本がないとは言わない。API が断る語の数なら連続一致を案内する', async () => {
+it('本の一覧は、言葉で絞ると番号の途中にも一致させて探し、言葉を外すリンクを出し、一致する本がなければまだ本がないとは言わない。API が断る語の数なら連続一致を案内する', async () => {
   const words = wordsIn('Books');
   const list = vi.fn(async () => ({ books: [], nextCursor: null }));
   state.api = { ...healthy, books: { ...healthy.books, list } } as unknown as typeof healthy;
@@ -416,7 +416,7 @@ it('本の一覧は、言葉で絞ると言葉を外すリンクを出し、一�
     render(<BooksPage searchParams={params(query)} />);
   expect((await pageOf({})).body.textContent).toContain(words('none'));
   const page = await pageOf({ q: '当番' });
-  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ q: '当番' }));
+  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ q: '当番', match: 'partial' }));
   expect(page.querySelector<HTMLInputElement>('input[name="q"]')?.value).toBe('当番');
   expect(page.querySelector('p a[href="/books"]')).not.toBeNull();
   expect(page.body.textContent).toContain(words('noMatch'));

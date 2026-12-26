@@ -12,7 +12,6 @@ import type { ApiClient, AuthorCount, DraftItem, Note, SearchResult, TagCount } 
 import { draftsNotListed } from './draft-display';
 import { tagOfParam } from './note-display';
 import type { ReadPosition } from './reading-marks';
-import { textMatchOf } from './text-search';
 
 /**
  * ヘッダーの検索の候補を決めて読む手順。
@@ -98,7 +97,7 @@ export async function loadSuggestions(
 ): Promise<Suggestions> {
   const [notes, drafts, tags, authors] = await Promise.allSettled([
     noteSuggestions(sources, q, limit),
-    sources.drafts(q, textMatchOf(suggestionMatch(q)), limit),
+    sources.drafts(q, suggestionMatch(q), limit),
     sources.tags().then((all) => matchingTags(all, q, limit)),
     sources.authors(q, limit),
   ]);

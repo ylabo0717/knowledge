@@ -28,16 +28,20 @@ describe('ownNotesQuery と ownNotesPath', () => {
     expect(ownNotesQuery({ state: 'x', tag: ' ', cursor: ['a', 'b'] })).toEqual({ state: 'all' });
   });
 
-  it('検索の言葉と、既定のすべての語でない一致のしかたを持つ。言葉がなければ一致のしかたも持たない', () => {
+  it('検索の言葉と、既定（番号の途中にも一致）でない一致のしかたを持つ。言葉がなければ一致のしかたも持たない', () => {
     expect(ownNotesQuery({ q: '予算 会議', match: 'literal' })).toEqual({
       state: 'all',
       q: '予算 会議',
       match: 'literal',
     });
-    expect(ownNotesQuery({ q: '予算', match: 'all' })).toEqual({ state: 'all', q: '予算' });
+    expect(ownNotesQuery({ q: '予算', match: 'partial' })).toEqual({ state: 'all', q: '予算' });
     expect(ownNotesQuery({ q: '予算', match: 'x' })).toEqual({ state: 'all', q: '予算' });
     expect(ownNotesQuery({ q: ' ', match: 'literal' })).toEqual({ state: 'all' });
-    expect(ownNotesPath({ state: 'all', q: 'a b', match: 'all' })).toBe('/me/notes?q=a+b');
+    expect(ownNotesPath({ state: 'all', q: 'a b', match: 'partial' })).toBe('/me/notes?q=a+b');
+    // 検索の結果のページから移るときは、同じ番号の下書きだけのまま続きを読む
+    const whole = { state: 'all', q: 'ERR_42', match: 'all' } as const;
+    expect(ownNotesPath(whole)).toBe('/me/notes?q=ERR_42&match=all');
+    expect(ownNotesQuery({ q: 'ERR_42', match: 'all' })).toEqual(whole);
   });
 
   it('既定のすべては URL に書かず、読んだものと同じ絞り込みに戻る', () => {

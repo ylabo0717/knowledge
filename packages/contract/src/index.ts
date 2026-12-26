@@ -832,8 +832,8 @@ export const searchText = z.string().trim().normalize('NFC').min(1).max(SEARCH_Q
 export const searchMatch = z.enum(['all', 'partial', 'literal', 'hybrid']);
 export type SearchMatch = z.infer<typeof searchMatch>;
 
-/** 自分の下書き（GET /me/drafts と GET /me/notes）と本（GET /books）を探すときの一致のしかた。どちらも意味検索の索引に入れないので hybrid はなく、all でも識別子の途中に一致するので partial もない */
-export const textMatch = searchMatch.exclude(['hybrid', 'partial']);
+/** 自分の下書き（GET /me/drafts と GET /me/notes）と本（GET /books）を探すときの一致のしかた。どちらも意味検索の索引に入れないので hybrid はない */
+export const textMatch = searchMatch.exclude(['hybrid']);
 export type TextMatch = z.infer<typeof textMatch>;
 
 /** match を送らなかったときの一致のしかた。前からの API のクライアントと、match のない画面の URL の一致を変えない */
@@ -876,7 +876,7 @@ function limitTerms({ q, match }: z.output<typeof textSearch>, ctx: z.Refinement
     ctx.addIssue({
       code: 'custom',
       path: ['q'],
-      message: `すべての語（match: all）で検索できるのは ${SEARCH_TERMS_MAX} 語までです。語を減らすか、連続一致（match: literal）で検索してください。`,
+      message: `すべての語（match: all・partial）で検索できるのは ${SEARCH_TERMS_MAX} 語までです。語を減らすか、連続一致（match: literal）で検索してください。`,
     });
   }
 }
@@ -4211,7 +4211,7 @@ export const contract = {
         path: '/books',
         summary: '本の一覧',
         description:
-          '本は、いまあるノートを読む順に並べたもの。公開の本と自分の本を、updatedAt（題・紹介文・並びなどを更新した日時。入れたノートの更新では変わらない）の新しい順（同じなら ID の大きい順）に返す。管理者でも他人の非公開の本は返さない。noteCount は、自分が読めるノートだけの数。q を付けると、題か紹介文に q を含む本だけを返す（一致のしかたは match。どの語も含むか、q をそのまま含むか）。入れたノートの題と本文では探さない。note を付けると、そのノートを入れた本だけを返す（自分が読めないノートなら 0 件）。続きは、応答の nextCursor を cursor に付け、同じ絞り込みで読む',
+          '本は、いまあるノートを読む順に並べたもの。公開の本と自分の本を、updatedAt（題・紹介文・並びなどを更新した日時。入れたノートの更新では変わらない）の新しい順（同じなら ID の大きい順）に返す。管理者でも他人の非公開の本は返さない。noteCount は、自分が読めるノートだけの数。q を付けると、題か紹介文に q を含む本だけを返す（一致のしかたは match で、GET /me/drafts と同じ）。入れたノートの題と本文では探さない。note を付けると、そのノートを入れた本だけを返す（自分が読めないノートなら 0 件）。続きは、応答の nextCursor を cursor に付け、同じ絞り込みで読む',
         tags: ['books'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4645,7 +4645,7 @@ export const contract = {
         path: '/manual',
         summary: '使い方のページの一覧',
         description:
-          'このサービスの使い方のページを、読む順に返す。section は分類で、start（はじめに）・read（読む）・write（書く）・admin（管理する）のどれか。admin のページは、画面にログインした管理者にだけ返す。q を付けると、題か本文に q を含むページだけを返す（一致のしかたは match。どの語も含むか、q をそのまま含むか）。題に含むページが先に並ぶ。本文は GET /manual/{slug} で読む',
+          'このサービスの使い方のページを、読む順に返す。section は分類で、start（はじめに）・read（読む）・write（書く）・admin（管理する）のどれか。admin のページは、画面にログインした管理者にだけ返す。q を付けると、題か本文に q を含むページだけを返す（一致のしかたは match で、GET /me/drafts と同じ）。題に含むページが先に並ぶ。本文は GET /manual/{slug} で読む',
         tags: ['manual'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -5220,7 +5220,7 @@ export const contract = {
         path: '/me/drafts',
         summary: '自分の下書き',
         description:
-          '自分のノートのうち、まだ公開していないものと、公開したあとに公開していない変更があるもの（下書きの hasUnpublishedChanges が true）の下書きを、updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）に返す。公開中の版と同じ内容のノートとゴミ箱のノートは含めない。管理者でも、ほかの人の下書きは返さない。題が空の下書きには、本文から作った仮見出し（provisionalTitle）を付ける。本文の断片を含むので、応答には Cache-Control: private, no-store を付ける。q を付けると、下書きの題か本文で探し、一致したところの抜粋（excerpt）を付ける。公開中の版を探す GET /search には下書きが出ないので、自分の書きかけはこちらで探す。match が all（省いたとき）なら空白で区切った語をどれも含むもの、literal なら q をそのまま含むものを返す。索引を使わないので、保存した直後から見つかる。state に unpublished を付けると、まだ公開していないノートだけを返す。続きは、応答の nextCursor を cursor に付け、同じ q・match・state で読む',
+          '自分のノートのうち、まだ公開していないものと、公開したあとに公開していない変更があるもの（下書きの hasUnpublishedChanges が true）の下書きを、updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）に返す。公開中の版と同じ内容のノートとゴミ箱のノートは含めない。管理者でも、ほかの人の下書きは返さない。題が空の下書きには、本文から作った仮見出し（provisionalTitle）を付ける。本文の断片を含むので、応答には Cache-Control: private, no-store を付ける。q を付けると、下書きの題か本文で探し、一致したところの抜粋（excerpt）を付ける。公開中の版を探す GET /search には下書きが出ないので、自分の書きかけはこちらで探す。match が all（省いたとき）なら空白で区切った語をどれも含むもの（ERR_42 のような番号は番号全体で照合する）、partial なら番号の途中にも一致するもの、literal なら q をそのまま含むものを返す。索引を使わないので、保存した直後から見つかる。state に unpublished を付けると、まだ公開していないノートだけを返す。続きは、応答の nextCursor を cursor に付け、同じ q・match・state で読む',
         tags: ['me'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

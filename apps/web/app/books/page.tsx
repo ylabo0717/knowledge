@@ -8,6 +8,7 @@ import { listPage } from '../../lib/list-page';
 import { refusedText } from '../../lib/note-display';
 import { sectionData } from '../../lib/page-failure';
 import { headingTitle } from '../../lib/page-title';
+import { DEFAULT_TEXT_MATCH } from '../../lib/text-search';
 import { EmptyState } from '../empty-state';
 import { ListForm, ListLink, ListStart } from '../list-start';
 import { PagedList } from '../paged-list';
@@ -73,7 +74,8 @@ async function Books({ searchParams }: { searchParams: SearchParams }) {
 async function BookList({ query }: { query: BooksQuery }) {
   const t = await getTranslations('Books');
   const { cursor, ...search } = query;
-  const refused = search.q === undefined ? null : refusedText(search.q, search.match ?? 'all');
+  const refused =
+    search.q === undefined ? null : refusedText(search.q, search.match ?? DEFAULT_TEXT_MATCH);
   if (refused !== null) {
     return (
       <ListStart at={booksPath(query)} label={t('title')}>
@@ -81,7 +83,10 @@ async function BookList({ query }: { query: BooksQuery }) {
       </ListStart>
     );
   }
-  const data = await forPage(booksPath(query), sectionData((await serverApi()).books.list(query)));
+  const data = await forPage(
+    booksPath(query),
+    sectionData((await serverApi()).books.list({ match: DEFAULT_TEXT_MATCH, ...query })),
+  );
   return (
     <PagedList
       page={listPage(cursor, data && { items: data.books, nextCursor: data.nextCursor })}
