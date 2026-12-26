@@ -28,9 +28,7 @@ export async function setUpRoles(
     }
     for (const login of [api, worker]) await setUpLogin(tx, login);
 
-    const apiRole = sql.identifier(api.user);
-    const workerRole = sql.identifier(worker.user);
-    const both = sql`${apiRole}, ${workerRole}`;
+    const both = sql`${sql.identifier(api.user)}, ${sql.identifier(worker.user)}`;
     await tx.execute(sql`grant usage on schema public to ${both}`);
     await tx.execute(
       sql`grant select, insert, update, delete on all tables in schema public to ${both}`,
@@ -38,15 +36,19 @@ export async function setUpRoles(
     await tx.execute(sql`grant usage on all sequences in schema public to ${both}`);
     // 監査ログは書き足すだけ。API やジョブ処理が乗っ取られても、記録を直させず、消させない
     await tx.execute(sql`revoke update, delete on audit_logs from ${both}`);
-
-    await givePgBossTo(tx, worker.user);
-    await tx.execute(sql`grant usage on schema pgboss to ${apiRole}`);
-    await tx.execute(sql`grant select on all tables in schema pgboss to ${apiRole}`);
-    // pg-boss の表は、このあとジョブ処理が初めて起動したときや、pg-boss を上げたときにもできる
-    await tx.execute(
-      sql`alter default privileges for role ${workerRole} in schema pgboss grant select on tables to ${apiRole}`,
-    );
   });
+
+  const apiRole = sql.identifier(api.user);
+  const workerRole = sql.identifier(worker.user);
+  // バックアップから戻すときは、このスキーマを戻さない（deploy/README.md の「戻す」）
+  await db.execute(sql`create schema if not exists pgboss`);
+  await givePgBossTo(db, worker.user);
+  await db.execute(sql`grant usage on schema pgboss to ${apiRole}`);
+  await db.execute(sql`grant select on all tables in schema pgboss to ${apiRole}`);
+  // pg-boss の表は、このあとジョブ処理が初めて起動したときや、pg-boss を上げたときにもできる
+  await db.execute(
+    sql`alter default privileges for role ${workerRole} in schema pgboss grant select on tables to ${apiRole}`,
+  );
 }
 
 type Executor = Pick<Db, 'execute'>;
@@ -67,9 +69,13 @@ async function setUpLogin(tx: Executor, { user, password }: DbLogin): Promise<vo
     end $$`);
 }
 
-/** pg-boss のスキーマと、その中の表・関数・型の持ち主を変える。もう持ち主のものには触れず、ロックも取らない */
-async function givePgBossTo(tx: Executor, owner: string): Promise<void> {
-  const commands = await tx.execute<{ command: string }>(sql`
+/**
+ * pg-boss のスキーマと、その中の表・関数・型の持ち主を変える。もう持ち主のものには触れず、ロックも取らない。
+ * 初めての更新では、前の版の API とジョブ処理が同じ表を使っている。1 つのトランザクションで表を順にロックすると
+ * デッドロックになりうるので、1 つずつ確定させる。途中で落ちても、次に呼べば残りから続く
+ */
+async function givePgBossTo(db: Executor, owner: string): Promise<void> {
+  const commands = await db.execute<{ command: string }>(sql`
     with target as (select 'pgboss'::regnamespace as space, oid as owner, rolname as name from pg_roles where rolname = ${owner})
     select format('alter schema %s owner to %I', space, name) as command
       from target, pg_namespace n where n.oid = space and nspowner <> owner
@@ -82,5 +88,5 @@ async function givePgBossTo(tx: Executor, owner: string): Promise<void> {
     union all
     select format('alter type %s owner to %I', t.oid::regtype, name)
       from target, pg_type t where typnamespace = space and typowner <> owner and typtype = 'e'`);
-  for (const { command } of commands) await tx.execute(sql.raw(command));
+  for (const { command } of commands) await db.execute(sql.raw(command));
 }

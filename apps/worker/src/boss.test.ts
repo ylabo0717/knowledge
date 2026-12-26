@@ -58,6 +58,13 @@ describe.skipIf(!baseUrl)('ジョブ処理の利用者で動かす pg-boss', () 
     expect(await runOneJob()).not.toBeNull();
   });
 
+  // バックアップから戻すときは、ジョブ処理のものだけを除いて戻す（deploy/README.md の「戻す」）
+  it('pg-boss のスキーマごとない DB でも、作り直して動かせる', async () => {
+    await testDb.sql`drop schema pgboss`;
+    await setUpRoles(testDb.db, logins);
+    expect(await runOneJob()).not.toBeNull();
+  });
+
   it('利用者を分ける前にできた表も、そのまま使える', async () => {
     const before = new PgBoss({ connectionString: testDb.url, supervise: false, schedule: false });
     await before.start();

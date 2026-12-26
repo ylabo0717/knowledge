@@ -170,7 +170,7 @@ docker volume rm knowledge_postgres-data              # 前の版のデータを
 tar -xzf knowledge-<新しい版>.tar.gz -C . --strip-components=1
 docker compose pull
 docker compose up -d --wait postgres                  # 新しい版の、空の DB ができる
-docker compose exec -T postgres pg_restore -U knowledge -d knowledge --no-owner --no-privileges --exit-on-error < "$backup/db.dump"
+docker compose exec -T postgres pg_restore -U knowledge -d knowledge --no-owner --no-privileges --exclude-schema=pgboss --exit-on-error < "$backup/db.dump"
 docker compose up -d
 docker compose restart caddy gotenberg otel-collector
 ./record-backup.sh                                    # 入れ直した中身はバックアップにあるので、取れていないと知らされないよう記録する
@@ -426,13 +426,15 @@ docker compose up -d --wait postgres versitygw
 docker compose stop caddy web api worker    # 書き込みを止める
 docker compose exec -T postgres dropdb -U knowledge --if-exists --force knowledge
 docker compose exec -T postgres createdb -U knowledge knowledge
-docker compose exec -T postgres pg_restore -U knowledge -d knowledge --no-owner --no-privileges --exit-on-error < "$backup/db.dump"
+docker compose exec -T postgres pg_restore -U knowledge -d knowledge --no-owner --no-privileges --exclude-schema=pgboss --exit-on-error < "$backup/db.dump"
 docker run --rm -i --volumes-from "$(docker compose ps -q versitygw)" --entrypoint tar \
   "$(docker inspect -f '{{.Image}}' "$(docker compose ps -q postgres)")" \
   --xattrs --xattrs-include='user.*' -C /data -xf - < "$backup/objects.tar"
 docker compose up -d
 ./record-backup.sh                          # 戻した中身はバックアップにあるので、取れていないと知らされないよう記録する
 ```
+
+`--exclude-schema=pgboss` は、ジョブ処理が自分で作り直す表を除く。ジョブ処理が乗っ取られていると、その中に仕込まれた関数が、戻すときに DB の管理者として動いてしまうため、外さない。
 
 ノートを開いて、本文と画像が見えることを確かめる。`GET /changes` でノートの写しを持つほかのシステムがあれば、覚えている `cursor` を捨てて、最初から読み直す（変更の連番もバックアップのときに戻るので、続きから読むと、戻したあとの変更が抜ける）。いざというときに戻せるよう、使い始める前に一度、別のマシンで戻してみる。
 
