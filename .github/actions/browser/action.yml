@@ -4,9 +4,9 @@ description: Playwright の Chromium と、画面の文字の幅に関わるフ�
 runs:
   using: composite
   steps:
-    # パッケージの版はランナーのイメージに合わせて選ばれるので、イメージが替わったら取り直す
+    # ランナーのイメージの版（ImageVersion）は鍵に入れない。イメージは毎週のように少しずつ入れ替わり、そのたびに取り直しになる
     - id: versions
-      run: echo "key=browser-$ImageOS-$ImageVersion-$(pnpm --filter @knowledge/e2e exec playwright --version | tr -dc '0-9.')-$RUNNER_ARCH" >> "$GITHUB_OUTPUT"
+      run: echo "key=browser-$ImageOS-$(pnpm --filter @knowledge/e2e exec playwright --version | tr -dc '0-9.')-$RUNNER_ARCH" >> "$GITHUB_OUTPUT"
       shell: bash
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       id: browser
@@ -15,7 +15,8 @@ runs:
           ~/.cache/ms-playwright
           ~/browser-packages
         key: ${{ steps.versions.outputs.key }}
-    # apt の一覧の更新と取得に 10 秒以上かかるので、取ったパッケージをそのまま入れ直す
+    # apt の取得は、ふだんは 20 秒ほどで、取得先が遅いと 5 分かかる。取ったフォントのパッケージを残しておき、そのまま入れ直す。
+    # Chromium が使うライブラリはランナーのイメージに入っているので、残さない（イメージのものより古い版に戻さないため）
     - env:
         CACHED: ${{ steps.browser.outputs.cache-hit }}
       run: |
@@ -26,6 +27,6 @@ runs:
           echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99keep-packages
           pnpm --filter @knowledge/e2e exec playwright install --with-deps --only-shell chromium
           mkdir ~/browser-packages
-          cp /var/cache/apt/archives/*.deb ~/browser-packages
+          cp /var/cache/apt/archives/{fonts,xfonts}-*.deb ~/browser-packages
         fi
       shell: bash
