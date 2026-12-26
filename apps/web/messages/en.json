@@ -694,7 +694,8 @@
     "match": {
       "all": "All words",
       "literal": "Exact phrase",
-      "hybrid": "Recommended"
+      "hybrid": "Recommended",
+      "partial": "Partial numbers"
     },
     "sort": {
       "relevance": "Best match",
@@ -738,6 +739,7 @@
     "joinOptions": "{first} and {second}",
     "retryScope": "Change search scope from “{scope}” to “{defaultScope}”",
     "retryHalfWidth": "Change “{q}” to “{halfWidth}” (full-width letters and numbers to half-width)",
+    "retryPartial": "Change match from “{match}” to “{partial}” (also show notes that match only part of the number)",
     "retryMatch": "Change match from “{literal}” to “{all}”",
     "retryPeriod": "Change date range from “{period}” to “{anyTime}”",
     "retryTarget": "Change where to search from “{target}” to “{wider}”",

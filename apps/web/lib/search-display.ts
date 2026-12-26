@@ -110,8 +110,16 @@ export function coverageText(
   return t.condition('withNote', { label, note: t.text(`matchedIn.${result.matchedIn}`) });
 }
 
-/** 検索欄で選べる一致のしかた（この順に並べる）。新しく探すときの既定のおすすめ（NEW_SEARCH_MATCH）を先に置く */
-export const matchChoices = ['hybrid', 'all', 'literal'] as const satisfies readonly SearchMatch[];
+/**
+ * 検索欄で選べる一致のしかた（この順に並べる）。新しく探すときの既定のおすすめ（NEW_SEARCH_MATCH）を先に置く。
+ * 番号の部分一致は 0 件のときの提案（searchRetries）から選ぶので、いま選んでいる（current）ときだけ並べる
+ */
+export const matchChoices = (current: SearchMatch): readonly SearchMatch[] => [
+  'hybrid',
+  'all',
+  'literal',
+  ...(current === 'partial' ? (['partial'] as const) : []),
+];
 
 /** おすすめが何で探すかの説明。おすすめを使えないことを伝える文に添える */
 const hybridDescription = (t: SearchWords) =>
@@ -150,7 +158,7 @@ export interface FullTextOnlyNotice {
 }
 
 /**
- * すべての語か連続一致で、おすすめで使えない探すところ（タイトルのみ）か並び順（更新順）を選んでいれば、
+ * おすすめのほかの一致のしかたで、おすすめで使えない探すところ（タイトルのみ）か並び順（更新順）を選んでいれば、
  * おすすめではなく全文検索で探していることと、おすすめに戻すリンク。おすすめで探しているか、使えない条件を選んでいないか、
  * 言葉がおすすめで探せる語の数（契約の SEARCH_TERMS_MAX）を超える（連続一致だけで探せる）なら null
  */
@@ -273,11 +281,13 @@ const halfWidthAlnum = (text: string) =>
 
 /**
  * 提案のもと。いまの条件で出せるなら、何をどう変えるかと、変える条件（1 つ）を返す。並べる順に書く。
+ * hasIdentifiers は、言葉に識別子の語があるか（検索の応答の hasIdentifiers）。
  * 並び順は結果の有無を変えないので変えない
  */
 type RetryRule = (
   query: SearchQuery,
   t: SearchWords,
+  hasIdentifiers: boolean,
 ) => { label: string; change: Partial<SearchQuery> } | null;
 
 /** 言葉で探すときだけの条件（探す対象・言葉・一致のしかた・期間・探すところ）を変える提案 */
@@ -301,6 +311,17 @@ const wordRules: readonly RetryRule[] = [
           change: { q: halfWidth },
         };
   },
+  ({ match }, t, hasIdentifiers) =>
+    // ヘッダーの候補では、入力の途中の番号（ERR_4）に続く番号（ERR_42）のノートが見えていたので、もう一度開けるようにする
+    hasIdentifiers && (match === 'hybrid' || match === 'all')
+      ? {
+          label: t.text('retryPartial', {
+            match: t.condition(`match.${match}`),
+            partial: t.condition('match.partial'),
+          }),
+          change: { match: 'partial' },
+        }
+      : null,
   ({ q, match }, t) =>
     // 空白がなければ一致は変わらない（同じ語の繰り返しは、すべての語なら 1 語で探すので広くなる）。
     // 上限より多ければすべての語では探せない（searchPageStart の tooManyTerms）
@@ -347,15 +368,19 @@ const filterRules: readonly RetryRule[] = [
 
 /**
  * 検索全体で一致がないとき（lib/list-page.ts の none）に出す提案。どれもいまの条件から 1 つだけを変え、押すまで条件は変えない。
- * 条件だけから決め、ほかの検索はしないので、件数も出さず、表示できないノートがあるかを提案から推し量れない。先頭から読む。
+ * 条件と、言葉に識別子の語があるか（hasIdentifiers）だけから決め、ほかの検索はしないので、件数も出さず、表示できないノートがあるかを提案から推し量れない。先頭から読む。
  * 言葉なしで書いた人・タグで絞った一覧（searchPageStart の filtered）では、書いた人かタグを外す提案だけを出し、
  * 外すと絞り込みが残らない（言葉も絞り込みもない案内だけのページになる）ものは出さない。
- * 条件を広げるだけなので、おすすめで探していれば、変えたあともおすすめで使える
+ * 一致のしかたを変えないものは条件を広げるだけなので、おすすめで探していれば、変えたあともおすすめで使える
  */
-export function searchRetries(query: SearchQuery, t: SearchWords): SearchRetry[] {
+export function searchRetries(
+  query: SearchQuery,
+  t: SearchWords,
+  hasIdentifiers = false,
+): SearchRetry[] {
   const rules = query.q === '' ? filterRules : [...wordRules, ...filterRules];
   return rules.flatMap((rule) => {
-    const retry = rule(query, t);
+    const retry = rule(query, t, hasIdentifiers);
     if (retry === null) return [];
     const changed = { ...query, ...retry.change, cursor: undefined };
     if (changed.q === '' && !changed.author && !changed.tag) return [];

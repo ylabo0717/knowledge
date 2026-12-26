@@ -30,7 +30,7 @@ export function setTextSearch(params: URLSearchParams, { q, match }: TextSearch)
 /**
  * 検索の結果のページで、自分の下書きと本と「使い方」も一緒に探す条件。どれにもタグ・期間・ブックマーク・タイトルのみの絞り込みがなく、
  * 絞っているのに絞らないものを混ぜると取り違えるので、そのどれかで絞っていれば探さない（null）。
- * おすすめは、意味検索の索引にどれも入れないので、すべての語で探す
+ * 連続一致でなければ、すべての語で探す（どれも意味検索の索引に入れず、すべての語で番号の途中にも一致する）
  */
 export function besideNotes({
   q,
@@ -41,7 +41,7 @@ export function besideNotes({
   scope,
 }: SearchQuery): TextSearch | null {
   if (tag || period || scope === 'bookmarks' || target === 'title') return null;
-  return { q, match: match === 'hybrid' ? 'all' : match };
+  return { q, match: match === 'literal' ? 'literal' : 'all' };
 }
 
 /** 検索の結果のページで、本と「使い方」も一緒に探す条件（besideNotes）。書いた人の絞り込みはノートの書いた人なので、絞っていれば探さない */

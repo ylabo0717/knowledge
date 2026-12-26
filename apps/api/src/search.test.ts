@@ -1792,13 +1792,14 @@ describe('GET /search の match=hybrid（おすすめ）', () => {
     await s.deliver();
 
     for (const q of ['ERR_42', 'err_42', 'ERR_42 復旧']) {
-      for (const conditions of [
+      const same: Record<string, string>[] = [
         { match: 'hybrid' },
         { match: 'all' },
         { match: 'all', sort: 'updated' },
         { match: 'all', target: 'title' },
         { match: 'all', target: 'withAttachments', sort: 'updated' },
-      ]) {
+      ];
+      for (const conditions of same) {
         expect(idsOf(await s.searchFor({ q, ...conditions }, token))).toEqual([old, current]);
       }
       expect(idsOf(await s.searchFor({ q, match: 'partial' }, token))).toEqual([
@@ -1827,7 +1828,8 @@ describe('GET /search の match=hybrid（おすすめ）', () => {
       (await s.searchFor({ q: 'ERR_42', match, limit: '1' }, token)).nextCursor ?? '';
     const cursors = { all: await cursorOf('all'), partial: await cursorOf('partial') };
     const read = async (match: string, cursor: string) =>
-      (await s.search({ q: 'ERR_42', match, cursor }, token)).status;
+      (await s.request(`/search?${new URLSearchParams({ q: 'ERR_42', match, cursor })}`, token))
+        .status;
     expect(await read('all', cursors.all)).toBe(200);
     expect(await read('partial', cursors.partial)).toBe(200);
     expect(await read('all', cursors.partial)).toBe(400);

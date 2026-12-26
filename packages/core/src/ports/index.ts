@@ -1282,7 +1282,7 @@ export interface SearchQuery extends SearchFilter {
   target: SearchTarget;
   /**
    * true なら、語の頭と終わりの識別子（ERR_42・v1.2 など）を識別子全体で照合する（ERR_42 は ERR_420・ERR_42A に一致しない。
-   * 中核の wholeTermPattern）。おすすめの検索（match が hybrid）で使う。省けば部分一致
+   * 中核の wholeTermPattern）。おすすめとすべての語の検索（match が hybrid・all）で使う。省けば部分一致
    */
   wholeIdentifiers?: boolean;
   sort: SearchSort;
