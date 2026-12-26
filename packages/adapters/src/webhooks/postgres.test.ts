@@ -67,7 +67,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       testDb.db,
       new AesSecretCipher(Buffer.alloc(32, 2)),
     );
-    expect((await after.listDue(0, now))[0]?.secrets).toEqual([]);
+    expect((await after.listDue(0, now))[0]?.secrets).toBeNull();
     const third = await rotate(after);
     expect((await after.listDue(0, now))[0]?.secrets).toEqual([third?.secret]);
   });

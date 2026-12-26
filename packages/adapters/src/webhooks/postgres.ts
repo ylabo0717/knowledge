@@ -77,22 +77,25 @@ export class PostgresWebhookRepository implements WebhookRepository {
     if (!isUuid(id)) return null;
     const secret = newWebhookSecret();
     return this.db.transaction(async (tx) => {
-      const [before] = await tx
-        .select({ secret: webhooks.secret, previousSecrets: webhooks.previousSecrets })
+      const [locked] = await tx
+        .select({
+          ...columns,
+          secret: webhooks.secret,
+          previousSecrets: webhooks.previousSecrets,
+        })
         .from(webhooks)
         .where(eq(webhooks.id, id))
         .for('update');
-      if (!before) return null;
+      if (!locked) return null;
+      const { secret: current, previousSecrets: before, ...row } = locked;
       const previousSecrets = [
-        { secret: before.secret, until: previousUntil.toISOString() },
-        ...unexpired(before.previousSecrets, now),
+        { secret: current, until: previousUntil.toISOString() },
+        ...unexpired(before, now),
       ];
-      const [row] = await tx
+      await tx
         .update(webhooks)
         .set({ secret: this.cipher.seal(secret), previousSecrets })
-        .where(eq(webhooks.id, id))
-        .returning(columns);
-      if (!row) throw new Error(`Webhook ${id} を書けなかった`);
+        .where(eq(webhooks.id, id));
       await tx.insert(auditLogs).values(auditRow(audit(row.url)));
       return { webhook: toWebhook(row), secret };
     });
@@ -141,7 +144,7 @@ export class PostgresWebhookRepository implements WebhookRepository {
       );
     return rows.map(({ secret, previousSecrets, ...row }) => {
       const current = this.cipher.open(secret);
-      if (current === null) return { ...row, secrets: [] };
+      if (current === null) return { ...row, secrets: null };
       const previous = unexpired(previousSecrets, now)
         .map((p) => this.cipher.open(p.secret))
         .filter((opened) => opened !== null);

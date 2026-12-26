@@ -2689,12 +2689,15 @@ export interface EventOutbox {
 
 /* ---------- Webhook ---------- */
 
+/** 署名に使う秘密の値。新しいものから並ぶ。署名のない知らせを送らないよう、空にできない型にする */
+export type WebhookSecrets = [string, ...string[]];
+
 /** 知らせを送る時刻が来た送り先 */
 export interface DueWebhook {
   id: string;
   url: string;
-  /** 署名に使う秘密の値。新しい順で、交換してからしばらくは前の値も入る。いまの値を読めなければ空 */
-  secrets: string[];
+  /** 署名に使う秘密の値。新しい順で、交換してからしばらくは前の値も入る。いまの値を読めなければ null */
+  secrets: WebhookSecrets | null;
   /** 続けて失敗した回数 */
   attempts: number;
 }
@@ -2744,10 +2747,10 @@ export interface WebhookRepository {
 export type WebhookSendResult =
   { kind: 'delivered' } | { kind: 'failed'; reason: WebhookFailure; code: string | null };
 
-/** 送り先へ知らせを送る口。受け取った側が確かめられるよう、secrets のそれぞれで署名する（1 つ以上渡す）。届かなくても投げず、結果で返す */
+/** 送り先へ知らせを送る口。受け取った側が確かめられるよう、secrets のそれぞれで署名する。届かなくても投げず、結果で返す */
 export interface WebhookSender {
   send(
-    target: Pick<DueWebhook, 'url' | 'secrets'>,
+    target: { url: string; secrets: WebhookSecrets },
     message: WebhookMessage,
   ): Promise<WebhookSendResult>;
 }

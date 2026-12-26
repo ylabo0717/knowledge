@@ -1,3 +1,4 @@
+import type { AuditEntry } from '../domain/audit.js';
 import type { Viewer } from '../domain/note.js';
 import {
   nextWebhookAttemptAt,
@@ -16,6 +17,15 @@ import type {
   WebhookSendResult,
 } from '../ports/index.js';
 import { isAdmin } from './admin.js';
+
+/** 監査ログの記録。URL のパスとクエリーには合言葉が入ることがあるので、オリジンだけを残す */
+const webhookAudit = (
+  viewer: Viewer,
+  action: 'webhook.created' | 'webhook.secret_rotated' | 'webhook.deleted',
+  targetId: string,
+  url: string,
+  at: Date,
+): AuditEntry => ({ actorId: viewer.userId, action, targetId, detail: urlOrigin(url), at });
 
 /** 登録した送り先を、新しい順に返す。管理者だけが使える */
 export async function listWebhooks(
@@ -37,13 +47,7 @@ export async function addWebhook(
   const now = deps.clock.now();
   return deps.webhooks.create(
     { id, url, createdBy: viewer.userId, createdAt: now },
-    {
-      actorId: viewer.userId,
-      action: 'webhook.created',
-      targetId: id,
-      detail: urlOrigin(url),
-      at: now,
-    },
+    webhookAudit(viewer, 'webhook.created', id, url, now),
   );
 }
 
@@ -54,13 +58,9 @@ export async function deleteWebhook(
   id: string,
 ): Promise<'deleted' | 'forbidden'> {
   if (!isAdmin(viewer)) return 'forbidden';
-  await deps.webhooks.delete(id, (url) => ({
-    actorId: viewer.userId,
-    action: 'webhook.deleted',
-    targetId: id,
-    detail: urlOrigin(url),
-    at: deps.clock.now(),
-  }));
+  await deps.webhooks.delete(id, (url) =>
+    webhookAudit(viewer, 'webhook.deleted', id, url, deps.clock.now()),
+  );
   return 'deleted';
 }
 
@@ -73,13 +73,9 @@ export async function rotateWebhookSecret(
   if (!isAdmin(viewer)) return 'forbidden';
   const now = deps.clock.now();
   const previousUntil = new Date(now.getTime() + WEBHOOK_SECRET_OVERLAP_MS);
-  const rotated = await deps.webhooks.rotateSecret(id, { now, previousUntil }, (url) => ({
-    actorId: viewer.userId,
-    action: 'webhook.secret_rotated',
-    targetId: id,
-    detail: urlOrigin(url),
-    at: now,
-  }));
+  const rotated = await deps.webhooks.rotateSecret(id, { now, previousUntil }, (url) =>
+    webhookAudit(viewer, 'webhook.secret_rotated', id, url, now),
+  );
   return rotated === null ? 'not_found' : { ...rotated, previousUntil };
 }
 
@@ -136,7 +132,7 @@ async function deliverTo(
 ): Promise<FailedWebhook | null> {
   // 署名のない知らせは、受け取る側が本物か確かめられないので送らない
   const result: WebhookSendResult =
-    secrets.length === 0
+    secrets === null
       ? { kind: 'failed', reason: 'SECRET_UNREADABLE', code: null }
       : await sender.send(
           { url, secrets },

@@ -6,6 +6,7 @@ import { isIP, type LookupFunction } from 'node:net';
 import type {
   WebhookFailure,
   WebhookMessage,
+  WebhookSecrets,
   WebhookSender,
   WebhookSendResult,
 } from '@knowledge/core';
@@ -46,7 +47,7 @@ export class HttpWebhookSender implements WebhookSender {
   }
 
   async send(
-    target: { url: string; secrets: string[] },
+    target: { url: string; secrets: WebhookSecrets },
     { id, type, at }: WebhookMessage,
   ): Promise<WebhookSendResult> {
     const url = new URL(target.url);

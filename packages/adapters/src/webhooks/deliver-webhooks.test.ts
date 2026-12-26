@@ -202,7 +202,7 @@ describe('deliverWebhooks', () => {
   it('署名の値を読めない送り先には、署名のない知らせを送らずに SECRET_UNREADABLE の失敗にする', async () => {
     const s = await setup(A);
     const [due] = await s.webhooks.listDue(0, start);
-    s.webhooks.listDue = async () => (due ? [{ ...due, secrets: [] }] : []);
+    s.webhooks.listDue = async () => (due ? [{ ...due, secrets: null }] : []);
     expect((await s.deliver()).failed).toMatchObject([
       { reason: 'SECRET_UNREADABLE', attempts: 1 },
     ]);
