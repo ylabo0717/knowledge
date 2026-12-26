@@ -859,7 +859,7 @@ export function searchTerms(q: string, match: SearchMatch): string[] {
 }
 
 /**
- * 自分の下書きを題か本文で（GET /me/drafts と GET /me/notes）、本を題か紹介文で（GET /books）探す条件。
+ * 自分の下書きを題か本文で（GET /me/drafts と GET /me/notes）、本を題か紹介文で（GET /books）、「使い方」を題か本文で（GET /manual）探す条件。
  * ほかの条件を足してから limitTerms を付ける
  */
 const textSearch = z.object({
@@ -4631,11 +4631,11 @@ export const contract = {
         path: '/manual',
         summary: '使い方のページの一覧',
         description:
-          'このサービスの使い方のページを、読む順に返す。section は分類で、start（はじめに）・read（読む）・write（書く）・admin（管理する）のどれか。admin のページは、画面にログインした管理者にだけ返す。本文は GET /manual/{slug} で読む',
+          'このサービスの使い方のページを、読む順に返す。section は分類で、start（はじめに）・read（読む）・write（書く）・admin（管理する）のどれか。admin のページは、画面にログインした管理者にだけ返す。q を付けると、題か本文に q を含むページだけを返す（一致のしかたは match。どの語も含むか、q をそのまま含むか）。題に含むページが先に並ぶ。本文は GET /manual/{slug} で読む',
         tags: ['manual'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
-      .input(z.object({ locale }))
+      .input(textSearch.extend({ locale }).superRefine(limitTerms))
       .output(z.object({ pages: z.array(manualEntry) })),
 
     get: reader
@@ -4643,7 +4643,8 @@ export const contract = {
         method: 'GET',
         path: '/manual/{slug}',
         summary: '使い方のページの取得',
-        description: '本文は html で返す。題は html に含まない',
+        description:
+          '本文は、画面に出す html と、画面の写真を除いた markdown で返す。どちらも題を含まない',
         tags: ['manual'],
       })
       .errors({
@@ -4652,7 +4653,7 @@ export const contract = {
         MANUAL_PAGE_NOT_FOUND: errors.MANUAL_PAGE_NOT_FOUND,
       })
       .input(z.object({ slug: z.string(), locale }))
-      .output(manualEntry.extend({ html: z.string() })),
+      .output(manualEntry.extend({ html: z.string(), markdown: z.string() })),
   },
 
   announcement: sessionOnly

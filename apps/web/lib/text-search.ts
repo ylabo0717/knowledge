@@ -1,7 +1,7 @@
 import type { TextMatch } from '@knowledge/contract';
 import type { SearchQuery } from './note-display';
 
-/** 自分の下書きか本を言葉で探す条件（GET /me/drafts・GET /me/notes・GET /books の q と match）。match を省けばすべての語 */
+/** 自分の下書きか本か「使い方」を言葉で探す条件（GET /me/drafts・GET /me/notes・GET /books・GET /manual の q と match）。match を省けばすべての語 */
 export interface TextSearch {
   q?: string | undefined;
   match?: TextMatch | undefined;
@@ -28,9 +28,9 @@ export function setTextSearch(params: URLSearchParams, { q, match }: TextSearch)
 }
 
 /**
- * 検索の結果のページで、自分の下書きと本も一緒に探す条件。どちらにもタグ・期間・ブックマーク・タイトルのみの絞り込みがなく、
+ * 検索の結果のページで、自分の下書きと本と「使い方」も一緒に探す条件。どれにもタグ・期間・ブックマーク・タイトルのみの絞り込みがなく、
  * 絞っているのに絞らないものを混ぜると取り違えるので、そのどれかで絞っていれば探さない（null）。
- * おすすめは、意味検索の索引に下書きも本も入れないので、すべての語で探す
+ * おすすめは、意味検索の索引にどれも入れないので、すべての語で探す
  */
 export function besideNotes({
   q,
@@ -43,3 +43,7 @@ export function besideNotes({
   if (tag || period || scope === 'bookmarks' || target === 'title') return null;
   return { q, match: match === 'hybrid' ? 'all' : match };
 }
+
+/** 検索の結果のページで、本と「使い方」も一緒に探す条件（besideNotes）。書いた人の絞り込みはノートの書いた人なので、絞っていれば探さない */
+export const besideNotesByAnyone = (query: SearchQuery): TextSearch | null =>
+  query.author ? null : besideNotes(query);
