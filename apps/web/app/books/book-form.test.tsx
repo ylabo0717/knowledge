@@ -302,6 +302,18 @@ it('もう入っているノートばかりのページは飛ばし、見つけ�
   expect(api.sent).toEqual([]);
 });
 
+it('書いた人が古いとしたノートは、候補でも、足したあとの並びでも「古い情報」と分かる', async () => {
+  api.pages = [[{ ...note('d', 'D'), status: 'outdated' }]];
+  await find('検索');
+  expect(document.querySelector('[role=option]')?.textContent).toContain('古い情報');
+  await key('ArrowDown');
+  await key('Enter');
+  const marked = [...document.querySelectorAll('ol > li')].map((row) =>
+    row.textContent.includes('古い情報'),
+  );
+  expect(marked).toEqual([false, false, false, true]);
+});
+
 it('上限まで足すと、消えた欄のフォーカスを案内へ移す', async () => {
   const notes = Array.from({ length: BOOK_NOTES_MAX - 1 }, (_, i) => note(`n${i}`, `N${i}`));
   await show({ ...book, id: 'book-2', notes, outline: notesOf(...notes.map(({ id }) => id)) });

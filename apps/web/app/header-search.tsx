@@ -44,6 +44,7 @@ import { useNoteWords } from '../lib/use-note-words';
 import { DraftSummary } from './draft-meta';
 import { Highlighted } from './highlighted';
 import { newNoteMove } from './new-note-link';
+import { OutdatedMark } from './outdated-mark';
 import { useSettledMove } from './settled-link';
 import { todayNoteMove } from './today-note-link';
 import { UserAvatar } from './user-avatar';
@@ -233,7 +234,7 @@ function SearchPanel({
                         value={`recent:${note.id}`}
                         href={`/notes/${encodeURIComponent(note.id)}`}
                       >
-                        <NoteLine title={note.title} author={note.author} />
+                        <NoteLine note={note} />
                       </CommandLinkItem>
                     ))}
                   </CommandGroup>
@@ -306,20 +307,22 @@ function notesCount(notes: Suggestions['notes'], t: Words<'HeaderSearch'>): stri
 }
 
 function NoteLine({
-  title,
-  author,
+  note,
   excerpt,
 }: {
-  title: string;
-  author: Note['author'];
+  note: Pick<Note, 'title' | 'author' | 'status'>;
   /** 番号で探したときの本文の抜粋（題に番号がなくても、どの番号の記事かが見えるように）と、印を付ける正規表現 */
   excerpt?: { text: string; patterns: readonly string[] };
 }) {
   const { displayTitle, authorName } = useNoteWords();
   return (
     <span className="grid min-w-0">
-      <span className="truncate font-semibold">{displayTitle(title)}</span>
-      <span className="truncate text-meta text-muted">{authorName(author)}</span>
+      <span className="truncate font-semibold">{displayTitle(note.title)}</span>
+      {/* 長い題を切り詰めても見えるよう、印は題の行に置かない */}
+      <span className="flex min-w-0 items-center gap-1.5 text-meta text-muted">
+        <OutdatedMark status={note.status} />{' '}
+        <span className="truncate">{authorName(note.author)}</span>
+      </span>
       {excerpt && (
         <span className="line-clamp-2 wrap-anywhere text-meta text-muted">
           <Highlighted text={excerpt.text} patterns={excerpt.patterns} />
@@ -347,11 +350,7 @@ function NoteSuggestion({
 }) {
   return (
     <CommandLinkItem value={`note:${note.id}`} href={note.url} {...usageRank(rank)}>
-      <NoteLine
-        title={note.title}
-        author={note.author}
-        excerpt={numbered ? { text: note.excerpt, patterns } : undefined}
-      />
+      <NoteLine note={note} excerpt={numbered ? { text: note.excerpt, patterns } : undefined} />
     </CommandLinkItem>
   );
 }

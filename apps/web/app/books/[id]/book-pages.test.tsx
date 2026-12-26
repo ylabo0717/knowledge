@@ -33,6 +33,7 @@ const note = {
   title: '手順',
   author,
   visibility: 'private',
+  status: 'normal',
   updatedAt: '2026-12-01T00:00:00.000Z',
 };
 /** 作った人に届く本。ほかの人には noteIds と outline が null で届く */
@@ -126,4 +127,13 @@ it('編集画面は、作った人だけに出し、ほかの人は本のペー�
   });
   await expect(textOf(<EditBookPage params={params} />, theirsOf(book))).rejects.toThrow('移った');
   expect(redirect).toHaveBeenCalledWith('/books/b-1');
+});
+
+it('書いた人が古いとしたノートは、開く前に分かるよう、目次のリンクの名前に「古い情報」が入る', async () => {
+  const notes = [note, { ...note, id: 'n-2', title: '前の手順', status: 'outdated' }];
+  const html = await textOf(<BookPage params={params} />, theirsOf({ ...book, notes }));
+  const links = new DOMParser()
+    .parseFromString(html, 'text/html')
+    .querySelectorAll('a[href*="?book="]');
+  expect([...links].map((a) => a.textContent?.trim())).toEqual(['手順', '前の手順 古い情報']);
 });

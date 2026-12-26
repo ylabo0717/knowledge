@@ -26,11 +26,12 @@ import { useNoteWords } from '../../../lib/use-note-words';
 import { EmptyState } from '../../empty-state';
 import { Highlighted } from '../../highlighted';
 import { ListForm, ListLink, ListStart } from '../../list-start';
+import { OutdatedMark } from '../../outdated-mark';
 import { ListFailed, Pager } from '../../paged-list';
 import { RefusedQuery } from '../../refused-query';
 import { SearchField } from '../../search-form';
 import { SettledLink } from '../../settled-link';
-import { aiBadge, badge, noteMeta, outdatedBadge, ownNotesShortcut, textLink } from '../../styles';
+import { aiBadge, badge, noteMeta, ownNotesShortcut, textLink } from '../../styles';
 import { TodayNoteLink } from '../../today-note-link';
 import { PinButton } from './pin-button';
 
@@ -380,9 +381,7 @@ function OwnNoteRow({
               {label}
             </span>
           ))}
-          {note.status === 'outdated' && (
-            <span className={outdatedBadge}>{words.t('outdated')}</span>
-          )}
+          <OutdatedMark status={note.status} />
           {ai && (
             <span className={aiBadge} title={ai}>
               AI

@@ -36,7 +36,7 @@ export const bookNotePath = (bookId: string, noteId: string): string =>
 
 /** 読む画面に出す、開いている本。index は、いま読んでいるノートの notes での位置 */
 export interface OpenBook extends Pick<Book, 'id' | 'title' | 'emoji' | 'headings'> {
-  notes: Pick<NoteSummary, 'id' | 'title'>[];
+  notes: Pick<NoteSummary, 'id' | 'title' | 'status'>[];
   index: number;
 }
 
@@ -51,7 +51,7 @@ export function openBook(
     id,
     title,
     emoji,
-    notes: notes.map((note) => ({ id: note.id, title: note.title })),
+    notes: notes.map((note) => ({ id: note.id, title: note.title, status: note.status })),
     headings,
     index,
   };
@@ -84,7 +84,7 @@ export function bookSections<T extends { id: string }>({
 }
 
 /** 本の編集画面で並べるノート */
-export type BookRowNote = Pick<NoteSummary, 'id' | 'title' | 'author' | 'visibility'>;
+export type BookRowNote = Pick<NoteSummary, 'id' | 'title' | 'author' | 'visibility' | 'status'>;
 
 /** 本の編集画面で並べる 1 件。note が null なら、入れたあとに読めなくなったノート。見出しの id は、行を見分けるための画面だけの鍵 */
 export type BookRow =
