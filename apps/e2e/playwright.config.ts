@@ -7,8 +7,12 @@ process.loadEnvFile(new URL('../../.env.example', import.meta.url));
 
 const web = 'http://localhost:3000';
 const ci = Boolean(process.env.CI);
-/** API とジョブ処理の DB の接続先。CI では、本番と同じく権限を絞った利用者にする */
-const databaseUrl = (name: string) => process.env[name] ?? process.env.DATABASE_URL ?? '';
+/** API とジョブ処理の DB の接続先。CI では、本番と同じく権限を絞った利用者にする。渡し忘れて、何でもできる利用者で通ってしまわないようにする */
+function databaseUrl(name: string): string {
+  const url = process.env[name] ?? (ci ? undefined : process.env.DATABASE_URL);
+  if (url === undefined) throw new Error(`${name} が設定されていません`);
+  return url;
+}
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
 /**
