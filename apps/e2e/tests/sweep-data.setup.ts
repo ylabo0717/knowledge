@@ -4,6 +4,8 @@ import { ADMIN_STATE, savePlaces } from './sweep-data.ts';
 
 test('全ページの巡回のデータを用意する', async ({ page, reader }) => {
   await signInAsAdmin(page);
-  savePlaces(await fillWithAwkwardData(page, reader));
+  const places = await fillWithAwkwardData(page, reader);
+  // 保存先のフォルダーがなければ、ここで作られる
   await page.context().storageState({ path: ADMIN_STATE });
+  savePlaces(places);
 });
