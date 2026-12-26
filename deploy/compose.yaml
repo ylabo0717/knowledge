@@ -175,7 +175,7 @@ services:
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
       EMBEDDING_MODEL_REVISION: ${EMBEDDING_MODEL_REVISION:-}
       EMBEDDING_MIN_SIMILARITY: ${EMBEDDING_MIN_SIMILARITY:-}
-      # 管理画面で決める送り先を限るホスト（deploy/README.md の「送信先を限る」）。API は決めるとき、ジョブ処理は送るときに照合する
+      # 管理画面で決める送り先を限るホスト（deploy/README.md の「送信先を限る」）。API は決めるときと検索語を送るとき、ジョブ処理は送るときに照合する
       OUTBOUND_ALLOWED_HOSTS: ${OUTBOUND_ALLOWED_HOSTS:-}
 
   worker:

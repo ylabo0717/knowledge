@@ -178,7 +178,7 @@ describe('OUTBOUND_ALLOWED_HOSTS', () => {
     'http://[fd00::5]/',
     'https://検索.example.com/',
   ])('書いたホストの %s へは送れる', (url) => {
-    expect(allows('Search.example.com, 10.0.0.5,fd00:0::5,検索.example.com', url)).toBe(true);
+    expect(allows('Search.example.com, 10.0.0.5,fd00:0::5，検索.example.com', url)).toBe(true);
   });
 
   it.each([
@@ -210,6 +210,8 @@ describe('OUTBOUND_ALLOWED_HOSTS', () => {
     '*.example.com',
     'a b',
     'user@search.example.com',
+    'b.example.com;c.example.com',
+    'b.example.com、c.example.com',
   ])('ホストの名前でない「%s」があれば、起動を止める', (written) => {
     expect(() => allows(`a.example.com,${written}`, 'https://a.example.com/')).toThrow(
       /^OUTBOUND_ALLOWED_HOSTS /,

@@ -102,8 +102,8 @@ export function outboundPolicyFromEnv(env: Env): OutboundPolicy {
 function hostnameOf(written: string): string {
   const host = isIPv6(written) ? `[${written}]` : written;
   const url = URL.parse(`http://${host}`);
-  // ポートの 80 は URL が落とすので、: も見る。* は URL としては読めるが、どのホストとも一致しない
-  if (url === null || url.href !== `http://${url.hostname}/` || /[/*]|:\d+$/.test(host)) {
+  // ポートの 80 は URL が落とすので、: も見る。* と、カンマの代わりに書いた区切りは、URL としては読めるが、どのホストとも一致しない
+  if (url === null || url.href !== `http://${url.hostname}/` || /[/*;、]|:\d+$/.test(host)) {
     throw new Error(
       `OUTBOUND_ALLOWED_HOSTS の「${written}」はホストの名前として使えません。https:// やポートを付けず、search.example.com の形で書いてください`,
     );

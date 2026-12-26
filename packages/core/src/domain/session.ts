@@ -85,9 +85,10 @@ export function emailDomain(email: string): string | null {
  */
 export function parseAddressList(value: string | undefined): ReadonlySet<string> {
   return new Set(
-    (value ?? '')
+    // 区切る前にまとめるので、全角のカンマでも区切れる
+    normalizeEmail(value ?? '')
       .split(',')
-      .map((item) => normalizeEmail(item))
+      .map((item) => item.trim())
       .filter((item) => item !== ''),
   );
 }
