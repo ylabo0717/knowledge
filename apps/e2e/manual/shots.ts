@@ -60,8 +60,8 @@ async function mark(page: Page, marks: Locator[]) {
       const number = document.createElement('div');
       number.textContent = String(index + 1);
       number.style.cssText =
-        // 画面の上の端にあるものでは、番号が切れないように下げる
-        `position:absolute;left:-14px;top:${Math.max(-14, 5 - box.y)}px;width:26px;height:26px;border-radius:50%;background:#d9480f;color:#fff;font:700 16px/26px sans-serif;text-align:center`;
+        // 画面の上か左の端にあるものでは、番号が切れないように中へ寄せる
+        `position:absolute;left:${Math.max(-14, 5 - box.x)}px;top:${Math.max(-14, 5 - box.y)}px;width:26px;height:26px;border-radius:50%;background:#d9480f;color:#fff;font:700 16px/26px sans-serif;text-align:center`;
       frame.append(number);
       layer.append(frame);
     }
@@ -120,16 +120,19 @@ export function shots(
             const box = await area.boundingBox();
             if (box === null) throw new Error(`${name} に撮る範囲がない`);
             const { width, height } = page.viewportSize() ?? box;
-            const x = Math.max(0, box.x - 20);
+            const targets = await Promise.all(marks.map((target) => target.boundingBox()));
+            // 撮る範囲の左の外に浮くものは、番号まで入るように広げる
+            const x = Math.max(
+              0,
+              Math.min(box.x - 20, ...targets.map((at) => (at?.x ?? box.x) - NUMBER_OUTSET)),
+            );
             const y = Math.max(0, box.y - 20);
             const right = Math.min(width, box.x + box.width + 20);
             const bottom = Math.min(height, box.y + box.height + 20);
             // 本文の欄のように大きなものは、下が切れていてもよい。左上の番号と始まりは写す
-            for (const [index, target] of marks.entries()) {
-              const at = await target.boundingBox();
+            for (const [index, at] of targets.entries()) {
               if (
                 at === null ||
-                at.x - NUMBER_OUTSET < x ||
                 Math.max(0, at.y - NUMBER_OUTSET) < y ||
                 at.x + Math.min(at.width, 30) > right ||
                 at.y + Math.min(at.height, 30) > bottom
