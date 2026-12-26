@@ -995,34 +995,29 @@ export async function changeVisibility(
     if (publishedRevisionChanged(current, expected)) return { kind: 'target_changed' };
     if (current.visibility === visibility) return { kind: 'unchanged' };
     const { publishedRevision, sharedRevision } = current;
-    const share =
-      visibility === 'public' &&
-      publishedRevision !== null &&
-      sharedRevision?.number !== publishedRevision.number
-        ? shareOf(current, publishedRevision.body)
+    // ここで初めてほかの人に見せる版
+    const shown =
+      visibility === 'public' && publishedRevision?.number !== sharedRevision?.number
+        ? publishedRevision
         : null;
+    const share = shown && shareOf(current, shown.body);
     // 見せる版を、前に見せた版と比べて、公開と同じ文字数の決まりでフィードに流す。
     // 前に流した時刻は、ほかの人に見せていない版のものかもしれないので、間隔は問わない
     const kind =
-      share === null || publishedRevision === null
-        ? null
-        : feedKindOf({
-            previousBody: sharedRevision?.body ?? null,
-            body: publishedRevision.body,
-            lastFeedAt: null,
-            now: at,
-          });
-    const feed =
-      kind === null || publishedRevision === null
-        ? {}
-        : {
-            feed: {
-              revisionId: publishedRevision.id,
-              kind,
-              authorType: publishedRevision.authorType,
-              at: at.toISOString(),
-            },
-          };
+      shown &&
+      feedKindOf({
+        previousBody: sharedRevision?.body ?? null,
+        body: shown.body,
+        lastFeedAt: null,
+        now: at,
+      });
+    const feed = shown &&
+      kind && {
+        revisionId: shown.id,
+        kind,
+        authorType: shown.authorType,
+        at: at.toISOString(),
+      };
     return {
       kind: 'write',
       change: {
@@ -1032,9 +1027,9 @@ export async function changeVisibility(
         at,
         trash: null,
         share,
-        ...(kind === null ? {} : { lastFeedAt: at }),
+        ...(feed && { lastFeedAt: at }),
         events: [
-          { type: 'note.visibility_changed', noteId: id, ...feed },
+          { type: 'note.visibility_changed', noteId: id, ...(feed && { feed }) },
           ...firstShared(id, current, share),
         ],
       },
