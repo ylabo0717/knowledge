@@ -593,6 +593,8 @@ it('コメントと下書きを確かめ終えるまでは反映できない。�
   await click(retry);
   expect(alertText()).toBeUndefined();
   expect(document.body.textContent).toContain('コメント 4 件も見えるようになります。');
+  // 件数と中身がずれないよう、ページのコメントの一覧も読み直す
+  expect(refresh).toHaveBeenCalledTimes(1);
   // 読めるとボタンは消えるので、確かめるもののすぐ前の文へ移す。ノートの題へは飛ばない
   expect(document.activeElement?.textContent).toBe(
     '反映すると、ログインした人は全員読めるようになります。',
@@ -778,6 +780,24 @@ it('反映する直前の読み直しの間に公開範囲も変わっていた�
   await arrive('private');
   comments.list.mockReturnValueOnce(new Promise(() => {}));
   await choosePublic();
+  expect(document.body.textContent).toContain('コメントと下書きを確認中…');
+  expect(document.body.textContent).not.toContain('コメント 4 件');
+});
+
+it('「再読み込み」の途中でキャンセルしたら、次に広げるときに、その結果を見せない', async () => {
+  comments.list.mockRejectedValueOnce(lost);
+  await choosePublic();
+  let finish = (_: unknown) => {};
+  comments.list.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await click(button('再読み込み'));
+  await click(button('キャンセル'));
+  comments.list.mockReturnValueOnce(new Promise(() => {}));
+  await choosePublic();
+  await act(async () => finish({ comments: threads }));
   expect(document.body.textContent).toContain('コメントと下書きを確認中…');
   expect(document.body.textContent).not.toContain('コメント 4 件');
 });
