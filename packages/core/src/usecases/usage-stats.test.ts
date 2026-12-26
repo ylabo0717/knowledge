@@ -128,6 +128,7 @@ describe('getUsageSeries', () => {
           from: '2026-12-07',
           to: '2026-12-13',
           complete: true,
+          recordsMissing: false,
           users: 7,
           continuing: 4,
           returning: 2,
@@ -137,6 +138,7 @@ describe('getUsageSeries', () => {
           from: '2026-12-14',
           to: '2026-12-20',
           complete: true,
+          recordsMissing: false,
           users: 0,
           continuing: 0,
           returning: 0,
@@ -146,6 +148,7 @@ describe('getUsageSeries', () => {
           from: '2026-12-21',
           to: '2026-12-27',
           complete: false,
+          recordsMissing: false,
           users: 1,
           continuing: 1,
           returning: 0,
@@ -229,10 +232,10 @@ describe('getUsageSeries', () => {
     const series = await getUsageSeries(deps, admin, { metric: 'active_users', unit: 'month' });
     expect(series).toMatchObject({
       points: [
-        { from: '2026-09-01', complete: false },
-        { from: '2026-10-01', complete: true },
+        { from: '2026-09-01', complete: false, recordsMissing: true },
+        { from: '2026-10-01', complete: true, recordsMissing: false },
         { from: '2026-11-01', complete: true },
-        { from: '2026-12-01', complete: false },
+        { from: '2026-12-01', complete: false, recordsMissing: false },
       ],
     });
   });
@@ -271,10 +274,35 @@ describe('getUsageSeries', () => {
     if (series === 'forbidden') throw new Error('管理者なのに断られた');
     // 1 月の終わりまでの 28 日は 1-04 からで、記録を始めた 1-05 より前にかかる
     expect(asked[0]?.[0]).toBe('2026-02-28');
-    expect(series.points[0]).toMatchObject({ weekly: null, daily: null });
+    expect(series.points[0]).toMatchObject({
+      ...{ complete: false, recordsMissing: true },
+      ...{ weekly: null, daily: null },
+    });
     // 使った人がいない期間
     expect(series.points[1]).toMatchObject({ weekly: null, daily: null });
-    expect(series.points.at(-1)).toMatchObject({ complete: false, weekly: 0.5, daily: 0.25 });
+    expect(series.points.at(-1)).toMatchObject({
+      ...{ complete: false, recordsMissing: false },
+      ...{ weekly: 0.5, daily: 0.25 },
+    });
+  });
+
+  it('頻度は、期間の初めの記録がなくても、数える 28 日の記録があれば、記録が欠けているとしない', async () => {
+    const deps = setup({
+      activeRange: async () => ({ from: '2026-09-02', to: '2026-12-22' }),
+      overlaps: async () => new Map(),
+    });
+    const points = async (unit: 'month' | 'year') => {
+      const series = await getUsageSeries(deps, admin, { metric: 'frequency', unit });
+      if (series === 'forbidden') throw new Error('管理者なのに断られた');
+      return series.points;
+    };
+    // 9 月の終わりまでの 28 日は、記録が始まった 9-02 のあとの 9-03 から
+    expect((await points('month'))[0]).toMatchObject({
+      ...{ from: '2026-09-01', complete: true, recordsMissing: false },
+    });
+    expect((await points('year'))[0]).toMatchObject({
+      ...{ from: '2026-01-01', complete: false, recordsMissing: false },
+    });
   });
 });
 
@@ -424,6 +452,7 @@ describe('getUsageDistribution', () => {
         {
           from: '2026-12-14',
           complete: true,
+          recordsMissing: false,
           reads: 5,
           tags: [
             { tag: 'LLM', reads: 3 },

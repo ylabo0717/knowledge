@@ -2752,7 +2752,7 @@ const USAGE_METRICS = {
   active_users:
     '使った人の数（users）。その期間に、記事を読む・探す・書く・公開する・反応する・トークンで取得するか探す、のどれかをした人で、同じ人は何度使っても 1 人。1 つ前の期間にも使った人（continuing）、しばらくぶりの人（returning）、はじめての人（first。recordedSince より前に登録した人は入れない）に分ける。期間を足し合わせられない',
   publishers:
-    'ノートを新しく公開した人の数（users）。非公開で公開したノートは、あとで全員に公開した日に数える。公開し直しは数えない。分け方は active_users と同じ',
+    'ノートを新しく公開した人の数（users）。非公開で公開したノートは、あとで全員に公開した日に数える。公開し直しは数えない。分け方は active_users と同じだが、はじめての人（first）は、登録日ではなく、ノートを初めてほかの人に見せた日で見分ける（recordedSince より前に見せた人は入れない）',
   frequency:
     '使う頻度。weekly（WAU/MAU）は、期間の終わりまでの 28 日を 4 週に分けた週ごとの人数の平均を、28 日の人数で割ったもの。daily（DAU/MAU）は、平日だけで、1 日ごとの人数の平均を、平日に使った人数で割ったもの。記録が 28 日に満たなければ null',
   quests:
@@ -2770,8 +2770,13 @@ export const usageMetricList = usageMetric.options.map((metric) => ({
   description: USAGE_METRICS[metric],
 }));
 
-/** 期間 1 つ。complete が false の期間は、まだ途中か、はじめのほうの記録が残っていないので、ほかの期間とは比べられない */
-const usagePeriod = dayRange.extend({ complete: z.boolean() });
+/** 期間 1 つ */
+const usagePeriod = dayRange.extend({
+  /** false なら、まだ途中か、記録の一部が残っていない（recordsMissing）ので、ほかの期間とは比べられない */
+  complete: z.boolean(),
+  /** 数えるのに要る記録のうち、はじめのほうが残っていない（recordedSince より前にかかる）か */
+  recordsMissing: z.boolean(),
+});
 
 /** 残っている記録のいちばん古い日（記録を始めた日か、保存期間の始まり）。これより前のことは分からない。まだ何も記録がなければ null */
 const recordedSince = calendarDay.nullable();
@@ -4848,7 +4853,7 @@ export const contract = {
         method: 'GET',
         path: '/usage/series',
         summary: '利用の統計の推移',
-        description: `metric で選んだ指標を、期間ごとに古い順に返す。指標ごとの数え方は GET /usage/metrics で読む。from と to はそれぞれを含む期間に広げる。to を省けば今日まで、from を省けば日は 28 日、週は 12 週、月は 12 か月、年と年度は全期間。recordedSince より前と今日より後は返さない。まだ終わっていない期間と、recordedSince が途中にある期間は complete が false で、ほかの期間より小さくて当然なので増えたとも減ったとも読まない。数は 10 分ごとに作り直す。${USAGE_READER}`,
+        description: `metric で選んだ指標を、期間ごとに古い順に返す。指標ごとの数え方は GET /usage/metrics で読む。from と to はそれぞれを含む期間に広げる。to を省けば今日まで、from を省けば日は 28 日、週は 12 週、月は 12 か月、年と年度は全期間。recordedSince より前と今日より後は返さない。まだ終わっていない期間と、数えるのに要る記録が recordedSince より前にもかかる期間（recordsMissing が true）は complete が false で、ほかの期間より小さくて当然なので増えたとも減ったとも読まない。数は 10 分ごとに作り直す。${USAGE_READER}`,
         tags: ['usage'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

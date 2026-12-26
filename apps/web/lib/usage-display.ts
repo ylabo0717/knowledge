@@ -59,17 +59,18 @@ export interface Period {
   from: string;
   to: string;
   complete: boolean;
+  recordsMissing: boolean;
 }
 
 /** ほかの期間と比べられない理由。recordsMissing は、はじめのほうの記録が残っていない（終わっていても、まだ途中でも） */
 export type PartialReason = 'ongoing' | 'recordsMissing';
 
-export function partialReason(
-  { from, complete }: Pick<Period, 'from' | 'complete'>,
-  recordedSince: string | null,
-): PartialReason | undefined {
+export function partialReason({
+  complete,
+  recordsMissing,
+}: Pick<Period, 'complete' | 'recordsMissing'>): PartialReason | undefined {
   if (complete) return undefined;
-  return recordedSince !== null && from < recordedSince ? 'recordsMissing' : 'ongoing';
+  return recordsMissing ? 'recordsMissing' : 'ongoing';
 }
 
 /** 割合を整数の % にする。割る数が 0 なら「−」 */

@@ -58,8 +58,11 @@ export async function rollupUsage(deps: UsageStatsDeps): Promise<void> {
   await deps.stats.rollup({ from: earlierDay(resume, yesterday), to: today });
 }
 
-/** 期間ごとの数。complete が false の期間は、まだ途中か、はじめのほうの記録が残っていないので、ほかの期間とは比べられない */
-export type UsagePoint<T> = DayRange & { complete: boolean } & T;
+/**
+ * 期間ごとの数。complete が false の期間は、まだ途中か、数えるのに要る記録の一部が残っていない（recordsMissing）ので、
+ * ほかの期間とは比べられない
+ */
+export type UsagePoint<T> = DayRange & { complete: boolean; recordsMissing: boolean } & T;
 
 export type UsageSeries = {
   unit: UsageUnit;
@@ -139,11 +142,11 @@ export async function getUsageSeries(
     nextTo:
       count !== null && ended(last) ? shiftDay(shiftPeriod(unit, last.from, count + 1), -1) : null,
   };
-  const point = <T>(period: DayRange, values: T) => ({
-    ...period,
-    complete: ended(period) && period.from >= recordedSince,
-    ...values,
-  });
+  /** countedFrom は、期間の数に使う記録の最初の日 */
+  const point = <T>(period: DayRange, values: T, countedFrom = period.from) => {
+    const recordsMissing = countedFrom < recordedSince;
+    return { ...period, complete: ended(period) && !recordsMissing, recordsMissing, ...values };
+  };
 
   if (metric === 'active_users' || metric === 'publishers') {
     const range = { from: first.from, to: last.to };
@@ -190,12 +193,15 @@ export async function getUsageSeries(
 
   const yesterday = shiftDay(today, -1);
   const endOf = (period: DayRange) => earlierDay(period.to, yesterday);
-  const enough = (day: string) => lastDays(day, RECENT_DAYS).from >= recordedSince;
-  const overlaps = await deps.stats.overlaps([...new Set(periods.map(endOf).filter(enough))]);
+  const countedFrom = (period: DayRange) => lastDays(endOf(period), RECENT_DAYS).from;
+  const enough = (period: DayRange) => countedFrom(period) >= recordedSince;
+  const overlaps = await deps.stats.overlaps([...new Set(periods.filter(enough).map(endOf))]);
   return {
     ...base,
     metric,
-    points: periods.map((period) => point(period, frequencyOf(overlaps.get(endOf(period))))),
+    points: periods.map((period) =>
+      point(period, frequencyOf(overlaps.get(endOf(period))), countedFrom(period)),
+    ),
   };
 }
 

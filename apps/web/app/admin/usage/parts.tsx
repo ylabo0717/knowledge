@@ -24,11 +24,7 @@ export const dayBefore = (day: string) =>
 /** 推移の i 番目の期間の、グラフと表での名前 */
 export function periodNames(
   { periodLabel, rangeLabel }: UsageWords,
-  {
-    unit,
-    points,
-    recordedSince,
-  }: Pick<UsageSeries, 'unit' | 'recordedSince'> & { points: Period[] },
+  { unit, points }: { unit: UsageSeries['unit']; points: Period[] },
   i: number,
 ) {
   const point = points[i] as Period;
@@ -38,7 +34,7 @@ export function periodNames(
     key: from,
     label,
     title: unit === 'week' ? rangeLabel({ from, to }) : periodLabel(unit, from),
-    partial: partialReason(point, recordedSince),
+    partial: partialReason(point),
   };
 }
 
