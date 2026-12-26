@@ -74,7 +74,7 @@ export function PeoplePicker({
   }, [people]);
 
   return (
-    <section ref={root} aria-label={tKind('title')} className="grid gap-2">
+    <section data-people-picker ref={root} aria-label={tKind('title')} className="grid gap-2">
       <p className="m-0 text-meta text-muted">
         {tKind('title')} {/* 足した・外したことを、読み上げでも分かるようにする */}
         <span role="status">

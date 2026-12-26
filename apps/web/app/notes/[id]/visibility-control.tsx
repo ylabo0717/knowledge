@@ -242,7 +242,7 @@ export function VisibilityControl({
   }
 
   const coEditors = people && (
-    <details data-co-editors className="min-w-0 open:basis-full">
+    <details className="min-w-0 open:basis-full">
       <summary className="w-fit cursor-pointer text-muted">
         {t('coEditors', { count: people.coEditors.length })}
       </summary>
@@ -260,6 +260,7 @@ export function VisibilityControl({
     return (
       <>
         {visibility !== 'private' && coEditors}
+        {visibility === 'private' && status.kind === 'failed' && <span>{t('choice.private')}</span>}
         {status.kind === 'failed' && <Failure className="m-0">{status.message}</Failure>}
       </>
     );

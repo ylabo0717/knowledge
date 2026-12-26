@@ -577,7 +577,7 @@ function Editor({
   const coEditing = created !== null && isCoEditor(created, userId);
   // 本文の入力のたびに公開先の一覧を比較し直さない
   const sharing = useMemo(() => {
-    if (!created || coEditing || created.visibility === 'private') return null;
+    if (!created || coEditing) return null;
     const { id, visibility, publishedRevision, readers, coEditors } = created;
     return (
       <VisibilityControl

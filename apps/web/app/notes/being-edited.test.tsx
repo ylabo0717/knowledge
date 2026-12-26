@@ -222,7 +222,9 @@ it('ほかのタブで非公開にした後、共同編集者を外しても招�
   const remove = document.querySelector<HTMLButtonElement>('button[aria-label="花子さんを外す"]');
   expect(remove).not.toBeNull();
   await act(async () => remove?.click());
-  expect(shows('共同編集者: なし')).toBe(false);
+  expect(notes.removeCoEditor).toHaveBeenCalledOnce();
+  expect(shows('共同編集者:')).toBe(false);
+  expect(shows('ほかの画面で公開範囲が変更されたため')).toBe(true);
 });
 
 it('共同編集者のいないノートでタブに戻っても、公開を止めた理由を残す', async () => {
