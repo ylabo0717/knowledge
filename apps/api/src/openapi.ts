@@ -30,7 +30,7 @@ const securitySchemes = {
     type: 'http',
     scheme: 'bearer',
     description:
-      'API トークン。security の値は要るスコープで、空ならスコープによらずどのトークンでもよい。notes:write は notes:read を含む。usage:read は持ち主がいまも管理者のときだけ使える。足りなければ 403',
+      'API トークン。security の値は要るスコープで、空ならスコープによらずどのトークンでもよい。notes:write は notes:draft を、notes:draft は notes:read を含む。usage:read は持ち主がいまも管理者のときだけ使える。足りなければ 403',
   },
   sessionCookie: {
     type: 'apiKey',

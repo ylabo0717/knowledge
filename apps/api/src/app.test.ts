@@ -443,12 +443,12 @@ describe('API', () => {
         under(/ \/usage\//),
       );
       expect(securityIs([{ bearerAuth: [] }, { sessionCookie: [] }])).toEqual(['GET /me']);
-      expect(securityIs([{ bearerAuth: ['notes:write'] }])).toEqual([
+      expect(securityIs([{ bearerAuth: ['notes:draft'] }])).toEqual([
         'POST /attachments/upload-urls',
       ]);
     });
 
-    it('トークンに要るスコープを、読む操作は notes:read、書く操作は notes:write と示す', async () => {
+    it('トークンに要るスコープを、読む操作は notes:read、下書きを書く操作は notes:draft、ほかの書く操作は notes:write と示す', async () => {
       const { operations } = await readDocument();
       const security = (name: string) => operations.get(name)?.security;
       for (const name of [
@@ -460,6 +460,9 @@ describe('API', () => {
         expect(security(name)).toEqual([{ bearerAuth: ['notes:read'] }, { sessionCookie: [] }]);
       }
       for (const name of ['PATCH /notes/{id}', 'POST /attachments', 'POST /preview']) {
+        expect(security(name)).toEqual([{ bearerAuth: ['notes:draft'] }, { sessionCookie: [] }]);
+      }
+      for (const name of ['POST /notes/{id}/publish', 'DELETE /notes/{id}']) {
         expect(security(name)).toEqual([{ bearerAuth: ['notes:write'] }, { sessionCookie: [] }]);
       }
     });

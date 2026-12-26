@@ -38,6 +38,10 @@ const INSTRUCTIONS = [
   '公開すると、visibility が public なら全員に、restricted なら本人が指定した人（readers）に見えます。本人が公開を頼んだときだけ publish_note を呼んでください。',
 ].join('\n');
 
+/** 下書きまでのトークンにだけ足す案内 */
+const DRAFT_ONLY_INSTRUCTIONS =
+  'このトークンの権限は下書きまでです。publish_note は使えません（FORBIDDEN になります）。書き終えたら、下書きを開く /notes/{id}/edit を本人に伝え、確かめて公開してもらってください。';
+
 /** 利用の統計を読めるトークンにだけ足す案内 */
 const USAGE_INSTRUCTIONS = [
   '利用の統計のツール（list_usage_metrics・get_usage_* ・list_usage_*）は、このサービスがどう使われているかの集計を返します。先に list_usage_metrics で指標と数え方、残っている記録のいちばん古い日を読んでください。',
@@ -137,6 +141,7 @@ function createServer(
   scopes: readonly TokenScope[],
 ) {
   const readsUsage = hasScope(scopes, 'usage:read');
+  const draftsOnly = hasScope(scopes, 'notes:draft') && !hasScope(scopes, 'notes:write');
   const api = createRouterClient(router, {
     context: {
       authorization,
@@ -148,7 +153,13 @@ function createServer(
   });
   const server = new McpServer(
     { name: 'knowledge', version: '0.1.0' },
-    { instructions: readsUsage ? `${INSTRUCTIONS}\n${USAGE_INSTRUCTIONS}` : INSTRUCTIONS },
+    {
+      instructions: [
+        INSTRUCTIONS,
+        ...(draftsOnly ? [DRAFT_ONLY_INSTRUCTIONS] : []),
+        ...(readsUsage ? [USAGE_INSTRUCTIONS] : []),
+      ].join('\n'),
+    },
   );
   const readOnly = { readOnlyHint: true, openWorldHint: false };
 

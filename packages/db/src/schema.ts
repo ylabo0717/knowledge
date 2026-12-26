@@ -163,7 +163,7 @@ export const apiTokens = pgTable('api_tokens', {
     .references(() => users.id),
   name: text('name').notNull(),
   tokenHash: text('token_hash').notNull().unique(),
-  scopes: text('scopes').array().notNull(), // 'notes:read' | 'notes:write'
+  scopes: text('scopes').array().notNull(), // 'notes:read' | 'notes:draft' | 'notes:write' | 'usage:read'
   lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
   expiresAt: timestamp('expires_at', { withTimezone: true }),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),

@@ -8,6 +8,12 @@ describe('hasScope', () => {
     [['notes:write'], 'notes:write', true],
     // 書き込み可は読み取りも含む
     [['notes:write'], 'notes:read', true],
+    // 下書きまで（notes:draft）は読み取りを含み、公開や共有の変更は含まない
+    [['notes:draft'], 'notes:read', true],
+    [['notes:draft'], 'notes:draft', true],
+    [['notes:draft'], 'notes:write', false],
+    [['notes:write'], 'notes:draft', true],
+    [['notes:read'], 'notes:draft', false],
     // 利用の統計は、ノートの読み取りと別
     [['usage:read'], 'usage:read', true],
     [['usage:read'], 'notes:read', false],

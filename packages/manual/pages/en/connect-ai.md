@@ -9,7 +9,10 @@ Select **Connect AI (MCP)** in the menu. A token is a key that lets the AI read 
 ![The page for connecting AI, with numbers on the name, the permission, and the button to create a token](/manual/en/connect-ai-issue.png)
 
 1. Enter a name that tells you where the token is used.
-2. Choose a permission. Choose **Read only (search and view notes)** if the AI only needs to look things up, or **Read and write (can also create, update, and publish notes)** if it should also write drafts.
+2. Choose a permission.
+   - If the AI only needs to look things up, choose **Read only (search and view notes)**.
+   - If it should also write notes, choose **Drafts only (can also create and update drafts, but not publish)**. You publish and change who can see a note yourself.
+   - Choose **Read and write (can also publish, change visibility, and delete)** only if you want the AI to publish for you. It can also post comments and create books.
 3. Select **Create**.
 
 ## Set up the AI
@@ -31,9 +34,14 @@ On the same page, under **Your tokens**, select **Revoke** and then **Revoke** a
 
 To undo what the AI wrote, select **Undo writes**, choose a period, and select **Undo all**. For notes the AI changed, the draft returns to how it was before. If the note is published, check the draft and publish it again so that readers see the restored text. Notes the AI created move to the trash, even if they're published.
 
+## When you want to change the permission
+
+You can't change the permission of a token. To move from **Read and write** to **Drafts only**, create a new token, set up the AI with it, check that it connects, and then revoke the old one. Until you revoke it, the old token can still publish and delete notes.
+
 ## If something goes wrong
 
 - If you're asked to confirm it's you when you create a token, log in again from the link shown, then select **Create** again in the original tab. This happens when more than 15 minutes have passed since you logged in.
 - If you closed the page before copying the token, revoke it and create a new one.
 - If the AI can't write notes, check whether the token is read-only.
+- If the AI can write drafts but can't publish them, the token's permission is **Drafts only**. Check the draft and publish it yourself.
 - If the connection suddenly stops working, check whether the token has expired.

@@ -307,9 +307,14 @@ const CALLERS: Record<
     grants: ['notes:read'],
     headers: (s) => s.token(['notes:read']),
   },
+  'notes:draft のトークン': {
+    scheme: 'bearerAuth',
+    grants: ['notes:read', 'notes:draft'],
+    headers: (s) => s.token(['notes:draft']),
+  },
   '管理者の notes:write のトークン': {
     scheme: 'bearerAuth',
-    grants: ['notes:read', 'notes:write'],
+    grants: ['notes:read', 'notes:draft', 'notes:write'],
     headers: (s) => s.token(['notes:write'], 'admin'),
   },
   '管理者の usage:read のトークン': {
@@ -355,6 +360,20 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       else expected[name] = caller.scheme === null ? 'UNAUTHORIZED' : 'FORBIDDEN';
     }
     expect(actual).toEqual(expected);
+  });
+
+  it('下書きまでのトークンで書けるのは、下書きと、下書きに使う添付とプレビューだけ', () => {
+    // 操作を足して writer でなく drafter にしたときに、公開や共有に当たらないかを必ず見直すよう、すべて並べる
+    const drafting = endpoints.filter(({ operation }) =>
+      operation.security?.some(({ bearerAuth }) => bearerAuth?.includes('notes:draft')),
+    );
+    expect(drafting.map(({ name }) => name).toSorted()).toEqual([
+      'PATCH /notes/{id}',
+      'POST /attachments',
+      'POST /attachments/upload-urls',
+      'POST /notes',
+      'POST /preview',
+    ]);
   });
 
   it.each(byName)('%s を、必須のものをそろえて送れば形の誤りで断られない', async (_, endpoint) => {

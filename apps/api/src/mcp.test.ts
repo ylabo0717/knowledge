@@ -158,17 +158,19 @@ function setup() {
       clock,
     });
 
+  /** いるユーザーのトークンを作り、秘密の値を返す */
+  const insertToken = (userId: string, scopes: TokenScope[]) => {
+    const secret = `secret-${crypto.randomUUID()}`;
+    tokens.insert({ secret, userId, scopes, expiresAt: null, revokedAt: null });
+    return secret;
+  };
+
   /** ユーザーを作り、そのユーザーのトークンの秘密の値を返す */
   const token = (
     handle: string,
     scopes: TokenScope[] = ['notes:write'],
     role: UserRole = 'member',
-  ) => {
-    const userId = users.insert({ handle, displayName: `${handle} さん`, role });
-    const secret = `secret-${crypto.randomUUID()}`;
-    tokens.insert({ secret, userId, scopes, expiresAt: null, revokedAt: null });
-    return secret;
-  };
+  ) => insertToken(users.insert({ handle, displayName: `${handle} さん`, role }), scopes);
 
   /** そのトークンで /mcp につないだクライアント */
   const connect = async (secret: string) => {
@@ -189,6 +191,7 @@ function setup() {
     sessions,
     users,
     token,
+    insertToken,
     connect,
     deliver,
     setAt,
@@ -1289,6 +1292,84 @@ describe('MCP（/mcp）', () => {
       (await callError(client, 'create_note', { title: 't', idempotencyKey: crypto.randomUUID() }))
         .code,
     ).toBe('FORBIDDEN');
+  });
+
+  it('下書きまでのトークンは、MCP で下書きを作って直せるが、MCP でも REST でも公開と公開範囲の変更はできない', async () => {
+    const s = setup();
+    const secret = s.token('alice', ['notes:draft']);
+    const ai = await s.connect(secret);
+    const bob = await s.connect(s.token('bob', ['notes:read']));
+    const created = await call<Draft>(ai, 'create_note', {
+      title: '手順',
+      markdown: '一',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const draft = await call<Draft>(ai, 'update_note', {
+      id: created.id,
+      version: created.version,
+      markdown: '二',
+    });
+    expect((await call<{ url: string }>(ai, 'create_attachment_upload_url', {})).url).toBeTruthy();
+
+    const seen = { visibility: draft.visibility, publishedRevision: draft.publishedRevision };
+    const refused = await callError(ai, 'publish_note', {
+      id: draft.id,
+      version: draft.version,
+      ...seen,
+    });
+    expect(refused.code).toBe('FORBIDDEN');
+    const send = (method: string, path: string, body: unknown = {}) =>
+      s.app.request(`/api/v1/notes/${draft.id}${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${secret}`,
+          'if-match': String(draft.version),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+    const statuses = await Promise.all([
+      send('POST', '/publish', seen),
+      send('PUT', '/visibility', { ...seen, visibility: 'public' }),
+      send('PUT', '/readers/bob', { publishedRevision: null }),
+      send('PUT', '/co-editors/bob', { publishedRevision: null }),
+      send('DELETE', ''),
+    ]);
+    expect(statuses.map(({ status }) => status)).toEqual([403, 403, 403, 403, 403]);
+    expect((await callError(bob, 'get_note', { id: draft.id })).code).toBe('NOT_FOUND');
+    expect(await call(ai, 'get_draft', { id: draft.id })).toMatchObject({
+      markdown: '二',
+      version: draft.version,
+      publishedRevision: null,
+    });
+  });
+
+  it('下書きまでのトークンで公開中のノートを直しても、読む人には公開中の版が見えたまま', async () => {
+    const s = setup();
+    const alice = s.users.insert({ handle: 'alice', displayName: 'alice さん' });
+    const writer = await s.connect(s.insertToken(alice, ['notes:write']));
+    const drafter = await s.connect(s.insertToken(alice, ['notes:draft']));
+    expect(writer.getInstructions()).not.toContain('権限は下書きまで');
+    expect(drafter.getInstructions()).toContain('権限は下書きまで');
+    const bob = await s.connect(s.token('bob', ['notes:read']));
+    const published = await publishSeen(
+      writer,
+      await call<Draft>(writer, 'create_note', {
+        title: '手順',
+        markdown: '一',
+        idempotencyKey: crypto.randomUUID(),
+      }),
+    );
+    await call(drafter, 'update_note', {
+      id: published.id,
+      version: published.version,
+      title: '書き換えた題',
+      markdown: '二',
+    });
+    expect(await call(bob, 'get_note', { id: published.id })).toMatchObject({
+      title: '手順',
+      markdown: '一',
+    });
   });
 
   it('トークンがないか使えなければ、つなぐ時点で 401 を返す', async () => {

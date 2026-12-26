@@ -2288,8 +2288,8 @@ export const LOGIN_CODE_LENGTH = 6;
 export const LOGIN_CODE_LIFETIME_MINUTES = 10;
 /** 重要な操作（RECENT_LOGIN_REQUIRED）を、もう一度ログインせずにできる分数（中核の RECENT_LOGIN_MS と同じ値。apps/api のテストで突き合わせる） */
 export const RECENT_LOGIN_MINUTES = 15;
-/** API トークンのスコープ。notes:write（作成・更新・公開）は読み取りも含む。usage:read は利用の統計だけを読め、管理者だけが発行できる */
-export const tokenScope = z.enum(['notes:read', 'notes:write', 'usage:read']);
+/** API トークンのスコープ。notes:draft（下書きの作成と更新）は読み取りを、notes:write（公開・共有の変更・削除など、ほかのすべての書き込み）は notes:draft を含む。usage:read は利用の統計だけを読め、管理者だけが発行できる */
+export const tokenScope = z.enum(['notes:read', 'notes:draft', 'notes:write', 'usage:read']);
 
 /** API トークンの名前の上限（前後の空白を除いた文字数） */
 export const TOKEN_NAME_MAX_LENGTH = 100;
@@ -3164,8 +3164,10 @@ const withAuth = <const TAuth extends OperationAuth>(auth: TAuth) => oc.$meta({ 
 const anyone = withAuth({ kind: 'none' });
 const signedIn = withAuth({ kind: 'signedIn', scope: null });
 const reader = withAuth({ kind: 'signedIn', scope: 'notes:read' });
+/** 本人（と共同編集者）にしか見えない下書きを書く操作。ほかの人に見えるもの・読める人・残っているものを変える操作は writer にする */
+const drafter = withAuth({ kind: 'signedIn', scope: 'notes:draft' });
+const tokenDrafter = withAuth({ kind: 'token', scope: 'notes:draft' });
 const writer = withAuth({ kind: 'signedIn', scope: 'notes:write' });
-const tokenWriter = withAuth({ kind: 'token', scope: 'notes:write' });
 const sessionOnly = withAuth({ kind: 'session' });
 const adminOnly = withAuth({ kind: 'admin' });
 /**
@@ -3666,7 +3668,7 @@ export const contract = {
       )
       .output(statusState),
 
-    create: writer
+    create: drafter
       .route({
         method: 'POST',
         path: '/notes',
@@ -3699,7 +3701,7 @@ export const contract = {
       )
       .output(noteDraft),
 
-    update: writer
+    update: drafter
       .route({
         method: 'PATCH',
         path: '/notes/{id}',
@@ -4260,13 +4262,13 @@ export const contract = {
   },
 
   attachments: {
-    upload: writer
+    upload: drafter
       .route({
         method: 'POST',
         path: '/attachments',
         successStatus: 201,
         summary: 'ファイルのアップロード',
-        description: `multipart/form-data の file にファイルを入れて送る。受け付けるのは画像（PNG・JPEG・GIF・WebP）、動画（MP4・MOV・WebM。映像のあるもの）、PDF、Office ファイル（Word・Excel・PowerPoint の新しい形式と古い形式）、テキスト（CSV を含み、文字コードは問わない。UTF-16 は BOM が要る）。パスワードを掛けた新しい形式の Office ファイル（docx・xlsx・pptx）は application/octet-stream で受け付ける。種類は拡張子や Content-Type ではなく中身で見分ける（Office は中の部品の名前まで見る）。制御文字を含むそれ以外のファイルは 415 UNSUPPORTED_MEDIA_TYPE。SVG はテキストとして受け付け、画像にはしない。ただし、書く画面の図のエディターが書き出した SVG（svg 要素の content 属性に編集用のデータを持つもの）は image/svg+xml で受け付け、画像と同じく本文に書く。画像は、位置情報や撮った人を示しうるメタデータ（Exif・XMP・IPTC・コメントなど）を除いて保存する。JPEG の向き（Exif の Orientation）だけは残す。動画も、位置情報・撮った日時・題などのメタデータと、映像と音声のほかのトラック（字幕など）を除いて保存する。途中で切れているか壊れていて除ききれない画像と動画も 415。応答の size は保存した大きさ。大きさは画像が ${IMAGE_MAX_BYTES} バイト（${IMAGE_MAX_BYTES / MIB} MiB）、そのほかは管理者が全体設定で決めた上限（GET /me の fileMaxMib。初期値は 100 MiB）までで、超えると 413 PAYLOAD_TOO_LARGE を返し、data.fileMaxMib にいまの上限を添える。管理者が 1 人あたりの合計の上限を決めていて、アップロードして残っているファイルの合計がそれを超えるなら 409 UPLOAD_QUOTA_EXCEEDED を返し、上限（data.uploadQuotaGib、GiB）といまの合計（data.usedBytes）を添える。ファイル名は 1〜${ATTACHMENT_FILENAME_MAX_LENGTH} 文字。応答の url（/files/{id}/{ファイル名}。/api/v1 の外）を本文に、画像なら ![説明](url)、そのほかは [ファイル名](url) と書く。画像は公開したときに画像になる。そのほかはダウンロードのリンクになり、リンクだけを 1 行に書くと画面ではファイルのカード（読み終えた PDF と、PDF に変換し終えた Word・PowerPoint は、表紙とページ数を出してビューアへ）になる。PDF と Word・PowerPoint は、画像と同じ ![名前](url) だけを 1 行に書くと、読み終えたか変換し終えたあと、画面では本文の中でスライドのようにめくって読める。動画も、![名前](url) だけを 1 行に書くと、画面では本文の中で再生できる（ブラウザーが再生できない形式なら、ダウンロードするカードになる）。/files は、動画なら Range で一部だけも返す。ファイルを読めるのは、アップロードした人と、アップロードした人が自分で書き入れたノートのうち、そのファイルを公開中の版で使うものが一覧に並ぶ人（公開ノートは全員、非公開ノートは本人）だけで、それ以外には 404。ほかの人がノートに ID を書いても、読める人は増えない。公開したノートでも、下書きにだけ書いたファイルは公開し直すまで、下書きを読める人（持ち主と共同編集者）のほかには 404。トークンでは notes:write が要る`,
+        description: `multipart/form-data の file にファイルを入れて送る。受け付けるのは画像（PNG・JPEG・GIF・WebP）、動画（MP4・MOV・WebM。映像のあるもの）、PDF、Office ファイル（Word・Excel・PowerPoint の新しい形式と古い形式）、テキスト（CSV を含み、文字コードは問わない。UTF-16 は BOM が要る）。パスワードを掛けた新しい形式の Office ファイル（docx・xlsx・pptx）は application/octet-stream で受け付ける。種類は拡張子や Content-Type ではなく中身で見分ける（Office は中の部品の名前まで見る）。制御文字を含むそれ以外のファイルは 415 UNSUPPORTED_MEDIA_TYPE。SVG はテキストとして受け付け、画像にはしない。ただし、書く画面の図のエディターが書き出した SVG（svg 要素の content 属性に編集用のデータを持つもの）は image/svg+xml で受け付け、画像と同じく本文に書く。画像は、位置情報や撮った人を示しうるメタデータ（Exif・XMP・IPTC・コメントなど）を除いて保存する。JPEG の向き（Exif の Orientation）だけは残す。動画も、位置情報・撮った日時・題などのメタデータと、映像と音声のほかのトラック（字幕など）を除いて保存する。途中で切れているか壊れていて除ききれない画像と動画も 415。応答の size は保存した大きさ。大きさは画像が ${IMAGE_MAX_BYTES} バイト（${IMAGE_MAX_BYTES / MIB} MiB）、そのほかは管理者が全体設定で決めた上限（GET /me の fileMaxMib。初期値は 100 MiB）までで、超えると 413 PAYLOAD_TOO_LARGE を返し、data.fileMaxMib にいまの上限を添える。管理者が 1 人あたりの合計の上限を決めていて、アップロードして残っているファイルの合計がそれを超えるなら 409 UPLOAD_QUOTA_EXCEEDED を返し、上限（data.uploadQuotaGib、GiB）といまの合計（data.usedBytes）を添える。ファイル名は 1〜${ATTACHMENT_FILENAME_MAX_LENGTH} 文字。応答の url（/files/{id}/{ファイル名}。/api/v1 の外）を本文に、画像なら ![説明](url)、そのほかは [ファイル名](url) と書く。画像は公開したときに画像になる。そのほかはダウンロードのリンクになり、リンクだけを 1 行に書くと画面ではファイルのカード（読み終えた PDF と、PDF に変換し終えた Word・PowerPoint は、表紙とページ数を出してビューアへ）になる。PDF と Word・PowerPoint は、画像と同じ ![名前](url) だけを 1 行に書くと、読み終えたか変換し終えたあと、画面では本文の中でスライドのようにめくって読める。動画も、![名前](url) だけを 1 行に書くと、画面では本文の中で再生できる（ブラウザーが再生できない形式なら、ダウンロードするカードになる）。/files は、動画なら Range で一部だけも返す。ファイルを読めるのは、アップロードした人と、アップロードした人が自分で書き入れたノートのうち、そのファイルを公開中の版で使うものが一覧に並ぶ人（公開ノートは全員、非公開ノートは本人）だけで、それ以外には 404。ほかの人がノートに ID を書いても、読める人は増えない。公開したノートでも、下書きにだけ書いたファイルは公開し直すまで、下書きを読める人（持ち主と共同編集者）のほかには 404。トークンでは notes:draft が要る`,
         tags: ['attachments'],
       })
       .errors({
@@ -4278,7 +4280,7 @@ export const contract = {
       })
       .input(attachmentUpload)
       .output(attachment),
-    createUploadUrl: tokenWriter
+    createUploadUrl: tokenDrafter
       .route({
         method: 'POST',
         path: '/attachments/upload-urls',
@@ -4560,7 +4562,7 @@ export const contract = {
       .output(muteState),
   },
 
-  preview: writer
+  preview: drafter
     .route({
       method: 'POST',
       path: '/preview',
@@ -5497,7 +5499,7 @@ export const contract = {
           path: '/me/tokens',
           successStatus: 201,
           summary: 'API トークンの発行',
-          description: `自分のトークンを発行する。secret（Authorization: Bearer に付ける値）を返すのはこの応答だけで、あとから読み出せない。scopes は notes:read（読み取り）、notes:write（作成・更新・公開。読み取りも含む）、usage:read（利用の統計を読む。ノートは読めない。管理者でなければ 403）で、重なりは 1 つにまとめる。expiresInDays は発行してからの有効期限の日数（1〜${TOKEN_MAX_EXPIRES_IN_DAYS}）で、null なら期限なし。name は前後の空白を除いて 1〜${TOKEN_NAME_MAX_LENGTH} 文字。${RECENT_LOGIN}。${SESSION_ONLY}`,
+          description: `自分のトークンを発行する。secret（Authorization: Bearer に付ける値）を返すのはこの応答だけで、あとから読み出せない。scopes は notes:read（読み取り）、notes:draft（下書きの作成と更新まで。公開・共有の変更・削除はできない。読み取りも含む）、notes:write（公開・共有の変更・削除など、ノートのすべての書き込み。notes:draft も含む）、usage:read（利用の統計を読む。ノートは読めない。管理者でなければ 403）で、重なりは 1 つにまとめる。expiresInDays は発行してからの有効期限の日数（1〜${TOKEN_MAX_EXPIRES_IN_DAYS}）で、null なら期限なし。name は前後の空白を除いて 1〜${TOKEN_NAME_MAX_LENGTH} 文字。${RECENT_LOGIN}。${SESSION_ONLY}`,
           tags: ['me'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
