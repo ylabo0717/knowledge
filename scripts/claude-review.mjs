@@ -8,7 +8,7 @@
  * 読ませるのは共同作業者とこのレビュー自身のコメントだけにし、GitHub への書き込みは Claude にさせずにここで行う。
  */
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 
 /** Claude に読ませるものの置き場。作業ディレクトリの外は読ませないので、中に置く */
 const INPUT_DIR = '.review';
@@ -51,12 +51,11 @@ const RESULT_SCHEMA = {
   },
 };
 
-/** このレビューの名前。claude は、アプリの名前で書いていたころのスレッドのもの */
-const REVIEWERS = ['github-actions', 'claude'];
 const COLLABORATORS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
-/** ボットと同じ名前の人がいるので、種類も見る */
-const isReviewer = ({ author }) => author?.__typename === 'Bot' && REVIEWERS.includes(author.login);
+/** このレビューが書いたコメントか。同じ名前の人と取り違えないよう、種類も見る */
+const isReviewer = ({ author }) =>
+  author?.__typename === 'Bot' && author.login === 'github-actions';
 
 const isTrusted = (comment) =>
   isReviewer(comment) || COLLABORATORS.includes(comment.authorAssociation);
@@ -95,7 +94,9 @@ query($owner: String!, $name: String!, $pr: Int!, $after: String) {
   }
 }`;
 
-const MARKER = /<!-- claude-review diff=([0-9a-f]{64}) head=([0-9a-f]{40}) -->/;
+/** まとめの最後の行に置く印。次の回が、どこまで読んだかを知るのに使う。指摘の文章に同じ形があっても取り違えないよう、末尾だけを読む */
+const markerOf = (diff, head) => `<!-- claude-review diff=${diff} head=${head} -->`;
+const MARKER = new RegExp(`${markerOf('([0-9a-f]{64})', '([0-9a-f]{40})')}$`);
 
 /** 差分の指紋。行番号と blob の ID を除くので、ベースブランチを取り込んだだけでは変わらない */
 const fingerprint = (diff) =>
@@ -213,7 +214,11 @@ const comment = async ({ path, line, startLine }, body) => {
   return false;
 };
 
-const severityOf = (body) => SEVERITIES.find((mark) => body.startsWith(mark)) ?? '🟡';
+/** 書いた指摘の 1 行目を、重さと題に分ける */
+const headlineOf = (body) => {
+  const severity = SEVERITIES.find((mark) => body.startsWith(mark)) ?? '🟡';
+  return { severity, title: body.split('\n')[0].replace(severity, '').trim() };
+};
 
 const summary = ({ open, resolvedCount, omitted, unplaced, diffHash }) => {
   const count = (mark) => `${mark} ${open.filter(({ severity }) => severity === mark).length}`;
@@ -238,7 +243,7 @@ const summary = ({ open, resolvedCount, omitted, unplaced, diffHash }) => {
     `この回に解決したスレッド: ${resolvedCount} 件 / 範囲の外で出さなかった指摘: ${omitted} 件`,
     ...unplaced.flatMap(({ body, path, line }) => ['', `**\`${path}:${line}\`** ${body}`]),
     '',
-    `<!-- claude-review diff=${diffHash} head=${env('HEAD_SHA')} -->`,
+    markerOf(diffHash, env('HEAD_SHA')),
   ].join('\n');
 };
 
@@ -272,12 +277,7 @@ const publish = async () => {
     if (!(await comment(finding, body))) unplaced.push({ ...finding, body });
   }
   const open = [
-    ...left.map(({ path, line, comments: [{ body }] }) => ({
-      severity: severityOf(body),
-      path,
-      line,
-      title: body.split('\n')[0].replace(/^(🔴|🟡|🟣)\s*/u, ''),
-    })),
+    ...left.map(({ path, line, comments: [{ body }] }) => ({ path, line, ...headlineOf(body) })),
     ...added,
   ];
   const text = summary({

@@ -37,14 +37,6 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      # レビューの決まりは、プルリクエストが変えた版ではなくベースブランチの版を読む
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          path: .review-base
-          sparse-checkout: REVIEW.md
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
       - name: Collect what Claude reads
         id: collect
         env:
@@ -53,6 +45,15 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/claude-review.mjs collect
+      # レビューの決まりは、プルリクエストが変えた版ではなくベースブランチの版を読む
+      - if: ${{ steps.collect.outputs.unchanged != 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .review-base
+          sparse-checkout: REVIEW.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - if: ${{ steps.collect.outputs.unchanged != 'true' }}
         id: claude
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
@@ -96,13 +97,13 @@ jobs:
                - `replies`: 反論に納得できないスレッドへの返事。理由をすでに返していれば書かない
                - `omitted`: 範囲の外で今回は出さなかった件数
           # モデルは既定に任せず、いちばん強い Opus を使う（別名なので、新しい Opus が出ればそちらになる）。
-          # 作業ディレクトリの中を読むのに許可は要らない。ほかに許すのはサブエージェント（Agent。古い名前は Task）だけにする。
-          # アクションの既定（auto）は、一覧にない道具も安全と見れば通すので、default にして一覧のほかを断る
+          # 道具は --tools の一覧だけにする。アクションの既定（auto）は安全と見た操作を聞かずに通すので、default にして、
+          # 作業ディレクトリの外を読むような、許していない操作を断る
           claude_args: >-
             --model opus
             --permission-mode default
-            --allowedTools "Agent,Task"
-            --disallowedTools "Bash,Write,Edit,NotebookEdit,WebFetch,WebSearch"
+            --tools "Read,Grep,Glob,Agent"
+            --allowedTools "Agent"
             --json-schema '${{ steps.collect.outputs.schema }}'
 
   # 結果を書くジョブ。CI（ci.yml）は、この名前のチェックの成功でレビューが終わったと見る

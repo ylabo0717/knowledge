@@ -39,6 +39,12 @@ const finding = {
   title: '値が違う',
   body: '`x.ts:1` で 2 になる',
 };
+const OLD_MARKER = `<!-- claude-review diff=${'0'.repeat(64)} head=${LAST_HEAD} -->`;
+const lastSummary = (id: number, body = OLD_MARKER) => ({
+  id,
+  user: { login: 'github-actions[bot]' },
+  body,
+});
 const result = (values: object) =>
   JSON.stringify({ findings: [], resolved: [], replies: [], omitted: 0, ...values });
 
@@ -131,7 +137,7 @@ it('部外者のコメントは、Claude に読ませない', async () => {
     ]),
     thread('T2', [say(stranger, 'NONE', '部外者が始めたスレッド')]),
     // ボットと同じ名前の人
-    thread('T3', [say({ __typename: 'User', login: 'claude' }, 'NONE', '🔴 まねた指摘')]),
+    thread('T3', [say({ __typename: 'User', login: 'github-actions' }, 'NONE', '🔴 まねた指摘')]),
     thread('T4', [say(bot, 'NONE', '🔴 解決した指摘')], true),
   ];
   expect(await run('collect')).toBe(0);
@@ -158,19 +164,13 @@ it('まとめの印は、このレビューが書いたものだけを信じ、�
   await run('collect');
   expect(readFileSync(join(dir, 'output'), 'utf8')).toContain('unchanged=false');
 
-  comments = [{ id: 1, user: { login: 'github-actions[bot]' }, body }];
+  comments = [lastSummary(1, body)];
   rmSync(join(dir, 'output'));
   await run('collect');
   expect(readFileSync(join(dir, 'output'), 'utf8')).toContain('unchanged=true');
 
   // 差分が変わっていれば、前回からの差分も渡す
-  comments = [
-    {
-      id: 1,
-      user: { login: 'github-actions[bot]' },
-      body: `<!-- claude-review diff=${'0'.repeat(64)} head=${LAST_HEAD} -->`,
-    },
-  ];
+  comments = [lastSummary(1)];
   await run('collect');
   expect(readFileSync(join(dir, '.review/since-last.patch'), 'utf8')).toBe('前回からの差分');
 });
@@ -180,13 +180,7 @@ it('指摘を書き、直ったスレッドを解決し、まとめを書き換�
     thread('T1', [say(bot, 'NONE', '🔴 **直った**\n\n')]),
     thread('T2', [say(bot, 'NONE', '🟡 **残った**\n\n')]),
   ];
-  comments = [
-    {
-      id: 9,
-      user: { login: 'github-actions[bot]' },
-      body: `<!-- claude-review diff=${'0'.repeat(64)} head=${LAST_HEAD} -->`,
-    },
-  ];
+  comments = [lastSummary(9)];
   const code = await run('publish', {
     RESULT: result({
       findings: [finding],
@@ -242,8 +236,16 @@ it('結果が空なら失敗し、何も書かない', async () => {
 
 it('Claude のジョブに、書き込みの権限と、外へ出られる道具を渡さない', () => {
   const read = workflow.slice(workflow.indexOf('\n  read:'), workflow.indexOf('\n  review:'));
-  expect(read).not.toMatch(/^\s*[\w-]+: write$/m);
-  expect(read).toMatch(/^ +github_token: \$\{\{ github\.token \}\}$/m);
-  expect(read).toContain('--permission-mode default');
-  expect(read).toContain('--allowedTools "Agent,Task"');
+  const permissions = read.split('permissions:\n')[1]?.split('    outputs:')[0];
+  expect(permissions?.trim().split(/\n\s*/)).toEqual([
+    'contents: read',
+    'pull-requests: read',
+    'issues: read',
+  ]);
+  expect(read.match(/github_token: .*/g)).toEqual(['github_token: $' + '{{ github.token }}']);
+  expect(read.match(/(?<=^ +)--(permission-mode|tools|allowedTools) .*/gm)).toEqual([
+    '--permission-mode default',
+    '--tools "Read,Grep,Glob,Agent"',
+    '--allowedTools "Agent"',
+  ]);
 });
