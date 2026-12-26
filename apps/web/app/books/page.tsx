@@ -50,7 +50,7 @@ async function Books({ searchParams }: { searchParams: SearchParams }) {
   const { q } = query;
   return (
     <>
-      {/* 言葉が替わったら欄を作り直す（言葉を外したのに欄に残らないように）。前の言葉の一致のしかたは送らず、すべての語で探す */}
+      {/* 言葉が替わったら欄を作り直す（言葉を外したのに欄に残らないように）。前の言葉の一致のしかたは送らず、既定（DEFAULT_TEXT_MATCH）で探す */}
       <ListForm key={q} action="/books" role="search" className="mb-4 max-w-120">
         <SearchField q={q ?? ''} label={t('search')} />
       </ListForm>

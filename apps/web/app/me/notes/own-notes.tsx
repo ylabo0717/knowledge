@@ -221,7 +221,7 @@ export async function ownNotesView(
 
 /**
  * 自分のノートだけの検索欄。いまの状態とタグを保って、題か本文に言葉を含むものに絞る。
- * 一致のしかたと続きの位置は前の言葉のものなので送らず、いつも既定のすべての語で先頭から探す
+ * 一致のしかたと続きの位置は前の言葉のものなので送らず、いつも既定（DEFAULT_TEXT_MATCH）で先頭から探す
  */
 function OwnNotesSearch({
   query: { state, tag, q },
