@@ -59,7 +59,7 @@ function setup(notes: Note[]) {
     list: unused,
     findSummaries: unused,
     findLinkPreviews: unused,
-    findRevisionNumbers: unused,
+    findRevisionHeads: unused,
     hasSharedNotes: unused,
     listPublicAfter: unused,
     findPublishedBodies: unused,

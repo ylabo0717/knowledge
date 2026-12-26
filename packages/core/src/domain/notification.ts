@@ -1,6 +1,6 @@
 import type { StoredComment } from './comment.js';
 import type { Locale } from './locale.js';
-import { type MailTemplates, type MailText, renderMail } from './mail-template.js';
+import { type MailTemplates, type MailText, renderMail, toMailLine } from './mail-template.js';
 import type { AuthorType } from './note.js';
 
 /**
@@ -187,7 +187,7 @@ export function notificationMail(
   templates: MailTemplates,
 ): MailText {
   const words = mailWords[locale];
-  const titleOf = (title: string) => words.title(title.trim() === '' ? words.untitled : title);
+  const titleOf = (title: string) => words.title(toMailLine(title) || words.untitled);
   const { url, settingsUrl } = content;
   const common = { note: titleOf(content.noteTitle), url, settingsUrl };
   if (content.kind === 'like') {

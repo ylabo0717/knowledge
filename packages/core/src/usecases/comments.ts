@@ -243,6 +243,9 @@ export async function editComment(
   if (own !== 'ok') return { kind: own };
   const rendered = await renderComment(deps, viewer, id, body);
   if (rendered === null) return { kind: 'too_complex' };
+  // 変換には時間がかかるので、その間に読めなくなっていないかを、書く直前にもう一度確かめる
+  const stillOwn = await checkOwnComment(deps, viewer, id);
+  if (stillOwn !== 'ok') return { kind: stillOwn };
   const at = deps.clock.now();
   const edited = await deps.comments.edit(id, { body, ...rendered, at, baseEditedAt });
   if (edited === null) return { kind: 'not_found' };

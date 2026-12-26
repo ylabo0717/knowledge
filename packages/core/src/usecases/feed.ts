@@ -1,7 +1,13 @@
 import type { DomainEvent } from '../domain/event.js';
 import type { AuthorType, NoteSummary, Viewer } from '../domain/note.js';
 import type { FeedKind } from '../domain/revision.js';
-import type { FeedCursor, FeedRepository, Muted, NoteRepository } from '../ports/index.js';
+import type {
+  FeedCursor,
+  FeedRepository,
+  Muted,
+  NoteRepository,
+  RevisionHead,
+} from '../ports/index.js';
 import { isMuted } from './follows.js';
 
 /** フィードの操作が使う接続口。ノートの見出しは、ノートのモジュールの公開している口（NoteRepository）から読む */
@@ -32,14 +38,16 @@ export async function addToFeed(
 
 /**
  * 一覧に並ぶノート note の、版 revision を公開した項目を userId の人に見せるか。フィードとフォロー中の新着が使う。
- * 指定した人だけのノートは、指定された人には公開中の版の項目だけを見せる（選ぶ前に公開した版があることを知らせない。版の一覧と同じ）
+ * 持ち主のほかの人には、見せていない版があることを知らせない（版の一覧と同じ）。公開ノートなら見せた版の項目だけを、
+ * 指定した人だけのノートなら、選ぶ前に公開した版かもしれないので公開中の版の項目だけを見せる
  */
 export function isFeedRevisionShownTo(
   note: NoteSummary,
-  revision: number | undefined,
+  revision: RevisionHead,
   userId: string,
 ): boolean {
-  return note.visibility !== 'restricted' || note.owner.id === userId || revision === note.revision;
+  if (note.owner.id === userId) return true;
+  return note.visibility === 'restricted' ? revision.number === note.revision : revision.shared;
 }
 
 /** フィードの 1 件 */
@@ -74,7 +82,7 @@ export interface NoteFeedPage {
  * フィード（GET /feed）。新たに公開されたノートと大きく更新されたノートを、フィードに届いた新しい順に返す。
  * 項目は公開した時点のものなので、見せるかはここでノートのいまの状態で確かめる。返すのは一覧（listNotes）に並ぶノートと同じで、
  * 公開ノート・viewer 本人の非公開ノート・viewer が読める人に指定されたノート。ゴミ箱のノートと、管理者でも他人の非公開ノートは除く（isListedFor）。
- * 指定した人だけのノートの前の版の項目は、指定された人には返さない（isFeedRevisionShownTo）。
+ * ほかの人に見せていない版の項目は、持ち主のほかには返さない（isFeedRevisionShownTo）。
  * 見出しと書き出しは公開中の版のもの（下書きの題や本文は混ぜない）。
  * muted を渡すと、それに当たる、ほかの人のノートも除く（isMuted）。
  * そのため、続きがあっても limit 件より少なく返すことがある
@@ -85,21 +93,21 @@ export async function listFeed(
   { muted, ...query }: { after?: FeedCursor; muted?: Muted; limit: number },
 ): Promise<NoteFeedPage> {
   const page = await deps.feed.list(query);
-  const [previews, numbers] = await Promise.all([
+  const [previews, heads] = await Promise.all([
     deps.notes.findLinkPreviews([...new Set(page.items.map((i) => i.noteId))], viewer.userId),
-    deps.notes.findRevisionNumbers(page.items.map((i) => i.revisionId)),
+    deps.notes.findRevisionHeads(page.items.map((i) => i.revisionId)),
   ]);
   const byId = new Map(previews.map((p) => [p.note.id, p]));
   return {
     items: page.items.flatMap(({ noteId, revisionId, kind, authorType, firstPost, at, seq }) => {
       const preview = byId.get(noteId);
-      const revision = numbers.get(revisionId);
+      const revision = heads.get(revisionId);
       if (preview === undefined || revision === undefined) return [];
       const { note } = preview;
       if (muted !== undefined && isMuted(note, viewer, muted)) return [];
       if (!isFeedRevisionShownTo(note, revision, viewer.userId)) return [];
-      const excerpt = revision === note.revision ? preview.excerpt : null;
-      return [{ note, kind, revision, excerpt, authorType, firstPost, at, seq }];
+      const excerpt = revision.number === note.revision ? preview.excerpt : null;
+      return [{ note, kind, revision: revision.number, excerpt, authorType, firstPost, at, seq }];
     }),
     next: page.next,
   };

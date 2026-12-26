@@ -50,7 +50,7 @@ describe('API', () => {
       listMentions: untouched,
       findPublishedByTitles: untouched,
       findLinkPreviews: untouched,
-      findRevisionNumbers: untouched,
+      findRevisionHeads: untouched,
       hasSharedNotes: untouched,
       countBacklinks: untouched,
       listPublished: untouched,

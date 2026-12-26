@@ -351,6 +351,20 @@ describe('requestLoginCode', () => {
     expect(await requestLoginCode(deps, 'alice@example.com')).toMatchObject({ kind: 'sent' });
   });
 
+  it('+ から後ろだけが違うアドレスは、同じ受信箱に届くので、送る回数をまとめて数える', async () => {
+    const { deps, sent } = setup();
+    for (let i = 0; i < LOGIN_CODE_SEND_LIMIT; i++) {
+      expect(await requestLoginCode(deps, `alice+${i}@example.com`)).toMatchObject({
+        kind: 'sent',
+      });
+    }
+    expect(sent[1]?.to).toBe('alice+1@example.com');
+    for (const email of ['alice+x+y@example.com', 'alice@example.com']) {
+      expect(await requestLoginCode(deps, email)).toMatchObject({ kind: 'throttled' });
+    }
+    expect(await requestLoginCode(deps, 'bob+1@example.com')).toMatchObject({ kind: 'sent' });
+  });
+
   it('メールを送れなかった分は数えない。送れるようになれば、続けて上限まで送れる', async () => {
     const { deps, sent } = setup();
     const send = deps.mailer.send;

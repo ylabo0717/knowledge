@@ -152,7 +152,7 @@ function setup(
     list: unused,
     findSummaries: unused,
     findLinkPreviews: unused,
-    findRevisionNumbers: unused,
+    findRevisionHeads: unused,
     hasSharedNotes: unused,
     listPublicAfter: unused,
     findPublishedBodies: unused,

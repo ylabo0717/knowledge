@@ -57,6 +57,7 @@ import {
   type PublishedBody,
   type PublishedNote,
   type Revision,
+  type RevisionHead,
   type RevisionScope,
   type RevisionSummary,
   type SessionClosing,
@@ -426,11 +427,13 @@ export class MemoryNoteRepository implements NoteRepository {
     });
   }
 
-  async findRevisionNumbers(revisionIds: string[]): Promise<Map<string, number>> {
+  async findRevisionHeads(revisionIds: string[]): Promise<Map<string, RevisionHead>> {
     const wanted = new Set(revisionIds);
     return new Map(
       [...this.rows.values()].flatMap((row) =>
-        row.revisions.filter((r) => wanted.has(r.id)).map((r) => [r.id, r.number] as const),
+        row.revisions
+          .filter((r) => wanted.has(r.id))
+          .map((r) => [r.id, { number: r.number, shared: r.shared !== null }] as const),
       ),
     );
   }

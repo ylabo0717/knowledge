@@ -9,6 +9,7 @@ import {
   LOGIN_CODE_LIFETIME_MS,
   LOGIN_CODE_SEND_LIMIT,
   LOGIN_CODE_SEND_WINDOW_MS,
+  mailboxOf,
   normalizeEmail,
   SESSION_LIFETIME_MS,
   SSO_SESSION_LIFETIME_MS,
@@ -103,7 +104,7 @@ export async function requestLoginCode(
     return { kind: 'domain_not_allowed' };
   }
   const now = deps.clock.now();
-  const key = `send:${email}`;
+  const key = `send:${mailboxOf(email)}`;
   const attempt = await deps.loginAttempts.hit(
     key,
     now,

@@ -50,10 +50,15 @@ type Published = Record<
 >;
 
 /**
- * フィードの項目の page を返し、published のノートを読む人に並べるとする依存。版の ID は numbers の番号を持つ。
+ * フィードの項目の page を返し、published のノートを読む人に並べるとする依存。版の ID は numbers の番号を持ち、hidden の版はほかの人に見せていない。
  * 受け取った条件を覚えておく
  */
-function setup(page: FeedPage, published: Published, numbers: Record<string, number> = {}) {
+function setup(
+  page: FeedPage,
+  published: Published,
+  numbers: Record<string, number> = {},
+  hidden: string[] = [],
+) {
   const feedQueries: { after?: FeedCursor; limit: number }[] = [];
   const summaryQueries: { ids: string[]; readableBy: string }[] = [];
   const revisionQueries: string[][] = [];
@@ -77,9 +82,14 @@ function setup(page: FeedPage, published: Published, numbers: Record<string, num
         .toReversed();
     },
     hasSharedNotes: unused,
-    findRevisionNumbers: async (ids) => {
+    findRevisionHeads: async (ids) => {
       revisionQueries.push(ids);
-      return new Map(ids.flatMap((id) => (id in numbers ? [[id, numbers[id] ?? 0]] : [])));
+      return new Map(
+        ids.flatMap((id) => {
+          const number = numbers[id];
+          return number === undefined ? [] : [[id, { number, shared: !hidden.includes(id) }]];
+        }),
+      );
     },
     listPublicAfter: unused,
     findPublishedBodies: unused,
@@ -136,6 +146,19 @@ describe('listFeed', () => {
       { items: [item('n-1', 'r-2', 9, { kind: 'update' }), item('n-1', 'r-1', 8)], next: null },
       { 'n-1': { revision: 2, excerpt: '書き出し', note: restricted } },
       { 'r-1': 1, 'r-2': 2 },
+    );
+    const revisions = async (userId: string) =>
+      (await listFeed(s.deps, { ...viewer, userId }, { limit: 20 })).items.map((i) => i.revision);
+    expect(await revisions(viewer.userId)).toEqual([2]);
+    expect(await revisions('u-owner')).toEqual([2, 1]);
+  });
+
+  it('公開ノートでも、ほかの人に見せていない版（非公開の間に公開した版など）の項目は、持ち主にだけ返す', async () => {
+    const s = setup(
+      { items: [item('n-1', 'r-2', 9, { kind: 'update' }), item('n-1', 'r-1', 8)], next: null },
+      { 'n-1': { revision: 3, excerpt: '書き出し' } },
+      { 'r-1': 1, 'r-2': 2 },
+      ['r-1'],
     );
     const revisions = async (userId: string) =>
       (await listFeed(s.deps, { ...viewer, userId }, { limit: 20 })).items.map((i) => i.revision);

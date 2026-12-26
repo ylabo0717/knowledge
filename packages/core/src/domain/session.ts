@@ -56,6 +56,11 @@ export function normalizeEmail(input: string): string {
  */
 const EMAIL_SHAPE = /^[a-z0-9._%+-]+@((?:[a-z0-9-]+\.)+[a-z0-9-]+)$/;
 
+/** 同じ受信箱に届くアドレスをまとめた名前。+ から後ろは、多くのメールサーバーが受信箱の区別に使わない。送る回数を数えるのに使う */
+export function mailboxOf(email: string): string {
+  return email.replace(/\+[^@]*/, '');
+}
+
 /** normalizeEmail でまとめたアドレスのドメイン（@ より後ろ）。受け付ける形でなければ null */
 export function emailDomain(email: string): string | null {
   return EMAIL_SHAPE.exec(email)?.[1] ?? null;

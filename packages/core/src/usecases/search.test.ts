@@ -118,7 +118,7 @@ function setup({
       return listed.filter((s) => ids.includes(s.id));
     },
     findLinkPreviews: unused,
-    findRevisionNumbers: unused,
+    findRevisionHeads: unused,
     hasSharedNotes: unused,
     listPublicAfter: async () => [],
     findPublishedBodies: async (ids, readableBy) => {

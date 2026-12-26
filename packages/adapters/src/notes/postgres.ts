@@ -45,6 +45,7 @@ import {
   type PublishedBody,
   type PublishedNote,
   type Revision,
+  type RevisionHead,
   type RevisionScope,
   type RevisionSummary,
   type SessionClosing,
@@ -1347,14 +1348,18 @@ export class PostgresNoteRepository implements NoteRepository {
     return rows.map(({ excerpt, ...summary }) => ({ note: toSummary(summary), excerpt }));
   }
 
-  async findRevisionNumbers(revisionIds: string[]): Promise<Map<string, number>> {
+  async findRevisionHeads(revisionIds: string[]): Promise<Map<string, RevisionHead>> {
     const valid = revisionIds.filter(isUuid);
     if (valid.length === 0) return new Map();
     const rows = await this.db
-      .select({ id: noteRevisions.id, number: noteRevisions.number })
+      .select({
+        id: noteRevisions.id,
+        number: noteRevisions.number,
+        shared: sql<boolean>`${noteRevisions.sharedCharsAdded} is not null`,
+      })
       .from(noteRevisions)
       .where(inArray(noteRevisions.id, valid));
-    return new Map(rows.map((r) => [r.id, r.number]));
+    return new Map(rows.map(({ id, ...head }) => [id, head]));
   }
 
   async hasSharedNotes(ownerId: string): Promise<boolean> {

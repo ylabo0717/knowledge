@@ -924,6 +924,23 @@ describe('PATCH / DELETE /comments/{id}', () => {
     expect(await s.list(id, bob)).toEqual([{ ...edited, replies: [] }]);
   });
 
+  it('本文を変換している間にノートを読めなくなると、404 で何も変えない', async () => {
+    const s = setup();
+    const alice = await s.user('alice').session();
+    const bob = await s.user('bob').session();
+    const id = await s.createPublished(alice);
+    const c = await s.comment(id, bob);
+    const render = s.markdown.render;
+    s.markdown.render = async (...args) => {
+      await s.send('DELETE', `/notes/${id}`, alice);
+      return render(...args);
+    };
+    await expectProblem(await s.edit(c.id, bob, '書き直したい'), 404, 'COMMENT_NOT_FOUND');
+    s.markdown.render = render;
+    expect((await s.send('POST', `/notes/${id}/restore`, alice, {})).status).toBe(200);
+    expect(await s.list(id, bob)).toEqual([{ ...c, replies: [] }]);
+  });
+
   it('もとにした編集日時（baseEditedAt）がいまと違えば 409 CONFLICT で、何も変えずにいまのコメントを添える', async () => {
     const s = setup();
     const id = await s.createPublished(s.user('alice').token());

@@ -311,7 +311,7 @@ function setup() {
         previewQueries.push({ ids, readableBy });
         return previews.filter((p) => ids.includes(p.note.id));
       },
-      findRevisionNumbers: async () => new Map(),
+      findRevisionHeads: async () => new Map(),
       hasSharedNotes: async (ownerId) => sharers.has(ownerId),
       listPublicAfter: async () => [],
       findPublishedBodies: async () => [],

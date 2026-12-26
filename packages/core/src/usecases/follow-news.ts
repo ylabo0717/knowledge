@@ -74,15 +74,17 @@ export async function findFollowNews(
     viewer.userId,
   );
   const notes = new Map(summaries.map((n) => [n.id, n]));
-  const revisions = await deps.notes.findRevisionNumbers(
-    items.filter((i) => notes.get(i.noteId)?.visibility === 'restricted').map((i) => i.revisionId),
+  const revisions = await deps.notes.findRevisionHeads(
+    items.filter((i) => notes.has(i.noteId)).map((i) => i.revisionId),
   );
 
   const matched = items.flatMap((item) => {
     const note = notes.get(item.noteId);
-    if (note === undefined || note.owner.id === viewer.userId) return [];
+    const revision = revisions.get(item.revisionId);
+    if (note === undefined || revision === undefined) return [];
+    if (note.owner.id === viewer.userId) return [];
     if (isMuted(note, viewer, muted)) return [];
-    if (!isFeedRevisionShownTo(note, revisions.get(item.revisionId), viewer.userId)) return [];
+    if (!isFeedRevisionShownTo(note, revision, viewer.userId)) return [];
     const since = (followedAt: Date | undefined) =>
       followedAt !== undefined && followedAt <= item.at;
     const byTags = note.tags.map(tagOf).filter((tag) => since(tags.get(tag.key)));

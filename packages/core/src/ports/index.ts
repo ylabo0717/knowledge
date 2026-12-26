@@ -878,6 +878,12 @@ export interface NoteTransfer {
 
 export type NoteTransferRefusal = 'actor_not_admin' | 'owner_not_disabled' | 'recipient_not_active';
 
+/** フィードの項目が指す版。shared は、ほかの人に見せた版（公開ノートで公開した版と、公開ノートにしたときの公開中の版）か */
+export interface RevisionHead {
+  number: number;
+  shared: boolean;
+}
+
 export interface NoteRepository {
   /**
    * ノートを作る。creation.idempotency の key を同じ持ち主のノートがすでに持っていれば、何も書かずに exists を返す。
@@ -926,10 +932,10 @@ export interface NoteRepository {
    */
   findLinkPreviews(ids: string[], readableBy: string): Promise<LinkPreview[]>;
   /**
-   * revisionIds の版の番号を、版の ID ごとに返す。ない版と、ID の形が正しくないものは含めない。
+   * revisionIds の版の番号と、ほかの人に見せた版かを、版の ID ごとに返す。ない版と、ID の形が正しくないものは含めない。
    * 読めるかは確かめないので、ノートを読めるかは呼ぶ側がほかの口で確かめる。フィードの項目が指す版を見せるのに使う
    */
-  findRevisionNumbers(revisionIds: string[]): Promise<Map<string, number>>;
+  findRevisionHeads(revisionIds: string[]): Promise<Map<string, RevisionHead>>;
   /**
    * ownerId のノートに、ほかの人に見せた版があるか。
    * いま非公開のノートとゴミ箱のノートも数え、完全に消したノートは数えない
