@@ -80,6 +80,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         userId,
         createdAt,
         expiresAt: createdAt,
+        confirmedAt: null,
       });
       const created = await repository.create(
         { userId, name: 'Claude Code', scopes: ['notes:read'], createdAt, expiresAt: null },
@@ -102,6 +103,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         userId,
         createdAt: at,
         expiresAt: at,
+        confirmedAt: null,
       });
       const gate = createDb(testDb.url);
       const issuer = createDb(testDb.url);

@@ -33,6 +33,7 @@ To undo what the AI wrote, select **Undo writes**, choose a period, and select *
 
 ## If something goes wrong
 
+- If you're asked to confirm it's you when you create a token, log in again from the link shown, then select **Create** again in the original tab. This happens when more than 15 minutes have passed since you logged in.
 - If you closed the page before copying the token, revoke it and create a new one.
 - If the AI can't write notes, check whether the token is read-only.
 - If the connection suddenly stops working, check whether the token has expired.

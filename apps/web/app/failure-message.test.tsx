@@ -10,7 +10,7 @@ const shown = (message: string) =>
     </WithMessages>,
   );
 
-it('ログインが切れたための失敗にだけ、書きかけの入力を残したままログインし直せるよう、別のタブで開くログインの画面へのリンクを添える', () => {
+it('ログインが切れたか、本人確認が要るための失敗にだけ、書きかけの入力を残したままログインし直せるよう、別のタブで開くログインの画面へのリンクを添える', () => {
   const expired = wordsIn('ApiErrors')('UNAUTHORIZED');
   const link =
     '<a href="/login" target="_blank" class="underline underline-offset-3 whitespace-nowrap" rel="noopener">ログインの画面を開く</a>';
@@ -18,5 +18,9 @@ it('ログインが切れたための失敗にだけ、書きかけの入力を�
   // 自動保存の失敗のように、ほかの文に続けたとき
   const saveFailed = `${expired}最後に保存できたのは 12:34 です。`;
   expect(shown(saveFailed)).toBe(`${saveFailed} ${link}`);
+  const unconfirmed = wordsIn('ApiErrors')('RECENT_LOGIN_REQUIRED');
+  expect(shown(unconfirmed)).toBe(
+    `${unconfirmed} ${link.replace('"/login"', '"/login?confirm=1"')}`,
+  );
   expect(shown('いいねできませんでした。')).toBe('いいねできませんでした。');
 });

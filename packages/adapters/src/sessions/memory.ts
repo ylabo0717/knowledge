@@ -11,9 +11,17 @@ export class MemorySessionRepository implements SessionRepository {
     this.rows = users.sessions;
   }
 
-  async create(session: { userId: string; expiresAt: Date }): Promise<string> {
+  /** confirmedAt を省くと、本人だと確かめた時刻が分からないセッションになる */
+  async create({
+    confirmedAt = null,
+    ...session
+  }: {
+    userId: string;
+    expiresAt: Date;
+    confirmedAt?: Date | null;
+  }): Promise<string> {
     const secret = randomBytes(32).toString('base64url');
-    this.rows.set(secret, { id: uuidV7Ids.newId(), ...session });
+    this.rows.set(secret, { id: uuidV7Ids.newId(), confirmedAt, ...session });
     return secret;
   }
 
@@ -25,6 +33,7 @@ export class MemorySessionRepository implements SessionRepository {
       id: row.id,
       user: { id: user.id, role: user.role, disabled: user.disabled },
       expiresAt: row.expiresAt,
+      confirmedAt: row.confirmedAt,
     };
   }
 

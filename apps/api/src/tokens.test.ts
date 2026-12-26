@@ -120,7 +120,11 @@ function setup() {
   /** ユーザーを作ってログインのセッションを作り、Cookie ヘッダーの値を返す */
   const signIn = async (handle: string) => {
     const userId = users.insert({ handle });
-    const secret = await sessions.create({ userId, expiresAt: after(365 * DAY_MS) });
+    const secret = await sessions.create({
+      userId,
+      expiresAt: after(365 * DAY_MS),
+      confirmedAt: after(0),
+    });
     return `${SESSION_COOKIE}=${secret}`;
   };
 

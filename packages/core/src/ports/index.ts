@@ -325,15 +325,19 @@ export interface SsoAccount extends SsoIdentity {
   emailVerified: boolean | null;
   /** 氏名。ID プロバイダーが知らせなければ null。新しく作るユーザーの表示名の最初の値にだけ使う */
   name: string | null;
+  /** ID プロバイダーが本人だと確かめた時刻（前からログインしていれば、そのときの時刻）。知らせなければ null */
+  authenticatedAt: Date | null;
 }
 
 /** SSO（OpenID Connect）の ID プロバイダー */
 export interface SsoProvider {
   /**
    * ログインを始める。url はブラウザーを送り出す ID プロバイダーの URL、secret は戻りを確かめる値。
-   * secret は始めたブラウザーの Cookie にだけ入れ、finish に渡す
+   * secret は始めたブラウザーの Cookie にだけ入れ、finish に渡す。
+   * confirm なら、ID プロバイダーにログイン済みでも本人だと確かめ直すよう頼む。頼みは URL に入り、ブラウザーで外せるので、
+   * 確かめ直したかは finish の authenticatedAt で見る
    */
-  begin(): Promise<{ url: string; secret: string }>;
+  begin(options: { confirm: boolean }): Promise<{ url: string; secret: string }>;
   /**
    * 戻りの URL のクエリ（query）を secret と ID プロバイダーで確かめ、ログインした人を返す。
    * 確かめられないとき（本人が取りやめた、ほかのブラウザーで始めた、使ったあとのコードなど）と、届かないときは投げる
@@ -450,7 +454,12 @@ export interface AuditLogRepository {
 
 export interface SessionRepository {
   /** セッションを保存し、秘密の値（Cookie に入れる）を返す。保存するのは秘密の値のハッシュだけ */
-  create(session: { userId: string; createdAt: Date; expiresAt: Date }): Promise<string>;
+  create(session: {
+    userId: string;
+    createdAt: Date;
+    expiresAt: Date;
+    confirmedAt: Date | null;
+  }): Promise<string>;
   /** 秘密の値で探す。見つからなければ null。期限切れでも保存されていれば返す（使えるかは中核が決める） */
   findBySecret(secret: string): Promise<LoginSession | null>;
   /** 秘密の値のセッションを消す。なければ何もしない */

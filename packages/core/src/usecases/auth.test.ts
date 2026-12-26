@@ -14,6 +14,7 @@ import type {
   LoginAttemptRepository,
   LoginCodeRepository,
   Mail,
+  SessionRepository,
   SettingGroupRepository,
   SsoAccount,
   SsoIdentity,
@@ -21,6 +22,7 @@ import type {
 } from '../ports/index.js';
 import {
   authenticateSession,
+  hasRecentLogin,
   issueLoginLink,
   login,
   loginWithLink,
@@ -109,7 +111,7 @@ function setup(
 ) {
   const audits: AuditEntry[] = [];
   const signedIn: { email: string; at: Date }[] = [];
-  const created: { userId: string; createdAt: Date; expiresAt: Date }[] = [];
+  const created: Parameters<SessionRepository['create']>[0][] = [];
   const sessions = new Map<string, LoginSession>();
   const sent: Mail[] = [];
   const attempts = memoryLoginAttempts();
@@ -199,13 +201,14 @@ function setup(
     },
     loginCodes: loginCodes.repository,
     sessions: {
-      create: async (s: { userId: string; createdAt: Date; expiresAt: Date }) => {
+      create: async (s: Parameters<SessionRepository['create']>[0]) => {
         created.push(s);
         const secret = `secret-${created.length}`;
         sessions.set(secret, {
           id: `s-${created.length}`,
           user: { id: s.userId, role: user.role, disabled: user.disabled },
           expiresAt: s.expiresAt,
+          confirmedAt: s.confirmedAt,
         });
         return secret;
       },
@@ -425,7 +428,7 @@ describe('login', () => {
       user: expect.objectContaining({ id: 'u-1', handle: 'alice' }),
     });
     expect(signedIn).toEqual([{ email: 'alice@example.com', at: now }]);
-    expect(created).toEqual([{ userId: 'u-1', createdAt: now, expiresAt }]);
+    expect(created).toEqual([{ userId: 'u-1', createdAt: now, expiresAt, confirmedAt: now }]);
   });
 
   it('コードは 1 回しか使えない', async () => {
@@ -702,6 +705,7 @@ describe('loginWithSso', () => {
     email: 'Alice@Example.com',
     emailVerified: true,
     name: null,
+    authenticatedAt: null,
   };
   const withTrust = (deps: ReturnType<typeof setup>['deps'], trustSsoEmail = false) => ({
     ...deps,
@@ -801,6 +805,7 @@ describe('authenticateSession', () => {
         id: 's',
         user: { id: 'u-1', role: 'member', disabled: false },
         expiresAt: new Date(now.getTime() + ms),
+        confirmedAt: null,
       });
       return authenticateSession(deps, 's');
     };
@@ -815,8 +820,54 @@ describe('authenticateSession', () => {
       id: 's',
       user: { id: 'u-1', role: 'member', disabled: true },
       expiresAt: new Date(now.getTime() + 1000),
+      confirmedAt: null,
     });
     expect(await authenticateSession(deps, 's')).toBeNull();
+  });
+});
+
+describe('hasRecentLogin', () => {
+  const minutes = (n: number) => new Date(now.getTime() + n * 60_000);
+
+  it('コードでログインしてから 15 分の間だけ true。見つからないセッションは false', async () => {
+    const s = setup();
+    const result = await login(s.deps, ...(await s.codeFor('alice@example.com')));
+    const secret = result.kind === 'ok' ? result.secret : '';
+    expect(await hasRecentLogin(s.deps, secret)).toBe(true);
+    s.setNow(new Date(minutes(15).getTime() - 1));
+    expect(await hasRecentLogin(s.deps, secret)).toBe(true);
+    s.setNow(minutes(15));
+    expect(await hasRecentLogin(s.deps, secret)).toBe(false);
+    expect(await hasRecentLogin(s.deps, 'other')).toBe(false);
+  });
+
+  it('サーバーで発行したリンクで入ったときも true（メールも SSO も使えないときの復旧で、設定を直せる）', async () => {
+    const { deps } = setup({ role: 'admin' });
+    const session = await loginWithLink(
+      deps,
+      (await issueLoginLink(deps, 'alice@example.com')) ?? '',
+    );
+    expect(await hasRecentLogin(deps, session?.secret ?? '')).toBe(true);
+  });
+
+  it.each([
+    ['いま確かめた', 0, true],
+    ['前からログインしていた', -15, false],
+    ['知らせない', null, false],
+  ])('SSO では、ID プロバイダーが本人を確かめた時刻で決める：%s', async (_, at, expected) => {
+    const { deps } = setup();
+    const result = await loginWithSso(
+      { ...deps, trustSsoEmail: false },
+      {
+        issuer: 'https://idp.example.com',
+        subject: 's-1',
+        email: 'alice@example.com',
+        emailVerified: true,
+        name: null,
+        authenticatedAt: at === null ? null : minutes(at),
+      },
+    );
+    expect(await hasRecentLogin(deps, result.kind === 'ok' ? result.secret : '')).toBe(expected);
   });
 });
 

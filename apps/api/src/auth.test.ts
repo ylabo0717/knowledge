@@ -39,6 +39,7 @@ import {
   INTERESTS_MAX,
   LOGIN_CODE_LENGTH,
   LOGIN_CODE_LIFETIME_MINUTES,
+  RECENT_LOGIN_MINUTES,
 } from '@knowledge/contract';
 import {
   LOGIN_CODE_CHECK_LIMIT,
@@ -47,6 +48,7 @@ import {
   LOGIN_CODE_SEND_LIMIT,
   LOGIN_CODE_SEND_WINDOW_MS,
   MailNotConfiguredError,
+  RECENT_LOGIN_MS,
   SESSION_LIFETIME_MS,
   type SsoAccount,
   type SsoProvider,
@@ -270,6 +272,7 @@ describe('ログインのコード（POST /api/v1/auth/code）', () => {
     const { code } = await requestCode();
     expect(code).toMatch(new RegExp(`^\\d{${LOGIN_CODE_LENGTH}}$`));
     expect(LOGIN_CODE_LIFETIME_MINUTES * 60_000).toBe(LOGIN_CODE_LIFETIME_MS);
+    expect(RECENT_LOGIN_MINUTES * 60_000).toBe(RECENT_LOGIN_MS);
   });
 
   it('社内のドメインでなければ 422 で、メールも Cookie も返さない', async () => {
@@ -460,13 +463,17 @@ describe('SSO のログイン', () => {
     email: 'alice@example.com',
     emailVerified: null,
     name: null,
+    authenticatedAt: null,
   };
 
   /** いつも signedIn の人がログインする ID プロバイダー。始めたときの秘密の値と戻りのクエリが合わなければ投げる */
   const idp = (signedIn: SsoAccount = account, trustEmail = true) => ({
     trustEmail,
     provider: {
-      begin: async () => ({ url: 'https://idp.example.com/authorize?x=1', secret: 'started' }),
+      begin: async ({ confirm }: { confirm: boolean }) => ({
+        url: `https://idp.example.com/authorize?${confirm ? 'confirm' : 'x'}=1`,
+        secret: 'started',
+      }),
       finish: async (query: string, secret: string) => {
         if (query !== '?code=good' || secret !== 'started') throw new Error('確かめられない');
         return signedIn;
@@ -604,6 +611,24 @@ describe('SSO のログイン', () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('"hasEmail":true');
     expect(lines[0]).not.toContain('alice');
+  });
+
+  it('本人確認のログインは、ID プロバイダーに確かめ直させ、確かめた時刻が届いたときだけ済ませる', async () => {
+    const confirm = async (authenticatedAt: Date | null) => {
+      const { app } = setup({ sso: idp({ ...account, authenticatedAt }) });
+      const { res, cookie } = await start(app, '/', { confirm: '1' });
+      expect(res.headers.get('location')).toBe('https://idp.example.com/authorize?confirm=1');
+      const back = await callback(app, cookie);
+      return [back.headers.get('location'), back.headers.getSetCookie().length];
+    };
+    expect(await confirm(now)).toEqual(['https://knowledge.example.com/login/done?next=%2F', 2]);
+    // ログイン済みのまま通された（ブラウザーで URL から頼みを外した）か、時刻を知らせない
+    for (const at of [new Date(now.getTime() - 15 * 60_000), null]) {
+      expect(await confirm(at)).toEqual([
+        'https://knowledge.example.com/login?sso=unconfirmed&next=%2F&confirm=1',
+        1,
+      ]);
+    }
   });
 
   it('ID プロバイダーに届かなければ、ログインの画面へ戻す', async () => {

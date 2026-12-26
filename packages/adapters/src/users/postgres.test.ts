@@ -166,7 +166,11 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     const at = new Date('2026-12-15T10:00:00+09:00');
     const session = { createdAt: at, expiresAt: new Date('2026-12-22T10:00:00+09:00') };
     const userId = await insertUser({ role: 'member', disabled: false });
-    const secret = await new PostgresSessionRepository(testDb.db).create({ userId, ...session });
+    const secret = await new PostgresSessionRepository(testDb.db).create({
+      userId,
+      ...session,
+      confirmedAt: null,
+    });
     const email = `user-${crypto.randomUUID().slice(0, 8)}@example.com`;
     const link = await new PostgresLoginCodeRepository(testDb.db).issueLink(
       email,

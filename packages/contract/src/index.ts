@@ -2241,14 +2241,17 @@ export const attachmentText = attachment.extend({
 export const SSO_START_PATH = '/auth/oidc/start';
 /**
  * SSO でログインできなかったわけ。ログインの画面の ?sso= に入る。
- * failed は ID プロバイダーで確かめられなかった、email は使えるメールアドレスが届かなかった、disabled は無効のアカウント、pending は管理者の承認待ち
+ * failed は ID プロバイダーで確かめられなかった、email は使えるメールアドレスが届かなかった、disabled は無効のアカウント、pending は管理者の承認待ち、
+ * unconfirmed は本人確認のためのログインで、ID プロバイダーがいま本人を確かめたと分からなかった
  */
-export const ssoFailure = z.enum(['failed', 'email', 'disabled', 'pending']);
+export const ssoFailure = z.enum(['failed', 'email', 'disabled', 'pending', 'unconfirmed']);
 
 /** ログインのコードの桁数 */
 export const LOGIN_CODE_LENGTH = 6;
 /** ログインのコードが使える分数（中核の LOGIN_CODE_LIFETIME_MS と同じ値。apps/api のテストで突き合わせる） */
 export const LOGIN_CODE_LIFETIME_MINUTES = 10;
+/** 重要な操作（RECENT_LOGIN_REQUIRED）を、もう一度ログインせずにできる分数（中核の RECENT_LOGIN_MS と同じ値。apps/api のテストで突き合わせる） */
+export const RECENT_LOGIN_MINUTES = 15;
 /** API トークンのスコープ。notes:write（作成・更新・公開）は読み取りも含む。usage:read は利用の統計だけを読め、管理者だけが発行できる */
 export const tokenScope = z.enum(['notes:read', 'notes:write', 'usage:read']);
 
@@ -2439,6 +2442,13 @@ const BOOK_NOTES_RULE = `並びは、noteIds か outline のどちらか 1 つ�
 
 /* ---------- エラー ---------- */
 
+/** 重要な操作を、最近ログインしていないセッションから頼まれたとき。どの操作でも同じ所（API の認証のミドルウェア）で断るので、ここに分ける */
+export const recentLoginRequired = {
+  status: 403,
+  message:
+    '安全のため、この操作の前に本人確認が必要です。もう一度ログインしてから、操作をやり直してください。',
+} as const;
+
 const errors = {
   UNAUTHORIZED: { status: 401, message: 'ログインしていないか、トークンが無効です' },
   LOGIN_FAILED: {
@@ -2601,6 +2611,7 @@ const errors = {
   EVENT_NOT_FOUND: { status: 404, message: 'イベントが見つかりません' },
   WEBHOOK_NOT_FOUND: { status: 404, message: 'Webhook の送り先が見つかりません' },
   FORBIDDEN: { status: 403, message: 'この操作を行う権限がありません' },
+  RECENT_LOGIN_REQUIRED: recentLoginRequired,
   CONFLICT: {
     status: 409,
     message: 'ほかの画面で更新されています。最新の内容を確認してください。',
@@ -3077,6 +3088,9 @@ const RECENT_RANGE =
 const USAGE_READER =
   '管理者の画面のログインのセッションか、スコープ usage:read の Bearer トークンで使える。usage:read は管理者だけが発行でき、持ち主が管理者から外れると 403';
 
+/** 重要な操作の説明に足す */
+const RECENT_LOGIN = `ログインから ${RECENT_LOGIN_MINUTES} 分を過ぎていれば 403 RECENT_LOGIN_REQUIRED（もう一度ログインすると通る）`;
+
 /** 管理（admin）の説明に足す。使える人 */
 const ADMIN_ONLY =
   '画面のログインのセッションの管理者だけが使え、一般の人と Bearer トークン（管理者のものでも）は 403。管理者の権限はトークンに付けない';
@@ -3092,10 +3106,10 @@ export type OperationAuth =
   | { kind: 'signedIn'; scope: z.infer<typeof tokenScope> | null }
   /** scope を持つ API トークンだけ。画面のログインのセッションではできない */
   | { kind: 'token'; scope: z.infer<typeof tokenScope> }
-  /** 画面のログインのセッションだけ。API トークンではできない */
-  | { kind: 'session' }
-  /** 管理者のログインのセッションだけ */
-  | { kind: 'admin' }
+  /** 画面のログインのセッションだけ。API トークンではできない。recentLogin なら、最近ログインしていなければ RECENT_LOGIN_REQUIRED */
+  | { kind: 'session'; recentLogin?: true }
+  /** 管理者のログインのセッションだけ。recentLogin は session と同じ */
+  | { kind: 'admin'; recentLogin?: true }
   /** 管理者のログインのセッションか、scope を持つ API トークン */
   | { kind: 'adminOrToken'; scope: z.infer<typeof tokenScope> }
   /** 画面サーバーだけ（WEB_READER_SECRET）。外部向けの操作ではないので OpenAPI に載せない */
@@ -3110,6 +3124,16 @@ const writer = withAuth({ kind: 'signedIn', scope: 'notes:write' });
 const tokenWriter = withAuth({ kind: 'token', scope: 'notes:write' });
 const sessionOnly = withAuth({ kind: 'session' });
 const adminOnly = withAuth({ kind: 'admin' });
+/**
+ * 最近ログインしたセッションにだけ許す、重要な操作の起点。開いたままの端末や盗まれた Cookie だけで、
+ * あとまで残る権限（トークン・管理者・ログインの道）を作らせず、ほかの人の非公開のノートを読ませないため
+ */
+const recentSessionOnly = withAuth({ kind: 'session', recentLogin: true }).errors({
+  RECENT_LOGIN_REQUIRED: errors.RECENT_LOGIN_REQUIRED,
+});
+const recentAdminOnly = withAuth({ kind: 'admin', recentLogin: true }).errors({
+  RECENT_LOGIN_REQUIRED: errors.RECENT_LOGIN_REQUIRED,
+});
 const usageReader = withAuth({ kind: 'adminOrToken', scope: 'usage:read' });
 const webServerOnly = withAuth({ kind: 'webServer' });
 
@@ -5398,13 +5422,13 @@ export const contract = {
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
         .output(z.object({ tokens: z.array(apiToken), revoked: z.array(revokedToken) })),
 
-      create: sessionOnly
+      create: recentSessionOnly
         .route({
           method: 'POST',
           path: '/me/tokens',
           successStatus: 201,
           summary: 'API トークンの発行',
-          description: `自分のトークンを発行する。secret（Authorization: Bearer に付ける値）を返すのはこの応答だけで、あとから読み出せない。scopes は notes:read（読み取り）、notes:write（作成・更新・公開。読み取りも含む）、usage:read（利用の統計を読む。ノートは読めない。管理者でなければ 403）で、重なりは 1 つにまとめる。expiresInDays は発行してからの有効期限の日数（1〜${TOKEN_MAX_EXPIRES_IN_DAYS}）で、null なら期限なし。name は前後の空白を除いて 1〜${TOKEN_NAME_MAX_LENGTH} 文字。${SESSION_ONLY}`,
+          description: `自分のトークンを発行する。secret（Authorization: Bearer に付ける値）を返すのはこの応答だけで、あとから読み出せない。scopes は notes:read（読み取り）、notes:write（作成・更新・公開。読み取りも含む）、usage:read（利用の統計を読む。ノートは読めない。管理者でなければ 403）で、重なりは 1 つにまとめる。expiresInDays は発行してからの有効期限の日数（1〜${TOKEN_MAX_EXPIRES_IN_DAYS}）で、null なら期限なし。name は前後の空白を除いて 1〜${TOKEN_NAME_MAX_LENGTH} 文字。${RECENT_LOGIN}。${SESSION_ONLY}`,
           tags: ['me'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -5475,12 +5499,12 @@ export const contract = {
 
   admin: {
     notes: {
-      get: adminOnly
+      get: recentAdminOnly
         .route({
           method: 'POST',
           path: '/admin/notes/{id}/read',
           summary: 'ノートを読む（管理）',
-          description: `ほかの人の非公開ノートと、指定した人だけのノートも含めて、公開中の版の内容（Markdown と HTML）を返す。監査ログを書く操作なので POST にし、ブラウザーが勝手に送る要求（画像やリンク）では呼べないようにしている（CSRF の検査を通す）。そういうノートを読んだときは、返す前に必ず監査ログ（GET /admin/audit-logs）に残す。一度も公開していないノートとゴミ箱のノートは 404。閲覧としては記録しない。${ADMIN_ONLY}`,
+          description: `ほかの人の非公開ノートと、指定した人だけのノートも含めて、公開中の版の内容（Markdown と HTML）を返す。監査ログを書く操作なので POST にし、ブラウザーが勝手に送る要求（画像やリンク）では呼べないようにしている（CSRF の検査を通す）。そういうノートを読んだときは、返す前に必ず監査ログ（GET /admin/audit-logs）に残す。一度も公開していないノートとゴミ箱のノートは 404。閲覧としては記録しない。${RECENT_LOGIN}。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
@@ -5513,12 +5537,12 @@ export const contract = {
         )
         .output(z.object({ users: z.array(adminUser), nextCursor: z.string().nullable() })),
 
-      update: adminOnly
+      update: recentAdminOnly
         .route({
           method: 'PATCH',
           path: '/admin/users/{id}',
           summary: 'ユーザーの役割の変更（管理）',
-          description: `ユーザーの役割（member / admin）を変え、変えたあとのユーザーを返す。役割が変わったときは監査ログ（GET /admin/audit-logs）に残す。自分の役割は変えられず 409 OWN_ROLE（最後の管理者が自分を外すのを防ぐ）。いない人は 404 USER_NOT_FOUND。設定 ADMIN_EMAILS にある人は、外してもログインのたびに管理者に戻る。${ADMIN_ONLY}`,
+          description: `ユーザーの役割（member / admin）を変え、変えたあとのユーザーを返す。役割が変わったときは監査ログ（GET /admin/audit-logs）に残す。自分の役割は変えられず 409 OWN_ROLE（最後の管理者が自分を外すのを防ぐ）。いない人は 404 USER_NOT_FOUND。設定 ADMIN_EMAILS にある人は、外してもログインのたびに管理者に戻る。${RECENT_LOGIN}。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
@@ -5678,12 +5702,12 @@ export const contract = {
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
         .output(managedLoginSettings),
 
-      update: adminOnly
+      update: recentAdminOnly
         .route({
           method: 'PATCH',
           path: '/admin/settings/login',
           summary: 'ログインの設定の変更（管理）',
-          description: `ログインの設定を変え、変えたあとの設定を返す。次のログインから効き、いまのセッションは切れない。base に、変えるもとにした設定（GET /admin/settings/login の応答）を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの設定を添える。もう送った内容になっていれば、base が違っても 200。環境変数で決めた項目（managedByEnv）を変えようとすると 409 SETTING_MANAGED_BY_ENV。変える本人が次からログインできなくなるドメインにすると 422 OWN_LOGIN_BLOCKED。値が変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
+          description: `ログインの設定を変え、変えたあとの設定を返す。次のログインから効き、いまのセッションは切れない。base に、変えるもとにした設定（GET /admin/settings/login の応答）を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの設定を添える。もう送った内容になっていれば、base が違っても 200。環境変数で決めた項目（managedByEnv）を変えようとすると 409 SETTING_MANAGED_BY_ENV。変える本人が次からログインできなくなるドメインにすると 422 OWN_LOGIN_BLOCKED。値が変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${RECENT_LOGIN}。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
@@ -5718,12 +5742,12 @@ export const contract = {
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
         .output(managedMailSettings),
 
-      update: adminOnly
+      update: recentAdminOnly
         .route({
           method: 'PATCH',
           path: '/admin/settings/mail',
           summary: 'メールの設定の変更（管理）',
-          description: `メールの設定を変え、変えたあとの設定を返す。次に送るメールから効く。base に、変えるもとにした設定（GET /admin/settings/mail の応答）を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの設定を添える。もう送った内容になっていれば、base が違っても 200。環境変数で決めていれば 409 SETTING_MANAGED_BY_ENV。password を省くと保存してあるものを使う。認証するのに保存してあるものがないか読めないか、サーバー・ポート・暗号化・ユーザー名を変えるときに省くと 422 MAIL_PASSWORD_REQUIRED（保存したパスワードを別のサーバーへ送らせないため）。host を空にするとメールをやめる。SSO を設定していなければ、コードを送れずだれもログインできなくなるので 422 SSO_REQUIRED。変わったときだけ監査ログ（GET /admin/audit-logs）に残す（パスワードは残さない）。${ADMIN_ONLY}`,
+          description: `メールの設定を変え、変えたあとの設定を返す。次に送るメールから効く。base に、変えるもとにした設定（GET /admin/settings/mail の応答）を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの設定を添える。もう送った内容になっていれば、base が違っても 200。環境変数で決めていれば 409 SETTING_MANAGED_BY_ENV。password を省くと保存してあるものを使う。認証するのに保存してあるものがないか読めないか、サーバー・ポート・暗号化・ユーザー名を変えるときに省くと 422 MAIL_PASSWORD_REQUIRED（保存したパスワードを別のサーバーへ送らせないため）。host を空にするとメールをやめる。SSO を設定していなければ、コードを送れずだれもログインできなくなるので 422 SSO_REQUIRED。変わったときだけ監査ログ（GET /admin/audit-logs）に残す（パスワードは残さない）。${RECENT_LOGIN}。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
@@ -5772,12 +5796,12 @@ export const contract = {
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
         .output(managedSsoSettings),
 
-      update: adminOnly
+      update: recentAdminOnly
         .route({
           method: 'PATCH',
           path: '/admin/settings/sso',
           summary: 'SSO の設定の変更（管理）',
-          description: `SSO の設定を変え、変えたあとの設定を返す。次のログインから効き、いまのセッションは切れない。base に、変えるもとにした設定（GET /admin/settings/sso の応答）を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの設定を添える。もう送った内容になっていれば、base が違っても 200。環境変数で決めていれば 409 SETTING_MANAGED_BY_ENV。clientSecret を省くと保存してあるものを使う。保存してあるものがないか読めないか、issuer か clientId を変えるときに省くと 422 SSO_SECRET_REQUIRED（保存したシークレットを別のサーバーへ送らせないため）。issuer を空にすると SSO をやめ、シークレットも消す。メールのサーバーを設定していなければ、コードを送れずだれもログインできなくなるので 422 MAIL_REQUIRED。変える本人がメールのコードでログインできなくなるなら 422 OWN_LOGIN_BLOCKED。変わったときだけ監査ログ（GET /admin/audit-logs）に残す（シークレットは残さない）。${ADMIN_ONLY}`,
+          description: `SSO の設定を変え、変えたあとの設定を返す。次のログインから効き、いまのセッションは切れない。base に、変えるもとにした設定（GET /admin/settings/sso の応答）を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの設定を添える。もう送った内容になっていれば、base が違っても 200。環境変数で決めていれば 409 SETTING_MANAGED_BY_ENV。clientSecret を省くと保存してあるものを使う。保存してあるものがないか読めないか、issuer か clientId を変えるときに省くと 422 SSO_SECRET_REQUIRED（保存したシークレットを別のサーバーへ送らせないため）。issuer を空にすると SSO をやめ、シークレットも消す。メールのサーバーを設定していなければ、コードを送れずだれもログインできなくなるので 422 MAIL_REQUIRED。変える本人がメールのコードでログインできなくなるなら 422 OWN_LOGIN_BLOCKED。変わったときだけ監査ログ（GET /admin/audit-logs）に残す（シークレットは残さない）。${RECENT_LOGIN}。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({

@@ -23,19 +23,24 @@ export function describeSessionRepository(
     it('作ったセッションを、返した秘密の値で読み出せる', async () => {
       const f = await create();
       const userId = await f.insertUser({ role: 'admin', disabled: false });
-      const secret = await f.repository.create({ userId, createdAt, expiresAt });
-      expect(await f.repository.findBySecret(secret)).toEqual({
-        id: expect.any(String),
-        user: { id: userId, role: 'admin', disabled: false },
-        expiresAt,
-      });
+      for (const confirmedAt of [createdAt, null]) {
+        const secret = await f.repository.create({ userId, createdAt, expiresAt, confirmedAt });
+        expect(await f.repository.findBySecret(secret)).toEqual({
+          id: expect.any(String),
+          user: { id: userId, role: 'admin', disabled: false },
+          expiresAt,
+          confirmedAt,
+        });
+      }
     });
 
     it('秘密の値は作るたびに違い、推測しにくい長さがある', async () => {
       const f = await create();
       const userId = await f.insertUser({ role: 'member', disabled: false });
       const secrets = await Promise.all(
-        [1, 2, 3].map(() => f.repository.create({ userId, createdAt, expiresAt })),
+        [1, 2, 3].map(() =>
+          f.repository.create({ userId, createdAt, expiresAt, confirmedAt: null }),
+        ),
       );
       expect(new Set(secrets).size).toBe(3);
       for (const secret of secrets) expect(secret.length).toBeGreaterThanOrEqual(43);
@@ -44,14 +49,14 @@ export function describeSessionRepository(
     it('持ち主が無効になったら、それを返す（使えるかは中核が決める）', async () => {
       const f = await create();
       const userId = await f.insertUser({ role: 'member', disabled: true });
-      const secret = await f.repository.create({ userId, createdAt, expiresAt });
+      const secret = await f.repository.create({ userId, createdAt, expiresAt, confirmedAt: null });
       expect((await f.repository.findBySecret(secret))?.user.disabled).toBe(true);
     });
 
     it('秘密の値が 1 文字でも違えば見つからない', async () => {
       const f = await create();
       const userId = await f.insertUser({ role: 'member', disabled: false });
-      const secret = await f.repository.create({ userId, createdAt, expiresAt });
+      const secret = await f.repository.create({ userId, createdAt, expiresAt, confirmedAt: null });
       for (const other of [secret.slice(1), `${secret}a`, secret.toUpperCase(), '']) {
         if (other !== secret) expect(await f.repository.findBySecret(other)).toBeNull();
       }
@@ -60,8 +65,8 @@ export function describeSessionRepository(
     it('消したセッションは見つからず、ほかのセッションは残る', async () => {
       const f = await create();
       const userId = await f.insertUser({ role: 'member', disabled: false });
-      const gone = await f.repository.create({ userId, createdAt, expiresAt });
-      const kept = await f.repository.create({ userId, createdAt, expiresAt });
+      const gone = await f.repository.create({ userId, createdAt, expiresAt, confirmedAt: null });
+      const kept = await f.repository.create({ userId, createdAt, expiresAt, confirmedAt: null });
       await f.repository.deleteBySecret(gone);
       expect(await f.repository.findBySecret(gone)).toBeNull();
       expect(await f.repository.findBySecret(kept)).not.toBeNull();
@@ -73,11 +78,17 @@ export function describeSessionRepository(
       const f = await create();
       const userId = await f.insertUser({ role: 'member', disabled: false });
       const now = new Date('2026-11-28T10:00:00.789+09:00');
-      const expired = await f.repository.create({ userId, createdAt, expiresAt: now });
+      const expired = await f.repository.create({
+        userId,
+        createdAt,
+        expiresAt: now,
+        confirmedAt: null,
+      });
       const live = await f.repository.create({
         userId,
         createdAt,
         expiresAt: new Date(now.getTime() + 1),
+        confirmedAt: null,
       });
       expect(await f.repository.deleteExpired(now)).toBe(1);
       expect(await f.repository.findBySecret(expired)).toBeNull();
