@@ -306,6 +306,13 @@ const sweepTest = test.extend<object, { shared: Page }>({
   shared: [
     async ({ browser }, use, { project }) => {
       const context = await browser.newContext({ ...project.use, storageState: ADMIN_STATE });
+      // 通知の既読や利用の記録のように、開いただけで書き込むものは届けない。どのページも同じデータを同時に開くので、
+      // 書き込むと、ベルの数などがほかのページを開く順番で変わる
+      await context.route('**/api/v1/**', (route) => {
+        const request = route.request();
+        const reads = request.method() === 'GET' || request.url().endsWith('/preview');
+        return reads ? route.continue() : route.abort();
+      });
       await use(await context.newPage());
       await context.close();
     },
@@ -384,6 +391,8 @@ test('ヘッダーと見出しのメニューは、低い画面でも最後の�
 
 test('一覧の行の操作が失敗したときの文は、横に送らなくても読め、ページを広げない', async ({
   page,
+  // ユーザーの一覧で押すボタンは、自分以外の人の行にだけ出る
+  reader: _reader,
 }) => {
   // 行のボタンの横に、いちばん長い失敗の文（ログインの期限切れ）が並ぶ幅
   await page.setViewportSize({ width: 800, height: HEIGHT });
