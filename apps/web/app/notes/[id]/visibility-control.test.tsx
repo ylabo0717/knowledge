@@ -224,8 +224,11 @@ it('届かず、読み直しもできなければ、いまの公開範囲が分�
 });
 
 it('変えられたか分からないあとに、別の公開範囲を選んで断られたら、自分の変更かもしれないので、ほかの画面のせいにしない', async () => {
-  api.changeVisibility.mockRejectedValueOnce(lost);
-  api.getDraft.mockRejectedValueOnce(lost);
+  // 公開範囲の変更も、そのあとの読み直しも届かない
+  api.changeVisibility.mockImplementationOnce(async () => {
+    api.getDraft.mockRejectedValueOnce(lost);
+    throw lost;
+  });
   await applyPublic();
   await choose('指定した人だけ');
   const current = { visibility: 'public', readers: [], coEditors: [] };
