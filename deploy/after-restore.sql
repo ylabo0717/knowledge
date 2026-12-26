@@ -62,7 +62,7 @@ begin
     select id, date_trunc('week', now() at time zone 'Asia/Tokyo')::date - 7, 'skipped', now() from users
     on conflict (recipient_id) do update
       set week = excluded.week, outcome = excluded.outcome, recorded_at = excluded.recorded_at
-      where weekly_mails.week < excluded.week;
+      where weekly_mails.week < excluded.week or weekly_mails.outcome = 'failed';
     raise warning '戻す前の DB と比べていないので、バックアップのあとに無効にした人や、狭くした公開範囲は反映していません。README.md の「戻す」で確かめてください';
     return;
   end if;

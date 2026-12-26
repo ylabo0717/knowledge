@@ -102,6 +102,9 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     await sql`insert into webhooks (id, url, secret, created_by) values (${uuid(13)}, 'https://hooks.example.com', 's', ${ALICE})`;
     await sql`insert into notifications (id, key, recipient_id, kind, note_id, actor_id) values (${uuid(14)}, 'k', ${ALICE}, 'like', ${uuid(20)}, ${BOB})`;
 
+    // 送れずに、ジョブ処理が送り直すのを待っていた人
+    await sql`insert into weekly_mails (recipient_id, week, outcome, recorded_at) values (${ALICE}, date_trunc('week', now() at time zone 'Asia/Tokyo')::date - 7, 'failed', now())`;
+
     expect(await run(null)).toEqual({
       終わらせたログイン: 1,
       '失効させた API トークン': 1,

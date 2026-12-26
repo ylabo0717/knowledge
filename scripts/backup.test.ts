@@ -13,14 +13,15 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 /**
- * deploy/backup.sh を、docker の代わりの偽物で動かす。本物の DB とストレージで戻せるかは、実機で確かめる（release-checklist.md の R9）。
- * 偽物は渡された引数を calls に書き、FAIL に書いた言葉を含む呼び出しを失敗させる
+ * deploy/backup.sh と restore.sh を、docker の代わりの偽物で動かす。本物の DB とストレージで戻せるかは、実機で確かめる（release-checklist.md の R9）。
+ * 偽物は渡された引数と、標準入力で受けた SQL を calls に書き、FAIL に書いた言葉を含む呼び出しを失敗させる
  */
 const FAKE_DOCKER = `#!/usr/bin/env bash
 echo "$*" >>"$CALLS"
 if [ -n "\${FAIL:-}" ] && [[ "$*" == *"$FAIL"* ]]; then exit 2; fi
 # 読まずに終わると、書く側が先に終わったかどうかで結果が変わる
 if [[ "$*" == *--encrypt* ]]; then cat >/dev/null; fi
+if [[ "$*" == *"psql "* && "$*" != *" -c "* ]]; then cat >>"$CALLS"; fi
 echo fake
 `;
 
@@ -36,7 +37,7 @@ beforeEach(() => {
   root = join(work, 'backups');
   mkdirSync(join(work, 'bin'));
   // 公開鍵を隣に置けるよう、スクリプトも写す
-  for (const name of ['backup.sh', 'record-backup.sh'])
+  for (const name of ['backup.sh', 'record-backup.sh', 'restore.sh', 'after-restore.sql'])
     cpSync(join(import.meta.dirname, '../deploy', name), join(work, name));
   writeFileSync(join(work, 'bin/docker'), FAKE_DOCKER, { mode: 0o755 });
   for (const name of [OLD, `${OLD}.partial`, NEW, 'other', '20000101']) {
@@ -47,19 +48,24 @@ beforeEach(() => {
 
 afterEach(() => rmSync(work, { recursive: true }));
 
-function backup(args: string[], fail = '', env = {}) {
-  const calls = join(work, 'calls');
-  const { status, stdout } = spawnSync('bash', [join(work, 'backup.sh'), ...args], {
+const calls = () => readFileSync(join(work, 'calls'), 'utf8');
+
+function runScript(name: string, args: string[], fail = '', env = {}) {
+  return spawnSync('bash', [join(work, name), ...args], {
     encoding: 'utf8',
     env: {
       ...process.env,
       PATH: `${work}/bin:${process.env.PATH}`,
-      CALLS: calls,
+      CALLS: join(work, 'calls'),
       FAIL: fail,
       ...env,
     },
   });
-  const recorded = () => readFileSync(calls, 'utf8').includes('last_backup');
+}
+
+function backup(args: string[], fail = '', env = {}) {
+  const { status, stdout } = runScript('backup.sh', args, fail, env);
+  const recorded = () => calls().includes('last_backup');
   return { status, created: stdout.trim().replace(`${root}/`, ''), recorded };
 }
 
@@ -124,4 +130,48 @@ it('取れたことを記録できなければ失敗で終わる。取れたバ�
   const { status, created } = backup([root, '14'], 'last_backup');
   expect(status).not.toBe(0);
   expect(kept()).toEqual(['20000101', created, NEW, 'other'].toSorted());
+});
+
+describe('restore.sh', () => {
+  /** 戻した DB を、いまの DB と入れ替える SQL */
+  const SWAP = 'alter database knowledge_restoring rename to knowledge';
+  const STOP = 'compose stop';
+
+  beforeEach(() => {
+    for (const name of ['db.dump', 'objects.tar']) writeFileSync(join(root, NEW, name), 'x');
+  });
+  const restore = (args: string[] = [], fail = '') =>
+    runScript('restore.sh', [join(root, NEW), ...args], fail).status;
+
+  it('省けばいまの DB と、渡せばその DB と比べて安全な状態にしてから入れ替える', () => {
+    expect(restore()).toBe(0);
+    expect(calls()).toContain('-d knowledge -c select current_database()');
+    // 偽物の psql は、比べる DB の名前として fake を返す
+    expect(calls().indexOf("set restore.previous = 'fake'")).toBeLessThan(calls().indexOf(SWAP));
+
+    expect(restore(['knowledge_before_20270101_000000'])).toBe(0);
+    expect(calls()).toContain('-d knowledge_before_20270101_000000 -c select current_database()');
+  });
+
+  it('none なら比べない', () => {
+    expect(restore(['none'])).toBe(0);
+    expect(calls()).not.toContain('current_database()');
+    expect(calls()).toContain("set restore.previous = ''");
+    expect(calls()).toContain(SWAP);
+  });
+
+  it('比べる DB が読めなければ、サービスを止める前に終わる', () => {
+    expect(restore([], 'current_database()')).not.toBe(0);
+    expect(calls()).not.toContain(STOP);
+    expect(calls()).not.toContain(SWAP);
+  });
+
+  it.each(['pg_restore', 'run --rm -T migrate', '--entrypoint tar', 'set restore.previous'])(
+    '%s に失敗したら、いまの DB と入れ替えない',
+    (fail) => {
+      expect(restore([], fail)).not.toBe(0);
+      expect(calls()).toContain(STOP);
+      expect(calls()).not.toContain(SWAP);
+    },
+  );
 });
