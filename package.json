@@ -11,7 +11,7 @@
     "dev": "turbo run dev",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test && pnpm test:repo",
-    "test:repo": "vitest run --testTimeout=30000 scripts/review-gate.test.ts scripts/sbom.test.ts scripts/release-bundle.test.ts scripts/third-party-notices.test.ts scripts/deploy-config.test.ts scripts/backup.test.ts scripts/plugin.test.ts scripts/ci-matrix.test.ts scripts/claude-review.test.ts turbo-cache.test.ts",
+    "test:repo": "vitest run --testTimeout=30000 scripts/review-gate.test.ts scripts/sbom.test.ts scripts/release-bundle.test.ts scripts/release-scan.test.ts scripts/third-party-notices.test.ts scripts/deploy-config.test.ts scripts/backup.test.ts scripts/plugin.test.ts scripts/ci-matrix.test.ts scripts/claude-review.test.ts turbo-cache.test.ts",
     "lint": "biome check .",
     "format": "biome format --write .",
     "unused": "knip",

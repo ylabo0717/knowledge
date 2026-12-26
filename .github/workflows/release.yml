@@ -1,10 +1,14 @@
 name: Release
 
 # v1.2.0 の形のタグを push すると、本番のイメージを GHCR に置き、設定ファイルをまとめた配布物を GitHub Releases に載せる。
+# イメージは候補の名前（1.2.0-candidate）で置き、起動の確認（build）と脆弱性の検査（scan）に通ったものにだけ、同じダイジェストのまま正式な版を付ける（publish）。
+# どれかが失敗すれば、正式な版も Releases も作らない。
+# タグを付ける前に手で走らせると（workflow_dispatch）、publish のほかを全部試せる。
 # 手順は CONTRIBUTING.md の「新しい版を出す」、配布物の使い方は deploy/README.md
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
 
 # 版ごとに独立して走らせる。1 つのグループで待てるのは 1 件だけなので、まとめると、続けて出した版の実行が取り消される
 concurrency:
@@ -13,12 +17,18 @@ concurrency:
 
 permissions: {}
 
+env:
+  # 手で走らせたときは、出す版と重ならない名前にする
+  VERSION_TAG: ${{ github.event_name == 'push' && github.ref_name || 'v0.0.0' }}
+
 jobs:
   build:
     # 本番のサーバーと同じ x64 のイメージを作る
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
+      # CI の結果を読む
+      actions: read
       contents: read
       packages: write
     steps:
@@ -33,6 +43,17 @@ jobs:
             echo "::error::main に入っていないコミットのタグなので、リリースしない"
             exit 1
           fi
+      # 続けてマージすると、途中のコミットの CI は止められる。そのコミットにはタグを付けられない
+      - name: main の CI に通っていることの確認
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main" \
+            --jq '.workflow_runs[0].conclusion // "none"')
+          if [ "$conclusion" != success ]; then
+            echo "::error::このコミットの main の CI が成功していない（$conclusion）ので、リリースしない"
+            exit 1
+          fi
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
       - name: ライセンスの検査と SBOM の作成
         shell: bash
@@ -42,12 +63,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
-      - name: イメージのビルドと push
-        run: VERSION="${GITHUB_REF_NAME#v}" docker buildx bake -f deploy/docker-bake.hcl --push --metadata-file "$RUNNER_TEMP/images.json"
+      - name: 候補のイメージのビルドと push
+        run: |
+          version="${VERSION_TAG#v}"
+          mkdir images
+          VERSION="$version" TAG="$version-candidate" docker buildx bake -f deploy/docker-bake.hcl --push \
+            --provenance mode=max --metadata-file images/images.json
       - name: 配布物の作成
         run: |
           mkdir release
-          node scripts/release-bundle.mjs "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/images.json" release
+          node scripts/release-bundle.mjs "${VERSION_TAG#v}" images/images.json release
           mv sbom.cdx.json release/
       - name: 配布物だけで起動することの確認
         run: scripts/release-smoke.sh release/knowledge-*.tar.gz
@@ -56,20 +81,80 @@ jobs:
           name: release
           path: release
           retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images
+          path: images
+          retention-days: 7
+
+  # 外の検査の道具を動かすので、書き込みの権限を渡さない
+  scan:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 配布物の取得
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --name release --dir release
+      - name: イメージの脆弱性の検査と SBOM の作成
+        shell: bash
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ github.token }}
+        run: node scripts/release-scan.mjs release/knowledge-*.tar.gz scan | tee -a "$GITHUB_STEP_SUMMARY"
+      # 検査に落ちたときも、何を直すかを調べられるように残す
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: scan
+          path: scan
+          retention-days: 7
 
   # リポジトリに書き込める権限を、依存の install やビルドを動かすジョブに渡さないよう分ける
   publish:
-    needs: build
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
+    needs: [build, scan]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       actions: read
       contents: write
+      packages: write
+      # 配布物の来歴（どのコミットの、どのワークフローで作ったか）に署名する
+      attestations: write
+      id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 確かめた配布物と検査の結果の取得
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name release --dir release
+          gh run download "$GITHUB_RUN_ID" --name images --dir images
+          gh run download "$GITHUB_RUN_ID" --name scan --dir scan
+          tar -czf "release/image-scan-${GITHUB_REF_NAME#v}.tar.gz" scan
+      # 配布物の compose.yaml がイメージをダイジェストで指すので、配布物の来歴を確かめれば、イメージも同じものだと分かる
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/*
+      - name: 候補のイメージに正式な版を付ける
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+          scripts/release-promote.sh "${GITHUB_REF_NAME#v}" images/images.json
       - name: GitHub Releases に載せる
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          gh run download "$GITHUB_RUN_ID" --name release --dir release
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes release/*
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes release/*

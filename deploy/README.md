@@ -30,6 +30,14 @@
 
 配布物は、ブラウザーでダウンロードしてサーバーに写す。
 
+公式のリポジトリで作られたものかは、[GitHub CLI](https://cli.github.com/) で確かめられる。`compose.yaml` がイメージをダイジェストで指しているので、配布物が本物なら、取ってくるイメージも同じものになる。
+
+```bash
+gh attestation verify knowledge-<版>.tar.gz --repo ylabo0717/knowledge --signer-workflow ylabo0717/knowledge/.github/workflows/release.yml
+```
+
+Releases には、使っているソフトウェアの一覧（`sbom.cdx.json`）と、OS のパッケージを含むイメージごとの脆弱性の検査の結果（`image-scan-<版>.tar.gz`）も載せている。検査の結果は、その版を出したときのもの。
+
 ## 初めて起動する
 
 ```bash
