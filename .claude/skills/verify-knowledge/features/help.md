@@ -12,6 +12,7 @@
 ## How to get to it (user POV)
 
 - ヘッダーのメニュー（自分のアイコン）の「使い方」（`/help`）。
+- ノートがまだないときのトップと「自分のノート」、管理画面（`/admin`）の案内のリンク。
 - `/help/<slug>` を直接開く。
 - API の `GET /manual` と `GET /manual/{slug}`（`notes:read` のトークンか画面のセッション）。
 
@@ -28,7 +29,7 @@ Preconditions: `$V up` で起動し、`$V doctor` がすべて `ok` であるこ
 
 画面の見た目や文言を変えて写真が古くなったら、撮り直して一緒にコミットする。写真の中の番号は本文の番号と対応する。
 
-1. いつもの開発用のポートで起動し、画面を本番のビルドにする（撮影は `http://localhost:3000` を開く）。`export VERIFY_WEB_PORT=3000 VERIFY_API_PORT=8787 VERIFY_MAIL_PORT=8025 VERIFY_PG_PORT=5432 VERIFY_S3_PORT=7070 VERIFY_SMTP_PORT=1025` のあと、`$V up` と `$V web-prod`。
+1. いつもの開発用のポートで起動し、画面を本番のビルドにする（撮影は `http://localhost:3000` を開く）。`export VERIFY_WEB_PORT=3000 VERIFY_API_PORT=8787 VERIFY_MAIL_PORT=8025 VERIFY_PG_PORT=5432 VERIFY_S3_PORT=7070 VERIFY_SMTP_PORT=1025 VERIFY_SMTP_URL= VERIFY_LOGIN_EMAIL_DOMAINS=` のあと、`$V up` と `$V web-prod`。最後の 2 つは、メールとログインの設定を管理画面で変えられるようにする（撮る前に `apps/e2e/manual/setup.ts` が設定する）。
 2. `pnpm --filter @knowledge/e2e manual`。`packages/manual/images/{ja,en}/` が書き換わる。1 ページだけなら `pnpm --filter @knowledge/e2e manual -g <slug>`。
 3. 写真を目で確かめる。枠が指すものと、本文の番号が合っているか。
 
@@ -37,4 +38,5 @@ Preconditions: `$V up` で起動し、`$V doctor` がすべて `ok` であるこ
 ## Gotchas
 
 - 本文を直しても、API を起動し直すまで画面は変わらない。画像は、画面をビルドし直すまで（`pnpm dev` なら起動し直すまで）変わらない。
+- 写る人のログインのコードは、1 人に 15 分で 5 通までしか送れない。続けて撮り直して「ログインの試行回数が上限に達しました」で止まったら、`$V sql 'delete from login_attempts'` で数え直す。
 - 撮影は一覧にノートが並んだ画面も撮る。ほかの検証で作ったノートがあると写り込むので、`$V down` と `$V up` で空にしてから撮る。

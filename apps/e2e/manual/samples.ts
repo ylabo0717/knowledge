@@ -1,0 +1,85 @@
+/** 管理者のアドレスは環境変数で決まる（.env.example） */
+const [admin = ''] = (process.env.ADMIN_EMAILS ?? '').split(',');
+
+/**
+ * 承認を待つ人。名前はまだ決めていない。承認も却下も次に撮るときに元へ戻せず、待ったまま残るので、
+ * どの言語でも同じ人にして、待っている人が 1 人だけの写真にする
+ */
+export const newcomer = { address: 'yuki.mori@example.com' };
+
+/** 画像に写る人とノート。どれも作り話 */
+export const samples = {
+  ja: {
+    reader: { name: '佐藤 花子', address: 'sato.hanako@example.com' },
+    writer: { name: '田中 健', address: 'tanaka.ken@example.com' },
+    member: { name: '高橋 直美', address: 'takahashi.naomi@example.com' },
+    admin: { name: '鈴木 一郎', address: admin },
+    notes: [
+      {
+        title: '議事録の書き方',
+        emoji: '🗒️',
+        markdown: '決まったことを先に書きます。',
+        tags: ['会議'],
+      },
+      {
+        title: 'はじめて参加する人へ',
+        emoji: '👋',
+        markdown: '最初の 1 週間でやることをまとめました。',
+        tags: ['案内'],
+      },
+      {
+        title: '問い合わせに早く答えるコツ',
+        emoji: '💡',
+        markdown:
+          'よくある質問への答えを、ノートにまとめておくと早く返せます。\n\n## 手順\n\n1. 届いた質問を種類ごとに分けます。\n2. 種類ごとに答えの例を書きます。',
+        tags: ['問い合わせ', 'コツ'],
+      },
+    ],
+    /** 3 つめのノートが見つかる言葉 */
+    word: '問い合わせ',
+    practice: { title: '練習のノート', body: 'はじめて書いたノートです。' },
+    article: {
+      title: '会議室の予約のしかた',
+      tag: '案内',
+      lead: '会議室は、予約の画面から取ります。',
+      list: ['日時を選びます。', '部屋を選びます。', '予約を押します。'],
+      added: '使わなくなったら、早めに取り消します。',
+    },
+  },
+  en: {
+    reader: { name: 'Emma Clark', address: 'emma.clark@example.com' },
+    writer: { name: 'Liam Reed', address: 'liam.reed@example.com' },
+    member: { name: 'Olivia Brown', address: 'olivia.brown@example.com' },
+    admin: { name: 'Noah Hill', address: admin },
+    notes: [
+      {
+        title: 'How to write meeting notes',
+        emoji: '🗒️',
+        markdown: 'Start with what was decided.',
+        tags: ['meetings'],
+      },
+      {
+        title: 'Welcome, newcomers',
+        emoji: '👋',
+        markdown: 'What to do in your first week.',
+        tags: ['guide'],
+      },
+      {
+        title: 'Answer questions faster',
+        emoji: '💡',
+        markdown:
+          'Keep answers to common questions in a note, and you can reply right away.\n\n## Steps\n\n1. Sort the questions you get by type.\n2. Write a sample answer for each type.',
+        tags: ['support', 'tips'],
+      },
+    ],
+    word: 'questions',
+    practice: { title: 'Practice note', body: 'This is the first note I wrote.' },
+    article: {
+      title: 'How to book a meeting room',
+      tag: 'guide',
+      lead: 'Book meeting rooms from the booking page.',
+      list: ['Choose a date and time.', 'Choose a room.', 'Select Book.'],
+      added: "Cancel early if you don't need the room anymore.",
+    },
+  },
+};

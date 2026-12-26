@@ -10,6 +10,7 @@ export default defineConfig({
   testDir: 'manual',
   testMatch: '*.shots.ts',
   webServer: [],
+  globalSetup: './manual/setup.ts',
   // 前のページのノートを片付けてから、次を撮る
   workers: 1,
   fullyParallel: false,
