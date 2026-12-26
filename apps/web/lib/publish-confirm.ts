@@ -3,8 +3,7 @@ import type { Words } from '../i18n/words';
 import type { LinkPreview } from './api';
 import { type AutosaveState, type Draft, type PublishTarget, publicationLabel } from './autosave';
 import { draftDiff } from './draft-diff';
-import { closedOf } from './note-display';
-import { restrictedAudience } from './restricted-audience';
+import { publicationAudience } from './restricted-audience';
 
 /**
  * 書く画面の公開の確認。ノートの状態ごとの操作名と確認の中身を 1 つの表で決め、
@@ -29,8 +28,8 @@ export interface PublishPlan {
   agentConfirm: string;
   /** 反映できたときの文。フィードに載るかは書いた量で決まるので、載るとは書かない */
   done: (revision: number) => string;
-  /** 文言の「公開中」を「確定済み」に替えるか（closedOf） */
-  closed: ReturnType<typeof closedOf>['closed'];
+  /** 文言の「公開中」を「確定済み」に替えるか */
+  closed: ReturnType<typeof publicationAudience>['closed'];
   /** 確定した版を読む画面へのリンク */
   read: string;
   /** 共有のリンクを出すか。非公開の版は、ほかの人に共有できるように案内しない */
@@ -40,17 +39,13 @@ export interface PublishPlan {
 }
 
 /** 公開先（確かめる公開範囲と、公開中の版）から、操作名と確認の中身を引く。文言は Publish に、状態ごとに置く */
-export function publishPlan(
-  { visibility, publishedRevision, readers, coEditors }: PublishTarget,
-  t: Words<'Publish'>,
-): PublishPlan {
-  const first = publishedRevision === null;
+export function publishPlan(target: PublishTarget, t: Words<'Publish'>): PublishPlan {
+  const first = target.publishedRevision === null;
   const review = first ? 'settings' : 'changes';
   const privately = first ? 'firstPrivate' : 'privateRevision';
-  const people = visibility === 'restricted' ? restrictedAudience(readers, coEditors) : [];
-  const audience = visibility === 'restricted' && people.length === 0 ? 'unshared' : visibility;
+  const { people, audience, closed } = publicationAudience(target);
   const action = audience === 'private' ? privately : audience;
-  const share = audience === 'public' || audience === 'restricted';
+  const share = closed === 'no';
   const done = {
     unshared: 'unshared',
     public: first ? 'firstPublic' : 'publicRevision',
@@ -68,7 +63,7 @@ export function publishPlan(
     confirm: t(`confirm.${action}`),
     agentConfirm: t(`agentConfirm.${audience}`),
     done: (revision) => t(`done.${done[audience]}`, { revision }),
-    ...closedOf(share ? visibility : 'private'),
+    closed,
     read: t(share ? 'read.published' : 'read.saved'),
     share,
     feedGuide: !first && share,

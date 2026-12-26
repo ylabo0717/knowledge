@@ -49,7 +49,6 @@ import {
 } from '../../lib/autosave';
 import { bodyLang } from '../../lib/body-words';
 import { endSentence } from '../../lib/end-sentence';
-import { closedOf } from '../../lib/note-display';
 import type { Rendered } from '../../lib/preview-updates';
 import {
   type AttachmentRef,
@@ -65,6 +64,7 @@ import {
   reviewReady,
   shareUrl,
 } from '../../lib/publish-confirm';
+import { publicationAudience } from '../../lib/restricted-audience';
 import { useNoteWords } from '../../lib/use-note-words';
 import { BodyHtml } from '../body-html';
 import { CopyLink } from '../copy-link';
@@ -799,6 +799,7 @@ function useBase(
   const t = useTranslations('Publish');
   const [base, setBase] = useState<Base>({ kind: 'loading' });
   const { visibility, publishedRevision } = target;
+  const { closed } = publicationAudience(target);
   useEffect(() => {
     if (id === undefined) return;
     let current = true;
@@ -811,9 +812,7 @@ function useBase(
           setBase({
             kind: 'failed',
             message:
-              publication === null
-                ? t('base.missing', closedOf(visibility))
-                : t('base.failed', closedOf(visibility)),
+              publication === null ? t('base.missing', { closed }) : t('base.failed', { closed }),
             retry: load,
           });
           return;
@@ -832,7 +831,7 @@ function useBase(
     return () => {
       current = false;
     };
-  }, [id, visibility, publishedRevision, fire, t]);
+  }, [id, visibility, publishedRevision, closed, fire, t]);
   return base;
 }
 
@@ -840,7 +839,7 @@ function useBase(
 function Changes({ base, draft, target }: { base: Base; draft: Draft; target: PublishTarget }) {
   const t = useTranslations('Publish');
   const { displayTitle, joinTags, aiGeneratedText } = useNoteWords();
-  const closed = closedOf(target.visibility);
+  const closed = { closed: publicationAudience(target).closed };
   if (base.kind === 'loading') {
     return <p className={`m-0 ${hint}`}>{t('base.loading', closed)}</p>;
   }

@@ -780,7 +780,7 @@
     "stale": "This note was last updated more than {staleYears, plural, one {# year} other {# years}} ago.",
     "outdated": "The author marked this note as outdated. Check for newer information before relying on it.",
     "comments": "Comments",
-    "unpublished": "{closed, select, yes {You haven't saved this note as private yet. The visibility is set to private, so saving a version from “Publish settings” in the editor won't publish it to everyone.} other {Not published yet. To let other people see it, open the editor and select “Publish settings”.}}"
+    "unpublished": "{audience, select, unshared {No version has been saved yet. Saving without recipients won’t share this note. To share it, add readers under “Publish settings” in the editor.} private {You haven't saved this note as private yet. The visibility is set to private, so saving a version from “Publish settings” in the editor won't publish it to everyone.} other {Not published yet. To let other people see it, open the editor and select “Publish settings”.}}"
   },
   "Backlinks": {
     "title": "Links to this note",

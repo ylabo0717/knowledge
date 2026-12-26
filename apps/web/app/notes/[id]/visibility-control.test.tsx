@@ -473,3 +473,9 @@ it('兼任者はひとりと数え、指定読者から外したあとも共同�
   expect(audience()).toContain('花子 @hanako共同編集者');
   expect(document.body.textContent).not.toContain('まだ誰も指定していません');
 });
+
+it('無効な共同編集者しかいないとき、空の内訳を出さない', async () => {
+  await showDraft({ ...restricted(), coEditors: [{ ...hanako, disabled: true }] });
+  expect(document.querySelector('[aria-label="公開先の内訳"]')).toBeNull();
+  expect(people('共同編集者')).toHaveLength(1);
+});

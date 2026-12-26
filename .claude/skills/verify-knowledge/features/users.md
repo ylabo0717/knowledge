@@ -15,7 +15,7 @@
 - `web-users-page`: 画面の `/users/<ユーザー名>` に `heading "<表示名>" [level=1]` と `@<ユーザー名>`、その人のノートのカードの `list`（トップの一覧と同じ項目、続きは `link "次へ"`）。自分のページには「あなたのノートです。…」と、自分の未公開（「未公開」の印。題がなければ下書きの一覧と同じ仮見出しを薄い字で）と非公開のノートも出る。ほかの人のページには、その人の下書きは出ない。いない人は「ページが見つかりません」。無効の人は「退職者」でユーザー名を出さない。ほかの人のページの `@ユーザー名` の下に `button "フォロー"`（[follows.md](./follows.md) の `web-follows-button`）。
 - `web-users-links`: ノートのカードと読む画面の書いた人の名前が `link`（`/url: /users/<ユーザー名>`）。マイページに `link "自分のノート"`。
 - `users-auth`: トークンなしは 401、スコープのないトークンは 403、`notes:read` で読める。
-- `users-list`: `GET /users?q=<語>&limit=<1〜20、既定 10>` が 200 で `{"users":[{"id":…,"handle":…,"displayName":…,"disabled":false}]}`。`@ユーザー名` で呼ぶ人の候補で、表示名かユーザー名に語を含む有効な人を、語で始まる人を先に、同じならユーザー名の文字コードの順。ノートを書いていない人も返し、自分・無効になった人・承認待ちの人は返さない。`q` を省くか `@` だけなら全員から。語のそろえ方は `authors-list` と同じ。`email`・`role` は返さない。応答に `cache-control: private, no-store`。201 文字以上の `q` と範囲の外の `limit` は 400、トークンなしは 401、スコープのないトークンは 403。
+- `users-list`: `GET /users?q=<語>&limit=<1〜20、既定 10>` が 200 で `{"users":[{"id":…,"handle":…,"displayName":…,"disabled":false,"affiliation":…}]}`。指定読者・共同編集者・`@ユーザー名` で呼ぶ人の候補で、表示名かユーザー名に語を含む有効な人を、語で始まる人を先に、同じならユーザー名の文字コードの順。ノートを書いていない人も返し、自分・無効になった人・承認待ちの人は返さない。`q` を省くか `@` だけなら全員から。`authors-list` と同じ正規化に加え、表示名と比べるときだけ双方の空白を除く。`affiliation` は本人が公開している所属（未入力なら空文字）。`email`・`role`・`bio` は返さない。応答に `cache-control: private, no-store`。201 文字以上の `q` と範囲の外の `limit` は 400、トークンなしは 401、スコープのないトークンは 403。
 - `authors-list`: `GET /authors?q=<語>&limit=<1〜20、既定 10>` が 200 で `{"authors":[{"id":…,"handle":…,"displayName":…,"disabled":false,"count":…}]}`。表示名かユーザー名に語を含む人（NFKC でそろえて英字の大小を問わず、先頭の `@` は外す。`＠Ｓａｔｏ` でも `sato` を探す。`@` だけなら `{"authors":[]}`）を、`count` の多い順、同じならユーザー名の文字コードの順。`email`・`role` は返さない。応答に `cache-control: private, no-store`。
 - `authors-visibility`: 数えるのは読む人に読めるノート（公開ノートと自分のノート。ゴミ箱を除く）だけ。他人の非公開ノートしかない人は返さず、管理者のトークンでも数えない。無効になった人は返さない。
 - `authors-validation`: `q` がない・空白だけ・201 文字以上、`limit` が 1〜20 の整数でないと 400。トークンなしは 401、スコープのないトークンは 403。
@@ -35,7 +35,8 @@ Preconditions: `$V up` 済み。
 - `$V capture users-get-401 http://localhost:18787/api/v1/users/bob` が 401。
 
 - 書いた人の候補: sato-m（佐藤 美紀、公開 2 件）・sato-r（佐藤 亮、公開 1 件と非公開 1 件）・bob・alice とノートを作る。`T=$($V token carol notes:read)` のあと `$V capture authors-list -G --data-urlencode 'q=佐藤' -H "authorization: Bearer $T" http://localhost:18787/api/v1/authors` が 200 で sato-m（`count` 2）、sato-r（`count` 1。非公開は数えない）の順、`cache-control: private, no-store`。`q=@sato&limit=1` で sato-m だけ。sato-r のトークンで同じ要求をすると sato-r の `count` は 2（自分の非公開も数える）。
-- 呼ぶ人の候補: `$V token` で alice・bob・carol を作り（ノートは作らない）、alice のトークン（`notes:read`）で `$V capture users-list -H "authorization: Bearer $T" http://localhost:18787/api/v1/users` が 200 で bob・carol（alice は出ない）、`cache-control: private, no-store`。`?q=@bo` で bob だけ。`$V sql "update users set status = 'disabled' where handle = 'bob'"` のあとは bob が出ない。
+- 呼ぶ人の候補: `$V token` で alice・bob・carol を作り（ノートは作らない）、`T=$($V token alice notes:read)` のあと `$V capture users-list -H "authorization: Bearer $T" http://localhost:18787/api/v1/users` が 200 で bob・carol（alice は出ない）、`cache-control: private, no-store`。`?q=@bo` で bob だけ。`$V sql "update users set status = 'disabled' where handle = 'bob'"` のあとは bob が出ない。
+- 同姓同名の候補。bob を有効に戻し、bob と carol の表示名を「田中 彩香」、所属をそれぞれ「営業部」「開発部」にする。alice で `GET /users` の `q` に「田中彩香」「田中 彩香」「田中　彩香」を順に渡すと、どれも 2 人とそれぞれの所属を返す。指定読者と共同編集者の追加欄でもユーザー名と所属を見分けられる。該当者がいないときは、名前の一部かユーザー名での再検索を案内する。
 - 画面: alice と bob でノート（公開・下書き・非公開）を作り、自分のページ・bob のページ・いない人・カードの名前・マイページのリンクを確かめる。
 
 ## Gotchas

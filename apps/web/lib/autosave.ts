@@ -1,7 +1,8 @@
 import { DEFAULT_VISIBILITY, uniqueTagNames, withLf } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
 import type { NoteDraft, SecretScan } from './api';
-import { closedOf, type NoteWords } from './note-display';
+import type { NoteWords } from './note-display';
+import { publicationAudience } from './restricted-audience';
 
 /**
  * 書く画面の自動保存の状態遷移。
@@ -1241,7 +1242,7 @@ export const targetLabel = (
         : audienceLabel(target, t, words),
     published: target.publishedRevision === null ? 'no' : 'yes',
     revision: target.publishedRevision ?? 0,
-    ...closedOf(target.visibility),
+    closed: publicationAudience(target).closed,
   });
 
 /** 画面に出す公開の状態（文言は Editor の publication）。作る前は出さない */

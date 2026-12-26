@@ -15,3 +15,14 @@ export function restrictedAudience(readers: Person[], coEditors: Person[]): Reci
   }
   return [...people.values()];
 }
+
+export function publicationAudience({
+  visibility,
+  readers,
+  coEditors,
+}: Pick<NoteDraft, 'visibility' | 'readers' | 'coEditors'>) {
+  const people = visibility === 'restricted' ? restrictedAudience(readers, coEditors) : [];
+  const audience = visibility === 'restricted' && people.length === 0 ? 'unshared' : visibility;
+  const closed = audience === 'private' || audience === 'unshared' ? 'yes' : 'no';
+  return { audience, people, closed } as const;
+}

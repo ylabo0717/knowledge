@@ -274,3 +274,18 @@ it('確定を続けて押しても結果が読めるよう、結果に替わっ�
   await pressOutside();
   expect(dialog()).toBeNull();
 });
+
+it('共有していない限定公開では比較する版も確定済みと書く', async () => {
+  const state = unpublished({ markdown: '直した本文' });
+  const target = { ...state.target, visibility: 'restricted' as const, publishedRevision: 1 };
+  get.mockResolvedValue({
+    ...state.draft,
+    visibility: target.visibility,
+    revision: 1,
+    markdown: '本文',
+  });
+  await show({ ...state, target });
+  await press('変更を確認');
+  expect(document.body.textContent).toContain('確定済み（バージョン 1）');
+  expect(document.body.textContent).not.toMatch(/公開中|公開済み/);
+});

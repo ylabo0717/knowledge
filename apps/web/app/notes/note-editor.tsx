@@ -59,11 +59,11 @@ import { endSentence } from '../../lib/end-sentence';
 import { noteTitleFromHtml } from '../../lib/file-paste';
 import { focusStays } from '../../lib/focus-stays';
 import { focusesBodyOnOpen } from '../../lib/new-note-focus';
-import { closedOf } from '../../lib/note-display';
 import { listedAs } from '../../lib/own-notes';
 import { renameHere } from '../../lib/pending-move';
 import { readAfterSentSaves } from '../../lib/pending-saves';
 import { publishPlan } from '../../lib/publish-confirm';
+import { publicationAudience } from '../../lib/restricted-audience';
 import { createdEvent, refusedEvent, updatedEvent } from '../../lib/save-events';
 import { wasTrashed } from '../../lib/trashed-notes';
 import { useBodyWords } from '../../lib/use-body-words';
@@ -508,7 +508,7 @@ function Editor({
 
   const label = statusLabel(state);
   const publication = publicationLabel(state);
-  const closed = closedOf(state.target.visibility);
+  const closed = { closed: publicationAudience(state.target).closed };
   const created = createdNote(state);
   const readPath = created && `/notes/${created.id}`;
 

@@ -10,6 +10,7 @@ export function RestrictedAudience({
   const t = useTranslations('Readers');
   const { authorName } = useNoteWords();
   const people = restrictedAudience(readers, coEditors);
+  if (people.length === 0) return null;
   return (
     <section aria-label={t('breakdown')} aria-live="polite" className="grid gap-1 text-meta">
       <p className="m-0">{t('audience', { count: people.length })}</p>

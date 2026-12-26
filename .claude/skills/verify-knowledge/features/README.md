@@ -44,7 +44,7 @@ H1 の題と、利用者から見た振る舞いを 1 段落。続けて次の 4
 - [使い方](./help.md): メニューの「使い方」（`/help`）と `GET /manual`、API の起動時の入れ替え、画面の写真の撮り直し方。
 - [ログインとセッション](./auth.md): メールのコードでのログイン、Cookie のセッションでの `/me` とノートの API、ログアウト、CSRF。
 - [API トークン](./tokens.md): ログインのセッションでの `/me/tokens` の発行・一覧・失効、トークンの書き込みをまとめて戻す（`/writes`・`/revert`）、1 分の細かさの最終利用、トークンからの管理の 403、画面の「AI とつなぐ（MCP）」（`/settings/tokens`。ヘッダーのメニューから開き、MCP と API のつなぎ方も出す）。
-- [ユーザー](./users.md): `GET /users/<ユーザー名>` でその人の情報と、`GET /authors` の書いた人の候補（読めるノートの数、`no-store`）、`GET /users` の `@ユーザー名` で呼ぶ人の候補。
+- [ユーザー](./users.md): `GET /users/<ユーザー名>` でその人の情報と、`GET /authors` の書いた人の候補（読めるノートの数、`no-store`）、`GET /users` の指定読者・共同編集者・`@ユーザー名` で呼ぶ人の候補。
 - [ノート](./notes.md): Bearer トークンでの作成・取得・一覧と、`If-Match` での更新、公開ノートの一括の書き出し（`GET /notes.zip`）。ノートの絵文字（`emoji`）も題やタグと同じ項目（画面での選び方は [web-notes.md](./web-notes.md) の `web-notes-emoji`）。AI 生成の印（`aiGenerated`）もノートの項目で、自動では付かない（`notes-ai-generated`。画面での付け外しは `web-notes-ai-generated`）。
 - [版の履歴と復元](./revisions.md): `GET /notes/{id}/revisions` の一覧（持ち主にはすべて、ほかの人には公開ノートで公開した版だけ、管理者も同じ）、`GET /notes/{id}/revisions/{number}` の全文と `?diff=` の行ごとの差分、`POST /notes/{id}/revisions/{number}/restore` の復元（編集中なら割り込みの版、バージョン番号を上げる、同じ中身なら何も書かない、トークンなら AI の版）、閲覧に数えないこと、画面の版の一覧・差分と全文・「このバージョンに戻す」。
 - [公開範囲の変更とゴミ箱](./visibility-trash.md): `PUT /notes/{id}/visibility`、`DELETE /notes/{id}`、`POST /notes/{id}/restore`、`GET /trash`、`DELETE /trash/{id}`、30 日後に完全に消すジョブ、読む画面の公開範囲の切り替えと「ゴミ箱に移す」、画面の `/trash`。
