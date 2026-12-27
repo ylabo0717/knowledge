@@ -195,7 +195,7 @@
     "join": "{first}、{second}"
   },
   "Notifications": {
-    "bellUnseen": "通知（新着 {badge} 件）",
+    "bellUnread": "通知（未読 {badge} 件）",
     "bellFollowed": "通知（フォロー中の新着あり）",
     "title": "通知",
     "readAll": "すべて既読にする",
@@ -224,6 +224,9 @@
     "joinBreakdown": "{first}・{second}"
   },
   "NotificationsPage": {
+    "unread": "未読のみ",
+    "comments": "コメント・返信のみ",
+    "noMatches": "条件に合う通知はありません。",
     "title": "通知",
     "mailSettings": "メールの設定",
     "none": "通知はまだありません。自分のノートにコメントやいいねが付いたり、ほかの人のノートからリンクされたりすると届きます。",

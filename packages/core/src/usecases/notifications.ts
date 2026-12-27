@@ -407,7 +407,9 @@ async function mailContent(
   recipient: User,
 ): Promise<NotificationMailContent | null> {
   if (recipient.disabled) return null;
-  const url = `${deps.webOrigin}/notes/${n.noteId}`;
+  const noteUrl = `${deps.webOrigin}/notes/${n.noteId}`;
+  const url =
+    n.commentId === null ? noteUrl : `${noteUrl}?comment=${encodeURIComponent(n.commentId)}`;
   const settingsUrl = `${deps.webOrigin}/settings#notification-mails`;
   const actor = await deps.users.findById(n.actorId);
   const actorName = actor && nameOf(actor);
@@ -419,14 +421,10 @@ async function mailContent(
   const note = await deps.notes.findById(n.noteId);
   if (note === null || !readableBy(note, recipient.id)) return null;
   const noteTitle = note.title;
-  // 読む画面のコメントの欄の id（apps/web/lib/note-sections.ts の COMMENTS_ID）
-  const commentsUrl = `${url}#note:comments`;
   const comment = n.commentId === null ? null : await deps.comments.findById(n.commentId);
   if (n.commentId !== null && (comment === null || comment.deletedAt !== null)) return null;
   if (n.kind === 'like') {
-    const target =
-      comment === null ? { url, comment } : { url: commentsUrl, comment: comment.body };
-    return { kind: 'like', noteTitle, settingsUrl, ...target };
+    return { kind: 'like', noteTitle, settingsUrl, url, comment: comment?.body ?? null };
   }
   if (n.kind === 'shared') {
     // 全員に公開し直したあとに「指定しました」と知らせない
@@ -492,7 +490,7 @@ async function mailContent(
   return {
     kind: n.kind,
     noteTitle,
-    url: commentsUrl,
+    url,
     settingsUrl,
     actorName: nameOf(comment.author),
     actorType: comment.authorType,

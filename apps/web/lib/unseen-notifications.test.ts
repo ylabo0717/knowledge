@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { UnseenNotifications } from './api';
 import { createUnseenCount } from './unseen-notifications';
 
-const unseen = (n: number, followed = false): UnseenNotifications => ({ unseen: n, followed });
+const unseen = (n: number, followed = false): UnseenNotifications => ({
+  unseen: n,
+  unread: n,
+  followed,
+});
 
 /** 返すのをテストが決める要求 */
 function request() {
@@ -61,4 +65,11 @@ describe('ベルの数（createUnseenCount）', () => {
     await count.track(Promise.reject(new Error('届かない')));
     expect(count.get()).toEqual(unseen(2));
   });
+});
+
+it('新着がなくても、未読の数が変われば知らせる', async () => {
+  const count = createUnseenCount();
+  await count.track(Promise.resolve({ ...unseen(0), unread: 23 }));
+  await count.track(Promise.resolve({ ...unseen(0), unread: 22 }));
+  expect(count.get()).toEqual({ ...unseen(0), unread: 22 });
 });

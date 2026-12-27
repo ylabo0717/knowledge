@@ -7,7 +7,7 @@ import { WithMessages } from '../i18n/testing';
 import type { FollowNews, Notification } from '../lib/api';
 
 const api = vi.hoisted(() => ({
-  unseen: 0,
+  unread: 0,
   followed: null as FollowNews | null,
   items: [] as Notification[],
   sent: [] as unknown[],
@@ -16,7 +16,11 @@ const api = vi.hoisted(() => ({
 vi.mock('../lib/api', () => ({
   browserApi: {
     notifications: {
-      count: async () => ({ unseen: api.unseen, followed: api.followed !== null }),
+      count: async () => ({
+        unseen: api.unread,
+        unread: api.unread,
+        followed: api.followed !== null,
+      }),
       list: async () => ({
         items: api.items,
         followed: api.followed,
@@ -24,13 +28,14 @@ vi.mock('../lib/api', () => ({
       }),
       seen: async (input: unknown) => {
         api.sent.push({ seen: input });
-        return { unseen: 0, followed: false };
+        return { unseen: 0, unread: api.unread, followed: false };
       },
       read: async (input: unknown) => {
         if (api.lost) throw new TypeError('Failed to fetch');
         api.sent.push({ read: input });
+        api.unread = 0;
         api.items = api.items.map((item) => ({ ...item, read: true }));
-        return { unseen: 0, followed: false };
+        return { unseen: 0, unread: 0, followed: false };
       },
     },
   },
@@ -45,6 +50,7 @@ const like: Notification = {
   read: false,
   note: { id: 'n-1', title: '手順' },
   count: 2,
+  commentId: null,
   onComment: false,
   excerpt: '',
 };
@@ -59,7 +65,7 @@ beforeEach(async () => {
   vi.useFakeTimers({
     toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'],
   });
-  Object.assign(api, { unseen: 1, items: [like], followed: null, sent: [], lost: false });
+  Object.assign(api, { unread: 1, items: [like], followed: null, sent: [], lost: false });
   const container = document.createElement('div');
   document.body.replaceChildren(container);
   root = createRoot(container);
@@ -77,11 +83,11 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it('まだ見ていない数をボタンの名前に添え、見えている間 1 分ごとに数え直す', async () => {
-  expect(bell()?.getAttribute('aria-label')).toBe('通知（新着 1 件）');
-  api.unseen = 2;
+it('未読の数をボタンの名前に添え、見えている間 1 分ごとに数え直す', async () => {
+  expect(bell()?.getAttribute('aria-label')).toBe('通知（未読 1 件）');
+  api.unread = 2;
   await act(async () => vi.advanceTimersByTime(RECOUNT_MS));
-  expect(bell()?.getAttribute('aria-label')).toBe('通知（新着 2 件）');
+  expect(bell()?.getAttribute('aria-label')).toBe('通知（未読 2 件）');
 });
 
 it('すべて既読にできなければ、未読のまま、わけを出す', async () => {
@@ -95,15 +101,16 @@ it('すべて既読にできなければ、未読のまま、わけを出す', a
   expect(button('すべて既読にする')).toBeUndefined();
 });
 
-it('開くと並べた先頭までを見たことにして数を消し、「すべて既読にする」まで未読のまま見せる', async () => {
+it('ベルを開いても「すべて既読にする」まで未読の数を残す', async () => {
   expect(api.sent).toEqual([]);
   await act(async () => bell()?.click());
   expect(api.sent).toEqual([{ seen: { through: 'nt-1' } }]);
-  expect(bell()?.getAttribute('aria-label')).toBe('通知');
+  expect(bell()?.getAttribute('aria-label')).toBe('通知（未読 1 件）');
   const row = () => document.querySelector('a[href="/notes/n-1"]')?.textContent;
   expect(row()).toBe('未読: 「手順」にいいねが 2 件付きました');
   await act(async () => button('すべて既読にする')?.click());
   expect(api.sent).toEqual([{ seen: { through: 'nt-1' } }, { read: { through: 'nt-1' } }]);
+  expect(bell()?.getAttribute('aria-label')).toBe('通知');
   expect(row()).toBe('「手順」にいいねが 2 件付きました');
   expect(button('すべて既読にする')).toBeUndefined();
 });
@@ -131,6 +138,7 @@ it('本文の文を選んで書いたコメントの行には、選んだ文を�
     {
       ...like,
       kind: 'comment',
+      commentId: 'c-1',
       actor: { id: 'u-2', handle: 'bob', displayName: '田中', disabled: false },
       actorType: 'human',
       excerpt: '木曜では？',
@@ -138,14 +146,14 @@ it('本文の文を選んで書いたコメントの行には、選んだ文を�
     },
   ];
   await act(async () => bell()?.click());
-  const quote = document.querySelector('a[href="/notes/n-1#note:comments"]')?.nextElementSibling;
+  const quote = document.querySelector('a[href="/notes/n-1?comment=c-1"]')?.nextElementSibling;
   expect(quote?.tagName).toBe('BLOCKQUOTE');
   expect(quote?.textContent).toBe('<b>金曜</b>に出す');
   expect(quote?.nextElementSibling?.textContent).toBe('木曜では？');
 });
 
 it('フォロー中の新着だけなら数を出さずに印を付け、開くと 1 行にまとめて並べ、そこまでを見たことにする', async () => {
-  api.unseen = 0;
+  api.unread = 0;
   api.items = [];
   api.followed = {
     count: 4,
@@ -174,4 +182,14 @@ it('トップの「フォロー中」が見えたら、フォロー中の新着�
   );
   await act(async () => vi.advanceTimersByTime(0));
   expect(api.sent).toEqual([{ read: { followedThrough: 7 } }]);
+});
+
+it('同じノートの通知が複数あっても、押した行だけ既読にする', async () => {
+  api.items = [like, { ...like, id: 'nt-2' }];
+  await act(async () => bell()?.click());
+  const links = document.querySelectorAll<HTMLAnchorElement>('a[href="/notes/n-1"]');
+  const second = links[1];
+  second?.addEventListener('click', (event) => event.preventDefault());
+  await act(async () => second?.click());
+  expect(api.sent).toEqual([{ seen: { through: 'nt-1' } }, { read: { notificationId: 'nt-2' } }]);
 });

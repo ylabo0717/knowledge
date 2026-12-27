@@ -2561,10 +2561,11 @@ export interface NotificationCursor {
 }
 
 /**
- * どこまでを既読にするか。noteId はそのノートの通知（リンクの通知ならリンク元のノート）、
+ * どこまでを既読にするか。notificationId は指定した行（いいねは指定した通知までの分）、noteId はそのノートの通知（リンクの通知ならリンク元のノート）、
  * throughId はその ID の通知と、一覧でそれより後ろに並ぶ通知
  */
-export type NotificationReadTarget = { noteId: string } | { throughId: string };
+export type NotificationReadTarget =
+  { notificationId: string } | { noteId: string } | { throughId: string };
 
 /**
  * メールの結果。sent は送り終えた、dropped は知らせる意味がなくなった、expired は送れないまま時間切れになった、
@@ -2615,6 +2616,8 @@ export interface NotificationRepository {
       after?: NotificationCursor;
       limit: number;
       unseen?: boolean;
+      unread?: boolean;
+      comments?: boolean;
       mutedNoteIds?: string[];
     },
   ): Promise<{ items: NotificationEntry[]; next: NotificationCursor | null }>;

@@ -120,8 +120,12 @@ describe('リンクをコピー', () => {
 });
 
 describe('コメントのリンクで開く', () => {
-  it.each(['c-1', 'c-2'])('%s へ移り、フォーカスを置く', async (id) => {
-    await show(id);
+  it.each([
+    { label: '古い順', ordered: threads, id: 'c-1' },
+    { label: '新しい順', ordered: threads.toReversed(), id: 'c-1' },
+    { label: '返信', ordered: threads, id: 'c-2' },
+  ])('$label でもリンク先へ移り、フォーカスを置く', async ({ ordered, id }) => {
+    await show(id, ordered);
     expect(landed).toEqual([id]);
     expect(document.activeElement?.querySelector('.note-body')?.textContent).toBe(id);
   });

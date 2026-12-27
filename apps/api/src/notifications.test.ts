@@ -293,11 +293,13 @@ describe('GET /notifications', () => {
           read: false,
           note: { id: f.noteId, title: '手順' },
           count: 2,
+          commentId: null,
           onComment: false,
           excerpt: '',
         },
         {
           id: f.comment,
+          commentId: f.commentId,
           kind: 'comment',
           at: '2026-12-22T01:01:00.000Z',
           read: false,
@@ -499,7 +501,7 @@ describe('GET /notifications', () => {
 
     // 並べた先頭までを見たことにすれば、数は消える
     const seen = await s.send('POST', '/notifications/seen', alice.auth, { through: newest });
-    expect(await s.json(seen)).toEqual({ unseen: 0, followed: false });
+    expect(await s.json(seen)).toEqual({ unseen: 0, unread: 3, followed: false });
   });
 
   it('本文とコメントで呼ばれたことを、呼んだ人と、呼んだ所の一文かコメントの先頭と一緒に返す', async () => {
@@ -522,6 +524,7 @@ describe('GET /notifications', () => {
       {
         ...common,
         id: inComment,
+        commentId,
         at: '2026-12-22T01:02:00.000Z',
         excerpt: '@bob 見てください',
         quoteExcerpt: null,
@@ -530,6 +533,7 @@ describe('GET /notifications', () => {
       {
         ...common,
         id: inNote,
+        commentId: null,
         at: '2026-12-22T01:01:00.000Z',
         excerpt: '困ったら @bob に聞く',
         quoteExcerpt: null,
@@ -587,7 +591,7 @@ describe('GET /notifications/count', () => {
     const f = await withNotifications(s);
     const res = await s.send('GET', '/notifications/count', f.alice.auth);
     expect(res.headers.get('cache-control')).toBe('private, no-store');
-    expect(await res.json()).toEqual({ unseen: 3, followed: false });
+    expect(await res.json()).toEqual({ unseen: 3, unread: 3, followed: false });
     expect(await s.unseen(f.bob.auth)).toBe(0);
   });
 });
@@ -599,8 +603,12 @@ describe('POST /notifications/seen', () => {
     const see = (through: string, auth = f.alice.auth) =>
       s.send('POST', '/notifications/seen', auth, { through });
     // ほかの人の通知の ID では何も変わらない
-    expect(await s.json(await see(f.link, f.bob.auth))).toEqual({ unseen: 0, followed: false });
-    expect(await s.json(await see(f.like))).toEqual({ unseen: 1, followed: false });
+    expect(await s.json(await see(f.link, f.bob.auth))).toEqual({
+      unseen: 0,
+      unread: 0,
+      followed: false,
+    });
+    expect(await s.json(await see(f.like))).toEqual({ unseen: 1, unread: 3, followed: false });
     expect(await s.unseen(f.alice.auth)).toBe(1);
     expect((await s.list(f.alice.auth)).items.map((i) => i.read)).toEqual([false, false, false]);
     expect((await see('x')).status).toBe(400);
@@ -608,11 +616,44 @@ describe('POST /notifications/seen', () => {
 });
 
 describe('POST /notifications/read', () => {
+  it('選んだ通知だけを既読にし、同じノートの未読のコメントと返信をページをまたいで取り出せる', async () => {
+    const s = setup();
+    const f = await withNotifications(s);
+    const { auth } = f.alice;
+    const commentId = await s.comment(f.bob.auth, f.noteId, '返信');
+    const reply = await s.notify({
+      recipientId: f.alice.id,
+      actorId: f.bob.id,
+      noteId: f.noteId,
+      kind: 'reply',
+      commentId,
+    });
+    const filter = '?comments=true&unread=true&limit=1';
+    const first = await s.list(auth, filter);
+    expect(first.items).toMatchObject([{ id: reply, commentId }]);
+    const body = { notificationId: reply };
+    const read = async () => s.json(await s.send('POST', '/notifications/read', auth, body));
+    expect(await read()).toEqual({ unseen: 3, unread: 3, followed: false });
+    expect(await read()).toEqual({ unseen: 3, unread: 3, followed: false });
+    const rest = await s.list(auth, `${filter}&cursor=${first.nextCursor}`);
+    expect(rest).toMatchObject({ items: [{ id: f.comment }], nextCursor: null });
+    expect(await s.list(auth, filter)).toEqual(rest);
+    expect((await s.list(auth, '?comments=true')).items.map((i) => i.id)).toEqual([
+      reply,
+      f.comment,
+    ]);
+    expect((await s.list(auth, '?unread=true')).items.map((i) => i.id)).toEqual([
+      f.link,
+      f.like,
+      f.comment,
+    ]);
+  });
+
   it('ノートを渡すと、そのノートの通知を既読にする', async () => {
     const s = setup();
     const f = await withNotifications(s);
     const res = await s.send('POST', '/notifications/read', f.alice.auth, { noteId: f.noteId });
-    expect(await s.json(res)).toEqual({ unseen: 1, followed: false });
+    expect(await s.json(res)).toEqual({ unseen: 1, unread: 1, followed: false });
     expect((await s.list(f.alice.auth)).items.map((i) => [i.kind, i.read])).toEqual([
       ['link', false],
       ['like', true],
@@ -624,7 +665,7 @@ describe('POST /notifications/read', () => {
     const s = setup();
     const f = await withNotifications(s);
     const res = await s.send('POST', '/notifications/read', f.alice.auth, { through: f.link });
-    expect(await s.json(res)).toEqual({ unseen: 0, followed: false });
+    expect(await s.json(res)).toEqual({ unseen: 0, unread: 0, followed: false });
     expect((await s.list(f.alice.auth)).items.map((i) => i.read)).toEqual([true, true, true]);
   });
 
@@ -700,7 +741,7 @@ describe('ミュートしているノートの通知', () => {
     const f = await chatty(s, 3);
     await f.mute('PUT');
     const seen = await s.send('POST', '/notifications/seen', f.alice.auth, { through: f.kept });
-    expect(await s.json(seen)).toEqual({ unseen: 0, followed: false });
+    expect(await s.json(seen)).toEqual({ unseen: 0, unread: 1, followed: false });
     await f.mute('DELETE');
     // 見たことにしたところより新しい、ミュートしていた通知は、まだ見ていないまま戻る
     expect(await s.unseen(f.alice.auth)).toBe(3);
@@ -741,10 +782,10 @@ describe('フォロー中の新着', () => {
       tags: [{ name: 'DevOps', count: 2 }],
       authors: [{ author: bob.summary, count: 1 }],
     });
-    expect(await bell(s, alice.auth)).toEqual({ unseen: 0, followed: true });
+    expect(await bell(s, alice.auth)).toEqual({ unseen: 0, unread: 0, followed: true });
     // フォローは本人だけのもの
     expect((await s.list(carol.auth)).followed).toBeNull();
-    expect(await bell(s, bob.auth)).toEqual({ unseen: 0, followed: false });
+    expect(await bell(s, bob.auth)).toEqual({ unseen: 0, unread: 0, followed: false });
   });
 
   it('フォローする前の公開・自分のノート・読めないノートは数えず、フォローをやめると消える', async () => {
@@ -807,11 +848,11 @@ describe('フォロー中の新着', () => {
         await s.send('POST', `/notifications/${to}`, alice.auth, { followedThrough: through }),
       );
 
-    expect(await post('seen')).toEqual({ unseen: 0, followed: false });
+    expect(await post('seen')).toEqual({ unseen: 0, unread: 0, followed: false });
     expect((await s.list(alice.auth)).followed).toMatchObject({ count: 1 });
 
     await s.flow(await s.publish(bob.auth, '2 つめ'));
-    expect(await post('read')).toEqual({ unseen: 0, followed: true });
+    expect(await post('read')).toEqual({ unseen: 0, unread: 0, followed: true });
     expect((await s.list(alice.auth)).followed).toMatchObject({ count: 1, through: 2 });
   });
 
@@ -828,12 +869,12 @@ describe('フォロー中の新着', () => {
           }),
         );
       // まだ何も流れていないとき
-      expect(await post()).toEqual({ unseen: 0, followed: false });
+      expect(await post()).toEqual({ unseen: 0, unread: 0, followed: false });
       await s.flow(await s.publish(bob.auth, '1 つめ'));
-      expect(await bell(s, alice.auth)).toEqual({ unseen: 0, followed: true });
-      expect(await post()).toEqual({ unseen: 0, followed: false });
+      expect(await bell(s, alice.auth)).toEqual({ unseen: 0, unread: 0, followed: true });
+      expect(await post()).toEqual({ unseen: 0, unread: 0, followed: false });
       await s.flow(await s.publish(bob.auth, '2 つめ'));
-      expect(await bell(s, alice.auth)).toEqual({ unseen: 0, followed: true });
+      expect(await bell(s, alice.auth)).toEqual({ unseen: 0, unread: 0, followed: true });
     },
   );
 
@@ -844,12 +885,14 @@ describe('フォロー中の新着', () => {
     await s.flow(await s.publish(f.bob.auth, '新着'));
     const first = await s.list(f.alice.auth, '?limit=1');
     expect(first.followed).toMatchObject({ count: 1 });
+    expect((await s.list(f.alice.auth, '?comments=true')).followed).toBeNull();
     const next = await s.list(f.alice.auth, `?limit=1&cursor=${first.nextCursor}`);
     expect(next.followed).toBeNull();
 
     const body = { through: f.link, followedThrough: first.followed?.through };
     expect(await s.json(await s.send('POST', '/notifications/read', f.alice.auth, body))).toEqual({
       unseen: 0,
+      unread: 0,
       followed: false,
     });
     expect((await s.list(f.alice.auth)).followed).toBeNull();

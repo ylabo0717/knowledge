@@ -324,7 +324,7 @@ const sweepTest = test.extend<object, { shared: Page }>({
       // 開いただけで画面が書き込むもの（通知の既読、閲覧と利用の記録、案内を見たこと）は、API に届けずに成功の応答を返す。どのページも
       // 同じデータを同時に開くので、本当に書き込むと、ベルの数やトップの案内のカードなどがほかのページを開く順番で変わる
       await context.route(/\/api\/v1\/notifications\/(seen|read)$/, (route) =>
-        route.fulfill({ json: { unseen: 0, followed: false } }),
+        route.fulfill({ json: { unseen: 0, unread: 0, followed: false } }),
       );
       await context.route(/\/api\/v1\/(usage-events|notes\/[^/]+\/views)$/, (route) =>
         route.fulfill({ status: 204 }),
