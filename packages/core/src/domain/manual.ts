@@ -2,7 +2,7 @@ import type { Locale } from './locale.js';
 import type { ImageSize } from './size.js';
 
 /** 「使い方」のページの分類。人ではなく、やりたいことで分ける。admin だけは管理者のもの */
-export type ManualSection = 'start' | 'read' | 'write' | 'admin';
+export type ManualSection = 'start' | 'read' | 'write' | 'ai' | 'admin';
 
 /** 「使い方」の一覧の 1 行 */
 export interface ManualEntry {

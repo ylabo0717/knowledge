@@ -2,6 +2,8 @@
 
 Connect an AI agent such as Claude Code, and it can search notes to answer you or turn your work into a draft.
 
+This page explains how to create a token, set up the AI, and replace or revoke a token. For Claude Code, there's a plugin that also includes Skills, which are instructions for searching notes and creating drafts. To see how to install it and what to ask, with screenshots, read [Search notes and create drafts with Claude Code](/help/claude-code).
+
 ## Create a token
 
 Select **Connect AI (MCP)** in the menu. A token is a key that lets the AI read and write notes on your behalf.

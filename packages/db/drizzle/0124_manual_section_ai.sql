@@ -1,0 +1,1 @@
+ALTER TYPE "public"."manual_section" ADD VALUE 'ai' BEFORE 'admin';

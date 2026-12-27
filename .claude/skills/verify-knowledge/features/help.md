@@ -33,7 +33,7 @@ Preconditions: `$V up` で起動し、`$V doctor` がすべて `ok` であるこ
 画面の見た目や文言を変えて写真が古くなったら、撮り直して一緒にコミットする。写真の中の番号は本文の番号と対応する。
 
 1. いつもの開発用のポートで起動し、画面を本番のビルドにする（撮影は `http://localhost:3000` を開く）。`export VERIFY_WEB_PORT=3000 VERIFY_API_PORT=8787 VERIFY_MAIL_PORT=8025 VERIFY_PG_PORT=5432 VERIFY_S3_PORT=7070 VERIFY_SMTP_PORT=1025 VERIFY_SMTP_URL= VERIFY_LOGIN_EMAIL_DOMAINS=` のあと、`$V up` と `$V web-prod`。最後の 2 つは、メールとログインの設定を管理画面で変えられるようにする（撮る前に `apps/e2e/manual/setup.ts` が設定する）。
-2. `pnpm --filter @knowledge/e2e manual`。`packages/manual/images/{ja,en}/` が書き換わる。1 ページだけなら `pnpm --filter @knowledge/e2e manual -g <slug>`。
+2. `pnpm --filter @knowledge/e2e manual`。`packages/manual/images/{ja,en}/` が書き換わる。1 ページだけなら `pnpm --filter @knowledge/e2e manual -g <slug>`。`claude-code` のページは端末の写真も撮るので、`claude`（Claude Code）と `tmux` が要る。空のホームフォルダーで本物の Claude Code を開き、GitHub からプラグインを入れる。手元の設定とログインは使わない。答えの文だけは台本（`apps/e2e/manual/claude-code.shots.ts`）どおりに返す偽物のモデルが出す。
 3. 写真を目で確かめる。枠が指すものと、本文の番号が合っているか。
 
 ページを足すときは、`packages/manual/src/index.ts` の一覧、`pages/{ja,en}/<slug>.md`、`apps/e2e/manual/<slug>.shots.ts` を足す。
