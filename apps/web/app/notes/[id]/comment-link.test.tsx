@@ -14,6 +14,7 @@ const comments = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock('../../../lib/api', () => ({ browserApi: { comments } }));
 
 import type { CommentThread, NoteComment } from '../../../lib/api';
+import { attachmentMarkdown } from '../../../lib/file-paste';
 import { COMMENTS_ID } from '../../../lib/note-sections';
 import { Comments } from './comments';
 
@@ -85,6 +86,22 @@ afterEach(async () => {
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it('添付名の角括弧は読み、エスケープ記号と添付先は読まない', async () => {
+  const url = '/files/i/report%5B1%5D.png';
+  const image = attachmentMarkdown({ filename: 'report[1].png', url, contentType: 'image/png' });
+  await show(null, [
+    {
+      ...comment('c-1'),
+      body: `${image} 南館`,
+      html: `<p><img src="${url}" alt="report[1]"> 南館</p>`,
+      replies: [],
+    },
+  ]);
+  expect(document.querySelector('article')?.getAttribute('aria-label')).toBe(
+    '佐藤のコメント report[1] 南館 #1',
+  );
 });
 
 it('コメントの操作名では画像とリンクの行き先を省き、改行を空白にする', async () => {

@@ -435,7 +435,9 @@ function CommentItem({
   const name = authorName(comment.author);
   const ai = commentAiLabel(comment, t);
   const text = comment.body
-    .replace(/!?\[([^[\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
+    .replace(/!?\[((?:\\.|[^\\[\]])*)\]\((?:[^()]|\([^()]*\))*\)/g, (_, label: string) =>
+      label.replace(/\\([\\[\]|])/g, '$1'),
+    )
     .replace(/\s+/g, ' ')
     .trim();
   const excerpt = Array.from(text).slice(0, 32).join('');
