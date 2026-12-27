@@ -507,6 +507,7 @@ describe('このサービスの読む画面からのコピー', () => {
     ],
     ['本文の中に表示する HTML', `[report.html](/files/${HTML}/report.html)`],
     ['画像の書き方で書いた、本文の中に表示する HTML', `![report.html](/files/${HTML}/report.html)`],
+    ['行内の添付', `参照 [別名](/files/${PDF}/sample.pdf)`],
     ['本文の画像', `![構成図](/files/${PDF}/a.png)`],
     ['「概要」のボタンの付いたリンク', `[検索の設計](/notes/${NOTE}#前提) と **太字**`],
     ['改行・リスト・表', '一\n**二**\n\n- 三\n  1. 四\n\n| a | b |\n| :---: | --- |\n| 1 | 2 |'],

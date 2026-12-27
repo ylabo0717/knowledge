@@ -109,6 +109,12 @@ function restoreCards(body: HTMLElement, origin: string): void {
     const href = card.getAttribute('href') ?? '';
     card.replaceWith(link(href, href));
   }
+  for (const anchor of body.querySelectorAll('a[data-file-href]')) {
+    const href = anchor.getAttribute('data-file-href');
+    if (!href?.startsWith('/files/')) continue;
+    anchor.querySelector('.file-link-meta')?.remove();
+    anchor.setAttribute('href', origin + href);
+  }
   for (const card of body.querySelectorAll('a.file-card, .file-embed')) {
     const name = card.querySelector('.file-card-name, .embed-name')?.textContent;
     const href = card.getAttribute('href') ?? card.querySelector('a')?.getAttribute('href');

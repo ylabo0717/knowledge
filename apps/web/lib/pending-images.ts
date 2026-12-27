@@ -96,7 +96,7 @@ const failed = StateEffect.define<{ key: string; reason: string }>();
 const retried = StateEffect.define<string>();
 const progressed = StateEffect.define<{ key: string; percent: number }>();
 /**
- * 送り終えた画像を入れた印。同じ組で後ろに並ぶ画像の場所を、入った画像の後ろへ写すのに使う。
+ * 送り終えた画像を入れた印。同じ場所で後ろに並ぶ画像の場所を、入った画像の後ろへ写すのに使う。
  * 取り消すと removed に、やり直すとまた inserted になるので、やり直しで画像が入ったときも同じに写せる
  */
 const inserted = StateEffect.define<Pending>(mapPending);
@@ -115,7 +115,20 @@ const pendingField = StateField.define<readonly Pending[]>({
         const { batch, prefix } = effect.value;
         next = next.map((p) => (p.kind === 'insert' && p.batch === batch ? { ...p, prefix } : p));
       }
-      if (effect.is(added)) next = [...next, effect.value];
+      if (effect.is(added)) {
+        const p = effect.value;
+        // カーソルを動かさず追加した分も、同じ場所で待っている組の後ろに並べる
+        const previous =
+          p.kind === 'insert' && p.pos === p.to
+            ? next.findLast((item) => item.kind === 'insert' && item.to === p.pos)
+            : undefined;
+        next = [
+          ...next,
+          p.kind === 'insert' && previous?.kind === 'insert'
+            ? { ...p, batch: previous.batch, order: previous.order + 1, prefix: previous.prefix }
+            : p,
+        ];
+      }
       if (effect.is(settled)) next = next.filter((p) => p.key !== effect.value);
       if (effect.is(failed)) {
         change(effect.value.key, { failure: effect.value.reason, percent: null });
@@ -314,6 +327,7 @@ const findPending = (state: EditorState, key: string) =>
 /** 送り終えた画像。markdown は本文に新しく入れる文字、url は本文にある画像と替えるときの URL */
 export interface UploadedImage {
   markdown: string;
+  separator?: string;
   url: string;
 }
 
@@ -325,7 +339,7 @@ export interface UploadedImage {
 export function finishImageUpload(
   state: EditorState,
   key: string,
-  { markdown: insert, url }: UploadedImage,
+  { markdown, url, separator }: UploadedImage,
 ): TransactionSpec | null {
   const pending = findPending(state, key);
   if (pending === undefined) return null;
@@ -338,10 +352,19 @@ export function finishImageUpload(
     };
   }
   if (pending.kind === 'replace') return cancelImageUpload(state, key);
+  // 送信中に取り消したものの区切りを残さない。後ろの添付から先に届くこともある。
+  const to = pending.kind === 'insert' ? pending.to : pending.pos;
+  const prefix = pending.kind === 'insert' ? pending.prefix : '';
+  let insert = markdown;
+  if (separator) {
+    const before = state.sliceDoc(state.doc.lineAt(pending.pos).from, pending.pos);
+    const after = state.sliceDoc(to, state.doc.lineAt(to).to);
+    if (!prefix && /\]\(\/files\/[^/\s()]+\/[^\s()]+\)$/.test(before)) insert = separator + insert;
+    if (/^!?\[(?:\\.|[^\\\]])*\]\(\/files\/[^/\s()]+\/[^\s()]+\)/.test(after)) insert += separator;
+  }
   // 入るまでカーソルを入る場所から動かしていなければ、カーソルを入れたものの後ろへ移す（続けて貼るものが後ろに並ぶ）
   const cursor = state.selection.main;
-  const to = pending.kind === 'insert' ? pending.to : pending.pos;
-  const text = pending.kind === 'insert' ? pending.prefix + insert : insert;
+  const text = prefix + insert;
   const follow = cursor.empty && cursor.head === to;
   return {
     changes: { from: pending.pos, to, insert: text },

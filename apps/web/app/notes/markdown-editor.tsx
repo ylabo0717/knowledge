@@ -407,7 +407,8 @@ export function MarkdownEditor({
         settleUpload((now) =>
           error === null
             ? finishImageUpload(now, key, {
-                markdown: `${attachmentMarkdown(data)}${entry.separator}`,
+                markdown: attachmentMarkdown(data),
+                separator: entry.separator,
                 url: data.url,
               })
             : failImageUpload(now, key, errorMessage(error, t('offline'))),
@@ -437,9 +438,8 @@ export function MarkdownEditor({
       if (plan.rejected.some(({ reason }) => reason === 'tooLarge')) {
         sendUsage({ id: newUsageId(), kind: 'stumble', code: 'FILE_TOO_LARGE' });
       }
-      for (const [i, { file, key }] of plan.uploads.entries()) {
-        const last = i === plan.uploads.length - 1;
-        body.waiting.set(key, { file, separator: last ? '' : separator });
+      for (const { file, key } of plan.uploads) {
+        body.waiting.set(key, { file, separator });
       }
       if (plan.uploads.length > 0) {
         editor.dispatch(
