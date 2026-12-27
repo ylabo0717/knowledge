@@ -114,10 +114,6 @@ describe('WorkerContentReader の HTML とテキスト', () => {
     const sjis = Uint8Array.from([0x95, 0x94, 0x8f, 0x90, 0x2c, 0x94, 0x84, 0x8f, 0xe3]);
     expect(await reader.read(sjis, 'text/plain')).toEqual({ text: '部署,売上', pdf: null });
   });
-
-  it('文字の中の NUL（U+0000）は除く（PostgreSQL の text に入らないため）', async () => {
-    expect((await reader.read(utf8('x\u0000y'), 'text/plain'))?.text).toBe('xy');
-  });
 });
 
 describe('WorkerContentReader の種類', () => {

@@ -2,7 +2,10 @@ import { deflateSync } from 'node:zlib';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { describe, expect, it } from 'vitest';
 import { ManualTimers } from '../testing/manual-timers.js';
+import { describeContentReader } from './contract.js';
 import { WorkerContentReader } from './pdf.js';
+
+describeContentReader('worker スレッド', async () => new WorkerContentReader());
 
 const blockingWorker = new URL('../testing/blocking-worker.ts', import.meta.url);
 const ascii = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0));

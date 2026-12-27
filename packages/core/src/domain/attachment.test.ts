@@ -347,6 +347,11 @@ describe('normalizeContentText', () => {
     expect(normalizeContentText(text).slice(-3)).toBe('a𠮷');
   });
 
+  it('保存できない文字（U+0000）を除く', () => {
+    expect(normalizeContentText('x\u0000y')).toBe('xy');
+    expect(normalizeContentText('\u0000 ')).toBe('');
+  });
+
   it('空白しかなければ、文字がないことにして空にする（全角の空白も）', () => {
     expect(normalizeContentText('\n\n \u3000\n')).toBe('');
   });

@@ -14,17 +14,18 @@ import { stripImageMetadata } from '../domain/image-metadata.js';
 import { imageSize } from '../domain/image-size.js';
 import type { Viewer } from '../domain/note.js';
 import { isVideoType, stripVideoMetadata, videoSize } from '../domain/video.js';
-import type {
-  AttachmentRepository,
-  ByteSpan,
-  Clock,
-  CommentRepository,
-  ContentReader,
-  IdGenerator,
-  NoteRepository,
-  ObjectStorage,
-  OfficeConverter,
-  StorageCleanupRepository,
+import {
+  type AttachmentRepository,
+  type ByteSpan,
+  type Clock,
+  type CommentRepository,
+  type ContentReader,
+  FileServerUnreachableError,
+  type IdGenerator,
+  type NoteRepository,
+  type ObjectStorage,
+  type OfficeConverter,
+  type StorageCleanupRepository,
 } from '../ports/index.js';
 import { getNote } from './notes.js';
 import type { Stoppable } from './stoppable.js';
@@ -311,7 +312,7 @@ export async function readPendingContents(
   );
 }
 
-/** 1 件が失敗したら後ろへ回して（postpone）続きを処理し、失敗があればまとめて最後に投げる。処理した数を返す */
+/** 1 件が失敗したら後ろへ回して（postpone）続きを処理し、失敗があればまとめて最後に投げる。ファイルを開くサーバーにつながらなければ、そこでやめる。処理した数を返す */
 async function forEachPending(
   { stopping }: Stoppable,
   pending: Attachment[],
@@ -330,6 +331,8 @@ async function forEachPending(
     } catch (error) {
       failed++;
       errors.push(error);
+      // 残りも同じように失敗する。待つ時間を 1 件ごとに重ねず、順番も変えずに、次の回に試す
+      if (error instanceof FileServerUnreachableError) break;
       try {
         await postpone(attachment.id);
       } catch (postponeError) {
@@ -364,7 +367,10 @@ async function failFile(
 /** 記録のあるファイルには必ず本体があるはずなので、ないのは失敗として扱う */
 const withoutBody = (id: string) => `添付ファイル ${id} の本体がストレージにない`;
 
-/** 1 件読んで記録する。読めないファイルは unreadable を記録し、読む仕組みの失敗は例外にする。本体がなければ、FAILURE_LIMIT 回目で unreadable にする */
+/** 読んでいる途中で読む側が落ちた。いつも落とすファイルを読み続けないよう数える */
+const readingInterrupted = (id: string) => `添付ファイル ${id} を読んでいる途中で切れた`;
+
+/** 1 件読んで記録する。読めないファイルは unreadable を記録し、読む仕組みの失敗は例外にする。本体がないか、途中で切れたら、FAILURE_LIMIT 回目で unreadable にする */
 async function readContent(
   deps: Pick<AttachmentDeps, 'attachments' | 'storage' | 'clock'> & { contents: ContentReader },
   attachment: Attachment,
@@ -372,16 +378,17 @@ async function readContent(
   const { id, storageKey, contentType } = attachment;
   const unreadable = () =>
     deps.attachments.saveContent(id, { status: 'unreadable' }, deps.clock.now());
-  const stored = await deps.storage.get(storageKey);
-  if (stored === null) {
-    return failFile(
-      withoutBody(id),
+  const fail = (problem: string) =>
+    failFile(
+      problem,
       () => deps.attachments.countContentFailure(id),
       unreadable,
       '読めないファイル',
     );
-  }
+  const stored = await deps.storage.get(storageKey);
+  if (stored === null) return fail(withoutBody(id));
   const reading = await deps.contents.read(stored.body, contentType);
+  if (reading === 'interrupted') return fail(readingInterrupted(id));
   if (reading === null) return unreadable();
   const pdf = reading.pdf && {
     pageCount: reading.pdf.pageCount,
@@ -458,10 +465,15 @@ async function convertOfficeFile(deps: PreviewDeps, attachment: Attachment): Pro
   if (stored === null) return fail(withoutBody(id));
   const conversion = await deps.converter.toPdf(stored.body, contentType);
   if (conversion.kind === 'interrupted') return fail(`添付ファイル ${id} の変換が途中で切れた`);
-  const pdf = conversion.kind === 'converted' ? conversion.pdf : null;
-  const pages =
-    pdf === null ? null : ((await deps.contents.read(pdf, 'application/pdf'))?.pdf ?? null);
-  if (pdf === null || pages === null) {
+  if (conversion.kind === 'unconvertible') {
+    await unavailable();
+    return;
+  }
+  const { pdf } = conversion;
+  const reading = await deps.contents.read(pdf, 'application/pdf');
+  if (reading === 'interrupted') return fail(readingInterrupted(id));
+  const pages = reading?.pdf ?? null;
+  if (pages === null) {
     await unavailable();
     return;
   }

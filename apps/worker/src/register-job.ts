@@ -1,19 +1,23 @@
 import { getLogger } from '@knowledge/logger';
 import type { PgBoss, Queue } from 'pg-boss';
 
-type QueueOptions = Pick<Queue, 'policy' | 'retryLimit' | 'heartbeatSeconds'>;
+type QueueOptions = Pick<Queue, 'policy' | 'retryLimit' | 'heartbeatSeconds' | 'expireInSeconds'>;
 
 /**
  * 重ねて動かしたくないジョブのキューの設定。
  * - exclusive：待っているか動いているジョブを 1 つに限る。前の回が終わる前に次の定期実行が来ても、プロセスを 2 つ動かしても重ならない
  * - heartbeatSeconds：動かしているプロセスが落ちたら、動いているはずのまま残ったジョブを、この秒数で失敗にする。
- *   なければ、時間の上限（pg-boss の既定で 15 分）まで次のジョブを塞ぐ。動いている間は、この半分の間隔で pg-boss が生存を記録する
+ *   なければ、expireInSeconds まで次のジョブを塞ぐ。動いている間は、この半分の間隔で pg-boss が生存を記録する
+ * - expireInSeconds：1 回の上限。過ぎると失敗になり、次の回が重なって動く。添付を 10 件ずつ読むか変換する回は、
+ *   どの 1 件も時間の上限まで掛かると 100 分になるので、それより長くする。
+ *   落ちたプロセスは heartbeatSeconds が見つけるので、短く終わるほかのジョブも同じ長さでよい
  * - retryLimit：失敗してもすぐには再試行しない。推論や変換のサーバーが止まっていれば再試行しても失敗し、残りは次の定期実行が続けるため
  */
 export const ONE_AT_A_TIME = {
   policy: 'exclusive',
   retryLimit: 0,
   heartbeatSeconds: 30,
+  expireInSeconds: 2 * 60 * 60,
 } as const satisfies QueueOptions;
 
 /**

@@ -13,12 +13,13 @@ const vulnerability = (Severity: string, FixedVersion?: string) => ({
 it('compose.yaml のイメージを、重ねずにすべて調べる', () => {
   const compose = readFileSync(new URL('../deploy/compose.yaml', import.meta.url), 'utf8');
   const images = imagesOf(compose);
-  // api は migrate と api の 2 か所で使う
-  expect(images.filter(isOwn).map((image) => image.split(/[/:]/)[2])).toEqual([
-    'knowledge-postgres',
+  // api は migrate と api、worker は reader と worker の 2 か所で使う
+  const own = images.filter(isOwn).map((image) => image.split(/[/:]/)[2]);
+  expect(own.toSorted()).toEqual([
     'knowledge-api',
-    'knowledge-worker',
+    'knowledge-postgres',
     'knowledge-web',
+    'knowledge-worker',
   ]);
   expect(images.map((image) => image.split(':')[0])).toContain('caddy');
 });

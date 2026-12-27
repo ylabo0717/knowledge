@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net';
 import type { WebhookMessage } from '@knowledge/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ManualTimers } from '../testing/manual-timers.js';
+import { stoppedServer } from '../testing/stopped-server.js';
 import { HttpWebhookSender, WEBHOOK_TIMEOUT_MS } from './http.js';
 
 const secret = `whsec_${Buffer.from('k'.repeat(32)).toString('base64')}`;
@@ -137,13 +138,10 @@ describe('HttpWebhookSender', () => {
   });
 
   it('つながらなければ CONNECTION_FAILED にし、原因のコードを添える', async () => {
-    const stopped = createServer();
-    await new Promise<void>((resolve) => stopped.listen(0, '127.0.0.1', resolve));
-    const { port } = stopped.address() as AddressInfo;
-    await new Promise<void>((resolve) => stopped.close(() => resolve()));
-    expect(
-      await local().send({ url: `http://127.0.0.1:${port}/`, secrets: [secret] }, message),
-    ).toEqual(failed('CONNECTION_FAILED', 'ECONNREFUSED'));
+    const { url } = await stoppedServer();
+    expect(await local().send({ url: `${url}/`, secrets: [secret] }, message)).toEqual(
+      failed('CONNECTION_FAILED', 'ECONNREFUSED'),
+    );
   });
 
   it('https の送り先には TLS でつなぎ、相手が TLS を話さなくても平文では送らない', async () => {

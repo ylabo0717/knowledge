@@ -87,6 +87,22 @@ services:
     mem_limit: 2g
     networks: [converter]
 
+  # 添付ファイルの中身を読む。信用できないファイルを開くので、変換のサーバーと同じく、秘密の値を渡さず、外へも出さない。
+  # 環境変数とボリュームを足さない。読む部品が乗っ取られると、このコンテナに渡したものはすべて読まれる
+  reader:
+    logging: *logging
+    image: ghcr.io/ylabo0717/knowledge-worker:dev
+    command: ["node", "--import", "tsx", "src/reader.ts"]
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # 1 件を読むあいだに増えてよいメモリー（2 GB、packages/adapters/src/pdf/pdf.ts）に、待っているあいだの分とファイルの分を足した大きさ
+    mem_limit: 3g
+    networks: [reader]
+
   # API とジョブ処理が使うアカウントとバケットを用意する。毎回の起動で動き、いまの設定にそろえる
   create-bucket:
     logging: *logging
@@ -189,14 +205,14 @@ services:
         condition: service_completed_successfully
       create-bucket:
         condition: service_completed_successfully
-    networks: [default, converter]
+    networks: [default, converter, reader]
     # 社内の SMTP サーバーや Webhook の送り先の証明書を社内の CA が発行しているなら、deploy/ca/ca.pem で信頼する（API と同じ）
     volumes:
       - ./ca:/ca:ro
     environment:
       DATABASE_URL: *worker-database-url
       NODE_EXTRA_CA_CERTS: /ca/ca.pem
-      # 添付ファイルの中身を読み、Word と PowerPoint を変換して、PDF と表紙を置くので、API と同じストレージを使う
+      # 添付ファイルを取り出して reader と gotenberg に渡し、できた PDF と表紙を置くので、API と同じストレージを使う
       S3_ENDPOINT: http://versitygw:7070
       S3_REGION: us-east-1
       S3_BUCKET: knowledge
@@ -204,6 +220,7 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
       S3_FORCE_PATH_STYLE: "true"
       OFFICE_CONVERTER_URL: http://gotenberg:3000
+      CONTENT_READER_URL: http://reader:3000
       SETTINGS_SECRET: ${SETTINGS_SECRET:?}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-}
@@ -270,6 +287,8 @@ services:
 
 networks:
   converter:
+    internal: true
+  reader:
     internal: true
 
 volumes:

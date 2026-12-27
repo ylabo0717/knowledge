@@ -12,6 +12,7 @@
 | `postgres`       | PostgreSQL（pg_bigm・pgvector）                                                                                                                                            |
 | `versitygw`      | 添付ファイルを置く S3 互換ストレージ                                                                                                                                       |
 | `gotenberg`      | 添付の Word と PowerPoint を、画面に表示する PDF に変換する（LibreOffice）。`worker` からだけつながり、外へは出られない                                                    |
+| `reader`         | 添付の PDF・Word・PowerPoint・HTML・テキストから、検索に使う文字と PDF の表紙を取り出す。`worker` からだけつながり、外へは出られない                                       |
 | `otel-collector` | 計測を集めて Prometheus に渡す（任意、下の「監視する」）                                                                                                                   |
 | `create-bucket`  | API とジョブ処理が使うストレージのアカウントとバケットを用意して終わる                                                                                                     |
 
@@ -304,6 +305,21 @@ OUTBOUND_ALLOWED_HOSTS=search.example.com,tei.internal
   ```
 
 - `gotenberg` が止まっている間のファイルは「プレビューを準備中」のままで、動き出すと変換する。ダウンロードはいつでもできる
+
+## 添付ファイルの中身の読み取り
+
+ジョブ処理が `reader` に 1 件ずつ渡し、アップロードから 1 分ほどで、中身を検索できるようになる。設定は要らない。
+`reader` は `worker` と同じイメージで、鍵などの設定を何も渡さずに動かす。`compose.yaml` を直すときも、環境変数やボリュームを足さない。メモリーは待っているあいだ約 190 MB で、3 GB を上限にしている。
+
+- 読めなかったファイルは読み直さない。途中で `reader` が落ちたファイルは、次の回から後ろに回して試し直し、3 回目で読めないファイルにする（`docker compose logs worker` に「読んでいる途中で切れた（3 回目なので、読めないファイルにした）」と添付ファイルの ID が出る）。変換した PDF なら、変換できないファイルにする
+- サーバーのメモリー不足など、ファイルのせいでない原因で読めなかったときは、原因を直してから次の SQL で記録を消すと、次の 1 分で読み直す
+
+  ```bash
+  docker compose exec postgres psql -U knowledge -d knowledge \
+    -c 'update attachments set content_failures = 0, content_read_at = null where content_read_at is not null and extracted_text is null'
+  ```
+
+- `reader` が止まっている間のファイルは、動き出すと読む。ダウンロードはいつでもできる
 
 ## 監視する
 

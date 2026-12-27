@@ -17,6 +17,10 @@
       // コンテナの中で、コマンドで動かすもの
       "entry": ["src/{login-link,migrate}.ts"]
     },
+    "apps/worker": {
+      // 別のコンテナで動かすもの（deploy/compose.yaml の reader）
+      "entry": ["src/reader.ts"]
+    },
     "packages/adapters": {
       // pdf-worker.ts が、中のフォントのファイルを実行時に探して読む
       "ignoreDependencies": ["@fontsource-variable/noto-sans-jp"]

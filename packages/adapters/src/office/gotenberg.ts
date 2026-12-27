@@ -1,5 +1,6 @@
 import type { OfficeConversion, OfficeConverter, PreviewableContentType } from '@knowledge/core';
 import { type Env, httpUrlFromEnv } from '../env.js';
+import { postFile } from '../isolated/server.js';
 import { realTimers, type Timers } from '../timers.js';
 
 /**
@@ -19,14 +20,8 @@ const EXTENSIONS: Record<PreviewableContentType, string> = {
 /** そのファイルを変換できないときに返る状態。400 は LibreOffice が開けない（壊れているか、パスワードが掛かっている）とき、500 は途中で落ちるなど原因が分からないとき、422 はメモリーが足りないとき */
 const UNCONVERTIBLE = new Set([400, 422, 500]);
 
-/** つながったあとに接続が切れたときの、fetch の失敗の原因（cause.code） */
-const DROPPED = new Set(['UND_ERR_SOCKET', 'ECONNRESET', 'EPIPE']);
-
-/** ファイルを送ったあとに接続が切れたか。大きなファイルでメモリーを使い切って変換のサーバーごと落ちたときや、変換の途中でサーバーを入れ替えたときに起きる（つながらないときは含めない） */
-function isDropped(error: unknown): boolean {
-  const cause = error instanceof Error ? error.cause : undefined;
-  return cause instanceof Error && 'code' in cause && DROPPED.has(String(cause.code));
-}
+/** 受け取る PDF の大きさの上限（バイト）。受け付ける添付ファイルの上限（100 MiB）の 2 倍 */
+const MAX_PDF_BYTES = 200 * 1024 ** 2;
 
 /** 環境変数（OFFICE_CONVERTER_URL）の設定。Gotenberg の起点の URL（例 http://gotenberg:3000） */
 export const officeConverterUrlFromEnv = (env: Env) => httpUrlFromEnv(env, 'OFFICE_CONVERTER_URL');
@@ -42,6 +37,7 @@ export class GotenbergOfficeConverter implements OfficeConverter {
   constructor(
     url: string,
     private readonly timers: Timers = realTimers,
+    private readonly maxPdfBytes = MAX_PDF_BYTES,
   ) {
     this.endpoint = `${url.replace(/\/+$/, '')}/forms/libreoffice/convert`;
   }
@@ -53,25 +49,16 @@ export class GotenbergOfficeConverter implements OfficeConverter {
     form.append('files', file, `file.${EXTENSIONS[contentType]}`);
     // 渡さないと、スライドの和文と英数字の間に PowerPoint にはないすき間が入り、枠の中の改行の位置が変わる（9.16 で確認）
     form.append('locale', 'ja-JP');
-    const controller = new AbortController();
-    const timer = this.timers.setTimeout(() => controller.abort(), OFFICE_CONVERT_TIMEOUT_MS);
-    try {
-      const response = await fetch(this.endpoint, {
-        method: 'POST',
-        body: form,
-        signal: controller.signal,
-      });
-      if (response.ok) {
-        return { kind: 'converted', pdf: new Uint8Array(await response.arrayBuffer()) };
-      }
-      await response.body?.cancel();
-      if (UNCONVERTIBLE.has(response.status)) return { kind: 'unconvertible' };
-      throw new Error(`Office ファイルの変換のサーバーが ${response.status} を返した`);
-    } catch (error) {
-      if (controller.signal.aborted || isDropped(error)) return { kind: 'interrupted' };
-      throw error;
-    } finally {
-      this.timers.clearTimeout(timer);
+    const reply = await postFile(
+      this.endpoint,
+      { body: form },
+      { timeoutMs: OFFICE_CONVERT_TIMEOUT_MS, maxBytes: this.maxPdfBytes, timers: this.timers },
+    );
+    if (reply === 'interrupted') return { kind: 'interrupted' };
+    if (UNCONVERTIBLE.has(reply.status)) return { kind: 'unconvertible' };
+    if (reply.status !== 200) {
+      throw new Error(`Office ファイルの変換のサーバーが ${reply.status} を返した`);
     }
+    return reply.body === null ? { kind: 'unconvertible' } : { kind: 'converted', pdf: reply.body };
   }
 }

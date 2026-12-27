@@ -46,7 +46,7 @@ export const EMBEDDING_BATCH = 50;
 
 /**
  * 1 回のジョブで、次のノートに取りかかってよい時間（分）。失敗するノートは推論の時間の上限まで待つことがあるので、数だけでなく時間でも
- * 区切り、pg-boss の時間の上限（既定で 15 分）までに終える
+ * 区切り、ジョブの時間の上限（apps/worker/src/register-job.ts）までに終える
  */
 const EMBEDDING_RUN_MINUTES = 10;
 
