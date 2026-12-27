@@ -95,6 +95,13 @@ export function usageWords(t: Words<'UsageWords'>, locale: Locale) {
     },
 
     rangeLabel,
+    noDistribution(to: string, since: string | null) {
+      if (since === null) return t('noRecords');
+      return t('noDistribution', {
+        to: format.fullDay.format(new Date(to)),
+        since: format.fullDay.format(new Date(since)),
+      });
+    },
     fixedPeriod(range: { from: string; to: string }, recordedSince?: string) {
       const period = rangeLabel(range);
       if (recordedSince === undefined || recordedSince <= range.from) return t('fixed', { period });

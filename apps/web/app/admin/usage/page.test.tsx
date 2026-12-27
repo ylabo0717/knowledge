@@ -8,9 +8,9 @@ import Overall from './page';
 
 const range = { from: '2026-11-29', to: '2026-12-26' };
 const usage = {
-  series: async ({ metric }: { metric: string }) => ({
+  series: async ({ metric, unit }: { metric: string; unit: string }) => ({
     metric,
-    unit: 'day',
+    unit,
     recordedSince: metric === 'reads' ? null : '2026-12-27',
     points: [],
     nextTo: null,
@@ -48,12 +48,17 @@ async function htmlOf(page: ReactNode) {
   const { prelude } = await prerender(<WithMessages>{page}</WithMessages>);
   return await new Response(prelude).text();
 }
-it('初日は前日までの利用者と内訳を実測の0として表示しない', async () => {
-  const html = await htmlOf(<Overall searchParams={Promise.resolve({})} />);
-  expect(html).toMatch(/使った人（28 日）<\/dt><dd[^>]*><b[^>]*>−<\/b>/);
-  expect(html).not.toContain(ja.UsageOverall.segments.title);
-  expect(html).toContain('記録なし');
-});
+it.each(['day', 'week', 'month'])(
+  '初日は前日までの利用者と内訳を実測の0として表示しない（%s）',
+  async (unit) => {
+    const html = await htmlOf(<Overall searchParams={Promise.resolve({ unit })} />);
+    expect(html).toContain('2026/12/26までの記録はありません。記録開始は2026/12/27です。');
+    expect(html).not.toContain('登録した 0人');
+    expect(html).toMatch(/使った人（28 日）<\/dt><dd[^>]*><b[^>]*>−<\/b>/);
+    expect(html).not.toContain(ja.UsageOverall.segments.title);
+    expect(html).toContain('記録なし');
+  },
+);
 it('利用者の記録がない時も、ノートに残る公開件数といいねを示す', async () => {
   const html = await htmlOf(<Notes searchParams={Promise.resolve({})} />);
   expect(html).toContain('公開中の 8件');

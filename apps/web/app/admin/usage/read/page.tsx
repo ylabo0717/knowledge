@@ -136,12 +136,7 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
           }))}
         />
       </Panel>
-      <PeoplePerCount
-        title={t('perPerson')}
-        counted="reads"
-        people={distribution.people}
-        distribution={distribution.reads}
-      />
+      <PeoplePerCount title={t('perPerson')} counted="reads" distribution={distribution} />
       <FixedPeriod range={now} recordedSince={series.recordedSince} />
       <div className="grid gap-x-4 md:grid-cols-2">
         <Entrances reading={now} />
