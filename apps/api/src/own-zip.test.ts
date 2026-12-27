@@ -142,3 +142,16 @@ it.each(['> [資料\n> ', '- [資料\n  ', '[資料 \n', '> - [資料\r\n>   '])
     expect(files.size).toBe(2);
   },
 );
+
+it('置換範囲を特定できない添付は本文のまま残し、未同梱の URL に記録する', async () => {
+  const { deps, note, upload, download } = setup();
+  const url = deps.webOrigin + (await upload('a.txt', 'A'));
+  // 4 文字字下げした > は引用記号として取り除かれず、原文との照合が合わない。
+  const body = `[資料\n    >${url}を参照]`;
+  await note(body);
+  const files = await download('all');
+  expect(files.size).toBe(1);
+  const md = [...files.values()][0]?.text;
+  expect(md).toContain(`omitted_attachments: ${JSON.stringify([url])}`);
+  expect(md).toContain(body);
+});
