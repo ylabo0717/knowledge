@@ -4,8 +4,10 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { openPdf, pageCanvas } from '../../../lib/pdf';
 import { pageAt, readPdfPage, savePdfPage } from '../../../lib/pdf-page';
+import { highlightParts } from '../../../lib/search-display';
 import { readingLine } from '../../../lib/toc';
-import { alert, hint } from '../../styles';
+import { attachmentPatterns } from '../../search/attachment-link';
+import { alert, hint, searchMark, textLink } from '../../styles';
 
 /** 見えるところのどれだけ手前から描き始めるか。スクロールで追いついたときに白い紙が見えないようにする */
 const PRELOAD_MARGIN = '200% 0px';
@@ -24,7 +26,15 @@ function sessionStore(): Storage | null {
  * 開くのと描くのは、本文の中でめくる資料と同じ（lib/pdf.ts）。
  * 読んでいるページを同じタブに残し（lib/pdf-page.ts）、本文に戻ってから同じ添付を開き直すと、そのページから見せる
  */
-export function PdfViewer({ id, url }: { id: string; url: string }) {
+export function PdfViewer({
+  id,
+  url,
+  source,
+}: {
+  id: string;
+  url: string;
+  source: string | undefined;
+}) {
   const t = useTranslations('AttachmentViewer');
   const pagesRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<'loading' | 'shown' | 'failed'>('loading');
@@ -50,6 +60,8 @@ export function PdfViewer({ id, url }: { id: string; url: string }) {
         );
         signal.addEventListener('abort', () => observer.disconnect());
         const width = container.clientWidth * window.devicePixelRatio;
+        const patterns = attachmentPatterns(source, id);
+        const matches: { section: HTMLElement; number: number }[] = [];
         for (let number = 1; number <= doc.numPages; number++) {
           const page = await doc.getPage(number);
           if (signal.aborted) return;
@@ -59,17 +71,62 @@ export function PdfViewer({ id, url }: { id: string; url: string }) {
           canvas.setAttribute('aria-label', t('page', { number, numPages: doc.numPages }));
           // 1 ページ描けなくても、ほかのページは見せる
           draws.set(canvas, () => void draw().promise.catch(() => {}));
-          container.append(canvas);
+          const section = document.createElement('section');
+          section.id = `pdf-page-${number}`;
+          section.className = 'min-w-0 scroll-mt-20';
+          section.append(canvas);
+          container.append(section);
           observer.observe(canvas);
+          const content = await page.getTextContent().catch(() => null);
+          if (signal.aborted) return;
+          const text = content?.items
+            .map((item) => ('str' in item ? item.str + (item.hasEOL ? '\n' : '') : ''))
+            .join('')
+            .replaceAll('\u0000', '')
+            .trim();
+          const transcript = document.createElement('p');
+          transcript.className = 'wrap-anywhere whitespace-pre-wrap';
+          if (!text) {
+            transcript.className = hint;
+            transcript.textContent = t(content ? 'noText' : 'textFailed');
+          } else {
+            for (const part of highlightParts(text, patterns)) {
+              if (!part.mark) {
+                transcript.append(part.text);
+                continue;
+              }
+              const mark = document.createElement('mark');
+              mark.className = searchMark;
+              mark.textContent = part.text;
+              transcript.append(mark);
+            }
+            if (transcript.querySelector('mark')) matches.push({ section, number });
+          }
+          section.append(transcript);
+        }
+        for (const [index, { section, number }] of matches.entries()) {
+          const links = document.createElement('div');
+          links.className = 'flex flex-wrap items-center gap-3 text-meta';
+          links.append(t('page', { number, numPages: doc.numPages }));
+          for (const offset of [-1, 1]) {
+            const target = matches[index + offset];
+            if (!target) continue;
+            const link = document.createElement('a');
+            link.href = `#${target.section.id}`;
+            link.className = textLink;
+            link.textContent = t(offset < 0 ? 'previousMatch' : 'nextMatch');
+            links.append(link);
+          }
+          section.prepend(links);
         }
         setState('shown');
-        // 前に読んでいたページへ送る。ページの枠は描く前から大きさを持つので、描き終えるのを待たずに位置が決まる。
         // 送ったあとから、読んでいるページを残し始める（開いた直後の 1 ページ目で、残したページを消さない）
         const storage = sessionStore();
-        if (storage === null) return;
         const pages = [...container.children];
-        const saved = readPdfPage(storage, id);
-        if (saved !== null) pages[saved - 1]?.scrollIntoView();
+        const saved = storage && readPdfPage(storage, id);
+        const initial = matches[0]?.section ?? (saved === null ? null : pages[saved - 1]);
+        initial?.scrollIntoView();
+        if (storage === null) return;
         let frame = 0;
         let last = saved ?? 1;
         const save = () => {
@@ -94,7 +151,7 @@ export function PdfViewer({ id, url }: { id: string; url: string }) {
       stop.abort();
       container.replaceChildren();
     };
-  }, [id, url, t]);
+  }, [id, url, source, t]);
 
   return (
     <>

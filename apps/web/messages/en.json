@@ -1277,6 +1277,9 @@
     "unavailableImageLabel": "Image that can't be shown: {name}"
   },
   "Attachment": {
+    "source": "Source note",
+    "partial": "Only the beginning of the file is shown.",
+    "textPending": "Extracting text. Reload this page in a moment.",
     "download": "Download",
     "pending": "We're reading the PDF. Reload this page in about a minute.",
     "unreadable": "This PDF can't be shown because it's damaged or password-protected. Download it to open it.",
@@ -1284,6 +1287,10 @@
     "previewUnavailable": "This file can't be previewed. Download it to open it."
   },
   "AttachmentViewer": {
+    "previousMatch": "Previous matching page",
+    "nextMatch": "Next matching page",
+    "noText": "This page has no embedded text.",
+    "textFailed": "Could not read the text on this page.",
     "download": "Download",
     "fullscreen": "Full screen",
     "page": "Page {number} of {numPages}",

@@ -1,12 +1,12 @@
 import type { SearchMatch } from '@knowledge/contract';
-import Link from 'next/link';
+
 import { useTranslations } from 'next-intl';
 import type { SearchResult } from '../../lib/api';
 import { coverageText, markedHighlights } from '../../lib/search-display';
 import { useSearchWords } from '../../lib/use-search-words';
 import { Highlighted } from '../highlighted';
 import { NoteItem } from '../note-item';
-import { textLink } from '../styles';
+import { AttachmentLink } from './attachment-link';
 import { MatchedSectionLink } from './matched-section-link';
 
 /**
@@ -51,9 +51,12 @@ export function SearchResultItem({
           {result.attachments.map((attachment) => (
             <li key={attachment.id} className="wrap-anywhere text-meta text-muted">
               {t('attachment')}{' '}
-              <Link href={`/attachments/${encodeURIComponent(attachment.id)}`} className={textLink}>
-                {attachment.filename}
-              </Link>
+              <AttachmentLink
+                id={attachment.id}
+                filename={attachment.filename}
+                source={result.id}
+                patterns={marked}
+              />
               : <Highlighted text={attachment.excerpt} patterns={marked} />
             </li>
           ))}
