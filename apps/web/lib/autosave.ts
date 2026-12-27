@@ -1223,12 +1223,13 @@ export const targetLabel = (
     closed: publicationAudience(target).closed,
   });
 
-/** 画面に出す公開の状態（文言は Editor の publication）。作る前は出さない */
-export function publicationLabel(
-  state: AutosaveState,
-): 'unpublished' | 'published' | 'changed' | null {
+/**
+ * 画面に出す公開の状態（文言は Editor の publication）。作る前は出さない。
+ * 公開中の版から変えていなければ、すぐ隣の「バージョン N を公開中」と同じことになるので出さない
+ */
+export function publicationLabel(state: AutosaveState): 'unpublished' | 'changed' | null {
   const { note } = state;
   if (note.id === null) return null;
   if (note.publishedRevision === null) return 'unpublished';
-  return hasUnpublished(state, note) ? 'changed' : 'published';
+  return hasUnpublished(state, note) ? 'changed' : null;
 }

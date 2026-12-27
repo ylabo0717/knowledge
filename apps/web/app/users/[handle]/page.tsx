@@ -165,7 +165,7 @@ async function UserNotes({ params, searchParams }: { params: Params; searchParam
           <h2>{t('picked')}</h2>
           <ul className={noteList}>
             {picked.map((note) => (
-              <NoteItem key={note.id} note={note} />
+              <NoteItem key={note.id} note={note} showAuthor={false} />
             ))}
           </ul>
           <h2>{t('notes')}</h2>
@@ -193,7 +193,12 @@ async function UserNotes({ params, searchParams }: { params: Params; searchParam
         ) : (
           <ul className={noteList}>
             {notes.map((note) => (
-              <NoteItem key={note.id} note={note} provisionalTitle={headings.get(note.id)} />
+              <NoteItem
+                key={note.id}
+                note={note}
+                showAuthor={false}
+                provisionalTitle={headings.get(note.id)}
+              />
             ))}
           </ul>
         )}

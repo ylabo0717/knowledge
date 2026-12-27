@@ -1246,9 +1246,7 @@
   "NoteReach": {
     "readers": "Read by {readers, plural, one {# person} other {# people}}",
     "readersToday": "+{readersToday, number} today",
-    "aiReferences": "{aiReferences, plural, one {# AI reference} other {# AI references}}",
-    "backlinks": "{backlinks, plural, one {# backlink} other {# backlinks}}",
-    "likes": "{likeCount, plural, one {# like} other {# likes}}"
+    "aiReferences": "{aiReferences, plural, one {# AI reference} other {# AI references}}"
   },
   "BodyCards": {
     "kind": {
@@ -1369,8 +1367,7 @@
     },
     "publication": {
       "unpublished": "Unpublished",
-      "changed": "{closed, select, yes {You have changes since the version you saved} other {You have unpublished changes}}",
-      "published": "{closed, select, yes {Version saved} other {Published}}"
+      "changed": "{closed, select, yes {You have changes since the version you saved} other {You have unpublished changes}}"
     },
     "copy": {
       "tags": "Tags: {tags}",

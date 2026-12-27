@@ -1246,9 +1246,7 @@
   "NoteReach": {
     "readers": "{readers, number} 人に読まれました",
     "readersToday": "今日 +{readersToday, number}",
-    "aiReferences": "AI からの参照 {aiReferences, number} 回",
-    "backlinks": "リンク {backlinks, number} 件",
-    "likes": "いいね {likeCount, number}"
+    "aiReferences": "AI からの参照 {aiReferences, number} 回"
   },
   "BodyCards": {
     "kind": {
@@ -1369,8 +1367,7 @@
     },
     "publication": {
       "unpublished": "未公開",
-      "changed": "{closed, select, yes {確定していない変更があります} other {未公開の変更があります}}",
-      "published": "{closed, select, yes {確定済み} other {公開済み}}"
+      "changed": "{closed, select, yes {確定していない変更があります} other {未公開の変更があります}}"
     },
     "copy": {
       "tags": "タグ: {tags}",
