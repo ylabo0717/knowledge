@@ -43,6 +43,21 @@ describe('記事の終わりの「書いた人」', () => {
     }
   });
 
+  it.each([
+    [false, '書いた人'],
+    [true, '引き継ぎ済み・現在の担当'],
+  ] as const)('担当交代の有無に合わせて自己紹介の領域名を付ける（%s）', (inherited, label) => {
+    const html = renderToStaticMarkup(
+      <WithMessages>
+        <NoteAuthor
+          user={user({ ...nothingWritten, affiliation: '開発部' })}
+          inherited={inherited}
+        />
+      </WithMessages>,
+    );
+    expect(html).toContain(`<section aria-label="${label}"`);
+  });
+
   it('書いていない項目は、欄ごと出さない', () => {
     const html = renderToStaticMarkup(
       <WithMessages>

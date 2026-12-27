@@ -152,3 +152,14 @@ it('本も移したらノートと本の件数を出す', async () => {
   await press('引き継ぐ');
   expect(document.querySelector('[role=status]')?.textContent).toContain('ノート 2 件と本 1 冊');
 });
+
+it('目次を引き継げない場合に元の持ち主が直せる条件と順番を示す', async () => {
+  calls.answer = async () => {
+    throw new ORPCError('BOOK_TRANSFER_DENIED', { defined: true, status: 409 });
+  };
+  await press('ノートを引き継ぐ');
+  await press('自分が引き継ぐ');
+  await press('引き継ぐ');
+  const text = document.querySelector('[role=alert]')?.textContent;
+  expect(text).toContain('再開できるときだけ、有効に戻して修正を依頼し、再び無効にしてから');
+});

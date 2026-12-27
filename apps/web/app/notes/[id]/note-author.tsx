@@ -9,7 +9,7 @@ import { hint } from '../../styles';
 import { UserAvatar } from '../../user-avatar';
 
 /**
- * 記事の終わりの「書いた人」。読み終えた人が、書いた人がどんな人かを知り、人のページへ移れるようにする。
+ * 記事の終わりで、現在の持ち主を紹介する。引き継いだ記事では、書いた人と区別して今の担当を示す。
  * 中身は本人が書いた自己紹介だけ。何も書いていない人と無効になった人には出さない（名前は題の下にある）
  */
 export function NoteAuthor({ user, inherited }: { user: UserProfile; inherited?: boolean }) {

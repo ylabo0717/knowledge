@@ -55,7 +55,7 @@
     "SSO_NOT_CONFIGURED": "SSO isn't set up.",
     "HOST_NOT_ALLOWED": "The server's settings (OUTBOUND_ALLOWED_HOSTS) don't allow sending to the host of this URL. If you need it, ask the server operator to add it.",
     "SEMANTIC_SEARCH_NOT_CONFIGURED": "Semantic search isn't set up.",
-    "BOOK_TRANSFER_DENIED": "Nothing was transferred because the new owner cannot see a full table of contents. Choose another person or ask the original owner to check the table of contents.",
+    "BOOK_TRANSFER_DENIED": "Nothing was transferred because the new owner cannot see a full table of contents. Choose someone who can see the full table of contents. If it needs editing and the original owner is allowed to log in again, enable their account, ask them to edit it, then disable the account before retrying.",
     "TRANSFER_CHANGED": "The counts changed. Check the transfer again."
   },
   "Login": {

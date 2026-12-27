@@ -728,6 +728,10 @@ export class PostgresNoteRepository implements NoteRepository {
   }: NoteTransfer): Promise<number | NoteTransferRefusal> {
     return this.db.transaction(async (tx) => {
       const { actorId, at } = audit;
+      // 互いのノートを本の章にした 2 人を同時に引き継ぐと、双方が相手の章のロックを待つ。
+      // 本も移す引き継ぎだけ、行を押さえる前からトランザクションの終わりまで 1 件ずつ扱う。
+      if (confirmed)
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('note_transfers'), 0)`);
       // 確かめてから書き終えるまでに、有効に戻したり、無効にしたり、管理者から外したりできないようにする
       const people = await tx
         .select({ id: users.id, status: users.status, role: users.role })

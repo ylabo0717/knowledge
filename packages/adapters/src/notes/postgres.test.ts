@@ -809,6 +809,70 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         },
       }));
 
+    it('互いのノートを章にした本を同時に引き継いでも、両方とも完了する', async () => {
+      const notes = new PostgresNoteRepository(testDb.db);
+      const books = new PostgresBookRepository(testDb.db);
+      const { owner: heir } = await insertOwner();
+      async function makeOwner() {
+        const { owner } = await insertOwner();
+        const note = creation(owner.id);
+        await notes.create(note);
+        await publishFirst(notes, owner.id, note.id);
+        return { owner, note };
+      }
+      const a = await makeOwner();
+      const b = await makeOwner();
+      const ids: string[] = [];
+      for (const [writer, chapter] of [
+        [a, b],
+        [b, a],
+      ] as const) {
+        const id = uuidV7Ids.newId();
+        ids.push(id);
+        await books.create({
+          id,
+          ownerId: writer.owner.id,
+          title: '手順',
+          emoji: null,
+          description: '',
+          visibility: 'public',
+          outline: [{ kind: 'note', id: chapter.note.id }],
+          idempotency: null,
+          at,
+        });
+        await testDb.sql`update users set status='disabled' where id=${writer.owner.id}`;
+      }
+      const concurrent = createDb(testDb.url);
+      const transfers = new PostgresNoteRepository(concurrent.db);
+      const move = (fromId: string) =>
+        transfers.transferNotes({
+          fromId,
+          toId: heir.id,
+          confirmed: { to: heir.handle, expected: { count: 1, changed: 0, books: 1 } },
+          audit: { actorId: null, action: 'user.notes_transferred', targetId: fromId, at },
+          detail: String,
+        });
+      let result: Promise<PromiseSettledResult<unknown>[]> | undefined;
+      try {
+        await concurrent.db.transaction(async (tx) => {
+          // 両方の要求が届くまで本の行を押さえ、片方だけ先に終わるのを防ぐ
+          await tx
+            .select({ id: schema.books.id })
+            .from(schema.books)
+            .where(inArray(schema.books.id, ids))
+            .for('update');
+          result = Promise.allSettled([move(a.owner.id), move(b.owner.id)]);
+          await testDb.untilWaiting(2);
+        });
+        expect(await result).toEqual([
+          { status: 'fulfilled', value: 1 },
+          { status: 'fulfilled', value: 1 },
+        ]);
+      } finally {
+        await concurrent.close();
+      }
+    });
+
     it('公開の本を引き継ぎ、確認時の件数と違うときはノートも本も移さない', async () => {
       const { owner } = await insertOwner();
       const { owner: heir } = await insertOwner();
