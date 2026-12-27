@@ -5,25 +5,18 @@ import { NOTHING_TO_LINK } from './manual.js';
 
 /**
  * 「このサイトについて」の HTML を読む関数を作る。
- * ひな形はコードにあって変わらないので、言語ごとに 1 回だけ変換して使い回す。変換できなかったら覚えず、次に読むときにやり直す
+ * ひな形はコードにあって変わらないので、一度変換したら使い回す。変換できなかったら、次に読むときにやり直す
  */
 export function siteGuideReader(markdown: MarkdownRenderer): (locale: Locale) => Promise<string> {
-  const templates = new Map<Locale, Promise<string>>();
-  const render = async (locale: Locale) => {
+  const templates = new Map<Locale, string>();
+  return async (locale) => {
+    const known = templates.get(locale);
+    if (known !== undefined) return known;
     const rendered = await markdown.render(SITE_GUIDE_TEMPLATES[locale], NOTHING_TO_LINK);
     if (rendered === null) {
       throw new Error(`「このサイトについて」のひな形を変換できない: ${locale}`);
     }
+    templates.set(locale, rendered.html);
     return rendered.html;
-  };
-  return async (locale) => {
-    const html = templates.get(locale) ?? render(locale);
-    templates.set(locale, html);
-    try {
-      return await html;
-    } catch (error) {
-      templates.delete(locale);
-      throw error;
-    }
   };
 }
