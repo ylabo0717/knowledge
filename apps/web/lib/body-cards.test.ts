@@ -166,8 +166,29 @@ describe('withCardsAndPreviews', () => {
     expect(missing.html.match(/現在開けません/g)).toHaveLength(2);
     expect(missing.html).toContain(encodeURIComponent('設計'));
     expect(missing.unavailableLinks).toHaveLength(2);
+    expect(missing.html).not.toContain('/notes/');
+    expect(missing.html).toContain('<p>設計<a class="link-check"');
     api.notes.linkPreviews = async () => ({ notes: [note(unreadable)] });
-    expect((await withCardsAndPreviews(input, api, jaBodyWords)).unavailableLinks).toEqual([]);
+    const restored = await withCardsAndPreviews(input, api, jaBodyWords);
+    expect(restored.unavailableLinks).toEqual([]);
+    expect(restored.html).toContain(`href="/notes/${unreadable}"`);
+  });
+
+  it('通常リンクは強調を残し、隣のリンクと照合に失敗したリンクはそのままにする', async () => {
+    const { api } = countingApi();
+    const input =
+      wikilink(readable) +
+      wikilink(unreadable).replace('class="wikilink">設計', 'title="a > b"><strong>設計</strong>');
+    const shown = await withCardsAndPreviews(input, api, jaBodyWords);
+    expect(shown.html).toContain(`href="/notes/${readable}"`);
+    expect(shown.html).not.toContain(unreadable);
+    expect(shown.html).toContain('<strong>設計</strong><a class="link-check"');
+    api.notes.linkPreviews = async () => {
+      throw new Error('offline');
+    };
+    const failed = await withCardsAndPreviews(input, api, jaBodyWords);
+    expect(failed.html).toContain(`href="/notes/${unreadable}"`);
+    expect(failed.unavailableLinks).toEqual([]);
   });
 
   it('下見の上限を超えたリンク先をカードで取得しても、参照切れにはしない', async () => {
