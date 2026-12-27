@@ -1287,7 +1287,12 @@
     "reviewLinks": "Links to check ({count})",
     "createNote": "Create note",
     "matchingTitles": "Matching titles",
-    "search": "Search",
+    "searchTitle": "Search for “{name}”",
+    "checkTitle": "Check “{name}”",
+    "check": "Check",
+    "newTitle": "Create “{name}”",
+    "openTitle": "Open “{name}”",
+    "checkFailed": "Could not check this title.",
 
     "kind": {
       "text": "Text",

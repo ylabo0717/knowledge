@@ -42,3 +42,30 @@ it('照合に失敗しても未作成と決めず検索を案内する', async (
   expect(shown).toContain('/search?q=');
   expect(shown).not.toContain('/notes/new');
 });
+
+it('初回は重複を除いて30件。続きは用語ごとの確認と検索ができる', async () => {
+  const titles = Array.from({ length: 32 }, (_, i) => `題${i + 1}`);
+  const input = [title, title, ...titles]
+    .map(
+      (name) =>
+        `<a href="/notes/new?title=${encodeURIComponent(name)}" class="wikilink wikilink-missing">${name}</a>`,
+    )
+    .join('');
+  let sent: string[] = [];
+  const shown = await refreshMissingLinks(
+    input,
+    {
+      titleCandidates: async ({ titles: requested }) => {
+        sent = requested;
+        return { notes: [] };
+      },
+    },
+    jaBodyWords.cards,
+    'ja',
+  );
+  expect(sent).toEqual([title, ...titles.slice(0, 29)]);
+  expect(shown.match(/新規作成/g)).toHaveLength(31);
+  expect(shown).toContain('「題31」を検索');
+  expect(shown).toContain('「題32」を検索');
+  expect(shown).toContain('「題31」を確認');
+});

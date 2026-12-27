@@ -1287,7 +1287,12 @@
     "reviewLinks": "確認が必要なリンク {count} 件",
     "createNote": "新規作成",
     "matchingTitles": "同名の候補",
-    "search": "検索",
+    "searchTitle": "「{name}」を検索",
+    "checkTitle": "「{name}」を確認",
+    "check": "確認",
+    "newTitle": "「{name}」を新規作成",
+    "openTitle": "「{name}」を開く",
+    "checkFailed": "確認できませんでした。",
 
     "kind": {
       "text": "テキスト",
