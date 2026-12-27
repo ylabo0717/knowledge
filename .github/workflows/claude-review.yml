@@ -32,7 +32,12 @@ jobs:
     outputs:
       unchanged: ${{ steps.collect.outputs.unchanged }}
       diff_hash: ${{ steps.collect.outputs.diff_hash }}
-      result: ${{ steps.claude.outputs.structured_output }}
+      # GitHub は、秘密の値と同じ文字の並びがある出力を丸ごと捨てる。どの項目が捨てられたか分かるように、分けて渡す
+      findings: ${{ steps.claude.outputs.structured_output && toJSON(fromJSON(steps.claude.outputs.structured_output).findings) }}
+      settled: ${{ steps.claude.outputs.structured_output && toJSON(fromJSON(steps.claude.outputs.structured_output).settled) }}
+      replies: ${{ steps.claude.outputs.structured_output && toJSON(fromJSON(steps.claude.outputs.structured_output).replies) }}
+      omitted: ${{ steps.claude.outputs.structured_output && toJSON(fromJSON(steps.claude.outputs.structured_output).omitted) }}
+      undisclosed: ${{ steps.claude.outputs.structured_output && toJSON(fromJSON(steps.claude.outputs.structured_output).undisclosed) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -137,17 +142,26 @@ jobs:
           persist-credentials: false
       # ロックしたプルリクエスト（lock-pull-request.yml）には、このジョブのトークンではレビューを書けない（422 lock prevents review）。
       # 書くものがあるときに、書く間だけ外す。間に部外者のコメントが付いても、このレビューの Claude には読ませない
-      - if: ${{ needs.read.outputs.result != '' }}
+      - if: >-
+          ${{ needs.read.outputs.findings != '' &&
+          needs.read.outputs.settled != '' &&
+          needs.read.outputs.replies != '' &&
+          needs.read.outputs.omitted != '' &&
+          needs.read.outputs.undisclosed != '' }}
         name: Unlock while writing
         run: gh api -X DELETE "repos/$REPO/issues/$PR/lock"
-      # 結果が空なら（Claude が途中で止まったなど）、ここで失敗する
+      # 結果が届いていなければ（Claude が途中で止まった、GitHub が捨てたなど）、ここで失敗する
       - if: ${{ needs.read.outputs.unchanged != 'true' }}
         name: Publish the result
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           # Claude が読んだ差分の指紋。ここで取り直すと、書いている間に push された、読んでいない差分のものになりうる
           DIFF_HASH: ${{ needs.read.outputs.diff_hash }}
-          RESULT: ${{ needs.read.outputs.result }}
+          FINDINGS: ${{ needs.read.outputs.findings }}
+          SETTLED: ${{ needs.read.outputs.settled }}
+          REPLIES: ${{ needs.read.outputs.replies }}
+          OMITTED: ${{ needs.read.outputs.omitted }}
+          UNDISCLOSED: ${{ needs.read.outputs.undisclosed }}
         run: node scripts/claude-review.mjs publish
       # 書けなくても、止められても掛け直す。前の回に掛け直せなかったかもしれないので、読み直さなかったときも掛ける
       - if: ${{ always() }}
