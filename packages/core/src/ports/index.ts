@@ -2072,6 +2072,7 @@ export interface AttachmentRepository {
    * ほかの人のファイルは、読めない人に種類と縦横を知らせないよう返さない。ID の形が正しくないものは無視する
    */
   findUploaded(writers: AttachmentWriter[]): Promise<BodyFile[]>;
+  /** 本人が since 以降（同時刻を含む）に送った読み取り対象を数える。文字が空のファイルも中身を探せないので unreadable に含める */
   contentCounts(
     uploaderId: string,
     since: Date,

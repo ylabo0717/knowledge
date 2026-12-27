@@ -302,6 +302,10 @@ export function searchEvidence(
     : { matchedIn: 'source', coverage: 'title', excerpt: cutAround(body, source), heading: null };
 }
 
+/**
+ * 一致した全ファイルを本文順で返す。該当がなければ null。
+ * 中身にも一致したらその箇所を示す。名前だけのときは無関係な文章を根拠にしないよう抜粋を空にする
+ */
 function attachmentEvidence(
   attachments: readonly SearchAttachment[],
   terms: readonly string[],
