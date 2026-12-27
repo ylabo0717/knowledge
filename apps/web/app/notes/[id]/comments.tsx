@@ -403,6 +403,36 @@ function Thread({
   );
 }
 
+/** 操作名にはリンクの文字と画像の説明だけを残す。長い添付先もあるので、冒頭だけを一度たどる */
+function commentExcerpt(body: string) {
+  const source = body.slice(0, 1024);
+  const text: string[] = [];
+  const brackets: number[] = [];
+  let depth = 0;
+  for (let i = 0; i < source.length; i++) {
+    const c = source.charAt(i);
+    if (c === '\\' && i + 1 < source.length && /[\\[\]()|!]/.test(source.charAt(i + 1))) {
+      i++;
+      if (!depth) text.push(source.charAt(i));
+    } else if (depth) {
+      if (c === '(') depth++;
+      if (c === ')') depth--;
+    } else if (c === '[') {
+      brackets.push(text.length);
+      text.push(c);
+    } else if (c === ']') {
+      const start = brackets.pop();
+      if (start !== undefined && source[i + 1] === '(') {
+        text[start] = '';
+        if (text[start - 1] === '!') text[start - 1] = '';
+        depth = 1;
+        i++;
+      } else text.push(c);
+    } else text.push(c);
+  }
+  return Array.from(text.join('').replace(/\s+/g, ' ').trim()).slice(0, 32).join('');
+}
+
 /** 1 つのコメントの吹き出し。上に書いた人と日時、下に操作を置く。いいねと「リンクをコピー」と、onReply があれば「返信」を、自分のコメントなら「編集」と「削除」を出す */
 function CommentItem({
   position,
@@ -434,15 +464,7 @@ function CommentItem({
   const [error, setError] = useState<string | null>(null);
   const name = authorName(comment.author);
   const ai = commentAiLabel(comment, t);
-  // 長いコメントでも照合の手間を限る。添付先の途中で切れたときも、操作名には説明だけを残す。
-  const text = comment.body
-    .slice(0, 1024)
-    .replace(/!?\[((?:\\.|[^\\[\]])*)\]\((?:[^()]|\([^()]*\))*(?:\)|$)/g, (_, label: string) =>
-      label.replace(/\\([\\[\]|])/g, '$1'),
-    )
-    .replace(/\s+/g, ' ')
-    .trim();
-  const excerpt = Array.from(text).slice(0, 32).join('');
+  const excerpt = commentExcerpt(comment.body);
   const target = t('target', { name, excerpt, position });
   const { userId } = useContext(CommentWriter);
   const mine = comment.author.id === userId;

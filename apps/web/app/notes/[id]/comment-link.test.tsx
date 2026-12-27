@@ -88,6 +88,20 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it('リンク名の内側に角括弧があっても、行き先を読まない', async () => {
+  await show(null, [
+    {
+      ...comment('c-1'),
+      body: '[手順 [v2] まとめ](https://example.com/x) 南館',
+      html: '<p><a href="https://example.com/x">手順 [v2] まとめ</a> 南館</p>',
+      replies: [],
+    },
+  ]);
+  expect(document.querySelector('article')?.getAttribute('aria-label')).toBe(
+    '佐藤のコメント 手順 [v2] まとめ 南館 #1',
+  );
+});
+
 it('長いリンクの途中で抜粋の処理を止め、行き先もその先の文も読まない', async () => {
   const url = `https://example.com/${'a'.repeat(2048)}`;
   await show(null, [

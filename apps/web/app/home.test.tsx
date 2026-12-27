@@ -93,6 +93,7 @@ vi.mock('next/navigation', async (original) => ({
 }));
 
 import Home from './page';
+import * as skeleton from './skeleton-when-slow';
 
 async function htmlOf(page: ReactNode) {
   const { prelude } = await prerender(<WithMessages>{page}</WithMessages>);
@@ -109,6 +110,18 @@ const muteButtons = (html: string) =>
 beforeEach(() => {
   Object.assign(state, { follows: noFollows, knownViewer: true, noNotes: false, seen: true });
   api.notes.list.mockClear();
+});
+
+it('一覧の読み込み中も、最初のリンクで一覧にフォーカスを移せる', async () => {
+  const loading = vi
+    .spyOn(skeleton, 'SkeletonWhenSlow')
+    .mockImplementation(async () => <span>読み込み中</span>);
+  try {
+    const html = await home();
+    expect(html).toMatch(/<section id="notes-list" tabindex="-1"[^>]*>.*読み込み中.*<\/section>/is);
+  } finally {
+    loading.mockRestore();
+  }
 });
 
 it('フォロー中が空なら、設定で人を探すか、タグの一覧に移れる', async () => {
