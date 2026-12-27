@@ -272,6 +272,112 @@ describe('書いている間の自動保存', () => {
     });
   const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
 
+  const compose = (field: Element, event: 'compositionstart' | 'compositionend') =>
+    act(async () => {
+      field.dispatchEvent(new CompositionEvent(event, { bubbles: true }));
+    });
+
+  const recordTitles = async (holdUpdate?: Promise<void>) => {
+    await start();
+    const field = title();
+    if (!field) throw new Error('題の欄がない');
+    const sent: { title: string; keepalive: boolean }[] = [];
+    vi.stubGlobal('fetch', async (input: Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      sent.push({ title: (await request.clone().json()).title, keepalive: request.keepalive });
+      if (request.method === 'PATCH') await holdUpdate;
+      return acceptNote(request);
+    });
+    return { field, sent };
+  };
+
+  it('題の変換中は前の入力の保存も待ち、変換を確定した題を送る', async () => {
+    const { field, sent } = await recordTitles();
+    await type('申請');
+    await pass(1000);
+    await compose(field, 'compositionstart');
+    await type('申請しょ');
+    await pass(10000);
+    expect(sent).toEqual([]);
+    await type('申請書');
+    await compose(field, 'compositionend');
+    await pass(0);
+    expect(sent).toEqual([{ title: '申請書', keepalive: false }]);
+  });
+
+  const hide = async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  it.each([false, true])(
+    '変換中にアプリを切り替えたら入力を残す（先にフォーカスが外れる: %s）',
+    async (blur) => {
+      const { field, sent } = await recordTitles();
+      field.focus();
+      await compose(field, 'compositionstart');
+      await type('report');
+      if (blur) await act(async () => field.blur());
+      await hide();
+      expect(sent).toEqual([{ title: 'report', keepalive: true }]);
+    },
+  );
+
+  it('保存の応答を待つ間に変換を始めて画面を隠したら、応答のあとに続きを送る', async () => {
+    let release = () => {};
+    const first = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { field, sent } = await recordTitles(first);
+    await type('申');
+    await pass(1500);
+    sent.length = 0;
+    await type('申請');
+    await pass(1500);
+    await compose(field, 'compositionstart');
+    await type('申請しょ');
+    await hide();
+    expect(sent).toEqual([{ title: '申請', keepalive: false }]);
+    await act(async () => release());
+    await pass(0);
+    expect(sent).toEqual([
+      { title: '申請', keepalive: false },
+      { title: '申請しょ', keepalive: true },
+    ]);
+  });
+
+  it('非表示になったとき、keepalive の上限を超える本文は通常の要求で保存する', async () => {
+    const { field, sent } = await recordTitles();
+    const view = EditorView.findFromDOM(body() as HTMLElement) as EditorView;
+    await act(async () => view.dispatch({ changes: { from: 0, insert: 'あ'.repeat(22000) } }));
+    await compose(field, 'compositionstart');
+    await type('report');
+    await hide();
+    expect(sent).toEqual([{ title: 'report', keepalive: false }]);
+  });
+
+  it('本文の変換を取り消したら、読みを送らず、その後の入力を保存する', async () => {
+    await start();
+    const field = body();
+    const view = field && EditorView.findFromDOM(field as HTMLElement);
+    if (!view) throw new Error('本文の欄がない');
+    const write = (insert: string) =>
+      act(async () => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert } }));
+    await compose(field, 'compositionstart');
+    await write('よみ');
+    await pass(2000);
+    expect(creations()).toBe(0);
+    await write('');
+    await compose(field, 'compositionend');
+    await pass(2000);
+    expect(creations()).toBe(0);
+    await write('本文');
+    await pass(1500);
+    expect(creations()).toBe(1);
+  });
+
   it('手を止めずに打ち続けていても、10 秒で保存する', async () => {
     await start();
     for (let second = 1; second <= 9; second++) {

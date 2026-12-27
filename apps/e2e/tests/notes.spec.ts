@@ -10,14 +10,15 @@ async function write(page: Page, title: string, body: string): Promise<string> {
   await page.goto('/notes/new');
   await page.getByRole('textbox', { name: 'タイトル' }).fill(title);
   await page.getByRole('textbox', { name: '本文' }).click();
-  // 空の本文は 1 文字目で行が描き直される。カーソルが戻る前に続きを打つと、Safari は続きを先頭に入れる（人の打つ速さでは起きない）
-  const first = body.slice(0, 1);
-  await page.keyboard.type(first);
-  await expect.poll(() => page.evaluate(() => getSelection()?.anchorOffset)).toBe(first.length);
-  await page.keyboard.type(body.slice(1));
+  // WebKit では行頭の描き直し中に次の文字を送ると、最初の文字が末尾に回ることがある。
+  // 公開や編集の前提になる原稿は、確定した文字列として一度に入れる。
+  await page.keyboard.insertText(body);
   await page.waitForURL(/\/notes\/[^/]+\/edit$/);
   await expect(saved(page)).toBeVisible();
-  return new URL(page.url()).pathname.replace(/\/edit$/, '');
+  const path = new URL(page.url()).pathname.replace(/\/edit$/, '');
+  const draft = await call<{ markdown: string }>(page, 'GET', `${path}/draft`);
+  expect(draft.markdown).toBe(body);
+  return path;
 }
 
 /** 公開の確認を開いて公開し、書く画面に戻る。open は確認を開くボタンの名前 */

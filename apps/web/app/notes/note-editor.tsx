@@ -5,7 +5,7 @@ import { isDefinedError, safe } from '@orpc/client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import type { ReactNode } from 'react';
+import type { CompositionEvent, ReactNode } from 'react';
 import {
   useCallback,
   useEffect,
@@ -106,23 +106,30 @@ async function send(
   errorText: ApiErrorText,
   dailyDate?: string,
 ): Promise<AutosaveEvent> {
-  const options = { context: { keepalive, writer } };
+  // keepalive は送信中の本文が合計 64 KiB まで。原稿だけで超えると通常の要求で送る。タブが閉じると途中で切れることがある。
+  const draftOptions = (body: Draft) => ({
+    context: {
+      writer,
+      keepalive:
+        (keepalive || document.visibilityState === 'hidden') &&
+        new Blob([JSON.stringify(body)]).size <= 64 * 1024,
+    },
+  });
   if (request.kind === 'create' || request.kind === 'fork') {
     // 作るノートごとの Idempotency-Key を付けるので、結果を受け取れずに送り直してもノートは 1 つ
+    const body =
+      request.kind === 'fork'
+        ? { ...request.draft, visibility: request.visibility }
+        : { ...request.draft, dailyDate };
     const result = await safe(
       browserApi.notes.create(
-        {
-          headers: { 'idempotency-key': request.key },
-          body:
-            request.kind === 'fork'
-              ? { ...request.draft, visibility: request.visibility }
-              : { ...request.draft, dailyDate },
-        },
-        options,
+        { headers: { 'idempotency-key': request.key }, body },
+        draftOptions(body),
       ),
     );
     return createdEvent(request.kind, result, t, errorText);
   }
+  const options = { context: { keepalive, writer } };
   if (request.kind === 'takeOver') {
     const result = await safe(
       browserApi.notes.takeOver({ params: { id: request.id }, body: {} }, options),
@@ -147,7 +154,7 @@ async function send(
   };
   if (request.kind === 'update') {
     const result = await safe(
-      browserApi.notes.update({ ...versioned, body: request.draft }, options),
+      browserApi.notes.update({ ...versioned, body: request.draft }, draftOptions(request.draft)),
     );
     return updatedEvent(result, t, errorText);
   }
@@ -488,6 +495,28 @@ function Editor({
     }
   }, [note]);
 
+  // 題と本文には変換中の読みも入る。変換が長引いても、その読みを下書きに送らない。
+  const [composing, setComposing] = useState(false);
+  const composition = {
+    onCompositionStartCapture: ({ target, currentTarget }: CompositionEvent<HTMLElement>) => {
+      const inTitle = target === currentTarget;
+      const inBody = target instanceof Element && target.closest('[contenteditable="true"]');
+      if (inTitle || inBody) setComposing(true);
+    },
+    onCompositionEndCapture: () => setComposing(false),
+    onBlurCapture: () => setComposing(false),
+  };
+
+  // スマートフォンではアプリを切り替えると pagehide なしでタブが閉じられることがある。
+  // 非表示になる前に変換が終わることもあるので、変換中かどうかによらず未保存の原稿を送る。
+  useEffect(() => {
+    const saveWhenHidden = () => {
+      if (document.visibilityState === 'hidden') fire({ type: 'hidden' }, true);
+    };
+    document.addEventListener('visibilitychange', saveWhenHidden);
+    return () => document.removeEventListener('visibilitychange', saveWhenHidden);
+  }, [fire]);
+
   // 保存していない入力ができた時刻。保存を送るか、保存していない入力がなくなったら忘れる
   const unsavedSince = useRef<number | null>(null);
   useEffect(() => {
@@ -496,10 +525,11 @@ function Editor({
       return;
     }
     unsavedSince.current ??= performance.now();
+    if (composing) return;
     const delay = autosaveDelay(performance.now() - unsavedSince.current);
     const timer = setTimeout(() => fire({ type: 'save' }), delay);
     return () => clearTimeout(timer);
-  }, [state, fire]);
+  }, [state, fire, composing]);
 
   // 自動で保存していても押す人が多いので、すぐ保存する。ブラウザーの「ページを保存」は開かせない
   useShortcut('mod+s', () => fire({ type: 'saveNow' }), {
@@ -735,6 +765,7 @@ function Editor({
           />
         </div>
         <TitleInput
+          {...composition}
           aria-label={t('title')}
           placeholder={t('untitled')}
           maxLength={NOTE_TITLE_MAX_LENGTH}
@@ -788,7 +819,7 @@ function Editor({
           </p>
         }
       >
-        <div ref={editorArea} className="contents">
+        <div ref={editorArea} className="contents" {...composition}>
           <MarkdownEditor
             ref={editor}
             writer={userId}
