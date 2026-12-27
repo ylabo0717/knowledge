@@ -157,14 +157,14 @@ describe('検索の欄を開く', () => {
   });
 });
 
-describe('すべて置換', () => {
+describe('一括置換', () => {
   it('すべての一致を置き換えて件数を知らせ、1 回の取り消しで戻る', () => {
     openIn('猫猫と犬\n猫');
     typeSearch(view, '猫');
     setReplacement(view, '$& \\n');
     replaceAllMatches(view, replacementPlan(view.state));
     expect(view.state.doc.toString()).toBe('$& \\n$& \\nと犬\n$& \\n');
-    expect(status()).toEqual({ kind: 'replaced', count: 3 });
+    expect(status()).toEqual({ kind: 'replaced', count: 3, remaining: false });
     undo(view);
     expect(view.state.doc.toString()).toBe('猫猫と犬\n猫');
     expect(status()).toMatchObject({ kind: 'found', total: 3 });
@@ -192,6 +192,6 @@ describe('すべて置換', () => {
     typeSearch(view, '猫');
     replaceAllMatches(view, replacementPlan(view.state));
     expect(view.state.doc.length).toBe(0);
-    expect(status()).toEqual({ kind: 'replaced', count: 1500 });
+    expect(status()).toEqual({ kind: 'replaced', count: 1500, remaining: false });
   });
 });

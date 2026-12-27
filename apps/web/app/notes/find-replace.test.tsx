@@ -331,6 +331,23 @@ describe('置換', () => {
     expect(text()).toBe(`pin ${'gpio '.repeat(19)}pin `);
   });
 
+  it('置換とキャンセルで確認ボタンに戻り、残った箇所をすぐ選び直せる', async () => {
+    await show('pin PIN pin');
+    await fill('pin', 'gpio');
+    await press('置換箇所を確認');
+    await press('表記が同じ箇所だけを選択');
+    button('2 件を置換').focus();
+    await press('2 件を置換');
+    expect(text()).toBe('gpio PIN gpio');
+    expect(document.activeElement).toBe(button('置換箇所を確認'));
+    await press('置換箇所を確認');
+    expect(button('1 件を置換')).toBeDefined();
+    button('キャンセル').focus();
+    await press('キャンセル');
+    expect(document.activeElement).toBe(button('置換箇所を確認'));
+    expect(text()).toBe('gpio PIN gpio');
+  });
+
   it('確認後に本文が変わったら古い選択では置換させない', async () => {
     await show('pin');
     await fill('pin', 'gpio');

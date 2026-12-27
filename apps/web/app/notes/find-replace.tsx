@@ -123,6 +123,7 @@ function FindPanel({
   const status = findStatus(state);
   const [plan, setPlan] = useState<ReturnType<typeof replacementPlan> | null>(null);
   const [replacing, setReplacing] = useState(false);
+  const reviewButton = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
 
   // 開いたら言葉の欄に入る。続けて打った文字が本文に入らないよう、描いてすぐ移す
@@ -224,7 +225,11 @@ function FindPanel({
           </Button>
           <Button
             size="small"
-            disabled={state.readOnly || status.kind !== 'found'}
+            ref={reviewButton}
+            disabled={
+              state.readOnly ||
+              (status.kind !== 'found' && !(status.kind === 'replaced' && status.remaining))
+            }
             onClick={() => {
               if (query.valid) setPlan(replacementPlan(state));
             }}
@@ -233,7 +238,14 @@ function FindPanel({
             {t('find.replaceAll')}
           </Button>
           {plan && plan.doc === state.doc && plan.query === query && !state.readOnly && (
-            <ReplacementPreview view={view} plan={plan} close={() => setPlan(null)} />
+            <ReplacementPreview
+              view={view}
+              plan={plan}
+              close={() => {
+                setPlan(null);
+                reviewButton.current?.focus();
+              }}
+            />
           )}
         </div>
       )}
