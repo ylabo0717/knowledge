@@ -46,18 +46,31 @@ export function SearchResultItem({
       rank={rank}
     >
       {result.attachments ? (
-        // 本文にない語か、意味が近い節が添付ファイルにあったので、添付ファイルごとに名前（ビューアへのリンク）と抜粋を並べる。ページ番号は出さない
-        <ul className="mt-1 mb-0 grid list-none gap-1 p-0">
-          {result.attachments.map((attachment) => (
-            <li key={attachment.id} className="wrap-anywhere text-meta text-muted">
-              {t('attachment')}{' '}
-              <Link href={`/attachments/${encodeURIComponent(attachment.id)}`} className={textLink}>
-                {attachment.filename}
-              </Link>
-              : <Highlighted text={attachment.excerpt} patterns={marked} />
-            </li>
-          ))}
-        </ul>
+        <>
+          {result.attachments.length > 1 && (
+            <p className="mt-1 mb-0 text-meta">
+              {t('matchingFiles', { count: result.attachments.length })}
+            </p>
+          )}
+          <ul className="mt-1 mb-0 grid list-none gap-1 p-0">
+            {result.attachments.map((attachment) => (
+              <li key={attachment.id} className="wrap-anywhere text-meta text-muted">
+                {t('attachment')}{' '}
+                <Link
+                  href={`/attachments/${encodeURIComponent(attachment.id)}`}
+                  className={textLink}
+                >
+                  {attachment.filename}
+                </Link>
+                {attachment.excerpt && (
+                  <>
+                    : <Highlighted text={attachment.excerpt} patterns={marked} />
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
       ) : result.matchedIn === 'sections' && result.excerpts ? (
         // 語が別々の節に散ったので、1 つの節へは案内せず、節ごとの抜粋を並べる
         <ul className="mt-1 mb-0 grid list-none gap-1 p-0">

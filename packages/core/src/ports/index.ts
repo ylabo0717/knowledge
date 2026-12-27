@@ -1353,7 +1353,7 @@ export interface SearchDocument {
   outdated: boolean;
   /**
    * 公開中の版の本文が使う、中身を読む種類の添付ファイルのうち、アップロードした人が自分で書き入れたものの ID（本文に出てくる順）。
-   * target が withAttachments の検索で、この添付ファイルの文字でも探す。ほかの人がアップロードしたファイル（再利用）は入れない
+   * target が withAttachments の検索で、この添付ファイルの名前・文字でも探す。ほかの人がアップロードしたファイル（再利用）は入れない
    */
   attachmentIds: string[];
 }
@@ -1419,7 +1419,7 @@ export interface SearchHit {
   /** 本文の見出し。一致したところを含む節を決めるのに使う */
   headings: NoteHeading[];
   /**
-   * target が withAttachments なら、索引に入れた attachmentIds の添付ファイルのうち、探す語のどれかを文字に含むもの（attachmentIds の順）。根拠を作るのに使う。
+   * target が withAttachments なら、索引に入れた attachmentIds の添付ファイルのうち、探す語のどれかを名前か文字に含むもの（attachmentIds の順）。根拠を作るのに使う。
    * ほかの target では空
    */
   attachments: SearchAttachment[];
@@ -2072,6 +2072,10 @@ export interface AttachmentRepository {
    * ほかの人のファイルは、読めない人に種類と縦横を知らせないよう返さない。ID の形が正しくないものは無視する
    */
   findUploaded(writers: AttachmentWriter[]): Promise<BodyFile[]>;
+  contentCounts(
+    uploaderId: string,
+    since: Date,
+  ): Promise<{ pending: number; unreadable: number; read: number }>;
   /**
    * 中身を読む種類（READABLE_CONTENT_TYPES）で、まだ読んでいないファイルを limit 件まで返す。
    * まだ試していないものをアップロードの古い順（同じなら ID の小さい順）に、そのあとに後ろへ回したもの（postponeContent）を回した古い順に並べる

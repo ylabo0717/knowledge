@@ -1,4 +1,5 @@
 import {
+  attachmentSearchFields,
   isListedFor,
   type SearchAttachment,
   type SearchCursor,
@@ -91,17 +92,18 @@ export class MemorySearchIndex implements SearchIndex {
       .flatMap((d) => {
         const title = d.title.toLowerCase();
         const body = d.body.toLowerCase();
-        // withAttachments なら、attachmentIds の添付ファイルのうち、どれかの語を文字に含むもの（attachmentIds の順）
-        const attachments =
-          q.target === 'withAttachments'
-            ? d.attachmentIds.flatMap((id) => {
-                const attachment = this.attachments.get(id);
-                const text = attachment?.text.toLowerCase() ?? '';
-                return attachment !== undefined && terms.some((has) => has(text))
-                  ? [{ ...attachment }]
-                  : [];
-              })
-            : [];
+        const attachments: SearchAttachment[] = [];
+        const fields: string[] = [];
+        if (q.target === 'withAttachments') {
+          for (const id of d.attachmentIds) {
+            const attachment = this.attachments.get(id);
+            if (!attachment) continue;
+            const values = attachmentSearchFields(attachment);
+            if (!terms.some((has) => values.some(has))) continue;
+            attachments.push({ ...attachment });
+            fields.push(...values);
+          }
+        }
         const inTitle = terms.every((has) => has(title));
         const position: SearchCursor = {
           // 更新順ではタイトルに含むかと、古いかで並べない
@@ -113,12 +115,7 @@ export class MemorySearchIndex implements SearchIndex {
         const found =
           (q.target === 'title'
             ? inTitle
-            : terms.every(
-                (has) =>
-                  has(title) ||
-                  has(body) ||
-                  attachments.some((attachment) => has(attachment.text.toLowerCase())),
-              )) &&
+            : terms.every((has) => has(title) || has(body) || fields.some(has))) &&
           this.matchesFilter(d, q) &&
           (q.after === undefined || ranked(q.after, position) < 0);
         return found

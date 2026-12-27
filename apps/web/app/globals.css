@@ -1097,12 +1097,12 @@
 
   .note-body .file-card-text {
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .note-body .file-card-name {
     display: block;
     font-weight: 600;
-    overflow-wrap: anywhere;
   }
 
   .note-body a.file-card:hover .file-card-name {

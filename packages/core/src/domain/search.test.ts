@@ -751,15 +751,38 @@ describe('searchEvidence の添付ファイル', () => {
     });
   });
 
-  it('語ごとにその語を含む最初のファイルを選び、ファイルごとにそこでの最初の一致から抜粋を作って、ファイルの順に並べる', () => {
+  it('同じ語に一致する全ファイルを、1 ファイルにつき 1 回ずつ本文の順で返す', () => {
+    const files = ['a', 'b', 'c'].map((id) => ({
+      attachmentId: id,
+      filename: `${id}.csv`,
+      text: `Count Count ${id}`,
+    }));
+    expect(searchEvidence(manual, ['count'], files)).toEqual({
+      matchedIn: 'attachment',
+      coverage: 'attachment',
+      attachments: files.map(({ text, ...file }) => ({ ...file, excerpt: text })),
+    });
+  });
+
+  it('ファイル名だけの一致も、公開中の版の再照合と結果に含める', () => {
+    const filename = '検査データ[北].csv';
+    const file = { ...table, filename: filename.normalize('NFD') };
+    const published = { ...manual, tags: [], attachments: [file] };
+    expect(matchesSearch(published, { target: 'withAttachments', terms: [filename] })).toBe(true);
+    expect(matchesSearch(published, { target: 'any', terms: [filename] })).toBe(false);
+    expect(searchEvidence(manual, [filename], [file])).toMatchObject({
+      matchedIn: 'attachment',
+      attachments: [{ attachmentId: file.attachmentId, filename: file.filename, excerpt: '' }],
+    });
+  });
+
+  it('複数の語があれば、ファイルごとに最初の一致から抜粋を作り、本文の順に並べる', () => {
     const evidence = searchEvidence(manual, ['校正', 'E-2001', '温度'], [table, appendix]);
     expect(evidence).toEqual({
       matchedIn: 'attachment',
       coverage: 'attachment',
       attachments: [
-        // E-2001 も温度も、最初に含むファイルは測定表。抜粋は、早い方の温度の一致から
         expect.objectContaining({ attachmentId: 'pdf-table' }),
-        // 校正は付録にだけある
         {
           attachmentId: 'pdf-appendix',
           filename: '付録.pdf',

@@ -403,6 +403,17 @@ export function searchRouter(deps: AppDeps) {
       const paraphrases = paraphrasesOf(input.q, searchParaphrases)
         .filter((paraphrase) => searchInput.safeParse({ ...input, q: paraphrase.q }).success)
         .slice(0, SEARCH_PARAPHRASES_MAX);
+      const recentUploads =
+        context.viewer.kind === 'session' &&
+        input.target === 'withAttachments' &&
+        input.cursor === undefined
+          ? await deps.attachments
+              .contentCounts(context.viewer.userId, new Date(deps.clock.now().getTime() - DAY_MS))
+              .catch((error: unknown) => {
+                logger.warn('添付ファイルの読み取り状況を取得できなかった', { error });
+                return undefined;
+              })
+          : undefined;
       const highlights = terms.map((term) => termPattern(term, wholeIdentifiers));
       return {
         results,
@@ -411,6 +422,7 @@ export function searchRouter(deps: AppDeps) {
         highlights,
         // 連続一致でも、語に分けて探し直すと結果が変わるかがわかるよう、一致のしかたによらず空白で区切った語で決める
         hasIdentifierTerms: searchTerms(input.q, 'all').some(hasIdentifierEdge),
+        ...(recentUploads && { recentUploads }),
         ...marks,
       };
     });

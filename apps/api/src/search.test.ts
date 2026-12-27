@@ -144,6 +144,7 @@ function setup({ semanticSearch = true }: { semanticSearch?: boolean } = {}) {
   };
   /** いまの時刻。setNow で進める */
   let current = now;
+  const sessions = new MemorySessionRepository(users);
   const app = createApp({
     notes,
     attachments,
@@ -175,7 +176,7 @@ function setup({ semanticSearch = true }: { semanticSearch?: boolean } = {}) {
     adminEmails: new Set<string>(),
     settingGroups: new MemorySettingGroupRepository(users),
     loginEnv: {},
-    sessions: new MemorySessionRepository(users),
+    sessions,
     loginAttempts: new MemoryLoginAttemptRepository(),
     ids: uuidV7Ids,
     clock: { now: () => current },
@@ -256,7 +257,9 @@ function setup({ semanticSearch = true }: { semanticSearch?: boolean } = {}) {
       tokens.insert({ secret, userId: id, scopes, expiresAt: null, revokedAt: null });
       return `Bearer ${secret}`;
     };
-    return { owner, token };
+    const cookie = async () =>
+      `__Host-knowledge-session=${await sessions.create({ userId: id, expiresAt: new Date(now.getTime() + 7 * 86_400_000) })}`;
+    return { owner, token, cookie };
   };
 
   /** body を渡すと JSON の POST、渡さなければ GET */
@@ -1188,6 +1191,40 @@ describe('GET /search', () => {
   });
 
   describe('添付ファイルの文字（target=withAttachments）', () => {
+    it('添付を探した本人の画面だけに、過去 24 時間の読み取り状況を添える', async () => {
+      const s = setup();
+      const alice = s.user('alice');
+      const token = alice.token();
+      await s.uploadPdf(token, '資料.pdf');
+      await s.uploadPdf(token, '表.pdf', null);
+      await s.uploadPdf(token, '予定.pdf', '日程');
+      const search = async (cookie: string, target = 'withAttachments') => {
+        const res = await s.app.request(`/api/v1/search?q=missing&target=${target}`, {
+          headers: { cookie },
+        });
+        expect(res.status).toBe(200);
+        return res.json();
+      };
+      const cookie = await alice.cookie();
+      expect(await search(cookie)).toMatchObject({
+        results: [],
+        recentUploads: { pending: 1, unreadable: 1, read: 1 },
+      });
+      expect(await search(await s.user('bob').cookie())).toMatchObject({
+        recentUploads: { pending: 0, unreadable: 0, read: 0 },
+      });
+      expect(await search(cookie, 'any')).not.toHaveProperty('recentUploads');
+      expect(
+        await s.searchFor({ q: 'missing', target: 'withAttachments' }, token),
+      ).not.toHaveProperty('recentUploads');
+      vi.spyOn(s.attachments, 'contentCounts').mockRejectedValueOnce(new Error('集計失敗'));
+      expect(await search(cookie)).not.toHaveProperty('recentUploads');
+      s.setNow(24 * 60 + 1);
+      expect(await search(cookie)).toMatchObject({
+        recentUploads: { pending: 0, unreadable: 0, read: 0 },
+      });
+    });
+
     it('本文にない語を添付ファイルの文字で探し、ファイルごとの ID・ファイル名・URL・抜粋を根拠に返す。any と title では添付ファイルの文字で探さない', async () => {
       const s = setup();
       const token = s.user('alice').token();

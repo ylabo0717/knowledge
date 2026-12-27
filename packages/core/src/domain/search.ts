@@ -9,12 +9,12 @@ import type { NoteHeading } from './note.js';
 import { type TagKey, tagKey } from './tag.js';
 
 /**
- * 語を探すところ。any は語ごとに題か本文、title は題だけ、withAttachments は語ごとに題か本文か添付ファイルの文字
+ * 語を探すところ。any は語ごとに題か本文、title は題だけ、withAttachments は語ごとに題か本文か添付ファイルの名前・文字
  * （アップロードした人が自分で書き入れた、公開中の版の本文にある添付ファイル）
  */
 export type SearchTarget = 'any' | 'title' | 'withAttachments';
 
-/** 検索で探す、添付ファイルから取り出した文字 */
+/** 検索で探す、添付ファイルの名前と取り出した文字 */
 export interface SearchAttachment {
   attachmentId: string;
   /** アップロードしたときの元のファイル名 */
@@ -89,9 +89,15 @@ export function termPattern(term: string, wholeIdentifiers: boolean): string {
   return `${before}${words.map(escapeRegExp).join('\\s+')}${after}`;
 }
 
+/** termMatcher で探す文字列。元のファイル名は URL にも使うので、照合するときだけ NFC にそろえる */
+export const attachmentSearchFields = ({ filename, text }: SearchAttachment): string[] => [
+  composed(filename).toLowerCase(),
+  text.toLowerCase(),
+];
+
 /**
  * 公開中の版の題・本文・タグが検索の条件に一致するか。索引と同じく、どの語も題か本文にそのまま含むか（語ごとに題と本文のどちらでも
- * よい。target が title なら題だけ、withAttachments なら attachments の文字でもよい。英字の大文字と小文字、濁点を分けて書いたか（composed）は
+ * よい。target が title なら題だけ、withAttachments なら attachments の名前・文字でもよい。英字の大文字と小文字、濁点を分けて書いたか（composed）は
  * 区別しない。wholeIdentifiers なら語の頭と終わりの識別子は識別子全体で照合する）と、tag で絞るならそのタグが付いているかを見る
  */
 export function matchesSearch(
@@ -111,17 +117,11 @@ export function matchesSearch(
   const title = composed(published.title).toLowerCase();
   const body = composed(published.body).toLowerCase();
   const attachments =
-    query.target === 'withAttachments'
-      ? published.attachments.map((attachment) => attachment.text.toLowerCase())
-      : [];
+    query.target === 'withAttachments' ? published.attachments.flatMap(attachmentSearchFields) : [];
   return (
     query.terms.every((term) => {
       const has = termMatcher(term, query.wholeIdentifiers ?? false);
-      return (
-        has(title) ||
-        (query.target !== 'title' && has(body)) ||
-        attachments.some((attachment) => has(attachment))
-      );
+      return has(title) || (query.target !== 'title' && has(body)) || attachments.some(has);
     }) &&
     (query.tag === undefined || published.tags.some((name) => tagKey(name) === query.tag))
   );
@@ -131,7 +131,7 @@ export function matchesSearch(
  * 探した語がどこでそろったか（検索の結果のカードの印）。強いものから順に決める。
  * title: どの語も題にある（本文にもあってよい）。section: 題にない語があり、どの語も本文の読む画面に出る 1 つの節にある。
  * titleAndSection: 題にない語は画面に出る 1 つの節にそろい、その節にない語は題にある。sections: 題にない語が画面に出る別々の節に散った。
- * source: 題にない語のどれかが、画面に出ないところ（リンクの行き先など）にしかない。attachment: 題にも本文にもない語が、添付ファイルの文字にある。
+ * source: 題にない語のどれかが、画面に出ないところ（リンクの行き先など）にしかない。attachment: 題にも本文にもない語が、添付ファイルの名前か文字にある。
  * semantic: 語ではなく、意味が近い節で見つけた（語はそろっていない）
  */
 export type Coverage =
@@ -142,7 +142,7 @@ export type Coverage =
  * matchedIn は、探した語が、公開中の版のどこで一致したか（題にある語は本文になくてもよい）。semantic: 語ではなく意味の近さで見つけた（意味検索だけで見つけた）。
  * body: 題にない語がどれも、本文の読む画面に文字として出るところの 1 つの節にそろった。sections: 題にない語が、画面に出るところの別々の節に散った。
  * source: 題にない語のどれかが、本文の原文にだけあって画面に出ないところ（リンクの行き先など）にしかない（どの語も題にあれば、
- * 本文では画面に出ないところにだけある）。title: どの語も本文にない（題だけに一致した）。attachment: 題にも本文にもない語が、添付ファイルの文字にある
+ * 本文では画面に出ないところにだけある）。title: どの語も本文にない（題だけに一致した）。attachment: 題にも本文にもない語が、添付ファイルの名前か文字にある
  */
 export type SearchEvidence =
   | {
@@ -162,7 +162,7 @@ export type SearchEvidence =
   | {
       matchedIn: 'attachment';
       coverage: 'attachment';
-      /** 題にも本文にもない語を含む添付ファイル（渡した順で 1 つ以上）と、その添付ファイルでの最初の一致のまわりの抜粋 */
+      /** 題にも本文にもない語を含む添付ファイル（渡した順で 1 つ以上）と、その添付ファイルでの最初の一致のまわりの抜粋（名前だけの一致なら空文字列） */
       attachments: AttachmentEvidence[];
     }
   | SemanticEvidence;
@@ -212,7 +212,7 @@ interface TermMatches {
  * なければ、その一致から、原文のままの抜粋を作り（記号を外すと一致したところも消えるため）、節を添えない。どの語も本文になければ本文の書き出し。
  * 語が 1 つなら、画面に出る文字での最初の一致（なければ画面に出ない文字での最初の一致）から作ることになる。
  * 語がそろったところ（coverage）は、どの語も題にあれば抜粋をどこから作っても title にし、節で決めたなら、その節にどの語もあるかで分ける。
- * 題にも本文にもない語があれば、attachments（本文に出てくる順の添付ファイル）の文字で根拠を作る（attachmentEvidence）。
+ * 題にも本文にもない語があれば、attachments（本文に出てくる順の添付ファイル）の名前か文字で根拠を作る（attachmentEvidence）。
  * wholeIdentifiers なら、語の頭と終わりの識別子は識別子全体で一致したところだけを使う（索引と同じ照合。identifier.ts）。
  * 濁点を分けて書いた文字は、索引と同じく 1 文字にそろえて（composedNote）探し、抜粋もそろえた文字で作る
  */
@@ -235,7 +235,7 @@ export function searchEvidence(
     ...findMatches(body, term, starts, () => markupOfBody().hidden, wholeIdentifiers),
   }));
   const inBody = matches.filter((m) => m.visible.size > 0 || m.hidden !== null);
-  // 題にも本文にもない語は、添付ファイルの文字にしかない
+  // 題にも本文にもない語は、添付ファイルの名前か文字にしかない
   const outside = terms.filter((_, i) => {
     const m = matches[i];
     return m !== undefined && !m.inTitle && m.visible.size === 0 && m.hidden === null;
@@ -302,46 +302,24 @@ export function searchEvidence(
     : { matchedIn: 'source', coverage: 'title', excerpt: cutAround(body, source), heading: null };
 }
 
-/**
- * 題にも本文にもない語（terms）の、添付ファイルの文字での根拠。語ごとにその語を含む最初の添付ファイルを選び、添付ファイルごとにそこでの最初の一致
- * （本文と同じく、英字の大小を区別せず、空白と改行の並びを 1 つの空白とみなす）から抜粋を作って、attachments の順に並べる。
- * どの語もどの添付ファイルにもなければ null
- */
 function attachmentEvidence(
   attachments: readonly SearchAttachment[],
   terms: readonly string[],
   wholeIdentifiers: boolean,
 ): SearchEvidence | null {
-  const firsts = new Map<number, number>();
-  for (const term of terms) {
-    for (const [i, attachment] of attachments.entries()) {
-      const at = findMatches(attachment.text, term, [0], () => [], wholeIdentifiers).visible.get(
-        0,
-      )?.start;
-      if (at === undefined) continue;
-      firsts.set(i, Math.min(firsts.get(i) ?? at, at));
-      break;
+  const patterns = terms.map((term) => new RegExp(termPattern(term, wholeIdentifiers), 'iu'));
+  const files: AttachmentEvidence[] = [];
+  for (const { attachmentId, filename, text } of attachments) {
+    const at = Math.min(...patterns.map((pattern) => pattern.exec(text)?.index ?? Infinity));
+    if (at !== Infinity) {
+      files.push({ attachmentId, filename, excerpt: cutAround(text, at) });
+    } else if (patterns.some((pattern) => pattern.test(composed(filename)))) {
+      files.push({ attachmentId, filename, excerpt: '' });
     }
   }
-  if (firsts.size === 0) return null;
-  return {
-    matchedIn: 'attachment',
-    coverage: 'attachment',
-    attachments: [...firsts]
-      .toSorted(([a], [b]) => a - b)
-      .flatMap(([i, at]) => {
-        const attachment = attachments[i];
-        return attachment === undefined
-          ? []
-          : [
-              {
-                attachmentId: attachment.attachmentId,
-                filename: attachment.filename,
-                excerpt: cutAround(attachment.text, at),
-              },
-            ];
-      }),
-  };
+  return files.length === 0
+    ? null
+    : { matchedIn: 'attachment', coverage: 'attachment', attachments: files };
 }
 
 /**

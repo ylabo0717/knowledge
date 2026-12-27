@@ -126,7 +126,7 @@ function restoreCards(body: HTMLElement, origin: string): void {
       image.setAttribute('src', url);
       image.setAttribute('alt', name);
       card.replaceWith(create(body.ownerDocument, 'p', image));
-    } else card.replaceWith(link(url, name));
+    } else card.replaceWith(link(url, card.querySelector('.file-card-label')?.textContent ?? name));
   }
   // ファイル名の付いたコードブロック（```ts:src/app.ts）。名前は言語のあとに戻す（rich-markdown.ts が読む）
   for (const filename of body.querySelectorAll('.code-block > .code-filename')) {

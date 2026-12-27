@@ -101,11 +101,24 @@ describe('fileCardIds', () => {
 });
 
 describe('fillFileCards', () => {
+  it('カードには実ファイル名に加えて別名も残し、同じ名前は繰り返さない', async () => {
+    const filename = '検査&A.csv';
+    const url = pathOf(a, encodeURIComponent(filename));
+    const file = pdf(a, { filename, url, contentType: 'text/csv', content: null });
+    const { html } = await renderNote(`[集計表 & 随時更新](${url})\n\n[${filename}](${url})`);
+    const body = document.createElement('div');
+    body.innerHTML = fillFileCards(html, new Map([[a, file]]), t, 'ja');
+    const [named, original] = body.querySelectorAll('a');
+    expect(named?.textContent).toContain('集計表 & 随時更新');
+    expect(named?.textContent).toContain(filename);
+    expect(original?.textContent.split(filename)).toHaveLength(2);
+  });
+
   it('読み終えた PDF は、表紙・ファイル名・ページ数・大きさのカードにして、ビューアへ向ける。名前は逃がす', () => {
     expect(fillFileCards(slot(a), new Map([[a, pdf(a)]]), t, 'ja')).toBe(
       `<p class="file-card-slot"><a class="file-card" href="/attachments/${a}">` +
         `<img class="file-card-cover" src="${pathOf(a)}?variant=cover" alt="" width="480" height="679" loading="lazy">` +
-        '<span class="file-card-text"><span class="file-card-name">資料 &lt;案&gt;.pdf</span>' +
+        '<span class="file-card-text"><span class="file-card-name">資料 &lt;案&gt;.pdf</span><span class="file-card-label">資料.pdf</span>' +
         '<span class="file-card-meta" lang="ja">PDF · 12 ページ · 1.5 MB · 閲覧</span></span></a></p>',
     );
   });
@@ -130,7 +143,7 @@ describe('fillFileCards', () => {
     );
     expect(html).toBe(
       `<p class="file-card-slot"><a class="file-card" href="${pathOf(a)}" download>` +
-        '<span class="file-card-text"><span class="file-card-name">資料 &lt;案&gt;.pdf</span>' +
+        '<span class="file-card-text"><span class="file-card-name">資料 &lt;案&gt;.pdf</span><span class="file-card-label">資料.pdf</span>' +
         '<span class="file-card-meta" lang="ja">PDF · 1.5 MB · 文字を読み取り中 · ダウンロード</span></span></a></p>' +
         `<p class="file-card-slot"><a class="file-card" href="${pathOf(b, 'x.xlsx')}" download>` +
         '<span class="file-card-text"><span class="file-card-name">予算.xlsx</span>' +
@@ -190,7 +203,7 @@ describe('fillFileCards', () => {
     ).toBe(
       `<p class="file-card-slot"><a class="file-card" href="/attachments/${a}">` +
         `<img class="file-card-cover" src="${url}?variant=cover" alt="" width="480" height="270" loading="lazy">` +
-        '<span class="file-card-text"><span class="file-card-name">発表.pptx</span>' +
+        '<span class="file-card-text"><span class="file-card-name">発表.pptx</span><span class="file-card-label">発表</span>' +
         '<span class="file-card-meta" lang="ja">PowerPoint · 3 ページ · 1.5 MB · 閲覧</span></span></a></p>',
     );
     for (const [status, why] of [
@@ -199,7 +212,7 @@ describe('fillFileCards', () => {
     ] as const) {
       expect(card({ status })).toBe(
         `<p class="file-card-slot"><a class="file-card" href="${url}" download>` +
-          '<span class="file-card-text"><span class="file-card-name">発表.pptx</span>' +
+          '<span class="file-card-text"><span class="file-card-name">発表.pptx</span><span class="file-card-label">発表</span>' +
           `<span class="file-card-meta" lang="ja">PowerPoint · 1.5 MB · ${why} · ダウンロード</span></span></a></p>`,
       );
     }

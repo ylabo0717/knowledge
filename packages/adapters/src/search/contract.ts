@@ -465,6 +465,38 @@ export function describeSearchIndex(name: string, create: () => Promise<SearchIn
       expect(await ids(['点検', '下限'], 'withAttachments')).toEqual([]);
     });
 
+    it('添付込みなら元のファイル名でも探せる。リンク名・記号・空白・濁点の分離に対応する', async () => {
+      const f = await create();
+      const tag = ownTag();
+      const names = [
+        '資料A_202612.pdf',
+        '資料A[北]_202612.pdf',
+        '資料A(北)_202612.pdf',
+        '計画 202612.csv',
+        '検査データ_第2版.csv',
+      ];
+      const files = names.map((name) => pdf('Count', name.normalize('NFD')));
+      for (const file of files) await f.index.upsertAttachment(file);
+      const d = doc(f, tag, {
+        body: '[資料A\\[北\\]_202612.pdf](/files/a) [集計表2](/files/b)',
+        attachmentIds: files.map((file) => file.attachmentId),
+      });
+      const other = pdf('Count', '資料A北_202612.pdf');
+      await f.index.upsertAttachment(other);
+      await upsertAll(f, [d, doc(f, tag, { attachmentIds: [other.attachmentId] })]);
+      const search = (words: string, target: SearchQuery['target'] = 'withAttachments') =>
+        f.index.search(query(f, { terms: words.split(' '), tag, target, wholeIdentifiers: true }));
+      for (const [i, name] of names.entries()) {
+        const page = await search(name);
+        expect(idsOf(page)).toEqual([d.noteId]);
+        expect(page.hits[0]?.attachments).toEqual([files[i]]);
+      }
+      expect(idsOf(await search('検査データ Count'))).toEqual([d.noteId]);
+      expect(idsOf(await search('集計表2'))).toEqual([d.noteId]);
+      expect(idsOf(await search('検査データ', 'any'))).toEqual([]);
+      expect(idsOf(await search('検査データ', 'title'))).toEqual([]);
+    });
+
     it('PDF の文字でも、%・_・\\ はその文字そのものとして探す', async () => {
       const f = await create();
       const tag = ownTag();

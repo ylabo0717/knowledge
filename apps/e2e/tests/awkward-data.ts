@@ -58,7 +58,7 @@ export async function call<T>(page: Page, method: string, path: string, sent: Se
   return (response.status() === 204 ? undefined : await response.json()) as T;
 }
 
-const upload = (page: Page, name: string, mimeType: string, content: string) =>
+export const upload = (page: Page, name: string, mimeType: string, content: string) =>
   call<{ id: string; url: string }>(page, 'POST', '/attachments', {
     // ブラウザーが、同じサイトの画面からの送信に付けるもの
     headers: { 'Sec-Fetch-Site': 'same-origin' },

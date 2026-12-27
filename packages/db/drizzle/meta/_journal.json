@@ -862,6 +862,13 @@
       "when": 1798338426438,
       "tag": "0122_site_guide_seen",
       "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1798343385575,
+      "tag": "0123_search_attachment_filename",
+      "breakpoints": true
     }
   ]
 }
