@@ -48,7 +48,8 @@ describe('rollupViews', () => {
 describe('getMyInsights', () => {
   const me: Viewer = { kind: 'token', userId: 'u-me', tokenId: 't-1', scopes: ['notes:read'] };
 
-  const summary = (id: string): NoteSummary => ({
+  const summary = (id: string): NoteSummary & { inherited: boolean } => ({
+    inherited: false,
     id,
     owner: { id: 'u-me', handle: 'me', displayName: '自分', disabled: false },
     published: true,
@@ -71,7 +72,7 @@ describe('getMyInsights', () => {
     revisions?: DayCount[];
     comments?: DayCount[];
     daily?: DailyViewTotals[];
-    published?: NoteSummary[];
+    published?: ReturnType<typeof summary>[];
     totals?: Map<string, NoteViewTotals>;
     period?: PeriodViewTotals;
     likes?: Map<string, number>;
@@ -179,6 +180,14 @@ describe('getMyInsights', () => {
     };
     return { deps: { notes, likes, comments, views, clock: { now: () => now } }, asked };
   }
+
+  it('引き継いだ3件は本人が始めたノートに含めない', async () => {
+    const s = setup({
+      published: ['a', 'b', 'c'].map((id) => ({ ...summary(id), inherited: true })),
+    });
+    expect((await getMyInsights(s.deps, me)).inheritedCount).toBe(3);
+    expect((await getYearReview(s.deps, me, 2026))?.inheritedCount).toBe(3);
+  });
 
   it('草は、本人が人として作った版の数を、日本時間の今日を含む 365 日について、日の古い順に返す', async () => {
     const s = setup({
@@ -293,7 +302,7 @@ describe('getMyInsights', () => {
   });
 
   describe('getYearReview', () => {
-    const created = (id: string, createdAt: string): NoteSummary => ({
+    const created = (id: string, createdAt: string): ReturnType<typeof summary> => ({
       ...summary(id),
       createdAt: new Date(createdAt),
     });
@@ -396,6 +405,7 @@ describe('getMyInsights', () => {
       expect(await getYearReview(deps, me, 2028)).toBeNull();
       expect(await getYearReview(deps, me, 2020)).toEqual({
         period: { from: '2020-01-01', to: '2020-12-31' },
+        inheritedCount: 0,
         notes: [],
         readers: 0,
         aiReferences: 0,

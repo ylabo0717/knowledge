@@ -81,6 +81,14 @@ async function Review({ params }: { params: Params }) {
               <SummaryTile key={tile.label} {...tile} />
             ))}
           </dl>
+          <p className="text-meta">
+            {tMyPage('ownership', {
+              created: review.notes.length - review.inheritedCount,
+              inherited: review.inheritedCount,
+              open: review.notes.filter((n) => n.visibility === 'public').length,
+            })}
+          </p>
+          <p className="text-meta text-muted">{tMyPage('attribution')}</p>
           <Counting>{t('guide')}</Counting>
         </section>
       )}
