@@ -13,16 +13,16 @@
 - `usage-notice`: ログインの画面の下の 1 行と、設定の「利用状況の記録」から `/usage-records` が開く。ログインなしで読め、いまの残し方のとおりに書いてある。
 - `usage-purge`: 全体設定の「利用状況の記録」（[admin.md](./admin.md)）で決めた残し方に、`usage.purge`（1 時間ごと）がそろえる。言葉を記録しないなら、次の検索から `detail.q` が null になり、もう残っている言葉も null になる（行は残る）。保存期間を過ぎた `usage_events`・`note_views`・`user_active_days` の行は消え、`note_daily_stats`・`note_reads` は残る。
 - `usage-rollup`: `usage.rollup`（10 分ごと）が「人×日」の `user_active_days` を作り直す。初めては記録を始めた日から、そのあとは昨日と今日（止まっていればその間も）。もう一度動かしても行は変わらない。
-- `usage-stats`: `GET /usage/series?metric=active_users|publishers|frequency|quests&unit=day|week|month|fiscal_year|year`・`/usage/distribution`・`/usage/retention`。管理者のセッションと `usage:read` のトークンは 200、一般の人とほかのトークンは 403。応答に人の ID も名前も入らない。 記録開始日に「全体」「読む」「書く」で前日までの分布を確認する。日・週・月を切り替えても、登録人数・棒・表の代わりに記録開始日が出る。翌日以降は実際に記録できた期間を示し、実測の 0 人は棒と表に残る。
+- `usage-stats`: `GET /usage/series?metric=active_users|publishers|frequency|quests&unit=day|week|month|fiscal_year|year`・`/usage/distribution`・`/usage/retention`。管理者のセッションと `usage:read` のトークンは 200、一般の人とほかのトークンは 403。応答に人の ID も名前も入らない。
 - `usage-metrics`: `GET /usage/metrics` は指標と数え方、残っている記録のいちばん古い日。MCP では `usage:read` のトークンにだけ、統計のツール 8 つ（`list_usage_metrics` など）が出て、同じ JSON を返す。
 - `usage-quests`: `usage.rollup` は `user_active_days.quests`・`found` も作る。同じ人が 5 分以内に続けた検索は 1 件で、最後に結果を開けば見つかった。
 - `usage-reading`: `GET /usage/searches`・`/usage/reading`（`from`・`to` は任意、既定は昨日までの 28 日）と `GET /usage/series?metric=quests`。権限は `usage-stats` と同じ。言葉は返すが、だれが探したかは返さない。
-- `web-usage-read`: `/admin/usage` の「読む」のタブから `/admin/usage/read`。タブを替えても単位を持ち越す。「言い換えに追加」は全体設定の欄に 2 つの言葉を足した状態で開き、保存するまで効かない。保存すると「登録済み」になる。
+- `web-usage-read`: `/admin/usage` の「読む」のタブから `/admin/usage/read`。タブを替えても単位を持ち越す。「言い換えに追加」は全体設定の欄に 2 つの言葉を足した状態で開き、保存するまで効かない。保存すると「登録済み」になる。記録開始日に読んだ回数ごとの人数を確認する。日・週・月を切り替えても、登録人数・棒・表の代わりに記録開始日が出る。翌日以降は集計できた期間を示し、実測の 0 人は棒と表に残る。
 - `usage-writing`: `GET /usage/writing`（`from`・`to` は `usage-reading` と同じ）と `GET /usage/series?metric=publishers`。`followed` は 7 日前にずらした期間で、公開の確認からの進み方・読まれ方・反応を数える。
-- `web-usage-write`: 「書く」のタブから `/admin/usage/write`。公開の確認を開いて閉じ、もう一度開いて公開したノートは「開き直して公開した」に入る（7 日たつまで出ない）。
+- `web-usage-write`: 「書く」のタブから `/admin/usage/write`。公開の確認を開いて閉じ、もう一度開いて公開したノートは「開き直して公開した」に入る（7 日たつまで出ない）。記録開始日に公開したノートの数ごとの人数を確認する。日・週・月を切り替えても、登録人数・棒・表の代わりに記録開始日が出る。翌日以降は集計できた期間を示し、実測の 0 人は棒と表に残る。
 - `usage-content`: `GET /usage/content`（`from`・`to` は `usage-reading` と同じ）と `GET /usage/series?metric=reads`。公開中の公開ノートだけを、いま付いているタグで数える。読まれた数は `note_daily_stats.first_readers` の合計と合う。
 - `web-usage-notes`: 「記事」のタブから `/admin/usage/notes`。タグの表は見出しを押すとその列の多い順になる。単位を替えると「推移」の列だけが変わる。
-- `web-usage`: 管理画面の「利用状況」から `/admin/usage`。単位を替えると上の 2 つの推移だけが変わり、`‹` `›` で前後の期間、月だけ「全期間」。管理者でなければ「ページが見つかりません」。記録がまだなければ、その旨だけが出る。
+- `web-usage`: 管理画面の「利用状況」から `/admin/usage`。単位を替えると上の 2 つの推移だけが変わり、`‹` `›` で前後の期間、月だけ「全期間」。管理者でなければ「ページが見つかりません」。記録がまだなければ、その旨だけが出る。記録開始日に使った日数ごとの人数を確認する。日・週・月を切り替えても、登録人数・棒・表の代わりに記録開始日が出る。翌日以降は集計できた期間を示し、実測の 0 人は棒と表に残る。
 
 ## Driving it with verify.sh
 
