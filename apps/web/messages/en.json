@@ -1274,6 +1274,12 @@
     "aiReferences": "{aiReferences, plural, one {# AI reference} other {# AI references}}"
   },
   "BodyCards": {
+    "unavailableLink": "Unavailable. Search for “{name}”",
+    "reviewLinks": "Links to check ({count})",
+    "createNote": "Create note",
+    "matchingTitles": "Matching titles",
+    "search": "Search",
+
     "kind": {
       "text": "Text",
       "video": "Video",

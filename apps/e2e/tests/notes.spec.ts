@@ -38,6 +38,53 @@ async function boxOf(locator: Locator) {
   });
 }
 
+test('用語を後から公開したときだけ、索引の新規作成リンクを読み替える', async ({
+  writer,
+  reader,
+}) => {
+  const title = unique('荷揃率');
+  const index = await published(writer, { title: unique('索引'), markdown: `[[${title}]]` });
+  await reader.goto(`/notes/${index}`);
+  const article = reader.getByRole('article');
+  await expect(article.getByRole('link', { name: /新規作成/ })).toBeVisible();
+  const target = await published(writer, { title, markdown: '定義' });
+  await reader.reload();
+  await expect(article.getByRole('link', { name: title, exact: true })).toHaveAttribute(
+    'href',
+    `/notes/${target}`,
+  );
+  await published(writer, { title, markdown: '別の定義' });
+  await reader.reload();
+  await expect(article.getByRole('link', { name: new RegExp(`${title} #`) })).toHaveCount(2);
+});
+
+test('非公開とゴミ箱のリンクに同じ案内を出し、戻したリンクは点検に残さない', async ({
+  writer,
+  reader,
+}) => {
+  const title = unique('点検用語');
+  const target = await published(writer, { title, markdown: '定義' });
+  const index = await published(writer, {
+    title: unique('リンク点検'),
+    markdown: `[[${title}]] と [用語](/notes/${target})`,
+  });
+  await call(writer, 'DELETE', `/notes/${target}`);
+  await reader.goto(`/notes/${index}`);
+  const missing = reader.getByRole('article').getByRole('link', { name: /現在開けません/ });
+  await expect(missing).toHaveCount(2);
+  await writer.goto(`/notes/${index}`);
+  const check = writer.getByText('確認が必要なリンク 2 件');
+  await expect(check).toBeVisible();
+  await call(writer, 'POST', `/notes/${target}/restore`, { data: {} });
+  await writer.reload();
+  await expect(check).toHaveCount(0);
+  await call(writer, 'PUT', `/notes/${target}/visibility`, {
+    data: { visibility: 'private', publishedRevision: 1 },
+  });
+  await reader.reload();
+  await expect(missing).toHaveCount(2);
+});
+
 test('同名のノートは手入力で決めず、全文を別のタブで確かめた番号のリンクを公開する', async ({
   writer,
   reader,

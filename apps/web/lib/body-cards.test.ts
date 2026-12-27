@@ -149,6 +149,17 @@ describe('withCards', () => {
 });
 
 describe('withCardsAndPreviews', () => {
+  it('読み直した時点で開けないリンクを箇所ごとに示し、戻ったら印を外す', async () => {
+    const { api } = countingApi();
+    const input = wikilink(unreadable) + wikilink(unreadable);
+    const missing = await withCardsAndPreviews(input, api, jaBodyWords);
+    expect(missing.html.match(/現在開けません/g)).toHaveLength(2);
+    expect(missing.html).toContain(encodeURIComponent('設計'));
+    expect(missing.unavailableLinks).toHaveLength(2);
+    api.notes.linkPreviews = async () => ({ notes: [note(unreadable)] });
+    expect((await withCardsAndPreviews(input, api, jaBodyWords)).unavailableLinks).toEqual([]);
+  });
+
   it('カードと内部リンクの下見のノートを、重複を除いて 1 回でまとめて取る', async () => {
     const { api, noteRequests } = countingApi();
     const html = slot(idOf(1)) + slot(idOf(2)) + wikilink(idOf(2)) + wikilink(idOf(3));

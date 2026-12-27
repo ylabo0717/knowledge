@@ -39,6 +39,10 @@ Type `[[` followed by the title. Check the note numbers. To read a note in a new
 
 If several notes match `[[title]]`, the title appears as plain text. Retype `[[` followed by the title and choose a suggestion. Once a title links to a note, renaming that note and republishing your text won't switch the link to a different note. If you republish while the original note is unavailable, the link becomes plain text. Choose a suggestion to link it again.
 
+When you open the note, titles that were missing at publication are checked again. Open a new match, choose a note number if several match, or use **Create note** if none match.
+
+Use **Search** beside an unavailable link to find the term again. In your own note, expand **Links to check** to jump to each occurrence.
+
 ## If something goes wrong
 
 - If `## ` doesn't make a heading, check that there's a space after the symbols.

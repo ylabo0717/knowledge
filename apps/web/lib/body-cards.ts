@@ -1,7 +1,12 @@
 import type { ApiClient, CommentThread, LinkPreview } from './api';
 import { fillBodyWords } from './body-words';
 import { withFileCards } from './file-cards';
-import { addLinkPreviewButtons, fetchLinkPreviews, linkPreviewIds } from './link-previews';
+import {
+  addLinkPreviewButtons,
+  fetchLinkPreviews,
+  linkPreviewIds,
+  type UnavailableLink,
+} from './link-previews';
 import { fillNoteCards, noteCardIds } from './note-cards';
 import type { BodyWords } from './note-display';
 
@@ -68,12 +73,25 @@ export async function withCardsAndPreviews(
   html: string,
   api: CardApi,
   words: BodyWords,
-): Promise<{ html: string; previews: LinkPreview[] }> {
+): Promise<{ html: string; previews: LinkPreview[]; unavailableLinks: UnavailableLink[] }> {
   const linked = linkPreviewIds(html);
-  const notes = findNotes([...noteCardIds(html), ...linked], api);
+  const checked = new Set<string>();
+  const notes = fetchLinkPreviews([...noteCardIds(html), ...linked], async (ids) => {
+    const response = await api.notes.linkPreviews({ ids });
+    for (const id of ids) checked.add(id);
+    return response.notes;
+  });
   const [carded, readable] = await Promise.all([fillCards(html, notes, api, words), notes]);
   const previews = readable.filter((note) => linked.includes(note.id));
-  return { html: addLinkPreviewButtons(carded, previews, words.cards, words.locale), previews };
+  const unavailableLinks: UnavailableLink[] = [];
+  return {
+    html: addLinkPreviewButtons(carded, previews, words.cards, words.locale, {
+      checked,
+      unavailable: unavailableLinks,
+    }),
+    previews,
+    unavailableLinks,
+  };
 }
 
 /**

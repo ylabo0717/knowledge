@@ -2,6 +2,8 @@ import { LINK_PREVIEW_MAX } from '@knowledge/contract';
 import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
 import type { LinkPreview } from './api';
+import { escapeHtml } from './file-cards';
+import { newSearchPath } from './note-display';
 
 /**
  * 本文の内部リンクの下見（読む画面で、リンク先の題・書いた人・日時・書き出しをその場で見る）。
@@ -12,6 +14,11 @@ import type { LinkPreview } from './api';
  * どのリンクに付けるか（見出し・カード・画像のリンク・図の中は除く）は変換が HTML を木として見て決め、ここでは HTML の形を読まない。
  * 印は無害化の後に足すので本文から偽れず、属性の値の中では " が逃がされるので、印の形は本物の要素としてしか現れない
  */
+export interface UnavailableLink {
+  name: string;
+  anchor: string;
+}
+
 const SLOT =
   /<span class="link-preview-slot" data-note-id="([0-9a-f-]{36})" data-label="([^"]*)"><\/span>/g;
 
@@ -42,7 +49,7 @@ export async function fetchLinkPreviews(
 }
 
 /**
- * 読めたノート（previews）の印を「概要」のボタンにし、ほかの印は消す（リンクは書いたまま）。
+ * 読めたノート（previews）の印を「概要」のボタンにし、照合で読めないと分かったものには検索のリンクを付ける。
  * ボタンは HTML に書くので、本文と一緒に出て、後から行が動かない。名前のリンクの文字は、変換が属性の値として逃がしたものをそのまま使う
  */
 export function addLinkPreviewButtons(
@@ -50,12 +57,22 @@ export function addLinkPreviewButtons(
   previews: readonly LinkPreview[],
   t: Words<'BodyCards'>,
   locale: Locale,
+  review?: { checked: ReadonlySet<string>; unavailable: UnavailableLink[] },
 ): string {
   const readable = new Set(previews.map((p) => p.id));
-  return html.replace(SLOT, (_slot, id: string, label: string) =>
-    readable.has(id)
-      ? `<button type="button" class="link-preview" lang="${locale}" data-note-id="${id}" ` +
+  return html.replace(SLOT, (_slot, id: string, label: string) => {
+    if (readable.has(id))
+      return (
+        `<button type="button" class="link-preview" lang="${locale}" data-note-id="${id}" ` +
         `aria-haspopup="dialog" aria-expanded="false" aria-label="${t('overviewOf', { label })}">${t('overview')}</button>`
-      : '',
-  );
+      );
+    if (!review?.checked.has(id)) return '';
+    const name = label.replace(/&#x(22|26|27|3c|3e);/gi, (_, hex: string) =>
+      String.fromCodePoint(Number.parseInt(hex, 16)),
+    );
+    const { unavailable } = review;
+    const anchor = `unavailable-link-${unavailable.length + 1}`;
+    unavailable.push({ anchor, name });
+    return `<a class="link-check" id="${anchor}" lang="${locale}" href="${escapeHtml(newSearchPath(name))}">${escapeHtml(t('unavailableLink', { name }))}</a>`;
+  });
 }

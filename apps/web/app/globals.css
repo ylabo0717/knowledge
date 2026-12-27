@@ -1311,6 +1311,13 @@
   }
 
   /* 本文の [[リンク]] のうち、公開したときにリンク先のノートが見つからなかったもの（押すと、その題で新しいノートを書く） */
+  .note-body .link-check {
+    margin-inline-start: 0.4em;
+    font-size: 0.875em;
+    font-weight: 600;
+    scroll-margin-top: 8rem;
+  }
+
   .note-body a.wikilink-missing {
     color: var(--color-muted);
     text-decoration-style: dashed;
