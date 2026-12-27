@@ -260,6 +260,18 @@ describe('トップの「AI 生成を除く」', () => {
     expect(await home('following', 'hide')).toContain('href="/settings#follows"');
   });
 
+  it('除いて「フィード」が空でも、載る条件は開かず、「すべての更新」へのリンクでも除いたままにする', async () => {
+    state.noNotes = true;
+    const rules = (html: string) =>
+      html.match(/<details[^>]*>(?:(?!<\/details>).)*フィードに載る条件.*?<\/details>/s)?.[0];
+    const hiding = rules(await home('feed', 'hide'));
+    expect(hiding).toMatch(/^<details(?![^>]* open)/);
+    expect(hiding).toMatch(/href="\/\?aiGenerated=hide"[^>]*>すべての更新/);
+    const all = rules(await home('feed'));
+    expect(all).toMatch(/^<details[^>]* open/);
+    expect(all).toMatch(/href="\/"[^>]*>すべての更新/);
+  });
+
   it('除いた「フィード」では、見せていない項目まで確認済みにしないよう「ここまで確認」を出さない', async () => {
     const bar = vi.spyOn(feedCheck, 'FeedCheckBar').mockReturnValue(<span>確認のバー</span>);
     try {
