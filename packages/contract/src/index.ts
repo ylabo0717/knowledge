@@ -1331,7 +1331,7 @@ export const locale = z.enum(['ja', 'en']);
 export const manualEntry = z.object({
   slug: z.string(),
   /** 分類。画面はこの順に並べる */
-  section: z.enum(['start', 'read', 'write', 'admin']),
+  section: z.enum(['start', 'read', 'write', 'ai', 'admin']),
   title: z.string(),
 });
 
@@ -4930,7 +4930,7 @@ export const contract = {
         path: '/manual',
         summary: '使い方のページの一覧',
         description:
-          'このサービスの使い方のページを、読む順に返す。section は分類で、start（はじめに）・read（読む）・write（書く）・admin（管理する）のどれか。admin のページは、画面にログインした管理者にだけ返す。q を付けると、題か本文に q を含むページだけを返す（一致のしかたは match で、GET /me/drafts と同じ）。題に含むページが先に並ぶ。本文は GET /manual/{slug} で読む',
+          'このサービスの使い方のページを、読む順に返す。section は分類で、start（はじめに）・read（読む）・write（書く）・ai（AI とつなぐ）・admin（管理する）のどれか。admin のページは、画面にログインした管理者にだけ返す。q を付けると、題か本文に q を含むページだけを返す（一致のしかたは match で、GET /me/drafts と同じ）。題に含むページが先に並ぶ。本文は GET /manual/{slug} で読む',
         tags: ['manual'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

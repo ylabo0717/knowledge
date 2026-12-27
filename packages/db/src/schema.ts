@@ -1448,7 +1448,13 @@ export const lastBackup = pgTable(
   (t) => [check('last_backup_single_row', sql`${t.id} = 1`)],
 );
 
-export const manualSectionEnum = pgEnum('manual_section', ['start', 'read', 'write', 'admin']);
+export const manualSectionEnum = pgEnum('manual_section', [
+  'start',
+  'read',
+  'write',
+  'ai',
+  'admin',
+]);
 
 /**
  * アプリの「使い方」（/help）のページ。正本は Git（packages/manual）で、API が起動のたびに全部を入れ替える。

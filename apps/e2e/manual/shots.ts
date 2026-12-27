@@ -179,13 +179,15 @@ export function shots(
       } finally {
         // 次の撮影でも setup.ts が日本語のログインコードを読めるようにする。
         if (locale === 'en') await call(page, 'PATCH', '/me', { data: { locale: 'ja' } });
-        // 次に撮る一覧とゴミ箱に写り込まないようにする。途中で失敗しても片付ける。
+        // 次に撮る一覧とゴミ箱に写り込まないようにし、発行したトークンも残さない。途中で失敗しても片付ける。
         // 管理者だけは手元の本当の人のことがあり、撮るときにノートも作らないので、何も消さない
         for (const owner of who === 'admin' ? [writer] : [writer, page]) {
           const own = await call<{ notes: { id: string }[] }>(owner, 'GET', '/me/notes');
           for (const { id } of own.notes) await call(owner, 'DELETE', `/notes/${id}`);
           const trash = await call<{ notes: { id: string }[] }>(owner, 'GET', '/trash');
           for (const { id } of trash.notes) await call(owner, 'DELETE', `/trash/${id}`);
+          const { tokens } = await call<{ tokens: { id: string }[] }>(owner, 'GET', '/me/tokens');
+          for (const { id } of tokens) await call(owner, 'DELETE', `/me/tokens/${id}`);
         }
         await Promise.all([writer, page].map((owner) => owner.context().close()));
       }
