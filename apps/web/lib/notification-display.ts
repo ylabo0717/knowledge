@@ -1,8 +1,8 @@
 import type { Words } from '../i18n/words';
 import type { FollowNews, Notification, ShownNotifications } from './api';
+import { commentLinkPath } from './comment-link';
 import { homeListPath } from './home-lists';
 import type { NoteWords } from './note-display';
-import { commentsPath } from './note-sections';
 
 /** 通知の一覧の 1 行。フォロー中の新着は、何件あっても 1 行にまとめる */
 export type NotificationLine = Notification | (FollowNews & { kind: 'followed'; id: string });
@@ -98,12 +98,12 @@ export function notificationText(
   return t(item.kind, { actor, note });
 }
 
-/** 通知を押したときに開く所。コメントと返信と、コメントのメンションといいねは、メールのリンクと同じくコメントの欄へ。フォロー中の新着はトップの「フォロー中」へ */
+/** 通知を押したときに開く所。コメントに付いた通知は共有リンクでその発言へ。フォロー中の新着はトップの「フォロー中」へ */
 export function notificationPath(item: NotificationLine): string {
   if (item.kind === 'followed') return homeListPath('following');
-  const onComment =
-    item.kind === 'comment' || item.kind === 'reply' || ('onComment' in item && item.onComment);
-  return onComment ? commentsPath(item.note.id) : `/notes/${encodeURIComponent(item.note.id)}`;
+  return 'commentId' in item && item.commentId !== null
+    ? commentLinkPath(item.note.id, item.commentId)
+    : `/notes/${encodeURIComponent(item.note.id)}`;
 }
 
 /** ベルに重ねる数。まだ見ていない通知がなければ null */

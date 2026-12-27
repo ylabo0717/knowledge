@@ -42,11 +42,11 @@ H1 の題と、利用者から見た振る舞いを 1 段落。続けて次の 4
 - [意味検索の索引（埋め込み）](./semantic-index.md): 公開・見出しの変更・非公開・ゴミ箱・復帰・完全削除で `search_embedding_chunks` の節ができる・入れ替わる・外れる・戻ること、世代の作り直しと切り替え、1 つのノートだけの失敗・隔離・再実行と推論サーバー全体の停止、`EMBEDDING_URL` なしでは作らないこと、偽物の TEI。本物のモデル（ruri-v3 の TEI）での Sentence Transformers との照合・おすすめの検索の評価・時間の計測。
 - [画面のトップ](./web-home.md): `/` の表示、ヘッダーの「書く」とメニュー、ヘッダーの検索（Ctrl+K、記事・タグ・人の候補、この端末で最近読んだノート）、「すべての更新」「未読」「フィード」「フォロー中」の切り替えと、それぞれの続きへのリンク・0 件のページと終わり・戻ったときのフォーカス・前の URL・再試行。
 - [使い方](./help.md): メニューの「使い方」（`/help`）と `GET /manual`、API の起動時の入れ替え、画面の写真の撮り直し方。
-- [このサイトについて](./site-guide.md): メニューの「このサイトについて」（`/about`）と `GET /site-guide`、日英のひな形。
+- [このサイトについて](./site-guide.md): メニューの「このサイトについて」（`/about`）と `GET /site-guide`、日英のひな形、全体設定での書き換え（画面は `/admin/settings/about`、API は `/admin/settings/site-guide`）と、添付を読める人。
 - [ログインとセッション](./auth.md): メールのコードでのログイン、Cookie のセッションでの `/me` とノートの API、ログアウト、CSRF。
 - [API トークン](./tokens.md): ログインのセッションでの `/me/tokens` の発行・一覧・失効、トークンの書き込みをまとめて戻す（`/writes`・`/revert`）、1 分の細かさの最終利用、トークンからの管理の 403、画面の「AI とつなぐ（MCP）」（`/settings/tokens`。ヘッダーのメニューから開き、MCP と API のつなぎ方も出す）。
 - [ユーザー](./users.md): `GET /users/<ユーザー名>` でその人の情報と、`GET /authors` の書いた人の候補（読めるノートの数、`no-store`）、`GET /users` の指定読者・共同編集者・`@ユーザー名` で呼ぶ人の候補。
-- [ノート](./notes.md): Bearer トークンでの作成・取得・一覧と、`If-Match` での更新、公開ノートの一括の書き出し（`GET /notes.zip`）。ノートの絵文字（`emoji`）も題やタグと同じ項目（画面での選び方は [web-notes.md](./web-notes.md) の `web-notes-emoji`）。AI 生成の印（`aiGenerated`）もノートの項目で、自動では付かない（`notes-ai-generated`。画面での付け外しは `web-notes-ai-generated`）。
+- [ノート](./notes.md): Bearer トークンでの作成・取得・一覧と、`If-Match` での更新、自分のノート（`POST /me/notes.zip`）と管理者による公開ノートの書き出し（`GET /notes.zip`）。ノートの絵文字（`emoji`）も題やタグと同じ項目（画面での選び方は [web-notes.md](./web-notes.md) の `web-notes-emoji`）。AI 生成の印（`aiGenerated`）もノートの項目で、自動では付かない（`notes-ai-generated`。画面での付け外しは `web-notes-ai-generated`）。
 - [版の履歴と復元](./revisions.md): `GET /notes/{id}/revisions` の一覧（持ち主にはすべて、ほかの人には公開ノートで公開した版だけ、管理者も同じ）、`GET /notes/{id}/revisions/{number}` の全文と `?diff=` の行ごとの差分、`POST /notes/{id}/revisions/{number}/restore` の復元（編集中なら割り込みの版、バージョン番号を上げる、同じ中身なら何も書かない、トークンなら AI の版）、閲覧に数えないこと、画面の版の一覧・差分と全文・「このバージョンに戻す」。
 - [公開範囲の変更とゴミ箱](./visibility-trash.md): `PUT /notes/{id}/visibility`、`DELETE /notes/{id}`、`POST /notes/{id}/restore`、`GET /trash`、`DELETE /trash/{id}`、30 日後に完全に消すジョブ、読む画面の公開範囲の切り替えと「ゴミ箱に移す」、画面の `/trash`。
 - [MCP](./mcp.md): Bearer トークンで `/mcp` につなぎ、ツールでノートを探し・読み・書き・公開する。
@@ -55,7 +55,7 @@ H1 の題と、利用者から見た振る舞いを 1 段落。続けて次の 4
 - [フィード](./feed.md): 公開のときの新規・更新の判定と 24 時間の間隔、イベントから作る `feed_items`、`GET /feed` の形・届いた順の並び（`seq`）・公開範囲・ページ送り、AI の版の印、トップの「フィード」と前回の確認位置の線・「ここまで確認」、同じノートの掲載のまとめと時系列への切り替え。
 - [フォロー](./follows.md): `PUT` / `DELETE /tags/{tag}/follow`・`/users/{handle}/follow`（タグは表記を問わない、自分と無効の人は 422）と `/mute`、`PUT` / `DELETE /notes/{id}/mute`（自分のノートは 422、読めなければ 404）、`GET /me/follows`、`GET /me/follows/notes` の並び・`reasons`・重ならないこと・短いメモも並ぶこと、読むたびに決める範囲（やめる・非公開・無効・タグを外す）、本人だけで通知もイベントも作らないこと、タグと人のページのボタン、トップのカードと読む画面のノートの「ミュート」、設定の「フォローとミュート」、トップの「フォロー中」。
 - [いいね](./likes.md): `PUT` / `DELETE /notes/{id}/like` の数と状態、自分のノートへのいいね、読めないノートの 404、`GET /notes/{id}` の `likes` と `permissions.like`、読む画面のボタン。
-- [通知](./notifications.md): ヘッダーのベル（まだ見ていない数・開くと消える・既読）と `/notifications`、`GET /notifications`・`/notifications/count`・`POST /notifications/seen`・`/notifications/read`、コメント・返信・メンション・いいね・リンクのメール（だれに、件名と本文、いいねは名前なし・1 回だけ）、送るときの確かめ（読めない・消した・無効・24 時間）、送り直し、Mailpit での確かめ方。
+- [通知](./notifications.md): ヘッダーのベル（未読数・個別既読・絞り込み）と `/notifications`、`GET /notifications`・`/notifications/count`・`POST /notifications/seen`・`/notifications/read`、コメント・返信・メンション・いいね・リンクのメール（だれに、件名と本文、いいねは名前なし・1 回だけ）、送るときの確かめ（読めない・消した・無効・24 時間）、送り直し、Mailpit での確かめ方。
 - [管理（役割・監査ログ・非公開ノートの閲覧・全体設定・配信の状態）](./admin.md): `ADMIN_EMAILS` での最初の管理者、`POST /admin/notes/{id}/read` と監査ログ、`/admin/settings` と `GET /me` の `defaultEditorMode`、`GET /admin/users`・`PATCH /admin/users/{id}`（自分は 409）・`GET /admin/audit-logs`、`GET /admin/deliveries` と隔離したイベントの再実行、`GET /admin/semantic-index` と隔離したノートの再実行、管理者でなければ 403 と 404 の画面、`/admin` と `/admin/audit-logs`。初回の承認（`LOGIN_REQUIRE_APPROVAL`、`POST /admin/users/{id}/approve`）。
 - [変更の一覧（外部連携）](./changes.md): `GET /changes` の upsert と remove、いまの状態で返すこと、cursor と hasMore。
 - [Webhook（外部連携）](./webhooks.md): 管理者の `/admin/webhooks`（`GET`・`POST`・`DELETE`・`retry`・`rotate-secret`）、ノートの変更を 1〜2 秒で知らせること、続けて起きた変更をまとめること、署名、値の暗号化しての保存と交換（鍵が替われば `SECRET_UNREADABLE`）、失敗と送り直し、送れないアドレス、監査ログ、画面の `/admin/webhooks`。

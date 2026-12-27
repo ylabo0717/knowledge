@@ -15,7 +15,7 @@ let unregister = () => {};
 /** 書く画面の保存が済んだ（saved が false なら保存できなかった） */
 let finish: (saved: boolean) => Promise<void>;
 const onLeave = vi.fn();
-const show = (destination?: () => Promise<string>) =>
+const show = (destination?: (clickedAt: Date) => Promise<string>) =>
   act(async () =>
     root.render(
       <WithMessages>
@@ -49,6 +49,7 @@ beforeEach(async () => {
   await show();
 });
 afterEach(async () => {
+  vi.useRealTimers();
   unregister();
   await act(async () => root.unmount());
   document.body.replaceChildren();
@@ -86,4 +87,14 @@ it('行き先を調べている間にほかのページへ移っても、飛ば�
   await move('/');
   await act(async () => found('/notes/n-2/edit'));
   expect(push).not.toHaveBeenCalled();
+});
+
+it('保存待ちで日付が変わっても押した時刻で行き先を決める', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime('2026-12-21T14:59:59Z');
+  await show(async (clickedAt) => `/notes/new?at=${clickedAt.toISOString()}`);
+  await press();
+  vi.setSystemTime('2026-12-21T15:00:00Z');
+  await finish(true);
+  expect(push).toHaveBeenCalledWith('/notes/new?at=2026-12-21T14:59:59.000Z');
 });

@@ -15,6 +15,7 @@ import type { UserRole } from './user.js';
  * - settings.sso_changed: SSO の設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON、クライアントシークレットは含まない）
  * - settings.semantic_search_changed: 意味検索の設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
  * - settings.announcement_changed: 全員に出すお知らせを変えた。対象はなく（null）、detail は変えたあとの文（JSON。空ならやめた）
+ * - settings.site_guide_changed: 「このサイトについて」の案内を変えた。対象はなく（null）、detail は変えたあとの日本語と英語の本文（JSON）
  * - settings.usage_records_changed: 利用の記録の残し方を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
  * - settings.mail_template_changed: メールの文面を変えた。対象はなく（null）、detail は種類と変えたあとの文面（JSON）
  * - webhook.created・webhook.deleted・webhook.secret_rotated: Webhook の送り先を足した・消した・署名に使う秘密の値を交換した。対象は送り先で、detail は URL のオリジン
@@ -22,7 +23,7 @@ import type { UserRole } from './user.js';
  * - user.login_blocked: ログインコードの間違いが上限を超え、ユーザーのログインをしばらく止めた。だれが試したかは分からないので、操作した人は null。detail も null
  * - user.login_link_used: サーバーで発行した 1 回限りのリンクでログインした。操作した人も対象もその人で、detail は null
  * - token.issued・token.revoked: 本人が API トークンを発行した・失効させた。対象はトークンで、detail はトークンの名前
- * - notes.exported: 公開ノートをまとめて書き出した。対象はなく（null）、detail は null
+ * - notes.exported: ノートを書き出した。対象はなく（null）、detail は本人のノートなら own、管理者による公開ノート一括なら null
  */
 export type AuditAction =
   | 'user.role_changed'
@@ -39,6 +40,7 @@ export type AuditAction =
   | 'settings.sso_changed'
   | 'settings.semantic_search_changed'
   | 'settings.announcement_changed'
+  | 'settings.site_guide_changed'
   | 'settings.usage_records_changed'
   | 'webhook.created'
   | 'webhook.deleted'

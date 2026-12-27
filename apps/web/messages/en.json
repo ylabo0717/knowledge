@@ -108,7 +108,8 @@
     "reload": "Reload",
     "changedElsewhere": "This was changed on another screen. Reload the page.",
     "editedWhileSaving": "Changes you made while saving aren't saved yet. Save again.",
-    "openLogin": "Open the login page"
+    "openLogin": "Open the login page",
+    "leaveProfile": "{drafts} Leave without saving?"
   },
   "NoteWords": {
     "nameSeparator": ", ",
@@ -172,8 +173,9 @@
     "placeholder": "Search by words in notes, tags, or people's names",
     "guide": "Enter words from notes or your drafts, a tag, or a person's name or username to see suggestions.",
     "recent": "Recently read (this device)",
-    "openToday": "Open today's note",
+    "openToday": "Open today's note (JST)",
     "searchAll": "Search all notes for “{q}”",
+    "attachmentHint": "Suggestions exclude attachment contents. Press Enter to search inside attachments too.",
     "write": "Write “{newTitle}”",
     "loading": "Searching for suggestions…",
     "keys": "Use the up and down arrow keys to choose, then press Enter to open. Press Enter without choosing to search all notes.",
@@ -194,7 +196,7 @@
     "join": "{first}, {second}"
   },
   "Notifications": {
-    "bellUnseen": "Notifications ({badge} new)",
+    "bellUnread": "Notifications ({badge} unread)",
     "bellFollowed": "Notifications (new notes in Following)",
     "title": "Notifications",
     "readAll": "Mark all as read",
@@ -223,6 +225,9 @@
     "joinBreakdown": "{first}, {second}"
   },
   "NotificationsPage": {
+    "unread": "Unread only",
+    "comments": "Comments and replies only",
+    "noMatches": "No notifications match these filters.",
     "title": "Notifications",
     "mailSettings": "Email settings",
     "none": "No notifications yet. You'll get one when someone comments on or likes your note, or links to it from theirs.",
@@ -412,6 +417,9 @@
     "semanticNotConfigured": "Semantic search is not configured. Showing full-text results only.",
     "semanticTemporary": "Semantic search failed. Showing full-text results only. Try again later.",
     "limits": "What search covers",
+    "recentUploads": "Your uploads in the last 24 hours · Reading text: {pending} · No text extracted: {unreadable} · Text extracted: {read}. It can take a little longer for files to appear in search.",
+    "searchAgain": "Search again",
+    "matchingFiles": "{count} matching attachments",
     "attachmentsFailed": "Showing results from titles and bodies only, because we couldn't search the text in attachments. Try again later.",
     "manual": "Help",
     "books": "Books",
@@ -763,7 +771,7 @@
       "title": "no match in the body",
       "sections": "the words aren't all in one section",
       "source": "in the body, matches text that isn't shown on the page, such as a link URL",
-      "attachment": "words that aren't in the title or body match text in an attachment"
+      "attachment": "words that aren't in the title or body match an attachment name or its contents"
     },
     "hybridDescription": "{hybrid} (searches by matching words and similar meaning)",
     "hybridReturn": "Go back to “{target}” and “{sort}”, and search with {hybrid}",
@@ -1255,6 +1263,8 @@
       "unavailable": "No preview"
     },
     "download": "Download",
+    "view": "View",
+    "inlineFile": " ({size} · {action})",
     "viewLarger": "View larger",
     "slides": {
       "previous": "Previous",
@@ -1272,6 +1282,10 @@
     "unavailableImageLabel": "Image that can't be shown: {name}"
   },
   "Attachment": {
+    "textFailed": "Could not load the text.",
+    "source": "Source note",
+    "partial": "Only the beginning of the file is shown.",
+    "textPending": "Extracting text. Reload this page in a moment.",
     "download": "Download",
     "pending": "We're reading the PDF. Reload this page in about a minute.",
     "unreadable": "This PDF can't be shown because it's damaged or password-protected. Download it to open it.",
@@ -1279,6 +1293,10 @@
     "previewUnavailable": "This file can't be previewed. Download it to open it."
   },
   "AttachmentViewer": {
+    "previousMatch": "Previous matching page",
+    "nextMatch": "Next matching page",
+    "noText": "This page has no embedded text.",
+    "textFailed": "Could not read the text on this page.",
     "download": "Download",
     "fullscreen": "Full screen",
     "page": "Page {number} of {numPages}",
@@ -1582,6 +1600,7 @@
         "detail": "Draw with shapes and arrows"
       }
     },
+    "emptyFile": "“{name}” is empty. Choose another file.",
     "tooLarge": "“{name}” is too large. Images can be up to {imageMax} MB, and other files up to {fileMax} MB.",
     "pending": "Uploading…",
     "pendingPercent": "Uploading… {percent}%",
@@ -1750,8 +1769,17 @@
     "editors": " Co-editors ({names}) can edit the draft again.",
     "audience": "{audience, select, public {All signed-in users} restricted {You, selected people ({names}) and administrators} private {This note stays private. Only you and administrators} other {No selected readers are active. Only you and administrators}} can immediately reopen version {revision} using the original URL or a bookmark."
   },
+  "WelcomeCard": {
+    "title": "New here?",
+    "body": "Find out what this site is for, what to write, and what not to write. It’s a good place to start.",
+    "read": "Read about this site",
+    "help": "Help",
+    "close": "Close “New here?”"
+  },
   "SiteGuide": {
-    "title": "About this site"
+    "title": "About this site",
+    "updated": "Updated by an admin on {at}",
+    "edit": "Edit"
   },
   "Help": {
     "title": "Help",
@@ -1787,7 +1815,8 @@
   },
   "Welcome": {
     "title": "Welcome",
-    "guide": "Enter the name other people will see. You can change your picture later in Settings. If you need help, open the menu and select “Help”."
+    "guide": "Anyone signed in can see your display name, username (@{handle}) and email address on your profile. You can change your picture later in Settings.",
+    "mail": "You’ll receive notification emails in {language}. You can change the language in Settings."
   },
   "WelcomeForm": {
     "start": "Get started"
@@ -1837,10 +1866,29 @@
     "none": "There is nothing to show for {year}. When you write and publish a note, it appears in the review for that year.",
     "guide": "We count from January 1 to December 31, Japan time (up to today for the current year). Notes written is the number of notes you created that year and published, including ones that are now private. Each reader counts once, no matter how many of your notes they read or on how many days. Likes is the number you received that year. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Readers, likes, and AI references don't include your own. Notes in the trash don't count. Still being read is the note from an earlier year that the most people read that year. If an admin has set how long records are kept, views older than that aren't counted."
   },
+  "DownloadNotes": {
+    "downloadFailed": "Download failed. Check that you are signed in, then select your notes again and retry.",
+    "title": "Download my notes",
+    "guide": "Unzip the file to get a folder for each note with its Markdown (README.md) and the attachments you can open.",
+    "scope": "Notes to download",
+    "shortId": "ID ending in {id}",
+    "scopeGuide": "Includes the latest saved version of your notes, including private notes and drafts. Excludes notes in the trash and notes owned by others.",
+    "all": "All my notes",
+    "selected": "Select notes",
+    "loading": "Loading…",
+    "failed": "Couldn’t load notes. Check your connection and try again.",
+    "more": "Show more",
+    "retry": "Retry",
+    "empty": "No notes yet. Write a note to see it here.",
+    "count": "{count, number} selected",
+    "limit": "Selection limit reached ({count, number})",
+    "cancel": "Cancel",
+    "download": "Download"
+  },
   "OwnNotes": {
     "title": "My notes",
     "back": "Go to my notes",
-    "today": "Today's note",
+    "today": "Today's note (JST)",
     "tasks": "Unfinished tasks",
     "search": "Search my notes",
     "containing": "Notes containing “{q}” (<a>Clear search</a>)",
@@ -1864,7 +1912,7 @@
     "owner": "Owner: {name}",
     "group": {
       "pinned": "Pinned",
-      "today": "Today",
+      "today": "Today (JST)",
       "week": "Last 7 days",
       "month": "Last 30 days",
       "older": "Older"
@@ -1902,8 +1950,10 @@
     "invalid": "Check your display name",
     "failed": "Couldn't save. Try again.",
     "label": "Display name",
-    "save": "Save",
-    "saved": "Saved"
+    "save": "Save display name",
+    "saved": "Display name saved",
+    "unsaved": "Your display name has unsaved changes.",
+    "discard": "Revert display name"
   },
   "Language": {
     "title": "Language",
@@ -1911,7 +1961,7 @@
     "guide": "Used for the website and emails. Notes and comments stay in the language they were written in.",
     "unsaved": "The language wasn't changed because you have unsaved changes or attachments",
     "failed": "Couldn't change the language. Select it again.",
-    "saved": "Saved"
+    "saved": "Saved your language for the website and emails"
   },
   "EditorMode": {
     "failed": "Couldn't save. Choose again.",
@@ -1955,9 +2005,16 @@
     "interests": "Recent interests",
     "interestsExample": "vector search, baking",
     "interestsHint": "Up to {count}, separated by commas",
-    "save": "Save",
-    "saved": "Saved",
-    "invalid": "Check what you wrote about yourself"
+    "save": "Save introduction",
+    "saved": "Introduction saved",
+    "invalid": "Check what you wrote about yourself",
+    "unsaved": "Your introduction has unsaved changes.",
+    "discard": "Revert introduction",
+    "count": "{count, plural, one {# interest.} other {# interests.}}",
+    "duplicates": "Only the first occurrence of each interest counts.",
+    "remove": "Remove {item}",
+    "over": "Over the limit",
+    "tooMany": "Enter up to {count} interests, including duplicates."
   },
   "MailSettings": {
     "title": "Email notifications",
@@ -2004,8 +2061,7 @@
     "connectAiGuide": "Read and write notes from scripts and AI agents such as Claude Code.",
     "howToConnect": "Setup and API tokens",
     "export": "Export notes",
-    "exportGuide": "Download all public notes as Markdown files in a ZIP. Notes shown only to specific people, private notes, drafts, and attachments aren't included.",
-    "downloadNotes": "Download public notes",
+    "exportGuide": "Download all your notes or select individual notes with their attachments.",
     "usage": "Usage records",
     "aboutUsage": "About usage records"
   },
@@ -2031,6 +2087,11 @@
     "never": "No expiration"
   },
   "McpGuide": {
+    "writing": "How to create, retry and publish a draft",
+    "createDraft": "For example, ask your agent to save meeting notes as a draft. With Drafts only or Read and write access, create_note saves the title and Markdown body (markdown) as an unpublished draft. Use a new idempotencyKey for each note.",
+    "retryDraft": "If the response is lost, resend the same input with the same idempotencyKey to avoid a duplicate. If you get CONFLICT, review the current draft before publishing.",
+    "publishDraft": "Only ask the agent to publish after checking the draft and its audience. With Read and write access, publish_note takes id, version, visibility and publishedRevision from that draft. Use null for publishedRevision on first publication.",
+    "restricted": "For restricted visibility, also send all handles in readers and coEditors from that version. Use an empty array for each empty list.",
     "title": "2. Set up your AI agent",
     "before": "Add your token to your AI agent. In the header, replace {placeholder} with its value.",
     "after": "Add your new token to your AI agent. It's already filled in in the header.",
@@ -2219,6 +2280,9 @@
     "usersGuide": "Everyone who has logged in at least once. Admins can also view other people's private notes and notes shown only to specific people. Disable an account, such as when someone leaves, to stop them from logging in. Changes are recorded in the audit log.",
     "help": "See <a>Help</a> for how to manage settings and users.",
     "readNote": "Read a note",
+    "export": "Export everyone’s public notes",
+    "exportGuide": "Download all public notes as Markdown files in a ZIP. Notes shown only to specific people, private notes, drafts, and attachments aren't included.",
+    "downloadNotes": "Download public notes",
     "readNoteGuide": "Open other people's private notes and notes shown only to specific people here. Each view is recorded in the audit log.",
     "users": "Users",
     "search": "Search by name, username, or email",
@@ -2367,12 +2431,14 @@
       "loginLinkUsed": "Logged in with a link issued on the server",
       "tokenIssued": "Issued the API token “{name}”",
       "tokenRevoked": "Revoked the API token “{name}”",
+      "ownNotesExported": "Exported their own notes",
       "notesExported": "Exported all public notes",
       "loginSettingsChanged": "Changed the login settings",
       "mailSettingsChanged": "Changed the email settings",
       "ssoSettingsChanged": "Changed the SSO settings",
       "semanticSearchSettingsChanged": "Changed the semantic search settings",
       "announcementChanged": "Changed the announcement",
+      "siteGuideChanged": "Changed “About this site”",
       "mailTemplateChanged": "Changed the email text ({kind})",
       "usageRecordsChanged": "Changed the usage record settings"
     }
@@ -2545,6 +2611,7 @@
     "mailGuide": "These settings control the server used to send email. Changes apply from the next email and are recorded in the <a>audit log</a>.",
     "mailTemplatesGuide": "The subjects and bodies of the emails the app sends. Changes apply from the next email and are recorded in the <a>audit log</a>. Each email uses the language its recipient has chosen.",
     "semanticSearchGuide": "These settings let people find notes that are similar in meaning even if the words differ. Changes apply from the next search and are recorded in the <a>audit log</a>. You can check whether the index is ready on the <b>delivery status</b> page.",
+    "siteGuideGuide": "The text shown on <about>About this site</about> in the menu. Describe the site's purpose and rules in the same Markdown as notes. Changes are shown to everyone as soon as you save, and are recorded in the <a>audit log</a>.",
     "announcementGuide": "An announcement shown to everyone who's logged in. Use it for things like planned maintenance. Changes are recorded in the <a>audit log</a>.",
     "usageRecordsGuide": "These settings decide how records of searches, note views, and other usage are kept. Anyone can see the current settings in <b>About usage records</b>. Changes are recorded in the <a>audit log</a>."
   },
@@ -2574,6 +2641,7 @@
     "pages": "Global settings pages",
     "page": {
       "general": "General",
+      "siteGuide": "About this site",
       "announcement": "Announcement",
       "login": "Login",
       "sso": "SSO",
@@ -2703,6 +2771,24 @@
       "dimensions": "The model at {url} can't be used. Use a model that returns 512-dimensional embeddings.",
       "model_mismatch": "The model loaded by {url} doesn't match what you entered. It has loaded {model}, revision {revision}."
     }
+  },
+  "SiteGuideForm": {
+    "language": "Language to edit",
+    "name": {
+      "ja": "Japanese",
+      "en": "English"
+    },
+    "body": {
+      "ja": "Japanese text",
+      "en": "English text"
+    },
+    "empty": "The {label} is empty. Enter some text, or select “Restore the default text”.",
+    "uploading": "Wait for the attachments to finish uploading, then select “Save” again.",
+    "uploadFailed": "Some attachments couldn't be uploaded. Upload them again or cancel them, then save.",
+    "tooComplex": "Couldn't save because the text is too long or too complex. Shorten it, then try again.",
+    "reset": "Restore the default text",
+    "resetGuide": "This replaces the text in the selected language with the default text. It isn't applied until you select “Save”.",
+    "confirm": "Change the “About this site” text shown to everyone"
   },
   "AnnouncementForm": {
     "message": "Announcement text",

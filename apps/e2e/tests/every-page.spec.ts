@@ -17,6 +17,7 @@ const PAGES: Record<string, (places: Places) => string | string[]> = {
   '/admin/deliveries': () => '/admin/deliveries',
   '/admin/notes/[id]': ({ note }) => `/admin/notes/${note}`,
   '/admin/settings': () => '/admin/settings',
+  '/admin/settings/about': () => '/admin/settings/about',
   '/admin/settings/announcement': () => '/admin/settings/announcement',
   '/admin/settings/login': () => '/admin/settings/login',
   '/admin/settings/mail': () => '/admin/settings/mail',
@@ -30,7 +31,11 @@ const PAGES: Record<string, (places: Places) => string | string[]> = {
   '/admin/usage/read': () => '/admin/usage/read',
   '/admin/usage/write': () => '/admin/usage/write',
   '/admin/webhooks': () => '/admin/webhooks',
-  '/attachments/[id]': ({ attachment }) => `/attachments/${attachment}`,
+  '/attachments/[id]': ({ attachment, pdf, csv, note }) => [
+    `/attachments/${attachment}`,
+    `/attachments/${pdf}?source=${note}`,
+    `/attachments/${csv}?source=${note}`,
+  ],
   '/bookmarks': () => '/bookmarks',
   '/books': () => ['/books', '/books?q=never_ends_404'],
   '/books/[id]': ({ book }) => `/books/${book}`,
@@ -251,6 +256,13 @@ async function problems(page: Page, path: string, largeText: boolean): Promise<s
     name: /^(ページを表示できませんでした|ページが見つかりません|Couldn't show the page|Page not found)$/,
   });
   if ((await failed.count()) > 0) errors.push(await failed.first().innerText());
+  if (path.startsWith('/attachments/')) {
+    const { pdf, csv } = savedPlaces();
+    if (path.startsWith(`/attachments/${pdf}?`))
+      await expect(page.locator('main section p').filter({ hasText: 'Paper' })).toHaveCount(2);
+    if (path.startsWith(`/attachments/${csv}?`))
+      await expect(page.locator('main pre')).toContainText('item,qty');
+  }
   errors.push(...(await inspect(page)));
   if (largeText) {
     const large = await withLargeText(page, async () => [
@@ -320,13 +332,18 @@ const sweepTest = test.extend<object, { shared: Page }>({
   shared: [
     async ({ browser }, use, { project }) => {
       const context = await browser.newContext({ ...project.use, storageState: ADMIN_STATE });
-      // 開いただけで画面が書き込むもの（通知の既読、閲覧と利用の記録）は、API に届けずに成功の応答を返す。どのページも
-      // 同じデータを同時に開くので、本当に書き込むと、ベルの数などがほかのページを開く順番で変わる
+      // 開いただけで画面が書き込むもの（通知の既読、閲覧と利用の記録、案内を見たこと）は、API に届けずに成功の応答を返す。どのページも
+      // 同じデータを同時に開くので、本当に書き込むと、ベルの数やトップの案内のカードなどがほかのページを開く順番で変わる
       await context.route(/\/api\/v1\/notifications\/(seen|read)$/, (route) =>
-        route.fulfill({ json: { unseen: 0, followed: false } }),
+        route.fulfill({ json: { unseen: 0, unread: 0, followed: false } }),
       );
       await context.route(/\/api\/v1\/(usage-events|notes\/[^/]+\/views)$/, (route) =>
         route.fulfill({ status: 204 }),
+      );
+      await context.route(/\/api\/v1\/me$/, (route) =>
+        route.request().postDataJSON()?.siteGuideSeen === true
+          ? route.fulfill({ json: {} })
+          : route.fallback(),
       );
       await use(await context.newPage());
       await context.close();

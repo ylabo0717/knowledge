@@ -32,10 +32,6 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     writes: ['notes.pin', 'notes.unpin'],
     why: '自分の一覧の並びだけが変わる',
   },
-  'app/notes/[id]/notification-reader.tsx': {
-    writes: ['notifications.read'],
-    why: '自分の通知を既読にするだけ',
-  },
   'app/notes/[id]/revisions/[number]/restore-button.tsx': {
     writes: ['revisions.restore'],
     why: '戻す先は、公開していない下書き',
@@ -53,8 +49,8 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     why: '下書きは人に見えない。公開（公開範囲と読める人も一緒に変える）は publish-dialog、引き継ぎは being-edited が確かめる',
   },
   'app/notification-bell.tsx': {
-    writes: ['notifications.read', 'notifications.seen'],
-    why: '自分の通知を既読にするだけ',
+    writes: ['notifications.seen'],
+    why: '自分の通知を見たことにするだけ',
   },
   'app/settings/editor-mode-form.tsx': {
     writes: ['me.update'],
@@ -84,7 +80,7 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     writes: ['browserApi'],
     why: '今日のメモを探すだけ',
   },
-  'app/use-read-all.ts': {
+  'lib/notification-reads.ts': {
     writes: ['notifications.read'],
     why: '自分の通知を既読にするだけ',
   },
@@ -111,6 +107,10 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
   'lib/send-follow.ts': {
     writes: ['browserApi'],
     why: '自分に届く知らせとトップだけが変わる。フォローしたことは相手に見えない',
+  },
+  'lib/site-guide-seen.ts': {
+    writes: ['me.update'],
+    why: '自分のトップの案内のカードが消えるだけ',
   },
   'lib/usage-recorder.ts': {
     writes: ['recordUsage'],

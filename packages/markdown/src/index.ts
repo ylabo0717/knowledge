@@ -1,4 +1,5 @@
 import {
+  attachmentLabel,
   decodedFilename,
   linkedNoteId,
   MENTION_HANDLE,
@@ -34,7 +35,7 @@ import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
 import { SKIP, visit } from 'unist-util-visit';
-import { remarkBareUrls } from './bare-url.ts';
+import { remarkBareUrls, sourceLength } from './bare-url.ts';
 import { remarkCjkEmphasis, STRIKETHROUGH } from './cjk-emphasis.ts';
 import { remarkContainerBlock } from './container-block.ts';
 import { remarkEscapedMarks, remarkRestoreMarks } from './escaped-marks.ts';
@@ -696,9 +697,13 @@ function fileOf(node: Element): { id: string; path: string } | undefined {
 }
 
 /** 添付ファイルへの、href と文字だけのリンク。文字がなければファイル名にする */
-function fileLink(path: string, label: string): Element {
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  const text = label.trim() === '' ? decodedFilename(name) : label;
+function fileLink(path: string, node: Element, markdown?: string): Element {
+  const name = decodedFilename(path.slice(path.lastIndexOf('/') + 1));
+  const label = textOf(node);
+  // 強調や HTML のコメントは変換後に記号や位置を失うので、貼り付け時のリンク名を原文と比べる
+  const start = node.position?.start.offset;
+  const original = start !== undefined && markdown?.startsWith(`[${attachmentLabel(name)}]`, start);
+  const text = label.trim() === '' || original ? name : label;
   return {
     type: 'element',
     tagName: 'a',
@@ -736,7 +741,7 @@ function splitEmbeds(node: HastContent, options: RenderOptions): HastContent[] {
  *
  * 名前で画像でないと決めたもの（isImageFile）も印にするので、読めるかも種類も、画面が読む人の権限で確かめる
  */
-function rehypeFileSlots(options: RenderOptions) {
+function rehypeFileSlots(options: RenderOptions, markdown: string) {
   return () => (tree: HastRoot) => {
     tree.children = tree.children.flatMap((node) => splitEmbeds(node, options));
     for (const node of tree.children) {
@@ -750,7 +755,7 @@ function rehypeFileSlots(options: RenderOptions) {
       node.properties = {
         className: [only.tagName === 'a' ? 'file-card-slot' : 'file-embed-slot'],
       };
-      node.children = [fileLink(file.path, textOf(only))];
+      node.children = [fileLink(file.path, only, markdown)];
     }
   };
 }
@@ -774,7 +779,7 @@ function rehypeFileImages(options: RenderOptions) {
       }
       // リンクの中では、リンクを入れ子にしない
       else if (!(parent.type === 'element' && parent.tagName === 'a')) {
-        parent.children[index] = fileLink(file.path, textOf(node));
+        parent.children[index] = fileLink(file.path, node);
       }
     });
   };
@@ -1292,6 +1297,65 @@ const schema: SanitizeSchema = {
   tagNames: [...(defaultSchema.tagNames ?? []), 'aside', 'figure', 'figcaption'],
 };
 
+function noteParser(source?: string) {
+  return (
+    unified()
+      .use(remarkParse)
+      .use(remarkGfm, STRIKETHROUGH)
+      // 日本語の文は空白を挟まずに書くので、強調の端と URL の終わりを読み分ける
+      .use(remarkCjkEmphasis)
+      .use(remarkBareUrls, { source })
+      .use(remarkContainerBlock)
+      // `$…$` は remark-math の既定だと「$5 と $10」も数式になるので、Pandoc と同じ決まりで別に読む
+      .use(remarkMath, { singleDollarTextMath: false })
+      .use(remarkMathText)
+      // 題の中の記号をほかの記法と読まないよう、[[タイトル]] はどの記法より先に読む
+      .use(remarkWikiLinkSyntax)
+  );
+}
+
+/** 元の Markdown のうち、添付へのリンク先だけを差し替える範囲。裸の URL はリンク記法に変える。 */
+export interface AttachmentLink {
+  id: string;
+  url: string;
+  range: { from: number; to: number; bare: boolean } | null;
+}
+
+export function attachmentLinks(markdown: string, origin: string): AttachmentLink[] {
+  const tree = noteParser(markdown).parse(markdown);
+  const links: AttachmentLink[] = [];
+  visit(tree, (node) => {
+    if (node.type !== 'link' && node.type !== 'image' && node.type !== 'definition') return;
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (!node.url.includes('/files/')) return;
+    const url = URL.parse(node.url, origin);
+    if (!url || url.origin !== origin || url.username || url.password) return;
+    const id = FILE_PATH.exec(url.pathname)?.[1];
+    if (!id) return;
+    // 書き換える範囲を確定できないときも、同梱しなかった URL を呼び出し元に返す。
+    const link: AttachmentLink = { id, url: url.href, range: null };
+    links.push(link);
+    if (start === undefined || end === undefined) return;
+    const source = markdown.slice(start, end);
+    const bare = node.type === 'link' && !source.startsWith('[');
+    if (bare) {
+      link.range = { from: start, to: end, bare };
+      return;
+    }
+    const marker = node.type === 'definition' ? ']:' : '](';
+    const labelEnd = node.type === 'link' ? node.children.at(-1)?.position?.end.offset : undefined;
+    const at = source.indexOf(marker, (labelEnd ?? start) - start);
+    if (at < 0) return;
+    const prefix = /^\s*<?/.exec(source.slice(at + 2))?.[0] ?? '';
+    const from = start + at + 2 + prefix.length;
+    const length = sourceLength(markdown.slice(from, end), node.url);
+    if (length < 0) return;
+    link.range = { from, to: from + length, bare };
+  });
+  return links.sort((a, b) => (a.range?.from ?? -1) - (b.range?.from ?? -1));
+}
+
 export async function renderNote(
   markdown: string,
   options: RenderOptions = {},
@@ -1305,18 +1369,7 @@ export async function renderNote(
     afterNumbers: new Set(),
   };
   const headings: Heading[] = [];
-  const file = await unified()
-    .use(remarkParse)
-    .use(remarkGfm, STRIKETHROUGH)
-    // 日本語の文は空白を挟まずに書くので、強調の端と URL の終わりを読み分ける
-    .use(remarkCjkEmphasis)
-    .use(remarkBareUrls)
-    .use(remarkContainerBlock)
-    // `$…$` は remark-math の既定だと「$5 と $10」も数式になるので、Pandoc と同じ決まりで別に読む
-    .use(remarkMath, { singleDollarTextMath: false })
-    .use(remarkMathText)
-    // 題の中の記号をほかの記法と読まないよう、[[タイトル]] はどの記法より先に読む
-    .use(remarkWikiLinkSyntax)
+  const file = await noteParser()
     .use(remarkEscapedMarks)
     .use(remarkUrlSchemes)
     .use(remarkWikiLinks(options, collected))
@@ -1332,7 +1385,7 @@ export async function renderNote(
     .use(rehypeNoteLinks(collected))
     .use(rehypeHeadingAnchors(headings))
     .use(rehypeNoteCardSlots)
-    .use(rehypeFileSlots(options))
+    .use(rehypeFileSlots(options, markdown))
     .use(rehypeFileImages(options))
     .use(rehypeTextContexts(headings, collected))
     .use(rehypeLinkPreviewSlots)

@@ -4,7 +4,7 @@ You can edit a published note at any time. Earlier versions are kept, so you can
 
 ## Edit a note
 
-Open your note.
+Open your note. The posted and updated times and the times in version history use Japan Standard Time (JST, UTC+9).
 
 ![Your own note, with numbers on Edit, History, and Move to trash](/manual/en/edit-and-delete-read.png)
 
@@ -39,6 +39,14 @@ When you select **Move to trash**, the note goes to the trash and others can no 
 2. Select **Permanently delete** to delete it right away. You can't undo this.
 
 Notes are deleted permanently after 30 days in the trash. You can open the trash from the menu.
+
+## Download your notes
+
+On My page, click **Download my notes**. Choose **All my notes** or **Select notes**, check the notes you want, then click **Download**.
+
+Extract the ZIP and open each folder’s `README.md` in the Markdown preview in VS Code. Keep the `files` folder beside it so images display. Attachments you cannot access are omitted.
+
+The ZIP includes the latest saved version of notes you own across all visibility levels, except notes in the trash. Check before sharing it because it can include unpublished drafts and edits.
 
 ## If something goes wrong
 

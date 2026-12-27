@@ -39,12 +39,18 @@ const value = '${UNBROKEN}${UNBROKEN}';
 > 引用した ${LONG_URL}
 `;
 
-/** 2 ページの PDF。文字も絵もなく、場所の表（xref）を省いた小さいもの（読む側が組み立て直す） */
+/** 2 ページの PDF。両方に同じ語を置き、場所の表（xref）を省いた小さいもの（読む側が組み立て直す） */
 const PDF = `%PDF-1.4
 1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
 2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2/MediaBox[0 0 480 270]>>endobj
-3 0 obj<</Type/Page/Parent 2 0 R>>endobj
-4 0 obj<</Type/Page/Parent 2 0 R>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/Contents 5 0 R/Resources 6 0 R>>endobj
+4 0 obj<</Type/Page/Parent 2 0 R/Contents 5 0 R/Resources 6 0 R>>endobj
+5 0 obj<</Length 37>>stream
+BT /F1 16 Tf 12 200 Td (Paper) Tj ET
+endstream
+endobj
+6 0 obj<</Font<</F1 7 0 R>>>>endobj
+7 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
 trailer<</Root 1 0 R>>
 %%EOF`;
 
@@ -58,7 +64,7 @@ export async function call<T>(page: Page, method: string, path: string, sent: Se
   return (response.status() === 204 ? undefined : await response.json()) as T;
 }
 
-const upload = (page: Page, name: string, mimeType: string, content: string) =>
+export const upload = (page: Page, name: string, mimeType: string, content: string) =>
   call<{ id: string; url: string }>(page, 'POST', '/attachments', {
     // ブラウザーが、同じサイトの画面からの送信に付けるもの
     headers: { 'Sec-Fetch-Site': 'same-origin' },
@@ -156,19 +162,25 @@ async function failingWebhook(admin: Page) {
   }).toPass();
 }
 
-/** 本文の中でめくれる PDF を送り、読み終えるまで待つ。読み終えるまで、画面はめくる枠を出さない。本文に書く URL を返す */
-async function readableSlides(page: Page): Promise<string> {
-  const { id, url } = await upload(page, `${UNBROKEN}.pdf`, 'application/pdf', PDF);
+async function readableFiles(page: Page) {
+  const pdf = await upload(page, `${UNBROKEN}.pdf`, 'application/pdf', PDF);
+  const csv = await upload(
+    page,
+    `${UNBROKEN}.csv`,
+    'text/csv',
+    `item,qty\n${UNBROKEN},42\n${'Paper,1\n'.repeat(12500)}`,
+  );
   await runJob('attachments.read-contents');
-  await expect(async () => {
-    const { content } = await call<{ content: { status: string } }>(
-      page,
-      'GET',
-      `/attachments/${id}`,
-    );
-    expect(content.status).toBe('read');
-  }).toPass();
-  return url;
+  for (const { id } of [pdf, csv])
+    await expect(async () => {
+      const { content } = await call<{ content: { status: string } }>(
+        page,
+        'GET',
+        `/attachments/${id}`,
+      );
+      expect(content.status).toBe('read');
+    }).toPass();
+  return { pdf, csv };
 }
 
 /** ページを開くのに要る ID など */
@@ -177,6 +189,8 @@ export interface Places {
   note: string;
   draft: string;
   attachment: string;
+  pdf: string;
+  csv: string;
   token: string;
   tag: string;
   handle: string;
@@ -190,9 +204,10 @@ export interface Places {
  */
 export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Places> {
   const tag = unique(LONG_TAG);
+  const { pdf, csv } = await readableFiles(owner);
   const note = await published(owner, {
     title: LONG_TITLE,
-    markdown: `${BODY}\n![${UNBROKEN}](${await readableSlides(owner)})\n`,
+    markdown: `${BODY}\n![${UNBROKEN}](${pdf.url})\n\n[CSV](${csv.url})\n`,
     tags: [tag, UNBROKEN.slice(0, 50)],
   });
   const numbers = Array.from({ length: MANY }, (_, i) => i);
@@ -307,6 +322,8 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
     note,
     draft: untitled[0]?.id ?? '',
     attachment: attachment.id,
+    pdf: pdf.id,
+    csv: csv.id,
     token: token.id,
     tag,
     handle: me.handle,

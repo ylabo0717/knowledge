@@ -11,6 +11,8 @@ vi.mock('server-only', () => ({}));
 /** API サーバーの代わり。受け取った要求を記録し、決まった応答を返す */
 let received: { method?: string; url?: string; headers: IncomingHttpHeaders; body: string };
 let server: Server;
+/** 終わらない応答（ZIP の書き出し）の接続を、画面サーバーが切ったときに呼ぶ */
+let gaveUp = () => {};
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -23,6 +25,11 @@ beforeAll(async () => {
         headers: req.headers,
         body: Buffer.concat(chunks).toString(),
       };
+      if (req.url === '/api/v1/notes.zip' || req.url === '/api/v1/me/notes.zip') {
+        res.on('close', () => gaveUp());
+        res.write('a');
+        return;
+      }
       if (req.url?.startsWith('/html/')) {
         res.writeHead(302, { location: '/attachments/a1' }).end();
         return;
@@ -136,5 +143,32 @@ describe('proxy', () => {
     );
     expect(res.status).toBe(409);
     expect(received.url).toBe('/api/v1/health');
+  });
+
+  it.each([
+    ['GET', '/api/v1/notes.zip'],
+    ['POST', '/api/v1/me/notes.zip'],
+  ])('読む人が途中でやめたら、API サーバーへの要求もやめる（%s %s）', async (method, path) => {
+    const stopped = new Promise<void>((resolve) => {
+      gaveUp = resolve;
+    });
+    const reader = new AbortController();
+    const res = await proxy(
+      new NextRequest(`http://localhost:3000${path}`, { method, signal: reader.signal }),
+    );
+    expect(res.status).toBe(200);
+    reader.abort();
+    await stopped;
+  });
+
+  it('書き込みは、書いた人がページを離れても API サーバーへ届ける', async () => {
+    const res = await proxy(
+      new NextRequest('http://localhost:3000/api/v1/notes/n1', {
+        method: 'PATCH',
+        body: '{}',
+        signal: AbortSignal.abort(),
+      }),
+    );
+    expect(res.status).toBe(409);
   });
 });

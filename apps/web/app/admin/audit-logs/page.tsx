@@ -136,6 +136,7 @@ function Description({ log }: { log: AuditLog }) {
     return t('action.semanticSearchSettingsChanged');
   }
   if (log.action === 'settings.announcement_changed') return t('action.announcementChanged');
+  if (log.action === 'settings.site_guide_changed') return t('action.siteGuideChanged');
   if (log.action === 'settings.usage_records_changed') {
     return t('action.usageRecordsChanged');
   }
@@ -143,7 +144,8 @@ function Description({ log }: { log: AuditLog }) {
   if (log.action === 'user.sso_linked') {
     return <Wrapped>{t('action.ssoLinked', { issuer: log.detail ?? '' })}</Wrapped>;
   }
-  if (log.action === 'notes.exported') return t('action.notesExported');
+  if (log.action === 'notes.exported')
+    return t(log.detail === 'own' ? 'action.ownNotesExported' : 'action.notesExported');
   if (log.action === 'token.issued' || log.action === 'token.revoked') {
     const action = log.action === 'token.issued' ? 'tokenIssued' : 'tokenRevoked';
     return <Wrapped>{t(`action.${action}`, { name: log.detail ?? '' })}</Wrapped>;

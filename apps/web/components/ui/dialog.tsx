@@ -75,7 +75,7 @@ const SIZES = {
   fit: 'my-auto h-fit max-h-[calc(100dvh-32px)] w-[min(40rem,calc(100vw-32px))] p-5',
   wide: 'my-auto h-fit max-h-[calc(100dvh-32px)] w-[min(64rem,calc(100vw-16px))] p-3 sm:p-5',
   screen: 'my-auto h-[calc(100dvh-16px)] w-[calc(100vw-16px)] p-3',
-  top: 'mt-4 mb-auto h-fit max-h-[calc(100dvh-32px)] w-[min(40rem,calc(100vw-32px))] p-4 sm:mt-[10dvh] sm:max-h-[80dvh]',
+  top: 'mt-4 mb-auto h-fit max-h-[calc(100dvh-32px)] w-[min(40rem,calc(100vw-32px))] p-4 sm:mt-[10dvh] sm:max-h-[80dvh] [@media(max-height:26rem)]:mt-1 [@media(max-height:26rem)]:max-h-[calc(100dvh-8px)] [@media(max-height:26rem)]:gap-1 [@media(max-height:26rem)]:p-2',
 };
 
 /**

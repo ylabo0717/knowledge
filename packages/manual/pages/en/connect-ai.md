@@ -34,7 +34,9 @@ After you create the token, the token and the commands you need are shown.
 
 The token is shown only this once. Don't show it to other people. The AI can also read your private notes.
 
-When you're done, ask the AI something like “Search knowledge for notes about …”.
+When you're done, ask the AI something like “Search knowledge for notes about …”. knowledge tells the AI to read the rules in “About this site” before it writes a note, and to follow them.
+
+Under **How to create, retry and publish a draft**, you can check which arguments to send. If you lose the response to `create_note`, retry with the same input and `idempotencyKey`. Check the draft and its audience before you ask the agent to run `publish_note`.
 
 ## When you no longer need it
 

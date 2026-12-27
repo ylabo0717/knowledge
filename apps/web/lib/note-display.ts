@@ -70,7 +70,7 @@ export function noteWords(t: Words<'NoteWords'>, locale: Locale) {
     joinTags: (tags: readonly string[]): string => tags.join(t('tagSeparator')),
 
     /** 日時（日本時間） */
-    formatDateTime: (iso: string): string => formats[locale].format(new Date(iso)),
+    formatDateTime: (iso: string): string => `${formats[locale].format(new Date(iso))} JST`,
 
     /** 一覧のカードに出す、いまからどれだけ前かの短い言い方 */
     relativeTime: (iso: string, now: Date): string => relativeTime(iso, now, t, locale),

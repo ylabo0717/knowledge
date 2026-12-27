@@ -45,6 +45,7 @@ const alice: User = {
   },
   avatarId: null,
   profileConfirmed: true,
+  siteGuideSeen: true,
   introduction: { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null },
   pickedNoteIds: [],
 };

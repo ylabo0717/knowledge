@@ -30,6 +30,7 @@ const logs = [
   log('settings.sso_changed'),
   log('settings.semantic_search_changed'),
   log('settings.announcement_changed'),
+  log('settings.site_guide_changed', '{"ja":"a","en":"b"}'),
   log('settings.usage_records_changed'),
   log('settings.mail_template_changed', '{"kind":"approved"}'),
   { ...log('user.login_blocked'), actor: null },
@@ -38,6 +39,7 @@ const logs = [
   log('token.issued', '検索用'),
   log('token.revoked', '検索用'),
   log('notes.exported'),
+  log('notes.exported', 'own'),
   { ...log('user.role_changed', 'admin'), actor: null },
   { ...log('user.approved'), actor: null },
   // バックアップから戻して、いなくなった人
@@ -90,6 +92,7 @@ it('ユーザーへの操作と設定の変更を、それぞれの文で出す'
     'API トークン「検索用」を発行',
     'API トークン「検索用」を失効',
     '公開ノートをまとめて書き出し',
+    '自分のノートを書き出し',
     '設定（ADMIN_EMAILS）ボブの役割を「管理者」に変更',
     '設定（ADMIN_EMAILS）ボブを承認',
     '不明API トークン「戻す前」を発行',

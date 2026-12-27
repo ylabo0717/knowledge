@@ -34,6 +34,7 @@ const toMeOutput = (user: User, settings: SiteSettings): z.input<typeof meSchema
   disabled: user.disabled,
   role: user.role,
   profileConfirmed: user.profileConfirmed,
+  siteGuideSeen: user.siteGuideSeen,
   editorMode: user.editorMode,
   locale: user.locale,
   defaultEditorMode: settings.defaultEditorMode,

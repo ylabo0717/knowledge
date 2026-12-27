@@ -7,6 +7,7 @@ import { setupLogger } from '@knowledge/logger';
 import { traverseContractProcedures } from '@orpc/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type AppDeps, createApp } from './app.js';
+import { SESSION_COOKIE } from './authenticate.js';
 
 /** ここで確かめる要求は依存に触れない。触れたら 500 になって分かるよう、呼ばれたら失敗する依存を渡す */
 const untouched = (): never => {
@@ -32,6 +33,50 @@ describe('API', () => {
     },
   );
 
+  it.each([
+    ['GET', '/html/a/b'],
+    ['POST', '/html/a'],
+    ['GET', '/nothing'],
+  ])(
+    '当たる経路のない %s %s を並べて送っても、互いに待ち続けずに 404 を返す',
+    async (method, path) => {
+      const app = createApp(deps);
+      const all = await Promise.all(
+        Array.from({ length: 12 }, () => app.request(path, { method })),
+      );
+      expect(new Set(all.map(({ status }) => status))).toEqual(new Set([404]));
+    },
+  );
+
+  it.each([
+    ['/api/v1/me', { cookie: `${SESSION_COOKIE}=alice` }],
+    ['/files/x/a.png', { cookie: `${SESSION_COOKIE}=alice` }],
+    ['/html/x', { cookie: `${SESSION_COOKIE}=alice`, 'sec-fetch-dest': 'iframe' }],
+    ['/mcp', { authorization: 'Bearer alice' }],
+  ])(
+    '%s へ同じログインかトークンで並べて送った要求は、6 件ずつ進める',
+    async (path, headers: Record<string, string>) => {
+      // 認証で止め、そこまで進んだ数を数える
+      const reached: (() => void)[] = [];
+      const findBySecret = () => new Promise<null>((resolve) => reached.push(() => resolve(null)));
+      const app = createApp({
+        ...deps,
+        clock: { now: () => new Date(0) },
+        sessions: { ...deps.sessions, findBySecret },
+        tokens: { ...deps.tokens, findBySecret },
+      });
+      const settle = () => new Promise((resolve) => setImmediate(resolve));
+      const all = Array.from({ length: 8 }, () => app.request(path, { headers }));
+      await settle();
+      expect(reached).toHaveLength(6);
+      while (reached.length > 0) {
+        for (const release of reached.splice(0)) release();
+        await settle();
+      }
+      await Promise.all(all);
+    },
+  );
+
   const deps: AppDeps = {
     notes: {
       create: untouched,
@@ -40,6 +85,7 @@ describe('API', () => {
       list: untouched,
       findSummaries: untouched,
       listPublicAfter: untouched,
+      listOwnDraftsAfter: untouched,
       findPublishedBodies: untouched,
       countTags: untouched,
       latestPublicLink: untouched,
@@ -84,6 +130,7 @@ describe('API', () => {
     attachments: {
       create: untouched,
       findById: untouched,
+      contentCounts: untouched,
       listPendingContents: untouched,
       postponeContent: untouched,
       saveContent: untouched,
@@ -361,7 +408,7 @@ describe('API', () => {
       return { ...doc, operations, namesOf };
     };
 
-    it('契約の操作のうち画面サーバー専用のものを除いたすべてと、手続きでない GET /notes/{id}.md と GET /notes.zip を載せる', async () => {
+    it('契約の操作のうち画面サーバー専用のものを除いたすべてと、手続きでない Markdown と ZIP の操作を載せる', async () => {
       const routes: string[] = [];
       traverseContractProcedures({ path: [], router: contract }, ({ contract: procedure }) => {
         const { method, path } = procedure['~orpc'].route;
@@ -376,19 +423,21 @@ describe('API', () => {
           ...routes.filter((route) => route !== internal),
           'GET /notes/{id}.md',
           'GET /notes.zip',
+          'POST /me/notes.zip',
         ].sort(),
       );
     });
 
-    it('ファイルを受け取る操作は multipart/form-data だけ、ほかの本文は application/json だけを示す', async () => {
+    it('自分の書き出しはフォーム、ファイルは multipart/form-data、ほかの本文は application/json だけを示す', async () => {
       const { namesOf } = await readDocument();
       const accepting = (mediaType: string) =>
         namesOf(({ requestBody }) => Object.keys(requestBody?.content ?? {}).includes(mediaType));
       const withBody = namesOf(({ requestBody }) => requestBody !== undefined);
       const files = ['POST /attachments', 'POST /attachments/uploads/{secret}', 'PUT /me/avatar'];
       expect(accepting('multipart/form-data')).toEqual(files);
+      expect(accepting('application/x-www-form-urlencoded')).toEqual(['POST /me/notes.zip']);
       expect(accepting('application/json')).toEqual(
-        withBody.filter((name) => !files.includes(name)),
+        withBody.filter((name) => !files.includes(name) && name !== 'POST /me/notes.zip'),
       );
     });
 
@@ -430,6 +479,7 @@ describe('API', () => {
         'GET /me/tokens',
         'GET /me/tokens/{tokenId}/writes',
         'PATCH /me',
+        'POST /me/notes.zip',
         'POST /me/tokens',
         'POST /me/tokens/{tokenId}/revert',
         'POST /notes/{id}/takeover',
@@ -440,7 +490,9 @@ describe('API', () => {
       ]);
       const under = (group: RegExp) =>
         [...operations.keys()].filter((name) => group.test(name)).toSorted();
-      expect(securityIs([{ sessionCookie: ['admin'] }])).toEqual(under(/ \/admin\//));
+      expect(securityIs([{ sessionCookie: ['admin'] }])).toEqual(
+        under(/ \/admin\/|^GET \/notes\.zip$/),
+      );
       expect(securityIs([{ bearerAuth: ['usage:read'] }, { sessionCookie: ['admin'] }])).toEqual(
         under(/ \/usage\//),
       );
@@ -453,12 +505,7 @@ describe('API', () => {
     it('トークンに要るスコープを、読む操作は notes:read、下書きを書く操作は notes:draft、ほかの書く操作は notes:write と示す', async () => {
       const { operations } = await readDocument();
       const security = (name: string) => operations.get(name)?.security;
-      for (const name of [
-        'GET /notes/{id}',
-        'GET /notes/{id}.md',
-        'GET /notes.zip',
-        'GET /search',
-      ]) {
+      for (const name of ['GET /notes/{id}', 'GET /notes/{id}.md', 'GET /search']) {
         expect(security(name)).toEqual([{ bearerAuth: ['notes:read'] }, { sessionCookie: [] }]);
       }
       for (const name of ['PATCH /notes/{id}', 'POST /attachments', 'POST /preview']) {

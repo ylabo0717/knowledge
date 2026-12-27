@@ -2,6 +2,7 @@ import {
   type AdminUserListQuery,
   type ApiTokenRepository,
   type AuditLogRepository,
+  authorSearchText,
   avatarStorageKey,
   type LoginCodeRepository,
   listMentionCandidates,
@@ -76,6 +77,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         },
         avatarId: null,
         profileConfirmed: false,
+        siteGuideSeen: false,
         introduction: { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null },
         pickedNoteIds: [],
       });
@@ -429,6 +431,20 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         profileConfirmed: true,
       });
       expect(await f.repository.findByHandle(user.handle)).toMatchObject({ displayName: 'やまだ' });
+    });
+
+    it('案内を見たことを覚え、ほかの設定を変えても、入り直しても戻らない', async () => {
+      const f = await create();
+      const d = newEmail();
+      const user = await f.repository.signIn(d, at);
+      expect(await f.repository.updateProfile(user.id, { siteGuideSeen: true })).toEqual({
+        ...user,
+        siteGuideSeen: true,
+      });
+      expect(await f.repository.updateProfile(user.id, { locale: 'en' })).toMatchObject({
+        siteGuideSeen: true,
+      });
+      expect(await f.repository.signIn(d, at)).toMatchObject({ siteGuideSeen: true });
     });
 
     it('自己紹介を書き換える。最近の興味の日時は、興味が変わったときだけ新しくし、空にすると消える', async () => {
@@ -1149,6 +1165,24 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
       expect(await mine({ handle: `${prefix}-y`, pending: true })).toEqual(['z', 'a', 'b']);
       expect(await mine({ handle: `${prefix}-z`, pending: true })).toEqual(['a', 'b']);
       expect(await mine({ handle: `${prefix}-a`, pending: false })).toEqual(['b']);
+    });
+
+    it('メンション候補と管理者の一覧は、英字の表記差を吸収し、仮名の濁点は区別する', async () => {
+      const { repository: users } = await create();
+      const key = crypto.randomUUID().slice(0, 8);
+      const viewer = { kind: 'session', userId: crypto.randomUUID(), role: 'member' } as const;
+      const person = await users.signIn(`person-${key}@example.com`, at, {
+        displayName: `Renée O’Connor ガ${key}`,
+      });
+      for (const [q, ids] of [
+        [`@Renee O'Connor ガ${key}`, [person.id]],
+        [`カ${key}`, []],
+      ] as const) {
+        const mentions = await listMentionCandidates({ users }, viewer, { q, limit: 3 });
+        const admins = await users.list({ ...everyone, text: authorSearchText(q) });
+        expect(mentions.map((u) => u.id)).toEqual(ids);
+        expect(admins.map((u) => u.id)).toEqual(ids);
+      }
     });
 
     it('一覧は、表示名・ユーザー名・メールアドレスのどれかに文字を含む人に絞れる。% と _ もただの文字として比べる', async () => {

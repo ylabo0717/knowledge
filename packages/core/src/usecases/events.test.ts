@@ -73,6 +73,7 @@ const person = (id: string): User => ({
   },
   avatarId: null,
   profileConfirmed: true,
+  siteGuideSeen: true,
   introduction: { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null },
   pickedNoteIds: [],
 });
@@ -156,6 +157,7 @@ function setup(
     findLinkPreviews: unused,
     findRevisionNumbers: unused,
     hasSharedNotes: unused,
+    listOwnDraftsAfter: unused,
     listPublicAfter: unused,
     findPublishedBodies: unused,
     countTags: unused,

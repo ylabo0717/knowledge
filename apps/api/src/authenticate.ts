@@ -89,7 +89,7 @@ interface DefinedError {
 }
 
 /**
- * 手続きにしない Hono のルートの認証。signedIn と requireScope と同じことを確かめ、通れば要求の持ち主を、
+ * 手続きにしない Hono のルートの認証。契約に沿ってトークンの可否とスコープを確かめ、通れば要求の持ち主を、
  * 通らなければ契約の文言で 401 か 403 の応答を返す
  */
 export async function authenticateRoute(
@@ -97,7 +97,11 @@ export async function authenticateRoute(
   c: Context,
   procedure: {
     '~orpc': {
-      meta: { auth: Extract<OperationAuth, { kind: 'signedIn' }> & { scope: TokenScope } };
+      meta: {
+        auth:
+          | { kind: 'signedIn'; scope: TokenScope }
+          | { kind: 'session' | 'admin'; recentLogin?: never };
+      };
       errorMap: { UNAUTHORIZED: DefinedError; FORBIDDEN: DefinedError };
     };
   },
@@ -114,7 +118,10 @@ export async function authenticateRoute(
     response.headers.set('www-authenticate', 'Bearer');
     return response;
   }
-  if (viewer.kind === 'token' && !hasScope(viewer.scopes, meta.auth.scope)) {
+  if (
+    viewer.kind === 'token' &&
+    (meta.auth.kind !== 'signedIn' || !hasScope(viewer.scopes, meta.auth.scope))
+  ) {
     const { status, message } = errorMap.FORBIDDEN;
     return problemResponse(toProblem({ code: 'FORBIDDEN', status, message }));
   }

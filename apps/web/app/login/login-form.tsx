@@ -6,7 +6,7 @@ import {
   LOGIN_CODE_LIFETIME_MINUTES,
 } from '@knowledge/contract';
 import { isDefinedError, ORPCError, safe } from '@orpc/client';
-import { type Locale, useLocale, useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { CodeInput } from '../../components/ui/code-input';
@@ -52,15 +52,9 @@ function useLoginError() {
  * メールアドレスにコードを送り、届いたコードでログインする 2 段階のフォーム。
  * コードはこのブラウザーの Cookie と結びつくので、メールを開いた端末ではなくこの画面に入力する。
  * alternative は SSO のボタンの下に置くとき。主なボタンを SSO に譲り、入力欄に最初の焦点を当てない。
- * chosen はこの端末で選んだ言語。ログインに添えると、本人がまだ選んでいなければ API が本人の言語にする
+ * 本人の言語が未設定なら、API がログイン時に画面の言語を保存する
  */
-export function LoginForm({
-  chosen,
-  alternative = false,
-}: {
-  chosen: Locale | undefined;
-  alternative?: boolean;
-}) {
+export function LoginForm({ alternative = false }: { alternative?: boolean }) {
   const t = useTranslations('LoginForm');
   const locale = useLocale();
   const errorMessage = useLoginError();
@@ -83,7 +77,6 @@ export function LoginForm({
   if (sentTo !== null) {
     return (
       <CodeStep
-        chosen={chosen}
         description={t.rich('codeSent', {
           strong: (text) => <strong className="font-semibold">{text}</strong>,
           email: sentTo,
@@ -134,17 +127,10 @@ export function LoginForm({
  * 同じアドレスのアカウントに SSO のアカウントをつなぐ前に、届いたコードを入れるフォーム。
  * コードは SSO でログインし直すと送り直されるので、startHref（SSO を始めるリンク先）を出す
  */
-export function SsoLinkForm({
-  chosen,
-  startHref,
-}: {
-  chosen: Locale | undefined;
-  startHref: string;
-}) {
+export function SsoLinkForm({ startHref }: { startHref: string }) {
   const t = useTranslations('LoginForm');
   return (
     <CodeStep
-      chosen={chosen}
       description={t('ssoLinkCodeSent', {
         digits: LOGIN_CODE_LENGTH,
         minutes: LOGIN_CODE_LIFETIME_MINUTES,
@@ -160,17 +146,16 @@ export function SsoLinkForm({
  * 打ったコードを残し、同じコードでもう一度送れるようにする
  */
 function CodeStep({
-  chosen,
   description,
   again,
 }: {
-  chosen: Locale | undefined;
   description: ReactNode;
   /** コードが届かないときにすること。この画面から送り直すか、SSO でログインし直す */
   again: { resend: () => Promise<unknown>; onChangeEmail: () => void } | { startHref: string };
 }) {
   const t = useTranslations('LoginForm');
   const errorMessage = useLoginError();
+  const locale = useLocale();
   const [code, setCode] = useState('');
   /** rejected はコードが違ったときだけ true。マスを赤くするのはこのときだけ（通信やコードの送り直しの失敗では赤くしない） */
   const [error, setError] = useState<{
@@ -190,7 +175,7 @@ function CodeStep({
     setPending(true);
     setError(null);
     setNotice(null);
-    const result = await safe(browserApi.auth.login({ code: value, locale: chosen }));
+    const result = await safe(browserApi.auth.login({ code: value, locale }));
     if (result.error === null) {
       enterApp(result.data, safeNextPath(new URLSearchParams(window.location.search).get('next')));
       return;

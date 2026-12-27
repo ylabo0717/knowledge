@@ -844,6 +844,14 @@ describe('renderNote', () => {
       expect(await paragraph(`${url}참고, ${url}😀`)).toBe(`${link(url)}참고, ${link(url)}😀`);
     });
 
+    it.each([14, 15, 16, 17])(
+      'URL 末尾の文字参照をリンクに含めない（パス %i 文字）',
+      async (size) => {
+        const url = `https://example.com/${'a'.repeat(size)}`;
+        expect(await paragraph(`${url}&gt;。`)).toContain(`href="${url}"`);
+      },
+    );
+
     it('URL のあとの半角の記号も、日本語が続けばリンクに入れない。組になる括弧は URL に含める', async () => {
       expect(await paragraph(`${url}(参考)です`)).toBe(`${link(url)}(参考)です`);
       expect(await paragraph(`(${url})です`)).toBe(`(${link(url)})です`);
@@ -1001,6 +1009,22 @@ describe('renderNote', () => {
     it('段落にファイルへのリンクだけを書いたものは、リンクと文字を残したまま印の段落にする', async () => {
       const r = await renderNote(`[資料.pdf](${path})`);
       expect(r.html).toBe(`<p class="file-card-slot"><a href="${path}">資料.pdf</a></p>`);
+    });
+
+    it.each(['[_draft_.pdf][資料]', '[_draft_.pdf][]', '[_draft_.pdf]'])(
+      '参照形式 %s でも実名の記号を残す',
+      async (link) => {
+        const url = `/files/${id}/_draft_.pdf`;
+        const r = await renderNote(`${link}\n\n[資料]: ${url}\n[_draft_.pdf]: ${url}`);
+        expect(r.html).toContain(`<a href="${url}">_draft_.pdf</a>`);
+      },
+    );
+
+    it('実名の記号は残し、記号を除いた別名はそのまま使う', async () => {
+      const url = `/files/${id}/_draft_.pdf`;
+      const r = await renderNote(`[_draft_.pdf](${url})\n\n[draft.pdf](${url})`);
+      expect(r.html).toContain(`<a href="${url}">_draft_.pdf</a>`);
+      expect(r.html).toContain(`<a href="${url}">draft.pdf</a>`);
     });
 
     it('印のリンクは href と文字だけにする（title や強調は落とし、画面が属性の値を印の終わりと取り違えないようにする）', async () => {

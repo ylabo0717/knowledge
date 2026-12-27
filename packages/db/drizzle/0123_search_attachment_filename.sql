@@ -1,0 +1,1 @@
+CREATE INDEX "search_attachments_filename_bigm" ON "search_attachments" USING gin (lower(normalize("filename", NFC)) gin_bigm_ops);

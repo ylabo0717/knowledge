@@ -31,6 +31,9 @@ const positionOf = ({ id, createdAt }: { id: string; createdAt: Date }): Notific
   id,
 });
 
+const inboxKey = (row: Row) =>
+  row.kind === 'like' ? `${row.commentId ?? row.noteId}:${tokyoDay(row.createdAt)}` : row.id;
+
 /** メモリーに持つ通知の記録。テストや手元の試行で使う */
 export class MemoryNotificationRepository implements NotificationRepository {
   private rows: Row[] = [];
@@ -120,24 +123,32 @@ export class MemoryNotificationRepository implements NotificationRepository {
 
   async list(
     recipientId: string,
-    { after, limit, unseen, mutedNoteIds = [] }: Parameters<NotificationRepository['list']>[1],
+    {
+      after,
+      limit,
+      unseen,
+      unread,
+      comments,
+      mutedNoteIds = [],
+    }: Parameters<NotificationRepository['list']>[1],
   ): Promise<{ items: NotificationEntry[]; next: NotificationCursor | null }> {
     const groups = new Map<string, InboxRow[]>();
     const rows = this.rows
       .filter((r): r is InboxRow => isInboxKind(r.kind))
       .filter((r) => r.recipientId === recipientId && r.outcome !== 'dropped')
+      .filter((r) => !comments || r.kind === 'comment' || r.kind === 'reply')
       .filter((r) => !unseen || r.seenAt === null)
       .filter((r) => !mutedNoteIds.includes(r.noteId))
       .toSorted((a, b) => newestFirst(positionOf(a), positionOf(b)));
     for (const row of rows) {
-      const key =
-        row.kind === 'like' ? `${row.commentId ?? row.noteId}:${tokyoDay(row.createdAt)}` : row.id;
+      const key = inboxKey(row);
       groups.set(key, [...(groups.get(key) ?? []), row]);
     }
     const entries = [...groups.values()].flatMap(([newest, ...rest]): NotificationEntry[] => {
       if (newest === undefined) return [];
       const { id, kind, noteId, actorId, commentId, linkedNoteIds, createdAt } = newest;
       const read = [newest, ...rest].every((r) => r.readAt !== null);
+      if (unread && read) return [];
       return [
         {
           id,
@@ -166,7 +177,9 @@ export class MemoryNotificationRepository implements NotificationRepository {
     const rows =
       'noteId' in target
         ? this.rows.filter((r) => r.recipientId === recipientId && r.noteId === target.noteId)
-        : this.through(recipientId, target.throughId);
+        : 'throughId' in target
+          ? this.through(recipientId, target.throughId)
+          : this.through(recipientId, target.notificationId, true);
     for (const row of rows) {
       row.seenAt ??= at;
       row.readAt ??= at;
@@ -174,10 +187,14 @@ export class MemoryNotificationRepository implements NotificationRepository {
   }
 
   /** recipientId への一覧に出す通知のうち、id のものと、一覧でそれより後ろに並ぶもの */
-  private through(recipientId: string, id: string): Row[] {
+  private through(recipientId: string, id: string, sameRow = false): Row[] {
     const mine = this.rows.filter((r) => r.recipientId === recipientId && isInboxKind(r.kind));
     const top = mine.find((r) => r.id === id);
     if (top === undefined) return [];
-    return mine.filter((r) => newestFirst(positionOf(top), positionOf(r)) <= 0);
+    return mine.filter(
+      (r) =>
+        (!sameRow || inboxKey(r) === inboxKey(top)) &&
+        newestFirst(positionOf(top), positionOf(r)) <= 0,
+    );
   }
 }

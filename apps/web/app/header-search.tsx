@@ -47,7 +47,7 @@ import { Highlighted } from './highlighted';
 import { newNoteMove } from './new-note-link';
 import { OutdatedMark } from './outdated-mark';
 import { useSettledMove } from './settled-link';
-import { todayNoteMove } from './today-note-link';
+import { TodayDate, todayNoteMove } from './today-note-link';
 import { UserAvatar } from './user-avatar';
 
 /** 最近読んだノートを出す数 */
@@ -201,7 +201,7 @@ function SearchPanel({
         </DialogClose>
       </div>
       <Command
-        className="grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] gap-2"
+        className="grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] gap-2 [@media(max-height:26rem)]:gap-1"
         filter={false}
         query={query}
         onQueryChange={(next, details) => {
@@ -240,7 +240,9 @@ function SearchPanel({
                 )}
                 <CommandLinkItem value="today" href={TODAY_NOTE_PATH} onClick={onToday}>
                   <CalendarIcon />
-                  {t('openToday')}
+                  <span>
+                    {t('openToday')} <TodayDate />
+                  </span>
                 </CommandLinkItem>
               </>
             )
@@ -248,7 +250,10 @@ function SearchPanel({
             <>
               <CommandLinkItem value="all" href={newSearchPath(q)}>
                 <SearchIcon />
-                <span className="min-w-0 truncate">{t('searchAll', { q })}</span>
+                <span className="grid min-w-0">
+                  <span className="truncate">{t('searchAll', { q })}</span>
+                  <span className="text-meta text-muted">{t('attachmentHint')}</span>
+                </span>
               </CommandLinkItem>
               {current === null ? (
                 <p aria-hidden="true" className="m-0 px-2 py-1 text-meta text-muted">
@@ -271,7 +276,7 @@ function SearchPanel({
           )}
         </CommandList>
       </Command>
-      <p className="m-0 text-meta text-muted">{t('keys')}</p>
+      <p className="m-0 text-meta text-muted [@media(max-height:26rem)]:sr-only">{t('keys')}</p>
     </>
   );
 }

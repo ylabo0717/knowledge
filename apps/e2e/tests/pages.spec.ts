@@ -1,4 +1,4 @@
-import { expect, signUp, test } from './people.ts';
+import { expect, requestCode, signUp, test, unique } from './people.ts';
 
 test('メニューの各ページが開き、中身が出る', async ({ reader }) => {
   // shown は、見出しのあとから読み込む中身の一部。まだ何も書いていない人に出るもの
@@ -43,4 +43,45 @@ test('ログインすると、開こうとしていた今日のメモに移る',
   await signUp(page);
   // 今日のメモはまだないので、今日の日付を題に入れた新しいノートが開く
   await expect(page.getByRole('textbox', { name: 'タイトル' })).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+});
+
+test('言語を変えても書きかけのプロフィールが残り、表示名と自己紹介を別々に保存できる', async ({
+  page: reader,
+}) => {
+  await reader.goto('/login');
+  const enterCode = await requestCode(reader, `${unique('profile')}@example.com`);
+  await enterCode();
+  await expect(
+    reader.getByText('通知メールは日本語で届きます。言語は設定で変更できます。'),
+  ).toBeVisible();
+  await expect(
+    reader.getByText(/ログインしている人は、あなたの表示名、ユーザー名.*メールアドレス/),
+  ).toBeVisible();
+  await reader.getByRole('button', { name: 'はじめる' }).click();
+  await reader.waitForURL('/');
+  await reader.goto('/settings');
+  const fields = {
+    displayName: 'Maya T.',
+    affiliation: 'International support',
+    bio: 'Visitor services',
+    interests: 'Quality, quality、Support, Travel, Safety, Food, Art',
+  };
+  const field = (name: string) => reader.locator(`input[name="${name}"]`);
+  for (const [key, value] of Object.entries(fields)) await field(key).fill(value);
+  await reader.getByRole('radio', { name: 'English' }).click();
+  await expect(reader.getByText('Saved your language for the website and emails')).toBeVisible();
+  for (const [key, value] of Object.entries(fields)) await expect(field(key)).toHaveValue(value);
+  await reader.getByRole('button', { name: 'Save display name' }).click();
+  await expect(reader.getByText('Display name saved')).toBeVisible();
+  await expect(reader.getByText('Your introduction has unsaved changes.')).toBeVisible();
+  await expect(reader.getByText('6 interests.', { exact: false })).toContainText('Only the first');
+  await reader.getByRole('button', { name: 'Remove Art' }).click();
+  await expect(field('interests')).toHaveValue('Quality, Support, Travel, Safety, Food');
+  await reader.getByRole('button', { name: 'Save introduction' }).click();
+  await expect(reader.getByText('Introduction saved')).toBeVisible();
+  await reader.reload();
+  await expect(field('displayName')).toHaveValue(fields.displayName);
+  await expect(field('affiliation')).toHaveValue(fields.affiliation);
+  await expect(field('bio')).toHaveValue(fields.bio);
+  await expect(field('interests')).toHaveValue('Quality, Support, Travel, Safety, Food');
 });

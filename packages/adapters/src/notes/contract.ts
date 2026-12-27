@@ -29,10 +29,12 @@ import type {
   Viewer,
   Visibility,
 } from '@knowledge/core';
-import { getAttachment, tagKey, tagOf } from '@knowledge/core';
+import { authorSearchText, getAttachment, tagKey, tagOf } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { MemoryAttachmentRepository } from '../attachments/memory.js';
 import { commentVersion } from '../comments/version.js';
+import { MemorySettingGroupRepository } from '../setting-groups/memory.js';
+import { MemoryUserRepository } from '../users/memory.js';
 
 /** リンク先ごとに決まったリンクのまわり。公開で渡したまわりがバックリンクに返ることを確かめるのに使う */
 const contextOf = (targetId: string): LinkContext => ({
@@ -2241,6 +2243,40 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       });
     });
 
+    describe('listOwnDraftsAfter', () => {
+      it('ゴミ箱と他人のノートを除き、公開範囲によらず持ち主の最新の下書きを返す', async () => {
+        const f = await create();
+        const open = await published(f);
+        await f.repository.update(open.id, () => write(f, { title: '改訂', body: '公開前の本文' }));
+        const restricted = await published(f);
+        await share(f, restricted.id, 'restricted', [f.other.id]);
+        const hidden = await published(f, { visibility: 'private' });
+        const draft = creation(f, { body: '未公開', history: { kind: 'session' } });
+        await f.repository.create(draft);
+        const other = await published(f, { ownerId: f.other.id });
+        await share(f, other.id, 'public', [], null, [f.owner.id]);
+        const trashed = await published(f);
+        await share(f, trashed.id, 'public', [], {
+          deletedAt: later,
+          purgeAfter: new Date('2999-01-01T00:00:00.000Z'),
+        });
+        const ids = [open.id, restricted.id, hidden.id, draft.id].sort();
+        const page = (after: string | null, limit: number, selected?: string[]) =>
+          f.repository.listOwnDraftsAfter(f.owner.id, after, limit, selected);
+        const first = await page(null, 2);
+        expect(first.map((n) => n.id)).toEqual(ids.slice(0, 2));
+        const rest = await page(first.at(-1)?.id ?? null, 10);
+        expect(rest.map((n) => n.id)).toEqual(ids.slice(2));
+        expect([...first, ...rest].find((n) => n.id === open.id)).toMatchObject({
+          title: '改訂',
+          body: '公開前の本文',
+        });
+        expect((await page(null, 10, [other.id, draft.id, trashed.id])).map((n) => n.id)).toEqual([
+          draft.id,
+        ]);
+      });
+    });
+
     describe('listPublicAfter', () => {
       const trash = {
         deletedAt: later,
@@ -3055,6 +3091,39 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       const ofCounts = (authors: { handle: string; count: number }[]) =>
         authors.map(({ handle, count }) => ({ handle, count }));
 
+      it('英字氏名の表記が違っても同じ人が見つかり、同名の別人も元の表示名で返す', async () => {
+        const f = await create();
+        const prefix = ownPrefix();
+        const first = await f.addUser({ displayName: `${prefix} Renée O’Connor` });
+        const second = await f.addUser({ displayName: `${prefix} Renée O'Connor` });
+        await published(f, { ownerId: first.id });
+        await published(f, { ownerId: first.id });
+        await published(f, { ownerId: second.id });
+        const search = (q: string, exact = false) =>
+          f.repository.listAuthors({
+            text: authorSearchText(q),
+            readableBy: f.other.id,
+            limit: 10,
+            exact,
+          });
+        for (const q of [
+          'O’Connor',
+          "O'Connor",
+          'Renée',
+          'renée',
+          'Renee',
+          'Rene\u0301e',
+          first.displayName,
+          first.handle,
+        ]) {
+          expect(await search(q)).toContainEqual({ ...first, count: 2 });
+        }
+        expect(await search(first.displayName, true)).toEqual([
+          { ...first, count: 2 },
+          { ...second, count: 1 },
+        ]);
+      });
+
       it('表示名に text を含む人を、読む人に並べるノートの数を添えて、数の多い順に返す。他人の非公開ノートは数えず、自分の非公開ノートは数える', async () => {
         const f = await create();
         const prefix = ownPrefix();
@@ -3356,6 +3425,18 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await targets()).toEqual([mine.id, mine.id, others.id]);
         expect(await targets([f.owner.id])).toEqual([mine.id, mine.id, others.id]);
         expect(await targets([f.owner.id, f.other.id])).toEqual([others.id, null, others.id]);
+      });
+
+      it('readableBy が null なら、だれでも読める公開したノートだけに解決する', async () => {
+        const f = await create();
+        const title = ownTitle();
+        const open = await published(f, { title, ownerId: f.other.id });
+        const mine = await published(f, { title, visibility: 'private' });
+        const draft = creation(f, { title });
+        await f.repository.create(draft);
+        const refs = [byTitle(title), byId(mine.id), byId(draft.id), byId(open.id)];
+        const links = await f.repository.resolveLinks(refs, null);
+        expect(links.map((l) => l.targetId)).toEqual([open.id, null, null, open.id]);
       });
 
       it('通し番号は作った順に大きくなり、ノートごとに違う', async () => {
@@ -5376,7 +5457,12 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
                 noteIdsUsingAttachment: async () => [],
               };
               const found = await getAttachment(
-                { attachments, notes: f.repository, comments: comments as CommentRepository },
+                {
+                  attachments,
+                  notes: f.repository,
+                  comments: comments as CommentRepository,
+                  settingGroups: new MemorySettingGroupRepository(new MemoryUserRepository()),
+                },
                 viewer,
                 file,
               );

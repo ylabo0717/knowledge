@@ -45,7 +45,7 @@ afterEach(async () => {
 });
 
 it('保存したあとにもう一度保存して失敗したら、「保存しました」を消してエラーだけを出す', async () => {
-  expect(status()).toBe('保存しました');
+  expect(status()).toBe('表示名を保存しました');
   api.fail = true;
   await save();
   expect(alert()).toBeTruthy();
@@ -53,7 +53,7 @@ it('保存したあとにもう一度保存して失敗したら、「保存し�
 });
 
 it('保存したあとに書き換え始めたら、「保存しました」を消す', async () => {
-  expect(status()).toBe('保存しました');
+  expect(status()).toBe('表示名を保存しました');
   const input = document.querySelector<HTMLInputElement>('input[name=displayName]');
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '田中');

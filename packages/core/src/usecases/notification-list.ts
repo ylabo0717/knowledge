@@ -8,6 +8,7 @@ import type {
   NoteRepository,
   NotificationCursor,
   NotificationEntry,
+  NotificationReadTarget,
   NotificationRepository,
   UserRepository,
 } from '../ports/index.js';
@@ -39,6 +40,7 @@ export type NotificationItem = {
   | { kind: 'shared' | 'invited'; actor: NoteOwner }
   | {
       kind: 'comment' | 'reply';
+      commentId: string;
       actor: NoteOwner;
       actorType: AuthorType;
       /** コメントの先頭。改行は空白にする */
@@ -56,6 +58,7 @@ export type NotificationItem = {
       quoteExcerpt: string | null;
       /** コメントで呼ばれたか。ノートの本文で呼ばれたなら false */
       onComment: boolean;
+      commentId: string | null;
     }
   /** だれが押したかは見せないので、数だけを持つ */
   | {
@@ -63,6 +66,7 @@ export type NotificationItem = {
       count: number;
       /** 受け取る人のコメントに付いたか。ノートに付いたなら false */
       onComment: boolean;
+      commentId: string | null;
       /** いいねの付いたコメントの先頭。改行は空白にする。ノートに付いたなら空 */
       excerpt: string;
     }
@@ -146,7 +150,9 @@ async function present(
     if (e.kind === 'like') {
       const excerpt = comment === undefined ? '' : excerptOf(comment.body);
       const onComment = comment !== undefined;
-      return [{ ...common, kind: 'like', count: e.count, onComment, excerpt }];
+      return [
+        { ...common, kind: 'like', count: e.count, commentId: e.commentId, onComment, excerpt },
+      ];
     }
     const actor = actorsById.get(e.actorId);
     if (actor === undefined) return [];
@@ -168,6 +174,7 @@ async function present(
           actorType,
           excerpt,
           quoteExcerpt: null,
+          commentId: null,
           onComment: false,
         },
       ];
@@ -179,9 +186,19 @@ async function present(
       const mentioned = mentionedUserIds.includes(recipientId)
         ? excerpts
         : { excerpt: '', quoteExcerpt: null };
-      return [{ ...common, kind: 'mention', actor, actorType, ...mentioned, onComment: true }];
+      return [
+        {
+          ...common,
+          kind: 'mention',
+          actor,
+          actorType,
+          ...mentioned,
+          commentId: comment.id,
+          onComment: true,
+        },
+      ];
     }
-    return [{ ...common, kind: e.kind, actor, actorType, ...excerpts }];
+    return [{ ...common, kind: e.kind, commentId: comment.id, actor, actorType, ...excerpts }];
   });
 }
 
@@ -214,7 +231,12 @@ async function presentable(
 export async function listNotifications(
   deps: Omit<NotificationListDeps, 'clock'>,
   viewer: Viewer,
-  { after, limit }: { after?: NotificationCursor; limit: number },
+  {
+    after,
+    limit,
+    unread,
+    comments,
+  }: { after?: NotificationCursor; limit: number; unread?: boolean; comments?: boolean },
 ): Promise<{
   items: NotificationItem[];
   /** フォロー中の新着のまとめ。先頭のページだけで、続きのページと、新着がないときは null */
@@ -227,9 +249,11 @@ export async function listNotifications(
     presentable(deps, viewer.userId, {
       after,
       limit: limit + 1,
+      unread,
+      comments,
       mutedNoteIds: mutedOf(follows).noteIds,
     }),
-    after === undefined ? shownFollowNews(deps, viewer, follows) : null,
+    !comments && after === undefined ? shownFollowNews(deps, viewer, follows) : null,
   ]);
   const items = found.slice(0, limit);
   const last = items.at(-1);
@@ -254,6 +278,7 @@ async function shownFollowNews(
 export interface Unseen {
   /** まだ見ていない、自分宛ての通知の数 */
   unseen: number;
+  unread: number;
   /** まだ見ていないフォロー中の新着があるか。自分宛てではないので数には足さない */
   followed: boolean;
 }
@@ -264,15 +289,13 @@ export async function countUnseenNotifications(
   viewer: Viewer,
 ): Promise<Unseen> {
   const follows = await deps.follows.list(viewer.userId);
-  const [unseen, news] = await Promise.all([
-    presentable(deps, viewer.userId, {
-      limit: UNSEEN_COUNT_MAX,
-      unseen: true,
-      mutedNoteIds: mutedOf(follows).noteIds,
-    }),
+  const query = { limit: UNSEEN_COUNT_MAX, mutedNoteIds: mutedOf(follows).noteIds };
+  const [unseen, unread, news] = await Promise.all([
+    presentable(deps, viewer.userId, { ...query, unseen: true }),
+    presentable(deps, viewer.userId, { ...query, unread: true }),
     findFollowNews(deps, viewer, follows),
   ]);
-  return { unseen: unseen.length, followed: news !== null && !news.seen };
+  return { unseen: unseen.length, unread: unread.length, followed: news !== null && !news.seen };
 }
 
 /** 画面に出したところ。throughId は先頭の通知の ID、followedSeq はフォロー中の新着のまとめ（FollowNews）の seq。出していなければ省く */
@@ -295,15 +318,15 @@ export async function seeNotifications(
   return countUnseenNotifications(deps, viewer);
 }
 
-/** 既読にする（POST /notifications/read）。noteId はそのノートの通知だけ、ほかは画面に出したところまで */
+/** 既読にする（POST /notifications/read）。notificationId は指定の行だけ、noteId はそのノートの通知だけ、ほかは画面に出したところまで */
 export async function readNotifications(
   deps: NotificationListDeps,
   viewer: Viewer,
-  target: { noteId: string } | ShownNotifications,
+  target: { notificationId: string } | { noteId: string } | ShownNotifications,
 ): Promise<Unseen> {
-  const read = (t: { noteId: string } | { throughId: string }) =>
+  const read = (t: NotificationReadTarget) =>
     deps.notifications.markRead(viewer.userId, t, deps.clock.now());
-  if ('noteId' in target) await read(target);
+  if ('notificationId' in target || 'noteId' in target) await read(target);
   else {
     const { throughId, followedSeq } = target;
     await Promise.all([

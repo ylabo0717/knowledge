@@ -250,7 +250,8 @@ function setup() {
    * resolveLinks が受け取った内部リンクと読む人。題のリンクは resolvable にある題だけをその ID に、
    * ID のリンクは linkable にある ID だけをその ID に解決する
    */
-  const resolveQueries: { refs: NoteLinkRef[]; readableBy: string; writers?: string[] }[] = [];
+  const resolveQueries: { refs: NoteLinkRef[]; readableBy: string | null; writers?: string[] }[] =
+    [];
   const resolvable = new Map<string, string>();
   const linkable = new Set<string>();
   /** listBacklinks が受け取ったリンク先と読む人と、返すノート */
@@ -331,6 +332,7 @@ function setup() {
       },
       findRevisionNumbers: async () => new Map(),
       hasSharedNotes: async (ownerId) => sharers.has(ownerId),
+      listOwnDraftsAfter: async () => [],
       listPublicAfter: async () => [],
       findPublishedBodies: async () => [],
       countTags: async (query) => {
@@ -1714,6 +1716,14 @@ describe('previewMarkdown', () => {
     ]);
     expect(publications).toEqual([]);
     expect(created).toEqual([]);
+  });
+
+  it('publicLinks なら、内部リンクはだれでも読めるノートだけに解決する', async () => {
+    const { deps, resolveQueries } = setup();
+    await previewMarkdown(deps, human, '[[設計]]', { publicLinks: true });
+    expect(resolveQueries).toEqual([
+      { refs: [{ kind: 'title', title: '設計' }], readableBy: null },
+    ]);
   });
 
   it('@ユーザー名 は、いる人へのリンクにする', async () => {

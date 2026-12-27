@@ -79,6 +79,7 @@ import type {
 } from '../domain/revision.js';
 import type { SearchAttachment, SearchTarget } from '../domain/search.js';
 import type { LoginSession } from '../domain/session.js';
+import type { SiteGuide } from '../domain/site-guide.js';
 import type { SsoConnection, SsoSettings } from '../domain/sso-server.js';
 import type { Tag, TagKey, TagNameCount } from '../domain/tag.js';
 import type { ApiToken, ApiTokenSummary, RevokedToken, TokenScope } from '../domain/token.js';
@@ -242,6 +243,7 @@ export interface SettingGroups {
   semanticSearch: SemanticSearchSettings;
   announcement: Announcement;
   usageRecords: UsageRecordSettings;
+  siteGuide: SiteGuide;
 }
 
 /** 保存する秘密の値（SMTP のパスワードなど）の暗号化。鍵は DB の外（環境変数）に置き、DB だけが漏れても読めないようにする */
@@ -291,6 +293,8 @@ export interface User {
   notificationMails: NotificationMails;
   /** 表示名を本人が一度でも決めたか。false なら初回の画面（/welcome）で決めてもらう */
   profileConfirmed: boolean;
+  /** 「このサイトについて」を開いたか、トップの案内のカードを閉じたか。false の間、トップにカードを出す */
+  siteGuideSeen: boolean;
   introduction: Introduction;
   /** 「まず読んでほしいノート」に選んだノートの ID。選んだ順。いまも見せられるかは読むときに確かめる */
   pickedNoteIds: string[];
@@ -328,6 +332,7 @@ export interface UserProfileChanges {
   /** 3 つともまとめて書き換える。savedAt は、最近の興味が変わったときに interestsUpdatedAt にする日時 */
   introduction?: Omit<Introduction, 'interestsUpdatedAt'> & { savedAt: Date };
   pickedNoteIds?: string[];
+  siteGuideSeen?: boolean;
 }
 
 /** ID プロバイダーでの本人の ID。発行者（issuer）と、その中で変わらない ID（subject）の組で一意 */
@@ -988,6 +993,16 @@ export interface NoteRepository {
    * limit 件まで返す。ほかの人のノートは返さない
    */
   listDrafts(query: DraftListQuery): Promise<DraftListPage>;
+  /**
+   * 書き出し用の最新の下書き。持ち主が ownerId でゴミ箱にないものに限り、ids があればその中だけから返す。
+   * 書き出し中に更新されても並びが変わらないように、afterId（初回は null）より大きい ID の順に limit 件まで返す
+   */
+  listOwnDraftsAfter(
+    ownerId: string,
+    afterId: string | null,
+    limit: number,
+    ids?: string[],
+  ): Promise<NoteDraft[]>;
   /** ownerId のノートのうち、ゴミ箱にないものの数。それぞれの数は listDrafts が同じ state・tag で返す件数と同じ */
   countOwn(userId: string): Promise<OwnNoteCounts>;
   /**
@@ -1067,7 +1082,7 @@ export interface NoteRepository {
   ): Promise<{ from: NoteRef; to: NoteRef } | null>;
   /**
    * 書いた人の候補。isListedFor(ノート, readableBy) が真のノートの持ち主のうち、無効でなく、表示名かユーザー名を
-   * 全角と半角をそろえ（NFKC）英字を小文字にしたものが text を含む人（exact なら一致する人）を、そのノートの数（count）を添えて返す。
+   * foldName でそろえたものが text を含む人（exact なら一致する人）を、そのノートの数（count）を添えて返す。
    * text は authorSearchText でそろえたもの。並びは count の多い順、同じならユーザー名の文字コードの順で、limit 人まで
    */
   listAuthors(query: {
@@ -1081,9 +1096,14 @@ export interface NoteRepository {
    * isListedFor(ノート, readableBy) が真のノートだけで、まだ公開していないノートは readableBy のものでも選ばない。見つからなければ null。
    * 題のリンクは、公開中の版の題がそのまま一致するノートのうち、readableBy のノート、公開した日時の新しいもの、ID の大きいものの順に 1 つを選ぶ。
    * ID のリンクは、その ID のノートだけを選ぶ（選べなくても、同じ題のほかのノートに切り替えない）。ID の形が正しくなければ null。
+   * readableBy が null なら、だれでも読めるノート（isPublic）だけから選ぶ。
    * writers を渡せば、その全員にも並べるノートだけから選ぶ（readableBy の人にだけ読めるノートは、ないものとして扱う）
    */
-  resolveLinks(refs: NoteLinkRef[], readableBy: string, writers?: string[]): Promise<NoteLink[]>;
+  resolveLinks(
+    refs: NoteLinkRef[],
+    readableBy: string | null,
+    writers?: string[],
+  ): Promise<NoteLink[]>;
   /**
    * 公開中の版で targetId のノートへリンクしているノート（targetId 自身は除く）のうち、isListedFor(ノート, readableBy) が真のものを、
    * 一覧と同じ形・同じ並び（更新日時の新しい順、同じなら ID の大きい順）ですべて返す。リンクしているノートの公開中の版の番号と、
@@ -1343,7 +1363,7 @@ export interface SearchDocument {
   outdated: boolean;
   /**
    * 公開中の版の本文が使う、中身を読む種類の添付ファイルのうち、アップロードした人が自分で書き入れたものの ID（本文に出てくる順）。
-   * target が withAttachments の検索で、この添付ファイルの文字でも探す。ほかの人がアップロードしたファイル（再利用）は入れない
+   * target が withAttachments の検索で、この添付ファイルの名前・文字でも探す。ほかの人がアップロードしたファイル（再利用）は入れない
    */
   attachmentIds: string[];
 }
@@ -1409,7 +1429,7 @@ export interface SearchHit {
   /** 本文の見出し。一致したところを含む節を決めるのに使う */
   headings: NoteHeading[];
   /**
-   * target が withAttachments なら、索引に入れた attachmentIds の添付ファイルのうち、探す語のどれかを文字に含むもの（attachmentIds の順）。根拠を作るのに使う。
+   * target が withAttachments なら、索引に入れた attachmentIds の添付ファイルのうち、探す語のどれかを名前か文字に含むもの（attachmentIds の順）。根拠を作るのに使う。
    * ほかの target では空
    */
   attachments: SearchAttachment[];
@@ -2062,6 +2082,11 @@ export interface AttachmentRepository {
    * ほかの人のファイルは、読めない人に種類と縦横を知らせないよう返さない。ID の形が正しくないものは無視する
    */
   findUploaded(writers: AttachmentWriter[]): Promise<BodyFile[]>;
+  /** 本人が since 以降（同時刻を含む）に送った読み取り対象を数える。文字が空のファイルも中身を探せないので unreadable に含める */
+  contentCounts(
+    uploaderId: string,
+    since: Date,
+  ): Promise<{ pending: number; unreadable: number; read: number }>;
   /**
    * 中身を読む種類（READABLE_CONTENT_TYPES）で、まだ読んでいないファイルを limit 件まで返す。
    * まだ試していないものをアップロードの古い順（同じなら ID の小さい順）に、そのあとに後ろへ回したもの（postponeContent）を回した古い順に並べる
@@ -2551,10 +2576,11 @@ export interface NotificationCursor {
 }
 
 /**
- * どこまでを既読にするか。noteId はそのノートの通知（リンクの通知ならリンク元のノート）、
+ * どこまでを既読にするか。notificationId は指定した行（いいねは指定した通知までの分）、noteId はそのノートの通知（リンクの通知ならリンク元のノート）、
  * throughId はその ID の通知と、一覧でそれより後ろに並ぶ通知
  */
-export type NotificationReadTarget = { noteId: string } | { throughId: string };
+export type NotificationReadTarget =
+  { notificationId: string } | { noteId: string } | { throughId: string };
 
 /**
  * メールの結果。sent は送り終えた、dropped は知らせる意味がなくなった、expired は送れないまま時間切れになった、
@@ -2605,6 +2631,8 @@ export interface NotificationRepository {
       after?: NotificationCursor;
       limit: number;
       unseen?: boolean;
+      unread?: boolean;
+      comments?: boolean;
       mutedNoteIds?: string[];
     },
   ): Promise<{ items: NotificationEntry[]; next: NotificationCursor | null }>;

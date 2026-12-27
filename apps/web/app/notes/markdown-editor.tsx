@@ -1,7 +1,7 @@
 'use client';
 
 import { autocompletion } from '@codemirror/autocomplete';
-import { indentWithTab } from '@codemirror/commands';
+import { indentLess, indentMore } from '@codemirror/commands';
 import {
   deleteMarkupBackward,
   insertNewlineContinueMarkupCommand,
@@ -82,6 +82,7 @@ import {
 } from '../../lib/pending-images';
 import { prepareRichPaste, toRichText } from '../../lib/rich-paste';
 import { storableDoc } from '../../lib/storable-doc';
+import { treeUpTo } from '../../lib/syntax-tree';
 import { tableColumns } from '../../lib/table-columns';
 import { nextCell, previousCell, rowBelow } from '../../lib/table-keys';
 import { plainPasteKey } from '../../lib/text-paste';
@@ -160,14 +161,44 @@ const tableKeymap = Prec.high(
   ]),
 );
 
+// 項目の間の空行も一緒に字下げするので、ListItem ではなくリスト全体を見る。
+const indentBlocks = new Set(['BulletList', 'OrderedList', 'FencedCode', 'CodeBlock']);
+
+/**
+ * 通常の文章で次の欄に移ろうとして字下げが残らないよう、リストとコードブロックだけで Tab を使う。
+ * indentMore と indentLess が変える行をすべて見る。選択が次の行頭で終われば、その行は含まない。
+ * 行頭や字下げの空白にカーソルがあっても項目を判別できるよう、行末まで読む。
+ */
+function tabIndents({ state }: EditorView) {
+  return state.selection.ranges.every(({ from, to, empty }) => {
+    const last = state.doc.lineAt(empty ? to : to - 1);
+    const tree = treeUpTo(state, last.to);
+    for (let pos = from; pos <= last.to; ) {
+      const line = state.doc.lineAt(pos);
+      let node = tree.resolve(line.to, line.length === 0 ? 1 : -1);
+      while (!indentBlocks.has(node.name)) {
+        if (!node.parent) return false;
+        node = node.parent;
+      }
+      pos = line.to + 1;
+    }
+    return true;
+  });
+}
+
 /**
  * リストの続き。空の項目で Enter を押すと、項目の数によらずリストを終える
  * （組み込みのキーは、2 つ目の項目が空だと終えずに空行を足すので、代わりに入れる）
  */
-const listKeymap = Prec.high(
+const markdownKeymap = Prec.high(
   keymap.of([
     { key: 'Enter', run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) },
     { key: 'Backspace', run: deleteMarkupBackward },
+    {
+      key: 'Tab',
+      run: (view) => tabIndents(view) && indentMore(view),
+      shift: (view) => tabIndents(view) && indentLess(view),
+    },
   ]),
 );
 
@@ -218,6 +249,7 @@ export function MarkdownEditor({
   onSubmit,
   extension = [],
   body: givenBody,
+  hidden = false,
   ref,
 }: {
   /** 書いている人のユーザー ID。別の人がログインしていれば、添付をその人のファイルにせずに API が断る */
@@ -244,6 +276,8 @@ export function MarkdownEditor({
   extension?: Extension;
   /** 部品が作り直されても続けるエディターの中身（EditorSession の body）。渡さなければ（コメント）、この部品がある間だけ持つ */
   body?: EditorBody;
+  /** 欄ごと隠しているか（言語の切り替えなど）。隠している間は、エディターの外に落としたファイルをほかの欄に譲る */
+  hidden?: boolean;
   ref: Ref<MarkdownEditorHandle>;
 }) {
   const words = useNoteWords();
@@ -404,7 +438,8 @@ export function MarkdownEditor({
         settleUpload((now) =>
           error === null
             ? finishImageUpload(now, key, {
-                markdown: `${attachmentMarkdown(data)}${entry.separator}`,
+                markdown: attachmentMarkdown(data),
+                separator: entry.separator,
                 url: data.url,
               })
             : failImageUpload(now, key, errorMessage(error, t('offline'))),
@@ -418,8 +453,7 @@ export function MarkdownEditor({
     };
 
     /**
-     * ファイルを target に貼る。選んでいた文字を消してその場所で待ち、送り終えたら画像かリンクの Markdown を入れる。
-     * prefix は送るファイルがあるときだけ、待ち始めるのと同じ変更で前に入れる（すべて断ったときに改行だけが残らないように）。
+     * 取消や失敗で原稿を失わないよう、最初の添付が届いたときに選択範囲を改行と添付で置き換える。
      * 送れなければわけを出す。ファイルがなければ false で、エディターの既定の動き（文字の貼り付けなど）に任せる
      */
     const pasteFiles = (
@@ -431,13 +465,12 @@ export function MarkdownEditor({
       if (editor.state.readOnly) return true;
       const plan = planFilePaste(files, () => crypto.randomUUID(), maxMib(), t);
       if (plan === null) return false;
-      setInsertErrors(plan.rejected);
-      if (plan.rejected.length > 0) {
+      setInsertErrors(plan.rejected.map(({ message }) => message));
+      if (plan.rejected.some(({ reason }) => reason === 'tooLarge')) {
         sendUsage({ id: newUsageId(), kind: 'stumble', code: 'FILE_TOO_LARGE' });
       }
-      for (const [i, { file, key }] of plan.uploads.entries()) {
-        const last = i === plan.uploads.length - 1;
-        body.waiting.set(key, { file, separator: last ? '' : separator });
+      for (const { file, key } of plan.uploads) {
+        body.waiting.set(key, { file, separator });
       }
       if (plan.uploads.length > 0) {
         editor.dispatch(
@@ -504,12 +537,12 @@ export function MarkdownEditor({
         markdown({ extensions: noteSyntax, pasteURLAsLink: false, addKeymap: false }),
         tableKeymap,
         tableColumns,
-        listKeymap,
+        markdownKeymap,
         cursorMargins,
         pendingImages(t),
         readOnlyGuard,
         storableDoc,
-        // 候補が出ている間は Enter で選び、上下の矢印で移り、Esc で閉じる。Tab は字下げのまま。
+        // 候補が出ている間は Enter で選び、上下の矢印で移り、Esc で閉じる。
         // 日本語の変換中のキーは CodeMirror が候補に渡さない。挿入の候補の「添付」はファイルを選ぶ画面を、「図」は図のエディターを開く
         autocompletion({
           // 候補に種類の印を付けないので、印の場所を空けない
@@ -542,9 +575,6 @@ export function MarkdownEditor({
         // 既定の配色も明示して重ねる
         syntaxHighlighting(markdownStructure),
         syntaxHighlighting(baseHighlight),
-        // 表の外では、Tab で字下げし、Shift-Tab で戻す。キーボードだけでエディターの外へ移るには、
-        // Esc を押してから 2 秒のうちに Tab を押す（CodeMirror の決まり）
-        keymap.of([indentWithTab]),
         // 書式のショートカットは、選択ツールバーのボタンと同じ処理を使う。minimalSetup の Mod-i（構文の親を選ぶ）より先に効かせる。
         // 書式のツールバーか「表にする」の案内が出ている間は、Alt+F10 でそこに移る（両方なら書式のツールバー）。
         // 案内が出ている間の Esc は案内を閉じる
@@ -728,6 +758,7 @@ export function MarkdownEditor({
 
   // ファイルはエディターの外（題やタグの欄など）に落としても本文に入れる。ブラウザーの既定の動き（ファイルを開いてページを離れる）はさせない
   useEffect(() => {
+    if (hidden) return;
     dropTargets.push(dropTarget);
     const chosen = () => dropTargets.at(-1) === dropTarget;
     const touchedHere = () => {
@@ -767,13 +798,14 @@ export function MarkdownEditor({
       window.removeEventListener('dragleave', dragleave);
       window.removeEventListener('drop', drop);
     };
-  }, [body, dropTarget]);
+  }, [body, dropTarget, hidden]);
 
   useImperativeHandle(
     ref,
     () => ({
       focus() {
         body.view?.focus();
+        body.view?.dispatch({ scrollIntoView: true });
       },
     }),
     [body],

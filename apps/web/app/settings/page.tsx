@@ -3,11 +3,11 @@ import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import { Fragment, type ReactNode } from 'react';
 import { ClientMessages } from '../../i18n/client-messages';
-import { API_PREFIX } from '../../lib/api';
 import { forPage, serverApi } from '../../lib/api-server';
 import { editorModeOf } from '../../lib/editor-mode';
 import { sectionData } from '../../lib/page-failure';
 import { headingTitle } from '../../lib/page-title';
+import { DownloadNotes } from '../me/download-notes';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
 import { actionLink, hint } from '../styles';
 import { AvatarForm } from './avatar-form';
@@ -18,6 +18,7 @@ import { IntroductionForm } from './introduction-form';
 import { LanguageForm } from './language-form';
 import { MailForm } from './mail-form';
 import { MyDisplayName } from './my-display-name';
+import { ConfirmLeavingProfile } from './profile-drafts';
 
 export const generateMetadata = headingTitle('Settings');
 
@@ -52,6 +53,8 @@ async function Settings(searchParams: Promise<{ follows?: string | string[] }>) 
       names={[
         'Avatar',
         'DeviceReading',
+        'DownloadNotes',
+        'OwnNotes',
         'DisplayName',
         'InputErrors',
         'EditorMode',
@@ -65,6 +68,7 @@ async function Settings(searchParams: Promise<{ follows?: string | string[] }>) 
       <Group id="profile" title={t('group.profile')}>
         {/* 別の人として描き直したら作り直し、前の人の書きかけを引き継がない */}
         <Fragment key={me.id}>
+          <ConfirmLeavingProfile />
           <MyDisplayName me={me} />
           <AvatarForm me={me} />
           <IntroductionForm userId={me.id} initial={me.introduction} />
@@ -90,10 +94,7 @@ async function Settings(searchParams: Promise<{ follows?: string | string[] }>) 
         <section aria-labelledby="export-notes">
           <h3 id="export-notes">{t('export')}</h3>
           <p className={`${hint} mt-0`}>{t('exportGuide')}</p>
-          {/* API が返すファイル（GET /api/v1/notes.zip）なので、画面の移動（Link）にしない。download がないと、書きかけがあるとき、ページを離れてよいかをブラウザーが確かめる */}
-          <a href={`${API_PREFIX}/notes.zip`} download className={actionLink}>
-            {t('downloadNotes')}
-          </a>
+          <DownloadNotes key={me.id} />
         </section>
         <DeviceReading userId={me.id} />
         <section aria-labelledby="usage-records">

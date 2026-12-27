@@ -1,12 +1,12 @@
 import type { SearchMatch } from '@knowledge/contract';
-import Link from 'next/link';
+
 import { useTranslations } from 'next-intl';
 import type { SearchResult } from '../../lib/api';
 import { coverageText, markedHighlights } from '../../lib/search-display';
 import { useSearchWords } from '../../lib/use-search-words';
 import { Highlighted } from '../highlighted';
 import { NoteItem } from '../note-item';
-import { textLink } from '../styles';
+import { AttachmentLink } from './attachment-link';
 import { MatchedSectionLink } from './matched-section-link';
 
 /**
@@ -46,18 +46,31 @@ export function SearchResultItem({
       rank={rank}
     >
       {result.attachments ? (
-        // 本文にない語か、意味が近い節が添付ファイルにあったので、添付ファイルごとに名前（ビューアへのリンク）と抜粋を並べる。ページ番号は出さない
-        <ul className="mt-1 mb-0 grid list-none gap-1 p-0">
-          {result.attachments.map((attachment) => (
-            <li key={attachment.id} className="wrap-anywhere text-meta text-muted">
-              {t('attachment')}{' '}
-              <Link href={`/attachments/${encodeURIComponent(attachment.id)}`} className={textLink}>
-                {attachment.filename}
-              </Link>
-              : <Highlighted text={attachment.excerpt} patterns={marked} />
-            </li>
-          ))}
-        </ul>
+        <>
+          {result.attachments.length > 1 && (
+            <p className="mt-1 mb-0 text-meta">
+              {t('matchingFiles', { count: result.attachments.length })}
+            </p>
+          )}
+          <ul className="mt-1 mb-0 grid list-none gap-1 p-0">
+            {result.attachments.map((attachment) => (
+              <li key={attachment.id} className="wrap-anywhere text-meta text-muted">
+                {t('attachment')}{' '}
+                <AttachmentLink
+                  id={attachment.id}
+                  filename={attachment.filename}
+                  source={result.id}
+                  patterns={marked}
+                />
+                {attachment.excerpt && (
+                  <>
+                    : <Highlighted text={attachment.excerpt} patterns={marked} />
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
       ) : result.matchedIn === 'sections' && result.excerpts ? (
         // 語が別々の節に散ったので、1 つの節へは案内せず、節ごとの抜粋を並べる
         <ul className="mt-1 mb-0 grid list-none gap-1 p-0">

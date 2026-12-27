@@ -5,6 +5,7 @@ import { jaNoteWords, wordsIn } from '../i18n/testing';
 import type { AttachmentDetail, LinkPreview } from './api';
 import { fillBodyWords } from './body-words';
 import { fillFileCards } from './file-cards';
+import { attachmentMarkdown } from './file-paste';
 import { addLinkPreviewButtons } from './link-previews';
 import { fillNoteCards } from './note-cards';
 import { richMarkdown } from './rich-markdown';
@@ -491,6 +492,27 @@ describe('このサービスの読む画面からのコピー', () => {
   }
 
   it.each([
+    '_memo_<v2>',
+    'memo<br>',
+    'memo<!--x-->',
+    '案[北]_(1)<!--x-->',
+    '_draft_.pdf',
+    '__init__.py',
+    '~~旧~~.pdf',
+    '_draft_[北].pdf',
+    '_draft_[北] "案".pdf',
+  ])('ファイル名 %s の記号は別名と見なさず、コピーしても名前が変わらない', async (filename) => {
+    const url = `/files/${PDF}/${encodeURIComponent(filename)}`;
+    const file = { ...pdf, filename, url };
+    const source = await published(attachmentMarkdown(file));
+    const html = fillFileCards(source, new Map([[PDF, file]]), wordsIn('BodyCards'), 'ja');
+    expect(html).not.toContain('file-card-label');
+    const copy = mustConvert(copiedFrom(html, ORIGIN));
+    expect(await published(copy)).toBe(source);
+    expect(copy.replaceAll('\\', '')).toContain(`[${filename}]`);
+  });
+
+  it.each([
     ['見出しの鎖', '## 手順\n\n### 準備\n\n本文'],
     ['コピーのボタンの付いたコードブロック', '```ts\nconst a = 1;\n```\n\n本文'],
     ['ファイル名の付いたコードブロック', '```ts:src/app.ts\nconst a = 1;\n```\n\n本文'],
@@ -502,11 +524,16 @@ describe('このサービスの読む画面からのコピー', () => {
       `[見積もり (案).pdf](/files/${PDF}/%E8%A6%8B%E7%A9%8D%E3%82%82%E3%82%8A%20(%E6%A1%88).pdf)`,
     ],
     [
+      '別名のあるファイルのカード',
+      `[費用](/files/${PDF}/%E8%A6%8B%E7%A9%8D%E3%82%82%E3%82%8A%20(%E6%A1%88).pdf)`,
+    ],
+    [
       '本文の中でめくる資料',
       `前\n\n![見積もり (案).pdf](/files/${PDF}/%E8%A6%8B%E7%A9%8D%E3%82%82%E3%82%8A%20\\(%E6%A1%88\\).pdf)\n\n後`,
     ],
     ['本文の中に表示する HTML', `[report.html](/files/${HTML}/report.html)`],
     ['画像の書き方で書いた、本文の中に表示する HTML', `![report.html](/files/${HTML}/report.html)`],
+    ['行内の添付', `参照 [別名](/files/${PDF}/sample.pdf)`],
     ['本文の画像', `![構成図](/files/${PDF}/a.png)`],
     ['「概要」のボタンの付いたリンク', `[検索の設計](/notes/${NOTE}#前提) と **太字**`],
     ['改行・リスト・表', '一\n**二**\n\n- 三\n  1. 四\n\n| a | b |\n| :---: | --- |\n| 1 | 2 |'],

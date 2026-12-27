@@ -5,11 +5,13 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { upload, photoRefused } = vi.hoisted(() => ({
+const { upload, photoRefused, sendUsage } = vi.hoisted(() => ({
   upload: vi.fn(),
+  sendUsage: vi.fn(),
   /** 確定した画像を本文に入れられないわけ（入れられれば null）を受け取る */
   photoRefused: vi.fn<(reason: string | null) => void>(),
 }));
+vi.mock('../../lib/usage-recorder', () => ({ newUsageId: () => 'id', sendUsage }));
 vi.mock('../../lib/api', () => ({ browserApi: { attachments: { upload } } }));
 // 上限を超える図を軽く作れるよう、上限を小さくする
 vi.mock('@knowledge/contract', async (original) => ({
@@ -87,6 +89,23 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+});
+
+const pasteFiles = (files: File[]) =>
+  step(() => {
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.assign(paste, { clipboardData: { files, types: ['Files'], getData: () => '' } });
+    editorView().contentDOM.dispatchEvent(paste);
+  });
+
+it('空のファイルは容量超過に数えず、上限を超えたファイルと一緒なら一度だけ記録する', async () => {
+  const empty = new File([], '空.pdf');
+  const large = new File([new Uint8Array(IMAGE_MAX_BYTES + 1)], '大.png', { type: 'image/png' });
+  await pasteFiles([empty]);
+  expect(sendUsage).not.toHaveBeenCalled();
+  await pasteFiles([empty, large]);
+  expect(sendUsage).toHaveBeenCalledTimes(1);
+  expect(sendUsage).toHaveBeenCalledWith(expect.objectContaining({ code: 'FILE_TOO_LARGE' }));
 });
 
 const body = () => document.querySelector('.cm-content')?.textContent;
@@ -323,11 +342,7 @@ describe('表を編集', () => {
     const view = editorView();
     await step(() => view.dispatch({ selection: { anchor: view.state.doc.length - 2 } }));
     const files = ['1.png', '2.png'].map((name) => new File(['x'], name, { type: 'image/png' }));
-    await step(() => {
-      const paste = new Event('paste', { bubbles: true, cancelable: true });
-      Object.assign(paste, { clipboardData: { files, types: ['Files'], getData: () => '' } });
-      view.contentDOM.dispatchEvent(paste);
-    });
+    await pasteFiles(files);
     await step(() => answer());
     const image = '![図](/files/01/a.svg)';
     expect(view.state.doc.toString()).toBe(`| a |\n| --- |\n| b${image} ${image} |`);
@@ -465,4 +480,55 @@ it('画像の編集を読み込めなければ、わけを出す', async () => {
   expect(document.querySelector('[role="alert"]')?.textContent).toContain(
     '画像の編集を開始できませんでした',
   );
+});
+
+const pressTab = (shiftKey = false) =>
+  step(() => {
+    editorView().contentDOM.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true, shiftKey }),
+    );
+  });
+
+it.each([
+  ['リスト', '- 親\n- 子', 7, '- 親\n  - 子'],
+  ['コードブロック', '```\nabc\n```', 4, '```\n  abc\n```'],
+])('%sでは Tab と Shift+Tab で字下げを変えられる', async (_, doc, anchor, indented) => {
+  await render(doc);
+  const view = editorView();
+  await step(() => view.dispatch({ selection: { anchor } }));
+  await pressTab();
+  expect(view.state.doc.toString()).toBe(indented);
+  await pressTab(true);
+  expect(view.state.doc.toString()).toBe(doc);
+});
+
+it('本文とリストをまたぐ選択は、どちらから選んでも Tab で字下げしない', async () => {
+  const doc = '文章\n\n- 項目';
+  await render(doc);
+  const view = editorView();
+  for (const anchor of [0, doc.length]) {
+    await step(() => view.dispatch({ selection: { anchor, head: doc.length - anchor } }));
+    await pressTab();
+    expect(view.state.doc.toString()).toBe(doc);
+  }
+});
+
+it('リストの次の空行の先頭まで選ぶと、選んだ項目だけを字下げする', async () => {
+  const list = '- 親\n- 子\n';
+  await render(`${list}\n本文`);
+  const view = editorView();
+  await step(() => view.dispatch({ selection: { anchor: 0, head: list.length } }));
+  await pressTab();
+  expect(view.state.doc.toString()).toBe('  - 親\n  - 子\n\n本文');
+});
+
+it.each(['- ', '1. '])('項目の間に空行のあるリストも全体を字下げできる（%s）', async (mark) => {
+  const doc = `${mark}a\n\n${mark}b`;
+  await render(doc);
+  const view = editorView();
+  await step(() => view.dispatch({ selection: { anchor: 0, head: doc.length } }));
+  await pressTab();
+  expect(view.state.doc.toString()).toBe(`  ${mark}a\n  \n  ${mark}b`);
+  await pressTab(true);
+  expect(view.state.doc.toString()).toBe(doc);
 });

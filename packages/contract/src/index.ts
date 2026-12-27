@@ -638,22 +638,30 @@ export function bareUrlBeforeCjk(text: string): string | undefined {
   if (head === undefined || domain.split('.').slice(-2).join('').includes('_')) return undefined;
   BARE_URL_REST.lastIndex = head.length;
   const [, rest = '', stop = ''] = BARE_URL_REST.exec(text) ?? [];
-  let end = head.length + rest.length;
+  const end = head.length + rest.length;
   if (stop === '' && !WIDE_PUNCTUATION.test(text[end - 1] ?? '')) return undefined;
   if (rest === '' && /[.-]$/.test(domain) && /\p{L}/u.test(stop)) return undefined;
-  let opened = rest.split('(').length - 1;
-  let closed = rest.split(')').length - 1;
-  for (; end > prefix.length; end--) {
+  const target = trimBareUrlEnd(text.slice(prefix.length, end));
+  return target === '' ? undefined : prefix + target;
+}
+
+/** 文中に直接書いた URL の末尾から、句読点や Markdown の記号を除く */
+export function trimBareUrlEnd(text: string): string {
+  let opened = text.split('(').length - 1;
+  let closed = text.split(')').length - 1;
+  let end = text.length;
+  for (; end > 0; end--) {
     const last = text[end - 1] ?? '';
     // 開きと組になる閉じ括弧（/wiki/A_(B)）までが URL
     if (last === ')' && closed <= opened) break;
     // &gt; のような文字参照は、GFM と同じくまとめて除く
-    if (last === ';') end -= /&[a-z]+(?=;$)/i.exec(text.slice(end - 32, end))?.[0].length ?? 0;
+    if (last === ';')
+      end -= /&[a-z]+(?=;$)/i.exec(text.slice(Math.max(0, end - 32), end))?.[0].length ?? 0;
     if (!BARE_URL_TRAIL.includes(last) && !WIDE_PUNCTUATION.test(last)) break;
     if (last === '(') opened--;
     if (last === ')') closed--;
   }
-  return end === prefix.length ? undefined : text.slice(0, end);
+  return text.slice(0, end);
 }
 
 /** 囲みの内側にある約物と記号。強調の記号（* _ ~）は、入れ子の囲みかもしれないので除く */
@@ -764,7 +772,7 @@ export const tagKey = (name: string): TagKey => tagName(name).toLowerCase() as u
 export const tagKeyText = (key: TagKey): string => key as unknown as string;
 
 /** 同じタグになるものは、最初の 1 つの表記だけを並びの順に残す */
-const firstOfEachTag = (names: readonly string[]): string[] => {
+export const firstOfEachTag = (names: readonly string[]): string[] => {
   const keys = names.map(tagKey);
   return names.filter((name, index) => keys.indexOf(tagKey(name)) === index);
 };
@@ -920,7 +928,7 @@ export const DEFAULT_SEARCH_SORT = 'relevance' satisfies SearchSort;
 
 /**
  * 検索で語を探すところ（GET /search の target）。any は題か本文（語ごとにどちらでもよい）、title は題だけ、
- * withAttachments は題か本文か添付ファイルの文字（アップロードした人が自分で書き入れた、公開中の版の本文にある、文字を読み取れたファイル）
+ * withAttachments は題か本文か添付ファイルの名前・文字（アップロードした人が自分で書き入れた、公開中の版の本文にある、文字を読み取れたファイル）
  */
 export const searchTarget = z.enum(['any', 'title', 'withAttachments']);
 export type SearchTarget = z.infer<typeof searchTarget>;
@@ -973,7 +981,7 @@ export const DEFAULT_SEARCH_SCOPE = 'all' satisfies SearchScope;
  * title: どの語も題にある（本文にもあってよい）。section: 題にない語があり、どの語も読む画面に出る本文の 1 つの節にある。
  * titleAndSection: 題にない語は 1 つの節にそろい、その節にない語は題にある。sections: 題にない語が別々の節に散った（matchedIn も sections）。
  * source: 題にない語のどれかが、リンクの行き先など原文にだけあって読む画面に出ないところにしかない（matchedIn も source）。
- * attachment: 題にも本文にもない語が、添付ファイルの文字にある（target が withAttachments のときだけ。matchedIn も attachment）。
+ * attachment: 題にも本文にもない語が、添付ファイルの名前か文字にある（target が withAttachments のときだけ。matchedIn も attachment）。
  * semantic: 語ではなく意味が近い節で見つけた（match が hybrid で、意味検索だけで見つけたとき。matchedIn も semantic。語はそろっていない）
  */
 export const searchCoverage = z.enum([
@@ -1000,7 +1008,7 @@ export const searchAttachmentMatch = z.object({
   filename: z.string(),
   /** 本体の URL のパス（/files/{id}/{ファイル名}） */
   url: z.string(),
-  /** ファイルの文字の、このファイルでの最初の一致のまわり（matchedIn が semantic なら、意味が近い節の書き出し）の 100 文字ほど（空白と改行は 1 つの空白につめる）。ページ番号は添えない */
+  /** ファイル名だけの一致なら空文字列。それ以外はファイルの文字の最初の一致のまわり（matchedIn が semantic なら、意味が近い節の書き出し）の 100 文字ほど（空白と改行は 1 つの空白につめる）。ページ番号は添えない */
   excerpt: z.string(),
 });
 
@@ -1022,7 +1030,7 @@ export const searchResult = noteSummary.extend({
   excerpts: z.array(z.string()).optional(),
   /**
    * matchedIn が attachment のときと、semantic で意味が近い節が添付ファイルにあるときだけ含める。semantic なら、そのファイル 1 つと節の書き出し。
-   * attachment なら、題にも本文にもない語を文字に含む添付ファイル（語ごとにその語を含む最初のファイル。本文に出てくる順で
+   * attachment なら、題にも本文にもない語を名前か文字に含むすべての添付ファイル（本文に出てくる順で
    * 1 つ以上）と、そのファイルでの抜粋。どのファイルも、このノートが読める人には読める
    */
   attachments: z.array(searchAttachmentMatch).optional(),
@@ -1038,7 +1046,7 @@ export const searchResult = noteSummary.extend({
    * sections は、題にない語が読む画面に出る文字の別々の節に散った（1 つの節には決めず、heading を含めない。excerpts に節ごとの一致を並べる）。
    * source は、題にない語のどれかが、リンクと画像の行き先、参照の定義、HTML のコメントのように原文にだけあって読む画面に出ない文字でだけ
    * 一致した（コードの中に書いたものは画面に出るので body）。title は本文に一致せず、題だけに一致した。sections は match が all か hybrid の
-   * ときだけ返す。attachment は、題にも本文にもない語が添付ファイルの文字にあった（target が withAttachments のときだけ。attachments にファイルごとの抜粋を並べる）。
+   * ときだけ返す。attachment は、題にも本文にもない語が添付ファイルの名前か文字にあった（target が withAttachments のときだけ。attachments にファイルごとの抜粋を並べる）。
    * semantic は、語ではなく意味が近い節で見つけた（match が hybrid で意味検索だけで見つけたとき）。excerpt はその節の本文の書き出し、heading は
    * その節の見出し（書き出しの節なら含めない）で、語の一致したところではない（文字の強調はしない）。近い節が添付ファイルにあれば attachments に示す
    */
@@ -1199,7 +1207,7 @@ const notificationCommon = {
   id: z.string(),
   /** 通知を作った日時。まとめた通知なら、いちばん新しいもの */
   at: z.iso.datetime({ offset: true }),
-  /** そのノートを開いたか「すべて既読」にしたか */
+  /** この通知が既読か */
   read: z.boolean(),
   /** 開くノート。link ならリンク元のノート、mention なら呼ばれたノート、shared と invited なら選ばれたノート、ほかは反応の付いたノート。題は読むときのもの */
   note: notificationNote,
@@ -1211,6 +1219,7 @@ export const notification = z.discriminatedUnion('kind', [
     ...notificationCommon,
     /** comment は自分のノートへのコメント、reply は自分のコメントへの返信 */
     kind: z.enum(['comment', 'reply']),
+    commentId: z.string(),
     actor: userSummary,
     actorType: authorType,
     /** コメントの先頭（Markdown の原文の改行を空白にし、長ければ「…」で縮める） */
@@ -1231,6 +1240,7 @@ export const notification = z.discriminatedUnion('kind', [
     quoteExcerpt: z.string().nullable(),
     /** コメントで呼ばれたか。ノートの本文で呼ばれたなら false */
     onComment: z.boolean(),
+    commentId: z.string().nullable(),
   }),
   z.object({
     ...notificationCommon,
@@ -1246,6 +1256,7 @@ export const notification = z.discriminatedUnion('kind', [
     count: z.number().int(),
     /** 自分のコメントに付いたか。自分のノートに付いたなら false */
     onComment: z.boolean(),
+    commentId: z.string().nullable(),
     /** いいねの付いたコメントの先頭（縮め方は comment と同じ）。ノートに付いたなら空 */
     excerpt: z.string(),
   }),
@@ -1278,7 +1289,9 @@ export const followNews = z.object({
 export const unseenNotifications = z.object({
   /** まだ見ていない、自分宛ての通知の数。一覧の行の数で数え、100 で止める */
   unseen: z.number().int().min(0).max(100),
-  /** まだ見ていないフォロー中の新着があるか。unseen には足さない */
+  /** まだ読んでいない、自分宛ての通知の数。見たものを含む */
+  unread: z.number().int().min(0).max(100),
+  /** まだ見ていないフォロー中の新着があるか。unseen と unread には足さない */
   followed: z.boolean(),
 });
 
@@ -1389,7 +1402,7 @@ const introductionLine = (
     );
 
 /** 同じ興味をまとめる前に受け取る数の上限 */
-const INTERESTS_INPUT_MAX = 50;
+export const INTERESTS_INPUT_MAX = 50;
 
 const TOO_MANY_INTERESTS = `最近の興味は ${INTERESTS_MAX} つまでにしてください`;
 
@@ -1505,6 +1518,8 @@ export const me = userSummary.extend({
   role: z.enum(['member', 'admin']),
   /** 表示名を自分で決めたか。false ならログインのあとに初回の画面（/welcome）で決めてもらう */
   profileConfirmed: z.boolean(),
+  /** 「このサイトについて」を開いたか、トップの案内のカードを閉じたか。false の間、トップにカードを出す */
+  siteGuideSeen: z.boolean(),
   editorMode: editorMode.nullable(),
   /** 自分で選んだ表示する言語。選んでいなければ null */
   locale: locale.nullable(),
@@ -1798,6 +1813,18 @@ export const announcementSettingsInput = z.object({
     .max(ANNOUNCEMENT_MAX_LENGTH, `お知らせは ${ANNOUNCEMENT_MAX_LENGTH} 文字までです`),
 });
 
+/** 入力する案内（「このサイトについて」）の、1 つの言語の本文。空にすると何も書いていないページになるので断る */
+const siteGuideMarkdown = markdownInput.refine((text) => text.trim() !== '', '本文が空です');
+
+/** 入力する案内。日本語と英語をまとめて送る */
+export const siteGuideInput = z.object({ ja: siteGuideMarkdown, en: siteGuideMarkdown });
+
+/** 案内の本文（Markdown） */
+const siteGuideTexts = z.object({ ja: z.string(), en: z.string() });
+
+/** 管理画面で変える案内。defaults は初期の文面（ひな形） */
+export const siteGuideSettings = siteGuideTexts.extend({ defaults: siteGuideTexts });
+
 /** 全員に出すお知らせ */
 export const announcement = z.object({
   /** 文を変えるたびに新しくなる。画面が、読む人が閉じたお知らせを見分ける */
@@ -1911,6 +1938,7 @@ export const adminUser = userSummary.extend({
  * settings.sso_changed（SSO の設定を変えた）なら targetId は null で、detail は変えたあとの設定（JSON、クライアントシークレットは含まない）。
  * settings.semantic_search_changed（意味検索の設定を変えた）なら targetId は null で、detail は変えたあとの設定（JSON）。
  * settings.announcement_changed（お知らせを変えた）なら targetId は null で、detail は変えたあとの文（JSON の message。空ならやめた）。
+ * settings.site_guide_changed（「このサイトについて」の案内を変えた）なら targetId は null で、detail は変えたあとの日本語と英語の本文（JSON の ja と en）。
  * settings.usage_records_changed（利用の記録の残し方を変えた）なら targetId は null で、detail は変えたあとの設定（JSON）。
  * settings.mail_template_changed（メールの文面を変えた）なら targetId は null で、detail は種類（kind）と変えたあとの文面（JSON）。
  * webhook.created・webhook.deleted・webhook.secret_rotated（Webhook の送り先を足した・消した・署名に使う秘密の値を交換した）なら targetId は送り先の ID で、detail は URL のオリジン（パスとクエリーは含まない）。
@@ -1918,7 +1946,7 @@ export const adminUser = userSummary.extend({
  * user.login_blocked（ログインコードの間違いが上限を超え、ユーザーのログインをしばらく止めた）なら、だれが試したか分からないので actor は null で、detail も null。
  * user.login_link_used（サーバーで発行した 1 回限りのリンクでログインした）なら actor も対象もその人で、detail は null。
  * token.issued・token.revoked（本人が API トークンを発行した・失効させた）なら targetId はトークンの ID で、detail はトークンの名前。
- * notes.exported（公開ノートをまとめて書き出した）なら targetId も detail も null
+ * notes.exported（ノートを書き出した）なら targetId は null。detail は自分のノートなら own、管理者が公開ノートをまとめて書き出したなら null
  */
 export const auditLog = z.object({
   id: z.string(),
@@ -1937,6 +1965,7 @@ export const auditLog = z.object({
     'settings.sso_changed',
     'settings.semantic_search_changed',
     'settings.announcement_changed',
+    'settings.site_guide_changed',
     'settings.usage_records_changed',
     'webhook.created',
     'webhook.deleted',
@@ -2179,6 +2208,10 @@ export function decodedFilename(name: string): string {
     return name;
   }
 }
+
+/** 説明やリンクの文字を閉じてしまう [ ] \ と、表のセルを閉じてしまう | を逃がし、改行は空白にする */
+export const attachmentLabel = (text: string) =>
+  text.replace(/[\\[\]|]/g, (char) => `\\${char}`).replace(/\r?\n/g, ' ');
 
 /** アップロードできる画像の大きさの上限（20 MiB）。書く画面も、送る前にこれで確かめる */
 export const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
@@ -3246,6 +3279,14 @@ export const tooManyRequests = {
   message: `リクエストを送れるのは、1 つのトークンか一時 URL につき、1 分に ${TOKEN_REQUESTS_PER_MINUTE} 回までです。Retry-After の秒数だけ待ってから、もう一度送ってください。`,
 } as const;
 
+/** 1 つのログイン・トークン・一時 URL の要求が、待てる数を超えてたまったとき。Cookie かトークンを付けた要求なら、ログインの要らない操作でも起こる */
+export const tooManyWaiting = {
+  code: 'TOO_MANY_REQUESTS',
+  status: 429,
+  message:
+    '処理を待っているリクエストが多すぎます。Retry-After の秒数だけ待ってから、もう一度送ってください。',
+} as const;
+
 /** コメントの本文を変換しきれなかったとき。コードはノートの公開と同じで、文言だけコメント向けにする */
 const commentTooComplex = {
   ...errors.BODY_TOO_COMPLEX,
@@ -3318,6 +3359,19 @@ const announcementChanged = {
     'お知らせは、ほかの画面で変更されています。最新の内容を確認してから、もう一度送信してください。',
   data: z.object({ current: announcementSettings }),
 } as const;
+
+/** 見ていたあとに、ほかの管理者が変えた案内 */
+const siteGuideChanged = {
+  status: 409,
+  message:
+    '案内は、ほかの画面で変更されています。最新の内容を確認してから、もう一度送信してください。',
+  data: z.object({ current: siteGuideSettings }),
+} as const;
+
+const siteGuideTooComplex = {
+  ...errors.BODY_TOO_COMPLEX,
+  message: '案内が長すぎるか複雑すぎるため、保存できませんでした。短くしてください。',
+};
 
 /** 見ていたあとに、ほかの管理者が変えた利用の記録の設定 */
 const usageRecordSettingsChanged = {
@@ -4618,7 +4672,7 @@ export const contract = {
       path: '/preview',
       summary: '本文のプレビュー',
       description:
-        '送った Markdown を、公開するとき（POST /notes/{id}/publish）と同じ変換で無害化した HTML にして返す。公開したときの見た目を公開する前に確かめるためのもので、何も保存しない。本文の [[タイトル]] は、送った人に読める公開したノートへのリンクにし、見つからなければその題で新しいノートを書くリンクにする。ノートの URL へのリンク（[表示名](/notes/{id})）は、書いたままのリンクにする（同じ題のほかのノートに切り替えない）。@ユーザー名 は、有効な人ならその人のページへのリンクにする（プレビューではだれにも知らせない）。変換が時間の上限までに終わらなければ 422 BODY_TOO_COMPLEX（そのまま公開しても同じ理由で断られる）。idPrefix を送ると、HTML の id（見出し・脚注・図）とそれを指すページの中のリンクの前に付ける（コメントの書く欄のように、ほかの本文と同じページに出すとき。英数字・-・_ だけ）',
+        '送った Markdown を、公開するとき（POST /notes/{id}/publish）と同じ変換で無害化した HTML にして返す。公開したときの見た目を公開する前に確かめるためのもので、何も保存しない。本文の [[タイトル]] は、送った人に読める公開したノートへのリンクにし、見つからなければその題で新しいノートを書くリンクにする。ノートの URL へのリンク（[表示名](/notes/{id})）は、書いたままのリンクにする（同じ題のほかのノートに切り替えない）。@ユーザー名 は、有効な人ならその人のページへのリンクにする（プレビューではだれにも知らせない）。変換が時間の上限までに終わらなければ 422 BODY_TOO_COMPLEX（そのまま公開しても同じ理由で断られる）。idPrefix を送ると、HTML の id（見出し・脚注・図）とそれを指すページの中のリンクの前に付ける（コメントの書く欄のように、ほかの本文と同じページに出すとき。英数字・-・_ だけ）。publicLinks が true なら、[[タイトル]] は、だれでも読める公開したノートだけへのリンクにする（「このサイトについて」の案内を保存するときと同じ）',
       tags: ['notes'],
     })
     .errors({
@@ -4633,6 +4687,7 @@ export const contract = {
           .string()
           .regex(/^[A-Za-z0-9_-]{1,64}$/)
           .optional(),
+        publicLinks: z.boolean().optional(),
       }),
     )
     .output(z.object({ html: z.string() })),
@@ -4642,7 +4697,7 @@ export const contract = {
       method: 'GET',
       path: '/search',
       summary: 'ノートの全文検索',
-      description: `q を公開中の版の題か本文で探す。match が literal（省いたとき）なら q をそのまま（続けて）含むノート、all なら q を空白（全角の空白も）で区切った語がどれも題か本文にあるノート（語ごとに題と本文のどちらでもよく、順は問わない。${SEARCH_TERMS_MAX} 語まで）を返す。partial は all と同じ探し方で、q の識別子（ERR_42・v1.2 のような数字を含む英数字の並び）の途中にも一致する（番号を最後まで覚えていないときに使う）。hybrid（おすすめ）は、all と同じ語の照合の全文検索（並びは sort が relevance のときと同じ）と、q の意味が近い節を探す意味検索（自分で動かす推論サーバーで q を埋め込み、ノートごとに一番近い節。書いた人が古いとしたノートは、すぐ後ろの 3 件までの、古いとしていないノートの後ろにする）の上位 50 件ずつを、RRF（経路ごとの順位 r の 1/(60+r) の和。同点は全文の順位・意味の順位・ID の順）で 1 つの並びにして返す（片方だけで見つけたノートも返す。意味が遠い節は使わないので、関係のない質問なら 0 件になる）。hybrid は、target が title か、sort が updated なら使えない（400。all・partial・literal で探す）。hybrid で target が withAttachments なら、全文検索も意味検索も添付ファイルの文字を含めて探す（意味検索で使うのは 1 ファイルの先頭から最大で 6 万文字まで。CSV と TSV は、意味検索では使わない。埋め込みは文字の読み取りのあとに作るので、大きいファイルほど遅れて見つかる）。hybrid の結果の foundBy は見つけた経路（fulltext・semantic・both）で、意味検索だけで見つけた結果は matchedIn と coverage が semantic、excerpt はその節の本文の書き出し、heading はその節の見出しで、語の一致したところではない（近い節が添付ファイルにあれば、heading の代わりに attachments にそのファイルと節の書き出しを添える）。q の識別子は、all と、hybrid の全文検索では識別子全体で照合し（ERR_42 は ERR_420・ERR_42A・XERR_42 に、v1.2 は v1.20・v1.2.3 に一致しない）、意味検索ではその識別子を含む節（題・見出しの階層・節の本文）だけを使う。q が識別子だけなら意味検索をしない（semanticSearch が skipped）。意味検索を使えなければ（推論サーバーや索引の障害、索引を作っている途中、設定がない）、同じ絞り込みと識別子の照合のまま全文検索だけで返し、semanticSearch を unavailable にする（使えたら searched。ほかの match では含めない）。unavailable のときだけ semanticReason に notConfigured（未設定）、notBuilt（索引未作成）、temporary（一時障害）、continued（全文検索の続き）を返す。hybrid で統合した範囲を読み終えた続きは、全文検索の上位の外を、統合した並びに出したノートを除いて返す。どこで一致したか（matchedIn。読む画面に出る本文の 1 つの節は body、語が別々の節に散れば sections、リンクの行き先など原文にだけある文字だけなら source、題だけなら title）と、語がどこでそろったか（coverage。どの語も題にあれば title、本文の 1 つの節にどの語もあれば section、題にない語が 1 つの節にそろえば titleAndSection、節に散れば sections、原文にだけあれば source）を添える。body なら、抜粋（excerpt）に出る一致したところを含む節の見出し（heading）も添える（最初の見出しより前と、見出しのない本文では添えない）。sections なら節ごとの抜粋（excerpts）を添え、1 つの節には決めない。下書きは探さない。日本語は 1 文字から語の途中にも一致し、英字の大文字と小文字は区別しない。target が title なら、どの語も題にあるノートだけを返す。target が withAttachments なら、語ごとに題・本文・添付ファイルの文字のどれかにあればよい。探すファイルは、アップロードした人が自分で書き入れた、公開中の版の本文にあるもののうち、ジョブ処理が文字を読み取れた PDF・Office ファイル（docx・pptx）・HTML・テキスト（CSV を含む）（読み取りはアップロードから 1 分ほどで、検索に出るのはその${PUBLISH_LAG}ほど後。古い形式の Office・パスワードを掛けたファイル・画像の中の文字は探さず、OCR はしない）で、ノートが読める人にはそのファイルも読める。題にも本文にもない語が添付ファイルにあれば、matchedIn と coverage を attachment にし、attachments にファイルごとの ID・ファイル名・URL・抜粋を添える（ページ番号は添えない）。どの語も題か本文にあれば、添付ファイルにあってもいままでと同じ根拠を返す。添付ファイルを含めて探せなかったときは、題と本文だけで探した結果を返し、attachmentSearch を failed にする（探せたら searched。ほかの target では含めない）。period（7d・30d）を付けると、公開中の版を公開した日時が、最初のページを読んだ時刻からその日数前以降のものだけを返す（続きのページも同じ時刻から数える）。並びは sort が relevance（省いたとき）なら題に含むもの（語に分けて探すなら、すべての語を題に含むもの）が先で、同じなら書いた人が古いとしていないもの（status が normal）が先、それも同じなら公開した日時の新しい順、updated なら題に含むかと古いかによらず公開した日時の新しい順（どちらも同じなら ID の大きい順）。閲覧数やいいねは並びに使わない。返すのは公開ノート・自分の非公開ノート・自分が読める人に指定されたノートで、ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。scope が bookmarks なら、自分（トークンなら持ち主）がブックマークしたノートの中だけから探す（並び・ページ送りは同じ。ブックマークの一覧 GET /me/bookmarks のブックマークした順とは別）。${TAG_FILTER}。索引は公開してから${PUBLISH_LAG}ほどで作り直す。索引が古いと、続きがあっても limit 件より少なく返すことがある。続きは、応答の nextCursor を cursor に付け、同じ q・match・絞り込み・sort・target・period・scope で読む。cursor を作ったときと条件が違えば（探す語（hybrid なら q そのもの）・識別子を全体で照合するか・hybrid かどうか・author・tag・sort・target・period・scope のどれか）400 なので、条件を変えたら cursor を付けずに先頭から読む。hybrid の続きは最初のページと同じ並び（意味検索の索引の世代と、全文検索だけで並べたか）で読み、続きを読むときにその並びを作れなければ（意味検索を使えなくなった、索引の世代が変わった）400 なので、cursor を付けずに先頭から読む。paraphrases は、管理者が登録した言い換えの辞書で q の言い方を替えた言葉（言い換えの提案。${SEARCH_PARAPHRASES_MAX} 個まで）で、結果には混ぜない。q の識別子（ERR_42・v1.2 のような数字を含む英数字の並び）は言い換えた言葉にもそのまま残すので、違う番号の手順は出ない。関連候補を読むときは、提案の q を同じ条件のまま q に送り、元の言葉の結果とは分けて示す`,
+      description: `q を公開中の版の題か本文で探す。match が literal（省いたとき）なら q をそのまま（続けて）含むノート、all なら q を空白（全角の空白も）で区切った語がどれも題か本文にあるノート（語ごとに題と本文のどちらでもよく、順は問わない。${SEARCH_TERMS_MAX} 語まで）を返す。partial は all と同じ探し方で、q の識別子（ERR_42・v1.2 のような数字を含む英数字の並び）の途中にも一致する（番号を最後まで覚えていないときに使う）。hybrid（おすすめ）は、all と同じ語の照合の全文検索（並びは sort が relevance のときと同じ）と、q の意味が近い節を探す意味検索（自分で動かす推論サーバーで q を埋め込み、ノートごとに一番近い節。書いた人が古いとしたノートは、すぐ後ろの 3 件までの、古いとしていないノートの後ろにする）の上位 50 件ずつを、RRF（経路ごとの順位 r の 1/(60+r) の和。同点は全文の順位・意味の順位・ID の順）で 1 つの並びにして返す（片方だけで見つけたノートも返す。意味が遠い節は使わないので、関係のない質問なら 0 件になる）。hybrid は、target が title か、sort が updated なら使えない（400。all・partial・literal で探す）。hybrid で target が withAttachments なら、全文検索では添付ファイルの名前と文字を、意味検索では添付ファイルの文字を含めて探す（意味検索で使うのは 1 ファイルの先頭から最大で 6 万文字まで。CSV と TSV は、意味検索では使わない。埋め込みは文字の読み取りのあとに作るので、大きいファイルほど遅れて見つかる）。hybrid の結果の foundBy は見つけた経路（fulltext・semantic・both）で、意味検索だけで見つけた結果は matchedIn と coverage が semantic、excerpt はその節の本文の書き出し、heading はその節の見出しで、語の一致したところではない（近い節が添付ファイルにあれば、heading の代わりに attachments にそのファイルと節の書き出しを添える）。q の識別子は、all と、hybrid の全文検索では識別子全体で照合し（ERR_42 は ERR_420・ERR_42A・XERR_42 に、v1.2 は v1.20・v1.2.3 に一致しない）、意味検索ではその識別子を含む節（題・見出しの階層・節の本文）だけを使う。q が識別子だけなら意味検索をしない（semanticSearch が skipped）。意味検索を使えなければ（推論サーバーや索引の障害、索引を作っている途中、設定がない）、同じ絞り込みと識別子の照合のまま全文検索だけで返し、semanticSearch を unavailable にする（使えたら searched。ほかの match では含めない）。unavailable のときだけ semanticReason に notConfigured（未設定）、notBuilt（索引未作成）、temporary（一時障害）、continued（全文検索の続き）を返す。hybrid で統合した範囲を読み終えた続きは、全文検索の上位の外を、統合した並びに出したノートを除いて返す。どこで一致したか（matchedIn。読む画面に出る本文の 1 つの節は body、語が別々の節に散れば sections、リンクの行き先など原文にだけある文字だけなら source、題だけなら title）と、語がどこでそろったか（coverage。どの語も題にあれば title、本文の 1 つの節にどの語もあれば section、題にない語が 1 つの節にそろえば titleAndSection、節に散れば sections、原文にだけあれば source）を添える。body なら、抜粋（excerpt）に出る一致したところを含む節の見出し（heading）も添える（最初の見出しより前と、見出しのない本文では添えない）。sections なら節ごとの抜粋（excerpts）を添え、1 つの節には決めない。下書きは探さない。日本語は 1 文字から語の途中にも一致し、英字の大文字と小文字は区別しない。target が title なら、どの語も題にあるノートだけを返す。target が withAttachments なら、語ごとに題・本文・添付ファイルの名前・取り出した文字のどれかにあればよい。探すファイルは、アップロードした人が自分で書き入れた、公開中の版の本文にあるもののうち、ジョブ処理が文字を読み取れた PDF・Office ファイル（docx・pptx）・HTML・テキスト（CSV を含む）（読み取りはアップロードから 1 分ほどで、検索に出るのはその${PUBLISH_LAG}ほど後。古い形式の Office・パスワードを掛けたファイル・画像の中の文字は探さず、OCR はしない）で、ノートが読める人にはそのファイルも読める。題にも本文にもない語が添付ファイルにあれば、matchedIn と coverage を attachment にし、attachments に一致したすべてのファイルの ID・ファイル名・URL・抜粋を本文の順に添える（ファイル名だけの一致なら抜粋は空文字列。ページ番号は添えない）。どの語も題か本文にあれば、添付ファイルにあってもいままでと同じ根拠を返す。添付ファイルを含めて探せなかったときは、題と本文だけで探した結果を返し、attachmentSearch を failed にする（探せたら searched。ほかの target では含めない）。period（7d・30d）を付けると、公開中の版を公開した日時が、最初のページを読んだ時刻からその日数前以降のものだけを返す（続きのページも同じ時刻から数える）。並びは sort が relevance（省いたとき）なら題に含むもの（語に分けて探すなら、すべての語を題に含むもの）が先で、同じなら書いた人が古いとしていないもの（status が normal）が先、それも同じなら公開した日時の新しい順、updated なら題に含むかと古いかによらず公開した日時の新しい順（どちらも同じなら ID の大きい順）。閲覧数やいいねは並びに使わない。返すのは公開ノート・自分の非公開ノート・自分が読める人に指定されたノートで、ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。scope が bookmarks なら、自分（トークンなら持ち主）がブックマークしたノートの中だけから探す（並び・ページ送りは同じ。ブックマークの一覧 GET /me/bookmarks のブックマークした順とは別）。${TAG_FILTER}。索引は公開してから${PUBLISH_LAG}ほどで作り直す。索引が古いと、続きがあっても limit 件より少なく返すことがある。続きは、応答の nextCursor を cursor に付け、同じ q・match・絞り込み・sort・target・period・scope で読む。cursor を作ったときと条件が違えば（探す語（hybrid なら q そのもの）・識別子を全体で照合するか・hybrid かどうか・author・tag・sort・target・period・scope のどれか）400 なので、条件を変えたら cursor を付けずに先頭から読む。hybrid の続きは最初のページと同じ並び（意味検索の索引の世代と、全文検索だけで並べたか）で読み、続きを読むときにその並びを作れなければ（意味検索を使えなくなった、索引の世代が変わった）400 なので、cursor を付けずに先頭から読む。paraphrases は、管理者が登録した言い換えの辞書で q の言い方を替えた言葉（言い換えの提案。${SEARCH_PARAPHRASES_MAX} 個まで）で、結果には混ぜない。q の識別子（ERR_42・v1.2 のような数字を含む英数字の並び）は言い換えた言葉にもそのまま残すので、違う番号の手順は出ない。関連候補を読むときは、提案の q を同じ条件のまま q に送り、元の言葉の結果とは分けて示す`,
       tags: ['search'],
     })
     .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4655,7 +4710,7 @@ export const contract = {
           /** 持ち主のユーザー名 */
           author: z.string().optional(),
           tag: z.string().optional(),
-          /** 語を探すところ。any は題か本文、title は題だけ、withAttachments は題か本文か添付ファイルの文字 */
+          /** 語を探すところ。any は題か本文、title は題だけ、withAttachments は題か本文か添付ファイルの名前・文字 */
           target: searchTarget.default(DEFAULT_SEARCH_TARGET),
           /** 公開した日時で絞る期間。最初のページを読んだ時刻から数える */
           period: searchPeriod.optional(),
@@ -4704,10 +4759,18 @@ export const contract = {
         /** q の言い換えの提案（searchParaphrase）。辞書の順に SEARCH_PARAPHRASES_MAX 個まで。ページによらず同じ */
         paraphrases: z.array(searchParaphrase).max(SEARCH_PARAPHRASES_MAX),
         /**
-         * target が withAttachments のときだけ含める。searched は添付ファイルの文字も探した。failed は添付ファイルを含めて探せず、
+         * target が withAttachments のときだけ含める。searched は添付ファイルの名前と文字も探した。failed は添付ファイルを含めて探せず、
          * 題と本文だけで探した結果を返した（添付ファイルにだけある語のノートが抜けている）
          */
         attachmentSearch: z.enum(['searched', 'failed']).optional(),
+        /** 画面の添付検索の先頭ページのみ。本人が過去 24 時間に送った読み取り対象の件数。文字がないものも unreadable に含む */
+        recentUploads: z
+          .object({
+            pending: z.int().nonnegative(),
+            unreadable: z.int().nonnegative(),
+            read: z.int().nonnegative(),
+          })
+          .optional(),
         /**
          * match が hybrid のときだけ含める。searched は意味検索の候補も並びに使った。skipped は q が識別子だけなので意味検索をしなかった
          * （識別子は文字列の一致を優先する）。unavailable は意味検索を使えず（推論サーバーや索引の障害、索引を作っている途中、設定がない）、
@@ -4785,7 +4848,7 @@ export const contract = {
         path: '/notifications',
         summary: '自分への通知',
         description:
-          '自分のノートへのコメント（comment）、自分のノートか自分のコメントへのいいね（like）、自分のコメントへの返信（reply）、ノートの本文かコメントで @ユーザー名 で呼ばれたこと（mention）、ほかの人のノートから自分のノートへのリンク（link）、ほかの人のノートを読める人に指定されたこと（shared）を、新しい順に返す。メールを送ったかによらない。同じノートか同じコメントに同じ日（日本時間）に付いたいいねは 1 件にまとめ、だれが押したかは返さない。題・名前・抜粋は読むときのもので、いま読めないノート（非公開にされた、ゴミ箱にある）と消されたコメントの通知と、ミュートしているノート（PUT /notes/{id}/mute）の通知は、件数に数える前に除く（link ならリンク元のノートで決める。読めるように戻すかミュートをやめれば、また返す）。管理者でも、ほかの人の通知は返さない。応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付けて読む。followed は、フォローしているタグと人の新着を 1 つにまとめたもの。最後に読んだあと、フォローしてからフィードに流れたノートのうち、いま読めるものを数える（自分のノートと、ミュートしているノートと、ミュートしている人とタグのノートは除き、フィードの新しい 100 件までを見る）。続きのページ（cursor を付けたとき）と、新着がないときは null',
+          '自分のノートへのコメント（comment）、自分のノートか自分のコメントへのいいね（like）、自分のコメントへの返信（reply）、ノートの本文かコメントで @ユーザー名 で呼ばれたこと（mention）、ほかの人のノートから自分のノートへのリンク（link）、ほかの人のノートを読める人に指定されたこと（shared）を、新しい順に返す。メールを送ったかによらない。unread=true で未読だけに、comments=true でコメントと返信だけに絞る。両方指定できる。同じノートか同じコメントに同じ日（日本時間）に付いたいいねは 1 件にまとめ、だれが押したかは返さない。題・名前・抜粋は読むときのもので、いま読めないノート（非公開にされた、ゴミ箱にある）と消されたコメントの通知と、ミュートしているノート（PUT /notes/{id}/mute）の通知は、件数に数える前に除く（link ならリンク元のノートで決める。読めるように戻すかミュートをやめれば、また返す）。管理者でも、ほかの人の通知は返さない。応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付けて読む。followed は、フォローしているタグと人の新着を 1 つにまとめたもの。最後に読んだあと、フォローしてからフィードに流れたノートのうち、いま読めるものを数える（自分のノートと、ミュートしているノートと、ミュートしている人とタグのノートは除き、フィードの新しい 100 件までを見る）。続きのページ（cursor を付けたとき）、comments=true のとき、新着がないときは null',
         tags: ['notifications'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4793,6 +4856,8 @@ export const contract = {
         z.object({
           /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る */
           cursor: z.string().optional(),
+          unread: z.literal('true').optional(),
+          comments: z.literal('true').optional(),
           limit: z.coerce.number().int().min(1).max(100).default(20),
         }),
       )
@@ -4808,9 +4873,9 @@ export const contract = {
       .route({
         method: 'GET',
         path: '/notifications/count',
-        summary: 'まだ見ていない通知の数',
+        summary: '新着と未読の通知の数',
         description:
-          'まだ見ていない（POST /notifications/seen を送っていない）通知の数を返す。GET /notifications の並びと同じ単位で数え、一覧に出ない通知は数えない。100 で止める。フォロー中の新着は数に足さず、まだ見ていないものがあるかを followed で返す',
+          'まだ見ていない通知の数（unseen）と、まだ読んでいない通知の数（unread）を返す。GET /notifications の並びと同じ単位で数え、一覧に出ない通知は数えない。100 で止める。フォロー中の新着は数に足さず、まだ見ていないものがあるかを followed で返す',
         tags: ['notifications'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4822,7 +4887,7 @@ export const contract = {
         path: '/notifications/seen',
         summary: '通知を見たことにする',
         description:
-          'through の通知と、一覧でそれより後ろに並ぶ通知を見たことにし、まだ見ていない通知の数を返す。既読にはしない。through には画面に出した先頭の通知の id を送る（そのあとに届いた通知は見たことにしない）。followedThrough に、一覧の followed の through を送ると、フォロー中の新着をそこまで見たことにする。少なくとも片方を送る。自分への通知でなければ何も変えない',
+          'through の通知と、一覧でそれより後ろに並ぶ通知を見たことにし、まだ見ていない通知の数（unseen）と未読の通知の数（unread）を返す。既読にはしない。through には画面に出した先頭の通知の id を送る（そのあとに届いた通知は見たことにしない）。followedThrough に、一覧の followed の through を送ると、フォロー中の新着をそこまで見たことにする。少なくとも片方を送る。自分への通知でなければ何も変えない',
         tags: ['notifications'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4835,11 +4900,17 @@ export const contract = {
         path: '/notifications/read',
         summary: '通知を既読にする',
         description:
-          'noteId を送るとそのノートの通知（ノートを開いたとき）を、through を送るとその通知と一覧でそれより後ろに並ぶ通知（すべて既読にするとき）を既読にし、まだ見ていない通知の数を返す。既読にした通知は、見たことにもなる。followedThrough は一覧の followed の through で、フォロー中の新着をそこまで既読にする（まとめが消える）。through とは一緒に送れ、noteId とは送れない。自分への通知でなければ何も変えない',
+          'notificationId を送るとその通知（まとめたいいねは指定した通知までの同じ行の分）を、noteId を送るとそのノートの通知を、through を送るとその通知と一覧でそれより後ろに並ぶ通知（すべて既読にするとき）を既読にし、まだ見ていない通知の数（unseen）と未読の通知の数（unread）を返す。既読にした通知は、見たことにもなる。followedThrough は一覧の followed の through で、フォロー中の新着をそこまで既読にする（まとめが消える）。through とは一緒に送れ、notificationId や noteId とは送れない。自分への通知でなければ何も変えない',
         tags: ['notifications'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
-      .input(z.union([z.strictObject({ noteId: z.guid() }), shownNotifications]))
+      .input(
+        z.union([
+          z.strictObject({ notificationId: z.guid() }),
+          z.strictObject({ noteId: z.guid() }),
+          shownNotifications,
+        ]),
+      )
       .output(unseenNotifications),
   },
 
@@ -4881,12 +4952,18 @@ export const contract = {
       path: '/site-guide',
       summary: 'このサイトについて',
       description:
-        'このサイトの目的、書いてほしいこと、書かないことなどの案内を、画面に出す html で返す。題は含まない',
+        'このサイトの目的、書いてほしいこと、書かないことなどの案内を、画面に出す html と、管理者が入力したままの markdown（画面に出ないコメントも含む）で返す。どちらも題を含まない。updatedAt は管理者が最後に変えた日時で、その言語が初期の文面のままなら null',
       tags: ['manual'],
     })
     .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
     .input(z.object({ locale }))
-    .output(z.object({ html: z.string() })),
+    .output(
+      z.object({
+        html: z.string(),
+        markdown: z.string(),
+        updatedAt: z.iso.datetime({ offset: true }).nullable(),
+      }),
+    ),
 
   announcement: sessionOnly
     .route({
@@ -5122,7 +5199,7 @@ export const contract = {
         method: 'GET',
         path: '/users',
         summary: '@ユーザー名 で呼ぶ人の候補',
-        description: `本文やコメントで呼ぶ人、指定読者、共同編集者の候補を返す。表示名の照合では空白を無視する。表示名かユーザー名に q を含む人を、q で始まる人を先に（同じならユーザー名の文字コードの順）、limit 人まで返す。全角と半角、英字の大文字と小文字は区別せず、q の先頭の @ は除く。q を省くか @ だけなら全員から返す。自分と、無効になった人（退職者）、管理者の承認を待っている人は返さない。書いた人の候補（GET /authors）と違い、ノートを書いていない人（読むだけの人）も返す。メンションは、書いたことのない人にも届けるため。ID・ユーザー名・表示名・無効かどうか・本人が公開している所属を返す。メールアドレス・管理者権限・最後にログインした日時は返さない。応答は読む人ごとに違うので、Cache-Control: private, no-store を付ける`,
+        description: `本文やコメントで呼ぶ人、指定読者、共同編集者の候補を返す。表示名の照合では空白を無視する。表示名かユーザー名に q を含む人を、q で始まる人を先に（同じならユーザー名の文字コードの順）、limit 人まで返す。全角と半角、英字の大小とアクセント、アポストロフィの形は区別せず、q の先頭の @ は除く。q を省くか @ だけなら全員から返す。自分と、無効になった人（退職者）、管理者の承認を待っている人は返さない。書いた人の候補（GET /authors）と違い、ノートを書いていない人（読むだけの人）も返す。メンションは、書いたことのない人にも届けるため。ID・ユーザー名・表示名・無効かどうか・本人が公開している所属を返す。メールアドレス・管理者権限・最後にログインした日時は返さない。応答は読む人ごとに違うので、Cache-Control: private, no-store を付ける`,
         tags: ['users'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -5247,7 +5324,7 @@ export const contract = {
         method: 'GET',
         path: '/authors',
         summary: '書いた人の候補',
-        description: `表示名かユーザー名に q を含む人（match=exact なら q と一致する人）のうち、読む人に並べるノート（GET /notes と同じで、公開したノートのうち公開ノート・自分の非公開ノート・自分が読める人に指定されたノート、まだ公開していない自分のノート。ゴミ箱のノートは数えず、管理者でも他人の非公開ノートは数えない）を 1 つ以上書いた人を、そのノートの数（count）を添えて返す。全角と半角、英字の大文字と小文字は区別しない。q の先頭の @ は除く（@ユーザー名 で探せる）。@ だけなら探す文字がないので空の一覧を返す。無効になった人（退職者）は返さない。並びは count の多い順（同じならユーザー名の文字コードの順）で、limit 人まで。ログインした人の一覧ではなく、メールアドレス・役割・最後にログインした日時は返さない。その人のノートは GET /notes の author に handle を渡して読む。応答は読む人ごとに違うので、Cache-Control: private, no-store を付ける`,
+        description: `表示名かユーザー名に q を含む人（match=exact なら q と一致する人）のうち、読む人に並べるノート（GET /notes と同じで、公開したノートのうち公開ノート・自分の非公開ノート・自分が読める人に指定されたノート、まだ公開していない自分のノート。ゴミ箱のノートは数えず、管理者でも他人の非公開ノートは数えない）を 1 つ以上書いた人を、そのノートの数（count）を添えて返す。全角と半角、英字の大小とアクセント、アポストロフィの形は区別しない。q の先頭の @ は除く（@ユーザー名 で探せる）。@ だけなら探す文字がないので空の一覧を返す。無効になった人（退職者）は返さない。並びは count の多い順（同じならユーザー名の文字コードの順）で、limit 人まで。ログインした人の一覧ではなく、メールアドレス・役割・最後にログインした日時は返さない。その人のノートは GET /notes の author に handle を渡して読む。応答は読む人ごとに違うので、Cache-Control: private, no-store を付ける`,
         tags: ['users'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -5273,7 +5350,7 @@ export const contract = {
         method: 'PATCH',
         path: '/me',
         summary: '自分の設定の変更',
-        description: `自分の設定を変え、変えたあとの自分の情報を返す。書いた項目だけ変え、何も書かなければ 400。editorMode はエディタの表示方式。locale は画面とメールに表示する言語。displayName は表示名で、${DISPLAY_NAME_MAX_LENGTH} 文字まで。空白と制御文字を 1 つの空白にまとめ、前後の空白を除いて 1 文字以上。向きを変える文字は不可で、見える文字が要る。表示名を変えると profileConfirmed が true になる（初回の画面で表示名を決めたことになる）。introduction は人のページに出す自己紹介で、affiliation（所属や役割、${AFFILIATION_MAX_LENGTH} 文字まで）・bio（ひとこと、${BIO_MAX_LENGTH} 文字まで）・interests（最近の興味、1 つ ${INTEREST_MAX_LENGTH} 文字までを ${INTERESTS_MAX} つまで）をまとめて書き換える（書かない項目は空にする）。notificationMails はメールの種類ごとに、受け取るか。書いた種類だけ変える。止めても、通知は画面の一覧（GET /notifications）に出る（published の新しいノートと weekly の週次のお知らせはメールだけ）。画面のログインのセッションからだけでき、Bearer トークンで呼ぶと 403`,
+        description: `自分の設定を変え、変えたあとの自分の情報を返す。書いた項目だけ変え、何も書かなければ 400。editorMode はエディタの表示方式。locale は画面とメールに表示する言語。displayName は表示名で、${DISPLAY_NAME_MAX_LENGTH} 文字まで。空白と制御文字を 1 つの空白にまとめ、前後の空白を除いて 1 文字以上。向きを変える文字は不可で、見える文字が要る。表示名を変えると profileConfirmed が true になる（初回の画面で表示名を決めたことになる）。introduction は人のページに出す自己紹介で、affiliation（所属や役割、${AFFILIATION_MAX_LENGTH} 文字まで）・bio（ひとこと、${BIO_MAX_LENGTH} 文字まで）・interests（最近の興味、1 つ ${INTEREST_MAX_LENGTH} 文字までを ${INTERESTS_MAX} つまで）をまとめて書き換える（書かない項目は空にする）。notificationMails はメールの種類ごとに、受け取るか。書いた種類だけ変える。止めても、通知は画面の一覧（GET /notifications）に出る（published の新しいノートと weekly の週次のお知らせはメールだけ）。siteGuideSeen は、案内の「このサイトについて」を見たこと（true だけ）。画面のログインのセッションからだけでき、Bearer トークンで呼ぶと 403`,
         tags: ['me'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -5284,6 +5361,7 @@ export const contract = {
             locale: locale.optional(),
             displayName: displayNameInput.optional(),
             introduction: introductionInput.optional(),
+            siteGuideSeen: z.literal(true).optional(),
             notificationMails: notificationMails
               .partial()
               .refine((mails) => Object.values(mails).some((on) => on !== undefined), {
@@ -5663,7 +5741,7 @@ export const contract = {
           method: 'GET',
           path: '/admin/users',
           summary: 'ユーザーの一覧（管理）',
-          description: `ログインしたことのある人（無効になった人も含む）を、承認待ち（pending）の人を先に、同じならユーザー名の順に返す。メールアドレス・役割・最後にログインした日時を添える。q（表示名・ユーザー名・メールアドレスのどれかに含まれる文字。全角と半角、英字の大文字と小文字を区別しない）と filter（pending: 承認待ち、disabled: 無効、admin: 管理者）で絞れる。続きは、応答の nextCursor を cursor に付けて読む。${ADMIN_ONLY}`,
+          description: `ログインしたことのある人（無効になった人も含む）を、承認待ち（pending）の人を先に、同じならユーザー名の順に返す。メールアドレス・役割・最後にログインした日時を添える。q（表示名・ユーザー名・メールアドレスのどれかに含まれる文字。全角と半角、英字の大小とアクセント、アポストロフィの形を区別しない）と filter（pending: 承認待ち、disabled: 無効、admin: 管理者）で絞れる。続きは、応答の nextCursor を cursor に付けて読む。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -6066,6 +6144,36 @@ export const contract = {
         .output(announcementSettings),
     },
 
+    siteGuide: {
+      get: adminOnly
+        .route({
+          method: 'GET',
+          path: '/admin/settings/site-guide',
+          summary: '案内（このサイトについて）の本文（管理）',
+          description: `「このサイトについて」（GET /site-guide）に出す案内の、日本語と英語の Markdown を返す。変えていない言語は初期の文面。defaults はどちらの言語も初期の文面。${ADMIN_ONLY}`,
+          tags: ['admin'],
+        })
+        .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+        .output(siteGuideSettings),
+
+      update: adminOnly
+        .route({
+          method: 'PATCH',
+          path: '/admin/settings/site-guide',
+          summary: '案内（このサイトについて）の変更（管理）',
+          description: `「このサイトについて」に出す案内を、日本語と英語をまとめて変え、変えたあとの本文を返す。ノートと同じ Markdown で、保存したときにノートの公開と同じ変換で HTML にする（@ユーザー名 のリンクも同じだが、呼んだ人には知らせない。[[タイトル]] などのノートへのリンクは、だれでも読める公開したノートだけを指す）。初期の文面（defaults）と同じ本文を送った言語は、初期の文面に戻る。空の本文は 400。本文に書いたファイル（/files/{id}/…）は、変える人が自分でアップロードしたものなら、ログインした全員が読めるようになる。base に、変えるもとにした本文を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの本文を添える。もう送った内容になっていれば、base が違っても 200。変換が時間の上限までに終わらなければ 422 BODY_TOO_COMPLEX で、何も変えない。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
+          tags: ['admin'],
+        })
+        .errors({
+          UNAUTHORIZED: errors.UNAUTHORIZED,
+          FORBIDDEN: errors.FORBIDDEN,
+          CONFLICT: siteGuideChanged,
+          BODY_TOO_COMPLEX: siteGuideTooComplex,
+        })
+        .input(siteGuideInput.extend({ base: siteGuideTexts }))
+        .output(siteGuideSettings),
+    },
+
     usageRecords: {
       get: adminOnly
         .route({
@@ -6359,17 +6467,47 @@ export const noteMarkdown = reader
 /**
  * GET /notes.zip の契約。応答が ZIP なので、noteMarkdown と同じく oRPC の手続きにしない（apps/api の notes-zip.ts が受ける）
  */
-export const notesZip = reader
+export const notesZip = adminOnly
   .route({
     method: 'GET',
     path: '/notes.zip',
     summary: '公開ノートの一括の書き出し（ZIP）',
     description:
-      'すべての公開ノートの公開中の版を、1 件 1 ファイルの Markdown（番号.md）にした ZIP で返す。ファイルの先頭の YAML に、ID・番号・題・URL・書いた人・タグ・公開した日時・AI 生成の印・最後に書いたのが人か AI か・状態を書き、続けて本文をそのまま入れる。だれが頼んでも同じ中身で、頼んだ人の非公開ノートと下書き、添付ファイルは入れない。どのノートの閲覧にも数えないが、書き出したことは監査ログ（GET /admin/audit-logs）に残す',
+      '管理者のセッションだけで使える。すべての公開ノートの公開中の版を、1 件 1 ファイルの Markdown（番号.md）にした ZIP で返す。ファイルの先頭の YAML に、ID・番号・題・URL・書いた人・タグ・公開した日時・AI 生成の印・最後に書いたのが人か AI か・状態を書き、続けて本文をそのまま入れる。本文にこのサイトの添付ファイルのパスがあれば、YAML の omitted_attachments に元のファイルの絶対 URL を出てきた順に重複なく並べる。開くにはログインと閲覧権限が必要。管理者自身の非公開ノートと下書きも、添付ファイルも入れない。どのノートの閲覧にも数えないが、書き出したことは監査ログ（GET /admin/audit-logs）に残す',
     tags: ['notes'],
   })
   .errors({
     UNAUTHORIZED: errors.UNAUTHORIZED,
     FORBIDDEN: errors.FORBIDDEN,
   })
+  .output(z.file().mime('application/zip'));
+
+export const OWN_EXPORT_SELECTION_MAX = 1000;
+export const ownExportInput = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('all') }),
+  z.strictObject({
+    mode: z.literal('selected'),
+    id: z
+      .array(z.uuid().toLowerCase())
+      .min(1)
+      .max(OWN_EXPORT_SELECTION_MAX)
+      .refine((ids) => new Set(ids).size === ids.length),
+  }),
+]);
+
+export const ownNotesZip = sessionOnly
+  .route({
+    method: 'POST',
+    path: '/me/notes.zip',
+    summary: '自分のノートと添付ファイルの書き出し（ZIP）',
+    description: `ログインのセッションで、本人が所有するノートの最後に保存した下書きを書き出す。公開範囲を問わず未公開のノートも含み、ゴミ箱と他人のノートは除く。フォームで mode=all なら全部、mode=selected なら id を選んだ数だけ繰り返す（1〜${OWN_EXPORT_SELECTION_MAX} 件、重複不可）。選んだノートに対象外のものがあれば 404。ノートごとにフォルダーを分け、README.md と読める添付ファイルを入れる。書き出しを監査ログに残す`,
+    tags: ['me'],
+  })
+  .errors({
+    UNAUTHORIZED: errors.UNAUTHORIZED,
+    FORBIDDEN: errors.FORBIDDEN,
+    NOT_FOUND: errors.NOT_FOUND,
+    BAD_REQUEST: { status: 400, message: '書き出すノートの指定が正しくありません' },
+  })
+  .input(ownExportInput)
   .output(z.file().mime('application/zip'));

@@ -22,6 +22,7 @@ import {
   isDraftShownTo,
   isListedFor,
   isMuted,
+  isPublic,
   type LinkedNote,
   type LinkPreview,
   matchesSearch,
@@ -386,6 +387,26 @@ export class MemoryNoteRepository implements NoteRepository {
     };
   }
 
+  async listOwnDraftsAfter(
+    ownerId: string,
+    afterId: string | null,
+    limit: number,
+    ids?: string[],
+  ): Promise<NoteDraft[]> {
+    const selected = ids && new Set(ids);
+    return [...this.rows.values()]
+      .filter(
+        (row) =>
+          row.ownerId === ownerId &&
+          row.trash === null &&
+          (afterId === null || row.id > afterId) &&
+          (!selected || selected.has(row.id)),
+      )
+      .toSorted((a, b) => (a.id < b.id ? -1 : 1))
+      .slice(0, limit)
+      .map((row) => this.draftOf(row));
+  }
+
   async countOwn(userId: string): Promise<OwnNoteCounts> {
     const limit = Number.POSITIVE_INFINITY;
     const drafts = async (state: DraftState) =>
@@ -569,7 +590,7 @@ export class MemoryNoteRepository implements NoteRepository {
 
   async resolveLinks(
     refs: NoteLinkRef[],
-    readableBy: string,
+    readableBy: string | null,
     writers: string[] = [],
   ): Promise<NoteLink[]> {
     const own = (note: NoteSummary) => (note.owner.id === readableBy ? 0 : 1);
@@ -577,7 +598,12 @@ export class MemoryNoteRepository implements NoteRepository {
     // 題は、読む人のノートを先に、同じなら一覧の並び（公開した日時の新しい順、同じなら ID の大きい順）で選ぶ
     const linkable = [...this.rows.values()]
       .flatMap((row) => {
-        const note = this.listedSummary(row, readableBy);
+        const note =
+          readableBy === null
+            ? isPublic(accessOf(row))
+              ? this.summaryOf(row)
+              : null
+            : this.listedSummary(row, readableBy);
         const readableByWriters = writers.every((id) => isListedFor(accessOf(row), id));
         return row.published !== null && note !== null && readableByWriters ? [note] : [];
       })

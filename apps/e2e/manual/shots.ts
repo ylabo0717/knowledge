@@ -18,6 +18,7 @@ interface Stage {
   /** 先に公開してあるノートを書いた人の画面 */
   writer: Page;
   main: Locator;
+  locale: 'ja' | 'en';
   t: typeof ja;
   sample: (typeof samples)['ja'];
   /** 先に公開してあるノートの ID。sample.notes と同じ順 */
@@ -94,7 +95,10 @@ export function shots(
       const page = await open(sample[who]);
       const main = page.getByRole('main');
       // 管理者は 1 人なので、名前を言語ごとに付け替える
-      await call(page, 'PATCH', '/me', { data: { displayName: sample[who].name } });
+      // トップの「はじめての方へ」は、撮る順番で出たり消えたりしないよう、どの写真にも出さない
+      // Cookie だけを変えると、次の画面ではアカウントに保存した言語に戻る。
+      const data = { displayName: sample[who].name, siteGuideSeen: true, locale };
+      await call(page, 'PATCH', '/me', { data });
       await chooseLocale(page, locale);
       const notes: string[] = [];
       try {
@@ -104,17 +108,20 @@ export function shots(
           page,
           writer,
           main,
+          locale,
           t,
           sample,
           notes,
           publish: (note) => published(page, note),
           async confirm() {
             const { address } = sample[who];
-            // requestCode は日本語の画面を操作する。言語を選んだままログインすると、その人の言語として保存されるので、選ばずに開く
+            // requestCode は日本語の画面で、日本語のメールからコードを読む。
+            await call(page, 'PATCH', '/me', { data: { locale: 'ja' } });
             await page.context().clearCookies({ name: 'knowledge-locale' });
             await page.goto('/login?confirm=1');
             await (await requestCode(page, address))();
             await page.waitForURL((url) => url.pathname !== '/login');
+            await call(page, 'PATCH', '/me', { data: { locale } });
             // 前のセッションは消えるので、あとの撮影には新しいものを渡す
             await page.context().storageState({ path: sessionFile(address) });
             await chooseLocale(page, locale);
@@ -170,6 +177,8 @@ export function shots(
           },
         });
       } finally {
+        // 次の撮影でも setup.ts が日本語のログインコードを読めるようにする。
+        if (locale === 'en') await call(page, 'PATCH', '/me', { data: { locale: 'ja' } });
         // 次に撮る一覧とゴミ箱に写り込まないようにする。途中で失敗しても片付ける。
         // 管理者だけは手元の本当の人のことがあり、撮るときにノートも作らないので、何も消さない
         for (const owner of who === 'admin' ? [writer] : [writer, page]) {

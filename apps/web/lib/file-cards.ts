@@ -15,9 +15,15 @@ import type { AttachmentDetail } from './api';
 const SLOT =
   /<p class="file-(card|embed)-slot"><a href="(\/files\/([0-9a-f-]{36})\/[^"?#]+)">([^<]*)<\/a><\/p>/g;
 
-/** 本文のカードと埋め込みの印のファイル ID（重複なし、出現順） */
+const INLINE =
+  /(?<!<p class="file-(?:card|embed)-slot">)<a href="(\/files\/([0-9a-f-]{36})\/[^"?#/]+)">([^<]*)<\/a>/g;
+
+/** 取得件数の上限に達してもカードや埋め込みを押し出さないよう、行内リンクはその後で数える */
 export function fileCardIds(html: string): string[] {
-  return [...new Set([...html.matchAll(SLOT)].map((m) => m[3] ?? ''))];
+  const ids = new Set<string>();
+  for (const match of html.matchAll(SLOT)) if (match[3]) ids.add(match[3]);
+  for (const match of html.matchAll(INLINE)) if (match[2]) ids.add(match[2]);
+  return [...ids];
 }
 
 export const escapeHtml = (text: string): string =>
@@ -177,16 +183,22 @@ function fileCard(
   href: string,
   t: Words<'BodyCards'>,
   locale: Locale,
+  labelHtml = '',
 ): string {
+  const filenameHtml = file.filename.replaceAll('&', '&#x26;').replaceAll('<', '&#x3C;');
+  const label =
+    labelHtml && labelHtml !== filenameHtml
+      ? `<span class="file-card-label">${labelHtml}</span>`
+      : '';
   const text = (facts: string) =>
-    `<span class="file-card-text"><span class="file-card-name">${escapeHtml(file.filename)}</span>` +
+    `<span class="file-card-text"><span class="file-card-name">${escapeHtml(file.filename)}</span>${label}` +
     `<span class="file-card-meta" lang="${locale}">${escapeHtml(facts)}</span></span></a></p>`;
   if (pages !== null) {
     return (
       `<p class="file-card-slot"><a class="file-card" href="/attachments/${file.id}">` +
       `<img class="file-card-cover" src="${escapeHtml(pages.coverUrl)}" alt="" ` +
       `width="${pages.coverWidth}" height="${pages.coverHeight}" loading="lazy">` +
-      text(pagesFacts(file, pages, t))
+      text(`${pagesFacts(file, pages, t)} · ${t('view')}`)
     );
   }
   const facts = [
@@ -217,7 +229,18 @@ export function fillFileCards(
   t: Words<'BodyCards'>,
   locale: Locale,
 ): string {
-  return html.replace(SLOT, (slot, shape: string, href: string, id: string, text: string) => {
+  const linked = html.replace(INLINE, (link, href: string, id: string, label: string) => {
+    const file = files.get(id);
+    if (file === undefined) return link;
+    const view = viewerPages(file) !== null || file.contentType === 'text/html';
+    const target = view ? `href="/attachments/${id}"` : `href="${href}" download`;
+    const meta = t('inlineFile', {
+      size: formatBytes(file.size),
+      action: t(view ? 'view' : 'download'),
+    });
+    return `<a ${target} data-file-href="${href}">${label}<span class="file-link-meta" lang="${locale}">${escapeHtml(meta)}</span></a>`;
+  });
+  return linked.replace(SLOT, (slot, shape: string, href: string, id: string, text: string) => {
     const file = files.get(id);
     if (file === undefined) return slot;
     if (file.contentType === 'text/html') {
@@ -232,15 +255,15 @@ export function fillFileCards(
         return `<p><img src="${href}" alt="${text.replaceAll('"', '&quot;')}"></p>`;
       }
     }
-    return fileCard(file, pages, href, t, locale);
+    return fileCard(file, pages, href, t, locale, text);
   });
 }
 
-/** 1 つの本文で埋めるカードと埋め込みの数の上限。ノートのカード（NOTE_CARD_MAX）と同じく、1 回の表示で送る要求を抑える */
+/** 1 つの本文でカード・埋め込み・行内リンクのために取得するファイル数の上限。ノートのカード（NOTE_CARD_MAX）と同じく、1 回の表示で送る要求を抑える */
 export const FILE_CARD_MAX = 30;
 
 /**
- * 本文のカードと埋め込みの印のファイルを、先頭の FILE_CARD_MAX 件まで find で取り（読めなければ null）、印を埋めた本文を返す。
+ * 本文の添付ファイルを、カードと埋め込みを優先して FILE_CARD_MAX 件まで find で取り（読めなければ null）、印を埋めた本文を返す。
  * 取れなかった印はリンクのまま残し、ファイル 1 つのために画面を落とさない。読む画面とプレビューで使う
  */
 export async function withFileCards(

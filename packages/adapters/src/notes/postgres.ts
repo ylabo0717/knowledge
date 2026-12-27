@@ -987,6 +987,29 @@ export class PostgresNoteRepository implements NoteRepository {
     };
   }
 
+  async listOwnDraftsAfter(
+    ownerId: string,
+    afterId: string | null,
+    limit: number,
+    ids?: string[],
+  ): Promise<NoteDraft[]> {
+    const rows = await this.db
+      .select(draftColumns)
+      .from(notes)
+      .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(
+        and(
+          eq(notes.ownerId, ownerId),
+          isNull(notes.deletedAt),
+          afterId === null ? undefined : gt(notes.id, afterId),
+          ids === undefined ? undefined : inArray(notes.id, ids.filter(isUuid)),
+        ),
+      )
+      .orderBy(asc(notes.id))
+      .limit(limit);
+    return rows.map(toDraft);
+  }
+
   async countOwn(userId: string): Promise<OwnNoteCounts> {
     const own = and(eq(notes.ownerId, userId), isNull(notes.deletedAt));
     const countIn = (state: DraftState) =>
@@ -1269,10 +1292,13 @@ export class PostgresNoteRepository implements NoteRepository {
 
   async resolveLinks(
     refs: NoteLinkRef[],
-    readableBy: string,
+    readableBy: string | null,
     writers: string[] = [],
   ): Promise<NoteLink[]> {
-    const linkable = and(...[...new Set([readableBy, ...writers])].map(listedFor));
+    const linkable = and(
+      readableBy === null ? listedForAnyone : listedFor(readableBy),
+      ...writers.map(listedFor),
+    );
     const titles = refs.flatMap((r) => (r.kind === 'title' ? [r.title] : []));
     const numbers = refs.flatMap((r) => (r.kind === 'number' ? [r.number] : []));
     const ids = refs.flatMap((r) => (r.kind === 'id' && isUuid(r.id) ? [r.id] : []));
@@ -1290,7 +1316,7 @@ export class PostgresNoteRepository implements NoteRepository {
             .where(and(inArray(publishedRevisions.title, titles), linkable))
             .orderBy(
               publishedRevisions.title,
-              desc(eq(notes.ownerId, readableBy)),
+              ...(readableBy === null ? [] : [desc(eq(notes.ownerId, readableBy))]),
               desc(notes.publishedAt),
               desc(notes.id),
             );
@@ -1810,6 +1836,9 @@ const toDraft = ({ editor, sessionStartedAt: startedAt, lastEditedAt, ...draft }
 /** 持ち主が指定した人（読める人か共同編集者）に userId の人が入っているか */
 const includesUser = (table: typeof noteReaders | typeof noteCoEditors, userId: string) =>
   sql`exists (select 1 from ${table} where ${table.noteId} = ${notes.id} and ${table.userId} = ${userId})`;
+
+/** だれにでも並べるノートか。中核の isPublic と同じ判定（公開中の版があるかは別に確かめる） */
+const listedForAnyone = and(isNull(notes.deletedAt), eq(notes.visibility, 'public'));
 
 /** 一覧や検索で userId の人に並べるノートか。isListedFor と同じ判定 */
 const listedFor = (userId: string) =>

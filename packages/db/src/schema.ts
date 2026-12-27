@@ -81,6 +81,7 @@ export const auditActionEnum = pgEnum('audit_action', [
   'settings.sso_changed',
   'settings.semantic_search_changed',
   'settings.announcement_changed',
+  'settings.site_guide_changed',
   'settings.usage_records_changed',
   'webhook.created',
   'webhook.deleted',
@@ -131,6 +132,8 @@ export const users = pgTable('users', {
   mailOnWeekly: boolean('mail_on_weekly').notNull().default(true),
   /** 本人が表示名を決めた日時。null ならまだで、ログインのあとに初回の画面で決めてもらう */
   profileConfirmedAt: timestamp('profile_confirmed_at', { withTimezone: true }),
+  /** 「このサイトについて」を開いたか、トップの案内のカードを閉じたか */
+  siteGuideSeen: boolean('site_guide_seen').notNull().default(false),
   /** 人のページに出す自己紹介（所属や役割・ひとこと・最近の興味）。書いていなければ空 */
   affiliation: text('affiliation').notNull().default(''),
   bio: text('bio').notNull().default(''),
@@ -688,7 +691,13 @@ export const searchAttachments = pgTable(
     /** 取り出した文字（attachments.extracted_text の写し） */
     text: text('text').notNull(),
   },
-  (t) => [index('search_attachments_text_bigm').using('gin', sql`lower(${t.text}) gin_bigm_ops`)],
+  (t) => [
+    index('search_attachments_text_bigm').using('gin', sql`lower(${t.text}) gin_bigm_ops`),
+    index('search_attachments_filename_bigm').using(
+      'gin',
+      sql`lower(normalize(${t.filename}, NFC)) gin_bigm_ops`,
+    ),
+  ],
 );
 
 /**

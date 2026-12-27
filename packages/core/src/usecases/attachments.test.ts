@@ -24,6 +24,7 @@ import {
   readPendingContents,
   uploadAttachment,
 } from './attachments.js';
+import { memorySettingGroup } from './memory-setting-group.js';
 
 const now = new Date('2026-11-28T10:00:00+09:00');
 const ascii = (text: string) => Array.from(text, (c) => c.charCodeAt(0));
@@ -120,6 +121,7 @@ function setup(listedFor: [attachmentId: string, readableBy: string][] = []) {
     usesStorageKey: unused,
     findById: async (id) => rows.get(id) ?? null,
     findUploaded: unused,
+    contentCounts: unused,
     listPendingContents: async (limit) =>
       inOrder(
         [...rows.values()].filter(
@@ -197,12 +199,14 @@ function setup(listedFor: [attachmentId: string, readableBy: string][] = []) {
     CommentRepository,
     'noteIdsUsingAttachment'
   > as CommentRepository;
+  const { settingGroups, state: siteGuide } = memorySettingGroup<'siteGuide'>('siteGuide', null);
   let seq = 0;
   const deps = {
     attachments,
     storage,
     notes,
     comments,
+    settingGroups,
     storageCleanups: {
       reserve: async (key: string, dueAt: Date) => {
         reserved.set(key, dueAt);
@@ -213,7 +217,7 @@ function setup(listedFor: [attachmentId: string, readableBy: string][] = []) {
     ids: { newId: () => `a-${++seq}` },
     clock: { now: () => now },
   };
-  return { deps, rows, objects, asked, contents, previews, reserved };
+  return { deps, siteGuide, rows, objects, asked, contents, previews, reserved };
 }
 
 describe('uploadAttachment', () => {
@@ -415,6 +419,22 @@ describe('readAttachment', () => {
     const { s, attachment } = await uploaded();
     expect(await readAttachment(s.deps, bob, attachment.id)).toBeNull();
     expect(await readAttachment(s.deps, admin, attachment.id)).toBeNull();
+  });
+
+  it('上げた管理者が自分で「このサイトについて」に書き入れたファイルは、本文にある間だけ、だれでも読める。ほかの人が書き入れても読めない', async () => {
+    const s = setup();
+    const file = { filename: '図.png', bytes: png };
+    const id = '018f0000-0000-7000-8000-000000000001';
+    await uploadAttachment({ ...s.deps, ids: { newId: () => id } }, admin, file, sha256, limits);
+    const readWhen = async (markdown: string, writerId: string) => {
+      const ja = { markdown, html: '', updatedAt: '2026-12-27T00:00:00Z' };
+      s.siteGuide.stored = { texts: { ja }, files: [{ attachmentId: id, writerId }] };
+      return (await readAttachment(s.deps, bob, id)) !== null;
+    };
+    const image = `![図](/files/${id}/a.png)`;
+    expect(await readWhen(image, 'u-other')).toBe(false);
+    expect(await readWhen(image, 'u-admin')).toBe(true);
+    expect(await readWhen('本文から外した', 'u-admin')).toBe(false);
   });
 
   it('ないファイルは null', async () => {

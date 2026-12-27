@@ -145,6 +145,7 @@ function setup({
   };
   const notes = {
     findSummaries: async (ids: string[]) => listed.filter((s) => ids.includes(s.id)),
+    listOwnDraftsAfter: async () => [],
     listPublicAfter: async () => [],
     findPublishedBodies: async () => [],
   } as unknown as NoteRepository;

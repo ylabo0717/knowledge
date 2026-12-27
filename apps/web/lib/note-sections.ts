@@ -1,6 +1,6 @@
 /**
  * 読む画面の、本文の下の欄の見出しの id。「:」は見出しのアンカー（packages/markdown の slugify）が残さない文字なので、
- * 本文に「# Comments」があっても重ならない。通知のメールのリンク（packages/core の usecases/notifications.ts）も COMMENTS_ID を指す
+ * 本文に「# Comments」があっても重ならない。
  */
 export const COMMENTS_ID = 'note:comments';
 export const BACKLINKS_ID = 'note:backlinks';

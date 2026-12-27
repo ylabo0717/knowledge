@@ -3,6 +3,7 @@ import { renderNote } from '@knowledge/markdown';
 import { describe, expect, it } from 'vitest';
 import { wordsIn } from '../i18n/testing';
 import type { AttachmentDetail } from './api';
+import { readBodyText } from './body-quote';
 import {
   FILE_CARD_MAX,
   fileCardIds,
@@ -71,7 +72,7 @@ describe('viewerPages', () => {
 });
 
 describe('fileCardIds', () => {
-  it('本文のカードの印のファイル ID を、重複なく出現順に返す。ふつうのリンクは数えない', () => {
+  it('本文のカードの印のファイル ID を、重複なく出現順に返す。行内の添付はカードの後に数える', () => {
     const html = `<p><a href="${pathOf(a)}">文中</a></p>${slot(b)}${slot(a)}${slot(b)}`;
     expect(fileCardIds(html)).toEqual([b, a]);
   });
@@ -100,12 +101,25 @@ describe('fileCardIds', () => {
 });
 
 describe('fillFileCards', () => {
+  it('カードには実ファイル名に加えて別名も残し、同じ名前は繰り返さない', async () => {
+    const filename = '検査&A.csv';
+    const url = pathOf(a, encodeURIComponent(filename));
+    const file = pdf(a, { filename, url, contentType: 'text/csv', content: null });
+    const { html } = await renderNote(`[集計表 & 随時更新](${url})\n\n[${filename}](${url})`);
+    const body = document.createElement('div');
+    body.innerHTML = fillFileCards(html, new Map([[a, file]]), t, 'ja');
+    const [named, original] = body.querySelectorAll('a');
+    expect(named?.textContent).toContain('集計表 & 随時更新');
+    expect(named?.textContent).toContain(filename);
+    expect(original?.textContent.split(filename)).toHaveLength(2);
+  });
+
   it('読み終えた PDF は、表紙・ファイル名・ページ数・大きさのカードにして、ビューアへ向ける。名前は逃がす', () => {
     expect(fillFileCards(slot(a), new Map([[a, pdf(a)]]), t, 'ja')).toBe(
       `<p class="file-card-slot"><a class="file-card" href="/attachments/${a}">` +
         `<img class="file-card-cover" src="${pathOf(a)}?variant=cover" alt="" width="480" height="679" loading="lazy">` +
-        '<span class="file-card-text"><span class="file-card-name">資料 &lt;案&gt;.pdf</span>' +
-        '<span class="file-card-meta" lang="ja">PDF · 12 ページ · 1.5 MB</span></span></a></p>',
+        '<span class="file-card-text"><span class="file-card-name">資料 &lt;案&gt;.pdf</span><span class="file-card-label">資料.pdf</span>' +
+        '<span class="file-card-meta" lang="ja">PDF · 12 ページ · 1.5 MB · 閲覧</span></span></a></p>',
     );
   });
 
@@ -129,7 +143,7 @@ describe('fillFileCards', () => {
     );
     expect(html).toBe(
       `<p class="file-card-slot"><a class="file-card" href="${pathOf(a)}" download>` +
-        '<span class="file-card-text"><span class="file-card-name">資料 &lt;案&gt;.pdf</span>' +
+        '<span class="file-card-text"><span class="file-card-name">資料 &lt;案&gt;.pdf</span><span class="file-card-label">資料.pdf</span>' +
         '<span class="file-card-meta" lang="ja">PDF · 1.5 MB · 文字を読み取り中 · ダウンロード</span></span></a></p>' +
         `<p class="file-card-slot"><a class="file-card" href="${pathOf(b, 'x.xlsx')}" download>` +
         '<span class="file-card-text"><span class="file-card-name">予算.xlsx</span>' +
@@ -189,8 +203,8 @@ describe('fillFileCards', () => {
     ).toBe(
       `<p class="file-card-slot"><a class="file-card" href="/attachments/${a}">` +
         `<img class="file-card-cover" src="${url}?variant=cover" alt="" width="480" height="270" loading="lazy">` +
-        '<span class="file-card-text"><span class="file-card-name">発表.pptx</span>' +
-        '<span class="file-card-meta" lang="ja">PowerPoint · 3 ページ · 1.5 MB</span></span></a></p>',
+        '<span class="file-card-text"><span class="file-card-name">発表.pptx</span><span class="file-card-label">発表</span>' +
+        '<span class="file-card-meta" lang="ja">PowerPoint · 3 ページ · 1.5 MB · 閲覧</span></span></a></p>',
     );
     for (const [status, why] of [
       ['pending', 'プレビューを準備中'],
@@ -198,7 +212,7 @@ describe('fillFileCards', () => {
     ] as const) {
       expect(card({ status })).toBe(
         `<p class="file-card-slot"><a class="file-card" href="${url}" download>` +
-          '<span class="file-card-text"><span class="file-card-name">発表.pptx</span>' +
+          '<span class="file-card-text"><span class="file-card-name">発表.pptx</span><span class="file-card-label">発表</span>' +
           `<span class="file-card-meta" lang="ja">PowerPoint · 1.5 MB · ${why} · ダウンロード</span></span></a></p>`,
       );
     }
@@ -213,6 +227,16 @@ describe('fillFileCards', () => {
       url: pathOf(a, 'report.html'),
       content: null,
     };
+    const inline = document.createElement('div');
+    inline.innerHTML = fillFileCards(
+      `参照 <a href="${report.url}">報告</a>`,
+      new Map([[a, report]]),
+      t,
+      'ja',
+    );
+    expect(inline.querySelector('a')?.getAttribute('href')).toBe(`/attachments/${a}`);
+    expect(inline.querySelector('[download]')).toBeNull();
+    expect(inline.textContent).toBe('参照 報告（2.0 KB · 閲覧）');
     expect(fillFileCards(slot(a, '報告', 'report.html'), new Map([[a, report]]), t, 'ja')).toBe(
       `<div class="file-embed html-embed"><iframe class="html-embed-frame" src="/html/${a}" ` +
         'sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" title="報告 &quot;案&quot;.html" loading="lazy"></iframe>' +
@@ -229,7 +253,7 @@ describe('fillFileCards', () => {
     const read = pdf(a);
     if (read.content?.status !== 'read') throw new Error('読み終えた PDF のはず');
     expect(meta(pdf(a, { content: { ...read.content, hasText: false } }))).toBe(
-      'PDF · 12 ページ · 1.5 MB · 文字なし（画像だけ）',
+      'PDF · 12 ページ · 1.5 MB · 文字なし（画像だけ） · 閲覧',
     );
     expect(meta(pdf(a, { content: { status: 'unreadable' } }))).toBe(
       'PDF · 1.5 MB · 文字を読み取れません · ダウンロード',
@@ -356,6 +380,45 @@ describe('埋め込みの印', () => {
 });
 
 describe('withFileCards', () => {
+  it('行内の同名の資料を大きさで見分け、単独のカードと同じく閲覧できる。引用には補足を含めない', async () => {
+    const { html } = await renderNote(
+      `比較 [資料.pdf](${pathOf(a)})\n[資料.pdf](${pathOf(b)})\n\n[資料.pdf](${pathOf(a)})`,
+    );
+    const body = document.createElement('div');
+    body.innerHTML = html;
+    const original = readBodyText(body).text;
+    body.innerHTML = await withFileCards(
+      html,
+      async (id) => pdf(id, { size: id === a ? 16384 : 14131 }),
+      t,
+      'ja',
+    );
+    const links = [...body.querySelectorAll('a')];
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      `/attachments/${a}`,
+      `/attachments/${b}`,
+      `/attachments/${a}`,
+    ]);
+    expect(links[0]?.textContent).toContain('資料.pdf（16.0 KB · 閲覧）');
+    expect(links[1]?.textContent).toContain('資料.pdf（13.8 KB · 閲覧）');
+    expect(links[2]?.textContent).toContain('閲覧');
+    expect(body.querySelector('[download]')).toBeNull();
+    expect(readBodyText(body).text).toBe(original);
+  });
+
+  it('行内で閲覧できない資料はダウンロードと明示し、取得できない資料は元のリンクを残す', async () => {
+    const { html } = await renderNote(`[案 & 控え](${pathOf(a)}) と [別紙](${pathOf(b)})`);
+    const body = document.createElement('div');
+    body.innerHTML = await withFileCards(
+      html,
+      async (id) => (id === a ? pdf(a, { content: null }) : null),
+      t,
+      'ja',
+    );
+    expect(body.querySelector('a[download]')?.getAttribute('href')).toBe(pathOf(a));
+    expect(body.textContent).toBe('案 & 控え（1.5 MB · ダウンロード） と 別紙');
+  });
+
   it(`先頭の ${FILE_CARD_MAX} 件だけを取り、取れなかったものと失敗したものはリンクのまま残す`, async () => {
     const ids = Array.from(
       { length: FILE_CARD_MAX + 1 },

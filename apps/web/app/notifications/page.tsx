@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
-import { SettingsIcon } from '../../components/ui/icons';
+import { CheckIcon, SettingsIcon } from '../../components/ui/icons';
 import { forPage, serverApi } from '../../lib/api-server';
 import { listPage } from '../../lib/list-page';
 import { isUnread, notificationLines, shownThrough } from '../../lib/notification-display';
@@ -12,14 +12,15 @@ import { NotificationsSeen } from '../notification-bell';
 import { NotificationRow } from '../notification-row';
 import { PagedList } from '../paged-list';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
-import { actionLink, card } from '../styles';
+import { actionLink, card, linkButton } from '../styles';
 import { ReadAllButton } from './read-all-button';
+import { RefreshNotifications } from './refresh-notifications';
 
-type SearchParams = Promise<{ cursor?: string | string[] }>;
+type SearchParams = Promise<Partial<Record<'cursor' | 'unread' | 'comments', string | string[]>>>;
 
 export const generateMetadata = headingTitle('NotificationsPage');
 
-/** 自分への通知の一覧。ヘッダーのベルの「すべての通知を見る」から開く。開くと見たことになり、ベルの数が消える。ログインが要る */
+/** 自分への通知の一覧。ヘッダーのベルの「すべての通知を見る」から開く。ログインが要る */
 export default function NotificationsPage({ searchParams }: { searchParams: SearchParams }) {
   const t = useTranslations('NotificationsPage');
   return (
@@ -38,37 +39,79 @@ export default function NotificationsPage({ searchParams }: { searchParams: Sear
   );
 }
 
-const pathOf = (cursor?: string) =>
-  cursor === undefined ? '/notifications' : `/notifications?cursor=${encodeURIComponent(cursor)}`;
+function notificationsPath(unread: boolean, comments: boolean, cursor?: string) {
+  const params = new URLSearchParams();
+  if (unread) params.set('unread', 'true');
+  if (comments) params.set('comments', 'true');
+  if (cursor !== undefined) params.set('cursor', cursor);
+  return params.size === 0 ? '/notifications' : `/notifications?${params}`;
+}
 
 async function Notifications({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations('NotificationsPage');
-  const { cursor: raw } = await searchParams;
-  const cursor = typeof raw === 'string' ? raw : undefined;
+  const query = await searchParams;
+  const cursor = typeof query.cursor === 'string' ? query.cursor : undefined;
+  const unread = query.unread === 'true';
+  const comments = query.comments === 'true';
+  const filtered = unread || comments;
+  const pathOf = (after?: string) => notificationsPath(unread, comments, after);
   const api = await serverApi();
-  const data = await forPage(pathOf(cursor), sectionData(api.notifications.list({ cursor })));
-  // 続きのページでは、いちばん新しい通知を取り直し、そこまでを既読にする。続きのページの先頭までにすると、それより新しい通知が残る
+  const data = await forPage(
+    pathOf(cursor),
+    sectionData(
+      api.notifications.list({
+        cursor,
+        unread: unread ? 'true' : undefined,
+        comments: comments ? 'true' : undefined,
+      }),
+    ),
+  );
+  // 絞り込んだ一覧から、条件の外まで一括で既読・確認済みにはしない
   const newest =
-    cursor === undefined
+    cursor === undefined || filtered
       ? data
       : await forPage(pathOf(cursor), sectionData(api.notifications.list({ limit: 1 })));
-  const shown = newest === null ? undefined : shownThrough(newest);
+  const shown = filtered || newest === null ? undefined : shownThrough(newest);
   const lines = data && notificationLines(data);
   return (
     <>
-      {/* 続きのページを開いても、先頭のページの通知は見ていない */}
+      <RefreshNotifications key={pathOf(cursor)} />
       {shown && cursor === undefined && <NotificationsSeen shown={shown} />}
-      {shown && lines?.some(isUnread) && (
-        <div className="mb-3 flex justify-end">
-          <ReadAllButton shown={shown} headingId="notifications-title" />
-        </div>
-      )}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Link
+          href={notificationsPath(!unread, comments)}
+          scroll={false}
+          aria-current={unread || undefined}
+          className={linkButton(unread ? 'primary' : 'default', 'small')}
+        >
+          {unread && <CheckIcon />}
+          {t('unread')}
+        </Link>
+        <Link
+          href={notificationsPath(unread, !comments)}
+          scroll={false}
+          aria-current={comments || undefined}
+          className={linkButton(comments ? 'primary' : 'default', 'small')}
+        >
+          {comments && <CheckIcon />}
+          {t('comments')}
+        </Link>
+        {shown && lines && (
+          <div className="ml-auto">
+            <ReadAllButton
+              unreadOnPage={lines.some(isUnread)}
+              shown={shown}
+              headingId="notifications-title"
+            />
+          </div>
+        )}
+      </div>
       <PagedList
         page={listPage(cursor, data && lines && { items: lines, nextCursor: data.nextCursor })}
         words={{ label: t('title'), more: t('more'), end: t('end') }}
         firstPath={pathOf()}
         nextPath={pathOf}
-        none={<EmptyState>{t('none')}</EmptyState>}
+        none={<EmptyState>{t(filtered ? 'noMatches' : 'none')}</EmptyState>}
       >
         {(items) =>
           items.map((item) => (

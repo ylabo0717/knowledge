@@ -36,7 +36,7 @@ describe('ノートの表示', () => {
   });
 
   it('日時は日本時間で出す', () => {
-    expect(formatDateTime('2026-11-27T01:05:00Z')).toBe('2026/11/27 10:05');
+    expect(formatDateTime('2026-11-27T01:05:00Z')).toBe('2026/11/27 10:05 JST');
   });
 
   it('英語では英語の言葉と日時の書き方にする', () => {
@@ -44,7 +44,7 @@ describe('ノートの表示', () => {
     expect(english.authorName({ displayName: '佐藤 アリス', disabled: true })).toBe(
       'Former employee',
     );
-    expect(english.formatDateTime('2026-11-27T01:05:00Z')).toBe('Nov 27, 2026, 10:05 AM');
+    expect(english.formatDateTime('2026-11-27T01:05:00Z')).toBe('Nov 27, 2026, 10:05 AM JST');
   });
 
   it('AI 生成の印を付けたノートにだけ、印の説明を付ける', () => {

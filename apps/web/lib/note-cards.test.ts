@@ -41,7 +41,7 @@ describe('fillNoteCards', () => {
     expect(html).toBe(
       `<p>前</p><p class="note-card-slot"><a class="note-card" href="/notes/${a}">` +
         '<span class="note-card-title">検索の設計</span>' +
-        '<span class="note-card-meta" lang="ja">山田 花子 · 2026/12/14 10:00</span></a></p>',
+        '<span class="note-card-meta" lang="ja">山田 花子 · 2026/12/14 10:00 JST</span></a></p>',
     );
   });
 
@@ -52,14 +52,14 @@ describe('fillNoteCards', () => {
       jaNoteWords,
     );
     expect(html).toContain(
-      '<span class="note-card-meta" lang="ja">山田 花子 · 2026/12/14 10:00 · 非公開</span>',
+      '<span class="note-card-meta" lang="ja">山田 花子 · 2026/12/14 10:00 JST · 非公開</span>',
     );
   });
 
   it('書いた人が「この情報は古い」としたノートは、最後に「古い情報」と出す', () => {
     const outdated = { ...card, visibility: 'restricted' as const, status: 'outdated' as const };
     expect(fillNoteCards(slot(a), new Map([[a, outdated]]), jaNoteWords)).toContain(
-      '山田 花子 · 2026/12/14 10:00 · 指定した人だけ · 古い情報</span>',
+      '山田 花子 · 2026/12/14 10:00 JST · 指定した人だけ · 古い情報</span>',
     );
   });
 

@@ -1,4 +1,4 @@
-import { call, published } from './awkward-data.ts';
+import { call, published, upload, withBoss } from './awkward-data.ts';
 import { expect, test, unique } from './people.ts';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -31,4 +31,49 @@ test('使い方の一致にかかわらず、最初のノートの題、古い�
       await expect(item).toBeInViewport({ ratio: 1 });
     }
   }
+});
+
+test('同じ語を含む添付をまとめて示し、2 番目のファイルを直接開ける', async ({ writer }) => {
+  const q = unique('Count');
+  const files = [];
+  for (const version of [1, 2, 3]) {
+    const name = `検査データ[北]_第${version}版.csv`;
+    const file = await upload(writer, name, 'text/csv', `${q}\n${version}\n`);
+    files.push({ ...file, name, link: `[集計表${version}](${file.url})` });
+  }
+  const title = unique('集計');
+  const id = await published(writer, {
+    title,
+    markdown: files.map((file) => file.link).join('\n\n'),
+  });
+  await withBoss((boss) => boss.send('attachments.read-contents'));
+  const main = writer.getByRole('main');
+  const search = (q: string) =>
+    writer.goto(
+      `/search?${new URLSearchParams({ q, match: 'hybrid', target: 'withAttachments' })}`,
+    );
+  await expect(async () => {
+    await search(q);
+    await expect(main.getByText('一致した添付ファイル 3 件')).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(main.getByRole('link', { name: title })).toHaveCount(1);
+  for (const file of files)
+    await expect(main.getByRole('link', { name: file.name })).toHaveAttribute(
+      'href',
+      `/attachments/${file.id}?source=${id}`,
+    );
+  const second = files[1];
+  if (!second) throw new Error('2 番目のファイルがありません');
+  await main.getByRole('link', { name: second.name }).click();
+  await expect(writer).toHaveURL(`/attachments/${second.id}?source=${id}`);
+  await expect(writer.getByRole('heading', { name: second.name })).toBeVisible();
+  await expect(main.locator('pre mark')).toHaveText(q);
+  await expect(main.getByRole('link', { name: '元のノートへ' })).toHaveAttribute(
+    'href',
+    `/notes/${id}`,
+  );
+  await search(second.name);
+  await expect(main.getByRole('link', { name: title })).toBeVisible();
+  await search(unique('missing'));
+  await expect(main.getByText(/読み取り済み 3 件/)).toBeVisible();
 });

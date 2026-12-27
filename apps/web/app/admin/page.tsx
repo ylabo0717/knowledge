@@ -12,7 +12,7 @@ import {
 } from '../../components/ui/icons';
 import { ClientMessages } from '../../i18n/client-messages';
 import { type AdminUsersQuery, adminUsersPath, adminUsersQuery } from '../../lib/admin-users';
-import type { AdminUser } from '../../lib/api';
+import { type AdminUser, API_PREFIX } from '../../lib/api';
 import { forAdminPage, serverApi } from '../../lib/api-server';
 import { HELP_PATH, helpSectionId } from '../../lib/help';
 import { refusedText, userPath } from '../../lib/note-display';
@@ -26,6 +26,7 @@ import { ScrollArea } from '../scroll-area';
 import { SearchField } from '../search-form';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
 import {
+  actionLink,
   badge,
   card,
   columnHeader,
@@ -127,6 +128,13 @@ async function Users({ searchParams }: { searchParams: SearchParams }) {
   ]);
   return (
     <>
+      <section aria-labelledby="export-public-notes">
+        <h2 id="export-public-notes">{t('export')}</h2>
+        <p>{t('exportGuide')}</p>
+        <a href={`${API_PREFIX}/notes.zip`} download className={actionLink}>
+          {t('downloadNotes')}
+        </a>
+      </section>
       <section aria-labelledby="users">
         <h2 id="users" tabIndex={-1}>
           {t('users')}

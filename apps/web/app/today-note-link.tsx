@@ -1,10 +1,10 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { type ReactNode, useSyncExternalStore } from 'react';
 import { CalendarIcon } from '../components/ui/icons';
 import { browserApi } from '../lib/api';
 import { isNewNotePath } from '../lib/note-display';
-import { findTodayNote, TODAY_NOTE_PATH } from '../lib/own-notes';
+import { findTodayNote, isoDay, TODAY_NOTE_PATH } from '../lib/own-notes';
 import { newNoteMove } from './new-note-link';
 import { SettledLink } from './settled-link';
 import { ownNotesShortcut } from './styles';
@@ -19,8 +19,33 @@ export const todayNoteMove = {
   onLeave: (to: string) => {
     if (isNewNotePath(to)) newNoteMove.onLeave();
   },
-  destination: () => findTodayNote(browserApi, new Date()),
+  destination: (clickedAt: Date) => findTodayNote(browserApi, clickedAt),
 };
+
+const today = () => isoDay.format(new Date());
+
+function watchDay(change: () => void) {
+  let timer: ReturnType<typeof setTimeout>;
+  function refresh() {
+    clearTimeout(timer);
+    const midnight = Date.parse(`${today()}T00:00:00+09:00`);
+    timer = setTimeout(refresh, midnight + 86_400_000 - Date.now());
+    change();
+  }
+  refresh();
+  // スリープ中に午前 0 時のタイマーが動かなかったときも、画面に戻った時点で日付を合わせる。
+  document.addEventListener('visibilitychange', refresh);
+  return () => {
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', refresh);
+  };
+}
+
+export function TodayDate() {
+  // 先読みした日のまま表示しないよう、日付はブラウザーで開いてから出す。
+  const date = useSyncExternalStore(watchDay, today, () => '');
+  return date && <time dateTime={date}>{date}</time>;
+}
 
 /** 自分のノートの絞り込みの上に置く「今日のメモ」 */
 export function TodayNoteLink({ children }: { children: ReactNode }) {
@@ -32,7 +57,9 @@ export function TodayNoteLink({ children }: { children: ReactNode }) {
       {...todayNoteMove}
     >
       <CalendarIcon />
-      {children}
+      <span>
+        {children} <TodayDate />
+      </span>
     </SettledLink>
   );
 }

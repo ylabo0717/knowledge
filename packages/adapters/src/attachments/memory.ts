@@ -71,6 +71,23 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
     );
   }
 
+  async contentCounts(uploaderId: string, since: Date) {
+    const counts = { pending: 0, unreadable: 0, read: 0 };
+    for (const file of this.rows.values()) {
+      if (
+        file.uploaderId !== uploaderId ||
+        file.createdAt < since ||
+        !isReadableContentType(file.contentType)
+      )
+        continue;
+      const content = this.contents.get(file.id);
+      if (!content) counts.pending++;
+      else if (content.status === 'unreadable' || !content.text) counts.unreadable++;
+      else counts.read++;
+    }
+    return counts;
+  }
+
   async listPendingContents(limit: number): Promise<Attachment[]> {
     return this.pending(
       limit,

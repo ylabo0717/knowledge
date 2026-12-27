@@ -6,7 +6,7 @@
 
 - `users-get`: いる人は 200 で `{"id":…,"handle":…,"displayName":…,"disabled":…,"email":…,"introduction":{"affiliation":…,"bio":…,"interests":[…],"interestsUpdatedAt":…}}`。画面の `/users/<ユーザー名>` は名前の下に `@ユーザー名` と `mailto:` のアドレスのリンク（無効の人は出さない）。
 - `users-introduction`: 本人がログインのセッションで `PATCH /api/v1/me` に `{"introduction":{"affiliation":…,"bio":…,"interests":[…]}}`（3 つともまとめて）を送ると 200 で、`GET /users/<ユーザー名>` に出る。空白はまとめ、NFKC と小文字でそろえて同じ興味は 1 つにする。興味が変わったときだけ `interestsUpdatedAt` が新しくなり、空にすると null。6 つ以上・区切り（`,` `，` `、`）入り・項目の不足は 400。
-- `web-users-introduction`: 設定の `heading "自己紹介"` の下の `textbox "所属や役割"`・`"ひとこと"`・`"最近の興味"`（「、」区切り）を書いて「保存する」を押すと「保存しました」。人のページの `region "プロフィール"` に出て、書いていない項目は欄ごと出ない。自分のページには `link "自己紹介を編集"`。
+- `web-users-introduction`: 設定の `heading "自己紹介"` の下の `textbox "所属や役割"`・`"ひとこと"`・`"最近の興味"`（「、」区切り）を書いて「自己紹介を保存」を押すと「自己紹介を保存しました」。最近の興味は重複を除いた件数が出て、上限を超えた項目を個別に外せる。人のページの `region "プロフィール"` に出て、書いていない項目は欄ごと出ない。自分のページには `link "自己紹介を編集"`。
 - `web-users-tags`: 人のページの `navigation "よく書くタグ"` に、その人の読めるノートに多いタグが 5 つまで（API は `GET /api/v1/tags?author=<ユーザー名>`）。押すと `/users/<ユーザー名>?tag=<タグ>` でそのタグのノートだけになり、選んだタグは `link "タグ「<タグ>」の絞り込みを外す"`。
 - `users-picked-notes`: ログインのセッションで `PUT /api/v1/me/picked-notes` に `{"noteIds":[…]}`（3 つまで）を送ると、送った順の `pickedNotes` が返り、`GET /users/<ユーザー名>` にも出る。ほかの人のノート・未公開のノートが混ざると 404 で何も変えない。4 つ以上・重なりは 400、トークンは 403。
 - `web-users-picked-notes`: 自分のノートの読む画面の `button "まず読んでほしい"` を押すと `[pressed]` になり、人のページの `heading "まず読んでほしいノート"` の下にカードが出る。4 つ目を選ぶと `alert`「選べるのは 3 つまでです…」。非公開にしたノートは、ほかの人には出ない。
@@ -16,7 +16,7 @@
 - `web-users-links`: ノートのカードと読む画面の書いた人の名前が `link`（`/url: /users/<ユーザー名>`）。マイページに `link "自分のノート"`。
 - `users-auth`: トークンなしは 401、スコープのないトークンは 403、`notes:read` で読める。
 - `users-list`: `GET /users?q=<語>&limit=<1〜20、既定 10>` が 200 で `{"users":[{"id":…,"handle":…,"displayName":…,"disabled":false,"affiliation":…}]}`。指定読者・共同編集者・`@ユーザー名` で呼ぶ人の候補で、表示名かユーザー名に語を含む有効な人を、語で始まる人を先に、同じならユーザー名の文字コードの順。ノートを書いていない人も返し、自分・無効になった人・承認待ちの人は返さない。`q` を省くか `@` だけなら全員から。`authors-list` と同じ正規化に加え、表示名と比べるときだけ双方の空白を除く。`affiliation` は本人が公開している所属（未入力なら空文字）。`email`・`role`・`bio` は返さない。応答に `cache-control: private, no-store`。201 文字以上の `q` と範囲の外の `limit` は 400、トークンなしは 401、スコープのないトークンは 403。
-- `authors-list`: `GET /authors?q=<語>&limit=<1〜20、既定 10>` が 200 で `{"authors":[{"id":…,"handle":…,"displayName":…,"disabled":false,"count":…}]}`。表示名かユーザー名に語を含む人（NFKC でそろえて英字の大小を問わず、先頭の `@` は外す。`＠Ｓａｔｏ` でも `sato` を探す。`@` だけなら `{"authors":[]}`）を、`count` の多い順、同じならユーザー名の文字コードの順。`email`・`role` は返さない。応答に `cache-control: private, no-store`。
+- `authors-list`: `GET /authors?q=<語>&limit=<1〜20、既定 10>` が 200 で `{"authors":[{"id":…,"handle":…,"displayName":…,"disabled":false,"count":…}]}`。表示名かユーザー名に語を含む人（全角と半角、英字の大小とアクセント、アポストロフィの形を区別せず、先頭の `@` は外す。`＠Ｓａｔｏ` でも `sato` を探す。`@` だけなら `{"authors":[]}`）を、`count` の多い順、同じならユーザー名の文字コードの順。`Renee O'Connor` で `Renée O’Connor` が元の表示名で見つかり、同じ名前の別人も別の ID で返る。仮名の濁点は区別し、`カ` で `ガ` は見つからない。`email`・`role` は返さない。応答に `cache-control: private, no-store`。
 - `authors-visibility`: 数えるのは読む人に読めるノート（公開ノートと自分のノート。ゴミ箱を除く）だけ。他人の非公開ノートしかない人は返さず、管理者のトークンでも数えない。無効になった人は返さない。
 - `authors-validation`: `q` がない・空白だけ・201 文字以上、`limit` が 1〜20 の整数でないと 400。トークンなしは 401、スコープのないトークンは 403。
 

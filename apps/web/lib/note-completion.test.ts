@@ -116,7 +116,7 @@ describe('[[ でノートの題を補完する', () => {
     expect(api.search).not.toHaveBeenCalled();
     expect(completed?.options).toEqual([
       ['設計メモ', '佐藤 アリス'],
-      ['下書きだけ', '未公開 · 2026/11/01 9:00'],
+      ['下書きだけ', '未公開 · 2026/11/01 9:00 JST'],
       ['週報', '鈴木 ボブ'],
     ]);
   });
@@ -153,9 +153,9 @@ describe('[[ でノートの題を補完する', () => {
       limit: 20,
     });
     expect(completed?.options).toEqual([
-      ['設計の下調べ', '未公開 · 2026/11/01 9:00'],
+      ['設計の下調べ', '未公開 · 2026/11/01 9:00 JST'],
       ['設計資料', '佐藤 アリス'],
-      ['週報のメモ', '未公開 · 2026/11/01 9:00'],
+      ['週報のメモ', '未公開 · 2026/11/01 9:00 JST'],
     ]);
     expect(completed?.pick('設計の下調べ')).toBe('[設計の下調べ](/notes/d-title)«»');
   });
@@ -291,8 +291,8 @@ describe('[[ でノートの題を補完する', () => {
     });
     const completed = await complete(sourcesFor(api), '[[環境«»');
     expect(completed?.options).toEqual([
-      ['環境設定', '佐藤 アリス · #GitHub Copilot、#手順 · 2026/11/02 9:00'],
-      ['環境設定', '佐藤 アリス · 2026/11/03 10:30'],
+      ['環境設定', '佐藤 アリス · #GitHub Copilot、#手順 · 2026/11/02 9:00 JST'],
+      ['環境設定', '佐藤 アリス · 2026/11/03 10:30 JST'],
       ['設計メモ', '佐藤 アリス'],
     ]);
     expect(completed?.result.options.map((o) => o.info)).toEqual([
@@ -300,7 +300,7 @@ describe('[[ でノートの題を補完する', () => {
       'brew を入れる',
       undefined,
     ]);
-    expect(completed?.pick('環境設定', '佐藤 アリス · 2026/11/03 10:30')).toBe(
+    expect(completed?.pick('環境設定', '佐藤 アリス · 2026/11/03 10:30 JST')).toBe(
       '[環境設定](/notes/n-mac)«»',
     );
   });
@@ -326,8 +326,8 @@ describe('[[ でノートの題を補完する', () => {
     const failing = fakeApi({ recent, excerpts: null });
     const fallback = await complete(sourcesFor(failing), '[[«»');
     expect(fallback?.options).toEqual([
-      ['環境設定', '佐藤 アリス · #Windows · 2026/11/01 9:00'],
-      ['環境設定', '佐藤 アリス · #Mac · 2026/11/01 9:00'],
+      ['環境設定', '佐藤 アリス · #Windows · 2026/11/01 9:00 JST'],
+      ['環境設定', '佐藤 アリス · #Mac · 2026/11/01 9:00 JST'],
       ['設計メモ', '佐藤 アリス'],
     ]);
     expect(fallback?.result.options.map((o) => o.info)).toEqual([undefined, undefined, undefined]);

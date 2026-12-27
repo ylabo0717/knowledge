@@ -31,6 +31,26 @@ export function CommandInput(props: Omit<ComponentProps<typeof UiCommandInput>, 
   return (
     <UiCommandInput
       className="box-border w-full min-w-0 rounded-control border-[1.5px] border-border bg-bg px-3 py-2 hover:border-border-strong focus:border-accent focus:outline-hidden focus:ring-3 focus:ring-accent/20"
+      // 見えない候補へ移動しないよう、行が収まらない間は Enter で表示位置だけを直す。
+      // スクロール量と行の座標の丸め方が違うので、端の 1px は許す。
+      onKeyDownCapture={(event) => {
+        if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+        const input = event.currentTarget;
+        const active = document.getElementById(input.getAttribute('aria-activedescendant') ?? '');
+        const list = document.getElementById(input.getAttribute('aria-controls') ?? '');
+        if (!active || !list) return;
+        const row = active.getBoundingClientRect();
+        const box = list.getBoundingClientRect();
+        if (
+          row.height > 0 &&
+          row.top >= Math.max(0, box.top) - 1 &&
+          row.bottom <= Math.min(window.innerHeight, box.bottom) + 1
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        active.scrollIntoView({ block: 'nearest' });
+      }}
       {...props}
     />
   );
@@ -38,7 +58,9 @@ export function CommandInput(props: Omit<ComponentProps<typeof UiCommandInput>, 
 
 /** 候補の一覧。長ければこの中だけを縦に送る（矢印で選んだ候補は見える所まで送られる） */
 export function CommandList(props: Omit<ComponentProps<typeof UiCommandList>, 'className'>) {
-  return <UiCommandList className="min-h-0 overflow-y-auto overscroll-contain" {...props} />;
+  return (
+    <UiCommandList className="row-start-3 min-h-0 overflow-y-auto overscroll-contain" {...props} />
+  );
 }
 
 /** 名前を付けた候補のまとまり（記事・タグ・人など） */
@@ -87,5 +109,10 @@ export function CommandEmpty(props: Omit<ComponentProps<typeof UiCommandEmpty>, 
 
 /** 候補の数や、読み込めなかったことを知らせる。変わると読み上げる */
 export function CommandStatus(props: Omit<ComponentProps<typeof UiCommandStatus>, 'className'>) {
-  return <UiCommandStatus className="px-2 text-meta text-muted empty:hidden" {...props} />;
+  return (
+    <UiCommandStatus
+      className="px-2 text-meta text-muted empty:hidden [@media(max-height:26rem)]:sr-only"
+      {...props}
+    />
+  );
 }

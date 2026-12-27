@@ -169,6 +169,7 @@ const semanticSearchSettings = { url: '', model: '', revision: '', minSimilarity
 
 /** 本文を送る操作の本文 */
 const BODIES: Record<string, Record<string, unknown>> = {
+  'POST /me/notes.zip': { mode: 'all' },
   'POST /notes': { title: '題', markdown: '本文' },
   'PATCH /notes/{id}': { markdown: '書き直した本文' },
   'POST /notes/{id}/views': {},
@@ -231,6 +232,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
     retentionDays: null,
     base: { keepSearchWords: true, retentionDays: null },
   },
+  'PATCH /admin/settings/site-guide': { ja: 'a', en: 'b', base: { ja: 'a', en: 'b' } },
   'PATCH /admin/settings/announcement': { message: '', base: { message: '' } },
   'PATCH /admin/settings/semantic-search': {
     ...semanticSearchSettings,
@@ -244,6 +246,11 @@ const BODIES: Record<string, Record<string, unknown>> = {
 
 /** JSON ではファイルを Base64 の文字列にし、multipart では項目ごとに入れる */
 async function encode(mediaType: string, body: Record<string, unknown>): Promise<RequestInit> {
+  if (mediaType === 'application/x-www-form-urlencoded') {
+    return {
+      body: new URLSearchParams(Object.entries(body).map(([name, value]) => [name, String(value)])),
+    };
+  }
   if (mediaType === 'multipart/form-data') {
     const form = new FormData();
     for (const [name, value] of Object.entries(body)) {
@@ -438,15 +445,18 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     ]);
   });
 
-  it('公開ノートの一括の書き出しが、文書のとおりの形式で成功する', async () => {
-    const s = setup();
-    const zip = endpointOf('GET /notes.zip');
-    const res = await send(s, zip, s.token(['notes:read']));
-    expect(res.status).toBe(200);
-    expect(Object.keys(zip.operation.responses['200']?.content ?? {})).toEqual([
-      res.headers.get('content-type'),
-    ]);
-  });
+  it.each(['GET /notes.zip', 'POST /me/notes.zip'])(
+    '%s が文書のとおりの形式で成功する',
+    async (name) => {
+      const s = setup();
+      const zip = endpointOf(name);
+      const res = await send(s, zip, await s.session('admin'));
+      expect(res.status).toBe(200);
+      expect(Object.keys(zip.operation.responses['200']?.content ?? {})).toEqual([
+        res.headers.get('content-type'),
+      ]);
+    },
+  );
 
   it('文書では必須の If-Match を省くと、入力の誤り（400）ではなく 428 で知らせる', async () => {
     const s = setup();
@@ -485,13 +495,18 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     );
   });
 
-  it('トークンか一時 URL で呼べる操作には、回数の上限の 429 と Retry-After を載せる', () => {
-    // 一時 URL へのアップロードは、トークンの代わりに URL ごとに数える
-    for (const name of ['GET /notes/{id}', 'POST /attachments/uploads/{secret}']) {
-      const { responses } = endpointOf(name).operation;
-      expect(Object.keys(responses['429']?.headers ?? {}), name).toEqual(['Retry-After']);
-    }
-    expect(endpointOf('GET /me/tokens').operation.responses['429']).toBeUndefined();
+  it('どの操作にも、要求が多すぎるときの 429 を、待つ秒数と上限の説明を付けて載せる', () => {
+    const lacking = byName.flatMap(([name, { operation }]) => {
+      const { headers, description = '' } = operation.responses['429'] ?? {};
+      const explains = ['1 分に 600 回まで', '処理を待っているリクエストが多すぎます'].every(
+        (text) => description.includes(text),
+      );
+      return headers?.['Retry-After'] && explains ? [] : [name];
+    });
+    expect(lacking).toEqual([]);
+    // ログインの操作は、試行回数の上限のエラーの形も残す
+    const login = endpointOf('POST /auth/login').operation.responses['429'];
+    expect(JSON.stringify(login?.content)).toContain('ログインの試行回数が上限に達しました');
   });
 
   it('本文のない 204 の応答には、本文の形を載せない', () => {
@@ -513,9 +528,14 @@ describe('GET /openapi.json の文書どおりに送る', () => {
   });
 
   it('401 には、トークンで認証する方式を示す WWW-Authenticate を付ける', async () => {
-    for (const name of ['GET /notes/{id}', 'GET /notes/{id}.md', 'GET /notes.zip']) {
+    for (const name of [
+      'GET /notes/{id}',
+      'GET /notes/{id}.md',
+      'GET /notes.zip',
+      'POST /me/notes.zip',
+    ]) {
       const endpoint = endpointOf(name);
-      const res = await send(setup(), endpoint, {});
+      const res = await send(setup(), endpoint, { 'sec-fetch-site': 'same-origin' });
       expect(res.status).toBe(401);
       expect(res.headers.get('www-authenticate')).toBe('Bearer');
       expect(Object.keys(endpoint.operation.responses['401']?.headers ?? {})).toEqual([

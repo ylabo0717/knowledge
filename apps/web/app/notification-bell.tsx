@@ -15,6 +15,7 @@ import {
   shownThrough,
   unseenBadge,
 } from '../lib/notification-display';
+import { onNotificationsRead, readNotifications } from '../lib/notification-reads';
 import { unseenNotifications } from '../lib/unseen-notifications';
 import { usageFrom } from '../lib/usage';
 import { afterVisibleFor, whileVisible } from '../lib/visible-time';
@@ -34,8 +35,7 @@ type Items =
   | { kind: 'failed' };
 
 /**
- * ヘッダーのベル。まだ見ていない通知の数を（フォロー中の新着だけなら青い点を）重ね、押すと新しい通知を並べる。並べたら見たことにして数を消し、
- * 既読（太字と青い点）はノートを開くか「すべて既読にする」まで残す。
+ * ヘッダーのベル。未読の通知の数を（フォロー中の新着だけなら青い点を）重ね、押すと新しい通知を並べる。通知を選ぶか「すべて既読にする」まで数を残す。
  * 通知はポインターを載せたときとフォーカスしたときに先に読み始め、開くたびに読み直す（ヘッダーのメニューと同じ）。
  * ログインしていなければ（数えられなければ）出さない。数えるまでは場所だけを取り、出たときに並びをずらさない
  */
@@ -52,12 +52,20 @@ export function NotificationBell() {
       () => setList({ kind: 'failed' }),
     ),
   );
-  const { error, clearError, readAll } = useReadAll(load);
+  const { error, clearError, readAll } = useReadAll();
+  useEffect(
+    () =>
+      onNotificationsRead(() => {
+        unseenNotifications.track(browserApi.notifications.count());
+        if (open) load();
+      }),
+    [open, load],
+  );
   const shown = list.kind === 'shown' ? list.shown : undefined;
   useSeen(open ? shown : undefined);
 
   if (unseen === 'unavailable') return null;
-  const badge = unseen === 'loading' ? null : unseenBadge(unseen.unseen);
+  const badge = unseen === 'loading' ? null : unseenBadge(unseen.unread);
   // 自分宛てではないので数にせず、自分宛ての通知がないときだけ点で示す
   const dot = badge === null && unseen !== 'loading' && unseen.followed;
 
@@ -75,7 +83,7 @@ export function NotificationBell() {
           tone="ghost"
           size="icon"
           aria-label={
-            badge !== null ? t('bellUnseen', { badge }) : dot ? t('bellFollowed') : t('title')
+            badge !== null ? t('bellUnread', { badge }) : dot ? t('bellFollowed') : t('title')
           }
           onPointerEnter={load}
           onFocus={load}
@@ -89,19 +97,23 @@ export function NotificationBell() {
           initialFocus={list.kind === 'loading' ? 'content' : 'auto'}
         >
           <div {...usageFrom('notifications')} className="grid min-w-0 grid-cols-1 gap-2">
-            <div className="flex min-h-8 items-center justify-between gap-2">
-              <PopoverTitle>{t('title')}</PopoverTitle>
-              {shown !== undefined && list.kind === 'shown' && list.lines.some(isUnread) && (
-                <Button
-                  tone="ghost"
-                  size="small"
-                  className="-mr-3.5"
-                  onClick={() => readAll(shown)}
-                >
-                  <CheckIcon />
-                  {t('readAll')}
-                </Button>
-              )}
+            <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+              <PopoverTitle>
+                {badge === null ? t('title') : t('bellUnread', { badge })}
+              </PopoverTitle>
+              {shown !== undefined &&
+                list.kind === 'shown' &&
+                (badge !== null || list.lines.some(isUnread)) && (
+                  <Button
+                    tone="ghost"
+                    size="small"
+                    className="-mr-3.5"
+                    onClick={() => readAll(shown)}
+                  >
+                    <CheckIcon />
+                    {t('readAll')}
+                  </Button>
+                )}
             </div>
             {error && <Failure className="m-0">{error}</Failure>}
             {list.kind === 'loading' && (
@@ -199,7 +211,7 @@ export function FollowNewsReader({ through }: { through: number }) {
   useEffect(
     () =>
       afterVisibleFor(document, 0, () => {
-        unseenNotifications.track(browserApi.notifications.read({ followedThrough: through }));
+        readNotifications({ followedThrough: through });
       }),
     [through],
   );

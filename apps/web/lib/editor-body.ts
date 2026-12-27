@@ -5,7 +5,7 @@ import type { EditHistory } from './image-edit';
 import { mapBodyImage } from './pending-images';
 import type { TableGrid, TableSource } from './table-grid';
 
-/** 本文に入るのを待っている添付の、送るファイル。separator は、本文に入れる Markdown の後ろに足す文字（同時に貼ったファイルの間に挟む） */
+/** 本文に入るのを待っている添付の、送るファイル。separator は、隣り合う添付の間に挟む文字 */
 export interface WaitingFile {
   file: File;
   separator: string;

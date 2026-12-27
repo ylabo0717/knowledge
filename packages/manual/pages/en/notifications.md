@@ -6,8 +6,10 @@ You're notified about activity on your notes by the bell in the app and by email
 
 ![The notification list, with numbers on the bell and a notification](/manual/en/notifications-bell.png)
 
-1. The bell shows a number when there's something new. If it's only new notes from people and tags you follow, it shows a blue dot. Select it to open the list.
-2. Select a notification to open the note or its comments.
+1. The bell shows how many unread notifications you have. Opening and closing the bell leaves them unread. A blue dot means the only news is from people or tags you follow.
+2. Select a notification to mark just that one as read. For a comment or reply, the link takes you to that message.
+
+To find unread questions, open **View all notifications** and select **Unread only** and **Comments and replies only**.
 
 ## Choose which emails you get
 

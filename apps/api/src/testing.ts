@@ -66,7 +66,11 @@ export interface Operation {
   security: Record<string, string[]>[];
   responses: Record<
     string,
-    { headers?: Record<string, unknown>; content?: Record<string, { schema: JsonSchema }> }
+    {
+      description?: string;
+      headers?: Record<string, unknown>;
+      content?: Record<string, { schema: JsonSchema }>;
+    }
   >;
 }
 

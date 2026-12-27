@@ -1,5 +1,5 @@
 import type { EditorState } from '@codemirror/state';
-import { IMAGE_MAX_BYTES, MIB, NOTE_TITLE_MAX_LENGTH } from '@knowledge/contract';
+import { attachmentLabel, IMAGE_MAX_BYTES, MIB, NOTE_TITLE_MAX_LENGTH } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
 import { blockPadding } from './markdown-commands';
 import { insideCell, rowsBelow, spotBelowTable } from './markdown-table';
@@ -17,8 +17,7 @@ export interface PendingUpload {
 
 export interface FilePastePlan {
   uploads: PendingUpload[];
-  /** 大きすぎて送らないファイルのわけ。画面に出す */
-  rejected: string[];
+  rejected: { reason: 'empty' | 'tooLarge'; message: string }[];
 }
 
 /** 添付できる大きさの上限（MB）を、文言に渡す形にする */
@@ -29,7 +28,7 @@ export const attachLimits = (fileMaxMib: number) => ({
 
 /**
  * 貼り付けた・落としたファイルから、送るものを選ぶ。ファイルがなければ null で、エディターの既定の動きに任せる。
- * fileMaxMib は画像でないファイルの上限（全体設定）。種類は API が中身で確かめるので、ここではブラウザーが付けた種類で上限（画像とそのほか）を選ぶだけ。大きすぎるものは送らない
+ * fileMaxMib は画像でないファイルの上限（全体設定）。種類は API が中身で確かめるので、ここではブラウザーが付けた種類で上限（画像とそのほか）を選ぶだけ
  */
 export function planFilePaste(
   files: readonly File[],
@@ -39,16 +38,16 @@ export function planFilePaste(
 ): FilePastePlan | null {
   if (files.length === 0) return null;
   const uploads: PendingUpload[] = [];
-  const rejected: string[] = [];
+  const rejected: FilePastePlan['rejected'] = [];
   for (const file of files) {
     const max = file.type.startsWith('image/') ? IMAGE_MAX_BYTES : fileMaxMib * MIB;
-    if (file.size > max) {
-      rejected.push(
-        t('tooLarge', {
-          name: file.name,
-          ...attachLimits(fileMaxMib),
-        }),
-      );
+    if (file.size === 0) {
+      rejected.push({ reason: 'empty', message: t('emptyFile', { name: file.name }) });
+    } else if (file.size > max) {
+      rejected.push({
+        reason: 'tooLarge',
+        message: t('tooLarge', { name: file.name, ...attachLimits(fileMaxMib) }),
+      });
     } else {
       uploads.push({ file, key: newKey() });
     }
@@ -69,13 +68,9 @@ export function carriesText(text: string, files: readonly File[]): boolean {
     .some((line) => line !== '' && !names.has(line));
 }
 
-/** 説明やリンクの文字を閉じてしまう [ ] \ と、表のセルを閉じてしまう | を逃がし、改行は空白にする */
-const escapeLabel = (text: string) =>
-  text.replace(/[\\[\]|]/g, (char) => `\\${char}`).replace(/\r?\n/g, ' ');
-
 /**
  * アップロードしたファイルの Markdown。画像（API が中身で見分けた種類）は拡張子を除いたファイル名を説明にした画像、
- * 動画は本文の中で再生する書き方（画像の書き方で、説明はファイル名）、そのほかはファイル名のリンク（押すとダウンロードする）。
+ * 動画は本文の中で再生する書き方（画像の書き方で、説明はファイル名）、そのほかはファイル名のリンク。
  * 図（図.drawio.svg）は、拡張子の前の .drawio も除く
  */
 export function attachmentMarkdown({
@@ -88,10 +83,10 @@ export function attachmentMarkdown({
   contentType: string;
 }): string {
   if (contentType.startsWith('image/')) {
-    return `![${escapeLabel(filename.replace(/(?:\.drawio)?\.[^.]*$/, ''))}](${url})`;
+    return `![${attachmentLabel(filename.replace(/(?:\.drawio)?\.[^.]*$/, ''))}](${url})`;
   }
   const mark = contentType.startsWith('video/') ? '!' : '';
-  return `${mark}[${escapeLabel(filename)}](${url})`;
+  return `${mark}[${attachmentLabel(filename)}](${url})`;
 }
 
 /**

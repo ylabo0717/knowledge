@@ -31,7 +31,7 @@ export function rememberLocale(locale: Locale): void {
 }
 
 /** Cookie の値の、選んだ言語。選んでいないか、知らない値なら undefined */
-export const chosenLocale = (cookie: string | undefined): Locale | undefined =>
+const chosenLocale = (cookie: string | undefined): Locale | undefined =>
   locales.find((locale) => locale === cookie);
 
 /** 画面の言語。選んだ言語、ブラウザーの言語（Accept-Language）の順に見て、どちらでも決まらなければ日本語 */

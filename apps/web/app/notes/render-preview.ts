@@ -22,16 +22,16 @@ export interface Shown {
 }
 
 /**
- * 書いている本文を API で変換する（POST /preview）。変換も無害化も API が公開時と同じやり方でする。
+ * 書いている本文を API で変換する（POST /preview）。変換も無害化も API が公開時と同じやり方でする。options はそのまま送る（契約の preview）
  */
 export async function renderPreview(
   markdown: string,
   words: BodyWords,
   t: Words<'BodyEditor'>,
   errorMessage: ApiErrorMessage,
-  idPrefix?: string,
+  options: Omit<Parameters<typeof browserApi.preview>[0], 'markdown'> = {},
 ): Promise<Rendered<Shown>> {
-  const result = await safe(browserApi.preview({ markdown, idPrefix }));
+  const result = await safe(browserApi.preview({ markdown, ...options }));
   if (result.error === null) {
     const cardApi = sharingFiles(browserApi);
     // ノートとファイルのカードは読む画面と同じく、書いている人に読めるものだけを埋める
