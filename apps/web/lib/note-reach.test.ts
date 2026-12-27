@@ -4,15 +4,13 @@ import { noteReach } from './note-reach';
 
 const t = wordsIn('NoteReach');
 
-const none = { readers: 0, readersToday: 0, aiReferences: 0, likeCount: 0, backlinks: 0 };
+const none = { readers: 0, readersToday: 0, aiReferences: 0 };
 
 describe('noteReach', () => {
   it('読んだ人の数を主な文にし、ほかの数を添える', () => {
-    expect(
-      noteReach({ readers: 1234, readersToday: 4, aiReferences: 9, likeCount: 3, backlinks: 1 }, t),
-    ).toEqual({
+    expect(noteReach({ readers: 1234, readersToday: 4, aiReferences: 9 }, t)).toEqual({
       readers: '1,234 人に読まれました',
-      details: ['今日 +4', 'AI からの参照 9 回', 'リンク 1 件', 'いいね 3'],
+      details: ['今日 +4', 'AI からの参照 9 回'],
     });
   });
 

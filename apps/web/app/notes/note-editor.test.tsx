@@ -115,7 +115,7 @@ const acceptNote = async (input: Request) =>
         { status: input.method === 'POST' ? 201 : 200 },
       );
 
-it('指定読者も共同編集者もいないノートを確定すると、書く画面の印は「確定済み」になる', async () => {
+it('公開中のバージョンから変えていなければ、公開の状態は公開先の文にだけ出し、指定読者も共同編集者もいなければ「確定済み」と書く', async () => {
   const note: NoteDraft = {
     ...saved,
     title: '手順書',
@@ -129,9 +129,7 @@ it('指定読者も共同編集者もいないノートを確定すると、書�
   };
   await start();
   await act(async () => root.render(pageOf(ME.id, note)));
-  const labels = [...container.querySelectorAll('p')].map((p) => p.textContent);
-  expect(labels).toContain('確定済み');
-  expect(labels).not.toContain('公開済み');
+  expect(container.textContent?.match(/確定済み|公開済み|公開中/g)).toEqual(['確定済み']);
 });
 
 describe('新しいノートの書く画面を PC で開いたとき', () => {

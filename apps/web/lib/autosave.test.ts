@@ -728,6 +728,13 @@ describe('ほかの画面での更新との食い違い（409）', () => {
     expect(statusLabel(run(overwriting.state, saved(8)).state)).toBe('saved');
   });
 
+  it('ほかの画面で初めて公開した最新を読み込むと、公開先は確かめ直すまで変わらないので、公開済みだと印で伝える', () => {
+    const current = { ...latest(5, '題', 'B'), publishedRevision: 1, hasUnpublishedChanges: false };
+    const { state } = run(conflicted(), loadLatest(current));
+    expect(state.target.publishedRevision).toBeNull();
+    expect(publicationLabel(state)).toBe('published');
+  });
+
   it('「最新の内容を読み込む」で、画面を最新の内容にし、そのバージョン番号で続ける', () => {
     const loaded = run(conflicted(), loadLatest());
     expect(loaded.saves).toEqual([]);
@@ -1282,7 +1289,8 @@ describe('保存の失敗', () => {
       published(5, 1),
     );
     expect(next.saves.map(({ kind }) => kind)).toEqual(['update', 'publish']);
-    expect(publicationLabel(next.state)).toBe('published');
+    expect(next.state.note).toMatchObject({ publishedRevision: 1 });
+    expect(publicationLabel(next.state)).toBeNull();
   });
 
   it('失った更新の次の版でないか、内容が違う最新は、ほかの画面の更新として選ばせる', () => {
@@ -1319,7 +1327,8 @@ describe('公開する', () => {
 
     const { state } = run(publishing.state, published(3, 1));
     expect(statusLabel(state)).toBe('saved');
-    expect(publicationLabel(state)).toBe('published');
+    expect(state.note).toMatchObject({ publishedRevision: 1 });
+    expect(publicationLabel(state)).toBeNull();
     expect(canPublish(state, noAttachments)).toBe(false);
   });
 
@@ -1489,7 +1498,7 @@ describe('保存はできて、公開の結果だけが分からない', () => {
   it('公開中の版が、押したときの内容を確かめた公開範囲で公開したものなら、公開できていたとする', () => {
     const { state } = run(lostPublish().state, checked());
     expect(state.publishTrouble).toBeNull();
-    expect(publicationLabel(state)).toBe('published');
+    expect(publicationLabel(state)).toBeNull();
     expect(state.target).toEqual({
       visibility: 'public',
       publishedRevision: 1,

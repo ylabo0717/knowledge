@@ -63,7 +63,7 @@ export default function MyPage() {
   );
 }
 
-/** 自分の名前とアイコン、自分のノートの一覧（下書きと非公開も並ぶ）と設定へのリンク。管理者には管理画面へのリンクも出す */
+/** 自分の名前とアイコン、自分のノートの一覧（下書きと非公開も並ぶ。狭い画面だけ）と設定へのリンク。管理者には管理画面へのリンクも出す */
 async function Profile() {
   const t = await getTranslations('MyPage');
   const api = await serverApi();
@@ -77,7 +77,11 @@ async function Profile() {
         <p className="m-0 text-meta text-muted">@{me.handle}</p>
       </div>
       <p className="m-0 flex flex-wrap gap-2">
-        <Link href={ownNotesPath({ state: 'all' })} className={linkButton('default', 'small')}>
+        {/* 広い画面では、ヘッダーに同じリンクがいつも出ている */}
+        <Link
+          href={ownNotesPath({ state: 'all' })}
+          className={`${linkButton('default', 'small')} sm:hidden`}
+        >
           <NotebookIcon />
           {t('ownNotes')}
         </Link>
@@ -117,8 +121,9 @@ async function Insights() {
     locale,
   );
   const summary = insightSummary(insights);
-  const years = writtenYears(insights.notes);
   const reviewYear = announcedYear(insights.contributionPeriod.to);
+  // 上で知らせている年は、草の下の並びにくり返さない
+  const years = writtenYears(insights.notes).filter((year) => Number(year) !== reviewYear);
   return (
     <>
       {reviewYear !== null && insights.notes.length > 0 && (

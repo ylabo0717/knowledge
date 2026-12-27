@@ -1252,9 +1252,7 @@
   "NoteReach": {
     "readers": "{readers, number} 人に読まれました",
     "readersToday": "今日 +{readersToday, number}",
-    "aiReferences": "AI からの参照 {aiReferences, number} 回",
-    "backlinks": "リンク {backlinks, number} 件",
-    "likes": "いいね {likeCount, number}"
+    "aiReferences": "AI からの参照 {aiReferences, number} 回"
   },
   "BodyCards": {
     "kind": {
