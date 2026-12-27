@@ -1,6 +1,8 @@
 import { call } from './awkward-data.ts';
-import { expect, test, unique } from './people.ts';
-import { ADMIN_STATE, SWEEP_TAG } from './sweep-data.ts';
+import { expect, signInAsAdmin, test, unique } from './people.ts';
+
+// 同じ管理者宛てのログインコードを同時に発行しない。
+test.describe.configure({ mode: 'default' });
 
 const about = '/admin/settings/about';
 const announcement = '/admin/settings/announcement';
@@ -9,8 +11,8 @@ for (const viewport of [
   { width: 1366, height: 768 },
   { width: 390, height: 844 },
 ]) {
-  test.describe(`お知らせの書きかけ（${viewport.width}px）`, { tag: SWEEP_TAG }, () => {
-    test.use({ viewport, storageState: ADMIN_STATE });
+  test.describe(`お知らせの書きかけ（${viewport.width}px）`, () => {
+    test.use({ viewport });
 
     test('履歴で戻った後に設定から開き直すと、配信せずに本文と終了日時を残す', async ({ page }) => {
       const settings = page.getByRole('main');
@@ -19,6 +21,7 @@ for (const viewport of [
       const message = settings.getByRole('textbox', { name: 'お知らせの文' });
       const end = settings.locator('input[name="expiresAt"]');
       const saved = () => call(page, 'GET', announcement);
+      await signInAsAdmin(page);
       const before = await saved();
       const draft = unique('書きかけ');
       const deadline = '2031-12-25T18:30';
@@ -53,3 +56,24 @@ for (const viewport of [
     });
   });
 }
+
+test('メールの文面を破棄して一覧に戻るとき、ページ全体を読み込み直さない', async ({ page }) => {
+  await signInAsAdmin(page);
+  const list = '/admin/settings/mail-templates';
+  await page.goto(list);
+  const open = page.locator('main a[href="/admin/settings/mail-templates/link"]');
+  await open.click();
+  const subject = page.getByRole('textbox', { name: '件名（日本語）' });
+  const initial = await subject.inputValue();
+  await subject.fill(unique('下書き'));
+  const documents: string[] = [];
+  page.on('request', (request) => {
+    if (request.resourceType() === 'document') documents.push(request.url());
+  });
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('link', { name: 'メールの文面の一覧に戻る' }).click();
+  await expect(page).toHaveURL(list);
+  await open.click();
+  await expect(subject).toHaveValue(initial);
+  expect(documents).toEqual([]);
+});

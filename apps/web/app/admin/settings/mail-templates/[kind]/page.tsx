@@ -56,14 +56,12 @@ async function Template({ params }: { params: Params }) {
   if (template === null) notFound();
   return (
     <ClientMessages names={['MailTemplates', 'SettingsFrame']}>
-      <SettingsDraft key={`${me.id}:${kind}`}>
-        <TemplateView template={template} />
-      </SettingsDraft>
+      <TemplateView template={template} userId={me.id} />
     </ClientMessages>
   );
 }
 
-function TemplateView({ template }: { template: MailTemplate }) {
+function TemplateView({ template, userId }: { template: MailTemplate; userId: string }) {
   const t = useTranslations('MailTemplates');
   return (
     <>
@@ -73,7 +71,10 @@ function TemplateView({ template }: { template: MailTemplate }) {
       </Link>
       <h1>{t(`kind.${template.kind}.name`)}</h1>
       <p>{t(`kind.${template.kind}.guide`)}</p>
-      <MailTemplateForm initial={template} />
+      {/* 破棄の確認でフォームを作り直しても、押したリンクは移動するまで残す。 */}
+      <SettingsDraft key={`${userId}:${template.kind}`}>
+        <MailTemplateForm initial={template} />
+      </SettingsDraft>
     </>
   );
 }
