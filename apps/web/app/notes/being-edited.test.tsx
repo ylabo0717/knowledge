@@ -200,6 +200,58 @@ it('画面を開いたまま交代したら、確認に一度失敗しても次�
   expect(doc()).toBe('花子の文');
 });
 
+it('題を直し始めたら定期確認を待たずに交代を知らせ、確認中に書いた本文も残す', async () => {
+  server = { ...server, editing: editing(TARO) };
+  await open();
+  hanakoWrites('花子の文');
+  let answer = (_: NoteDraft) => {};
+  notes.getDraft.mockReturnValueOnce(
+    new Promise<NoteDraft>((resolve) => {
+      answer = resolve;
+    }),
+  );
+  const field = title();
+  if (!field) throw new Error('タイトル欄がない');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+      field,
+      '手元で直した題',
+    );
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(notes.getDraft).toHaveBeenCalledOnce();
+  expect(shows('保存済み')).toBe(false);
+  await write('。太郎の続き');
+  await act(async () => answer(server));
+  expect(shows('花子さんが編集しています')).toBe(true);
+  expect(shows('保存できていない入力が残っています')).toBe(true);
+  expect(button('手元の原稿をコピー')).toBeDefined();
+  expect(title()?.value).toBe('手元で直した題');
+  expect(doc()).toBe('本文。太郎の続き');
+  await pass(1500);
+  expect(notes.update).not.toHaveBeenCalled();
+  expect(server.markdown).toBe('花子の文');
+  await press('編集を引き継ぐ');
+  await press('最新の内容を読み込む');
+  expect(title()?.value).toBe('手順書');
+  expect(doc()).toBe('花子の文');
+});
+
+it('続けて打つ間は一度だけ交代を確かめ、保存後にまた書き始めたら確かめ直す', async () => {
+  await open();
+  await write('あ');
+  await write('い');
+  expect(notes.getDraft).toHaveBeenCalledOnce();
+  await pass(1500);
+  expect(server.markdown).toBe('本文あい');
+  hanakoWrites('花子の文');
+  await write('う');
+  expect(shows('花子さんが編集しています')).toBe(true);
+  expect(doc()).toBe('本文あいう');
+  await press('編集を引き継ぐ');
+  await press('最新の内容を読み込む');
+});
+
 it('交代の確認と入力が重なっても、手元の文字と相手の保存を両方残す', async () => {
   await open();
   await pass(LOOK_INTERVAL_MS - 1);
