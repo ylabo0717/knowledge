@@ -76,6 +76,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         },
         avatarId: null,
         profileConfirmed: false,
+        siteGuideSeen: false,
         introduction: { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null },
         pickedNoteIds: [],
       });
@@ -429,6 +430,20 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         profileConfirmed: true,
       });
       expect(await f.repository.findByHandle(user.handle)).toMatchObject({ displayName: 'やまだ' });
+    });
+
+    it('案内を見たことを覚え、ほかの設定を変えても、入り直しても戻らない', async () => {
+      const f = await create();
+      const d = newEmail();
+      const user = await f.repository.signIn(d, at);
+      expect(await f.repository.updateProfile(user.id, { siteGuideSeen: true })).toEqual({
+        ...user,
+        siteGuideSeen: true,
+      });
+      expect(await f.repository.updateProfile(user.id, { locale: 'en' })).toMatchObject({
+        siteGuideSeen: true,
+      });
+      expect(await f.repository.signIn(d, at)).toMatchObject({ siteGuideSeen: true });
     });
 
     it('自己紹介を書き換える。最近の興味の日時は、興味が変わったときだけ新しくし、空にすると消える', async () => {

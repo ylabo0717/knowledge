@@ -112,6 +112,10 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     writes: ['browserApi'],
     why: '自分に届く知らせとトップだけが変わる。フォローしたことは相手に見えない',
   },
+  'lib/site-guide-seen.ts': {
+    writes: ['me.update'],
+    why: '自分のトップの案内のカードが消えるだけ',
+  },
   'lib/usage-recorder.ts': {
     writes: ['recordUsage'],
     why: '使った記録だけを送る',

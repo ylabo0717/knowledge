@@ -11,6 +11,7 @@ import { headingTitle } from '../../lib/page-title';
 import { ReadingBody } from '../notes/[id]/reading-body';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
 import { actionLink, noteMeta } from '../styles';
+import { SeenRecorder } from './seen-recorder';
 
 export const generateMetadata = headingTitle('SiteGuide');
 
@@ -41,6 +42,7 @@ async function SiteGuideBody() {
   const isAdmin = me.role === 'admin';
   return (
     <>
+      {!me.siteGuideSeen && <SeenRecorder />}
       {(guide.updatedAt !== null || isAdmin) && (
         <p className={noteMeta}>
           {guide.updatedAt !== null && (

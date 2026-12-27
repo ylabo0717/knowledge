@@ -1,0 +1,52 @@
+// @vitest-environment jsdom
+import { act, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { WithMessages } from '../i18n/testing';
+
+const update = vi.hoisted(() => vi.fn());
+vi.mock('../lib/api', () => ({ browserApi: { me: { update } } }));
+
+let root: Root;
+let box: HTMLElement;
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  // 見たことはタブごとに覚えるので、テストごとに読み込み直す
+  vi.resetModules();
+  update.mockReset().mockResolvedValue({});
+  box = document.body.appendChild(document.createElement('div'));
+  root = createRoot(box);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+const show = (content: ReactNode) =>
+  act(async () => root.render(<WithMessages>{content}</WithMessages>));
+
+it('閉じると、記録を待たずに消え、見たことを記録する。記録できなくても消えたままにする', async () => {
+  const { WelcomeCard } = await import('./welcome-card');
+  update.mockRejectedValue(new TypeError('Failed to fetch'));
+  await show(<WelcomeCard />);
+  expect(box.textContent).toContain('はじめての方へ');
+  await act(async () =>
+    box.querySelector<HTMLElement>('[aria-label="「はじめての方へ」を閉じる"]')?.click(),
+  );
+  expect(box.textContent).toBe('');
+  expect(update).toHaveBeenCalledExactlyOnceWith({ siteGuideSeen: true });
+});
+
+it('案内を開くと見たことを記録し、隠れて残っているトップからも消える', async () => {
+  const { WelcomeCard } = await import('./welcome-card');
+  const { SeenRecorder } = await import('./about/seen-recorder');
+  await show(<WelcomeCard />);
+  await show(
+    <>
+      <WelcomeCard />
+      <SeenRecorder />
+    </>,
+  );
+  expect(box.textContent).toBe('');
+  expect(update).toHaveBeenCalledExactlyOnceWith({ siteGuideSeen: true });
+});

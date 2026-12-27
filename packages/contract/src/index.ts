@@ -1505,6 +1505,8 @@ export const me = userSummary.extend({
   role: z.enum(['member', 'admin']),
   /** 表示名を自分で決めたか。false ならログインのあとに初回の画面（/welcome）で決めてもらう */
   profileConfirmed: z.boolean(),
+  /** 「このサイトについて」を開いたか、トップの案内のカードを閉じたか。false の間、トップにカードを出す */
+  siteGuideSeen: z.boolean(),
   editorMode: editorMode.nullable(),
   /** 自分で選んだ表示する言語。選んでいなければ null */
   locale: locale.nullable(),
@@ -5309,7 +5311,7 @@ export const contract = {
         method: 'PATCH',
         path: '/me',
         summary: '自分の設定の変更',
-        description: `自分の設定を変え、変えたあとの自分の情報を返す。書いた項目だけ変え、何も書かなければ 400。editorMode はエディタの表示方式。locale は画面とメールに表示する言語。displayName は表示名で、${DISPLAY_NAME_MAX_LENGTH} 文字まで。空白と制御文字を 1 つの空白にまとめ、前後の空白を除いて 1 文字以上。向きを変える文字は不可で、見える文字が要る。表示名を変えると profileConfirmed が true になる（初回の画面で表示名を決めたことになる）。introduction は人のページに出す自己紹介で、affiliation（所属や役割、${AFFILIATION_MAX_LENGTH} 文字まで）・bio（ひとこと、${BIO_MAX_LENGTH} 文字まで）・interests（最近の興味、1 つ ${INTEREST_MAX_LENGTH} 文字までを ${INTERESTS_MAX} つまで）をまとめて書き換える（書かない項目は空にする）。notificationMails はメールの種類ごとに、受け取るか。書いた種類だけ変える。止めても、通知は画面の一覧（GET /notifications）に出る（published の新しいノートと weekly の週次のお知らせはメールだけ）。画面のログインのセッションからだけでき、Bearer トークンで呼ぶと 403`,
+        description: `自分の設定を変え、変えたあとの自分の情報を返す。書いた項目だけ変え、何も書かなければ 400。editorMode はエディタの表示方式。locale は画面とメールに表示する言語。displayName は表示名で、${DISPLAY_NAME_MAX_LENGTH} 文字まで。空白と制御文字を 1 つの空白にまとめ、前後の空白を除いて 1 文字以上。向きを変える文字は不可で、見える文字が要る。表示名を変えると profileConfirmed が true になる（初回の画面で表示名を決めたことになる）。introduction は人のページに出す自己紹介で、affiliation（所属や役割、${AFFILIATION_MAX_LENGTH} 文字まで）・bio（ひとこと、${BIO_MAX_LENGTH} 文字まで）・interests（最近の興味、1 つ ${INTEREST_MAX_LENGTH} 文字までを ${INTERESTS_MAX} つまで）をまとめて書き換える（書かない項目は空にする）。notificationMails はメールの種類ごとに、受け取るか。書いた種類だけ変える。止めても、通知は画面の一覧（GET /notifications）に出る（published の新しいノートと weekly の週次のお知らせはメールだけ）。siteGuideSeen は、案内の「このサイトについて」を見たこと（true だけ）。画面のログインのセッションからだけでき、Bearer トークンで呼ぶと 403`,
         tags: ['me'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -5320,6 +5322,7 @@ export const contract = {
             locale: locale.optional(),
             displayName: displayNameInput.optional(),
             introduction: introductionInput.optional(),
+            siteGuideSeen: z.literal(true).optional(),
             notificationMails: notificationMails
               .partial()
               .refine((mails) => Object.values(mails).some((on) => on !== undefined), {

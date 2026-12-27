@@ -5,7 +5,12 @@ import { WithMessages, wordsIn } from '../i18n/testing';
 import type { MyFollows, NoteSummary } from '../lib/api';
 import ja from '../messages/ja.json';
 
-const me = { id: 'u-me', handle: 'taro', displayName: '太郎', disabled: false };
+const me = {
+  id: 'u-me',
+  handle: 'taro',
+  displayName: '太郎',
+  disabled: false,
+};
 const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };
 const note = (id: string, title: string, author = bob): NoteSummary => ({
   id,
@@ -33,7 +38,7 @@ const noFollows: MyFollows = {
   mutedAuthors: [],
   mutedNotes: [],
 };
-const state = { follows: noFollows, knownViewer: true, noNotes: false };
+const state = { follows: noFollows, knownViewer: true, noNotes: false, seen: true };
 const api = {
   notes: {
     list: vi.fn(async (_query: { unread?: 'only' }) => ({
@@ -60,7 +65,7 @@ const api = {
   me: {
     get: async () => {
       if (!state.knownViewer) throw new TypeError('Failed to fetch');
-      return me;
+      return { ...me, siteGuideSeen: state.seen };
     },
     bookmarked: async () => ({ noteIds: [] }),
     follows: {
@@ -104,7 +109,7 @@ const muteButtons = (html: string) =>
     .filter((name) => name.endsWith('をミュート'));
 
 beforeEach(() => {
-  Object.assign(state, { follows: noFollows, knownViewer: true, noNotes: false });
+  Object.assign(state, { follows: noFollows, knownViewer: true, noNotes: false, seen: true });
   api.notes.list.mockClear();
 });
 
@@ -130,6 +135,19 @@ describe('トップのミュート', () => {
       mutedNotes: [{ id: 'n-3', title: '題', author: bob, mutedAt: '2026-12-01T00:00:00.000Z' }],
     };
     expect(await says()).toBe(true);
+  });
+});
+
+describe('トップの「はじめての方へ」', () => {
+  it('案内をまだ見ていない人にだけ出す。だれか分からなければ出さず、一覧はそのまま出す', async () => {
+    const shown = (html: string) => html.includes('はじめての方へ');
+    expect(shown(await home())).toBe(false);
+    state.seen = false;
+    expect(shown(await home())).toBe(true);
+    state.knownViewer = false;
+    const html = await home();
+    expect(shown(html)).toBe(false);
+    expect(html).toContain('ほかの人のノート');
   });
 });
 

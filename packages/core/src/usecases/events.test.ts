@@ -73,6 +73,7 @@ const person = (id: string): User => ({
   },
   avatarId: null,
   profileConfirmed: true,
+  siteGuideSeen: true,
   introduction: { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null },
   pickedNoteIds: [],
 });

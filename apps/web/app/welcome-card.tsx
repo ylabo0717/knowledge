@@ -1,0 +1,47 @@
+'use client';
+
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import { useSyncExternalStore } from 'react';
+import { Button } from '../components/ui/button';
+import { InfoIcon, XIcon } from '../components/ui/icons';
+import { markSiteGuideSeen, siteGuideSeen } from '../lib/site-guide-seen';
+import { linkButton, noticeBox, textLink } from './styles';
+
+/**
+ * 初めて使う人を「このサイトについて」へ案内する、トップのカード。案内を開くか、閉じると消え、そのあとはメニューから開ける。
+ * まだ見ていない人にだけ描く（page.tsx）
+ */
+export function WelcomeCard() {
+  const t = useTranslations('WelcomeCard');
+  const seen = useSyncExternalStore(siteGuideSeen.subscribe, siteGuideSeen.get, () => false);
+  if (seen) return null;
+  return (
+    <section aria-labelledby="welcome-card" className={`${noticeBox} mb-4`}>
+      <div className="flex items-start justify-between gap-2">
+        <h2 id="welcome-card" className="m-0 text-lead">
+          {t('title')}
+        </h2>
+        <Button
+          tone="ghost"
+          size="icon"
+          aria-label={t('close')}
+          className="-my-1 -mr-2"
+          onClick={markSiteGuideSeen}
+        >
+          <XIcon />
+        </Button>
+      </div>
+      <p className="mt-1 mb-3">{t('body')}</p>
+      <p className="m-0 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Link href="/about" className={linkButton('primary')}>
+          <InfoIcon />
+          {t('read')}
+        </Link>
+        <Link href="/help" className={textLink}>
+          {t('help')}
+        </Link>
+      </p>
+    </section>
+  );
+}

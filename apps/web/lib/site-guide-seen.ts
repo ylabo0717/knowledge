@@ -1,0 +1,30 @@
+import { browserApi } from './api';
+
+let seen = false;
+const listeners = new Set<() => void>();
+
+/**
+ * この画面（タブ）で「このサイトについて」を開いたか、トップの案内のカードを閉じたか。Next.js は前の画面を隠して残すので、
+ * 案内を読んで「戻る」で開いたトップからカードを消すのに使う。ログインとログアウトはページごと読み込み直すので、ほかの人には引き継がれない
+ */
+export const siteGuideSeen = {
+  subscribe(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  },
+  get: () => seen,
+};
+
+/**
+ * 案内を見たことにして、カードをすぐ消し、API に記録する。記録はアカウントごとなので、ほかの端末でも出なくなる。
+ * 記録できなければ、次にページを読み込んだときにまた出て閉じ直せるので、失敗は知らせない
+ */
+export async function markSiteGuideSeen(): Promise<void> {
+  seen = true;
+  for (const listener of listeners) listener();
+  try {
+    await browserApi.me.update({ siteGuideSeen: true });
+  } catch {}
+}

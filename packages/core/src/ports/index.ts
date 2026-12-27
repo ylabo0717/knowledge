@@ -293,6 +293,8 @@ export interface User {
   notificationMails: NotificationMails;
   /** 表示名を本人が一度でも決めたか。false なら初回の画面（/welcome）で決めてもらう */
   profileConfirmed: boolean;
+  /** 「このサイトについて」を開いたか、トップの案内のカードを閉じたか。false の間、トップにカードを出す */
+  siteGuideSeen: boolean;
   introduction: Introduction;
   /** 「まず読んでほしいノート」に選んだノートの ID。選んだ順。いまも見せられるかは読むときに確かめる */
   pickedNoteIds: string[];
@@ -330,6 +332,7 @@ export interface UserProfileChanges {
   /** 3 つともまとめて書き換える。savedAt は、最近の興味が変わったときに interestsUpdatedAt にする日時 */
   introduction?: Omit<Introduction, 'interestsUpdatedAt'> & { savedAt: Date };
   pickedNoteIds?: string[];
+  siteGuideSeen?: boolean;
 }
 
 /** ID プロバイダーでの本人の ID。発行者（issuer）と、その中で変わらない ID（subject）の組で一意 */

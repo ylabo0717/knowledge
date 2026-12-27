@@ -1749,6 +1749,13 @@
     "editors": " Co-editors ({names}) can edit the draft again.",
     "audience": "{audience, select, public {All signed-in users} restricted {You, selected people ({names}) and administrators} private {This note stays private. Only you and administrators} other {No selected readers are active. Only you and administrators}} can immediately reopen version {revision} using the original URL or a bookmark."
   },
+  "WelcomeCard": {
+    "title": "New here?",
+    "body": "Read what this site is for, what to write, and what not to write.",
+    "read": "Read about this site",
+    "help": "Help",
+    "close": "Close “New here?”"
+  },
   "SiteGuide": {
     "title": "About this site",
     "updated": "Updated by an admin on {at}",
