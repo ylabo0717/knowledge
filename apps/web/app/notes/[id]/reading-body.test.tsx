@@ -45,7 +45,8 @@ const show = (html: string, locale: 'ja' | 'en' = 'ja') =>
 
 it('横に送れる表だけ、列の見出しと続きのある方向を読み上げる', async () => {
   await show(
-    '<table><thead><tr><th>氏名</th><th></th><th>申請番号</th></tr></thead><tbody><tr><td>田中</td><td></td><td>1234567</td></tr></tbody></table>',
+    '<table><thead><tr><th>氏名<button>概要</button></th><th></th><th><span class="katex"><math><mi>x</mi><annotation>x^2</annotation></math><span class="katex-html">x2</span></span></th><th>申請番号<sup><a data-footnote-ref>1</a></sup></th></tr></thead><tbody><tr><td>田中</td><td></td><td>4</td><td>1234567</td></tr></tbody></table>',
+    'en',
   );
   const table = document.querySelector('table');
   if (!table) throw new Error('表がない');
@@ -54,22 +55,25 @@ it('横に送れる表だけ、列の見出しと続きのある方向を読み�
   resized();
   expect(table.tabIndex).toBe(0);
   expect(table.getAttribute('role')).toBeNull();
-  expect(table.getAttribute('aria-label')).toBe('氏名 申請番号');
-  expect(table.getAttribute('aria-description')).toBe('右にスクロールできます。');
+  expect(table.getAttribute('aria-label')).toBe('氏名 x^2 申請番号');
+  const description = () => document.getElementById(table.getAttribute('aria-describedby') ?? '');
+  expect(table.closest('[lang]')?.getAttribute('lang')).toBe('ja');
+  expect(description()?.lang).toBe('en');
+  expect(description()?.textContent).toBe('Scroll right.');
 
   table.scrollLeft = 40;
   table.dispatchEvent(new Event('scroll'));
-  expect(table.getAttribute('aria-description')).toBe('左右にスクロールできます。');
+  expect(description()?.textContent).toBe('Scroll left or right.');
   table.scrollLeft = 564;
   table.dispatchEvent(new Event('scroll'));
-  expect(table.getAttribute('aria-description')).toBe('左にスクロールできます。');
+  expect(description()?.textContent).toBe('Scroll left.');
 
   Object.defineProperty(table, 'clientWidth', { value: 852 });
   table.scrollLeft = 0;
   resized();
   expect(table.tabIndex).toBe(-1);
   expect(table.getAttribute('aria-label')).toBeNull();
-  expect(table.getAttribute('aria-description')).toBeNull();
+  expect(table.getAttribute('aria-describedby')).toBeNull();
 });
 
 it('図の「拡大」のボタンは、本文の言語が違っても画面の言語で読み上げるよう lang を付ける', async () => {

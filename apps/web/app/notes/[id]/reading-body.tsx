@@ -1,9 +1,10 @@
 'use client';
 
 import { type Locale, useLocale, useTranslations } from 'next-intl';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { Words } from '../../../i18n/words';
 import type { LinkPreview } from '../../../lib/api';
+import { readBodyText } from '../../../lib/body-quote';
 import { diagramSize } from '../../../lib/diagram-image';
 import { hiddenSides, pinsFirstColumn } from '../../../lib/scroll-area';
 import { BodyHtml } from '../../body-html';
@@ -35,6 +36,7 @@ export function ReadingBody({
 }) {
   const t = useTranslations('Figure');
   const locale = useLocale();
+  const scrollId = useId();
   const body = useRef<HTMLDivElement>(null);
   const [target, setTarget] = useState<ZoomTarget | null>(null);
   const [open, setOpen] = useState(false);
@@ -69,7 +71,7 @@ export function ReadingBody({
     const el = body.current;
     if (el === null) return;
     const stopFigures = addZoomButtons(el, t, locale);
-    const stopAreas = watchScrollAreas(el, t);
+    const stopAreas = watchScrollAreas(el, t, scrollId);
     // 図とボタンのクリックは、本文の中のどこで押されたかを見て拾う（HTML は保存したものなので、要素ごとに付けない）
     const onClick = (event: MouseEvent) => {
       const clicked = event.target instanceof Element ? event.target : null;
@@ -92,7 +94,7 @@ export function ReadingBody({
       stopAreas();
       el.removeEventListener('click', onClick);
     };
-  }, [html, t, locale]);
+  }, [html, t, locale, scrollId]);
 
   return (
     <>
@@ -103,6 +105,11 @@ export function ReadingBody({
         data-heading-links={headingLinks || undefined}
         html={html}
       />
+      {(['start', 'end', 'both'] as const).map((direction) => (
+        <span hidden lang={locale} key={direction} id={`${scrollId}-${direction}`}>
+          {t('scrollTable', { direction })}
+        </span>
+      ))}
       <LinkPreviewPopover target={preview} open={previewOpen} onOpenChange={setPreviewOpen} />
       <FigureZoom
         target={target}
@@ -237,7 +244,7 @@ const AREAS = 'table, pre, .katex-display, .mermaid';
 function areaLabel(area: HTMLElement, t: Words<'Figure'>): string | null {
   if (area instanceof HTMLTableElement) {
     const headings = [...area.querySelectorAll('thead th')]
-      .map((cell) => cell.textContent.trim())
+      .map((cell) => readBodyText(cell).text.trim())
       .filter(Boolean);
     return headings.length ? headings.join(' ') : null;
   }
@@ -253,37 +260,46 @@ function areaLabel(area: HTMLElement, t: Words<'Figure'>): string | null {
 /**
  * 横に送る領域を見張り、本文の幅に収まらないものを Tab で止まる領域（tabindex、表のほかは名前付きの region）にして、
  * 続きのある側（data-overflow に start・end）と、表なら先頭列を固定するか（data-pin-first）を付ける。
+ * 右端の値も列と照らし合わせられるよう、表の名前（aria-label）に列見出しを並べ、続きの方向は画面の言語の説明（aria-describedby）で伝える。
  * 収まれば外す。画面の幅や字の読み込みで大きさが変わるたび、送るたびに付け直す。見張りをやめる関数を返す
  */
-function watchScrollAreas(body: HTMLElement, t: Words<'Figure'>): () => void {
+function watchScrollAreas(body: HTMLElement, t: Words<'Figure'>, scrollId: string): () => void {
   const areas = [...body.querySelectorAll<HTMLElement>(AREAS)];
-  const update = (area: HTMLElement) => {
+  const updateDirection = (area: HTMLElement) => {
     const sides = hiddenSides(area);
-    const overflowing = area.scrollWidth - area.clientWidth >= 1;
-    setAttr(area, 'tabindex', overflowing ? '0' : null);
+    const overflowing = area.scrollWidth > area.clientWidth;
     setAttr(area, 'data-overflow', overflowing ? sides.join(' ') : null);
-    setAttr(area, 'aria-label', overflowing ? areaLabel(area, t) : null);
     if (area instanceof HTMLTableElement) {
       const direction = sides.length === 2 ? 'both' : sides[0];
       setAttr(
         area,
-        'aria-description',
-        overflowing && direction ? t('scrollTable', { direction }) : null,
+        'aria-describedby',
+        overflowing && direction ? `${scrollId}-${direction}` : null,
       );
-      const pinned = overflowing && pinsFirstColumn(firstColumn(area));
-      setAttr(area, 'data-pin-first', pinned ? '' : null);
-    } else {
-      setAttr(area, 'role', overflowing ? 'region' : null);
     }
+    return overflowing;
   };
   const updateAll = () => {
-    for (const area of areas) update(area);
+    for (const area of areas) {
+      const overflowing = updateDirection(area);
+      setAttr(area, 'tabindex', overflowing ? '0' : null);
+      setAttr(area, 'aria-label', overflowing ? areaLabel(area, t) : null);
+      if (area instanceof HTMLTableElement) {
+        const pinned = overflowing && pinsFirstColumn(firstColumn(area));
+        setAttr(area, 'data-pin-first', pinned ? '' : null);
+      } else {
+        setAttr(area, 'role', overflowing ? 'region' : null);
+      }
+    }
   };
   const observer = new ResizeObserver(updateAll);
   const stop = new AbortController();
   for (const area of areas) {
     observer.observe(area);
-    area.addEventListener('scroll', () => update(area), { passive: true, signal: stop.signal });
+    area.addEventListener('scroll', () => updateDirection(area), {
+      passive: true,
+      signal: stop.signal,
+    });
   }
   // 字の読み込みで、領域の大きさを変えずに中身の幅だけが変わることがある
   void document.fonts.ready.then(() => {
