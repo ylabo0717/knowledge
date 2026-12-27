@@ -658,6 +658,7 @@ function Editor({
   }, [takingOver, locked]);
   const aiGeneratedHintId = useId();
 
+  // 再試行や通信の復帰で閉じる操作を通らずにダイアログが外れるので、開いていたときだけ入力行に戻す。
   const recoveryOpen = useRef(false);
   useEffect(() => {
     if (state.status.kind === 'error' || !recoveryOpen.current) return;
