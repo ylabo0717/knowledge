@@ -2201,6 +2201,10 @@ export function decodedFilename(name: string): string {
   }
 }
 
+/** 説明やリンクの文字を閉じてしまう [ ] \ と、表のセルを閉じてしまう | を逃がし、改行は空白にする */
+export const attachmentLabel = (text: string) =>
+  text.replace(/[\\[\]|]/g, (char) => `\\${char}`).replace(/\r?\n/g, ' ');
+
 /** アップロードできる画像の大きさの上限（20 MiB）。書く画面も、送る前にこれで確かめる */
 export const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
 export const MIB = 1024 * 1024;

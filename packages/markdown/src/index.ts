@@ -1,4 +1,5 @@
 import {
+  attachmentLabel,
   decodedFilename,
   linkedNoteId,
   MENTION_HANDLE,
@@ -562,7 +563,7 @@ function remarkHtmlAsText() {
           // 改行の節にするのは、このあとの remarkLineBreaks
           const value = (isFlow ? shown.trim() : shown).replace(BR, '\n');
           if (value === '') return [];
-          const text: Text = { type: 'text', value, position: child.position };
+          const text: Text = { type: 'text', value };
           fromHtml.add(text);
           return [isFlow ? { type: 'paragraph', children: [text] } : text];
         });
@@ -699,14 +700,11 @@ function fileOf(node: Element): { id: string; path: string } | undefined {
 function fileLink(path: string, node: Element, markdown?: string): Element {
   const name = decodedFilename(path.slice(path.lastIndexOf('/') + 1));
   const label = textOf(node);
-  // _draft_.pdf などの名前を強調と読んでも、原文のリンク名がファイル名なら記号を残す。別名は表示する文字だけを使う
+  // 強調や HTML のコメントは変換後に記号や位置を失うので、貼り付け時のリンク名を原文と比べる
   const start = node.position?.start.offset;
-  const end = node.children.at(-1)?.position?.end.offset;
   const original =
-    start !== undefined && end !== undefined
-      ? markdown?.slice(start + 1, end).replace(/\\([\\[\]|])/g, '$1')
-      : undefined;
-  const text = label.trim() === '' || original === name ? name : label;
+    start !== undefined && markdown?.startsWith(`[${attachmentLabel(name)}](`, start);
+  const text = label.trim() === '' || original ? name : label;
   return {
     type: 'element',
     tagName: 'a',
