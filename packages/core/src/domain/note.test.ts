@@ -263,7 +263,17 @@ describe('openTasksOf', () => {
   it('コードを除き、同じ文のタスクも元の行番号で区別する', () => {
     expect(openTasksOf('- [ ] 会場\r\n~~~\n- [ ] 会場\n~~~\r> - [ ] 会場')).toEqual([
       { text: '会場', line: 1 },
-      { text: '会場', line: 5 },
+      { text: '会場', line: 5, quoted: true },
+    ]);
+  });
+
+  it('見出しと完了済みの親、単位の続き、引用を区別する', () => {
+    const body =
+      '## 北棟\n- [ ] 水栓\n  単位はV。\n## 南棟\n- [x] ドア\n  - [ ] 水栓\n    治具B使用\n> - [ ] 旧指示\n\n```\n- [ ] 例\n```';
+    expect(openTasksOf(body)).toEqual([
+      { text: '水栓', line: 2, heading: '北棟', continuation: '単位はV。' },
+      { text: '水栓', line: 6, heading: '南棟', parent: 'ドア', continuation: '治具B使用' },
+      { text: '旧指示', line: 8, heading: '南棟', quoted: true },
     ]);
   });
 

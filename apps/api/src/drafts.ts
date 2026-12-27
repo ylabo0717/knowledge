@@ -147,6 +147,7 @@ export function openTasksRouter(deps: AppDeps) {
     .handler(async ({ context, input }) => {
       const page = await listOpenTasks(deps, context.viewer, {
         exceptTag: TEMPLATE_TAG,
+        tag: input.tag,
         after: input.cursor === undefined ? undefined : decodeCursor(input.cursor),
         limit: input.limit,
       });
@@ -158,6 +159,7 @@ export function openTasksRouter(deps: AppDeps) {
           provisionalTitle,
           version: draft.version,
           tasks: tasks?.map(({ text }) => text) ?? null,
+          taskDetails: tasks,
           taskLines: tasks?.map(({ line }) => line) ?? null,
         })),
         nextCursor: page.next && encodeCursor(page.next),

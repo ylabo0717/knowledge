@@ -3699,6 +3699,26 @@ describe('GET /me/notes', () => {
 });
 
 describe('GET /me/tasks', () => {
+  it('下書きのタグで絞り、完了した親と続きも返す', async () => {
+    const { request, createNote, user } = setup();
+    const alice = await user('alice').session();
+    await createNote(alice, { markdown: '- [ ] 対象外' });
+    for (const title of ['A棟', 'B棟']) {
+      await createNote(alice, {
+        title,
+        tags: ['巡回'],
+        markdown: '- [x] ドア\n  - [ ] 外観\n    傷を確認',
+      });
+    }
+    const { notes } = await read(
+      await request(`/me/tasks?tag=${encodeURIComponent('巡回')}`, alice),
+    );
+    expect(notes).toHaveLength(2);
+    for (const note of notes)
+      expect(note).toMatchObject({
+        taskDetails: [{ line: 2, text: '外観', parent: 'ドア', continuation: '傷を確認' }],
+      });
+  });
   interface OpenTasks {
     notes: { id: string; tasks: string[] | null }[];
     nextCursor: string | null;
@@ -3738,6 +3758,10 @@ describe('GET /me/tasks', () => {
           tasks: ['牛乳', '卵'],
           version: 0,
           taskLines: [2, 3],
+          taskDetails: [
+            { text: '牛乳', line: 2 },
+            { text: '卵', line: 3 },
+          ],
         },
         expect.objectContaining({ id: published, title: '定例', tasks: ['予算'] }),
       ],
