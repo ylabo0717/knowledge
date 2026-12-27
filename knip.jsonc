@@ -13,6 +13,11 @@
       // グローバルに入っているものを使う（理由は page.mjs）
       "ignoreDependencies": ["playwright"]
     },
+    "apps/e2e": {
+      "entry": ["https.mjs"],
+      // テスト用の証明書は OS の OpenSSL で作る
+      "ignoreBinaries": ["openssl"]
+    },
     "apps/api": {
       // コンテナの中で、コマンドで動かすもの
       "entry": ["src/{login-link,migrate}.ts"]

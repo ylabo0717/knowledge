@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import playwright from '../apps/e2e/playwright.config.ts';
+import manual from '../apps/e2e/playwright.manual.config.ts';
 
 /** CI は、テストを分けて別々のジョブで走らせる。分け方を変えたときに、どのジョブでも走らないテストが出ないことを確かめる */
 const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')
@@ -52,4 +53,9 @@ it('マージの条件にする check は、検査をするすべてのジョブ
   expect([...(results[0] ?? '').matchAll(/needs\.(\w+)\.result/g)].map(([, job]) => job)).toEqual(
     checks,
   );
+});
+
+it('マニュアルの撮影は手順どおり HTTP で起動した画面を開く', () => {
+  expect(manual.use?.baseURL).toBe('http://localhost:3000');
+  expect(manual.use?.ignoreHTTPSErrors).toBeFalsy();
 });

@@ -31,7 +31,7 @@ case "$1" in
       echo '::endgroup::'
       status=$(< "$directory/$name.status")
       if [[ "$status" -ne 0 ]]; then
-        echo "::error::裏で進めた準備「$name」が失敗した（終了コード $status）"
+        echo "::error::裏で進めた準備「${name}」が失敗した（終了コード ${status}）"
         exit "$status"
       fi
     done

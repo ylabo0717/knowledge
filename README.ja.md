@@ -31,6 +31,8 @@ cd knowledge
 docker compose up --build
 ```
 
+HTTP の localhost で試すときは Chromium 系のブラウザーか Firefox を使ってください。macOS の WebKit ではログインに HTTPS が必要です。
+
 1. 起動したら http://localhost:3000 を開き、`alice@example.com` と入力します。このアドレスは管理者になります。
 2. http://localhost:8025 に届くログインコードを入力します。メールは外には送られません。
 

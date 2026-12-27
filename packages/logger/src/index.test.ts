@@ -225,7 +225,7 @@ it('Date.now() を呼べない Next.js の事前描画中でも書き出せる',
 
 it('ブラウザーでは時刻を壁時計（Date.now()）から取る', () => {
   // スリープ中に止まる単調時計に引きずられないこと
-  const now = new Date(2030, 0, 2, 3, 4, 5, 678).getTime();
+  const now = Date.UTC(2030, 0, 2, 3, 4, 5, 678);
   vi.spyOn(Date, 'now').mockReturnValue(now);
   vi.stubGlobal('window', {});
   const info = vi.spyOn(console, 'info').mockImplementation(() => {});

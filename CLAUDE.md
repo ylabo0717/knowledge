@@ -140,5 +140,5 @@ pnpm check               # lint + typecheck + test + depcheck + unused
 
 S3 互換ストレージでの共通テストは `S3_TEST_ENDPOINT=http://localhost:7070 pnpm --filter @knowledge/adapters test` で実行する。
 DB を使うテストは `TEST_DATABASE_URL=postgres://knowledge:knowledge@localhost:5432/postgres pnpm --filter @knowledge/db test` で実行する（テストごとに使い捨ての DB を作って消す）。CI ではこれらも走らせる。
-E2E テストは、上のミドルウェアを起動してマイグレーションを当て、`pnpm build` のあと `pnpm --filter @knowledge/e2e e2e` で実行する（初回は `pnpm --filter @knowledge/e2e exec playwright install chromium`。`pnpm dev` が動いていればそれを使い、ビルドは要らない）。1 件ごとに時間がかかるので、壊れると困る流れと全ページの巡回だけを置き、細かい場合分けは単体テストで確かめる。巡回のデータだけは、画面ではなく API で用意する。
+E2E テストは、上のミドルウェアを起動してマイグレーションを当て、`pnpm build` のあと `pnpm --filter @knowledge/e2e e2e` で実行する（初回は `pnpm --filter @knowledge/e2e exec playwright install chromium firefox webkit`。OpenSSL でテスト用の証明書を作り、HTTPS で動かす。HTTP の `pnpm dev` を使う場合は `E2E_HTTP=1 pnpm --filter @knowledge/e2e e2e --project=flows --project=sweep --project=firefox`）。1 件ごとに時間がかかるので、壊れると困る流れと全ページの巡回だけを置き、細かい場合分けは単体テストで確かめる。巡回のデータだけは、画面ではなく API で用意する。
 スキーマを変えたら `db:generate` でマイグレーションを作って一緒にコミットする。CI は生成し忘れを検出する。

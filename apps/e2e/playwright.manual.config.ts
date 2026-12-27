@@ -17,6 +17,8 @@ export default defineConfig({
   fullyParallel: false,
   use: {
     ...base.use,
+    baseURL: 'http://localhost:3000',
+    ignoreHTTPSErrors: false,
     // 本文の幅（768px）でほぼ等倍に見える幅にして、画像の中の文字を読める大きさに保つ
     viewport: { width: 900, height: 760 },
     // packages/manual/src/index.ts は、倍の細かさで撮ってあるものとして大きさを決める
