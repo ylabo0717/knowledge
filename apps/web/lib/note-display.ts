@@ -1,4 +1,6 @@
 import {
+  type AiGeneratedFilter,
+  aiGeneratedFilter,
   DEFAULT_SEARCH_MATCH,
   DEFAULT_SEARCH_SCOPE,
   DEFAULT_SEARCH_SORT,
@@ -238,7 +240,7 @@ export interface SearchQuery {
   period?: SearchPeriod | undefined;
   scope?: SearchScope | undefined;
   /** hide なら、AI 生成のノートを除く。これだけでは絞り込みとみなさず、言葉も書いた人もタグもなければ案内だけを出す */
-  aiGenerated?: 'hide' | undefined;
+  aiGenerated?: AiGeneratedFilter | undefined;
   /** 言い換えの関連候補に出す言葉（GET /search の paraphrases の q の 1 つ）。選んだときだけ付け、結果の一覧は変えない */
   related?: string | undefined;
   cursor?: string | undefined;
@@ -295,7 +297,7 @@ export function searchQueryOf(params: {
     target: searchTarget.safeParse(firstOf(params.target)).data ?? DEFAULT_SEARCH_TARGET,
     period: searchPeriod.safeParse(firstOf(params.period)).data,
     scope: searchScope.safeParse(firstOf(params.scope)).data,
-    aiGenerated: firstOf(params.aiGenerated) === 'hide' ? 'hide' : undefined,
+    aiGenerated: aiGeneratedFilter.safeParse(firstOf(params.aiGenerated)).data,
     related: firstOf(params.related),
     cursor: firstOf(params.cursor),
   };

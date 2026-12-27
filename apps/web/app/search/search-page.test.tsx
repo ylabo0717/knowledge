@@ -73,7 +73,7 @@ it.each([
   async (_name, query, read) => {
     const [off] = toggle(await htmlOf({ ...query, cursor: 'c2' }));
     expect(off).toContain('aiGenerated=hide');
-    expect(off).not.toContain('cursor');
+    expect(off).not.toContain('cursor=');
     expect(off).not.toContain('aria-current');
     expect(read.mock.lastCall?.[0].aiGenerated).toBeUndefined();
     const html = await htmlOf({ ...query, aiGenerated: 'hide' });

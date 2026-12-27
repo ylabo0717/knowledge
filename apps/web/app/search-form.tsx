@@ -1,4 +1,5 @@
 import {
+  type AiGeneratedFilter,
   DEFAULT_SEARCH_SCOPE,
   DEFAULT_SEARCH_SORT,
   DEFAULT_SEARCH_TARGET,
@@ -80,7 +81,7 @@ export function SearchForm({
   target?: SearchTarget;
   period?: SearchPeriod | undefined;
   scope?: SearchScope | undefined;
-  aiGenerated?: 'hide' | undefined;
+  aiGenerated?: AiGeneratedFilter | undefined;
   filters?: boolean;
   /** 検索欄の読み上げと薄字の説明 */
   label?: string;

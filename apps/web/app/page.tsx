@@ -203,7 +203,8 @@ async function PublishedNotes({
   aiGenerated,
 }: { list: 'updates' | 'unread' } & ListViewProps) {
   const t = await getTranslations('Home');
-  const here = homeListPath(list, { cursor, aiGenerated });
+  const pathAt = (at?: string) => homeListPath(list, { cursor: at, aiGenerated });
+  const here = pathAt(cursor);
   const unread = list === 'unread' ? 'only' : undefined;
   const api = await serverApi();
   const [data, me] = await Promise.all([
@@ -224,8 +225,8 @@ async function PublishedNotes({
       {unread && <RereadAfterReading ids={data?.notes.map((note) => note.id) ?? []} />}
       <PagedList
         words={listWords(t, list)}
-        firstPath={homeListPath(list, { aiGenerated })}
-        nextPath={(next) => homeListPath(list, { cursor: next, aiGenerated })}
+        firstPath={pathAt()}
+        nextPath={pathAt}
         page={listPage(cursor, data && { items: data.notes, nextCursor: data.nextCursor })}
         none={
           aiGenerated ? (
@@ -268,7 +269,8 @@ async function PublishedNotes({
  */
 async function Feed({ cursor, aiGenerated }: ListViewProps) {
   const t = await getTranslations('Home');
-  const here = homeListPath('feed', { cursor, aiGenerated });
+  const pathAt = (at?: string) => homeListPath('feed', { cursor: at, aiGenerated });
+  const here = pathAt(cursor);
   const api = await serverApi();
   const [data, me, view] = await Promise.all([
     forPage(here, sectionData(api.feed({ muted: 'hide', aiGenerated, cursor }))),
@@ -307,8 +309,8 @@ async function Feed({ cursor, aiGenerated }: ListViewProps) {
         {Object.keys(readable).length > 0 && <FeedViewSwitch initial={view} />}
         <PagedList
           words={listWords(t, 'feed')}
-          firstPath={homeListPath('feed', { aiGenerated })}
-          nextPath={(next) => homeListPath('feed', { cursor: next, aiGenerated })}
+          firstPath={pathAt()}
+          nextPath={pathAt}
           page={page}
           none={
             aiGenerated ? (
@@ -340,7 +342,8 @@ async function Feed({ cursor, aiGenerated }: ListViewProps) {
  */
 async function Following({ cursor, aiGenerated }: ListViewProps) {
   const t = await getTranslations('Home');
-  const here = homeListPath('following', { cursor, aiGenerated });
+  const pathAt = (at?: string) => homeListPath('following', { cursor: at, aiGenerated });
+  const here = pathAt(cursor);
   const api = await serverApi();
   const [me, follows, data, news] = await Promise.all([
     forPage(here, sectionData(api.me.get())),
@@ -368,8 +371,8 @@ async function Following({ cursor, aiGenerated }: ListViewProps) {
       {follows !== null && !nothingFollowed && <FollowedTargets follows={follows} />}
       <PagedList
         words={listWords(t, 'following')}
-        firstPath={homeListPath('following', { aiGenerated })}
-        nextPath={(next) => homeListPath('following', { cursor: next, aiGenerated })}
+        firstPath={pathAt()}
+        nextPath={pathAt}
         page={listPage(cursor, data)}
         none={
           nothingFollowed ? (

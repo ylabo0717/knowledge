@@ -2806,7 +2806,8 @@ const SESSION_ONLY =
 const hideMuted = z.literal('hide').optional();
 
 /** hide なら、公開中の版（まだ公開していないノートなら下書き）に AI 生成の印（aiGenerated）が付いたノートを、自分のノートも含めて除く。省けば除かない */
-const hideAiGenerated = z.literal('hide').optional();
+export const aiGeneratedFilter = z.literal('hide');
+export type AiGeneratedFilter = z.infer<typeof aiGeneratedFilter>;
 const AI_GENERATED_FILTER =
   'aiGenerated=hide なら、AI 生成の印（aiGenerated が true）が付いたノートを、自分のノートも含めて除く（省けば除かない）。印は書いた人の申告なので、印のない AI の文章は除けない';
 
@@ -3441,7 +3442,7 @@ export const contract = {
           muted: hideMuted,
           /** only なら、自分がまだ画面で読んでいない、ほかの人のノートだけ */
           unread: z.literal('only').optional(),
-          aiGenerated: hideAiGenerated,
+          aiGenerated: aiGeneratedFilter.optional(),
           /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る */
           cursor: z.string().optional(),
           limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -4733,7 +4734,7 @@ export const contract = {
           sort: searchSort.default(DEFAULT_SEARCH_SORT),
           /** 探す範囲。all は読めるノートすべて、bookmarks は自分がブックマークしたノートだけ */
           scope: searchScope.default(DEFAULT_SEARCH_SCOPE),
-          aiGenerated: hideAiGenerated,
+          aiGenerated: aiGeneratedFilter.optional(),
           /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る。同じ条件の続きにだけ使える */
           cursor: z.string().optional(),
           limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -4853,7 +4854,7 @@ export const contract = {
         cursor: z.string().optional(),
         limit: z.coerce.number().int().min(1).max(100).default(20),
         muted: hideMuted,
-        aiGenerated: hideAiGenerated,
+        aiGenerated: aiGeneratedFilter.optional(),
       }),
     )
     .output(z.object({ items: z.array(feedItem), nextCursor: z.string().nullable() })),
@@ -5537,7 +5538,7 @@ export const contract = {
             /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る */
             cursor: z.string().optional(),
             limit: z.coerce.number().int().min(1).max(100).default(20),
-            aiGenerated: hideAiGenerated,
+            aiGenerated: aiGeneratedFilter.optional(),
           }),
         )
         .output(z.object({ items: z.array(followedNote), nextCursor: z.string().nullable() })),

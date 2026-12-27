@@ -1,3 +1,5 @@
+import { type AiGeneratedFilter, aiGeneratedFilter } from '@knowledge/contract';
+
 /**
  * トップに並べる一覧の表。キーは URL のクエリ list の値で、続きの位置（API の nextCursor）を送るクエリの名前（cursorParam）を対応させる。
  * 名前・1 行の説明・続きへのリンクの名前・終わりの案内は Home.lists の文言に、同じキーで置く。トップは一度に 1 つの一覧だけを出す。
@@ -26,7 +28,7 @@ function isHomeList(value: string): value is HomeList {
 export interface HomePosition {
   list: HomeList;
   cursors: Partial<Record<HomeList, string>>;
-  aiGenerated?: 'hide' | undefined;
+  aiGenerated?: AiGeneratedFilter | undefined;
 }
 
 /**
@@ -39,7 +41,7 @@ export function homePosition(query: Record<string, string | string[] | undefined
     const cursor = query[homeLists[list].cursorParam];
     if (typeof cursor === 'string') cursors[list] = cursor;
   }
-  const aiGenerated = query.aiGenerated === 'hide' ? 'hide' : undefined;
+  const aiGenerated = aiGeneratedFilter.safeParse(query.aiGenerated).data;
   const { list } = query;
   if (typeof list === 'string' && isHomeList(list)) return { list, cursors, aiGenerated };
   const [only, ...rest] = listKeys.filter((key) => cursors[key] !== undefined);
