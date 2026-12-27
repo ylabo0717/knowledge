@@ -167,7 +167,7 @@ export function pastedCells(text: string, html: string): string[][] | null {
   if (!text.includes('\t') && !/<table[\s>]/i.test(html)) return null;
   const rows: string[][] = [[]];
   const body = text.replace(/(?:\r?\n)+$/, '');
-  const web = webRows(body, html);
+  const web = webRows(body, html, '\n');
   if (web) return web;
   for (const [, cell = '', end] of body.matchAll(
     /("(?:[^"]|"")*"(?=\t|\r?\n|$)|[^\t\r\n]*)(\t|\r?\n|$)/g,

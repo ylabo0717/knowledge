@@ -46,12 +46,27 @@ function literal(value: string): string {
   return value.replace(/[\\`*_~$&<>[\]]/g, '\\$&');
 }
 
-function cellMarkdown(node: Node): string {
-  if (node.nodeType === Node.TEXT_NODE)
-    return pastedValue((node.textContent ?? '').replace(/[\t\r\n]+/g, ' '));
-  if (!(node instanceof Element)) return '';
-  if (node.localName === 'br') return '<br>';
-  const value = Array.from(node.childNodes, cellMarkdown).join('');
+function cellMarkdown(node: Element, lineBreak: string): string {
+  // 太字など残さない書式の前後をつないでから、番号や URL がリンクにならないようにする。
+  let text = '';
+  let value = '';
+  function visit(parent: Element) {
+    for (const child of parent.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE)
+        text += (child.textContent ?? '').replace(/[\t\r\n]+/g, ' ');
+      if (!(child instanceof Element)) continue;
+      if (child.matches('br,sup,sub,del,s,strike')) {
+        value +=
+          pastedValue(text) +
+          (child.localName === 'br' ? lineBreak : cellMarkdown(child, lineBreak));
+        text = '';
+      } else {
+        visit(child);
+      }
+    }
+  }
+  visit(node);
+  value += pastedValue(text);
   switch (node.localName) {
     case 'sup':
       return /^\d$/.test(value) ? `^${value}` : `^(${value})`;
@@ -71,7 +86,7 @@ function cellMarkdown(node: Node): string {
 }
 
 /** 文字だけでは意味が失われる表は、一緒に届いた文字と照合してからセルの区切りと書式を補う。 */
-export function webRows(text: string, html: string): string[][] | null {
+export function webRows(text: string, html: string, lineBreak = '<br>'): string[][] | null {
   if (html.length > 2_000_000 || !/<(?:br|sup|sub|del|strike|s)\b|(?:row|col)span\s*=/i.test(html))
     return null;
   const { body } = new DOMParser().parseFromString(html, 'text/html');
@@ -96,7 +111,7 @@ export function webRows(text: string, html: string): string[][] | null {
     let column = 0;
     for (const cell of row.cells) {
       while (current[column] !== undefined) column++;
-      const value = cellMarkdown(cell).trim();
+      const value = cellMarkdown(cell, lineBreak).trim();
       const end = Math.min(rows.length, index + (cell.rowSpan || rows.length));
       for (let i = index; i < end; i++) {
         const target = rows[i];

@@ -3,6 +3,7 @@ import { renderNote } from '@knowledge/markdown';
 import { expect, it } from 'vitest';
 import { convertTableOffer, pasteTransactions, tableOffer } from './paste-commands';
 import { richMarkdown } from './rich-markdown';
+import { pastedCells } from './table-grid';
 import { apply, stateOf } from './testing/marked-state';
 
 async function published(text: string, rows: string) {
@@ -98,4 +99,34 @@ it.each([
 ])('文字が違う表や複数の表は文字で届いた値にする %s', async (html) => {
   const doc = await published('例\t102', html);
   expect(doc.querySelector('td:last-child')?.textContent).toBe('102');
+});
+
+it('要素をまたぐ番号と URL は、表にしてもリンクにならない', async () => {
+  const doc = await published(
+    '例\t#12\n例\thttps://x.org\n倍率\t102',
+    '<tr><td>例</td><td>#<b>12</b></td></tr><tr><td>例</td><td>https<i>://x.org</i></td></tr><tr><td>倍率</td><td>10<sup>2</sup></td></tr>',
+  );
+  expect(doc.querySelector('a')).toBeNull();
+  expect([...doc.querySelectorAll('td:last-child')].map((c) => c.textContent)).toEqual([
+    '#12',
+    'https://x.org',
+    '10^2',
+  ]);
+});
+
+it('横の結合だけがある表は、右を空ける', async () => {
+  const doc = await published('横結合', '<tr><td colspan="2">横結合</td></tr>');
+  expect([...doc.querySelectorAll('td')].map((c) => c.textContent)).toEqual(['横結合', '']);
+});
+
+it('表の編集でも Web の表の改行を二行で表示する', () => {
+  expect(
+    pastedCells(
+      '例\t実行\nA\tstart\nstop',
+      '<table><tr><th>例</th><th>実行</th></tr><tr><td>A</td><td>start<br>stop</td></tr></table>',
+    ),
+  ).toEqual([
+    ['例', '実行'],
+    ['A', 'start\nstop'],
+  ]);
 });
