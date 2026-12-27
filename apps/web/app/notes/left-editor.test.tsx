@@ -168,6 +168,7 @@ beforeEach(() => {
     updatedAt: '2026-12-24T10:00:00+09:00',
   };
   const container = document.createElement('div');
+  container.dataset.layout = 'editor';
   document.body.append(container);
   root = createRoot(container);
 });
@@ -195,6 +196,108 @@ describe('未完了タスクのリンクから開く', () => {
     expect(view().state.selection.main.head).toBe(view().state.doc.line(3).to);
     expect(doc()).toBe(server.markdown);
     expect(api.update).not.toHaveBeenCalled();
+  });
+
+  it('古い版から開くと、原稿を変更せず最新の一覧を案内する', async () => {
+    window.history.replaceState(null, '', '#task-0-3');
+    await page(server);
+    expect(document.body.textContent).toContain('一覧を開いたときと本文が違う');
+    expect(document.querySelector('a[href="/me/notes/tasks"]')).not.toBeNull();
+    expect(doc()).toBe(server.markdown);
+  });
+
+  it('書き足して開き直したら、古いリンクを使わず離れた位置に戻る', async () => {
+    window.history.replaceState(null, '', '/me/notes/n?from=list#task-1-3');
+    await page(server);
+    api.update.mockImplementation(accept);
+    await act(async () => view().dispatch(view().state.replaceSelection('追記')));
+    await act(async () => {
+      await settlePendingSaves();
+    });
+    await page(server, false);
+    await reopen(server);
+    expect(document.body.textContent).not.toContain('一覧を開いたときと本文が違う');
+    expect(view().state.selection.main.head).toBe(server.markdown.length);
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+      '/me/notes/n?from=list',
+    );
+  });
+
+  it.each(['public', 'private', 'restricted'] as const)(
+    '古いリンクでも選び直した行は操作でき、公開状況に合う案内が出る（%s）',
+    async (visibility) => {
+      server.visibility = visibility;
+      server.publishedRevision = 1;
+      window.history.replaceState(null, '', '#task-0-3');
+      await page(server);
+      await act(async () => {
+        view().dispatch({ selection: { anchor: server.markdown.length } });
+        parseView(view());
+      });
+      expect(document.body.textContent).toContain('3 行目を完了');
+      expect(document.body.textContent?.includes('公開し直してください')).toBe(
+        visibility === 'public',
+      );
+      expect(document.body.textContent?.includes('もう一度確定してください')).toBe(
+        visibility !== 'public',
+      );
+    },
+  );
+
+  it.each([
+    [false, 600, null],
+    [true, 20, -230],
+    [true, 200, null],
+    [true, 600, 350],
+  ] as const)(
+    '画面を縮めたとき、入力中で隠れる行だけを戻す（%s, %s）',
+    async (focused, y, amount) => {
+      vi.stubGlobal('visualViewport', null);
+      vi.stubGlobal('innerHeight', 400);
+      await page(server);
+      const editor = view();
+      vi.spyOn(editor, 'hasFocus', 'get').mockReturnValue(focused);
+      vi.spyOn(editor, 'coordsAtPos').mockReturnValue(new DOMRect(0, y, 1, 20));
+      const bar = document.querySelector<HTMLElement>('[data-body-bar]');
+      if (!bar) throw new Error('本文のバーがない');
+      vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 390, 100));
+      const scroll = vi.fn();
+      vi.stubGlobal('scrollBy', scroll);
+      await act(async () => {
+        window.dispatchEvent(new Event('resize'));
+        await new Promise(requestAnimationFrame);
+      });
+      if (amount === null) expect(scroll).not.toHaveBeenCalled();
+      else expect(scroll).toHaveBeenCalledWith(0, amount);
+    },
+  );
+
+  it('選んだ行だけを下書きで完了・取り消しできる', async () => {
+    window.history.replaceState(null, '', '#task-1-3');
+    await page(server);
+    await act(async () => parseView(view()));
+    const original = server.markdown;
+    api.update.mockImplementation(accept);
+    await press('3 行目を完了');
+    expect(doc()).toBe('- [ ] 同じ文\n本文\n- [x] 同じ文');
+    expect(document.body.textContent).toContain('下書きに保存します。');
+    expect(document.body.textContent).not.toContain('公開し直してください');
+    expect(document.body.textContent).not.toContain('もう一度確定してください');
+    await act(async () => {
+      expect(await settlePendingSaves()).toBe(true);
+    });
+    expect(server.markdown).toBe(doc());
+    await act(async () => parseView(view()));
+    await press('3 行目を未完了に戻す');
+    expect(doc()).toBe(original);
+  });
+
+  it('コードの例を完了できる項目として扱わない', async () => {
+    server.markdown = '```\n- [ ] 例\n```';
+    window.history.replaceState(null, '', '#task-1-2');
+    await page(server);
+    await act(async () => parseView(view()));
+    expect(document.body.textContent).not.toContain('2 行目を完了');
   });
 
   it('改行が CRLF でも同じ行を開く', async () => {

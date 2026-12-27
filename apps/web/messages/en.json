@@ -1337,6 +1337,13 @@
     "failed": "Couldn't show the PDF. Download it to open it."
   },
   "Editor": {
+    "staleTask": "The draft differs from the task list. We couldn’t open the selected line.",
+    "refreshTasks": "Open the updated task list",
+    "completeTask": "Complete line {line}",
+    "reopenTask": "Reopen line {line}",
+    "taskScope": "Changes are saved to the draft.",
+    "taskScopePublished": "Changes are saved to the draft. {closed, select, yes {Save a new version to update the saved note.} other {Publish again to update the published note.}}",
+
     "saveNow": "Save now",
     "signInToSave": "Saving stopped. Copy your draft, sign in again in another tab and retry. If you can’t sign in, contact your administrator.",
     "copyDraft": "Copy your text",

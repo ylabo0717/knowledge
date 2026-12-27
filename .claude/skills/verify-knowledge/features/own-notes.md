@@ -24,3 +24,5 @@
 - alice で、まだ公開していないノート・公開したノート・非公開で公開したノート・ゴミ箱のノートを作り、bob でも 1 つ作る。古い日時は `$V sql "update notes set updated_at = now() - interval '20 days' where id = '<id>'"` で作る。
 - `$V capture own-notes -H "authorization: Bearer $W" http://localhost:18787/api/v1/me/notes` と `/me/notes/counts` の件数が合う。bob のトークンでは bob のものだけ。
 - 画面で `/me/notes` を開き、状態とタグを順に押して、件数の出ている所では件数と一覧が合い、選んだ 2 つに `aria-current="true"` が付くことを見る。
+
+**`web-open-tasks` の追加確認。** タスクから開くと URL の行指定が消える。書き足して保存し、読み込み直すと前の位置が戻る。古い版のリンクを開くと最新の一覧への案内が出る。自分で行を選べばその行を完了できる。

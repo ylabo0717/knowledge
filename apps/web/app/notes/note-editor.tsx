@@ -100,6 +100,7 @@ import {
 } from './publish-dialog';
 import { renderPreview } from './render-preview';
 import { TagInput } from './tag-input';
+import { useTaskAction } from './task-action';
 
 /**
  * 保存・作成・公開・公開範囲と読める人の変更・公開の確かめ・編集の引き継ぎ・別の下書きへの退避の要求を API に送り、結果を状態遷移のイベントにする。
@@ -446,7 +447,7 @@ function Editor({
   const editor = useRef<MarkdownEditorHandle>(null);
   const screen = useRef<HTMLDivElement>(null);
   const editorArea = useRef<HTMLDivElement>(null);
-  useEditPosition(userId, state, editorArea);
+  const staleTask = useEditPosition(userId, state, editorArea);
   useTurns(session, state);
   const find = useFindReplace(editorArea);
   const uploading = attachments.uploading;
@@ -555,6 +556,11 @@ function Editor({
       ? publicationStatus(state.status.target, state.status.audience)
       : { closed: publicationAudience(state.target).closed };
   const created = createdNote(state);
+  // 確定済みの版も、タスクを下書きで完了しただけでは読む画面に反映されない。
+  const task = useTaskAction(
+    session.body,
+    created?.publishedRevision == null ? null : closed.closed,
+  );
   const readPath = created && `/notes/${created.id}`;
 
   // 作ったノートは、書く画面の URL を /notes/<id>/edit にする（描画し直さずに URL だけ変えるので、入力はそのまま続けられる）。
@@ -819,6 +825,20 @@ function Editor({
         editorTools={
           <>
             {find.button}
+            {staleTask && (
+              <p role="alert" className="m-0 text-meta">
+                {t('staleTask')}{' '}
+                <SettledLink
+                  className={textLink}
+                  href="/me/notes/tasks"
+                  prefetch={false}
+                  refusal="tasks"
+                >
+                  {t('refreshTasks')}
+                </SettledLink>
+              </p>
+            )}
+            {!locked && task.button}
             {created && created.publishedRevision !== null && !coEditing && !locked && (
               <AppendComment
                 key={created.id}
@@ -870,7 +890,7 @@ function Editor({
             onChange={editMarkdown}
             onUploadsChange={session.setAttachments}
             onHtmlTitle={titleFromHtml}
-            extension={find.extension}
+            extension={[find.extension, task.extension]}
           />
           {find.panel}
         </div>
