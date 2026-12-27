@@ -231,6 +231,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
     retentionDays: null,
     base: { keepSearchWords: true, retentionDays: null },
   },
+  'PATCH /admin/settings/site-guide': { ja: 'a', en: 'b', base: { ja: 'a', en: 'b' } },
   'PATCH /admin/settings/announcement': { message: '', base: { message: '' } },
   'PATCH /admin/settings/semantic-search': {
     ...semanticSearchSettings,
@@ -485,13 +486,18 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     );
   });
 
-  it('トークンか一時 URL で呼べる操作には、回数の上限の 429 と Retry-After を載せる', () => {
-    // 一時 URL へのアップロードは、トークンの代わりに URL ごとに数える
-    for (const name of ['GET /notes/{id}', 'POST /attachments/uploads/{secret}']) {
-      const { responses } = endpointOf(name).operation;
-      expect(Object.keys(responses['429']?.headers ?? {}), name).toEqual(['Retry-After']);
-    }
-    expect(endpointOf('GET /me/tokens').operation.responses['429']).toBeUndefined();
+  it('どの操作にも、要求が多すぎるときの 429 を、待つ秒数と上限の説明を付けて載せる', () => {
+    const lacking = byName.flatMap(([name, { operation }]) => {
+      const { headers, description = '' } = operation.responses['429'] ?? {};
+      const explains = ['1 分に 600 回まで', '処理を待っているリクエストが多すぎます'].every(
+        (text) => description.includes(text),
+      );
+      return headers?.['Retry-After'] && explains ? [] : [name];
+    });
+    expect(lacking).toEqual([]);
+    // ログインの操作は、試行回数の上限のエラーの形も残す
+    const login = endpointOf('POST /auth/login').operation.responses['429'];
+    expect(JSON.stringify(login?.content)).toContain('ログインの試行回数が上限に達しました');
   });
 
   it('本文のない 204 の応答には、本文の形を載せない', () => {

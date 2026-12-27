@@ -17,6 +17,7 @@ const PAGES: Record<string, (places: Places) => string | string[]> = {
   '/admin/deliveries': () => '/admin/deliveries',
   '/admin/notes/[id]': ({ note }) => `/admin/notes/${note}`,
   '/admin/settings': () => '/admin/settings',
+  '/admin/settings/about': () => '/admin/settings/about',
   '/admin/settings/announcement': () => '/admin/settings/announcement',
   '/admin/settings/login': () => '/admin/settings/login',
   '/admin/settings/mail': () => '/admin/settings/mail',
@@ -320,13 +321,18 @@ const sweepTest = test.extend<object, { shared: Page }>({
   shared: [
     async ({ browser }, use, { project }) => {
       const context = await browser.newContext({ ...project.use, storageState: ADMIN_STATE });
-      // 開いただけで画面が書き込むもの（通知の既読、閲覧と利用の記録）は、API に届けずに成功の応答を返す。どのページも
-      // 同じデータを同時に開くので、本当に書き込むと、ベルの数などがほかのページを開く順番で変わる
+      // 開いただけで画面が書き込むもの（通知の既読、閲覧と利用の記録、案内を見たこと）は、API に届けずに成功の応答を返す。どのページも
+      // 同じデータを同時に開くので、本当に書き込むと、ベルの数やトップの案内のカードなどがほかのページを開く順番で変わる
       await context.route(/\/api\/v1\/notifications\/(seen|read)$/, (route) =>
         route.fulfill({ json: { unseen: 0, followed: false } }),
       );
       await context.route(/\/api\/v1\/(usage-events|notes\/[^/]+\/views)$/, (route) =>
         route.fulfill({ status: 204 }),
+      );
+      await context.route(/\/api\/v1\/me$/, (route) =>
+        route.request().postDataJSON()?.siteGuideSeen === true
+          ? route.fulfill({ json: {} })
+          : route.fallback(),
       );
       await use(await context.newPage());
       await context.close();

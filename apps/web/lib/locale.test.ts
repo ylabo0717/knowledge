@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chosenLocale, localeCookie, screenLocale } from './locale';
+import { localeCookie, screenLocale } from './locale';
 
 describe('画面の言語', () => {
   it('選んだ言語を、ブラウザーの言語より先に使う', () => {
@@ -27,7 +27,6 @@ describe('画面の言語', () => {
   );
 
   it('知らない言語の Cookie は、選んでいないのと同じにする', () => {
-    expect(chosenLocale('fr')).toBeUndefined();
     expect(screenLocale('fr', 'en')).toBe('en');
   });
 

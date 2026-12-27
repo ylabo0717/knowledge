@@ -158,11 +158,16 @@ function setup() {
                   : `/notes/${ref.id}`,
             ),
           ) ?? '';
+        // 解決した題のリンクだけを <a> にする
+        const linked = markdown.replace(/\[\[(.+?)\]\]/g, (written, title) => {
+          const id = links.find((l) => l.kind === 'title' && l.title === title)?.targetId;
+          return id ? `<a href="/notes/${id}">${title}</a>` : written;
+        });
         return {
           // idPrefix を渡されたら <p> の id にする
           html: options?.idPrefix
-            ? `<p id="${options.idPrefix}">${markdown}</p>`
-            : `<p>${markdown}</p>`,
+            ? `<p id="${options.idPrefix}">${linked}</p>`
+            : `<p>${linked}</p>`,
           links,
           headings,
           excerpt: lines.find((line) => !line.startsWith('#')) ?? '',
@@ -4681,6 +4686,25 @@ describe('本文のプレビュー（POST /preview）', () => {
       400,
       'BAD_REQUEST',
     );
+  });
+
+  it('publicLinks を送ると、自分だけが読めるノートへのリンクを張らない（だれにでも見せる「このサイトについて」のプレビュー）', async () => {
+    const { request, user, createPublished } = setup();
+    const token = user('alice').token();
+    const open = await createPublished(token, { title: '公開の手順', markdown: '本文' });
+    const mine = await createPublished(token, {
+      title: '自分の手順',
+      markdown: '本文',
+      visibility: 'private',
+    });
+    const html = async (body: object) =>
+      ((await (await request('/preview', token, body)).json()) as { html: string }).html;
+    const markdown = '[[公開の手順]] と [[自分の手順]]';
+    const link = `<a href="/notes/${open}">公開の手順</a>`;
+    expect(await html({ markdown })).toBe(
+      `<p>${link} と <a href="/notes/${mine}">自分の手順</a></p>`,
+    );
+    expect(await html({ markdown, publicLinks: true })).toBe(`<p>${link} と [[自分の手順]]</p>`);
   });
 
   it('ログインしていなければ 401、読むだけのトークンは 403', async () => {

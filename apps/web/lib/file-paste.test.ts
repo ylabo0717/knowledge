@@ -47,6 +47,17 @@ describe('planFilePaste', () => {
     });
   });
 
+  it('空のファイルは名前を示して選び直しを促し、一緒に選んだ資料は送る', () => {
+    const empty = file('差し替え.pdf', 'application/pdf', 0);
+    const pdf = file('資料.pdf', 'application/pdf', 1);
+    expect(planFilePaste([empty, pdf], keys(), 100, wordsIn('BodyEditor'))).toEqual({
+      uploads: [{ file: pdf, key: 'k1' }],
+      rejected: [
+        { reason: 'empty', message: '「差し替え.pdf」は空です。ファイルを選び直してください。' },
+      ],
+    });
+  });
+
   it(`画像は ${IMAGE_MAX_BYTES} バイト、そのほかは全体設定の上限を超えれば送らず、そのわけを返す`, () => {
     const max = file('max.png', 'image/png', IMAGE_MAX_BYTES);
     const pdf = file('資料.pdf', 'application/pdf', 21 * 1024 * 1024);
@@ -68,7 +79,10 @@ describe('planFilePaste', () => {
         { file: max, key: 'k1' },
         { file: pdf, key: 'k2' },
       ],
-      rejected: [`「大きい.png」${why}`, `「大きい.zip」${why}`],
+      rejected: [
+        { reason: 'tooLarge', message: `「大きい.png」${why}` },
+        { reason: 'tooLarge', message: `「大きい.zip」${why}` },
+      ],
     });
   });
 
@@ -83,7 +97,11 @@ describe('planFilePaste', () => {
     ).toEqual({
       uploads: [],
       rejected: [
-        '「a.png」はサイズが大きすぎます。アップロードできるのは、画像は 20 MB、そのほかのファイルは 100 MB までです。',
+        {
+          reason: 'tooLarge',
+          message:
+            '「a.png」はサイズが大きすぎます。アップロードできるのは、画像は 20 MB、そのほかのファイルは 100 MB までです。',
+        },
       ],
     });
   });
@@ -210,6 +228,25 @@ describe('filesTarget', () => {
     if (count < keys.length) add(keys.slice(count))();
     if (pending) finish();
     expect(state.doc.toString()).toBe(links.join('\n'));
+  });
+
+  it.each([
+    ['a', 'b'],
+    ['b', 'a'],
+  ])('選択中に続けて添付して %s、%s の順で届いても、選択を一度だけ置き換える', (first, second) => {
+    let state = stateOf('前«削除»後', pendingImages(wordsIn('BodyEditor')));
+    for (const key of ['a', 'b']) {
+      const { at, to, prefix } = filesTarget(state, state.selection.main);
+      state = state.update(startImageUploads([key], at, to, 'input', prefix)).state;
+    }
+    expect(state.doc.toString()).toBe('前削除後');
+    for (const key of [first, second]) {
+      const url = `/files/${key}/x.pdf`;
+      state = state.update(
+        finishImageUpload(state, key, { markdown: `[${key}](${url})`, url, separator: '\n' }) ?? {},
+      ).state;
+    }
+    expect(state.doc.toString()).toBe('前[a](/files/a/x.pdf)\n[b](/files/b/x.pdf)後');
   });
 
   it.each([true, false])(

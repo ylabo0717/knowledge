@@ -1121,7 +1121,8 @@ export interface WaitingAttachments {
   failed: number;
 }
 
-const attachmentsSettled = (attachments: WaitingAttachments) =>
+/** 本文に入るのを待っている添付も、上げられなかった添付もないか */
+export const attachmentsSettled = (attachments: WaitingAttachments) =>
   attachments.uploading === 0 && attachments.failed === 0;
 
 /**

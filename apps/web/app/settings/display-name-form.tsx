@@ -14,6 +14,7 @@ import { announceMeChanged } from '../../lib/me-changed';
 import { writtenIn } from '../../lib/written-in';
 import { Failure } from '../failure-message';
 import { form } from '../styles';
+import { ProfileDraft } from './profile-drafts';
 
 /**
  * userId の人の表示名を決める欄。初回の画面（/welcome）と設定の画面（/settings）で使う。書いてある表示名を保存できたら
@@ -41,6 +42,9 @@ export function DisplayNameForm({
   const tCommon = useTranslations('Common');
   const tInput = useTranslations('InputErrors');
   const errorMessage = useApiErrorMessage();
+  const [name, setName] = useState(initial);
+  const [stored, setStored] = useState(initial);
+  const dirty = onEdit !== undefined && name !== stored;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [edited, setEdited] = useState(false);
@@ -52,7 +56,7 @@ export function DisplayNameForm({
     const formElement = event.currentTarget;
     const sent = writtenIn(formElement);
     // API と同じ決まりで先に確かめ、通らなければ理由をそのまま出す
-    const parsed = displayNameInput.safeParse(new FormData(formElement).get('displayName'));
+    const parsed = displayNameInput.safeParse(name);
     if (!parsed.success) {
       setError(inputErrorText(parsed.error, tInput, 'displayName') ?? t('invalid'));
       return;
@@ -71,8 +75,11 @@ export function DisplayNameForm({
     announceMeChanged();
     // 送ったものが保存されたことを確かめてから、保存したことにする
     if (result.data.displayName !== displayName) setError(tCommon('changedElsewhere'));
-    else if (writtenIn(formElement) !== sent) setEdited(true);
-    else onSaved();
+    else {
+      setStored(name);
+      if (writtenIn(formElement) !== sent) setEdited(true);
+      else onSaved();
+    }
   }
 
   return (
@@ -81,7 +88,8 @@ export function DisplayNameForm({
         <FieldLabel>{t('label')}</FieldLabel>
         <Input
           name="displayName"
-          defaultValue={initial}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
           required
           maxLength={DISPLAY_NAME_MAX_LENGTH}
           autoComplete="name"
@@ -92,10 +100,24 @@ export function DisplayNameForm({
       <p role="status" className="m-0 empty:hidden">
         {edited && tCommon('editedWhileSaving')}
       </p>
-      <div>
+      {dirty && <ProfileDraft>{t('unsaved')}</ProfileDraft>}
+      <div className="flex flex-wrap gap-2">
         <Button type="submit" tone="primary" disabled={pending} data-agent-confirm={t('agent')}>
           {submitLabel}
         </Button>
+        {dirty && (
+          <Button
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              setName(stored);
+              setEdited(false);
+              setError(null);
+            }}
+          >
+            {t('discard')}
+          </Button>
+        )}
       </div>
     </form>
   );

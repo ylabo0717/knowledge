@@ -34,7 +34,10 @@ interface Insertion extends Waiting {
   kind: 'insert';
   /** 画像を入れる場所。前の文字が変わるたびに写す */
   pos: number;
-  /** 貼った順番。同じ場所で待つ画像を、送り終えた順によらず貼った順に並べる */
+  to: number;
+  prefix: string;
+  /** 同時に貼った画像の組と、その中での順番。同じ場所で待つ画像を、送り終えた順によらず貼った順に並べる */
+  batch: string;
   order: number;
 }
 
@@ -62,11 +65,31 @@ export const mapBodyImage = <T extends BodyImage>(image: T, mapping: ChangeDesc)
   to: mapping.mapPos(image.to, 1),
 });
 
-/** 場所を持つ効果を、あとの変更に合わせて写す（取り消しの履歴に残った効果も写す） */
-const mapPending = {
-  map: (p: Pending, mapping: ChangeDesc): Pending =>
-    p.kind === 'replace' ? mapBodyImage(p, mapping) : { ...p, pos: mapping.mapPos(p.pos, -1) },
-};
+function mapUpload(p: Pending, mapping: ChangeDesc, image?: Pending): Pending {
+  if (p.kind === 'replace') return mapBodyImage(p, mapping);
+  if (p.kind === 'redraw') return { ...p, pos: mapping.mapPos(p.pos, -1) };
+  // 同じ組の最初の 1 件が選択を置き換え、改行も足す。残りはその添付の前（改行の後ろ）か後ろに並べる
+  if (
+    image?.kind === 'insert' &&
+    p.batch === image.batch &&
+    (p.pos === image.pos || p.pos === image.to)
+  ) {
+    const pos =
+      p.order > image.order
+        ? mapping.mapPos(p.to, 1)
+        : mapping.mapPos(image.pos, -1) + image.prefix.length;
+    return { ...p, pos, to: pos, prefix: '' };
+  }
+  // 選択の両端への追記は置き換えない。中を書き換えたら、編集した文を残して添付だけを入れる
+  const pos = mapping.mapPos(p.pos, p.pos < p.to ? 1 : -1);
+  let to = mapping.mapPos(p.to, -1);
+  mapping.iterChangedRanges((from, end) => {
+    if (from < p.to && end > p.pos) to = pos;
+  });
+  return { ...p, pos, to };
+}
+
+const mapPending = { map: mapUpload };
 const added = StateEffect.define<Pending>(mapPending);
 const settled = StateEffect.define<string>();
 const failed = StateEffect.define<{ key: string; reason: string }>();
@@ -82,28 +105,29 @@ const removed = StateEffect.define<Pending>(mapPending);
 const pendingField = StateField.define<readonly Pending[]>({
   create: () => [],
   update(value, tr) {
-    // 場所で続けて書いた文字は画像の後ろに来るよう、場所は書いた文字の前に残す。
-    // ただし同じ場所で待つ画像が入ったときは、それより後に貼った画像の場所を、入った画像の後ろへ写す
     const image = tr.effects.find((e) => e.is(inserted))?.value;
-    const assoc = (p: Insertion) =>
-      image?.kind === 'insert' && p.pos === image.pos && p.order > image.order ? 1 : -1;
-    let next = tr.docChanged
-      ? value.map((p) =>
-          p.kind === 'replace'
-            ? mapBodyImage(p, tr.changes)
-            : { ...p, pos: tr.changes.mapPos(p.pos, p.kind === 'insert' ? assoc(p) : -1) },
-        )
-      : value;
+    let next = tr.docChanged ? value.map((p) => mapUpload(p, tr.changes, image)) : value;
     const change = (key: string, to: Pick<Waiting, 'failure' | 'percent'>) => {
       next = next.map((p) => (p.key === key ? { ...p, ...to } : p));
     };
     for (const effect of tr.effects) {
+      if (effect.is(removed) && effect.value.kind === 'insert' && effect.value.prefix) {
+        const { batch, prefix } = effect.value;
+        next = next.map((p) => (p.kind === 'insert' && p.batch === batch ? { ...p, prefix } : p));
+      }
       if (effect.is(added)) {
         const p = effect.value;
-        if (p.kind === 'insert') {
-          const last = next.findLast((item) => item.kind === 'insert');
-          next = [...next, { ...p, order: (last?.order ?? -1) + 1 }];
-        } else next = [...next, p];
+        // カーソルを動かさず追加した分も、同じ場所で待っている組の後ろに並べる
+        const previous =
+          p.kind === 'insert' && p.pos === p.to
+            ? next.findLast((item) => item.kind === 'insert' && item.to === p.pos)
+            : undefined;
+        next = [
+          ...next,
+          p.kind === 'insert' && previous?.kind === 'insert'
+            ? { ...p, batch: previous.batch, order: previous.order + 1 }
+            : p,
+        ];
       }
       if (effect.is(settled)) next = next.filter((p) => p.key !== effect.value);
       if (effect.is(failed)) {
@@ -198,10 +222,7 @@ export const readOnlyGuard: Extension = EditorState.transactionFilter.of((tr) =>
   return starts || (tr.docChanged && !arrives) ? [] : tr;
 });
 
-/**
- * 貼った・落とした画像を待ち始める変更。選んでいた from〜to を prefix（前の行に続かないための改行など）に置き換え、
- * keys の画像を貼った順に prefix の後ろで待つ
- */
+/** 本文を変えずに選択範囲を覚え、貼った順に添付を待つ */
 export function startImageUploads(
   keys: readonly string[],
   from: number,
@@ -209,16 +230,17 @@ export function startImageUploads(
   userEvent: 'input.paste' | 'input.drop' | 'input',
   prefix = '',
 ): TransactionSpec {
-  const pos = from + prefix.length;
   return {
-    changes: { from, to, insert: prefix },
-    selection: { anchor: pos },
-    effects: keys.map((key) =>
+    selection: { anchor: to },
+    effects: keys.map((key, order) =>
       added.of({
         kind: 'insert',
         key,
-        pos,
-        order: 0,
+        pos: from,
+        to,
+        prefix,
+        batch: keys[0] ?? key,
+        order,
         failure: null,
         percent: null,
       }),
@@ -331,21 +353,21 @@ export function finishImageUpload(
   }
   if (pending.kind === 'replace') return cancelImageUpload(state, key);
   // 送信中に取り消したものの区切りを残さない。後ろの添付から先に届くこともある。
+  const to = pending.kind === 'insert' ? pending.to : pending.pos;
   let insert = markdown;
   if (separator) {
-    const line = state.doc.lineAt(pending.pos);
-    const offset = pending.pos - line.from;
-    if (/\]\(\/files\/[^/\s()]+\/[^\s()]+\)$/.test(line.text.slice(0, offset)))
-      insert = separator + insert;
-    if (/^!?\[(?:\\.|[^\\\]])*\]\(\/files\/[^/\s()]+\/[^\s()]+\)/.test(line.text.slice(offset)))
-      insert += separator;
+    const before = state.sliceDoc(state.doc.lineAt(pending.pos).from, pending.pos);
+    const after = state.sliceDoc(to, state.doc.lineAt(to).to);
+    if (/\]\(\/files\/[^/\s()]+\/[^\s()]+\)$/.test(before)) insert = separator + insert;
+    if (/^!?\[(?:\\.|[^\\\]])*\]\(\/files\/[^/\s()]+\/[^\s()]+\)/.test(after)) insert += separator;
   }
   // 入るまでカーソルを入る場所から動かしていなければ、カーソルを入れたものの後ろへ移す（続けて貼るものが後ろに並ぶ）
   const cursor = state.selection.main;
-  const follow = cursor.empty && cursor.head === pending.pos;
+  const text = pending.kind === 'insert' ? pending.prefix + insert : insert;
+  const follow = cursor.empty && cursor.head === to;
   return {
-    changes: { from: pending.pos, insert },
-    ...(follow ? { selection: { anchor: pending.pos + insert.length } } : {}),
+    changes: { from: pending.pos, to, insert: text },
+    ...(follow ? { selection: { anchor: pending.pos + text.length } } : {}),
     effects: [settled.of(key), inserted.of(pending)],
     // 続けて届いた画像を履歴の 1 手にまとめると、取り消しで両方消え、やり直しで後ろの画像を写せないので、1 枚ずつにする
     annotations: isolateHistory.of('full'),

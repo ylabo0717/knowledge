@@ -55,6 +55,7 @@ const columns = {
     weekly: users.mailOnWeekly,
   },
   profileConfirmedAt: users.profileConfirmedAt,
+  siteGuideSeen: users.siteGuideSeen,
   introduction: {
     affiliation: users.affiliation,
     bio: users.bio,
@@ -462,6 +463,7 @@ export class PostgresUserRepository implements UserRepository {
           profileConfirmedAt: sql`coalesce(${users.profileConfirmedAt}, now())`,
         }),
         pickedNoteIds: changes.pickedNoteIds,
+        siteGuideSeen: changes.siteGuideSeen,
         ...(intro !== undefined && {
           affiliation: intro.affiliation,
           bio: intro.bio,

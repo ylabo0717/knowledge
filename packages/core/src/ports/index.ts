@@ -79,6 +79,7 @@ import type {
 } from '../domain/revision.js';
 import type { SearchAttachment, SearchTarget } from '../domain/search.js';
 import type { LoginSession } from '../domain/session.js';
+import type { SiteGuide } from '../domain/site-guide.js';
 import type { SsoConnection, SsoSettings } from '../domain/sso-server.js';
 import type { Tag, TagKey, TagNameCount } from '../domain/tag.js';
 import type { ApiToken, ApiTokenSummary, RevokedToken, TokenScope } from '../domain/token.js';
@@ -242,6 +243,7 @@ export interface SettingGroups {
   semanticSearch: SemanticSearchSettings;
   announcement: Announcement;
   usageRecords: UsageRecordSettings;
+  siteGuide: SiteGuide;
 }
 
 /** 保存する秘密の値（SMTP のパスワードなど）の暗号化。鍵は DB の外（環境変数）に置き、DB だけが漏れても読めないようにする */
@@ -291,6 +293,8 @@ export interface User {
   notificationMails: NotificationMails;
   /** 表示名を本人が一度でも決めたか。false なら初回の画面（/welcome）で決めてもらう */
   profileConfirmed: boolean;
+  /** 「このサイトについて」を開いたか、トップの案内のカードを閉じたか。false の間、トップにカードを出す */
+  siteGuideSeen: boolean;
   introduction: Introduction;
   /** 「まず読んでほしいノート」に選んだノートの ID。選んだ順。いまも見せられるかは読むときに確かめる */
   pickedNoteIds: string[];
@@ -328,6 +332,7 @@ export interface UserProfileChanges {
   /** 3 つともまとめて書き換える。savedAt は、最近の興味が変わったときに interestsUpdatedAt にする日時 */
   introduction?: Omit<Introduction, 'interestsUpdatedAt'> & { savedAt: Date };
   pickedNoteIds?: string[];
+  siteGuideSeen?: boolean;
 }
 
 /** ID プロバイダーでの本人の ID。発行者（issuer）と、その中で変わらない ID（subject）の組で一意 */
@@ -1081,9 +1086,14 @@ export interface NoteRepository {
    * isListedFor(ノート, readableBy) が真のノートだけで、まだ公開していないノートは readableBy のものでも選ばない。見つからなければ null。
    * 題のリンクは、公開中の版の題がそのまま一致するノートのうち、readableBy のノート、公開した日時の新しいもの、ID の大きいものの順に 1 つを選ぶ。
    * ID のリンクは、その ID のノートだけを選ぶ（選べなくても、同じ題のほかのノートに切り替えない）。ID の形が正しくなければ null。
+   * readableBy が null なら、だれでも読めるノート（isPublic）だけから選ぶ。
    * writers を渡せば、その全員にも並べるノートだけから選ぶ（readableBy の人にだけ読めるノートは、ないものとして扱う）
    */
-  resolveLinks(refs: NoteLinkRef[], readableBy: string, writers?: string[]): Promise<NoteLink[]>;
+  resolveLinks(
+    refs: NoteLinkRef[],
+    readableBy: string | null,
+    writers?: string[],
+  ): Promise<NoteLink[]>;
   /**
    * 公開中の版で targetId のノートへリンクしているノート（targetId 自身は除く）のうち、isListedFor(ノート, readableBy) が真のものを、
    * 一覧と同じ形・同じ並び（更新日時の新しい順、同じなら ID の大きい順）ですべて返す。リンクしているノートの公開中の版の番号と、

@@ -8,7 +8,7 @@ import { PenIcon, SearchIcon } from '../components/ui/icons';
 import { ClientMessages } from '../i18n/client-messages';
 import type { Words } from '../i18n/words';
 import type { MyFollows } from '../lib/api';
-import { findForPage, forPage, serverApi } from '../lib/api-server';
+import { findForPage, forPage, sectionForPage, serverApi } from '../lib/api-server';
 import { FEED_VIEW_COOKIE, parseFeedView, readableFeedRevisions } from '../lib/feed-rows';
 import { guidePath } from '../lib/help';
 import { type HomeList, homeListPath, homePosition, homeTabs } from '../lib/home-lists';
@@ -30,6 +30,7 @@ import { SavedSearchLinks } from './saved-searches';
 import { SectionSwitch } from './section-switch';
 import { SkeletonWhenSlow } from './skeleton-when-slow';
 import { currentTab, hint, otherTab, textLink } from './styles';
+import { WelcomeCard } from './welcome-card';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -45,6 +46,9 @@ export default function Home({ searchParams }: { searchParams: SearchParams }) {
       {/* 名前はヘッダーにあるので、見出しは読み上げにだけ出す */}
       <h1 className="sr-only">knowledge</h1>
       <SectionSwitch section="notes" />
+      <Suspense fallback={null}>
+        <HomeWelcome searchParams={searchParams} />
+      </Suspense>
       {/* 検索はどの画面でも同じヘッダーの検索を使い、トップに入力欄を二重に置かない */}
       <div className="min-h-6">
         <Suspense fallback={null}>
@@ -64,6 +68,18 @@ export default function Home({ searchParams }: { searchParams: SearchParams }) {
 async function herePath(searchParams: SearchParams): Promise<string> {
   const { list, cursors } = homePosition(await searchParams);
   return homeListPath(list, cursors[list]);
+}
+
+/** 「このサイトについて」をまだ見ていない人への案内。見たか分からないとき（取れないとき）は出さない */
+async function HomeWelcome({ searchParams }: { searchParams: SearchParams }) {
+  const api = await serverApi();
+  const me = await sectionForPage(await herePath(searchParams), api.me.get());
+  if (me === null || me.siteGuideSeen) return null;
+  return (
+    <ClientMessages names={['WelcomeCard']}>
+      <WelcomeCard />
+    </ClientMessages>
+  );
 }
 
 /** トップの人気のタグ。ログインが切れたときは、一覧と同じく送った位置のまま戻る */

@@ -5,12 +5,12 @@ import {
   notesZip,
   type OperationAuth,
   tooManyRequests,
+  tooManyWaiting,
 } from '@knowledge/contract';
 import { WEBHOOK_RETRY_LAST_MINUTES, WEBHOOK_RETRY_MINUTES } from '@knowledge/core';
 import { type OpenAPI, OpenAPIGenerator } from '@orpc/openapi';
 import { traverseContractProcedures } from '@orpc/server';
 import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
-import { UPLOAD_URL_PATH } from './attachments.js';
 import { SESSION_COOKIE } from './authenticate.js';
 import { PROBLEM_CONTENT_TYPE, problemJsonSchema } from './problem.js';
 
@@ -76,10 +76,7 @@ const problem = (status: number): OpenAPI.ResponseObject => ({
 });
 
 /** 生成器が契約の型からは分からず、実際の API と違えて書くところを直す */
-function matchActualApi(
-  path: string,
-  { security, parameters = [], requestBody, responses }: GeneratedOperation,
-) {
+function matchActualApi({ parameters = [], requestBody, responses }: GeneratedOperation) {
   for (const parameter of parameters) {
     // 省くと 400 ではなく 428 で知らせるために、契約では省略を許している
     if (parameter.name === 'if-match' && responses['428']) parameter.required = true;
@@ -91,14 +88,13 @@ function matchActualApi(
   // 入力の検証と本文の上限は、どの操作でも共通の処理が断るので、契約のエラーには並ばない
   if (parameters.length > 0 || requestBody) responses['400'] ??= problem(400);
   if (requestBody) responses['413'] ??= problem(413);
-  // トークンか一時 URL ごとの回数の上限（tooManyRequests）も、手続きに届く前に断る
-  if (security?.some((scheme) => scheme.bearerAuth) || path.startsWith(`${UPLOAD_URL_PATH}/`)) {
-    responses['429'] = {
-      ...problem(429),
-      description: tooManyRequests.message,
-      headers: { 'Retry-After': { schema: { type: 'integer' } } },
-    };
-  }
+  // 要求の多すぎも、手続きに届く前に断る。Cookie かトークンが付いていれば、認証の要らない操作でも数える
+  // ログインの操作は、試行回数の上限の 429 を契約に持つので、その本文の形は残す
+  responses['429'] = {
+    ...(responses['429'] ?? problem(429)),
+    description: `${tooManyRequests.message}\n${tooManyWaiting.message}`,
+    headers: { 'Retry-After': { schema: { type: 'integer' } } },
+  };
   // ファイルは JSON では受け取れない
   if (requestBody?.content['multipart/form-data']) delete requestBody.content['application/json'];
   for (const [status, response] of Object.entries(responses)) {
@@ -154,7 +150,7 @@ export async function generateOpenApi(serverUrl: string) {
     const operation = operations[path]?.[method.toLowerCase()];
     if (auth.kind === 'webServer' || operation === undefined) return;
     operation.security = securityOf(auth);
-    matchActualApi(path, operation);
+    matchActualApi(operation);
   });
   return doc;
 }

@@ -18,6 +18,7 @@ interface Stage {
   /** 先に公開してあるノートを書いた人の画面 */
   writer: Page;
   main: Locator;
+  locale: 'ja' | 'en';
   t: typeof ja;
   sample: (typeof samples)['ja'];
   /** 先に公開してあるノートの ID。sample.notes と同じ順 */
@@ -94,7 +95,9 @@ export function shots(
       const page = await open(sample[who]);
       const main = page.getByRole('main');
       // 管理者は 1 人なので、名前を言語ごとに付け替える
-      await call(page, 'PATCH', '/me', { data: { displayName: sample[who].name } });
+      // トップの「はじめての方へ」は、撮る順番で出たり消えたりしないよう、どの写真にも出さない
+      const data = { displayName: sample[who].name, siteGuideSeen: true };
+      await call(page, 'PATCH', '/me', { data });
       await chooseLocale(page, locale);
       const notes: string[] = [];
       try {
@@ -104,6 +107,7 @@ export function shots(
           page,
           writer,
           main,
+          locale,
           t,
           sample,
           notes,

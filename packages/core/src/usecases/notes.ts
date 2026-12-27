@@ -99,14 +99,15 @@ export interface NoteDeps {
 }
 
 /**
- * 本文の変換（MarkdownRenderer）に渡す、参照の行き先を決める口。内部リンクは writerId の人に読める公開したノートに、
- * @ユーザー名 は有効な人に決める。ファイルの種類と縦横は、writerId の人がアップロードしたものだけを答える
+ * 本文の変換（MarkdownRenderer）に渡す、参照の行き先を決める口。内部リンクは linkReader の人（省けば writerId）に読める公開したノートに、
+ * @ユーザー名 は有効な人に決める。linkReader が null なら、だれでも読めるノートだけに決める。ファイルの種類と縦横は、writerId の人がアップロードしたものだけを答える
  */
 export const resolversFor = (
   deps: Pick<NoteDeps, 'notes' | 'users' | 'attachments'>,
   writerId: string,
+  linkReader: string | null = writerId,
 ): RenderResolvers => ({
-  links: (refs) => deps.notes.resolveLinks(refs, writerId),
+  links: (refs) => deps.notes.resolveLinks(refs, linkReader),
   mentions: (handles) => deps.users.findActiveByHandles(handles),
   files: (ids) =>
     deps.attachments.findUploaded(ids.map((attachmentId) => ({ attachmentId, writerId }))),
@@ -761,15 +762,18 @@ export type PreviewMarkdownResult =
  * 書いている本文を、公開するときと同じ変換で HTML にする（POST /preview、書く画面の「プレビュー」）。
  * 公開したときの見た目を、公開する前に確かめるためのもの。結果はどこにも保存しない。
  * 内部リンクは、見る人に読める公開したノートに解決する。見る人だけが書いたノートなら、その人が公開したときと同じリンクになる。
- * ほかにも書いた人がいれば、公開するとその全員にも読めるノートだけに解決する（publishNote）ので、未作成のリンクか、同じ題のほかのノートへのリンクに変わることがある
+ * ほかにも書いた人がいれば、公開するとその全員にも読めるノートだけに解決する（publishNote）ので、未作成のリンクか、同じ題のほかのノートへのリンクに変わることがある。
+ * publicLinks なら、「このサイトについて」を保存するとき（updateSiteGuide）と同じく、だれでも読めるノートだけに解決する
  */
 export async function previewMarkdown(
   deps: Pick<NoteDeps, 'notes' | 'markdown' | 'users' | 'attachments'>,
   viewer: Viewer,
   markdown: string,
-  options: RenderOptions = {},
+  { publicLinks = false, ...options }: RenderOptions & { publicLinks?: boolean } = {},
 ): Promise<PreviewMarkdownResult> {
-  const rendered = await deps.markdown.render(markdown, resolversFor(deps, viewer.userId), options);
+  const linkReader = publicLinks ? null : viewer.userId;
+  const resolvers = resolversFor(deps, viewer.userId, linkReader);
+  const rendered = await deps.markdown.render(markdown, resolvers, options);
   return rendered === null ? { kind: 'too_complex' } : { kind: 'rendered', html: rendered.html };
 }
 

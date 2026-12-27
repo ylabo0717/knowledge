@@ -29,6 +29,7 @@ const ME = {
   disabled: false,
   role: 'member',
   profileConfirmed: true,
+  siteGuideSeen: true,
   editorMode: null,
   locale: null,
   defaultEditorMode: 'live',

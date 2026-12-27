@@ -13,7 +13,7 @@
 | `versitygw`      | 添付ファイルを置く S3 互換ストレージ                                                                                                                                       |
 | `gotenberg`      | 添付の Word と PowerPoint を、画面に表示する PDF に変換する（LibreOffice）。`worker` からだけつながり、外へは出られない                                                    |
 | `reader`         | 添付の PDF・Word・PowerPoint・HTML・テキストから、検索に使う文字と PDF の表紙を取り出す。`worker` からだけつながり、外へは出られない                                       |
-| `otel-collector` | 計測を集めて Prometheus に渡す（任意、下の「監視する」）                                                                                                                   |
+| `otel-collector` | 計測を集めて Prometheus に渡す（任意、下の「監視する」）。つながるコンテナは `api`・`worker`・`caddy` だけで、外へは出られない                                             |
 | `create-bucket`  | API とジョブ処理が使うストレージのアカウントとバケットを用意して終わる                                                                                                     |
 
 ログインは許可したドメインのメールアドレスに送るコードか、SSO（下の「SSO」）で行う。メールは SMTP サーバーに渡す。渡す先は管理画面で決める。
@@ -45,8 +45,8 @@ Releases には、使っているソフトウェアの一覧（`sbom.cdx.json`�
 mkdir -p /opt/knowledge
 tar -xzf knowledge-<版>.tar.gz -C /opt/knowledge --strip-components=1
 cd /opt/knowledge
-cp .env.example .env          # 値を埋める
-mkdir -p certs                # cert.pem（中間証明書も続けて入れる）と key.pem を置く
+install -m 600 .env.example .env   # 秘密の値を入れるので、自分だけが読めるようにして、値を埋める
+mkdir -p -m 700 certs         # cert.pem（中間証明書も続けて入れる）と key.pem を置く
 mkdir -p ca                   # SMTP サーバーや Webhook の送り先の証明書を社内の CA が発行しているなら、その CA の証明書を ca.pem として置く
 docker compose up -d
 docker compose ps             # migrate と create-bucket が Exited (0)、ほかが running（api と web は healthy）
@@ -367,11 +367,13 @@ knowledge は自分が止まったことを知らせない。`monitoring/` の P
 
    `https://<SITE_ADDRESS>/metrics` から、`METRICS_TOKEN` を付けたときだけ計測を読める。新しいポートは開かない。計測には件数と時間だけが入り、利用者・ノート・検索語は入らない。
 
+   計測を集める `otel-collector` は、ディスクの使用率を調べるために、サーバーのだれでも読めるファイルを読める。`.env` と `certs/` をだれでも読めるまま置いているなら、`chmod 600 .env` と `chmod 700 certs` で閉じておく。
+
 2. 監視のマシンで Prometheus と Grafana を起動する。配布物の `monitoring/` だけがあればよい。
 
    ```bash
    cd monitoring
-   cp .env.example .env   # 値を埋める。METRICS_TOKEN は 1 と同じ値
+   install -m 600 .env.example .env   # 値を埋める。METRICS_TOKEN は 1 と同じ値
    mkdir -p ca            # knowledge の証明書を社内の CA が発行しているなら、その CA の証明書を ca.pem として置く
    docker compose up -d
    ```

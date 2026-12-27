@@ -13,6 +13,12 @@ export interface IntroductionText {
 
 const SEPARATORS = new RegExp(`[${INTEREST_SEPARATORS}]`);
 
+export const splitInterests = (text: string) =>
+  text
+    .split(SEPARATORS)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
 /** 最近の興味を欄の文字にする */
 export const interestsText = (interests: readonly string[], locale: Locale): string =>
   interests.join(locale === 'ja' ? '、' : ', ');
@@ -25,7 +31,7 @@ export function introductionFromText(
 ): { introduction: Omit<Introduction, 'interestsUpdatedAt'> } | { error: string } {
   const parsed = introductionInput.safeParse({
     ...text,
-    interests: text.interests.split(SEPARATORS).filter((interest) => interest.trim() !== ''),
+    interests: splitInterests(text.interests),
   });
   return parsed.success
     ? { introduction: parsed.data }

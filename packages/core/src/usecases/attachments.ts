@@ -25,15 +25,17 @@ import {
   type NoteRepository,
   type ObjectStorage,
   type OfficeConverter,
+  type SettingGroupRepository,
   type StorageCleanupRepository,
 } from '../ports/index.js';
 import { getNote } from './notes.js';
+import { siteGuideFiles } from './site-guide.js';
 import type { Stoppable } from './stoppable.js';
 import { putAndRegister, REGISTRATION_LIMIT_MS } from './storage-cleanups.js';
 
 /**
  * 添付ファイルの操作が使う接続口。ファイルを読めるかは、ノートのモジュールの公開している口（NoteRepository）と、
- * 反応のモジュールの公開している口（CommentRepository）で確かめる
+ * 反応のモジュールの公開している口（CommentRepository）と、管理者が書いた案内（SettingGroupRepository）で確かめる
  */
 export interface AttachmentDeps {
   attachments: AttachmentRepository;
@@ -41,6 +43,7 @@ export interface AttachmentDeps {
   storageCleanups: StorageCleanupRepository;
   notes: NoteRepository;
   comments: CommentRepository;
+  settingGroups: SettingGroupRepository;
   ids: IdGenerator;
   clock: Clock;
 }
@@ -118,13 +121,16 @@ function withoutMetadata(bytes: Uint8Array, contentType: string): Uint8Array | n
   return image === null ? bytes : stripImageMetadata(bytes, image);
 }
 
+/** 添付を読めるかを確かめるのに使う接続口 */
+type ReadableDeps = Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments' | 'settingGroups'>;
+
 /**
  * viewer が読めるファイルの情報。読めなければ、あるかどうかを知らせないよう、ないときと同じく null。
  * 読めるのは、上げた本人と、上げた人が自分で書き入れたノートの本文（isAttachmentListedFor）か、上げた人の削除していないコメントが使い、
- * そのノートを viewer が読めるとき。ほかの人がノートやコメントに ID を書いても数えない（ID を知っているだけで読めないように）
+ * そのノートを viewer が読めるときと、上げた管理者が自分で「このサイトについて」に書き入れたとき。ほかの人がノートやコメントに ID を書いても数えない（ID を知っているだけで読めないように）
  */
 async function findReadable(
-  deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments'>,
+  deps: ReadableDeps,
   viewer: Viewer,
   id: string,
 ): Promise<Attachment | null> {
@@ -135,7 +141,10 @@ async function findReadable(
   for (const noteId of await deps.comments.noteIdsUsingAttachment(attachment)) {
     if ((await getNote(deps, viewer, noteId)) !== null) return attachment;
   }
-  return null;
+  const shown = (await siteGuideFiles(deps)).some(
+    (file) => file.attachmentId === attachment.id && file.writerId === attachment.uploaderId,
+  );
+  return shown ? attachment : null;
 }
 
 /**
@@ -172,7 +181,7 @@ export type ReadVideoPartResult =
  * 読める人は readAttachment と同じ。読めないか、動画でなければ null
  */
 export async function readVideoPart(
-  deps: Pick<AttachmentDeps, 'attachments' | 'storage' | 'notes' | 'comments'>,
+  deps: ReadableDeps & Pick<AttachmentDeps, 'storage'>,
   viewer: Viewer,
   id: string,
   range: RequestedRange,
@@ -209,7 +218,7 @@ async function readBody(storage: ObjectStorage, id: string, storageKey: string, 
  * 読めなければ、あるかどうかを知らせないよう、ないときと同じく null
  */
 export async function readAttachment(
-  deps: Pick<AttachmentDeps, 'attachments' | 'storage' | 'notes' | 'comments'>,
+  deps: ReadableDeps & Pick<AttachmentDeps, 'storage'>,
   viewer: Viewer,
   id: string,
   variant?: AttachmentVariant,
@@ -223,7 +232,7 @@ export async function readAttachment(
 
 /** readAttachment で読めるか。本体は取りに行かない */
 export async function canReadAttachment(
-  deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments'>,
+  deps: ReadableDeps,
   viewer: Viewer,
   id: string,
   variant?: AttachmentVariant,
@@ -233,7 +242,7 @@ export async function canReadAttachment(
 
 /** 読める添付と、その保存先のキーと種類。読めないか、variant がなければ null */
 async function findSource(
-  deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments'>,
+  deps: ReadableDeps,
   viewer: Viewer,
   id: string,
   variant?: AttachmentVariant,
@@ -268,7 +277,7 @@ async function findVariant(
  * 文字は readAttachmentText で読む。当てはまらない種類ではどちらも null
  */
 export async function getAttachment(
-  deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments'>,
+  deps: ReadableDeps,
   viewer: Viewer,
   id: string,
 ): Promise<{
@@ -290,7 +299,7 @@ export async function getAttachment(
  * 読める人は readAttachment と同じ。文字がまだないか、読めないファイルなら text は null
  */
 export async function readAttachmentText(
-  deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments'>,
+  deps: ReadableDeps,
   viewer: Viewer,
   id: string,
   range: { offset: number; limit: number },
@@ -531,15 +540,15 @@ const KEEP_UNUSED_MS = 24 * 60 * 60 * 1000;
 const USAGE_BATCH = 5000;
 
 /**
- * ノート（下書き・公開中の版・過去の版）にもコメントにも使われないまま 24 時間たった添付を消し、消した数を返す（ジョブ処理が毎時呼ぶ）。
+ * ノート（下書き・公開中の版・過去の版）にもコメントにも「このサイトについて」にも使われないまま 24 時間たった添付を消し、消した数を返す（ジョブ処理が毎時呼ぶ）。
  * 使われていないことに気づいた時刻を記録し、24 時間後もそのままなら消す。使われ始めたら記録を消すので、数え直しになる。
  * 途中で止まっても、次の回がいまの状態から調べ直す。実体は、同じトランザクションで書く予約からジョブ（cleanUpStorage）が消す
- * 使われていないと調べてから消すまでの短い間に、その URL をノートかコメントに書いて保存すると、使っているのに消える。
- * まれなうえ、ノートなら編集できる人に表示できない添付の案内が出る（コメントには出ない）ので、
+ * 使われていないと調べてから消すまでの短い間に、その URL をどれかに書いて保存すると、使っているのに消える。
+ * まれなうえ、ノートなら読む画面で、コメントと「このサイトについて」なら書く欄のプレビューで、編集する人に表示できない添付の案内が出るので、
  * 保存と添付の行のロックをモジュールをまたいで組み合わせてまでは防がない
  */
 export async function deleteUnusedAttachments(
-  deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments' | 'clock'>,
+  deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments' | 'settingGroups' | 'clock'>,
 ): Promise<number> {
   const now = deps.clock.now();
   const since = new Date(now.getTime() - KEEP_UNUSED_MS);
@@ -553,6 +562,9 @@ export async function deleteUnusedAttachments(
     const used = new Set(await deps.notes.usedAttachmentIds(ids));
     const rest = ids.filter((id) => !used.has(id));
     for (const id of await deps.comments.usedAttachmentIds(rest)) used.add(id);
+    for (const { attachmentId } of await siteGuideFiles(deps)) {
+      if (rest.includes(attachmentId)) used.add(attachmentId);
+    }
     const unused = rest.filter((id) => !used.has(id));
     await deps.attachments.recordUsage({ used: [...used], unused }, now);
     deleted += await deps.attachments.deleteUnused(unused, since, now);

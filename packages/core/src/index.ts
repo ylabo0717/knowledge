@@ -22,6 +22,7 @@ export * from './domain/paraphrase.js';
 export * from './domain/revision.js';
 export * from './domain/search.js';
 export * from './domain/session.js';
+export { SITE_GUIDE_TEMPLATES } from './domain/site-guide.js';
 export * from './domain/size.js';
 export * from './domain/sso-server.js';
 export * from './domain/tag.js';

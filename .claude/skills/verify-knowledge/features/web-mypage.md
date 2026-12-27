@@ -15,7 +15,7 @@
 - `web-mypage-year-review-links`: `region "活動の記録"` の下の「年間ふりかえり」に、公開したノートを作った年（日本時間）の `link "2026 年のふりかえりを見る"`（見える文字は「2026 年」）が新しい順。公開したノートがなければ行ごと出ない。日本時間の 12 月と 1 月は、公開したノートがある人にだけ、名前の下に `link "2026 年のふりかえりができました"`（1 月は前の年）。
 - `web-settings-mails`: 設定の画面の `region "メールで受け取る通知"` に `combobox "新しいノート"` と `switch` が 8 つ（[notifications.md](./notifications.md) の `notifications-published`・`notifications-mail-off`）。はじめはどれもオン。切り替えるとその場で保存し、失敗したら元に戻して `alert`。メールへの効き方は [notifications.md](./notifications.md)。
 - `web-settings-export`: 設定の画面の `region "ノートの書き出し"` に、中身の説明の 1 文と `link "公開ノートをダウンロード"`（`/url: /api/v1/notes.zip`）。押すと画面は移らずに `knowledge-notes.zip` が落ちる。中身の確かめ方は [notes.md](./notes.md) の `notes-zip`。
-- `web-settings-groups`: `/settings` は「プロフィール」「表示」「通知」「連携とデータ」の 4 つの `region`（見出しは h2）に分かれ、欄は h3。言語を選ぶと読み込み直し、「保存しました」を 1 度だけ出す。
+- `web-settings-groups`: `/settings` は「プロフィール」「表示」「通知」「連携とデータ」の 4 つの `region`（見出しは h2）に分かれ、欄は h3。言語を選ぶと「画面とメールの言語を保存しました」と出る。プロフィールの未保存の入力があるときは入力を残して表示を更新し、ないときはページを読み込み直す。
 - `web-mypage-editor-mode`: 設定の画面（`/settings`。マイページの `link "設定"` かメニューの `menuitem "設定"`）の `region "エディターの表示方式"` に `radio` の「ライブプレビュー（カーソルのある行だけ記法を表示）」と「記法を常に表示」。選んでいなければ全体設定の既定値が選ばれている。選ぶとその場で `PATCH /me` を送り「保存しました」。次に `/notes/<id>/edit` を開くとその方式で開き（記法を見せるなら `## 第1章` が `.cm-content` に出る）、設定の画面を開き直しても選んだ方が選ばれている。
 
 ## How to get to it (user POV)

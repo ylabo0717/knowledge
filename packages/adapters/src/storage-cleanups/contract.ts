@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { MemoryCommentRepository } from '../comments/memory.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
 import { MemoryNoteRepository } from '../notes/memory.js';
+import { MemorySettingGroupRepository } from '../setting-groups/memory.js';
 import { MemoryObjectStorage } from '../storage/memory.js';
 import { MemoryUserRepository } from '../users/memory.js';
 
@@ -106,6 +107,7 @@ export function describeStorageCleanupRepository(
         storage,
         notes: new MemoryNoteRepository(new MemoryUserRepository()),
         comments: new MemoryCommentRepository(new MemoryUserRepository()),
+        settingGroups: new MemorySettingGroupRepository(new MemoryUserRepository()),
         ids: {
           newId: () => {
             lastId = uuidV7Ids.newId();
