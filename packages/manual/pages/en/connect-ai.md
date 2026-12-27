@@ -30,7 +30,7 @@ After you create the token, the token and the commands you need are shown.
 
 1. For Claude Code, copy this command and run it in a terminal.
 2. Then run this command in Claude Code, enter your token, and restart Claude Code.
-3. For other AI agents, copy this configuration into the agent's configuration file, such as `mcp.json`. If the file already has `mcpServers`, add only the `knowledge` entry inside it.
+3. For other AI agents, copy this configuration into the agent's configuration file, such as `mcp.json`. If the file already has `mcpServers`, add only the `knowledge` entry inside it. The configuration contains your token, so don't paste it into a file you share with other people.
 
 Record the token ID alongside the name of the integration. The token is shown only this once. Don't show it to other people. The AI can also read your private notes.
 
