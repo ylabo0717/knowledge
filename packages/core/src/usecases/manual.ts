@@ -9,8 +9,8 @@ import type {
 } from '../ports/index.js';
 import { isAdmin } from './admin.js';
 
-/** 「使い方」からは、ノート・人・ファイルを指さない（どのデータベースにも同じページを入れるので、指す先がない） */
-const NOTHING_TO_LINK: RenderResolvers = {
+/** 「使い方」とひな形からは、ノート・人・ファイルを指さない（どのデータベースでも同じ文なので、指す先がない） */
+export const NOTHING_TO_LINK: RenderResolvers = {
   links: async () => [],
   mentions: async () => [],
   files: async () => [],

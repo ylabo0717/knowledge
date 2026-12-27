@@ -10,6 +10,7 @@ import { ADMIN_STATE, SWEEP_TAG, savedPlaces } from './sweep-data.ts';
 /** 画面のすべてのページと、開くパス（1 つのページに形が 2 つあれば、どちらも）。ページを足したらここにも足す（足し忘れるとテストが落ちる） */
 const PAGES: Record<string, (places: Places) => string | string[]> = {
   '/': () => '/',
+  '/about': () => '/about',
   '/admin': () => '/admin',
   '/admin/attachments': () => '/admin/attachments',
   '/admin/audit-logs': () => '/admin/audit-logs',

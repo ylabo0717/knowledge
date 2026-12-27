@@ -158,6 +158,7 @@
     "connectAi": "Connect AI (MCP)",
     "settings": "Settings",
     "admin": "Admin",
+    "about": "About this site",
     "help": "Help",
     "logOut": "Log out",
     "logOutUnsaved": "You weren't logged out because you have unsaved changes or attachments",
@@ -1747,6 +1748,9 @@
     "draft": "This draft will remain unpublished.",
     "editors": " Co-editors ({names}) can edit the draft again.",
     "audience": "{audience, select, public {All signed-in users} restricted {You, selected people ({names}) and administrators} private {This note stays private. Only you and administrators} other {No selected readers are active. Only you and administrators}} can immediately reopen version {revision} using the original URL or a bookmark."
+  },
+  "SiteGuide": {
+    "title": "About this site"
   },
   "Help": {
     "title": "Help",

@@ -79,6 +79,8 @@ it.each([
   // つなぎ方は、設定を開かなくても、だれでもメニューから開ける
   const connect = items.find((el) => el.textContent === 'AI とつなぐ（MCP）');
   expect(connect?.getAttribute('href')).toBe('/settings/tokens');
+  const about = items.find((el) => el.textContent === 'このサイトについて');
+  expect(about?.getAttribute('href')).toBe('/about');
   expect(hrefs.includes('/admin')).toBe(shown);
 });
 

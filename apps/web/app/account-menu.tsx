@@ -8,6 +8,7 @@ import {
   BookmarkIcon,
   BookOpenIcon,
   HelpIcon,
+  InfoIcon,
   LogOutIcon,
   MenuIcon,
   NotebookIcon,
@@ -161,6 +162,9 @@ export function AccountMenu() {
               {t('admin')}
             </MenuLinkItem>
           )}
+          <MenuLinkItem href="/about" icon={<InfoIcon />}>
+            {t('about')}
+          </MenuLinkItem>
           <MenuLinkItem href={HELP_PATH} icon={<HelpIcon />}>
             {t('help')}
           </MenuLinkItem>

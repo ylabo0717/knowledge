@@ -43,6 +43,7 @@ import { PROBLEM_CONTENT_TYPE, problemResponse, toProblem } from './problem.js';
 import { type RequestLogEnv, requestLog } from './request-log.js';
 import { revisionsRouter } from './revisions.js';
 import { searchRouter } from './search.js';
+import { siteGuideRouter } from './site-guide.js';
 import { ssoRoute } from './sso.js';
 import { storableUrl } from './storable-text.js';
 import { tagsRouter } from './tags.js';
@@ -58,7 +59,7 @@ import { pickNotesRouter, usersRouter } from './users.js';
 
 /**
  * API サーバー。画面とは独立して動き、REST（/api/v1）・添付ファイルの本体（/files）・MCP（/mcp）を提供する。
- * 業務ロジックは @knowledge/core に置き、手続きは機能ごとのファイル（notes.ts、drafts.ts、revisions.ts、attachments.ts、comments.ts、books.ts、manual.ts、tags.ts、authors.ts、search.ts、feed.ts、notifications.ts、follows.ts、auth.ts、tokens.ts、insights.ts、admin.ts、usage.ts）に置く。
+ * 業務ロジックは @knowledge/core に置き、手続きは機能ごとのファイル（notes.ts、drafts.ts、revisions.ts、attachments.ts、comments.ts、books.ts、manual.ts、site-guide.ts、tags.ts、authors.ts、search.ts、feed.ts、notifications.ts、follows.ts、auth.ts、tokens.ts、insights.ts、admin.ts、usage.ts）に置く。
  * ここでは手続きを束ね、HTTP の共通の処理（ヘッダー・本文の上限・CSRF・エラーの形）をつなぐ。
  */
 
@@ -128,6 +129,7 @@ function createRouter(deps: AppDeps) {
     comments: commentsRouter(deps),
     books: booksRouter(deps),
     manual: manualRouter(deps),
+    siteGuide: siteGuideRouter(deps),
     tags: { ...tagsRouter(deps), ...tagFollowRouter(deps) },
     preview: previewRouter(deps),
     search: searchRouter(deps),

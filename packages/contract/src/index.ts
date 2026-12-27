@@ -4875,6 +4875,19 @@ export const contract = {
       .output(manualEntry.extend({ html: z.string(), markdown: z.string() })),
   },
 
+  siteGuide: reader
+    .route({
+      method: 'GET',
+      path: '/site-guide',
+      summary: 'このサイトについて',
+      description:
+        'このサイトの目的、書いてほしいこと、書かないことなどの案内を、画面に出す html で返す。題は含まない',
+      tags: ['manual'],
+    })
+    .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+    .input(z.object({ locale }))
+    .output(z.object({ html: z.string() })),
+
   announcement: sessionOnly
     .route({
       method: 'GET',
