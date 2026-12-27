@@ -7,29 +7,18 @@ import {
   type CommentRepository,
   type DayCount,
   type DomainEvent,
-  type IdempotencyKey,
   type KeyedComment,
   type LikeState,
   type NewComment,
   type StoredComment,
   tokyoDay,
 } from '@knowledge/core';
-import type { MemoryUserRepository } from '../users/memory.js';
-import { commentVersion } from './version.js';
-
-/** メモリーに持つコメントの行。書いた人は ID だけを持ち、読むときに users から引く */
-type CommentRow = Omit<StoredComment, 'author'> & {
-  authorId: string;
-  /** 投稿の要求の Idempotency-Key。書いた人ごとに一意 */
-  idempotency: IdempotencyKey | null;
-};
+import type { CommentRow, MemoryUserRepository } from '../users/memory.js';
 
 /** メモリーに持つコメント。テストや手元の試行で使う */
 export class MemoryCommentRepository implements CommentRepository {
-  /** 書いた順 */
-  private readonly rows: CommentRow[] = [];
-  /** コメントの ID ごとの、いいねを付けた人の ID */
-  private readonly likes = new Map<string, Set<string>>();
+  private readonly rows: CommentRow[];
+  private readonly likes: Map<string, Set<string>>;
 
   /**
    * events は記録したイベントの列で、MemoryEventOutbox と共有できる（MemoryNoteRepository の events を渡すなど）
@@ -37,7 +26,10 @@ export class MemoryCommentRepository implements CommentRepository {
   constructor(
     private readonly users: MemoryUserRepository,
     readonly events: DomainEvent[] = [],
-  ) {}
+  ) {
+    this.rows = users.comments;
+    this.likes = users.commentLikes;
+  }
 
   async add({ at, ...comment }: NewComment): Promise<CommentAddResult> {
     if (comment.parentId !== null && !this.rows.some((r) => r.id === comment.parentId)) {
@@ -62,10 +54,6 @@ export class MemoryCommentRepository implements CommentRepository {
 
   async findMany(ids: string[]): Promise<StoredComment[]> {
     return this.rows.filter((r) => ids.includes(r.id)).map((r) => this.toStored(r));
-  }
-
-  versionForNote(noteId: string): string {
-    return commentVersion(this.rows.filter((r) => r.noteId === noteId && r.deletedAt === null));
   }
 
   async listByNote(noteId: string): Promise<StoredComment[]> {

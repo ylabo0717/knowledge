@@ -92,7 +92,7 @@ function setup() {
   /** 呼ぶたびに 1 分進む時計。書いた順と作成日時の順をそろえる */
   let current = start;
   const app = createApp({
-    notes: new MemoryNoteRepository(users, comments),
+    notes: new MemoryNoteRepository(users),
     attachments: new MemoryAttachmentRepository(),
     storage: new MemoryObjectStorage(),
     storageCleanups: users.storageCleanups,

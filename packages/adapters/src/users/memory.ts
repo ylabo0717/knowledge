@@ -8,6 +8,7 @@ import {
   type AuditLogRepository,
   avatarStorageKey,
   foldName,
+  type IdempotencyKey,
   type MentionCandidate,
   type MentionTarget,
   type NoteOwner,
@@ -16,6 +17,7 @@ import {
   type SiteSettingsRepository,
   type SsoIdentity,
   SsoLinkUnconfirmedError,
+  type StoredComment,
   type User,
   type UserProfileChanges,
   type UserRepository,
@@ -45,6 +47,13 @@ const ALL_MAILS: User['notificationMails'] = {
   weekly: true,
 };
 
+/** メモリーに持つコメントの行。書いた人は ID だけを持ち、読むときに users から引く */
+export type CommentRow = Omit<StoredComment, 'author'> & {
+  authorId: string;
+  /** 投稿の要求の Idempotency-Key。書いた人ごとに一意 */
+  idempotency: IdempotencyKey | null;
+};
+
 /** メモリーに持つ API トークンの行 */
 export interface TokenRow {
   id: string;
@@ -64,6 +73,9 @@ export interface TokenRow {
  */
 export class MemoryUserRepository implements UserRepository {
   private readonly rows = new Map<string, UserRow>();
+  /** 公開先を変えるときに MemoryNoteRepository が照合するので、同じ利用者の集合でコメントといいねを共有する */
+  readonly comments: CommentRow[] = [];
+  readonly commentLikes = new Map<string, Set<string>>();
   /** 監査ログ。MemoryAuditLogRepository が読む */
   readonly audits: (AuditEntry & { id: string })[] = [];
   /** 秘密の値 → 画面のセッション。MemorySessionRepository が読み書きする。有効に戻すときに一緒に消すので、ここに持つ */

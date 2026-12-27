@@ -75,7 +75,7 @@ import {
   tokyoDay,
   type Visibility,
 } from '@knowledge/core';
-import { MemoryCommentRepository } from '../comments/memory.js';
+import { commentVersion } from '../comments/version.js';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { isActive, isActiveAdmin, type MemoryUserRepository } from '../users/memory.js';
 import { draftCursor } from './draft-cursor.js';
@@ -179,10 +179,7 @@ export class MemoryNoteRepository implements NoteRepository {
   /** 最後に振った通し番号 */
   private lastNumber = 0;
 
-  constructor(
-    private readonly users: MemoryUserRepository,
-    private readonly comments = new MemoryCommentRepository(users),
-  ) {}
+  constructor(private readonly users: MemoryUserRepository) {}
 
   async create(c: NoteCreation): Promise<NoteCreationResult> {
     const key = c.idempotency?.key;
@@ -948,7 +945,8 @@ export class MemoryNoteRepository implements NoteRepository {
     const { expectedCommentVersion } = decision.change;
     if (
       expectedCommentVersion !== undefined &&
-      this.comments.versionForNote(id) !== expectedCommentVersion
+      commentVersion(this.users.comments.filter((r) => r.noteId === id && r.deletedAt === null)) !==
+        expectedCommentVersion
     ) {
       return {
         decision: { kind: 'target_changed', commentsChanged: true },
