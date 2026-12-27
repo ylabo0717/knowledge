@@ -250,7 +250,10 @@ function SearchPanel({
             <>
               <CommandLinkItem value="all" href={newSearchPath(q)}>
                 <SearchIcon />
-                <span className="min-w-0 truncate">{t('searchAll', { q })}</span>
+                <span className="grid min-w-0">
+                  <span className="truncate">{t('searchAll', { q })}</span>
+                  <span className="text-meta text-muted">{t('attachmentHint')}</span>
+                </span>
               </CommandLinkItem>
               {current === null ? (
                 <p aria-hidden="true" className="m-0 px-2 py-1 text-meta text-muted">

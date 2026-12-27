@@ -91,6 +91,21 @@ async function show(q: string) {
   return input;
 }
 
+it('ノートの候補がなくても、書く前に添付ファイルの中まで検索できる', async () => {
+  search.mockResolvedValue({
+    results: [],
+    nextCursor: null,
+    hasIdentifierTerms: false,
+    highlights: [],
+  });
+  await show('WAREHOUSEJADE67890');
+  const [all, write] = document.querySelectorAll('a');
+  expect(all?.textContent).toContain('候補には添付ファイルの中身を含みません');
+  expect(all?.textContent).toContain('Enter キーで添付ファイルの中も検索');
+  expect(new URL(all?.href ?? '').searchParams.get('target')).toBe('withAttachments');
+  expect(write?.textContent).toContain('を書く');
+});
+
 it.each(['当番', '未登録'])('「%s」の候補を表示順に矢印で選べる', async (q) => {
   Element.prototype.scrollIntoView = () => {};
   search.mockImplementation(async ({ limit }: { limit: number }) => {

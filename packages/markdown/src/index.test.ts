@@ -1011,6 +1011,22 @@ describe('renderNote', () => {
       expect(r.html).toBe(`<p class="file-card-slot"><a href="${path}">資料.pdf</a></p>`);
     });
 
+    it.each(['[_draft_.pdf][資料]', '[_draft_.pdf][]', '[_draft_.pdf]'])(
+      '参照形式 %s でも実名の記号を残す',
+      async (link) => {
+        const url = `/files/${id}/_draft_.pdf`;
+        const r = await renderNote(`${link}\n\n[資料]: ${url}\n[_draft_.pdf]: ${url}`);
+        expect(r.html).toContain(`<a href="${url}">_draft_.pdf</a>`);
+      },
+    );
+
+    it('実名の記号は残し、記号を除いた別名はそのまま使う', async () => {
+      const url = `/files/${id}/_draft_.pdf`;
+      const r = await renderNote(`[_draft_.pdf](${url})\n\n[draft.pdf](${url})`);
+      expect(r.html).toContain(`<a href="${url}">_draft_.pdf</a>`);
+      expect(r.html).toContain(`<a href="${url}">draft.pdf</a>`);
+    });
+
     it('印のリンクは href と文字だけにする（title や強調は落とし、画面が属性の値を印の終わりと取り違えないようにする）', async () => {
       const r = await renderNote(`[**資料**.pdf](${path} "></a></p><img src=x onerror=alert(1)>")`);
       expect(r.html).toBe(`<p class="file-card-slot"><a href="${path}">資料.pdf</a></p>`);

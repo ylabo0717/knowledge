@@ -183,9 +183,15 @@ function fileCard(
   href: string,
   t: Words<'BodyCards'>,
   locale: Locale,
+  labelHtml = '',
 ): string {
+  const filenameHtml = file.filename.replaceAll('&', '&#x26;').replaceAll('<', '&#x3C;');
+  const label =
+    labelHtml && labelHtml !== filenameHtml
+      ? `<span class="file-card-label">${labelHtml}</span>`
+      : '';
   const text = (facts: string) =>
-    `<span class="file-card-text"><span class="file-card-name">${escapeHtml(file.filename)}</span>` +
+    `<span class="file-card-text"><span class="file-card-name">${escapeHtml(file.filename)}</span>${label}` +
     `<span class="file-card-meta" lang="${locale}">${escapeHtml(facts)}</span></span></a></p>`;
   if (pages !== null) {
     return (
@@ -249,7 +255,7 @@ export function fillFileCards(
         return `<p><img src="${href}" alt="${text.replaceAll('"', '&quot;')}"></p>`;
       }
     }
-    return fileCard(file, pages, href, t, locale);
+    return fileCard(file, pages, href, t, locale, text);
   });
 }
 

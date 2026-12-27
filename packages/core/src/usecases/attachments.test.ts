@@ -121,6 +121,7 @@ function setup(listedFor: [attachmentId: string, readableBy: string][] = []) {
     usesStorageKey: unused,
     findById: async (id) => rows.get(id) ?? null,
     findUploaded: unused,
+    contentCounts: unused,
     listPendingContents: async (limit) =>
       inOrder(
         [...rows.values()].filter(

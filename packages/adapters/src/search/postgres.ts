@@ -10,7 +10,7 @@ import {
   wholeTermPattern,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, type Column, desc, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
 
 const { searchAttachments, searchDocuments, users } = schema;
 
@@ -55,7 +55,7 @@ export function searchFilter(db: Db, q: SearchFilter): SQL | undefined {
  */
 export function termIn(
   q: Pick<SearchQuery, 'wholeIdentifiers'>,
-): (column: Column, term: string) => SQL {
+): (column: SQLWrapper, term: string) => SQL {
   return (column, term) => {
     const like = sql`lower(${column}) like likequery(lower(${term}::text))`;
     if (q.wholeIdentifiers !== true) return like;
@@ -104,10 +104,12 @@ export class PostgresSearchIndex implements SearchIndex {
       q.terms.map((term) => has(searchDocuments.title, term)),
       sql` and `,
     )})`;
-    // withAttachments なら、語ごとの「タイトルか本文」に「その語を文字に含む添付ファイルのどれかを attachment_ids に持つ」を or で足す。
+    const matchesFile = (term: string) =>
+      sql`(${has(searchAttachments.text, term)} or ${has(sql`normalize(${searchAttachments.filename}, NFC)`, term)})`;
+    // withAttachments なら、語ごとの「タイトルか本文」に「その語を名前か文字に含む添付ファイルのどれかを attachment_ids に持つ」を or で足す。
     // 添付ファイルの ID の配列は語ごとに 1 回だけ作り、attachment_ids の GIN の索引で重なり（&&）を引く
     const inAttachment = (term: string) =>
-      sql` or ${searchDocuments.attachmentIds} && array(select ${searchAttachments.attachmentId} from ${searchAttachments} where ${has(searchAttachments.text, term)})`;
+      sql` or ${searchDocuments.attachmentIds} && array(select ${searchAttachments.attachmentId} from ${searchAttachments} where ${matchesFile(term)})`;
     const found =
       q.target === 'title'
         ? inTitle
@@ -157,7 +159,7 @@ export class PostgresSearchIndex implements SearchIndex {
       q.target === 'withAttachments'
         ? await this.matchingAttachments(
             page.flatMap((row) => row.attachmentIds),
-            q.terms.map((term) => has(searchAttachments.text, term)),
+            q.terms.map(matchesFile),
           )
         : new Map<string, SearchAttachment>();
     return {
@@ -183,7 +185,7 @@ export class PostgresSearchIndex implements SearchIndex {
     };
   }
 
-  /** ids の添付ファイルのうち、どれかの語を文字に含む（terms はその条件）ものを、添付ファイルの ID で引けるようにして返す */
+  /** ids の添付ファイルのうち、どれかの語を名前か文字に含む（terms はその条件）ものを、添付ファイルの ID で引けるようにして返す */
   private async matchingAttachments(
     ids: string[],
     terms: SQL[],

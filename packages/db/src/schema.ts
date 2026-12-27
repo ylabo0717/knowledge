@@ -691,7 +691,13 @@ export const searchAttachments = pgTable(
     /** 取り出した文字（attachments.extracted_text の写し） */
     text: text('text').notNull(),
   },
-  (t) => [index('search_attachments_text_bigm').using('gin', sql`lower(${t.text}) gin_bigm_ops`)],
+  (t) => [
+    index('search_attachments_text_bigm').using('gin', sql`lower(${t.text}) gin_bigm_ops`),
+    index('search_attachments_filename_bigm').using(
+      'gin',
+      sql`lower(normalize(${t.filename}, NFC)) gin_bigm_ops`,
+    ),
+  ],
 );
 
 /**

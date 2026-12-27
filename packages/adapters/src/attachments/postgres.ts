@@ -18,6 +18,7 @@ import {
   desc,
   eq,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -115,6 +116,27 @@ export class PostgresAttachmentRepository implements AttachmentRepository {
         kind: attachmentKind(contentType),
         imageSize,
       }));
+  }
+
+  async contentCounts(uploaderId: string, since: Date) {
+    const [counts] = await this.db
+      .select({
+        pending: sql<number>`count(*) filter (where ${attachments.contentReadAt} is null)`.mapWith(
+          Number,
+        ),
+        unreadable:
+          sql<number>`count(*) filter (where ${attachments.contentReadAt} is not null and coalesce(${attachments.extractedText}, '') = '')`.mapWith(
+            Number,
+          ),
+        read: sql<number>`count(*) filter (where ${attachments.extractedText} <> '')`.mapWith(
+          Number,
+        ),
+      })
+      .from(attachments)
+      .where(
+        and(eq(attachments.uploaderId, uploaderId), gte(attachments.createdAt, since), readable),
+      );
+    return counts ?? { pending: 0, unreadable: 0, read: 0 };
   }
 
   async listPendingContents(limit: number): Promise<Attachment[]> {

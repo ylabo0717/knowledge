@@ -533,6 +533,17 @@ async function SearchResults({
         </p>
       )}
       {data?.attachmentSearch === 'failed' && <p className={notice}>{t('attachmentsFailed')}</p>}
+      {data?.recentUploads &&
+        (data.recentUploads.pending > 0 ||
+          data.recentUploads.unreadable > 0 ||
+          (page.kind === 'none' && data.recentUploads.read > 0)) && (
+          <p className={hint}>
+            {t('recentUploads', data.recentUploads)}{' '}
+            <a href={path} className={textLink}>
+              {t('searchAgain')}
+            </a>
+          </p>
+        )}
       {page.kind !== 'items' && extraResults}
       {otherMatches.length > 0 && page.kind !== 'none' && <h3>{t('notes')}</h3>}
       {data && (

@@ -175,6 +175,7 @@
     "recent": "Recently read (this device)",
     "openToday": "Open today's note (JST)",
     "searchAll": "Search all notes for “{q}”",
+    "attachmentHint": "Suggestions exclude attachment contents. Press Enter to search inside attachments too.",
     "write": "Write “{newTitle}”",
     "loading": "Searching for suggestions…",
     "keys": "Use the up and down arrow keys to choose, then press Enter to open. Press Enter without choosing to search all notes.",
@@ -416,6 +417,9 @@
     "semanticNotConfigured": "Semantic search is not configured. Showing full-text results only.",
     "semanticTemporary": "Semantic search failed. Showing full-text results only. Try again later.",
     "limits": "What search covers",
+    "recentUploads": "Your uploads in the last 24 hours · Reading text: {pending} · No text extracted: {unreadable} · Text extracted: {read}. It can take a little longer for files to appear in search.",
+    "searchAgain": "Search again",
+    "matchingFiles": "{count} matching attachments",
     "attachmentsFailed": "Showing results from titles and bodies only, because we couldn't search the text in attachments. Try again later.",
     "manual": "Help",
     "books": "Books",
@@ -767,7 +771,7 @@
       "title": "no match in the body",
       "sections": "the words aren't all in one section",
       "source": "in the body, matches text that isn't shown on the page, such as a link URL",
-      "attachment": "words that aren't in the title or body match text in an attachment"
+      "attachment": "words that aren't in the title or body match an attachment name or its contents"
     },
     "hybridDescription": "{hybrid} (searches by matching words and similar meaning)",
     "hybridReturn": "Go back to “{target}” and “{sort}”, and search with {hybrid}",

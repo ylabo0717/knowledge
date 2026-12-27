@@ -1,8 +1,8 @@
 # Find a note to read
 
-You can find notes by words, tags, or people's names. Search also covers the text inside attachments.
+You can find notes by words, tags, or people's names. You can also search by filename or by text extracted from an attachment.
 
-Open a filename in the search results in the same tab to jump to the first matching PDF page. Follow the links to the previous or next matching page. You can select and copy text below each page. For CSV and other plain text files, the viewer shows up to the first 100,000 characters. Choose “Source note” to return to the note that links to the file.
+When text in a PDF matches your search, open the filename in the same tab to jump to the first matching page. Follow the links to the previous or next matching page. You can select and copy text below each page. For CSV and other plain text files, the viewer shows up to the first 100,000 characters. Choose “Source note” to return to the note that links to the file.
 
 ## Search by words
 
@@ -14,7 +14,9 @@ Select **Search** at the top of the page. You can also press Ctrl+K (⌘K on a M
 2. To see every note that contains the words, select the option to search all notes.
 3. If the note you want is already listed, select it to open it.
 
-You can also press Enter without choosing a suggestion. If the words match a tag, display name, or username exactly, select the link above the results to see notes with that tag or by that person.
+Suggestions don’t include the contents of attachments. Even if there are no suggestions, press Enter to search attachments too.
+
+If the words match a tag, display name, or username exactly, select the link above the results to see notes with that tag or by that person.
 
 You can also search by last name. If the list is closed, expand “People matching” above the results. Check the usernames to tell people with the same last name apart.
 
@@ -31,10 +33,13 @@ If there are too many results, or you can't find the note, change the conditions
 3. Select **Select search scope and date range** to search titles only or show only recently updated notes.
 4. Select the title of a note to open it.
 
+Choose **Include attachments** to search filenames and the text inside files. You can enter a filename with its square brackets. If several files match in one note, select a filename to open that file.
+
 If you often repeat a search, select **Save this search**. You can open it next time from **Saved searches** on the home page. Saved searches stay on this device only. Logging out deletes them. To keep a search, select **Copy link** and save the link.
 
 ## If something goes wrong
 
 - If nothing is found, use fewer words or remove a filter.
 - It takes a few seconds for a newly published note to appear in search.
+- If a recent attachment is missing, check the results for the status of files you uploaded in the last 24 hours. If the site is still reading the text, wait a moment and select **Search again**.
 - Notes you can't read don't appear in the results. Ask the author to share the note with you.

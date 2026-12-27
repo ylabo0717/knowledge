@@ -1,5 +1,5 @@
 import type { EditorState } from '@codemirror/state';
-import { IMAGE_MAX_BYTES, MIB, NOTE_TITLE_MAX_LENGTH } from '@knowledge/contract';
+import { attachmentLabel, IMAGE_MAX_BYTES, MIB, NOTE_TITLE_MAX_LENGTH } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
 import { blockPadding } from './markdown-commands';
 import { insideCell, rowsBelow, spotBelowTable } from './markdown-table';
@@ -68,10 +68,6 @@ export function carriesText(text: string, files: readonly File[]): boolean {
     .some((line) => line !== '' && !names.has(line));
 }
 
-/** 説明やリンクの文字を閉じてしまう [ ] \ と、表のセルを閉じてしまう | を逃がし、改行は空白にする */
-const escapeLabel = (text: string) =>
-  text.replace(/[\\[\]|]/g, (char) => `\\${char}`).replace(/\r?\n/g, ' ');
-
 /**
  * アップロードしたファイルの Markdown。画像（API が中身で見分けた種類）は拡張子を除いたファイル名を説明にした画像、
  * 動画は本文の中で再生する書き方（画像の書き方で、説明はファイル名）、そのほかはファイル名のリンク。
@@ -87,10 +83,10 @@ export function attachmentMarkdown({
   contentType: string;
 }): string {
   if (contentType.startsWith('image/')) {
-    return `![${escapeLabel(filename.replace(/(?:\.drawio)?\.[^.]*$/, ''))}](${url})`;
+    return `![${attachmentLabel(filename.replace(/(?:\.drawio)?\.[^.]*$/, ''))}](${url})`;
   }
   const mark = contentType.startsWith('video/') ? '!' : '';
-  return `${mark}[${escapeLabel(filename)}](${url})`;
+  return `${mark}[${attachmentLabel(filename)}](${url})`;
 }
 
 /**

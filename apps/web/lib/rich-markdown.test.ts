@@ -5,6 +5,7 @@ import { jaNoteWords, wordsIn } from '../i18n/testing';
 import type { AttachmentDetail, LinkPreview } from './api';
 import { fillBodyWords } from './body-words';
 import { fillFileCards } from './file-cards';
+import { attachmentMarkdown } from './file-paste';
 import { addLinkPreviewButtons } from './link-previews';
 import { fillNoteCards } from './note-cards';
 import { richMarkdown } from './rich-markdown';
@@ -491,6 +492,27 @@ describe('このサービスの読む画面からのコピー', () => {
   }
 
   it.each([
+    '_memo_<v2>',
+    'memo<br>',
+    'memo<!--x-->',
+    '案[北]_(1)<!--x-->',
+    '_draft_.pdf',
+    '__init__.py',
+    '~~旧~~.pdf',
+    '_draft_[北].pdf',
+    '_draft_[北] "案".pdf',
+  ])('ファイル名 %s の記号は別名と見なさず、コピーしても名前が変わらない', async (filename) => {
+    const url = `/files/${PDF}/${encodeURIComponent(filename)}`;
+    const file = { ...pdf, filename, url };
+    const source = await published(attachmentMarkdown(file));
+    const html = fillFileCards(source, new Map([[PDF, file]]), wordsIn('BodyCards'), 'ja');
+    expect(html).not.toContain('file-card-label');
+    const copy = mustConvert(copiedFrom(html, ORIGIN));
+    expect(await published(copy)).toBe(source);
+    expect(copy.replaceAll('\\', '')).toContain(`[${filename}]`);
+  });
+
+  it.each([
     ['見出しの鎖', '## 手順\n\n### 準備\n\n本文'],
     ['コピーのボタンの付いたコードブロック', '```ts\nconst a = 1;\n```\n\n本文'],
     ['ファイル名の付いたコードブロック', '```ts:src/app.ts\nconst a = 1;\n```\n\n本文'],
@@ -500,6 +522,10 @@ describe('このサービスの読む画面からのコピー', () => {
     [
       'ファイルのカード',
       `[見積もり (案).pdf](/files/${PDF}/%E8%A6%8B%E7%A9%8D%E3%82%82%E3%82%8A%20(%E6%A1%88).pdf)`,
+    ],
+    [
+      '別名のあるファイルのカード',
+      `[費用](/files/${PDF}/%E8%A6%8B%E7%A9%8D%E3%82%82%E3%82%8A%20(%E6%A1%88).pdf)`,
     ],
     [
       '本文の中でめくる資料',

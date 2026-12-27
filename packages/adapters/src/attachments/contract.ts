@@ -185,6 +185,30 @@ export function describeAttachmentRepository(
       textLength: text.length,
     });
 
+    it('本人が指定時刻以降に送った読み取り対象だけを状態ごとに数える', async () => {
+      const f = await create();
+      const recent = () => pdf(f, readAt.toISOString());
+      const pending = recent();
+      const failed = recent();
+      const empty = recent();
+      const other = await f.addUser({ handle: 'other', displayName: 'Other' });
+      for (const file of [
+        pending,
+        failed,
+        empty,
+        { ...recent(), uploaderId: other },
+        attachment(f),
+        pdf(f, '2026-11-28T10:00:00+09:00'),
+      ])
+        await register(f, file);
+      await f.repository.saveContent(failed.id, { status: 'unreadable' }, readAt);
+      await f.repository.saveContent(empty.id, { ...read(empty.id), text: '' }, readAt);
+      const counts = () => f.repository.contentCounts(f.uploaderId, readAt);
+      expect(await counts()).toEqual({ pending: 1, unreadable: 2, read: 0 });
+      await f.repository.saveContent(pending.id, read(pending.id), readAt);
+      expect(await counts()).toEqual({ pending: 0, unreadable: 2, read: 1 });
+    });
+
     it('まだ読んでいない PDF を、アップロードの古い順に limit 件まで返す。画像と読んだ PDF は返さない', async () => {
       const f = await create();
       const later = pdf(f, '2026-11-28T10:00:02+09:00');

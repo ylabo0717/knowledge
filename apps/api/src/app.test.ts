@@ -129,6 +129,7 @@ describe('API', () => {
     attachments: {
       create: untouched,
       findById: untouched,
+      contentCounts: untouched,
       listPendingContents: untouched,
       postponeContent: untouched,
       saveContent: untouched,

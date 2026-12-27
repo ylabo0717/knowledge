@@ -928,7 +928,7 @@ export const DEFAULT_SEARCH_SORT = 'relevance' satisfies SearchSort;
 
 /**
  * 検索で語を探すところ（GET /search の target）。any は題か本文（語ごとにどちらでもよい）、title は題だけ、
- * withAttachments は題か本文か添付ファイルの文字（アップロードした人が自分で書き入れた、公開中の版の本文にある、文字を読み取れたファイル）
+ * withAttachments は題か本文か添付ファイルの名前・文字（アップロードした人が自分で書き入れた、公開中の版の本文にある、文字を読み取れたファイル）
  */
 export const searchTarget = z.enum(['any', 'title', 'withAttachments']);
 export type SearchTarget = z.infer<typeof searchTarget>;
@@ -981,7 +981,7 @@ export const DEFAULT_SEARCH_SCOPE = 'all' satisfies SearchScope;
  * title: どの語も題にある（本文にもあってよい）。section: 題にない語があり、どの語も読む画面に出る本文の 1 つの節にある。
  * titleAndSection: 題にない語は 1 つの節にそろい、その節にない語は題にある。sections: 題にない語が別々の節に散った（matchedIn も sections）。
  * source: 題にない語のどれかが、リンクの行き先など原文にだけあって読む画面に出ないところにしかない（matchedIn も source）。
- * attachment: 題にも本文にもない語が、添付ファイルの文字にある（target が withAttachments のときだけ。matchedIn も attachment）。
+ * attachment: 題にも本文にもない語が、添付ファイルの名前か文字にある（target が withAttachments のときだけ。matchedIn も attachment）。
  * semantic: 語ではなく意味が近い節で見つけた（match が hybrid で、意味検索だけで見つけたとき。matchedIn も semantic。語はそろっていない）
  */
 export const searchCoverage = z.enum([
@@ -1008,7 +1008,7 @@ export const searchAttachmentMatch = z.object({
   filename: z.string(),
   /** 本体の URL のパス（/files/{id}/{ファイル名}） */
   url: z.string(),
-  /** ファイルの文字の、このファイルでの最初の一致のまわり（matchedIn が semantic なら、意味が近い節の書き出し）の 100 文字ほど（空白と改行は 1 つの空白につめる）。ページ番号は添えない */
+  /** ファイル名だけの一致なら空文字列。それ以外はファイルの文字の最初の一致のまわり（matchedIn が semantic なら、意味が近い節の書き出し）の 100 文字ほど（空白と改行は 1 つの空白につめる）。ページ番号は添えない */
   excerpt: z.string(),
 });
 
@@ -1030,7 +1030,7 @@ export const searchResult = noteSummary.extend({
   excerpts: z.array(z.string()).optional(),
   /**
    * matchedIn が attachment のときと、semantic で意味が近い節が添付ファイルにあるときだけ含める。semantic なら、そのファイル 1 つと節の書き出し。
-   * attachment なら、題にも本文にもない語を文字に含む添付ファイル（語ごとにその語を含む最初のファイル。本文に出てくる順で
+   * attachment なら、題にも本文にもない語を名前か文字に含むすべての添付ファイル（本文に出てくる順で
    * 1 つ以上）と、そのファイルでの抜粋。どのファイルも、このノートが読める人には読める
    */
   attachments: z.array(searchAttachmentMatch).optional(),
@@ -1046,7 +1046,7 @@ export const searchResult = noteSummary.extend({
    * sections は、題にない語が読む画面に出る文字の別々の節に散った（1 つの節には決めず、heading を含めない。excerpts に節ごとの一致を並べる）。
    * source は、題にない語のどれかが、リンクと画像の行き先、参照の定義、HTML のコメントのように原文にだけあって読む画面に出ない文字でだけ
    * 一致した（コードの中に書いたものは画面に出るので body）。title は本文に一致せず、題だけに一致した。sections は match が all か hybrid の
-   * ときだけ返す。attachment は、題にも本文にもない語が添付ファイルの文字にあった（target が withAttachments のときだけ。attachments にファイルごとの抜粋を並べる）。
+   * ときだけ返す。attachment は、題にも本文にもない語が添付ファイルの名前か文字にあった（target が withAttachments のときだけ。attachments にファイルごとの抜粋を並べる）。
    * semantic は、語ではなく意味が近い節で見つけた（match が hybrid で意味検索だけで見つけたとき）。excerpt はその節の本文の書き出し、heading は
    * その節の見出し（書き出しの節なら含めない）で、語の一致したところではない（文字の強調はしない）。近い節が添付ファイルにあれば attachments に示す
    */
@@ -2208,6 +2208,10 @@ export function decodedFilename(name: string): string {
     return name;
   }
 }
+
+/** 説明やリンクの文字を閉じてしまう [ ] \ と、表のセルを閉じてしまう | を逃がし、改行は空白にする */
+export const attachmentLabel = (text: string) =>
+  text.replace(/[\\[\]|]/g, (char) => `\\${char}`).replace(/\r?\n/g, ' ');
 
 /** アップロードできる画像の大きさの上限（20 MiB）。書く画面も、送る前にこれで確かめる */
 export const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
@@ -4693,7 +4697,7 @@ export const contract = {
       method: 'GET',
       path: '/search',
       summary: 'ノートの全文検索',
-      description: `q を公開中の版の題か本文で探す。match が literal（省いたとき）なら q をそのまま（続けて）含むノート、all なら q を空白（全角の空白も）で区切った語がどれも題か本文にあるノート（語ごとに題と本文のどちらでもよく、順は問わない。${SEARCH_TERMS_MAX} 語まで）を返す。partial は all と同じ探し方で、q の識別子（ERR_42・v1.2 のような数字を含む英数字の並び）の途中にも一致する（番号を最後まで覚えていないときに使う）。hybrid（おすすめ）は、all と同じ語の照合の全文検索（並びは sort が relevance のときと同じ）と、q の意味が近い節を探す意味検索（自分で動かす推論サーバーで q を埋め込み、ノートごとに一番近い節。書いた人が古いとしたノートは、すぐ後ろの 3 件までの、古いとしていないノートの後ろにする）の上位 50 件ずつを、RRF（経路ごとの順位 r の 1/(60+r) の和。同点は全文の順位・意味の順位・ID の順）で 1 つの並びにして返す（片方だけで見つけたノートも返す。意味が遠い節は使わないので、関係のない質問なら 0 件になる）。hybrid は、target が title か、sort が updated なら使えない（400。all・partial・literal で探す）。hybrid で target が withAttachments なら、全文検索も意味検索も添付ファイルの文字を含めて探す（意味検索で使うのは 1 ファイルの先頭から最大で 6 万文字まで。CSV と TSV は、意味検索では使わない。埋め込みは文字の読み取りのあとに作るので、大きいファイルほど遅れて見つかる）。hybrid の結果の foundBy は見つけた経路（fulltext・semantic・both）で、意味検索だけで見つけた結果は matchedIn と coverage が semantic、excerpt はその節の本文の書き出し、heading はその節の見出しで、語の一致したところではない（近い節が添付ファイルにあれば、heading の代わりに attachments にそのファイルと節の書き出しを添える）。q の識別子は、all と、hybrid の全文検索では識別子全体で照合し（ERR_42 は ERR_420・ERR_42A・XERR_42 に、v1.2 は v1.20・v1.2.3 に一致しない）、意味検索ではその識別子を含む節（題・見出しの階層・節の本文）だけを使う。q が識別子だけなら意味検索をしない（semanticSearch が skipped）。意味検索を使えなければ（推論サーバーや索引の障害、索引を作っている途中、設定がない）、同じ絞り込みと識別子の照合のまま全文検索だけで返し、semanticSearch を unavailable にする（使えたら searched。ほかの match では含めない）。unavailable のときだけ semanticReason に notConfigured（未設定）、notBuilt（索引未作成）、temporary（一時障害）、continued（全文検索の続き）を返す。hybrid で統合した範囲を読み終えた続きは、全文検索の上位の外を、統合した並びに出したノートを除いて返す。どこで一致したか（matchedIn。読む画面に出る本文の 1 つの節は body、語が別々の節に散れば sections、リンクの行き先など原文にだけある文字だけなら source、題だけなら title）と、語がどこでそろったか（coverage。どの語も題にあれば title、本文の 1 つの節にどの語もあれば section、題にない語が 1 つの節にそろえば titleAndSection、節に散れば sections、原文にだけあれば source）を添える。body なら、抜粋（excerpt）に出る一致したところを含む節の見出し（heading）も添える（最初の見出しより前と、見出しのない本文では添えない）。sections なら節ごとの抜粋（excerpts）を添え、1 つの節には決めない。下書きは探さない。日本語は 1 文字から語の途中にも一致し、英字の大文字と小文字は区別しない。target が title なら、どの語も題にあるノートだけを返す。target が withAttachments なら、語ごとに題・本文・添付ファイルの文字のどれかにあればよい。探すファイルは、アップロードした人が自分で書き入れた、公開中の版の本文にあるもののうち、ジョブ処理が文字を読み取れた PDF・Office ファイル（docx・pptx）・HTML・テキスト（CSV を含む）（読み取りはアップロードから 1 分ほどで、検索に出るのはその${PUBLISH_LAG}ほど後。古い形式の Office・パスワードを掛けたファイル・画像の中の文字は探さず、OCR はしない）で、ノートが読める人にはそのファイルも読める。題にも本文にもない語が添付ファイルにあれば、matchedIn と coverage を attachment にし、attachments にファイルごとの ID・ファイル名・URL・抜粋を添える（ページ番号は添えない）。どの語も題か本文にあれば、添付ファイルにあってもいままでと同じ根拠を返す。添付ファイルを含めて探せなかったときは、題と本文だけで探した結果を返し、attachmentSearch を failed にする（探せたら searched。ほかの target では含めない）。period（7d・30d）を付けると、公開中の版を公開した日時が、最初のページを読んだ時刻からその日数前以降のものだけを返す（続きのページも同じ時刻から数える）。並びは sort が relevance（省いたとき）なら題に含むもの（語に分けて探すなら、すべての語を題に含むもの）が先で、同じなら書いた人が古いとしていないもの（status が normal）が先、それも同じなら公開した日時の新しい順、updated なら題に含むかと古いかによらず公開した日時の新しい順（どちらも同じなら ID の大きい順）。閲覧数やいいねは並びに使わない。返すのは公開ノート・自分の非公開ノート・自分が読める人に指定されたノートで、ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。scope が bookmarks なら、自分（トークンなら持ち主）がブックマークしたノートの中だけから探す（並び・ページ送りは同じ。ブックマークの一覧 GET /me/bookmarks のブックマークした順とは別）。${TAG_FILTER}。索引は公開してから${PUBLISH_LAG}ほどで作り直す。索引が古いと、続きがあっても limit 件より少なく返すことがある。続きは、応答の nextCursor を cursor に付け、同じ q・match・絞り込み・sort・target・period・scope で読む。cursor を作ったときと条件が違えば（探す語（hybrid なら q そのもの）・識別子を全体で照合するか・hybrid かどうか・author・tag・sort・target・period・scope のどれか）400 なので、条件を変えたら cursor を付けずに先頭から読む。hybrid の続きは最初のページと同じ並び（意味検索の索引の世代と、全文検索だけで並べたか）で読み、続きを読むときにその並びを作れなければ（意味検索を使えなくなった、索引の世代が変わった）400 なので、cursor を付けずに先頭から読む。paraphrases は、管理者が登録した言い換えの辞書で q の言い方を替えた言葉（言い換えの提案。${SEARCH_PARAPHRASES_MAX} 個まで）で、結果には混ぜない。q の識別子（ERR_42・v1.2 のような数字を含む英数字の並び）は言い換えた言葉にもそのまま残すので、違う番号の手順は出ない。関連候補を読むときは、提案の q を同じ条件のまま q に送り、元の言葉の結果とは分けて示す`,
+      description: `q を公開中の版の題か本文で探す。match が literal（省いたとき）なら q をそのまま（続けて）含むノート、all なら q を空白（全角の空白も）で区切った語がどれも題か本文にあるノート（語ごとに題と本文のどちらでもよく、順は問わない。${SEARCH_TERMS_MAX} 語まで）を返す。partial は all と同じ探し方で、q の識別子（ERR_42・v1.2 のような数字を含む英数字の並び）の途中にも一致する（番号を最後まで覚えていないときに使う）。hybrid（おすすめ）は、all と同じ語の照合の全文検索（並びは sort が relevance のときと同じ）と、q の意味が近い節を探す意味検索（自分で動かす推論サーバーで q を埋め込み、ノートごとに一番近い節。書いた人が古いとしたノートは、すぐ後ろの 3 件までの、古いとしていないノートの後ろにする）の上位 50 件ずつを、RRF（経路ごとの順位 r の 1/(60+r) の和。同点は全文の順位・意味の順位・ID の順）で 1 つの並びにして返す（片方だけで見つけたノートも返す。意味が遠い節は使わないので、関係のない質問なら 0 件になる）。hybrid は、target が title か、sort が updated なら使えない（400。all・partial・literal で探す）。hybrid で target が withAttachments なら、全文検索では添付ファイルの名前と文字を、意味検索では添付ファイルの文字を含めて探す（意味検索で使うのは 1 ファイルの先頭から最大で 6 万文字まで。CSV と TSV は、意味検索では使わない。埋め込みは文字の読み取りのあとに作るので、大きいファイルほど遅れて見つかる）。hybrid の結果の foundBy は見つけた経路（fulltext・semantic・both）で、意味検索だけで見つけた結果は matchedIn と coverage が semantic、excerpt はその節の本文の書き出し、heading はその節の見出しで、語の一致したところではない（近い節が添付ファイルにあれば、heading の代わりに attachments にそのファイルと節の書き出しを添える）。q の識別子は、all と、hybrid の全文検索では識別子全体で照合し（ERR_42 は ERR_420・ERR_42A・XERR_42 に、v1.2 は v1.20・v1.2.3 に一致しない）、意味検索ではその識別子を含む節（題・見出しの階層・節の本文）だけを使う。q が識別子だけなら意味検索をしない（semanticSearch が skipped）。意味検索を使えなければ（推論サーバーや索引の障害、索引を作っている途中、設定がない）、同じ絞り込みと識別子の照合のまま全文検索だけで返し、semanticSearch を unavailable にする（使えたら searched。ほかの match では含めない）。unavailable のときだけ semanticReason に notConfigured（未設定）、notBuilt（索引未作成）、temporary（一時障害）、continued（全文検索の続き）を返す。hybrid で統合した範囲を読み終えた続きは、全文検索の上位の外を、統合した並びに出したノートを除いて返す。どこで一致したか（matchedIn。読む画面に出る本文の 1 つの節は body、語が別々の節に散れば sections、リンクの行き先など原文にだけある文字だけなら source、題だけなら title）と、語がどこでそろったか（coverage。どの語も題にあれば title、本文の 1 つの節にどの語もあれば section、題にない語が 1 つの節にそろえば titleAndSection、節に散れば sections、原文にだけあれば source）を添える。body なら、抜粋（excerpt）に出る一致したところを含む節の見出し（heading）も添える（最初の見出しより前と、見出しのない本文では添えない）。sections なら節ごとの抜粋（excerpts）を添え、1 つの節には決めない。下書きは探さない。日本語は 1 文字から語の途中にも一致し、英字の大文字と小文字は区別しない。target が title なら、どの語も題にあるノートだけを返す。target が withAttachments なら、語ごとに題・本文・添付ファイルの名前・取り出した文字のどれかにあればよい。探すファイルは、アップロードした人が自分で書き入れた、公開中の版の本文にあるもののうち、ジョブ処理が文字を読み取れた PDF・Office ファイル（docx・pptx）・HTML・テキスト（CSV を含む）（読み取りはアップロードから 1 分ほどで、検索に出るのはその${PUBLISH_LAG}ほど後。古い形式の Office・パスワードを掛けたファイル・画像の中の文字は探さず、OCR はしない）で、ノートが読める人にはそのファイルも読める。題にも本文にもない語が添付ファイルにあれば、matchedIn と coverage を attachment にし、attachments に一致したすべてのファイルの ID・ファイル名・URL・抜粋を本文の順に添える（ファイル名だけの一致なら抜粋は空文字列。ページ番号は添えない）。どの語も題か本文にあれば、添付ファイルにあってもいままでと同じ根拠を返す。添付ファイルを含めて探せなかったときは、題と本文だけで探した結果を返し、attachmentSearch を failed にする（探せたら searched。ほかの target では含めない）。period（7d・30d）を付けると、公開中の版を公開した日時が、最初のページを読んだ時刻からその日数前以降のものだけを返す（続きのページも同じ時刻から数える）。並びは sort が relevance（省いたとき）なら題に含むもの（語に分けて探すなら、すべての語を題に含むもの）が先で、同じなら書いた人が古いとしていないもの（status が normal）が先、それも同じなら公開した日時の新しい順、updated なら題に含むかと古いかによらず公開した日時の新しい順（どちらも同じなら ID の大きい順）。閲覧数やいいねは並びに使わない。返すのは公開ノート・自分の非公開ノート・自分が読める人に指定されたノートで、ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。scope が bookmarks なら、自分（トークンなら持ち主）がブックマークしたノートの中だけから探す（並び・ページ送りは同じ。ブックマークの一覧 GET /me/bookmarks のブックマークした順とは別）。${TAG_FILTER}。索引は公開してから${PUBLISH_LAG}ほどで作り直す。索引が古いと、続きがあっても limit 件より少なく返すことがある。続きは、応答の nextCursor を cursor に付け、同じ q・match・絞り込み・sort・target・period・scope で読む。cursor を作ったときと条件が違えば（探す語（hybrid なら q そのもの）・識別子を全体で照合するか・hybrid かどうか・author・tag・sort・target・period・scope のどれか）400 なので、条件を変えたら cursor を付けずに先頭から読む。hybrid の続きは最初のページと同じ並び（意味検索の索引の世代と、全文検索だけで並べたか）で読み、続きを読むときにその並びを作れなければ（意味検索を使えなくなった、索引の世代が変わった）400 なので、cursor を付けずに先頭から読む。paraphrases は、管理者が登録した言い換えの辞書で q の言い方を替えた言葉（言い換えの提案。${SEARCH_PARAPHRASES_MAX} 個まで）で、結果には混ぜない。q の識別子（ERR_42・v1.2 のような数字を含む英数字の並び）は言い換えた言葉にもそのまま残すので、違う番号の手順は出ない。関連候補を読むときは、提案の q を同じ条件のまま q に送り、元の言葉の結果とは分けて示す`,
       tags: ['search'],
     })
     .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4706,7 +4710,7 @@ export const contract = {
           /** 持ち主のユーザー名 */
           author: z.string().optional(),
           tag: z.string().optional(),
-          /** 語を探すところ。any は題か本文、title は題だけ、withAttachments は題か本文か添付ファイルの文字 */
+          /** 語を探すところ。any は題か本文、title は題だけ、withAttachments は題か本文か添付ファイルの名前・文字 */
           target: searchTarget.default(DEFAULT_SEARCH_TARGET),
           /** 公開した日時で絞る期間。最初のページを読んだ時刻から数える */
           period: searchPeriod.optional(),
@@ -4755,10 +4759,18 @@ export const contract = {
         /** q の言い換えの提案（searchParaphrase）。辞書の順に SEARCH_PARAPHRASES_MAX 個まで。ページによらず同じ */
         paraphrases: z.array(searchParaphrase).max(SEARCH_PARAPHRASES_MAX),
         /**
-         * target が withAttachments のときだけ含める。searched は添付ファイルの文字も探した。failed は添付ファイルを含めて探せず、
+         * target が withAttachments のときだけ含める。searched は添付ファイルの名前と文字も探した。failed は添付ファイルを含めて探せず、
          * 題と本文だけで探した結果を返した（添付ファイルにだけある語のノートが抜けている）
          */
         attachmentSearch: z.enum(['searched', 'failed']).optional(),
+        /** 画面の添付検索の先頭ページのみ。本人が過去 24 時間に送った読み取り対象の件数。文字がないものも unreadable に含む */
+        recentUploads: z
+          .object({
+            pending: z.int().nonnegative(),
+            unreadable: z.int().nonnegative(),
+            read: z.int().nonnegative(),
+          })
+          .optional(),
         /**
          * match が hybrid のときだけ含める。searched は意味検索の候補も並びに使った。skipped は q が識別子だけなので意味検索をしなかった
          * （識別子は文字列の一致を優先する）。unavailable は意味検索を使えず（推論サーバーや索引の障害、索引を作っている途中、設定がない）、
