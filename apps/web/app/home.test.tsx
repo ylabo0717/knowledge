@@ -5,12 +5,7 @@ import { WithMessages, wordsIn } from '../i18n/testing';
 import type { MyFollows, NoteSummary } from '../lib/api';
 import ja from '../messages/ja.json';
 
-const me = {
-  id: 'u-me',
-  handle: 'taro',
-  displayName: '太郎',
-  disabled: false,
-};
+const me = { id: 'u-me', handle: 'taro', displayName: '太郎', disabled: false };
 const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };
 const note = (id: string, title: string, author = bob): NoteSummary => ({
   id,

@@ -22,6 +22,8 @@ export const siteGuideSeen = {
  * 記録できなければ、次にページを読み込んだときにまた出て閉じ直せるので、失敗は知らせない
  */
 export async function markSiteGuideSeen(): Promise<void> {
+  // 隠して残した案内のページをまた出すと、エフェクトが動き直す
+  if (seen) return;
   seen = true;
   for (const listener of listeners) listener();
   try {

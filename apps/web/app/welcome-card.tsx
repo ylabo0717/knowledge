@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useSyncExternalStore } from 'react';
 import { Button } from '../components/ui/button';
 import { InfoIcon, XIcon } from '../components/ui/icons';
+import { HELP_PATH } from '../lib/help';
 import { markSiteGuideSeen, siteGuideSeen } from '../lib/site-guide-seen';
 import { linkButton, noticeBox, textLink } from './styles';
 
@@ -38,7 +39,7 @@ export function WelcomeCard() {
           <InfoIcon />
           {t('read')}
         </Link>
-        <Link href="/help" className={textLink}>
+        <Link href={HELP_PATH} className={textLink}>
           {t('help')}
         </Link>
       </p>
