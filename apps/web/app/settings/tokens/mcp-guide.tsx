@@ -72,7 +72,7 @@ export function McpGuide({ secret }: { secret: string | null }) {
 function CopyRow({ value, label }: { value: string; label: string }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <code className={`${copyValue} whitespace-pre-wrap`}>{value}</code>
+      <code className={copyValue}>{value}</code>
       {/* 値が変わったら「コピーしました」を消す */}
       <CopyButton key={value} value={value} label={label} />
     </div>
