@@ -1884,7 +1884,7 @@
     "update": "Readers and AI references update every 10 minutes. A zero with views today or yesterday appears as pending.",
     "pending": "Pending",
     "comments": "Comments",
-    "conversation": "Read {count} comments on #{number}",
+    "conversation": "Read {count, plural, one {# comment} other {# comments}} on #{number}",
     "noteTable": "Readers and reactions by note",
     "write": "Write a new note",
     "none": "No published notes yet.",
@@ -1906,11 +1906,10 @@
     "close": "Show top notes only"
   },
   "YearReview": {
-    "distinct": " (unique per year)",
     "heading": "{year} in review",
     "back": "Back to my page",
     "written": "Notes written",
-    "readers": "Readers",
+    "readers": "Unique readers this year",
     "topNotes": "Most read notes",
     "longRead": "Still being read",
     "readerCount": "{readers, plural, one {# person} other {# people}}",

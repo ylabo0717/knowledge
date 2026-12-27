@@ -1884,7 +1884,7 @@
     "update": "読者数と AI 参照回数は 10 分ごとに更新します。読者数が 0 でも昨日か今日の閲覧がある場合は「集計待ち」と表示します。",
     "pending": "集計待ち",
     "comments": "コメント",
-    "conversation": "#{number} のコメント {count}件を読む",
+    "conversation": "#{number} のコメント {count} 件を読む",
     "noteTable": "ノート別の読者数と反応の表",
     "write": "新しいノートを書く",
     "none": "公開したノートはまだありません。",
@@ -1906,11 +1906,10 @@
     "close": "上位だけを表示"
   },
   "YearReview": {
-    "distinct": "（年内の重複なし）",
     "heading": "{year} 年のふりかえり",
     "back": "マイページに戻る",
     "written": "書いたノート",
-    "readers": "読んでくれた人",
+    "readers": "年間の読者数（重複なし）",
     "topNotes": "よく読まれたノート",
     "longRead": "長く読まれているノート",
     "readerCount": "{readers, number} 人",
