@@ -29,7 +29,7 @@ export async function renderPreview(
   words: BodyWords,
   t: Words<'BodyEditor'>,
   errorMessage: ApiErrorMessage,
-  options: { idPrefix?: string; publicLinks?: boolean } = {},
+  options: Omit<Parameters<typeof browserApi.preview>[0], 'markdown'> = {},
 ): Promise<Rendered<Shown>> {
   const result = await safe(browserApi.preview({ markdown, ...options }));
   if (result.error === null) {
