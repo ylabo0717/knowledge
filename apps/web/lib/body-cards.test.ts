@@ -149,6 +149,33 @@ describe('withCards', () => {
 });
 
 describe('withCardsAndPreviews', () => {
+  it('開けないリンクの表示、検索、編集者向けの一覧に元の記号を使う', async () => {
+    const { api } = countingApi();
+    const name = '`pnpm check`';
+    const input = wikilink(unreadable).replaceAll('設計', '&#x60;pnpm check&#x60;');
+    const shown = await withCardsAndPreviews(input, api, jaBodyWords);
+    expect(shown.html).toContain('現在開けません。「`pnpm check`」を検索');
+    expect(shown.html).toContain(encodeURIComponent(name).replace('%20', '+'));
+    expect(shown.unavailableLinks[0]?.name).toBe(name);
+  });
+
+  it('読み直した時点で開けないリンクを箇所ごとに示し、戻ったら印を外す', async () => {
+    const { api } = countingApi();
+    const input = wikilink(unreadable) + wikilink(unreadable);
+    const missing = await withCardsAndPreviews(input, api, jaBodyWords);
+    expect(missing.html.match(/現在開けません/g)).toHaveLength(2);
+    expect(missing.html).toContain(encodeURIComponent('設計'));
+    expect(missing.unavailableLinks).toHaveLength(2);
+    api.notes.linkPreviews = async () => ({ notes: [note(unreadable)] });
+    expect((await withCardsAndPreviews(input, api, jaBodyWords)).unavailableLinks).toEqual([]);
+  });
+
+  it('下見の上限を超えたリンク先をカードで取得しても、参照切れにはしない', async () => {
+    const { api } = countingApi();
+    const html =
+      slot(idOf(99)) + idsFrom(1, LINK_PREVIEW_MAX).map(wikilink).join('') + wikilink(idOf(99));
+    expect((await withCardsAndPreviews(html, api, jaBodyWords)).unavailableLinks).toEqual([]);
+  });
   it('カードと内部リンクの下見のノートを、重複を除いて 1 回でまとめて取る', async () => {
     const { api, noteRequests } = countingApi();
     const html = slot(idOf(1)) + slot(idOf(2)) + wikilink(idOf(2)) + wikilink(idOf(3));

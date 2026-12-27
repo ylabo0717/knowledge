@@ -389,6 +389,17 @@ export async function listBacklinks(
   return deps.notes.listBacklinks(id, viewer.userId);
 }
 
+export async function titleCandidates(
+  deps: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  titles: string[],
+) {
+  const matches = await deps.notes.findPublishedByTitles(titles, viewer.userId);
+  return matches
+    .map(({ note: { id, title, number } }) => ({ id, title, number }))
+    .sort((a, b) => a.number - b.number);
+}
+
 /**
  * 内部リンクの下見（GET /notes/link-previews）。ids のノートのうち、いま viewer に並べる公開したノート（一覧と同じ isListedFor。
  * 管理者でも他人の非公開ノートは返さない）の公開中の版の見出しと抜粋を、送った順に重複なく返す。読めないノートは含めない。
@@ -949,7 +960,7 @@ export type PublishNoteResult =
  * 本文に秘密情報があるか、長すぎて調べきれなければ、人の公開は confirmSecrets を付けるまで止め、AI の公開は断る。
  * 公開する本文はここで HTML に変換する（自動保存では変換しない）。下書きのタグ・絵文字・AI 生成の印も、公開した版のものとしてほかの人に見えるようになる。変換が時間の上限までに終わらなければ、人も AI も公開できない。
  * 本文の内部リンクは、公開する人と、このノートを書いたことのある人の全員に読める公開したノートの ID に解決し、[[タイトル]] はその ID を HTML に書き込むので、リンク先を改題してもリンクは切れない
- * （解決の決まりは NoteRepository.resolveLinks）。見つからなかったリンクは、このノートを公開し直すまで未作成のまま。
+ * （解決の決まりは NoteRepository.resolveLinks）。未作成のリンクは保存した HTML に残し、読む画面で読者ごとに候補を確かめる。
  * 解決したリンク先は重複なく、本文で最初に出てくるリンクのまわり（節の見出しと一文）を添えて、バックリンクのために保存する。
  * 本文で呼んだ人（@ユーザー名）も、呼んだ所の一文と一緒に、通知のために保存する。
  * 本文の書き出し（抜粋）も、内部リンクの下見のために公開する版に保存する。

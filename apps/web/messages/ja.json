@@ -1279,6 +1279,12 @@
     "aiReferences": "AI からの参照 {aiReferences, number} 回"
   },
   "BodyCards": {
+    "unavailableLink": "現在開けません。「{name}」を検索",
+    "reviewLinks": "確認が必要なリンク {count} 件",
+    "createNote": "新規作成",
+    "matchingTitles": "同名の候補",
+    "search": "検索",
+
     "kind": {
       "text": "テキスト",
       "video": "動画",

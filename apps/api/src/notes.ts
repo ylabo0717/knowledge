@@ -50,6 +50,7 @@ import {
   setPin,
   type TrashListItem,
   takeOverEditing,
+  titleCandidates,
   trashNote,
   updateNote,
   type Viewer,
@@ -391,6 +392,12 @@ export function notesRouter(deps: AppDeps) {
             throw errors.REVISION_CHANGED({ data: { revision: result.revision } });
         }
       }),
+    titleCandidates: os.notes.titleCandidates
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(async ({ context, input }) => ({
+        notes: await titleCandidates(deps, context.viewer, input.titles),
+      })),
     linkPreviews: os.notes.linkPreviews
       .use(signedIn(deps))
       .use(requireScope)

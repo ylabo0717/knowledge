@@ -3577,6 +3577,32 @@ export const contract = {
       )
       .output(noteConnections),
 
+    titleCandidates: reader
+      .route({
+        method: 'POST',
+        path: '/notes/title-candidates',
+        summary: '題が一致するノートの候補',
+        description:
+          '公開中の題が titles のどれかと完全に一致するノートを返す。GET /notes に並ぶ公開済みのノートだけを対象とし、同名の候補もすべて返す。閲覧として記録しない。',
+        tags: ['notes'],
+      })
+      .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+      .input(
+        z.object({
+          titles: z
+            .array(z.string().min(1).max(NOTE_TITLE_MAX_LENGTH))
+            .min(1)
+            .max(LINK_PREVIEW_MAX),
+        }),
+      )
+      .output(
+        z.object({
+          notes: z.array(
+            z.object({ id: z.guid(), title: z.string(), number: z.number().int().positive() }),
+          ),
+        }),
+      ),
+
     linkPreviews: reader
       .route({
         method: 'GET',

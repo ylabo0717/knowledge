@@ -17,6 +17,7 @@ import { isCoEditor } from '../../../lib/co-editing';
 import { commentLinkPath, parseCommentLink } from '../../../lib/comment-link';
 import { editorModeOf } from '../../../lib/editor-mode';
 import { getBodyWords } from '../../../lib/get-note-words';
+import { refreshMissingLinks } from '../../../lib/missing-links';
 import { ageNotice } from '../../../lib/note-age';
 import { commentHint, likeHint } from '../../../lib/note-display';
 import { DEFAULT_NOTE_EMOJI } from '../../../lib/note-emoji';
@@ -221,7 +222,13 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
   const cardApi = sharingFiles(api);
   // 本文のノートとファイルのカード、内部リンクの下見は、読む人ごとに読めるかが違うので、キャッシュの後に本人の Cookie で取って埋める。
   // カードと下見のノートはまとめて取る（閲覧に数えない）
-  const body = published.then((shown) => withCardsAndPreviews(shown.html, cardApi, words));
+  const body = published.then(async (shown) =>
+    withCardsAndPreviews(
+      await refreshMissingLinks(shown.html, api.notes, words.cards, words.locale),
+      cardApi,
+      words,
+    ),
+  );
   // 「この節の関連」を付ける節。ボタンも本文の行の間に置くので本文と一緒に待つが、遅ければ待たずにボタンなしで出す。
   // 本文を待たずに、読めるかを確かめたときの版で取り始める。その間に公開し直されて本文が別の版になったら使わない
   const connections = connectionsInTime(
@@ -255,25 +262,32 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
   const authorProfile = sectionForPage(here, api.users.get({ handle: current.author.handle }));
   const findFile = (fileId: string) => cardApi.attachments.get({ id: fileId });
   // 本文と、本文より上に出すもの（編集できる人への案内）だけを待つ。カードと内部リンクの「概要」は本文の行の中に置くので、後から足すと読んでいる行が動く
-  const [note, { html, previews }, found, unavailable, draft, insight, reader, author, opened] =
-    await Promise.all([
-      published,
-      body,
-      connections,
-      // 表示できない添付は、差し替えられる（編集できる）人にだけ案内する。
-      // 編集できるかは版によらないので、本文を待たずに最初の取得で決めて並べて取る
-      (async () =>
-        current.permissions.edit ? unavailableFiles((await published).html, findFile) : [])(),
-      // 未公開の変更の知らせに使う。取れなければ出さない
-      current.permissions.edit ? findForPage(here, sectionData(api.notes.getDraft({ id }))) : null,
-      // 読まれた数は書いた本人にだけ見せる。取れなければ出さない
-      current.permissions.manage
-        ? findForPage(here, sectionData(api.notes.insights({ id })))
-        : null,
-      me,
-      authorProfile,
-      opening,
-    ]);
+  const [
+    note,
+    { html, previews, unavailableLinks },
+    found,
+    unavailable,
+    draft,
+    insight,
+    reader,
+    author,
+    opened,
+  ] = await Promise.all([
+    published,
+    body,
+    connections,
+    // 表示できない添付は、差し替えられる（編集できる）人にだけ案内する。
+    // 編集できるかは版によらないので、本文を待たずに最初の取得で決めて並べて取る
+    (async () =>
+      current.permissions.edit ? unavailableFiles((await published).html, findFile) : [])(),
+    // 未公開の変更の知らせに使う。取れなければ出さない
+    current.permissions.edit ? findForPage(here, sectionData(api.notes.getDraft({ id }))) : null,
+    // 読まれた数は書いた本人にだけ見せる。取れなければ出さない
+    current.permissions.manage ? findForPage(here, sectionData(api.notes.insights({ id }))) : null,
+    me,
+    authorProfile,
+    opening,
+  ]);
   const book = opened && openBook(opened, note.id);
   const ai = aiLabel(note);
   const target = { title: displayTitle(note.title), number: note.number };
@@ -407,6 +421,18 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
             </>
           )}
           <UnavailableFiles files={unavailable} />
+          {note.permissions.edit && unavailableLinks.length > 0 && (
+            <details className={notice}>
+              <summary>{words.cards('reviewLinks', { count: unavailableLinks.length })}</summary>
+              <ol>
+                {unavailableLinks.map(({ anchor, name }) => (
+                  <li key={anchor}>
+                    <a href={`#${anchor}`}>{name}</a>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          )}
           {note.tags.length > 0 && (
             <ul
               className={`${tagList} m-0 mt-4 justify-center print:hidden`}

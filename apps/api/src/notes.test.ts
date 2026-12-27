@@ -2042,6 +2042,16 @@ describe('GET /notes/link-previews', () => {
     return { ...s, alice, bob, ids, query, previews };
   };
 
+  it('題を一括で照合し、読める同名の候補だけを返す', async () => {
+    const { request, alice, ids } = await withNotes();
+    const response = await request('/notes/title-candidates', alice, {
+      titles: ['環境構築', '非公開', '書きかけ', '捨てた'],
+    });
+    expect(response.status).toBe(200);
+    const { notes } = (await response.json()) as { notes: { id: string }[] };
+    expect(notes.map((note) => note.id).sort()).toEqual([ids.alicePublic, ids.bobPublic].sort());
+  });
+
   it('読めるノートの公開中の版を、一覧と同じ形に抜粋を足して、送った順に重ねずに返す。同じ題のノートも ID で分ける', async () => {
     const { request, alice, ids, previews } = await withNotes();
     const listed = (await (await request('/notes', alice)).json()) as { notes: { id: string }[] };

@@ -170,6 +170,7 @@ const semanticSearchSettings = { url: '', model: '', revision: '', minSimilarity
 /** 本文を送る操作の本文 */
 const BODIES: Record<string, Record<string, unknown>> = {
   'POST /me/notes.zip': { mode: 'all' },
+  'POST /notes/title-candidates': { titles: ['環境構築'] },
   'POST /notes': { title: '題', markdown: '本文' },
   'PATCH /notes/{id}': { markdown: '書き直した本文' },
   'POST /notes/{id}/views': {},
