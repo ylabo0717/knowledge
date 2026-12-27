@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { renderNote } from '@knowledge/markdown';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -89,11 +90,13 @@ afterEach(async () => {
 });
 
 it.each([
+  ['[メモ](未定 南館の会議室で) 東館', '[メモ](未定 南館の会議室で) 東館'],
+  ['[注](補足 [資料](https://x) 南館', '[注](補足 資料 南館'],
   ['[メモ](未定 南館の会議室で', '[メモ](未定 南館の会議室で'],
   ['\\![資料](https://x)', '!資料'],
   ['`a[0](x)` 南館', 'a[0](x) 南館'],
 ])('コメントの操作名で、リンクでない文字を残す（%s）', async (body, expected) => {
-  await show(null, [{ ...comment('c-1'), body, html: `<p>${expected}</p>`, replies: [] }]);
+  await show(null, [{ ...comment('c-1'), body, html: (await renderNote(body)).html, replies: [] }]);
   expect(document.querySelector('article')?.getAttribute('aria-label')).toBe(
     `佐藤のコメント ${expected} #1`,
   );
@@ -113,7 +116,19 @@ it('リンク名の内側に角括弧があっても、行き先を読まない'
   );
 });
 
-it('長いリンクの途中で抜粋の処理を止め、行き先もその先の文も読まない', async () => {
+it.each([' '.repeat(2048), '<span></span>'.repeat(256)])(
+  '抜粋の上限より後ろの文を操作名に含めない',
+  async (padding) => {
+    await show(null, [
+      { ...comment('c-1'), body: '南館 東館', html: `<p>南館${padding}東館</p>`, replies: [] },
+    ]);
+    expect(document.querySelector('article')?.getAttribute('aria-label')).toBe(
+      '佐藤のコメント 南館 #1',
+    );
+  },
+);
+
+it('長いリンクでも行き先を省き、その先に表示される文を読む', async () => {
   const url = `https://example.com/${'a'.repeat(2048)}`;
   await show(null, [
     {
@@ -124,7 +139,7 @@ it('長いリンクの途中で抜粋の処理を止め、行き先もその先�
     },
   ]);
   expect(document.querySelector('article')?.getAttribute('aria-label')).toBe(
-    '佐藤のコメント 資料 #1',
+    '佐藤のコメント 資料 南館 #1',
   );
 });
 

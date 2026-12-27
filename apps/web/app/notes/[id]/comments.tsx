@@ -13,6 +13,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -403,59 +404,6 @@ function Thread({
   );
 }
 
-/** 行き先の閉じ括弧を探す。URL の中の括弧は対にして数える */
-function destinationEnd(source: string, from: number) {
-  let depth = 1;
-  for (let i = from; i < source.length; i++) {
-    if (source[i] === '\\') i++;
-    else if (source[i] === '(') depth++;
-    else if (source[i] === ')' && --depth === 0) return i;
-  }
-  return -1;
-}
-
-/** 操作名にはリンクの文字と画像の説明だけを残す。長い添付先もあるので、冒頭だけを一度たどる */
-function commentExcerpt(body: string) {
-  const source = body.slice(0, 1024);
-  const text: string[] = [];
-  const brackets: number[] = [];
-  for (let i = 0; i < source.length; i++) {
-    const c = source.charAt(i);
-    if (c === '\\' && i + 1 < source.length && /[\\[\]()|!]/.test(source.charAt(i + 1))) {
-      i++;
-      text.push(source.charAt(i));
-    } else if (c === '`') {
-      const ticks = source.slice(i).match(/^`+/)?.[0] ?? c;
-      const end = source.indexOf(ticks, i + ticks.length);
-      if (end < 0) {
-        text.push(ticks);
-        i += ticks.length - 1;
-      } else {
-        text.push(source.slice(i + ticks.length, end));
-        i = end + ticks.length - 1;
-      }
-    } else if (c === '[' || (c === '!' && source[i + 1] === '[')) {
-      brackets.push(text.length);
-      text.push(c === '!' ? '![' : '[');
-      if (c === '!') i++;
-    } else if (c === ']') {
-      const start = brackets.pop();
-      if (start !== undefined && source[i + 1] === '(') {
-        const end = destinationEnd(source, i + 2);
-        // 本文でも閉じていないならリンクではない。抜粋の上限で切れただけなら行き先を省く。
-        if (end < 0 && source.length === body.length) {
-          text.push(source.slice(i));
-          break;
-        }
-        text[start] = '';
-        if (end < 0) break;
-        i = end;
-      } else text.push(c);
-    } else text.push(c);
-  }
-  return Array.from(text.join('').replace(/\s+/g, ' ').trim()).slice(0, 32).join('');
-}
-
 /** 1 つのコメントの吹き出し。上に書いた人と日時、下に操作を置く。いいねと「リンクをコピー」と、onReply があれば「返信」を、自分のコメントなら「編集」と「削除」を出す */
 function CommentItem({
   position,
@@ -487,7 +435,7 @@ function CommentItem({
   const [error, setError] = useState<string | null>(null);
   const name = authorName(comment.author);
   const ai = commentAiLabel(comment, t);
-  const excerpt = commentExcerpt(comment.body);
+  const [excerpt, setExcerpt] = useState('');
   const target = t('target', { name, excerpt, position });
   const { userId } = useContext(CommentWriter);
   const mine = comment.author.id === userId;
@@ -541,7 +489,7 @@ function CommentItem({
           {opened ? (
             <EditForm comment={opened} reload={reload} onClose={closeEditor} />
           ) : (
-            <CommentHtml html={comment.html} lang={bodyLang(comment.body)} />
+            <CommentHtml onExcerpt={setExcerpt} html={comment.html} lang={bodyLang(comment.body)} />
           )}
         </div>
         {!opened && (
@@ -670,8 +618,44 @@ function EditForm({
 }
 
 /** コメントの本文。書いたときに API がノートの公開と同じやり方で変換・無害化した HTML を、読む画面の本文と同じ見た目で出す */
-function CommentHtml({ html, lang }: { html: string; lang: Locale }) {
-  return <BodyHtml className="note-body my-1" lang={lang} html={html} />;
+function CommentHtml({
+  html,
+  lang,
+  onExcerpt,
+}: {
+  html: string;
+  lang: Locale;
+  onExcerpt: (text: string) => void;
+}) {
+  const body = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 編集で html が変わったら、描き直した本文から操作名の抜粋を取り直す
+  useLayoutEffect(() => {
+    if (body.current) onExcerpt(commentExcerpt(body.current));
+  }, [html, onExcerpt]);
+  return <BodyHtml ref={body} className="note-body my-1" lang={lang} html={html} />;
+}
+
+/** Markdown の解釈は表示とそろえ、リンクの文字と画像の説明を読む。長文でも本文全体や行き先を取り出さない */
+function commentExcerpt(body: HTMLElement) {
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) =>
+      node instanceof Element && node.matches('[hidden], [aria-hidden="true"], script, style')
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT,
+  });
+  let text = '';
+  for (let i = 0; i < 128 && text.length < 1024; i++) {
+    const node = walker.nextNode();
+    if (!node) break;
+    if (node instanceof Text) text += node.substringData(0, 1024 - text.length);
+    else if (node instanceof HTMLImageElement) text += node.alt.slice(0, 1024 - text.length);
+    else if (
+      node instanceof Element &&
+      node.matches('p, br, li, pre, tr, td, th, h1, h2, h3, h4, h5, h6')
+    )
+      text += ' ';
+  }
+  return Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, 32).join('');
 }
 
 /**

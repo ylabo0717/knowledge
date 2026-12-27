@@ -129,7 +129,9 @@ it('メンションの行には、呼んだ所の文を添える', async () => {
   ];
   await act(async () => bell()?.click());
   const row = document.querySelector('a[href="/notes/n-1"]');
-  expect(row?.textContent).toBe('未読: 田中さんが「手順」であなたにメンションしました');
+  expect(row?.textContent).toContain(
+    '未読: 田中さんが「手順」であなたにメンションしました @alice 見てください',
+  );
   expect(row?.nextElementSibling?.textContent).toBe('@alice 見てください');
 });
 
@@ -184,30 +186,34 @@ it('トップの「フォロー中」が見えたら、フォロー中の新着�
   expect(api.sent).toEqual([{ read: { followedThrough: 7 } }]);
 });
 
-it('同じ人が同じノートに書いたコメントを通知のリンクで区別できる', async () => {
-  api.items = ['南館', '東館'].map((excerpt) => ({
-    id: excerpt,
-    commentId: excerpt,
-    at: like.at,
-    read: false,
-    note: like.note,
-    kind: 'comment',
-    actor: { id: 'u', handle: 'sato', displayName: '佐藤', disabled: false },
-    actorType: 'human',
-    quoteExcerpt: null,
-    excerpt,
-  }));
-  await act(async () => bell()?.click());
-  const links = [...document.querySelectorAll('a')].map((a) => a.textContent);
-  const times = [...document.querySelectorAll('time')];
-  expect(times).toHaveLength(2);
-  for (const time of times) {
-    expect(time.closest('[aria-hidden="true"]')).not.toBeNull();
-    expect(links).toContainEqual(expect.stringContaining(time.title));
-  }
-  for (const excerpt of ['南館', '東館'])
-    expect(links).toContainEqual(expect.stringContaining(excerpt));
-});
+it.each(['comment', 'reply', 'mention'] as const)(
+  '同じ人が同じノートに書いた内容を通知のリンクで区別できる（%s）',
+  async (kind) => {
+    api.items = ['南館', '東館'].map((excerpt) => ({
+      id: excerpt,
+      commentId: excerpt,
+      at: like.at,
+      read: false,
+      note: like.note,
+      kind,
+      onComment: true,
+      actor: { id: 'u', handle: 'sato', displayName: '佐藤', disabled: false },
+      actorType: 'human',
+      quoteExcerpt: null,
+      excerpt,
+    }));
+    await act(async () => bell()?.click());
+    const links = [...document.querySelectorAll('a')].map((a) => a.textContent);
+    const times = [...document.querySelectorAll('time')];
+    expect(times).toHaveLength(2);
+    for (const time of times) {
+      expect(time.closest('[aria-hidden="true"]')).not.toBeNull();
+      expect(links).toContainEqual(expect.stringContaining(time.title));
+    }
+    for (const excerpt of ['南館', '東館'])
+      expect(links).toContainEqual(expect.stringContaining(excerpt));
+  },
+);
 
 it('同じノートの通知が複数あっても、押した行だけ既読にする', async () => {
   api.items = [like, { ...like, id: 'nt-2' }];

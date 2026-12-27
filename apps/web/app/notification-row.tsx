@@ -33,7 +33,7 @@ export function NotificationRow({
 }) {
   const t = useTranslations('Notifications');
   const words = useNoteWords();
-  const comment = item.kind === 'comment' || item.kind === 'reply';
+  const withExcerpt = 'excerpt' in item && (item.kind !== 'like' || item.onComment);
   const read = !isUnread(item);
   const open = () => {
     if (item.kind !== 'followed' && !item.read) readNotifications({ notificationId: item.id });
@@ -71,7 +71,7 @@ export function NotificationRow({
         >
           {!read && <span className="sr-only">{t('unread')} </span>}
           {notificationText(item, words, t)}
-          {comment && (
+          {withExcerpt && (
             <span className="sr-only">
               {' '}
               {item.excerpt} {words.formatDateTime(item.at)}
@@ -84,7 +84,7 @@ export function NotificationRow({
           </blockquote>
         )}
         {'excerpt' in item && item.excerpt !== '' && (
-          <p aria-hidden={comment} className="m-0 mt-0.5 truncate text-meta text-muted">
+          <p aria-hidden={withExcerpt} className="m-0 mt-0.5 truncate text-meta text-muted">
             {item.excerpt}
           </p>
         )}
@@ -93,7 +93,7 @@ export function NotificationRow({
             {followNewsBreakdown(item, words, t)}
           </p>
         )}
-        <p aria-hidden={comment} className="m-0 mt-0.5 text-label text-muted">
+        <p aria-hidden={withExcerpt} className="m-0 mt-0.5 text-label text-muted">
           <RelativeTime iso={item.at} />
         </p>
       </div>
