@@ -47,6 +47,7 @@ export interface NoteNumbers extends NoteViewTotals {
 
 /** 本人のノートごとの数 */
 export interface NoteInsight extends NoteNumbers {
+  readersPending: boolean;
   note: NoteSummary;
   /** 削除していないコメントの数。一覧と同じ見出しに付ける */
   comments: number;
@@ -125,6 +126,11 @@ export async function getMyInsights(deps: InsightsDeps, viewer: Viewer): Promise
     deps.comments.countMany(ids),
   ]);
 
+  const [from, to] = rollupDays(now);
+  const uncounted = ids.filter((id) => numbersOf(id).readers === 0);
+  const recent =
+    uncounted.length === 0 ? null : await deps.views.periodTotals(uncounted, { from, to });
+
   return {
     contributions: sumByDay([...revisions, ...comments]),
     contributionPeriod: contributionPeriod(now),
@@ -139,6 +145,7 @@ export async function getMyInsights(deps: InsightsDeps, viewer: Viewer): Promise
     notes: published.map((note) => ({
       note,
       ...numbersOf(note.id),
+      readersPending: (recent?.readersByNote.get(note.id) ?? 0) > 0,
       comments: commentCounts.get(note.id) ?? 0,
     })),
   };

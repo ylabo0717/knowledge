@@ -54,7 +54,7 @@ async function Review({ params }: { params: Params }) {
   ]);
   const tiles = [
     { label: t('written'), value: review.notes.length },
-    { label: t('readers'), value: review.readers },
+    { label: `${t('readers')}${t('distinct')}`, value: review.readers },
     { label: tMyPage('likes'), value: review.likes },
     { label: tMyPage('aiReferences'), value: review.aiReferences },
   ].filter(({ value }) => value > 0);

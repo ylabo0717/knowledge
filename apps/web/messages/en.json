@@ -1871,7 +1871,7 @@
     "admin": "Admin",
     "private": "Only you can see these numbers. They don't show who read your notes.",
     "summary": "Summary",
-    "readersThisMonth": "Readers this month",
+    "readersThisMonth": "Reader-days this month",
     "aiThisMonth": "AI references this month",
     "published": "Published notes",
     "activity": "Activity",
@@ -1880,6 +1880,11 @@
     "months": "By month",
     "monthsGuide": "Readers is the total of each day's readers. Someone counts once a day no matter how many of your notes they read, so reading on two days counts twice. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Neither includes your own views. If an admin has set how long records are kept, views older than that aren't counted.",
     "byNote": "By note",
+    "readerDays": "Reader-days",
+    "update": "Readers and AI references update every 10 minutes. A zero with views today or yesterday appears as pending.",
+    "pending": "Pending",
+    "comments": "Comments",
+    "conversation": "Read {count} comments on #{number}",
     "noteTable": "Readers and reactions by note",
     "write": "Write a new note",
     "none": "No published notes yet.",
@@ -1901,6 +1906,7 @@
     "close": "Show top notes only"
   },
   "YearReview": {
+    "distinct": " (unique per year)",
     "heading": "{year} in review",
     "back": "Back to my page",
     "written": "Notes written",

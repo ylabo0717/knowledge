@@ -2154,6 +2154,8 @@ export const myInsights = z.object({
   /** 公開したノートごとの数。一覧と同じ見出し（いいねの数は likeCount、コメントの数は commentCount）と並び。readers と aiReferences は全期間 */
   notes: z.array(
     noteSummary.extend({
+      /** 集計値は0だが、昨日か今日に読まれた記録がある */
+      readersPending: z.boolean(),
       readers: z.number().int(),
       aiReferences: z.number().int(),
       /** 読む画面の「このノートへのリンク」（GET /notes/{id}/backlinks）と同じ数 */
