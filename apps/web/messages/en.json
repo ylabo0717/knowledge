@@ -704,7 +704,7 @@
     "readsCleared": "Your reading positions were deleted from this device.",
     "feedCleared": "Your feed position was deleted from this device.",
     "title": "Data on this device",
-    "about": "What this device records",
+    "about": "What is recorded",
     "off": "Don't record reading positions, feed position, or saved searches on this device (for shared devices)",
     "clearReads": "Delete reading positions",
     "clearFeed": "Delete feed position",
@@ -2067,7 +2067,7 @@
     "export": "Export notes",
     "exportGuide": "Download all your notes or select individual notes with their attachments.",
     "usage": "Usage records",
-    "aboutUsage": "About usage records"
+    "aboutUsage": "What we record and why"
   },
   "CopyButton": {
     "copy": "Copy",
