@@ -11,6 +11,7 @@ const MANUAL_PAGES = [
   { slug: 'search', section: 'read' },
   { slug: 'read-later', section: 'read' },
   { slug: 'follow-updates', section: 'read' },
+  { slug: 'mute', section: 'read' },
   { slug: 'react', section: 'read' },
   { slug: 'notifications', section: 'read' },
   { slug: 'publish', section: 'write' },

@@ -24,11 +24,10 @@ Even if you turn an email off, notifications such as comments still appear under
 
 ## Stop notifications for someone else's note
 
-To stop all notifications about a single note, such as replies, mentions, and likes on your comments, open the note and select **Mute**. The note also stops appearing on the home page.
+To stop all notifications about a single note, such as replies, mentions, and likes on your comments, open the note and select **Mute**. To see how this differs from muting a tag or a person, and how to unmute, see [Mute notes you don't want to see](/help/mute).
 
 You can't mute your own notes. If you get too many comment emails, turn off **Comments** in the settings above.
 
 ## If something goes wrong
 
 - If emails don't arrive, check your spam folder and check that you haven't turned them off in the settings above. You don't get an email for a notification you read in the app before the email was sent.
-- To undo muting a person or a note, go to **Following and muted** in the settings.
