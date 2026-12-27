@@ -223,7 +223,7 @@ export interface LoginSettings {
 export interface Announcement {
   /** 掲載を終える日時（UTC）。指定しなければ取り下げるまで掲載する */
   expiresAt?: string | undefined;
-  /** 文を変えるたびに新しくする。画面が、読む人が閉じたお知らせを見分ける */
+  /** 文を変えたときと、期限後に再び出すときに新しくする。画面が、読む人が閉じたお知らせを見分ける */
   id: string;
   /** そのままの文。空ならお知らせを出さない */
   message: string;

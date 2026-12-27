@@ -35,6 +35,7 @@ export function AnnouncementForm({ initial }: { initial: AnnouncementSettings })
   return (
     <SettingsFrame<AnnouncementSettings, AnnouncementSettings>
       initial={initial}
+      onConflict={setSavedSettings}
       update={async (input) => {
         const sentEnd = endField.current?.value;
         const saved = await browserApi.admin.announcement.update(input);

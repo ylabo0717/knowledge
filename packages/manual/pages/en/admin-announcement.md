@@ -6,7 +6,7 @@ You can show a message on every page, such as a notice about planned maintenance
 
 Open **Admin** from the menu, then **Global settings**, and select **Announcement**.
 
-![The announcement settings, with numbers on the text and Save](/manual/en/admin-announcement-form.png)
+![The announcement settings, with numbers on the text, end date and time, and Save](/manual/en/admin-announcement-form.png)
 
 1. Enter the announcement. Start with what will happen and when.
 2. To end the announcement automatically, enter an **End date and time (optional, JST)** in Japan Standard Time (JST). Leave it blank to keep the announcement up until you remove it.

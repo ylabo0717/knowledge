@@ -37,6 +37,14 @@ const logs = [
     '{"previous":"停止","message":"延期","previousExpiresAt":"2027-01-02T01:10:00Z","expiresAt":"2027-01-02T02:20:00Z"}',
   ),
   log('settings.announcement_changed', '{"previous":"延期","message":""}'),
+  log(
+    'settings.announcement_changed',
+    '{"previous":"予定","message":"予定","previousExpiresAt":"2026-12-25T02:00:00Z"}',
+  ),
+  log(
+    'settings.announcement_changed',
+    '{"previous":"再度","message":"再度","previousExpiresAt":"2026-12-25T01:00:00Z"}',
+  ),
   log('user.notes_transferred', '{"to":"carol","count":1,"noteIds":["n-1"]}'),
   log('settings.site_guide_changed', '{"ja":"a","en":"b"}'),
   log('settings.usage_records_changed'),
@@ -80,6 +88,8 @@ it('ユーザーへの操作と設定の変更を、それぞれの文で出す'
     </WithMessages>,
   );
   const text = (await new Response(prelude).text()).replace(/<[^>]*>/g, '');
+  expect(text.match(/お知らせを公開/g)).toHaveLength(2);
+  expect(text).toContain('お知らせの終了日時を変更');
   for (const sentence of [
     'ボブを無効に変更',
     'ボブを有効に変更',

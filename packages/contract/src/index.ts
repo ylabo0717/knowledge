@@ -1864,7 +1864,7 @@ export const siteGuideSettings = siteGuideTexts.extend({ defaults: siteGuideText
 /** 全員に出すお知らせ */
 export const announcement = z.object({
   expiresAt: announcementEnd,
-  /** 文を変えるたびに新しくなる。画面が、読む人が閉じたお知らせを見分ける */
+  /** 文を変えたときと、期限後に再び出すときに新しくなる。画面が、読む人が閉じたお知らせを見分ける */
   id: z.string(),
   message: z.string(),
 });
@@ -6243,7 +6243,7 @@ export const contract = {
           method: 'PATCH',
           path: '/admin/settings/announcement',
           summary: 'お知らせの変更（管理）',
-          description: `お知らせの文と終了日時を変更する。expiresAt は未来の日時（分単位、時差付き）。省略すると期限なし。空にすると、お知らせをやめる。文を変えると、前のお知らせを閉じた人にも出し直す。base に、変更前の文と終了日時（GET /admin/settings/announcement の応答）を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの文を添える。もう送った内容になっていれば、base が違っても 200。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
+          description: `お知らせの文と終了日時を変更する。expiresAt は未来の日時（分単位、時差付き）。省略すると期限なし。空にすると、お知らせをやめる。文の変更や期限後の再表示で id が変わり、前に閉じた人にも表示する。表示中の期限変更だけでは id は変わらない。base に、変更前の文と終了日時（GET /admin/settings/announcement の応答）を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの文と終了日時を添える。もう送った内容になっていれば、base が違っても 200。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
@@ -6254,7 +6254,7 @@ export const contract = {
         })
         .input(
           announcementSettingsInput.extend({
-            /** 変える人が見ていた文。必ず送る（ログインの設定と同じ） */
+            /** 変える人が見ていた文と終了日時。必ず送る（ログインの設定と同じ） */
             base: announcementSettings,
           }),
         )

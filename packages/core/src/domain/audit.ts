@@ -14,7 +14,7 @@ import type { UserRole } from './user.js';
  * - settings.mail_changed: メールの設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON、パスワードは含まない）
  * - settings.sso_changed: SSO の設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON、クライアントシークレットは含まない）
  * - settings.semantic_search_changed: 意味検索の設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
- * - settings.announcement_changed: 全員に出すお知らせを変えた。対象はなく（null）、detail は変更前後の文（JSON。変更後の文が空ならやめた）
+ * - settings.announcement_changed: 全員に出すお知らせを変えた。対象はなく（null）、detail は変更前後の文と、指定があればそれぞれの終了日時（JSON。変更後の文が空ならやめた）
  * - settings.site_guide_changed: 「このサイトについて」の案内を変えた。対象はなく（null）、detail は変えたあとの日本語と英語の本文（JSON）
  * - settings.usage_records_changed: 利用の記録の残し方を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
  * - settings.mail_template_changed: メールの文面を変えた。対象はなく（null）、detail は種類と変えたあとの文面（JSON）

@@ -2585,6 +2585,7 @@
     "deletedUser": "a deleted user",
     "action": {
       "posted": "Posted announcement",
+      "endChanged": "Changed announcement end time",
       "replaced": "Replaced announcement",
       "withdrawn": "Removed announcement",
       "settingsChanged": "Changed the global settings",
@@ -2981,7 +2982,7 @@
     "leave": "You have unsaved changes to the announcement. Leave without saving?",
     "message": "Announcement text",
     "example": "The service will be down for maintenance on Monday, December 28, from 18:00 to 19:00.",
-    "messageGuide": "Shown at the bottom right of every page. You can enter up to {max} characters, and URLs become links. Leave it empty to stop showing the announcement. If you change the text, it's shown again even to people who closed it.",
+    "messageGuide": "Shown at the bottom right of every page. You can enter up to {max} characters, and URLs become links. Leave it empty to stop showing the announcement. If you change the text or post the announcement again after it ends, people who closed it will see it again.",
     "empty": "None",
     "tooLong": "Enter an announcement of {max} characters or less.",
     "confirm": "Change the announcement shown to everyone"

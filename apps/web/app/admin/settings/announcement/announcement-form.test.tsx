@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { ORPCError } from '@orpc/client';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -75,6 +76,25 @@ describe('AnnouncementForm', () => {
     await save();
     expect(update).toHaveBeenLastCalledWith({ message, base: later });
     expect(asksBeforeUnload()).toBe(false);
+  });
+
+  it('ほかの画面で期限を外したら、競合後は終了の案内を消し、入力中の文は残す', async () => {
+    vi.setSystemTime(new Date('2026-12-25T01:00:00Z'));
+    await show('予定', '2026-12-25T00:00:00.000Z');
+    expect(document.body.textContent).toContain('表示は終了しました');
+    await type('変更中');
+    update.mockRejectedValueOnce(
+      new ORPCError('CONFLICT', {
+        defined: true,
+        status: 409,
+        data: { current: { message: '予定' } },
+      }),
+    );
+    await save();
+    expect(document.querySelector('dl')?.textContent).toContain('予定');
+    expect(document.body.textContent).not.toContain('表示は終了しました');
+    expect(document.querySelector('textarea')?.value).toBe('変更中');
+    expect(asksBeforeUnload()).toBe(true);
   });
 
   it('終了済みの文を残し、文を空にして取り下げると終了日時も消す', async () => {

@@ -239,14 +239,17 @@ function Description({ log, time }: { log: AuditLog; time: Intl.DateTimeFormat }
     }: { previous?: string; message?: string; previousExpiresAt?: string; expiresAt?: string } =
       JSON.parse(log.detail ?? '{}');
     if (message === undefined) return t('action.announcementChanged');
+    const ended = previousExpiresAt && Date.parse(previousExpiresAt) <= Date.parse(log.at);
     const label =
       message === ''
         ? 'withdrawn'
         : previous === undefined
           ? 'announcementChanged'
-          : previous === ''
+          : previous === '' || ended
             ? 'posted'
-            : 'replaced';
+            : previous === message
+              ? 'endChanged'
+              : 'replaced';
     return (
       <Wrapped>
         <details>

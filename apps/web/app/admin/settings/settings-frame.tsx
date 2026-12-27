@@ -28,6 +28,7 @@ export function SettingsFrame<Input, S extends Input>({
   keyOf,
   read,
   describe,
+  onConflict,
   confirm,
   notice = {},
   failureText,
@@ -43,6 +44,8 @@ export function SettingsFrame<Input, S extends Input>({
   read: (data: FormData) => { settings: Input } | { error: string };
   /** 最新の設定を見せるときの、欄の名前と値 */
   describe: (settings: S) => SettingsItem[];
+  /** ほかの画面で変わった設定を、欄の外の案内にも反映する */
+  onConflict?: (current: S) => void;
   /** AI エージェントの操作の前に、人に確かめる文 */
   confirm: string;
   /** 開いたときに出す知らせ */
@@ -84,6 +87,7 @@ export function SettingsFrame<Input, S extends Input>({
     }
     if (saved.kind === 'conflicted') {
       setLatest(saved.current);
+      onConflict?.(saved.current);
       setError(t('conflict'));
       return;
     }
