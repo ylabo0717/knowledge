@@ -22,6 +22,15 @@ const composeOf = (name: string) => service('deploy/compose.yaml', name);
 const [, services = ''] = compose.split(/^(?:services|networks):$/m);
 const serviceNames = [...services.matchAll(/^ {2}([a-z-]+):$/gm)].map(([, name = '']) => name);
 
+/** 外へ出られないネットワークにつながるサービスの名前（compose.yaml に書いた順） */
+function membersOfInternal(network: string): string[] {
+  expect(compose).toMatch(
+    new RegExp(`^networks:\\n(?: .*\\n)*? {2}${network}:\\n {4}internal: true$`, 'm'),
+  );
+  const joins = new RegExp(`^ +(?:networks:.*|- )\\b${network}\\b`, 'm');
+  return serviceNames.filter((service) => joins.test(composeOf(service)));
+}
+
 /** サービスの設定にある、秒で書いた時間（ミリ秒） */
 function milliseconds(block: string, key: string): number {
   const [, seconds] = block.match(new RegExp(`^ +${key}: (\\d+)s$`, 'm')) ?? [];
@@ -75,20 +84,36 @@ describe('本番の compose.yaml', () => {
     (_, name, network) => {
       const block = composeOf(name);
       expect(block).toMatch(new RegExp(`^ {4}networks: \\[${network}\\]$`, 'm'));
-      expect(compose).toMatch(
-        new RegExp(`^networks:\\n(?: .*\\n)*? {2}${network}:\\n {4}internal: true$`, 'm'),
-      );
-      const joins = new RegExp(`^ +(?:networks:.*|- )\\b${network}\\b`, 'm');
-      expect(serviceNames.filter((service) => joins.test(composeOf(service)))).toEqual([
-        name,
-        'worker',
-      ]);
+      expect(membersOfInternal(network)).toEqual([name, 'worker']);
       expect(block).not.toMatch(/\$\{|<<:|^ {4}(ports|env_file|secrets):/m);
       expect(block).toMatch(/^ {4}read_only: true$/m);
       expect(block).toMatch(/^ {4}cap_drop: \[ALL\]$/m);
+      expect(block).toMatch(/^ {4}security_opt: \["no-new-privileges:true"\]$/m);
       expect(block).toMatch(/^ {4}mem_limit: /m);
     },
   );
+
+  it('サーバーのファイルを読む計測の収集は、外へ出られず、計測を送る側と読み出す前段とだけつながる', () => {
+    const block = composeOf('otel-collector');
+    expect(block).toMatch(/^ {4}networks: \[metrics\]$/m);
+    expect(block).toMatch(/^ {4}read_only: true$/m);
+    expect(block).toMatch(/^ {4}cap_drop: \[ALL\]$/m);
+    expect(block).toMatch(/^ {4}security_opt: \["no-new-privileges:true"\]$/m);
+    expect(block).toMatch(/^ {6}- \/:\/hostfs:ro$/m);
+    expect(block).not.toMatch(
+      /\$\{|<<:|^ {4}(ports|environment|env_file|secrets|user|privileged):/m,
+    );
+    expect(membersOfInternal('metrics')).toEqual(['api', 'worker', 'caddy', 'otel-collector']);
+  });
+
+  it('手順どおりに置いた秘密の値と証明書の鍵を、ほかの利用者にも計測の収集にも読ませない', () => {
+    const readme = read('deploy/README.md');
+    expect(readme.match(/^ *(?:cp|install) .*\.env\.example \.env\b/gm)).toEqual([
+      'install -m 600 .env.example .env',
+      '   install -m 600 .env.example .env',
+    ]);
+    expect(readme).toMatch(/^mkdir -p -m 700 certs /m);
+  });
 
   it('変換のサーバーに、URL を渡して取りに行かせる機能を使わせない', () => {
     const gotenberg = composeOf('gotenberg');
