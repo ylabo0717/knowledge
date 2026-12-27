@@ -102,6 +102,20 @@ describe('fileCardIds', () => {
 });
 
 describe('fillFileCards', () => {
+  it('同じリンク名と表示サイズでもファイル名で区別できるカードには番号を付けない', () => {
+    const html = fillFileCards(
+      slot(a, '手順書', 'a.pdf') + slot(b, '手順書', 'b.pdf'),
+      new Map([
+        [a, pdf(a, { filename: 'a.pdf', size: 12485 })],
+        [b, pdf(b, { filename: 'b.pdf', size: 12486 })],
+      ]),
+      t,
+      'ja',
+    );
+    expect(hasNumberedFiles(html)).toBe(false);
+    expect(html).not.toContain('添付');
+  });
+
   it('カードになる CSV の埋め込みは空白だけの名前をファイル名として数え、別名のリンクも同じ番号にする', () => {
     const csv = (id: string) =>
       pdf(id, { filename: 'report.csv', contentType: 'text/csv', content: null, size: 18 });

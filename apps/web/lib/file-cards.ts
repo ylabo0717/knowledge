@@ -66,9 +66,16 @@ export function formatBytes(size: number): string {
 
 type FileNumber = { attribute: string; prefix: string };
 
-const filenameHtml = (file: AttachmentDetail) =>
-  file.filename.replaceAll('&', '&#x26;').replaceAll('<', '&#x3C;');
+function cardName(file: AttachmentDetail, label: string) {
+  const filename = file.filename.replaceAll('&', '&#x26;').replaceAll('<', '&#x3C;');
 
+  return { filename, alias: label.trim() && label !== filename ? label : '' };
+}
+
+/**
+ * 読む人が見分けられないのは、表示する名前と丸めたサイズが重なるリンクとカード。中身を直接表示する埋め込みは除く。
+ * 同じ資料を何度参照しても同じ番号で呼べるよう、取得順にかかわらず、本文で初めて現れた順に ID ごとに番号を付ける。
+ */
 function fileNumbersInDocumentOrder(
   html: string,
   files: ReadonlyMap<string, AttachmentDetail>,
@@ -88,8 +95,12 @@ function fileNumbersInDocumentOrder(
         file.contentType.startsWith('image/'))
     )
       return;
-    const name = shape ? label.trim() || filenameHtml(file) : label.trim();
-    const key = `${formatBytes(file.size)} ${name.replace(/\s+/g, ' ')}`;
+    let name = label;
+    if (shape) {
+      const { filename, alias } = cardName(file, label);
+      name = `${filename} ${alias}`;
+    }
+    const key = `${formatBytes(file.size)} ${name.trim().replace(/\s+/g, ' ')}`;
     const ids = groups.get(key) ?? new Set<string>();
     groups.set(key, ids.add(id));
     first.set(id, Math.min(index, first.get(id) ?? index));
@@ -118,6 +129,7 @@ function fileNumbersInDocumentOrder(
   return numbers;
 }
 
+/** 本文中の例文を拾わないよう、プレビューの案内は fillFileCards がリンクの先頭に付けた属性で判定する */
 export function hasNumberedFiles(html: string): boolean {
   return /<a data-file-number="\d+" /.test(html);
 }
@@ -244,10 +256,8 @@ function fileCard(
   labelHtml = '',
   number?: FileNumber,
 ): string {
-  const label =
-    labelHtml.trim() && labelHtml !== filenameHtml(file)
-      ? `<span class="file-card-label">${labelHtml}</span>`
-      : '';
+  const { alias } = cardName(file, labelHtml);
+  const label = alias ? `<span class="file-card-label">${alias}</span>` : '';
   const text = (facts: string) =>
     `<span class="file-card-text"><span class="file-card-name">${escapeHtml(file.filename)}</span>${label}` +
     `<span class="file-card-meta" lang="${locale}">${escapeHtml((number?.prefix ?? '') + facts)}</span></span></a></p>`;
@@ -280,7 +290,7 @@ function fileCard(
 /**
  * 読めたファイルの印を埋める。HTML はどちらの印でもその場に表示し（htmlEmbed）、埋め込みの印は、ビューアで見せられるファイルなら
  * めくる枠（slides）に、動画ならその場で再生する枠（video）にし、画像の名前でない画像（ほかの人のファイルは、公開時の変換が名前だけで決める）は画像にする。ほかはカードにする。
- * 読めなかったファイルの印はリンクのまま残す
+ * 名前と表示サイズが重なる別の添付には番号を添える。読めなかったファイルの印はリンクのまま残す
  */
 export function fillFileCards(
   html: string,
