@@ -819,6 +819,8 @@ export interface NoteRef {
 
 /** ノートの一覧の絞り込み。指定しなかった条件では絞らない */
 export interface NoteListQuery {
+  /** 指定したノートだけ。空なら 0 件 */
+  noteIds?: string[];
   /** 読む人のユーザー ID。isListedFor(ノート, readableBy) が真のノートだけを返す */
   readableBy: string;
   /** 公開したことのあるノートだけ。省けば、readableBy のまだ公開していないノートも返す */

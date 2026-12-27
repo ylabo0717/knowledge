@@ -395,6 +395,12 @@ it('ノートが0件でも名前が一致する一覧に進める。片方が読
       }),
     },
   };
+  const saved = await pageOf('太郎', { scope: 'bookmarks' });
+  expect(
+    saved.querySelector('a[href="/search?q=&match=hybrid&author=taro2&scope=bookmarks"]')
+      ?.textContent,
+  ).toContain('太郎 @taro2 が書いたブックマーク');
+  expect(saved.querySelector(author)).toBeNull();
   const same = await pageOf('太郎');
   expect(same.querySelectorAll(author)).toHaveLength(1);
   expect(same.querySelector(author)?.textContent).toContain('太郎 @taro');

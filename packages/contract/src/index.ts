@@ -3411,7 +3411,7 @@ export const contract = {
         method: 'GET',
         path: '/notes',
         summary: 'ノートの一覧',
-        description: `公開したノートは公開中の版の内容で、公開ノート・自分の非公開ノート・自分が読める人に指定されたノートを返す。自分のまだ公開していないノートも、下書きの題で published: false として含める（state=published なら含めない）。並びは updatedAt（公開した日時、未公開なら下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。${TAG_FILTER}。muted=hide なら、自分がミュートしているノート（PUT /notes/{id}/mute）と、ミュートしている人（PUT /users/{handle}/mute）のノートと、ミュートしているタグ（PUT /tags/{tag}/mute）の付いた、ほかの人のノートを除く（省けば除かない）。unread=only なら、自分がまだ画面で読んでいない、ほかの人のノートだけを返す（自分のノートは含めない）。読む画面が前面にある時間が合わせて 5 秒になると、画面が POST /notes/{id}/views を送って既読にする。トークン（API・MCP）での取得では既読にならない。一度読めば、そのあと更新されても未読に戻らない。続きは、応答の nextCursor を cursor に付け、同じ絞り込みで読む`,
+        description: `scope=bookmarks は自分がブックマークしたノートだけを返す。公開したノートは公開中の版の内容で、公開ノート・自分の非公開ノート・自分が読める人に指定されたノートを返す。自分のまだ公開していないノートも、下書きの題で published: false として含める（state=published なら含めない）。並びは updatedAt（公開した日時、未公開なら下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。${TAG_FILTER}。muted=hide なら、自分がミュートしているノート（PUT /notes/{id}/mute）と、ミュートしている人（PUT /users/{handle}/mute）のノートと、ミュートしているタグ（PUT /tags/{tag}/mute）の付いた、ほかの人のノートを除く（省けば除かない）。unread=only なら、自分がまだ画面で読んでいない、ほかの人のノートだけを返す（自分のノートは含めない）。読む画面が前面にある時間が合わせて 5 秒になると、画面が POST /notes/{id}/views を送って既読にする。トークン（API・MCP）での取得では既読にならない。一度読めば、そのあと更新されても未読に戻らない。続きは、応答の nextCursor を cursor に付け、同じ絞り込みで読む`,
         tags: ['notes'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -3419,6 +3419,7 @@ export const contract = {
         z.object({
           /** published なら、公開したことのあるノートだけ。省けば、自分のまだ公開していないノートも含める */
           state: z.literal('published').optional(),
+          scope: searchScope.optional(),
           /** 持ち主のユーザー名 */
           author: z.string().optional(),
           tag: z.string().optional(),

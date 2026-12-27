@@ -1108,6 +1108,9 @@ export class PostgresNoteRepository implements NoteRepository {
       .where(
         and(
           listedFor(q.readableBy),
+          q.noteIds === undefined
+            ? undefined
+            : sql`${notes.id} = any(${sql.param(q.noteIds)}::uuid[])`,
           q.publishedOnly ? isNotNull(notes.publishedRevisionId) : undefined,
           q.publicOnly ? eq(notes.visibility, 'public') : undefined,
           q.ownerHandle === undefined ? undefined : eq(users.handle, q.ownerHandle),

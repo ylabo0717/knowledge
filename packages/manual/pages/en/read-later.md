@@ -18,8 +18,8 @@ Select **Bookmarks** in the menu.
 
 ![The bookmarks page, with numbers on the search box and a note](/manual/en/read-later-list.png)
 
-1. Search only the notes you bookmarked.
-2. Select a title to open the note. The most recently bookmarked notes come first.
+1. Search only the notes you bookmarked. To filter by author, search for a name and select the author.
+2. Select a title to open the note. The most recently bookmarked notes come first. Select **Recently updated** to read the latest revisions first.
 
 ## Continue a note you were reading
 

@@ -38,6 +38,12 @@ const bookmarked = {
   author: { id: 'u-2', handle: 'hanako', displayName: '花子', disabled: false },
 };
 const api = {
+  notes: {
+    list: async ({ scope }: { scope?: string }) => ({
+      notes: scope === 'bookmarks' ? [bookmarked] : [],
+      nextCursor: 'next',
+    }),
+  },
   me: {
     get: async () => ({
       id: 'u-1',
@@ -184,6 +190,15 @@ it('設定は 4 つに分かれ、「この端末の記録」へのリンクが�
 it('ブックマークの一覧のカードに、ブックマークを外すボタンがある', async () => {
   const html = await htmlOf(<BookmarksPage searchParams={Promise.resolve({})} />);
   expect(html).toMatch(/<button[^>]*aria-pressed="true"/);
+});
+
+it('更新順のブックマークは続きでも検索でも更新順と保存範囲を保つ', async () => {
+  const html = await htmlOf(<BookmarksPage searchParams={Promise.resolve({ sort: 'updated' })} />);
+  expect(html).toContain('手順');
+  expect(html).toContain('/bookmarks?sort=updated&amp;cursor=next');
+  expect(html).toContain('name="sort" value="updated"');
+  expect(html).toContain('name="scope" value="bookmarks"');
+  expect(html).toContain('name="match" value="all"');
 });
 
 it('未読とコメント・返信で絞り込むと、続きからも両方を保てて、全件の既読操作は出ない', async () => {

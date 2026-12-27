@@ -16,7 +16,7 @@ vi.mock('../lib/api', () => ({
   },
 }));
 
-import { BookmarkButton } from './bookmark-button';
+import { BookmarkButton, BookmarkTotal } from './bookmark-button';
 
 let root: Root;
 beforeEach(() => {
@@ -43,4 +43,25 @@ it.each([
   await act(async () => document.querySelector('button')?.click());
   expect(document.querySelector('[role=status]')?.textContent).toContain('ブックマークしました');
   expect(document.querySelector('a')?.getAttribute('href')).toBe(link);
+});
+
+it('最後のブックマークを外したら0件になり、同じボタンで戻せる', async () => {
+  at.path = '/search';
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <h2>
+          <BookmarkTotal ids={['last']} />
+        </h2>
+        <BookmarkButton id="last" initial place="card" />
+      </WithMessages>,
+    ),
+  );
+  const heading = document.querySelector('h2');
+  expect(heading?.textContent).toBe('（ノート 1 件）');
+  await act(async () => document.querySelector('button')?.click());
+  expect(heading?.textContent).toBe('（残り 0 件）');
+  expect(document.querySelector('[role=status]')?.textContent).toContain('外しました');
+  await act(async () => document.querySelector('button')?.click());
+  expect(heading?.textContent).toBe('（ノート 1 件）');
 });

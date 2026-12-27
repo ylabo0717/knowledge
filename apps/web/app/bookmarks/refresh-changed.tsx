@@ -7,7 +7,7 @@ import { bookmarkStates } from '../../lib/bookmark-states';
 /**
  * ほかの画面でブックマークを付けるか外してから戻ったとき、一覧を読み直して合わせる。
  * Next.js は戻る・進むのために前の画面を残すので、戻っただけでは変える前の一覧が出る。
- * 付けたノートは先頭のページ（first）に並ぶので、足りないかは先頭のページだけで確かめる
+ * 先頭のページ（first）で追加を確かめる。更新順では、追加したノートが次のページ以降にあることもある
  */
 export function RefreshChanged({ ids, first }: { ids: readonly string[]; first: boolean }) {
   const router = useRouter();
