@@ -1042,10 +1042,13 @@
     "removed": "Removed the link"
   },
   "PickNote": {
-    "full": "You can choose up to {count} notes. Remove one before you choose another.",
+    "replace": "Replace",
+    "cancel": "Cancel",
+    "changed": "Your recommendations changed elsewhere. Check the list again.",
+    "full": "You can recommend {count} notes. Choose one to replace with this note.",
     "failed": "Couldn't choose the note. Check your connection and try again.",
     "removeFailed": "Couldn't remove the note. Check your connection and try again.",
-    "guide": "Shown at the top of your profile (up to {count})",
+    "guide": "Shown to readers on your profile (up to {count})",
     "agent": "Add this note to or remove it from “Read these first” on your profile",
     "pick": "Read this first",
     "page": "Your profile"
@@ -1942,6 +1945,7 @@
     "download": "Download"
   },
   "OwnNotes": {
+    "pinScope": "Pins only affect your list. Choose “Read this first” on a note to recommend it to readers.",
     "title": "My notes",
     "back": "Go to my notes",
     "today": "Today's note (JST)",
@@ -2250,6 +2254,7 @@
     "confirm": "Revoke"
   },
   "ContributionGraph": {
+    "daily": "Daily activity counts",
     "total": "{total, plural, one {# edit or comment} other {# edits and comments}} in the past year",
     "totalInYear": "{total, plural, one {# edit or comment} other {# edits and comments}} in {year}",
     "less": "Less",

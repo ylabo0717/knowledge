@@ -10,7 +10,11 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 const api = vi.hoisted(() => ({ picked: [] as string[], sent: [] as string[][], lost: false }));
 vi.mock('../../../lib/api', () => ({
   browserApi: {
-    users: { get: async () => ({ pickedNotes: api.picked.map((id) => ({ id })) }) },
+    users: {
+      get: async () => ({
+        pickedNotes: api.picked.map((id, i) => ({ id, title: id, number: i + 1 })),
+      }),
+    },
     me: {
       pickNotes: async ({ noteIds }: { noteIds: string[] }) => {
         if (api.lost) throw new TypeError('Failed to fetch');
@@ -59,15 +63,22 @@ it('押すと、ほかの画面で選んだものも残して最後に足し、�
   expect(refresh).toHaveBeenCalledTimes(2);
 });
 
-it('3 つ選んであれば送らず、自分のページへ案内する', async () => {
+it('3件を照合して取り消すか、選んだ1件だけを入れ替える', async () => {
   await show(false);
   api.picked = ['n-2', 'n-3', 'n-4'];
   await press();
-  expect(api.sent).toEqual([]);
-  expect(document.querySelector('[role=alert]')?.textContent).toContain(
-    '選べるノートは 3 つまでです',
+  expect(document.querySelectorAll('fieldset [aria-pressed]')).toHaveLength(3);
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('fieldset > button:last-child')?.click(),
   );
-  expect(document.querySelector('[role=alert] a')?.getAttribute('href')).toBe('/users/sato');
+  expect(document.querySelector('fieldset')).toBeNull();
+  expect(api.sent).toEqual([]);
+  await press();
+  await act(async () =>
+    document.querySelectorAll<HTMLButtonElement>('fieldset [aria-pressed]')[1]?.click(),
+  );
+  await act(async () => document.querySelector<HTMLButtonElement>('fieldset > button')?.click());
+  expect(api.sent).toEqual([['n-2', 'n-1', 'n-4']]);
 });
 
 it.each([
@@ -83,3 +94,25 @@ it.each([
     expect(button()?.getAttribute('aria-pressed')).toBe(String(picked));
   },
 );
+
+it('入れ替えの応答を失っても、保存済みなら送り直さず選択中に戻す', async () => {
+  await show(false);
+  api.picked = ['a', 'b', 'c'];
+  await press();
+  await act(async () =>
+    document.querySelectorAll<HTMLButtonElement>('fieldset [aria-pressed]')[1]?.click(),
+  );
+  const replace = document.querySelector<HTMLButtonElement>('fieldset > button');
+  api.lost = true;
+  await act(async () => replace?.click());
+  api.picked = ['a', 'n-1', 'c'];
+  api.lost = false;
+  await act(async () => {
+    replace?.focus();
+    replace?.click();
+  });
+  expect(api.sent).toEqual([]);
+  expect(button()?.getAttribute('aria-pressed')).toBe('true');
+  expect(document.activeElement).toBe(button());
+  expect(document.querySelector('[role=alert]')).toBeNull();
+});

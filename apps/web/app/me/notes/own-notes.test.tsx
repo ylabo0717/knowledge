@@ -232,3 +232,10 @@ it('1 件も書いていない人にだけ、書き方の「使い方」への�
   Object.assign(counts, before);
   expect(await linksOf({ state: 'all', q: 'ない言葉' })).toBe(0);
 });
+
+it('ピン留めの対象を一覧で確認できる', async () => {
+  const { list } = await ownNotesView({ state: 'all' });
+  const doc = await documentOf(list);
+  expect(doc.body.textContent).toContain('ピン留めは自分の一覧だけ');
+  expect(doc.querySelector('button[aria-label="「定例」をピン留め"]')).not.toBeNull();
+});
