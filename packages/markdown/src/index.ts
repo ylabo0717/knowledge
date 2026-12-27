@@ -562,7 +562,7 @@ function remarkHtmlAsText() {
           // 改行の節にするのは、このあとの remarkLineBreaks
           const value = (isFlow ? shown.trim() : shown).replace(BR, '\n');
           if (value === '') return [];
-          const text: Text = { type: 'text', value };
+          const text: Text = { type: 'text', value, position: child.position };
           fromHtml.add(text);
           return [isFlow ? { type: 'paragraph', children: [text] } : text];
         });
