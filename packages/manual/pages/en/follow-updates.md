@@ -16,7 +16,7 @@ In a note, select the author's name or a tag to open the page for that person or
 ![A person's page, with numbers on Follow and Mute](/manual/en/follow-updates-follow.png)
 
 1. Select **Follow** to add their notes to **Following** on the home page.
-2. Select **Mute** to hide their notes from the home page and from new note notifications. You can still find the notes by searching.
+2. Select **Mute** to hide their notes from the home page and from new note notifications. You can still find the notes by searching. For details, see [Mute notes you don't read](/help/mute).
 
 People aren't told that you follow or mute them. Select the button again to undo it.
 
