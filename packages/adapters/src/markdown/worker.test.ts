@@ -113,9 +113,9 @@ describe('WorkerMarkdownRenderer', () => {
       ],
     ]);
     expect(rendered?.html).toBe(
-      '<p><a href="/notes/n1" class="wikilink">設計</a><span class="link-preview-slot" data-note-id="n1" data-label="設計"></span> と ' +
+      '<p><a href="/notes/n1" class="wikilink wikilink-title">設計</a><span class="link-preview-slot" data-note-id="n1" data-label="設計"></span> と ' +
         '<a href="/notes/new?title=%E6%9C%AA%E4%BD%9C%E6%88%90" class="wikilink wikilink-missing">未作成</a> と ' +
-        '<a href="/notes/n1" class="wikilink">設計</a><span class="link-preview-slot" data-note-id="n1" data-label="設計"></span></p>',
+        '<a href="/notes/n1" class="wikilink wikilink-title">設計</a><span class="link-preview-slot" data-note-id="n1" data-label="設計"></span></p>',
     );
     expect(rendered?.links).toEqual([
       { kind: 'title', title: '設計', targetId: 'n1' },
@@ -143,7 +143,7 @@ describe('WorkerMarkdownRenderer', () => {
     );
     expect(rendered?.html).toBe(
       `<p><a href="/notes/${colleague}">環境構築</a><span class="link-preview-slot" data-note-id="${colleague}" data-label="環境構築"></span> と ` +
-        `<a href="/notes/n-mine" class="wikilink">環境構築</a><span class="link-preview-slot" data-note-id="n-mine" data-label="環境構築"></span> と ` +
+        `<a href="/notes/n-mine" class="wikilink wikilink-title">環境構築</a><span class="link-preview-slot" data-note-id="n-mine" data-label="環境構築"></span> と ` +
         `<a href="/notes/${unreadable}">見えない</a><span class="link-preview-slot" data-note-id="${unreadable}" data-label="見えない"></span></p>`,
     );
     expect(rendered?.links).toEqual([

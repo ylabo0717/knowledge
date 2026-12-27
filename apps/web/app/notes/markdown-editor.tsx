@@ -58,7 +58,12 @@ import { livePreview } from '../../lib/live-preview';
 import { focusToolbarCommand, formats, insertCompletionSource } from '../../lib/markdown-commands';
 import { noteSyntax } from '../../lib/markdown-syntax';
 import { mentionCompletionSource } from '../../lib/mention-completion';
-import { noteCompletionSources } from '../../lib/note-completion';
+import {
+  noteCompletionSources,
+  noteOptionLink,
+  openSelectedNote,
+  selectedNotePath,
+} from '../../lib/note-completion';
 import { ownTemplateSource } from '../../lib/own-templates';
 import {
   dismissTableOffer,
@@ -316,7 +321,7 @@ export function MarkdownEditor({
     }),
   );
   // エディターに出す文言。言語はページを読み込み直して変わるので、エディターは作り直さない
-  const texts = useEffectEvent(() => ({ t, locale, errorMessage }));
+  const texts = useEffectEvent(() => ({ t, locale, errorMessage, words }));
   const uploadsChanged = useEffectEvent(onUploadsChange);
   const htmlTitled = useEffectEvent((title: string) => onHtmlTitle?.(title));
   // 大きすぎて送らなかったファイルと、入れられなかったひな形のわけ。次に入れるまで出しておく
@@ -377,7 +382,7 @@ export function MarkdownEditor({
   // 隠すと作ったエディターは消えるので、また出たときは開いたときの本文ではなく、残した中身（body）から作り直す
   useEffect(() => {
     if (parent.current === null) return;
-    const { t, locale, errorMessage } = texts();
+    const { t, locale, errorMessage, words } = texts();
 
     /**
      * 本文に入るのを待っている添付が変わったら、本文の下の行と、書く画面（公開の確認を開けるか）に同じ変更の中で知らせる。
@@ -542,11 +547,17 @@ export function MarkdownEditor({
         pendingImages(t),
         readOnlyGuard,
         storableDoc,
+        // Firefox は別のタブで全文を開いても本文に blur を送る。元のタブの入力先が本文のままなら、候補を閉じずに残す
+        EditorView.domEventHandlers({
+          blur: (_, view) =>
+            view.root.activeElement === view.contentDOM && selectedNotePath(view) !== undefined,
+        }),
         // 候補が出ている間は Enter で選び、上下の矢印で移り、Esc で閉じる。
         // 日本語の変換中のキーは CodeMirror が候補に渡さない。挿入の候補の「添付」はファイルを選ぶ画面を、「図」は図のエディターを開く
         autocompletion({
           // 候補に種類の印を付けないので、印の場所を空けない
           icons: false,
+          addToOptions: [noteOptionLink(words)],
           override: [
             ...noteCompletions(),
             mentionCompletionSource(browserApi),
@@ -584,6 +595,7 @@ export function MarkdownEditor({
             { key: 'Alt-F10', run: focusToolbarCommand(focusToolbar) },
             { key: 'Alt-F10', run: focusTableOfferCommand(focusOffer) },
             { key: 'Escape', run: dismissTableOffer },
+            { key: 'Alt-Enter', run: openSelectedNote },
             { key: 'Mod-Enter', run: () => submitted() },
           ]),
         ),

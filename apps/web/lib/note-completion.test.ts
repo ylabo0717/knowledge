@@ -131,8 +131,8 @@ describe('[[ でノートの題を補完する', () => {
       (await complete(sourcesFor(api), input))?.result.options.map(
         ({ label, displayLabel = label }) => displayLabel,
       );
-    expect(await shown('[[«»')).toEqual(['古い情報 · 手順']);
-    expect(await shown('[[手順«»')).toEqual(['古い情報 · 手順', '手順']);
+    expect(await shown('[[«»')).toEqual(['古い情報 · #1 手順']);
+    expect(await shown('[[手順«»')).toEqual(['古い情報 · #1 手順', '#1 手順']);
     expect(await shown('#手順«»')).toEqual(['古い情報 · #1 手順', '#1 手順']);
   });
 
@@ -266,6 +266,23 @@ describe('[[ でノートの題を補完する', () => {
       ['環境構築', '鈴木 ボブ'],
     ]);
     expect(completed?.pick('環境構築', '鈴木 ボブ')).toBe('[環境構築](/notes/n-bob)«»');
+  });
+
+  it('題、書いた人、日時、書き出しが同じ候補でも、表示した番号に対応するノートの ID を入れる', async () => {
+    const notes = [
+      searchResult('製造用語', { id: 'polish', number: 32 }),
+      searchResult('製造用語', { id: 'mold', number: 16 }),
+    ];
+    const api = fakeApi({ recent: notes, found: notes });
+    for (const input of ['[[«»', '[[製造用語«»]]']) {
+      const result = await complete(sourcesFor(api), input);
+      expect(
+        result?.result.options.map(({ displayLabel, apply }) => [displayLabel, apply]),
+      ).toEqual([
+        ['#32 製造用語', '[製造用語](/notes/polish)'],
+        ['#16 製造用語', '[製造用語](/notes/mold)'],
+      ]);
+    }
   });
 
   it('題と書いた人が同じ候補にだけ、タグと更新日時を添え、選ぶ前に書き出しを見せる', async () => {

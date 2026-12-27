@@ -596,32 +596,29 @@ export class MemoryNoteRepository implements NoteRepository {
     readableBy: string | null,
     writers: string[] = [],
   ): Promise<NoteLink[]> {
-    const own = (note: NoteSummary) => (note.owner.id === readableBy ? 0 : 1);
-    // リンク先にできるのは、公開中の版があって読む人に並べるノート。
-    // 題は、読む人のノートを先に、同じなら一覧の並び（公開した日時の新しい順、同じなら ID の大きい順）で選ぶ
-    const linkable = [...this.rows.values()]
-      .flatMap((row) => {
-        const note =
-          readableBy === null
-            ? isPublic(accessOf(row))
-              ? this.summaryOf(row)
-              : null
-            : this.listedSummary(row, readableBy);
-        const readableByWriters = writers.every((id) => isListedFor(accessOf(row), id));
-        return row.published !== null && note !== null && readableByWriters ? [note] : [];
-      })
-      .toSorted((a, b) => own(a) - own(b) || newestFirst(a, b));
-    return refs.map((ref) => ({
-      ...ref,
-      targetId:
-        linkable.find((n) =>
-          ref.kind === 'title'
-            ? n.title === ref.title
-            : ref.kind === 'number'
-              ? n.number === ref.number
-              : n.id === ref.id,
-        )?.id ?? null,
-    }));
+    const linkable = [...this.rows.values()].flatMap((row) => {
+      const note =
+        readableBy === null
+          ? isPublic(accessOf(row))
+            ? this.summaryOf(row)
+            : null
+          : this.listedSummary(row, readableBy);
+      const readableByWriters = writers.every((id) => isListedFor(accessOf(row), id));
+      return row.published !== null && note !== null && readableByWriters ? [note] : [];
+    });
+    return refs.map((ref): NoteLink => {
+      const matches = linkable.filter((n) =>
+        ref.kind === 'title'
+          ? n.title === ref.title
+          : ref.kind === 'number'
+            ? n.number === ref.number
+            : n.id === ref.id,
+      );
+      if (ref.kind === 'title' && matches.length > 1) {
+        return { ...ref, targetId: null, unresolved: 'ambiguous' };
+      }
+      return { ...ref, targetId: matches[0]?.id ?? null };
+    });
   }
 
   async listBacklinks(targetId: string, readableBy: string): Promise<Backlink[]> {

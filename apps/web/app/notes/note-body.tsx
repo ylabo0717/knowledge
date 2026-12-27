@@ -172,6 +172,7 @@ export function NoteBody({
   label,
   previewIdPrefix,
   publicLinks,
+  sourceId,
   userId,
   markdown,
   editorArea,
@@ -188,6 +189,7 @@ export function NoteBody({
   previewIdPrefix?: string;
   /** 全員が読む本文（「このサイトについて」）か。プレビューの内部リンクも、だれでも読めるノートだけに張る */
   publicLinks?: boolean;
+  sourceId?: string;
   userId: string;
   /** いまの原稿の本文 */
   markdown: string;
@@ -235,6 +237,7 @@ export function NoteBody({
         renderPreview(markdown, words, t, errorMessage, {
           idPrefix: previewIdPrefix,
           publicLinks,
+          sourceId,
         }),
       setPreview,
     ),

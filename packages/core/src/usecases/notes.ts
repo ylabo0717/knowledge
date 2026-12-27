@@ -753,6 +753,25 @@ export async function overwriteDraft(
   }
 }
 
+function draftLinks(
+  notes: NoteRepository,
+  viewer: Viewer,
+  draft: NoteDraft,
+): Pick<RenderResolvers, 'links' | 'previous'> {
+  return {
+    previous: async () => {
+      if (draft.publishedRevision === null) return null;
+      const note = await notes.findById(draft.id);
+      return note && canWrite(accessOf(note), viewer) ? note : null;
+    },
+    links: async (refs) =>
+      notes.resolveLinks(refs, viewer.userId, [
+        ...(await notes.listWriters(draft.id)),
+        ...(draft.editing === null ? [] : [draft.editing.editor.id]),
+      ]),
+  };
+}
+
 export type PreviewMarkdownResult =
   | { kind: 'rendered'; html: string }
   /** 本文の変換が時間の上限までに終わらなかった */
@@ -762,18 +781,27 @@ export type PreviewMarkdownResult =
  * 書いている本文を、公開するときと同じ変換で HTML にする（POST /preview、書く画面の「プレビュー」）。
  * 公開したときの見た目を、公開する前に確かめるためのもの。結果はどこにも保存しない。
  * 内部リンクは、見る人に読める公開したノートに解決する。見る人だけが書いたノートなら、その人が公開したときと同じリンクになる。
- * ほかにも書いた人がいれば、公開するとその全員にも読めるノートだけに解決する（publishNote）ので、未作成のリンクか、同じ題のほかのノートへのリンクに変わることがある。
+ * 編集中の sourceId があれば、公開と同じく前のリンク先を引き継ぎ、書いた全員の閲覧権限を確かめる。
  * publicLinks なら、「このサイトについて」を保存するとき（updateSiteGuide）と同じく、だれでも読めるノートだけに解決する
  */
 export async function previewMarkdown(
   deps: Pick<NoteDeps, 'notes' | 'markdown' | 'users' | 'attachments'>,
   viewer: Viewer,
   markdown: string,
-  { publicLinks = false, ...options }: RenderOptions & { publicLinks?: boolean } = {},
+  {
+    publicLinks = false,
+    sourceId,
+    ...options
+  }: RenderOptions & { publicLinks?: boolean; sourceId?: string } = {},
 ): Promise<PreviewMarkdownResult> {
   const linkReader = publicLinks ? null : viewer.userId;
   const resolvers = resolversFor(deps, viewer.userId, linkReader);
-  const rendered = await deps.markdown.render(markdown, resolvers, options);
+  const draft = sourceId && !publicLinks ? await getDraft(deps, viewer, sourceId) : null;
+  const rendered = await deps.markdown.render(
+    markdown,
+    draft ? { ...resolvers, ...draftLinks(deps.notes, viewer, draft) } : resolvers,
+    options,
+  );
   return rendered === null ? { kind: 'too_complex' } : { kind: 'rendered', html: rendered.html };
 }
 
@@ -960,12 +988,7 @@ export async function publishNote(
       ? { html: '', links: [], headings: [], excerpt: '', linkContexts: new Map(), mentions: [] }
       : await deps.markdown.render(draft.body, {
           ...resolversFor(deps, viewer.userId),
-          links: async (refs) =>
-            deps.notes.resolveLinks(refs, viewer.userId, [
-              ...(await deps.notes.listWriters(id)),
-              // まだ版になっていない分を書いている人
-              ...(draft.editing === null ? [] : [draft.editing.editor.id]),
-            ]),
+          ...draftLinks(deps.notes, viewer, draft),
           // ファイルの種類と縦横は、公開する人がアップロードしていなくても、ほかの人に見せるもの（hasWritten）なら答える
           files: async (ids) => {
             const { ownerId } = draft;

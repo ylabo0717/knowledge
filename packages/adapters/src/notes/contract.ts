@@ -3318,8 +3318,6 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
     describe('resolveLinks', () => {
       /** このテストだけで使う題。リポジトリにはほかのテストのノートも残るので、題が重ならないようにする */
       const ownTitle = () => `題-${crypto.randomUUID()}`;
-      /** 小さい順に並べた 2 つの ID */
-      const twoIds = () => [crypto.randomUUID(), crypto.randomUUID()].toSorted();
 
       it('公開中の版の題とそのまま一致する、読む人に並べるノートの ID を返す。見つからない題は含めない', async () => {
         const f = await create();
@@ -3379,30 +3377,24 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         );
       });
 
-      it('同じ題のノートがいくつもあれば、読む人のノート、公開した日時の新しいもの、ID の大きいものの順に選ぶ', async () => {
+      it('同じ題の公開ノートが複数あれば題だけでは選ばず、ID で選んだリンクはそのまま解決する', async () => {
         const f = await create();
-        const [own, recent, larger] = [ownTitle(), ownTitle(), ownTitle()];
-        const older = new Date('2026-11-20T09:00:00.000+09:00');
-        const newer = new Date('2026-11-27T09:00:00.000+09:00');
-        // 読む人のノートは、ほかの人のノートより古くても先
-        const mine = await published(f, { title: own }, { at: older });
-        await published(f, { title: own, ownerId: f.other.id }, { at: newer });
-        // 公開した日時の新しいものは、ID が小さくても先
-        const [small, large] = twoIds();
-        await published(f, { id: large, title: recent, ownerId: f.other.id }, { at: older });
-        await published(f, { id: small, title: recent, ownerId: f.other.id }, { at: newer });
-        // 公開した日時が同じなら、ID の大きいもの
-        const [smaller, largest] = twoIds();
-        await published(f, { id: largest, title: larger, ownerId: f.other.id }, { at: newer });
-        await published(f, { id: smaller, title: larger, ownerId: f.other.id }, { at: newer });
+        const title = ownTitle();
+        const first = await published(f, { title });
+        const second = await published(f, { title });
+        const unique = ownTitle();
+        const single = await published(f, { title: unique, ownerId: f.other.id });
 
-        expect(await resolveTitles(f, [own, recent, larger], f.owner.id)).toEqual(
-          new Map([
-            [own, mine.id],
-            [recent, small],
-            [larger, largest],
-          ]),
-        );
+        const refs = [byTitle(title), byId(first.id), byId(second.id), byTitle(unique)];
+        for (const reader of [f.owner.id, f.other.id, null]) {
+          const links = await f.repository.resolveLinks(refs, reader);
+          expect(links).toEqual([
+            { ...byTitle(title), targetId: null, unresolved: 'ambiguous' },
+            { ...byId(first.id), targetId: first.id },
+            { ...byId(second.id), targetId: second.id },
+            { ...byTitle(unique), targetId: single.id },
+          ]);
+        }
       });
 
       it('ID のリンクは、その ID の公開中の版があって読む人に並べるノートに解決する。まだ公開していないノート、ないノート、形の正しくない ID は解決しない', async () => {
@@ -3468,8 +3460,8 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const refs = [byTitle(title), byId(mine.id), byId(others.id)];
         const targets = async (writers?: string[]) =>
           (await f.repository.resolveLinks(refs, f.owner.id, writers)).map((l) => l.targetId);
-        expect(await targets()).toEqual([mine.id, mine.id, others.id]);
-        expect(await targets([f.owner.id])).toEqual([mine.id, mine.id, others.id]);
+        expect(await targets()).toEqual([null, mine.id, others.id]);
+        expect(await targets([f.owner.id])).toEqual([null, mine.id, others.id]);
         expect(await targets([f.owner.id, f.other.id])).toEqual([others.id, null, others.id]);
       });
 
