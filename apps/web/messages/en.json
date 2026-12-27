@@ -704,7 +704,7 @@
     "readsCleared": "Your reading positions were deleted from this device.",
     "feedCleared": "Your feed position was deleted from this device.",
     "title": "Data on this device",
-    "about": "What this device records",
+    "about": "What is recorded",
     "off": "Don't record reading positions, feed position, or saved searches on this device (for shared devices)",
     "clearReads": "Delete reading positions",
     "clearFeed": "Delete feed position",
@@ -2067,7 +2067,7 @@
     "export": "Export notes",
     "exportGuide": "Download all your notes or select individual notes with their attachments.",
     "usage": "Usage records",
-    "aboutUsage": "About usage records"
+    "aboutUsage": "What we record and why"
   },
   "CopyButton": {
     "copy": "Copy",
@@ -2081,6 +2081,8 @@
     "title": "1. Create a token",
     "guide": "AI agents and scripts use this token to read and write notes with your permissions. They can also read your private notes and notes that others let you read.",
     "issued": "“{name}” was created. You'll see the token only once. Copy it and add it to the AI agent or script that will use it.",
+    "recordId": "Record the token ID ({id}) and where you use it so you can identify it in the list later.",
+    "finish": "Finish setup and hide the token",
     "name": "Name",
     "nameExample": "Example: Claude Code (my PC)",
     "permission": "Permissions",
@@ -2122,6 +2124,8 @@
     "back": "Back to settings",
     "guide": "Connect an AI agent such as Claude Code, and it can search notes to answer your questions and write up its work as notes.",
     "issued": "Your tokens",
+    "manage": "Manage existing tokens",
+    "id": "Token ID",
     "none": "No tokens.",
     "revokeUnused": "Revoke tokens you no longer use.",
     "permission": "Permissions",
@@ -2177,9 +2181,9 @@
   },
   "RevokeToken": {
     "failed": "Couldn't revoke the token. Try again.",
-    "revokeToken": "Revoke “{name}”",
+    "revokeToken": "Revoke “{name}” (token ID {id})",
     "revoke": "Revoke",
-    "confirmTitle": "Revoke “{name}”?",
+    "confirmTitle": "Revoke “{name}” (token ID {id})?",
     "guide": "AI agents and scripts that use this token lose access immediately. You can't undo this.",
     "cancel": "Cancel",
     "confirm": "Revoke"

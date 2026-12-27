@@ -24,6 +24,7 @@ import { McpGuide } from './mcp-guide';
 
 /** 発行したトークン。秘密の値は発行の応答でしか受け取れず、この画面を離れると二度と出せない */
 interface Issued {
+  id: string;
   name: string;
   secret: string;
 }
@@ -41,11 +42,13 @@ export function IssueToken({ admin }: { admin: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const issuedNotice = useRef<HTMLDivElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
   const scopeLegendId = useId();
   const permissions = PERMISSIONS.filter((permission) => admin || !permission.admin);
 
   async function issue(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending || issued) return;
     const formElement = event.currentTarget;
     const sent = writtenIn(formElement);
     const stays = focusStays();
@@ -65,7 +68,8 @@ export function IssueToken({ admin }: { admin: boolean }) {
       setError(issueErrorText(result.error, t, errorText));
       return;
     }
-    flushSync(() => setIssued({ name: result.data.name, secret: result.data.secret }));
+    const { id, name, secret } = result.data;
+    flushSync(() => setIssued({ id, name, secret }));
     // 応答を待つ間に次のトークンを書き始めていれば、消さず、フォーカスも動かさない
     if (writtenIn(formElement) === sent) {
       formElement.reset();
@@ -84,16 +88,29 @@ export function IssueToken({ admin }: { admin: boolean }) {
         {issued && (
           <div ref={issuedNotice} role="status" tabIndex={-1} className={notice}>
             <p className="mt-0 mb-2">{t('issued', { name: issued.name })}</p>
+            <p className="mt-0 mb-2 wrap-anywhere">{t('recordId', { id: issued.id })}</p>
             <div className="flex flex-wrap items-center gap-2">
               <code className={copyValue}>{issued.secret}</code>
               <CopyButton key={issued.secret} value={issued.secret} />
             </div>
+            <Button
+              type="button"
+              className="mt-3"
+              onClick={() => {
+                setIssued(null);
+                router.refresh();
+                nameInput.current?.focus();
+              }}
+            >
+              {t('finish')}
+            </Button>
           </div>
         )}
         <form className={form} onSubmit={issue}>
           <Field>
             <FieldLabel>{t('name')}</FieldLabel>
             <Input
+              ref={nameInput}
               name="name"
               required
               maxLength={TOKEN_NAME_MAX_LENGTH}
@@ -130,7 +147,7 @@ export function IssueToken({ admin }: { admin: boolean }) {
           </Field>
           {error && <Failure>{error}</Failure>}
           <div>
-            <Button type="submit" tone="primary" disabled={pending}>
+            <Button type="submit" tone="primary" disabled={pending || issued !== null}>
               <KeyIcon />
               {t('submit')}
             </Button>

@@ -32,15 +32,17 @@ After you create the token, the token and the commands you need are shown.
 2. Then run this command in Claude Code, enter your token, and restart Claude Code.
 3. For other AI agents, copy the URL and the header into their settings.
 
-The token is shown only this once. Don't show it to other people. The AI can also read your private notes.
+Record the token ID alongside the name of the integration. The token is shown only this once. Don't show it to other people. The AI can also read your private notes.
 
-When you're done, ask the AI something like “Search knowledge for notes about …”. knowledge tells the AI to read the rules in “About this site” before it writes a note, and to follow them.
+Select **Finish setup and hide the token** before creating another token.
+
+Ask the AI something like “Search knowledge for notes about …”. knowledge tells the AI to read the rules in “About this site” before it writes a note, and to follow them.
 
 Under **How to create, retry and publish a draft**, you can check which arguments to send. If you lose the response to `create_note`, retry with the same input and `idempotencyKey`. Check the draft and its audience before you ask the agent to run `publish_note`.
 
 ## When you no longer need it
 
-On the same page, under **Your tokens**, select **Revoke** and then **Revoke** again to confirm. The token stops working right away.
+Select **Manage existing tokens** at the top of the page. Under **Your tokens**, select **Revoke**. Check the token ID, permissions and last use, then select **Revoke** again to confirm. The token stops working right away.
 
 To undo what the AI wrote, select **Undo writes**, choose a period, and select **Undo all**. For notes the AI changed, the draft returns to how it was before. If the note is published, check the draft and publish it again so that readers see the restored text. Notes the AI created move to the trash, even if they're published.
 

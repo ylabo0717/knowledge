@@ -22,6 +22,7 @@ const token = {
   lastUsedAt: null,
   expiresAt: null,
 };
+const revokedToken = { ...token, id: 'revoked-1', revokedAt: '2026-11-27T01:00:00Z' };
 const bookmarked = {
   id: 'note-1',
   number: 1,
@@ -61,7 +62,7 @@ const api = {
       list: async () => ({ notes: [], nextCursor: null }),
       counts: async () => ({ all: 3, unpublished: 0, public: 3, private: 0, tags: [] }),
     },
-    tokens: { list: async () => ({ tokens: [token], revoked: [] }) },
+    tokens: { list: async () => ({ tokens: [token], revoked: [] as (typeof revokedToken)[] }) },
   },
   notifications: {
     list: async ({ cursor, limit }: { cursor?: string; limit?: number }) => ({
@@ -143,6 +144,7 @@ const headingsOf = (html: string, level: 1 | 2 | 3) =>
 it('AI とつなぐ画面は、MCP のつなぎ方を先に、API をあとに案内する。設定に戻れる', async () => {
   const page = await htmlOf(<TokensPage />);
   expect(hrefOf(page, '設定に戻る')).toBe('/settings');
+  expect(hrefOf(page, '発行済みを管理')).toBe('#token-list');
   expect(headingsOf(page, 1)).toEqual(['AI とつなぐ（MCP）']);
   expect(headingsOf(page, 2)).toEqual([
     '1. トークンを発行する',
@@ -151,6 +153,12 @@ it('AI とつなぐ画面は、MCP のつなぎ方を先に、API をあとに�
     '発行したトークン',
   ]);
   expect(hrefOf(page, 'API の仕様書（OpenAPI）を開く')).toBe('/api/v1/openapi.json');
+});
+
+it('失効したトークンにも管理番号が表示される', async () => {
+  vi.spyOn(api.me.tokens, 'list').mockResolvedValueOnce({ tokens: [], revoked: [revokedToken] });
+  const page = await htmlOf(<TokensPage />);
+  expect(page.replace(/<[^>]*>/g, '')).toContain('管理番号revoked-1');
 });
 
 it('使わなくなったトークンの失効は、発行したトークンがあるときだけ勧める', async () => {
