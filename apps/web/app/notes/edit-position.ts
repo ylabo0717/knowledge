@@ -33,6 +33,12 @@ export function useEditPosition(
   const taskPosition = useEffectEvent((view: EditorView) => {
     const match = /^#task-(\d+)-([1-9]\d*)$/.exec(window.location.hash);
     if (!match || note.id === null) return null;
+    // 自動保存で版が進んだあと、読み込み直しても一覧からの移動を繰り返さない。
+    window.history.replaceState(
+      window.history.state,
+      '',
+      window.location.pathname + window.location.search,
+    );
     if (Number(match[1]) !== note.version) return 'stale';
     const line = Number(match[2]);
     const { doc } = view.state;
@@ -66,7 +72,9 @@ export function useEditPosition(
     // 違えば先頭のまま。開いた直後は見ていない行の高さが見積もりなので、まずエディターに送らせて行を測らせ、
     // 測ったあと（エディターの次の描画のあと）に行の上端で合わせ直す
     let restoring =
-      task === null ? readEditPosition(storage, userId, noteId, view.state.doc.toString()) : null;
+      typeof task !== 'number'
+        ? readEditPosition(storage, userId, noteId, view.state.doc.toString())
+        : null;
     let frame = 0;
     if (restoring !== null) {
       const { anchor, head, top } = restoring;

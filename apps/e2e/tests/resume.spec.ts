@@ -64,6 +64,7 @@ test('検索の使い方はタグで絞ると消え、言葉とタグを残し�
 });
 
 test('同文の未完了タスクのうち選んだ方に書き足せる', async ({ writer }) => {
+  await writer.setViewportSize({ width: 390, height: 844 });
   const gap = '移動\n'.repeat(100);
   const { id } = await draft(writer, {
     title: '当番',
@@ -73,9 +74,14 @@ test('同文の未完了タスクのうち選んだ方に書き足せる', async
   await writer.getByRole('link', { name: /点検/ }).nth(1).click();
   const body = writer.getByRole('textbox', { name: '本文' });
   await expect(body).toBeFocused();
-  await expect(body.getByText('- [ ] 点検', { exact: true })).toBeInViewport();
+  const task = body.getByText('- [ ] 点検', { exact: true });
+  await expect(task).toBeInViewport();
+  await task.evaluate((line) => window.scrollBy(0, line.getBoundingClientRect().top - 600));
+  await expect
+    .poll(() => task.evaluate((line) => line.getBoundingClientRect().top))
+    .toBeGreaterThan(405);
   await writer.setViewportSize({ width: 390, height: 405 });
-  await expect(body.getByText('- [ ] 点検', { exact: true })).toBeInViewport();
+  await expect(task).toBeInViewport({ ratio: 1 });
   await writer.keyboard.insertText('する');
   await expect(body.getByText('- [ ] 点検する', { exact: true })).toBeInViewport();
   await expect(writer.getByRole('status').filter({ hasText: /^保存済み/ })).toBeVisible();

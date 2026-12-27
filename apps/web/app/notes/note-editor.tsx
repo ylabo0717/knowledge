@@ -441,7 +441,6 @@ function Editor({
   const screen = useRef<HTMLDivElement>(null);
   const editorArea = useRef<HTMLDivElement>(null);
   const staleTask = useEditPosition(userId, state, editorArea);
-  const task = useTaskAction(session.body);
   useTurns(session, state);
   const find = useFindReplace(editorArea);
   const uploading = attachments.uploading;
@@ -550,6 +549,10 @@ function Editor({
       ? publicationStatus(state.status.target, state.status.audience)
       : { closed: publicationAudience(state.target).closed };
   const created = createdNote(state);
+  const task = useTaskAction(
+    session.body,
+    created?.publishedRevision != null && publicationAudience(state.target).closed === 'no',
+  );
   const readPath = created && `/notes/${created.id}`;
 
   // 作ったノートは、書く画面の URL を /notes/<id>/edit にする（描画し直さずに URL だけ変えるので、入力はそのまま続けられる）。
@@ -815,7 +818,7 @@ function Editor({
                 </SettledLink>
               </p>
             )}
-            {!locked && !staleTask && task.button}
+            {!locked && task.button}
             {created && created.publishedRevision !== null && !coEditing && !locked && (
               <AppendComment
                 key={created.id}

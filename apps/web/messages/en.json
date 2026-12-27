@@ -1336,7 +1336,8 @@
     "refreshTasks": "Open the updated task list",
     "completeTask": "Complete line {line}",
     "reopenTask": "Reopen line {line}",
-    "taskScope": "Changes are saved to the draft. Publish again to update the published note.",
+    "taskScope": "Changes are saved to the draft.",
+    "taskScopePublished": "Changes are saved to the draft. Publish again to update the published note.",
 
     "saveNow": "Save now",
     "copyDraft": "Copy your text",
