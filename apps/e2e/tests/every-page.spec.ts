@@ -2,7 +2,14 @@ import { globSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import axe from 'axe-core';
-import { awkwardDraft, call, draft, editElsewhere, type Places } from './awkward-data.ts';
+import {
+  awkwardAnnouncement,
+  awkwardDraft,
+  call,
+  draft,
+  editElsewhere,
+  type Places,
+} from './awkward-data.ts';
 import { overflowing, overflowingPanels } from './layout.ts';
 import { chooseLocale, expect, requestCode, signInAsAdmin, test, unique } from './people.ts';
 import { ADMIN_STATE, SWEEP_TAG, savedPlaces } from './sweep-data.ts';
@@ -499,4 +506,30 @@ test('一覧の行の操作が失敗したときの文は、画面を送らな�
     await expect(failure).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(overflowing)).toEqual([]);
   }
+});
+
+test('長いお知らせは文字を倍にして末尾まで送っても閉じられる', async ({ writer: page }) => {
+  await page.route('**/api/v1/announcement', (r) =>
+    r.fulfill({ json: { announcement: awkwardAnnouncement } }),
+  );
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  const region = page.getByRole('region', { name: 'お知らせ', exact: true });
+  const close = region.getByRole('button', { name: 'お知らせを閉じる' });
+  await expect(close).toBeInViewport();
+  const before = await close.boundingBox();
+  const top = await region.getByRole('status').evaluate((el) => {
+    const panel = el.parentElement;
+    if (!panel) return 0;
+    panel.scrollTop = panel.scrollHeight;
+    return panel.scrollTop;
+  });
+  expect(top).toBeGreaterThan(0);
+  await expect(close).toBeInViewport();
+  expect(await close.boundingBox()).toEqual(before);
+  await close.click();
+  await expect(region).toBeHidden();
 });

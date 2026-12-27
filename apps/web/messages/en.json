@@ -2841,6 +2841,7 @@
     }
   },
   "SiteGuideForm": {
+    "leave": "You have unsaved changes. Leave this page?",
     "language": "Language to edit",
     "name": {
       "ja": "Japanese",
@@ -2883,6 +2884,7 @@
     "confirm": "Change how everyone's usage records are kept (search words and how long). Records you choose not to keep are deleted, and this can't be undone"
   },
   "MailTemplates": {
+    "leave": "You have unsaved changes. Leave this page?",
     "kind": {
       "login_code": {
         "name": "Login code",

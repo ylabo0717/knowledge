@@ -13,6 +13,10 @@ const LONG_TAG = 'GitHub Copilot と C++/C# の長い名前のタグ 100%?&';
 const MANY = 21;
 
 /** 「# Comments」は、画面の欄の id と見出しのアンカーが重なると見つかる */
+export const awkwardAnnouncement = {
+  id: crypto.randomUUID(),
+  message: LONG_URL + '\n停止します。'.repeat(24),
+};
 const BODY = `${LONG_URL}
 
 ## ${UNBROKEN} の使い方
