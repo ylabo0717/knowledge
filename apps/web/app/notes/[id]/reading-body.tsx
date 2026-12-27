@@ -233,9 +233,14 @@ function previewTargetOf(
 /** 横に送ることのある領域。表と、コード・数式・Mermaid の図の箱 */
 const AREAS = 'table, pre, .katex-display, .mermaid';
 
-/** 表のほかの領域の読み上げの名前（表は表として読まれるので名前を付けない） */
+/** 横に送れる表は列の見出しを、ほかの領域は中身の種類を読み上げる */
 function areaLabel(area: HTMLElement, t: Words<'Figure'>): string | null {
-  if (area.matches('table')) return null;
+  if (area instanceof HTMLTableElement) {
+    const headings = [...area.querySelectorAll('thead th')]
+      .map((cell) => cell.textContent.trim())
+      .filter(Boolean);
+    return headings.length ? headings.join(' ') : null;
+  }
   if (area.matches('pre')) {
     const filename = area.previousElementSibling?.matches('.code-filename')
       ? area.previousElementSibling.textContent
@@ -255,14 +260,20 @@ function watchScrollAreas(body: HTMLElement, t: Words<'Figure'>): () => void {
   const update = (area: HTMLElement) => {
     const sides = hiddenSides(area);
     const overflowing = area.scrollWidth - area.clientWidth >= 1;
-    const label = areaLabel(area, t);
     setAttr(area, 'tabindex', overflowing ? '0' : null);
     setAttr(area, 'data-overflow', overflowing ? sides.join(' ') : null);
-    setAttr(area, 'role', overflowing && label ? 'region' : null);
-    setAttr(area, 'aria-label', overflowing ? label : null);
+    setAttr(area, 'aria-label', overflowing ? areaLabel(area, t) : null);
     if (area instanceof HTMLTableElement) {
+      const direction = sides.length === 2 ? 'both' : sides[0];
+      setAttr(
+        area,
+        'aria-description',
+        overflowing && direction ? t('scrollTable', { direction }) : null,
+      );
       const pinned = overflowing && pinsFirstColumn(firstColumn(area));
       setAttr(area, 'data-pin-first', pinned ? '' : null);
+    } else {
+      setAttr(area, 'role', overflowing ? 'region' : null);
     }
   };
   const updateAll = () => {

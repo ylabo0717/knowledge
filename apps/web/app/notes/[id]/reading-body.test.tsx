@@ -7,6 +7,7 @@ import { WithMessages } from '../../../i18n/testing';
 import { ReadingBody } from './reading-body';
 
 let root: Root;
+let resized: () => void;
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -14,6 +15,9 @@ beforeEach(() => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
+      constructor(callback: () => void) {
+        resized = callback;
+      }
       observe() {}
       disconnect() {}
     },
@@ -38,6 +42,35 @@ const show = (html: string, locale: 'ja' | 'en' = 'ja') =>
       </WithMessages>,
     ),
   );
+
+it('横に送れる表だけ、列の見出しと続きのある方向を読み上げる', async () => {
+  await show(
+    '<table><thead><tr><th>氏名</th><th></th><th>申請番号</th></tr></thead><tbody><tr><td>田中</td><td></td><td>1234567</td></tr></tbody></table>',
+  );
+  const table = document.querySelector('table');
+  if (!table) throw new Error('表がない');
+  Object.defineProperty(table, 'scrollWidth', { value: 852 });
+  Object.defineProperty(table, 'clientWidth', { value: 288, configurable: true });
+  resized();
+  expect(table.tabIndex).toBe(0);
+  expect(table.getAttribute('role')).toBeNull();
+  expect(table.getAttribute('aria-label')).toBe('氏名 申請番号');
+  expect(table.getAttribute('aria-description')).toBe('右にスクロールできます。');
+
+  table.scrollLeft = 40;
+  table.dispatchEvent(new Event('scroll'));
+  expect(table.getAttribute('aria-description')).toBe('左右にスクロールできます。');
+  table.scrollLeft = 564;
+  table.dispatchEvent(new Event('scroll'));
+  expect(table.getAttribute('aria-description')).toBe('左にスクロールできます。');
+
+  Object.defineProperty(table, 'clientWidth', { value: 852 });
+  table.scrollLeft = 0;
+  resized();
+  expect(table.tabIndex).toBe(-1);
+  expect(table.getAttribute('aria-label')).toBeNull();
+  expect(table.getAttribute('aria-description')).toBeNull();
+});
 
 it('図の「拡大」のボタンは、本文の言語が違っても画面の言語で読み上げるよう lang を付ける', async () => {
   await show('<p>手順</p><div class="mermaid"><svg></svg></div>', 'en');

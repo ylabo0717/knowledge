@@ -958,6 +958,7 @@
     "image": "画像",
     "figure": "図",
     "codeNamed": "コード {filename}",
+    "scrollTable": "{direction, select, start {左} end {右} other {左右}}にスクロールできます。",
     "code": "コード",
     "math": "数式"
   },

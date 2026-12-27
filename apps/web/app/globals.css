@@ -895,6 +895,13 @@
     border-left-width: 1px;
   }
 
+  /* 320px 幅で特大にしても、短い項目名の列は固定できる幅に収める */
+  @media screen and (max-width: 640px) {
+    .note-body :is(th, td):first-child {
+      min-width: 4em;
+    }
+  }
+
   .note-body table > :first-child > tr:first-child > :is(th, td) {
     border-top-width: 1px;
   }
