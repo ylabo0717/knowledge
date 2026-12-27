@@ -298,8 +298,20 @@ const UNSETTLED = '⚠️ この指摘は、いまの差分にまた当てはま
 /** このレビューがスレッドに最後に書いたもの */
 const lastReplyOf = ({ comments }) => comments.findLast(({ byReviewer }) => byReviewer)?.body;
 
+/** Claude のジョブが項目ごとに分けて渡した結果。項目 findings は環境変数 FINDINGS に入る */
+const receiveResult = () => {
+  const received = RESULT_SCHEMA.required.map((field) => [field, process.env[field.toUpperCase()]]);
+  const lost = received.filter(([, value]) => !value).map(([field]) => field);
+  if (lost.length > 0) {
+    throw new Error(
+      `結果の ${lost.join('・')} が届いていない。すべてなら Claude が途中で止まり、一部なら GitHub が秘密の値を疑って捨てた`,
+    );
+  }
+  return Object.fromEntries(received.map(([field, value]) => [field, JSON.parse(value)]));
+};
+
 const publish = async () => {
-  const result = JSON.parse(env('RESULT'));
+  const result = receiveResult();
   // Claude が返した ID はそのまま使わず、いま未解決の、このレビューのスレッドだけに返信する
   const threads = await fetchOpenThreads();
   const settled = threads.filter(({ id }) => result.settled.includes(id));

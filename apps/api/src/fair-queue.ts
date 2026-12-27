@@ -1,0 +1,136 @@
+import { contract, notesZip, tooManyWaiting } from '@knowledge/contract';
+import type { Context, MiddlewareHandler } from 'hono';
+import { getCookie } from 'hono/cookie';
+import { bearerSecret, digest, isWebReaderSecret, SESSION_COOKIE } from './authenticate.js';
+import { API_PREFIX, type AppDeps } from './context.js';
+import { problemResponse, toProblem } from './problem.js';
+
+/**
+ * 1 つの列で待てる要求の数。1 つのページが並べて送る数（前段の HTTP/2 で 250 まで）では届かず、
+ * 送り続けられてもメモリーを使い切らない数にする
+ */
+const MAX_WAITING = 300;
+
+/** 同時に進める数。DB の接続（10 本）を 1 つのログインの要求で埋めにくくする。1 つのページが並べて送る要求は、6 ずつでも遅くならない */
+const REQUESTS = { name: 'requests', running: 6 };
+/** 本文が届き終わるまで続くので、遅い回線で大きなファイルを送っている間に、同じ人の画面を待たせないよう分ける */
+const UPLOADS = { name: 'uploads', running: 3 };
+/** すべてのノートを読みながら送るので重い */
+const EXPORTS = { name: 'exports', running: 1 };
+
+/**
+ * 送りながら処理する応答が、これだけ進まなければ、終わったとみなして次に譲る。受け取る側が止めた書き出しは、サーバーの手を使わないので、
+ * その人の次の書き出しを待たせない。応答は切らず、受け取る側が再開すれば続きを送る
+ */
+export const IDLE_MS = 30_000;
+
+const pathOf = (procedure: { '~orpc': { route: { path?: string } } }) =>
+  `${API_PREFIX}${procedure['~orpc'].route.path}`;
+export const UPLOAD_PATH = pathOf(contract.attachments.upload);
+const EXPORT_PATH = pathOf(notesZip);
+
+/** 空くのを待つ要求の列。だれも使わなくなったら消すので、たまり続けない */
+interface Lane {
+  running: number;
+  waiting: Set<() => void>;
+}
+
+/**
+ * だれかがまとめて送った要求で、ほかの人の要求を待たせない。ログイン（Cookie）・トークン・一時 URL ごとに列を分け、同時に進める数を
+ * 限り、残りは列で待たせる。断らずに待たせるので、並べて送るだけのふつうのページは失敗しない。
+ * 認証より先に決めるので、人ではなくログインごとになり、いくつもログインすれば、その分だけ並べて進められる。使えない値も 1 つの列に
+ * なるが、認証で断るだけなので軽い。
+ * 何も付けない要求は限らない。1 つの列にまとめると、だれかがふさいだときに全員がログインできなくなり、分けるための手がかりもない。
+ * ログインのほかは DB に触れずに断るので軽い。画面サーバーも、読む人みんなの分を 1 つの秘密の値で送るので限らない。
+ * API は 1 つのプロセスで動かすので、メモリーで数える
+ */
+export function shareFairly(
+  deps: Pick<AppDeps, 'webReaderSecret'>,
+  uploadUrlSecret: (path: string) => string | null,
+): MiddlewareHandler {
+  const lanes = new Map<string, Lane>();
+
+  /** 順番が来たら、終わったときに呼ぶ関数を返す。待てないほど多いか、待つ間に接続が切れたら null */
+  async function enter(key: string, limit: number, signal: AbortSignal) {
+    const lane = lanes.get(key) ?? { running: 0, waiting: new Set() };
+    lanes.set(key, lane);
+    if (lane.running < limit) lane.running++;
+    else if (lane.waiting.size >= MAX_WAITING || !(await turn(lane, signal))) return null;
+    return () => {
+      const [next] = lane.waiting;
+      // 次の要求に、そのまま場所を譲る
+      if (next) next();
+      else if (--lane.running === 0) lanes.delete(key);
+    };
+  }
+
+  return async (c, next) => {
+    const uploadUrl = uploadUrlSecret(c.req.path);
+    const bearer = bearerSecret(c.req.header('authorization'));
+    if (bearer !== null && isWebReaderSecret(deps, bearer)) return next();
+    const credential = uploadUrl ?? bearer ?? getCookie(c, SESSION_COOKIE);
+    if (credential === undefined) return next();
+    const kind = kindOf(c, uploadUrl);
+    const key = `${kind.name}:${digest(credential).toString('base64')}`;
+    const leave = await enter(key, kind.running, c.req.raw.signal);
+    if (leave === null) {
+      const res = problemResponse(toProblem(tooManyWaiting));
+      res.headers.set('retry-after', '1');
+      return res;
+    }
+    try {
+      await next();
+    } finally {
+      // 本文を送りながら処理を続ける応答（書き出しと、MCP のツールの結果）は、ヘッダーではなく本文を送り終えるまでを 1 つと数える
+      const streams =
+        kind === EXPORTS || c.res.headers.get('content-type')?.startsWith('text/event-stream');
+      if (streams && c.res.body) c.res = new Response(whenDone(c.res.body, leave), c.res);
+      else leave();
+    }
+  };
+}
+
+function kindOf(c: Context, uploadUrl: string | null) {
+  if (uploadUrl !== null || c.req.path === UPLOAD_PATH) return UPLOADS;
+  return c.req.path === EXPORT_PATH ? EXPORTS : REQUESTS;
+}
+
+/** 列に並び、順番が来たら true。その前に接続が切れたら、列から抜けて false */
+function turn(lane: Lane, signal: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
+    const settle = (came: boolean) => {
+      lane.waiting.delete(start);
+      signal.removeEventListener('abort', gone);
+      resolve(came);
+    };
+    const start = () => settle(true);
+    const gone = () => settle(false);
+    signal.addEventListener('abort', gone);
+    if (signal.aborted) gone();
+    else lane.waiting.add(start);
+  });
+}
+
+/** 読み終えるか、途中で失敗するか、受け取る側がやめるか、IDLE_MS のあいだ進まなければ、done を 1 回だけ呼ぶ */
+function whenDone(body: ReadableStream<Uint8Array>, done: () => void) {
+  let called = false;
+  const finish = () => {
+    clearTimeout(idle);
+    if (!called) done();
+    called = true;
+  };
+  let idle = setTimeout(finish, IDLE_MS);
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      controller.enqueue(chunk);
+      clearTimeout(idle);
+      if (!called) idle = setTimeout(finish, IDLE_MS);
+    },
+  });
+  // 失敗は readable にも伝わり、応答を送る側が扱う
+  body
+    .pipeTo(writable)
+    .catch(() => {})
+    .finally(finish);
+  return readable;
+}
