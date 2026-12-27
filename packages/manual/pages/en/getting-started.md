@@ -53,6 +53,6 @@ When you write a note for everyone, select **Public (everyone)** in the publish 
 
 ## Get help
 
-Open the menu and select **Help** to read these pages at any time.
+Open the menu and select **Help** to read these pages at any time. To check what to write and what not to write, select **About this site** in the menu.
 
 ![The open menu, with a number on Help](/manual/en/getting-started-menu.png)

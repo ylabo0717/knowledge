@@ -66,6 +66,7 @@ export * from './usecases/picked-notes.js';
 export * from './usecases/readiness.js';
 export * from './usecases/search.js';
 export * from './usecases/semantic-search-settings.js';
+export * from './usecases/site-guide.js';
 export * from './usecases/sso-settings.js';
 export * from './usecases/stoppable.js';
 export * from './usecases/storage-cleanups.js';
