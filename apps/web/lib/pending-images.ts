@@ -107,6 +107,10 @@ const pendingField = StateField.define<readonly Pending[]>({
       next = next.map((p) => (p.key === key ? { ...p, ...to } : p));
     };
     for (const effect of tr.effects) {
+      if (effect.is(removed) && effect.value.kind === 'insert' && effect.value.prefix) {
+        const { batch, prefix } = effect.value;
+        next = next.map((p) => (p.kind === 'insert' && p.batch === batch ? { ...p, prefix } : p));
+      }
       if (effect.is(added)) next = [...next, effect.value];
       if (effect.is(settled)) next = next.filter((p) => p.key !== effect.value);
       if (effect.is(failed)) {

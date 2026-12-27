@@ -227,6 +227,14 @@ describe('やり直し', () => {
     return next;
   };
 
+  it.each(['a', 'b'])('先に届いた %s を取り消しても次の添付の前に空行を入れる', (first) => {
+    let s = apply(create('一«»'), startImageUploads(['a', 'b'], 1, 1, 'input', '\n\n'));
+    s = undone(apply(s, finished(s, first, '先')));
+    expect(s.doc.toString()).toBe('一');
+    s = apply(s, finished(s, first === 'a' ? 'b' : 'a', '次'));
+    expect(s.doc.toString()).toBe('一\n\n次');
+  });
+
   it('続けて届いた画像も 1 枚ずつ取り消せ、やり直しても残りは貼った順に並ぶ', () => {
     let s = paste(create('前«»後'), ['k1', 'k2', 'k3']);
     // 100ms しか間を置かずに届いても、履歴の 1 手にまとめない
