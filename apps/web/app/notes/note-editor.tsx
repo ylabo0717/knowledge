@@ -658,6 +658,12 @@ function Editor({
   }, [takingOver, locked]);
   const aiGeneratedHintId = useId();
 
+  const recoveryOpen = useRef(false);
+  useEffect(() => {
+    if (state.status.kind === 'error' || !recoveryOpen.current) return;
+    recoveryOpen.current = false;
+    editor.current?.focus();
+  }, [state.status.kind]);
   const failure = state.status.kind === 'error' && (
     <>
       <p className="mt-0 mb-2 text-danger">
@@ -673,14 +679,7 @@ function Editor({
         </FailureMessage>
       </p>
       <div className={actions}>
-        <Button
-          tone="primary"
-          onClick={(event) => {
-            const fromDialog = event.currentTarget.closest('[role=dialog]');
-            fire({ type: 'save' });
-            if (fromDialog) queueMicrotask(() => editor.current?.focus());
-          }}
-        >
+        <Button tone="primary" onClick={() => fire({ type: 'save' })}>
           <RefreshIcon />
           {t('retry')}
         </Button>
@@ -831,7 +830,11 @@ function Editor({
         }
         status={
           failure ? (
-            <Dialog>
+            <Dialog
+              onOpenChange={(open) => {
+                recoveryOpen.current = open;
+              }}
+            >
               <div role="status">
                 <DialogTrigger tone="danger" size="small">
                   {t('status.failed')}

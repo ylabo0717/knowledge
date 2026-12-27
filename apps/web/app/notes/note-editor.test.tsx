@@ -448,12 +448,17 @@ describe('書いている間の自動保存', () => {
     expect(creations()).toBe(1);
     expect(document.body.textContent).toContain('保存できていません');
     expect(document.body.textContent).toContain('通信の復帰');
+    await act(async () => button('保存できていません')?.click());
+    await pass(500);
+    expect(document.querySelector('[role=dialog]')).not.toBeNull();
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     const created = vi.fn(acceptNote);
     vi.stubGlobal('fetch', created);
     await act(async () => {
       window.dispatchEvent(new Event('online'));
     });
     await pass(0);
+    expect(document.activeElement).toBe(body());
     await pass(5000);
     expect(created.mock.calls.filter(([input]) => input.method === 'POST')).toHaveLength(1);
     expect(new URL(created.mock.calls[0]?.[0].url ?? '').pathname).toBe('/api/v1/notes');
