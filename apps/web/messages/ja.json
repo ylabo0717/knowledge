@@ -1874,7 +1874,7 @@
     "readersThisMonth": "今月の読者数",
     "aiThisMonth": "今月の AI 参照回数",
     "published": "公開歴のある担当ノート",
-    "ownership": "うち自分が作成 {created}件、引き継ぎ {inherited}件。現在、全員に公開中 {open}件。",
+    "ownership": "自分が作成 {created} 件、引き継ぎ {inherited} 件。現在、全員に公開中 {open} 件。",
     "attribution": "現在の持ち主で集計します。閲覧といいねには引き継ぎ前の分も含みます。活動の記録は自分の編集とコメントだけです。",
     "activity": "活動の記録",
     "activityGuide": "書き始めてから手を止めるか公開するまでを 1 回の編集、書いたコメントを 1 回と数えます。自動保存、AI の書き込み、削除したコメントは数えません。",
@@ -1905,7 +1905,7 @@
   "YearReview": {
     "heading": "{year} 年のふりかえり",
     "back": "マイページに戻る",
-    "written": "この年に作成した担当ノート",
+    "written": "この年に作られた担当ノート",
     "readers": "読んでくれた人",
     "topNotes": "よく読まれたノート",
     "longRead": "長く読まれているノート",

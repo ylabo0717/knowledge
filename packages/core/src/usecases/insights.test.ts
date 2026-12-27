@@ -183,10 +183,15 @@ describe('getMyInsights', () => {
 
   it('引き継いだ3件は本人が始めたノートに含めない', async () => {
     const s = setup({
-      published: ['a', 'b', 'c'].map((id) => ({ ...summary(id), inherited: true })),
+      published: ['a', 'b', 'c'].map((id) => ({
+        ...summary(id),
+        inherited: true,
+        createdAt: id === 'b' ? new Date('2025-12-01T00:00:00Z') : now,
+      })),
     });
     expect((await getMyInsights(s.deps, me)).inheritedCount).toBe(3);
-    expect((await getYearReview(s.deps, me, 2026))?.inheritedCount).toBe(3);
+    expect((await getYearReview(s.deps, me, 2026))?.inheritedCount).toBe(2);
+    expect((await getYearReview(s.deps, me, 2025))?.inheritedCount).toBe(1);
   });
 
   it('草は、本人が人として作った版の数を、日本時間の今日を含む 365 日について、日の古い順に返す', async () => {
