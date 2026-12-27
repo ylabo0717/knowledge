@@ -724,3 +724,8 @@ describe('行の中に入れられるか', () => {
     expect(convert('<p><b>一</b></p><p>二</p>')?.inline).toBe(false);
   });
 });
+
+it('蛍光ペンの注意事項は太字で示し、隣の取り消しと区別する', async () => {
+  const md = mustConvert('<p><mark>交換不可</mark> と <del>保留</del></p>');
+  expect(outline(await published(md))).toEqual(['strong: 交換不可', 'del: 保留']);
+});

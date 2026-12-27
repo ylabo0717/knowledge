@@ -41,20 +41,24 @@ export interface PastedText {
 export type ToRichText = (html: string, text: string) => RichText | null;
 
 /** 「表にする」の案内。from〜to は貼った原文のうち表にする部分（末尾の改行を除く）で、rows はそのセル */
-export interface TableOffer {
+export type TableOffer =
+  CellOffer | { kind: 'singleColumn' | 'tableConverted' | 'richConverted'; from: number };
+interface CellOffer {
+  kind: 'cells';
   from: number;
   to: number;
   rows: readonly (readonly string[])[];
 }
 
 /** 案内の範囲を、あとの変更に合わせて写す（取り消しの履歴に残った効果も写す）。範囲が消えたら効果も捨てる */
-const mapOffer = (offer: TableOffer, mapping: ChangeDesc): TableOffer | undefined => {
+const mapOffer = (offer: CellOffer, mapping: ChangeDesc): CellOffer | undefined => {
   const from = mapping.mapPos(offer.from, 1);
   const to = mapping.mapPos(offer.to, -1);
   return from < to ? { ...offer, from, to } : undefined;
 };
-const offered = StateEffect.define<TableOffer>({ map: mapOffer });
-const converted = StateEffect.define<TableOffer>({ map: mapOffer });
+const offered = StateEffect.define<CellOffer>({ map: mapOffer });
+const notice = StateEffect.define<Exclude<TableOffer, CellOffer>>();
+const converted = StateEffect.define<CellOffer>({ map: mapOffer });
 const dismissed = StateEffect.define<null>();
 
 /**
@@ -62,7 +66,7 @@ const dismissed = StateEffect.define<null>();
  * （最後のセルのすぐ後ろに打つ、最後の行のあとの改行を消すなど）も変える。
  * 範囲の端で改行する（貼ってすぐ Enter）のは変えない
  */
-function editsCells(offer: TableOffer, changes: ChangeSet): boolean {
+function editsCells(offer: CellOffer, changes: ChangeSet): boolean {
   let edited = false;
   changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
     const text = inserted.toString();
@@ -86,11 +90,15 @@ export const tableOffer = StateField.define<TableOffer | null>({
   update(offer, tr) {
     let next = offer;
     if (next !== null && tr.docChanged) {
-      next = editsCells(next, tr.changes) ? null : (mapOffer(next, tr.changes) ?? null);
+      next =
+        next.kind !== 'cells' || editsCells(next, tr.changes)
+          ? null
+          : (mapOffer(next, tr.changes) ?? null);
     }
     for (const effect of tr.effects) {
-      if (effect.is(offered)) next = effect.value;
-      if (effect.is(converted) || effect.is(dismissed)) next = null;
+      if (effect.is(offered) || effect.is(notice)) next = effect.value;
+      if (effect.is(converted)) next = { kind: 'tableConverted', from: effect.value.from };
+      if (effect.is(dismissed)) next = null;
     }
     return next;
   },
@@ -182,11 +190,20 @@ function tablePasteSpec(state: EditorState, text: string, html: string): Transac
   // エディターと同じく改行を \n にそろえてから読み、範囲の位置を本文に合わせる
   const insert = state.toText(text).toString();
   const range = parseCellRange(insert, html);
-  if (range.kind !== 'cells') return null;
+  if (range.kind === 'text' && (range.reason !== 'single-column' || !insert.trim().includes('\n')))
+    return null;
   return {
     changes: { from: main.from, to: main.to, insert },
     selection: { anchor: main.from + insert.length },
-    effects: offered.of({ from: main.from, to: main.from + range.end, rows: range.rows }),
+    effects:
+      range.kind === 'cells'
+        ? offered.of({
+            kind: 'cells',
+            from: main.from,
+            to: main.from + range.end,
+            rows: range.rows,
+          })
+        : notice.of({ kind: 'singleColumn', from: main.from }),
     scrollIntoView: true,
     userEvent: 'input.paste',
   };
@@ -203,8 +220,7 @@ function richPasteTransactions(
   toRich: ToRichText,
 ): readonly Transaction[] | null {
   const { ranges, main } = state.selection;
-  if (state.readOnly || ranges.length > 1 || insideCode(treeUpTo(state, main.from), main.from))
-    return null;
+  if (ranges.length > 1 || insideCode(treeUpTo(state, main.from), main.from)) return null;
   const rich = toRich(html, text);
   if (rich === null) return null;
   const { from } = main;
@@ -226,6 +242,7 @@ function richPasteTransactions(
   const formatted = plain.state.update({
     changes: { from, to, insert: head + (below === '' ? after : '') },
     selection: { anchor: from + head.length },
+    effects: /<table[\s>]/i.test(html) ? [notice.of({ kind: 'richConverted', from })] : [],
     // すぐ続けて打った文字と一緒に取り消さず、書式だけを外せるようにする
     annotations: isolateHistory.of('full'),
     scrollIntoView: true,
@@ -243,7 +260,7 @@ export function pasteTransactions(
   pasted: PastedText,
   toRich: ToRichText,
 ): readonly Transaction[] | null {
-  if (pasted.plain) return null;
+  if (pasted.plain || state.readOnly) return null;
   const url = pastedUrl(pasted.text);
   if (url === null) {
     const table = tablePasteSpec(state, pasted.text, pasted.html);
@@ -260,7 +277,7 @@ export function pasteTransactions(
 export function convertTableOffer(header: boolean): StateCommand {
   return ({ state, dispatch }) => {
     const offer = state.field(tableOffer, false);
-    if (!offer) return false;
+    if (offer?.kind !== 'cells' || state.readOnly) return false;
     const { before, after: gap } = blockPadding(state, offer.from, offer.to);
     const { head } = state.selection.main;
     // 表計算ソフトの範囲は改行で終わることがあり、カーソルは次の空の行にある。その改行は空行になる
