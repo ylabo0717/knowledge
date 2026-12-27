@@ -88,6 +88,17 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it.each([
+  ['[メモ](未定 南館の会議室で', '[メモ](未定 南館の会議室で'],
+  ['\\![資料](https://x)', '!資料'],
+  ['`a[0](x)` 南館', 'a[0](x) 南館'],
+])('コメントの操作名で、リンクでない文字を残す（%s）', async (body, expected) => {
+  await show(null, [{ ...comment('c-1'), body, html: `<p>${expected}</p>`, replies: [] }]);
+  expect(document.querySelector('article')?.getAttribute('aria-label')).toBe(
+    `佐藤のコメント ${expected} #1`,
+  );
+});
+
 it('リンク名の内側に角括弧があっても、行き先を読まない', async () => {
   await show(null, [
     {

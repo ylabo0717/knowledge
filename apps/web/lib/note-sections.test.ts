@@ -1,11 +1,18 @@
 import { renderNote } from '@knowledge/markdown';
 import { describe, expect, it } from 'vitest';
-import { BACKLINKS_ID, COMMENTS_ID, DRAFT_LINKS_ID, holdsAnchor } from './note-sections';
+import {
+  BACKLINKS_ID,
+  BODY_ID,
+  BOOKS_ID,
+  COMMENTS_ID,
+  DRAFT_LINKS_ID,
+  holdsAnchor,
+} from './note-sections';
 
 describe('読む画面の欄の id', () => {
   it('同じ文字の見出しが本文にあっても、見出しのアンカーと重ならない', async () => {
-    const ids = [COMMENTS_ID, BACKLINKS_ID, DRAFT_LINKS_ID];
-    const titles = ['Comments', 'Backlinks', 'Draft links', ...ids];
+    const ids = [BODY_ID, BOOKS_ID, COMMENTS_ID, BACKLINKS_ID, DRAFT_LINKS_ID];
+    const titles = ['Body', 'Books', 'Comments', 'Backlinks', 'Draft links', ...ids];
     const { html } = await renderNote(titles.map((title) => `# ${title}`).join('\n\n'));
     const anchors = [...html.matchAll(/ id="([^"]*)"/g)].map((m) => m[1]);
     expect(anchors).toHaveLength(titles.length);

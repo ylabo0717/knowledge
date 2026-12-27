@@ -403,30 +403,53 @@ function Thread({
   );
 }
 
+/** 行き先の閉じ括弧を探す。URL の中の括弧は対にして数える */
+function destinationEnd(source: string, from: number) {
+  let depth = 1;
+  for (let i = from; i < source.length; i++) {
+    if (source[i] === '\\') i++;
+    else if (source[i] === '(') depth++;
+    else if (source[i] === ')' && --depth === 0) return i;
+  }
+  return -1;
+}
+
 /** 操作名にはリンクの文字と画像の説明だけを残す。長い添付先もあるので、冒頭だけを一度たどる */
 function commentExcerpt(body: string) {
   const source = body.slice(0, 1024);
   const text: string[] = [];
   const brackets: number[] = [];
-  let depth = 0;
   for (let i = 0; i < source.length; i++) {
     const c = source.charAt(i);
     if (c === '\\' && i + 1 < source.length && /[\\[\]()|!]/.test(source.charAt(i + 1))) {
       i++;
-      if (!depth) text.push(source.charAt(i));
-    } else if (depth) {
-      if (c === '(') depth++;
-      if (c === ')') depth--;
-    } else if (c === '[') {
+      text.push(source.charAt(i));
+    } else if (c === '`') {
+      const ticks = source.slice(i).match(/^`+/)?.[0] ?? c;
+      const end = source.indexOf(ticks, i + ticks.length);
+      if (end < 0) {
+        text.push(ticks);
+        i += ticks.length - 1;
+      } else {
+        text.push(source.slice(i + ticks.length, end));
+        i = end + ticks.length - 1;
+      }
+    } else if (c === '[' || (c === '!' && source[i + 1] === '[')) {
       brackets.push(text.length);
-      text.push(c);
+      text.push(c === '!' ? '![' : '[');
+      if (c === '!') i++;
     } else if (c === ']') {
       const start = brackets.pop();
       if (start !== undefined && source[i + 1] === '(') {
+        const end = destinationEnd(source, i + 2);
+        // 本文でも閉じていないならリンクではない。抜粋の上限で切れただけなら行き先を省く。
+        if (end < 0 && source.length === body.length) {
+          text.push(source.slice(i));
+          break;
+        }
         text[start] = '';
-        if (text[start - 1] === '!') text[start - 1] = '';
-        depth = 1;
-        i++;
+        if (end < 0) break;
+        i = end;
       } else text.push(c);
     } else text.push(c);
   }
