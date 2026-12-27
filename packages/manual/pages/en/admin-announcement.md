@@ -11,11 +11,13 @@ Open **Admin** from the menu, then **Global settings**, and select **Announcemen
 1. Enter the announcement. Start with what will happen and when.
 2. Select **Save**.
 
+If you switch settings before saving, cancel the prompt to keep editing.
+
 The announcement is shown at the bottom right for everyone who's logged in.
 
 ![The home page, with a number on the announcement at the bottom right](/manual/en/admin-announcement-shown.png)
 
-1. People can select × to close it. If you change the text, it's shown again, even to people who closed it.
+1. People can select × to close it. This hides it only in that browser. If you change the text, it's shown again, even to people who closed it.
 
 ## Remove the announcement
 

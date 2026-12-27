@@ -68,6 +68,7 @@ it('開いたときに読み、開いたままでも読み直して、出てい�
 it('閉じたお知らせは、開き直しても出さない。文が変わったら出す', async () => {
   answer({ id: 'b-1', message: '今夜停止します' });
   await open();
+  expect(document.body.textContent).toContain('このブラウザーでのみ非表示');
   await pressClose();
   expect(text()).toBeUndefined();
   await close();
