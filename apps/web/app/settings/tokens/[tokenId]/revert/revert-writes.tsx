@@ -23,6 +23,8 @@ import { EmptyState } from '../../../../empty-state';
 import { Failure } from '../../../../failure-message';
 import { actions, badge, card, hint, noteList, notice, textLink } from '../../../../styles';
 
+type WriteResult = TokenWrite & Partial<Pick<TokenWritePreview, 'provisionalTitle' | 'opening'>>;
+
 /**
  * 残すノートのチェックを外し、ダイアログで選んだノートと件数を確かめてから戻す。戻したあとは同じ場所に結果を出す
  * （選んだあとにほかの書き込みがあったノートは変えないので、先に見せたものと違うことがある）。
@@ -42,9 +44,9 @@ export function RevertWrites({
   const t = useTranslations('RevertWrites');
   const errorMessage = useApiErrorMessage();
   const router = useRouter();
-  const [done, setDone] = useState<TokenWrite[] | null>(null);
+  const [done, setDone] = useState<WriteResult[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { displayTitle, formatDateTime } = useNoteWords();
+  const { displayTitle } = useNoteWords();
   const [excluded, setExcluded] = useState(() => new Set<string>());
   const candidates = notes.filter(({ action }) => action === 'trash' || action === 'restore');
   const selected = candidates.filter(({ id }) => !excluded.has(id));
@@ -79,7 +81,15 @@ export function RevertWrites({
       router.refresh();
       return;
     }
-    setDone(result.data.notes);
+    const previews = new Map(notes.map((note) => [note.id, note]));
+    setDone(
+      result.data.notes.map((note) => {
+        const preview = previews.get(note.id);
+        return note.action === 'trash' && preview
+          ? { ...note, provisionalTitle: preview.provisionalTitle, opening: preview.opening }
+          : note;
+      }),
+    );
     // 「戻る」で開く前の一覧やノートを、戻す前のまま出さない
     for (const { id, action } of result.data.notes) if (action === 'trash') rememberTrashed(id);
     router.refresh();
@@ -146,12 +156,7 @@ export function RevertWrites({
           {resultNotes
             ? resultNotes.map((note) => <WrittenNote key={note.id} note={note} done />)
             : notes.map((note) => (
-                <WrittenNote
-                  key={note.id}
-                  note={note}
-                  done={false}
-                  provisionalTitle={note.provisionalTitle}
-                >
+                <WrittenNote key={note.id} note={note} done={false} updatedAt={note.updatedAt}>
                   {(note.action === 'trash' || note.action === 'restore') && (
                     <label className="flex items-center gap-2 wrap-anywhere">
                       <input
@@ -167,11 +172,6 @@ export function RevertWrites({
                       {t('target')}
                     </label>
                   )}
-                  {note.opening && <p className="m-0 wrap-anywhere">{note.opening}</p>}
-                  <p className={`m-0 wrap-anywhere ${hint}`}>
-                    #{note.id} ·{' '}
-                    <time dateTime={note.updatedAt}>{formatDateTime(note.updatedAt)}</time>
-                  </p>
                 </WrittenNote>
               ))}
         </ul>
@@ -184,19 +184,19 @@ function WrittenNote({
   note,
   done,
   children,
-  provisionalTitle,
+  updatedAt,
 }: {
-  note: TokenWrite;
+  note: WriteResult;
   done: boolean;
   children?: ReactNode;
-  provisionalTitle?: string | null;
+  updatedAt?: string;
 }) {
   const t = useTranslations('RevertWrites');
-  const { displayTitle } = useNoteWords();
+  const { displayTitle, formatDateTime } = useNoteWords();
   const { id, action, published } = note;
   const title = (
     <span className="wrap-anywhere font-semibold">
-      {displayTitle(provisionalTitle ?? note.title)}
+      {displayTitle(note.provisionalTitle ?? note.title)}
     </span>
   );
   const path = `/notes/${encodeURIComponent(id)}`;
@@ -213,6 +213,16 @@ function WrittenNote({
         <span className={badge}>{t(`${done ? 'did' : 'will'}.${action}`)}</span>
       </div>
       {children}
+      {note.opening && <p className="m-0 wrap-anywhere">{note.opening}</p>}
+      <p className={`m-0 wrap-anywhere ${hint}`}>
+        #{id}
+        {updatedAt && (
+          <>
+            {' '}
+            · <time dateTime={updatedAt}>{formatDateTime(updatedAt)}</time>
+          </>
+        )}
+      </p>
       {action === 'keep' && <p className={`mt-1 mb-0 ${hint}`}>{t('kept')}</p>}
       {(action === 'restore' || action === 'republish') && published && (
         <p className={`mt-1 mb-0 ${hint}`}>{t(toPublish ? 'publishAgain' : 'stillPublished')}</p>

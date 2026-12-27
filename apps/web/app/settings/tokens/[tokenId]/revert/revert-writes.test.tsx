@@ -133,3 +133,23 @@ it('別のタブで先に戻した場合、読み直して候補がなくなっ�
     expect(container.textContent).toContain('選んだノートはもう対象にありません');
   }
 });
+
+it('ゴミ箱に移した無題のノートと変更しないノートを、再読み込み後も照合できる', async () => {
+  const trash = {
+    ...note('saga', 'trash'),
+    title: '',
+    provisionalTitle: '西日本週報',
+    opening: '佐賀',
+  };
+  const keep = { ...note('held', 'keep'), title: '', provisionalTitle: '東日本週報' };
+  await render([trash, keep]);
+  revert.mockResolvedValue({
+    notes: [{ id: trash.id, title: '', action: 'trash', published: false }],
+  });
+  await revertAll();
+  await render([keep]);
+  expect(container.textContent).toContain('西日本週報');
+  expect(container.textContent).toContain('佐賀');
+  expect(container.textContent).toContain('#saga');
+  expect(container.textContent).toContain('東日本週報');
+});
