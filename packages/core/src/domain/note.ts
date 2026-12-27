@@ -458,6 +458,7 @@ export interface OpenTask {
 
 /**
  * 本文の済んでいないタスク（リストの記号と同じ行に書いた `[ ]`）の文を、空白をまとめて上から順に返す。コードブロックと HTML のブロック（コメントを含む）の中のものは除く。
+ * 一覧で同じ文のタスクを見分けられるよう、見出し・親の名前・続きの文・引用かどうかも返す。
  * 字下げした行は、囲む引用とリストによって入れ子の項目にもコードにもなるので、CommonMark に沿って囲むものを行をまたいで追う
  * （PROVISIONAL_TITLE_MAX_NESTING 段まで）。仮見出しと違って本文の後ろにもあるので、全体を 1 度だけ読む
  */
@@ -529,15 +530,18 @@ export function openTasksOf(body: string): OpenTask[] {
       heading = taskText(rest.replace(/^ *#+/, '').trimEnd().replace(/ #+$/, ''));
     }
     if (item?.kind !== 'list') {
+      // 記号だけの行で始まる項目は、次の段落がその項目の名前になる。
       const enclosing = open.at(-1);
       if (inParagraph && enclosing?.kind === 'list' && !parents.has(enclosing)) {
         const label = taskText(rest);
+        // 空の名前を残すと、親を探すときにここで止まり、外側の名前を拾えない。
         if (label) parents.set(enclosing, label);
       }
       continue;
     }
     const text = OPEN_TASK.exec(rest)?.[1];
     const name = taskText(text ?? rest.replace(/^\[[xX]\]\s+/, ''));
+    // 空なら子から外側の親までさかのぼれるよう、名前を登録しない。
     if (name) parents.set(item, name);
     if (text === undefined) continue;
     const ancestor = open.slice(0, -1).findLast((container) => parents.has(container));
