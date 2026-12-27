@@ -97,6 +97,7 @@ export function ReadingBody({
       setOpen(true);
     };
     el.addEventListener('click', onClick);
+    // 本文の HTML は先に表示されるため、操作を受け付ける間だけ「確認」を有効にする。
     const checks = el.querySelectorAll<HTMLButtonElement>('button.check-title');
     for (const button of checks) button.disabled = false;
     return () => {
