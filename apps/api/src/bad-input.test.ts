@@ -281,6 +281,16 @@ function badLiterals(correct: unknown, schema?: JsonSchema): string[] {
   return [...WRONG_TYPES, ...texts, ...(Array.isArray(correct) ? ARRAYS : [])];
 }
 
+/** 検査用に組み立てた JSON を送信形式に合わせる。フォームでは配列の各値に同じ名前を使う。 */
+function encodeBody(mediaType: string, json: string): string {
+  if (mediaType !== 'application/x-www-form-urlencoded') return json;
+  const form = new URLSearchParams();
+  for (const [name, value] of Object.entries(JSON.parse(json) as Record<string, unknown>)) {
+    for (const item of Array.isArray(value) ? value : [value]) form.append(name, String(item));
+  }
+  return form.toString();
+}
+
 /** 1 つの要求。path と query の値は URL に書く形 */
 interface Sent {
   label: string;
@@ -343,7 +353,7 @@ function* badInputs(
         for (const literal of [undefined, ...badLiterals(correct, type)]) {
           yield {
             label: `${at.join('.')}: ${literal?.slice(0, 60) ?? '省く'}`,
-            body: replaced(base, at, literal),
+            body: encodeBody(mediaType, replaced(base, at, literal)),
             mustRefuse: lone(literal ?? ''),
           };
         }
@@ -655,6 +665,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     file,
   };
   const overrides: Record<string, Record<string, unknown>> = {
+    'POST /me/notes.zip': { id: [mine.id] },
     'POST /auth/login': { code: deps.mailer.sent.at(-1)?.text.match(/\d{6}/)?.[0] },
     'POST /auth/login-link': {
       token: await deps.loginCodes.issueLink('alice@example.com', new Date('9999-01-01')),
@@ -753,7 +764,7 @@ function requestOf(
       body ??= formOf(known.file as File);
     } else {
       headers.set('content-type', mediaType);
-      body ??= JSON.stringify(sample(schema, known));
+      body ??= encodeBody(mediaType, JSON.stringify(sample(schema, known)));
     }
   }
   for (const [name, value] of Object.entries(sent.headers ?? {})) headers.set(name, value);
@@ -793,11 +804,15 @@ async function probe(
   };
 
   // ここが通らなければ、下の悪い値は別のわけで断られるだけになる
-  const variants = Object.values(requestBody?.content ?? {}).flatMap(({ schema }) =>
-    variantsOf(schema),
+  const variants = Object.entries(requestBody?.content ?? {}).flatMap(([mediaType, { schema }]) =>
+    variantsOf(schema).map((one) => ({ mediaType, one })),
   );
   const bodies =
-    variants.length > 1 ? variants.map((one) => JSON.stringify(sample(one, known))) : [undefined];
+    variants.length > 1
+      ? variants.map(({ mediaType, one }) =>
+          encodeBody(mediaType, JSON.stringify(sample(one, known))),
+        )
+      : [undefined];
   for (const body of bodies) await check({ label: '正しい値', body }, true);
 
   // 選択肢のすべてと、省ける項目の正しい値。ほかの項目と組み合わせて初めて使えるものもあるので、通るとは限らない
