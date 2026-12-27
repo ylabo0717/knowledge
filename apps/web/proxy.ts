@@ -19,7 +19,7 @@ function diagramEditorPolicy() {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' blob: data:",
     "font-src 'self' data:",
-    `connect-src ${origin}`,
+    `connect-src 'self' ${origin}`,
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'self'",
@@ -28,7 +28,8 @@ function diagramEditorPolicy() {
 
 /**
  * ブラウザーからの /api/v1・/files・/avatars・/html と、AI エージェントからの /mcp を API サーバーへ中継する。
- * next.config の rewrites は output: 'standalone' でビルド時の値に固まるので、ここで起動時の API_URL を読む。
+ * /drawio は中継せず、図のエディターに CSP を付ける。
+ * next.config の rewrites と headers はビルド時に決まるので、起動時の API_URL と WEB_ORIGIN をここで読む。
  * NextResponse.rewrite は応答の x-middleware-rewrite に中継先の URL を書くので使わず、自分で取ってきて返す
  */
 export async function proxy(request: NextRequest) {

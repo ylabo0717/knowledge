@@ -108,7 +108,7 @@ describe('proxy', () => {
       expect(directives.get('sandbox')).not.toContain('allow-same-origin');
       expect(directives.get('sandbox')).not.toContain('allow-popups');
       expect(directives.get('script-src')).toEqual(["'self'"]);
-      expect(directives.get('connect-src')).toEqual([expected]);
+      expect(directives.get('connect-src')).toEqual(["'self'", expected]);
       expect(directives.get('frame-ancestors')).toEqual(["'self'"]);
     },
   );
