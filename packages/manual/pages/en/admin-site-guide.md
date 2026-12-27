@@ -1,6 +1,6 @@
 # Edit "About this site"
 
-You can use this page to tell everyone what the site is for, what to write, and what not to write. It comes with text you can use as is, so you only need to change the parts that don't fit. knowledge also tells connected AI agents to read this page before they write a note.
+You can use this page to tell everyone what the site is for, what to write, and what not to write. It comes with text you can use as is, so you only need to change the parts that don't fit. knowledge also tells connected AI agents to read this page before they write a note. They read the Markdown exactly as you typed it, so don't include text that isn't shown on the page, such as comments in `<!-- -->`.
 
 ## Edit the page
 

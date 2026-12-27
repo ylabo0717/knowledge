@@ -4919,7 +4919,7 @@ export const contract = {
       path: '/site-guide',
       summary: 'このサイトについて',
       description:
-        'このサイトの目的、書いてほしいこと、書かないことなどの案内を、画面に出す html と、元の markdown で返す。どちらも題を含まない。updatedAt は管理者が最後に変えた日時で、その言語が初期の文面のままなら null',
+        'このサイトの目的、書いてほしいこと、書かないことなどの案内を、画面に出す html と、管理者が入力したままの markdown（画面に出ないコメントも含む）で返す。どちらも題を含まない。updatedAt は管理者が最後に変えた日時で、その言語が初期の文面のままなら null',
       tags: ['manual'],
     })
     .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
