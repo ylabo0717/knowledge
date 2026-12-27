@@ -669,6 +669,39 @@ it('まだ公開していなければ、反映しても何も見えないので�
   expect(document.body.textContent).not.toContain('見えるようになるのは');
 });
 
+it('件数が同じでもやり取りが変わったら止め、確認し直した内容で反映する', async () => {
+  await showDraft(restricted(hanako));
+  comments.list.mockResolvedValue({ comments: threads, commentVersion: 'before' });
+  await choosePublic();
+  comments.list.mockResolvedValue({ comments: threads, commentVersion: 'after' });
+  api.changeVisibility.mockResolvedValue({ visibility: 'public', readers: [], coEditors: [] });
+  await apply();
+  expect(api.changeVisibility).not.toHaveBeenCalled();
+  expect(alertText()).toContain('コメントか下書きが変わったため');
+  expect(refresh).toHaveBeenCalledTimes(2);
+  await apply();
+  expect(api.changeVisibility).toHaveBeenCalledWith(
+    expect.objectContaining({ expectedCommentVersion: 'after' }),
+  );
+  expect(statusText()).toContain('公開にしました');
+});
+
+it('読み直してから保存までにコメントが変わったら最新の件数を見せ、キャンセルできる', async () => {
+  await showDraft(restricted(hanako));
+  comments.list.mockResolvedValue({ comments: [], commentVersion: 'before' });
+  await choosePublic();
+  api.changeVisibility.mockImplementationOnce(async () => {
+    comments.list.mockResolvedValue({ comments: threads, commentVersion: 'after' });
+    throw new ORPCError('COMMENTS_CHANGED', { defined: true, status: 409 });
+  });
+  await apply();
+  expect(alertText()).toContain('コメントか下書きが変わったため');
+  expect(document.body.textContent).toContain('コメント 4 件も見えるようになります。');
+  await click(button('キャンセル'));
+  expect(chosen()).toEqual(['指定した人だけ']);
+  expect(alertText()).toBeUndefined();
+});
+
 it('見せたあとにコメントが付いていたら、反映せずに新しい件数を見せ、確かめてからもう一度反映できる', async () => {
   await choosePublic();
   expect(document.body.textContent).toContain('コメントはありません。');
