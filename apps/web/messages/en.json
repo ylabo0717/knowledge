@@ -3029,6 +3029,9 @@
     "tooManyGroups": "You can add up to {max} groups of synonyms"
   },
   "UsageWords": {
+    "fixed": "28-day totals ({period})",
+    "unrecorded": "No records for the 28-day period ({period}). Records start on {since}. Zeros for activity before that date are not measured values.",
+    "partial": "28-day totals ({period}). Records only from {since}.",
     "unit": {
       "day": "Day",
       "week": "Week",
@@ -3208,6 +3211,9 @@
     "people": "{count, plural, one {# person} other {# people}}"
   },
   "UsageParts": {
+    "scope": "Only trends change. The 28-day totals stay fixed.",
+    "ongoing": "Includes today (in progress)",
+    "topics": "Topic trends include only completed periods with full records.",
     "title": "Usage",
     "empty": "No records yet. Data appears about 10 minutes after someone uses the service.",
     "pages": "Usage pages",
