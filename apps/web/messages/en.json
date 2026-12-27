@@ -352,6 +352,7 @@
     "unavailable": "You can no longer view this note (its visibility changed or it was moved to trash). Reload the page.",
     "saveFailed": "Couldn't bookmark the note. Check your connection and try again.",
     "removeFailed": "Couldn't remove the bookmark. Check your connection and try again.",
+    "total": " ({count, plural, one {# note} other {# notes}})",
     "remaining": " ({count, plural, one {# bookmark} other {# bookmarks}} remaining)"
   },
   "PagedList": {

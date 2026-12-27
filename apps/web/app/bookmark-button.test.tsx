@@ -58,10 +58,10 @@ it('最後のブックマークを外したら0件になり、同じボタンで
     ),
   );
   const heading = document.querySelector('h2');
-  expect(heading?.textContent).toContain('1 件');
+  expect(heading?.textContent).toBe('（ノート 1 件）');
   await act(async () => document.querySelector('button')?.click());
-  expect(heading?.textContent).toContain('0 件');
+  expect(heading?.textContent).toBe('（残り 0 件）');
   expect(document.querySelector('[role=status]')?.textContent).toContain('外しました');
   await act(async () => document.querySelector('button')?.click());
-  expect(heading?.textContent).toContain('1 件');
+  expect(heading?.textContent).toBe('（ノート 1 件）');
 });

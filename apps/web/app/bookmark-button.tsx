@@ -26,7 +26,7 @@ export function BookmarkTotal({ ids }: { ids: readonly string[] }) {
     () => ids.filter((id) => bookmarkStates.get(id)?.on !== false).length,
     () => ids.length,
   );
-  return t('remaining', { count });
+  return t(count === ids.length ? 'total' : 'remaining', { count });
 }
 
 const inlineMessage = 'relative basis-full text-meta';

@@ -308,18 +308,19 @@ type RetryRule = (
 const widensBySplitting = (q: string) =>
   /\s/.test(q.trim()) && searchTerms(q, 'all').length <= SEARCH_TERMS_MAX;
 
-/** 言葉で探すときだけの条件（探す対象・言葉・一致のしかた・期間・探すところ）を変える提案 */
+const retryScope: RetryRule = ({ scope }, t) =>
+  scope === undefined || scope === DEFAULT_SEARCH_SCOPE
+    ? null
+    : {
+        label: t.text('retryScope', {
+          scope: t.condition(`scope.${scope}`),
+          defaultScope: t.condition(`scope.${DEFAULT_SEARCH_SCOPE}`),
+        }),
+        change: { scope: undefined },
+      };
+
+/** 言葉で探すときだけの条件（言葉・一致のしかた・期間・探すところ）を変える提案 */
 const wordRules: readonly RetryRule[] = [
-  ({ scope }, t) =>
-    scope === undefined || scope === DEFAULT_SEARCH_SCOPE
-      ? null
-      : {
-          label: t.text('retryScope', {
-            scope: t.condition(`scope.${scope}`),
-            defaultScope: t.condition(`scope.${DEFAULT_SEARCH_SCOPE}`),
-          }),
-          change: { scope: undefined },
-        },
   ({ q }, t) => {
     const width = usualWidth(q);
     return width === q ? null : { label: t.text('retryWidth', { q, width }), change: { q: width } };
@@ -390,7 +391,7 @@ const filterRules: readonly RetryRule[] = [
 /**
  * 検索全体で一致がないとき（lib/list-page.ts の none）に出す提案。どれもいまの条件から 1 つだけを変え、押すまで条件は変えない。
  * 条件と、言葉に識別子の語があるか（hasIdentifierTerms）だけから決め、ほかの検索はしないので、件数も出さず、表示できないノートがあるかを提案から推し量れない。先頭から読む。
- * 言葉なしで書いた人・タグで絞った一覧（searchPageStart の filtered）では、書いた人かタグを外す提案だけを出し、
+ * 言葉なしで書いた人・タグで絞った一覧（searchPageStart の filtered）では、ブックマーク内・書いた人・タグのいずれかを外す提案だけを出し、
  * 外すと絞り込みが残らない（言葉も絞り込みもない案内だけのページになる）ものは出さない。
  * 一致のしかたを変えないものは条件を広げるだけなので、おすすめで探していれば、変えたあともおすすめで使える
  */
@@ -399,7 +400,7 @@ export function searchRetries(
   t: SearchWords,
   hasIdentifierTerms: boolean,
 ): SearchRetry[] {
-  const rules = query.q === '' ? filterRules : [...wordRules, ...filterRules];
+  const rules = [retryScope, ...(query.q === '' ? [] : wordRules), ...filterRules];
   return rules.flatMap((rule) => {
     const retry = rule(query, t, hasIdentifierTerms);
     if (retry === null) return [];
