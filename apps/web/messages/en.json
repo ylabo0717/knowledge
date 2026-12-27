@@ -1333,6 +1333,7 @@
   },
   "Editor": {
     "saveNow": "Save now",
+    "signInToSave": "Saving stopped. Copy your draft, sign in again in another tab and retry. If you can’t sign in, contact your administrator.",
     "copyDraft": "Copy your text",
     "copied": "Copied",
     "copyFailed": "Couldn't copy. Select your text in the field below and copy it.",
@@ -2385,7 +2386,7 @@
   },
   "ApproveUser": {
     "failed": "Couldn't approve. Try again.",
-    "label": "Approve {displayName}",
+    "label": "Approve {displayName} (@{handle})",
     "confirm": "Approve {displayName} (@{handle}) and allow them to log in",
     "approve": "Approve"
   },
@@ -2394,14 +2395,14 @@
     "cancel": "Cancel",
     "promote": {
       "change": "Make admin",
-      "label": "Make admin: {displayName}",
+      "label": "Make admin: {displayName} (@{handle})",
       "title": "Make {displayName} (@{handle}) an admin?",
       "description": "Admins can view other people's private notes and notes shown only to specific people, and change other people's roles. This change is recorded in the audit log.",
       "confirm": "Change {displayName} (@{handle})'s role to Admin"
     },
     "demote": {
       "change": "Make member",
-      "label": "Make member: {displayName}",
+      "label": "Make member: {displayName} (@{handle})",
       "title": "Make {displayName} (@{handle}) a member?",
       "description": "They will lose their admin privileges. This change is recorded in the audit log.",
       "confirm": "Change {displayName} (@{handle})'s role to Member"
@@ -2413,7 +2414,7 @@
   },
   "RevokeAccess": {
     "change": "Revoke access",
-    "label": "Revoke access: {displayName}",
+    "label": "Revoke access: {displayName} (@{handle})",
     "title": "Revoke all logins and tokens for {displayName} (@{handle})?",
     "description": "They'll be logged out on every device, and all API tokens they've created will stop working. This can't be undone. Unless the account is disabled, they can log in again and create new API tokens. They won't be notified. This change is recorded in the audit log.",
     "confirm": "Revoke all of {displayName} (@{handle})'s logins and API tokens",
@@ -2425,7 +2426,7 @@
     "cancel": "Cancel",
     "disable": {
       "change": "Disable",
-      "label": "Disable {displayName}",
+      "label": "Disable {displayName} (@{handle})",
       "title": "Disable {displayName} (@{handle})?",
       "description": "They immediately lose access, including through API tokens. Their published notes and comments stay, and you can transfer the notes to someone else afterward. You can enable the account again later. This change is recorded in the audit log.",
       "confirm": "Disable {displayName} (@{handle})'s account",
@@ -2433,7 +2434,7 @@
     },
     "reject": {
       "change": "Reject",
-      "label": "Reject {displayName}",
+      "label": "Reject {displayName} (@{handle})",
       "title": "Reject {displayName} (@{handle})?",
       "description": "They won't be able to log in with this email address, and they won't be notified. You can enable the account later. This change is recorded in the audit log.",
       "confirm": "Reject {displayName} (@{handle})'s login",
@@ -2441,7 +2442,7 @@
     },
     "enable": {
       "change": "Enable",
-      "label": "Enable {displayName}",
+      "label": "Enable {displayName} (@{handle})",
       "title": "Enable {displayName} (@{handle})?",
       "description": "They'll be able to log in again, but they won't be notified. Any API tokens that haven't expired will work again too. To prevent that, select “Revoke access” first. This change is recorded in the audit log.",
       "confirm": "Enable {displayName} (@{handle})'s account",
@@ -2450,7 +2451,7 @@
   },
   "TransferNotes": {
     "open": "Transfer notes",
-    "label": "Transfer {displayName}'s notes",
+    "label": "Transfer {displayName} (@{handle})'s notes",
     "title": "Who should be the new owner of {displayName} (@{handle})'s notes?",
     "description": "The owner changes for public notes and notes shown only to specific people. Private, unpublished, and trashed notes aren't transferred. The new owner can edit the notes, change who can read them, and view unpublished drafts and version history. The new owner isn't notified. You can't undo this all at once. This change is recorded in the audit log.",
     "recipient": "New owner",

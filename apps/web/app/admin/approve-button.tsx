@@ -27,7 +27,7 @@ export function ApproveButton({ user, headingId }: { user: AdminUser; headingId:
         tone="primary"
         disabled={pending}
         onClick={() => void approve()}
-        aria-label={t('label', { displayName: user.displayName })}
+        aria-label={t('label', { displayName: user.displayName, handle: user.handle })}
         data-agent-confirm={t('confirm', { displayName: user.displayName, handle: user.handle })}
       >
         <CheckIcon />
