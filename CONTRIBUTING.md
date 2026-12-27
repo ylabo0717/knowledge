@@ -36,8 +36,6 @@ apps/worker/node_modules/.bin/tsx .claude/skills/verify-knowledge/scripts/fake-i
 
 ## テストの準備
 
-[テスト戦略と出荷判定](docs/qa.md) に、CI と実機で確かめる項目をまとめている。
-
 配布とバックアップのテストは本番の Linux と同じ GNU tar と GNU date を使う。macOS で Homebrew を使う場合は、次のようにテスト用のシェルで切り替える。
 
 ```bash

@@ -20,7 +20,7 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 
 /**
  * 主要な流れを、本番のビルドの画面・API・ジョブ処理と、本物の PostgreSQL・ストレージ・メール（Mailpit）で通して確かめる。
- * 手元で pnpm dev が動いていれば、それを使う
+ * 手元の HTTP の pnpm dev を使うときは E2E_HTTP=1 を指定し、WebKit を除いて実行する
  */
 export default defineConfig({
   testDir: 'tests',
