@@ -165,12 +165,18 @@ function Tiles({
 }) {
   const t = useTranslations('UsageRead');
   const tTable = useTranslations('UsageTable');
+  const missing =
+    distribution.recordedSince === null || distribution.recordedSince > distribution.recent.to;
   const { readers, used, reads } = recentTotals(distribution);
   const quests = questTotals(searches.quests);
   const share = { percent: percent(readers, used) };
   return (
     <dl className="m-0 mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Tile label={t('readers.label')} value={t('readers.count', { count: readers })}>
+      <Tile
+        missing={missing && readers === 0}
+        label={t('readers.label')}
+        value={t('readers.count', { count: readers })}
+      >
         {before === null
           ? t('readers.share', share)
           : t('readers.shareCompared', { ...share, diff: signed(readers - before.readers) })}
@@ -183,10 +189,18 @@ function Tiles({
           ? t('time.average')
           : t('time.averageAndCount', { count: (reads / readers).toFixed(1) })}
       </Tile>
-      <Tile label={t('found.label')} value={percent(quests.found, quests.all)}>
+      <Tile
+        missing={missing && quests.all === 0}
+        label={t('found.label')}
+        value={percent(quests.found, quests.all)}
+      >
         {t('found.ratio', { all: quests.all, found: quests.found })}
       </Tile>
-      <Tile label={t('stumbled.label')} value={t('stumbled.count', { count: stumbles.people })}>
+      <Tile
+        missing={missing && stumbles.people === 0}
+        label={t('stumbled.label')}
+        value={t('stumbled.count', { count: stumbles.people })}
+      >
         {before === null
           ? t('stumbled.period')
           : t('stumbled.periodCompared', { diff: signed(stumbles.people - before.stumbled) })}

@@ -59,18 +59,20 @@ export function Panel({
 export function Tile({
   label,
   value,
+  missing = false,
   children,
 }: {
   label: string;
   value: ReactNode;
+  missing?: boolean;
   children?: ReactNode;
 }) {
   return (
     <div className="rounded-card bg-canvas px-4 py-3">
       <dt className="text-meta text-muted">{label}</dt>
       <dd className="m-0">
-        <b className="block text-title tabular-nums">{value}</b>
-        <span className="text-label text-muted">{children}</span>
+        <b className="block text-title tabular-nums">{missing ? '−' : value}</b>
+        <span className="text-label text-muted">{!missing && children}</span>
       </dd>
     </div>
   );

@@ -103,10 +103,15 @@ async function Write({ searchParams }: { searchParams: SearchParams }) {
         people={distribution.people}
         distribution={distribution.published}
       />
-      <FixedPeriod range={now} recordedSince={series.recordedSince} />
       <div className="grid gap-x-4 md:grid-cols-2">
-        <Checks followed={now.followed} />
-        <Stumbles title={t('stumbles.title')} note={t('stumbles.note')} stumbles={now.stumbles} />
+        <div className="min-w-0">
+          <FixedPeriod range={now.followed} recordedSince={series.recordedSince} />
+          <Checks followed={now.followed} />
+        </div>
+        <div className="min-w-0">
+          <FixedPeriod range={now} recordedSince={series.recordedSince} />
+          <Stumbles title={t('stumbles.title')} note={t('stumbles.note')} stumbles={now.stumbles} />
+        </div>
         <Readers followed={now.followed} />
         <Reactions followed={now.followed} />
       </div>
@@ -124,7 +129,7 @@ async function Write({ searchParams }: { searchParams: SearchParams }) {
 
 function Tiles({
   distribution,
-  writing: { publications, followed },
+  writing: { publications, followed, to },
   before,
   recordedSince,
 }: {
@@ -134,6 +139,8 @@ function Tiles({
   recordedSince: string;
 }) {
   const t = useTranslations('UsageWrite');
+  const missing = recordedSince > to;
+  const { rangeLabel } = useUsageWords();
   const { used } = recentTotals(distribution);
   const checks = checkTotals(followed.checks);
   // 前の 28 日がまるごと記録にあるときだけ比べる
@@ -143,6 +150,7 @@ function Tiles({
   return (
     <dl className="m-0 mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Tile
+        missing={missing}
         label={t('publishers.label')}
         value={t('publishers.count', { count: publications.people })}
       >
@@ -154,6 +162,7 @@ function Tiles({
             })}
       </Tile>
       <Tile
+        missing={missing}
         label={t('published.label')}
         value={t('published.count', { count: publications.count })}
       >
@@ -162,10 +171,16 @@ function Tiles({
             count: (publications.count / publications.people).toFixed(1),
           })}
       </Tile>
-      <Tile label={t('checked.label')} value={percent(checks.published, checks.all)}>
+      <Tile
+        missing={recordedSince > followed.to && checks.all === 0}
+        label={t('checked.label')}
+        value={percent(checks.published, checks.all)}
+      >
+        {rangeLabel(followed)}{' '}
         {t('checked.ratio', { all: checks.all, published: checks.published })}
       </Tile>
       <Tile label={t('readBy.label')} value={percent(notesReadBy(3, followed), followed.notes)}>
+        {rangeLabel(followed)}{' '}
         {readBefore === null || readBefore.notes === 0
           ? t('readBy.period')
           : t('readBy.periodCompared', {

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
-import { FixedPeriod, Periods } from './parts';
+import { FixedPeriod, Periods, Tile } from './parts';
 
 const range = { from: '2026-11-29', to: '2026-12-26' };
 it('利用者の記録開始前の0に注意を添え、別に数えるノートには期間だけを出す', () => {
@@ -30,4 +30,16 @@ it('今日を含む推移と終了した期間だけを使うテーマ別を区�
   expect(show('/admin/usage', '2026-12-27')).toContain('今日の分を含む');
   expect(show('/admin/usage', range.to)).not.toContain('今日の分を含む');
   expect(show('/admin/usage/notes', '2026-12-27')).toContain('終了した期間');
+});
+
+it('集計前は割合の説明も伏せて、記録があれば0を表示する', () => {
+  const show = (missing: boolean) =>
+    renderToStaticMarkup(
+      <Tile label="利用" value={0} missing={missing}>
+        0人
+      </Tile>,
+    );
+  expect(show(true)).toContain('−');
+  expect(show(true)).not.toContain('0人');
+  expect(show(false)).toContain('0人');
 });
