@@ -26,7 +26,7 @@ import {
   table,
 } from '../../styles';
 import { Bars, RateLines, StackedColumns } from './charts';
-import { Cohorts } from './panels';
+import { Cohorts, PeoplePerCount } from './panels';
 import { dayBefore, FixedPeriod, Panel, Periods, periodNames, Tabs, Tile } from './parts';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -110,7 +110,7 @@ async function Usage({ searchParams }: { searchParams: SearchParams }) {
           }))}
         />
       </Panel>
-      <DaysUsed distribution={distribution} />
+      <PeoplePerCount title={t('daysUsed.title')} counted="daysUsed" distribution={distribution} />
       {active.recordedSince <= recent.to ? (
         <Segments distribution={distribution} />
       ) : (
@@ -206,27 +206,6 @@ function Tiles({
               })}
       </Tile>
     </dl>
-  );
-}
-
-function DaysUsed({ distribution: { people, daysUsed } }: { distribution: UsageDistribution }) {
-  const t = useTranslations('UsageOverall');
-  const { binLabel, daysUsedNote, rangeLabel } = useUsageWords();
-  return (
-    <Panel
-      title={t('daysUsed.title')}
-      note={t('daysUsed.note', { daysUsed: rangeLabel(daysUsed), people })}
-    >
-      <StackedColumns
-        names={[t('daysUsed.before'), t('daysUsed.within')]}
-        columns={daysUsed.bins.map((bin) => ({
-          key: String(bin.min),
-          label: binLabel(bin, 'days'),
-          note: daysUsedNote(bin),
-          values: [bin.registeredBefore, bin.registeredWithin],
-        }))}
-      />
-    </Panel>
   );
 }
 

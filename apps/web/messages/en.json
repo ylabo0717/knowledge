@@ -3130,6 +3130,8 @@
     "tooManyGroups": "You can add up to {max} groups of synonyms"
   },
   "UsageWords": {
+    "noDistribution": "No records through {to}. Records start on {since}.",
+    "noRecords": "No usage has been recorded yet.",
     "fixed": "28-day totals ({period})",
     "unrecorded": "No records for the 28-day period ({period}). Records start on {since}. Zeros for activity before that date are not measured values.",
     "partial": "28-day totals ({period}). Records only from {since}.",

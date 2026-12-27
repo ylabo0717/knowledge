@@ -13,7 +13,7 @@
 - `usage-notice`: ログインの画面の下の 1 行と、設定の「利用状況の記録」から `/usage-records` が開く。ログインなしで読め、いまの残し方のとおりに書いてある。
 - `usage-purge`: 全体設定の「利用状況の記録」（[admin.md](./admin.md)）で決めた残し方に、`usage.purge`（1 時間ごと）がそろえる。言葉を記録しないなら、次の検索から `detail.q` が null になり、もう残っている言葉も null になる（行は残る）。保存期間を過ぎた `usage_events`・`note_views`・`user_active_days` の行は消え、`note_daily_stats`・`note_reads` は残る。
 - `usage-rollup`: `usage.rollup`（10 分ごと）が「人×日」の `user_active_days` を作り直す。初めては記録を始めた日から、そのあとは昨日と今日（止まっていればその間も）。もう一度動かしても行は変わらない。
-- `usage-stats`: `GET /usage/series?metric=active_users|publishers|frequency|quests&unit=day|week|month|fiscal_year|year`・`/usage/distribution`・`/usage/retention`。管理者のセッションと `usage:read` のトークンは 200、一般の人とほかのトークンは 403。応答に人の ID も名前も入らない。
+- `usage-stats`: `GET /usage/series?metric=active_users|publishers|frequency|quests&unit=day|week|month|fiscal_year|year`・`/usage/distribution`・`/usage/retention`。管理者のセッションと `usage:read` のトークンは 200、一般の人とほかのトークンは 403。応答に人の ID も名前も入らない。 記録開始日に「全体」「読む」「書く」で前日までの分布を確認する。日・週・月を切り替えても、登録人数・棒・表の代わりに記録開始日が出る。翌日以降は実際に記録できた期間を示し、実測の 0 人は棒と表に残る。
 - `usage-metrics`: `GET /usage/metrics` は指標と数え方、残っている記録のいちばん古い日。MCP では `usage:read` のトークンにだけ、統計のツール 8 つ（`list_usage_metrics` など）が出て、同じ JSON を返す。
 - `usage-quests`: `usage.rollup` は `user_active_days.quests`・`found` も作る。同じ人が 5 分以内に続けた検索は 1 件で、最後に結果を開けば見つかった。
 - `usage-reading`: `GET /usage/searches`・`/usage/reading`（`from`・`to` は任意、既定は昨日までの 28 日）と `GET /usage/series?metric=quests`。権限は `usage-stats` と同じ。言葉は返すが、だれが探したかは返さない。

@@ -3130,6 +3130,8 @@
     "tooManyGroups": "言い換えの組は {max} 個までです"
   },
   "UsageWords": {
+    "noDistribution": "{to}までの記録はありません。記録開始は{since}です。",
+    "noRecords": "利用の記録はまだありません。",
     "fixed": "28 日集計（{period}）",
     "unrecorded": "28 日集計（{period}）は記録なし。記録開始は{since}です。利用記録の 0 は実測値ではありません。",
     "partial": "28 日集計（{period}）。{since}からの記録のみ",

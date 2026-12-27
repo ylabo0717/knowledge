@@ -93,33 +93,66 @@ export function Features({
   );
 }
 
-/** 1 年に読んだ回数か、公開した数ごとの人数 */
+function DaysUsed({
+  title,
+  distribution: { people, daysUsed },
+}: {
+  title: string;
+  distribution: UsageDistribution;
+}) {
+  const t = useTranslations('UsageOverall');
+  const { binLabel, daysUsedNote, rangeLabel } = useUsageWords();
+  return (
+    <Panel title={title} note={t('daysUsed.note', { daysUsed: rangeLabel(daysUsed), people })}>
+      <StackedColumns
+        names={[t('daysUsed.before'), t('daysUsed.within')]}
+        columns={daysUsed.bins.map((bin) => ({
+          key: String(bin.min),
+          label: binLabel(bin, 'days'),
+          note: daysUsedNote(bin),
+          values: [bin.registeredBefore, bin.registeredWithin],
+        }))}
+      />
+    </Panel>
+  );
+}
+
+/** 使った日数・読んだ回数・公開した数ごとの人数 */
 export function PeoplePerCount({
   title,
   counted,
-  people,
   distribution,
 }: {
   title: string;
-  /** 数えたもの。読んだ回数か、公開したノートの数 */
-  counted: 'reads' | 'published';
-  people: number;
-  distribution: UsageDistribution['reads'];
+  counted: 'daysUsed' | 'reads' | 'published';
+  distribution: UsageDistribution;
 }) {
   const t = useTranslations('UsagePanels');
-  const { binLabel, rangeLabel } = useUsageWords();
+  const { binLabel, rangeLabel, noDistribution } = useUsageWords();
+  const { recordedSince, people } = distribution;
+  const { to } = distribution[counted];
+  // API は記録のある範囲に絞るが、開始前にも終了日だけの期間を返す。その 0 を実測の人数として出さない。
+  if (recordedSince === null || recordedSince > to) {
+    return (
+      <Panel title={title}>
+        <EmptyState>{noDistribution(to, recordedSince)}</EmptyState>
+      </Panel>
+    );
+  }
+  if (counted === 'daysUsed') return <DaysUsed title={title} distribution={distribution} />;
+  const counts = distribution[counted];
   return (
     <Panel
       title={title}
       note={t(`perCount.${counted}`, {
-        range: rangeLabel(distribution),
+        range: rangeLabel(counts),
         people,
-        topTenth: distribution.topTenth === null ? 'none' : percent(distribution.topTenth, 1),
+        topTenth: counts.topTenth === null ? 'none' : percent(counts.topTenth, 1),
       })}
     >
       <StackedColumns
         names={[t('count')]}
-        columns={distribution.bins.map((bin) => ({
+        columns={counts.bins.map((bin) => ({
           key: String(bin.min),
           label: binLabel(bin, counted === 'reads' ? 'times' : 'notes'),
           values: [bin.people],

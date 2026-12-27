@@ -97,12 +97,7 @@ async function Write({ searchParams }: { searchParams: SearchParams }) {
           }))}
         />
       </Panel>
-      <PeoplePerCount
-        title={t('perPerson')}
-        counted="published"
-        people={distribution.people}
-        distribution={distribution.published}
-      />
+      <PeoplePerCount title={t('perPerson')} counted="published" distribution={distribution} />
       <div className="grid gap-x-4 md:grid-cols-2">
         <div className="min-w-0">
           <FixedPeriod range={now.followed} recordedSince={series.recordedSince} />
