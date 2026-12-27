@@ -85,7 +85,7 @@ it('改訂後の同名見出しを、目次・読み上げ・移動先で同じ�
   }
 });
 
-it('節の冒頭にはコピーのボタンと脚注を含めない', async () => {
+it('節の冒頭には図のエラー、カード、コピーのボタン、脚注を含めない', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const { html, headings } = await renderNote(
     '## 判定\n~~~\n実行\n~~~\n\n本文[^1]\n\n## 判定\n\n[^1]: 脚注の中身',
@@ -94,6 +94,9 @@ it('節の冒頭にはコピーのボタンと脚注を含めない', async () =
   article.className = 'note-body';
   article.setAttribute('data-heading-links', '');
   article.innerHTML = fillBodyWords(html, wordsIn('BodyWords', 'ja'), 'ja');
+  const [first, second] = article.querySelectorAll('h2');
+  first?.insertAdjacentHTML('afterend', '<p class="mermaid-error">図のエラー</p>');
+  second?.insertAdjacentHTML('afterend', '<p class="note-card-slot">カードの題</p>');
   document.body.append(article);
   const host = document.createElement('div');
   const root = createRoot(host);
@@ -113,6 +116,8 @@ it('節の冒頭にはコピーのボタンと脚注を含めない', async () =
       ),
     );
     expect(host.textContent).toContain('実行');
+    expect(host.textContent).not.toContain('図のエラー');
+    expect(host.textContent).not.toContain('カードの題');
     expect(host.textContent).not.toContain('コピー');
     expect(host.textContent).not.toContain('脚注');
   } finally {

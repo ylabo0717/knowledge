@@ -64,7 +64,8 @@ export function readBodyText(body: Element): { text: string; runs: Run[] } {
       }
     }
   };
-  visit(body, false);
+  // 節の冒頭を読むときは、渡された要素自体が図のエラーやカードのこともある。
+  if (!body.matches(SKIPPED)) visit(body, false);
   return { text, runs };
 }
 
