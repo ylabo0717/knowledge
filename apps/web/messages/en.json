@@ -397,6 +397,7 @@
     "unsaved": "“{title}” has unsaved changes or attachments. <a>Open the editor</a>"
   },
   "SiteAnnouncement": {
+    "scope": "Closing hides this announcement only in this browser.",
     "label": "Announcement",
     "close": "Close announcement"
   },
@@ -2856,6 +2857,7 @@
     }
   },
   "SiteGuideForm": {
+    "leave": "You have unsaved changes. Leave this page?",
     "language": "Language to edit",
     "name": {
       "ja": "Japanese",
@@ -2874,6 +2876,7 @@
     "confirm": "Change the “About this site” text shown to everyone"
   },
   "AnnouncementForm": {
+    "leave": "You have unsaved changes to the announcement. Leave without saving?",
     "message": "Announcement text",
     "example": "The service will be down for maintenance on Monday, December 28, from 18:00 to 19:00.",
     "messageGuide": "Shown at the bottom right of every page. You can enter up to {max} characters, and URLs become links. Leave it empty to stop showing the announcement. If you change the text, it's shown again even to people who closed it.",
@@ -2897,6 +2900,7 @@
     "confirm": "Change how everyone's usage records are kept (search words and how long). Records you choose not to keep are deleted, and this can't be undone"
   },
   "MailTemplates": {
+    "leave": "You have unsaved changes. Leave this page?",
     "kind": {
       "login_code": {
         "name": "Login code",
