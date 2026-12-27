@@ -17,6 +17,7 @@ export function MyDisplayName({ me }: { me: { id: string; displayName: string } 
       <DisplayNameForm
         userId={me.id}
         initial={me.displayName}
+        labelledBy="display-name"
         submitLabel={
           <>
             <SaveIcon />

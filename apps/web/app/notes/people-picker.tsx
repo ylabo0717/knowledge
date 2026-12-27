@@ -75,7 +75,8 @@ export function PeoplePicker({
 
   return (
     <section data-people-picker ref={root} aria-label={tKind('title')} className="grid gap-2">
-      <p className="m-0 text-meta text-muted">
+      {/* 共同編集者は、すぐ上の開閉の見出し（「共同編集者: 1 人」）に同じことが出ているので、読み上げにだけ残す */}
+      <p className={kind === 'CoEditors' ? 'sr-only' : 'm-0 text-meta text-muted'}>
         {tKind('title')} {/* 足した・外したことを、読み上げでも分かるようにする */}
         <span role="status">
           {people.length === 0 ? tKind('empty') : t('count', { count: people.length })}

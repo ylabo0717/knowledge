@@ -44,6 +44,14 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it('見出しの「表示名」を欄の名前にも使い、欄の上にくり返さない', () => {
+  const input = document.querySelector('input[name=displayName]');
+  const name = document.getElementById(input?.getAttribute('aria-labelledby') ?? '');
+  expect(name?.matches('h3')).toBe(true);
+  expect(name?.textContent).toBe('表示名');
+  expect(document.querySelector('label')).toBeNull();
+});
+
 it('保存したあとにもう一度保存して失敗したら、「保存しました」を消してエラーだけを出す', async () => {
   expect(status()).toBe('表示名を保存しました');
   api.fail = true;
