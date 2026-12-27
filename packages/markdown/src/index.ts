@@ -1338,7 +1338,7 @@ function noteParser(source?: string) {
 export function publishedTitleTargets(body: string, html: string): Map<string, string | null> {
   const targets = new Map<string, string | null>();
   const legacy = new Map<string, string | null>();
-  const missing = new Set<string>();
+  const unresolved = new Set<string>();
   visit(fromHtml(html, { fragment: true }), 'element', (node) => {
     const classes = node.properties.className;
     const [child] = node.children;
@@ -1346,7 +1346,8 @@ export function publishedTitleTargets(body: string, html: string): Map<string, s
     const title = child.value;
     // 読めなくなった ID は HTML に残さない。別の同名ノートに移さないため再選択を求める。未確定の候補は次回も探す。
     if (classes.includes('wikilink-unavailable')) targets.set(title, null);
-    if (classes.includes('wikilink-missing')) missing.add(title);
+    if (classes.includes('wikilink-missing') || classes.includes('wikilink-ambiguous'))
+      unresolved.add(title);
     if (!classes.includes('wikilink')) return;
     const id = noteLinkTarget(node);
     if (!id) return;
@@ -1359,7 +1360,7 @@ export function publishedTitleTargets(body: string, html: string): Map<string, s
     if (node.type !== 'wikiLink') return;
     const title = titleOf(node.value);
     const id = legacy.get(title);
-    if (id !== undefined && !missing.has(title)) targets.set(title, id);
+    if (id !== undefined && !unresolved.has(title)) targets.set(title, id);
   });
   return targets;
 }

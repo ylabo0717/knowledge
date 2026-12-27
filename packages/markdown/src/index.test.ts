@@ -34,6 +34,15 @@ describe('renderNote', () => {
     expect(publishedTitleTargets(body, html)).toEqual(new Map([['設計', 'n1']]));
   });
 
+  it('同名の候補があるとき、同じ文字の番号リンクを以前のタイトルのリンクとして扱わない', async () => {
+    const body = '[[製造用語]] と [製造用語](23)';
+    const { html } = await renderNote(body, {
+      resolveTitle: () => ({ reason: 'ambiguous' }),
+      resolveNumber: () => 'n2',
+    });
+    expect(publishedTitleTargets(body, html).has('製造用語')).toBe(false);
+  });
+
   it('以前の公開版では原文にある題を引き継ぎ、番号のリンクやコードは引き継がない', () => {
     const body = '[[設計]] と [手順](12) と `[[手順]]`';
     const html =
