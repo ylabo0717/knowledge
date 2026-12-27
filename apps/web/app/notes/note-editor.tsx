@@ -20,6 +20,13 @@ import {
 import { Button } from '../../components/ui/button';
 import { Checkbox } from '../../components/ui/checkbox';
 import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from '../../components/ui/dialog';
+import {
   FilePlusIcon,
   HistoryIcon,
   MaximizeIcon,
@@ -651,6 +658,36 @@ function Editor({
   }, [takingOver, locked]);
   const aiGeneratedHintId = useId();
 
+  // 再試行や通信の復帰で閉じる操作を通らずにダイアログが外れるので、開いていたときだけ入力行に戻す。
+  const recoveryOpen = useRef(false);
+  useEffect(() => {
+    if (state.status.kind === 'error' || !recoveryOpen.current) return;
+    recoveryOpen.current = false;
+    editor.current?.focus();
+  }, [state.status.kind]);
+  const failure = state.status.kind === 'error' && (
+    <>
+      <p className="mt-0 mb-2 text-danger">
+        <FailureMessage>
+          {t('saveFailed', {
+            message: endSentence(state.status.message),
+            lastSavedAt:
+              state.lastSavedAt === null
+                ? t('neverSaved')
+                : t('lastSavedAt', { at: formatDateTime(state.lastSavedAt) }),
+            inDoubt: state.note.id === null && state.note.inDoubt !== null ? 'yes' : 'no',
+          })}
+        </FailureMessage>
+      </p>
+      <div className={actions}>
+        <Button tone="primary" onClick={() => fire({ type: 'save' })}>
+          <RefreshIcon />
+          {t('retry')}
+        </Button>
+        <CopyDraft draft={state.draft} />
+      </div>
+    </>
+  );
   return (
     // 列の幅は面の幅に合わせる（既定の auto のままだと、エディターの中身の幅まで広がって狭い画面ではみ出す）
     <div ref={screen} className="grid grid-cols-[minmax(0,1fr)] gap-3">
@@ -715,27 +752,9 @@ function Editor({
           )}
         </div>
       )}
-      {state.status.kind === 'error' && (
+      {failure && (
         <div role="alert" className={alert}>
-          <p className="mt-0 mb-2 text-danger">
-            <FailureMessage>
-              {t('saveFailed', {
-                message: endSentence(state.status.message),
-                lastSavedAt:
-                  state.lastSavedAt === null
-                    ? t('neverSaved')
-                    : t('lastSavedAt', { at: formatDateTime(state.lastSavedAt) }),
-                inDoubt: state.note.id === null && state.note.inDoubt !== null ? 'yes' : 'no',
-              })}
-            </FailureMessage>
-          </p>
-          <div className={actions}>
-            <Button tone="primary" onClick={() => fire({ type: 'save' })}>
-              <RefreshIcon />
-              {t('retry')}
-            </Button>
-            <CopyDraft draft={state.draft} />
-          </div>
+          {failure}
         </div>
       )}
       {state.status.kind === 'conflict' && (
@@ -811,12 +830,31 @@ function Editor({
           </>
         }
         status={
-          <p
-            role="status"
-            className={`m-0 text-meta ${label === 'failed' || label === 'stopped' ? 'font-semibold text-danger' : 'text-muted'}`}
-          >
-            {label && t(`status.${label}`, closed)}
-          </p>
+          failure ? (
+            <Dialog
+              onOpenChange={(open) => {
+                recoveryOpen.current = open;
+              }}
+            >
+              <div role="status">
+                <DialogTrigger tone="danger" size="small">
+                  {t('status.failed')}
+                </DialogTrigger>
+              </div>
+              <DialogContent finalFocus={() => session.body.view?.contentDOM}>
+                <DialogTitle>{t('status.failed')}</DialogTitle>
+                <div className="overflow-y-auto overscroll-contain">{failure}</div>
+                <DialogClose>{t('backToDraft')}</DialogClose>
+              </DialogContent>
+            </Dialog>
+          ) : (
+            <p
+              role="status"
+              className={`m-0 text-meta ${label === 'failed' || label === 'stopped' ? 'font-semibold text-danger' : 'text-muted'}`}
+            >
+              {label && t(`status.${label}`, closed)}
+            </p>
+          )
         }
       >
         <div ref={editorArea} className="contents" {...composition}>
