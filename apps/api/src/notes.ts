@@ -162,6 +162,7 @@ export function toNoteOutput(
     ...baseSummaryOutput(note),
     published: true,
     revision: note.revision,
+    inherited: note.inherited,
     firstPublishedAt: note.firstPublishedAt.toISOString(),
     ...(format === 'markdown' || format === 'both' ? { markdown: note.body } : {}),
     ...(format === 'html' || format === 'both' ? { html: note.renderedHtml } : {}),

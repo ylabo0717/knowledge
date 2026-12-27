@@ -16,6 +16,7 @@ vi.mock('../../lib/api', () => ({
     users: { list: async () => ({ users: [] }) },
     admin: {
       users: {
+        transferPreview: async () => ({ count: 2, changed: 1, books: 0 }),
         transferNotes: (input: unknown) => {
           calls.sent.push(input);
           return calls.answer();
@@ -53,7 +54,9 @@ afterEach(async () => {
 });
 
 const button = (name: string) =>
-  [...document.querySelectorAll('button')].findLast((b) => b.textContent === name);
+  [...document.querySelectorAll('button')].findLast(
+    (b) => b.textContent === name || (name === '引き継ぐ' && b.textContent?.endsWith('に引き継ぐ')),
+  );
 const press = (name: string) => act(async () => button(name)?.click());
 
 it('引き継ぐ人を選ぶまで引き継げない。選んで確かめると送り、件数を出す', async () => {
@@ -62,8 +65,12 @@ it('引き継ぐ人を選ぶまで引き継げない。選んで確かめると�
   expect(calls.sent).toEqual([]);
   await press('自分が引き継ぐ');
   expect(calls.sent).toEqual([]);
+  expect(document.body.textContent).toContain('未公開の変更があるものは 1 件');
+  expect(document.body.textContent).toContain('@boss に引き継ぐ');
   await press('引き継ぐ');
-  expect(calls.sent).toEqual([{ id: 'u-1', to: 'boss' }]);
+  expect(calls.sent).toEqual([
+    { id: 'u-1', to: 'boss', expected: { count: 2, changed: 1, books: 0 } },
+  ]);
   expect(document.querySelector('[role=status]')?.textContent).toBe(
     '2 件のノートを管理 花子（@boss）に引き継ぎました。',
   );

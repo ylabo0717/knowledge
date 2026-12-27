@@ -37,6 +37,13 @@ const DATE_RANGE = { error: '1970 年から 9999 年までの値を送ってく�
 /** 入力で受け取る日時（ISO 8601。時差は付けても、UTC の Z でもよい）。日時を入れた cursor を読むときにも使う */
 export const dateTimeInput = z.iso.datetime({ offset: true }).refine(inDateRange, DATE_RANGE);
 
+/** 引き継ぐノートの数、そのうち未公開の変更がある数、公開中の本の数 */
+const transferPreview = z.object({
+  count: z.number().int().nonnegative(),
+  changed: z.number().int().nonnegative(),
+  books: z.number().int().nonnegative(),
+});
+
 /** 入力で受け取る日（日本時間の暦の日、YYYY-MM-DD） */
 export const dayInput = z.iso.date().refine(inDateRange, DATE_RANGE);
 
@@ -242,6 +249,7 @@ export const note = noteSummary.omit(reactionCounts).extend({
   /** 公開中の版の番号 */
   revision: z.number().int(),
   /** 初めて公開した日時（公開範囲は問わない）。公開し直しても変わらない。createdAt は下書きを作った日時 */
+  inherited: z.boolean().optional(),
   firstPublishedAt: z.iso.datetime({ offset: true }),
   markdown: z.string().optional(),
   html: z.string().optional(),
@@ -439,6 +447,7 @@ export const ownNote = noteDraft
     updatedAt: true,
   })
   .extend({
+    inherited: z.boolean().optional(),
     provisionalTitle: draftItem.shape.provisionalTitle,
     /**
      * 題の下に出す本文の書き出し。仮見出しと同じ決まりで選んだ行のうち、題があれば最初の行、なければ（最初の行は仮見出しに使うので）
@@ -2655,6 +2664,10 @@ const errors = {
     status: 409,
     message:
       'このユーザーは無効になっています。ログインできるようにするには、有効に戻してください。',
+  },
+  TRANSFER_CHANGED: {
+    status: 409,
+    message: '引き継ぐ件数が変わりました。対象を確認し直してください。',
   },
   USER_NOT_DISABLED: {
     status: 409,
@@ -5878,12 +5891,27 @@ export const contract = {
         .input(z.object({ id: z.string() }))
         .output(adminUser.omit({ lastLoginAt: true })),
 
+      transferPreview: adminOnly
+        .route({
+          method: 'GET',
+          path: '/admin/users/{id}/transfer-preview',
+          summary: '無効のユーザーから引き継ぐ対象の件数（管理）',
+          tags: ['admin'],
+        })
+        .errors({
+          UNAUTHORIZED: errors.UNAUTHORIZED,
+          FORBIDDEN: errors.FORBIDDEN,
+          USER_NOT_FOUND: errors.USER_NOT_FOUND,
+          USER_NOT_DISABLED: errors.USER_NOT_DISABLED,
+        })
+        .input(z.object({ id: z.string() }))
+        .output(transferPreview),
       transferNotes: recentAdminOnly
         .route({
           method: 'POST',
           path: '/admin/users/{id}/transfer-notes',
           summary: '無効のユーザーのノートの引き継ぎ（管理）',
-          description: `無効のユーザーが持ち主のノートを、ユーザー名 to の人に引き継ぎ、引き継いだ数（count）を返す。引き継いだ人が持ち主になり、書きかけの下書きと過去の版も読めて、編集・公開範囲の変更・ゴミ箱への移動ができる。過去の版の書いた人は変えない。引き継ぐのは、公開したことのある公開ノートと指定した人だけのノート。非公開・未公開・ゴミ箱のノートは、もとの持ち主のまま残す。どちらの人にも知らせない。1 件でも引き継いだら監査ログ（GET /admin/audit-logs）に残す。もう引き継ぐノートがなければ count が 0。取り消す操作はない。いない人は 404 USER_NOT_FOUND。無効でない人は 409 USER_NOT_DISABLED。引き継ぐ人がいないか、有効でなければ 422 NEW_OWNER_NOT_FOUND。${RECENT_LOGIN}。${ADMIN_ONLY}`,
+          description: `無効のユーザーが持ち主のノートを、ユーザー名 to の人に引き継ぎ、引き継いだ数（count）を返す。transfer-preview で確認した件数を expected に指定すると、公開中の本も引き継ぎ、冊数（books）を返す。件数が違えば移さず 409 TRANSFER_CHANGED。引き継いだ人が持ち主になり、書きかけの下書きと過去の版も読めて、編集・公開範囲の変更・ゴミ箱への移動ができる。過去の版の書いた人は変えない。引き継ぐのは、公開したことのある公開ノートと指定した人だけのノート。非公開・未公開・ゴミ箱のノートは、もとの持ち主のまま残す。どちらの人にも知らせない。1 件でも引き継いだら監査ログ（GET /admin/audit-logs）に残す。もう引き継ぐノートがなければ count が 0。取り消す操作はない。いない人は 404 USER_NOT_FOUND。無効でない人は 409 USER_NOT_DISABLED。引き継ぐ人がいないか、有効でなければ 422 NEW_OWNER_NOT_FOUND。${RECENT_LOGIN}。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
@@ -5892,9 +5920,10 @@ export const contract = {
           USER_NOT_FOUND: errors.USER_NOT_FOUND,
           USER_NOT_DISABLED: errors.USER_NOT_DISABLED,
           NEW_OWNER_NOT_FOUND: errors.NEW_OWNER_NOT_FOUND,
+          TRANSFER_CHANGED: errors.TRANSFER_CHANGED,
         })
-        .input(z.object({ id: z.string(), to: z.string() }))
-        .output(z.object({ count: z.number().int() })),
+        .input(z.object({ id: z.string(), to: z.string(), expected: transferPreview.optional() }))
+        .output(z.object({ count: z.number().int(), books: z.number().int().optional() })),
     },
 
     settings: {

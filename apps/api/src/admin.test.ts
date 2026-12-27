@@ -478,6 +478,53 @@ describe('管理（/admin）', () => {
       expect(missing.status).toBe(404);
     });
 
+    it('事前確認したノートと公開の本だけを移し、移管後も本の目次と読者の公開範囲を保つ', async () => {
+      const s = setup();
+      const admin = await s.session('admin', 'admin');
+      const bob = s.token('bob');
+      const alice = s.token('alice');
+      const id = await s.publishedNote(bob, 'public');
+      await s.publishedNote(bob, 'private');
+      const edit = await s.app.request(`/api/v1/notes/${id}`, {
+        method: 'PATCH',
+        headers: { authorization: bob, 'content-type': 'application/json', 'if-match': '"0"' },
+        body: JSON.stringify({ markdown: '未公開の変更' }),
+      });
+      expect(edit.status).toBe(200);
+      const createBook = async (visibility: string) =>
+        (
+          await (
+            await s.request('/books', bob, { title: '引き継ぎ', visibility, noteIds: [id] }, 'POST')
+          ).json()
+        ).id;
+      const bookId = await createBook('public');
+      const privateBook = await createBook('private');
+      const { id: owner } = await (await s.request('/me', bob)).json();
+      await s.userAction('disable', owner, admin.cookie);
+      const url = `/admin/users/${owner}`;
+      expect((await s.request(`${url}/transfer-preview`, alice)).status).toBe(403);
+      const expected = await (await s.request(`${url}/transfer-preview`, admin.cookie)).json();
+      expect(expected).toEqual({ count: 1, changed: 1, books: 1 });
+      const transfer = (plan: unknown) =>
+        s.request(`${url}/transfer-notes`, admin.cookie, { to: 'alice', expected: plan }, 'POST');
+      expect((await transfer({ ...expected, changed: 0 })).status).toBe(409);
+      expect((await transfer({ ...expected, books: 0 })).status).toBe(409);
+      expect(await (await transfer(expected)).json()).toEqual({ count: 1, books: 1 });
+      expect(await (await s.request(`/books/${bookId}`, alice)).json()).toMatchObject({
+        author: { handle: 'alice' },
+        version: 2,
+        notes: [{ id }],
+      });
+      expect((await s.request(`/books/${privateBook}`, alice)).status).toBe(404);
+      expect(await (await s.request(`/notes/${id}`, admin.cookie)).json()).toMatchObject({
+        inherited: true,
+        visibility: 'public',
+      });
+      expect(await (await s.request('/me/notes', alice)).json()).toMatchObject({
+        notes: [{ id, inherited: true, hasUnpublishedChanges: true }],
+      });
+    });
+
     it('無効にした人のノートを引き継ぐと、引き継いだ人のノートになって編集できる。非公開のノートは引き継がない。監査ログに残る', async () => {
       const s = setup();
       const admin = await s.session('admin', 'admin');

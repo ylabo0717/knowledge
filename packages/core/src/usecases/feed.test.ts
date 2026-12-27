@@ -114,6 +114,7 @@ function setup(
     closeSession: unused,
     publish: unused,
     changeAccess: unused,
+    transferPreview: unused,
     transferNotes: unused,
     listTrash: unused,
     listDrafts: unused,

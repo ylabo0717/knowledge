@@ -125,6 +125,7 @@ export interface NoteSummary {
 
 /** ほかの人に見せる、公開中の版の内容 */
 export interface Note extends NoteSummary {
+  inherited?: boolean;
   published: true;
   /** Markdown の原文 */
   body: string;
@@ -238,6 +239,7 @@ export interface NoteEditing {
 
 /** 持ち主と共同編集者だけが見る下書き（ノート本体の最新の内容）。書く画面と AI の書き込みはこれを読む */
 export interface NoteDraft {
+  inherited?: boolean;
   id: string;
   ownerId: string;
   visibility: Visibility;

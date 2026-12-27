@@ -970,8 +970,15 @@ export interface TagCountQuery {
   keys?: readonly TagKey[];
 }
 
+export interface TransferPreview {
+  count: number;
+  changed: number;
+  books: number;
+}
+
 /** 無効の人のノートの引き継ぎ（NoteRepository の transferNotes） */
 export interface NoteTransfer {
+  confirmed?: { expected: TransferPreview; to: string };
   fromId: string;
   toId: string;
   audit: Omit<AuditEntry, 'detail'>;
@@ -979,7 +986,8 @@ export interface NoteTransfer {
   detail: (count: number) => string;
 }
 
-export type NoteTransferRefusal = 'actor_not_admin' | 'owner_not_disabled' | 'recipient_not_active';
+export type NoteTransferRefusal =
+  'transfer_changed' | 'actor_not_admin' | 'owner_not_disabled' | 'recipient_not_active';
 
 export interface NoteRepository {
   /**
@@ -1239,6 +1247,7 @@ export interface NoteRepository {
    * 1 つのトランザクションで行い、1 件でも替えたら、ノートごとに変更履歴（visibility）と note.owner_changed を、全体で監査ログに audit(数) を書く。
    * 替えられるのは、audit の actorId がいまも有効な管理者で、fromId の人が無効で、toId の人が有効なときだけ。違えば何もせず、そのわけを返す
    */
+  transferPreview(fromId: string): Promise<TransferPreview>;
   transferNotes(transfer: NoteTransfer): Promise<number | NoteTransferRefusal>;
   /**
    * ownerId のノートのうちゴミ箱にあるものを、移した日時の新しい順（同じなら ID の大きい順）にすべて返す。
@@ -1884,7 +1893,7 @@ export interface BookRepository {
   /** バージョン番号が version のときだけ、中身を content に置き換え、バージョン番号を 1 上げる */
   update(id: string, version: number, content: BookContent, at: Date): Promise<BookUpdateResult>;
   /** 本を消す。入れたノートは消えない。なければ何もしない */
-  delete(id: string): Promise<void>;
+  delete(id: string, ownerId: string): Promise<void>;
 }
 
 /* ---------- フォロー ---------- */

@@ -75,6 +75,7 @@ function toOwnNoteOutput(
     opening,
     excerpt,
     publishedRevision: draft.publishedRevision,
+    inherited: draft.inherited,
     hasUnpublishedChanges: draft.hasUnpublishedChanges,
     pinned: draft.pinned,
     status: draft.status,

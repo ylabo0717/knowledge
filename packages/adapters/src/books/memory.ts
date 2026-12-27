@@ -15,18 +15,23 @@ import {
 import type { MemoryUserRepository } from '../users/memory.js';
 
 /** メモリーに持つ本の行。作った人は ID だけを持ち、読むときに users から引く */
-type Row = Omit<Book, 'owner'> & { ownerId: string; idempotency: IdempotencyKey | null };
+export type MemoryBookRow = Omit<Book, 'owner'> & {
+  ownerId: string;
+  idempotency: IdempotencyKey | null;
+};
 
 /** メモリーに持つ本。テストや手元の試行で使う */
 export class MemoryBookRepository implements BookRepository {
-  private readonly rows = new Map<string, Row>();
+  private get rows() {
+    return this.users.bookRows;
+  }
 
   constructor(private readonly users: MemoryUserRepository) {}
 
   async create({ at, ...book }: NewBook): Promise<BookCreationResult> {
     const existing = book.idempotency && this.keyed(book.ownerId, book.idempotency.key);
     if (existing) return { kind: 'exists', ...existing };
-    const row: Row = {
+    const row: MemoryBookRow = {
       ...book,
       outline: structuredClone(book.outline),
       version: 1,
@@ -93,8 +98,8 @@ export class MemoryBookRepository implements BookRepository {
     return { kind: 'updated', book: this.toBook(row) };
   }
 
-  async delete(id: string): Promise<void> {
-    this.rows.delete(id);
+  async delete(id: string, ownerId: string): Promise<void> {
+    if (this.rows.get(id)?.ownerId === ownerId) this.rows.delete(id);
   }
 
   private keyed(ownerId: string, key: string): KeyedBook | null {
@@ -106,7 +111,7 @@ export class MemoryBookRepository implements BookRepository {
     return null;
   }
 
-  private toBook({ ownerId, idempotency: _, ...row }: Row): Book {
+  private toBook({ ownerId, idempotency: _, ...row }: MemoryBookRow): Book {
     const owner = this.users.owner(ownerId);
     if (owner === null) throw new Error(`本を作った人（${ownerId}）が users にいない`);
     return { ...row, outline: structuredClone(row.outline), owner };

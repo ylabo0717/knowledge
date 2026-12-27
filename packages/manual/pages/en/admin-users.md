@@ -25,6 +25,8 @@ Search by name or email address to find a person quickly.
 
 Notes and comments that the person published stay available. Select **Enable** to let them log in again. To hand a disabled person's notes to someone else, select **Transfer notes**.
 
+Check the recipient’s username and the number of notes and public books before confirming. Private books stay with the original owner. Chapter order and access to each note stay the same.
+
 After you select **Revoke access**, the person can log in again right away unless their account is disabled. If you use SSO, also sign them out at your identity provider. Otherwise, the lost device can log in again. When you enable a disabled account, its old API tokens work again. To prevent that, revoke access before you enable it.
 
 Every change is recorded in the **Audit log**. It also records what people do with their own accounts, such as linking an SSO account, issuing or revoking API tokens, and exporting notes.

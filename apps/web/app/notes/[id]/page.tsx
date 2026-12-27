@@ -308,6 +308,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           <div className={`${noteMeta} justify-center`}>
             {/* ノートの通し番号。ほかのノートの本文に #番号 と書くと、このノートへのリンクになる */}
             <span title={t('numberHint', { number: note.number })}>#{note.number}</span>
+            {note.inherited && <span>{t('currentOwner')}</span>}
             <AuthorLink user={note.author} />
             <time dateTime={note.firstPublishedAt}>{t('posted', { at: posted })}</time>
             {/* 一度も公開し直していなければ、同じ日時を 2 つ並べない */}

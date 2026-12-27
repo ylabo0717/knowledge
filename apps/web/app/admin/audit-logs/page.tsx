@@ -181,6 +181,22 @@ function Description({ log }: { log: AuditLog }) {
         </Link>
       ),
   };
+  if (log.action === 'user.notes_transferred') {
+    const { bookIds, to }: { bookIds?: string[]; to: string } = JSON.parse(log.detail ?? '{}');
+    if (bookIds)
+      return (
+        <Wrapped>
+          {t.rich('action.booksTransferred', { ...target, to, count: bookIds.length })}
+          <ul className="pl-4">
+            {bookIds.map((id) => (
+              <li key={id}>
+                <Link href={`/books/${id}`}>{id}</Link>
+              </li>
+            ))}
+          </ul>
+        </Wrapped>
+      );
+  }
   if (log.action === 'user.login_blocked') return t.rich('action.loginBlocked', target);
   if (log.action === 'user.approved') return t.rich('action.approved', target);
   if (log.action === 'user.disabled') return t.rich('action.disabled', target);
