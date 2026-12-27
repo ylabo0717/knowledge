@@ -9,6 +9,7 @@ import {
   fileCardIds,
   fillFileCards,
   formatBytes,
+  hasNumberedFiles,
   viewerPages,
   withFileCards,
 } from './file-cards';
@@ -101,6 +102,29 @@ describe('fileCardIds', () => {
 });
 
 describe('fillFileCards', () => {
+  it('カードになる CSV の埋め込みは空白だけの名前をファイル名として数え、別名のリンクも同じ番号にする', () => {
+    const csv = (id: string) =>
+      pdf(id, { filename: 'report.csv', contentType: 'text/csv', content: null, size: 18 });
+    const body = document.createElement('div');
+    body.innerHTML = fillFileCards(
+      embed(a, '  ', 'report.csv') +
+        slot(b, 'report.csv', 'report.csv') +
+        `参照 <a href="${pathOf(a, 'report.csv')}">別名</a>`,
+      new Map([
+        [a, csv(a)],
+        [b, csv(b)],
+      ]),
+      t,
+      'ja',
+    );
+    const links = [...body.querySelectorAll('a[download]')];
+    expect(links.map((link) => link.textContent.match(/添付\d+/)?.[0])).toEqual([
+      '添付1',
+      '添付2',
+      '添付1',
+    ]);
+  });
+
   it('カードには実ファイル名に加えて別名も残し、同じ名前は繰り返さない', async () => {
     const filename = '検査&A.csv';
     const url = pathOf(a, encodeURIComponent(filename));
@@ -380,6 +404,62 @@ describe('埋め込みの印', () => {
 });
 
 describe('withFileCards', () => {
+  it('行内とカードで同名の PDF の表示サイズが丸めで重なると、同じリンク先には同じ番号を添える', async () => {
+    const { html } = await renderNote(
+      `参照 [資料.pdf](${pathOf(a)})\n\n[資料.pdf](${pathOf(b)})\n\n[資料.pdf](${pathOf(a)})`,
+    );
+    const body = document.createElement('div');
+    body.innerHTML = await withFileCards(
+      html,
+      async (id) => pdf(id, { filename: '資料.pdf', size: id === a ? 12485 : 12486 }),
+      t,
+      'ja',
+    );
+    expect(hasNumberedFiles(body.innerHTML)).toBe(true);
+    const links = [...body.querySelectorAll('a')];
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      `/attachments/${a}`,
+      `/attachments/${b}`,
+      `/attachments/${a}`,
+    ]);
+    expect(links.map((link) => link.textContent.match(/添付\d+/)?.[0])).toEqual([
+      '添付1',
+      '添付2',
+      '添付1',
+    ]);
+    for (const link of links) expect(link.textContent).toContain('12.2 KB · 閲覧');
+  });
+
+  it('同じ大きさの CSV はリンク名が重なるときだけ番号を添え、ダウンロード先を保つ', async () => {
+    const report = (id: string) => pathOf(id, 'report.csv');
+    const links = async (second: string, label: string) => {
+      const { html } = await renderNote(`[報告](${report(a)}) と [${label}](${report(second)})`);
+      const body = document.createElement('div');
+      body.innerHTML = await withFileCards(
+        html,
+        async (id) =>
+          pdf(id, { filename: 'report.csv', contentType: 'text/csv', content: null, size: 18 }),
+        t,
+        'ja',
+      );
+      return [...body.querySelectorAll('a[download]')].map((link) => [
+        link.getAttribute('href'),
+        link.textContent,
+      ]);
+    };
+    expect(await links(b, '報告')).toEqual([
+      [report(a), '報告（添付1 · 18 B · ダウンロード）'],
+      [report(b), '報告（添付2 · 18 B · ダウンロード）'],
+    ]);
+    expect(await links(b, '改訂版')).toEqual([
+      [report(a), '報告（18 B · ダウンロード）'],
+      [report(b), '改訂版（18 B · ダウンロード）'],
+    ]);
+    expect(await links(a, '報告')).toEqual(
+      Array(2).fill([report(a), '報告（18 B · ダウンロード）']),
+    );
+  });
+
   it('行内の同名の資料を大きさで見分け、単独のカードと同じく閲覧できる。引用には補足を含めない', async () => {
     const { html } = await renderNote(
       `比較 [資料.pdf](${pathOf(a)})\n[資料.pdf](${pathOf(b)})\n\n[資料.pdf](${pathOf(a)})`,
@@ -393,6 +473,7 @@ describe('withFileCards', () => {
       t,
       'ja',
     );
+    expect(hasNumberedFiles(body.innerHTML)).toBe(false);
     const links = [...body.querySelectorAll('a')];
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       `/attachments/${a}`,

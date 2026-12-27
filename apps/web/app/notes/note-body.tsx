@@ -41,6 +41,7 @@ import {
   syncMarks,
 } from '../../lib/body-sync';
 import { bodyLang } from '../../lib/body-words';
+import { hasNumberedFiles } from '../../lib/file-cards';
 import { type PreviewView, previewUpdates } from '../../lib/preview-updates';
 import { treeUpTo } from '../../lib/syntax-tree';
 import { useBodyWords } from '../../lib/use-body-words';
@@ -578,6 +579,11 @@ export function NoteBody({
           >
             {preview.shown === null && preview.status !== 'failed' && (
               <p className="text-muted">{t('creatingPreview')}</p>
+            )}
+            {preview.shown !== null && hasNumberedFiles(preview.shown.html) && (
+              <p role="note" className="mb-4 text-muted">
+                {t('attachmentHint')}
+              </p>
             )}
             {preview.shown !== null && <UnavailableFiles files={preview.shown.unavailable} />}
             {preview.shown !== null && (

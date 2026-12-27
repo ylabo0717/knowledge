@@ -40,7 +40,7 @@ const value = '${UNBROKEN}${UNBROKEN}';
 `;
 
 /** 2 ページの PDF。両方に同じ語を置き、場所の表（xref）を省いた小さいもの（読む側が組み立て直す） */
-const PDF = `%PDF-1.4
+export const PDF = `%PDF-1.4
 1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
 2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2/MediaBox[0 0 480 270]>>endobj
 3 0 obj<</Type/Page/Parent 2 0 R/Contents 5 0 R/Resources 6 0 R>>endobj

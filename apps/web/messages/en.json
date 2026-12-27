@@ -1284,6 +1284,7 @@
     },
     "download": "Download",
     "view": "View",
+    "attachmentNumber": "Attachment {number}",
     "inlineFile": " ({size} · {action})",
     "viewLarger": "View larger",
     "slides": {
@@ -1539,6 +1540,7 @@
     "targetText": "{audience} · {published, select, yes {version {revision} is {closed, select, yes {saved} other {published}}} other {not published yet}}"
   },
   "BodyEditor": {
+    "attachmentHint": "Some attachments have the same name and size. Add “original” or “revised” to the link text inside [ ] so readers can tell them apart.",
     "beingEdited": "Couldn't apply this to the body because someone else is editing. Keep this open, wait until they finish, then try again.",
     "body": "Body",
     "offline": "Check your connection and try again.",
