@@ -34,6 +34,15 @@ apps/worker/node_modules/.bin/tsx .claude/skills/verify-knowledge/scripts/fake-i
 
 `pnpm install` で Git フック（[lefthook.yml](./lefthook.yml)）も入る。コミットの前に変えたファイルの Biome と gitleaks、push の前に `pnpm check` が走る。Claude Code からの push では、先に、[CLAUDE.md](./CLAUDE.md) が求める見直し（`/code-review` など）の記録があるかも確かめる。
 
+## テストの準備
+
+配布とバックアップのテストは本番の Linux と同じ GNU tar と GNU date を使う。macOS で Homebrew を使う場合は、次のようにテスト用のシェルで切り替える。
+
+```bash
+brew install gnu-tar coreutils
+export PATH="$(brew --prefix gnu-tar)/libexec/gnubin:$(brew --prefix coreutils)/libexec/gnubin:$PATH"
+```
+
 ## よく使うコマンド
 
 | コマンド                                  | 内容                                                                   |

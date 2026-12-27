@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { attachHtml, call, published } from './awkward-data.ts';
+import { attachHtml, call, PDF, published } from './awkward-data.ts';
 import { overflowing, overflowingPanels } from './layout.ts';
 import { expect, signUpToTop, test, unique } from './people.ts';
 
@@ -144,7 +144,13 @@ test('特大で表を右端まで送っても、申請番号と同じ行の氏�
   await expect(table).toHaveCSS('font-size', '19px');
   await table.scrollIntoViewIfNeeded();
   await table.focus();
-  for (let i = 0; i < 25; i++) await reader.keyboard.press('ArrowRight');
+  // 1 回で進む幅や連続したキー入力の扱いはブラウザーによって違う
+  await expect(async () => {
+    await reader.keyboard.press('ArrowRight');
+    expect(
+      await table.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft),
+    ).toBeLessThan(1);
+  }).toPass({ intervals: [100] });
   await expect(table.getByRole('cell', { name: '1234567' })).toBeInViewport({ ratio: 0.99 });
   await expect(table.getByRole('columnheader', { name: '申請番号' })).toBeInViewport({
     ratio: 0.99,
@@ -649,7 +655,7 @@ test('確認中に共同編集者が増えたら公開を止め、非公開を�
   await writer.getByRole('radio', { name: '指定した人だけ' }).click();
   await writer.getByRole('button', { name: '変更を反映' }).click();
   await expect(writer.getByText('公開先を「指定した人だけ」に設定しました。')).toBeVisible();
-  await writer.goto(`${path}/edit`);
+  await writer.getByRole('link', { name: '編集する', exact: true }).click();
   await writer.getByRole('button', { name: '公開設定へ' }).click();
   const dialog = writer.getByRole('dialog');
   const empty = dialog.getByRole('button', { name: '共有せずに確定' });
@@ -691,7 +697,7 @@ test('公開範囲は、確定するまで変わらない。キャンセルし�
   await writer.getByRole('option', { name }).click();
   await expect(coEditors.getByRole('button', remove)).toBeVisible();
 
-  await writer.goto(`${path}/edit`);
+  await writer.getByRole('link', { name: '編集する', exact: true }).click();
   await writer.getByRole('button', { name: '公開設定へ' }).click();
   const dialog = writer.getByRole('dialog');
   await dialog.getByRole('radio', { name: '非公開' }).click();
@@ -702,7 +708,7 @@ test('公開範囲は、確定するまで変わらない。キャンセルし�
   await expect(writer.getByText('共同編集者: 1 人')).toBeVisible();
 
   // 指定した人だけに公開してから、読む画面の選択肢を左右のキーで動かす
-  await writer.goto(`${path}/edit`);
+  await writer.getByRole('link', { name: '編集する', exact: true }).click();
   await writer.getByRole('button', { name: '公開設定へ' }).click();
   await dialog.getByRole('radio', { name: '指定した人だけ' }).click();
   await dialog.getByRole('combobox', { name: '読める人を追加' }).fill(handle);
@@ -724,7 +730,7 @@ test('公開範囲は、確定するまで変わらない。キャンセルし�
   await expect(writer.getByText('共同編集者: 1 人')).toBeVisible();
 });
 
-test('狭い画面で一覧、本文、コメントへ直接移れる', async ({ writer }) => {
+test('狭い画面で一覧、本文、コメントへ直接移れる', async ({ writer, browserName }) => {
   const title = unique('長いノート');
   const id = await published(writer, {
     title,
@@ -733,7 +739,10 @@ test('狭い画面で一覧、本文、コメントへ直接移れる', async ({
   await writer.setViewportSize({ width: 320, height: 568 });
   await writer.goto('/');
   await expect(writer.getByRole('link', { name: 'ノート一覧へ' })).toBeAttached();
-  await writer.keyboard.press('Tab');
+  // macOS の WebKit ではリンクも順にたどるキーは Option+Tab
+  await writer.keyboard.press(
+    browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab',
+  );
   await expect(writer.getByRole('link', { name: 'ノート一覧へ' })).toBeFocused();
   await writer.keyboard.press('Enter');
   await expect(writer.getByRole('region', { name: 'すべての更新', exact: true })).toBeFocused();
@@ -779,7 +788,7 @@ for (const range of ['一部', '全部']) {
       await writer.locator('input[type="file"]').setInputFiles({
         name: '資料.pdf',
         mimeType: 'application/pdf',
-        buffer: await writer.pdf(),
+        buffer: Buffer.from(PDF),
       });
       await request;
       if (outcome === '通信失敗') {
@@ -800,3 +809,18 @@ for (const range of ['一部', '全部']) {
     });
   }
 }
+
+test('10 万字の原稿が自動保存され、公開した全文を読者が読める', async ({ writer, reader }) => {
+  const path = await write(writer, unique('長い原稿'), '冒頭');
+  const end = '末尾を確認。';
+  const text = '冒頭'.padEnd(100_000 - end.length, '資料の内容です。') + end;
+  const body = writer.getByRole('textbox', { name: '本文' });
+  await body.press('ControlOrMeta+End');
+  await writer.keyboard.insertText(text.slice(2));
+  await expect(saved(writer)).toBeVisible();
+  const draft = await call<{ markdown: string }>(writer, 'GET', `${path}/draft`);
+  expect(draft.markdown).toBe(text);
+  await publish(writer, '公開設定へ');
+  await reader.goto(path);
+  await expect(reader.getByRole('article')).toContainText(text);
+});

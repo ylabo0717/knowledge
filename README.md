@@ -31,6 +31,8 @@ cd knowledge
 docker compose up --build
 ```
 
+For the local HTTP demo, use a Chromium-based browser or Firefox. WebKit on macOS needs HTTPS to sign in.
+
 1. Once started, open http://localhost:3000 and enter `alice@example.com`. This address will become the administrator.
 2. Enter the login code sent to http://localhost:8025. Emails are not sent externally.
 

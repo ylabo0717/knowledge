@@ -228,12 +228,20 @@ async function openedProblems(page: Page): Promise<string[]> {
   return found;
 }
 
+/** 表を開いたり幅を変えたりしたあと、ResizeObserver による変更が描画に反映されるまで待つ */
+async function waitForLayout(page: Page) {
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+}
+
 /** いま開いている画面の問題。幅を変えて調べるので、終わると画面の幅が変わっている */
 async function inspect(page: Page): Promise<string[]> {
   // 畳んである中身（出典、数の表など）も調べる
   await page.evaluate(() => {
     for (const details of document.querySelectorAll('details')) details.open = true;
   });
+  await waitForLayout(page);
   const found = [
     ...(await violations(page)),
     ...(await page.evaluate(duplicatedIds)),
@@ -241,10 +249,7 @@ async function inspect(page: Page): Promise<string[]> {
   ];
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: HEIGHT });
-    // 幅を見て形を変える部品（matchMedia や ResizeObserver）が、次の描画で変え終えるのを待つ
-    await page.evaluate(
-      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-    );
+    await waitForLayout(page);
     // ScrollArea は横にあふれたときだけ名前付きの領域になるので、両言語とも最も狭い幅で調べる。
     // landmark-unique は WCAG のタグに含まれないため、violations とは別に実行する。
     if (width === 320) {

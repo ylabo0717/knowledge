@@ -195,6 +195,9 @@ jobs:
           TEST_DATABASE_URL: postgres://knowledge:knowledge@localhost:5432/postgres
           S3_TEST_ENDPOINT: http://localhost:7070
         run: ${{ matrix.run }}
+      - name: 日本時間でもログの時刻を正しく検査できるかの確認
+        if: matrix.name == 'ほか'
+        run: TZ=Asia/Tokyo pnpm --filter @knowledge/logger run test
 
   # 主要な流れを、本番のビルドの画面と API・ジョブ処理を起動してブラウザーで通す
   e2e:
@@ -214,6 +217,8 @@ jobs:
           - { project: flows, shard: 1/3 }
           - { project: flows, shard: 2/3 }
           - { project: flows, shard: 3/3 }
+          - { project: firefox, shard: 1/1 }
+          - { project: webkit, shard: 1/1 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -225,8 +230,14 @@ jobs:
       - uses: ./.github/actions/build # zizmor: ignore[self-repository]
       - name: 裏で進めた準備を待つ
         run: .github/scripts/background.sh wait middleware browser
+      - name: ノートの操作を確かめるブラウザーの追加
+        if: matrix.project == 'firefox' || matrix.project == 'webkit'
+        env:
+          BROWSER: ${{ matrix.project }}
+        run: pnpm --filter @knowledge/e2e exec playwright install --with-deps "$BROWSER"
       - name: E2E テスト
         env:
+          E2E_HTTP: ${{ matrix.project == 'webkit' && '0' || '1' }}
           PROJECT: ${{ matrix.project }}
           SHARD: ${{ matrix.shard }}
           # 本番と同じく、API とジョブ処理を、表の行を読み書きできるだけの利用者で動かす。権限の足りない SQL をここで見つける
