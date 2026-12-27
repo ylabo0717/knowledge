@@ -20,6 +20,14 @@ const dayCell =
 export function ContributionGraph({ graph, year }: { graph: Graph; year?: number }) {
   const t = useTranslations('ContributionGraph');
   const weekday = new Intl.DateTimeFormat(useLocale(), { weekday: 'short', timeZone: 'UTC' });
+  const months = new Map<string, string[]>();
+  for (const cell of graph.weeks.flatMap((week) => week.days)) {
+    if (cell.count === null) continue;
+    const month = cell.day.slice(0, 7);
+    const days = months.get(month);
+    if (days) days.push(cell.label);
+    else months.set(month, [cell.label]);
+  }
   const total =
     year === undefined
       ? t('total', { total: graph.total })
@@ -68,6 +76,19 @@ export function ContributionGraph({ graph, year }: { graph: Graph; year?: number
         ))}
         {t('more')}
       </div>
+      <details>
+        <summary>{t('daily')}</summary>
+        {[...months].reverse().map(([month, days]) => (
+          <details key={month}>
+            <summary>{month}</summary>
+            <ul>
+              {days.map((label) => (
+                <li key={label}>{label}</li>
+              ))}
+            </ul>
+          </details>
+        ))}
+      </details>
     </>
   );
 }

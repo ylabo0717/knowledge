@@ -54,13 +54,14 @@ export function PinButton({ id, name, pinned }: { id: string; name: string; pinn
         ref={ref}
         base="ghost"
         tone="accent"
-        size="icon"
+        size="small"
         pressed={pinned}
         onPressedChange={toggle}
         aria-label={t('pin', { name })}
         title={pinned ? t('unpin') : t('pinToTop')}
       >
         <PinIcon className={pinned ? 'fill-current' : 'text-muted'} />
+        {t('personal')}
       </Toggle>
       {failure !== null && <CornerAlert onDismiss={() => setFailure(null)}>{failure}</CornerAlert>}
     </>

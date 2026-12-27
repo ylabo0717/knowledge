@@ -5,9 +5,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { Button } from '../../../components/ui/button';
 import { PinIcon } from '../../../components/ui/icons';
 import { Toggle } from '../../../components/ui/toggle';
-import { browserApi } from '../../../lib/api';
+import { browserApi, type NoteSummary } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { userPath } from '../../../lib/note-display';
 import { useServerValue } from '../../../lib/server-value';
@@ -35,17 +36,40 @@ export function PickNoteButton({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const toggle = async () => {
+  const [choices, setChoices] = useState<NoteSummary[]>([]);
+  const [remove, setRemove] = useState<string | null>(null);
+  const cancel = () => {
+    setChoices([]);
+    setRemove(null);
+    setError(null);
+  };
+  const toggle = async (replace: string | null = null) => {
     setPending(true);
     setError(null);
     try {
       const { pickedNotes } = await browserApi.users.get({ handle });
       const others = pickedNotes.map((note) => note.id).filter((noteId) => noteId !== id);
-      if (!picked && others.length >= PICKED_NOTES_MAX) {
-        setError(t('full', { count: PICKED_NOTES_MAX }));
+      if (
+        replace !== null &&
+        (pickedNotes.length !== choices.length ||
+          pickedNotes.some((note, i) => note.id !== choices[i]?.id))
+      ) {
+        cancel();
+        setError(t('changed'));
         return;
       }
-      const saved = await browserApi.me.pickNotes({ noteIds: picked ? others : [...others, id] });
+      if (!picked && replace === null && others.length >= PICKED_NOTES_MAX) {
+        setChoices(pickedNotes);
+        return;
+      }
+      const noteIds =
+        replace !== null
+          ? others.map((other) => (other === replace ? id : other))
+          : picked
+            ? others
+            : [...others, id];
+      const saved = await browserApi.me.pickNotes({ noteIds });
+      cancel();
       // 選んだ状態は、押したときではなく API が返した並びから出す
       setPicked(saved.pickedNotes.some((note) => note.id === id));
       // 「戻る」で自分のページに来たときに、選ぶ前の並びを残さない
@@ -62,14 +86,52 @@ export function PickNoteButton({
       <Toggle
         tone="accent"
         pressed={picked}
-        onPressedChange={toggle}
-        disabled={pending}
+        onPressedChange={() => toggle()}
+        disabled={pending || choices.length > 0}
         title={t('guide', { count: PICKED_NOTES_MAX })}
         data-agent-confirm={t('agent')}
       >
         <PinIcon className={picked ? 'fill-current' : undefined} />
         {t('pick')}
       </Toggle>
+      <p className="m-0 text-label text-muted">
+        {t('guide', { count: PICKED_NOTES_MAX })}{' '}
+        {picked && (
+          <Link href={userPath(handle)} className={textLink}>
+            {t('page')}
+          </Link>
+        )}
+      </p>
+      {choices.length > 0 && (
+        <fieldset className="min-w-0">
+          <legend>{t('full', { count: PICKED_NOTES_MAX })}</legend>
+          <div className="flex flex-col items-start gap-2">
+            {choices.map((note) => (
+              <Toggle
+                key={note.id}
+                pressed={remove === note.id}
+                onPressedChange={() => setRemove(note.id)}
+                disabled={pending}
+              >
+                <span className="whitespace-normal wrap-anywhere">
+                  #{note.number} {note.title}
+                </span>
+              </Toggle>
+            ))}
+          </div>
+          <Button
+            type="button"
+            disabled={pending || remove === null}
+            onClick={() => toggle(remove)}
+            data-agent-confirm={t('agent')}
+          >
+            {t('replace')}
+          </Button>
+          <Button type="button" disabled={pending} onClick={cancel}>
+            {t('cancel')}
+          </Button>
+        </fieldset>
+      )}
       {error !== null && (
         <p role="alert" className="m-0 text-danger">
           <FailureMessage>{error}</FailureMessage>{' '}
