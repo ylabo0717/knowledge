@@ -1,4 +1,4 @@
-import { notesZip } from '@knowledge/contract';
+import { bareUrlBeforeCjk, notesZip } from '@knowledge/contract';
 import { exportPublicNotes, FILE_ID_PATTERN, type PublicNote } from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import { makeZip } from 'client-zip';
@@ -57,14 +57,17 @@ async function* zipFiles(notes: Awaited<ReturnType<typeof exportPublicNotes>>, w
 }
 
 const ATTACHMENT_URL = new RegExp(
-  String.raw`(?:^|[\s(<])((?:https?://[^/\\\s]+)?${FILE_ID_PATTERN}[^/\\\s)?#<>"]+)(?=[\s)?#>]|$)`,
+  String.raw`(?:(?<![a-z])https?://[^/\\\s]+|(?<=^|[\s(<]))${FILE_ID_PATTERN}[^/\\\s)?#<>"]+(?=[\s)?#>]|$)`,
   'gi',
 );
 
 function omittedAttachments(body: string, webOrigin: string): string[] {
   const urls = new Map<string, string>();
-  for (const [, path = '', id = ''] of body.matchAll(ATTACHMENT_URL)) {
-    const url = URL.parse(path, webOrigin);
+  for (const match of body.matchAll(ATTACHMENT_URL)) {
+    const [path, id = ''] = match;
+    const before = body[match.index - 1];
+    const target = before === '(' || before === '<' ? path : (bareUrlBeforeCjk(path) ?? path);
+    const url = URL.parse(target, webOrigin);
     if (url?.origin !== webOrigin || url.pathname.endsWith('/')) continue;
     const key = id.toLowerCase();
     if (!urls.has(key)) urls.set(key, `${webOrigin}${url.pathname}`);
