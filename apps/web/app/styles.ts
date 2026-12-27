@@ -57,7 +57,9 @@ export const tagChip =
 /** 押せない札（最近の興味と、公開の確認のタグ）。押せないので、枠のあるタグの札と見分けられるよう淡い面にする */
 export const plainChip = 'wrap-anywhere rounded-full bg-accent-soft px-3 py-1 text-meta';
 
-/** 検索の結果の題と抜粋で、探した語に一致したところ（mark）。淡い面と太字で示す */
+/** 検索の結果の題と抜粋で、探した語に一致したところ（mark）。淡い面と太字で示す。
+ * 貼り付け時に書いた人の強調と見分けられるよう、search-match は lib/rich-html.ts とそろえる。
+ */
 export const searchMark = 'search-match bg-accent-soft font-semibold text-fg';
 
 const badgeShape = 'rounded-full px-2 py-0.5 text-label font-bold leading-normal';
