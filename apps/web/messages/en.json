@@ -1581,6 +1581,7 @@
         "detail": "Draw with shapes and arrows"
       }
     },
+    "emptyFile": "“{name}” is empty. Choose another file.",
     "tooLarge": "“{name}” is too large. Images can be up to {imageMax} MB, and other files up to {fileMax} MB.",
     "pending": "Uploading…",
     "pendingPercent": "Uploading… {percent}%",

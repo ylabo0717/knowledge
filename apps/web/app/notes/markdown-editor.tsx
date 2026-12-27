@@ -421,8 +421,7 @@ export function MarkdownEditor({
     };
 
     /**
-     * ファイルを target に貼る。選んでいた文字を消してその場所で待ち、送り終えたら画像かリンクの Markdown を入れる。
-     * prefix は送るファイルがあるときだけ、待ち始めるのと同じ変更で前に入れる（すべて断ったときに改行だけが残らないように）。
+     * 取消や失敗で原稿を失わないよう、最初の添付が届いたときに選択範囲を改行と添付で置き換える。
      * 送れなければわけを出す。ファイルがなければ false で、エディターの既定の動き（文字の貼り付けなど）に任せる
      */
     const pasteFiles = (
@@ -434,8 +433,8 @@ export function MarkdownEditor({
       if (editor.state.readOnly) return true;
       const plan = planFilePaste(files, () => crypto.randomUUID(), maxMib(), t);
       if (plan === null) return false;
-      setInsertErrors(plan.rejected);
-      if (plan.rejected.length > 0) {
+      setInsertErrors(plan.rejected.map(({ message }) => message));
+      if (plan.rejected.some(({ reason }) => reason === 'tooLarge')) {
         sendUsage({ id: newUsageId(), kind: 'stumble', code: 'FILE_TOO_LARGE' });
       }
       for (const [i, { file, key }] of plan.uploads.entries()) {

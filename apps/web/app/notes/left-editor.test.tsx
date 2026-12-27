@@ -480,14 +480,14 @@ describe('添付を送っている間に、ほかのページへ移った', () =
     await page(server, false);
     writeElsewhere((markdown) => `先頭\n${markdown}`);
     await page(server);
-    expect(doc()).toBe('先頭\n一\n\n');
+    expect(doc()).toBe('先頭\n一');
     expect(rows()).toHaveLength(1);
 
     await finish();
     expect(doc()).toBe(`先頭\n一\n\n${LINK}`);
     const written = doc();
     await page(server, false);
-    expect(server).toMatchObject({ markdown: written, version: 4 });
+    expect(server).toMatchObject({ markdown: written, version: 3 });
   });
 
   it('送れなかった添付が残っていても、開き直したら、ほかの画面で保存した新しい本文を出し、再試行した添付をそこに入れる', async () => {
@@ -496,7 +496,7 @@ describe('添付を送っている間に、ほかのページへ移った', () =
     await write('二');
     await attach('資料.zip');
     await page(server, false);
-    expect(server).toMatchObject({ markdown: '一二\n\n', version: 2 });
+    expect(server).toMatchObject({ markdown: '一二', version: 2 });
     writeElsewhere(() => '一');
     await reopen(server);
     expect(doc()).toBe('一');
@@ -505,7 +505,7 @@ describe('添付を送っている間に、ほかのページへ移った', () =
 
     await press('再試行');
     await finish();
-    expect(doc()).toBe(`一${LINK}`);
+    expect(doc()).toBe(`一\n\n${LINK}`);
   });
 
   it('図の書き出しを待つ間に離れても、書き出した図を送り、本文に入れて保存する', async () => {

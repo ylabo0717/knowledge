@@ -83,19 +83,56 @@ describe('画像のアップロードを待つ場所', () => {
     expect(s.doc.toString()).toBe('前![1](u)後');
   });
 
-  it('prefix を渡すと、待ち始めるのと同じ変更で入れ、その後ろで待つ', () => {
-    let s = create('abc«»');
-    s = apply(s, startImageUploads(['k1'], 3, 3, 'input', '\n'));
-    expect(s.doc.toString()).toBe('abc\n');
-    expect(pendingImagePositions(s)).toEqual([4]);
-    s = apply(s, finished(s, 'k1', '![1](u)'));
-    expect(s.doc.toString()).toBe('abc\n![1](u)');
+  it('最初に届いた添付だけが改行を足して選択を替え、残りも貼った順に並ぶ', () => {
+    let s = create('前«本文»後');
+    s = apply(s, startImageUploads(['a', 'b', 'c'], 1, 3, 'input', '\n'));
+    expect(s.doc.toString()).toBe('前本文後');
+    s = apply(s, finished(s, 'b', 'B'));
+    expect(s.doc.toString()).toBe('前\nB後');
+    s = apply(s, finished(s, 'c', 'C'));
+    s = apply(s, finished(s, 'a', 'A'));
+    expect(s.doc.toString()).toBe('前\nABC後');
   });
 
-  it('選んでいた文字は貼ったときに消す', () => {
-    const s = paste(create('hello «sel»'), ['k1']);
-    expect(s.doc.toString()).toBe('hello ');
-    expect(pendingImagePositions(s)).toEqual([6]);
+  it.each(['前«本文»後', '«本文»'])(
+    '%s を選んで添付し、送れなくても取り消しても前後の追記ごと残す',
+    (input) => {
+      const before = create(input);
+      const text = before.doc.toString();
+      let s = paste(before, ['k1']);
+      expect(s.doc.toString()).toBe(text);
+      s = apply(s, {
+        changes: [
+          { from: 0, insert: '甲' },
+          { from: s.doc.length, insert: '乙' },
+        ],
+      });
+      s = apply(s, failImageUpload(s, 'k1', '通信エラー'));
+      expect(s.doc.toString()).toBe(`甲${text}乙`);
+      s = apply(s, cancelImageUpload(s, 'k1'));
+      expect(s.doc.toString()).toBe(`甲${text}乙`);
+    },
+  );
+
+  it('再試行で届いたら、選択の両端に追記した文字を残して選択だけを替える', () => {
+    let s = paste(create('前«本文»後'), ['k1']);
+    s = apply(s, failImageUpload(s, 'k1', '通信エラー'));
+    s = apply(s, {
+      changes: [
+        { from: 1, insert: '甲' },
+        { from: 3, insert: '乙' },
+      ],
+    });
+    s = apply(s, retryImageUpload(s, 'k1'));
+    s = apply(s, finished(s, 'k1', '図'));
+    expect(s.doc.toString()).toBe('前甲図乙後');
+  });
+
+  it('送る間に選択の中を書き換えたら、その文を消さずに添付を入れる', () => {
+    let s = paste(create('前«本文»後'), ['k1']);
+    s = apply(s, { changes: { from: 2, to: 3, insert: '日' } });
+    s = apply(s, finished(s, 'k1', '図'));
+    expect(s.doc.toString()).toBe('前図本日後');
   });
 
   it('送っている間に前を書き換えても、続けて書いても、画像は貼った場所に入る', () => {
@@ -166,17 +203,15 @@ describe('画像のアップロードを待つ場所', () => {
     expect(finished(create('«»'), 'k1', '![図](u)')).toBeNull();
   });
 
-  it('取り消すと、入った画像を消し、次に貼る前の文字に戻る', () => {
+  it('1 回の取り消しで、画像を入れる前の文字に戻る', () => {
     let s = paste(create('hello «sel»'), ['k1']);
     s = apply(s, finished(s, 'k1', '![図](u)'));
     expect(s.doc.toString()).toBe('hello ![図](u)');
     s = undone(s);
-    expect(s.doc.toString()).not.toContain('![図](u)');
-    s = undone(s);
     expect(s.doc.toString()).toBe('hello sel');
   });
 
-  it('送っている間に貼り付けを取り消すと、選んでいた文字を戻し、画像は入れない', () => {
+  it('送っている間に貼り付けを取り消すと、選んでいた文字を残し、画像は入れない', () => {
     let s = paste(create('hello «sel»'), ['k1']);
     s = undone(s);
     expect(s.doc.toString()).toBe('hello sel');
@@ -191,6 +226,25 @@ describe('やり直し', () => {
     redo({ state, dispatch: (tr) => (next = tr.state) });
     return next;
   };
+
+  it.each(['a', 'b'])('先に届いた %s を取り消しても次の添付の前に空行を入れる', (first) => {
+    let s = apply(create('一«»'), startImageUploads(['a', 'b'], 1, 1, 'input', '\n\n'));
+    s = undone(apply(s, finished(s, first, '先')));
+    expect(s.doc.toString()).toBe('一');
+    s = apply(s, finished(s, first === 'a' ? 'b' : 'a', '次'));
+    expect(s.doc.toString()).toBe('一\n\n次');
+  });
+
+  it.each(['a', 'b'])(
+    '選択を置き換えた %s を取り消してやり直しても、空行は一度だけ入る',
+    (first) => {
+      let s = apply(create('前«本文»後'), startImageUploads(['a', 'b'], 1, 3, 'input', '\n\n'));
+      s = redone(undone(apply(s, finished(s, first, first))));
+      const second = first === 'a' ? 'b' : 'a';
+      s = apply(s, finished(s, second, second));
+      expect(s.doc.toString()).toBe('前\n\nab後');
+    },
+  );
 
   it('続けて届いた画像も 1 枚ずつ取り消せ、やり直しても残りは貼った順に並ぶ', () => {
     let s = paste(create('前«»後'), ['k1', 'k2', 'k3']);
