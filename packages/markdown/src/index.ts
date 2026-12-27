@@ -696,9 +696,17 @@ function fileOf(node: Element): { id: string; path: string } | undefined {
 }
 
 /** 添付ファイルへの、href と文字だけのリンク。文字がなければファイル名にする */
-function fileLink(path: string, label: string): Element {
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  const text = label.trim() === '' ? decodedFilename(name) : label;
+function fileLink(path: string, node: Element, markdown?: string): Element {
+  const name = decodedFilename(path.slice(path.lastIndexOf('/') + 1));
+  const label = textOf(node);
+  // _draft_.pdf などの名前を強調と読んでも、原文のリンク名がファイル名なら記号を残す。別名は表示する文字だけを使う
+  const start = node.position?.start.offset;
+  const end = node.children.at(-1)?.position?.end.offset;
+  const original =
+    start !== undefined && end !== undefined
+      ? markdown?.slice(start + 1, end).replace(/\\([\\[\]|])/g, '$1')
+      : undefined;
+  const text = label.trim() === '' || original === name ? name : label;
   return {
     type: 'element',
     tagName: 'a',
@@ -736,7 +744,7 @@ function splitEmbeds(node: HastContent, options: RenderOptions): HastContent[] {
  *
  * 名前で画像でないと決めたもの（isImageFile）も印にするので、読めるかも種類も、画面が読む人の権限で確かめる
  */
-function rehypeFileSlots(options: RenderOptions) {
+function rehypeFileSlots(options: RenderOptions, markdown: string) {
   return () => (tree: HastRoot) => {
     tree.children = tree.children.flatMap((node) => splitEmbeds(node, options));
     for (const node of tree.children) {
@@ -750,7 +758,7 @@ function rehypeFileSlots(options: RenderOptions) {
       node.properties = {
         className: [only.tagName === 'a' ? 'file-card-slot' : 'file-embed-slot'],
       };
-      node.children = [fileLink(file.path, textOf(only))];
+      node.children = [fileLink(file.path, only, markdown)];
     }
   };
 }
@@ -774,7 +782,7 @@ function rehypeFileImages(options: RenderOptions) {
       }
       // リンクの中では、リンクを入れ子にしない
       else if (!(parent.type === 'element' && parent.tagName === 'a')) {
-        parent.children[index] = fileLink(file.path, textOf(node));
+        parent.children[index] = fileLink(file.path, node);
       }
     });
   };
@@ -1332,7 +1340,7 @@ export async function renderNote(
     .use(rehypeNoteLinks(collected))
     .use(rehypeHeadingAnchors(headings))
     .use(rehypeNoteCardSlots)
-    .use(rehypeFileSlots(options))
+    .use(rehypeFileSlots(options, markdown))
     .use(rehypeFileImages(options))
     .use(rehypeTextContexts(headings, collected))
     .use(rehypeLinkPreviewSlots)
