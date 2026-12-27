@@ -10,7 +10,9 @@ const show = (startedAt: string | null) =>
     </WithMessages>,
   );
 it('最後に成功した集計の開始時刻を日本時間で表示する', () => {
-  expect(show('2026-11-28T15:10:00Z')).toContain('2026/11/29 0:10 JST');
+  expect(show('2026-11-28T15:10:00Z')).toContain(
+    '最後に成功した集計の開始時刻は 2026/11/29 0:10 JST です。',
+  );
   expect(show('2026-11-28T15:20:00Z')).toContain('2026/11/29 0:20 JST');
 });
 it('初回集計前にページを開いた時刻を集計時刻として使わない', () => {

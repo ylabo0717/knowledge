@@ -3558,7 +3558,7 @@ export const contract = {
         method: 'GET',
         path: '/notes/{id}/insights',
         summary: '自分のノートの読まれた数（本人だけ）',
-        description: `自分のノートの数を返す。ほかの人と管理者には 404。ゴミ箱のノートは、戻すまで本人にも 404。readers はこれまでに画面で読んだ人の数で、同じ人が何度読んでも 1 人（${READ_AGAIN}）。readersToday はそのうち日本時間の今日初めて読んだ人の数。aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どれも本人の閲覧は数えない。likeCount はいまのいいねの数、backlinks は GET /notes/{id}/backlinks と同じ数。読まれた数は 10 分ごとに集計するので、閲覧から最長で 10 分遅れる。応答には Cache-Control: private, no-store を付ける`,
+        description: `自分のノートの数を返す。ほかの人と管理者には 404。ゴミ箱のノートは、戻すまで本人にも 404。readers はこれまでに画面で読んだ人の数で、同じ人が何度読んでも 1 人（${READ_AGAIN}）。readersToday はそのうち日本時間の今日初めて読んだ人の数。aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どれも本人の閲覧は数えない。likeCount はいまのいいねの数、backlinks は GET /notes/{id}/backlinks と同じ数。読まれた数は 10 分ごとに集計し、集計が成功すると反映する。応答には Cache-Control: private, no-store を付ける`,
         tags: ['notes'],
       })
       .errors({
