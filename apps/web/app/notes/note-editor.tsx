@@ -508,19 +508,11 @@ function Editor({
   // 非表示になる前に変換が終わることもあるので、変換中かどうかによらず未保存の原稿を送る。
   useEffect(() => {
     const saveWhenHidden = () => {
-      if (document.visibilityState !== 'hidden') return;
-      const { status } = session.state;
-      if (
-        waitingToSave(session.state) ||
-        status.kind === 'saving' ||
-        status.kind === 'publishing'
-      ) {
-        fire({ type: 'save' }, true);
-      }
+      if (document.visibilityState === 'hidden') fire({ type: 'hidden' }, true);
     };
     document.addEventListener('visibilitychange', saveWhenHidden);
     return () => document.removeEventListener('visibilitychange', saveWhenHidden);
-  }, [session, fire]);
+  }, [fire]);
 
   // 保存していない入力ができた時刻。保存を送るか、保存していない入力がなくなったら忘れる
   const unsavedSince = useRef<number | null>(null);

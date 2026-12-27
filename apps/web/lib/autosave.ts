@@ -304,6 +304,8 @@ export type AutosaveEvent =
   | ({ type: 'coEditorsChanged' } & CoEditorChange)
   /** 入力が止まった、ページを離れる、または「再試行」。保存するものがあれば送る */
   | { type: 'save' }
+  /** アプリやタブを切り替えた。ページは残るので、未送信の入力があるときだけ保存を急ぐ */
+  | { type: 'hidden' }
   /** Ctrl+S。保存するものがあれば送る。送っている間なら、残りの入力は止まるのを待って送る（ページを離れるときの save と違い、急いで送らない） */
   | { type: 'saveNow' }
   /** 作成の応答。current は作ったノートのいまの下書き（送り直しなら、先に作ったノートのいまの下書き） */
@@ -672,6 +674,14 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         // 結果の分からない公開は、確かめ終えるまで出す。断られた・確かめた公開は、保存の失敗と同じく書き始めたら下ろす
         publishTrouble: state.publishTrouble?.kind === 'unknown' ? state.publishTrouble : null,
       });
+    case 'hidden': {
+      // 公開に続けて保存する入力がなければ、応答を失ったときの公開状態の確認を省かない。
+      const pending =
+        status.kind === 'saving'
+          ? !same(state.draft, state.publishWanted?.draft ?? status.sent)
+          : (status.kind === 'idle' || status.kind === 'publishing') && unsaved(state);
+      return pending ? transition(state, { type: 'save' }) : stay(state);
+    }
     case 'save':
       if (status.kind === 'saving' || status.kind === 'publishing') {
         return stay({ ...state, status: { ...status, flush: true } });

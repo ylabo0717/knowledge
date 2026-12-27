@@ -612,6 +612,16 @@ describe('既存のノート', () => {
     expect(saves.map((sent) => sent.kind)).toEqual(['publish', 'check']);
   });
 
+  it('公開中に画面を隠しても追記がなければ、応答を失った公開を確かめる', () => {
+    const { saves } = run(existing(), publish, { type: 'hidden' }, lost);
+    expect(saves.map((sent) => sent.kind)).toEqual(['publish', 'check']);
+  });
+
+  it('公開中に追記して画面を隠したら、応答を失っても追記を先に保存する', () => {
+    const { saves } = run(existing(), publish, edited('題', '追記'), { type: 'hidden' }, lost);
+    expect(saves.map((sent) => sent.kind)).toEqual(['publish', 'update']);
+  });
+
   it('保存中にページを離れても、残りの入力がなければ返ったあとは送らない', () => {
     const { state, saves } = run(existing(), edited('題', 'A'), save, save, saved(4));
 
