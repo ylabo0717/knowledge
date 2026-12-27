@@ -3,7 +3,7 @@
 import { isDefinedError, safe } from '@orpc/client';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import {
   AlertDialog,
   AlertDialogClose,
@@ -27,10 +27,12 @@ export function RevokeTokenButton({
   tokenId,
   name,
   headingId,
+  children,
 }: {
   tokenId: string;
   name: string;
   headingId: string;
+  children: ReactNode;
 }) {
   const t = useTranslations('RevokeToken');
   const errorMessage = useApiErrorMessage();
@@ -56,13 +58,16 @@ export function RevokeTokenButton({
   return (
     <>
       <AlertDialog>
-        <AlertDialogTrigger tone="danger" aria-label={t('revokeToken', { name })}>
+        <AlertDialogTrigger tone="danger" aria-label={t('revokeToken', { name, id: tokenId })}>
           <BanIcon />
           {t('revoke')}
         </AlertDialogTrigger>
         <AlertDialogContent>
-          <AlertDialogTitle>{t('confirmTitle', { name })}</AlertDialogTitle>
-          <AlertDialogDescription>{t('guide')}</AlertDialogDescription>
+          <AlertDialogTitle>{t('confirmTitle', { name, id: tokenId })}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {children}
+            {t('guide')}
+          </AlertDialogDescription>
           <div className={actions}>
             <AlertDialogClose>
               <XIcon />

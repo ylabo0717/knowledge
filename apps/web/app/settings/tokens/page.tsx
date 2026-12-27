@@ -50,6 +50,9 @@ async function Tokens() {
   const revokedWriters = revoked.filter(({ scopes }) => canWriteNotes(scopes));
   return (
     <>
+      <a href="#token-list" className={actionLink}>
+        {t('manage')}
+      </a>
       <ClientMessages names={['CopyButton', 'IssueToken', 'McpGuide', 'TokenPermission']}>
         <IssueToken admin={me.role === 'admin'} />
       </ClientMessages>
@@ -85,36 +88,42 @@ function TokenList({ tokens, now }: { tokens: ApiToken[]; now: Date }) {
   const t = useTranslations('Tokens');
   return (
     <ul className={noteList}>
-      {tokens.map((token) => (
-        <TokenCard
-          key={token.id}
-          name={token.name}
-          badge={isExpired(token, now) && <span className={expiredBadge}>{t('expired')}</span>}
-          facts={[
-            [t('permission'), permissionLabel(token.scopes, tPermission)],
-            [t('created'), <DateTime key="created" iso={token.createdAt} />],
-            [
-              t('lastUsed'),
-              token.lastUsedAt === null ? (
-                t('unused')
-              ) : (
-                <DateTime key="used" iso={token.lastUsedAt} />
-              ),
-            ],
-            [
-              t('expiration'),
-              token.expiresAt === null ? (
-                t('never')
-              ) : (
-                <DateTime key="expires" iso={token.expiresAt} />
-              ),
-            ],
-          ]}
-        >
-          {canWriteNotes(token.scopes) && <RevertLink token={token} />}
-          <RevokeTokenButton tokenId={token.id} name={token.name} headingId="token-list" />
-        </TokenCard>
-      ))}
+      {tokens.map((token) => {
+        const permission = permissionLabel(token.scopes, tPermission);
+        const lastUsed =
+          token.lastUsedAt === null ? t('unused') : <DateTime key="used" iso={token.lastUsedAt} />;
+        return (
+          <TokenCard
+            key={token.id}
+            name={token.name}
+            badge={isExpired(token, now) && <span className={expiredBadge}>{t('expired')}</span>}
+            facts={[
+              [t('id'), token.id],
+              [t('permission'), permission],
+              [t('created'), <DateTime key="created" iso={token.createdAt} />],
+              [t('lastUsed'), lastUsed],
+              [
+                t('expiration'),
+                token.expiresAt === null ? (
+                  t('never')
+                ) : (
+                  <DateTime key="expires" iso={token.expiresAt} />
+                ),
+              ],
+            ]}
+          >
+            {canWriteNotes(token.scopes) && <RevertLink token={token} />}
+            <RevokeTokenButton tokenId={token.id} name={token.name} headingId="token-list">
+              <span className="block">
+                {t('permission')} {permission}
+              </span>
+              <span className="mb-2 block">
+                {t('lastUsed')} {lastUsed}
+              </span>
+            </RevokeTokenButton>
+          </TokenCard>
+        );
+      })}
     </ul>
   );
 }
@@ -129,6 +138,7 @@ function RevokedList({ tokens }: { tokens: RevokedToken[] }) {
           key={token.id}
           name={token.name}
           facts={[
+            [t('id'), token.id],
             [
               t('lastUsed'),
               token.lastUsedAt === null ? (
@@ -171,7 +181,7 @@ function TokenCard({
         <dl className={`${noteMeta} mt-1 mb-0`}>
           {facts.map(([label, value]) => (
             <div key={label} className="flex gap-1.5">
-              <dt>{label}</dt>
+              <dt className="shrink-0">{label}</dt>
               <dd className="m-0 text-fg">{value}</dd>
             </div>
           ))}

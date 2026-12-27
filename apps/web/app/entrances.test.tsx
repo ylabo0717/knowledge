@@ -143,6 +143,7 @@ const headingsOf = (html: string, level: 1 | 2 | 3) =>
 it('AI とつなぐ画面は、MCP のつなぎ方を先に、API をあとに案内する。設定に戻れる', async () => {
   const page = await htmlOf(<TokensPage />);
   expect(hrefOf(page, '設定に戻る')).toBe('/settings');
+  expect(hrefOf(page, '発行済みを管理')).toBe('#token-list');
   expect(headingsOf(page, 1)).toEqual(['AI とつなぐ（MCP）']);
   expect(headingsOf(page, 2)).toEqual([
     '1. トークンを発行する',
