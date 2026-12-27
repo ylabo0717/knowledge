@@ -2805,6 +2805,11 @@ const SESSION_ONLY =
 /** トップの一覧（GET /notes・/feed）の muted。hide なら、MUTED_NOTES を除く。AI や外のプログラムの一覧が知らないうちに欠けないよう、頼まれたときだけ除く */
 const hideMuted = z.literal('hide').optional();
 
+/** hide なら、公開中の版（まだ公開していないノートなら下書き）に AI 生成の印（aiGenerated）が付いたノートを、自分のノートも含めて除く。省けば除かない */
+const hideAiGenerated = z.literal('hide').optional();
+const AI_GENERATED_FILTER =
+  'aiGenerated=hide なら、AI 生成の印（aiGenerated が true）が付いたノートを、自分のノートも含めて除く（省けば除かない）。印は書いた人の申告なので、印のない AI の文章は除けない';
+
 /** ミュートで一覧と新着から除くノート。除く API の説明に書く */
 const MUTED_NOTES =
   '自分がミュートしているノートと、ミュートしている人のノートと、ミュートしているタグの付いた、ほかの人のノート';
@@ -3419,7 +3424,7 @@ export const contract = {
         method: 'GET',
         path: '/notes',
         summary: 'ノートの一覧',
-        description: `scope=bookmarks は自分がブックマークしたノートだけを返す。公開したノートは公開中の版の内容で、公開ノート・自分の非公開ノート・自分が読める人に指定されたノートを返す。自分のまだ公開していないノートも、下書きの題で published: false として含める（state=published なら含めない）。並びは updatedAt（公開した日時、未公開なら下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。${TAG_FILTER}。muted=hide なら、自分がミュートしているノート（PUT /notes/{id}/mute）と、ミュートしている人（PUT /users/{handle}/mute）のノートと、ミュートしているタグ（PUT /tags/{tag}/mute）の付いた、ほかの人のノートを除く（省けば除かない）。unread=only なら、自分がまだ画面で読んでいない、ほかの人のノートだけを返す（自分のノートは含めない）。読む画面が前面にある時間が合わせて 5 秒になると、画面が POST /notes/{id}/views を送って既読にする。トークン（API・MCP）での取得では既読にならない。一度読めば、そのあと更新されても未読に戻らない。続きは、応答の nextCursor を cursor に付け、同じ絞り込みで読む`,
+        description: `scope=bookmarks は自分がブックマークしたノートだけを返す。公開したノートは公開中の版の内容で、公開ノート・自分の非公開ノート・自分が読める人に指定されたノートを返す。自分のまだ公開していないノートも、下書きの題で published: false として含める（state=published なら含めない）。並びは updatedAt（公開した日時、未公開なら下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。${TAG_FILTER}。muted=hide なら、自分がミュートしているノート（PUT /notes/{id}/mute）と、ミュートしている人（PUT /users/{handle}/mute）のノートと、ミュートしているタグ（PUT /tags/{tag}/mute）の付いた、ほかの人のノートを除く（省けば除かない）。unread=only なら、自分がまだ画面で読んでいない、ほかの人のノートだけを返す（自分のノートは含めない）。読む画面が前面にある時間が合わせて 5 秒になると、画面が POST /notes/{id}/views を送って既読にする。トークン（API・MCP）での取得では既読にならない。一度読めば、そのあと更新されても未読に戻らない。${AI_GENERATED_FILTER}。続きは、応答の nextCursor を cursor に付け、同じ絞り込みで読む`,
         tags: ['notes'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -3436,6 +3441,7 @@ export const contract = {
           muted: hideMuted,
           /** only なら、自分がまだ画面で読んでいない、ほかの人のノートだけ */
           unread: z.literal('only').optional(),
+          aiGenerated: hideAiGenerated,
           /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る */
           cursor: z.string().optional(),
           limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -4706,7 +4712,7 @@ export const contract = {
       method: 'GET',
       path: '/search',
       summary: 'ノートの全文検索',
-      description: `q を公開中の版の題か本文で探す。match が literal（省いたとき）なら q をそのまま（続けて）含むノート、all なら q を空白（全角の空白も）で区切った語がどれも題か本文にあるノート（語ごとに題と本文のどちらでもよく、順は問わない。${SEARCH_TERMS_MAX} 語まで）を返す。partial は all と同じ探し方で、q の識別子（ERR_42・v1.2 のような数字を含む英数字の並び）の途中にも一致する（番号を最後まで覚えていないときに使う）。hybrid（おすすめ）は、all と同じ語の照合の全文検索（並びは sort が relevance のときと同じ）と、q の意味が近い節を探す意味検索（自分で動かす推論サーバーで q を埋め込み、ノートごとに一番近い節。書いた人が古いとしたノートは、すぐ後ろの 3 件までの、古いとしていないノートの後ろにする）の上位 50 件ずつを、RRF（経路ごとの順位 r の 1/(60+r) の和。同点は全文の順位・意味の順位・ID の順）で 1 つの並びにして返す（片方だけで見つけたノートも返す。意味が遠い節は使わないので、関係のない質問なら 0 件になる）。hybrid は、target が title か、sort が updated なら使えない（400。all・partial・literal で探す）。hybrid で target が withAttachments なら、全文検索では添付ファイルの名前と文字を、意味検索では添付ファイルの文字を含めて探す（意味検索で使うのは 1 ファイルの先頭から最大で 6 万文字まで。CSV と TSV は、意味検索では使わない。埋め込みは文字の読み取りのあとに作るので、大きいファイルほど遅れて見つかる）。hybrid の結果の foundBy は見つけた経路（fulltext・semantic・both）で、意味検索だけで見つけた結果は matchedIn と coverage が semantic、excerpt はその節の本文の書き出し、heading はその節の見出しで、語の一致したところではない（近い節が添付ファイルにあれば、heading の代わりに attachments にそのファイルと節の書き出しを添える）。q の識別子は、all と、hybrid の全文検索では識別子全体で照合し（ERR_42 は ERR_420・ERR_42A・XERR_42 に、v1.2 は v1.20・v1.2.3 に一致しない）、意味検索ではその識別子を含む節（題・見出しの階層・節の本文）だけを使う。q が識別子だけなら意味検索をしない（semanticSearch が skipped）。意味検索を使えなければ（推論サーバーや索引の障害、索引を作っている途中、設定がない）、同じ絞り込みと識別子の照合のまま全文検索だけで返し、semanticSearch を unavailable にする（使えたら searched。ほかの match では含めない）。unavailable のときだけ semanticReason に notConfigured（未設定）、notBuilt（索引未作成）、temporary（一時障害）、continued（全文検索の続き）を返す。hybrid で統合した範囲を読み終えた続きは、全文検索の上位の外を、統合した並びに出したノートを除いて返す。どこで一致したか（matchedIn。読む画面に出る本文の 1 つの節は body、語が別々の節に散れば sections、リンクの行き先など原文にだけある文字だけなら source、題だけなら title）と、語がどこでそろったか（coverage。どの語も題にあれば title、本文の 1 つの節にどの語もあれば section、題にない語が 1 つの節にそろえば titleAndSection、節に散れば sections、原文にだけあれば source）を添える。body なら、抜粋（excerpt）に出る一致したところを含む節の見出し（heading）も添える（最初の見出しより前と、見出しのない本文では添えない）。sections なら節ごとの抜粋（excerpts）を添え、1 つの節には決めない。下書きは探さない。日本語は 1 文字から語の途中にも一致し、英字の大文字と小文字は区別しない。target が title なら、どの語も題にあるノートだけを返す。target が withAttachments なら、語ごとに題・本文・添付ファイルの名前・取り出した文字のどれかにあればよい。探すファイルは、アップロードした人が自分で書き入れた、公開中の版の本文にあるもののうち、ジョブ処理が文字を読み取れた PDF・Office ファイル（docx・pptx）・HTML・テキスト（CSV を含む）（読み取りはアップロードから 1 分ほどで、検索に出るのはその${PUBLISH_LAG}ほど後。古い形式の Office・パスワードを掛けたファイル・画像の中の文字は探さず、OCR はしない）で、ノートが読める人にはそのファイルも読める。題にも本文にもない語が添付ファイルにあれば、matchedIn と coverage を attachment にし、attachments に一致したすべてのファイルの ID・ファイル名・URL・抜粋を本文の順に添える（ファイル名だけの一致なら抜粋は空文字列。ページ番号は添えない）。どの語も題か本文にあれば、添付ファイルにあってもいままでと同じ根拠を返す。添付ファイルを含めて探せなかったときは、題と本文だけで探した結果を返し、attachmentSearch を failed にする（探せたら searched。ほかの target では含めない）。period（7d・30d）を付けると、公開中の版を公開した日時が、最初のページを読んだ時刻からその日数前以降のものだけを返す（続きのページも同じ時刻から数える）。並びは sort が relevance（省いたとき）なら題に含むもの（語に分けて探すなら、すべての語を題に含むもの）が先で、同じなら書いた人が古いとしていないもの（status が normal）が先、それも同じなら公開した日時の新しい順、updated なら題に含むかと古いかによらず公開した日時の新しい順（どちらも同じなら ID の大きい順）。閲覧数やいいねは並びに使わない。返すのは公開ノート・自分の非公開ノート・自分が読める人に指定されたノートで、ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。scope が bookmarks なら、自分（トークンなら持ち主）がブックマークしたノートの中だけから探す（並び・ページ送りは同じ。ブックマークの一覧 GET /me/bookmarks のブックマークした順とは別）。${TAG_FILTER}。索引は公開してから${PUBLISH_LAG}ほどで作り直す。索引が古いと、続きがあっても limit 件より少なく返すことがある。続きは、応答の nextCursor を cursor に付け、同じ q・match・絞り込み・sort・target・period・scope で読む。cursor を作ったときと条件が違えば（探す語（hybrid なら q そのもの）・識別子を全体で照合するか・hybrid かどうか・author・tag・sort・target・period・scope のどれか）400 なので、条件を変えたら cursor を付けずに先頭から読む。hybrid の続きは最初のページと同じ並び（意味検索の索引の世代と、全文検索だけで並べたか）で読み、続きを読むときにその並びを作れなければ（意味検索を使えなくなった、索引の世代が変わった）400 なので、cursor を付けずに先頭から読む。paraphrases は、管理者が登録した言い換えの辞書で q の言い方を替えた言葉（言い換えの提案。${SEARCH_PARAPHRASES_MAX} 個まで）で、結果には混ぜない。q の識別子（ERR_42・v1.2 のような数字を含む英数字の並び）は言い換えた言葉にもそのまま残すので、違う番号の手順は出ない。関連候補を読むときは、提案の q を同じ条件のまま q に送り、元の言葉の結果とは分けて示す`,
+      description: `q を公開中の版の題か本文で探す。match が literal（省いたとき）なら q をそのまま（続けて）含むノート、all なら q を空白（全角の空白も）で区切った語がどれも題か本文にあるノート（語ごとに題と本文のどちらでもよく、順は問わない。${SEARCH_TERMS_MAX} 語まで）を返す。partial は all と同じ探し方で、q の識別子（ERR_42・v1.2 のような数字を含む英数字の並び）の途中にも一致する（番号を最後まで覚えていないときに使う）。hybrid（おすすめ）は、all と同じ語の照合の全文検索（並びは sort が relevance のときと同じ）と、q の意味が近い節を探す意味検索（自分で動かす推論サーバーで q を埋め込み、ノートごとに一番近い節。書いた人が古いとしたノートは、すぐ後ろの 3 件までの、古いとしていないノートの後ろにする）の上位 50 件ずつを、RRF（経路ごとの順位 r の 1/(60+r) の和。同点は全文の順位・意味の順位・ID の順）で 1 つの並びにして返す（片方だけで見つけたノートも返す。意味が遠い節は使わないので、関係のない質問なら 0 件になる）。hybrid は、target が title か、sort が updated なら使えない（400。all・partial・literal で探す）。hybrid で target が withAttachments なら、全文検索では添付ファイルの名前と文字を、意味検索では添付ファイルの文字を含めて探す（意味検索で使うのは 1 ファイルの先頭から最大で 6 万文字まで。CSV と TSV は、意味検索では使わない。埋め込みは文字の読み取りのあとに作るので、大きいファイルほど遅れて見つかる）。hybrid の結果の foundBy は見つけた経路（fulltext・semantic・both）で、意味検索だけで見つけた結果は matchedIn と coverage が semantic、excerpt はその節の本文の書き出し、heading はその節の見出しで、語の一致したところではない（近い節が添付ファイルにあれば、heading の代わりに attachments にそのファイルと節の書き出しを添える）。q の識別子は、all と、hybrid の全文検索では識別子全体で照合し（ERR_42 は ERR_420・ERR_42A・XERR_42 に、v1.2 は v1.20・v1.2.3 に一致しない）、意味検索ではその識別子を含む節（題・見出しの階層・節の本文）だけを使う。q が識別子だけなら意味検索をしない（semanticSearch が skipped）。意味検索を使えなければ（推論サーバーや索引の障害、索引を作っている途中、設定がない）、同じ絞り込みと識別子の照合のまま全文検索だけで返し、semanticSearch を unavailable にする（使えたら searched。ほかの match では含めない）。unavailable のときだけ semanticReason に notConfigured（未設定）、notBuilt（索引未作成）、temporary（一時障害）、continued（全文検索の続き）を返す。hybrid で統合した範囲を読み終えた続きは、全文検索の上位の外を、統合した並びに出したノートを除いて返す。どこで一致したか（matchedIn。読む画面に出る本文の 1 つの節は body、語が別々の節に散れば sections、リンクの行き先など原文にだけある文字だけなら source、題だけなら title）と、語がどこでそろったか（coverage。どの語も題にあれば title、本文の 1 つの節にどの語もあれば section、題にない語が 1 つの節にそろえば titleAndSection、節に散れば sections、原文にだけあれば source）を添える。body なら、抜粋（excerpt）に出る一致したところを含む節の見出し（heading）も添える（最初の見出しより前と、見出しのない本文では添えない）。sections なら節ごとの抜粋（excerpts）を添え、1 つの節には決めない。下書きは探さない。日本語は 1 文字から語の途中にも一致し、英字の大文字と小文字は区別しない。target が title なら、どの語も題にあるノートだけを返す。target が withAttachments なら、語ごとに題・本文・添付ファイルの名前・取り出した文字のどれかにあればよい。探すファイルは、アップロードした人が自分で書き入れた、公開中の版の本文にあるもののうち、ジョブ処理が文字を読み取れた PDF・Office ファイル（docx・pptx）・HTML・テキスト（CSV を含む）（読み取りはアップロードから 1 分ほどで、検索に出るのはその${PUBLISH_LAG}ほど後。古い形式の Office・パスワードを掛けたファイル・画像の中の文字は探さず、OCR はしない）で、ノートが読める人にはそのファイルも読める。題にも本文にもない語が添付ファイルにあれば、matchedIn と coverage を attachment にし、attachments に一致したすべてのファイルの ID・ファイル名・URL・抜粋を本文の順に添える（ファイル名だけの一致なら抜粋は空文字列。ページ番号は添えない）。どの語も題か本文にあれば、添付ファイルにあってもいままでと同じ根拠を返す。添付ファイルを含めて探せなかったときは、題と本文だけで探した結果を返し、attachmentSearch を failed にする（探せたら searched。ほかの target では含めない）。period（7d・30d）を付けると、公開中の版を公開した日時が、最初のページを読んだ時刻からその日数前以降のものだけを返す（続きのページも同じ時刻から数える）。並びは sort が relevance（省いたとき）なら題に含むもの（語に分けて探すなら、すべての語を題に含むもの）が先で、同じなら書いた人が古いとしていないもの（status が normal）が先、それも同じなら公開した日時の新しい順、updated なら題に含むかと古いかによらず公開した日時の新しい順（どちらも同じなら ID の大きい順）。閲覧数やいいねは並びに使わない。返すのは公開ノート・自分の非公開ノート・自分が読める人に指定されたノートで、ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。scope が bookmarks なら、自分（トークンなら持ち主）がブックマークしたノートの中だけから探す（並び・ページ送りは同じ。ブックマークの一覧 GET /me/bookmarks のブックマークした順とは別）。${TAG_FILTER}。索引は公開してから${PUBLISH_LAG}ほどで作り直す。索引が古いと、続きがあっても limit 件より少なく返すことがある。続きは、応答の nextCursor を cursor に付け、同じ q・match・絞り込み・sort・target・period・scope・aiGenerated で読む。cursor を作ったときと条件が違えば（探す語（hybrid なら q そのもの）・識別子を全体で照合するか・hybrid かどうか・author・tag・sort・target・period・scope・aiGenerated のどれか）400 なので、条件を変えたら cursor を付けずに先頭から読む。hybrid の続きは最初のページと同じ並び（意味検索の索引の世代と、全文検索だけで並べたか）で読み、続きを読むときにその並びを作れなければ（意味検索を使えなくなった、索引の世代が変わった）400 なので、cursor を付けずに先頭から読む。paraphrases は、管理者が登録した言い換えの辞書で q の言い方を替えた言葉（言い換えの提案。${SEARCH_PARAPHRASES_MAX} 個まで）で、結果には混ぜない。q の識別子（ERR_42・v1.2 のような数字を含む英数字の並び）は言い換えた言葉にもそのまま残すので、違う番号の手順は出ない。関連候補を読むときは、提案の q を同じ条件のまま q に送り、元の言葉の結果とは分けて示す。${AI_GENERATED_FILTER}`,
       tags: ['search'],
     })
     .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4727,6 +4733,7 @@ export const contract = {
           sort: searchSort.default(DEFAULT_SEARCH_SORT),
           /** 探す範囲。all は読めるノートすべて、bookmarks は自分がブックマークしたノートだけ */
           scope: searchScope.default(DEFAULT_SEARCH_SCOPE),
+          aiGenerated: hideAiGenerated,
           /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る。同じ条件の続きにだけ使える */
           cursor: z.string().optional(),
           limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -4836,7 +4843,7 @@ export const contract = {
       method: 'GET',
       path: '/feed',
       summary: 'フィード（新たに公開されたノートと、大きく更新されたノート）',
-      description: `「公開する」を押したときに流したノートを、フィードに届いた新しい順（seq の大きい順）に返す。項目は公開してから${PUBLISH_LAG}ほどで届き、公開の処理が重なったり配信が遅れたりすると、at（公開した日時）が前の項目があとから届いて先頭に並ぶ（at の順とは限らない）。流すのは、初めての公開で本文が ${FEED_RULES.newNoteMinChars} 文字以上のもの（kind: new）と、前に公開した版からの追加が ${FEED_RULES.updateMinAddedChars} 文字以上か ${FEED_RULES.updateMinPercent}% 以上の公開（kind: update。更新）。追加は行ごとに比べ、前の版にない行（足した行と書き換えた行）の文字数を行全体で数えるので、長い 1 行の一部を直しただけでも流れることがある。更新は、そのノートを前にフィードに流してから（初めての公開で流したときも含む） ${FEED_RULES.cooldownHours} 時間は流さない。初めての公開は間隔を問わない。公開中の版をまだほかの人に見せていないノートを公開ノートにしたときも、前にほかの人に見せた版と比べて同じ文字数の決まりで流す（at は公開ノートにした日時）。このときは間隔を問わず、その版を公開したときにもう流していれば、その項目を流し直す。公開ノートにする前の公開で流した項目は、流し直すまで持ち主だけに返す。文字数は空白を除いて数える。公開した版を AI が書いたなら authorType が agent。revision は公開した版の番号で、publishedRevision（ノートのいまの公開中の版の番号）と同じときだけ、その版の本文の書き出し（excerpt）を添える。note はノートのいまの見出しで、一覧（GET /notes）と同じく公開ノート・自分の非公開ノート・自分が読める人に指定されたノートだけを返し、ゴミ箱のノートと、管理者でも他人の非公開ノートは返さない。自分が読める人に指定されたノートは、公開中の版の項目だけを返す。muted=hide なら、${MUTED_NOTES}も除く。読めないノートの項目は除くので、続きがあっても limit 件より少なく返すことがある。続きは、応答の nextCursor を cursor に付けて読む`,
+      description: `「公開する」を押したときに流したノートを、フィードに届いた新しい順（seq の大きい順）に返す。項目は公開してから${PUBLISH_LAG}ほどで届き、公開の処理が重なったり配信が遅れたりすると、at（公開した日時）が前の項目があとから届いて先頭に並ぶ（at の順とは限らない）。流すのは、初めての公開で本文が ${FEED_RULES.newNoteMinChars} 文字以上のもの（kind: new）と、前に公開した版からの追加が ${FEED_RULES.updateMinAddedChars} 文字以上か ${FEED_RULES.updateMinPercent}% 以上の公開（kind: update。更新）。追加は行ごとに比べ、前の版にない行（足した行と書き換えた行）の文字数を行全体で数えるので、長い 1 行の一部を直しただけでも流れることがある。更新は、そのノートを前にフィードに流してから（初めての公開で流したときも含む） ${FEED_RULES.cooldownHours} 時間は流さない。初めての公開は間隔を問わない。公開中の版をまだほかの人に見せていないノートを公開ノートにしたときも、前にほかの人に見せた版と比べて同じ文字数の決まりで流す（at は公開ノートにした日時）。このときは間隔を問わず、その版を公開したときにもう流していれば、その項目を流し直す。公開ノートにする前の公開で流した項目は、流し直すまで持ち主だけに返す。文字数は空白を除いて数える。公開した版を AI が書いたなら authorType が agent。revision は公開した版の番号で、publishedRevision（ノートのいまの公開中の版の番号）と同じときだけ、その版の本文の書き出し（excerpt）を添える。note はノートのいまの見出しで、一覧（GET /notes）と同じく公開ノート・自分の非公開ノート・自分が読める人に指定されたノートだけを返し、ゴミ箱のノートと、管理者でも他人の非公開ノートは返さない。自分が読める人に指定されたノートは、公開中の版の項目だけを返す。muted=hide なら、${MUTED_NOTES}も除く。読めないノートの項目は除くので、続きがあっても limit 件より少なく返すことがある。続きは、応答の nextCursor を cursor に付けて読む。${AI_GENERATED_FILTER}`,
       tags: ['feed'],
     })
     .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4846,6 +4853,7 @@ export const contract = {
         cursor: z.string().optional(),
         limit: z.coerce.number().int().min(1).max(100).default(20),
         muted: hideMuted,
+        aiGenerated: hideAiGenerated,
       }),
     )
     .output(z.object({ items: z.array(feedItem), nextCursor: z.string().nullable() })),
@@ -5520,7 +5528,7 @@ export const contract = {
           method: 'GET',
           path: '/me/follows/notes',
           summary: 'フォロー中のノート',
-          description: `フォローしている人のノートと、フォローしているタグが付いたノートを、一覧（GET /notes）と同じ範囲と並び（updatedAt の新しい順、同じなら ID の大きい順）で返す。短いメモや小さな直しの公開も、フィードに流れなかった公開も含む。人とタグの両方や複数のタグに当たるノートも 1 件で、reasons に当たったものをすべて添える。タグは公開中の版のタグで比べる。ミュートしているタグの付いた、ほかの人のノートはフォローしている人のものでも、ミュートしている人のノートはフォローしているタグが付いていても、ミュートしているノートはどちらに当たっても除く。フォローも、ノートを読めるか（公開ノート・自分の非公開ノート・自分が読める人に指定されたノート。ゴミ箱は除き、管理者でも他人の非公開ノートは返さない）も読むたびにいまの状態で決めるので、やめたフォロー、外されたタグ、非公開にされたノートは出ない。無効になった人のフォローは当てない（その人のノートでも、フォローしているタグが付いていれば出す）。何もフォローしていなければ空。続きは、応答の nextCursor を cursor に付けて読む。${FOLLOWS_PRIVATE}。応答には Cache-Control: private, no-store を付ける`,
+          description: `フォローしている人のノートと、フォローしているタグが付いたノートを、一覧（GET /notes）と同じ範囲と並び（updatedAt の新しい順、同じなら ID の大きい順）で返す。短いメモや小さな直しの公開も、フィードに流れなかった公開も含む。人とタグの両方や複数のタグに当たるノートも 1 件で、reasons に当たったものをすべて添える。タグは公開中の版のタグで比べる。ミュートしているタグの付いた、ほかの人のノートはフォローしている人のものでも、ミュートしている人のノートはフォローしているタグが付いていても、ミュートしているノートはどちらに当たっても除く。フォローも、ノートを読めるか（公開ノート・自分の非公開ノート・自分が読める人に指定されたノート。ゴミ箱は除き、管理者でも他人の非公開ノートは返さない）も読むたびにいまの状態で決めるので、やめたフォロー、外されたタグ、非公開にされたノートは出ない。無効になった人のフォローは当てない（その人のノートでも、フォローしているタグが付いていれば出す）。何もフォローしていなければ空。続きは、応答の nextCursor を cursor に付けて読む。${FOLLOWS_PRIVATE}。応答には Cache-Control: private, no-store を付ける。${AI_GENERATED_FILTER}`,
           tags: ['me'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -5529,6 +5537,7 @@ export const contract = {
             /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る */
             cursor: z.string().optional(),
             limit: z.coerce.number().int().min(1).max(100).default(20),
+            aiGenerated: hideAiGenerated,
           }),
         )
         .output(z.object({ items: z.array(followedNote), nextCursor: z.string().nullable() })),

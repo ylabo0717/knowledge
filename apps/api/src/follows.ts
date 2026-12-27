@@ -117,6 +117,7 @@ export function myFollowsRouter(deps: AppDeps) {
         const page = await listFollowedNotes(deps, context.viewer, {
           after: input.cursor === undefined ? undefined : decodeCursor(input.cursor),
           limit: input.limit,
+          excludeAiGenerated: input.aiGenerated === 'hide',
         });
         const toSummary = await summaryOutputs(
           deps,

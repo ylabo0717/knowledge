@@ -118,8 +118,9 @@ function conditionsOf(query: {
   target: string;
   period?: string | undefined;
   scope: string;
+  aiGenerated?: string | undefined;
 }): string {
-  const { q, terms, match, author, tag, sort, target, period, scope } = query;
+  const { q, terms, match, author, tag, sort, target, period, scope, aiGenerated } = query;
   return createHash('sha256')
     .update(
       JSON.stringify([
@@ -132,6 +133,8 @@ function conditionsOf(query: {
         scope,
         ...(match === 'all' ? ['all'] : []),
         ...(match === 'hybrid' ? ['hybrid', q] : []),
+        // 省いたときの指紋は、この条件を足す前に渡した cursor と同じにする
+        ...(aiGenerated === undefined ? [] : ['aiGenerated', aiGenerated]),
       ]),
     )
     .digest('base64url')
@@ -142,7 +145,7 @@ function conditionsOf(query: {
 const conditionsChanged = () =>
   new ORPCError('BAD_REQUEST', {
     message:
-      'cursor を作ったときと検索の条件（q・match・author・tag・sort・target・period・scope）が違います。条件を変えたら cursor を付けずに先頭から読んでください',
+      'cursor を作ったときと検索の条件（q・match・author・tag・sort・target・period・scope・aiGenerated）が違います。条件を変えたら cursor を付けずに先頭から読んでください',
   });
 
 /**
@@ -328,6 +331,7 @@ export function searchRouter(deps: AppDeps) {
         tag: input.tag,
         updatedSince: since,
         scope: input.scope,
+        excludeAiGenerated: input.aiGenerated === 'hide',
         limit: input.limit,
       };
       /** 続きの位置を、条件の指紋と期間の起点を添えた cursor にする */

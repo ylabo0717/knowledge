@@ -37,6 +37,7 @@ export function feedRouter(deps: AppDeps) {
         after: input.cursor === undefined ? undefined : feedCursor.decode(input.cursor),
         limit: input.limit,
         muted: input.muted === 'hide' ? await listMuted(deps, context.viewer) : undefined,
+        excludeAiGenerated: input.aiGenerated === 'hide',
       });
       const toSummary = await summaryOutputs(
         deps,

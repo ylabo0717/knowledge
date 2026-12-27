@@ -22,10 +22,11 @@ function isHomeList(value: string): value is HomeList {
   return Object.hasOwn(homeLists, value);
 }
 
-/** トップの URL が指すもの。list はいま出す一覧、cursors は URL にある一覧ごとの続きの位置 */
+/** トップの URL が指すもの。list はいま出す一覧、cursors は URL にある一覧ごとの続きの位置、aiGenerated は AI 生成のノートを除くか（API の aiGenerated と同じ値） */
 export interface HomePosition {
   list: HomeList;
   cursors: Partial<Record<HomeList, string>>;
+  aiGenerated?: 'hide' | undefined;
 }
 
 /**
@@ -38,17 +39,26 @@ export function homePosition(query: Record<string, string | string[] | undefined
     const cursor = query[homeLists[list].cursorParam];
     if (typeof cursor === 'string') cursors[list] = cursor;
   }
+  const aiGenerated = query.aiGenerated === 'hide' ? 'hide' : undefined;
   const { list } = query;
-  if (typeof list === 'string' && isHomeList(list)) return { list, cursors };
+  if (typeof list === 'string' && isHomeList(list)) return { list, cursors, aiGenerated };
   const [only, ...rest] = listKeys.filter((key) => cursors[key] !== undefined);
-  return { list: only !== undefined && rest.length === 0 ? only : defaultList, cursors };
+  return {
+    list: only !== undefined && rest.length === 0 ? only : defaultList,
+    cursors,
+    aiGenerated,
+  };
 }
 
-/** list の一覧を cursor の位置（省けば先頭）から出すトップのパス。ほかの一覧の位置は持たない */
-export function homeListPath(list: HomeList, cursor?: string): string {
+/** list の一覧を cursor の位置（省けば先頭）から出すトップのパス。ほかの一覧の位置は持たない。aiGenerated を渡せば、AI 生成のノートを除いたまま移る */
+export function homeListPath(
+  list: HomeList,
+  { cursor, aiGenerated }: { cursor?: string | undefined } & Pick<HomePosition, 'aiGenerated'> = {},
+): string {
   const query = new URLSearchParams();
   if (list !== defaultList) query.set('list', list);
   if (cursor !== undefined) query.set(homeLists[list].cursorParam, cursor);
+  if (aiGenerated) query.set('aiGenerated', aiGenerated);
   return query.size === 0 ? '/' : `/?${query}`;
 }
 
@@ -58,7 +68,10 @@ export function homeTabs(
 ): { list: HomeList; href: string; current: boolean }[] {
   return listKeys.map((list) => ({
     list,
-    href: homeListPath(list, position.cursors[list]),
+    href: homeListPath(list, {
+      cursor: position.cursors[list],
+      aiGenerated: position.aiGenerated,
+    }),
     current: list === position.list,
   }));
 }

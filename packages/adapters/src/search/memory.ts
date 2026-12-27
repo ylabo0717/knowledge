@@ -81,7 +81,8 @@ export class MemorySearchIndex implements SearchIndex {
         q.readableBy,
       ) &&
       (q.ownerHandle === undefined || this.users.owner(d.ownerId)?.handle === q.ownerHandle) &&
-      (q.tag === undefined || d.tagKeys.includes(q.tag))
+      (q.tag === undefined || d.tagKeys.includes(q.tag)) &&
+      !(q.excludeAiGenerated && d.aiGenerated)
     );
   }
 

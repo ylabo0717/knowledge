@@ -1123,6 +1123,7 @@ export class PostgresNoteRepository implements NoteRepository {
           q.unread === undefined
             ? undefined
             : and(ne(notes.ownerId, q.readableBy), noneOf(q.unread.readNoteIds)),
+          q.excludeAiGenerated ? not(summaryColumns.aiGenerated) : undefined,
           after === undefined
             ? undefined
             : sql`(${listedAt}, ${notes.id}) < (${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`,

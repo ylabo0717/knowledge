@@ -6,6 +6,7 @@ import type {
   Follows,
   Muted,
   NoteCursor,
+  NoteListQuery,
   NoteRepository,
   UserRepository,
 } from '../ports/index.js';
@@ -208,7 +209,7 @@ export interface FollowedNotePage {
 export async function listFollowedNotes(
   deps: Pick<FollowDeps, 'follows' | 'notes'>,
   viewer: Viewer,
-  query: { after?: NoteCursor; limit: number },
+  query: Pick<NoteListQuery, 'after' | 'excludeAiGenerated' | 'limit'>,
 ): Promise<FollowedNotePage> {
   const follows = await deps.follows.list(viewer.userId);
   const ownerIds = follows.authors.filter((f) => !f.author.disabled).map((f) => f.author.id);
@@ -218,8 +219,7 @@ export async function listFollowedNotes(
     readableBy: viewer.userId,
     followed: { ownerIds, tags },
     muted: mutedOf(follows),
-    after: query.after,
-    limit: query.limit,
+    ...query,
   });
   const owners = new Set(ownerIds);
   const followedTags = new Set(tags);

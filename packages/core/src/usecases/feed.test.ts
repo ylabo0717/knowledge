@@ -278,4 +278,23 @@ describe('listFeed', () => {
     // 自分のノートは隠さない
     expect(await idsWith({ noteIds: ['n-1'] }, { ...viewer, userId: 'u-owner' })).toHaveLength(3);
   });
+
+  it('excludeAiGenerated なら、公開中の版が AI 生成のノートの項目を除く。自分のノートも除き、続きの位置は返す', async () => {
+    const next = { seq: 2 };
+    const s = setup(
+      { items: [item('n-1', 'r-2', 3), item('n-2', 'r-1', 2)], next },
+      {
+        'n-1': { revision: 1, excerpt: null, note: { aiGenerated: true } },
+        'n-2': { revision: 1, excerpt: null },
+      },
+      { 'r-2': 1, 'r-1': 1 },
+    );
+    const owner = { ...viewer, userId: 'u-owner' };
+    for (const reader of [viewer, owner]) {
+      const page = await listFeed(s.deps, reader, { limit: 2, excludeAiGenerated: true });
+      expect(page.items.map((i) => i.note.id)).toEqual(['n-2']);
+      expect(page.next).toEqual(next);
+    }
+    expect((await listFeed(s.deps, viewer, { limit: 2 })).items).toHaveLength(2);
+  });
 });

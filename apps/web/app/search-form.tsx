@@ -53,7 +53,8 @@ export function SearchField({ q, label }: { q: string; label: string }) {
  * author・tag を渡すと、その条件で絞った検索にし
  * （条件は見えない欄で送る）、その条件のまま検索の結果のページでほかの条件を足すリンクも出す。
  * sort・target・period（並び順・タイトルのみ・期間）は、既定と違えば見えない欄で送り、言葉を変えて探し直しても残す。
- * scope（探す範囲）も、ブックマーク内なら見えない欄で送る（検索の結果のページと、ブックマークの画面の検索欄）
+ * scope（探す範囲）も、ブックマーク内なら見えない欄で送る（検索の結果のページと、ブックマークの画面の検索欄）。
+ * aiGenerated（AI 生成のノートを除く）も見えない欄で送る。切り替えは検索の結果のページの AiGeneratedSwitch で行う
  */
 export function SearchForm({
   q = '',
@@ -65,6 +66,7 @@ export function SearchForm({
   target = NEW_SEARCH_TARGET,
   period,
   scope = DEFAULT_SEARCH_SCOPE,
+  aiGenerated,
   filters = false,
   label,
 }: {
@@ -78,6 +80,7 @@ export function SearchForm({
   target?: SearchTarget;
   period?: SearchPeriod | undefined;
   scope?: SearchScope | undefined;
+  aiGenerated?: 'hide' | undefined;
   filters?: boolean;
   /** 検索欄の読み上げと薄字の説明 */
   label?: string;
@@ -145,6 +148,7 @@ export function SearchForm({
       )}
       {sort !== DEFAULT_SEARCH_SORT && <input type="hidden" name="sort" value={sort} />}
       {scope !== DEFAULT_SEARCH_SCOPE && <input type="hidden" name="scope" value={scope} />}
+      {aiGenerated && <input type="hidden" name="aiGenerated" value={aiGenerated} />}
     </ListForm>
   );
 }

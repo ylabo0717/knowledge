@@ -41,8 +41,8 @@ const api = {
       nextCursor: null,
     })),
   },
-  feed: async () => ({
-    items: listed.map((item, at) => ({
+  feed: vi.fn(async (_query: { aiGenerated?: 'hide' }) => ({
+    items: (state.noNotes ? [] : listed).map((item, at) => ({
       seq: 9 - at,
       kind: 'new',
       firstPost: false,
@@ -54,9 +54,9 @@ const api = {
       excerpt: null,
     })),
     nextCursor: null,
-  }),
+  })),
   tags: { list: async () => ({ tags: [] }) },
-  notifications: { list: async () => ({ items: [], followed: null, nextCursor: null }) },
+  notifications: { list: vi.fn(async () => ({ items: [], followed: null, nextCursor: null })) },
   me: {
     get: async () => {
       if (!state.knownViewer) throw new TypeError('Failed to fetch');
@@ -65,13 +65,13 @@ const api = {
     bookmarked: async () => ({ noteIds: [] }),
     follows: {
       list: async () => state.follows,
-      notes: async () => ({
+      notes: vi.fn(async (_query: { aiGenerated?: 'hide' }) => ({
         items: (state.noNotes ? [] : listed).map((item) => ({
           note: item,
           reasons: { author: true, tags: [] },
         })),
         nextCursor: null,
-      }),
+      })),
     },
   },
 };
@@ -99,8 +99,12 @@ async function htmlOf(page: ReactNode) {
   const { prelude } = await prerender(<WithMessages>{page}</WithMessages>);
   return (await new Response(prelude).text()).replaceAll('<!-- -->', '');
 }
-const home = (list?: string) =>
-  htmlOf(<Home searchParams={Promise.resolve(list === undefined ? {} : { list })} />);
+const home = (list?: string, aiGenerated?: 'hide') =>
+  htmlOf(
+    <Home
+      searchParams={Promise.resolve({ ...(list && { list }), ...(aiGenerated && { aiGenerated }) })}
+    />,
+  );
 /** ミュートのボタンの名前 */
 const muteButtons = (html: string) =>
   [...html.matchAll(/<button.*?<\/button>/gs)]
@@ -109,7 +113,9 @@ const muteButtons = (html: string) =>
 
 beforeEach(() => {
   Object.assign(state, { follows: noFollows, knownViewer: true, noNotes: false, seen: true });
-  api.notes.list.mockClear();
+  for (const read of [api.notes.list, api.feed, api.me.follows.notes, api.notifications.list]) {
+    read.mockClear();
+  }
 });
 
 it('一覧の読み込み中も、最初のリンクで一覧にフォーカスを移せる', async () => {
@@ -200,5 +206,61 @@ describe('トップの未読', () => {
     );
     expect(html).not.toContain('ノートを書く');
     expect(html).not.toContain('未読の続きを表示');
+  });
+});
+
+describe('トップの「AI 生成を除く」', () => {
+  const lists = [
+    ['updates', api.notes.list, '/'],
+    ['unread', api.notes.list, '/?list=unread'],
+    ['feed', api.feed, '/?list=feed'],
+    ['following', api.me.follows.notes, '/?list=following'],
+  ] as const;
+  /** 切り替えのリンク */
+  const toggle = (html: string) =>
+    [...html.matchAll(/<a[^>]*>(?:(?!<\/a>).)*AI 生成を除く<\/a>/gs)].map(([link]) => link);
+
+  it.each(lists)(
+    '%s は、押すと同じ一覧の先頭から AI 生成を除き、もう一度押すと戻る',
+    async (list, read, all) => {
+      const [off, ...others] = toggle(await home(list));
+      const hiding = `${all}${all === '/' ? '?' : '&amp;'}aiGenerated=hide`;
+      expect(others).toEqual([]);
+      expect(off).toContain(`href="${hiding}"`);
+      expect(off).not.toContain('aria-current');
+      expect(read.mock.lastCall?.[0]).not.toMatchObject({ aiGenerated: 'hide' });
+      const [on] = toggle(await home(list, 'hide'));
+      expect(on).toContain(`href="${all}"`);
+      expect(on).toContain('aria-current="true"');
+      expect(read.mock.lastCall?.[0]).toMatchObject({ aiGenerated: 'hide' });
+    },
+  );
+
+  it.each(lists)(
+    '%s で何も並ばなければ、除いているためだと分かり、戻せる',
+    async (list, _read, all) => {
+      state.noNotes = true;
+      state.follows = {
+        ...noFollows,
+        tags: [{ name: '総務', followedAt: '2026-12-01T00:00:00.000Z' }],
+      };
+      const html = await home(list, 'hide');
+      expect(html).toContain('AI 生成を除くと、表示できるノートはありません。');
+      const back = html.match(/<a([^>]*)>AI 生成も表示する/)?.[1];
+      expect(back).toContain(`href="${all}"`);
+      expect(html).not.toContain('公開されたノートはまだありません');
+    },
+  );
+
+  it('何もフォローしていなければ、除いていても、フォローする相手を探す案内を出す', async () => {
+    state.noNotes = true;
+    expect(await home('following', 'hide')).toContain('href="/settings#follows"');
+  });
+
+  it('除いて「フォロー中」を開いても、見せていない新着を既読にしない', async () => {
+    await home('following', 'hide');
+    expect(api.notifications.list).not.toHaveBeenCalled();
+    await home('following');
+    expect(api.notifications.list).toHaveBeenCalled();
   });
 });

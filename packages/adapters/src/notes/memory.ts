@@ -345,6 +345,7 @@ export class MemoryNoteRepository implements NoteRepository {
           (q.unread === undefined ||
             (note.owner.id !== q.readableBy && !q.unread.readNoteIds.includes(note.id))) &&
           (q.updatedSince === undefined || note.updatedAt >= q.updatedSince) &&
+          !(q.excludeAiGenerated && note.aiGenerated) &&
           (after === undefined || newestFirst(after, note) < 0),
       )
       .toSorted(newestFirst);

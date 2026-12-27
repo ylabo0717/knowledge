@@ -84,7 +84,7 @@ export function savedConditionsOf(query: SearchQuery): SavedConditions | null {
 }
 
 /**
- * 条件から作る名前。言葉・タグ・書いた人と、既定から変えた探す範囲・探すところ・期間・並び順を、検索の結果のページの選択肢と同じ名前で並べる。
+ * 条件から作る名前。言葉・タグ・書いた人と、既定から変えた探す範囲・探すところ・期間・AI 生成を除くか・並び順を、検索の結果のページの選択肢と同じ名前で並べる。
  * 探すところは、新しく探すときの既定（添付ファイルも含む）でなければ書く。一致のしかたも、新しく探すときの既定（おすすめ）でなければ書く（1 語でも、すべての語と連続一致はおすすめと結果が変わる）
  */
 export function conditionsLabel(conditions: SavedConditions, t: ConditionWords): string {
@@ -103,6 +103,7 @@ export function conditionsLabel(conditions: SavedConditions, t: ConditionWords):
     changed(options.scope, conditions.scope === DEFAULT_SEARCH_SCOPE),
     changed(options.target, q === '' || conditions.target === NEW_SEARCH_TARGET),
     changed(options.period, conditions.period === undefined),
+    conditions.aiGenerated ? t('hideAiGenerated') : null,
     changed(options.sort, conditions.sort === DEFAULT_SEARCH_SORT),
   ]
     .filter((part) => part !== null)

@@ -87,12 +87,17 @@ export interface NoteFeedPage {
  * 公開ノートとして流していない項目は、持ち主のほかには返さない（isFeedItemShownTo）。
  * 見出しと書き出しは公開中の版のもの（下書きの題や本文は混ぜない）。
  * muted を渡すと、それに当たる、ほかの人のノートも除く（isMuted）。
+ * excludeAiGenerated なら、いまの公開中の版に AI 生成の印が付いたノートも除く。
  * そのため、続きがあっても limit 件より少なく返すことがある
  */
 export async function listFeed(
   deps: FeedDeps,
   viewer: Viewer,
-  { muted, ...query }: { after?: FeedCursor; muted?: Muted; limit: number },
+  {
+    muted,
+    excludeAiGenerated,
+    ...query
+  }: { after?: FeedCursor; muted?: Muted; excludeAiGenerated?: boolean; limit: number },
 ): Promise<NoteFeedPage> {
   const page = await deps.feed.list(query);
   const [previews, numbers] = await Promise.all([
@@ -107,6 +112,7 @@ export async function listFeed(
       if (preview === undefined || revision === undefined) return [];
       const { note } = preview;
       if (muted !== undefined && isMuted(note, viewer, muted)) return [];
+      if (excludeAiGenerated && note.aiGenerated) return [];
       if (!isFeedItemShownTo(note, item, revision, viewer.userId)) return [];
       const excerpt = revision === note.revision ? preview.excerpt : null;
       const { kind, authorType, firstPost, at, seq } = item;

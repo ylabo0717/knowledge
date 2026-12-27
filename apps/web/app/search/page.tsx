@@ -45,6 +45,7 @@ import {
 import { conditionAuthorLabel } from '../../lib/search-filters';
 import { besideNotesByAnyone } from '../../lib/text-search';
 import { useSearchWords } from '../../lib/use-search-words';
+import { AiGeneratedSwitch } from '../ai-generated-switch';
 import { BookmarkTotal } from '../bookmark-button';
 import { DraftList } from '../draft-list';
 import { EmptyState } from '../empty-state';
@@ -71,6 +72,7 @@ type SearchParams = Promise<{
   target?: string | string[];
   period?: string | string[];
   scope?: string | string[];
+  aiGenerated?: string | string[];
   related?: string | string[];
   cursor?: string | string[];
 }>;
@@ -96,7 +98,7 @@ export async function generateMetadata({
 
 /**
  * 検索の結果。一致のしかた（おすすめ・すべての語・連続一致）と並び順（一致順・更新順）を選べ、書いた人・タグ（どちらも候補から選ぶ）・
- * タイトルのみ・期間で絞れ、添付ファイルの文字まで広げられ、探す範囲をすべてのノートかブックマーク内（自分がブックマークした記事）から選べる。
+ * タイトルのみ・期間・AI 生成を除くかで絞れ、添付ファイルの文字まで広げられ、探す範囲をすべてのノートかブックマーク内（自分がブックマークした記事）から選べる。
  * カードには語がそろったところと一致した語の印を出し（添付ファイルで一致すれば、ファイルの名前と抜粋も。おすすめで意味だけで見つけたら
  * 「意味が近い」と書いて印を付けない）、カードからブックマークできる。おすすめで意味検索を使えなければ、全文検索のみで表示中と書く。
  * おすすめで使えない探すところ・並び順は、すべての語の全文検索で探すと書く。条件はすべて URL に載せる。
@@ -150,6 +152,14 @@ async function SearchView({ searchParams }: { searchParams: SearchParams }) {
         </details>
       ) : (
         form
+      )}
+      {(start.kind === 'search' || start.kind === 'filtered') && (
+        <p className="mb-3">
+          <AiGeneratedSwitch
+            hidden={query.aiGenerated === 'hide'}
+            href={searchPath({ ...query, aiGenerated: query.aiGenerated ? undefined : 'hide' })}
+          />
+        </p>
       )}
       {start.kind === 'filtered' ? (
         <SkeletonWhenSlow kind="list" content={FilteredNotes({ query, cursor, authorLabel })} />
@@ -319,6 +329,7 @@ async function FilteredNotes({
         scope: query.scope,
         author: author || undefined,
         tag: tag || undefined,
+        aiGenerated: query.aiGenerated,
         cursor,
       }),
     ),
@@ -375,7 +386,7 @@ async function SearchResults({
     condition: await getTranslations('SearchConditions'),
     text: await getTranslations('SearchDisplay'),
   };
-  const { q, match, author, tag, sort, target, period, scope } = query;
+  const { q, match, author, tag, sort, target, period, scope, aiGenerated } = query;
   const api = await serverApi();
   const path = searchPath({ ...query, cursor });
   // 取れなければ（壊れた cursor の 400 も）結果の場所に再試行を出し、言葉と絞り込みの欄はそのまま使える
@@ -392,6 +403,7 @@ async function SearchResults({
           target,
           period,
           scope,
+          aiGenerated,
           cursor,
         }),
       ),

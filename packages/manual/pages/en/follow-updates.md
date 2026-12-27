@@ -9,6 +9,8 @@ The home page lists the most recently updated notes first. You can also show onl
 1. Select **Unread** to see notes by others that you haven't read yet.
 2. Select **Following** to see notes from the people and tags you follow.
 
+In any of the lists, select **Hide AI-generated notes** in the upper right to leave out notes written by AI. On a phone, it's below the list names. Select it again to show them. Only notes whose author checked **AI generated** in the editor are hidden.
+
 ## Follow a person or a tag
 
 In a note, select the author's name or a tag to open the page for that person or tag.

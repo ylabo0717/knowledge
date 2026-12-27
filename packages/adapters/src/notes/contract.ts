@@ -2088,6 +2088,21 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await listed([read.id, unread.id])).toEqual([]);
       });
 
+      it('excludeAiGenerated は、公開中の版が AI 生成のノートを除く。読む人のノートも除き、公開していない下書きの変更では変わらない', async () => {
+        const f = await create();
+        const tag = ownTag();
+        const ai = await tagged(f, [tag], { aiGenerated: true, ownerId: f.other.id });
+        const ownAi = await tagged(f, [tag], { aiGenerated: true });
+        const kept = await tagged(f, [tag]);
+        await f.repository.update(kept.id, () =>
+          write(f, { title: '題', tags: [tag], aiGenerated: true, body: '本文' }),
+        );
+        const listed = async (over: Partial<NoteListQuery>) =>
+          idsOf(await f.repository.list(query(f, { ...over, tag }))).toSorted();
+        expect(await listed({ excludeAiGenerated: true })).toEqual([kept.id]);
+        expect(await listed({})).toEqual([ai.id, ownAi.id, kept.id].toSorted());
+      });
+
       it('unread は、ミュートや続きの位置と合わせて使える', async () => {
         const f = await create();
         const tag = ownTag();

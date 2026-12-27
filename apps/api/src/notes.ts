@@ -319,6 +319,7 @@ export function notesRouter(deps: AppDeps) {
           limit: input.limit,
           muted,
           unread: readNoteIds && { readNoteIds },
+          excludeAiGenerated: input.aiGenerated === 'hide',
         });
         const toOutput = await summaryOutputs(deps, page.notes);
         return {

@@ -146,6 +146,22 @@ describe('ノートの表示', () => {
     expect(searchQueryOf({ q: 'a', scope: [' bookmarks ', 'all'] }).scope).toBe('bookmarks');
   });
 
+  it('AI 生成を除く条件（aiGenerated）は、言葉でも絞り込みでも URL に残り、知らない値では除かない。それだけでは絞り込みとみなさない', () => {
+    const query = { q: 'a', match: 'all', sort: 'relevance', target: 'any' } as const;
+    const path = searchPath({ ...query, aiGenerated: 'hide' });
+    expect(path).toBe('/search?q=a&match=all&aiGenerated=hide');
+    expect(searchQueryOf(Object.fromEntries(new URL(path, 'http://x').searchParams))).toMatchObject(
+      { ...query, aiGenerated: 'hide' },
+    );
+    expect(searchQueryOf({ q: 'a', aiGenerated: 'only' }).aiGenerated).toBeUndefined();
+    const none = { ...query, q: '', aiGenerated: 'hide' } as const;
+    expect(searchPageStart(none)).toEqual({ kind: 'noQuery' });
+    expect(searchPageStart({ ...none, author: 'alice' })).toMatchObject({
+      kind: 'filtered',
+      query: { author: 'alice', aiGenerated: 'hide' },
+    });
+  });
+
   it('言い換えの関連候補の言葉（related）は、期間の後ろ・cursor の前に付け、前後の空白を除いて読む', () => {
     expect(
       searchPath({
