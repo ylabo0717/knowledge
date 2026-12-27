@@ -1,14 +1,14 @@
-# Mute notes you don't want to see
+# Mute notes you don't read
 
-Mute the notes you don't read to keep them off your home page. You can mute a single note, everything with a tag, or everything by a person.
+Notes you mute no longer appear on your home page. You can mute a single note, everything with a tag, or everything by a person.
 
 ## Choose what to mute
 
-| What you mute | Notes that are hidden             | When to use it                                                  |
-| ------------- | --------------------------------- | --------------------------------------------------------------- |
-| A note        | Only that note                    | You're done with the note and don't want notifications about it |
-| A tag         | All notes by others with that tag | The topic isn't relevant to you                                 |
-| A person      | All notes that person owns        | You don't want to see that person's notes                       |
+| What you mute | Notes that are hidden             | When to use it                                                           |
+| ------------- | --------------------------------- | ------------------------------------------------------------------------ |
+| A note        | Only that note                    | You want just this one off your home page, and its notifications stopped |
+| A tag         | All notes by others with that tag | You want a topic that isn't relevant to you off your home page           |
+| A person      | All notes that person owns        | You want all of that person's notes off your home page                   |
 
 Whichever you mute, the notes no longer appear in any list on the home page. They also aren't included in the bell's news from people and tags you follow, and you don't get **New notes** emails about them.
 
@@ -42,7 +42,7 @@ In a note, select a tag to open the page for that tag.
 
 1. Select **Mute**.
 
-A note is hidden if it has even one tag you muted, including notes that also have other tags and notes by people you follow. Your own notes still appear.
+A note is hidden from the home page if it has even one tag you muted, including notes that also have other tags and notes by people you follow. Your own notes still appear.
 
 ## Mute a person
 
@@ -52,7 +52,7 @@ In a note, select the author's name to open that person's page.
 
 1. Select **Mute**.
 
-Their notes are hidden even if they have a tag you follow. You still get notifications about that person's comments and mentions.
+Their notes are hidden from the home page even if they have a tag you follow. You still get notifications about that person's comments and mentions.
 
 You can't follow and mute the same person or tag. If you mute one that you follow, you stop following it.
 
