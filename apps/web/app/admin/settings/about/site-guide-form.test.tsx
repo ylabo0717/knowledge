@@ -65,6 +65,28 @@ const selected = (tabs = '編集する言語') =>
   document.querySelector(`[aria-label="${tabs}"] [aria-selected=true]`)?.textContent;
 
 describe('SiteGuideForm', () => {
+  it('欄の外に落とすファイルは、開いている言語の欄が受ける', async () => {
+    const drag = async () => {
+      const event = new Event('dragover', { cancelable: true });
+      Object.assign(event, { dataTransfer: { types: ['Files'] } });
+      await act(async () => window.dispatchEvent(event));
+      const hints = [...document.querySelectorAll('span')].filter((el) =>
+        el.textContent?.startsWith('ここにドロップして添付'),
+      );
+      await act(async () =>
+        window.dispatchEvent(Object.assign(new Event('dragleave'), { relatedTarget: null })),
+      );
+      return hints.map((el) => el.closest('[hidden]') === null);
+    };
+    const opened = await drag();
+    expect(opened).not.toHaveLength(0);
+    expect(opened).not.toContain(false);
+    await press('英語');
+    const switched = await drag();
+    expect(switched).not.toHaveLength(0);
+    expect(switched).not.toContain(false);
+  });
+
   it('画面の言語の案内から開く', async () => {
     expect(selected()).toBe('日本語');
     await open('en');

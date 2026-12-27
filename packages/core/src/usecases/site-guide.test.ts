@@ -3,7 +3,7 @@ import type { Viewer } from '../domain/note.js';
 import type { SiteGuide } from '../domain/site-guide.js';
 import type { AttachmentRepository, MarkdownRenderer, NoteRepository } from '../ports/index.js';
 import { memorySettingGroup } from './memory-setting-group.js';
-import { getSiteGuide, siteGuideReader, updateSiteGuide } from './site-guide.js';
+import { getSiteGuide, siteGuideFiles, siteGuideReader, updateSiteGuide } from './site-guide.js';
 
 const now = new Date('2026-12-27T10:00:00+09:00');
 const admin: Viewer = { kind: 'session', userId: 'u-1', role: 'admin' };
@@ -19,10 +19,12 @@ function setup() {
   const rendered: string[] = [];
   const broken = new Set<string>();
   const askedFiles: unknown[] = [];
+  const linksReadableBy: unknown[] = [];
   const markdown: MarkdownRenderer = {
     render: async (body, resolvers) => {
       rendered.push(body);
       if (body.includes(FILE)) await resolvers.files([FILE]);
+      if (body.includes('[[')) await resolvers.links([{ kind: 'title', title: 'はじめに' }]);
       if (broken.has(body)) return null;
       return {
         html: `<p>${body}</p>`,
@@ -38,7 +40,12 @@ function setup() {
     settingGroups,
     markdown,
     clock: { now: () => now },
-    notes: {} as NoteRepository,
+    notes: {
+      resolveLinks: async (_refs, readableBy) => {
+        linksReadableBy.push(readableBy);
+        return [];
+      },
+    } as Pick<NoteRepository, 'resolveLinks'> as NoteRepository,
     users: { findActiveByHandles: async () => [] },
     attachments: {
       findUploaded: async (writers) => {
@@ -54,7 +61,17 @@ function setup() {
     const { defaults: _, ...base } = current;
     return updateSiteGuide(deps, viewer, { ...base, ...change }, base);
   };
-  return { deps, state, audits, rendered, broken, askedFiles, save, read: siteGuideReader(deps) };
+  return {
+    deps,
+    state,
+    audits,
+    rendered,
+    broken,
+    askedFiles,
+    linksReadableBy,
+    save,
+    read: siteGuideReader(deps),
+  };
 }
 
 describe('siteGuideReader', () => {
@@ -159,15 +176,24 @@ describe('updateSiteGuide', () => {
     expect(state.stored).toBeNull();
   });
 
-  it('ファイルを書き入れた人を記録する。ほかの管理者が直しても替わらず、どちらの本文からも外すと消える', async () => {
-    const { state, askedFiles, save } = setup();
+  it('内部リンクは、保存する管理者に読めるかではなく、だれでも読めるノートから探す', async () => {
+    const { linksReadableBy, save } = setup();
+    await save(admin, { ja: '[[はじめに]]' });
+    expect(linksReadableBy).toEqual([null]);
+  });
+
+  it('ファイルを書き入れた人を記録する。本文から外すと使わなくなり、ほかの管理者が貼り直しても、前に書き入れた人の記録は残る', async () => {
+    const { deps, askedFiles, save } = setup();
     const written = [{ attachmentId: FILE, writerId: 'u-1' }];
     await save(admin, { ja: image });
-    expect(state.stored?.files).toEqual(written);
+    expect(await siteGuideFiles(deps)).toEqual(written);
     await save(other, { ja: '外した', en: `translated ${image}` });
-    expect(state.stored?.files).toEqual(written);
-    expect(askedFiles).toEqual([...written, ...written]);
+    expect(await siteGuideFiles(deps)).toEqual(written);
     await save(other, { en: 'none' });
-    expect(state.stored?.files).toEqual([]);
+    expect(await siteGuideFiles(deps)).toEqual([]);
+    await save(other, { ja: image });
+    const both = [...written, { attachmentId: FILE, writerId: 'u-2' }];
+    expect(await siteGuideFiles(deps)).toEqual(both);
+    expect(askedFiles).toEqual([...written, ...written, ...both]);
   });
 });

@@ -1,4 +1,8 @@
-import { type AttachmentWriter, attachmentIdsIn } from '../domain/attachment.js';
+import {
+  type AttachmentWriter,
+  attachmentIdsIn,
+  newAttachmentWriters,
+} from '../domain/attachment.js';
 import { type Locale, locales } from '../domain/locale.js';
 import type { Viewer } from '../domain/note.js';
 import { SITE_GUIDE_TEMPLATES, type SiteGuide } from '../domain/site-guide.js';
@@ -40,9 +44,13 @@ export function siteGuideReader(
   };
 }
 
-/** 案内が使うファイルと、それを書き入れた人 */
-export const siteGuideFiles = async (deps: SiteGuideDeps): Promise<AttachmentWriter[]> =>
-  (await deps.settingGroups.get('siteGuide'))?.files ?? [];
+/** 案内がいま使うファイルと、それを書き入れた人 */
+export async function siteGuideFiles(deps: SiteGuideDeps): Promise<AttachmentWriter[]> {
+  const stored = await deps.settingGroups.get('siteGuide');
+  if (stored === null) return [];
+  const used = attachmentIdsIn(joined(viewOf(stored)));
+  return stored.files.filter((file) => used.includes(file.attachmentId));
+}
 
 /** 言語ごとの本文（Markdown） */
 export type SiteGuideMarkdown = Record<Locale, string>;
@@ -58,6 +66,8 @@ const viewOf = (stored: SiteGuide | null): SiteGuideView => ({
   en: markdownOf(stored, 'en'),
   defaults: SITE_GUIDE_TEMPLATES,
 });
+
+const joined = (texts: SiteGuideMarkdown) => locales.map((l) => texts[l]).join('\n');
 
 const same = (a: SiteGuideMarkdown, b: SiteGuideMarkdown) => locales.every((l) => a[l] === b[l]);
 
@@ -92,7 +102,7 @@ export async function updateSiteGuide(
     if (same(current, next)) return { kind: 'saved', view: current };
     if (!same(current, base)) return { kind: 'changed', current };
     const at = deps.clock.now();
-    const files = filesAfter(stored, next, viewer.userId);
+    const files = filesAfter(stored, current, next, viewer.userId);
     const texts: SiteGuide['texts'] = {};
     for (const locale of locales) {
       const markdown = next[locale];
@@ -105,6 +115,8 @@ export async function updateSiteGuide(
       }
       const rendered = await deps.markdown.render(markdown, {
         ...resolversFor(deps, viewer.userId),
+        // だれでも読むページなので、保存する人にだけ読めるノートへはリンクしない。ノートがあることと ID も知らせない
+        links: (refs) => deps.notes.resolveLinks(refs, null),
         files: (ids) =>
           deps.attachments.findUploaded(files.filter((f) => ids.includes(f.attachmentId))),
       });
@@ -124,17 +136,17 @@ export async function updateSiteGuide(
   }
 }
 
-/** 変えたあとの本文が使うファイル。前からあるものは書き入れた人をそのまま残し、新しく入ったものは writerId の人が書き入れたとする */
+/** 書き入れた人の記録に、本文を current から next に変える writerId の人の分を足す */
 function filesAfter(
   stored: SiteGuide | null,
+  current: SiteGuideMarkdown,
   next: SiteGuideMarkdown,
   writerId: string,
 ): AttachmentWriter[] {
-  return attachmentIdsIn(locales.map((l) => next[l]).join('\n')).map(
-    (attachmentId) =>
-      stored?.files.find((file) => file.attachmentId === attachmentId) ?? {
-        attachmentId,
-        writerId,
-      },
+  const known = stored?.files ?? [];
+  const added = newAttachmentWriters(joined(current), joined(next), writerId).filter(
+    ({ attachmentId }) =>
+      !known.some((file) => file.attachmentId === attachmentId && file.writerId === writerId),
   );
+  return [...known, ...added];
 }

@@ -63,11 +63,14 @@ describe('deleteUnusedAttachments', () => {
   });
 
   it('「このサイトについて」が使うファイルは消さず、外すと 24 時間後に消す', async () => {
-    const s = setup(['a-guide']);
-    s.siteGuide.stored = { texts: {}, files: [{ attachmentId: 'a-guide', writerId: 'u-1' }] };
+    const id = '018f0000-0000-7000-8000-000000000001';
+    const s = setup([id]);
+    const files = [{ attachmentId: id, writerId: 'u-1' }];
+    const ja = { markdown: `![図](/files/${id}/a.png)`, html: '', updatedAt: '' };
+    s.siteGuide.stored = { texts: { ja }, files };
     await s.runAt(0);
     expect(await s.runAt(24)).toBe(0);
-    s.siteGuide.stored = { texts: {}, files: [] };
+    s.siteGuide.stored = { texts: {}, files };
     expect(await s.runAt(25)).toBe(0);
     expect(await s.runAt(49)).toBe(1);
   });

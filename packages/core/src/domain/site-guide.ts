@@ -86,6 +86,9 @@ export interface SiteGuideText {
 /** 管理者が書いた案内。ひな形のままの言語は texts に入れず、ひな形をあとで直したときに、直したものを使う */
 export interface SiteGuide {
   texts: Partial<Record<Locale, SiteGuideText>>;
-  /** 本文が使うファイルと、それを書き入れた人。上げた人が自分で書き入れたファイルだけを、ログインした人に読ませる（ノートと同じ） */
+  /**
+   * 本文に書き入れたことのあるファイルと、書き入れた人。上げた人が自分で書き入れたファイルだけを、ログインした人に読ませる（ノートと同じ）。
+   * 本文から外しても残す。ほかの管理者が貼り直したときに、また読めるようにするため（いま使うものは siteGuideFiles）
+   */
   files: AttachmentWriter[];
 }

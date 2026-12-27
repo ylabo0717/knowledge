@@ -3360,6 +3360,18 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await targets([f.owner.id, f.other.id])).toEqual([others.id, null, others.id]);
       });
 
+      it('readableBy が null なら、だれでも読める公開したノートだけに解決する', async () => {
+        const f = await create();
+        const title = ownTitle();
+        const open = await published(f, { title, ownerId: f.other.id });
+        const mine = await published(f, { title, visibility: 'private' });
+        const draft = creation(f, { title });
+        await f.repository.create(draft);
+        const refs = [byTitle(title), byId(mine.id), byId(draft.id), byId(open.id)];
+        const links = await f.repository.resolveLinks(refs, null);
+        expect(links.map((l) => l.targetId)).toEqual([open.id, null, null, open.id]);
+      });
+
       it('通し番号は作った順に大きくなり、ノートごとに違う', async () => {
         const f = await create();
         const first = await published(f);

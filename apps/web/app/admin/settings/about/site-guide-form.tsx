@@ -103,6 +103,7 @@ export function SiteGuideForm({ initial, writer }: { initial: SiteGuideSettings;
                 key={resets[l]}
                 label={t(`body.${l}`)}
                 markdown={texts[l]}
+                hidden={l !== locale}
                 writer={writer}
                 uploading={attachments[l].uploading}
                 onChange={(text) => {
@@ -138,6 +139,7 @@ export function SiteGuideForm({ initial, writer }: { initial: SiteGuideSettings;
 function GuideBody({
   label,
   markdown,
+  hidden,
   writer,
   uploading,
   onChange,
@@ -145,6 +147,7 @@ function GuideBody({
 }: {
   label: string;
   markdown: string;
+  hidden: boolean;
   writer: Writer;
   uploading: number;
   onChange: (text: string) => void;
@@ -171,6 +174,7 @@ function GuideBody({
           label={label}
           initialDoc={markdown}
           mode={writer.editorMode}
+          hidden={hidden}
           readOnly={false}
           onChange={onChange}
           onUploadsChange={onUploadsChange}

@@ -250,7 +250,8 @@ function setup() {
    * resolveLinks が受け取った内部リンクと読む人。題のリンクは resolvable にある題だけをその ID に、
    * ID のリンクは linkable にある ID だけをその ID に解決する
    */
-  const resolveQueries: { refs: NoteLinkRef[]; readableBy: string; writers?: string[] }[] = [];
+  const resolveQueries: { refs: NoteLinkRef[]; readableBy: string | null; writers?: string[] }[] =
+    [];
   const resolvable = new Map<string, string>();
   const linkable = new Set<string>();
   /** listBacklinks が受け取ったリンク先と読む人と、返すノート */

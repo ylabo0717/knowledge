@@ -218,6 +218,7 @@ export function MarkdownEditor({
   onSubmit,
   extension = [],
   body: givenBody,
+  hidden = false,
   ref,
 }: {
   /** 書いている人のユーザー ID。別の人がログインしていれば、添付をその人のファイルにせずに API が断る */
@@ -244,6 +245,8 @@ export function MarkdownEditor({
   extension?: Extension;
   /** 部品が作り直されても続けるエディターの中身（EditorSession の body）。渡さなければ（コメント）、この部品がある間だけ持つ */
   body?: EditorBody;
+  /** 欄ごと隠しているか（言語の切り替えなど）。隠している間は、エディターの外に落としたファイルをほかの欄に譲る */
+  hidden?: boolean;
   ref: Ref<MarkdownEditorHandle>;
 }) {
   const words = useNoteWords();
@@ -728,6 +731,7 @@ export function MarkdownEditor({
 
   // ファイルはエディターの外（題やタグの欄など）に落としても本文に入れる。ブラウザーの既定の動き（ファイルを開いてページを離れる）はさせない
   useEffect(() => {
+    if (hidden) return;
     dropTargets.push(dropTarget);
     const chosen = () => dropTargets.at(-1) === dropTarget;
     const touchedHere = () => {
@@ -767,7 +771,7 @@ export function MarkdownEditor({
       window.removeEventListener('dragleave', dragleave);
       window.removeEventListener('drop', drop);
     };
-  }, [body, dropTarget]);
+  }, [body, dropTarget, hidden]);
 
   useImperativeHandle(
     ref,

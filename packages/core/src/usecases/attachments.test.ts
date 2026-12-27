@@ -420,14 +420,20 @@ describe('readAttachment', () => {
     expect(await readAttachment(s.deps, admin, attachment.id)).toBeNull();
   });
 
-  it('上げた管理者が自分で「このサイトについて」に書き入れたファイルは、だれでも読める。ほかの人が書き入れても読めない', async () => {
+  it('上げた管理者が自分で「このサイトについて」に書き入れたファイルは、本文にある間だけ、だれでも読める。ほかの人が書き入れても読めない', async () => {
     const s = setup();
     const file = { filename: '図.png', bytes: png };
-    await uploadAttachment(s.deps, admin, file, sha256, limits);
-    s.siteGuide.stored = { texts: {}, files: [{ attachmentId: 'a-1', writerId: 'u-other' }] };
-    expect(await readAttachment(s.deps, bob, 'a-1')).toBeNull();
-    s.siteGuide.stored = { texts: {}, files: [{ attachmentId: 'a-1', writerId: 'u-admin' }] };
-    expect(await readAttachment(s.deps, bob, 'a-1')).not.toBeNull();
+    const id = '018f0000-0000-7000-8000-000000000001';
+    await uploadAttachment({ ...s.deps, ids: { newId: () => id } }, admin, file, sha256, limits);
+    const readWhen = async (markdown: string, writerId: string) => {
+      const ja = { markdown, html: '', updatedAt: '2026-12-27T00:00:00Z' };
+      s.siteGuide.stored = { texts: { ja }, files: [{ attachmentId: id, writerId }] };
+      return (await readAttachment(s.deps, bob, id)) !== null;
+    };
+    const image = `![図](/files/${id}/a.png)`;
+    expect(await readWhen(image, 'u-other')).toBe(false);
+    expect(await readWhen(image, 'u-admin')).toBe(true);
+    expect(await readWhen('本文から外した', 'u-admin')).toBe(false);
   });
 
   it('ないファイルは null', async () => {

@@ -1083,9 +1083,14 @@ export interface NoteRepository {
    * isListedFor(ノート, readableBy) が真のノートだけで、まだ公開していないノートは readableBy のものでも選ばない。見つからなければ null。
    * 題のリンクは、公開中の版の題がそのまま一致するノートのうち、readableBy のノート、公開した日時の新しいもの、ID の大きいものの順に 1 つを選ぶ。
    * ID のリンクは、その ID のノートだけを選ぶ（選べなくても、同じ題のほかのノートに切り替えない）。ID の形が正しくなければ null。
+   * readableBy が null なら、だれでも読めるノート（isPublic）だけから選ぶ。
    * writers を渡せば、その全員にも並べるノートだけから選ぶ（readableBy の人にだけ読めるノートは、ないものとして扱う）
    */
-  resolveLinks(refs: NoteLinkRef[], readableBy: string, writers?: string[]): Promise<NoteLink[]>;
+  resolveLinks(
+    refs: NoteLinkRef[],
+    readableBy: string | null,
+    writers?: string[],
+  ): Promise<NoteLink[]>;
   /**
    * 公開中の版で targetId のノートへリンクしているノート（targetId 自身は除く）のうち、isListedFor(ノート, readableBy) が真のものを、
    * 一覧と同じ形・同じ並び（更新日時の新しい順、同じなら ID の大きい順）ですべて返す。リンクしているノートの公開中の版の番号と、

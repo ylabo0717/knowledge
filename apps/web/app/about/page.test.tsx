@@ -21,8 +21,8 @@ vi.mock('next/navigation', async (original) => ({
 
 import SiteGuidePage from './page';
 
-async function show(role: 'member' | 'admin', updatedAt: string | null) {
-  siteGuide.mockResolvedValue({ html: '<h2>Purpose</h2>', updatedAt });
+async function show(role: 'member' | 'admin', updatedAt: string | null, html = '<h2>Purpose</h2>') {
+  siteGuide.mockResolvedValue({ html, updatedAt });
   me.get.mockResolvedValue({ role });
   const { prelude } = await prerender(
     <WithMessages>
@@ -44,4 +44,10 @@ it('編集のリンクは、管理者にだけ出す', async () => {
   const link = 'href="/admin/settings/about"';
   expect(await show('member', null)).not.toContain(link);
   expect(await show('admin', null)).toContain(link);
+});
+
+it('本文の言語は、画面の言葉を埋める前の案内で決める', async () => {
+  const html =
+    '<h2 id="purpose">Purpose</h2><pre><code>npm ci</code></pre><button type="button" class="code-copy"></button>';
+  expect(await show('member', null, html)).toMatch(/<div(?=[^>]*note-body)[^>]* lang="en"/);
 });
