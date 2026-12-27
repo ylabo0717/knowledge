@@ -606,6 +606,8 @@ export function adminRouter(deps: AppDeps) {
             input.expected,
           );
           switch (result.kind) {
+            case 'book_access_denied':
+              throw errors.BOOK_TRANSFER_DENIED();
             case 'changed':
               throw errors.TRANSFER_CHANGED();
             case 'forbidden':

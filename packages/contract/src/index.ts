@@ -248,8 +248,9 @@ export const note = noteSummary.omit(reactionCounts).extend({
   published: z.literal(true),
   /** 公開中の版の番号 */
   revision: z.number().int(),
-  /** 初めて公開した日時（公開範囲は問わない）。公開し直しても変わらない。createdAt は下書きを作った日時 */
+  /** 作成時から持ち主が変わったノート */
   inherited: z.boolean().optional(),
+  /** 初めて公開した日時（公開範囲は問わない）。公開し直しても変わらない。createdAt は下書きを作った日時 */
   firstPublishedAt: z.iso.datetime({ offset: true }),
   markdown: z.string().optional(),
   html: z.string().optional(),
@@ -1938,6 +1939,7 @@ export const adminUser = userSummary.extend({
 /**
  * 監査ログの 1 件。actor は操作した人で、null なら設定（ADMIN_EMAILS と、初回の承認をやめたこと）による変更か、user.login_blocked か、バックアップから戻していなくなった人の操作。
  * targetUser は対象がユーザーのときのいまの名前（それ以外は null）。
+ * 本の引き継ぎは user.notes_transferred の別の行。detail は to と count（0）、引き継いだ本の ID 一覧（bookIds）の JSON。
  * action が user.role_changed なら detail は変えたあとの役割（member / admin）。
  * user.approved（承認待ちのユーザーを承認した）なら detail は null。
  * user.disabled（ユーザーを無効にしたか、承認待ちのユーザーを却下した）・user.enabled（無効のユーザーを有効に戻した）なら detail は null。
@@ -2664,6 +2666,11 @@ const errors = {
     status: 409,
     message:
       'このユーザーは無効になっています。ログインできるようにするには、有効に戻してください。',
+  },
+  BOOK_TRANSFER_DENIED: {
+    status: 409,
+    message:
+      '引き継ぐ人に目次をすべて見せられない本があるため、何も移しませんでした。引き継ぐ人を選び直すか、元の持ち主に目次の確認を依頼してください。',
   },
   TRANSFER_CHANGED: {
     status: 409,
@@ -5911,7 +5918,7 @@ export const contract = {
           method: 'POST',
           path: '/admin/users/{id}/transfer-notes',
           summary: '無効のユーザーのノートの引き継ぎ（管理）',
-          description: `無効のユーザーが持ち主のノートを、ユーザー名 to の人に引き継ぎ、引き継いだ数（count）を返す。transfer-preview で確認した件数を expected に指定すると、公開中の本も引き継ぎ、冊数（books）を返す。件数が違えば移さず 409 TRANSFER_CHANGED。引き継いだ人が持ち主になり、書きかけの下書きと過去の版も読めて、編集・公開範囲の変更・ゴミ箱への移動ができる。過去の版の書いた人は変えない。引き継ぐのは、公開したことのある公開ノートと指定した人だけのノート。非公開・未公開・ゴミ箱のノートは、もとの持ち主のまま残す。どちらの人にも知らせない。1 件でも引き継いだら監査ログ（GET /admin/audit-logs）に残す。もう引き継ぐノートがなければ count が 0。取り消す操作はない。いない人は 404 USER_NOT_FOUND。無効でない人は 409 USER_NOT_DISABLED。引き継ぐ人がいないか、有効でなければ 422 NEW_OWNER_NOT_FOUND。${RECENT_LOGIN}。${ADMIN_ONLY}`,
+          description: `無効のユーザーが持ち主のノートを、ユーザー名 to の人に引き継ぎ、引き継いだ数（count）を返す。transfer-preview で確認した件数を expected に指定すると、公開中の本も引き継ぎ、冊数（books）を返す。件数が違えば移さず 409 TRANSFER_CHANGED。引き継ぐ人が目次をすべて読めないときは本もノートも移さず 409 BOOK_TRANSFER_DENIED。引き継いだ人が持ち主になり、書きかけの下書きと過去の版も読めて、編集・公開範囲の変更・ゴミ箱への移動ができる。過去の版の書いた人は変えない。引き継ぐのは、公開したことのある公開ノートと指定した人だけのノート。非公開・未公開・ゴミ箱のノートは、もとの持ち主のまま残す。どちらの人にも知らせない。1 件でも引き継いだら監査ログ（GET /admin/audit-logs）に残す。もう引き継ぐノートがなければ count が 0。取り消す操作はない。いない人は 404 USER_NOT_FOUND。無効でない人は 409 USER_NOT_DISABLED。引き継ぐ人がいないか、有効でなければ 422 NEW_OWNER_NOT_FOUND。${RECENT_LOGIN}。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
@@ -5920,6 +5927,7 @@ export const contract = {
           USER_NOT_FOUND: errors.USER_NOT_FOUND,
           USER_NOT_DISABLED: errors.USER_NOT_DISABLED,
           NEW_OWNER_NOT_FOUND: errors.NEW_OWNER_NOT_FOUND,
+          BOOK_TRANSFER_DENIED: errors.BOOK_TRANSFER_DENIED,
           TRANSFER_CHANGED: errors.TRANSFER_CHANGED,
         })
         .input(z.object({ id: z.string(), to: z.string(), expected: transferPreview.optional() }))

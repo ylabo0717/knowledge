@@ -76,6 +76,7 @@ import {
   tokyoDay,
   type Visibility,
 } from '@knowledge/core';
+import { canTransferOutline } from '../books/transfer.js';
 import { commentVersion } from '../comments/version.js';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { isActive, isActiveAdmin, type MemoryUserRepository } from '../users/memory.js';
@@ -1054,6 +1055,10 @@ export class MemoryNoteRepository implements NoteRepository {
       )
         return 'transfer_changed';
       if (books.length) {
+        const moving = new Set(shared.map((row) => row.id));
+        const readable = (id: string) => moving.has(id) || this.publishedNote(id, toId) !== null;
+        if (!books.every((book) => canTransferOutline(book.outline, readable)))
+          return 'book_access_denied';
         for (const book of books) {
           book.ownerId = toId;
           book.idempotency = null;

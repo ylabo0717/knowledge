@@ -2,7 +2,7 @@ import type { NoteOwner } from './note.js';
 import type { UserRole } from './user.js';
 
 /**
- * 監査ログに残す操作。
+ * 監査ログに残す操作。本の引き継ぎは user.notes_transferred の別の行で、detail は to と count（0）、本の ID 一覧（bookIds）の JSON。
  * - user.role_changed: ユーザーの役割を変えた。detail は変えたあとの役割
  * - user.approved: 承認待ちのユーザーを承認した。対象はユーザーで、detail は null
  * - user.disabled・user.enabled: ユーザーを無効にした（承認待ちの人の却下も含む）・有効に戻した。対象はユーザーで、detail は null

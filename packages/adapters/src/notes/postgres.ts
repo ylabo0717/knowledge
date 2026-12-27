@@ -754,8 +754,14 @@ export class PostgresNoteRepository implements NoteRepository {
           expected.changed !== locked.filter((row) => row.changed).length
         )
           return 'transfer_changed';
-        const bookIds = await transferPublicBooks(tx, fromId, toId, expected.books);
-        if (bookIds === null) return 'transfer_changed';
+        const bookIds = await transferPublicBooks(
+          tx,
+          fromId,
+          toId,
+          expected.books,
+          sql`(${notes.id}=any(${sql.param(locked.map(({ id }) => id))}::uuid[]) or (${listedFor(toId)} and ${notes.publishedRevisionId} is not null))`,
+        );
+        if (typeof bookIds === 'string') return bookIds;
         if (bookIds.length) {
           await tx
             .insert(auditLogs)

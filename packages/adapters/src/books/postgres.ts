@@ -14,6 +14,7 @@ import { and, asc, desc, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
 import { containsTerm } from '../search/contains-term.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
+import { canTransferOutline } from './transfer.js';
 
 const { bookHeadings, bookNotes, books, users } = schema;
 
@@ -195,17 +196,46 @@ export class PostgresBookRepository implements BookRepository {
   }
 }
 
-/** ノートと同じトランザクションで公開中の本を移す。確認時から件数が変わっていたら何も書かず null を返す */
-export async function transferPublicBooks(tx: Tx, fromId: string, toId: string, expected: number) {
+/** ノートと同じトランザクションで公開中の本を移す。件数や目次に問題があれば何も書かず理由を返す */
+export async function transferPublicBooks(
+  tx: Tx,
+  fromId: string,
+  toId: string,
+  expected: number,
+  readable: SQL,
+) {
   const rows = await tx
     .select({ id: books.id })
     .from(books)
     .where(and(eq(books.ownerId, fromId), eq(books.visibility, 'public')))
     .orderBy(asc(books.id))
     .for('no key update');
-  if (rows.length !== expected) return null;
+  if (rows.length !== expected) return 'transfer_changed' as const;
   const ids = rows.map((row) => row.id);
   if (ids.length) {
+    // 本をロックしてから目次を読み、直前の変更も検査する
+    const outlines = await tx
+      .select({ outline: columns.outline })
+      .from(books)
+      .where(sql`${books.id}=any(${sql.param(ids)}::uuid[])`);
+    const chapters = outlines.flatMap(({ outline }) =>
+      outline.flatMap((entry) => (entry.kind === 'note' ? [entry.id] : [])),
+    );
+    // ほかの人が書いた章も、読者の変更が済んだ後に権限を読み、持ち主の変更まで保つ
+    const inBooks = sql`${schema.notes.id}=any(${sql.param(chapters)}::uuid[])`;
+    await tx
+      .select({ id: schema.notes.id })
+      .from(schema.notes)
+      .where(inBooks)
+      .orderBy(asc(schema.notes.id))
+      .for('share');
+    const allowed = await tx
+      .select({ id: schema.notes.id })
+      .from(schema.notes)
+      .where(and(inBooks, readable));
+    const visible = new Set(allowed.map((row) => row.id));
+    if (!outlines.every(({ outline }) => canTransferOutline(outline, (id) => visible.has(id))))
+      return 'book_access_denied' as const;
     await tx
       .update(books)
       .set({

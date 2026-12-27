@@ -270,6 +270,8 @@ export function describeBookRepository(name: string, create: () => Promise<BookR
       const f = await create();
       const outline = [heading('準備'), ...notes(ordered(1))];
       const [book, other] = [await add(f, { outline }), await add(f, { outline })];
+      await f.repository.delete(book.id, f.bob.id);
+      expect(await f.repository.findById(book.id)).not.toBeNull();
       await f.repository.delete(book.id, book.owner.id);
       await f.repository.delete(book.id, book.owner.id);
       expect(await f.repository.findById(book.id)).toBeNull();

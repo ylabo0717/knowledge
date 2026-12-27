@@ -9,14 +9,15 @@ import type { AdminUser } from '../../lib/api';
 
 const calls = vi.hoisted(() => ({
   sent: [] as unknown[],
-  answer: async (): Promise<{ count: number }> => ({ count: 2 }),
+  preview: vi.fn(async () => ({ count: 2, changed: 1, books: 0 })),
+  answer: async (): Promise<{ count: number; books?: number }> => ({ count: 2 }),
 }));
 vi.mock('../../lib/api', () => ({
   browserApi: {
     users: { list: async () => ({ users: [] }) },
     admin: {
       users: {
-        transferPreview: async () => ({ count: 2, changed: 1, books: 0 }),
+        transferPreview: calls.preview,
         transferNotes: (input: unknown) => {
           calls.sent.push(input);
           return calls.answer();
@@ -111,4 +112,43 @@ it.each([
   calls.answer = async () => ({ count: 0 });
   await press('引き継ぐ');
   expect(document.body.textContent).toContain(retried);
+});
+
+it('件数が読み込めないときは送らずに開き直すよう知らせる', async () => {
+  calls.preview.mockRejectedValueOnce(new TypeError('offline'));
+  await press('ノートを引き継ぐ');
+  await press('自分が引き継ぐ');
+  expect(document.querySelector('[role=alert]')?.textContent).toContain(
+    '件数を確認できませんでした',
+  );
+  expect(button('引き継ぐ')?.getAttribute('aria-disabled')).toBe('true');
+});
+it.each([false, true])(
+  '件数が変わったら止めて、前の応答がないときだけ監査ログに案内する（応答なし %s）',
+  async (lost) => {
+    await press('ノートを引き継ぐ');
+    await press('自分が引き継ぐ');
+    if (lost) {
+      calls.answer = async () => {
+        throw new TypeError('lost');
+      };
+      await press('引き継ぐ');
+    }
+    calls.answer = async () => {
+      throw new ORPCError('TRANSFER_CHANGED', { defined: true, status: 409 });
+    };
+    await press('引き継ぐ');
+    const text = document.querySelector('[role=alert]')?.textContent;
+    expect(text).toContain('閉じて');
+    expect(text?.includes('監査ログ')).toBe(lost);
+    expect(button('引き継ぐ')?.getAttribute('aria-disabled')).toBe('true');
+  },
+);
+it('本も移したらノートと本の件数を出す', async () => {
+  calls.preview.mockResolvedValueOnce({ count: 2, changed: 1, books: 1 });
+  calls.answer = async () => ({ count: 2, books: 1 });
+  await press('ノートを引き継ぐ');
+  await press('自分が引き継ぐ');
+  await press('引き継ぐ');
+  expect(document.querySelector('[role=status]')?.textContent).toContain('ノート 2 件と本 1 冊');
 });

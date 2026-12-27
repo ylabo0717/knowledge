@@ -478,6 +478,39 @@ describe('管理（/admin）', () => {
       expect(missing.status).toBe(404);
     });
 
+    it('非公開の章を含む公開の本があるときは、後任に章の情報を渡さず移管全体を止める', async () => {
+      const s = setup();
+      const admin = await s.session('admin', 'admin');
+      const bob = s.token('bob');
+      const alice = s.token('alice');
+      const open = await s.publishedNote(bob, 'public');
+      const hidden = await s.publishedNote(bob, 'private');
+      const book = await (
+        await s.request(
+          '/books',
+          bob,
+          { title: '本', visibility: 'public', noteIds: [open, hidden] },
+          'POST',
+        )
+      ).json();
+      const { id } = await (await s.request('/me', bob)).json();
+      await s.userAction('disable', id, admin.cookie);
+      const response = await s.request(
+        `/admin/users/${id}/transfer-notes`,
+        admin.cookie,
+        { to: 'alice', expected: { count: 1, changed: 0, books: 1 } },
+        'POST',
+      );
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: 'BOOK_TRANSFER_DENIED' });
+      const read = await (await s.request(`/books/${book.id}`, alice)).json();
+      expect(read).toMatchObject({ author: { handle: 'bob' }, notes: [{ id: open }] });
+      expect(JSON.stringify(read)).not.toContain(hidden);
+      expect(await (await s.request(`/notes/${open}`, alice)).json()).toMatchObject({
+        author: { handle: 'bob' },
+      });
+    });
+
     it('事前確認したノートと公開の本だけを移し、移管後も本の目次と読者の公開範囲を保つ', async () => {
       const s = setup();
       const admin = await s.session('admin', 'admin');

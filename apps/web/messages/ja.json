@@ -55,6 +55,7 @@
     "SSO_NOT_CONFIGURED": "SSO が設定されていません。",
     "HOST_NOT_ALLOWED": "この URL のホストへの送信は、サーバーの設定（OUTBOUND_ALLOWED_HOSTS）で許可されていません。必要な場合は、サーバーの運用者に追加を依頼してください。",
     "SEMANTIC_SEARCH_NOT_CONFIGURED": "意味検索が設定されていません。",
+    "BOOK_TRANSFER_DENIED": "引き継ぐ人に目次をすべて見せられない本があるため、何も移しませんでした。引き継ぐ人を選び直すか、元の持ち主に目次の確認を依頼してください。",
     "TRANSFER_CHANGED": "引き継ぐ件数が変わりました。対象を確認し直してください。"
   },
   "Login": {
@@ -2466,7 +2467,7 @@
     "preview": "ノート {count} 件。未公開の変更があるものは {changed} 件です。公開中の本 {books} 冊も引き継ぎます。",
     "previewFailed": "件数を確認できませんでした。閉じて、もう一度開いてください。",
     "changed": "件数が変わったため引き継いでいません。閉じて、もう一度対象を確認してください。",
-    "checkLog": "件数が変わりました。前の操作の結果を監査ログで確認してください。",
+    "checkLog": "件数が変わったため、今回は引き継いでいません。前の操作の結果を監査ログで確認し、閉じて、もう一度対象を確認してください。",
     "transferTo": "ノート {count} 件と本 {books} 冊を @{handle} に引き継ぐ",
     "doneBooks": "ノート {count} 件と本 {books} 冊を{displayName}（@{handle}）に引き継ぎました。"
   },

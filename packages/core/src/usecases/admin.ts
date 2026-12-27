@@ -226,6 +226,7 @@ export async function previewUserTransfer(
 }
 
 export type TransferNotesResult =
+  | { kind: 'book_access_denied' }
   | { kind: 'changed' }
   | { kind: 'transferred'; count: number }
   | { kind: 'forbidden' }
@@ -266,6 +267,8 @@ export async function transferUserNotes(
   switch (result) {
     case 'actor_not_admin':
       return { kind: 'forbidden' };
+    case 'book_access_denied':
+      return { kind: 'book_access_denied' };
     case 'transfer_changed':
       return { kind: 'changed' };
     case 'owner_not_disabled':

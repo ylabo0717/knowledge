@@ -11,6 +11,7 @@ import { createDb, type Db, schema } from '@knowledge/db';
 import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
 import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PostgresBookRepository } from '../books/postgres.js';
 import { PostgresCommentRepository } from '../comments/postgres.js';
 import { commentVersion } from '../comments/version.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
@@ -62,6 +63,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
 
   describeNoteRepository('postgres', async () => ({
     repository: new PostgresNoteRepository(testDb.db),
+    books: new PostgresBookRepository(testDb.db),
     comments: new PostgresCommentRepository(testDb.db),
     ...(await insertOwner()),
     other: (await insertOwner()).owner,

@@ -55,6 +55,7 @@
     "SSO_NOT_CONFIGURED": "SSO isn't set up.",
     "HOST_NOT_ALLOWED": "The server's settings (OUTBOUND_ALLOWED_HOSTS) don't allow sending to the host of this URL. If you need it, ask the server operator to add it.",
     "SEMANTIC_SEARCH_NOT_CONFIGURED": "Semantic search isn't set up.",
+    "BOOK_TRANSFER_DENIED": "Nothing was transferred because the new owner cannot see a full table of contents. Choose another person or ask the original owner to check the table of contents.",
     "TRANSFER_CHANGED": "The counts changed. Check the transfer again."
   },
   "Login": {
@@ -2466,9 +2467,9 @@
     "preview": "Notes: {count}, including {changed} with unpublished changes. Public books: {books}.",
     "previewFailed": "Could not load the counts. Close this dialog and open it again.",
     "changed": "The counts changed. Nothing was transferred. Reopen this dialog and check again.",
-    "checkLog": "The counts changed. Check the audit log for the previous result.",
-    "transferTo": "Transfer {count} notes and {books} books to @{handle}",
-    "doneBooks": "Transferred {count} notes and {books} books to {displayName} (@{handle})."
+    "checkLog": "The counts changed. Nothing was transferred this time. Check the previous result in the audit log, then reopen this dialog to check the counts.",
+    "transferTo": "Transfer {count, plural, one {# note} other {# notes}} and {books, plural, one {# book} other {# books}} to @{handle}",
+    "doneBooks": "Transferred {count, plural, one {# note} other {# notes}} and {books, plural, one {# book} other {# books}} to {displayName} (@{handle})."
   },
   "AuditLogs": {
     "title": "Audit log",
@@ -2509,7 +2510,7 @@
       "siteGuideChanged": "Changed “About this site”",
       "mailTemplateChanged": "Changed the email text ({kind})",
       "usageRecordsChanged": "Changed the usage record settings",
-      "booksTransferred": "Transferred {count} books from <user>{name}</user> to @{to}"
+      "booksTransferred": "Transferred {count, plural, one {# book} other {# books}} from <user>{name}</user> to @{to}"
     }
   },
   "Deliveries": {

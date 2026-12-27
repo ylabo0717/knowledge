@@ -232,3 +232,14 @@ it('1 件も書いていない人にだけ、書き方の「使い方」への�
   Object.assign(counts, before);
   expect(await linksOf({ state: 'all', q: 'ない言葉' })).toBe(0);
 });
+
+it('後任には引き継ぎと未公開の変更を一緒に知らせる', async () => {
+  list.mockResolvedValueOnce({
+    notes: [{ ...memo, inherited: true, publishedRevision: 1 }],
+    nextCursor: null,
+    highlights: [],
+  });
+  const row = (await documentOf((await ownNotesView({ state: 'all' })).list)).querySelector('li');
+  expect(row?.textContent).toContain('引き継いだノート');
+  expect(row?.textContent).toContain('未公開の変更');
+});
