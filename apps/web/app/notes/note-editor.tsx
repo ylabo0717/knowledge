@@ -497,6 +497,16 @@ function Editor({
     onBlurCapture: () => setComposing(false),
   };
 
+  // スマートフォンでは変換を終えずに別のアプリへ移り、そのまま pagehide なしでタブが閉じられることがある。
+  useEffect(() => {
+    if (!composing) return;
+    const saveWhenHidden = () => {
+      if (document.visibilityState === 'hidden') fire({ type: 'save' }, true);
+    };
+    document.addEventListener('visibilitychange', saveWhenHidden);
+    return () => document.removeEventListener('visibilitychange', saveWhenHidden);
+  }, [composing, fire]);
+
   // 保存していない入力ができた時刻。保存を送るか、保存していない入力がなくなったら忘れる
   const unsavedSince = useRef<number | null>(null);
   useEffect(() => {

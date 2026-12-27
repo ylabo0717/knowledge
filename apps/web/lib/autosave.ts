@@ -27,7 +27,7 @@ import { publicationAudience } from './restricted-audience';
 
 /** 入力が止まってから保存するまでの時間 */
 export const AUTOSAVE_DELAY_MS = 1500;
-/** 打ち続けていても、保存していない入力ができてからこの時間がたてば保存する */
+/** 打ち続けていても、保存していない入力ができてからこの時間がたてば保存する。変換中なら変換が終わるまで待つ */
 export const AUTOSAVE_MAX_WAIT_MS = 10_000;
 
 /** 次に保存するまでの時間。waited は、保存していない入力ができてからの時間 */

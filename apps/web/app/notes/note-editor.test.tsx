@@ -277,7 +277,7 @@ describe('書いている間の自動保存', () => {
       field.dispatchEvent(new CompositionEvent(event, { bubbles: true }));
     });
 
-  it('題の変換中は前の入力の保存も待ち、変換を確定した題を送る', async () => {
+  const recordTitles = async () => {
     await start();
     const field = title();
     if (!field) throw new Error('題の欄がない');
@@ -286,6 +286,11 @@ describe('書いている間の自動保存', () => {
       sent.push((await request.clone().json()).title);
       return acceptNote(request);
     });
+    return { field, sent };
+  };
+
+  it('題の変換中は前の入力の保存も待ち、変換を確定した題を送る', async () => {
+    const { field, sent } = await recordTitles();
     await type('申請');
     await pass(1000);
     await compose(field, 'compositionstart');
@@ -296,6 +301,17 @@ describe('書いている間の自動保存', () => {
     await compose(field, 'compositionend');
     await pass(0);
     expect(sent).toEqual(['申請書']);
+  });
+
+  it('変換が終わらないままアプリを切り替えたら、最後の入力を下書きに残す', async () => {
+    const { field, sent } = await recordTitles();
+    await compose(field, 'compositionstart');
+    await type('report');
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(sent).toEqual(['report']);
   });
 
   it('本文の変換を取り消したら、読みを送らず、その後の入力を保存する', async () => {
