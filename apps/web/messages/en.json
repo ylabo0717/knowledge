@@ -108,7 +108,8 @@
     "reload": "Reload",
     "changedElsewhere": "This was changed on another screen. Reload the page.",
     "editedWhileSaving": "Changes you made while saving aren't saved yet. Save again.",
-    "openLogin": "Open the login page"
+    "openLogin": "Open the login page",
+    "leaveProfile": "{drafts} Leave without saving?"
   },
   "NoteWords": {
     "nameSeparator": ", ",
@@ -1789,7 +1790,8 @@
   },
   "Welcome": {
     "title": "Welcome",
-    "guide": "Enter the name other people will see. You can change your picture later in Settings. If you need help, open the menu and select “Help”."
+    "guide": "Anyone signed in can see your display name, username (@{handle}) and email address on your profile. You can change your picture later in Settings.",
+    "mail": "You’ll receive notification emails in {language}. You can change the language in Settings."
   },
   "WelcomeForm": {
     "start": "Get started"
@@ -1904,8 +1906,10 @@
     "invalid": "Check your display name",
     "failed": "Couldn't save. Try again.",
     "label": "Display name",
-    "save": "Save",
-    "saved": "Saved"
+    "save": "Save display name",
+    "saved": "Display name saved",
+    "unsaved": "Your display name has unsaved changes.",
+    "discard": "Revert display name"
   },
   "Language": {
     "title": "Language",
@@ -1913,7 +1917,7 @@
     "guide": "Used for the website and emails. Notes and comments stay in the language they were written in.",
     "unsaved": "The language wasn't changed because you have unsaved changes or attachments",
     "failed": "Couldn't change the language. Select it again.",
-    "saved": "Saved"
+    "saved": "Saved your language for the website and emails"
   },
   "EditorMode": {
     "failed": "Couldn't save. Choose again.",
@@ -1957,9 +1961,16 @@
     "interests": "Recent interests",
     "interestsExample": "vector search, baking",
     "interestsHint": "Up to {count}, separated by commas",
-    "save": "Save",
-    "saved": "Saved",
-    "invalid": "Check what you wrote about yourself"
+    "save": "Save introduction",
+    "saved": "Introduction saved",
+    "invalid": "Check what you wrote about yourself",
+    "unsaved": "Your introduction has unsaved changes.",
+    "discard": "Revert introduction",
+    "count": "{count, plural, one {# interest.} other {# interests.}}",
+    "duplicates": "Only the first occurrence of each interest counts.",
+    "remove": "Remove {item}",
+    "over": "Over the limit",
+    "tooMany": "Enter up to {count} interests, including duplicates."
   },
   "MailSettings": {
     "title": "Email notifications",

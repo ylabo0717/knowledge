@@ -764,7 +764,7 @@ export const tagKey = (name: string): TagKey => tagName(name).toLowerCase() as u
 export const tagKeyText = (key: TagKey): string => key as unknown as string;
 
 /** 同じタグになるものは、最初の 1 つの表記だけを並びの順に残す */
-const firstOfEachTag = (names: readonly string[]): string[] => {
+export const firstOfEachTag = (names: readonly string[]): string[] => {
   const keys = names.map(tagKey);
   return names.filter((name, index) => keys.indexOf(tagKey(name)) === index);
 };
@@ -1389,7 +1389,7 @@ const introductionLine = (
     );
 
 /** 同じ興味をまとめる前に受け取る数の上限 */
-const INTERESTS_INPUT_MAX = 50;
+export const INTERESTS_INPUT_MAX = 50;
 
 const TOO_MANY_INTERESTS = `最近の興味は ${INTERESTS_MAX} つまでにしてください`;
 

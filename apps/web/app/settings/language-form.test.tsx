@@ -9,11 +9,15 @@ import { asksBeforeUnload } from '../../lib/testing/asks-before-unload';
 import { UnsavedMark } from '../../lib/unsaved-mark';
 import { LanguageForm } from './language-form';
 
+import { ConfirmLeavingProfile, ProfileDraft } from './profile-drafts';
+
+const refresh = vi.hoisted(() => vi.fn());
 const update = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/api', async (original) => ({
   ...(await original<object>()),
   browserApi: { me: { update } },
 }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 const reload = vi.fn();
 
 beforeEach(() => {
@@ -33,8 +37,10 @@ afterEach(() => {
 async function chooseEnglish({
   saved = 'ja',
   screen = 'ja',
+  draft = false,
   afterwards,
 }: {
+  draft?: boolean;
   saved?: Locale | null;
   screen?: Locale;
   /** English を選んで応答が返ったあとの操作 */
@@ -46,6 +52,12 @@ async function chooseEnglish({
     root.render(
       <WithMessages locale={screen}>
         <LanguageForm saved={saved} />
+        {draft && (
+          <>
+            <ConfirmLeavingProfile />
+            <ProfileDraft>自己紹介の変更は未保存です。</ProfileDraft>
+          </>
+        )}
         <UnsavedMark />
       </WithMessages>,
     ),
@@ -101,6 +113,21 @@ describe('設定の表示する言語', () => {
     reload.mockImplementation(() => asked(asksBeforeUnload()));
     await chooseEnglish();
     expect(asked).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it('言語の保存中にリンクでの移動を取り消しても、入力を残したまま表示を更新する', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    update.mockImplementationOnce(async () => {
+      const link = document.body.appendChild(document.createElement('a'));
+      link.href = '/tags';
+      link.click();
+      return { locale: 'en' };
+    });
+    await chooseEnglish({ draft: true });
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('保存できなければ、元の言語に戻して知らせる', async () => {

@@ -23,8 +23,8 @@ export function LanguageSwitch() {
           aria-pressed={locale === current}
           className={`${touchTarget} cursor-pointer border-0 bg-transparent p-0 text-accent hover:underline aria-pressed:cursor-default aria-pressed:font-bold aria-pressed:text-fg aria-pressed:no-underline`}
           onClick={() => {
-            if (locale === current) return;
             rememberLocale(locale);
+            if (locale === current) return;
             leaveUnasked();
             window.location.reload();
           }}

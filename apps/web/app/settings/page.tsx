@@ -18,6 +18,7 @@ import { IntroductionForm } from './introduction-form';
 import { LanguageForm } from './language-form';
 import { MailForm } from './mail-form';
 import { MyDisplayName } from './my-display-name';
+import { ConfirmLeavingProfile } from './profile-drafts';
 
 export const generateMetadata = headingTitle('Settings');
 
@@ -65,6 +66,7 @@ async function Settings(searchParams: Promise<{ follows?: string | string[] }>) 
       <Group id="profile" title={t('group.profile')}>
         {/* 別の人として描き直したら作り直し、前の人の書きかけを引き継がない */}
         <Fragment key={me.id}>
+          <ConfirmLeavingProfile />
           <MyDisplayName me={me} />
           <AvatarForm me={me} />
           <IntroductionForm userId={me.id} initial={me.introduction} />
