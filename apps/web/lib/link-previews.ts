@@ -16,7 +16,7 @@ export interface UnavailableLink {
  * <span class="link-preview-slot" data-note-id="{ID}" data-label="{リンクの文字}"></span> を書いておく。
  * 読む画面は読む人の権限でリンク先をまとめて取り（GET /notes/link-previews）、読めたノートの印だけを「概要」のボタンにする。
  * 読めるかは読む人ごとに違い、あとから変わるので、カード（note-cards.ts）と同じく保存した HTML にはボタンを書かない。
- * どのリンクに付けるか（見出し・カード・画像のリンク・図の中は除く）は変換が HTML を木として見て決め、ここでは HTML の形を読まない。
+ * どのリンクに付けるか（見出し・カード・画像のリンク・図の中は除く）は変換が HTML を木として見て決め、ここでは印の直前のリンクだけを扱う。
  * 印は無害化の後に足すので本文から偽れず、属性の値の中では " が逃がされるので、印の形は本物の要素としてしか現れない
  */
 const SLOT =
@@ -60,13 +60,29 @@ export function addLinkPreviewButtons(
   review?: { checked: ReadonlySet<string>; unavailable: UnavailableLink[] },
 ): string {
   const readable = new Set(previews.map((p) => p.id));
-  return html.replace(SLOT, (_slot, id: string, label: string) => {
-    if (readable.has(id))
-      return (
-        `<button type="button" class="link-preview" lang="${locale}" data-note-id="${id}" ` +
-        `aria-haspopup="dialog" aria-expanded="false" aria-label="${t('overviewOf', { label })}">${t('overview')}</button>`
-      );
-    if (!review?.checked.has(id)) return '';
+  let start = 0;
+  let output = '';
+  for (const match of html.matchAll(SLOT)) {
+    const [slot, id = '', label = ''] = match;
+    const before = html.slice(start, match.index);
+    start = match.index + slot.length;
+    if (readable.has(id)) {
+      output +=
+        before +
+        (`<button type="button" class="link-preview" lang="${locale}" data-note-id="${id}" ` +
+          `aria-haspopup="dialog" aria-expanded="false" aria-label="${t('overviewOf', { label })}">${t('overview')}</button>`);
+      continue;
+    }
+    if (!review?.checked.has(id)) {
+      output += before;
+      continue;
+    }
+    // 印は必ずリンクの直後にある。属性の中の > を飛ばして開始タグと終了タグだけを外し、強調などは残す。
+    const open = Array.from(before.matchAll(/<a href="[^"]*"(?:[^">]|"[^"]*")*>/g)).at(-1);
+    output +=
+      open && before.endsWith('</a>')
+        ? before.slice(0, open.index) + before.slice(open.index + open[0].length, -4)
+        : before;
     // 属性用に逃がした記号を一度だけ戻し、検索語と一覧には元の文字を使う。
     const name = label.replace(/&#x(22|26|27|3c|3e|60);/gi, (_, hex: string) =>
       String.fromCodePoint(Number.parseInt(hex, 16)),
@@ -74,6 +90,7 @@ export function addLinkPreviewButtons(
     const { unavailable } = review;
     const anchor = `unavailable-link-${unavailable.length + 1}`;
     unavailable.push({ anchor, name });
-    return `<a class="link-check" id="${anchor}" lang="${locale}" href="${escapeHtml(newSearchPath(name))}">${escapeHtml(t('unavailableLink', { name }))}</a>`;
-  });
+    output += `<a class="link-check" id="${anchor}" lang="${locale}" href="${escapeHtml(newSearchPath(name))}">${escapeHtml(t('unavailableLink', { name }))}</a>`;
+  }
+  return output + html.slice(start);
 }
