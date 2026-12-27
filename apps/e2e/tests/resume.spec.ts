@@ -74,6 +74,8 @@ test('同文の未完了タスクのうち選んだ方に書き足せる', async
   const body = writer.getByRole('textbox', { name: '本文' });
   await expect(body).toBeFocused();
   await expect(body.getByText('- [ ] 点検', { exact: true })).toBeInViewport();
+  await writer.setViewportSize({ width: 390, height: 405 });
+  await expect(body.getByText('- [ ] 点検', { exact: true })).toBeInViewport();
   await writer.keyboard.insertText('する');
   await expect(body.getByText('- [ ] 点検する', { exact: true })).toBeInViewport();
   await expect(writer.getByRole('status').filter({ hasText: /^保存済み/ })).toBeVisible();

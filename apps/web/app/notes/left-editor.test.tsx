@@ -197,6 +197,40 @@ describe('未完了タスクのリンクから開く', () => {
     expect(api.update).not.toHaveBeenCalled();
   });
 
+  it('古い版から開くと、原稿を変更せず最新の一覧を案内する', async () => {
+    window.history.replaceState(null, '', '#task-0-3');
+    await page(server);
+    expect(document.body.textContent).toContain('一覧を開いたときと本文が違う');
+    expect(document.querySelector('a[href="/me/notes/tasks"]')).not.toBeNull();
+    expect(doc()).toBe(server.markdown);
+  });
+
+  it('選んだ行だけを下書きで完了・取り消しできる', async () => {
+    window.history.replaceState(null, '', '#task-1-3');
+    await page(server);
+    await act(async () => parseView(view()));
+    const original = server.markdown;
+    api.update.mockImplementation(accept);
+    await press('3 行目を完了');
+    expect(doc()).toBe('- [ ] 同じ文\n本文\n- [x] 同じ文');
+    expect(document.body.textContent).toContain('再公開');
+    await act(async () => {
+      expect(await settlePendingSaves()).toBe(true);
+    });
+    expect(server.markdown).toBe(doc());
+    await act(async () => parseView(view()));
+    await press('3 行目を未完了に戻す');
+    expect(doc()).toBe(original);
+  });
+
+  it('コードの例を完了できる項目として扱わない', async () => {
+    server.markdown = '```\n- [ ] 例\n```';
+    window.history.replaceState(null, '', '#task-1-2');
+    await page(server);
+    await act(async () => parseView(view()));
+    expect(document.body.textContent).not.toContain('2 行目を完了');
+  });
+
   it('改行が CRLF でも同じ行を開く', async () => {
     server.markdown = server.markdown.replaceAll('\n', '\r\n');
     window.history.replaceState(null, '', '#task-1-3');

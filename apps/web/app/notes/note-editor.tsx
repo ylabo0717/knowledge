@@ -93,6 +93,7 @@ import {
 } from './publish-dialog';
 import { renderPreview } from './render-preview';
 import { TagInput } from './tag-input';
+import { useTaskAction } from './task-action';
 
 /**
  * 保存・作成・公開・公開範囲と読める人の変更・公開の確かめ・編集の引き継ぎ・別の下書きへの退避の要求を API に送り、結果を状態遷移のイベントにする。
@@ -439,7 +440,8 @@ function Editor({
   const editor = useRef<MarkdownEditorHandle>(null);
   const screen = useRef<HTMLDivElement>(null);
   const editorArea = useRef<HTMLDivElement>(null);
-  useEditPosition(userId, state, editorArea);
+  const staleTask = useEditPosition(userId, state, editorArea);
+  const task = useTaskAction(session.body);
   useTurns(session, state);
   const find = useFindReplace(editorArea);
   const uploading = attachments.uploading;
@@ -800,6 +802,20 @@ function Editor({
         editorTools={
           <>
             {find.button}
+            {staleTask && (
+              <p role="alert" className="m-0 text-meta">
+                {t('staleTask')}{' '}
+                <SettledLink
+                  className={textLink}
+                  href="/me/notes/tasks"
+                  prefetch={false}
+                  refusal="tasks"
+                >
+                  {t('refreshTasks')}
+                </SettledLink>
+              </p>
+            )}
+            {!locked && !staleTask && task.button}
             {created && created.publishedRevision !== null && !coEditing && !locked && (
               <AppendComment
                 key={created.id}
@@ -832,7 +848,7 @@ function Editor({
             onChange={editMarkdown}
             onUploadsChange={session.setAttachments}
             onHtmlTitle={titleFromHtml}
-            extension={find.extension}
+            extension={[find.extension, task.extension]}
           />
           {find.panel}
         </div>
