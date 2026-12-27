@@ -1333,6 +1333,7 @@
   },
   "Editor": {
     "saveNow": "すぐに保存",
+    "signInToSave": "保存が止まりました。手元の原稿をコピーし、別のタブでログインし直してから、もう一度試してください。ログインできない場合は管理者に連絡してください。",
     "copyDraft": "手元の原稿をコピー",
     "copied": "コピーしました",
     "copyFailed": "コピーできませんでした。下の欄の原稿を選択してコピーしてください。",
@@ -2378,7 +2379,7 @@
   },
   "ApproveUser": {
     "failed": "承認できませんでした。もう一度試してください。",
-    "label": "{displayName}を承認",
+    "label": "{displayName}（@{handle}）を承認",
     "confirm": "{displayName}（@{handle}）を承認してログインできるようにする",
     "approve": "承認"
   },
@@ -2387,14 +2388,14 @@
     "cancel": "キャンセル",
     "promote": {
       "change": "管理者に変更",
-      "label": "{displayName}を管理者に変更",
+      "label": "{displayName}（@{handle}）を管理者に変更",
       "title": "{displayName}（@{handle}）を管理者に変更しますか？",
       "description": "管理者は、ほかの人の非公開のノートと、指定した人だけのノートも閲覧できるようになり、ほかの人の役割も変更できます。変更は監査ログに記録されます。",
       "confirm": "{displayName}（@{handle}）の役割を「管理者」に変更する"
     },
     "demote": {
       "change": "一般に変更",
-      "label": "{displayName}を一般に変更",
+      "label": "{displayName}（@{handle}）を一般に変更",
       "title": "{displayName}（@{handle}）を一般に変更しますか？",
       "description": "管理者の権限がなくなります。変更は監査ログに記録されます。",
       "confirm": "{displayName}（@{handle}）の役割を「一般」に変更する"
@@ -2406,7 +2407,7 @@
   },
   "RevokeAccess": {
     "change": "ログインとトークンを失効",
-    "label": "{displayName}のログインとトークンを失効",
+    "label": "{displayName}（@{handle}）のログインとトークンを失効",
     "title": "{displayName}（@{handle}）のログインとトークンを失効させますか？",
     "description": "どの端末でもログアウトされ、これまでに発行した API トークンもすべて使えなくなります。元には戻せません。アカウントが有効なら、もう一度ログインして API トークンを発行し直せます。本人には通知されません。変更は監査ログに記録されます。",
     "confirm": "{displayName}（@{handle}）のログインと API トークンをすべて失効させる",
@@ -2418,7 +2419,7 @@
     "cancel": "キャンセル",
     "disable": {
       "change": "無効にする",
-      "label": "{displayName}を無効にする",
+      "label": "{displayName}（@{handle}）を無効にする",
       "title": "{displayName}（@{handle}）を無効にしますか？",
       "description": "すぐにログインできなくなり、API トークンも使えなくなります。公開したノートとコメントは残り、ノートは無効にしたあとでほかの人に引き継げます。あとから有効に戻せます。変更は監査ログに記録されます。",
       "confirm": "{displayName}（@{handle}）のアカウントを無効にする",
@@ -2426,7 +2427,7 @@
     },
     "reject": {
       "change": "却下",
-      "label": "{displayName}を却下",
+      "label": "{displayName}（@{handle}）を却下",
       "title": "{displayName}（@{handle}）を却下しますか？",
       "description": "このメールアドレスではログインできなくなります。本人には通知されません。あとから有効に戻せます。変更は監査ログに記録されます。",
       "confirm": "{displayName}（@{handle}）のログインを却下する",
@@ -2434,7 +2435,7 @@
     },
     "enable": {
       "change": "有効に戻す",
-      "label": "{displayName}を有効に戻す",
+      "label": "{displayName}（@{handle}）を有効に戻す",
       "title": "{displayName}（@{handle}）を有効に戻しますか？",
       "description": "もう一度ログインできるようになります。本人には通知されません。有効期限が切れていない API トークンも、また使えるようになります。前の API トークンを使えないままにするときは、先に「ログインとトークンを失効」を押してください。変更は監査ログに記録されます。",
       "confirm": "{displayName}（@{handle}）のアカウントを有効に戻す",
@@ -2443,7 +2444,7 @@
   },
   "TransferNotes": {
     "open": "ノートを引き継ぐ",
-    "label": "{displayName}のノートを引き継ぐ",
+    "label": "{displayName}（@{handle}）のノートを引き継ぐ",
     "title": "{displayName}（@{handle}）のノートを誰に引き継ぎますか？",
     "description": "持ち主が変わるのは、全員に公開したノートと、指定した人だけのノートです。非公開・未公開・ゴミ箱のノートは引き継ぎません。引き継いだ人は編集や公開範囲の変更ができ、公開前の下書きと変更履歴も見られます。引き継いだ人に通知は届きません。まとめて元に戻すことはできません。変更は監査ログに記録されます。",
     "recipient": "引き継ぐ人",

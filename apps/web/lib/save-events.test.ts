@@ -101,3 +101,17 @@ describe('自動保存の結果（updatedEvent）', () => {
     });
   });
 });
+
+it('認証を失ったら原稿の退避と、再ログインできないときの相談先を案内する', async () => {
+  const denied = await defined('UNAUTHORIZED', 401);
+  for (const event of [
+    updatedEvent(denied, wordsIn('Editor'), jaErrorText),
+    createdEvent('create', denied, wordsIn('Editor'), jaErrorText),
+  ]) {
+    expect(event).toMatchObject({
+      type: 'failed',
+      unknown: false,
+      message: expect.stringMatching(/原稿をコピー.*別のタブ.*ログイン.*管理者/),
+    });
+  }
+});
