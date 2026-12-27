@@ -125,7 +125,7 @@ const pendingField = StateField.define<readonly Pending[]>({
         next = [
           ...next,
           p.kind === 'insert' && previous?.kind === 'insert'
-            ? { ...p, batch: previous.batch, order: previous.order + 1 }
+            ? { ...p, batch: previous.batch, order: previous.order + 1, prefix: previous.prefix }
             : p,
         ];
       }
@@ -354,16 +354,17 @@ export function finishImageUpload(
   if (pending.kind === 'replace') return cancelImageUpload(state, key);
   // 送信中に取り消したものの区切りを残さない。後ろの添付から先に届くこともある。
   const to = pending.kind === 'insert' ? pending.to : pending.pos;
+  const prefix = pending.kind === 'insert' ? pending.prefix : '';
   let insert = markdown;
   if (separator) {
     const before = state.sliceDoc(state.doc.lineAt(pending.pos).from, pending.pos);
     const after = state.sliceDoc(to, state.doc.lineAt(to).to);
-    if (/\]\(\/files\/[^/\s()]+\/[^\s()]+\)$/.test(before)) insert = separator + insert;
+    if (!prefix && /\]\(\/files\/[^/\s()]+\/[^\s()]+\)$/.test(before)) insert = separator + insert;
     if (/^!?\[(?:\\.|[^\\\]])*\]\(\/files\/[^/\s()]+\/[^\s()]+\)/.test(after)) insert += separator;
   }
   // 入るまでカーソルを入る場所から動かしていなければ、カーソルを入れたものの後ろへ移す（続けて貼るものが後ろに並ぶ）
   const cursor = state.selection.main;
-  const text = pending.kind === 'insert' ? pending.prefix + insert : insert;
+  const text = prefix + insert;
   const follow = cursor.empty && cursor.head === to;
   return {
     changes: { from: pending.pos, to, insert: text },

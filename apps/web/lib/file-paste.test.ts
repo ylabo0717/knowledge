@@ -231,23 +231,36 @@ describe('filesTarget', () => {
   });
 
   it.each([
-    ['a', 'b'],
-    ['b', 'a'],
-  ])('選択中に続けて添付して %s、%s の順で届いても、選択を一度だけ置き換える', (first, second) => {
-    let state = stateOf('前«削除»後', pendingImages(wordsIn('BodyEditor')));
-    for (const key of ['a', 'b']) {
-      const { at, to, prefix } = filesTarget(state, state.selection.main);
-      state = state.update(startImageUploads([key], at, to, 'input', prefix)).state;
-    }
-    expect(state.doc.toString()).toBe('前削除後');
-    for (const key of [first, second]) {
-      const url = `/files/${key}/x.pdf`;
-      state = state.update(
-        finishImageUpload(state, key, { markdown: `[${key}](${url})`, url, separator: '\n' }) ?? {},
-      ).state;
-    }
-    expect(state.doc.toString()).toBe('前[a](/files/a/x.pdf)\n[b](/files/b/x.pdf)後');
-  });
+    ['前«削除»後', '前削除後', '前', '後'],
+    ['«»本文', '本文', '本文\n\n', ''],
+    ['«»[旧](/files/old/x.pdf)', '[旧](/files/old/x.pdf)', '[旧](/files/old/x.pdf)\n\n', ''],
+  ])(
+    '続けて添付しても選択の置き換えと段落の区切りは一度だけ（%s）',
+    (input, original, before, after) => {
+      for (const order of [
+        ['a', 'b'],
+        ['b', 'a'],
+      ]) {
+        let state = stateOf(input, pendingImages(wordsIn('BodyEditor')));
+        for (const key of ['a', 'b']) {
+          const untouched = key === 'a' && state.selection.main.empty;
+          const { at, to, prefix } = filesTarget(state, untouched ? null : state.selection.main);
+          state = state.update(startImageUploads([key], at, to, 'input', prefix)).state;
+        }
+        expect(state.doc.toString()).toBe(original);
+        for (const key of order) {
+          const url = `/files/${key}/x.pdf`;
+          state = state.update(
+            finishImageUpload(state, key, { markdown: `[${key}](${url})`, url, separator: '\n' }) ??
+              {},
+          ).state;
+        }
+        expect(state.doc.toString(), order.join(',')).toBe(
+          `${before}[a](/files/a/x.pdf)\n[b](/files/b/x.pdf)${after}`,
+        );
+      }
+    },
+  );
 
   it.each([true, false])(
     '先の添付を取り消しても区切りを残さない（先に失敗したか %s）',
