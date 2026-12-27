@@ -5,7 +5,7 @@ import { isDefinedError, safe } from '@orpc/client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import type { ReactNode } from 'react';
+import type { CompositionEvent, ReactNode } from 'react';
 import {
   useCallback,
   useEffect,
@@ -485,6 +485,18 @@ function Editor({
     }
   }, [note]);
 
+  // 題と本文には変換中の読みも入る。変換が長引いても、その読みを下書きに送らない。
+  const [composing, setComposing] = useState(false);
+  const composition = {
+    onCompositionStartCapture: ({ target, currentTarget }: CompositionEvent<HTMLElement>) => {
+      const inTitle = target === currentTarget;
+      const inBody = target instanceof Element && target.closest('[contenteditable="true"]');
+      if (inTitle || inBody) setComposing(true);
+    },
+    onCompositionEndCapture: () => setComposing(false),
+    onBlurCapture: () => setComposing(false),
+  };
+
   // 保存していない入力ができた時刻。保存を送るか、保存していない入力がなくなったら忘れる
   const unsavedSince = useRef<number | null>(null);
   useEffect(() => {
@@ -493,10 +505,11 @@ function Editor({
       return;
     }
     unsavedSince.current ??= performance.now();
+    if (composing) return;
     const delay = autosaveDelay(performance.now() - unsavedSince.current);
     const timer = setTimeout(() => fire({ type: 'save' }), delay);
     return () => clearTimeout(timer);
-  }, [state, fire]);
+  }, [state, fire, composing]);
 
   // 自動で保存していても押す人が多いので、すぐ保存する。ブラウザーの「ページを保存」は開かせない
   useShortcut('mod+s', () => fire({ type: 'saveNow' }), {
@@ -732,6 +745,7 @@ function Editor({
           />
         </div>
         <TitleInput
+          {...composition}
           aria-label={t('title')}
           placeholder={t('untitled')}
           maxLength={NOTE_TITLE_MAX_LENGTH}
@@ -784,7 +798,7 @@ function Editor({
           </p>
         }
       >
-        <div ref={editorArea} className="contents">
+        <div ref={editorArea} className="contents" {...composition}>
           <MarkdownEditor
             ref={editor}
             writer={userId}

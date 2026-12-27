@@ -272,6 +272,52 @@ describe('書いている間の自動保存', () => {
     });
   const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
 
+  const compose = (field: Element, event: 'compositionstart' | 'compositionend') =>
+    act(async () => {
+      field.dispatchEvent(new CompositionEvent(event, { bubbles: true }));
+    });
+
+  it('題の変換中は前の入力の保存も待ち、変換を確定した題を送る', async () => {
+    await start();
+    const field = title();
+    if (!field) throw new Error('題の欄がない');
+    const sent: string[] = [];
+    vi.stubGlobal('fetch', async (request: Request) => {
+      sent.push((await request.clone().json()).title);
+      return acceptNote(request);
+    });
+    await type('申請');
+    await pass(1000);
+    await compose(field, 'compositionstart');
+    await type('申請しょ');
+    await pass(10000);
+    expect(sent).toEqual([]);
+    await type('申請書');
+    await compose(field, 'compositionend');
+    await pass(0);
+    expect(sent).toEqual(['申請書']);
+  });
+
+  it('本文の変換を取り消したら、読みを送らず、その後の入力を保存する', async () => {
+    await start();
+    const field = body();
+    const view = field && EditorView.findFromDOM(field as HTMLElement);
+    if (!view) throw new Error('本文の欄がない');
+    const write = (insert: string) =>
+      act(async () => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert } }));
+    await compose(field, 'compositionstart');
+    await write('よみ');
+    await pass(2000);
+    expect(creations()).toBe(0);
+    await write('');
+    await compose(field, 'compositionend');
+    await pass(2000);
+    expect(creations()).toBe(0);
+    await write('本文');
+    await pass(1500);
+    expect(creations()).toBe(1);
+  });
+
   it('手を止めずに打ち続けていても、10 秒で保存する', async () => {
     await start();
     for (let second = 1; second <= 9; second++) {
