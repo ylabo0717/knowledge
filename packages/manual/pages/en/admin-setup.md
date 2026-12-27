@@ -39,3 +39,5 @@ When you're done, ask someone else to log in.
 Under **General**, set **Profile email addresses** to **Only the account holder and admins** or **Everyone signed in**, then select **Save**. This also applies to the API. It does not affect sign-in or email notifications.
 
 New installations limit visibility to the account holder and admins. Upgraded installations keep email addresses visible to everyone signed in.
+
+Usernames are based on the part of the email address before the @ sign. Anyone who knows the domain may be able to guess the address from the username.
