@@ -1,5 +1,5 @@
 import { notesZip } from '@knowledge/contract';
-import { exportPublicNotes, type PublicNote } from '@knowledge/core';
+import { exportPublicNotes, FILE_ID_PATTERN, type PublicNote } from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import { makeZip } from 'client-zip';
 import { Hono } from 'hono';
@@ -56,8 +56,25 @@ async function* zipFiles(notes: Awaited<ReturnType<typeof exportPublicNotes>>, w
   }
 }
 
+const ATTACHMENT_URL = new RegExp(
+  String.raw`(?:^|[\s(<])((?:https?://[^/\\\s]+)?${FILE_ID_PATTERN}[^/\\\s)?#<>"]+)(?=[\s)?#>]|$)`,
+  'gi',
+);
+
+function omittedAttachments(body: string, webOrigin: string): string[] {
+  const urls = new Map<string, string>();
+  for (const [, path = '', id = ''] of body.matchAll(ATTACHMENT_URL)) {
+    const url = URL.parse(path, webOrigin);
+    if (url?.origin !== webOrigin || url.pathname.endsWith('/')) continue;
+    const key = id.toLowerCase();
+    if (!urls.has(key)) urls.set(key, `${webOrigin}${url.pathname}`);
+  }
+  return [...urls.values()];
+}
+
 /** ノート 1 件のファイル。値は JSON の書き方（YAML としても正しい）で書き、題に改行や --- があっても先頭の YAML の外に出さない */
 function markdownFile(note: PublicNote, webOrigin: string): string {
+  const attachments = omittedAttachments(note.body, webOrigin);
   const meta = {
     id: note.id,
     number: note.number,
@@ -70,6 +87,7 @@ function markdownFile(note: PublicNote, webOrigin: string): string {
     ai_generated: note.aiGenerated,
     last_edited_by: note.lastEditedByType,
     status: note.status,
+    ...(attachments.length > 0 && { omitted_attachments: attachments }),
   };
   const lines = Object.entries(meta).map(([key, value]) => `${key}: ${JSON.stringify(value)}`);
   return `---\n${lines.join('\n')}\n---\n\n${note.body}`;

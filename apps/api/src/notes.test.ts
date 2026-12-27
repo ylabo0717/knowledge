@@ -1197,6 +1197,28 @@ describe('GET /notes.zip', () => {
     expect(parse(files.get(`${number + 1}.md`)?.text).markdown).toBe('二つ目の本文');
   });
 
+  it('本文を変えず、同梱しない添付を元サイトの絶対 URL で 1 件ずつ YAML に載せる', async () => {
+    const { user, request, createPublished } = setup();
+    const pdf = '/files/11111111-1111-4111-8111-111111111111/%E8%B3%87%E6%96%99%201.pdf';
+    const image = '/files/22222222-2222-4222-8222-222222222222/figure.png';
+    const origin = 'https://knowledge.example.com';
+    const body = [
+      `[資料](${pdf})`,
+      `![図](${image})`,
+      `[再掲](${origin}${pdf})`,
+      '[外部](https://other.example.com/files/33333333-3333-4333-8333-333333333333/a.pdf)',
+      '[不正なパス](/files/44444444-4444-4444-8444-444444444444/../../admin)',
+    ].join('\n');
+    await createPublished(user('alice').token(), { title: '添付あり', markdown: body });
+
+    const res = await request('/notes.zip', user('bob').token({ scopes: ['notes:read'] }));
+    const files = readZip(await res.arrayBuffer());
+    expect([...files.keys()]).toEqual(['1.md']);
+    const { meta, markdown } = parse(files.get('1.md')?.text);
+    expect(meta.omitted_attachments).toEqual([`${origin}${pdf}`, `${origin}${image}`]);
+    expect(markdown).toBe(body);
+  });
+
   it('題や表示名に引用符・コロン・改行・--- があっても、先頭の YAML の外に出ない', async () => {
     const { user, request, notes, createPublished } = setup();
     const alice = user('alice');
