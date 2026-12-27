@@ -189,7 +189,8 @@ async function Insights() {
           </EmptyState>
         ) : (
           <ClientMessages names={['RankedTable']}>
-            <RollupNotice startedAt={insights.rollupStartedAt} />
+            {/* API の更新前に届いた応答にも時刻はない。 */}
+            <RollupNotice startedAt={insights.rollupStartedAt ?? null} />
             <NoteTable notes={insights.notes} />
           </ClientMessages>
         )}

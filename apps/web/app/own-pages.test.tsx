@@ -27,6 +27,7 @@ const api = {
   me: {
     get: async () => ({ ...alice, ...profile }),
     insights: async () => ({
+      rollupStartedAt: undefined as string | undefined,
       inheritedCount: 0,
       contributions: [],
       contributionPeriod: { from: '2025-11-27', to: '2026-11-26' },
@@ -128,6 +129,7 @@ it('担当する4件のうち引き継ぎ3件と現在全員に公開してい�
   const insights = await api.me.insights();
   vi.spyOn(api.me, 'insights').mockResolvedValueOnce({
     ...insights,
+    rollupStartedAt: '2026-11-25T15:20:00Z',
     inheritedCount: 3,
     notes: [1, 2, 3, 4].map((number) => ({
       ...untitled(`n-${number}`),
@@ -141,6 +143,7 @@ it('担当する4件のうち引き継ぎ3件と現在全員に公開してい�
     })) as never[],
   });
   const html = await htmlOf(<MyPage />);
+  expect(html).toContain('2026/11/26 0:20 JST');
   expect(html).toContain('自分が作成 1 件、引き継ぎ 3 件。現在、全員に公開中 3 件。');
 });
 
