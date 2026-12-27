@@ -250,8 +250,15 @@ describe('挿入の候補を開く場所', () => {
     // 変換する前のかなでも絞る
     expect(labels(complete('/ひょう«»'))).toEqual(['表']);
     expect(labels(complete('/message«»'))).toEqual(['補足']);
-    expect(labels(complete('/ひな形«»'))).toEqual(['ひな形：トラブル対応', 'ひな形：手順書']);
-    expect(labels(complete('/現象«»'))).toEqual(['ひな形：トラブル対応']);
+    expect(labels(complete('/ひな形«»'))).toEqual([
+      'ひな形：やってみた',
+      'ひな形：入門・解説',
+      'ひな形：作ったもの',
+      'ひな形：ハマったこと',
+    ]);
+    expect(labels(complete('/原因«»'))).toEqual(['ひな形：ハマったこと']);
+    expect(labels(complete('/試してみた«»'))).toEqual(['ひな形：やってみた']);
+    expect(labels(complete('/はまったこと«»'))).toEqual(['ひな形：ハマったこと']);
   });
 
   it('当たる候補がなければ開かない（行頭に書いたパス）', () => {
@@ -344,11 +351,17 @@ describe('候補を選ぶと Markdown を入れる', () => {
   });
 
   it('ひな形は見出しを並べ、最初の節の中にカーソルを置く', () => {
-    expect(pick('/«»', 'ひな形：トラブル対応')).toBe(
-      '## 現象\n\n«»\n\n## 確認したこと\n\n## 解決方法',
+    expect(pick('/«»', 'ひな形：やってみた')).toBe(
+      '## はじめに\n\n«»\n\n## 環境\n\n## 試したこと\n\n## 結果\n\n## まとめ\n\n## 参考',
     );
-    expect(pick('/«»', 'ひな形：手順書')).toBe(
-      '## 目的\n\n«»\n\n## 前提\n\n## 手順\n\n1. \n\n## 確認',
+    expect(pick('/«»', 'ひな形：入門・解説')).toBe(
+      '## はじめに\n\n«»\n\n## ○○とは\n\n## 基本の使い方\n\n## 注意点\n\n## まとめ\n\n## 参考',
+    );
+    expect(pick('/«»', 'ひな形：作ったもの')).toBe(
+      '## はじめに\n\n«»\n\n## 作ったもの\n\n## 使った技術\n\n## 工夫したところ\n\n## 今後やりたいこと',
+    );
+    expect(pick('/«»', 'ひな形：ハマったこと')).toBe(
+      '## 起きたこと\n\n«»\n\n## 環境\n\n## 原因\n\n## 解決方法\n\n## 参考',
     );
   });
 

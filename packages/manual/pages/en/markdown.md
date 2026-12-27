@@ -9,7 +9,7 @@ In the text area, select an empty line.
 ![The editor with the Insert list open, with numbers on Insert and the list](/manual/en/markdown-insert.png)
 
 1. Select **Insert** to see what you can add. You can also type `/` on an empty line.
-2. Choose an item. There are headings, tables, code, and note boxes, and also templates such as a how-to guide.
+2. Choose an item. There are headings, tables, code, and note boxes, and also templates for things like trying something out or introducing a topic.
 
 When you select some text, buttons appear for making it bold or turning it into a link.
 
