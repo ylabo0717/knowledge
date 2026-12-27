@@ -47,7 +47,7 @@ function setup(ids: string[]) {
     now = new Date(start.getTime() + hours * HOUR);
     return deleteUnusedAttachments(deps);
   };
-  return { files, inNotes, inComments, siteGuide, runAt };
+  return { deps, files, inNotes, inComments, siteGuide, runAt };
 }
 
 describe('deleteUnusedAttachments', () => {
@@ -73,6 +73,20 @@ describe('deleteUnusedAttachments', () => {
     s.siteGuide.stored = { texts: {}, files };
     expect(await s.runAt(25)).toBe(0);
     expect(await s.runAt(49)).toBe(1);
+  });
+
+  it('調べている途中で案内に入れたファイルも、まだ調べていなければ消さない', async () => {
+    const id = '018f0000-0000-7000-8000-000000000001';
+    const s = setup([...Array.from({ length: 5000 }, (_, i) => `0-${i}`), id]);
+    await s.runAt(0);
+    const { deleteUnused } = s.deps.attachments;
+    s.deps.attachments.deleteUnused = async (...args) => {
+      const ja = { markdown: `![図](/files/${id}/a.png)`, html: '', updatedAt: '' };
+      s.siteGuide.stored = { texts: { ja }, files: [{ attachmentId: id, writerId: 'u-1' }] };
+      return deleteUnused(...args);
+    };
+    expect(await s.runAt(24)).toBe(5000);
+    expect([...s.files.keys()]).toEqual([id]);
   });
 
   it('使われなくなってから 24 時間を数え、その間にまた使われたら消さない', async () => {

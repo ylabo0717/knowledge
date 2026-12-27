@@ -1717,6 +1717,14 @@ describe('previewMarkdown', () => {
     expect(created).toEqual([]);
   });
 
+  it('publicLinks なら、内部リンクはだれでも読めるノートだけに解決する', async () => {
+    const { deps, resolveQueries } = setup();
+    await previewMarkdown(deps, human, '[[設計]]', { publicLinks: true });
+    expect(resolveQueries).toEqual([
+      { refs: [{ kind: 'title', title: '設計' }], readableBy: null },
+    ]);
+  });
+
   it('@ユーザー名 は、いる人へのリンクにする', async () => {
     const { deps } = setup();
     expect(await previewMarkdown(deps, human, '@bob と @nobody へ')).toEqual({

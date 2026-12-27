@@ -544,7 +544,7 @@ const USAGE_BATCH = 5000;
  * 使われていないことに気づいた時刻を記録し、24 時間後もそのままなら消す。使われ始めたら記録を消すので、数え直しになる。
  * 途中で止まっても、次の回がいまの状態から調べ直す。実体は、同じトランザクションで書く予約からジョブ（cleanUpStorage）が消す
  * 使われていないと調べてから消すまでの短い間に、その URL をどれかに書いて保存すると、使っているのに消える。
- * まれなうえ、ノートなら編集できる人に表示できない添付の案内が出る（ほかには出ない）ので、
+ * まれなうえ、ノートと「このサイトについて」なら、編集する人に表示できない添付の案内が出る（コメントには出ない）ので、
  * 保存と添付の行のロックをモジュールをまたいで組み合わせてまでは防がない
  */
 export async function deleteUnusedAttachments(
@@ -552,7 +552,6 @@ export async function deleteUnusedAttachments(
 ): Promise<number> {
   const now = deps.clock.now();
   const since = new Date(now.getTime() - KEEP_UNUSED_MS);
-  const inSiteGuide = new Set((await siteGuideFiles(deps)).map((file) => file.attachmentId));
   let deleted = 0;
   let after: string | null = null;
   for (;;) {
@@ -563,7 +562,9 @@ export async function deleteUnusedAttachments(
     const used = new Set(await deps.notes.usedAttachmentIds(ids));
     const rest = ids.filter((id) => !used.has(id));
     for (const id of await deps.comments.usedAttachmentIds(rest)) used.add(id);
-    for (const id of rest) if (inSiteGuide.has(id)) used.add(id);
+    for (const { attachmentId } of await siteGuideFiles(deps)) {
+      if (rest.includes(attachmentId)) used.add(attachmentId);
+    }
     const unused = rest.filter((id) => !used.has(id));
     await deps.attachments.recordUsage({ used: [...used], unused }, now);
     deleted += await deps.attachments.deleteUnused(unused, since, now);

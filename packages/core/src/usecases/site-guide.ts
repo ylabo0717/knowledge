@@ -114,9 +114,8 @@ export async function updateSiteGuide(
         continue;
       }
       const rendered = await deps.markdown.render(markdown, {
-        ...resolversFor(deps, viewer.userId),
         // だれでも読むページなので、保存する人にだけ読めるノートへはリンクしない。ノートがあることと ID も知らせない
-        links: (refs) => deps.notes.resolveLinks(refs, null),
+        ...resolversFor(deps, viewer.userId, null),
         files: (ids) =>
           deps.attachments.findUploaded(files.filter((f) => ids.includes(f.attachmentId))),
       });

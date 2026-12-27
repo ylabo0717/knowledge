@@ -9,7 +9,10 @@ import { WithMessages } from '../../../../i18n/testing';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
 const update = vi.hoisted(() => vi.fn());
-vi.mock('../../../../lib/api', () => ({ browserApi: { admin: { siteGuide: { update } } } }));
+const preview = vi.hoisted(() => vi.fn(async () => ({ html: '<p>変換した案内</p>' })));
+vi.mock('../../../../lib/api', () => ({
+  browserApi: { admin: { siteGuide: { update } }, preview },
+}));
 
 import { asksBeforeUnload } from '../../../../lib/testing/asks-before-unload';
 import { SiteGuideForm } from './site-guide-form';
@@ -65,6 +68,17 @@ const selected = (tabs = '編集する言語') =>
   document.querySelector(`[aria-label="${tabs}"] [aria-selected=true]`)?.textContent;
 
 describe('SiteGuideForm', () => {
+  it('プレビューは、保存したときと同じく、だれでも読めるノートだけにリンクする', async () => {
+    const tab = [...document.querySelectorAll<HTMLElement>('[role=tab]')].find(
+      (el) => el.textContent === 'プレビュー' && el.closest('[hidden]') === null,
+    );
+    await act(async () => tab?.click());
+    expect(preview).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ markdown: opened.ja, publicLinks: true }),
+    );
+    expect(document.body.textContent).toContain('変換した案内');
+  });
+
   it('欄の外に落とすファイルは、開いている言語の欄が受ける', async () => {
     const drag = async () => {
       const event = new Event('dragover', { cancelable: true });

@@ -160,6 +160,7 @@ function GuideBody({
     <NoteBody
       label={label}
       previewIdPrefix={previewIdPrefix}
+      publicLinks
       userId={writer.userId}
       markdown={markdown}
       editorArea={editorArea}
