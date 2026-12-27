@@ -53,7 +53,7 @@ const pageOf = (userId: string, note: NoteDraft | null = null) => (
 );
 const page = pageOf(ME.id);
 const title = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]');
-const body = () => document.querySelector('.cm-content');
+const body = () => document.querySelector<HTMLElement>('.cm-content');
 const button = (name: string) =>
   [...document.querySelectorAll('button')].find((b) => b.textContent === name);
 
@@ -407,18 +407,55 @@ describe('書いている間の自動保存', () => {
     expect(creations()).toBe(1);
   });
 
+  it('未保存の表示から原稿を控えて、同じ行で再試行できる。別の利用者には残さない', async () => {
+    await start();
+    const view = EditorView.findFromDOM(body() ?? document.body);
+    const markdown = Array.from({ length: 72 }, (_, i) => `点検${i + 1}`).join('\n');
+    const anchor = markdown.indexOf('点検69') + 4;
+    await act(async () =>
+      view?.dispatch({ changes: { from: 0, insert: markdown }, selection: { anchor } }),
+    );
+    await pass(1500);
+    const writeText = vi.fn(async (_: string) => {});
+    vi.stubGlobal('navigator', {
+      platform: navigator.platform,
+      userAgent: navigator.userAgent,
+      clipboard: { writeText },
+    });
+    await act(async () => button('保存できていません')?.click());
+    await pass(500);
+    const press = (name: string) =>
+      act(async () =>
+        [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button')]
+          .find((b) => b.textContent === name)
+          ?.click(),
+      );
+    await press('手元の原稿をコピー');
+    expect(writeText.mock.calls[0]?.[0]).toContain(markdown);
+    await press('再試行');
+    await pass(0);
+    expect(creations()).toBe(2);
+    expect(view?.state.selection.main.head).toBe(anchor);
+    expect(document.activeElement).toBe(body());
+    await act(async () => root.render(pageOf('0197f000-0000-7000-8000-00000000000b')));
+    expect(EditorView.findFromDOM(body() ?? document.body)?.state.doc.toString()).toBe('');
+  });
+
   it('通信が切れて保存できなかった原稿を、通信が戻ったら保存し直す', async () => {
     await start();
     await type('手順書');
     await pass(1500);
     expect(creations()).toBe(1);
     expect(document.body.textContent).toContain('保存できていません');
+    expect(document.body.textContent).toContain('通信の復帰');
     const created = vi.fn(acceptNote);
     vi.stubGlobal('fetch', created);
     await act(async () => {
       window.dispatchEvent(new Event('online'));
     });
     await pass(0);
+    await pass(5000);
+    expect(created.mock.calls.filter(([input]) => input.method === 'POST')).toHaveLength(1);
     expect(new URL(created.mock.calls[0]?.[0].url ?? '').pathname).toBe('/api/v1/notes');
     expect(document.body.textContent).toContain('保存済み');
   });
