@@ -126,6 +126,32 @@ test('トップからリンクで開いたノートでも、本文の表示を�
   await expect(body).toHaveCSS('font-size', '20px');
 });
 
+test('特大で表を右端まで送っても、申請番号と同じ行の氏名が見える', async ({ writer, reader }) => {
+  const id = await published(writer, {
+    title: unique('申請一覧'),
+    markdown: [
+      '| 氏名 | 所属 | 受付年月日 | 研修会場 | 申請状況 | 申請番号 |',
+      '| --- | --- | --- | --- | --- | --- |',
+      '| 田中 | 管理部 | 2026/12/27 | 東京本社 | 承認済み | 1234567 |',
+    ].join('\n'),
+  });
+  await reader.goto(`/notes/${id}`);
+  await reader.getByRole('button', { name: '表示を調整' }).click();
+  await reader.getByRole('radiogroup', { name: '文字の大きさ' }).getByText('特大').click();
+  await reader.keyboard.press('Escape');
+  await reader.setViewportSize({ width: 320, height: 640 });
+  const table = reader.getByRole('table', { name: /申請番号/ });
+  await expect(table).toHaveCSS('font-size', '19px');
+  await table.scrollIntoViewIfNeeded();
+  await table.focus();
+  for (let i = 0; i < 25; i++) await reader.keyboard.press('ArrowRight');
+  await expect(table.getByRole('cell', { name: '1234567' })).toBeInViewport({ ratio: 0.99 });
+  await expect(table.getByRole('columnheader', { name: '申請番号' })).toBeInViewport({
+    ratio: 0.99,
+  });
+  await expect(table.getByRole('cell', { name: '田中' })).toBeInViewport({ ratio: 0.99 });
+});
+
 // 戻る・進むと、隠れて残った前の画面の関わりは本物のブラウザーでしか再現しないので、ここで確かめる
 test('新しく書いたノートが、「戻る」で来た自分のノートの一覧に出る', async ({ writer }) => {
   await writer.goto('/me/notes');

@@ -966,6 +966,7 @@
     "image": "Image",
     "figure": "Figure",
     "codeNamed": "Code: {filename}",
+    "scrollTable": "Scroll {direction, select, start {left} end {right} other {left or right}}.",
     "code": "Code",
     "math": "Math"
   },
