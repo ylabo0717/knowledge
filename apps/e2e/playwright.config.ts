@@ -41,7 +41,7 @@ export default defineConfig({
     timezoneId: 'Asia/Tokyo',
     screenshot: 'only-on-failure',
   },
-  // 全ページの巡回だけは、1 度用意したデータを使い回す。sweep でないものはすべて flows に入る
+  // 全ページの巡回と、管理者のログインを共有して設定を変えずに操作するテストは sweep にまとめる。それ以外は flows に入る
   projects: [
     { name: 'sweep-data', testMatch: 'sweep-data.setup.ts', teardown: 'sweep-data-cleanup' },
     { name: 'sweep-data-cleanup', testMatch: 'sweep-data.teardown.ts' },
