@@ -1281,6 +1281,10 @@
     "unavailableImageLabel": "表示できない画像 {name}"
   },
   "Attachment": {
+    "textFailed": "文字を読み込めませんでした。",
+    "source": "元のノートへ",
+    "partial": "先頭部分だけを表示しています。",
+    "textPending": "文字を読み込んでいます。しばらくしてから再読み込みしてください。",
     "download": "ダウンロード",
     "pending": "PDF を読み込んでいます。1 分ほどしてから、このページを再読み込みしてください。",
     "unreadable": "この PDF は、壊れているかパスワードが掛かっているため表示できません。ダウンロードして開いてください。",
@@ -1288,6 +1292,10 @@
     "previewUnavailable": "このファイルはプレビューできません。ダウンロードして開いてください。"
   },
   "AttachmentViewer": {
+    "previousMatch": "前の一致ページ",
+    "nextMatch": "次の一致ページ",
+    "noText": "このページに埋め込み文字はありません。",
+    "textFailed": "このページの文字を読み取れませんでした。",
     "download": "ダウンロード",
     "fullscreen": "全画面",
     "page": "{number} / {numPages} ページ",

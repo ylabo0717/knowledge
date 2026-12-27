@@ -31,7 +31,11 @@ const PAGES: Record<string, (places: Places) => string | string[]> = {
   '/admin/usage/read': () => '/admin/usage/read',
   '/admin/usage/write': () => '/admin/usage/write',
   '/admin/webhooks': () => '/admin/webhooks',
-  '/attachments/[id]': ({ attachment }) => `/attachments/${attachment}`,
+  '/attachments/[id]': ({ attachment, pdf, csv, note }) => [
+    `/attachments/${attachment}`,
+    `/attachments/${pdf}?source=${note}`,
+    `/attachments/${csv}?source=${note}`,
+  ],
   '/bookmarks': () => '/bookmarks',
   '/books': () => ['/books', '/books?q=never_ends_404'],
   '/books/[id]': ({ book }) => `/books/${book}`,
@@ -252,6 +256,13 @@ async function problems(page: Page, path: string, largeText: boolean): Promise<s
     name: /^(ページを表示できませんでした|ページが見つかりません|Couldn't show the page|Page not found)$/,
   });
   if ((await failed.count()) > 0) errors.push(await failed.first().innerText());
+  if (path.startsWith('/attachments/')) {
+    const { pdf, csv } = savedPlaces();
+    if (path.startsWith(`/attachments/${pdf}?`))
+      await expect(page.locator('main section p').filter({ hasText: 'Paper' })).toHaveCount(2);
+    if (path.startsWith(`/attachments/${csv}?`))
+      await expect(page.locator('main pre')).toContainText('item,qty');
+  }
   errors.push(...(await inspect(page)));
   if (largeText) {
     const large = await withLargeText(page, async () => [

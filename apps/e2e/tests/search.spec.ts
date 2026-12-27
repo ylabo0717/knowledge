@@ -42,7 +42,10 @@ test('同じ語を含む添付をまとめて示し、2 番目のファイルを
     files.push({ ...file, name, link: `[集計表${version}](${file.url})` });
   }
   const title = unique('集計');
-  await published(writer, { title, markdown: files.map((file) => file.link).join('\n\n') });
+  const id = await published(writer, {
+    title,
+    markdown: files.map((file) => file.link).join('\n\n'),
+  });
   await withBoss((boss) => boss.send('attachments.read-contents'));
   const main = writer.getByRole('main');
   const search = (q: string) =>
@@ -57,13 +60,18 @@ test('同じ語を含む添付をまとめて示し、2 番目のファイルを
   for (const file of files)
     await expect(main.getByRole('link', { name: file.name })).toHaveAttribute(
       'href',
-      `/attachments/${file.id}`,
+      `/attachments/${file.id}?source=${id}`,
     );
   const second = files[1];
   if (!second) throw new Error('2 番目のファイルがありません');
   await main.getByRole('link', { name: second.name }).click();
-  await expect(writer).toHaveURL(new RegExp(`/attachments/${second.id}$`));
+  await expect(writer).toHaveURL(`/attachments/${second.id}?source=${id}`);
   await expect(writer.getByRole('heading', { name: second.name })).toBeVisible();
+  await expect(main.locator('pre mark')).toHaveText(q);
+  await expect(main.getByRole('link', { name: '元のノートへ' })).toHaveAttribute(
+    'href',
+    `/notes/${id}`,
+  );
   await search(second.name);
   await expect(main.getByRole('link', { name: title })).toBeVisible();
   await search(unique('missing'));

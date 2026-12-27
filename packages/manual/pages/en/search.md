@@ -2,6 +2,8 @@
 
 You can find notes by words, tags, or people's names. You can also search by filename or by text extracted from an attachment.
 
+When text in a PDF matches your search, open the filename in the same tab to jump to the first matching page. Follow the links to the previous or next matching page. You can select and copy text below each page. For CSV and other plain text files, the viewer shows up to the first 100,000 characters. Choose “Source note” to return to the note that links to the file.
+
 ## Search by words
 
 Select **Search** at the top of the page. You can also press Ctrl+K (⌘K on a Mac).
