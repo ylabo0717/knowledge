@@ -24,6 +24,7 @@ export const bodyLang = (text: string): Locale =>
  */
 export function fillBodyWords(html: string, t: Words<'BodyWords'>, locale: Locale): string {
   const lang = ` lang="${locale}"`;
+  // 目次や改訂後の候補と同じ番号を付けるため、リンクを持つ見出しを本文の順に数える。
   const names: string[] = [];
   if (html.includes('heading-anchor')) {
     for (const match of html.matchAll(PLACES)) if (match[3] !== undefined) names.push(match[3]);

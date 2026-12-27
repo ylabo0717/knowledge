@@ -550,6 +550,7 @@ it.each([
   ['#判定-1', true],
   ['/notes/abc#%E5%88%A4%E5%AE%9A-1', true],
   ['/notes/abc?revision=1&heading=判定-1', false],
+  ['/notes/abc/revisions/1?view=full#判定', false],
 ])('バージョンのない節へのリンクだけ公開前に知らせる %s', async (href, warn) => {
   await show(
     unpublished({ markdown: `[再検査](${href})` }),

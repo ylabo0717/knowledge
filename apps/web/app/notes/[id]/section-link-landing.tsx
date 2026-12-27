@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { browserApi, type Note } from '../../../lib/api';
+import { readBodyText } from '../../../lib/body-quote';
 import {
   parseSearchOrigin,
   recheckedHeading,
@@ -25,18 +26,28 @@ const RECHECK_LIMIT = 100;
 /** 移らずに本文の上で知らせること。lost は、検索から来て確かめ直したが、どの節か分からなかったとき */
 type Notice =
   | (Extract<SectionLanding, { kind: 'revised' }> & {
-      choices: { anchor: string; label: string; excerpt: string }[];
+      choices: ReturnType<typeof sectionChoices>;
     })
   | Extract<SectionLanding, { kind: 'missing' }>
   | { kind: 'lost'; back: string };
+
+export function sectionChoices(headings: Note['headings'], name: string) {
+  const candidates = headings.filter((h) => h.text === name);
+  const names = headingLabels(candidates.map((h) => h.text));
+  return candidates.map(({ anchor, text }, i) => ({
+    anchor,
+    label: names[i] ?? text,
+    excerpt: candidates.length > 1 ? sectionExcerpt(anchor) : '',
+  }));
+}
 
 function sectionExcerpt(anchor: string) {
   const heading = document.getElementById(anchor);
   if (!heading?.closest('.note-body[data-heading-links]')) return '';
   let next = heading.nextElementSibling;
-  while (next && !next.matches('h1,h2,h3,h4,h5,h6')) {
+  while (next && !next.matches('h1,h2,h3,h4,h5,h6,section[data-footnotes],.note-connections')) {
     if (!next.matches('.section-connections,details,[hidden]')) {
-      const text = next.textContent?.trim();
+      const text = readBodyText(next).text.trim();
       if (text) return text.slice(0, 80);
     }
     next = next.nextElementSibling;
@@ -99,16 +110,7 @@ function Landing({ id, revision, headings, author, link, hasToc }: LandingProps)
         // URL に # があれば（ページの中で移ってから読み込み直したなど）そちらを優先し、読む人がもう送っていれば移らない
         if (location.hash === '' && window.scrollY === 0) landOn(landing.heading);
       } else if (landing.kind === 'revised') {
-        const candidates = headings.filter((h) => h.text === landing.text);
-        const names = headingLabels(candidates.map((h) => h.text));
-        setNotice({
-          ...landing,
-          choices: candidates.map(({ anchor, text }, i) => ({
-            anchor,
-            label: names[i] ?? text,
-            excerpt: candidates.length > 1 ? sectionExcerpt(anchor) : '',
-          })),
-        });
+        setNotice({ ...landing, choices: sectionChoices(headings, landing.text) });
       } else {
         setNotice(landing);
       }

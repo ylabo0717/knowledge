@@ -1,5 +1,6 @@
 import type { Note } from './api';
 
+/** 目次とリンクの読み上げ名、改訂後の候補で同じ節を選べるよう、目次から深い見出しを除く前に本文全体で同名の順番を振る。 */
 export function headingLabels(names: string[]): string[] {
   const totals = new Map<string, number>();
   for (const name of names) totals.set(name, (totals.get(name) ?? 0) + 1);

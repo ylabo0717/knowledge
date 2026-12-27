@@ -665,7 +665,8 @@ function UnresolvedLinks({ html }: { html: string }) {
       )
         continue;
       const target = new URL(href, location.origin);
-      if (target.hash) sections.add(link.textContent.trim() || target.hash);
+      if (target.hash && (href.startsWith('#') || /^\/notes\/[^/]+\/?$/.test(target.pathname)))
+        sections.add(link.textContent.trim() || target.hash);
     }
     const titles = [
       ...new Set(
