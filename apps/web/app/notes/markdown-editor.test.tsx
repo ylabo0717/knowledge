@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { IMAGE_MAX_BYTES } from '@knowledge/contract';
+import { renderNote } from '@knowledge/markdown';
 import { EditorView } from 'codemirror';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -31,6 +32,7 @@ vi.mock('./photo-dialog', () => ({
 import { WithMessages } from '../../i18n/testing';
 import { finishImageUpload, startImageUploads } from '../../lib/pending-images';
 import { parseView } from '../../lib/testing/parsed-state';
+import { BodyCopy } from '../body-copy';
 import { MarkdownEditor } from './markdown-editor';
 
 let root: Root;
@@ -533,10 +535,10 @@ it.each(['- ', '1. '])('項目の間に空行のあるリストも全体を字�
   expect(view.state.doc.toString()).toBe(doc);
 });
 
-async function pasteTable(text: string, html: string) {
-  await render('前後');
+async function pasteTable(text: string, html: string, prefix = '前') {
+  await render(`${prefix}後`);
   await step(() => {
-    editorView().dispatch({ selection: { anchor: 1 } });
+    editorView().dispatch({ selection: { anchor: prefix.length } });
     const paste = new Event('paste', { bubbles: true, cancelable: true });
     Object.assign(paste, {
       clipboardData: { files: [], getData: (mime: string) => (mime === 'text/html' ? html : text) },
@@ -558,7 +560,7 @@ it('表にした直後に原文に戻しても、前後の文を残して選び�
   );
   await press('2行 × 2列を表にする');
   expect(document.body.textContent).toContain('表に変換しました');
-  await press('原文に戻す');
+  await press('変換前の文字に戻す');
   expect(editorView().state.doc.toString()).toBe('前部品\t数\n弁\t2後');
   await press('2行 × 2列を表にする');
   expect(editorView().state.doc.toString()).toBe(
@@ -572,7 +574,86 @@ it('表を変換したあとで画像を添付したら、画像を取り消さ�
     '<table><tr><td>部品</td><td>数</td></tr><tr><td>弁</td><td>2</td></tr></table>',
   );
   await press('2行 × 2列を表にする');
-  expect(document.body.textContent).toContain('原文に戻す');
+  expect(document.body.textContent).toContain('変換前の文字に戻す');
   await step(() => editorView().dispatch(startImageUploads(['k'], 0, 0, 'input.paste')));
-  expect(document.body.textContent).not.toContain('原文に戻す');
+  expect(document.body.textContent).not.toContain('変換前の文字に戻す');
+});
+
+const examples = '項目\t値\n係数\t102\n使用中止\tB-21\n識別子\t__init__\n見本\t[[製造用語]]';
+const exampleTable =
+  '<table><tr><th>項目</th><th>値</th></tr><tr><td>係数</td><td>10<sup>2</sup></td></tr><tr><td>使用中止</td><td><del>B-21</del></td></tr><tr><td>識別子</td><td>__init__</td></tr><tr><td>見本</td><td>[[製造用語]]</td></tr></table>';
+async function publishedPaste() {
+  const result = await renderNote(editorView().state.doc.toString(), {
+    resolveTitle: () => '0190c3a2-1111-7000-8000-00000000000a',
+  });
+  return { links: result.links, doc: new DOMParser().parseFromString(result.html, 'text/html') };
+}
+
+it.each([false, true])(
+  '貼った直後と表から戻した後に、書式とリンクの違いを示し、見本なら記号を保つ（表から戻す %s）',
+  async (restore) => {
+    await pasteTable(examples, exampleTable);
+    if (restore) {
+      await press('5行 × 2列を表にする');
+      expect(document.body.textContent).toContain('戻すと');
+      expect(document.body.textContent).toContain('リンクになり、相手に通知');
+      await press('変換前の文字に戻す');
+    }
+    expect(document.body.textContent).toContain('上付き');
+    expect(document.body.textContent).toContain('取り消し線');
+    expect(document.body.textContent).toContain('リンクになり、相手に通知');
+    await press('コードにする');
+    const code = await publishedPaste();
+    expect(code.doc.querySelector('pre code')?.textContent).toBe(`${examples}\n`);
+    expect(code.links).toEqual([]);
+    expect(code.doc.querySelector('a')).toBeNull();
+
+    await press('変換前の文字に戻す');
+    expect(editorView().state.doc.toString()).toBe(`前${examples}後`);
+    await press('5行 × 2列を表にする');
+    const table = await publishedPaste();
+    expect(table.doc.querySelector('del')?.textContent).toBe('B-21');
+    expect([...table.doc.querySelectorAll('td:last-child')].map((c) => c.textContent)).toEqual([
+      '10^2',
+      'B-21',
+      '__init__',
+      '[[製造用語]]',
+    ]);
+    expect(table.links).toEqual([]);
+    await press('変換前の文字に戻す');
+    await press('Markdown として貼り付け');
+    expect((await publishedPaste()).links).toHaveLength(1);
+  },
+);
+
+it('コードの囲みを含む表も、見本のリンクを作らない', async () => {
+  await pasteTable('見本\t例\n```\t\n見本\t[[製造用語]]', '<table>');
+  await press('コードにする');
+  expect((await publishedPaste()).links).toEqual([]);
+});
+
+it.each([
+  ['前', ''],
+  ['前', '\n'],
+  ['  ', '\n\n'],
+])('公開後のコピーで字下げや改行を保つ（手前 %j、末尾 %j）', async (prefix, ending) => {
+  const text = '  ' + examples + ending;
+  await pasteTable(text, exampleTable, prefix);
+  await press('コードにする');
+  const { doc } = await publishedPaste();
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <BodyCopy />
+      </WithMessages>,
+    ),
+  );
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const article = document.createElement('article');
+  article.className = 'note-body';
+  article.append(...doc.body.childNodes);
+  container.append(article);
+  await act(async () => article.querySelector<HTMLButtonElement>('.code-copy')?.click());
+  expect(writeText).toHaveBeenCalledWith(text);
 });

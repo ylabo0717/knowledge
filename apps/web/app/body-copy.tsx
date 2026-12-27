@@ -55,7 +55,10 @@ export function BodyCopy() {
 function copier(button: HTMLButtonElement): (() => Promise<void>) | null {
   if (button.matches('.code-copy')) {
     const code = button.closest('.code-block')?.querySelector('pre code');
-    return code ? () => navigator.clipboard.writeText(code.textContent ?? '') : null;
+    // Markdown の変換が末尾に足す改行だけを除き、見本に書かれた改行やタブ、空白はそのまま写す。
+    return code
+      ? () => navigator.clipboard.writeText((code.textContent ?? '').replace(/\n$/, ''))
+      : null;
   }
   const box = button.closest<HTMLElement>('.mermaid');
   if (button.dataset.copy === 'source') {

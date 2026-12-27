@@ -35,12 +35,22 @@ export function pastedValue(value: string): string {
   return value.replace(/[^|\r\n]+/g, literal);
 }
 
+// 見本に囲みの記号が含まれていても、途中でコードを閉じないようにする。
+function backticks(value: string, minimum: number) {
+  let size = minimum;
+  for (const [ticks] of value.matchAll(/`+/g)) size = Math.max(size, ticks.length + 1);
+  return '`'.repeat(size);
+}
+
+export function pastedCode(text: string): string {
+  const fence = backticks(text, 3);
+  return `${fence}\n${text}\n${fence}`;
+}
+
 function literal(value: string): string {
   // URL は記号を逃がしても自動リンクになる。
   if (/https?:\/\/|www\.|@|#\d/i.test(value)) {
-    let size = 1;
-    for (const [ticks] of value.matchAll(/`+/g)) size = Math.max(size, ticks.length + 1);
-    const fence = '`'.repeat(size);
+    const fence = backticks(value, 1);
     return `${fence} ${value} ${fence}`;
   }
   return value.replace(/[\\`*_~$&<>[\]]/g, '\\$&');

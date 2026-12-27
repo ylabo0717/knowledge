@@ -14,7 +14,7 @@ async function published(text: string, rows: string) {
   )?.at(-1)?.state;
   if (!state) throw new Error('表の案内がない');
   expect(state.doc.toString()).toBe(pasted.text);
-  const md = apply(convertTableOffer(true), state).doc.toString();
+  const md = apply(convertTableOffer('header'), state).doc.toString();
   const rendered = await renderNote(md, {
     resolveNumber: () => '0190c3a2-1111-7000-8000-00000000000a',
     resolveTitle: () => '0190c3a2-1111-7000-8000-00000000000a',

@@ -1633,6 +1633,13 @@
   border: 0;
   background: transparent;
 }
+/* 貼り方の違いは押す前に読めるようにし、狭い画面ではボタン単位で折り返す。 */
+.cm-table-offer [role="toolbar"] {
+  max-width: min(40rem, calc(100vw - 2rem));
+  flex-wrap: wrap;
+  align-items: center;
+  border-radius: var(--radius-control);
+}
 /* 本文にもツールバーにもフォーカスがないとき（ほかの欄へ移ったとき）は、選択や案内が残っていても出さない */
 .markdown-editor .cm-editor:not(.cm-focused) .cm-selection-toolbar:not(:focus-within),
 .markdown-editor .cm-editor:not(.cm-focused) .cm-table-offer:not(:focus-within) {

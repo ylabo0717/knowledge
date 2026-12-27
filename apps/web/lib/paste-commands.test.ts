@@ -111,7 +111,7 @@ it('長い本文で構文をまだ途中までしか読んでいなくても、�
 
 describe('案内から表にする', () => {
   it('1 行目を見出しにした表に置き換え、前の行との間に空行を挟む。カーソルは表のすぐ次の行ではなく、空行を挟んだ行に置く', () => {
-    const state = apply(convertTableOffer(true), mustPaste('前\n«»', EXCEL));
+    const state = apply(convertTableOffer('header'), mustPaste('前\n«»', EXCEL));
     expect(show(state)).toBe(
       '前\n\n| 装置番号 | 処理件数 |\n| --- | --- |\n| A-01 | 1,200 |\n| A-02 | 0012 |\n\n«»',
     );
@@ -122,7 +122,7 @@ describe('案内から表にする', () => {
     const at = (anchor: number) =>
       show(
         apply(
-          convertTableOffer(true),
+          convertTableOffer('header'),
           mustPaste('前\n«»\n\n後', SHEETS).update({ selection: { anchor } }).state,
         ),
       );
@@ -133,33 +133,33 @@ describe('案内から表にする', () => {
   it('範囲の中にカーソルを移していても、表にしたらカーソルは表の後ろの、空行を挟んだ行に置く', () => {
     const state = mustPaste('«»\n後', SHEETS);
     const inside = state.update({ selection: { anchor: 2 } }).state;
-    expect(show(apply(convertTableOffer(true), inside))).toBe(
+    expect(show(apply(convertTableOffer('header'), inside))).toBe(
       '| a | b |\n| --- | --- |\n| c | d |\n\n«»\n後',
     );
   });
 
   it('見出しにしなければ、見出しの行を空にしてすべての行を本文にする', () => {
-    expect(show(apply(convertTableOffer(false), mustPaste('«»', SHEETS)))).toBe(
+    expect(show(apply(convertTableOffer('table'), mustPaste('«»', SHEETS)))).toBe(
       '|  |  |\n| --- | --- |\n| a | b |\n| c | d |\n\n«»',
     );
   });
 
   it('行の途中に貼った範囲は、前後の文字と行を分けて空行を挟む', () => {
-    expect(show(apply(convertTableOffer(true), mustPaste('値：«»後ろ', SHEETS)))).toBe(
+    expect(show(apply(convertTableOffer('header'), mustPaste('値：«»後ろ', SHEETS)))).toBe(
       '値：\n\n| a | b |\n| --- | --- |\n| c | d |\n\n«»後ろ',
     );
   });
 
   it('1 回の取り消しで元のタブ区切りに戻り、案内がまた出る', () => {
     const before = mustPaste('前\n«»', EXCEL, history());
-    const converted = apply(convertTableOffer(true), before);
+    const converted = apply(convertTableOffer('header'), before);
     const undone = apply(undo, converted);
     expect(show(undone)).toBe(show(before));
     expect(offer(undone)).toEqual(offer(before));
   });
 
   it('表にしてすぐ続けて打った文は、表とは別に取り消せる', () => {
-    const converted = apply(convertTableOffer(true), mustPaste('«»', SHEETS, history()));
+    const converted = apply(convertTableOffer('header'), mustPaste('«»', SHEETS, history()));
     const { head } = converted.selection.main;
     const typed = converted.update({
       changes: { from: head, insert: '続き' },
@@ -170,7 +170,7 @@ describe('案内から表にする', () => {
 
   it('案内が出ていなければ何もしない', () => {
     const state = stateOf('a\tb\nc\td«»', tableOffer);
-    expect(convertTableOffer(true)({ state, dispatch: () => {} })).toBe(false);
+    expect(convertTableOffer('header')({ state, dispatch: () => {} })).toBe(false);
   });
 });
 
