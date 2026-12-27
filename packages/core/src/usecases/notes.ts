@@ -356,7 +356,7 @@ const sortTagCounts = (tags: readonly TagNameCount[]): TagCount[] =>
 /**
  * 書いた人の候補（GET /authors）。表示名かユーザー名に q を含む人（exact なら一致する人）のうち、viewer に並べるノート（一覧と同じ isListedFor。
  * 管理者でも他人の非公開ノートは数えない）を書いた、無効でない人を、そのノートの数の多い順に limit 人まで。
- * q は authorSearchText でそろえてから比べる（全角と半角、英字の大文字と小文字を区別せず、先頭の @ を除く）。@ だけなら空
+ * q は authorSearchText でそろえてから比べる（foldName でそろえ、先頭の @ を除く）。@ だけなら空
  */
 export async function listAuthors(
   deps: Pick<NoteDeps, 'notes'>,

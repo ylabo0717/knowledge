@@ -173,7 +173,7 @@
     "placeholder": "Search by words in notes, tags, or people's names",
     "guide": "Enter words from notes or your drafts, a tag, or a person's name or username to see suggestions.",
     "recent": "Recently read (this device)",
-    "openToday": "Open today's note",
+    "openToday": "Open today's note (JST)",
     "searchAll": "Search all notes for “{q}”",
     "attachmentHint": "Suggestions exclude attachment contents. Press Enter to search inside attachments too.",
     "write": "Write “{newTitle}”",
@@ -1868,7 +1868,7 @@
   "OwnNotes": {
     "title": "My notes",
     "back": "Go to my notes",
-    "today": "Today's note",
+    "today": "Today's note (JST)",
     "tasks": "Unfinished tasks",
     "search": "Search my notes",
     "containing": "Notes containing “{q}” (<a>Clear search</a>)",
@@ -1892,7 +1892,7 @@
     "owner": "Owner: {name}",
     "group": {
       "pinned": "Pinned",
-      "today": "Today",
+      "today": "Today (JST)",
       "week": "Last 7 days",
       "month": "Last 30 days",
       "older": "Older"
@@ -2068,6 +2068,11 @@
     "never": "No expiration"
   },
   "McpGuide": {
+    "writing": "How to create, retry and publish a draft",
+    "createDraft": "For example, ask your agent to save meeting notes as a draft. With Drafts only or Read and write access, create_note saves the title and Markdown body (markdown) as an unpublished draft. Use a new idempotencyKey for each note.",
+    "retryDraft": "If the response is lost, resend the same input with the same idempotencyKey to avoid a duplicate. If you get CONFLICT, review the current draft before publishing.",
+    "publishDraft": "Only ask the agent to publish after checking the draft and its audience. With Read and write access, publish_note takes id, version, visibility and publishedRevision from that draft. Use null for publishedRevision on first publication.",
+    "restricted": "For restricted visibility, also send all handles in readers and coEditors from that version. Use an empty array for each empty list.",
     "title": "2. Set up your AI agent",
     "before": "Add your token to your AI agent. In the header, replace {placeholder} with its value.",
     "after": "Add your new token to your AI agent. It's already filled in in the header.",

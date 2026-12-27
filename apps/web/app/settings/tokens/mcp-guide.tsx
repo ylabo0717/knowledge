@@ -39,6 +39,13 @@ export function McpGuide({ secret }: { secret: string | null }) {
           <CopyRow value={setup.url} label={t('copyUrl')} />
           <CopyRow value={setup.header} label={t('copyHeader')} />
         </div>
+        <details className="wrap-anywhere">
+          <summary>{t('writing')}</summary>
+          <p>{t('createDraft')}</p>
+          <p>{t('retryDraft')}</p>
+          <p>{t('publishDraft')}</p>
+          <p>{t('restricted')}</p>
+        </details>
       </section>
       <section aria-labelledby="api-guide">
         <h2 id="api-guide">{t('apiTitle')}</h2>

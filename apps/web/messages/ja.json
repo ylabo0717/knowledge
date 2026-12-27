@@ -173,7 +173,7 @@
     "placeholder": "ノートの言葉、タグ、人の名前で検索",
     "guide": "ノートや自分の下書きの言葉、タグ、人の名前かユーザー名を入力すると、候補が表示されます。",
     "recent": "最近読んだノート（この端末）",
-    "openToday": "今日のメモを開く",
+    "openToday": "今日のメモを開く（日本時間）",
     "searchAll": "「{q}」をすべてのノートから検索",
     "attachmentHint": "候補には添付ファイルの中身を含みません。Enter キーで添付ファイルの中も検索できます。",
     "write": "「{newTitle}」を書く",
@@ -1868,7 +1868,7 @@
   "OwnNotes": {
     "title": "自分のノート",
     "back": "自分のノートの一覧へ",
-    "today": "今日のメモ",
+    "today": "今日のメモ（日本時間）",
     "tasks": "未完了タスク",
     "search": "自分のノートを検索",
     "containing": "「{q}」を含むノート（<a>検索の言葉を外す</a>）",
@@ -1892,7 +1892,7 @@
     "owner": "持ち主: {name}",
     "group": {
       "pinned": "ピン留め",
-      "today": "今日",
+      "today": "今日（日本時間）",
       "week": "過去 7 日",
       "month": "過去 30 日",
       "older": "それより前"
@@ -2068,6 +2068,11 @@
     "never": "無期限"
   },
   "McpGuide": {
+    "writing": "下書きの作成・再送・公開の手順",
+    "createDraft": "たとえば、会議のメモを下書きにするよう AI に頼みます。「下書きまで」か「書き込み可」の権限で、create_note にタイトル（title）と本文（markdown）を渡すと、公開せずに保存します。ノートごとに新しい idempotencyKey を指定します。",
+    "retryDraft": "応答が届かなかったら、同じ内容を同じ idempotencyKey で送り直してください。ノートが重複しません。CONFLICT が返ったら、公開する前に現在の下書きを確認します。",
+    "publishDraft": "内容と公開範囲を確認してから、AI に公開を頼みます。「書き込み可」の権限で、publish_note に確認した下書きの id、version、visibility、publishedRevision を渡します。初回の公開では publishedRevision は null です。",
+    "restricted": "visibility が restricted のときは、同じバージョンの readers と coEditors に含まれる全員の handle をそれぞれ配列で渡します。誰もいない欄には空の配列を渡します。",
     "title": "2. AI エージェントに設定する",
     "before": "発行したトークンを、接続する AI エージェントに設定します。ヘッダーの {placeholder} は、発行した値に置き換えてください。",
     "after": "発行したトークンを、接続する AI エージェントに設定します。ヘッダーには、発行した値が入っています。",

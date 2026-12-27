@@ -20,6 +20,8 @@ If the words match a tag, display name, or username exactly, select the link abo
 
 You can also search by last name. If the list is closed, expand “People matching” above the results. Check the usernames to tell people with the same last name apart.
 
+For example, searching for `Renee O'Connor` also finds `Renée O’Connor`. Each person appears under their original display name.
+
 ## Narrow down the results
 
 If there are too many results, or you can't find the note, change the conditions.

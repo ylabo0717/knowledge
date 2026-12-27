@@ -1,5 +1,5 @@
-import { notesZip } from '@knowledge/contract';
-import { exportPublicNotes, type PublicNote } from '@knowledge/core';
+import { BARE_URL_BREAK, notesZip, trimBareUrlEnd } from '@knowledge/contract';
+import { exportPublicNotes, FILE_ID_PATTERN, type PublicNote } from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import { makeZip } from 'client-zip';
 import { Hono } from 'hono';
@@ -56,8 +56,37 @@ async function* zipFiles(notes: Awaited<ReturnType<typeof exportPublicNotes>>, w
   }
 }
 
+const ATTACHMENT_PREFIX = new RegExp(
+  String.raw`(?:(?<![a-z])https?://[^/\\\s]+|(?<=^|[\s(<]))${FILE_ID_PATTERN}`,
+  'gi',
+);
+const LINK_NAME = /^[^/\\\s)?#<>"]+(?=[\s)?#<>"]|$)/;
+const BARE_NAME = new RegExp(
+  String.raw`^(?:(?!${BARE_URL_BREAK.source})[^/\\\s)?#<>"])+(?=[\s)?#<>"]|$|${BARE_URL_BREAK.source})`,
+  'u',
+);
+
+function omittedAttachments(body: string, webOrigin: string): string[] {
+  const urls = new Map<string, string>();
+  for (const match of body.matchAll(ATTACHMENT_PREFIX)) {
+    const [prefix, id = ''] = match;
+    let start = match.index;
+    while (start > 0 && /\s/.test(body.charAt(start - 1))) start--;
+    const explicit = body[match.index - 1] === '<' || body.slice(start - 2, start) === '](';
+    const rest = body.slice(match.index + prefix.length);
+    const name = (explicit ? LINK_NAME : BARE_NAME).exec(rest)?.[0];
+    if (!name) continue;
+    const url = URL.parse(prefix + (explicit ? name : trimBareUrlEnd(name)), webOrigin);
+    if (url?.origin !== webOrigin || url.pathname.endsWith('/')) continue;
+    const key = id.toLowerCase();
+    if (!urls.has(key)) urls.set(key, `${webOrigin}${url.pathname}`);
+  }
+  return [...urls.values()];
+}
+
 /** ノート 1 件のファイル。値は JSON の書き方（YAML としても正しい）で書き、題に改行や --- があっても先頭の YAML の外に出さない */
 function markdownFile(note: PublicNote, webOrigin: string): string {
+  const attachments = omittedAttachments(note.body, webOrigin);
   const meta = {
     id: note.id,
     number: note.number,
@@ -70,6 +99,7 @@ function markdownFile(note: PublicNote, webOrigin: string): string {
     ai_generated: note.aiGenerated,
     last_edited_by: note.lastEditedByType,
     status: note.status,
+    ...(attachments.length > 0 && { omitted_attachments: attachments }),
   };
   const lines = Object.entries(meta).map(([key, value]) => `${key}: ${JSON.stringify(value)}`);
   return `---\n${lines.join('\n')}\n---\n\n${note.body}`;

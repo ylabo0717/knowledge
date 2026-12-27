@@ -1072,7 +1072,7 @@ export interface NoteRepository {
   ): Promise<{ from: NoteRef; to: NoteRef } | null>;
   /**
    * 書いた人の候補。isListedFor(ノート, readableBy) が真のノートの持ち主のうち、無効でなく、表示名かユーザー名を
-   * 全角と半角をそろえ（NFKC）英字を小文字にしたものが text を含む人（exact なら一致する人）を、そのノートの数（count）を添えて返す。
+   * foldName でそろえたものが text を含む人（exact なら一致する人）を、そのノートの数（count）を添えて返す。
    * text は authorSearchText でそろえたもの。並びは count の多い順、同じならユーザー名の文字コードの順で、limit 人まで
    */
   listAuthors(query: {

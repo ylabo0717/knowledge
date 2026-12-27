@@ -47,7 +47,7 @@ import { Highlighted } from './highlighted';
 import { newNoteMove } from './new-note-link';
 import { OutdatedMark } from './outdated-mark';
 import { useSettledMove } from './settled-link';
-import { todayNoteMove } from './today-note-link';
+import { TodayDate, todayNoteMove } from './today-note-link';
 import { UserAvatar } from './user-avatar';
 
 /** 最近読んだノートを出す数 */
@@ -240,7 +240,9 @@ function SearchPanel({
                 )}
                 <CommandLinkItem value="today" href={TODAY_NOTE_PATH} onClick={onToday}>
                   <CalendarIcon />
-                  {t('openToday')}
+                  <span>
+                    {t('openToday')} <TodayDate />
+                  </span>
                 </CommandLinkItem>
               </>
             )

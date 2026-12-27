@@ -49,7 +49,7 @@ export function ownNotesPath(
 
 // サーバーの時間帯によらず日本時間で分け、日本時間で出す（note-display.ts の formatDateTime と同じ）
 const timeZone = 'Asia/Tokyo';
-const isoDay = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone });
+export const isoDay = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone });
 const dates = (locale: string) => ({
   time: new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone }),
   monthDay: new Intl.DateTimeFormat(locale, { month: 'long', day: 'numeric', timeZone }),
@@ -110,7 +110,7 @@ export function groupByUpdated<T extends { updatedAt: string; pinned: boolean }>
 export function ownNoteTime(iso: string, now: Date, locale: Locale): string {
   const { time, monthDay, fullDate } = formats[locale];
   const at = new Date(iso);
-  if (daysAgo(iso, now) <= 0) return time.format(at);
+  if (daysAgo(iso, now) <= 0) return `${time.format(at)} JST`;
   const sameYear = isoDay.format(at).slice(0, 4) === isoDay.format(now).slice(0, 4);
   return (sameYear ? monthDay : fullDate).format(at);
 }

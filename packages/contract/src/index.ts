@@ -638,22 +638,30 @@ export function bareUrlBeforeCjk(text: string): string | undefined {
   if (head === undefined || domain.split('.').slice(-2).join('').includes('_')) return undefined;
   BARE_URL_REST.lastIndex = head.length;
   const [, rest = '', stop = ''] = BARE_URL_REST.exec(text) ?? [];
-  let end = head.length + rest.length;
+  const end = head.length + rest.length;
   if (stop === '' && !WIDE_PUNCTUATION.test(text[end - 1] ?? '')) return undefined;
   if (rest === '' && /[.-]$/.test(domain) && /\p{L}/u.test(stop)) return undefined;
-  let opened = rest.split('(').length - 1;
-  let closed = rest.split(')').length - 1;
-  for (; end > prefix.length; end--) {
+  const target = trimBareUrlEnd(text.slice(prefix.length, end));
+  return target === '' ? undefined : prefix + target;
+}
+
+/** 文中に直接書いた URL の末尾から、句読点や Markdown の記号を除く */
+export function trimBareUrlEnd(text: string): string {
+  let opened = text.split('(').length - 1;
+  let closed = text.split(')').length - 1;
+  let end = text.length;
+  for (; end > 0; end--) {
     const last = text[end - 1] ?? '';
     // 開きと組になる閉じ括弧（/wiki/A_(B)）までが URL
     if (last === ')' && closed <= opened) break;
     // &gt; のような文字参照は、GFM と同じくまとめて除く
-    if (last === ';') end -= /&[a-z]+(?=;$)/i.exec(text.slice(end - 32, end))?.[0].length ?? 0;
+    if (last === ';')
+      end -= /&[a-z]+(?=;$)/i.exec(text.slice(Math.max(0, end - 32), end))?.[0].length ?? 0;
     if (!BARE_URL_TRAIL.includes(last) && !WIDE_PUNCTUATION.test(last)) break;
     if (last === '(') opened--;
     if (last === ')') closed--;
   }
-  return end === prefix.length ? undefined : text.slice(0, end);
+  return text.slice(0, end);
 }
 
 /** 囲みの内側にある約物と記号。強調の記号（* _ ~）は、入れ子の囲みかもしれないので除く */
@@ -5191,7 +5199,7 @@ export const contract = {
         method: 'GET',
         path: '/users',
         summary: '@ユーザー名 で呼ぶ人の候補',
-        description: `本文やコメントで呼ぶ人、指定読者、共同編集者の候補を返す。表示名の照合では空白を無視する。表示名かユーザー名に q を含む人を、q で始まる人を先に（同じならユーザー名の文字コードの順）、limit 人まで返す。全角と半角、英字の大文字と小文字は区別せず、q の先頭の @ は除く。q を省くか @ だけなら全員から返す。自分と、無効になった人（退職者）、管理者の承認を待っている人は返さない。書いた人の候補（GET /authors）と違い、ノートを書いていない人（読むだけの人）も返す。メンションは、書いたことのない人にも届けるため。ID・ユーザー名・表示名・無効かどうか・本人が公開している所属を返す。メールアドレス・管理者権限・最後にログインした日時は返さない。応答は読む人ごとに違うので、Cache-Control: private, no-store を付ける`,
+        description: `本文やコメントで呼ぶ人、指定読者、共同編集者の候補を返す。表示名の照合では空白を無視する。表示名かユーザー名に q を含む人を、q で始まる人を先に（同じならユーザー名の文字コードの順）、limit 人まで返す。全角と半角、英字の大小とアクセント、アポストロフィの形は区別せず、q の先頭の @ は除く。q を省くか @ だけなら全員から返す。自分と、無効になった人（退職者）、管理者の承認を待っている人は返さない。書いた人の候補（GET /authors）と違い、ノートを書いていない人（読むだけの人）も返す。メンションは、書いたことのない人にも届けるため。ID・ユーザー名・表示名・無効かどうか・本人が公開している所属を返す。メールアドレス・管理者権限・最後にログインした日時は返さない。応答は読む人ごとに違うので、Cache-Control: private, no-store を付ける`,
         tags: ['users'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -5316,7 +5324,7 @@ export const contract = {
         method: 'GET',
         path: '/authors',
         summary: '書いた人の候補',
-        description: `表示名かユーザー名に q を含む人（match=exact なら q と一致する人）のうち、読む人に並べるノート（GET /notes と同じで、公開したノートのうち公開ノート・自分の非公開ノート・自分が読める人に指定されたノート、まだ公開していない自分のノート。ゴミ箱のノートは数えず、管理者でも他人の非公開ノートは数えない）を 1 つ以上書いた人を、そのノートの数（count）を添えて返す。全角と半角、英字の大文字と小文字は区別しない。q の先頭の @ は除く（@ユーザー名 で探せる）。@ だけなら探す文字がないので空の一覧を返す。無効になった人（退職者）は返さない。並びは count の多い順（同じならユーザー名の文字コードの順）で、limit 人まで。ログインした人の一覧ではなく、メールアドレス・役割・最後にログインした日時は返さない。その人のノートは GET /notes の author に handle を渡して読む。応答は読む人ごとに違うので、Cache-Control: private, no-store を付ける`,
+        description: `表示名かユーザー名に q を含む人（match=exact なら q と一致する人）のうち、読む人に並べるノート（GET /notes と同じで、公開したノートのうち公開ノート・自分の非公開ノート・自分が読める人に指定されたノート、まだ公開していない自分のノート。ゴミ箱のノートは数えず、管理者でも他人の非公開ノートは数えない）を 1 つ以上書いた人を、そのノートの数（count）を添えて返す。全角と半角、英字の大小とアクセント、アポストロフィの形は区別しない。q の先頭の @ は除く（@ユーザー名 で探せる）。@ だけなら探す文字がないので空の一覧を返す。無効になった人（退職者）は返さない。並びは count の多い順（同じならユーザー名の文字コードの順）で、limit 人まで。ログインした人の一覧ではなく、メールアドレス・役割・最後にログインした日時は返さない。その人のノートは GET /notes の author に handle を渡して読む。応答は読む人ごとに違うので、Cache-Control: private, no-store を付ける`,
         tags: ['users'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -5733,7 +5741,7 @@ export const contract = {
           method: 'GET',
           path: '/admin/users',
           summary: 'ユーザーの一覧（管理）',
-          description: `ログインしたことのある人（無効になった人も含む）を、承認待ち（pending）の人を先に、同じならユーザー名の順に返す。メールアドレス・役割・最後にログインした日時を添える。q（表示名・ユーザー名・メールアドレスのどれかに含まれる文字。全角と半角、英字の大文字と小文字を区別しない）と filter（pending: 承認待ち、disabled: 無効、admin: 管理者）で絞れる。続きは、応答の nextCursor を cursor に付けて読む。${ADMIN_ONLY}`,
+          description: `ログインしたことのある人（無効になった人も含む）を、承認待ち（pending）の人を先に、同じならユーザー名の順に返す。メールアドレス・役割・最後にログインした日時を添える。q（表示名・ユーザー名・メールアドレスのどれかに含まれる文字。全角と半角、英字の大小とアクセント、アポストロフィの形を区別しない）と filter（pending: 承認待ち、disabled: 無効、admin: 管理者）で絞れる。続きは、応答の nextCursor を cursor に付けて読む。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -6465,7 +6473,7 @@ export const notesZip = reader
     path: '/notes.zip',
     summary: '公開ノートの一括の書き出し（ZIP）',
     description:
-      'すべての公開ノートの公開中の版を、1 件 1 ファイルの Markdown（番号.md）にした ZIP で返す。ファイルの先頭の YAML に、ID・番号・題・URL・書いた人・タグ・公開した日時・AI 生成の印・最後に書いたのが人か AI か・状態を書き、続けて本文をそのまま入れる。だれが頼んでも同じ中身で、頼んだ人の非公開ノートと下書き、添付ファイルは入れない。どのノートの閲覧にも数えないが、書き出したことは監査ログ（GET /admin/audit-logs）に残す',
+      'すべての公開ノートの公開中の版を、1 件 1 ファイルの Markdown（番号.md）にした ZIP で返す。ファイルの先頭の YAML に、ID・番号・題・URL・書いた人・タグ・公開した日時・AI 生成の印・最後に書いたのが人か AI か・状態を書き、続けて本文をそのまま入れる。本文にこのサイトの添付ファイルのパスがあれば、YAML の omitted_attachments に元のファイルの絶対 URL を出てきた順に重複なく並べる。開くにはログインと閲覧権限が必要。だれが頼んでも同じ中身で、頼んだ人の非公開ノートと下書き、添付ファイルは入れない。どのノートの閲覧にも数えないが、書き出したことは監査ログ（GET /admin/audit-logs）に残す',
     tags: ['notes'],
   })
   .errors({

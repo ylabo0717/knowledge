@@ -33,6 +33,19 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it('発行前に英語で下書きの再送と公開に必要な項目を読める', async () => {
+  await act(async () =>
+    root.render(
+      <WithMessages locale="en">
+        <IssueToken admin={false} />
+      </WithMessages>,
+    ),
+  );
+  const guide = document.querySelector('section[aria-labelledby="mcp-guide"]')?.textContent;
+  expect(guide).toMatch(/create_note.*draft.*same idempotencyKey/);
+  expect(guide).toMatch(/publish_note.*version.*visibility.*publishedRevision.*readers.*coEditors/);
+});
+
 const button = (name: string) =>
   [...document.querySelectorAll('button')].find(
     (el) => el.getAttribute('aria-label') === name || el.textContent === name,

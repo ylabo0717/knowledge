@@ -82,7 +82,9 @@ const toUser = ({ status, profileConfirmedAt, ...row }: Row): User => ({
 type NameColumn = typeof users.displayName | typeof users.handle | typeof users.email;
 
 /** 人を探すときの、表示名・ユーザー名・メールアドレスのそろえ方。中核の foldName と同じ */
-const foldedName = (column: NameColumn) => sql`lower(normalize(${column}, NFKC))`;
+const foldedName = (column: NameColumn) => sql`normalize(regexp_replace(
+    translate(lower(normalize(${column}, NFKD)), '‘’ʼ', ${"'''"}),
+    ${'([a-z])[\u0300-\u036f]+'}, ${'\\1'}, 'g'), NFC)`;
 
 /**
  * columns のどれかが text（中核の authorSearchText でそろえたもの）を含むか。空の text はだれにでも含まれる。
