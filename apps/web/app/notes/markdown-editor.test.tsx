@@ -521,3 +521,14 @@ it('リストの次の空行の先頭まで選ぶと、選んだ項目だけを�
   await pressTab();
   expect(view.state.doc.toString()).toBe('  - 親\n  - 子\n\n本文');
 });
+
+it.each(['- ', '1. '])('項目の間に空行のあるリストも全体を字下げできる（%s）', async (mark) => {
+  const doc = `${mark}a\n\n${mark}b`;
+  await render(doc);
+  const view = editorView();
+  await step(() => view.dispatch({ selection: { anchor: 0, head: doc.length } }));
+  await pressTab();
+  expect(view.state.doc.toString()).toBe(`  ${mark}a\n  \n  ${mark}b`);
+  await pressTab(true);
+  expect(view.state.doc.toString()).toBe(doc);
+});

@@ -161,6 +161,9 @@ const tableKeymap = Prec.high(
   ]),
 );
 
+// 項目の間の空行も一緒に字下げするので、ListItem ではなくリスト全体を見る。
+const indentBlocks = new Set(['BulletList', 'OrderedList', 'FencedCode', 'CodeBlock']);
+
 /**
  * 通常の文章で次の欄に移ろうとして字下げが残らないよう、リストとコードブロックだけで Tab を使う。
  * indentMore と indentLess が変える行をすべて見る。選択が次の行頭で終われば、その行は含まない。
@@ -173,7 +176,7 @@ function tabIndents({ state }: EditorView) {
     for (let pos = from; pos <= last.to; ) {
       const line = state.doc.lineAt(pos);
       let node = tree.resolve(line.to, line.length === 0 ? 1 : -1);
-      while (node.name !== 'ListItem' && node.name !== 'FencedCode' && node.name !== 'CodeBlock') {
+      while (!indentBlocks.has(node.name)) {
         if (!node.parent) return false;
         node = node.parent;
       }
