@@ -121,6 +121,7 @@ function setup({
     findLinkPreviews: unused,
     findRevisionNumbers: unused,
     hasSharedNotes: unused,
+    listOwnDraftsAfter: async () => [],
     listPublicAfter: async () => [],
     findPublishedBodies: async (ids, readableBy) => {
       bodyRequests.push({ ids, readableBy });

@@ -332,6 +332,7 @@ function setup() {
       },
       findRevisionNumbers: async () => new Map(),
       hasSharedNotes: async (ownerId) => sharers.has(ownerId),
+      listOwnDraftsAfter: async () => [],
       listPublicAfter: async () => [],
       findPublishedBodies: async () => [],
       countTags: async (query) => {

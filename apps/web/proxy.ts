@@ -20,7 +20,11 @@ export async function proxy(request: NextRequest) {
     body: request.body ? await request.arrayBuffer() : null,
     redirect: 'manual',
     // ブラウザーが途中でやめたら、API も読むのをやめられるようにする。書き込みは、離れたあとも届ける
-    signal: request.method === 'GET' ? request.signal : null,
+    // 自分の ZIP は選択した ID を渡すため POST にしているが、読み出しなので中断してよい。
+    signal:
+      request.method === 'GET' || (request.method === 'POST' && pathname === '/api/v1/me/notes.zip')
+        ? request.signal
+        : null,
   });
   const resHeaders = new Headers(res.headers);
   // fetch は圧縮をほどいて本文を渡すので、圧縮した応答では圧縮と長さのヘッダーが本文と合わなくなる

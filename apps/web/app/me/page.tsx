@@ -40,6 +40,7 @@ import { SummaryTile } from '../summary-tile';
 import { UserAvatar } from '../user-avatar';
 import { ContributionGraph } from './contribution-graph';
 import { Counting } from './counting';
+import { DownloadNotes } from './download-notes';
 import { OwnNoteTitle } from './own-note-title';
 import { RankedTable } from './ranked-table';
 
@@ -80,6 +81,9 @@ async function Profile() {
           <NotebookIcon />
           {t('ownNotes')}
         </Link>
+        <ClientMessages names={['DownloadNotes', 'OwnNotes']}>
+          <DownloadNotes key={me.id} />
+        </ClientMessages>
         <Link href="/settings" className={linkButton('default', 'small')}>
           <SettingsIcon />
           {t('settings')}

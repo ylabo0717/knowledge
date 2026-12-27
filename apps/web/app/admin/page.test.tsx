@@ -120,3 +120,9 @@ it('動いているバージョンと、新しいバージョンを確かめる�
 it('設定やユーザーの管理のしかたを読めるよう、「使い方」の管理の分類へのリンクを出す', async () => {
   expect(await open({})).toContain('href="/help#help-admin"');
 });
+
+it('全員の公開ノートの書き出しを管理画面に置く', async () => {
+  expect(await open({})).toMatch(
+    /<a [^>]*href="\/api\/v1\/notes.zip"[^>]*>公開ノートをダウンロード<\/a>/,
+  );
+});

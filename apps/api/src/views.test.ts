@@ -321,17 +321,14 @@ describe('ノートの取得での閲覧の記録', () => {
     expect(s.recorded()).toEqual([]);
   });
 
-  it('公開ノートの一括の書き出し（GET /notes.zip）は、トークンでも画面のセッションでも閲覧として記録しない', async () => {
+  it('管理者の公開ノートの一括の書き出し（GET /notes.zip）は閲覧として記録しない', async () => {
     const s = setup();
     const id = await s.createPublished(s.user('alice').token().auth);
-    const bob = s.user('bob');
-
-    for (const auth of [bob.token(['notes:read']).auth, await bob.session()]) {
-      const res = await s.send('GET', '/notes.zip', auth);
-      expect(res.status).toBe(200);
-      const [file] = readZip(await res.arrayBuffer()).values();
-      expect(file?.text).toContain(id);
-    }
+    const admin = await s.user('admin', { role: 'admin' }).session();
+    const res = await s.send('GET', '/notes.zip', admin);
+    expect(res.status).toBe(200);
+    const [file] = readZip(await res.arrayBuffer()).values();
+    expect(file?.text).toContain(id);
     expect(s.recorded()).toEqual([]);
   });
 

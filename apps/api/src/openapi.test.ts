@@ -169,6 +169,7 @@ const semanticSearchSettings = { url: '', model: '', revision: '', minSimilarity
 
 /** 本文を送る操作の本文 */
 const BODIES: Record<string, Record<string, unknown>> = {
+  'POST /me/notes.zip': { mode: 'all' },
   'POST /notes': { title: '題', markdown: '本文' },
   'PATCH /notes/{id}': { markdown: '書き直した本文' },
   'POST /notes/{id}/views': {},
@@ -245,6 +246,11 @@ const BODIES: Record<string, Record<string, unknown>> = {
 
 /** JSON ではファイルを Base64 の文字列にし、multipart では項目ごとに入れる */
 async function encode(mediaType: string, body: Record<string, unknown>): Promise<RequestInit> {
+  if (mediaType === 'application/x-www-form-urlencoded') {
+    return {
+      body: new URLSearchParams(Object.entries(body).map(([name, value]) => [name, String(value)])),
+    };
+  }
   if (mediaType === 'multipart/form-data') {
     const form = new FormData();
     for (const [name, value] of Object.entries(body)) {
@@ -439,15 +445,18 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     ]);
   });
 
-  it('公開ノートの一括の書き出しが、文書のとおりの形式で成功する', async () => {
-    const s = setup();
-    const zip = endpointOf('GET /notes.zip');
-    const res = await send(s, zip, s.token(['notes:read']));
-    expect(res.status).toBe(200);
-    expect(Object.keys(zip.operation.responses['200']?.content ?? {})).toEqual([
-      res.headers.get('content-type'),
-    ]);
-  });
+  it.each(['GET /notes.zip', 'POST /me/notes.zip'])(
+    '%s が文書のとおりの形式で成功する',
+    async (name) => {
+      const s = setup();
+      const zip = endpointOf(name);
+      const res = await send(s, zip, await s.session('admin'));
+      expect(res.status).toBe(200);
+      expect(Object.keys(zip.operation.responses['200']?.content ?? {})).toEqual([
+        res.headers.get('content-type'),
+      ]);
+    },
+  );
 
   it('文書では必須の If-Match を省くと、入力の誤り（400）ではなく 428 で知らせる', async () => {
     const s = setup();
@@ -519,9 +528,14 @@ describe('GET /openapi.json の文書どおりに送る', () => {
   });
 
   it('401 には、トークンで認証する方式を示す WWW-Authenticate を付ける', async () => {
-    for (const name of ['GET /notes/{id}', 'GET /notes/{id}.md', 'GET /notes.zip']) {
+    for (const name of [
+      'GET /notes/{id}',
+      'GET /notes/{id}.md',
+      'GET /notes.zip',
+      'POST /me/notes.zip',
+    ]) {
       const endpoint = endpointOf(name);
-      const res = await send(setup(), endpoint, {});
+      const res = await send(setup(), endpoint, { 'sec-fetch-site': 'same-origin' });
       expect(res.status).toBe(401);
       expect(res.headers.get('www-authenticate')).toBe('Bearer');
       expect(Object.keys(endpoint.operation.responses['401']?.headers ?? {})).toEqual([

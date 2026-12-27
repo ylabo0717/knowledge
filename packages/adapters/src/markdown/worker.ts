@@ -7,7 +7,7 @@ import {
   type RenderOptions,
   type RenderResolvers,
 } from '@knowledge/core';
-import { linkRefsIn, mentionHandlesIn } from '@knowledge/markdown';
+import { type AttachmentLink, linkRefsIn, mentionHandlesIn } from '@knowledge/markdown';
 import { realTimers, type Timers } from '../timers.js';
 
 /**
@@ -68,15 +68,29 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
       handles.length === 0 ? [] : resolve.mentions(handles),
       ids.length === 0 ? [] : resolve.files(ids),
     ]);
+    return this.run<RenderedMarkdown>({
+      markdown,
+      targets,
+      people,
+      files,
+      idPrefix: options.idPrefix,
+    });
+  }
+
+  attachmentLinks(markdown: string, origin: string) {
+    return this.run<AttachmentLink[]>({ markdown, origin });
+  }
+
+  private async run<T>(request: object): Promise<T | null> {
     const worker = await this.acquire();
     worker.ref();
-    return new Promise<RenderedMarkdown | null>((resolve, reject) => {
+    return new Promise<T | null>((resolve, reject) => {
       const done = () => {
         this.timers.clearTimeout(timer);
         worker.off('message', onMessage);
         worker.off('error', onError);
       };
-      const onMessage = (rendered: RenderedMarkdown) => {
+      const onMessage = (rendered: T) => {
         done();
         this.release(worker);
         resolve(rendered);
@@ -95,7 +109,7 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
       }, this.timeoutMs);
       worker.on('message', onMessage);
       worker.on('error', onError);
-      worker.postMessage({ markdown, targets, people, files, idPrefix: options.idPrefix });
+      worker.postMessage(request);
     });
   }
 

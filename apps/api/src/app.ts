@@ -257,7 +257,7 @@ export function createApp(deps: AppDeps) {
 
   // 公開中の版の Markdown の原文（/notes/{id}.md）。手続きの /notes/{id} に取られないよう先に受ける
   app.route(`${API_PREFIX}/notes`, noteMarkdownRoute(deps));
-  // 公開ノートの一括の書き出し（/notes.zip）
+  // 公開ノートと自分のノートの ZIP の書き出し
   app.route(API_PREFIX, notesZipRoute(deps));
 
   // SSO のログイン。ブラウザーを ID プロバイダーへ移して戻すので、手続きではなく移動の応答を返す

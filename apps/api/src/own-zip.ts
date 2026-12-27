@@ -1,0 +1,155 @@
+import { WorkerMarkdownRenderer } from '@knowledge/adapters';
+import {
+  type Attachment,
+  exportOwnNotes,
+  type NoteDraft,
+  readAttachment,
+  type Viewer,
+} from '@knowledge/core';
+import { getLogger } from '@knowledge/logger';
+import { makeZip } from 'client-zip';
+import type { AppDeps } from './context.js';
+import { MAX_FILES, TokyoClock } from './zip-utils.js';
+
+type Deps = Pick<
+  AppDeps,
+  | 'notes'
+  | 'clock'
+  | 'auditLogs'
+  | 'webOrigin'
+  | 'attachments'
+  | 'storage'
+  | 'comments'
+  | 'settingGroups'
+>;
+
+// 大量の書き出しで公開やプレビューの変換を待たせないよう、専用のスレッドを 1 本だけ使い回す。
+const parser = new WorkerMarkdownRenderer({ threads: 1 });
+const logger = getLogger(['api']);
+
+export async function ownZip(deps: Deps, viewer: Viewer, selection: 'all' | string[]) {
+  const notes = await exportOwnNotes(deps, viewer, selection);
+  return notes === null ? null : makeZip(logReadErrors(entries(deps, viewer, notes)));
+}
+
+function safeName(name: string) {
+  return Array.from(name.normalize('NFC').replace(/[^\p{L}\p{N}\p{M}_-]+/gu, '_'))
+    .slice(0, 48)
+    .join('');
+}
+
+// 元の拡張子は実行形式にも偽装できる。展開後も中身に合う種類で開くようにする。
+const extensions: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/svg+xml': 'svg',
+  'application/pdf': 'pdf',
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+  'video/webm': 'webm',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/msword': 'doc',
+  'application/vnd.ms-powerpoint': 'ppt',
+  'application/vnd.ms-excel': 'xls',
+  'text/html': 'html.txt',
+  'text/plain': 'txt',
+};
+
+function fileName({ filename, contentType }: Attachment, index: number) {
+  const stem = filename.replace(/\.[^.]*$/, '');
+  const extension =
+    contentType === 'text/plain' && /\.(csv|tsv)$/i.test(filename)
+      ? filename.slice(-3).toLowerCase()
+      : (extensions[contentType] ?? 'bin');
+  return `files/${index}-${safeName(stem) || 'file'}.${extension}`;
+}
+
+// client-zip が中断時に yield へ投げる例外と区別するため、次のファイルを読む間だけ捕捉する。
+async function* logReadErrors<T>(files: AsyncGenerator<T>) {
+  try {
+    for (;;) {
+      let next: IteratorResult<T>;
+      try {
+        next = await files.next();
+      } catch (error) {
+        logger.error('自分のノートの書き出しが途中で止まった', { error });
+        throw error;
+      }
+      if (next.done) return;
+      yield next.value;
+    }
+  } finally {
+    await files.return(undefined);
+  }
+}
+
+async function* entries(deps: Deps, viewer: Viewer, notes: AsyncIterable<NoteDraft>) {
+  let count = 0;
+  function countEntry() {
+    if (++count > MAX_FILES) throw new Error(`ZIP の上限 ${MAX_FILES} 件を超えました`);
+  }
+  let index = 0;
+  for await (const note of notes) {
+    const folder = `${++index}-${safeName(note.title) || 'note'}/`;
+    const links = note.body.includes('/files/')
+      ? await parser.attachmentLinks(note.body, deps.webOrigin)
+      : [];
+    if (!links) throw new Error('添付へのリンクを解析できませんでした');
+    let fileIndex = 0;
+    const paths = new Map<string, string | null>();
+    const omitted = new Set<string>();
+    const parts: string[] = [];
+    let start = 0;
+    countEntry();
+    for (const link of links) {
+      if (!link.range) {
+        omitted.add(link.url);
+        continue;
+      }
+      let path = paths.get(link.id);
+      if (path === undefined) {
+        const file = await readAttachment(deps, viewer, link.id);
+        path = file ? fileName(file.attachment, ++fileIndex) : null;
+        paths.set(link.id, path);
+        if (file && path) {
+          countEntry();
+          yield {
+            name: folder + path,
+            input: file.body,
+            lastModified: new TokyoClock(file.attachment.createdAt),
+          };
+        }
+      }
+      if (!path) omitted.add(link.url);
+      const target = path ? `./${path}${new URL(link.url).hash}` : link.url;
+      parts.push(
+        note.body.slice(start, link.range.from),
+        link.range.bare && path ? `[${path}](${target})` : target,
+      );
+      start = link.range.to;
+    }
+    parts.push(note.body.slice(start));
+    const meta = {
+      title: note.title,
+      id: note.id,
+      tags: note.tags,
+      visibility: note.visibility,
+      updated_at: note.updatedAt,
+      ai_generated: note.aiGenerated,
+      url: `${deps.webOrigin}/me/notes/${note.id}`,
+      ...(omitted.size > 0 && { omitted_attachments: [...omitted] }),
+    };
+    const header = Object.entries(meta)
+      .map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
+      .join('\n');
+    yield {
+      name: `${folder}README.md`,
+      lastModified: new TokyoClock(note.updatedAt),
+      input: `---\n${header}\n---\n\n${parts.join('')}`,
+    };
+  }
+}

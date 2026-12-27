@@ -264,6 +264,7 @@ const DECIDED = [
   // 部品のテスト
   'app/books/book-form.tsx',
   'app/login/login-form.tsx',
+  'app/me/download-notes.tsx', // 別の枠に送る。失敗しても選択を保ち、閉じたら捨てる
   'app/notes/[id]/comments.tsx',
   'app/notes/publish-dialog.tsx',
   'app/saved-searches.tsx',

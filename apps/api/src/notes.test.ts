@@ -82,7 +82,7 @@ function setup() {
   const scans: string[] = [];
   const app = createApp({
     notes,
-    attachments: new MemoryAttachmentRepository(),
+    attachments: new MemoryAttachmentRepository([], users.storageCleanups),
     storage: new MemoryObjectStorage(),
     storageCleanups: users.storageCleanups,
     // 検索は search.test.ts で確かめる
@@ -1136,6 +1136,119 @@ describe('GET /notes/{id}.md', () => {
   });
 });
 
+describe('POST /me/notes.zip', () => {
+  const post = (
+    app: ReturnType<typeof setup>['app'],
+    cookie: string,
+    body: string,
+    site = 'same-origin',
+  ) =>
+    app.request('/api/v1/me/notes.zip', {
+      method: 'POST',
+      headers: { cookie, 'sec-fetch-site': site },
+      body: new URLSearchParams(body),
+    });
+
+  it('本人の ZIP の中断を読み出しの失敗として記録しない', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    setupLogger();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { app, user, createNote } = setup();
+    const alice = user('alice');
+    await createNote(alice.token(), { markdown: '本文' });
+    const res = await post(app, await alice.session(), 'mode=all');
+    const reader = res.body?.getReader();
+    await reader?.read();
+    await reader?.cancel(new Error('ダウンロードをやめた')).catch(() => {});
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it('同じサイトのフォームから自分のノートを選んで書き出す。別の人のノートを混ぜると 404', async () => {
+    const { app, user, createNote } = setup();
+    const alice = user('alice');
+    const cookie = await alice.session();
+    const first = await createNote(alice.token(), { markdown: '選択その一' });
+    const second = await createNote(alice.token(), { markdown: '選択その二' });
+    await createNote(alice.token(), { markdown: '未選択のノート' });
+    const other = await createNote(user('bob').token(), { markdown: '他人の下書き' });
+    const body = `mode=selected&id=${first}&id=${second}`;
+    await expectProblem(await post(app, cookie, body, 'cross-site'), 403, 'FORBIDDEN');
+    await expectProblem(await post(app, cookie, `${body}&id=${other}`), 404, 'NOT_FOUND');
+    const res = await post(app, cookie, body);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(res.headers.get('content-type')).toBe('application/zip');
+    expect(res.headers.get('content-disposition')).toContain('attachment;');
+    const texts = [...readZip(await res.arrayBuffer()).values()].map(({ text }) => text).join('\n');
+    expect(texts).toContain('選択その一');
+    expect(texts).toContain('選択その二');
+    expect(texts).not.toContain('未選択のノート');
+    expect(texts).not.toContain('他人の下書き');
+  });
+
+  it('全件の ZIP だけで最新の下書きから添付の内容を読める', async () => {
+    const { app, user, createPublished, patch } = setup();
+    const alice = user('alice');
+    const token = alice.token();
+    const form = new FormData();
+    form.set('file', new File(['添付の内容'], 'example.txt', { type: 'text/plain' }));
+    const upload = await app.request('/api/v1/attachments', {
+      method: 'POST',
+      headers: credential(token),
+      body: form,
+    });
+    expect(upload.status).toBe(201);
+    const { url } = (await upload.json()) as { url: string };
+    const id = await createPublished(token, { markdown: '公開中の本文' });
+    expect((await patch(`/notes/${id}`, token, '0', { markdown: `[資料](${url})` })).status).toBe(
+      200,
+    );
+    const res = await post(app, await alice.session(), 'mode=all');
+    expect(res.status).toBe(200);
+    const files = readZip(await res.arrayBuffer());
+    const markdown = [...files.keys()].find((name) => name.endsWith('/README.md'));
+    if (!markdown) throw new Error('ノートの Markdown がない');
+    const body = files.get(markdown)?.text;
+    expect(body).not.toContain('公開中の本文');
+    expect(body).toMatch(/\[資料\]\((?:\.\/)?files\/1-example\.txt\)/);
+    expect(files.get(markdown.replace('README.md', 'files/1-example.txt'))?.text).toBe(
+      '添付の内容',
+    );
+  });
+
+  it('形式や選択に誤りがあれば全件に広げず 400 を返す', async () => {
+    const { app, user } = setup();
+    const cookie = await user('alice').session();
+    const id = '019b0000-0000-7000-8000-000000000000';
+    for (const body of [
+      '',
+      'mode=other',
+      'mode=selected',
+      'mode=selected&id=bad',
+      'mode=all&mode=selected',
+      'mode=all&extra=1',
+      `mode=all&id=${id}`,
+      `mode=selected&id=${id}&id=${id.toUpperCase()}`,
+      'mode=selected' +
+        Array.from(
+          { length: 1001 },
+          (_, i) => `&id=019b0000-0000-7000-8000-${String(i).padStart(12, '0')}`,
+        ).join(''),
+    ]) {
+      await expectProblem(await post(app, cookie, body), 400, 'BAD_REQUEST');
+    }
+    await expectProblem(
+      await app.request('/api/v1/me/notes.zip', {
+        method: 'POST',
+        headers: { cookie, 'sec-fetch-site': 'same-origin' },
+        body: 'mode=all',
+      }),
+      400,
+      'BAD_REQUEST',
+    );
+  });
+});
+
 describe('GET /notes.zip', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -1164,7 +1277,7 @@ describe('GET /notes.zip', () => {
     });
     await createPublished(user('bob').token(), { title: '二つ目', markdown: '二つ目の本文' });
 
-    const res = await request('/notes.zip', user('carol').token({ scopes: ['notes:read'] }));
+    const res = await request('/notes.zip', await user('admin', { role: 'admin' }).session());
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('application/zip');
     expect(res.headers.get('content-disposition')).toBe(
@@ -1214,7 +1327,7 @@ describe('GET /notes.zip', () => {
     ].join('\n');
     await createPublished(user('alice').token(), { title: '添付あり', markdown: body });
 
-    const res = await request('/notes.zip', user('bob').token({ scopes: ['notes:read'] }));
+    const res = await request('/notes.zip', await user('admin', { role: 'admin' }).session());
     const files = readZip(await res.arrayBuffer());
     expect([...files.keys()]).toEqual(['1.md']);
     const { meta, markdown } = parse(files.get('1.md')?.text);
@@ -1238,7 +1351,8 @@ describe('GET /notes.zip', () => {
     const markdown = `資料は${a}と${b}です（2024/01/01更新）。See **${c}**. 資料 ${d}を参照`;
     const token = user('alice').token();
     await createPublished(token, { title: '資料', markdown });
-    const files = readZip(await (await request('/notes.zip', token)).arrayBuffer());
+    const res = await request('/notes.zip', await user('admin', { role: 'admin' }).session());
+    const files = readZip(await res.arrayBuffer());
     expect(parse(files.get('1.md')?.text).meta.omitted_attachments).toEqual([a, b, c, origin + d]);
   });
 
@@ -1254,7 +1368,8 @@ describe('GET /notes.zip', () => {
     const url = 'https://knowledge.example.com/files/11111111-1111-4111-8111-111111111111/a.pdf';
     const token = user('alice').token();
     await createPublished(token, { title: '資料', markdown: sentence.replace('URL', url) });
-    const files = readZip(await (await request('/notes.zip', token)).arrayBuffer());
+    const res = await request('/notes.zip', await user('admin', { role: 'admin' }).session());
+    const files = readZip(await res.arrayBuffer());
     expect(parse(files.get('1.md')?.text).meta.omitted_attachments).toEqual([url]);
   });
 
@@ -1269,7 +1384,8 @@ describe('GET /notes.zip', () => {
       { ...note, title, tags: ['a, b]', title], owner: { ...note.owner, displayName: title } },
     ]);
 
-    const files = readZip(await (await request('/notes.zip', alice.token())).arrayBuffer());
+    const res = await request('/notes.zip', await user('admin', { role: 'admin' }).session());
+    const files = readZip(await res.arrayBuffer());
     const { meta, markdown } = parse(files.get(`${note.number}.md`)?.text);
     expect(meta).toMatchObject({
       title,
@@ -1280,7 +1396,7 @@ describe('GET /notes.zip', () => {
     expect(markdown).toBe('本文');
   });
 
-  it('自分の非公開ノート、下書き、ゴミ箱のノートは、本人にも管理者にも入れない', async () => {
+  it('管理者の非公開ノート、下書き、ゴミ箱のノートは本人にもほかの管理者にも入れない', async () => {
     const { user, request, patch, createNote, createPublished, trash } = setup();
     const alice = user('alice', { role: 'admin' });
     const token = alice.token();
@@ -1291,7 +1407,7 @@ describe('GET /notes.zip', () => {
     await createNote(token, { markdown: '下書きの本文' });
     await trash(await createPublished(token, { markdown: '捨てた本文' }), token);
 
-    for (const auth of [token, await alice.session()]) {
+    for (const auth of [await user('admin', { role: 'admin' }).session(), await alice.session()]) {
       const files = readZip(await (await request('/notes.zip', auth)).arrayBuffer());
       expect([...files.values()].map(({ text }) => parse(text).markdown)).toEqual(['公開した本文']);
     }
@@ -1299,18 +1415,21 @@ describe('GET /notes.zip', () => {
 
   it('公開ノートが 1 つもなければ、空の ZIP を返す', async () => {
     const { user, request } = setup();
-    const res = await request('/notes.zip', user('alice').token());
+    const res = await request('/notes.zip', await user('admin', { role: 'admin' }).session());
     expect(res.status).toBe(200);
     expect(readZip(await res.arrayBuffer()).size).toBe(0);
   });
 
-  it('認証がなければ 401、notes:read のないトークンは 403', async () => {
+  it('認証がなければ 401、一般利用者と管理者のトークンは 403', async () => {
     const { user, request } = setup();
     const res = await request('/notes.zip');
     expect(res.headers.get('www-authenticate')).toBe('Bearer');
     await expectProblem(res, 401, 'UNAUTHORIZED');
-    const unscoped = user('alice').token({ scopes: [] });
-    await expectProblem(await request('/notes.zip', unscoped), 403, 'FORBIDDEN');
+    const member = user('alice');
+    const admin = user('bob', { role: 'admin' });
+    for (const auth of [await member.session(), member.token(), admin.token()]) {
+      await expectProblem(await request('/notes.zip', auth), 403, 'FORBIDDEN');
+    }
   });
 
   /** 1 ページ目は limit 件のノートを返し、続きは next が決める */
@@ -1327,7 +1446,10 @@ describe('GET /notes.zip', () => {
           ? Array.from({ length: limit }, (_, i) => ({ ...note, number: i + 1 }))
           : next(),
       );
-    return { reads, res: await s.request('/notes.zip', token) };
+    return {
+      reads,
+      res: await s.request('/notes.zip', await s.user('admin', { role: 'admin' }).session()),
+    };
   };
 
   it('途中で読めなくなったら、終わった ZIP に見せずにダウンロードを壊し、記録する', async () => {
@@ -1360,7 +1482,8 @@ describe('GET /notes.zip', () => {
       { ...note, number: 3, updatedAt: new Date('2026-03-07T17:30:00Z') },
     ]);
 
-    const files = readZip(await (await request('/notes.zip', alice)).arrayBuffer());
+    const res = await request('/notes.zip', await user('admin', { role: 'admin' }).session());
+    const files = readZip(await res.arrayBuffer());
     expect([...files.values()].map((file) => file.modified)).toEqual([
       '2026-03-08T05:00:00',
       '2026-11-01T05:00:00',
@@ -1378,7 +1501,7 @@ describe('GET /notes.zip', () => {
       .mockResolvedValueOnce(Array.from({ length: 65_536 }, (_, i) => ({ ...note, number: i + 1 })))
       .mockResolvedValue([]);
 
-    const res = await request('/notes.zip', alice);
+    const res = await request('/notes.zip', await user('admin', { role: 'admin' }).session());
     await expect(res.arrayBuffer()).rejects.toThrow('65535');
     // 件数が多いので、遅い機械でも時間の上限に掛からないようにする
   }, 60_000);
@@ -3107,9 +3230,10 @@ describe('指定した人だけのノート（PUT / DELETE /notes/{id}/readers/{
   });
 
   it('全公開ノートの書き出しと、キャッシュする HTML には、指定した人がいても入れない', async () => {
-    const { app, request, addReader, alice, bob, id } = await withNote();
-    await json(await addReader(id, alice, 'bob'));
-    const zip = await request('/notes.zip', bob.token());
+    const { app, request, addReader, alice, user, id } = await withNote();
+    const admin = user('admin', { role: 'admin' });
+    await json(await addReader(id, alice, 'admin'));
+    const zip = await request('/notes.zip', await admin.session());
     expect(zip.status).toBe(200);
     const texts = [...readZip(await zip.arrayBuffer()).values()].map((file) => file.text);
     expect(texts.join('\n')).not.toContain('限定の手順');

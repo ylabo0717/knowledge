@@ -1946,7 +1946,7 @@ export const adminUser = userSummary.extend({
  * user.login_blocked（ログインコードの間違いが上限を超え、ユーザーのログインをしばらく止めた）なら、だれが試したか分からないので actor は null で、detail も null。
  * user.login_link_used（サーバーで発行した 1 回限りのリンクでログインした）なら actor も対象もその人で、detail は null。
  * token.issued・token.revoked（本人が API トークンを発行した・失効させた）なら targetId はトークンの ID で、detail はトークンの名前。
- * notes.exported（公開ノートをまとめて書き出した）なら targetId も detail も null
+ * notes.exported（ノートを書き出した）なら targetId は null。detail は自分のノートなら own、管理者が公開ノートをまとめて書き出したなら null
  */
 export const auditLog = z.object({
   id: z.string(),
@@ -6467,17 +6467,47 @@ export const noteMarkdown = reader
 /**
  * GET /notes.zip の契約。応答が ZIP なので、noteMarkdown と同じく oRPC の手続きにしない（apps/api の notes-zip.ts が受ける）
  */
-export const notesZip = reader
+export const notesZip = adminOnly
   .route({
     method: 'GET',
     path: '/notes.zip',
     summary: '公開ノートの一括の書き出し（ZIP）',
     description:
-      'すべての公開ノートの公開中の版を、1 件 1 ファイルの Markdown（番号.md）にした ZIP で返す。ファイルの先頭の YAML に、ID・番号・題・URL・書いた人・タグ・公開した日時・AI 生成の印・最後に書いたのが人か AI か・状態を書き、続けて本文をそのまま入れる。本文にこのサイトの添付ファイルのパスがあれば、YAML の omitted_attachments に元のファイルの絶対 URL を出てきた順に重複なく並べる。開くにはログインと閲覧権限が必要。だれが頼んでも同じ中身で、頼んだ人の非公開ノートと下書き、添付ファイルは入れない。どのノートの閲覧にも数えないが、書き出したことは監査ログ（GET /admin/audit-logs）に残す',
+      '管理者のセッションだけで使える。すべての公開ノートの公開中の版を、1 件 1 ファイルの Markdown（番号.md）にした ZIP で返す。ファイルの先頭の YAML に、ID・番号・題・URL・書いた人・タグ・公開した日時・AI 生成の印・最後に書いたのが人か AI か・状態を書き、続けて本文をそのまま入れる。本文にこのサイトの添付ファイルのパスがあれば、YAML の omitted_attachments に元のファイルの絶対 URL を出てきた順に重複なく並べる。開くにはログインと閲覧権限が必要。管理者自身の非公開ノートと下書きも、添付ファイルも入れない。どのノートの閲覧にも数えないが、書き出したことは監査ログ（GET /admin/audit-logs）に残す',
     tags: ['notes'],
   })
   .errors({
     UNAUTHORIZED: errors.UNAUTHORIZED,
     FORBIDDEN: errors.FORBIDDEN,
   })
+  .output(z.file().mime('application/zip'));
+
+export const OWN_EXPORT_SELECTION_MAX = 1000;
+export const ownExportInput = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('all') }),
+  z.strictObject({
+    mode: z.literal('selected'),
+    id: z
+      .array(z.uuid().toLowerCase())
+      .min(1)
+      .max(OWN_EXPORT_SELECTION_MAX)
+      .refine((ids) => new Set(ids).size === ids.length),
+  }),
+]);
+
+export const ownNotesZip = sessionOnly
+  .route({
+    method: 'POST',
+    path: '/me/notes.zip',
+    summary: '自分のノートと添付ファイルの書き出し（ZIP）',
+    description: `ログインのセッションで、本人が所有するノートの最後に保存した下書きを書き出す。公開範囲を問わず未公開のノートも含み、ゴミ箱と他人のノートは除く。フォームで mode=all なら全部、mode=selected なら id を選んだ数だけ繰り返す（1〜${OWN_EXPORT_SELECTION_MAX} 件、重複不可）。選んだノートに対象外のものがあれば 404。ノートごとにフォルダーを分け、README.md と読める添付ファイルを入れる。書き出しを監査ログに残す`,
+    tags: ['me'],
+  })
+  .errors({
+    UNAUTHORIZED: errors.UNAUTHORIZED,
+    FORBIDDEN: errors.FORBIDDEN,
+    NOT_FOUND: errors.NOT_FOUND,
+    BAD_REQUEST: { status: 400, message: '書き出すノートの指定が正しくありません' },
+  })
+  .input(ownExportInput)
   .output(z.file().mime('application/zip'));
