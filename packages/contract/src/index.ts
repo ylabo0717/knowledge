@@ -1283,7 +1283,7 @@ export const unseenNotifications = z.object({
   unseen: z.number().int().min(0).max(100),
   /** まだ読んでいない、自分宛ての通知の数。見たものを含む */
   unread: z.number().int().min(0).max(100),
-  /** まだ見ていないフォロー中の新着があるか。unseen には足さない */
+  /** まだ見ていないフォロー中の新着があるか。unseen と unread には足さない */
   followed: z.boolean(),
 });
 
@@ -4829,7 +4829,7 @@ export const contract = {
         path: '/notifications/seen',
         summary: '通知を見たことにする',
         description:
-          'through の通知と、一覧でそれより後ろに並ぶ通知を見たことにし、まだ見ていない通知の数を返す。既読にはしない。through には画面に出した先頭の通知の id を送る（そのあとに届いた通知は見たことにしない）。followedThrough に、一覧の followed の through を送ると、フォロー中の新着をそこまで見たことにする。少なくとも片方を送る。自分への通知でなければ何も変えない',
+          'through の通知と、一覧でそれより後ろに並ぶ通知を見たことにし、まだ見ていない通知の数（unseen）と未読の通知の数（unread）を返す。既読にはしない。through には画面に出した先頭の通知の id を送る（そのあとに届いた通知は見たことにしない）。followedThrough に、一覧の followed の through を送ると、フォロー中の新着をそこまで見たことにする。少なくとも片方を送る。自分への通知でなければ何も変えない',
         tags: ['notifications'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4842,7 +4842,7 @@ export const contract = {
         path: '/notifications/read',
         summary: '通知を既読にする',
         description:
-          'notificationId を送るとその通知（まとめたいいねは指定した通知までの同じ行の分）を、noteId を送るとそのノートの通知を、through を送るとその通知と一覧でそれより後ろに並ぶ通知（すべて既読にするとき）を既読にし、まだ見ていない通知の数を返す。既読にした通知は、見たことにもなる。followedThrough は一覧の followed の through で、フォロー中の新着をそこまで既読にする（まとめが消える）。through とは一緒に送れ、notificationId や noteId とは送れない。自分への通知でなければ何も変えない',
+          'notificationId を送るとその通知（まとめたいいねは指定した通知までの同じ行の分）を、noteId を送るとそのノートの通知を、through を送るとその通知と一覧でそれより後ろに並ぶ通知（すべて既読にするとき）を既読にし、まだ見ていない通知の数（unseen）と未読の通知の数（unread）を返す。既読にした通知は、見たことにもなる。followedThrough は一覧の followed の through で、フォロー中の新着をそこまで既読にする（まとめが消える）。through とは一緒に送れ、notificationId や noteId とは送れない。自分への通知でなければ何も変えない',
         tags: ['notifications'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

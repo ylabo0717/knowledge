@@ -487,7 +487,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
         <section aria-labelledby={COMMENTS_ID} className="mt-6 mb-12">
           {/* 前に送った通知のメールのリンク（#comments）の飛び先。本文に同じアンカーの見出しがあれば、id が重なるので置かない */}
           {!holdsAnchor(html, 'comments') && <span id="comments" />}
-          {/* 見出しは本文と一緒に出す。通知のメールのリンク（COMMENTS_ID）が初めから飛び先を持ち、URL の節がないという案内（MissingSection）も出ない。
+          {/* 見出しは本文と一緒に出す。以前の通知メールとカードのコメント数のリンク（COMMENTS_ID）が初めから飛び先を持ち、URL の節がないという案内（MissingSection）も出ない。
             右には、コメントが長くても参照元へ移れるよう、このノートへのリンクの欄へのリンクを、届いたら出す（なければ出さない） */}
           <div className="flex flex-wrap items-baseline justify-between gap-x-4">
             <h2 id={COMMENTS_ID}>{t('comments')}</h2>
