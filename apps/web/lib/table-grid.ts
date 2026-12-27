@@ -1,5 +1,6 @@
 import type { EditorState } from '@codemirror/state';
 import type { MarkdownTable, TableRow } from './markdown-table';
+import { pastedValue, webRows } from './text-paste';
 
 /**
  * 「表を編集」（table-dialog.tsx）の升目。本文の表を行と列の値として読み、変えた升目を表の Markdown に戻す。
@@ -166,6 +167,8 @@ export function pastedCells(text: string, html: string): string[][] | null {
   if (!text.includes('\t') && !/<table[\s>]/i.test(html)) return null;
   const rows: string[][] = [[]];
   const body = text.replace(/(?:\r?\n)+$/, '');
+  const web = webRows(body, html);
+  if (web) return web;
   for (const [, cell = '', end] of body.matchAll(
     /("(?:[^"]|"")*"(?=\t|\r?\n|$)|[^\t\r\n]*)(\t|\r?\n|$)/g,
   )) {
@@ -175,5 +178,7 @@ export function pastedCells(text: string, html: string): string[][] | null {
     if (end === '') break;
     if (end !== '\t') rows.push([]);
   }
-  return rows.length === 1 && rows[0]?.length === 1 ? null : rows;
+  return rows.length === 1 && rows[0]?.length === 1
+    ? null
+    : rows.map((row) => row.map(pastedValue));
 }

@@ -15,6 +15,7 @@ async function published(text: string, rows: string) {
   expect(state.doc.toString()).toBe(pasted.text);
   const md = apply(convertTableOffer(true), state).doc.toString();
   const rendered = await renderNote(md, {
+    resolveNumber: () => '0190c3a2-1111-7000-8000-00000000000a',
     resolveTitle: () => '0190c3a2-1111-7000-8000-00000000000a',
   });
   return new DOMParser().parseFromString(rendered.html, 'text/html');
@@ -24,6 +25,10 @@ it('表にした値を公開しても、記法をリンクや装飾に変えな�
   const values = [
     '__init__',
     '0012',
+    '#12',
+    'www.example.org',
+    '@member',
+    String.raw`https://example.org/a\|b`,
     'A|B',
     String.raw`C:\work\_in`,
     '&copy;',
@@ -70,4 +75,27 @@ it('改行がない表でも表示用の文字列で指数と取り消しを失�
   );
   expect(doc.body.textContent).toContain('10^2');
   expect(doc.querySelector('del')?.textContent).toBe('B-21');
+});
+
+it('取り消しの端の空白、複数桁の指数、下付き、横の結合を保つ', async () => {
+  const doc = await published(
+    'old new\ta b\n1012\tH2O\n横結合',
+    '<tr><td><del>old </del>new</td><td>a<s> b</s></td></tr><tr><td>10<sup>12</sup></td><td>H<sub>2</sub>O</td></tr><tr><td colspan="2">横結合</td></tr>',
+  );
+  expect([...doc.querySelectorAll('td')].map((c) => c.textContent)).toEqual([
+    'old new',
+    'a b',
+    '10^(12)',
+    'H_(2)O',
+    '横結合',
+    '',
+  ]);
+  expect([...doc.querySelectorAll('del')].map((c) => c.textContent)).toEqual(['old', 'b']);
+});
+it.each([
+  '<tr><td>違う</td><td>10<sup>2</sup></td></tr>',
+  '<tr><td>例</td><td>10<sup>2</sup></td></tr></table><table>',
+])('文字が違う表や複数の表は文字で届いた値にする %s', async (html) => {
+  const doc = await published('例\t102', html);
+  expect(doc.querySelector('td:last-child')?.textContent).toBe('102');
 });

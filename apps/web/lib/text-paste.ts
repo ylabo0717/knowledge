@@ -30,9 +30,14 @@ const notCells = (reason: NotCellsReason): CellRange => ({ kind: 'text', reason 
 const opensQuotedCell = (cell: string) =>
   cell.startsWith('"') && (cell.match(/"/g)?.length ?? 0) % 2 === 1;
 
+/** URL などをコードで囲む前に | と改行を分け、セル区切りの処理にコード内のバックスラッシュを巻き込まない。 */
+export function pastedValue(value: string): string {
+  return value.replace(/[^|\r\n]+/g, literal);
+}
+
 function literal(value: string): string {
   // URL は記号を逃がしても自動リンクになる。
-  if (/https?:\/\/|www\.|@/i.test(value)) {
+  if (/https?:\/\/|www\.|@|#\d/i.test(value)) {
     let size = 1;
     for (const [ticks] of value.matchAll(/`+/g)) size = Math.max(size, ticks.length + 1);
     const fence = '`'.repeat(size);
@@ -43,7 +48,7 @@ function literal(value: string): string {
 
 function cellMarkdown(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE)
-    return literal((node.textContent ?? '').replace(/[\t\r\n]+/g, ' '));
+    return pastedValue((node.textContent ?? '').replace(/[\t\r\n]+/g, ' '));
   if (!(node instanceof Element)) return '';
   if (node.localName === 'br') return '<br>';
   const value = Array.from(node.childNodes, cellMarkdown).join('');
@@ -54,16 +59,20 @@ function cellMarkdown(node: Node): string {
       return `\\_(${value})`;
     case 'del':
     case 's':
-    case 'strike':
-      return `~~${value.trim()}~~`;
+    case 'strike': {
+      const word = value.trim();
+      if (!word) return value;
+      const start = value.indexOf(word);
+      return `${value.slice(0, start)}~~${word}~~${value.slice(start + word.length)}`;
+    }
     default:
       return value;
   }
 }
 
 /** 文字だけでは意味が失われる表は、一緒に届いた文字と照合してからセルの区切りと書式を補う。 */
-function webRows(text: string, html: string): string[][] | null {
-  if (html.length > 2_000_000 || !/<(?:br|sup|sub|del|strike|s)\b|rowspan\s*=/i.test(html))
+export function webRows(text: string, html: string): string[][] | null {
+  if (html.length > 2_000_000 || !/<(?:br|sup|sub|del|strike|s)\b|(?:row|col)span\s*=/i.test(html))
     return null;
   const { body } = new DOMParser().parseFromString(html, 'text/html');
   const table = body.querySelector('table');
@@ -124,7 +133,7 @@ export function parseCellRange(text: string, html: string): CellRange {
   if (rows.some((row) => row.length !== columns)) return notCells('ragged');
   if (columns < 2) return notCells('single-column');
   if (rows.length < 2) return notCells('single-row');
-  return { kind: 'cells', rows: rows.map((row) => row.map(literal)), end: body.length };
+  return { kind: 'cells', rows: rows.map((row) => row.map(pastedValue)), end: body.length };
 }
 
 /**
