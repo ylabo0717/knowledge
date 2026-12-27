@@ -2,7 +2,7 @@ import { ORPCError, safe } from '@orpc/client';
 import { describe, expect, it } from 'vitest';
 import { jaErrorText, wordsIn } from '../i18n/testing';
 import type { NoteDraft } from './api';
-import { createdEvent, updatedEvent } from './save-events';
+import { createdEvent, refusedEvent, updatedEvent } from './save-events';
 
 const draft: NoteDraft = {
   createdByType: 'human',
@@ -114,4 +114,15 @@ it('認証を失ったら原稿の退避と、再ログインできないとき�
       message: expect.stringMatching(/原稿をコピー.*別のタブ.*ログイン.*管理者/),
     });
   }
+});
+
+it('公開だけ断られた場合は保存停止や原稿のコピーを案内しない', () => {
+  const denied = new ORPCError('UNAUTHORIZED', { defined: true, status: 401 });
+  expect(refusedEvent(denied, wordsIn('Editor'), jaErrorText)).toMatchObject({
+    type: 'failed',
+    message: expect.stringContaining('別のタブ'),
+  });
+  expect(refusedEvent(denied, wordsIn('Editor'), jaErrorText)).toMatchObject({
+    message: expect.not.stringMatching(/保存が止ま|原稿をコピー/),
+  });
 });
