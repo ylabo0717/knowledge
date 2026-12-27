@@ -61,10 +61,11 @@ const codeFingerprint = ({ diff }) =>
       .filter((line) => !line.startsWith('index ')),
   );
 
-/** 画面の文言と、メールの文面を書く中核。画面のコードに直に書いた日本語は pnpm lint が落とすので見ない */
+/** 画面の文言と、メールの文面を書く中核と、投稿された HTML に足す知らせ。画面のコードに直に書いた日本語は pnpm lint が落とすので見ない */
 const WORDING_PATHS = [
   ':(top)apps/web/messages/ja.json',
   ':(top)packages/core/src',
+  ':(top)apps/api/src/html-frame.ts',
   ':(top,exclude)packages/core/src/verification',
   ':(top,exclude,glob)**/*.test.ts',
   ':(top,exclude,glob)**/*.bench.ts',

@@ -100,14 +100,19 @@ describe('スクリプトを止めた HTML', () => {
     expect(document.querySelector('set').getAttribute('attributeName')).toBe('');
   });
 
-  it('分けて送る境目にあるタグも読み替え、スクリプトの知らせは終わりに 1 回だけ出す', async () => {
-    const link = '<link rel="prerender" href="//example.com"><script></script>';
-    // 1 MiB ごとの境目が、タグのどの位置に来ても見落とさない
-    const html = `<!doctype html>${`<p>${'あ'.repeat(9)}</p>${link}`.repeat(30_000)}`;
-    const text = await htmlFrameResponse(Buffer.from(html), true).text();
-    expect(text.match(/<link rel="stylesheet"/g)).toHaveLength(30_000);
-    expect(text.match(/position:sticky/g)).toHaveLength(1);
-    expect(text.replaceAll(' rel="stylesheet"', '')).toContain(html.slice(0, -10));
+  it('分けて送る境目がタグのどの位置に来ても読み替え、スクリプトの知らせは終わりに 1 回だけ出す', async () => {
+    const tags = '<link rel="prerender" href="//example.com"><script></script>';
+    const doctype = '<!doctype html>';
+    // 1 MiB の境目を、1 文字ずつずらして tags の初めから終わりまで動かす
+    for (let before = 0; before <= tags.length; before++) {
+      const text = 'x'.repeat(1024 * 1024 - doctype.length - before);
+      const html = Buffer.from(`${doctype}${text}${tags}${text}`);
+      const body = await htmlFrameResponse(html, true).text();
+      const sent = body.slice(doctype.length).replaceAll(text, '');
+      expect(sent, `境目は tags の ${before} 文字目`).toMatch(
+        /^<link rel="stylesheet" rel="prerender" href="\/\/example.com"><script><\/script>\n<p style="[^"]*">[^<]*<br>[^<]*<\/p>\n$/,
+      );
+    }
   });
 
   it('ほかのバイトは変えない', async () => {

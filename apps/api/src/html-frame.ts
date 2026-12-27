@@ -78,7 +78,7 @@ const OPEN_LINKS_IN_NEW_TAB = `
  */
 const SCRIPTS_STOPPED = `
 <p style="all:initial;display:block;position:sticky;bottom:0;padding:8px 12px;border-top:1px solid #888;background:#fff;color:#222;font:14px/1.6 sans-serif">${[
-  'サーバーの設定により、この HTML のスクリプトは停止しています。グラフやボタンが動作しないことがあります。',
+  'サーバーの設定でこの HTML のスクリプトを停止しているため、グラフやボタンが動作しないことがあります。',
   'Scripts in this HTML are turned off by the server settings, so some charts and buttons may not work.',
 ]
   .join('<br>')

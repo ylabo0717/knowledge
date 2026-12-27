@@ -1304,10 +1304,15 @@ describe('GET /html/{id}（投稿された HTML の表示）', () => {
     const view = async (source: string) => {
       const s = await posted(html(source), { staticHtml: true });
       const res = await s.app.request(`/html/${s.id}`, { headers: { ...s.alice, ...framed } });
-      return { policy: res.headers.get('content-security-policy'), body: await res.text() };
+      return {
+        policy: res.headers.get('content-security-policy'),
+        dnsPrefetch: res.headers.get('x-dns-prefetch-control'),
+        body: await res.text(),
+      };
     };
     const plain = await view(source);
     expect(plain.body).toBe(source);
+    expect(plain.dnsPrefetch).toBe('off');
     expect(plain.policy?.split('; ').toSorted()).toEqual(
       [
         'sandbox',

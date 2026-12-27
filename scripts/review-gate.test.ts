@@ -453,6 +453,12 @@ it('英語の文と、例外の文・設計の検査・ベンチマークの日�
   expect(run(['wording']).stdout).toBe('');
 });
 
+it('投稿された HTML に足す知らせも見直す', () => {
+  commit('apps/api/src/html-frame.ts', "export const notice = '画面に出る知らせ';\n");
+  commit('apps/api/src/app.ts', "export const label = '画面に出ない文';\n");
+  expect(run(['wording']).stdout).toBe("export const notice = '画面に出る知らせ';\n");
+});
+
 it('見直す文章として、足した文と変えた文だけを出す', () => {
   git('switch', 'main');
   commit(JA, '{\n  "a": "前からある文",\n  "b": "前の文"\n}\n');
