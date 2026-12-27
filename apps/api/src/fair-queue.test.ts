@@ -42,13 +42,13 @@ function setup() {
     send: async (
       name: string,
       as: { cookie?: string; bearer?: string } = {},
-      { path = '/notes', signal }: { path?: string; signal?: AbortSignal } = {},
+      { path = '/notes', ...init }: { path?: string; method?: string; signal?: AbortSignal } = {},
     ) => {
       const headers = {
         ...(as.cookie && { cookie: `${SESSION_COOKIE}=${as.cookie}` }),
         ...(as.bearer && { authorization: `Bearer ${as.bearer}` }),
       };
-      const response = Promise.resolve(app.request(`${path}?n=${name}`, { headers, signal }));
+      const response = Promise.resolve(app.request(`${path}?n=${name}`, { headers, ...init }));
       await settle();
       return { response };
     },
@@ -138,6 +138,16 @@ describe('1 人の要求が、ほかの人の要求を待たせない', () => {
     await (await second.response).body?.cancel();
     await s.settle();
     expect(s.started.at(-1)).toBe('stream3');
+  });
+
+  it('本文を送らない HEAD の書き出しは、30 秒待たずに次に譲る', async () => {
+    const s = setup();
+    const path = '/api/v1/notes.zip';
+    await s.send('stream1', alice, { path, method: 'HEAD' });
+    await s.send('stream2', alice, { path });
+    expect(s.started).toEqual(['stream1']);
+    await s.end('stream1');
+    expect(s.started).toEqual(['stream1', 'stream2']);
   });
 
   it('大きなファイルのアップロードが続いても、同じ人のほかの要求は待たない', async () => {

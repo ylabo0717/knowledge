@@ -3246,7 +3246,7 @@ export const tooManyRequests = {
   message: `リクエストを送れるのは、1 つのトークンか一時 URL につき、1 分に ${TOKEN_REQUESTS_PER_MINUTE} 回までです。Retry-After の秒数だけ待ってから、もう一度送ってください。`,
 } as const;
 
-/** 1 つのログインかトークンの要求が、待てる数を超えてたまったとき。ログインの要るどの操作でも起こる */
+/** 1 つのログイン・トークン・一時 URL の要求が、待てる数を超えてたまったとき。Cookie かトークンを付けた要求なら、ログインの要らない操作でも起こる */
 export const tooManyWaiting = {
   code: 'TOO_MANY_REQUESTS',
   status: 429,

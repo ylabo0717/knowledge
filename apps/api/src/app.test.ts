@@ -7,6 +7,7 @@ import { setupLogger } from '@knowledge/logger';
 import { traverseContractProcedures } from '@orpc/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type AppDeps, createApp } from './app.js';
+import { SESSION_COOKIE } from './authenticate.js';
 
 /** ここで確かめる要求は依存に触れない。触れたら 500 になって分かるよう、呼ばれたら失敗する依存を渡す */
 const untouched = (): never => {
@@ -44,6 +45,35 @@ describe('API', () => {
         Array.from({ length: 12 }, () => app.request(path, { method })),
       );
       expect(new Set(all.map(({ status }) => status))).toEqual(new Set([404]));
+    },
+  );
+
+  it.each([
+    ['/api/v1/me', { cookie: `${SESSION_COOKIE}=alice` }],
+    ['/files/x/a.png', { cookie: `${SESSION_COOKIE}=alice` }],
+    ['/html/x', { cookie: `${SESSION_COOKIE}=alice`, 'sec-fetch-dest': 'iframe' }],
+    ['/mcp', { authorization: 'Bearer alice' }],
+  ])(
+    '%s へ同じログインかトークンで並べて送った要求は、6 件ずつ進める',
+    async (path, headers: Record<string, string>) => {
+      // 認証で止め、そこまで進んだ数を数える
+      const reached: (() => void)[] = [];
+      const findBySecret = () => new Promise<null>((resolve) => reached.push(() => resolve(null)));
+      const app = createApp({
+        ...deps,
+        clock: { now: () => new Date(0) },
+        sessions: { ...deps.sessions, findBySecret },
+        tokens: { ...deps.tokens, findBySecret },
+      });
+      const settle = () => new Promise((resolve) => setImmediate(resolve));
+      const all = Array.from({ length: 8 }, () => app.request(path, { headers }));
+      await settle();
+      expect(reached).toHaveLength(6);
+      while (reached.length > 0) {
+        for (const release of reached.splice(0)) release();
+        await settle();
+      }
+      await Promise.all(all);
     },
   );
 
