@@ -1,7 +1,7 @@
 'use client';
 
 import { autocompletion } from '@codemirror/autocomplete';
-import { indentWithTab } from '@codemirror/commands';
+import { indentLess, indentMore } from '@codemirror/commands';
 import {
   deleteMarkupBackward,
   insertNewlineContinueMarkupCommand,
@@ -82,6 +82,7 @@ import {
 } from '../../lib/pending-images';
 import { prepareRichPaste, toRichText } from '../../lib/rich-paste';
 import { storableDoc } from '../../lib/storable-doc';
+import { treeUpTo } from '../../lib/syntax-tree';
 import { tableColumns } from '../../lib/table-columns';
 import { nextCell, previousCell, rowBelow } from '../../lib/table-keys';
 import { plainPasteKey } from '../../lib/text-paste';
@@ -160,6 +161,17 @@ const tableKeymap = Prec.high(
   ]),
 );
 
+function inList({ state }: EditorView) {
+  const { head } = state.selection.main;
+  const line = state.doc.lineAt(head);
+  let node = treeUpTo(state, line.to).resolve(head, head === line.from ? 1 : -1);
+  while (node.parent) {
+    if (node.name === 'ListItem') return true;
+    node = node.parent;
+  }
+  return false;
+}
+
 /**
  * リストの続き。空の項目で Enter を押すと、項目の数によらずリストを終える
  * （組み込みのキーは、2 つ目の項目が空だと終えずに空行を足すので、代わりに入れる）
@@ -168,6 +180,11 @@ const listKeymap = Prec.high(
   keymap.of([
     { key: 'Enter', run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) },
     { key: 'Backspace', run: deleteMarkupBackward },
+    {
+      key: 'Tab',
+      run: (view) => inList(view) && indentMore(view),
+      shift: (view) => inList(view) && indentLess(view),
+    },
   ]),
 );
 
@@ -511,7 +528,7 @@ export function MarkdownEditor({
         pendingImages(t),
         readOnlyGuard,
         storableDoc,
-        // 候補が出ている間は Enter で選び、上下の矢印で移り、Esc で閉じる。Tab は字下げのまま。
+        // 候補が出ている間は Enter で選び、上下の矢印で移り、Esc で閉じる。
         // 日本語の変換中のキーは CodeMirror が候補に渡さない。挿入の候補の「添付」はファイルを選ぶ画面を、「図」は図のエディターを開く
         autocompletion({
           // 候補に種類の印を付けないので、印の場所を空けない
@@ -544,9 +561,6 @@ export function MarkdownEditor({
         // 既定の配色も明示して重ねる
         syntaxHighlighting(markdownStructure),
         syntaxHighlighting(baseHighlight),
-        // 表の外では、Tab で字下げし、Shift-Tab で戻す。キーボードだけでエディターの外へ移るには、
-        // Esc を押してから 2 秒のうちに Tab を押す（CodeMirror の決まり）
-        keymap.of([indentWithTab]),
         // 書式のショートカットは、選択ツールバーのボタンと同じ処理を使う。minimalSetup の Mod-i（構文の親を選ぶ）より先に効かせる。
         // 書式のツールバーか「表にする」の案内が出ている間は、Alt+F10 でそこに移る（両方なら書式のツールバー）。
         // 案内が出ている間の Esc は案内を閉じる
@@ -777,6 +791,7 @@ export function MarkdownEditor({
     () => ({
       focus() {
         body.view?.focus();
+        body.view?.dispatch({ scrollIntoView: true });
       },
     }),
     [body],

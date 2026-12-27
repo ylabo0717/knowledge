@@ -481,3 +481,19 @@ it('画像の編集を読み込めなければ、わけを出す', async () => {
     '画像の編集を開始できませんでした',
   );
 });
+
+it('リストでは Tab と Shift+Tab で字下げを変えられる', async () => {
+  await render('- 親\n- 子');
+  const view = editorView();
+  await step(() => view.dispatch({ selection: { anchor: view.state.doc.length } }));
+  const tab = (shiftKey: boolean) =>
+    step(() => {
+      view.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true, shiftKey }),
+      );
+    });
+  await tab(false);
+  expect(view.state.doc.toString()).toBe('- 親\n  - 子');
+  await tab(true);
+  expect(view.state.doc.toString()).toBe('- 親\n- 子');
+});
