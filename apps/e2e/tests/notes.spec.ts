@@ -694,3 +694,48 @@ test('公開範囲は、確定するまで変わらない。キャンセルし�
   ).toBeVisible();
   await expect(writer.getByText('共同編集者: 1 人')).toBeVisible();
 });
+
+for (const range of ['一部', '全部']) {
+  for (const outcome of ['取消', '通信失敗']) {
+    test(`本文の${range}を選択して添付し、${outcome}の後に読み直しても原稿が残る`, async ({
+      writer,
+    }) => {
+      const text = '受領時の注意。金曜17時までに返却。';
+      const path = await write(writer, unique('返却'), text);
+      const body = writer.getByRole('textbox', { name: '本文' });
+      const selection = range === '全部' ? text : '金曜17時までに返却。';
+      await body.click();
+      await writer.keyboard.press('End');
+      for (let i = 0; i < selection.length; i++) await writer.keyboard.press('Shift+ArrowLeft');
+      await expect.poll(() => writer.evaluate(() => getSelection()?.toString())).toBe(selection);
+
+      const upload = Promise.withResolvers<void>();
+      await writer.route('**/api/v1/attachments', async (route) => {
+        await upload.promise;
+        await route.abort();
+      });
+      const request = writer.waitForRequest('**/api/v1/attachments');
+      await writer.locator('input[type="file"]').setInputFiles({
+        name: '資料.pdf',
+        mimeType: 'application/pdf',
+        buffer: await writer.pdf(),
+      });
+      await request;
+      if (outcome === '通信失敗') {
+        upload.resolve();
+        await expect(writer.getByRole('button', { name: '「資料.pdf」を再試行' })).toBeVisible();
+      }
+      await writer.getByRole('button', { name: '「資料.pdf」の添付を取り消す' }).click();
+      upload.resolve();
+      await expect(body).toHaveText(text);
+      await body.click();
+      await writer.keyboard.press('End');
+      await writer.keyboard.insertText('追記');
+      await expect(saved(writer)).toBeVisible();
+      const draft = await call<{ markdown: string }>(writer, 'GET', `${path}/draft`);
+      expect(draft.markdown).toBe(`${text}追記`);
+      await writer.reload();
+      await expect(body).toHaveText(draft.markdown);
+    });
+  }
+}
