@@ -106,9 +106,14 @@ async function send(
   errorText: ApiErrorText,
   dailyDate?: string,
 ): Promise<AutosaveEvent> {
-  // keepalive は送信中の本文が合計 64 KiB まで。原稿だけで超えると必ず失敗するので、ページが残る間に通常の要求で送る。
+  // keepalive は送信中の本文が合計 64 KiB まで。原稿だけで超えると通常の要求で送る。タブが閉じると途中で切れることがある。
   const draftOptions = (body: Draft) => ({
-    context: { writer, keepalive: keepalive && new Blob([JSON.stringify(body)]).size <= 64 * 1024 },
+    context: {
+      writer,
+      keepalive:
+        (keepalive || document.visibilityState === 'hidden') &&
+        new Blob([JSON.stringify(body)]).size <= 64 * 1024,
+    },
   });
   if (request.kind === 'create' || request.kind === 'fork') {
     // 作るノートごとの Idempotency-Key を付けるので、結果を受け取れずに送り直してもノートは 1 つ
@@ -503,7 +508,13 @@ function Editor({
   // 非表示になる前に変換が終わることもあるので、変換中かどうかによらず未保存の原稿を送る。
   useEffect(() => {
     const saveWhenHidden = () => {
-      if (document.visibilityState === 'hidden' && waitingToSave(session.state)) {
+      if (document.visibilityState !== 'hidden') return;
+      const { status } = session.state;
+      if (
+        waitingToSave(session.state) ||
+        status.kind === 'saving' ||
+        status.kind === 'publishing'
+      ) {
         fire({ type: 'save' }, true);
       }
     };

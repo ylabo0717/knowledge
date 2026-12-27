@@ -277,7 +277,7 @@ describe('書いている間の自動保存', () => {
       field.dispatchEvent(new CompositionEvent(event, { bubbles: true }));
     });
 
-  const recordTitles = async () => {
+  const recordTitles = async (holdUpdate?: Promise<void>) => {
     await start();
     const field = title();
     if (!field) throw new Error('題の欄がない');
@@ -285,6 +285,7 @@ describe('書いている間の自動保存', () => {
     vi.stubGlobal('fetch', async (input: Request, init?: RequestInit) => {
       const request = new Request(input, init);
       sent.push({ title: (await request.clone().json()).title, keepalive: request.keepalive });
+      if (request.method === 'PATCH') await holdUpdate;
       return acceptNote(request);
     });
     return { field, sent };
@@ -323,6 +324,29 @@ describe('書いている間の自動保存', () => {
       expect(sent).toEqual([{ title: 'report', keepalive: true }]);
     },
   );
+
+  it('保存の応答を待つ間に変換を始めて画面を隠したら、応答のあとに続きを送る', async () => {
+    let release = () => {};
+    const first = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { field, sent } = await recordTitles(first);
+    await type('申');
+    await pass(1500);
+    sent.length = 0;
+    await type('申請');
+    await pass(1500);
+    await compose(field, 'compositionstart');
+    await type('申請しょ');
+    await hide();
+    expect(sent).toEqual([{ title: '申請', keepalive: false }]);
+    await act(async () => release());
+    await pass(0);
+    expect(sent).toEqual([
+      { title: '申請', keepalive: false },
+      { title: '申請しょ', keepalive: true },
+    ]);
+  });
 
   it('非表示になったとき、keepalive の上限を超える本文は通常の要求で保存する', async () => {
     const { field, sent } = await recordTitles();
