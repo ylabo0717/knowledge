@@ -266,7 +266,8 @@
     "unreadNone": "No unread notes. When other people publish notes, they appear here.",
     "feedNone": "No notes in the feed yet.",
     "findTags": "Find tags",
-    "nothingFollowed": "You aren't following anything yet. Select “Follow” on a tag's or person's page, and their notes appear here.",
+    "nothingFollowed": "You aren’t following anyone or any tags. Muting a person or tag also unfollows them.",
+    "findPeople": "Find people in “Following and muted” in Settings",
     "followingNone": "No notes from the tags and people you follow yet.",
     "feedRules": "What appears in the feed",
     "feedRulesIntro": "When you publish a note or change its visibility to Public, it appears in the feed if either of these applies. Small edits may not appear.",
@@ -485,9 +486,12 @@
     "tag": "tag"
   },
   "Follow": {
+    "beforeMute": "Muting also unfollows this person or tag.",
+    "beforeFollow": "Select “Follow” to unmute and follow. Unmuting alone won’t turn on following.",
+    "afterUnmute": "Unmuted. Select “Follow” to follow this person or tag.",
     "follow": "Follow",
     "mute": "Mute",
-    "muted": "Muted. {kind, select, tag {Notes with this tag} other {This person's notes}} no longer appear on the home page or in new-note notifications. They still appear in search and on this page.",
+    "muted": "{switched, select, true {Unfollowed and muted.} other {Muted.}} {kind, select, tag {Notes with this tag} other {This person's notes}} no longer appear on the home page or in new-note notifications. They still appear in search and on this page.",
     "muteNote": "Mute “{title}”",
     "noteMuted": "Muted “<name>{title}</name>”",
     "undoMute": "Undo",
@@ -505,7 +509,7 @@
         "note": "Hides this note from the home page and stops notifications about it, such as comments and mentions. It still appears in search. Only you can see that you muted it, and the author isn't notified."
       }
     },
-    "followed": "Followed. <a>View “Following”</a>",
+    "followed": "{switched, select, true {Unmuted and followed.} other {Followed.}} <a>View “Following”</a>",
     "unfollowed": "Unfollowed",
     "unmuted": "Unmuted",
     "expired": "Your session has expired. Log in again, then try again.",

@@ -21,7 +21,7 @@ import { textLink } from './styles';
 /** 押したボタンの下に出す結果 */
 type Feedback =
   | { kind: 'none' }
-  | { kind: 'done'; choice: FollowChoice; on: boolean }
+  | { kind: 'done'; choice: FollowChoice; on: boolean; switched: boolean }
   | { kind: 'failed'; failure: FollowFailure };
 
 /** まだしていない方のボタンに添える絵 */
@@ -51,6 +51,8 @@ export function FollowButtons({
   const [feedback, setFeedback] = useState<Feedback>({ kind: 'none' });
   const descriptionId = useId();
 
+  const switchingTo = releaseOnly || !chosen ? null : chosen === 'follow' ? 'mute' : 'follow';
+
   const toggle = async (choice: FollowChoice) => {
     if (sending) return;
     const want = chosen !== choice;
@@ -59,7 +61,7 @@ export function FollowButtons({
     try {
       const on = await sendFollow(target, choice, want);
       setChosen(on ? choice : null);
-      setFeedback({ kind: 'done', choice, on });
+      setFeedback({ kind: 'done', choice, on, switched: choice === switchingTo });
       router.refresh();
     } catch (error) {
       setFeedback({ kind: 'failed', failure: followFailure(error, choice, want, t, errorText) });
@@ -81,7 +83,11 @@ export function FollowButtons({
               pressed={chosen === choice}
               onPressedChange={() => toggle(choice)}
               disabled={sending}
-              aria-describedby={`${descriptionId}-${choice}`}
+              aria-describedby={
+                switchingTo === choice
+                  ? `${descriptionId}-${choice} ${descriptionId}`
+                  : `${descriptionId}-${choice}`
+              }
             >
               {chosen === choice ? <CheckIcon /> : icons[choice]}
               {t(choice)}
@@ -97,6 +103,7 @@ export function FollowButtons({
           feedback.on &&
           feedback.choice === 'follow' &&
           t.rich('followed', {
+            switched: String(feedback.switched),
             a: (text) => (
               <Link href={homeListPath('following')} className={`${textLink} whitespace-nowrap`}>
                 {text}
@@ -106,11 +113,18 @@ export function FollowButtons({
         {feedback.kind === 'done' &&
           feedback.on &&
           feedback.choice === 'mute' &&
-          t('muted', { kind: target.kind })}
+          t('muted', { kind: target.kind, switched: String(feedback.switched) })}
         {feedback.kind === 'done' &&
           !feedback.on &&
-          t(feedback.choice === 'follow' ? 'unfollowed' : 'unmuted')}
+          (feedback.choice === 'follow'
+            ? t('unfollowed')
+            : t(releaseOnly ? 'unmuted' : 'afterUnmute'))}
       </span>
+      {switchingTo && (
+        <span id={descriptionId} className="w-0 basis-full text-meta text-muted">
+          {t(switchingTo === 'mute' ? 'beforeMute' : 'beforeFollow')}
+        </span>
+      )}
       {feedback.kind === 'failed' && <FollowAlert failure={feedback.failure} />}
     </div>
   );

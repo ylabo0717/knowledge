@@ -66,7 +66,10 @@ const api = {
     follows: {
       list: async () => state.follows,
       notes: async () => ({
-        items: listed.map((item) => ({ note: item, reasons: { author: true, tags: [] } })),
+        items: (state.noNotes ? [] : listed).map((item) => ({
+          note: item,
+          reasons: { author: true, tags: [] },
+        })),
         nextCursor: null,
       }),
     },
@@ -106,6 +109,19 @@ const muteButtons = (html: string) =>
 beforeEach(() => {
   Object.assign(state, { follows: noFollows, knownViewer: true, noNotes: false, seen: true });
   api.notes.list.mockClear();
+});
+
+it('フォロー中が空なら、設定で人を探すか、タグの一覧に移れる', async () => {
+  state.noNotes = true;
+  const html = await home('following');
+  expect(html).toContain('href="/settings#follows"');
+  expect(html).toContain('設定の「フォローとミュート」で人を探す');
+  expect(html).toContain('href="/tags"');
+  state.follows = {
+    ...noFollows,
+    tags: [{ name: '総務', followedAt: '2026-12-01T00:00:00.000Z' }],
+  };
+  expect(await home('following')).not.toContain('href="/settings#follows"');
 });
 
 describe('トップのミュート', () => {
