@@ -64,6 +64,76 @@ export function formatBytes(size: number): string {
   return `${value.toFixed(1)} ${units[unit]}`;
 }
 
+type FileNumber = { attribute: string; prefix: string };
+
+function cardName(file: AttachmentDetail, label: string) {
+  const filename = file.filename.replaceAll('&', '&#x26;').replaceAll('<', '&#x3C;');
+
+  return { filename, alias: label.trim() && label !== filename ? label : '' };
+}
+
+/**
+ * 読む人が見分けられないのは、表示する名前と丸めたサイズが重なるリンクとカード。中身を直接表示する埋め込みは除く。
+ * 同じ資料を何度参照しても同じ番号で呼べるよう、取得順にかかわらず、本文で初めて現れた順に ID ごとに番号を付ける。
+ */
+function fileNumbersInDocumentOrder(
+  html: string,
+  files: ReadonlyMap<string, AttachmentDetail>,
+  t: Words<'BodyCards'>,
+): Map<string, FileNumber> {
+  if (files.size < 2) return new Map();
+  const groups = new Map<string, Set<string>>();
+  const first = new Map<string, number>();
+  const add = (id: string, label: string, index: number, shape?: string) => {
+    const file = files.get(id);
+    if (!file) return;
+    if (shape && file.contentType === 'text/html') return;
+    if (
+      shape === 'embed' &&
+      (viewerPages(file) ||
+        file.contentType.startsWith('video/') ||
+        file.contentType.startsWith('image/'))
+    )
+      return;
+    let name = label;
+    if (shape) {
+      const { filename, alias } = cardName(file, label);
+      name = `${filename} ${alias}`;
+    }
+    const key = `${formatBytes(file.size)} ${name.trim().replace(/\s+/g, ' ')}`;
+    const ids = groups.get(key) ?? new Set<string>();
+    groups.set(key, ids.add(id));
+    first.set(id, Math.min(index, first.get(id) ?? index));
+  };
+  for (const match of html.matchAll(INLINE)) {
+    const [, , id = '', label = ''] = match;
+    add(id, label, match.index);
+  }
+  for (const match of html.matchAll(SLOT)) {
+    const [, shape, , id = '', label = ''] = match;
+    add(id, label, match.index, shape);
+  }
+  const duplicates = new Set<string>();
+  for (const ids of groups.values()) {
+    if (ids.size > 1) for (const id of ids) duplicates.add(id);
+  }
+  const numbers = new Map<string, FileNumber>();
+  for (const [id] of [...first].sort((a, b) => a[1] - b[1])) {
+    if (!duplicates.has(id)) continue;
+    const number = numbers.size + 1;
+    numbers.set(id, {
+      attribute: ` data-file-number="${number}"`,
+      prefix: `${t('attachmentNumber', { number })} · `,
+    });
+  }
+  return numbers;
+}
+
+/** 本文中の例文を拾わないよう、プレビューの案内は fillFileCards がリンクの先頭に付けた属性で判定する */
+export function hasNumberedFiles(html: string): boolean {
+  return /<a data-file-number="\d+" /.test(html);
+}
+
 /**
  * 投稿された HTML を表示する枠の属性。API の応答も CSP の sandbox で同じ制限を掛ける（apps/api の html-frame.ts）。
  * allow-same-origin は付けない。付けると、HTML のスクリプトが読む人の Cookie で API を呼べてしまう
@@ -184,18 +254,17 @@ function fileCard(
   t: Words<'BodyCards'>,
   locale: Locale,
   labelHtml = '',
+  number?: FileNumber,
 ): string {
-  const filenameHtml = file.filename.replaceAll('&', '&#x26;').replaceAll('<', '&#x3C;');
-  const label =
-    labelHtml && labelHtml !== filenameHtml
-      ? `<span class="file-card-label">${labelHtml}</span>`
-      : '';
+  const { alias } = cardName(file, labelHtml);
+  const label = alias ? `<span class="file-card-label">${alias}</span>` : '';
   const text = (facts: string) =>
     `<span class="file-card-text"><span class="file-card-name">${escapeHtml(file.filename)}</span>${label}` +
-    `<span class="file-card-meta" lang="${locale}">${escapeHtml(facts)}</span></span></a></p>`;
+    `<span class="file-card-meta" lang="${locale}">${escapeHtml((number?.prefix ?? '') + facts)}</span></span></a></p>`;
+  const start = `<p class="file-card-slot"><a${number?.attribute ?? ''} class="file-card"`;
   if (pages !== null) {
     return (
-      `<p class="file-card-slot"><a class="file-card" href="/attachments/${file.id}">` +
+      `${start} href="/attachments/${file.id}">` +
       `<img class="file-card-cover" src="${escapeHtml(pages.coverUrl)}" alt="" ` +
       `width="${pages.coverWidth}" height="${pages.coverHeight}" loading="lazy">` +
       text(`${pagesFacts(file, pages, t)} · ${t('view')}`)
@@ -215,13 +284,13 @@ function fileCard(
       : [t(`preview.${file.preview.status}`)]),
     t('download'),
   ].join(' · ');
-  return `<p class="file-card-slot"><a class="file-card" href="${escapeHtml(href)}" download>${text(facts)}`;
+  return `${start} href="${escapeHtml(href)}" download>${text(facts)}`;
 }
 
 /**
  * 読めたファイルの印を埋める。HTML はどちらの印でもその場に表示し（htmlEmbed）、埋め込みの印は、ビューアで見せられるファイルなら
  * めくる枠（slides）に、動画ならその場で再生する枠（video）にし、画像の名前でない画像（ほかの人のファイルは、公開時の変換が名前だけで決める）は画像にする。ほかはカードにする。
- * 読めなかったファイルの印はリンクのまま残す
+ * 名前と表示サイズが重なる別の添付には番号を添える。読めなかったファイルの印はリンクのまま残す
  */
 export function fillFileCards(
   html: string,
@@ -229,16 +298,18 @@ export function fillFileCards(
   t: Words<'BodyCards'>,
   locale: Locale,
 ): string {
+  const numbers = fileNumbersInDocumentOrder(html, files, t);
   const linked = html.replace(INLINE, (link, href: string, id: string, label: string) => {
     const file = files.get(id);
     if (file === undefined) return link;
     const view = viewerPages(file) !== null || file.contentType === 'text/html';
     const target = view ? `href="/attachments/${id}"` : `href="${href}" download`;
+    const number = numbers.get(id);
     const meta = t('inlineFile', {
-      size: formatBytes(file.size),
+      size: (number?.prefix ?? '') + formatBytes(file.size),
       action: t(view ? 'view' : 'download'),
     });
-    return `<a ${target} data-file-href="${href}">${label}<span class="file-link-meta" lang="${locale}">${escapeHtml(meta)}</span></a>`;
+    return `<a${number?.attribute ?? ''} ${target} data-file-href="${href}">${label}<span class="file-link-meta" lang="${locale}">${escapeHtml(meta)}</span></a>`;
   });
   return linked.replace(SLOT, (slot, shape: string, href: string, id: string, text: string) => {
     const file = files.get(id);
@@ -255,7 +326,7 @@ export function fillFileCards(
         return `<p><img src="${href}" alt="${text.replaceAll('"', '&quot;')}"></p>`;
       }
     }
-    return fileCard(file, pages, href, t, locale, text);
+    return fileCard(file, pages, href, t, locale, text, numbers.get(id));
   });
 }
 
