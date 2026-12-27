@@ -204,6 +204,17 @@ it('件数を取れないときは、共同編集の絞り込みを件数なし�
   });
 });
 
+it('後任には引き継ぎと未公開の変更を一緒に知らせる', async () => {
+  list.mockResolvedValueOnce({
+    notes: [{ ...memo, inherited: true, publishedRevision: 1 }],
+    nextCursor: null,
+    highlights: [],
+  });
+  const row = (await documentOf((await ownNotesView({ state: 'all' })).list)).querySelector('li');
+  expect(row?.textContent).toContain('引き継いだノート');
+  expect(row?.textContent).toContain('未公開の変更');
+});
+
 it('共同編集のノートの行には持ち主を出し、ピン留めのボタンと読まれた人数は出さない', async () => {
   const owner = { id: 'u-bob', handle: 'bob', displayName: '鈴木', disabled: false };
   const row = async () =>
@@ -231,15 +242,4 @@ it('1 件も書いていない人にだけ、書き方の「使い方」への�
   expect(await linksOf({ state: 'all' })).toBe(1);
   Object.assign(counts, before);
   expect(await linksOf({ state: 'all', q: 'ない言葉' })).toBe(0);
-});
-
-it('後任には引き継ぎと未公開の変更を一緒に知らせる', async () => {
-  list.mockResolvedValueOnce({
-    notes: [{ ...memo, inherited: true, publishedRevision: 1 }],
-    nextCursor: null,
-    highlights: [],
-  });
-  const row = (await documentOf((await ownNotesView({ state: 'all' })).list)).querySelector('li');
-  expect(row?.textContent).toContain('引き継いだノート');
-  expect(row?.textContent).toContain('未公開の変更');
 });
