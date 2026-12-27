@@ -19,7 +19,7 @@ export const siteGuideSeen = {
 
 /**
  * 案内を見たことにして、カードをすぐ消し、API に記録する。記録はアカウントごとなので、ほかの端末でも出なくなる。
- * 記録できなければ、次にページを読み込んだときにまた出て閉じ直せるので、失敗は知らせない
+ * 閉じてすぐページを離れても届くように送る（keepalive）。記録できなければ、次にページを読み込んだときにまた出て閉じ直せるので、失敗は知らせない
  */
 export async function markSiteGuideSeen(): Promise<void> {
   // 隠して残した案内のページをまた出すと、エフェクトが動き直す
@@ -27,6 +27,6 @@ export async function markSiteGuideSeen(): Promise<void> {
   seen = true;
   for (const listener of listeners) listener();
   try {
-    await browserApi.me.update({ siteGuideSeen: true });
+    await browserApi.me.update({ siteGuideSeen: true }, { context: { keepalive: true } });
   } catch {}
 }

@@ -28,7 +28,14 @@ export function WelcomeCard() {
           size="icon"
           aria-label={t('close')}
           className="-my-1 -mr-2"
-          onClick={markSiteGuideSeen}
+          onClick={({ currentTarget }) => {
+            // 押したボタンごと消えるので、フォーカスをすぐ上の切り替えへ移す
+            currentTarget
+              .closest('main')
+              ?.querySelector<HTMLElement>('nav [aria-current="page"]')
+              ?.focus({ preventScroll: true });
+            markSiteGuideSeen();
+          }}
         >
           <XIcon />
         </Button>

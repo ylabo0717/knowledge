@@ -3,6 +3,7 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../i18n/testing';
+import { SectionSwitch } from './section-switch';
 
 const update = vi.hoisted(() => vi.fn());
 vi.mock('../lib/api', () => ({ browserApi: { me: { update } } }));
@@ -25,16 +26,25 @@ afterEach(async () => {
 const show = (content: ReactNode) =>
   act(async () => root.render(<WithMessages>{content}</WithMessages>));
 
-it('閉じると、記録を待たずに消え、見たことを記録する。記録できなくても消えたままにする', async () => {
+it('閉じると、記録を待たずに消えてフォーカスを上の切り替えに移し、見たことを記録する。記録できなくても消えたままにする', async () => {
   const { WelcomeCard } = await import('./welcome-card');
   update.mockRejectedValue(new TypeError('Failed to fetch'));
-  await show(<WelcomeCard />);
+  await show(
+    <main>
+      <SectionSwitch section="notes" />
+      <WelcomeCard />
+    </main>,
+  );
   expect(box.textContent).toContain('はじめての方へ');
   await act(async () =>
     box.querySelector<HTMLElement>('[aria-label="「はじめての方へ」を閉じる"]')?.click(),
   );
-  expect(box.textContent).toBe('');
-  expect(update).toHaveBeenCalledExactlyOnceWith({ siteGuideSeen: true });
+  expect(box.textContent).not.toContain('はじめての方へ');
+  expect(document.activeElement?.textContent).toBe('ノート');
+  expect(update).toHaveBeenCalledExactlyOnceWith(
+    { siteGuideSeen: true },
+    { context: { keepalive: true } },
+  );
 });
 
 it('案内を開くと見たことを記録し、隠れて残っているトップからも消える', async () => {
@@ -47,6 +57,9 @@ it('案内を開くと見たことを記録し、隠れて残っているトッ�
       <SeenRecorder />
     </>,
   );
-  expect(box.textContent).toBe('');
-  expect(update).toHaveBeenCalledExactlyOnceWith({ siteGuideSeen: true });
+  expect(box.textContent).not.toContain('はじめての方へ');
+  expect(update).toHaveBeenCalledExactlyOnceWith(
+    { siteGuideSeen: true },
+    { context: { keepalive: true } },
+  );
 });
