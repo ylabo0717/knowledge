@@ -130,3 +130,11 @@ it('表の編集でも Web の表の改行を二行で表示する', () => {
     ['A', 'start\nstop'],
   ]);
 });
+
+it('Web の表の字下げは URL の値に含めない', async () => {
+  const row =
+    '<tr><td>例</td><td>\n  <a href="https://x.org">https://x.org</a>\n</td></tr><tr><td>倍率</td><td>10<sup>2</sup></td></tr>';
+  const doc = await published('例\thttps://x.org\n倍率\t102', row);
+  expect(doc.querySelector('td:last-child')?.textContent).toBe('https://x.org');
+  expect(doc.querySelector('a')).toBeNull();
+});

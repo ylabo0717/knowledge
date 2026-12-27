@@ -46,6 +46,9 @@ function literal(value: string): string {
   return value.replace(/[\\`*_~$&<>[\]]/g, '\\$&');
 }
 
+// HTML の字下げをセルの端で取り除けるように、前後の空白は URL などのコードの外に残す。
+const webValue = (text: string) => text.replace(/\S(?:.*\S)?/s, pastedValue);
+
 function cellMarkdown(node: Element, lineBreak: string): string {
   // 太字など残さない書式の前後をつないでから、番号や URL がリンクにならないようにする。
   let text = '';
@@ -57,8 +60,7 @@ function cellMarkdown(node: Element, lineBreak: string): string {
       if (!(child instanceof Element)) continue;
       if (child.matches('br,sup,sub,del,s,strike')) {
         value +=
-          pastedValue(text) +
-          (child.localName === 'br' ? lineBreak : cellMarkdown(child, lineBreak));
+          webValue(text) + (child.localName === 'br' ? lineBreak : cellMarkdown(child, lineBreak));
         text = '';
       } else {
         visit(child);
@@ -66,7 +68,7 @@ function cellMarkdown(node: Element, lineBreak: string): string {
     }
   }
   visit(node);
-  value += pastedValue(text);
+  value += webValue(text);
   switch (node.localName) {
     case 'sup':
       return /^\d$/.test(value) ? `^${value}` : `^(${value})`;
