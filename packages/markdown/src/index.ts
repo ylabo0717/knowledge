@@ -702,8 +702,7 @@ function fileLink(path: string, node: Element, markdown?: string): Element {
   const label = textOf(node);
   // 強調や HTML のコメントは変換後に記号や位置を失うので、貼り付け時のリンク名を原文と比べる
   const start = node.position?.start.offset;
-  const original =
-    start !== undefined && markdown?.startsWith(`[${attachmentLabel(name)}](`, start);
+  const original = start !== undefined && markdown?.startsWith(`[${attachmentLabel(name)}]`, start);
   const text = label.trim() === '' || original ? name : label;
   return {
     type: 'element',
