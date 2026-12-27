@@ -569,7 +569,7 @@ export function ReplaceIcon(props: IconProps) {
   );
 }
 
-/** すべて置換 */
+/** 一括置換の確認 */
 export function ReplaceAllIcon(props: IconProps) {
   return (
     <Svg {...props}>

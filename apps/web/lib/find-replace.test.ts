@@ -11,6 +11,7 @@ import {
   findStatus,
   openFind,
   replaceAllMatches,
+  replacementPlan,
   setReplacement,
   typeSearch,
 } from './find-replace';
@@ -151,19 +152,19 @@ describe('検索の欄を開く', () => {
     view.dispatch({ selection: EditorSelection.single(2, 3) });
     openFind(view);
     expect(status()).toMatchObject({ current: 1, total: 1 });
-    replaceAllMatches(view);
+    replaceAllMatches(view, replacementPlan(view.state));
     expect(view.state.doc.toString()).toBe('猫と鳥');
   });
 });
 
-describe('すべて置換', () => {
+describe('一括置換', () => {
   it('すべての一致を置き換えて件数を知らせ、1 回の取り消しで戻る', () => {
     openIn('猫猫と犬\n猫');
     typeSearch(view, '猫');
     setReplacement(view, '$& \\n');
-    replaceAllMatches(view);
+    replaceAllMatches(view, replacementPlan(view.state));
     expect(view.state.doc.toString()).toBe('$& \\n$& \\nと犬\n$& \\n');
-    expect(status()).toEqual({ kind: 'replaced', count: 3 });
+    expect(status()).toEqual({ kind: 'replaced', count: 3, remaining: false });
     undo(view);
     expect(view.state.doc.toString()).toBe('猫猫と犬\n猫');
     expect(status()).toMatchObject({ kind: 'found', total: 3 });
@@ -181,7 +182,7 @@ describe('すべて置換', () => {
       openIn(doc);
       typeSearch(view, search);
       setReplacement(view, replace);
-      replaceAllMatches(view);
+      replaceAllMatches(view, replacementPlan(view.state));
       expect(view.state.doc.toString()).toBe(replaced);
     },
   );
@@ -189,8 +190,8 @@ describe('すべて置換', () => {
   it('数える上限を超えた分も置き換え、その件数を言う', () => {
     openIn('猫'.repeat(1500));
     typeSearch(view, '猫');
-    replaceAllMatches(view);
+    replaceAllMatches(view, replacementPlan(view.state));
     expect(view.state.doc.length).toBe(0);
-    expect(status()).toEqual({ kind: 'replaced', count: 1500 });
+    expect(status()).toEqual({ kind: 'replaced', count: 1500, remaining: false });
   });
 });
