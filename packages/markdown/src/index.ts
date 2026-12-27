@@ -11,6 +11,7 @@ import {
   WIKILINK_TITLE,
 } from '@knowledge/contract';
 import type { Element, ElementContent, Root as HastRoot } from 'hast';
+import { fromHtml } from 'hast-util-from-html';
 import { all } from 'lowlight';
 import type {
   Code,
@@ -49,8 +50,8 @@ import { remarkWikiLinkSyntax, titleOf, type WikiLink } from './wiki-link.ts';
  */
 
 export interface RenderOptions {
-  /** [[タイトル]] をノート ID に解決する。見つからなければ undefined（未作成のノート） */
-  resolveTitle?: (title: string) => string | undefined;
+  /** [[タイトル]] をノート ID に解決する。未作成なら undefined、選び直す必要があれば null（文字だけ） */
+  resolveTitle?: (title: string) => string | null | undefined;
   /**
    * HTML の id（見出し・脚注・図）と、それを指すページの中のリンク（href="#…"）と読み上げの結び付けの前に付ける文字。
    * 1 つのページにほかの本文と並べる HTML（コメント）で、id を重ねないために使う。HTML だけに付け、headings と linkContexts のアンカーには付けない
@@ -226,15 +227,26 @@ interface Collected {
   afterNumbers: Set<Text>;
 }
 
-/** [[タイトル]] を、解決したノートか、その題で新しく書く画面へのリンクにする。リンクの文字の中のものは、リンクを入れ子にせず文字にする */
+/** リンクの文字の中のものは、リンクを入れ子にせず文字にする */
 function remarkWikiLinks(options: RenderOptions, collected: Collected) {
   const linkTo = (title: string): Link => {
     const id = options.resolveTitle?.(title);
+    if (id === null)
+      return {
+        type: 'link',
+        url: '',
+        children: [{ type: 'text', value: title }],
+        data: { hName: 'span', hProperties: { className: ['wikilink-ambiguous'] } },
+      };
     return {
       type: 'link',
       url: id ? `/notes/${id}` : `/notes/new?title=${encodeURIComponent(title)}`,
       children: [{ type: 'text', value: title }],
-      data: { hProperties: { className: id ? ['wikilink'] : ['wikilink', 'wikilink-missing'] } },
+      data: {
+        hProperties: {
+          className: id ? ['wikilink', 'wikilink-title'] : ['wikilink', 'wikilink-missing'],
+        },
+      },
     };
   };
   return () => (tree: MdastRoot) => {
@@ -1278,7 +1290,14 @@ const schema: SanitizeSchema = {
       ...(defaultSchema.attributes?.a ?? []).filter(
         (attr) => !(Array.isArray(attr) && attr[0] === 'className'),
       ),
-      ['className', 'data-footnote-backref', 'wikilink', 'wikilink-missing', 'mention'],
+      [
+        'className',
+        'data-footnote-backref',
+        'wikilink',
+        'wikilink-title',
+        'wikilink-missing',
+        'mention',
+      ],
     ],
     // ファイル名（remarkCodeFilename が付け、rehypeCodeBlocks が外す）と数式の印（remark-math が付け、rehype-katex が描く）
     code: [
@@ -1291,6 +1310,7 @@ const schema: SanitizeSchema = {
     // メッセージ（:::message）とアコーディオン（:::details）の中身
     aside: [['className', 'message', 'message-alert']],
     div: [...(defaultSchema.attributes?.div ?? []), ['className', 'details-content']],
+    span: [['className', 'wikilink-ambiguous']],
     summary: [['className', 'details-untitled']],
   },
   // キャプションつきの画像（remarkImageCaptions）
@@ -1312,6 +1332,35 @@ function noteParser(source?: string) {
       // 題の中の記号をほかの記法と読まないよう、[[タイトル]] はどの記法より先に読む
       .use(remarkWikiLinkSyntax)
   );
+}
+
+/** wikilink-title がない公開版では番号リンクと印が同じなので、原文にもある題だけを引き継ぐ。 */
+export function publishedTitleTargets(body: string, html: string): Map<string, string | null> {
+  const targets = new Map<string, string | null>();
+  const legacy = new Map<string, string | null>();
+  const missing = new Set<string>();
+  visit(fromHtml(html, { fragment: true }), 'element', (node) => {
+    const classes = node.properties.className;
+    const [child] = node.children;
+    if (!Array.isArray(classes) || node.children.length !== 1 || child?.type !== 'text') return;
+    const title = child.value;
+    if (classes.includes('wikilink-ambiguous')) targets.set(title, null);
+    if (classes.includes('wikilink-missing')) missing.add(title);
+    if (!classes.includes('wikilink')) return;
+    const id = noteLinkTarget(node);
+    if (!id) return;
+    if (classes.includes('wikilink-title')) targets.set(title, id);
+    else legacy.set(title, legacy.has(title) && legacy.get(title) !== id ? null : id);
+  });
+  if (targets.size || !legacy.size) return targets;
+  visit(noteParser().parse(body), (node) => {
+    if (node.type === 'link' || node.type === 'linkReference') return SKIP;
+    if (node.type !== 'wikiLink') return;
+    const title = titleOf(node.value);
+    const id = legacy.get(title);
+    if (id !== undefined && !missing.has(title)) targets.set(title, id);
+  });
+  return targets;
 }
 
 /** 元の Markdown のうち、添付へのリンク先だけを差し替える範囲。裸の URL はリンク記法に変える。 */

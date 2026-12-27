@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { linkRefsIn, mentionHandlesIn, renderNote, slugify } from './index.js';
+import {
+  linkRefsIn,
+  mentionHandlesIn,
+  publishedTitleTargets,
+  renderNote,
+  slugify,
+} from './index.js';
 
 /** 題で指す内部リンク */
 const title = (t: string) => ({ kind: 'title', title: t }) as const;
@@ -19,12 +25,28 @@ describe('renderNote', () => {
     expect(html).not.toContain('🎉');
   });
 
+  it('番号や URL のリンクに同じ文字があっても、題のリンク先だけを引き継ぐ', async () => {
+    const body = '[設計](12) と [[設計]] と [設計](/notes/n2)';
+    const { html } = await renderNote(body, {
+      resolveTitle: () => 'n1',
+      resolveNumber: () => 'n2',
+    });
+    expect(publishedTitleTargets(body, html)).toEqual(new Map([['設計', 'n1']]));
+  });
+
+  it('以前の公開版では原文にある題を引き継ぎ、番号のリンクやコードは引き継がない', () => {
+    const body = '[[設計]] と [手順](12) と `[[手順]]`';
+    const html =
+      '<p><a href="/notes/n1" class="wikilink">設計</a> と <a href="/notes/n2" class="wikilink">手順</a> と <code>[[手順]]</code></p>';
+    expect(publishedTitleTargets(body, html)).toEqual(new Map([['設計', 'n1']]));
+  });
+
   it('[[リンク]] を解決済みのノートへのリンクにする', async () => {
     const r = await renderNote('関連：[[検索の設計]] と [[未作成]]', {
       resolveTitle: (t) => (t === '検索の設計' ? 'n1' : undefined),
     });
     expect(r.links).toEqual([title('検索の設計'), title('未作成')]);
-    expect(r.html).toContain('<a href="/notes/n1" class="wikilink">検索の設計</a>');
+    expect(r.html).toContain('<a href="/notes/n1" class="wikilink wikilink-title">検索の設計</a>');
     expect(r.html).toContain('class="wikilink wikilink-missing"');
   });
 
@@ -39,8 +61,8 @@ describe('renderNote', () => {
     expect(r.links).toEqual([title('設計')]);
     expect(seen).not.toContain('');
     expect(r.html).toBe(
-      '<p><a href="/notes/n1" class="wikilink">設計</a><span class="link-preview-slot" data-note-id="n1" data-label="設計"></span> と ' +
-        '<a href="/notes/n1" class="wikilink">設計</a><span class="link-preview-slot" data-note-id="n1" data-label="設計"></span> と [[ ]]</p>',
+      '<p><a href="/notes/n1" class="wikilink wikilink-title">設計</a><span class="link-preview-slot" data-note-id="n1" data-label="設計"></span> と ' +
+        '<a href="/notes/n1" class="wikilink wikilink-title">設計</a><span class="link-preview-slot" data-note-id="n1" data-label="設計"></span> と [[ ]]</p>',
     );
   });
 
@@ -1305,7 +1327,7 @@ describe('renderNote', () => {
         { resolveTitle },
       );
       expect(r.html).toBe(
-        `<p><a href="/notes/${a}" class="wikilink">設計</a>${slot(a, '設計')} と ` +
+        `<p><a href="/notes/${a}" class="wikilink wikilink-title">設計</a>${slot(a, '設計')} と ` +
           `<a href="/notes/${b}?revision=2#%E7%AF%80">説明 "<em>x</em>"<br>\ny</a>${slot(b, '説明 &#x22;x&#x22; y')} と ` +
           `<a href="https://k.example.com/notes/${a}">https://k.example.com/notes/${a}</a>${slot(a, `https://k.example.com/notes/${a}`)} 。</p>`,
       );

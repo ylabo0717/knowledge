@@ -112,6 +112,8 @@
     "leaveProfile": "{drafts} 保存せずに移動しますか？"
   },
   "NoteWords": {
+    "readCandidate": "全文 ↗",
+    "readCandidateHint": "全文を別のタブで開く（Alt+Enter）",
     "nameSeparator": "、",
     "untitled": "無題",
     "formerMember": "退職者",
@@ -1431,6 +1433,7 @@
     "checking": "{closed, select, yes {確定できたかを確認中…} other {公開状態を確認中…}}",
     "confirmAnyway": "確認して{confirm}",
     "linksFailed": "リンク先を読む人が開けるかどうかを確認できませんでした。",
+    "unresolvedLinks": "{titles}のリンク先を選んでください。本文で [[ に続けて題を打ち直し、候補の番号を確認して選びます。このまま公開すると文字だけになります。",
     "closedLinks": "開けない人がいるリンクが {links} 件あります。リンク先が未公開か、一部の人だけに公開されているか、削除されています。リンクの文字は、このノートを読む全員に表示されます。",
     "target": {
       "changed": "ほかの画面で公開先か共同編集者が変更されたため、公開も公開範囲の変更もしていません。書いた内容は下書きに保存されています。",

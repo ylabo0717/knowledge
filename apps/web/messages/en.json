@@ -112,6 +112,8 @@
     "leaveProfile": "{drafts} Leave without saving?"
   },
   "NoteWords": {
+    "readCandidate": "Read ↗",
+    "readCandidateHint": "Read the full note in a new tab (Alt+Enter)",
     "nameSeparator": ", ",
     "untitled": "Untitled",
     "formerMember": "Former employee",
@@ -1431,6 +1433,7 @@
     "checking": "{closed, select, yes {Checking whether the version was saved…} other {Checking the publish status…}}",
     "confirmAnyway": "{confirm} anyway",
     "linksFailed": "Couldn't check whether other people can open the linked notes.",
+    "unresolvedLinks": "Choose a destination for {titles}. Retype [[ followed by the title and select a note by number. Otherwise the title will appear as plain text.",
     "closedLinks": "{links, plural, one {Some readers can't open # link} other {Some readers can't open # links}} because the linked notes are unpublished, shown only to some people, or deleted. Everyone who reads this note still sees the link text.",
     "target": {
       "changed": "The note wasn't published and its visibility wasn't changed, because the visibility or the co-editors were changed on another screen. What you wrote is saved as a draft.",

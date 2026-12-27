@@ -48,6 +48,7 @@ function DraftBody({ id, pageTitle }: Props) {
       const { title, markdown } = draft.data;
       const preview = await renderPreview(markdown, words, body, errorMessage, {
         idPrefix: 'draft-',
+        sourceId: id,
       });
       if (current)
         setResult(

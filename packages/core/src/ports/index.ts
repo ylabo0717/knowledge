@@ -1098,7 +1098,7 @@ export interface NoteRepository {
   /**
    * 本文の内部リンクのリンク先を決め、refs と同じ順にリンク先（targetId）を付けて返す。リンク先にするのは、公開中の版があって
    * isListedFor(ノート, readableBy) が真のノートだけで、まだ公開していないノートは readableBy のものでも選ばない。見つからなければ null。
-   * 題のリンクは、公開中の版の題がそのまま一致するノートのうち、readableBy のノート、公開した日時の新しいもの、ID の大きいものの順に 1 つを選ぶ。
+   * 題のリンクは、公開中の版の題がそのまま一致する候補が 1 件ならその ID、複数なら targetId を null にして ambiguous を付ける。
    * ID のリンクは、その ID のノートだけを選ぶ（選べなくても、同じ題のほかのノートに切り替えない）。ID の形が正しくなければ null。
    * readableBy が null なら、だれでも読めるノート（isPublic）だけから選ぶ。
    * writers を渡せば、その全員にも並べるノートだけから選ぶ（readableBy の人にだけ読めるノートは、ないものとして扱う）
@@ -1272,7 +1272,11 @@ export type NoteLinkRef =
   | { kind: 'id'; id: string };
 
 /** 内部リンクと、リンク先に決めたノートの ID（NoteRepository.resolveLinks）。見つからなければ（読めない・まだない）null */
-export type NoteLink = NoteLinkRef & { targetId: string | null };
+export type NoteLink = NoteLinkRef &
+  (
+    | { targetId: string | null; ambiguous?: never }
+    | { kind: 'title'; targetId: null; ambiguous: true }
+  );
 
 export interface RenderedMarkdown {
   html: string;
@@ -1297,6 +1301,7 @@ export interface NoteMention {
 
 /** 本文に書かれた参照の行き先を決める口。変換の前に、本文にあるものだけを 1 回ずつ尋ねる */
 export interface RenderResolvers {
+  previous?: () => Promise<Pick<Note, 'body' | 'renderedHtml'> | null>;
   /** 内部リンクのリンク先のノート */
   links(refs: NoteLinkRef[]): Promise<NoteLink[]>;
   /** @ユーザー名 で呼んだ人。handles は小文字にしたもので、コードの中やメールアドレスのものも混ざる。見つかった人だけを返す */
@@ -1308,7 +1313,7 @@ export interface RenderResolvers {
 /**
  * Markdown を HTML に変換・無害化し、リンクと見出しを取り出す。公開するとき、書く画面のプレビュー、コメントを書くときに呼ぶ。
  * resolve の links は本文に内部リンクがあるときだけ、変換の前に 1 回呼び、返ったリンク先を HTML と links の両方に使う。
- * [[タイトル]] はリンク先のノート ID へのリンク（/notes/{id}）にし、なければ未作成のノートへのリンクにする。
+ * [[タイトル]] はリンク先のノート ID へのリンク（/notes/{id}）にする。複数候補や引き継げないリンクは文字だけにし、未作成なら新規作成へのリンクにする。
  * #番号 はリンク先のノート ID へのリンクにし、なければリンクにせず書いたままにする。
  * ID のリンクは、リンク先が決まらなくても書いたままのリンクにする。
  * resolve の mentions も本文に @ユーザー名 があるときだけ 1 回呼び、見つかった人のページ（/users/{ユーザー名}）へのリンクにして mentions に返す。

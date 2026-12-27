@@ -1671,6 +1671,10 @@
   font-size: var(--text-meta);
   box-shadow: 0 4px 12px color-mix(in oklab, var(--color-fg) 12%, transparent);
 }
+/* 横に抜粋を置けないときは、ほかの候補に重ねず、各行の「全文」から読めるようにする */
+.markdown-editor .cm-editor :is(.cm-completionInfo-right-narrow, .cm-completionInfo-left-narrow) {
+  visibility: hidden;
+}
 .markdown-editor .cm-editor .cm-tooltip-autocomplete > ul > li {
   padding: 4px 10px;
   line-height: 1.5;

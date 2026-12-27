@@ -37,6 +37,59 @@ async function boxOf(locator: Locator) {
   });
 }
 
+test('同名のノートは手入力で決めず、全文を別のタブで確かめた番号のリンクを公開する', async ({
+  writer,
+  reader,
+}) => {
+  const title = unique('製造用語');
+  const introduction = '共通の書き出しです。'.repeat(50);
+  const target = await published(writer, { title, markdown: `${introduction}成形の定義` });
+  const other = await published(writer, { title, markdown: `${introduction}研磨の定義` });
+  const { number } = await call<{ number: number }>(writer, 'GET', `/notes/${target}`);
+  const second = await call<{ number: number }>(writer, 'GET', `/notes/${other}`);
+  const path = await write(writer, unique('用語の索引'), `[[${title}]]`);
+  const open = writer.getByRole('button', { name: '公開設定へ' });
+  const dialog = writer.getByRole('dialog');
+  const preview = dialog.getByRole('region', { name: '公開したときの見た目' });
+  await open.click();
+  await expect(dialog).toContainText(`${title}のリンク先を選んでください`);
+  await expect(preview.getByRole('link', { name: title })).toHaveCount(0);
+  await writer.keyboard.press('Escape');
+
+  const body = writer.getByRole('textbox', { name: '本文' });
+  await writer.setViewportSize({ width: 320, height: 800 });
+  const label = `#${number} ${title}`;
+  const candidate = writer.getByRole('option', { name: label });
+  // 索引に両方が載るまで検索し直す
+  await expect(async () => {
+    await body.press('ControlOrMeta+a');
+    await writer.keyboard.insertText(`[[${title}`);
+    await expect(candidate).toBeVisible({ timeout: 1000 });
+    await expect(writer.getByRole('option', { name: `#${second.number} ${title}` })).toBeVisible({
+      timeout: 1000,
+    });
+  }).toPass();
+  const tab = writer.context().waitForEvent('page');
+  await candidate.getByTitle(/全文を別のタブで開く/).click();
+  const full = await tab;
+  await expect(full).toHaveURL(`/notes/${target}`);
+  await expect(full.getByRole('article')).toContainText('成形の定義');
+  await full.close();
+  await expect(body).toHaveText(`[[${title}`);
+  await candidate.getByText(label, { exact: true }).click();
+  await expect(saved(writer)).toBeVisible();
+  await open.click();
+  await expect(preview.getByRole('link', { name: title })).toHaveAttribute(
+    'href',
+    `/notes/${target}`,
+  );
+  await dialog.getByRole('button', { name: '全員に公開' }).click();
+  await expect(dialog.getByRole('link', { name: '公開したノートを読む' })).toBeVisible();
+  await reader.goto(path);
+  await reader.getByRole('article').getByRole('link', { name: title }).click();
+  await expect(reader).toHaveURL(`/notes/${target}`);
+});
+
 test('公開したノートを、ほかの人が読める', async ({ writer, reader }) => {
   const title = unique('公開するノート');
   const path = await write(

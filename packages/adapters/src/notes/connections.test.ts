@@ -4,6 +4,7 @@ import {
   listConnections,
   type MarkdownRenderer,
   type NoteLinkRef,
+  previewMarkdown,
   publishNote,
   reindexNote,
   trashNote,
@@ -12,10 +13,11 @@ import {
   type Visibility,
 } from '@knowledge/core';
 import { linkRefsIn, renderNote } from '@knowledge/markdown';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { MemoryAttachmentRepository } from '../attachments/memory.js';
 import { MemoryBookmarkRepository } from '../bookmarks/memory.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
+import { WorkerMarkdownRenderer } from '../markdown/worker.js';
 import { MemorySearchIndex } from '../search/memory.js';
 import { MemoryUserRepository } from '../users/memory.js';
 import { MemoryNoteRepository } from './memory.js';
@@ -82,7 +84,7 @@ class InterruptibleNotes extends MemoryNoteRepository {
   }
 }
 
-function setup() {
+function setup(renderer?: MarkdownRenderer) {
   let minute = 0;
   const clock = { now: () => new Date(Date.UTC(2026, 11, 22, 0, minute)) };
   const users = new MemoryUserRepository();
@@ -115,7 +117,7 @@ function setup() {
     bookmarks: new MemoryBookmarkRepository(),
     ids: uuidV7Ids,
     clock,
-    markdown,
+    markdown: renderer ?? markdown,
     secrets: { scan: async () => ({ findings: [], complete: true }) },
   };
   const user = (handle: string, role: 'member' | 'admin' = 'member'): Viewer => ({
@@ -188,6 +190,8 @@ function setup() {
   };
 
   return {
+    deps,
+    publish,
     notes,
     user,
     draft,
@@ -203,6 +207,62 @@ function setup() {
     },
   };
 }
+
+describe('題で書いたリンクの公開', () => {
+  const renderer = new WorkerMarkdownRenderer();
+  afterAll(() => renderer.close());
+  it.each([{ title: '索引の改題' }, { body: '[[組立 & 検査]] に追記' }])(
+    '旧名が再利用されてもプレビューと再公開で参照先と被リンクを保つ %o',
+    async (change) => {
+      const s = setup(renderer);
+      const a = s.user('alice');
+      const b = s.user('bob');
+      const title = '組立 & 検査';
+      const markdown = '[[組立 & 検査]]';
+      const target = await s.write(a, { title, markdown: '元の定義' });
+      const source = await s.write(b, { title: '索引', markdown });
+      await updateNote(s.deps, a, target, 0, { title: '旧定義' });
+      await s.publish(a, target);
+      const other = await s.write(a, { title, markdown: '物流' });
+      await updateNote(s.deps, b, source, 0, change);
+      const href = `href="/notes/${target}"`;
+      expect(
+        await previewMarkdown(s.deps, b, change.body ?? markdown, { sourceId: source }),
+      ).toMatchObject({ html: expect.stringContaining(href) });
+      await s.publish(b, source);
+      expect((await s.notes.findById(source))?.renderedHtml).toContain(href);
+      expect(await s.notes.listBacklinks(target, a.userId)).toMatchObject([
+        { note: { id: source } },
+      ]);
+      expect(await s.notes.listBacklinks(other, a.userId)).toEqual([]);
+      await s.hide(a, target);
+      await s.revise(b, source, `${markdown} を参照`);
+      expect((await s.notes.findById(source))?.renderedHtml).not.toContain('/notes/');
+      await s.revise(b, source, `[選び直し](/notes/${other})`);
+      expect(await s.notes.listBacklinks(other, a.userId)).toMatchObject([
+        { note: { id: source } },
+      ]);
+    },
+  );
+  it('同名の候補が複数なら新規作成にも誘導せず、選んだ ID だけにリンクする', async () => {
+    const s = setup(renderer);
+    const a = s.user('alice');
+    const title = '製造用語';
+    const one = await s.write(a, { title, markdown: '成形' });
+    const two = await s.write(a, { title, markdown: '研磨' });
+    const source = await s.write(a, { title: '索引', markdown: '[[製造用語]]' });
+    const html = (await s.notes.findById(source))?.renderedHtml;
+    expect(html).toContain('wikilink-ambiguous');
+    expect(html).not.toContain('/notes/');
+    const selected = `[製造用語](/notes/${one})`;
+    expect(await previewMarkdown(s.deps, a, selected, { sourceId: source })).toMatchObject({
+      html: expect.stringContaining(one),
+    });
+    await s.revise(a, source, selected);
+    expect((await s.notes.findById(source))?.renderedHtml).toContain(one);
+    expect(await s.notes.listBacklinks(two, a.userId)).toEqual([]);
+  });
+});
 
 const NOTHING = { relations: [], suggestions: [], truncated: false };
 

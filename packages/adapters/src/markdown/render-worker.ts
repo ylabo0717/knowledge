@@ -1,6 +1,11 @@
 import { parentPort } from 'node:worker_threads';
 import type { BodyFile, MentionTarget, NoteLink } from '@knowledge/core';
-import { attachmentLinks, type LinkRef, renderNote } from '@knowledge/markdown';
+import {
+  attachmentLinks,
+  type LinkRef,
+  publishedTitleTargets,
+  renderNote,
+} from '@knowledge/markdown';
 
 /**
  * worker スレッドで動く、Markdown の変換の本体。WorkerMarkdownRenderer（worker.ts）が起動し、
@@ -18,17 +23,23 @@ type Request = {
   files: BodyFile[];
   idPrefix?: string;
 };
-port.on('message', async (request: Request | { markdown: string; origin: string }) => {
+type WorkerRequest =
+  Request | { markdown: string; origin: string } | { body: string; renderedHtml: string };
+port.on('message', async (request: WorkerRequest) => {
+  if ('renderedHtml' in request) {
+    port.postMessage(publishedTitleTargets(request.body, request.renderedHtml));
+    return;
+  }
   if ('origin' in request) {
     port.postMessage(attachmentLinks(request.markdown, request.origin));
     return;
   }
   const { markdown, targets, people, files, idPrefix } = request;
-  const byTitle = new Map<string, string | null>();
+  const byTitle = new Map<string, string | null | undefined>();
   const byNumber = new Map<number, string | null>();
   const byId = new Map<string, string | null>();
   for (const l of targets) {
-    if (l.kind === 'title') byTitle.set(l.title, l.targetId);
+    if (l.kind === 'title') byTitle.set(l.title, l.ambiguous ? null : (l.targetId ?? undefined));
     else if (l.kind === 'number') byNumber.set(l.number, l.targetId);
     else byId.set(l.id, l.targetId);
   }
@@ -41,7 +52,7 @@ port.on('message', async (request: Request | { markdown: string; origin: string 
   const byHandle = new Map(people.map((p) => [p.handle, p.userId]));
   const byFile = new Map(files.map((file) => [file.attachmentId, file]));
   const { html, links, headings, excerpt, linkContexts, mentions } = await renderNote(markdown, {
-    resolveTitle: (title) => byTitle.get(title) ?? undefined,
+    resolveTitle: (title) => byTitle.get(title),
     idPrefix,
     resolveNumber: (number) => byNumber.get(number) ?? undefined,
     resolveMention: (handle) => byHandle.get(handle),
