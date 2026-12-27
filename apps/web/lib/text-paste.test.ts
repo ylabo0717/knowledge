@@ -135,12 +135,12 @@ describe('tableMarkdown', () => {
     expect(
       tableMarkdown(
         [
-          [String.raw`A\|B`, String.raw`A\\|B`, String.raw`C:\path`],
+          [String.raw`A\\|B`, String.raw`A\\\\|B`, String.raw`C:\\path`],
           ['x', 'y', 'z'],
         ],
         true,
       ),
-    ).toBe(String.raw`| A\\\|B | A\\\\\|B | C:\path |` + '\n| --- | --- | --- |\n| x | y | z |');
+    ).toBe(`${String.raw`| A\\\|B | A\\\\\|B | C:\\path |`}\n| --- | --- | --- |\n| x | y | z |`);
   });
 });
 

@@ -16,7 +16,7 @@ export type NotCellsReason =
 
 /**
  * 表計算ソフト（Excel など）や Web の表からコピーした範囲を読んだ結果。
- * cells は行ごとのセルの値（どの行も同じ列数で、2 行 2 列以上）と、文字のうち表にする部分の終わり（end。末尾の改行は含めない）
+ * cells は行ごとのセルの Markdown（どの行も同じ列数で、2 行 2 列以上）と、文字のうち表にする部分の終わり（end。末尾の改行は含めない）
  */
 export type CellRange =
   { kind: 'cells'; rows: string[][]; end: number } | { kind: 'text'; reason: NotCellsReason };
@@ -30,6 +30,85 @@ const notCells = (reason: NotCellsReason): CellRange => ({ kind: 'text', reason 
 const opensQuotedCell = (cell: string) =>
   cell.startsWith('"') && (cell.match(/"/g)?.length ?? 0) % 2 === 1;
 
+function literal(value: string): string {
+  // URL は記号を逃がしても自動リンクになる。
+  if (/https?:\/\/|www\.|@/i.test(value)) {
+    let size = 1;
+    for (const [ticks] of value.matchAll(/`+/g)) size = Math.max(size, ticks.length + 1);
+    const fence = '`'.repeat(size);
+    return `${fence} ${value} ${fence}`;
+  }
+  return value.replace(/[\\`*_~$&<>[\]]/g, '\\$&');
+}
+
+function cellMarkdown(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE)
+    return literal((node.textContent ?? '').replace(/[\t\r\n]+/g, ' '));
+  if (!(node instanceof Element)) return '';
+  if (node.localName === 'br') return '<br>';
+  const value = Array.from(node.childNodes, cellMarkdown).join('');
+  switch (node.localName) {
+    case 'sup':
+      return /^\d$/.test(value) ? `^${value}` : `^(${value})`;
+    case 'sub':
+      return `\\_(${value})`;
+    case 'del':
+    case 's':
+    case 'strike':
+      return `~~${value.trim()}~~`;
+    default:
+      return value;
+  }
+}
+
+/** 文字だけでは意味が失われる表は、一緒に届いた文字と照合してからセルの区切りと書式を補う。 */
+function webRows(text: string, html: string): string[][] | null {
+  if (html.length > 2_000_000 || !/<(?:br|sup|sub|del|strike|s)\b|rowspan\s*=/i.test(html))
+    return null;
+  const { body } = new DOMParser().parseFromString(html, 'text/html');
+  const table = body.querySelector('table');
+  if (
+    !table ||
+    table.rows.length < 2 ||
+    body.querySelectorAll('*').length > 20_000 ||
+    body.querySelectorAll('table').length !== 1 ||
+    table.querySelector('caption,script,style,[hidden]')
+  )
+    return null;
+  const squash = (s: string) => s.replace(/\s/g, '');
+  if (squash(table.textContent) !== squash(text)) return null;
+  const source = Array.from(table.rows);
+  const rows: string[][] = source.map(() => []);
+  let budget = 2_000_000;
+  let left = 20_000;
+  for (const [index, row] of source.entries()) {
+    const current = rows[index];
+    if (!current) return null;
+    let column = 0;
+    for (const cell of row.cells) {
+      while (current[column] !== undefined) column++;
+      const value = cellMarkdown(cell).trim();
+      const end = Math.min(rows.length, index + (cell.rowSpan || rows.length));
+      for (let i = index; i < end; i++) {
+        const target = rows[i];
+        if (!target || budget < value.length || left < cell.colSpan) return null;
+        budget -= value.length;
+        left -= cell.colSpan;
+        for (let j = 0; j < cell.colSpan; j++) {
+          if (target[column + j] !== undefined) return null;
+          target[column + j] = j === 0 ? value : '';
+        }
+      }
+      column += cell.colSpan;
+    }
+  }
+  const width = rows[0]?.length ?? 0;
+  return width >= 2 &&
+    rows.every((row) => row.length === width && Array.from(row).every((cell) => cell !== undefined))
+    ? rows
+    : null;
+}
+
 /**
  * 貼り付けた文字（text/plain）を、タブで区切ったセルの範囲として読む。値（「0012」「1,200」、空のセル）は文字のまま保つ。
  * 表の HTML（text/html の <table>）を一緒に運んだときだけ表計算ソフトや Web の表からのコピーとみなし、ログやコードのタブは表にしない
@@ -37,24 +116,25 @@ const opensQuotedCell = (cell: string) =>
 export function parseCellRange(text: string, html: string): CellRange {
   if (!/<table[\s>]/i.test(html)) return notCells('not-sheet');
   const body = text.replace(/(?:\r?\n)+$/, '');
+  const web = webRows(body, html);
+  if (web) return { kind: 'cells', rows: web, end: body.length };
   const rows = body.split(/\r?\n/).map((line) => line.split('\t'));
   if (rows.some((row) => row.some(opensQuotedCell))) return notCells('multiline-cell');
   const columns = rows[0]?.length ?? 0;
   if (rows.some((row) => row.length !== columns)) return notCells('ragged');
   if (columns < 2) return notCells('single-column');
   if (rows.length < 2) return notCells('single-row');
-  return { kind: 'cells', rows, end: body.length };
+  return { kind: 'cells', rows: rows.map((row) => row.map(literal)), end: body.length };
 }
 
 /**
  * セルの範囲を GFM の表の Markdown にする。header なら 1 行目を見出しに、そうでなければ見出しの行を空にしてすべての行を本文にする。
- * セルの | は列の区切りにならないよう \| に逃がす。| の直前の \ は、そのままだと | を逃がす印と読まれて | が列の区切りに戻るので、
- * 1 つずつ \\ に重ねて文字のまま残す。\ の続きの途中から読み始めない（(?<!\\)）ので、\ だけが長く続くセルでも手間は長さに比例する
+ * セルの | は列の区切りにならないよう \| に逃がす。
  */
 export function tableMarkdown(rows: readonly (readonly string[])[], header: boolean): string {
   const blank = (rows[0] ?? []).map(() => '');
   const line = (cells: readonly string[]) =>
-    `| ${cells.map((cell) => cell.replace(/(?<!\\)(\\*)\|/g, '$1$1\\|')).join(' | ')} |`;
+    `| ${cells.map((cell) => cell.replaceAll('|', '\\|')).join(' | ')} |`;
   const [head = blank, ...body] = header ? rows : [blank, ...rows];
   return [line(head), line(blank.map(() => '---')), ...body.map(line)].join('\n');
 }
