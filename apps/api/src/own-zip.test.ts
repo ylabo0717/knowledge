@@ -114,3 +114,18 @@ it('角かっこの中で日本語が続く添付 URL も同梱し、前後の�
     ),
   ).toBe(true);
 });
+
+it('角かっこ内でリンクになった方だけを置換し、文字参照を含む添付も同梱する', async () => {
+  const { deps, note, upload, download } = setup();
+  const a = deps.webOrigin + (await upload('a.txt', 'A'));
+  const b = deps.webOrigin + (await upload('b.txt', 'B'));
+  await note(
+    `[資料${a}と ${a}を参照]\n\n[資料 &amp; ${b}?a=1&amp;b=2を参照]\n\n[添付](${b}?a=1&amp;b=2)`,
+  );
+  const files = await download('all');
+  const md = [...files.entries()].find(([path]) => path.endsWith('README.md'))?.[1].text;
+  expect(md).toContain(`[資料${a}と [files/1-a.txt](./files/1-a.txt)を参照]`);
+  expect(md).toContain('[資料 &amp; [files/2-b.txt](./files/2-b.txt)を参照]');
+  expect(md).toContain('[添付](./files/2-b.txt)');
+  expect(files.size).toBe(3);
+});

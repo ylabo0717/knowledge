@@ -5,6 +5,7 @@ import {
   markdownLineEndingOrSpace,
   unicodePunctuation,
 } from 'micromark-util-character';
+import { decodeString } from 'micromark-util-decode-string';
 import { codes } from 'micromark-util-symbol';
 import type {
   Code,
@@ -139,6 +140,27 @@ const URL_IN_TEXT = new RegExp(
   'giu',
 );
 
+/** パーサーが読んだ文字列に対応する原文の長さ。文字参照とエスケープを途中で切らない。 */
+export function sourceLength(raw: string, text: string): number {
+  const encoded = /\\[^\r\n]|&(?:#\d{1,7}|#x[\da-f]{1,6}|[\da-z]{1,31});/iy;
+  let at = 0;
+  for (let i = 0; i < text.length; ) {
+    encoded.lastIndex = at;
+    const token = encoded.exec(raw)?.[0];
+    const decoded = token && decodeString(token);
+    if (token && decoded && decoded !== token) {
+      if (!text.startsWith(decoded, i)) return -1;
+      at += token.length;
+      i += decoded.length;
+    } else {
+      if (raw[at] !== text[i]) return -1;
+      at++;
+      i++;
+    }
+  }
+  return at;
+}
+
 /** 文字を、日本語の手前までの URL のリンクと、ほかの文字に分ける */
 function splitUrls(node: Text, source?: string): PhrasingContent[] {
   const parts: PhrasingContent[] = [];
@@ -154,16 +176,17 @@ function splitUrls(node: Text, source?: string): PhrasingContent[] {
     let position: Text['position'];
     if (source && cursor?.offset !== undefined && end !== undefined) {
       const raw = source.slice(cursor.offset, end);
-      const at = raw.indexOf(url);
-      if (at >= 0) {
+      const at = sourceLength(raw, node.value.slice(last, m.index));
+      const length = at < 0 ? -1 : sourceLength(raw.slice(at), url);
+      if (length >= 0) {
         const lines = raw.slice(0, at).split(/\r\n?|\n/);
         const line: number = cursor.line + lines.length - 1;
         const column: number =
           (lines.length === 1 ? cursor.column : 1) + (lines.at(-1)?.length ?? 0);
         const offset: number = cursor.offset + at;
-        cursor = { line, column: column + url.length, offset: offset + url.length };
+        cursor = { line, column: column + length, offset: offset + length };
         position = { start: { line, column, offset }, end: cursor };
-      }
+      } else cursor = undefined;
     }
     parts.push({
       type: 'link',

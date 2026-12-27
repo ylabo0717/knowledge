@@ -35,7 +35,7 @@ import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
 import { SKIP, visit } from 'unist-util-visit';
-import { remarkBareUrls } from './bare-url.ts';
+import { remarkBareUrls, sourceLength } from './bare-url.ts';
 import { remarkCjkEmphasis, STRIKETHROUGH } from './cjk-emphasis.ts';
 import { remarkContainerBlock } from './container-block.ts';
 import { remarkEscapedMarks, remarkRestoreMarks } from './escaped-marks.ts';
@@ -1347,8 +1347,9 @@ export function attachmentLinks(markdown: string, origin: string): AttachmentLin
     if (at < 0) return;
     const prefix = /^\s*<?/.exec(source.slice(at + 2))?.[0] ?? '';
     const from = start + at + 2 + prefix.length;
-    if (!markdown.startsWith(node.url, from)) return;
-    links.push({ id, from, to: from + node.url.length, bare, url: url.href });
+    const length = sourceLength(markdown.slice(from, end), node.url);
+    if (length < 0) return;
+    links.push({ id, from, to: from + length, bare, url: url.href });
   });
   return links.sort((a, b) => a.from - b.from);
 }
