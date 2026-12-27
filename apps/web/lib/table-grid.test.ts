@@ -1,3 +1,4 @@
+import { renderNote } from '@knowledge/markdown';
 import { describe, expect, it } from 'vitest';
 import { tablesIn } from './markdown-table';
 import { treeUpTo } from './syntax-tree';
@@ -137,4 +138,13 @@ describe('貼り付けた文字をセルの範囲として読む（pastedCells�
     expect(pastedCells('a\n', html)).toBeNull();
     expect(pastedCells('a\nb', '')).toBeNull();
   });
+});
+
+it('表の編集で範囲を貼っても、記法やリンクを文字のまま保つ', async () => {
+  const pasted = pastedCells('__init__\t~~OFF~~', '<table>');
+  if (!pasted) throw new Error('貼れない');
+  const md = edited(table, (grid) => pasteCells(grid, 1, 0, pasted));
+  const { html } = await renderNote(md);
+  expect(html).toContain('<td>__init__</td>');
+  expect(html).toContain('>~~OFF~~</td>');
 });
