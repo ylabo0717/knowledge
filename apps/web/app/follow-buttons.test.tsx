@@ -33,7 +33,11 @@ const pressed = () =>
 const status = () => document.querySelector('[role=status]')?.textContent;
 /** 読み上げでボタンに添える説明 */
 const guide = (name: string) =>
-  document.getElementById(button(name)?.getAttribute('aria-describedby') ?? '')?.textContent;
+  button(name)
+    ?.getAttribute('aria-describedby')
+    ?.split(' ')
+    .map((id) => document.getElementById(id)?.textContent)
+    .join(' ');
 const show = (
   target: Parameters<typeof FollowButtons>[0]['target'],
   more: Partial<Parameters<typeof FollowButtons>[0]> = {},
@@ -60,14 +64,19 @@ describe('FollowButtons', () => {
   it('フォローしているタグのミュートを押すと入れ替わり、もう一度押すとどちらでもなくなる', async () => {
     await show({ kind: 'tag', tag: '日報' });
     expect(pressed()).toEqual(['true', 'false']);
+    expect(guide('ミュート')).toContain('ミュートするとフォローが外れます');
     await press('ミュート');
     expect(pressed()).toEqual(['false', 'true']);
     expect(status()).toBe(
-      'ミュートしました。このタグのノートは、トップと新着通知に表示されません。検索とこのページには表示されます。',
+      'フォローを解除してミュートしました。このタグのノートは、トップと新着通知に表示されません。検索とこのページには表示されます。',
     );
     await press('ミュート');
     expect(pressed()).toEqual(['false', 'false']);
-    expect(calls.sent).toEqual(['tags.mute', 'tags.unmute']);
+    expect(status()).toContain('フォローを再開するには「フォロー」を押してください');
+    await press('フォロー');
+    expect(pressed()).toEqual(['true', 'false']);
+    expect(status()).not.toContain('ミュートを解除');
+    expect(calls.sent).toEqual(['tags.mute', 'tags.unmute', 'tags.follow']);
   });
 
   it('送れなければ、いまの状態のまま知らせる', async () => {
@@ -88,10 +97,12 @@ describe('FollowButtons', () => {
     await press('ミュート');
     expect(pressed()).toEqual(['false', 'true']);
     expect(status()).toBe(
-      'ミュートしました。この人のノートは、トップと新着通知に表示されません。検索とこのページには表示されます。',
+      'フォローを解除してミュートしました。この人のノートは、トップと新着通知に表示されません。検索とこのページには表示されます。',
     );
+    expect(guide('フォロー')).toContain('「フォロー」を押すとミュートが解除されます');
     await press('フォロー');
     expect(pressed()).toEqual(['true', 'false']);
+    expect(status()).toContain('ミュートを解除してフォローしました');
     expect(calls.sent).toEqual(['users.mute', 'users.follow']);
   });
 

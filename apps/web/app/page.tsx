@@ -273,7 +273,7 @@ async function Feed({ cursor }: { cursor?: string }) {
 /**
  * フォロー中（GET /me/follows/notes）。フォローしたタグと人のノートを、すべての更新と同じ範囲・並びで、両方に当たっても 1 回ずつ並べ、
  * カードに掲載理由を添える。上にフォローしているタグと人を並べ、それぞれのページでフォローをやめられる。
- * まだ何もフォローしていなければ、タグの一覧からタグを探してフォローするよう案内する（全体へは切り替えでいつでも戻れる）
+ * 何もフォローしていなければ、設定で人を探すリンクとタグの一覧へのリンクを出す。
  */
 async function Following({ cursor }: { cursor?: string }) {
   const t = await getTranslations('Home');
@@ -310,6 +310,11 @@ async function Following({ cursor }: { cursor?: string }) {
           nothingFollowed ? (
             <EmptyState action={{ href: '/tags', icon: <SearchIcon />, label: t('findTags') }}>
               {t('nothingFollowed')}
+              <span className="mt-3 block">
+                <Link href="/settings#follows" className={textLink}>
+                  {t('findPeople')}
+                </Link>
+              </span>
             </EmptyState>
           ) : (
             <EmptyState>{t('followingNone')}</EmptyState>
