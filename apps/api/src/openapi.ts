@@ -4,6 +4,7 @@ import {
   noteMarkdown,
   notesZip,
   type OperationAuth,
+  ownNotesZip,
   tooManyRequests,
   tooManyWaiting,
 } from '@knowledge/contract';
@@ -18,10 +19,11 @@ const openApiGenerator = new OpenAPIGenerator({
   schemaConverters: [new ZodToJsonSchemaConverter()],
 });
 
-/** 仕様書に載せる操作。GET /notes/{id}.md と GET /notes.zip は手続きではないが、同じ URL の下で外部に出しているので足す */
+/** 仕様書に載せる操作。Markdown と ZIP を返すルートは手続きではないが、同じ URL の下で外部に出しているので足す */
 const documented = {
   ...contract,
   notes: { ...contract.notes, getMarkdown: noteMarkdown, exportZip: notesZip },
+  me: { ...contract.me, exportZip: ownNotesZip },
 };
 
 /** OpenAPI 3.1 では、oauth2 でない方式の security の値にも、要る役割（ここではスコープ）の名前を並べてよい */
@@ -150,6 +152,10 @@ export async function generateOpenApi(serverUrl: string) {
     const operation = operations[path]?.[method.toLowerCase()];
     if (auth.kind === 'webServer' || operation === undefined) return;
     operation.security = securityOf(auth);
+    if (path === ownNotesZip['~orpc'].route.path && operation.requestBody) {
+      const json = operation.requestBody.content['application/json'];
+      if (json) operation.requestBody.content = { 'application/x-www-form-urlencoded': json };
+    }
     matchActualApi(operation);
   });
   return doc;

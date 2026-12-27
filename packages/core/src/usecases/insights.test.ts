@@ -95,6 +95,7 @@ describe('getMyInsights', () => {
       findLinkPreviews: unused,
       findRevisionNumbers: unused,
       hasSharedNotes: unused,
+      listOwnDraftsAfter: unused,
       listPublicAfter: unused,
       findPublishedBodies: unused,
       countTags: unused,

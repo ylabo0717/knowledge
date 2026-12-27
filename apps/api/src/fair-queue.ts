@@ -1,4 +1,4 @@
-import { contract, notesZip, tooManyWaiting } from '@knowledge/contract';
+import { contract, notesZip, ownNotesZip, tooManyWaiting } from '@knowledge/contract';
 import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { bearerSecret, digest, isWebReaderSecret, SESSION_COOKIE } from './authenticate.js';
@@ -27,7 +27,7 @@ export const IDLE_MS = 30_000;
 const pathOf = (procedure: { '~orpc': { route: { path?: string } } }) =>
   `${API_PREFIX}${procedure['~orpc'].route.path}`;
 export const UPLOAD_PATH = pathOf(contract.attachments.upload);
-const EXPORT_PATH = pathOf(notesZip);
+const EXPORT_PATHS = new Set([pathOf(notesZip), pathOf(ownNotesZip)]);
 
 /** 空くのを待つ要求の列。だれも使わなくなったら消すので、たまり続けない */
 interface Lane {
@@ -92,7 +92,7 @@ export function shareFairly(
 
 function kindOf(c: Context, uploadUrl: string | null) {
   if (uploadUrl !== null || c.req.path === UPLOAD_PATH) return UPLOADS;
-  return c.req.path === EXPORT_PATH ? EXPORTS : REQUESTS;
+  return EXPORT_PATHS.has(c.req.path) ? EXPORTS : REQUESTS;
 }
 
 /** 列に並び、順番が来たら true。その前に接続が切れたら、列から抜けて false */

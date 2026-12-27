@@ -387,6 +387,26 @@ export class MemoryNoteRepository implements NoteRepository {
     };
   }
 
+  async listOwnDraftsAfter(
+    ownerId: string,
+    afterId: string | null,
+    limit: number,
+    ids?: string[],
+  ): Promise<NoteDraft[]> {
+    const selected = ids && new Set(ids);
+    return [...this.rows.values()]
+      .filter(
+        (row) =>
+          row.ownerId === ownerId &&
+          row.trash === null &&
+          (afterId === null || row.id > afterId) &&
+          (!selected || selected.has(row.id)),
+      )
+      .toSorted((a, b) => (a.id < b.id ? -1 : 1))
+      .slice(0, limit)
+      .map((row) => this.draftOf(row));
+  }
+
   async countOwn(userId: string): Promise<OwnNoteCounts> {
     const limit = Number.POSITIVE_INFINITY;
     const drafts = async (state: DraftState) =>

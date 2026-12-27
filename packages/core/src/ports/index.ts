@@ -993,6 +993,16 @@ export interface NoteRepository {
    * limit 件まで返す。ほかの人のノートは返さない
    */
   listDrafts(query: DraftListQuery): Promise<DraftListPage>;
+  /**
+   * 書き出し用の最新の下書き。持ち主が ownerId でゴミ箱にないものに限り、ids があればその中だけから返す。
+   * 書き出し中に更新されても並びが変わらないように、afterId（初回は null）より大きい ID の順に limit 件まで返す
+   */
+  listOwnDraftsAfter(
+    ownerId: string,
+    afterId: string | null,
+    limit: number,
+    ids?: string[],
+  ): Promise<NoteDraft[]>;
   /** ownerId のノートのうち、ゴミ箱にないものの数。それぞれの数は listDrafts が同じ state・tag で返す件数と同じ */
   countOwn(userId: string): Promise<OwnNoteCounts>;
   /**

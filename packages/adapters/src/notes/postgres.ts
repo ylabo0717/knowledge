@@ -987,6 +987,29 @@ export class PostgresNoteRepository implements NoteRepository {
     };
   }
 
+  async listOwnDraftsAfter(
+    ownerId: string,
+    afterId: string | null,
+    limit: number,
+    ids?: string[],
+  ): Promise<NoteDraft[]> {
+    const rows = await this.db
+      .select(draftColumns)
+      .from(notes)
+      .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(
+        and(
+          eq(notes.ownerId, ownerId),
+          isNull(notes.deletedAt),
+          afterId === null ? undefined : gt(notes.id, afterId),
+          ids === undefined ? undefined : inArray(notes.id, ids.filter(isUuid)),
+        ),
+      )
+      .orderBy(asc(notes.id))
+      .limit(limit);
+    return rows.map(toDraft);
+  }
+
   async countOwn(userId: string): Promise<OwnNoteCounts> {
     const own = and(eq(notes.ownerId, userId), isNull(notes.deletedAt));
     const countIn = (state: DraftState) =>

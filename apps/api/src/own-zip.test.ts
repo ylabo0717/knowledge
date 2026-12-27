@@ -1,0 +1,103 @@
+import {
+  MemoryAttachmentRepository,
+  MemoryAuditLogRepository,
+  MemoryCommentRepository,
+  MemoryNoteRepository,
+  MemoryObjectStorage,
+  MemorySettingGroupRepository,
+  MemoryUserRepository,
+  uuidV7Ids,
+} from '@knowledge/adapters';
+import { attachmentPath, createNote, type SessionViewer, uploadAttachment } from '@knowledge/core';
+import { expect, it } from 'vitest';
+import { ownZip } from './own-zip.js';
+import { readZip } from './testing.js';
+
+function setup() {
+  const users = new MemoryUserRepository();
+  const viewer: SessionViewer = {
+    kind: 'session',
+    role: 'member',
+    userId: users.insert({ handle: 'alice', displayName: 'Alice' }),
+  };
+  const deps = {
+    notes: new MemoryNoteRepository(users),
+    ids: uuidV7Ids,
+    clock: { now: () => new Date('2026-12-20T00:00:00Z') },
+    auditLogs: new MemoryAuditLogRepository(users),
+    attachments: new MemoryAttachmentRepository([], users.storageCleanups),
+    storageCleanups: users.storageCleanups,
+    storage: new MemoryObjectStorage(),
+    comments: new MemoryCommentRepository(users),
+    settingGroups: new MemorySettingGroupRepository(users),
+    webOrigin: 'https://knowledge.example.com',
+  };
+  async function upload(filename: string, text: string, who = viewer) {
+    const result = await uploadAttachment(
+      deps,
+      who,
+      { filename, bytes: new TextEncoder().encode(text) },
+      () => 'a'.repeat(64),
+      { image: 100, file: 100, total: null },
+    );
+    if (result.kind !== 'uploaded') throw new Error(result.kind);
+    return attachmentPath(result.attachment);
+  }
+  async function note(body: string) {
+    const created = await createNote(
+      deps,
+      viewer,
+      { title: '../手順', tags: [], body, emoji: null, visibility: 'private' },
+      null,
+    );
+    if (created.kind !== 'created') throw new Error(created.kind);
+    return created.draft.id;
+  }
+  async function download(selection: 'all' | string[]) {
+    const stream = await ownZip(deps, viewer, selection);
+    if (!stream) throw new Error('no zip');
+    return readZip(await new Response(stream).arrayBuffer());
+  }
+  return { deps, viewer, upload, note, download };
+}
+
+it('同じ題のノートを別々に展開でき、同名の添付もリンク先と内容が一致する', async () => {
+  const { note, upload, download, deps } = setup();
+  const a = await upload('資料.txt', 'first');
+  const b = await upload('資料.txt', 'second');
+  const body = `![図](${a}) [同じ](${deps.webOrigin}${a} "表") [別][ref]\n\n[ref]: ${b}\n\n\`[例](${a})\`\n\n[外部](https://example.org${a})`;
+  const id = await note(body);
+  await note(`[同じ資料](${a})`);
+  const files = await download([id]);
+  expect(files.size).toBe(3);
+  const [md] = [...files.keys()].filter((n) => n.endsWith('/README.md'));
+  if (!md) throw new Error('no markdown');
+  const folder = md.slice(0, -'README.md'.length);
+  expect(folder).toMatch(/^[^/\\]+\/$/);
+  expect(files.get(`${folder}files/1-資料.txt`)?.text).toBe('first');
+  expect(files.get(`${folder}files/2-資料.txt`)?.text).toBe('second');
+  expect(files.get(md)?.text).toContain(
+    `![図](./files/1-資料.txt) [同じ](./files/1-資料.txt "表") [別][ref]\n\n[ref]: ./files/2-資料.txt\n\n\`[例](${a})\`\n\n[外部](https://example.org${a})`,
+  );
+  const all = await download('all');
+  expect(all.size).toBe(5);
+  expect(new Set([...all.keys()].map((name) => name.split('/')[0])).size).toBe(2);
+});
+
+it('他人の非公開資料、外部サイト、コード例を取り込まず、危険なファイル名で展開先を変えない', async () => {
+  const { note, upload, download, viewer } = setup();
+  const hidden = await upload('secret.txt', 'secret', { ...viewer, userId: uuidV7Ids.newId() });
+  const visible = await upload('../../run.cmd', 'sample');
+  const example = await upload('example.txt', 'code');
+  await note(
+    `[読めない](${hidden}) [添付](${visible}) [外部](https://example.org${example})\n\n~~~\n[コード](${example})\n~~~`,
+  );
+  const files = await download('all');
+  expect(files.size).toBe(2);
+  const [name] = [...files.keys()].filter((n) => n.includes('/files/'));
+  expect(name).toMatch(/^[^/]+\/files\/1-[^/]+\.txt$/);
+  expect(files.get(name ?? '')?.text).toBe('sample');
+  const text = [...files.values()].find((f) => f.text.includes('[読めない]'))?.text;
+  expect(text).toContain('omitted_attachments');
+  expect(text).toContain(hidden);
+});

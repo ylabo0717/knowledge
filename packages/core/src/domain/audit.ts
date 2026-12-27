@@ -23,7 +23,7 @@ import type { UserRole } from './user.js';
  * - user.login_blocked: ログインコードの間違いが上限を超え、ユーザーのログインをしばらく止めた。だれが試したかは分からないので、操作した人は null。detail も null
  * - user.login_link_used: サーバーで発行した 1 回限りのリンクでログインした。操作した人も対象もその人で、detail は null
  * - token.issued・token.revoked: 本人が API トークンを発行した・失効させた。対象はトークンで、detail はトークンの名前
- * - notes.exported: 公開ノートをまとめて書き出した。対象はなく（null）、detail は null
+ * - notes.exported: ノートを書き出した。対象はなく（null）、detail は本人のノートなら own、管理者による公開ノート一括なら null
  */
 export type AuditAction =
   | 'user.role_changed'

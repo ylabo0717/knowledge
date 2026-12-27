@@ -1,6 +1,6 @@
 import { parentPort } from 'node:worker_threads';
 import type { BodyFile, MentionTarget, NoteLink } from '@knowledge/core';
-import { type LinkRef, renderNote } from '@knowledge/markdown';
+import { attachmentLinks, type LinkRef, renderNote } from '@knowledge/markdown';
 
 /**
  * worker スレッドで動く、Markdown の変換の本体。WorkerMarkdownRenderer（worker.ts）が起動し、
@@ -18,7 +18,12 @@ type Request = {
   files: BodyFile[];
   idPrefix?: string;
 };
-port.on('message', async ({ markdown, targets, people, files, idPrefix }: Request) => {
+port.on('message', async (request: Request | { markdown: string; origin: string }) => {
+  if ('origin' in request) {
+    port.postMessage(attachmentLinks(request.markdown, request.origin));
+    return;
+  }
+  const { markdown, targets, people, files, idPrefix } = request;
   const byTitle = new Map<string, string | null>();
   const byNumber = new Map<number, string | null>();
   const byId = new Map<string, string | null>();

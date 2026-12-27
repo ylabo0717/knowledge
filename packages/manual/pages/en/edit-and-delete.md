@@ -40,6 +40,14 @@ When you select **Move to trash**, the note goes to the trash and others can no 
 
 Notes are deleted permanently after 30 days in the trash. You can open the trash from the menu.
 
+## Download your notes
+
+On My page, click **Download my notes**. Choose **All my notes** or **Select notes**, check the notes you want, then click **Download**.
+
+Extract the ZIP and open each folder’s `README.md` in the Markdown preview in VS Code. Keep the `files` folder beside it so images display. Attachments you cannot access are omitted.
+
+The ZIP includes the latest saved version of notes you own across all visibility levels, except notes in the trash. Check before sharing it because it can include unpublished drafts and edits.
+
 ## If something goes wrong
 
 - If others can't see your edits, check that you published them from **Review changes**.

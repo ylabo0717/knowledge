@@ -82,6 +82,7 @@ function setup(page: FeedPage, published: Published, numbers: Record<string, num
       revisionQueries.push(ids);
       return new Map(ids.flatMap((id) => (id in numbers ? [[id, numbers[id] ?? 0]] : [])));
     },
+    listOwnDraftsAfter: unused,
     listPublicAfter: unused,
     findPublishedBodies: unused,
     countTags: unused,

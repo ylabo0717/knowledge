@@ -1,0 +1,159 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { WithMessages } from '../../i18n/testing';
+import { DownloadNotes } from './download-notes';
+
+const list = vi.hoisted(() => vi.fn());
+vi.mock('../../lib/api', () => ({
+  API_PREFIX: '/api/v1',
+  browserApi: { me: { notes: { list } } },
+}));
+
+let root: Root;
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  list.mockReset();
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <DownloadNotes />
+      </WithMessages>,
+    ),
+  );
+  await press('自分のノートをダウンロード');
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+const note = (id: string, title: string) => ({
+  id,
+  title,
+  provisionalTitle: 'メモの冒頭',
+  publishedRevision: null,
+  updatedAt: '2026-11-26T01:00:00Z',
+});
+const press = (name: string) =>
+  act(async () => {
+    const button = [...document.querySelectorAll('button')].find((b) => b.textContent === name);
+    if (!button) throw new Error(name);
+    button.click();
+  });
+const choose = (name: string) =>
+  act(async () => {
+    const label = [...document.querySelectorAll('label')].find((l) =>
+      l.textContent?.includes(name),
+    );
+    const control = label?.querySelector<HTMLElement>('[role=radio], [role=checkbox]');
+    if (!control) throw new Error(name);
+    control.click();
+  });
+const form = () => {
+  const element = document.querySelector('form');
+  if (!element) throw new Error('フォームがない');
+  return element;
+};
+const fields = () => [...new FormData(form())];
+const disabled = () => form().querySelector('[type=submit]')?.getAttribute('aria-disabled');
+
+it('全件は一覧を読まず、選んだときは続きのページでも選択を保って ID を渡す', async () => {
+  expect(form().getAttribute('action')).toBe('/api/v1/me/notes.zip');
+  expect(form().method).toBe('post');
+  expect(fields()).toEqual([['mode', 'all']]);
+  expect(list).not.toHaveBeenCalled();
+  list
+    .mockResolvedValueOnce({ notes: [note('a', '議事録')], nextCursor: 'next' })
+    .mockResolvedValueOnce({ notes: [note('a', '議事録'), note('b', '')], nextCursor: null });
+  await choose('ノートを選ぶ');
+  expect(list).toHaveBeenCalledWith(expect.objectContaining({ state: 'all' }));
+  expect(disabled()).toBe('true');
+  await choose('議事録');
+  await press('続きを表示');
+  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'all', cursor: 'next' }));
+  expect(document.querySelectorAll('[role=checkbox]')).toHaveLength(2);
+  await choose('メモの冒頭');
+  expect(fields()).toEqual([
+    ['mode', 'selected'],
+    ['id', 'a'],
+    ['id', 'b'],
+  ]);
+  expect(disabled()).not.toBe('true');
+  await choose('すべてのノート');
+  expect(fields()).toEqual([['mode', 'all']]);
+  await choose('ノートを選ぶ');
+  await choose('議事録');
+  expect(fields()).toEqual([
+    ['mode', 'selected'],
+    ['id', 'b'],
+  ]);
+});
+
+it('続きの読み込みに失敗しても選択を保ち、同じところからやり直せる', async () => {
+  list
+    .mockResolvedValueOnce({ notes: [note('a', '手順')], nextCursor: 'next' })
+    .mockRejectedValueOnce(new TypeError())
+    .mockResolvedValueOnce({ notes: [note('b', '確認')], nextCursor: null });
+  await choose('ノートを選ぶ');
+  await choose('手順');
+  await press('続きを表示');
+  expect(document.querySelector('[role=alert]')).not.toBeNull();
+  await press('再読み込み');
+  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'next' }));
+  expect(document.querySelector('[role=alert]')).toBeNull();
+  expect(fields()).toEqual([
+    ['mode', 'selected'],
+    ['id', 'a'],
+  ]);
+});
+
+it('ノートがなければ選択して送れない', async () => {
+  list.mockResolvedValueOnce({ notes: [], nextCursor: null });
+  await choose('ノートを選ぶ');
+  expect(document.body.textContent).toContain('ノートはまだありません');
+  expect(disabled()).toBe('true');
+});
+
+it('同名で更新日時も同じノートを本文の書き出しと ID で見分けられる', async () => {
+  list.mockResolvedValueOnce({
+    notes: [
+      { ...note('aaaa0001', '作業メモ'), opening: '初日' },
+      { ...note('bbbb0002', '作業メモ'), opening: '翌日' },
+    ],
+    nextCursor: null,
+  });
+  await choose('ノートを選ぶ');
+  expect(document.body.textContent).toContain('aaaa0001');
+  expect(document.body.textContent).toContain('bbbb0002');
+  await choose('翌日');
+  expect(fields()).toEqual([
+    ['mode', 'selected'],
+    ['id', 'bbbb0002'],
+  ]);
+});
+
+it('一覧を待ちながら切り替えても重ねて読まず、閉じて開くと前の選択を引き継がない', async () => {
+  let reply = () => {};
+  const first = new Promise((resolve) => {
+    reply = () => resolve({ notes: [note('a', '手順')], nextCursor: null });
+  });
+  list
+    .mockReturnValueOnce(first)
+    .mockResolvedValueOnce({ notes: [note('b', '別のノート')], nextCursor: null });
+  await choose('ノートを選ぶ');
+  await choose('すべてのノート');
+  await choose('ノートを選ぶ');
+  expect(list).toHaveBeenCalledTimes(1);
+  await act(async () => reply());
+  await choose('手順');
+  await press('キャンセル');
+  await press('自分のノートをダウンロード');
+  expect(fields()).toEqual([['mode', 'all']]);
+  await choose('ノートを選ぶ');
+  expect(document.body.textContent).not.toContain('手順');
+  expect(fields()).toEqual([['mode', 'selected']]);
+});

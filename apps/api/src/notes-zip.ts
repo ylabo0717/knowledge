@@ -1,38 +1,71 @@
-import { BARE_URL_BREAK, notesZip, trimBareUrlEnd } from '@knowledge/contract';
+import {
+  BARE_URL_BREAK,
+  notesZip,
+  ownExportInput,
+  ownNotesZip,
+  trimBareUrlEnd,
+} from '@knowledge/contract';
 import { exportPublicNotes, FILE_ID_PATTERN, type PublicNote } from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import { makeZip } from 'client-zip';
 import { Hono } from 'hono';
 import { authenticateRoute } from './authenticate.js';
 import type { AppDeps } from './context.js';
+import { ownZip } from './own-zip.js';
+import { problemResponse, toProblem } from './problem.js';
+import { MAX_FILES, TokyoClock } from './zip-utils.js';
 
-/**
- * すべての公開ノートを、1 件 1 ファイルの Markdown にした ZIP で返すルート（GET /api/v1/notes.zip）。
- * 応答が JSON でないので、note-markdown.ts と同じく oRPC の手続きにせず Hono のルートで受ける。
- * まとめて持ち出すだけで、どのノートを読んだとも言えないので、閲覧には記録しない
- */
 export function notesZipRoute(deps: AppDeps) {
-  return new Hono().get('/notes.zip', async (c) => {
+  const app = new Hono();
+  app.get('/notes.zip', async (c) => {
     const viewer = await authenticateRoute(deps, c, notesZip);
     if (viewer instanceof Response) return viewer;
     const notes = await exportPublicNotes(deps, viewer);
+    if (notes === null) {
+      return problemResponse(
+        toProblem({ code: 'FORBIDDEN', ...notesZip['~orpc'].errorMap.FORBIDDEN }),
+      );
+    }
     return c.body(makeZip(zipFiles(notes, deps.webOrigin)), 200, {
       'content-type': 'application/zip',
       'content-disposition': 'attachment; filename="knowledge-notes.zip"',
     });
   });
+  app.post('/me/notes.zip', async (c) => {
+    const viewer = await authenticateRoute(deps, c, ownNotesZip);
+    if (viewer instanceof Response) return viewer;
+    const { errorMap } = ownNotesZip['~orpc'];
+    const badRequest = () =>
+      problemResponse(toProblem({ code: 'BAD_REQUEST', ...errorMap.BAD_REQUEST }));
+    if (
+      c.req.header('content-type')?.split(';')[0]?.trim().toLowerCase() !==
+      'application/x-www-form-urlencoded'
+    )
+      return badRequest();
+    const form = new URLSearchParams(await c.req.text());
+    if (form.getAll('mode').length !== 1) return badRequest();
+    const parsed = ownExportInput.safeParse({
+      ...Object.fromEntries(form),
+      ...(form.has('id') && { id: form.getAll('id') }),
+    });
+    if (!parsed.success) return badRequest();
+    const input = parsed.data;
+    const stream = await ownZip(deps, viewer, input.mode === 'all' ? 'all' : input.id);
+    if (stream === null) {
+      return problemResponse(toProblem({ code: 'NOT_FOUND', ...errorMap.NOT_FOUND }));
+    }
+    return c.body(stream, 200, {
+      'content-type': 'application/zip',
+      'content-disposition': 'attachment; filename="my-notes.zip"',
+    });
+  });
+  return app;
 }
 
 const logger = getLogger(['api']);
 
-/**
- * ZIP に入れるノートの数の上限。client-zip は件数だけが多いときに ZIP64 の印を書かず、65,536 件からは件数の合わない
- * 読めない ZIP になる
- */
-const MAX_FILES = 65_535;
-
 /** ZIP に入れるファイルを順に作る。応答を始めたあとの失敗は 500 にできないので、記録してから投げ、ダウンロードを途中で切る */
-async function* zipFiles(notes: Awaited<ReturnType<typeof exportPublicNotes>>, webOrigin: string) {
+async function* zipFiles(notes: AsyncGenerator<PublicNote, void, undefined>, webOrigin: string) {
   for (let files = 1; ; files++) {
     let next: Awaited<ReturnType<typeof notes.next>>;
     // yield を try に入れない。受け取る側がやめると client-zip が yield の所に例外を投げ込み、読む失敗と見分けられなくなる
@@ -103,30 +136,4 @@ function markdownFile(note: PublicNote, webOrigin: string): string {
   };
   const lines = Object.entries(meta).map(([key, value]) => `${key}: ${JSON.stringify(value)}`);
   return `---\n${lines.join('\n')}\n---\n\n${note.body}`;
-}
-
-/**
- * ZIP に入れる日時。ZIP の日時は時差を持たず、client-zip はサーバーの時間帯の時計（getHours など）で書く。夏時間のある
- * 時間帯には存在しない時刻があり、Date をずらすだけでは合わないので、時計の値として日本時間を返す
- */
-class TokyoClock extends Date {
-  private readonly shifted = new Date(this.getTime() + 9 * 60 * 60 * 1000);
-  override getFullYear() {
-    return this.shifted.getUTCFullYear();
-  }
-  override getMonth() {
-    return this.shifted.getUTCMonth();
-  }
-  override getDate() {
-    return this.shifted.getUTCDate();
-  }
-  override getHours() {
-    return this.shifted.getUTCHours();
-  }
-  override getMinutes() {
-    return this.shifted.getUTCMinutes();
-  }
-  override getSeconds() {
-    return this.shifted.getUTCSeconds();
-  }
 }

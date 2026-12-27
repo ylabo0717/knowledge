@@ -2243,6 +2243,40 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       });
     });
 
+    describe('listOwnDraftsAfter', () => {
+      it('ゴミ箱と他人のノートを除き、公開範囲によらず持ち主の最新の下書きを返す', async () => {
+        const f = await create();
+        const open = await published(f);
+        await f.repository.update(open.id, () => write(f, { title: '改訂', body: '公開前の本文' }));
+        const restricted = await published(f);
+        await share(f, restricted.id, 'restricted', [f.other.id]);
+        const hidden = await published(f, { visibility: 'private' });
+        const draft = creation(f, { body: '未公開', history: { kind: 'session' } });
+        await f.repository.create(draft);
+        const other = await published(f, { ownerId: f.other.id });
+        await share(f, other.id, 'public', [], null, [f.owner.id]);
+        const trashed = await published(f);
+        await share(f, trashed.id, 'public', [], {
+          deletedAt: later,
+          purgeAfter: new Date('2999-01-01T00:00:00.000Z'),
+        });
+        const ids = [open.id, restricted.id, hidden.id, draft.id].sort();
+        const page = (after: string | null, limit: number, selected?: string[]) =>
+          f.repository.listOwnDraftsAfter(f.owner.id, after, limit, selected);
+        const first = await page(null, 2);
+        expect(first.map((n) => n.id)).toEqual(ids.slice(0, 2));
+        const rest = await page(first.at(-1)?.id ?? null, 10);
+        expect(rest.map((n) => n.id)).toEqual(ids.slice(2));
+        expect([...first, ...rest].find((n) => n.id === open.id)).toMatchObject({
+          title: '改訂',
+          body: '公開前の本文',
+        });
+        expect((await page(null, 10, [other.id, draft.id, trashed.id])).map((n) => n.id)).toEqual([
+          draft.id,
+        ]);
+      });
+    });
+
     describe('listPublicAfter', () => {
       const trash = {
         deletedAt: later,

@@ -121,7 +121,7 @@ describe('1 人の要求が、ほかの人の要求を待たせない', () => {
     const s = setup();
     const zip = { path: '/api/v1/notes.zip' };
     const first = await s.send('stream1', alice, zip);
-    const second = await s.send('stream2', alice, zip);
+    const second = await s.send('stream2', alice, { path: '/api/v1/me/notes.zip', method: 'POST' });
     await s.send('stream3', alice, zip);
     await s.send('page', alice);
     await s.end('stream1');
