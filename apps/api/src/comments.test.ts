@@ -272,6 +272,44 @@ const seenBy = (c: Comment, viewerId: string): Comment => ({
   permissions: { edit: c.author.id === viewerId },
 });
 
+it.each(['コメントを編集', '返信を編集', '削除して投稿', '投稿', '削除'])(
+  '公開先の確認後に%sすると、確認し直すまで指定外の人にノートもコメントも見えない',
+  async (action) => {
+    const s = setup();
+    const owner = s.user('alice').token();
+    const reader = s.user('bob').token();
+    const other = s.user('carol').token();
+    const id = await s.createPublished(owner, 'private');
+    const note = `/notes/${id}`;
+    const change = (body: unknown) => s.send('PUT', `${note}/visibility`, owner, body);
+    expect(
+      (await change({ visibility: 'restricted', readers: ['bob'], publishedRevision: 1 })).status,
+    ).toBe(200);
+    const top = await s.comment(id, reader);
+    const reply = await s.comment(id, reader, '返信', top.id);
+    const check = async () => {
+      const res = await s.send('GET', `${note}/comments`, owner);
+      const { commentVersion } = (await res.json()) as { commentVersion: string };
+      return { visibility: 'public', publishedRevision: 1, expectedCommentVersion: commentVersion };
+    };
+    const confirmed = await check();
+    if (action === 'コメントを編集' || action === '返信を編集') {
+      expect(
+        (await s.edit(action === '返信を編集' ? reply.id : top.id, reader, '書き換え')).status,
+      ).toBe(200);
+    } else {
+      if (action !== '投稿') expect((await s.remove(reply.id, reader)).status).toBe(204);
+      if (action !== '削除') await s.comment(id, reader, '返信', top.id);
+    }
+    await expectProblem(await change(confirmed), 409, 'COMMENTS_CHANGED');
+    await expectProblem(await s.send('GET', note, other), 404, 'NOT_FOUND');
+    await expectProblem(await s.send('GET', `${note}/comments`, other), 404, 'NOT_FOUND');
+    expect((await change(await check())).status).toBe(200);
+    expect((await s.send('GET', note, other)).status).toBe(200);
+    expect(await s.list(id, other)).toEqual(await s.list(id, owner));
+  },
+);
+
 describe('GET / POST /notes/{id}/comments', () => {
   it('書くと 201 で書いたコメントを返し、一覧は古い順で、返信は返信先の replies に入る。持ち主も書ける', async () => {
     const s = setup();

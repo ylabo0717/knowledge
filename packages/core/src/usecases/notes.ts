@@ -1106,8 +1106,8 @@ export async function changeVisibility(
   viewer: Viewer,
   id: string,
   next: NextAudience,
-  expected: ExpectedTarget,
-): Promise<ChangeVisibilityResult> {
+  expected: ExpectedTarget & { expectedCommentVersion?: string },
+): Promise<ChangeVisibilityResult | { kind: 'comments_changed' }> {
   const at = deps.clock.now();
   const found = await findReaders(deps, next);
   const decided = await deps.notes.changeAccess(id, (current): NoteAccessDecision => {
@@ -1146,6 +1146,9 @@ export async function changeVisibility(
       kind: 'write',
       change: {
         ...access,
+        ...(expected.expectedCommentVersion !== undefined && {
+          expectedCommentVersion: expected.expectedCommentVersion,
+        }),
         at,
         trash: null,
         share,
@@ -1157,6 +1160,9 @@ export async function changeVisibility(
       },
     };
   });
+  if (decided.decision.kind === 'target_changed' && decided.decision.commentsChanged) {
+    return { kind: 'comments_changed' };
+  }
   return audienceResult(id, decided);
 }
 

@@ -85,6 +85,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { alias, union } from 'drizzle-orm/pg-core';
+import { lockCommentVersion } from '../comments/postgres.js';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { outboxRow } from '../outbox/postgres.js';
 import { containsTerm } from '../search/contains-term.js';
@@ -662,6 +663,17 @@ export class PostgresNoteRepository implements NoteRepository {
       const decision = decide(locked?.current ?? null);
       if (decision.kind !== 'write' || locked === null)
         return { decision, draft: await readDraft(tx, id) };
+
+      const { expectedCommentVersion } = decision.change;
+      if (
+        expectedCommentVersion !== undefined &&
+        (await lockCommentVersion(tx, id)) !== expectedCommentVersion
+      ) {
+        return {
+          decision: { kind: 'target_changed', commentsChanged: true },
+          draft: await readDraft(tx, id),
+        };
+      }
 
       // 本文は変えないので、バージョン番号・更新日時・セッション・公開中の版・タグ・リンクはそのまま
       const { visibility, readerIds, coEditorIds, at, trash, share, lastFeedAt, events } =

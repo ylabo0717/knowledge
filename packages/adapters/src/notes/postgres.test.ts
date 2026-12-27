@@ -11,6 +11,8 @@ import { createDb, type Db, schema } from '@knowledge/db';
 import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
 import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PostgresCommentRepository } from '../comments/postgres.js';
+import { commentVersion } from '../comments/version.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
 import { PostgresUsageStatsRepository } from '../usage/stats-postgres.js';
 import { describeNoteRepository, purgeWays } from './contract.js';
@@ -60,6 +62,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
 
   describeNoteRepository('postgres', async () => ({
     repository: new PostgresNoteRepository(testDb.db),
+    comments: new PostgresCommentRepository(testDb.db),
     ...(await insertOwner()),
     other: (await insertOwner()).owner,
     addUser: async ({ displayName, disabled = false }) =>
@@ -884,6 +887,79 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       };
       const linksTo = (...notes: { id: string }[]) =>
         notes.map(({ id }) => ({ targetId: id, context: null }));
+
+      it.each(['コメントの編集', '返信の投稿'])(
+        '公開範囲を広げるとき、書きかけの%sを待ち、変更を見つけて止める',
+        async (operation) => {
+          const {
+            owner,
+            notes: [note],
+            repository,
+          } = await drafts(1, () => ({ visibility: 'restricted' }));
+          const comments = new PostgresCommentRepository(testDb.db);
+          const id = uuidV7Ids.newId();
+          const parent = {
+            id,
+            noteId: note.id,
+            parentId: null,
+            authorId: owner.id,
+            authorType: 'human' as const,
+            body: '変更前',
+            html: '変更前',
+            mentionedUserIds: [],
+            quote: null,
+            at,
+            idempotency: null,
+          };
+          await comments.add(parent);
+          const confirmed = commentVersion(await comments.listByNote(note.id));
+          const widen = (repo: PostgresNoteRepository, expectedCommentVersion: string) =>
+            repo.changeAccess(note.id, () => ({
+              kind: 'write',
+              change: {
+                visibility: 'public',
+                readerIds: [],
+                coEditorIds: [],
+                at,
+                trash: null,
+                share: null,
+                events: [],
+                expectedCommentVersion,
+              },
+            }));
+          await withConnections(async (gate, first) => {
+            let changing: ReturnType<typeof widen> | undefined;
+            let replying: ReturnType<typeof comments.add> | undefined;
+            await gate.transaction(async (tx) => {
+              if (operation === 'コメントの編集') {
+                await tx
+                  .update(schema.comments)
+                  .set({ body: '変更後', html: '変更後', editedAt: at })
+                  .where(eq(schema.comments.id, id));
+              } else {
+                // 返信先で投稿を待たせる。投稿がノートを押さえなければ、公開範囲の照合は返信の確定前の一覧で始まってしまう
+                await tx
+                  .select({ id: schema.comments.id })
+                  .from(schema.comments)
+                  .where(eq(schema.comments.id, id))
+                  .for('update');
+                replying = new PostgresCommentRepository(gate).add({
+                  ...parent,
+                  id: uuidV7Ids.newId(),
+                  parentId: id,
+                });
+                await testDb.untilWaiting(1);
+              }
+              changing = widen(first, confirmed);
+              await testDb.untilWaiting(replying ? 2 : 1);
+            });
+            if (replying) expect((await replying).kind).toBe('added');
+            expect((await changing)?.draft?.visibility).toBe('restricted');
+          });
+          const latest = commentVersion(await comments.listByNote(note.id));
+          expect((await widen(repository, latest)).draft?.visibility).toBe('public');
+        },
+      );
 
       it('互いにリンクした 2 件の公開が、どちらも自分のノートを押さえてからリンクを書くところまで進んでも、どちらも終わる', async () => {
         const tag = uuidV7Ids.newId();

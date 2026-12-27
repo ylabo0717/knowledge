@@ -164,6 +164,10 @@ export function VisibilityControl({
     // 共同編集者を外す操作は、ほかの画面で非公開に変わっていても成功を返す。外せたように見せず、いまの公開範囲を知らせる
     if (result.error === null) return settleOr(appliedOf(result.data), changedElsewhere);
     if (isDefinedError(result.error)) {
+      if (result.error.code === 'COMMENTS_CHANGED') {
+        await widening.onCommentsChanged();
+        return finish(wasUnknown ? status : { kind: 'idle' });
+      }
       if (result.error.code === 'PUBLISH_TARGET_CHANGED' || result.error.code === 'NOTE_PRIVATE') {
         setChoice(null);
         return settleOr(appliedOf(result.error.data.current), changedElsewhere);
@@ -205,6 +209,7 @@ export function VisibilityControl({
       visibility: next.visibility,
       readers: handlesOf(next.readers),
       publishedRevision,
+      expectedCommentVersion: gained !== null ? widening.commentVersion : undefined,
       confirmed: {
         visibility: applied.visibility,
         readers: handlesOf(applied.readers),
@@ -339,8 +344,7 @@ export function VisibilityControl({
                 <div className={actions}>
                   <Button
                     tone="primary"
-                    // 見えるようになるものを見せる前に、反映させない。確かめられなければ、そのことを見せたうえで反映できる
-                    disabled={busy || (gained !== null && widening.found.kind === 'loading')}
+                    disabled={busy || (gained !== null && widening.blocked)}
                     aria-describedby={pendingId}
                     data-agent-confirm={t('agent', { visibility: next.visibility })}
                     onClick={() => void apply()}

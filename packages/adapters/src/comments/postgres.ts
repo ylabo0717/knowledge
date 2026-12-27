@@ -31,6 +31,7 @@ import {
 import { isUuid } from '../ids/uuidv7.js';
 import { outboxRow } from '../outbox/postgres.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
+import { commentVersion } from './version.js';
 
 const { commentLikes, comments, outboxEvents, users } = schema;
 
@@ -118,6 +119,17 @@ async function selectKeyed(
   return { fingerprint, comment: toStored(comment) };
 }
 
+/** ノートをロックしたあとに呼ぶ。追加はノートのロックで、編集と削除はここの行ロックで待たせる */
+export async function lockCommentVersion(tx: Tx, noteId: string): Promise<string> {
+  const { id, body, editedAt, deletedAt } = comments;
+  const rows = await tx
+    .select({ id, body, editedAt })
+    .from(comments)
+    .where(and(eq(comments.noteId, noteId), isNull(deletedAt)))
+    .for('share');
+  return commentVersion(rows);
+}
+
 /** コメント。反応のモジュールが持つテーブル（comments と comment_likes）を読み書きし、書いた人だけ users から読む。イベントは共通のアウトボックスに書く */
 export class PostgresCommentRepository implements CommentRepository {
   constructor(private readonly db: Db) {}
@@ -128,6 +140,12 @@ export class PostgresCommentRepository implements CommentRepository {
    */
   async add({ at, idempotency, quote, ...comment }: NewComment): Promise<CommentAddResult> {
     return this.db.transaction(async (tx): Promise<CommentAddResult> => {
+      // 公開範囲の変更がコメントを照合してから書き終わるまで、新しい行が増えないようにする（lockNote と競合する）
+      await tx
+        .select({ id: schema.notes.id })
+        .from(schema.notes)
+        .where(eq(schema.notes.id, comment.noteId))
+        .for('share');
       if (comment.parentId !== null) {
         // 書き終えるまで消されないように、外部キーの先の返信先を押さえてから書く
         const parent = await tx

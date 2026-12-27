@@ -17,14 +17,24 @@ import { SectionRetry } from './section';
 
 /**
  * 新しく読める人に見えるもののうち、開いたページの内容では古いかもしれないもの。
- * refused は、反映を押したときの読み直しで、見せたものと違ったか読めなかったため、送らずに戻したか。
  * retrying は、「再読み込み」で読み直している間か。その間も failed のままにして、押したボタンとフォーカスを残す
  */
 type Found =
   | { kind: 'loading' }
   /** comments は、返信も入れたコメントの数。changed は、確定した版と違う下書きがあるか */
-  | { kind: 'loaded'; comments: number; changed: boolean; refused?: boolean }
-  | { kind: 'failed'; refused?: boolean; retrying?: boolean };
+  | {
+      kind: 'loaded';
+      comments: number;
+      commentVersion: string;
+      changed: boolean;
+      refused?: 'commentsMoved' | 'moved';
+    }
+  | {
+      kind: 'failed';
+      commentVersion?: string;
+      message: 'failed' | 'failedToRecheck' | 'failedAfterConflict';
+      retrying?: boolean;
+    };
 
 const countComments = (threads: readonly CommentThread[]): number =>
   threads.reduce((sum, { deleted, replies }) => sum + (deleted ? 0 : 1) + replies.length, 0);
@@ -34,9 +44,10 @@ async function read(id: string): Promise<Exclude<Found, { kind: 'loading' }>> {
     safe(browserApi.comments.list({ id })),
     safe(browserApi.notes.getDraft({ id })),
   ]);
-  if (list.error !== null || draft.error !== null) return { kind: 'failed' };
+  if (list.error !== null || draft.error !== null) return { kind: 'failed', message: 'failed' };
   return {
     kind: 'loaded',
+    commentVersion: list.data.commentVersion,
     comments: countComments(list.data.comments),
     changed: draft.data.hasUnpublishedChanges,
   };
@@ -65,27 +76,47 @@ export function useWideningCheck(id: string, active: boolean) {
       setFound({ kind: 'loading' });
     };
   }, [id, active, refresh]);
+  function refuse(latest: Found) {
+    setFound((shown) => (shown === found ? latest : shown));
+    refresh();
+  }
   return {
     found,
+    commentVersion: found.kind === 'loading' ? undefined : found.commentVersion,
+    blocked:
+      found.kind === 'loading' ||
+      (found.kind === 'failed' &&
+        (found.message === 'failedAfterConflict' || found.retrying === true)),
+    onCommentsChanged: async () => {
+      const now = await read(id);
+      refuse(
+        now.kind === 'failed'
+          ? { kind: 'failed', message: 'failedAfterConflict' }
+          : { ...now, refused: 'commentsMoved' },
+      );
+    },
     /** 確かめられなかったときの「再読み込み」 */
     retry: async () => {
       if (found.kind !== 'failed') return;
       const retrying: Found = { ...found, retrying: true };
       setFound(retrying);
       const now = await read(id);
-      setFound((shown) => (shown === retrying ? now : shown));
-      if (now.kind === 'loaded' && now.comments > 0) refresh();
+      const latest = now.kind === 'failed' ? found : now;
+      setFound((shown) => (shown === retrying ? latest : shown));
+      if (now.kind === 'loaded') refresh();
     },
     /** 見せたものから変わっていなければ true。確かめられなかったことを見せていたなら、分かったうえで押しているので、読み直さない */
     recheck: async (): Promise<boolean> => {
       if (found.kind !== 'loaded') return true;
       const now = await read(id);
-      const same =
-        now.kind === 'loaded' && now.comments === found.comments && now.changed === found.changed;
-      // 読み直す間に公開範囲が変わって、確かめるものがなくなっていたら（上の effect が loading に戻す）、残さない
-      setFound((shown) => (shown === found ? { ...now, refused: !same } : shown));
-      if (!same) refresh();
-      return same;
+      if (now.kind === 'failed') {
+        refuse({ ...now, commentVersion: found.commentVersion, message: 'failedToRecheck' });
+        return false;
+      }
+      const commentsChanged = now.commentVersion !== found.commentVersion;
+      if (!commentsChanged && now.changed === found.changed) return true;
+      refuse({ ...now, refused: commentsChanged ? 'commentsMoved' : 'moved' });
+      return false;
     },
   };
 }
@@ -171,10 +202,12 @@ export function WideningCheck({
       </ul>
       {found.kind === 'failed' && (
         <SectionRetry pending={found.retrying === true} onRetry={() => void retry()}>
-          {t(found.refused ? 'failedToRecheck' : 'failed')}
+          {t(found.message)}
         </SectionRetry>
       )}
-      {found.kind === 'loaded' && found.refused && <Failure className="m-0">{t('moved')}</Failure>}
+      {found.kind === 'loaded' && found.refused && (
+        <Failure className="m-0">{t(found.refused)}</Failure>
+      )}
     </>
   );
 }

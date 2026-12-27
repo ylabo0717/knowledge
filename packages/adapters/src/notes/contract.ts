@@ -32,6 +32,7 @@ import type {
 import { getAttachment, tagKey, tagOf } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { MemoryAttachmentRepository } from '../attachments/memory.js';
+import { commentVersion } from '../comments/version.js';
 
 /** リンク先ごとに決まったリンクのまわり。公開で渡したまわりがバックリンクに返ることを確かめるのに使う */
 const contextOf = (targetId: string): LinkContext => ({
@@ -62,6 +63,7 @@ export const purgeWays: [string, Purge][] = [
 /** 共通テストに渡すもの。ユーザーとトークンは認証のモジュールが持つので、用意する側が作る */
 export interface NoteRepositoryFixture {
   repository: NoteRepository;
+  comments: CommentRepository;
   /** ノートの持ち主にするユーザー */
   owner: NoteOwner;
   /** owner のトークンの ID。AI の版に記録する */
@@ -1318,6 +1320,34 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           events: [],
           ...over,
         },
+      });
+
+      it('コメントが増えたら公開先を変えず、確認し直した一覧なら公開する', async () => {
+        const f = await create();
+        const { id } = await published(f, { visibility: 'restricted' });
+        const version = async () => commentVersion(await f.comments.listByNote(id));
+        const widen = (expectedCommentVersion: string) =>
+          f.repository.changeAccess(id, () => makePublic({ expectedCommentVersion }));
+        const before = await version();
+        await f.comments.add({
+          id: crypto.randomUUID(),
+          noteId: id,
+          parentId: null,
+          authorId: f.owner.id,
+          authorType: 'human',
+          body: '確認後の投稿',
+          html: '<p>確認後の投稿</p>',
+          mentionedUserIds: [],
+          quote: null,
+          at,
+          idempotency: null,
+        });
+        expect(await widen(before)).toMatchObject({
+          decision: { kind: 'target_changed', commentsChanged: true },
+          draft: { visibility: 'restricted' },
+        });
+        expect((await f.repository.findDraft(id))?.visibility).toBe('restricted');
+        expect((await widen(await version())).draft?.visibility).toBe('public');
       });
 
       it('公開範囲の変更で share を渡すと、公開中の版をほかの人に見せた版にする。null なら見せた版を変えない', async () => {
