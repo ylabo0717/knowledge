@@ -1086,8 +1086,9 @@
       "comments": "They will also see <a>{count, plural, one {# comment} other {# comments}}</a>.",
       "noComments": "There are no comments.",
       "earlier": "If earlier versions were shown while this note was public, people can read them again in the <a>version history</a>.",
-      "moved": "Your change wasn't applied because the comments or your draft changed. Check what's shown now, then select “Apply changes” again.",
+      "moved": "Your change wasn't applied because your draft changed. Check what's shown now, then select “Apply changes” again.",
       "commentsMoved": "A comment or reply changed. Review the latest discussion, then select “Apply changes” again.",
+      "failedAfterConflict": "A comment or reply changed. We couldn’t load the latest discussion, so your change wasn’t applied. Select “Reload” to try again.",
       "failedToRecheck": "Your change wasn't applied because the comments and your draft couldn't be checked. To apply it anyway, select “Apply changes” again. If there are comments, they will also become visible.",
       "loading": "Checking comments and your draft…",
       "failed": "Couldn't check the number of comments or whether your draft has changes. If there are comments, they will also become visible."

@@ -704,6 +704,31 @@ it('読み直してから保存までにコメントが変わったら最新の�
   expect(alertText()).toBeUndefined();
 });
 
+it('保存時にコメントが変わり、読み直せなければ、再読み込みに成功するまで反映できない', async () => {
+  await showDraft(restricted(hanako));
+  await choosePublic();
+  api.changeVisibility.mockImplementationOnce(async () => {
+    comments.list.mockRejectedValue(lost);
+    throw new ORPCError('COMMENTS_CHANGED', { defined: true, status: 409 });
+  });
+  await apply();
+  expect(alertText()).toContain('「再読み込み」を押してください');
+  await click(button('再読み込み'));
+  expect(button('変更を反映')?.getAttribute('aria-disabled')).toBe('true');
+  await apply();
+  expect(api.changeVisibility).toHaveBeenCalledTimes(1);
+
+  comments.list.mockResolvedValue({ comments: threads, commentVersion: 'after' });
+  await click(button('再読み込み'));
+  expect(document.body.textContent).toContain('コメント 4 件も見えるようになります。');
+  api.changeVisibility.mockResolvedValue({ visibility: 'public', readers: [], coEditors: [] });
+  await apply();
+  expect(api.changeVisibility).toHaveBeenLastCalledWith(
+    expect.objectContaining({ expectedCommentVersion: 'after' }),
+  );
+  expect(statusText()).toContain('公開にしました');
+});
+
 it('見せたあとにコメントが付いていたら、反映せずに新しい件数を見せ、確かめてからもう一度反映できる', async () => {
   await choosePublic();
   expect(document.body.textContent).toContain('コメントはありません。');
@@ -763,11 +788,11 @@ it('下書きだけが変わっていても反映しない。止めたわけは�
   await pick('hanako');
   api.getDraft.mockResolvedValue({ hasUnpublishedChanges: true });
   await apply();
-  const moved = 'コメントか下書きが変わったため';
-  expect(alertText()).toContain(moved);
+  const moved = /^下書きが変わったため/;
+  expect(alertText()).toMatch(moved);
   await pick('taro');
   expect(people()).toHaveLength(2);
-  expect(alertText()).toContain(moved);
+  expect(alertText()).toMatch(moved);
   await click(button('キャンセル'));
   expect(alertText()).toBeUndefined();
   expect(api.changeVisibility).not.toHaveBeenCalled();

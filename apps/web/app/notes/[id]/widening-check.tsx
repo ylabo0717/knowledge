@@ -29,7 +29,12 @@ type Found =
       changed: boolean;
       refused?: 'commentsMoved' | 'moved';
     }
-  | { kind: 'failed'; commentVersion?: string; refused?: boolean; retrying?: boolean };
+  | {
+      kind: 'failed';
+      commentVersion?: string;
+      message: 'failed' | 'failedToRecheck' | 'failedAfterConflict';
+      retrying?: boolean;
+    };
 
 const countComments = (threads: readonly CommentThread[]): number =>
   threads.reduce((sum, { deleted, replies }) => sum + (deleted ? 0 : 1) + replies.length, 0);
@@ -39,7 +44,7 @@ async function read(id: string): Promise<Exclude<Found, { kind: 'loading' }>> {
     safe(browserApi.comments.list({ id })),
     safe(browserApi.notes.getDraft({ id })),
   ]);
-  if (list.error !== null || draft.error !== null) return { kind: 'failed' };
+  if (list.error !== null || draft.error !== null) return { kind: 'failed', message: 'failed' };
   return {
     kind: 'loaded',
     commentVersion: list.data.commentVersion,
@@ -71,42 +76,47 @@ export function useWideningCheck(id: string, active: boolean) {
       setFound({ kind: 'loading' });
     };
   }, [id, active, refresh]);
-  function refuse(now: Exclude<Found, { kind: 'loading' }>) {
-    if (found.kind === 'loading') return;
-    const latest: Found =
-      now.kind === 'failed'
-        ? { ...now, commentVersion: found.commentVersion, refused: true }
-        : {
-            ...now,
-            refused: now.commentVersion !== found.commentVersion ? 'commentsMoved' : 'moved',
-          };
+  function refuse(latest: Found) {
     setFound((shown) => (shown === found ? latest : shown));
     refresh();
   }
   return {
     found,
     commentVersion: found.kind === 'loading' ? undefined : found.commentVersion,
-    onCommentsChanged: async () => refuse(await read(id)),
+    blocked:
+      found.kind === 'loading' ||
+      (found.kind === 'failed' &&
+        (found.message === 'failedAfterConflict' || found.retrying === true)),
+    onCommentsChanged: async () => {
+      const now = await read(id);
+      refuse(
+        now.kind === 'failed'
+          ? { kind: 'failed', message: 'failedAfterConflict' }
+          : { ...now, refused: 'commentsMoved' },
+      );
+    },
     /** 確かめられなかったときの「再読み込み」 */
     retry: async () => {
       if (found.kind !== 'failed') return;
       const retrying: Found = { ...found, retrying: true };
       setFound(retrying);
       const now = await read(id);
-      setFound((shown) => (shown === retrying ? (now.kind === 'failed' ? found : now) : shown));
-      if (now.kind === 'loaded' && now.comments > 0) refresh();
+      const latest = now.kind === 'failed' ? found : now;
+      setFound((shown) => (shown === retrying ? latest : shown));
+      if (now.kind === 'loaded') refresh();
     },
     /** 見せたものから変わっていなければ true。確かめられなかったことを見せていたなら、分かったうえで押しているので、読み直さない */
     recheck: async (): Promise<boolean> => {
       if (found.kind !== 'loaded') return true;
       const now = await read(id);
-      const same =
-        now.kind === 'loaded' &&
-        now.comments === found.comments &&
-        now.commentVersion === found.commentVersion &&
-        now.changed === found.changed;
-      if (!same) refuse(now);
-      return same;
+      if (now.kind === 'failed') {
+        refuse({ ...now, commentVersion: found.commentVersion, message: 'failedToRecheck' });
+        return false;
+      }
+      const commentsChanged = now.commentVersion !== found.commentVersion;
+      if (!commentsChanged && now.changed === found.changed) return true;
+      refuse({ ...now, refused: commentsChanged ? 'commentsMoved' : 'moved' });
+      return false;
     },
   };
 }
@@ -192,7 +202,7 @@ export function WideningCheck({
       </ul>
       {found.kind === 'failed' && (
         <SectionRetry pending={found.retrying === true} onRetry={() => void retry()}>
-          {t(found.refused ? 'failedToRecheck' : 'failed')}
+          {t(found.message)}
         </SectionRetry>
       )}
       {found.kind === 'loaded' && found.refused && (

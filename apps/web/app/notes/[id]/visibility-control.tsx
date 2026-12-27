@@ -344,8 +344,7 @@ export function VisibilityControl({
                 <div className={actions}>
                   <Button
                     tone="primary"
-                    // 見えるようになるものを見せる前に、反映させない。確かめられなければ、そのことを見せたうえで反映できる
-                    disabled={busy || (gained !== null && widening.found.kind === 'loading')}
+                    disabled={busy || (gained !== null && widening.blocked)}
                     aria-describedby={pendingId}
                     data-agent-confirm={t('agent', { visibility: next.visibility })}
                     onClick={() => void apply()}
