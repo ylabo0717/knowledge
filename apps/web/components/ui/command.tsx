@@ -31,6 +31,8 @@ export function CommandInput(props: Omit<ComponentProps<typeof UiCommandInput>, 
   return (
     <UiCommandInput
       className="box-border w-full min-w-0 rounded-control border-[1.5px] border-border bg-bg px-3 py-2 hover:border-border-strong focus:border-accent focus:outline-hidden focus:ring-3 focus:ring-accent/20"
+      // 見えない候補へ移動しないよう、行が収まらない間は Enter で表示位置だけを直す。
+      // スクロール量と行の座標の丸め方が違うので、端の 1px は許す。
       onKeyDownCapture={(event) => {
         if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
         const input = event.currentTarget;

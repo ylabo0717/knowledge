@@ -482,18 +482,42 @@ it('画像の編集を読み込めなければ、わけを出す', async () => {
   );
 });
 
-it('リストでは Tab と Shift+Tab で字下げを変えられる', async () => {
-  await render('- 親\n- 子');
+const pressTab = (shiftKey = false) =>
+  step(() => {
+    editorView().contentDOM.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true, shiftKey }),
+    );
+  });
+
+it.each([
+  ['リスト', '- 親\n- 子', 7, '- 親\n  - 子'],
+  ['コードブロック', '```\nabc\n```', 4, '```\n  abc\n```'],
+])('%sでは Tab と Shift+Tab で字下げを変えられる', async (_, doc, anchor, indented) => {
+  await render(doc);
   const view = editorView();
-  await step(() => view.dispatch({ selection: { anchor: view.state.doc.length } }));
-  const tab = (shiftKey: boolean) =>
-    step(() => {
-      view.contentDOM.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true, shiftKey }),
-      );
-    });
-  await tab(false);
-  expect(view.state.doc.toString()).toBe('- 親\n  - 子');
-  await tab(true);
-  expect(view.state.doc.toString()).toBe('- 親\n- 子');
+  await step(() => view.dispatch({ selection: { anchor } }));
+  await pressTab();
+  expect(view.state.doc.toString()).toBe(indented);
+  await pressTab(true);
+  expect(view.state.doc.toString()).toBe(doc);
+});
+
+it('本文とリストをまたぐ選択は、どちらから選んでも Tab で字下げしない', async () => {
+  const doc = '文章\n\n- 項目';
+  await render(doc);
+  const view = editorView();
+  for (const anchor of [0, doc.length]) {
+    await step(() => view.dispatch({ selection: { anchor, head: doc.length - anchor } }));
+    await pressTab();
+    expect(view.state.doc.toString()).toBe(doc);
+  }
+});
+
+it('リストの次の空行の先頭まで選ぶと、選んだ項目だけを字下げする', async () => {
+  const list = '- 親\n- 子\n';
+  await render(`${list}\n本文`);
+  const view = editorView();
+  await step(() => view.dispatch({ selection: { anchor: 0, head: list.length } }));
+  await pressTab();
+  expect(view.state.doc.toString()).toBe('  - 親\n  - 子\n\n本文');
 });

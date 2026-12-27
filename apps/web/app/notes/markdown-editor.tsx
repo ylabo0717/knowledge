@@ -161,29 +161,40 @@ const tableKeymap = Prec.high(
   ]),
 );
 
-function inList({ state }: EditorView) {
-  const { head } = state.selection.main;
-  const line = state.doc.lineAt(head);
-  let node = treeUpTo(state, line.to).resolve(head, head === line.from ? 1 : -1);
-  while (node.parent) {
-    if (node.name === 'ListItem') return true;
-    node = node.parent;
-  }
-  return false;
+/**
+ * 通常の文章で次の欄に移ろうとして字下げが残らないよう、リストとコードブロックだけで Tab を使う。
+ * indentMore と indentLess が変える行をすべて見る。選択が次の行頭で終われば、その行は含まない。
+ * 行頭や字下げの空白にカーソルがあっても項目を判別できるよう、行末まで読む。
+ */
+function tabIndents({ state }: EditorView) {
+  return state.selection.ranges.every(({ from, to, empty }) => {
+    const last = state.doc.lineAt(empty ? to : to - 1);
+    const tree = treeUpTo(state, last.to);
+    for (let pos = from; pos <= last.to; ) {
+      const line = state.doc.lineAt(pos);
+      let node = tree.resolve(line.to, line.length === 0 ? 1 : -1);
+      while (node.name !== 'ListItem' && node.name !== 'FencedCode' && node.name !== 'CodeBlock') {
+        if (!node.parent) return false;
+        node = node.parent;
+      }
+      pos = line.to + 1;
+    }
+    return true;
+  });
 }
 
 /**
  * リストの続き。空の項目で Enter を押すと、項目の数によらずリストを終える
  * （組み込みのキーは、2 つ目の項目が空だと終えずに空行を足すので、代わりに入れる）
  */
-const listKeymap = Prec.high(
+const markdownKeymap = Prec.high(
   keymap.of([
     { key: 'Enter', run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) },
     { key: 'Backspace', run: deleteMarkupBackward },
     {
       key: 'Tab',
-      run: (view) => inList(view) && indentMore(view),
-      shift: (view) => inList(view) && indentLess(view),
+      run: (view) => tabIndents(view) && indentMore(view),
+      shift: (view) => tabIndents(view) && indentLess(view),
     },
   ]),
 );
@@ -523,7 +534,7 @@ export function MarkdownEditor({
         markdown({ extensions: noteSyntax, pasteURLAsLink: false, addKeymap: false }),
         tableKeymap,
         tableColumns,
-        listKeymap,
+        markdownKeymap,
         cursorMargins,
         pendingImages(t),
         readOnlyGuard,
