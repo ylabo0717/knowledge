@@ -17,6 +17,7 @@ import { browserApi } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
 import { enterApp } from '../../lib/enter-app';
 import { safeNextPath } from '../../lib/next-path';
+import { ClientForm } from '../client-form';
 import { form, textLink, touchTarget } from '../styles';
 
 /** 文中の小さな操作。preflight がないので、ボタンの既定の枠と背景を消す。押せない間もフォーカスを残すよう、aria-disabled で止める */
@@ -95,7 +96,7 @@ export function LoginForm({ alternative = false }: { alternative?: boolean }) {
   }
 
   return (
-    <form className={form} onSubmit={requestCode}>
+    <ClientForm className={form} onSubmit={requestCode}>
       <p>{t('description')}</p>
       <Field>
         <FieldLabel>{t('email')}</FieldLabel>
@@ -119,7 +120,7 @@ export function LoginForm({ alternative = false }: { alternative?: boolean }) {
           {t('sendCode')}
         </Button>
       </div>
-    </form>
+    </ClientForm>
   );
 }
 
@@ -217,7 +218,7 @@ function CodeStep({
   }
 
   return (
-    <form
+    <ClientForm
       className={form}
       onSubmit={(event) => {
         event.preventDefault();
@@ -285,7 +286,7 @@ function CodeStep({
           )}
         </div>
       </div>
-    </form>
+    </ClientForm>
   );
 }
 

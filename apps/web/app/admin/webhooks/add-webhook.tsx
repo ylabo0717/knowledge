@@ -12,6 +12,7 @@ import { browserApi } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { requestFailure } from '../../../lib/request-failure';
 import { writtenIn } from '../../../lib/written-in';
+import { ClientForm } from '../../client-form';
 import { Failure } from '../../failure-message';
 import { form } from '../../styles';
 import { useShowSecret } from './secret-notices';
@@ -50,7 +51,7 @@ export function AddWebhook() {
   }
 
   return (
-    <form className={form} onSubmit={add}>
+    <ClientForm className={form} onSubmit={add}>
       <Field>
         <FieldLabel>{t('url')}</FieldLabel>
         <Input
@@ -68,6 +69,6 @@ export function AddWebhook() {
           {t('add')}
         </Button>
       </div>
-    </form>
+    </ClientForm>
   );
 }

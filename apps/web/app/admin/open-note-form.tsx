@@ -8,6 +8,7 @@ import { Field, FieldLabel } from '../../components/ui/field';
 import { BookOpenIcon } from '../../components/ui/icons';
 import { Input } from '../../components/ui/input';
 import { noteIdOf } from '../../lib/admin-note';
+import { ClientForm } from '../client-form';
 import { form } from '../styles';
 
 /** ノートの URL か ID を入れて、管理者としてノートを読む画面へ移る。移るだけでは読まない（読む画面で確かめてから読む） */
@@ -28,7 +29,7 @@ export function OpenNoteForm() {
   }
 
   return (
-    <form className={form} onSubmit={open}>
+    <ClientForm className={form} onSubmit={open}>
       <Field>
         <FieldLabel>{t('label')}</FieldLabel>
         <Input name="note" required placeholder={t('placeholder')} />
@@ -44,6 +45,6 @@ export function OpenNoteForm() {
           {error}
         </p>
       )}
-    </form>
+    </ClientForm>
   );
 }

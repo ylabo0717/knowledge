@@ -12,6 +12,7 @@ import { useApiErrorMessage } from '../../lib/api-error-message';
 import { inputErrorText } from '../../lib/input-error';
 import { announceMeChanged } from '../../lib/me-changed';
 import { writtenIn } from '../../lib/written-in';
+import { ClientForm } from '../client-form';
 import { Failure } from '../failure-message';
 import { form } from '../styles';
 import { ProfileDraft } from './profile-drafts';
@@ -86,7 +87,7 @@ export function DisplayNameForm({
   }
 
   return (
-    <form className={form} onSubmit={save} onChange={onEdit}>
+    <ClientForm className={form} onSubmit={save} onChange={onEdit}>
       <Field>
         {labelledBy === undefined && <FieldLabel>{t('label')}</FieldLabel>}
         <Input
@@ -123,6 +124,6 @@ export function DisplayNameForm({
           </Button>
         )}
       </div>
-    </form>
+    </ClientForm>
   );
 }

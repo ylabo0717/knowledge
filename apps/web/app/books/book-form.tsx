@@ -34,6 +34,7 @@ import { type PendingMove, startMove } from '../../lib/pending-move';
 import { requestFailure } from '../../lib/request-failure';
 import { UnsavedMark } from '../../lib/unsaved-mark';
 import { useNoteWords } from '../../lib/use-note-words';
+import { ClientForm } from '../client-form';
 import { Failure } from '../failure-message';
 import { NoteFinder } from '../note-finder';
 import { EmojiPicker } from '../notes/emoji-picker';
@@ -193,7 +194,7 @@ export function BookForm({
   }
 
   return (
-    <form className="grid grid-cols-1 gap-6" onSubmit={submit}>
+    <ClientForm className="grid grid-cols-1 gap-6" onSubmit={submit}>
       {changed && !discarded && <UnsavedMark />}
       {/* 保存を待つ間に書き換えた分は送られないので、待つ間は触らせない */}
       <div inert={pending} className="grid grid-cols-1 gap-6">
@@ -318,7 +319,7 @@ export function BookForm({
           </Link>
         </div>
       </div>
-    </form>
+    </ClientForm>
   );
 }
 

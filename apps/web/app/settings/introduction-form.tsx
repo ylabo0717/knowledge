@@ -19,6 +19,7 @@ import { browserApi, type Introduction } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
 import { interestsText, introductionFromText, splitInterests } from '../../lib/introduction';
 import { writtenIn } from '../../lib/written-in';
+import { ClientForm } from '../client-form';
 import { Failure } from '../failure-message';
 import { form, hint } from '../styles';
 import { ProfileDraft } from './profile-drafts';
@@ -101,7 +102,7 @@ export function IntroductionForm({ userId, initial }: { userId: string; initial:
   return (
     <section aria-labelledby="introduction">
       <h3 id="introduction">{t('title')}</h3>
-      <form className={form} onSubmit={save}>
+      <ClientForm className={form} onSubmit={save}>
         <Field>
           <FieldLabel>{t('affiliation')}</FieldLabel>
           <Input
@@ -185,7 +186,7 @@ export function IntroductionForm({ userId, initial }: { userId: string; initial:
             </Button>
           )}
         </div>
-      </form>
+      </ClientForm>
       <p aria-live="polite" className="text-meta text-muted">
         {saved === 'all' && t('saved')}
         {saved === 'edited' && tCommon('editedWhileSaving')}
