@@ -36,9 +36,12 @@ it.each([
   await act(async () =>
     root.render(
       <WithMessages>
-        <BookmarkButton id={path} initial={false} place="card" />
+        <BookmarkButton id={path} target="手順 #42" initial={false} place="card" />
       </WithMessages>,
     ),
+  );
+  expect(document.querySelector('button')?.getAttribute('aria-label')).toBe(
+    'ブックマーク 手順 #42',
   );
   await act(async () => document.querySelector('button')?.click());
   expect(document.querySelector('[role=status]')?.textContent).toContain('ブックマークしました');

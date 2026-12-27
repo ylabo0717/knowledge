@@ -23,11 +23,13 @@ import { LinkPreviewPopover, type PreviewTarget } from './link-preview';
  * 本文の中の資料をめくる操作は、ほかの本文と同じ BodyHtml が足す
  */
 export function ReadingBody({
+  id,
   html,
   lang,
   previews = [],
   headingLinks = false,
 }: {
+  id?: string;
   html: string;
   lang: Locale;
   previews?: LinkPreview[];
@@ -100,6 +102,8 @@ export function ReadingBody({
     <>
       <BodyHtml
         ref={body}
+        id={id}
+        tabIndex={id ? -1 : undefined}
         className="note-body"
         lang={lang}
         data-heading-links={headingLinks || undefined}

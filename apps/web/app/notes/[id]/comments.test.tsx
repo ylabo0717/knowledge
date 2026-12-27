@@ -601,3 +601,16 @@ describe('コメントのいいね', () => {
     expect(likes()[0]?.title).toContain('書いた人に通知され');
   });
 });
+
+it('同じ人が同時刻に同じ内容を書いても返信先とコピー先を区別できる', async () => {
+  await show([mine, { ...mine, id: 'c-2' }], true);
+  for (const action of ['返信', 'リンクをコピー']) {
+    const names = [...document.querySelectorAll('button')]
+      .filter((b) => b.textContent === action)
+      .map((b) => b.getAttribute('aria-label'));
+    expect(names).toEqual([
+      `${action} 佐藤のコメント 先に書いた #1`,
+      `${action} 佐藤のコメント 先に書いた #2`,
+    ]);
+  }
+});

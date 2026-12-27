@@ -190,7 +190,7 @@ async function Insights() {
 function MonthTable({ rows }: { rows: MonthRow[] }) {
   const t = useTranslations('MyPage');
   return (
-    <ScrollArea label={t('months')}>
+    <ScrollArea label={t('monthTable')}>
       <table className={table}>
         <thead>
           <tr>
@@ -246,7 +246,7 @@ function NoteTable({ notes }: { notes: MyInsights['notes'] }) {
   return (
     <>
       <RankedTable
-        label={t('byNote')}
+        label={t('noteTable')}
         head={
           <thead>
             <tr>

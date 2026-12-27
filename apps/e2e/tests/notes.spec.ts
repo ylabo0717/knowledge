@@ -724,6 +724,32 @@ test('公開範囲は、確定するまで変わらない。キャンセルし�
   await expect(writer.getByText('共同編集者: 1 人')).toBeVisible();
 });
 
+test('狭い画面で一覧、本文、コメントへ直接移れる', async ({ writer }) => {
+  const title = unique('長いノート');
+  const id = await published(writer, {
+    title,
+    markdown: Array.from({ length: 17 }, (_, i) => `## 節${i}`).join('\n\n'),
+  });
+  await writer.setViewportSize({ width: 320, height: 568 });
+  await writer.goto('/');
+  await expect(writer.getByRole('link', { name: 'ノート一覧へ' })).toBeAttached();
+  await writer.keyboard.press('Tab');
+  await expect(writer.getByRole('link', { name: 'ノート一覧へ' })).toBeFocused();
+  await writer.keyboard.press('Enter');
+  await expect(writer.getByRole('region', { name: 'すべての更新', exact: true })).toBeFocused();
+  await writer.goto(`/notes/${id}`);
+  await expect(writer.getByRole('link', { name: 'ノート一覧へ' })).toHaveCount(0);
+  await writer.getByRole('link', { name: '本文へ', exact: true }).press('Enter');
+  await expect(writer.locator('.note-body[data-heading-links]')).toBeFocused();
+  await writer.getByRole('link', { name: 'コメントへ', exact: true }).press('Enter');
+  await expect(writer.getByRole('heading', { name: 'コメント', exact: true })).toBeFocused();
+  await writer.goto('/notes/new');
+  await expect(writer.getByRole('heading', { level: 1, name: '新しいノート' })).toHaveCount(1);
+  await writer.goto('/me');
+  await expect(writer.getByRole('region', { name: '月ごとの推移' })).toHaveCount(1);
+  await expect(writer.getByRole('region', { name: 'ノートごとの集計' })).toHaveCount(1);
+});
+
 for (const range of ['一部', '全部']) {
   for (const outcome of ['取消', '通信失敗']) {
     test(`本文の${range}を選択して添付し、${outcome}の後に読み直しても原稿が残る`, async ({

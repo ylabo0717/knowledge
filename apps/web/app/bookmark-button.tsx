@@ -75,12 +75,14 @@ const places = {
  */
 export function BookmarkButton({
   id,
+  target,
   initial,
   place,
   muted = false,
   onPress,
 }: {
   id: string;
+  target: string;
   /** 画面を描いたときの状態。この画面でまだ押していなければこれを出す */
   initial: boolean;
   place: keyof typeof places;
@@ -131,6 +133,7 @@ export function BookmarkButton({
         <Toggle
           tone="accent"
           size={size}
+          aria-label={`${t('bookmark')} ${target}`}
           pressed={bookmarked}
           onPressedChange={toggle}
           disabled={state?.sending ?? false}
@@ -138,7 +141,6 @@ export function BookmarkButton({
           aria-describedby={described ? descriptionId : undefined}
         >
           <BookmarkIcon className={bookmarked ? 'fill-current' : undefined} />
-          {/* アイコンだけのボタンでも、読み上げの名前は「ブックマーク」のまま */}
           <span className={size === 'default' ? undefined : 'sr-only'}>{t('bookmark')}</span>
         </Toggle>
       </span>

@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
-import type { ReactNode } from 'react';
+import { type ReactNode, Suspense } from 'react';
 import '@fontsource-variable/noto-sans-jp';
 // 公開時に KaTeX で描いた数式の見た目と字（本文の .katex）。版は pnpm-workspace.yaml の catalog で rehype-katex の KaTeX と揃える
 import 'katex/dist/katex.min.css';
@@ -18,6 +18,7 @@ import './globals.css';
 import { HeaderSearch } from './header-search';
 import { NewNoteLink } from './new-note-link';
 import { NotificationBell } from './notification-bell';
+import { SkipToNotes } from './skip-to-notes';
 import { linkButton } from './styles';
 import { NoteLinkUsage } from './usage-recorders';
 
@@ -60,6 +61,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           >
             {/* 読み進めても上に残す（狭い画面では本文の場所を空けるため残さない）。半透明にして、下を流れる中身をぼかして見せる */}
             <header className="bg-canvas/85 backdrop-blur-md sm:sticky sm:top-0 sm:z-10 print:hidden">
+              <Suspense>
+                <SkipToNotes label={t('skipNotes')} />
+              </Suspense>
               {/*
                 高さは、この下に残す行（NoteBody）の位置に使う。ロゴ・自分のノート・検索・通知・メニュー・「書く」だけを 1 行に並べる。ほかのページはメニューにまとめる。
                 幅は読む画面に合わせ、ロゴの左端を記事の面の左端にそろえる（globals.css の --page-width）。

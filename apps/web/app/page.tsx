@@ -123,7 +123,7 @@ async function HomeLists({ searchParams }: { searchParams: SearchParams }) {
           ))}
         </ul>
       </nav>
-      <section aria-labelledby="home-list" className="mt-3">
+      <section id="notes-list" tabIndex={-1} aria-labelledby="home-list" className="mt-3">
         <h2 id="home-list" className="sr-only">
           {t(`lists.${position.list}.label`)}
         </h2>

@@ -184,6 +184,25 @@ it('トップの「フォロー中」が見えたら、フォロー中の新着�
   expect(api.sent).toEqual([{ read: { followedThrough: 7 } }]);
 });
 
+it('同じ人が同じノートに書いたコメントを通知のリンクで区別できる', async () => {
+  api.items = ['南館', '東館'].map((excerpt) => ({
+    id: excerpt,
+    commentId: excerpt,
+    at: like.at,
+    read: false,
+    note: like.note,
+    kind: 'comment',
+    actor: { id: 'u', handle: 'sato', displayName: '佐藤', disabled: false },
+    actorType: 'human',
+    quoteExcerpt: null,
+    excerpt,
+  }));
+  await act(async () => bell()?.click());
+  const links = [...document.querySelectorAll('a')].map((a) => a.textContent);
+  for (const excerpt of ['南館', '東館'])
+    expect(links).toContainEqual(expect.stringContaining(excerpt));
+});
+
 it('同じノートの通知が複数あっても、押した行だけ既読にする', async () => {
   api.items = [like, { ...like, id: 'nt-2' }];
   await act(async () => bell()?.click());

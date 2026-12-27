@@ -287,9 +287,10 @@ function CommentsOf({ noteId, initial, acceptsComments, writer, linked = null }:
             acceptsComments && <p className={hint}>{t('none')}</p>
           ) : (
             <ol className="my-7 grid list-none grid-cols-1 gap-7 p-0">
-              {shown.map((thread) => (
+              {shown.map((thread, index) => (
                 <Thread
                   key={thread.id}
+                  number={index + 1}
                   noteId={noteId}
                   thread={thread}
                   acceptsComments={acceptsComments}
@@ -321,6 +322,7 @@ function CommentsOf({ noteId, initial, acceptsComments, writer, linked = null }:
 
 /** 返信でないコメントと、その返信。「返信」を押すと、返信の最後に返信を書く欄を開く */
 function Thread({
+  number,
   noteId,
   thread,
   acceptsComments,
@@ -328,6 +330,7 @@ function Thread({
 }: {
   noteId: string;
   thread: CommentThread;
+  number: number;
   acceptsComments: boolean;
   reload: Reload;
 }) {
@@ -354,6 +357,7 @@ function Thread({
       ) : (
         <CommentItem
           noteId={noteId}
+          position={String(number)}
           comment={thread}
           reload={reload}
           onReply={acceptsComments ? () => open(thread) : undefined}
@@ -364,9 +368,14 @@ function Thread({
         <div className="mt-3 ml-4 border-l-2 border-l-border-strong pl-4 max-sm:ml-2 max-sm:pl-2.5">
           {thread.replies.length > 0 && (
             <ol className="m-0 grid list-none grid-cols-1 gap-4 p-0">
-              {thread.replies.map((comment) => (
+              {thread.replies.map((comment, index) => (
                 <li key={comment.id}>
-                  <CommentItem noteId={noteId} comment={comment} reload={reload} />
+                  <CommentItem
+                    position={`${number}-${index + 1}`}
+                    noteId={noteId}
+                    comment={comment}
+                    reload={reload}
+                  />
                 </li>
               ))}
             </ol>
@@ -396,6 +405,7 @@ function Thread({
 
 /** 1 つのコメントの吹き出し。上に書いた人と日時、下に操作を置く。いいねと「リンクをコピー」と、onReply があれば「返信」を、自分のコメントなら「編集」と「削除」を出す */
 function CommentItem({
+  position,
   noteId,
   comment,
   reload,
@@ -404,6 +414,7 @@ function CommentItem({
 }: {
   noteId: string;
   comment: NoteComment;
+  position: string;
   reload: Reload;
   onReply?: () => void;
   replyButton?: Ref<HTMLButtonElement>;
@@ -423,6 +434,9 @@ function CommentItem({
   const [error, setError] = useState<string | null>(null);
   const name = authorName(comment.author);
   const ai = commentAiLabel(comment, t);
+  const by = t('commentBy', { name });
+  const excerpt = Array.from(comment.body.trim()).slice(0, 32).join('');
+  const target = `${by} ${excerpt} #${position}`;
   const { userId } = useContext(CommentWriter);
   const mine = comment.author.id === userId;
   const side = opened ? editing : mine ? own : others;
@@ -441,7 +455,7 @@ function CommentItem({
   return (
     <article
       id={commentAnchor(comment.id)}
-      aria-label={t('commentBy', { name })}
+      aria-label={by}
       className={`${landable} flex ${side.row}`}
     >
       {!mine && <UserAvatar user={comment.author} size="medium" />}
@@ -483,12 +497,17 @@ function CommentItem({
             <div className={`${actions} ${side.line}`}>
               <CommentLikeButton comment={comment} state={likes} />
               {onReply && (
-                <Button ref={replyButton} size="small" onClick={onReply}>
+                <Button
+                  aria-label={`${t('reply')} ${target}`}
+                  ref={replyButton}
+                  size="small"
+                  onClick={onReply}
+                >
                   <ReplyIcon />
                   {t('reply')}
                 </Button>
               )}
-              <CopyCommentLink state={link} />
+              <CopyCommentLink state={link} target={target} />
               {comment.permissions.edit && (
                 <>
                   <Button ref={editButton} size="small" onClick={() => open(comment)}>

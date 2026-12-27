@@ -24,9 +24,10 @@ export async function generateMetadata(): Promise<Metadata> {
  * ?title= があれば題に入れておく（本文の未作成のノートへのリンク [[タイトル]] から来たとき）。題の上限より長ければ入れない。
  * ?tag= があればタグに入れておく（挿入の候補の「自分のひな形を作る」から来たとき）
  */
-export default function NewNotePage({ searchParams }: { searchParams: SearchParams }) {
+export default async function NewNotePage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <main>
+      <h1 className="sr-only">{(await getTranslations('PageTitles'))('newNote')}</h1>
       <SkeletonWhenSlow kind="page" content={NewNote({ searchParams })} />
     </main>
   );

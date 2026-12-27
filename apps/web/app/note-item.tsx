@@ -207,7 +207,12 @@ export function NoteItem({
                 )}
                 {action}
                 {bookmarkInitial !== undefined && (
-                  <BookmarkButton id={note.id} initial={bookmarkInitial} place="card" />
+                  <BookmarkButton
+                    id={note.id}
+                    target={`${heading.text} #${note.number}`}
+                    initial={bookmarkInitial}
+                    place="card"
+                  />
                 )}
               </div>
             )}
