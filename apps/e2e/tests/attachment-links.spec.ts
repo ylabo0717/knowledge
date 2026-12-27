@@ -25,7 +25,7 @@ test('同名・同サイズの添付をプレビューと本文で区別し、�
   await writer.setViewportSize({ width: 390, height: 844 });
   await writer.goto(`/notes/${id}/edit`);
   await writer.getByRole('tab', { name: 'プレビュー' }).click();
-  await expect(writer.getByText(/リンク名に「旧版」/)).toBeVisible();
+  await expect(writer.getByText(/リンク名に「修正前」/)).toBeVisible();
   const numbered = /添付\d+/;
   const preview = writer
     .getByRole('region', { name: /プレビュー/ })
