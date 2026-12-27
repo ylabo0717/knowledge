@@ -4,7 +4,7 @@ You can use this page to tell everyone what the site is for, what to write, and 
 
 ## Edit the page
 
-Open **Admin** from the menu, then **Global settings**, and select **About this site**.
+Open **Admin** from the menu, then **Global settings**, and select **About this site**. You can also select **Edit** on the page itself.
 
 ![The About this site settings, with numbers on the language, the text, and Save](/manual/en/admin-site-guide-form.png)
 
