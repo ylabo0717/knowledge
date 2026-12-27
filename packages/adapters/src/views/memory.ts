@@ -1,6 +1,7 @@
 import type {
   DailyViewTotals,
   DayPeriod,
+  NoteRollup,
   NoteView,
   NoteViewRepository,
   NoteViewTotals,
@@ -20,6 +21,7 @@ interface DailyStat extends DailyViewTotals {
 export class MemoryNoteViewRepository implements NoteViewRepository {
   /** ノート・閲覧者・日・経路の組ごとの、最初の記録 */
   private readonly views = new Map<string, NoteView>();
+  private rollupStartedAt: Date | null = null;
   /** ノートと日の組ごとの集計 */
   private readonly stats = new Map<string, DailyStat>();
   /** 人ごとの、画面で一度でも読んだノートの ID */
@@ -56,7 +58,8 @@ export class MemoryNoteViewRepository implements NoteViewRepository {
     }
   }
 
-  async rollup(days: string[]): Promise<void> {
+  async rollup(days: string[], startedAt: Date): Promise<void> {
+    if (days.length === 0 || (this.rollupStartedAt && this.rollupStartedAt > startedAt)) return;
     const fresh = new Map<string, DailyStat>();
     for (const { noteId, ownerId, viewerId, day, channel } of this.views.values()) {
       if (!days.includes(day)) continue;
@@ -77,6 +80,7 @@ export class MemoryNoteViewRepository implements NoteViewRepository {
       fresh.set(key, stat);
     }
     for (const [key, stat] of fresh) this.stats.set(key, stat);
+    this.rollupStartedAt = startedAt;
   }
 
   /** day の前の日までに、画面で読んだ記録があるか */
@@ -102,7 +106,7 @@ export class MemoryNoteViewRepository implements NoteViewRepository {
     }));
   }
 
-  async noteTotals(noteIds: string[], today: string): Promise<Map<string, NoteViewTotals>> {
+  async noteTotals(noteIds: string[], today: string): Promise<NoteRollup> {
     const totals = new Map<string, NoteViewTotals>();
     for (const stat of this.stats.values()) {
       if (!noteIds.includes(stat.noteId)) continue;
@@ -113,7 +117,7 @@ export class MemoryNoteViewRepository implements NoteViewRepository {
         aiReferences: sum.aiReferences + stat.aiReferences,
       });
     }
-    return totals;
+    return { totals, rollupStartedAt: this.rollupStartedAt };
   }
 
   async periodTotals(noteIds: string[], { from, to }: DayPeriod): Promise<PeriodViewTotals> {

@@ -13,6 +13,7 @@ import { summaryOutputs, toSummaryOutput } from './notes.js';
 
 /** 中核のマイページの数字を、応答の形にする。ノートごとの数は、一覧と同じノートの見出しに足す */
 function toInsightsOutput({
+  rollupStartedAt,
   inheritedCount,
   contributions,
   contributionPeriod,
@@ -20,6 +21,7 @@ function toInsightsOutput({
   notes,
 }: MyInsights): z.input<typeof myInsights> {
   return {
+    rollupStartedAt: rollupStartedAt?.toISOString() ?? null,
     inheritedCount,
     contributions,
     contributionPeriod,

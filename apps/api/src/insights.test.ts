@@ -47,6 +47,7 @@ const credential = (auth: string): Record<string, string> =>
   auth.startsWith(`${SESSION_COOKIE}=`) ? { cookie: auth } : { authorization: auth };
 
 interface Insights {
+  rollupStartedAt: string | null;
   contributions: { day: string; count: number }[];
   contributionPeriod: { from: string; to: string };
   months: { month: string; readers: number; aiReferences: number }[];
@@ -248,6 +249,38 @@ describe('GET /me/insights', () => {
     expect(res.status).toBe(401);
     expect(res.headers.get('content-type')).toBe('application/problem+json');
     expect(await res.json()).toMatchObject({ status: 401, code: 'UNAUTHORIZED' });
+  });
+
+  it('3人目の閲覧後も次の集計までは2人と前回の時刻を返し、同じ人の再読を数えない', async () => {
+    const s = setup();
+    const owner = await s.user('alice');
+    const id = await s.write(owner.session);
+    const read = async (name: string) => {
+      const who = await s.user(name);
+      await s.view(id, who.session);
+      return who;
+    };
+    s.at('2026-11-28T15:01:00Z');
+    await read('bob');
+    await read('carol');
+    expect((await s.insights(owner.session)).rollupStartedAt).toBeNull();
+    s.at('2026-11-28T15:10:00Z');
+    await s.rollup();
+    const before = await s.insights(owner.session);
+    expect(before.notes[0]?.readers).toBe(2);
+    expect(before.rollupStartedAt).toBe('2026-11-28T15:10:00.000Z');
+    s.at('2026-11-28T15:15:00Z');
+    const third = await read('dave');
+    await s.view(id, third.session);
+    const waiting = await s.insights(owner.session);
+    expect(waiting.months.at(-1)?.readers).toBe(3);
+    expect(waiting.notes[0]?.readers).toBe(2);
+    expect(waiting.rollupStartedAt).toBe(before.rollupStartedAt);
+    s.at('2026-11-28T15:20:00Z');
+    await s.rollup();
+    const after = await s.insights(owner.session);
+    expect(after.notes[0]?.readers).toBe(3);
+    expect(after.rollupStartedAt).toBe('2026-11-28T15:20:00.000Z');
   });
 
   it('本人のノートごとに、集計した読者数・AI 参照回数と、いいね・バックリンクの数を、一覧と同じ並びで返す', async () => {

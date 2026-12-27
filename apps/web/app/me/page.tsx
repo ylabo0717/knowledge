@@ -44,6 +44,7 @@ import { Counting } from './counting';
 import { DownloadNotes } from './download-notes';
 import { OwnNoteTitle } from './own-note-title';
 import { RankedTable } from './ranked-table';
+import { RollupNotice } from './rollup-notice';
 
 export const generateMetadata = headingTitle('MyPage');
 
@@ -188,6 +189,8 @@ async function Insights() {
           </EmptyState>
         ) : (
           <ClientMessages names={['RankedTable']}>
+            {/* API の更新前に届いた応答にも時刻はない。 */}
+            <RollupNotice startedAt={insights.rollupStartedAt ?? null} />
             <NoteTable notes={insights.notes} />
           </ClientMessages>
         )}
@@ -254,7 +257,6 @@ function NoteTable({ notes }: { notes: MyInsights['notes'] }) {
   const { top, rest } = rankedNotes(notes);
   return (
     <>
-      <p className="text-meta text-muted">{t('update')}</p>
       <RankedTable
         label={t('noteTable')}
         head={

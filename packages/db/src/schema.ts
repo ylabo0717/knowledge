@@ -1231,6 +1231,16 @@ export const noteReads = pgTable(
   ],
 );
 
+// 閲覧がなかった回も含め、最後に成功した集計の開始時刻を 1 行だけ残す。過去の時刻は推測しない。
+export const lastViewRollup = pgTable(
+  'last_view_rollup',
+  {
+    id: smallint('id').primaryKey().default(1),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [check('last_view_rollup_single_row', sql`${t.id} = 1`)],
+);
+
 /**
  * ノートごとの日ごとの閲覧の集計。計測のモジュールのテーブルで、ジョブ処理が note_views から作り直す。
  * ノートと人はほかのモジュールのものなので外部キーにしない。

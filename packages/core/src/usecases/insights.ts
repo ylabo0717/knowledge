@@ -55,6 +55,7 @@ export interface NoteInsight extends NoteNumbers {
 
 /** マイページの数字（GET /me/insights） */
 export interface MyInsights {
+  rollupStartedAt: Date | null;
   inheritedCount: number;
   /**
    * 草。人として作った版と、人として書いた削除していないコメントの数を日ごとに合わせ、日本時間の今日を含む 365 日について
@@ -102,14 +103,15 @@ const none: NoteViewTotals = { readers: 0, readersToday: 0, aiReferences: 0 };
  * 昨日も集計し直すので、日が変わった直後の回でも、前の日の終わりに記録された閲覧を拾う
  */
 export async function rollupViews(deps: Pick<InsightsDeps, 'views' | 'clock'>): Promise<void> {
-  await deps.views.rollup(rollupDays(deps.clock.now()));
+  const startedAt = deps.clock.now();
+  await deps.views.rollup(rollupDays(startedAt), startedAt);
 }
 
 /**
  * viewer 本人のマイページの数字（GET /me/insights）。返すのは本人の数字だけで、管理者でもほかの人の数字は返さない。
  * 草は人として作った版と人として書いた削除していないコメントの数で、AI の版とコメントは数えない。
  * ノートは本人の公開したことのあるノートで、非公開も含め、まだ公開していないものとゴミ箱のものは除く。
- * ノートごとの読まれた数は集計のジョブが作るので、閲覧から最長で 10 分遅れる。月ごとの数は、読むときに記録から数える
+ * ノートごとの読まれた数は集計のジョブが作るので、閲覧から次の集計が成功するまで反映されない。月ごとの数は、読むときに記録から数える
  */
 export async function getMyInsights(deps: InsightsDeps, viewer: Viewer): Promise<MyInsights> {
   const now = deps.clock.now();
@@ -123,7 +125,7 @@ export async function getMyInsights(deps: InsightsDeps, viewer: Viewer): Promise
     deps.notes.listPublished(me),
   ]);
   const ids = published.map((n) => n.id);
-  const [numbersOf, commentCounts] = await Promise.all([
+  const [{ numbersOf, rollupStartedAt }, commentCounts] = await Promise.all([
     noteNumbers(deps, me, ids),
     deps.comments.countMany(ids),
   ]);
@@ -134,6 +136,7 @@ export async function getMyInsights(deps: InsightsDeps, viewer: Viewer): Promise
     uncounted.length === 0 ? null : await deps.views.periodTotals(uncounted, { from, to });
 
   return {
+    rollupStartedAt,
     inheritedCount: published.filter((n) => n.inherited).length,
     contributions: sumByDay([...revisions, ...comments]),
     contributionPeriod: contributionPeriod(now),
@@ -209,7 +212,7 @@ export async function getNoteInsight(
 ): Promise<NoteNumbers | null> {
   const draft = await deps.notes.findDraft(id);
   if (draft === null || !canManage(draft, viewer)) return null;
-  return (await noteNumbers(deps, viewer.userId, [draft.id]))(draft.id);
+  return (await noteNumbers(deps, viewer.userId, [draft.id])).numbersOf(draft.id);
 }
 
 /** ノートごとの、これまでに画面で読んだ人の数。読まれていないノートは含めない。本人のノートの ID だけを渡す */
@@ -217,24 +220,26 @@ export async function countNoteReaders(
   deps: Pick<InsightsDeps, 'views' | 'clock'>,
   ids: string[],
 ): Promise<Map<string, number>> {
-  const totals = await deps.views.noteTotals(ids, tokyoDay(deps.clock.now()));
+  if (ids.length === 0) return new Map();
+  const { totals } = await deps.views.noteTotals(ids, tokyoDay(deps.clock.now()));
   return new Map([...totals].map(([id, { readers }]) => [id, readers]));
 }
 
-/** 持ち主 owner のノート ids の数をまとめて数え、ID から引く関数を返す。集計のないノートは 0 */
+/** 持ち主 owner のノート ids の数をまとめて数え、集計の開始時刻と ID から引く関数を返す。集計のないノートは 0 */
 async function noteNumbers(
   deps: Pick<InsightsDeps, 'views' | 'notes' | 'likes' | 'clock'>,
   owner: string,
   ids: string[],
-): Promise<(id: string) => NoteNumbers> {
-  const [totals, likes, backlinks] = await Promise.all([
+) {
+  const [{ totals, rollupStartedAt }, likes, backlinks] = await Promise.all([
     deps.views.noteTotals(ids, tokyoDay(deps.clock.now())),
     deps.likes.countMany(ids),
     deps.notes.countBacklinks(ids, owner),
   ]);
-  return (id) => ({
+  const numbersOf = (id: string): NoteNumbers => ({
     ...(totals.get(id) ?? none),
     likes: likes.get(id) ?? 0,
     backlinks: backlinks.get(id) ?? 0,
   });
+  return { numbersOf, rollupStartedAt };
 }

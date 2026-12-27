@@ -53,7 +53,7 @@ const RULES: Record<QueueName, QueueRule> = {
   // 使われなくなったことにも毎時気づくので、消えるまでは 24〜25 時間ほど。実体は次の storage.cleanup が消す
   [QUEUES.deleteUnusedAttachments]: { cron: '0 * * * *' },
   // 日本時間の昨日と今日の閲覧を集計し直す。
-  // マイページの読者数と AI 参照回数は、閲覧から最長で 10 分遅れる
+  // ノートごとの読者数と AI 参照回数は、この集計が成功すると更新される
   [QUEUES.rollupViews]: { cron: '*/10 * * * *' },
   // 使った人の日ごとの記録を作り直す。管理者の画面の数は、使ってから最長で 10 分遅れる
   [QUEUES.rollupUsage]: { cron: '*/10 * * * *' },

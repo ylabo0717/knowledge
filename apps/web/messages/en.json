@@ -1929,6 +1929,8 @@
     "monthsGuide": "Readers is the total of each day's readers. Someone counts once a day no matter how many of your notes they read, so reading on two days counts twice. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Neither includes your own views. If an admin has set how long records are kept, views older than that aren't counted.",
     "byNote": "By note",
     "readerDays": "Reader-days",
+    "rollupTime": "Last successful rollup started at {time}.",
+    "rollupUnknown": "No rollup time has been recorded yet.",
     "update": "Readers and AI references update every 10 minutes. A zero with views today or yesterday appears as pending.",
     "pending": "Pending",
     "comments": "Comments",

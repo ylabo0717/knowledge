@@ -33,7 +33,7 @@ import type { DomainEvent } from '../domain/event.js';
 import type {
   DailyViewTotals,
   DayCount,
-  NoteViewTotals,
+  NoteRollup,
   PeriodViewTotals,
 } from '../domain/insights.js';
 import type { LikeState } from '../domain/like.js';
@@ -2298,9 +2298,9 @@ export interface NoteViewRepository {
   /**
    * days の日の集計を、その日の記録から作り直す。ノートと日の組ごとに、readers は画面（web）で読んだ人の数、
    * aiReferences はトークン（api・mcp）での取得の記録の数。その日に初めて画面で読んだ人（前の日までに web の記録がない人）の数も作り、noteTotals に使う。何度呼んでも、記録が同じなら同じ集計になる。
-   * days にない日の集計と、その日の記録がないノートの集計は変えない
+   * days にない日の集計と、その日の記録がないノートの集計は変えない。成功したときだけ開始時刻を残す
    */
-  rollup(days: string[]): Promise<void>;
+  rollup(days: string[], startedAt: Date): Promise<void>;
   /**
    * ownerId のノートが since 以降に読まれた数を、日ごとに返す。readers はその日に画面で読んだ人の数で、同じ人がいくつのノートを読んでも 1 人。
    * 同じ人を重ねて数えないように、集計ではなく記録から数える。記録のない日は含めない。順番は決めない
@@ -2308,9 +2308,9 @@ export interface NoteViewRepository {
   ownerDailyTotals(ownerId: string, since: string): Promise<DailyViewTotals[]>;
   /**
    * noteIds のノートごとに、集計を全期間で合わせた数。readers は初めて読んだ人の数を合わせたもので、readersToday は today の日の分。
-   * 集計のないノートは含めない
+   * 集計のないノートは含めない。最後に成功した集計の開始時刻を一緒に返す（まだ記録がなければ null）
    */
-  noteTotals(noteIds: string[], today: string): Promise<Map<string, NoteViewTotals>>;
+  noteTotals(noteIds: string[], today: string): Promise<NoteRollup>;
   /**
    * noteIds のノートが、period の日（両端を含む）に読まれた数。ノートをまたいで同じ人を 1 人と数えるために、集計ではなく記録から数える。
    * だれが読んだかは返さない
