@@ -30,7 +30,13 @@ import {
   memorySsoServer,
   uuidV7Ids,
 } from '@knowledge/adapters';
-import { deliverEvents, type TokenScope, type UserRole, type Visibility } from '@knowledge/core';
+import {
+  deliverEvents,
+  SITE_GUIDE_TEMPLATES,
+  type TokenScope,
+  type UserRole,
+  type Visibility,
+} from '@knowledge/core';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
@@ -64,6 +70,7 @@ function setup() {
     current = new Date(iso);
   };
   const manual = new MemoryManualRepository();
+  const settingGroups = new MemorySettingGroupRepository(users);
   const app = createApp({
     notes,
     attachments,
@@ -94,7 +101,7 @@ function setup() {
     webhooks: new MemoryWebhookRepository(users),
     siteSettings,
     adminEmails: new Set<string>(),
-    settingGroups: new MemorySettingGroupRepository(users),
+    settingGroups,
     loginEnv: {},
     sessions,
     loginAttempts: new MemoryLoginAttemptRepository(),
@@ -198,6 +205,7 @@ function setup() {
     attachments,
     storage,
     siteSettings,
+    settingGroups,
     views,
   };
 }
@@ -292,6 +300,7 @@ describe('MCP（/mcp）', () => {
         'get_note',
         'get_manual_page',
         'get_note_connections',
+        'get_site_guide',
         'list_books',
         'list_manual',
         'list_notes',
@@ -801,6 +810,61 @@ describe('MCP（/mcp）', () => {
       code: 'MANUAL_PAGE_NOT_FOUND',
     });
     expect(ai.getInstructions()).toContain('list_manual');
+  });
+
+  it('get_site_guide で、管理者が書いた「このサイトについて」を Markdown で読める。書いていない言語はひな形を返す', async () => {
+    const s = setup();
+    const at = new Date('2026-12-27T10:00:00+09:00');
+    await s.settingGroups.update(
+      'siteGuide',
+      {
+        texts: {
+          ja: {
+            markdown: '## 書かないこと\n\n- 顧客の名前',
+            html: '<h2>書かないこと</h2>',
+            updatedAt: at.toISOString(),
+          },
+        },
+        files: [],
+      },
+      null,
+      {
+        actorId: s.users.insert({ handle: 'root', displayName: '管理者', role: 'admin' }),
+        action: 'settings.site_guide_changed',
+        targetId: null,
+        detail: null,
+        at,
+      },
+    );
+    const ai = await s.connect(s.token('alice', ['notes:draft']));
+
+    expect(await call(ai, 'get_site_guide', { locale: 'ja' })).toEqual({
+      markdown: '## 書かないこと\n\n- 顧客の名前',
+      updatedAt: at.toISOString(),
+    });
+    expect(await call(ai, 'get_site_guide', { locale: 'en' })).toEqual({
+      markdown: SITE_GUIDE_TEMPLATES.en,
+      updatedAt: null,
+    });
+  });
+
+  it('ノートを書く前に get_site_guide で決まりを読むよう、案内と、書き込みのツールの説明の両方で伝える', async () => {
+    const s = setup();
+    const ai = await s.connect(s.token('alice'));
+    expect(ai.getInstructions()).toContain('get_site_guide');
+    // 案内を AI に渡さないクライアントもあるので、ツールの説明でも伝える
+    const { tools } = await ai.listTools();
+    const telling = tools.filter(({ description }) => description?.includes('get_site_guide'));
+    expect(telling.map(({ name }) => name).toSorted()).toEqual(['create_note', 'update_note']);
+  });
+
+  it('案内は、足せる分をすべて足しても、Claude Code が途中で切る 4,096 字に収まる', async () => {
+    const s = setup();
+    const ai = await s.connect(s.token('alice', ['notes:draft', 'usage:read'], 'admin'));
+    const instructions = ai.getInstructions();
+    expect(instructions).toContain('権限は下書きまで');
+    expect(instructions).toContain('list_usage_metrics');
+    expect(instructions?.length).toBeLessThanOrEqual(4096);
   });
 
   it('create_note を同じ idempotencyKey でやり直しても、ノートは 1 つで、同じノートを返す', async () => {

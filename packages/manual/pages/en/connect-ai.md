@@ -34,7 +34,7 @@ After you create the token, the token and the commands you need are shown.
 
 The token is shown only this once. Don't show it to other people. The AI can also read your private notes.
 
-When you're done, ask the AI something like “Search knowledge for notes about …”.
+When you're done, ask the AI something like “Search knowledge for notes about …”. knowledge tells the AI to read the rules in “About this site” before it writes a note, and to follow them.
 
 ## When you no longer need it
 

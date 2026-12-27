@@ -201,7 +201,7 @@ function SearchPanel({
         </DialogClose>
       </div>
       <Command
-        className="grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] gap-2"
+        className="grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] gap-2 [@media(max-height:26rem)]:gap-1"
         filter={false}
         query={query}
         onQueryChange={(next, details) => {
@@ -274,7 +274,7 @@ function SearchPanel({
           )}
         </CommandList>
       </Command>
-      <p className="m-0 text-meta text-muted">{t('keys')}</p>
+      <p className="m-0 text-meta text-muted [@media(max-height:26rem)]:sr-only">{t('keys')}</p>
     </>
   );
 }

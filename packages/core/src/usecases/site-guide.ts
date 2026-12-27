@@ -15,9 +15,10 @@ interface SiteGuideDeps {
   settingGroups: SettingGroupRepository;
 }
 
-/** 読む画面に出す案内。updatedAt は管理者が最後に変えた日時で、ひな形のままなら null */
+/** 読む画面に出す案内と、AI が読む元の Markdown。updatedAt は管理者が最後に変えた日時で、ひな形のままなら null */
 export interface SiteGuidePage {
   html: string;
+  markdown: string;
   updatedAt: string | null;
 }
 
@@ -31,14 +32,15 @@ export function siteGuideReader(
   const templates = new Map<Locale, SiteGuidePage>();
   return async (locale) => {
     const written = (await deps.settingGroups.get('siteGuide'))?.texts[locale];
-    if (written !== undefined) return { html: written.html, updatedAt: written.updatedAt };
+    if (written !== undefined) return written;
     const known = templates.get(locale);
     if (known !== undefined) return known;
-    const rendered = await deps.markdown.render(SITE_GUIDE_TEMPLATES[locale], NOTHING_TO_LINK);
+    const markdown = SITE_GUIDE_TEMPLATES[locale];
+    const rendered = await deps.markdown.render(markdown, NOTHING_TO_LINK);
     if (rendered === null) {
       throw new Error(`「このサイトについて」のひな形を変換できない: ${locale}`);
     }
-    const page = { html: rendered.html, updatedAt: null };
+    const page = { html: rendered.html, markdown, updatedAt: null };
     templates.set(locale, page);
     return page;
   };

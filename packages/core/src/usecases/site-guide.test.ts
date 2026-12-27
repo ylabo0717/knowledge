@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Viewer } from '../domain/note.js';
-import type { SiteGuide } from '../domain/site-guide.js';
+import { SITE_GUIDE_TEMPLATES, type SiteGuide } from '../domain/site-guide.js';
 import type { AttachmentRepository, MarkdownRenderer, NoteRepository } from '../ports/index.js';
 import { memorySettingGroup } from './memory-setting-group.js';
 import { getSiteGuide, siteGuideFiles, siteGuideReader, updateSiteGuide } from './site-guide.js';
@@ -78,7 +78,11 @@ describe('siteGuideReader', () => {
   it('ひな形のままなら、選んだ言語のひな形を返し、2 回目からは変換し直さない', async () => {
     const { read, rendered } = setup();
     const ja = await read('ja');
-    expect(ja).toEqual({ html: expect.stringContaining('## 書かないこと'), updatedAt: null });
+    expect(ja).toEqual({
+      html: expect.stringContaining('## 書かないこと'),
+      markdown: SITE_GUIDE_TEMPLATES.ja,
+      updatedAt: null,
+    });
     expect((await read('en')).html).toContain('## What not to write');
     expect(await read('ja')).toEqual(ja);
     expect(rendered).toHaveLength(2);
@@ -99,6 +103,7 @@ describe('siteGuideReader', () => {
     await save(admin, { ja: '私たちの決まり' });
     expect(await read('ja')).toEqual({
       html: '<p>私たちの決まり</p>',
+      markdown: '私たちの決まり',
       updatedAt: now.toISOString(),
     });
     expect((await read('en')).updatedAt).toBeNull();
