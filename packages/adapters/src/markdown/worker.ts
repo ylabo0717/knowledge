@@ -86,7 +86,7 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
       if (ref?.kind !== 'title' || !pinned.has(ref.title)) return link;
       return pinned.get(ref.title) && link.targetId
         ? { ...ref, targetId: link.targetId }
-        : { ...ref, targetId: null, ambiguous: true };
+        : { ...ref, targetId: null, unresolved: 'unavailable' };
     });
     return this.run<RenderedMarkdown>({
       markdown,

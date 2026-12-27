@@ -3389,7 +3389,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         for (const reader of [f.owner.id, f.other.id, null]) {
           const links = await f.repository.resolveLinks(refs, reader);
           expect(links).toEqual([
-            { ...byTitle(title), targetId: null, ambiguous: true },
+            { ...byTitle(title), targetId: null, unresolved: 'ambiguous' },
             { ...byId(first.id), targetId: first.id },
             { ...byId(second.id), targetId: second.id },
             { ...byTitle(unique), targetId: single.id },

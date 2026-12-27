@@ -615,7 +615,7 @@ export class MemoryNoteRepository implements NoteRepository {
             : n.id === ref.id,
       );
       if (ref.kind === 'title' && matches.length > 1) {
-        return { ...ref, targetId: null, ambiguous: true };
+        return { ...ref, targetId: null, unresolved: 'ambiguous' };
       }
       return { ...ref, targetId: matches[0]?.id ?? null };
     });

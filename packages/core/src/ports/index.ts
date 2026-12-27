@@ -1098,7 +1098,7 @@ export interface NoteRepository {
   /**
    * 本文の内部リンクのリンク先を決め、refs と同じ順にリンク先（targetId）を付けて返す。リンク先にするのは、公開中の版があって
    * isListedFor(ノート, readableBy) が真のノートだけで、まだ公開していないノートは readableBy のものでも選ばない。見つからなければ null。
-   * 題のリンクは、公開中の版の題がそのまま一致する候補が 1 件ならその ID、複数なら targetId を null にして ambiguous を付ける。
+   * 題のリンクは、公開中の版の題がそのまま一致する候補が 1 件ならその ID、複数なら targetId を null にして unresolved に ambiguous を付ける。
    * ID のリンクは、その ID のノートだけを選ぶ（選べなくても、同じ題のほかのノートに切り替えない）。ID の形が正しくなければ null。
    * readableBy が null なら、だれでも読めるノート（isPublic）だけから選ぶ。
    * writers を渡せば、その全員にも並べるノートだけから選ぶ（readableBy の人にだけ読めるノートは、ないものとして扱う）
@@ -1274,8 +1274,8 @@ export type NoteLinkRef =
 /** 内部リンクと、リンク先に決めたノートの ID（NoteRepository.resolveLinks）。見つからなければ（読めない・まだない）null */
 export type NoteLink = NoteLinkRef &
   (
-    | { targetId: string | null; ambiguous?: never }
-    | { kind: 'title'; targetId: null; ambiguous: true }
+    | { targetId: string | null; unresolved?: never }
+    | { kind: 'title'; targetId: null; unresolved: 'ambiguous' | 'unavailable' }
   );
 
 export interface RenderedMarkdown {

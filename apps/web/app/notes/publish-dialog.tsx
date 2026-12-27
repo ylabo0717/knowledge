@@ -651,11 +651,13 @@ function usePreview(
 function UnresolvedLinks({ html }: { html: string }) {
   const t = useTranslations('Publish');
   const titles = useMemo(() => {
-    if (!html.includes('wikilink-ambiguous')) return [];
+    if (!html.includes('wikilink-ambiguous') && !html.includes('wikilink-unavailable')) return [];
     const doc = new DOMParser().parseFromString(html, 'text/html');
     return [
       ...new Set(
-        [...doc.querySelectorAll('span.wikilink-ambiguous')].map((node) => node.textContent),
+        [...doc.querySelectorAll('span.wikilink-ambiguous,span.wikilink-unavailable')].map(
+          (node) => node.textContent,
+        ),
       ),
     ];
   }, [html]);

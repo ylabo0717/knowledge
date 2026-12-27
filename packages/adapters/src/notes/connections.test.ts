@@ -237,13 +237,34 @@ describe('題で書いたリンクの公開', () => {
       expect(await s.notes.listBacklinks(other, a.userId)).toEqual([]);
       await s.hide(a, target);
       await s.revise(b, source, `${markdown} を参照`);
-      expect((await s.notes.findById(source))?.renderedHtml).not.toContain('/notes/');
+      const hidden = (await s.notes.findById(source))?.renderedHtml;
+      expect(hidden).toContain('wikilink-unavailable');
+      expect(hidden).not.toContain(target);
+      expect(hidden).not.toContain(other);
+      await s.revise(b, source, `${markdown} を再び参照`);
+      expect((await s.notes.findById(source))?.renderedHtml).not.toContain(other);
+      expect(await s.notes.listBacklinks(other, a.userId)).toEqual([]);
       await s.revise(b, source, `[選び直し](/notes/${other})`);
       expect(await s.notes.listBacklinks(other, a.userId)).toMatchObject([
         { note: { id: source } },
       ]);
     },
   );
+  it('未確定のタイトルで候補が 1 件になれば、次のプレビューと公開でリンクになる', async () => {
+    const s = setup(renderer);
+    const a = s.user('alice');
+    const title = '製造用語';
+    const target = await s.write(a, { title, markdown: '成形' });
+    const other = await s.write(a, { title, markdown: '研磨' });
+    const source = await s.write(a, { title: '索引', markdown: '[[製造用語]]' });
+    await s.trash(a, other);
+    const body = '[[製造用語]] に追記';
+    expect(await previewMarkdown(s.deps, a, body, { sourceId: source })).toMatchObject({
+      html: expect.stringContaining(target),
+    });
+    await s.revise(a, source, body);
+    expect(await s.notes.listBacklinks(target, a.userId)).toMatchObject([{ note: { id: source } }]);
+  });
   it('同名の候補が複数なら新規作成にも誘導せず、選んだ ID だけにリンクする', async () => {
     const s = setup(renderer);
     const a = s.user('alice');

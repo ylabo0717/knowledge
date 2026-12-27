@@ -35,24 +35,27 @@ port.on('message', async (request: WorkerRequest) => {
     return;
   }
   const { markdown, targets, people, files, idPrefix } = request;
-  const byTitle = new Map<string, string | null | undefined>();
+  const byTitle = new Map<string, NoteLink>();
   const byNumber = new Map<number, string | null>();
   const byId = new Map<string, string | null>();
   for (const l of targets) {
-    if (l.kind === 'title') byTitle.set(l.title, l.ambiguous ? null : (l.targetId ?? undefined));
+    if (l.kind === 'title') byTitle.set(l.title, l);
     else if (l.kind === 'number') byNumber.set(l.number, l.targetId);
     else byId.set(l.id, l.targetId);
   }
   const targetOf = (ref: LinkRef): string | null =>
     (ref.kind === 'title'
-      ? byTitle.get(ref.title)
+      ? byTitle.get(ref.title)?.targetId
       : ref.kind === 'number'
         ? byNumber.get(ref.number)
         : byId.get(ref.id)) ?? null;
   const byHandle = new Map(people.map((p) => [p.handle, p.userId]));
   const byFile = new Map(files.map((file) => [file.attachmentId, file]));
   const { html, links, headings, excerpt, linkContexts, mentions } = await renderNote(markdown, {
-    resolveTitle: (title) => byTitle.get(title),
+    resolveTitle: (title) => {
+      const link = byTitle.get(title);
+      return link?.unresolved ? { reason: link.unresolved } : (link?.targetId ?? undefined);
+    },
     idPrefix,
     resolveNumber: (number) => byNumber.get(number) ?? undefined,
     resolveMention: (handle) => byHandle.get(handle),

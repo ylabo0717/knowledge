@@ -50,8 +50,8 @@ import { remarkWikiLinkSyntax, titleOf, type WikiLink } from './wiki-link.ts';
  */
 
 export interface RenderOptions {
-  /** [[タイトル]] をノート ID に解決する。未作成なら undefined、選び直す必要があれば null（文字だけ） */
-  resolveTitle?: (title: string) => string | null | undefined;
+  /** [[タイトル]] をノート ID に解決する。未作成なら undefined、文字だけにする場合はその理由 */
+  resolveTitle?: (title: string) => string | { reason: 'ambiguous' | 'unavailable' } | undefined;
   /**
    * HTML の id（見出し・脚注・図）と、それを指すページの中のリンク（href="#…"）と読み上げの結び付けの前に付ける文字。
    * 1 つのページにほかの本文と並べる HTML（コメント）で、id を重ねないために使う。HTML だけに付け、headings と linkContexts のアンカーには付けない
@@ -231,12 +231,12 @@ interface Collected {
 function remarkWikiLinks(options: RenderOptions, collected: Collected) {
   const linkTo = (title: string): Link => {
     const id = options.resolveTitle?.(title);
-    if (id === null)
+    if (typeof id === 'object')
       return {
         type: 'link',
         url: '',
         children: [{ type: 'text', value: title }],
-        data: { hName: 'span', hProperties: { className: ['wikilink-ambiguous'] } },
+        data: { hName: 'span', hProperties: { className: [`wikilink-${id.reason}`] } },
       };
     return {
       type: 'link',
@@ -1310,7 +1310,7 @@ const schema: SanitizeSchema = {
     // メッセージ（:::message）とアコーディオン（:::details）の中身
     aside: [['className', 'message', 'message-alert']],
     div: [...(defaultSchema.attributes?.div ?? []), ['className', 'details-content']],
-    span: [['className', 'wikilink-ambiguous']],
+    span: [['className', 'wikilink-ambiguous', 'wikilink-unavailable']],
     summary: [['className', 'details-untitled']],
   },
   // キャプションつきの画像（remarkImageCaptions）
@@ -1344,7 +1344,8 @@ export function publishedTitleTargets(body: string, html: string): Map<string, s
     const [child] = node.children;
     if (!Array.isArray(classes) || node.children.length !== 1 || child?.type !== 'text') return;
     const title = child.value;
-    if (classes.includes('wikilink-ambiguous')) targets.set(title, null);
+    // 読めなくなった ID は HTML に残さない。別の同名ノートに移さないため再選択を求める。未確定の候補は次回も探す。
+    if (classes.includes('wikilink-unavailable')) targets.set(title, null);
     if (classes.includes('wikilink-missing')) missing.add(title);
     if (!classes.includes('wikilink')) return;
     const id = noteLinkTarget(node);

@@ -76,7 +76,18 @@ test('同名のノートは手入力で決めず、全文を別のタブで確�
   await expect(full.getByRole('article')).toContainText('成形の定義');
   await full.close();
   await expect(body).toHaveText(`[[${title}`);
-  await candidate.getByText(label, { exact: true }).click();
+  const selected = writer.getByRole('option', { selected: true });
+  await expect(selected).toBeVisible();
+  if (!(await selected.textContent())?.includes(label)) await body.press('ArrowDown');
+  await expect(selected).toContainText(label);
+  const byKey = writer.context().waitForEvent('page');
+  await body.press('Alt+Enter');
+  const opened = await byKey;
+  await expect(opened).toHaveURL(`/notes/${target}`);
+  await opened.close();
+  await expect(body).toHaveText(`[[${title}`);
+  await expect(selected).toContainText(label);
+  await body.press('Enter');
   await expect(saved(writer)).toBeVisible();
   await open.click();
   await expect(preview.getByRole('link', { name: title })).toHaveAttribute(

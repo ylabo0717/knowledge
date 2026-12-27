@@ -58,7 +58,12 @@ import { livePreview } from '../../lib/live-preview';
 import { focusToolbarCommand, formats, insertCompletionSource } from '../../lib/markdown-commands';
 import { noteSyntax } from '../../lib/markdown-syntax';
 import { mentionCompletionSource } from '../../lib/mention-completion';
-import { noteCompletionSources, noteOptionLink, openSelectedNote } from '../../lib/note-completion';
+import {
+  noteCompletionSources,
+  noteOptionLink,
+  openSelectedNote,
+  selectedNotePath,
+} from '../../lib/note-completion';
 import { ownTemplateSource } from '../../lib/own-templates';
 import {
   dismissTableOffer,
@@ -542,6 +547,11 @@ export function MarkdownEditor({
         pendingImages(t),
         readOnlyGuard,
         storableDoc,
+        // Firefox は別のタブで全文を開いても本文に blur を送る。元のタブの入力先が本文のままなら、候補を閉じずに残す
+        EditorView.domEventHandlers({
+          blur: (_, view) =>
+            view.root.activeElement === view.contentDOM && selectedNotePath(view) !== undefined,
+        }),
         // 候補が出ている間は Enter で選び、上下の矢印で移り、Esc で閉じる。
         // 日本語の変換中のキーは CodeMirror が候補に渡さない。挿入の候補の「添付」はファイルを選ぶ画面を、「図」は図のエディターを開く
         autocompletion({

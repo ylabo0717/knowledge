@@ -138,10 +138,15 @@ type NoteOption = Completion & { notePath?: string };
 
 const openNote = (path: string) => window.open(path, '_blank', 'noopener');
 
-export function openSelectedNote({ state }: EditorView): boolean {
+export function selectedNotePath({ state }: EditorView) {
   const selected: NoteOption | null = selectedCompletion(state);
-  if (!selected?.notePath) return false;
-  openNote(selected.notePath);
+  return selected?.notePath;
+}
+
+export function openSelectedNote(view: EditorView): boolean {
+  const path = selectedNotePath(view);
+  if (!path) return false;
+  openNote(path);
   return true;
 }
 

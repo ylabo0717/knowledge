@@ -91,18 +91,21 @@ async function rowsOf(over: Partial<Draft>) {
   ]);
 }
 
-it('題だけでは決まらないリンクは、公開前に題と選び方を知らせる', async () => {
-  await show(
-    unpublished({ markdown: '[[製造用語]]' }),
-    undefined,
-    false,
-    '<p><span class="wikilink-ambiguous">製造用語</span></p>',
-  );
-  await press('公開設定へ');
-  expect(document.querySelector('[role=dialog]')?.textContent).toContain(
-    '製造用語のリンク先を選んでください',
-  );
-});
+it.each(['ambiguous', 'unavailable'])(
+  'タイトルだけでは決まらないリンクは公開前に選び方を知らせる %s',
+  async (reason) => {
+    await show(
+      unpublished({ markdown: '[[製造用語]]' }),
+      undefined,
+      false,
+      `<p><span class="wikilink-${reason}">製造用語</span></p>`,
+    );
+    await press('公開設定へ');
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain(
+      '製造用語のリンク先を選んでください',
+    );
+  },
+);
 
 it('改行をそろえる前に公開した版（CRLF）も、確定で送った本文（LF）と同じと分かるように読む', async () => {
   const published = { title: '題', tags: [], emoji: null, aiGenerated: false };

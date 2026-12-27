@@ -1342,7 +1342,7 @@ export class PostgresNoteRepository implements NoteRepository {
       if (ref.kind === 'title') {
         const targetId = titleTargets.get(ref.title);
         return targetId === null
-          ? { ...ref, targetId, ambiguous: true }
+          ? { ...ref, targetId, unresolved: 'ambiguous' }
           : { ...ref, targetId: targetId ?? null };
       }
       if (ref.kind === 'number') return { ...ref, targetId: numberTargets.get(ref.number) ?? null };
