@@ -8,6 +8,11 @@ import { requestFailure } from './request-failure';
 /** API の呼び出しを safe で包んだ結果 */
 type Settled<P> = P extends ClientPromiseResult<infer O, infer E> ? SafeResult<O, E> : never;
 
+const saveErrorText =
+  (t: Words<'Editor'>, errorText: ApiErrorText): ApiErrorText =>
+  (cause) =>
+    cause.code === 'UNAUTHORIZED' ? t('signInToSave') : errorText(cause);
+
 /** 更新か公開が断られたか失敗したときの、残りの扱い。ほかの人が編集していて断られた（409 NOTE_BEING_EDITED）なら待つ */
 export const refusedEvent = (
   error: Settled<
@@ -36,11 +41,17 @@ export function createdEvent(
   if (kind === 'fork') {
     if (result.error === null) return { type: 'forked', current: result.data };
     if (conflict !== null) return { type: 'forked', current: conflict };
-    return { type: 'forkFailed', ...requestFailure(result.error, t('unsettled'), errorText) };
+    return {
+      type: 'forkFailed',
+      ...requestFailure(result.error, t('unsettled'), saveErrorText(t, errorText)),
+    };
   }
   if (result.error === null) return { type: 'created', current: result.data };
   if (conflict !== null) return { type: 'conflicted', current: conflict };
-  return { type: 'failed', ...requestFailure(result.error, t('unsettled'), errorText) };
+  return {
+    type: 'failed',
+    ...requestFailure(result.error, t('unsettled'), saveErrorText(t, errorText)),
+  };
 }
 
 /** 自動保存（下書きの更新）の結果を、状態遷移のイベントにする */
@@ -53,5 +64,5 @@ export function updatedEvent(
   if (isDefinedError(result.error) && result.error.code === 'CONFLICT') {
     return { type: 'conflicted', current: result.error.data.current };
   }
-  return refusedEvent(result.error, t, errorText);
+  return refusedEvent(result.error, t, saveErrorText(t, errorText));
 }

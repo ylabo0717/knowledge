@@ -2136,6 +2136,8 @@ export const semanticIndex = z.discriminatedUnion('configured', [
  * aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どちらも本人の閲覧は数えない
  */
 export const myInsights = z.object({
+  /** notes のうち、最初の持ち主が本人ではないノートの数 */
+  inheritedCount: z.number().int().nonnegative(),
   /**
    * 草。人として作った版（区切った編集セッション）と、人として書いた削除していないコメントの数を日ごとに合わせ、
    * 日本時間の今日を含む 365 日について日の古い順に。どちらもない日は含めない
@@ -2175,6 +2177,8 @@ const readNote = noteSummary.extend({ readers: z.number().int() });
  * 数は、自分の公開したことのあるノート（非公開も含む。まだ公開していないものとゴミ箱のものは除く）のもの
  */
 export const yearReview = z.object({
+  /** notes のうち、最初の持ち主が本人ではないノートの数 */
+  inheritedCount: z.number().int().nonnegative(),
   year: z.number().int(),
   /** 数えた期間（日本時間の日、両端を含む）。1 月 1 日から 12 月 31 日まで。まだ終わっていない年は、日本時間の今日まで */
   period: z.object({ from: z.iso.date(), to: z.iso.date() }),

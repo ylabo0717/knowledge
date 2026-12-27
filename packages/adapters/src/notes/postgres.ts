@@ -1680,9 +1680,9 @@ export class PostgresNoteRepository implements NoteRepository {
     return rows.map((row) => row.authorId);
   }
 
-  async listPublished(ownerId: string): Promise<NoteSummary[]> {
+  async listPublished(ownerId: string): Promise<(NoteSummary & { inherited: boolean })[]> {
     const rows = await this.db
-      .select(summaryColumns)
+      .select({ ...summaryColumns, originalOwnerId: notes.originalOwnerId })
       .from(notes)
       .innerJoin(users, eq(users.id, notes.ownerId))
       .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
@@ -1694,7 +1694,10 @@ export class PostgresNoteRepository implements NoteRepository {
         ),
       )
       .orderBy(desc(listedAt), desc(notes.id));
-    return rows.map(toSummary);
+    return rows.map(({ originalOwnerId, ...row }) => ({
+      ...toSummary(row),
+      inherited: originalOwnerId !== null && originalOwnerId !== ownerId,
+    }));
   }
 }
 

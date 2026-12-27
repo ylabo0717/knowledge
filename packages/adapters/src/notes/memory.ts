@@ -98,6 +98,7 @@ interface NoteRow {
   /** 通し番号 */
   number: number;
   ownerId: string;
+  originalOwnerId: string;
   dailyDate: string | null;
   /** 下書き */
   title: string;
@@ -217,6 +218,7 @@ export class MemoryNoteRepository implements NoteRepository {
       id: c.id,
       number: this.lastNumber,
       ownerId: c.ownerId,
+      originalOwnerId: c.ownerId,
       dailyDate: c.dailyDate ?? null,
       ...draft,
       visibility: c.visibility,
@@ -664,11 +666,11 @@ export class MemoryNoteRepository implements NoteRepository {
     return counts;
   }
 
-  async listPublished(ownerId: string): Promise<NoteSummary[]> {
+  async listPublished(ownerId: string): Promise<(NoteSummary & { inherited: boolean })[]> {
     return [...this.rows.values()]
       .flatMap((row) => {
         const note = row.ownerId === ownerId ? this.listedSummary(row, ownerId) : null;
-        return note?.published ? [note] : [];
+        return note?.published ? [{ ...note, inherited: row.originalOwnerId !== ownerId }] : [];
       })
       .toSorted(newestFirst);
   }

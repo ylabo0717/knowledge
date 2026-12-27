@@ -301,6 +301,7 @@ function UserTable({
                 )}
               </td>
               <td className={dataCell}>
+                <span className="mb-1 block font-semibold md:hidden">@{user.handle}</span>
                 <div className="flex flex-wrap items-center gap-2">
                   {user.id === me.id ? (
                     <span className="text-muted">{t('you')}</span>
