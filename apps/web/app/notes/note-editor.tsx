@@ -549,9 +549,10 @@ function Editor({
       ? publicationStatus(state.status.target, state.status.audience)
       : { closed: publicationAudience(state.target).closed };
   const created = createdNote(state);
+  // 確定済みの版も、タスクを下書きで完了しただけでは読む画面に反映されない。
   const task = useTaskAction(
     session.body,
-    created?.publishedRevision != null && publicationAudience(state.target).closed === 'no',
+    created?.publishedRevision == null ? null : closed.closed,
   );
   const readPath = created && `/notes/${created.id}`;
 

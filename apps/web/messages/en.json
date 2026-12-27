@@ -1337,7 +1337,7 @@
     "completeTask": "Complete line {line}",
     "reopenTask": "Reopen line {line}",
     "taskScope": "Changes are saved to the draft.",
-    "taskScopePublished": "Changes are saved to the draft. Publish again to update the published note.",
+    "taskScopePublished": "Changes are saved to the draft. {closed, select, yes {Save a new version to update the saved note.} other {Publish again to update the published note.}}",
 
     "saveNow": "Save now",
     "copyDraft": "Copy your text",

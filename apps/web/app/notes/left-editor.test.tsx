@@ -223,7 +223,7 @@ describe('未完了タスクのリンクから開く', () => {
     );
   });
 
-  it.each(['public', 'private'] as const)(
+  it.each(['public', 'private', 'restricted'] as const)(
     '古いリンクでも選び直した行は操作でき、公開状況に合う案内が出る（%s）',
     async (visibility) => {
       server.visibility = visibility;
@@ -237,6 +237,9 @@ describe('未完了タスクのリンクから開く', () => {
       expect(document.body.textContent).toContain('3 行目を完了');
       expect(document.body.textContent?.includes('公開し直してください')).toBe(
         visibility === 'public',
+      );
+      expect(document.body.textContent?.includes('もう一度確定してください')).toBe(
+        visibility !== 'public',
       );
     },
   );
@@ -279,6 +282,7 @@ describe('未完了タスクのリンクから開く', () => {
     expect(doc()).toBe('- [ ] 同じ文\n本文\n- [x] 同じ文');
     expect(document.body.textContent).toContain('下書きに保存します。');
     expect(document.body.textContent).not.toContain('公開し直してください');
+    expect(document.body.textContent).not.toContain('もう一度確定してください');
     await act(async () => {
       expect(await settlePendingSaves()).toBe(true);
     });

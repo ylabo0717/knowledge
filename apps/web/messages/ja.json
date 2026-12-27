@@ -1337,7 +1337,7 @@
     "completeTask": "{line} 行目を完了",
     "reopenTask": "{line} 行目を未完了に戻す",
     "taskScope": "下書きに保存します。",
-    "taskScopePublished": "下書きに保存します。公開中のノートに反映するには公開し直してください。",
+    "taskScopePublished": "下書きに保存します。{closed, select, yes {確定済みの内容に反映するにはもう一度確定してください。} other {公開中のノートに反映するには公開し直してください。}}",
 
     "saveNow": "すぐに保存",
     "copyDraft": "手元の原稿をコピー",

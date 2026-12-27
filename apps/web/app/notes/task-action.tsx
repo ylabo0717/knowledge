@@ -17,7 +17,7 @@ function selectedTask(state: EditorState) {
   return { pos, line: line.number, done: line.text[index + 1] !== ' ' };
 }
 
-export function useTaskAction(body: EditorBody, published: boolean) {
+export function useTaskAction(body: EditorBody, closed: 'yes' | 'no' | null) {
   const t = useTranslations('Editor');
   const [selected, setSelected] = useState<ReturnType<typeof selectedTask>>(null);
   const [extension] = useState(() =>
@@ -52,7 +52,7 @@ export function useTaskAction(body: EditorBody, published: boolean) {
           {t(selected.done ? 'reopenTask' : 'completeTask', { line: selected.line })}
         </Button>
         <span className="text-meta text-muted">
-          {t(published ? 'taskScopePublished' : 'taskScope')}
+          {closed === null ? t('taskScope') : t('taskScopePublished', { closed })}
         </span>
       </>
     ),
