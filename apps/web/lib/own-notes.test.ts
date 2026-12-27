@@ -90,14 +90,14 @@ describe('groupByUpdated', () => {
 
 describe('ownNoteTime', () => {
   it('今日なら時刻、今年なら月日、去年より前は年月日を日本時間で出す', () => {
-    expect(ownNoteTime('2026-12-21T15:05:00Z', now, 'ja')).toBe('0:05');
+    expect(ownNoteTime('2026-12-21T15:05:00Z', now, 'ja')).toBe('0:05 JST');
     expect(ownNoteTime('2026-12-21T14:59:00Z', now, 'ja')).toBe('12月21日');
     expect(ownNoteTime('2025-12-31T14:59:00Z', now, 'ja')).toBe('2025年12月31日');
   });
 
   it('英語の画面では、英語の書き方で出す', () => {
     // 時刻と AM の間の空白は、実行環境の版で文字が違う
-    expect(ownNoteTime('2026-12-21T15:05:00Z', now, 'en')).toMatch(/^12:05\sAM$/);
+    expect(ownNoteTime('2026-12-21T15:05:00Z', now, 'en')).toMatch(/^12:05\sAM JST$/);
     expect(ownNoteTime('2026-12-21T14:59:00Z', now, 'en')).toBe('December 21');
     expect(ownNoteTime('2025-12-31T14:59:00Z', now, 'en')).toBe('December 31, 2025');
   });

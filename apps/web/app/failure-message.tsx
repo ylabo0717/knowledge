@@ -49,6 +49,7 @@ export function Failure({
 /**
  * 一覧の行の操作ができなかったとき、ボタンのそばに出す文。表のセルは折り返さない（dataCell）ので、幅を決めて折り返す。
  * 長い一覧では、押したボタンが画面の端にあると、文は画面の外に入り、何も起きなかったように見える。出したときに見える所まで送る。
+ * 送り位置が整数に丸められても文の端が切れないよう、上下にスクロール用の余白を取る。
  * ほかのページから戻ると effect はもう一度動く（Activity）が、読んでいる所から動かさないよう、送るのは 1 回だけ
  */
 export function RowFailure({ children }: { children: string }) {
@@ -60,7 +61,7 @@ export function RowFailure({ children }: { children: string }) {
     message.current?.scrollIntoView({ block: 'nearest' });
   }, []);
   return (
-    <Failure ref={message} className="max-w-72 whitespace-normal">
+    <Failure ref={message} className="max-w-72 scroll-my-2 whitespace-normal">
       {children}
     </Failure>
   );

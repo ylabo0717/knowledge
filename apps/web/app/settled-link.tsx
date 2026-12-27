@@ -15,8 +15,8 @@ interface SettledMove {
   refusal: keyof Messages['SettledMove'];
   /** 移る直前に、行き先を渡して呼ぶ */
   onLeave?: (to: string) => void;
-  /** 保存が済んでから行き先を調べる。省くと href へ移る。調べられなければ、href をページごと読み込み直して開く */
-  destination?: () => Promise<string>;
+  /** 保存が済んでから、押した時刻を渡して行き先を調べる。省くと href へ移る。調べられなければ、href をページごと読み込み直して開く */
+  destination?: (clickedAt: Date) => Promise<string>;
 }
 
 /**
@@ -36,6 +36,7 @@ export function useSettledMove({ refusal, onLeave, destination }: SettledMove): 
       if (!opensInThisTab(event)) return;
       event.preventDefault();
       setRefused(false);
+      const clickedAt = new Date();
       const move = startMove();
       void settleOpenEditors().then(async (saved) => {
         if (!move.stands()) return;
@@ -43,7 +44,7 @@ export function useSettledMove({ refusal, onLeave, destination }: SettledMove): 
           setRefused(true);
           return;
         }
-        const to = destination ? await destination().catch(() => null) : href;
+        const to = destination ? await destination(clickedAt).catch(() => null) : href;
         if (!move.stands()) return;
         if (to === null) {
           window.location.assign(href);

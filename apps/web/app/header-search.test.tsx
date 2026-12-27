@@ -56,7 +56,19 @@ it('書いた人が古いとしたノートの候補は、名前に「古い情�
   expect(names).toEqual(['ERR_42 復旧手順 古い情報 佐藤', 'ERR_42 復旧手順 佐藤']);
 });
 
-async function show(q: string) {
+it('検索を開いたまま日付をまたいでも、画面に戻ると日本時間の今日のメモを選べる', async () => {
+  vi.setSystemTime('2026-12-21T14:59:59Z');
+  await openSearch();
+  const today = document.querySelector('a[href="/me/notes/today"]');
+  expect(today?.textContent).toContain('今日のメモを開く（日本時間） 2026-12-21');
+  vi.setSystemTime('2026-12-21T15:00:00Z');
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect(today?.textContent).toContain('今日のメモを開く（日本時間） 2026-12-22');
+});
+
+async function openSearch() {
   await act(async () =>
     root.render(
       <WithMessages>
@@ -65,6 +77,10 @@ async function show(q: string) {
     ),
   );
   await act(async () => document.querySelector('button')?.click());
+}
+
+async function show(q: string) {
+  await openSearch();
   const input = document.querySelector<HTMLInputElement>('#header-search-input');
   if (input === null) throw new Error('検索の欄がない');
   await act(async () => {
