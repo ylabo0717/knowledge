@@ -1197,6 +1197,67 @@ describe('GET /notes.zip', () => {
     expect(parse(files.get(`${number + 1}.md`)?.text).markdown).toBe('二つ目の本文');
   });
 
+  it('本文を変えず、同梱しない添付を元サイトの絶対 URL で 1 件ずつ YAML に載せる', async () => {
+    const { user, request, createPublished } = setup();
+    const pdf = '/files/11111111-1111-4111-8111-111111111111/%E8%B3%87%E6%96%99%201.pdf';
+    const image = '/files/22222222-2222-4222-8222-222222222222/figure.png';
+    const origin = 'https://knowledge.example.com';
+    const body = [
+      `[資料](${pdf})`,
+      `資料は${origin}/files/55555555-5555-4555-8555-555555555555/a.pdfを参照。`,
+      `![図](${image})`,
+      `[再掲](${origin}${pdf})`,
+      `[日本語](${origin}/files/66666666-6666-4666-8666-666666666666/資料.pdf)`,
+      '[空白]( /files/77777777-7777-4777-8777-777777777777/表.pdf )',
+      '[外部](https://other.example.com/files/33333333-3333-4333-8333-333333333333/a.pdf)',
+      '[不正なパス](/files/44444444-4444-4444-8444-444444444444/../../admin)',
+    ].join('\n');
+    await createPublished(user('alice').token(), { title: '添付あり', markdown: body });
+
+    const res = await request('/notes.zip', user('bob').token({ scopes: ['notes:read'] }));
+    const files = readZip(await res.arrayBuffer());
+    expect([...files.keys()]).toEqual(['1.md']);
+    const { meta, markdown } = parse(files.get('1.md')?.text);
+    expect(meta.omitted_attachments).toEqual([
+      `${origin}${pdf}`,
+      `${origin}/files/55555555-5555-4555-8555-555555555555/a.pdf`,
+      `${origin}${image}`,
+      `${origin}/files/66666666-6666-4666-8666-666666666666/${encodeURIComponent('資料.pdf')}`,
+      `${origin}/files/77777777-7777-4777-8777-777777777777/${encodeURIComponent('表.pdf')}`,
+    ]);
+    expect(markdown).toBe(body);
+  });
+
+  it('文章に直接書いた添付 URL を日本語の手前で区切り、末尾の記号を除く', async () => {
+    const { user, request, createPublished } = setup();
+    const origin = 'https://knowledge.example.com';
+    const a = `${origin}/files/11111111-1111-4111-8111-111111111111/a.pdf`;
+    const b = `${origin}/files/22222222-2222-4222-8222-222222222222/b.pdf`;
+    const c = `${origin}/files/33333333-3333-4333-8333-333333333333/c.pdf`;
+    const d = '/files/44444444-4444-4444-8444-444444444444/d.pdf';
+    const markdown = `資料は${a}と${b}です（2024/01/01更新）。See **${c}**. 資料 ${d}を参照`;
+    const token = user('alice').token();
+    await createPublished(token, { title: '資料', markdown });
+    const files = readZip(await (await request('/notes.zip', token)).arrayBuffer());
+    expect(parse(files.get('1.md')?.text).meta.omitted_attachments).toEqual([a, b, c, origin + d]);
+  });
+
+  it.each([
+    '詳細(URLを参照)',
+    '(URL, 次の資料)',
+    'URL→次へ',
+    'URL[[設計]]',
+    'See "URL".',
+    'URL<br>',
+  ])('文章の記号を添付の名前に含めない（%s）', async (sentence) => {
+    const { user, request, createPublished } = setup();
+    const url = 'https://knowledge.example.com/files/11111111-1111-4111-8111-111111111111/a.pdf';
+    const token = user('alice').token();
+    await createPublished(token, { title: '資料', markdown: sentence.replace('URL', url) });
+    const files = readZip(await (await request('/notes.zip', token)).arrayBuffer());
+    expect(parse(files.get('1.md')?.text).meta.omitted_attachments).toEqual([url]);
+  });
+
   it('題や表示名に引用符・コロン・改行・--- があっても、先頭の YAML の外に出ない', async () => {
     const { user, request, notes, createPublished } = setup();
     const alice = user('alice');

@@ -844,6 +844,14 @@ describe('renderNote', () => {
       expect(await paragraph(`${url}참고, ${url}😀`)).toBe(`${link(url)}참고, ${link(url)}😀`);
     });
 
+    it.each([14, 15, 16, 17])(
+      'URL 末尾の文字参照をリンクに含めない（パス %i 文字）',
+      async (size) => {
+        const url = `https://example.com/${'a'.repeat(size)}`;
+        expect(await paragraph(`${url}&gt;。`)).toContain(`href="${url}"`);
+      },
+    );
+
     it('URL のあとの半角の記号も、日本語が続けばリンクに入れない。組になる括弧は URL に含める', async () => {
       expect(await paragraph(`${url}(参考)です`)).toBe(`${link(url)}(参考)です`);
       expect(await paragraph(`(${url})です`)).toBe(`(${link(url)})です`);
