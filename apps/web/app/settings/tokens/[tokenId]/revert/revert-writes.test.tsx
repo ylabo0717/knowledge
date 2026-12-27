@@ -153,3 +153,31 @@ it('ゴミ箱に移した無題のノートと変更しないノートを、再�
   expect(container.textContent).toContain('#saga');
   expect(container.textContent).toContain('東日本週報');
 });
+
+it('選択後に編集された無題の原稿は、変更しなかった結果に最新の仮見出しと書き出しを一度だけ出す', async () => {
+  const original = {
+    ...note('saga', 'trash'),
+    title: '',
+    provisionalTitle: '西日本週報',
+    opening: '佐賀',
+  };
+  await render([original]);
+  revert.mockResolvedValue({
+    notes: [{ id: original.id, title: '', action: 'keep', published: false }],
+  });
+  await revertAll();
+  await render([
+    {
+      ...original,
+      action: 'keep',
+      revision: 2,
+      provisionalTitle: '九州週報',
+      opening: '佐賀の訂正',
+    },
+  ]);
+  expect(container.querySelectorAll('li')).toHaveLength(1);
+  expect(container.textContent).toContain('九州週報');
+  expect(container.textContent).toContain('佐賀の訂正');
+  expect(container.textContent).not.toContain('西日本週報');
+  expect(container.textContent).toContain('変更していません');
+});

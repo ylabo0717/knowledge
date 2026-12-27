@@ -25,6 +25,19 @@ import { actions, badge, card, hint, noteList, notice, textLink } from '../../..
 
 type WriteResult = TokenWrite & Partial<Pick<TokenWritePreview, 'provisionalTitle' | 'opening'>>;
 
+function resultsWithGuidance(done: WriteResult[], previews: Map<string, TokenWritePreview>) {
+  const results = new Map(done.map((note) => [note.id, note]));
+  for (const preview of previews.values()) {
+    const result = results.get(preview.id);
+    if (result?.action === 'keep' || result?.action === 'republish') {
+      results.set(preview.id, { ...preview, action: result.action });
+    } else if (!result && (preview.action === 'keep' || preview.action === 'republish')) {
+      results.set(preview.id, preview);
+    }
+  }
+  return [...results.values()];
+}
+
 /**
  * 残すノートのチェックを外し、ダイアログで選んだノートと件数を確かめてから戻す。戻したあとは同じ場所に結果を出す
  * （選んだあとにほかの書き込みがあったノートは変えないので、先に見せたものと違うことがある）。
@@ -51,8 +64,8 @@ export function RevertWrites({
   const candidates = notes.filter(({ action }) => action === 'trash' || action === 'restore');
   const selected = candidates.filter(({ id }) => !excluded.has(id));
   const unchanged = notes.filter(({ action }) => action === 'keep' || action === 'republish');
-  const completedIds = new Set(done?.map((note) => note.id));
-  const resultNotes = done && [...done, ...unchanged.filter((note) => !completedIds.has(note.id))];
+  const previews = new Map(notes.map((note) => [note.id, note]));
+  const resultNotes = done && resultsWithGuidance(done, previews);
   const count = countWrites(resultNotes ?? [...selected, ...unchanged]);
   const revertLabel = selected.length === candidates.length ? t('revert') : t('selected');
   function toggle(id: string) {
@@ -81,7 +94,6 @@ export function RevertWrites({
       router.refresh();
       return;
     }
-    const previews = new Map(notes.map((note) => [note.id, note]));
     setDone(
       result.data.notes.map((note) => {
         const preview = previews.get(note.id);
