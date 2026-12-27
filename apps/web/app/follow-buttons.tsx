@@ -118,7 +118,7 @@ export function FollowButtons({
           !feedback.on &&
           (feedback.choice === 'follow'
             ? t('unfollowed')
-            : t(releaseOnly ? 'unmuted' : 'resumeFollow'))}
+            : t(releaseOnly ? 'unmuted' : 'afterUnmute'))}
       </span>
       {switchingTo && (
         <span id={descriptionId} className="w-0 basis-full text-meta text-muted">

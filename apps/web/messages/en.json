@@ -487,8 +487,8 @@
   },
   "Follow": {
     "beforeMute": "Muting also unfollows this person or tag.",
-    "beforeFollow": "Select “Follow” to unmute and follow. Unmuting alone won’t resume following.",
-    "resumeFollow": "Unmuted. Select “Follow” to resume following.",
+    "beforeFollow": "Select “Follow” to unmute and follow. Unmuting alone won’t turn on following.",
+    "afterUnmute": "Unmuted. Select “Follow” to follow this person or tag.",
     "follow": "Follow",
     "mute": "Mute",
     "muted": "{switched, select, true {Unfollowed and muted.} other {Muted.}} {kind, select, tag {Notes with this tag} other {This person's notes}} no longer appear on the home page or in new-note notifications. They still appear in search and on this page.",

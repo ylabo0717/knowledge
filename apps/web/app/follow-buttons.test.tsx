@@ -72,11 +72,20 @@ describe('FollowButtons', () => {
     );
     await press('ミュート');
     expect(pressed()).toEqual(['false', 'false']);
-    expect(status()).toContain('フォローを再開するには「フォロー」を押してください');
+    expect(status()).toContain('フォローするには「フォロー」を押してください');
     await press('フォロー');
     expect(pressed()).toEqual(['true', 'false']);
     expect(status()).not.toContain('ミュートを解除');
     expect(calls.sent).toEqual(['tags.mute', 'tags.unmute', 'tags.follow']);
+  });
+
+  it('フォローしたことがない人にも、ミュートの解除後は新しくフォローする方法を案内する', async () => {
+    await show({ kind: 'author', handle: 'bob' }, { initial: null });
+    await press('ミュート');
+    expect(guide('フォロー')).toContain('ミュートを解除しただけでは、フォロー中にはなりません');
+    await press('ミュート');
+    expect(pressed()).toEqual(['false', 'false']);
+    expect(status()).toBe('ミュートを解除しました。フォローするには「フォロー」を押してください。');
   });
 
   it('送れなければ、いまの状態のまま知らせる', async () => {
