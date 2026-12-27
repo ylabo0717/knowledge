@@ -262,11 +262,16 @@ function toConnectionsOutput({
   };
 }
 
-function toTrashedOutput({ note, provisionalTitle }: TrashListItem): z.input<typeof trashedNote> {
+function toTrashedOutput({
+  note,
+  provisionalTitle,
+  opening,
+}: TrashListItem): z.input<typeof trashedNote> {
   return {
     id: note.id,
     title: note.title,
     provisionalTitle,
+    opening,
     visibility: note.visibility,
     readers: note.readers,
     coEditors: note.coEditors,

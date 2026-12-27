@@ -726,6 +726,8 @@ export class MemoryNoteRepository implements NoteRepository {
         const note: TokenWrittenNote = {
           id: row.id,
           title: row.title,
+          body: row.body,
+          updatedAt: row.updatedAt,
           createdByType: row.createdByType,
           editing: row.session !== null,
           latestRevision: latest.number,

@@ -39,6 +39,7 @@ afterEach(async () => {
 });
 
 const dates = {
+  opening: null,
   visibility: 'public' as const,
   readers: [],
   coEditors: [],
@@ -76,6 +77,27 @@ const purge = async (title: string) => {
 const focusedName = () => document.activeElement?.getAttribute('aria-label');
 const titles = () =>
   [...document.querySelectorAll('li')].map((li) => li.querySelector('span')?.textContent);
+
+it('同じ題と移動日時でも書き出しと ID を照合して佐賀だけを戻せる', async () => {
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <TrashList
+          notes={['福岡', '佐賀'].map((opening, i) => ({
+            ...note(String(i)),
+            title: '西日本週報',
+            opening,
+          }))}
+        />
+      </WithMessages>,
+    ),
+  );
+  const row = [...document.querySelectorAll('li')].find((li) => li.textContent.includes('佐賀'));
+  expect(row?.textContent).toContain('#1');
+  await act(async () => row?.querySelector<HTMLButtonElement>('[data-operation=restore]')?.click());
+  expect(document.querySelector('li')?.textContent).toContain('福岡');
+  expect(document.querySelectorAll('li')).toHaveLength(1);
+});
 
 it('指定した読者を確認してキャンセルでき、確かめて戻したときだけ共有が再開する', async () => {
   const reader = { id: 'r', handle: 'rei', displayName: '玲', disabled: false };

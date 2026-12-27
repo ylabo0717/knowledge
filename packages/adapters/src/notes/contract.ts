@@ -4148,6 +4148,8 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           {
             id: made.id,
             title: 'AI が作った',
+            body: '',
+            updatedAt: minutes(6),
             createdByType: 'agent',
             editing: false,
             latestRevision: 1,
@@ -4160,6 +4162,8 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           {
             id: edited.id,
             title: '版 5 の題',
+            body: '',
+            updatedAt: minutes(5),
             createdByType: 'human',
             editing: false,
             latestRevision: 5,

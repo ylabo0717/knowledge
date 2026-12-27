@@ -533,6 +533,7 @@ export const trashedNote = noteDraft
   .extend({
     /** 題が空のときの仮見出し。決まりは GET /me/drafts と同じ */
     provisionalTitle: draftItem.shape.provisionalTitle,
+    opening: ownNote.shape.opening,
     /** ゴミ箱に移した日時 */
     deletedAt: z.iso.datetime({ offset: true }),
     /** 完全に消す予定の日時（移した日時の 30 日後）。過ぎると 1 時間ほどで消え、戻せなくなる */
@@ -2381,6 +2382,12 @@ export const tokenWrite = z.object({
   action: z.enum(['restore', 'trash', 'republish', 'keep']),
   /** 公開中の版が戻す分に入っていて、戻す先と内容が違うか。下書きを戻しても公開中の版は変わらない */
   published: z.boolean(),
+});
+
+export const tokenWritePreview = tokenWrite.extend({
+  ...trashedNote.pick({ opening: true, provisionalTitle: true }).shape,
+  updatedAt: noteDraft.shape.updatedAt,
+  revision: z.number().int().positive(),
 });
 
 /* ---------- 利用の記録 ---------- */
@@ -5692,14 +5699,14 @@ export const contract = {
           TOKEN_NOT_FOUND: errors.TOKEN_NOT_FOUND,
         })
         .input(z.object({ tokenId: z.string(), since: dateTimeInput.optional() }))
-        .output(z.object({ tokenName: z.string(), notes: z.array(tokenWrite) })),
+        .output(z.object({ tokenName: z.string(), notes: z.array(tokenWritePreview) })),
 
       revert: sessionOnly
         .route({
           method: 'POST',
           path: '/me/tokens/{tokenId}/revert',
           summary: 'トークンの書き込みをまとめて戻す',
-          description: `そのトークンが since 以降（null ならいつでも。省けない）に書いた分をノートごとに戻し、したことを返す。restore は、トークンが最後に続けて書いた分の前の版に下書きを戻し、戻した内容を新しい人の版（trigger: restore）にしたもの。公開中の版は変えないので、published が true のノートは、POST /notes/{id}/publish を呼ぶまでトークンが書いた内容が見え続ける。trash は、トークンが作ったノートで前の版がないので、ゴミ箱に移したもの（30 日のうちは POST /notes/{id}/restore で戻せる）。republish は、下書きはもう戻す先と同じだが、トークンが書いた内容が公開中なので、何も変えずに知らせるもの（公開し直す）。keep は、トークンのあとに本人かほかのトークンが書いたので変えなかったもの。コメントは戻さない。途中で失敗しても、もう一度呼べば残りを戻す。失効したトークンでも戻せる。ないか、ほかの人のトークンなら 404 TOKEN_NOT_FOUND。${SESSION_ONLY}`,
+          description: `そのトークンが since 以降（null ならいつでも。省けない）に書いた分をノートごとに戻し、したことを返す。selected を指定すると一覧で確認した ID と版番号が一致するノートだけを戻す。空なら何も戻さず、省けば全件が対象。restore は、トークンが最後に続けて書いた分の前の版に下書きを戻し、戻した内容を新しい人の版（trigger: restore）にしたもの。公開中の版は変えないので、published が true のノートは、POST /notes/{id}/publish を呼ぶまでトークンが書いた内容が見え続ける。trash は、トークンが作ったノートで前の版がないので、ゴミ箱に移したもの（30 日のうちは POST /notes/{id}/restore で戻せる）。republish は、下書きはもう戻す先と同じだが、トークンが書いた内容が公開中なので、何も変えずに知らせるもの（公開し直す）。keep は、トークンのあとに本人かほかのトークンが書いたので変えなかったもの。コメントは戻さない。途中で失敗しても、もう一度呼べば残りを戻す。失効したトークンでも戻せる。ないか、ほかの人のトークンなら 404 TOKEN_NOT_FOUND。${SESSION_ONLY}`,
           tags: ['me'],
         })
         .errors({
@@ -5711,6 +5718,7 @@ export const contract = {
           z.object({
             tokenId: z.string(),
             since: dateTimeInput.nullable(),
+            selected: z.array(tokenWritePreview.pick({ id: true, revision: true })).optional(),
           }),
         )
         .output(z.object({ notes: z.array(tokenWrite) })),
