@@ -51,7 +51,12 @@ export function CopyCommentLink({
   const label = t(copied ? 'linkCopied' : 'copyLink');
   return (
     <>
-      <Button size="small" aria-label={`${label} ${target}`} title={t('copyLink')} onClick={copy}>
+      <Button
+        size="small"
+        aria-label={t(copied ? 'copiedTarget' : 'copyTarget', { target })}
+        title={t('copyLink')}
+        onClick={copy}
+      >
         {copied ? <CheckIcon /> : <LinkIcon />}
         <span className="max-sm:sr-only">{label}</span>
       </Button>

@@ -245,6 +245,18 @@ async function inspect(page: Page): Promise<string[]> {
     await page.evaluate(
       () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
     );
+    if (
+      width === 320 &&
+      ['/admin', '/admin/attachments', '/admin/webhooks', '/admin/deliveries', '/me'].includes(
+        new URL(page.url()).pathname,
+      )
+    ) {
+      const duplicates = await page.evaluate(async () => {
+        const result = await axe.run(document, { runOnly: ['landmark-unique'] });
+        return result.violations.flatMap(({ nodes }) => nodes.map((node) => node.html));
+      });
+      found.push(...duplicates.map((html) => `幅 ${width}px で領域名が重複: ${html}`));
+    }
     const broken = [...(await page.evaluate(overflowing)), ...(await page.evaluate(squeezed))];
     found.push(...broken.map((problem) => `幅 ${width}px で、${problem}`));
   }

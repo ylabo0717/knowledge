@@ -434,9 +434,8 @@ function CommentItem({
   const [error, setError] = useState<string | null>(null);
   const name = authorName(comment.author);
   const ai = commentAiLabel(comment, t);
-  const by = t('commentBy', { name });
   const excerpt = Array.from(comment.body.trim()).slice(0, 32).join('');
-  const target = `${by} ${excerpt} #${position}`;
+  const target = t('target', { name, excerpt, position });
   const { userId } = useContext(CommentWriter);
   const mine = comment.author.id === userId;
   const side = opened ? editing : mine ? own : others;
@@ -455,7 +454,7 @@ function CommentItem({
   return (
     <article
       id={commentAnchor(comment.id)}
-      aria-label={by}
+      aria-label={target}
       className={`${landable} flex ${side.row}`}
     >
       {!mine && <UserAvatar user={comment.author} size="medium" />}
@@ -495,10 +494,10 @@ function CommentItem({
         {!opened && (
           <>
             <div className={`${actions} ${side.line}`}>
-              <CommentLikeButton comment={comment} state={likes} />
+              <CommentLikeButton target={target} comment={comment} state={likes} />
               {onReply && (
                 <Button
-                  aria-label={`${t('reply')} ${target}`}
+                  aria-label={t('replyTo', { target })}
                   ref={replyButton}
                   size="small"
                   onClick={onReply}
@@ -510,13 +509,22 @@ function CommentItem({
               <CopyCommentLink state={link} target={target} />
               {comment.permissions.edit && (
                 <>
-                  <Button ref={editButton} size="small" onClick={() => open(comment)}>
+                  <Button
+                    aria-label={t('editTarget', { target })}
+                    ref={editButton}
+                    size="small"
+                    onClick={() => open(comment)}
+                  >
                     <PenIcon />
                     {t('edit')}
                   </Button>
                   {/* 削除したコメントは戻せないので確かめる */}
                   <AlertDialog>
-                    <AlertDialogTrigger tone="danger" size="small">
+                    <AlertDialogTrigger
+                      aria-label={t('deleteTarget', { target })}
+                      tone="danger"
+                      size="small"
+                    >
                       <TrashIcon />
                       {t('delete')}
                     </AlertDialogTrigger>

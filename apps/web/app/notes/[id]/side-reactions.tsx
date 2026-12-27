@@ -17,7 +17,7 @@ export function SideReactions({
   bookmarked,
 }: {
   id: string;
-  target: string;
+  target: { title: string; number: number };
   bookmarked: boolean;
 }) {
   const t = useTranslations('Like');

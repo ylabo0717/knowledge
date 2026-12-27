@@ -276,7 +276,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
     ]);
   const book = opened && openBook(opened, note.id);
   const ai = aiLabel(note);
-  const target = `${displayTitle(note.title)} #${note.number}`;
+  const target = { title: displayTitle(note.title), number: note.number };
   const posted = formatDateTime(note.firstPublishedAt);
   const updated = formatDateTime(note.updatedAt);
   const toc = tocItems(note.headings);

@@ -604,7 +604,7 @@ describe('コメントのいいね', () => {
 
 it('同じ人が同時刻に同じ内容を書いても返信先とコピー先を区別できる', async () => {
   await show([mine, { ...mine, id: 'c-2' }], true);
-  for (const action of ['返信', 'リンクをコピー']) {
+  for (const action of ['返信', 'リンクをコピー', '編集', '削除', 'いいね 0']) {
     const names = [...document.querySelectorAll('button')]
       .filter((b) => b.textContent === action)
       .map((b) => b.getAttribute('aria-label'));

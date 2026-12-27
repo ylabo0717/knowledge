@@ -343,6 +343,7 @@
     "followTag": "Following the tag “{tag}”"
   },
   "Bookmark": {
+    "bookmarkOf": "Bookmark {title} #{number}",
     "full": "Saves this note for you. The author isn't notified, and the number of bookmarks isn't shown.",
     "bookmark": "Bookmark",
     "removed": "Bookmark removed. Press again to undo.",
@@ -848,6 +849,12 @@
     "jump": "Links to this note: {initial}"
   },
   "Comments": {
+    "target": "Comment #{position} by {name}: {excerpt}",
+    "replyTo": "Reply to {target}",
+    "editTarget": "Edit {target}",
+    "deleteTarget": "Delete {target}",
+    "copyTarget": "Copy link to {target}",
+    "copiedTarget": "Copied link to {target}",
     "append": "Append from comments",
     "appendBody": "Add to end of note",
     "appendGuide": "This adds the comment’s Markdown to the end of your draft. Review it before publishing or saving privately.",
@@ -988,6 +995,7 @@
     "failed": "Couldn't copy"
   },
   "Like": {
+    "commentLike": "Like {target} ({count})",
     "reactions": "Like and bookmark",
     "count": "{count, plural, one {# like} other {# likes}}",
     "failed": "Couldn't add your like. Check your connection and try again.",
@@ -2276,6 +2284,7 @@
     "mathMacro": "Commands that define macros (such as \\def and \\newcommand) aren't supported"
   },
   "Admin": {
+    "userTable": "User table",
     "title": "Admin",
     "screens": "Admin pages",
     "links": {
@@ -2479,6 +2488,7 @@
       "retrying": "Waiting for retry",
       "quarantined": "Quarantined",
       "oldest": "Oldest undelivered",
+      "failures": "Failed event deliveries table",
       "noFailures": "No failed events.",
       "event": "Event",
       "target": "Target",
@@ -2491,6 +2501,7 @@
       "pending": "Pending",
       "quarantined": "Quarantined",
       "oldest": "Oldest pending",
+      "failures": "Failed note embeddings table",
       "noFailures": "No notes failed to embed.",
       "note": "Note",
       "embedding": "Embedding of the note ({noteId})"
@@ -2533,6 +2544,7 @@
     }
   },
   "AttachmentUsage": {
+    "uploaderTable": "Storage use by user table",
     "title": "Attachment usage",
     "files": "Files",
     "bytes": "Total size",
@@ -2552,6 +2564,7 @@
     "confirm": "Retry {label}"
   },
   "Webhooks": {
+    "webhookTable": "Webhook URLs and status table",
     "title": "Webhooks",
     "guide": "When notes change, the URLs you add here are notified within 1–2 seconds (note content isn't sent).",
     "list": "Your webhooks",

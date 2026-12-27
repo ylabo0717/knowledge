@@ -82,7 +82,7 @@ export function BookmarkButton({
   onPress,
 }: {
   id: string;
-  target: string;
+  target: { title: string; number: number };
   /** 画面を描いたときの状態。この画面でまだ押していなければこれを出す */
   initial: boolean;
   place: keyof typeof places;
@@ -133,7 +133,7 @@ export function BookmarkButton({
         <Toggle
           tone="accent"
           size={size}
-          aria-label={`${t('bookmark')} ${target}`}
+          aria-label={t('bookmarkOf', target)}
           pressed={bookmarked}
           onPressedChange={toggle}
           disabled={state?.sending ?? false}

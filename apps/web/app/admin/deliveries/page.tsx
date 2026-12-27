@@ -82,7 +82,10 @@ async function Deliveries() {
       {failed.length === 0 ? (
         <EmptyState>{t('events.noFailures')}</EmptyState>
       ) : (
-        <FailureTable label={t('events.title')} columns={[t('events.event'), t('events.target')]}>
+        <FailureTable
+          label={t('events.failures')}
+          columns={[t('events.event'), t('events.target')]}
+        >
           {failed.map(({ id, type, target, ...failure }) => (
             <tr key={id}>
               <th scope="row" className={rowHeader}>
@@ -131,7 +134,7 @@ async function SemanticSearch() {
       {failed.length === 0 ? (
         <EmptyState>{t('semantic.noFailures')}</EmptyState>
       ) : (
-        <FailureTable label={t('semantic.title')} columns={[t('semantic.note')]}>
+        <FailureTable label={t('semantic.failures')} columns={[t('semantic.note')]}>
           {failed.map(({ noteId, ...failure }) => (
             <tr key={noteId}>
               <th scope="row" className={rowHeader}>

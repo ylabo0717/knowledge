@@ -36,7 +36,12 @@ it.each([
   await act(async () =>
     root.render(
       <WithMessages>
-        <BookmarkButton id={path} target="手順 #42" initial={false} place="card" />
+        <BookmarkButton
+          id={path}
+          target={{ title: '手順', number: 42 }}
+          initial={false}
+          place="card"
+        />
       </WithMessages>,
     ),
   );

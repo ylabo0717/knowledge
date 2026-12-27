@@ -16,7 +16,7 @@ shots('visibility', async ({ page, main, t, sample, publish, newNote, shoot }) =
     confirm,
   ]);
 
-  await page.setViewportSize({ width: 900, height: 620 });
+  await page.setViewportSize({ width: 900, height: 820 });
   const id = await publish({ title, markdown: lead });
   await page.goto(`/notes/${id}`);
   const choices = main.getByRole('radiogroup', { name: t.Visibility.title });

@@ -36,10 +36,15 @@ const render = (canLike: boolean) =>
     root.render(
       <WithMessages>
         <LikeScope id={id} initial={{ count: 2, liked: false }} canLike={canLike} hint={null}>
-          <SideReactions id={id} target="手順 #42" bookmarked={false} />
+          <SideReactions id={id} target={{ title: '手順', number: 42 }} bookmarked={false} />
           <section>
             <LikeButton place="bottom" />
-            <BookmarkButton id={id} target="手順 #42" initial={false} place="note-bottom" />
+            <BookmarkButton
+              id={id}
+              target={{ title: '手順', number: 42 }}
+              initial={false}
+              place="note-bottom"
+            />
           </section>
         </LikeScope>
       </WithMessages>,

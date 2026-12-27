@@ -328,7 +328,7 @@ test('持ち主がコメントの補足を本文に加えて公開すると、�
   await reader.getByRole('textbox', { name: 'コメント', exact: true }).click();
   await reader.keyboard.insertText(comment);
   await reader.getByRole('button', { name: 'コメントする' }).click();
-  await expect(reader.getByRole('article', { name: /のコメント$/ })).toContainText(comment);
+  await expect(reader.getByRole('article', { name: /のコメント .* #1$/ })).toContainText(comment);
 
   await writer.getByRole('button', { name: 'コメントから追記' }).click();
   const dialog = writer.getByRole('dialog');
