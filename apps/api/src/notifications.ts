@@ -36,6 +36,8 @@ export function notificationsRouter(deps: AppDeps) {
         const page = await listNotifications(deps, context.viewer, {
           after: after && { at: new Date(after.at), id: after.id },
           limit: input.limit,
+          unread: input.unread === 'true',
+          comments: input.comments === 'true',
         });
         return {
           items: page.items.map(toNotificationOutput),
@@ -65,7 +67,11 @@ export function notificationsRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireScope)
       .handler(({ context, input }) =>
-        readNotifications(deps, context.viewer, 'noteId' in input ? input : shown(input)),
+        readNotifications(
+          deps,
+          context.viewer,
+          'notificationId' in input || 'noteId' in input ? input : shown(input),
+        ),
       ),
   };
 }

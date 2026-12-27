@@ -22,6 +22,7 @@ const reaction = (over: Partial<Extract<Notification, { kind: 'comment' | 'reply
   ({
     ...base,
     kind: 'comment',
+    commentId: 'c-23',
     actor: bob,
     actorType: 'human',
     excerpt: '直りました',
@@ -33,6 +34,7 @@ const like = (count: number, onComment = false): Notification => ({
   kind: 'like',
   count,
   onComment,
+  commentId: onComment ? 'c-2' : null,
   excerpt: onComment ? '直りました' : '',
 });
 const mention = (onComment: boolean): Notification => ({
@@ -43,6 +45,7 @@ const mention = (onComment: boolean): Notification => ({
   excerpt: '@alice 見てください',
   quoteExcerpt: null,
   onComment,
+  commentId: onComment ? 'c-2' : null,
 });
 const shared: Notification = { ...base, kind: 'shared', actor: bob };
 const invited: Notification = { ...base, kind: 'invited', actor: bob };
@@ -109,14 +112,16 @@ describe('通知の文（notificationText）', () => {
 });
 
 describe('通知を押したときの行き先（notificationPath）', () => {
-  it('コメントと返信と、コメントのメンションといいねはコメントの欄、ほかはノートの先頭', () => {
-    expect(notificationPath(reaction())).toBe('/notes/n-1#note:comments');
-    expect(notificationPath(reaction({ kind: 'reply' }))).toBe('/notes/n-1#note:comments');
-    expect(notificationPath(mention(true))).toBe('/notes/n-1#note:comments');
+  it('コメントと返信と、コメントのメンションといいねは対象の発言、ほかはノートの先頭', () => {
+    expect(notificationPath(reaction())).toBe('/notes/n-1?comment=c-23');
+    expect(notificationPath(reaction({ kind: 'reply', commentId: 'c-24' }))).toBe(
+      '/notes/n-1?comment=c-24',
+    );
+    expect(notificationPath(mention(true))).toBe('/notes/n-1?comment=c-2');
     expect(notificationPath(mention(false))).toBe('/notes/n-1');
     expect(notificationPath(shared)).toBe('/notes/n-1');
     expect(notificationPath(like(1))).toBe('/notes/n-1');
-    expect(notificationPath(like(1, true))).toBe('/notes/n-1#note:comments');
+    expect(notificationPath(like(1, true))).toBe('/notes/n-1?comment=c-2');
     expect(notificationPath(link(['CSV']))).toBe('/notes/n-1');
   });
 });

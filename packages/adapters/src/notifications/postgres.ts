@@ -37,6 +37,11 @@ const notDropped = sql`${notifications.outcome} is distinct from 'dropped'`;
 /** 画面の一覧に出す種類（中核の InboxKind） */
 const inInbox = ne(notifications.kind, 'published');
 
+// 同じノートかコメントに同じ日（中核の tokyoDay と同じく Asia/Tokyo の暦の日）に付いたいいねは 1 行にまとめ、いちばん新しい通知で代表する
+const inboxKey = sql`case when ${notifications.kind} = 'like'
+  then coalesce(${notifications.commentId}, ${notifications.noteId})::text || (${notifications.createdAt} at time zone 'Asia/Tokyo')::date::text
+  else ${notifications.id}::text end`;
+
 const pendingColumns = {
   id: notifications.id,
   recipientId: notifications.recipientId,
@@ -158,12 +163,16 @@ export class PostgresNotificationRepository implements NotificationRepository {
 
   async list(
     recipientId: string,
-    { after, limit, unseen, mutedNoteIds = [] }: Parameters<NotificationRepository['list']>[1],
+    {
+      after,
+      limit,
+      unseen,
+      unread,
+      comments,
+      mutedNoteIds = [],
+    }: Parameters<NotificationRepository['list']>[1],
   ): Promise<{ items: NotificationEntry[]; next: NotificationCursor | null }> {
-    // 同じノートかコメントに同じ日（中核の tokyoDay と同じく Asia/Tokyo の暦の日）に付いたいいねは 1 行にまとめ、いちばん新しい通知で代表する
-    const group = sql`partition by case when ${notifications.kind} = 'like'
-      then coalesce(${notifications.commentId}, ${notifications.noteId})::text || (${notifications.createdAt} at time zone 'Asia/Tokyo')::date::text
-      else ${notifications.id}::text end`;
+    const group = sql`partition by ${inboxKey}`;
     const rows = this.db.$with('rows').as(
       this.db
         .select({
@@ -188,6 +197,7 @@ export class PostgresNotificationRepository implements NotificationRepository {
             eq(notifications.recipientId, recipientId),
             notDropped,
             inInbox,
+            comments ? inArray(notifications.kind, ['comment', 'reply']) : undefined,
             unseen ? isNull(notifications.seenAt) : undefined,
             mutedNoteIds.length === 0
               ? undefined
@@ -203,6 +213,7 @@ export class PostgresNotificationRepository implements NotificationRepository {
       .where(
         and(
           eq(rows.rank, 1),
+          unread ? eq(rows.read, false) : undefined,
           after === undefined
             ? undefined
             : sql`(${rows.createdAt}, ${rows.id}) < (${after.at.toISOString()}::timestamptz, ${after.id}::uuid)`,
@@ -228,7 +239,12 @@ export class PostgresNotificationRepository implements NotificationRepository {
   }
 
   async markRead(recipientId: string, target: NotificationReadTarget, at: Date): Promise<void> {
-    const id = 'noteId' in target ? target.noteId : target.throughId;
+    const id =
+      'noteId' in target
+        ? target.noteId
+        : 'notificationId' in target
+          ? target.notificationId
+          : target.throughId;
     if (!isUuid(id)) return;
     await this.mark(
       { seenAt: sql`coalesce(${notifications.seenAt}, ${at.toISOString()})`, readAt: at },
@@ -236,6 +252,9 @@ export class PostgresNotificationRepository implements NotificationRepository {
         eq(notifications.recipientId, recipientId),
         isNull(notifications.readAt),
         'noteId' in target ? eq(notifications.noteId, id) : upTo(recipientId, id),
+        ...('notificationId' in target
+          ? [sql`${inboxKey} = (select ${inboxKey} from ${notifications} where id = ${id}::uuid)`]
+          : []),
       ],
     );
   }

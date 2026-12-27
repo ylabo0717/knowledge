@@ -193,7 +193,7 @@
     "join": "{first}, {second}"
   },
   "Notifications": {
-    "bellUnseen": "Notifications ({badge} new)",
+    "bellUnread": "Notifications ({badge} unread)",
     "bellFollowed": "Notifications (new notes in Following)",
     "title": "Notifications",
     "readAll": "Mark all as read",
@@ -222,6 +222,9 @@
     "joinBreakdown": "{first}, {second}"
   },
   "NotificationsPage": {
+    "unread": "Unread only",
+    "comments": "Comments and replies only",
+    "noMatches": "No notifications match these filters.",
     "title": "Notifications",
     "mailSettings": "Email settings",
     "none": "No notifications yet. You'll get one when someone comments on or likes your note, or links to it from theirs.",

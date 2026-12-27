@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
 import { HeartIcon, PriceTagIcon } from '../components/ui/icons';
 import {
   followNewsBreakdown,
@@ -11,6 +10,7 @@ import {
   notificationPath,
   notificationText,
 } from '../lib/notification-display';
+import { readNotifications } from '../lib/notification-reads';
 import { useNoteWords } from '../lib/use-note-words';
 import { RelativeTime } from './relative-time';
 import { UserAvatar } from './user-avatar';
@@ -20,7 +20,7 @@ import { UserAvatar } from './user-avatar';
  * 右に文・コメントの先頭（本文のメンションなら呼んだ所の一文）・日時を出し、ノートの本文の文を選んで書いたコメントなら、選んだ文も引用にして出す。
  * 既読でないものは太字と青い点で示す。
  * フォロー中の新着は 1 行にまとめ、押すとトップの「フォロー中」を開く。
- * ノートを開くと既読になる（読む画面の NotificationReader）ので、押した行は戻ってきたときのためにその場で既読の見た目にする
+ * フォロー中の新着は移動先で既読にし、それ以外は押した行だけを既読にする
  */
 export function NotificationRow({
   item,
@@ -33,8 +33,11 @@ export function NotificationRow({
 }) {
   const t = useTranslations('Notifications');
   const words = useNoteWords();
-  const [opened, setOpened] = useState(false);
-  const read = !isUnread(item) || opened;
+  const read = !isUnread(item);
+  const open = () => {
+    if (item.kind !== 'followed' && !item.read) readNotifications({ notificationId: item.id });
+    onOpen?.();
+  };
   return (
     // 1 行に縮めるコメントの長さで、並べる側の列（grid）を広げない
     <li className={`group relative flex min-w-0 items-start gap-3 ${className}`}>
@@ -58,9 +61,9 @@ export function NotificationRow({
       <div className="min-w-0 grow">
         <Link
           href={notificationPath(item)}
-          onClick={() => {
-            setOpened(true);
-            onOpen?.();
+          onClick={open}
+          onAuxClick={(event) => {
+            if (event.button === 1) open();
           }}
           // リンクを ::after で行全体に広げる。フォーカスの枠も行全体に出す
           className={`wrap-anywhere text-fg leading-snug no-underline outline-none after:absolute after:inset-0 after:rounded-card hover:no-underline group-hover:text-accent focus-visible:after:outline-2 focus-visible:after:outline-accent ${read ? '' : 'font-bold'}`}

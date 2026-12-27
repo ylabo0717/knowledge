@@ -1,6 +1,6 @@
 import type { UnseenNotifications } from './api';
 
-/** ベルに重ねるもの（まだ見ていない通知の数と、フォロー中の新着があるか）。loading は数える前、unavailable は一度も数えられていない（ログインしていない、届かない） */
+/** ベルに重ねるもの（未読の通知の数と、フォロー中の新着があるか）。loading は数える前、unavailable は一度も数えられていない（ログインしていない、届かない） */
 export type UnseenCount = UnseenNotifications | 'loading' | 'unavailable';
 
 /**
@@ -44,7 +44,7 @@ export function createUnseenCount() {
 const sameCount = (a: UnseenCount, b: UnseenCount): boolean =>
   typeof a === 'string' || typeof b === 'string'
     ? a === b
-    : a.unseen === b.unseen && a.followed === b.followed;
+    : a.unseen === b.unseen && a.unread === b.unread && a.followed === b.followed;
 
-/** このページのベルの数。ヘッダーのベルが出し、通知の一覧と読む画面が変える */
+/** このページのベルの数。ヘッダーのベルが出し、通知の一覧とフォロー中の画面が変える */
 export const unseenNotifications = createUnseenCount();

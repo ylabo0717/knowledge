@@ -412,7 +412,7 @@ describe('コメントのメンション', () => {
       ['carol@mail.example.com', 'aliceさん（AI）が「デプロイの手順」であなたにメンションしました'],
     ]);
     expect(s.sent[0]?.text).toContain('> @carol 見てください');
-    expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-1#note:comments\n');
+    expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-1?comment=c-1\n');
   });
 
   it('管理画面で文面を変えていれば、その文面で送る', async () => {
@@ -426,7 +426,7 @@ describe('コメントのメンション', () => {
     expect(s.sent).toMatchObject([
       {
         subject: '「デプロイの手順」に声が届きました',
-        text: '開く: https://knowledge.example.com/notes/n-1#note:comments\n',
+        text: '開く: https://knowledge.example.com/notes/n-1?comment=c-1\n',
       },
     ]);
   });
@@ -781,7 +781,7 @@ describe('notifyCommentLike', () => {
     ]);
   });
 
-  it('メールにはコメントの本文を引き、コメントの欄を開くリンクを書く。押した人は書かない', async () => {
+  it('メールにはコメントの本文を引き、そのコメントを開くリンクを書く。押した人は書かない', async () => {
     const s = setup();
     s.comments.set('c-1', comment('c-1', 'bob'));
     await notifyCommentLike(s.deps, 'c-1', 'carol');
@@ -790,7 +790,7 @@ describe('notifyCommentLike', () => {
       ['bob@mail.example.com', '「デプロイの手順」へのあなたのコメントにいいねが付きました'],
     ]);
     expect(s.sent[0]?.text).toContain('> 3 番目は古いです');
-    expect(s.sent[0]?.text).toContain('/notes/n-1#note:comments');
+    expect(s.sent[0]?.text).toContain('/notes/n-1?comment=c-1');
     expect(s.sent[0]?.text).not.toContain('carol');
   });
 
@@ -962,7 +962,7 @@ describe('sendNotifications', () => {
       ['alice@mail.example.com', 'bobさんが「デプロイの手順」にコメントしました'],
       ['alice@mail.example.com', 'あなたのノート「デプロイの手順」にいいねが付きました'],
     ]);
-    expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-1#note:comments');
+    expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-1?comment=c-1');
     expect(s.sent[1]?.text).toContain('https://knowledge.example.com/notes/n-1\n');
 
     expect(await sendNotifications(s.deps)).toEqual(result());

@@ -177,3 +177,17 @@ it('ブックマークの一覧のカードに、ブックマークを外すボ�
   const html = await htmlOf(<BookmarksPage searchParams={Promise.resolve({})} />);
   expect(html).toMatch(/<button[^>]*aria-pressed="true"/);
 });
+
+it('未読とコメント・返信で絞り込むと、続きからも両方を保てて、全件の既読操作は出ない', async () => {
+  const list = vi.spyOn(api.notifications, 'list');
+  const filters = { unread: 'true', comments: 'true' };
+  const html = await htmlOf(
+    <NotificationsPage searchParams={Promise.resolve({ ...filters, cursor: 'c' })} />,
+  );
+  expect(list).toHaveBeenCalledWith({ ...filters, cursor: 'c' });
+  expect(hrefOf(html, '先頭に戻る')).toBe('/notifications?unread=true&amp;comments=true');
+  expect(hrefOf(html, '未読のみ')).toBe('/notifications?comments=true');
+  expect(hrefOf(html, 'コメント・返信のみ')).toBe('/notifications?unread=true');
+  expect(html).not.toContain('既読:');
+  expect(html).not.toContain('見た:');
+});

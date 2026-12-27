@@ -1199,7 +1199,7 @@ const notificationCommon = {
   id: z.string(),
   /** 通知を作った日時。まとめた通知なら、いちばん新しいもの */
   at: z.iso.datetime({ offset: true }),
-  /** そのノートを開いたか「すべて既読」にしたか */
+  /** この通知が既読か */
   read: z.boolean(),
   /** 開くノート。link ならリンク元のノート、mention なら呼ばれたノート、shared と invited なら選ばれたノート、ほかは反応の付いたノート。題は読むときのもの */
   note: notificationNote,
@@ -1211,6 +1211,7 @@ export const notification = z.discriminatedUnion('kind', [
     ...notificationCommon,
     /** comment は自分のノートへのコメント、reply は自分のコメントへの返信 */
     kind: z.enum(['comment', 'reply']),
+    commentId: z.string(),
     actor: userSummary,
     actorType: authorType,
     /** コメントの先頭（Markdown の原文の改行を空白にし、長ければ「…」で縮める） */
@@ -1231,6 +1232,7 @@ export const notification = z.discriminatedUnion('kind', [
     quoteExcerpt: z.string().nullable(),
     /** コメントで呼ばれたか。ノートの本文で呼ばれたなら false */
     onComment: z.boolean(),
+    commentId: z.string().nullable(),
   }),
   z.object({
     ...notificationCommon,
@@ -1246,6 +1248,7 @@ export const notification = z.discriminatedUnion('kind', [
     count: z.number().int(),
     /** 自分のコメントに付いたか。自分のノートに付いたなら false */
     onComment: z.boolean(),
+    commentId: z.string().nullable(),
     /** いいねの付いたコメントの先頭（縮め方は comment と同じ）。ノートに付いたなら空 */
     excerpt: z.string(),
   }),
@@ -1278,6 +1281,8 @@ export const followNews = z.object({
 export const unseenNotifications = z.object({
   /** まだ見ていない、自分宛ての通知の数。一覧の行の数で数え、100 で止める */
   unseen: z.number().int().min(0).max(100),
+  /** まだ読んでいない、自分宛ての通知の数。見たものを含む */
+  unread: z.number().int().min(0).max(100),
   /** まだ見ていないフォロー中の新着があるか。unseen には足さない */
   followed: z.boolean(),
 });
@@ -4785,7 +4790,7 @@ export const contract = {
         path: '/notifications',
         summary: '自分への通知',
         description:
-          '自分のノートへのコメント（comment）、自分のノートか自分のコメントへのいいね（like）、自分のコメントへの返信（reply）、ノートの本文かコメントで @ユーザー名 で呼ばれたこと（mention）、ほかの人のノートから自分のノートへのリンク（link）、ほかの人のノートを読める人に指定されたこと（shared）を、新しい順に返す。メールを送ったかによらない。同じノートか同じコメントに同じ日（日本時間）に付いたいいねは 1 件にまとめ、だれが押したかは返さない。題・名前・抜粋は読むときのもので、いま読めないノート（非公開にされた、ゴミ箱にある）と消されたコメントの通知と、ミュートしているノート（PUT /notes/{id}/mute）の通知は、件数に数える前に除く（link ならリンク元のノートで決める。読めるように戻すかミュートをやめれば、また返す）。管理者でも、ほかの人の通知は返さない。応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付けて読む。followed は、フォローしているタグと人の新着を 1 つにまとめたもの。最後に読んだあと、フォローしてからフィードに流れたノートのうち、いま読めるものを数える（自分のノートと、ミュートしているノートと、ミュートしている人とタグのノートは除き、フィードの新しい 100 件までを見る）。続きのページ（cursor を付けたとき）と、新着がないときは null',
+          '自分のノートへのコメント（comment）、自分のノートか自分のコメントへのいいね（like）、自分のコメントへの返信（reply）、ノートの本文かコメントで @ユーザー名 で呼ばれたこと（mention）、ほかの人のノートから自分のノートへのリンク（link）、ほかの人のノートを読める人に指定されたこと（shared）を、新しい順に返す。メールを送ったかによらない。unread=true で未読だけに、comments=true でコメントと返信だけに絞る。両方指定できる。同じノートか同じコメントに同じ日（日本時間）に付いたいいねは 1 件にまとめ、だれが押したかは返さない。題・名前・抜粋は読むときのもので、いま読めないノート（非公開にされた、ゴミ箱にある）と消されたコメントの通知と、ミュートしているノート（PUT /notes/{id}/mute）の通知は、件数に数える前に除く（link ならリンク元のノートで決める。読めるように戻すかミュートをやめれば、また返す）。管理者でも、ほかの人の通知は返さない。応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付けて読む。followed は、フォローしているタグと人の新着を 1 つにまとめたもの。最後に読んだあと、フォローしてからフィードに流れたノートのうち、いま読めるものを数える（自分のノートと、ミュートしているノートと、ミュートしている人とタグのノートは除き、フィードの新しい 100 件までを見る）。続きのページ（cursor を付けたとき）、comments=true のとき、新着がないときは null',
         tags: ['notifications'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4793,6 +4798,8 @@ export const contract = {
         z.object({
           /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る */
           cursor: z.string().optional(),
+          unread: z.literal('true').optional(),
+          comments: z.literal('true').optional(),
           limit: z.coerce.number().int().min(1).max(100).default(20),
         }),
       )
@@ -4808,9 +4815,9 @@ export const contract = {
       .route({
         method: 'GET',
         path: '/notifications/count',
-        summary: 'まだ見ていない通知の数',
+        summary: '新着と未読の通知の数',
         description:
-          'まだ見ていない（POST /notifications/seen を送っていない）通知の数を返す。GET /notifications の並びと同じ単位で数え、一覧に出ない通知は数えない。100 で止める。フォロー中の新着は数に足さず、まだ見ていないものがあるかを followed で返す',
+          'まだ見ていない通知の数（unseen）と、まだ読んでいない通知の数（unread）を返す。GET /notifications の並びと同じ単位で数え、一覧に出ない通知は数えない。100 で止める。フォロー中の新着は数に足さず、まだ見ていないものがあるかを followed で返す',
         tags: ['notifications'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4835,11 +4842,17 @@ export const contract = {
         path: '/notifications/read',
         summary: '通知を既読にする',
         description:
-          'noteId を送るとそのノートの通知（ノートを開いたとき）を、through を送るとその通知と一覧でそれより後ろに並ぶ通知（すべて既読にするとき）を既読にし、まだ見ていない通知の数を返す。既読にした通知は、見たことにもなる。followedThrough は一覧の followed の through で、フォロー中の新着をそこまで既読にする（まとめが消える）。through とは一緒に送れ、noteId とは送れない。自分への通知でなければ何も変えない',
+          'notificationId を送るとその通知（まとめたいいねは指定した通知までの同じ行の分）を、noteId を送るとそのノートの通知を、through を送るとその通知と一覧でそれより後ろに並ぶ通知（すべて既読にするとき）を既読にし、まだ見ていない通知の数を返す。既読にした通知は、見たことにもなる。followedThrough は一覧の followed の through で、フォロー中の新着をそこまで既読にする（まとめが消える）。through とは一緒に送れ、notificationId や noteId とは送れない。自分への通知でなければ何も変えない',
         tags: ['notifications'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
-      .input(z.union([z.strictObject({ noteId: z.guid() }), shownNotifications]))
+      .input(
+        z.union([
+          z.strictObject({ notificationId: z.guid() }),
+          z.strictObject({ noteId: z.guid() }),
+          shownNotifications,
+        ]),
+      )
       .output(unseenNotifications),
   },
 

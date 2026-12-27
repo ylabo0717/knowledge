@@ -68,7 +68,6 @@ import { LikeButton, LikeScope } from './like-button';
 import { MuteNoteButton } from './mute-note-button';
 import { NoteAuthor } from './note-author';
 import { MissingSection, NoteToc } from './note-toc';
-import { NotificationReader } from './notification-reader';
 import { OutdatedButton } from './outdated-button';
 import { OutdatedNotice } from './outdated-notice';
 import { PickNoteButton } from './pick-note-button';
@@ -529,7 +528,6 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
         {/* 閲覧の記録は本文と一緒に置き、欄の読み込み直しでは作り直さない */}
         {!note.permissions.manage && <ViewRecorder id={note.id} />}
         <NoteOpenUsage id={note.id} />
-        <NotificationReader id={note.id} />
         <Suspense>
           <HoldingBooks books={holdingBooks} />
         </Suspense>
@@ -618,7 +616,6 @@ function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean })
       )}
       <DraftPreview id={draft.id} pageTitle={draft.title} />
       <p className={alert}>{t('unpublished', { audience: publicationAudience(draft).audience })}</p>
-      <NotificationReader id={draft.id} />
     </article>
   );
 }

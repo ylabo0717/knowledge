@@ -418,6 +418,28 @@ export function describeNotificationRepository(
         expect((await list(f)).items.map(({ id, count }) => [id, count])).toEqual([[newest, 2]]);
       });
 
+      it('指定した行のいいねだけを既読にし、同じノートのコメントやあとから付いたいいねを残す', async () => {
+        const f = await create();
+        const noteId = uuid();
+        const comment = await add(f, to({ noteId }));
+        await add(f, like(noteId));
+        const notificationId = await add(f, like(noteId));
+        const newest = await add(f, like(noteId));
+        await f.repository.markRead(me, { notificationId }, later(1000));
+        expect(await ids(f, true)).toEqual([newest, comment]);
+        const unread = { limit: 10, unread: true };
+        expect(await f.repository.list(me, { ...unread, comments: true })).toMatchObject({
+          items: [{ id: comment }],
+        });
+        expect(await f.repository.list(me, unread)).toMatchObject({
+          items: [{ id: newest, count: 3 }, { id: comment }],
+        });
+        await f.repository.markRead(me, { notificationId: newest }, later(2000));
+        expect(await f.repository.list(me, unread)).toMatchObject({ items: [{ id: comment }] });
+        await f.repository.markRead(me, { notificationId: comment }, later(3000));
+        expect((await f.repository.list(me, unread)).items).toEqual([]);
+      });
+
       it('ノートの通知をまとめて既読にすると、見たことにもなる。まとめた行は、すべて既読のときだけ既読', async () => {
         const f = await create();
         const n = uuid();
@@ -466,6 +488,7 @@ export function describeNotificationRepository(
         const mine = await add(f, to());
         const id = await add(f, theirs, later(1000));
         await f.repository.markSeen(me, id, later(2000));
+        await f.repository.markRead(me, { notificationId: id }, later(2000));
         await f.repository.markRead(me, { throughId: id }, later(2000));
         await f.repository.markRead(me, { noteId: theirs.noteId }, later(2000));
         await f.repository.markSeen(me, 'x', later(2000));
