@@ -1292,7 +1292,7 @@
     "check": "Check",
     "newTitle": "Create “{name}”",
     "openTitle": "Open “{name}”",
-    "checkFailed": "Could not check this title.",
+    "checkFailed": "Could not check this title. Use the search link next to it.",
 
     "kind": {
       "text": "Text",

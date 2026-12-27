@@ -40,6 +40,8 @@ it('照合に失敗しても未作成と決めず検索を案内する', async (
     'ja',
   );
   expect(shown).toContain('/search?q=');
+  expect(shown).toContain('aria-label="「荷揃率」を確認"');
+  expect(shown).toContain('class="check-title" disabled');
   expect(shown).not.toContain('/notes/new');
 });
 

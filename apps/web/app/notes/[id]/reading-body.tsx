@@ -97,7 +97,10 @@ export function ReadingBody({
       setOpen(true);
     };
     el.addEventListener('click', onClick);
+    const checks = el.querySelectorAll<HTMLButtonElement>('button.check-title');
+    for (const button of checks) button.disabled = false;
     return () => {
+      for (const button of checks) button.disabled = true;
       stopFigures();
       stopAreas();
       el.removeEventListener('click', onClick);

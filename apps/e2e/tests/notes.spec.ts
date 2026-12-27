@@ -965,6 +965,7 @@ test('長い索引の31件目も後から照合でき、未作成と同名の候
     'href',
     `/notes/${earlier}`,
   );
+  await expect(check(title)).toBeEnabled();
   await check(title).focus();
   await check(title).press('Enter');
   await expect(article.locator(`a[href="/notes/${target}"]`)).toBeFocused();
@@ -977,7 +978,9 @@ test('長い索引の31件目も後から照合でき、未作成と同名の候
   await expect(article.getByRole('link', { name: new RegExp(`${title} #`) })).toHaveCount(2);
   await reader.route('**/api/v1/notes/title-candidates', (route) => route.abort());
   await check(`${prefix}32`).click();
-  await expect(article.getByText('確認できませんでした。')).toBeVisible();
+  await expect(
+    article.getByText('確認できませんでした。隣のリンクから検索できます。'),
+  ).toBeVisible();
   await expect(article.getByRole('link', { name: `「${prefix}32」を検索` })).toHaveAttribute(
     'href',
     new RegExp(encodeURIComponent(`${prefix}32`)),

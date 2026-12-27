@@ -1292,7 +1292,7 @@
     "check": "確認",
     "newTitle": "「{name}」を新規作成",
     "openTitle": "「{name}」を開く",
-    "checkFailed": "確認できませんでした。",
+    "checkFailed": "確認できませんでした。隣のリンクから検索できます。",
 
     "kind": {
       "text": "テキスト",

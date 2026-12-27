@@ -37,7 +37,7 @@ export async function refreshMissingLinks(
     const search = `<a class="link-check" lang="${locale}" href="${escapeHtml(newSearchPath(title))}">${escapeHtml(t('searchTitle', { name: title }))}</a>`;
     if (!title || title.length > NOTE_TITLE_MAX_LENGTH) return label + search;
     if (!result || !titles.has(title)) {
-      const check = `<button type="button" class="check-title" data-title="${escapeHtml(title)}" aria-label="${escapeHtml(t('checkTitle', { name: title }))}">${escapeHtml(t('check'))}</button>`;
+      const check = `<button type="button" class="check-title" disabled data-title="${escapeHtml(title)}" aria-label="${escapeHtml(t('checkTitle', { name: title }))}">${escapeHtml(t('check'))}</button>`;
       return `${label}<span class="link-check" lang="${locale}">${check}${search}</span>`;
     }
     const notes = byTitle.get(title) ?? [];
