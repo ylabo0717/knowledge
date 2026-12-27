@@ -69,6 +69,10 @@ it('発行したら、フォーカスを発行した値の欄に移す。API の
   await act(async () => name.form?.requestSubmit());
   expect(document.activeElement?.getAttribute('role')).toBe('status');
   expect(document.activeElement?.textContent).toContain('issued-secret');
+  const guide = document.querySelector('#mcp-guide')?.parentElement?.textContent;
+  expect(guide).toContain('list_manual');
+  expect(guide).toContain('list_usage_metrics');
+  expect(guide).toContain('最終利用');
   // 同じタブで開くと、二度と出せない値がコピーする前に消える
   const spec = document.querySelector('a[href="/api/v1/openapi.json"]');
   expect(spec?.getAttribute('target')).toBe('_blank');

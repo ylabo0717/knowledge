@@ -32,6 +32,7 @@ beforeEach(async () => {
   id = `n-${++notes}`;
   session = editorSession(
     initialAutosave({
+      createdByType: 'human',
       id,
       version: 1,
       visibility: 'private',

@@ -147,6 +147,7 @@ beforeEach(() => {
   api.getDraft.mockImplementation(async () => server);
   api.me.mockResolvedValue({ id: 'u' });
   server = {
+    createdByType: 'human',
     // 離れたあとに残る入力がテストの間で混ざらないよう、別のノートにする
     id: `n-${++notes}`,
     title: '手順書',

@@ -272,6 +272,7 @@ export interface NoteDraft {
   acceptsComments: boolean;
   /** outdated なら、持ち主がこのノートの情報は古いとしている。clearOutdated を付けて公開したときだけ、公開で外れる */
   status: NoteStatus;
+  createdByType: AuthorType;
   /** 下書きを最後に書いた人の種類。食い違ったときに AI の書き込みかを見せる */
   lastEditedByType: AuthorType;
   updatedAt: Date;

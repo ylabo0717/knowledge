@@ -39,6 +39,9 @@ export function McpGuide({ secret }: { secret: string | null }) {
           <CopyRow value={setup.url} label={t('copyUrl')} />
           <CopyRow value={setup.header} label={t('copyHeader')} />
         </div>
+        <h3>{t('verify')}</h3>
+        <p>{t('verifyCall')}</p>
+        <p>{t('verifyUsage')}</p>
         <details className="wrap-anywhere">
           <summary>{t('writing')}</summary>
           <p>{t('createDraft')}</p>

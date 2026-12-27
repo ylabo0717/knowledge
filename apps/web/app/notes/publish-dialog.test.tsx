@@ -40,9 +40,10 @@ const press = (name: string) =>
   );
 
 /** まだ公開していないノートの書く画面の状態 */
-const unpublished = (over: Partial<Draft> = {}) =>
+const unpublished = (over: Partial<Draft> = {}, createdByType: 'human' | 'agent' = 'human') =>
   initialAutosave({
     id: 'n-1',
+    createdByType,
     version: 1,
     visibility: 'private',
     publishedRevision: null,
@@ -107,8 +108,20 @@ it('改行をそろえる前に公開した版（CRLF）も、確定で送った
   });
 });
 
+it.each([false, true])(
+  '連携で作った下書きの初回公開では AI 生成の印（%s）と作成経路を分けて示す',
+  async (aiGenerated) => {
+    await show(unpublished({ aiGenerated }, 'agent'));
+    await press('公開設定へ');
+    expect(dialog()?.textContent).toContain('連携で作成');
+    expect(dialog()?.textContent).toContain('半分以上');
+    expect(dialog()?.textContent).toContain(aiGenerated ? 'はい' : 'いいえ');
+  },
+);
+
 it('付けていないタグ・絵文字・添付の行は出さない', async () => {
   expect((await rowsOf({})).map(([name]) => name)).toEqual(['タイトル', 'AI 生成']);
+  expect(dialog()?.textContent).not.toContain('連携で作成');
 });
 
 const heading = '当番開始時の確認';
