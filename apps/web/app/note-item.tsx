@@ -40,6 +40,7 @@ import { TagLink } from './tag-link';
  * mark はカードの上のすきまに重ねて出す（フィードの前回の確認位置の線。カードの大きさは変えない）。
  * bookmarked（ブックマークの初期の状態。一覧ごとに listedBookmarks でまとめて取る。ブックマークの一覧ではいつも true）を渡すと、
  * 公開したノートのカードの右下にブックマークのボタンを出す。ボタンは題のリンクの中に入れず、題・書いた人・タグの次に Tab で移る。
+ * 人のページでは showAuthor を false にして、ページの上に出ている書いた人をカードごとにくり返さない。
  * action はブックマークの左に並べるボタン、frame はカードの中身（mark のほか）を包むもの（トップのミュート。home-note-item.tsx）
  */
 export function NoteItem({
@@ -52,6 +53,7 @@ export function NoteItem({
   provisionalTitle = null,
   dateLabel,
   rank,
+  showAuthor = true,
   action,
   frame = (content) => content,
   children,
@@ -69,6 +71,7 @@ export function NoteItem({
   dateLabel?: string;
   /** 検索の結果なら、先頭のページで上から何番目か（続きのページなら null）。利用の記録に使う */
   rank?: number | null;
+  showAuthor?: boolean;
   action?: ReactNode;
   frame?: (content: ReactNode) => ReactNode;
   children?: ReactNode;
@@ -115,7 +118,7 @@ export function NoteItem({
               {/* ノートの通し番号。本文に #番号 と書いて参照するときに、一覧から番号を拾えるようにする */}
               <span className="tabular-nums">#{note.number}</span>
               {/* 書いた人のリンクは、カード全体に広げた題のリンクより上に置いて押せるようにする */}
-              <AuthorLink user={note.author} />
+              {showAuthor && <AuthorLink user={note.author} />}
               {dateLabel ? (
                 <span>
                   {dateLabel} <RelativeTime iso={at} />

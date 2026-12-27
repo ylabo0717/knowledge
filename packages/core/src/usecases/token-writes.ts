@@ -7,7 +7,13 @@ import type {
   NoteRepository,
   TokenWrittenNote,
 } from '../ports/index.js';
-import { EMPTY_CONTENT, moveToTrash, overwriteDraft } from './notes.js';
+import {
+  EMPTY_CONTENT,
+  moveToTrash,
+  type NoteDeps,
+  overwriteDraft,
+  recoveryPreview,
+} from './notes.js';
 
 /*
  * トークンの書き込みをまとめて戻す。
@@ -69,16 +75,33 @@ const targets = async (
  * 失効したトークンでも読める。ないか、ほかの人のトークンなら null
  */
 export async function listTokenWrites(
-  deps: TokenWriteDeps,
+  deps: TokenWriteDeps & Pick<NoteDeps, 'secrets'>,
   viewer: SessionViewer,
   tokenId: string,
   since: Date | null,
-): Promise<{ tokenName: string; notes: TokenWrite[] } | null> {
+): Promise<{
+  tokenName: string;
+  notes: (TokenWrite & {
+    provisionalTitle: string | null;
+    opening: string | null;
+    revision: number;
+    updatedAt: Date;
+  })[];
+} | null> {
   const tokenName = await deps.tokens.findName(viewer.userId, tokenId);
   if (tokenName === null) return null;
   return {
     tokenName,
-    notes: (await targets(deps, viewer, tokenId, since)).map(({ plan }) => plan),
+    notes: await Promise.all(
+      (await targets(deps, viewer, tokenId, since)).map(async ({ note, plan }) => {
+        return {
+          ...plan,
+          revision: note.latestRevision,
+          updatedAt: note.updatedAt,
+          ...(await recoveryPreview(deps, viewer, note)),
+        };
+      }),
+    ),
   };
 }
 
@@ -92,11 +115,18 @@ export async function revertTokenWrites(
   viewer: SessionViewer,
   tokenId: string,
   since: Date | null,
+  selected?: readonly { id: string; revision: number }[],
 ): Promise<TokenWrite[] | null> {
   if ((await deps.tokens.findName(viewer.userId, tokenId)) === null) return null;
+  const revisions = selected && new Map(selected.map(({ id, revision }) => [id, revision]));
   const done: TokenWrite[] = [];
   for (const { note, plan } of await targets(deps, viewer, tokenId, since)) {
-    done.push(await revertNote(deps, viewer, note, plan));
+    if (revisions && !revisions.has(note.id)) continue;
+    done.push(
+      revisions && revisions.get(note.id) !== note.latestRevision
+        ? { ...plan, action: 'keep' }
+        : await revertNote(deps, viewer, note, plan),
+    );
   }
   return done;
 }

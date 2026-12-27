@@ -1252,9 +1252,7 @@
   "NoteReach": {
     "readers": "Read by {readers, plural, one {# person} other {# people}}",
     "readersToday": "+{readersToday, number} today",
-    "aiReferences": "{aiReferences, plural, one {# AI reference} other {# AI references}}",
-    "backlinks": "{backlinks, plural, one {# backlink} other {# backlinks}}",
-    "likes": "{likeCount, plural, one {# like} other {# likes}}"
+    "aiReferences": "{aiReferences, plural, one {# AI reference} other {# AI references}}"
   },
   "BodyCards": {
     "kind": {
@@ -1437,6 +1435,7 @@
     "tags": "Tags",
     "emoji": "Emoji",
     "aiGenerated": "AI generated",
+    "integrationHint": "An integration created this draft. Check the box in the editor if AI wrote at least half of the text. Clear it if you reposted human writing or only used AI to outline, translate, or fix typos.",
     "aiGeneratedHint": "Check the box in the editor if AI wrote at least half of the body of your note. Leave it unchecked if you only used AI to create an outline, translate text, or fix typos.",
     "attachments": "Attachments",
     "appearance": "How it will look",
@@ -2122,6 +2121,9 @@
     "configKeys": "Some clients use different key names. If you can't connect, check your client's documentation for how to add an HTTP (Streamable HTTP) server.",
     "configSecret": "The configuration contains your token, so don't paste it into a file you share with other people.",
     "copyHeader": "Copy header",
+    "verify": "Check the connection",
+    "verifyCall": "After saving the settings, ask your agent to call list_manual with locale set to en. If it returns a list of help pages (pages), the connection works. For a statistics-only token, call list_usage_metrics with no arguments instead. A list of metrics confirms the connection.",
+    "verifyUsage": "Save the token somewhere safe before reloading this page. Find the matching token ID in the list and check Last used. The time may stay the same for calls made close together.",
     "apiTitle": "Use notes from scripts and other systems (API)",
     "api": "The same token also works for the REST API. Add an operation's path to this URL and send the header below it.",
     "copyApiUrl": "Copy API URL",
@@ -2153,7 +2155,7 @@
   "RevertTokenWrites": {
     "title": "Undo writes by a token",
     "back": "Connect AI (MCP)",
-    "guide": "Undo everything written with the token “{name}”, returning each note to how it was before. Comments aren't included.",
+    "guide": "Undo writes by “{name}”. Uncheck any notes you want to keep. Comments aren't included.",
     "periods": "Time range",
     "period": {
       "hour": "Past hour",
@@ -2164,9 +2166,13 @@
     "none": "No writes to undo in this time range. Try a different range."
   },
   "RevertWrites": {
+    "changed": "The selected notes are no longer available. Check the updated list.",
+    "include": "Undo changes to {title} {opening} #{id}",
+    "target": "Undo changes",
+    "selected": "Undo selected writes",
     "failed": "Couldn't undo the writes. Try again.",
     "revert": "Undo all",
-    "confirmTitle": "Undo all of these writes?",
+    "confirmTitle": "Undo the selected writes?",
     "confirm": "{restore, plural, =0 {} one {# draft will return to how it was before. } other {# drafts will return to how they were before. }}{trash, plural, =0 {} one {# note created with the token will move to the trash. } other {# notes created with the token will move to the trash. }}{keep, plural, =0 {} one {# note edited afterward won't change.} other {# notes edited afterward won't change.}}",
     "undo": "The current content stays in the version history, and you can restore notes from the trash until they're permanently deleted.",
     "cancel": "Cancel",

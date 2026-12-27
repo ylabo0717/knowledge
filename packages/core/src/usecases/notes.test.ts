@@ -127,6 +127,7 @@ const note = (over: Partial<Note> = {}): Note => ({
 });
 
 const draft = (over: Partial<NoteDraft> = {}): NoteDraft => ({
+  createdByType: 'human',
   id: 'n-1',
   ownerId: 'u-owner',
   visibility: 'public',
@@ -3406,7 +3407,11 @@ describe('公開範囲とゴミ箱', () => {
           purgeAfter: new Date('2026-12-26T10:00:00+09:00'),
         });
         expect(await listTrash(deps, viewer)).toEqual([
-          { note: trashed[0], provisionalTitle: null },
+          {
+            note: trashed[0],
+            provisionalTitle: null,
+            opening: viewer.kind === 'session' ? '本文' : null,
+          },
         ]);
         expect(trashQueries).toEqual([viewer.userId]);
       }
@@ -3429,6 +3434,7 @@ describe('公開範囲とゴミ箱', () => {
         });
       }
       const items = await listTrash(deps, human);
+      expect(items.map((item) => item.opening)).toEqual(['続き', null, null]);
       expect(items.map((item) => item.provisionalTitle)).toEqual(['今日のメモ', null, null]);
     });
   });

@@ -36,7 +36,9 @@ After you create the token, the token and the commands you need are shown.
 
 Record the token ID alongside the name of the integration. The token is shown only this once. Don't show it to other people. The AI can also read your private notes.
 
-Select **Finish setup and hide the token** before creating another token.
+Under “Check the connection”, ask your agent to call `list_manual` with locale set to en. A list of help pages confirms the connection. For a statistics-only token, call `list_usage_metrics` with no arguments instead and check that you get a list of metrics.
+
+Save the token somewhere safe and select **Finish setup and hide the token** before creating another token. Reload the page, find the token ID you recorded and check “Last used”. The time may stay the same for calls made close together.
 
 Ask the AI something like “Search knowledge for notes about …”. knowledge tells the AI to read the rules in “About this site” before it writes a note, and to follow them.
 
@@ -46,7 +48,7 @@ Under **How to create, retry and publish a draft**, you can check which argument
 
 Select **Manage existing tokens** at the top of the page. Under **Your tokens**, select **Revoke**. Check the token ID, permissions and last use, then select **Revoke** again to confirm. The token stops working right away.
 
-To undo what the AI wrote, select **Undo writes**, choose a period, and select **Undo all**. For notes the AI changed, the draft returns to how it was before. If the note is published, check the draft and publish it again so that readers see the restored text. Notes the AI created move to the trash, even if they're published.
+To undo what the AI wrote, select **Undo writes**, choose a period, and check the opening lines and note IDs. Uncheck the notes you want to keep and select **Undo selected writes**. To undo everything, select **Undo all**. For notes the AI changed, the draft returns to how it was before. If the note is published, check the draft and publish it again so that readers see the restored text. Notes the AI created move to the trash, even if they're published.
 
 ## When a token is about to expire, or you want to change the permission
 

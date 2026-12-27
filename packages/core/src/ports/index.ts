@@ -935,7 +935,7 @@ export interface NoteChange {
 }
 
 /** トークンが版を書いたノート（NoteRepository.listTokenWrites）。「トークンの版」は、そのトークンが since 以降に書いた版 */
-export interface TokenWrittenNote {
+export interface TokenWrittenNote extends Pick<NoteDraft, 'body' | 'updatedAt'> {
   id: string;
   /** 下書きの題 */
   title: string;

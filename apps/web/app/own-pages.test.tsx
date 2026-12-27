@@ -113,6 +113,30 @@ it('マイページの「自分のノート」は、自分のノートの一覧�
   expect(href).toBe('/me/notes');
 });
 
+it('12 月と 1 月に上で知らせている年のふりかえりは、下の年の並びにくり返さない', async () => {
+  const insights = await api.me.insights();
+  const written = (createdAt: string) => ({
+    ...untitled('n-1'),
+    createdAt,
+    readers: 0,
+    aiReferences: 0,
+    backlinks: 0,
+  });
+  const reviewLinks = async (to: string, ...created: string[]) => {
+    vi.spyOn(api.me, 'insights').mockResolvedValueOnce({
+      ...insights,
+      contributionPeriod: { from: '2025-12-28', to },
+      notes: created.map(written) as never[],
+    });
+    const html = await htmlOf(<MyPage />);
+    return [...html.matchAll(/href="\/me\/years\/(\d+)"/g)].map(([, year]) => year);
+  };
+  const [thisYear, lastYear] = ['2026-06-01T00:00:00Z', '2025-06-01T00:00:00Z'];
+  expect(await reviewLinks('2026-12-27', thisYear, lastYear)).toEqual(['2026', '2025']);
+  expect(await reviewLinks('2026-12-27', thisYear)).toEqual(['2026']);
+  expect(await reviewLinks('2026-11-26', thisYear, lastYear)).toEqual(['2026', '2025']);
+});
+
 const userPage = (handle: string) => (
   <UserPage params={Promise.resolve({ handle })} searchParams={Promise.resolve({})} />
 );
@@ -123,6 +147,23 @@ it('自分の人のページでは、題のない下書きを仮見出しで見�
 
 it('ほかの人のページには、自分の下書きの仮見出しを使わない', async () => {
   expect(draftTitles(await htmlOf(userPage('bob')))).toEqual(['無題', '無題']);
+});
+
+it('人のページのカードには、上に出ている書いた人をくり返さない', async () => {
+  const html = await htmlOf(userPage('alice'));
+  expect(html).toContain('アリス');
+  expect(html).not.toContain('href="/users/alice"');
+});
+
+it('人のページでも、「まず読んでほしいノート」がほかの人に引き継がれていれば、書いた人を出す', async () => {
+  const pickedNotes = [{ ...untitled('n-9'), author: bob }];
+  vi.spyOn(api.users, 'get').mockResolvedValueOnce({
+    ...alice,
+    ...profile,
+    pickedNotes: pickedNotes as never[],
+  });
+  const html = await htmlOf(userPage('alice'));
+  expect(html.match(/href="\/users\/[a-z]+"/g)).toEqual(['href="/users/bob"']);
 });
 
 it('題のないノートを薄く出すのは、仮見出しのときだけにする', async () => {

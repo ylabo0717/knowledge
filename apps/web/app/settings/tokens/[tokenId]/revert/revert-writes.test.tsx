@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../../../i18n/testing';
-import type { TokenWrite } from '../../../../../lib/api';
+import type { TokenWrite, TokenWritePreview } from '../../../../../lib/api';
 import { wasTrashed } from '../../../../../lib/trashed-notes';
 
 const revert = vi.hoisted(() => vi.fn());
@@ -13,13 +13,21 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 
 import { RevertWrites } from './revert-writes';
 
-const note = (id: string, action: TokenWrite['action']) =>
-  ({ id, title: `題 ${id}`, action, published: false }) as TokenWrite;
+const note = (id: string, action: TokenWrite['action']) => ({
+  id,
+  title: `題 ${id}`,
+  action,
+  published: false,
+  opening: null,
+  provisionalTitle: null,
+  revision: 1,
+  updatedAt: '2026-12-27T00:00:00Z',
+});
 const written = [note('n-new', 'trash'), note('n-old', 'restore')];
 
 let root: Root;
 let container: HTMLElement;
-const render = (notes: TokenWrite[]) =>
+const render = (notes: TokenWritePreview[]) =>
   act(async () =>
     root.render(
       <WithMessages>
@@ -53,6 +61,31 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it('同じ題でも書き出しを見て対象を絞り、確認した版だけを送る', async () => {
+  await render(
+    written.map((item, i) => ({
+      ...item,
+      title: '西日本週報',
+      opening: i === 0 ? '福岡' : '佐賀',
+      revision: 1,
+    })),
+  );
+  expect(container.textContent).toContain('福岡');
+  expect(container.textContent).toContain('佐賀');
+  const boxes = container.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
+  await act(async () => boxes[0]?.click());
+  await act(async () => container.querySelector('button')?.click());
+  const dialog = document.querySelector('[role=alertdialog]');
+  expect(dialog?.textContent).toContain('佐賀');
+  expect(dialog?.textContent).not.toContain('福岡');
+  await act(async () => [...(dialog?.querySelectorAll('button') ?? [])].at(-1)?.click());
+  expect(revert).toHaveBeenCalledWith({
+    tokenId: 't-1',
+    since: null,
+    selected: [{ id: 'n-old', revision: 1 }],
+  });
+});
+
 it('まとめて戻したら、「戻る」で前の一覧やノートを古いまま出さないよう読み直し、したことは残す', async () => {
   await revertAll();
   expect(refresh).toHaveBeenCalledOnce();
@@ -74,4 +107,77 @@ it('戻せなければ読み直さない', async () => {
 it('戻す書き込みがなければ、ないことを出す', async () => {
   await render([]);
   expect(container.textContent).toContain('書き込みはない');
+});
+
+it('あとから編集された件数を確認でき、結果にも変更しないノートと再公開の案内が残る', async () => {
+  const unchanged = [note('later', 'keep'), { ...note('public', 'republish'), published: true }];
+  await render([...written, ...unchanged]);
+  await act(async () => container.querySelector('button')?.click());
+  const dialog = document.querySelector('[role=alertdialog]');
+  expect(dialog?.textContent).toContain('あとから編集された 1 件は変更しません');
+  await act(async () => [...(dialog?.querySelectorAll('button') ?? [])].at(-1)?.click());
+  await render(unchanged);
+  expect(container.textContent).toContain('題 later');
+  expect(container.querySelector('a[href="/notes/public/edit"]')?.textContent).toContain(
+    '題 public',
+  );
+  expect(container.querySelector('[role=status]')?.textContent).toContain('1 件は変更していません');
+});
+
+it('別のタブで先に戻した場合、読み直して候補がなくなっても理由を残す', async () => {
+  revert.mockResolvedValue({ notes: [] });
+  await revertAll();
+  expect(refresh).toHaveBeenCalledOnce();
+  for (const remaining of [[], [note('later', 'keep')]]) {
+    await render(remaining);
+    expect(container.textContent).toContain('選んだノートはもう対象にありません');
+  }
+});
+
+it('ゴミ箱に移した無題のノートと変更しないノートを、再読み込み後も照合できる', async () => {
+  const trash = {
+    ...note('saga', 'trash'),
+    title: '',
+    provisionalTitle: '西日本週報',
+    opening: '佐賀',
+  };
+  const keep = { ...note('held', 'keep'), title: '', provisionalTitle: '東日本週報' };
+  await render([trash, keep]);
+  revert.mockResolvedValue({
+    notes: [{ id: trash.id, title: '', action: 'trash', published: false }],
+  });
+  await revertAll();
+  await render([keep]);
+  expect(container.textContent).toContain('西日本週報');
+  expect(container.textContent).toContain('佐賀');
+  expect(container.textContent).toContain('#saga');
+  expect(container.textContent).toContain('東日本週報');
+});
+
+it('選択後に編集された無題の原稿は、変更しなかった結果に最新の仮見出しと書き出しを一度だけ出す', async () => {
+  const original = {
+    ...note('saga', 'trash'),
+    title: '',
+    provisionalTitle: '西日本週報',
+    opening: '佐賀',
+  };
+  await render([original]);
+  revert.mockResolvedValue({
+    notes: [{ id: original.id, title: '', action: 'keep', published: false }],
+  });
+  await revertAll();
+  await render([
+    {
+      ...original,
+      action: 'keep',
+      revision: 2,
+      provisionalTitle: '九州週報',
+      opening: '佐賀の訂正',
+    },
+  ]);
+  expect(container.querySelectorAll('li')).toHaveLength(1);
+  expect(container.textContent).toContain('九州週報');
+  expect(container.textContent).toContain('佐賀の訂正');
+  expect(container.textContent).not.toContain('西日本週報');
+  expect(container.textContent).toContain('変更していません');
 });

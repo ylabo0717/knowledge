@@ -5,6 +5,7 @@ import type { NoteDraft } from './api';
 import { createdEvent, updatedEvent } from './save-events';
 
 const draft: NoteDraft = {
+  createdByType: 'human',
   id: 'n1',
   title: '題',
   tags: [],

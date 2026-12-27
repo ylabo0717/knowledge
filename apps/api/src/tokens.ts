@@ -69,14 +69,23 @@ export function tokensRouter(deps: AppDeps) {
         const since = input.since === undefined ? null : new Date(input.since);
         const found = await listTokenWrites(deps, context.viewer, input.tokenId, since);
         if (found === null) throw errors.TOKEN_NOT_FOUND();
-        return found;
+        return {
+          ...found,
+          notes: found.notes.map((note) => ({ ...note, updatedAt: note.updatedAt.toISOString() })),
+        };
       }),
     revert: os.me.tokens.revert
       .use(signedIn(deps))
       .use(requireSession)
       .handler(async ({ context, input, errors }) => {
         const since = input.since === null ? null : new Date(input.since);
-        const notes = await revertTokenWrites(deps, context.viewer, input.tokenId, since);
+        const notes = await revertTokenWrites(
+          deps,
+          context.viewer,
+          input.tokenId,
+          since,
+          input.selected,
+        );
         if (notes === null) throw errors.TOKEN_NOT_FOUND();
         return { notes };
       }),

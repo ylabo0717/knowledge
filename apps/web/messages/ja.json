@@ -1252,9 +1252,7 @@
   "NoteReach": {
     "readers": "{readers, number} 人に読まれました",
     "readersToday": "今日 +{readersToday, number}",
-    "aiReferences": "AI からの参照 {aiReferences, number} 回",
-    "backlinks": "リンク {backlinks, number} 件",
-    "likes": "いいね {likeCount, number}"
+    "aiReferences": "AI からの参照 {aiReferences, number} 回"
   },
   "BodyCards": {
     "kind": {
@@ -1437,6 +1435,7 @@
     "tags": "タグ",
     "emoji": "絵文字",
     "aiGenerated": "AI 生成",
+    "integrationHint": "この下書きは連携で作成されました。AI が本文の半分以上を書いた場合は、編集画面でチェックを入れてください。人が書いた文章の転載や、構成案の作成、翻訳、誤字の修正だけなら、チェックを外してください。",
     "aiGeneratedHint": "AI が本文の半分以上を書いた場合は、編集画面でチェックを入れてください。構成案の作成、翻訳、誤字の修正だけに利用した場合は不要です。",
     "attachments": "添付",
     "appearance": "公開したときの見た目",
@@ -2122,6 +2121,9 @@
     "configKeys": "項目名はクライアントによって違うことがあります。接続できない場合は、クライアントの説明書で HTTP（Streamable HTTP）のサーバーの設定方法を確認してください。",
     "configSecret": "設定にはトークンの値が入るため、ほかの人と共有するファイルには貼り付けないでください。",
     "copyHeader": "ヘッダーをコピー",
+    "verify": "接続を確認する",
+    "verifyCall": "設定を保存したら、AI エージェントに「locale に ja を指定して list_manual を呼び出して」と頼みます。使い方のページの一覧（pages）が返れば接続できています。「統計のみ」の場合は、代わりに list_usage_metrics を引数なしで呼び出します。指標の一覧が返れば接続できています。",
+    "verifyUsage": "トークンを安全な場所に保存してから、この画面を再読み込みしてください。一覧で管理番号が一致するトークンの「最終利用」を確認できます。短い間隔で使うと、時刻が変わらないことがあります。",
     "apiTitle": "スクリプトやほかのシステムから使う（API）",
     "api": "REST API も同じトークンで使えます。次の URL に操作のパスを続け、その下のヘッダーを付けて呼び出してください。",
     "copyApiUrl": "API の URL をコピー",
@@ -2153,7 +2155,7 @@
   "RevertTokenWrites": {
     "title": "トークンで書き込んだ内容を戻す",
     "back": "AI とつなぐ（MCP）",
-    "guide": "トークン「{name}」で書き込んだ内容を、ノートごとに書く前の状態へまとめて戻します。コメントは対象外です。",
+    "guide": "トークン「{name}」で書き込んだ内容を、ノートごとに書く前の状態へ戻します。残すノートはチェックを外してください。コメントは対象外です。",
     "periods": "対象の期間",
     "period": {
       "hour": "過去 1 時間",
@@ -2164,9 +2166,13 @@
     "none": "この期間に、戻せる書き込みはありません。期間を変更すると見つかることがあります。"
   },
   "RevertWrites": {
+    "changed": "選んだノートはもう対象にありません。一覧を確認してください。",
+    "include": "戻す対象 {title} {opening} #{id}",
+    "target": "戻す対象",
+    "selected": "選んだノートを戻す",
     "failed": "書き込みを戻せませんでした。もう一度試してください。",
     "revert": "まとめて戻す",
-    "confirmTitle": "書き込みをまとめて戻しますか？",
+    "confirmTitle": "選んだ書き込みを戻しますか？",
     "confirm": "{restore, plural, =0 {} other {# 件の下書きを、書く前の内容に戻します。}}{trash, plural, =0 {} other {トークンで作成した # 件のノートを、ゴミ箱へ移動します。}}{keep, plural, =0 {} other {あとから編集された # 件は変更しません。}}",
     "undo": "戻す前の内容は変更履歴に残り、ゴミ箱のノートは完全に削除されるまで元に戻せます。",
     "cancel": "キャンセル",

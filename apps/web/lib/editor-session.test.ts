@@ -29,6 +29,7 @@ import { asksBeforeUnload } from './testing/asks-before-unload';
 import { until } from './testing/until';
 
 const note = (id: string, version: number, markdown: string): NoteDraft => ({
+  createdByType: 'human',
   id,
   title: '手順書',
   tags: [],

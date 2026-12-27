@@ -25,6 +25,7 @@ const ID_A = '0b8f7c2e-1d3a-4c5b-9e6f-7a8b9c0d1e2f';
 const ID_B = '1c9e8d3f-2e4b-4d6c-8f7a-8b9cad0e1f30';
 
 const note = (over: Partial<NoteDraft> = {}): NoteDraft => ({
+  createdByType: 'human',
   id: 'n1',
   title: '手順書',
   tags: [],

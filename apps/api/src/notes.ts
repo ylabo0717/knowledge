@@ -195,6 +195,7 @@ function toDraftOutput(draft: NoteDraft, secrets: SecretScan): z.input<typeof no
     version: draft.version,
     publishedRevision: draft.publishedRevision,
     hasUnpublishedChanges: draft.hasUnpublishedChanges,
+    createdByType: draft.createdByType,
     lastEditedByType: draft.lastEditedByType,
     acceptsComments: draft.acceptsComments,
     secrets,
@@ -262,11 +263,16 @@ function toConnectionsOutput({
   };
 }
 
-function toTrashedOutput({ note, provisionalTitle }: TrashListItem): z.input<typeof trashedNote> {
+function toTrashedOutput({
+  note,
+  provisionalTitle,
+  opening,
+}: TrashListItem): z.input<typeof trashedNote> {
   return {
     id: note.id,
     title: note.title,
     provisionalTitle,
+    opening,
     visibility: note.visibility,
     readers: note.readers,
     coEditors: note.coEditors,

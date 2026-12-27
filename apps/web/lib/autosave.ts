@@ -54,6 +54,7 @@ type CoEditorChange = Pick<NoteDraft, 'visibility' | 'coEditors'>;
 type NoteRef = Pick<
   NoteDraft,
   | 'id'
+  | 'createdByType'
   | 'version'
   | 'visibility'
   | 'publishedRevision'
@@ -414,6 +415,7 @@ const unsaved = (state: Pick<AutosaveState, 'note' | 'draft' | 'saved' | 'update
 /** 下書きの応答を、保存したノートを指すものにする */
 export const refOf = (note: NoteDraft): NoteRef => ({
   id: note.id,
+  createdByType: note.createdByType,
   version: note.version,
   visibility: note.visibility,
   publishedRevision: note.publishedRevision,
@@ -1223,12 +1225,17 @@ export const targetLabel = (
     closed: publicationAudience(target).closed,
   });
 
-/** 画面に出す公開の状態（文言は Editor の publication）。作る前は出さない */
+/**
+ * 画面に出す公開の状態（文言は Editor の publication）。作る前は出さない。
+ * 公開中の版から変えていなければ、すぐ隣に公開先の「バージョン N を公開中」が出ているので、ここでは出さない。
+ * ほかの画面で初めて公開した最新を読み込んだあとは、公開先を確かめ直すまで隣に出ないので、ここで伝える
+ */
 export function publicationLabel(
   state: AutosaveState,
 ): 'unpublished' | 'published' | 'changed' | null {
   const { note } = state;
   if (note.id === null) return null;
   if (note.publishedRevision === null) return 'unpublished';
-  return hasUnpublished(state, note) ? 'changed' : 'published';
+  if (hasUnpublished(state, note)) return 'changed';
+  return state.target.publishedRevision === null ? 'published' : null;
 }
