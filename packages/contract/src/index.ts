@@ -638,22 +638,30 @@ export function bareUrlBeforeCjk(text: string): string | undefined {
   if (head === undefined || domain.split('.').slice(-2).join('').includes('_')) return undefined;
   BARE_URL_REST.lastIndex = head.length;
   const [, rest = '', stop = ''] = BARE_URL_REST.exec(text) ?? [];
-  let end = head.length + rest.length;
+  const end = head.length + rest.length;
   if (stop === '' && !WIDE_PUNCTUATION.test(text[end - 1] ?? '')) return undefined;
   if (rest === '' && /[.-]$/.test(domain) && /\p{L}/u.test(stop)) return undefined;
-  let opened = rest.split('(').length - 1;
-  let closed = rest.split(')').length - 1;
-  for (; end > prefix.length; end--) {
+  const target = trimBareUrlEnd(text.slice(prefix.length, end));
+  return target === '' ? undefined : prefix + target;
+}
+
+/** 文中に直接書いた URL の末尾から、句読点や Markdown の記号を除く */
+export function trimBareUrlEnd(text: string): string {
+  let opened = text.split('(').length - 1;
+  let closed = text.split(')').length - 1;
+  let end = text.length;
+  for (; end > 0; end--) {
     const last = text[end - 1] ?? '';
     // 開きと組になる閉じ括弧（/wiki/A_(B)）までが URL
     if (last === ')' && closed <= opened) break;
     // &gt; のような文字参照は、GFM と同じくまとめて除く
-    if (last === ';') end -= /&[a-z]+(?=;$)/i.exec(text.slice(end - 32, end))?.[0].length ?? 0;
+    if (last === ';')
+      end -= /&[a-z]+(?=;$)/i.exec(text.slice(Math.max(0, end - 32), end))?.[0].length ?? 0;
     if (!BARE_URL_TRAIL.includes(last) && !WIDE_PUNCTUATION.test(last)) break;
     if (last === '(') opened--;
     if (last === ')') closed--;
   }
-  return end === prefix.length ? undefined : text.slice(0, end);
+  return text.slice(0, end);
 }
 
 /** 囲みの内側にある約物と記号。強調の記号（* _ ~）は、入れ子の囲みかもしれないので除く */
@@ -6453,7 +6461,7 @@ export const notesZip = reader
     path: '/notes.zip',
     summary: '公開ノートの一括の書き出し（ZIP）',
     description:
-      'すべての公開ノートの公開中の版を、1 件 1 ファイルの Markdown（番号.md）にした ZIP で返す。ファイルの先頭の YAML に、ID・番号・題・URL・書いた人・タグ・公開した日時・AI 生成の印・最後に書いたのが人か AI か・状態を書き、続けて本文をそのまま入れる。だれが頼んでも同じ中身で、頼んだ人の非公開ノートと下書き、添付ファイルは入れない。どのノートの閲覧にも数えないが、書き出したことは監査ログ（GET /admin/audit-logs）に残す',
+      'すべての公開ノートの公開中の版を、1 件 1 ファイルの Markdown（番号.md）にした ZIP で返す。ファイルの先頭の YAML に、ID・番号・題・URL・書いた人・タグ・公開した日時・AI 生成の印・最後に書いたのが人か AI か・状態を書き、続けて本文をそのまま入れる。本文にこのサイトの添付ファイルのパスがあれば、YAML の omitted_attachments に元のファイルの絶対 URL を出てきた順に重複なく並べる。開くにはログインと閲覧権限が必要。だれが頼んでも同じ中身で、頼んだ人の非公開ノートと下書き、添付ファイルは入れない。どのノートの閲覧にも数えないが、書き出したことは監査ログ（GET /admin/audit-logs）に残す',
     tags: ['notes'],
   })
   .errors({
