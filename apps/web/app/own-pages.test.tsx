@@ -27,6 +27,7 @@ const api = {
   me: {
     get: async () => ({ ...alice, ...profile }),
     insights: async () => ({
+      inheritedCount: 0,
       contributions: [],
       contributionPeriod: { from: '2025-11-27', to: '2026-11-26' },
       months: [],
@@ -111,6 +112,26 @@ it('マイページの「自分のノート」は、自分のノートの一覧�
   const html = await htmlOf(<MyPage />);
   const [, href] = /<a [^>]*href="([^"]*)"[^>]*>(?:(?!<\/a>).)*自分のノート/.exec(html) ?? [];
   expect(href).toBe('/me/notes');
+});
+
+it('担当する4件のうち引き継ぎ3件と現在全員に公開している3件を区別する', async () => {
+  const insights = await api.me.insights();
+  vi.spyOn(api.me, 'insights').mockResolvedValueOnce({
+    ...insights,
+    inheritedCount: 3,
+    notes: [1, 2, 3, 4].map((number) => ({
+      ...untitled(`n-${number}`),
+      number,
+      createdAt: '2026-06-01T00:00:00Z',
+      published: true,
+      visibility: number === 1 ? 'private' : 'public',
+      readers: 0,
+      aiReferences: 0,
+      backlinks: 0,
+    })) as never[],
+  });
+  const html = await htmlOf(<MyPage />);
+  expect(html).toContain('自分が作成 1 件、引き継ぎ 3 件。現在、全員に公開中 3 件。');
 });
 
 it('12 月と 1 月に上で知らせている年のふりかえりは、下の年の並びにくり返さない', async () => {
