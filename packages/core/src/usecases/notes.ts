@@ -1467,13 +1467,19 @@ export async function listTrash(
 ): Promise<TrashListItem[]> {
   const trashed = await deps.notes.listTrash(viewer.userId);
   return Promise.all(
-    trashed.map(async (note) => {
-      const candidate = note.title.trim() === '' ? provisionalTitleOf(note.body) : null;
-      const opening = viewer.kind === 'session' ? openingOf(note) : null;
-      const shown = (candidate !== null || opening !== null) && (await showsBody(deps, note));
-      return { note, provisionalTitle: shown ? candidate : null, opening: shown ? opening : null };
-    }),
+    trashed.map(async (note) => ({ note, ...(await recoveryPreview(deps, viewer, note)) })),
   );
+}
+
+export async function recoveryPreview(
+  deps: Pick<NoteDeps, 'secrets'>,
+  viewer: Viewer,
+  note: Pick<NoteDraft, 'title' | 'body'>,
+) {
+  const provisionalTitle = note.title.trim() === '' ? provisionalTitleOf(note.body) : null;
+  const opening = viewer.kind === 'session' ? openingOf(note) : null;
+  const shown = (provisionalTitle !== null || opening !== null) && (await showsBody(deps, note));
+  return shown ? { provisionalTitle, opening } : { provisionalTitle: null, opening: null };
 }
 
 /** 自分の下書きの一覧の 1 件。provisionalTitle は題のない下書きの仮見出しで、題があるか出せなければ null */
@@ -1723,7 +1729,7 @@ export async function countOwnNotes(
 }
 
 /** 本文の断片を一覧に出してよいか。秘密情報のおそれがあるか調べきれなければ出さない（下書きの secrets と同じ検査） */
-export async function showsBody(
+async function showsBody(
   deps: Pick<NoteDeps, 'secrets'>,
   draft: Pick<NoteDraft, 'body'>,
 ): Promise<boolean> {

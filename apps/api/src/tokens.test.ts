@@ -450,6 +450,16 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
     };
   }
 
+  it('無題の下書きも、取り消し前とゴミ箱で同じ仮見出しと書き出しを返す', async () => {
+    const s = await scene();
+    const id = await s.create(s.ai, '', '# 西日本週報\n佐賀');
+    const preview = { id, provisionalTitle: '西日本週報', opening: '佐賀' };
+    expect(await s.writes()).toMatchObject([preview]);
+    await s.revert();
+    const trash = await s.call('GET', '/trash', s.alice);
+    expect(await trash.json()).toMatchObject({ notes: [preview] });
+  });
+
   it('同時刻の同名の下書きから選んだ版だけを戻す。別トークンと確認後に変わった版は残す', async () => {
     const s = await scene();
     const fukuoka = await s.create(s.ai, '西日本週報', '福岡');

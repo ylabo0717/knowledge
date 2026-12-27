@@ -2385,7 +2385,7 @@ export const tokenWrite = z.object({
 });
 
 export const tokenWritePreview = tokenWrite.extend({
-  opening: z.string().nullable(),
+  ...trashedNote.pick({ opening: true, provisionalTitle: true }).shape,
   updatedAt: noteDraft.shape.updatedAt,
   revision: z.number().int().positive(),
 });

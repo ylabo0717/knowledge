@@ -19,6 +19,7 @@ const note = (id: string, action: TokenWrite['action']) => ({
   action,
   published: false,
   opening: null,
+  provisionalTitle: null,
   revision: 1,
   updatedAt: '2026-12-27T00:00:00Z',
 });
@@ -106,4 +107,29 @@ it('戻せなければ読み直さない', async () => {
 it('戻す書き込みがなければ、ないことを出す', async () => {
   await render([]);
   expect(container.textContent).toContain('書き込みはない');
+});
+
+it('あとから編集された件数を確認でき、結果にも変更しないノートと再公開の案内が残る', async () => {
+  const unchanged = [note('later', 'keep'), { ...note('public', 'republish'), published: true }];
+  await render([...written, ...unchanged]);
+  await act(async () => container.querySelector('button')?.click());
+  const dialog = document.querySelector('[role=alertdialog]');
+  expect(dialog?.textContent).toContain('あとから編集された 1 件は変更しません');
+  await act(async () => [...(dialog?.querySelectorAll('button') ?? [])].at(-1)?.click());
+  await render(unchanged);
+  expect(container.textContent).toContain('題 later');
+  expect(container.querySelector('a[href="/notes/public/edit"]')?.textContent).toContain(
+    '題 public',
+  );
+  expect(container.querySelector('[role=status]')?.textContent).toContain('1 件は変更していません');
+});
+
+it('別のタブで先に戻した場合、読み直して候補がなくなっても理由を残す', async () => {
+  revert.mockResolvedValue({ notes: [] });
+  await revertAll();
+  expect(refresh).toHaveBeenCalledOnce();
+  for (const remaining of [[], [note('later', 'keep')]]) {
+    await render(remaining);
+    expect(container.textContent).toContain('選んだノートはもう対象にありません');
+  }
 });

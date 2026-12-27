@@ -1,4 +1,4 @@
-import { provisionalTitleOf, type SessionViewer } from '../domain/note.js';
+import type { SessionViewer } from '../domain/note.js';
 import type {
   ApiTokenRepository,
   Clock,
@@ -7,7 +7,13 @@ import type {
   NoteRepository,
   TokenWrittenNote,
 } from '../ports/index.js';
-import { EMPTY_CONTENT, moveToTrash, type NoteDeps, overwriteDraft, showsBody } from './notes.js';
+import {
+  EMPTY_CONTENT,
+  moveToTrash,
+  type NoteDeps,
+  overwriteDraft,
+  recoveryPreview,
+} from './notes.js';
 
 /*
  * トークンの書き込みをまとめて戻す。
@@ -75,7 +81,12 @@ export async function listTokenWrites(
   since: Date | null,
 ): Promise<{
   tokenName: string;
-  notes: (TokenWrite & { opening: string | null; revision: number; updatedAt: Date })[];
+  notes: (TokenWrite & {
+    provisionalTitle: string | null;
+    opening: string | null;
+    revision: number;
+    updatedAt: Date;
+  })[];
 } | null> {
   const tokenName = await deps.tokens.findName(viewer.userId, tokenId);
   if (tokenName === null) return null;
@@ -83,12 +94,11 @@ export async function listTokenWrites(
     tokenName,
     notes: await Promise.all(
       (await targets(deps, viewer, tokenId, since)).map(async ({ note, plan }) => {
-        const opening = provisionalTitleOf(note.body);
         return {
           ...plan,
           revision: note.latestRevision,
           updatedAt: note.updatedAt,
-          opening: opening !== null && (await showsBody(deps, note)) ? opening : null,
+          ...(await recoveryPreview(deps, viewer, note)),
         };
       }),
     ),

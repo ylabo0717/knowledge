@@ -24,7 +24,7 @@ import { Failure } from '../../../../failure-message';
 import { actions, badge, card, hint, noteList, notice, textLink } from '../../../../styles';
 
 /**
- * 戻す対象のノートの一覧と「まとめて戻す」。ダイアログで件数を確かめてから戻し、戻したあとは同じ場所に、したことを出す
+ * 残すノートのチェックを外し、ダイアログで選んだノートと件数を確かめてから戻す。戻したあとは同じ場所に結果を出す
  * （選んだあとにほかの書き込みがあったノートは変えないので、先に見せたものと違うことがある）。
  * 戻す書き込みがなければ none を出す。読み直して書き込みがなくなっても、したことは残す
  */
@@ -48,7 +48,10 @@ export function RevertWrites({
   const [excluded, setExcluded] = useState(() => new Set<string>());
   const candidates = notes.filter(({ action }) => action === 'trash' || action === 'restore');
   const selected = candidates.filter(({ id }) => !excluded.has(id));
-  const count = countWrites(done ?? selected);
+  const unchanged = notes.filter(({ action }) => action === 'keep' || action === 'republish');
+  const completedIds = new Set(done?.map((note) => note.id));
+  const resultNotes = done && [...done, ...unchanged.filter((note) => !completedIds.has(note.id))];
+  const count = countWrites(resultNotes ?? [...selected, ...unchanged]);
   const revertLabel = selected.length === candidates.length ? t('revert') : t('selected');
   function toggle(id: string) {
     setExcluded((before) => {
@@ -58,7 +61,6 @@ export function RevertWrites({
     });
   }
 
-  // 確かめるダイアログで「まとめて戻す」を押したときに呼ぶ。終わるまでダイアログが開いたままで、ほかの操作はできない
   async function revert() {
     setError(null);
     const result = await safe(
@@ -83,7 +85,6 @@ export function RevertWrites({
     router.refresh();
   }
 
-  if (!done && notes.length === 0) return <EmptyState>{none}</EmptyState>;
   return (
     <>
       <div role="status">
@@ -117,8 +118,8 @@ export function RevertWrites({
               <ul className="m-0 ps-5 wrap-anywhere">
                 {selected.map((note) => (
                   <li key={note.id}>
-                    {displayTitle(note.title)} · {note.opening} #{note.id} ·{' '}
-                    {t(`will.${note.action}`)}
+                    {displayTitle(note.provisionalTitle ?? note.title)} · {note.opening} #{note.id}{' '}
+                    · {t(`will.${note.action}`)}
                   </li>
                 ))}
               </ul>
@@ -135,37 +136,46 @@ export function RevertWrites({
               </div>
             </AlertDialogContent>
           </AlertDialog>
-          {error && <Failure className="mt-2 mb-0">{error}</Failure>}
         </div>
       )}
-      <ul className={noteList}>
-        {done
-          ? done.map((note) => <WrittenNote key={note.id} note={note} done />)
-          : notes.map((note) => (
-              <WrittenNote key={note.id} note={note} done={false}>
-                {(note.action === 'trash' || note.action === 'restore') && (
-                  <label className="flex items-center gap-2 wrap-anywhere">
-                    <input
-                      type="checkbox"
-                      checked={!excluded.has(note.id)}
-                      onChange={() => toggle(note.id)}
-                      aria-label={t('include', {
-                        title: displayTitle(note.title),
-                        opening: note.opening ?? '',
-                        id: note.id,
-                      })}
-                    />
-                    {t('target')}
-                  </label>
-                )}
-                {note.opening && <p className="m-0 wrap-anywhere">{note.opening}</p>}
-                <p className={`m-0 wrap-anywhere ${hint}`}>
-                  #{note.id} ·{' '}
-                  <time dateTime={note.updatedAt}>{formatDateTime(note.updatedAt)}</time>
-                </p>
-              </WrittenNote>
-            ))}
-      </ul>
+      {error && <Failure className="mt-2 mb-0">{error}</Failure>}
+      {!done && notes.length === 0 ? (
+        <EmptyState>{none}</EmptyState>
+      ) : (
+        <ul className={noteList}>
+          {resultNotes
+            ? resultNotes.map((note) => <WrittenNote key={note.id} note={note} done />)
+            : notes.map((note) => (
+                <WrittenNote
+                  key={note.id}
+                  note={note}
+                  done={false}
+                  provisionalTitle={note.provisionalTitle}
+                >
+                  {(note.action === 'trash' || note.action === 'restore') && (
+                    <label className="flex items-center gap-2 wrap-anywhere">
+                      <input
+                        type="checkbox"
+                        checked={!excluded.has(note.id)}
+                        onChange={() => toggle(note.id)}
+                        aria-label={t('include', {
+                          title: displayTitle(note.provisionalTitle ?? note.title),
+                          opening: note.opening ?? '',
+                          id: note.id,
+                        })}
+                      />
+                      {t('target')}
+                    </label>
+                  )}
+                  {note.opening && <p className="m-0 wrap-anywhere">{note.opening}</p>}
+                  <p className={`m-0 wrap-anywhere ${hint}`}>
+                    #{note.id} ·{' '}
+                    <time dateTime={note.updatedAt}>{formatDateTime(note.updatedAt)}</time>
+                  </p>
+                </WrittenNote>
+              ))}
+        </ul>
+      )}
     </>
   );
 }
@@ -174,15 +184,21 @@ function WrittenNote({
   note,
   done,
   children,
+  provisionalTitle,
 }: {
   note: TokenWrite;
   done: boolean;
   children?: ReactNode;
+  provisionalTitle?: string | null;
 }) {
   const t = useTranslations('RevertWrites');
   const { displayTitle } = useNoteWords();
   const { id, action, published } = note;
-  const title = <span className="wrap-anywhere font-semibold">{displayTitle(note.title)}</span>;
+  const title = (
+    <span className="wrap-anywhere font-semibold">
+      {displayTitle(provisionalTitle ?? note.title)}
+    </span>
+  );
   const path = `/notes/${encodeURIComponent(id)}`;
   const toPublish = action === 'republish' || (done && action === 'restore');
   return (

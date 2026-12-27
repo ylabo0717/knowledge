@@ -31,7 +31,7 @@ What others see hasn't changed yet. In the editor, select **Review changes** and
 
 ## Delete a note
 
-When you select **Move to trash**, the note goes to the trash and others can no longer see it.
+When you select **Move to trash**, the note goes to the trash and others can no longer see it. Use the opening line and ID to tell notes with the same title apart.
 
 ![The trash, with numbers on Restore and Permanently delete](/manual/en/edit-and-delete-trash.png)
 
