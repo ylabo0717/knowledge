@@ -46,6 +46,12 @@ describe('本番の compose.yaml', () => {
     }
   });
 
+  it('添付した HTML のスクリプトを止める設定を、HTML を返す API に渡す', () => {
+    expect(composeOf('api')).toMatch(
+      /^ +HTML_ATTACHMENT_SCRIPTS: \$\{HTML_ATTACHMENT_SCRIPTS:-\}$/m,
+    );
+  });
+
   it('ログには、どのサービスでも大きさの上限がある（なければディスクを使い切り、DB ごと止まる）', () => {
     expect(serviceNames).toContain('postgres');
     expect(serviceNames.filter((name) => !/^ +logging: \*logging$/m.test(composeOf(name)))).toEqual(

@@ -61,18 +61,24 @@ const codeFingerprint = ({ diff }) =>
       .filter((line) => !line.startsWith('index ')),
   );
 
-/** 画面の文言と、メールの文面を書く中核。画面のコードに直に書いた日本語は pnpm lint が落とすので見ない */
+/**
+ * 画面の文言と、メールの文面を書く中核と、画面に出ることのある文を返す API（エラーの文、投稿された HTML に足す知らせ）。
+ * 画面のコードに直に書いた日本語は pnpm lint が落とすので見ない。AI エージェントへの案内（mcp.ts）と API の仕様書（openapi.ts）は、画面に出ない
+ */
 const WORDING_PATHS = [
   ':(top)apps/web/messages/ja.json',
   ':(top)packages/core/src',
+  ':(top)apps/api/src',
+  ':(top,exclude)apps/api/src/mcp.ts',
+  ':(top,exclude)apps/api/src/openapi.ts',
   ':(top,exclude)packages/core/src/verification',
   ':(top,exclude,glob)**/*.test.ts',
   ':(top,exclude,glob)**/*.bench.ts',
 ];
 
-/** 日本語の文字列がある行か。約物や矢印だけの文も拾うため、ASCII と英文の引用符・ダッシュのほかの文字で見分ける（「…」は日本語でも使うので、英文でも拾う）。コメントと、画面に出ない例外の文は除く */
+/** 日本語の文字列がある行か。約物や矢印だけの文も拾うため、ASCII と英文の引用符・ダッシュのほかの文字で見分ける（「…」は日本語でも使うので、英文でも拾う）。コメントと、画面に出ない例外とログの文は除く */
 const hasWording = (line) =>
-  !/^\s*(\/\/|\/?\*)|\bError\(/.test(line) &&
+  !/^\s*(\/\/|\/?\*)|\bError\(|\blogger\./.test(line) &&
   /[^ -~\t‘’“”–—]/.test(line.replace(/\s\/\/\s.*$/, ''));
 
 /** 1 つのファイルの、足した・変えた文章の行。ほかのコードを変えても、消しただけでも変わらない */

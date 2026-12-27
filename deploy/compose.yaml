@@ -193,6 +193,8 @@ services:
       EMBEDDING_MIN_SIMILARITY: ${EMBEDDING_MIN_SIMILARITY:-}
       # 管理画面で決める送り先を限るホスト（deploy/README.md の「送信先を限る」）。API は決めるときと検索語を送るとき、ジョブ処理は送るときに照合する
       OUTBOUND_ALLOWED_HOSTS: ${OUTBOUND_ALLOWED_HOSTS:-}
+      # 添付した HTML のスクリプトを動かすか（deploy/README.md の「添付した HTML の表示」）
+      HTML_ATTACHMENT_SCRIPTS: ${HTML_ATTACHMENT_SCRIPTS:-}
 
   worker:
     logging: *logging

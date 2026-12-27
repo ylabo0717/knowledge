@@ -453,6 +453,21 @@ it('英語の文と、例外の文・設計の検査・ベンチマークの日�
   expect(run(['wording']).stdout).toBe('');
 });
 
+it('API が返すエラーの文と、投稿された HTML に足す知らせも見直す', () => {
+  commit('apps/api/src/files.ts', "const problem = { message: 'ファイルが見つかりません' };\n");
+  commit('apps/api/src/html-frame.ts', "export const notice = '画面に出る知らせ';\n");
+  expect(run(['wording']).stdout).toBe(
+    "const problem = { message: 'ファイルが見つかりません' };\nexport const notice = '画面に出る知らせ';\n",
+  );
+});
+
+it('API のログと、AI エージェントへの案内と、仕様書の日本語は見直さない', () => {
+  commit('apps/api/src/app.ts', "logger.error('想定外のエラー', { error });\n");
+  commit('apps/api/src/mcp.ts', "export const instructions = 'ツールの案内';\n");
+  commit('apps/api/src/openapi.ts', "export const DESCRIPTION = '仕様の説明';\n");
+  expect(run(['wording']).stdout).toBe('');
+});
+
 it('見直す文章として、足した文と変えた文だけを出す', () => {
   git('switch', 'main');
   commit(JA, '{\n  "a": "前からある文",\n  "b": "前の文"\n}\n');

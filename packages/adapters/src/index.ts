@@ -13,6 +13,7 @@ export { memorySemanticSearch } from './embedding/memory.js';
 export { semanticSearchFromEnv, TeiConnector } from './embedding/tei.js';
 export {
   databaseUrlFromEnv,
+  flagFromEnv,
   loginSettingsFromEnv,
   outboundPolicyFromEnv,
   requiredFromEnv,

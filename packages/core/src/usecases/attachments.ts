@@ -214,13 +214,35 @@ export async function readAttachment(
   id: string,
   variant?: AttachmentVariant,
 ): Promise<{ attachment: Attachment; contentType: string; body: Uint8Array } | null> {
+  const found = await findSource(deps, viewer, id, variant);
+  if (found === null) return null;
+  const { attachment, source } = found;
+  const body = await readBody(deps.storage, id, source.storageKey);
+  return { attachment, contentType: source.contentType, body };
+}
+
+/** readAttachment で読めるか。本体は取りに行かない */
+export async function canReadAttachment(
+  deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments'>,
+  viewer: Viewer,
+  id: string,
+  variant?: AttachmentVariant,
+): Promise<boolean> {
+  return (await findSource(deps, viewer, id, variant)) !== null;
+}
+
+/** 読める添付と、その保存先のキーと種類。読めないか、variant がなければ null */
+async function findSource(
+  deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments'>,
+  viewer: Viewer,
+  id: string,
+  variant?: AttachmentVariant,
+) {
   const attachment = await findReadable(deps, viewer, id);
   if (attachment === null) return null;
   const source =
     variant === undefined ? attachment : await findVariant(deps, attachment.id, variant);
-  if (source === null) return null;
-  const { storageKey, contentType } = source;
-  return { attachment, contentType, body: await readBody(deps.storage, id, storageKey) };
+  return source && { attachment, source };
 }
 
 /** 本体の代わりに作ったものの、保存先のキーと種類。まだ作っていないか、作れない種類なら null */

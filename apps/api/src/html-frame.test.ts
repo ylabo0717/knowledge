@@ -6,7 +6,7 @@ import { htmlFrameResponse } from './html-frame.js';
 describe('投稿された HTML の中のリンク', () => {
   /** 応答の HTML を開いて #link を押したあとの、リンクの target と rel */
   const click = async (html: string) => {
-    const response = htmlFrameResponse(new TextEncoder().encode(html), 'no-store');
+    const response = htmlFrameResponse(new TextEncoder().encode(html));
     const { window } = new JSDOM(await response.text(), {
       url: 'https://knowledge.example/html/1',
       runScripts: 'dangerously',
@@ -43,5 +43,81 @@ describe('投稿された HTML の中のリンク', () => {
     ['href がない', '<a id="link">x</a>'],
   ])('そのほかのリンクには手を加えない: %s', async (_, html) => {
     expect(await click(html)).toEqual(untouched);
+  });
+});
+
+describe('スクリプトを止めた HTML', () => {
+  /** 応答の HTML を、その文字コードで読んだブラウザーの中の要素 */
+  const opened = async (html: Buffer, charset = 'utf-8') => {
+    const response = htmlFrameResponse(html, true);
+    const text = new TextDecoder(charset).decode(await response.arrayBuffer());
+    return new JSDOM(text).window.document;
+  };
+
+  it.each([
+    ['先読み', '<link rel="prerender" href="//example.com">'],
+    ['大文字の先読み', '<LINK/rel="preconnect" href="//example.com">'],
+  ])('CSP で止まらない先読みをさせない: %s', async (_, tag) => {
+    const document = await opened(Buffer.from(`<!doctype html>${tag}<p>本文</p>`));
+    expect(document.querySelector('link').rel).toBe('stylesheet');
+  });
+
+  it('ISO-2022-JP の文字の切り替えをはさんで、タグの名前を分けて書かせない', async () => {
+    const split = '<!doctype html><l\x1b(Bink rel="prerender" href="//example.com">';
+    expect((await opened(Buffer.from(split), 'iso-2022-jp')).querySelector('link')).toBeNull();
+  });
+
+  it.each([
+    ['行き先', '<iframe\nSRC="//example.com"></iframe>'],
+    ['中の文書', '<iframe srcdoc="&lt;link rel=prerender href=//example.com>"></iframe>'],
+  ])('枠を空にする: %s', async (_, tag) => {
+    const frame = (await opened(Buffer.from(`<!doctype html>${tag}`))).querySelector('iframe');
+    expect([frame.getAttribute('src'), frame.getAttribute('srcdoc')]).toEqual(['', '']);
+  });
+
+  it.each([
+    ['外部', '<a id="x" href="https://example.com/">x</a>'],
+    ['画像の地図', '<map><area target="_self" href="//example.com"></map>'],
+    ['SVG', '<svg><a xlink:href="//example.com"><text>x</text></a></svg>'],
+    ['節に見せかけた外部', '<a href="//example.com" href="#end">x</a>'],
+    ['属性の値に書いた節', `<a title=' href="#end' href="//example.com">x</a>`],
+    ['ほかの読み替えで引用符を閉じる', '<a title="<set href=//example.com " href="#end">x</a>'],
+    ['HTML では空白でない 0xA0', '<a \xa0href="#end" href="//example.com">x</a>'],
+  ])('リンクの行き先を消す: %s', async (_, tag) => {
+    const html = Buffer.from(`<!doctype html>${tag}`, 'latin1');
+    const link = (await opened(html, 'windows-1252')).querySelector('a, area');
+    expect([link.getAttribute('href'), link.getAttribute('target')]).toEqual(['#', '_blank']);
+  });
+
+  it('ページの中の節へのリンクは残す', async () => {
+    const document = await opened(Buffer.from('<!doctype html><a class="toc" href="#end">x</a>'));
+    expect(document.querySelector('a').outerHTML).toBe('<a class="toc" href="#end">x</a>');
+  });
+
+  it('SVG の動きでリンク先を替えさせない', async () => {
+    const link = '<svg><a href="#x"><set attributeName="href" to="//example.com"/></a></svg>';
+    const document = await opened(Buffer.from(`<!doctype html>${link}`));
+    expect(document.querySelector('set').getAttribute('attributeName')).toBe('');
+  });
+
+  it('分けて送る境目がタグのどの位置に来ても読み替え、スクリプトの知らせは終わりに 1 回だけ出す', async () => {
+    const tags = '<link rel="prerender" href="//example.com"><script></script>';
+    const doctype = '<!doctype html>';
+    // 1 MiB の境目を、1 文字ずつずらして tags の初めから終わりまで動かす
+    for (let before = 0; before <= tags.length; before++) {
+      const text = 'x'.repeat(1024 * 1024 - doctype.length - before);
+      const html = Buffer.from(`${doctype}${text}${tags}${text}`);
+      const body = await htmlFrameResponse(html, true).text();
+      const sent = body.slice(doctype.length).replaceAll(text, '');
+      expect(sent, `境目は tags の ${before} 文字目`).toMatch(
+        /^<link rel="stylesheet" rel="prerender" href="\/\/example.com"><script><\/script>\n<p style="[^"]*">[^<]*<br>[^<]*<\/p>\n$/,
+      );
+    }
+  });
+
+  it('ほかのバイトは変えない', async () => {
+    const html = Buffer.from([...Buffer.from('<!doctype html><p>'), 0x82, 0xa0, 0xff, 0x0a]);
+    const body = Buffer.from(await htmlFrameResponse(html, true).arrayBuffer());
+    expect(body.subarray(0, html.length)).toEqual(html);
   });
 });
