@@ -1089,6 +1089,7 @@
     }
   },
   "SectionLink": {
+    "original": "View the full text of version {from}",
     "revised": "This link points to “{heading}” in version {from}, but you're viewing version {to}. It may not be the same section.",
     "goTo": "Go to “{text}” in version {to}",
     "lost": "This note was updated after your search, so we couldn't find which section contains your search words. Choose a section from the contents or <a>search again</a>.",
@@ -1439,6 +1440,7 @@
     "checking": "{closed, select, yes {Checking whether the version was saved…} other {Checking the publish status…}}",
     "confirmAnyway": "{confirm} anyway",
     "linksFailed": "Couldn't check whether other people can open the linked notes.",
+    "sectionLinks": "The section links “{titles}” have no version. Adding a heading with the same name can change where they lead. Check the targets and copy the links beside the headings if needed.",
     "unresolvedLinks": "Choose a destination for {titles}. Retype [[ followed by the title and select a note by number. Otherwise the title will appear as plain text.",
     "closedLinks": "{links, plural, one {Some readers can't open # link} other {Some readers can't open # links}} because the linked notes are unpublished, shown only to some people, or deleted. Everyone who reads this note still sees the link text.",
     "target": {

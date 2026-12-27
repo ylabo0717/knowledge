@@ -1,5 +1,19 @@
 import type { Note } from './api';
 
+/** 目次とリンクの読み上げ名、改訂後の候補で同じ節を選べるよう、目次から深い見出しを除く前に本文全体で同名の順番を振る。 */
+export function headingLabels(names: string[]): string[] {
+  const totals = new Map<string, number>();
+  for (const name of names) totals.set(name, (totals.get(name) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return names.map((name) => {
+    const total = totals.get(name);
+    if (!total || total === 1) return name;
+    const index = (seen.get(name) ?? 0) + 1;
+    seen.set(name, index);
+    return `${name} (${index}/${total})`;
+  });
+}
+
 /** 目次の 1 項目。level はいちばん浅い見出しを 0 とした段（0〜2） */
 export interface TocItem {
   anchor: string;
@@ -18,9 +32,10 @@ const TOC_LEVELS = 3;
 export function tocItems(all: Note['headings']): TocItem[] {
   const headings = all.filter((heading) => heading.text.trim() !== '');
   const top = Math.min(...headings.map((heading) => heading.depth));
-  const items = headings
-    .filter((heading) => heading.depth < top + TOC_LEVELS)
-    .map(({ anchor, text, depth }) => ({ anchor, text, level: depth - top }));
+  const labels = headingLabels(headings.map((h) => h.text));
+  const items = headings.flatMap(({ anchor, text, depth }, i) =>
+    depth < top + TOC_LEVELS ? [{ anchor, text: labels[i] ?? text, level: depth - top }] : [],
+  );
   return items.length < 2 ? [] : items;
 }
 

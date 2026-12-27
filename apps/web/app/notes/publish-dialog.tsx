@@ -650,22 +650,46 @@ function usePreview(
 
 function UnresolvedLinks({ html }: { html: string }) {
   const t = useTranslations('Publish');
-  const titles = useMemo(() => {
-    if (!html.includes('wikilink-ambiguous') && !html.includes('wikilink-unavailable')) return [];
+  const { titles, sections } = useMemo(() => {
+    if (!html.includes('wikilink-') && !html.includes('#')) return { titles: [], sections: [] };
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    return [
+    const sections = new Set<string>();
+    for (const link of doc.querySelectorAll(
+      'a[href]:not(.heading-anchor):not([data-footnote-ref]):not([data-footnote-backref])',
+    )) {
+      const href = link.getAttribute('href') ?? '';
+      if (
+        !href.startsWith('#') &&
+        !href.startsWith('/notes/') &&
+        !href.startsWith(`${location.origin}/notes/`)
+      )
+        continue;
+      const target = new URL(href, location.origin);
+      if (target.hash && (href.startsWith('#') || /^\/notes\/[^/]+\/?$/.test(target.pathname)))
+        sections.add(link.textContent.trim() || target.hash);
+    }
+    const titles = [
       ...new Set(
         [...doc.querySelectorAll('span.wikilink-ambiguous,span.wikilink-unavailable')].map(
           (node) => node.textContent,
         ),
       ),
     ];
+    return { titles, sections: [...sections] };
   }, [html]);
-  if (!titles.length) return null;
   return (
-    <p className={alert} role="note">
-      {t('unresolvedLinks', { titles: titles.join(' / ') })}
-    </p>
+    <>
+      {titles.length > 0 && (
+        <p className={alert} role="note">
+          {t('unresolvedLinks', { titles: titles.join(' / ') })}
+        </p>
+      )}
+      {sections.length > 0 && (
+        <p className={alert} role="note">
+          {t('sectionLinks', { titles: sections.join(' / ') })}
+        </p>
+      )}
+    </>
   );
 }
 

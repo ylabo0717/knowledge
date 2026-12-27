@@ -6,14 +6,17 @@ import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { browserApi, type Note } from '../../../lib/api';
+import { readBodyText } from '../../../lib/body-quote';
 import {
   parseSearchOrigin,
   recheckedHeading,
+  revisionTextPath,
   SEARCH_ORIGIN_KEY,
   type SectionLanding,
   type SectionLink,
   sectionLanding,
 } from '../../../lib/section-link';
+import { headingLabels } from '../../../lib/toc';
 import { alert, textLink } from '../../styles';
 import { openToc, selectHeading } from './note-toc';
 
@@ -22,7 +25,35 @@ const RECHECK_LIMIT = 100;
 
 /** 移らずに本文の上で知らせること。lost は、検索から来て確かめ直したが、どの節か分からなかったとき */
 type Notice =
-  Extract<SectionLanding, { kind: 'revised' | 'missing' }> | { kind: 'lost'; back: string };
+  | (Extract<SectionLanding, { kind: 'revised' }> & {
+      choices: ReturnType<typeof sectionChoices>;
+    })
+  | Extract<SectionLanding, { kind: 'missing' }>
+  | { kind: 'lost'; back: string };
+
+export function sectionChoices(headings: Note['headings'], name: string) {
+  const candidates = headings.filter((h) => h.text === name);
+  const names = headingLabels(candidates.map((h) => h.text));
+  return candidates.map(({ anchor, text }, i) => ({
+    anchor,
+    label: names[i] ?? text,
+    excerpt: candidates.length > 1 ? sectionExcerpt(anchor) : '',
+  }));
+}
+
+function sectionExcerpt(anchor: string) {
+  const heading = document.getElementById(anchor);
+  if (!heading?.closest('.note-body[data-heading-links]')) return '';
+  let next = heading.nextElementSibling;
+  while (next && !next.matches('h1,h2,h3,h4,h5,h6,section[data-footnotes],.note-connections')) {
+    if (!next.matches('.section-connections,details,[hidden]')) {
+      const text = readBodyText(next).text.trim();
+      if (text) return text.slice(0, 80);
+    }
+    next = next.nextElementSibling;
+  }
+  return '';
+}
 
 /**
  * 節へのリンク（最新のこの節のリンク /notes/{ID}?revision=&heading=）で着いたときの扱い。見出しからコピーしたリンクも、
@@ -78,6 +109,8 @@ function Landing({ id, revision, headings, author, link, hasToc }: LandingProps)
       if (landing.kind === 'same') {
         // URL に # があれば（ページの中で移ってから読み込み直したなど）そちらを優先し、読む人がもう送っていれば移らない
         if (location.hash === '' && window.scrollY === 0) landOn(landing.heading);
+      } else if (landing.kind === 'revised') {
+        setNotice({ ...landing, choices: sectionChoices(headings, landing.text) });
       } else {
         setNotice(landing);
       }
@@ -132,9 +165,15 @@ function Landing({ id, revision, headings, author, link, hasToc }: LandingProps)
           <p className="m-0">
             {t('revised', { from: notice.from, heading: notice.heading, to: notice.to })}
           </p>
-          <p className="m-0">
-            <a href={`#${notice.heading}`}>{t('goTo', { to: notice.to, text: notice.text })}</a>
-          </p>
+          <Link className={textLink} href={revisionTextPath(id, notice.from)}>
+            {t('original', { from: notice.from })}
+          </Link>
+          {notice.choices.map(({ anchor, label, excerpt }) => (
+            <a key={anchor} href={`#${anchor}`}>
+              {t('goTo', { to: notice.to, text: label })}
+              {excerpt && `　${excerpt}`}
+            </a>
+          ))}
           <p className="m-0">{t.rich(hasToc ? 'choose' : 'history', { a: history })}</p>
         </>
       ) : (
