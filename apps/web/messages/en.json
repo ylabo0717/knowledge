@@ -1584,7 +1584,7 @@
     "toCode": "Convert to code",
     "codeConverted": "Converted to code",
     "pasteChoice": "Choose a table for superscripts and strikethrough or code for literal examples. Markdown may turn symbols into emphasis or links and notify others.",
-    "restoreHint": "Restoring text removes superscripts and strikethrough. Markdown may turn symbols into emphasis or links and notify others.",
+    "restoreHint": "{kind, select, codeConverted {Restoring text removes the code block.} tableConverted {Restoring text removes superscripts and strikethrough.} other {Restoring text removes formatting such as headings and bold text.}} Markdown may turn symbols into emphasis or links and notify others.",
     "restorePaste": "Restore unformatted text",
     "closePaste": "Dismiss paste options",
     "tableOffered": "You can convert the pasted cells ({offer}) to a table. Press Alt+F10 to choose.",

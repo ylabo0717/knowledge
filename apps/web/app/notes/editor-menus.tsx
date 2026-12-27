@@ -504,7 +504,7 @@ export function TableOfferBar({
           <span className="px-2">{t(offer.kind)}</span>
           {offer.kind !== 'singleColumn' && (
             <>
-              <span className="basis-full px-2">{t('restoreHint')}</span>
+              <span className="basis-full px-2">{t('restoreHint', { kind: offer.kind })}</span>
               <ToolbarButton
                 onClick={() => {
                   if (view.state.field(tableOffer) === offer && !view.state.readOnly) run(undo);

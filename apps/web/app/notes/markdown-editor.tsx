@@ -857,7 +857,7 @@ export function MarkdownEditor({
             ? `${t('tableOffered', { offer: tableOfferSize(offerHost.offer, t) })} ${t('pasteChoice')}`
             : offerHost.offer.kind === 'singleColumn'
               ? t('singleColumn')
-              : `${endSentence(t(offerHost.offer.kind))} ${t('restoreHint')}`)}
+              : `${endSentence(t(offerHost.offer.kind))} ${t('restoreHint', { kind: offerHost.offer.kind })}`)}
       </p>
       <div ref={area} className="flex items-start gap-3">
         <div className="relative min-w-0 flex-1">

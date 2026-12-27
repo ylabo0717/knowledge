@@ -31,6 +31,8 @@ vi.mock('./photo-dialog', () => ({
 
 import { WithMessages } from '../../i18n/testing';
 import { finishImageUpload, startImageUploads } from '../../lib/pending-images';
+import { richMarkdown } from '../../lib/rich-markdown';
+import * as richPaste from '../../lib/rich-paste';
 import { parseView } from '../../lib/testing/parsed-state';
 import { BodyCopy } from '../body-copy';
 import { MarkdownEditor } from './markdown-editor';
@@ -595,7 +597,7 @@ it.each([false, true])(
     await pasteTable(examples, exampleTable);
     if (restore) {
       await press('5行 × 2列を表にする');
-      expect(document.body.textContent).toContain('戻すと');
+      expectRestoreHint('戻すと上付きや取り消し線が消えます');
       expect(document.body.textContent).toContain('リンクになり、相手に通知');
       await press('変換前の文字に戻す');
     }
@@ -603,6 +605,7 @@ it.each([false, true])(
     expect(document.body.textContent).toContain('取り消し線');
     expect(document.body.textContent).toContain('リンクになり、相手に通知');
     await press('コードにする');
+    expectRestoreHint('戻すとコードの囲みが外れます');
     const code = await publishedPaste();
     expect(code.doc.querySelector('pre code')?.textContent).toBe(`${examples}\n`);
     expect(code.links).toEqual([]);
@@ -656,4 +659,27 @@ it.each([
   container.append(article);
   await act(async () => article.querySelector<HTMLButtonElement>('.code-copy')?.click());
   expect(writeText).toHaveBeenCalledWith(text);
+});
+
+function expectRestoreHint(hint: string) {
+  expect(document.querySelector('.cm-table-offer')?.textContent).toContain(hint);
+  expect(
+    [...document.querySelectorAll('[role="status"]')].some((el) => el.textContent.includes(hint)),
+  ).toBe(true);
+}
+
+it('書式付きの文章を戻す前には見出しや太字が消えると知らせる', async () => {
+  // 書式付きの貼り付けを読み込み済みの画面で確かめる。
+  const convert = vi
+    .spyOn(richPaste, 'toRichText')
+    .mockImplementationOnce((html, text) => richMarkdown(html, text, window.location.origin));
+  try {
+    await pasteTable('題\n説明', '<table><tr><td><h2>題</h2><p><b>説明</b></p></td></tr></table>');
+    expect(editorView().state.doc.toString()).toContain('## 題');
+    expectRestoreHint('戻すと見出しや太字などの書式が消えます');
+    await press('変換前の文字に戻す');
+    expect(editorView().state.doc.toString()).toBe('前題\n説明後');
+  } finally {
+    convert.mockRestore();
+  }
 });
