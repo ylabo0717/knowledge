@@ -453,8 +453,8 @@ export const tableOfferSize = (
 ) => t('tableSize', { rows: rows.length, columns: rows[0]?.length ?? 0 });
 
 /**
- * セルの範囲を貼ったときの「表にする」の案内。「表にする」は 1 行目を見出しにするかを「1行目を見出しに」で選ぶ（はじめは見出しにする）。
- * 「そのまま」は原文を残して閉じる。変換の結果には「原文に戻す」を付け、1 列を文字で貼ったときは結果だけを知らせる。マウスで押しても本文からフォーカスを移さない。キーボードでは本文で Alt+F10 を押すと入り、Esc で閉じて本文に戻る
+ * セルの範囲を貼ったときの「表にする」の案内。「表にする」は 1 行目を見出しにするかを「1 行目を見出しにする」で選ぶ（はじめは見出しにする）。
+ * 記号を見本として載せるならコードにする。Markdown のままなら閉じる。変換の結果には「変換前の文字に戻す」を付け、1 列を文字で貼ったときは結果だけを知らせる。マウスで押しても本文からフォーカスを移さない。キーボードでは本文で Alt+F10 を押すと入り、Esc で閉じて本文に戻る
  */
 export function TableOfferBar({
   host: { view, offer },
@@ -482,8 +482,8 @@ export function TableOfferBar({
     >
       {offer.kind === 'cells' ? (
         <>
-          <ToolbarButton onClick={() => run(convertTableOffer(header))}>
-            {/* 狭い画面では 3 つのボタンの名前だけで幅を使い切るので、アイコンを出さない */}
+          <span className="basis-full px-2">{t('pasteChoice')}</span>
+          <ToolbarButton onClick={() => run(convertTableOffer(header ? 'header' : 'table'))}>
             <TableIcon className="max-sm:hidden" />
             {t('toTable', { offer: tableOfferSize(offer, t) })}
           </ToolbarButton>
@@ -492,22 +492,27 @@ export function TableOfferBar({
             <CheckIcon className={header ? undefined : 'invisible'} />
             {t('header')}
           </ToolbarToggle>
-          <ToolbarButton title={t('keepTextHint')} onClick={() => run(dismissTableOffer)}>
-            <XIcon className="max-sm:hidden" />
-            {t('keepText')}
+          <ToolbarButton onClick={() => run(convertTableOffer('code'))}>
+            {t('toCode')}
+          </ToolbarButton>
+          <ToolbarButton title={t('keepMarkdownHint')} onClick={() => run(dismissTableOffer)}>
+            {t('keepMarkdown')}
           </ToolbarButton>
         </>
       ) : (
         <>
-          <span>{t(offer.kind)}</span>
+          <span className="px-2">{t(offer.kind)}</span>
           {offer.kind !== 'singleColumn' && (
-            <ToolbarButton
-              onClick={() => {
-                if (view.state.field(tableOffer) === offer && !view.state.readOnly) run(undo);
-              }}
-            >
-              {t('restorePaste')}
-            </ToolbarButton>
+            <>
+              <span className="basis-full px-2">{t('restoreHint', { kind: offer.kind })}</span>
+              <ToolbarButton
+                onClick={() => {
+                  if (view.state.field(tableOffer) === offer && !view.state.readOnly) run(undo);
+                }}
+              >
+                {t('restorePaste')}
+              </ToolbarButton>
+            </>
           )}
           <ToolbarButton aria-label={t('closePaste')} onClick={() => run(dismissTableOffer)}>
             <XIcon />

@@ -19,7 +19,7 @@ When you select some text, buttons appear for making it bold or turning it into 
 
 1. Start a line with `## ` to make a heading. With two or more headings, readers see a table of contents.
 2. Start a line with `- ` for a bulleted list, or `1. ` for numbered steps.
-3. You can also make a table from a spreadsheet. Copy the cells, paste them, and select the “Convert to a table” button that appears nearby.
+3. You can also make a table from a spreadsheet. Copy the cells, paste them, and select the “Convert to a table” button that appears nearby. Use a table to keep superscripts and strikethrough or “Convert to code” for literal examples. Choosing “Paste as Markdown” or closing the prompt can turn symbols into emphasis or links and notify others. Immediately after converting to a table or code, choose “Restore unformatted text” to pick another format.
 
 These are the symbols you're likely to use most.
 

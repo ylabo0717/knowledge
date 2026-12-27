@@ -20,12 +20,18 @@ import { WIKI_LINK } from './markdown-syntax';
 import { insideCode } from './note-completion';
 import type { RichText } from './rich-markdown';
 import { treeUpTo } from './syntax-tree';
-import { linkDestination, parseCellRange, pastedUrl, tableMarkdown } from './text-paste';
+import {
+  linkDestination,
+  parseCellRange,
+  pastedCode,
+  pastedUrl,
+  tableMarkdown,
+} from './text-paste';
 
 /**
  * 書く画面に文字を貼り付けたときの編集処理。判定は lib/text-paste.ts の純粋な関数で、ここはエディターの状態に当てる。
  * - 文字を選んで 1 つの URL を貼ると、選んだ文字を表示名にしたリンクにする（選択ツールバーのリンクと同じ編集処理）
- * - 表計算ソフトのセルの範囲を貼ると、原文のまま入れて「表にする」の案内を出す。選んだときだけ表に置き換える
+ * - 表計算ソフトのセルの範囲を貼ると、変換前の文字を Markdown として入れる。表かコードを選んだときだけ置き換える
  * - 書式つきの文章（Web の記事や Word の文書）を貼ると、書式を保った Markdown にする。変換は lib/rich-markdown.ts
  * リンクと表は 1 回の取り消しで戻る。書式つきの文章は、1 回目で書式のない文字に、2 回目で貼る前に戻る
  */
@@ -42,12 +48,15 @@ export type ToRichText = (html: string, text: string) => RichText | null;
 
 /** 表にする範囲（cells）か、貼り付けの結果を知らせる位置 */
 export type TableOffer =
-  CellOffer | { kind: 'singleColumn' | 'tableConverted' | 'richConverted'; from: number };
+  | CellOffer
+  | { kind: 'singleColumn' | 'tableConverted' | 'codeConverted' | 'richConverted'; from: number };
 interface CellOffer {
   kind: 'cells';
   from: number;
   to: number;
   rows: readonly (readonly string[])[];
+  /** 表にするときは範囲から外す末尾の改行。コードはコピー元の文字をそのまま写せるように残す。 */
+  ending: string;
 }
 
 /** 案内の範囲を、あとの変更に合わせて写す（取り消しの履歴に残った効果も写す）。範囲が消えたら効果も捨てる */
@@ -82,8 +91,8 @@ function editsCells(offer: CellOffer, changes: ChangeSet): boolean {
 }
 
 /**
- * 範囲のセルを変えたら、古い範囲を表にしないように案内を閉じる。変換後の「原文に戻す」は直前の操作だけを戻すため、本文が変わらない画像の添付でも閉じる。
- * 表にしたあとで取り消すと、原文に戻って案内がまた出る
+ * 範囲のセルを変えたら、古い範囲を表にしないように案内を閉じる。変換後の「変換前の文字に戻す」は直前の操作だけを戻すため、本文が変わらない画像の添付でも閉じる。
+ * 表やコードにしたあとで取り消すと、変換前の文字に戻って案内がまた出る
  */
 export const tableOffer = StateField.define<TableOffer | null>({
   create: () => null,
@@ -98,7 +107,6 @@ export const tableOffer = StateField.define<TableOffer | null>({
     }
     for (const effect of tr.effects) {
       if (effect.is(offered) || effect.is(notice)) next = effect.value;
-      if (effect.is(converted)) next = { kind: 'tableConverted', from: effect.value.from };
       if (effect.is(dismissed)) next = null;
     }
     return next;
@@ -212,6 +220,7 @@ function pasteContent(
               from: main.from,
               to: main.from + range.end,
               rows: range.rows,
+              ending: insert.slice(range.end),
             })
           : notice.of({ kind: 'singleColumn', from: main.from }),
       scrollIntoView: true,
@@ -275,10 +284,10 @@ export function pasteTransactions(
 }
 
 /**
- * 案内の範囲を表に置き換える。header なら 1 行目を見出しにする。表は行を分けて置き、前後の行に文字があれば空行を挟む。
+ * 案内の範囲を表かコードに置き換える。header なら 1 行目を見出しにする。どちらも行を分けて置き、前後の行に文字があれば空行を挟む。
  * 案内が出ていなければ何もしない
  */
-export function convertTableOffer(header: boolean): StateCommand {
+export function convertTableOffer(format: 'header' | 'table' | 'code'): StateCommand {
   return ({ state, dispatch }) => {
     const offer = state.field(tableOffer, false);
     if (offer?.kind !== 'cells' || state.readOnly) return false;
@@ -288,18 +297,29 @@ export function convertTableOffer(header: boolean): StateCommand {
     const onNextLine = state.sliceDoc(offer.to, Math.max(offer.to, head)) === '\n';
     const inside = offer.from <= head && head <= offer.to;
     const after = inside ? BELOW_TABLE : onNextLine ? '\n' : gap;
+    // 記法の見本では、書式を補ったセルではなくコピー元の文字を囲む。
+    const code = format === 'code';
+    // 囲みの手前に空白があると、その数だけ各行の字下げが失われるので、行頭から囲む。
+    const padding =
+      code && before === '' && state.doc.lineAt(offer.from).from < offer.from ? '\n' : before;
+    const block = code
+      ? pastedCode(state.sliceDoc(offer.from, offer.to) + offer.ending)
+      : tableMarkdown(offer.rows, format === 'header');
     const changes = state.changes({
       from: offer.from,
       to: offer.to,
-      insert: before + tableMarkdown(offer.rows, header) + after,
+      insert: padding + block + after,
     });
     dispatch(
       state.update({
         changes,
         // 表の中とすぐ後ろにあったカーソルは、空行を挟んだ行へ（続けて打った文を表の行にしない）。外にあったカーソルはそのまま
         selection: state.selection.map(changes, 1),
-        effects: converted.of(offer),
-        // すぐ続けて打った文と一緒に取り消さず、表だけを原文に戻せるようにする
+        effects: [
+          converted.of(offer),
+          notice.of({ kind: code ? 'codeConverted' : 'tableConverted', from: offer.from }),
+        ],
+        // すぐ続けて打った文と一緒に取り消さず、変換だけを取り消せるようにする
         annotations: isolateHistory.of('full'),
         scrollIntoView: true,
         userEvent: 'input',
