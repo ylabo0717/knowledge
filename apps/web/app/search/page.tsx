@@ -11,6 +11,7 @@ import { forPage, serverApi } from '../../lib/api-server';
 import { booksPath } from '../../lib/books';
 import { draftSearchOf, draftsBesideResults } from '../../lib/draft-display';
 import { getNoteWords } from '../../lib/get-note-words';
+import { SUGGESTION_LIMIT } from '../../lib/header-search';
 import { type ListPage, type ListWords, listPage } from '../../lib/list-page';
 import { listedBookmarks } from '../../lib/listed-bookmarks';
 import {
@@ -414,10 +415,14 @@ async function SearchResults({
   const search = besideNotesByAnyone({ ...query, tag: undefined });
   const taggedPath = tag && search ? ownNotesPath({ state: 'all', tag, ...search }) : null;
   const otherMatches = [
+    names?.tag ? { id: 'search-tag', label: t('matchingTag') } : null,
+    names?.authors.length ? { id: 'search-authors', label: t('matchingAuthors') } : null,
+    names?.candidates.length ? { id: 'search-candidates', label: t('authorCandidates') } : null,
     manual && { id: 'search-manual', label: t('manual') },
     books && { id: 'search-books', label: t('books') },
     drafts && { id: 'search-drafts', label: t('myDrafts') },
   ].filter((section) => section !== null);
+  const onlyOtherMatches = page.kind === 'none' && otherMatches.length > 0;
   const extraResults = (
     <>
       {manual && <MatchingManual pages={manual} />}
@@ -444,31 +449,57 @@ async function SearchResults({
     <section aria-labelledby="search-results">
       <h2 id="search-results" className="wrap-anywhere">
         {scope === 'bookmarks' ? t('resultsInBookmarks', { q }) : t('results', { q })}
-        {page.kind === 'none' && otherMatches.length > 0 ? '' : total}
+        {onlyOtherMatches
+          ? t('matchedKinds', {
+              kinds: otherMatches.map(({ label }) => label).join(t('kindSeparator')),
+            })
+          : total}
       </h2>
       <ResultStatus
         query={query}
         cursor={cursor}
         kind={page.kind}
-        total={total}
+        total={
+          onlyOtherMatches && names
+            ? t('noNotesInTarget', { attachments: data?.attachmentSearch ?? 'off' })
+            : total
+        }
         matches={otherMatches}
       />
       {names && (
         <ul className="mb-4 flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
           {names.tag && (
-            <li className="wrap-anywhere">
+            <li id="search-tag" className="wrap-anywhere">
               <Link href={tagPath(names.tag)} className={textLink}>
                 #{names.tag}
               </Link>
             </li>
           )}
-          {names.authors.map(({ id, displayName, handle }) => (
-            <li key={id} className="wrap-anywhere">
+          {names.authors.map(({ id, displayName, handle }, index) => (
+            <li key={id} id={index === 0 ? 'search-authors' : undefined} className="wrap-anywhere">
               <Link href={userPath(handle)} className={textLink}>
                 {displayName} @{handle}
               </Link>
             </li>
           ))}
+          {names.candidates.length > 0 && (
+            <li className="w-full wrap-anywhere">
+              <details id="search-candidates" open={page.kind === 'none'}>
+                <summary className="w-fit cursor-pointer py-2">
+                  {t('peopleContaining', { q })}
+                </summary>
+                <ul className="flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
+                  {names.candidates.map(({ id, displayName, handle }) => (
+                    <li key={id}>
+                      <Link href={userPath(handle)} className={textLink}>
+                        {displayName} @{handle}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </li>
+          )}
         </ul>
       )}
       <SearchConditions
@@ -591,14 +622,18 @@ async function matchingDrafts(api: ApiClient, path: string, query: SearchQuery) 
 async function matchingNames(api: ApiClient, path: string, query: SearchQuery) {
   if (besideNotesByAnyone(query) === null) return null;
   const { q } = query;
-  const [tags, people] = await Promise.all([
+  const [tags, people, suggestions] = await Promise.all([
     forPage(path, sectionData(api.tags.list({}))),
     forPage(path, sectionData(api.authors.list({ q, match: 'exact' }))),
+    forPage(path, sectionData(api.authors.list({ q, limit: SUGGESTION_LIMIT }))),
   ]);
   const key = tagKey(tagOfParam(q));
   const tag = tags?.tags.find(({ name }) => tagKey(name) === key)?.name;
   const authors = people?.authors ?? [];
-  return tag || authors.length > 0 ? { tag, authors } : null;
+  const candidates = (suggestions?.authors ?? []).filter(
+    (candidate) => !authors.some((author) => author.id === candidate.id),
+  );
+  return tag || authors.length || candidates.length ? { tag, authors, candidates } : null;
 }
 
 /** 検索結果の最初のページに出す、一致した本の数。残りは本の一覧（/books）で読む */

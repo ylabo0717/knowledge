@@ -372,11 +372,17 @@ it('ノートが0件でも名前が一致する一覧に進める。片方が読
   expect(tag.querySelector(`a[href="/tags/${encodeURIComponent('設計')}"]`)?.textContent).toBe(
     '#設計',
   );
-  expect(tag.body.textContent).toContain('一致するノートはありません。');
-  expect(tag.querySelector('#search-results')?.textContent).toContain('ノート 0 件');
+  expect(tag.body.textContent).not.toContain('一致するノートはありません。');
+  expect(tag.querySelector('#search-results')?.textContent).toBe('「＃設計」の検索結果（タグ）');
+  expect(tag.querySelector('[role="status"]')?.textContent).toContain(
+    'タグ（タイトルと本文に一致するノート 0 件）',
+  );
   fail('tags.list');
   const author = 'a[href="/users/taro"]';
-  expect((await pageOf('＠ＴＡＲＯ')).querySelector(author)?.textContent).toContain('@taro');
+  const person = await pageOf('＠ＴＡＲＯ');
+  expect(person.querySelector(author)?.textContent).toContain('@taro');
+  expect(person.querySelector('#search-results')?.textContent).toContain('書いた人');
+  expect(person.querySelector('[role="status"]')?.textContent).toContain('書いた人');
   expect((await pageOf('太郎', { cursor: 'next' })).querySelector(author)).toBeNull();
   state.api = {
     ...healthy,
@@ -390,8 +396,51 @@ it('ノートが0件でも名前が一致する一覧に進める。片方が読
     },
   };
   const same = await pageOf('太郎');
+  expect(same.querySelectorAll(author)).toHaveLength(1);
   expect(same.querySelector(author)?.textContent).toContain('太郎 @taro');
   expect(same.querySelector('a[href="/users/taro2"]')?.textContent).toContain('太郎 @taro2');
+});
+
+it('タグだけが一致したとき、実際に検索できた範囲に限ってノート0件を伝える', async () => {
+  for (const attachmentSearch of ['searched', 'failed']) {
+    state.api = {
+      ...healthy,
+      search: async () => ({ ...(await healthy.search()), attachmentSearch }),
+    };
+    const page = await render(
+      <SearchPage searchParams={params({ q: '設計', target: 'withAttachments' })} />,
+    );
+    const range =
+      attachmentSearch === 'searched' ? 'タイトル・本文・添付ファイル' : 'タイトルと本文';
+    expect(page.querySelector('[role="status"]')?.textContent).toContain(
+      `タグ（${range}に一致するノート 0 件）`,
+    );
+  }
+});
+
+it('姓を検索すると同姓の候補から選べる。何にも一致しなければノートの0件を案内する', async () => {
+  state.api = {
+    ...healthy,
+    authors: {
+      list: async ({ q, match }) => ({
+        authors:
+          q === '佐藤' && match !== 'exact'
+            ? [
+                { ...me, displayName: '佐藤 美穂', handle: 'miho', count: 1 },
+                { ...me, id: '2', displayName: '佐藤 太郎', count: 2 },
+              ]
+            : [],
+      }),
+    },
+  };
+  const people = await render(<SearchPage searchParams={params({ q: '佐藤' })} />);
+  expect(people.querySelector('#search-results')?.textContent).toContain('書いた人の候補');
+  expect(people.querySelector('[role="status"]')?.textContent).toContain('書いた人の候補');
+  expect(people.querySelector('a[href="/users/miho"]')?.textContent).toContain('佐藤 美穂 @miho');
+  expect(people.querySelector('a[href="/users/taro"]')?.textContent).toContain('佐藤 太郎 @taro');
+  const empty = await render(<SearchPage searchParams={params({ q: '該当なし' })} />);
+  expect(empty.querySelector('#search-results')?.textContent).toContain('ノート 0 件');
+  expect(empty.body.textContent).toContain('一致するノートはありません。');
 });
 
 it('検索結果を先頭ページで読み切ったときだけ総数を示す', async () => {
@@ -401,16 +450,23 @@ it('検索結果を先頭ページで読み切ったときだけ総数を示す'
     excerpt: '当番',
     matchedIn: 'body',
   }));
-  const heading = async (nextCursor: string | null) => {
+  const resultsFor = async (nextCursor: string | null, q = '当番') => {
     state.api = {
       ...healthy,
       search: async () => ({ ...(await healthy.search()), results, nextCursor }),
     } as unknown as typeof healthy;
-    const page = await render(<SearchPage searchParams={params({ q: '当番' })} />);
-    return page.querySelector('#search-results')?.textContent;
+    return render(<SearchPage searchParams={params({ q })} />);
   };
-  expect(await heading(null)).toContain('ノート 7 件');
-  expect(await heading('next')).not.toContain('ノート 7 件');
+  const heading = '#search-results';
+  expect((await resultsFor(null)).querySelector(heading)?.textContent).toContain('ノート 7 件');
+  expect((await resultsFor('next')).querySelector(heading)?.textContent).not.toContain(
+    'ノート 7 件',
+  );
+  const mixed = await resultsFor(null, '設計');
+  expect(mixed.querySelector(heading)?.textContent).toContain('ノート 7 件');
+  expect(mixed.querySelector('[role="status"]')?.textContent).toContain(
+    'ノートタグ（ノート 7 件）',
+  );
 });
 
 it('検索結果の最初のページに、題か紹介文が一致した本を出し、並べ切れなければ同じ言葉の本の一覧へつなぐ。一致する本がなければ欄を出さない。本だけが取れなくても結果は出す。本に当てはまらない条件と続きのページでは出さない', async () => {
