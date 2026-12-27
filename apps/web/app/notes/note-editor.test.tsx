@@ -281,9 +281,10 @@ describe('書いている間の自動保存', () => {
     await start();
     const field = title();
     if (!field) throw new Error('題の欄がない');
-    const sent: string[] = [];
-    vi.stubGlobal('fetch', async (request: Request) => {
-      sent.push((await request.clone().json()).title);
+    const sent: { title: string; keepalive: boolean }[] = [];
+    vi.stubGlobal('fetch', async (input: Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      sent.push({ title: (await request.clone().json()).title, keepalive: request.keepalive });
       return acceptNote(request);
     });
     return { field, sent };
@@ -300,18 +301,37 @@ describe('書いている間の自動保存', () => {
     await type('申請書');
     await compose(field, 'compositionend');
     await pass(0);
-    expect(sent).toEqual(['申請書']);
+    expect(sent).toEqual([{ title: '申請書', keepalive: false }]);
   });
 
-  it('変換が終わらないままアプリを切り替えたら、最後の入力を下書きに残す', async () => {
-    const { field, sent } = await recordTitles();
-    await compose(field, 'compositionstart');
-    await type('report');
+  const hide = async () => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
-    expect(sent).toEqual(['report']);
+  };
+
+  it.each([false, true])(
+    '変換中にアプリを切り替えたら入力を残す（先にフォーカスが外れる: %s）',
+    async (blur) => {
+      const { field, sent } = await recordTitles();
+      field.focus();
+      await compose(field, 'compositionstart');
+      await type('report');
+      if (blur) await act(async () => field.blur());
+      await hide();
+      expect(sent).toEqual([{ title: 'report', keepalive: true }]);
+    },
+  );
+
+  it('非表示になったとき、keepalive の上限を超える本文は通常の要求で保存する', async () => {
+    const { field, sent } = await recordTitles();
+    const view = EditorView.findFromDOM(body() as HTMLElement) as EditorView;
+    await act(async () => view.dispatch({ changes: { from: 0, insert: 'あ'.repeat(22000) } }));
+    await compose(field, 'compositionstart');
+    await type('report');
+    await hide();
+    expect(sent).toEqual([{ title: 'report', keepalive: false }]);
   });
 
   it('本文の変換を取り消したら、読みを送らず、その後の入力を保存する', async () => {

@@ -106,23 +106,25 @@ async function send(
   errorText: ApiErrorText,
   dailyDate?: string,
 ): Promise<AutosaveEvent> {
-  const options = { context: { keepalive, writer } };
+  // keepalive は送信中の本文が合計 64 KiB まで。原稿だけで超えると必ず失敗するので、ページが残る間に通常の要求で送る。
+  const draftOptions = (body: Draft) => ({
+    context: { writer, keepalive: keepalive && new Blob([JSON.stringify(body)]).size <= 64 * 1024 },
+  });
   if (request.kind === 'create' || request.kind === 'fork') {
     // 作るノートごとの Idempotency-Key を付けるので、結果を受け取れずに送り直してもノートは 1 つ
+    const body =
+      request.kind === 'fork'
+        ? { ...request.draft, visibility: request.visibility }
+        : { ...request.draft, dailyDate };
     const result = await safe(
       browserApi.notes.create(
-        {
-          headers: { 'idempotency-key': request.key },
-          body:
-            request.kind === 'fork'
-              ? { ...request.draft, visibility: request.visibility }
-              : { ...request.draft, dailyDate },
-        },
-        options,
+        { headers: { 'idempotency-key': request.key }, body },
+        draftOptions(body),
       ),
     );
     return createdEvent(request.kind, result, t, errorText);
   }
+  const options = { context: { keepalive, writer } };
   if (request.kind === 'takeOver') {
     const result = await safe(
       browserApi.notes.takeOver({ params: { id: request.id }, body: {} }, options),
@@ -147,7 +149,7 @@ async function send(
   };
   if (request.kind === 'update') {
     const result = await safe(
-      browserApi.notes.update({ ...versioned, body: request.draft }, options),
+      browserApi.notes.update({ ...versioned, body: request.draft }, draftOptions(request.draft)),
     );
     return updatedEvent(result, t, errorText);
   }
@@ -497,15 +499,17 @@ function Editor({
     onBlurCapture: () => setComposing(false),
   };
 
-  // スマートフォンでは変換を終えずに別のアプリへ移り、そのまま pagehide なしでタブが閉じられることがある。
+  // スマートフォンではアプリを切り替えると pagehide なしでタブが閉じられることがある。
+  // 非表示になる前に変換が終わることもあるので、変換中かどうかによらず未保存の原稿を送る。
   useEffect(() => {
-    if (!composing) return;
     const saveWhenHidden = () => {
-      if (document.visibilityState === 'hidden') fire({ type: 'save' }, true);
+      if (document.visibilityState === 'hidden' && waitingToSave(session.state)) {
+        fire({ type: 'save' }, true);
+      }
     };
     document.addEventListener('visibilitychange', saveWhenHidden);
     return () => document.removeEventListener('visibilitychange', saveWhenHidden);
-  }, [composing, fire]);
+  }, [session, fire]);
 
   // 保存していない入力ができた時刻。保存を送るか、保存していない入力がなくなったら忘れる
   const unsavedSince = useRef<number | null>(null);
