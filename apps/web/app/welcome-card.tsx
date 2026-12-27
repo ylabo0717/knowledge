@@ -34,7 +34,7 @@ export function WelcomeCard() {
       </div>
       <p className="mt-1 mb-3">{t('body')}</p>
       <p className="m-0 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Link href="/about" className={linkButton('primary')}>
+        <Link href="/about" className={linkButton('primary', 'small')}>
           <InfoIcon />
           {t('read')}
         </Link>
