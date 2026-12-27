@@ -142,3 +142,14 @@ it.each([
   expect(text).toContain('ユーザー名、操作の種類と期間を確認してください。');
   expect(text).not.toContain('ボブを無効に変更');
 });
+
+it('操作が正しくなくても、正しいユーザー名と期間を入力欄に残す', async () => {
+  const text = await renderWith({
+    action: 'unknown',
+    handle: 'bob',
+    from: '2026-12-01',
+    to: '2026-12-25',
+  });
+  for (const value of ['bob', '2026-12-01', '2026-12-25'])
+    expect(text).toContain(`value="${value}"`);
+});

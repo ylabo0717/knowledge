@@ -68,13 +68,20 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const cursor = typeof params.cursor === 'string' ? params.cursor : undefined;
   const handle = typeof params.handle === 'string' ? params.handle.trim() : '';
-  const parsed = filters.safeParse({
+  const fields = {
     action: params.action || undefined,
     handle: Array.isArray(params.handle) ? params.handle : handle || undefined,
     from: params.from || undefined,
     to: params.to || undefined,
-  });
-  const filter: Filters = parsed.data ?? {};
+  };
+  const parsed = filters.safeParse(fields);
+  // 直す必要のない欄は、ほかの条件を直す間も残す
+  const filter: Filters = parsed.data ?? {
+    action: filters.shape.action.safeParse(fields.action).data,
+    handle: filters.shape.handle.safeParse(fields.handle).data,
+    from: filters.shape.from.safeParse(fields.from).data,
+    to: filters.shape.to.safeParse(fields.to).data,
+  };
   const api = await serverApi();
   const invalid = !parsed.success || (filter.from && filter.to && filter.from > filter.to);
   const { logs, nextCursor } = await forAdminPage(
@@ -85,7 +92,7 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
     <>
       <ListForm
         action="/admin/audit-logs"
-        key={logsPath(filter, cursor)}
+        key={JSON.stringify([fields, cursor])}
         className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2"
       >
         <Field>
