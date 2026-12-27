@@ -112,7 +112,7 @@ it('ユーザーへの操作と設定の変更を、それぞれの文で出す'
   }
 });
 
-async function renderWith(params: Record<string, string>) {
+async function renderWith(params: Record<string, string | undefined>) {
   const { prelude } = await prerender(
     <WithMessages>
       <AuditLogsPage searchParams={Promise.resolve(params)} />
