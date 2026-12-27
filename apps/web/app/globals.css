@@ -1337,6 +1337,7 @@
    * 内部リンクの後ろの「概要」（読む画面が、読めたリンク先にだけ足す）。押すとリンク先の下見を出す。
    * 本文の行の高さを変えないよう本文より小さい字にし、指でもキーでも押せるよう、いつも見せる
    */
+  .note-body .check-title,
   .note-body .link-preview {
     margin-left: 0.25em;
     padding: 0 0.45em;
@@ -1375,7 +1376,8 @@
     cursor: pointer;
   }
 
-  .note-body :is(.link-preview, .connections-button):is(:hover, [aria-expanded="true"]) {
+  .note-body
+    :is(.link-preview, .check-title, .connections-button):is(:hover, [aria-expanded="true"]) {
     border-color: var(--color-accent);
     color: var(--color-accent);
   }
@@ -1740,6 +1742,7 @@
       .figure-zoom-button,
       .diagram-actions,
       .heading-anchor,
+      .check-title,
       .link-preview,
       .section-connections,
       .note-connections,

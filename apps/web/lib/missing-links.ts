@@ -34,8 +34,13 @@ export async function refreshMissingLinks(
   }
   return html.replace(MISSING, (_, value: string, label: string) => {
     const title = titleOf(value);
-    const search = `<a class="link-check" lang="${locale}" href="${escapeHtml(newSearchPath(title))}">${escapeHtml(t('search'))}</a>`;
-    if (!result || !titles.has(title)) return label + search;
+    const search = `<a class="link-check" lang="${locale}" href="${escapeHtml(newSearchPath(title))}">${escapeHtml(t('searchTitle', { name: title }))}</a>`;
+    if (!title || title.length > NOTE_TITLE_MAX_LENGTH) return label + search;
+    if (!result || !titles.has(title)) {
+      // サーバーから届いた直後の操作を取りこぼさないよう、ReadingBody がクリックを受け取れるまで無効にする。
+      const check = `<button type="button" class="check-title" disabled data-title="${escapeHtml(title)}" aria-label="${escapeHtml(t('checkTitle', { name: title }))}">${escapeHtml(t('check'))}</button>`;
+      return `${label}<span class="link-check" lang="${locale}">${check}${search}</span>`;
+    }
     const notes = byTitle.get(title) ?? [];
     const first = notes[0];
     if (!first)

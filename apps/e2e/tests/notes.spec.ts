@@ -949,3 +949,49 @@ test('10 万字の原稿が自動保存され、公開した全文を読者が�
   await reader.goto(path);
   await expect(reader.getByRole('article')).toContainText(text);
 });
+
+test('長い索引の31件目も後から照合でき、未作成と同名の候補を区別する', async ({
+  writer,
+  reader,
+}) => {
+  const prefix = unique('確認用語');
+  const titles = Array.from({ length: 32 }, (_, i) => prefix + (i + 1));
+  const index = await published(writer, {
+    title: unique('長い索引'),
+    markdown: titles.map((name) => `[[${name}]]`).join('、'),
+  });
+  const title = `${prefix}31`;
+  const target = await published(writer, { title, markdown: '定義' });
+  const earlier = await published(writer, { title: `${prefix}30`, markdown: '手前の定義' });
+  const hidden = await published(writer, { title, markdown: '非公開の定義' });
+  await call(writer, 'PUT', `/notes/${hidden}/visibility`, {
+    data: { visibility: 'private', publishedRevision: 1 },
+  });
+  await reader.goto(`/notes/${index}`);
+  const article = reader.getByRole('article');
+  const check = (name: string) => article.getByRole('button', { name: `「${name}」を確認` });
+  await expect(article.getByRole('link', { name: `${prefix}30`, exact: true })).toHaveAttribute(
+    'href',
+    `/notes/${earlier}`,
+  );
+  await expect(check(title)).toBeEnabled();
+  await check(title).focus();
+  await check(title).press('Enter');
+  await expect(article.locator(`a[href="/notes/${target}"]`)).toBeFocused();
+  await expect(article.locator(`a[href="/notes/${hidden}"]`)).toHaveCount(0);
+  await check(`${prefix}32`).click();
+  await expect(article.getByRole('link', { name: `「${prefix}32」を新規作成` })).toBeVisible();
+  await published(writer, { title, markdown: '別の定義' });
+  await reader.reload();
+  await check(title).click();
+  await expect(article.getByRole('link', { name: new RegExp(`${title} #`) })).toHaveCount(2);
+  await reader.route('**/api/v1/notes/title-candidates', (route) => route.abort());
+  await check(`${prefix}32`).click();
+  await expect(
+    article.getByText('確認できませんでした。隣のリンクから検索できます。'),
+  ).toBeVisible();
+  await expect(article.getByRole('link', { name: `「${prefix}32」を検索` })).toHaveAttribute(
+    'href',
+    new RegExp(encodeURIComponent(`${prefix}32`)),
+  );
+});

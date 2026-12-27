@@ -1,9 +1,10 @@
 'use client';
 
+import { LINK_PREVIEW_MAX } from '@knowledge/contract';
 import { type Locale, useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Words } from '../../../i18n/words';
-import type { LinkPreview } from '../../../lib/api';
+import { browserApi, type LinkPreview } from '../../../lib/api';
 import { readBodyText } from '../../../lib/body-quote';
 import { diagramSize } from '../../../lib/diagram-image';
 import { hiddenSides, pinsFirstColumn } from '../../../lib/scroll-area';
@@ -37,6 +38,7 @@ export function ReadingBody({
   headingLinks?: boolean;
 }) {
   const t = useTranslations('Figure');
+  const cards = useTranslations('BodyCards');
   const locale = useLocale();
   const scrollId = useId();
   const body = useRef<HTMLDivElement>(null);
@@ -77,6 +79,10 @@ export function ReadingBody({
     // 図とボタンのクリックは、本文の中のどこで押されたかを見て拾う（HTML は保存したものなので、要素ごとに付けない）
     const onClick = (event: MouseEvent) => {
       const clicked = event.target instanceof Element ? event.target : null;
+      if (clicked instanceof HTMLButtonElement && clicked.matches('.check-title')) {
+        void checkTitle(clicked, cards);
+        return;
+      }
       const linkPreview = clicked && previewTargetOf(clicked, previewsById.current);
       if (linkPreview) {
         setPreview(linkPreview);
@@ -91,12 +97,16 @@ export function ReadingBody({
       setOpen(true);
     };
     el.addEventListener('click', onClick);
+    // 本文の HTML は先に表示されるため、操作を受け付ける間だけ「確認」を有効にする。
+    const checks = el.querySelectorAll<HTMLButtonElement>('button.check-title');
+    for (const button of checks) button.disabled = false;
     return () => {
+      for (const button of checks) button.disabled = true;
       stopFigures();
       stopAreas();
       el.removeEventListener('click', onClick);
     };
-  }, [html, t, locale, scrollId]);
+  }, [html, t, cards, locale, scrollId]);
 
   return (
     <>
@@ -127,6 +137,45 @@ export function ReadingBody({
       />
     </>
   );
+}
+
+/** 最初の照合に含まれなかった用語を、押したときの権限で1件だけ確かめる。 */
+async function checkTitle(button: HTMLButtonElement, t: Words<'BodyCards'>) {
+  const name = button.dataset.title;
+  if (!name || button.getAttribute('aria-busy') === 'true') return;
+  button.setAttribute('aria-busy', 'true');
+  const result = await browserApi.notes.titleCandidates({ titles: [name] }).catch(() => null);
+  button.removeAttribute('aria-busy');
+  if (!button.isConnected) return;
+  const focused = document.activeElement === button;
+  if (!result) {
+    const message = document.createElement('span');
+    message.setAttribute('role', 'alert');
+    message.textContent = t('checkFailed');
+    const search = button.nextElementSibling;
+    button.replaceWith(message);
+    if (focused && search instanceof HTMLElement) search.focus();
+    return;
+  }
+  const notes = result.notes.filter((note) => note.title === name);
+  const links = notes.slice(0, LINK_PREVIEW_MAX).map((note) => {
+    const link = document.createElement('a');
+    link.href = `/notes/${note.id}`;
+    link.textContent = notes.length === 1 ? t('openTitle', { name }) : `#${note.number}`;
+    if (notes.length > 1) link.setAttribute('aria-label', `${name} #${note.number}`);
+    return link;
+  });
+  if (!links.length) {
+    const create = document.createElement('a');
+    create.href = `/notes/new?title=${encodeURIComponent(name)}`;
+    create.textContent = t('newTitle', { name });
+    links.push(create);
+  }
+  button.replaceWith(
+    links.length > 1 ? t('matchingTitles') : '',
+    ...links.flatMap((link) => [' ', link]),
+  );
+  if (focused) links[0]?.focus();
 }
 
 /** 「拡大」のボタン。押すと図を拡大する */
