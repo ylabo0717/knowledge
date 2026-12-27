@@ -1,12 +1,10 @@
 import { SSO_START_PATH, ssoFailure } from '@knowledge/contract';
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { LogInIcon } from '../../components/ui/icons';
 import { afterLoginPath } from '../../lib/after-login';
 import { API_PREFIX } from '../../lib/api';
 import { serverApi } from '../../lib/api-server';
-import { chosenLocale, LOCALE_COOKIE } from '../../lib/locale';
 import { safeNextPath } from '../../lib/next-path';
 import { form, linkButton } from '../styles';
 import { LoginForm, SsoLinkForm } from './login-form';
@@ -21,14 +19,14 @@ export type LoginSearchParams = Promise<
  */
 export async function LoginMethods({ searchParams }: { searchParams: LoginSearchParams }) {
   const api = await serverApi();
-  const [t, tForm, params, me, methods, chosen] = await Promise.all([
+  const [t, tForm, params, me, methods, locale] = await Promise.all([
     getTranslations('Login'),
     getTranslations('LoginForm'),
     searchParams,
     // ログインしていなければ 401。届かなかったときも、ログインの画面を出す
     api.me.get().catch(() => null),
     api.auth.methods(),
-    cookies().then((jar) => chosenLocale(jar.get(LOCALE_COOKIE)?.value)),
+    getLocale(),
   ]);
   const next = safeNextPath(typeof params.next === 'string' ? params.next : null);
   const confirm = params.confirm === '1';
@@ -42,18 +40,18 @@ export async function LoginMethods({ searchParams }: { searchParams: LoginSearch
     return (
       <>
         {notice}
-        <LoginForm chosen={chosen} />
+        <LoginForm />
       </>
     );
   }
   const start = new URLSearchParams({
     next,
-    ...(chosen && { locale: chosen }),
+    locale,
     ...(confirm && { confirm: '1' }),
   });
   const startHref = `${API_PREFIX}${SSO_START_PATH}?${start}`;
   // SSO での確認は済んでいるので、ほかの方式は出さずにコードだけを求める
-  if (failure.data === 'link_code') return <SsoLinkForm chosen={chosen} startHref={startHref} />;
+  if (failure.data === 'link_code') return <SsoLinkForm startHref={startHref} />;
   return (
     <div className="flex flex-col gap-6">
       <div className={form}>
@@ -78,7 +76,7 @@ export async function LoginMethods({ searchParams }: { searchParams: LoginSearch
       </div>
       {methods.code && (
         <section className="flex flex-col gap-3 border-border border-t pt-6">
-          <LoginForm chosen={chosen} alternative />
+          <LoginForm alternative />
         </section>
       )}
     </div>

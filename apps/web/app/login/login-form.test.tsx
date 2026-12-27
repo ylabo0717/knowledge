@@ -73,12 +73,13 @@ const type = (value: string) =>
   });
 
 describe('ログインの画面の言語', () => {
-  it('選ぶと、この端末に残してからページごと読み込み直す。いまの言語を押しても何もしない', async () => {
+  it('選ぶと、この端末に残してからページごと読み込み直す。いまの言語も記録し、読み込み直さない', async () => {
     await show(<LanguageSwitch />);
     const button = (name: string) =>
       [...document.querySelectorAll('button')].find((b) => b.textContent === name);
     expect(button('English')?.getAttribute('aria-pressed')).toBe('true');
     await act(async () => button('English')?.click());
+    expect(document.cookie).toContain('knowledge-locale=en');
     expect(reload).not.toHaveBeenCalled();
     await act(async () => button('日本語')?.click());
     expect(reload).toHaveBeenCalledOnce();
@@ -86,22 +87,19 @@ describe('ログインの画面の言語', () => {
     expect(askedOnLeave).toBe(false);
   });
 
-  it.each([
-    ['選んでいれば、ログインに添える', 'en' as const],
-    ['選んでいなければ、ログインに添えない', undefined],
-  ])('コードのメールは画面の言語で頼む。この端末で%s', async (_, chosen) => {
+  it('コードのメールとログインに同じ画面の言語を送る', async () => {
     auth.requestCode.mockResolvedValue(undefined);
     // 本人は前に日本語を選んでいる
     auth.login.mockResolvedValue({ id: 'u-1', profileConfirmed: true, locale: 'ja' });
     // 前の人の原稿を、ページを離れるときに送らせない
     const signedIn = vi.fn(() => expect(replace).not.toHaveBeenCalled());
     whenSignedIn(signedIn);
-    await show(<LoginForm chosen={chosen} />);
+    await show(<LoginForm />);
     await type('alice@example.com');
     await act(async () => document.querySelector('form')?.requestSubmit());
     expect(auth.requestCode).toHaveBeenCalledWith({ email: 'alice@example.com', locale: 'en' });
     await type('123456');
-    expect(auth.login).toHaveBeenCalledWith({ code: '123456', locale: chosen });
+    expect(auth.login).toHaveBeenCalledWith({ code: '123456', locale: 'en' });
     // 本人が選んだ言語を Cookie に写してから、戻り先へ移る
     expect(signedIn).toHaveBeenCalledWith('u-1');
     expect(replace).toHaveBeenCalledWith('/tags');
@@ -113,7 +111,7 @@ describe('ログインの画面の言語', () => {
 describe('SSO のアカウントをつなぐ前の確認', () => {
   it('届いたコードがそろうとすぐに送り、合えば戻り先へ移る。コードはこの画面からは送り直さない', async () => {
     auth.login.mockResolvedValue({ id: 'u-1', profileConfirmed: true, locale: 'ja' });
-    await show(<SsoLinkForm chosen="en" startHref="/start" />);
+    await show(<SsoLinkForm startHref="/start" />);
     expect(document.querySelector('a')?.getAttribute('href')).toBe('/start');
     expect(document.querySelectorAll('button')).toHaveLength(1);
     await type('123456');
@@ -128,7 +126,7 @@ describe('コードを確かめられなかったとき', () => {
   const enterCode = async (failure: Error) => {
     auth.requestCode.mockResolvedValue(undefined);
     auth.login.mockRejectedValue(failure);
-    await show(<LoginForm chosen={undefined} />);
+    await show(<LoginForm />);
     await type('alice@example.com');
     await act(async () => document.querySelector('form')?.requestSubmit());
     await type('123456');
@@ -153,7 +151,7 @@ describe('コードを確かめられなかったとき', () => {
 
       auth.login.mockResolvedValue({ profileConfirmed: true, locale: null });
       await act(async () => document.querySelector('form')?.requestSubmit());
-      expect(auth.login).toHaveBeenLastCalledWith({ code: '123456', locale: undefined });
+      expect(auth.login).toHaveBeenLastCalledWith({ code: '123456', locale: 'en' });
       expect(replace).toHaveBeenCalledWith('/tags');
     },
   );
@@ -183,7 +181,7 @@ describe('コードを確かめられなかったとき', () => {
       .mockRejectedValueOnce(limited)
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(limited);
-    await show(<LoginForm chosen="en" />);
+    await show(<LoginForm />);
     await type('alice@example.com');
     const send = () => act(async () => document.querySelector('form')?.requestSubmit());
     await send();

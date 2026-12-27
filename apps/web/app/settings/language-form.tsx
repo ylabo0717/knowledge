@@ -1,6 +1,7 @@
 'use client';
 
 import { safe } from '@orpc/client';
+import { useRouter } from 'next/navigation';
 import { type Locale, useTranslations } from 'next-intl';
 import { useEffect, useId, useState } from 'react';
 import { Radio, RadioGroup } from '../../components/ui/radio';
@@ -12,6 +13,7 @@ import { settlePendingSaves } from '../../lib/pending-saves';
 import { leaveUnasked } from '../../lib/unsaved-mark';
 import { Failure } from '../failure-message';
 import { hint } from '../styles';
+import { profileDrafts } from './profile-drafts';
 
 /** 言語を保存して読み込み直したことを、読み込み直した画面に伝える sessionStorage の鍵 */
 const SAVED_KEY = 'knowledge:language-saved';
@@ -35,7 +37,7 @@ function takeSavedMark(): boolean {
 }
 
 /**
- * 設定の、画面とメールに表示する言語。選ぶとその場で保存し、選んだ言語でページごと読み込み直す
+ * 設定の、画面とメールに表示する言語。プロフィールの入力中は画面を更新し、それ以外はページごと読み込み直す
  * （前に見た画面がブラウザーに残っていて、前の言語のまま戻るのを防ぐ）。
  * 読み込み直すと送っている途中の保存が切れるので、先に済ませる。待つ間にほかのページへ移っていれば、書いている途中のことがあるので
  * 読み込み直さず、次に読み込む画面から効かせる（ほかの端末で変えたときと同じ）。
@@ -44,6 +46,7 @@ function takeSavedMark(): boolean {
  */
 export function LanguageForm({ saved }: { saved: Locale | null }) {
   const t = useTranslations('Language');
+  const router = useRouter();
   const errorMessage = useApiErrorMessage();
   const [choice, setChoice] = useState(saved);
   const [sending, setSending] = useState(false);
@@ -76,6 +79,12 @@ export function LanguageForm({ saved }: { saved: Locale | null }) {
     if (!move.stands()) {
       // 隠れて残ったこの画面に「戻る」で来たとき、選び直せるようにする
       setSending(false);
+      return null;
+    }
+    if (profileDrafts()) {
+      setReloaded(true);
+      setSending(false);
+      router.refresh();
       return null;
     }
     leaveSavedMark();

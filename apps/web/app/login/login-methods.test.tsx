@@ -26,13 +26,10 @@ vi.mock('next/navigation', async (original) => ({
 }));
 /** ログインしている人。いなければ null */
 const me = vi.hoisted(() => ({ current: null as { profileConfirmed: boolean } | null }));
-const chosen = vi.hoisted(() => ({ current: undefined as string | undefined }));
-vi.mock('next/headers', () => ({
-  cookies: async () => ({ get: () => chosen.current && { value: chosen.current } }),
-}));
 const locale = vi.hoisted(() => ({ current: 'ja' as 'ja' | 'en' }));
 const messages = { ja, en };
 vi.mock('next-intl/server', () => ({
+  getLocale: async () => locale.current,
   getTranslations: async (namespace: 'Login' | 'LoginForm') =>
     createTranslator({ locale: locale.current, messages: messages[locale.current], namespace }),
 }));
@@ -59,24 +56,24 @@ async function open(
 describe('ログインの方式', () => {
   it.each([
     [{ sso: false }, { ssoHref: null, hasEmail: true }],
-    [{ code: false }, { ssoHref: '/api/v1/auth/oidc/start?next=%2F', hasEmail: false }],
-    [{}, { ssoHref: '/api/v1/auth/oidc/start?next=%2F', hasEmail: true }],
+    [{ code: false }, { ssoHref: '/api/v1/auth/oidc/start?next=%2F&locale=ja', hasEmail: false }],
+    [{}, { ssoHref: '/api/v1/auth/oidc/start?next=%2F&locale=ja', hasEmail: true }],
   ])('設定した方式だけを出す（%o）', async (enabled, expected) => {
     expect(await open({}, enabled)).toMatchObject(expected);
   });
 
   it('SSO は戻り先を持って始める。ほかのサイトは指せない', async () => {
     expect((await open({ next: '/notes/1?x=1' })).ssoHref).toBe(
-      '/api/v1/auth/oidc/start?next=%2Fnotes%2F1%3Fx%3D1',
+      '/api/v1/auth/oidc/start?next=%2Fnotes%2F1%3Fx%3D1&locale=ja',
     );
     expect((await open({ next: '//evil.example/' })).ssoHref).toBe(
-      '/api/v1/auth/oidc/start?next=%2F',
+      '/api/v1/auth/oidc/start?next=%2F&locale=ja',
     );
   });
 
   it('本人確認なら、ログイン中でも、わけを添えてログインの方式を出す。SSO には確かめ直すよう頼む', async () => {
     me.current = { profileConfirmed: true };
-    const ssoHref = '/api/v1/auth/oidc/start?next=%2F&confirm=1';
+    const ssoHref = '/api/v1/auth/oidc/start?next=%2F&locale=ja&confirm=1';
     expect(await open({ confirm: '1' })).toMatchObject({ ssoHref, hasEmail: true });
     expect(document.body.textContent).toContain(ja.Login.confirm);
     expect(await open({ confirm: '1' }, { sso: false })).toMatchObject({ hasEmail: true });
@@ -84,12 +81,10 @@ describe('ログインの方式', () => {
     me.current = null;
   });
 
-  it('SSO は、この端末で選んだ言語を持って始める。知らない言語は持たない', async () => {
-    chosen.current = 'en';
+  it('SSO は画面の言語を持って始める', async () => {
+    locale.current = 'en';
     expect((await open({})).ssoHref).toBe('/api/v1/auth/oidc/start?next=%2F&locale=en');
-    chosen.current = 'fr';
-    expect((await open({})).ssoHref).toBe('/api/v1/auth/oidc/start?next=%2F');
-    chosen.current = undefined;
+    locale.current = 'ja';
   });
 
   it('SSO でログインできなかったわけを説明する。承認待ちはエラーにしない', async () => {
@@ -108,7 +103,7 @@ describe('ログインの方式', () => {
 
   it('同じアドレスのアカウントにつなぐ前は、確認コードの欄と、SSO でログインし直すリンクだけを出す', async () => {
     expect(await open({ sso: 'link_code', next: '/tags' })).toEqual({
-      ssoHref: '/api/v1/auth/oidc/start?next=%2Ftags',
+      ssoHref: '/api/v1/auth/oidc/start?next=%2Ftags&locale=ja',
       hasEmail: false,
       alert: null,
       status: null,

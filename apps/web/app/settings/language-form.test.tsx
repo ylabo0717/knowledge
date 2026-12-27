@@ -14,6 +14,7 @@ vi.mock('../../lib/api', async (original) => ({
   ...(await original<object>()),
   browserApi: { me: { update } },
 }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 const reload = vi.fn();
 
 beforeEach(() => {
