@@ -6,7 +6,6 @@ import {
   type BookListQuery,
   type BookRepository,
   type BookUpdateResult,
-  type IdempotencyKey,
   type KeyedBook,
   matchesSearch,
   type NewBook,
@@ -14,11 +13,7 @@ import {
 } from '@knowledge/core';
 import type { MemoryUserRepository } from '../users/memory.js';
 
-/** メモリーに持つ本の行。作った人は ID だけを持ち、読むときに users から引く */
-export type MemoryBookRow = Omit<Book, 'owner'> & {
-  ownerId: string;
-  idempotency: IdempotencyKey | null;
-};
+import type { MemoryBookRow } from './memory-row.js';
 
 /** メモリーに持つ本。テストや手元の試行で使う */
 export class MemoryBookRepository implements BookRepository {

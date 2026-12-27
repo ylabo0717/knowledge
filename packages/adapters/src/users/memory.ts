@@ -23,7 +23,7 @@ import {
   type UserRepository,
   type UserRole,
 } from '@knowledge/core';
-import type { MemoryBookRow } from '../books/memory.js';
+import type { MemoryBookRow } from '../books/memory-row.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
 import { MemoryStorageCleanupRepository } from '../storage-cleanups/memory.js';
 
