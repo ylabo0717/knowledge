@@ -270,6 +270,7 @@
     "nothingFollowed": "今はフォローしている人やタグがありません。人やタグをミュートすると、フォローが外れます。",
     "findPeople": "設定の「フォローとミュート」で人を探す",
     "followingNone": "フォローしたタグと人のノートはまだありません。",
+    "noneButAiGenerated": "AI 生成を除くと、表示できるノートはありません。<a>AI 生成も表示する</a>",
     "feedRules": "フィードに載る条件",
     "feedRulesIntro": "ノートを公開したときと、公開範囲を「公開」に変えたときは、次のどちらかに当てはまるとフィードに載ります。小さな修正は載らないことがあります。",
     "feedRuleNew": "新規: 初めての公開で、本文が {newNoteMinChars} 文字以上",
@@ -464,7 +465,7 @@
     "tag": "タグ: <page>{tag}</page>（<remove>外す</remove>）",
     "ownNotes": "自分のノート",
     "noNotes": "{scope, select, bookmarks {ブックマークしたノートに一致するノートはありません。} other {一致するノートはありません。}}",
-    "none": "検索の対象は公開した内容です（非公開で確定した自分のノートも含みます）。公開してから検索に出るまでは数秒ほどかかります。自分の下書きは、タグ・期間・タイトルのみ・ブックマーク内で絞り込んでいないときに一緒に検索します。{target, select, withAttachments {添付ファイルは、PDF・Word・PowerPoint・HTML・テキストのうち、文字を読み取れたものだけを検索します。読み取り中のファイル、Excel、古い形式の Office ファイル、パスワードが掛かったファイル、画像の中の文字は検索できません。} other {}}",
+    "none": "検索の対象は公開した内容です（非公開で確定した自分のノートも含みます）。公開してから検索に出るまでは数秒ほどかかります。自分の下書きは、タグ・期間・タイトルのみ・ブックマーク内で絞り込まず、AI 生成も除いていないときに一緒に検索します。{target, select, withAttachments {添付ファイルは、PDF・Word・PowerPoint・HTML・テキストのうち、文字を読み取れたものだけを検索します。読み取り中のファイル、Excel、古い形式の Office ファイル、パスワードが掛かったファイル、画像の中の文字は検索できません。} other {}}",
     "filteredBookmarks": "絞り込んだブックマーク（更新が新しい順）",
     "byAuthor": "{name} @{handle} が書いたブックマーク"
   },
@@ -766,6 +767,8 @@
     },
     "anyTime": "すべて",
     "lastDays": "過去 {period} 日",
+    "hideAiGenerated": "AI 生成を除く",
+    "hideAiGeneratedHint": "{hidden, select, yes {「AI 生成」にチェックが入ったノートを除いています。押すとすべて表示します。} other {「AI 生成」にチェックが入ったノートを除いて表示します。}}",
     "quoted": "「{text}」"
   },
   "SearchDisplay": {
@@ -800,6 +803,7 @@
     "retryTarget": "検索範囲を「{target}」から「{wider}」に変更",
     "retryAuthor": "書いた人「@{author}」の絞り込みを外す",
     "retryTag": "タグ「{tag}」の絞り込みを外す",
+    "retryAiGenerated": "「AI 生成を除く」の絞り込みを外す",
     "outcome": {
       "items": "一致したノートを表示しています。",
       "none": "一致するノートはありません。"
@@ -810,6 +814,7 @@
     },
     "author": "書いた人 @{author}",
     "tag": "タグ「{tag}」",
+    "withoutAiGenerated": "AI 生成以外",
     "joinFilters": "{first}・{second}",
     "filteredStatus": "{filters}で絞り込みました。{outcome}",
     "byMatch": "{match}で",

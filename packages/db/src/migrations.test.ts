@@ -1233,6 +1233,45 @@ describe.skipIf(!baseUrl)('マイグレーション 0109（公開ノートとし
   });
 });
 
+describe.skipIf(!baseUrl)('マイグレーション 0125（索引に AI 生成の印を写す）のデータの移行', () => {
+  it('索引に入れた版の印を写し、まだ公開していない下書きの印は写さない', async () => {
+    await acrossMigration(
+      124,
+      async (sql, owner) => {
+        for (const [title, published, draft] of [
+          ['AI が書いた', true, true],
+          ['下書きだけ AI', false, true],
+          ['人が書いた', false, false],
+        ] as const) {
+          const id = crypto.randomUUID();
+          await sql`
+            insert into notes (id, owner_id, title, ai_generated, created_by_type, last_edited_by_type)
+            values (${id}, ${owner}, ${title}, ${draft}, 'human', 'human')`;
+          await sql`
+            insert into note_revisions (id, note_id, number, title, body, ai_generated, author_id, author_type, trigger,
+              chars_added, chars_removed, started_at, ended_at)
+            values (${crypto.randomUUID()}, ${id}, 1, ${title}, '', ${published}, ${owner}, 'human', 'publish',
+              0, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`;
+          await sql`
+            insert into search_documents (note_id, owner_id, visibility, title, body, headings, tag_keys, revision,
+              updated_at, attachment_ids)
+            values (${id}, ${owner}, 'public', ${title}, '', '[]'::jsonb, '{}', 1, '2026-01-01T00:00:00Z', '{}')`;
+        }
+      },
+      async (sql) => {
+        const rows = await sql`select title, ai_generated from search_documents`;
+        expect(new Map(rows.map((row) => [row.title, row.ai_generated]))).toEqual(
+          new Map([
+            ['AI が書いた', true],
+            ['下書きだけ AI', false],
+            ['人が書いた', false],
+          ]),
+        );
+      },
+    );
+  });
+});
+
 describe.skipIf(!baseUrl)('マイグレーション 0112（索引に古いかを写す）のデータの移行', () => {
   it('前から「この情報は古い」としてあるノートの索引の行だけに、印を付ける', async () => {
     await acrossMigration(

@@ -1,6 +1,7 @@
 import type { SearchMatch } from '@knowledge/contract';
 import { describe, expect, it } from 'vitest';
 import { wordsIn } from '../i18n/testing';
+import { searchPath } from './note-display';
 import {
   coverageText,
   fullTextOnlyNotice,
@@ -383,6 +384,17 @@ describe('検索の結果の見せ方', () => {
     ]);
   });
 
+  it('AI 生成を除いていて一致がなければ、除くのをやめる提案を出す。言葉なしの一覧でも、書いた人かタグが残れば出す', () => {
+    const base = { match: 'all', sort: 'relevance', target: 'withAttachments' } as const;
+    const label = '「AI 生成を除く」の絞り込みを外す';
+    expect(searchRetries({ ...base, q: '設計', aiGenerated: 'hide' }, t, false)).toEqual([
+      { label, path: searchPath({ ...base, q: '設計' }) },
+    ]);
+    expect(
+      searchRetries({ ...base, q: '', author: 'alice', aiGenerated: 'hide' }, t, false),
+    ).toEqual([{ label, path: searchPath({ ...base, q: '', author: 'alice' }) }]);
+  });
+
   it('探すところの提案は 1 段だけ広げる（タイトルのみはタイトルと本文へ、タイトルと本文は添付ファイルも含むへ）。添付ファイルも含むなら出さない', () => {
     const base = { q: '設計', match: 'all', sort: 'relevance' } as const;
     const targetRetries = (target: 'any' | 'title' | 'withAttachments') =>
@@ -444,6 +456,9 @@ describe('検索の結果の見せ方', () => {
     expect(searchStatus({ ...query, tag: '取込', scope: 'bookmarks' }, 'none', t)).toBe(
       'ブックマーク内・タグ「取込」で絞り込みました。条件に合うノートはありません。',
     );
+    expect(searchStatus({ ...query, author: 'alice', aiGenerated: 'hide' }, 'items', t)).toBe(
+      '書いた人 @alice・AI 生成以外で絞り込みました。条件に合うノートを表示しています。',
+    );
   });
 
   it('結果の更新を読み上げる文は、結果を左右する条件と、先頭のページの結果を書く', () => {
@@ -472,6 +487,9 @@ describe('検索の結果の見せ方', () => {
     );
     expect(searchStatus({ ...query, scope: 'bookmarks' }, 'items', t)).toBe(
       '「CSV 先頭ゼロ」をすべての語で、ブックマーク内に絞り込んで検索しました。一致したノートを表示しています。',
+    );
+    expect(searchStatus({ ...query, aiGenerated: 'hide' }, 'items', t)).toBe(
+      '「CSV 先頭ゼロ」をすべての語で、AI 生成以外に絞り込んで検索しました。一致したノートを表示しています。',
     );
     // すべてのノート（既定）は絞り込みとして書かない
     expect(searchStatus({ ...query, scope: 'all' }, 'items', t)).toBe(
@@ -548,6 +566,7 @@ describe('検索の結果の見せ方', () => {
             target: 'withAttachments',
             period: '30d',
             scope: 'bookmarks',
+            aiGenerated: 'hide',
             related: zero.q,
           },
           zero,
@@ -561,6 +580,7 @@ describe('検索の結果の見せ方', () => {
         target: 'withAttachments',
         period: '30d',
         scope: 'bookmarks',
+        aiGenerated: 'hide',
         limit: RELATED_CANDIDATES_LIMIT,
       });
     });

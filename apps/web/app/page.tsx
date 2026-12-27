@@ -23,11 +23,13 @@ import { listPage } from '../lib/list-page';
 import { listedBookmarks } from '../lib/listed-bookmarks';
 import { followNewsReadThrough } from '../lib/notification-display';
 import { sectionData } from '../lib/page-failure';
+import { AiGeneratedSwitch } from './ai-generated-switch';
 import { EmptyState } from './empty-state';
 import { FeedCheck, FeedCheckBar } from './feed-check';
 import { FeedRows, FeedViewSwitch } from './feed-rows';
 import { FollowedLinks } from './followed-links';
 import { HomeNoteItem } from './home-note-item';
+import { ListLink } from './list-start';
 import { FollowNewsReader } from './notification-bell';
 import { PagedList } from './paged-list';
 import { PopularTags } from './popular-tags';
@@ -72,8 +74,8 @@ export default function Home({ searchParams }: { searchParams: SearchParams }) {
 
 /** いま出している一覧の、いまの位置のパス（ログインが切れたときの戻り先） */
 async function herePath(searchParams: SearchParams): Promise<string> {
-  const { list, cursors } = homePosition(await searchParams);
-  return homeListPath(list, cursors[list]);
+  const { list, cursors, aiGenerated } = homePosition(await searchParams);
+  return homeListPath(list, { cursor: cursors[list], aiGenerated });
 }
 
 /** 「このサイトについて」をまだ見ていない人への案内。見たか分からないとき（取れないとき）は出さない */
@@ -93,10 +95,13 @@ async function HomePopularTags({ searchParams }: { searchParams: SearchParams })
   return <PopularTags path={await herePath(searchParams)} />;
 }
 
-/** 一覧ごとの中身。cursor はその一覧の続きの位置で、ほかの一覧の位置は受け取らない */
-const listViews: Record<HomeList, (props: { cursor?: string }) => Promise<ReactElement>> = {
-  updates: ({ cursor }) => PublishedNotes({ list: 'updates', cursor }),
-  unread: ({ cursor }) => PublishedNotes({ list: 'unread', cursor }),
+/** 一覧の中身が受け取るもの。cursor はその一覧の続きの位置で、ほかの一覧の位置は受け取らない */
+type ListViewProps = { cursor?: string } & Pick<HomePosition, 'aiGenerated'>;
+
+/** 一覧ごとの中身 */
+const listViews: Record<HomeList, (props: ListViewProps) => Promise<ReactElement>> = {
+  updates: (props) => PublishedNotes({ list: 'updates', ...props }),
+  unread: (props) => PublishedNotes({ list: 'unread', ...props }),
   feed: Feed,
   following: Following,
 };
@@ -105,33 +110,45 @@ const listViews: Record<HomeList, (props: { cursor?: string }) => Promise<ReactE
 async function HomeLists({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations('Home');
   const position = homePosition(await searchParams);
+  const { list, aiGenerated } = position;
   return (
     <>
-      <nav aria-label={t('switchLists')} className="mt-6">
-        <ul className="m-0 flex list-none flex-wrap gap-1 p-0">
-          {homeTabs(position).map((item) => (
-            <li key={item.list}>
-              <Link
-                href={item.href}
-                aria-current={item.current ? 'page' : undefined}
-                title={t(`lists.${item.list}.description`)}
-                className={item.current ? currentTab : otherTab}
-              >
-                {t(`lists.${item.list}.label`)}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      {/* スマートフォンでは一覧の切り替えだけで 1 行を使うので、AI 生成の切り替えは次の行に折り返す */}
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <nav aria-label={t('switchLists')}>
+          <ul className="m-0 flex list-none flex-wrap gap-1 p-0">
+            {homeTabs(position).map((item) => (
+              <li key={item.list}>
+                <Link
+                  href={item.href}
+                  aria-current={item.current ? 'page' : undefined}
+                  title={t(`lists.${item.list}.description`)}
+                  className={item.current ? currentTab : otherTab}
+                >
+                  {t(`lists.${item.list}.label`)}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <AiGeneratedSwitch
+          hidden={aiGenerated === 'hide'}
+          href={homeListPath(list, { aiGenerated: aiGenerated ? undefined : 'hide' })}
+        />
+      </div>
       <section id="notes-list" tabIndex={-1} aria-labelledby="home-list" className="mt-3">
         <h2 id="home-list" className="sr-only">
-          {t(`lists.${position.list}.label`)}
+          {t(`lists.${list}.label`)}
         </h2>
         {/* 何を並べるかは読み上げと切り替えの title で伝え、画面にはいつも出さない（一覧の名前で見当が付くため） */}
-        <p className="sr-only">{t(`lists.${position.list}.description`)}</p>
+        <p className="sr-only">{t(`lists.${list}.description`)}</p>
         {/* 切り替えたら、すぐ届く一覧はそのまま替え、待たせるときは前の一覧を残さずに読み込み中の形を出す */}
         <ClientMessages names={['Follow']}>
-          <SkeletonWhenSlow key={position.list} kind="list" content={HomeListContent(position)} />
+          <SkeletonWhenSlow
+            key={homeListPath(list, { aiGenerated })}
+            kind="list"
+            content={HomeListContent(position)}
+          />
         </ClientMessages>
       </section>
     </>
@@ -140,10 +157,11 @@ async function HomeLists({ searchParams }: { searchParams: SearchParams }) {
 
 /** 「ノート一覧へ」の飛び先は読み込み中にも必要なので、一覧の中身だけを待つ */
 async function HomeListContent(position: HomePosition) {
+  const { aiGenerated } = position;
   const cursor = position.cursors[position.list];
   const [list, muted] = await Promise.all([
-    listViews[position.list]({ cursor }),
-    MutedNote({ path: homeListPath(position.list, cursor) }),
+    listViews[position.list]({ cursor, aiGenerated }),
+    MutedNote({ path: homeListPath(position.list, { cursor, aiGenerated }) }),
   ]);
   return (
     <>
@@ -160,19 +178,42 @@ const listWords = (t: Words<'Home'>, list: HomeList): ListWords => ({
   end: t(`lists.${list}.end`),
 });
 
+/** AI 生成を除いて何も並ばないとき。ノートがまだないのか、除いたからかを取り違えないよう、除いていることと戻し方を伝える */
+function NoneButAiGenerated({ list }: { list: HomeList }) {
+  const t = useTranslations('Home');
+  return (
+    <EmptyState>
+      {t.rich('noneButAiGenerated', {
+        a: (text) => (
+          <ListLink href={homeListPath(list)} className={textLink}>
+            {text}
+          </ListLink>
+        ),
+      })}
+    </EmptyState>
+  );
+}
+
 /**
  * 公開したノートを、公開の新しい順に（GET /notes の state=published）。自分のまだ公開していないノートは「自分のノート」に並ぶ。
  * 「すべての更新」はすべて、「未読」は自分がまだ読んでいない、ほかの人のノートだけ（unread=only）を並べる
  */
-async function PublishedNotes({ list, cursor }: { list: 'updates' | 'unread'; cursor?: string }) {
+async function PublishedNotes({
+  list,
+  cursor,
+  aiGenerated,
+}: { list: 'updates' | 'unread' } & ListViewProps) {
   const t = await getTranslations('Home');
-  const here = homeListPath(list, cursor);
+  const pathAt = (at?: string) => homeListPath(list, { cursor: at, aiGenerated });
+  const here = pathAt(cursor);
   const unread = list === 'unread' ? 'only' : undefined;
   const api = await serverApi();
   const [data, me] = await Promise.all([
     forPage(
       here,
-      sectionData(api.notes.list({ state: 'published', muted: 'hide', unread, cursor })),
+      sectionData(
+        api.notes.list({ state: 'published', muted: 'hide', unread, aiGenerated, cursor }),
+      ),
     ),
     forPage(here, sectionData(api.me.get())),
   ]);
@@ -185,11 +226,13 @@ async function PublishedNotes({ list, cursor }: { list: 'updates' | 'unread'; cu
       {unread && <RereadAfterReading ids={data?.notes.map((note) => note.id) ?? []} />}
       <PagedList
         words={listWords(t, list)}
-        firstPath={homeListPath(list)}
-        nextPath={(next) => homeListPath(list, next)}
+        firstPath={pathAt()}
+        nextPath={pathAt}
         page={listPage(cursor, data && { items: data.notes, nextCursor: data.nextCursor })}
         none={
-          unread ? (
+          aiGenerated ? (
+            <NoneButAiGenerated list={list} />
+          ) : unread ? (
             <EmptyState>{t('unreadNone')}</EmptyState>
           ) : (
             <EmptyState action={{ href: '/notes/new', icon: <PenIcon />, label: t('writeNote') }}>
@@ -225,12 +268,13 @@ async function PublishedNotes({ list, cursor }: { list: 'updates' | 'unread'; cu
  * 同じノートの掲載は、このページの中で線をまたがずに 1 枚にまとめ（feed-rows.tsx。並べ方は端末の Cookie で時系列に戻せる）、
  * 2 回以上並んだノートは、掲載のときの版へリンクしてよいかを版の一覧で確かめる（取れなければリンクしない）
  */
-async function Feed({ cursor }: { cursor?: string }) {
+async function Feed({ cursor, aiGenerated }: ListViewProps) {
   const t = await getTranslations('Home');
-  const here = homeListPath('feed', cursor);
+  const pathAt = (at?: string) => homeListPath('feed', { cursor: at, aiGenerated });
+  const here = pathAt(cursor);
   const api = await serverApi();
   const [data, me, view] = await Promise.all([
-    forPage(here, sectionData(api.feed({ muted: 'hide', cursor }))),
+    forPage(here, sectionData(api.feed({ muted: 'hide', aiGenerated, cursor }))),
     forPage(here, sectionData(api.me.get())),
     cookies().then((jar) => parseFeedView(jar.get(FEED_VIEW_COOKIE)?.value)),
   ]);
@@ -257,17 +301,26 @@ async function Feed({ cursor }: { cursor?: string }) {
         seqs={page.kind === 'items' ? page.items.map((item) => item.seq) : []}
         continued={cursor !== undefined}
       >
-        {/* 取れたときだけ、流れる条件を出す。流れたものがないときは開いておく */}
-        {page.kind !== 'failed' && <FeedRules open={page.kind === 'none'} />}
-        <FeedCheckBar />
+        {/* 取れたときだけ、流れる条件を出す。流れたものがないときは開いておく（AI 生成を除いてないだけなら、条件のせいではないので開かない） */}
+        {page.kind !== 'failed' && (
+          <FeedRules open={page.kind === 'none' && !aiGenerated} aiGenerated={aiGenerated} />
+        )}
+        {/* AI 生成を除いていれば、見せていない項目があるかもしれないので、先頭までを確認済みにさせない */}
+        {!aiGenerated && <FeedCheckBar />}
         {/* 並べ方を変えて見え方が変わるのは、同じノートが 2 回以上並ぶページ（readable にそのノートがある）だけ */}
         {Object.keys(readable).length > 0 && <FeedViewSwitch initial={view} />}
         <PagedList
           words={listWords(t, 'feed')}
-          firstPath={homeListPath('feed')}
-          nextPath={(next) => homeListPath('feed', next)}
+          firstPath={pathAt()}
+          nextPath={pathAt}
           page={page}
-          none={<EmptyState>{t('feedNone')}</EmptyState>}
+          none={
+            aiGenerated ? (
+              <NoneButAiGenerated list="feed" />
+            ) : (
+              <EmptyState>{t('feedNone')}</EmptyState>
+            )
+          }
         >
           {(listed) => (
             <FeedRows
@@ -289,16 +342,19 @@ async function Feed({ cursor }: { cursor?: string }) {
  * カードに掲載理由を添える。上にフォローしているタグと人を並べ、それぞれのページでフォローをやめられる。
  * 何もフォローしていなければ、設定で人を探すリンクとタグの一覧へのリンクを出す。
  */
-async function Following({ cursor }: { cursor?: string }) {
+async function Following({ cursor, aiGenerated }: ListViewProps) {
   const t = await getTranslations('Home');
-  const here = homeListPath('following', cursor);
+  const pathAt = (at?: string) => homeListPath('following', { cursor: at, aiGenerated });
+  const here = pathAt(cursor);
   const api = await serverApi();
   const [me, follows, data, news] = await Promise.all([
     forPage(here, sectionData(api.me.get())),
     forPage(here, sectionData(api.me.follows.list())),
-    forPage(here, sectionData(api.me.follows.notes({ cursor }))),
-    // 先頭のページを開いたら、ベルに出しているフォロー中の新着を既読にする
-    cursor === undefined ? forPage(here, sectionData(api.notifications.list({ limit: 1 }))) : null,
+    forPage(here, sectionData(api.me.follows.notes({ aiGenerated, cursor }))),
+    // 先頭のページを開いたら、ベルに出しているフォロー中の新着を既読にする。AI 生成を除いていれば、見せていない新着があるかもしれないので既読にしない
+    cursor === undefined && !aiGenerated
+      ? forPage(here, sectionData(api.notifications.list({ limit: 1 })))
+      : null,
   ]);
   const bookmarked = await forPage(
     here,
@@ -317,8 +373,8 @@ async function Following({ cursor }: { cursor?: string }) {
       {follows !== null && !nothingFollowed && <FollowedTargets follows={follows} />}
       <PagedList
         words={listWords(t, 'following')}
-        firstPath={homeListPath('following')}
-        nextPath={(next) => homeListPath('following', next)}
+        firstPath={pathAt()}
+        nextPath={pathAt}
         page={listPage(cursor, data)}
         none={
           nothingFollowed ? (
@@ -330,6 +386,8 @@ async function Following({ cursor }: { cursor?: string }) {
                 </Link>
               </span>
             </EmptyState>
+          ) : aiGenerated ? (
+            <NoneButAiGenerated list="following" />
           ) : (
             <EmptyState>{t('followingNone')}</EmptyState>
           )
@@ -392,7 +450,7 @@ function FollowedTargets({ follows }: { follows: MyFollows }) {
  * 公開しても流れないノート（短い、変えた行が少ない、直近に流した）があるので、公開すれば流れるとも、小さな修正が届くとも書かない。
  * 更新は変えた行の文字数で決まるので、長い 1 行の一部を直しただけでも流れうることを伝える。流れなかったものも「すべての更新」には並ぶ
  */
-function FeedRules({ open }: { open: boolean }) {
+function FeedRules({ open, aiGenerated }: { open: boolean } & Pick<HomePosition, 'aiGenerated'>) {
   const t = useTranslations('Home');
   return (
     <details open={open} className={`mb-3 ${hint}`}>
@@ -411,7 +469,7 @@ function FeedRules({ open }: { open: boolean }) {
       <p className="mt-1 mb-0">
         {t.rich('feedRulesCount', {
           a: (text) => (
-            <Link href={homeListPath('updates')} className={textLink}>
+            <Link href={homeListPath('updates', { aiGenerated })} className={textLink}>
               {text}
             </Link>
           ),

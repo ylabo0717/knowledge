@@ -33,6 +33,8 @@ If there are too many results, or you can't find the note, change the conditions
 3. Select **Select search scope and date range** to search titles only or show only recently updated notes.
 4. Select the title of a note to open it.
 
+To leave out notes written by AI, select **Hide AI-generated notes** above the results. Select it again to show them. Only notes whose author checked **AI generated** in the editor are hidden.
+
 Choose **Include attachments** to search filenames and the text inside files. You can enter a filename with its square brackets. If several files match in one note, select a filename to open that file.
 
 If you often repeat a search, select **Save this search**. You can open it next time from **Saved searches** on the home page. Saved searches stay on this device only. Logging out deletes them. To keep a search, select **Copy link** and save the link.

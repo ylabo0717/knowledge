@@ -841,6 +841,8 @@ export interface NoteListQuery {
   muted?: Muted;
   /** まだ読んでいないノートだけ。readableBy 本人のノートと、readNoteIds のノートを除く */
   unread?: { readNoteIds: string[] };
+  /** true なら、AI 生成の印が付いたノートを除く。印は一覧に並べる見出し（NoteSummary）のもの。readableBy 本人のノートも除く */
+  excludeAiGenerated?: boolean;
   /** 前のページの next。並びの中でこの位置より後ろのノートを返す */
   after?: NoteCursor;
   /** 1 ページに返す最大の件数 */
@@ -1363,6 +1365,8 @@ export interface SearchDocument {
   updatedAt: Date;
   /** 書いた人が「この情報は古い」としたか。relevance の並びで、同じ合い方のノートの後ろにする */
   outdated: boolean;
+  /** 公開中の版に AI 生成の印が付いているか。絞り込みに使う */
+  aiGenerated: boolean;
   /**
    * 公開中の版の本文が使う、中身を読む種類の添付ファイルのうち、アップロードした人が自分で書き入れたものの ID（本文に出てくる順）。
    * target が withAttachments の検索で、この添付ファイルの名前・文字でも探す。ほかの人がアップロードしたファイル（再利用）は入れない
@@ -1388,7 +1392,7 @@ export interface SearchCursor {
   id: string;
 }
 
-/** 検索の絞り込み。全文検索の索引にある公開範囲・持ち主・タグ・更新日時で絞る。指定しなかった絞り込みでは絞らない */
+/** 検索の絞り込み。全文検索の索引にある公開範囲・持ち主・タグ・更新日時・AI 生成の印で絞る。指定しなかった絞り込みでは絞らない */
 export interface SearchFilter {
   /** 読む人のユーザー ID。索引の上で、公開か、readableBy が持ち主か指定された人のノートだけを返す */
   readableBy: string;
@@ -1399,6 +1403,8 @@ export interface SearchFilter {
   updatedSince?: Date;
   /** 渡せば、この ID のノートの中からだけ探す（空なら何も返さない）。ページを切る前に絞るので、続きも同じ中から返す */
   noteIds?: string[];
+  /** true なら、AI 生成の印が付いたノートを除く。readableBy 本人のノートも除く */
+  excludeAiGenerated?: boolean;
 }
 
 /** 全文検索の条件 */

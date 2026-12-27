@@ -71,9 +71,10 @@ export function draftsBesideResults(
   return items.length > 0 || more ? { items, more } : null;
 }
 
-/** 検索の結果のページで、自分の下書きも一緒に探す条件（besideNotes）。ほかの人で絞っていれば探さない */
+/** 検索の結果のページで、自分の下書きも一緒に探す条件（besideNotes）。ほかの人で絞っているか、AI 生成のノートを除いていれば探さない（下書きにも AI 生成の印があるが、下書きの検索ではそれで絞れない） */
 export function draftSearchOf(query: SearchQuery, myHandle: string): TextSearch | null {
-  return query.author && query.author !== myHandle ? null : besideNotes(query);
+  if (query.aiGenerated || (query.author && query.author !== myHandle)) return null;
+  return besideNotes(query);
 }
 
 /** まだ公開していない下書きか、公開したあとの変更か（NoteWords の文言の名前） */

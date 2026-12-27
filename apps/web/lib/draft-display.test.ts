@@ -68,6 +68,7 @@ describe('draftSearchOf', () => {
     { period: '7d' },
     { scope: 'bookmarks' },
     { target: 'title' },
+    { aiGenerated: 'hide' },
   ])('下書きに当てはめられない条件 %o で絞り込んでいれば探さない', (over) => {
     expect(draftSearchOf(query(over), 'alice')).toBeNull();
   });

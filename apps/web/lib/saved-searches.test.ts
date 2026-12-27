@@ -71,6 +71,7 @@ describe('保存する条件', () => {
       period: '30d',
       sort: 'updated',
       scope: 'bookmarks',
+      aiGenerated: 'hide',
     };
     const saved = conditions({ ...params, cursor: '3ページ目の位置' });
     expect(searchPath(saved)).toBe(searchPath(pageQuery(params)));
@@ -174,11 +175,14 @@ describe('条件から作る名前', () => {
           scope: 'bookmarks',
           target: 'title',
           period: '7d',
+          aiGenerated: 'hide',
           sort: 'updated',
         }),
         t,
       ),
-    ).toBe('「障害」（連続一致） #運用 @sato ブックマーク内 タイトルのみ 過去 7 日 更新順');
+    ).toBe(
+      '「障害」（連続一致） #運用 @sato ブックマーク内 タイトルのみ 過去 7 日 AI 生成を除く 更新順',
+    );
   });
 
   it('一致のしかたは、新しく探すときの既定（おすすめ）でなければ書く（1 語でも、すべての語と連続一致はおすすめと結果が変わる）', () => {

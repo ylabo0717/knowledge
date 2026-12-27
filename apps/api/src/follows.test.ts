@@ -120,7 +120,12 @@ function setup() {
   /** ノートを作って公開し、その ID を返す。公開するたびに時計を 1 秒進め、公開の順に並ぶようにする */
   const createPublished = async (
     auth: string,
-    note: { markdown?: string; tags?: string[]; visibility?: 'public' | 'private' } = {},
+    note: {
+      markdown?: string;
+      tags?: string[];
+      visibility?: 'public' | 'private';
+      aiGenerated?: boolean;
+    } = {},
   ) => {
     const created = await send('POST', '/notes', auth, {
       title: '題',
@@ -345,6 +350,29 @@ describe('PUT / DELETE /tags/{tag}/mute', () => {
     expect(await ids('/notes')).toEqual([own, kept, muted]);
     expect(await ids('/feed')).toEqual([own, kept, muted]);
     expect(await ids('/notes?tag=日報')).toEqual([own, muted]);
+  });
+
+  it('aiGenerated=hide は、AI 生成のノートを、自分のノートも含めて、どの一覧からも除く', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const bob = s.user('bob').token();
+    const markdown = '長い本文。'.repeat(40);
+    const ai = await s.createPublished(bob, { markdown, aiGenerated: true });
+    const kept = await s.createPublished(bob, { markdown });
+    const ownAi = await s.createPublished(alice, { markdown, aiGenerated: true });
+    await s.flowAll();
+    await s.followUser('bob', alice);
+
+    for (const path of ['/notes', '/feed']) {
+      expect(await s.idsOf(path, alice)).toEqual([ownAi, kept, ai]);
+      expect(await s.idsOf(`${path}?aiGenerated=hide`, alice)).toEqual([kept]);
+    }
+    expect((await s.followedNotesOf(alice)).items.map((i) => i.id)).toEqual([kept, ai]);
+    const followed = await s.followedNotesOf(alice, '?aiGenerated=hide');
+    expect(followed.items.map((i) => i.id)).toEqual([kept]);
+    for (const path of ['/notes', '/feed', '/me/follows/notes']) {
+      expect((await s.send('GET', `${path}?aiGenerated=only`, alice)).status).toBe(400);
+    }
   });
 
   it('読み取りだけのトークンは 403、認証なしは 401', async () => {

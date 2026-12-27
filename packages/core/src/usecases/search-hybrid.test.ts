@@ -206,6 +206,17 @@ describe('searchNotesHybrid', () => {
     });
   });
 
+  it('AI 生成を除くとき、索引の印が古くても、いまの公開中の版が AI 生成のノートはどちらの経路でも返さない', async () => {
+    const ai = { aiGenerated: true };
+    const { run } = setup({
+      fulltext: [lexical('a'), lexical('b')],
+      semantic: [near('c'), near('d')],
+      listed: [{ ...summary('a'), ...ai }, summary('b'), { ...summary('c'), ...ai }, summary('d')],
+    });
+    expect(idsOf(await run('二重', { excludeAiGenerated: true })).toSorted()).toEqual(['b', 'd']);
+    expect(idsOf(await run('二重'))).toHaveLength(4);
+  });
+
   it('全文と意味の両方の経路に同じ絞り込みを渡し、全文は識別子全体で照合し、意味は言葉の識別子を含む節だけから、設定した類似度の下限以上で探す', async () => {
     const { run, queries, semanticQueries, embedded } = setup({ bookmarked: ['a', 'b'] });
     await run('ERR_42 二重に処理したくない', {

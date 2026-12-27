@@ -30,7 +30,7 @@ describe('トップの一覧の切り替え', () => {
   it('どの一覧の、どの位置のパスも、開くと同じ一覧の同じ位置を出す', () => {
     for (const list of lists) {
       for (const cursor of [undefined, 'c2']) {
-        const position = homePosition(query(homeListPath(list, cursor)));
+        const position = homePosition(query(homeListPath(list, { cursor })));
         expect(position.list).toBe(list);
         expect(position.cursors[list]).toBe(cursor);
       }
@@ -58,8 +58,8 @@ describe('トップの一覧の切り替え', () => {
 
   it('続きのパスは、出している一覧の位置だけを持ち、ほかの一覧の位置は送らない', () => {
     const position = homePosition(query('/?feed=f2&cursor=n2'));
-    expect(homeListPath(position.list, 'n3')).toBe('/?cursor=n3');
-    expect(homeListPath('feed', 'f3')).toBe('/?list=feed&feed=f3');
+    expect(homeListPath(position.list, { cursor: 'n3' })).toBe('/?cursor=n3');
+    expect(homeListPath('feed', { cursor: 'f3' })).toBe('/?list=feed&feed=f3');
   });
 
   it('フィードを出しているときは、「すべての更新」への切り替えはその先頭へ', () => {
@@ -93,6 +93,19 @@ describe('トップの一覧の切り替え', () => {
       { list: 'updates', href: '/', current: false },
       { list: 'unread', href: '/?list=unread&unread=u2', current: true },
     ]);
+  });
+
+  it('AI 生成を除いたまま、一覧を切り替えても続きへ進んでも除き続ける。知らない値では除かない', () => {
+    const position = homePosition(query('/?feed=f2&list=feed&aiGenerated=hide'));
+    expect(position).toEqual({ list: 'feed', cursors: { feed: 'f2' }, aiGenerated: 'hide' });
+    expect(homeTabs(position).map(({ href }) => href)).toEqual([
+      '/?aiGenerated=hide',
+      '/?list=unread&aiGenerated=hide',
+      '/?list=feed&feed=f2&aiGenerated=hide',
+      '/?list=following&aiGenerated=hide',
+    ]);
+    expect(homePosition({ aiGenerated: 'only' }).aiGenerated).toBeUndefined();
+    expect(homePosition({ aiGenerated: ['hide', 'hide'] }).aiGenerated).toBeUndefined();
   });
 
   it('知らない一覧の名前や、同じ名前を 2 度付けた値は使わない', () => {

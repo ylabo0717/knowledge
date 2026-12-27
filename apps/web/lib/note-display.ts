@@ -1,4 +1,6 @@
 import {
+  type AiGeneratedFilter,
+  aiGeneratedFilter,
   DEFAULT_SEARCH_MATCH,
   DEFAULT_SEARCH_SCOPE,
   DEFAULT_SEARCH_SORT,
@@ -237,6 +239,8 @@ export interface SearchQuery {
   target: SearchTarget;
   period?: SearchPeriod | undefined;
   scope?: SearchScope | undefined;
+  /** hide なら、AI 生成のノートを除く。これだけでは絞り込みとみなさず、言葉も書いた人もタグもなければ案内だけを出す */
+  aiGenerated?: AiGeneratedFilter | undefined;
   /** 言い換えの関連候補に出す言葉（GET /search の paraphrases の q の 1 つ）。選んだときだけ付け、結果の一覧は変えない */
   related?: string | undefined;
   cursor?: string | undefined;
@@ -277,9 +281,11 @@ export function searchQueryOf(params: {
   target?: SearchParam;
   period?: SearchParam;
   scope?: SearchParam;
+  aiGenerated?: SearchParam;
   related?: SearchParam;
   cursor?: SearchParam;
-}): Required<Omit<SearchQuery, 'period' | 'scope'>> & Pick<SearchQuery, 'period' | 'scope'> {
+}): Required<Omit<SearchQuery, 'period' | 'scope' | 'aiGenerated'>> &
+  Pick<SearchQuery, 'period' | 'scope' | 'aiGenerated'> {
   return {
     q: firstOf(params.q),
     match: searchMatch.safeParse(firstOf(params.match)).data ?? DEFAULT_SEARCH_MATCH,
@@ -291,6 +297,7 @@ export function searchQueryOf(params: {
     target: searchTarget.safeParse(firstOf(params.target)).data ?? DEFAULT_SEARCH_TARGET,
     period: searchPeriod.safeParse(firstOf(params.period)).data,
     scope: searchScope.safeParse(firstOf(params.scope)).data,
+    aiGenerated: aiGeneratedFilter.safeParse(firstOf(params.aiGenerated)).data,
     related: firstOf(params.related),
     cursor: firstOf(params.cursor),
   };
@@ -309,6 +316,7 @@ export function searchPath({
   target,
   period,
   scope,
+  aiGenerated,
   related,
   cursor,
 }: SearchQuery): string {
@@ -321,6 +329,7 @@ export function searchPath({
     ['target', target === DEFAULT_SEARCH_TARGET ? undefined : target],
     ['period', period],
     ['scope', scope === DEFAULT_SEARCH_SCOPE ? undefined : scope],
+    ['aiGenerated', aiGenerated],
     ['related', related],
     ['cursor', cursor],
   ] as const) {
@@ -400,6 +409,7 @@ export function searchPageStart(query: SearchQuery): SearchPageStart {
       query: {
         q,
         scope: query.scope,
+        aiGenerated: query.aiGenerated,
         match: NEW_SEARCH_MATCH,
         author,
         tag,

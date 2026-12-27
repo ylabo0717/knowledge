@@ -270,6 +270,7 @@
     "nothingFollowed": "You aren’t following anyone or any tags. Muting a person or tag also unfollows them.",
     "findPeople": "Find people in “Following and muted” in Settings",
     "followingNone": "No notes from the tags and people you follow yet.",
+    "noneButAiGenerated": "No notes to show when AI-generated notes are hidden. <a>Show AI-generated notes too</a>",
     "feedRules": "What appears in the feed",
     "feedRulesIntro": "When you publish a note or change its visibility to Public, it appears in the feed if either of these applies. Small edits may not appear.",
     "feedRuleNew": "New: the first time you publish it, with {newNoteMinChars} or more characters in the body",
@@ -464,7 +465,7 @@
     "tag": "Tag: <page>{tag}</page> (<remove>Remove</remove>)",
     "ownNotes": "My notes",
     "noNotes": "{scope, select, bookmarks {No matching bookmarked notes.} other {No matching notes.}}",
-    "none": "Search covers published versions, including versions of your own notes that you saved as private. A note appears in search a few seconds after you publish it. Your drafts are also searched unless you filter by tag, date range, title only, or bookmarks.{target, select, withAttachments { Attachments are searched only if they're PDF, Word, PowerPoint, HTML, or text files and we could read their text. Files that are still being read, Excel files, older Office formats, password-protected files, and text in images aren't searched.} other {}}",
+    "none": "Search covers published versions, including versions of your own notes that you saved as private. A note appears in search a few seconds after you publish it. Your drafts are also searched unless you filter by tag, date range, title only, or bookmarks, or hide AI-generated notes.{target, select, withAttachments { Attachments are searched only if they're PDF, Word, PowerPoint, HTML, or text files and we could read their text. Files that are still being read, Excel files, older Office formats, password-protected files, and text in images aren't searched.} other {}}",
     "filteredBookmarks": "Filtered bookmarks, most recently updated first",
     "byAuthor": "Bookmarks by {name} @{handle}"
   },
@@ -766,6 +767,8 @@
     },
     "anyTime": "Any time",
     "lastDays": "Last {period} days",
+    "hideAiGenerated": "Hide AI-generated notes",
+    "hideAiGeneratedHint": "{hidden, select, yes {Notes with “AI generated” checked are hidden. Select to show all notes.} other {Hide notes with “AI generated” checked.}}",
     "quoted": "“{text}”"
   },
   "SearchDisplay": {
@@ -800,6 +803,7 @@
     "retryTarget": "Change where to search from “{target}” to “{wider}”",
     "retryAuthor": "Remove the author filter “@{author}”",
     "retryTag": "Remove the tag filter “{tag}”",
+    "retryAiGenerated": "Remove the filter “Hide AI-generated notes”",
     "outcome": {
       "items": "Showing matching notes.",
       "none": "No matching notes."
@@ -810,6 +814,7 @@
     },
     "author": "Author @{author}",
     "tag": "Tag “{tag}”",
+    "withoutAiGenerated": "no AI-generated notes",
     "joinFilters": "{first}, {second}",
     "filteredStatus": "Filtered by {filters}. {outcome}",
     "byMatch": "with “{match}”",

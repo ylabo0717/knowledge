@@ -49,6 +49,7 @@ export function describeSearchIndex(name: string, create: () => Promise<SearchIn
       revision: 1,
       updatedAt: at,
       outdated: false,
+      aiGenerated: false,
       attachmentIds: [],
       ...over,
     });
@@ -306,6 +307,21 @@ export function describeSearchIndex(name: string, create: () => Promise<SearchIn
           query(f, { terms: ['運用'], tag, ownerHandle: `no-such-${crypto.randomUUID()}` }),
         ),
       ).toEqual({ hits: [], next: null });
+    });
+
+    it('excludeAiGenerated は、AI 生成のノートを上限を切る前に除き、付け直した印に従う', async () => {
+      const f = await create();
+      const tag = ownTag();
+      const ai = doc(f, tag, { body: '運用の記録', aiGenerated: true, updatedAt: minutes(9) });
+      const others = doc(f, tag, { body: '運用の記録' });
+      await upsertAll(f, [ai, others]);
+      const search = async (over: Partial<SearchQuery>) =>
+        idsOf(await f.index.search(query(f, { terms: ['運用'], tag, ...over })));
+      expect(await search({ excludeAiGenerated: true, limit: 1 })).toEqual([others.noteId]);
+      expect(await search({})).toEqual([ai.noteId, others.noteId]);
+
+      await f.index.upsert({ ...ai, aiGenerated: false });
+      expect(await search({ excludeAiGenerated: true })).toEqual([ai.noteId, others.noteId]);
     });
 
     it('タグで絞り込む', async () => {

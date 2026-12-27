@@ -67,6 +67,7 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
         revision: 1,
         updatedAt: at,
         outdated: false,
+        aiGenerated: false,
         attachmentIds: [],
         ...over,
       };
@@ -494,6 +495,12 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
         query(f, g, { vector: vec(f, { 0: 1 }), ownerHandle: f.other.handle, limit: 1 }),
       );
       expect(found(hits)).toEqual([[far, 0]]);
+
+      await indexed(f, { noteId: near, aiGenerated: true });
+      const byPeople = await f.index.search(
+        query(f, g, { vector: vec(f, { 0: 1 }), excludeAiGenerated: true, limit: 1 }),
+      );
+      expect(found(byPeople)).toEqual([[far, 0]]);
     });
 
     it('replace はノート×世代の節を丸ごと入れ替え、何度呼んでも同じ。ほかの世代の節は変えない', async () => {

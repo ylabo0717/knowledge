@@ -51,10 +51,15 @@ type Published = Record<
 >;
 
 /**
- * フィードの項目の page を返し、published のノートを読む人に並べるとする依存。版の ID は numbers の番号を持つ。
+ * フィードの項目の page（配列なら読むたびに次のページ）を返し、published のノートを読む人に並べるとする依存。版の ID は numbers の番号を持つ。
  * 受け取った条件を覚えておく
  */
-function setup(page: FeedPage, published: Published, numbers: Record<string, number> = {}) {
+function setup(
+  page: FeedPage | FeedPage[],
+  published: Published,
+  numbers: Record<string, number> = {},
+) {
+  const pages = [page].flat();
   const feedQueries: { after?: FeedCursor; limit: number }[] = [];
   const summaryQueries: { ids: string[]; readableBy: string }[] = [];
   const revisionQueries: string[][] = [];
@@ -126,7 +131,10 @@ function setup(page: FeedPage, published: Published, numbers: Record<string, num
     add: unused,
     list: async (query: { after?: FeedCursor; limit: number }) => {
       feedQueries.push(query);
-      return page;
+      // 用意したページを読むたびに順に返し、読み切ったら最後のページをくり返す
+      const read = pages[Math.min(feedQueries.length, pages.length) - 1];
+      if (read === undefined) throw new Error('ページがない');
+      return read;
     },
   };
   return { deps: { feed, notes }, feedQueries, summaryQueries, revisionQueries };
@@ -277,5 +285,62 @@ describe('listFeed', () => {
     expect(await idsWith({ noteIds: ['n-1'] })).toEqual(['n-2']);
     // 自分のノートは隠さない
     expect(await idsWith({ noteIds: ['n-1'] }, { ...viewer, userId: 'u-owner' })).toHaveLength(3);
+  });
+
+  describe('excludeAiGenerated', () => {
+    const ai = { revision: 1, excerpt: null, note: { aiGenerated: true } };
+    const human = { revision: 1, excerpt: null };
+    const published = { 'n-1': human, 'n-2': human, 'n-3': human, 'ai-1': ai, 'ai-2': ai };
+    const numbers = { 'r-1': 1 };
+    const hiding = async (s: ReturnType<typeof setup>, limit: number, reader = viewer) => {
+      const page = await listFeed(s.deps, reader, { limit, excludeAiGenerated: true });
+      return { ids: page.items.map((i) => i.note.id), next: page.next };
+    };
+
+    it('公開中の版が AI 生成のノートの項目を、自分のノートも除く', async () => {
+      const page = { items: [item('ai-1', 'r-1', 3), item('n-1', 'r-1', 2)], next: null };
+      for (const reader of [viewer, { ...viewer, userId: 'u-owner' }]) {
+        const s = setup(page, published, numbers);
+        expect(await hiding(s, 2, reader)).toEqual({ ids: ['n-1'], next: null });
+      }
+      const s = setup(page, published, numbers);
+      expect((await listFeed(s.deps, viewer, { limit: 2 })).items).toHaveLength(2);
+    });
+
+    it('除いて limit 件に足りなければ続きを読み足し、余った項目は次のページに残す', async () => {
+      const s = setup(
+        [
+          { items: [item('ai-1', 'r-1', 9), item('ai-2', 'r-1', 8)], next: { seq: 8 } },
+          { items: [item('n-1', 'r-1', 7), item('ai-1', 'r-1', 6)], next: { seq: 6 } },
+          { items: [item('n-2', 'r-1', 5), item('n-3', 'r-1', 4)], next: null },
+        ],
+        published,
+        numbers,
+      );
+      expect(await hiding(s, 2)).toEqual({ ids: ['n-1', 'n-2'], next: { seq: 5 } });
+      expect(s.feedQueries.map((q) => q.after)).toEqual([undefined, { seq: 8 }, { seq: 6 }]);
+    });
+
+    it('ちょうど limit 件で読み終えたら、最後に読んだページの続きを返す', async () => {
+      const s = setup(
+        { items: [item('n-1', 'r-1', 9), item('n-2', 'r-1', 8)], next: { seq: 8 } },
+        published,
+        numbers,
+      );
+      expect(await hiding(s, 2)).toEqual({ ids: ['n-1', 'n-2'], next: { seq: 8 } });
+      expect(s.feedQueries).toHaveLength(1);
+    });
+
+    it('AI 生成ばかりが続いても、読み足すのは決まった回数までで、続きの位置を返す', async () => {
+      const s = setup({ items: [item('ai-1', 'r-1', 9)], next: { seq: 9 } }, published, numbers);
+      expect(await hiding(s, 1)).toEqual({ ids: [], next: { seq: 9 } });
+      expect(s.feedQueries).toHaveLength(10);
+    });
+
+    it('除かなければ、limit 件に足りなくても読み足さない', async () => {
+      const s = setup({ items: [item('gone', 'r-1', 9)], next: { seq: 9 } }, published, numbers);
+      expect((await listFeed(s.deps, viewer, { limit: 1 })).items).toEqual([]);
+      expect(s.feedQueries).toHaveLength(1);
+    });
   });
 });

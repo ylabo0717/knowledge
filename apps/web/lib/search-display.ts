@@ -381,17 +381,19 @@ const wordRules: readonly RetryRule[] = [
   },
 ];
 
-/** 書いた人かタグの絞り込みを 1 つ外す提案 */
+/** 書いた人・タグ・AI 生成を除く絞り込みを 1 つ外す提案 */
 const filterRules: readonly RetryRule[] = [
   ({ author }, t) =>
     author ? { label: t.text('retryAuthor', { author }), change: { author: undefined } } : null,
   ({ tag }, t) => (tag ? { label: t.text('retryTag', { tag }), change: { tag: undefined } } : null),
+  ({ aiGenerated }, t) =>
+    aiGenerated ? { label: t.text('retryAiGenerated'), change: { aiGenerated: undefined } } : null,
 ];
 
 /**
  * 検索全体で一致がないとき（lib/list-page.ts の none）に出す提案。どれもいまの条件から 1 つだけを変え、押すまで条件は変えない。
  * 条件と、言葉に識別子の語があるか（hasIdentifierTerms）だけから決め、ほかの検索はしないので、件数も出さず、表示できないノートがあるかを提案から推し量れない。先頭から読む。
- * 言葉なしで書いた人・タグで絞った一覧（searchPageStart の filtered）では、ブックマーク内・書いた人・タグのいずれかを外す提案だけを出し、
+ * 言葉なしで書いた人・タグで絞った一覧（searchPageStart の filtered）では、ブックマーク内・書いた人・タグ・AI 生成を除く絞り込みのいずれかを外す提案だけを出し、
  * 外すと絞り込みが残らない（言葉も絞り込みもない案内だけのページになる）ものは出さない。
  * 一致のしかたを変えないものは条件を広げるだけなので、おすすめで探していれば、変えたあともおすすめで使える
  */
@@ -421,8 +423,8 @@ const statusOutcome = (kind: ListPage<unknown>['kind'], filtered: boolean, t: Se
 
 /**
  * 検索の結果の先頭のページで、結果が変わったことを読み上げる文（状態のメッセージ）。条件を変えて探し直すと文が変わって読み上げられるよう、
- * 結果を左右する条件（言葉・一致のしかた・探す対象・探すところ・期間・書いた人・タグ）をすべて書く。
- * 言葉なしで絞った一覧（searchPageStart の filtered）は、書いた人・タグと探す範囲を書く
+ * 結果を左右する条件（言葉・一致のしかた・探す対象・探すところ・期間・書いた人・タグ・AI 生成を除くか）をすべて書く。
+ * 言葉なしで絞った一覧（searchPageStart の filtered）は、書いた人・タグ・AI 生成を除くかと探す範囲を書く
  */
 export function searchStatus(
   query: SearchQuery,
@@ -432,14 +434,17 @@ export function searchStatus(
 ): string {
   const joinFilters = (filters: string[]) =>
     filters.reduce((first, second) => t.text('joinFilters', { first, second }));
-  const owners = [
+  const noteFilters = [
     query.author ? t.text('author', { author: query.author }) : null,
     query.tag ? t.text('tag', { tag: query.tag }) : null,
+    query.aiGenerated ? t.text('withoutAiGenerated') : null,
   ].filter((filter) => filter !== null);
   if (query.q === '') {
     return t.text('filteredStatus', {
       filters: joinFilters(
-        query.scope === 'bookmarks' ? [t.condition('scope.bookmarks'), ...owners] : owners,
+        query.scope === 'bookmarks'
+          ? [t.condition('scope.bookmarks'), ...noteFilters]
+          : noteFilters,
       ),
       outcome: statusOutcome(kind, true, t),
     });
@@ -450,7 +455,7 @@ export function searchStatus(
       : t.condition(`scope.${query.scope}`),
     query.target === 'title' ? t.condition('target.title') : null,
     query.period === undefined ? null : periodLabel(query.period, t.condition),
-    ...owners,
+    ...noteFilters,
   ].filter((filter) => filter !== null);
   // 添付ファイルも含めるのは広げる条件なので、絞った条件とは分けて書く
   const searched = [
@@ -504,7 +509,7 @@ export function paraphraseSearchPath(query: SearchQuery, paraphrase: SearchParap
  * 元の検索のまま、上位の RELATED_CANDIDATES_LIMIT 件を先頭から読む
  */
 export function relatedSearchInput(
-  { match, author, tag, sort, target, period, scope }: SearchQuery,
+  { match, author, tag, sort, target, period, scope, aiGenerated }: SearchQuery,
   paraphrase: SearchParaphrase,
 ) {
   return {
@@ -516,6 +521,7 @@ export function relatedSearchInput(
     target,
     period,
     scope,
+    aiGenerated,
     limit: RELATED_CANDIDATES_LIMIT,
   };
 }

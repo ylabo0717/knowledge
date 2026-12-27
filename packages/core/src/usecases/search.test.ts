@@ -235,6 +235,7 @@ describe('reindexNote', () => {
         revision: 2,
         updatedAt: at,
         outdated: false,
+        aiGenerated: false,
         attachmentIds: [],
       },
     ]);
@@ -246,6 +247,13 @@ describe('reindexNote', () => {
     const s = setup({ notes: [n] });
     await reindexNote(s.deps, n.id);
     expect(s.upserted).toMatchObject([{ noteId: n.id, outdated: true }]);
+  });
+
+  it('AI 生成のノートは、その印も索引に入れる', async () => {
+    const n = note({ aiGenerated: true });
+    const s = setup({ notes: [n] });
+    await reindexNote(s.deps, n.id);
+    expect(s.upserted).toMatchObject([{ noteId: n.id, aiGenerated: true }]);
   });
 
   it('公開中の版の本文が使うファイルのうち、中身を読む種類で、アップロードした人が書き入れたものだけを、本文に出てくる順に attachmentIds に入れる', async () => {
@@ -785,6 +793,36 @@ describe('searchNotes', () => {
       limit: 20,
     });
     expect(page.results).toEqual([]);
+  });
+
+  it('AI 生成を除くとき、索引を絞って探し、公開中の版で AI 生成になったノートは、索引が古くても返さない', async () => {
+    const hit = (noteId: string) => ({
+      noteId,
+      revision: 1,
+      body: '全文検索の本文',
+      headings: [],
+      attachments: [],
+    });
+    const s = setup({
+      page: { hits: [hit('n-1'), hit('n-2')], next: null },
+      listed: [
+        summary({ id: 'n-1', aiGenerated: true, revision: 2 }),
+        summary({ id: 'n-2', revision: 1 }),
+      ],
+      published: [{ id: 'n-1', revision: 2, body: '全文検索の本文', headings: [] }],
+    });
+    const search = (excludeAiGenerated: boolean) =>
+      searchNotes(s.deps, viewer, {
+        sort: 'relevance',
+        target: 'any',
+        terms: ['検索'],
+        excludeAiGenerated,
+        limit: 20,
+      });
+    const page = await search(true);
+    expect(s.queries).toMatchObject([{ excludeAiGenerated: true }]);
+    expect(page.results.map((r) => r.note.id)).toEqual(['n-2']);
+    expect((await search(false)).results).toHaveLength(2);
   });
 
   it('題だけで探すとき、索引が古いノートは、公開中の版の題にどの語もあるものだけを返す（本文にだけある語では返さない）', async () => {

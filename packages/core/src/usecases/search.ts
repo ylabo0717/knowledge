@@ -72,6 +72,7 @@ export async function reindexNote(deps: SearchDeps, noteId: string): Promise<voi
     revision: note.revision,
     updatedAt: note.updatedAt,
     outdated: note.status === 'outdated',
+    aiGenerated: note.aiGenerated,
     attachmentIds: files.flatMap((file) =>
       file !== null &&
       hasWritten(
@@ -159,7 +160,10 @@ export async function searchNotes(
 }
 
 /** 送られた絞り込み。tag は書かれたままの表記 */
-export type SearchConditions = Pick<SearchFilter, 'ownerHandle' | 'updatedSince'> & {
+export type SearchConditions = Pick<
+  SearchFilter,
+  'ownerHandle' | 'updatedSince' | 'excludeAiGenerated'
+> & {
   tag?: string;
 };
 
@@ -181,6 +185,7 @@ async function filterOf(
     tag: query.tag === undefined ? undefined : tagKey(query.tag),
     ...(query.updatedSince !== undefined && { updatedSince: query.updatedSince }),
     ...(noteIds !== undefined && { noteIds }),
+    ...(query.excludeAiGenerated && { excludeAiGenerated: true }),
   };
 }
 
@@ -188,13 +193,14 @@ async function filterOf(
  * 索引で見つけたノート（hits）を、ノートのいまの見出し（summaries。いま読む人に並べるものだけ）と公開中の版で確かめ直し、hits の順に
  * 結果にする。いまは並べないノートは除く。索引に入れた版がいまの公開中の版と違うノートだけ、公開中の版の本文をまとめて 1 回で読み直し、
  * 公開中の版が一致するものだけをその本文の抜粋と節の見出しで返す（古い版の抜粋や節を新しい題と並べない）。
+ * excludeAiGenerated なら、公開し直して印が付いたのに索引がまだ古いノートも除く。
  * 確かめ直すときも根拠を作るときも、索引と同じ語・探すところ・識別子の照合（query）を使う
  */
 async function verifiedResults(
   deps: Pick<SearchDeps, 'notes'>,
   viewer: Viewer,
   hits: readonly SearchHit[],
-  query: Pick<SearchQuery, 'terms' | 'target' | 'tag' | 'wholeIdentifiers'>,
+  query: Pick<SearchQuery, 'terms' | 'target' | 'tag' | 'wholeIdentifiers' | 'excludeAiGenerated'>,
   summaries: readonly NoteSummary[],
 ): Promise<NoteSearchResult[]> {
   const byId = new Map(summaries.map((s) => [s.id, s]));
@@ -222,6 +228,7 @@ async function verifiedResults(
   return hits.flatMap((hit) => {
     const note = byId.get(hit.noteId);
     if (note === undefined) return [];
+    if (query.excludeAiGenerated && note.aiGenerated) return [];
     if (note.revision === hit.revision) return [resultOf(note, hit, hit.attachments)];
     const published = bodies.get(hit.noteId);
     // 見出しを読んだあとにまた公開されたら、題と本文の版がそろわないので返さない
@@ -315,7 +322,7 @@ export interface SemanticSearchDeps {
  * 書いた人が古いとしていないものから、更新日時の新しい順）と意味検索（検索語の埋め込みに近い節。ノートごとに一番近い節。書いた人が古いとしたノートは少し後ろ）の上位 HYBRID_CANDIDATES 件ずつを並行して取り、
  * いまの見出しと公開中の版で確かめ直してから（読めなくなったノートと古い版の節は順位に使わない）、RRF（fuseRankings）で 1 つの並びにして
  * limit 件ずつ返す。統合した範囲を読み終えたら、全文検索の続き（上位の外）を、統合した並びに出したノートを除いて返す。
- * 絞り込み（読む人・持ち主・タグ・期間・ブックマーク）は両方の経路で上限を切る前に行う。言葉の識別子（ERR_42・v1.2 など）は、全文検索では
+ * 絞り込み（読む人・持ち主・タグ・期間・ブックマーク・AI 生成の印）は両方の経路で上限を切る前に行う。言葉の識別子（ERR_42・v1.2 など）は、全文検索では
  * 識別子全体で照合し（wholeIdentifiers）、意味検索ではその識別子を含む節だけを使う。言葉が識別子だけなら埋め込みを作らず、全文検索だけにする。
  * 意味検索を使えなければ（設定がない・世代を作り終えていない・埋め込みや索引の失敗）、同じ絞り込みと識別子の照合のまま全文検索だけで返し、
  * semanticSearch に理由を添える。target が withAttachments なら、どちらの経路も添付ファイルの文字を含めて探す。続きのページは最初のページと同じ並びで読み、その並びを作れなければ rankingChanged
@@ -423,6 +430,7 @@ export async function searchNotesHybrid(
   const semanticResults: NoteSearchResult[] = near.hits.flatMap((hit) => {
     const note = listed.get(hit.noteId);
     if (note?.revision !== hit.revision) return [];
+    if (filter.excludeAiGenerated && note.aiGenerated) return [];
     const evidence =
       'attachment' in hit
         ? semanticAttachmentEvidence(hit.attachment)

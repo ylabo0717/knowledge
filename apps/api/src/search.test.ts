@@ -834,6 +834,7 @@ describe('GET /search', () => {
       revision: 1,
       updatedAt: now,
       outdated: false,
+      aiGenerated: false,
       attachmentIds: [],
     });
     expect(await s.searchFor({ q: '人事' }, aliceToken)).toEqual({
@@ -1484,7 +1485,7 @@ describe('GET /search', () => {
     expect(idsOf(await s.searchFor({ q: '手順', period: '7d' }, token))).toEqual([newer]);
   });
 
-  it('cursor を作ったときと探す語・author・tag・sort・target・period・scope のどれかが違えば 400。同じなら続きを返す', async () => {
+  it('cursor を作ったときと探す語・author・tag・sort・target・period・scope・aiGenerated のどれかが違えば 400。同じなら続きを返す', async () => {
     const s = setup();
     const bob = s.user('bob');
     const token = s.user('alice').token();
@@ -1508,6 +1509,7 @@ describe('GET /search', () => {
       { target: 'title' },
       { period: '7d' },
       { scope: 'bookmarks' },
+      { aiGenerated: 'hide' },
     ];
     for (const changed of changes) {
       await expectProblem(
@@ -1518,7 +1520,7 @@ describe('GET /search', () => {
     }
   });
 
-  it('sort・target・period・scope が決まった値でなければ 400', async () => {
+  it('sort・target・period・scope・aiGenerated が決まった値でなければ 400', async () => {
     const s = setup();
     const token = s.user('alice').token();
     const params: Record<string, string>[] = [
@@ -1526,6 +1528,7 @@ describe('GET /search', () => {
       { target: 'body' },
       { period: '1d' },
       { scope: 'mine' },
+      { aiGenerated: 'only' },
     ];
     for (const param of params) {
       await expectProblem(

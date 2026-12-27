@@ -45,6 +45,7 @@ export function searchFilter(db: Db, q: SearchFilter): SQL | undefined {
     q.noteIds === undefined
       ? undefined
       : sql`${searchDocuments.noteId} = any(${sql.param(q.noteIds)}::uuid[])`,
+    q.excludeAiGenerated ? eq(searchDocuments.aiGenerated, false) : undefined,
   );
 }
 
