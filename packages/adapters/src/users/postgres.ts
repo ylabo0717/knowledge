@@ -560,6 +560,7 @@ export class PostgresSiteSettingsRepository implements SiteSettingsRepository {
         searchParaphrases: siteSettings.searchParaphrases,
         fileMaxMib: siteSettings.fileMaxMib,
         uploadQuotaGib: siteSettings.uploadQuotaGib,
+        showProfileEmail: siteSettings.showProfileEmail,
       })
       .from(siteSettings)
       .where(eq(siteSettings.id, 1));
@@ -577,6 +578,7 @@ export class PostgresSiteSettingsRepository implements SiteSettingsRepository {
         searchParaphrases: settings.searchParaphrases,
         fileMaxMib: settings.fileMaxMib,
         uploadQuotaGib: settings.uploadQuotaGib,
+        showProfileEmail: settings.showProfileEmail,
         updatedAt: audit.at,
       };
       // 照合と書き込みを 1 つの文で行う。ほかの書き込みの途中なら終わるのを待ち、書いたあとの行と比べる
@@ -593,6 +595,7 @@ export class PostgresSiteSettingsRepository implements SiteSettingsRepository {
               .where(
                 and(
                   eq(siteSettings.id, 1),
+                  eq(siteSettings.showProfileEmail, base.showProfileEmail),
                   eq(siteSettings.defaultEditorMode, base.defaultEditorMode),
                   eq(siteSettings.searchParaphrases, base.searchParaphrases),
                   eq(siteSettings.fileMaxMib, base.fileMaxMib),

@@ -39,6 +39,8 @@ export function SettingsForm({
   const paraphrasesHint = useId();
   const fileMaxHint = useId();
   const quotaHint = useId();
+  const emailHint = useId();
+  const emailAudience = (shared: boolean) => (shared ? t('everyone') : t('privateEmail'));
   return (
     <SettingsFrame<SiteSettings, SiteSettings>
       initial={initial}
@@ -57,11 +59,13 @@ export function SettingsForm({
             searchParaphrases: paraphrases.groups,
             fileMaxMib: Number(data.get('fileMaxMib')),
             uploadQuotaGib: Number(data.get('uploadQuotaGib')) || null,
+            showProfileEmail: data.get('showProfileEmail') === 'everyone',
           },
         };
       }}
       describe={(latest) => [
         { label: t('editorMode'), value: tMode(`mode.${latest.defaultEditorMode}`) },
+        { label: t('profileEmail'), value: emailAudience(latest.showProfileEmail) },
         {
           label: t('paraphrases'),
           value: paraphrasesText(latest.searchParaphrases) || t('noParaphrases'),
@@ -81,6 +85,21 @@ export function SettingsForm({
         />
       </Field>
       <p className={`${hint} m-0`}>{t('editorModeGuide')}</p>
+      <Field>
+        <FieldLabel>{t('profileEmail')}</FieldLabel>
+        <Select
+          name="showProfileEmail"
+          defaultValue={draft.showProfileEmail ? 'everyone' : 'private'}
+          aria-describedby={emailHint}
+          items={[
+            { value: 'private', label: emailAudience(false) },
+            { value: 'everyone', label: emailAudience(true) },
+          ]}
+        />
+      </Field>
+      <p id={emailHint} className={`${hint} m-0`}>
+        {t('profileEmailGuide')}
+      </p>
       <Field>
         <FieldLabel>{t('paraphrases')}</FieldLabel>
         <Textarea

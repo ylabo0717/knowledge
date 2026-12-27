@@ -112,6 +112,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         searchParaphrases: [],
         fileMaxMib: 100,
         uploadQuotaGib: null,
+        showProfileEmail: false,
       },
     },
   ])(
@@ -132,6 +133,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         searchParaphrases: [pair],
         fileMaxMib: 100,
         uploadQuotaGib: null,
+        showProfileEmail: false,
       });
       try {
         await testDb.db.delete(siteSettings);

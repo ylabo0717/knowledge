@@ -7,6 +7,7 @@ import { forPage, serverApi } from '../../lib/api-server';
 import { localeNames } from '../../lib/locale';
 import { safeNextPath } from '../../lib/next-path';
 import { headingTitle } from '../../lib/page-title';
+import { hint } from '../styles';
 import { WelcomeForm } from './welcome-form';
 
 type SearchParams = Promise<{ next?: string | string[] }>;
@@ -42,11 +43,14 @@ async function WelcomeBody({ searchParams }: { searchParams: SearchParams }) {
   if (me.profileConfirmed) redirect(target);
   return (
     <>
-      <p>{t('guide', { handle: me.handle })}</p>
-      <p>{t('mail', { language: localeNames[me.locale ?? 'ja'] })}</p>
+      <p>{t('guide')}</p>
       <ClientMessages names={['Avatar', 'DisplayName', 'InputErrors', 'WelcomeForm']}>
         <WelcomeForm key={me.id} me={me} next={target} />
       </ClientMessages>
+      <div className={`${hint} mt-6 wrap-anywhere`}>
+        <p>{t('mail', { language: localeNames[me.locale ?? 'ja'] })}</p>
+        <p>{t('profileVisibility', { handle: me.handle })}</p>
+      </div>
     </>
   );
 }

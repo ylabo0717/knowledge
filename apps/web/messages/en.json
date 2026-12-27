@@ -1857,7 +1857,8 @@
   },
   "Welcome": {
     "title": "Welcome",
-    "guide": "Anyone signed in can see your display name, username (@{handle}) and email address on your profile. You can change your picture later in Settings.",
+    "guide": "Thanks for joining! Choose your display name.",
+    "profileVisibility": "Anyone signed in can see your display name and username (@{handle}). Your username is based on the part of your email address before @. Admins decide who can see your email address.",
     "mail": "You’ll receive notification emails in {language}. You can change the language in Settings."
   },
   "WelcomeForm": {
@@ -2680,6 +2681,10 @@
   "GlobalSettingsForm": {
     "noParaphrases": "None",
     "editorMode": "Default editor view",
+    "profileEmail": "Profile email addresses",
+    "privateEmail": "Only the account holder and admins",
+    "everyone": "Everyone signed in",
+    "profileEmailGuide": "This setting also applies to the API. Usernames are based on the part of the email address before the @ sign. Anyone who knows the domain may be able to guess the address from the username.",
     "editorModeGuide": "Applies to people who haven't chosen a view themselves.",
     "paraphrases": "Search synonyms",
     "paraphrasesExample": "leading zeros removed, leading zeros dropped",
@@ -2689,7 +2694,7 @@
     "uploadQuota": "Attachment limit per person (GB)",
     "noUploadQuota": "No limit",
     "uploadQuotaGuide": "Enter a whole number from 1 to {max}. Leave it empty for no limit. Files that would take someone over the limit can't be attached. Files that are already attached stay. You can see current totals in <a>Attachment usage</a>.",
-    "confirm": "Change the global settings that apply to everyone (default editor view, search synonyms, and attachment size limit)"
+    "confirm": "Change the global settings that apply to everyone (default editor view, who can see profile email addresses, search synonyms, and attachment size limit)"
   },
   "SettingsFrame": {
     "failed": "Couldn't save. Try again.",

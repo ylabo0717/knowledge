@@ -463,7 +463,7 @@ function CommentItem({
       {!mine && <UserAvatar user={comment.author} size="medium" />}
       <div className={`${column} ${side.column}`}>
         <div className={`${noteMeta} ${side.line}`}>
-          {/* 名前から人のページ（メールアドレスが出る）へ。無効になった人はユーザー名を出さないのでリンクしない */}
+          {/* 無効になった人はユーザー名を出さないのでリンクしない */}
           {comment.author.disabled ? (
             <span className="font-semibold text-fg">{name}</span>
           ) : (

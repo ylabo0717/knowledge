@@ -212,11 +212,13 @@ const BODIES: Record<string, Record<string, unknown>> = {
     searchParaphrases: [],
     fileMaxMib: 100,
     uploadQuotaGib: null,
+    showProfileEmail: false,
     base: {
       defaultEditorMode: 'live',
       searchParaphrases: [],
       fileMaxMib: 100,
       uploadQuotaGib: null,
+      showProfileEmail: false,
     },
   },
   'PATCH /admin/settings/login': {
