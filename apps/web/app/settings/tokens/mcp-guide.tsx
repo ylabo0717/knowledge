@@ -9,7 +9,7 @@ import { CopyButton } from './copy-button';
 
 const subscribe = () => () => {};
 
-/** AI エージェントを MCP でつなぐ手順と、そのあとに、同じトークンで API を使う方法。発行したばかりのトークン（secret）があれば、ヘッダーに入れて出す */
+/** AI エージェントを MCP でつなぐ手順と、そのあとに、同じトークンで API を使う方法。発行したばかりのトークン（secret）があれば、設定とヘッダーに入れて出す */
 export function McpGuide({ secret }: { secret: string | null }) {
   const t = useTranslations('McpGuide');
   // オリジンはブラウザーでしか分からないので、サーバーでの描画では空にしておく
@@ -34,11 +34,10 @@ export function McpGuide({ secret }: { secret: string | null }) {
         <p>{t('connectOnly', { variable: TOKEN_VARIABLE })}</p>
         <CopyRow value={setup.claudeCode} label={t('copyCommand')} />
         <h3>{t('others')}</h3>
-        <p>{t('http')}</p>
-        <div className="grid gap-2">
-          <CopyRow value={setup.url} label={t('copyUrl')} />
-          <CopyRow value={setup.header} label={t('copyHeader')} />
-        </div>
+        <p>{t('config')}</p>
+        <CopyRow value={setup.config} label={t('copyConfig')} />
+        <p>{t('configKeys')}</p>
+        <p>{t('configSecret')}</p>
         <details className="wrap-anywhere">
           <summary>{t('writing')}</summary>
           <p>{t('createDraft')}</p>
@@ -50,7 +49,10 @@ export function McpGuide({ secret }: { secret: string | null }) {
       <section aria-labelledby="api-guide">
         <h2 id="api-guide">{t('apiTitle')}</h2>
         <p>{t('api')}</p>
-        <CopyRow value={setup.apiUrl} label={t('copyApiUrl')} />
+        <div className="grid gap-2">
+          <CopyRow value={setup.apiUrl} label={t('copyApiUrl')} />
+          <CopyRow value={setup.header} label={t('copyHeader')} />
+        </div>
         {/* 発行したトークンの値はこの画面を離れると二度と出せないので、新しいタブで開く */}
         <p>
           <a
@@ -70,7 +72,7 @@ export function McpGuide({ secret }: { secret: string | null }) {
 function CopyRow({ value, label }: { value: string; label: string }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <code className={copyValue}>{value}</code>
+      <code className={`${copyValue} whitespace-pre-wrap`}>{value}</code>
       {/* 値が変わったら「コピーしました」を消す */}
       <CopyButton key={value} value={value} label={label} />
     </div>

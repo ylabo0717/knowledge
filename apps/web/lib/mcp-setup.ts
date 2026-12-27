@@ -2,9 +2,9 @@ import { API_PREFIX } from './api';
 
 /** AI エージェントを MCP（/mcp）に、スクリプトを API につなぐための値。画面に出し、利用者がコピーして使う先に貼る */
 export interface McpSetup {
-  /** MCP のサーバーの URL */
-  url: string;
-  /** 要求に付けるヘッダー（名前と値）。MCP と API で同じ */
+  /** MCP クライアントの設定ファイルにそのまま貼る JSON */
+  config: string;
+  /** API（REST）の要求に付けるヘッダー（名前と値） */
   header: string;
   /** Claude Code に、接続の設定と Skill をまとめたプラグイン（plugins/knowledge）を入れるコマンド */
   plugin: string;
@@ -26,9 +26,17 @@ export const TOKEN_VARIABLE = 'KNOWLEDGE_TOKEN';
  */
 export function mcpSetup(origin: string, secret: string | null, placeholder: string): McpSetup {
   const url = `${origin}/mcp`;
+  const authorization = `Bearer ${secret ?? placeholder}`;
   return {
-    url,
-    header: `Authorization: Bearer ${secret ?? placeholder}`,
+    // type は、書かないと stdio のサーバーとして読むクライアントがあるので付ける
+    config: JSON.stringify(
+      {
+        mcpServers: { knowledge: { type: 'http', url, headers: { Authorization: authorization } } },
+      },
+      null,
+      2,
+    ),
+    header: `Authorization: ${authorization}`,
     plugin: `claude plugin install knowledge --marketplace ylabo0717/knowledge --config url=${url}`,
     pluginConfigure: '/plugin configure knowledge@ylabo0717-knowledge',
     // シェルに展開させず、Claude Code に、つなぐたびに環境変数を読ませる

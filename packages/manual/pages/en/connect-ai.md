@@ -26,11 +26,11 @@ Create a separate token for each place you use one. If one leaks or is no longer
 
 After you create the token, the token and the commands you need are shown.
 
-![The page after creating a token, with numbers on the two commands for Claude Code and the URL for other AI agents](/manual/en/connect-ai-setup.png)
+![The page after creating a token, with numbers on the two commands for Claude Code and the configuration for other AI agents](/manual/en/connect-ai-setup.png)
 
 1. For Claude Code, copy this command and run it in a terminal.
 2. Then run this command in Claude Code, enter your token, and restart Claude Code.
-3. For other AI agents, copy the URL and the header into their settings.
+3. For other AI agents, copy this configuration into the agent's configuration file, such as `mcp.json`. If the file already has `mcpServers`, add only the `knowledge` entry inside it.
 
 Record the token ID alongside the name of the integration. The token is shown only this once. Don't show it to other people. The AI can also read your private notes.
 

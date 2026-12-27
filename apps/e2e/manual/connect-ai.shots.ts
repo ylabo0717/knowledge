@@ -29,7 +29,7 @@ shots('connect-ai', async ({ page, main, t, sample, confirm, shoot }) => {
     await shoot('setup', guide, [
       guide.getByRole('button', { name: t.McpGuide.copyPlugin }),
       guide.getByRole('button', { name: t.McpGuide.copyConfigure }),
-      guide.getByRole('button', { name: t.McpGuide.copyUrl }),
+      guide.getByRole('button', { name: t.McpGuide.copyConfig }),
     ]);
   } finally {
     const { tokens } = await call<{ tokens: { id: string }[] }>(page, 'GET', '/me/tokens');
