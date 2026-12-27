@@ -1581,6 +1581,7 @@
         "detail": "図形と矢印で描く"
       }
     },
+    "emptyFile": "「{name}」は空です。ファイルを選び直してください。",
     "tooLarge": "「{name}」はサイズが大きすぎます。アップロードできるのは、画像は {imageMax} MB、そのほかのファイルは {fileMax} MB までです。",
     "pending": "アップロード中…",
     "pendingPercent": "アップロード中… {percent}%",

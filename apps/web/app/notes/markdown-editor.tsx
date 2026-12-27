@@ -431,8 +431,8 @@ export function MarkdownEditor({
       if (editor.state.readOnly) return true;
       const plan = planFilePaste(files, () => crypto.randomUUID(), maxMib(), t);
       if (plan === null) return false;
-      setInsertErrors(plan.rejected);
-      if (plan.rejected.length > 0) {
+      setInsertErrors(plan.rejected.map(({ message }) => message));
+      if (plan.rejected.some(({ reason }) => reason === 'tooLarge')) {
         sendUsage({ id: newUsageId(), kind: 'stumble', code: 'FILE_TOO_LARGE' });
       }
       for (const [i, { file, key }] of plan.uploads.entries()) {
