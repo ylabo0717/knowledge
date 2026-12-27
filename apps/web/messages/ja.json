@@ -1254,6 +1254,8 @@
       "unavailable": "プレビューできません"
     },
     "download": "ダウンロード",
+    "view": "閲覧",
+    "inlineFile": "（{size} · {action}）",
     "viewLarger": "大きく表示",
     "slides": {
       "previous": "前へ",

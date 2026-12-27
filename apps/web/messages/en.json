@@ -1254,6 +1254,8 @@
       "unavailable": "No preview"
     },
     "download": "Download",
+    "view": "View",
+    "inlineFile": " ({size} · {action})",
     "viewLarger": "View larger",
     "slides": {
       "previous": "Previous",

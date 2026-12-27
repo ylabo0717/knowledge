@@ -10,6 +10,7 @@ import {
   filesTarget,
   planFilePaste,
 } from './file-paste';
+import { finishImageUpload, pendingImages, startImageUploads } from './pending-images';
 import { stateOf, unreadStateOf } from './testing/marked-state';
 
 const file = (name: string, type: string, size = 8) =>
@@ -170,6 +171,45 @@ describe('filesTarget', () => {
   const BARE = 'a | b\n--- | ---\n1 | 2';
   const QUOTED = '> | a | b |\n> | --- | --- |\n> | 1 | 2 |';
   const LISTED = '- | a | b |\n  | --- | --- |\n  | 1 | 2 |';
+
+  it.each([
+    ['一度に', 6, false],
+    ['4 件を送り終えてから', 4, false],
+    ['4 件の送信中に', 4, true],
+  ] as const)('%s追加しても、6 件を選んだ順に改行で区切る', (_, count, pending) => {
+    let state = stateOf('«»', pendingImages(wordsIn('BodyEditor')));
+    const names = ['1.pdf', '2.csv', '3.txt', '資料 (旧版) [北].pdf', '同名.pdf', '同名.pdf'];
+    const links = names.map((filename, i) =>
+      attachmentMarkdown({
+        filename,
+        url: `/files/${i}/file%20%281%29.pdf`,
+        contentType: 'application/pdf',
+      }),
+    );
+    const add = (keys: string[]) => {
+      const { at, to, prefix, separator } = filesTarget(state, state.selection.main);
+      state = state.update(startImageUploads(keys, at, to, 'input', prefix)).state;
+      return () => {
+        for (const key of keys.toReversed()) {
+          const markdown = links[Number(key)] + (key === keys.at(-1) ? '' : separator);
+          state = state.update(finishImageUpload(state, key, { markdown, url: '' }) ?? {}).state;
+        }
+      };
+    };
+    const keys = links.map((_, i) => String(i));
+    const finish = add(keys.slice(0, count));
+    if (!pending) finish();
+    if (count < keys.length) add(keys.slice(count))();
+    if (pending) finish();
+    expect(state.doc.toString()).toBe(links.join('\n'));
+  });
+
+  it('添付の直後は引用や表の区切りを使い、普通のリンクの後ろは変えない', () => {
+    const link = '[資料](/files/i/x.pdf)';
+    expect(placed(`> ${link}«»`)).toBe(`> ${link}\n> [1]\n> [2]`);
+    expect(placed(`| a |\n| - |\n| ${link}«» |`)).toBe(`| a |\n| - |\n| ${link} [1] [2] |`);
+    expect(placed('文[資料](/notes/x)«»後')).toBe(`文[資料](/notes/x)${FILES}後`);
+  });
 
   it.each([
     ['最後の行の終わり', `${TABLE}«»`, `${TABLE}\n\n${FILES}`],

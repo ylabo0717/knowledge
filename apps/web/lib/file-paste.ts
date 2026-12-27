@@ -3,6 +3,7 @@ import { IMAGE_MAX_BYTES, MIB, NOTE_TITLE_MAX_LENGTH } from '@knowledge/contract
 import type { Words } from '../i18n/words';
 import { blockPadding } from './markdown-commands';
 import { insideCell, rowsBelow, spotBelowTable } from './markdown-table';
+import { pendingImagePositions } from './pending-images';
 
 /**
  * 書く画面にファイルを貼り付けた・落としたときに、何を送るかを決める。
@@ -75,7 +76,7 @@ const escapeLabel = (text: string) =>
 
 /**
  * アップロードしたファイルの Markdown。画像（API が中身で見分けた種類）は拡張子を除いたファイル名を説明にした画像、
- * 動画は本文の中で再生する書き方（画像の書き方で、説明はファイル名）、そのほかはファイル名のリンク（押すとダウンロードする）。
+ * 動画は本文の中で再生する書き方（画像の書き方で、説明はファイル名）、そのほかはファイル名のリンク。
  * 図（図.drawio.svg）は、拡張子の前の .drawio も除く
  */
 export function attachmentMarkdown({
@@ -155,10 +156,19 @@ export function filesTarget(
     const endsInBreak = state.sliceDoc(selection.from, selection.to).endsWith('\n');
     const to = endsInBreak ? selection.to - 1 : selection.to;
     const from = Math.max(selection.from, Math.min(line.from + lead.length, to));
-    const here = { at: from, to, prefix: '' };
+    const followsFile =
+      from === to &&
+      (/\]\(\/files\/[^/\s()]+\/[^\s()]+\)$/.test(line.text.slice(0, from - line.from)) ||
+        pendingImagePositions(state).includes(from));
+    const here = (separator: string) => ({
+      at: from,
+      to,
+      prefix: followsFile ? separator : '',
+      separator,
+    });
     // 途中の行やいくつものセルを選んでいれば、表の後ろへ動かすと残る行が表から外れるので、その場所に入れる
     if (insideCell(state, from, to) || (from < to && rowsBelow(state, from, to))) {
-      return { ...here, separator: ' ' };
+      return here(' ');
     }
     // 選んでいた文字を消したあとの本文で決める。表の最後の行を丸ごと選んでいれば、すぐ次の空の行に入れるのと同じになる
     const rest = state.update({ changes: { from, to } }).state;
@@ -172,8 +182,8 @@ export function filesTarget(
         separator: prefix.slice(prefix.lastIndexOf('\n')),
       };
     }
-    if (insideCell(rest, from, from)) return { ...here, separator: ' ' };
-    return { ...here, separator: `\n${lead.slice(0, from - line.from)}` };
+    if (insideCell(rest, from, from)) return here(' ');
+    return here(`\n${lead.slice(0, from - line.from)}`);
   }
   const end = state.doc.length;
   return { at: end, to: end, prefix: blockPadding(state, end, end).before, separator: '\n' };
