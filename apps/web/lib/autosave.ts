@@ -54,6 +54,7 @@ type CoEditorChange = Pick<NoteDraft, 'visibility' | 'coEditors'>;
 type NoteRef = Pick<
   NoteDraft,
   | 'id'
+  | 'createdByType'
   | 'version'
   | 'visibility'
   | 'publishedRevision'
@@ -414,6 +415,7 @@ const unsaved = (state: Pick<AutosaveState, 'note' | 'draft' | 'saved' | 'update
 /** 下書きの応答を、保存したノートを指すものにする */
 export const refOf = (note: NoteDraft): NoteRef => ({
   id: note.id,
+  createdByType: note.createdByType,
   version: note.version,
   visibility: note.visibility,
   publishedRevision: note.publishedRevision,

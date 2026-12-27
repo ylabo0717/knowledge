@@ -377,6 +377,7 @@ export const noteDraft = z.object({
   publishedRevision: z.number().int().nullable(),
   /** 公開中の版と違う内容があるか。true なら「公開する」で見せられるものがある */
   hasUnpublishedChanges: z.boolean(),
+  createdByType: authorType,
   /** 下書きを最後に書いた人の種類。食い違い（409）のとき、AI の書き込みかを見せる */
   lastEditedByType: authorType,
   /** コメントを受け付けるか。note の acceptsComments と同じ */

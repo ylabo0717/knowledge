@@ -1819,6 +1819,7 @@ const draftColumns = {
   pinned: notes.pinned,
   acceptsComments: notes.acceptsComments,
   status: notes.status,
+  createdByType: notes.createdByType,
   lastEditedByType: notes.lastEditedByType,
   updatedAt: notes.updatedAt,
 };

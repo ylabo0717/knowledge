@@ -34,7 +34,9 @@ After you create the token, the token and the commands you need are shown.
 
 Record the token ID alongside the name of the integration. The token is shown only this once. Don't show it to other people. The AI can also read your private notes.
 
-Select **Finish setup and hide the token** before creating another token.
+Under “Check the connection”, ask your agent to call `list_manual` with locale set to en. A list of help pages confirms the connection. For a statistics-only token, call `list_usage_metrics` with no arguments instead and check that you get a list of metrics.
+
+Save the token somewhere safe and select **Finish setup and hide the token** before creating another token. Reload the page, find the token ID you recorded and check “Last used”. The time may stay the same for calls made close together.
 
 Ask the AI something like “Search knowledge for notes about …”. knowledge tells the AI to read the rules in “About this site” before it writes a note, and to follow them.
 

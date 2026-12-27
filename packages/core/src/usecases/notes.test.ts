@@ -127,6 +127,7 @@ const note = (over: Partial<Note> = {}): Note => ({
 });
 
 const draft = (over: Partial<NoteDraft> = {}): NoteDraft => ({
+  createdByType: 'human',
   id: 'n-1',
   ownerId: 'u-owner',
   visibility: 'public',

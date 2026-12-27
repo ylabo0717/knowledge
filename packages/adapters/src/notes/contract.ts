@@ -386,6 +386,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           pinned: false,
           acceptsComments: true,
           status: 'normal',
+          createdByType: 'human',
           lastEditedByType: 'human',
           updatedAt: at,
         });

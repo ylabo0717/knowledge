@@ -321,6 +321,7 @@ export class MemoryNoteRepository implements NoteRepository {
       pinned: row.pinned,
       acceptsComments: row.acceptsComments,
       status: row.status,
+      createdByType: row.createdByType,
       lastEditedByType: row.lastEditedByType,
       updatedAt: row.updatedAt,
     };

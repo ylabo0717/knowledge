@@ -124,6 +124,7 @@ describe('公開の確認の「コメントを受け付ける」', () => {
   /** まだ公開していないノートの書く画面の状態。acceptsComments はサーバーの応答の値 */
   const unpublished = (over: { id?: string; acceptsComments?: boolean } = {}) =>
     initialAutosave({
+      createdByType: 'human',
       id: 'n-1',
       version: 1,
       visibility: 'private',

@@ -38,6 +38,9 @@ export function McpGuide({ secret }: { secret: string | null }) {
         <CopyRow value={setup.config} label={t('copyConfig')} />
         <p>{t('configKeys')}</p>
         <p>{t('configSecret')}</p>
+        <h3>{t('verify')}</h3>
+        <p>{t('verifyCall')}</p>
+        <p>{t('verifyUsage')}</p>
         <details className="wrap-anywhere">
           <summary>{t('writing')}</summary>
           <p>{t('createDraft')}</p>

@@ -524,7 +524,7 @@ describe('MCP（/mcp）', () => {
       markdown: '本文',
       idempotencyKey: crypto.randomUUID(),
     });
-    expect(created).toMatchObject({ aiGenerated: false });
+    expect(created).toMatchObject({ createdByType: 'agent', aiGenerated: false });
     const marked = await call<Draft>(ai, 'update_note', {
       id: created.id,
       version: created.version,
@@ -1088,7 +1088,10 @@ describe('MCP（/mcp）', () => {
     const result = await ai.callTool({ name: 'create_note', arguments: { title: '手順' } });
     expect(result.isError).toBe(true);
     const [content] = result.content as { type: string; text: string }[];
-    expect(content?.text).toMatch(/^Input validation error: .*idempotencyKey/);
+    expect(content?.text).toContain('idempotencyKey');
+    expect(content?.text).toContain('新しい UUID');
+    expect(content?.text).toContain('同じ値');
+    expect(content?.text).toContain('例');
     const { notes } = await call<{ notes: unknown[] }>(ai, 'list_notes', {});
     expect(notes).toEqual([]);
   });
@@ -1399,6 +1402,22 @@ describe('MCP（/mcp）', () => {
       message: 'サーバーでエラーが発生しました',
     });
   });
+
+  it.each([
+    ['notes:read', '可', '不可', '不可'],
+    ['notes:draft', '可', '可', '不可'],
+    ['notes:write', '可', '可', '可'],
+    ['usage:read', '不可', '不可', '不可'],
+  ] as const)(
+    '%s で接続すると、実行前にノートの操作ごとの可否が分かる',
+    async (scope, read, draft, publish) => {
+      const s = setup();
+      const client = await s.connect(s.token('alice', [scope], 'admin'));
+      expect(client.getInstructions()).toContain(
+        `読み取り（notes:read）は${read}、下書きの作成・更新（notes:draft）は${draft}、公開（notes:write）は${publish}`,
+      );
+    },
+  );
 
   it('読み取りだけのトークンでは書き込めない', async () => {
     const s = setup();
