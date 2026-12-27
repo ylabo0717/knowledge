@@ -57,6 +57,21 @@ const minutesOrSeconds = (seconds: number) =>
  */
 export function usageWords(t: Words<'UsageWords'>, locale: Locale) {
   const format = formats[locale];
+  /** 日の範囲の名前（日本語は 2026/10/5〜12/27、英語は Oct 5 – Dec 27, 2026）。同じ年なら、年は 1 回だけ書く */
+  function rangeLabel({ from, to }: { from: string; to: string }): string {
+    const [start, end] = [new Date(from), new Date(to)];
+    const sameYear = yearOf(from) === yearOf(to);
+    if (locale === 'ja') {
+      return t('range', {
+        from: format.fullDay.format(start),
+        to: (sameYear ? format.day : format.fullDay).format(end),
+      });
+    }
+    return t('range', {
+      from: (sameYear ? format.day : format.fullDay).format(start),
+      to: format.fullDay.format(end),
+    });
+  }
   return {
     /** 推移の単位の名前 */
     unitLabel: (unit: UsageUnit): string => t(`unit.${unit}`),
@@ -79,20 +94,12 @@ export function usageWords(t: Words<'UsageWords'>, locale: Locale) {
       }
     },
 
-    /** 日の範囲の名前（日本語は 2026/10/5〜12/27、英語は Oct 5 – Dec 27, 2026）。同じ年なら、年は 1 回だけ書く */
-    rangeLabel({ from, to }: { from: string; to: string }): string {
-      const [start, end] = [new Date(from), new Date(to)];
-      const sameYear = yearOf(from) === yearOf(to);
-      if (locale === 'ja') {
-        return t('range', {
-          from: format.fullDay.format(start),
-          to: (sameYear ? format.day : format.fullDay).format(end),
-        });
-      }
-      return t('range', {
-        from: (sameYear ? format.day : format.fullDay).format(start),
-        to: format.fullDay.format(end),
-      });
+    rangeLabel,
+    fixedPeriod(range: { from: string; to: string }, recordedSince?: string) {
+      const period = rangeLabel(range);
+      if (recordedSince === undefined || recordedSince <= range.from) return t('fixed', { period });
+      const since = format.fullDay.format(new Date(recordedSince));
+      return t(recordedSince > range.to ? 'unrecorded' : 'partial', { period, since });
     },
 
     binLabel({ min, max }: Bin, unit: 'days' | 'times' | 'notes' | 'people'): string {

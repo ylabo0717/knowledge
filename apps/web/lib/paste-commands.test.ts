@@ -59,7 +59,7 @@ function mustPaste(input: string, clip: PastedText, extensions: Extension = []):
 /** 出ている案内が表にする文字と、その行と列の数。案内がなければ null */
 function offer(state: EditorState) {
   const shown = state.field(tableOffer);
-  if (shown === null) return null;
+  if (shown?.kind !== 'cells') return null;
   return {
     text: state.sliceDoc(shown.from, shown.to),
     size: `${shown.rows.length}x${shown.rows[0]?.length}`,
@@ -389,4 +389,34 @@ describe('書式つきの文章を貼ると、書式を保った Markdown にす
     const cells = pasted('«»', SHEETS, [], rich);
     expect(cells && show(cells)).toBe('a\tb\nc\td«»');
   });
+});
+
+it.each(['a\tb\nc\td\ne', 'a\tb\nc\td\ne\nf\tg'])(
+  '表の書式を付けて貼ったときは原文に戻せる。次の編集で案内を閉じる（%s）',
+  (text) => {
+    const state = pasted(
+      '前«»後',
+      { text, html: '<table></table>', plain: false },
+      history(),
+      () => ({ markdown: '| a | b |\n| --- | --- |\n| c | d |', inline: false, endsInMath: false }),
+    );
+    if (!state) throw new Error('貼り付けられない');
+    expect(state.field(tableOffer)?.kind).toBe('richConverted');
+    expect(apply(undo, state).doc.toString()).toBe(`前${text}後`);
+    expect(edit(state, 0, 0, '追記').field(tableOffer)).toBeNull();
+  },
+);
+
+it('1 列で割り付けた文書は見出しとリンクを残す', () => {
+  const state = pasted(
+    '«»',
+    {
+      text: '題\n説明',
+      html: '<table><tr><td><h2>題</h2><p><a href="https://a.example/">説明</a></p></td></tr></table>',
+      plain: false,
+    },
+    [],
+    () => ({ markdown: '## 題\n\n[説明](https://a.example/)', inline: false, endsInMath: false }),
+  );
+  expect(state?.doc.toString()).toContain('## 題\n\n[説明](https://a.example/)');
 });

@@ -12,6 +12,12 @@ const LONG_TAG = 'GitHub Copilot と C++/C# の長い名前のタグ 100%?&';
 /** 1 つの一覧に収まらず、続きのページができる件数 */
 const MANY = 21;
 
+/** 長い URL と多くの行でも、本文だけを送って閉じるボタンを押せるか確かめる */
+export const awkwardAnnouncement = {
+  id: crypto.randomUUID(),
+  message: LONG_URL + '\n停止します。'.repeat(24),
+};
+
 /** 「# Comments」は、画面の欄の id と見出しのアンカーが重なると見つかる */
 const BODY = `${LONG_URL}
 

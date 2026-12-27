@@ -1,9 +1,10 @@
 'use client';
 
 import { EditorView } from 'codemirror';
-import { type RefObject, useEffect, useEffectEvent } from 'react';
+import { type RefObject, useEffect, useEffectEvent, useState } from 'react';
 import type { AutosaveState } from '../../lib/autosave';
 import { readEditPosition, saveEditPosition } from '../../lib/edit-position';
+import { visibleArea } from '../../lib/selection-place';
 
 /** localStorage。使えない設定のブラウザーでは読むだけで例外になるので、そのときは null（位置を残さない） */
 export function localStore(): Storage | null {
@@ -26,21 +27,30 @@ export function useEditPosition(
   area: RefObject<HTMLElement | null>,
 ) {
   const noteId = note.id;
+  const [staleTask, setStaleTask] = useState(false);
   // 一覧を開いたときの版と行番号。同じ文がいくつあってもその行に移る。
   // 保存のたびに移らないよう、開いたときだけ照合する。保存前の入力で行がずれていても移らない。
   const taskPosition = useEffectEvent((view: EditorView) => {
     const match = /^#task-(\d+)-([1-9]\d*)$/.exec(window.location.hash);
-    if (!match || note.id === null || Number(match[1]) !== note.version) return null;
+    if (!match || note.id === null) return null;
+    // 自動保存で版が進んだあと、読み込み直しても一覧からの移動を繰り返さない。
+    window.history.replaceState(
+      window.history.state,
+      '',
+      window.location.pathname + window.location.search,
+    );
+    if (Number(match[1]) !== note.version) return 'stale';
     const line = Number(match[2]);
     const { doc } = view.state;
-    if (line > doc.lines || doc.toString() !== saved.markdown) return null;
+    if (line > doc.lines || doc.toString() !== saved.markdown) return 'stale';
     return doc.line(line).to;
   });
   useEffect(() => {
     const view = area.current && EditorView.findFromDOM(area.current);
     if (noteId === null || !view) return;
     const task = taskPosition(view);
-    if (task !== null) {
+    setStaleTask(task === 'stale');
+    if (typeof task === 'number') {
       view.dispatch({
         selection: { anchor: task },
         effects: EditorView.scrollIntoView(task, { y: 'center' }),
@@ -62,7 +72,9 @@ export function useEditPosition(
     // 違えば先頭のまま。開いた直後は見ていない行の高さが見積もりなので、まずエディターに送らせて行を測らせ、
     // 測ったあと（エディターの次の描画のあと）に行の上端で合わせ直す
     let restoring =
-      task === null ? readEditPosition(storage, userId, noteId, view.state.doc.toString()) : null;
+      typeof task !== 'number'
+        ? readEditPosition(storage, userId, noteId, view.state.doc.toString())
+        : null;
     let frame = 0;
     if (restoring !== null) {
       const { anchor, head, top } = restoring;
@@ -98,4 +110,35 @@ export function useEditPosition(
       save();
     };
   }, [userId, noteId, area]);
+
+  useEffect(() => {
+    const view = area.current && EditorView.findFromDOM(area.current);
+    if (!view) return;
+    let frame = 0;
+    const resize = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (!view.hasFocus) return;
+        const { head } = view.state.selection.main;
+        const rect = view.coordsAtPos(head);
+        const { top, bottom } = visibleArea();
+        const bar =
+          view.dom
+            .closest('[data-layout]')
+            ?.querySelector('[data-body-bar]')
+            ?.getBoundingClientRect().bottom ?? 0;
+        const start = Math.max(top, bar);
+        if (rect && (rect.bottom > bottom || rect.top < start))
+          window.scrollBy(0, rect.top - (start + bottom) / 2);
+      });
+    };
+    window.addEventListener('resize', resize);
+    window.visualViewport?.addEventListener('resize', resize);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', resize);
+      window.visualViewport?.removeEventListener('resize', resize);
+    };
+  }, [area]);
+  return staleTask;
 }

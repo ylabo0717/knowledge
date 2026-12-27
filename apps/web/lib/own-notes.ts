@@ -70,8 +70,12 @@ export async function findTodayNote(api: ApiClient, now: Date): Promise<string> 
 }
 
 /** 未完了タスクの画面のパス。cursor は続きの位置 */
-export const openTasksPath = (cursor?: string): string =>
-  `/me/notes/tasks${cursor === undefined ? '' : `?${new URLSearchParams({ cursor })}`}`;
+export function openTasksPath(cursor?: string, tag?: string): string {
+  const params = new URLSearchParams();
+  if (tag) params.set('tag', tag);
+  if (cursor) params.set('cursor', cursor);
+  return params.size ? `/me/notes/tasks?${params}` : '/me/notes/tasks';
+}
 
 const DAY = 24 * 60 * 60_000;
 /** 日本時間の日付で何日前か。今日なら 0 */

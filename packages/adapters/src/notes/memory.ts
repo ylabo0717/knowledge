@@ -669,11 +669,11 @@ export class MemoryNoteRepository implements NoteRepository {
     return counts;
   }
 
-  async listPublished(ownerId: string): Promise<NoteSummary[]> {
+  async listPublished(ownerId: string): Promise<(NoteSummary & { inherited: boolean })[]> {
     return [...this.rows.values()]
       .flatMap((row) => {
         const note = row.ownerId === ownerId ? this.listedSummary(row, ownerId) : null;
-        return note?.published ? [note] : [];
+        return note?.published ? [{ ...note, inherited: row.originalOwnerId !== ownerId }] : [];
       })
       .toSorted(newestFirst);
   }

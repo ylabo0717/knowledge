@@ -54,6 +54,7 @@ export interface NoteInsight extends NoteNumbers {
 
 /** マイページの数字（GET /me/insights） */
 export interface MyInsights {
+  inheritedCount: number;
   /**
    * 草。人として作った版と、人として書いた削除していないコメントの数を日ごとに合わせ、日本時間の今日を含む 365 日について
    * 日の古い順に。どちらもない日は含めない
@@ -75,6 +76,7 @@ export interface ReviewedNote {
 
 /** 年間ふりかえり（GET /me/years/{year}）。読まれた数といいねは、本人の公開したことのあるノート（ゴミ箱のものは除く）のもの */
 export interface YearReview {
+  inheritedCount: number;
   /** 数えた期間（日本時間の日、両端を含む） */
   period: { from: string; to: string };
   /** この年に作ったノート。一覧と同じ並び（公開した日時の新しい順） */
@@ -126,6 +128,7 @@ export async function getMyInsights(deps: InsightsDeps, viewer: Viewer): Promise
   ]);
 
   return {
+    inheritedCount: published.filter((n) => n.inherited).length,
     contributions: sumByDay([...revisions, ...comments]),
     contributionPeriod: contributionPeriod(now),
     months: months.map((month) => {
@@ -174,9 +177,11 @@ export async function getYearReview(
     .filter((read) => read.readers > 0)
     .toSorted((a, b) => b.readers - a.readers);
 
+  const notes = published.filter(({ createdAt }) => from <= createdAt && createdAt < until);
   return {
     period,
-    notes: published.filter(({ createdAt }) => from <= createdAt && createdAt < until),
+    notes,
+    inheritedCount: notes.filter((n) => n.inherited).length,
     readers,
     aiReferences,
     likes,

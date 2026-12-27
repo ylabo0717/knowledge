@@ -399,6 +399,7 @@
     "unsaved": "“{title}” has unsaved changes or attachments. <a>Open the editor</a>"
   },
   "SiteAnnouncement": {
+    "scope": "Closing hides this announcement only in this browser.",
     "label": "Announcement",
     "close": "Close announcement"
   },
@@ -1045,10 +1046,13 @@
     "removed": "Removed the link"
   },
   "PickNote": {
-    "full": "You can choose up to {count} notes. Remove one before you choose another.",
+    "replace": "Replace",
+    "cancel": "Cancel",
+    "changed": "Your recommendations changed elsewhere. Check the list again.",
+    "full": "You can recommend {count} notes. Choose one to replace with this note.",
     "failed": "Couldn't choose the note. Check your connection and try again.",
     "removeFailed": "Couldn't remove the note. Check your connection and try again.",
-    "guide": "Shown at the top of your profile (up to {count})",
+    "guide": "Shown to readers on your profile (up to {count})",
     "agent": "Add this note to or remove it from “Read these first” on your profile",
     "pick": "Read this first",
     "page": "Your profile"
@@ -1088,6 +1092,7 @@
     }
   },
   "SectionLink": {
+    "original": "View the full text of version {from}",
     "revised": "This link points to “{heading}” in version {from}, but you're viewing version {to}. It may not be the same section.",
     "goTo": "Go to “{text}” in version {to}",
     "lost": "This note was updated after your search, so we couldn't find which section contains your search words. Choose a section from the contents or <a>search again</a>.",
@@ -1335,7 +1340,15 @@
     "failed": "Couldn't show the PDF. Download it to open it."
   },
   "Editor": {
+    "staleTask": "The draft differs from the task list. We couldn’t open the selected line.",
+    "refreshTasks": "Open the updated task list",
+    "completeTask": "Complete line {line}",
+    "reopenTask": "Reopen line {line}",
+    "taskScope": "Changes are saved to the draft.",
+    "taskScopePublished": "Changes are saved to the draft. {closed, select, yes {Save a new version to update the saved note.} other {Publish again to update the published note.}}",
+
     "saveNow": "Save now",
+    "signInToSave": "Saving stopped. Copy your draft, sign in again in another tab and retry. If you can’t sign in, contact your administrator.",
     "copyDraft": "Copy your text",
     "copied": "Copied",
     "copyFailed": "Couldn't copy. Select your text in the field below and copy it.",
@@ -1380,7 +1393,8 @@
     "history": "History",
     "widen": "Expand",
     "secretsGuide": "Only {shared, select, yes {this note''s owner and co-editors} other {you}} can see {shared, select, yes {its draft} other {your drafts}}. You''ll see this same preview before you publish.",
-    "saveFailed": "{message} {lastSavedAt}.{inDoubt, select, yes { Retrying won''t create a duplicate note.} other {}} Select “Retry” or keep typing to save again.",
+    "saveFailed": "{message} {lastSavedAt}.{inDoubt, select, yes { Retrying won''t create a duplicate note.} other {}} This page retries automatically when it detects that you’re back online. You can also select “Retry” or keep typing. Keep this page open until the draft is saved. If you must leave, copy your draft first.",
+    "backToDraft": "Return to text",
     "retry": "Retry",
     "title": "Title",
     "untitled": "Untitled",
@@ -1436,6 +1450,7 @@
     "checking": "{closed, select, yes {Checking whether the version was saved…} other {Checking the publish status…}}",
     "confirmAnyway": "{confirm} anyway",
     "linksFailed": "Couldn't check whether other people can open the linked notes.",
+    "sectionLinks": "The section links “{titles}” have no version. Adding a heading with the same name can change where they lead. Check the targets and copy the links beside the headings if needed.",
     "unresolvedLinks": "Choose a destination for {titles}. Retype [[ followed by the title and select a note by number. Otherwise the title will appear as plain text.",
     "closedLinks": "{links, plural, one {Some readers can't open # link} other {Some readers can't open # links}} because the linked notes are unpublished, shown only to some people, or deleted. Everyone who reads this note still sees the link text.",
     "target": {
@@ -1556,6 +1571,11 @@
     "body": "Body",
     "offline": "Check your connection and try again.",
     "placeholder": "Write the body in Markdown",
+    "singleColumn": "Pasted as text because there is only one column",
+    "tableConverted": "Converted to a table",
+    "richConverted": "Pasted with formatting",
+    "restorePaste": "Restore original text",
+    "closePaste": "Dismiss paste options",
     "tableOffered": "You can convert the pasted cells ({offer}) to a table. Press Alt+F10 to choose.",
     "drop": "Drop here to attach",
     "attach": "Attach images or files",
@@ -1717,7 +1737,14 @@
       "showReplace": "Show replace",
       "hideReplace": "Hide replace",
       "replace": "Replace",
-      "replaceAll": "Replace all",
+      "replaceAll": "Review replacements",
+      "exact": "Select exact matches only",
+      "all": "Select all",
+      "line": "Line {number}",
+      "back": "Previous",
+      "forward": "Next",
+      "apply": "Replace {count, plural, one {# match} other {# matches}}",
+      "cancel": "Cancel",
       "close": "Close find",
       "announceMatch": "Current match",
       "announceLine": "on line",
@@ -1876,7 +1903,9 @@
     "summary": "Summary",
     "readersThisMonth": "Readers this month",
     "aiThisMonth": "AI references this month",
-    "published": "Published notes",
+    "published": "Notes ever published",
+    "ownership": "You created {created} and inherited {inherited}. Currently public to everyone: {open}.",
+    "attribution": "Counts follow current ownership. Views and likes include those before transfer. Activity counts only your own edits and comments.",
     "activity": "Activity",
     "activityGuide": "An edit runs from when you start writing until you pause or publish. Each comment you write also counts once. Autosaves, AI edits, and deleted comments don't count.",
     "monthTable": "Readers and AI references by month",
@@ -1906,13 +1935,13 @@
   "YearReview": {
     "heading": "{year} in review",
     "back": "Back to my page",
-    "written": "Notes written",
+    "written": "Notes created that year",
     "readers": "Readers",
     "topNotes": "Most read notes",
     "longRead": "Still being read",
     "readerCount": "{readers, plural, one {# person} other {# people}}",
     "none": "There is nothing to show for {year}. When you write and publish a note, it appears in the review for that year.",
-    "guide": "We count from January 1 to December 31, Japan time (up to today for the current year). Notes written is the number of notes you created that year and published, including ones that are now private. Each reader counts once, no matter how many of your notes they read or on how many days. Likes is the number you received that year. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Readers, likes, and AI references don't include your own. Notes in the trash don't count. Still being read is the note from an earlier year that the most people read that year. If an admin has set how long records are kept, views older than that aren't counted."
+    "guide": "We count from January 1 to December 31, Japan time (up to today for the current year). Notes count those created that year and published at least once, including ones that are now private. Each reader counts once, no matter how many of your notes they read or on how many days. Likes is the number your notes received that year. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Readers, likes, and AI references don't include your own. Notes in the trash don't count. Still being read is the note from an earlier year that the most people read that year. If an admin has set how long records are kept, views older than that aren't counted."
   },
   "DownloadNotes": {
     "downloadFailed": "Download failed. Check that you are signed in, then select your notes again and retry.",
@@ -1934,6 +1963,7 @@
     "download": "Download"
   },
   "OwnNotes": {
+    "pinScope": "Pins only affect your list. Choose “Read this first” on a note to recommend it to readers.",
     "title": "My notes",
     "back": "Go to my notes",
     "today": "Today's note (JST)",
@@ -1976,6 +2006,11 @@
     "unpinFailed": "Couldn't unpin the note. Check your connection and try again."
   },
   "Tasks": {
+    "clearTag": "Remove the tag filter “{tag}”",
+    "count": "{count} unfinished",
+    "quoted": "Quote",
+    "continuation": "Continued: {text}",
+
     "line": "Line {line}",
     "ownNotes": "Go to my notes",
     "title": "Unfinished tasks",
@@ -2243,6 +2278,7 @@
     "confirm": "Revoke"
   },
   "ContributionGraph": {
+    "daily": "Daily activity counts",
     "total": "{total, plural, one {# edit or comment} other {# edits and comments}} in the past year",
     "totalInYear": "{total, plural, one {# edit or comment} other {# edits and comments}} in {year}",
     "less": "Less",
@@ -2382,7 +2418,7 @@
   },
   "ApproveUser": {
     "failed": "Couldn't approve. Try again.",
-    "label": "Approve {displayName}",
+    "label": "Approve {displayName} (@{handle})",
     "confirm": "Approve {displayName} (@{handle}) and allow them to log in",
     "approve": "Approve"
   },
@@ -2391,14 +2427,14 @@
     "cancel": "Cancel",
     "promote": {
       "change": "Make admin",
-      "label": "Make admin: {displayName}",
+      "label": "Make admin: {displayName} (@{handle})",
       "title": "Make {displayName} (@{handle}) an admin?",
       "description": "Admins can view other people's private notes and notes shown only to specific people, and change other people's roles. This change is recorded in the audit log.",
       "confirm": "Change {displayName} (@{handle})'s role to Admin"
     },
     "demote": {
       "change": "Make member",
-      "label": "Make member: {displayName}",
+      "label": "Make member: {displayName} (@{handle})",
       "title": "Make {displayName} (@{handle}) a member?",
       "description": "They will lose their admin privileges. This change is recorded in the audit log.",
       "confirm": "Change {displayName} (@{handle})'s role to Member"
@@ -2410,7 +2446,7 @@
   },
   "RevokeAccess": {
     "change": "Revoke access",
-    "label": "Revoke access: {displayName}",
+    "label": "Revoke access: {displayName} (@{handle})",
     "title": "Revoke all logins and tokens for {displayName} (@{handle})?",
     "description": "They'll be logged out on every device, and all API tokens they've created will stop working. This can't be undone. Unless the account is disabled, they can log in again and create new API tokens. They won't be notified. This change is recorded in the audit log.",
     "confirm": "Revoke all of {displayName} (@{handle})'s logins and API tokens",
@@ -2422,7 +2458,7 @@
     "cancel": "Cancel",
     "disable": {
       "change": "Disable",
-      "label": "Disable {displayName}",
+      "label": "Disable {displayName} (@{handle})",
       "title": "Disable {displayName} (@{handle})?",
       "description": "They immediately lose access, including through API tokens. Their published notes and comments stay, and you can transfer the notes to someone else afterward. You can enable the account again later. This change is recorded in the audit log.",
       "confirm": "Disable {displayName} (@{handle})'s account",
@@ -2430,7 +2466,7 @@
     },
     "reject": {
       "change": "Reject",
-      "label": "Reject {displayName}",
+      "label": "Reject {displayName} (@{handle})",
       "title": "Reject {displayName} (@{handle})?",
       "description": "They won't be able to log in with this email address, and they won't be notified. You can enable the account later. This change is recorded in the audit log.",
       "confirm": "Reject {displayName} (@{handle})'s login",
@@ -2438,7 +2474,7 @@
     },
     "enable": {
       "change": "Enable",
-      "label": "Enable {displayName}",
+      "label": "Enable {displayName} (@{handle})",
       "title": "Enable {displayName} (@{handle})?",
       "description": "They'll be able to log in again, but they won't be notified. Any API tokens that haven't expired will work again too. To prevent that, select “Revoke access” first. This change is recorded in the audit log.",
       "confirm": "Enable {displayName} (@{handle})'s account",
@@ -2447,7 +2483,7 @@
   },
   "TransferNotes": {
     "open": "Transfer notes",
-    "label": "Transfer {displayName}'s notes",
+    "label": "Transfer {displayName} (@{handle})'s notes",
     "title": "Who should be the new owner of {displayName} (@{handle})'s notes?",
     "description": "The owner changes for public books, public notes and notes shown only to specific people. Private books stay with the original owner. Private, unpublished, and trashed notes aren't transferred. The new owner can edit the notes, change who can read them, and view unpublished drafts and version history. The new owner isn't notified. You can't undo this all at once. This change is recorded in the audit log.",
     "recipient": "New owner",
@@ -2851,6 +2887,7 @@
     }
   },
   "SiteGuideForm": {
+    "leave": "You have unsaved changes. Leave this page?",
     "language": "Language to edit",
     "name": {
       "ja": "Japanese",
@@ -2869,6 +2906,7 @@
     "confirm": "Change the “About this site” text shown to everyone"
   },
   "AnnouncementForm": {
+    "leave": "You have unsaved changes to the announcement. Leave without saving?",
     "message": "Announcement text",
     "example": "The service will be down for maintenance on Monday, December 28, from 18:00 to 19:00.",
     "messageGuide": "Shown at the bottom right of every page. You can enter up to {max} characters, and URLs become links. Leave it empty to stop showing the announcement. If you change the text, it's shown again even to people who closed it.",
@@ -2892,6 +2930,7 @@
     "confirm": "Change how everyone's usage records are kept (search words and how long). Records you choose not to keep are deleted, and this can't be undone"
   },
   "MailTemplates": {
+    "leave": "You have unsaved changes. Leave this page?",
     "kind": {
       "login_code": {
         "name": "Login code",
@@ -3010,6 +3049,9 @@
     "tooManyGroups": "You can add up to {max} groups of synonyms"
   },
   "UsageWords": {
+    "fixed": "28-day totals ({period})",
+    "unrecorded": "No records for the 28-day period ({period}). Records start on {since}. Zeros for activity before that date are not measured values.",
+    "partial": "28-day totals ({period}). Records only from {since}.",
     "unit": {
       "day": "Day",
       "week": "Week",
@@ -3189,6 +3231,9 @@
     "people": "{count, plural, one {# person} other {# people}}"
   },
   "UsageParts": {
+    "scope": "Only trends change. The 28-day totals stay fixed.",
+    "ongoing": "Includes today (in progress)",
+    "topics": "Topic trends include only completed periods with full records.",
     "title": "Usage",
     "empty": "No records yet. Data appears about 10 minutes after someone uses the service.",
     "pages": "Usage pages",

@@ -474,6 +474,18 @@ export const openTasksNote = noteDraft
     tasks: z.array(z.string()).nullable(),
     /** tasks と同じ順の本文の行番号（1 から）。tasks が null ならこちらも null */
     taskLines: z.array(z.number().int().positive()).nullable(),
+    taskDetails: z
+      .array(
+        z.object({
+          line: z.number().int().positive(),
+          text: z.string(),
+          heading: z.string().optional(),
+          parent: z.string().optional(),
+          continuation: z.string().optional(),
+          quoted: z.boolean().optional(),
+        }),
+      )
+      .nullable(),
   });
 
 /**
@@ -2147,6 +2159,8 @@ export const semanticIndex = z.discriminatedUnion('configured', [
  * aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どちらも本人の閲覧は数えない
  */
 export const myInsights = z.object({
+  /** notes のうち、最初の持ち主が本人ではないノートの数 */
+  inheritedCount: z.number().int().nonnegative(),
   /**
    * 草。人として作った版（区切った編集セッション）と、人として書いた削除していないコメントの数を日ごとに合わせ、
    * 日本時間の今日を含む 365 日について日の古い順に。どちらもない日は含めない
@@ -2184,6 +2198,8 @@ const readNote = noteSummary.extend({ readers: z.number().int() });
  * 数は、自分の公開したことのあるノート（非公開も含む。まだ公開していないものとゴミ箱のものは除く）のもの
  */
 export const yearReview = z.object({
+  /** notes のうち、最初の持ち主が本人ではないノートの数 */
+  inheritedCount: z.number().int().nonnegative(),
   year: z.number().int(),
   /** 数えた期間（日本時間の日、両端を含む）。1 月 1 日から 12 月 31 日まで。まだ終わっていない年は、日本時間の今日まで */
   period: z.object({ from: z.iso.date(), to: z.iso.date() }),
@@ -5657,7 +5673,7 @@ export const contract = {
         path: '/me/tasks',
         summary: '自分の未完了タスク',
         description:
-          '自分のノートのうち、下書きの本文に済んでいないタスク（リストの項目の `[ ]`。コードブロックや HTML のコメント・ブロックの中のものは除く）のあるものを、公開したかによらず、updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）に、タスクの文とともに返す。ゴミ箱のノートと、タグ「ひな形」を付けたノートは含めない。管理者でも、ほかの人のノートは返さない。文は本文の断片なので、応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付けて読む。`[ ]` をコードブロックや HTML の中だけに書いたノートとひな形は読んだあとに除くので、続きがあっても limit 件より少なく（0 件のことも）返すことがある',
+          'tag を指定すると下書きにそのタグがあるものに絞る。taskDetails は行番号と文に見出し、親項目、続き、引用の印を添えたもの。自分のノートのうち、下書きの本文に済んでいないタスク（リストの項目の `[ ]`。コードブロックや HTML のコメント・ブロックの中のものは除く）のあるものを、公開したかによらず、updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）に、タスクの文とともに返す。ゴミ箱のノートと、タグ「ひな形」を付けたノートは含めない。管理者でも、ほかの人のノートは返さない。文は本文の断片なので、応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付けて読む。`[ ]` をコードブロックや HTML の中だけに書いたノートとひな形は読んだあとに除くので、続きがあっても limit 件より少なく（0 件のことも）返すことがある',
         tags: ['me'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -5665,6 +5681,7 @@ export const contract = {
         z.object({
           /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る */
           cursor: z.string().optional(),
+          tag: z.string().optional(),
           limit: z.coerce.number().int().min(1).max(100).default(20),
         }),
       )

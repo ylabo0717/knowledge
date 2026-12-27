@@ -2,7 +2,6 @@ import {
   closeSearchPanel,
   getSearchQuery,
   openSearchPanel,
-  replaceAll,
   SearchQuery,
   search,
   searchPanelOpen,
@@ -60,16 +59,16 @@ export type FindStatus =
   | { kind: 'empty' }
   | { kind: 'none' }
   | { kind: 'found'; current: number | null; total: number; more: boolean }
-  | { kind: 'replaced'; count: number };
+  | { kind: 'replaced'; count: number; remaining: boolean };
 
 interface Found {
   matches: { from: number; to: number }[];
   more: boolean;
-  /** 「すべて置換」で置き換えた件数。次に本文か検索の言葉か選択が変わるまで覚えておく */
+  /** 一括置換で置き換えた件数。次に本文か検索の言葉か選択が変わるまで覚えておく */
   replaced: number | null;
 }
 
-/** 「すべて置換」で count 件を置き換えた */
+/** 一括置換で count 件を置き換えた */
 const replacedAll = StateEffect.define<number>();
 
 function countMatches(state: EditorState): Found {
@@ -108,7 +107,8 @@ const foundField = StateField.define<Found | null>({
 export function findStatus(state: EditorState): FindStatus {
   const found = state.field(foundField);
   if (found === null || !getSearchQuery(state).valid) return { kind: 'empty' };
-  if (found.replaced !== null) return { kind: 'replaced', count: found.replaced };
+  if (found.replaced !== null)
+    return { kind: 'replaced', count: found.replaced, remaining: found.matches.length > 0 };
   if (found.matches.length === 0) return { kind: 'none' };
   const { from, to } = state.selection.main;
   const index = found.matches.findIndex((match) => match.from === from && match.to === to);
@@ -153,12 +153,32 @@ export function setReplacement(view: EditorView, replace: string): void {
   });
 }
 
-/** すべての一致を 1 回の変更で置き換え、件数を findStatus に出す。読み取り専用なら何もしない */
-export function replaceAllMatches(view: EditorView): void {
-  const cursor = getSearchQuery(view.state).getCursor(view.state);
-  let count = 0;
-  while (!cursor.next().done) count++;
-  if (replaceAll(view)) view.dispatch({ effects: replacedAll.of(count) });
+/** 確認中に本文や検索条件が変わったらやり直せるよう、一致箇所と一緒に記録する */
+export function replacementPlan(state: EditorState) {
+  const query = getSearchQuery(state);
+  const matches: { from: number; to: number }[] = [];
+  const cursor = query.getCursor(state);
+  for (let item = cursor.next(); !item.done; item = cursor.next()) {
+    const { from, to } = item.value;
+    matches.push({ from, to });
+  }
+  return { doc: state.doc, query, matches };
+}
+
+/** 確認した箇所を 1 回の変更で置換する。読み取り専用のときや確認後に本文や条件が変わったときは何もしない */
+export function replaceAllMatches(
+  view: EditorView,
+  plan: ReturnType<typeof replacementPlan>,
+  excluded: ReadonlySet<number> = new Set(),
+): void {
+  const { doc, query, matches } = plan;
+  if (view.state.readOnly || view.state.doc !== doc || getSearchQuery(view.state) !== query) return;
+  const changes = matches
+    .filter((m) => !excluded.has(m.from))
+    .map((m) => ({ ...m, insert: query.replace }));
+  if (changes.length === 0) return;
+  view.dispatch({ changes, userEvent: 'input.replace.all' });
+  view.dispatch({ effects: replacedAll.of(changes.length) });
 }
 
 /** 検索の欄のうち、言葉を打つ欄に付ける属性。CodeMirror がフォーカスを移す先になる */
@@ -220,7 +240,7 @@ export function findReplace(
         { key: 'Escape', run: closeSearchPanel, scope: 'editor search-panel' },
       ]),
     ),
-    // 検索の部品が読み上げる文。「すべて置換」の件数は欄の status が知らせる
+    // 検索の部品が読み上げる文。一括置換の件数は欄の status が知らせる
     EditorState.phrases.of({
       'current match': t('find.announceMatch'),
       'on line': t('find.announceLine'),

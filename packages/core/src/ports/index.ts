@@ -1153,7 +1153,7 @@ export interface NoteRepository {
    * ownerId のノートのうち、公開したことがあってゴミ箱にないもの（公開も非公開も）を、一覧と同じ形・同じ並び
    * （公開した日時の新しい順、同じなら ID の大きい順）ですべて返す。マイページのノートごとの数字に使う
    */
-  listPublished(ownerId: string): Promise<NoteSummary[]>;
+  listPublished(ownerId: string): Promise<(NoteSummary & { inherited: boolean })[]>;
   /**
    * authorId が人として作った版（AI の版は除く）の数を、作った日（Asia/Tokyo の暦の日。tokyoDay と同じ）ごとに返す。
    * since 以降に作った版だけを数え、版のない日は含めない。順番は決めない。

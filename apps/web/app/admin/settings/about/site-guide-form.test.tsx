@@ -68,6 +68,21 @@ const selected = (tabs = '編集する言語') =>
   document.querySelector(`[aria-label="${tabs}"] [aria-selected=true]`)?.textContent;
 
 describe('SiteGuideForm', () => {
+  it('未保存の文面を残したままほかのページへの移動を取り消せる', async () => {
+    await write('日本語の案内', '新しい決まり');
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const link = document.body.appendChild(document.createElement('a'));
+    link.href = '/admin/settings';
+    try {
+      expect(link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))).toBe(
+        false,
+      );
+    } finally {
+      link.remove();
+      ask.mockRestore();
+    }
+  });
+
   it('プレビューは、保存したときと同じく、だれでも読めるノートだけにリンクする', async () => {
     const tab = [...document.querySelectorAll<HTMLElement>('[role=tab]')].find(
       (el) => el.textContent === 'プレビュー' && el.closest('[hidden]') === null,

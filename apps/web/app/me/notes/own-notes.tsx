@@ -81,7 +81,7 @@ export async function ownNotesView(
       <div className="mb-3 flex flex-wrap md:grid">
         <TodayNoteLink>{t('today')}</TodayNoteLink>
         <SettledLink
-          href={openTasksPath()}
+          href={openTasksPath(undefined, tag)}
           prefetch={false}
           refusal="tasks"
           className={ownNotesShortcut}
@@ -177,6 +177,9 @@ export async function ownNotesView(
             ),
           })}
         </p>
+      )}
+      {notes.some((note) => note.owner === null) && (
+        <p className="text-meta text-muted">{t('pinScope')}</p>
       )}
       {notes.length === 0 ? (
         <EmptyState action={{ href: '/notes/new', icon: <PenIcon />, label: t('write') }}>

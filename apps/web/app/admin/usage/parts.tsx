@@ -59,18 +59,20 @@ export function Panel({
 export function Tile({
   label,
   value,
+  missing = false,
   children,
 }: {
   label: string;
   value: ReactNode;
+  missing?: boolean;
   children?: ReactNode;
 }) {
   return (
     <div className="rounded-card bg-canvas px-4 py-3">
       <dt className="text-meta text-muted">{label}</dt>
       <dd className="m-0">
-        <b className="block text-title tabular-nums">{value}</b>
-        <span className="text-label text-muted">{children}</span>
+        <b className="block text-title tabular-nums">{missing ? '−' : value}</b>
+        <span className="text-label text-muted">{!missing && children}</span>
       </dd>
     </div>
   );
@@ -95,15 +97,30 @@ export function Tabs({ page, view }: { page: UsagePage; view: UsageView }) {
   );
 }
 
+export function FixedPeriod({
+  range,
+  recordedSince,
+}: {
+  range: { from: string; to: string };
+  recordedSince?: string | undefined;
+}) {
+  const { fixedPeriod } = useUsageWords();
+  return <p className="mt-4 text-meta">{fixedPeriod(range, recordedSince)}</p>;
+}
+
 /** 推移の単位と期間を選ぶ */
 export function Periods({
   page,
   view,
   series,
+  cutoff,
 }: {
   page: UsagePage;
   view: UsageView;
-  series: UsageSeries;
+  series: Pick<UsageSeries, 'unit' | 'previousTo' | 'nextTo'> & {
+    points: { from: string; to: string }[];
+  };
+  cutoff: string;
 }) {
   const t = useTranslations('UsageParts');
   const { rangeLabel, unitLabel } = useUsageWords();
@@ -112,6 +129,7 @@ export function Periods({
   const [first, last] = [series.points[0], series.points.at(-1)];
   return (
     <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 text-meta">
+      <span>{t('units')}</span>
       <nav aria-label={t('units')} className={segments}>
         {USAGE_UNITS.map((unit) => (
           <Link
@@ -144,6 +162,10 @@ export function Periods({
           </Link>
         )}
       </nav>
+      <div className="basis-full text-muted">
+        {t('scope')}{' '}
+        {page === '/admin/usage/notes' ? t('topics') : last && last.to > cutoff && t('ongoing')}
+      </div>
     </div>
   );
 }

@@ -65,6 +65,21 @@ const save = () => act(async () => document.querySelector('form')?.requestSubmit
 const alertText = () => document.querySelector('[role=alert]')?.textContent;
 
 describe('MailTemplateForm', () => {
+  it('未保存の文面を残したままほかのページへの移動を取り消せる', async () => {
+    await type('ja.text', '続き');
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const link = document.body.appendChild(document.createElement('a'));
+    link.href = '/admin/settings';
+    try {
+      expect(link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))).toBe(
+        false,
+      );
+    } finally {
+      link.remove();
+      ask.mockRestore();
+    }
+  });
+
   it('使える項目を、件名で使えるか、必ず要るかと一緒に並べる', () => {
     const [code, minutes] = document.querySelectorAll('dd');
     expect(document.querySelector('dt')?.textContent).toBe('{{code}}');

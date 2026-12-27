@@ -18,6 +18,8 @@ Search by name or email address to find a person quickly.
 
 ![The list of users, with numbers on search, Make admin, Disable, and Revoke access](/manual/en/admin-users-list.png)
 
+On a phone, check the username above the buttons. If two people have the same name, match the username in the confirmation dialog too.
+
 1. Enter a name or an email address and select **Search**.
 2. Select **Make admin** to let the person use these pages. They can also read other people's private notes.
 3. Select **Disable** to stop the person from logging in right away. Use this for people who no longer use the service.

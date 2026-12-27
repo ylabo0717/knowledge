@@ -16,6 +16,8 @@ import {
   type MailTexts,
 } from '../../../../../lib/api';
 import { type ApiErrorMessage, useApiErrorMessage } from '../../../../../lib/api-error-message';
+import { UnsavedMark } from '../../../../../lib/unsaved-mark';
+import { useConfirmLeave } from '../../../../../lib/use-confirm-leave';
 import { Failure } from '../../../../failure-message';
 import { card, hint } from '../../../../styles';
 import { SettingsFrame } from '../../settings-frame';
@@ -42,6 +44,10 @@ export function MailTemplateForm({ initial }: { initial: MailTemplate }) {
   const errorMessage = useApiErrorMessage();
   /** 初期の文面に戻した回数。戻すたびに、初期の文面を入れて欄を作り直す */
   const [resets, setResets] = useState(0);
+  const [saved, setSaved] = useState(keyOf(initial));
+  const [written, setWritten] = useState<string | null>(keyOf(initial));
+  const changed = written !== saved;
+  useConfirmLeave(() => (changed ? t('leave') : null));
   const texts = resets === 0 ? initial : initial.defaults;
 
   const read = (data: FormData): Written => {
@@ -79,9 +85,16 @@ export function MailTemplateForm({ initial }: { initial: MailTemplate }) {
   return (
     <SettingsFrame<MailTexts, MailTemplate>
       initial={initial}
-      update={({ ja, en, base }) =>
-        browserApi.admin.mailTemplates.update({ kind: initial.kind, ja, en, base })
-      }
+      update={async ({ ja, en, base }) => {
+        const latest = await browserApi.admin.mailTemplates.update({
+          kind: initial.kind,
+          ja,
+          en,
+          base,
+        });
+        setSaved(keyOf(latest));
+        return latest;
+      }}
       keyOf={keyOf}
       read={read}
       failureText={failureText}
@@ -97,14 +110,26 @@ export function MailTemplateForm({ initial }: { initial: MailTemplate }) {
       {(edited) => (
         <>
           {initial.textVariables.length > 0 && <Variables template={initial} />}
-          {locales.map((locale) => (
-            <TextFields key={`${locale}${resets}`} locale={locale} initial={texts[locale]} />
-          ))}
+          {changed && <UnsavedMark />}
+          <div
+            className="contents"
+            onInput={(event) => {
+              const form = event.currentTarget.closest('form');
+              if (!form) return;
+              const result = read(new FormData(form));
+              setWritten('settings' in result ? keyOf(result.settings) : null);
+            }}
+          >
+            {locales.map((locale) => (
+              <TextFields key={`${locale}${resets}`} locale={locale} initial={texts[locale]} />
+            ))}
+          </div>
           <div>
             <Button
               type="button"
               onClick={() => {
                 setResets((n) => n + 1);
+                setWritten(keyOf(initial.defaults));
                 edited();
               }}
             >

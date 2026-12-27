@@ -1,6 +1,6 @@
 # 閲覧の集計とマイページの数字
 
-ジョブ処理の `insights.rollup`（10 分ごと）が、日本時間の昨日と今日の閲覧の記録（`note_views`）をノートと日ごとに数え直して `note_daily_stats` に上書きする。`GET /api/v1/me/insights` は、本人の草（人として作った版の数を日ごとに、365 日分）、読者数の推移（今月を含む 12 か月）、公開したノートごとの読者数・AI 参照回数・いいね・バックリンクを返す。月ごとの読者数は日ごとのユニーク読者（画面で読んだ人。同じ日にいくつ読んでも 1 人）の合計、ノートごとの読者数はこれまでに読んだ人の数、AI 参照回数はトークン（API・MCP）での取得の記録の数。ノートごとの数は集計のジョブが動くまで増えず、月ごとの数は記録から数えるのですぐに増える。同じ数を出す画面のマイページと、`GET /api/v1/me/years/{year}` の年間ふりかえりの画面は [web-mypage.md](./web-mypage.md)。記録のしかたは [views.md](./views.md)。
+ジョブ処理の `insights.rollup`（10 分ごと）が、日本時間の昨日と今日の閲覧の記録（`note_views`）をノートと日ごとに数え直して `note_daily_stats` に上書きする。`GET /api/v1/me/insights` は、本人の草（人として作った版の数を日ごとに、365 日分）、読者数の推移（今月を含む 12 か月）、引き継いだ件数（`inheritedCount`）、公開したノートごとの読者数・AI 参照回数・いいね・バックリンクを返す。月ごとの読者数は日ごとのユニーク読者（画面で読んだ人。同じ日にいくつ読んでも 1 人）の合計、ノートごとの読者数はこれまでに読んだ人の数、AI 参照回数はトークン（API・MCP）での取得の記録の数。ノートごとの数は集計のジョブが動くまで増えず、月ごとの数は記録から数えるのですぐに増える。同じ数を出す画面のマイページと、`GET /api/v1/me/years/{year}` の年間ふりかえりの画面は [web-mypage.md](./web-mypage.md)。記録のしかたは [views.md](./views.md)。
 
 ## Sub-features
 
@@ -13,7 +13,7 @@
 - `insights-note`: `GET /notes/{id}/insights` は持ち主に 200 で `{readers, readersToday, aiReferences, likeCount, backlinks}`（`Cache-Control: private, no-store`）。`readers` は `first_readers` の合計（同じ人が何度読んでも 1 人）、`readersToday` は今日の行の分。ほかの人・管理者・ゴミ箱のノートは 404、認証なしは 401。`GET /me/notes` の `readers` と `GET /me/insights` の `notes` の `readers` も同じ数。
 - `insights-contributions`: `contributions` は人の版（画面で書いて区切った編集セッション、画面での公開）と、画面で書いた削除していないコメントを、版を作った・コメントを書いた日本時間の日ごとに合わせて数える。トークンで書いた AI の版とコメント、削除したコメントは数えない。コメントは書いた人の草に入り、ノートの持ち主の草には入らない。ゴミ箱のノートの版も数える（完全に消すと版ごと消えるので、草から外れる）。
 - `insights-own-only`: 返すのは本人の数字だけ。ほかの人のノートの閲覧といいねは含めない。ゴミ箱に移したノートの読まれた数は、完全に消すまでは `months` に残る。
-- `insights-year`: `GET /me/years/{year}` は本人の 1 年（日本時間の暦の年）を、200 で `{year, period:{from,to}, notes, readers, aiReferences, likes, contributions, topNotes, longRead}`（`Cache-Control: private, no-store`）。集計のジョブを待たず、`note_views` と `likes` から数える。`readers` は年をとおした人の数（同じ人がいくつのノートを何日読んでも 1 人）で、`GET /me/insights` の `months` の合計とは違う。`likes` は自分で付けたものを除く。`topNotes` は読んだ人の多い順に 3 件まで、`longRead` はその年より前に作ったノートの 1 件か null。まだ来ていない年は 404、2000〜9999 の整数でなければ 400、何もない年は 0 と空の配列。
+- `insights-year`: `GET /me/years/{year}` は本人の 1 年（日本時間の暦の年）を、200 で `{year, period:{from,to}, notes, inheritedCount, readers, aiReferences, likes, contributions, topNotes, longRead}`（`Cache-Control: private, no-store`）。集計のジョブを待たず、`note_views` と `likes` から数える。`readers` は年をとおした人の数（同じ人がいくつのノートを何日読んでも 1 人）で、`GET /me/insights` の `months` の合計とは違う。`likes` は自分で付けたものを除く。`topNotes` は読んだ人の多い順に 3 件まで、`longRead` はその年より前に作ったノートの 1 件か null。まだ来ていない年は 404、2000〜9999 の整数でなければ 400、何もない年は 0 と空の配列。
 - `insights-auth`: 認証なしは 401（`WWW-Authenticate: Bearer`）。読み取りのトークン（`notes:read`）でも 200 で、画面のセッションと同じ中身。
 
 ## How to get to it (user POV)

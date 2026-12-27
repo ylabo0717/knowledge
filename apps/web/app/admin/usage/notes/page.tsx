@@ -20,7 +20,7 @@ import { EmptyState } from '../../../empty-state';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { columnHeader, numberCell, numberColumnHeader, rowHeader } from '../../../styles';
 import { LongTable } from '../long-table';
-import { dayBefore, Panel, Periods, Tabs, Tile } from '../parts';
+import { dayBefore, FixedPeriod, Panel, Periods, Tabs, Tile } from '../parts';
 import { ThemeTable } from './theme-table';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -44,10 +44,7 @@ export default async function UsageNotesPage({ searchParams }: { searchParams: S
 }
 
 async function Notes({ searchParams }: { searchParams: SearchParams }) {
-  const [t, tParts] = await Promise.all([
-    getTranslations('UsageNotes'),
-    getTranslations('UsageParts'),
-  ]);
+  const t = await getTranslations('UsageNotes');
   const view = usageView(await searchParams);
   const path = usagePath(PAGE, view);
   const api = await serverApi();
@@ -66,16 +63,9 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
   ]);
   // biome-ignore lint/plugin: 開発者に向けた文で、画面には出ない
   if (series.metric !== 'reads') throw new Error('頼んだ指標と違う推移が返った');
-  if (series.recordedSince === null) {
-    return (
-      <>
-        <Tabs page={PAGE} view={view} />
-        <EmptyState>{tParts('empty')}</EmptyState>
-      </>
-    );
-  }
   // 前の 28 日がまるごと記録にあるときだけ比べる
-  const before = earlier.from >= series.recordedSince ? earlier : null;
+  const before =
+    series.recordedSince !== null && earlier.from >= series.recordedSince ? earlier : null;
   const readsBefore = new Map(before?.tags.items.map(({ tag, reads }) => [tag, reads]));
   // 途中の期間は少なく見えるので、推移には終わった期間だけを使う
   const trends = series.points
@@ -84,8 +74,10 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
       <Tabs page={PAGE} view={view} />
+      <FixedPeriod range={now} />
       <Tiles content={now} before={before} />
-      <Periods page={PAGE} view={view} series={series} />
+
+      <Periods cutoff={now.to} page={PAGE} view={view} series={series} />
       <Panel title={t('themes.title')} note={t('themes.note')}>
         {now.tags.items.length === 0 ? (
           <EmptyState>{t('themes.empty')}</EmptyState>

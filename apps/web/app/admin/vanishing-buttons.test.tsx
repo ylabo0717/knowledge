@@ -35,8 +35,11 @@ vi.mock('next/navigation', () => ({
 
 import { ApproveButton } from './approve-button';
 import { RetryButton } from './deliveries/retry-button';
+import { DisableButton } from './disable-button';
 import { AdminNoteReader } from './notes/[id]/admin-note-reader';
 import { RefusalNotice } from './refusal-notice';
+import { RevokeAccessButton } from './revoke-access-button';
+import { RoleButton } from './role-button';
 import { ResendButton } from './webhooks/resend-button';
 
 let root: Root;
@@ -172,4 +175,32 @@ it('管理者としてノートを読むと、ボタンの代わりに出た題�
   await press();
   expect(button()).toBeNull();
   expect(document.activeElement?.textContent).toBe('非公開のノート');
+});
+
+it('同じ表示名でも、権限の変更・無効化・失効のボタンをユーザー名で区別できる', async () => {
+  const users = [user, { ...user, id: 'u-2', handle: 'dave' }];
+  await act(async () =>
+    root.render(
+      page(
+        users.map((person) => (
+          <div key={person.id}>
+            <RoleButton user={{ ...person, role: 'member' }} headingId="list" />
+            <DisableButton user={{ ...person, pending: false }} headingId="list" />
+            <RevokeAccessButton user={person} headingId="list" />
+          </div>
+        )),
+      ),
+    ),
+  );
+  const names = [...document.querySelectorAll('button')].map((button) =>
+    button.getAttribute('aria-label'),
+  );
+  expect(names).toEqual([
+    'キャロル（@carol）を管理者に変更',
+    'キャロル（@carol）を無効にする',
+    'キャロル（@carol）のログインとトークンを失効',
+    'キャロル（@dave）を管理者に変更',
+    'キャロル（@dave）を無効にする',
+    'キャロル（@dave）のログインとトークンを失効',
+  ]);
 });

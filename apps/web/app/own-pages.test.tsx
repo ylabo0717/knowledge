@@ -27,6 +27,7 @@ const api = {
   me: {
     get: async () => ({ ...alice, ...profile }),
     insights: async () => ({
+      inheritedCount: 0,
       contributions: [],
       contributionPeriod: { from: '2025-11-27', to: '2026-11-26' },
       months: [],
@@ -47,7 +48,7 @@ const api = {
         { id: 'n-2', title: '', provisionalTitle: null },
       ],
     }),
-    tasks: async () => ({
+    tasks: vi.fn(async (_input: { tag?: string }) => ({
       notes: [
         {
           id: 'n-1',
@@ -57,10 +58,20 @@ const api = {
           tasks: ['会場を取る', '会場を取る'],
           version: 3,
           taskLines: [2, 17],
+          taskDetails: [
+            {
+              text: '会場を取る',
+              line: 2,
+              heading: '北棟',
+              parent: '準備',
+              continuation: '午前中',
+            },
+            { text: '会場を取る', line: 17, quoted: true },
+          ],
         },
       ],
-      nextCursor: null,
-    }),
+      nextCursor: 'more',
+    })),
   },
   users: {
     get: async ({ handle }: { handle: string }) => ({
@@ -111,6 +122,26 @@ it('マイページの「自分のノート」は、自分のノートの一覧�
   const html = await htmlOf(<MyPage />);
   const [, href] = /<a [^>]*href="([^"]*)"[^>]*>(?:(?!<\/a>).)*自分のノート/.exec(html) ?? [];
   expect(href).toBe('/me/notes');
+});
+
+it('担当する4件のうち引き継ぎ3件と現在全員に公開している3件を区別する', async () => {
+  const insights = await api.me.insights();
+  vi.spyOn(api.me, 'insights').mockResolvedValueOnce({
+    ...insights,
+    inheritedCount: 3,
+    notes: [1, 2, 3, 4].map((number) => ({
+      ...untitled(`n-${number}`),
+      number,
+      createdAt: '2026-06-01T00:00:00Z',
+      published: true,
+      visibility: number === 1 ? 'private' : 'public',
+      readers: 0,
+      aiReferences: 0,
+      backlinks: 0,
+    })) as never[],
+  });
+  const html = await htmlOf(<MyPage />);
+  expect(html).toContain('自分が作成 1 件、引き継ぎ 3 件。現在、全員に公開中 3 件。');
 });
 
 it('12 月と 1 月に上で知らせている年のふりかえりは、下の年の並びにくり返さない', async () => {
@@ -173,7 +204,27 @@ it('題のないノートを薄く出すのは、仮見出しのときだけに�
 
 it('未完了タスクの一覧は、ノートを ul の直下の li に並べる', async () => {
   const html = await htmlOf(<OpenTasksPage searchParams={Promise.resolve({})} />);
-  expect(html).toMatch(/href="\/me\/notes\/n-1#task-3-2"[^>]*>会場を取る.*?2 行目<\/span><\/a>/);
-  expect(html).toMatch(/href="\/me\/notes\/n-1#task-3-17"[^>]*>会場を取る.*?17 行目<\/span><\/a>/);
+  expect(html).toMatch(
+    /href="\/me\/notes\/n-1#task-3-2"[^>]*>.*?北棟.*?会場を取る.*?2 行目<\/span><\/a>/,
+  );
+  expect(html).toMatch(
+    /href="\/me\/notes\/n-1#task-3-17"[^>]*>.*?引用.*?会場を取る.*?17 行目<\/span><\/a>/,
+  );
+  expect(html).toContain('未完了 2 件');
+  expect(html).toContain('北棟');
+  expect(html).toContain('午前中');
+  expect(html).toContain('引用');
   expect(html).not.toMatch(/<ul[^>]*>\s*<ul/);
+});
+
+it('タスクを選んでも絞ったタグを保ち、全件にも戻れる', async () => {
+  const html = await htmlOf(<OpenTasksPage searchParams={Promise.resolve({ tag: '巡回' })} />);
+  expect(api.me.tasks).toHaveBeenLastCalledWith(expect.objectContaining({ tag: '巡回' }));
+  expect(html).toContain('タグ「巡回」の絞り込みを外す');
+  expect(html).toContain(`href="/me/notes?tag=${encodeURIComponent('巡回')}"`);
+  expect(html).toContain(
+    `href="/me/notes/tasks?tag=${encodeURIComponent('巡回')}&amp;cursor=more"`,
+  );
+  expect(html).toContain('href="/me/notes/tasks"');
+  expect(html).toContain(`href="/me/notes/n-1?tag=${encodeURIComponent('巡回')}#task-3-17"`);
 });

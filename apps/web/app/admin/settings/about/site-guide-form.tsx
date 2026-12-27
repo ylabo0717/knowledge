@@ -16,6 +16,7 @@ import {
 import { type ApiErrorMessage, useApiErrorMessage } from '../../../../lib/api-error-message';
 import { attachmentsSettled, type WaitingAttachments } from '../../../../lib/autosave';
 import { UnsavedMark } from '../../../../lib/unsaved-mark';
+import { useConfirmLeave } from '../../../../lib/use-confirm-leave';
 import { MarkdownEditor } from '../../../notes/markdown-editor';
 import { NoteBody } from '../../../notes/note-body';
 import { hint } from '../../../styles';
@@ -68,6 +69,8 @@ export function SiteGuideForm({ initial, writer }: { initial: SiteGuideSettings;
       ? t('tooComplex')
       : errorMessage(error, fallback);
 
+  const changed = keyOf(texts) !== saved || locales.some(waiting);
+  useConfirmLeave(() => (changed ? t('leave') : null));
   return (
     <SettingsFrame<SiteGuideMarkdown, SiteGuideSettings>
       initial={initial}
@@ -85,7 +88,7 @@ export function SiteGuideForm({ initial, writer }: { initial: SiteGuideSettings;
     >
       {(edited) => (
         <>
-          {(keyOf(texts) !== saved || locales.some(waiting)) && <UnsavedMark />}
+          {changed && <UnsavedMark />}
           <Tabs value={locale} onValueChange={(next) => next !== null && setLocale(next)}>
             <TabsList aria-label={t('language')}>
               {locales.map((l) => (

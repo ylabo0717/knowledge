@@ -440,6 +440,7 @@ describe('GET /me/years/{year}', () => {
     const summaryOf = (id: string) => listed.notes.find((n) => n.id === id);
     const ofYear = new Set([fresh, secret, quiet]);
     expect(review).toEqual({
+      inheritedCount: 0,
       year: 2026,
       period: { from: '2026-01-01', to: today },
       notes: listed.notes.filter((n) => ofYear.has(n.id)),
@@ -458,6 +459,7 @@ describe('GET /me/years/{year}', () => {
 
     // 集計のジョブを動かしていなくても、閲覧はすぐに数に入る
     expect(await s.review(alice.session, 2025)).toEqual({
+      inheritedCount: 0,
       year: 2025,
       period: { from: '2025-01-01', to: '2025-12-31' },
       notes: [summaryOf(old)],
@@ -488,6 +490,7 @@ describe('GET /me/years/{year}', () => {
     expect(own.notes.map((n) => n.id)).toEqual([kept]);
     expect(own).toMatchObject({ readers: 1, likes: 1 });
     expect(await s.review(admin.session, 2026)).toEqual({
+      inheritedCount: 0,
       year: 2026,
       period: { from: '2026-01-01', to: today },
       notes: [],

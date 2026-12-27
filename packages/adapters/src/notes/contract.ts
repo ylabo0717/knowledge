@@ -270,6 +270,10 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const before = await f.repository.latestChangeSeq();
 
         expect(await transfer(f, left.id)).toBe(2);
+        expect((await f.repository.listPublished(f.other.id)).map((n) => n.inherited)).toEqual([
+          true,
+          true,
+        ]);
 
         expect(await ownerOf(f, open.id)).toBe(f.other.id);
         expect((await f.repository.findById(open.id))?.owner.id).toBe(f.other.id);
@@ -4097,7 +4101,9 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           [hidden.id, newer.id, older.id],
           f.owner.id,
         );
-        expect(listed).toEqual(listed.map((n) => summaries.find((s) => s.id === n.id)));
+        expect(listed).toEqual(
+          listed.map((n) => ({ ...summaries.find((s) => s.id === n.id), inherited: false })),
+        );
       });
 
       it('公開した日時が同じなら ID の大きい順。公開したノートがなければ空', async () => {

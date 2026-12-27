@@ -145,6 +145,14 @@ async function Insights() {
           <SummaryTile label={t('published')} value={summary.notes} />
           <SummaryTile label={t('likes')} value={summary.likes} />
         </dl>
+        <p className="text-meta">
+          {t('ownership', {
+            created: insights.notes.length - insights.inheritedCount,
+            inherited: insights.inheritedCount,
+            open: insights.notes.filter((n) => n.visibility === 'public').length,
+          })}
+        </p>
+        <p className="text-meta text-muted">{t('attribution')}</p>
       </section>
       <section aria-labelledby="contributions">
         <h2 id="contributions">{t('activity')}</h2>

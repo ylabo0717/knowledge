@@ -89,6 +89,12 @@ async function filtersOf(query: OwnNotesQuery, open?: string) {
   );
 }
 
+it('未完了タスクへ選んだタグを渡す', async () => {
+  const { filters } = await ownNotesView({ state: 'all', tag: '巡回' });
+  const link = (await documentOf(filters)).querySelector('a[href^="/me/notes/tasks"]');
+  expect(link?.getAttribute('href')).toBe(`/me/notes/tasks?tag=${encodeURIComponent('巡回')}`);
+});
+
 it('状態とタグを重ねて絞れる。片方を押してももう片方を保ち、選んでいるタグをもう一度押すと外れる', async () => {
   const filters = await filtersOf({ state: 'private', tag: '定例', cursor: 'c' }, 'n-1');
   expect(filters).toMatchObject({
@@ -242,4 +248,11 @@ it('1 件も書いていない人にだけ、書き方の「使い方」への�
   expect(await linksOf({ state: 'all' })).toBe(1);
   Object.assign(counts, before);
   expect(await linksOf({ state: 'all', q: 'ない言葉' })).toBe(0);
+});
+
+it('ピン留めの対象を一覧で確認できる', async () => {
+  const { list } = await ownNotesView({ state: 'all' });
+  const doc = await documentOf(list);
+  expect(doc.body.textContent).toContain('ピン留めは自分の一覧だけ');
+  expect(doc.querySelector('button[aria-label="「定例」をピン留め"]')).not.toBeNull();
 });

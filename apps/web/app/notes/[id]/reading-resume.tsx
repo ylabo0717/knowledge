@@ -20,7 +20,7 @@ import { useNoteWords } from '../../../lib/use-note-words';
 import { afterVisibleFor } from '../../../lib/visible-time';
 import { hint, notice, textLink } from '../../styles';
 import { measureCurrentAnchor, openToc } from './note-toc';
-import { landOn } from './section-link-landing';
+import { landOn, sectionChoices } from './section-link-landing';
 import { READ_AFTER_MS } from './view-recorder';
 
 interface ResumeProps {
@@ -52,7 +52,9 @@ export function ReadingResume(props: ResumeProps) {
 function Resume({ id, revision, headings, userId, linked, hasToc }: ResumeProps) {
   const t = useTranslations('ReadingResume');
   const { formatDateTime } = useNoteWords();
-  const [offer, setOffer] = useState<ResumeOffer | null>(null);
+  const [offer, setOffer] = useState<
+    (ResumeOffer & { choices: ReturnType<typeof sectionChoices> }) | null
+  >(null);
   const [read, setRead] = useState<number | null>(null);
   const decided = useRef(false);
   // 案内は、記録を書き直す前に、開いたときの記録から決める
@@ -66,7 +68,11 @@ function Resume({ id, revision, headings, userId, linked, hasToc }: ResumeProps)
     const before = lastRead(storage, userId, id, now);
     const next = resumeOffer(before, { id, revision, headings });
     setRead(before?.at ?? null);
-    setOffer(next);
+    if (next)
+      setOffer({
+        ...next,
+        choices: next.read?.kind === 'revised' ? sectionChoices(headings, next.read.text) : [],
+      });
   }, [id, revision, headings, userId, linked]);
   // 更新されていたら、狭い画面の畳んだ目次も開いて選べるようにする。目次が開くのを待てるよう、案内を出したあとに開く
   const updated = offer?.updatedFrom != null;
@@ -145,7 +151,9 @@ function Resume({ id, revision, headings, userId, linked, hasToc }: ResumeProps)
             </p>
           </>
         )}
-        {offer.read !== null && <Choice landing={offer.read} textOf={textOf} readAt={readAt} />}
+        {offer.read !== null && (
+          <Choice landing={offer.read} choices={offer.choices} textOf={textOf} readAt={readAt} />
+        )}
         <p className={`m-0 ${hint}`}>
           {t.rich('device', {
             a: (text) => (
@@ -167,10 +175,12 @@ const dateOf = (readAt: string | null) =>
 /** 前回の続き。同じ版ならその節へ移るボタン、違えば更新ありと、いまの版の同じ名前の節を選べるボタン */
 function Choice({
   landing,
+  choices,
   textOf,
   readAt,
 }: {
   landing: SectionLanding;
+  choices: ReturnType<typeof sectionChoices>;
   textOf: (anchor: string) => string;
   /** 前回読んだ日時。分からなければ null */
   readAt: string | null;
@@ -198,10 +208,13 @@ function Choice({
             ...dateOf(readAt),
           })}
         </span>
-        <Button size="small" onClick={() => landOn(landing.heading)}>
-          <ArrowDownIcon />
-          {t('goTo', { to: landing.to, text: landing.text })}
-        </Button>
+        {choices.map(({ anchor, label, excerpt }) => (
+          <Button key={anchor} size="small" onClick={() => landOn(anchor)}>
+            <ArrowDownIcon />
+            {t('goTo', { to: landing.to, text: label })}
+            {excerpt && `　${excerpt}`}
+          </Button>
+        ))}
       </p>
     );
   }

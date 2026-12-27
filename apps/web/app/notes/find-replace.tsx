@@ -22,6 +22,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '../../components/ui/button';
+import { Checkbox } from '../../components/ui/checkbox';
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -40,6 +41,7 @@ import {
   findStatus,
   openFind,
   replaceAllMatches,
+  replacementPlan,
   SEARCH_INPUT,
   setReplacement,
   typeSearch,
@@ -119,7 +121,9 @@ function FindPanel({
   const state = useSyncExternalStore(subscribe, () => view.state);
   const query = getSearchQuery(state);
   const status = findStatus(state);
+  const [plan, setPlan] = useState<ReturnType<typeof replacementPlan> | null>(null);
   const [replacing, setReplacing] = useState(false);
+  const reviewButton = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
 
   // 開いたら言葉の欄に入る。続けて打った文字が本文に入らないよう、描いてすぐ移す
@@ -151,7 +155,7 @@ function FindPanel({
   return (
     <search
       aria-label={t('find.label')}
-      className="flex flex-wrap items-center gap-1.5 p-2"
+      className="flex max-h-[65dvh] flex-wrap items-center gap-1.5 overflow-auto p-2"
       onKeyDown={(event) => {
         if (inConversion(event.nativeEvent)) return;
         // Ctrl+F と Esc（lib/find-replace.ts のキー）
@@ -187,7 +191,13 @@ function FindPanel({
         <ArrowDownIcon />
       </Button>
       <div className="max-sm:order-1">
-        <Button size="small" onClick={() => setReplacing(!replacing)}>
+        <Button
+          size="small"
+          onClick={() => {
+            setPlan(null);
+            setReplacing(!replacing);
+          }}
+        >
           <ReplaceIcon />
           {replacing ? t('find.hideReplace') : t('find.showReplace')}
         </Button>
@@ -215,15 +225,119 @@ function FindPanel({
           </Button>
           <Button
             size="small"
-            disabled={state.readOnly}
-            onClick={() => query.valid && replaceAllMatches(view)}
+            ref={reviewButton}
+            disabled={
+              state.readOnly ||
+              (status.kind !== 'found' && !(status.kind === 'replaced' && status.remaining))
+            }
+            onClick={() => {
+              if (query.valid) setPlan(replacementPlan(state));
+            }}
           >
             <ReplaceAllIcon />
             {t('find.replaceAll')}
           </Button>
+          {plan && plan.doc === state.doc && plan.query === query && !state.readOnly && (
+            <ReplacementPreview
+              view={view}
+              plan={plan}
+              close={() => {
+                setPlan(null);
+                reviewButton.current?.focus();
+              }}
+            />
+          )}
         </div>
       )}
     </search>
+  );
+}
+
+const PAGE_SIZE = 20;
+function ReplacementPreview({
+  view,
+  plan,
+  close,
+}: {
+  view: EditorView;
+  plan: ReturnType<typeof replacementPlan>;
+  close: () => void;
+}) {
+  const t = useTranslations('BodyEditor');
+  const [page, setPage] = useState(0);
+  const [excluded, setExcluded] = useState(() => new Set<number>());
+  const { doc, query, matches } = plan;
+  const start = page * PAGE_SIZE;
+  const count = matches.length - excluded.size;
+  const selectExact = () => {
+    const others = matches.filter(({ from, to }) => doc.sliceString(from, to) !== query.search);
+    setExcluded(new Set(others.map(({ from }) => from)));
+  };
+  return (
+    <div className="basis-full min-w-0 space-y-1">
+      <div className="flex flex-wrap gap-1">
+        <Button size="small" onClick={selectExact}>
+          {t('find.exact')}
+        </Button>
+        <Button size="small" onClick={() => setExcluded(new Set())}>
+          {t('find.all')}
+        </Button>
+      </div>
+      <div key={page} className="max-h-[25dvh] overflow-auto">
+        {matches.slice(start, start + PAGE_SIZE).map(({ from, to }) => {
+          const line = doc.lineAt(from);
+          return (
+            <Checkbox
+              key={from}
+              checked={!excluded.has(from)}
+              onCheckedChange={(checked) => {
+                const next = new Set(excluded);
+                if (checked) next.delete(from);
+                else next.add(from);
+                setExcluded(next);
+              }}
+            >
+              <span className="whitespace-pre-wrap break-all">
+                {t('find.line', { number: line.number })}{' '}
+                {doc.sliceString(Math.max(line.from, from - 28), from)}
+                <del>{doc.sliceString(from, to)}</del>
+                <ins className="font-semibold">{query.replace}</ins>
+                {doc.sliceString(to, Math.min(line.to, to + 28))}
+              </span>
+            </Checkbox>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {matches.length > PAGE_SIZE && (
+          <>
+            <Button size="small" disabled={page === 0} onClick={() => setPage(page - 1)}>
+              {t('find.back')}
+            </Button>
+            <Button
+              size="small"
+              disabled={start + PAGE_SIZE >= matches.length}
+              onClick={() => setPage(page + 1)}
+            >
+              {t('find.forward')}
+            </Button>
+          </>
+        )}
+        <Button
+          size="small"
+          disabled={!count}
+          onClick={() => {
+            replaceAllMatches(view, plan, excluded);
+            close();
+          }}
+        >
+          {t('find.apply', { count })}
+        </Button>
+        <Button size="small" onClick={close}>
+          {t('find.cancel')}
+        </Button>
+      </div>
+    </div>
   );
 }
 

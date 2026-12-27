@@ -20,6 +20,13 @@ import {
 import { Button } from '../../components/ui/button';
 import { Checkbox } from '../../components/ui/checkbox';
 import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from '../../components/ui/dialog';
+import {
   FilePlusIcon,
   HistoryIcon,
   MaximizeIcon,
@@ -93,6 +100,7 @@ import {
 } from './publish-dialog';
 import { renderPreview } from './render-preview';
 import { TagInput } from './tag-input';
+import { useTaskAction } from './task-action';
 
 /**
  * 保存・作成・公開・公開範囲と読める人の変更・公開の確かめ・編集の引き継ぎ・別の下書きへの退避の要求を API に送り、結果を状態遷移のイベントにする。
@@ -439,7 +447,7 @@ function Editor({
   const editor = useRef<MarkdownEditorHandle>(null);
   const screen = useRef<HTMLDivElement>(null);
   const editorArea = useRef<HTMLDivElement>(null);
-  useEditPosition(userId, state, editorArea);
+  const staleTask = useEditPosition(userId, state, editorArea);
   useTurns(session, state);
   const find = useFindReplace(editorArea);
   const uploading = attachments.uploading;
@@ -548,6 +556,11 @@ function Editor({
       ? publicationStatus(state.status.target, state.status.audience)
       : { closed: publicationAudience(state.target).closed };
   const created = createdNote(state);
+  // 確定済みの版も、タスクを下書きで完了しただけでは読む画面に反映されない。
+  const task = useTaskAction(
+    session.body,
+    created?.publishedRevision == null ? null : closed.closed,
+  );
   const readPath = created && `/notes/${created.id}`;
 
   // 作ったノートは、書く画面の URL を /notes/<id>/edit にする（描画し直さずに URL だけ変えるので、入力はそのまま続けられる）。
@@ -651,6 +664,36 @@ function Editor({
   }, [takingOver, locked]);
   const aiGeneratedHintId = useId();
 
+  // 再試行や通信の復帰で閉じる操作を通らずにダイアログが外れるので、開いていたときだけ入力行に戻す。
+  const recoveryOpen = useRef(false);
+  useEffect(() => {
+    if (state.status.kind === 'error' || !recoveryOpen.current) return;
+    recoveryOpen.current = false;
+    editor.current?.focus();
+  }, [state.status.kind]);
+  const failure = state.status.kind === 'error' && (
+    <>
+      <p className="mt-0 mb-2 text-danger">
+        <FailureMessage>
+          {t('saveFailed', {
+            message: endSentence(state.status.message),
+            lastSavedAt:
+              state.lastSavedAt === null
+                ? t('neverSaved')
+                : t('lastSavedAt', { at: formatDateTime(state.lastSavedAt) }),
+            inDoubt: state.note.id === null && state.note.inDoubt !== null ? 'yes' : 'no',
+          })}
+        </FailureMessage>
+      </p>
+      <div className={actions}>
+        <Button tone="primary" onClick={() => fire({ type: 'save' })}>
+          <RefreshIcon />
+          {t('retry')}
+        </Button>
+        <CopyDraft draft={state.draft} />
+      </div>
+    </>
+  );
   return (
     // 列の幅は面の幅に合わせる（既定の auto のままだと、エディターの中身の幅まで広がって狭い画面ではみ出す）
     <div ref={screen} className="grid grid-cols-[minmax(0,1fr)] gap-3">
@@ -715,27 +758,9 @@ function Editor({
           )}
         </div>
       )}
-      {state.status.kind === 'error' && (
+      {failure && (
         <div role="alert" className={alert}>
-          <p className="mt-0 mb-2 text-danger">
-            <FailureMessage>
-              {t('saveFailed', {
-                message: endSentence(state.status.message),
-                lastSavedAt:
-                  state.lastSavedAt === null
-                    ? t('neverSaved')
-                    : t('lastSavedAt', { at: formatDateTime(state.lastSavedAt) }),
-                inDoubt: state.note.id === null && state.note.inDoubt !== null ? 'yes' : 'no',
-              })}
-            </FailureMessage>
-          </p>
-          <div className={actions}>
-            <Button tone="primary" onClick={() => fire({ type: 'save' })}>
-              <RefreshIcon />
-              {t('retry')}
-            </Button>
-            <CopyDraft draft={state.draft} />
-          </div>
+          {failure}
         </div>
       )}
       {state.status.kind === 'conflict' && (
@@ -800,6 +825,20 @@ function Editor({
         editorTools={
           <>
             {find.button}
+            {staleTask && (
+              <p role="alert" className="m-0 text-meta">
+                {t('staleTask')}{' '}
+                <SettledLink
+                  className={textLink}
+                  href="/me/notes/tasks"
+                  prefetch={false}
+                  refusal="tasks"
+                >
+                  {t('refreshTasks')}
+                </SettledLink>
+              </p>
+            )}
+            {!locked && task.button}
             {created && created.publishedRevision !== null && !coEditing && !locked && (
               <AppendComment
                 key={created.id}
@@ -811,12 +850,31 @@ function Editor({
           </>
         }
         status={
-          <p
-            role="status"
-            className={`m-0 text-meta ${label === 'failed' || label === 'stopped' ? 'font-semibold text-danger' : 'text-muted'}`}
-          >
-            {label && t(`status.${label}`, closed)}
-          </p>
+          failure ? (
+            <Dialog
+              onOpenChange={(open) => {
+                recoveryOpen.current = open;
+              }}
+            >
+              <div role="status">
+                <DialogTrigger tone="danger" size="small">
+                  {t('status.failed')}
+                </DialogTrigger>
+              </div>
+              <DialogContent finalFocus={() => session.body.view?.contentDOM}>
+                <DialogTitle>{t('status.failed')}</DialogTitle>
+                <div className="overflow-y-auto overscroll-contain">{failure}</div>
+                <DialogClose>{t('backToDraft')}</DialogClose>
+              </DialogContent>
+            </Dialog>
+          ) : (
+            <p
+              role="status"
+              className={`m-0 text-meta ${label === 'failed' || label === 'stopped' ? 'font-semibold text-danger' : 'text-muted'}`}
+            >
+              {label && t(`status.${label}`, closed)}
+            </p>
+          )
         }
       >
         <div ref={editorArea} className="contents" {...composition}>
@@ -832,7 +890,7 @@ function Editor({
             onChange={editMarkdown}
             onUploadsChange={session.setAttachments}
             onHtmlTitle={titleFromHtml}
-            extension={find.extension}
+            extension={[find.extension, task.extension]}
           />
           {find.panel}
         </div>
