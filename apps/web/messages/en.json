@@ -1,5 +1,6 @@
 {
   "ApiErrors": {
+    "EXPIRY_PASSED": "Choose a future end time or clear the field.",
     "UNAUTHORIZED": "Your session has expired. Log in again in another tab, then try again.",
     "RECENT_LOGIN_REQUIRED": "For security, confirm it's you before you do this. Log in again in another tab, then try again.",
     "LOGIN_FAILED": "Check the code and enter it again. If it has expired, you can request a new one.",
@@ -2519,6 +2520,8 @@
     "doneBooks": "Transferred {count, plural, one {# note} other {# notes}} and {books, plural, one {# book} other {# books}} to {displayName} (@{handle})."
   },
   "AuditLogs": {
+    "beforeEnd": "Previous end time",
+    "afterEnd": "New end time",
     "person": "Username of actor, subject or recipient",
     "kind": "Action",
     "all": "All actions",
@@ -2971,6 +2974,10 @@
     "confirm": "Change the “About this site” text shown to everyone"
   },
   "AnnouncementForm": {
+    "end": "End date and time (optional, JST)",
+    "endGuide": "The announcement disappears at this time. Leave blank to keep it up until you remove it.",
+    "expired": "This announcement has ended. To post it again, set a future end time or clear the field and save.",
+    "invalidEnd": "Enter the end date and time to the nearest minute.",
     "leave": "You have unsaved changes to the announcement. Leave without saving?",
     "message": "Announcement text",
     "example": "The service will be down for maintenance on Monday, December 28, from 18:00 to 19:00.",

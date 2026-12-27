@@ -32,7 +32,7 @@ const isSame = (a: ReaderAnnouncement | null, b: ReaderAnnouncement | null) =>
 
 /**
  * 全員へのお知らせの置き場。読めなければ（ログインしていない、届かない）、前に読んだものを残す。
- * 閉じたお知らせは、文が変わって id が新しくなるまで、閉じた人にはこの端末では出さない
+ * 閉じたお知らせは、文の変更や再掲載で id が新しくなるまで、閉じた人にはこの端末では出さない
  */
 function createAnnouncement() {
   let current: ReaderAnnouncement | null = null;
@@ -76,7 +76,7 @@ function createAnnouncement() {
         return { ...announcement, userId: (await browserApi.me.get()).id };
       },
       (announcement) => {
-        if (isSame(announcement, current)) return;
+        if (isSame(announcement, current) && announcement?.expiresAt === current?.expiresAt) return;
         current = announcement;
         notify();
       },

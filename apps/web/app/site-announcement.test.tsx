@@ -17,9 +17,10 @@ import { forgetClosedAnnouncement } from '../lib/announcement';
 import { REREAD_MS, SiteAnnouncement } from './site-announcement';
 
 let root: Root;
+const start = Date.parse('2026-12-25T00:00:00Z');
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: start });
   window.localStorage.clear();
   me.id = 'u-1';
 });
@@ -52,6 +53,30 @@ const wait = () => act(async () => vi.advanceTimersByTimeAsync(REREAD_MS));
 const text = () => document.querySelector('[role=status]')?.textContent;
 const pressClose = () =>
   act(async () => document.querySelector<HTMLElement>('[aria-label="お知らせを閉じる"]')?.click());
+
+it('開いたままでも、次の読み直しを待たず終了日時に消す', async () => {
+  const expiresAt = new Date(start + 60000).toISOString();
+  answer({ id: 'deadline', message: '予定', expiresAt });
+  await open();
+  read.mockRejectedValue(new Error('offline'));
+  await act(async () => vi.advanceTimersByTimeAsync(59999));
+  expect(text()).toBe('予定');
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(text()).toBeUndefined();
+});
+
+it('同じお知らせの期限が延びたら、古い期限では消さず、延長後の期限で消す', async () => {
+  const notice = { id: 'extend', message: '点検' };
+
+  answer({ ...notice, expiresAt: new Date(start + REREAD_MS + 1000).toISOString() });
+  await open();
+  answer({ ...notice, expiresAt: new Date(start + REREAD_MS + 2000).toISOString() });
+  await wait();
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(text()).toBe('点検');
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(text()).toBeUndefined();
+});
 
 it('開いたときに読み、開いたままでも読み直して、出ていたお知らせを新しい文にし、やめたら消す', async () => {
   answer({ id: 'a-1', message: '今夜停止します' });
