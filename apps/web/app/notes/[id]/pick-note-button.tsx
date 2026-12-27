@@ -4,7 +4,7 @@ import { PICKED_NOTES_MAX } from '@knowledge/contract';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { PinIcon } from '../../../components/ui/icons';
 import { Toggle } from '../../../components/ui/toggle';
@@ -12,6 +12,7 @@ import { browserApi, type NoteSummary } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { userPath } from '../../../lib/note-display';
 import { useServerValue } from '../../../lib/server-value';
+import { useNoteWords } from '../../../lib/use-note-words';
 import { FailureMessage } from '../../failure-message';
 import { textLink } from '../../styles';
 
@@ -36,9 +37,12 @@ export function PickNoteButton({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const { displayTitle } = useNoteWords();
+  const trigger = useRef<HTMLButtonElement>(null);
   const [choices, setChoices] = useState<NoteSummary[]>([]);
   const [remove, setRemove] = useState<string | null>(null);
   const cancel = () => {
+    if (choices.length > 0) trigger.current?.focus();
     setChoices([]);
     setRemove(null);
     setError(null);
@@ -48,6 +52,12 @@ export function PickNoteButton({
     setError(null);
     try {
       const { pickedNotes } = await browserApi.users.get({ handle });
+      if (replace !== null && pickedNotes.some((note) => note.id === id)) {
+        cancel();
+        setPicked(true);
+        router.refresh();
+        return;
+      }
       const others = pickedNotes.map((note) => note.id).filter((noteId) => noteId !== id);
       if (
         replace !== null &&
@@ -84,6 +94,7 @@ export function PickNoteButton({
   return (
     <div>
       <Toggle
+        ref={trigger}
         tone="accent"
         pressed={picked}
         onPressedChange={() => toggle()}
@@ -114,7 +125,7 @@ export function PickNoteButton({
                 disabled={pending}
               >
                 <span className="whitespace-normal wrap-anywhere">
-                  #{note.number} {note.title}
+                  #{note.number} {displayTitle(note.title)}
                 </span>
               </Toggle>
             ))}

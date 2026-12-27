@@ -1934,6 +1934,7 @@
     "download": "Download"
   },
   "OwnNotes": {
+    "pinScope": "Pins only affect your list. Choose “Read this first” on a note to recommend it to readers.",
     "title": "My notes",
     "back": "Go to my notes",
     "today": "Today's note (JST)",
@@ -1967,7 +1968,6 @@
     }
   },
   "PinButton": {
-    "personal": "Only me",
     "pin": "Pin “{name}”",
     "unpin": "Unpin",
     "pinToTop": "Pin to the top of the list",

@@ -94,3 +94,25 @@ it.each([
     expect(button()?.getAttribute('aria-pressed')).toBe(String(picked));
   },
 );
+
+it('入れ替えの応答を失っても、保存済みなら送り直さず選択中に戻す', async () => {
+  await show(false);
+  api.picked = ['a', 'b', 'c'];
+  await press();
+  await act(async () =>
+    document.querySelectorAll<HTMLButtonElement>('fieldset [aria-pressed]')[1]?.click(),
+  );
+  const replace = document.querySelector<HTMLButtonElement>('fieldset > button');
+  api.lost = true;
+  await act(async () => replace?.click());
+  api.picked = ['a', 'n-1', 'c'];
+  api.lost = false;
+  await act(async () => {
+    replace?.focus();
+    replace?.click();
+  });
+  expect(api.sent).toEqual([]);
+  expect(button()?.getAttribute('aria-pressed')).toBe('true');
+  expect(document.activeElement).toBe(button());
+  expect(document.querySelector('[role=alert]')).toBeNull();
+});

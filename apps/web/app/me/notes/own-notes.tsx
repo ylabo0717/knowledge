@@ -178,6 +178,9 @@ export async function ownNotesView(
           })}
         </p>
       )}
+      {notes.some((note) => note.owner === null) && (
+        <p className="text-meta text-muted">{t('pinScope')}</p>
+      )}
       {notes.length === 0 ? (
         <EmptyState action={{ href: '/notes/new', icon: <PenIcon />, label: t('write') }}>
           {wroteNothing
