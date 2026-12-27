@@ -3059,8 +3059,9 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
 
       it('英字氏名の表記が違っても同じ人が見つかり、同名の別人も元の表示名で返す', async () => {
         const f = await create();
-        const first = await f.addUser({ displayName: 'Renée O’Connor' });
-        const second = await f.addUser({ displayName: "Renée O'Connor" });
+        const prefix = ownPrefix();
+        const first = await f.addUser({ displayName: `${prefix} Renée O’Connor` });
+        const second = await f.addUser({ displayName: `${prefix} Renée O'Connor` });
         await published(f, { ownerId: first.id });
         await published(f, { ownerId: first.id });
         await published(f, { ownerId: second.id });

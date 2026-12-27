@@ -33,6 +33,7 @@ function watchDay(change: () => void) {
     change();
   }
   refresh();
+  // スリープ中に午前 0 時のタイマーが動かなかったときも、画面に戻った時点で日付を合わせる。
   document.addEventListener('visibilitychange', refresh);
   return () => {
     clearTimeout(timer);
@@ -41,6 +42,7 @@ function watchDay(change: () => void) {
 }
 
 export function TodayDate() {
+  // 先読みした日のまま表示しないよう、日付はブラウザーで開いてから出す。
   const date = useSyncExternalStore(watchDay, today, () => '');
   return date && <time dateTime={date}>{date}</time>;
 }

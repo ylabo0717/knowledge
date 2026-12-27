@@ -4,7 +4,7 @@ You can edit a published note at any time. Earlier versions are kept, so you can
 
 ## Edit a note
 
-Open your note.
+Open your note. The posted and updated times and the times in version history use Japan Standard Time (JST, UTC+9).
 
 ![Your own note, with numbers on Edit, History, and Move to trash](/manual/en/edit-and-delete-read.png)
 

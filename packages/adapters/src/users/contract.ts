@@ -2,6 +2,7 @@ import {
   type AdminUserListQuery,
   type ApiTokenRepository,
   type AuditLogRepository,
+  authorSearchText,
   avatarStorageKey,
   type LoginCodeRepository,
   listMentionCandidates,
@@ -1164,6 +1165,24 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
       expect(await mine({ handle: `${prefix}-y`, pending: true })).toEqual(['z', 'a', 'b']);
       expect(await mine({ handle: `${prefix}-z`, pending: true })).toEqual(['a', 'b']);
       expect(await mine({ handle: `${prefix}-a`, pending: false })).toEqual(['b']);
+    });
+
+    it('メンション候補と管理者の一覧は、英字の表記差を吸収し、仮名の濁点は区別する', async () => {
+      const { repository: users } = await create();
+      const key = crypto.randomUUID().slice(0, 8);
+      const viewer = { kind: 'session', userId: crypto.randomUUID(), role: 'member' } as const;
+      const person = await users.signIn(`person-${key}@example.com`, at, {
+        displayName: `Renée O’Connor ガ${key}`,
+      });
+      for (const [q, ids] of [
+        [`@Renee O'Connor ガ${key}`, [person.id]],
+        [`カ${key}`, []],
+      ] as const) {
+        const mentions = await listMentionCandidates({ users }, viewer, { q, limit: 3 });
+        const admins = await users.list({ ...everyone, text: authorSearchText(q) });
+        expect(mentions.map((u) => u.id)).toEqual(ids);
+        expect(admins.map((u) => u.id)).toEqual(ids);
+      }
     });
 
     it('一覧は、表示名・ユーザー名・メールアドレスのどれかに文字を含む人に絞れる。% と _ もただの文字として比べる', async () => {
