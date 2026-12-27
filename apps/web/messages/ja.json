@@ -129,6 +129,7 @@
     "aiGeneratedValue": "{value, select, yes {はい} other {いいえ}}"
   },
   "Layout": {
+    "skipNotes": "ノート一覧へ",
     "myNotes": "自分のノート",
     "write": "書く",
     "description": "ナレッジ共有サービス"
@@ -342,6 +343,7 @@
     "followTag": "タグ「{tag}」をフォロー"
   },
   "Bookmark": {
+    "bookmarkOf": "ブックマーク {title} #{number}",
     "full": "自分用に保存します。書いた人には通知されず、ブックマークした数も表示されません。",
     "bookmark": "ブックマーク",
     "removed": "ブックマークを外しました。もう一度押すと元に戻せます。",
@@ -835,6 +837,8 @@
     "stale": "このノートは最終更新日から {staleYears} 年以上が経過しています。",
     "outdated": "書いた人が、このノートの情報は古いとしています。新しい情報を確認してください。",
     "outdatedReplaced": "書いた人が、このノートの情報は古いとしています。代わりに次のノートを確認してください。",
+    "toBody": "本文へ",
+    "toComments": "コメントへ",
     "comments": "コメント",
     "unpublished": "{audience, select, unshared {まだ確定していません。共有相手がいないため、このまま確定しても共有されません。共有するには、編集画面の「公開設定へ」から指定読者を追加してください。} private {まだ確定していません。公開先が「非公開」のため、編集画面の「公開設定へ」から確定しても、全員には公開されません。} other {まだ公開していません。編集画面の「公開設定へ」から公開すると、ほかの人にも見えるようになります。}}"
   },
@@ -845,6 +849,13 @@
     "jump": "このノートへのリンク {initial} 件"
   },
   "Comments": {
+    "target": "{name}のコメント {excerpt} #{position}",
+    "targetWithoutExcerpt": "{name}のコメント #{position}",
+    "replyTo": "返信 {target}",
+    "editTarget": "編集 {target}",
+    "deleteTarget": "削除 {target}",
+    "copyTarget": "リンクをコピー {target}",
+    "copiedTarget": "コピーしました {target}",
     "append": "コメントから追記",
     "appendBody": "本文の末尾に追加",
     "appendGuide": "選んだコメントの Markdown を下書きの末尾に追加します。公開または確定する前に内容を確認してください。",
@@ -985,6 +996,7 @@
     "failed": "コピーできませんでした"
   },
   "Like": {
+    "commentLike": "いいね {count} {target}",
     "reactions": "いいねとブックマーク",
     "count": "いいね {count}",
     "failed": "いいねできませんでした。通信状況を確認して、もう一度押してください。",
@@ -1843,9 +1855,11 @@
     "published": "公開したノート",
     "activity": "活動の記録",
     "activityGuide": "書き始めてから手を止めるか公開するまでを 1 回の編集、書いたコメントを 1 回と数えます。自動保存、AI の書き込み、削除したコメントは数えません。",
+    "monthTable": "月別の読者数と AI の参照回数の表",
     "months": "月ごとの推移",
     "monthsGuide": "読者数は、読んだ人の数を日ごとに数えた合計です（同じ人が同じ日に何本読んでも 1 人で、別の日に読むと日数の分だけ数えます）。AI 参照回数は API と MCP（AI エージェント）で読み取られた回数で、同じ人が同じ日に同じノートを何度読み取っても 1 回です。どちらもあなた自身の閲覧は含みません。管理者が記録の保存期間を決めている場合、期間を過ぎた閲覧は数えません。",
     "byNote": "ノートごとの集計",
+    "noteTable": "ノート別の読者数と反応の表",
     "write": "新しいノートを書く",
     "none": "公開したノートはまだありません。",
     "counting": "数え方",
@@ -2271,6 +2285,7 @@
     "mathMacro": "マクロを定義する命令（\\def・\\newcommand など）は使えません"
   },
   "Admin": {
+    "userTable": "ユーザー一覧表",
     "title": "管理",
     "screens": "管理画面のメニュー",
     "links": {
@@ -2474,6 +2489,7 @@
       "retrying": "再試行待ち",
       "quarantined": "隔離",
       "oldest": "最も古い未配信",
+      "failures": "配信に失敗したイベントの表",
       "noFailures": "失敗したイベントはありません。",
       "event": "イベント",
       "target": "対象",
@@ -2486,6 +2502,7 @@
       "pending": "未処理",
       "quarantined": "隔離",
       "oldest": "最も古い未処理",
+      "failures": "埋め込みに失敗したノートの表",
       "noFailures": "埋め込みに失敗したノートはありません。",
       "note": "ノート",
       "embedding": "ノート（{noteId}）の埋め込み"
@@ -2528,6 +2545,7 @@
     }
   },
   "AttachmentUsage": {
+    "uploaderTable": "ユーザー別の使用量の表",
     "title": "添付の使用量",
     "files": "ファイルの数",
     "bytes": "合計の大きさ",
@@ -2547,6 +2565,7 @@
     "confirm": "{label}を再実行する"
   },
   "Webhooks": {
+    "webhookTable": "送り先の URL と状態の表",
     "title": "Webhook",
     "guide": "ノートに変更があったことを、登録した URL に 1〜2 秒で知らせます（ノートの内容は送りません）。",
     "list": "登録した送り先",

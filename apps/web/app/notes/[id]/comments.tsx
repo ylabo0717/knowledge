@@ -13,6 +13,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -287,9 +288,10 @@ function CommentsOf({ noteId, initial, acceptsComments, writer, linked = null }:
             acceptsComments && <p className={hint}>{t('none')}</p>
           ) : (
             <ol className="my-7 grid list-none grid-cols-1 gap-7 p-0">
-              {shown.map((thread) => (
+              {shown.map((thread, index) => (
                 <Thread
                   key={thread.id}
+                  number={index + 1}
                   noteId={noteId}
                   thread={thread}
                   acceptsComments={acceptsComments}
@@ -321,6 +323,7 @@ function CommentsOf({ noteId, initial, acceptsComments, writer, linked = null }:
 
 /** 返信でないコメントと、その返信。「返信」を押すと、返信の最後に返信を書く欄を開く */
 function Thread({
+  number,
   noteId,
   thread,
   acceptsComments,
@@ -328,6 +331,7 @@ function Thread({
 }: {
   noteId: string;
   thread: CommentThread;
+  number: number;
   acceptsComments: boolean;
   reload: Reload;
 }) {
@@ -354,6 +358,7 @@ function Thread({
       ) : (
         <CommentItem
           noteId={noteId}
+          position={String(number)}
           comment={thread}
           reload={reload}
           onReply={acceptsComments ? () => open(thread) : undefined}
@@ -364,9 +369,14 @@ function Thread({
         <div className="mt-3 ml-4 border-l-2 border-l-border-strong pl-4 max-sm:ml-2 max-sm:pl-2.5">
           {thread.replies.length > 0 && (
             <ol className="m-0 grid list-none grid-cols-1 gap-4 p-0">
-              {thread.replies.map((comment) => (
+              {thread.replies.map((comment, index) => (
                 <li key={comment.id}>
-                  <CommentItem noteId={noteId} comment={comment} reload={reload} />
+                  <CommentItem
+                    position={`${number}-${index + 1}`}
+                    noteId={noteId}
+                    comment={comment}
+                    reload={reload}
+                  />
                 </li>
               ))}
             </ol>
@@ -396,6 +406,7 @@ function Thread({
 
 /** 1 つのコメントの吹き出し。上に書いた人と日時、下に操作を置く。いいねと「リンクをコピー」と、onReply があれば「返信」を、自分のコメントなら「編集」と「削除」を出す */
 function CommentItem({
+  position,
   noteId,
   comment,
   reload,
@@ -404,6 +415,7 @@ function CommentItem({
 }: {
   noteId: string;
   comment: NoteComment;
+  position: string;
   reload: Reload;
   onReply?: () => void;
   replyButton?: Ref<HTMLButtonElement>;
@@ -423,6 +435,10 @@ function CommentItem({
   const [error, setError] = useState<string | null>(null);
   const name = authorName(comment.author);
   const ai = commentAiLabel(comment, t);
+  const [excerpt, setExcerpt] = useState('');
+  const target = excerpt
+    ? t('target', { name, excerpt, position })
+    : t('targetWithoutExcerpt', { name, position });
   const { userId } = useContext(CommentWriter);
   const mine = comment.author.id === userId;
   const side = opened ? editing : mine ? own : others;
@@ -441,7 +457,7 @@ function CommentItem({
   return (
     <article
       id={commentAnchor(comment.id)}
-      aria-label={t('commentBy', { name })}
+      aria-label={target}
       className={`${landable} flex ${side.row}`}
     >
       {!mine && <UserAvatar user={comment.author} size="medium" />}
@@ -475,29 +491,43 @@ function CommentItem({
           {opened ? (
             <EditForm comment={opened} reload={reload} onClose={closeEditor} />
           ) : (
-            <CommentHtml html={comment.html} lang={bodyLang(comment.body)} />
+            <CommentHtml onExcerpt={setExcerpt} html={comment.html} lang={bodyLang(comment.body)} />
           )}
         </div>
         {!opened && (
           <>
             <div className={`${actions} ${side.line}`}>
-              <CommentLikeButton comment={comment} state={likes} />
+              <CommentLikeButton target={target} comment={comment} state={likes} />
               {onReply && (
-                <Button ref={replyButton} size="small" onClick={onReply}>
+                <Button
+                  aria-label={t('replyTo', { target })}
+                  ref={replyButton}
+                  size="small"
+                  onClick={onReply}
+                >
                   <ReplyIcon />
                   {t('reply')}
                 </Button>
               )}
-              <CopyCommentLink state={link} />
+              <CopyCommentLink state={link} target={target} />
               {comment.permissions.edit && (
                 <>
-                  <Button ref={editButton} size="small" onClick={() => open(comment)}>
+                  <Button
+                    aria-label={t('editTarget', { target })}
+                    ref={editButton}
+                    size="small"
+                    onClick={() => open(comment)}
+                  >
                     <PenIcon />
                     {t('edit')}
                   </Button>
                   {/* 削除したコメントは戻せないので確かめる */}
                   <AlertDialog>
-                    <AlertDialogTrigger tone="danger" size="small">
+                    <AlertDialogTrigger
+                      aria-label={t('deleteTarget', { target })}
+                      tone="danger"
+                      size="small"
+                    >
                       <TrashIcon />
                       {t('delete')}
                     </AlertDialogTrigger>
@@ -590,8 +620,48 @@ function EditForm({
 }
 
 /** コメントの本文。書いたときに API がノートの公開と同じやり方で変換・無害化した HTML を、読む画面の本文と同じ見た目で出す */
-function CommentHtml({ html, lang }: { html: string; lang: Locale }) {
-  return <BodyHtml className="note-body my-1" lang={lang} html={html} />;
+function CommentHtml({
+  html,
+  lang,
+  onExcerpt,
+}: {
+  html: string;
+  lang: Locale;
+  onExcerpt: (text: string) => void;
+}) {
+  const body = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 編集で html が変わったら、描き直した本文から操作名の抜粋を取り直す
+  useLayoutEffect(() => {
+    if (body.current) onExcerpt(commentExcerpt(body.current));
+  }, [html, onExcerpt]);
+  return <BodyHtml ref={body} className="note-body my-1" lang={lang} html={html} />;
+}
+
+/** Markdown の解釈は表示とそろえ、リンクの文字と画像の説明を読む。長文でも本文全体や行き先を取り出さない */
+function commentExcerpt(body: HTMLElement) {
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    // 数式は MathML の文字を残し、同じ式の TeX 原文（annotation）は重ねて読まない。
+    acceptNode: (node) =>
+      node instanceof Element &&
+      node.matches(
+        '[hidden], [aria-hidden="true"], script, style, annotation, annotation-xml, .sr-only, button, svg',
+      )
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT,
+  });
+  let text = '';
+  for (let i = 0; i < 128 && text.length < 1024; i++) {
+    const node = walker.nextNode();
+    if (!node) break;
+    if (node instanceof Text) text += node.substringData(0, 1024 - text.length);
+    else if (node instanceof HTMLImageElement) text += node.alt.slice(0, 1024 - text.length);
+    else if (
+      node instanceof Element &&
+      node.matches('p, br, li, pre, tr, td, th, h1, h2, h3, h4, h5, h6')
+    )
+      text += ' ';
+  }
+  return Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, 32).join('');
 }
 
 /**

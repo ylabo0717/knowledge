@@ -1,7 +1,8 @@
 /**
- * 読む画面の、本文の下の欄の見出しの id。「:」は見出しのアンカー（packages/markdown の slugify）が残さない文字なので、
+ * 読む画面の本文と、その下の各欄の見出しの id。「:」は見出しのアンカー（packages/markdown の slugify）が残さない文字なので、
  * 本文に「# Comments」があっても重ならない。
  */
+export const BODY_ID = 'note:body';
 export const COMMENTS_ID = 'note:comments';
 export const BACKLINKS_ID = 'note:backlinks';
 export const BOOKS_ID = 'note:books';

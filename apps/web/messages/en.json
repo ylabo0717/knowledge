@@ -129,6 +129,7 @@
     "aiGeneratedValue": "{value, select, yes {Yes} other {No}}"
   },
   "Layout": {
+    "skipNotes": "Skip to notes",
     "myNotes": "My notes",
     "write": "Write",
     "description": "Knowledge sharing service"
@@ -342,6 +343,7 @@
     "followTag": "Following the tag “{tag}”"
   },
   "Bookmark": {
+    "bookmarkOf": "Bookmark {title} #{number}",
     "full": "Saves this note for you. The author isn't notified, and the number of bookmarks isn't shown.",
     "bookmark": "Bookmark",
     "removed": "Bookmark removed. Press again to undo.",
@@ -835,6 +837,8 @@
     "stale": "This note was last updated more than {staleYears, plural, one {# year} other {# years}} ago.",
     "outdated": "The author marked this note as outdated. Check for newer information before relying on it.",
     "outdatedReplaced": "The author marked this note as outdated. Read this note instead:",
+    "toBody": "Skip to body",
+    "toComments": "Skip to comments",
     "comments": "Comments",
     "unpublished": "{audience, select, unshared {No version has been saved yet. Saving without recipients won’t share this note. To share it, add readers under “Publish settings” in the editor.} private {You haven't saved this note as private yet. The visibility is set to private, so saving a version from “Publish settings” in the editor won't publish it to everyone.} other {Not published yet. To let other people see it, open the editor and select “Publish settings”.}}"
   },
@@ -845,6 +849,13 @@
     "jump": "Links to this note: {initial}"
   },
   "Comments": {
+    "target": "Comment #{position} by {name}: {excerpt}",
+    "targetWithoutExcerpt": "Comment #{position} by {name}",
+    "replyTo": "Reply to {target}",
+    "editTarget": "Edit {target}",
+    "deleteTarget": "Delete {target}",
+    "copyTarget": "Copy link to {target}",
+    "copiedTarget": "Copied link to {target}",
     "append": "Append from comments",
     "appendBody": "Add to end of note",
     "appendGuide": "This adds the comment’s Markdown to the end of your draft. Review it before publishing or saving privately.",
@@ -985,6 +996,7 @@
     "failed": "Couldn't copy"
   },
   "Like": {
+    "commentLike": "Like {count}, {target}",
     "reactions": "Like and bookmark",
     "count": "{count, plural, one {# like} other {# likes}}",
     "failed": "Couldn't add your like. Check your connection and try again.",
@@ -1843,9 +1855,11 @@
     "published": "Published notes",
     "activity": "Activity",
     "activityGuide": "An edit runs from when you start writing until you pause or publish. Each comment you write also counts once. Autosaves, AI edits, and deleted comments don't count.",
+    "monthTable": "Readers and AI references by month",
     "months": "By month",
     "monthsGuide": "Readers is the total of each day's readers. Someone counts once a day no matter how many of your notes they read, so reading on two days counts twice. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Neither includes your own views. If an admin has set how long records are kept, views older than that aren't counted.",
     "byNote": "By note",
+    "noteTable": "Readers and reactions by note",
     "write": "Write a new note",
     "none": "No published notes yet.",
     "counting": "How we count",
@@ -2271,6 +2285,7 @@
     "mathMacro": "Commands that define macros (such as \\def and \\newcommand) aren't supported"
   },
   "Admin": {
+    "userTable": "User table",
     "title": "Admin",
     "screens": "Admin pages",
     "links": {
@@ -2474,6 +2489,7 @@
       "retrying": "Waiting for retry",
       "quarantined": "Quarantined",
       "oldest": "Oldest undelivered",
+      "failures": "Failed event deliveries table",
       "noFailures": "No failed events.",
       "event": "Event",
       "target": "Target",
@@ -2486,6 +2502,7 @@
       "pending": "Pending",
       "quarantined": "Quarantined",
       "oldest": "Oldest pending",
+      "failures": "Failed note embeddings table",
       "noFailures": "No notes failed to embed.",
       "note": "Note",
       "embedding": "Embedding of the note ({noteId})"
@@ -2528,6 +2545,7 @@
     }
   },
   "AttachmentUsage": {
+    "uploaderTable": "Storage use by user table",
     "title": "Attachment usage",
     "files": "Files",
     "bytes": "Total size",
@@ -2547,6 +2565,7 @@
     "confirm": "Retry {label}"
   },
   "Webhooks": {
+    "webhookTable": "Webhook URLs and status table",
     "title": "Webhooks",
     "guide": "When notes change, the URLs you add here are notified within 1–2 seconds (note content isn't sent).",
     "list": "Your webhooks",

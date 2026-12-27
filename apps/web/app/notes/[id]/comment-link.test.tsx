@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { renderNote } from '@knowledge/markdown';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +15,7 @@ const comments = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock('../../../lib/api', () => ({ browserApi: { comments } }));
 
 import type { CommentThread, NoteComment } from '../../../lib/api';
+import { attachmentMarkdown } from '../../../lib/file-paste';
 import { COMMENTS_ID } from '../../../lib/note-sections';
 import { Comments } from './comments';
 
@@ -46,8 +48,12 @@ let root: Root;
 let container: HTMLElement;
 /** 移った先の文字 */
 let landed: (string | null)[];
-const page = (linked: string | null, initial: CommentThread[] | null) => (
-  <WithMessages>
+const page = (
+  linked: string | null,
+  initial: CommentThread[] | null,
+  locale: 'ja' | 'en' = 'ja',
+) => (
+  <WithMessages locale={locale}>
     <section aria-labelledby={COMMENTS_ID}>
       <h2 id={COMMENTS_ID}>コメントの見出し</h2>
       <Comments
@@ -62,9 +68,9 @@ const page = (linked: string | null, initial: CommentThread[] | null) => (
 );
 const show = (linked: string | null, initial: CommentThread[] | null = threads) =>
   act(async () => root.render(page(linked, initial)));
-const press = (name: string, index = 0) =>
+const press = (name: string) =>
   act(async () =>
-    [...document.querySelectorAll('button')].filter((b) => b.textContent === name)[index]?.click(),
+    [...document.querySelectorAll('button')].find((b) => b.textContent === name)?.click(),
   );
 
 beforeEach(() => {
@@ -87,6 +93,106 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it.each([
+  ['ja', '佐藤のコメント #1'],
+  ['en', 'Comment #1 by 佐藤'],
+] as const)('説明のない画像だけなら、書いた人と番号で区別する（%s）', async (locale, expected) => {
+  const image = {
+    ...comment('c-1'),
+    body: '![](/files/a.png)',
+    html: '<p><img alt="" src="/files/a.png"></p>',
+    replies: [],
+  };
+  await act(async () => root.render(page(null, [image], locale)));
+  expect(document.querySelector('article')?.getAttribute('aria-label')).toBe(expected);
+});
+
+it.each([
+  ['$\\pi r^2$ の面積', 'πr2 の面積'],
+  ['[メモ](未定 南館の会議室で) 東館', '[メモ](未定 南館の会議室で) 東館'],
+  ['[注](補足 [資料](https://x) 南館', '[注](補足 資料 南館'],
+  ['[メモ](未定 南館の会議室で', '[メモ](未定 南館の会議室で'],
+  ['\\![資料](https://x)', '!資料'],
+  ['`a[0](x)` 南館', 'a[0](x) 南館'],
+])('コメントの操作名で、リンクでない文字を残す（%s）', async (body, expected) => {
+  await show(null, [{ ...comment('c-1'), body, html: (await renderNote(body)).html, replies: [] }]);
+  expect(document.querySelector('article')?.getAttribute('aria-label')).toBe(
+    `佐藤のコメント ${expected} #1`,
+  );
+});
+
+it('リンク名の内側に角括弧があっても、行き先を読まない', async () => {
+  await show(null, [
+    {
+      ...comment('c-1'),
+      body: '[手順 [v2] まとめ](https://example.com/x) 南館',
+      html: '<p><a href="https://example.com/x">手順 [v2] まとめ</a> 南館</p>',
+      replies: [],
+    },
+  ]);
+  expect(document.querySelector('article')?.getAttribute('aria-label')).toBe(
+    '佐藤のコメント 手順 [v2] まとめ 南館 #1',
+  );
+});
+
+it.each([' '.repeat(2048), '<span></span>'.repeat(256)])(
+  '抜粋の上限より後ろの文を操作名に含めない',
+  async (padding) => {
+    await show(null, [
+      { ...comment('c-1'), body: '南館 東館', html: `<p>南館${padding}東館</p>`, replies: [] },
+    ]);
+    expect(document.querySelector('article')?.getAttribute('aria-label')).toBe(
+      '佐藤のコメント 南館 #1',
+    );
+  },
+);
+
+it('長いリンクでも行き先を省き、その先に表示される文を読む', async () => {
+  const url = `https://example.com/${'a'.repeat(2048)}`;
+  await show(null, [
+    {
+      ...comment('c-1'),
+      body: `[資料](${url}) 南館`,
+      html: `<p><a href="${url}">資料</a> 南館</p>`,
+      replies: [],
+    },
+  ]);
+  expect(document.querySelector('article')?.getAttribute('aria-label')).toBe(
+    '佐藤のコメント 資料 南館 #1',
+  );
+});
+
+it('添付名の角括弧は読み、エスケープ記号と添付先は読まない', async () => {
+  const url = '/files/i/report%5B1%5D.png';
+  const image = attachmentMarkdown({ filename: 'report[1].png', url, contentType: 'image/png' });
+  await show(null, [
+    {
+      ...comment('c-1'),
+      body: `${image} 南館`,
+      html: `<p><img src="${url}" alt="report[1]"> 南館</p>`,
+      replies: [],
+    },
+  ]);
+  expect(document.querySelector('article')?.getAttribute('aria-label')).toBe(
+    '佐藤のコメント report[1] 南館 #1',
+  );
+});
+
+it('コメントの操作名では画像とリンクの行き先を省き、改行を空白にする', async () => {
+  await show(null, [
+    {
+      ...comment('c-1'),
+      body: '![図](/files/photo.png)  \n[資料](https://example.com/docs) 南館',
+      html: '<p><img src="/files/photo.png" alt="図"> <a href="https://example.com/docs">資料</a> 南館</p>',
+      replies: [],
+    },
+  ]);
+  const copy = [...document.querySelectorAll('button')].find(
+    (button) => button.textContent === 'リンクをコピー',
+  );
+  expect(copy?.getAttribute('aria-label')).toBe('リンクをコピー 佐藤のコメント 図 資料 南館 #1');
+});
+
 describe('リンクをコピー', () => {
   it('押すと、そのコメントのリンクをコピーし、少しの間ボタンでも読み上げでも知らせる', async () => {
     vi.useFakeTimers();
@@ -94,15 +200,22 @@ describe('リンクをコピー', () => {
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     await show(null);
     // 返信にも付き、削除した印には付かない
-    const labels = () => [...document.querySelectorAll('button')].map((b) => b.textContent);
-    expect(labels().filter((name) => name === 'リンクをコピー')).toHaveLength(3);
-    await press('リンクをコピー', 1);
+    const links = [...document.querySelectorAll('button')].filter(
+      (button) => button.textContent === 'リンクをコピー',
+    );
+    expect(links).toHaveLength(3);
+    const replyLink = links[1];
+    const name = () => replyLink?.getAttribute('aria-label');
+    expect(name()).toBe('リンクをコピー 佐藤のコメント c-2 #1-1');
+    await act(async () => replyLink?.click());
     expect(writeText.mock.calls).toEqual([[`${location.origin}/notes/n-1?comment=c-2`]]);
-    expect(labels()).toContain('コピーしました');
+    expect(replyLink?.textContent).toBe('コピーしました');
+    expect(name()).toBe('コピーしました 佐藤のコメント c-2 #1-1');
     const read = () => [...document.querySelectorAll('[role=status]')].map((e) => e.textContent);
     expect(read()).toContain('コピーしました');
     await act(async () => vi.runAllTimers());
-    expect(labels()).not.toContain('コピーしました');
+    expect(replyLink?.textContent).toBe('リンクをコピー');
+    expect(name()).toBe('リンクをコピー 佐藤のコメント c-2 #1-1');
     expect(read()).not.toContain('コピーしました');
   });
 

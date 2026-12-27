@@ -11,7 +11,15 @@ import { LikeButton } from './like-button';
  * 左に場所のない狭い画面では、画面の左下に横に並べて浮かべる（右下は「目次」）。文字を入力している間は出さず、入力欄やキーボードの上を隠さない。
  * できなかったわけは近くに重なって浮かぶので、後に押したほうの 1 つだけを出す
  */
-export function SideReactions({ id, bookmarked }: { id: string; bookmarked: boolean }) {
+export function SideReactions({
+  id,
+  target,
+  bookmarked,
+}: {
+  id: string;
+  target: { title: string; number: number };
+  bookmarked: boolean;
+}) {
   const t = useTranslations('Like');
   const [last, setLast] = useState<'like' | 'bookmark'>();
   return (
@@ -28,6 +36,7 @@ export function SideReactions({ id, bookmarked }: { id: string; bookmarked: bool
         <div className="lg:relative">
           <BookmarkButton
             id={id}
+            target={target}
             initial={bookmarked}
             place="note-side"
             muted={last !== 'bookmark'}

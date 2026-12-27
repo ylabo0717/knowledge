@@ -21,7 +21,7 @@ import { ageNotice } from '../../../lib/note-age';
 import { commentHint, likeHint } from '../../../lib/note-display';
 import { DEFAULT_NOTE_EMOJI } from '../../../lib/note-emoji';
 import { noteReach } from '../../../lib/note-reach';
-import { COMMENTS_ID, holdsAnchor } from '../../../lib/note-sections';
+import { BODY_ID, COMMENTS_ID, holdsAnchor } from '../../../lib/note-sections';
 import { sectionData } from '../../../lib/page-failure';
 import { dataTitle, noteTitle } from '../../../lib/page-title';
 import { publicNoteHtml } from '../../../lib/public-note-html';
@@ -276,6 +276,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
     ]);
   const book = opened && openBook(opened, note.id);
   const ai = aiLabel(note);
+  const target = { title: displayTitle(note.title), number: note.number };
   const posted = formatDateTime(note.firstPublishedAt);
   const updated = formatDateTime(note.updatedAt);
   const toc = tocItems(note.headings);
@@ -341,9 +342,16 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
               )}
             </section>
           )}
-          {/* 題の下の 2 行目は操作。編集・履歴・Markdown・ミュートは枠のない文字のリンクで並べ、本文の表示の調整を最後に置く。上の行は情報だけにして、
+          {/* 題の直後からキーボードで本文やコメントに移れるように、2 行目の先頭に「本文へ」「コメントへ」を置く。
+          編集・履歴・Markdown・ミュートは枠のない文字のリンクで並べ、本文の表示の調整を最後に置く。上の行は情報だけにして、
           文字を大きくしても折り返して本文を押し下げにくくする */}
           <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 print:hidden">
+            <a href={`#${BODY_ID}`} className={`${actionLink} text-meta`}>
+              {t('toBody')}
+            </a>
+            <a href={`#${COMMENTS_ID}`} className={`${actionLink} text-meta`}>
+              {t('toComments')}
+            </a>
             {note.permissions.edit && (
               <Link href={`${path}/edit`} className={`${actionLink} text-meta`}>
                 <PenIcon />
@@ -418,7 +426,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           canLike={note.permissions.like}
           hint={likeHint(note.author, note.permissions.manage, tHints)}
         >
-          <SideReactions id={note.id} bookmarked={note.bookmarked} />
+          <SideReactions id={note.id} target={target} bookmarked={note.bookmarked} />
           {age !== null && (
             <div role="note" className={staleNotice}>
               <InfoIcon className="mt-[0.3em] text-notice" />
@@ -456,6 +464,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           )}
           {sideToc && <NoteToc items={toc} book={book} />}
           <ReadingBody
+            id={BODY_ID}
             headingLinks
             html={addConnectionButtons(
               markUnavailableImages(html, unavailable, words.cards, words.locale),
@@ -476,7 +485,12 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
               <LikeButton place="bottom" />
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <BookmarkButton id={note.id} initial={note.bookmarked} place="note-bottom" />
+              <BookmarkButton
+                id={note.id}
+                target={target}
+                initial={note.bookmarked}
+                place="note-bottom"
+              />
             </div>
           </div>
         </LikeScope>
@@ -490,7 +504,9 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           {/* 見出しは本文と一緒に出す。以前の通知メールとカードのコメント数のリンク（COMMENTS_ID）が初めから飛び先を持ち、URL の節がないという案内（MissingSection）も出ない。
             右には、コメントが長くても参照元へ移れるよう、このノートへのリンクの欄へのリンクを、届いたら出す（なければ出さない） */}
           <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-            <h2 id={COMMENTS_ID}>{t('comments')}</h2>
+            <h2 id={COMMENTS_ID} tabIndex={-1}>
+              {t('comments')}
+            </h2>
             <Suspense>
               <NoteBacklinksJump backlinks={backlinks} />
             </Suspense>

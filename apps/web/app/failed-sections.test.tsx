@@ -197,6 +197,7 @@ import RevisionPage from './notes/[id]/revisions/[number]/page';
 import RevisionsPage from './notes/[id]/revisions/page';
 import Home from './page';
 import { PopularTags } from './popular-tags';
+import * as scrollArea from './scroll-area';
 import SearchPage from './search/page';
 import TagPage, { generateMetadata as tagMetadata } from './tags/[tag]/page';
 import UserPage from './users/[handle]/page';
@@ -806,6 +807,61 @@ it('人のページで読む人の情報だけが取れなければ、ノート�
   expect(page.querySelector('a[href="/notes/n-1"]')).not.toBeNull();
   expect(page.querySelector('a[href="/settings#introduction"]')).toBeNull();
   expect(page.body.textContent).not.toContain(wordsIn('Follow')('follow'));
+});
+
+it('配信と埋め込みが失敗したとき、横に送る表を互いに、また外側の欄と区別できる', async () => {
+  const failure = { attempts: 3, reason: 'Timeout', nextAttemptAt: null };
+  const event = {
+    ...failure,
+    id: 'e-1',
+    type: 'note.published',
+    target: { kind: 'note', id: 'n-1' },
+  };
+  state.api = {
+    ...healthy,
+    admin: {
+      deliveries: {
+        get: async () => ({
+          ...(await healthy.admin.deliveries.get()),
+          quarantined: 1,
+          failed: [event],
+        }),
+      },
+      semanticIndex: {
+        get: async () => ({
+          configured: true,
+          state: 'ready',
+          pending: 0,
+          quarantined: 1,
+          oldestPendingAt: null,
+          initialBuild: { remaining: 0, quarantined: 0, quarantineLimit: 1 },
+          failed: [{ ...failure, noteId: 'n-1' }],
+        }),
+      },
+    },
+  } as unknown as typeof healthy;
+  // サーバーで描くときは幅が決まらないので、横にあふれたときの領域を出す。
+  const area = vi
+    .spyOn(scrollArea, 'ScrollArea')
+    .mockImplementation(({ label, children }) => <section aria-label={label}>{children}</section>);
+  try {
+    const page = await render(<DeliveriesPage />);
+    const labels = ['events', 'semantic-index'].flatMap((id) => {
+      const section = page.querySelector(`section[aria-labelledby="${id}"]`);
+      return [
+        section?.querySelector('h2')?.textContent,
+        section?.querySelector('section[aria-label]')?.getAttribute('aria-label'),
+      ];
+    });
+    expect(labels).toEqual([
+      'イベント',
+      '配信に失敗したイベントの表',
+      '意味検索',
+      '埋め込みに失敗したノートの表',
+    ]);
+  } finally {
+    area.mockRestore();
+  }
 });
 
 it('管理画面の配信で片方の状態だけが取れなくても、もう片方を出し、取れなかった欄に「再読み込み」を出す', async () => {

@@ -66,7 +66,7 @@ async function Usage() {
         ) : (
           <>
             <p>{t('uploadersGuide', { max: ATTACHMENT_USAGE_UPLOADERS_MAX })}</p>
-            <ScrollArea label={t('uploaders')}>
+            <ScrollArea label={t('uploaderTable')}>
               <table className={table}>
                 <thead>
                   <tr>

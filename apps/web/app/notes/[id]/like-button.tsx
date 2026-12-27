@@ -174,10 +174,12 @@ export const useCommentLikes = ({ id, likes }: NoteComment) =>
  * うまくいかなかったわけ（state.error）は、置く側がボタンの並びの下に出す
  */
 export function CommentLikeButton({
+  target,
   comment: { author, permissions },
   state: { likes, pending, toggle },
 }: {
   comment: NoteComment;
+  target: string;
   state: ReturnType<typeof useCommentLikes>;
 }) {
   const t = useTranslations('Like');
@@ -189,6 +191,7 @@ export function CommentLikeButton({
       onPressedChange={toggle}
       disabled={pending}
       title={likeHint(author, permissions.edit, tHints)?.full}
+      aria-label={t('commentLike', { target, count: likes.count })}
       data-agent-confirm={t('agentComment')}
     >
       <HeartIcon className={likes.liked ? 'fill-current' : undefined} />

@@ -328,7 +328,7 @@ test('持ち主がコメントの補足を本文に加えて公開すると、�
   await reader.getByRole('textbox', { name: 'コメント', exact: true }).click();
   await reader.keyboard.insertText(comment);
   await reader.getByRole('button', { name: 'コメントする' }).click();
-  await expect(reader.getByRole('article', { name: /のコメント$/ })).toContainText(comment);
+  await expect(reader.getByRole('article', { name: /のコメント .* #1$/ })).toContainText(comment);
 
   await writer.getByRole('button', { name: 'コメントから追記' }).click();
   const dialog = writer.getByRole('dialog');
@@ -722,6 +722,38 @@ test('公開範囲は、確定するまで変わらない。キャンセルし�
     writer.getByRole('region', { name: '指定読者' }).getByRole('button', remove),
   ).toBeVisible();
   await expect(writer.getByText('共同編集者: 1 人')).toBeVisible();
+});
+
+test('狭い画面で一覧、本文、コメントへ直接移れる', async ({ writer }) => {
+  const title = unique('長いノート');
+  const id = await published(writer, {
+    title,
+    markdown: Array.from({ length: 17 }, (_, i) => `## 節${i}`).join('\n\n'),
+  });
+  await writer.setViewportSize({ width: 320, height: 568 });
+  await writer.goto('/');
+  await expect(writer.getByRole('link', { name: 'ノート一覧へ' })).toBeAttached();
+  await writer.keyboard.press('Tab');
+  await expect(writer.getByRole('link', { name: 'ノート一覧へ' })).toBeFocused();
+  await writer.keyboard.press('Enter');
+  await expect(writer.getByRole('region', { name: 'すべての更新', exact: true })).toBeFocused();
+  await writer.goto(`/notes/${id}`);
+  await expect(writer.getByRole('link', { name: 'ノート一覧へ' })).toHaveCount(0);
+  await writer.getByRole('link', { name: '本文へ', exact: true }).press('Enter');
+  await expect(writer.locator('.note-body[data-heading-links]')).toBeFocused();
+  await writer.getByRole('link', { name: 'コメントへ', exact: true }).press('Enter');
+  await expect(writer.getByRole('heading', { name: 'コメント', exact: true })).toBeFocused();
+  await writer.goto('/notes/new');
+  await expect(writer.getByRole('heading', { level: 1, name: '新しいノート' })).toHaveCount(1);
+  await writer.goto('/me');
+  await expect(
+    writer.getByRole('region', { name: '月別の読者数と AI の参照回数の表', exact: true }),
+  ).toBeVisible();
+  await expect(
+    writer.getByRole('region', { name: 'ノート別の読者数と反応の表', exact: true }),
+  ).toBeVisible();
+  await expect(writer.getByRole('region', { name: '月ごとの推移' })).toHaveCount(1);
+  await expect(writer.getByRole('region', { name: 'ノートごとの集計' })).toHaveCount(1);
 });
 
 for (const range of ['一部', '全部']) {

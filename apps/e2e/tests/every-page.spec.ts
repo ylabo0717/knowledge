@@ -74,7 +74,7 @@ const PAGES: Record<string, (places: Places) => string | string[]> = {
 const BEFORE_LOGIN = ['/login', '/login?sso=link_code', '/login/link', '/welcome'];
 
 /**
- * 開く言語と幅。読み上げの問題はこの幅で調べる。読み込みに時間がかかるので、ページを開くのは言語ごとに 1 回だけにする。
+ * 開く言語と幅。WCAG の検査はこの幅で行う。読み込みに時間がかかるので、ページを開くのは言語ごとに 1 回だけにする。
  * 日本語を最後にし、続けて日本語の名前でログインの画面を操作できるようにする。
  * 開くもの（確かめるダイアログなど）は、語が長くて崩れやすい英語では文字を 200% に広げて、日本語ではいちばん狭い幅で調べる
  */
@@ -245,6 +245,15 @@ async function inspect(page: Page): Promise<string[]> {
     await page.evaluate(
       () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
     );
+    // ScrollArea は横にあふれたときだけ名前付きの領域になるので、両言語とも最も狭い幅で調べる。
+    // landmark-unique は WCAG のタグに含まれないため、violations とは別に実行する。
+    if (width === 320) {
+      const duplicates = await page.evaluate(async () => {
+        const result = await axe.run(document, { runOnly: ['landmark-unique'] });
+        return result.violations.flatMap(({ nodes }) => nodes.map((node) => node.html));
+      });
+      found.push(...duplicates.map((html) => `幅 ${width}px で領域名が重複: ${html}`));
+    }
     const broken = [...(await page.evaluate(overflowing)), ...(await page.evaluate(squeezed))];
     found.push(...broken.map((problem) => `幅 ${width}px で、${problem}`));
   }

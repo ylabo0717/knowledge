@@ -36,9 +36,17 @@ it.each([
   await act(async () =>
     root.render(
       <WithMessages>
-        <BookmarkButton id={path} initial={false} place="card" />
+        <BookmarkButton
+          id={path}
+          target={{ title: '手順', number: 42 }}
+          initial={false}
+          place="card"
+        />
       </WithMessages>,
     ),
+  );
+  expect(document.querySelector('button')?.getAttribute('aria-label')).toBe(
+    'ブックマーク 手順 #42',
   );
   await act(async () => document.querySelector('button')?.click());
   expect(document.querySelector('[role=status]')?.textContent).toContain('ブックマークしました');
@@ -53,7 +61,7 @@ it('最後のブックマークを外したら0件になり、同じボタンで
         <h2>
           <BookmarkTotal ids={['last']} />
         </h2>
-        <BookmarkButton id="last" initial place="card" />
+        <BookmarkButton id="last" target={{ title: '手順', number: 42 }} initial place="card" />
       </WithMessages>,
     ),
   );

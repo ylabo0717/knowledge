@@ -196,7 +196,7 @@ function Numbers({
   return (
     <details className="mt-3 text-meta">
       <summary className="w-fit cursor-pointer text-muted">{t('showTable')}</summary>
-      <ScrollArea label={t('showTable')}>
+      <ScrollArea label={head.join(' / ')}>
         <table className={table}>
           <thead>
             <tr>

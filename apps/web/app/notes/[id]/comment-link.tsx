@@ -39,14 +39,26 @@ export function useCopyCommentLink(noteId: string, commentId: string) {
 type CopyState = ReturnType<typeof useCopyCommentLink>;
 
 /** コメントの「リンクをコピー」。1 回押すとコピーし、少しの間ボタンの文字とアイコンで知らせる。狭い画面では、操作が 1 行に収まるようアイコンだけにする */
-export function CopyCommentLink({ state: { result, copy } }: { state: CopyState }) {
+export function CopyCommentLink({
+  state: { result, copy },
+  target,
+}: {
+  state: CopyState;
+  target: string;
+}) {
   const copied = result?.copied ?? false;
   const t = useTranslations('Comments');
+  const label = t(copied ? 'linkCopied' : 'copyLink');
   return (
     <>
-      <Button size="small" title={t('copyLink')} onClick={copy}>
+      <Button
+        size="small"
+        aria-label={t(copied ? 'copiedTarget' : 'copyTarget', { target })}
+        title={t('copyLink')}
+        onClick={copy}
+      >
         {copied ? <CheckIcon /> : <LinkIcon />}
-        <span className="max-sm:sr-only">{t(copied ? 'linkCopied' : 'copyLink')}</span>
+        <span className="max-sm:sr-only">{label}</span>
       </Button>
       <span role="status" className="sr-only">
         {copied && t('linkCopied')}

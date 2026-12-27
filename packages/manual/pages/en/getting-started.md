@@ -7,6 +7,8 @@ Follow this page in order to read your first note and write your first note.
 
 The home page opens when you log in. Select the logo in the upper left to return to it at any time.
 
+Press Tab on the home page to reveal **Skip to notes**. Press Enter to move to the list, then Tab to select the first note.
+
 ![The home page, with numbers on the list of notes, search, the menu, and Write](/manual/en/getting-started-home.png)
 
 1. These are notes that others have published, with the most recently updated first.
@@ -19,6 +21,8 @@ If you’re new, **New here?** also appears above the list. Select **Read about 
 ## Read a note
 
 On the home page, select the title of a note that interests you.
+
+Use **Skip to body** or **Skip to comments** below the title to jump to that part of the note.
 
 ![A note, with numbers on Like and Bookmark in the lower left](/manual/en/getting-started-read.png)
 

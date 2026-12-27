@@ -257,7 +257,7 @@ function UserTable({
   const t = useTranslations('Admin');
   const tRole = useTranslations('UserRole');
   return (
-    <ScrollArea label={t('users')}>
+    <ScrollArea label={t('userTable')}>
       <table className={table}>
         <thead>
           <tr>

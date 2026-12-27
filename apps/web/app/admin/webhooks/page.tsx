@@ -58,7 +58,7 @@ function WebhookTable({ webhooks }: { webhooks: Webhook[] }) {
   const t = useTranslations('Webhooks');
   const { formatDateTime } = useNoteWords();
   return (
-    <ScrollArea label={t('list')}>
+    <ScrollArea label={t('webhookTable')}>
       <table className={table}>
         <thead>
           <tr>

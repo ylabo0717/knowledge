@@ -11,7 +11,13 @@ import type { MyFollows } from '../lib/api';
 import { findForPage, forPage, sectionForPage, serverApi } from '../lib/api-server';
 import { FEED_VIEW_COOKIE, parseFeedView, readableFeedRevisions } from '../lib/feed-rows';
 import { guidePath } from '../lib/help';
-import { type HomeList, homeListPath, homePosition, homeTabs } from '../lib/home-lists';
+import {
+  type HomeList,
+  type HomePosition,
+  homeListPath,
+  homePosition,
+  homeTabs,
+} from '../lib/home-lists';
 import type { ListWords } from '../lib/list-page';
 import { listPage } from '../lib/list-page';
 import { listedBookmarks } from '../lib/listed-bookmarks';
@@ -59,7 +65,7 @@ export default function Home({ searchParams }: { searchParams: SearchParams }) {
       <ClientMessages names={['SavedSearches', 'SearchConditions', 'CopyLink']}>
         <SavedSearchLinks />
       </ClientMessages>
-      <SkeletonWhenSlow kind="list" content={HomeLists({ searchParams })} />
+      <HomeLists searchParams={searchParams} />
     </main>
   );
 }
@@ -99,12 +105,6 @@ const listViews: Record<HomeList, (props: { cursor?: string }) => Promise<ReactE
 async function HomeLists({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations('Home');
   const position = homePosition(await searchParams);
-  const ListView = listViews[position.list];
-  const cursor = position.cursors[position.list];
-  // 一覧とミュートの有無を並べて取る。どちらかがログインの画面への移動（投げる）になったとき、もう一方を未処理の拒否にしない
-  const list = ListView({ cursor });
-  list.catch(() => {});
-  const muted = await MutedNote({ path: homeListPath(position.list, cursor) });
   return (
     <>
       <nav aria-label={t('switchLists')} className="mt-6">
@@ -123,7 +123,7 @@ async function HomeLists({ searchParams }: { searchParams: SearchParams }) {
           ))}
         </ul>
       </nav>
-      <section aria-labelledby="home-list" className="mt-3">
+      <section id="notes-list" tabIndex={-1} aria-labelledby="home-list" className="mt-3">
         <h2 id="home-list" className="sr-only">
           {t(`lists.${position.list}.label`)}
         </h2>
@@ -131,10 +131,24 @@ async function HomeLists({ searchParams }: { searchParams: SearchParams }) {
         <p className="sr-only">{t(`lists.${position.list}.description`)}</p>
         {/* 切り替えたら、すぐ届く一覧はそのまま替え、待たせるときは前の一覧を残さずに読み込み中の形を出す */}
         <ClientMessages names={['Follow']}>
-          <SkeletonWhenSlow key={position.list} kind="list" content={list} />
+          <SkeletonWhenSlow key={position.list} kind="list" content={HomeListContent(position)} />
         </ClientMessages>
-        {muted}
       </section>
+    </>
+  );
+}
+
+/** 「ノート一覧へ」の飛び先は読み込み中にも必要なので、一覧の中身だけを待つ */
+async function HomeListContent(position: HomePosition) {
+  const cursor = position.cursors[position.list];
+  const [list, muted] = await Promise.all([
+    listViews[position.list]({ cursor }),
+    MutedNote({ path: homeListPath(position.list, cursor) }),
+  ]);
+  return (
+    <>
+      {list}
+      {muted}
     </>
   );
 }

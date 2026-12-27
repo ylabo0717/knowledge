@@ -129,7 +129,9 @@ it('メンションの行には、呼んだ所の文を添える', async () => {
   ];
   await act(async () => bell()?.click());
   const row = document.querySelector('a[href="/notes/n-1"]');
-  expect(row?.textContent).toBe('未読: 田中さんが「手順」であなたにメンションしました');
+  expect(row?.textContent).toContain(
+    '未読: 田中さんが「手順」であなたにメンションしました @alice 見てください',
+  );
   expect(row?.nextElementSibling?.textContent).toBe('@alice 見てください');
 });
 
@@ -183,6 +185,36 @@ it('トップの「フォロー中」が見えたら、フォロー中の新着�
   await act(async () => vi.advanceTimersByTime(0));
   expect(api.sent).toEqual([{ read: { followedThrough: 7 } }]);
 });
+
+it.each(['comment', 'reply', 'mention', 'like'] as const)(
+  '同じ人が同じノートに書いた内容を通知のリンクで区別できる（%s）',
+  async (kind) => {
+    const excerpts = ['南館', '東館'];
+    api.items = excerpts.map((excerpt, index) => ({
+      id: excerpt,
+      commentId: `c-${index}`,
+      at: like.at,
+      read: false,
+      note: like.note,
+      kind,
+      count: 2,
+      onComment: true,
+      actor: { id: 'u', handle: 'sato', displayName: '佐藤', disabled: false },
+      actorType: 'human',
+      quoteExcerpt: null,
+      excerpt,
+    }));
+    await act(async () => bell()?.click());
+    for (const [index, excerpt] of excerpts.entries()) {
+      const link = document.querySelector(`a[href="/notes/n-1?comment=c-${index}"]`);
+      const time = link?.parentElement?.querySelector('time');
+      expect(time?.closest('[aria-hidden="true"]')).toBeTruthy();
+      expect(link?.textContent).toContain(time?.title);
+      expect(link?.textContent).toContain(excerpt);
+      expect(link?.nextElementSibling?.getAttribute('aria-hidden')).toBe('true');
+    }
+  },
+);
 
 it('同じノートの通知が複数あっても、押した行だけ既読にする', async () => {
   api.items = [like, { ...like, id: 'nt-2' }];
