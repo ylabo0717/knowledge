@@ -58,9 +58,9 @@ Ask what you want to know in your own words. When you ask about a procedure or w
 1. This is the question.
 2. This is the address of the note the answer came from. Open it to check what it says.
 
-If you're asked whether to allow a tool, check what it does and allow it. The wording of the answer differs each time, even for the same question.
+If you're asked whether to allow a tool, check what it does and allow it.
 
-The AI can search only the notes that you can read.
+The AI can search only the notes that you can read. The wording of the answer differs each time, even for the same question.
 
 ## Ask it to create a draft
 
