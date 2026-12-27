@@ -890,6 +890,13 @@
       "when": 1798372841602,
       "tag": "0126_profile_email",
       "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1798414177318,
+      "tag": "0127_last_view_rollup",
+      "breakpoints": true
     }
   ]
 }

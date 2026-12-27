@@ -172,7 +172,7 @@ describe('getMyInsights', () => {
       changeOwner: unused,
       rollup: unused,
       ownerDailyTotals: ask('ownerDailyTotals', data.daily ?? []),
-      noteTotals: ask('noteTotals', data.totals ?? new Map()),
+      noteTotals: ask('noteTotals', { totals: data.totals ?? new Map(), rollupStartedAt: null }),
       periodTotals: ask(
         'periodTotals',
         data.period ?? { readers: 0, aiReferences: 0, readersByNote: new Map() },

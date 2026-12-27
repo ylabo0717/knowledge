@@ -36,7 +36,19 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     // 前のテストが記録した閲覧と集計を消し、記録のない状態から始める
     await testDb.db.delete(schema.noteViews);
     await testDb.db.delete(schema.noteDailyStats);
+    await testDb.db.delete(schema.lastViewRollup);
     return { repository: new PostgresNoteViewRepository(testDb.db), recorded };
+  });
+
+  it('集計中にエラーが起きれば成功時の時刻を保つ', async () => {
+    const repository = new PostgresNoteViewRepository(testDb.db);
+    const startedAt = new Date('2026-11-28T12:00:00Z');
+    const day = '2026-11-28';
+    await repository.rollup([day], startedAt);
+    await expect(
+      repository.rollup(['invalid'], new Date('2026-11-28T12:10:00Z')),
+    ).rejects.toThrow();
+    expect((await repository.noteTotals([], day)).rollupStartedAt).toEqual(startedAt);
   });
 
   it('経路とトークンの有無が食い違う行（トークンのある画面、トークンのない API・MCP）は、DB が断る', async () => {

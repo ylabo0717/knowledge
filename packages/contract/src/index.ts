@@ -2179,6 +2179,8 @@ export const semanticIndex = z.discriminatedUnion('configured', [
  * aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どちらも本人の閲覧は数えない
  */
 export const myInsights = z.object({
+  /** 最後に成功したノートごとの閲覧集計の開始時刻。記録がないときは null */
+  rollupStartedAt: z.iso.datetime({ offset: true }).nullable(),
   /** notes のうち、最初の持ち主が本人ではないノートの数 */
   inheritedCount: z.number().int().nonnegative(),
   /**
@@ -5518,7 +5520,7 @@ export const contract = {
         method: 'GET',
         path: '/me/insights',
         summary: 'マイページの数字',
-        description: `自分の数字だけを返す。管理者でも、ほかの人の数字は返さない。contributions は草で、自分が人として作った版（区切った編集セッション）と、画面で書いた削除していないコメントの数を日ごとに合わせ、日本時間の今日を含む 365 日について日の古い順に返す。どちらもない日は含めず、AI の版とコメント（トークンでの書き込み）は数えない。コメントは書いた日に数え、編集しても増えない。contributionPeriod はその期間（from から to まで、日本時間の日で両端を含む。to が日本時間の今日）。months は読者数の推移で、自分のノートの数を月ごとに合わせ、日本時間の今月を含む 12 か月を古い順にすべて返す。ゴミ箱に移したノートの数も、完全に消すまでは含める。notes は自分の公開したことのあるノート（非公開も含む。まだ公開していないものとゴミ箱のものは除く）を、一覧（GET /notes）と同じ並びですべて返す。readers は画面で読んだ人の数を日ごとに数えて合わせたもの（同じ人が同じ日にいくつのノートを読んでも 1 人で、別の日に読めば、その日数だけ数える）、aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どちらも本人の閲覧は数えない。notes の readers と aiReferences は全期間で、notes の readers だけは同じ人が何度読んでも 1 人と数える（${READ_AGAIN}。GET /notes/{id}/insights の readers と同じ）。likeCount はいまのいいねの数、backlinks は GET /notes/{id}/backlinks と同じ数。notes の readers と aiReferences は 10 分ごとに集計するので、閲覧から最長で 10 分遅れる`,
+        description: `自分の数字だけを返す。管理者でも、ほかの人の数字は返さない。contributions は草で、自分が人として作った版（区切った編集セッション）と、画面で書いた削除していないコメントの数を日ごとに合わせ、日本時間の今日を含む 365 日について日の古い順に返す。どちらもない日は含めず、AI の版とコメント（トークンでの書き込み）は数えない。コメントは書いた日に数え、編集しても増えない。contributionPeriod はその期間（from から to まで、日本時間の日で両端を含む。to が日本時間の今日）。months は読者数の推移で、自分のノートの数を月ごとに合わせ、日本時間の今月を含む 12 か月を古い順にすべて返す。ゴミ箱に移したノートの数も、完全に消すまでは含める。notes は自分の公開したことのあるノート（非公開も含む。まだ公開していないものとゴミ箱のものは除く）を、一覧（GET /notes）と同じ並びですべて返す。readers は画面で読んだ人の数を日ごとに数えて合わせたもの（同じ人が同じ日にいくつのノートを読んでも 1 人で、別の日に読めば、その日数だけ数える）、aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どちらも本人の閲覧は数えない。notes の readers と aiReferences は全期間で、notes の readers だけは同じ人が何度読んでも 1 人と数える（${READ_AGAIN}。GET /notes/{id}/insights の readers と同じ）。likeCount はいまのいいねの数、backlinks は GET /notes/{id}/backlinks と同じ数。notes の readers と aiReferences は 10 分ごとに集計する。rollupStartedAt は最後に成功した集計の開始時刻（記録がなければ null）。readersPending は集計が 0 人でも昨日か今日に読まれた記録があれば true`,
         tags: ['me'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

@@ -1,16 +1,16 @@
 import type {
   DailyViewTotals,
   DayPeriod,
+  NoteRollup,
   NoteView,
   NoteViewRepository,
-  NoteViewTotals,
   PeriodViewTotals,
   ReadNote,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, between, countDistinct, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
+import { and, between, countDistinct, eq, gte, inArray, lt, lte, ne, sql } from 'drizzle-orm';
 
-const { noteViews, noteDailyStats, noteReads } = schema;
+const { noteViews, noteDailyStats, noteReads, lastViewRollup } = schema;
 
 /**
  * 選んだ閲覧の記録から数える列（日ごとの集計・ownerDailyTotals・periodTotals）。記録は経路ごとに閲覧者で 1 つなので、トークンでの取得はノート・閲覧者・日・経路の組で 1 回。
@@ -28,7 +28,7 @@ const aiReferencesOfRows = sql<number>`(count(*) filter (where ${noteViews.chann
 /** 持ち主が自分で読んだ記録を除く。持ち主の閲覧は記録しないが、引き継ぐ前に読んでいた人は、引き継ぐと自分のノートの読者になる */
 const readByOthers = ne(noteViews.viewerId, noteViews.ownerId);
 
-/** 閲覧の記録と集計と既読。計測のモジュールが持つテーブル（note_views・note_daily_stats・note_reads）だけを読み書きする */
+/** 閲覧の記録と集計と既読。計測のモジュールが持つテーブル（note_views・note_daily_stats・last_view_rollup・note_reads）だけを読み書きする */
 export class PostgresNoteViewRepository implements NoteViewRepository {
   constructor(private readonly db: Db) {}
 
@@ -75,32 +75,45 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
     await this.db.update(noteViews).set({ ownerId }).where(eq(noteViews.noteId, noteId));
   }
 
-  async rollup(days: string[]): Promise<void> {
+  async rollup(days: string[], startedAt: Date): Promise<void> {
     if (days.length === 0) return;
-    // その日の記録から数え直して上書きするので、何度集計し直しても同じになる。列の並びは note_daily_stats と同じにする
-    await this.db
-      .insert(noteDailyStats)
-      .select(
-        this.db
-          .select({
-            noteId: noteViews.noteId,
-            day: noteViews.day,
-            readers: readersOfRows.as(noteDailyStats.readers.name),
-            aiReferences: aiReferencesOfRows.as(noteDailyStats.aiReferences.name),
-            firstReaders: firstReadersOfDay.as(noteDailyStats.firstReaders.name),
-          })
-          .from(noteViews)
-          .where(inArray(noteViews.day, days))
-          .groupBy(noteViews.noteId, noteViews.day),
-      )
-      .onConflictDoUpdate({
-        target: [noteDailyStats.noteId, noteDailyStats.day],
-        set: {
-          readers: sql`excluded.${sql.identifier(noteDailyStats.readers.name)}`,
-          aiReferences: sql`excluded.${sql.identifier(noteDailyStats.aiReferences.name)}`,
-          firstReaders: sql`excluded.${sql.identifier(noteDailyStats.firstReaders.name)}`,
-        },
-      });
+    // 集計が失敗したときは時刻も巻き戻す。先に同じ 1 行を更新し、集計が重なっても古い結果で上書きしない。
+    await this.db.transaction(async (tx) => {
+      const saved = await tx
+        .insert(lastViewRollup)
+        .values({ startedAt })
+        .onConflictDoUpdate({
+          target: lastViewRollup.id,
+          set: { startedAt },
+          setWhere: lte(lastViewRollup.startedAt, startedAt),
+        })
+        .returning({ id: lastViewRollup.id });
+      if (saved.length === 0) return;
+      // その日の記録から数え直して上書きするので、何度集計し直しても同じになる。列の並びは note_daily_stats と同じにする
+      await tx
+        .insert(noteDailyStats)
+        .select(
+          tx
+            .select({
+              noteId: noteViews.noteId,
+              day: noteViews.day,
+              readers: readersOfRows.as(noteDailyStats.readers.name),
+              aiReferences: aiReferencesOfRows.as(noteDailyStats.aiReferences.name),
+              firstReaders: firstReadersOfDay.as(noteDailyStats.firstReaders.name),
+            })
+            .from(noteViews)
+            .where(inArray(noteViews.day, days))
+            .groupBy(noteViews.noteId, noteViews.day),
+        )
+        .onConflictDoUpdate({
+          target: [noteDailyStats.noteId, noteDailyStats.day],
+          set: {
+            readers: sql`excluded.${sql.identifier(noteDailyStats.readers.name)}`,
+            aiReferences: sql`excluded.${sql.identifier(noteDailyStats.aiReferences.name)}`,
+            firstReaders: sql`excluded.${sql.identifier(noteDailyStats.firstReaders.name)}`,
+          },
+        });
+    });
   }
 
   async ownerDailyTotals(ownerId: string, since: string): Promise<DailyViewTotals[]> {
@@ -115,11 +128,14 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
       .groupBy(noteViews.day);
   }
 
-  async noteTotals(noteIds: string[], today: string): Promise<Map<string, NoteViewTotals>> {
-    if (noteIds.length === 0) return new Map();
+  async noteTotals(noteIds: string[], today: string): Promise<NoteRollup> {
+    // ノートの行がなくても全体の行は残る。時刻と人数は同じ SQL で読み、集計の前後を混ぜない。
     const rows = await this.db
       .select({
-        noteId: noteDailyStats.noteId,
+        noteId: sql<string | null>`${noteDailyStats.noteId}`,
+        rollupStartedAt: sql`(select ${lastViewRollup.startedAt} from ${lastViewRollup})`.mapWith(
+          lastViewRollup.startedAt,
+        ),
         readers: sql<number>`sum(${noteDailyStats.firstReaders})::int`,
         readersToday: sql<number>`coalesce(sum(${noteDailyStats.firstReaders}) filter (where ${noteDailyStats.day} = ${today}), 0)::int`,
         // sum は bigint なので int に戻す
@@ -127,8 +143,15 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
       })
       .from(noteDailyStats)
       .where(inArray(noteDailyStats.noteId, noteIds))
-      .groupBy(noteDailyStats.noteId);
-    return new Map(rows.map(({ noteId, ...t }) => [noteId, t]));
+      .groupBy(sql`grouping sets ((${noteDailyStats.noteId}), ())`);
+    return {
+      rollupStartedAt: rows[0]?.rollupStartedAt ?? null,
+      totals: new Map(
+        rows.flatMap(({ noteId, rollupStartedAt: _, ...totals }) =>
+          noteId === null ? [] : [[noteId, totals] as const],
+        ),
+      ),
+    };
   }
 
   async periodTotals(noteIds: string[], period: DayPeriod): Promise<PeriodViewTotals> {

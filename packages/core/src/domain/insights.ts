@@ -36,6 +36,12 @@ export interface NoteViewTotals {
   aiReferences: number;
 }
 
+// 集計中に表示しても、件数とその集計の開始時刻が食い違わないように一緒に読む。
+export interface NoteRollup {
+  totals: Map<string, NoteViewTotals>;
+  rollupStartedAt: Date | null;
+}
+
 /**
  * 期間に読まれた数。readers は期間に画面で読んだ人の数で、同じ人がどのノートを何日読んでも 1 人。readersByNote はノートごとのその数で、
  * 画面で読まれていないノートは含めない。aiReferences は ViewTotals と同じ

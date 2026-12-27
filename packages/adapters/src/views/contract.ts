@@ -21,6 +21,7 @@ export function describeNoteViewRepository(
   create: () => Promise<NoteViewRepositoryFixture>,
 ) {
   describe(`NoteViewRepository: ${name}`, () => {
+    const startedAt = new Date('2026-11-28T10:00:00Z');
     const id = () => crypto.randomUUID();
     const view = (channel: ViewChannel = { channel: 'web' }): NoteView => ({
       noteId: id(),
@@ -28,6 +29,23 @@ export function describeNoteViewRepository(
       viewerId: id(),
       day: '2026-11-28',
       ...channel,
+    });
+
+    it('集計時刻は記録がない回も含み、遅れて動いた古い回で戻らない', async () => {
+      const { repository } = await create();
+      const v = view();
+      const read = () => repository.noteTotals([v.noteId], v.day);
+      expect((await read()).rollupStartedAt).toBeNull();
+      await repository.rollup([v.day], startedAt);
+      expect((await read()).rollupStartedAt).toEqual(startedAt);
+      await repository.record(v);
+      await repository.rollup([v.day], new Date(startedAt.getTime() - 1));
+      expect(await read()).toEqual({ totals: new Map(), rollupStartedAt: startedAt });
+      const later = new Date(startedAt.getTime() + 600000);
+      await repository.rollup([v.day], later);
+      const result = await read();
+      expect(result.rollupStartedAt).toEqual(later);
+      expect(result.totals.get(v.noteId)?.readers).toBe(1);
     });
 
     it('記録がなければ空', async () => {
@@ -80,15 +98,15 @@ export function describeNoteViewRepository(
       };
       const other = view();
       for (const v of [purged, sameNote, other]) await f.repository.record(v);
-      await f.repository.rollup([purged.day]);
+      await f.repository.rollup([purged.day], startedAt);
       await f.repository.removeAll(purged.noteId);
       await f.repository.removeAll(purged.noteId);
       await f.repository.removeAll(id());
 
       expect(await f.recorded()).toEqual([other]);
-      expect(await f.repository.noteTotals([purged.noteId, other.noteId], other.day)).toEqual(
-        new Map([[other.noteId, { readers: 1, readersToday: 1, aiReferences: 0 }]]),
-      );
+      expect(
+        (await f.repository.noteTotals([purged.noteId, other.noteId], other.day)).totals,
+      ).toEqual(new Map([[other.noteId, { readers: 1, readersToday: 1, aiReferences: 0 }]]));
       expect(await f.repository.ownerDailyTotals(purged.ownerId, '2026-01-01')).toEqual([]);
     });
 
@@ -98,12 +116,12 @@ export function describeNoteViewRepository(
       const kept = { ...old, viewerId: id(), day: '2026-11-28' };
       for (const v of [old, kept]) await f.repository.record(v);
       await f.repository.markRead(old.viewerId, old.noteId);
-      await f.repository.rollup([old.day, kept.day]);
+      await f.repository.rollup([old.day, kept.day], startedAt);
 
       expect(await f.repository.deleteBefore('2026-11-28')).toBe(1);
       expect(await f.repository.deleteBefore('2026-11-28')).toBe(0);
       expect(await f.recorded()).toEqual([kept]);
-      expect(await f.repository.noteTotals([old.noteId], kept.day)).toEqual(
+      expect((await f.repository.noteTotals([old.noteId], kept.day)).totals).toEqual(
         new Map([[old.noteId, { readers: 2, readersToday: 1, aiReferences: 0 }]]),
       );
       expect(await f.repository.readNoteIds(old.viewerId)).toEqual([old.noteId]);
@@ -166,8 +184,8 @@ export function describeNoteViewRepository(
         const n = id();
         await f.repository.record(read(n, id(), id()));
         await f.repository.record(read(n, id(), id()));
-        await f.repository.rollup([day]);
-        expect(await f.repository.noteTotals([n], day)).toEqual(
+        await f.repository.rollup([day], startedAt);
+        expect((await f.repository.noteTotals([n], day)).totals).toEqual(
           new Map([[n, { readers: 2, readersToday: 2, aiReferences: 0 }]]),
         );
       });
@@ -236,9 +254,9 @@ export function describeNoteViewRepository(
           read(others, other, alice),
         ];
         for (const v of views) await f.repository.record(v);
-        await f.repository.rollup([day, nextDay]);
+        await f.repository.rollup([day, nextDay], startedAt);
 
-        expect(await f.repository.noteTotals([n, m, others, id()], nextDay)).toEqual(
+        expect((await f.repository.noteTotals([n, m, others, id()], nextDay)).totals).toEqual(
           new Map([
             [n, { readers: 2, readersToday: 0, aiReferences: 3 }],
             // ノートごとの読者は人の数なので、同じ人が別の日に読んでも 1 人
@@ -246,7 +264,7 @@ export function describeNoteViewRepository(
             [others, { readers: 1, readersToday: 0, aiReferences: 0 }],
           ]),
         );
-        expect(await f.repository.noteTotals([], day)).toEqual(new Map());
+        expect((await f.repository.noteTotals([], day)).totals).toEqual(new Map());
       });
 
       it('ownerDailyTotals は、持ち主のノートを画面で読んだ人を、同じ日にいくつ読んでも 1 人と数え、トークンでの取得の記録の数を添える。集計を待たずに記録から数える', async () => {
@@ -282,16 +300,16 @@ export function describeNoteViewRepository(
         const f = await create();
         const [owner, alice, bob, n] = [id(), id(), id(), id()];
         await f.repository.record(read(n, owner, alice));
-        await f.repository.rollup([day]);
-        await f.repository.rollup([day]);
-        expect(await f.repository.noteTotals([n], day)).toEqual(
+        await f.repository.rollup([day], startedAt);
+        await f.repository.rollup([day], startedAt);
+        expect((await f.repository.noteTotals([n], day)).totals).toEqual(
           new Map([[n, { readers: 1, readersToday: 1, aiReferences: 0 }]]),
         );
 
         await f.repository.record(read(n, owner, bob));
         await f.repository.record(read(n, owner, bob, { channel: 'mcp', tokenId: id() }));
-        await f.repository.rollup([day]);
-        expect(await f.repository.noteTotals([n], day)).toEqual(
+        await f.repository.rollup([day], startedAt);
+        expect((await f.repository.noteTotals([n], day)).totals).toEqual(
           new Map([[n, { readers: 2, readersToday: 2, aiReferences: 1 }]]),
         );
       });
@@ -309,10 +327,10 @@ export function describeNoteViewRepository(
           read(n, owner, bob, { channel: 'web' }, nextDay),
         ];
         for (const v of views) await f.repository.record(v);
-        await f.repository.rollup([day, nextDay, lastDay]);
+        await f.repository.rollup([day, nextDay, lastDay], startedAt);
 
         const readersOn = async (today: string) =>
-          (await f.repository.noteTotals([n], today)).get(n);
+          (await f.repository.noteTotals([n], today)).totals.get(n);
         expect(await readersOn(day)).toEqual({ readers: 2, readersToday: 1, aiReferences: 1 });
         expect(await readersOn(nextDay)).toEqual({ readers: 2, readersToday: 1, aiReferences: 1 });
         expect(await readersOn(lastDay)).toEqual({ readers: 2, readersToday: 0, aiReferences: 1 });
@@ -323,8 +341,8 @@ export function describeNoteViewRepository(
         const [owner, alice, n] = [id(), id(), id()];
         await f.repository.record(read(n, owner, alice, { channel: 'web' }, '2023-11-28'));
         await f.repository.record(read(n, owner, alice));
-        await f.repository.rollup(['2023-11-28', day]);
-        expect(await f.repository.noteTotals([n], day)).toEqual(
+        await f.repository.rollup(['2023-11-28', day], startedAt);
+        expect((await f.repository.noteTotals([n], day)).totals).toEqual(
           new Map([[n, { readers: 1, readersToday: 0, aiReferences: 0 }]]),
         );
       });
@@ -402,15 +420,15 @@ export function describeNoteViewRepository(
         const f = await create();
         const [owner, alice, bob, n] = [id(), id(), id(), id()];
         const token = (on: string) => read(n, owner, alice, { channel: 'api', tokenId: id() }, on);
-        const totals = async () => (await f.repository.noteTotals([n], day)).get(n);
+        const totals = async () => (await f.repository.noteTotals([n], day)).totals.get(n);
         await f.repository.record(token(day));
         await f.repository.record(token(nextDay));
-        await f.repository.rollup([nextDay]);
+        await f.repository.rollup([nextDay], startedAt);
         expect(await totals()).toEqual({ readers: 0, readersToday: 0, aiReferences: 1 });
 
-        await f.repository.rollup([day]);
+        await f.repository.rollup([day], startedAt);
         await f.repository.record(read(n, owner, bob));
-        await f.repository.rollup([nextDay]);
+        await f.repository.rollup([nextDay], startedAt);
         expect(await totals()).toEqual({ readers: 0, readersToday: 0, aiReferences: 2 });
       });
     });
