@@ -58,7 +58,7 @@ export const tagChip =
 export const plainChip = 'wrap-anywhere rounded-full bg-accent-soft px-3 py-1 text-meta';
 
 /** 検索の結果の題と抜粋で、探した語に一致したところ（mark）。淡い面と太字で示す */
-export const searchMark = 'bg-accent-soft font-semibold text-fg';
+export const searchMark = 'search-match bg-accent-soft font-semibold text-fg';
 
 const badgeShape = 'rounded-full px-2 py-0.5 text-label font-bold leading-normal';
 /** 「非公開」「未公開」などの印 */

@@ -406,3 +406,17 @@ it.each(['a\tb\nc\td\ne', 'a\tb\nc\td\ne\nf\tg'])(
     expect(edit(state, 0, 0, '追記').field(tableOffer)).toBeNull();
   },
 );
+
+it('1 列で割り付けた文書は見出しとリンクを残す', () => {
+  const state = pasted(
+    '«»',
+    {
+      text: '題\n説明',
+      html: '<table><tr><td><h2>題</h2><p><a href="https://a.example/">説明</a></p></td></tr></table>',
+      plain: false,
+    },
+    [],
+    () => ({ markdown: '## 題\n\n[説明](https://a.example/)', inline: false, endsInMath: false }),
+  );
+  expect(state?.doc.toString()).toContain('## 題\n\n[説明](https://a.example/)');
+});

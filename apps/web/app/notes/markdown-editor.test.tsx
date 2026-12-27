@@ -565,3 +565,14 @@ it('表にした直後に原文に戻しても、前後の文を残して選び�
     '前\n\n| 部品 | 数 |\n| --- | --- |\n| 弁 | 2 |\n\n後',
   );
 });
+
+it('表を変換したあとで画像を添付したら、画像を取り消さないよう案内を閉じる', async () => {
+  await pasteTable(
+    '部品\t数\n弁\t2',
+    '<table><tr><td>部品</td><td>数</td></tr><tr><td>弁</td><td>2</td></tr></table>',
+  );
+  await press('2行 × 2列を表にする');
+  expect(document.body.textContent).toContain('原文に戻す');
+  await step(() => editorView().dispatch(startImageUploads(['k'], 0, 0, 'input.paste')));
+  expect(document.body.textContent).not.toContain('原文に戻す');
+});

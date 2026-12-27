@@ -40,7 +40,7 @@ export interface PastedText {
 /** 貼り付けた HTML（と一緒に運ばれた文字）を Markdown にする道具。文字のまま貼るほうがよいものと、道具を読み込む前は null */
 export type ToRichText = (html: string, text: string) => RichText | null;
 
-/** 「表にする」の案内。from〜to は貼った原文のうち表にする部分（末尾の改行を除く）で、rows はそのセル */
+/** 表にする範囲（cells）か、貼り付けの結果を知らせる位置 */
 export type TableOffer =
   CellOffer | { kind: 'singleColumn' | 'tableConverted' | 'richConverted'; from: number };
 interface CellOffer {
@@ -82,13 +82,14 @@ function editsCells(offer: CellOffer, changes: ChangeSet): boolean {
 }
 
 /**
- * いま出ている「表にする」の案内。出すのは貼り付けたときだけで、範囲のセルを変えたら閉じる（古い範囲を表にしない）。
+ * 範囲のセルを変えたら、古い範囲を表にしないように案内を閉じる。変換後の「原文に戻す」は直前の操作だけを戻すため、本文が変わらない画像の添付でも閉じる。
  * 表にしたあとで取り消すと、原文に戻って案内がまた出る
  */
 export const tableOffer = StateField.define<TableOffer | null>({
   create: () => null,
   update(offer, tr) {
     let next = offer;
+    if (next && next.kind !== 'cells' && tr.isUserEvent('input')) next = null;
     if (next !== null && tr.docChanged) {
       next =
         next.kind !== 'cells' || editsCells(next, tr.changes)
@@ -182,47 +183,53 @@ function linkPasteSpec(state: EditorState, url: string): TransactionSpec | null 
 }
 
 /**
- * セルの範囲を原文のまま入れ、「表にする」の案内を出す変更。表にできない範囲・コードの中・選択が複数のときは null
+ * 表にできる範囲は「表にする」を案内し、ほかは書式を保つ。1 列の表は文書の割り付けにも使われるので、書式の変換がなければ文字のままと知らせる。
  */
-function tablePasteSpec(state: EditorState, text: string, html: string): TransactionSpec | null {
+function pasteContent(
+  state: EditorState,
+  pasted: PastedText,
+  toRich: ToRichText,
+): readonly Transaction[] | null {
+  const { text, html } = pasted;
   const { ranges, main } = state.selection;
   if (ranges.length > 1 || insideCode(treeUpTo(state, main.from), main.from)) return null;
   // エディターと同じく改行を \n にそろえてから読み、範囲の位置を本文に合わせる
   const insert = state.toText(text).toString();
   const range = parseCellRange(insert, html);
-  if (range.kind === 'text' && (range.reason !== 'single-column' || !insert.trim().includes('\n')))
-    return null;
-  return {
-    changes: { from: main.from, to: main.to, insert },
-    selection: { anchor: main.from + insert.length },
-    effects:
-      range.kind === 'cells'
-        ? offered.of({
-            kind: 'cells',
-            from: main.from,
-            to: main.from + range.end,
-            rows: range.rows,
-          })
-        : notice.of({ kind: 'singleColumn', from: main.from }),
-    scrollIntoView: true,
-    userEvent: 'input.paste',
-  };
+  if (range.kind === 'text') {
+    const rich = toRich(html, text);
+    if (rich) return richPasteTransactions(state, pasted, rich);
+    if (range.reason !== 'single-column' || !insert.trim().includes('\n')) return null;
+  }
+  return [
+    state.update({
+      changes: { from: main.from, to: main.to, insert },
+      selection: { anchor: main.from + insert.length },
+      effects:
+        range.kind === 'cells'
+          ? offered.of({
+              kind: 'cells',
+              from: main.from,
+              to: main.from + range.end,
+              rows: range.rows,
+            })
+          : notice.of({ kind: 'singleColumn', from: main.from }),
+      scrollIntoView: true,
+      userEvent: 'input.paste',
+    }),
+  ];
 }
 
 /**
  * 書式つきの文章を Markdown にして入れる変更。取り消しで書式だけを外せるよう、文字のまま入れる変更と、それを Markdown に
  * 置き換える変更に分ける。行の中に収まらない塊は行を分けて置き、前後の行に文字があれば空行を挟む。
- * コードの中・選択が複数・読み取り専用・書式つきとして変えないもの（toRich が null）のときは null
  */
 function richPasteTransactions(
   state: EditorState,
   { text, html }: PastedText,
-  toRich: ToRichText,
-): readonly Transaction[] | null {
-  const { ranges, main } = state.selection;
-  if (ranges.length > 1 || insideCode(treeUpTo(state, main.from), main.from)) return null;
-  const rich = toRich(html, text);
-  if (rich === null) return null;
+  rich: RichText,
+): readonly Transaction[] {
+  const { main } = state.selection;
   const { from } = main;
   const insert = state.toText(text);
   const to = from + insert.length;
@@ -262,10 +269,7 @@ export function pasteTransactions(
 ): readonly Transaction[] | null {
   if (pasted.plain || state.readOnly) return null;
   const url = pastedUrl(pasted.text);
-  if (url === null) {
-    const table = tablePasteSpec(state, pasted.text, pasted.html);
-    return table === null ? richPasteTransactions(state, pasted, toRich) : [state.update(table)];
-  }
+  if (url === null) return pasteContent(state, pasted, toRich);
   const link = linkPasteSpec(state, url);
   return link === null ? null : [state.update(link)];
 }
