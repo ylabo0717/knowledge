@@ -7,7 +7,7 @@ import { useEffect, useEffectEvent } from 'react';
 import { Button } from '../../components/ui/button';
 import { PenIcon } from '../../components/ui/icons';
 import { browserApi } from '../../lib/api';
-import { type AutosaveState, createdNote, keptAfter } from '../../lib/autosave';
+import { type AutosaveState, createdNote, keptAfter, waitingToSave } from '../../lib/autosave';
 import { hasCoEditors, lookedEvent } from '../../lib/co-editing';
 import type { EditorSession } from '../../lib/editor-session';
 import { useNoteWords } from '../../lib/use-note-words';
@@ -51,7 +51,13 @@ export function useTurns(session: EditorSession, state: AutosaveState): void {
   });
   const waiting = state.status.kind === 'beingEdited' && !state.status.takingOver;
   const note = createdNote(state);
-  const watching = waiting || (state.status.kind === 'idle' && hasCoEditors(note));
+  const shared = hasCoEditors(note);
+  // 引き継ぎ直後でも定期確認を待たずに交代を知らせる。文字を打つたびに通信せず、保存待ちに変わったときだけ確かめる
+  const writing = shared && waitingToSave(state);
+  useEffect(() => {
+    if (writing) void look(false);
+  }, [writing]);
+  const watching = waiting || (state.status.kind === 'idle' && shared);
   useEffect(() => {
     if (!watching) return;
     const timer = setInterval(() => void look(false), LOOK_INTERVAL_MS);
