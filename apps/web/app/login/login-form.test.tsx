@@ -2,7 +2,8 @@
 
 import { ORPCError } from '@orpc/client';
 import { act, type ReactNode } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../i18n/testing';
 import { whenSignedIn } from '../../lib/signed-in';
@@ -71,6 +72,29 @@ const type = (value: string) =>
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value);
     input?.dispatchEvent(new Event('input', { bubbles: true }));
   });
+
+it.each([
+  { moved: false, expected: 'メール欄に焦点を合わせる' },
+  { moved: true, expected: '先に移した焦点を奪わない' },
+])('ログイン画面の読み込み後、$expected', async ({ moved }) => {
+  await act(async () => root.unmount());
+  const other = document.body.appendChild(document.createElement('button'));
+  const container = document.body.appendChild(document.createElement('div'));
+  const page = (
+    <WithMessages>
+      <LoginForm />
+    </WithMessages>
+  );
+  container.innerHTML = renderToString(page);
+  const email = container.querySelector('input[name="email"]');
+  expect(email?.matches(':disabled')).toBe(true);
+  if (moved) other.focus();
+  await act(async () => {
+    root = hydrateRoot(container, page);
+  });
+  expect(email?.matches(':enabled')).toBe(true);
+  expect(document.activeElement).toBe(moved ? other : email);
+});
 
 describe('ログインの画面の言語', () => {
   it('選ぶと、この端末に残してからページごと読み込み直す。いまの言語も記録し、読み込み直さない', async () => {
