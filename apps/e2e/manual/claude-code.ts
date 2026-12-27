@@ -12,7 +12,7 @@ import type { Page } from '@playwright/test';
 type Reply = { tool: string; input: Record<string, unknown> } | { text: string };
 
 /** 台本の 1 回分。前のツールの結果（文字）を受け取って返事を決める */
-export type Turn = (toolResult: string) => Reply;
+type Turn = (toolResult: string) => Reply;
 
 const COLUMNS = 84;
 const ROWS = 46;
@@ -97,7 +97,16 @@ async function scriptedModel() {
  * 本物の Claude Code を、空のホームフォルダーで tmux の中に開く。撮る人の設定・ログイン・履歴は、読まず、書き換えない。
  * claude と tmux が要る。プラグインは、手順どおり GitHub から入る
  */
-export async function openTerminal() {
+export async function openTerminal(page: Page) {
+  // 端末は、どの機械でも同じ日本語の書体（アプリが配る Noto Sans JP）になるよう、アプリのスタイルだけを読み込んだページに描く
+  await page.goto('/help');
+  const styles = await page
+    .locator('link[rel="stylesheet"]')
+    .evaluateAll((links) => links.map((link) => link.outerHTML).join(''));
+  // アプリの画面そのものに描くと、あとから動き出したアプリに消されることがある
+  await page.route('**/terminal', (route) =>
+    route.fulfill({ contentType: 'text/html', body: `<!doctype html>${styles}<body>` }),
+  );
   const home = mkdtempSync(join(tmpdir(), 'manual-claude-'));
   const project = join(home, 'my-project');
   mkdirSync(project);
@@ -138,17 +147,27 @@ export async function openTerminal() {
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
     DISABLE_AUTOUPDATER: '1',
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-    // 社内などのプロキシの中でも、GitHub からプラグインを入れられるようにする
+    // プロキシの中でも、GitHub からプラグインを入れられるようにする
     ...(HTTPS_PROXY && { HTTPS_PROXY, NO_PROXY: 'localhost,127.0.0.1' }),
     ...(NODE_EXTRA_CA_CERTS && { NODE_EXTRA_CA_CERTS }),
     ...(GIT_SSL_CAINFO && { GIT_SSL_CAINFO }),
   };
   const variables = Object.entries(env).map(([name, value]) => `${name}=${value}`);
   const size = ['-x', String(COLUMNS), '-y', String(ROWS)];
-  tmux(
-    ...['-f', '/dev/null', 'new-session', '-d', '-s', 'manual', ...size, '-c', project],
-    ...['env', '-i', ...variables, 'bash', '--norc', '--noprofile'],
-  );
+  const cleanUp = () => {
+    model.close();
+    // 終わりかけの Claude Code が、まだ書いていることがある
+    rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  };
+  try {
+    tmux(
+      ...['-f', '/dev/null', 'new-session', '-d', '-s', 'manual', ...size, '-c', project],
+      ...['env', '-i', ...variables, 'bash', '--norc', '--noprofile'],
+    );
+  } catch (error) {
+    cleanUp();
+    throw error;
+  }
   tmux('set', '-g', 'status', 'off');
   const screen = () => tmux('capture-pane', '-p', '-t', 'manual');
 
@@ -172,22 +191,29 @@ export async function openTerminal() {
       tmux('send-keys', '-t', 'manual', '-l', text);
       await this.waitFor(shown);
     },
-    /** いまの画面を、from を含む最後の行から to を含む行まで、page に描く。to がなければ終わりまで */
-    async draw(page: Page, from: string, to?: string) {
+    /** 1 行打って、Enter キーを押す */
+    async run(text: string) {
+      await this.type(text);
+      this.press('Enter');
+    },
+    /** いまの画面を、from を含む最後の行から to を含む行まで描く。to がなければ終わりまで */
+    async draw(from: string, to?: string) {
       const lines = tmux('capture-pane', '-p', '-e', '-t', 'manual').trimEnd().split('\n');
       const plain = screen().split('\n');
       const start = plain.findLastIndex((line) => line.includes(from));
       const end =
-        to === undefined ? -1 : plain.findIndex((line, i) => i >= start && line.includes(to));
-      if (start < 0 || (to !== undefined && end < 0))
-        throw new Error(`描く範囲がない:\n${screen()}`);
-      return drawLines(page, lines.slice(start, to === undefined ? undefined : end + 1));
+        to === undefined
+          ? lines.length - 1
+          : plain.findIndex((line, i) => i >= start && line.includes(to));
+      if (start < 0 || end < 0) throw new Error(`描く範囲がない:\n${screen()}`);
+      return drawLines(page, lines.slice(start, end + 1));
     },
     close() {
-      tmux('kill-server');
-      model.close();
-      // 終わりかけの Claude Code が、まだ書いていることがある
-      rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      try {
+        tmux('kill-server');
+      } finally {
+        cleanUp();
+      }
     },
   };
 }
@@ -247,18 +273,10 @@ function styled(line: string, style: Record<string, string>) {
   });
 }
 
-/** 端末の行を描く。どの機械でも同じ日本語の書体（アプリが配る Noto Sans JP）になるよう、アプリのスタイルだけを読み込んだページに置く */
+/** 端末の行を、openTerminal が用意したページに描く */
 async function drawLines(page: Page, lines: string[]) {
   const style: Record<string, string> = {};
   const rows = lines.map((line) => styled(line, style));
-  await page.goto('/help');
-  const styles = await page
-    .locator('link[rel="stylesheet"]')
-    .evaluateAll((links) => links.map((link) => link.outerHTML).join(''));
-  // アプリの画面に描くと、あとから動き出したアプリに消されることがある
-  await page.route('**/terminal', (route) =>
-    route.fulfill({ contentType: 'text/html', body: `<!doctype html>${styles}<body>` }),
-  );
   await page.goto('/terminal');
   await page.evaluate(
     async ({ drawn, color, background }) => {
@@ -273,12 +291,10 @@ async function drawLines(page: Page, lines: string[]) {
           const span = document.createElement('span');
           Object.assign(span.style, part.style);
           // 全角の字は、書体によらず半角 2 つ分の幅にして、枠や列をそろえる
-          for (const text of part.text.match(
-            /[\u3000-\u9fff\uff01-\uff60]|[^\u3000-\u9fff\uff01-\uff60]+/g,
-          ) ?? []) {
+          for (const [i, text] of part.text.split(/([\u3000-\u9fff\uff01-\uff60])/).entries()) {
             const cell = document.createElement('span');
             cell.textContent = text;
-            if (/^[\u3000-\u9fff\uff01-\uff60]$/.test(text)) {
+            if (i % 2 === 1) {
               cell.style.cssText =
                 'display:inline-block;font-size:1.15em;width:calc(2ch / 1.15);text-align:center;line-height:1';
             }

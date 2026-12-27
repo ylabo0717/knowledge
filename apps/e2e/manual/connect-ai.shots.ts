@@ -1,4 +1,3 @@
-import { call } from '../tests/awkward-data.ts';
 import { shots } from './shots.ts';
 
 shots('connect-ai', async ({ page, main, t, sample, confirm, shoot }) => {
@@ -23,16 +22,11 @@ shots('connect-ai', async ({ page, main, t, sample, confirm, shoot }) => {
     await route.fulfill({ response, json: { ...(await response.json()), secret } });
   });
   await submit.click();
-  try {
-    const guide = main.getByRole('region', { name: t.McpGuide.title });
-    await guide.getByText(secret).first().waitFor();
-    await shoot('setup', guide, [
-      guide.getByRole('button', { name: t.McpGuide.copyPlugin }),
-      guide.getByRole('button', { name: t.McpGuide.copyConfigure }),
-      guide.getByRole('button', { name: t.McpGuide.copyConfig }),
-    ]);
-  } finally {
-    const { tokens } = await call<{ tokens: { id: string }[] }>(page, 'GET', '/me/tokens');
-    for (const { id } of tokens) await call(page, 'DELETE', `/me/tokens/${id}`);
-  }
+  const guide = main.getByRole('region', { name: t.McpGuide.title });
+  await guide.getByText(secret).first().waitFor();
+  await shoot('setup', guide, [
+    guide.getByRole('button', { name: t.McpGuide.copyPlugin }),
+    guide.getByRole('button', { name: t.McpGuide.copyConfigure }),
+    guide.getByRole('button', { name: t.McpGuide.copyConfig }),
+  ]);
 });
