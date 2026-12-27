@@ -18,6 +18,7 @@ interface Stage {
   /** 先に公開してあるノートを書いた人の画面 */
   writer: Page;
   main: Locator;
+  locale: 'ja' | 'en';
   t: typeof ja;
   sample: (typeof samples)['ja'];
   /** 先に公開してあるノートの ID。sample.notes と同じ順 */
@@ -104,6 +105,7 @@ export function shots(
           page,
           writer,
           main,
+          locale,
           t,
           sample,
           notes,

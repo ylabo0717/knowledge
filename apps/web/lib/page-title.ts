@@ -36,6 +36,7 @@ export function usageTitle(page: (typeof USAGE_PAGES)[number][1]): () => Promise
 /** 全体設定の題（「全体設定（ログイン）」）。見出しは同じなので、タブの名前を添えて見分けられるようにする */
 export function settingsTitle(
   page:
+    | 'siteGuide'
     | 'announcement'
     | 'login'
     | 'sso'

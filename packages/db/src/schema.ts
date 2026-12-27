@@ -81,6 +81,7 @@ export const auditActionEnum = pgEnum('audit_action', [
   'settings.sso_changed',
   'settings.semantic_search_changed',
   'settings.announcement_changed',
+  'settings.site_guide_changed',
   'settings.usage_records_changed',
   'webhook.created',
   'webhook.deleted',

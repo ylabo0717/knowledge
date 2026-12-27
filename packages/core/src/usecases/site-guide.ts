@@ -1,22 +1,140 @@
-import type { Locale } from '../domain/locale.js';
-import { SITE_GUIDE_TEMPLATES } from '../domain/site-guide.js';
-import type { MarkdownRenderer } from '../ports/index.js';
+import {
+  type AttachmentWriter,
+  attachmentIdsIn,
+  newAttachmentWriters,
+} from '../domain/attachment.js';
+import { type Locale, locales } from '../domain/locale.js';
+import type { Viewer } from '../domain/note.js';
+import { SITE_GUIDE_TEMPLATES, type SiteGuide, type SiteGuideText } from '../domain/site-guide.js';
+import type { Clock, MarkdownRenderer, SettingGroupRepository } from '../ports/index.js';
+import { isAdmin } from './admin.js';
 import { NOTHING_TO_LINK } from './manual.js';
+import { type NoteDeps, resolversFor } from './notes.js';
+
+interface SiteGuideDeps {
+  settingGroups: SettingGroupRepository;
+}
+
+/** 読む画面に出す案内。updatedAt は管理者が最後に変えた日時で、ひな形のままなら null */
+export type SiteGuidePage = Pick<SiteGuideText, 'html'> & { updatedAt: string | null };
 
 /**
- * 「このサイトについて」の HTML を読む関数を作る。
+ * 「このサイトについて」を読む関数を作る。管理者が書いた言語はその案内を、ほかはひな形を返す。
  * ひな形はコードにあって変わらないので、一度変換したら使い回す。変換できなかったら、次に読むときにやり直す
  */
-export function siteGuideReader(markdown: MarkdownRenderer): (locale: Locale) => Promise<string> {
+export function siteGuideReader(
+  deps: SiteGuideDeps & { markdown: MarkdownRenderer },
+): (locale: Locale) => Promise<SiteGuidePage> {
   const templates = new Map<Locale, string>();
   return async (locale) => {
+    const written = (await deps.settingGroups.get('siteGuide'))?.texts[locale];
+    if (written !== undefined) return { html: written.html, updatedAt: written.updatedAt };
     const known = templates.get(locale);
-    if (known !== undefined) return known;
-    const rendered = await markdown.render(SITE_GUIDE_TEMPLATES[locale], NOTHING_TO_LINK);
+    if (known !== undefined) return { html: known, updatedAt: null };
+    const rendered = await deps.markdown.render(SITE_GUIDE_TEMPLATES[locale], NOTHING_TO_LINK);
     if (rendered === null) {
       throw new Error(`「このサイトについて」のひな形を変換できない: ${locale}`);
     }
     templates.set(locale, rendered.html);
-    return rendered.html;
+    return { html: rendered.html, updatedAt: null };
   };
+}
+
+/** 案内が使うファイルと、それを書き入れた人 */
+export const siteGuideFiles = async (deps: SiteGuideDeps): Promise<AttachmentWriter[]> =>
+  (await deps.settingGroups.get('siteGuide'))?.files ?? [];
+
+/** 言語ごとの本文（Markdown） */
+export type SiteGuideMarkdown = Record<Locale, string>;
+
+/** 管理画面で見る案内。defaults はひな形 */
+export type SiteGuideView = SiteGuideMarkdown & { defaults: SiteGuideMarkdown };
+
+const markdownOf = (stored: SiteGuide | null, locale: Locale): string =>
+  stored?.texts[locale]?.markdown ?? SITE_GUIDE_TEMPLATES[locale];
+
+const viewOf = (stored: SiteGuide | null): SiteGuideView => ({
+  ja: markdownOf(stored, 'ja'),
+  en: markdownOf(stored, 'en'),
+  defaults: SITE_GUIDE_TEMPLATES,
+});
+
+const same = (a: SiteGuideMarkdown, b: SiteGuideMarkdown) => locales.every((l) => a[l] === b[l]);
+
+/** 管理画面で見る案内 */
+export async function getSiteGuide(
+  deps: SiteGuideDeps,
+  viewer: Viewer,
+): Promise<SiteGuideView | 'forbidden'> {
+  if (!isAdmin(viewer)) return 'forbidden';
+  return viewOf(await deps.settingGroups.get('siteGuide'));
+}
+
+/** changed: base を見たあとにほかの管理者が変えていて、何も変えなかった。too_complex: 本文を変換できず、何も変えなかった */
+export type SiteGuideUpdateResult =
+  | { kind: 'saved'; view: SiteGuideView }
+  | { kind: 'changed'; current: SiteGuideView }
+  | { kind: 'too_complex' }
+  | { kind: 'forbidden' };
+
+/** 案内を next に変える。base は変える人が見ていた本文で、ほかの設定と同じく、いまの本文と照合する */
+export async function updateSiteGuide(
+  deps: SiteGuideDeps &
+    Pick<NoteDeps, 'notes' | 'users' | 'attachments' | 'markdown'> & { clock: Clock },
+  viewer: Viewer,
+  next: SiteGuideMarkdown,
+  base: SiteGuideMarkdown,
+): Promise<SiteGuideUpdateResult> {
+  if (!isAdmin(viewer)) return { kind: 'forbidden' };
+  for (;;) {
+    const stored = await deps.settingGroups.get('siteGuide');
+    const current = viewOf(stored);
+    if (same(current, next)) return { kind: 'saved', view: current };
+    if (!same(current, base)) return { kind: 'changed', current };
+    const at = deps.clock.now();
+    const files = filesAfter(stored, current, next, viewer.userId);
+    const texts: SiteGuide['texts'] = {};
+    for (const locale of locales) {
+      const markdown = next[locale];
+      // 初期の文面と同じ言語は残さず、ひな形をあとで直したときに、直したものを使う
+      if (markdown === SITE_GUIDE_TEMPLATES[locale]) continue;
+      const kept = stored?.texts[locale];
+      if (kept?.markdown === markdown) {
+        texts[locale] = kept;
+        continue;
+      }
+      const rendered = await deps.markdown.render(markdown, {
+        ...resolversFor(deps, viewer.userId),
+        files: (ids) =>
+          deps.attachments.findUploaded(files.filter((f) => ids.includes(f.attachmentId))),
+      });
+      if (rendered === null) return { kind: 'too_complex' };
+      texts[locale] = { markdown, html: rendered.html, updatedAt: at.toISOString() };
+    }
+    const value = { texts, files };
+    const updated = await deps.settingGroups.update('siteGuide', value, stored, {
+      actorId: viewer.userId,
+      action: 'settings.site_guide_changed',
+      targetId: null,
+      detail: JSON.stringify({ ja: next.ja, en: next.en }),
+      at,
+    });
+    if (updated) return { kind: 'saved', view: viewOf(value) };
+    // 読んでから書くまでの間に、ほかの管理者が変えた。いまの案内ともう一度照合する
+  }
+}
+
+/** 変えたあとの本文が使うファイル。前からあるものは書き入れた人をそのまま残し、新しく入ったものは writerId の人が書き入れたとする */
+function filesAfter(
+  stored: SiteGuide | null,
+  current: SiteGuideMarkdown,
+  next: SiteGuideMarkdown,
+  writerId: string,
+): AttachmentWriter[] {
+  const joined = (texts: SiteGuideMarkdown) => locales.map((l) => texts[l]).join('\n');
+  const used = attachmentIdsIn(joined(next));
+  return [
+    ...(stored?.files ?? []).filter((file) => used.includes(file.attachmentId)),
+    ...newAttachmentWriters(joined(current), joined(next), writerId),
+  ];
 }

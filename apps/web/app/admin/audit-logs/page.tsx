@@ -136,6 +136,7 @@ function Description({ log }: { log: AuditLog }) {
     return t('action.semanticSearchSettingsChanged');
   }
   if (log.action === 'settings.announcement_changed') return t('action.announcementChanged');
+  if (log.action === 'settings.site_guide_changed') return t('action.siteGuideChanged');
   if (log.action === 'settings.usage_records_changed') {
     return t('action.usageRecordsChanged');
   }

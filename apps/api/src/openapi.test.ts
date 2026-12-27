@@ -231,6 +231,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
     retentionDays: null,
     base: { keepSearchWords: true, retentionDays: null },
   },
+  'PATCH /admin/settings/site-guide': { ja: 'a', en: 'b', base: { ja: 'a', en: 'b' } },
   'PATCH /admin/settings/announcement': { message: '', base: { message: '' } },
   'PATCH /admin/settings/semantic-search': {
     ...semanticSearchSettings,

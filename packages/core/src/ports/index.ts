@@ -79,6 +79,7 @@ import type {
 } from '../domain/revision.js';
 import type { SearchAttachment, SearchTarget } from '../domain/search.js';
 import type { LoginSession } from '../domain/session.js';
+import type { SiteGuide } from '../domain/site-guide.js';
 import type { SsoConnection, SsoSettings } from '../domain/sso-server.js';
 import type { Tag, TagKey, TagNameCount } from '../domain/tag.js';
 import type { ApiToken, ApiTokenSummary, RevokedToken, TokenScope } from '../domain/token.js';
@@ -242,6 +243,7 @@ export interface SettingGroups {
   semanticSearch: SemanticSearchSettings;
   announcement: Announcement;
   usageRecords: UsageRecordSettings;
+  siteGuide: SiteGuide;
 }
 
 /** 保存する秘密の値（SMTP のパスワードなど）の暗号化。鍵は DB の外（環境変数）に置き、DB だけが漏れても読めないようにする */

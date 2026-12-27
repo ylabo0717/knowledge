@@ -1372,6 +1372,47 @@ describe('管理（/admin）', () => {
     });
   });
 
+  describe('案内（このサイトについて）', () => {
+    const path = '/admin/settings/site-guide';
+
+    it('管理者が変えると、ログインしている人が読める。初期の文面に戻せる。先に変わっていれば 409、空なら 400', async () => {
+      const s = setup();
+      const admin = await s.session('admin', 'admin');
+      const member = await s.session('member');
+      const shown = async (locale: string) =>
+        (await s.request(`/site-guide?locale=${locale}`, member.cookie)).json();
+      const save = (texts: { ja: string; en: string }, base: { ja: string; en: string }) =>
+        s.request(path, admin.cookie, { ...texts, base });
+      const { defaults } = await (await s.request(path, admin.cookie)).json();
+      expect(await shown('ja')).toMatchObject({ updatedAt: null });
+      const written = { ja: '# 決まり\r\n本文', en: defaults.en };
+      const saved = { ja: '# 決まり\n本文', en: defaults.en };
+      expect(await (await save(written, defaults)).json()).toEqual({ ...saved, defaults });
+      expect(await shown('ja')).toEqual({
+        html: `<p>${saved.ja}</p>`,
+        updatedAt: now.toISOString(),
+      });
+      expect(await shown('en')).toMatchObject({ updatedAt: null });
+      const conflicted = await save({ ja: 'ほか', en: 'x' }, defaults);
+      expect(conflicted.status).toBe(409);
+      expect(await conflicted.json()).toMatchObject({ data: { current: saved } });
+      expect((await save({ ja: ' \n', en: 'x' }, saved)).status).toBe(400);
+      expect((await save(defaults, saved)).status).toBe(200);
+      expect(await shown('ja')).toMatchObject({ updatedAt: null });
+    });
+
+    it('変えられるのは管理者のセッションだけ', async () => {
+      const s = setup();
+      const member = await s.session('member');
+      const token = s.token('root', { role: 'admin' });
+      const body = { ja: 'a', en: 'b', base: { ja: 'a', en: 'b' } };
+      for (const auth of [member.cookie, token]) {
+        expect((await s.request(path, auth)).status).toBe(403);
+        expect((await s.request(path, auth, body)).status).toBe(403);
+      }
+    });
+  });
+
   it('画像でないファイルの上限は 1〜500 MiB の整数で変えられ、GET /me の fileMaxMib に出る。ほかの値は 400 で、保存しない', async () => {
     const s = setup();
     const admin = await s.session('admin', 'admin');

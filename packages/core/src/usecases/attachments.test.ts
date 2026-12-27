@@ -24,6 +24,7 @@ import {
   readPendingContents,
   uploadAttachment,
 } from './attachments.js';
+import { memorySettingGroup } from './memory-setting-group.js';
 
 const now = new Date('2026-11-28T10:00:00+09:00');
 const ascii = (text: string) => Array.from(text, (c) => c.charCodeAt(0));
@@ -197,12 +198,14 @@ function setup(listedFor: [attachmentId: string, readableBy: string][] = []) {
     CommentRepository,
     'noteIdsUsingAttachment'
   > as CommentRepository;
+  const { settingGroups, state: siteGuide } = memorySettingGroup<'siteGuide'>('siteGuide', null);
   let seq = 0;
   const deps = {
     attachments,
     storage,
     notes,
     comments,
+    settingGroups,
     storageCleanups: {
       reserve: async (key: string, dueAt: Date) => {
         reserved.set(key, dueAt);
@@ -213,7 +216,7 @@ function setup(listedFor: [attachmentId: string, readableBy: string][] = []) {
     ids: { newId: () => `a-${++seq}` },
     clock: { now: () => now },
   };
-  return { deps, rows, objects, asked, contents, previews, reserved };
+  return { deps, siteGuide, rows, objects, asked, contents, previews, reserved };
 }
 
 describe('uploadAttachment', () => {
@@ -415,6 +418,16 @@ describe('readAttachment', () => {
     const { s, attachment } = await uploaded();
     expect(await readAttachment(s.deps, bob, attachment.id)).toBeNull();
     expect(await readAttachment(s.deps, admin, attachment.id)).toBeNull();
+  });
+
+  it('上げた管理者が自分で「このサイトについて」に書き入れたファイルは、だれでも読める。ほかの人が書き入れても読めない', async () => {
+    const s = setup();
+    const file = { filename: '図.png', bytes: png };
+    await uploadAttachment(s.deps, admin, file, sha256, limits);
+    s.siteGuide.stored = { texts: {}, files: [{ attachmentId: 'a-1', writerId: 'u-other' }] };
+    expect(await readAttachment(s.deps, bob, 'a-1')).toBeNull();
+    s.siteGuide.stored = { texts: {}, files: [{ attachmentId: 'a-1', writerId: 'u-admin' }] };
+    expect(await readAttachment(s.deps, bob, 'a-1')).not.toBeNull();
   });
 
   it('ないファイルは null', async () => {

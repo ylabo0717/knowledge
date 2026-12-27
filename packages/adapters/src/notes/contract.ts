@@ -33,6 +33,8 @@ import { getAttachment, tagKey, tagOf } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { MemoryAttachmentRepository } from '../attachments/memory.js';
 import { commentVersion } from '../comments/version.js';
+import { MemorySettingGroupRepository } from '../setting-groups/memory.js';
+import { MemoryUserRepository } from '../users/memory.js';
 
 /** リンク先ごとに決まったリンクのまわり。公開で渡したまわりがバックリンクに返ることを確かめるのに使う */
 const contextOf = (targetId: string): LinkContext => ({
@@ -5376,7 +5378,12 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
                 noteIdsUsingAttachment: async () => [],
               };
               const found = await getAttachment(
-                { attachments, notes: f.repository, comments: comments as CommentRepository },
+                {
+                  attachments,
+                  notes: f.repository,
+                  comments: comments as CommentRepository,
+                  settingGroups: new MemorySettingGroupRepository(new MemoryUserRepository()),
+                },
                 viewer,
                 file,
               );

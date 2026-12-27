@@ -1750,7 +1750,9 @@
     "audience": "{audience, select, public {All signed-in users} restricted {You, selected people ({names}) and administrators} private {This note stays private. Only you and administrators} other {No selected readers are active. Only you and administrators}} can immediately reopen version {revision} using the original URL or a bookmark."
   },
   "SiteGuide": {
-    "title": "About this site"
+    "title": "About this site",
+    "updated": "Updated by an admin on {at}",
+    "edit": "Edit"
   },
   "Help": {
     "title": "Help",
@@ -2372,6 +2374,7 @@
       "ssoSettingsChanged": "Changed the SSO settings",
       "semanticSearchSettingsChanged": "Changed the semantic search settings",
       "announcementChanged": "Changed the announcement",
+      "siteGuideChanged": "Changed “About this site”",
       "mailTemplateChanged": "Changed the email text ({kind})",
       "usageRecordsChanged": "Changed the usage record settings"
     }
@@ -2544,6 +2547,7 @@
     "mailGuide": "These settings control the server used to send email. Changes apply from the next email and are recorded in the <a>audit log</a>.",
     "mailTemplatesGuide": "The subjects and bodies of the emails the app sends. Changes apply from the next email and are recorded in the <a>audit log</a>. Each email uses the language its recipient has chosen.",
     "semanticSearchGuide": "These settings let people find notes that are similar in meaning even if the words differ. Changes apply from the next search and are recorded in the <a>audit log</a>. You can check whether the index is ready on the <b>delivery status</b> page.",
+    "siteGuideGuide": "The text shown on <about>About this site</about> in the menu. Describe the site's purpose and rules in the same Markdown as notes. Changes are shown to everyone as soon as you save, and are recorded in the <a>audit log</a>.",
     "announcementGuide": "An announcement shown to everyone who's logged in. Use it for things like planned maintenance. Changes are recorded in the <a>audit log</a>.",
     "usageRecordsGuide": "These settings decide how records of searches, note views, and other usage are kept. Anyone can see the current settings in <b>About usage records</b>. Changes are recorded in the <a>audit log</a>."
   },
@@ -2573,6 +2577,7 @@
     "pages": "Global settings pages",
     "page": {
       "general": "General",
+      "siteGuide": "About this site",
       "announcement": "Announcement",
       "login": "Login",
       "sso": "SSO",
@@ -2702,6 +2707,24 @@
       "dimensions": "The model at {url} can't be used. Use a model that returns 512-dimensional embeddings.",
       "model_mismatch": "The model loaded by {url} doesn't match what you entered. It has loaded {model}, revision {revision}."
     }
+  },
+  "SiteGuideForm": {
+    "language": "Language to edit",
+    "name": {
+      "ja": "Japanese",
+      "en": "English"
+    },
+    "body": {
+      "ja": "Japanese text",
+      "en": "English text"
+    },
+    "empty": "The {label} is empty. Enter some text, or select “Restore the default text”.",
+    "uploading": "Wait for the attachments to finish uploading, then select “Save” again.",
+    "uploadFailed": "Some attachments couldn't be uploaded. Upload them again or cancel them, then save.",
+    "tooComplex": "Couldn't save because the text is too long or too complex. Shorten it, then try again.",
+    "reset": "Restore the default text",
+    "resetGuide": "This replaces the text in the selected language with the default text. It isn't applied until you select “Save”.",
+    "confirm": "Change the “About this site” text shown to everyone"
   },
   "AnnouncementForm": {
     "message": "Announcement text",

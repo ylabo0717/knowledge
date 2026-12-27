@@ -30,6 +30,7 @@ const logs = [
   log('settings.sso_changed'),
   log('settings.semantic_search_changed'),
   log('settings.announcement_changed'),
+  log('settings.site_guide_changed', '{"ja":"a","en":"b"}'),
   log('settings.usage_records_changed'),
   log('settings.mail_template_changed', '{"kind":"approved"}'),
   { ...log('user.login_blocked'), actor: null },

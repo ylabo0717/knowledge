@@ -1,15 +1,20 @@
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
+import { PenIcon } from '../../components/ui/icons';
 import { ClientMessages } from '../../i18n/client-messages';
 import { forPage, serverApi } from '../../lib/api-server';
-import { fillBodyWords } from '../../lib/body-words';
+import { sharingFiles, withCardsAndPreviews } from '../../lib/body-cards';
+import { bodyLang } from '../../lib/body-words';
+import { getBodyWords } from '../../lib/get-note-words';
 import { headingTitle } from '../../lib/page-title';
 import { ReadingBody } from '../notes/[id]/reading-body';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
+import { actionLink, noteMeta } from '../styles';
 
 export const generateMetadata = headingTitle('SiteGuide');
 
-/** 「このサイトについて」。目的と、書いてほしいこと・書かないことの案内 */
+/** 「このサイトについて」。目的と、書いてほしいこと・書かないことの案内。管理者には、書き換える画面へのリンクも出す */
 export default function SiteGuidePage() {
   const t = useTranslations('SiteGuide');
   return (
@@ -21,15 +26,39 @@ export default function SiteGuidePage() {
 }
 
 async function SiteGuideBody() {
-  const [words, locale, api] = await Promise.all([
-    getTranslations('BodyWords'),
+  const [t, words, locale, api] = await Promise.all([
+    getTranslations('SiteGuide'),
+    getBodyWords(),
     getLocale(),
     serverApi(),
   ]);
-  const { html } = await forPage('/about', api.siteGuide({ locale }));
+  const [guide, me] = await Promise.all([
+    forPage('/about', api.siteGuide({ locale })),
+    forPage('/about', api.me.get()),
+  ]);
+  // カードと内部リンクの下見は、ノートと同じく、読む人に読めるものだけを埋める
+  const { html, previews } = await withCardsAndPreviews(guide.html, sharingFiles(api), words);
+  const isAdmin = me.role === 'admin';
   return (
-    <ClientMessages names={['BodyCards', 'Figure', 'LinkPreview']}>
-      <ReadingBody html={fillBodyWords(html, words, locale)} lang={locale} />
-    </ClientMessages>
+    <>
+      {(guide.updatedAt !== null || isAdmin) && (
+        <p className={noteMeta}>
+          {guide.updatedAt !== null && (
+            <time dateTime={guide.updatedAt}>
+              {t('updated', { at: words.note.formatDateTime(guide.updatedAt) })}
+            </time>
+          )}
+          {isAdmin && (
+            <Link href="/admin/settings/about" className={actionLink}>
+              <PenIcon />
+              {t('edit')}
+            </Link>
+          )}
+        </p>
+      )}
+      <ClientMessages names={['BodyCards', 'Figure', 'LinkPreview']}>
+        <ReadingBody html={html} lang={bodyLang(html)} previews={previews} />
+      </ClientMessages>
+    </>
   );
 }

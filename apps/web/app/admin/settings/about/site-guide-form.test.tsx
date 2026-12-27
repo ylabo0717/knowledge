@@ -1,0 +1,126 @@
+// @vitest-environment jsdom
+
+import { EditorView } from '@codemirror/view';
+import { ORPCError } from '@orpc/client';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WithMessages } from '../../../../i18n/testing';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
+const update = vi.hoisted(() => vi.fn());
+vi.mock('../../../../lib/api', () => ({ browserApi: { admin: { siteGuide: { update } } } }));
+
+import { asksBeforeUnload } from '../../../../lib/testing/asks-before-unload';
+import { SiteGuideForm } from './site-guide-form';
+
+const defaults = { ja: 'ひな形', en: 'Template' };
+const opened = { ja: '私たちの決まり', en: 'Template' };
+
+let root: Root;
+const open = (locale: 'ja' | 'en') =>
+  act(async () =>
+    root.render(
+      <WithMessages key={locale} locale={locale}>
+        <SiteGuideForm
+          initial={{ ...opened, defaults }}
+          writer={{ userId: 'u-1', editorMode: 'source', fileMaxMib: 100 }}
+        />
+      </WithMessages>,
+    ),
+  );
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  // jsdom にない。広い画面かどうかは、この欄の並びに関わらない
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  update.mockReset().mockImplementation(async ({ ja, en }) => ({ ja, en, defaults }));
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+  await open('ja');
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+const editor = (label: string) => {
+  const element = document.querySelector<HTMLElement>(`.cm-content[aria-label="${label}"]`);
+  return element && EditorView.findFromDOM(element);
+};
+const written = (label: string) => editor(label)?.state.doc.toString();
+const write = (label: string, body: string) =>
+  act(async () => {
+    const view = editor(label);
+    view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: body } });
+  });
+const button = (name: string) =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent === name);
+const press = (name: string) => act(async () => button(name)?.click());
+const alertText = () => document.querySelector('[role=alert]')?.textContent;
+const selected = (tabs = '編集する言語') =>
+  document.querySelector(`[aria-label="${tabs}"] [aria-selected=true]`)?.textContent;
+
+describe('SiteGuideForm', () => {
+  it('画面の言語の案内から開く', async () => {
+    expect(selected()).toBe('日本語');
+    await open('en');
+    expect(selected('Language to edit')).toBe('English');
+  });
+
+  it('日本語と英語を切り替えて書き、まとめて送る。保存するまでは、閉じる前に確かめる', async () => {
+    expect(asksBeforeUnload()).toBe(false);
+    await write('日本語の案内', '新しい決まり');
+    await press('英語');
+    await write('英語の案内', 'New rules');
+    expect(asksBeforeUnload()).toBe(true);
+    await press('保存する');
+    expect(update).toHaveBeenCalledWith({
+      ja: '新しい決まり',
+      en: 'New rules',
+      base: { ...opened, defaults },
+    });
+    expect(document.body.textContent).toContain('保存しました');
+    expect(asksBeforeUnload()).toBe(false);
+  });
+
+  it('「初期の文面に戻す」は選んでいる言語だけを戻し、すでに初期の文面なら押せない', async () => {
+    await write('英語の案内', 'New rules');
+    await press('初期の文面に戻す');
+    expect(written('日本語の案内')).toBe('ひな形');
+    expect(written('英語の案内')).toBe('New rules');
+    expect(button('初期の文面に戻す')?.getAttribute('aria-disabled')).toBe('true');
+    await press('保存する');
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ ja: 'ひな形', en: 'New rules' }));
+  });
+
+  it('空の言語があれば送らず、その言語の欄を出して知らせる', async () => {
+    await write('英語の案内', ' ');
+    await press('保存する');
+    expect(update).not.toHaveBeenCalled();
+    expect(selected()).toBe('英語');
+    expect(alertText()).toContain('英語の案内が空です。');
+  });
+
+  it('ほかの管理者が先に変えていれば、最新の案内を見せ、書いたものは残す', async () => {
+    const current = { ja: '先の変更', en: 'Template', defaults };
+    update.mockRejectedValueOnce(
+      new ORPCError('CONFLICT', { status: 409, defined: true, data: { current } }),
+    );
+    await write('日本語の案内', 'あとの変更');
+    await press('保存する');
+    expect(document.querySelector('dl')?.textContent).toContain('先の変更');
+    expect(written('日本語の案内')).toBe('あとの変更');
+    expect(asksBeforeUnload()).toBe(true);
+  });
+
+  it('複雑すぎて変換できなければ、短くするよう知らせる', async () => {
+    update.mockRejectedValueOnce(new ORPCError('BODY_TOO_COMPLEX', { status: 422, defined: true }));
+    await write('日本語の案内', '長い案内');
+    await press('保存する');
+    expect(alertText()).toContain('案内が長すぎるか複雑すぎるため、保存できませんでした。');
+  });
+});
