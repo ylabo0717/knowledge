@@ -655,7 +655,8 @@ export function trimBareUrlEnd(text: string): string {
     // 開きと組になる閉じ括弧（/wiki/A_(B)）までが URL
     if (last === ')' && closed <= opened) break;
     // &gt; のような文字参照は、GFM と同じくまとめて除く
-    if (last === ';') end -= /&[a-z]+(?=;$)/i.exec(text.slice(end - 32, end))?.[0].length ?? 0;
+    if (last === ';')
+      end -= /&[a-z]+(?=;$)/i.exec(text.slice(Math.max(0, end - 32), end))?.[0].length ?? 0;
     if (!BARE_URL_TRAIL.includes(last) && !WIDE_PUNCTUATION.test(last)) break;
     if (last === '(') opened--;
     if (last === ')') closed--;
