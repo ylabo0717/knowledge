@@ -160,6 +160,12 @@ describe('withCardsAndPreviews', () => {
     expect((await withCardsAndPreviews(input, api, jaBodyWords)).unavailableLinks).toEqual([]);
   });
 
+  it('下見の上限を超えたリンク先をカードで取得しても、参照切れにはしない', async () => {
+    const { api } = countingApi();
+    const html =
+      slot(idOf(99)) + idsFrom(1, LINK_PREVIEW_MAX).map(wikilink).join('') + wikilink(idOf(99));
+    expect((await withCardsAndPreviews(html, api, jaBodyWords)).unavailableLinks).toEqual([]);
+  });
   it('カードと内部リンクの下見のノートを、重複を除いて 1 回でまとめて取る', async () => {
     const { api, noteRequests } = countingApi();
     const html = slot(idOf(1)) + slot(idOf(2)) + wikilink(idOf(2)) + wikilink(idOf(3));

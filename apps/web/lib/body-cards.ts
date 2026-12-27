@@ -78,7 +78,7 @@ export async function withCardsAndPreviews(
   const checked = new Set<string>();
   const notes = fetchLinkPreviews([...noteCardIds(html), ...linked], async (ids) => {
     const response = await api.notes.linkPreviews({ ids });
-    for (const id of ids) checked.add(id);
+    for (const id of ids) if (linked.includes(id)) checked.add(id);
     return response.notes;
   });
   const [carded, readable] = await Promise.all([fillCards(html, notes, api, words), notes]);
