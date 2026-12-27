@@ -850,6 +850,7 @@
   },
   "Comments": {
     "target": "Comment #{position} by {name}: {excerpt}",
+    "targetWithoutExcerpt": "Comment #{position} by {name}",
     "replyTo": "Reply to {target}",
     "editTarget": "Edit {target}",
     "deleteTarget": "Delete {target}",

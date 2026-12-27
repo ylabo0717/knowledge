@@ -48,8 +48,12 @@ let root: Root;
 let container: HTMLElement;
 /** 移った先の文字 */
 let landed: (string | null)[];
-const page = (linked: string | null, initial: CommentThread[] | null) => (
-  <WithMessages>
+const page = (
+  linked: string | null,
+  initial: CommentThread[] | null,
+  locale: 'ja' | 'en' = 'ja',
+) => (
+  <WithMessages locale={locale}>
     <section aria-labelledby={COMMENTS_ID}>
       <h2 id={COMMENTS_ID}>コメントの見出し</h2>
       <Comments
@@ -87,6 +91,20 @@ afterEach(async () => {
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it.each([
+  ['ja', '佐藤のコメント #1'],
+  ['en', 'Comment #1 by 佐藤'],
+] as const)('説明のない画像だけなら、書いた人と番号で区別する（%s）', async (locale, expected) => {
+  const image = {
+    ...comment('c-1'),
+    body: '![](/files/a.png)',
+    html: '<p><img alt="" src="/files/a.png"></p>',
+    replies: [],
+  };
+  await act(async () => root.render(page(null, [image], locale)));
+  expect(document.querySelector('article')?.getAttribute('aria-label')).toBe(expected);
 });
 
 it.each([

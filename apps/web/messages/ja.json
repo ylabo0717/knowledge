@@ -850,6 +850,7 @@
   },
   "Comments": {
     "target": "{name}のコメント {excerpt} #{position}",
+    "targetWithoutExcerpt": "{name}のコメント #{position}",
     "replyTo": "返信 {target}",
     "editTarget": "編集 {target}",
     "deleteTarget": "削除 {target}",

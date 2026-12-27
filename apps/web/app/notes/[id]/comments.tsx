@@ -436,7 +436,9 @@ function CommentItem({
   const name = authorName(comment.author);
   const ai = commentAiLabel(comment, t);
   const [excerpt, setExcerpt] = useState('');
-  const target = t('target', { name, excerpt, position });
+  const target = excerpt
+    ? t('target', { name, excerpt, position })
+    : t('targetWithoutExcerpt', { name, position });
   const { userId } = useContext(CommentWriter);
   const mine = comment.author.id === userId;
   const side = opened ? editing : mine ? own : others;
