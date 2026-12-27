@@ -27,7 +27,7 @@ On a phone, check the username above the buttons. If two people have the same na
 
 Notes and comments that the person published stay available. Select **Enable** to let them log in again. To hand a disabled person's notes to someone else, select **Transfer notes**.
 
-Check the recipient’s username and the number of notes and public books before confirming. Private books stay with the original owner. Chapter order and access to each note stay the same. If the new owner cannot see the full table of contents, nothing is transferred. Choose someone who can see the full table of contents. If it needs editing and the original owner is allowed to log in again, enable their account, ask them to edit it, then disable the account before retrying.
+Check the recipient’s username and the number of notes and public books before confirming. Private books stay with the original owner. Chapter order and access to each note stay the same. If the new owner cannot read the full table of contents, nothing is transferred. Choose someone who can read the full table of contents. If it needs editing and the original owner is allowed to log in again, enable their account, ask them to edit it, then disable the account before retrying.
 
 After you select **Revoke access**, the person can log in again right away unless their account is disabled. If you use SSO, also sign them out at your identity provider. Otherwise, the lost device can log in again. When you enable a disabled account, its old API tokens work again. To prevent that, revoke access before you enable it.
 
