@@ -61,7 +61,7 @@ it('最後のブックマークを外したら0件になり、同じボタンで
         <h2>
           <BookmarkTotal ids={['last']} />
         </h2>
-        <BookmarkButton id="last" initial place="card" />
+        <BookmarkButton id="last" target={{ title: '手順', number: 42 }} initial place="card" />
       </WithMessages>,
     ),
   );
