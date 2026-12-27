@@ -1226,6 +1226,20 @@ describe('GET /notes.zip', () => {
     expect(markdown).toBe(body);
   });
 
+  it('文章に直接書いた添付 URL を日本語の手前で区切り、末尾の記号を除く', async () => {
+    const { user, request, createPublished } = setup();
+    const origin = 'https://knowledge.example.com';
+    const a = `${origin}/files/11111111-1111-4111-8111-111111111111/a.pdf`;
+    const b = `${origin}/files/22222222-2222-4222-8222-222222222222/b.pdf`;
+    const c = `${origin}/files/33333333-3333-4333-8333-333333333333/c.pdf`;
+    const d = '/files/44444444-4444-4444-8444-444444444444/d.pdf';
+    const markdown = `資料は${a}と${b}です（2024/01/01更新）。See **${c}**. 資料 ${d}を参照`;
+    const token = user('alice').token();
+    await createPublished(token, { title: '資料', markdown });
+    const files = readZip(await (await request('/notes.zip', token)).arrayBuffer());
+    expect(parse(files.get('1.md')?.text).meta.omitted_attachments).toEqual([a, b, c, origin + d]);
+  });
+
   it('題や表示名に引用符・コロン・改行・--- があっても、先頭の YAML の外に出ない', async () => {
     const { user, request, notes, createPublished } = setup();
     const alice = user('alice');
