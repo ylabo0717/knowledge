@@ -30,6 +30,10 @@ const logs = [
   log('settings.sso_changed'),
   log('settings.semantic_search_changed'),
   log('settings.announcement_changed'),
+  log('settings.announcement_changed', '{"previous":"","message":"停止"}'),
+  log('settings.announcement_changed', '{"previous":"停止","message":"延期"}'),
+  log('settings.announcement_changed', '{"previous":"延期","message":""}'),
+  log('user.notes_transferred', '{"to":"carol","count":1,"noteIds":["n-1"]}'),
   log('settings.site_guide_changed', '{"ja":"a","en":"b"}'),
   log('settings.usage_records_changed'),
   log('settings.mail_template_changed', '{"kind":"approved"}'),
@@ -45,11 +49,12 @@ const logs = [
   // バックアップから戻して、いなくなった人
   { ...log('token.issued', '戻す前'), actor: null },
 ];
+const list = vi.fn(async () => ({ logs, nextCursor: 'more' }));
 vi.mock('server-only', () => ({}));
 vi.mock('../../../lib/api-server', () => ({
   forAdminPage: (_path: string, result: Promise<unknown>) => result,
   serverApi: async () => ({
-    admin: { auditLogs: async () => ({ logs, nextCursor: null }) },
+    admin: { auditLogs: list },
   }),
 }));
 vi.mock('next-intl/server', () => ({
@@ -84,6 +89,12 @@ it('ユーザーへの操作と設定の変更を、それぞれの文で出す'
     'SSO の設定を変更',
     '意味検索の設定を変更',
     'お知らせを変更',
+    'お知らせを公開',
+    'お知らせを差し替え',
+    'お知らせを撤去',
+    '変更前の文',
+    '延期',
+    'n-1',
     '利用状況の記録の設定を変更',
     'メールの文面を変更（承認の完了）',
     '不明ボブのログインを一時停止（コードの間違いが続いた）',
@@ -99,4 +110,46 @@ it('ユーザーへの操作と設定の変更を、それぞれの文で出す'
   ]) {
     expect(text).toContain(sentence);
   }
+});
+
+async function renderWith(params: Record<string, string | undefined>) {
+  const { prelude } = await prerender(
+    <WithMessages>
+      <AuditLogsPage searchParams={Promise.resolve(params)} />
+    </WithMessages>,
+  );
+  return new Response(prelude).text();
+}
+it('次のページにもユーザー名と操作の種類と期間を残す', async () => {
+  const filter = { action: 'user.disabled', handle: 'bob', from: '2026-12-02', to: '2026-12-25' };
+  const html = await renderWith(filter);
+  const path = html
+    .replaceAll('&amp;', '&')
+    .match(/href="(\/admin\/audit-logs\?[^"]*cursor=more[^"]*)"/)?.[1];
+  expect(path).toBeDefined();
+  expect(Object.fromEntries(new URL(path ?? '', 'https://example.com').searchParams)).toEqual({
+    ...filter,
+    cursor: 'more',
+  });
+});
+it.each([
+  { from: '2026-12-25', to: '2026-12-02' },
+  { handle: 'x'.repeat(257) },
+  { action: 'unknown' },
+])('正しくない条件 %o では権限だけを確かめて一覧を出さない', async (params) => {
+  const text = await renderWith(params);
+  expect(list).toHaveBeenLastCalledWith({ limit: 1 });
+  expect(text).toContain('ユーザー名、操作の種類と期間を確認してください。');
+  expect(text).not.toContain('ボブを無効に変更');
+});
+
+it('操作が正しくなくても、正しいユーザー名と期間を入力欄に残す', async () => {
+  const text = await renderWith({
+    action: 'unknown',
+    handle: 'bob',
+    from: '2026-12-01',
+    to: '2026-12-25',
+  });
+  for (const value of ['bob', '2026-12-01', '2026-12-25'])
+    expect(text).toContain(`value="${value}"`);
 });

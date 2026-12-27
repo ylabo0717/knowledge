@@ -1,25 +1,39 @@
+import { auditLog, type Contract, contract } from '@knowledge/contract';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
+import type { z } from 'zod';
+import { Button } from '../../../components/ui/button';
+import { Field, FieldLabel } from '../../../components/ui/field';
+import { SearchIcon } from '../../../components/ui/icons';
+import { Input } from '../../../components/ui/input';
+import { Select } from '../../../components/ui/select';
 import type { AuditLog, MailTemplate } from '../../../lib/api';
 import { forAdminPage, serverApi } from '../../../lib/api-server';
 import { getNoteWords } from '../../../lib/get-note-words';
 import { userPath } from '../../../lib/note-display';
 import { headingTitle } from '../../../lib/page-title';
 import { EmptyState } from '../../empty-state';
-import { ListStart } from '../../list-start';
+import { ListForm, ListStart } from '../../list-start';
 import { Pager } from '../../paged-list';
 import { ScrollArea } from '../../scroll-area';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import { columnHeader, dataCell, rowHeader, table, textLink } from '../../styles';
 
-type SearchParams = Promise<{ cursor?: string | string[] }>;
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+const auditInput = contract.admin.auditLogs['~orpc'].inputSchema as NonNullable<
+  Contract['admin']['auditLogs']['~orpc']['inputSchema']
+>;
+const filters = auditInput.omit({ cursor: true, limit: true });
+type Filters = z.output<typeof filters>;
 
-const logsPath = (cursor?: string) =>
-  cursor === undefined
-    ? '/admin/audit-logs'
-    : `/admin/audit-logs?${new URLSearchParams({ cursor })}`;
+function logsPath(filter: Filters, cursor?: string) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries({ ...filter, cursor }))
+    if (value) params.set(key, value);
+  return params.size ? `/admin/audit-logs?${params}` : '/admin/audit-logs';
+}
 
 export const generateMetadata = headingTitle('AuditLogs');
 
@@ -45,60 +59,141 @@ export default async function AuditLogsPage({ searchParams }: { searchParams: Se
 
 async function Logs({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations('AuditLogs');
-  const { formatDateTime } = await getNoteWords();
-  const { cursor: raw } = await searchParams;
-  const cursor = typeof raw === 'string' ? raw : undefined;
+  const { locale } = await getNoteWords();
+  const time = new Intl.DateTimeFormat(locale, {
+    dateStyle: 'medium',
+    timeStyle: 'medium',
+    timeZone: 'Asia/Tokyo',
+  });
+  const params = await searchParams;
+  const cursor = typeof params.cursor === 'string' ? params.cursor : undefined;
+  const handle = typeof params.handle === 'string' ? params.handle.trim() : '';
+  const fields = {
+    action: params.action || undefined,
+    handle: Array.isArray(params.handle) ? params.handle : handle || undefined,
+    from: params.from || undefined,
+    to: params.to || undefined,
+  };
+  const parsed = filters.safeParse(fields);
+  // 直す必要のない欄は、ほかの条件を直す間も残す
+  const filter: Filters = parsed.data ?? {
+    action: filters.shape.action.safeParse(fields.action).data,
+    handle: filters.shape.handle.safeParse(fields.handle).data,
+    from: filters.shape.from.safeParse(fields.from).data,
+    to: filters.shape.to.safeParse(fields.to).data,
+  };
   const api = await serverApi();
+  const invalid = !parsed.success || (filter.from && filter.to && filter.from > filter.to);
   const { logs, nextCursor } = await forAdminPage(
-    logsPath(cursor),
-    api.admin.auditLogs({ cursor, limit: 100 }),
+    logsPath(filter, cursor),
+    api.admin.auditLogs(invalid ? { limit: 1 } : { ...filter, cursor, limit: 100 }),
   );
-  if (logs.length === 0) return <EmptyState>{t('empty')}</EmptyState>;
   return (
-    <ListStart at={logsPath(cursor)} label={t('title')}>
-      <ScrollArea label={t('title')}>
-        <table className={table}>
-          <thead>
-            <tr>
-              <th scope="col" className={columnHeader}>
-                {t('at')}
-              </th>
-              <th scope="col" className={columnHeader}>
-                {t('actor')}
-              </th>
-              <th scope="col" className={columnHeader}>
-                {t('detail')}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {logs.map((log) => (
-              <tr key={log.id}>
-                <th scope="row" className={rowHeader}>
-                  <time dateTime={log.at}>{formatDateTime(log.at)}</time>
-                </th>
-                <td className={dataCell}>
-                  {log.actor === null ? (
-                    t(BY_CONFIG.has(log.action) ? 'byConfig' : 'unknownActor')
-                  ) : (
-                    <Link href={userPath(log.actor.handle)}>{log.actor.displayName}</Link>
-                  )}
-                </td>
-                <td className={dataCell}>
-                  <Description log={log} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </ScrollArea>
-      <Pager
-        more={t('next')}
-        next={nextCursor === null ? null : logsPath(nextCursor)}
-        continued={false}
-        firstPath={logsPath()}
-      />
-    </ListStart>
+    <>
+      <ListForm
+        action="/admin/audit-logs"
+        key={JSON.stringify([fields, cursor])}
+        className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2"
+      >
+        <Field>
+          <FieldLabel>{t('person')}</FieldLabel>
+          <Input
+            className="min-w-0"
+            name="handle"
+            maxLength={filters.shape.handle.unwrap().maxLength ?? undefined}
+            defaultValue={handle}
+          />
+        </Field>
+        <Field>
+          <FieldLabel>{t('kind')}</FieldLabel>
+          <Select
+            name="action"
+            defaultValue={filter.action ?? ''}
+            items={[
+              { value: '', label: t('all') },
+              ...auditLog.shape.action.options.map((value) => ({
+                value,
+                label: t(`kinds.${value}`),
+              })),
+            ]}
+          />
+        </Field>
+        {(['from', 'to'] as const).map((key) => (
+          <Field key={key}>
+            <FieldLabel>{t(key)}</FieldLabel>
+            <Input
+              name={key}
+              className="min-w-0"
+              type="date"
+              min="1970-01-01"
+              max="9999-12-31"
+              defaultValue={filter[key] ?? ''}
+            />
+          </Field>
+        ))}
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="submit">
+            <SearchIcon />
+            {t('filter')}
+          </Button>
+          <Link href="/admin/audit-logs" className={textLink}>
+            {t('clear')}
+          </Link>
+        </div>
+      </ListForm>
+      <ListStart at={logsPath(filter, cursor)} label={t('title')}>
+        {invalid ? (
+          <p role="alert">{t('invalid')}</p>
+        ) : logs.length === 0 ? (
+          <EmptyState>{t('empty')}</EmptyState>
+        ) : (
+          <>
+            <ScrollArea label={t('title')}>
+              <table className={table}>
+                <thead>
+                  <tr>
+                    <th scope="col" className={columnHeader}>
+                      {t('at')}
+                    </th>
+                    <th scope="col" className={columnHeader}>
+                      {t('actor')}
+                    </th>
+                    <th scope="col" className={columnHeader}>
+                      {t('detail')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {logs.map((log) => (
+                    <tr key={log.id}>
+                      <th scope="row" className={rowHeader}>
+                        <time dateTime={log.at}>{time.format(new Date(log.at))} JST</time>
+                      </th>
+                      <td className={dataCell}>
+                        {log.actor === null ? (
+                          t(BY_CONFIG.has(log.action) ? 'byConfig' : 'unknownActor')
+                        ) : (
+                          <Link href={userPath(log.actor.handle)}>{log.actor.displayName}</Link>
+                        )}
+                      </td>
+                      <td className={dataCell}>
+                        <Description log={log} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </ScrollArea>
+            <Pager
+              more={t('next')}
+              next={nextCursor === null ? null : logsPath(filter, nextCursor)}
+              continued={false}
+              firstPath={logsPath(filter)}
+            />
+          </>
+        )}
+      </ListStart>
+    </>
   );
 }
 
@@ -135,7 +230,43 @@ function Description({ log }: { log: AuditLog }) {
   if (log.action === 'settings.semantic_search_changed') {
     return t('action.semanticSearchSettingsChanged');
   }
-  if (log.action === 'settings.announcement_changed') return t('action.announcementChanged');
+  if (log.action === 'settings.announcement_changed') {
+    const { previous, message }: { previous?: string; message?: string } = JSON.parse(
+      log.detail ?? '{}',
+    );
+    if (message === undefined) return t('action.announcementChanged');
+    const label =
+      message === ''
+        ? 'withdrawn'
+        : previous === undefined
+          ? 'announcementChanged'
+          : previous === ''
+            ? 'posted'
+            : 'replaced';
+    return (
+      <Wrapped>
+        <details>
+          <summary>{t(`action.${label}`)}</summary>
+          <dl className="m-0 whitespace-pre-wrap">
+            {previous && (
+              <>
+                <dt>{t('before')}</dt>
+                <dd className="m-0">{previous}</dd>
+              </>
+            )}
+            {message && (
+              <>
+                <dt>{t('after')}</dt>
+                <dd className="m-0">{message}</dd>
+              </>
+            )}
+            <dt>{t('event')}</dt>
+            <dd className="m-0">{log.id}</dd>
+          </dl>
+        </details>
+      </Wrapped>
+    );
+  }
   if (log.action === 'settings.site_guide_changed') return t('action.siteGuideChanged');
   if (log.action === 'settings.usage_records_changed') {
     return t('action.usageRecordsChanged');
@@ -187,7 +318,29 @@ function Description({ log }: { log: AuditLog }) {
   if (log.action === 'user.enabled') return t.rich('action.enabled', target);
   if (log.action === 'user.access_revoked') return t.rich('action.accessRevoked', target);
   if (log.action === 'user.notes_transferred') {
-    return t.rich('action.notesTransferred', { ...target, ...JSON.parse(log.detail ?? '{}') });
+    const { to, count, noteIds }: { to: string; count: number; noteIds?: string[] } = JSON.parse(
+      log.detail ?? '{}',
+    );
+    const summary = t.rich('action.notesTransferred', { ...target, to, count });
+    return (
+      <Wrapped>
+        {summary}
+        {noteIds && (
+          <details>
+            <summary>{t('notes')}</summary>
+            <ul className="m-0 pl-4">
+              {noteIds.map((id) => (
+                <li key={id}>
+                  <Link className={textLink} href={`/admin/notes/${id}`}>
+                    {id}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </Wrapped>
+    );
   }
   return t.rich(log.detail === 'admin' ? 'action.promoted' : 'action.demoted', target);
 }

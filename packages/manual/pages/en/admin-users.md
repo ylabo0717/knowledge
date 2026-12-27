@@ -31,6 +31,8 @@ After you select **Revoke access**, the person can log in again right away unles
 
 Every change is recorded in the **Audit log**. It also records what people do with their own accounts, such as linking an SSO account, issuing or revoking API tokens, and exporting notes.
 
+Filter the audit log by username, action or date range. To find a note transfer, enter the username of either the previous owner or the recipient. Open **Transferred note IDs** to check the notes. Older entries do not include IDs.
+
 If someone enters a wrong login code more than 10 times in 24 hours, their logins are paused, and the audit log records that too. If it wasn't them, someone else may have tried to log in as them.
 
 ## Download everyone's public notes

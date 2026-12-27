@@ -1,4 +1,4 @@
-import type { AdminUserSummary, AuditLogRecord } from '../domain/audit.js';
+import type { AdminUserSummary, AuditFilter, AuditLogRecord } from '../domain/audit.js';
 import {
   embeddingGeneration,
   embeddingQuarantineLimit,
@@ -245,7 +245,7 @@ export async function transferUserNotes(
       targetId: userId,
       at: deps.clock.now(),
     },
-    detail: (count) => JSON.stringify({ to: recipient.handle, count }),
+    detail: (noteIds) => JSON.stringify({ to: recipient.handle, count: noteIds.length, noteIds }),
   });
   switch (result) {
     case 'actor_not_admin':
@@ -265,9 +265,10 @@ export async function listAuditLogs(
   viewer: Viewer,
   before: { at: Date; id: string } | null,
   limit: number,
+  filter: AuditFilter = {},
 ): Promise<AuditLogRecord[] | 'forbidden'> {
   if (!isAdmin(viewer)) return 'forbidden';
-  return deps.auditLogs.list(before, limit);
+  return deps.auditLogs.list(before, limit, filter);
 }
 
 export type AdminNoteResult =

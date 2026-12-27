@@ -515,9 +515,14 @@ describe('管理（/admin）', () => {
         expect.objectContaining({
           action: 'user.notes_transferred',
           targetUser: expect.objectContaining({ handle: 'bob' }),
-          detail: '{"to":"alice","count":1}',
+          detail: JSON.stringify({ to: 'alice', count: 1, noteIds: [id] }),
         }),
       );
+      const search = async (params: string) =>
+        (await (await s.request(`/admin/audit-logs?${params}`, admin.cookie)).json()).logs;
+      expect(await search('action=user.notes_transferred&handle=alice')).toHaveLength(1);
+      expect(await search('action=user.notes_transferred&handle=nobody')).toEqual([]);
+      expect(await search('action=user.notes_transferred&to=1970-01-01')).toEqual([]);
       // 送り直しても、もう引き継ぐノートがないだけ
       expect(await (await transfer(admin.cookie)).json()).toEqual({ count: 0 });
     });
@@ -580,6 +585,34 @@ describe('管理（/admin）', () => {
         expect((await s.request(path, auth)).status).toBe(403);
       }
     }
+  });
+
+  it('監査ログの開始日と終了日は日本時間の 0 時から翌日の 0 時の直前までを含む', async () => {
+    const s = setup();
+    const admin = await s.session('admin', 'admin');
+    const audit = new MemoryAuditLogRepository(s.users);
+    for (const at of [
+      '2026-12-14T14:59:59.999Z',
+      '2026-12-14T15:00:00.000Z',
+      '2026-12-15T14:59:59.999Z',
+      '2026-12-15T15:00:00.000Z',
+    ]) {
+      await audit.add({
+        action: 'settings.changed',
+        actorId: null,
+        targetId: null,
+        at: new Date(at),
+        detail: at,
+      });
+    }
+    const response = await s.request(
+      '/admin/audit-logs?action=settings.changed&from=2026-12-15&to=2026-12-15',
+      admin.cookie,
+    );
+    expect((await response.json()).logs).toMatchObject([
+      { detail: '2026-12-15T14:59:59.999Z' },
+      { detail: '2026-12-14T15:00:00.000Z' },
+    ]);
   });
 
   it('役割を変えると、変えたユーザーを返して監査ログに残す。監査ログは新しい順', async () => {

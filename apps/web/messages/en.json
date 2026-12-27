@@ -2509,6 +2509,57 @@
     "unsettled": "We couldn't confirm whether the notes were transferred. Check your connection, then select Transfer again."
   },
   "AuditLogs": {
+    "person": "Username of actor, subject or recipient",
+    "kind": "Action",
+    "all": "All actions",
+    "from": "Start date (JST)",
+    "to": "End date (JST)",
+    "filter": "Filter",
+    "clear": "Clear filters",
+    "invalid": "Check the username, action and date range.",
+    "before": "Previous text",
+    "after": "New text",
+    "event": "Event ID",
+    "notes": "Transferred note IDs",
+    "kinds": {
+      "user": {
+        "role_changed": "Role change",
+        "approved": "Approval",
+        "disabled": "Account disabled",
+        "enabled": "Account enabled",
+        "access_revoked": "Access revoked",
+        "notes_transferred": "Note transfer",
+        "sso_linked": "SSO link",
+        "login_blocked": "Login blocked",
+        "login_link_used": "Login link used"
+      },
+      "note": {
+        "read_by_admin": "Admin read"
+      },
+      "settings": {
+        "changed": "General settings",
+        "login_changed": "Login settings",
+        "mail_changed": "Mail settings",
+        "mail_template_changed": "Email template",
+        "sso_changed": "SSO settings",
+        "semantic_search_changed": "Semantic search",
+        "announcement_changed": "Announcement",
+        "site_guide_changed": "About this site",
+        "usage_records_changed": "Usage recording"
+      },
+      "webhook": {
+        "created": "Webhook added",
+        "deleted": "Webhook deleted",
+        "secret_rotated": "Webhook secret rotated"
+      },
+      "token": {
+        "issued": "Token issued",
+        "revoked": "Token revoked"
+      },
+      "notes": {
+        "exported": "Notes exported"
+      }
+    },
     "title": "Audit log",
     "guide": "Actions taken in <a>Admin</a> and account security events, such as logins and new API tokens, newest first.",
     "empty": "No records yet.",
@@ -2520,6 +2571,9 @@
     "next": "Next",
     "deletedUser": "a deleted user",
     "action": {
+      "posted": "Posted announcement",
+      "replaced": "Replaced announcement",
+      "withdrawn": "Removed announcement",
       "settingsChanged": "Changed the global settings",
       "noteRead": "Viewed a note that isn't public (<a>{targetId}</a>)",
       "approved": "Approved <user>{name}</user>",

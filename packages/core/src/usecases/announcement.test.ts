@@ -31,7 +31,7 @@ describe('お知らせ', () => {
         actorId: 'u-1',
         action: 'settings.announcement_changed',
         targetId: null,
-        detail: '{"message":"停止します"}',
+        detail: '{"message":"停止します","previous":""}',
         at: now,
       },
     ]);

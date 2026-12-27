@@ -3,6 +3,7 @@ import {
   type AdminUserListQuery,
   type AdminUserSummary,
   type AuditEntry,
+  type AuditFilter,
   type AuditLogRecord,
   type AuditLogRepository,
   avatarStorageKey,
@@ -20,7 +21,21 @@ import {
   type UserRole,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, asc, desc, eq, inArray, isNull, lt, max, ne, or, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  max,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { deleteLoginCodes } from '../login-codes/postgres.js';
@@ -507,7 +522,11 @@ export class PostgresAuditLogRepository implements AuditLogRepository {
     await this.db.insert(auditLogs).values(auditRow(entry));
   }
 
-  async list(before: { at: Date; id: string } | null, limit: number): Promise<AuditLogRecord[]> {
+  async list(
+    before: { at: Date; id: string } | null,
+    limit: number,
+    filter: AuditFilter = {},
+  ): Promise<AuditLogRecord[]> {
     const rows = await this.db
       .select({
         id: auditLogs.id,
@@ -532,12 +551,24 @@ export class PostgresAuditLogRepository implements AuditLogRepository {
       .leftJoin(actors, eq(actors.id, auditLogs.actorId))
       .leftJoin(targets, eq(targets.id, auditLogs.targetId))
       .where(
-        before === null
-          ? undefined
-          : or(
-              lt(auditLogs.createdAt, before.at),
-              and(eq(auditLogs.createdAt, before.at), lt(auditLogs.id, before.id)),
-            ),
+        and(
+          before === null
+            ? undefined
+            : or(
+                lt(auditLogs.createdAt, before.at),
+                and(eq(auditLogs.createdAt, before.at), lt(auditLogs.id, before.id)),
+              ),
+          filter.action && eq(auditLogs.action, filter.action),
+          filter.from && gte(auditLogs.createdAt, filter.from),
+          filter.until && lt(auditLogs.createdAt, filter.until),
+          filter.handle === undefined
+            ? undefined
+            : or(
+                eq(actors.handle, filter.handle),
+                eq(targets.handle, filter.handle),
+                sql`case when ${auditLogs.action} = 'user.notes_transferred' then ${auditLogs.detail}::jsonb ->> 'to' end = ${filter.handle}`,
+              ),
+        ),
       )
       .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
       .limit(limit);

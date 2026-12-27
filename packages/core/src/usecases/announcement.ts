@@ -49,7 +49,7 @@ export async function updateAnnouncement(
       actorId: viewer.userId,
       action: 'settings.announcement_changed',
       targetId: null,
-      detail: JSON.stringify({ message: next }),
+      detail: JSON.stringify({ message: next, previous: current }),
       at: deps.clock.now(),
     },
   );

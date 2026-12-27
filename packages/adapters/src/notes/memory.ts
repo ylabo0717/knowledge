@@ -1036,7 +1036,11 @@ export class MemoryNoteRepository implements NoteRepository {
       this.events.push({ type: 'note.owner_changed', noteId: row.id });
     }
     if (shared.length > 0) {
-      this.users.audits.push({ id: uuidV7Ids.newId(), ...audit, detail: detail(shared.length) });
+      this.users.audits.push({
+        id: uuidV7Ids.newId(),
+        ...audit,
+        detail: detail(shared.map(({ id }) => id)),
+      });
     }
     return shared.length;
   }
