@@ -545,3 +545,20 @@ it('共有していない限定公開では比較する版も確定済みと書�
   expect(document.body.textContent).toContain('確定済み（バージョン 1）');
   expect(document.body.textContent).not.toMatch(/公開中|公開済み/);
 });
+
+it.each([
+  ['#判定-1', true],
+  ['/notes/abc#%E5%88%A4%E5%AE%9A-1', true],
+  ['/notes/abc?revision=1&heading=判定-1', false],
+])('バージョンのない節へのリンクだけ公開前に知らせる %s', async (href, warn) => {
+  await show(
+    unpublished({ markdown: `[再検査](${href})` }),
+    undefined,
+    false,
+    `<p><a href="${href}">再検査</a></p><h2><a href="#判定" class="heading-anchor"></a></h2>`,
+  );
+  await press('公開設定へ');
+  expect(document.querySelector('[role=dialog]')?.textContent?.includes('見出しを追加すると')).toBe(
+    warn,
+  );
+});

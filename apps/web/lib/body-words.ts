@@ -1,5 +1,6 @@
 import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
+import { headingLabels } from './toc';
 
 /**
  * 公開時（コメントは書いたとき）の変換（packages/markdown）が書く、画面の文言を入れる場所。HTML は言語によらず 1 つだけ保存するので、
@@ -23,6 +24,12 @@ export const bodyLang = (text: string): Locale =>
  */
 export function fillBodyWords(html: string, t: Words<'BodyWords'>, locale: Locale): string {
   const lang = ` lang="${locale}"`;
+  const names: string[] = [];
+  if (html.includes('heading-anchor')) {
+    for (const match of html.matchAll(PLACES)) if (match[3] !== undefined) names.push(match[3]);
+  }
+  const labels = headingLabels(names);
+  let index = 0;
   return html.replace(
     PLACES,
     (
@@ -42,7 +49,7 @@ export function fillBodyWords(html: string, t: Words<'BodyWords'>, locale: Local
       if (tag !== undefined) return tag;
       if (link !== undefined) {
         // 見出しの文字は、属性の値として逃がしてあるまま入れる
-        return `${link} aria-label="${t('headingLink', { text: heading ?? '' })}"`;
+        return `${link} aria-label="${t('headingLink', { text: labels[index++] ?? heading ?? '' })}"`;
       }
       if (macro !== undefined) return `${macro} title="${t('mathMacro')}"`;
       if (task !== undefined) return `${task} aria-label="${t('task')}"${lang}>`;
