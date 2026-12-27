@@ -924,7 +924,11 @@ function Settings({
         {draft.emoji !== null && <Row label={t('emoji')}>{draft.emoji}</Row>}
         <Row label={t('aiGenerated')}>
           {aiGeneratedText(draft.aiGenerated)}{' '}
-          {!draft.aiGenerated && <span className={`ml-1 ${hint}`}>{t('aiGeneratedHint')}</span>}
+          {state.note.id !== null && state.note.createdByType === 'agent' ? (
+            <span className={hint}>{t('integrationHint')}</span>
+          ) : (
+            !draft.aiGenerated && <span className={hint}>{t('aiGeneratedHint')}</span>
+          )}
         </Row>
         {attachments.length > 0 && (
           <Row label={t('attachments')}>

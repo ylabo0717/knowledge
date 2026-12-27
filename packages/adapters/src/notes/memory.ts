@@ -321,6 +321,7 @@ export class MemoryNoteRepository implements NoteRepository {
       pinned: row.pinned,
       acceptsComments: row.acceptsComments,
       status: row.status,
+      createdByType: row.createdByType,
       lastEditedByType: row.lastEditedByType,
       updatedAt: row.updatedAt,
     };
@@ -332,6 +333,7 @@ export class MemoryNoteRepository implements NoteRepository {
       .flatMap((row) => this.listedSummary(row, q.readableBy) ?? [])
       .filter(
         (note) =>
+          (q.noteIds === undefined || q.noteIds.includes(note.id)) &&
           (!q.publishedOnly || note.published) &&
           (!q.publicOnly || note.visibility === 'public') &&
           (q.ownerHandle === undefined || note.owner.handle === q.ownerHandle) &&
@@ -725,6 +727,8 @@ export class MemoryNoteRepository implements NoteRepository {
         const note: TokenWrittenNote = {
           id: row.id,
           title: row.title,
+          body: row.body,
+          updatedAt: row.updatedAt,
           createdByType: row.createdByType,
           editing: row.session !== null,
           latestRevision: latest.number,

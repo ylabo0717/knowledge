@@ -377,6 +377,7 @@ export const noteDraft = z.object({
   publishedRevision: z.number().int().nullable(),
   /** 公開中の版と違う内容があるか。true なら「公開する」で見せられるものがある */
   hasUnpublishedChanges: z.boolean(),
+  createdByType: authorType,
   /** 下書きを最後に書いた人の種類。食い違い（409）のとき、AI の書き込みかを見せる */
   lastEditedByType: authorType,
   /** コメントを受け付けるか。note の acceptsComments と同じ */
@@ -533,6 +534,7 @@ export const trashedNote = noteDraft
   .extend({
     /** 題が空のときの仮見出し。決まりは GET /me/drafts と同じ */
     provisionalTitle: draftItem.shape.provisionalTitle,
+    opening: ownNote.shape.opening,
     /** ゴミ箱に移した日時 */
     deletedAt: z.iso.datetime({ offset: true }),
     /** 完全に消す予定の日時（移した日時の 30 日後）。過ぎると 1 時間ほどで消え、戻せなくなる */
@@ -2383,6 +2385,12 @@ export const tokenWrite = z.object({
   published: z.boolean(),
 });
 
+export const tokenWritePreview = tokenWrite.extend({
+  ...trashedNote.pick({ opening: true, provisionalTitle: true }).shape,
+  updatedAt: noteDraft.shape.updatedAt,
+  revision: z.number().int().positive(),
+});
+
 /* ---------- 利用の記録 ---------- */
 
 /** 画面で記事を開いた入口（中核の UsageEntrance）。other_page はこのほかの画面、outside はメールやほかのサイトのリンクなど。weekly は前にトップにあった「今週のノート」で、残っている記録を読むために置く */
@@ -3411,7 +3419,7 @@ export const contract = {
         method: 'GET',
         path: '/notes',
         summary: 'ノートの一覧',
-        description: `公開したノートは公開中の版の内容で、公開ノート・自分の非公開ノート・自分が読める人に指定されたノートを返す。自分のまだ公開していないノートも、下書きの題で published: false として含める（state=published なら含めない）。並びは updatedAt（公開した日時、未公開なら下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。${TAG_FILTER}。muted=hide なら、自分がミュートしているノート（PUT /notes/{id}/mute）と、ミュートしている人（PUT /users/{handle}/mute）のノートと、ミュートしているタグ（PUT /tags/{tag}/mute）の付いた、ほかの人のノートを除く（省けば除かない）。unread=only なら、自分がまだ画面で読んでいない、ほかの人のノートだけを返す（自分のノートは含めない）。読む画面が前面にある時間が合わせて 5 秒になると、画面が POST /notes/{id}/views を送って既読にする。トークン（API・MCP）での取得では既読にならない。一度読めば、そのあと更新されても未読に戻らない。続きは、応答の nextCursor を cursor に付け、同じ絞り込みで読む`,
+        description: `scope=bookmarks は自分がブックマークしたノートだけを返す。公開したノートは公開中の版の内容で、公開ノート・自分の非公開ノート・自分が読める人に指定されたノートを返す。自分のまだ公開していないノートも、下書きの題で published: false として含める（state=published なら含めない）。並びは updatedAt（公開した日時、未公開なら下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。${TAG_FILTER}。muted=hide なら、自分がミュートしているノート（PUT /notes/{id}/mute）と、ミュートしている人（PUT /users/{handle}/mute）のノートと、ミュートしているタグ（PUT /tags/{tag}/mute）の付いた、ほかの人のノートを除く（省けば除かない）。unread=only なら、自分がまだ画面で読んでいない、ほかの人のノートだけを返す（自分のノートは含めない）。読む画面が前面にある時間が合わせて 5 秒になると、画面が POST /notes/{id}/views を送って既読にする。トークン（API・MCP）での取得では既読にならない。一度読めば、そのあと更新されても未読に戻らない。続きは、応答の nextCursor を cursor に付け、同じ絞り込みで読む`,
         tags: ['notes'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -3419,6 +3427,7 @@ export const contract = {
         z.object({
           /** published なら、公開したことのあるノートだけ。省けば、自分のまだ公開していないノートも含める */
           state: z.literal('published').optional(),
+          scope: searchScope.optional(),
           /** 持ち主のユーザー名 */
           author: z.string().optional(),
           tag: z.string().optional(),
@@ -5691,14 +5700,14 @@ export const contract = {
           TOKEN_NOT_FOUND: errors.TOKEN_NOT_FOUND,
         })
         .input(z.object({ tokenId: z.string(), since: dateTimeInput.optional() }))
-        .output(z.object({ tokenName: z.string(), notes: z.array(tokenWrite) })),
+        .output(z.object({ tokenName: z.string(), notes: z.array(tokenWritePreview) })),
 
       revert: sessionOnly
         .route({
           method: 'POST',
           path: '/me/tokens/{tokenId}/revert',
           summary: 'トークンの書き込みをまとめて戻す',
-          description: `そのトークンが since 以降（null ならいつでも。省けない）に書いた分をノートごとに戻し、したことを返す。restore は、トークンが最後に続けて書いた分の前の版に下書きを戻し、戻した内容を新しい人の版（trigger: restore）にしたもの。公開中の版は変えないので、published が true のノートは、POST /notes/{id}/publish を呼ぶまでトークンが書いた内容が見え続ける。trash は、トークンが作ったノートで前の版がないので、ゴミ箱に移したもの（30 日のうちは POST /notes/{id}/restore で戻せる）。republish は、下書きはもう戻す先と同じだが、トークンが書いた内容が公開中なので、何も変えずに知らせるもの（公開し直す）。keep は、トークンのあとに本人かほかのトークンが書いたので変えなかったもの。コメントは戻さない。途中で失敗しても、もう一度呼べば残りを戻す。失効したトークンでも戻せる。ないか、ほかの人のトークンなら 404 TOKEN_NOT_FOUND。${SESSION_ONLY}`,
+          description: `そのトークンが since 以降（null ならいつでも。省けない）に書いた分をノートごとに戻し、したことを返す。selected を指定すると一覧で確認した ID と版番号が一致するノートだけを戻す。空なら何も戻さず、省けば全件が対象。restore は、トークンが最後に続けて書いた分の前の版に下書きを戻し、戻した内容を新しい人の版（trigger: restore）にしたもの。公開中の版は変えないので、published が true のノートは、POST /notes/{id}/publish を呼ぶまでトークンが書いた内容が見え続ける。trash は、トークンが作ったノートで前の版がないので、ゴミ箱に移したもの（30 日のうちは POST /notes/{id}/restore で戻せる）。republish は、下書きはもう戻す先と同じだが、トークンが書いた内容が公開中なので、何も変えずに知らせるもの（公開し直す）。keep は、トークンのあとに本人かほかのトークンが書いたので変えなかったもの。コメントは戻さない。途中で失敗しても、もう一度呼べば残りを戻す。失効したトークンでも戻せる。ないか、ほかの人のトークンなら 404 TOKEN_NOT_FOUND。${SESSION_ONLY}`,
           tags: ['me'],
         })
         .errors({
@@ -5710,6 +5719,7 @@ export const contract = {
           z.object({
             tokenId: z.string(),
             since: dateTimeInput.nullable(),
+            selected: z.array(tokenWritePreview.pick({ id: true, revision: true })).optional(),
           }),
         )
         .output(z.object({ notes: z.array(tokenWrite) })),

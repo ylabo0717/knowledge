@@ -138,6 +138,7 @@ function TrashItem({
   const confirm = needsRestoreConfirmation(note);
   const label = {
     'aria-label': t('restoreNote', { title }),
+    'aria-describedby': `identity-${note.id}`,
     'data-operation': 'restore',
     disabled: pending,
   };
@@ -192,6 +193,10 @@ function TrashItem({
         <span className={`wrap-anywhere font-semibold ${untitled ? 'text-muted' : ''}`}>
           {title}
         </span>
+        <div id={`identity-${note.id}`}>
+          {note.opening && <p className="m-0 wrap-anywhere">{note.opening}</p>}
+          <span className={`${noteMeta} wrap-anywhere`}>#{note.id}</span>
+        </div>
         <div className={noteMeta}>
           {untitled && title !== words.t('untitled') && (
             <span className={badge}>{words.t('untitled')}</span>
@@ -220,6 +225,9 @@ function TrashItem({
               <AlertDialogTitle>
                 <span className="wrap-anywhere">{t('restoreTitle', { title })}</span>
               </AlertDialogTitle>
+              <p className="m-0 wrap-anywhere">
+                {note.opening} #{note.id}
+              </p>
               <AlertDialogDescription>
                 <span className="wrap-anywhere">
                   {note.publishedRevision === null
@@ -259,7 +267,7 @@ function TrashItem({
             {action}
           </Button>
         )}
-        <PurgeButton title={title} disabled={pending} purge={purge} />
+        <PurgeButton title={title} note={note} disabled={pending} purge={purge} />
       </div>
     </li>
   );
@@ -267,10 +275,12 @@ function TrashItem({
 
 /** 行の「完全に削除」。元に戻せないので、ダイアログで確かめてから消し、AI エージェントには確かめるダイアログごと出さない */
 function PurgeButton({
+  note,
   title,
   disabled,
   purge,
 }: {
+  note: TrashedNote;
   title: string;
   disabled: boolean;
   purge: () => Promise<void>;
@@ -282,6 +292,7 @@ function PurgeButton({
         tone="ghost"
         disabled={disabled}
         aria-label={t('deleteNote', { title })}
+        aria-describedby={`identity-${note.id}`}
         data-operation="purge"
         data-agent-hidden=""
       >
@@ -292,6 +303,9 @@ function PurgeButton({
         <AlertDialogTitle>
           <span className="wrap-anywhere">{t('confirmTitle', { title })}</span>
         </AlertDialogTitle>
+        <p className="m-0 wrap-anywhere">
+          {note.opening} #{note.id}
+        </p>
         <AlertDialogDescription>{t('confirmGuide')}</AlertDialogDescription>
         <div className={actions}>
           <AlertDialogClose>

@@ -6,7 +6,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 
 const tokens = vi.hoisted(() => ({
-  create: vi.fn(async ({ name }: { name: string }) => ({ name, secret: 'issued-secret' })),
+  create: vi.fn(async ({ name }: { name: string }) => ({
+    id: 'branch-1',
+    name,
+    secret: 'issued-secret',
+  })),
   revoke: async () => ({}),
 }));
 vi.mock('../../../lib/api', () => ({ API_PREFIX: '/api/v1', browserApi: { me: { tokens } } }));
@@ -65,6 +69,10 @@ it('発行したら、フォーカスを発行した値の欄に移す。API の
   await act(async () => name.form?.requestSubmit());
   expect(document.activeElement?.getAttribute('role')).toBe('status');
   expect(document.activeElement?.textContent).toContain('issued-secret');
+  const guide = document.querySelector('#mcp-guide')?.parentElement?.textContent;
+  expect(guide).toContain('list_manual');
+  expect(guide).toContain('list_usage_metrics');
+  expect(guide).toContain('最終利用');
   // 同じタブで開くと、二度と出せない値がコピーする前に消える
   const spec = document.querySelector('a[href="/api/v1/openapi.json"]');
   expect(spec?.getAttribute('target')).toBe('_blank');
@@ -75,7 +83,7 @@ it('発行を待つ間にほかの所へ移ったら、フォーカスを奪わ�
   tokens.create.mockImplementationOnce(
     ({ name }) =>
       new Promise((resolve) => {
-        respond = () => resolve({ name, secret: 'issued-secret' });
+        respond = () => resolve({ id: 'branch-1', name, secret: 'issued-secret' });
       }),
   );
   await act(async () =>
@@ -106,7 +114,9 @@ it('失効させて行が消えたら、フォーカスを一覧の見出しに�
         発行したトークン
       </h2>
       {names.map((name) => (
-        <RevokeTokenButton key={name} tokenId={name} name={name} headingId="token-list" />
+        <RevokeTokenButton key={name} tokenId={name} name={name} headingId="token-list">
+          読み取りのみ・未使用
+        </RevokeTokenButton>
       ))}
     </WithMessages>
   );
@@ -116,4 +126,34 @@ it('失効させて行が消えたら、フォーカスを一覧の見出しに�
   await act(async () => button('失効させる')?.click());
   expect(document.querySelector('button')).toBeNull();
   expect(document.activeElement?.id).toBe('token-list');
+});
+
+it('前の値を隠すまで次を発行せず、隠したら設定例からも値が消える', async () => {
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <IssueToken admin={false} />
+      </WithMessages>,
+    ),
+  );
+  const name = document.querySelector<HTMLInputElement>('input[name=name]');
+  if (!name?.form) throw new Error('名前の欄がない');
+  tokens.create.mockClear();
+  name.value = '連携';
+  await act(async () => name.form?.requestSubmit());
+  expect(document.querySelector('[role=status]')?.textContent).toContain('branch-1');
+  name.value = '連携';
+  await act(async () => name.form?.requestSubmit());
+  expect(tokens.create).toHaveBeenCalledTimes(1);
+  expect(document.body.textContent).toContain('issued-secret');
+  const reloadList = vi.fn();
+  refresh.current = reloadList;
+  await act(async () => button('設定を終えて値を隠す')?.click());
+  expect(reloadList).toHaveBeenCalled();
+  expect(document.body.textContent).not.toContain('issued-secret');
+  expect(document.activeElement).toBe(name);
+  tokens.create.mockResolvedValueOnce({ id: 'branch-2', name: '連携', secret: 'second-secret' });
+  await act(async () => name.form?.requestSubmit());
+  expect(document.querySelector('[role=status]')?.textContent).toContain('branch-2');
+  expect(document.body.textContent).toContain('second-secret');
 });

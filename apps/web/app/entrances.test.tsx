@@ -22,6 +22,7 @@ const token = {
   lastUsedAt: null,
   expiresAt: null,
 };
+const revokedToken = { ...token, id: 'revoked-1', revokedAt: '2026-11-27T01:00:00Z' };
 const bookmarked = {
   id: 'note-1',
   number: 1,
@@ -37,6 +38,12 @@ const bookmarked = {
   author: { id: 'u-2', handle: 'hanako', displayName: '花子', disabled: false },
 };
 const api = {
+  notes: {
+    list: async ({ scope }: { scope?: string }) => ({
+      notes: scope === 'bookmarks' ? [bookmarked] : [],
+      nextCursor: 'next',
+    }),
+  },
   me: {
     get: async () => ({
       id: 'u-1',
@@ -61,7 +68,7 @@ const api = {
       list: async () => ({ notes: [], nextCursor: null }),
       counts: async () => ({ all: 3, unpublished: 0, public: 3, private: 0, tags: [] }),
     },
-    tokens: { list: async () => ({ tokens: [token], revoked: [] }) },
+    tokens: { list: async () => ({ tokens: [token], revoked: [] as (typeof revokedToken)[] }) },
   },
   notifications: {
     list: async ({ cursor, limit }: { cursor?: string; limit?: number }) => ({
@@ -143,6 +150,7 @@ const headingsOf = (html: string, level: 1 | 2 | 3) =>
 it('AI とつなぐ画面は、MCP のつなぎ方を先に、API をあとに案内する。設定に戻れる', async () => {
   const page = await htmlOf(<TokensPage />);
   expect(hrefOf(page, '設定に戻る')).toBe('/settings');
+  expect(hrefOf(page, '発行済みを管理')).toBe('#token-list');
   expect(headingsOf(page, 1)).toEqual(['AI とつなぐ（MCP）']);
   expect(headingsOf(page, 2)).toEqual([
     '1. トークンを発行する',
@@ -151,6 +159,12 @@ it('AI とつなぐ画面は、MCP のつなぎ方を先に、API をあとに�
     '発行したトークン',
   ]);
   expect(hrefOf(page, 'API の仕様書（OpenAPI）を開く')).toBe('/api/v1/openapi.json');
+});
+
+it('失効したトークンにも管理番号が表示される', async () => {
+  vi.spyOn(api.me.tokens, 'list').mockResolvedValueOnce({ tokens: [], revoked: [revokedToken] });
+  const page = await htmlOf(<TokensPage />);
+  expect(page.replace(/<[^>]*>/g, '')).toContain('管理番号revoked-1');
 });
 
 it('使わなくなったトークンの失効は、発行したトークンがあるときだけ勧める', async () => {
@@ -176,6 +190,15 @@ it('設定は 4 つに分かれ、「この端末の記録」へのリンクが�
 it('ブックマークの一覧のカードに、ブックマークを外すボタンがある', async () => {
   const html = await htmlOf(<BookmarksPage searchParams={Promise.resolve({})} />);
   expect(html).toMatch(/<button[^>]*aria-pressed="true"/);
+});
+
+it('更新順のブックマークは続きでも検索でも更新順と保存範囲を保つ', async () => {
+  const html = await htmlOf(<BookmarksPage searchParams={Promise.resolve({ sort: 'updated' })} />);
+  expect(html).toContain('手順');
+  expect(html).toContain('/bookmarks?sort=updated&amp;cursor=next');
+  expect(html).toContain('name="sort" value="updated"');
+  expect(html).toContain('name="scope" value="bookmarks"');
+  expect(html).toContain('name="match" value="all"');
 });
 
 it('未読とコメント・返信で絞り込むと、続きからも両方を保てて、全件の既読操作は出ない', async () => {

@@ -353,10 +353,16 @@ describe('検索の結果の見せ方', () => {
         path: `/search?${new URLSearchParams({ q: '', author: 'alice' })}`,
       },
     ]);
+    expect(searchRetries({ ...base, author: 'alice', scope: 'bookmarks' }, t, false)).toEqual([
+      {
+        label: '検索対象を「ブックマーク内」から「すべてのノート」に変更',
+        path: '/search?q=&author=alice',
+      },
+    ]);
     // 1 つしか絞っていなければ、外すと探すものがなくなるので出さない
     expect(searchRetries({ ...base, author: 'alice' }, t, false)).toEqual([]);
     expect(searchRetries({ ...base, tag: '#csv' }, t, false)).toEqual([]);
-    // 言葉で探すときだけの条件（一致のしかた・探すところ・期間・探す対象）は、言葉がなければ提案しない
+    // 言葉で探すときだけの条件（一致のしかた・探すところ・期間）は、言葉がなければ提案しない
     expect(
       searchRetries(
         {
@@ -370,7 +376,11 @@ describe('検索の結果の見せ方', () => {
         t,
         false,
       ).map((retry) => retry.label),
-    ).toEqual(['書いた人「@alice」の絞り込みを外す', 'タグ「csv」の絞り込みを外す']);
+    ).toEqual([
+      '検索対象を「ブックマーク内」から「すべてのノート」に変更',
+      '書いた人「@alice」の絞り込みを外す',
+      'タグ「csv」の絞り込みを外す',
+    ]);
   });
 
   it('探すところの提案は 1 段だけ広げる（タイトルのみはタイトルと本文へ、タイトルと本文は添付ファイルも含むへ）。添付ファイルも含むなら出さない', () => {
@@ -431,9 +441,8 @@ describe('検索の結果の見せ方', () => {
     expect(searchStatus({ ...query, author: 'alice' }, 'failed', t)).toBe(
       '書いた人 @aliceで絞り込みました。',
     );
-    // 言葉なしの一覧は探す対象を使わないので書かない
     expect(searchStatus({ ...query, tag: '取込', scope: 'bookmarks' }, 'none', t)).toBe(
-      'タグ「取込」で絞り込みました。条件に合うノートはありません。',
+      'ブックマーク内・タグ「取込」で絞り込みました。条件に合うノートはありません。',
     );
   });
 

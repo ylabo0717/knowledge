@@ -1108,6 +1108,9 @@ export class PostgresNoteRepository implements NoteRepository {
       .where(
         and(
           listedFor(q.readableBy),
+          q.noteIds === undefined
+            ? undefined
+            : sql`${notes.id} = any(${sql.param(q.noteIds)}::uuid[])`,
           q.publishedOnly ? isNotNull(notes.publishedRevisionId) : undefined,
           q.publicOnly ? eq(notes.visibility, 'public') : undefined,
           q.ownerHandle === undefined ? undefined : eq(users.handle, q.ownerHandle),
@@ -1604,6 +1607,8 @@ export class PostgresNoteRepository implements NoteRepository {
       .select({
         id: notes.id,
         title: notes.title,
+        body: notes.body,
+        updatedAt: notes.updatedAt,
         createdByType: notes.createdByType,
         editing: sql<boolean>`${notes.sessionStartedAt} is not null`,
         latestRevision: written.latest,
@@ -1814,6 +1819,7 @@ const draftColumns = {
   pinned: notes.pinned,
   acceptsComments: notes.acceptsComments,
   status: notes.status,
+  createdByType: notes.createdByType,
   lastEditedByType: notes.lastEditedByType,
   updatedAt: notes.updatedAt,
 };

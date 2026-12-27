@@ -21,8 +21,10 @@ shots('read-later', async ({ page, main, t, sample, notes, shoot }) => {
   // 読んだ位置は、見出しを読み始めてしばらくすると残る
   await page.goto(`/notes/${last}`);
   await main.locator('.note-body h2').evaluate((heading) => heading.scrollIntoView());
-  await page.waitForFunction(() =>
-    localStorage.getItem('knowledge:reading')?.includes('"heading":"'),
+  await page.waitForFunction(
+    () => localStorage.getItem('knowledge:reading')?.includes('"heading":"'),
+    undefined,
+    { timeout: 30_000 },
   );
   await page.goto('/');
   await page.goto(`/notes/${last}`);

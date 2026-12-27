@@ -344,14 +344,16 @@
   "Bookmark": {
     "full": "Saves this note for you. The author isn't notified, and the number of bookmarks isn't shown.",
     "bookmark": "Bookmark",
-    "removed": "Bookmark removed",
+    "removed": "Bookmark removed. Press again to undo.",
     "logIn": "Log in again",
     "short": "Only you can see this",
     "saved": "Bookmarked (only you can see this) <a>View bookmarks</a>",
     "expired": "Your session has expired. Log in again, then try again.",
     "unavailable": "You can no longer view this note (its visibility changed or it was moved to trash). Reload the page.",
     "saveFailed": "Couldn't bookmark the note. Check your connection and try again.",
-    "removeFailed": "Couldn't remove the bookmark. Check your connection and try again."
+    "removeFailed": "Couldn't remove the bookmark. Check your connection and try again.",
+    "total": " ({count, plural, one {# note} other {# notes}})",
+    "remaining": " ({count, plural, one {# bookmark} other {# bookmarks}} remaining)"
   },
   "PagedList": {
     "failed": "Couldn't load: {label}.",
@@ -401,7 +403,7 @@
     "title": "Search",
     "noQuery": "Enter search words, or choose an author or tag.",
     "filtered": "Notes filtered by author or tag",
-    "filteredGuide": "Filtering without search words shows the notes you can read, newest first, including your own unpublished notes. Sorting, title only, date range, and bookmarks only are available when you enter search words.",
+    "filteredGuide": "Filtering without search words shows the notes you can read, newest first, including your own unpublished notes. Sorting, title only, and date range are available when you enter search words.",
     "filteredNone": "No matching notes. Remove filters one at a time, or enter search words.",
     "matchingTag": "Tag",
     "matchingAuthors": "Authors",
@@ -460,7 +462,9 @@
     "tag": "Tag: <page>{tag}</page> (<remove>Remove</remove>)",
     "ownNotes": "My notes",
     "noNotes": "{scope, select, bookmarks {No matching bookmarked notes.} other {No matching notes.}}",
-    "none": "Search covers published versions, including versions of your own notes that you saved as private. A note appears in search a few seconds after you publish it. Your drafts are also searched unless you filter by tag, date range, title only, or bookmarks.{target, select, withAttachments { Attachments are searched only if they're PDF, Word, PowerPoint, HTML, or text files and we could read their text. Files that are still being read, Excel files, older Office formats, password-protected files, and text in images aren't searched.} other {}}"
+    "none": "Search covers published versions, including versions of your own notes that you saved as private. A note appears in search a few seconds after you publish it. Your drafts are also searched unless you filter by tag, date range, title only, or bookmarks.{target, select, withAttachments { Attachments are searched only if they're PDF, Word, PowerPoint, HTML, or text files and we could read their text. Files that are still being read, Excel files, older Office formats, password-protected files, and text in images aren't searched.} other {}}",
+    "filteredBookmarks": "Filtered bookmarks, most recently updated first",
+    "byAuthor": "Bookmarks by {name} @{handle}"
   },
   "MatchedSection": {
     "go": "Go to match",
@@ -578,7 +582,9 @@
     "searchGuide": "Searches all your bookmarked notes. You can switch to all notes on the results page.",
     "none": "No bookmarks yet. To keep a note for later, open it and select “Bookmark”.",
     "more": "Show more bookmarks",
-    "end": "No older bookmarks."
+    "end": "No older bookmarks.",
+    "saved": "Recently saved",
+    "updated": "Recently updated"
   },
   "Books": {
     "title": "Books",
@@ -1429,6 +1435,7 @@
     "tags": "Tags",
     "emoji": "Emoji",
     "aiGenerated": "AI generated",
+    "integrationHint": "An integration created this draft. Check the box in the editor if AI wrote at least half of the text. Clear it if you reposted human writing or only used AI to outline, translate, or fix typos.",
     "aiGeneratedHint": "Check the box in the editor if AI wrote at least half of the body of your note. Leave it unchecked if you only used AI to create an outline, translate text, or fix typos.",
     "attachments": "Attachments",
     "appearance": "How it will look",
@@ -2079,6 +2086,8 @@
     "title": "1. Create a token",
     "guide": "AI agents and scripts use this token to read and write notes with your permissions. They can also read your private notes and notes that others let you read.",
     "issued": "“{name}” was created. You'll see the token only once. Copy it and add it to the AI agent or script that will use it.",
+    "recordId": "Record the token ID ({id}) and where you use it so you can identify it in the list later.",
+    "finish": "Finish setup and hide the token",
     "name": "Name",
     "nameExample": "Example: Claude Code (my PC)",
     "permission": "Permissions",
@@ -2095,8 +2104,8 @@
     "publishDraft": "Only ask the agent to publish after checking the draft and its audience. With Read and write access, publish_note takes id, version, visibility and publishedRevision from that draft. Use null for publishedRevision on first publication.",
     "restricted": "For restricted visibility, also send all handles in readers and coEditors from that version. Use an empty array for each empty list.",
     "title": "2. Set up your AI agent",
-    "before": "Add your token to your AI agent. In the header, replace {placeholder} with its value.",
-    "after": "Add your new token to your AI agent. It's already filled in in the header.",
+    "before": "Add your token to your AI agent. Replace {placeholder} with its value.",
+    "after": "Add your new token to your AI agent. It's already filled in in the configuration under “Other MCP clients”.",
     "plugin": "A plugin is available with skills for searching notes and turning your work into a draft. Run this command in a terminal to install it. Creating drafts requires a token with the “Drafts only” or “Read and write” permission.",
     "copyPlugin": "Copy the plugin command",
     "pluginConfigure": "Then run this command in Claude Code, enter your token, and restart Claude Code. The command above leaves the token out so that it doesn't stay in your command history.",
@@ -2106,11 +2115,16 @@
     "connectOnly": "To add only the connection without the plugin, set the environment variable {variable} to your token in a place like your shell profile, and run this command instead. Claude Code reads the token from the environment it starts in. In the Windows Command Prompt, replace ' with \".",
     "copyCommand": "Copy the connection command",
     "others": "Other MCP clients",
-    "http": "Add an HTTP (Streamable HTTP) server with this URL and header.",
-    "copyUrl": "Copy URL",
+    "config": "Copy this configuration into your MCP client's configuration file, such as mcp.json. If the file already has mcpServers, add only the knowledge entry inside it.",
+    "copyConfig": "Copy configuration",
+    "configKeys": "Some clients use different key names. If you can't connect, check your client's documentation for how to add an HTTP (Streamable HTTP) server.",
+    "configSecret": "The configuration contains your token, so don't paste it into a file you share with other people.",
     "copyHeader": "Copy header",
+    "verify": "Check the connection",
+    "verifyCall": "After saving the settings, ask your agent to call list_manual with locale set to en. If it returns a list of help pages (pages), the connection works. For a statistics-only token, call list_usage_metrics with no arguments instead. A list of metrics confirms the connection.",
+    "verifyUsage": "Save the token somewhere safe before reloading this page. Find the matching token ID in the list and check Last used. The time may stay the same for calls made close together.",
     "apiTitle": "Use notes from scripts and other systems (API)",
-    "api": "The same token also works for the REST API. Add an operation's path to this URL and send the same header as above.",
+    "api": "The same token also works for the REST API. Add an operation's path to this URL and send the header below it.",
     "copyApiUrl": "Copy API URL",
     "openSpec": "Open the API specification (OpenAPI)",
     "placeholder": "'<'token'>'"
@@ -2120,6 +2134,8 @@
     "back": "Back to settings",
     "guide": "Connect an AI agent such as Claude Code, and it can search notes to answer your questions and write up its work as notes.",
     "issued": "Your tokens",
+    "manage": "Manage existing tokens",
+    "id": "Token ID",
     "none": "No tokens.",
     "revokeUnused": "Revoke tokens you no longer use.",
     "permission": "Permissions",
@@ -2138,7 +2154,7 @@
   "RevertTokenWrites": {
     "title": "Undo writes by a token",
     "back": "Connect AI (MCP)",
-    "guide": "Undo everything written with the token “{name}”, returning each note to how it was before. Comments aren't included.",
+    "guide": "Undo writes by “{name}”. Uncheck any notes you want to keep. Comments aren't included.",
     "periods": "Time range",
     "period": {
       "hour": "Past hour",
@@ -2149,9 +2165,13 @@
     "none": "No writes to undo in this time range. Try a different range."
   },
   "RevertWrites": {
+    "changed": "The selected notes are no longer available. Check the updated list.",
+    "include": "Undo changes to {title} {opening} #{id}",
+    "target": "Undo changes",
+    "selected": "Undo selected writes",
     "failed": "Couldn't undo the writes. Try again.",
     "revert": "Undo all",
-    "confirmTitle": "Undo all of these writes?",
+    "confirmTitle": "Undo the selected writes?",
     "confirm": "{restore, plural, =0 {} one {# draft will return to how it was before. } other {# drafts will return to how they were before. }}{trash, plural, =0 {} one {# note created with the token will move to the trash. } other {# notes created with the token will move to the trash. }}{keep, plural, =0 {} one {# note edited afterward won't change.} other {# notes edited afterward won't change.}}",
     "undo": "The current content stays in the version history, and you can restore notes from the trash until they're permanently deleted.",
     "cancel": "Cancel",
@@ -2175,9 +2195,9 @@
   },
   "RevokeToken": {
     "failed": "Couldn't revoke the token. Try again.",
-    "revokeToken": "Revoke “{name}”",
+    "revokeToken": "Revoke “{name}” (token ID {id})",
     "revoke": "Revoke",
-    "confirmTitle": "Revoke “{name}”?",
+    "confirmTitle": "Revoke “{name}” (token ID {id})?",
     "guide": "AI agents and scripts that use this token lose access immediately. You can't undo this.",
     "cancel": "Cancel",
     "confirm": "Revoke"

@@ -35,8 +35,6 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { seenTarget } from './testing.js';
 
-let now = new Date('2026-12-15T10:00:00+09:00');
-
 /** ログインのセッションの Cookie の名前 */
 const SESSION_COOKIE = '__Host-knowledge-session';
 
@@ -46,6 +44,7 @@ const credential = (auth: string): Record<string, string> =>
 
 /** メモリーに持つ依存で API を組み立てる。ユーザーとトークンは発行の API がまだないので、テストから直接書く */
 function setup() {
+  let now = new Date('2026-12-15T10:00:00+09:00');
   const users = new MemoryUserRepository();
   const tokens = new MemoryApiTokenRepository(users);
   const sessions = new MemorySessionRepository(users);
@@ -193,6 +192,31 @@ function setup() {
     rollup,
   };
 }
+
+it('更新順の一覧は自分のブックマークと著者で絞ってからページを切る', async () => {
+  const s = setup();
+  const alice = s.user('alice').token();
+  const bob = s.user('bob').token();
+  const old = await s.createPublished(alice);
+  s.tick();
+  const recent = await s.createPublished(alice);
+  s.tick();
+  const unsaved = await s.createPublished(alice);
+  await s.bookmark(unsaved, alice);
+  const path = '/notes?scope=bookmarks&author=alice&limit=1';
+  expect(await (await s.send('GET', path, bob)).json()).toMatchObject({
+    notes: [],
+    nextCursor: null,
+  });
+  await s.bookmark(recent, bob);
+  s.tick();
+  await s.bookmark(old, bob);
+  await s.bookmark(await s.createPublished(bob), bob);
+  const first = (await (await s.send('GET', path, bob)).json()) as { nextCursor: string };
+  expect(first).toMatchObject({ notes: [{ id: recent }] });
+  const next = await s.send('GET', `${path}&cursor=${encodeURIComponent(first.nextCursor)}`, bob);
+  expect(await next.json()).toMatchObject({ notes: [{ id: old }], nextCursor: null });
+});
 
 describe('PUT / DELETE /notes/{id}/bookmark', () => {
   it('ほかの人のノートも自分のノートもブックマークでき、何度送っても同じ。GET /notes/{id} の bookmarked に出る', async () => {

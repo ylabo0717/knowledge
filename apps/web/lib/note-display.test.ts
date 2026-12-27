@@ -362,7 +362,7 @@ describe('ノートの表示', () => {
       kind: 'filtered',
       query: { ...base, target: 'withAttachments', match: 'hybrid', author: undefined, tag: 'csv' },
     });
-    // 並び順・タイトルのみ・期間・ブックマーク内は一覧では使わないので、欄・条件の表示・続きのリンクに持ち回らない
+    // 並び順・タイトルのみ・期間は一覧では使わないので、欄・条件の表示・続きのリンクに持ち回らない
     const start = searchPageStart({
       q: '',
       match: 'all',
@@ -375,10 +375,17 @@ describe('ノートの表示', () => {
     });
     expect(start).toEqual({
       kind: 'filtered',
-      query: { ...base, target: 'withAttachments', match: 'hybrid', author: 'sato-m', tag: 'csv' },
+      query: {
+        ...base,
+        target: 'withAttachments',
+        match: 'hybrid',
+        author: 'sato-m',
+        tag: 'csv',
+        scope: 'bookmarks',
+      },
     });
     expect(start.kind === 'filtered' && searchPath(start.query)).toBe(
-      '/search?q=&match=hybrid&author=sato-m&tag=csv&target=withAttachments',
+      '/search?q=&match=hybrid&author=sato-m&tag=csv&target=withAttachments&scope=bookmarks',
     );
   });
 

@@ -20,6 +20,7 @@ const draft = {
   coEditors: [],
   editing: null,
   hasUnpublishedChanges: true,
+  createdByType: 'human',
   lastEditedByType: 'human',
   acceptsComments: true,
   secrets: { findings: [], complete: true },

@@ -195,6 +195,7 @@ function toDraftOutput(draft: NoteDraft, secrets: SecretScan): z.input<typeof no
     version: draft.version,
     publishedRevision: draft.publishedRevision,
     hasUnpublishedChanges: draft.hasUnpublishedChanges,
+    createdByType: draft.createdByType,
     lastEditedByType: draft.lastEditedByType,
     acceptsComments: draft.acceptsComments,
     secrets,
@@ -262,11 +263,16 @@ function toConnectionsOutput({
   };
 }
 
-function toTrashedOutput({ note, provisionalTitle }: TrashListItem): z.input<typeof trashedNote> {
+function toTrashedOutput({
+  note,
+  provisionalTitle,
+  opening,
+}: TrashListItem): z.input<typeof trashedNote> {
   return {
     id: note.id,
     title: note.title,
     provisionalTitle,
+    opening,
     visibility: note.visibility,
     readers: note.readers,
     coEditors: note.coEditors,
@@ -298,11 +304,13 @@ export function notesRouter(deps: AppDeps) {
       .use(requireScope)
       .handler(async ({ context, input }) => {
         const { viewer } = context;
-        const [muted, readNoteIds] = await Promise.all([
+        const [muted, readNoteIds, noteIds] = await Promise.all([
           input.muted === 'hide' ? listMuted(deps, viewer) : undefined,
           input.unread === 'only' ? deps.views.readNoteIds(viewer.userId) : undefined,
+          input.scope === 'bookmarks' ? deps.bookmarks.noteIdsOf(viewer.userId) : undefined,
         ]);
         const page = await listNotes(deps, viewer, {
+          noteIds,
           publishedOnly: input.state === 'published',
           ownerHandle: input.author,
           tag: input.tag,

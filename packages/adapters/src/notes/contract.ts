@@ -386,6 +386,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           pinned: false,
           acceptsComments: true,
           status: 'normal',
+          createdByType: 'human',
           lastEditedByType: 'human',
           updatedAt: at,
         });
@@ -1865,6 +1866,36 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           ...sameTime.map((c) => c.id).toSorted((a, b) => (a < b ? 1 : -1)),
           oldest.id,
         ]);
+      });
+
+      it('指定した ID と持ち主と閲覧権限で絞ってからページを切る。空の ID 一覧には何も返さない', async () => {
+        const f = await create();
+        const tag = ownTag();
+        const visible = await tagged(
+          f,
+          [tag],
+          {},
+          { at: new Date('2026-11-21T09:00:00.000+09:00') },
+        );
+        await tagged(f, [tag]);
+        const hidden = await tagged(f, [tag], { visibility: 'private' });
+        const other = await tagged(f, [tag], { ownerId: f.other.id });
+        const base = query(f, {
+          tag,
+          ownerHandle: f.owner.handle,
+          readableBy: f.other.id,
+          limit: 1,
+        });
+        expect(await f.repository.list({ ...base, noteIds: [] })).toEqual({
+          notes: [],
+          next: null,
+        });
+        const page = await f.repository.list({
+          ...base,
+          noteIds: [visible.id, hidden.id, other.id],
+        });
+        expect(idsOf(page)).toEqual([visible.id]);
+        expect(page.next).toBeNull();
       });
 
       it('limit 件ずつ返し、続きがあれば next の位置から次のページを返す。最後のページの next は null', async () => {
@@ -4118,6 +4149,8 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           {
             id: made.id,
             title: 'AI が作った',
+            body: '',
+            updatedAt: minutes(6),
             createdByType: 'agent',
             editing: false,
             latestRevision: 1,
@@ -4130,6 +4163,8 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           {
             id: edited.id,
             title: '版 5 の題',
+            body: '',
+            updatedAt: minutes(5),
             createdByType: 'human',
             editing: false,
             latestRevision: 5,

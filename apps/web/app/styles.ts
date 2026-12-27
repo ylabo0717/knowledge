@@ -87,7 +87,7 @@ export const staleNotice =
 
 /** コピーして使う値（トークン、MCP のつなぎ方）。1 回の操作で全体を選べるようにし、手でもコピーしやすくする */
 export const copyValue =
-  'wrap-anywhere select-all rounded-tag border border-border bg-bg px-2 py-1 font-mono';
+  'wrap-anywhere whitespace-pre-wrap select-all rounded-tag border border-border bg-bg px-2 py-1 font-mono';
 
 /** 補足の説明 */
 export const hint = 'text-meta text-muted';
