@@ -62,7 +62,7 @@ it('書きかけを残す画面は、開き直しても作り直さない', asyn
   expect(document.body.textContent).toBe('書きかけ');
 });
 
-it('どのページも、中身をこの部品（SkeletonWhenSlow）か FreshOnOpen に入れ、作り直さないのは読む画面だけにする', () => {
+it('どのページも、中身をこの部品（SkeletonWhenSlow）か FreshOnOpen に入れ、書きかけを残すのはコメントと管理用の文面だけにする', () => {
   // 状態を持つ部品がないか、ログインの前後にページごと読み込み直すので、残った画面を開き直すことがない
   const exempt = [
     'login/link/page.tsx',
@@ -82,6 +82,14 @@ it('どのページも、中身をこの部品（SkeletonWhenSlow）か FreshOnO
       .sort(),
   ).toEqual(exempt);
   expect(
-    pages.filter(({ source }) => /\bkeepsInput\b/.test(source)).map(({ path }) => path),
-  ).toEqual(['notes/[id]/page.tsx']);
+    pages
+      .filter(({ source }) => /\bkeepsInput\b/.test(source))
+      .map(({ path }) => path)
+      .sort(),
+  ).toEqual([
+    'admin/settings/about/page.tsx',
+    'admin/settings/announcement/page.tsx',
+    'admin/settings/mail-templates/[kind]/page.tsx',
+    'notes/[id]/page.tsx',
+  ]);
 });

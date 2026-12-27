@@ -17,9 +17,9 @@ import {
 } from '../../../../../lib/api';
 import { type ApiErrorMessage, useApiErrorMessage } from '../../../../../lib/api-error-message';
 import { UnsavedMark } from '../../../../../lib/unsaved-mark';
-import { useConfirmLeave } from '../../../../../lib/use-confirm-leave';
 import { Failure } from '../../../../failure-message';
 import { card, hint } from '../../../../styles';
+import { useDraftLeave } from '../../settings-draft';
 import { SettingsFrame } from '../../settings-frame';
 
 const locales = localeSchema.options;
@@ -47,7 +47,7 @@ export function MailTemplateForm({ initial }: { initial: MailTemplate }) {
   const [saved, setSaved] = useState(keyOf(initial));
   const [written, setWritten] = useState<string | null>(keyOf(initial));
   const changed = written !== saved;
-  useConfirmLeave(() => (changed ? t('leave') : null));
+  useDraftLeave(changed, t('leave'));
   const texts = resets === 0 ? initial : initial.defaults;
 
   const read = (data: FormData): Written => {

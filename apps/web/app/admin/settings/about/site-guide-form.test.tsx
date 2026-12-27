@@ -7,7 +7,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../../i18n/testing';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
+const router = vi.hoisted(() => ({ bfcacheId: 'first', refresh: () => {} }));
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
+
+import { SettingsDraft } from '../settings-draft';
+
 const update = vi.hoisted(() => vi.fn());
 const preview = vi.hoisted(() => vi.fn(async () => ({ html: '<p>変換した案内</p>' })));
 vi.mock('../../../../lib/api', () => ({
@@ -25,10 +29,12 @@ const open = (locale: 'ja' | 'en') =>
   act(async () =>
     root.render(
       <WithMessages key={locale} locale={locale}>
-        <SiteGuideForm
-          initial={{ ...opened, defaults }}
-          writer={{ userId: 'u-1', editorMode: 'source', fileMaxMib: 100 }}
-        />
+        <SettingsDraft>
+          <SiteGuideForm
+            initial={{ ...opened, defaults }}
+            writer={{ userId: 'u-1', editorMode: 'source', fileMaxMib: 100 }}
+          />
+        </SettingsDraft>
       </WithMessages>,
     ),
   );
@@ -40,6 +46,7 @@ beforeEach(async () => {
     addEventListener: () => {},
     removeEventListener: () => {},
   }));
+  router.bfcacheId = 'first';
   update.mockReset().mockImplementation(async ({ ja, en }) => ({ ja, en, defaults }));
   root = createRoot(document.body.appendChild(document.createElement('div')));
   await open('ja');
@@ -68,6 +75,14 @@ const selected = (tabs = '編集する言語') =>
   document.querySelector(`[aria-label="${tabs}"] [aria-selected=true]`)?.textContent;
 
 describe('SiteGuideForm', () => {
+  it('リンクで開き直したときにも書きかけの案内を残す', async () => {
+    await write('日本語の案内', '新しい決まり');
+    router.bfcacheId = 'second';
+    await open('ja');
+    expect(written('日本語の案内')).toBe('新しい決まり');
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('未保存の文面を残したままほかのページへの移動を取り消せる', async () => {
     await write('日本語の案内', '新しい決まり');
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);

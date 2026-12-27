@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 
 import { ORPCError } from '@orpc/client';
-import { act } from 'react';
+import { Activity, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../../i18n/testing';
 
+const router = vi.hoisted(() => ({ bfcacheId: 'first' }));
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
 const update = vi.hoisted(() => vi.fn());
 const read = vi.hoisted(() => vi.fn());
 vi.mock('../../../../lib/api', () => ({
@@ -13,11 +15,13 @@ vi.mock('../../../../lib/api', () => ({
 }));
 
 import { asksBeforeUnload } from '../../../../lib/testing/asks-before-unload';
+import { SettingsDraft } from '../settings-draft';
 import { AnnouncementForm } from './announcement-form';
 
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  router.bfcacheId = 'first';
   update.mockReset();
   read.mockReset().mockResolvedValue({ announcement: null });
   root = createRoot(document.body.appendChild(document.createElement('div')));
@@ -28,11 +32,15 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-const show = (message: string, expiresAt?: string) =>
+const show = (message: string, expiresAt?: string, userId = 'alice', visible = true) =>
   act(async () =>
     root.render(
       <WithMessages>
-        <AnnouncementForm initial={{ message, expiresAt }} />
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <SettingsDraft key={userId}>
+            <AnnouncementForm initial={{ message, expiresAt }} />
+          </SettingsDraft>
+        </Activity>
       </WithMessages>,
     ),
   );
@@ -54,7 +62,68 @@ const changeEnd = (value: string) =>
     field?.dispatchEvent(new Event('input', { bubbles: true }));
   });
 
+const values = () => [
+  document.querySelector('textarea')?.value,
+  document.querySelector<HTMLInputElement>('input[name="expiresAt"]')?.value,
+];
 describe('AnnouncementForm', () => {
+  it('履歴で戻ってからリンクで開き直しても書きかけと比較元を残し、保存した後は最新の設定を読む', async () => {
+    await show('最初');
+    await type('編集中');
+    await changeEnd('2031-12-25T18:30');
+    await show('最初', undefined, 'alice', false);
+    router.bfcacheId = 'second';
+    await show('ほかの画面で変更');
+    expect(values()).toEqual(['編集中', '2031-12-25T18:30']);
+    expect(update).not.toHaveBeenCalled();
+    update.mockResolvedValueOnce({ message: '編集中', expiresAt: '2031-12-25T09:30:00.000Z' });
+    await save();
+    expect(update).toHaveBeenCalledWith({
+      message: '編集中',
+      expiresAt: '2031-12-25T09:30:00.000Z',
+      base: { message: '最初', expiresAt: undefined },
+    });
+    expect(asksBeforeUnload()).toBe(false);
+    router.bfcacheId = 'third';
+    await show('別の設定');
+    expect(values()).toEqual(['別の設定', '']);
+  });
+  it('終了日時だけを入力したときも、ほかの画面の変更で元の文を書き換えない', async () => {
+    await show('最初');
+    await changeEnd('2031-12-25T18:30');
+    await show('最初', undefined, 'alice', false);
+    router.bfcacheId = 'second';
+    await show('別の文');
+    expect(values()).toEqual(['最初', '2031-12-25T18:30']);
+  });
+  it('別の利用者になってから元の利用者で開き直しても前の文と期限を見せない', async () => {
+    await show('最初');
+    await type('編集中');
+    await changeEnd('2031-12-25T18:30');
+    for (const userId of ['bob', 'alice']) {
+      await show('現在の文', undefined, userId);
+      expect(values()).toEqual(['現在の文', '']);
+      expect(asksBeforeUnload()).toBe(false);
+    }
+    expect(update).not.toHaveBeenCalled();
+  });
+  it('移動の確認で破棄を選んだら戻っても書きかけを見せない', async () => {
+    vi.stubGlobal(
+      'confirm',
+      vi.fn(() => true),
+    );
+    await show('最初');
+    await type('編集中');
+    await changeEnd('2031-12-25T18:30');
+    const link = document.body.appendChild(document.createElement('a'));
+    link.href = '/admin/settings/about';
+    link.onclick = (event) => event.preventDefault();
+    await act(async () => link.click());
+    expect(values()).toEqual(['最初', '']);
+    expect(asksBeforeUnload()).toBe(false);
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('日本時間で終了日時だけを変更して保存し、期限を外すこともできる', async () => {
     const message = '休止';
     const first = { message, expiresAt: '2031-01-01T15:00:00.000Z' };

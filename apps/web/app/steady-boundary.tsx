@@ -12,7 +12,7 @@ interface BoundaryProps {
 
 /**
  * ページの中身を置く所。開き直すたびに中身を作り直し、いま届いた値で始める（FreshOnOpen）。
- * 書きかけの入力（コメント）が中にあるページは、keepsInput で作り直さない。そのページで届いた値を状態に持つ部品は、lib/server-value.ts を使う
+ * 書きかけの入力（コメントと管理用の文面）が中にあるページは、keepsInput で作り直さない。そのページで届いた値を状態に持つ部品は、lib/server-value.ts を使う
  */
 export function SteadyBoundary({
   keepsInput = false,

@@ -10,22 +10,31 @@ import type { MailTemplate } from '../../../../../lib/api';
 const api = vi.hoisted(() => ({ update: vi.fn(), preview: vi.fn() }));
 vi.mock('../../../../../lib/api', () => ({ browserApi: { admin: { mailTemplates: api } } }));
 
+const router = vi.hoisted(() => ({ bfcacheId: 'first' }));
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
+
+import { SettingsDraft } from '../../settings-draft';
 import { MailTemplateForm } from './mail-template-form';
 
 let root: Root;
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  router.bfcacheId = 'first';
   api.update.mockReset();
   api.preview.mockReset();
   root = createRoot(document.body.appendChild(document.createElement('div')));
-  await act(async () =>
+  await open();
+});
+const open = () =>
+  act(async () =>
     root.render(
       <WithMessages>
-        <MailTemplateForm initial={opened} />
+        <SettingsDraft>
+          <MailTemplateForm initial={opened} />
+        </SettingsDraft>
       </WithMessages>,
     ),
   );
-});
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.replaceChildren();
@@ -65,6 +74,16 @@ const save = () => act(async () => document.querySelector('form')?.requestSubmit
 const alertText = () => document.querySelector('[role=alert]')?.textContent;
 
 describe('MailTemplateForm', () => {
+  it('リンクで開き直したときにも書きかけの件名と本文を残す', async () => {
+    await type('ja.subject', '新しい件名');
+    await type('en.text', 'Body {{code}}');
+    router.bfcacheId = 'second';
+    await open();
+    expect(field('ja.subject')?.value).toBe('新しい件名');
+    expect(field('en.text')?.value).toBe('Body {{code}}');
+    expect(api.update).not.toHaveBeenCalled();
+  });
+
   it('未保存の文面を残したままほかのページへの移動を取り消せる', async () => {
     await type('ja.text', '続き');
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);

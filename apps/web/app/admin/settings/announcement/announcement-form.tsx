@@ -10,8 +10,8 @@ import { siteAnnouncement } from '../../../../lib/announcement';
 import { type AnnouncementSettings, browserApi } from '../../../../lib/api';
 import { UnsavedMark } from '../../../../lib/unsaved-mark';
 import { useAnnouncementExpired } from '../../../../lib/use-announcement-expired';
-import { useConfirmLeave } from '../../../../lib/use-confirm-leave';
 import { hint } from '../../../styles';
+import { useDraftLeave } from '../settings-draft';
 import { SettingsFrame } from '../settings-frame';
 
 // datetime-local に渡す日時は、管理者の端末の時間帯によらず日本時間にそろえる
@@ -31,7 +31,7 @@ export function AnnouncementForm({ initial }: { initial: AnnouncementSettings })
   const expired = useAnnouncementExpired(savedSettings.expiresAt);
   const changed =
     written.trim() !== savedSettings.message || end !== japanTime(savedSettings.expiresAt);
-  useConfirmLeave(() => (changed ? t('leave') : null));
+  useDraftLeave(changed, t('leave'));
   return (
     <SettingsFrame<AnnouncementSettings, AnnouncementSettings>
       initial={initial}

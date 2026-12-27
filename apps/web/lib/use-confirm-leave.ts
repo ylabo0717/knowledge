@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent } from 'react';
 import { opensInThisTab } from './same-tab-click';
 
-export function useConfirmLeave(message: () => string | null) {
+export function useConfirmLeave(message: () => string | null, onDiscard?: () => void) {
+  const discard = useEffectEvent(() => onDiscard?.());
   const readMessage = useEffectEvent(message);
   useEffect(() => {
     function check(event: MouseEvent) {
@@ -15,7 +16,10 @@ export function useConfirmLeave(message: () => string | null) {
       )
         return;
       const message = readMessage();
-      if (message && !window.confirm(message)) {
+      if (!message) return;
+      if (window.confirm(message)) {
+        discard();
+      } else {
         event.preventDefault();
         event.stopPropagation();
       }

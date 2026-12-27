@@ -16,10 +16,10 @@ import {
 import { type ApiErrorMessage, useApiErrorMessage } from '../../../../lib/api-error-message';
 import { attachmentsSettled, type WaitingAttachments } from '../../../../lib/autosave';
 import { UnsavedMark } from '../../../../lib/unsaved-mark';
-import { useConfirmLeave } from '../../../../lib/use-confirm-leave';
 import { MarkdownEditor } from '../../../notes/markdown-editor';
 import { NoteBody } from '../../../notes/note-body';
 import { hint } from '../../../styles';
+import { useDraftLeave } from '../settings-draft';
 import { SettingsFrame } from '../settings-frame';
 
 const locales = localeSchema.options;
@@ -70,7 +70,7 @@ export function SiteGuideForm({ initial, writer }: { initial: SiteGuideSettings;
       : errorMessage(error, fallback);
 
   const changed = keyOf(texts) !== saved || locales.some(waiting);
-  useConfirmLeave(() => (changed ? t('leave') : null));
+  useDraftLeave(changed, t('leave'));
   return (
     <SettingsFrame<SiteGuideMarkdown, SiteGuideSettings>
       initial={initial}
