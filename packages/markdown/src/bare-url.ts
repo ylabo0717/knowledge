@@ -145,6 +145,18 @@ export function sourceLength(raw: string, text: string): number {
   const encoded = /\\[^\r\n]|&(?:#\d{1,7}|#x[\da-f]{1,6}|[\da-z]{1,31});/iy;
   let at = 0;
   for (let i = 0; i < text.length; ) {
+    // 段落内の改行の前後では、パーサーが行末の空白や引用・リストの行頭を除く。
+    if (text[i] === '\n' || text[i] === '\r') {
+      while (raw[at] === ' ' || raw[at] === '\t') at++;
+      if (raw[at] === text[i]) {
+        at++;
+        i++;
+        if (raw[at - 1] !== '\r' || raw[at] !== '\n') {
+          while (raw[at] === ' ' || raw[at] === '\t' || raw[at] === '>') at++;
+        }
+        continue;
+      }
+    }
     encoded.lastIndex = at;
     const token = encoded.exec(raw)?.[0];
     const decoded = token && decodeString(token);

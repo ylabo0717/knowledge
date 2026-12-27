@@ -129,3 +129,16 @@ it('角かっこ内でリンクになった方だけを置換し、文字参照�
   expect(md).toContain('[添付](./files/2-b.txt)');
   expect(files.size).toBe(3);
 });
+
+it.each(['> [資料\n> ', '- [資料\n  ', '[資料 \n', '> - [資料\r\n>   '])(
+  '折り返した行の添付を落とさず原文を残す %j',
+  async (prefix) => {
+    const { deps, note, upload, download } = setup();
+    const url = deps.webOrigin + (await upload('a.txt', 'A'));
+    await note(`${prefix}${url}を参照]`);
+    const files = await download('all');
+    const md = [...files.entries()].find(([path]) => path.endsWith('README.md'))?.[1].text;
+    expect(md).toContain(`${prefix}[files/1-a.txt](./files/1-a.txt)を参照]`);
+    expect(files.size).toBe(2);
+  },
+);

@@ -106,6 +106,10 @@ async function* entries(deps: Deps, viewer: Viewer, notes: AsyncIterable<NoteDra
     let start = 0;
     countEntry();
     for (const link of links) {
+      if (!link.range) {
+        omitted.add(link.url);
+        continue;
+      }
       let path = paths.get(link.id);
       if (path === undefined) {
         const file = await readAttachment(deps, viewer, link.id);
@@ -123,10 +127,10 @@ async function* entries(deps: Deps, viewer: Viewer, notes: AsyncIterable<NoteDra
       if (!path) omitted.add(link.url);
       const target = path ? `./${path}${new URL(link.url).hash}` : link.url;
       parts.push(
-        note.body.slice(start, link.from),
-        link.bare && path ? `[${path}](${target})` : target,
+        note.body.slice(start, link.range.from),
+        link.range.bare && path ? `[${path}](${target})` : target,
       );
-      start = link.to;
+      start = link.range.to;
     }
     parts.push(note.body.slice(start));
     const meta = {

@@ -1317,10 +1317,8 @@ function noteParser(source?: string) {
 /** 元の Markdown のうち、添付へのリンク先だけを差し替える範囲。裸の URL はリンク記法に変える。 */
 export interface AttachmentLink {
   id: string;
-  from: number;
-  to: number;
-  bare: boolean;
   url: string;
+  range: { from: number; to: number; bare: boolean } | null;
 }
 
 export function attachmentLinks(markdown: string, origin: string): AttachmentLink[] {
@@ -1330,15 +1328,19 @@ export function attachmentLinks(markdown: string, origin: string): AttachmentLin
     if (node.type !== 'link' && node.type !== 'image' && node.type !== 'definition') return;
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
-    if (start === undefined || end === undefined || !node.url.includes('/files/')) return;
+    if (!node.url.includes('/files/')) return;
     const url = URL.parse(node.url, origin);
     if (!url || url.origin !== origin || url.username || url.password) return;
     const id = FILE_PATH.exec(url.pathname)?.[1];
     if (!id) return;
+    // 書き換える範囲を確定できないときも、同梱しなかった URL を呼び出し元に返す。
+    const link: AttachmentLink = { id, url: url.href, range: null };
+    links.push(link);
+    if (start === undefined || end === undefined) return;
     const source = markdown.slice(start, end);
     const bare = node.type === 'link' && !source.startsWith('[');
     if (bare) {
-      links.push({ id, from: start, to: end, bare, url: url.href });
+      link.range = { from: start, to: end, bare };
       return;
     }
     const marker = node.type === 'definition' ? ']:' : '](';
@@ -1349,9 +1351,9 @@ export function attachmentLinks(markdown: string, origin: string): AttachmentLin
     const from = start + at + 2 + prefix.length;
     const length = sourceLength(markdown.slice(from, end), node.url);
     if (length < 0) return;
-    links.push({ id, from, to: from + length, bare, url: url.href });
+    link.range = { from, to: from + length, bare };
   });
-  return links.sort((a, b) => a.from - b.from);
+  return links.sort((a, b) => (a.range?.from ?? -1) - (b.range?.from ?? -1));
 }
 
 export async function renderNote(
