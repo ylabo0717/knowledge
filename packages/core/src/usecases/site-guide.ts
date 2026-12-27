@@ -1,11 +1,7 @@
-import {
-  type AttachmentWriter,
-  attachmentIdsIn,
-  newAttachmentWriters,
-} from '../domain/attachment.js';
+import { type AttachmentWriter, attachmentIdsIn } from '../domain/attachment.js';
 import { type Locale, locales } from '../domain/locale.js';
 import type { Viewer } from '../domain/note.js';
-import { SITE_GUIDE_TEMPLATES, type SiteGuide, type SiteGuideText } from '../domain/site-guide.js';
+import { SITE_GUIDE_TEMPLATES, type SiteGuide } from '../domain/site-guide.js';
 import type { Clock, MarkdownRenderer, SettingGroupRepository } from '../ports/index.js';
 import { isAdmin } from './admin.js';
 import { NOTHING_TO_LINK } from './manual.js';
@@ -16,7 +12,10 @@ interface SiteGuideDeps {
 }
 
 /** 読む画面に出す案内。updatedAt は管理者が最後に変えた日時で、ひな形のままなら null */
-export type SiteGuidePage = Pick<SiteGuideText, 'html'> & { updatedAt: string | null };
+export interface SiteGuidePage {
+  html: string;
+  updatedAt: string | null;
+}
 
 /**
  * 「このサイトについて」を読む関数を作る。管理者が書いた言語はその案内を、ほかはひな形を返す。
@@ -25,18 +24,19 @@ export type SiteGuidePage = Pick<SiteGuideText, 'html'> & { updatedAt: string | 
 export function siteGuideReader(
   deps: SiteGuideDeps & { markdown: MarkdownRenderer },
 ): (locale: Locale) => Promise<SiteGuidePage> {
-  const templates = new Map<Locale, string>();
+  const templates = new Map<Locale, SiteGuidePage>();
   return async (locale) => {
     const written = (await deps.settingGroups.get('siteGuide'))?.texts[locale];
     if (written !== undefined) return { html: written.html, updatedAt: written.updatedAt };
     const known = templates.get(locale);
-    if (known !== undefined) return { html: known, updatedAt: null };
+    if (known !== undefined) return known;
     const rendered = await deps.markdown.render(SITE_GUIDE_TEMPLATES[locale], NOTHING_TO_LINK);
     if (rendered === null) {
       throw new Error(`「このサイトについて」のひな形を変換できない: ${locale}`);
     }
-    templates.set(locale, rendered.html);
-    return { html: rendered.html, updatedAt: null };
+    const page = { html: rendered.html, updatedAt: null };
+    templates.set(locale, page);
+    return page;
   };
 }
 
@@ -92,7 +92,7 @@ export async function updateSiteGuide(
     if (same(current, next)) return { kind: 'saved', view: current };
     if (!same(current, base)) return { kind: 'changed', current };
     const at = deps.clock.now();
-    const files = filesAfter(stored, current, next, viewer.userId);
+    const files = filesAfter(stored, next, viewer.userId);
     const texts: SiteGuide['texts'] = {};
     for (const locale of locales) {
       const markdown = next[locale];
@@ -127,14 +127,14 @@ export async function updateSiteGuide(
 /** 変えたあとの本文が使うファイル。前からあるものは書き入れた人をそのまま残し、新しく入ったものは writerId の人が書き入れたとする */
 function filesAfter(
   stored: SiteGuide | null,
-  current: SiteGuideMarkdown,
   next: SiteGuideMarkdown,
   writerId: string,
 ): AttachmentWriter[] {
-  const joined = (texts: SiteGuideMarkdown) => locales.map((l) => texts[l]).join('\n');
-  const used = attachmentIdsIn(joined(next));
-  return [
-    ...(stored?.files ?? []).filter((file) => used.includes(file.attachmentId)),
-    ...newAttachmentWriters(joined(current), joined(next), writerId),
-  ];
+  return attachmentIdsIn(locales.map((l) => next[l]).join('\n')).map(
+    (attachmentId) =>
+      stored?.files.find((file) => file.attachmentId === attachmentId) ?? {
+        attachmentId,
+        writerId,
+      },
+  );
 }

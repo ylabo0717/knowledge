@@ -121,13 +121,16 @@ function withoutMetadata(bytes: Uint8Array, contentType: string): Uint8Array | n
   return image === null ? bytes : stripImageMetadata(bytes, image);
 }
 
+/** 添付を読めるかを確かめるのに使う接続口 */
+type ReadableDeps = Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments' | 'settingGroups'>;
+
 /**
  * viewer が読めるファイルの情報。読めなければ、あるかどうかを知らせないよう、ないときと同じく null。
  * 読めるのは、上げた本人と、上げた人が自分で書き入れたノートの本文（isAttachmentListedFor）か、上げた人の削除していないコメントが使い、
  * そのノートを viewer が読めるときと、上げた管理者が自分で「このサイトについて」に書き入れたとき。ほかの人がノートやコメントに ID を書いても数えない（ID を知っているだけで読めないように）
  */
 async function findReadable(
-  deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments' | 'settingGroups'>,
+  deps: ReadableDeps,
   viewer: Viewer,
   id: string,
 ): Promise<Attachment | null> {
@@ -178,7 +181,7 @@ export type ReadVideoPartResult =
  * 読める人は readAttachment と同じ。読めないか、動画でなければ null
  */
 export async function readVideoPart(
-  deps: Pick<AttachmentDeps, 'attachments' | 'storage' | 'notes' | 'comments' | 'settingGroups'>,
+  deps: ReadableDeps & Pick<AttachmentDeps, 'storage'>,
   viewer: Viewer,
   id: string,
   range: RequestedRange,
@@ -215,7 +218,7 @@ async function readBody(storage: ObjectStorage, id: string, storageKey: string, 
  * 読めなければ、あるかどうかを知らせないよう、ないときと同じく null
  */
 export async function readAttachment(
-  deps: Pick<AttachmentDeps, 'attachments' | 'storage' | 'notes' | 'comments' | 'settingGroups'>,
+  deps: ReadableDeps & Pick<AttachmentDeps, 'storage'>,
   viewer: Viewer,
   id: string,
   variant?: AttachmentVariant,
@@ -229,7 +232,7 @@ export async function readAttachment(
 
 /** readAttachment で読めるか。本体は取りに行かない */
 export async function canReadAttachment(
-  deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments' | 'settingGroups'>,
+  deps: ReadableDeps,
   viewer: Viewer,
   id: string,
   variant?: AttachmentVariant,
@@ -239,7 +242,7 @@ export async function canReadAttachment(
 
 /** 読める添付と、その保存先のキーと種類。読めないか、variant がなければ null */
 async function findSource(
-  deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments' | 'settingGroups'>,
+  deps: ReadableDeps,
   viewer: Viewer,
   id: string,
   variant?: AttachmentVariant,
@@ -274,7 +277,7 @@ async function findVariant(
  * 文字は readAttachmentText で読む。当てはまらない種類ではどちらも null
  */
 export async function getAttachment(
-  deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments' | 'settingGroups'>,
+  deps: ReadableDeps,
   viewer: Viewer,
   id: string,
 ): Promise<{
@@ -296,7 +299,7 @@ export async function getAttachment(
  * 読める人は readAttachment と同じ。文字がまだないか、読めないファイルなら text は null
  */
 export async function readAttachmentText(
-  deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments' | 'settingGroups'>,
+  deps: ReadableDeps,
   viewer: Viewer,
   id: string,
   range: { offset: number; limit: number },

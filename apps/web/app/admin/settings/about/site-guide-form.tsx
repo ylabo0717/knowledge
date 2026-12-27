@@ -14,9 +14,9 @@ import {
   type SiteGuideSettings,
 } from '../../../../lib/api';
 import { type ApiErrorMessage, useApiErrorMessage } from '../../../../lib/api-error-message';
-import type { WaitingAttachments } from '../../../../lib/autosave';
+import { attachmentsSettled, type WaitingAttachments } from '../../../../lib/autosave';
 import { UnsavedMark } from '../../../../lib/unsaved-mark';
-import { MarkdownEditor, type MarkdownEditorHandle } from '../../../notes/markdown-editor';
+import { MarkdownEditor } from '../../../notes/markdown-editor';
 import { NoteBody } from '../../../notes/note-body';
 import { hint } from '../../../styles';
 import { SettingsFrame } from '../settings-frame';
@@ -44,7 +44,7 @@ export function SiteGuideForm({ initial, writer }: { initial: SiteGuideSettings;
   const [attachments, setAttachments] = useState({ ja: SETTLED, en: SETTLED });
   /** 初期の文面に戻した回数。戻すたびに、初期の文面を入れて欄を作り直す */
   const [resets, setResets] = useState({ ja: 0, en: 0 });
-  const waiting = (l: Locale) => attachments[l].uploading + attachments[l].failed > 0;
+  const waiting = (l: Locale) => !attachmentsSettled(attachments[l]);
 
   const read = (data: FormData): { settings: SiteGuideMarkdown } | { error: string } => {
     const unsettled = locales.find(waiting);
@@ -102,7 +102,6 @@ export function SiteGuideForm({ initial, writer }: { initial: SiteGuideSettings;
               <GuideBody
                 key={resets[l]}
                 label={t(`body.${l}`)}
-                initial={texts[l]}
                 markdown={texts[l]}
                 writer={writer}
                 uploading={attachments[l].uploading}
@@ -138,7 +137,6 @@ export function SiteGuideForm({ initial, writer }: { initial: SiteGuideSettings;
 /** 1 つの言語の本文の欄。ノートと同じエディターとプレビューで書く */
 function GuideBody({
   label,
-  initial,
   markdown,
   writer,
   uploading,
@@ -146,14 +144,12 @@ function GuideBody({
   onUploadsChange,
 }: {
   label: string;
-  initial: string;
   markdown: string;
   writer: Writer;
   uploading: number;
   onChange: (text: string) => void;
   onUploadsChange: (attachments: WaitingAttachments) => void;
 }) {
-  const editor = useRef<MarkdownEditorHandle>(null);
   const editorArea = useRef<HTMLDivElement>(null);
   // もう一方の言語のプレビューと、見出しや脚注の id を重ねない
   const previewIdPrefix = `guide-preview-${useId().replace(/[^A-Za-z0-9]/g, '')}-`;
@@ -169,11 +165,11 @@ function GuideBody({
     >
       <div ref={editorArea} className="contents">
         <MarkdownEditor
-          ref={editor}
+          ref={null}
           writer={writer.userId}
           fileMaxMib={writer.fileMaxMib}
           label={label}
-          initialDoc={initial}
+          initialDoc={markdown}
           mode={writer.editorMode}
           readOnly={false}
           onChange={onChange}
