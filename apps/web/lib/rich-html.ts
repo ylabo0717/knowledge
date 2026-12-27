@@ -329,6 +329,8 @@ export function settleHtml(body: HTMLElement, origin: string): void {
   for (const element of body.querySelectorAll('[style]')) {
     if (HIDING.test(element.getAttribute('style') ?? '')) element.remove();
   }
+  // app/styles.ts の searchMark が付けた検索の一致は、書いた人の強調ではないので文字だけを残す。
+  for (const hit of body.querySelectorAll('mark.search-match')) unwrap(hit);
   restoreWord(body);
   restoreSpanStyles(body);
   // Google ドキュメントは、全体を太字でない b で包む

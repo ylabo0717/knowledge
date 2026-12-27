@@ -58,7 +58,7 @@ const pre: Handle = (state, node) => {
   return code;
 };
 
-/** 整えた HTML を Markdown の木にする。下線と蛍光ペンは、同じ意味の記法がないので文字だけにする */
+/** 整えた HTML を Markdown の木にする。下線は文字だけにし、蛍光ペンは太字で示す */
 const treeOf = (body: HTMLElement): Root =>
   toMdast(fromDom(body), {
     // Word の条件付きコメントなど
@@ -66,7 +66,7 @@ const treeOf = (body: HTMLElement): Root =>
     handlers: {
       pre,
       u: (state, node) => state.all(node),
-      mark: (state, node) => state.all(node),
+      mark: defaultHandlers.strong,
       'tex-math': (_state, { children: [tex] }) => ({
         type: 'inlineCode',
         value: tex?.type === 'text' ? tex.value : '',

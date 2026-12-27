@@ -1,6 +1,7 @@
 'use client';
 
 import { startCompletion } from '@codemirror/autocomplete';
+import { undo } from '@codemirror/commands';
 import type { EditorState, Extension, Range, StateCommand } from '@codemirror/state';
 import {
   Decoration,
@@ -419,7 +420,12 @@ export function tableOfferBar(onHost: (host: TableOfferHost | null) => void): Ex
     let shown: TableOffer | null = null;
     const show = (state: EditorState) => {
       const offer = state.field(tableOffer);
-      if (offer === null || offer.rows === shown?.rows) return;
+      if (
+        offer === null ||
+        offer === shown ||
+        (offer.kind === 'cells' && shown?.kind === 'cells' && offer.rows === shown.rows)
+      )
+        return;
       shown = offer;
       onHost({ dom, view, offer });
     };
@@ -441,12 +447,14 @@ export function tableOfferBar(onHost: (host: TableOfferHost | null) => void): Ex
 }
 
 /** 案内の行と列の数（「3行×2列」） */
-export const tableOfferSize = ({ rows }: TableOffer, t: Words<'BodyEditor'>) =>
-  t('tableSize', { rows: rows.length, columns: rows[0]?.length ?? 0 });
+export const tableOfferSize = (
+  { rows }: Extract<TableOffer, { kind: 'cells' }>,
+  t: Words<'BodyEditor'>,
+) => t('tableSize', { rows: rows.length, columns: rows[0]?.length ?? 0 });
 
 /**
  * セルの範囲を貼ったときの「表にする」の案内。「表にする」は 1 行目を見出しにするかを「1行目を見出しに」で選ぶ（はじめは見出しにする）。
- * 「そのまま」は原文を残して閉じる。マウスで押しても本文からフォーカスを移さない。キーボードでは本文で Alt+F10 を押すと入り、Esc で閉じて本文に戻る
+ * 「そのまま」は原文を残して閉じる。変換の結果には「原文に戻す」を付け、1 列を文字で貼ったときは結果だけを知らせる。マウスで押しても本文からフォーカスを移さない。キーボードでは本文で Alt+F10 を押すと入り、Esc で閉じて本文に戻る
  */
 export function TableOfferBar({
   host: { view, offer },
@@ -472,20 +480,40 @@ export function TableOfferBar({
         run(dismissTableOffer);
       }}
     >
-      <ToolbarButton onClick={() => run(convertTableOffer(header))}>
-        {/* 狭い画面では 3 つのボタンの名前だけで幅を使い切るので、アイコンを出さない */}
-        <TableIcon className="max-sm:hidden" />
-        {t('toTable', { offer: tableOfferSize(offer, t) })}
-      </ToolbarButton>
-      <ToolbarToggle pressed={header} onPressedChange={setHeader}>
-        {/* 押してあるかを色のほかに印でも見せる。幅を変えないよう、外しても場所を残す */}
-        <CheckIcon className={header ? undefined : 'invisible'} />
-        {t('header')}
-      </ToolbarToggle>
-      <ToolbarButton title={t('keepTextHint')} onClick={() => run(dismissTableOffer)}>
-        <XIcon className="max-sm:hidden" />
-        {t('keepText')}
-      </ToolbarButton>
+      {offer.kind === 'cells' ? (
+        <>
+          <ToolbarButton onClick={() => run(convertTableOffer(header))}>
+            {/* 狭い画面では 3 つのボタンの名前だけで幅を使い切るので、アイコンを出さない */}
+            <TableIcon className="max-sm:hidden" />
+            {t('toTable', { offer: tableOfferSize(offer, t) })}
+          </ToolbarButton>
+          <ToolbarToggle pressed={header} onPressedChange={setHeader}>
+            {/* 押してあるかを色のほかに印でも見せる。幅を変えないよう、外しても場所を残す */}
+            <CheckIcon className={header ? undefined : 'invisible'} />
+            {t('header')}
+          </ToolbarToggle>
+          <ToolbarButton title={t('keepTextHint')} onClick={() => run(dismissTableOffer)}>
+            <XIcon className="max-sm:hidden" />
+            {t('keepText')}
+          </ToolbarButton>
+        </>
+      ) : (
+        <>
+          <span>{t(offer.kind)}</span>
+          {offer.kind !== 'singleColumn' && (
+            <ToolbarButton
+              onClick={() => {
+                if (view.state.field(tableOffer) === offer && !view.state.readOnly) run(undo);
+              }}
+            >
+              {t('restorePaste')}
+            </ToolbarButton>
+          )}
+          <ToolbarButton aria-label={t('closePaste')} onClick={() => run(dismissTableOffer)}>
+            <XIcon />
+          </ToolbarButton>
+        </>
+      )}
     </Toolbar>
   );
 }

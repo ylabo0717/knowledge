@@ -852,7 +852,10 @@ export function MarkdownEditor({
         )}
       {/* 案内は本文の上に浮かぶだけで読み上げられないので、出たことを知らせる */}
       <p role="status" className="sr-only">
-        {offerHost !== null && t('tableOffered', { offer: tableOfferSize(offerHost.offer, t) })}
+        {offerHost !== null &&
+          (offerHost.offer.kind === 'cells'
+            ? t('tableOffered', { offer: tableOfferSize(offerHost.offer, t) })
+            : t(offerHost.offer.kind))}
       </p>
       <div ref={area} className="flex items-start gap-3">
         <div className="relative min-w-0 flex-1">
