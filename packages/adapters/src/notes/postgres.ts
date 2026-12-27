@@ -737,7 +737,8 @@ export class PostgresNoteRepository implements NoteRepository {
         .orderBy(asc(notes.id))
         .for('no key update');
       if (locked.length === 0) return 0;
-      const ids = sql`${sql.param(locked.map(({ id }) => id))}::uuid[]`;
+      const noteIds = locked.map(({ id }) => id);
+      const ids = sql`${sql.param(noteIds)}::uuid[]`;
 
       // だれの記録もないファイルは持ち主が書き入れたものとみなす（writersOf）ので、持ち主を替える前に、前の持ち主の記録にする
       await tx.execute(sql`
@@ -784,7 +785,7 @@ export class PostgresNoteRepository implements NoteRepository {
           .insert(outboxEvents)
           .values(part.map(({ id }) => outboxRow({ type: 'note.owner_changed', noteId: id })));
       }
-      await tx.insert(auditLogs).values(auditRow({ ...audit, detail: detail(locked.length) }));
+      await tx.insert(auditLogs).values(auditRow({ ...audit, detail: detail(noteIds) }));
       return locked.length;
     });
   }

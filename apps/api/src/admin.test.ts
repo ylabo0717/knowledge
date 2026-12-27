@@ -515,9 +515,14 @@ describe('管理（/admin）', () => {
         expect.objectContaining({
           action: 'user.notes_transferred',
           targetUser: expect.objectContaining({ handle: 'bob' }),
-          detail: '{"to":"alice","count":1}',
+          detail: JSON.stringify({ to: 'alice', count: 1, noteIds: [id] }),
         }),
       );
+      const search = async (params: string) =>
+        (await (await s.request(`/admin/audit-logs?${params}`, admin.cookie)).json()).logs;
+      expect(await search('action=user.notes_transferred&handle=alice')).toHaveLength(1);
+      expect(await search('action=user.notes_transferred&handle=nobody')).toEqual([]);
+      expect(await search('action=user.notes_transferred&to=1970-01-01')).toEqual([]);
       // 送り直しても、もう引き継ぐノートがないだけ
       expect(await (await transfer(admin.cookie)).json()).toEqual({ count: 0 });
     });

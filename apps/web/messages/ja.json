@@ -2462,6 +2462,57 @@
     "unsettled": "引き継げたかどうかを確認できませんでした。通信状況を確認して、もう一度「引き継ぐ」を押してください。"
   },
   "AuditLogs": {
+    "person": "ユーザー名（操作した人・対象者・移管先）",
+    "kind": "操作の種類",
+    "all": "すべて",
+    "from": "開始日（日本時間）",
+    "to": "終了日（日本時間）",
+    "filter": "絞り込む",
+    "clear": "条件を消す",
+    "invalid": "ユーザー名、操作の種類と期間を確認してください。",
+    "before": "変更前の文",
+    "after": "変更後の文",
+    "event": "記録の ID",
+    "notes": "引き継いだノートの ID",
+    "kinds": {
+      "user": {
+        "role_changed": "役割の変更",
+        "approved": "承認",
+        "disabled": "無効化",
+        "enabled": "再有効化",
+        "access_revoked": "ログインとトークンの失効",
+        "notes_transferred": "ノートの引き継ぎ",
+        "sso_linked": "SSO 連携",
+        "login_blocked": "ログインの一時停止",
+        "login_link_used": "リンクでのログイン"
+      },
+      "note": {
+        "read_by_admin": "管理者による閲覧"
+      },
+      "settings": {
+        "changed": "全般の設定",
+        "login_changed": "ログインの設定",
+        "mail_changed": "メールの設定",
+        "mail_template_changed": "メールの文面",
+        "sso_changed": "SSO の設定",
+        "semantic_search_changed": "意味検索の設定",
+        "announcement_changed": "お知らせ",
+        "site_guide_changed": "このサイトについて",
+        "usage_records_changed": "利用状況の記録"
+      },
+      "webhook": {
+        "created": "Webhook の追加",
+        "deleted": "Webhook の削除",
+        "secret_rotated": "Webhook の署名の交換"
+      },
+      "token": {
+        "issued": "トークンの発行",
+        "revoked": "トークンの失効"
+      },
+      "notes": {
+        "exported": "ノートの書き出し"
+      }
+    },
     "title": "監査ログ",
     "guide": "<a>管理</a>で行った操作と、ログインや API トークンの発行など、アカウントの安全に関わる記録を新しい順に表示します。",
     "empty": "記録はまだありません。",
@@ -2473,6 +2524,9 @@
     "next": "次へ",
     "deletedUser": "削除されたユーザー",
     "action": {
+      "posted": "お知らせを公開",
+      "replaced": "お知らせを差し替え",
+      "withdrawn": "お知らせを撤去",
       "settingsChanged": "全体設定を変更",
       "noteRead": "全員には公開していないノート（<a>{targetId}</a>）を閲覧",
       "approved": "<user>{name}</user>を承認",

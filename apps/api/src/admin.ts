@@ -695,7 +695,12 @@ export function adminRouter(deps: AppDeps) {
           input.cursor === undefined
             ? null
             : (({ at, id }) => ({ at: new Date(at), id }))(auditCursor.decode(input.cursor));
-        const logs = await listAuditLogs(deps, context.viewer, before, input.limit + 1);
+        const logs = await listAuditLogs(deps, context.viewer, before, input.limit + 1, {
+          action: input.action,
+          handle: input.handle?.replace(/^@/, '').toLowerCase(),
+          from: input.from === undefined ? undefined : new Date(`${input.from}T00:00:00+09:00`),
+          until: input.to === undefined ? undefined : new Date(`${input.to}T15:00:00Z`),
+        });
         if (logs === 'forbidden') throw errors.FORBIDDEN();
         const page = logs.slice(0, input.limit);
         const last = page.at(-1);

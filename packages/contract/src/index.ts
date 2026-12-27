@@ -1933,14 +1933,14 @@ export const adminUser = userSummary.extend({
  * user.approved（承認待ちのユーザーを承認した）なら detail は null。
  * user.disabled（ユーザーを無効にしたか、承認待ちのユーザーを却下した）・user.enabled（無効のユーザーを有効に戻した）なら detail は null。
  * user.access_revoked（ユーザーのログイン中の画面・API トークン・ログインのコードとリンクを、すべて使えなくした）なら detail は null。
- * user.notes_transferred（無効のユーザーのノートを、ほかの人に引き継いだ）なら detail は引き継いだ人のユーザー名（to）とノートの数（count）の JSON。
+ * user.notes_transferred（無効のユーザーのノートを、ほかの人に引き継いだ）なら detail は引き継いだ人のユーザー名（to）とノートの数（count）、ノートの ID 一覧（noteIds、古い記録では省略）の JSON。
  * note.read_by_admin（管理者がほかの人の非公開ノートか、指定した人だけのノートを読んだ）なら targetId はノートの ID で、detail は null。
  * settings.changed（全体設定を変えた）なら targetId は null で、detail は変えたあとの全体設定（JSON）。
  * settings.login_changed（ログインの設定を変えた）なら targetId は null で、detail は変えたあとのログインの設定（JSON）。
  * settings.mail_changed（メールの設定を変えた）なら targetId は null で、detail は変えたあとのメールの設定（JSON、パスワードは含まない）。
  * settings.sso_changed（SSO の設定を変えた）なら targetId は null で、detail は変えたあとの設定（JSON、クライアントシークレットは含まない）。
  * settings.semantic_search_changed（意味検索の設定を変えた）なら targetId は null で、detail は変えたあとの設定（JSON）。
- * settings.announcement_changed（お知らせを変えた）なら targetId は null で、detail は変えたあとの文（JSON の message。空ならやめた）。
+ * settings.announcement_changed（お知らせを変えた）なら targetId は null で、detail は変更後の文（message。空ならやめた）と変更前の文（previous。古い記録では省略）の JSON。
  * settings.site_guide_changed（「このサイトについて」の案内を変えた）なら targetId は null で、detail は変えたあとの日本語と英語の本文（JSON の ja と en）。
  * settings.usage_records_changed（利用の記録の残し方を変えた）なら targetId は null で、detail は変えたあとの設定（JSON）。
  * settings.mail_template_changed（メールの文面を変えた）なら targetId は null で、detail は種類（kind）と変えたあとの文面（JSON）。
@@ -6449,13 +6449,17 @@ export const contract = {
         method: 'GET',
         path: '/admin/audit-logs',
         summary: '監査ログ（管理）',
-        description: `管理者の操作（役割の変更、ユーザーの承認、ほかの人の非公開ノートと指定した人だけのノートの閲覧、全体設定の変更、Webhook の送り先の追加・削除と署名の値の交換など）と、アカウントの安全に関わる出来事（SSO のアカウントとのひも付け、ログインの一時停止、API トークンの発行と失効、公開ノートの一括の書き出しなど）の記録を、at の新しい順（同じなら ID の大きい順）に返す。続きは、応答の nextCursor を cursor に付けて読む。${ADMIN_ONLY}`,
+        description: `管理者の操作（役割の変更、ユーザーの承認、ほかの人の非公開ノートと指定した人だけのノートの閲覧、全体設定の変更、Webhook の送り先の追加・削除と署名の値の交換など）と、アカウントの安全に関わる出来事（SSO のアカウントとのひも付け、ログインの一時停止、API トークンの発行と失効、公開ノートの一括の書き出しなど）の記録を、at の新しい順（同じなら ID の大きい順）に返す。action は操作、handle は操作者・対象者・移管先のユーザー名、from と to は日本時間の開始日と終了日（両端を含む）。続きは、応答の nextCursor を cursor に付けて読む。${ADMIN_ONLY}`,
         tags: ['admin'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
       .input(
         z.object({
           cursor: z.string().optional(),
+          action: auditLog.shape.action.optional(),
+          handle: z.string().trim().min(1).max(256).optional(),
+          from: dayInput.optional(),
+          to: dayInput.optional(),
           limit: z.coerce.number().int().min(1).max(100).default(50),
         }),
       )

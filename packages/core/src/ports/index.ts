@@ -17,6 +17,7 @@ import type {
   AdminUserFilter,
   AdminUserSummary,
   AuditEntry,
+  AuditFilter,
   AuditLogRecord,
 } from '../domain/audit.js';
 import type { CommentQuote, StoredComment } from '../domain/comment.js';
@@ -493,7 +494,11 @@ export interface AuditLogRepository {
   /** 1 件書く。ほかの変更と同じトランザクションに入れる必要がない操作（閲覧など）に使う */
   add(entry: AuditEntry): Promise<void>;
   /** 新しい順（同じ日時なら ID の大きい順）に、before より前を limit 件まで */
-  list(before: { at: Date; id: string } | null, limit: number): Promise<AuditLogRecord[]>;
+  list(
+    before: { at: Date; id: string } | null,
+    limit: number,
+    filter?: AuditFilter,
+  ): Promise<AuditLogRecord[]>;
 }
 
 export interface SessionRepository {
@@ -975,8 +980,8 @@ export interface NoteTransfer {
   fromId: string;
   toId: string;
   audit: Omit<AuditEntry, 'detail'>;
-  /** 監査ログの detail。count は引き継いだノートの数 */
-  detail: (count: number) => string;
+  /** 監査ログの detail。noteIds は引き継いだノートの ID */
+  detail: (noteIds: readonly string[]) => string;
 }
 
 export type NoteTransferRefusal = 'actor_not_admin' | 'owner_not_disabled' | 'recipient_not_active';

@@ -243,7 +243,8 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           fromId,
           toId,
           audit: { actorId, action: 'user.notes_transferred', targetId: fromId, at: later },
-          detail: (count) => JSON.stringify({ to: f.other.handle, count }),
+          detail: (noteIds) =>
+            JSON.stringify({ to: f.other.handle, count: noteIds.length, noteIds }),
         });
       const ownerOf = async (f: NoteRepositoryFixture, id: string) =>
         (await f.repository.findDraft(id))?.ownerId;

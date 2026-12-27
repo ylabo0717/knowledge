@@ -4,6 +4,7 @@ import {
   type AdminUserListQuery,
   type AdminUserSummary,
   type AuditEntry,
+  type AuditFilter,
   type AuditLogRecord,
   type AuditLogRepository,
   avatarStorageKey,
@@ -431,11 +432,27 @@ export class MemoryAuditLogRepository implements AuditLogRepository {
     this.users.audits.push({ id: uuidV7Ids.newId(), ...entry });
   }
 
-  async list(before: { at: Date; id: string } | null, limit: number): Promise<AuditLogRecord[]> {
+  async list(
+    before: { at: Date; id: string } | null,
+    limit: number,
+    filter: AuditFilter = {},
+  ): Promise<AuditLogRecord[]> {
     const newer = (a: { at: Date; id: string }, b: { at: Date; id: string }) =>
       a.at.getTime() !== b.at.getTime() ? a.at.getTime() > b.at.getTime() : a.id > b.id;
     return this.users.audits
-      .filter((entry) => before === null || newer(before, entry))
+      .filter((entry) => {
+        if (before !== null && !newer(before, entry)) return false;
+        if (filter.action && entry.action !== filter.action) return false;
+        if (filter.from && entry.at < filter.from) return false;
+        if (filter.until && entry.at >= filter.until) return false;
+        if (filter.handle === undefined) return true;
+        return (
+          (entry.actorId !== null && this.users.owner(entry.actorId)?.handle === filter.handle) ||
+          (entry.targetId !== null && this.users.owner(entry.targetId)?.handle === filter.handle) ||
+          (entry.action === 'user.notes_transferred' &&
+            JSON.parse(entry.detail ?? '{}').to === filter.handle)
+        );
+      })
       .sort((a, b) => (newer(a, b) ? -1 : 1))
       .slice(0, limit)
       .map((entry) => ({

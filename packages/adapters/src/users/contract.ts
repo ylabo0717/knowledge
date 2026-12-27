@@ -1082,6 +1082,38 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
       ]);
     });
 
+    it('監査ログの件数を区切る前に、移管元・移管先・種別・期間で絞る', async () => {
+      const f = await create();
+      const from = await f.repository.signIn(newEmail(), at);
+      const to = await f.repository.signIn(newEmail(), at);
+      const entry = {
+        actorId: null,
+        action: 'user.notes_transferred' as const,
+        targetId: from.id,
+        detail: JSON.stringify({ to: to.handle, count: 1 }),
+        at,
+      };
+      await f.auditLogs.add(entry);
+      const until = new Date(at.getTime() + 1);
+      await f.auditLogs.add({ ...entry, at: until });
+      await f.auditLogs.add({ ...entry, action: 'user.disabled', detail: null, at: until });
+      for (const handle of [from.handle, to.handle]) {
+        const found = await f.auditLogs.list(null, 1, {
+          handle,
+          action: entry.action,
+          from: at,
+          until,
+        });
+        expect(found).toMatchObject([{ at, action: entry.action, targetId: from.id }]);
+      }
+      expect(
+        await f.auditLogs.list(null, 1, { handle: to.handle, action: 'user.disabled' }),
+      ).toEqual([]);
+      expect(
+        await f.auditLogs.list(null, 1, { handle: to.handle, from: new Date(until.getTime() + 1) }),
+      ).toEqual([]);
+    });
+
     it('監査ログは新しい順（同じ日時なら ID の大きい順）で、before より前から limit 件ずつ読める', async () => {
       const f = await create();
       const target = await f.repository.signIn(newEmail(), at);

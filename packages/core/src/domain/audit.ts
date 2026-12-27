@@ -7,14 +7,14 @@ import type { UserRole } from './user.js';
  * - user.approved: 承認待ちのユーザーを承認した。対象はユーザーで、detail は null
  * - user.disabled・user.enabled: ユーザーを無効にした（承認待ちの人の却下も含む）・有効に戻した。対象はユーザーで、detail は null
  * - user.access_revoked: ユーザーのログイン中のセッション・API トークン・ログインのコードとリンクを、すべて使えなくした。対象はユーザーで、detail は null
- * - user.notes_transferred: 無効のユーザーのノートを、ほかの人に引き継いだ。対象は前の持ち主で、detail は引き継いだ人のユーザー名（to）とノートの数（count）の JSON
+ * - user.notes_transferred: 無効のユーザーのノートを、ほかの人に引き継いだ。対象は前の持ち主で、detail は引き継いだ人のユーザー名（to）とノートの数（count）、ノートの ID 一覧（noteIds、古い記録では省略）の JSON
  * - note.read_by_admin: 管理者が他人の非公開ノートか、自分が指定されていないノートを読んだ。対象はノートで、detail は null
  * - settings.changed: 全体設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
  * - settings.login_changed: ログインの設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
  * - settings.mail_changed: メールの設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON、パスワードは含まない）
  * - settings.sso_changed: SSO の設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON、クライアントシークレットは含まない）
  * - settings.semantic_search_changed: 意味検索の設定を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
- * - settings.announcement_changed: 全員に出すお知らせを変えた。対象はなく（null）、detail は変えたあとの文（JSON。空ならやめた）
+ * - settings.announcement_changed: 全員に出すお知らせを変えた。対象はなく（null）、detail は変更前後の文（JSON。変更後の文が空ならやめた）
  * - settings.site_guide_changed: 「このサイトについて」の案内を変えた。対象はなく（null）、detail は変えたあとの日本語と英語の本文（JSON）
  * - settings.usage_records_changed: 利用の記録の残し方を変えた。対象はなく（null）、detail は変えたあとの設定（JSON）
  * - settings.mail_template_changed: メールの文面を変えた。対象はなく（null）、detail は種類と変えたあとの文面（JSON）
@@ -60,6 +60,13 @@ export interface AuditEntry {
   targetId: string | null;
   detail: string | null;
   at: Date;
+}
+
+export interface AuditFilter {
+  action?: AuditAction;
+  handle?: string;
+  from?: Date;
+  until?: Date;
 }
 
 /** 読み出した監査ログの 1 件。操作した人と対象のユーザーは、いまの名前を添える（対象がユーザーでなければ null） */
