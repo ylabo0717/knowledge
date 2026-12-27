@@ -1606,15 +1606,25 @@
         "label": "Attachments",
         "detail": "Image or file"
       },
-      "trouble": {
-        "label": "Template: troubleshooting",
-        "detail": "Issue, investigation, resolution",
-        "text": "## Issue\n\n«»\n\n## Investigation\n\n## Resolution"
+      "tried": {
+        "label": "Template: trying something out",
+        "detail": "Environment, what I tried, results",
+        "text": "## Introduction\n\n«»\n\n## Environment\n\n## What I tried\n\n## Results\n\n## Summary\n\n## References"
       },
-      "howTo": {
-        "label": "Template: how-to guide",
-        "detail": "Purpose, prerequisites, steps, verification",
-        "text": "## Purpose\n\n«»\n\n## Prerequisites\n\n## Steps\n\n1. \n\n## Verification"
+      "intro": {
+        "label": "Template: introduction",
+        "detail": "What it is, basic usage, caveats",
+        "text": "## Introduction\n\n«»\n\n## What is X?\n\n## Basic usage\n\n## Things to watch out for\n\n## Summary\n\n## References"
+      },
+      "made": {
+        "label": "Template: something I made",
+        "detail": "Tech used, what I focused on",
+        "text": "## Introduction\n\n«»\n\n## What I made\n\n## Tech used\n\n## What I focused on\n\n## What's next"
+      },
+      "stuck": {
+        "label": "Template: a problem I solved",
+        "detail": "What happened, cause, solution",
+        "text": "## What happened\n\n«»\n\n## Environment\n\n## Cause\n\n## Solution\n\n## References"
       },
       "diagram": {
         "label": "Diagram",
