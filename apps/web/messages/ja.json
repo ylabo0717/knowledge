@@ -768,7 +768,7 @@
     "anyTime": "すべて",
     "lastDays": "過去 {period} 日",
     "hideAiGenerated": "AI 生成を除く",
-    "hideAiGeneratedHint": "{hidden, select, yes {「AI 生成」にチェックが入ったノートを除いています。押すと、すべて表示します。} other {「AI 生成」にチェックが入ったノートを除いて表示します。}}",
+    "hideAiGeneratedHint": "{hidden, select, yes {「AI 生成」にチェックが入ったノートを除いています。押すとすべて表示します。} other {「AI 生成」にチェックが入ったノートを除いて表示します。}}",
     "quoted": "「{text}」"
   },
   "SearchDisplay": {
