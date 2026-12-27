@@ -20,6 +20,7 @@ import {
   monthRows,
   rankedNotes,
 } from '../../lib/insights-display';
+import { commentsPath } from '../../lib/note-sections';
 import { ownNotesPath } from '../../lib/own-notes';
 import { headingTitle } from '../../lib/page-title';
 import { announcedYear, writtenYears, yearReviewPath } from '../../lib/year-review';
@@ -206,7 +207,7 @@ function MonthTable({ rows }: { rows: MonthRow[] }) {
               {t('month')}
             </th>
             <th scope="col" className={columnHeader}>
-              {t('readers')}
+              {t('readerDays')}
             </th>
             <th scope="col" className={columnHeader}>
               {t('aiReferences')}
@@ -253,12 +254,13 @@ function NoteTable({ notes }: { notes: MyInsights['notes'] }) {
   const { top, rest } = rankedNotes(notes);
   return (
     <>
+      <p className="text-meta text-muted">{t('update')}</p>
       <RankedTable
         label={t('noteTable')}
         head={
           <thead>
             <tr>
-              <th scope="col" className={columnHeader}>
+              <th scope="col" className={`${columnHeader} sticky left-0 bg-bg`}>
                 {t('note')}
               </th>
               <th scope="col" aria-sort="descending" className={numberColumnHeader}>
@@ -269,6 +271,9 @@ function NoteTable({ notes }: { notes: MyInsights['notes'] }) {
               </th>
               <th scope="col" className={numberColumnHeader}>
                 {t('likes')}
+              </th>
+              <th scope="col" className={numberColumnHeader}>
+                {t('comments')}
               </th>
               <th scope="col" className={numberColumnHeader}>
                 {t('backlinks')}
@@ -285,14 +290,33 @@ function NoteTable({ notes }: { notes: MyInsights['notes'] }) {
 }
 
 function NoteRows({ notes }: { notes: MyInsights['notes'] }) {
+  const t = useTranslations('MyPage');
   return notes.map((note) => (
     <tr key={note.id}>
-      <th scope="row" className={`${rowHeader} font-normal`}>
+      <th scope="row" className={`${rowHeader} sticky left-0 max-w-[11em] bg-bg font-normal`}>
         <OwnNoteTitle note={note} />
       </th>
-      <td className={numberCell}>{formatCount(note.readers)}</td>
+      <td className={numberCell}>
+        {note.readersPending ? t('pending') : formatCount(note.readers)}
+      </td>
       <td className={numberCell}>{formatCount(note.aiReferences)}</td>
       <td className={numberCell}>{formatCount(note.likeCount)}</td>
+      <td className={numberCell}>
+        {note.commentCount > 0 ? (
+          <Link
+            className={actionLink}
+            href={commentsPath(note.id)}
+            aria-label={t('conversation', {
+              number: String(note.number),
+              count: note.commentCount,
+            })}
+          >
+            {formatCount(note.commentCount)}
+          </Link>
+        ) : (
+          0
+        )}
+      </td>
       <td className={numberCell}>{formatCount(note.backlinks)}</td>
     </tr>
   ));

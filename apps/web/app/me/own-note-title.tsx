@@ -11,7 +11,7 @@ export function OwnNoteTitle({ note }: { note: NoteSummary }) {
   return (
     <>
       <Link href={`/notes/${encodeURIComponent(note.id)}`}>
-        {displayTitle(note.title)} <OutdatedMark status={note.status} />
+        #{note.number} {displayTitle(note.title)} <OutdatedMark status={note.status} />
       </Link>
       {/* 名前が「題 非公開 AI」と区切れるよう、印の前に空白を置く */}
       {note.visibility !== 'public' && (

@@ -276,10 +276,19 @@ describe('GET /me/insights', () => {
 
     // 集計のジョブが動くまでは、読まれた数は 0
     const before = await s.insights(alice.session);
-    expect(before.notes.find((n) => n.id === read)).toMatchObject({ readers: 0, likeCount: 2 });
+    expect(before.notes.find((n) => n.id === read)).toMatchObject({
+      readers: 0,
+      readersPending: true,
+      likeCount: 2,
+    });
+    expect(before.notes.find((n) => n.id === quiet)).toMatchObject({
+      readers: 0,
+      readersPending: false,
+    });
 
     await s.rollup();
     const { notes, months } = await s.insights(alice.session);
+    expect(notes.find((n) => n.id === read)).toMatchObject({ readers: 2, readersPending: false });
     const listed = (await (await s.send('GET', '/notes?author=alice', alice.session)).json()) as {
       notes: { id: string }[];
     };

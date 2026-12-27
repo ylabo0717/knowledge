@@ -287,6 +287,7 @@ describe('getMyInsights', () => {
     expect(notes).toEqual([
       {
         note: newer,
+        readersPending: false,
         readers: 0,
         readersToday: 0,
         aiReferences: 0,
@@ -296,6 +297,7 @@ describe('getMyInsights', () => {
       },
       {
         note: older,
+        readersPending: false,
         readers: 7,
         readersToday: 1,
         aiReferences: 2,
