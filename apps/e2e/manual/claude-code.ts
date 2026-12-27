@@ -188,7 +188,7 @@ export async function openTerminal(page: Page) {
     },
     /** 文字を打つ。貼り付けと同じように、まとめて入れる */
     async type(text: string, shown = text) {
-      tmux('send-keys', '-t', 'manual', '-l', text);
+      tmux('send-keys', '-t', 'manual', '-l', '--', text);
       await this.waitFor(shown);
     },
     /** 1 行打って、Enter キーを押す */
