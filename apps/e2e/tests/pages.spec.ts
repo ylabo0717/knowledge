@@ -88,9 +88,12 @@ test('言語を変えても書きかけのプロフィールが残り、表示�
   await expect(
     reader.getByText('通知メールは日本語で届きます。言語は設定で変更できます。'),
   ).toBeVisible();
+  await expect(reader.getByRole('main')).toContainText(
+    /ご参加ありがとうございます。[\s\S]*表示名[\s\S]*はじめる[\s\S]*表示名とユーザー名（@.+）はログインした全員に表示されます。/,
+  );
   await expect(
     reader.getByText(
-      /ログインしている人は、あなたの表示名とユーザー名.*メールアドレスを見られる人は、管理者の設定で決まります。/,
+      /ユーザー名はメールアドレスの @ より前の部分がもとです。メールアドレスの公開範囲は管理者が決めます。/,
     ),
   ).toBeVisible();
   await reader.getByRole('button', { name: 'はじめる' }).click();

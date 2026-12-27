@@ -1854,7 +1854,8 @@
   },
   "Welcome": {
     "title": "Welcome",
-    "guide": "Anyone signed in can see your display name and username (@{handle}) on your profile. An admin setting controls who can see your email address. Your username is based on the part of your email address before the @ sign. You can change your picture later in Settings.",
+    "guide": "Thanks for joining! Choose your display name.",
+    "profileVisibility": "Anyone signed in can see your display name and username (@{handle}). Your username is based on the part of your email address before @. Admins decide who can see your email address.",
     "mail": "You’ll receive notification emails in {language}. You can change the language in Settings."
   },
   "WelcomeForm": {
