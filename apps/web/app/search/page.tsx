@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
+import type { ReactNode } from 'react';
 import { ClientMessages } from '../../i18n/client-messages';
 import type { Words } from '../../i18n/words';
 import type { ApiClient, SearchParaphrase } from '../../lib/api';
@@ -44,6 +45,7 @@ import {
 import { conditionAuthorLabel } from '../../lib/search-filters';
 import { besideNotesByAnyone } from '../../lib/text-search';
 import { useSearchWords } from '../../lib/use-search-words';
+import { BookmarkTotal } from '../bookmark-button';
 import { DraftList } from '../draft-list';
 import { EmptyState } from '../empty-state';
 import { ListRetry } from '../list-retry';
@@ -99,7 +101,7 @@ export async function generateMetadata({
  * 「意味が近い」と書いて印を付けない）、カードからブックマークできる。おすすめで意味検索を使えなければ、全文検索のみで表示中と書く。
  * おすすめで使えない探すところ・並び順は、すべての語の全文検索で探すと書く。条件はすべて URL に載せる。
  * 言い換えの辞書の提案を選ぶと、言い換えた言葉の検索の上位を、結果とは別の「関連候補」の枠に出す（結果の一致と並びは変えない）。
- * 言葉がなくても書いた人かタグで絞っていれば、その条件で絞ったノートの一覧を出す（並び順・探すところ・期間・ブックマーク内は使わない）。
+ * 言葉がなくても書いた人かタグで絞っていれば、その条件で絞ったノートの一覧を出す（並び順・探すところ・期間は使わない）。
  * 言葉も絞り込みもなければ API を呼ばない。そのほかはログインが要る
  */
 export default function SearchPage({ searchParams }: { searchParams: SearchParams }) {
@@ -293,8 +295,7 @@ function Conditions({ query, authorLabel }: { query: SearchQuery; authorLabel: s
 }
 
 /**
- * 言葉なしで書いた人・タグで絞ったノートの一覧（GET /notes）。並べるものは人のページ・タグのページと、候補に添えた件数
- * （GET /authors・GET /tags）と同じで、自分のまだ公開していないノートも未公開の印を付けて並べる。
+ * 言葉なしで書いた人・タグで絞ったノートの一覧（GET /notes）。
  * query は並び順・タイトルのみ・期間を外した条件（searchPageStart の filtered）
  */
 async function FilteredNotes({
@@ -313,7 +314,14 @@ async function FilteredNotes({
   // 取れなければ（壊れた cursor の 400 も）一覧の場所に再試行を出し、言葉と絞り込みの欄はそのまま使える
   const data = await forPage(
     path,
-    sectionData(api.notes.list({ author: author || undefined, tag: tag || undefined, cursor })),
+    sectionData(
+      api.notes.list({
+        scope: query.scope,
+        author: author || undefined,
+        tag: tag || undefined,
+        cursor,
+      }),
+    ),
   );
   const bookmarked = await forPage(
     path,
@@ -322,9 +330,14 @@ async function FilteredNotes({
   const page = listPage(cursor, data && { items: data.notes, nextCursor: data.nextCursor });
   return (
     <section aria-labelledby="search-results">
-      <h2 id="search-results">{t('filtered')}</h2>
+      <h2 id="search-results">
+        {query.scope === 'bookmarks' ? t('filteredBookmarks') : t('filtered')}
+        {query.scope === 'bookmarks' && !cursor && data?.nextCursor === null && (
+          <BookmarkTotal ids={data.notes.map((note) => note.id)} />
+        )}
+      </h2>
       <ResultStatus query={query} cursor={cursor} kind={page.kind} />
-      <p className={hint}>{t('filteredGuide')}</p>
+      {query.scope !== 'bookmarks' && <p className={hint}>{t('filteredGuide')}</p>}
       <Conditions query={query} authorLabel={authorLabel} />
       <PagedList
         page={page}
@@ -407,13 +420,32 @@ async function SearchResults({
   const page = listPage(cursor, data && { items: data.results, nextCursor: data.nextCursor });
   const fullTextOnly = fullTextOnlyNotice(query, tSearch);
   const total =
-    cursor === undefined && data?.nextCursor === null
-      ? t('noteTotal', { count: data.results.length })
-      : '';
+    cursor === undefined && data?.nextCursor === null ? (
+      scope === 'bookmarks' ? (
+        <BookmarkTotal ids={data.results.map((note) => note.id)} />
+      ) : (
+        t('noteTotal', { count: data.results.length })
+      )
+    ) : (
+      ''
+    );
   const drafts = myDrafts && draftsBesideResults(myDrafts, data?.results ?? []);
   // 自分のノートでは下書きのタグでも絞れる。言葉の照合は検索結果に並べる下書きとそろえる
   const search = besideNotesByAnyone({ ...query, tag: undefined });
   const taggedPath = tag && search ? ownNotesPath({ state: 'all', tag, ...search }) : null;
+  const authorLink = (name: string, handle: string) =>
+    scope === 'bookmarks' ? (
+      <Link
+        href={searchPath({ ...query, q: '', author: handle, related: undefined })}
+        className={textLink}
+      >
+        {t('byAuthor', { name, handle })}
+      </Link>
+    ) : (
+      <Link href={userPath(handle)} className={textLink}>
+        {name} @{handle}
+      </Link>
+    );
   const otherMatches = [
     names?.tag ? { id: 'search-tag', label: t('matchingTag') } : null,
     names?.authors.length ? { id: 'search-authors', label: t('matchingAuthors') } : null,
@@ -477,9 +509,7 @@ async function SearchResults({
           )}
           {names.authors.map(({ id, displayName, handle }, index) => (
             <li key={id} id={index === 0 ? 'search-authors' : undefined} className="wrap-anywhere">
-              <Link href={userPath(handle)} className={textLink}>
-                {displayName} @{handle}
-              </Link>
+              {authorLink(displayName, handle)}
             </li>
           ))}
           {names.candidates.length > 0 && (
@@ -490,11 +520,7 @@ async function SearchResults({
                 </summary>
                 <ul className="flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
                   {names.candidates.map(({ id, displayName, handle }) => (
-                    <li key={id}>
-                      <Link href={userPath(handle)} className={textLink}>
-                        {displayName} @{handle}
-                      </Link>
-                    </li>
+                    <li key={id}>{authorLink(displayName, handle)}</li>
                   ))}
                 </ul>
               </details>
@@ -631,10 +657,11 @@ async function matchingDrafts(api: ApiClient, path: string, query: SearchQuery) 
 }
 
 async function matchingNames(api: ApiClient, path: string, query: SearchQuery) {
-  if (besideNotesByAnyone(query) === null) return null;
+  const saved = query.scope === 'bookmarks';
+  if (besideNotesByAnyone({ ...query, scope: undefined }) === null) return null;
   const { q } = query;
   const [tags, people, suggestions] = await Promise.all([
-    forPage(path, sectionData(api.tags.list({}))),
+    saved ? null : forPage(path, sectionData(api.tags.list({}))),
     forPage(path, sectionData(api.authors.list({ q, match: 'exact' }))),
     forPage(path, sectionData(api.authors.list({ q, limit: SUGGESTION_LIMIT }))),
   ]);
@@ -765,7 +792,7 @@ function ResultStatus({
   matches = [],
   total = '',
 }: {
-  total?: string;
+  total?: ReactNode;
   query: SearchQuery;
   cursor: string | undefined;
   kind: ListPage<unknown>['kind'];

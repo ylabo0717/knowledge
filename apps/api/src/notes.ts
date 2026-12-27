@@ -298,11 +298,13 @@ export function notesRouter(deps: AppDeps) {
       .use(requireScope)
       .handler(async ({ context, input }) => {
         const { viewer } = context;
-        const [muted, readNoteIds] = await Promise.all([
+        const [muted, readNoteIds, noteIds] = await Promise.all([
           input.muted === 'hide' ? listMuted(deps, viewer) : undefined,
           input.unread === 'only' ? deps.views.readNoteIds(viewer.userId) : undefined,
+          input.scope === 'bookmarks' ? deps.bookmarks.noteIdsOf(viewer.userId) : undefined,
         ]);
         const page = await listNotes(deps, viewer, {
+          noteIds,
           publishedOnly: input.state === 'published',
           ownerHandle: input.author,
           tag: input.tag,

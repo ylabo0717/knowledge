@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useId, useState } from 'react';
+import { useId, useState, useSyncExternalStore } from 'react';
 import type { ButtonSize } from '../components/ui/button';
 import { BookmarkIcon } from '../components/ui/icons';
 import { Toggle } from '../components/ui/toggle';
@@ -18,6 +18,16 @@ import {
 import { loginPath } from '../lib/next-path';
 import { useSharedToggle } from '../lib/use-shared-toggle';
 import { sideAlert, textLink } from './styles';
+
+export function BookmarkTotal({ ids }: { ids: readonly string[] }) {
+  const t = useTranslations('Bookmark');
+  const count = useSyncExternalStore(
+    bookmarkStates.subscribe,
+    () => ids.filter((id) => bookmarkStates.get(id)?.on !== false).length,
+    () => ids.length,
+  );
+  return t('remaining', { count });
+}
 
 const inlineMessage = 'relative basis-full text-meta';
 

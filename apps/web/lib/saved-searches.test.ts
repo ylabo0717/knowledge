@@ -121,13 +121,17 @@ describe('保存する条件', () => {
       period: '7d',
       scope: 'bookmarks',
     });
-    expect(searchPath(saved)).toBe(searchPath(pageQuery({ q: '', tag: '運用' })));
+    expect(searchPath(saved)).toBe(
+      searchPath(pageQuery({ q: '', tag: '運用', scope: 'bookmarks' })),
+    );
 
     // タグのページの絞り込みの欄は「すべての語」で来る。あとから一致のしかただけを変えた同じ一覧を、二重に保存しない
     const storage = memoryStorage();
     saveSearch(storage, 'u-1', conditions({ q: '', match: 'all', tag: '運用' }));
     expect(saveSearch(storage, 'u-1', conditions({ q: '', tag: '運用' })).kind).toBe('already');
     expect(savedSearches(storage, 'u-1')).toHaveLength(1);
+    saveSearch(storage, 'u-1', saved);
+    expect(savedSearches(storage, 'u-1')).toHaveLength(2);
   });
 
   it('探せない条件は残さない（言葉も絞り込みもない・すべての語で語が多すぎる・おすすめで使えない探すところか並び順）', () => {

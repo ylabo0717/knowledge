@@ -332,6 +332,7 @@ export class MemoryNoteRepository implements NoteRepository {
       .flatMap((row) => this.listedSummary(row, q.readableBy) ?? [])
       .filter(
         (note) =>
+          (q.noteIds === undefined || q.noteIds.includes(note.id)) &&
           (!q.publishedOnly || note.published) &&
           (!q.publicOnly || note.visibility === 'public') &&
           (q.ownerHandle === undefined || note.owner.handle === q.ownerHandle) &&

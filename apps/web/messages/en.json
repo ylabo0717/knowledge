@@ -344,14 +344,15 @@
   "Bookmark": {
     "full": "Saves this note for you. The author isn't notified, and the number of bookmarks isn't shown.",
     "bookmark": "Bookmark",
-    "removed": "Bookmark removed",
+    "removed": "Bookmark removed. Press again to undo.",
     "logIn": "Log in again",
     "short": "Only you can see this",
     "saved": "Bookmarked (only you can see this) <a>View bookmarks</a>",
     "expired": "Your session has expired. Log in again, then try again.",
     "unavailable": "You can no longer view this note (its visibility changed or it was moved to trash). Reload the page.",
     "saveFailed": "Couldn't bookmark the note. Check your connection and try again.",
-    "removeFailed": "Couldn't remove the bookmark. Check your connection and try again."
+    "removeFailed": "Couldn't remove the bookmark. Check your connection and try again.",
+    "remaining": " ({count, plural, one {# bookmark} other {# bookmarks}} remaining)"
   },
   "PagedList": {
     "failed": "Couldn't load: {label}.",
@@ -401,7 +402,7 @@
     "title": "Search",
     "noQuery": "Enter search words, or choose an author or tag.",
     "filtered": "Notes filtered by author or tag",
-    "filteredGuide": "Filtering without search words shows the notes you can read, newest first, including your own unpublished notes. Sorting, title only, date range, and bookmarks only are available when you enter search words.",
+    "filteredGuide": "Filtering without search words shows the notes you can read, newest first, including your own unpublished notes. Sorting, title only, and date range are available when you enter search words.",
     "filteredNone": "No matching notes. Remove filters one at a time, or enter search words.",
     "matchingTag": "Tag",
     "matchingAuthors": "Authors",
@@ -460,7 +461,9 @@
     "tag": "Tag: <page>{tag}</page> (<remove>Remove</remove>)",
     "ownNotes": "My notes",
     "noNotes": "{scope, select, bookmarks {No matching bookmarked notes.} other {No matching notes.}}",
-    "none": "Search covers published versions, including versions of your own notes that you saved as private. A note appears in search a few seconds after you publish it. Your drafts are also searched unless you filter by tag, date range, title only, or bookmarks.{target, select, withAttachments { Attachments are searched only if they're PDF, Word, PowerPoint, HTML, or text files and we could read their text. Files that are still being read, Excel files, older Office formats, password-protected files, and text in images aren't searched.} other {}}"
+    "none": "Search covers published versions, including versions of your own notes that you saved as private. A note appears in search a few seconds after you publish it. Your drafts are also searched unless you filter by tag, date range, title only, or bookmarks.{target, select, withAttachments { Attachments are searched only if they're PDF, Word, PowerPoint, HTML, or text files and we could read their text. Files that are still being read, Excel files, older Office formats, password-protected files, and text in images aren't searched.} other {}}",
+    "filteredBookmarks": "Filtered bookmarks, most recently updated first",
+    "byAuthor": "Bookmarks by {name} @{handle}"
   },
   "MatchedSection": {
     "go": "Go to match",
@@ -578,7 +581,9 @@
     "searchGuide": "Searches all your bookmarked notes. You can switch to all notes on the results page.",
     "none": "No bookmarks yet. To keep a note for later, open it and select “Bookmark”.",
     "more": "Show more bookmarks",
-    "end": "No older bookmarks."
+    "end": "No older bookmarks.",
+    "saved": "Recently saved",
+    "updated": "Recently updated"
   },
   "Books": {
     "title": "Books",

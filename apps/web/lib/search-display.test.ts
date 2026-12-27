@@ -431,9 +431,8 @@ describe('検索の結果の見せ方', () => {
     expect(searchStatus({ ...query, author: 'alice' }, 'failed', t)).toBe(
       '書いた人 @aliceで絞り込みました。',
     );
-    // 言葉なしの一覧は探す対象を使わないので書かない
     expect(searchStatus({ ...query, tag: '取込', scope: 'bookmarks' }, 'none', t)).toBe(
-      'タグ「取込」で絞り込みました。条件に合うノートはありません。',
+      'ブックマーク内・タグ「取込」で絞り込みました。条件に合うノートはありません。',
     );
   });
 

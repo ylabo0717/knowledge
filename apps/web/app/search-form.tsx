@@ -117,7 +117,6 @@ export function SearchForm({
               <TagField tag={tag} />
             </ClientMessages>
           </div>
-          {sort !== DEFAULT_SEARCH_SORT && <input type="hidden" name="sort" value={sort} />}
           {target !== DEFAULT_SEARCH_TARGET && <input type="hidden" name="target" value={target} />}
           {period !== undefined && <input type="hidden" name="period" value={period} />}
         </>
@@ -144,6 +143,7 @@ export function SearchForm({
           )}
         </>
       )}
+      {sort !== DEFAULT_SEARCH_SORT && <input type="hidden" name="sort" value={sort} />}
       {scope !== DEFAULT_SEARCH_SCOPE && <input type="hidden" name="scope" value={scope} />}
     </ListForm>
   );

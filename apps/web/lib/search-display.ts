@@ -421,7 +421,7 @@ const statusOutcome = (kind: ListPage<unknown>['kind'], filtered: boolean, t: Se
 /**
  * 検索の結果の先頭のページで、結果が変わったことを読み上げる文（状態のメッセージ）。条件を変えて探し直すと文が変わって読み上げられるよう、
  * 結果を左右する条件（言葉・一致のしかた・探す対象・探すところ・期間・書いた人・タグ）をすべて書く。
- * 言葉なしで絞った一覧（searchPageStart の filtered）は、書いた人・タグだけで決まるので、それだけを書く
+ * 言葉なしで絞った一覧（searchPageStart の filtered）は、書いた人・タグと探す範囲を書く
  */
 export function searchStatus(
   query: SearchQuery,
@@ -437,7 +437,9 @@ export function searchStatus(
   ].filter((filter) => filter !== null);
   if (query.q === '') {
     return t.text('filteredStatus', {
-      filters: joinFilters(owners),
+      filters: joinFilters(
+        query.scope === 'bookmarks' ? [t.condition('scope.bookmarks'), ...owners] : owners,
+      ),
       outcome: statusOutcome(kind, true, t),
     });
   }

@@ -225,7 +225,7 @@ export function newSearchPath(q = ''): string {
 /**
  * 検索の条件。match は一致のしかた、author は持ち主のユーザー名、tag はタグ、sort は並び順、target は探すところ（タイトルのみか）、
  * period は期間、scope は探す範囲（ブックマーク内か。省けばすべてのノート）。空の条件は付けない。
- * q が空でも author か tag があれば、その条件で絞ったノートの一覧を出す（searchPageStart）。sort・target・period・scope は言葉で探すときだけの条件
+ * q が空でも author か tag があれば、その条件で絞ったノートの一覧を出す（searchPageStart）。sort・target・period は言葉で探すときだけの条件
  */
 export interface SearchQuery {
   q: string;
@@ -365,8 +365,7 @@ export type SearchPageStart =
   | { kind: 'noQuery' }
   /**
    * 探す言葉はないが、書いた人かタグで絞っている。全文検索ではなく、その条件で絞ったノートの一覧（GET /notes）を出す。
-   * 並べるものは人のページ・タグのページ・候補の件数（GET /authors・GET /tags）と同じ。
-   * query は一致のしかた・並び順・タイトルのみ・期間・探す範囲（言葉で探すときだけの条件）を外し、一致のしかたを新しく探すときの既定
+   * query は一致のしかた・並び順・タイトルのみ・期間（言葉で探すときだけの条件）を外し、一致のしかたを新しく探すときの既定
    * （NEW_SEARCH_MATCH）にした条件で、欄・条件の表示・続きのリンクはこれで作る（欄に言葉を入れて探すと新しい検索になる）
    */
   | { kind: 'filtered'; query: SearchQuery }
@@ -400,6 +399,7 @@ export function searchPageStart(query: SearchQuery): SearchPageStart {
       kind: 'filtered',
       query: {
         q,
+        scope: query.scope,
         match: NEW_SEARCH_MATCH,
         author,
         tag,
