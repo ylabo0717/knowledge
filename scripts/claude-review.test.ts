@@ -45,8 +45,18 @@ const lastSummary = (id: number, body = OLD_MARKER) => ({
   user: { login: 'github-actions[bot]' },
   body,
 });
+/** ワークフローが項目ごとに分けて渡す結果 */
 const result = (values: object) =>
-  JSON.stringify({ findings: [], settled: [], replies: [], omitted: 0, undisclosed: 0, ...values });
+  Object.fromEntries(
+    Object.entries({
+      findings: [],
+      settled: [],
+      replies: [],
+      omitted: 0,
+      undisclosed: 0,
+      ...values,
+    }).map(([field, value]) => [field.toUpperCase(), JSON.stringify(value)]),
+  );
 
 interface Call {
   method: string;
@@ -58,6 +68,8 @@ let dir: string;
 let server: Server;
 /** 偽の GitHub が受けた書き込み */
 let writes: Call[];
+/** スクリプトが標準エラーに出したもの */
+let errors: string;
 let threads: object[];
 let comments: { id: number; user: { login: string }; body: string }[];
 /** 行ごとのコメントを断るか */
@@ -68,6 +80,7 @@ let compareStatus: number;
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'claude-review-'));
   writes = [];
+  errors = '';
   threads = [];
   comments = [];
   refuses = () => false;
@@ -126,6 +139,9 @@ const run = async (command: string, env: Record<string, string> = {}) => {
       ...env,
     },
   });
+  child.stderr.on('data', (chunk) => {
+    errors += chunk;
+  });
   return new Promise<number | null>((done) => child.on('close', done));
 };
 
@@ -165,7 +181,7 @@ it('部外者のコメントは、Claude に読ませない', async () => {
 it('まとめの印は、このレビューが書いたものだけを信じ、同じ差分なら読み直さない', async () => {
   await run('collect');
   const [, hash = ''] = /diff_hash=(\w+)/.exec(readFileSync(join(dir, 'output'), 'utf8')) ?? [];
-  await run('publish', { RESULT: result({}), DIFF_HASH: hash });
+  await run('publish', { ...result({}), DIFF_HASH: hash });
   const body = summaryOf(writes[0]);
   rmSync(join(dir, 'output'));
   comments = [{ id: 1, user: { login: 'stranger' }, body }];
@@ -190,7 +206,7 @@ it('指摘を書き、片付いたスレッドには解決してよいと返信�
   ];
   comments = [lastSummary(9)];
   const code = await run('publish', {
-    RESULT: result({
+    ...result({
       findings: [finding],
       // T9 は、いま未解決の、このレビューのスレッドにない
       settled: ['T1', 'T9'],
@@ -228,12 +244,12 @@ it('指摘を書き、片付いたスレッドには解決してよいと返信�
   const settled = String(writes[0]?.body.body);
   threads = [thread('T1', [say(bot, 'NONE', '🔴 **直った**'), say(bot, 'NONE', settled)])];
   writes = [];
-  await run('publish', { RESULT: result({ settled: ['T1'] }) });
+  await run('publish', result({ settled: ['T1'] }));
   expect(writes.map(({ path }) => path)).toEqual(['/repos/o/r/issues/comments/9']);
 
   // また当てはまるようになったら、解決してよいままにしない
   writes = [];
-  await run('publish', { RESULT: result({}) });
+  await run('publish', result({}));
   expect(writes[0]?.path).toBe('/repos/o/r/pulls/5/comments/7/replies');
   expect(writes[0]?.body.body).toContain('また当てはまる');
   expect(summaryOf(writes[1])).toContain('🔴 1 /');
@@ -250,7 +266,7 @@ it('前回から比べられなければ、差分を渡さない。プルリク�
 
 it('差分にない場所の指摘も、CI を止めるスレッドとして書く', async () => {
   refuses = ({ path }) => path !== 'first.ts';
-  expect(await run('publish', { RESULT: result({ findings: [finding] }) })).toBe(0);
+  expect(await run('publish', result({ findings: [finding] }))).toBe(0);
   expect(writes[2]?.body).toMatchObject({ path: 'first.ts', subject_type: 'file' });
   expect(writes[2]?.body.body).toContain('場所: `x.ts:1`');
   expect(summaryOf(writes[3])).toContain('🔴 1 /');
@@ -261,7 +277,7 @@ it('差分にない場所の指摘は、次の回も、ほんとうの場所で�
   threads = [thread('T1', [say(bot, 'NONE', body)])];
   await run('collect');
   expect(collected()).toMatchObject([{ path: 'lib/y.ts', line: 30 }]);
-  await run('publish', { RESULT: result({}) });
+  await run('publish', result({}));
   expect(summaryOf(writes[0])).toContain('| 🔴 | `lib/y.ts:30` |');
 });
 
@@ -270,7 +286,7 @@ it('何行かにまたがる指摘は、その範囲に書く', async () => {
     { ...finding, line: 5, startLine: 3 },
     { ...finding, line: 5, startLine: 5, title: '1 行だけ' },
   ];
-  await run('publish', { RESULT: result({ findings }) });
+  await run('publish', result({ findings }));
   const lines = { line: 5, side: 'RIGHT' };
   expect(writes[0]?.body).toMatchObject({ ...lines, start_line: 3, start_side: 'RIGHT' });
   expect(writes[1]?.body).toMatchObject(lines);
@@ -278,7 +294,7 @@ it('何行かにまたがる指摘は、その範囲に書く', async () => {
 });
 
 it('main にある脆弱性は、件数だけのスレッドにして CI を止め、Claude には片付けさせない', async () => {
-  await run('publish', { RESULT: result({ undisclosed: 2 }) });
+  await run('publish', result({ undisclosed: 2 }));
   expect(writes[0]).toMatchObject({
     path: '/repos/o/r/pulls/5/comments',
     body: { path: 'first.ts', subject_type: 'file', commit_id: HEAD },
@@ -290,10 +306,10 @@ it('main にある脆弱性は、件数だけのスレッドにして CI を止�
   // やり直しでは重ねず、次の push で見つけたものは、件数が同じでも別のスレッドにする
   threads = [thread('T1', [say(bot, 'NONE', body)])];
   writes = [];
-  await run('publish', { RESULT: result({ undisclosed: 2 }) });
+  await run('publish', result({ undisclosed: 2 }));
   expect(writes.map(({ path }) => path)).toEqual(['/repos/o/r/issues/5/comments']);
   writes = [];
-  await run('publish', { RESULT: result({ undisclosed: 2 }), HEAD_SHA: LAST_HEAD });
+  await run('publish', { ...result({ undisclosed: 2 }), HEAD_SHA: LAST_HEAD });
   expect(writes[0]?.path).toBe('/repos/o/r/pulls/5/comments');
   expect(summaryOf(writes[1])).toContain('🟣 2');
 
@@ -310,7 +326,7 @@ it('途中で失敗してやり直しても、同じ返信を重ねない', asyn
     { thread: 'T1', body: '理由' },
     { thread: 'T2', body: '理由' },
   ];
-  await run('publish', { RESULT: result({ replies }) });
+  await run('publish', result({ replies }));
   expect(writes.map(({ body }) => body.body)).toEqual([
     '理由',
     expect.stringContaining('🔴 1 / 🟡 1'),
@@ -321,20 +337,36 @@ it('途中で失敗してやり直しても、同じ指摘を重ねない', asyn
   threads = [
     thread('T1', [say(bot, 'NONE', '🔴 **値が違う**\n\n`x.ts:1` で 2 になる\n\n場所: `x.ts:1`')]),
   ];
-  await run('publish', { RESULT: result({ findings: [finding] }) });
+  await run('publish', result({ findings: [finding] }));
   expect(writes.map(({ path }) => path)).toEqual(['/repos/o/r/issues/5/comments']);
   expect(summaryOf(writes[0])).toContain('🔴 1 /');
 
   // 別のファイルの、同じ文面の指摘は書く
   writes = [];
-  await run('publish', { RESULT: result({ findings: [{ ...finding, path: 'z.ts' }] }) });
+  await run('publish', result({ findings: [{ ...finding, path: 'z.ts' }] }));
   expect(writes[0]?.body).toMatchObject({ path: 'z.ts', line: 1 });
 });
 
 it('結果が空なら失敗し、何も書かない', async () => {
   expect(await run('publish')).not.toBe(0);
-  expect(await run('publish', { RESULT: '' })).not.toBe(0);
   expect(writes).toEqual([]);
+});
+
+it('GitHub が結果の一部を捨てたら、その項目を知らせて失敗し、何も書かない', async () => {
+  const code = await run('publish', { ...result({ settled: ['T1'] }), FINDINGS: '' });
+  expect(code).not.toBe(0);
+  expect(errors).toContain('結果の findings が届いていない');
+  expect(writes).toEqual([]);
+});
+
+it('結果のどの項目も、分けて渡して受け取る', () => {
+  for (const field of Object.keys(result({})).map((name) => name.toLowerCase())) {
+    expect(workflow).toContain(
+      `${field}: \${{ steps.claude.outputs.structured_output && toJSON(fromJSON(steps.claude.outputs.structured_output).${field}) }}`,
+    );
+    expect(workflow).toContain(`needs.read.outputs.${field} != ''`);
+    expect(workflow).toContain(`${field.toUpperCase()}: \${{ needs.read.outputs.${field} }}`);
+  }
 });
 
 it('Claude のジョブに、書き込みの権限と、外へ出られる道具を渡さない', () => {
@@ -366,6 +398,6 @@ it('Claude のジョブに、書き込みの権限と、外へ出られる道具
 
 it('ロックは書くものがあるときだけ外し、どの回でも掛け直す', () => {
   expect(workflow).toMatch(
-    /- if: \$\{\{ needs\.read\.outputs\.result != '' \}\}\n\s+name: Unlock while writing\n\s+run: gh api -X DELETE "[^"]*\/lock"[\s\S]*claude-review\.mjs publish[\s\S]*- if: \$\{\{ always\(\) \}\}\n\s+name: Lock again\n\s+run: gh api -X PUT "[^"]*\/lock"/,
+    /- if: >-\n\s+\$\{\{ (?:needs\.read\.outputs\.\w+ != ''(?: &&\s+)?){5} \}\}\n\s+name: Unlock while writing\n\s+run: gh api -X DELETE "[^"]*\/lock"[\s\S]*claude-review\.mjs publish[\s\S]*- if: \$\{\{ always\(\) \}\}\n\s+name: Lock again\n\s+run: gh api -X PUT "[^"]*\/lock"/,
   );
 });

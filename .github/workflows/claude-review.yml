@@ -32,7 +32,12 @@ jobs:
     outputs:
       unchanged: ${{ steps.collect.outputs.unchanged }}
       diff_hash: ${{ steps.collect.outputs.diff_hash }}
-      result: ${{ steps.claude.outputs.structured_output }}
+      # GitHub は、秘密の値と同じ文字の並びがある出力を丸ごと捨てる。どの項目が捨てられたか分かるように、分けて渡す
+      findings: ${{ steps.claude.outputs.structured_output && toJSON(fromJSON(steps.claude.outputs.structured_output).findings) }}
+      settled: ${{ steps.claude.outputs.structured_output && toJSON(fromJSON(steps.claude.outputs.structured_output).settled) }}
+      replies: ${{ steps.claude.outputs.structured_output && toJSON(fromJSON(steps.claude.outputs.structured_output).replies) }}
+      omitted: ${{ steps.claude.outputs.structured_output && toJSON(fromJSON(steps.claude.outputs.structured_output).omitted) }}
+      undisclosed: ${{ steps.claude.outputs.structured_output && toJSON(fromJSON(steps.claude.outputs.structured_output).undisclosed) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,6 +96,8 @@ jobs:
             5. 確かめる。候補ごとに、探したのとは別のサブエージェントに、コードを読んで本当に問題かを確かめさせる。
                根拠の `file:line` を示せないもの、確かめられないものは捨てる。同じ問題を指す候補は 1 つにまとめ、REVIEW.md の重さを付ける。
             6. 結果を返す。
+               GitHub は、`Bearer` のあとに空白と英数字の語が続く文を秘密の値と見なし、その文の入った結果を丸ごと捨てる。例の値やコードの引用でも同じなので、
+               この並びはどこにも書かず、「Bearer のトークン」のように言いかえる。引用が要るときは `file:line` で示す
                - `findings`: 新しい指摘。`path` と `line` は変更後のファイルの、差分にある行を指す。何行かにまたがるときは `startLine` に始まりの行を入れる。
                  `title` は 1 行で、`body` には問題・起きる条件・根拠の `file:line` を書く。そのまま適用すれば直る小さな修正だけ suggestion ブロックを付ける。
                  未解決のスレッドと同じ問題は書かない
@@ -137,17 +144,26 @@ jobs:
           persist-credentials: false
       # ロックしたプルリクエスト（lock-pull-request.yml）には、このジョブのトークンではレビューを書けない（422 lock prevents review）。
       # 書くものがあるときに、書く間だけ外す。間に部外者のコメントが付いても、このレビューの Claude には読ませない
-      - if: ${{ needs.read.outputs.result != '' }}
+      - if: >-
+          ${{ needs.read.outputs.findings != '' &&
+          needs.read.outputs.settled != '' &&
+          needs.read.outputs.replies != '' &&
+          needs.read.outputs.omitted != '' &&
+          needs.read.outputs.undisclosed != '' }}
         name: Unlock while writing
         run: gh api -X DELETE "repos/$REPO/issues/$PR/lock"
-      # 結果が空なら（Claude が途中で止まったなど）、ここで失敗する
+      # 結果が届いていなければ（Claude が途中で止まった、GitHub が捨てたなど）、ここで失敗する
       - if: ${{ needs.read.outputs.unchanged != 'true' }}
         name: Publish the result
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           # Claude が読んだ差分の指紋。ここで取り直すと、書いている間に push された、読んでいない差分のものになりうる
           DIFF_HASH: ${{ needs.read.outputs.diff_hash }}
-          RESULT: ${{ needs.read.outputs.result }}
+          FINDINGS: ${{ needs.read.outputs.findings }}
+          SETTLED: ${{ needs.read.outputs.settled }}
+          REPLIES: ${{ needs.read.outputs.replies }}
+          OMITTED: ${{ needs.read.outputs.omitted }}
+          UNDISCLOSED: ${{ needs.read.outputs.undisclosed }}
         run: node scripts/claude-review.mjs publish
       # 書けなくても、止められても掛け直す。前の回に掛け直せなかったかもしれないので、読み直さなかったときも掛ける
       - if: ${{ always() }}
