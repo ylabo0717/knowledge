@@ -1,4 +1,4 @@
-import { expect, signUp, test } from './people.ts';
+import { expect, requestCode, signUp, test, unique } from './people.ts';
 
 test('メニューの各ページが開き、中身が出る', async ({ reader }) => {
   // shown は、見出しのあとから読み込む中身の一部。まだ何も書いていない人に出るもの
@@ -46,8 +46,19 @@ test('ログインすると、開こうとしていた今日のメモに移る',
 });
 
 test('言語を変えても書きかけのプロフィールが残り、表示名と自己紹介を別々に保存できる', async ({
-  reader,
+  page: reader,
 }) => {
+  await reader.goto('/login');
+  const enterCode = await requestCode(reader, `${unique('profile')}@example.com`);
+  await enterCode();
+  await expect(
+    reader.getByText('通知メールは日本語で届きます。言語は設定で変更できます。'),
+  ).toBeVisible();
+  await expect(
+    reader.getByText(/ログインしている人は、あなたの表示名、ユーザー名.*メールアドレス/),
+  ).toBeVisible();
+  await reader.getByRole('button', { name: 'はじめる' }).click();
+  await reader.waitForURL('/');
   await reader.goto('/settings');
   const fields = {
     displayName: 'Maya T.',

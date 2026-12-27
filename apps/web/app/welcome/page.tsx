@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { getLocale, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 import { Suspense } from 'react';
 import { ClientMessages } from '../../i18n/client-messages';
 import { forPage, serverApi } from '../../lib/api-server';
@@ -43,7 +43,7 @@ async function WelcomeBody({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
       <p>{t('guide', { handle: me.handle })}</p>
-      <p>{t('mail', { language: localeNames[me.locale ?? (await getLocale())] })}</p>
+      <p>{t('mail', { language: localeNames[me.locale ?? 'ja'] })}</p>
       <ClientMessages names={['Avatar', 'DisplayName', 'InputErrors', 'WelcomeForm']}>
         <WelcomeForm key={me.id} me={me} next={target} />
       </ClientMessages>

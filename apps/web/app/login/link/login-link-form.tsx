@@ -1,7 +1,7 @@
 'use client';
 
 import { safe } from '@orpc/client';
-import { type Locale, useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { LogInIcon } from '../../../components/ui/icons';
@@ -12,9 +12,9 @@ import { form } from '../../styles';
 
 /**
  * リンクの # の後ろの秘密の値でログインする。リンクは 1 回しか使えないので、開いただけでは使わず、押してもらう。
- * chosen はこの端末で選んだ言語（login-form.tsx と同じ）
  */
-export function LoginLinkForm({ chosen }: { chosen: Locale | undefined }) {
+export function LoginLinkForm() {
+  const locale = useLocale();
   const t = useTranslations('LoginLinkForm');
   const errorMessage = useApiErrorMessage();
   const [pending, setPending] = useState(false);
@@ -25,7 +25,7 @@ export function LoginLinkForm({ chosen }: { chosen: Locale | undefined }) {
     setPending(true);
     setError(null);
     const token = window.location.hash.slice(1);
-    const result = await safe(browserApi.auth.loginWithLink({ token, locale: chosen }));
+    const result = await safe(browserApi.auth.loginWithLink({ token, locale }));
     if (result.error === null) return enterApp(result.data, '/');
     setPending(false);
     setError(errorMessage(result.error, t('failed')));

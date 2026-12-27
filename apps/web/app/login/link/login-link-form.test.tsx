@@ -19,7 +19,7 @@ beforeEach(async () => {
   await act(async () =>
     root.render(
       <WithMessages>
-        <LoginLinkForm chosen={undefined} />
+        <LoginLinkForm />
       </WithMessages>,
     ),
   );
@@ -35,9 +35,16 @@ const press = () => act(async () => document.querySelector('button')?.click());
 
 it('開いただけでは使わず、押すとリンクの秘密の値でログインして初回の画面へ移る', async () => {
   expect(auth.loginWithLink).not.toHaveBeenCalled();
+  await act(async () =>
+    root.render(
+      <WithMessages locale="en">
+        <LoginLinkForm />
+      </WithMessages>,
+    ),
+  );
   auth.loginWithLink.mockResolvedValue({ id: 'u-1', profileConfirmed: false, locale: null });
   await press();
-  expect(auth.loginWithLink).toHaveBeenCalledWith({ token: 's3cret', locale: undefined });
+  expect(auth.loginWithLink).toHaveBeenCalledWith({ token: 's3cret', locale: 'en' });
   expect(replace).toHaveBeenCalledWith('/welcome?next=%2F');
 });
 

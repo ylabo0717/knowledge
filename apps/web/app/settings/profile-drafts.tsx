@@ -35,10 +35,13 @@ export function ConfirmLeavingProfile() {
       )
         return;
       const drafts = profileDrafts();
-      if (drafts && !window.confirm(t('leaveProfile', { drafts }))) event.preventDefault();
+      if (drafts && !window.confirm(t('leaveProfile', { drafts }))) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
     }
-    document.addEventListener('click', check, true);
-    return () => document.removeEventListener('click', check, true);
+    window.addEventListener('click', check, true);
+    return () => window.removeEventListener('click', check, true);
   }, [t]);
 
   return null;
