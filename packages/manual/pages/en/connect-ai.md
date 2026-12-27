@@ -44,7 +44,7 @@ Under **How to create, retry and publish a draft**, you can check which argument
 
 Select **Manage existing tokens** at the top of the page. Under **Your tokens**, select **Revoke**. Check the token ID, permissions and last use, then select **Revoke** again to confirm. The token stops working right away.
 
-To undo what the AI wrote, select **Undo writes**, choose a period, and select **Undo all**. For notes the AI changed, the draft returns to how it was before. If the note is published, check the draft and publish it again so that readers see the restored text. Notes the AI created move to the trash, even if they're published.
+To undo what the AI wrote, select **Undo writes**, choose a period, and check the opening lines and note IDs. Uncheck the notes you want to keep and select **Undo selected writes**. To undo everything, select **Undo all**. For notes the AI changed, the draft returns to how it was before. If the note is published, check the draft and publish it again so that readers see the restored text. Notes the AI created move to the trash, even if they're published.
 
 ## When a token is about to expire, or you want to change the permission
 

@@ -58,6 +58,7 @@ import type {
   ssoSettingsInput,
   tagCount,
   tokenWrite,
+  tokenWritePreview,
   trashedNote,
   unseenNotifications,
   usageContent,
@@ -136,6 +137,7 @@ export type AuthorCount = InferSchemaOutput<typeof authorCount>;
 export type ApiToken = InferSchemaOutput<typeof apiToken>;
 export type RevokedToken = InferSchemaOutput<typeof revokedToken>;
 /** トークンの書き込みを戻すときに、ノートをどうするか（したか） */
+export type TokenWritePreview = InferSchemaOutput<typeof tokenWritePreview>;
 export type TokenWrite = InferSchemaOutput<typeof tokenWrite>;
 export type AdminUser = InferSchemaOutput<typeof adminUser>;
 export type AuditLog = InferSchemaOutput<typeof auditLog>;

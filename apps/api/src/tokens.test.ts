@@ -423,10 +423,15 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
           alice,
         )
       ).notes as { id: string; title: string; action: string; published: boolean }[];
-    const revert = async (since: Date | null = null, tokenId = agent.id) =>
+    const revert = async (
+      since: Date | null = null,
+      tokenId = agent.id,
+      selected?: { id: string; revision: number }[],
+    ) =>
       (
         await json('POST', `/me/tokens/${tokenId}/revert`, alice, {
           since: since?.toISOString() ?? null,
+          selected,
         })
       ).notes as { id: string; title: string; action: string; published: boolean }[];
     return {
@@ -445,6 +450,34 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
     };
   }
 
+  it('同時刻の同名の下書きから選んだ版だけを戻す。別トークンと確認後に変わった版は残す', async () => {
+    const s = await scene();
+    const fukuoka = await s.create(s.ai, '西日本週報', '福岡');
+    const saga = await s.create(s.ai, '西日本週報', '佐賀');
+    const other = await s.create(s.anotherAi, '西日本週報', '長崎');
+    const undo = (ids: string[]) =>
+      s.revert(
+        null,
+        s.agent.id,
+        ids.map((id) => ({ id, revision: 1 })),
+      );
+    expect(await s.writes()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: fukuoka, opening: '福岡', revision: 1 }),
+        expect.objectContaining({ id: saga, opening: '佐賀', revision: 1 }),
+      ]),
+    );
+    expect(await undo([])).toEqual([]);
+    expect(await undo([saga, other])).toMatchObject([{ id: saga, action: 'trash' }]);
+    expect(await s.draft(fukuoka)).toMatchObject({ markdown: '福岡' });
+    expect(await s.draft(other)).toMatchObject({ markdown: '長崎' });
+    await s.write(s.ai, fukuoka, { markdown: '福岡の訂正' });
+    expect(await undo([fukuoka])).toMatchObject([{ action: 'keep' }]);
+    expect(await s.draft(fukuoka)).toMatchObject({ markdown: '福岡の訂正' });
+    const trash = await s.call('GET', '/trash', s.alice);
+    expect(await trash.json()).toMatchObject({ notes: [{ id: saga, opening: '佐賀' }] });
+  });
+
   it('共同編集者としてほかの人のノートに書いた分も戻せる。外されたら、一覧にも出ず戻せない', async () => {
     const s = await scene();
     const bob = await s.signIn('bob');
@@ -458,7 +491,7 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
     await s.write(s.ai, id, { markdown: 'AI の本文' });
 
     const plan = { id, title: '手順', action: 'restore', published: false };
-    expect(await s.writes()).toEqual([plan]);
+    expect(await s.writes()).toMatchObject([plan]);
     expect((await s.call('DELETE', `/notes/${id}/co-editors/alice`, bob)).status).toBe(200);
     expect(await s.writes()).toEqual([]);
     expect(await s.revert()).toEqual([]);
@@ -482,7 +515,7 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
       { id: made, title: 'AI のノート', action: 'trash', published: false },
       { id: mine, title: '書き換えた題', action: 'restore', published: false },
     ];
-    expect(await s.writes()).toEqual(planned);
+    expect(await s.writes()).toMatchObject(planned);
     expect(await s.draft(mine)).toMatchObject({ markdown: 'AI の本文 2' });
 
     expect(await s.revert()).toEqual([planned[0], { ...planned[1], title: '手順' }]);
@@ -547,7 +580,7 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
       { id: byAnother, title: 'ほかの AI', action: 'keep', published: false },
       { id: editing, title: '人が編集中', action: 'keep', published: false },
     ];
-    expect(await s.writes()).toEqual(kept);
+    expect(await s.writes()).toMatchObject(kept);
     expect(await s.revert()).toEqual(kept);
     expect(await s.draft(editing)).toMatchObject({ markdown: 'AI の本文に人が足した' });
     expect(await s.draft(byAnother)).toMatchObject({ markdown: '別の AI の本文' });
@@ -609,7 +642,7 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
     await s.publish(id);
     await s.write(s.ai, id, { markdown: '人の本文' });
     const left = [{ id, title: '手順', action: 'republish', published: true }];
-    expect(await s.writes()).toEqual(left);
+    expect(await s.writes()).toMatchObject(left);
     expect(await s.revert()).toEqual(left);
     await s.publish(id);
     expect(await s.writes()).toEqual([]);

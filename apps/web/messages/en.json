@@ -2150,7 +2150,7 @@
   "RevertTokenWrites": {
     "title": "Undo writes by a token",
     "back": "Connect AI (MCP)",
-    "guide": "Undo everything written with the token “{name}”, returning each note to how it was before. Comments aren't included.",
+    "guide": "Undo writes by “{name}”. Uncheck any notes you want to keep. Comments aren't included.",
     "periods": "Time range",
     "period": {
       "hour": "Past hour",
@@ -2161,9 +2161,13 @@
     "none": "No writes to undo in this time range. Try a different range."
   },
   "RevertWrites": {
+    "changed": "The selected notes are no longer available. Check the updated list.",
+    "include": "Undo changes to {title} {opening} #{id}",
+    "target": "Undo changes",
+    "selected": "Undo selected writes",
     "failed": "Couldn't undo the writes. Try again.",
     "revert": "Undo all",
-    "confirmTitle": "Undo all of these writes?",
+    "confirmTitle": "Undo the selected writes?",
     "confirm": "{restore, plural, =0 {} one {# draft will return to how it was before. } other {# drafts will return to how they were before. }}{trash, plural, =0 {} one {# note created with the token will move to the trash. } other {# notes created with the token will move to the trash. }}{keep, plural, =0 {} one {# note edited afterward won't change.} other {# notes edited afterward won't change.}}",
     "undo": "The current content stays in the version history, and you can restore notes from the trash until they're permanently deleted.",
     "cancel": "Cancel",

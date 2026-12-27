@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../../../i18n/testing';
-import type { TokenWrite } from '../../../../../lib/api';
+import type { TokenWrite, TokenWritePreview } from '../../../../../lib/api';
 import { wasTrashed } from '../../../../../lib/trashed-notes';
 
 const revert = vi.hoisted(() => vi.fn());
@@ -13,13 +13,20 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 
 import { RevertWrites } from './revert-writes';
 
-const note = (id: string, action: TokenWrite['action']) =>
-  ({ id, title: `題 ${id}`, action, published: false }) as TokenWrite;
+const note = (id: string, action: TokenWrite['action']) => ({
+  id,
+  title: `題 ${id}`,
+  action,
+  published: false,
+  opening: null,
+  revision: 1,
+  updatedAt: '2026-12-27T00:00:00Z',
+});
 const written = [note('n-new', 'trash'), note('n-old', 'restore')];
 
 let root: Root;
 let container: HTMLElement;
-const render = (notes: TokenWrite[]) =>
+const render = (notes: TokenWritePreview[]) =>
   act(async () =>
     root.render(
       <WithMessages>
@@ -51,6 +58,31 @@ afterEach(async () => {
   await act(async () => root.unmount());
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+});
+
+it('同じ題でも書き出しを見て対象を絞り、確認した版だけを送る', async () => {
+  await render(
+    written.map((item, i) => ({
+      ...item,
+      title: '西日本週報',
+      opening: i === 0 ? '福岡' : '佐賀',
+      revision: 1,
+    })),
+  );
+  expect(container.textContent).toContain('福岡');
+  expect(container.textContent).toContain('佐賀');
+  const boxes = container.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
+  await act(async () => boxes[0]?.click());
+  await act(async () => container.querySelector('button')?.click());
+  const dialog = document.querySelector('[role=alertdialog]');
+  expect(dialog?.textContent).toContain('佐賀');
+  expect(dialog?.textContent).not.toContain('福岡');
+  await act(async () => [...(dialog?.querySelectorAll('button') ?? [])].at(-1)?.click());
+  expect(revert).toHaveBeenCalledWith({
+    tokenId: 't-1',
+    since: null,
+    selected: [{ id: 'n-old', revision: 1 }],
+  });
 });
 
 it('まとめて戻したら、「戻る」で前の一覧やノートを古いまま出さないよう読み直し、したことは残す', async () => {

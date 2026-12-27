@@ -1453,6 +1453,7 @@ export async function restoreNote(
 /** 自分のゴミ箱の 1 件。provisionalTitle は listDrafts のものと同じ */
 export interface TrashListItem {
   note: TrashedNote;
+  opening: string | null;
   provisionalTitle: string | null;
 }
 
@@ -1468,8 +1469,9 @@ export async function listTrash(
   return Promise.all(
     trashed.map(async (note) => {
       const candidate = note.title.trim() === '' ? provisionalTitleOf(note.body) : null;
-      const shown = candidate !== null && (await showsBody(deps, note));
-      return { note, provisionalTitle: shown ? candidate : null };
+      const opening = viewer.kind === 'session' ? openingOf(note) : null;
+      const shown = (candidate !== null || opening !== null) && (await showsBody(deps, note));
+      return { note, provisionalTitle: shown ? candidate : null, opening: shown ? opening : null };
     }),
   );
 }
@@ -1721,7 +1723,7 @@ export async function countOwnNotes(
 }
 
 /** 本文の断片を一覧に出してよいか。秘密情報のおそれがあるか調べきれなければ出さない（下書きの secrets と同じ検査） */
-async function showsBody(
+export async function showsBody(
   deps: Pick<NoteDeps, 'secrets'>,
   draft: Pick<NoteDraft, 'body'>,
 ): Promise<boolean> {
