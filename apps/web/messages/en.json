@@ -995,7 +995,7 @@
     "failed": "Couldn't copy"
   },
   "Like": {
-    "commentLike": "Like {target} ({count})",
+    "commentLike": "Like {count}, {target}",
     "reactions": "Like and bookmark",
     "count": "{count, plural, one {# like} other {# likes}}",
     "failed": "Couldn't add your like. Check your connection and try again.",
