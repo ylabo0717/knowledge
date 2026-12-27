@@ -687,8 +687,12 @@ test('共有せずに確定したあとで、指定読者から外しても共�
   const applied = writer.getByText('指定した人だけが読めるようにしました。');
   await apply.click();
   await expect(applied).toBeVisible();
-  await writer.getByText('共同編集者: なし').click();
-  await writer.getByRole('combobox', { name: '共同編集者を追加' }).fill(name.replace(' ', '　'));
+  // 反映直後はフォーカスが公開範囲へ戻り、共同編集者の見出しが画面の下端を移動する。
+  // Firefox でクリックしても開かないことがあるので、この場面ではキーボードで開く。
+  await writer.getByText('共同編集者: なし').press('Enter');
+  const addCoEditor = writer.getByRole('combobox', { name: '共同編集者を追加' });
+  await expect(addCoEditor).toBeVisible();
+  await addCoEditor.fill(name.replace(' ', '　'));
   await option.click();
   const audience = writer.getByRole('region', { name: '公開先の内訳' });
   await expect(audience).toContainText('指定読者・共同編集者');
