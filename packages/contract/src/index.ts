@@ -2666,6 +2666,7 @@ const errors = {
     message:
       'この文は引用できません。引用できるのは、このノートで公開した文だけです。返信では引用できません。',
   },
+  COMMENTS_CHANGED: { status: 409, message: 'コメントが変わりました。もう一度確認してください。' },
   COMMENTS_CLOSED: { status: 403, message: 'このノートではコメントを受け付けていません。' },
   HEADING_NOT_FOUND: {
     status: 404,
@@ -3863,12 +3864,19 @@ export const contract = {
         NOT_FOUND: errors.NOT_FOUND,
         READERS_NOT_FOUND: errors.READERS_NOT_FOUND,
         PUBLISH_TARGET_CHANGED: errors.PUBLISH_TARGET_CHANGED,
+        COMMENTS_CHANGED: errors.COMMENTS_CHANGED,
       })
       .input(
         nextAudience.safeExtend({
           id: z.string(),
           /** 変える人が比べた公開中の版の番号。まだ公開していないと見ていたなら null */
           publishedRevision: noteDraft.shape.publishedRevision,
+          expectedCommentVersion: z
+            .string()
+            .optional()
+            .describe(
+              'GET /notes/{id}/comments で確かめた commentVersion。コメントや返信が変わっていれば何も変えずに 409 COMMENTS_CHANGED。省けば照合しない',
+            ),
           /** 変える人が確かめた、いまの相手。人はユーザー名（順番は問わない） */
           confirmed: z
             .object({
@@ -4175,7 +4183,16 @@ export const contract = {
         NOT_FOUND: errors.NOT_FOUND,
       })
       .input(z.object({ id: z.string() }))
-      .output(z.object({ comments: z.array(commentThread) })),
+      .output(
+        z.object({
+          comments: z.array(commentThread),
+          commentVersion: z
+            .string()
+            .describe(
+              '公開範囲の変更時に expectedCommentVersion として送る値。いいねの変更は含まない',
+            ),
+        }),
+      ),
 
     create: writer
       .route({

@@ -17,14 +17,19 @@ import { SectionRetry } from './section';
 
 /**
  * 新しく読める人に見えるもののうち、開いたページの内容では古いかもしれないもの。
- * refused は、反映を押したときの読み直しで、見せたものと違ったか読めなかったため、送らずに戻したか。
  * retrying は、「再読み込み」で読み直している間か。その間も failed のままにして、押したボタンとフォーカスを残す
  */
 type Found =
   | { kind: 'loading' }
   /** comments は、返信も入れたコメントの数。changed は、確定した版と違う下書きがあるか */
-  | { kind: 'loaded'; comments: number; changed: boolean; refused?: boolean }
-  | { kind: 'failed'; refused?: boolean; retrying?: boolean };
+  | {
+      kind: 'loaded';
+      comments: number;
+      commentVersion: string;
+      changed: boolean;
+      refused?: 'commentsMoved' | 'moved';
+    }
+  | { kind: 'failed'; commentVersion?: string; refused?: boolean; retrying?: boolean };
 
 const countComments = (threads: readonly CommentThread[]): number =>
   threads.reduce((sum, { deleted, replies }) => sum + (deleted ? 0 : 1) + replies.length, 0);
@@ -37,6 +42,7 @@ async function read(id: string): Promise<Exclude<Found, { kind: 'loading' }>> {
   if (list.error !== null || draft.error !== null) return { kind: 'failed' };
   return {
     kind: 'loaded',
+    commentVersion: list.data.commentVersion,
     comments: countComments(list.data.comments),
     changed: draft.data.hasUnpublishedChanges,
   };
@@ -65,15 +71,29 @@ export function useWideningCheck(id: string, active: boolean) {
       setFound({ kind: 'loading' });
     };
   }, [id, active, refresh]);
+  function refuse(now: Exclude<Found, { kind: 'loading' }>) {
+    if (found.kind === 'loading') return;
+    const latest: Found =
+      now.kind === 'failed'
+        ? { ...now, commentVersion: found.commentVersion, refused: true }
+        : {
+            ...now,
+            refused: now.commentVersion !== found.commentVersion ? 'commentsMoved' : 'moved',
+          };
+    setFound((shown) => (shown === found ? latest : shown));
+    refresh();
+  }
   return {
     found,
+    commentVersion: found.kind === 'loading' ? undefined : found.commentVersion,
+    onCommentsChanged: async () => refuse(await read(id)),
     /** 確かめられなかったときの「再読み込み」 */
     retry: async () => {
       if (found.kind !== 'failed') return;
       const retrying: Found = { ...found, retrying: true };
       setFound(retrying);
       const now = await read(id);
-      setFound((shown) => (shown === retrying ? now : shown));
+      setFound((shown) => (shown === retrying ? (now.kind === 'failed' ? found : now) : shown));
       if (now.kind === 'loaded' && now.comments > 0) refresh();
     },
     /** 見せたものから変わっていなければ true。確かめられなかったことを見せていたなら、分かったうえで押しているので、読み直さない */
@@ -81,10 +101,11 @@ export function useWideningCheck(id: string, active: boolean) {
       if (found.kind !== 'loaded') return true;
       const now = await read(id);
       const same =
-        now.kind === 'loaded' && now.comments === found.comments && now.changed === found.changed;
-      // 読み直す間に公開範囲が変わって、確かめるものがなくなっていたら（上の effect が loading に戻す）、残さない
-      setFound((shown) => (shown === found ? { ...now, refused: !same } : shown));
-      if (!same) refresh();
+        now.kind === 'loaded' &&
+        now.comments === found.comments &&
+        now.commentVersion === found.commentVersion &&
+        now.changed === found.changed;
+      if (!same) refuse(now);
       return same;
     },
   };
@@ -174,7 +195,9 @@ export function WideningCheck({
           {t(found.refused ? 'failedToRecheck' : 'failed')}
         </SectionRetry>
       )}
-      {found.kind === 'loaded' && found.refused && <Failure className="m-0">{t('moved')}</Failure>}
+      {found.kind === 'loaded' && found.refused && (
+        <Failure className="m-0">{t(found.refused)}</Failure>
+      )}
     </>
   );
 }

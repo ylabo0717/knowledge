@@ -25,6 +25,8 @@ Open your own note to change who can read it.
 1. Choose **Public**, **Specific people**, or **Private**. Nothing changes yet. If anyone will no longer be able to read the note or co-edit it, their names are shown. If more people will be able to read the note, you see which version they will see and how many comments come with it.
 2. Select **Apply changes**. To keep things as they are, select **Cancel**.
 
+If someone adds, edits, or deletes a comment or reply while you review the change, the visibility stays the same. Review the latest discussion, then select **Apply changes** again.
+
 People who can newly read the note see the content you last published or saved as a version. If you choose **Public**, versions that were shown while the note was public before can also be read in the version history. To show them changes that aren't in that version, publish or save those changes in the editor first, and then change who can read the note.
 
 If you remove a co-editor as a reader and select **Apply changes**, they can still read and edit the note. To remove both roles, open **Co-editors** and remove them there too. Adding or removing co-editors takes effect immediately.

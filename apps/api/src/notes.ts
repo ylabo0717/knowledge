@@ -598,6 +598,8 @@ export function notesRouter(deps: AppDeps) {
             throw errors.FORBIDDEN();
           case 'user_not_found':
             throw errors.READERS_NOT_FOUND({ data: { handles: result.handles } });
+          case 'comments_changed':
+            throw errors.COMMENTS_CHANGED();
           case 'target_changed':
             throw errors.PUBLISH_TARGET_CHANGED({
               data: { current: await draftOutput(result.current) },

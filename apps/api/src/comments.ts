@@ -1,3 +1,4 @@
+import { commentVersion } from '@knowledge/adapters';
 import type { comment, commentThread, deletedComment } from '@knowledge/contract';
 import {
   type CommentThread,
@@ -43,7 +44,10 @@ export function commentsRouter(deps: AppDeps) {
       .handler(async ({ context, input, errors }) => {
         const threads = await listComments(deps, context.viewer, input.id);
         if (threads === null) throw errors.NOT_FOUND();
-        return { comments: threads.map(toThreadOutput) };
+        const live = threads.flatMap((thread) =>
+          thread.deleted ? thread.replies : [thread, ...thread.replies],
+        );
+        return { comments: threads.map(toThreadOutput), commentVersion: commentVersion(live) };
       }),
     create: os.comments.create
       .use(signedIn(deps))

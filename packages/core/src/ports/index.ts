@@ -766,6 +766,8 @@ export interface NoteAccess {
  * リポジトリは、ロックした行にこれを同じトランザクションで書く
  */
 export interface NoteAccessChange extends NoteAccess {
+  /** コメントと返信の照合を求める場合、保存時に食い違えば何も書かずに target_changed（commentsChanged）を返す */
+  expectedCommentVersion?: string;
   /** 変えた日時。外部連携向けの変更履歴（listChanges）に書く */
   at: Date;
   /** ゴミ箱にあるなら、移した日時と完全に消す予定の日時。ゴミ箱になければ（戻すなら）null */
@@ -789,7 +791,7 @@ export type NoteAccessDecision =
   | { kind: 'not_found' }
   | { kind: 'forbidden' }
   /** 公開範囲か読める人を変える人が確かめた公開先が、いまのノートと違うので、変えさせない */
-  | { kind: 'target_changed' }
+  | { kind: 'target_changed'; commentsChanged?: true }
   /** 足すか、読める人に選んだ人の中に、いない人か有効でない人（handles）がいるので、変えさせない */
   | { kind: 'user_not_found'; handles: string[] };
 

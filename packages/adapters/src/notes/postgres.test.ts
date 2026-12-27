@@ -11,6 +11,8 @@ import { createDb, type Db, schema } from '@knowledge/db';
 import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
 import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PostgresCommentRepository } from '../comments/postgres.js';
+import { commentVersion } from '../comments/version.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
 import { PostgresUsageStatsRepository } from '../usage/stats-postgres.js';
 import { describeNoteRepository, purgeWays } from './contract.js';
@@ -884,6 +886,58 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       };
       const linksTo = (...notes: { id: string }[]) =>
         notes.map(({ id }) => ({ targetId: id, context: null }));
+
+      it('公開範囲を変えるとき、書きかけのコメント編集が終わるまで待ち、確認した文面と違えば変えない', async () => {
+        const {
+          owner,
+          notes: [note],
+          repository,
+        } = await drafts(1, () => ({ visibility: 'restricted' }));
+        const comments = new PostgresCommentRepository(testDb.db);
+        const id = uuidV7Ids.newId();
+        await comments.add({
+          id,
+          noteId: note.id,
+          parentId: null,
+          authorId: owner.id,
+          authorType: 'human',
+          body: '変更前',
+          html: '変更前',
+          mentionedUserIds: [],
+          quote: null,
+          at,
+          idempotency: null,
+        });
+        const confirmed = commentVersion(await comments.listByNote(note.id));
+        const widen = (repo: PostgresNoteRepository, expectedCommentVersion: string) =>
+          repo.changeAccess(note.id, () => ({
+            kind: 'write',
+            change: {
+              visibility: 'public',
+              readerIds: [],
+              coEditorIds: [],
+              at,
+              trash: null,
+              share: null,
+              events: [],
+              expectedCommentVersion,
+            },
+          }));
+        await withConnections(async (gate, first) => {
+          let changing: ReturnType<typeof widen> | undefined;
+          await gate.transaction(async (tx) => {
+            await tx
+              .update(schema.comments)
+              .set({ body: '変更後', html: '変更後', editedAt: at })
+              .where(eq(schema.comments.id, id));
+            changing = widen(first, confirmed);
+            await testDb.untilWaiting(1);
+          });
+          expect((await changing)?.draft?.visibility).toBe('restricted');
+        });
+        const latest = commentVersion(await comments.listByNote(note.id));
+        expect((await widen(repository, latest)).draft?.visibility).toBe('public');
+      });
 
       it('互いにリンクした 2 件の公開が、どちらも自分のノートを押さえてからリンクを書くところまで進んでも、どちらも終わる', async () => {
         const tag = uuidV7Ids.newId();

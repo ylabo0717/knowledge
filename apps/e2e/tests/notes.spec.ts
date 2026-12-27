@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { attachHtml, call } from './awkward-data.ts';
+import { attachHtml, call, published } from './awkward-data.ts';
 import { overflowing, overflowingPanels } from './layout.ts';
 import { expect, signUpToTop, test, unique } from './people.ts';
 
@@ -448,6 +448,52 @@ test('公開範囲を広げる前に、見える版と未公開の変更とコ�
   await expect(reader.getByRole('article').first()).toContainText('赤印のキーを使います。');
   await expect(reader.getByText('青印')).toHaveCount(0);
   await expect(reader.getByText('内覧中の指摘事項です')).toBeVisible();
+});
+
+test('限定コメントを確認後に編集すると、もう一度反映するまで指定外の人には見えない', async ({
+  writer,
+  reader,
+  browser,
+  contextOptions,
+}) => {
+  const { handle } = await call<{ handle: string }>(reader, 'GET', '/me');
+  const id = await published(writer, {
+    title: unique('限定コメント'),
+    markdown: '打ち合わせの案内です',
+  });
+  const path = `/notes/${id}`;
+  await call(writer, 'PUT', `${path}/visibility`, {
+    data: { visibility: 'restricted', readers: [handle], publishedRevision: 1 },
+  });
+  const otherContext = await browser.newContext(contextOptions);
+  const other = await otherContext.newPage();
+  await signUpToTop(other);
+  const comment = await call<{ id: string }>(reader, 'POST', `${path}/comments`, {
+    data: { body: '当初の確認です' },
+  });
+  await writer.goto(path);
+  await writer
+    .getByRole('radiogroup', { name: '公開範囲' })
+    .getByText('公開', { exact: true })
+    .click();
+  await expect(writer.getByText('コメント 1 件も見えるようになります。')).toBeVisible();
+  await expect(
+    writer.getByRole('region', { name: 'コメント' }).getByText('当初の確認です'),
+  ).toBeVisible();
+  const body = '書き換えた打ち合わせ内容です';
+  await call(reader, 'PATCH', `/comments/${comment.id}`, { data: { body } });
+  const apply = writer.getByRole('button', { name: '変更を反映' });
+  await apply.click();
+  await expect(writer.getByText('コメントや返信が変わったため', { exact: false })).toBeVisible();
+  await other.goto(path);
+  await expect(other).toHaveTitle('ページが見つかりません | knowledge');
+  await expect(writer.getByRole('region', { name: 'コメント' }).getByText(body)).toBeVisible();
+  await apply.click();
+  await expect(writer.getByText('公開にしました。')).toBeVisible();
+  await other.reload();
+  await expect(other.getByRole('article').first().getByText('打ち合わせの案内です')).toBeVisible();
+  await expect(other.getByRole('region', { name: 'コメント' }).getByText(body)).toBeVisible();
+  await otherContext.close();
 });
 
 test('指定した人だけに公開したノートは、選んだ人だけが読め、外すと読めなくなる', async ({

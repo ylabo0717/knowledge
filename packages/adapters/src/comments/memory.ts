@@ -15,6 +15,7 @@ import {
   tokyoDay,
 } from '@knowledge/core';
 import type { MemoryUserRepository } from '../users/memory.js';
+import { commentVersion } from './version.js';
 
 /** メモリーに持つコメントの行。書いた人は ID だけを持ち、読むときに users から引く */
 type CommentRow = Omit<StoredComment, 'author'> & {
@@ -61,6 +62,10 @@ export class MemoryCommentRepository implements CommentRepository {
 
   async findMany(ids: string[]): Promise<StoredComment[]> {
     return this.rows.filter((r) => ids.includes(r.id)).map((r) => this.toStored(r));
+  }
+
+  versionForNote(noteId: string): string {
+    return commentVersion(this.rows.filter((r) => r.noteId === noteId && r.deletedAt === null));
   }
 
   async listByNote(noteId: string): Promise<StoredComment[]> {
