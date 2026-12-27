@@ -3,7 +3,7 @@ import { shots } from './shots.ts';
 
 shots('connect-ai', async ({ page, main, t, sample, confirm, shoot }) => {
   await confirm();
-  await page.setViewportSize({ width: 900, height: 1300 });
+  await page.setViewportSize({ width: 900, height: 1500 });
   await page.goto('/settings/tokens');
   const form = main.getByRole('region', { name: t.IssueToken.title });
   const name = form.getByRole('textbox', { name: t.IssueToken.name });
