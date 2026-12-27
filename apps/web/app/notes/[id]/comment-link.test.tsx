@@ -87,6 +87,21 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it('コメントの操作名では画像とリンクの行き先を省き、改行を空白にする', async () => {
+  await show(null, [
+    {
+      ...comment('c-1'),
+      body: '![図](/files/photo.png)  \n[資料](https://example.com/docs) 南館',
+      html: '<p><img src="/files/photo.png" alt="図"> <a href="https://example.com/docs">資料</a> 南館</p>',
+      replies: [],
+    },
+  ]);
+  const copy = [...document.querySelectorAll('button')].find(
+    (button) => button.textContent === 'リンクをコピー',
+  );
+  expect(copy?.getAttribute('aria-label')).toBe('リンクをコピー 佐藤のコメント 図 資料 南館 #1');
+});
+
 describe('リンクをコピー', () => {
   it('押すと、そのコメントのリンクをコピーし、少しの間ボタンでも読み上げでも知らせる', async () => {
     vi.useFakeTimers();

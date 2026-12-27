@@ -434,7 +434,11 @@ function CommentItem({
   const [error, setError] = useState<string | null>(null);
   const name = authorName(comment.author);
   const ai = commentAiLabel(comment, t);
-  const excerpt = Array.from(comment.body.trim()).slice(0, 32).join('');
+  const text = comment.body
+    .replace(/!?\[([^[\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const excerpt = Array.from(text).slice(0, 32).join('');
   const target = t('target', { name, excerpt, position });
   const { userId } = useContext(CommentWriter);
   const mine = comment.author.id === userId;

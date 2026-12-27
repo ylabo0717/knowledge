@@ -199,6 +199,12 @@ it('同じ人が同じノートに書いたコメントを通知のリンクで�
   }));
   await act(async () => bell()?.click());
   const links = [...document.querySelectorAll('a')].map((a) => a.textContent);
+  const times = [...document.querySelectorAll('time')];
+  expect(times).toHaveLength(2);
+  for (const time of times) {
+    expect(time.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(links).toContainEqual(expect.stringContaining(time.title));
+  }
   for (const excerpt of ['南館', '東館'])
     expect(links).toContainEqual(expect.stringContaining(excerpt));
 });

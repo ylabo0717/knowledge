@@ -93,7 +93,7 @@ export function NotificationRow({
             {followNewsBreakdown(item, words, t)}
           </p>
         )}
-        <p className="m-0 mt-0.5 text-label text-muted">
+        <p aria-hidden={comment} className="m-0 mt-0.5 text-label text-muted">
           <RelativeTime iso={item.at} />
         </p>
       </div>
