@@ -62,9 +62,9 @@ const page = (linked: string | null, initial: CommentThread[] | null) => (
 );
 const show = (linked: string | null, initial: CommentThread[] | null = threads) =>
   act(async () => root.render(page(linked, initial)));
-const press = (name: string, index = 0) =>
+const press = (name: string) =>
   act(async () =>
-    [...document.querySelectorAll('button')].filter((b) => b.textContent === name)[index]?.click(),
+    [...document.querySelectorAll('button')].find((b) => b.textContent === name)?.click(),
   );
 
 beforeEach(() => {
@@ -94,15 +94,22 @@ describe('リンクをコピー', () => {
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     await show(null);
     // 返信にも付き、削除した印には付かない
-    const labels = () => [...document.querySelectorAll('button')].map((b) => b.textContent);
-    expect(labels().filter((name) => name === 'リンクをコピー')).toHaveLength(3);
-    await press('リンクをコピー', 1);
+    const links = [...document.querySelectorAll('button')].filter(
+      (button) => button.textContent === 'リンクをコピー',
+    );
+    expect(links).toHaveLength(3);
+    const replyLink = links[1];
+    const name = () => replyLink?.getAttribute('aria-label');
+    expect(name()).toBe('リンクをコピー 佐藤のコメント c-2 #1-1');
+    await act(async () => replyLink?.click());
     expect(writeText.mock.calls).toEqual([[`${location.origin}/notes/n-1?comment=c-2`]]);
-    expect(labels()).toContain('コピーしました');
+    expect(replyLink?.textContent).toBe('コピーしました');
+    expect(name()).toBe('コピーしました 佐藤のコメント c-2 #1-1');
     const read = () => [...document.querySelectorAll('[role=status]')].map((e) => e.textContent);
     expect(read()).toContain('コピーしました');
     await act(async () => vi.runAllTimers());
-    expect(labels()).not.toContain('コピーしました');
+    expect(replyLink?.textContent).toBe('リンクをコピー');
+    expect(name()).toBe('リンクをコピー 佐藤のコメント c-2 #1-1');
     expect(read()).not.toContain('コピーしました');
   });
 
