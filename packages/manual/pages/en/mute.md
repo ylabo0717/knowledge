@@ -66,7 +66,9 @@ Open **Settings** from the menu and go to **Following and muted**.
 2. Select **Muted** to list the notes, tags, and people you muted.
 3. Select “Unmute” next to the one you want to bring back.
 
-Its notes appear on the home page again. When you unmute a note, notifications that arrived while it was muted also appear in your notification list. Emails for them aren't sent later.
+Its notes appear on the home page again. A note that another mute still covers, whether of the note, a tag, or a person, stays hidden until you undo that one too.
+
+When you unmute a note, notifications that arrived while it was muted also appear in your notification list. Emails for them aren't sent later.
 
 If muting made you stop following a person or tag, unmuting doesn't bring that back. Select **Follow** again.
 
@@ -75,4 +77,4 @@ If muting made you stop following a person or tag, unmuting doesn't bring that b
 - If you can't find **Mute**, check whether you're on your own note or your own page. You can't mute yourself or your own notes. You also can't newly mute a person whose account is disabled.
 - To get fewer emails about comments on your own notes, turn off that kind of email as described in [Choose your notifications and emails](/help/notifications).
 - You still get a notification when someone replies to your comment on a note by a person you muted. To stop it, mute that note too.
-- If a note you muted isn't listed under **Muted**, its author changed who can read it or deleted it.
+- If you can't find a note you muted under **Muted**, select “Show all” below the list if it's there. If the note still isn't listed, its author changed who can read it or deleted it.
