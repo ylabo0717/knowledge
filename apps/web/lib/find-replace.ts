@@ -2,7 +2,6 @@ import {
   closeSearchPanel,
   getSearchQuery,
   openSearchPanel,
-  replaceAll,
   SearchQuery,
   search,
   searchPanelOpen,
@@ -153,12 +152,30 @@ export function setReplacement(view: EditorView, replace: string): void {
   });
 }
 
-/** すべての一致を 1 回の変更で置き換え、件数を findStatus に出す。読み取り専用なら何もしない */
-export function replaceAllMatches(view: EditorView): void {
-  const cursor = getSearchQuery(view.state).getCursor(view.state);
-  let count = 0;
-  while (!cursor.next().done) count++;
-  if (replaceAll(view)) view.dispatch({ effects: replacedAll.of(count) });
+export function replacementPlan(state: EditorState) {
+  const query = getSearchQuery(state);
+  const matches: { from: number; to: number }[] = [];
+  const cursor = query.getCursor(state);
+  for (let item = cursor.next(); !item.done; item = cursor.next()) {
+    const { from, to } = item.value;
+    matches.push({ from, to });
+  }
+  return { doc: state.doc, query, matches };
+}
+
+export function replaceAllMatches(
+  view: EditorView,
+  plan: ReturnType<typeof replacementPlan>,
+  excluded: ReadonlySet<number> = new Set(),
+): void {
+  const { doc, query, matches } = plan;
+  if (view.state.readOnly || view.state.doc !== doc || getSearchQuery(view.state) !== query) return;
+  const changes = matches
+    .filter((m) => !excluded.has(m.from))
+    .map((m) => ({ ...m, insert: query.replace }));
+  if (changes.length === 0) return;
+  view.dispatch({ changes, userEvent: 'input.replace.all' });
+  view.dispatch({ effects: replacedAll.of(changes.length) });
 }
 
 /** 検索の欄のうち、言葉を打つ欄に付ける属性。CodeMirror がフォーカスを移す先になる */

@@ -287,10 +287,12 @@ describe('置換', () => {
     expect(text()).toBe('犬と犬と猫');
   });
 
-  it('「すべて置換」で件数を知らせ、1 回の取り消しで戻る', async () => {
+  it('「置換箇所を確認」で件数を知らせ、1 回の取り消しで戻る', async () => {
     await show('猫と猫と猫');
     await fill('猫', '犬');
-    await press('すべて置換');
+    await press('置換箇所を確認');
+    expect(text()).toBe('猫と猫と猫');
+    await press('3 件を置換');
     expect(text()).toBe('犬と犬と犬');
     expect(status()).toBe('3 件を置換しました');
     await key(content(), { key: 'z', keyCode: 90, ctrlKey: true });
@@ -298,12 +300,52 @@ describe('置換', () => {
     expect(status()).toBe('1 / 3 件');
   });
 
+  it('表記を区別し、変数と URL を外して一度に置換する', async () => {
+    const doc = 'pin PIN ＰＩＮ spin pinout [pinの説明](https://example.org/pin)';
+    await show(doc);
+    await fill('pin', 'gpio');
+    await press('置換箇所を確認');
+    expect(button('7 件を置換')).toBeDefined();
+    await press('表記が同じ箇所だけを選択');
+    expect(button('5 件を置換')).toBeDefined();
+    const choices = document.querySelectorAll<HTMLElement>('search [role="checkbox"]');
+    for (const index of [3, 4, 6]) await act(async () => choices[index]?.click());
+    expect(text()).toBe(doc);
+    await press('2 件を置換');
+    expect(text()).toBe('gpio PIN ＰＩＮ spin pinout [gpioの説明](https://example.org/pin)');
+    expect(status()).toBe('2 件を置換しました');
+    await key(content(), { key: 'z', keyCode: 90, ctrlKey: true });
+    expect(text()).toBe(doc);
+  });
+
+  it('確認の次のページで選択を外しても、前のページの選択が残る', async () => {
+    await show('pin '.repeat(21));
+    await fill('pin', 'gpio');
+    await press('置換箇所を確認');
+    const uncheck = () =>
+      act(async () => document.querySelector<HTMLElement>('search [role="checkbox"]')?.click());
+    await uncheck();
+    await press('次へ');
+    await uncheck();
+    await press('19 件を置換');
+    expect(text()).toBe(`pin ${'gpio '.repeat(19)}pin `);
+  });
+
+  it('確認後に本文が変わったら古い選択では置換させない', async () => {
+    await show('pin');
+    await fill('pin', 'gpio');
+    await press('置換箇所を確認');
+    await act(async () => editor().dispatch({ changes: { from: 0, insert: 's' } }));
+    expect(document.querySelector('search del')).toBeNull();
+    expect(text()).toBe('spin');
+  });
+
   it('検索する文字が空なら、押しても何もしない', async () => {
     await show('猫');
     await select(0, 0);
     await fill('', '犬');
     await press('置換');
-    await press('すべて置換');
+    await press('置換箇所を確認');
     expect(text()).toBe('猫');
   });
 
@@ -311,7 +353,7 @@ describe('置換', () => {
     await show('猫と猫', true);
     await fill('猫', '犬');
     expect(status()).toBe('1 / 2 件');
-    for (const name of ['置換', 'すべて置換']) {
+    for (const name of ['置換', '置換箇所を確認']) {
       expect(button(name).hasAttribute('data-disabled')).toBe(true);
       await press(name);
     }
