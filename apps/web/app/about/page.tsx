@@ -42,7 +42,7 @@ async function SiteGuideBody() {
   const isAdmin = me.role === 'admin';
   return (
     <>
-      {!me.siteGuideSeen && <SeenRecorder />}
+      <SeenRecorder recorded={me.siteGuideSeen} />
       {(guide.updatedAt !== null || isAdmin) && (
         <p className={noteMeta}>
           {guide.updatedAt !== null && (

@@ -54,7 +54,7 @@ it('案内を開くと見たことを記録し、隠れて残っているトッ�
   await show(
     <>
       <WelcomeCard />
-      <SeenRecorder />
+      <SeenRecorder recorded={false} />
     </>,
   );
   expect(box.textContent).not.toContain('はじめての方へ');
@@ -62,4 +62,18 @@ it('案内を開くと見たことを記録し、隠れて残っているトッ�
     { siteGuideSeen: true },
     { context: { keepalive: true } },
   );
+});
+
+it('ほかのタブで見た記録があるときに案内を開くと、送らずに、このタブのトップからも消える', async () => {
+  const { WelcomeCard } = await import('./welcome-card');
+  const { SeenRecorder } = await import('./about/seen-recorder');
+  await show(<WelcomeCard />);
+  await show(
+    <>
+      <WelcomeCard />
+      <SeenRecorder recorded />
+    </>,
+  );
+  expect(box.textContent).not.toContain('はじめての方へ');
+  expect(update).not.toHaveBeenCalled();
 });
