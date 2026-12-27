@@ -103,16 +103,16 @@ function duplicatedIds(): string[] {
 function repeatedHeadings(root: Element): string[] {
   const HEADING = 'h1, h2, h3, h4, h5, h6, legend, summary';
   const found: string[] = [];
-  let heading: { element: Element; name: string } | null = null;
+  let heading: Element | null = null;
   const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
     const element = texts.currentNode.parentElement;
     const text = texts.currentNode.textContent?.trim();
     if (!text || !element?.checkVisibility() || element.closest('.sr-only, .note-body')) continue;
-    if (heading?.element.contains(element)) continue;
-    if (heading?.name === text) found.push(`見出し「${text}」のすぐ下に、同じ言葉がまたある`);
-    const next = element.closest(HEADING);
-    heading = next && { element: next, name: next.textContent?.split(':')[0]?.trim() ?? '' };
+    if (heading?.contains(element)) continue;
+    if (heading?.textContent.split(':')[0]?.trim() === text)
+      found.push(`見出し「${text}」のすぐ下に、同じ言葉がまたある`);
+    heading = element.closest(HEADING);
   }
   return found;
 }
