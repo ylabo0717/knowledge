@@ -697,7 +697,11 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
       en: 'b',
       base: SITE_GUIDE_TEMPLATES,
     },
-    'PATCH /admin/settings/announcement': { message: 'x', base: { message: '' } },
+    'PATCH /admin/settings/announcement': {
+      message: 'x',
+      expiresAt: '2026-12-22T00:00:00Z',
+      base: { message: '' },
+    },
     'PATCH /admin/settings/semantic-search': {
       ...semanticSearchSettings,
       base: semanticSearchSettings,
