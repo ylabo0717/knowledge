@@ -88,6 +88,21 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it('長いリンクの途中で抜粋の処理を止め、行き先もその先の文も読まない', async () => {
+  const url = `https://example.com/${'a'.repeat(2048)}`;
+  await show(null, [
+    {
+      ...comment('c-1'),
+      body: `[資料](${url}) 南館`,
+      html: `<p><a href="${url}">資料</a> 南館</p>`,
+      replies: [],
+    },
+  ]);
+  expect(document.querySelector('article')?.getAttribute('aria-label')).toBe(
+    '佐藤のコメント 資料 #1',
+  );
+});
+
 it('添付名の角括弧は読み、エスケープ記号と添付先は読まない', async () => {
   const url = '/files/i/report%5B1%5D.png';
   const image = attachmentMarkdown({ filename: 'report[1].png', url, contentType: 'image/png' });

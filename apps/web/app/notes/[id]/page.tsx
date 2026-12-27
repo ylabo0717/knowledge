@@ -21,7 +21,7 @@ import { ageNotice } from '../../../lib/note-age';
 import { commentHint, likeHint } from '../../../lib/note-display';
 import { DEFAULT_NOTE_EMOJI } from '../../../lib/note-emoji';
 import { noteReach } from '../../../lib/note-reach';
-import { COMMENTS_ID, holdsAnchor } from '../../../lib/note-sections';
+import { BODY_ID, COMMENTS_ID, holdsAnchor } from '../../../lib/note-sections';
 import { sectionData } from '../../../lib/page-failure';
 import { dataTitle, noteTitle } from '../../../lib/page-title';
 import { publicNoteHtml } from '../../../lib/public-note-html';
@@ -342,10 +342,11 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
               )}
             </section>
           )}
-          {/* 題の下の 2 行目は操作。編集・履歴・Markdown・ミュートは枠のない文字のリンクで並べ、本文の表示の調整を最後に置く。上の行は情報だけにして、
+          {/* 題の直後からキーボードで本文やコメントに移れるように、2 行目の先頭に「本文へ」「コメントへ」を置く。
+          編集・履歴・Markdown・ミュートは枠のない文字のリンクで並べ、本文の表示の調整を最後に置く。上の行は情報だけにして、
           文字を大きくしても折り返して本文を押し下げにくくする */}
           <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 print:hidden">
-            <a href="#note:body" className={`${actionLink} text-meta`}>
+            <a href={`#${BODY_ID}`} className={`${actionLink} text-meta`}>
               {t('toBody')}
             </a>
             <a href={`#${COMMENTS_ID}`} className={`${actionLink} text-meta`}>
@@ -463,7 +464,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           )}
           {sideToc && <NoteToc items={toc} book={book} />}
           <ReadingBody
-            id="note:body"
+            id={BODY_ID}
             headingLinks
             html={addConnectionButtons(
               markUnavailableImages(html, unavailable, words.cards, words.locale),

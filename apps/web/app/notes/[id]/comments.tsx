@@ -434,8 +434,10 @@ function CommentItem({
   const [error, setError] = useState<string | null>(null);
   const name = authorName(comment.author);
   const ai = commentAiLabel(comment, t);
+  // 長いコメントでも照合の手間を限る。添付先の途中で切れたときも、操作名には説明だけを残す。
   const text = comment.body
-    .replace(/!?\[((?:\\.|[^\\[\]])*)\]\((?:[^()]|\([^()]*\))*\)/g, (_, label: string) =>
+    .slice(0, 1024)
+    .replace(/!?\[((?:\\.|[^\\[\]])*)\]\((?:[^()]|\([^()]*\))*(?:\)|$)/g, (_, label: string) =>
       label.replace(/\\([\\[\]|])/g, '$1'),
     )
     .replace(/\s+/g, ' ')
