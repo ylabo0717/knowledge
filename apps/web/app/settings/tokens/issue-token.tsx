@@ -17,6 +17,7 @@ import { useApiErrorText } from '../../../lib/api-error-message';
 import { focusStays } from '../../../lib/focus-stays';
 import { issueErrorText, PERMISSIONS } from '../../../lib/token-display';
 import { writtenIn } from '../../../lib/written-in';
+import { ClientForm } from '../../client-form';
 import { Failure } from '../../failure-message';
 import { copyValue, form, hint, notice } from '../../styles';
 import { CopyButton } from './copy-button';
@@ -106,7 +107,7 @@ export function IssueToken({ admin }: { admin: boolean }) {
             </Button>
           </div>
         )}
-        <form className={form} onSubmit={issue}>
+        <ClientForm className={form} onSubmit={issue}>
           <Field>
             <FieldLabel>{t('name')}</FieldLabel>
             <Input
@@ -152,7 +153,7 @@ export function IssueToken({ admin }: { admin: boolean }) {
               {t('submit')}
             </Button>
           </div>
-        </form>
+        </ClientForm>
       </section>
       <McpGuide secret={issued?.secret ?? null} />
     </>

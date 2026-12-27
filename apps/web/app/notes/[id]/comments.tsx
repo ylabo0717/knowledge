@@ -54,6 +54,7 @@ import { UnsavedMark } from '../../../lib/unsaved-mark';
 import { useBodyWords } from '../../../lib/use-body-words';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { BodyHtml } from '../../body-html';
+import { ClientForm } from '../../client-form';
 import { Failure } from '../../failure-message';
 import { MarkdownEditor, type MarkdownEditorHandle } from '../../notes/markdown-editor';
 import { NoteBody } from '../../notes/note-body';
@@ -759,7 +760,7 @@ function CommentForm({
 
   if (hidden) return null;
   return (
-    <form
+    <ClientForm
       ref={form}
       className="comment-form mt-3 grid gap-2 rounded-card border border-border bg-bg p-4 max-sm:p-3"
       onSubmit={(e: FormEvent) => {
@@ -831,6 +832,6 @@ function CommentForm({
         {waiting > 0 && <span className={hint}>{t('uploading')}</span>}
       </div>
       {error && <Failure>{error}</Failure>}
-    </form>
+    </ClientForm>
   );
 }

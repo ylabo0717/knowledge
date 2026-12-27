@@ -31,6 +31,7 @@ import {
   saveSearch,
 } from '../lib/saved-searches';
 import { writtenIn } from '../lib/written-in';
+import { ClientForm } from './client-form';
 import { CopyLink } from './copy-link';
 import { actions, hint, textLink } from './styles';
 
@@ -284,7 +285,7 @@ function RenameForm({
     if (done && writtenIn(formElement) === sent) onClose(stays);
   };
   return (
-    <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
+    <ClientForm onSubmit={submit} className="flex flex-wrap items-end gap-2">
       <Field>
         <FieldLabel>{t('name')}</FieldLabel>
         <Input
@@ -306,7 +307,7 @@ function RenameForm({
           {t('cancel')}
         </Button>
       </div>
-    </form>
+    </ClientForm>
   );
 }
 
@@ -329,7 +330,7 @@ function ReplaceForm({
   return (
     <details>
       <summary className="w-fit cursor-pointer text-muted">{t('replace')}</summary>
-      <form onSubmit={submit} className="mt-2 flex flex-wrap items-end gap-2">
+      <ClientForm onSubmit={submit} className="mt-2 flex flex-wrap items-end gap-2">
         <Field>
           <FieldLabel>{t('replaceTarget')}</FieldLabel>
           <Select
@@ -345,7 +346,7 @@ function ReplaceForm({
           <SaveIcon />
           {t('replaceSubmit')}
         </Button>
-      </form>
+      </ClientForm>
     </details>
   );
 }

@@ -3,7 +3,7 @@
 import { DISPLAY_NAME_MAX_LENGTH, displayNameInput } from '@knowledge/contract';
 import { safe } from '@orpc/client';
 import { useTranslations } from 'next-intl';
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { Field, FieldLabel } from '../../components/ui/field';
 import { Input } from '../../components/ui/input';
@@ -12,6 +12,7 @@ import { useApiErrorMessage } from '../../lib/api-error-message';
 import { inputErrorText } from '../../lib/input-error';
 import { announceMeChanged } from '../../lib/me-changed';
 import { writtenIn } from '../../lib/written-in';
+import { ClientForm } from '../client-form';
 import { Failure } from '../failure-message';
 import { form } from '../styles';
 import { ProfileDraft } from './profile-drafts';
@@ -45,9 +46,6 @@ export function DisplayNameForm({
   const tCommon = useTranslations('Common');
   const tInput = useTranslations('InputErrors');
   const errorMessage = useApiErrorMessage();
-  // onSubmit が動く前に送ると、ブラウザーが表示名を URL に付けて同じ画面を開き直す。
-  const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
   const [name, setName] = useState(initial);
   const [stored, setStored] = useState(initial);
   const dirty = onEdit !== undefined && name !== stored;
@@ -89,13 +87,12 @@ export function DisplayNameForm({
   }
 
   return (
-    <form className={form} onSubmit={save} onChange={onEdit}>
+    <ClientForm className={form} onSubmit={save} onChange={onEdit}>
       <Field>
         {labelledBy === undefined && <FieldLabel>{t('label')}</FieldLabel>}
         <Input
           aria-labelledby={labelledBy}
           name="displayName"
-          disabled={!ready}
           value={name}
           onChange={(event) => setName(event.target.value)}
           required
@@ -110,13 +107,7 @@ export function DisplayNameForm({
       </p>
       {dirty && <ProfileDraft>{t('unsaved')}</ProfileDraft>}
       <div className="flex flex-wrap gap-2">
-        <Button
-          type="submit"
-          tone="primary"
-          disabled={!ready || pending}
-          focusableWhenDisabled={ready}
-          data-agent-confirm={t('agent')}
-        >
+        <Button type="submit" tone="primary" disabled={pending} data-agent-confirm={t('agent')}>
           {submitLabel}
         </Button>
         {dirty && (
@@ -133,6 +124,6 @@ export function DisplayNameForm({
           </Button>
         )}
       </div>
-    </form>
+    </ClientForm>
   );
 }
