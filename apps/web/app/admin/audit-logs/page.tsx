@@ -1,8 +1,9 @@
-import { auditLog, dayInput } from '@knowledge/contract';
+import { auditLog, type Contract, contract } from '@knowledge/contract';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
+import type { z } from 'zod';
 import { Button } from '../../../components/ui/button';
 import { Field, FieldLabel } from '../../../components/ui/field';
 import { SearchIcon } from '../../../components/ui/icons';
@@ -21,7 +22,11 @@ import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import { columnHeader, dataCell, rowHeader, table, textLink } from '../../styles';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
-type Filters = { action?: AuditLog['action']; handle?: string; from?: string; to?: string };
+const auditInput = contract.admin.auditLogs['~orpc'].inputSchema as NonNullable<
+  Contract['admin']['auditLogs']['~orpc']['inputSchema']
+>;
+const filters = auditInput.omit({ cursor: true, limit: true });
+type Filters = z.output<typeof filters>;
 
 function logsPath(filter: Filters, cursor?: string) {
   const params = new URLSearchParams();
@@ -63,19 +68,15 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const cursor = typeof params.cursor === 'string' ? params.cursor : undefined;
   const handle = typeof params.handle === 'string' ? params.handle.trim() : '';
-  const filter: Filters = {
-    action: auditLog.shape.action.safeParse(params.action).data,
-    handle: handle || undefined,
-    from: dayInput.safeParse(params.from).data,
-    to: dayInput.safeParse(params.to).data,
-  };
+  const parsed = filters.safeParse({
+    action: params.action || undefined,
+    handle: Array.isArray(params.handle) ? params.handle : handle || undefined,
+    from: params.from || undefined,
+    to: params.to || undefined,
+  });
+  const filter: Filters = parsed.data ?? {};
   const api = await serverApi();
-  const invalid =
-    handle.length > 256 ||
-    (filter.from && filter.to && filter.from > filter.to) ||
-    (!!params.action && !filter.action) ||
-    (!!params.from && !filter.from) ||
-    (!!params.to && !filter.to);
+  const invalid = !parsed.success || (filter.from && filter.to && filter.from > filter.to);
   const { logs, nextCursor } = await forAdminPage(
     logsPath(filter, cursor),
     api.admin.auditLogs(invalid ? { limit: 1 } : { ...filter, cursor, limit: 100 }),
@@ -89,7 +90,12 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
       >
         <Field>
           <FieldLabel>{t('person')}</FieldLabel>
-          <Input className="min-w-0" name="handle" maxLength={256} defaultValue={handle} />
+          <Input
+            className="min-w-0"
+            name="handle"
+            maxLength={filters.shape.handle.unwrap().maxLength ?? undefined}
+            defaultValue={handle}
+          />
         </Field>
         <Field>
           <FieldLabel>{t('kind')}</FieldLabel>

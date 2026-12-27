@@ -49,11 +49,12 @@ const logs = [
   // バックアップから戻して、いなくなった人
   { ...log('token.issued', '戻す前'), actor: null },
 ];
+const list = vi.fn(async () => ({ logs, nextCursor: 'more' }));
 vi.mock('server-only', () => ({}));
 vi.mock('../../../lib/api-server', () => ({
   forAdminPage: (_path: string, result: Promise<unknown>) => result,
   serverApi: async () => ({
-    admin: { auditLogs: async () => ({ logs, nextCursor: null }) },
+    admin: { auditLogs: list },
   }),
 }));
 vi.mock('next-intl/server', () => ({
@@ -109,4 +110,35 @@ it('ユーザーへの操作と設定の変更を、それぞれの文で出す'
   ]) {
     expect(text).toContain(sentence);
   }
+});
+
+async function renderWith(params: Record<string, string>) {
+  const { prelude } = await prerender(
+    <WithMessages>
+      <AuditLogsPage searchParams={Promise.resolve(params)} />
+    </WithMessages>,
+  );
+  return new Response(prelude).text();
+}
+it('次のページにもユーザー名と操作の種類と期間を残す', async () => {
+  const filter = { action: 'user.disabled', handle: 'bob', from: '2026-12-02', to: '2026-12-25' };
+  const html = await renderWith(filter);
+  const path = html
+    .replaceAll('&amp;', '&')
+    .match(/href="(\/admin\/audit-logs\?[^"]*cursor=more[^"]*)"/)?.[1];
+  expect(path).toBeDefined();
+  expect(Object.fromEntries(new URL(path ?? '', 'https://example.com').searchParams)).toEqual({
+    ...filter,
+    cursor: 'more',
+  });
+});
+it.each([
+  { from: '2026-12-25', to: '2026-12-02' },
+  { handle: 'x'.repeat(257) },
+  { action: 'unknown' },
+])('正しくない条件 %o では権限だけを確かめて一覧を出さない', async (params) => {
+  const text = await renderWith(params);
+  expect(list).toHaveBeenLastCalledWith({ limit: 1 });
+  expect(text).toContain('ユーザー名、操作の種類と期間を確認してください。');
+  expect(text).not.toContain('ボブを無効に変更');
 });
