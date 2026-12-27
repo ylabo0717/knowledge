@@ -186,7 +186,7 @@ export function DiagramDialog({
             ref={frame}
             src={diagramEditorUrl(locale)}
             title={t('editor')}
-            // 応答の CSP（next.config.ts）と同じ制限。allow-same-origin と allow-popups は付けない
+            // 応答の CSP（proxy.ts）と同じ制限。allow-same-origin と allow-popups は付けない
             sandbox="allow-scripts allow-modals allow-downloads"
             className="box-border block size-full rounded-control border border-border"
           />

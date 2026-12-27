@@ -257,6 +257,7 @@ services:
       - api
     environment:
       API_URL: http://api:8787
+      WEB_ORIGIN: https://${SITE_ADDRESS:?}
       WEB_READER_SECRET: ${WEB_READER_SECRET:?}
 
   caddy:

@@ -1,8 +1,30 @@
-import type { NextRequest } from 'next/server';
+import { type NextRequest, NextResponse } from 'next/server';
 import { apiOrigin } from './lib/api-origin';
 
 /** 中継の区間だけで意味を持つヘッダー。API サーバーへは送らない（expect は Node の fetch が受け付けない） */
 const hopByHop = ['host', 'connection', 'keep-alive', 'transfer-encoding', 'upgrade', 'expect'];
+
+/**
+ * 図のエディター（draw.io、public/drawio/）の CSP。sandbox に allow-same-origin を付けないので、このサービスのオリジンを持たず、
+ * 開いた図に仕込まれたスクリプトが動いても、Cookie・認証済みの API の応答・親の画面を読めない。
+ * 新しいタブを開くと、その URL に乗せて図の中身を外へ送れるので、allow-popups も付けない
+ */
+function diagramEditorPolicy() {
+  // WebKit はオリジンを持たない枠からの翻訳の取得を 'self' では許さない。前段の内側の URL ではなく公開先を指定する。
+  const origin = new URL(process.env.WEB_ORIGIN ?? 'http://localhost:3000').origin;
+  return [
+    'sandbox allow-scripts allow-modals allow-downloads',
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' blob: data:",
+    "font-src 'self' data:",
+    `connect-src ${origin}`,
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'self'",
+  ].join('; ');
+}
 
 /**
  * ブラウザーからの /api/v1・/files・/avatars・/html と、AI エージェントからの /mcp を API サーバーへ中継する。
@@ -11,6 +33,9 @@ const hopByHop = ['host', 'connection', 'keep-alive', 'transfer-encoding', 'upgr
  */
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+  if (pathname === '/drawio' || pathname.startsWith('/drawio/')) {
+    return NextResponse.next({ headers: { 'Content-Security-Policy': diagramEditorPolicy() } });
+  }
   const headers = new Headers(request.headers);
   for (const name of hopByHop) headers.delete(name);
   const res = await fetch(new URL(`${pathname}${search}`, apiOrigin()), {
@@ -47,5 +72,12 @@ export const config = {
   // /html は投稿された HTML を枠の中で表示する応答。
   // /mcp は、本番では前段の Caddy が API へ直接渡すので、ここを通るのは前段のない手元の起動だけ
   // matcher はビルド時に読むので、定数を参照できない
-  matcher: ['/api/v1/:path*', '/files/:path*', '/avatars/:path*', '/html/:path*', '/mcp'],
+  matcher: [
+    '/api/v1/:path*',
+    '/files/:path*',
+    '/avatars/:path*',
+    '/html/:path*',
+    '/mcp',
+    '/drawio/:path*',
+  ],
 };
