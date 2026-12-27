@@ -222,7 +222,7 @@ export async function previewUserTransfer(
   const user = await deps.users.findById(id);
   if (!user) return 'not_found';
   if (!user.disabled) return 'not_disabled';
-  return deps.notes.transferPreview(id);
+  return deps.notes.transferPreview(id, viewer.userId);
 }
 
 export type TransferNotesResult =

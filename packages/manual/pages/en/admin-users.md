@@ -27,7 +27,13 @@ On a phone, check the username above the buttons. If two people have the same na
 
 Notes and comments that the person published stay available. Select **Enable** to let them log in again. To hand a disabled person's notes to someone else, select **Transfer notes**.
 
-Check the recipient’s username and the number of notes and public books before confirming. Private books stay with the original owner. Chapter order and access to each note stay the same. If the new owner cannot read the full table of contents, nothing is transferred. Choose someone who can read the full table of contents. If it needs editing and the original owner is allowed to log in again, enable their account, ask them to edit it, then disable the account before retrying.
+![Transfer dialog with one of two notes selected and one remaining](/manual/en/admin-users-transfer.png)
+
+1. Choose the notes and books to transfer. Use **Select all** to select everything or clear the selection. Notes you cannot read show a number instead of a title.
+2. Choose a recipient. Check the username, the selected counts, how many notes have unpublished changes, and how many items will remain. Then confirm.
+3. To assign more items to someone else, choose **Transfer remaining items** and select the items and recipient again.
+
+Selecting a book does not transfer ownership of its chapters. Select the individual notes as well to transfer them. Private books stay with the original owner. Chapter order and access to each note stay the same. If the new owner cannot read the full table of contents, nothing is transferred. Choose someone who can read the full table of contents. If it needs editing and the original owner is allowed to log in again, enable their account, ask them to edit it, then disable the account before retrying.
 
 After you select **Revoke access**, the person can log in again right away unless their account is disabled. If you use SSO, also sign them out at your identity provider. Otherwise, the lost device can log in again. When you enable a disabled account, its old API tokens work again. To prevent that, revoke access before you enable it.
 

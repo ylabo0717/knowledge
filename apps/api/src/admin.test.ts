@@ -511,6 +511,46 @@ describe('管理（/admin）', () => {
       });
     });
 
+    it('確認した番号だけを移し、同じ要求を再送しても別のノートは移らない', async () => {
+      const s = setup();
+      const admin = await s.session('admin', 'admin');
+      const bob = s.token('bob');
+      const alice = s.token('alice');
+      const first = await s.publishedNote(bob, 'public', '同じ題');
+      await s.publishedNote(bob, 'public', '同じ題');
+      const { id } = await (await s.request('/me', bob)).json();
+      await s.userAction('disable', id, admin.cookie);
+      const url = `/admin/users/${id}`;
+      const preview = async () => (await s.request(`${url}/transfer-preview`, admin.cookie)).json();
+      const { notes } = await preview();
+      const move = () =>
+        s.request(
+          `${url}/transfer-notes`,
+          admin.cookie,
+          {
+            to: 'alice',
+            expected: {
+              count: 1,
+              changed: 0,
+              books: 0,
+              selection: {
+                noteNumbers: [notes[0].number],
+                bookIds: [],
+                totalNotes: 2,
+                totalBooks: 0,
+              },
+            },
+          },
+          'POST',
+        );
+      expect(await (await move()).json()).toEqual({ count: 1, books: 0 });
+      expect((await move()).status).toBe(409);
+      expect(await preview()).toMatchObject({ count: 1, notes: [notes[1]] });
+      expect(await (await s.request('/me/notes', alice)).json()).toMatchObject({
+        notes: [{ id: first }],
+      });
+    });
+
     it('事前確認したノートと公開の本だけを移し、移管後も本の目次と読者の公開範囲を保つ', async () => {
       const s = setup();
       const admin = await s.session('admin', 'admin');
@@ -537,7 +577,13 @@ describe('管理（/admin）', () => {
       const url = `/admin/users/${owner}`;
       expect((await s.request(`${url}/transfer-preview`, alice)).status).toBe(403);
       const expected = await (await s.request(`${url}/transfer-preview`, admin.cookie)).json();
-      expect(expected).toEqual({ count: 1, changed: 1, books: 1 });
+      expect(expected).toMatchObject({
+        count: 1,
+        changed: 1,
+        books: 1,
+        notes: [{ title: '題', changed: true }],
+        publicBooks: [{ id: bookId, title: '引き継ぎ' }],
+      });
       const transfer = (plan: unknown) =>
         s.request(`${url}/transfer-notes`, admin.cookie, { to: 'alice', expected: plan }, 'POST');
       expect((await transfer({ ...expected, changed: 0 })).status).toBe(409);

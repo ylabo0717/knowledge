@@ -7,9 +7,19 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../i18n/testing';
 import type { AdminUser } from '../../lib/api';
 
+const preview = vi.hoisted(() => ({
+  count: 2,
+  changed: 1,
+  books: 0,
+  notes: [
+    { number: 1, title: '手順', changed: true },
+    { number: 2, title: null, changed: false },
+  ],
+  publicBooks: [] as { id: string; title: string }[],
+}));
 const calls = vi.hoisted(() => ({
   sent: [] as unknown[],
-  preview: vi.fn(async () => ({ count: 2, changed: 1, books: 0 })),
+  preview: vi.fn(async () => preview),
   answer: async (): Promise<{ count: number; books?: number }> => ({ count: 2 }),
 }));
 vi.mock('../../lib/api', () => ({
@@ -58,7 +68,76 @@ const button = (name: string) =>
   [...document.querySelectorAll('button')].findLast(
     (b) => b.textContent === name || (name === '引き継ぐ' && b.textContent?.endsWith('に引き継ぐ')),
   );
-const press = (name: string) => act(async () => button(name)?.click());
+const toggle = (index: number) =>
+  act(async () => document.querySelectorAll<HTMLElement>('[role=checkbox]')[index]?.click());
+const press = async (name: string) => {
+  await act(async () => button(name)?.click());
+  if (name === 'ノートを引き継ぐ') await toggle(0);
+};
+
+it('未選択から個別に選び、残りは別の人に引き継げる。次の画面に選択と引き継ぎ先を残さない', async () => {
+  await act(async () => button('ノートを引き継ぐ')?.click());
+  await press('自分が引き継ぐ');
+  await press('引き継ぐ');
+  expect(calls.sent).toEqual([]);
+  expect(document.body.textContent).toContain('残りはノート 2 件');
+  await toggle(1);
+  expect(document.body.textContent).toContain('残りはノート 1 件');
+  calls.answer = async () => ({ count: 1, books: 0 });
+  await press('引き継ぐ');
+  expect(calls.sent).toEqual([
+    {
+      id: 'u-1',
+      to: 'boss',
+      expected: {
+        count: 1,
+        changed: 1,
+        books: 0,
+        selection: { noteNumbers: [1], bookIds: [], totalNotes: 2, totalBooks: 0 },
+      },
+    },
+  ]);
+  expect(document.body.textContent).toContain('残りはノート 1 件');
+  calls.preview.mockResolvedValueOnce({
+    ...preview,
+    count: 1,
+    changed: 0,
+    notes: preview.notes.slice(1),
+  });
+  await press('残りを引き継ぐ');
+  expect(document.body.textContent).toContain('引き継ぐ人を選んでください');
+  expect(document.body.textContent).toContain('選択中のノート 0 件');
+  expect(document.body.textContent).not.toContain('手順');
+});
+
+it('すべて選択をもう一度押すと全件解除し、本だけを送れる', async () => {
+  calls.preview.mockResolvedValueOnce({
+    ...preview,
+    books: 1,
+    publicBooks: [{ id: 'book', title: '総務' }],
+  });
+  await press('ノートを引き継ぐ');
+  await press('自分が引き継ぐ');
+  await toggle(0);
+  await press('引き継ぐ');
+  expect(calls.sent).toEqual([]);
+  await toggle(3);
+  calls.answer = async () => ({ count: 0, books: 1 });
+  await press('引き継ぐ');
+  expect(calls.sent).toEqual([
+    {
+      id: 'u-1',
+      to: 'boss',
+      expected: {
+        count: 0,
+        changed: 0,
+        books: 1,
+        selection: { noteNumbers: [], bookIds: ['book'], totalNotes: 2, totalBooks: 1 },
+      },
+    },
+  ]);
+  expect(document.body.textContent).toContain('残りはノート 2 件、本 0 冊');
+});
 
 it('引き継ぐ人を選ぶまで引き継げない。選んで確かめると送り、件数を出す', async () => {
   await press('ノートを引き継ぐ');
@@ -70,7 +149,16 @@ it('引き継ぐ人を選ぶまで引き継げない。選んで確かめると�
   expect(document.body.textContent).toContain('@boss に引き継ぐ');
   await press('引き継ぐ');
   expect(calls.sent).toEqual([
-    { id: 'u-1', to: 'boss', expected: { count: 2, changed: 1, books: 0 } },
+    {
+      id: 'u-1',
+      to: 'boss',
+      expected: {
+        count: 2,
+        changed: 1,
+        books: 0,
+        selection: { noteNumbers: [1, 2], bookIds: [], totalNotes: 2, totalBooks: 0 },
+      },
+    },
   ]);
   expect(document.querySelector('[role=status]')?.textContent).toBe(
     '2 件のノートを管理 花子（@boss）に引き継ぎました。',
@@ -145,7 +233,11 @@ it.each([false, true])(
   },
 );
 it('本も移したらノートと本の件数を出す', async () => {
-  calls.preview.mockResolvedValueOnce({ count: 2, changed: 1, books: 1 });
+  calls.preview.mockResolvedValueOnce({
+    ...preview,
+    books: 1,
+    publicBooks: [{ id: 'book', title: '本' }],
+  });
   calls.answer = async () => ({ count: 2, books: 1 });
   await press('ノートを引き継ぐ');
   await press('自分が引き継ぐ');
