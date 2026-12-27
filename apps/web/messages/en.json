@@ -54,7 +54,9 @@
     "SSO_REQUIRED": "Without email, login codes can't be sent, and SSO isn't set up, so no one could log in. Set up SSO first.",
     "SSO_NOT_CONFIGURED": "SSO isn't set up.",
     "HOST_NOT_ALLOWED": "The server's settings (OUTBOUND_ALLOWED_HOSTS) don't allow sending to the host of this URL. If you need it, ask the server operator to add it.",
-    "SEMANTIC_SEARCH_NOT_CONFIGURED": "Semantic search isn't set up."
+    "SEMANTIC_SEARCH_NOT_CONFIGURED": "Semantic search isn't set up.",
+    "BOOK_TRANSFER_DENIED": "Nothing was transferred because the new owner cannot read the full table of contents. Choose someone who can read the full table of contents. If it needs editing and the original owner is allowed to log in again, enable their account, ask them to edit it, then disable the account before retrying.",
+    "TRANSFER_CHANGED": "The counts changed. Check the transfer again."
   },
   "Login": {
     "title": "Log in",
@@ -848,7 +850,8 @@
     "toBody": "Skip to body",
     "toComments": "Skip to comments",
     "comments": "Comments",
-    "unpublished": "{audience, select, unshared {No version has been saved yet. Saving without recipients won’t share this note. To share it, add readers under “Publish settings” in the editor.} private {You haven't saved this note as private yet. The visibility is set to private, so saving a version from “Publish settings” in the editor won't publish it to everyone.} other {Not published yet. To let other people see it, open the editor and select “Publish settings”.}}"
+    "unpublished": "{audience, select, unshared {No version has been saved yet. Saving without recipients won’t share this note. To share it, add readers under “Publish settings” in the editor.} private {You haven't saved this note as private yet. The visibility is set to private, so saving a version from “Publish settings” in the editor won't publish it to everyone.} other {Not published yet. To let other people see it, open the editor and select “Publish settings”.}}",
+    "currentOwner": "Transferred. Current owner"
   },
   "Backlinks": {
     "title": "Links to this note",
@@ -2002,7 +2005,8 @@
       "week": "Last 7 days",
       "month": "Last 30 days",
       "older": "Older"
-    }
+    },
+    "inherited": "Transferred to you"
   },
   "PinButton": {
     "pin": "Pin “{name}”",
@@ -2492,7 +2496,7 @@
     "open": "Transfer notes",
     "label": "Transfer {displayName} (@{handle})'s notes",
     "title": "Who should be the new owner of {displayName} (@{handle})'s notes?",
-    "description": "The owner changes for public notes and notes shown only to specific people. Private, unpublished, and trashed notes aren't transferred. The new owner can edit the notes, change who can read them, and view unpublished drafts and version history. The new owner isn't notified. You can't undo this all at once. This change is recorded in the audit log.",
+    "description": "The owner changes for public books, public notes and notes shown only to specific people. Private books stay with the original owner. Private, unpublished, and trashed notes aren't transferred. The new owner can edit the notes, change who can read them, and view unpublished drafts and version history. The new owner isn't notified. You can't undo this all at once. This change is recorded in the audit log.",
     "recipient": "New owner",
     "placeholder": "Search for the new owner by name or username",
     "chooseMe": "Choose myself",
@@ -2501,12 +2505,18 @@
     "chosen": "New owner: {displayName} (@{handle})",
     "cancel": "Cancel",
     "transfer": "Transfer",
-    "confirm": "Transfer {from}'s notes to {to}",
+    "confirm": "Transfer {from}'s notes and public books to {to}",
     "close": "Close",
     "done": "{count, plural, =0 {There were no notes to transfer.} one {Transferred # note to {displayName} (@{handle}).} other {Transferred # notes to {displayName} (@{handle}).}}",
     "failed": "Couldn't transfer the notes. Try again.",
     "nothingLeft": "There are no notes left to transfer. You can see the result of your previous attempt in the audit log.",
-    "unsettled": "We couldn't confirm whether the notes were transferred. Check your connection, then select Transfer again."
+    "unsettled": "We couldn't confirm whether the notes were transferred. Check your connection, then select Transfer again.",
+    "preview": "Notes: {count}, including {changed} with unpublished changes. Public books: {books}.",
+    "previewFailed": "Could not load the counts. Close this dialog and open it again.",
+    "changed": "The counts changed. Nothing was transferred. Reopen this dialog and check again.",
+    "checkLog": "The counts changed. Nothing was transferred this time. Check the previous result in the audit log, then reopen this dialog to check the counts.",
+    "transferTo": "Transfer {count, plural, one {# note} other {# notes}} and {books, plural, one {# book} other {# books}} to @{handle}",
+    "doneBooks": "Transferred {count, plural, one {# note} other {# notes}} and {books, plural, one {# book} other {# books}} to {displayName} (@{handle})."
   },
   "AuditLogs": {
     "person": "Username of actor, subject or recipient",
@@ -2600,7 +2610,8 @@
       "announcementChanged": "Changed the announcement",
       "siteGuideChanged": "Changed “About this site”",
       "mailTemplateChanged": "Changed the email text ({kind})",
-      "usageRecordsChanged": "Changed the usage record settings"
+      "usageRecordsChanged": "Changed the usage record settings",
+      "booksTransferred": "Transferred {count, plural, one {# book} other {# books}} from <user>{name}</user> to @{to}"
     }
   },
   "Deliveries": {

@@ -11,6 +11,7 @@ import { createDb, type Db, schema } from '@knowledge/db';
 import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
 import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PostgresBookRepository } from '../books/postgres.js';
 import { PostgresCommentRepository } from '../comments/postgres.js';
 import { commentVersion } from '../comments/version.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
@@ -62,6 +63,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
 
   describeNoteRepository('postgres', async () => ({
     repository: new PostgresNoteRepository(testDb.db),
+    books: new PostgresBookRepository(testDb.db),
     comments: new PostgresCommentRepository(testDb.db),
     ...(await insertOwner()),
     other: (await insertOwner()).owner,
@@ -806,6 +808,106 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           ...over,
         },
       }));
+
+    it('互いのノートを章にした本を同時に引き継いでも、両方とも完了する', async () => {
+      const notes = new PostgresNoteRepository(testDb.db);
+      const books = new PostgresBookRepository(testDb.db);
+      const { owner: heir } = await insertOwner();
+      async function makeOwner() {
+        const { owner } = await insertOwner();
+        const note = creation(owner.id);
+        await notes.create(note);
+        await publishFirst(notes, owner.id, note.id);
+        return { owner, note };
+      }
+      const a = await makeOwner();
+      const b = await makeOwner();
+      const ids: string[] = [];
+      for (const [writer, chapter] of [
+        [a, b],
+        [b, a],
+      ] as const) {
+        const id = uuidV7Ids.newId();
+        ids.push(id);
+        await books.create({
+          id,
+          ownerId: writer.owner.id,
+          title: '手順',
+          emoji: null,
+          description: '',
+          visibility: 'public',
+          outline: [{ kind: 'note', id: chapter.note.id }],
+          idempotency: null,
+          at,
+        });
+        await testDb.sql`update users set status='disabled' where id=${writer.owner.id}`;
+      }
+      const concurrent = createDb(testDb.url);
+      const transfers = new PostgresNoteRepository(concurrent.db);
+      const move = (fromId: string) =>
+        transfers.transferNotes({
+          fromId,
+          toId: heir.id,
+          confirmed: { to: heir.handle, expected: { count: 1, changed: 0, books: 1 } },
+          audit: { actorId: null, action: 'user.notes_transferred', targetId: fromId, at },
+          detail: String,
+        });
+      let result: Promise<PromiseSettledResult<unknown>[]> | undefined;
+      try {
+        await concurrent.db.transaction(async (tx) => {
+          // 両方の要求が届くまで本の行を押さえ、片方だけ先に終わるのを防ぐ
+          await tx
+            .select({ id: schema.books.id })
+            .from(schema.books)
+            .where(inArray(schema.books.id, ids))
+            .for('update');
+          result = Promise.allSettled([move(a.owner.id), move(b.owner.id)]);
+          await testDb.untilWaiting(2);
+        });
+        expect(await result).toEqual([
+          { status: 'fulfilled', value: 1 },
+          { status: 'fulfilled', value: 1 },
+        ]);
+      } finally {
+        await concurrent.close();
+      }
+    });
+
+    it('公開の本を引き継ぎ、確認時の件数と違うときはノートも本も移さない', async () => {
+      const { owner } = await insertOwner();
+      const { owner: heir } = await insertOwner();
+      const repository = new PostgresNoteRepository(testDb.db);
+      const note = creation(owner.id);
+      await repository.create(note);
+      await publishFirst(repository, owner.id, note.id);
+      const id = uuidV7Ids.newId();
+      await testDb.db.insert(schema.books).values({
+        id,
+        ownerId: owner.id,
+        title: '引き継ぎ',
+        visibility: 'public',
+        description: '',
+        createdAt: at,
+        updatedAt: at,
+      });
+      await testDb.sql`update users set status='disabled' where id=${owner.id}`;
+      const expected = await repository.transferPreview(owner.id);
+      expect(expected).toMatchObject({ count: 1, books: 1 });
+      const transfer = (books: number) =>
+        repository.transferNotes({
+          fromId: owner.id,
+          toId: heir.id,
+          confirmed: { to: heir.handle, expected: { ...expected, books } },
+          audit: { actorId: null, action: 'user.notes_transferred', targetId: owner.id, at },
+          detail: String,
+        });
+      expect(await transfer(0)).toBe('transfer_changed');
+      expect(await transfer(1)).toBe(1);
+      expect(await repository.findById(note.id)).toMatchObject({ inherited: true });
+      expect(await testDb.sql`select owner_id,version from books where id=${id}`).toMatchObject([
+        { owner_id: heir.id, version: 2 },
+      ]);
+    });
 
     it.each(['ゴミ箱から戻す', '引き継ぐ'])(
       '今日のメモを%s場合も、作った人の利用日が残る',

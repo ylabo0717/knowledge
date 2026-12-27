@@ -76,6 +76,7 @@ import {
   tokyoDay,
   type Visibility,
 } from '@knowledge/core';
+import { canTransferOutline } from '../books/transfer.js';
 import { commentVersion } from '../comments/version.js';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { isActive, isActiveAdmin, type MemoryUserRepository } from '../users/memory.js';
@@ -260,6 +261,7 @@ export class MemoryNoteRepository implements NoteRepository {
       renderedHtml,
       headings,
       revision: revision.number,
+      ...(row.originalOwnerId !== row.ownerId ? { inherited: true } : {}),
       firstPublishedAt: row.published.firstAt,
       deletedAt: row.trash?.deletedAt ?? null,
       acceptsComments: row.acceptsComments,
@@ -299,6 +301,7 @@ export class MemoryNoteRepository implements NoteRepository {
     return {
       id: row.id,
       ownerId: row.ownerId,
+      ...(row.originalOwnerId !== row.ownerId ? { inherited: true } : {}),
       visibility: row.visibility,
       readers: this.peopleOf(row.readerIds),
       coEditors: this.peopleOf(row.coEditorIds),
@@ -1001,7 +1004,34 @@ export class MemoryNoteRepository implements NoteRepository {
     return { decision, draft: await this.findDraft(id) };
   }
 
+  private transferTargets(fromId: string) {
+    const shared = [...this.rows.values()].filter(
+      (row) =>
+        row.ownerId === fromId &&
+        row.trash === null &&
+        row.published !== null &&
+        row.visibility !== 'private',
+    );
+    const books = [...this.users.bookRows.values()].filter(
+      (book) => book.ownerId === fromId && book.visibility === 'public',
+    );
+    return {
+      shared,
+      books,
+      preview: {
+        count: shared.length,
+        changed: shared.filter((row) => this.draftOf(row).hasUnpublishedChanges).length,
+        books: books.length,
+      },
+    };
+  }
+
+  async transferPreview(fromId: string) {
+    return this.transferTargets(fromId).preview;
+  }
+
   async transferNotes({
+    confirmed,
     fromId,
     toId,
     audit,
@@ -1015,13 +1045,32 @@ export class MemoryNoteRepository implements NoteRepository {
     const to = await this.users.findById(toId);
     if (to === null || !isActive(to)) return 'recipient_not_active';
 
-    const shared = [...this.rows.values()].filter(
-      (row) =>
-        row.ownerId === fromId &&
-        row.trash === null &&
-        row.published !== null &&
-        row.visibility !== 'private',
-    );
+    const { shared, books, preview } = this.transferTargets(fromId);
+    if (confirmed) {
+      const { expected, to: handle } = confirmed;
+      if (
+        expected.count !== preview.count ||
+        expected.changed !== preview.changed ||
+        expected.books !== preview.books
+      )
+        return 'transfer_changed';
+      if (books.length) {
+        const moving = new Set(shared.map((row) => row.id));
+        const readable = (id: string) => moving.has(id) || this.publishedNote(id, toId) !== null;
+        if (!books.every((book) => canTransferOutline(book.outline, readable)))
+          return 'book_access_denied';
+        for (const book of books) {
+          book.ownerId = toId;
+          book.idempotency = null;
+          book.version++;
+        }
+        this.users.audits.push({
+          id: uuidV7Ids.newId(),
+          ...audit,
+          detail: JSON.stringify({ to: handle, count: 0, bookIds: books.map((book) => book.id) }),
+        });
+      }
+    }
     for (const row of shared) {
       this.rows.set(row.id, {
         ...row,

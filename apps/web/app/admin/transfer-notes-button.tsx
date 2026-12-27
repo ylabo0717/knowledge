@@ -48,11 +48,13 @@ function TransferForm({ user, me }: { user: AdminUser; me: Recipient }) {
   const t = useTranslations('TransferNotes');
   const errorMessage = useApiErrorMessage();
   const [to, setTo] = useState<Recipient | null>(null);
+  type Preview = Awaited<ReturnType<typeof browserApi.admin.users.transferPreview>>;
+  const [preview, setPreview] = useState<Preview | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** 書いたかどうかが分からない要求があったか。あれば、押し直した結果の 0 件は、前の要求で済んでいるからかもしれない */
   const [unsettled, setUnsettled] = useState(false);
-  const [done, setDone] = useState<{ count: number; to: Recipient } | null>(null);
+  const [done, setDone] = useState<{ count: number; books: number; to: Recipient } | null>(null);
 
   const result = useRef<HTMLParagraphElement>(null);
   // 押したボタンが結果と入れ替わって消えるので、フォーカスを結果へ移す
@@ -60,26 +62,48 @@ function TransferForm({ user, me }: { user: AdminUser; me: Recipient }) {
     if (done !== null) result.current?.focus();
   }, [done]);
 
+  useEffect(() => {
+    let active = true;
+    void safe(browserApi.admin.users.transferPreview({ id: user.id })).then((result) => {
+      if (!active) return;
+      if (result.error === null) setPreview(result.data);
+      else setError(errorMessage(result.error, t('previewFailed')));
+    });
+    return () => {
+      active = false;
+    };
+  }, [user.id, errorMessage, t]);
+
   function choose(person: Recipient) {
+    if (pending) return;
     setTo(person);
-    setError(null);
+    if (preview) setError(null);
   }
 
-  async function transfer(recipient: Recipient) {
+  async function transfer(recipient: Recipient, expected: Preview) {
     setPending(true);
     setError(null);
     const sent = await safe(
-      browserApi.admin.users.transferNotes({ id: user.id, to: recipient.handle }),
+      browserApi.admin.users.transferNotes({ id: user.id, to: recipient.handle, expected }),
     );
     setPending(false);
     if (sent.error !== null) {
+      if (
+        sent.error instanceof Error &&
+        'code' in sent.error &&
+        sent.error.code === 'TRANSFER_CHANGED'
+      ) {
+        setPreview(null);
+        setError(t(unsettled ? 'checkLog' : 'changed'));
+        return;
+      }
       const reason = errorMessage(sent.error, t('failed'));
       const failure = requestFailure(sent.error, t('unsettled'), () => reason);
       setError(failure.message);
       if (failure.unknown) setUnsettled(true);
       return;
     }
-    setDone({ count: sent.data.count, to: recipient });
+    setDone({ count: sent.data.count, books: sent.data.books ?? 0, to: recipient });
   }
 
   return (
@@ -87,13 +111,16 @@ function TransferForm({ user, me }: { user: AdminUser; me: Recipient }) {
       <div className="grid content-start gap-3 overflow-y-auto overscroll-contain p-0.5">
         {done !== null ? (
           <p ref={result} tabIndex={-1} role="status" className="m-0 wrap-anywhere">
-            {done.count === 0 && unsettled
-              ? t('nothingLeft')
-              : t('done', { count: done.count, ...done.to })}
+            {done.books > 0
+              ? t('doneBooks', { count: done.count, books: done.books, ...done.to })
+              : done.count === 0 && unsettled
+                ? t('nothingLeft')
+                : t('done', { count: done.count, ...done.to })}
           </p>
         ) : (
           <>
             <DialogDescription>{t('description')}</DialogDescription>
+            {preview && <p className="m-0 font-semibold">{t('preview', { ...preview })}</p>}
             <PersonSearch
               label={t('recipient')}
               placeholder={t('placeholder')}
@@ -124,15 +151,17 @@ function TransferForm({ user, me }: { user: AdminUser; me: Recipient }) {
         {done === null && (
           <Button
             tone="primary"
-            disabled={to === null || pending}
-            onClick={() => to !== null && transfer(to)}
+            disabled={to === null || !preview || pending}
+            onClick={() => to && preview && transfer(to, preview)}
             data-agent-confirm={t('confirm', {
-              from: user.displayName,
-              to: to?.displayName ?? '',
+              from: `${user.displayName} (@${user.handle})`,
+              to: to ? `${to.displayName} (@${to.handle})` : '',
             })}
           >
             <ArrowRightIcon />
-            {t('transfer')}
+            {to && preview
+              ? t('transferTo', { handle: to.handle, count: preview.count, books: preview.books })
+              : t('transfer')}
           </Button>
         )}
       </div>

@@ -9,13 +9,15 @@ import type { AdminUser } from '../../lib/api';
 
 const calls = vi.hoisted(() => ({
   sent: [] as unknown[],
-  answer: async (): Promise<{ count: number }> => ({ count: 2 }),
+  preview: vi.fn(async () => ({ count: 2, changed: 1, books: 0 })),
+  answer: async (): Promise<{ count: number; books?: number }> => ({ count: 2 }),
 }));
 vi.mock('../../lib/api', () => ({
   browserApi: {
     users: { list: async () => ({ users: [] }) },
     admin: {
       users: {
+        transferPreview: calls.preview,
         transferNotes: (input: unknown) => {
           calls.sent.push(input);
           return calls.answer();
@@ -53,7 +55,9 @@ afterEach(async () => {
 });
 
 const button = (name: string) =>
-  [...document.querySelectorAll('button')].findLast((b) => b.textContent === name);
+  [...document.querySelectorAll('button')].findLast(
+    (b) => b.textContent === name || (name === '引き継ぐ' && b.textContent?.endsWith('に引き継ぐ')),
+  );
 const press = (name: string) => act(async () => button(name)?.click());
 
 it('引き継ぐ人を選ぶまで引き継げない。選んで確かめると送り、件数を出す', async () => {
@@ -62,8 +66,12 @@ it('引き継ぐ人を選ぶまで引き継げない。選んで確かめると�
   expect(calls.sent).toEqual([]);
   await press('自分が引き継ぐ');
   expect(calls.sent).toEqual([]);
+  expect(document.body.textContent).toContain('未公開の変更があるものは 1 件');
+  expect(document.body.textContent).toContain('@boss に引き継ぐ');
   await press('引き継ぐ');
-  expect(calls.sent).toEqual([{ id: 'u-1', to: 'boss' }]);
+  expect(calls.sent).toEqual([
+    { id: 'u-1', to: 'boss', expected: { count: 2, changed: 1, books: 0 } },
+  ]);
   expect(document.querySelector('[role=status]')?.textContent).toBe(
     '2 件のノートを管理 花子（@boss）に引き継ぎました。',
   );
@@ -104,4 +112,54 @@ it.each([
   calls.answer = async () => ({ count: 0 });
   await press('引き継ぐ');
   expect(document.body.textContent).toContain(retried);
+});
+
+it('件数が読み込めないときは送らずに開き直すよう知らせる', async () => {
+  calls.preview.mockRejectedValueOnce(new TypeError('offline'));
+  await press('ノートを引き継ぐ');
+  await press('自分が引き継ぐ');
+  expect(document.querySelector('[role=alert]')?.textContent).toContain(
+    '件数を確認できませんでした',
+  );
+  expect(button('引き継ぐ')?.getAttribute('aria-disabled')).toBe('true');
+});
+it.each([false, true])(
+  '件数が変わったら止めて、前の応答がないときだけ監査ログに案内する（応答なし %s）',
+  async (lost) => {
+    await press('ノートを引き継ぐ');
+    await press('自分が引き継ぐ');
+    if (lost) {
+      calls.answer = async () => {
+        throw new TypeError('lost');
+      };
+      await press('引き継ぐ');
+    }
+    calls.answer = async () => {
+      throw new ORPCError('TRANSFER_CHANGED', { defined: true, status: 409 });
+    };
+    await press('引き継ぐ');
+    const text = document.querySelector('[role=alert]')?.textContent;
+    expect(text).toContain('閉じて');
+    expect(text?.includes('監査ログ')).toBe(lost);
+    expect(button('引き継ぐ')?.getAttribute('aria-disabled')).toBe('true');
+  },
+);
+it('本も移したらノートと本の件数を出す', async () => {
+  calls.preview.mockResolvedValueOnce({ count: 2, changed: 1, books: 1 });
+  calls.answer = async () => ({ count: 2, books: 1 });
+  await press('ノートを引き継ぐ');
+  await press('自分が引き継ぐ');
+  await press('引き継ぐ');
+  expect(document.querySelector('[role=status]')?.textContent).toContain('ノート 2 件と本 1 冊');
+});
+
+it('目次を引き継げない場合に元の持ち主が直せる条件と順番を示す', async () => {
+  calls.answer = async () => {
+    throw new ORPCError('BOOK_TRANSFER_DENIED', { defined: true, status: 409 });
+  };
+  await press('ノートを引き継ぐ');
+  await press('自分が引き継ぐ');
+  await press('引き継ぐ');
+  const text = document.querySelector('[role=alert]')?.textContent;
+  expect(text).toContain('再開できるときだけ、有効に戻して修正を依頼し、再び無効にしてから');
 });

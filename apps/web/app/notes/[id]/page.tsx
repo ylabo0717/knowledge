@@ -34,7 +34,6 @@ import { parseSectionLink, sectionLinkPath } from '../../../lib/section-link';
 import { tocItems } from '../../../lib/toc';
 import { markUnavailableImages, unavailableFiles } from '../../../lib/unavailable-files';
 import { useNoteWords } from '../../../lib/use-note-words';
-import { AuthorLink } from '../../author-link';
 import { BookmarkButton } from '../../bookmark-button';
 import { FreshOnOpen } from '../../fresh-on-open';
 import { LoadingSkeleton } from '../../loading-skeleton';
@@ -67,7 +66,7 @@ import { HeadingLinks } from './heading-links';
 import { HoldingBooks } from './holding-books';
 import { LikeButton, LikeScope } from './like-button';
 import { MuteNoteButton } from './mute-note-button';
-import { NoteAuthor } from './note-author';
+import { NoteAuthor, NoteByline } from './note-author';
 import { MissingSection, NoteToc } from './note-toc';
 import { OutdatedButton } from './outdated-button';
 import { OutdatedNotice } from './outdated-notice';
@@ -322,7 +321,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           <div className={`${noteMeta} justify-center`}>
             {/* ノートの通し番号。ほかのノートの本文に #番号 と書くと、このノートへのリンクになる */}
             <span title={t('numberHint', { number: note.number })}>#{note.number}</span>
-            <AuthorLink user={note.author} />
+            <NoteByline user={note.author} inherited={note.inherited} />
             <time dateTime={note.firstPublishedAt}>{t('posted', { at: posted })}</time>
             {/* 一度も公開し直していなければ、同じ日時を 2 つ並べない */}
             {updated !== posted && (
@@ -521,7 +520,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           </div>
         </LikeScope>
         {book && <BookPager book={book} />}
-        {author !== null && <NoteAuthor user={author} />}
+        {author !== null && <NoteAuthor user={author} inherited={note.inherited} />}
       </div>
       <div className="px-4">
         <section aria-labelledby={COMMENTS_ID} className="mt-6 mb-12">

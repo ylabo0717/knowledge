@@ -24,6 +24,7 @@ import {
   type UserRepository,
   type UserRole,
 } from '@knowledge/core';
+import type { MemoryBookRow } from '../books/memory-row.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
 import { MemoryStorageCleanupRepository } from '../storage-cleanups/memory.js';
 
@@ -78,6 +79,7 @@ export class MemoryUserRepository implements UserRepository {
   readonly comments: CommentRow[] = [];
   readonly commentLikes = new Map<string, Set<string>>();
   /** 監査ログ。MemoryAuditLogRepository が読む */
+  readonly bookRows = new Map<string, MemoryBookRow>();
   readonly audits: (AuditEntry & { id: string })[] = [];
   /** 秘密の値 → 画面のセッション。MemorySessionRepository が読み書きする。有効に戻すときに一緒に消すので、ここに持つ */
   readonly sessions = new Map<

@@ -194,7 +194,7 @@ export async function deleteBook(
   const book = await readableBook(deps, viewer, id);
   if (book === null) return { kind: 'not_found' };
   if (book.owner.id !== viewer.userId) return { kind: 'forbidden' };
-  await deps.books.delete(id);
+  await deps.books.delete(id, viewer.userId);
   return { kind: 'deleted' };
 }
 

@@ -85,6 +85,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { alias, union } from 'drizzle-orm/pg-core';
+import { transferPublicBooks } from '../books/postgres.js';
 import { lockCommentVersion } from '../comments/postgres.js';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { outboxRow } from '../outbox/postgres.js';
@@ -96,6 +97,7 @@ import { draftCursor } from './draft-cursor.js';
 
 const {
   auditLogs,
+  books,
   notes,
   noteRevisions,
   tags,
@@ -703,7 +705,22 @@ export class PostgresNoteRepository implements NoteRepository {
     });
   }
 
+  async transferPreview(fromId: string) {
+    const [counts] = await this.db
+      .select({
+        count: sql<number>`count(*)::int`,
+        changed: sql<number>`(count(*) filter(where ${hasUnpublishedChanges}))::int`,
+        books: sql<number>`(select count(*)::int from ${books} where ${books.ownerId}=${fromId} and ${books.visibility}='public')`,
+      })
+      .from(notes)
+      .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(transferable(fromId));
+    if (!counts) throw new Error('引き継ぎ件数がありません');
+    return counts;
+  }
+
   async transferNotes({
+    confirmed,
     fromId,
     toId,
     audit,
@@ -711,6 +728,10 @@ export class PostgresNoteRepository implements NoteRepository {
   }: NoteTransfer): Promise<number | NoteTransferRefusal> {
     return this.db.transaction(async (tx) => {
       const { actorId, at } = audit;
+      // 互いのノートを本の章にした 2 人を同時に引き継ぐと、双方が相手の章のロックを待つ。
+      // 本も移す引き継ぎだけ、行を押さえる前からトランザクションの終わりまで 1 件ずつ扱う。
+      if (confirmed)
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('note_transfers'), 0)`);
       // 確かめてから書き終えるまでに、有効に戻したり、無効にしたり、管理者から外したりできないようにする
       const people = await tx
         .select({ id: users.id, status: users.status, role: users.role })
@@ -724,18 +745,33 @@ export class PostgresNoteRepository implements NoteRepository {
       if (person(toId)?.status !== 'active') return 'recipient_not_active';
 
       const locked = await tx
-        .select({ id: notes.id })
+        .select({ id: notes.id, changed: hasUnpublishedChanges })
         .from(notes)
-        .where(
-          and(
-            eq(notes.ownerId, fromId),
-            isNull(notes.deletedAt),
-            isNotNull(notes.publishedRevisionId),
-            ne(notes.visibility, 'private'),
-          ),
-        )
+        .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+        .where(transferable(fromId))
         .orderBy(asc(notes.id))
-        .for('no key update');
+        .for('no key update', { of: notes });
+      if (confirmed) {
+        const { expected, to } = confirmed;
+        if (
+          expected.count !== locked.length ||
+          expected.changed !== locked.filter((row) => row.changed).length
+        )
+          return 'transfer_changed';
+        const bookIds = await transferPublicBooks(
+          tx,
+          fromId,
+          toId,
+          expected.books,
+          sql`(${notes.id}=any(${sql.param(locked.map(({ id }) => id))}::uuid[]) or (${listedFor(toId)} and ${notes.publishedRevisionId} is not null))`,
+        );
+        if (typeof bookIds === 'string') return bookIds;
+        if (bookIds.length) {
+          await tx
+            .insert(auditLogs)
+            .values(auditRow({ ...audit, detail: JSON.stringify({ to, count: 0, bookIds }) }));
+        }
+      }
       if (locked.length === 0) return 0;
       const noteIds = locked.map(({ id }) => id);
       const ids = sql`${sql.param(noteIds)}::uuid[]`;
@@ -891,6 +927,7 @@ export class PostgresNoteRepository implements NoteRepository {
     const [row] = await this.db
       .select({
         ...summaryColumns,
+        inherited: sql<boolean>`${notes.originalOwnerId} is not null and ${notes.originalOwnerId} <> ${notes.ownerId}`,
         body: publishedRevisions.body,
         renderedHtml: publishedRevisions.renderedHtml,
         headings: publishedRevisions.headings,
@@ -915,6 +952,7 @@ export class PostgresNoteRepository implements NoteRepository {
     if (!row) return null;
     const { body, renderedHtml, headings, ...rest } = row;
     const {
+      inherited,
       firstPublishedAt,
       deletedAt,
       acceptsComments,
@@ -934,6 +972,7 @@ export class PostgresNoteRepository implements NoteRepository {
       renderedHtml,
       headings,
       revision: summary.revision,
+      ...(inherited ? { inherited } : {}),
       firstPublishedAt,
       deletedAt,
       acceptsComments,
@@ -1792,6 +1831,7 @@ const peopleOf = (table: typeof noteReaders | typeof noteCoEditors) =>
 
 /** 持ち主と共同編集者だけが見る下書き（NoteDraft）を読む列。notes と公開中の版（publishedRevisions）を結合して読む */
 const draftColumns = {
+  inherited: sql<boolean>`${notes.originalOwnerId} is not null and ${notes.originalOwnerId} <> ${notes.ownerId}`,
   id: notes.id,
   ownerId: notes.ownerId,
   visibility: notes.visibility,
@@ -1832,8 +1872,15 @@ type DraftRow = Omit<NoteDraft, 'editing'> & {
 };
 
 /** draftColumns で読んだ行を下書きにする */
-const toDraft = ({ editor, sessionStartedAt: startedAt, lastEditedAt, ...draft }: DraftRow) => ({
+const toDraft = ({
+  inherited,
+  editor,
+  sessionStartedAt: startedAt,
+  lastEditedAt,
+  ...draft
+}: DraftRow) => ({
   ...draft,
+  ...(inherited ? { inherited } : {}),
   editing: editor === null || startedAt === null ? null : { editor, startedAt, lastEditedAt },
 });
 
@@ -1922,3 +1969,11 @@ function changeKind(kind: string): NoteChange['kind'] {
   }
   throw new Error(`変更履歴の種類 ${kind} を読めません`);
 }
+
+const transferable = (fromId: string) =>
+  and(
+    eq(notes.ownerId, fromId),
+    isNull(notes.deletedAt),
+    isNotNull(notes.publishedRevisionId),
+    ne(notes.visibility, 'private'),
+  );

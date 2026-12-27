@@ -407,6 +407,9 @@ function setup() {
         if (closing !== null) closed.set(id, closing);
         return { decision: closing, draft: drafts.get(id) ?? null };
       },
+      transferPreview: async () => {
+        throw new Error('ノートの操作では使わない');
+      },
       transferNotes: async () => {
         throw new Error('ノートの操作では使わない');
       },

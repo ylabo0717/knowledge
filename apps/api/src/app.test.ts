@@ -111,6 +111,7 @@ describe('API', () => {
       closeSession: untouched,
       publish: untouched,
       changeAccess: untouched,
+      transferPreview: untouched,
       transferNotes: untouched,
       listTrash: untouched,
       listDrafts: untouched,

@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 import type { UserProfile } from '../../../lib/api';
-import { NoteAuthor } from './note-author';
+import { NoteAuthor, NoteByline } from './note-author';
 
 const nothingWritten = { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null };
 
@@ -43,6 +43,21 @@ describe('記事の終わりの「書いた人」', () => {
     }
   });
 
+  it.each([
+    [false, '書いた人'],
+    [true, '引き継ぎ済み・現在の担当'],
+  ] as const)('担当交代の有無に合わせて自己紹介の領域名を付ける（%s）', (inherited, label) => {
+    const html = renderToStaticMarkup(
+      <WithMessages>
+        <NoteAuthor
+          user={user({ ...nothingWritten, affiliation: '開発部' })}
+          inherited={inherited}
+        />
+      </WithMessages>,
+    );
+    expect(html).toContain(`<section aria-label="${label}"`);
+  });
+
   it('書いていない項目は、欄ごと出さない', () => {
     const html = renderToStaticMarkup(
       <WithMessages>
@@ -69,4 +84,16 @@ describe('記事の終わりの「書いた人」', () => {
       ),
     ).toBe('');
   });
+});
+
+it('担当が変わったときだけ現在の担当と示す', () => {
+  for (const inherited of [false, true]) {
+    const html = renderToStaticMarkup(
+      <WithMessages>
+        <NoteByline user={user(nothingWritten)} inherited={inherited} />
+      </WithMessages>,
+    );
+    expect(html.includes('引き継ぎ済み・現在の担当')).toBe(inherited);
+    expect(html).toContain('href="/users/sato"');
+  }
 });

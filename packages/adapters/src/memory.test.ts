@@ -138,6 +138,7 @@ describeNoteRepository('memory', async () => {
   const users = new MemoryUserRepository();
   return {
     repository: new MemoryNoteRepository(users),
+    books: new MemoryBookRepository(users),
     comments: new MemoryCommentRepository(users),
     owner: insertOwner(users),
     tokenId: crypto.randomUUID(),

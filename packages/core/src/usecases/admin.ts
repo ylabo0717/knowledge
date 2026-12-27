@@ -33,6 +33,7 @@ import type {
   SemanticIndexStatus,
   SiteSettings,
   SiteSettingsRepository,
+  TransferPreview,
   User,
   UserRepository,
 } from '../ports/index.js';
@@ -212,7 +213,21 @@ export async function revokeUserAccess(
   return user === null ? { kind: 'not_found' } : { kind: 'revoked', user };
 }
 
+export async function previewUserTransfer(
+  deps: { users: UserRepository; notes: Pick<NoteRepository, 'transferPreview'> },
+  viewer: Viewer,
+  id: string,
+) {
+  if (!isAdmin(viewer)) return 'forbidden';
+  const user = await deps.users.findById(id);
+  if (!user) return 'not_found';
+  if (!user.disabled) return 'not_disabled';
+  return deps.notes.transferPreview(id);
+}
+
 export type TransferNotesResult =
+  | { kind: 'book_access_denied' }
+  | { kind: 'changed' }
   | { kind: 'transferred'; count: number }
   | { kind: 'forbidden' }
   | { kind: 'not_found' }
@@ -231,12 +246,14 @@ export async function transferUserNotes(
   viewer: Viewer,
   userId: string,
   handle: string,
+  expected?: TransferPreview,
 ): Promise<TransferNotesResult> {
   if (!isAdmin(viewer)) return { kind: 'forbidden' };
   if ((await deps.users.findById(userId)) === null) return { kind: 'not_found' };
   const [recipient] = await deps.users.findActiveByHandles([handle]);
   if (recipient === undefined) return { kind: 'recipient_not_found' };
   const result = await deps.notes.transferNotes({
+    confirmed: expected && { expected, to: recipient.handle },
     fromId: userId,
     toId: recipient.userId,
     audit: {
@@ -250,6 +267,10 @@ export async function transferUserNotes(
   switch (result) {
     case 'actor_not_admin':
       return { kind: 'forbidden' };
+    case 'book_access_denied':
+      return { kind: 'book_access_denied' };
+    case 'transfer_changed':
+      return { kind: 'changed' };
     case 'owner_not_disabled':
       return { kind: 'not_disabled' };
     case 'recipient_not_active':

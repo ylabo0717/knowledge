@@ -1,4 +1,5 @@
 import type {
+  BookRepository,
   CommentRepository,
   DomainEvent,
   DraftListQuery,
@@ -64,6 +65,7 @@ export const purgeWays: [string, Purge][] = [
 
 /** 共通テストに渡すもの。ユーザーとトークンは認証のモジュールが持つので、用意する側が作る */
 export interface NoteRepositoryFixture {
+  books: BookRepository;
   repository: NoteRepository;
   comments: CommentRepository;
   /** ノートの持ち主にするユーザー */
@@ -295,6 +297,88 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         );
         // もう引き継ぐノートがない
         expect(await transfer(f, left.id)).toBe(0);
+      });
+
+      it('確認した件数が一致したときだけ本も移し、引き継ぐ人が読めない章の ID と見出しを渡さない', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const open = await published(f, { ownerId: left.id });
+        const hidden = await published(f, { ownerId: left.id });
+        const restricted = await published(f);
+        await share(f, hidden.id, 'private', []);
+        await share(f, restricted.id, 'restricted', [left.id]);
+        const id = crypto.randomUUID();
+        const kept = [
+          { kind: 'heading', title: '残す' },
+          { kind: 'note', id: open.id },
+        ] as const;
+        await f.books.create({
+          id,
+          at,
+          ownerId: left.id,
+          idempotency: null,
+          title: '本',
+          emoji: null,
+          description: '',
+          visibility: 'public',
+          outline: [
+            ...kept,
+            { kind: 'heading', title: '秘密' },
+            { kind: 'note', id: hidden.id },
+            { kind: 'note', id: restricted.id },
+          ],
+        });
+        const expected = await f.repository.transferPreview(left.id);
+        expect(expected).toEqual({ count: 1, changed: 0, books: 1 });
+        const move = (books: number) =>
+          f.repository.transferNotes({
+            fromId: left.id,
+            toId: f.other.id,
+            confirmed: { to: f.other.handle, expected: { ...expected, books } },
+            audit: {
+              actorId: null,
+              action: 'user.notes_transferred',
+              targetId: left.id,
+              at: later,
+            },
+            detail: String,
+          });
+        expect(await move(0)).toBe('transfer_changed');
+        expect(await ownerOf(f, open.id)).toBe(left.id);
+        expect((await f.books.findById(id))?.owner.id).toBe(left.id);
+        const before = await f.books.findById(id);
+        expect(await move(1)).toBe('book_access_denied');
+        expect(await f.books.findById(id)).toEqual(before);
+        expect(await ownerOf(f, open.id)).toBe(left.id);
+        // 元の持ち主が非公開の章を外しても、ほかの人が指定した読者だけの章が残る
+        await f.books.update(
+          id,
+          1,
+          {
+            title: '本',
+            emoji: null,
+            description: '',
+            visibility: 'public',
+            outline: [...kept, { kind: 'note', id: restricted.id }],
+          },
+          later,
+        );
+        expect(await move(1)).toBe('book_access_denied');
+        await f.books.update(
+          id,
+          2,
+          { title: '本', emoji: null, description: '', visibility: 'public', outline: [...kept] },
+          later,
+        );
+        expect(await move(1)).toBe(1);
+        expect((await f.books.findById(id))?.outline).toEqual(kept);
+        expect((await f.books.findById(id))?.owner.id).toBe(f.other.id);
+        expect(await ownerOf(f, hidden.id)).toBe(left.id);
+        expect(await f.repository.transferPreview(left.id)).toEqual({
+          count: 0,
+          changed: 0,
+          books: 0,
+        });
       });
 
       it('前の持ち主が編集していたセッションは、前の持ち主のまま残る', async () => {

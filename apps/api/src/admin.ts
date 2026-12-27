@@ -43,6 +43,7 @@ import {
   type NoteOwner,
   type OutboxStatus,
   previewMailTemplate,
+  previewUserTransfer,
   readNoteAsAdmin,
   rejectUser,
   retryEventDelivery,
@@ -585,11 +586,30 @@ export function adminRouter(deps: AppDeps) {
               return toChangedUserOutput(result.user);
           }
         }),
+      transferPreview: os.admin.users.transferPreview
+        .use(signedIn(deps))
+        .handler(async ({ context, input, errors }) => {
+          const result = await previewUserTransfer(deps, context.viewer, input.id);
+          if (result === 'forbidden') throw errors.FORBIDDEN();
+          if (result === 'not_found') throw errors.USER_NOT_FOUND();
+          if (result === 'not_disabled') throw errors.USER_NOT_DISABLED();
+          return result;
+        }),
       transferNotes: os.admin.users.transferNotes
         .use(signedIn(deps))
         .handler(async ({ context, input, errors }) => {
-          const result = await transferUserNotes(deps, context.viewer, input.id, input.to);
+          const result = await transferUserNotes(
+            deps,
+            context.viewer,
+            input.id,
+            input.to,
+            input.expected,
+          );
           switch (result.kind) {
+            case 'book_access_denied':
+              throw errors.BOOK_TRANSFER_DENIED();
+            case 'changed':
+              throw errors.TRANSFER_CHANGED();
             case 'forbidden':
               throw errors.FORBIDDEN();
             case 'not_found':
@@ -599,7 +619,7 @@ export function adminRouter(deps: AppDeps) {
             case 'recipient_not_found':
               throw errors.NEW_OWNER_NOT_FOUND();
             case 'transferred':
-              return { count: result.count };
+              return { count: result.count, books: input.expected?.books };
           }
         }),
     },
