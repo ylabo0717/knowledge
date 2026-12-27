@@ -1240,6 +1240,22 @@ describe('GET /notes.zip', () => {
     expect(parse(files.get('1.md')?.text).meta.omitted_attachments).toEqual([a, b, c, origin + d]);
   });
 
+  it.each([
+    '詳細(URLを参照)',
+    '(URL, 次の資料)',
+    'URL→次へ',
+    'URL[[設計]]',
+    'See "URL".',
+    'URL<br>',
+  ])('文章の記号を添付の名前に含めない（%s）', async (sentence) => {
+    const { user, request, createPublished } = setup();
+    const url = 'https://knowledge.example.com/files/11111111-1111-4111-8111-111111111111/a.pdf';
+    const token = user('alice').token();
+    await createPublished(token, { title: '資料', markdown: sentence.replace('URL', url) });
+    const files = readZip(await (await request('/notes.zip', token)).arrayBuffer());
+    expect(parse(files.get('1.md')?.text).meta.omitted_attachments).toEqual([url]);
+  });
+
   it('題や表示名に引用符・コロン・改行・--- があっても、先頭の YAML の外に出ない', async () => {
     const { user, request, notes, createPublished } = setup();
     const alice = user('alice');

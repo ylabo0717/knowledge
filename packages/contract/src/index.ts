@@ -638,12 +638,19 @@ export function bareUrlBeforeCjk(text: string): string | undefined {
   if (head === undefined || domain.split('.').slice(-2).join('').includes('_')) return undefined;
   BARE_URL_REST.lastIndex = head.length;
   const [, rest = '', stop = ''] = BARE_URL_REST.exec(text) ?? [];
-  let end = head.length + rest.length;
+  const end = head.length + rest.length;
   if (stop === '' && !WIDE_PUNCTUATION.test(text[end - 1] ?? '')) return undefined;
   if (rest === '' && /[.-]$/.test(domain) && /\p{L}/u.test(stop)) return undefined;
-  let opened = rest.split('(').length - 1;
-  let closed = rest.split(')').length - 1;
-  for (; end > prefix.length; end--) {
+  const target = trimBareUrlEnd(text.slice(prefix.length, end));
+  return target === '' ? undefined : prefix + target;
+}
+
+/** 文中に直接書いた URL の末尾から、句読点や Markdown の記号を除く */
+export function trimBareUrlEnd(text: string): string {
+  let opened = text.split('(').length - 1;
+  let closed = text.split(')').length - 1;
+  let end = text.length;
+  for (; end > 0; end--) {
     const last = text[end - 1] ?? '';
     // 開きと組になる閉じ括弧（/wiki/A_(B)）までが URL
     if (last === ')' && closed <= opened) break;
@@ -653,7 +660,7 @@ export function bareUrlBeforeCjk(text: string): string | undefined {
     if (last === '(') opened--;
     if (last === ')') closed--;
   }
-  return end === prefix.length ? undefined : text.slice(0, end);
+  return text.slice(0, end);
 }
 
 /** 囲みの内側にある約物と記号。強調の記号（* _ ~）は、入れ子の囲みかもしれないので除く */
