@@ -29,7 +29,7 @@ const logger = getLogger(['api']);
 
 export async function ownZip(deps: Deps, viewer: Viewer, selection: 'all' | string[]) {
   const notes = await exportOwnNotes(deps, viewer, selection);
-  return notes === null ? null : makeZip(entries(deps, viewer, notes));
+  return notes === null ? null : makeZip(logReadErrors(entries(deps, viewer, notes)));
 }
 
 function safeName(name: string) {
@@ -68,70 +68,84 @@ function fileName({ filename, contentType }: Attachment, index: number) {
   return `files/${index}-${safeName(stem) || 'file'}.${extension}`;
 }
 
+// client-zip が中断時に yield へ投げる例外と区別するため、次のファイルを読む間だけ捕捉する。
+async function* logReadErrors<T>(files: AsyncGenerator<T>) {
+  try {
+    for (;;) {
+      let next: IteratorResult<T>;
+      try {
+        next = await files.next();
+      } catch (error) {
+        logger.error('自分のノートの書き出しが途中で止まった', { error });
+        throw error;
+      }
+      if (next.done) return;
+      yield next.value;
+    }
+  } finally {
+    await files.return(undefined);
+  }
+}
+
 async function* entries(deps: Deps, viewer: Viewer, notes: AsyncIterable<NoteDraft>) {
   let count = 0;
   function countEntry() {
     if (++count > MAX_FILES) throw new Error(`ZIP の上限 ${MAX_FILES} 件を超えました`);
   }
   let index = 0;
-  try {
-    for await (const note of notes) {
-      const folder = `${++index}-${safeName(note.title) || 'note'}/`;
-      const links = note.body.includes('/files/')
-        ? await parser.attachmentLinks(note.body, deps.webOrigin)
-        : [];
-      if (!links) throw new Error('添付へのリンクを解析できませんでした');
-      let fileIndex = 0;
-      const paths = new Map<string, string | null>();
-      const omitted = new Set<string>();
-      const parts: string[] = [];
-      let start = 0;
-      countEntry();
-      for (const link of links) {
-        let path = paths.get(link.id);
-        if (path === undefined) {
-          const file = await readAttachment(deps, viewer, link.id);
-          path = file ? fileName(file.attachment, ++fileIndex) : null;
-          paths.set(link.id, path);
-          if (file && path) {
-            countEntry();
-            yield {
-              name: folder + path,
-              input: file.body,
-              lastModified: new TokyoClock(file.attachment.createdAt),
-            };
-          }
+  for await (const note of notes) {
+    const folder = `${++index}-${safeName(note.title) || 'note'}/`;
+    const links = note.body.includes('/files/')
+      ? await parser.attachmentLinks(note.body, deps.webOrigin)
+      : [];
+    if (!links) throw new Error('添付へのリンクを解析できませんでした');
+    let fileIndex = 0;
+    const paths = new Map<string, string | null>();
+    const omitted = new Set<string>();
+    const parts: string[] = [];
+    let start = 0;
+    countEntry();
+    for (const link of links) {
+      let path = paths.get(link.id);
+      if (path === undefined) {
+        const file = await readAttachment(deps, viewer, link.id);
+        path = file ? fileName(file.attachment, ++fileIndex) : null;
+        paths.set(link.id, path);
+        if (file && path) {
+          countEntry();
+          yield {
+            name: folder + path,
+            input: file.body,
+            lastModified: new TokyoClock(file.attachment.createdAt),
+          };
         }
-        if (!path) omitted.add(link.url);
-        const target = path ? `./${path}${new URL(link.url).hash}` : link.url;
-        parts.push(
-          note.body.slice(start, link.from),
-          link.bare && path ? `[${path}](${target})` : target,
-        );
-        start = link.to;
       }
-      parts.push(note.body.slice(start));
-      const meta = {
-        title: note.title,
-        id: note.id,
-        tags: note.tags,
-        visibility: note.visibility,
-        updated_at: note.updatedAt,
-        ai_generated: note.aiGenerated,
-        url: `${deps.webOrigin}/me/notes/${note.id}`,
-        ...(omitted.size > 0 && { omitted_attachments: [...omitted] }),
-      };
-      const header = Object.entries(meta)
-        .map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
-        .join('\n');
-      yield {
-        name: `${folder}README.md`,
-        lastModified: new TokyoClock(note.updatedAt),
-        input: `---\n${header}\n---\n\n${parts.join('')}`,
-      };
+      if (!path) omitted.add(link.url);
+      const target = path ? `./${path}${new URL(link.url).hash}` : link.url;
+      parts.push(
+        note.body.slice(start, link.from),
+        link.bare && path ? `[${path}](${target})` : target,
+      );
+      start = link.to;
     }
-  } catch (error) {
-    logger.error('自分のノートの書き出しが途中で止まった', { error });
-    throw error;
+    parts.push(note.body.slice(start));
+    const meta = {
+      title: note.title,
+      id: note.id,
+      tags: note.tags,
+      visibility: note.visibility,
+      updated_at: note.updatedAt,
+      ai_generated: note.aiGenerated,
+      url: `${deps.webOrigin}/me/notes/${note.id}`,
+      ...(omitted.size > 0 && { omitted_attachments: [...omitted] }),
+    };
+    const header = Object.entries(meta)
+      .map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
+      .join('\n');
+    yield {
+      name: `${folder}README.md`,
+      lastModified: new TokyoClock(note.updatedAt),
+      input: `---\n${header}\n---\n\n${parts.join('')}`,
+    };
   }
 }

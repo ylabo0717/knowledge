@@ -20,6 +20,7 @@ export async function proxy(request: NextRequest) {
     body: request.body ? await request.arrayBuffer() : null,
     redirect: 'manual',
     // ブラウザーが途中でやめたら、API も読むのをやめられるようにする。書き込みは、離れたあとも届ける
+    // 自分の ZIP は選択した ID を渡すため POST にしているが、読み出しなので中断してよい。
     signal:
       request.method === 'GET' || (request.method === 'POST' && pathname === '/api/v1/me/notes.zip')
         ? request.signal

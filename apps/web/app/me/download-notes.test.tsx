@@ -157,3 +157,20 @@ it('一覧を待ちながら切り替えても重ねて読まず、閉じて開�
   expect(document.body.textContent).not.toContain('手順');
   expect(fields()).toEqual([['mode', 'selected']]);
 });
+
+it('送信先を別の枠にし、失敗しても選択とダイアログを残して知らせる', async () => {
+  list.mockResolvedValueOnce({ notes: [note('a', '議事録')], nextCursor: null });
+  await choose('ノートを選ぶ');
+  await choose('議事録');
+  const frame = document.querySelector('iframe');
+  expect(form().target).toBeTruthy();
+  expect(frame?.name).toBe(form().target);
+  await act(async () => {
+    form().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await act(async () => {
+    frame?.dispatchEvent(new Event('load'));
+  });
+  expect(document.body.textContent).toContain('ダウンロードできませんでした');
+  expect(fields()).toContainEqual(['id', 'a']);
+});

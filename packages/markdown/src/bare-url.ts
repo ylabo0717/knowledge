@@ -140,15 +140,34 @@ const URL_IN_TEXT = new RegExp(
 );
 
 /** 文字を、日本語の手前までの URL のリンクと、ほかの文字に分ける */
-function splitUrls(node: Text): PhrasingContent[] {
+function splitUrls(node: Text, source?: string): PhrasingContent[] {
   const parts: PhrasingContent[] = [];
   let last = 0;
+  let cursor = node.position?.start;
+  const end = node.position?.end.offset;
   for (const m of node.value.matchAll(URL_IN_TEXT)) {
     const url = bareUrlBeforeCjk(m[0]);
     if (url === undefined) continue;
     if (m.index > last) parts.push({ type: 'text', value: node.value.slice(last, m.index) });
+    // URL の直前の文字参照や改行で node.value と原文の長さが違う場合がある。
+    // 書き出し時だけ、元のテキストの範囲内で URL の位置を原文から求める。
+    let position: Text['position'];
+    if (source && cursor?.offset !== undefined && end !== undefined) {
+      const raw = source.slice(cursor.offset, end);
+      const at = raw.indexOf(url);
+      if (at >= 0) {
+        const lines = raw.slice(0, at).split(/\r\n?|\n/);
+        const line: number = cursor.line + lines.length - 1;
+        const column: number =
+          (lines.length === 1 ? cursor.column : 1) + (lines.at(-1)?.length ?? 0);
+        const offset: number = cursor.offset + at;
+        cursor = { line, column: column + url.length, offset: offset + url.length };
+        position = { start: { line, column, offset }, end: cursor };
+      }
+    }
     parts.push({
       type: 'link',
+      position,
       url: /^www/i.test(url) ? `http://${url}` : url,
       children: [{ type: 'text', value: url }],
     });
@@ -160,22 +179,22 @@ function splitUrls(node: Text): PhrasingContent[] {
 }
 
 /** 字句として読まなかった URL（リンクにならなかった [ ] の中）も、日本語の手前までのリンクにする。remark-gfm が残りを読む前に行う */
-function linkUrls(tree: MdastRoot) {
+function linkUrls(tree: MdastRoot, source?: string) {
   visit(tree, (node) => {
     if (node.type === 'link' || node.type === 'linkReference') return SKIP;
     if (!('children' in node)) return;
     const parent = node as Paragraph;
     parent.children = parent.children.flatMap((child) =>
-      child.type === 'text' ? splitUrls(child) : [child],
+      child.type === 'text' ? splitUrls(child, source) : [child],
     );
   });
 }
 
-export function remarkBareUrls(this: Processor) {
+export function remarkBareUrls(this: Processor, options?: { source?: string }) {
   const data = this.data();
   // 字句は後に足したものから、木の直しは先に足したものから順に使われる
   data.micromarkExtensions ??= [];
   data.micromarkExtensions.push(bareUrlSyntax);
   data.fromMarkdownExtensions ??= [];
-  data.fromMarkdownExtensions.unshift({ transforms: [linkUrls] });
+  data.fromMarkdownExtensions.unshift({ transforms: [(tree) => linkUrls(tree, options?.source)] });
 }

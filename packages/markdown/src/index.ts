@@ -1297,14 +1297,14 @@ const schema: SanitizeSchema = {
   tagNames: [...(defaultSchema.tagNames ?? []), 'aside', 'figure', 'figcaption'],
 };
 
-function noteParser() {
+function noteParser(source?: string) {
   return (
     unified()
       .use(remarkParse)
       .use(remarkGfm, STRIKETHROUGH)
       // 日本語の文は空白を挟まずに書くので、強調の端と URL の終わりを読み分ける
       .use(remarkCjkEmphasis)
-      .use(remarkBareUrls)
+      .use(remarkBareUrls, { source })
       .use(remarkContainerBlock)
       // `$…$` は remark-math の既定だと「$5 と $10」も数式になるので、Pandoc と同じ決まりで別に読む
       .use(remarkMath, { singleDollarTextMath: false })
@@ -1324,7 +1324,7 @@ export interface AttachmentLink {
 }
 
 export function attachmentLinks(markdown: string, origin: string): AttachmentLink[] {
-  const tree = noteParser().parse(markdown);
+  const tree = noteParser(markdown).parse(markdown);
   const links: AttachmentLink[] = [];
   visit(tree, (node) => {
     if (node.type !== 'link' && node.type !== 'image' && node.type !== 'definition') return;

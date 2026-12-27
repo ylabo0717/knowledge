@@ -101,3 +101,16 @@ it('他人の非公開資料、外部サイト、コード例を取り込まず�
   expect(text).toContain('omitted_attachments');
   expect(text).toContain(hidden);
 });
+
+it('角かっこの中で日本語が続く添付 URL も同梱し、前後の文字は残す', async () => {
+  const { deps, note, upload, download } = setup();
+  const path = await upload('a.txt', '本文');
+  await note(`[資料 ${deps.webOrigin}${path}を参照]`);
+  const files = await download('all');
+  expect(files.size).toBe(2);
+  expect(
+    [...files.values()].some((f) =>
+      f.text.includes('[資料 [files/1-a.txt](./files/1-a.txt)を参照]'),
+    ),
+  ).toBe(true);
+});

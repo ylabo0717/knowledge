@@ -3,7 +3,7 @@
 import { OWN_EXPORT_SELECTION_MAX } from '@knowledge/contract';
 import { safe } from '@orpc/client';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { Checkbox } from '../../components/ui/checkbox';
 import {
@@ -27,21 +27,56 @@ import { actions, badge, hint } from '../styles';
 
 export function DownloadNotes() {
   const t = useTranslations('DownloadNotes');
+  const target = useId();
+  const submitted = useRef(false);
+  const [failed, setFailed] = useState(false);
   return (
-    <Dialog>
-      <DialogTrigger size="small">
-        <DownloadIcon />
-        {t('title')}
-      </DialogTrigger>
-      <DialogContent>
-        <DialogTitle>{t('title')}</DialogTitle>
-        <DownloadForm />
-      </DialogContent>
-    </Dialog>
+    <>
+      {/* 未保存の入力がある画面を離れず、大きな ZIP もメモリーに溜めず保存する。
+        成功時は attachment なので枠は移動しない。送信後に文書が読み込まれたら失敗。 */}
+      <iframe
+        hidden
+        name={target}
+        title={t('title')}
+        onLoad={() => {
+          if (submitted.current) setFailed(true);
+        }}
+      />
+      <Dialog
+        onOpenChange={() => {
+          submitted.current = false;
+          setFailed(false);
+        }}
+      >
+        <DialogTrigger size="small">
+          <DownloadIcon />
+          {t('title')}
+        </DialogTrigger>
+        <DialogContent>
+          <DialogTitle>{t('title')}</DialogTitle>
+          <DownloadForm
+            target={target}
+            failed={failed}
+            onSubmit={() => {
+              submitted.current = true;
+              setFailed(false);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
-function DownloadForm() {
+function DownloadForm({
+  target,
+  failed,
+  onSubmit,
+}: {
+  target: string;
+  failed: boolean;
+  onSubmit: () => void;
+}) {
   const t = useTranslations('DownloadNotes');
   const labels = useTranslations('OwnNotes');
   const words = useNoteWords();
@@ -155,7 +190,10 @@ function DownloadForm() {
           </>
         )}
       </div>
+      {failed && <Failure className="m-0">{t('downloadFailed')}</Failure>}
       <form
+        target={target}
+        onSubmit={onSubmit}
         action={`${API_PREFIX}/me/notes.zip`}
         method="post"
         className={`${actions} items-center justify-end`}

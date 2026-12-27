@@ -1149,6 +1149,20 @@ describe('POST /me/notes.zip', () => {
       body: new URLSearchParams(body),
     });
 
+  it('本人の ZIP の中断を読み出しの失敗として記録しない', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    setupLogger();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { app, user, createNote } = setup();
+    const alice = user('alice');
+    await createNote(alice.token(), { markdown: '本文' });
+    const res = await post(app, await alice.session(), 'mode=all');
+    const reader = res.body?.getReader();
+    await reader?.read();
+    await reader?.cancel(new Error('ダウンロードをやめた')).catch(() => {});
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
   it('同じサイトのフォームから自分のノートを選んで書き出す。別の人のノートを混ぜると 404', async () => {
     const { app, user, createNote } = setup();
     const alice = user('alice');
