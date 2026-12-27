@@ -87,17 +87,42 @@ export interface NoteFeedPage {
  * 公開ノートとして流していない項目は、持ち主のほかには返さない（isFeedItemShownTo）。
  * 見出しと書き出しは公開中の版のもの（下書きの題や本文は混ぜない）。
  * muted を渡すと、それに当たる、ほかの人のノートも除く（isMuted）。
- * excludeAiGenerated なら、いまの公開中の版に AI 生成の印が付いたノートも除く。
- * そのため、続きがあっても limit 件より少なく返すことがある
+ * そのため、続きがあっても limit 件より少なく返すことがある。
+ * excludeAiGenerated なら、いまの公開中の版に AI 生成の印が付いたノートも除く。AI 生成が続いても空のページばかりにならないよう、
+ * limit 件に足りなければ AI_EXCLUDED_PAGES_MAX ページまで読み足す
  */
 export async function listFeed(
   deps: FeedDeps,
   viewer: Viewer,
   {
-    muted,
     excludeAiGenerated,
     ...query
   }: { after?: FeedCursor; muted?: Muted; excludeAiGenerated?: boolean; limit: number },
+): Promise<NoteFeedPage> {
+  if (!excludeAiGenerated) return readFeedPage(deps, viewer, query);
+  const items: NoteFeedItem[] = [];
+  let next = query.after ?? null;
+  for (let pages = 0; pages < AI_EXCLUDED_PAGES_MAX; pages++) {
+    const page = await readFeedPage(deps, viewer, { ...query, after: next ?? undefined });
+    items.push(...page.items.filter(({ note }) => !note.aiGenerated));
+    next = page.next;
+    if (next === null || items.length >= query.limit) break;
+  }
+  if (items.length <= query.limit) return { items, next };
+  // 読み足して余った項目は、次のページの先頭から並べ直す
+  const listed = items.slice(0, query.limit);
+  const last = listed.at(-1);
+  return { items: listed, next: last ? { seq: last.seq } : null };
+}
+
+/** AI 生成を除くときに、1 回で読むフィードのページの数の上限 */
+const AI_EXCLUDED_PAGES_MAX = 10;
+
+/** フィードの 1 ページを読み、viewer に見せる項目だけにする（listFeed） */
+async function readFeedPage(
+  deps: FeedDeps,
+  viewer: Viewer,
+  { muted, ...query }: { after?: FeedCursor; muted?: Muted; limit: number },
 ): Promise<NoteFeedPage> {
   const page = await deps.feed.list(query);
   const [previews, numbers] = await Promise.all([
@@ -112,7 +137,6 @@ export async function listFeed(
       if (preview === undefined || revision === undefined) return [];
       const { note } = preview;
       if (muted !== undefined && isMuted(note, viewer, muted)) return [];
-      if (excludeAiGenerated && note.aiGenerated) return [];
       if (!isFeedItemShownTo(note, item, revision, viewer.userId)) return [];
       const excerpt = revision === note.revision ? preview.excerpt : null;
       const { kind, authorType, firstPost, at, seq } = item;

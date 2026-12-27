@@ -92,6 +92,7 @@ vi.mock('next/navigation', async (original) => ({
   usePathname: () => '/',
 }));
 
+import * as feedCheck from './feed-check';
 import Home from './page';
 import * as skeleton from './skeleton-when-slow';
 
@@ -248,6 +249,8 @@ describe('トップの「AI 生成を除く」', () => {
       expect(html).toContain('AI 生成を除くと、表示できるノートはありません。');
       const back = html.match(/<a([^>]*)>AI 生成も表示する/)?.[1];
       expect(back).toContain(`href="${all}"`);
+      // 押すとリンクは消えるので、フォーカスを一覧の先頭へ移すリンク（ListLink）にする
+      expect(back).toContain('data-list-link');
       expect(html).not.toContain('公開されたノートはまだありません');
     },
   );
@@ -255,6 +258,16 @@ describe('トップの「AI 生成を除く」', () => {
   it('何もフォローしていなければ、除いていても、フォローする相手を探す案内を出す', async () => {
     state.noNotes = true;
     expect(await home('following', 'hide')).toContain('href="/settings#follows"');
+  });
+
+  it('除いた「フィード」では、見せていない項目まで確認済みにしないよう「ここまで確認」を出さない', async () => {
+    const bar = vi.spyOn(feedCheck, 'FeedCheckBar').mockReturnValue(<span>確認のバー</span>);
+    try {
+      expect(await home('feed', 'hide')).not.toContain('確認のバー');
+      expect(await home('feed')).toContain('確認のバー');
+    } finally {
+      bar.mockRestore();
+    }
   });
 
   it('除いて「フォロー中」を開いても、見せていない新着を既読にしない', async () => {

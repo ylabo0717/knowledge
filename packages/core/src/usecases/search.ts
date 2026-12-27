@@ -430,6 +430,7 @@ export async function searchNotesHybrid(
   const semanticResults: NoteSearchResult[] = near.hits.flatMap((hit) => {
     const note = listed.get(hit.noteId);
     if (note?.revision !== hit.revision) return [];
+    if (filter.excludeAiGenerated && note.aiGenerated) return [];
     const evidence =
       'attachment' in hit
         ? semanticAttachmentEvidence(hit.attachment)

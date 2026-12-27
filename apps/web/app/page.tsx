@@ -29,6 +29,7 @@ import { FeedCheck, FeedCheckBar } from './feed-check';
 import { FeedRows, FeedViewSwitch } from './feed-rows';
 import { FollowedLinks } from './followed-links';
 import { HomeNoteItem } from './home-note-item';
+import { ListLink } from './list-start';
 import { FollowNewsReader } from './notification-bell';
 import { PagedList } from './paged-list';
 import { PopularTags } from './popular-tags';
@@ -184,9 +185,9 @@ function NoneButAiGenerated({ list }: { list: HomeList }) {
     <EmptyState>
       {t.rich('noneButAiGenerated', {
         a: (text) => (
-          <Link href={homeListPath(list)} className={textLink}>
+          <ListLink href={homeListPath(list)} className={textLink}>
             {text}
-          </Link>
+          </ListLink>
         ),
       })}
     </EmptyState>
@@ -304,7 +305,8 @@ async function Feed({ cursor, aiGenerated }: ListViewProps) {
         {page.kind !== 'failed' && (
           <FeedRules open={page.kind === 'none' && !aiGenerated} aiGenerated={aiGenerated} />
         )}
-        <FeedCheckBar />
+        {/* AI 生成を除いていれば、見せていない項目があるかもしれないので、先頭までを確認済みにさせない */}
+        {!aiGenerated && <FeedCheckBar />}
         {/* 並べ方を変えて見え方が変わるのは、同じノートが 2 回以上並ぶページ（readable にそのノートがある）だけ */}
         {Object.keys(readable).length > 0 && <FeedViewSwitch initial={view} />}
         <PagedList
