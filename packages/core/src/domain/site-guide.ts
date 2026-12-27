@@ -69,6 +69,6 @@ Admins can read "Private" notes too.
 
 ## If you need help
 
-If you're not sure how to do something, see [Help](/help). If this page doesn't answer your question, ask your administrator.
+If you're not sure how to do something, see [Help](/help). If this page doesn't answer your question, ask an admin.
 `,
 };
