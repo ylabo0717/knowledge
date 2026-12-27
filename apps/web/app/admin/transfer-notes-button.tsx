@@ -136,7 +136,7 @@ function TransferForm({
   const [preview, setPreview] = useState<Preview | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** 書いたかどうかが分からない要求があったか。あれば、押し直した結果の 0 件は、前の要求で済んでいるからかもしれない */
+  /** 前の操作の結果が不明なまま件数が変わったときは、監査ログに案内する */
   const [unsettled, setUnsettled] = useState(false);
   const [done, setDone] = useState<{ count: number; books: number; to: Recipient } | null>(null);
 
@@ -220,9 +220,7 @@ function TransferForm({
             <p ref={result} tabIndex={-1} role="status" className="m-0 wrap-anywhere">
               {done.books > 0
                 ? t('doneBooks', { count: done.count, books: done.books, ...done.to })
-                : done.count === 0 && unsettled
-                  ? t('nothingLeft')
-                  : t('done', { count: done.count, ...done.to })}
+                : t('done', { count: done.count, ...done.to })}
             </p>
             {remaining && <p className="m-0 font-semibold">{t('remaining', remaining)}</p>}
             {remaining && (remaining.count > 0 || remaining.books > 0) && (

@@ -393,6 +393,8 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await move([one, one])).toBe('transfer_changed');
         expect(await move([one, crypto.randomUUID()])).toBe('transfer_changed');
         expect(await move([one])).toBe(0);
+        // 別のタブで残った本だけを選んでいても、確認した総数は 2 冊のまま
+        expect(await move([two])).toBe('transfer_changed');
         expect((await f.books.findById(one))?.owner.id).toBe(f.other.id);
         expect((await f.books.findById(two))?.owner.id).toBe(left.id);
         expect(await ownerOf(f, open.id)).toBe(left.id);
