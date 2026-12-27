@@ -70,8 +70,9 @@ function omittedAttachments(body: string, webOrigin: string): string[] {
   const urls = new Map<string, string>();
   for (const match of body.matchAll(ATTACHMENT_PREFIX)) {
     const [prefix, id = ''] = match;
-    const explicit =
-      body[match.index - 1] === '<' || body.slice(match.index - 2, match.index) === '](';
+    let start = match.index;
+    while (start > 0 && /\s/.test(body.charAt(start - 1))) start--;
+    const explicit = body[match.index - 1] === '<' || body.slice(start - 2, start) === '](';
     const rest = body.slice(match.index + prefix.length);
     const name = (explicit ? LINK_NAME : BARE_NAME).exec(rest)?.[0];
     if (!name) continue;
