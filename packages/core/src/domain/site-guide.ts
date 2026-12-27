@@ -5,7 +5,7 @@ import type { Locale } from './locale.js';
  * 題はページの見出しに出すので、ここには書かない
  */
 export const SITE_GUIDE_TEMPLATES: Record<Locale, string> = {
-  ja: `knowledge は、知っていることをノートに書いて、みんなで読むためのサービスです。
+  ja: `knowledge は知っていることをノートに書いて、みんなで読むためのサービスです。
 
 ## 目的
 
@@ -18,7 +18,7 @@ export const SITE_GUIDE_TEMPLATES: Record<Locale, string> = {
 - 決めたことと、その理由
 - よく聞かれる質問と、その答え
 
-短いメモや、書きかけの内容でもかまいません。公開したあとでも直せます。
+短いメモや書きかけの内容でもかまいません。公開したあとでも直せます。
 
 ## 書かないこと
 
