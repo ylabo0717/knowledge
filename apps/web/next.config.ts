@@ -23,24 +23,6 @@ const contentSecurityPolicy = [
   "frame-ancestors 'none'",
 ].join('; ');
 
-/**
- * 図のエディター（draw.io、public/drawio/）の CSP。sandbox に allow-same-origin を付けないので、このサービスのオリジンを持たず、
- * 開いた図に仕込まれたスクリプトが動いても、Cookie・API・親の画面に触れない。
- * 新しいタブを開くと、その URL に乗せて図の中身を外へ送れるので、allow-popups も付けない
- */
-const diagramEditorPolicy = [
-  'sandbox allow-scripts allow-modals allow-downloads',
-  "default-src 'none'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' blob: data:",
-  "font-src 'self' data:",
-  "connect-src 'self'",
-  "base-uri 'none'",
-  "form-action 'none'",
-  "frame-ancestors 'self'",
-].join('; ');
-
 const nextConfig: NextConfig = {
   output: 'standalone',
   transpilePackages: ['@knowledge/contract', '@knowledge/logger'],
@@ -54,7 +36,7 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        // /html は投稿された HTML で、API が専用の CSP を付ける。/drawio は下の専用の CSP
+        // /html の CSP は API が、/drawio の CSP は proxy が付ける
         source: '/((?!html/|drawio/).*)',
         headers: [
           { key: 'Content-Security-Policy', value: contentSecurityPolicy },
@@ -68,7 +50,6 @@ const nextConfig: NextConfig = {
       {
         source: '/drawio/:path*',
         headers: [
-          { key: 'Content-Security-Policy', value: diagramEditorPolicy },
           // 枠の中はオリジンを持たないので、公開している自分のファイル（翻訳・図形）も許しがないと fetch で読めない
           { key: 'Access-Control-Allow-Origin', value: '*' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },

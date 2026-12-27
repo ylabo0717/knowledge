@@ -31,21 +31,11 @@ describe('画面の応答ヘッダー', () => {
     expect(headers.get('Referrer-Policy')).toBe('same-origin');
   });
 
-  it('図のエディターには、このサービスのオリジンを持たせず、外部との通信も許さない', async () => {
+  it('図のエディターの翻訳や図形を、オリジンを持たない枠から読める', async () => {
     const rules = (await nextConfig.headers?.()) ?? [];
     const editor = rules.find(({ source }) => source === '/drawio/:path*');
-    const policy = editor?.headers.find(({ key }) => key === 'Content-Security-Policy')?.value;
-    const directives = new Map(
-      policy?.split('; ').map((directive) => {
-        const [name, ...values] = directive.split(' ');
-        return [name, values];
-      }),
-    );
-    expect(directives.get('sandbox')).toContain('allow-scripts');
-    expect(directives.get('sandbox')).not.toContain('allow-same-origin');
-    expect(directives.get('sandbox')).not.toContain('allow-popups');
-    expect(directives.get('script-src')).toEqual(["'self'"]);
-    expect(directives.get('connect-src')).toEqual(["'self'"]);
-    expect(directives.get('frame-ancestors')).toEqual(["'self'"]);
+    const headers = new Map(editor?.headers.map(({ key, value }) => [key, value]));
+    expect(headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(headers.has('Content-Security-Policy')).toBe(false);
   });
 });

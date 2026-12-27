@@ -18,6 +18,8 @@ import { startDiagramRedraw, startImageUploads } from './pending-images';
  */
 export const diagramEditorUrl = (locale: Locale) =>
   `/drawio/${drawio.version}/index.html?${new URLSearchParams({
+    // index.html も 1 年間キャッシュされるので、古い CSP の応答を使わないように URL を変える
+    cspVersion: '2',
     embed: '1',
     proto: 'json',
     offline: '1',

@@ -80,13 +80,38 @@ describe('proxy', () => {
     ['/files/01234567-89ab-7def-8123-456789abcdef/%E5%9B%B3.png', true],
     ['/avatars/01234567-89ab-7def-8123-456789abcdef', true],
     ['/html/01234567-89ab-7def-8123-456789abcdef', true],
+    ['/drawio/1/index.html', true],
     ['/mcp', true],
     ['/mcp-guide', false],
     ['/notes/n1', false],
     ['/', false],
-  ])('%s を API サーバーへ中継するか: %s', (url, expected) => {
+  ])('%s が proxy を通るか: %s', (url, expected) => {
     expect(unstable_doesMiddlewareMatch({ config, url })).toBe(expected);
   });
+
+  it.each([
+    [undefined, 'http://localhost:3000'],
+    ['https://notes.example.com:8443/', 'https://notes.example.com:8443'],
+  ])(
+    '図のエディターを隔離し、公開先だけに接続を許す（WEB_ORIGIN=%s）',
+    async (origin, expected) => {
+      vi.stubEnv('WEB_ORIGIN', origin);
+      const res = await proxy(new NextRequest('http://web:3000/drawio/1/index.html'));
+      const policy = res.headers.get('Content-Security-Policy');
+      const directives = new Map(
+        policy?.split('; ').map((directive) => {
+          const [name, ...values] = directive.split(' ');
+          return [name, values];
+        }),
+      );
+      expect(directives.get('sandbox')).toContain('allow-scripts');
+      expect(directives.get('sandbox')).not.toContain('allow-same-origin');
+      expect(directives.get('sandbox')).not.toContain('allow-popups');
+      expect(directives.get('script-src')).toEqual(["'self'"]);
+      expect(directives.get('connect-src')).toEqual(["'self'", expected]);
+      expect(directives.get('frame-ancestors')).toEqual(["'self'"]);
+    },
+  );
 
   it('応答に API サーバーの URL を出さない', async () => {
     const res = await patch();
