@@ -70,6 +70,7 @@ import {
   setAcceptsComments,
   setNoteStatus,
   takeOverEditing,
+  titleCandidates,
   trashNote,
   updateNote,
 } from './notes.js';
@@ -1389,6 +1390,23 @@ describe('listBacklinks', () => {
       expect(await listBacklinks(withNote(trashed).deps, viewer, trashed.id)).toBeNull();
     }
     expect(await listBacklinks(setup().deps, human, 'missing')).toBeNull();
+  });
+});
+
+describe('titleCandidates', () => {
+  it('同名の候補はリポジトリの並びにかかわらず番号の小さい順に返す', async () => {
+    const { deps } = setup();
+    const title = '手順';
+    deps.notes.findPublishedByTitles = async () =>
+      [10, 2, 5].map((number) => ({
+        note: note({ id: `n-${number}`, number, title }),
+        revision: 1,
+      }));
+    expect(await titleCandidates(deps, human, [title])).toEqual([
+      { id: 'n-2', number: 2, title },
+      { id: 'n-5', number: 5, title },
+      { id: 'n-10', number: 10, title },
+    ]);
   });
 });
 

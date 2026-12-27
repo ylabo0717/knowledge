@@ -5,6 +5,11 @@ import type { LinkPreview } from './api';
 import { escapeHtml } from './file-cards';
 import { newSearchPath } from './note-display';
 
+export interface UnavailableLink {
+  name: string;
+  anchor: string;
+}
+
 /**
  * 本文の内部リンクの下見（読む画面で、リンク先の題・書いた人・日時・書き出しをその場で見る）。
  * 公開時の変換（packages/markdown）が、下見を付けるノートへのリンクのすぐ後ろに印
@@ -14,11 +19,6 @@ import { newSearchPath } from './note-display';
  * どのリンクに付けるか（見出し・カード・画像のリンク・図の中は除く）は変換が HTML を木として見て決め、ここでは HTML の形を読まない。
  * 印は無害化の後に足すので本文から偽れず、属性の値の中では " が逃がされるので、印の形は本物の要素としてしか現れない
  */
-export interface UnavailableLink {
-  name: string;
-  anchor: string;
-}
-
 const SLOT =
   /<span class="link-preview-slot" data-note-id="([0-9a-f-]{36})" data-label="([^"]*)"><\/span>/g;
 
@@ -67,7 +67,8 @@ export function addLinkPreviewButtons(
         `aria-haspopup="dialog" aria-expanded="false" aria-label="${t('overviewOf', { label })}">${t('overview')}</button>`
       );
     if (!review?.checked.has(id)) return '';
-    const name = label.replace(/&#x(22|26|27|3c|3e);/gi, (_, hex: string) =>
+    // 属性用に逃がした記号を一度だけ戻し、検索語と一覧には元の文字を使う。
+    const name = label.replace(/&#x(22|26|27|3c|3e|60);/gi, (_, hex: string) =>
       String.fromCodePoint(Number.parseInt(hex, 16)),
     );
     const { unavailable } = review;

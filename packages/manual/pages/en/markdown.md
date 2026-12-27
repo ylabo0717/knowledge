@@ -41,7 +41,7 @@ If several notes match `[[title]]`, the title appears as plain text. Retype `[[`
 
 When you open the note, titles that were missing at publication are checked again. Open a new match, choose a note number if several match, or use **Create note** if none match.
 
-Use **Search** beside an unavailable link to find the term again. In your own note, expand “Links to check” to jump to each occurrence.
+Select the message starting with “Unavailable” beside a link to search for the term. In a note you can edit, expand “Links to check” to jump to each occurrence.
 
 ## If something goes wrong
 

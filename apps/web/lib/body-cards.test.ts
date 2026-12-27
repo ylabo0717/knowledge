@@ -149,6 +149,16 @@ describe('withCards', () => {
 });
 
 describe('withCardsAndPreviews', () => {
+  it('開けないリンクの表示、検索、編集者向けの一覧に元の記号を使う', async () => {
+    const { api } = countingApi();
+    const name = '`pnpm check`';
+    const input = wikilink(unreadable).replaceAll('設計', '&#x60;pnpm check&#x60;');
+    const shown = await withCardsAndPreviews(input, api, jaBodyWords);
+    expect(shown.html).toContain('現在開けません。「`pnpm check`」を検索');
+    expect(shown.html).toContain(encodeURIComponent(name).replace('%20', '+'));
+    expect(shown.unavailableLinks[0]?.name).toBe(name);
+  });
+
   it('読み直した時点で開けないリンクを箇所ごとに示し、戻ったら印を外す', async () => {
     const { api } = countingApi();
     const input = wikilink(unreadable) + wikilink(unreadable);
