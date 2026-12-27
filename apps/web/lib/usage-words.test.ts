@@ -139,7 +139,7 @@ describe('28 日集計の記録範囲', () => {
   const range = { from: '2026-11-29', to: '2026-12-26' };
   it('初日は前日までの数値を実測の 0 と区別する', () => {
     expect(inJapanese.fixedPeriod(range, '2026-12-27')).toBe(
-      '28 日集計（2026/11/29〜12/26）は記録なし。記録開始は2026/12/27です。',
+      '28 日集計（2026/11/29〜12/26）は記録なし。記録開始は2026/12/27です。利用記録の 0 は実測値ではありません。',
     );
   });
   it('集計期間の途中から記録があるときは初日を示す', () => {
@@ -148,4 +148,10 @@ describe('28 日集計の記録範囲', () => {
   it('全期間を記録していれば集計期間だけを示す', () => {
     expect(inEnglish.fixedPeriod(range, range.from)).toBe('28-day totals (Nov 29 – Dec 26, 2026)');
   });
+});
+
+it('英語でも未記録と一部記録を区別する', () => {
+  const range = { from: '2026-11-29', to: '2026-12-26' };
+  expect(inEnglish.fixedPeriod(range, '2026-12-27')).toContain('No records');
+  expect(inEnglish.fixedPeriod(range, '2026-12-01')).toContain('Records only from Dec 1, 2026');
 });

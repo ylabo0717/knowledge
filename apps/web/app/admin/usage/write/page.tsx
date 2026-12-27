@@ -19,7 +19,7 @@ import { EmptyState } from '../../../empty-state';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { Bars, StackedColumns } from '../charts';
 import { Cohorts, Features, PeoplePerCount, Stumbles } from '../panels';
-import { dayBefore, FixedSummary, Panel, Periods, periodNames, Tabs, Tile } from '../parts';
+import { dayBefore, FixedPeriod, Panel, Periods, periodNames, Tabs, Tile } from '../parts';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -78,14 +78,14 @@ async function Write({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
       <Tabs page={PAGE} view={view} />
-      <FixedSummary range={distribution.recent} recordedSince={series.recordedSince}>
-        <Tiles
-          distribution={distribution}
-          writing={now}
-          before={writingBefore}
-          recordedSince={series.recordedSince}
-        />
-      </FixedSummary>
+      <FixedPeriod range={now} recordedSince={series.recordedSince} />
+      <Tiles
+        distribution={distribution}
+        writing={now}
+        before={writingBefore}
+        recordedSince={series.recordedSince}
+      />
+
       <Periods cutoff={distribution.recent.to} page={PAGE} view={view} series={series} />
       <Panel title={t('growth.title')} note={t('growth.note')}>
         <StackedColumns
@@ -103,6 +103,7 @@ async function Write({ searchParams }: { searchParams: SearchParams }) {
         people={distribution.people}
         distribution={distribution.published}
       />
+      <FixedPeriod range={now} recordedSince={series.recordedSince} />
       <div className="grid gap-x-4 md:grid-cols-2">
         <Checks followed={now.followed} />
         <Stumbles title={t('stumbles.title')} note={t('stumbles.note')} stumbles={now.stumbles} />

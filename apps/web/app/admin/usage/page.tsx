@@ -27,7 +27,7 @@ import {
 } from '../../styles';
 import { Bars, RateLines, StackedColumns } from './charts';
 import { Cohorts } from './panels';
-import { dayBefore, FixedSummary, Panel, Periods, periodNames, Tabs, Tile } from './parts';
+import { dayBefore, FixedPeriod, Panel, Periods, periodNames, Tabs, Tile } from './parts';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -81,15 +81,15 @@ async function Usage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
       <Tabs page="/admin/usage" view={view} />
-      <FixedSummary range={recent} recordedSince={active.recordedSince}>
-        <Tiles
-          distribution={distribution}
-          // 前の 28 日がまるごと記録にあるときだけ比べる
-          before={before.recent.from >= active.recordedSince ? before : null}
-          frequency={now.metric === 'frequency' ? now.points[0] : undefined}
-          retention={retention}
-        />
-      </FixedSummary>
+      <FixedPeriod range={recent} recordedSince={active.recordedSince} />
+      <Tiles
+        distribution={distribution}
+        // 前の 28 日がまるごと記録にあるときだけ比べる
+        before={before.recent.from >= active.recordedSince ? before : null}
+        frequency={now.metric === 'frequency' ? now.points[0] : undefined}
+        retention={retention}
+      />
+
       <Periods cutoff={recent.to} page="/admin/usage" view={view} series={active} />
       <Panel title={t('growth.title')} note={t('growth.note')}>
         <StackedColumns
@@ -111,7 +111,11 @@ async function Usage({ searchParams }: { searchParams: SearchParams }) {
         />
       </Panel>
       <DaysUsed distribution={distribution} />
-      <Segments distribution={distribution} />
+      {active.recordedSince <= recent.to ? (
+        <Segments distribution={distribution} />
+      ) : (
+        <FixedPeriod range={recent} recordedSince={active.recordedSince} />
+      )}
       <div className="grid gap-x-4 md:grid-cols-2">
         <Steps steps={retention.steps} />
         <Weekly weekly={retention.weekly} />
@@ -141,6 +145,8 @@ function Tiles({
   const t = useTranslations('UsageOverall');
   const { periodLabel } = useUsageWords();
   const totals = recentTotals(distribution);
+  const recorded =
+    distribution.recordedSince !== null && distribution.recordedSince <= distribution.recent.to;
   const share = { people: totals.people, percent: percent(totals.used, totals.people) };
   const [latest, previous] = nextMonthReturns(retention.cohorts);
   const rate = (value: number | null | undefined) =>
@@ -151,29 +157,39 @@ function Tiles({
   });
   return (
     <dl className="m-0 mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Tile label={t('used.label')} value={t('used.count', { count: totals.used })}>
-        {before === null
-          ? t('used.share', share)
-          : t('used.shareCompared', {
-              ...share,
-              diff: signed(totals.used - recentTotals(before).used),
-            })}
+      <Tile
+        label={t('used.label')}
+        value={recorded ? t('used.count', { count: totals.used }) : '−'}
+      >
+        {!recorded
+          ? null
+          : before === null
+            ? t('used.share', share)
+            : t('used.shareCompared', {
+                ...share,
+                diff: signed(totals.used - recentTotals(before).used),
+              })}
       </Tile>
       <Tile label={t('rate.label')} value={rate(frequency?.weekly)}>
         {t('rate.daily', { daily: rate(frequency?.daily) })}
       </Tile>
       <Tile
         label={t('readersPublishers.label')}
-        value={t.rich('readersPublishers.count', {
-          readers: totals.readers,
-          publishers: totals.publishers,
-          span: (count) => <span className="whitespace-nowrap">{count}</span>,
-        })}
+        value={
+          !recorded
+            ? '−'
+            : t.rich('readersPublishers.count', {
+                readers: totals.readers,
+                publishers: totals.publishers,
+                span: (count) => <span className="whitespace-nowrap">{count}</span>,
+              })
+        }
       >
-        {t('readersPublishers.share', {
-          readers: percent(totals.readers, totals.used),
-          publishers: percent(totals.publishers, totals.used),
-        })}
+        {recorded &&
+          t('readersPublishers.share', {
+            readers: percent(totals.readers, totals.used),
+            publishers: percent(totals.publishers, totals.used),
+          })}
       </Tile>
       <Tile
         label={t('retention.label')}

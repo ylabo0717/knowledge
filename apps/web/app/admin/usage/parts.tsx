@@ -95,22 +95,15 @@ export function Tabs({ page, view }: { page: UsagePage; view: UsageView }) {
   );
 }
 
-export function FixedSummary({
+export function FixedPeriod({
   range,
   recordedSince,
-  children,
 }: {
   range: { from: string; to: string };
-  recordedSince: string;
-  children: ReactNode;
+  recordedSince?: string | undefined;
 }) {
   const { fixedPeriod } = useUsageWords();
-  return (
-    <>
-      <p className="mt-4 text-meta">{fixedPeriod(range, recordedSince)}</p>
-      {recordedSince <= range.to && children}
-    </>
-  );
+  return <p className="mt-4 text-meta">{fixedPeriod(range, recordedSince)}</p>;
 }
 
 /** 推移の単位と期間を選ぶ */
@@ -122,7 +115,9 @@ export function Periods({
 }: {
   page: UsagePage;
   view: UsageView;
-  series: UsageSeries;
+  series: Pick<UsageSeries, 'unit' | 'previousTo' | 'nextTo'> & {
+    points: { from: string; to: string }[];
+  };
   cutoff: string;
 }) {
   const t = useTranslations('UsageParts');

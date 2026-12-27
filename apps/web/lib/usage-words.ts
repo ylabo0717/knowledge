@@ -95,9 +95,9 @@ export function usageWords(t: Words<'UsageWords'>, locale: Locale) {
     },
 
     rangeLabel,
-    fixedPeriod(range: { from: string; to: string }, recordedSince: string) {
+    fixedPeriod(range: { from: string; to: string }, recordedSince?: string) {
       const period = rangeLabel(range);
-      if (recordedSince <= range.from) return t('fixed', { period });
+      if (recordedSince === undefined || recordedSince <= range.from) return t('fixed', { period });
       const since = format.fullDay.format(new Date(recordedSince));
       return t(recordedSince > range.to ? 'unrecorded' : 'partial', { period, since });
     },

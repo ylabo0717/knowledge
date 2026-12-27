@@ -25,7 +25,7 @@ import { columnHeader, dataCell, numberCell, numberColumnHeader, rowHeader } fro
 import { Bars, RateLines } from '../charts';
 import { LongTable } from '../long-table';
 import { Features, PeoplePerCount, Stumbles } from '../panels';
-import { dayBefore, FixedSummary, Panel, Periods, periodNames, Tabs, Tile } from '../parts';
+import { dayBefore, FixedPeriod, Panel, Periods, periodNames, Tabs, Tile } from '../parts';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -100,32 +100,32 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
       <Tabs page={PAGE} view={view} />
-      <FixedSummary range={distribution.recent} recordedSince={series.recordedSince}>
-        <Tiles
-          distribution={distribution}
-          searches={searches}
-          reading={now}
-          // 前の 28 日がまるごと記録にあるときだけ比べる
-          before={
-            readingBefore.from >= series.recordedSince
-              ? {
-                  readers: recentTotals(distributionBefore).readers,
-                  stumbled: readingBefore.stumbles.people,
-                }
-              : null
-          }
+      <FixedPeriod range={now} recordedSince={series.recordedSince} />
+      <Tiles
+        distribution={distribution}
+        searches={searches}
+        reading={now}
+        // 前の 28 日がまるごと記録にあるときだけ比べる
+        before={
+          readingBefore.from >= series.recordedSince
+            ? {
+                readers: recentTotals(distributionBefore).readers,
+                stumbled: readingBefore.stumbles.people,
+              }
+            : null
+        }
+      />
+      <div className="grid gap-x-4 md:grid-cols-2">
+        <Quests searches={searches} wordsKept={keepSearchWords} />
+        <Stumbles title={t('stumbles.title')} note={t('stumbles.note')} stumbles={now.stumbles} />
+        <UnfoundWords words={searches.words} none={noWords} />
+        <RetriedWords
+          retried={searches.retried}
+          paraphrases={settings.searchParaphrases}
+          none={noWords}
         />
-        <div className="grid gap-x-4 md:grid-cols-2">
-          <Quests searches={searches} wordsKept={keepSearchWords} />
-          <Stumbles title={t('stumbles.title')} note={t('stumbles.note')} stumbles={now.stumbles} />
-          <UnfoundWords words={searches.words} none={noWords} />
-          <RetriedWords
-            retried={searches.retried}
-            paraphrases={settings.searchParaphrases}
-            none={noWords}
-          />
-        </div>
-      </FixedSummary>
+      </div>
+
       <Periods cutoff={distribution.recent.to} page={PAGE} view={view} series={series} />
       <Panel title={t('foundRate.title')} note={t('foundRate.note')}>
         <RateLines
@@ -142,6 +142,7 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
         people={distribution.people}
         distribution={distribution.reads}
       />
+      <FixedPeriod range={now} recordedSince={series.recordedSince} />
       <div className="grid gap-x-4 md:grid-cols-2">
         <Entrances reading={now} />
         <ViewingTime openings={now.openings} />
