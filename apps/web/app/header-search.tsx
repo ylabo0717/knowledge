@@ -29,6 +29,7 @@ import {
   newNoteTitle,
   readableRecent,
   retryAfterFailure,
+  SUGGESTION_LIMIT,
   type SuggestionGroup,
   type SuggestionSources,
   type Suggestions,
@@ -49,8 +50,6 @@ import { useSettledMove } from './settled-link';
 import { todayNoteMove } from './today-note-link';
 import { UserAvatar } from './user-avatar';
 
-/** 群ごとに出す候補の数 */
-const SUGGESTION_LIMIT = 5;
 /** 最近読んだノートを出す数 */
 const RECENT_LIMIT = 5;
 /** 入力がこれだけ止まってから候補を読む（ミリ秒） */

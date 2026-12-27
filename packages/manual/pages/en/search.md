@@ -14,6 +14,8 @@ Select **Search** at the top of the page. You can also press Ctrl+K (⌘K on a M
 
 You can also press Enter without choosing a suggestion. If the words match a tag, display name, or username exactly, select the link above the results to see notes with that tag or by that person.
 
+You can also search by last name. If the list is closed, expand “People matching” above the results. Check the usernames to tell people with the same last name apart.
+
 ## Narrow down the results
 
 If there are too many results, or you can't find the note, change the conditions.

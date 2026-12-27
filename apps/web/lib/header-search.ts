@@ -13,6 +13,8 @@ import { draftsNotListed } from './draft-display';
 import { tagOfParam } from './note-display';
 import type { ReadPosition } from './reading-marks';
 
+export const SUGGESTION_LIMIT = 5;
+
 /**
  * ヘッダーの検索の候補を決めて読む手順。
  * 入力すると記事（GET /search）・自分の下書き（GET /me/drafts の q。検索は公開中の版だけを探すため）・タグ（GET /tags を絞る）・人（GET /authors）を分けて出し、何も入れていなければ
