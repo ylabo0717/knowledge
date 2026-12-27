@@ -485,16 +485,18 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     );
   });
 
-  it('どの操作にも、要求が多すぎるときの 429 を載せる', () => {
-    const missing = byName.flatMap(([name, { operation }]) =>
-      operation.responses['429'] ? [] : [name],
-    );
-    expect(missing).toEqual([]);
-    const { headers, description } =
-      endpointOf('GET /health/ready').operation.responses['429'] ?? {};
-    expect(Object.keys(headers ?? {})).toEqual(['Retry-After']);
-    expect(description).toContain('1 分に 600 回まで');
-    expect(description).toContain('処理を待っているリクエストが多すぎます');
+  it('どの操作にも、要求が多すぎるときの 429 を、待つ秒数と上限の説明を付けて載せる', () => {
+    const lacking = byName.flatMap(([name, { operation }]) => {
+      const { headers, description = '' } = operation.responses['429'] ?? {};
+      const explains = ['1 分に 600 回まで', '処理を待っているリクエストが多すぎます'].every(
+        (text) => description.includes(text),
+      );
+      return headers?.['Retry-After'] && explains ? [] : [name];
+    });
+    expect(lacking).toEqual([]);
+    // ログインの操作は、試行回数の上限のエラーの形も残す
+    const login = endpointOf('POST /auth/login').operation.responses['429'];
+    expect(JSON.stringify(login?.content)).toContain('ログインの試行回数が上限に達しました');
   });
 
   it('本文のない 204 の応答には、本文の形を載せない', () => {

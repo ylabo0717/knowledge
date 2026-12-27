@@ -89,8 +89,9 @@ function matchActualApi({ parameters = [], requestBody, responses }: GeneratedOp
   if (parameters.length > 0 || requestBody) responses['400'] ??= problem(400);
   if (requestBody) responses['413'] ??= problem(413);
   // 要求の多すぎも、手続きに届く前に断る。Cookie かトークンが付いていれば、認証の要らない操作でも数える
-  responses['429'] ??= {
-    ...problem(429),
+  // ログインの操作は、試行回数の上限の 429 を契約に持つので、その本文の形は残す
+  responses['429'] = {
+    ...(responses['429'] ?? problem(429)),
     description: `${tooManyRequests.message}\n${tooManyWaiting.message}`,
     headers: { 'Retry-After': { schema: { type: 'integer' } } },
   };
