@@ -48,7 +48,7 @@ const api = {
         { id: 'n-2', title: '', provisionalTitle: null },
       ],
     }),
-    tasks: async () => ({
+    tasks: vi.fn(async (_input: { tag?: string }) => ({
       notes: [
         {
           id: 'n-1',
@@ -58,10 +58,20 @@ const api = {
           tasks: ['会場を取る', '会場を取る'],
           version: 3,
           taskLines: [2, 17],
+          taskDetails: [
+            {
+              text: '会場を取る',
+              line: 2,
+              heading: '北棟',
+              parent: '準備',
+              continuation: '午前中',
+            },
+            { text: '会場を取る', line: 17, quoted: true },
+          ],
         },
       ],
-      nextCursor: null,
-    }),
+      nextCursor: 'more',
+    })),
   },
   users: {
     get: async ({ handle }: { handle: string }) => ({
@@ -194,7 +204,27 @@ it('題のないノートを薄く出すのは、仮見出しのときだけに�
 
 it('未完了タスクの一覧は、ノートを ul の直下の li に並べる', async () => {
   const html = await htmlOf(<OpenTasksPage searchParams={Promise.resolve({})} />);
-  expect(html).toMatch(/href="\/me\/notes\/n-1#task-3-2"[^>]*>会場を取る.*?2 行目<\/span><\/a>/);
-  expect(html).toMatch(/href="\/me\/notes\/n-1#task-3-17"[^>]*>会場を取る.*?17 行目<\/span><\/a>/);
+  expect(html).toMatch(
+    /href="\/me\/notes\/n-1#task-3-2"[^>]*>.*?北棟.*?会場を取る.*?2 行目<\/span><\/a>/,
+  );
+  expect(html).toMatch(
+    /href="\/me\/notes\/n-1#task-3-17"[^>]*>.*?引用.*?会場を取る.*?17 行目<\/span><\/a>/,
+  );
+  expect(html).toContain('未完了 2 件');
+  expect(html).toContain('北棟');
+  expect(html).toContain('午前中');
+  expect(html).toContain('引用');
   expect(html).not.toMatch(/<ul[^>]*>\s*<ul/);
+});
+
+it('タスクを選んでも絞ったタグを保ち、全件にも戻れる', async () => {
+  const html = await htmlOf(<OpenTasksPage searchParams={Promise.resolve({ tag: '巡回' })} />);
+  expect(api.me.tasks).toHaveBeenLastCalledWith(expect.objectContaining({ tag: '巡回' }));
+  expect(html).toContain('タグ「巡回」の絞り込みを外す');
+  expect(html).toContain(`href="/me/notes?tag=${encodeURIComponent('巡回')}"`);
+  expect(html).toContain(
+    `href="/me/notes/tasks?tag=${encodeURIComponent('巡回')}&amp;cursor=more"`,
+  );
+  expect(html).toContain('href="/me/notes/tasks"');
+  expect(html).toContain(`href="/me/notes/n-1?tag=${encodeURIComponent('巡回')}#task-3-17"`);
 });

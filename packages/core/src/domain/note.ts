@@ -444,7 +444,13 @@ export const TASK_TEXT_MAX_LENGTH = 200;
 /** 済んでいないタスクの、リストの記号より後ろ。後ろに文が要る */
 const OPEN_TASK = /^\[ \]\s+(\S.*)$/;
 
+const taskText = (line: string) =>
+  cutTo(plainLine(line).replace(/\s+/g, ' ').trim(), TASK_TEXT_MAX_LENGTH);
 export interface OpenTask {
+  heading?: string;
+  parent?: string;
+  continuation?: string;
+  quoted?: boolean;
   text: string;
   /** 下書きの本文の行番号（1 から） */
   line: number;
@@ -452,11 +458,27 @@ export interface OpenTask {
 
 /**
  * 本文の済んでいないタスク（リストの記号と同じ行に書いた `[ ]`）の文を、空白をまとめて上から順に返す。コードブロックと HTML のブロック（コメントを含む）の中のものは除く。
+ * 一覧で同じ文のタスクを見分けられるよう、見出し・親の名前・続きの文・引用かどうかも返す。
  * 字下げした行は、囲む引用とリストによって入れ子の項目にもコードにもなるので、CommonMark に沿って囲むものを行をまたいで追う
  * （PROVISIONAL_TITLE_MAX_NESTING 段まで）。仮見出しと違って本文の後ろにもあるので、全体を 1 度だけ読む
  */
 export function openTasksOf(body: string): OpenTask[] {
   const tasks: OpenTask[] = [];
+  let heading: string | undefined;
+  const parents = new WeakMap<Container, string>();
+  let previousLine = '';
+  let current: OpenTask | undefined;
+  function append(line: string) {
+    if (
+      !current ||
+      (current.continuation && [...current.continuation].length > TASK_TEXT_MAX_LENGTH)
+    )
+      return;
+    current.continuation = cutTo(
+      [current.continuation, taskText(line)].filter(Boolean).join(' '),
+      TASK_TEXT_MAX_LENGTH,
+    );
+  }
   /** いま開いている引用とリスト */
   let open: Container[] = [];
   /** 中にいるコードか HTML のブロック。外なら null */
@@ -466,6 +488,8 @@ export function openTasksOf(body: string): OpenTask[] {
   /** 前の行が、まだ中身のないリストの項目か。空行が続けば項目は終わる */
   let inEmptyItem = false;
   for (const [index, line] of body.split(/\r\n?|\n/).entries()) {
+    const previous = previousLine;
+    previousLine = line;
     const { matched, rest: inner } = matchContainers(expandTabs(line), open);
     if (raw !== null && matched === open.length) {
       if (raw.ends(inner)) raw = null;
@@ -481,25 +505,55 @@ export function openTasksOf(body: string): OpenTask[] {
     // 囲むものがすべて続いている段落の次の行。リストの始め方に決まりがあり、下線で見出しにもなる
     const continues = inParagraph && matched === open.length;
     if (continues && HEADING_UNDERLINE.test(inner)) {
+      if (open.length === 0) heading = taskText(previous);
       inParagraph = false;
       continue;
     }
-    if (continues && NOT_INTERRUPTING.test(inner)) continue;
+    if (continues && NOT_INTERRUPTING.test(inner)) {
+      append(inner);
+      continue;
+    }
     const { containers, rest } = openContainers(inner, PROVISIONAL_TITLE_MAX_NESTING - matched);
     const block = rawBlockOf(rest, inParagraph && containers.length === 0);
     const isText = block === null && !HEADING_OR_RULE.test(rest) && rest.trim() !== '';
-    if (inParagraph && containers.length === 0 && isText) continue;
+    if (inParagraph && containers.length === 0 && isText) {
+      append(rest);
+      continue;
+    }
+    current = undefined;
     open = [...open.slice(0, matched), ...containers];
     raw = block?.ended ? null : block;
     inParagraph = isText && !rest.startsWith('    ');
-    const isItem = containers.at(-1)?.kind === 'list';
-    inEmptyItem = isItem && rest.trim() === '';
-    const text = isItem ? OPEN_TASK.exec(rest)?.[1] : undefined;
-    if (text !== undefined)
-      tasks.push({
-        text: cutTo(plainLine(text).replace(/\s+/g, ' ').trim(), TASK_TEXT_MAX_LENGTH),
-        line: index + 1,
-      });
+    const item = containers.at(-1);
+    inEmptyItem = item?.kind === 'list' && rest.trim() === '';
+    if (open.length === 0 && /^ {0,3}#{1,6}(?: |$)/.test(rest)) {
+      heading = taskText(rest.replace(/^ *#+/, '').trimEnd().replace(/ #+$/, ''));
+    }
+    if (item?.kind !== 'list') {
+      // 記号だけの行で始まる項目は、次の段落がその項目の名前になる。
+      const enclosing = open.at(-1);
+      if (inParagraph && enclosing?.kind === 'list' && !parents.has(enclosing)) {
+        const label = taskText(rest);
+        // 空の名前を残すと、親を探すときにここで止まり、外側の名前を拾えない。
+        if (label) parents.set(enclosing, label);
+      }
+      continue;
+    }
+    const text = OPEN_TASK.exec(rest)?.[1];
+    const name = taskText(text ?? rest.replace(/^\[[xX]\]\s+/, ''));
+    // 空なら子から外側の親までさかのぼれるよう、名前を登録しない。
+    if (name) parents.set(item, name);
+    if (text === undefined) continue;
+    const ancestor = open.slice(0, -1).findLast((container) => parents.has(container));
+    const parent = ancestor && parents.get(ancestor);
+    current = {
+      text: name,
+      line: index + 1,
+      ...(heading && { heading }),
+      ...(parent && { parent }),
+      ...(open.some((container) => container.kind === 'quote') && { quoted: true }),
+    };
+    tasks.push(current);
   }
   return tasks;
 }

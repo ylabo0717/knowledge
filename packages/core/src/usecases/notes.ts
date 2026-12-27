@@ -1708,14 +1708,15 @@ export interface OpenTasksItem {
 export async function listOpenTasks(
   deps: Pick<NoteDeps, 'notes' | 'secrets'>,
   viewer: Viewer,
-  page: { exceptTag: string; after?: DraftCursor; limit: number },
+  page: { exceptTag: string; tag?: string; after?: DraftCursor; limit: number },
 ): Promise<{ items: OpenTasksItem[]; next: DraftCursor | null }> {
-  const { exceptTag, ...range } = page;
+  const { exceptTag, tag, ...range } = page;
   const except = tagKey(exceptTag);
   const { drafts, next } = await deps.notes.listDrafts({
     userId: viewer.userId,
     state: 'all',
     terms: ['[ ]'],
+    tag: tag === undefined ? undefined : tagKey(tag),
     ...range,
   });
   const items = drafts.flatMap((draft) => {

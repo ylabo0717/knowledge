@@ -89,6 +89,12 @@ async function filtersOf(query: OwnNotesQuery, open?: string) {
   );
 }
 
+it('未完了タスクへ選んだタグを渡す', async () => {
+  const { filters } = await ownNotesView({ state: 'all', tag: '巡回' });
+  const link = (await documentOf(filters)).querySelector('a[href^="/me/notes/tasks"]');
+  expect(link?.getAttribute('href')).toBe(`/me/notes/tasks?tag=${encodeURIComponent('巡回')}`);
+});
+
 it('状態とタグを重ねて絞れる。片方を押してももう片方を保ち、選んでいるタグをもう一度押すと外れる', async () => {
   const filters = await filtersOf({ state: 'private', tag: '定例', cursor: 'c' }, 'n-1');
   expect(filters).toMatchObject({

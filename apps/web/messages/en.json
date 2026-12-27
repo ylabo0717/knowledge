@@ -1988,6 +1988,11 @@
     "unpinFailed": "Couldn't unpin the note. Check your connection and try again."
   },
   "Tasks": {
+    "clearTag": "Remove the tag filter “{tag}”",
+    "count": "{count} unfinished",
+    "quoted": "Quote",
+    "continuation": "Continued: {text}",
+
     "line": "Line {line}",
     "ownNotes": "Go to my notes",
     "title": "Unfinished tasks",

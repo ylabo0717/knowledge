@@ -81,7 +81,7 @@ export async function ownNotesView(
       <div className="mb-3 flex flex-wrap md:grid">
         <TodayNoteLink>{t('today')}</TodayNoteLink>
         <SettledLink
-          href={openTasksPath()}
+          href={openTasksPath(undefined, tag)}
           prefetch={false}
           refusal="tasks"
           className={ownNotesShortcut}
