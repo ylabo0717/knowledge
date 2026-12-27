@@ -6,6 +6,7 @@ import { useEffect, useId, useSyncExternalStore } from 'react';
 import { Button } from '../components/ui/button';
 import { XIcon } from '../components/ui/icons';
 import { type ReaderAnnouncement, siteAnnouncement, splitUrls } from '../lib/announcement';
+import { useAnnouncementExpired } from '../lib/use-announcement-expired';
 import { whileVisible } from '../lib/visible-time';
 import { WITHOUT_LOGIN } from '../lib/without-login';
 import { cornerNotice } from './corner-alert';
@@ -15,7 +16,7 @@ import { noticeBox, textLink } from './styles';
 export const REREAD_MS = 5 * 60_000;
 
 /**
- * 管理者が全員に出すお知らせを、どの画面でも右下に出す。閉じると、文が変わるまで、閉じた人にはこの端末では出さない。
+ * 管理者が全員に出すお知らせを、どの画面でも右下に出す。閉じると、文の変更か再掲載まで、閉じた人にはこの端末では出さない。
  * あとから届くので、本文をずらさないよう、画面の上に差し込まずに浮かべる
  */
 export function SiteAnnouncement() {
@@ -25,7 +26,8 @@ export function SiteAnnouncement() {
     () => null,
   );
   useEffect(() => whileVisible(document, REREAD_MS, siteAnnouncement.reread), []);
-  return announcement === null ? null : <Notice announcement={announcement} />;
+  const expired = useAnnouncementExpired(announcement?.expiresAt);
+  return announcement === null || expired ? null : <Notice announcement={announcement} />;
 }
 
 /** お知らせがあるとき（ブラウザーの中）だけ描く。レイアウトの事前描画で usePathname を読むと、事前描画が止まるため */

@@ -1544,6 +1544,40 @@ describe('管理（/admin）', () => {
   describe('お知らせ', () => {
     const path = '/admin/settings/announcement';
 
+    it('終了日時だけの変更も照合し、期限からは管理者だけが設定を読める', async ({
+      onTestFinished,
+    }) => {
+      const s = setup();
+      const original = now;
+      onTestFinished(() => s.setNow(original));
+      s.setNow(new Date('2026-12-15T10:00:00+09:00'));
+      const admin = await s.session('admin', 'admin');
+      const member = await s.session('member');
+      const shown = async () => (await s.request('/announcement', member.cookie)).json();
+      const settings = { message: '停止予定', expiresAt: '2026-12-15T01:01:00.000Z' };
+      const post = (expiresAt: string) =>
+        s.request(path, admin.cookie, { ...settings, expiresAt, base: { message: '' } });
+      expect((await post('2026-02-30T09:00:00Z')).status).toBe(400);
+      expect((await post('2026-12-15T10:00:00+09:00')).status).toBe(400);
+      expect(await (await post('2026-12-15T10:01:00+09:00')).json()).toEqual(settings);
+      expect(await shown()).toMatchObject({ announcement: settings });
+      const stale = await s.request(path, admin.cookie, {
+        message: '更新',
+        base: { message: settings.message },
+      });
+      expect(stale.status).toBe(409);
+      expect(await stale.json()).toMatchObject({ data: { current: settings } });
+      s.setNow(new Date(settings.expiresAt));
+      expect(await shown()).toEqual({ announcement: null });
+      expect(await (await s.request(path, admin.cookie)).json()).toEqual(settings);
+      expect(
+        await (
+          await s.request(path, admin.cookie, { message: settings.message, base: settings })
+        ).json(),
+      ).toEqual({ message: settings.message });
+      expect(await shown()).toMatchObject({ announcement: { message: settings.message } });
+    });
+
     it('管理者が出すと、ログインしている人が読める。空にするとやめる。先に変わっていれば 409', async () => {
       const s = setup();
       const admin = await s.session('admin', 'admin');

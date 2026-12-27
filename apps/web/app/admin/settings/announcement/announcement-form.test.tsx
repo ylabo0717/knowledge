@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { ORPCError } from '@orpc/client';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,13 +25,14 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.replaceChildren();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-const show = (message: string) =>
+const show = (message: string, expiresAt?: string) =>
   act(async () =>
     root.render(
       <WithMessages>
-        <AnnouncementForm initial={{ message }} />
+        <AnnouncementForm initial={{ message, expiresAt }} />
       </WithMessages>,
     ),
   );
@@ -45,7 +47,67 @@ const type = (value: string) =>
   });
 const save = () => act(async () => document.querySelector('form')?.requestSubmit());
 
+const changeEnd = (value: string) =>
+  act(async () => {
+    const field = document.querySelector('input[name="expiresAt"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value);
+    field?.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
 describe('AnnouncementForm', () => {
+  it('日本時間で終了日時だけを変更して保存し、期限を外すこともできる', async () => {
+    const message = '休止';
+    const first = { message, expiresAt: '2031-01-01T15:00:00.000Z' };
+    const later = { message, expiresAt: '2031-01-01T15:30:00.000Z' };
+    await show(message, first.expiresAt);
+    expect(document.querySelector<HTMLInputElement>('input[name="expiresAt"]')?.value).toBe(
+      '2031-01-02T00:00',
+    );
+    await changeEnd('2031-01-02T00:30');
+    expect(asksBeforeUnload()).toBe(true);
+    update.mockResolvedValueOnce(later);
+    await save();
+    expect(document.querySelector('[role=alert]')?.textContent).toBeUndefined();
+    expect(document.querySelector('form')?.checkValidity()).toBe(true);
+    expect(update).toHaveBeenCalledWith({ ...later, base: first });
+    expect(asksBeforeUnload()).toBe(false);
+    await changeEnd('');
+    update.mockResolvedValueOnce({ message });
+    await save();
+    expect(update).toHaveBeenLastCalledWith({ message, base: later });
+    expect(asksBeforeUnload()).toBe(false);
+  });
+
+  it('ほかの画面で期限を外したら、競合後は終了の案内を消し、入力中の文は残す', async () => {
+    vi.setSystemTime(new Date('2026-12-25T01:00:00Z'));
+    await show('予定', '2026-12-25T00:00:00.000Z');
+    expect(document.body.textContent).toContain('表示は終了しました');
+    await type('変更中');
+    update.mockRejectedValueOnce(
+      new ORPCError('CONFLICT', {
+        defined: true,
+        status: 409,
+        data: { current: { message: '予定' } },
+      }),
+    );
+    await save();
+    expect(document.querySelector('dl')?.textContent).toContain('予定');
+    expect(document.body.textContent).not.toContain('表示は終了しました');
+    expect(document.querySelector('textarea')?.value).toBe('変更中');
+    expect(asksBeforeUnload()).toBe(true);
+  });
+
+  it('終了済みの文を残し、文を空にして取り下げると終了日時も消す', async () => {
+    vi.setSystemTime(new Date('2026-12-25T01:00:00Z'));
+    await show('予定', '2020-03-01T00:00:00.000Z');
+    expect(document.body.textContent).toContain('表示は終了しました');
+    await type('');
+    update.mockResolvedValueOnce({ message: '' });
+    await save();
+    expect(document.querySelector<HTMLInputElement>('input[name="expiresAt"]')?.value).toBe('');
+    expect(asksBeforeUnload()).toBe(false);
+  });
+
   it('未保存の文を残して設定の切り替えを取り消せる。保存中に続きを書いた場合も保護する', async () => {
     const confirm = vi.fn(() => false);
     vi.stubGlobal('confirm', confirm);

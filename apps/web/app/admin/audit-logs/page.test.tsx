@@ -32,8 +32,19 @@ const logs = [
   log('settings.semantic_search_changed'),
   log('settings.announcement_changed'),
   log('settings.announcement_changed', '{"previous":"","message":"停止"}'),
-  log('settings.announcement_changed', '{"previous":"停止","message":"延期"}'),
+  log(
+    'settings.announcement_changed',
+    '{"previous":"停止","message":"延期","previousExpiresAt":"2027-01-02T01:10:00Z","expiresAt":"2027-01-02T02:20:00Z"}',
+  ),
   log('settings.announcement_changed', '{"previous":"延期","message":""}'),
+  log(
+    'settings.announcement_changed',
+    '{"previous":"予定","message":"予定","previousExpiresAt":"2026-12-25T02:00:00Z"}',
+  ),
+  log(
+    'settings.announcement_changed',
+    '{"previous":"再度","message":"再度","previousExpiresAt":"2026-12-25T01:00:00Z"}',
+  ),
   log('user.notes_transferred', '{"to":"carol","count":1,"noteIds":["n-1"]}'),
   log('settings.site_guide_changed', '{"ja":"a","en":"b"}'),
   log('settings.usage_records_changed'),
@@ -77,6 +88,8 @@ it('ユーザーへの操作と設定の変更を、それぞれの文で出す'
     </WithMessages>,
   );
   const text = (await new Response(prelude).text()).replace(/<[^>]*>/g, '');
+  expect(text.match(/お知らせを公開/g)).toHaveLength(2);
+  expect(text).toContain('お知らせの終了日時を変更');
   for (const sentence of [
     'ボブを無効に変更',
     'ボブを有効に変更',
@@ -97,6 +110,10 @@ it('ユーザーへの操作と設定の変更を、それぞれの文で出す'
     'お知らせを撤去',
     '変更前の文',
     '延期',
+    '変更前の終了日時',
+    '変更後の終了日時',
+    '10:10:00',
+    '11:20:00',
     'n-1',
     '利用状況の記録の設定を変更',
     'メールの文面を変更（承認の完了）',

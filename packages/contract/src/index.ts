@@ -1823,14 +1823,25 @@ export const embeddingCheckResult = z.object({
 /** お知らせの文の長さの上限。画面の隅に出すので、短く書く */
 export const ANNOUNCEMENT_MAX_LENGTH = 500;
 
+/** 掲載終了は分単位。省略した場合は期限なし。日本時間でも 4 桁の年で表せる範囲に限る */
+const announcementEnd = dateTimeInput
+  .refine(
+    (value) =>
+      Date.parse(value) % 60000 === 0 && Date.parse(value) < Date.parse('9999-12-31T15:00:00Z'),
+    '終了日時を分単位で指定してください',
+  )
+  .optional();
+
 /** 管理画面で変えるお知らせ */
 export const announcementSettings = z.object({
+  expiresAt: announcementEnd,
   /** そのままの文。空ならお知らせを出さない */
   message: z.string(),
 });
 
 /** 入力するお知らせ。前後の空白は除き、改行を LF にそろえる（フォームは CRLF で送る） */
 export const announcementSettingsInput = z.object({
+  expiresAt: announcementEnd,
   message: z
     .string()
     .trim()
@@ -1852,7 +1863,8 @@ export const siteGuideSettings = siteGuideTexts.extend({ defaults: siteGuideText
 
 /** 全員に出すお知らせ */
 export const announcement = z.object({
-  /** 文を変えるたびに新しくなる。画面が、読む人が閉じたお知らせを見分ける */
+  expiresAt: announcementEnd,
+  /** 文を変えたときと、期限後に再び出すときに新しくなる。画面が、読む人が閉じたお知らせを見分ける */
   id: z.string(),
   message: z.string(),
 });
@@ -1963,7 +1975,7 @@ export const adminUser = userSummary.extend({
  * settings.mail_changed（メールの設定を変えた）なら targetId は null で、detail は変えたあとのメールの設定（JSON、パスワードは含まない）。
  * settings.sso_changed（SSO の設定を変えた）なら targetId は null で、detail は変えたあとの設定（JSON、クライアントシークレットは含まない）。
  * settings.semantic_search_changed（意味検索の設定を変えた）なら targetId は null で、detail は変えたあとの設定（JSON）。
- * settings.announcement_changed（お知らせを変えた）なら targetId は null で、detail は変更後の文（message。空ならやめた）と変更前の文（previous。古い記録では省略）の JSON。
+ * settings.announcement_changed（お知らせを変えた）なら targetId は null で、detail は変更後の文（message。空ならやめた）と変更前の文（previous。古い記録では省略）、指定がある場合は変更後と変更前の終了日時（expiresAt、previousExpiresAt）の JSON。
  * settings.site_guide_changed（「このサイトについて」の案内を変えた）なら targetId は null で、detail は変えたあとの日本語と英語の本文（JSON の ja と en）。
  * settings.usage_records_changed（利用の記録の残し方を変えた）なら targetId は null で、detail は変えたあとの設定（JSON）。
  * settings.mail_template_changed（メールの文面を変えた）なら targetId は null で、detail は種類（kind）と変えたあとの文面（JSON）。
@@ -5055,7 +5067,7 @@ export const contract = {
       path: '/announcement',
       summary: '全員へのお知らせ（画面用）',
       description:
-        '管理者が全員に出しているお知らせ（メンテナンスの予定など）を返す。出していなければ announcement は null。message は Markdown ではなく、そのままの文。画面のログインのセッションからだけ読める',
+        '管理者が全員に出しているお知らせ（メンテナンスの予定など）を返す。終了日時（expiresAt）以降や未掲載なら announcement は null。message は Markdown ではなく、そのままの文。画面のログインのセッションからだけ読める',
       tags: ['notifications'],
     })
     .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -6220,7 +6232,7 @@ export const contract = {
           method: 'GET',
           path: '/admin/settings/announcement',
           summary: 'お知らせの取得（管理）',
-          description: `全員に出しているお知らせの文を返す。出していなければ message は空。${ADMIN_ONLY}`,
+          description: `お知らせの文と、指定があれば終了日時（expiresAt）を返す。期限を過ぎた設定も残る。取り下げた場合は message が空。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -6231,17 +6243,18 @@ export const contract = {
           method: 'PATCH',
           path: '/admin/settings/announcement',
           summary: 'お知らせの変更（管理）',
-          description: `全員に出すお知らせの文を変え、変えたあとの文を返す。空にすると、お知らせをやめる。文を変えると、前のお知らせを閉じた人にも出し直す。base に、変えるもとにした文（GET /admin/settings/announcement の応答）を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの文を添える。もう送った内容になっていれば、base が違っても 200。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
+          description: `お知らせの文と終了日時を変更する。expiresAt は未来の日時（分単位、時差付き）。省略すると期限なし。空にすると、お知らせをやめる。文の変更や期限後の再表示で id が変わり、前に閉じた人にも表示する。表示中の期限変更だけでは id は変わらない。base に、変更前の文と終了日時（GET /admin/settings/announcement の応答）を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの文と終了日時を添える。もう送った内容になっていれば、base が違っても 200。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
           UNAUTHORIZED: errors.UNAUTHORIZED,
           FORBIDDEN: errors.FORBIDDEN,
           CONFLICT: announcementChanged,
+          EXPIRY_PASSED: { status: 400, message: '終了日時は今より後にするか、空にしてください' },
         })
         .input(
           announcementSettingsInput.extend({
-            /** 変える人が見ていた文。必ず送る（ログインの設定と同じ） */
+            /** 変える人が見ていた文と終了日時。必ず送る（ログインの設定と同じ） */
             base: announcementSettings,
           }),
         )

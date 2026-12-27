@@ -4,56 +4,76 @@ import { isAdmin } from './admin.js';
 
 interface AnnouncementDeps {
   settingGroups: SettingGroupRepository;
+  clock: Clock;
 }
 
-/** いま全員に出しているお知らせ。出していなければ null */
+type Settings = Omit<Announcement, 'id'>;
+
+function settings(stored: Settings | null): Settings {
+  if (!stored?.message) return { message: '' };
+  const { message, expiresAt } = stored;
+  return expiresAt ? { message, expiresAt: new Date(expiresAt).toISOString() } : { message };
+}
+
+function expired(value: Settings, now: Date): boolean {
+  return value.expiresAt !== undefined && Date.parse(value.expiresAt) <= now.getTime();
+}
+
+/** 期限を過ぎたら、取り下げの処理を待たずに非表示にする */
 export async function currentAnnouncement(deps: AnnouncementDeps): Promise<Announcement | null> {
   const stored = await deps.settingGroups.get('announcement');
-  return stored === null || stored.message === '' ? null : stored;
+  return !stored?.message || expired(stored, deps.clock.now()) ? null : stored;
 }
 
-/** 管理画面で見るお知らせの文。出していなければ空 */
-export async function getAnnouncementMessage(
+/** 再掲載やほかの管理者の変更との照合のため、期限後も設定を返す */
+export async function getAnnouncementSettings(
   deps: AnnouncementDeps,
   viewer: Viewer,
-): Promise<string | 'forbidden'> {
+): Promise<Settings | 'forbidden'> {
   if (!isAdmin(viewer)) return 'forbidden';
-  return (await currentAnnouncement(deps))?.message ?? '';
+  return settings(await deps.settingGroups.get('announcement'));
 }
 
-/** changed: base を見たあとにほかの管理者が変えていて、何も変えなかった。current はいまの文 */
 export type AnnouncementUpdateResult =
-  { kind: 'saved'; message: string } | { kind: 'changed'; current: string } | { kind: 'forbidden' };
+  | { kind: 'saved'; settings: Settings }
+  | { kind: 'changed'; current: Settings }
+  | { kind: 'expired' }
+  | { kind: 'forbidden' };
 
-/**
- * お知らせの文を next に変える。空ならお知らせをやめる。base は変える人が見ていた文で、ログインの設定と同じく、いまの文と照合する。
- * 変えるたびに新しい id を付け、前のお知らせを閉じた人にも出し直す
- */
+const same = (a: Settings, b: Settings) => a.message === b.message && a.expiresAt === b.expiresAt;
+
+/** 変更前の文と期限の両方を照合し、空の文なら期限も消す */
 export async function updateAnnouncement(
-  deps: AnnouncementDeps & { clock: Clock; ids: IdGenerator },
+  deps: AnnouncementDeps & { ids: IdGenerator },
   viewer: Viewer,
-  next: string,
-  base: string,
+  input: Settings,
+  base: Settings,
 ): Promise<AnnouncementUpdateResult> {
   if (!isAdmin(viewer)) return { kind: 'forbidden' };
   const stored = await deps.settingGroups.get('announcement');
-  const current = stored?.message ?? '';
-  // もう送った内容になっていれば、もとが違っても成功にする（応答だけが届かなかった保存の送り直し）
-  if (current === next) return { kind: 'saved', message: next };
-  if (current !== base) return { kind: 'changed', current };
-  const updated = await deps.settingGroups.update(
-    'announcement',
-    { id: deps.ids.newId(), message: next },
-    stored,
-    {
-      actorId: viewer.userId,
-      action: 'settings.announcement_changed',
-      targetId: null,
-      detail: JSON.stringify({ message: next, previous: current }),
-      at: deps.clock.now(),
-    },
-  );
-  if (updated) return { kind: 'saved', message: next };
-  // 読んでから書くまでの間に、ほかの管理者が変えた。いまの文ともう一度照合する
+  const current = settings(stored);
+  const next = settings(input);
+  // 応答だけ届かなかった保存は、再送までに期限を過ぎても成功とする
+  if (same(current, next)) return { kind: 'saved', settings: next };
+  if (!same(current, settings(base))) return { kind: 'changed', current };
+  const at = deps.clock.now();
+  if (expired(next, at)) return { kind: 'expired' };
+  // 掲載中に期限だけ変えたときは閉じたままにし、期限後に再掲載するときは全員に出し直す
+  const id =
+    stored && current.message === next.message && !expired(current, at)
+      ? stored.id
+      : deps.ids.newId();
+  const updated = await deps.settingGroups.update('announcement', { id, ...next }, stored, {
+    actorId: viewer.userId,
+    action: 'settings.announcement_changed',
+    targetId: null,
+    detail: JSON.stringify({
+      ...next,
+      previous: current.message,
+      previousExpiresAt: current.expiresAt,
+    }),
+    at,
+  });
+  if (updated) return { kind: 'saved', settings: next };
   return updateAnnouncement(deps, viewer, next, base);
 }

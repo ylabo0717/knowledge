@@ -25,7 +25,7 @@ import {
   deleteWebhook,
   eventDeliveryStatus,
   eventTarget,
-  getAnnouncementMessage,
+  getAnnouncementSettings,
   getLoginSettings,
   getMailSettings,
   getSemanticSearchSettings,
@@ -385,22 +385,24 @@ export function adminRouter(deps: AppDeps) {
     },
     announcement: {
       get: os.admin.announcement.get.use(signedIn(deps)).handler(async ({ context, errors }) => {
-        const message = await getAnnouncementMessage(deps, context.viewer);
-        if (message === 'forbidden') throw errors.FORBIDDEN();
-        return { message };
+        const settings = await getAnnouncementSettings(deps, context.viewer);
+        if (settings === 'forbidden') throw errors.FORBIDDEN();
+        return settings;
       }),
       update: os.admin.announcement.update
         .use(signedIn(deps))
         .handler(async ({ context, input, errors }) => {
-          const { message, base } = input;
-          const result = await updateAnnouncement(deps, context.viewer, message, base.message);
+          const { base, ...settings } = input;
+          const result = await updateAnnouncement(deps, context.viewer, settings, base);
           switch (result.kind) {
             case 'saved':
-              return { message: result.message };
+              return result.settings;
+            case 'expired':
+              throw errors.EXPIRY_PASSED();
             case 'forbidden':
               throw errors.FORBIDDEN();
             case 'changed':
-              throw errors.CONFLICT({ data: { current: { message: result.current } } });
+              throw errors.CONFLICT({ data: { current: result.current } });
           }
         }),
     },

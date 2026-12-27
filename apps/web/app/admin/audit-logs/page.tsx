@@ -177,7 +177,7 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
                         )}
                       </td>
                       <td className={dataCell}>
-                        <Description log={log} />
+                        <Description log={log} time={time} />
                       </td>
                     </tr>
                   ))}
@@ -217,7 +217,7 @@ const WEBHOOK_ACTIONS = {
 } as const;
 
 /** 操作の中身を 1 行の文にする */
-function Description({ log }: { log: AuditLog }) {
+function Description({ log, time }: { log: AuditLog; time: Intl.DateTimeFormat }) {
   const t = useTranslations('AuditLogs');
   const tMail = useTranslations('MailTemplates');
   if (log.action === 'settings.changed') return t('action.settingsChanged');
@@ -231,18 +231,25 @@ function Description({ log }: { log: AuditLog }) {
     return t('action.semanticSearchSettingsChanged');
   }
   if (log.action === 'settings.announcement_changed') {
-    const { previous, message }: { previous?: string; message?: string } = JSON.parse(
-      log.detail ?? '{}',
-    );
+    const {
+      previous,
+      message,
+      previousExpiresAt,
+      expiresAt,
+    }: { previous?: string; message?: string; previousExpiresAt?: string; expiresAt?: string } =
+      JSON.parse(log.detail ?? '{}');
     if (message === undefined) return t('action.announcementChanged');
+    const ended = previousExpiresAt && Date.parse(previousExpiresAt) <= Date.parse(log.at);
     const label =
       message === ''
         ? 'withdrawn'
         : previous === undefined
           ? 'announcementChanged'
-          : previous === ''
+          : previous === '' || ended
             ? 'posted'
-            : 'replaced';
+            : previous === message
+              ? 'endChanged'
+              : 'replaced';
     return (
       <Wrapped>
         <details>
@@ -252,12 +259,24 @@ function Description({ log }: { log: AuditLog }) {
               <>
                 <dt>{t('before')}</dt>
                 <dd className="m-0">{previous}</dd>
+                {previousExpiresAt && (
+                  <>
+                    <dt>{t('beforeEnd')}</dt>
+                    <dd className="m-0">{time.format(new Date(previousExpiresAt))} JST</dd>
+                  </>
+                )}
               </>
             )}
             {message && (
               <>
                 <dt>{t('after')}</dt>
                 <dd className="m-0">{message}</dd>
+                {expiresAt && (
+                  <>
+                    <dt>{t('afterEnd')}</dt>
+                    <dd className="m-0">{time.format(new Date(expiresAt))} JST</dd>
+                  </>
+                )}
               </>
             )}
             <dt>{t('event')}</dt>
