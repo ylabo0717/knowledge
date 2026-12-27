@@ -1277,6 +1277,7 @@
     "unavailableImageLabel": "Image that can't be shown: {name}"
   },
   "Attachment": {
+    "textFailed": "Could not load the text.",
     "source": "Source note",
     "partial": "Only the beginning of the file is shown.",
     "textPending": "Extracting text. Reload this page in a moment.",

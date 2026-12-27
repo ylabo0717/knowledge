@@ -39,6 +39,7 @@ export default function AttachmentPage({ params, searchParams }: Props) {
 
 async function AttachmentView({ params, searchParams }: Props) {
   const t = await getTranslations('Attachment');
+  const common = await getTranslations('Common');
   const tCards = await getTranslations('BodyCards');
   const { id } = await params;
   const raw = (await searchParams).source;
@@ -76,11 +77,18 @@ async function AttachmentView({ params, searchParams }: Props) {
       {file.contentType === 'text/plain' &&
         (preview?.content?.status === 'read' ? (
           <>
-            <TextViewer id={id} source={source} text={preview.content.text} />
+            <TextViewer key={path} id={id} source={source} text={preview.content.text} />
             {(preview.content.nextOffset !== null || preview.content.truncated) && (
               <p className={notice}>{t('partial')}</p>
             )}
           </>
+        ) : file.content?.status === 'read' && preview === null ? (
+          <p className={notice}>
+            {t('textFailed')}{' '}
+            <a className={textLink} href={path}>
+              {common('reload')}
+            </a>
+          </p>
         ) : (
           <p className={notice}>
             {t(file.content?.status === 'pending' ? 'textPending' : 'previewUnavailable')}

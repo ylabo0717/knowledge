@@ -1277,6 +1277,7 @@
     "unavailableImageLabel": "表示できない画像 {name}"
   },
   "Attachment": {
+    "textFailed": "文字を読み込めませんでした。",
     "source": "元のノートへ",
     "partial": "先頭部分だけを表示しています。",
     "textPending": "文字を読み込んでいます。しばらくしてから再読み込みしてください。",

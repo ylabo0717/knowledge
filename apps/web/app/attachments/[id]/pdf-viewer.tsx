@@ -6,7 +6,7 @@ import { openPdf, pageCanvas } from '../../../lib/pdf';
 import { pageAt, readPdfPage, savePdfPage } from '../../../lib/pdf-page';
 import { highlightParts } from '../../../lib/search-display';
 import { readingLine } from '../../../lib/toc';
-import { attachmentPatterns } from '../../search/attachment-link';
+import { takeAttachmentPatterns } from '../../search/attachment-link';
 import { alert, hint, searchMark, textLink } from '../../styles';
 
 /** 見えるところのどれだけ手前から描き始めるか。スクロールで追いついたときに白い紙が見えないようにする */
@@ -47,6 +47,7 @@ export function PdfViewer({
     void (async () => {
       try {
         const doc = await openPdf(url, signal);
+        if (signal.aborted) return;
         const draws = new Map<Element, () => void>();
         const observer = new IntersectionObserver(
           (entries) => {
@@ -60,7 +61,8 @@ export function PdfViewer({
         );
         signal.addEventListener('abort', () => observer.disconnect());
         const width = container.clientWidth * window.devicePixelRatio;
-        const patterns = attachmentPatterns(source, id);
+        const patterns = takeAttachmentPatterns(source, id);
+        const sheets = [];
         const matches: { section: HTMLElement; number: number }[] = [];
         for (let number = 1; number <= doc.numPages; number++) {
           const page = await doc.getPage(number);
@@ -77,6 +79,13 @@ export function PdfViewer({
           section.append(canvas);
           container.append(section);
           observer.observe(canvas);
+          sheets.push({ page, section, number });
+        }
+        if (!patterns.length) {
+          setState('shown');
+          restorePosition(container, id, signal);
+        }
+        for (const { page, section, number } of sheets) {
           const content = await page.getTextContent().catch(() => null);
           if (signal.aborted) return;
           const text = content?.items
@@ -119,30 +128,10 @@ export function PdfViewer({
           }
           section.prepend(links);
         }
-        setState('shown');
-        // 送ったあとから、読んでいるページを残し始める（開いた直後の 1 ページ目で、残したページを消さない）
-        const storage = sessionStore();
-        const pages = [...container.children];
-        const saved = storage && readPdfPage(storage, id);
-        const initial = matches[0]?.section ?? (saved === null ? null : pages[saved - 1]);
-        initial?.scrollIntoView();
-        if (storage === null) return;
-        let frame = 0;
-        let last = saved ?? 1;
-        const save = () => {
-          cancelAnimationFrame(frame);
-          frame = requestAnimationFrame(() => {
-            // 画面の中を移って離れる途中（ページがもう外れている）なら測らない
-            if (!container.isConnected) return;
-            const tops = pages.map((page) => page.getBoundingClientRect().top);
-            const reading = pageAt(tops, readingLine(0, window.innerHeight));
-            if (reading === last) return;
-            last = reading;
-            savePdfPage(storage, id, reading);
-          });
-        };
-        window.addEventListener('scroll', save, { passive: true, signal });
-        signal.addEventListener('abort', () => cancelAnimationFrame(frame));
+        if (patterns.length) {
+          setState('shown');
+          restorePosition(container, id, signal, matches[0]?.section);
+        }
       } catch {
         if (!signal.aborted) setState('failed');
       }
@@ -164,4 +153,34 @@ export function PdfViewer({
       <div ref={pagesRef} className="grid gap-4" />
     </>
   );
+}
+
+function restorePosition(
+  container: HTMLElement,
+  id: string,
+  signal: AbortSignal,
+  match?: HTMLElement,
+) {
+  const pages = [...container.children];
+  const storage = sessionStore();
+  const saved = storage && readPdfPage(storage, id);
+  const initial = match ?? (saved === null ? null : pages[saved - 1]);
+  initial?.scrollIntoView();
+  if (storage === null) return;
+  let frame = 0;
+  let last = saved ?? 1;
+  const save = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      // 画面の中を移って離れる途中（ページがもう外れている）なら測らない
+      if (!container.isConnected) return;
+      const tops = pages.map((page) => page.getBoundingClientRect().top);
+      const reading = pageAt(tops, readingLine(0, window.innerHeight));
+      if (reading === last) return;
+      last = reading;
+      savePdfPage(storage, id, reading);
+    });
+  };
+  window.addEventListener('scroll', save, { passive: true, signal });
+  signal.addEventListener('abort', () => cancelAnimationFrame(frame));
 }

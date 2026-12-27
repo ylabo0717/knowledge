@@ -11,8 +11,10 @@ interface Match {
 
 let lastMatch: Match | undefined;
 
-export function attachmentPatterns(source: string | undefined, id: string): readonly string[] {
-  return lastMatch && lastMatch.source === source && lastMatch.id === id ? lastMatch.patterns : [];
+export function takeAttachmentPatterns(source: string | undefined, id: string): readonly string[] {
+  const match = lastMatch;
+  lastMatch = undefined;
+  return match && match.source === source && match.id === id ? match.patterns : [];
 }
 
 export function AttachmentLink({ filename, ...match }: Match & { filename: string }) {
