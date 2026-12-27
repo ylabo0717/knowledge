@@ -69,11 +69,15 @@ function mapUpload(p: Pending, mapping: ChangeDesc, image?: Pending): Pending {
   if (p.kind === 'replace') return mapBodyImage(p, mapping);
   if (p.kind === 'redraw') return { ...p, pos: mapping.mapPos(p.pos, -1) };
   // 同じ組の最初の 1 件が選択を置き換え、改行も足す。残りはその添付の前（改行の後ろ）か後ろに並べる
-  if (image?.kind === 'insert' && p.batch === image.batch && p.pos === image.pos) {
+  if (
+    image?.kind === 'insert' &&
+    p.batch === image.batch &&
+    (p.pos === image.pos || p.pos === image.to)
+  ) {
     const pos =
       p.order > image.order
         ? mapping.mapPos(p.to, 1)
-        : mapping.mapPos(p.pos, -1) + image.prefix.length;
+        : mapping.mapPos(image.pos, -1) + image.prefix.length;
     return { ...p, pos, to: pos, prefix: '' };
   }
   // 選択の両端への追記は置き換えない。中を書き換えたら、編集した文を残して添付だけを入れる

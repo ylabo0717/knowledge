@@ -235,6 +235,17 @@ describe('やり直し', () => {
     expect(s.doc.toString()).toBe('一\n\n次');
   });
 
+  it.each(['a', 'b'])(
+    '選択を置き換えた %s を取り消してやり直しても、空行は一度だけ入る',
+    (first) => {
+      let s = apply(create('前«本文»後'), startImageUploads(['a', 'b'], 1, 3, 'input', '\n\n'));
+      s = redone(undone(apply(s, finished(s, first, first))));
+      const second = first === 'a' ? 'b' : 'a';
+      s = apply(s, finished(s, second, second));
+      expect(s.doc.toString()).toBe('前\n\nab後');
+    },
+  );
+
   it('続けて届いた画像も 1 枚ずつ取り消せ、やり直しても残りは貼った順に並ぶ', () => {
     let s = paste(create('前«»後'), ['k1', 'k2', 'k3']);
     // 100ms しか間を置かずに届いても、履歴の 1 手にまとめない
