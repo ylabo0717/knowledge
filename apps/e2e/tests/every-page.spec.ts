@@ -96,6 +96,27 @@ function duplicatedIds(): string[] {
   return repeated.length === 0 ? [] : [`id の重なり: ${repeated.join(' ')}`];
 }
 
+/**
+ * すぐ下の項目名などで、同じ言葉をくり返している見出し（「表示名」の見出しの下に、また「表示名」）。
+ * 「共同編集者: なし」のように値が続く見出しは、値の前の名前で比べる。利用者が書いた本文は数えない
+ */
+function repeatedHeadings(root: Element): string[] {
+  const HEADING = 'h1, h2, h3, h4, h5, h6, legend, summary';
+  const found: string[] = [];
+  let heading: Element | null = null;
+  const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const element = texts.currentNode.parentElement;
+    const text = texts.currentNode.textContent?.trim();
+    if (!text || !element?.checkVisibility() || element.closest('.sr-only, .note-body')) continue;
+    if (heading?.contains(element)) continue;
+    if (heading?.textContent.split(':')[0]?.trim() === text)
+      found.push(`見出し「${text}」のすぐ下に、同じ言葉がまたある`);
+    heading = element.closest(HEADING);
+  }
+  return found;
+}
+
 /** 隣に場所を取られ、2 文字分ほどの幅しか残らずに、1、2 文字ずつ縦に折れている文字 */
 function squeezed(): string[] {
   const boxOf = (element: Element): Element =>
@@ -200,6 +221,7 @@ async function openedProblems(page: Page): Promise<string[]> {
       panel.getByRole('status').filter({ hasText: /^(読み込み中|Loading)/ }),
     ).toHaveCount(0);
     found.push(...(await page.evaluate(overflowingPanels)));
+    found.push(...(await panel.evaluate(repeatedHeadings)));
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
   }
@@ -212,7 +234,11 @@ async function inspect(page: Page): Promise<string[]> {
   await page.evaluate(() => {
     for (const details of document.querySelectorAll('details')) details.open = true;
   });
-  const found = [...(await violations(page)), ...(await page.evaluate(duplicatedIds))];
+  const found = [
+    ...(await violations(page)),
+    ...(await page.evaluate(duplicatedIds)),
+    ...(await page.locator('body').evaluate(repeatedHeadings)),
+  ];
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: HEIGHT });
     // 幅を見て形を変える部品（matchMedia や ResizeObserver）が、次の描画で変え終えるのを待つ

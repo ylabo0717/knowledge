@@ -24,6 +24,7 @@ import { ProfileDraft } from './profile-drafts';
 export function DisplayNameForm({
   userId,
   initial,
+  labelledBy,
   submitLabel,
   onSaved,
   onEdit,
@@ -31,6 +32,8 @@ export function DisplayNameForm({
 }: {
   userId: string;
   initial: string;
+  /** 欄の名前になる見出しの id。渡すと、見出しと同じ「表示名」を欄の上にくり返さない */
+  labelledBy?: string;
   submitLabel: ReactNode;
   onSaved: () => void;
   /** 欄を書き換えたか、もう一度保存し始めた。前に保存したという知らせを消すのに使う */
@@ -85,8 +88,9 @@ export function DisplayNameForm({
   return (
     <form className={form} onSubmit={save} onChange={onEdit}>
       <Field>
-        <FieldLabel>{t('label')}</FieldLabel>
+        {labelledBy === undefined && <FieldLabel>{t('label')}</FieldLabel>}
         <Input
+          aria-labelledby={labelledBy}
           name="displayName"
           value={name}
           onChange={(event) => setName(event.target.value)}

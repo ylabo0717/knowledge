@@ -45,6 +45,40 @@ test('ログインすると、開こうとしていた今日のメモに移る',
   await expect(page.getByRole('textbox', { name: 'タイトル' })).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
 });
 
+test('同名のトークンを管理番号で照合し、失効をキャンセルできる', async ({ reader }) => {
+  await reader.setViewportSize({ width: 390, height: 844 });
+  await reader.goto('/settings/tokens');
+  const form = reader.getByRole('region', { name: '1. トークンを発行する' });
+  const ids: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    await form.getByRole('textbox', { name: '名前' }).fill('支店配信');
+    await form.getByRole('button', { name: '発行する' }).click();
+    const hide = form.getByRole('button', { name: '設定を終えて値を隠す' });
+    await expect(hide).toBeVisible();
+    const id = (await form.innerText()).match(/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}/)?.[0];
+    if (!id) throw new Error('管理番号がない');
+    ids.push(id);
+    await hide.click();
+  }
+  expect(new Set(ids).size).toBe(2);
+  await reader.reload();
+  await reader.getByRole('link', { name: '発行済みを管理' }).click();
+  const list = reader.getByRole('region', { name: '発行したトークン' });
+  await expect(list.getByRole('heading', { name: '発行したトークン' })).toBeInViewport();
+  for (const id of ids) {
+    const row = list.getByRole('listitem').filter({ hasText: id });
+    await expect(row).toContainText('支店配信');
+    await row.getByRole('button', { name: /を失効$/ }).click();
+    const dialog = reader.getByRole('alertdialog');
+    await expect(dialog).toContainText(id);
+    await expect(dialog).toContainText('読み取りのみ');
+    await expect(dialog).toContainText('未使用');
+    await dialog.getByRole('button', { name: 'キャンセル' }).click();
+  }
+  await reader.reload();
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+});
+
 test('言語を変えても書きかけのプロフィールが残り、表示名と自己紹介を別々に保存できる', async ({
   page: reader,
 }) => {
