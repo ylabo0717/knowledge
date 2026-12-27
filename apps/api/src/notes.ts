@@ -763,6 +763,7 @@ export function previewRouter(deps: AppDeps) {
       const result = await previewMarkdown(deps, context.viewer, input.markdown, {
         idPrefix: input.idPrefix,
         publicLinks: input.publicLinks,
+        sourceId: input.sourceId,
       });
       if (result.kind === 'too_complex') throw errors.BODY_TOO_COMPLEX();
       return { html: result.html };

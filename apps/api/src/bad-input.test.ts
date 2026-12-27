@@ -554,6 +554,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     searchParaphrases: [['手順', 'やり方']],
     fileMaxMib: 100,
     uploadQuotaGib: null,
+    showProfileEmail: false,
     base: await call(alice.headers, 'GET /admin/settings'),
   });
   const loginSettings = await call(alice.headers, 'PATCH /admin/settings/login', {
@@ -660,6 +661,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     searchParaphrases: [['検索', 'サーチ']],
     fileMaxMib: 100,
     uploadQuotaGib: null,
+    showProfileEmail: false,
     // いまの全体設定
     base: settings,
     file,

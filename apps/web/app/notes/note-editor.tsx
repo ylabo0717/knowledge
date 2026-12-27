@@ -449,8 +449,11 @@ function Editor({
   const { formatDateTime } = useNoteWords();
   const bodyWords = useBodyWords();
   const preview = useCallback(
-    (markdown: string) => renderPreview(markdown, bodyWords, tb, errorMessage),
-    [bodyWords, tb, errorMessage],
+    (markdown: string) =>
+      renderPreview(markdown, bodyWords, tb, errorMessage, {
+        sourceId: session.state.note.id ?? undefined,
+      }),
+    [bodyWords, tb, errorMessage, session],
   );
   const edit = useCallback(
     (change: Partial<Draft>) => {
@@ -788,6 +791,7 @@ function Editor({
         </span>
       </div>
       <NoteBody
+        sourceId={note?.id}
         userId={userId}
         markdown={state.draft.markdown}
         editorArea={editorArea}

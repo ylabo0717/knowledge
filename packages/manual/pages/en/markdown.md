@@ -33,6 +33,12 @@ These are the symbols you're likely to use most.
 | `[[`                               | Choose another note to link to |
 | `@`                                | Choose a person to notify      |
 
+## Choose between notes with the same title
+
+Type `[[` followed by the title. Check the note numbers. To read a note in a new tab, click **Read** beside its number or highlight the suggestion and press Alt+Enter. Select the suggestion in the original tab to insert the link.
+
+If several notes match `[[title]]`, the title appears as plain text. Retype `[[` followed by the title and choose a suggestion. Once a title links to a note, renaming that note and republishing your text won't switch the link to a different note. If you republish while the original note is unavailable, the link becomes plain text. Choose a suggestion to link it again.
+
 ## If something goes wrong
 
 - If `## ` doesn't make a heading, check that there's a space after the symbols.

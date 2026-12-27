@@ -44,6 +44,10 @@ describe.skipIf(!baseUrl)('マイグレーション', () => {
     expect(rows.map((r) => r.extname).sort()).toEqual(['pg_bigm', 'plpgsql', 'vector']);
   });
 
+  it('新規環境ではメールアドレスを公開しない', async () => {
+    expect(await testDb.sql`select id from site_settings where show_profile_email`).toHaveLength(0);
+  });
+
   it('スキーマに定義したテーブルがすべてできる', async () => {
     const expected = Object.values(schema)
       .flatMap((v) => (is(v, PgTable) ? [getTableConfig(v).name] : []))
@@ -1301,5 +1305,24 @@ describe.skipIf(!baseUrl)('マイグレーション 0112（索引に古いかを
         );
       },
     );
+  });
+});
+
+describe.skipIf(!baseUrl)('マイグレーション 0126（メールアドレスの公開範囲）', () => {
+  it.each([true, false])('既存環境では公開を維持する。設定の保存済み = %s', async (saved) => {
+    const { db, sql, drop } = await createEmptyTestDatabase(baseUrl ?? '');
+    const before = migrationsUpTo(125);
+    try {
+      await migrate(db, { migrationsFolder: before.folder });
+      if (saved)
+        await sql`insert into site_settings (default_editor_mode, updated_at) values ('source', now())`;
+      await migrateToLatest(db);
+      expect([
+        ...(await sql`select default_editor_mode, show_profile_email from site_settings`),
+      ]).toEqual([{ default_editor_mode: saved ? 'source' : 'live', show_profile_email: true }]);
+    } finally {
+      before.remove();
+      await drop();
+    }
   });
 });

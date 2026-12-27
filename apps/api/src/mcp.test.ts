@@ -1159,6 +1159,7 @@ describe('MCP（/mcp）', () => {
         searchParaphrases: [['先頭の0が消える', '先頭ゼロが落ちる']],
         fileMaxMib: 100,
         uploadQuotaGib: null,
+        showProfileEmail: false,
       },
       null,
       {

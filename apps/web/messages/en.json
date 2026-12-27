@@ -112,6 +112,8 @@
     "leaveProfile": "{drafts} Leave without saving?"
   },
   "NoteWords": {
+    "readCandidate": "Read ↗",
+    "readCandidateHint": "Read the full note in a new tab (Alt+Enter)",
     "nameSeparator": ", ",
     "untitled": "Untitled",
     "formerMember": "Former employee",
@@ -1431,6 +1433,7 @@
     "checking": "{closed, select, yes {Checking whether the version was saved…} other {Checking the publish status…}}",
     "confirmAnyway": "{confirm} anyway",
     "linksFailed": "Couldn't check whether other people can open the linked notes.",
+    "unresolvedLinks": "Choose a destination for {titles}. Retype [[ followed by the title and select a note by number. Otherwise the title will appear as plain text.",
     "closedLinks": "{links, plural, one {Some readers can't open # link} other {Some readers can't open # links}} because the linked notes are unpublished, shown only to some people, or deleted. Everyone who reads this note still sees the link text.",
     "target": {
       "changed": "The note wasn't published and its visibility wasn't changed, because the visibility or the co-editors were changed on another screen. What you wrote is saved as a draft.",
@@ -1854,7 +1857,8 @@
   },
   "Welcome": {
     "title": "Welcome",
-    "guide": "Anyone signed in can see your display name, username (@{handle}) and email address on your profile. You can change your picture later in Settings.",
+    "guide": "Thanks for joining! Choose your display name.",
+    "profileVisibility": "Anyone signed in can see your display name and username (@{handle}). Your username is based on the part of your email address before @. Admins decide who can see your email address.",
     "mail": "You’ll receive notification emails in {language}. You can change the language in Settings."
   },
   "WelcomeForm": {
@@ -2677,6 +2681,10 @@
   "GlobalSettingsForm": {
     "noParaphrases": "None",
     "editorMode": "Default editor view",
+    "profileEmail": "Profile email addresses",
+    "privateEmail": "Only the account holder and admins",
+    "everyone": "Everyone signed in",
+    "profileEmailGuide": "This setting also applies to the API. Usernames are based on the part of the email address before the @ sign. Anyone who knows the domain may be able to guess the address from the username.",
     "editorModeGuide": "Applies to people who haven't chosen a view themselves.",
     "paraphrases": "Search synonyms",
     "paraphrasesExample": "leading zeros removed, leading zeros dropped",
@@ -2686,7 +2694,7 @@
     "uploadQuota": "Attachment limit per person (GB)",
     "noUploadQuota": "No limit",
     "uploadQuotaGuide": "Enter a whole number from 1 to {max}. Leave it empty for no limit. Files that would take someone over the limit can't be attached. Files that are already attached stay. You can see current totals in <a>Attachment usage</a>.",
-    "confirm": "Change the global settings that apply to everyone (default editor view, search synonyms, and attachment size limit)"
+    "confirm": "Change the global settings that apply to everyone (default editor view, who can see profile email addresses, search synonyms, and attachment size limit)"
   },
   "SettingsFrame": {
     "failed": "Couldn't save. Try again.",

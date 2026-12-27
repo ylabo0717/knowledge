@@ -3,6 +3,7 @@ import { Worker } from 'node:worker_threads';
 import {
   attachmentIdsIn,
   type MarkdownRenderer,
+  type NoteLink,
   type RenderedMarkdown,
   type RenderOptions,
   type RenderResolvers,
@@ -61,13 +62,32 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
   ): Promise<RenderedMarkdown | null> {
     // リンク先のノート・呼んだ人・ファイルの種類と縦横は、スレッドを受け取る前に探す（DB を待つあいだ、スレッドをほかの変換に使える）
     const refs = linkRefsIn(markdown);
+    const previous = refs.some((r) => r.kind === 'title') ? await resolve.previous?.() : null;
+    const pinned = previous?.body.includes('[[')
+      ? await this.run<Map<string, string | null>>({
+          body: previous.body,
+          renderedHtml: previous.renderedHtml,
+        })
+      : new Map<string, string | null>();
+    if (pinned === null) return null;
+    const queries = refs.map((ref) => {
+      const id = ref.kind === 'title' ? pinned.get(ref.title) : null;
+      return id ? { kind: 'id' as const, id } : ref;
+    });
     const handles = mentionHandlesIn(markdown);
     const ids = attachmentIdsIn(markdown);
-    const [targets, people, files] = await Promise.all([
-      refs.length === 0 ? [] : resolve.links(refs),
+    const [resolved, people, files] = await Promise.all([
+      refs.length === 0 ? [] : resolve.links(queries),
       handles.length === 0 ? [] : resolve.mentions(handles),
       ids.length === 0 ? [] : resolve.files(ids),
     ]);
+    const targets = resolved.map((link, i): NoteLink => {
+      const ref = refs[i];
+      if (ref?.kind !== 'title' || !pinned.has(ref.title)) return link;
+      return pinned.get(ref.title) && link.targetId
+        ? { ...ref, targetId: link.targetId }
+        : { ...ref, targetId: null, unresolved: 'unavailable' };
+    });
     return this.run<RenderedMarkdown>({
       markdown,
       targets,

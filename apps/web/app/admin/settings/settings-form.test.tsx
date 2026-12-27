@@ -49,6 +49,7 @@ const settingsOf = (...searchParaphrases: string[][]): SiteSettings => ({
   searchParaphrases,
   fileMaxMib: 100,
   uploadQuotaGib: null,
+  showProfileEmail: false,
 });
 const opened = settingsOf(['見積', '見積り']);
 const others: SiteSettings = {
@@ -59,6 +60,7 @@ const others: SiteSettings = {
   ],
   fileMaxMib: 200,
   uploadQuotaGib: null,
+  showProfileEmail: false,
 };
 
 const show = (form: ReactNode) => act(async () => root.render(<WithMessages>{form}</WithMessages>));
@@ -144,6 +146,32 @@ describe('SettingsForm', () => {
     await save();
     expect(api.sent[1]).toEqual({ ...mine, base: others });
     expect(text()).toContain('保存しました');
+  });
+
+  it('保存の応答が届かず、その後に公開範囲だけ変わっていたら上書きしない', async () => {
+    const first = settingsOf(['見積', '見積り'], ['PC', 'パソコン']);
+    api.answers = [lost, conflict({ ...first, showProfileEmail: true })];
+    await show(<SettingsForm initial={opened} />);
+    await type('見積、見積り\nPC、パソコン');
+    await save();
+    await type('重い、遅い');
+    await save();
+    expect(api.sent).toHaveLength(2);
+    expect(document.querySelector('dl')?.textContent).toContain('ログインした全員');
+    expect(alertText()).toContain('保存していません');
+  });
+
+  it('メールアドレスの公開設定を読み込み、ほかの項目を保存しても維持する', async () => {
+    const shared = { ...opened, showProfileEmail: true };
+    const changed = { ...shared, fileMaxMib: 300 };
+    api.answers = [accept(changed)];
+    await show(<SettingsForm initial={shared} />);
+    expect(text()).toContain('ログインした全員');
+    const limit = document.querySelector<HTMLInputElement>('[name=fileMaxMib]');
+    if (limit === null) throw new Error('上限の欄がない');
+    limit.value = '300';
+    await save();
+    expect(api.sent).toEqual([{ ...changed, base: shared }]);
   });
 
   it('1 人あたりの合計の上限は、入れた値を数で送り、空欄なら上限なしで送る', async () => {

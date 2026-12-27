@@ -528,6 +528,7 @@ function Confirming({
             <SecretWarning secrets={secrets} />
           </div>
         )}
+        {preview?.kind === 'shown' && <UnresolvedLinks html={preview.value.converted} />}
         {shown && preview !== null && (
           <ClosedLinks
             html={preview.kind === 'shown' ? preview.value.converted : null}
@@ -645,6 +646,27 @@ function usePreview(
     };
   }, [markdown, renderPreview]);
   return preview;
+}
+
+function UnresolvedLinks({ html }: { html: string }) {
+  const t = useTranslations('Publish');
+  const titles = useMemo(() => {
+    if (!html.includes('wikilink-ambiguous') && !html.includes('wikilink-unavailable')) return [];
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    return [
+      ...new Set(
+        [...doc.querySelectorAll('span.wikilink-ambiguous,span.wikilink-unavailable')].map(
+          (node) => node.textContent,
+        ),
+      ),
+    ];
+  }, [html]);
+  if (!titles.length) return null;
+  return (
+    <p className={alert} role="note">
+      {t('unresolvedLinks', { titles: titles.join(' / ') })}
+    </p>
+  );
 }
 
 /**

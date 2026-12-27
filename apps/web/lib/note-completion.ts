@@ -1,4 +1,10 @@
-import type { Completion, CompletionContext, CompletionSource } from '@codemirror/autocomplete';
+import {
+  type Completion,
+  type CompletionContext,
+  type CompletionSource,
+  selectedCompletion,
+} from '@codemirror/autocomplete';
+import type { EditorView } from '@codemirror/view';
 import { NOTE_NUMBER_START, WIKILINK_TITLE, WIKILINK_TITLE_CHAR } from '@knowledge/contract';
 import type { ApiClient, DraftItem, LinkPreview, NoteSummary } from './api';
 import type { NoteWords } from './note-display';
@@ -8,7 +14,6 @@ import { type SyntaxTree, treeUpTo } from './syntax-tree';
  * 書く画面の補完。[[ のあとにノートの題を出し、選ぶと選んだノートの ID を指すリンク
  * [題](/notes/{ID}) を入れる。同じ題のノートがあっても、改題されても、選んだノートを指したままにするため。
  * 公開するとほかの人は開けないリンクになる未公開のノートは、公開の確認（./publish-confirm.ts）で知らせる。
- * 候補を選ばずに ]] で閉じれば、これまでどおり公開するときに題で探すリンク [[題]] になる。
  * # のあとにはノートを「#番号 題」で出し、選ぶとそのノートの通し番号 #番号 を入れる（公開するときにそのノートへのリンクになる）。
  * 公開するときにリンクを取り出す記法と同じ文字で区切り、取り出さないコードの中では出さない。
  * タグは本文に書かないので、本文ではタグを補完しない（書く画面のタグの欄が候補を出す）。@ で呼ぶ人の補完は ./mention-completion.ts
@@ -124,8 +129,53 @@ async function withExcerpts(api: CompletionApi, notes: NoteSummary[]): Promise<C
 }
 
 /** 候補の題の見せ方。書いた人が「この情報は古い」としたノートなら、長い題が切り詰められても見えるよう、題の前にその印を書く */
-const marked = (n: NoteSummary, label: string, { t }: NoteWords) =>
-  n.status === 'outdated' ? { label, displayLabel: `${t('outdated')} · ${label}` } : { label };
+function numbered(n: NoteSummary, { t, displayTitle }: NoteWords) {
+  const label = `#${n.number} ${displayTitle(n.title)}`;
+  return { label, displayLabel: n.status === 'outdated' ? `${t('outdated')} · ${label}` : label };
+}
+
+type NoteOption = Completion & { notePath?: string };
+
+const openNote = (path: string) => window.open(path, '_blank', 'noopener');
+
+export function selectedNotePath({ state }: EditorView) {
+  const selected: NoteOption | null = selectedCompletion(state);
+  return selected?.notePath;
+}
+
+export function openSelectedNote(view: EditorView): boolean {
+  const path = selectedNotePath(view);
+  if (!path) return false;
+  openNote(path);
+  return true;
+}
+
+/** 長い題でも省略されないように、全文へのリンクを題の前に置く。キーボードでは候補を選んで Alt+Enter で開く */
+export function noteOptionLink({ t }: NoteWords) {
+  return {
+    position: 20,
+    render({ notePath }: NoteOption) {
+      if (!notePath) return null;
+      const link = document.createElement('span');
+      link.className = 'mr-2 underline';
+      link.title = t('readCandidateHint');
+      const label = document.createElement('span');
+      label.setAttribute('aria-hidden', 'true');
+      label.textContent = t('readCandidate');
+      const hint = document.createElement('span');
+      hint.className = 'sr-only';
+      hint.textContent = link.title;
+      link.append(label, hint);
+      // CodeMirror は mousedown で候補を挿入する。全文を見るときは本文とカーソルをそのままにする
+      link.addEventListener('mousedown', (event) => {
+        event.stopPropagation();
+        event.preventDefault();
+      });
+      link.addEventListener('click', () => openNote(notePath));
+      return link;
+    },
+  };
+}
 
 /**
  * 候補。同じ題のノートがありうるので、書いた人を添えて選び分けられるようにする。
@@ -137,7 +187,13 @@ function options(notes: Candidate[], words: NoteWords) {
   const ambiguous = sameTitleAndAuthor(notes);
   return notes.map((n) => {
     const author = authorName(n.author);
-    const option = { ...marked(n, n.title, words), detail: author, apply: linkTo(n) };
+    const option = {
+      ...numbered(n, words),
+      label: n.title,
+      detail: author,
+      apply: linkTo(n),
+      notePath: `/notes/${n.id}`,
+    } satisfies NoteOption;
     if (!ambiguous.has(n.id)) return option;
     const tags = joinTags(n.tags.map((tag) => `#${tag}`));
     const excerpt = n.excerpt ? n.excerpt : undefined;
@@ -278,7 +334,7 @@ export function noteCompletionSources(
       from: trigger.from,
       to: context.pos,
       options: notes.map((n) => ({
-        ...marked(n, `#${n.number} ${words.displayTitle(n.title)}`, words),
+        ...numbered(n, words),
         detail: words.authorName(n.author),
         apply: `#${n.number}`,
       })),

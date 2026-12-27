@@ -304,6 +304,7 @@ export const INITIAL_SITE_SETTINGS: SiteSettings = {
   searchParaphrases: [],
   fileMaxMib: 100,
   uploadQuotaGib: null,
+  showProfileEmail: false,
 };
 
 /** いまの全体設定。誰でも使う値（自分の情報の defaultEditorMode など）なので、権限は問わない */
@@ -326,6 +327,7 @@ const sameSettings = (a: SiteSettings, b: SiteSettings) =>
   a.defaultEditorMode === b.defaultEditorMode &&
   a.fileMaxMib === b.fileMaxMib &&
   a.uploadQuotaGib === b.uploadQuotaGib &&
+  a.showProfileEmail === b.showProfileEmail &&
   JSON.stringify(a.searchParaphrases) === JSON.stringify(b.searchParaphrases);
 
 /** changed は、base を見たあとにほかの管理者が変えていて、何も変えなかったこと。current はいまの設定 */

@@ -1306,24 +1306,18 @@ export class PostgresNoteRepository implements NoteRepository {
     const titles = refs.flatMap((r) => (r.kind === 'title' ? [r.title] : []));
     const numbers = refs.flatMap((r) => (r.kind === 'number' ? [r.number] : []));
     const ids = refs.flatMap((r) => (r.kind === 'id' && isUuid(r.id) ? [r.id] : []));
-    // 公開中の版と内部結合するので、まだ公開していないノートは選ばない。題ごとに、並びの先頭の 1 つを選ぶ
     const byTitle =
       titles.length === 0
         ? []
         : await this.db
-            .selectDistinctOn([publishedRevisions.title], {
+            .select({
               title: publishedRevisions.title,
-              id: notes.id,
+              id: sql<string | null>`case when count(*) = 1 then min(${notes.id}::text) end`,
             })
             .from(notes)
             .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
             .where(and(inArray(publishedRevisions.title, titles), linkable))
-            .orderBy(
-              publishedRevisions.title,
-              ...(readableBy === null ? [] : [desc(eq(notes.ownerId, readableBy))]),
-              desc(notes.publishedAt),
-              desc(notes.id),
-            );
+            .groupBy(publishedRevisions.title);
     const byId =
       ids.length === 0
         ? []
@@ -1344,17 +1338,16 @@ export class PostgresNoteRepository implements NoteRepository {
     const titleTargets = new Map(byTitle.map((r) => [r.title, r.id]));
     const numberTargets = new Map(byNumber.map((r) => [r.number, r.id]));
     const linkableIds = new Set(byId.map((r) => r.id));
-    return refs.map((ref) => ({
-      ...ref,
-      targetId:
-        ref.kind === 'title'
-          ? (titleTargets.get(ref.title) ?? null)
-          : ref.kind === 'number'
-            ? (numberTargets.get(ref.number) ?? null)
-            : linkableIds.has(ref.id)
-              ? ref.id
-              : null,
-    }));
+    return refs.map((ref): NoteLink => {
+      if (ref.kind === 'title') {
+        const targetId = titleTargets.get(ref.title);
+        return targetId === null
+          ? { ...ref, targetId, unresolved: 'ambiguous' }
+          : { ...ref, targetId: targetId ?? null };
+      }
+      if (ref.kind === 'number') return { ...ref, targetId: numberTargets.get(ref.number) ?? null };
+      return { ...ref, targetId: linkableIds.has(ref.id) ? ref.id : null };
+    });
   }
 
   async listBacklinks(targetId: string, readableBy: string): Promise<Backlink[]> {

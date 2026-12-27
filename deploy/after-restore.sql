@@ -41,6 +41,7 @@ declare
   previous text := nullif(current_setting('restore.previous', true), '');
   source text;
   known boolean := false;
+  shared_email boolean := false;
   n bigint;
   missed text;
 begin
@@ -51,6 +52,18 @@ begin
     select * from dblink(source, 'select id, handle, display_name, email, status::text, role::text, disabled_at, created_at from users')
       as p (id uuid, handle text, display_name text, email text, status text, role text, disabled_at timestamptz, created_at timestamptz);
     select exists (select from users join previous_users p using (id)) into known;
+  end if;
+
+  -- バックアップ後に非公開にしたアドレスを再公開しない。設定がないときも非公開にする。
+  if known then
+    select shared into shared_email from dblink(source,
+      'select to_jsonb(s)->>''show_profile_email'' from site_settings s where id = 1')
+      as p (shared boolean);
+  end if;
+  if shared_email is not true then
+    update site_settings set show_profile_email = false, updated_at = now() where show_profile_email;
+    get diagnostics n = row_count;
+    insert into restored (what, count) values ('非公開にしたメールアドレスの設定', n);
   end if;
 
   if not known then
