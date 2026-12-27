@@ -821,7 +821,7 @@ it('読む画面の題の下に、投稿した日時と更新した日時を言�
         await render(<NotePage params={params({ id: 'n-1' })} searchParams={params({})} />)
       ).querySelectorAll('header time'),
     ].map((time) => time.textContent);
-  expect(await times()).toEqual(['2026/12/01 9:00 に投稿']);
+  expect(await times()).toEqual(['2026/12/01 9:00 JST に投稿']);
   state.api = {
     ...healthy,
     notes: {
@@ -829,5 +829,5 @@ it('読む画面の題の下に、投稿した日時と更新した日時を言�
       get: async () => ({ ...shown, updatedAt: '2026-12-20T03:04:00.000Z' }),
     },
   };
-  expect(await times()).toEqual(['2026/12/01 9:00 に投稿', '2026/12/20 12:04 に更新']);
+  expect(await times()).toEqual(['2026/12/01 9:00 JST に投稿', '2026/12/20 12:04 JST に更新']);
 });

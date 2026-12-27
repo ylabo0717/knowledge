@@ -77,8 +77,14 @@ export interface AuthorCount extends NoteOwner {
   count: number;
 }
 
-/** 人を探すときの、表示名とユーザー名のそろえ方。全角と半角をそろえ（NFKC）、英字を小文字にする */
-export const foldName = (name: string): string => name.normalize('NFKC').toLowerCase();
+/** 人を探すときの、表示名とユーザー名のそろえ方。全角・半角、英字の大小とアクセント、アポストロフィをそろえる。仮名の濁点は残す */
+export const foldName = (name: string): string =>
+  name
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[‘’ʼ]/g, "'")
+    .replace(/([a-z])[\u0300-\u036f]+/g, '$1')
+    .normalize('NFC');
 
 /**
  * 人（書いた人・@ユーザー名 で呼ぶ人）を探す文字のそろえ方。foldName でそろえ、先頭の @ を除く（@ユーザー名 で探せる）。

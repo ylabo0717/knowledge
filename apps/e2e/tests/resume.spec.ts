@@ -1,13 +1,31 @@
 import { call, draft, published } from './awkward-data.ts';
 import { expect, test } from './people.ts';
 
+test('開いたまま日本時間の午前 0 時を過ぎると、今日のメモの予告と行き先が一緒に変わる', async ({
+  writer,
+}) => {
+  await writer.clock.install({ time: new Date('2026-12-21T14:00:00Z') });
+  await writer.clock.pauseAt(new Date('2026-12-21T14:59:59Z'));
+  await writer.goto('/me/notes');
+  const link = writer.getByRole('link', { name: /今日のメモ/ });
+  await expect(link).toContainText('2026-12-21');
+  await writer.clock.fastForward(1000);
+  await writer.clock.resume();
+  await expect(link).toContainText('2026-12-22');
+  await link.click();
+  await expect(writer.getByRole('textbox', { name: 'タイトル' })).toHaveValue('2026-12-22');
+});
+
 test('今日のメモは最初の保存前に改題しても、日付を題にした通常の投稿とは別に開く', async ({
   writer,
 }) => {
   // 日付が変わる直前に走っても、リンクを押すたび同じ日を探す
   await writer.clock.setFixedTime(new Date('2026-12-22T10:00:00+09:00'));
   await published(writer, { title: '2026-12-22', markdown: '通常の投稿' });
-  const today = writer.getByRole('link', { name: '今日のメモ', exact: true });
+  const today = writer.getByRole('link', {
+    name: '今日のメモ（日本時間） 2026-12-22',
+    exact: true,
+  });
   await writer.goto('/me/notes');
   await today.click();
   const title = writer.getByRole('textbox', { name: 'タイトル' });

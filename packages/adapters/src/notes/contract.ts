@@ -29,7 +29,7 @@ import type {
   Viewer,
   Visibility,
 } from '@knowledge/core';
-import { getAttachment, tagKey, tagOf } from '@knowledge/core';
+import { authorSearchText, getAttachment, tagKey, tagOf } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { MemoryAttachmentRepository } from '../attachments/memory.js';
 import { commentVersion } from '../comments/version.js';
@@ -3056,6 +3056,38 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       const ownPrefix = () => `著者${crypto.randomUUID().slice(0, 8)}`;
       const ofCounts = (authors: { handle: string; count: number }[]) =>
         authors.map(({ handle, count }) => ({ handle, count }));
+
+      it('英字氏名の表記が違っても同じ人が見つかり、同名の別人も元の表示名で返す', async () => {
+        const f = await create();
+        const first = await f.addUser({ displayName: 'Renée O’Connor' });
+        const second = await f.addUser({ displayName: "Renée O'Connor" });
+        await published(f, { ownerId: first.id });
+        await published(f, { ownerId: first.id });
+        await published(f, { ownerId: second.id });
+        const search = (q: string, exact = false) =>
+          f.repository.listAuthors({
+            text: authorSearchText(q),
+            readableBy: f.other.id,
+            limit: 10,
+            exact,
+          });
+        for (const q of [
+          'O’Connor',
+          "O'Connor",
+          'Renée',
+          'renée',
+          'Renee',
+          'Rene\u0301e',
+          first.displayName,
+          first.handle,
+        ]) {
+          expect(await search(q)).toContainEqual({ ...first, count: 2 });
+        }
+        expect(await search(first.displayName, true)).toEqual([
+          { ...first, count: 2 },
+          { ...second, count: 1 },
+        ]);
+      });
 
       it('表示名に text を含む人を、読む人に並べるノートの数を添えて、数の多い順に返す。他人の非公開ノートは数えず、自分の非公開ノートは数える', async () => {
         const f = await create();
