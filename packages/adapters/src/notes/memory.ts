@@ -94,11 +94,11 @@ interface RevisionRow extends Omit<Revision, 'author'> {
 
 /** メモリーに持つノートの行。notes と、版・公開中の版のリンクを 1 つにまとめたもの */
 interface NoteRow {
-  inherited?: boolean;
   id: string;
   /** 通し番号 */
   number: number;
   ownerId: string;
+  originalOwnerId: string;
   dailyDate: string | null;
   /** 下書き */
   title: string;
@@ -218,6 +218,7 @@ export class MemoryNoteRepository implements NoteRepository {
       id: c.id,
       number: this.lastNumber,
       ownerId: c.ownerId,
+      originalOwnerId: c.ownerId,
       dailyDate: c.dailyDate ?? null,
       ...draft,
       visibility: c.visibility,
@@ -259,7 +260,7 @@ export class MemoryNoteRepository implements NoteRepository {
       renderedHtml,
       headings,
       revision: revision.number,
-      inherited: row.inherited,
+      ...(row.originalOwnerId !== row.ownerId ? { inherited: true } : {}),
       firstPublishedAt: row.published.firstAt,
       deletedAt: row.trash?.deletedAt ?? null,
       acceptsComments: row.acceptsComments,
@@ -299,7 +300,7 @@ export class MemoryNoteRepository implements NoteRepository {
     return {
       id: row.id,
       ownerId: row.ownerId,
-      inherited: row.inherited,
+      ...(row.originalOwnerId !== row.ownerId ? { inherited: true } : {}),
       visibility: row.visibility,
       readers: this.peopleOf(row.readerIds),
       coEditors: this.peopleOf(row.coEditorIds),
@@ -1069,7 +1070,6 @@ export class MemoryNoteRepository implements NoteRepository {
       this.rows.set(row.id, {
         ...row,
         ownerId: toId,
-        inherited: true,
         dailyDate: null,
         readerIds: row.readerIds.filter((id) => id !== toId),
         coEditorIds: row.coEditorIds.filter((id) => id !== toId),

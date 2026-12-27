@@ -85,6 +85,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { alias, union } from 'drizzle-orm/pg-core';
+import { transferPublicBooks } from '../books/postgres.js';
 import { lockCommentVersion } from '../comments/postgres.js';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { outboxRow } from '../outbox/postgres.js';
@@ -753,24 +754,9 @@ export class PostgresNoteRepository implements NoteRepository {
           expected.changed !== locked.filter((row) => row.changed).length
         )
           return 'transfer_changed';
-        const rows = await tx
-          .select({ id: books.id })
-          .from(books)
-          .where(and(eq(books.ownerId, fromId), eq(books.visibility, 'public')))
-          .orderBy(asc(books.id))
-          .for('no key update');
-        if (expected.books !== rows.length) return 'transfer_changed';
-        if (rows.length) {
-          const bookIds = rows.map((book) => book.id);
-          await tx
-            .update(books)
-            .set({
-              ownerId: toId,
-              version: sql`${books.version}+1`,
-              idempotencyKey: null,
-              idempotencyFingerprint: null,
-            })
-            .where(sql`${books.id}=any(${sql.param(bookIds)}::uuid[])`);
+        const bookIds = await transferPublicBooks(tx, fromId, toId, expected.books);
+        if (bookIds === null) return 'transfer_changed';
+        if (bookIds.length) {
           await tx
             .insert(auditLogs)
             .values(auditRow({ ...audit, detail: JSON.stringify({ to, count: 0, bookIds }) }));
@@ -930,7 +916,7 @@ export class PostgresNoteRepository implements NoteRepository {
     const [row] = await this.db
       .select({
         ...summaryColumns,
-        inherited: sql<boolean>`${notes.originalOwnerId} is not null`,
+        inherited: sql<boolean>`${notes.originalOwnerId} is not null and ${notes.originalOwnerId} <> ${notes.ownerId}`,
         body: publishedRevisions.body,
         renderedHtml: publishedRevisions.renderedHtml,
         headings: publishedRevisions.headings,
@@ -1831,7 +1817,7 @@ const peopleOf = (table: typeof noteReaders | typeof noteCoEditors) =>
 
 /** 持ち主と共同編集者だけが見る下書き（NoteDraft）を読む列。notes と公開中の版（publishedRevisions）を結合して読む */
 const draftColumns = {
-  inherited: sql<boolean>`${notes.originalOwnerId} is not null`,
+  inherited: sql<boolean>`${notes.originalOwnerId} is not null and ${notes.originalOwnerId} <> ${notes.ownerId}`,
   id: notes.id,
   ownerId: notes.ownerId,
   visibility: notes.visibility,

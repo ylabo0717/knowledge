@@ -10,7 +10,7 @@ import type {
   NewBook,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, desc, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
 import { containsTerm } from '../search/contains-term.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
@@ -193,4 +193,28 @@ export class PostgresBookRepository implements BookRepository {
   async delete(id: string, ownerId: string): Promise<void> {
     await this.db.delete(books).where(and(eq(books.id, id), eq(books.ownerId, ownerId)));
   }
+}
+
+/** ノートと同じトランザクションで公開中の本を移す。確認時から件数が変わっていたら何も書かず null を返す */
+export async function transferPublicBooks(tx: Tx, fromId: string, toId: string, expected: number) {
+  const rows = await tx
+    .select({ id: books.id })
+    .from(books)
+    .where(and(eq(books.ownerId, fromId), eq(books.visibility, 'public')))
+    .orderBy(asc(books.id))
+    .for('no key update');
+  if (rows.length !== expected) return null;
+  const ids = rows.map((row) => row.id);
+  if (ids.length) {
+    await tx
+      .update(books)
+      .set({
+        ownerId: toId,
+        version: sql`${books.version}+1`,
+        idempotencyKey: null,
+        idempotencyFingerprint: null,
+      })
+      .where(sql`${books.id}=any(${sql.param(ids)}::uuid[])`);
+  }
+  return ids;
 }

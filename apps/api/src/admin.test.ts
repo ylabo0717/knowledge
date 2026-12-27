@@ -515,8 +515,20 @@ describe('管理（/admin）', () => {
         version: 2,
         notes: [{ id }],
       });
+      const changeChapters = await s.app.request(`/api/v1/books/${bookId}`, {
+        method: 'PATCH',
+        headers: { authorization: alice, 'content-type': 'application/json', 'if-match': '2' },
+        body: JSON.stringify({ noteIds: [] }),
+      });
+      expect(changeChapters.status).toBe(200);
+      expect(await (await s.request(`/books/${bookId}`, admin.cookie)).json()).toMatchObject({
+        notes: [],
+      });
       expect((await s.request(`/books/${privateBook}`, alice)).status).toBe(404);
-      expect(await (await s.request(`/notes/${id}`, admin.cookie)).json()).toMatchObject({
+      expect(
+        await (await s.request(`/notes/${id}?format=markdown`, admin.cookie)).json(),
+      ).toMatchObject({
+        markdown: '本文',
         inherited: true,
         visibility: 'public',
       });
