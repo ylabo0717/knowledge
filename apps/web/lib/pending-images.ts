@@ -34,8 +34,7 @@ interface Insertion extends Waiting {
   kind: 'insert';
   /** 画像を入れる場所。前の文字が変わるたびに写す */
   pos: number;
-  /** 同時に貼った画像の組と、その中での順番。同じ場所で待つ画像を、送り終えた順によらず貼った順に並べる */
-  batch: string;
+  /** 貼った順番。同じ場所で待つ画像を、送り終えた順によらず貼った順に並べる */
   order: number;
 }
 
@@ -74,7 +73,7 @@ const failed = StateEffect.define<{ key: string; reason: string }>();
 const retried = StateEffect.define<string>();
 const progressed = StateEffect.define<{ key: string; percent: number }>();
 /**
- * 送り終えた画像を入れた印。同じ組で後ろに並ぶ画像の場所を、入った画像の後ろへ写すのに使う。
+ * 送り終えた画像を入れた印。同じ場所で後ろに並ぶ画像の場所を、入った画像の後ろへ写すのに使う。
  * 取り消すと removed に、やり直すとまた inserted になるので、やり直しで画像が入ったときも同じに写せる
  */
 const inserted = StateEffect.define<Pending>(mapPending);
@@ -84,15 +83,10 @@ const pendingField = StateField.define<readonly Pending[]>({
   create: () => [],
   update(value, tr) {
     // 場所で続けて書いた文字は画像の後ろに来るよう、場所は書いた文字の前に残す。
-    // ただし同時に貼った画像が入ったときは、それより後に貼った画像の場所を、入った画像の後ろへ写す
+    // ただし同じ場所で待つ画像が入ったときは、それより後に貼った画像の場所を、入った画像の後ろへ写す
     const image = tr.effects.find((e) => e.is(inserted))?.value;
     const assoc = (p: Insertion) =>
-      image?.kind === 'insert' &&
-      p.batch === image.batch &&
-      p.pos === image.pos &&
-      p.order > image.order
-        ? 1
-        : -1;
+      image?.kind === 'insert' && p.pos === image.pos && p.order > image.order ? 1 : -1;
     let next = tr.docChanged
       ? value.map((p) =>
           p.kind === 'replace'
@@ -104,7 +98,13 @@ const pendingField = StateField.define<readonly Pending[]>({
       next = next.map((p) => (p.key === key ? { ...p, ...to } : p));
     };
     for (const effect of tr.effects) {
-      if (effect.is(added)) next = [...next, effect.value];
+      if (effect.is(added)) {
+        const p = effect.value;
+        if (p.kind === 'insert') {
+          const last = next.findLast((item) => item.kind === 'insert');
+          next = [...next, { ...p, order: (last?.order ?? -1) + 1 }];
+        } else next = [...next, p];
+      }
       if (effect.is(settled)) next = next.filter((p) => p.key !== effect.value);
       if (effect.is(failed)) {
         change(effect.value.key, { failure: effect.value.reason, percent: null });
@@ -213,13 +213,12 @@ export function startImageUploads(
   return {
     changes: { from, to, insert: prefix },
     selection: { anchor: pos },
-    effects: keys.map((key, order) =>
+    effects: keys.map((key) =>
       added.of({
         kind: 'insert',
         key,
         pos,
-        batch: keys[0] ?? key,
-        order,
+        order: 0,
         failure: null,
         percent: null,
       }),
@@ -306,6 +305,7 @@ const findPending = (state: EditorState, key: string) =>
 /** 送り終えた画像。markdown は本文に新しく入れる文字、url は本文にある画像と替えるときの URL */
 export interface UploadedImage {
   markdown: string;
+  separator?: string;
   url: string;
 }
 
@@ -317,7 +317,7 @@ export interface UploadedImage {
 export function finishImageUpload(
   state: EditorState,
   key: string,
-  { markdown: insert, url }: UploadedImage,
+  { markdown, url, separator }: UploadedImage,
 ): TransactionSpec | null {
   const pending = findPending(state, key);
   if (pending === undefined) return null;
@@ -330,6 +330,16 @@ export function finishImageUpload(
     };
   }
   if (pending.kind === 'replace') return cancelImageUpload(state, key);
+  // 送信中に取り消したものの区切りを残さない。後ろの添付から先に届くこともある。
+  let insert = markdown;
+  if (separator) {
+    const line = state.doc.lineAt(pending.pos);
+    const offset = pending.pos - line.from;
+    if (/\]\(\/files\/[^/\s()]+\/[^\s()]+\)$/.test(line.text.slice(0, offset)))
+      insert = separator + insert;
+    if (/^!?\[(?:\\.|[^\\\]])*\]\(\/files\/[^/\s()]+\/[^\s()]+\)/.test(line.text.slice(offset)))
+      insert += separator;
+  }
   // 入るまでカーソルを入る場所から動かしていなければ、カーソルを入れたものの後ろへ移す（続けて貼るものが後ろに並ぶ）
   const cursor = state.selection.main;
   const follow = cursor.empty && cursor.head === pending.pos;

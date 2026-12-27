@@ -214,6 +214,16 @@ describe('fillFileCards', () => {
       url: pathOf(a, 'report.html'),
       content: null,
     };
+    const inline = document.createElement('div');
+    inline.innerHTML = fillFileCards(
+      `参照 <a href="${report.url}">報告</a>`,
+      new Map([[a, report]]),
+      t,
+      'ja',
+    );
+    expect(inline.querySelector('a')?.getAttribute('href')).toBe(`/attachments/${a}`);
+    expect(inline.querySelector('[download]')).toBeNull();
+    expect(inline.textContent).toBe('参照 報告（2.0 KB · 閲覧）');
     expect(fillFileCards(slot(a, '報告', 'report.html'), new Map([[a, report]]), t, 'ja')).toBe(
       `<div class="file-embed html-embed"><iframe class="html-embed-frame" src="/html/${a}" ` +
         'sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" title="報告 &quot;案&quot;.html" loading="lazy"></iframe>' +

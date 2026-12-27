@@ -10,7 +10,13 @@ import {
   filesTarget,
   planFilePaste,
 } from './file-paste';
-import { finishImageUpload, pendingImages, startImageUploads } from './pending-images';
+import {
+  cancelImageUpload,
+  failImageUpload,
+  finishImageUpload,
+  pendingImages,
+  startImageUploads,
+} from './pending-images';
 import { stateOf, unreadStateOf } from './testing/marked-state';
 
 const file = (name: string, type: string, size = 8) =>
@@ -191,8 +197,10 @@ describe('filesTarget', () => {
       state = state.update(startImageUploads(keys, at, to, 'input', prefix)).state;
       return () => {
         for (const key of keys.toReversed()) {
-          const markdown = links[Number(key)] + (key === keys.at(-1) ? '' : separator);
-          state = state.update(finishImageUpload(state, key, { markdown, url: '' }) ?? {}).state;
+          const markdown = links[Number(key)] ?? '';
+          state = state.update(
+            finishImageUpload(state, key, { markdown, url: '', separator }) ?? {},
+          ).state;
         }
       };
     };
@@ -204,12 +212,46 @@ describe('filesTarget', () => {
     expect(state.doc.toString()).toBe(links.join('\n'));
   });
 
-  it('添付の直後は引用や表の区切りを使い、普通のリンクの後ろは変えない', () => {
-    const link = '[資料](/files/i/x.pdf)';
-    expect(placed(`> ${link}«»`)).toBe(`> ${link}\n> [1]\n> [2]`);
-    expect(placed(`| a |\n| - |\n| ${link}«» |`)).toBe(`| a |\n| - |\n| ${link} [1] [2] |`);
-    expect(placed('文[資料](/notes/x)«»後')).toBe(`文[資料](/notes/x)${FILES}後`);
-  });
+  it.each([true, false])(
+    '先の添付を取り消しても区切りを残さない（先に失敗したか %s）',
+    (failed) => {
+      let state = stateOf('前«»後', pendingImages(wordsIn('BodyEditor')));
+      for (const key of ['a', 'b']) {
+        const { at, to, prefix } = filesTarget(state, state.selection.main);
+        state = state.update(startImageUploads([key], at, to, 'input', prefix)).state;
+        if (failed && key === 'a')
+          state = state.update(failImageUpload(state, key, '失敗') ?? {}).state;
+      }
+      expect(state.doc.toString()).toBe('前後');
+      state = state.update(cancelImageUpload(state, 'a') ?? {}).state;
+      const markdown = '[B](/files/b/b.pdf)';
+      state = state.update(
+        finishImageUpload(state, 'b', { markdown, url: '', separator: '\n' }) ?? {},
+      ).state;
+      expect(state.doc.toString()).toBe('前[B](/files/b/b.pdf)後');
+    },
+  );
+
+  it.each([
+    ['> [資料](/files/i/x.pdf)«»', '> [資料](/files/i/x.pdf)\n> [B](/files/b/b.pdf)'],
+    [
+      '| a |\n| - |\n| [資料](/files/i/x.pdf)«» |',
+      '| a |\n| - |\n| [資料](/files/i/x.pdf) [B](/files/b/b.pdf) |',
+    ],
+    ['文[資料](/notes/x)«»後', '文[資料](/notes/x)[B](/files/b/b.pdf)後'],
+  ])(
+    '添付の直後は引用や表の区切りを使い、普通のリンクの後ろは変えない（%s）',
+    (input, expected) => {
+      let state = stateOf(input, pendingImages(wordsIn('BodyEditor')));
+      const { at, to, prefix, separator } = filesTarget(state, state.selection.main);
+      state = state.update(startImageUploads(['b'], at, to, 'input', prefix)).state;
+      state = state.update(
+        finishImageUpload(state, 'b', { markdown: '[B](/files/b/b.pdf)', url: '', separator }) ??
+          {},
+      ).state;
+      expect(state.doc.toString()).toBe(expected);
+    },
+  );
 
   it.each([
     ['最後の行の終わり', `${TABLE}«»`, `${TABLE}\n\n${FILES}`],
