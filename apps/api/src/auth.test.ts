@@ -356,6 +356,7 @@ describe('ログイン（POST /api/v1/auth/login）', () => {
       disabled: false,
       role: 'member',
       profileConfirmed: false,
+      siteGuideSeen: false,
       editorMode: null,
       locale: null,
       defaultEditorMode: 'live',
@@ -798,6 +799,17 @@ describe('自分の設定の変更（PATCH /api/v1/me）', () => {
       const me = await app.request('/api/v1/me', { headers: { cookie } });
       expect(await me.json()).toMatchObject({ locale });
     }
+  });
+
+  it('案内を見たことを残す。見ていないことには戻せない', async () => {
+    const { app, loggedIn } = setup();
+    const cookie = await loggedIn();
+    const res = await app.request('/api/v1/me', patch({ cookie }, { siteGuideSeen: true }));
+    expect(await res.json()).toMatchObject({ siteGuideSeen: true });
+    const back = await app.request('/api/v1/me', patch({ cookie }, { siteGuideSeen: false }));
+    expect(back.status).toBe(400);
+    const me = await app.request('/api/v1/me', { headers: { cookie } });
+    expect(await me.json()).toMatchObject({ siteGuideSeen: true });
   });
 
   it('表示名を変えると前後の空白を除いて保存し、表示名を決めたことになる。表示方式はそのまま', async () => {

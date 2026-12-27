@@ -118,6 +118,7 @@ export class MemoryUserRepository implements UserRepository {
       avatarId: null,
       notificationMails: { ...ALL_MAILS },
       profileConfirmed: false,
+      siteGuideSeen: false,
       introduction: { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null },
       pickedNoteIds: [],
       identities: new Set(),
@@ -244,6 +245,7 @@ export class MemoryUserRepository implements UserRepository {
     if (row === undefined) return null;
     if (changes.editorMode !== undefined) row.editorMode = changes.editorMode;
     if (changes.locale !== undefined) row.locale = changes.locale;
+    if (changes.siteGuideSeen !== undefined) row.siteGuideSeen = changes.siteGuideSeen;
     const { notificationMails = {} } = changes;
     const written = Object.entries(notificationMails).filter(([, choice]) => choice !== undefined);
     Object.assign(row.notificationMails, Object.fromEntries(written));
@@ -400,6 +402,7 @@ const toUser = ({
   avatarId,
   notificationMails,
   profileConfirmed,
+  siteGuideSeen,
   introduction,
   pickedNoteIds,
 }: UserRow): User => ({
@@ -415,6 +418,7 @@ const toUser = ({
   avatarId,
   notificationMails: { ...notificationMails },
   profileConfirmed,
+  siteGuideSeen,
   introduction: { ...introduction, interests: [...introduction.interests] },
   pickedNoteIds: [...pickedNoteIds],
 });

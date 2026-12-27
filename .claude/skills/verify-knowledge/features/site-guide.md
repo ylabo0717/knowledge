@@ -13,6 +13,7 @@
 ## How to get to it (user POV)
 
 - ヘッダーのメニュー（自分のアイコン）の「このサイトについて」（`/about`）。
+- まだ開いていない人には、トップの「はじめての方へ」（[web-home.md](./web-home.md) の `web-home-welcome`）。
 - API の `GET /site-guide`（`notes:read` のトークンか画面のセッション）。
 
 ## Driving it with verify.sh

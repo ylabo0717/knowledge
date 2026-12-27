@@ -19,11 +19,20 @@ vi.mock('next/navigation', async (original) => ({
   useRouter: () => ({}),
 }));
 
+vi.mock('./seen-recorder', () => ({
+  SeenRecorder: ({ recorded }: { recorded: boolean }) => <i data-recorded={recorded} />,
+}));
+
 import SiteGuidePage from './page';
 
-async function show(role: 'member' | 'admin', updatedAt: string | null, html = '<h2>Purpose</h2>') {
+async function show(
+  role: 'member' | 'admin',
+  updatedAt: string | null,
+  html = '<h2>Purpose</h2>',
+  siteGuideSeen = false,
+) {
   siteGuide.mockResolvedValue({ html, updatedAt });
-  me.get.mockResolvedValue({ role });
+  me.get.mockResolvedValue({ role, siteGuideSeen });
   const { prelude } = await prerender(
     <WithMessages>
       <SiteGuidePage />
@@ -50,4 +59,9 @@ it('本文の言語は、画面の言葉を埋める前の案内で決める', a
   const html =
     '<h2 id="purpose">Purpose</h2><pre><code>npm ci</code></pre><button type="button" class="code-copy"></button>';
   expect(await show('member', null, html)).toMatch(/<div(?=[^>]*note-body)[^>]* lang="en"/);
+});
+
+it('ほかのタブや端末で見た記録があっても、開いたことをこのタブに伝える（「戻る」で出るトップからもカードを消す）', async () => {
+  expect(await show('member', null)).toContain('data-recorded="false"');
+  expect(await show('member', null, '<h2>Purpose</h2>', true)).toContain('data-recorded="true"');
 });

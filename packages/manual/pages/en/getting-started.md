@@ -14,6 +14,8 @@ The home page opens when you log in. Select the logo in the upper left to return
 3. Select your icon to open the menu. Your notes and settings are here.
 4. Select **Write** to start a new note.
 
+If you’re new, **New here?** also appears above the list. Select **Read about this site** to learn what the site is for and what to write in notes. After you open or close it, it no longer appears.
+
 ## Read a note
 
 On the home page, select the title of a note that interests you.
