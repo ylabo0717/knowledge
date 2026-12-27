@@ -1367,7 +1367,8 @@
     },
     "publication": {
       "unpublished": "未公開",
-      "changed": "{closed, select, yes {確定していない変更があります} other {未公開の変更があります}}"
+      "changed": "{closed, select, yes {確定していない変更があります} other {未公開の変更があります}}",
+      "published": "{closed, select, yes {確定済み} other {公開済み}}"
     },
     "copy": {
       "tags": "タグ: {tags}",

@@ -1225,11 +1225,15 @@ export const targetLabel = (
 
 /**
  * 画面に出す公開の状態（文言は Editor の publication）。作る前は出さない。
- * 公開中の版から変えていなければ、すぐ隣の「バージョン N を公開中」と同じことになるので出さない
+ * 公開中の版から変えていなければ、すぐ隣に公開先の「バージョン N を公開中」が出ているので、ここでは出さない。
+ * ほかの画面で初めて公開した最新を読み込んだあとは、公開先を確かめ直すまで隣に出ないので、ここで伝える
  */
-export function publicationLabel(state: AutosaveState): 'unpublished' | 'changed' | null {
+export function publicationLabel(
+  state: AutosaveState,
+): 'unpublished' | 'published' | 'changed' | null {
   const { note } = state;
   if (note.id === null) return null;
   if (note.publishedRevision === null) return 'unpublished';
-  return hasUnpublished(state, note) ? 'changed' : null;
+  if (hasUnpublished(state, note)) return 'changed';
+  return state.target.publishedRevision === null ? 'published' : null;
 }

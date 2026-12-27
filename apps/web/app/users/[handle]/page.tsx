@@ -165,7 +165,8 @@ async function UserNotes({ params, searchParams }: { params: Params; searchParam
           <h2>{t('picked')}</h2>
           <ul className={noteList}>
             {picked.map((note) => (
-              <NoteItem key={note.id} note={note} showAuthor={false} />
+              // 選んだあとに管理者がほかの人へ引き継いだノートは、だれのノートかが分かるように書いた人を出す
+              <NoteItem key={note.id} note={note} showAuthor={note.author.id !== user.id} />
             ))}
           </ul>
           <h2>{t('notes')}</h2>

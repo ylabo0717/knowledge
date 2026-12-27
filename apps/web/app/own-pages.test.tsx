@@ -155,6 +155,17 @@ it('人のページのカードには、上に出ている書いた人をくり�
   expect(html).not.toContain('href="/users/alice"');
 });
 
+it('人のページでも、「まず読んでほしいノート」がほかの人に引き継がれていれば、書いた人を出す', async () => {
+  const pickedNotes = [{ ...untitled('n-9'), author: bob }];
+  vi.spyOn(api.users, 'get').mockResolvedValueOnce({
+    ...alice,
+    ...profile,
+    pickedNotes: pickedNotes as never[],
+  });
+  const html = await htmlOf(userPage('alice'));
+  expect(html.match(/href="\/users\/[a-z]+"/g)).toEqual(['href="/users/bob"']);
+});
+
 it('題のないノートを薄く出すのは、仮見出しのときだけにする', async () => {
   expect(mutedTitles(await htmlOf(userPage('alice')))).toBe(1);
   expect(mutedTitles(await htmlOf(userPage('bob')))).toBe(0);

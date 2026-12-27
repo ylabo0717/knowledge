@@ -725,6 +725,13 @@ describe('ほかの画面での更新との食い違い（409）', () => {
     expect(statusLabel(run(overwriting.state, saved(8)).state)).toBe('saved');
   });
 
+  it('ほかの画面で初めて公開した最新を読み込むと、公開先は確かめ直すまで変わらないので、公開済みだと印で伝える', () => {
+    const current = { ...latest(5, '題', 'B'), publishedRevision: 1, hasUnpublishedChanges: false };
+    const { state } = run(conflicted(), loadLatest(current));
+    expect(state.target.publishedRevision).toBeNull();
+    expect(publicationLabel(state)).toBe('published');
+  });
+
   it('「最新の内容を読み込む」で、画面を最新の内容にし、そのバージョン番号で続ける', () => {
     const loaded = run(conflicted(), loadLatest());
     expect(loaded.saves).toEqual([]);

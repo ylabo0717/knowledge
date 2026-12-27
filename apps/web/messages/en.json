@@ -1367,7 +1367,8 @@
     },
     "publication": {
       "unpublished": "Unpublished",
-      "changed": "{closed, select, yes {You have changes since the version you saved} other {You have unpublished changes}}"
+      "changed": "{closed, select, yes {You have changes since the version you saved} other {You have unpublished changes}}",
+      "published": "{closed, select, yes {Version saved} other {Published}}"
     },
     "copy": {
       "tags": "Tags: {tags}",
