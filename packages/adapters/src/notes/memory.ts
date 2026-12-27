@@ -22,6 +22,7 @@ import {
   isDraftShownTo,
   isListedFor,
   isMuted,
+  isPublic,
   type LinkedNote,
   type LinkPreview,
   matchesSearch,
@@ -569,7 +570,7 @@ export class MemoryNoteRepository implements NoteRepository {
 
   async resolveLinks(
     refs: NoteLinkRef[],
-    readableBy: string,
+    readableBy: string | null,
     writers: string[] = [],
   ): Promise<NoteLink[]> {
     const own = (note: NoteSummary) => (note.owner.id === readableBy ? 0 : 1);
@@ -577,7 +578,12 @@ export class MemoryNoteRepository implements NoteRepository {
     // 題は、読む人のノートを先に、同じなら一覧の並び（公開した日時の新しい順、同じなら ID の大きい順）で選ぶ
     const linkable = [...this.rows.values()]
       .flatMap((row) => {
-        const note = this.listedSummary(row, readableBy);
+        const note =
+          readableBy === null
+            ? isPublic(accessOf(row))
+              ? this.summaryOf(row)
+              : null
+            : this.listedSummary(row, readableBy);
         const readableByWriters = writers.every((id) => isListedFor(accessOf(row), id));
         return row.published !== null && note !== null && readableByWriters ? [note] : [];
       })

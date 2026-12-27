@@ -17,6 +17,7 @@ const PAGES: Record<string, (places: Places) => string | string[]> = {
   '/admin/deliveries': () => '/admin/deliveries',
   '/admin/notes/[id]': ({ note }) => `/admin/notes/${note}`,
   '/admin/settings': () => '/admin/settings',
+  '/admin/settings/about': () => '/admin/settings/about',
   '/admin/settings/announcement': () => '/admin/settings/announcement',
   '/admin/settings/login': () => '/admin/settings/login',
   '/admin/settings/mail': () => '/admin/settings/mail',

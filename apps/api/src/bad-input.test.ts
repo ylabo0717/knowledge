@@ -33,7 +33,13 @@ import {
   uuidV7Ids,
   WorkerMarkdownRenderer,
 } from '@knowledge/adapters';
-import { deliverEvents, type Embedder, embedPendingNotes, MAIL_TEMPLATES } from '@knowledge/core';
+import {
+  deliverEvents,
+  type Embedder,
+  embedPendingNotes,
+  MAIL_TEMPLATES,
+  SITE_GUIDE_TEMPLATES,
+} from '@knowledge/core';
 import { createDb, type Db, schema } from '@knowledge/db';
 import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -672,6 +678,11 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
       keepSearchWords: false,
       retentionDays: 90,
       base: { keepSearchWords: true, retentionDays: null },
+    },
+    'PATCH /admin/settings/site-guide': {
+      ja: 'a',
+      en: 'b',
+      base: SITE_GUIDE_TEMPLATES,
     },
     'PATCH /admin/settings/announcement': { message: 'x', base: { message: '' } },
     'PATCH /admin/settings/semantic-search': {

@@ -1,0 +1,1 @@
+ALTER TYPE "public"."audit_action" ADD VALUE 'settings.site_guide_changed' BEFORE 'settings.usage_records_changed';

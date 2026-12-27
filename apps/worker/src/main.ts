@@ -325,6 +325,7 @@ async function main() {
         attachments,
         notes,
         comments,
+        settingGroups,
         clock: systemClock,
       });
       if (deleted > 0) logger.info('使われない添付を {deleted} 件消した', { deleted });

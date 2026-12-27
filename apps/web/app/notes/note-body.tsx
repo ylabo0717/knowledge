@@ -170,6 +170,7 @@ const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home
 export function NoteBody({
   label,
   previewIdPrefix,
+  publicLinks,
   userId,
   markdown,
   editorArea,
@@ -184,6 +185,8 @@ export function NoteBody({
   label?: string;
   /** プレビューの HTML の id の前に付ける文字。ほかの本文と同じページに出す欄（コメント）で、id を重ねないために渡す */
   previewIdPrefix?: string;
+  /** 全員が読む本文（「このサイトについて」）か。プレビューの内部リンクも、だれでも読めるノートだけに張る */
+  publicLinks?: boolean;
   userId: string;
   /** いまの原稿の本文 */
   markdown: string;
@@ -227,7 +230,11 @@ export function NoteBody({
   });
   const [updates] = useState(() =>
     previewUpdates(
-      (markdown) => renderPreview(markdown, words, t, errorMessage, previewIdPrefix),
+      (markdown) =>
+        renderPreview(markdown, words, t, errorMessage, {
+          idPrefix: previewIdPrefix,
+          publicLinks,
+        }),
       setPreview,
     ),
   );

@@ -29,6 +29,7 @@ import {
   getLoginSettings,
   getMailSettings,
   getSemanticSearchSettings,
+  getSiteGuide,
   getSiteSettings,
   getSsoSettings,
   getUsageRecordSettings,
@@ -62,6 +63,7 @@ import {
   updateMailSettings,
   updateMailTemplate,
   updateSemanticSearchSettings,
+  updateSiteGuide,
   updateSiteSettings,
   updateSsoSettings,
   updateUsageRecordSettings,
@@ -398,6 +400,29 @@ export function adminRouter(deps: AppDeps) {
               throw errors.FORBIDDEN();
             case 'changed':
               throw errors.CONFLICT({ data: { current: { message: result.current } } });
+          }
+        }),
+    },
+    siteGuide: {
+      get: os.admin.siteGuide.get.use(signedIn(deps)).handler(async ({ context, errors }) => {
+        const guide = await getSiteGuide(deps, context.viewer);
+        if (guide === 'forbidden') throw errors.FORBIDDEN();
+        return guide;
+      }),
+      update: os.admin.siteGuide.update
+        .use(signedIn(deps))
+        .handler(async ({ context, input, errors }) => {
+          const { base, ...next } = input;
+          const result = await updateSiteGuide(deps, context.viewer, next, base);
+          switch (result.kind) {
+            case 'saved':
+              return result.view;
+            case 'forbidden':
+              throw errors.FORBIDDEN();
+            case 'changed':
+              throw errors.CONFLICT({ data: { current: result.current } });
+            case 'too_complex':
+              throw errors.BODY_TOO_COMPLEX();
           }
         }),
     },

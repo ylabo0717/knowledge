@@ -6,6 +6,7 @@ import { segmentLink } from '../../styles';
 /** 全体設定の画面と、タブの名前（SettingsTabs の page）のキー */
 const pages = [
   ['general', '/admin/settings'],
+  ['siteGuide', '/admin/settings/about'],
   ['announcement', '/admin/settings/announcement'],
   ['login', '/admin/settings/login'],
   ['sso', '/admin/settings/sso'],

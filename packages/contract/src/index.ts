@@ -1798,6 +1798,18 @@ export const announcementSettingsInput = z.object({
     .max(ANNOUNCEMENT_MAX_LENGTH, `お知らせは ${ANNOUNCEMENT_MAX_LENGTH} 文字までです`),
 });
 
+/** 入力する案内（「このサイトについて」）の、1 つの言語の本文。空にすると何も書いていないページになるので断る */
+const siteGuideMarkdown = markdownInput.refine((text) => text.trim() !== '', '本文が空です');
+
+/** 入力する案内。日本語と英語をまとめて送る */
+export const siteGuideInput = z.object({ ja: siteGuideMarkdown, en: siteGuideMarkdown });
+
+/** 案内の本文（Markdown） */
+const siteGuideTexts = z.object({ ja: z.string(), en: z.string() });
+
+/** 管理画面で変える案内。defaults は初期の文面（ひな形） */
+export const siteGuideSettings = siteGuideTexts.extend({ defaults: siteGuideTexts });
+
 /** 全員に出すお知らせ */
 export const announcement = z.object({
   /** 文を変えるたびに新しくなる。画面が、読む人が閉じたお知らせを見分ける */
@@ -1911,6 +1923,7 @@ export const adminUser = userSummary.extend({
  * settings.sso_changed（SSO の設定を変えた）なら targetId は null で、detail は変えたあとの設定（JSON、クライアントシークレットは含まない）。
  * settings.semantic_search_changed（意味検索の設定を変えた）なら targetId は null で、detail は変えたあとの設定（JSON）。
  * settings.announcement_changed（お知らせを変えた）なら targetId は null で、detail は変えたあとの文（JSON の message。空ならやめた）。
+ * settings.site_guide_changed（「このサイトについて」の案内を変えた）なら targetId は null で、detail は変えたあとの日本語と英語の本文（JSON の ja と en）。
  * settings.usage_records_changed（利用の記録の残し方を変えた）なら targetId は null で、detail は変えたあとの設定（JSON）。
  * settings.mail_template_changed（メールの文面を変えた）なら targetId は null で、detail は種類（kind）と変えたあとの文面（JSON）。
  * webhook.created・webhook.deleted・webhook.secret_rotated（Webhook の送り先を足した・消した・署名に使う秘密の値を交換した）なら targetId は送り先の ID で、detail は URL のオリジン（パスとクエリーは含まない）。
@@ -1937,6 +1950,7 @@ export const auditLog = z.object({
     'settings.sso_changed',
     'settings.semantic_search_changed',
     'settings.announcement_changed',
+    'settings.site_guide_changed',
     'settings.usage_records_changed',
     'webhook.created',
     'webhook.deleted',
@@ -3327,6 +3341,19 @@ const announcementChanged = {
   data: z.object({ current: announcementSettings }),
 } as const;
 
+/** 見ていたあとに、ほかの管理者が変えた案内 */
+const siteGuideChanged = {
+  status: 409,
+  message:
+    '案内は、ほかの画面で変更されています。最新の内容を確認してから、もう一度送信してください。',
+  data: z.object({ current: siteGuideSettings }),
+} as const;
+
+const siteGuideTooComplex = {
+  ...errors.BODY_TOO_COMPLEX,
+  message: '案内が長すぎるか複雑すぎるため、保存できませんでした。短くしてください。',
+};
+
 /** 見ていたあとに、ほかの管理者が変えた利用の記録の設定 */
 const usageRecordSettingsChanged = {
   status: 409,
@@ -4626,7 +4653,7 @@ export const contract = {
       path: '/preview',
       summary: '本文のプレビュー',
       description:
-        '送った Markdown を、公開するとき（POST /notes/{id}/publish）と同じ変換で無害化した HTML にして返す。公開したときの見た目を公開する前に確かめるためのもので、何も保存しない。本文の [[タイトル]] は、送った人に読める公開したノートへのリンクにし、見つからなければその題で新しいノートを書くリンクにする。ノートの URL へのリンク（[表示名](/notes/{id})）は、書いたままのリンクにする（同じ題のほかのノートに切り替えない）。@ユーザー名 は、有効な人ならその人のページへのリンクにする（プレビューではだれにも知らせない）。変換が時間の上限までに終わらなければ 422 BODY_TOO_COMPLEX（そのまま公開しても同じ理由で断られる）。idPrefix を送ると、HTML の id（見出し・脚注・図）とそれを指すページの中のリンクの前に付ける（コメントの書く欄のように、ほかの本文と同じページに出すとき。英数字・-・_ だけ）',
+        '送った Markdown を、公開するとき（POST /notes/{id}/publish）と同じ変換で無害化した HTML にして返す。公開したときの見た目を公開する前に確かめるためのもので、何も保存しない。本文の [[タイトル]] は、送った人に読める公開したノートへのリンクにし、見つからなければその題で新しいノートを書くリンクにする。ノートの URL へのリンク（[表示名](/notes/{id})）は、書いたままのリンクにする（同じ題のほかのノートに切り替えない）。@ユーザー名 は、有効な人ならその人のページへのリンクにする（プレビューではだれにも知らせない）。変換が時間の上限までに終わらなければ 422 BODY_TOO_COMPLEX（そのまま公開しても同じ理由で断られる）。idPrefix を送ると、HTML の id（見出し・脚注・図）とそれを指すページの中のリンクの前に付ける（コメントの書く欄のように、ほかの本文と同じページに出すとき。英数字・-・_ だけ）。publicLinks が true なら、[[タイトル]] は、だれでも読める公開したノートだけへのリンクにする（「このサイトについて」の案内を保存するときと同じ）',
       tags: ['notes'],
     })
     .errors({
@@ -4641,6 +4668,7 @@ export const contract = {
           .string()
           .regex(/^[A-Za-z0-9_-]{1,64}$/)
           .optional(),
+        publicLinks: z.boolean().optional(),
       }),
     )
     .output(z.object({ html: z.string() })),
@@ -4889,12 +4917,12 @@ export const contract = {
       path: '/site-guide',
       summary: 'このサイトについて',
       description:
-        'このサイトの目的、書いてほしいこと、書かないことなどの案内を、画面に出す html で返す。題は含まない',
+        'このサイトの目的、書いてほしいこと、書かないことなどの案内を、画面に出す html で返す。題は含まない。updatedAt は管理者が最後に変えた日時で、その言語が初期の文面のままなら null',
       tags: ['manual'],
     })
     .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
     .input(z.object({ locale }))
-    .output(z.object({ html: z.string() })),
+    .output(z.object({ html: z.string(), updatedAt: z.iso.datetime({ offset: true }).nullable() })),
 
   announcement: sessionOnly
     .route({
@@ -6072,6 +6100,36 @@ export const contract = {
           }),
         )
         .output(announcementSettings),
+    },
+
+    siteGuide: {
+      get: adminOnly
+        .route({
+          method: 'GET',
+          path: '/admin/settings/site-guide',
+          summary: '案内（このサイトについて）の本文（管理）',
+          description: `「このサイトについて」（GET /site-guide）に出す案内の、日本語と英語の Markdown を返す。変えていない言語は初期の文面。defaults はどちらの言語も初期の文面。${ADMIN_ONLY}`,
+          tags: ['admin'],
+        })
+        .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+        .output(siteGuideSettings),
+
+      update: adminOnly
+        .route({
+          method: 'PATCH',
+          path: '/admin/settings/site-guide',
+          summary: '案内（このサイトについて）の変更（管理）',
+          description: `「このサイトについて」に出す案内を、日本語と英語をまとめて変え、変えたあとの本文を返す。ノートと同じ Markdown で、保存したときにノートの公開と同じ変換で HTML にする（@ユーザー名 のリンクも同じだが、呼んだ人には知らせない。[[タイトル]] などのノートへのリンクは、だれでも読める公開したノートだけを指す）。初期の文面（defaults）と同じ本文を送った言語は、初期の文面に戻る。空の本文は 400。本文に書いたファイル（/files/{id}/…）は、変える人が自分でアップロードしたものなら、ログインした全員が読めるようになる。base に、変えるもとにした本文を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの本文を添える。もう送った内容になっていれば、base が違っても 200。変換が時間の上限までに終わらなければ 422 BODY_TOO_COMPLEX で、何も変えない。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
+          tags: ['admin'],
+        })
+        .errors({
+          UNAUTHORIZED: errors.UNAUTHORIZED,
+          FORBIDDEN: errors.FORBIDDEN,
+          CONFLICT: siteGuideChanged,
+          BODY_TOO_COMPLEX: siteGuideTooComplex,
+        })
+        .input(siteGuideInput.extend({ base: siteGuideTexts }))
+        .output(siteGuideSettings),
     },
 
     usageRecords: {

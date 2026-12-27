@@ -1,3 +1,4 @@
+import type { AttachmentWriter } from './attachment.js';
 import type { Locale } from './locale.js';
 
 /**
@@ -72,3 +73,22 @@ Admins can read "Private" notes too.
 If you're not sure how to do something, see [Help](/help). If this page doesn't answer your question, ask an admin.
 `,
 };
+
+/** 管理者が書いた案内の、1 つの言語の分 */
+export interface SiteGuideText {
+  markdown: string;
+  /** 保存したときに変換した HTML */
+  html: string;
+  /** 変えた日時（ISO 8601）。設定は JSON で保存するので、文字列で持つ */
+  updatedAt: string;
+}
+
+/** 管理者が書いた案内。ひな形のままの言語は texts に入れず、ひな形をあとで直したときに、直したものを使う */
+export interface SiteGuide {
+  texts: Partial<Record<Locale, SiteGuideText>>;
+  /**
+   * 本文に書き入れたことのあるファイルと、書き入れた人。上げた人が自分で書き入れたファイルだけを、ログインした人に読ませる（ノートと同じ）。
+   * 本文から外しても残す。ほかの管理者が貼り直したときに、また読めるようにするため（いま使うものは siteGuideFiles）
+   */
+  files: AttachmentWriter[];
+}
