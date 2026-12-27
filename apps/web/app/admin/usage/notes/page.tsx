@@ -20,7 +20,7 @@ import { EmptyState } from '../../../empty-state';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { columnHeader, numberCell, numberColumnHeader, rowHeader } from '../../../styles';
 import { LongTable } from '../long-table';
-import { dayBefore, Panel, Periods, Tabs, Tile } from '../parts';
+import { dayBefore, FixedSummary, Panel, Periods, Tabs, Tile } from '../parts';
 import { ThemeTable } from './theme-table';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -84,8 +84,10 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
       <Tabs page={PAGE} view={view} />
-      <Tiles content={now} before={before} />
-      <Periods page={PAGE} view={view} series={series} />
+      <FixedSummary range={now} recordedSince={series.recordedSince}>
+        <Tiles content={now} before={before} />
+      </FixedSummary>
+      <Periods cutoff={now.to} page={PAGE} view={view} series={series} />
       <Panel title={t('themes.title')} note={t('themes.note')}>
         {now.tags.items.length === 0 ? (
           <EmptyState>{t('themes.empty')}</EmptyState>

@@ -19,7 +19,7 @@ import { EmptyState } from '../../../empty-state';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { Bars, StackedColumns } from '../charts';
 import { Cohorts, Features, PeoplePerCount, Stumbles } from '../panels';
-import { dayBefore, Panel, Periods, periodNames, Tabs, Tile } from '../parts';
+import { dayBefore, FixedSummary, Panel, Periods, periodNames, Tabs, Tile } from '../parts';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -78,13 +78,15 @@ async function Write({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
       <Tabs page={PAGE} view={view} />
-      <Tiles
-        distribution={distribution}
-        writing={now}
-        before={writingBefore}
-        recordedSince={series.recordedSince}
-      />
-      <Periods page={PAGE} view={view} series={series} />
+      <FixedSummary range={distribution.recent} recordedSince={series.recordedSince}>
+        <Tiles
+          distribution={distribution}
+          writing={now}
+          before={writingBefore}
+          recordedSince={series.recordedSince}
+        />
+      </FixedSummary>
+      <Periods cutoff={distribution.recent.to} page={PAGE} view={view} series={series} />
       <Panel title={t('growth.title')} note={t('growth.note')}>
         <StackedColumns
           slim

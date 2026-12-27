@@ -95,15 +95,35 @@ export function Tabs({ page, view }: { page: UsagePage; view: UsageView }) {
   );
 }
 
+export function FixedSummary({
+  range,
+  recordedSince,
+  children,
+}: {
+  range: { from: string; to: string };
+  recordedSince: string;
+  children: ReactNode;
+}) {
+  const { fixedPeriod } = useUsageWords();
+  return (
+    <>
+      <p className="mt-4 text-meta">{fixedPeriod(range, recordedSince)}</p>
+      {recordedSince <= range.to && children}
+    </>
+  );
+}
+
 /** 推移の単位と期間を選ぶ */
 export function Periods({
   page,
   view,
   series,
+  cutoff,
 }: {
   page: UsagePage;
   view: UsageView;
   series: UsageSeries;
+  cutoff: string;
 }) {
   const t = useTranslations('UsageParts');
   const { rangeLabel, unitLabel } = useUsageWords();
@@ -112,6 +132,7 @@ export function Periods({
   const [first, last] = [series.points[0], series.points.at(-1)];
   return (
     <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 text-meta">
+      <span>{t('units')}</span>
       <nav aria-label={t('units')} className={segments}>
         {USAGE_UNITS.map((unit) => (
           <Link
@@ -144,6 +165,10 @@ export function Periods({
           </Link>
         )}
       </nav>
+      <div className="basis-full text-muted">
+        {t('scope')}{' '}
+        {page === '/admin/usage/notes' ? t('topics') : last && last.to > cutoff && t('ongoing')}
+      </div>
     </div>
   );
 }

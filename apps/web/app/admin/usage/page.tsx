@@ -27,7 +27,7 @@ import {
 } from '../../styles';
 import { Bars, RateLines, StackedColumns } from './charts';
 import { Cohorts } from './panels';
-import { dayBefore, Panel, Periods, periodNames, Tabs, Tile } from './parts';
+import { dayBefore, FixedSummary, Panel, Periods, periodNames, Tabs, Tile } from './parts';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -81,14 +81,16 @@ async function Usage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
       <Tabs page="/admin/usage" view={view} />
-      <Tiles
-        distribution={distribution}
-        // 前の 28 日がまるごと記録にあるときだけ比べる
-        before={before.recent.from >= active.recordedSince ? before : null}
-        frequency={now.metric === 'frequency' ? now.points[0] : undefined}
-        retention={retention}
-      />
-      <Periods page="/admin/usage" view={view} series={active} />
+      <FixedSummary range={recent} recordedSince={active.recordedSince}>
+        <Tiles
+          distribution={distribution}
+          // 前の 28 日がまるごと記録にあるときだけ比べる
+          before={before.recent.from >= active.recordedSince ? before : null}
+          frequency={now.metric === 'frequency' ? now.points[0] : undefined}
+          retention={retention}
+        />
+      </FixedSummary>
+      <Periods cutoff={recent.to} page="/admin/usage" view={view} series={active} />
       <Panel title={t('growth.title')} note={t('growth.note')}>
         <StackedColumns
           slim

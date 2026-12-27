@@ -134,3 +134,18 @@ it('つまずきを、起きたこととわけで書く。知らない操作と�
     why: 'NEW',
   });
 });
+
+describe('28 日集計の記録範囲', () => {
+  const range = { from: '2026-11-29', to: '2026-12-26' };
+  it('初日は前日までの数値を実測の 0 と区別する', () => {
+    expect(inJapanese.fixedPeriod(range, '2026-12-27')).toBe(
+      '28 日集計（2026/11/29〜12/26）は記録なし。記録開始は2026/12/27です。',
+    );
+  });
+  it('集計期間の途中から記録があるときは初日を示す', () => {
+    expect(inJapanese.fixedPeriod(range, '2026-12-26')).toContain('2026/12/26からの記録のみ');
+  });
+  it('全期間を記録していれば集計期間だけを示す', () => {
+    expect(inEnglish.fixedPeriod(range, range.from)).toBe('28-day totals (Nov 29 – Dec 26, 2026)');
+  });
+});
