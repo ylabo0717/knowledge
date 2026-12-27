@@ -277,6 +277,12 @@ describe('openTasksOf', () => {
     ]);
   });
 
+  it.each(['-\n  準備\n  - [ ] 会場', '- 準備\n\n  -\n    - [ ] 会場'])(
+    '空の項目を挟んでも親の名前を残す（%s）',
+    (body) => {
+      expect(openTasksOf(body)).toMatchObject([{ text: '会場', parent: '準備' }]);
+    },
+  );
   const taskTexts = (body: string) => openTasksOf(body).map(({ text }) => text);
 
   it('記号がとても多い文も返す', () => {

@@ -528,10 +528,17 @@ export function openTasksOf(body: string): OpenTask[] {
     if (open.length === 0 && /^ {0,3}#{1,6}(?: |$)/.test(rest)) {
       heading = taskText(rest.replace(/^ *#+/, '').trimEnd().replace(/ #+$/, ''));
     }
-    if (item?.kind !== 'list') continue;
+    if (item?.kind !== 'list') {
+      const enclosing = open.at(-1);
+      if (inParagraph && enclosing?.kind === 'list' && !parents.has(enclosing)) {
+        const label = taskText(rest);
+        if (label) parents.set(enclosing, label);
+      }
+      continue;
+    }
     const text = OPEN_TASK.exec(rest)?.[1];
     const name = taskText(text ?? rest.replace(/^\[[xX]\]\s+/, ''));
-    parents.set(item, name);
+    if (name) parents.set(item, name);
     if (text === undefined) continue;
     const ancestor = open.slice(0, -1).findLast((container) => parents.has(container));
     const parent = ancestor && parents.get(ancestor);

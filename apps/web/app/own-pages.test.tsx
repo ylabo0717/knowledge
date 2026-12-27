@@ -47,7 +47,7 @@ const api = {
         { id: 'n-2', title: '', provisionalTitle: null },
       ],
     }),
-    tasks: async () => ({
+    tasks: vi.fn(async (_input: { tag?: string }) => ({
       notes: [
         {
           id: 'n-1',
@@ -69,8 +69,8 @@ const api = {
           ],
         },
       ],
-      nextCursor: null,
-    }),
+      nextCursor: 'more',
+    })),
   },
   users: {
     get: async ({ handle }: { handle: string }) => ({
@@ -198,7 +198,12 @@ it('未完了タスクの一覧は、ノートを ul の直下の li に並べ�
 
 it('タスクを選んでも絞ったタグを保ち、全件にも戻れる', async () => {
   const html = await htmlOf(<OpenTasksPage searchParams={Promise.resolve({ tag: '巡回' })} />);
-  expect(html).toContain('タグ「巡回」の絞り込みを解除');
+  expect(api.me.tasks).toHaveBeenLastCalledWith(expect.objectContaining({ tag: '巡回' }));
+  expect(html).toContain('タグ「巡回」の絞り込みを外す');
+  expect(html).toContain(`href="/me/notes?tag=${encodeURIComponent('巡回')}"`);
+  expect(html).toContain(
+    `href="/me/notes/tasks?tag=${encodeURIComponent('巡回')}&amp;cursor=more"`,
+  );
   expect(html).toContain('href="/me/notes/tasks"');
   expect(html).toContain(`href="/me/notes/n-1?tag=${encodeURIComponent('巡回')}#task-3-17"`);
 });

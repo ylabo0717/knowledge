@@ -1972,7 +1972,7 @@
     "unpinFailed": "ピン留めを外せませんでした。通信状況を確認して、もう一度押してください。"
   },
   "Tasks": {
-    "clearTag": "タグ「{tag}」の絞り込みを解除",
+    "clearTag": "タグ「{tag}」の絞り込みを外す",
     "count": "未完了 {count} 件",
     "quoted": "引用",
     "continuation": "続き　{text}",
