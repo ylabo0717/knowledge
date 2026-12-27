@@ -1390,6 +1390,7 @@ describe('管理（/admin）', () => {
       expect(await (await save(written, defaults)).json()).toEqual({ ...saved, defaults });
       expect(await shown('ja')).toEqual({
         html: `<p>${saved.ja}</p>`,
+        markdown: saved.ja,
         updatedAt: now.toISOString(),
       });
       expect(await shown('en')).toMatchObject({ updatedAt: null });
