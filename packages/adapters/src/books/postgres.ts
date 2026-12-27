@@ -8,10 +8,12 @@ import type {
   BookUpdateResult,
   KeyedBook,
   NewBook,
+  TransferPreview,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import { and, asc, desc, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
+import { selectedBooks } from '../notes/transfer.js';
 import { containsTerm } from '../search/contains-term.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
 import { canTransferOutline } from './transfer.js';
@@ -201,7 +203,7 @@ export async function transferPublicBooks(
   tx: Tx,
   fromId: string,
   toId: string,
-  expected: number,
+  expected: TransferPreview,
   readable: SQL,
 ) {
   const rows = await tx
@@ -210,8 +212,9 @@ export async function transferPublicBooks(
     .where(and(eq(books.ownerId, fromId), eq(books.visibility, 'public')))
     .orderBy(asc(books.id))
     .for('no key update');
-  if (rows.length !== expected) return 'transfer_changed' as const;
-  const ids = rows.map((row) => row.id);
+  const chosen = selectedBooks(rows, expected);
+  if (!chosen || chosen.length !== expected.books) return 'transfer_changed' as const;
+  const ids = chosen.map((row) => row.id);
   if (ids.length) {
     // 本をロックしてから目次を読み、直前の変更も検査する
     const outlines = await tx

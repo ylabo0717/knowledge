@@ -44,6 +44,14 @@ const transferPreview = z.object({
   books: z.number().int().nonnegative(),
 });
 
+/** 選んだ項目を実行時にも照合する。空の選択を全件として扱わない */
+const transferSelection = z.object({
+  noteNumbers: z.array(z.number().int().positive()),
+  bookIds: z.array(z.guid()),
+  totalNotes: z.number().int().nonnegative(),
+  totalBooks: z.number().int().nonnegative(),
+});
+
 /** 入力で受け取る日（日本時間の暦の日、YYYY-MM-DD） */
 export const dayInput = z.iso.date().refine(inDateRange, DATE_RANGE);
 
@@ -5959,7 +5967,9 @@ export const contract = {
         .route({
           method: 'GET',
           path: '/admin/users/{id}/transfer-preview',
-          summary: '無効のユーザーから引き継ぐ対象の件数（管理）',
+          summary: '無効のユーザーから引き継げるノートと本（管理）',
+          description:
+            'ノート番号と公開中の題、未公開の変更の有無、公開中の本を返す。通常の閲覧権限がないノートの題は null。',
           tags: ['admin'],
         })
         .errors({
@@ -5969,13 +5979,24 @@ export const contract = {
           USER_NOT_DISABLED: errors.USER_NOT_DISABLED,
         })
         .input(z.object({ id: z.string() }))
-        .output(transferPreview),
+        .output(
+          transferPreview.extend({
+            notes: z.array(
+              z.object({
+                number: z.number().int().positive(),
+                title: z.string().nullable(),
+                changed: z.boolean(),
+              }),
+            ),
+            publicBooks: z.array(z.object({ id: z.guid(), title: z.string() })),
+          }),
+        ),
       transferNotes: recentAdminOnly
         .route({
           method: 'POST',
           path: '/admin/users/{id}/transfer-notes',
           summary: '無効のユーザーのノートの引き継ぎ（管理）',
-          description: `無効のユーザーが持ち主のノートを、ユーザー名 to の人に引き継ぎ、引き継いだ数（count）を返す。transfer-preview で確認した件数を expected に指定すると、公開中の本も引き継ぎ、冊数（books）を返す。件数が違えば移さず 409 TRANSFER_CHANGED。引き継ぐ人が目次をすべて読めないときは本もノートも移さず 409 BOOK_TRANSFER_DENIED。引き継いだ人が持ち主になり、書きかけの下書きと過去の版も読めて、編集・公開範囲の変更・ゴミ箱への移動ができる。過去の版の書いた人は変えない。引き継ぐのは、公開したことのある公開ノートと指定した人だけのノート。非公開・未公開・ゴミ箱のノートは、もとの持ち主のまま残す。どちらの人にも知らせない。1 件でも引き継いだら監査ログ（GET /admin/audit-logs）に残す。もう引き継ぐノートがなければ count が 0。取り消す操作はない。いない人は 404 USER_NOT_FOUND。無効でない人は 409 USER_NOT_DISABLED。引き継ぐ人がいないか、有効でなければ 422 NEW_OWNER_NOT_FOUND。${RECENT_LOGIN}。${ADMIN_ONLY}`,
+          description: `無効のユーザーが持ち主のノートを、ユーザー名 to の人に引き継ぎ、引き継いだ数（count）を返す。transfer-preview で確認した件数を expected に指定すると、公開中の本も引き継ぎ、冊数（books）を返す。expected.selection を付けると noteNumbers・bookIds で選んだものだけを移す。totalNotes・totalBooks は確認時の全件数、count・changed・books は選択分の件数。空、重複、対象外、件数違いなら移さず 409 TRANSFER_CHANGED。引き継ぐ人が目次をすべて読めないときは本もノートも移さず 409 BOOK_TRANSFER_DENIED。引き継いだ人が持ち主になり、書きかけの下書きと過去の版も読めて、編集・公開範囲の変更・ゴミ箱への移動ができる。過去の版の書いた人は変えない。引き継ぐのは、公開したことのある公開ノートと指定した人だけのノート。非公開・未公開・ゴミ箱のノートは、もとの持ち主のまま残す。どちらの人にも知らせない。1 件でも引き継いだら監査ログ（GET /admin/audit-logs）に残す。もう引き継ぐノートがなければ count が 0。取り消す操作はない。いない人は 404 USER_NOT_FOUND。無効でない人は 409 USER_NOT_DISABLED。引き継ぐ人がいないか、有効でなければ 422 NEW_OWNER_NOT_FOUND。${RECENT_LOGIN}。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
@@ -5987,7 +6008,15 @@ export const contract = {
           BOOK_TRANSFER_DENIED: errors.BOOK_TRANSFER_DENIED,
           TRANSFER_CHANGED: errors.TRANSFER_CHANGED,
         })
-        .input(z.object({ id: z.string(), to: z.string(), expected: transferPreview.optional() }))
+        .input(
+          z.object({
+            id: z.string(),
+            to: z.string(),
+            expected: transferPreview
+              .extend({ selection: transferSelection.optional() })
+              .optional(),
+          }),
+        )
         .output(z.object({ count: z.number().int(), books: z.number().int().optional() })),
     },
 

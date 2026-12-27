@@ -978,6 +978,15 @@ export interface TagCountQuery {
 }
 
 export interface TransferPreview {
+  /** 指定がなければ従来どおり全件。指定時は count・changed・books は選択分だけの数 */
+  selection?:
+    | {
+        noteNumbers: number[];
+        bookIds: string[];
+        totalNotes: number;
+        totalBooks: number;
+      }
+    | undefined;
   count: number;
   changed: number;
   books: number;
@@ -1251,14 +1260,22 @@ export interface NoteRepository {
     id: string,
     decide: (current: NoteForUpdate | null) => NoteAccessDecision,
   ): Promise<Decided<NoteAccessDecision>>;
-  /** 引き継げるノート数、未公開の変更がある数、公開中の本の冊数を照合するために返す */
-  transferPreview(fromId: string): Promise<TransferPreview>;
+  /** 移管対象だけを返す。管理者が読めないノートの題は伏せ、下書きの題は使わない */
+  transferPreview(
+    fromId: string,
+    viewerId: string,
+  ): Promise<
+    TransferPreview & {
+      notes: { number: number; title: string | null; changed: boolean }[];
+      publicBooks: { id: string; title: string }[];
+    }
+  >;
   /**
    * 無効の人 fromId のノートのうち、公開したことがあり、非公開でもゴミ箱のものでもないもの（ほかの人が読んでいるもの）の持ち主を toId の人に替え、数を返す。
    * toId の人は、読める人と共同編集者の一覧から外す（持ち主はどちらにも入らないため）。先頭に留めた印は前の持ち主のものなので外す。
    * 版を書いた人・本文にファイルを書き入れた人・開いている編集セッションの人は、前の持ち主のまま残す。
    * 1 つのトランザクションで行い、1 件でも替えたら、ノートごとに変更履歴（visibility）と note.owner_changed を、全体で監査ログに detail の内容を書く。
-   * confirmed があれば公開中の本も同時に移し、本の ID は別の監査ログに残す。件数の違いは transfer_changed、目次を渡せないときは book_access_denied とし、どちらも何も書かない。
+   * confirmed があれば選択したノートと公開中の本だけを同時に移し、本の ID は別の監査ログに残す。件数の違いは transfer_changed、目次を渡せないときは book_access_denied とし、どちらも何も書かない。
    * 替えられるのは、audit の actorId がいまも有効な管理者で、fromId の人が無効で、toId の人が有効なときだけ。違えば何もせず、そのわけを返す
    */
   transferNotes(transfer: NoteTransfer): Promise<number | NoteTransferRefusal>;

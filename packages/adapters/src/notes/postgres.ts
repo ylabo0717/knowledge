@@ -94,6 +94,7 @@ import { auditRow } from '../users/audit-row.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
 import { authorNameMatches, isActiveAdmin } from '../users/postgres.js';
 import { draftCursor } from './draft-cursor.js';
+import { selectedNotes } from './transfer.js';
 
 const {
   auditLogs,
@@ -705,18 +706,31 @@ export class PostgresNoteRepository implements NoteRepository {
     });
   }
 
-  async transferPreview(fromId: string) {
-    const [counts] = await this.db
+  async transferPreview(fromId: string, viewerId: string) {
+    const items = await this.db
       .select({
-        count: sql<number>`count(*)::int`,
-        changed: sql<number>`(count(*) filter(where ${hasUnpublishedChanges}))::int`,
-        books: sql<number>`(select count(*)::int from ${books} where ${books.ownerId}=${fromId} and ${books.visibility}='public')`,
+        number: notes.number,
+        title: sql<
+          string | null
+        >`case when ${listedFor(viewerId)} then ${publishedRevisions.title} end`,
+        changed: hasUnpublishedChanges,
       })
       .from(notes)
       .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
-      .where(transferable(fromId));
-    if (!counts) throw new Error('引き継ぎ件数がありません');
-    return counts;
+      .where(transferable(fromId))
+      .orderBy(asc(notes.number));
+    const publicBooks = await this.db
+      .select({ id: books.id, title: books.title })
+      .from(books)
+      .where(and(eq(books.ownerId, fromId), eq(books.visibility, 'public')))
+      .orderBy(asc(books.id));
+    return {
+      count: items.length,
+      changed: items.filter((row) => row.changed).length,
+      books: publicBooks.length,
+      notes: items,
+      publicBooks,
+    };
   }
 
   async transferNotes({
@@ -744,13 +758,15 @@ export class PostgresNoteRepository implements NoteRepository {
       if (person(fromId)?.status !== 'disabled') return 'owner_not_disabled';
       if (person(toId)?.status !== 'active') return 'recipient_not_active';
 
-      const locked = await tx
-        .select({ id: notes.id, changed: hasUnpublishedChanges })
+      const candidates = await tx
+        .select({ id: notes.id, number: notes.number, changed: hasUnpublishedChanges })
         .from(notes)
         .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
         .where(transferable(fromId))
         .orderBy(asc(notes.id))
         .for('no key update', { of: notes });
+      const locked = selectedNotes(candidates, confirmed?.expected);
+      if (!locked) return 'transfer_changed';
       if (confirmed) {
         const { expected, to } = confirmed;
         if (
@@ -762,7 +778,7 @@ export class PostgresNoteRepository implements NoteRepository {
           tx,
           fromId,
           toId,
-          expected.books,
+          expected,
           sql`(${notes.id}=any(${sql.param(locked.map(({ id }) => id))}::uuid[]) or (${listedFor(toId)} and ${notes.publishedRevisionId} is not null))`,
         );
         if (typeof bookIds === 'string') return bookIds;

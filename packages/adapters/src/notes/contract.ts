@@ -299,6 +299,107 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await transfer(f, left.id)).toBe(0);
       });
 
+      it('選んだノートだけを別々の後任に移し、重複、対象外、移管済みを含む要求は丸ごと断る', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: '退職者', disabled: true });
+        const first = await published(f, { ownerId: left.id });
+        const second = await published(f, { ownerId: left.id });
+        const secret = await published(f, { ownerId: left.id });
+        await share(f, secret.id, 'private', []);
+        await share(f, second.id, 'restricted', [f.other.id]);
+        const preview = () => f.repository.transferPreview(left.id, f.owner.id);
+        const items = await preview();
+        expect(items.notes).toHaveLength(2);
+        const [a, b] = items.notes;
+        if (!a || !b) throw new Error('対象がありません');
+        expect(a.title).not.toBeNull();
+        expect(b.title).toBeNull();
+        const move = (numbers: number[], totalNotes: number, to = f.other) =>
+          f.repository.transferNotes({
+            fromId: left.id,
+            toId: to.id,
+            confirmed: {
+              to: to.handle,
+              expected: {
+                count: numbers.length,
+                changed: 0,
+                books: 0,
+                selection: { noteNumbers: numbers, bookIds: [], totalNotes, totalBooks: 0 },
+              },
+            },
+            audit: {
+              actorId: null,
+              action: 'user.notes_transferred',
+              targetId: left.id,
+              at: later,
+            },
+            detail: String,
+          });
+        for (const invalid of [[], [a.number, a.number], [a.number, 999999]]) {
+          expect(await move(invalid, 2)).toBe('transfer_changed');
+          expect(await ownerOf(f, first.id)).toBe(left.id);
+        }
+        expect(await move([a.number], 2)).toBe(1);
+        expect(await ownerOf(f, first.id)).toBe(f.other.id);
+        expect(await ownerOf(f, second.id)).toBe(left.id);
+        expect((await preview()).count).toBe(1);
+        expect(await move([a.number], 1)).toBe('transfer_changed');
+        expect(await move([b.number], 2)).toBe('transfer_changed');
+        expect(await move([b.number], 1, f.owner)).toBe(1);
+        expect((await preview()).count).toBe(0);
+        expect(await ownerOf(f, second.id)).toBe(f.owner.id);
+        expect(await ownerOf(f, secret.id)).toBe(left.id);
+      });
+
+      it('本だけを選んで移す。選ばなかった本も章のノートも元の人に残る', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: '退職者', disabled: true });
+        const open = await published(f, { ownerId: left.id });
+        const one = crypto.randomUUID();
+        const two = crypto.randomUUID();
+        for (const id of [one, two])
+          await f.books.create({
+            id,
+            at,
+            ownerId: left.id,
+            idempotency: null,
+            title: '同名の本',
+            emoji: null,
+            description: '',
+            visibility: 'public',
+            outline: [{ kind: 'note', id: open.id }],
+          });
+        const move = (bookIds: string[]) =>
+          f.repository.transferNotes({
+            fromId: left.id,
+            toId: f.other.id,
+            confirmed: {
+              to: f.other.handle,
+              expected: {
+                count: 0,
+                changed: 0,
+                books: bookIds.length,
+                selection: { noteNumbers: [], bookIds, totalNotes: 1, totalBooks: 2 },
+              },
+            },
+            audit: {
+              actorId: null,
+              action: 'user.notes_transferred',
+              targetId: left.id,
+              at: later,
+            },
+            detail: String,
+          });
+        expect(await move([one, one])).toBe('transfer_changed');
+        expect(await move([one, crypto.randomUUID()])).toBe('transfer_changed');
+        expect(await move([one])).toBe(0);
+        // 別のタブで残った本だけを選んでいても、確認した総数は 2 冊のまま
+        expect(await move([two])).toBe('transfer_changed');
+        expect((await f.books.findById(one))?.owner.id).toBe(f.other.id);
+        expect((await f.books.findById(two))?.owner.id).toBe(left.id);
+        expect(await ownerOf(f, open.id)).toBe(left.id);
+      });
+
       it('確認した件数が一致したときだけ本も移し、引き継ぐ人が読めない章の ID と見出しを渡さない', async () => {
         const f = await create();
         const left = await f.addUser({ displayName: '退職した人', disabled: true });
@@ -328,8 +429,8 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
             { kind: 'note', id: restricted.id },
           ],
         });
-        const expected = await f.repository.transferPreview(left.id);
-        expect(expected).toEqual({ count: 1, changed: 0, books: 1 });
+        const expected = await f.repository.transferPreview(left.id, f.other.id);
+        expect(expected).toMatchObject({ count: 1, changed: 0, books: 1, publicBooks: [{ id }] });
         const move = (books: number) =>
           f.repository.transferNotes({
             fromId: left.id,
@@ -374,7 +475,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect((await f.books.findById(id))?.outline).toEqual(kept);
         expect((await f.books.findById(id))?.owner.id).toBe(f.other.id);
         expect(await ownerOf(f, hidden.id)).toBe(left.id);
-        expect(await f.repository.transferPreview(left.id)).toEqual({
+        expect(await f.repository.transferPreview(left.id, f.other.id)).toMatchObject({
           count: 0,
           changed: 0,
           books: 0,

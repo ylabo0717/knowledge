@@ -81,6 +81,7 @@ import { commentVersion } from '../comments/version.js';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { isActive, isActiveAdmin, type MemoryUserRepository } from '../users/memory.js';
 import { draftCursor } from './draft-cursor.js';
+import { selectedBooks, selectedNotes } from './transfer.js';
 
 /** 版。作った時点の下書きを写したもの */
 interface RevisionRow extends Omit<Revision, 'author'> {
@@ -1015,19 +1016,27 @@ export class MemoryNoteRepository implements NoteRepository {
     const books = [...this.users.bookRows.values()].filter(
       (book) => book.ownerId === fromId && book.visibility === 'public',
     );
-    return {
-      shared,
-      books,
-      preview: {
-        count: shared.length,
-        changed: shared.filter((row) => this.draftOf(row).hasUnpublishedChanges).length,
-        books: books.length,
-      },
-    };
+    return { shared, books };
   }
 
-  async transferPreview(fromId: string) {
-    return this.transferTargets(fromId).preview;
+  async transferPreview(fromId: string, viewerId: string) {
+    const { shared, books } = this.transferTargets(fromId);
+    const notes = shared
+      .map((row) => ({
+        number: row.number,
+        title: this.publishedNote(row.id, viewerId)?.note.title ?? null,
+        changed: this.draftOf(row).hasUnpublishedChanges,
+      }))
+      .sort((a, b) => a.number - b.number);
+    return {
+      count: notes.length,
+      changed: notes.filter((row) => row.changed).length,
+      books: books.length,
+      notes,
+      publicBooks: books
+        .map(({ id, title }) => ({ id, title }))
+        .sort((a, b) => a.id.localeCompare(b.id)),
+    };
   }
 
   async transferNotes({
@@ -1045,13 +1054,18 @@ export class MemoryNoteRepository implements NoteRepository {
     const to = await this.users.findById(toId);
     if (to === null || !isActive(to)) return 'recipient_not_active';
 
-    const { shared, books, preview } = this.transferTargets(fromId);
+    const targets = this.transferTargets(fromId);
+    const shared = selectedNotes(targets.shared, confirmed?.expected);
+    if (!shared) return 'transfer_changed';
     if (confirmed) {
       const { expected, to: handle } = confirmed;
+      const books = selectedBooks(targets.books, expected);
       if (
-        expected.count !== preview.count ||
-        expected.changed !== preview.changed ||
-        expected.books !== preview.books
+        !books ||
+        expected.count !== shared.length ||
+        expected.changed !==
+          shared.filter((row) => this.draftOf(row).hasUnpublishedChanges).length ||
+        expected.books !== books.length
       )
         return 'transfer_changed';
       if (books.length) {

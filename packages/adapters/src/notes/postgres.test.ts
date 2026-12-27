@@ -891,7 +891,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         updatedAt: at,
       });
       await testDb.sql`update users set status='disabled' where id=${owner.id}`;
-      const expected = await repository.transferPreview(owner.id);
+      const expected = await repository.transferPreview(owner.id, heir.id);
       expect(expected).toMatchObject({ count: 1, books: 1 });
       const transfer = (books: number) =>
         repository.transferNotes({
