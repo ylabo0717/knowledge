@@ -348,7 +348,7 @@ export const insertItems = (t: Words<'BodyEditor'>): readonly InsertItem[] => [
   {
     label: t('items.stuck.label'),
     detail: t('items.stuck.detail'),
-    aliases: ['template', 'ひながた', 'はまった', 'エラー', 'troubleshooting'],
+    aliases: ['template', 'ひながた', 'はまったこと', 'エラー', 'troubleshooting'],
     kind: 'markdown',
     text: t('items.stuck.text'),
     block: true,

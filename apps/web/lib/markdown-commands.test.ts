@@ -258,6 +258,7 @@ describe('挿入の候補を開く場所', () => {
     ]);
     expect(labels(complete('/原因«»'))).toEqual(['ひな形：ハマったこと']);
     expect(labels(complete('/試してみた«»'))).toEqual(['ひな形：やってみた']);
+    expect(labels(complete('/はまったこと«»'))).toEqual(['ひな形：ハマったこと']);
   });
 
   it('当たる候補がなければ開かない（行頭に書いたパス）', () => {
