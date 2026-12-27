@@ -638,8 +638,12 @@ function CommentHtml({
 /** Markdown の解釈は表示とそろえ、リンクの文字と画像の説明を読む。長文でも本文全体や行き先を取り出さない */
 function commentExcerpt(body: HTMLElement) {
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    // 数式は MathML の文字を残し、同じ式の TeX 原文（annotation）は重ねて読まない。
     acceptNode: (node) =>
-      node instanceof Element && node.matches('[hidden], [aria-hidden="true"], script, style')
+      node instanceof Element &&
+      node.matches(
+        '[hidden], [aria-hidden="true"], script, style, annotation, annotation-xml, .sr-only, button, svg',
+      )
         ? NodeFilter.FILTER_REJECT
         : NodeFilter.FILTER_ACCEPT,
   });

@@ -186,16 +186,18 @@ it('トップの「フォロー中」が見えたら、フォロー中の新着�
   expect(api.sent).toEqual([{ read: { followedThrough: 7 } }]);
 });
 
-it.each(['comment', 'reply', 'mention'] as const)(
+it.each(['comment', 'reply', 'mention', 'like'] as const)(
   '同じ人が同じノートに書いた内容を通知のリンクで区別できる（%s）',
   async (kind) => {
-    api.items = ['南館', '東館'].map((excerpt) => ({
+    const excerpts = ['南館', '東館'];
+    api.items = excerpts.map((excerpt, index) => ({
       id: excerpt,
-      commentId: excerpt,
+      commentId: `c-${index}`,
       at: like.at,
       read: false,
       note: like.note,
       kind,
+      count: 2,
       onComment: true,
       actor: { id: 'u', handle: 'sato', displayName: '佐藤', disabled: false },
       actorType: 'human',
@@ -203,15 +205,14 @@ it.each(['comment', 'reply', 'mention'] as const)(
       excerpt,
     }));
     await act(async () => bell()?.click());
-    const links = [...document.querySelectorAll('a')].map((a) => a.textContent);
-    const times = [...document.querySelectorAll('time')];
-    expect(times).toHaveLength(2);
-    for (const time of times) {
-      expect(time.closest('[aria-hidden="true"]')).not.toBeNull();
-      expect(links).toContainEqual(expect.stringContaining(time.title));
+    for (const [index, excerpt] of excerpts.entries()) {
+      const link = document.querySelector(`a[href="/notes/n-1?comment=c-${index}"]`);
+      const time = link?.parentElement?.querySelector('time');
+      expect(time?.closest('[aria-hidden="true"]')).toBeTruthy();
+      expect(link?.textContent).toContain(time?.title);
+      expect(link?.textContent).toContain(excerpt);
+      expect(link?.nextElementSibling?.getAttribute('aria-hidden')).toBe('true');
     }
-    for (const excerpt of ['南館', '東館'])
-      expect(links).toContainEqual(expect.stringContaining(excerpt));
   },
 );
 
