@@ -16,8 +16,15 @@ export const settingsKey = ({
   searchParaphrases,
   fileMaxMib,
   uploadQuotaGib,
+  showProfileEmail,
 }: SiteSettings) =>
-  JSON.stringify([defaultEditorMode, searchParaphrases, fileMaxMib, uploadQuotaGib]);
+  JSON.stringify([
+    defaultEditorMode,
+    searchParaphrases,
+    fileMaxMib,
+    uploadQuotaGib,
+    showProfileEmail,
+  ]);
 
 /**
  * 1 つのフォームから管理画面の設定（全体設定・ログインの設定）を保存する関数を作る。opened は開いたときの設定で、keyOf は変えられる値を

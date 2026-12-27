@@ -750,7 +750,88 @@ describe('管理（/admin）', () => {
     searchParaphrases: [],
     fileMaxMib: 100,
     uploadQuotaGib: null,
+    showProfileEmail: false,
   };
+
+  it('メールアドレスの公開を切り替えると、画面とトークンの両方に反映される', async () => {
+    const s = setup();
+    const admin = await s.session('admin', 'admin');
+    const member = await s.session('member');
+    const reader = s.token('reader', { scopes: ['notes:read'] });
+    const adminToken = s.token('owner', { role: 'admin' });
+    const email = async (auth: string) => {
+      const res = await s.request('/users/member', auth);
+      expect(res.status).toBe(200);
+      return (await res.json()).email;
+    };
+    const address = 'member@example.com';
+    expect(await email(member.cookie)).toBe(address);
+    expect(await email(admin.cookie)).toBe(address);
+    expect(await email(adminToken)).toBeNull();
+    expect(await email(reader)).toBeNull();
+    const own = await s.request('/users/reader', reader);
+    expect(own.status).toBe(200);
+    expect(await own.json()).toMatchObject({ email: 'reader@example.com' });
+    const other = await s.session('other');
+    const shared = { ...initialSettings, showProfileEmail: true };
+    for (const [base, next] of [
+      [initialSettings, shared],
+      [shared, initialSettings],
+    ] as const) {
+      const res = await s.request('/admin/settings', admin.cookie, { ...next, base });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual(next);
+      for (const auth of [other.cookie, reader, adminToken]) {
+        expect(await email(auth)).toBe(next.showProfileEmail ? address : null);
+      }
+      expect(await email(admin.cookie)).toBe(address);
+      expect(await email(member.cookie)).toBe(address);
+    }
+  });
+
+  it('人・タグ・ノートのミュートは本人だけに見え、相手・第三者・管理者に見えない', async () => {
+    const s = setup();
+    const alice = s.token('alice');
+    const bob = s.token('bob');
+    const other = await s.session('other');
+    const admin = await s.session('admin', 'admin');
+    const id = await s.publishedNote(bob, 'public');
+    for (const path of ['users/bob', 'tags/csv', `notes/${id}`]) {
+      const res = await s.app.request(`/api/v1/${path}/mute`, {
+        method: 'PUT',
+        headers: { authorization: alice },
+      });
+      expect(res.status).toBe(200);
+    }
+    const read = async (path: string, auth: string) => {
+      const res = await s.request(path, auth);
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    expect(await read('/me/follows', alice)).toMatchObject({
+      mutedAuthors: [{ handle: 'bob' }],
+      mutedTags: [{ name: 'csv' }],
+      mutedNotes: [{ id }],
+    });
+    expect(await read(`/notes/${id}`, alice)).toMatchObject({ muted: true });
+    for (const auth of [bob, other.cookie, admin.cookie]) {
+      expect(await read('/me/follows', auth)).toMatchObject({
+        mutedAuthors: [],
+        mutedTags: [],
+        mutedNotes: [],
+      });
+      expect(await read(`/notes/${id}`, auth)).toMatchObject({ muted: false });
+      expect(await read('/users/alice', auth)).toEqual({
+        id: expect.any(String),
+        handle: 'alice',
+        displayName: 'alice さん',
+        disabled: false,
+        email: auth === admin.cookie ? 'alice@example.com' : null,
+        introduction: { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null },
+        pickedNotes: [],
+      });
+    }
+  });
 
   it('管理者は全体設定を読んで変えられ、変えたエディタの既定値は GET /me の defaultEditorMode に出る。変えたことは監査ログに残る', async () => {
     const s = setup();
@@ -764,6 +845,7 @@ describe('管理（/admin）', () => {
       searchParaphrases: [],
       fileMaxMib: 100,
       uploadQuotaGib: null,
+      showProfileEmail: false,
       base: initialSettings,
     });
     expect(changed.status).toBe(200);
@@ -772,6 +854,7 @@ describe('管理（/admin）', () => {
       searchParaphrases: [],
       fileMaxMib: 100,
       uploadQuotaGib: null,
+      showProfileEmail: false,
     });
     expect(await (await s.request('/me', member.cookie)).json()).toMatchObject({
       editorMode: null,
@@ -786,7 +869,7 @@ describe('管理（/admin）', () => {
         targetId: null,
         targetUser: null,
         detail:
-          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null}',
+          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null,"showProfileEmail":false}',
       }),
     ]);
   });
@@ -800,6 +883,7 @@ describe('管理（/admin）', () => {
       searchParaphrases: [[' 先頭の0が消える ', '先頭ゼロが落ちる']],
       fileMaxMib: 100,
       uploadQuotaGib: null,
+      showProfileEmail: false,
       base: initialSettings,
     });
     expect(await changed.json()).toEqual({
@@ -807,6 +891,7 @@ describe('管理（/admin）', () => {
       searchParaphrases: [['先頭の0が消える', '先頭ゼロが落ちる']],
       fileMaxMib: 100,
       uploadQuotaGib: null,
+      showProfileEmail: false,
     });
     const search = await s.request(
       `/search?${new URLSearchParams({ q: 'CSV 先頭の0が消える' })}`,
@@ -834,6 +919,7 @@ describe('管理（/admin）', () => {
         searchParaphrases: [group],
         fileMaxMib: 100,
         uploadQuotaGib: null,
+        showProfileEmail: false,
         base: initialSettings,
       });
       expect(res.status).toBe(400);
@@ -845,6 +931,7 @@ describe('管理（/admin）', () => {
           searchParaphrases: [ten],
           fileMaxMib: 100,
           uploadQuotaGib: null,
+          showProfileEmail: false,
           base: initialSettings,
         })
       ).status,
@@ -854,6 +941,7 @@ describe('管理（/admin）', () => {
       searchParaphrases: [ten],
       fileMaxMib: 100,
       uploadQuotaGib: null,
+      showProfileEmail: false,
     });
   });
 
@@ -1509,6 +1597,7 @@ describe('管理（/admin）', () => {
             searchParaphrases: [],
             fileMaxMib: 100,
             uploadQuotaGib: null,
+            showProfileEmail: false,
             base: initialSettings,
           })
         ).status,
@@ -1526,6 +1615,7 @@ describe('管理（/admin）', () => {
         searchParaphrases: [pair],
         fileMaxMib: 100,
         uploadQuotaGib: null,
+        showProfileEmail: false,
         base,
       });
     expect((await save(bob.cookie, ['稟議', '決裁'], initialSettings)).status).toBe(200);
@@ -1534,6 +1624,7 @@ describe('管理（/admin）', () => {
       searchParaphrases: [['稟議', '決裁']],
       fileMaxMib: 100,
       uploadQuotaGib: null,
+      showProfileEmail: false,
     };
 
     const conflicted = await save(alice.cookie, ['PC', 'パソコン'], initialSettings);

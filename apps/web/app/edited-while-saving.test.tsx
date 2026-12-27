@@ -93,6 +93,7 @@ const settings = {
   searchParaphrases: [],
   fileMaxMib: 100,
   uploadQuotaGib: null,
+  showProfileEmail: false,
 };
 const forms = [
   {

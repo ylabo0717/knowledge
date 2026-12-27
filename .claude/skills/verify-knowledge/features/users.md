@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `users-get`: いる人は 200 で `{"id":…,"handle":…,"displayName":…,"disabled":…,"email":…,"introduction":{"affiliation":…,"bio":…,"interests":[…],"interestsUpdatedAt":…}}`。画面の `/users/<ユーザー名>` は名前の下に `@ユーザー名` と `mailto:` のアドレスのリンク（無効の人は出さない）。
+- `users-get`: いる人は 200 で `{"id":…,"handle":…,"displayName":…,"disabled":…,"email":…,"introduction":{"affiliation":…,"bio":…,"interests":[…],"interestsUpdatedAt":…}}`。画面の `/users/<ユーザー名>` は名前の下に `@ユーザー名` を表示し、`email` が null でないときだけ `mailto:` のリンクを表示する。
 - `users-introduction`: 本人がログインのセッションで `PATCH /api/v1/me` に `{"introduction":{"affiliation":…,"bio":…,"interests":[…]}}`（3 つともまとめて）を送ると 200 で、`GET /users/<ユーザー名>` に出る。空白はまとめ、NFKC と小文字でそろえて同じ興味は 1 つにする。興味が変わったときだけ `interestsUpdatedAt` が新しくなり、空にすると null。6 つ以上・区切り（`,` `，` `、`）入り・項目の不足は 400。
 - `web-users-introduction`: 設定の `heading "自己紹介"` の下の `textbox "所属や役割"`・`"ひとこと"`・`"最近の興味"`（「、」区切り）を書いて「自己紹介を保存」を押すと「自己紹介を保存しました」。最近の興味は重複を除いた件数が出て、上限を超えた項目を個別に外せる。人のページの `region "プロフィール"` に出て、書いていない項目は欄ごと出ない。自分のページには `link "自己紹介を編集"`。
 - `web-users-tags`: 人のページの `navigation "よく書くタグ"` に、その人の読めるノートに多いタグが 5 つまで（API は `GET /api/v1/tags?author=<ユーザー名>`）。押すと `/users/<ユーザー名>?tag=<タグ>` でそのタグのノートだけになり、選んだタグは `link "タグ「<タグ>」の絞り込みを外す"`。
@@ -30,7 +30,7 @@
 Preconditions: `$V up` 済み。
 
 - `R=$($V token alice notes:read)`、`$V token bob notes:read`（bob を作る）。
-- `$V capture users-get-200 -H "authorization: Bearer $R" http://localhost:18787/api/v1/users/bob` が 200 で `"handle":"bob"`、`"displayName":"検証 bob"`、`"disabled":false`、`"email":"bob@example.com"`。
+- `$V capture users-get-200 -H "authorization: Bearer $R" http://localhost:18787/api/v1/users/bob` が 200 で `"handle":"bob"`、`"displayName":"検証 bob"`、`"disabled":false`。新規環境では `"email":null`。管理者のトークンでも同じ。bob 本人のトークンでは `"email":"bob@example.com"`。
 - `$V capture users-get-404 -H "authorization: Bearer $R" http://localhost:18787/api/v1/users/nobody` が 404 `USER_NOT_FOUND`。`/users/BOB` も 404。
 - `$V capture users-get-401 http://localhost:18787/api/v1/users/bob` が 401。
 

@@ -195,6 +195,8 @@ export interface SiteSettings {
   fileMaxMib: number;
   /** 1 人がアップロードして残しているファイルの大きさの合計の上限（GiB）。null なら上限なし */
   uploadQuotaGib: number | null;
+  /** 本人と管理者以外にもプロフィールでメールアドレスを見せるか */
+  showProfileEmail: boolean;
 }
 
 /** 全体設定の保存 */

@@ -33,3 +33,9 @@ When you're done, ask someone else to log in.
 - If the test email doesn't arrive, check the reason shown on the page. Also check your spam folder.
 - If you see values instead of text fields, they're set on the server. Clear the environment variable named on the page to change the values here.
 - If you can no longer log in yourself, create a one-time login link on the server. The steps are in the server guide (`deploy/README.md`).
+
+## Choose who can see email addresses
+
+Under **General**, set **Profile email addresses** to **Only the account holder and admins** or **Everyone signed in**, then select **Save**. This also applies to the API. It does not affect sign-in or email notifications.
+
+New installations limit visibility to the account holder and admins. Upgraded installations keep email addresses visible to everyone signed in.

@@ -1422,6 +1422,7 @@ export const siteSettings = pgTable(
     fileMaxMib: smallint('file_max_mib').notNull().default(100),
     /** 1 人がアップロードして残しているファイルの合計の上限（GiB）。null なら上限なし */
     uploadQuotaGib: smallint('upload_quota_gib'),
+    showProfileEmail: boolean('show_profile_email').notNull().default(false),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull(),
   },
   (t) => [check('site_settings_single_row', sql`${t.id} = 1`)],

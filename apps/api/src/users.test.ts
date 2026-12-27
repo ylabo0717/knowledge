@@ -244,7 +244,7 @@ describe('GET /users', () => {
 });
 
 describe('GET /users/{handle}', () => {
-  it('ユーザー名で人を返す。だれなのか分かるよう、メールアドレスも返す', async () => {
+  it('初期設定では他人のメールアドレスを返さない', async () => {
     const s = setup();
     const alice = s.token('alice', { scopes: ['notes:read'] });
     s.token('bob');
@@ -255,7 +255,7 @@ describe('GET /users/{handle}', () => {
       handle: 'bob',
       displayName: 'bob さん',
       disabled: false,
-      email: 'bob@example.com',
+      email: null,
       introduction: { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null },
       pickedNotes: [],
     });

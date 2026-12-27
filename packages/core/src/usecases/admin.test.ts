@@ -513,6 +513,7 @@ describe('全体設定', () => {
     searchParaphrases: [],
     fileMaxMib: 100,
     uploadQuotaGib: null,
+    showProfileEmail: false,
   };
 
   it('一度も保存していなければ、エディタの既定値はライブプレビューで、言い換えの辞書は空', async () => {
@@ -528,6 +529,7 @@ describe('全体設定', () => {
       searchParaphrases: [],
       fileMaxMib: 100,
       uploadQuotaGib: null,
+      showProfileEmail: false,
     };
     const done = { kind: 'saved', settings: source };
     expect(await updateSiteSettings(deps, admin, source, initial)).toEqual(done);
@@ -539,7 +541,7 @@ describe('全体設定', () => {
         action: 'settings.changed',
         targetId: null,
         detail:
-          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null}',
+          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null,"showProfileEmail":false}',
         at: now,
       },
     ]);
@@ -552,12 +554,14 @@ describe('全体設定', () => {
       searchParaphrases: [],
       fileMaxMib: 100,
       uploadQuotaGib: null,
+      showProfileEmail: false,
     });
     const next: SiteSettings = {
       defaultEditorMode: 'live',
       searchParaphrases: [zero],
       fileMaxMib: 100,
       uploadQuotaGib: null,
+      showProfileEmail: false,
     };
     const done = { kind: 'saved', settings: next };
     expect(await updateSiteSettings(deps, admin, next, initial)).toEqual(done);
@@ -571,6 +575,7 @@ describe('全体設定', () => {
           searchParaphrases: [[...zero]],
           fileMaxMib: 100,
           uploadQuotaGib: null,
+          showProfileEmail: false,
         },
         next,
       ),
@@ -591,6 +596,7 @@ describe('全体設定', () => {
             searchParaphrases: [],
             fileMaxMib: 100,
             uploadQuotaGib: null,
+            showProfileEmail: false,
           },
           initial,
         ),
@@ -605,12 +611,14 @@ describe('全体設定', () => {
       searchParaphrases: [['稟議', '決裁']],
       fileMaxMib: 100,
       uploadQuotaGib: null,
+      showProfileEmail: false,
     };
     const mine: SiteSettings = {
       defaultEditorMode: 'live',
       searchParaphrases: [['PC', 'パソコン']],
       fileMaxMib: 100,
       uploadQuotaGib: null,
+      showProfileEmail: false,
     };
 
     it('何も変えず、いまの設定を返す。いまの設定をもとに送り直せば変わる', async () => {

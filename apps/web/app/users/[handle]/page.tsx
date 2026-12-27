@@ -123,7 +123,6 @@ async function UserNotes({ params, searchParams }: { params: Params; searchParam
                 <p className={`${hint} wrap-anywhere m-0 mt-1 flex flex-wrap gap-x-3`}>
                   {user.introduction?.affiliation && <span>{user.introduction.affiliation}</span>}
                   <span>@{user.handle}</span>
-                  {/* 表示名だけではだれなのか分からないので、メールアドレスも出す */}
                   {user.email !== null && <a href={`mailto:${user.email}`}>{user.email}</a>}
                 </p>
               )}

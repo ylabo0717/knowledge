@@ -27,7 +27,7 @@ note_links note_mentions note_revisions note_tags tags book_headings book_notes 
 note_daily_stats note_reads note_views usage_events user_active_days
 search_attachments search_attachment_chunks search_attachment_embeddings
 search_embedding_chunks search_embedding_generations search_embedding_pending
-last_backup login_attempts manual_pages outbox_events site_settings storage_cleanups`
+last_backup login_attempts manual_pages outbox_events storage_cleanups`
   .trim()
   .split(/\s+/);
 
@@ -110,6 +110,7 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
       '失効させた API トークン': 1,
       送らないことにした通知のメール: 1,
       '消した Webhook': 1,
+      非公開にしたメールアドレスの設定: 0,
     });
     for (const table of ['sessions', 'login_codes', 'login_links', 'upload_secrets', 'webhooks']) {
       expect(await sql`select from ${sql(table)}`, table).toHaveLength(0);
@@ -123,6 +124,38 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     expect(await sql`select role from users`).toEqual([{ role: 'admin' }]);
     // もう送ったかもしれない今週の週次のお知らせを、送らない
     expect(await sql`select outcome from weekly_mails`).toEqual([{ outcome: 'skipped' }]);
+  });
+
+  it.each([
+    [true, true, true],
+    [true, false, false],
+    [false, true, false],
+    [false, false, false],
+    [true, null, false],
+  ] as const)(
+    'メールアドレスは両方で公開していた場合だけ公開する（バックアップ %s、復元前 %s）',
+    async (backup, shared, expected) => {
+      await addUser(restored.sql, ALICE, 'alice');
+      await restored.sql`insert into site_settings (default_editor_mode, updated_at, show_profile_email) values ('live', now(), ${backup})`;
+      if (shared !== null) {
+        await addUser(previous.sql, ALICE, 'alice');
+        await previous.sql`insert into site_settings (default_editor_mode, updated_at, show_profile_email) values ('live', now(), ${shared})`;
+      }
+      const summary = await run(shared === null ? null : previous);
+      if (backup && !expected) expect(summary.非公開にしたメールアドレスの設定).toBe(1);
+      expect(await restored.sql`select show_profile_email from site_settings`).toEqual([
+        { show_profile_email: expected },
+      ]);
+    },
+  );
+
+  it('復元前の全体設定が未保存なら、同じ利用者がいても公開しない', async () => {
+    for (const { sql } of [restored, previous]) await addUser(sql, ALICE, 'alice');
+    await restored.sql`insert into site_settings (default_editor_mode, updated_at, show_profile_email) values ('live', now(), true)`;
+    await run(previous);
+    expect(await restored.sql`select show_profile_email from site_settings`).toEqual([
+      { show_profile_email: false },
+    ]);
   });
 
   it('バックアップのあとに止めた人と、管理者から外した人を、そのままにする', async () => {

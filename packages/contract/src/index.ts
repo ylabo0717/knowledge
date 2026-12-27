@@ -1449,7 +1449,7 @@ export const introduction = z.object({
 /** 「まず読んでほしいノート」に選べる数の上限 */
 export const PICKED_NOTES_MAX = 3;
 
-/** 人のページに出す人。だれなのか分かるよう、メールアドレスと自己紹介も返す。無効になった人（退職者）はどちらも null */
+/** 人のページに出す人。メールアドレスは公開範囲に従う。無効になった人のメールアドレスと自己紹介は null */
 export const userProfile = userSummary.extend({
   email: z.string().nullable(),
   introduction: introduction.nullable(),
@@ -1582,6 +1582,7 @@ export const siteSettings = z.object({
   fileMaxMib,
   /** null なら上限なし */
   uploadQuotaGib: uploadQuotaGib.nullable(),
+  showProfileEmail: z.boolean(),
 });
 
 /** ログインを許すドメインの上限。1 つの欄でまとめて直すので、読み通せる数にする */
@@ -5240,7 +5241,7 @@ export const contract = {
         path: '/users/{handle}',
         summary: 'ユーザー',
         description:
-          'ユーザー名（大文字と小文字を区別する）の人を返す。表示名だけではだれなのか分からないので、メールアドレス（email）も返す。退職などで無効になった人も返し、disabled で知らせ、email は null にする。pickedNotes は本人が選んだ「まず読んでほしいノート」を選んだ順に返し、非公開にされた他人のノートとゴミ箱のノートは除く（無効になった人は空）。いなければ 404 USER_NOT_FOUND。その人のノートは GET /notes の author で、よく書くタグは GET /tags の author で読む',
+          'ユーザー名（大文字と小文字を区別する）の人を返す。メールアドレス（email）は本人と管理者のセッションに表示し、全体設定の showProfileEmail が有効ならほかの人にも表示する。本人のトークンでも読める。それ以外は null。退職などで無効になった人も返し、disabled で知らせ、email は null にする。pickedNotes は本人が選んだ「まず読んでほしいノート」を選んだ順に返し、非公開にされた他人のノートとゴミ箱のノートは除く（無効になった人は空）。いなければ 404 USER_NOT_FOUND。その人のノートは GET /notes の author で、よく書くタグは GET /tags の author で読む',
         tags: ['users'],
       })
       .errors({
@@ -5912,7 +5913,7 @@ export const contract = {
           method: 'PATCH',
           path: '/admin/settings',
           summary: '全体設定の変更（管理）',
-          description: `全体設定を変え、変えたあとの全体設定を返す。base に、変えるもとにした全体設定（GET /admin/settings の応答）をそのまま必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの全体設定を添える。もう送った内容になっていれば、base が違っても 200。値が変わったときだけ監査ログ（GET /admin/audit-logs）に残す。エディタの既定値は、自分で選んでいない人（GET /me の editorMode が null）に効く。言い換えの辞書（searchParaphrases）は、変えたあとの検索（GET /search の paraphrases）から、画像でないファイルの上限（fileMaxMib、1〜${FILE_MAX_MIB_LIMIT} MiB）は変えたあとのアップロードからすぐ効く。1 人あたりの添付ファイルの合計の上限（uploadQuotaGib、1〜${UPLOAD_QUOTA_GIB_LIMIT} GiB。null なら上限なし）も同じ。上限を下げても、前にアップロードしたファイルは残る。${ADMIN_ONLY}`,
+          description: `全体設定を変え、変えたあとの全体設定を返す。base に、変えるもとにした全体設定（GET /admin/settings の応答）をそのまま必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの全体設定を添える。もう送った内容になっていれば、base が違っても 200。値が変わったときだけ監査ログ（GET /admin/audit-logs）に残す。showProfileEmail は、プロフィールのメールアドレスをログインした全員に公開するかどうか。新規環境では非公開、既存環境では公開。エディタの既定値は、自分で選んでいない人（GET /me の editorMode が null）に効く。言い換えの辞書（searchParaphrases）は、変えたあとの検索（GET /search の paraphrases）から、画像でないファイルの上限（fileMaxMib、1〜${FILE_MAX_MIB_LIMIT} MiB）は変えたあとのアップロードからすぐ効く。1 人あたりの添付ファイルの合計の上限（uploadQuotaGib、1〜${UPLOAD_QUOTA_GIB_LIMIT} GiB。null なら上限なし）も同じ。上限を下げても、前にアップロードしたファイルは残る。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({

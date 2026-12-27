@@ -3,9 +3,11 @@ import { COMMON_COMMENTED_NOTES_MAX, COMMON_TAGS_MAX } from '@knowledge/contract
 import {
   commonGround,
   type Introduction,
+  isAdmin,
   listMentionCandidates,
   listPickedNotes,
   pickNotes,
+  siteSettings,
 } from '@knowledge/core';
 import type { z } from 'zod';
 import { requireScope, requireSession, signedIn } from './authenticate.js';
@@ -37,14 +39,21 @@ export function usersRouter(deps: AppDeps) {
       .handler(async ({ context, input, errors }) => {
         const user = await deps.users.findByHandle(input.handle);
         if (user === null) throw errors.USER_NOT_FOUND();
-        const pickedNotes = await listPickedNotes(deps, context.viewer, user);
+        const { viewer } = context;
+        const [pickedNotes, settings] = await Promise.all([
+          listPickedNotes(deps, viewer, user),
+          siteSettings(deps),
+        ]);
+        const showEmail =
+          !user.disabled &&
+          (viewer.userId === user.id || isAdmin(viewer) || settings.showProfileEmail);
         const toOutput = await summaryOutputs(deps, pickedNotes);
         return {
           id: user.id,
           handle: user.handle,
           displayName: user.displayName,
           disabled: user.disabled,
-          email: user.disabled ? null : user.email,
+          email: showEmail ? user.email : null,
           introduction: user.disabled ? null : toIntroductionOutput(user.introduction),
           pickedNotes: pickedNotes.map(toOutput),
         };
