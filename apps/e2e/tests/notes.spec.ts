@@ -402,7 +402,10 @@ test('本文の画像を切り抜いてモザイクを付けると、その画�
   await writer.locator('input[type="file"]').setInputFiles({
     name: '画面.png',
     mimeType: 'image/png',
-    buffer: await writer.screenshot({ clip: { x: 0, y: 0, width: 800, height: 400 } }),
+    buffer: await writer.screenshot({
+      scale: 'css',
+      clip: { x: 0, y: 0, width: 800, height: 400 },
+    }),
   });
   const edit = writer.getByRole('button', { name: '画像を編集' });
   await expect(edit).toBeVisible();
@@ -424,14 +427,14 @@ test('本文の画像を切り抜いてモザイクを付けると、その画�
   };
   await draw('モザイク', [0.1, 0.1], [0.6, 0.4]);
   await expect(dialog.getByText('モザイクがかかるのは、編集した画像だけです')).toBeVisible();
-  await draw('切り抜き', [0, 0], [0.5, 1]);
+  await draw('切り抜き', [0.25, 0.25], [0.75, 0.75]);
   await dialog.getByRole('button', { name: '変更を反映' }).click();
   await expect(dialog).toBeHidden();
   await expect.poll(imageUrl).not.toBe(original);
 
   // PNG の幅と高さは、先頭の IHDR のチャンクにある
   const png = await (await writer.request.get(await imageUrl())).body();
-  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([400, 400]);
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([400, 200]);
 
   await body.press('ControlOrMeta+z');
   await expect.poll(imageUrl).toBe(original);
