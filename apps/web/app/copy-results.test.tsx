@@ -93,6 +93,14 @@ describe.each([
     expect(() => vi.advanceTimersByTime(2_000)).not.toThrow();
   });
 
+  it('クリップボードを使えないブラウザーでは、写せなかったと出す', async () => {
+    vi.stubGlobal('navigator', {});
+    await render(page(1));
+    await click(pressed);
+    expect(shown()).toBe(true);
+    expect(announced()).toBe('コピーできませんでした');
+  });
+
   it('結果を出している間にページが読み直されても、決めた時間まで出しておく', async () => {
     await render(page(1));
     await click(pressed);
