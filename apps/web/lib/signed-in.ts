@@ -1,9 +1,14 @@
 /**
  * このタブから見て、いまログインしている人。ログインの画面と、書いた人を添えた要求の結果（lib/api.ts）から分かる。
- * ほかのタブで別の人がログインすると変わる。is はその人。だれかがまだ分からなければ null で、not は、その人ではないと断られて分かった人
+ * 最初はサーバーがその人のために描いた画面を使う。交代を知ったあとは、本人と確認できた人にだけ原稿を見せる
  */
-// ほかのタブからログインの合図を受け、本人を確かめ直すまでは、どの原稿も見せない
-let current: { is: string | null; not: readonly string[] } | null = { is: null, not: [] };
+type SignIn =
+  | { kind: 'initial' }
+  | { kind: 'checking' }
+  | { kind: 'confirmed'; userId: string }
+  | { kind: 'refused'; writers: readonly string[] };
+
+let current: SignIn = { kind: 'initial' };
 const channel =
   typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel('knowledge-sign-in')
@@ -30,7 +35,7 @@ export function whenSignedInKnown(listener: () => void) {
   };
 }
 
-function learn(next: typeof current, check = beginSignInCheck()) {
+function learn(next: SignIn, check = beginSignInCheck()) {
   learned = check;
   current = next;
   for (const listener of changeListeners) listener();
@@ -39,7 +44,7 @@ function learn(next: typeof current, check = beginSignInCheck()) {
 /** タブの間で利用者の情報は渡さず、いまのセッションでサーバーに聞き直す */
 export function whenSignedInElsewhere(refresh: () => void) {
   channel?.addEventListener('message', () => {
-    learn(null);
+    learn({ kind: 'checking' });
     refresh();
   });
 }
@@ -49,7 +54,7 @@ export function whenSignedInElsewhere(refresh: () => void) {
  * ログインの画面から書く画面の処理を読み込まずに済むよう、分けて置く
  */
 export function tellSignedIn(userId: string) {
-  learn({ is: userId, not: [] });
+  learn({ kind: 'confirmed', userId });
   channel?.postMessage(null);
   for (const listener of loginListeners) listener(userId);
 }
@@ -57,20 +62,29 @@ export function tellSignedIn(userId: string) {
 /** userId の人として送った要求の結果から、いまログインしているのがその人かを覚える */
 export function writerSignedIn(userId: string, signedIn: boolean, check = beginSignInCheck()) {
   if (check < learned) return;
-  // 同じ結果でも、それより前の応答を採用しない。確認中の「非表示」はまだ交代が分かったわけではない
+  // 同じ結果でも、それより前の応答を採用しない
   learned = check;
-  if (current !== null && (signedIn ? current.is === userId : isWriterReplaced(userId))) return;
-  learn(
-    signedIn ? { is: userId, not: [] } : { is: null, not: [...(current?.not ?? []), userId] },
-    check,
-  );
+  if (signedIn) {
+    if (current.kind === 'confirmed' && current.userId === userId) return;
+    learn({ kind: 'confirmed', userId }, check);
+    return;
+  }
+  // 前の人の保存を断られても、すでに確認した別の人の情報は取り消さない
+  if (isWriterReplaced(userId)) return;
+  const writers = current.kind === 'refused' ? current.writers : [];
+  learn({ kind: 'refused', writers: [...writers, userId] }, check);
 }
 
 /** 原稿を隠す理由。ほかのタブでログインしたら、本人を確かめられるまでは隠す */
 export function hiddenDraftReason(userId: string) {
-  if (current === null) return 'checkingWriter';
-  const changed = current.is === null ? current.not.includes(userId) : current.is !== userId;
-  return changed ? 'writerChanged' : null;
+  if (current.kind === 'initial') return null;
+  if (current.kind === 'checking') return 'checkingWriter';
+  // 保存を断られても、いまログインしているのがだれかは分からない
+  return current.kind === 'confirmed' && current.userId === userId ? null : 'writerChanged';
 }
 
-export const isWriterReplaced = (userId: string): boolean => hiddenDraftReason(userId) !== null;
+/** 離れた原稿のためにログアウトを止めなくてよいのは、本人ではないと分かったときだけ */
+export function isWriterReplaced(userId: string): boolean {
+  if (current.kind === 'confirmed') return current.userId !== userId;
+  return current.kind === 'refused' && current.writers.includes(userId);
+}

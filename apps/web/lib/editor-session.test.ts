@@ -502,6 +502,20 @@ describe('ログインが切れて作れなかった新しいノート', () => {
     expect(api.sent).toHaveLength(1);
   });
 
+  it('次の人の保存も断られたとき、最初の人の原稿の題を再び知らせない', async () => {
+    writerSignedIn('u', true);
+    await failToCreate();
+    expect(leftEditors()).toHaveLength(1);
+    writerSignedIn('v', true);
+    expect(leftEditors()).toEqual([]);
+    writerSignedIn('v', false);
+    expect(leftEditors()).toEqual([]);
+    writerSignedIn('w', true);
+    expect(leftEditors()).toEqual([]);
+    writerSignedIn('u', true);
+    expect(leftEditors()).toHaveLength(1);
+  });
+
   it('ログアウトの前に読み直し、別の人がログインしていれば断らず、元の人なら食い違った原稿を捨てずに断る', async () => {
     const { session, hide, api, id } = openNote();
     write(session, { markdown: '一二' });

@@ -21,6 +21,7 @@ import { followsDraft } from './pending-images';
 import { registerPendingSave, trackSave } from './pending-saves';
 import { refreshSignedIn } from './refresh-signed-in';
 import {
+  hiddenDraftReason,
   isWriterReplaced,
   whenSignedIn,
   whenSignedInElsewhere,
@@ -75,7 +76,7 @@ const tellLeft = () => {
   const left = [...known].filter(
     ({ writer, shown, state, attachments, body }) =>
       !shown &&
-      !isWriterReplaced(writer) &&
+      hiddenDraftReason(writer) === null &&
       (!keptAfter(state) || attachments.failed > 0 || hasUnsavedDialog(body)),
   );
   const byNote = left.map(

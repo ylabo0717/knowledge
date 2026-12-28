@@ -40,7 +40,17 @@ it('別のタブのログインを合図に原稿を隠し、本人を確認す�
   const saving = beginSignInCheck();
   writerSignedIn('a', false, saving);
   expect(hiddenDraftReason('a')).toBe('writerChanged');
+  // a でないと分かっただけでは b の原稿も見せられない
+  expect(hiddenDraftReason('b')).not.toBeNull();
   writerSignedIn('a', true, checking);
   expect(hiddenDraftReason('a')).toBe('writerChanged');
+  expect(hiddenDraftReason('b')).not.toBeNull();
+  writerSignedIn('c', true);
+  expect(hiddenDraftReason('a')).toBe('writerChanged');
+  expect(hiddenDraftReason('b')).toBe('writerChanged');
+  expect(hiddenDraftReason('c')).toBeNull();
+  writerSignedIn('b', false);
+  expect(hiddenDraftReason('b')).toBe('writerChanged');
+  expect(hiddenDraftReason('c')).toBeNull();
   expect(postMessage).toHaveBeenCalledTimes(1);
 });
