@@ -101,6 +101,7 @@ import {
 import { renderPreview } from './render-preview';
 import { TagInput } from './tag-input';
 import { useTaskAction } from './task-action';
+import { useWriterNotice } from './writer-only';
 
 /**
  * 保存・作成・公開・公開範囲と読める人の変更・公開の確かめ・編集の引き継ぎ・別の下書きへの退避の要求を API に送り、結果を状態遷移のイベントにする。
@@ -694,6 +695,9 @@ function Editor({
       </div>
     </>
   );
+  // 原稿を持つ session は残し、本人を確認するまで表示だけを切り替える
+  const notice = useWriterNotice(userId);
+  if (notice) return notice;
   return (
     // 列の幅は面の幅に合わせる（既定の auto のままだと、エディターの中身の幅まで広がって狭い画面ではみ出す）
     <div ref={screen} className="grid grid-cols-[minmax(0,1fr)] gap-3">

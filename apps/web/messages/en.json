@@ -1361,6 +1361,8 @@
 
     "saveNow": "Save now",
     "signInToSave": "Saving stopped. Copy your draft, sign in again in another tab and retry. If you can’t sign in, contact your administrator.",
+    "checkingWriter": "Your draft is hidden while we check who’s signed in. If this takes too long, select Retry.",
+    "writerChanged": "This draft is hidden because a different user signed in. Sign in as the original user in another tab, then select Retry here.",
     "copyDraft": "Copy your text",
     "copied": "Copied",
     "copyFailed": "Couldn't copy. Select your text in the field below and copy it.",

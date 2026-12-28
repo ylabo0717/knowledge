@@ -7,6 +7,7 @@ import { initialAutosave } from '../../../../lib/autosave';
 import { type EditorSession, editorSession } from '../../../../lib/editor-session';
 import { leftEditors } from '../../../../lib/left-editors';
 import { settlePendingSaves } from '../../../../lib/pending-saves';
+import { writerSignedIn } from '../../../../lib/signed-in';
 
 const { router, redirect } = vi.hoisted(() => ({
   router: { replace: vi.fn(), refresh: vi.fn() },
@@ -96,6 +97,17 @@ it('残した原稿があれば、ノートがないことを知らせ、原稿�
   expect(leftEditors()).toEqual([]);
   await press('手元の原稿をコピー');
   expect(writeText).toHaveBeenCalledWith('手順書\n\n一二');
+});
+
+it('ほかの人に替わったら、残した原稿の題とコピー操作も隠す', async () => {
+  await open(id);
+  expect(document.body.textContent).toContain('手順書');
+  await act(async () => writerSignedIn('v', true));
+  expect(document.body.textContent).not.toContain('手順書');
+  expect(document.body.textContent).not.toContain('手元の原稿をコピー');
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain('原稿を隠しました');
+  await act(async () => writerSignedIn('u', true));
+  expect(document.body.textContent).toContain('手順書');
 });
 
 it('確かめてから破棄すると、知らせもログアウトの断りも消え、自分のノートへ移る', async () => {

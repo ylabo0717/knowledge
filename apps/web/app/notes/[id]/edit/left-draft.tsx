@@ -17,6 +17,7 @@ import { type EditorSession, unsettledSession } from '../../../../lib/editor-ses
 import { useNoteWords } from '../../../../lib/use-note-words';
 import { actions, textLink } from '../../../styles';
 import { CopyDraft } from '../../copy-draft';
+import { useWriterNotice } from '../../writer-only';
 
 /**
  * 下書きを読めないノート（ゴミ箱に移したか、完全に削除した。自分のノートでない）の書く画面。
@@ -48,6 +49,9 @@ function Remains({ session }: { session: EditorSession }) {
     if (shown.current) router.refresh();
     shown.current = true;
   }, [router]);
+
+  const notice = useWriterNotice(session.writer);
+  if (notice) return notice;
 
   function discard() {
     session.discard();

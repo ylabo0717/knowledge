@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { otherUser, WRITER_HEADER } from '@knowledge/contract';
+import { me, otherUser, WRITER_HEADER } from '@knowledge/contract';
 import { EditorView } from 'codemirror';
 import { act } from 'react';
 import { hydrateRoot, type Root } from 'react-dom/client';
@@ -19,10 +19,11 @@ vi.mock('../new-note-link', () => ({
 import { WithMessages } from '../../i18n/testing';
 import type { NoteDraft } from '../../lib/api';
 import { settlePendingSaves } from '../../lib/pending-saves';
+import { writerSignedIn } from '../../lib/signed-in';
 import { parseView } from '../../lib/testing/parsed-state';
 import { NoteEditor } from './note-editor';
 
-const ME = {
+const ME = me.parse({
   id: '0197f000-0000-7000-8000-00000000000a',
   handle: 'alice',
   displayName: 'Alice',
@@ -33,17 +34,20 @@ const ME = {
   editorMode: null,
   locale: null,
   defaultEditorMode: 'live',
+  fileMaxMib: 100,
   notificationMails: {
     published: 'all',
     comment: true,
     reply: true,
     mention: true,
+    shared: true,
+    invited: true,
     like: true,
     link: true,
     weekly: true,
   },
   introduction: { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null },
-};
+});
 const asksWho = (input: Request) => new URL(input.url).pathname.endsWith('/me');
 
 const pageOf = (userId: string, note: NoteDraft | null = null) => (
@@ -52,6 +56,12 @@ const pageOf = (userId: string, note: NoteDraft | null = null) => (
   </WithMessages>
 );
 const page = pageOf(ME.id);
+const otherId = '0197f000-0000-7000-8000-00000000000b';
+const openAsOther = () =>
+  act(async () => {
+    writerSignedIn(otherId, true);
+    root.render(pageOf(otherId));
+  });
 const title = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]');
 const body = () => document.querySelector<HTMLElement>('.cm-content');
 const button = (name: string) =>
@@ -60,6 +70,7 @@ const button = (name: string) =>
 let root: Root;
 let container: HTMLElement;
 beforeEach(() => {
+  writerSignedIn(ME.id, true);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('matchMedia', () => ({
     matches: true,
@@ -437,7 +448,7 @@ describe('書いている間の自動保存', () => {
     expect(creations()).toBe(2);
     expect(view?.state.selection.main.head).toBe(anchor);
     expect(document.activeElement).toBe(body());
-    await act(async () => root.render(pageOf('0197f000-0000-7000-8000-00000000000b')));
+    await openAsOther();
     expect(EditorView.findFromDOM(body() ?? document.body)?.state.doc.toString()).toBe('');
   });
 
@@ -491,8 +502,9 @@ describe('書いている間の自動保存', () => {
     expect(locked()).toEqual({ title: false, tags: false, body: false });
   });
 
-  it('書いた人を添えて作り、別の人がログインしていて断られたら、わけを出して入力を残す', async () => {
+  it('別の人での保存を断られたら原稿を隠し、書いた本人が戻ったときだけ入力を復元する', async () => {
     await start();
+    document.title = '異動の相談を編集 | knowledge';
     const refused = vi.fn(
       async (_: Request) =>
         new Response(JSON.stringify({ type: 'about:blank', ...otherUser, title: 'x' }), {
@@ -502,13 +514,39 @@ describe('書いている間の自動保存', () => {
     );
     vi.stubGlobal('fetch', refused);
     await type('異動の相談');
+    const view = EditorView.findFromDOM(body() ?? document.body);
+    await act(async () => view?.dispatch({ changes: { from: 0, insert: '相談の本文' } }));
     await pass(1500);
     expect(refused.mock.calls[0]?.[0].headers.get(WRITER_HEADER)).toBe(ME.id);
     expect(document.body.textContent).toContain('ログイン中のユーザーが変わったため');
-    expect(title()?.value).toBe('異動の相談');
+    expect(title()).toBeNull();
+    expect(body()).toBeNull();
+    expect(document.title).toBe('knowledge');
+    expect(document.body.textContent).not.toContain('相談の本文');
+    expect(button('手元の原稿をコピー')).toBeUndefined();
 
-    // その人として画面を描き直したら、前の人の原稿を見せない
-    await act(async () => root.render(pageOf('0197f000-0000-7000-8000-00000000000b')));
+    // 通信が戻らなくても、別の人のままでも、再試行で原稿を見せない
+    const retry = () => act(async () => button('再試行')?.click());
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await retry();
+    expect(title()).toBeNull();
+    const other = vi.fn(async (_input: Request) => Response.json({ ...ME, id: otherId }));
+    vi.stubGlobal('fetch', other);
+    await retry();
+    expect(other.mock.calls.map(([input]) => asksWho(input))).toEqual([true]);
+    expect(title()).toBeNull();
+    expect(body()).toBeNull();
+    vi.stubGlobal('fetch', acceptNote);
+    await retry();
+    expect(title()?.value).toBe('異動の相談');
+    expect(body()?.textContent).toContain('相談の本文');
+    expect(document.title).toBe('異動の相談を編集 | knowledge');
+
+    // 別の人に切り替われば、離れるときの保存も断られる。次の人には空の欄を出す
+    vi.stubGlobal('fetch', refused);
+    await openAsOther();
     expect(title()?.value).toBe('');
   });
 });

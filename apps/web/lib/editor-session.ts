@@ -20,7 +20,13 @@ import { rememberWrite } from './own-writes';
 import { followsDraft } from './pending-images';
 import { registerPendingSave, trackSave } from './pending-saves';
 import { refreshSignedIn } from './refresh-signed-in';
-import { isWriterReplaced, whenSignedIn, whenSignedInKnown } from './signed-in';
+import {
+  hiddenDraftReason,
+  isWriterReplaced,
+  whenSignedIn,
+  whenSignedInElsewhere,
+  whenSignedInKnown,
+} from './signed-in';
 
 /**
  * 書く画面で書いている原稿 1 つ。状態（lib/autosave.ts）と、本文のエディターの中身と、API への保存と、離れるときの見張りを持つ。
@@ -70,7 +76,7 @@ const tellLeft = () => {
   const left = [...known].filter(
     ({ writer, shown, state, attachments, body }) =>
       !shown &&
-      !isWriterReplaced(writer) &&
+      hiddenDraftReason(writer) === null &&
       (!keptAfter(state) || attachments.failed > 0 || hasUnsavedDialog(body)),
   );
   const byNote = left.map(
@@ -80,6 +86,7 @@ const tellLeft = () => {
 };
 
 whenSignedInKnown(tellLeft);
+whenSignedInElsewhere(refreshSignedIn);
 
 /** 確定した下書きと公開先（公開範囲・読める人・共同編集者・公開中の版）を比べる値。まだ作っていなければ null */
 const writtenAs = (state: AutosaveState) => {
