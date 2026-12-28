@@ -235,11 +235,30 @@ async function openedProblems(page: Page): Promise<string[]> {
   return found;
 }
 
-/** 表を開いたり幅を変えたりしたあと、ResizeObserver による変更が描画に反映されるまで待つ */
+/**
+ * 表を開いたり幅を変えたりしたあと、ResizeObserver による変更が描画に反映されるまで待つ。
+ * 横に送れる領域（表・コードなど）に印（data-overflow）と Tab で止まる指定を付けるのは、その部分の JavaScript が動き出してからで、
+ * 遅い機械ではヘッダーのボタンより何フレームもあとになる。印がそろうのを待ち、付く前の画面を調べない。付かないままなら、ここで落ちる
+ */
 async function waitForLayout(page: Page) {
   await page.evaluate(
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
+  await expect
+    .poll(() => page.evaluate(unmarkedScrollAreas), { message: '横に送れるのに、印がない領域' })
+    .toEqual([]);
+}
+
+/** 横に送れるのに、続きがあることを示す印がまだない領域 */
+function unmarkedScrollAreas(): string[] {
+  return [...document.body.querySelectorAll('*:not([data-overflow])')]
+    .filter(
+      (element) =>
+        element.scrollWidth > element.clientWidth &&
+        /^(auto|scroll)$/.test(getComputedStyle(element).overflowX) &&
+        element.checkVisibility(),
+    )
+    .map((element) => element.outerHTML.slice(0, 160));
 }
 
 /** いま開いている画面の問題。幅を変えて調べるので、終わると画面の幅が変わっている */
