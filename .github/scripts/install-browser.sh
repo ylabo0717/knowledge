@@ -31,4 +31,5 @@ if [[ -d $packages ]]; then
 fi
 pnpm --filter @knowledge/e2e exec playwright install --with-deps --only-shell "$browser"
 mkdir -p "$packages"
-find /var/cache/apt/archives -name '*.deb' -exec cp -t "$packages" {} +
+# 取りかけを置く partial は読めないので、中に入らない
+find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t "$packages" {} +
