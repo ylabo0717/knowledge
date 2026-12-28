@@ -227,14 +227,11 @@ jobs:
       - uses: ./.github/actions/middleware # zizmor: ignore[self-repository]
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
       - uses: ./.github/actions/browser # zizmor: ignore[self-repository]
+        with:
+          browser: ${{ (matrix.project == 'firefox' || matrix.project == 'webkit') && matrix.project || 'chromium' }}
       - uses: ./.github/actions/build # zizmor: ignore[self-repository]
       - name: 裏で進めた準備を待つ
         run: .github/scripts/background.sh wait middleware browser
-      - name: ノートの操作を確かめるブラウザーの追加
-        if: matrix.project == 'firefox' || matrix.project == 'webkit'
-        env:
-          BROWSER: ${{ matrix.project }}
-        run: pnpm --filter @knowledge/e2e exec playwright install --with-deps "$BROWSER"
       - name: E2E テスト
         env:
           E2E_HTTP: ${{ matrix.project == 'webkit' && '0' || '1' }}
@@ -292,3 +289,24 @@ jobs:
       # 終わる前にジョブが終わると、作りかけのものを保存する
       - name: 裏で進めた準備を待つ
         run: .github/scripts/background.sh wait middleware browser
+
+  # Firefox と WebKit のキャッシュ。cache と分けるのは、キャッシュに入れる場所がブラウザーごとに同じため
+  cache-browsers:
+    name: キャッシュの保存（${{ matrix.browser }}）
+    if: github.event_name == 'push'
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      - uses: ./.github/actions/browser # zizmor: ignore[self-repository]
+        with:
+          browser: ${{ matrix.browser }}
+      - name: 裏で進めた準備を待つ
+        run: .github/scripts/background.sh wait browser
