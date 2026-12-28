@@ -22,11 +22,12 @@ export default function EditNotePage({ params }: { params: Params }) {
 
 async function EditView({ params }: { params: Params }) {
   const { id } = await params;
-  return editView(`/notes/${encodeURIComponent(id)}/edit`, id, {
-    unreadable: (userId) => (
+  const { userId, editor } = await editView(`/notes/${encodeURIComponent(id)}/edit`, id);
+  return (
+    editor ?? (
       <EditorMessages>
         <LeftDraft id={id} userId={userId} />
       </EditorMessages>
-    ),
-  });
+    )
+  );
 }

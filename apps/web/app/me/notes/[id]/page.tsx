@@ -6,6 +6,7 @@ import { getTranslations } from 'next-intl/server';
 import { ownNotesPath, ownNotesQuery } from '../../../../lib/own-notes';
 import { dataTitle, editTitle } from '../../../../lib/page-title';
 import { editView } from '../../../notes/[id]/edit/edit-view';
+import { WriterOnly } from '../../../notes/writer-only';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { actionLink } from '../../../styles';
 import { ownNotesView } from '../own-notes';
@@ -48,22 +49,26 @@ async function OwnNoteView({
   const t = await getTranslations('OwnNotes');
   const { id } = await params;
   const query = ownNotesQuery(await searchParams);
-  const [{ search, filters, list }, editor] = await Promise.all([
+  const [{ search, filters, list }, { editor, userId }] = await Promise.all([
     ownNotesView(query, id),
     editView(ownNotesPath(query, id), id, { besideList: true }),
   ]);
   if (editor === null) redirect(ownNotesPath(query));
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[10rem_17rem_minmax(0,1fr)]">
-      <ListPane name="filters">{filters}</ListPane>
-      <ListPane name="list" view={ownNotesPath(query)}>
-        {search}
-        {list}
-      </ListPane>
-      <div className="min-w-0">
-        <Link href={ownNotesPath(query)} className={`${actionLink} mb-2 lg:hidden`}>
-          {t('back')}
-        </Link>
+      <WriterOnly userId={userId}>
+        <ListPane name="filters">{filters}</ListPane>
+        <ListPane name="list" view={ownNotesPath(query)}>
+          {search}
+          {list}
+        </ListPane>
+      </WriterOnly>
+      <div className="min-w-0 only:col-span-full">
+        <WriterOnly userId={userId}>
+          <Link href={ownNotesPath(query)} className={`${actionLink} mb-2 lg:hidden`}>
+            {t('back')}
+          </Link>
+        </WriterOnly>
         <div className="rounded-card bg-bg px-4 py-5 sm:px-8 sm:py-6">{editor}</div>
       </div>
     </div>

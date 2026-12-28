@@ -11,7 +11,6 @@ import {
   useEffect,
   useEffectEvent,
   useId,
-  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -74,10 +73,8 @@ import { listedAs } from '../../lib/own-notes';
 import { renameHere } from '../../lib/pending-move';
 import { readAfterSentSaves } from '../../lib/pending-saves';
 import { publishPlan } from '../../lib/publish-confirm';
-import { refreshSignedIn } from '../../lib/refresh-signed-in';
 import { publicationAudience, publicationStatus } from '../../lib/restricted-audience';
 import { createdEvent, refusedEvent, updatedEvent } from '../../lib/save-events';
-import { hiddenDraftReason, whenSignedInKnown } from '../../lib/signed-in';
 import { wasTrashed } from '../../lib/trashed-notes';
 import { useBodyWords } from '../../lib/use-body-words';
 import { useNoteWords } from '../../lib/use-note-words';
@@ -104,6 +101,7 @@ import {
 import { renderPreview } from './render-preview';
 import { TagInput } from './tag-input';
 import { useTaskAction } from './task-action';
+import { useWriterNotice } from './writer-only';
 
 /**
  * 保存・作成・公開・公開範囲と読める人の変更・公開の確かめ・編集の引き継ぎ・別の下書きへの退避の要求を API に送り、結果を状態遷移のイベントにする。
@@ -697,39 +695,9 @@ function Editor({
       </div>
     </>
   );
-  // 原稿は session に残し、本人に戻るまでは編集欄・プレビュー・コピー操作とタブの題を隠す。
-  const hidden = useSyncExternalStore(
-    whenSignedInKnown,
-    () => hiddenDraftReason(userId),
-    () => null,
-  );
-  const hideTitle = hidden !== null;
-  useLayoutEffect(() => {
-    if (!hideTitle) return;
-    const previous = document.title;
-    const path = window.location.pathname;
-    document.title = 'knowledge';
-    return () => {
-      if (
-        document.title === 'knowledge' &&
-        window.location.pathname === path &&
-        !hiddenDraftReason(userId)
-      ) {
-        document.title = previous;
-      }
-    };
-  }, [hideTitle, userId]);
-  if (hidden) {
-    return (
-      <div role="alert" className={alert}>
-        <p>{t(hidden)}</p>
-        <Button tone="primary" onClick={() => void refreshSignedIn()}>
-          <RefreshIcon />
-          {t('retry')}
-        </Button>
-      </div>
-    );
-  }
+  // 原稿を持つ session は残し、本人を確認するまで表示だけを切り替える
+  const notice = useWriterNotice(userId);
+  if (notice) return notice;
   return (
     // 列の幅は面の幅に合わせる（既定の auto のままだと、エディターの中身の幅まで広がって狭い画面ではみ出す）
     <div ref={screen} className="grid grid-cols-[minmax(0,1fr)] gap-3">
