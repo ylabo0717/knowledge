@@ -25,7 +25,7 @@
 
 Preconditions:
 
-- `$V doctor` がすべて `ok`（「偽物の TEI が POST /embed にベクトルを返す」と、`search.embed-notes` を含む 13 の定期実行）。
+- `$V doctor` がすべて `ok`（「偽物の TEI が POST /embed にベクトルを返す」と、`search.embed-notes` などの定期実行）。
 
 節の行はこの SQL で見る（`range_text` は原文の範囲の文字。索引が前の版のままなら、ずれた文字になる）。
 

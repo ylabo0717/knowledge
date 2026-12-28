@@ -25,7 +25,7 @@ PostgreSQL・VersityGW（S3 互換）・Mailpit（SMTP）をコンテナで、�
 3. バケット `knowledge` を作る（`create-bucket` サービス）。
 4. `pnpm --filter @knowledge/db db:migrate` でマイグレーションを当てる（拡張 pg_bigm と vector もここで入る）。
 5. 偽物の TEI（`scripts/fake-tei.mts`。`POST /embed` に文字の 2-gram で決まる 512 次元のベクトルを返す。本物のモデルはクラウドのコンテナから取りに行けないため）、API（`NODE_ENV=production`、ログは 1 行 1 件の JSON）、ジョブ処理（同じく JSON。`EMBEDDING_URL` に偽物の TEI を渡す）、画面（`next dev`。`API_URL` に検証の API を渡し、ブラウザーからの `/api/v1` と `/files` をそこへ中継させる）を、それぞれ新しいプロセスグループで起動し、グループの番号を `.verify/run/<名前>.pid` に記録する。
-6. 使える状態になるまで待つ。偽物の TEI は `POST /embed` がベクトルを返すこと、API は `GET /api/v1/health` が `{"status":"ok"}`、ジョブ処理は `pgboss.schedule` に定期実行（区切り、意味検索の埋め込み、ログインの記録の掃除、ゴミ箱の完全削除、閲覧の集計、通知のメール、添付ファイルの中身の読み取り、Word・PowerPoint の変換、ストレージの使わない実体の回収）が入ったこと、画面はトップに「ナレッジ共有サービス」が出ること。
+6. 使える状態になるまで待つ。偽物の TEI は `POST /embed` がベクトルを返すこと、API は `GET /api/v1/health` が `{"status":"ok"}`、ジョブ処理は `pgboss.schedule` に定期実行（[worker-queues.md](./features/worker-queues.md)）がすべて入ったこと、画面はトップに「ナレッジ共有サービス」が出ること。
 
 最後に次の行が出れば準備完了（初回はイメージのビルドとダウンロードで数分、2 回目以降は 30 秒ほど）:
 
