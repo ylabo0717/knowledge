@@ -276,8 +276,8 @@ export function VisibilityControl({
     <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {/* 見出し（legend）とラジオボタンを 1 行に並べる。float にした legend は、枠の上でなく中に並ぶ */}
-        <fieldset ref={fieldset} className="m-0 flex items-center gap-3 border-none p-0">
-          <legend id={legendId} className="float-left shrink-0 whitespace-nowrap p-0 text-muted">
+        <fieldset ref={fieldset} className="flex items-center gap-3">
+          <legend id={legendId} className="float-left shrink-0 whitespace-nowrap text-muted">
             {t('title')}
           </legend>
           <RadioGroup

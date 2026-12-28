@@ -85,8 +85,8 @@ function TransferList({
     );
   }
   return (
-    <fieldset className="grid min-w-0 gap-2">
-      <legend className="font-semibold">{t('items')}</legend>
+    <fieldset className="grid gap-2">
+      <legend className="mb-2 font-semibold">{t('items')}</legend>
       <Checkbox
         checked={selected.size === notes.length + publicBooks.length}
         disabled={pending}

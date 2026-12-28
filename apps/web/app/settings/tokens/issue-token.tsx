@@ -118,8 +118,10 @@ export function IssueToken({ admin }: { admin: boolean }) {
               placeholder={t('nameExample')}
             />
           </Field>
-          <fieldset className="m-0 grid gap-1 rounded-control border border-border px-3 py-2">
-            <legend id={scopeLegendId}>{t('permission')}</legend>
+          <fieldset className="grid gap-1 rounded-control border border-border px-3 py-2">
+            <legend id={scopeLegendId} className="px-0.5">
+              {t('permission')}
+            </legend>
             {/* ラジオボタンと説明を横に並べる */}
             <RadioGroup
               aria-labelledby={scopeLegendId}

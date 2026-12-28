@@ -14,7 +14,7 @@ import { userPath } from '../../../lib/note-display';
 import { useServerValue } from '../../../lib/server-value';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { FailureMessage } from '../../failure-message';
-import { textLink } from '../../styles';
+import { actions, textLink } from '../../styles';
 
 /**
  * 持ち主が、このノートを自分のページの「まず読んでほしいノート」に選ぶ・外すボタン。
@@ -114,33 +114,33 @@ export function PickNoteButton({
         )}
       </p>
       {choices.length > 0 && (
-        <fieldset className="min-w-0">
-          <legend>{t('full', { count: PICKED_NOTES_MAX })}</legend>
-          <div className="flex flex-col items-start gap-2">
-            {choices.map((note) => (
-              <Toggle
-                key={note.id}
-                pressed={remove === note.id}
-                onPressedChange={() => setRemove(note.id)}
-                disabled={pending}
-              >
-                <span className="whitespace-normal wrap-anywhere">
-                  #{note.number} {displayTitle(note.title)}
-                </span>
-              </Toggle>
-            ))}
+        <fieldset className="my-3 grid justify-items-start gap-2">
+          <legend className="mb-2">{t('full', { count: PICKED_NOTES_MAX })}</legend>
+          {choices.map((note) => (
+            <Toggle
+              key={note.id}
+              pressed={remove === note.id}
+              onPressedChange={() => setRemove(note.id)}
+              disabled={pending}
+            >
+              <span className="whitespace-normal wrap-anywhere">
+                #{note.number} {displayTitle(note.title)}
+              </span>
+            </Toggle>
+          ))}
+          <div className={actions}>
+            <Button
+              type="button"
+              disabled={pending || remove === null}
+              onClick={() => toggle(remove)}
+              data-agent-confirm={t('agent')}
+            >
+              {t('replace')}
+            </Button>
+            <Button type="button" disabled={pending} onClick={cancel}>
+              {t('cancel')}
+            </Button>
           </div>
-          <Button
-            type="button"
-            disabled={pending || remove === null}
-            onClick={() => toggle(remove)}
-            data-agent-confirm={t('agent')}
-          >
-            {t('replace')}
-          </Button>
-          <Button type="button" disabled={pending} onClick={cancel}>
-            {t('cancel')}
-          </Button>
         </fieldset>
       )}
       {error !== null && (

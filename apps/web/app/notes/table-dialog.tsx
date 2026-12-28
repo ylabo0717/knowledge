@@ -232,7 +232,7 @@ export function TableDialog({
       >
         <DialogTitle>{t('edit')}</DialogTitle>
         <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3">
-          <fieldset aria-label={t('actions')} className="m-0 flex flex-wrap gap-1.5 border-0 p-0">
+          <fieldset aria-label={t('actions')} className="flex flex-wrap gap-1.5">
             {operations.map(({ name, icon, disabled, run }) => (
               <Button key={name} size="small" disabled={disabled} onClick={run}>
                 {icon}
