@@ -30,7 +30,7 @@ it('リポジトリ全体のテスト（test:repo）を、どれかのジョブ�
 });
 
 it('E2E テストは、すべてのプロジェクトのすべての分割を走らせる', () => {
-  const rows = all(/\{ project: (\S+), shard: (\d+\/\d+) \}/g);
+  const rows = all(/\{ project: (\S+), shard: (\d+\/\d+)(?:, browser: \w+)? \}/g);
   // ほかのプロジェクトが頼るもの（データの用意）と、その後始末は、頼る側と一緒に走る
   const needed = new Set(
     playwright.projects?.flatMap(({ dependencies = [], teardown = [] }) =>
@@ -43,12 +43,26 @@ it('E2E テストは、すべてのプロジェクトのすべての分割を走
     expectComplete(rows.filter(([project]) => project === name).map(([, shard = '']) => shard));
 });
 
+it('E2E テストのジョブは使うブラウザーを入れ、どのブラウザーも main でキャッシュに入れる', () => {
+  const used = new Map(
+    playwright.projects?.map(({ name, use }) => [name, use?.defaultBrowserType ?? 'chromium']),
+  );
+  for (const [project, browser] of all(
+    /\{ project: (\S+), shard: [^,}]+?(?:, browser: (\w+))? \}/g,
+  ))
+    expect(browser ?? 'chromium').toBe(used.get(project));
+  const [saved = []] = all(/^ +browser: \[(.+)\]$/gm);
+  expect(new Set(saved[0]?.split(', '))).toEqual(new Set(used.values()));
+});
+
 it('マージの条件にする check は、検査をするすべてのジョブの結果を見る', () => {
   const jobs = [...(ci.split(/^jobs:$/m)[1] ?? '').matchAll(/^ {2}([\w-]+):$/gm)].map(
     ([, job]) => job,
   );
-  // merged は検査を省けるかを調べ、cache は次の実行のためのキャッシュを作るだけ
-  const checks = jobs.filter((job = '') => !['merged', 'cache', 'check'].includes(job));
+  // merged は検査を省けるかを調べ、cache と cache-browsers は次の実行のためのキャッシュを作るだけ
+  const checks = jobs.filter(
+    (job = '') => !['merged', 'cache', 'cache-browsers', 'check'].includes(job),
+  );
   const [results = []] = all(/^ +RESULTS: (.+)$/gm);
   expect([...(results[0] ?? '').matchAll(/needs\.(\w+)\.result/g)].map(([, job]) => job)).toEqual(
     checks,
