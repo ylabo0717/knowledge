@@ -211,6 +211,12 @@ describe('手元で直に動かす画面と API', () => {
     expect(read('apps/api/src/server.ts')).toContain("process.env.API_HOST || 'localhost'");
   });
 
+  it('検証の画面サーバーは API が待ち受けるアドレスに直接つなぐ', () => {
+    const verify = read('.claude/skills/verify-knowledge/scripts/verify.sh');
+    expect(verify).toMatch(/start_bg api .* API_HOST=127\.0\.0\.1 /);
+    expect(verify).toMatch(/start_bg web .* API_URL="\$3".*"http:\/\/127\.0\.0\.1:\$API_PORT"/);
+  });
+
   it('コンテナの中では、ほかのコンテナからつながる', () => {
     const dockerfile = read('deploy/Dockerfile');
     expect(dockerfile).toMatch(/^ENV .*\bAPI_HOST=0\.0\.0\.0$/m);
