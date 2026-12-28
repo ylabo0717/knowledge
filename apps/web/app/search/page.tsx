@@ -899,7 +899,7 @@ function SearchConditions({
 /** 条件の選択肢のリンク。いま選んでいるものは太字にし、aria-current を付ける */
 function OptionLinks({ label, options }: { label: string; options: readonly SearchOption[] }) {
   return (
-    <fieldset className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 border-none p-0 pointer-coarse:gap-y-0">
+    <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1 pointer-coarse:gap-y-0">
       <legend className="float-left p-0 text-muted">{label}</legend>
       {options.map((option) => (
         <Link

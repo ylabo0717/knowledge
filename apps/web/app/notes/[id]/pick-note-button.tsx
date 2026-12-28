@@ -14,7 +14,7 @@ import { userPath } from '../../../lib/note-display';
 import { useServerValue } from '../../../lib/server-value';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { FailureMessage } from '../../failure-message';
-import { textLink } from '../../styles';
+import { actions, textLink } from '../../styles';
 
 /**
  * 持ち主が、このノートを自分のページの「まず読んでほしいノート」に選ぶ・外すボタン。
@@ -114,8 +114,8 @@ export function PickNoteButton({
         )}
       </p>
       {choices.length > 0 && (
-        <fieldset className="min-w-0">
-          <legend>{t('full', { count: PICKED_NOTES_MAX })}</legend>
+        <fieldset className="my-3 grid justify-items-start gap-2">
+          <legend className="mb-2 p-0">{t('full', { count: PICKED_NOTES_MAX })}</legend>
           <div className="flex flex-col items-start gap-2">
             {choices.map((note) => (
               <Toggle
@@ -130,17 +130,19 @@ export function PickNoteButton({
               </Toggle>
             ))}
           </div>
-          <Button
-            type="button"
-            disabled={pending || remove === null}
-            onClick={() => toggle(remove)}
-            data-agent-confirm={t('agent')}
-          >
-            {t('replace')}
-          </Button>
-          <Button type="button" disabled={pending} onClick={cancel}>
-            {t('cancel')}
-          </Button>
+          <div className={actions}>
+            <Button
+              type="button"
+              disabled={pending || remove === null}
+              onClick={() => toggle(remove)}
+              data-agent-confirm={t('agent')}
+            >
+              {t('replace')}
+            </Button>
+            <Button type="button" disabled={pending} onClick={cancel}>
+              {t('cancel')}
+            </Button>
+          </div>
         </fieldset>
       )}
       {error !== null && (

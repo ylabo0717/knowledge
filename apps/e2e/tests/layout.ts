@@ -36,3 +36,20 @@ export function overflowingPanels(): string[] {
     .slice(0, 3)
     .map((element) => `開いたものが横にはみ出す: ${element.outerHTML.slice(0, 160)}`);
 }
+
+/** すき間なく隣り合い、1 つの言葉のように見えるリンクとボタン。本文と、つなげて見せる切り替えは数えない */
+export function touching(): string[] {
+  const controls = [...document.querySelectorAll('main :is(a, button):not(.note-body *)')]
+    .filter((element) => element.checkVisibility() && element.textContent?.trim())
+    .map((element) => ({ element, boxes: [...element.getClientRects()] }));
+  return controls.slice(1).flatMap(({ element, boxes }, index) => {
+    const before = controls[index];
+    const [first] = boxes;
+    const last = before?.boxes.at(-1);
+    if (!before || !first || !last || before.element.contains(element)) return [];
+    const sameLine = first.top < last.bottom && last.top < first.bottom;
+    return sameLine && Math.abs(first.left - last.right) < 1
+      ? [`「${before.element.textContent}」と「${element.textContent}」の間にすき間がない`]
+      : [];
+  });
+}

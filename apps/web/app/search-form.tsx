@@ -94,7 +94,7 @@ export function SearchForm({
       <SearchField q={q} label={label ?? t('label')} />
       {filters ? (
         <>
-          <fieldset className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 border-none p-0 text-meta">
+          <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1 text-meta">
             <legend id={matchLegend} className="float-left p-0 text-muted">
               {t('match')}
             </legend>

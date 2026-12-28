@@ -21,8 +21,9 @@ export function LongTable({
   cut: boolean;
 }) {
   const t = useTranslations('UsageTable');
-  const part = (some: ReactNode[]) => (
-    <ScrollArea label={label} className="mt-3">
+  const more = t('more', { count: rows.length - FIRST_ROWS });
+  const part = (name: string, some: ReactNode[]) => (
+    <ScrollArea label={name} className="mt-3">
       <table className={table}>
         <thead>
           <tr>{head}</tr>
@@ -33,13 +34,12 @@ export function LongTable({
   );
   return (
     <>
-      {part(rows.slice(0, FIRST_ROWS))}
+      {part(label, rows.slice(0, FIRST_ROWS))}
       {rows.length > FIRST_ROWS && (
         <details className="mt-3 text-meta">
-          <summary className="w-fit cursor-pointer text-muted">
-            {t('more', { count: rows.length - FIRST_ROWS })}
-          </summary>
-          {part(rows.slice(FIRST_ROWS))}
+          <summary className="w-fit cursor-pointer text-muted">{more}</summary>
+          {/* どちらの枠も名前付きの領域になるので、同じ名前にしない */}
+          {part(`${label} / ${more}`, rows.slice(FIRST_ROWS))}
           {cut && <p className="text-muted">{t('limit', { rows: rows.length })}</p>}
         </details>
       )}

@@ -10,7 +10,7 @@ import {
   editElsewhere,
   type Places,
 } from './awkward-data.ts';
-import { overflowing, overflowingPanels } from './layout.ts';
+import { overflowing, overflowingPanels, touching } from './layout.ts';
 import { chooseLocale, expect, requestCode, signInAsAdmin, test, unique } from './people.ts';
 import { ADMIN_STATE, SWEEP_TAG, savedPlaces } from './sweep-data.ts';
 
@@ -55,7 +55,8 @@ const PAGES: Record<string, (places: Places) => string | string[]> = {
   '/me': () => '/me',
   '/me/notes': () => '/me/notes',
   '/me/notes/[id]': ({ draft }) => `/me/notes/${draft}`,
-  '/me/notes/tasks': () => '/me/notes/tasks',
+  // 長いタグでは上のリンクが折り返して並ばないので、短いタグで開く
+  '/me/notes/tasks': () => ['/me/notes/tasks', '/me/notes/tasks?tag=Go'],
   '/me/notes/today': () => '/me/notes/today',
   '/me/years/[year]': ({ year }) => `/me/years/${year}`,
   // 本から開いた形では、本の目次と前後のノートへのリンクが、ふだんの読む画面に加わる
@@ -292,7 +293,11 @@ async function inspect(page: Page): Promise<string[]> {
       });
       found.push(...duplicates.map((html) => `幅 ${width}px で領域名が重複: ${html}`));
     }
-    const broken = [...(await page.evaluate(overflowing)), ...(await page.evaluate(squeezed))];
+    const broken = [
+      ...(await page.evaluate(overflowing)),
+      ...(await page.evaluate(squeezed)),
+      ...(await page.evaluate(touching)),
+    ];
     found.push(...broken.map((problem) => `幅 ${width}px で、${problem}`));
   }
   found.push(...(await vanishing(page)));

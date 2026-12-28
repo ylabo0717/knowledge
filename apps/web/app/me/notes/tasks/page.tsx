@@ -26,15 +26,17 @@ export default function OpenTasksPage({ searchParams }: { searchParams: SearchPa
   const t = useTranslations('Tasks');
   return (
     <main data-layout="list">
-      <Suspense
-        fallback={
-          <Link href="/me/notes" className={actionLink}>
-            {t('ownNotes')}
-          </Link>
-        }
-      >
-        <TaskLinks searchParams={searchParams} />
-      </Suspense>
+      <div className="flex flex-wrap items-center gap-x-4">
+        <Suspense
+          fallback={
+            <Link href="/me/notes" className={actionLink}>
+              {t('ownNotes')}
+            </Link>
+          }
+        >
+          <TaskLinks searchParams={searchParams} />
+        </Suspense>
+      </div>
       <h1>{t('title')}</h1>
       <SkeletonWhenSlow kind="list" content={OpenTasks({ searchParams })} />
     </main>
