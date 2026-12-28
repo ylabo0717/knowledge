@@ -88,7 +88,7 @@
 
 Preconditions:
 
-- `$V doctor` がすべて `ok`。`up` は画面に `API_URL=http://localhost:18787` を渡している。
+- `$V doctor` がすべて `ok`。`up` は画面に `API_URL=http://127.0.0.1:18787` を渡している。
 - `$V sql "select count(*) from notes; select count(*) from sessions"` がどちらも `0`。
 - `@example.com` のどのアドレスでもログインできる。コードは Mailpit の API（`http://localhost:18025/api/v1/search?query=to:<アドレス>` の最新の `ID` を `message/<ID>` で読み、`Text` の `ログインコードは NNNNNN です。`）で読む（[auth.md](./auth.md)、`scripts/webmcp.mjs` に同じ手順）。
 - `$V page` はログインしていないブラウザーで開く。ログインのあとの入力とクリックは、同じグローバルの playwright（Chromium）を node のスクリプトから使い、ARIA の役割と名前で探す。スクリーンショットは `.verify/evidence/<日時>/` に `web-notes-<小機能>.png` で保存する。
