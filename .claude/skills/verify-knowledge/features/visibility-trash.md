@@ -40,7 +40,7 @@
 
 Preconditions:
 
-- `$V doctor` がすべて `ok`（ジョブ処理が `notes.purge-trash` を含む 5 つの定期実行を登録している）。
+- `$V doctor` がすべて `ok`（ジョブ処理が `notes.purge-trash` などの定期実行を登録している）。
 - `A=$($V token alice notes:write)`、`B=$($V token bob notes:write)`、`API=http://localhost:18787/api/v1`。
 - 配るのを待つときは、`$V sql "select count(*) from outbox_events where dispatched_at is null"` が 0 になるまで待つ（1 秒おき）。
 

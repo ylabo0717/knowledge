@@ -26,7 +26,7 @@
 
 Preconditions:
 
-- `$V doctor` がすべて `ok`（ジョブ処理が `insights.rollup` を含む 5 つの定期実行を登録している）。`$V sql "select count(*) from note_daily_stats"` が `0`。
+- `$V doctor` がすべて `ok`（ジョブ処理が `insights.rollup` などの定期実行を登録している）。`$V sql "select count(*) from note_daily_stats"` が `0`。
 - `SA=$($V login alice)`、`SB=$($V login bob)` でセッションの秘密の値を取る（[auth.md](./auth.md)）。`WA=$($V token alice notes:write)`、`RA=$($V token alice notes:read)`、`WB=$($V token bob notes:write)`、`RB=$($V token bob notes:read)`、`RC=$($V token carol notes:read)`。
 - alice の Cookie（`-H "cookie: __Host-knowledge-session=$SA"`）で、公開ノート（A）、非公開ノート（P）、公開しない下書き（D）、あとでゴミ箱に移すノート（E）を作り、D 以外を `POST /notes/<id>/publish`（`if-match: 0`、本文 `{}`）で公開する。画面のセッションで書いて公開すると、人の版になる。`WA` で AI のノート（AI）を作って公開する。`WB` で、本文に A と AI の題を `[[ ]]` で書いた bob のノートを作って公開する（バックリンク）。
 - 閲覧といいね: bob の Cookie で A と E に `POST /notes/<id>/views`、alice の Cookie で自分の A（記録されない）と bob のノートに送る。`RB` で A を 2 回、`RC` で A と AI を `GET /notes/<id>?format=none`。bob の Cookie で A と AI に `PUT /notes/<id>/like`。alice の Cookie で E を `DELETE /notes/<id>`。
