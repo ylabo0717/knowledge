@@ -33,5 +33,14 @@ it('別のタブのログインを合図に原稿を隠し、本人を確認す�
   expect(hiddenDraftReason('a')).toBe('writerChanged');
   writerSignedIn('a', true);
   expect(hiddenDraftReason('a')).toBeNull();
+
+  // 確認の間に送った保存が先に断られたら、その時点で交代が分かる
+  messages.dispatchEvent(new MessageEvent('message'));
+  const checking = beginSignInCheck();
+  const saving = beginSignInCheck();
+  writerSignedIn('a', false, saving);
+  expect(hiddenDraftReason('a')).toBe('writerChanged');
+  writerSignedIn('a', true, checking);
+  expect(hiddenDraftReason('a')).toBe('writerChanged');
   expect(postMessage).toHaveBeenCalledTimes(1);
 });

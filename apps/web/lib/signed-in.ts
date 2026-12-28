@@ -57,8 +57,9 @@ export function tellSignedIn(userId: string) {
 /** userId の人として送った要求の結果から、いまログインしているのがその人かを覚える */
 export function writerSignedIn(userId: string, signedIn: boolean, check = beginSignInCheck()) {
   if (check < learned) return;
+  // 同じ結果でも、それより前の応答を採用しない。確認中の「非表示」はまだ交代が分かったわけではない
   learned = check;
-  if (signedIn ? current?.is === userId : isWriterReplaced(userId)) return;
+  if (current !== null && (signedIn ? current.is === userId : isWriterReplaced(userId))) return;
   learn(
     signedIn ? { is: userId, not: [] } : { is: null, not: [...(current?.not ?? []), userId] },
     check,
