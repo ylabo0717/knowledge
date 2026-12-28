@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { call, type Places } from './awkward-data.ts';
 
-/** 全ページの巡回のテストに付ける印。先にデータを用意する（playwright.config.ts） */
+/** 全ページの巡回と、同じ管理者のログインを使って設定を変えずに操作するテストに付ける印。先にデータを用意する（playwright.config.ts） */
 export const SWEEP_TAG = '@sweep';
 
 // 走らせるたびに Playwright が空にするフォルダー

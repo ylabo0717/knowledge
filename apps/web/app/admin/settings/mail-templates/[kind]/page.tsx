@@ -10,6 +10,7 @@ import { forAdminPage, serverApi } from '../../../../../lib/api-server';
 import { dataTitle } from '../../../../../lib/page-title';
 import { SkeletonWhenSlow } from '../../../../skeleton-when-slow';
 import { actionLink } from '../../../../styles';
+import { SettingsDraft } from '../../settings-draft';
 import { MailTemplateForm } from './mail-template-form';
 
 type Params = Promise<{ kind: string }>;
@@ -40,23 +41,27 @@ export async function generateMetadata({ params }: { params: Params }) {
 export default function MailTemplatePage({ params }: { params: Params }) {
   return (
     <main>
-      <SkeletonWhenSlow kind="page" content={Template({ params })} />
+      <SkeletonWhenSlow kind="page" keepsInput content={Template({ params })} />
     </main>
   );
 }
 
 async function Template({ params }: { params: Params }) {
   const { kind } = await params;
-  const template = await readTemplate(kind);
+  const api = await serverApi();
+  const [template, me] = await Promise.all([
+    readTemplate(kind),
+    forAdminPage(`/admin/settings/mail-templates/${encodeURIComponent(kind)}`, api.me.get()),
+  ]);
   if (template === null) notFound();
   return (
     <ClientMessages names={['MailTemplates', 'SettingsFrame']}>
-      <TemplateView template={template} />
+      <TemplateView template={template} userId={me.id} />
     </ClientMessages>
   );
 }
 
-function TemplateView({ template }: { template: MailTemplate }) {
+function TemplateView({ template, userId }: { template: MailTemplate; userId: string }) {
   const t = useTranslations('MailTemplates');
   return (
     <>
@@ -66,7 +71,10 @@ function TemplateView({ template }: { template: MailTemplate }) {
       </Link>
       <h1>{t(`kind.${template.kind}.name`)}</h1>
       <p>{t(`kind.${template.kind}.guide`)}</p>
-      <MailTemplateForm initial={template} />
+      {/* 破棄の確認でフォームを作り直しても、押したリンクは移動するまで残す。 */}
+      <SettingsDraft key={`${userId}:${template.kind}`}>
+        <MailTemplateForm initial={template} />
+      </SettingsDraft>
     </>
   );
 }

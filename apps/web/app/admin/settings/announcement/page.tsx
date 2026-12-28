@@ -5,6 +5,7 @@ import { forAdminPage, serverApi } from '../../../../lib/api-server';
 import { settingsTitle } from '../../../../lib/page-title';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { textLink } from '../../../styles';
+import { SettingsDraft } from '../settings-draft';
 import { SettingsTabs } from '../settings-tabs';
 import { AnnouncementForm } from './announcement-form';
 
@@ -27,7 +28,7 @@ export default async function AnnouncementPage() {
         })}
       </p>
       <ClientMessages names={['AnnouncementForm', 'SettingsFrame']}>
-        <SkeletonWhenSlow kind="page" content={Settings()} />
+        <SkeletonWhenSlow kind="page" keepsInput content={Settings()} />
       </ClientMessages>
     </main>
   );
@@ -35,6 +36,14 @@ export default async function AnnouncementPage() {
 
 async function Settings() {
   const api = await serverApi();
-  const settings = await forAdminPage('/admin/settings/announcement', api.admin.announcement.get());
-  return <AnnouncementForm initial={settings} />;
+  const path = '/admin/settings/announcement';
+  const [settings, me] = await Promise.all([
+    forAdminPage(path, api.admin.announcement.get()),
+    forAdminPage(path, api.me.get()),
+  ]);
+  return (
+    <SettingsDraft key={me.id}>
+      <AnnouncementForm initial={settings} />
+    </SettingsDraft>
+  );
 }

@@ -6,6 +6,7 @@ import { editorModeOf } from '../../../../lib/editor-mode';
 import { settingsTitle } from '../../../../lib/page-title';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { textLink } from '../../../styles';
+import { SettingsDraft } from '../settings-draft';
 import { SettingsTabs } from '../settings-tabs';
 import { SiteGuideForm } from './site-guide-form';
 
@@ -42,7 +43,7 @@ export default async function SiteGuideSettingsPage() {
           'UnavailableFiles',
         ]}
       >
-        <SkeletonWhenSlow kind="page" content={Settings()} />
+        <SkeletonWhenSlow kind="page" keepsInput content={Settings()} />
       </ClientMessages>
     </main>
   );
@@ -56,9 +57,11 @@ async function Settings() {
     forAdminPage(path, api.me.get()),
   ]);
   return (
-    <SiteGuideForm
-      initial={guide}
-      writer={{ userId: me.id, editorMode: editorModeOf(me), fileMaxMib: me.fileMaxMib }}
-    />
+    <SettingsDraft key={me.id}>
+      <SiteGuideForm
+        initial={guide}
+        writer={{ userId: me.id, editorMode: editorModeOf(me), fileMaxMib: me.fileMaxMib }}
+      />
+    </SettingsDraft>
   );
 }
