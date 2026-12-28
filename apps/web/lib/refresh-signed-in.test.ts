@@ -28,3 +28,16 @@ it('読み直せなければ、失敗させずに、分かっていることを�
   expect(isWriterReplaced('a')).toBe(true);
   expect(isWriterReplaced('b')).toBe(false);
 });
+
+it('読み直している途中に人が替わったら、遅く届いた前の人の情報は使わない', async () => {
+  const started = new Promise<(person: { id: string }) => void>((ready) => {
+    get.mockImplementationOnce(() => new Promise<{ id: string }>((answer) => ready(answer)));
+  });
+  const pending = refreshSignedIn();
+  const answer = await started;
+  writerSignedIn('b', true);
+  answer({ id: 'a' });
+  await pending;
+  expect(isWriterReplaced('a')).toBe(true);
+  expect(isWriterReplaced('b')).toBe(false);
+});

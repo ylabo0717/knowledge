@@ -2,7 +2,17 @@
  * このタブから見て、いまログインしている人。ログインの画面と、書いた人を添えた要求の結果（lib/api.ts）から分かる。
  * ほかのタブで別の人がログインすると変わる。is はその人。だれかがまだ分からなければ null で、not は、その人ではないと断られて分かった人
  */
-let current: { is: string | null; not: readonly string[] } = { is: null, not: [] };
+// ほかのタブからログインの合図を受け、本人を確かめ直すまでは、どの原稿も見せない
+let current: { is: string | null; not: readonly string[] } | null = { is: null, not: [] };
+const channel =
+  typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
+    ? new BroadcastChannel('knowledge-sign-in')
+    : null;
+
+// 送った順を覚え、ログインや新しい確認より前の要求が遅れて返っても、前の人に戻さない
+let sequence = 0;
+let learned = 0;
+export const beginSignInCheck = () => ++sequence;
 
 const loginListeners = new Set<(userId: string) => void>();
 const changeListeners = new Set<() => void>();
@@ -15,11 +25,23 @@ export function whenSignedIn(listener: (userId: string) => void) {
 /** いまログインしている人について分かったことが変わったら listener を呼ぶ */
 export function whenSignedInKnown(listener: () => void) {
   changeListeners.add(listener);
+  return () => {
+    changeListeners.delete(listener);
+  };
 }
 
-function learn(next: typeof current) {
+function learn(next: typeof current, check = beginSignInCheck()) {
+  learned = check;
   current = next;
   for (const listener of changeListeners) listener();
+}
+
+/** タブの間で利用者の情報は渡さず、いまのセッションでサーバーに聞き直す */
+export function whenSignedInElsewhere(refresh: () => void) {
+  channel?.addEventListener('message', () => {
+    learn(null);
+    refresh();
+  });
 }
 
 /**
@@ -28,15 +50,26 @@ function learn(next: typeof current) {
  */
 export function tellSignedIn(userId: string) {
   learn({ is: userId, not: [] });
+  channel?.postMessage(null);
   for (const listener of loginListeners) listener(userId);
 }
 
 /** userId の人として送った要求の結果から、いまログインしているのがその人かを覚える */
-export function writerSignedIn(userId: string, signedIn: boolean) {
-  if (signedIn ? current.is === userId : isWriterReplaced(userId)) return;
-  learn(signedIn ? { is: userId, not: [] } : { is: null, not: [...current.not, userId] });
+export function writerSignedIn(userId: string, signedIn: boolean, check = beginSignInCheck()) {
+  if (check < learned) return;
+  learned = check;
+  if (signedIn ? current?.is === userId : isWriterReplaced(userId)) return;
+  learn(
+    signedIn ? { is: userId, not: [] } : { is: null, not: [...(current?.not ?? []), userId] },
+    check,
+  );
 }
 
-/** いまログインしているのが userId とは別の人だと分かっているか */
-export const isWriterReplaced = (userId: string): boolean =>
-  current.is === null ? current.not.includes(userId) : current.is !== userId;
+/** 原稿を隠す理由。ほかのタブでログインしたら、本人を確かめられるまでは隠す */
+export function hiddenDraftReason(userId: string) {
+  if (current === null) return 'checkingWriter';
+  const changed = current.is === null ? current.not.includes(userId) : current.is !== userId;
+  return changed ? 'writerChanged' : null;
+}
+
+export const isWriterReplaced = (userId: string): boolean => hiddenDraftReason(userId) !== null;

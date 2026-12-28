@@ -276,6 +276,20 @@ describe('createApiClient', () => {
     expect(isWriterReplaced('u-2')).toBe(true);
   });
 
+  it('別の人だと分かる前に送った保存が遅れて成功しても、前の人に戻さない', async () => {
+    writerSignedIn('u-1', true);
+    const started = new Promise<(response: Response) => void>((ready) => {
+      vi.stubGlobal('fetch', () => new Promise<Response>((answer) => ready(answer)));
+    });
+    const pending = api.notes.update(update, { context: { writer: 'u-1' } });
+    const answer = await started;
+    respond(() => problem({ code: 'OTHER_USER', title: '変わりました' }, 409));
+    await expect(api.notes.update(update, { context: { writer: 'u-1' } })).rejects.toThrow();
+    answer(Response.json(draft));
+    await pending;
+    expect(isWriterReplaced('u-1')).toBe(true);
+  });
+
   it('書いた人だと確かめたあとの断り方（食い違いなど）でも、その人がログインしていると覚える', async () => {
     writerSignedIn('u-1', false);
     respond(() => problem({ code: 'UNAUTHORIZED', title: '切れました' }, 401));

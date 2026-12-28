@@ -79,7 +79,7 @@ import type { ContractRouterClient, InferSchemaInput, InferSchemaOutput } from '
 import { ResponseValidationPlugin } from '@orpc/contract/plugins';
 import { OpenAPILink } from '@orpc/openapi-client/fetch';
 import { isOtherUser } from './other-user';
-import { writerSignedIn } from './signed-in';
+import { beginSignInCheck, writerSignedIn } from './signed-in';
 import { sendWithProgress } from './upload-request';
 
 /**
@@ -251,15 +251,16 @@ export function createApiClient(
     interceptors: [
       async ({ context: { writer }, next }) => {
         if (writer === undefined) return next();
+        const check = beginSignInCheck();
         try {
           const output = await next();
-          writerSignedIn(writer, true);
+          writerSignedIn(writer, true, check);
           return output;
         } catch (error) {
-          if (isOtherUser(error)) writerSignedIn(writer, false);
+          if (isOtherUser(error)) writerSignedIn(writer, false, check);
           // 契約にあるそのほかのわけは、書いた人だと確かめたあとに返る
           else if (error instanceof ORPCError && error.defined && error.code !== 'UNAUTHORIZED') {
-            writerSignedIn(writer, true);
+            writerSignedIn(writer, true, check);
           }
           throw error;
         }
