@@ -55,6 +55,7 @@ When you write a note for everyone, select **Public (everyone)** in the publish 
 ## If something goes wrong
 
 - If **Couldn't save** appears, check your connection and select **Retry**. Your text is still on the screen.
+- If your draft is hidden because a different user signed in, keep the editor tab open. Sign in as the original user in another tab, then return to the editor and select **Retry** if it appears. Wait for **Saved** before closing the tab.
 - If you can't select **Publish settings**, enter a title or some text first.
 
 ## Get help
