@@ -123,6 +123,19 @@ it('検索すると、欄が作り直されても、結果の先頭にフォー�
   expect(focused()).toBe(listStart());
 });
 
+it('name="action" の欄がある一覧（監査ログ）でも、探すと結果の先頭にフォーカスを移す', async () => {
+  const form = container.querySelector('form');
+  const input = container.querySelector('input');
+  if (form === null || input === null) throw new Error('検索欄がない');
+  // ブラウザーでは、中の欄の name が form の属性を隠し、form.action がその欄になる。jsdom は隠さない
+  Object.defineProperty(form, 'action', { value: input });
+  input.focus();
+  form.requestSubmit();
+  window.history.pushState({}, '', '/search?q=x');
+  await show({ q: 'x' });
+  expect(focused()).toBe(listStart());
+});
+
 it('戻ると、押した続きへのリンクにフォーカスを戻す。もう一度戻しても動かさない', async () => {
   const { from } = await follow('次へ', { cursor: '2' });
   await back(from, {});
