@@ -9,11 +9,15 @@ inputs:
 runs:
   using: composite
   steps:
-    # ランナーのイメージの版（ImageVersion）は鍵に入れない。イメージは毎週のように少しずつ入れ替わり、そのたびに取り直しになる
+    # ランナーのイメージは毎週のように少しずつ入れ替わる。イメージの版（ImageVersion）が違うキャッシュも使って取り直しを避け、
+    # そのとき足りずに取ったパッケージは、新しい版の鍵で保存し直す
     - id: versions
       env:
         BROWSER: ${{ inputs.browser }}
-      run: echo "key=browser-$BROWSER-$ImageOS-$(pnpm --filter @knowledge/e2e exec playwright --version | tr -dc '0-9.')-$RUNNER_ARCH" >> "$GITHUB_OUTPUT"
+      run: |
+        prefix="browser-$BROWSER-$ImageOS-$(pnpm --filter @knowledge/e2e exec playwright --version | tr -dc '0-9.')-$RUNNER_ARCH-"
+        echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+        echo "key=$prefix$ImageVersion" >> "$GITHUB_OUTPUT"
       shell: bash
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -21,6 +25,7 @@ runs:
           ~/.cache/ms-playwright
           ~/browser-packages
         key: ${{ steps.versions.outputs.key }}
+        restore-keys: ${{ steps.versions.outputs.prefix }}
     - run: .github/scripts/background.sh start browser .github/scripts/install-browser.sh "$BROWSER"
       env:
         BROWSER: ${{ inputs.browser }}

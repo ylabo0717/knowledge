@@ -30,7 +30,7 @@ it('リポジトリ全体のテスト（test:repo）を、どれかのジョブ�
 });
 
 it('E2E テストは、すべてのプロジェクトのすべての分割を走らせる', () => {
-  const rows = all(/\{ project: (\S+), shard: (\d+\/\d+) \}/g);
+  const rows = all(/\{ project: (\S+), shard: (\d+\/\d+)(?:, browser: \w+)? \}/g);
   // ほかのプロジェクトが頼るもの（データの用意）と、その後始末は、頼る側と一緒に走る
   const needed = new Set(
     playwright.projects?.flatMap(({ dependencies = [], teardown = [] }) =>
@@ -43,12 +43,16 @@ it('E2E テストは、すべてのプロジェクトのすべての分割を走
     expectComplete(rows.filter(([project]) => project === name).map(([, shard = '']) => shard));
 });
 
-it('Chromium のほかに E2E テストで使うブラウザーも、main でキャッシュに入れる', () => {
-  const used = playwright.projects
-    ?.map(({ use }) => use?.defaultBrowserType ?? 'chromium')
-    .filter((browser) => browser !== 'chromium');
+it('E2E テストのジョブは使うブラウザーを入れ、どのブラウザーも main でキャッシュに入れる', () => {
+  const used = new Map(
+    playwright.projects?.map(({ name, use }) => [name, use?.defaultBrowserType ?? 'chromium']),
+  );
+  for (const [project, browser] of all(
+    /\{ project: (\S+), shard: [^,}]+?(?:, browser: (\w+))? \}/g,
+  ))
+    expect(browser ?? 'chromium').toBe(used.get(project));
   const [saved = []] = all(/^ +browser: \[(.+)\]$/gm);
-  expect(saved[0]?.split(', ')).toEqual(used);
+  expect(new Set(saved[0]?.split(', '))).toEqual(new Set(used.values()));
 });
 
 it('マージの条件にする check は、検査をするすべてのジョブの結果を見る', () => {
