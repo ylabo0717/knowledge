@@ -27,14 +27,15 @@ export function ListLink({ href, ...props }: ComponentProps<typeof Link> & { hre
   );
 }
 
-/** 一覧を探す検索欄。結果が出ると欄は作り直されるので、結果の先頭（ListStart）へフォーカスを移す */
-export function ListForm(props: Omit<ComponentProps<typeof Form>, 'action'> & { action: string }) {
-  return (
-    <Form
-      {...props}
-      onSubmit={(event) => wantListFocus(new URL(event.currentTarget.action).pathname)}
-    />
-  );
+/**
+ * 一覧を探す検索欄。結果が出ると欄は作り直されるので、結果の先頭（ListStart）へフォーカスを移す。
+ * action はクエリーのないパスで渡す。form の action を読むと、中に name="action" の欄があるとき、送り先ではなくその欄が返る
+ */
+export function ListForm({
+  action,
+  ...props
+}: Omit<ComponentProps<typeof Form>, 'action'> & { action: string }) {
+  return <Form {...props} action={action} onSubmit={() => wantListFocus(action)} />;
 }
 
 /**
