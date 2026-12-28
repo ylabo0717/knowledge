@@ -309,6 +309,15 @@ describe('deploy/Caddyfile', () => {
   });
 });
 
+it.each(['deploy/compose.yaml', 'docker-compose.yml'])(
+  '%s の DB のヘルスチェックは、時間切れで子プロセスを残さないよう pg_isready を直接起動する',
+  (path) => {
+    expect(service(path, 'postgres')).toMatch(
+      /^ +test: \["CMD", "pg_isready", "-U", "knowledge"\]$/m,
+    );
+  },
+);
+
 describe.each(['deploy/compose.yaml', 'docker-compose.yml'])('%s の変換のサーバー', (path) => {
   it('ジョブ処理が待つ時間より先に、変換を時間切れにしない', () => {
     expect(milliseconds(service(path, 'gotenberg'), 'API_TIMEOUT')).toBeGreaterThan(
