@@ -1,8 +1,8 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useEffect, useState } from 'react';
-import { copyFeedback, showOnCopyButton } from '../lib/copy-feedback';
+import { useEffect, useEffectEvent, useState } from 'react';
+import { type CopyFeedback, copyFeedback, showOnCopyButton } from '../lib/copy-feedback';
 import { diagramPng } from '../lib/diagram-image';
 
 /** 「コピーしました」（できなければ「コピーできませんでした」）を出しておく時間 */
@@ -18,14 +18,8 @@ export function BodyCopy() {
   const t = useTranslations('BodyCopy');
   /** 読み上げる文字と、出した回数（同じ文字が続いても中身を作り直して読み上げ直すための key） */
   const [message, setMessage] = useState({ text: '', count: 0 });
-  useEffect(() => {
-    const show = copyFeedback(
-      COPIED_MS,
-      (text) => setMessage((previous) => ({ text, count: previous.count + 1 })),
-      showOnCopyButton,
-      { copied: t('copied'), failed: t('failed') },
-    );
-    const onClick = async (event: MouseEvent) => {
+  const onClick = useEffectEvent(
+    async (event: MouseEvent, feedback: CopyFeedback<HTMLButtonElement>) => {
       const button =
         event.target instanceof Element
           ? event.target.closest('.note-body :is(.code-copy, .diagram-copy)')
@@ -39,11 +33,23 @@ export function BodyCopy() {
       } catch {
         copied = false;
       }
-      show(button, copied);
+      feedback.show(button, t(copied ? 'copied' : 'failed'));
+    },
+  );
+  // 画面を外すまで 1 つを使い続ける。ページの読み直しで作り直すと、出している結果が途中で消える
+  useEffect(() => {
+    const feedback = copyFeedback(
+      COPIED_MS,
+      (text) => setMessage((previous) => ({ text, count: previous.count + 1 })),
+      showOnCopyButton,
+    );
+    const listener = (event: MouseEvent) => void onClick(event, feedback);
+    document.addEventListener('click', listener);
+    return () => {
+      document.removeEventListener('click', listener);
+      feedback.stop();
     };
-    document.addEventListener('click', onClick);
-    return () => document.removeEventListener('click', onClick);
-  }, [t]);
+  }, []);
   return (
     <p role="status" className="sr-only">
       <span key={message.count}>{message.text}</span>

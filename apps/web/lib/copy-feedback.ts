@@ -1,38 +1,57 @@
-/** コピーの結果の文言 */
-export interface CopyMessages {
-  copied: string;
-  failed: string;
-}
-
 /** 結果を出す先に、結果の文言（result）を出すか、null なら元に戻す */
 export type ShowResult<T> = (target: T, result: string | null) => void;
 
+/** コピーの結果を出し、時間がたつと戻すもの */
+export interface CopyFeedback<T> {
+  /** target に結果の文言 result を出し、読み上げる。stop のあとは何もしない */
+  show(target: T, result: string): void;
+  /** タイマーを止め、出している結果をすぐ元に戻す。画面を外すときに呼ぶ */
+  stop(): void;
+}
+
 /**
- * コピーの結果を出す先（ボタンやリンク）に結果を出し、ms たったら元に戻す関数を作る。出し方は show が決める。
+ * コピーの結果を出す先（ボタンやリンク）に結果を出し、ms たったら元に戻す。出し方は show が決める。
  * 続けて押したら、前に押したときのタイマーは止め、最後に押してから数える。出す先ごとに別に数える。
  * announce には読み上げる文字を渡す（押すたびに結果を、最後に押してから ms たったら空文字を）。同じ結果が続いても毎回渡すので、
- * 受け手は毎回読み上げ直す。読み上げは出す先の外の live 領域で行い、元に戻すときは読み上げない
+ * 受け手は毎回読み上げ直す。読み上げは出す先の外の live 領域で行い、元に戻すときは読み上げない。
+ * タイマーを残すと、画面を外したあとに読み上げの状態を書き換えるので、画面を外すときは stop を呼ぶ。
+ * 出す先は画面を外しても残り、また見せることがある（戻る操作で戻ったページなど）ので、止めるだけでなく元に戻す
  */
 export function copyFeedback<T extends object>(
   ms: number,
   announce: (text: string) => void,
   show: ShowResult<T>,
-  messages: CopyMessages,
-): (target: T, copied: boolean) => void {
-  const timers = new WeakMap<T, ReturnType<typeof setTimeout>>();
+): CopyFeedback<T> {
+  /** 結果を出している先と、元に戻すタイマー */
+  const timers = new Map<T, ReturnType<typeof setTimeout>>();
   /** 読み上げの領域は 1 つなので、空にするタイマーも出す先によらず 1 つ */
   let announceTimer: ReturnType<typeof setTimeout> | undefined;
-  return (target, copied) => {
-    const result = copied ? messages.copied : messages.failed;
-    show(target, result);
-    clearTimeout(announceTimer);
-    announce(result);
-    announceTimer = setTimeout(() => announce(''), ms);
+  let stopped = false;
+  const restore = (target: T) => {
     clearTimeout(timers.get(target));
-    timers.set(
-      target,
-      setTimeout(() => show(target, null), ms),
-    );
+    timers.delete(target);
+    show(target, null);
+  };
+  return {
+    show(target, result) {
+      // 写し終える前に画面を外すと、ここへは止めたあとに来る
+      if (stopped) return;
+      show(target, result);
+      clearTimeout(announceTimer);
+      announce(result);
+      announceTimer = setTimeout(() => announce(''), ms);
+      clearTimeout(timers.get(target));
+      timers.set(
+        target,
+        setTimeout(() => restore(target), ms),
+      );
+    },
+    stop() {
+      stopped = true;
+      clearTimeout(announceTimer);
+      if (timers.size > 0) announce('');
+      for (const target of timers.keys()) restore(target);
+    },
   };
 }
 
