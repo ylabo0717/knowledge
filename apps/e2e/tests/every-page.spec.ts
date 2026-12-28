@@ -249,13 +249,20 @@ async function waitForLayout(page: Page) {
     .toEqual([]);
 }
 
-/** 横に送れるのに、続きがあることを示す印がまだない領域 */
+/**
+ * 横に送れるのに、続きがあることを示す印がまだない領域。印がなくてよいものは除く。
+ * 読み上げない図（aria-hidden）と、中に Tab で止まるものがあるもの（エディターなど）
+ */
 function unmarkedScrollAreas(): string[] {
   return [...document.body.querySelectorAll('*:not([data-overflow])')]
     .filter(
       (element) =>
         element.scrollWidth > element.clientWidth &&
         /^(auto|scroll)$/.test(getComputedStyle(element).overflowX) &&
+        !element.closest('[aria-hidden="true"]') &&
+        !element.querySelector(
+          'a[href], button, input, select, textarea, summary, [tabindex="0"], [contenteditable="true"]',
+        ) &&
         element.checkVisibility(),
     )
     .map((element) => element.outerHTML.slice(0, 160));
