@@ -456,16 +456,19 @@ it('検索結果を先頭ページで読み切ったときだけ総数を示す'
     id: String(i),
     excerpt: '当番',
     matchedIn: 'body',
+    coverage: 'section',
   }));
   const resultsFor = async (nextCursor: string | null, q = '当番') => {
     state.api = {
       ...healthy,
-      search: async () => ({ ...(await healthy.search()), results, nextCursor }),
+      search: async () => ({ ...(await healthy.search()), results, nextCursor, highlights: [q] }),
     } as unknown as typeof healthy;
     return render(<SearchPage searchParams={params({ q })} />);
   };
   const heading = '#search-results';
-  expect((await resultsFor(null)).querySelector(heading)?.textContent).toContain('ノート 7 件');
+  const first = await resultsFor(null);
+  expect(first.querySelector(heading)?.textContent).toContain('ノート 7 件');
+  expect(first.body.textContent?.match(/一致: 本文/g)).toHaveLength(results.length);
   expect((await resultsFor('next')).querySelector(heading)?.textContent).not.toContain(
     'ノート 7 件',
   );
