@@ -905,7 +905,7 @@ function Settings({
       {!coEditing && (
         <>
           <fieldset className="grid gap-1">
-            <legend id={legendId} className="p-0 text-meta text-muted">
+            <legend id={legendId} className="text-meta text-muted">
               {t('visibility')}
             </legend>
             <RadioGroup

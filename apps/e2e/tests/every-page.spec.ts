@@ -228,7 +228,7 @@ async function openedProblems(page: Page): Promise<string[]> {
     await expect(
       panel.getByRole('status').filter({ hasText: /^(読み込み中|Loading)/ }),
     ).toHaveCount(0);
-    found.push(...(await page.evaluate(overflowingPanels)));
+    found.push(...(await page.evaluate(overflowingPanels)), ...(await page.evaluate(touching)));
     found.push(...(await panel.evaluate(repeatedHeadings)));
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);

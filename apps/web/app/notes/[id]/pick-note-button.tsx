@@ -115,21 +115,19 @@ export function PickNoteButton({
       </p>
       {choices.length > 0 && (
         <fieldset className="my-3 grid justify-items-start gap-2">
-          <legend className="mb-2 p-0">{t('full', { count: PICKED_NOTES_MAX })}</legend>
-          <div className="flex flex-col items-start gap-2">
-            {choices.map((note) => (
-              <Toggle
-                key={note.id}
-                pressed={remove === note.id}
-                onPressedChange={() => setRemove(note.id)}
-                disabled={pending}
-              >
-                <span className="whitespace-normal wrap-anywhere">
-                  #{note.number} {displayTitle(note.title)}
-                </span>
-              </Toggle>
-            ))}
-          </div>
+          <legend className="mb-2">{t('full', { count: PICKED_NOTES_MAX })}</legend>
+          {choices.map((note) => (
+            <Toggle
+              key={note.id}
+              pressed={remove === note.id}
+              onPressedChange={() => setRemove(note.id)}
+              disabled={pending}
+            >
+              <span className="whitespace-normal wrap-anywhere">
+                #{note.number} {displayTitle(note.title)}
+              </span>
+            </Toggle>
+          ))}
           <div className={actions}>
             <Button
               type="button"

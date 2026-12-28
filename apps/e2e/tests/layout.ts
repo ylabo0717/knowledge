@@ -37,9 +37,13 @@ export function overflowingPanels(): string[] {
     .map((element) => `開いたものが横にはみ出す: ${element.outerHTML.slice(0, 160)}`);
 }
 
-/** すき間なく隣り合い、1 つの言葉のように見えるリンクとボタン。本文と、つなげて見せる切り替えは数えない */
+/** すき間なく隣り合い、1 つの言葉のように見えるリンクとボタン。本文の中は数えない */
 export function touching(): string[] {
-  const controls = [...document.querySelectorAll('main :is(a, button):not(.note-body *)')]
+  const controls = [
+    ...document.querySelectorAll(
+      ':is(main, [role=dialog], [role=alertdialog]) :is(a, button):not(.note-body *)',
+    ),
+  ]
     .filter((element) => element.checkVisibility() && element.textContent?.trim())
     .map((element) => ({ element, boxes: [...element.getClientRects()] }));
   return controls.slice(1).flatMap(({ element, boxes }, index) => {

@@ -218,7 +218,7 @@ function ChoiceGroup<K extends ReadingKey>({
   const options: readonly ReadingSettings[ReadingKey][] = readingChoices[name];
   return (
     <fieldset className="grid gap-1">
-      <legend id={legendId} className="p-0 text-meta font-semibold">
+      <legend id={legendId} className="text-meta font-semibold">
         {t(`label.${name as ReadingKey}`)}
       </legend>
       <RadioGroup

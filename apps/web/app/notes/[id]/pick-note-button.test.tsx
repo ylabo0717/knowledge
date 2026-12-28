@@ -69,9 +69,7 @@ it('3件を照合して取り消すか、選んだ1件だけを入れ替える',
   await press();
   expect(document.querySelectorAll('fieldset [aria-pressed]')).toHaveLength(3);
   await act(async () =>
-    document
-      .querySelector<HTMLButtonElement>('fieldset > div:last-child > button:last-child')
-      ?.click(),
+    document.querySelector<HTMLButtonElement>('fieldset > div > button:last-child')?.click(),
   );
   expect(document.querySelector('fieldset')).toBeNull();
   expect(api.sent).toEqual([]);
@@ -80,7 +78,7 @@ it('3件を照合して取り消すか、選んだ1件だけを入れ替える',
     document.querySelectorAll<HTMLButtonElement>('fieldset [aria-pressed]')[1]?.click(),
   );
   await act(async () =>
-    document.querySelector<HTMLButtonElement>('fieldset > div:last-child > button')?.click(),
+    document.querySelector<HTMLButtonElement>('fieldset > div > button')?.click(),
   );
   expect(api.sent).toEqual([['n-2', 'n-1', 'n-4']]);
 });
@@ -106,7 +104,7 @@ it('入れ替えの応答を失っても、保存済みなら送り直さず選�
   await act(async () =>
     document.querySelectorAll<HTMLButtonElement>('fieldset [aria-pressed]')[1]?.click(),
   );
-  const replace = document.querySelector<HTMLButtonElement>('fieldset > div:last-child > button');
+  const replace = document.querySelector<HTMLButtonElement>('fieldset > div > button');
   api.lost = true;
   await act(async () => replace?.click());
   api.picked = ['a', 'n-1', 'c'];

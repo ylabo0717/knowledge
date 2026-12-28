@@ -900,7 +900,7 @@ function SearchConditions({
 function OptionLinks({ label, options }: { label: string; options: readonly SearchOption[] }) {
   return (
     <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1 pointer-coarse:gap-y-0">
-      <legend className="float-left p-0 text-muted">{label}</legend>
+      <legend className="float-left text-muted">{label}</legend>
       {options.map((option) => (
         <Link
           key={option.label}

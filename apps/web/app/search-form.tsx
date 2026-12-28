@@ -95,7 +95,7 @@ export function SearchForm({
       {filters ? (
         <>
           <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1 text-meta">
-            <legend id={matchLegend} className="float-left p-0 text-muted">
+            <legend id={matchLegend} className="float-left text-muted">
               {t('match')}
             </legend>
             <RadioGroup
