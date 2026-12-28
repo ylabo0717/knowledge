@@ -1,5 +1,5 @@
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -13,10 +13,12 @@ beforeEach(() => {
 afterEach(() => rmSync(temp, { recursive: true }));
 
 const background = (...args: string[]) => {
-  const { status, stdout } = spawnSync(script, args, {
+  const { status, stdout, error } = spawnSync(script, args, {
     env: { ...process.env, RUNNER_TEMP: temp },
     encoding: 'utf8',
+    timeout: 10_000,
   });
+  if (error) throw error;
   return { status, stdout };
 };
 
@@ -38,6 +40,17 @@ it('どれかのコマンドが失敗したら、名前を出して、その終�
   expect(status).toBe(3);
   expect(stdout).toContain('理由');
   expect(stdout).toContain('「bad」が失敗した');
+});
+
+it('終了した準備のプロセスが回収されていなくても、終了コードを返す', () => {
+  const dir = join(temp, 'background');
+  mkdirSync(dir);
+  // wait を同期的に呼ぶ間は Node.js が子を回収しないので、終了後も PID が残る
+  const child = spawn('true', [], { stdio: 'ignore' });
+  writeFileSync(join(dir, 'one.pid'), String(child.pid));
+  writeFileSync(join(dir, 'one.log'), '');
+  writeFileSync(join(dir, 'one.status'), '0\n');
+  expect(background('wait', 'one').status).toBe(0);
 });
 
 it('始めていないものは待てない', () => {

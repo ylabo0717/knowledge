@@ -26,7 +26,8 @@ case "$1" in
     for name in "$@"; do
       echo "::group::$name"
       pid=$(< "$directory/$name.pid")
-      while kill -0 "$pid" 2> /dev/null; do sleep 0.1; done
+      # コンテナの PID 1 が終了した子を回収しないと、ゾンビでも kill -0 が成功し続ける
+      while state=$(ps -p "$pid" -o stat=) && [[ "$state" != Z* ]]; do sleep 0.1; done
       cat "$directory/$name.log"
       echo '::endgroup::'
       status=$(< "$directory/$name.status")
