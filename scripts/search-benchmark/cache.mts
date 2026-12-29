@@ -22,10 +22,15 @@ export function cachedEmbedder(source: Embedder, path: string) {
   db.exec('CREATE TABLE IF NOT EXISTS vectors (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
   const read = db.prepare('SELECT value FROM vectors WHERE key=?');
   const write = db.prepare('INSERT OR IGNORE INTO vectors VALUES (?,?)');
+  let needsProbe = false;
   return {
     model,
     close: () => db.close(),
     async embed(inputs: string[]) {
+      if (!inputs.length) return [];
+      // embedPendingNotes は失敗直後に同じ口で疎通を調べる。確認用の文が保存済みでも、停止を見逃さないよう実際に送る。
+      const bypass = needsProbe;
+      needsProbe = true;
       const keys: string[] = [];
       const keyFor = (text: string) =>
         createHash('sha256')
@@ -36,7 +41,7 @@ export function cachedEmbedder(source: Embedder, path: string) {
       for (const text of inputs) {
         const key = keyFor(text);
         keys.push(key);
-        const row = read.get(key);
+        const row = bypass ? undefined : read.get(key);
         if (!row) {
           missing.set(key, text);
           continue;
@@ -56,15 +61,17 @@ export function cachedEmbedder(source: Embedder, path: string) {
         for (const [i, key] of [...missing.keys()].entries()) {
           const vector = result[i];
           if (!vector) throw new Error('埋め込みがありません');
-          write.run(key, JSON.stringify(vector));
+          if (!bypass) write.run(key, JSON.stringify(vector));
           vectors.set(key, vector);
         }
       }
-      return keys.map((key) => {
+      const ordered = keys.map((key) => {
         const vector = vectors.get(key);
         if (!vector) throw new Error('埋め込みがありません');
         return vector;
       });
+      needsProbe = false;
+      return ordered;
     },
   };
 }

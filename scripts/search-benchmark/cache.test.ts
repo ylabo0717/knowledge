@@ -66,3 +66,18 @@ it('入力の数と合わない応答を保存せず、空の入力は推論し�
     cache.close();
   }
 });
+
+it('推論失敗直後の疎通確認は、前に成功した入力でもサーバーに送る', async () => {
+  const embed = vi
+    .fn()
+    .mockResolvedValueOnce([[1, 0]])
+    .mockRejectedValue(new Error('offline'));
+  const cache = cachedEmbedder({ model, embed }, ':memory:');
+  try {
+    await cache.embed(['probe']);
+    await expect(cache.embed(['note'])).rejects.toThrow('offline');
+    await expect(cache.embed(['probe'])).rejects.toThrow('offline');
+  } finally {
+    cache.close();
+  }
+});
