@@ -2531,6 +2531,8 @@ export const bookVisibility = z.enum(['public', 'private']);
 
 /** 一覧に並べる本 */
 export const bookSummary = z.object({
+  /** 更新のたびに増えるバージョン番号。更新の If-Match に送る */
+  version: z.number().int(),
   id: z.string(),
   title: z.string(),
   /** 付けていなければ null */
@@ -2554,8 +2556,6 @@ export const bookEntry = z.discriminatedUnion('kind', [
 
 /** 本。いまあるノートを読む順に並べたもの */
 export const book = bookSummary.extend({
-  /** 更新のたびに増えるバージョン番号。更新の If-Match に送る */
-  version: z.number().int(),
   /** 要求した人が読めるノートを、読む順に */
   notes: z.array(noteSummary),
   /**

@@ -51,7 +51,8 @@ const contentKey = ({
   ]);
 
 /**
- * 1 つの編集画面から本を保存する関数を作る。opened は開いたときの本（新しく作るなら null）、writer は書いている人のユーザー ID、
+ * 本を保存する save と、次の更新の基準になる版の章の ID を返す savedNoteIds を用意する。
+ * opened は開いたときの本（新しく作るなら null）、writer は書いている人のユーザー ID、
  * newKey は Idempotency-Key を発行する。
  * 応答だけを失った保存のあとに内容を変えて保存しても、自分の前の保存をほかの画面の変更と取り違えず、本を 2 冊にしない。
  * 作れたか分からない本は、まず同じ鍵と初回の内容で送り直し、作れたと分かってから更新で送る。
@@ -59,10 +60,10 @@ const contentKey = ({
  */
 export function bookSaver(
   api: BooksApi,
-  opened: Pick<Book, 'id' | 'version'> | null,
+  opened: Pick<Book, 'id' | 'version' | 'noteIds'> | null,
   writer: string,
   newKey: () => string,
-): (content: BookContent) => Promise<BookSaved> {
+) {
   const context = { context: { writer } };
   let base = opened;
   /** 送ったが、作れたか分からない本 */
@@ -117,10 +118,13 @@ export function bookSaver(
     return own && result.kind === 'changed' ? update(current, body) : result;
   }
 
-  return (written) => {
+  function save(written: BookContent): Promise<BookSaved> {
     const body = stored(written);
     return base === null ? create(body) : update(base, body);
-  };
+  }
+
+  // 「戻る」で編集を続けるときも、次の更新に使う版と同じ時点の章を収録済みとする。
+  return { save, savedNoteIds: (): readonly string[] => base?.noteIds ?? [] };
 }
 
 /** いまの本が送った内容になっていれば、保存できたとみなす */
