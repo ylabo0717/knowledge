@@ -15,7 +15,13 @@ import type {
   Viewer,
 } from '../domain/note.js';
 import { changedStatus } from '../domain/note.js';
-import type { DiffStats, Revision, RevisionScope } from '../domain/revision.js';
+import {
+  type DiffStats,
+  defaultRevisionSettings,
+  type Revision,
+  type RevisionScope,
+  type RevisionTrigger,
+} from '../domain/revision.js';
 import { type TagNameCount, tagKey, tagOf } from '../domain/tag.js';
 import type {
   BodyFile,
@@ -37,6 +43,17 @@ import type {
   UserRepository,
 } from '../ports/index.js';
 import { conform } from '../verification/conform.js';
+import {
+  correctRules,
+  IDLE_MINUTES,
+  MAX_SESSION_MINUTES,
+  revisionSessionSpec,
+  type SessionOperation,
+  type SessionStep,
+  type State,
+  samePerson,
+  twoPeople,
+} from '../verification/revision-session/model.js';
 import { publishTargetSpec } from '../verification/revision-session/publish-target.js';
 import {
   addCoEditor,
@@ -76,6 +93,7 @@ import {
   trashNote,
   updateNote,
 } from './notes.js';
+import { revertTokenWrites } from './token-writes.js';
 
 const at = new Date('2026-11-26T10:00:00+09:00');
 
@@ -621,6 +639,7 @@ function setup() {
     revisions,
     shared,
     onlyCreation,
+    decisions,
     onlyDecision,
     onlyAccessChange,
   };
@@ -3587,6 +3606,274 @@ describe('版の履歴と復元', () => {
     createdAt: at,
     ...over,
   });
+
+  describe('編集セッションのモデルと実装', () => {
+    const actors = { owner: human, coEditor: { ...human, userId: 'u-bob' }, agent };
+    const id = 'n-1';
+    const server = ({ note, revisions, published }: State) => [note, revisions, published];
+    // 別のタブの状態が違っても、操作とサーバーの前後の状態が同じなら一度だけ照合する。
+    const key = (before: State, { operation, state }: SessionStep) =>
+      operation
+        ? JSON.stringify([before.now, before.writes, server(before), operation, server(state)])
+        : null;
+
+    // モデルの2分の無操作と3分の継続を、それぞれ実装の10分と60分に対応させる。
+    function openSession({ note, now }: State) {
+      if (note.editor === null || note.sessionStartedAt === null) return null;
+      const ago = (minute: number, scale: number) =>
+        new Date(at.getTime() - (now - minute) * scale);
+      const idle = defaultRevisionSettings.idleMs / IDLE_MINUTES;
+      return {
+        editorId: actors[note.editor].userId,
+        startedAt: ago(
+          note.sessionStartedAt,
+          note.lastEditedAt === null
+            ? idle
+            : defaultRevisionSettings.maxSessionMs / MAX_SESSION_MINUTES,
+        ),
+        lastEditedAt: note.lastEditedAt === null ? null : ago(note.lastEditedAt, idle),
+      };
+    }
+
+    async function checkSession(before: State, op: SessionOperation, after: State) {
+      const { note, revisions, published } = before;
+      const count = revisions.length;
+      const session = openSession(before);
+      const viewer = 'actor' in op ? actors[op.actor] : human;
+      const body = String(note.body);
+      const saved = published === null ? null : revisions.indexOf(published) + 1;
+      const row = locked({
+        body,
+        version: note.version,
+        session,
+        coEditors: [person('bob')],
+        latestRevision: count
+          ? {
+              id: `r-${count}`,
+              number: count,
+              body: String(revisions.at(-1)),
+              authorType: op.kind === 'revert' ? 'agent' : 'human',
+            }
+          : null,
+        publishedRevision:
+          saved === null
+            ? null
+            : {
+                id: `r-${saved}`,
+                number: saved,
+                authorType: op.kind === 'revert' ? 'agent' : 'human',
+                title: '前のタイトル',
+                body: String(published),
+                tags: [],
+                emoji: null,
+                aiGenerated: false,
+              },
+      });
+      const s = setup();
+      s.lockedRows.set(id, row);
+      s.drafts.set(
+        id,
+        draft({
+          title: row.title,
+          body,
+          version: note.version,
+          publishedRevision: saved,
+          coEditors: row.coEditors,
+        }),
+      );
+      if (session) s.listed.push({ noteId: id, session });
+      const { deps } = s;
+      const publish = (version: number) =>
+        publishNote(deps, viewer, id, version, {
+          publishedRevision: saved,
+          visibility: 'public',
+          readers: [],
+        });
+      const save = (version: number) =>
+        updateNote(deps, viewer, id, version, { body: String(before.writes + 1) });
+      // モデルの本文番号は書き換えの通し番号。復元では版に残った実際の本文を比べる。
+      const restore = () => {
+        s.revisions.set(id, [revision(1, { title: row.title, body: String(revisions[0]) })]);
+        return restoreRevision(deps, viewer, id, 1);
+      };
+      const nextCount = after.revisions.length;
+      const closedRevision = (trigger: RevisionTrigger | null, number: number) =>
+        number === count
+          ? null
+          : {
+              number,
+              authorType: 'human',
+              authorId: session?.editorId,
+              tokenId: null,
+              trigger,
+              startedAt: session?.startedAt,
+              endedAt: session?.lastEditedAt,
+            };
+      switch (op.kind) {
+        case 'refused':
+          expect((await save(op.version)).kind).toBe('being_edited');
+          expect(s.onlyDecision()).toEqual({ kind: 'being_edited' });
+          expect((await publish(op.version)).kind).toBe('being_edited');
+          expect(s.onlyPublication()).toEqual({ kind: 'being_edited' });
+          if (count) {
+            expect((await restore()).kind).toBe('being_edited');
+            expect(s.decisions.map((d) => d.kind)).toEqual(['being_edited', 'being_edited']);
+          }
+          return;
+        case 'worker':
+        case 'takeover': {
+          if (op.kind === 'worker') {
+            expect(await closeIdleSessions(deps)).toBe(op.reason === null ? 0 : 1);
+            if (op.reason === null) {
+              expect(s.closed.size).toBe(0);
+              return;
+            }
+          } else {
+            expect((await takeOverEditing(deps, actors[op.actor], id)).kind).toBe('taken_over');
+          }
+          const closing = s.closed.get(id);
+          expect(closing).toMatchObject({
+            revision: closedRevision(op.kind === 'worker' ? op.reason : 'interrupted', nextCount),
+            next:
+              after.note.editor === null
+                ? null
+                : { editorId: actors[after.note.editor].userId, startedAt: at },
+          });
+          return;
+        }
+        case 'publish': {
+          expect((await publish(op.version)).kind).toBe(op.result);
+          const decision = s.onlyPublication();
+          if (op.result === 'conflict') expect(decision).toEqual({ kind: 'conflict' });
+          else
+            expect(decision).toMatchObject({
+              kind: 'publish',
+              publication: {
+                revision: closedRevision('publish', nextCount),
+                renderedHtml: `<p>${after.published}</p>`,
+              },
+            });
+          return;
+        }
+        case 'save': {
+          expect((await save(op.version)).kind).toBe(op.result);
+          if (op.result === 'conflict') {
+            expect(s.onlyDecision()).toEqual({ kind: 'conflict' });
+            return;
+          }
+          break;
+        }
+        case 'restore':
+          if (revisions[0] === note.body) {
+            expect((await restore()).kind).toBe('unchanged');
+            expect(s.onlyDecision()).toEqual({ kind: 'unchanged' });
+            return;
+          }
+          expect((await restore()).kind).toBe('restored');
+          break;
+        case 'revert': {
+          // モデルは版の書き手を保存しない。全版を同じトークンが書いた場合を具体化する。
+          deps.notes.listTokenWrites = async () => [
+            {
+              id,
+              body,
+              updatedAt: at,
+              title: row.title,
+              createdByType: 'human',
+              editing: false,
+              latestRevision: count,
+              revisionBefore: null,
+              restoredSince: false,
+              draftAsBefore: false,
+              publishedRevision: saved,
+              publishedAsBefore: false,
+            },
+          ];
+          const result = await revertTokenWrites(
+            { ...deps, tokens: { findName: async () => 'agent' } },
+            human,
+            't-1',
+            null,
+          );
+          expect(result?.map((r) => r.action)).toEqual(['restore']);
+          break;
+        }
+      }
+      const expectedBody =
+        op.kind === 'restore'
+          ? String(revisions[0])
+          : op.kind === 'revert'
+            ? ''
+            : String(after.note.body);
+      const history =
+        after.note.editor !== null
+          ? {
+              kind: 'autosave',
+              session: {
+                editorId: actors[after.note.editor].userId,
+                startedAt: session?.startedAt ?? at,
+              },
+            }
+          : {
+              kind: 'standalone',
+              interrupted: closedRevision('interrupted', nextCount - 1),
+              revision: {
+                number: nextCount,
+                trigger: op.kind === 'save' ? 'agent' : 'restore',
+                authorId: viewer.userId,
+                authorType: viewer.kind === 'token' ? 'agent' : 'human',
+                tokenId: viewer.kind === 'token' ? viewer.tokenId : null,
+                startedAt: at,
+                endedAt: at,
+              },
+            };
+      expect(s.onlyDecision()).toMatchObject({
+        kind: 'write',
+        update: {
+          body: expectedBody,
+          title: op.kind === 'revert' ? '' : row.title,
+          version: after.note.version,
+          at,
+          history,
+        },
+      });
+    }
+
+    it.each([samePerson, twoPeople])(
+      '編集セッションの全操作を照合する（2つ目のタブは $tab2）',
+      { timeout: 120_000 },
+      async (people) => {
+        const covered = new Set<string>();
+        await conform(
+          revisionSessionSpec(correctRules, people, (session, now) => {
+            const age = (start: Date) => (now.getTime() - start.getTime()) / 60_000;
+            if (age(session.lastEditedAt ?? session.startedAt) >= IDLE_MINUTES) return 'idle';
+            return age(session.startedAt) >= MAX_SESSION_MINUTES ? 'max_duration' : null;
+          }),
+          async (before, step) => {
+            const op = step.operation;
+            if (!op) throw new Error('照合する操作がない');
+            await checkSession(before, op, step.state);
+            covered.add(op.kind === 'worker' ? (op.reason ?? 'fresh') : op.kind);
+          },
+          key,
+        );
+        expect(covered).toEqual(
+          new Set([
+            'save',
+            'publish',
+            'restore',
+            'revert',
+            'fresh',
+            'idle',
+            'max_duration',
+            ...(people.tab2 === 'coEditor' ? ['takeover', 'refused'] : []),
+          ]),
+        );
+      },
+    );
+  });
+
   const summary = ({ body, tags, emoji, aiGenerated, ...rest }: Revision) => rest;
 
   /**

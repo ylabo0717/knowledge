@@ -4,13 +4,22 @@ import { explore, type Spec, type Step } from './explore.js';
 export async function conform<S, T extends Step<S>>(
   spec: Spec<S, T>,
   check: (before: S, step: T) => Promise<void>,
+  key?: (before: S, step: T) => string | null,
 ): Promise<void> {
+  const seen = new Set<string>();
   const cases: [S, T][] = [];
   const result = explore({
     ...spec,
     next(state: S) {
       const steps = spec.next(state);
-      for (const step of steps) cases.push([state, step]);
+      for (const step of steps) {
+        if (key) {
+          const id = key(state, step);
+          if (id === null || seen.has(id)) continue;
+          seen.add(id);
+        }
+        cases.push([state, step]);
+      }
       return steps;
     },
   });
