@@ -80,7 +80,7 @@ pnpm --filter @knowledge/web exec vitest run lib/autosave.oracle.test.ts lib/aut
 pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts --source lib/autosave.ts --diff-base origin/main --seed 1 --out /tmp/autosave-gaps
 ```
 
-`gap` の行が、見つけられなかった誤り。読み方は [formal-verification](../formal-verification/SKILL.md) の 4。順番をたどる検査では、足りない手は `moves`、手数は `depth`、内容は `CONTENTS`、照合に渡す事実は `Fact` に足す。下の「範囲外」の処理と、約束に関わらない変更は、`autosave.test.ts` で確かめる。
+`gap` の行が、見つけられなかった誤り。読み方は [formal-verification](../formal-verification/SKILL.md) の 4。順番をたどる検査では、足りない手は `moves`、手数は `depth`、内容は `CONTENTS`、照合に渡す事実は `Fact` に足す。下の「範囲外」のうち個別にも照合しない処理と、約束に関わらない変更は、`autosave.test.ts` で確かめる。
 
 検査だけを変えたときは `--diff-base origin/main` を外して全体を調べる。前後の `results.json` の `results` を `key` で対応させ、見逃しが `killed` になったかを確かめる。対象外への移動は検出に数えない。
 
@@ -129,7 +129,9 @@ pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle
 
 この検証が、確かめないまま入った変更でコードとずれたときは、pstack の `/pstack:maintain-formal-verification-skill` で合わせ直す。
 
-## 順番の全探索の範囲外
+## 範囲外
+
+以下は順番の全探索で扱わないもの。画面を離れるときの保存や公開結果の表示などは「操作ごとに確かめること」で個別に照合する。
 
 - 手数と内容は有限。`depth` より長い順番と、`CONTENTS` にない内容は調べていない。場面をまたぐ組み合わせ（交代で書きながら公開するなど）も調べていない。
 - 画面 1 つから見る。ほかの画面とほかの人は、サーバーに書くだけの相手として動く。
