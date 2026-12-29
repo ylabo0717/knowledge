@@ -1,5 +1,13 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { canRead, isAdminOverride, isListedFor, type NoteAccessInfo, type Viewer } from './note.js';
+import {
+  canManage,
+  canRead,
+  canWrite,
+  isAdminOverride,
+  isListedFor,
+  type NoteAccessInfo,
+  type Viewer,
+} from './note.js';
 
 const owner = 'user-1';
 const guest = 'user-10';
@@ -33,6 +41,9 @@ for (const visibility of ['public', 'restricted', 'private'] as const) {
 oracleProperty({
   id: 'search-access',
   owns: [
+    'src/domain/note.ts#canManage',
+    'src/domain/note.ts#canWrite',
+    'src/domain/note.ts#isDraftShownTo',
     'src/domain/note.ts#isListedFor',
     'src/domain/note.ts#isSharedWith',
     'src/domain/note.ts#canRead',
@@ -40,10 +51,11 @@ oracleProperty({
   ],
   law: {
     statement:
-      '検索に並ぶのはゴミ箱を除く本人のノートと共有された公開済みのノート。管理者の画面から個別に読める範囲は検索に広げず、共有済みなら管理者の特別な閲覧として扱わない。',
-    authority: 'note.ts の canRead、isListedFor のコメントと note.test.ts の管理者のトークンの例',
+      '検索に並ぶのはゴミ箱を除く本人のノートと共有された公開済みのノート。管理者の画面から個別に読める範囲は検索に広げず、共有済みなら管理者の特別な閲覧として扱わない。編集は持ち主と共同編集者、管理は持ち主だけ。ゴミ箱ではどちらもできない。',
+    authority:
+      'note.ts の canRead、isListedFor、canManage、canWrite のコメントと note.test.ts の管理者のトークンの例',
     limits:
-      '公開範囲に対する閲覧判定と一覧の資格。未公開の本文を読めるかは扱わない。非公開化の際に古い共有相手が残った入力も含める。',
+      '公開範囲に対する閲覧・一覧・編集・管理の判定。未公開の本文を読めるかは扱わない。非公開化の際に古い共有相手が残った入力も含める。',
   },
   histories,
   label: ({ note, viewer }) =>
@@ -66,6 +78,8 @@ oracleProperty({
     const readable = viewer.kind === 'session' ? [...shared, admin] : shared;
     const allowed = !note.trashed && readable.includes(viewer.userId);
     return {
+      edit: !note.trashed && [owner, ...note.coEditorIds].includes(viewer.userId),
+      manage: !note.trashed && viewer.userId === owner,
       listed: !note.trashed && listed.includes(viewer.userId),
       readable: allowed,
       override: allowed && !shared.includes(viewer.userId),
@@ -80,6 +94,8 @@ oracleProperty({
       };
       const readable = canRead(current, viewer);
       result = {
+        edit: canWrite(current, viewer),
+        manage: canManage(current, viewer),
         listed: isListedFor(current, viewer.userId),
         readable,
         override: readable && isAdminOverride(current, viewer),
@@ -90,14 +106,28 @@ oracleProperty({
     observe('公開範囲', result);
   },
   check: (_, trace, expected) =>
-    differs('公開範囲', '閲覧と一覧', trace[0]?.value, expected) ?? pass,
+    differs('公開範囲', '閲覧・一覧・編集・管理', trace[0]?.value, expected) ?? pass,
   calibrations: [
+    {
+      name: 'ゴミ箱のノートを持ち主が編集できる',
+      history: { enumerated: 'public・公開済み・ゴミ箱・読者=・編集者=・session・user-1' },
+      law: '閲覧・一覧・編集・管理',
+      corrupt: () => [
+        {
+          checkpoint: '公開範囲',
+          value: { listed: false, readable: false, override: false, edit: true, manage: false },
+        },
+      ],
+    },
     {
       name: '管理者が個別に読める非公開ノートを検索にも出す',
       history: { enumerated: 'private・公開済み・通常・読者=・編集者=・session・admin-1' },
-      law: '閲覧と一覧',
+      law: '閲覧・一覧・編集・管理',
       corrupt: () => [
-        { checkpoint: '公開範囲', value: { listed: true, readable: true, override: true } },
+        {
+          checkpoint: '公開範囲',
+          value: { listed: true, readable: true, override: true, edit: false, manage: false },
+        },
       ],
     },
   ],

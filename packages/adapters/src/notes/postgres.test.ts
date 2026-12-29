@@ -9,8 +9,10 @@ import {
   type NotePublication,
   type NoteUpdate,
   publishNote,
+  restoreNote,
   restoreRevision,
   takeOverEditing,
+  trashNote,
   updateNote,
 } from '@knowledge/core';
 import { createDb, type Db, schema } from '@knowledge/db';
@@ -967,8 +969,12 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
 
     describe('同じ時に進む書き込みとの待ち合い', () => {
       /** テスト・書き込み 2 つの、別々の接続。testDb.db は接続が 1 本なので、並べて待たせられない */
-      const withConnections = async (
-        run: (gate: Db, first: PostgresNoteRepository, second: PostgresNoteRepository) => unknown,
+      const withConnections = async <T>(
+        run: (
+          gate: Db,
+          first: PostgresNoteRepository,
+          second: PostgresNoteRepository,
+        ) => Promise<T>,
       ) => {
         const open = (name: string) => {
           const url = new URL(testDb.url);
@@ -978,7 +984,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         const opened = [open('gate'), open('first'), open('second')] as const;
         const [gate, first, second] = opened;
         try {
-          await run(
+          return await run(
             gate.db,
             new PostgresNoteRepository(first.db),
             new PostgresNoteRepository(second.db),
@@ -1025,6 +1031,73 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         await pending;
         throw new Error('ノートの行を待たずに処理が終わった');
       }
+
+      async function inOrder(
+        id: string,
+        first: (notes: PostgresNoteRepository) => Promise<unknown>,
+        second: (notes: PostgresNoteRepository) => Promise<unknown>,
+      ) {
+        return withConnections(async (gate, a, b) => {
+          const pending: Promise<unknown>[] = [];
+          try {
+            await gate.transaction(async (tx) => {
+              const [lock] = await tx
+                .select({ pid: sql<number>`pg_backend_pid()` })
+                .from(schema.notes)
+                .where(eq(schema.notes.id, id))
+                .for('update');
+              if (!lock) throw new Error('ノートがない');
+              const one = first(a);
+              pending.push(one);
+              const firstPid = await waitingFor('first', lock.pid, one);
+              const two = second(b);
+              pending.push(two);
+              await waitingFor('second', firstPid, two);
+            });
+            return await Promise.all(pending);
+          } finally {
+            await Promise.allSettled(pending);
+          }
+        });
+      }
+
+      describe.each(purgeWays)('%s', (_name, purge) => {
+        it.each(['復元', '完全削除'])('%s が先なら、その操作だけが成立する', async (first) => {
+          const { owner } = await insertOwner();
+          const viewer = { kind: 'session', userId: owner.id, role: 'member' } as const;
+          const repository = new PostgresNoteRepository(testDb.db);
+          const file = uuidV7Ids.newId();
+          const start = new Date('2002-12-02T00:00:00Z');
+          const due = new Date('2003-01-01T00:00:00Z');
+          const note = creation(owner.id, { at: start, body: `![図](/files/${file}/zu.png)` });
+          const { id } = note;
+          await repository.create(note);
+          expect(
+            await trashNote({ notes: repository, clock: { now: () => start } }, viewer, id),
+          ).toEqual({ kind: 'trashed' });
+          expect(await repository.usedAttachmentIds([file])).toEqual([file]);
+          const restore = (notes: PostgresNoteRepository) =>
+            restoreNote({ notes, clock: { now: () => due } }, viewer, id);
+          const remove = (notes: PostgresNoteRepository) => purge(notes, note, due);
+          const restored = first === '復元';
+          if (restored) {
+            expect(await inOrder(id, restore, remove)).toMatchObject([
+              { kind: 'restored', draft: { body: note.body } },
+              0,
+            ]);
+          } else {
+            expect(await inOrder(id, remove, restore)).toEqual([1, { kind: 'not_found' }]);
+          }
+          const rows = await rowsOf(id);
+          expect(rows.events.map((event) => event.type).toSorted()).toEqual([
+            restored ? 'note.restored' : 'note.purged',
+            'note.trashed',
+          ]);
+          if (restored) expect(rows.note).toMatchObject({ deletedAt: null, purgeAfter: null });
+          else expect(rows.note).toBeUndefined();
+          expect(await repository.usedAttachmentIds([file])).toEqual(restored ? [file] : []);
+        });
+      });
 
       // AI の版 1 に人が追記した状態から始める。両方とも同じ下書き（バージョン 1）を見ている。
       const editing = new Date(at.getTime() + defaultRevisionSettings.idleMs);
@@ -1192,28 +1265,13 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             }
           }
 
-          await withConnections(async (gate, a, b) => {
-            const pending: ReturnType<typeof run>[] = [];
-            try {
-              await gate.transaction(async (tx) => {
-                const [lock] = await tx
-                  .select({ pid: sql<number>`pg_backend_pid()` })
-                  .from(schema.notes)
-                  .where(eq(schema.notes.id, id))
-                  .for('update');
-                if (!lock) throw new Error('ノートがない');
-                const one = run(first, a);
-                pending.push(one);
-                const firstPid = await waitingFor('first', lock.pid, one);
-                const two = run(second, b);
-                pending.push(two);
-                await waitingFor('second', firstPid, two);
-              });
-              expect(await Promise.all(pending)).toMatchObject(results);
-            } finally {
-              await Promise.allSettled(pending);
-            }
-          });
+          expect(
+            await inOrder(
+              id,
+              (notes) => run(first, notes),
+              (notes) => run(second, notes),
+            ),
+          ).toMatchObject(results);
 
           const rows = await rowsOf(id);
           const history = rows.revisions.toSorted((a, b) => a.number - b.number);
@@ -1768,37 +1826,6 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         expect(await purge(repository, c, now)).toBe(1);
         expect(await attachmentRows()).toEqual([]);
         expect(await repository.listAttachmentWriters(c.id)).toEqual([]);
-      });
-
-      it('ほかのトランザクションがゴミ箱から戻している間は待ち、戻されたノートは消さない', async () => {
-        const { owner } = await insertOwner();
-        const repository = new PostgresNoteRepository(testDb.db);
-        const c = await trashedNote(repository, owner.id);
-        const other = createDb(testDb.url);
-        let pending: Promise<number> | undefined;
-        try {
-          await other.db.transaction(async (tx) => {
-            await tx.select().from(schema.notes).where(eq(schema.notes.id, c.id)).for('update');
-            pending = purge(repository, c, now);
-            // 消す側がロックを待ち始めるまで待つ（待たずに消す実装なら、待つ相手がいないまま 2 秒で先へ進む）
-            for (let i = 0; i < 100; i++) {
-              const [waiting] = await tx.execute<{ n: number }>(
-                sql`select count(*)::int as n from pg_stat_activity
-                    where datname = current_database() and wait_event_type = 'Lock'`,
-              );
-              if ((waiting?.n ?? 0) > 0) break;
-              await new Promise((resolve) => setTimeout(resolve, 20));
-            }
-            await tx
-              .update(schema.notes)
-              .set({ deletedAt: null, purgeAfter: null })
-              .where(eq(schema.notes.id, c.id));
-          });
-          expect(await pending).toBe(0);
-        } finally {
-          await other.close();
-        }
-        expect(await repository.findDraft(c.id)).toMatchObject({ id: c.id, deletedAt: null });
       });
     });
 
