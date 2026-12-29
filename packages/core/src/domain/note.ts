@@ -34,6 +34,35 @@ export const NOT_OUTDATED: OutdatedState = { status: 'normal', successorId: null
 export interface StatusChange {
   status?: NoteStatus | undefined;
   successorId?: string | null | undefined;
+  expectedSuccessorId?: string | undefined;
+  successorRevision?: number | undefined;
+}
+
+export type SuccessorError = 'successor_unavailable' | 'successor_changed' | 'successor_cycle';
+
+/** 保存する時点の案内先・公開版と照合する。すでに循環している案内にもつながない。 */
+export function checkSuccessor(
+  id: string,
+  current: string | null,
+  change: StatusChange,
+  revision: number | null,
+  links: ReadonlyMap<string, Pick<OutdatedState, 'successorId'>>,
+): SuccessorError | null {
+  const { successorId, expectedSuccessorId, successorRevision } = change;
+  if (expectedSuccessorId !== undefined && expectedSuccessorId !== current)
+    return 'successor_changed';
+  if (successorId == null) return null;
+  if (revision === null) return 'successor_unavailable';
+  if (successorRevision !== undefined && successorRevision !== revision) return 'successor_changed';
+
+  const seen = new Set([id]);
+  let next: string | null = successorId;
+  while (next !== null) {
+    if (seen.has(next)) return 'successor_cycle';
+    seen.add(next);
+    next = links.get(next)?.successorId ?? null;
+  }
+  return null;
 }
 
 /** 印を change のとおりに変えたもの。変わらなければ current をそのまま返す。印がなければ、新しいノートは選べない */

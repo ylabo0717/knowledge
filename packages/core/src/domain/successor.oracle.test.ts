@@ -1,0 +1,87 @@
+import { differs, oracleProperty, pass } from '@tanstack/oracles';
+import { checkSuccessor } from './note.js';
+
+const histories = [];
+for (const current of [null, 'b', 'c']) {
+  for (const displayed of [undefined, 'b', 'c']) {
+    for (const next of [null, 'b', 'c']) {
+      for (const guard of next === null ? [undefined] : [undefined, 1]) {
+        for (const revision of [null, 1, 2]) {
+          for (const b of [null, 'a', 'b', 'c']) {
+            for (const c of [null, 'a', 'b', 'c']) {
+              histories.push({ current, displayed, next, revision, b, c, guard });
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+oracleProperty({
+  id: 'successor',
+  owns: ['src/domain/note.ts#checkSuccessor'],
+  law: {
+    statement:
+      '代わりに読むノートは、外すときに表示していた相手と、選んだときの公開版が一致するときだけ変更する。元のノートへ戻る案内も、途中で同じノートに戻る案内も保存しない。',
+    authority: '#358 R10・R11・R12。PUT /notes/{id}/status の指定を省いたときの互換性。',
+    limits:
+      '3件の案内の全組み合わせ。表示した版は未指定か1、公開中の版は1、2か読めない。DBのロックと権限は共通テストで確認する。',
+  },
+  histories,
+  label: (h) =>
+    [h.current, h.displayed, h.next, h.revision, h.b, h.c].join('/') + (h.guard ? '・版指定' : ''),
+  model: ({ current, displayed, next, revision, b, c, guard }) => {
+    if (next === null)
+      return displayed !== undefined && displayed !== current ? 'successor_changed' : null;
+    if (revision === null) return 'successor_unavailable';
+    if (guard && revision === 2) return 'successor_changed';
+    // 3件なら行き止まりは、選んだ先か、もう一方にしかない。
+    const ends =
+      next === 'b'
+        ? b === null || (b === 'c' && c === null)
+        : c === null || (c === 'b' && b === null);
+    return ends ? null : 'successor_cycle';
+  },
+  driver: ({ current, displayed, next, revision, b, c, guard }, observe) => {
+    let result: unknown;
+    try {
+      result = checkSuccessor(
+        'a',
+        current,
+        next === null
+          ? { successorId: null, expectedSuccessorId: displayed }
+          : { successorId: next, successorRevision: guard },
+        revision,
+        new Map([
+          ['b', { successorId: b }],
+          ['c', { successorId: c }],
+        ]),
+      );
+    } catch (error) {
+      result = { threw: String(error) };
+    }
+    observe('保存', result);
+  },
+  check: (_, trace, expected) => differs('保存', '案内先の確認', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '差し替え後も外せる',
+      history: { enumerated: 'b/c//1//' },
+      law: '案内先の確認',
+      corrupt: () => [{ checkpoint: '保存', value: null }],
+    },
+    {
+      name: '公開し直した候補を選べる',
+      history: { enumerated: '//b/2//・版指定' },
+      law: '案内先の確認',
+      corrupt: () => [{ checkpoint: '保存', value: null }],
+    },
+    {
+      name: '3件で元に戻る',
+      history: { enumerated: '//b/1/c/a' },
+      law: '案内先の確認',
+      corrupt: () => [{ checkpoint: '保存', value: null }],
+    },
+  ],
+});

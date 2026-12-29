@@ -353,11 +353,12 @@ function setup() {
     authorization: string | undefined,
     status: unknown,
     successorId?: string | null,
+    check?: { expectedSuccessorId?: string; successorRevision?: number },
   ) =>
     app.request(`/api/v1/notes/${id}/status`, {
       method: 'PUT',
       headers: { ...credential(authorization), 'content-type': 'application/json' },
-      body: JSON.stringify({ status, successorId }),
+      body: JSON.stringify({ status, successorId, ...check }),
     });
 
   /** コメントを受け付けるかの変更（PUT /notes/{id}/accepts-comments） */
@@ -4002,6 +4003,54 @@ describe('PUT /notes/{id}/status', () => {
     expect(await seenBy(bob)).toMatchObject({ id: current });
     await read(await putVisibility(current, bob, 'private'));
     expect([await seenBy(alice), await seenBy(bob)]).toEqual([null, null]);
+  });
+
+  it('案内の差し替え、候補の再公開、元に戻る案内を検知し、読者には直前の案内が残る', async () => {
+    const { request, createPublished, putStatus, user, patch, publish } = setup();
+    const alice = user('alice').token();
+    const bob = user('bob').token();
+    const old = await createPublished(alice, { title: '提出先' });
+    const first = await createPublished(alice, { title: '受付' });
+    const last = await createPublished(alice, { title: '確定' });
+    await expectProblem(
+      await putStatus(old, alice, 'outdated', first, { successorRevision: 0 }),
+      400,
+      'BAD_REQUEST',
+    );
+    await expectProblem(
+      await putStatus(old, alice, 'outdated', first, { expectedSuccessorId: first }),
+      400,
+      'BAD_REQUEST',
+    );
+    await expectProblem(
+      await putStatus(old, alice, undefined, null, { successorRevision: 1 }),
+      400,
+      'BAD_REQUEST',
+    );
+    await read(await putStatus(old, alice, 'outdated', first));
+    await read(await putStatus(old, alice, undefined, last, { successorRevision: 1 }));
+    await expectProblem(
+      await putStatus(old, alice, undefined, null, { expectedSuccessorId: first }),
+      409,
+      'SUCCESSOR_CHANGED',
+    );
+    await read(await patch(`/notes/${first}`, alice, '0', { title: '別地域', markdown: '対象外' }));
+    await read(await publish(`/notes/${first}`, alice, '1'));
+    await expectProblem(
+      await putStatus(old, alice, undefined, first, { successorRevision: 1 }),
+      409,
+      'SUCCESSOR_CHANGED',
+    );
+    await expectProblem(await putStatus(last, alice, 'outdated', old), 422, 'SUCCESSOR_CYCLE');
+    expect((await read(await request(`/notes/${old}`, bob))).successor).toMatchObject({
+      id: last,
+      title: '確定',
+    });
+    await read(await putStatus(old, alice, undefined, first, { successorRevision: 2 }));
+    expect((await read(await request(`/notes/${old}`, bob))).successor).toMatchObject({
+      id: first,
+      title: '別地域',
+    });
   });
 
   it('successorId だけを送ると、印のないノートには付け直さない。ID は大文字でも同じノートを選ぶ', async () => {

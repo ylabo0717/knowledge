@@ -5,6 +5,7 @@ import {
   attachmentIdsIn,
   type Backlink,
   changedStatus,
+  checkSuccessor,
   type DayCount,
   type Decided,
   type DiffStats,
@@ -51,6 +52,7 @@ import {
   type RevisionSummary,
   type SessionClosing,
   type StatusChange,
+  type SuccessorError,
   type TagCountQuery,
   type TagKey,
   type TagNameCount,
@@ -1126,9 +1128,20 @@ export class PostgresNoteRepository implements NoteRepository {
     ownerId: string,
     change: StatusChange,
     at: Date,
-  ): Promise<OutdatedState | null> {
+  ): Promise<OutdatedState | SuccessorError | null> {
     if (!isUuid(id)) return null;
     return this.db.transaction(async (tx) => {
+      const target = change.successorId;
+      if (target != null) {
+        // 離れた2か所から同時につないでも、片方の案内を確定してからもう片方をたどる。
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('note_successors'), 0)`);
+        await tx
+          .select({ id: notes.id })
+          .from(notes)
+          .where(inArray(notes.id, [id, target]))
+          .orderBy(asc(notes.id))
+          .for('no key update');
+      }
       // 行をロックしてから比べ、同じ切り替えが同時に届いても変更履歴に残すのを 1 回だけにする（強さは lockNote と同じ）
       const [current] = await tx
         .select({ status: notes.status, successorId: notes.successorId })
@@ -1136,6 +1149,30 @@ export class PostgresNoteRepository implements NoteRepository {
         .where(and(eq(notes.id, id), eq(notes.ownerId, ownerId), isNull(notes.deletedAt)))
         .for('no key update');
       if (current === undefined) return null;
+      const links = new Map<string, { successorId: string | null }>();
+      let revision: number | null = null;
+      if (target != null) {
+        const [chosen] = await tx
+          .select({ revision: publishedRevisions.number })
+          .from(notes)
+          .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+          .where(and(eq(notes.id, target), listedFor(ownerId)));
+        revision = chosen?.revision ?? null;
+        if (chosen) {
+          // UNION で既存の循環でも止まる。途中の非公開ノートのIDは外に返さない。
+          const rows = await tx.execute<{ id: string; successorId: string | null }>(sql`
+            with recursive chain as (
+              select id, successor_id from notes where id = ${target}
+              union
+              select n.id, n.successor_id from notes n join chain c on n.id = c.successor_id
+            )
+            select id, successor_id as "successorId" from chain
+          `);
+          for (const row of rows) links.set(row.id, row);
+        }
+      }
+      const error = checkSuccessor(id.toLowerCase(), current.successorId, change, revision, links);
+      if (error) return error;
       const next = changedStatus(current, change);
       if (next === current) return current;
       await tx.update(notes).set(next).where(eq(notes.id, id));

@@ -1,5 +1,6 @@
 'use client';
 
+import { ORPCError } from '@orpc/client';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
@@ -9,6 +10,7 @@ import { browserApi } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { focusStays } from '../../../lib/focus-stays';
 import { latestOnly } from '../../../lib/latest-only';
+import { type SuccessorChoice, successorRequest } from '../../../lib/successor';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { Failure } from '../../failure-message';
 import { NoteFinder } from '../../note-finder';
@@ -25,11 +27,25 @@ export function SuccessorPicker({ id, successorId }: { id: string; successorId: 
   const router = useRouter();
   const box = useRef<HTMLDivElement>(null);
   const [save] = useState(() =>
-    latestOnly((next: string | null) => browserApi.notes.changeStatus({ id, successorId: next })),
+    latestOnly(async (choice: SuccessorChoice) => {
+      try {
+        return await browserApi.notes.changeStatus(successorRequest(id, choice));
+      } catch (error) {
+        if (
+          typeof choice !== 'string' &&
+          error instanceof ORPCError &&
+          error.code === 'SUCCESSOR_CHANGED'
+        ) {
+          const { notes } = await browserApi.notes.linkPreviews({ ids: [choice.id] });
+          if (notes[0]) return { preview: notes[0] };
+        }
+        return { error };
+      }
+    }),
   );
   const [result, setResult] = useState<{ done: string } | { error: string } | null>(null);
 
-  const change = async (next: string | null) => {
+  const change = async (next: SuccessorChoice) => {
     const stays = focusStays();
     setResult(null);
     try {
@@ -37,14 +53,22 @@ export function SuccessorPicker({ id, successorId }: { id: string; successorId: 
       // 待つ間に選び直したら、最後に選んだものの結果だけを出す
       if (saved === undefined) return;
       // ほかの画面で印を外していたら何も変わらず、読み直すとこの欄ごと消える
-      if (saved.status === 'outdated') {
+      if ('error' in saved) throw saved.error;
+      if ('preview' in saved) {
+        setResult({
+          error: t('republished', {
+            title: displayTitle(saved.preview.title),
+            excerpt: saved.preview.excerpt ?? '',
+          }),
+        });
+      } else if (saved.status === 'outdated') {
         const { successor } = saved;
         setResult({
           done: successor ? t('chosen', { title: displayTitle(successor.title) }) : t('removed'),
         });
       }
       // 外すボタンは消えるので、フォーカスを欄に移す
-      if (next === null && stays()) box.current?.querySelector('input')?.focus();
+      if (typeof next === 'string' && stays()) box.current?.querySelector('input')?.focus();
       router.refresh();
     } catch (e) {
       setResult({ error: errorMessage(e, t('failed')) });
@@ -61,12 +85,12 @@ export function SuccessorPicker({ id, successorId }: { id: string; successorId: 
             label={t('label')}
             placeholder={t('placeholder')}
             excluded={new Set([id, successorId ?? id])}
-            onChoose={(note) => change(note.id)}
+            onChoose={change}
             confirmText={(title) => t('agent', { title })}
           />
         </div>
         {successorId !== null && (
-          <Button onClick={() => change(null)} data-agent-confirm={t('agentRemove')}>
+          <Button onClick={() => change(successorId)} data-agent-confirm={t('agentRemove')}>
             <XIcon />
             {t('remove')}
           </Button>

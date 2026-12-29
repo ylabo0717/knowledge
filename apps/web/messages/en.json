@@ -24,6 +24,8 @@
     "BOOK_NOT_FOUND": "The book doesn't exist, or you don't have permission to view it",
     "MANUAL_PAGE_NOT_FOUND": "The help page doesn't exist",
     "BOOK_NOTES_UNAVAILABLE": "Some notes can't be added to the book. You can add only notes that have been published and that you can read.",
+    "SUCCESSOR_CHANGED": "The link changed. Check the current link and try again.",
+    "SUCCESSOR_CYCLE": "This link leads back to a note you already visited. Choose a different note.",
     "SUCCESSOR_UNAVAILABLE": "You can't choose this note. You can choose only other notes that have been published and that you can read.",
     "COMMENT_NOT_FOUND": "The comment doesn't exist, was deleted, or you don't have permission to view it",
     "INVALID_QUOTE": "This text can't be quoted. You can only quote from a published version of this note, and not in a reply.",
@@ -1038,6 +1040,7 @@
     "mark": "Outdated"
   },
   "Successor": {
+    "republished": "The note changed, so the link was left unchanged. Review the new content and choose again. “{title}” {excerpt}",
     "label": "Note to read instead",
     "placeholder": "Search for the newer note",
     "guide": "A link to the note you choose is shown here. It's not shown to people who can't read that note.",
@@ -3299,6 +3302,8 @@
       "BOOK_NOT_FOUND": "Book not found",
       "MANUAL_PAGE_NOT_FOUND": "Help page not found",
       "BOOK_NOTES_UNAVAILABLE": "Some notes can't be added to the book",
+      "SUCCESSOR_CHANGED": "The link changed",
+      "SUCCESSOR_CYCLE": "The link creates a cycle",
       "SUCCESSOR_UNAVAILABLE": "The note can't be chosen as the newer note",
       "COMMENT_NOT_FOUND": "Comment not found",
       "COMMENTS_CLOSED": "Comments are turned off for the note",

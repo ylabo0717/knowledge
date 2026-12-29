@@ -59,6 +59,7 @@ import type {
   PublicNote,
   PublishedNote,
   StatusChange,
+  SuccessorError,
   TrashedNote,
   Visibility,
 } from '../domain/note.js';
@@ -1052,7 +1053,8 @@ export interface NoteRepository {
    */
   setAcceptsComments(id: string, ownerId: string, acceptsComments: boolean): Promise<boolean>;
   /**
-   * ownerId の、ゴミ箱にないノートの「この情報は古い」の印を change のとおりに変え（changedStatus）、変えたあとの印を返す。何度しても同じ結果になる。
+   * ownerId の、ゴミ箱にないノートの「この情報は古い」の印を change のとおりに変え（changedStatus）、変えたあとの印を返す。
+   * 選んだ版・外す相手・案内の循環を保存と同じトランザクションで確認し、失敗したら何も書かずに理由を返す。
    * 更新した日時・バージョン番号・版・公開の状態は変えない。いまと違うときだけ書き、同じトランザクションで変更履歴と note.status_changed を残す
    * （同じ切り替えが同時に届いても 1 行だけ）。当てはまるノートがなければ（ID の形が正しくないときも）null
    */
@@ -1061,7 +1063,7 @@ export interface NoteRepository {
     ownerId: string,
     change: StatusChange,
     at: Date,
-  ): Promise<OutdatedState | null>;
+  ): Promise<OutdatedState | SuccessorError | null>;
   /**
    * ids のノートのうち、isListedFor(ノート, readableBy) が真のものを、一覧と同じ形で返す。
    * ないノートと、readableBy に並べないノート（他人の非公開、ゴミ箱）は含めない。順番は決めない
