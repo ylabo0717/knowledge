@@ -6,9 +6,9 @@ You can share a note with everyone, share it with specific people, or keep it to
 
 In the editor, select **Publish settings**.
 
-![The publish settings, with numbers on Specific people only, the field for adding people, and the publish button](/manual/en/visibility-settings.png)
+![The publish settings, with numbers on Specific people, the field for adding people, and the publish button](/manual/en/visibility-settings.png)
 
-1. Choose who can read the note. In this example, choose **Specific people (people you choose and admins)**.
+1. Choose who can read the note. In this example, choose **Specific people**.
 2. Enter a name or username and select the person. If names match, check the username and any affiliation the person has shared.
 3. Select **Publish to specific people**.
 

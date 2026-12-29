@@ -272,12 +272,34 @@ it('ほかのタブで非公開にした後、共同編集者を外しても招�
   await open();
   server = { ...server, visibility: 'private', coEditors: [] };
   notes.removeCoEditor.mockResolvedValueOnce(server);
+  await press('共同編集者: 1 人');
   const remove = document.querySelector<HTMLButtonElement>('button[aria-label="花子さんを外す"]');
   expect(remove).not.toBeNull();
   await act(async () => remove?.click());
   expect(notes.removeCoEditor).toHaveBeenCalledOnce();
   expect(shows('共同編集者:')).toBe(false);
   expect(shows('ほかの画面で公開範囲が変更されたため')).toBe(true);
+});
+
+it.each([
+  { closed: false, where: '開いた面の中' },
+  { closed: true, where: '上の行' },
+])('共同編集者を外せなかったわけは、$where に 1 回だけ出す', async ({ closed }) => {
+  await open();
+  let refuse = (_: Error) => {};
+  notes.removeCoEditor.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+  await press('共同編集者: 1 人');
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('button[aria-label="花子さんを外す"]')?.click(),
+  );
+  // 応答を待つ間に面を閉じることがある
+  if (closed) await press('共同編集者: 1 人');
+  await act(async () => refuse(new Error('届かない')));
+  const failures = [...document.querySelectorAll('[role=alert]')].filter((alert) =>
+    alert.textContent?.includes('共同編集者を変更できませんでした'),
+  );
+  expect(failures).toHaveLength(1);
+  expect(failures[0]?.closest('[role=dialog]') === null).toBe(closed);
 });
 
 it('共同編集者のいないノートでタブに戻っても、公開を止めた理由を残す', async () => {
@@ -451,6 +473,7 @@ it('最新の内容を読み込む間に外した共同編集者を古い応答�
   const before = server;
   server = { ...server, coEditors: [] };
   notes.removeCoEditor.mockResolvedValueOnce(server);
+  await press('共同編集者: 1 人');
   await act(async () =>
     document.querySelector<HTMLButtonElement>('button[aria-label="花子さんを外す"]')?.click(),
   );

@@ -17,7 +17,7 @@ import {
   initialAutosave,
   transition,
 } from '../../lib/autosave';
-import { PublishControl, readPublication } from './publish-dialog';
+import { PublishControl, PublishedVersion, readPublication } from './publish-dialog';
 
 let root: Root;
 
@@ -70,6 +70,7 @@ const show = (
   act(async () =>
     root.render(
       <WithMessages>
+        <PublishedVersion state={state} coEditing={coEditing} />
         <PublishControl
           state={state}
           attachments={{ uploading: 0, failed: 0 }}
@@ -81,15 +82,39 @@ const show = (
     ),
   );
 
-/** まだ公開していないノートの公開の確認を開き、内容の行の名前と中身を返す */
-async function rowsOf(over: Partial<Draft>) {
-  await show(unpublished(over));
+/** 公開の確認の「公開したときの見た目」 */
+const appearance = () =>
+  document.querySelector('[role=dialog] [aria-label="公開したときの見た目"]');
+const titleInDialog = () => appearance()?.querySelector('[data-note-title]')?.textContent;
+
+it('公開先の選択肢は短い名前で選べ、だれが読めるかを説明として添える', async () => {
+  await show(unpublished());
   await press('公開設定へ');
-  return [...document.querySelectorAll('[role=dialog] dt')].map((name) => [
-    name.textContent,
-    name.nextElementSibling?.textContent,
+  const cards = [...document.querySelectorAll('[role=dialog] [role=radio]')].map((radio) => [
+    document.getElementById(radio.getAttribute('aria-labelledby') ?? '')?.textContent ??
+      radio.closest('label')?.textContent,
+    document.getElementById(radio.getAttribute('aria-describedby') ?? '')?.textContent,
   ]);
-}
+  expect(cards).toEqual([
+    ['公開', 'ログインした人全員'],
+    ['指定した人だけ', '選んだ人と管理者'],
+    ['非公開', '自分と管理者だけ'],
+  ]);
+});
+
+it('空のノートでは「公開設定へ」を押せないわけをボタンの説明にし、書き始めると消す', async () => {
+  const reason = 'タイトルか本文を入力すると、公開設定に進めます';
+  const open = () => document.querySelector('button[aria-haspopup=dialog]');
+  const described = () =>
+    document.getElementById(open()?.getAttribute('aria-describedby') ?? '')?.textContent;
+  await show(unpublished({ title: '', markdown: '' }));
+  expect(open()?.getAttribute('aria-disabled')).toBe('true');
+  expect(described()).toBe(reason);
+  await show(unpublished());
+  expect(open()?.getAttribute('aria-disabled')).not.toBe('true');
+  expect(described()).toBeUndefined();
+  expect(document.body.textContent).not.toContain(reason);
+});
 
 it('公開前の保存でログインが切れたら、確認画面から別のタブでログインできる', async () => {
   const state = unpublished();
@@ -136,20 +161,26 @@ it('改行をそろえる前に公開した版（CRLF）も、確定で送った
   });
 });
 
-it.each([false, true])(
-  '連携で作った下書きの初回公開では AI 生成の印（%s）と作成経路を分けて示す',
-  async (aiGenerated) => {
-    await show(unpublished({ aiGenerated }, 'agent'));
+it.each([
+  { createdBy: 'agent', aiGenerated: false, hinted: true },
+  { createdBy: 'agent', aiGenerated: true, hinted: false },
+  { createdBy: 'human', aiGenerated: false, hinted: false },
+  { createdBy: 'human', aiGenerated: true, hinted: false },
+] as const)(
+  '初回公開では AI 生成の印を見た目に出し、連携で作って印のない下書きだけ、印の要否を尋ねる（%o）',
+  async ({ createdBy, aiGenerated, hinted }) => {
+    await show(unpublished({ aiGenerated }, createdBy));
     await press('公開設定へ');
-    expect(dialog()?.textContent).toContain('連携で作成');
-    expect(dialog()?.textContent).toContain('半分以上');
-    expect(dialog()?.textContent).toContain(aiGenerated ? 'はい' : 'いいえ');
+    expect(dialog()?.textContent?.includes('連携で作成された下書きです')).toBe(hinted);
+    expect(appearance()?.textContent?.includes('AI 生成')).toBe(aiGenerated);
   },
 );
 
-it('付けていないタグ・絵文字・添付の行は出さない', async () => {
-  expect((await rowsOf({})).map(([name]) => name)).toEqual(['タイトル', 'AI 生成']);
-  expect(dialog()?.textContent).not.toContain('連携で作成');
+it('タグを付けていなければ、タグの一覧を出さない', async () => {
+  await show(unpublished());
+  await press('公開設定へ');
+  expect(titleInDialog()).toBe('題');
+  expect(appearance()?.querySelector('ul[aria-label="タグ"]')).toBeNull();
 });
 
 const heading = '当番開始時の確認';
@@ -171,7 +202,7 @@ it('見出しを選ぶと下書きと確認の題がそろい、その題で確�
   await press(useHeading);
   expect(state.draft.title).toBe(heading);
   await show(state, fire, false, preview);
-  expect(dialog()?.querySelector('dd')?.textContent).toBe(heading);
+  expect(titleInDialog()).toBe(heading);
   await press('全員に公開');
   expect(fired.at(-1)).toMatchObject({
     type: 'publish',
@@ -193,7 +224,7 @@ it('見出しを採用した直後も本文の警告を見てから確定でき�
   await press('公開設定へ');
   await press(useHeading);
   await show(state, fire, false, preview);
-  expect(dialog()?.querySelector('dd')?.textContent).toBe(heading);
+  expect(titleInDialog()).toBe(heading);
   expect(dialog()?.textContent).toContain('最後まで確認できませんでした');
   await press('確認して非公開で確定');
   expect(fired.at(-1)).toMatchObject({ type: 'publish', confirmSecrets: true });
@@ -229,15 +260,12 @@ it('題だけのときは本文が空と知らせ、そのまま確定できる'
   expect(fired.at(-1)).toMatchObject({ type: 'publish' });
 });
 
-it('付けたタグ・絵文字・添付は行にして出す', async () => {
-  const rows = await rowsOf({
-    tags: ['経費', '手順'],
-    emoji: '📝',
-    markdown: '![図](/files/0190c3a2-1111-7000-8000-000000000001/a.png)',
-  });
-  expect(rows).toContainEqual(['タグ', '経費手順']);
-  expect(rows).toContainEqual(['絵文字', '📝']);
-  expect(rows.map(([name]) => name)).toContain('添付');
+it('付けた絵文字とタグは、題と一緒に見た目に出す', async () => {
+  await show(unpublished({ tags: ['経費', '手順'], emoji: '📝' }));
+  await press('公開設定へ');
+  expect(appearance()?.textContent).toContain('📝題');
+  const tags = appearance()?.querySelectorAll('ul[aria-label="タグ"] li') ?? [];
+  expect([...tags].map((tag) => tag.textContent)).toEqual(['経費', '手順']);
 });
 
 const person = (handle: string, displayName: string) => ({
@@ -272,7 +300,7 @@ it('公開範囲と読める人は、選んだだけでは何も送らず、キ�
   const fired: AutosaveEvent[] = [];
   await show(shared(), (event) => fired.push(event));
   await press('公開設定へ');
-  expect(dialog()?.textContent).toContain('共同編集者を含む 2 人が読めます。');
+  expect(dialog()?.textContent).toContain('指定読者と共同編集者（計 2 人）');
   await act(async () =>
     dialog()?.querySelector<HTMLButtonElement>('button[aria-label="花子さんを外す"]')?.click(),
   );
@@ -356,9 +384,6 @@ it('宛先が空なら人を追加するか共有せずに確定でき、確定�
   await press('公開設定へ');
   const dialog = () => document.querySelector('[role=dialog]');
   expect(dialog()?.querySelector('input[aria-label="読める人を追加"]')).not.toBeNull();
-  expect(dialog()?.textContent).toContain(
-    '共有するには、名前かユーザー名で読者を追加してください。',
-  );
   await press('共有せずに確定');
   await show({
     ...state,
@@ -407,7 +432,7 @@ it.each([null, 1])(
       '花子 @hanako指定読者',
       '太郎 @taro共同編集者',
     ]);
-    expect(dialog?.textContent).toContain('共同編集者を含む 2 人');
+    expect(dialog?.textContent).toContain('計 2 人');
   },
 );
 
@@ -479,30 +504,30 @@ async function reviewOutdated({ markdown = '直した本文', coEditing = false 
   await press('変更を確認');
   return events;
 }
-const keepBox = () => document.querySelector<HTMLElement>('[role=dialog] [role=checkbox]');
+const keepSwitch = () => document.querySelector<HTMLElement>('[role=dialog] [role=switch]');
 
-it('「情報が古い」としたノートを公開し直すとき、知らせは残すで始まり、持ち主がチェックを外したときだけ消す', async () => {
+it('「情報が古い」としたノートを公開し直すとき、知らせは残すで始まり、持ち主がオフにしたときだけ消す', async () => {
   const events = await reviewOutdated();
-  expect(keepBox()?.closest('label')?.textContent).toBe('「情報が古い」の知らせを残す');
-  expect(keepBox()?.getAttribute('aria-checked')).toBe('true');
+  expect(keepSwitch()?.closest('label')?.textContent).toBe('「情報が古い」の知らせを残す');
+  expect(keepSwitch()?.getAttribute('aria-checked')).toBe('true');
   await press('全員に公開');
   expect(events.at(-1)).toMatchObject({ type: 'publish', clearOutdated: false });
 
   await press('キャンセル');
   await press('変更を確認');
-  await act(async () => keepBox()?.click());
+  await act(async () => keepSwitch()?.click());
   await press('キャンセル');
   await press('変更を確認');
   // 確定しなかった選択は残さない
-  expect(keepBox()?.getAttribute('aria-checked')).toBe('true');
-  await act(async () => keepBox()?.click());
+  expect(keepSwitch()?.getAttribute('aria-checked')).toBe('true');
+  await act(async () => keepSwitch()?.click());
   await press('全員に公開');
   expect(events.at(-1)).toMatchObject({ type: 'publish', clearOutdated: true });
 });
 
 it('共同編集者には、知らせが残ることだけを出す。公開中の版と同じで公開できないときは、何も聞かない', async () => {
   await reviewOutdated({ coEditing: true });
-  expect(keepBox()).toBeNull();
+  expect(keepSwitch()).toBeNull();
   expect(dialog()?.textContent).toContain(
     '公開しても、知らせは残ります。消せるのは持ち主だけです。',
   );

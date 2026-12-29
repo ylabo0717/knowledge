@@ -6,7 +6,13 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
-import { CheckIcon, XIcon } from '../../../components/ui/icons';
+import { CheckIcon, PeopleIcon, XIcon } from '../../../components/ui/icons';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTextTrigger,
+  PopoverTitle,
+} from '../../../components/ui/popover';
 import { Radio, RadioGroup } from '../../../components/ui/radio';
 import { browserApi, type NoteDraft } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
@@ -22,7 +28,7 @@ import {
 } from '../../../lib/audience';
 import { useServerValue } from '../../../lib/server-value';
 import { Failure } from '../../failure-message';
-import { actions, noticeBox } from '../../styles';
+import { actionButton, actions, noticeBox } from '../../styles';
 import { LostPeople } from '../lost-people';
 import { PeoplePicker } from '../people-picker';
 import { RestrictedAudience } from '../restricted-audience';
@@ -72,11 +78,14 @@ export function VisibilityControl({
   onCoEditorsChange?: (now: Applied) => void;
 }) {
   const t = useTranslations('Visibility');
+  const tCoEditors = useTranslations('CoEditors');
   const errorMessage = useApiErrorMessage();
   const router = useRouter();
   const [{ visibility, people }, setCurrent] = useServerValue(initial);
   const [choice, setChoice] = useState<{ from: Audience; to: Audience } | null>(null);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
+  /** 書く画面で、共同編集者を選ぶ面を開いているか */
+  const [picking, setPicking] = useState(false);
   /** 送っている間か。続けて押したものは同じ描画の中で届くことがあるので、次の描画で変わる status では分からない */
   const sending = useRef(false);
   const fieldset = useRef<HTMLFieldSetElement>(null);
@@ -247,27 +256,36 @@ export function VisibilityControl({
     return true;
   }
 
-  const coEditors = people && (
-    <details className="min-w-0 open:basis-full">
-      <summary className="w-fit cursor-pointer text-muted">
-        {t('coEditors', { count: people.coEditors.length })}
-      </summary>
-      <div className="mt-2">
-        <PeoplePicker
-          kind="CoEditors"
-          people={people.coEditors}
-          busy={busy}
-          onChoose={({ handle }, writes) => changeCoEditor(handle, writes)}
-        />
-      </div>
-    </details>
+  const coEditorsPicker = people && (
+    <PeoplePicker
+      kind="CoEditors"
+      people={people.coEditors}
+      busy={busy}
+      onChoose={({ handle }, writes) => changeCoEditor(handle, writes)}
+    />
   );
+  const coEditorsLabel = people && t('coEditors', { count: people.coEditors.length });
   if (onCoEditorsChange) {
+    const failure = status.kind === 'failed' && <Failure className="m-0">{status.message}</Failure>;
     return (
       <>
-        {visibility !== 'private' && coEditors}
-        {visibility === 'private' && status.kind === 'failed' && <span>{t('choice.private')}</span>}
-        {status.kind === 'failed' && <Failure className="m-0">{status.message}</Failure>}
+        {/* 書く画面の上の行は公開のボタンと同じ行なので、並びを動かさないよう、選ぶ欄は浮かせて出す */}
+        {visibility !== 'private' && (
+          <Popover open={picking} onOpenChange={(open) => setPicking(open)}>
+            <PopoverTextTrigger className={`${actionButton} text-start`}>
+              <PeopleIcon />
+              {coEditorsLabel}
+            </PopoverTextTrigger>
+            <PopoverContent align="end">
+              <PopoverTitle>{tCoEditors('title')}</PopoverTitle>
+              {coEditorsPicker}
+              {failure}
+            </PopoverContent>
+          </Popover>
+        )}
+        {visibility === 'private' && failure && <span>{t('choice.private')}</span>}
+        {/* 面を閉じたあとか、非公開に変わって面が消えたあとに届いた失敗も見えるようにする */}
+        {(visibility === 'private' || !picking) && failure}
       </>
     );
   }
@@ -371,7 +389,12 @@ export function VisibilityControl({
             {applied.visibility !== 'private' &&
               chosen.visibility !== 'private' &&
               status.kind !== 'unknown' &&
-              coEditors}
+              coEditorsPicker && (
+                <details>
+                  <summary className="w-fit cursor-pointer text-muted">{coEditorsLabel}</summary>
+                  <div className="mt-2">{coEditorsPicker}</div>
+                </details>
+              )}
           </div>
         )
       )}

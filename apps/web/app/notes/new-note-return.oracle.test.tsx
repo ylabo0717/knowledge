@@ -377,7 +377,7 @@ oracleProperty({
           document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]')
             ?.readOnly === false,
         ゴミ箱: !!editorButton('ゴミ箱に移す'),
-        共同編集: [...document.querySelectorAll('summary')].some((e) =>
+        共同編集: [...document.querySelectorAll('button')].some((e) =>
           e.textContent.includes('共同編集者'),
         ),
         追記: !!editorButton('コメントから追記'),

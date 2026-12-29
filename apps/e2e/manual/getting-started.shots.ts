@@ -47,7 +47,10 @@ shots('getting-started', async ({ page, main, t, sample, notes, newNote, status,
   await page.setViewportSize({ width: 900, height: 760 });
   await settings.click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('radio', { name: t.Publish.audience.private }).check();
+  await dialog.getByRole('radio', { name: t.Publish.choice.private.label }).check();
   const confirm = dialog.getByRole('button', { name: t.Publish.confirm.firstPrivate });
-  await shoot('publish', dialog, [dialog.getByText(t.Publish.audience.private), confirm]);
+  await shoot('publish', dialog, [
+    dialog.getByText(t.Publish.choice.private.label, { exact: true }),
+    confirm,
+  ]);
 });

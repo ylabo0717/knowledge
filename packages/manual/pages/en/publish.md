@@ -20,7 +20,7 @@ Your work is saved automatically. If you close the page, open the menu and conti
 
 ![The publish settings, with numbers on Public and Publish to everyone](/manual/en/publish-settings.png)
 
-1. Choose who can read the note. To share it with everyone who can log in, leave **Public (everyone)** selected.
+1. Choose who can read the note. To share it with everyone who can log in, leave **Public** selected.
 2. Select **Publish to everyone**.
 
 A link to the note appears.

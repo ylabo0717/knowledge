@@ -5,13 +5,13 @@ shots('visibility', async ({ page, main, t, sample, publish, newNote, shoot }) =
   await newNote(title);
   await page.getByRole('button', { name: t.Publish.openAction.settings }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('radio', { name: t.Publish.audience.restricted }).check();
+  await dialog.getByRole('radio', { name: t.Publish.choice.restricted.label }).check();
   const picker = dialog.getByRole('combobox', { name: t.Readers.add });
   await picker.fill(sample.writer.name);
   await dialog.getByRole('option').first().click();
   const confirm = dialog.getByRole('button', { name: t.Publish.confirm.restricted });
   await shoot('settings', dialog, [
-    dialog.getByText(t.Publish.audience.restricted),
+    dialog.getByText(t.Publish.choice.restricted.label, { exact: true }),
     picker,
     confirm,
   ]);

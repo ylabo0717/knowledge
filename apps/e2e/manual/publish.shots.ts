@@ -25,7 +25,10 @@ shots('publish', async ({ page, main, t, sample, newNote, status, shoot }) => {
   await settings.click();
   const dialog = page.getByRole('dialog');
   const confirm = dialog.getByRole('button', { name: t.Publish.confirm.public });
-  await shoot('settings', dialog, [dialog.getByText(t.Publish.audience.public), confirm]);
+  await shoot('settings', dialog, [
+    dialog.getByText(t.Publish.choice.public.label, { exact: true }),
+    confirm,
+  ]);
   await confirm.click();
   const read = page.getByRole('link', { name: t.Publish.read.published });
   await shoot('done', dialog, [dialog.getByRole('button', { name: t.CopyLink.copy }), read]);

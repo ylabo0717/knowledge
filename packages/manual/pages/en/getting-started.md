@@ -47,12 +47,12 @@ Select **Write** in the upper right, and write your note.
 
 ![The publish settings, with numbers on Private and Save version as private](/manual/en/getting-started-publish.png)
 
-1. Select **Private (only you and admins)**.
+1. Select **Private**.
 2. Select **Save version as private**.
 
 You've written your first note. To find it later, open the menu and select **My notes**.
 
-When you write a note for everyone, select **Public (everyone)** in the publish settings, and then select **Publish to everyone**.
+When you write a note for everyone, select **Public** in the publish settings, and then select **Publish to everyone**.
 
 ## If something goes wrong
 
