@@ -150,6 +150,20 @@ export function describeCommentRepository(
       expect((await f.repository.findById(quoted.id))?.quote).toBeNull();
     });
 
+    it('取消線なしの空配列と、取消線を記録していない旧形式の引用を区別して読み戻す', async () => {
+      const f = await create();
+      const n = note();
+      const active = comment(f, n, { quote: { ...quote, strikes: [] } });
+      const legacy = comment(f, n, { quote: { ...quote } });
+      await f.repository.add(active);
+      await f.repository.add(legacy);
+      expect((await f.repository.findById(active.id))?.quote).toStrictEqual({
+        ...quote,
+        strikes: [],
+      });
+      expect((await f.repository.findById(legacy.id))?.quote).toStrictEqual(quote);
+    });
+
     it('いくつものコメントをまとめて返す。削除したものも返し、ないものと ID の形でないものは含めない', async () => {
       const f = await create();
       const [a, b, c] = [comment(f, note()), comment(f, note()), comment(f, note())];
