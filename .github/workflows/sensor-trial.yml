@@ -1,0 +1,33 @@
+name: cicd-sensor の比較
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+cache-mode: none
+
+jobs:
+  compare:
+    if: >-
+      github.repository == 'ylabo0717/knowledge' && github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        sample: [1, 2, 3, 4, 5]
+        runner: [ubuntu-latest, ubuntu-26.04-arm]
+        mode: [control, sensor]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      - name: 依存の取得とロガーのテスト、模擬操作
+        env:
+          TRIAL_RUNNER: ${{ runner.environment }}
+          SAMPLE: ${{ matrix.sample }}
+          MODE: ${{ matrix.mode }}
+        run: .github/scripts/sensor-trial.sh
