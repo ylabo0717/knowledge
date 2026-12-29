@@ -55,7 +55,7 @@ function setup() {
   /** ジョブ処理の配信と API が、同じものを使う接続口 */
   const shared = {
     notes,
-    attachments: new MemoryAttachmentRepository(),
+    attachments: new MemoryAttachmentRepository([], users.storageCleanups),
     search: new MemorySearchIndex(users),
     outbox: new MemoryEventOutbox(notes.events),
     feed,
@@ -235,6 +235,7 @@ function setup() {
   };
 
   return {
+    app,
     user,
     send,
     json,
@@ -374,6 +375,78 @@ describe('GET /notifications', () => {
     expect(await s.unseen(f.alice.auth)).toBe(1);
     expect((await s.list(admin.auth)).items).toEqual([]);
     expect(await s.unseen(admin.auth)).toBe(0);
+  });
+
+  it('読者から外すと、配信を待たずに検索結果と通知から消え、添付も読めなくなる', async () => {
+    const s = setup();
+    const alice = s.user('alice');
+    const bob = s.user('bob').token(['notes:read']);
+    const carol = s.user('carol').token(['notes:read']);
+    const form = new FormData();
+    form.set('file', new File(['復旧の手順'], 'manual.txt', { type: 'text/plain' }));
+    const upload = await s.app.request('/api/v1/attachments', {
+      method: 'POST',
+      headers: { authorization: alice.auth },
+      body: form,
+    });
+    expect(upload.status).toBe(201);
+    const file = (await upload.json()) as { id: string; url: string };
+    const title = '復旧訓練';
+    const excerpt = '@bob @carol 確認してください';
+    const id = await s.publish(alice.auth, title, `${excerpt}\n[手順](${file.url})`);
+    expect((await s.deliver()).failed).toEqual([]);
+
+    const check = async (auth: string, access: '読める' | '索引待ち' | '読めない') => {
+      const visible = access !== '読めない';
+      expect((await s.send('GET', `/notes/${id}`, auth)).status).toBe(visible ? 200 : 404);
+      const search = await s.json(await s.send('GET', `/search?q=${title}`, auth));
+      expect(search.results).toMatchObject(access === '読める' ? [{ id, title }] : []);
+      expect((await s.list(auth)).items).toMatchObject(
+        visible ? [{ kind: 'mention', note: { id, title }, excerpt }] : [],
+      );
+      expect(await s.json(await s.send('GET', '/notifications/count', auth))).toMatchObject({
+        unseen: Number(visible),
+        unread: Number(visible),
+      });
+      const data = await s.json(
+        await s.send('GET', `/attachments/${file.id}`, auth),
+        visible ? 200 : 404,
+      );
+      const body = await s.app.request(file.url, { headers: { authorization: auth } });
+      if (visible) {
+        expect(data).toMatchObject({ id: file.id, filename: 'manual.txt' });
+        expect(body.status).toBe(200);
+        expect(await body.text()).toBe('復旧の手順');
+      } else {
+        expect(data.code).toBe('ATTACHMENT_NOT_FOUND');
+        expect(await s.json(body, 404)).toMatchObject({ code: 'NOT_FOUND' });
+      }
+    };
+    await check(bob, '読める');
+    await check(carol, '読める');
+
+    const restrict = async (reader: string) => {
+      await s.json(
+        await s.send('PUT', `/notes/${id}/visibility`, alice.auth, {
+          visibility: 'restricted',
+          readers: [reader],
+          publishedRevision: 1,
+        }),
+      );
+    };
+    await restrict('carol');
+    await check(bob, '読めない');
+    await check(carol, '読める');
+    expect((await s.deliver()).failed).toEqual([]);
+    await check(bob, '読めない');
+    await check(carol, '読める');
+
+    await restrict('bob');
+    await check(bob, '索引待ち');
+    await check(carol, '読めない');
+    expect((await s.deliver()).failed).toEqual([]);
+    await check(bob, '読める');
+    await check(carol, '読めない');
   });
 
   it('読める人に指定された通知は、ノートの持ち主とともに返し、外されると一覧からも数からも除く', async () => {
