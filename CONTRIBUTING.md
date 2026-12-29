@@ -115,9 +115,12 @@ git push origin v1.2.0
 `pull_request` では PR で変更された YAML が動き、環境の参照元は通常 `refs/pull/番号/merge` になる。この参照元を許すと、環境名を指定した別の PR 処理も候補になる。毎回オーナーが処理を確認して承認する方法もあるが、更新ごとの自動レビューを続けるため、認証情報を使う処理は保護された main から `workflow_run` で起動する。
 
 1. 先に [main 側の処理](./.github/workflows/claude-review-main.yml) を取り込む。Actions → Policies ではこのファイルをオーナーの `workflow_run` に限る。Environments に `claude-review` を作り、Selected branches and tags で Branch の `main` だけを許す。タグや PR の参照元、release 環境は使わない。
-2. オーナーが安全な端末で `claude setup-token` により新しく発行し、専用環境に `CLAUDE_CODE_OAUTH_TOKEN` として直接登録する。値や認証画面を貼ったり、旧トークンを Actions で取り出したりしない。
-3. PR 側は `claude-review.yml` の起動依頼（実行名 `Claude review request` の後ろに対象 SHA を付ける）だけに切り替える。オーナーの同一リポジトリ内の PR で、main 側の読み取りと投稿が成功し、最新の SHA に `review` が付くことを確認する。元の実行と再実行の両方でオーナーを確認する。
-4. 同名のリポジトリ秘密情報が残っていると環境から消したときに旧値が使われる。リポジトリから削除し、発行元でも旧値を失効させる。保存先が専用環境だけであることと、別の差分でのレビュー成功を確認して移行完了とする。
+2. オーナーが安全な端末で [`claude setup-token`](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token) を実行し、ブラウザで許可する。トークンは端末に表示される。値や認証画面をチャットや Issue に貼ったり、旧トークンを Actions で取り出したりしない。
+3. GitHub の **Settings → Environments → claude-review** を開く。**Environment secrets → Add environment secret** で Name に `CLAUDE_CODE_OAUTH_TOKEN`、Value に発行したトークンを入れ、**Add secret** で保存する。更新時は同じ環境の既存の項目を編集する。
+4. オーナーが同じリポジトリで新しい差分のドラフト PR を出す。[Actions → Claude review (main)](https://github.com/ylabo0717/knowledge/actions/workflows/claude-review-main.yml) で PR 番号と最新の SHA が一致する実行を開く。`read` 内の `anthropics/claude-code-action` の成功、`publish` による PR への投稿、対象 SHA の `review` の成功を確認する。前回と同じ差分で結果が投稿済みなら、Claude の呼び出しを省くので、新しいトークンを検証できない。
+5. [同名の秘密情報は環境の値が優先される](https://docs.github.com/en/actions/reference/security/secrets)。環境に値がなくても、リポジトリに旧値があればレビューは動く。環境への登録とレビューの成功を確かめたら、**Settings → Secrets and variables → Actions** を開く。**Environment secrets** の `claude-review` を残し、**Repository secrets** から旧 `CLAUDE_CODE_OAUTH_TOKEN` だけを削除する。
+6. GitHub から削除しても、発行元のトークンは失効しない。[Claude の設定](https://support.claude.com/en/articles/10310342-how-do-i-log-out-of-all-active-sessions) で **Account → Where you’re logged in** を開き、旧トークンだけを **Log out** する。一覧に出ていなければ **Settings → Claude Code** を確認する。どれが旧トークンか判別できないときは推測で消さない。全セッションからのログアウトは新しいトークンにも影響する。
+7. 保存先が専用環境だけになった後、別の差分で手順4を繰り返す。認証に失敗したら PR はドラフトのままにし、専用環境の登録先と名前を見直す。更新が必要なときも、リポジトリに戻さず専用環境で更新する。
 
 環境はワークフロー名までは制限しない。main に入れる前に、専用環境を使うのが読み取りジョブだけであることを確認する。PR は読むだけで、収集と投稿は main の同じ版を使う。依頼元の成果物やキャッシュは使わない。
 
@@ -125,20 +128,20 @@ git push origin v1.2.0
 
 ## レビューとリリースの実行者を制限する
 
-個人リポジトリではオーナーがレビューの起動とリリースを担当する。別の人がジョブを再実行しても最初の実行者の権限で動くため、ワークフローでは両方を確認する。レビューの規約とスクリプトは `main` の版を使うが、`pull_request` では実行する YAML 自体に変更が反映される。オーナーはレビューを起動する前にワークフローの変更を確認する。
+個人リポジトリではオーナーがレビューの起動とリリースを担当する。別の人がジョブを再実行しても最初の実行者の権限で動くため、ワークフローでは両方を確認する。`pull_request` では依頼側の YAML に PR の変更が反映される。オーナーは起動前にワークフローの変更を確認する。
 
 通常の CI はレビューとは別に起動する。CI が Claude レビューを省くのは、[Dependabot の依存更新と確認できた場合](./scripts/dependabot-update.mjs)だけ。オーナーが CI を再実行した場合も、レビューが必要になる。
 
-レビューが起動しなかったときは、オーナーが変更を確認し、同じリポジトリでドラフトの PR を開き直す。最新のコミットでレビューに通り、未解決の指摘がなくなってから ready for review にする。
+最新のコミットに `review` が付かないときは、Actions で依頼が成功したか、続く `Claude review (main)` の `start` が動いたかを調べる。実行者、対象の PR と SHA、ポリシーを確認し、原因を直してからオーナーがドラフトのまま PR を開き直す。ready への切り替えではレビューは始まらない。`review` が成功し、未解決の指摘がなくなってから ready for review にする。
 
 公開前に **Settings** で次の設定を確認する。ワークフローに環境の名前を書くだけでは、どのタグから利用できるかを制限できない。
 
-| 設定                   | 確認する内容                                                                                                                                                                                                                                                                                                 |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Actions → General      | 既定のトークン権限は読み取り専用。外部の Action は完全なコミット SHA への固定を必須にする。コンテナのダイジェストとローカルの呼び出しは CI でも確認する。                                                                                                                                                    |
-| Actions → Policies     | `.github/workflows/release.yml` はオーナーの `push` と `workflow_dispatch`、`.github/workflows/claude-review.yml` はオーナーの `pull_request` だけを許す。2つのファイルを別々に指定し、通常の CI や Dependabot の検査を巻き込まない。公開リポジトリでの `pull_request_target` の既定の禁止に例外を作らない。 |
-| Rulesets               | `main` は PR と未解決の指摘ゼロ、`check` の成功を必須とする。`v*` の作成は独立したタグのルールで制限し、オーナーだけを例外にする。既存の `release tags` の更新・削除禁止には例外を付けない。                                                                                                                 |
-| Environments → release | Selected branches and tags を選び、Tag にだけ `v[0-9]*.[0-9]*.[0-9]*` を指定する。ブランチは許可しない。環境のパターンは数字以外にも一致するので、ワークフローでも版の形式を絞る。手動試行は `main` に限り、この環境を使わない。                                                                             |
+| 設定                   | 確認する内容                                                                                                                                                                                                                                                               |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Actions → General      | 既定のトークン権限は読み取り専用。外部の Action は完全なコミット SHA への固定を必須にする。コンテナのダイジェストとローカルの呼び出しは CI でも確認する。                                                                                                                  |
+| Actions → Policies     | オーナーだけを許し、`.github/workflows/` の `release.yml` は `push` と `workflow_dispatch`、`claude-review.yml` は `pull_request`、`claude-review-main.yml` は `workflow_run` に限る。3ファイルを個別に指定し、公開リポジトリでの `pull_request_target` の禁止は維持する。 |
+| Rulesets               | `main` は PR と未解決の指摘ゼロ、`check` の成功を必須とする。`v*` の作成は独立したタグのルールで制限し、オーナーだけを例外にする。既存の `release tags` の更新・削除禁止には例外を付けない。                                                                               |
+| Environments → release | Selected branches and tags を選び、Tag にだけ `v[0-9]*.[0-9]*.[0-9]*` を指定する。ブランチは許可しない。環境のパターンは数字以外にも一致するので、ワークフローでも版の形式を絞る。手動試行は `main` に限り、この環境を使わない。                                           |
 
 変更前に対象・実行者・例外を記録する。ポリシーは Evaluate で始め、Policy insights と Actions の実行履歴で通常の PR、Dependabot、オーナーのレビューとリリースの条件を照合してから Active にする。設定の確認だけのためにタグを作ったり候補を登録したりしない。
 
@@ -148,15 +151,16 @@ git push origin v1.2.0
 
 新規・改名直後の初回から制限するため、[Actions → Policies](https://github.com/ylabo0717/knowledge/settings/actions/rules) で全ワークフローを対象にし、実行者をオーナーに限る。除外するのは下表の上から4ファイルの **完全なパス** だけ。この4件には別のポリシーでオーナーと `dependabot[bot]` だけを許す。表のファイルはすべて `.github/workflows/` 直下。呼び出し先も含め、起動条件を YAML で下表に絞る。
 
-| ファイル                | 起動の契機                         | 書き込み先と認証情報                                                                 |
-| ----------------------- | ---------------------------------- | ------------------------------------------------------------------------------------ |
-| `ci.yml`                | main 向け PR、main への push       | テストは読み取りのみ。キャッシュの保存は main への push だけ                         |
-| `gitleaks.yml`          | PR、CI からの呼び出し              | 読み取りのみ                                                                         |
-| `oracle.yml`            | CI からの呼び出し、週次、手動      | 読み取りのみ。週次・手動はオーナーが担当                                             |
-| `lock-pull-request.yml` | PR を開く・開き直す                | 当該 PR のロック。コードは取得しない                                                 |
-| `dependency-check.yml`  | main の週次・手動                  | 検査は読み取りのみ。失敗時の通知だけが Issue を作成                                  |
-| `claude-review.yml`     | main 向け PR                       | 読み取り時だけ Claude の認証情報を使う。投稿は PR と Issue に書き込む                |
-| `release.yml`           | 版タグの push、main からの手動試行 | 候補はパッケージに書き込む。正式公開だけが release 環境、リリース、証明、OIDC を使う |
+| ファイル                 | 起動の契機                         | 書き込み先と認証情報                                                                 |
+| ------------------------ | ---------------------------------- | ------------------------------------------------------------------------------------ |
+| `ci.yml`                 | main 向け PR、main への push       | テストは読み取りのみ。キャッシュの保存は main への push だけ                         |
+| `gitleaks.yml`           | PR、CI からの呼び出し              | 読み取りのみ                                                                         |
+| `oracle.yml`             | CI からの呼び出し、週次、手動      | 読み取りのみ。週次・手動はオーナーが担当                                             |
+| `lock-pull-request.yml`  | PR を開く・開き直す                | 当該 PR のロック。コードは取得しない                                                 |
+| `dependency-check.yml`   | main の週次・手動                  | 検査は読み取りのみ。失敗時の通知だけが Issue を作成                                  |
+| `claude-review.yml`      | main 向け PR                       | 依頼のみ。コードの取得、認証情報の利用、書き込みはしない                             |
+| `claude-review-main.yml` | レビュー依頼の完了                 | 読み取りだけが専用環境を使う。投稿は PR と Issue、開始と終了はチェックに書き込む     |
+| `release.yml`            | 版タグの push、main からの手動試行 | 候補はパッケージに書き込む。正式公開だけが release 環境、リリース、証明、OIDC を使う |
 
 上の2つの実行者ポリシーは対象を重ねない。Release と Claude review の個別の制限は既定の制限と併用する。新しい例外は用途・イベント・実行者・書き込み先を確認し、`scripts/ci-matrix.test.ts` の検査を更新する。改名先を許可する前に古いパスを例外から外す。例外を広いパターンで指定しない。
 

@@ -1,0 +1,7 @@
+diff --git a/oracle-gaps/plan.mjs b/oracle-gaps/plan.mjs
+--- a/oracle-gaps/plan.mjs
++++ b/oracle-gaps/plan.mjs
+@@ -371,2 +371,2 @@
+ // Mathews, 2026-12-15 and 2026-12-17).
+-export const MUTANT_LIMIT_MS = 10_000
++export const MUTANT_LIMIT_MS = process.env.WEB_ORACLE_SUITE === 'other' ? 60_000 : 10_000

@@ -9,6 +9,9 @@ minimumReleaseAge: 1440
 # performance.timeOrigin + performance.now() に置き換える。ブラウザーはスリープで単調時計が止まるので Date.now() のまま（https://github.com/dahlia/logtape/issues/267）。
 # 上流で直ったら外す。版を上げるとこのパッチは当たらなくなり、install が失敗して気づける
 patchedDependencies:
+  # 編集画面は全履歴を通る前に変異ごとの累計 10 秒を使い切る。0.0.11 では --mutant-limit が効かない。
+  # WEB_ORACLE_SUITE=other の変異検査すべて（Web の変更行と定期実行も含む）で 60 秒まで待つ。上流で設定できるようになったらこのパッチを外す。
+  "@tanstack/oracles@0.0.11": patches/@tanstack__oracles@0.0.11.patch
   "@logtape/logtape@2.4.2": patches/@logtape__logtape@2.4.2.patch
 # TypeScript 7 はネイティブ実装で JavaScript の API（createProgram など）を持たない。
 # dependency-cruiser は typescript を require して .ts を読むため、7 のままだと 0 モジュールを調べて素通りする。

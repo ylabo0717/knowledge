@@ -2,7 +2,7 @@ name: CI
 
 # 文書だけの変更でも走らせる。main のルールセットが check の成功をマージの条件にしているので、paths で絞ると check が現れず、マージできない。
 # 「使い方」の本文（packages/manual）や Skill のように、テストが中身を確かめる .md もある。
-# ドラフトのプルリクエストでは回さず、自動レビュー（claude-review.yml）の指摘を直し終えて ready for review にしたときに回す。
+# ドラフトのプルリクエストでは回さず、main 側の自動レビューの指摘を直し終えて ready for review にしたときに回す。
 # レビューの直しのたびに全部を回し直さないため
 on:
   pull_request:
@@ -139,7 +139,7 @@ jobs:
             exit 1
           fi
           if [[ "$review" != success || "$unresolved" -ne 0 ]]; then
-            echo "::error::自動レビューが収束していないので、この CI の実行を失敗にした（レビュー: $review、未解決の指摘: $unresolved 件）。プルリクエストをドラフトに戻し、レビューが終わって指摘が 0 件になってから ready for review にする。レビュー自体が failure なら、先に Claude review を再実行する。手順は CLAUDE.md「プルリクエストの流れ」"
+            echo "::error::自動レビューが収束していません（レビュー: $review、未解決の指摘: $unresolved 件）。PR をドラフトに戻してください。failure の場合は Actions → Claude review (main) で PR #$PR と $HEAD_SHA が一致する実行を開き、失敗したジョブを再実行してください。レビューが成功し、未解決の指摘が 0 件になってから ready for review にします。手順は CLAUDE.md「プルリクエストの流れ」"
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
