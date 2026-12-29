@@ -1139,6 +1139,195 @@ oracleProperty({
   ],
 });
 
+const INTERRUPTION = '離れて戻った原稿';
+const interruptions = (['未達', '応答消失'] as const).flatMap((failure) =>
+  ANSWERED.flatMap((answered) =>
+    (['別の人', '403', '404'] as const).map((block) => ({ failure, answered, block })),
+  ),
+);
+oracleProperty({
+  id: 'editor-interruption',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '離れるときの保存に応答がなくても、戻ってから別の人に原稿を見せず、アクセスを拒まれても手元の追記を残す。本人の再試行と次の編集で同じノートに一度ずつ反映する。',
+    authority:
+      'note-editor.test.tsx の別の利用者への切り替え、left-editor.test.tsx の離れた原稿と応答消失後の再試行',
+    limits:
+      '共同編集者の画面を隠してから再表示する。認可は代役で一時的に拒み、他の書き手による版の更新は含めない。',
+  },
+  histories: interruptions,
+  label: ({ failure, answered, block }) => [failure, answered, block].join('・'),
+  model: ({ failure, block }) => ({
+    戻った本文: '元追記',
+    保護中の本文: block === '別の人' ? null : '元追記',
+    コピー: block !== '別の人',
+    保護中の保存先: failure === '未達' ? [1, '元'] : [2, '元追記'],
+    再試行後: [2, '元追記'],
+    次の保存後: [3, '元追記続き'],
+    同じ原稿と書き手: true,
+    拒否された更新: [['"1"', '元追記']],
+    離れた時の更新: 1,
+    題の入力欄: block !== '別の人',
+    更新: [
+      ['"1"', '元追記'],
+      ['"1"', '元追記'],
+      ['"2"', '元追記続き'],
+    ],
+  }),
+  driver: async ({ failure, answered, block }, observe) => {
+    vi.useFakeTimers();
+    const { render, view, close } = page();
+    const note: NoteDraft = {
+      ...BLANK,
+      id: `n-${++notes}`,
+      title: '相談',
+      markdown: '元',
+      visibility: block === '404' ? 'restricted' : 'public',
+      coEditors: [member],
+      publishedRevision: 1,
+      hasUnpublishedChanges: false,
+    };
+    let saved = note;
+    let blocked = false;
+    const 拒否された更新: string[][] = [];
+    let answer = () => {};
+    const pending = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const 更新: string[][] = [];
+    api.create.mockReset();
+    api.getDraft.mockReset().mockImplementation(async ({ id }) => {
+      if (blocked || id !== note.id) throw new Error('読めません');
+      return saved;
+    });
+    api.update.mockReset().mockImplementation(async ({ headers, body }) => {
+      if (blocked) {
+        拒否された更新.push([headers['if-match'], body.markdown]);
+        if (block === '別の人') throw new ORPCError('OTHER_USER', { status: 409 });
+        throw new ORPCError(block === '403' ? 'FORBIDDEN' : 'NOT_FOUND', {
+          defined: true,
+          status: Number(block),
+        });
+      }
+      更新.push([headers['if-match'], body.markdown]);
+      if (headers['if-match'] !== `"${saved.version}"`)
+        throw new ORPCError('CONFLICT', { defined: true, status: 409, data: { current: saved } });
+      const first = 更新.length === 1;
+      if (!first || failure === '応答消失')
+        saved = {
+          ...saved,
+          markdown: body.markdown,
+          version: saved.version + 1,
+          hasUnpublishedChanges: true,
+        };
+      if (first) {
+        await pending;
+        throw new Error('offline');
+      }
+      return saved;
+    });
+    const server = () => [saved.version, saved.markdown];
+    const append = (insert: string) =>
+      act(async () => {
+        const editor = view();
+        if (!editor) throw new Error('本文の欄がない');
+        editor.dispatch({ changes: { from: editor.state.doc.length, insert } });
+      });
+    const path = `/notes/${note.id}/edit`;
+    const oldTitle = document.title;
+    let result: unknown;
+    try {
+      window.history.replaceState(null, '', path);
+      await render(true, member.id, note);
+      await append('追記');
+      window.history.replaceState(null, '', '/me/notes');
+      await render(false, member.id, note);
+      const 離れた時の更新 = 更新.length;
+      if (answered === '離れている間') await act(async () => answer());
+      window.history.replaceState(null, '', path);
+      await render(true, member.id, note);
+      if (answered === '来たあと') await act(async () => answer());
+      const 戻った本文 = view()?.state.doc.toString();
+      blocked = true;
+      if (block === '別の人') {
+        const earlier = beginSignInCheck();
+        await act(async () => writerSignedIn('other', true));
+        await act(async () => writerSignedIn(member.id, true, earlier));
+      }
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+      });
+      const 題の入力欄 = !!document.querySelector('textarea[aria-label="タイトル"]');
+      const 保護中の本文 = view()?.state.doc.toString() ?? null;
+      const コピー = !!editorButton('手元の原稿をコピー');
+      const 保護中の保存先 = server();
+      blocked = false;
+      if (block === '別の人') await act(async () => writerSignedIn(member.id, true));
+      await pressEditorButton('再試行');
+      const 再試行後 = server();
+      await append('続き');
+      await act(async () => vi.advanceTimersByTimeAsync(1500));
+      result = {
+        拒否された更新,
+        離れた時の更新,
+        題の入力欄,
+        戻った本文,
+        保護中の本文,
+        コピー,
+        保護中の保存先,
+        再試行後,
+        次の保存後: server(),
+        同じ原稿と書き手:
+          !api.create.mock.calls.length &&
+          api.update.mock.calls.every(
+            ([req, opt]) => req.params.id === note.id && opt.context.writer === member.id,
+          ),
+        更新,
+      };
+    } catch (error) {
+      result = { 例外: String(error), 更新 };
+    } finally {
+      answer();
+      try {
+        await close();
+      } finally {
+        document.title = oldTitle;
+        writerSignedIn('u', true);
+        vi.useRealTimers();
+      }
+    }
+    observe(INTERRUPTION, result);
+  },
+  check: ({ block }, trace, expected) => {
+    const compare = (model: typeof expected) =>
+      differs(INTERRUPTION, '手元と保存先', trace[0]?.value, model);
+    // 別の人に切り替わったときは、送信前に止めても元の書き手で一度拒まれてもよい。
+    if (block === '別の人' && !compare({ ...expected, 拒否された更新: [] })) return pass;
+    return compare(expected) ?? pass;
+  },
+  calibrations: [
+    {
+      name: '別の人に追記が見える',
+      history: { enumerated: '未達・離れている間・別の人' },
+      law: '手元と保存先',
+      corrupt: change(INTERRUPTION, { 保護中の本文: '元追記' }),
+    },
+    {
+      name: '別の人の名義で保存を送る',
+      history: { enumerated: '未達・来たあと・別の人' },
+      law: '手元と保存先',
+      corrupt: change(INTERRUPTION, { 同じ原稿と書き手: false }),
+    },
+    {
+      name: '再試行で同じ追記を二度保存する',
+      history: { enumerated: '応答消失・来たあと・404' },
+      law: '手元と保存先',
+      corrupt: change(INTERRUPTION, { 再試行後: [3, '元追記'] }),
+    },
+  ],
+});
+
 const endings = [
   '手を止める',
   'Ctrl+S',
