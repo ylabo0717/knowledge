@@ -118,6 +118,23 @@ node scripts/autosave-baseline.mjs --editor /tmp/editor-next.json scripts/editor
 diff -u scripts/editor-baseline.json /tmp/editor-next.json
 ```
 
+### 編集画面で判定できなかった変異を通常のテストで確かめる
+
+`not-judged` は、観測値の変化を照合で誤りと判定できなかったもの。同じ履歴が並んでも、すべて同じ原因とは限らない。手元で作った全件結果から、実装の変異だけを抜き出す。
+
+```bash
+jq -c '.results[] | select(.source == "app/notes/note-editor.tsx" and (.probeGuard | not) and .outcome == "survived" and .class == "not-judged") | {key, line, operator, original, replacement}' /tmp/editor-all/results.json
+```
+
+1. 検査したコミットの使い捨ての作業ツリーで依存を入れる。次の 3 ファイルがすべて通ることを確かめ、テスト数を控える。対象は編集画面を直接開く通常テスト。対象が増えたら加える。
+2. `note-editor.tsx` の該当行と前後の式を確かめ、元の式を 1 か所だけ置き換えて同じテストを走らせる。`field-drop` はプロパティと区切りのコンマを取り除く。毎回その変更だけを戻す。
+3. 変異の `key` ごとに、失敗したテスト名と期待値の違いを残す。例外だけで止まった場合と時間切れは区別する。終了コードが失敗なら、テスト数がすべて成功でも未処理の例外を調べる。構文が壊れた場合は変異の入れ方を直して再実行する。
+4. 同じ件数がすべて通った変異から、原稿の消失・保存先の取り違え・権限外の表示につながる操作を優先して照合に加える。前後で同じ `key` を比べ、通常テストの失敗と Oracle の検出は別に数える。
+
+```bash
+pnpm --filter @knowledge/web exec vitest run app/notes/note-editor.test.tsx app/notes/left-editor.test.tsx app/notes/being-edited.test.tsx
+```
+
 ### 基準に含めなかった変異の見直し方
 
 1,063 件中 1,017 件を検出した時点の内訳。実装や検査を変えたら全件を走らせ、次の前提を確認する。
