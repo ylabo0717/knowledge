@@ -23,11 +23,15 @@ export function CornerAlert({
   children: ReactNode;
 }) {
   useEffect(() => {
-    document.addEventListener('pointerdown', onDismiss);
+    // 押し始めに消すと、ページ下の余白も縮み、指を離す前にボタンがずれる。
+    // クリック先が決まってから、押した側が伝播を止める前に消す
+    document.addEventListener('click', onDismiss, true);
+    document.addEventListener('auxclick', onDismiss, true);
     document.addEventListener('keydown', onDismiss);
     window.addEventListener('popstate', onDismiss);
     return () => {
-      document.removeEventListener('pointerdown', onDismiss);
+      document.removeEventListener('click', onDismiss, true);
+      document.removeEventListener('auxclick', onDismiss, true);
       document.removeEventListener('keydown', onDismiss);
       window.removeEventListener('popstate', onDismiss);
     };
