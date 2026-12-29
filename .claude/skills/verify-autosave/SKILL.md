@@ -33,7 +33,7 @@ description: 書く画面の自動保存と公開（apps/web/lib/autosave.ts の
 
 | ファイル                                                            | 対象                                                                                                                                                                                                                                                                 |
 | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/lib/autosave.ts`                                          | `transition` と、そこから呼ぶ関数、`statusLabel`・`confirmLeave`・`canPublish`・`secretsToConfirm`・`forkKeepsDraft`。本物を動かす                                                                                                                                   |
+| `apps/web/lib/autosave.ts`                                          | `transition` と、そこから呼ぶ関数、`statusLabel`・`confirmLeave`・`canOpenPublish`・`canPublish`・`secretsToConfirm`・`forkKeepsDraft`。本物を動かす                                                                                                                 |
 | `apps/web/lib/co-editing.ts`                                        | `lookedEvent`・`openedAutosave`。本物を動かす                                                                                                                                                                                                                        |
 | `apps/web/lib/save-events.ts`、`apps/web/app/notes/note-editor.tsx` | API の答えをイベントにする所（`createdEvent`・`updatedEvent`・`refusedEvent`・`send`）と、「最新の内容を読み込む」「いまの下書きを読む」の読み始めと届いたとき（`loadLatest`、画面がまた出たときの effect）。`autosave-world.ts` の `receive`・`happen` に写してある |
 | `apps/web/app/notes/publish-dialog.tsx`                             | 確認を開く・公開中の版を読む・確定する所（`openChange`・`useBase`・`confirm`）。`happen` に写してある                                                                                                                                                                |
@@ -55,11 +55,11 @@ git diff --stat 7624291 -- apps/web/lib/autosave.ts apps/web/lib/co-editing.ts a
 pnpm --filter @knowledge/web exec vitest run lib/autosave.oracle.test.ts
 ```
 
-10 秒ほどで終わり、21 件が通れば正常。`pnpm test` と CI にも含まれる。乱数は使わないので、結果は毎回同じになる。
+10 秒ほどで終わり、すべて通れば正常。`pnpm test` と CI にも含まれる。乱数は使わないので、結果は毎回同じになる。
 
-- 場面の名前のテスト（「既存のノートを、ほかの画面と書く」など 9 件）: 本物のコードで、その場面の手（`SCOPES` の `moves`）を `depth` 手まで、起こりうる順番のすべてで動かし、約束が破れないか。
+- 場面の名前のテスト（「既存のノートを、ほかの画面と書く」など）: 本物のコードで、その場面の手（`SCOPES` の `moves`）を `depth` 手まで、起こりうる順番のすべてで動かし、約束が破れないか。
 - `reach`: 食い違い・公開・引き継ぎなど、確かめたい場面（`REACH`）に実際に入ったか。落ちたら、何も確かめずに通っている。
-- `calibration: …`（10 件）: 決まりを 1 つ外した版で、対応する約束がちゃんと破れるか。通らなくなったら、照合が何も見なくなっている。
+- `calibration: …`: 決まりを 1 つ外した版で、対応する約束がちゃんと破れるか。通らなくなったら、照合が何も見なくなっている。
 - `determinism`: 2 度動かして同じ結果になるか。
 
 ### 変えた行に誤りを入れて、見つかるかを調べる

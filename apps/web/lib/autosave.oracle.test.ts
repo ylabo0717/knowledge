@@ -39,18 +39,16 @@ const LAWS: Record<string, (fact: Fact) => boolean> = {
     settles === null || settles === 'saved' || (settles === 'stopped' && othersWrote),
 };
 
-const NETWORK = [
-  '入力が止まる（か、ページを離れる）',
-  '保存か公開がサーバーに届く',
-  '保存か公開の応答が返る',
-  '保存か公開の応答を失う',
-  '応答をあきらめた要求が、遅れて届く',
-  'サーバーが保存か公開を断る',
-] as const satisfies Move[];
 const SAVED = [
   '入力が止まる（か、ページを離れる）',
   '保存か公開がサーバーに届く',
   '保存か公開の応答が返る',
+] as const satisfies Move[];
+const NETWORK = [
+  ...SAVED,
+  '保存か公開の応答を失う',
+  '応答をあきらめた要求が、遅れて届く',
+  'サーバーが保存か公開を断る',
 ] as const satisfies Move[];
 
 /** 手数は、合わせて数秒で終わる範囲でいちばん深くしてある。深い所は prefix の続きから調べる */
@@ -200,6 +198,9 @@ const SCOPES: Scope[] = [
       '「引き継ぐ」を押す',
       '引き継ぎの結果が返る',
       '引き継ぎに失敗する',
+      '「上書きする」を押す',
+      '「最新の内容を読み込む」を押す',
+      '読み込む内容が届く',
     ],
     depth: 8,
   },
@@ -224,6 +225,12 @@ const REACH: Record<string, (fact: Fact) => boolean> = {
 const CHECKPOINT = '起きたこと';
 const observedIn = (trace: readonly { checkpoint: string; value: unknown }[]) =>
   trace.find(({ checkpoint }) => checkpoint === CHECKPOINT)?.value as Observed[];
+
+const NEVER_THROWS = '例外を投げない';
+const DEAD_END = '行き止まりにならない';
+/** 起きたことが破る約束の名前 */
+const brokenLaws = (fact: Observed['fact']) =>
+  'threw' in fact ? [NEVER_THROWS] : Object.keys(LAWS).filter((law) => !LAWS[law]?.(fact));
 
 /** 決まりを 1 つ外した transition で、同じ照合が落ちることを確かめる */
 const broken =
@@ -261,20 +268,11 @@ oracleProperty({
   // 短い手順から並んでいるので、最初に見つかったものがいちばん短い反例になる。
   // 行き着く先だけがおかしい手順は、害が目に見えるところまで進んだ手順があれば、そちらを先に出す
   model: (_, trace) =>
-    Object.entries(LAWS)
-      .flatMap(([law, holds]) => {
-        const found = observedIn(trace).find(({ fact }) => !('threw' in fact) && !holds(fact));
-        return found ? [{ law, ...found }] : [];
-      })
-      .concat(
-        observedIn(trace)
-          .filter(({ fact }) => 'threw' in fact)
-          .slice(0, 1)
-          .map((found) => ({ law: '例外を投げない', ...found })),
-      )
+    observedIn(trace)
+      .flatMap(({ steps, fact }) => brokenLaws(fact).map((law) => ({ law, steps, fact })))
       .toSorted(
         (a, b) =>
-          Number(a.law === '行き止まりにならない') - Number(b.law === '行き止まりにならない') ||
+          Number(a.law === DEAD_END) - Number(b.law === DEAD_END) ||
           a.steps.length - b.steps.length,
       ),
   check: (scope, _, [first]) =>

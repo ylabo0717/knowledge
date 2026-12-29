@@ -3,6 +3,7 @@ import {
   type AutosaveEvent,
   type AutosaveState,
   type Confirmation,
+  canOpenPublish,
   canPublish,
   confirmationOf,
   confirmLeave,
@@ -49,6 +50,7 @@ function nameOf(draft: Draft): Content {
   return name;
 }
 
+const NO_ATTACHMENTS = { uploading: 0, failed: 0 };
 const ME = 'me';
 const OTHER = { id: 'other', displayName: 'ほかの人', handle: 'other', disabled: false };
 
@@ -123,8 +125,8 @@ interface World {
   dialog: Confirmation | null;
   /** 確定を押して、まだ公開の要求を送っていないもの */
   pressed: Pressed | null;
-  /** 最後に送った公開で、確定したもの */
-  publishing: Pressed | null;
+  /** 最後に送った公開で、確定した内容 */
+  publishing: Content | null;
   /** この人が書いたか、画面で見た内容 */
   seen: readonly Content[];
 }
@@ -203,12 +205,10 @@ const secretsIn = (content: Content): NoteDraft['secrets'] => {
   };
 };
 
-const last = <T>(items: readonly T[]): T | undefined => items[items.length - 1];
-
 function draftOf(server: Server): NoteDraft {
-  const content = last(server.drafts);
+  const content = server.drafts.at(-1);
   if (content === undefined) throw new Error('まだ作っていないノートを読んだ');
-  const published = last(server.publications);
+  const published = server.publications.at(-1);
   return {
     ...CONTENTS[content],
     id: 'n1',
@@ -234,6 +234,7 @@ const targetText = (target: Pick<NoteDraft, 'visibility' | 'publishedRevision'>)
 const failed = (unknown: boolean): AutosaveEvent => ({ type: 'failed', message: '失敗', unknown });
 /** 422 IDEMPOTENCY_KEY_REUSED */
 const KEY_REUSED = failed(false);
+const FORK_KEY_REUSED: AutosaveEvent = { type: 'forkFailed', message: '失敗', unknown: false };
 
 /** 保存か公開がサーバーに届いた。1 つのトランザクションで決まり、応答はその時点の下書き */
 function receive(server: Server, request: Write): { server: Server; answer: AutosaveEvent } {
@@ -242,7 +243,7 @@ function receive(server: Server, request: Write): { server: Server; answer: Auto
     if (server.drafts.length > 0) {
       const sent = nameOf(request.draft);
       if (server.drafts[0] !== sent) return { server, answer: KEY_REUSED };
-      const type = last(server.drafts) === sent ? 'created' : 'conflicted';
+      const type = server.drafts.at(-1) === sent ? 'created' : 'conflicted';
       return { server, answer: { type, current: draftOf(server) } };
     }
     const next = { ...server, drafts: [nameOf(request.draft)] };
@@ -261,7 +262,7 @@ function receive(server: Server, request: Write): { server: Server; answer: Auto
     return { server, answer: { type: 'targetChanged', current } };
   }
   const content = nameOf(current);
-  if (last(server.publications) === content) {
+  if (server.publications.at(-1) === content) {
     return { server, answer: { type: 'published', note: refOf(current) } };
   }
   if (current.secrets.findings.length > 0 && request.confirmSecrets !== true) {
@@ -277,11 +278,20 @@ type Transition = typeof transition;
 function happen(
   world: World,
   move: Move,
-): { world: World; event: AutosaveEvent | null; pressed?: Pressed } | null {
+): {
+  world: World;
+  event: AutosaveEvent | null;
+  pressed?: Pressed;
+  /** event のすぐあとに続けて届くイベント */
+  followUp?: (note: AutosaveState['note']) => AutosaveEvent;
+} | null {
   const { screen, server, write, looking, loading, dialog } = world;
   const { status } = screen;
   const quoted = /「(.)」と(?:書く|保存する)$/.exec(move)?.[1] as Content | undefined;
   const exists = server.drafts.length > 0;
+  /** 食い違いで、どれを残すかのボタンを押せるか（NoteEditor の busy でない） */
+  const choosing =
+    status.kind === 'conflict' && status.fork?.kind !== 'sending' && loading === null;
   const only = (event: AutosaveEvent | null, changes: Partial<World> = {}) => ({
     world: { ...world, ...changes },
     event,
@@ -295,7 +305,7 @@ function happen(
   }
   if (quoted !== undefined) {
     const others = move.startsWith('ほかの人');
-    if (!exists || (last(server.drafts) === quoted && !others)) return null;
+    if (!exists || (server.drafts.at(-1) === quoted && !others)) return null;
     // 同じ人のほかの画面も、ほかの人が編集している間は書けない
     if (server.otherEditing && !others) return null;
     return change({ drafts: [...server.drafts, quoted], otherEditing: others, othersWrote: true });
@@ -328,8 +338,8 @@ function happen(
     case 'サーバーが保存か公開を断る':
       return write && write.answer === null ? only(failed(false), { write: null }) : null;
     case 'ほかの画面が公開する':
-      return exists && !server.otherEditing && last(server.publications) !== last(server.drafts)
-        ? change({ publications: [...server.publications, last(server.drafts) as Content] })
+      return exists && !server.otherEditing && server.publications.at(-1) !== server.drafts.at(-1)
+        ? change({ publications: [...server.publications, server.drafts.at(-1) as Content] })
         : null;
     case 'ほかの画面が公開範囲を変える':
       return exists
@@ -345,39 +355,45 @@ function happen(
         ? only(lookedEvent(looking.since, looking.current, ME), { looking: null })
         : null;
     case '「上書きする」を押す':
-      return status.kind === 'conflict' && status.fork?.kind !== 'sending' && loading === null
-        ? only({ type: 'overwrite' })
-        : null;
+      return choosing ? only({ type: 'overwrite' }) : null;
     case '「最新の内容を読み込む」を押す':
-      return status.kind === 'conflict' && status.fork?.kind !== 'sending' && loading === null
+      return choosing
         ? only(null, { loading: { since: screen.draft, current: draftOf(server) } })
         : null;
     case '読み込む内容が届く':
-      return loading ? only({ type: 'loadLatest', ...loading }, { loading: null }) : null;
+      // 読み込んだあと、ほかの人が編集していれば待つ（NoteEditor の loadLatest）
+      return loading
+        ? {
+            ...only({ type: 'loadLatest', ...loading }, { loading: null }),
+            followUp: (note) => lookedEvent(note, loading.current, ME),
+          }
+        : null;
     case '「別の下書きに残す」を押す':
-      return status.kind === 'conflict' && status.fork?.kind !== 'sending' && loading === null
+      return choosing
         ? only({ type: 'fork', key: `残す${Object.keys(server.forks).length}` })
         : null;
     case '残した結果が返る':
     case '残した結果を失う': {
       const { fork } = world;
       if (fork === null) return null;
-      // 同じ鍵の送り直しには、先に作ったものを返す
-      const content = server.forks[fork.key] ?? nameOf(fork.draft);
-      const forks = { ...server.forks, [fork.key]: content };
+      // 同じ鍵の送り直しには、先に作ったものを返す。違う内容なら 422 にする
+      const content = nameOf(fork.draft);
+      const reused = (server.forks[fork.key] ?? content) !== content;
+      const forks = reused ? server.forks : { ...server.forks, [fork.key]: content };
       const current = {
         ...draftOf({ ...server, drafts: [content], publications: [] }),
         id: fork.key,
       };
+      const answer: AutosaveEvent = reused ? FORK_KEY_REUSED : { type: 'forked', current };
       return only(
         move === '残した結果が返る'
-          ? { type: 'forked', current }
+          ? answer
           : { type: 'forkFailed', message: '失敗', unknown: true },
         { fork: null, server: { ...server, forks } },
       );
     }
     case '公開の確認を開く':
-      return dialog === null && status.kind !== 'conflict' && status.kind !== 'beingEdited'
+      return dialog === null && canOpenPublish(screen, NO_ATTACHMENTS)
         ? only({ type: 'save' }, { dialog: confirmationOf(screen) })
         : null;
     case '公開の確認が、公開中の版を読む':
@@ -391,7 +407,7 @@ function happen(
           })
         : null;
     case '公開を確定する': {
-      if (dialog === null || !canPublish(screen, { uploading: 0, failed: 0 })) return null;
+      if (dialog === null || !canPublish(screen, NO_ATTACHMENTS)) return null;
       const secrets = secretsToConfirm(screen);
       return {
         ...only(
@@ -413,7 +429,7 @@ function happen(
         : null;
     case '公開中の版の確認が返る': {
       if (!world.checking) return null;
-      const content = last(server.publications);
+      const content = server.publications.at(-1);
       return only(
         {
           type: 'publicationChecked',
@@ -454,16 +470,12 @@ function happen(
   throw new Error(`知らない手: ${move}`);
 }
 
-const withContent = (contents: readonly Content[], ...added: Content[]) =>
-  [...new Set([...contents, ...added])].sort();
-
 /** event を画面に当て、画面が送った要求を通信に載せる */
 function apply(world: World, event: AutosaveEvent, step: Transition, pressed?: Pressed) {
   const { state: screen, save } = step(world.screen, event);
-  const next: World = { ...world, screen };
-  // 確定が受け付けられたら、その内容で公開を待つか、すぐ送る
-  if (pressed && (screen.publishWanted !== null || save?.kind === 'publish'))
-    next.pressed = pressed;
+  /** 送るのを待っている確定。押したばかりのものがあれば、そちら */
+  const held = pressed ?? world.pressed;
+  const next: World = { ...world, screen, pressed: screen.publishWanted === null ? null : held };
   let sent: Fact['sent'] = null;
   if (save?.kind === 'fork') next.fork = save;
   else if (save?.kind === 'check') next.checking = true;
@@ -478,26 +490,21 @@ function apply(world: World, event: AutosaveEvent, step: Transition, pressed?: P
       overlaps: world.write !== null,
       content,
       baseSeen: base === undefined || world.seen.includes(base),
-      pressed: save.kind === 'publish' ? next.pressed : null,
+      pressed: save.kind === 'publish' ? held : null,
       target: save.kind === 'publish' ? targetText(save.target) : null,
       confirmsSecrets: save.kind === 'publish' && save.confirmSecrets === true,
     };
     next.write = { request: save, answer: null };
     if (save.kind === 'publish') {
-      next.publishing = next.pressed;
+      next.publishing = held?.content ?? null;
       next.pressed = null;
     }
   }
-  if (screen.publishWanted === null && save?.kind !== 'publish') next.pressed = null;
   // 手元の内容と、見せているほかの画面・ほかの人の下書きは、この人が見た内容になる
   const { status } = screen;
-  next.seen = withContent(
-    world.seen,
-    nameOf(screen.draft),
-    ...(status.kind === 'conflict' || status.kind === 'beingEdited'
-      ? [nameOf(status.current)]
-      : []),
-  );
+  const shown =
+    status.kind === 'conflict' || status.kind === 'beingEdited' ? [nameOf(status.current)] : [];
+  next.seen = [...new Set([...world.seen, nameOf(screen.draft), ...shown])].sort();
   return { world: next, sent };
 }
 
@@ -505,6 +512,7 @@ function apply(world: World, event: AutosaveEvent, step: Transition, pressed?: P
 function settle(start: World, step: Transition): Fact['settles'] {
   let world = start;
   for (let i = 0; i < 8; i += 1) {
+    const { screen } = world;
     for (const move of [
       '保存か公開がサーバーに届く',
       '保存か公開の応答が返る',
@@ -515,6 +523,7 @@ function settle(start: World, step: Transition): Fact['settles'] {
       world = happened.world;
       if (happened.event !== null) world = apply(world, happened.event, step).world;
     }
+    if (world.write === null && world.screen === screen) break;
   }
   return statusLabel(world.screen);
 }
@@ -527,10 +536,16 @@ function advance(
 ): { world: World; key: string; fact: Fact } | null {
   const happened = happen(world, move);
   if (happened === null) return null;
-  const { world: next, sent } =
-    happened.event === null
+  const { event, followUp } = happened;
+  let { world: next, sent } =
+    event === null
       ? { world: happened.world, sent: null }
-      : apply(happened.world, happened.event, step, happened.pressed);
+      : apply(happened.world, event, step, happened.pressed);
+  if (followUp) {
+    const followed = apply(next, followUp(next.screen.note), step);
+    next = followed.world;
+    sent = followed.sent ?? sent;
+  }
   const { screen, server } = next;
   // 行き着く状態は、同じ状態からなら同じなので、1 度だけ求める
   const key = keyOf(next);
@@ -546,7 +561,7 @@ function advance(
     lastPublish?.kind === 'published' && lastPublish !== world.screen.lastPublish
       ? {
           content: server.publications[lastPublish.revision - 1] ?? null,
-          pressed: next.publishing?.content ?? null,
+          pressed: next.publishing,
         }
       : null;
   return {
@@ -560,11 +575,13 @@ function advance(
       abandoned:
         move === '読み込む内容が届く' && world.loading ? nameOf(world.loading.since) : null,
       label: statusLabel(screen),
-      asksBeforeLeaving: confirmLeave(screen, { uploading: 0, failed: 0 }),
+      asksBeforeLeaving: confirmLeave(screen, NO_ATTACHMENTS),
       storedAtVersion:
         screen.note.id === null ? null : (server.drafts[screen.note.version] ?? null),
       sent,
-      keyReused: next.write?.answer === KEY_REUSED && world.write?.answer === null,
+      keyReused:
+        event === FORK_KEY_REUSED ||
+        (next.write?.answer === KEY_REUSED && world.write?.answer === null),
       announced,
       forkStored:
         status.kind === 'conflict' && status.fork?.kind === 'done' && forkKeepsDraft(screen)
