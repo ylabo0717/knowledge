@@ -116,28 +116,42 @@ const PRODUCT_PATHS = [
   ':(top,exclude,glob)**/vitest.setup.ts',
 ];
 
-/** コミットにあるファイルか */
-const committed = (path) => git('ls-tree', '--name-only', '--full-tree', 'HEAD', '--', path) !== '';
+/** コミットにあるファイルの中身。なければ undefined */
+const contentIn = (commit, path) => {
+  const exists = git('ls-tree', '--name-only', '--full-tree', commit, '--', path) !== '';
+  return exists ? git('show', `${commit}:${path}`) : undefined;
+};
+
+/** 検査の owns（確かめる関数。パッケージからの道で「lib/x.ts#関数名」か「lib/x.ts」）に、そのファイルがあるか */
+const owns = (oracle, content, file) => {
+  const root = oracle.split('/').slice(0, 2).join('/');
+  return [...content.matchAll(/['"`]([^'"`#\n]+)(?:#[^'"`\n]*)?['"`]/g)].some(
+    ([, path]) => `${root}/${path}` === file,
+  );
+};
 
 /**
  * 形式検証の結果として読めるか。検証したなら検査のファイルを、しなかったなら理由を書かせる。
- * 「問題なし」とだけ書いて、検証も判断もせずに記録できないようにする
+ * 「問題なし」とだけ書いて、検証も判断もせずに記録できないようにする。変えたファイルを確かめない検査も受け付けない。
+ * 順番のモデルの検査（verification）は、製品のコードを動かさずに写したものなので、対応は人が確かめる
  */
-const isVerification = (result) => {
+const isVerification = (result, file, commit) => {
   if (/^対象外（.*[^\s）].*）$/.test(result)) return true;
   const path = /^検証 `?([^\s`（]+)`?（.*[^\s）].*）$/.exec(result)?.[1];
-  return (
-    path !== undefined &&
-    /\.oracle\.test\.tsx?$|^packages\/core\/src\/verification\/.*\.test\.ts$/.test(path) &&
-    committed(path)
-  );
+  const content = path && contentIn(commit, path);
+  if (!content) return false;
+  if (/^packages\/core\/src\/verification\/.*\.test\.ts$/.test(path)) return true;
+  return /\.oracle\.test\.tsx?$/.test(path) && (file === WHOLE || owns(path, content, file));
 };
+
+/** ファイルごとではなく、変更の組み合わせ全体の記録の名前 */
+const WHOLE = '全体';
 
 const recordCommand = (name) => `node scripts/review-gate.mjs record ${name} <結果のファイル>`;
 
 /**
  * 見直しの種類。options と paths は差分の取り方、fingerprint は 1 つのファイルの見直すものの指紋で、見直すものがなければ undefined。
- * accepts は、結果の書き方が決まっているときに、その形かを確かめる（なければ、何か書いてあればよい）。form はその書き方
+ * accepts は、結果の書き方が決まっているときに、そのコミットでも成り立つかを確かめる（なければ、何か書いてあればよい）。form はその書き方
  */
 const REVIEWS = {
   yomiyasu: {
@@ -170,7 +184,7 @@ const REVIEWS = {
     paths: PRODUCT_PATHS,
     fingerprint: codeFingerprint,
     accepts: isVerification,
-    form: '「検証 <*.oracle.test.ts のファイル>（調べた約束と範囲）」か「対象外（理由）」',
+    form: '「検証 <そのファイルを owns に書いた *.oracle.test.ts>（調べた約束と範囲）」か「対象外（理由）」',
     steps: [
       '形式検証の記録がないので、push を止めました。',
       '1. .claude/skills/formal-verification/SKILL.md を読み、変えたファイルごとに、検証の対象かを決める',
@@ -226,15 +240,24 @@ const filesToReview = (name, commit) => {
   const files = changedFiles(commit, options, paths)
     .map((changed) => ({ file: changed.file, print: fingerprint(changed) }))
     .filter(({ print }) => print);
-  return { files, whole: { file: '全体', print: hash(files.map(({ print }) => print)) } };
+  return { files, commit, whole: { file: WHOLE, print: hash(files.map(({ print }) => print)) } };
 };
 
 /** 見直しの記録がないもの。直したあとは変わったファイルだけ、変更を取り消しただけなら全体になる */
-const unreviewed = (name, { files, whole }) => {
-  const recorded = new Set(readRecords(name).map(({ print }) => print));
-  if (files.length === 0 || recorded.has(whole.print)) return [];
+const unreviewed = (name, { files, commit, whole }) => {
+  if (files.length === 0) return [];
+  const { accepts = () => true } = REVIEWS[name];
+  // 記録したあとに検査を消したり名前を変えたりすると、その記録は成り立たなくなる
+  const holds = ({ file, result }) => result === undefined || accepts(result, file, commit);
+  const prints = new Set([...files, whole].map(({ print }) => print));
+  const recorded = new Set(
+    readRecords(name)
+      .filter((it) => prints.has(it.print) && holds(it))
+      .map(({ print }) => print),
+  );
   const changed = files.filter(({ print }) => !recorded.has(print));
-  return changed.length > 0 ? changed : [whole];
+  if (changed.length > 0) return changed;
+  return recorded.has(whole.print) ? [] : [whole];
 };
 
 /** 結果のファイルの行のうち、「- 」で始まるもの */
@@ -300,7 +323,9 @@ const record = (name, reportPath) => {
     const targets = it === target.whole ? [it.file] : [it.file, `${dirname(it.file)}/`];
     const result = targets
       .flatMap((name) => resultsFor(name, report))
-      .find((written) => !used.has(resultLine(written)) && accepts(written.result));
+      .find(
+        (written) => !used.has(resultLine(written)) && accepts(written.result, it.file, 'HEAD'),
+      );
     return { ...it, ...result };
   });
   const missing = records.filter(({ result }) => !result);

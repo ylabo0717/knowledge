@@ -56,7 +56,7 @@ git grep -ln oracleProperty
 | `check`        | 結果と答えを比べる。違えば `differs` か `violation` を返す                                                                                                               |
 | `calibrations` | ありそうな間違いを 1 つ以上。約束ごとに 1 つ                                                                                                                             |
 
-- 場面は一覧で渡す。`histories: { arbitrary: … }` は毎回違う乱数で走るので、`pnpm lint` が落とす。全部は並べられないときは、`fc.sample` に `seed` を渡して作る。
+- 場面は一覧で渡す。`histories: { arbitrary: … }` と、`seed` のない `fc.sample` は毎回違う乱数で走るので、`pnpm lint` が落とす。全部は並べられないときは、`fc.sample` に `seed` を渡して作る。
 - 検査は 1 ファイル数秒に収める。
 
 書いたら走らせる。
@@ -87,7 +87,7 @@ pnpm --filter <パッケージ> exec oracle-gaps --package . --source <変えた
 
 ## 5. 記録する
 
-`/simplify` のあと、`/code-review` の前に、変えたファイルごとの結果を書いて記録する。書き方は次の 2 つだけで、ほかの書き方や、ない検査のファイルを書いた行は受け付けない。
+`/simplify` のあと、`/code-review` の前に、変えたファイルごとの結果を書いて記録する。書き方は次の 2 つだけで、ほかの書き方や、検査の `owns` にそのファイルがない行は受け付けない（順番のモデルの検査 `packages/core/src/verification/` は、対応を人が確かめる）。
 
 ```
 - apps/web/lib/x.ts: 検証 apps/web/lib/x.oracle.test.ts（どの約束を、どの範囲で調べ、直す前に落ちたか。残した gap とその理由）
@@ -98,4 +98,4 @@ pnpm --filter <パッケージ> exec oracle-gaps --package . --source <変えた
 node scripts/review-gate.mjs record formal-verification <結果のファイル>
 ```
 
-記録のない push は Git フックが止める。検査のファイルを変えただけでは記録は無効にならず、製品のコードを変えると無効になる。
+記録のない push は Git フックが止める。製品のコードを変えるか、記録に書いた検査を消すと、記録は無効になる。
