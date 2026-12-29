@@ -138,14 +138,15 @@ it('編集画面の両方のファイルで検出した変異を照合し、一�
   expect(run(rows, { sources: sources.slice(1) }).status).toBe(1);
   expect(run(rows, { only: keys }).status).toBe(1);
   expect(run(rows, { gapsOf: 'prior' }).status).toBe(1);
+  const other = { source: sources[0], key: `${sources[0]}#other`, outcome: 'killed' };
   for (const outcome of ['timeout', 'setup-error', 'survived', 'unreached']) {
     const broken = rows.map((row, i) => (i === 0 ? { ...row, outcome } : row));
-    const result = run([
-      ...broken,
-      { source: sources[0], key: `${sources[0]}#other`, outcome: 'killed' },
-    ]);
+    const result = run([...broken, other]);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(keys[0]);
   }
-  expect(baseline(keys.slice(1), rows, { sources }, keys, true).status).toBe(1);
+  const removed = baseline(keys, [...rows, other], { sources }, [...keys, other.key], true);
+  expect(removed.status).toBe(1);
+  expect(removed.stderr).toContain('実装に残る変異を検出基準から削除しています');
+  expect(removed.stderr).toContain(other.key);
 });
