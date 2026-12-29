@@ -83,6 +83,7 @@ import type { LoginSession } from '../domain/session.js';
 import type { SiteGuide } from '../domain/site-guide.js';
 import type { SsoConnection, SsoSettings } from '../domain/sso-server.js';
 import type { Tag, TagKey, TagNameCount } from '../domain/tag.js';
+import type { TimeCondition } from '../domain/time-condition.js';
 import type { ApiToken, ApiTokenSummary, RevokedToken, TokenScope } from '../domain/token.js';
 import type { UsageEntrance, UsageEvent } from '../domain/usage.js';
 import type {
@@ -1617,10 +1618,16 @@ export interface SemanticQuery extends SearchFilter {
   minSimilarity: number;
   /**
    * 渡せば、題か本文にどの識別子も識別子全体で含むノート（全文検索と同じく、見出しは本文の行で見る）の、埋め込んだ文字
-   * （題・見出しの階層・節の本文）にどの識別子も識別子全体で含む節だけを使う（中核の chunkHasIdentifiers）。
+   * （題・見出しの階層・節の本文）にどの識別子も識別子全体で含む節だけを使う（中核の chunkMeetsConditions）。
    * 同じノートのほかの節にあるだけの識別子では使わない。上限を切る前に絞る
    */
   identifiers?: string[];
+  /**
+   * 渡せば、どの日付・期間の条件にも合う節だけを使う（中核の meetsTime）。節に同じ値があるか、ノートの題と本文のどこにも同じ単位の
+   * 値がなければ合う。添付ファイルの節なら、値はファイル名か節の文字で、書いていないことはノートの題と本文・ファイル名・ファイルの文字全体で
+   * 確かめる。上限を切る前に絞る
+   */
+  times?: TimeCondition[];
   /**
    * true なら、ノートの添付ファイル（全文検索の索引の attachmentIds）の節も探し、ノートごとに本文と添付ファイルの中で一番近い節を選ぶ。
    * 添付ファイルの節の識別子は、ファイル名か節の文字に識別子全体で含むかで確かめる

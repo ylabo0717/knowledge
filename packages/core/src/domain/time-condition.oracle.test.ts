@@ -1,0 +1,222 @@
+import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
+import { chunkMeetsConditions, embeddingChunks } from './embedding.js';
+import { semanticConditionsOf } from './time-condition.js';
+
+/** 言葉やノートに書いた値 1 つ。kind と value が同じなら同じ値。書き方（text）は問わない */
+interface Written {
+  kind: string;
+  value: string;
+  text: string;
+}
+const written = (kind: string, value: string, ...texts: string[]): Written[] =>
+  texts.map((text) => ({ kind, value, text }));
+
+/** 言葉で指定する値と、ノートに書くことのある値（同じ値の別の書き方、桁の違う値、別の値、同じ数の別の単位） */
+const groups: { asked: Written[]; noted: Written[] }[] = [
+  {
+    asked: written('日数', '180', '180日', '１８０日', '180 日'),
+    noted: [
+      ...written('日数', '180', '180日', '１８０ 日'),
+      ...written('日数', '1800', '1800日'),
+      ...written('日数', '1180', '1,180日'),
+      ...written('日数', '90', '９０日'),
+      ...written('人数', '180', '180人'),
+      ...written('日', '18', '4月18日'),
+    ],
+  },
+  {
+    asked: written('年', '2024', '2024年', '２０２４年度'),
+    noted: [
+      ...written('年', '2024', '2024年', '２０２４ 年', '2024/4/1'),
+      ...written('年', '2023', '2023年', '2023版', '2023-04-01'),
+      ...written('年', '令和5', '令和５年'),
+      ...written('年数', '10', '10年間'),
+      ...written('人数', '2', '2人'),
+    ],
+  },
+  {
+    asked: written('年', '平成28', '平成28年'),
+    noted: [
+      ...written('年', '平成28', '平成 28 年', '平成２８年度'),
+      ...written('年', '平成29', '平成29年'),
+      ...written('年', '令和1', '令和元年'),
+      ...written('人数', '28', '28人'),
+    ],
+  },
+  {
+    asked: written('年数', '10', '10年間'),
+    noted: [
+      ...written('年数', '10', '１０年'),
+      ...written('年数', '5', '5年'),
+      ...written('年', '2023', '2023年'),
+      ...written('年', '平成28', '平成28年'),
+    ],
+  },
+  {
+    asked: written('月', '12', '12月'),
+    noted: [
+      ...written('月', '12', '１２月'),
+      ...written('月', '11', '11月', '2023/11/1'),
+      ...written('月数', '12', '12か月'),
+    ],
+  },
+  {
+    asked: written('月数', '12', '12か月', '１２ヶ月'),
+    noted: [...written('月数', '12', '12カ月'), ...written('月数', '6', '6か月')],
+  },
+  {
+    asked: written('時間数', '24', '24時間'),
+    noted: [...written('時間数', '24', '２４時間'), ...written('時間数', '48', '48時間')],
+  },
+  {
+    asked: written('分', '30', '30分'),
+    noted: [...written('分', '30', '３０分'), ...written('分', '15', '15分')],
+  },
+];
+
+const codes: { asked: string | null; noted: string; matches: boolean }[] = [
+  { asked: null, noted: '', matches: true },
+  { asked: 'ERR_42', noted: 'ERR_42', matches: true },
+  { asked: 'ERR_42', noted: 'ERR_420', matches: false },
+  { asked: 'ERR_42', noted: '', matches: false },
+  { asked: 'v1.2', noted: 'v1.20', matches: false },
+  { asked: '#123', noted: '#123', matches: true },
+  { asked: '404', noted: '404', matches: true },
+  { asked: '404', noted: '', matches: false },
+];
+const notes = ['', '（2019年 4 月追記）', '【平成30年10月更新】'];
+const places = ['題', '見出し', '同じ節', 'ほかの節'] as const;
+
+interface Case {
+  query: string;
+  asked: Written[];
+  /** ノートに書いた値と場所。何も書かないノートもある */
+  noted: { value: Written; place: (typeof places)[number] }[];
+  code: (typeof codes)[number];
+}
+
+const caseOf = (
+  asked: Written[],
+  noted: Case['noted'],
+  code: Case['code'] = { asked: null, noted: '', matches: true },
+  note = '',
+): Case => ({
+  query: `${asked.map((v) => v.text).join('と')}の${code.asked === null ? '' : ` ${code.asked} の`}復旧の手順${note}`,
+  asked,
+  noted,
+  code,
+});
+
+const cases: Case[] = [
+  ...groups.flatMap(({ asked, noted }) =>
+    asked.flatMap((value) => [
+      caseOf([value], []),
+      ...noted.flatMap((v) => places.map((place) => caseOf([value], [{ value: v, place }]))),
+      // 探す節の値と、ほかの節の値の組。片方だけでは決まらない場合を確かめる
+      ...noted.flatMap((a) =>
+        noted.map((b) =>
+          caseOf(
+            [value],
+            [
+              { value: a, place: '同じ節' },
+              { value: b, place: 'ほかの節' },
+            ],
+          ),
+        ),
+      ),
+    ]),
+  ),
+  // 識別子と追記日は、日付・期間の条件がどう決まるときも、それぞれの決まりどおりに働く
+  ...groups.flatMap(({ asked, noted }) =>
+    [[], ...noted.slice(0, 4).map((value) => [{ value, place: '同じ節' as const }])].flatMap(
+      (placed) =>
+        codes.flatMap((code) => notes.map((note) => caseOf(asked.slice(0, 1), placed, code, note))),
+    ),
+  ),
+  // 同じ単位の値を 2 つ指定した言葉と、単位の違う値を 2 つ指定した言葉
+  ...[
+    [...written('日数', '200', '200日'), ...written('日数', '300', '３００日')],
+    [...written('年', '2024', '2024年'), ...written('日数', '300', '300日')],
+  ].flatMap((asked) => {
+    const noted = [
+      ...asked,
+      ...written('日数', '90', '90日'),
+      ...written('年', '2023', '2023年'),
+      ...written('人数', '300', '300人'),
+    ];
+    return noted.flatMap((a) =>
+      noted.map((b) =>
+        caseOf(asked, [
+          { value: a, place: '同じ節' },
+          { value: b, place: 'ほかの節' },
+        ]),
+      ),
+    );
+  }),
+  // 1 桁の値と、日付や期間に読めない数字
+  caseOf(written('月', '4', '4月'), []),
+  {
+    ...caseOf([], [], { asked: '404', noted: '', matches: false }),
+    query: '404 時の対応',
+  },
+];
+
+const target = '探す節の手順';
+function noteOf({ noted, code }: Case) {
+  const at = (place: string) =>
+    noted.filter((n) => n.place === place).map((n) => `、${n.value.text}`);
+  const heading = `## 手順${at('見出し').join('')}`;
+  const before = `書き出し${at('ほかの節').join('')}\n\n`;
+  return {
+    title: `復旧${at('題').join('')}`,
+    body: `${before}${heading}\n\n${target} ${code.noted} ${at('同じ節').join('')}`,
+    headings: [{ depth: 2, text: heading.slice(3), anchor: '手順', offset: before.length }],
+  };
+}
+
+const flip = (trace: readonly Observation[]) =>
+  trace.map(({ checkpoint, value }) => ({ checkpoint, value: value !== true }));
+
+oracleProperty({
+  id: 'search-time-condition',
+  owns: [
+    'src/domain/time-condition.ts#semanticConditionsOf',
+    'src/domain/time-condition.ts#timeValuePattern',
+    'src/domain/time-condition.ts#meetsTime',
+    'src/domain/embedding.ts#chunkMeetsConditions',
+  ],
+  law: {
+    statement:
+      'どんな書き方でも、節を使うのは、識別子が節にあり、指定した日付・期間の種類ごとに、同じ値のどれかが節にあるか、その種類の値がノートのどこにもないとき。終わりの追記日は結果を変えない。',
+    authority: '#252 の改善方針と完了条件、#31 の識別子の照合',
+    limits:
+      '和暦と西暦の読み替え、漢数字、1 桁の値は対象外。SQL での照合は semantic-contract.ts が確かめる。',
+  },
+  histories: cases,
+  label: ({ query, noted }) =>
+    `${query} | ${noted.map((n) => `${n.place}: ${n.value.text}`).join(' / ') || '値なし'}`,
+  model: ({ asked, noted, code }) =>
+    code.matches &&
+    asked.every(({ kind }) => {
+      const wanted = asked.filter((v) => v.kind === kind).map((v) => v.value);
+      const same = noted.filter((n) => n.value.kind === kind);
+      const inSection = same.some((n) => n.place !== 'ほかの節' && wanted.includes(n.value.value));
+      return inSection || same.length === 0;
+    }),
+  driver: (input, observe) => {
+    let result: unknown;
+    try {
+      const note = noteOf(input);
+      const chunk = embeddingChunks(note).find((c) => c.text.includes(target));
+      if (chunk === undefined) throw new Error('探す節がない');
+      result = chunkMeetsConditions(note, chunk, semanticConditionsOf(input.query));
+    } catch (error) {
+      result = { error: String(error) };
+    }
+    observe('使うか', result);
+  },
+  check: (_, trace, expected) => differs('使うか', 'usable', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    { name: '使うかどうかが逆', history: { enumerated: 0 }, law: 'usable', corrupt: flip },
+  ],
+});

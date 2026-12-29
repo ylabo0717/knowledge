@@ -1,11 +1,12 @@
 import {
   type AttachmentSemanticChunk,
-  chunkHasIdentifiers,
+  chunkMeetsConditions,
   type EmbeddingGeneration,
   type EmbeddingReservation,
   type FailedEmbedding,
   hasIdentifiers,
   type InitialBuild,
+  meetsTime,
   type PendingAttachment,
   type SemanticChunk,
   type SemanticDocument,
@@ -241,8 +242,7 @@ export class MemorySemanticIndex implements SemanticIndex {
         .map((chunk) => ({ chunk, similarity: similarityOf(chunk.embedding, q.vector) }))
         .filter(
           ({ chunk, similarity }) =>
-            similarity >= q.minSimilarity &&
-            chunkHasIdentifiers(document, chunk, q.identifiers ?? []),
+            similarity >= q.minSimilarity && chunkMeetsConditions(document, chunk, q),
         )
         .toSorted((a, b) => b.similarity - a.similarity || a.chunk.index - b.chunk.index)[0];
       if (best === undefined) continue;
@@ -283,20 +283,29 @@ export class MemorySemanticIndex implements SemanticIndex {
             ? []
             : chunks.map(({ excerpt, embedding }) => ({
                 attachment: { ...attachment, text: excerpt },
+                whole: attachment.text,
                 similarity: similarityOf(embedding, q.vector),
               }));
         })
         .filter(
-          ({ attachment, similarity }) =>
+          ({ attachment: { filename, text }, whole, similarity }) =>
             similarity >= q.minSimilarity &&
             (q.identifiers ?? []).every(
               (identifier) =>
-                hasIdentifiers(attachment.filename, [identifier]) ||
-                hasIdentifiers(attachment.text, [identifier]),
+                hasIdentifiers(filename, [identifier]) || hasIdentifiers(text, [identifier]),
+            ) &&
+            (q.times ?? []).every((time) =>
+              meetsTime(
+                time,
+                (pattern) => [filename, text].some((s) => new RegExp(pattern, 'iu').test(s)),
+                [document.title, document.body, filename, whole],
+              ),
             ),
         )
         .toSorted((a, b) => b.similarity - a.similarity)[0];
-      return best === undefined ? [] : [{ noteId, revision: document.revision, ...best }];
+      if (best === undefined) return [];
+      const { attachment, similarity } = best;
+      return [{ noteId, revision: document.revision, attachment, similarity }];
     });
   }
 

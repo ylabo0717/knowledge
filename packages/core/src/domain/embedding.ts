@@ -3,9 +3,10 @@
  * このパッケージは外部の製品（DB、検索、ストレージ、認証など）を一切 import しない。
  */
 
-import { hasIdentifiers, IDENTIFIER_CHARACTER, wholeTermPattern } from './identifier.js';
+import { IDENTIFIER_CHARACTER, wholeTermPattern } from './identifier.js';
 import type { NoteHeading } from './note.js';
 import { nextRetryAt } from './retry.js';
+import { meetsTime, type TimeCondition } from './time-condition.js';
 
 /** 埋め込みに使うモデル。リビジョンはモデルの版（Hugging Face のコミットなど）で、変えたら作り直す */
 export interface EmbeddingModel {
@@ -249,14 +250,18 @@ export function embeddingChunks(published: {
  * 含むか（identifier.ts）。おすすめの検索で、識別子を含む節だけを意味検索の根拠にする（同じノートのほかの節にある識別子は使わない）。
  * 節の本文は、本文全体の中で識別子全体として一致したところが節の範囲に収まるかで確かめる（長い節を上限で切った境目が識別子の
  * 途中にあっても、ERR_420 の ERR_42 までを ERR_42 と読まない。境目をまたぐ識別子は、どちらの節にもないとみなす）。
+ * 日付・期間の条件（times）は、同じ値を同じ照合で探し、なければノート全体に同じ単位の値がないことを確かめる（time-condition.ts）。
  * 範囲がその版の節のどれとも合わなければ false
  */
-export function chunkHasIdentifiers(
+export function chunkMeetsConditions(
   published: { title: string; body: string; headings: readonly NoteHeading[] },
   chunk: { start: number; end: number },
-  identifiers: readonly string[],
+  {
+    identifiers = [],
+    times = [],
+  }: { identifiers?: readonly string[]; times?: readonly TimeCondition[] },
 ): boolean {
-  if (identifiers.length === 0) return true;
+  if (identifiers.length === 0 && times.length === 0) return true;
   const embedded = embeddingChunks(published).find(
     (c) => c.start === chunk.start && c.end === chunk.end,
   );
@@ -264,15 +269,18 @@ export function chunkHasIdentifiers(
   const { start, end } = embedded;
   /** 埋め込んだ文字のうち、節の本文より前（プレフィックス・題・見出しの階層） */
   const head = embedded.text.slice(0, embedded.text.length - (end - start));
-  return identifiers.every((identifier) => {
-    if (hasIdentifiers(head, [identifier])) return true;
-    const pattern = new RegExp(wholeTermPattern(identifier), 'giu');
-    for (const match of published.body.matchAll(pattern)) {
+  const inChunk = (pattern: string) => {
+    if (new RegExp(pattern, 'iu').test(head)) return true;
+    for (const match of published.body.matchAll(new RegExp(pattern, 'giu'))) {
       if (match.index >= end) break;
       if (match.index >= start && match.index + match[0].length <= end) return true;
     }
     return false;
-  });
+  };
+  return (
+    identifiers.every((identifier) => inChunk(wholeTermPattern(identifier))) &&
+    times.every((time) => meetsTime(time, inChunk, [published.title, published.body]))
+  );
 }
 
 /** 見出しの行（下線の見出しなら下線の行も）の次の位置 */

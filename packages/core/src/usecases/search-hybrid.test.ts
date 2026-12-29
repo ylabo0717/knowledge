@@ -268,6 +268,7 @@ describe('searchNotesHybrid', () => {
         vector: [1, 0, 0],
         minSimilarity: 0.82,
         identifiers: ['ERR_42'],
+        times: [],
         withAttachments: false,
         limit: HYBRID_CANDIDATES,
       },

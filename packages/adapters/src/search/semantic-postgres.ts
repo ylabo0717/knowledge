@@ -1,6 +1,6 @@
 import {
   type AttachmentSemanticChunk,
-  chunkHasIdentifiers,
+  chunkMeetsConditions,
   type EmbeddingGeneration,
   type EmbeddingReservation,
   type FailedEmbedding,
@@ -11,6 +11,8 @@ import {
   type SemanticIndex,
   type SemanticIndexStatus,
   type SemanticQuery,
+  timeMentionPattern,
+  timeValuePattern,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import {
@@ -27,6 +29,7 @@ import {
   lte,
   min,
   ne,
+  not,
   or,
   type SQL,
   sql,
@@ -380,10 +383,10 @@ export class PostgresSemanticIndex implements SemanticIndex {
   }
 
   async search(q: SemanticQuery): Promise<SemanticHit[]> {
-    const identifiers = q.identifiers ?? [];
+    const conditional = [...(q.identifiers ?? []), ...(q.times ?? [])].length > 0;
     const [bodies, attachments] = await Promise.all([
-      identifiers.length === 0 ? this.nearest(q) : this.nearestWithIdentifiers(q, identifiers),
-      q.withAttachments === true ? this.nearestAttachments(q, identifiers) : [],
+      conditional ? this.nearestWithConditions(q) : this.nearest(q),
+      q.withAttachments === true ? this.nearestAttachments(q) : [],
     ]);
     if (attachments.length === 0) return bodies;
     // どちらもノートごとに一番近い節の上位なので、ノートごとに近いほうを残せば、合わせた上位になる（同じ近さなら本文）
@@ -397,12 +400,9 @@ export class PostgresSemanticIndex implements SemanticIndex {
 
   /**
    * ノートに付いた添付ファイルの節から、ノートごとに一番近い節を選び、近い順に上限を切る。
-   * 識別子は、ファイル名か節の文字に識別子全体で含む節だけに絞る。節の文字とファイル名は、上限を切ったノートの分だけ読む
+   * 識別子は、ファイル名か節の文字に識別子全体で含む節だけに絞り、日付・期間の条件は中核の meetsTime と同じに確かめる。節の文字とファイル名は、上限を切ったノートの分だけ読む
    */
-  private async nearestAttachments(
-    q: SemanticQuery,
-    identifiers: readonly string[],
-  ): Promise<SemanticHit[]> {
+  private async nearestAttachments(q: SemanticQuery): Promise<SemanticHit[]> {
     const distance = cosineDistance(attachmentChunks.embedding, q.vector);
     const contains = termIn({ wholeIdentifiers: true });
     const best = this.db
@@ -426,12 +426,23 @@ export class PostgresSemanticIndex implements SemanticIndex {
           eq(attachmentChunks.generation, q.generation),
           sql`${distance} <= ${1 - q.minSimilarity}`,
           searchFilter(this.db, q),
-          ...identifiers.map((identifier) =>
+          ...(q.identifiers ?? []).map((identifier) =>
             or(
               contains(searchAttachments.filename, identifier),
               contains(attachmentChunks.text, identifier),
             ),
           ),
+          ...(q.times ?? []).map((time) => {
+            const value = timeValuePattern(time);
+            const mention = timeMentionPattern(time);
+            return or(
+              sql`${searchAttachments.filename} ~* ${value}`,
+              sql`${attachmentChunks.text} ~* ${value}`,
+              not(
+                sql`(${searchDocuments.title} ~* ${mention} or ${searchDocuments.body} ~* ${mention} or ${searchAttachments.filename} ~* ${mention} or ${searchAttachments.text} ~* ${mention})`,
+              ),
+            );
+          }),
         ),
       )
       .orderBy(
@@ -537,21 +548,18 @@ export class PostgresSemanticIndex implements SemanticIndex {
   }
 
   /**
-   * 識別子を含む節だけから、ノートごとに一番近い節を選ぶ。埋め込んだ文字（題・見出しの階層・節の本文）は持たないので、
+   * 識別子を含み、日付・期間の条件に合う節だけから、ノートごとに一番近い節を選ぶ。埋め込んだ文字（題・見出しの階層・節の本文）は持たないので、
    * どの識別子も題か本文に識別子全体で含むノート（見出しは本文の行にある）に絞り（全文検索と同じく、pg_bigm の索引が効く like で
    * 候補を絞ってから ~* で確かめる）、その節を 1 つの文で近い順に読む（距離を計算して並べるのは 1 回だけで、読む間に索引が
    * 書き換わっても読み飛ばさない）。節の行は位置と距離だけで、埋め込みも本文も含まない。距離の計算は識別子のない意味検索と同じく
    * 絞り込んだ節のすべてに対して行う（約 1 万ノートまでは総当たりで足りる見込み。超えたら、近似の索引（HNSW）の速さと取りこぼしを比べて入れる）。節を作った版の題・本文・見出しは、近い順に要るノートの分だけを
-   * 上限の数ずつ読み、中核の chunkHasIdentifiers で節ごとに確かめ、上限のノートがそろったらやめる（上限を切る前に絞る）。
+   * 上限の数ずつ読み、中核の chunkMeetsConditions で節ごとに確かめ、上限のノートがそろったらやめる（上限を切る前に絞る）。
    * 2 つの読み出しの間に索引が書き換わったノートは、節の版と合わないので使わない
    */
-  private async nearestWithIdentifiers(
-    q: SemanticQuery,
-    identifiers: readonly string[],
-  ): Promise<SemanticHit[]> {
+  private async nearestWithConditions(q: SemanticQuery): Promise<SemanticHit[]> {
     const distance = cosineDistance(chunks.embedding, q.vector);
     const contains = termIn({ wholeIdentifiers: true });
-    const containing = identifiers.map((identifier) =>
+    const containing = (q.identifiers ?? []).map((identifier) =>
       or(contains(searchDocuments.title, identifier), contains(searchDocuments.body, identifier)),
     );
     const candidates = await this.db
@@ -589,7 +597,7 @@ export class PostgresSemanticIndex implements SemanticIndex {
         }
       }
       const document = documents.get(noteId);
-      if (document?.revision !== revision || !chunkHasIdentifiers(document, chunk, identifiers)) {
+      if (document?.revision !== revision || !chunkMeetsConditions(document, chunk, q)) {
         continue;
       }
       const { body, headings } = document;
