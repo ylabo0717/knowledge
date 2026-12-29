@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { explore } from './explore.js';
+import { explore } from '../explore.js';
 import {
   correctPublishTargetRules,
   type PublishTargetRules,

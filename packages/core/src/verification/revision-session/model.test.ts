@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sessionCloseReason } from '../../domain/revision.js';
-import { explore } from './explore.js';
+import { explore } from '../explore.js';
 import { correctRules, type Rules, revisionSessionSpec, samePerson, twoPeople } from './model.js';
 
 const show = (r: ReturnType<typeof explore>) =>

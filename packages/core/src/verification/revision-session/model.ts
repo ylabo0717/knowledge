@@ -15,7 +15,7 @@ import {
   type RevisionTrigger,
   sessionCloseReason,
 } from '../../domain/revision.js';
-import type { Spec, Step } from './explore.js';
+import type { Spec, Step } from '../explore.js';
 
 /** 状態数を抑えるため、実際の 10 分・60 分を 2 分・3 分に縮める。「止まった時間 < セッションの最大長」の大小は保つ */
 export const IDLE_MINUTES = 2;

@@ -9,7 +9,7 @@
  * 1 つの遷移は、実装では 1 つの DB トランザクションに当たる（notes の行を FOR NO KEY UPDATE で押さえる）。
  */
 
-import type { Spec, Step } from './explore.js';
+import type { Spec, Step } from '../explore.js';
 
 /**
  * だれに見せるか。「指定した人だけ」と指定した人は持たない。公開範囲と指定した人は、同じトランザクションでまとめて照合する
