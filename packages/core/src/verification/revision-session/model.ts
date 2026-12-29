@@ -190,6 +190,7 @@ export function revisionSessionSpec(
   rules: Rules = correctRules,
   people: TabPeople = samePerson,
   closeReason: CloseReason = sessionCloseReason,
+  limits = { minutes: MAX_MINUTES, writes: MAX_WRITES },
 ): Spec<State, SessionStep> {
   const reasonAt = ({ note }: State, now: number) =>
     note.sessionStartedAt === null
@@ -244,7 +245,7 @@ export function revisionSessionSpec(
 
   function next(s: State): SessionStep[] {
     const steps: SessionStep[] = [];
-    const canWrite = s.writes < MAX_WRITES;
+    const canWrite = s.writes < limits.writes;
 
     for (const tab of TABS) {
       const view = s.tabs[tab];
@@ -504,7 +505,7 @@ export function revisionSessionSpec(
     }
 
     // 時計が 1 分進む。その分のジョブが済んでから進める
-    if (s.now < MAX_MINUTES && s.workerRanAt === s.now && s.workerSnapshot === null) {
+    if (s.now < limits.minutes && s.workerRanAt === s.now && s.workerSnapshot === null) {
       steps.push({
         operation: null,
         label: `${s.now + 1} 分目になる`,

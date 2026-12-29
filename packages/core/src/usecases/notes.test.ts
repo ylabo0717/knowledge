@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { AttachmentWriter } from '../domain/attachment.js';
 import type { DomainEvent } from '../domain/event.js';
@@ -43,10 +44,13 @@ import type {
   UserRepository,
 } from '../ports/index.js';
 import { conform } from '../verification/conform.js';
+import { modelCloseReason } from '../verification/revision-session/close-reason.js';
 import {
   correctRules,
   IDLE_MINUTES,
+  MAX_MINUTES,
   MAX_SESSION_MINUTES,
+  MAX_WRITES,
   revisionSessionSpec,
   type SessionOperation,
   type SessionStep,
@@ -3841,16 +3845,50 @@ describe('版の履歴と復元', () => {
     }
 
     it.each([samePerson, twoPeople])(
+      '生成した編集セッションを全探索の上限を超えて照合する（2つ目のタブは $tab2）',
+      { timeout: 60_000 },
+      async (people) => {
+        const maxLength = 96;
+        const spec = revisionSessionSpec(correctRules, people, modelCloseReason, {
+          minutes: maxLength,
+          writes: maxLength,
+        });
+        let exceededBothLimits = false;
+        await fc.assert(
+          fc.asyncProperty(fc.array(fc.nat(255), { maxLength, size: 'max' }), async (choices) => {
+            let state = spec.init;
+            const trace: string[] = [];
+            for (const choice of choices) {
+              const steps = spec.next(state);
+              const step = steps[choice % steps.length];
+              if (!step) throw new Error('選べる操作がない');
+              trace.push(step.label);
+              try {
+                if (step.broken?.length) throw new Error(step.broken.join(', '));
+                for (const [name, holds] of Object.entries(spec.invariants)) {
+                  if (!holds(step.state)) throw new Error(name);
+                }
+                if (step.operation) await checkSession(state, step.operation, step.state);
+              } catch (cause) {
+                throw new Error(trace.join('\n'), { cause });
+              }
+              state = step.state;
+            }
+            exceededBothLimits ||= state.now > MAX_MINUTES && state.writes > MAX_WRITES;
+          }),
+          { seed: 20261229, numRuns: 100 },
+        );
+        expect(exceededBothLimits).toBe(true);
+      },
+    );
+
+    it.each([samePerson, twoPeople])(
       '編集セッションの全操作を照合する（2つ目のタブは $tab2）',
       { timeout: 120_000 },
       async (people) => {
         const covered = new Set<string>();
         await conform(
-          revisionSessionSpec(correctRules, people, (session, now) => {
-            const age = (start: Date) => (now.getTime() - start.getTime()) / 60_000;
-            if (age(session.lastEditedAt ?? session.startedAt) >= IDLE_MINUTES) return 'idle';
-            return age(session.startedAt) >= MAX_SESSION_MINUTES ? 'max_duration' : null;
-          }),
+          revisionSessionSpec(correctRules, people, modelCloseReason),
           async (before, step) => {
             const op = step.operation;
             if (!op) throw new Error('照合する操作がない');
