@@ -16,10 +16,12 @@ import { draft, note, start } from './testing/autosave-scenario';
 const words = wordsIn('Publish');
 const secondReader = { id: 'a', handle: 'a', displayName: '甲', disabled: false };
 const reader = { id: 'b', handle: 'b', displayName: '乙', disabled: false };
+const editor = { id: 'c', handle: 'c', displayName: '丙', disabled: false };
+const secondEditor = { id: 'd', handle: 'd', displayName: '丁', disabled: false };
 const shared: PublishTarget = {
   visibility: 'restricted',
   readers: [reader, secondReader],
-  coEditors: [],
+  coEditors: [editor, secondEditor],
   publishedRevision: 1,
 };
 const saving = { kind: 'saving', sent: draft('追記'), flush: false } as const;
@@ -206,8 +208,20 @@ const targets: [string, PublishTarget, boolean][] = [
   ],
   ['読める人を削除', { ...shared, readers: [reader] }, false],
   [
+    '共同編集者の順序と表示名だけ変更',
+    { ...shared, coEditors: [secondEditor, { ...editor, displayName: '戊' }] },
+    true,
+  ],
+  [
     '共同編集者を追加',
-    { ...shared, coEditors: [{ id: 'c', handle: 'c', displayName: '丙', disabled: false }] },
+    {
+      ...shared,
+      coEditors: [
+        editor,
+        secondEditor,
+        { id: 'e', handle: 'e', displayName: '戊', disabled: false },
+      ],
+    },
     false,
   ],
   ['版だけ変更', { ...shared, publishedRevision: 2 }, false],
