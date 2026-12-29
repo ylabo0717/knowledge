@@ -175,11 +175,22 @@ function writeBody(
 
 const loaded = (s: State): Loaded => ({ baseVersion: s.note.version, baseBody: s.note.body });
 
+export type SessionOperation =
+  | { kind: 'takeover'; actor: Person }
+  | { kind: 'refused'; actor: Writer; version: number }
+  | { kind: 'save'; actor: Writer; version: number; result: 'updated' | 'conflict' }
+  | { kind: 'publish'; actor: Person; version: number; result: 'published' | 'conflict' }
+  | { kind: 'restore'; actor: Writer }
+  | { kind: 'revert' }
+  | { kind: 'worker'; reason: RevisionTrigger | null };
+
+export type SessionStep = Step<State> & { operation: SessionOperation | null };
+
 export function revisionSessionSpec(
   rules: Rules = correctRules,
   people: TabPeople = samePerson,
   closeReason: CloseReason = sessionCloseReason,
-): Spec<State> {
+): Spec<State, SessionStep> {
   const reasonAt = ({ note }: State, now: number) =>
     note.sessionStartedAt === null
       ? null
@@ -208,10 +219,11 @@ export function revisionSessionSpec(
 
   /**
    * 過去の版に戻す（restoreRevision）。開いている人のセッションを割り込みの版にして閉じ、戻した内容を戻した人の版にする。
-   * 戻した内容は前の版と同じ本文でも、書き換えとして新しい本文の番号にする。
-   * 下書きがもう戻す版と同じなら実装は何も書かない（unchanged）。状態が変わらないので遷移にしない
+   * 版 1 の本文番号が下書きと同じなら何も書かない（unchanged）。違えば書き換えに新しい番号を振る。
+   * トークンの書き込みを取り消して本文を空にする場合も、書き換えに新しい番号を振る。
    */
-  function restore(s: State, author: Writer) {
+  function restore(s: State, author: Writer, target: 'first' | 'empty') {
+    if (target === 'first' && s.note.body === s.revisions[0]) return { state: s, broken: [] };
     let cur = s;
     const broken: string[] = [];
     if (rules.restoreClosesSessionFirst && cur.note.sessionStartedAt !== null) {
@@ -230,8 +242,8 @@ export function revisionSessionSpec(
     return { state: { ...r.state, note: { ...r.state.note, ...closed } }, broken };
   }
 
-  function next(s: State): Step<State>[] {
-    const steps: Step<State>[] = [];
+  function next(s: State): SessionStep[] {
+    const steps: SessionStep[] = [];
     const canWrite = s.writes < MAX_WRITES;
 
     for (const tab of TABS) {
@@ -240,6 +252,7 @@ export function revisionSessionSpec(
       // GET /notes/{id}: タブで開く
       if (view === null) {
         steps.push({
+          operation: null,
           label: `${tab} でノートを開く`,
           state: { ...s, tabs: { ...s.tabs, [tab]: loaded(s) } },
         });
@@ -259,6 +272,7 @@ export function revisionSessionSpec(
           note: { ...c.state.note, editor: person, sessionStartedAt: s.now, lastEditedAt: null },
         };
         steps.push({
+          operation: { kind: 'takeover', actor: person },
           label: `${tab} が引き継ぐ`,
           state: { ...state, tabs: { ...state.tabs, [tab]: loaded(state) } },
           broken: c.broken,
@@ -266,11 +280,16 @@ export function revisionSessionSpec(
       }
 
       // 画面を離れた（タブを閉じた）。セッションは開いたままで、区切りのジョブが、編集が止まったとして区切る
-      steps.push({ label: `${tab} を閉じる`, state: { ...s, tabs: { ...s.tabs, [tab]: null } } });
+      steps.push({
+        operation: null,
+        label: `${tab} を閉じる`,
+        state: { ...s, tabs: { ...s.tabs, [tab]: null } },
+      });
 
       // ほかの人が編集している間は、自動保存も「公開する」も版の復元も 409 NOTE_BEING_EDITED。画面はいまの下書きを読む
       if (isRefused(s, person)) {
         steps.push({
+          operation: { kind: 'refused', actor: person, version: view.baseVersion },
           label: `${tab} の書き込みが、ほかの人が編集中なので断られ、最新を読み直す`,
           state: { ...s, tabs: { ...s.tabs, [tab]: loaded(s) } },
         });
@@ -281,6 +300,12 @@ export function revisionSessionSpec(
       if (canWrite) {
         if (view.baseVersion !== s.note.version) {
           steps.push({
+            operation: {
+              kind: 'save',
+              actor: person,
+              version: view.baseVersion,
+              result: 'conflict',
+            },
             label: `${tab} の自動保存が 409 になり、最新を読み直す`,
             state: { ...s, tabs: { ...s.tabs, [tab]: loaded(s) } },
           });
@@ -301,6 +326,12 @@ export function revisionSessionSpec(
             },
           };
           steps.push({
+            operation: {
+              kind: 'save',
+              actor: person,
+              version: view.baseVersion,
+              result: 'updated',
+            },
             label: `${tab} が自動保存する（本文 ${state.note.body}、${sameSession ? 'セッションの続き' : '新しいセッション'}）`,
             state: { ...state, tabs: { ...state.tabs, [tab]: loaded(state) } },
             broken: w.broken,
@@ -313,6 +344,12 @@ export function revisionSessionSpec(
       // 同じなら何もしない。本文の番号は書き換えるたびに新しくなるので、番号が同じなら中身も同じ。本文 0 は何も書いていない
       if (rules.publishChecksVersion && view.baseVersion !== s.note.version) {
         steps.push({
+          operation: {
+            kind: 'publish',
+            actor: person,
+            version: view.baseVersion,
+            result: 'conflict',
+          },
           label: `${tab} の「公開する」が 409 になり、最新を読み直す`,
           state: { ...s, tabs: { ...s.tabs, [tab]: loaded(s) } },
         });
@@ -324,6 +361,12 @@ export function revisionSessionSpec(
         const broken = [...c.broken];
         if (view.baseBody !== s.note.body) broken.push('NoUnseenPublish');
         steps.push({
+          operation: {
+            kind: 'publish',
+            actor: person,
+            version: view.baseVersion,
+            result: 'published',
+          },
           label: `${tab} で「公開する」を押す（本文 ${s.note.body} を公開）`,
           state: { ...c.state, published: s.note.body },
           broken,
@@ -332,8 +375,9 @@ export function revisionSessionSpec(
 
       // POST /notes/{id}/revisions/{number}/restore（過去の版に戻す）
       if (canWrite && s.revisions.length > 0) {
-        const r = restore(s, person);
+        const r = restore(s, person, 'first');
         steps.push({
+          operation: { kind: 'restore', actor: person },
           label: `${tab} で過去の版に戻す（本文 ${r.state.note.body}）`,
           state: { ...r.state, tabs: { ...r.state.tabs, [tab]: loaded(r.state) } },
           broken: r.broken,
@@ -343,16 +387,30 @@ export function revisionSessionSpec(
 
     // AI が読む（GET /notes/{id}.md）
     if (s.agent === null) {
-      steps.push({ label: 'AI がノートを読む', state: { ...s, agent: loaded(s) } });
+      steps.push({
+        operation: null,
+        label: 'AI がノートを読む',
+        state: { ...s, agent: loaded(s) },
+      });
     } else if (canWrite) {
       // AI が書く（PATCH /notes/{id}）。人の編集と混ぜず、常に独立した版にする
       if (isRefused(s, 'owner')) {
         steps.push({
+          operation: { kind: 'refused', actor: 'agent', version: s.agent.baseVersion },
           label: 'AI の書き込みが、共同編集者が編集中なので断られる',
           state: { ...s, agent: null },
         });
       } else if (s.agent.baseVersion !== s.note.version) {
-        steps.push({ label: 'AI の書き込みが 409 になる', state: { ...s, agent: null } });
+        steps.push({
+          operation: {
+            kind: 'save',
+            actor: 'agent',
+            version: s.agent.baseVersion,
+            result: 'conflict',
+          },
+          label: 'AI の書き込みが 409 になる',
+          state: { ...s, agent: null },
+        });
       } else {
         let cur = s;
         const broken: string[] = [];
@@ -370,6 +428,12 @@ export function revisionSessionSpec(
         const r = createRevision(w.state, 'agent', 'agent');
         broken.push(...r.broken);
         steps.push({
+          operation: {
+            kind: 'save',
+            actor: 'agent',
+            version: s.agent.baseVersion,
+            result: 'updated',
+          },
           label: `AI が書く（本文 ${r.state.note.body}）`,
           state: { ...r.state, note: { ...r.state.note, ...closed }, agent: null },
           broken,
@@ -381,8 +445,9 @@ export function revisionSessionSpec(
     // 人のセッションが開いていれば変えない（keep）。版を書いたのが AI かは状態に持たないので、最新の版が人のものでも戻せることにして、
     // 実装より多くの順番を確かめる。ゴミ箱に移すのは本文も版も変えないので入れていない
     if (canWrite && s.revisions.length > 0 && s.note.sessionStartedAt === null) {
-      const r = restore(s, 'owner');
+      const r = restore(s, 'owner', 'empty');
       steps.push({
+        operation: { kind: 'revert' },
         label: `トークンの書き込みをまとめて戻す（本文 ${r.state.note.body}）`,
         state: r.state,
         broken: r.broken,
@@ -392,8 +457,9 @@ export function revisionSessionSpec(
     // AI が過去の版に戻す（トークンで POST /notes/{id}/revisions/{number}/restore）。
     // バージョン番号を照合しないので、ノートを読んでいなくても戻せる。応答の下書きを読んだことになる
     if (canWrite && s.revisions.length > 0 && !isRefused(s, 'owner')) {
-      const r = restore(s, 'agent');
+      const r = restore(s, 'agent', 'first');
       steps.push({
+        operation: { kind: 'restore', actor: 'agent' },
         label: `AI が過去の版に戻す（本文 ${r.state.note.body}）`,
         state: { ...r.state, agent: loaded(r.state) },
         broken: r.broken,
@@ -405,18 +471,21 @@ export function revisionSessionSpec(
       const reason = reasonAt(s, s.now);
       if (reason === null) {
         steps.push({
+          operation: { kind: 'worker', reason },
           label: '区切りのジョブが動く（区切るものはない）',
           state: { ...s, workerRanAt: s.now },
         });
       } else if (rules.workerClosesInOneTransaction) {
         const c = closeSession(s, reason);
         steps.push({
+          operation: { kind: 'worker', reason },
           label: `区切りのジョブがセッションを版にする（${reason}）`,
           state: { ...c.state, workerRanAt: s.now },
           broken: c.broken,
         });
       } else if (s.workerSnapshot === null) {
         steps.push({
+          operation: null,
           label: `区切りのジョブが区切るセッションを読む（${reason}、本文 ${s.note.body}）`,
           state: { ...s, workerSnapshot: s.note.body },
         });
@@ -427,6 +496,7 @@ export function revisionSessionSpec(
       const c = closeSession({ ...s, workerSnapshot: null }, 'idle');
       const revisions = c.state.revisions.with(-1, s.workerSnapshot);
       steps.push({
+        operation: null,
         label: `区切りのジョブが、読んだときの本文 ${s.workerSnapshot} で版を作り、セッションを閉じる`,
         state: { ...c.state, revisions, workerRanAt: s.now },
         broken: c.broken,
@@ -435,7 +505,11 @@ export function revisionSessionSpec(
 
     // 時計が 1 分進む。その分のジョブが済んでから進める
     if (s.now < MAX_MINUTES && s.workerRanAt === s.now && s.workerSnapshot === null) {
-      steps.push({ label: `${s.now + 1} 分目になる`, state: { ...s, now: s.now + 1 } });
+      steps.push({
+        operation: null,
+        label: `${s.now + 1} 分目になる`,
+        state: { ...s, now: s.now + 1 },
+      });
     }
 
     return steps;
