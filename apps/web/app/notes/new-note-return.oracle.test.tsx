@@ -1141,7 +1141,7 @@ oracleProperty({
 
 const INTERRUPTION = '離れて戻った原稿';
 const interruptions = (['未達', '応答消失'] as const).flatMap((failure) =>
-  ANSWERED.flatMap((answered) =>
+  ([...ANSWERED, '権限変更後'] as const).flatMap((answered) =>
     (['別の人', '403', '404'] as const).map((block) => ({ failure, answered, block })),
   ),
 );
@@ -1152,7 +1152,7 @@ oracleProperty({
     statement:
       '離れるときの保存に応答がなくても、戻ってから別の人に原稿を見せず、アクセスを拒まれても手元の追記を残す。本人の再試行と次の編集で同じノートに一度ずつ反映する。',
     authority:
-      'note-editor.test.tsx の別の利用者への切り替え、left-editor.test.tsx の離れた原稿と応答消失後の再試行',
+      '手引き getting-started.md「保存できていません」の入力保持、note-editor.test.tsx の未保存原稿のコピー・別人への非表示、autosave.test.ts の応答消失後の409。403・404も本人の未保存入力として扱う。',
     limits:
       '共同編集者の画面を隠してから再表示する。認可は代役で一時的に拒み、他の書き手による版の更新は含めない。',
   },
@@ -1160,6 +1160,7 @@ oracleProperty({
   label: ({ failure, answered, block }) => [failure, answered, block].join('・'),
   model: ({ failure, block }) => ({
     戻った本文: '元追記',
+    復旧前の本文: block === '別の人' ? null : '元追記',
     保護中の本文: block === '別の人' ? null : '元追記',
     コピー: block !== '別の人',
     保護中の保存先: failure === '未達' ? [1, '元'] : [2, '元追記'],
@@ -1255,6 +1256,8 @@ oracleProperty({
         await act(async () => writerSignedIn('other', true));
         await act(async () => writerSignedIn(member.id, true, earlier));
       }
+      if (answered === '権限変更後') await act(async () => answer());
+      const 復旧前の本文 = view()?.state.doc.toString() ?? null;
       await act(async () => {
         window.dispatchEvent(new Event('online'));
       });
@@ -1273,6 +1276,7 @@ oracleProperty({
         離れた時の更新,
         題の入力欄,
         戻った本文,
+        復旧前の本文,
         保護中の本文,
         コピー,
         保護中の保存先,
@@ -1309,9 +1313,9 @@ oracleProperty({
   calibrations: [
     {
       name: '別の人に追記が見える',
-      history: { enumerated: '未達・離れている間・別の人' },
+      history: { enumerated: '未達・権限変更後・別の人' },
       law: '手元と保存先',
-      corrupt: change(INTERRUPTION, { 保護中の本文: '元追記' }),
+      corrupt: change(INTERRUPTION, { 復旧前の本文: '元追記' }),
     },
     {
       name: '別の人の名義で保存を送る',
