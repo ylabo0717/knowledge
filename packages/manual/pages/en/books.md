@@ -1,38 +1,38 @@
 # Collect notes in a book
 
-Put related notes in reading order to make a book. You can include notes written by other people.
+Organize related notes into a book by arranging them in reading order. You can include notes by other authors.
 
 ## Create a book
 
 Open **Books** from the menu and select **Create a book**.
 
-![The page for creating a book, with numbers on the title, the box for adding notes, the visibility, and Save](/manual/en/books-new.png)
+![New book form showing the title, note search, visibility, and Save](/manual/en/books-new.png)
 
 1. Enter a title.
-2. Search for a note and select it from the list. Notes are added in the order you select them, and you can reorder them later.
-3. To let other people read the book, choose **Public**. At first it's **Private**, so only you can read it.
+2. Search for a note and select it from the suggestions. Notes appear in the order you add them. You can rearrange them later.
+3. Choose **Public** to let others read the book. The default is **Private**, so only you can read it.
 4. Select **Save**.
 
-If the book has many notes, select **Add heading** to divide the contents into parts.
+For a longer book, select **Add heading** to divide the table of contents into sections.
 
-Making a book public doesn't change who can read the notes in it. When a note is updated, readers of the book see the new version.
+Publishing a book doesn't change who can read the individual notes. When someone updates a note, readers see the new version in the book.
 
-## Add a note you're reading
+## Add a note while reading it
 
-Select **Add to a book** below the title of the note.
+Select **Add to a book** below the note's title.
 
-![The Add to a book window, with numbers on Add and Create a book](/manual/en/books-add.png)
+![Add to a book dialog showing Add and Create a book](/manual/en/books-add.png)
 
-1. Select **Add** next to a book. The note goes to the end of the book.
-2. To use a new book, select **Create a book**.
+1. Select **Add** next to an existing book to put the note at the end.
+2. To start a new book with this note, select **Create a book**.
 
 ## Read a book
 
-Open the book and choose a note from the contents. Select **Next note** below a note to read on.
+Open the book and choose a note from the table of contents. Select **Next note** at the end of each note to continue reading in order.
 
-To point someone to a note, share the number beside its title in the contents (for example, `#87`). The number stays the same even when readers see different lists.
+To direct someone to a particular note, share the number beside its title in the table of contents, such as `#87`. The number stays the same even if the table of contents looks different for each reader.
 
-## If something goes wrong
+## Troubleshooting
 
-- If a note isn't in the list, it isn't published yet or you can't read it. Notes already in the book aren't listed either.
-- If readers can't see one of the notes, check who can read that note. It doesn't appear in the contents for people who can't read it.
+- The suggestions exclude unpublished notes, notes you can't read, and notes already in the book.
+- If a reader can't find a note, check its visibility. The table of contents only lists notes that person can read.

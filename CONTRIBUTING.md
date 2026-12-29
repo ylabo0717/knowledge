@@ -1,16 +1,16 @@
 # 開発の手引き / Contributing
 
-**プルリクエストは、いまは受け付けていません。** 不具合の報告は issue で受け付けますが、返信や修正は約束できません。脆弱性は issue に書かず、[SECURITY.md](./SECURITY.md) の方法で知らせてください。
+**現在、プルリクエストは受け付けていません。** 不具合は Issue で報告できますが、返信や修正はお約束できません。脆弱性を見つけた場合は Issue に投稿せず、[SECURITY.md](./SECURITY.md) の手順で非公開で報告してください。
 
-Apache License 2.0 の範囲で、フォークして自由に変更できます。下は、手元で開発するときと、新しい版を出すときの手順です。構成と開発の決まりは [CLAUDE.md](./CLAUDE.md) にあります。設計の理由は、それぞれのコードのコメントに書いています。
+Apache License 2.0 の範囲でリポジトリをフォークし、自由に変更できます。この文書ではローカル環境で開発する手順と、新しいバージョンをリリースする手順を説明します。プロジェクトの構成と開発のルールは [CLAUDE.md](./CLAUDE.md) に、設計の理由は該当するコードのコメントに記載しています。
 
 **This project does not accept pull requests at the moment.** You can report bugs as issues, but replies and fixes are not guaranteed. Report vulnerabilities as described in [SECURITY.md](./SECURITY.md), not in an issue. You are free to fork and modify the code under the Apache License 2.0.
 
-## 開発を始める
+## 開発環境を起動する
 
-変更をすぐ反映しながら開発するときは、アプリ本体をホストの `pnpm dev` で動かし、Docker ではミドルウェアだけを起動する（アプリのコンテナと同じポートを使うので、両方は同時に動かさない）。
+コードの変更をすぐに確認しながら開発するには、Docker でミドルウェアだけを起動し、アプリ本体はホスト上で `pnpm dev` を使って起動します。アプリのコンテナも同じポートを使うため、同時には起動しないでください。
 
-必要なもの: Node.js 26（`.nvmrc`）、pnpm 10、Docker、[jq](https://jqlang.org/download/)（CI のレビュー判定のテストに使う）、[gitleaks](https://github.com/gitleaks/gitleaks#installing)（コミット前の秘密情報の検査に使う）
+Node.js 26（`.nvmrc`）、pnpm 10、Docker、[jq](https://jqlang.org/download/)、[gitleaks](https://github.com/gitleaks/gitleaks#installing) を用意してください。jq は CI のレビュー判定のテストに、gitleaks はコミット前に秘密情報が含まれていないかを検査するために使います。
 
 ```bash
 pnpm install
@@ -20,19 +20,29 @@ pnpm --filter @knowledge/db db:migrate
 pnpm dev
 ```
 
-- 画面: http://localhost:3000
-- API: http://localhost:8787/api/v1
-- 届いたメール（ログインのコード・通知）: http://localhost:8025
-- データは、Compose のプロジェクト `knowledge-dev` のボリュームに入る。リポジトリを 2 つ以上のフォルダーに取り出しても同じデータを使うので、分けるときは `COMPOSE_PROJECT_NAME` に別の名前を付ける（ポートは同じなので、同時には動かせない）
+- アプリの画面は http://localhost:3000 で開けます。
+- API のベース URL は http://localhost:8787/api/v1 です。
+- ログインコードや通知のメールは http://localhost:8025 で確認できます。
+- データは Compose プロジェクト `knowledge-dev` のボリュームに保存されます。複数のフォルダーにリポジトリをクローンしても、初期設定では同じデータを使います。データを分けるには、フォルダーごとに `COMPOSE_PROJECT_NAME` に異なる名前を指定してください。プロジェクト名を変えてもポートは同じなので、複数の環境を同時には起動できません。
 
-SSO を手元で試すには、偽物の ID プロバイダーを別の端末で起動し、管理画面の「全体設定」の「SSO」に次の値を入れる（`.env` の `OIDC_*` に書いて `pnpm dev` し直してもよい）。ログインの画面の「SSO でログイン」から、並んだ人を押すとその人として入れる。
+ローカル環境で SSO を試すには、別のターミナルでテスト用の ID プロバイダーを起動します。
 
 ```bash
 apps/worker/node_modules/.bin/tsx .claude/skills/verify-knowledge/scripts/fake-idp.mts 18090 http://localhost:3000
-# OIDC_ISSUER=http://127.0.0.1:18090 / OIDC_CLIENT_ID=knowledge / OIDC_CLIENT_SECRET=fake-idp-secret / OIDC_TRUST_EMAIL=true
 ```
 
-`pnpm install` で Git フック（[lefthook.yml](./lefthook.yml)）も入る。コミットの前に変えたファイルの Biome と gitleaks、push の前に `pnpm check` が走る。Claude Code からの push では、先に、[CLAUDE.md](./CLAUDE.md) が求める見直し（形式検証や `/code-review` など）の記録があるかも確かめる。
+管理画面の「全体設定」から「SSO」を開き、次の値を入力します。ファイルで設定する場合は、同じ値を `.env` に記入して `pnpm dev` を再実行します。
+
+```dotenv
+OIDC_ISSUER=http://127.0.0.1:18090
+OIDC_CLIENT_ID=knowledge
+OIDC_CLIENT_SECRET=fake-idp-secret
+OIDC_TRUST_EMAIL=true
+```
+
+ログイン画面で「SSO でログイン」を押し、一覧からユーザーを選ぶと、そのユーザーとしてログインできます。
+
+`pnpm install` を実行すると Git フック（[lefthook.yml](./lefthook.yml)）もインストールされます。コミット前には変更したファイルを Biome と gitleaks で検査し、push 前には `pnpm check` を実行します。Claude Code や Codex から push する場合は、[CLAUDE.md](./CLAUDE.md) で求められているレビュー（形式検証や `/code-review` など）の記録があるかも確認します。
 
 ## テストの準備
 
@@ -45,16 +55,16 @@ export PATH="$(brew --prefix gnu-tar)/libexec/gnubin:$(brew --prefix coreutils)/
 
 ## よく使うコマンド
 
-| コマンド                                  | 内容                                                                   |
-| ----------------------------------------- | ---------------------------------------------------------------------- |
-| `pnpm check`                              | lint・型検査・テスト・依存の向き・使われないコードの検査をまとめて実行 |
-| `pnpm test`                               | テスト                                                                 |
-| `pnpm --filter @knowledge/e2e e2e`        | 主要な流れの E2E テスト（始め方は CLAUDE.md の「コマンド」）           |
-| `pnpm unused`                             | どこからも使われないファイル・export・依存の検査                       |
-| `pnpm depcheck`                           | 依存の向きの検査（中核が外部の製品を読み込んでいないか）               |
-| `pnpm run sbom`                           | ライセンスの検査と SBOM（`sbom.cdx.json`）の作成                       |
-| `pnpm --filter @knowledge/db db:generate` | スキーマからマイグレーションを生成                                     |
-| `pnpm --filter @knowledge/db db:migrate`  | マイグレーションを DB に当てる                                         |
+| コマンド                                  | 用途                                                                                               |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `pnpm check`                              | lint、型検査、テスト、依存関係の向きと未使用コードの検査をまとめて実行する                         |
+| `pnpm test`                               | テストを実行する                                                                                   |
+| `pnpm --filter @knowledge/e2e e2e`        | 主な操作の E2E テストを実行する。起動手順は [CLAUDE.md の「コマンド」](./CLAUDE.md#コマンド)を参照 |
+| `pnpm unused`                             | 未使用のファイル、export、依存関係を検出する                                                       |
+| `pnpm depcheck`                           | 依存関係の向きを検査し、中核のコードが外部製品を直接読み込んでいないか確認する                     |
+| `pnpm run sbom`                           | ライセンスを検査し、SBOM（`sbom.cdx.json`）を作成する                                              |
+| `pnpm --filter @knowledge/db db:generate` | スキーマからマイグレーションを生成する                                                             |
+| `pnpm --filter @knowledge/db db:migrate`  | マイグレーションを DB に適用する                                                                   |
 
 ## CI で使うツールを更新する
 
@@ -82,15 +92,19 @@ export PATH="$(brew --prefix gnu-tar)/libexec/gnubin:$(brew --prefix coreutils)/
 
 1. **該当する更新と公開を止める。** 公式公報の製品・版・配布経路と対象期間（UTC）を記録する。該当するか判断できないものも含め、更新 PR のマージとタグ付けを保留する。進行中の該当ジョブは取り消す。対象外と確認できたセキュリティ修正は続ける。
 2. **記録を保全する。** Actions の実行 ID・試行回数・コミット SHA ごとにログと成果物を非公開で保存する。ログの保存期間はリポジトリの Actions 設定で確認する。[Release](./.github/workflows/release.yml) の `images` は 1 日、`release` と `scan` は 7 日、[CI](./.github/workflows/ci.yml) の `main` の SBOM は 90 日の指定。各実行の期限を先に確認する。
-3. **配布した版までたどる。** 取得時刻・取得先・版を当時の固定値、`pnpm-lock.yaml`、`sbom.cdx.json`、イメージ別の SBOM と突き合わせる。配布物、`sbom.cdx.json`、`image-scan-<版>.tar.gz` はそれぞれ[来歴の確認手順](./deploy/README.md#配布物を手に入れる)で署名元を検証する。`gh attestation verify` に `--source-digest` でその実行のコミット SHA も指定する。配布物の `compose.yaml` が指すダイジェストを GHCR と照合する。不一致なら公開を止める。署名だけではビルド中の侵害を否定できない。ログが欠けた期間や SBOM に載らないツールなど、判断できない範囲を記録する。
-4. **認証情報と利用者を守る。** 該当ジョブの権限と、読めた秘密の値の名前を調べる。短期トークンの失効と操作履歴を確認し、漏れたおそれのある鍵は失効・交換する。生のログや調査中の脆弱性は [SECURITY.md](./SECURITY.md) に従い非公開で扱う。配布済みの版に影響のおそれがあれば、対象の版とダイジェスト、利用停止や[確認済みの版に戻す手順](./deploy/README.md#前の版に戻す)を利用者に知らせる。
+3. **配布した版までたどる。** 取得時刻・取得先・版を当時の固定値、`pnpm-lock.yaml`、`sbom.cdx.json`、イメージ別の SBOM と突き合わせる。配布物、`sbom.cdx.json`、`image-scan-<版>.tar.gz` はそれぞれ[来歴の確認手順](./deploy/README.md#配布物を入手する)で署名元を検証する。`gh attestation verify` に `--source-digest` でその実行のコミット SHA も指定する。配布物の `compose.yaml` が指すダイジェストを GHCR と照合する。不一致なら公開を止める。署名だけではビルド中の侵害を否定できない。ログが欠けた期間や SBOM に載らないツールなど、判断できない範囲を記録する。
+4. **認証情報と利用者を守る。** 該当ジョブの権限と、読めた秘密の値の名前を調べる。短期トークンの失効と操作履歴を確認し、漏れたおそれのある鍵は失効・交換する。生のログや調査中の脆弱性は [SECURITY.md](./SECURITY.md) に従い非公開で扱う。配布済みの版に影響のおそれがあれば、対象の版とダイジェスト、利用停止や[確認済みの版に戻す手順](./deploy/README.md#以前のバージョンに戻す)を利用者に知らせる。
 5. **安全を確認できた分から再開する。** 公報と照合し、信頼できる取得元と版に戻すか、修正版に固定する。必要な鍵の交換後、疑わしいキャッシュや成果物を使わず CI と公開前の検査をやり直す。照合が通った対象と根拠、判断者、時刻を記録する。公開済みの版は上書きせず、新しい版を出す。
 
 訓練は架空の公報と手元の模擬記録だけで行う。たとえば 4 月 1 日に `packages.example` から取得したツール 2.1 が対象なら、同日の 2.0 は継続、2.1 は停止、取得記録がない 2.1 は保留。確認済みの 2.2 で検査と鍵の交換を終えた想定で再開を記録する。実際の公開・鍵の失効・本番データの変更は行わない。
 
 ## 新しい版を出す
 
-新しい版は、`main` のコミットに `v1.2.0` の形のタグを付けて push すると出る。
+`main` のコミットに `v1.2.0` 形式のタグを付けて push すると、リリース処理が始まります。`main` の CI が成功していないコミットはリリースできません。
+
+バージョン番号は、利用者が更新時に設定の変更などを行う必要がある場合はメジャー、機能を追加した場合はマイナー、修正だけの場合はパッチを上げます。
+
+タグを付ける前に、GitHub Actions で `main` を選んで「Release」を手動で実行すると、候補を `trial-<実行 ID>-<試行回数>` の名前で GHCR に登録し、正式なバージョンのタグ付けと公開を除く処理を試せます。公開するときは次の例の `v1.2.0` をリリースするバージョンに置き換えてください。
 
 ```bash
 git fetch origin main
@@ -98,17 +112,13 @@ git tag v1.2.0 origin/main
 git push origin v1.2.0
 ```
 
-[release.yml](./.github/workflows/release.yml) は、`main` に取り込まれ、CI が成功したコミットだけを受け付ける。ビルドしたイメージを `candidate` が GitHub のレジストリー（GHCR）に `1.2.0-candidate` のような名前で登録する。GHCR に書き込めるのは `candidate` と `publish` だけ。
+[release.yml](./.github/workflows/release.yml) は`candidate` ジョブでリリース候補のイメージを GitHub のレジストリー（GHCR）に `1.2.0-candidate` のような名前で登録します。GHCR に書き込めるのは `candidate` と `publish` だけです。次に、配布物だけで起動してログインできることと、修正版が提供されている重大な脆弱性がイメージに含まれていないことを確認します。両方の検査に合格し、登録した候補と配布物のダイジェストが一致した場合だけ、同じイメージに正式なバージョンのタグを付け、SBOM、検査結果、来歴を証明する署名とともに GitHub Releases で公開します。
 
-`smoke` が配布物だけで起動してログインできることを確かめる。`scan` がイメージに直した版のある重大な脆弱性がないことを調べる。どちらも通り、登録した候補と配布物のダイジェストが一致したら、`publish` が同じイメージに正式な版を付け、配布物を SBOM・検査の結果・来歴の署名と一緒に Releases に載せる。
+検査に失敗した場合は、実行結果の概要に表示された問題を修正してください。OS パッケージの脆弱性は、Debian が修正版を公開したあとにイメージを再ビルドすると解消できます。
 
-タグを付ける前に、GitHub の Actions の画面で「Release」を `main` で手で走らせると、GHCR に `trial-<実行 ID>-<試行回数>` の名前で候補を登録して検査まで試せる。正式な版と GitHub Releases は作らない。
+公開処理（`publish`）の途中で失敗した場合は **「Re-run failed jobs」で再開してください。** 「Re-run all jobs」を選ぶとイメージが再ビルドされ、すでにタグを付けたイメージと内容が一致せず、公開が拒否されます。
 
-検査で落ちたら、実行の画面のまとめに出るものを直す。OS のパッケージなら、直した版が Debian から出たあとに作り直せば直る。公開の途中（`publish`）で落ちたら「Re-run failed jobs」で続ける。「Re-run all jobs」はイメージを作り直すので、先に付いた版と中身が食い違い、断られる。
-
-版は、使う人が上げるときに設定の変更などの作業が要るならメジャー、機能が増えたならマイナー、直しだけならパッチを上げる。
-
-リポジトリのコードのまま本番の構成を動かすには、`docker buildx bake -f deploy/docker-bake.hcl --load` でイメージを作ってから、`deploy/` で同じ手順を行う。
+リポジトリのコードを使って本番構成で動かすには、`docker buildx bake -f deploy/docker-bake.hcl --load` でイメージをビルドします。その後、`deploy/` に移動して[本番環境の起動手順](./deploy/README.md#初めて起動する)に従います。
 
 ## Claude の認証情報を専用環境に移す
 

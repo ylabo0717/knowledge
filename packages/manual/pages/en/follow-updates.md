@@ -1,13 +1,13 @@
 # Keep up with new notes
 
-The home page lists the most recently updated notes first. You can also show only the notes you haven't read, or only notes from the people and tags you care about.
+The home page shows the most recently updated notes first. You can filter the list to see unread notes or notes from people and tags you follow.
 
-## See notes you haven't read
+## View unread notes and notes you follow
 
-![The home page, with numbers on Unread and Following](/manual/en/follow-updates-home.png)
+![Unread and Following filters on the home page](/manual/en/follow-updates-home.png)
 
-1. Select **Unread** to see notes by others that you haven't read yet.
-2. Select **Following** to see notes from the people and tags you follow.
+1. Select **Unread** to see notes by other people that you haven't read yet.
+2. Select **Following** to see notes by people you follow and notes with tags you follow.
 
 In any of the lists, select **Hide AI-generated notes** in the upper right to leave out notes written by AI. On a phone, it's below the list names. Select it again to show them. Only notes whose author turned on **AI generated (self-reported)** in the editor are hidden.
 
@@ -17,22 +17,22 @@ You can select **Follow** next to the author’s name on the right of a note. On
 
 Select the author's name or a tag to open the page for that person or tag.
 
-![A person's page, with numbers on Follow and Mute](/manual/en/follow-updates-follow.png)
+![Follow and Mute buttons on a user's profile](/manual/en/follow-updates-follow.png)
 
 1. Select **Follow** to add their notes to **Following** on the home page.
 2. Select **Mute** to hide their notes from the home page and from new note notifications. You can still find the notes by searching. For details, see [Mute notes you don't read](/help/mute).
 
-People aren't told that you follow or mute them. Select the button again to undo it.
+People won't receive a notification when you follow or mute them. Select the same button again to undo the action.
 
-## Get new notes by email
+## Get email about new notes
 
-Open the menu, select **Settings**, and find **New notes** under **Email notifications**.
+Open **Settings** from the menu and find **New notes** under **Email notifications**.
 
-![The settings, with a number on the choice for New notes](/manual/en/follow-updates-mail.png)
+![New notes options in the email notification settings](/manual/en/follow-updates-mail.png)
 
-1. Choose which notes to receive. With **Following**, you only get notes from the people and tags you follow.
+1. Choose which new notes you want to hear about. Select **Following** to receive email only about notes by people you follow or with tags you follow.
 
-## If something goes wrong
+## Troubleshooting
 
-- If **Following** is empty, there are no notes yet from the people and tags you follow.
-- If a note you want is missing from the home page, check whether you muted it under **Following and muted** in the settings.
+- If **Following** is empty, there are no new notes from the people or tags you follow yet.
+- If a note is missing from the home page, open **Following and muted** in settings and check whether you've muted the note, any of its tags, or the author.

@@ -1,40 +1,42 @@
 # Choose who can read a note
 
-You can share a note with everyone, share it with specific people, or keep it to yourself. Admins can read the note in every case.
+You can make a note public, share it with specific people, or keep it private. Admins can read notes at all three visibility levels. Only you and admins can read a private note.
 
-## Choose when you publish
+## Share with specific people
 
 In the editor, select **Publish settings**.
 
-![The publish settings, with numbers on Specific people, the field for adding people, and the publish button](/manual/en/visibility-settings.png)
+![Publish settings showing Specific people, the reader search field, and Publish to specific people](/manual/en/visibility-settings.png)
 
-1. Choose who can read the note. In this example, choose **Specific people**.
-2. Enter a name or username and select the person. If names match, check the username and any affiliation the person has shared.
+1. Choose who can read the note. For this example, select **Specific people**.
+2. Enter a name or username and select a person from the suggestions. If several people have the same name, check their usernames and any affiliation they've shared.
 3. Select **Publish to specific people**.
 
-The people you choose get a notification. Co-editors can also read the note. The list shows both roles for anyone you choose as both a reader and a co-editor and counts them once.
+The people you select receive a notification. Co-editors can also read the note. If someone is both a reader and a co-editor, the list shows both roles but counts that person only once.
 
-If you have no readers or co-editors, select **Save without sharing** to let only you and admins read the note. You can add people later.
+If you haven't added any readers or co-editors, select **Save without sharing**. Only you and admins can read the note. You can add readers later.
 
-## Change it after publishing
+## Change visibility after publishing
 
-Open your own note to change who can read it.
+Open a note you own.
 
-![Your own note, with numbers on the visibility choices and Apply changes](/manual/en/visibility-change.png)
+![Visibility options and Apply changes on a note you own](/manual/en/visibility-change.png)
 
-1. Choose **Public**, **Specific people**, or **Private**. Nothing changes yet. If anyone will no longer be able to read the note or co-edit it, their names are shown. If more people will be able to read the note, you see which version they will see and how many comments come with it.
-2. Select **Apply changes**. To keep things as they are, select **Cancel**.
+1. Choose **Public**, **Specific people**, or **Private**. Nothing changes until you apply your choice. You'll see the names of anyone who will lose permission to read or edit the note. If you're expanding access, you'll see which version and how many comments the new readers will be able to see.
+2. Select **Apply changes** to confirm or **Cancel** to keep the current settings.
 
-If someone adds, edits, or deletes a comment or reply while you review the change, the visibility stays the same. Review the latest discussion, then select **Apply changes** again.
+If someone adds, edits, or deletes a comment or reply while you're reviewing the change, the visibility stays the same. Review the latest discussion, then select **Apply changes** again.
 
-People who can newly read the note see the content you last published or saved as a version. If you choose **Public**, versions that were shown while the note was public before can also be read in the version history. To show them changes that aren't in that version, publish or save those changes in the editor first, and then change who can read the note.
+New readers see the last version you published or explicitly saved. If you choose **Public**, readers can also use the version history to read earlier versions you shared with everyone.
 
-If you remove a co-editor as a reader and select **Apply changes**, they can still read and edit the note. To remove both roles, open **Co-editors** and remove them there too. Adding or removing co-editors takes effect immediately.
+To include more recent edits, publish them or save them as a version in the editor before changing who can read the note.
 
-Applying a different visibility clears the list of designated readers. If you choose specific people again, you need to add them again.
+Removing a co-editor from the reader list and selecting **Apply changes** leaves their editing and reading access intact. To remove both roles, open **Co-editors** and remove them there too. Adding or removing co-editors takes effect immediately.
 
-## If something goes wrong
+When you switch away from **Specific people** and apply the change, the site clears the reader list. If you switch back, you'll need to select the readers again.
 
-- If you can't find someone, try part of their name or their username. Spaces in names are optional. People who have never signed in, are waiting for approval, or have a disabled account do not appear.
-- If someone can't open your link, check whether they're included in the people who can read the note.
-- If you can't find these choices, the note belongs to someone else. Only the owner can change who reads it.
+## Troubleshooting
+
+- If someone doesn't appear in the suggestions, try part of their name or their username. Spaces between names are optional. Users who have never logged in, are awaiting approval, or have a disabled account won't appear.
+- If someone can't open a link you sent, check whether the note's visibility settings give them access.
+- If you can't change the visibility, the note belongs to someone else. Only the owner can change who can read it.
