@@ -14,6 +14,7 @@ import {
   type SemanticIndex,
   type SemanticIndexStatus,
   type SemanticQuery,
+  wholeTermPattern,
 } from '@knowledge/core';
 import type { MemorySearchIndex } from './memory.js';
 
@@ -287,21 +288,16 @@ export class MemorySemanticIndex implements SemanticIndex {
                 similarity: similarityOf(embedding, q.vector),
               }));
         })
-        .filter(
-          ({ attachment: { filename, text }, whole, similarity }) =>
+        .filter(({ attachment: { filename, text }, whole, similarity }) => {
+          const inChunk = (pattern: string) =>
+            [filename, text].some((s) => new RegExp(pattern, 'iu').test(s));
+          const texts = [document.title, document.body, filename, whole];
+          return (
             similarity >= q.minSimilarity &&
-            (q.identifiers ?? []).every(
-              (identifier) =>
-                hasIdentifiers(filename, [identifier]) || hasIdentifiers(text, [identifier]),
-            ) &&
-            (q.times ?? []).every((time) =>
-              meetsTime(
-                time,
-                (pattern) => [filename, text].some((s) => new RegExp(pattern, 'iu').test(s)),
-                [document.title, document.body, filename, whole],
-              ),
-            ),
-        )
+            (q.identifiers ?? []).every((identifier) => inChunk(wholeTermPattern(identifier))) &&
+            (q.times ?? []).every((time) => meetsTime(time, inChunk, texts))
+          );
+        })
         .toSorted((a, b) => b.similarity - a.similarity)[0];
       if (best === undefined) return [];
       const { attachment, similarity } = best;

@@ -35,7 +35,7 @@ const D = '[0-9０-９]';
 const NUMBER = `${D}+(?:[,，]${D}{3})*`;
 const SPACE = '[ \u3000]*';
 const ERA = '(?:明治|大正|昭和|平成|令和)';
-/** 数字の前に接すると、型番などの続きに読める文字 */
+/** 数字の前と後ろに接すると、型番などの続きに読める文字。識別子の境界（identifier.ts）に、全角の数字と小数点を足したもの */
 const NOT_AFTER_WORD = '(?<![A-Za-z0-9_０-９])(?<![A-Za-z0-9_０-９][.．#-])';
 const NOT_BEFORE_WORD = '(?![A-Za-z0-9_０-９])(?![.．#-][A-Za-z0-9_０-９])';
 /** 2024/4/1・2024-04-01・4/1 のような、単位のない日付 */
@@ -95,7 +95,7 @@ const COUNTER = '[年月日時分秒週か人円件個回歳名台冊条万億%�
 
 /** 1 桁の数字は、いままでの識別子（2 文字以上）と同じく条件にしない */
 const TIME = new RegExp(
-  `(?<![.．#-])${NOT_AFTER_WORD}(?<era>${ERA}${SPACE})?(?<number>${NUMBER})${SPACE}(?:(?<calendar>${CALENDAR_YEAR_TAIL})|(?<unit>年|${MONTHS}|月|週間|時間|${DAY}|${HOUR}|${MINUTE}|秒))`,
+  `(?<![A-Za-z0-9_０-９.．#-])(?<era>${ERA}${SPACE})?(?<number>${NUMBER})${SPACE}(?:(?<calendar>${CALENDAR_YEAR_TAIL})|(?<unit>年|${MONTHS}|月|週間|時間|${DAY}|${HOUR}|${MINUTE}|秒))`,
   'gu',
 );
 

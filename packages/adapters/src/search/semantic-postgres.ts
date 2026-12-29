@@ -11,6 +11,7 @@ import {
   type SemanticIndex,
   type SemanticIndexStatus,
   type SemanticQuery,
+  type TimeCondition,
   timeMentionPattern,
   timeValuePattern,
 } from '@knowledge/core';
@@ -383,7 +384,7 @@ export class PostgresSemanticIndex implements SemanticIndex {
   }
 
   async search(q: SemanticQuery): Promise<SemanticHit[]> {
-    const conditional = [...(q.identifiers ?? []), ...(q.times ?? [])].length > 0;
+    const conditional = (q.identifiers ?? []).length + (q.times ?? []).length > 0;
     const [bodies, attachments] = await Promise.all([
       conditional ? this.nearestWithConditions(q) : this.nearest(q),
       q.withAttachments === true ? this.nearestAttachments(q) : [],
@@ -405,52 +406,97 @@ export class PostgresSemanticIndex implements SemanticIndex {
   private async nearestAttachments(q: SemanticQuery): Promise<SemanticHit[]> {
     const distance = cosineDistance(attachmentChunks.embedding, q.vector);
     const contains = termIn({ wholeIdentifiers: true });
+    const times = q.times ?? [];
+    const flags = (of: (time: TimeCondition) => SQL) =>
+      sql<boolean[]>`array[${sql.join(times.map(of), sql`, `)}]::boolean[]`;
+    const near = this.db.$with('near').as(
+      this.db
+        .select({
+          noteId: searchDocuments.noteId,
+          revision: searchDocuments.revision,
+          attachmentId: attachmentChunks.attachmentId,
+          idx: attachmentChunks.idx,
+          distance: sql<number>`${distance}`.as('distance'),
+          // 条件ごとの、ファイル名か節の文字に同じ値があるか
+          written: flags((time) => {
+            const value = timeValuePattern(time);
+            return sql`${searchAttachments.filename} ~* ${value} or ${attachmentChunks.text} ~* ${value}`;
+          }).as('written'),
+        })
+        .from(searchDocuments)
+        // 配列を行に開いてから等しい ID でつなぐ（= any(配列) のままだと、ノートと節の総当たりになる）
+        .innerJoin(sql`lateral unnest(${searchDocuments.attachmentIds}) as file(id)`, sql`true`)
+        .innerJoin(attachmentChunks, sql`${attachmentChunks.attachmentId} = file.id`)
+        .innerJoin(
+          searchAttachments,
+          eq(searchAttachments.attachmentId, attachmentChunks.attachmentId),
+        )
+        .where(
+          and(
+            eq(attachmentChunks.generation, q.generation),
+            sql`${distance} <= ${1 - q.minSimilarity}`,
+            searchFilter(this.db, q),
+            ...(q.identifiers ?? []).map((identifier) =>
+              or(
+                contains(searchAttachments.filename, identifier),
+                contains(attachmentChunks.text, identifier),
+              ),
+            ),
+          ),
+        ),
+    );
+    // ノートの本文とファイルの文字全体は長いので、同じ単位の値がないことは、節ごとではなくノートとファイルの組ごとに 1 回だけ確かめる
+    const files = this.db
+      .selectDistinct({ noteId: near.noteId, attachmentId: near.attachmentId })
+      .from(near)
+      .where(sql`false = any(${near.written})`)
+      .as('files');
+    const silent = this.db.$with('silent').as(
+      this.db
+        .select({
+          noteId: files.noteId,
+          attachmentId: files.attachmentId,
+          unwritten: flags((time) => {
+            const mention = timeMentionPattern(time);
+            const texts = [
+              searchDocuments.title,
+              searchDocuments.body,
+              searchAttachments.filename,
+              searchAttachments.text,
+            ];
+            return sql`not (${sql.join(
+              texts.map((text) => sql`${text} ~* ${mention}`),
+              sql` or `,
+            )})`;
+          }).as('unwritten'),
+        })
+        .from(files)
+        .innerJoin(searchDocuments, eq(searchDocuments.noteId, files.noteId))
+        .innerJoin(searchAttachments, eq(searchAttachments.attachmentId, files.attachmentId)),
+    );
     const best = this.db
-      .selectDistinctOn([searchDocuments.noteId], {
-        noteId: searchDocuments.noteId,
-        revision: searchDocuments.revision,
-        attachmentId: attachmentChunks.attachmentId,
-        idx: attachmentChunks.idx,
-        distance: sql<number>`${distance}`.as('distance'),
+      .with(near, silent)
+      .selectDistinctOn([near.noteId], {
+        noteId: near.noteId,
+        revision: near.revision,
+        attachmentId: near.attachmentId,
+        idx: near.idx,
+        distance: near.distance,
       })
-      .from(searchDocuments)
-      // 配列を行に開いてから等しい ID でつなぐ（= any(配列) のままだと、ノートと節の総当たりになる）
-      .innerJoin(sql`lateral unnest(${searchDocuments.attachmentIds}) as file(id)`, sql`true`)
-      .innerJoin(attachmentChunks, sql`${attachmentChunks.attachmentId} = file.id`)
-      .innerJoin(
-        searchAttachments,
-        eq(searchAttachments.attachmentId, attachmentChunks.attachmentId),
+      .from(near)
+      .leftJoin(
+        silent,
+        and(eq(silent.noteId, near.noteId), eq(silent.attachmentId, near.attachmentId)),
       )
       .where(
         and(
-          eq(attachmentChunks.generation, q.generation),
-          sql`${distance} <= ${1 - q.minSimilarity}`,
-          searchFilter(this.db, q),
-          ...(q.identifiers ?? []).map((identifier) =>
-            or(
-              contains(searchAttachments.filename, identifier),
-              contains(attachmentChunks.text, identifier),
-            ),
+          ...times.map(
+            (_, i) =>
+              sql`(${near.written}[${sql.raw(`${i + 1}`)}] or ${silent.unwritten}[${sql.raw(`${i + 1}`)}])`,
           ),
-          ...(q.times ?? []).map((time) => {
-            const value = timeValuePattern(time);
-            const mention = timeMentionPattern(time);
-            return or(
-              sql`${searchAttachments.filename} ~* ${value}`,
-              sql`${attachmentChunks.text} ~* ${value}`,
-              not(
-                sql`(${searchDocuments.title} ~* ${mention} or ${searchDocuments.body} ~* ${mention} or ${searchAttachments.filename} ~* ${mention} or ${searchAttachments.text} ~* ${mention})`,
-              ),
-            );
-          }),
         ),
       )
-      .orderBy(
-        searchDocuments.noteId,
-        distance,
-        attachmentChunks.attachmentId,
-        attachmentChunks.idx,
-      )
+      .orderBy(near.noteId, near.distance, near.attachmentId, near.idx)
       .as('best');
     const top = this.db
       .select()
