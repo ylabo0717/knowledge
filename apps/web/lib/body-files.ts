@@ -81,7 +81,7 @@ export function embeddableFiles(state: EditorState, from: number, to: number): B
           if (state.sliceDoc(until, br.from).trim()) break;
           until = br.to;
         }
-        // 段落の途中では普通の文でも、先頭に移るとコードやリストになる。参照の定義は名前もURLも複数行にまたがる。
+        // 段落の途中では普通の文でも、先頭に移るとコードやリストになる。参照の定義は名前の続きやURLが次の行に来ることもある。
         if (node.to > line.to) {
           const first = state.doc.lineAt(until).text;
           const text = first.trimStart().startsWith('[') ? state.sliceDoc(until, node.to) : first;
