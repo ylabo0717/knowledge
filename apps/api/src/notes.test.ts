@@ -5196,6 +5196,30 @@ describe('共同編集者（PUT / DELETE /notes/{id}/co-editors/{handle}、POST 
     await expectProblem(await call('GET', '/draft', cookies.bob), 404, 'NOT_FOUND');
   });
 
+  it.each([
+    ['public', 403, 'FORBIDDEN'],
+    ['restricted', 404, 'NOT_FOUND'],
+  ] as const)(
+    '%s の共同編集者から外れたら、それまで書いていた人の保存も拒む',
+    async (visibility, status, code) => {
+      const { call, ok, add, cookies } = await withNote(visibility);
+      const added = await ok(await add('bob'));
+      const { version } = await ok(
+        await call('PATCH', '', cookies.bob, { markdown: '交代前' }, added.version),
+      );
+      await ok(await call('DELETE', '/co-editors/bob', cookies.alice));
+      await expectProblem(
+        await call('PATCH', '', cookies.bob, { markdown: '交代後' }, version),
+        status,
+        code,
+      );
+      expect(await ok(await call('GET', '/draft', cookies.alice))).toMatchObject({
+        markdown: '交代前',
+        version,
+      });
+    },
+  );
+
   it('編集中の人がいれば、ほかの人の書き込みは 409 NOTE_BEING_EDITED。引き継ぐと入れ替わり、書いた分は版に残る', async () => {
     const { call, ok, add, alice, bob, cookies, id, request } = await withNote();
     const { version } = await ok(await add('bob'));

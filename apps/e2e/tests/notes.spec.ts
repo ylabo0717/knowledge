@@ -467,6 +467,56 @@ test('共同編集者を選ぶと、本人に通知が届き、交代で書け�
   await expect(taken.getByRole('link', { name: me.displayName })).toBeVisible();
 });
 
+test('公開ノートで送信中に共同編集者から外されると、再試行しても追記は手元にだけ残る', async ({
+  writer,
+  reader,
+}) => {
+  const id = await published(writer, { title: unique('編集の交代'), markdown: '初版' });
+  const path = `/notes/${id}`;
+  const { handle } = await call<{ handle: string }>(reader, 'GET', '/me');
+  const member = `${path}/co-editors/${handle}`;
+  await call(writer, 'PUT', member, { data: {} });
+  await reader.goto(`${path}/edit`);
+  const body = reader.getByRole('textbox', { name: '本文' });
+  await body.click();
+  await reader.keyboard.press('ControlOrMeta+End');
+  await reader.keyboard.insertText('、共同編集者の文');
+  await expect(saved(reader)).toBeVisible();
+  const draft = () => call<{ markdown: string; version: number }>(writer, 'GET', `${path}/draft`);
+  const { markdown, version } = await draft();
+  expect(markdown).toBe('初版、共同編集者の文');
+
+  // 2 回目の保存は、持ち主が共同編集者を外してからサーバーに届ける。
+  const pending = Promise.withResolvers<Route>();
+  await reader.route(`**/api/v1${path}`, (route) => pending.resolve(route), { times: 1 });
+  await reader.keyboard.insertText('、手元の追記');
+  const route = await pending.promise;
+  expect(route.request().method()).toBe('PATCH');
+  await call(writer, 'DELETE', member);
+  await route.continue();
+
+  expect((await route.request().response())?.status()).toBe(403);
+  expect(await draft()).toMatchObject({ markdown, version });
+
+  const failed = reader.getByRole('button', { name: '保存できていません' });
+  await failed.click();
+  const dialog = reader.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: '手元の原稿をコピー' })).toBeVisible();
+  const retry = reader.waitForResponse(
+    (response) =>
+      response.request().method() === 'PATCH' && response.url().endsWith(`/api/v1${path}`),
+  );
+  await dialog.getByRole('button', { name: '再試行' }).click();
+  expect((await retry).status()).toBe(403);
+  await expect(failed).toBeVisible();
+  await expect(body).toHaveText(`${markdown}、手元の追記`);
+  expect(await draft()).toMatchObject({ markdown, version });
+  expect((await reader.request.get(`/api/v1${path}/draft`)).status()).toBe(404);
+  const note = await reader.request.get(`/api/v1${path}?format=markdown`);
+  expect(note.status()).toBe(200);
+  expect(await note.json()).toMatchObject({ markdown: '初版' });
+});
+
 test('言葉で探して選んだ絵文字が、公開したノートに出る', async ({ writer, reader }) => {
   const path = await write(writer, unique('絵文字のノート'), '本文です。');
   await writer.getByRole('button', { name: '絵文字を選ぶ' }).click();
