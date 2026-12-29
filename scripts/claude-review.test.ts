@@ -513,6 +513,29 @@ it('main のレビューは信頼できる起動元と PR を確認してから�
   expect(trusted.permissions).toEqual({});
   const { start, read, publish, finish } = trusted.jobs;
   expect(start.permissions).toEqual({ checks: 'write', 'pull-requests': 'read' });
+  const number = '$' + '{{ github.event.workflow_run.pull_requests[0].number }}';
+  expect(trusted.concurrency).toBeUndefined();
+  expect(read.concurrency).toEqual({ group: `claude-read-${number}`, 'cancel-in-progress': true });
+  expect(publish.concurrency).toEqual({
+    group: `claude-publish-${number}`,
+    'cancel-in-progress': false,
+  });
+  expect(finish.if).toContain("always() && needs.start.result == 'success'");
+  expect(finish.steps[0].env.RESULT).toBe(
+    '$' +
+      "{{ needs.read.result == 'success' && needs.publish.result == 'success' && 'success' || 'failure' }}",
+  );
+  const unlock = publish.steps.find(
+    (step: { name?: string }) => step.name === 'Unlock while writing',
+  );
+  for (const name of Object.keys(result({}))) {
+    expect(unlock.if).toContain(`needs.read.outputs.${name.toLowerCase()} != ''`);
+  }
+  expect(publish.steps.at(-1)).toMatchObject({
+    name: 'Lock again',
+    if: '$' + '{{ always() }}',
+    run: 'gh api -X PUT "repos/$REPO/issues/$PR/lock"',
+  });
   expect(read.needs).toBe('start');
   expect(read.environment).toBe('claude-review');
   expect(read.permissions).toEqual({ contents: 'read', 'pull-requests': 'read', issues: 'read' });
@@ -529,6 +552,8 @@ it('main のレビューは信頼できる起動元と PR を確認してから�
   for (const condition of [
     "github.ref == 'refs/heads/main'",
     "github.event.workflow_run.path == '.github/workflows/claude-review.yml'",
+    "github.event.workflow_run.display_title == format('Claude review request {0}', github.event.workflow_run.head_sha)",
+    '!github.event.workflow_run.pull_requests[1]',
     "github.event.workflow_run.event == 'pull_request'",
     "github.event.workflow_run.conclusion == 'success'",
     'github.actor == github.repository_owner',

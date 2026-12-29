@@ -56,6 +56,10 @@ jobs:
   read:
     needs: start
     if: github.triggering_actor == github.repository_owner
+    # 照合に通った同じ PR の依頼だけが、以前の読み取りを止められる
+    concurrency:
+      group: claude-read-${{ github.event.workflow_run.pull_requests[0].number }}
+      cancel-in-progress: true
     environment: claude-review
     runs-on: ubuntu-slim
     timeout-minutes: 30
@@ -168,6 +172,10 @@ jobs:
 
   publish:
     needs: [start, read]
+    # 古い回がロックを掛け直す前に、次の回がロックを外さないようにする
+    concurrency:
+      group: claude-publish-${{ github.event.workflow_run.pull_requests[0].number }}
+      cancel-in-progress: false
     if: github.triggering_actor == github.repository_owner
     runs-on: ubuntu-slim
     timeout-minutes: 5
