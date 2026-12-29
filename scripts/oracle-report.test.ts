@@ -61,15 +61,24 @@ it.each(['schedule', 'workflow_dispatch'])(
   },
 );
 
-function autosave(keys: string[], results: object[], options = {}, previous?: string[]) {
+function baseline(
+  keys: string[] | '--record',
+  results: object[],
+  options = {},
+  previous?: string[],
+  editor = false,
+) {
   const dir = mkdtempSync(join(tmpdir(), 'autosave-'));
   try {
     const args = [join(import.meta.dirname, 'autosave-baseline.mjs')];
-    for (const list of previous ? [keys, previous] : [keys]) {
-      const path = join(dir, String(args.length));
-      writeFileSync(path, JSON.stringify(list));
-      args.push(path);
-    }
+    if (editor) args.push('--editor');
+    if (keys === '--record') args.push(keys);
+    else
+      for (const list of previous ? [keys, previous] : [keys]) {
+        const path = join(dir, String(args.length));
+        writeFileSync(path, JSON.stringify(list));
+        args.push(path);
+      }
     return spawnSync(process.execPath, args, {
       input: JSON.stringify({
         provisional: false,
@@ -88,26 +97,55 @@ const first = { key: 'lib/autosave.ts#first', outcome: 'killed' };
 const second = { key: 'lib/autosave.ts#second', outcome: 'killed' };
 
 it('行が移動しても同じ変異を検出できれば通す', () => {
-  expect(autosave([first.key], [{ ...first, line: 73 }, second]).status).toBe(0);
+  expect(baseline([first.key], [{ ...first, line: 73 }, second]).status).toBe(0);
 });
 
 it.each(['uncovered', 'survived', 'unreached'])(
   '検出数が同じでも以前の変異が %s なら落とす',
   (outcome) => {
-    const run = autosave([first.key], [{ ...first, outcome }, second]);
+    const run = baseline([first.key], [{ ...first, outcome }, second]);
     expect(run.status).toBe(1);
     expect(run.stderr).toContain(first.key);
   },
 );
 
 it('変異が消えたら基準の更新を求め、実装に残る変異は基準から外せない', () => {
-  expect(autosave([first.key], [second]).status).toBe(1);
-  expect(autosave([second.key], [second], {}, [first.key]).status).toBe(0);
-  expect(autosave([second.key], [first, second], {}, [first.key]).status).toBe(1);
+  expect(baseline([first.key], [second]).status).toBe(1);
+  expect(baseline([second.key], [second], {}, [first.key]).status).toBe(0);
+  expect(baseline([second.key], [first, second], {}, [first.key]).status).toBe(1);
 });
 
 it('部分検査、重複、検査用の変異だけの結果は受け付けない', () => {
-  expect(autosave([first.key], [first], { diffBase: 'HEAD^1' }).status).toBe(1);
-  expect(autosave([first.key], [first, first]).status).toBe(1);
-  expect(autosave([first.key], [{ ...first, probeGuard: true }]).status).toBe(1);
+  expect(baseline([first.key], [first], { diffBase: 'HEAD^1' }).status).toBe(1);
+  expect(baseline([first.key], [first, first]).status).toBe(1);
+  expect(baseline([first.key], [{ ...first, probeGuard: true }]).status).toBe(1);
+});
+
+it('編集画面の両方のファイルで検出した変異を照合し、一方の欠落や差し替えを通さない', () => {
+  const sources = ['app/notes/note-editor.tsx', 'lib/editor-session.ts'];
+  const rows = sources.map((source) => ({ source, key: `${source}#edit`, outcome: 'killed' }));
+  const keys = rows.map((row) => row.key);
+  const run = (results: object[], options = {}) =>
+    baseline(keys, results, { sources, ...options }, undefined, true);
+  expect(run(rows).status).toBe(0);
+  const record = (results: object[]) => baseline('--record', results, { sources }, undefined, true);
+  expect(JSON.parse(record(rows).stdout)).toEqual(keys);
+  expect(
+    record(rows.map((row, i) => (i === 0 ? { ...row, outcome: 'timeout' } : row))).status,
+  ).toBe(1);
+  expect(baseline(keys.slice(1), rows, { sources }, undefined, true).status).toBe(1);
+  expect(run(rows.slice(1)).status).toBe(1);
+  expect(run(rows, { sources: sources.slice(1) }).status).toBe(1);
+  expect(run(rows, { only: keys }).status).toBe(1);
+  expect(run(rows, { gapsOf: 'prior' }).status).toBe(1);
+  for (const outcome of ['timeout', 'setup-error', 'survived', 'unreached']) {
+    const broken = rows.map((row, i) => (i === 0 ? { ...row, outcome } : row));
+    const result = run([
+      ...broken,
+      { source: sources[0], key: `${sources[0]}#other`, outcome: 'killed' },
+    ]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(keys[0]);
+  }
+  expect(baseline(keys.slice(1), rows, { sources }, keys, true).status).toBe(1);
 });
