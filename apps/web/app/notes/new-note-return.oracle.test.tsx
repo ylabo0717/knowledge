@@ -254,13 +254,16 @@ oracleProperty({
   owns: ['app/notes/note-editor.tsx#Editor'],
   law: {
     statement:
-      '保存済みの原稿を再表示すると、別画面で保存した最新の本文から続けられる。添付が未送信のまま開き直した場合も同じ。',
+      '保存済みの原稿を再表示すると、別画面で保存した最新の本文から続けられる。添付が未送信のまま開き直すとその原稿と未送信の件数も引き継ぐ。',
     authority: 'left-editor.test.tsx の添付を残して開き直す例と autosave.ts の shownAgain',
     limits: '本文に未保存の入力はなく、同じ人が別画面で保存した場合。添付の再送は含めない。',
   },
   histories: ['隠した画面に戻る', '添付を残して開き直す'] as const,
   label: (history) => history,
-  model: () => 'ほかの画面の追記',
+  model: (history) => ({
+    本文: 'ほかの画面の追記',
+    未送信: history === '添付を残して開き直す' ? 1 : 0,
+  }),
   driver: async (history, observe) => {
     const { render, view, close } = page();
     const before = { ...BLANK, id: `n-${++notes}`, markdown: '元の本文' };
@@ -290,7 +293,10 @@ oracleProperty({
         leave();
         await render(true, 'u', after);
       }
-      result = view()?.state.doc.toString() ?? null;
+      result = {
+        本文: view()?.state.doc.toString() ?? null,
+        未送信: left.shown ? left.attachments.failed : 0,
+      };
     } catch (error) {
       result = { 例外: String(error) };
     } finally {
@@ -299,13 +305,20 @@ oracleProperty({
     }
     observe('再表示', result);
   },
-  check: (_, trace, expected) => differs('再表示', '最新の本文', trace[0]?.value, expected) ?? pass,
+  check: (_, trace, expected) =>
+    differs('再表示', '最新の本文と未送信の添付', trace[0]?.value, expected) ?? pass,
   calibrations: [
     {
       name: '以前の本文を表示する',
       history: { enumerated: 0 },
-      law: '最新の本文',
-      corrupt: () => [{ checkpoint: '再表示', value: '元の本文' }],
+      law: '最新の本文と未送信の添付',
+      corrupt: change('再表示', { 本文: '元の本文' }),
+    },
+    {
+      name: '未送信の添付を失う',
+      history: { enumerated: 1 },
+      law: '最新の本文と未送信の添付',
+      corrupt: change('再表示', { 未送信: 0 }),
     },
   ],
 });
