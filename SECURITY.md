@@ -86,7 +86,7 @@ In the design and review of knowledge, the scope of protection is determined bas
 
 - Operators have access to the server, database, storage, and `.env`. There is no mechanism to hide data from the operator.
 - Administrators can view other people's private notes and notes with limited visibility from the screen. An audit log entry is recorded every time they view them. Even administrators cannot view other people's drafts or notes in the trash. Webhook and inference server destinations set by administrators can be restricted by operators using `OUTBOUND_ALLOWED_HOSTS`. By default, there are no restrictions on destinations.
-- The ID provider, SMTP server, and inference server for generating embeds configured in knowledge are trusted.
+- The ID provider, SMTP server, and inference server for generating embeddings configured in knowledge are trusted.
 
 `gotenberg`, which converts Office files, and `reader`, which reads attachments, are not trusted. Since they could be compromised by posted files, both services are isolated so they cannot access the database, storage credentials, or external networks.
 

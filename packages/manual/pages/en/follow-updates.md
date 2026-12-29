@@ -35,4 +35,4 @@ Open **Settings** from the menu and find **New notes** under **Email notificatio
 ## Troubleshooting
 
 - If **Following** is empty, there are no new notes from the people or tags you follow yet.
-- If a note is missing from the home page, open **Following and muted** in settings and check whether you've muted the author.
+- If a note is missing from the home page, open **Following and muted** in settings and check whether you've muted the note, any of its tags, or the author.
