@@ -115,9 +115,12 @@ git push origin v1.2.0
 `pull_request` では PR で変更された YAML が動き、環境の参照元は通常 `refs/pull/番号/merge` になる。この参照元を許すと、環境名を指定した別の PR 処理も候補になる。毎回オーナーが処理を確認して承認する方法もあるが、更新ごとの自動レビューを続けるため、認証情報を使う処理は保護された main から `workflow_run` で起動する。
 
 1. 先に [main 側の処理](./.github/workflows/claude-review-main.yml) を取り込む。Actions → Policies ではこのファイルをオーナーの `workflow_run` に限る。Environments に `claude-review` を作り、Selected branches and tags で Branch の `main` だけを許す。タグや PR の参照元、release 環境は使わない。
-2. オーナーが安全な端末で `claude setup-token` により新しく発行し、専用環境に `CLAUDE_CODE_OAUTH_TOKEN` として直接登録する。値や認証画面を貼ったり、旧トークンを Actions で取り出したりしない。
-3. オーナーが同じリポジトリでドラフトの PR を開く。PR 側の `Claude review request` に続く SHA が依頼したコミットを示す。[Actions → Claude review (main)](https://github.com/ylabo0717/knowledge/actions/workflows/claude-review-main.yml) で実行名の PR 番号と SHA が一致するものを開く。`read` と `publish` の成功、PR への投稿、最新のコミットの `review` の成功を確認する。
-4. [同名の秘密情報は環境の値が優先される](https://docs.github.com/en/actions/reference/security/secrets)。環境に値がなくても、リポジトリに旧値があればレビューは動く。環境への登録と動作を確かめたら、リポジトリから旧値を削除し、発行元でも失効させる。保存先が専用環境だけになった後、別の差分でレビューの成功を確かめて移行完了とする。
+2. オーナーが安全な端末で [`claude setup-token`](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token) を実行し、ブラウザで許可する。トークンは端末に表示される。値や認証画面をチャットや Issue に貼ったり、旧トークンを Actions で取り出したりしない。
+3. GitHub の **Settings → Environments → claude-review** を開く。**Environment secrets → Add environment secret** で Name に `CLAUDE_CODE_OAUTH_TOKEN`、Value に発行したトークンを入れ、**Add secret** で保存する。更新時は同じ環境の既存の項目を編集する。
+4. オーナーが同じリポジトリで新しい差分のドラフト PR を出す。[Actions → Claude review (main)](https://github.com/ylabo0717/knowledge/actions/workflows/claude-review-main.yml) で PR 番号と最新の SHA が一致する実行を開く。`read` 内の `anthropics/claude-code-action` の成功、`publish` による PR への投稿、対象 SHA の `review` の成功を確認する。前回と同じ差分で結果が投稿済みなら、Claude の呼び出しを省くので、新しいトークンを検証できない。
+5. [同名の秘密情報は環境の値が優先される](https://docs.github.com/en/actions/reference/security/secrets)。環境に値がなくても、リポジトリに旧値があればレビューは動く。環境への登録とレビューの成功を確かめたら、**Settings → Secrets and variables → Actions** を開く。**Environment secrets** の `claude-review` を残し、**Repository secrets** から旧 `CLAUDE_CODE_OAUTH_TOKEN` だけを削除する。
+6. GitHub から削除しても、発行元のトークンは失効しない。[Claude の設定](https://support.claude.com/en/articles/10310342-how-do-i-log-out-of-all-active-sessions) で **Account → Where you’re logged in** を開き、旧トークンだけを **Log out** する。一覧に出ていなければ **Settings → Claude Code** を確認する。どれが旧トークンか判別できないときは推測で消さない。全セッションからのログアウトは新しいトークンにも影響する。
+7. 保存先が専用環境だけになった後、別の差分で手順4を繰り返す。認証に失敗したら PR はドラフトのままにし、専用環境の登録先と名前を見直す。更新が必要なときも、リポジトリに戻さず専用環境で更新する。
 
 環境はワークフロー名までは制限しない。main に入れる前に、専用環境を使うのが読み取りジョブだけであることを確認する。PR は読むだけで、収集と投稿は main の同じ版を使う。依頼元の成果物やキャッシュは使わない。
 
