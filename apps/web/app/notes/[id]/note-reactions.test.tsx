@@ -60,6 +60,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  window.history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
 });
 
@@ -102,7 +103,7 @@ it('本文の横のブックマークを押すと下のボタンもそろい、�
     'ブックマークしました',
   );
   // 読み上げだけの文なので、見えないリンクに Tab で止まらせない
-  expect(document.querySelector('aside a')).toBeNull();
+  expect(document.querySelector('aside [role=status] a')).toBeNull();
 });
 
 it('いいねできない人には、本文の下に数だけを出し、ボタンはどこにも出さない', async () => {
@@ -128,4 +129,29 @@ it('本文の横で続けて失敗したら、重ならないよう、後に押�
   expect(alerts()).toEqual([expect.stringContaining('ブックマークできませんでした')]);
   await press(inSide('いいね'));
   expect(alerts()).toEqual([expect.stringContaining('いいねできませんでした')]);
+});
+
+it('本文の横からコメント欄に移れる。読み込み中は件数を出さない', () => {
+  const link = document.querySelector('aside a');
+  expect(link?.getAttribute('href')).toBe('#note:comments');
+  expect(link?.textContent).toBe('コメント');
+});
+
+it('ノートのリンクには、開いていたコメントや見出しを含めない', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  window.history.replaceState(null, '', '/notes/n?comment=c#section');
+  await press(inSide('ノートのリンクをコピー'));
+  expect(writeText).toHaveBeenCalledWith(`${location.origin}/notes/${id}`);
+  expect(document.querySelector('aside')?.textContent).toContain('コピーしました');
+});
+
+it('リンクをコピーできなければ、ノートの URL を表示し、次の操作で消す', async () => {
+  vi.stubGlobal('navigator', {});
+  await press(inSide('ノートのリンクをコピー'));
+  const alert = () => document.querySelector('aside [role=alert]')?.textContent;
+  expect(alert()).toContain(`${location.origin}/notes/${id}`);
+  notes.bookmark.mockResolvedValue({ bookmarked: true });
+  await press(inSide('ブックマーク'));
+  expect(alert()).toBeUndefined();
 });

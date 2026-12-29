@@ -91,6 +91,18 @@ async function rowsOf(over: Partial<Draft>) {
   ]);
 }
 
+it('公開前の保存でログインが切れたら、確認画面から別のタブでログインできる', async () => {
+  const state = unpublished();
+  await show(state);
+  await press('公開設定へ');
+  await show({
+    ...state,
+    status: { kind: 'error', message: 'ログインし直してください', loginRequired: true },
+  });
+  const link = document.querySelector('[role=dialog] [role=alert] a[href="/login"]');
+  expect(link?.getAttribute('target')).toBe('_blank');
+});
+
 it.each(['ambiguous', 'unavailable'])(
   'タイトルだけでは決まらないリンクは公開前に選び方を知らせる %s',
   async (reason) => {

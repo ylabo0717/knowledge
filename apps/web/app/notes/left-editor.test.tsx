@@ -472,6 +472,19 @@ describe('食い違いのまま、ほかの画面がさらに書いた', () => {
     api.update.mockImplementation(accept);
   };
 
+  it('別の下書きに保存するときにログインが切れたら、手元の原稿を残してログインへのリンクを出す', async () => {
+    await disagree();
+    await page(server);
+    api.create.mockRejectedValueOnce(new ORPCError('UNAUTHORIZED', { defined: true, status: 401 }));
+    await press('別の下書きに保存');
+    expect(doc()).toBe('一 A');
+    expect(document.body.textContent).toContain('別の下書きに保存できませんでした');
+    expect(document.querySelector('[role=alert] a[href="/login"]')?.getAttribute('target')).toBe(
+      '_blank',
+    );
+    await press('最新の内容を読み込む');
+  });
+
   it('戻ってきたら、いまの内容との差を出す', async () => {
     await disagree();
     await page(server);

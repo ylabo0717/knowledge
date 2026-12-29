@@ -114,7 +114,7 @@ export const numberCell = `${cell} whitespace-nowrap text-right tabular-nums`;
 export const ownNotesShortcut =
   'flex items-center gap-2 rounded-control px-3 py-1.5 font-semibold text-accent no-underline transition-colors hover:bg-bg hover:no-underline';
 
-/** 本文の横のいいね・ブックマーク（side-reactions.tsx）がうまくいかなかったわけ。広い画面ではボタンの右、狭い画面ではボタンの並びの上に、画面の幅に収めて浮かべる */
+/** 本文の横でノートを操作したときに失敗の理由を示す（side-reactions.tsx）。広い画面ではボタンの右、狭い画面ではボタンの並びの上に、画面の幅に収めて浮かべる */
 export const sideAlert =
   'absolute m-0 w-64 rounded-control border border-border bg-bg px-3 py-2 text-danger text-meta shadow-md max-lg:bottom-full max-lg:left-0 max-lg:mb-3 max-lg:max-w-[calc(100vw-2rem)] max-lg:box-border lg:top-0 lg:left-full lg:ml-2';
 

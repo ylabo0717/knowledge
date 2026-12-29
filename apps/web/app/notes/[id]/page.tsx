@@ -58,6 +58,7 @@ import { UnavailableFiles } from '../unavailable-files';
 import { AddToBook } from './add-to-book';
 import { Backlinks, BacklinksJump } from './backlinks';
 import { BookPager, BookStrip } from './book-nav';
+import { CommentCountScope } from './comment-count';
 import { Comments } from './comments';
 import { Connections } from './connections';
 import { DraftLinks, draftLinksForPage } from './draft-links';
@@ -96,7 +97,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * 持ち主のほかの人には、履歴と並べて「ミュート」を出し、このノートをトップと自分への通知から除けるようにする（MuteNoteButton）。
  * 持ち主が「この情報は古い」とした（OutdatedButton）ノートにはそのことを、なければ最終更新から 1 年以上たったノートに何年以上たって
  * いるかを、題の周りと本文の間に出す（だれにでも）。
- * 本文の横にいいねとブックマークをいつも見せ（SideReactions）、本文の下に、いいね、書いた人の自己紹介（書いていれば）、コメント、このノートへリンクしている読めるノートを出す（リンクがなければ何も出さない）。
+ * 本文の横にはいいね・コメント欄へのリンク・ブックマーク・リンクのコピーを置く（SideReactions）。書いた人は右側、狭い画面では本文の下に出す。
+ * 本文の下にはいいね、コメント、このノートへリンクしている読めるノートを出す（リンクがなければ何も出さない）。
  * 本から開いたとき（?book=）は、本の目次（NoteToc と BookStrip）と前後のノートへのリンク（BookPager）を出す。
  * その本が読めないか、このノートが入っていなければ、本から開いていないときと同じに出す。
  * コメントとこのノートへのリンクは本文を待たずに後から出し、遅れても取れなくても本文と目次から読み始められる（取れなければその欄だけで読み込み直す）。
@@ -124,11 +126,11 @@ export default function NotePage({
     // 面と目次を合わせた幅（--page-width）が真ん中に来るよう、左の余白を決めて面を左へ寄せる。寄せないと、xl の下限の幅（1280px）では目次が画面の右からはみ出す。
     // 相対位置（left）でずらすと、Firefox はずらす前の目次の位置まで横に送れるようにするので、余白で寄せる。
     // 目次があるかは中身が届くまでわからず、あるときだけ寄せると読み込みが終わった瞬間に面が跳ぶので、目次がなくてもいつも寄せる。
-    // 狭い画面では、左下に浮かぶいいねとブックマークが記事の終わりを隠さないよう、下を空ける。
+    // 狭い画面では、左下に浮かぶボタンが記事の終わりを隠さないよう、下を空ける。
     // HTML だけの記事は面を広げて真ん中に置くので、寄せない（globals.css の .html-embed）
     <main
       data-layout="note"
-      className="relative max-lg:mb-20 xl:not-has-[.note-body[data-heading-links]>.html-embed:only-child]:ml-[calc((100%-var(--page-width))/2)]"
+      className="relative max-lg:mb-28 xl:not-has-[.note-body[data-heading-links]>.html-embed:only-child]:ml-[calc((100%-var(--page-width))/2)]"
     >
       <ClientMessages
         names={[
@@ -168,10 +170,12 @@ export default function NotePage({
           'Visibility',
         ]}
       >
-        <QuoteScope>
-          {/* コメントの書きかけを、開き直しても残す */}
-          <SkeletonWhenSlow kind="note" keepsInput content={NoteView({ params, searchParams })} />
-        </QuoteScope>
+        <CommentCountScope>
+          <QuoteScope>
+            {/* コメントの書きかけを、開き直しても残す */}
+            <SkeletonWhenSlow kind="note" keepsInput content={NoteView({ params, searchParams })} />
+          </QuoteScope>
+        </CommentCountScope>
       </ClientMessages>
     </main>
   );
@@ -256,7 +260,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
     bookId === null ? null : findForPage(here, sectionData(api.books.get({ id: bookId })));
   // 読む人。この端末に残す読み位置とコメントの下書きを、その人の分だけ読み書きする。取れなければ、読み位置を使わず、コメントの欄を読み込み直させる
   const me = sectionForPage(here, api.me.get());
-  // 記事の終わりの「書いた人」。後から足すとコメントの位置が動く（通知から来た人が読んでいる行がずれる）ので、本文と並べて取って待つ。
+  // 「書いた人」。狭い画面で本文の下に後から足すとコメントの位置が動く（通知から来た人が読んでいる行がずれる）ので、本文と並べて取って待つ。
   // 取れなければ出さない
   const authorProfile = sectionForPage(here, api.users.get({ handle: current.author.handle }));
   const findFile = (fileId: string) => cardApi.attachments.get({ id: fileId });
@@ -271,6 +275,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
     reader,
     author,
     opened,
+    follows,
   ] = await Promise.all([
     published,
     body,
@@ -286,6 +291,10 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
     me,
     authorProfile,
     opening,
+    // 自分の記事や無効になった人にはフォローを出さない。状態が取れないときは紹介だけを出す
+    current.permissions.manage || current.author.disabled
+      ? null
+      : sectionForPage(here, api.me.follows.list()),
   ]);
   const book = opened && openBook(opened, note.id);
   const ai = aiLabel(note);
@@ -300,8 +309,8 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
 
   return (
     <ReadingView initial={reading}>
-      {/* 記事だけを白い面に載せ、コメントとこのノートへのリンクは、その下の地に置く。最後の部品の下の間隔は、面の余白と重なるので消す */}
-      <div className="surface *:last:mb-0">
+      {/* 記事だけを白い面に載せ、コメントとこのノートへのリンクは、その下の地に置く。面の下端に余白が重ならないよう、本文の下の部品は上だけ間隔を空ける */}
+      <div className="surface">
         {book && <BookStrip book={book} />}
         {/* 題の周り（題・書いた人・操作・タグ）は、下の線で本文と分ける */}
         <header className="mb-8 border-b border-b-border pb-6">
@@ -487,40 +496,54 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
               hasToc={toc.length > 0}
             />
           )}
-          {sideToc && <NoteToc items={toc} book={book} />}
-          <ReadingBody
-            id={BODY_ID}
-            headingLinks
-            html={addConnectionButtons(
-              markUnavailableImages(html, unavailable, words.cards, words.locale),
-              note.revision === current.revision ? found : null,
-              tConnections,
-              words.locale,
-            )}
-            lang={bodyLang((await published).html)}
-            previews={previews}
-          />
-          {note.acceptsComments && <QuoteButton revision={note.revision} />}
-          <Connections id={note.id} revision={note.revision} />
-          <HeadingLinks id={note.id} revision={note.revision} />
-          {/* 本文の下の操作は、読み終えたところに置く淡い面にまとめる。役割で行を分け、上の行は書いた人に届く反応（いいね。質問や感想は下のコメント）、
+          <NoteToc
+            items={toc}
+            book={book}
+            author={
+              author !== null &&
+              author.id === note.author.id && (
+                <NoteAuthor
+                  user={author}
+                  inherited={note.inherited}
+                  readerId={reader?.id}
+                  follows={follows}
+                />
+              )
+            }
+          >
+            <ReadingBody
+              id={BODY_ID}
+              headingLinks
+              html={addConnectionButtons(
+                markUnavailableImages(html, unavailable, words.cards, words.locale),
+                note.revision === current.revision ? found : null,
+                tConnections,
+                words.locale,
+              )}
+              lang={bodyLang((await published).html)}
+              previews={previews}
+            />
+            {note.acceptsComments && <QuoteButton revision={note.revision} />}
+            <Connections id={note.id} revision={note.revision} />
+            <HeadingLinks id={note.id} revision={note.revision} />
+            {/* 本文の下の操作は、読み終えたところに置く淡い面にまとめる。役割で行を分け、上の行は書いた人に届く反応（いいね。質問や感想は下のコメント）、
           下の行は自分用の保存（ブックマーク）。どちらもボタンの隣に、だれに届くかを書く */}
-          <div className="my-12 grid gap-4 rounded-card bg-canvas px-5 py-6">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <LikeButton place="bottom" />
+            <div className="mt-12 grid gap-4 rounded-card bg-canvas px-5 py-6">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <LikeButton place="bottom" />
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <BookmarkButton
+                  id={note.id}
+                  target={target}
+                  initial={note.bookmarked}
+                  place="note-bottom"
+                />
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <BookmarkButton
-                id={note.id}
-                target={target}
-                initial={note.bookmarked}
-                place="note-bottom"
-              />
-            </div>
-          </div>
+            {book && <BookPager book={book} />}
+          </NoteToc>
         </LikeScope>
-        {book && <BookPager book={book} />}
-        {author !== null && <NoteAuthor user={author} inherited={note.inherited} />}
       </div>
       <div className="px-4">
         <section aria-labelledby={COMMENTS_ID} className="mt-6 mb-12">

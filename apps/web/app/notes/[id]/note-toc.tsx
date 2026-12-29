@@ -1,7 +1,14 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { type MouseEvent, type RefObject, useEffect, useRef, useState } from 'react';
+import {
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   Dialog,
   DialogClose,
@@ -46,20 +53,34 @@ type OnSelect = (event: MouseEvent<HTMLAnchorElement>, anchor: string) => void;
  * 本から開いたとき（book）は、右の目次を本の目次にし、いま読んでいるノートの項目の下にこのノートの目次を入れる。
  * 狭い画面の本の目次は、題の上に別に置く（BookStrip）
  */
-export function NoteToc({ items, book }: { items: TocItem[]; book: OpenBook | null }) {
+export function NoteToc({
+  items,
+  book,
+  author,
+  children,
+}: {
+  items: TocItem[];
+  book: OpenBook | null;
+  author?: ReactNode;
+  children?: ReactNode;
+}) {
   const [current, select] = useCurrentAnchor(items);
   return (
     <>
       {items.length > 0 && <InlineToc items={items} current={current} select={select} />}
-      {/* 読む画面の面とその下の欄を合わせた高さにし、その中で目次を上に残す */}
-      <aside className="absolute top-0 left-full ml-6 hidden h-full w-56 xl:block xl:html-only:hidden">
-        <SideToc
-          book={book}
-          items={items}
-          current={current}
-          onSelect={(_, anchor) => select(anchor)}
-        />
-      </aside>
+      {children}
+      {/* 広い画面では記事の右に書いた人と目次を並べ、目次だけを上に残す。狭い画面と HTML だけの記事では、書いた人を本文の下に置く */}
+      <div className="contents xl:absolute xl:top-0 xl:left-full xl:ml-6 xl:block xl:h-full xl:w-56 xl:html-only:contents">
+        {author}
+        {(items.length > 0 || book !== null) && (
+          <SideToc
+            book={book}
+            items={items}
+            current={current}
+            onSelect={(_, anchor) => select(anchor)}
+          />
+        )}
+      </div>
     </>
   );
 }
@@ -163,7 +184,7 @@ function SideToc({
   }, [current]);
   const list = <TocList items={items} current={current} onSelect={onSelect} />;
   return (
-    <div className="sticky top-20 flex max-h-[calc(100vh-7rem)] flex-col items-start gap-3">
+    <aside className="sticky top-20 mt-6 hidden max-h-[calc(100vh-7rem)] flex-col items-start gap-3 first:mt-0 xl:flex xl:html-only:hidden">
       <nav
         ref={pane}
         aria-label={book === null ? t('title') : tBook('contents')}
@@ -187,7 +208,7 @@ function SideToc({
       </nav>
       {/* 開いた面が本文に重なりすぎないよう、右（目次の側）へ開く */}
       <ReadingSettingsButton align="start" />
-    </div>
+    </aside>
   );
 }
 
@@ -252,11 +273,11 @@ function TocDialog({
     >
       <div
         data-toc-button
-        className="fixed right-4 bottom-4 z-10 mb-(--corner-height) rounded-control shadow-md typing:hidden xl:hidden"
+        className="fixed right-4 bottom-4 z-10 mb-(--corner-height) rounded-control shadow-md typing:hidden max-sm:right-[8px] max-sm:[&>button]:size-[44px] max-sm:[&>button]:min-h-0 max-sm:[&>button]:p-0 xl:hidden"
       >
         <DialogTrigger>
           <TocIcon />
-          {t('title')}
+          <span className="max-sm:sr-only">{t('title')}</span>
         </DialogTrigger>
       </div>
       <DialogContent
@@ -381,6 +402,7 @@ function useCurrentAnchor(items: TocItem[]): [string | undefined, (anchor: strin
   const [current, setCurrent] = useState<string>();
   const update = useRef(() => {});
   useEffect(() => {
+    if (items.length === 0) return;
     let frame = 0;
     const measure = () => {
       cancelAnimationFrame(frame);

@@ -17,6 +17,7 @@ vi.mock('../../../lib/api', () => ({ browserApi: { comments } }));
 import type { CommentThread, NoteComment } from '../../../lib/api';
 import { attachmentMarkdown } from '../../../lib/file-paste';
 import { COMMENTS_ID } from '../../../lib/note-sections';
+import { CommentCountScope, CommentJump } from './comment-count';
 import { Comments } from './comments';
 
 const comment = (id: string, parentId: string | null = null): NoteComment => ({
@@ -331,4 +332,32 @@ describe('コメントのリンクで開く', () => {
     await show('c-1');
     expect(landed).toEqual([]);
   });
+});
+
+it('本文の横に返信を含む件数を出す。削除の印は数えず、読み直したら更新する', async () => {
+  const render = (initial: CommentThread[] | null) =>
+    act(async () =>
+      root.render(
+        <WithMessages>
+          <CommentCountScope>
+            <CommentJump />
+            <Comments
+              noteId="n-1"
+              initial={initial}
+              acceptsComments={false}
+              writer={{ userId: 'u-1', editorMode: 'source', fileMaxMib: 100 }}
+            />
+          </CommentCountScope>
+        </WithMessages>,
+      ),
+    );
+  const count = () =>
+    document.querySelector('a[href="#note:comments"] [aria-hidden="true"]:not(svg)')?.textContent;
+  await render(null);
+  expect(count()).toBeUndefined();
+  comments.list.mockResolvedValue({ comments: threads });
+  await press('再読み込み');
+  expect(count()).toBe('3');
+  await render([]);
+  expect(count()).toBe('0');
 });

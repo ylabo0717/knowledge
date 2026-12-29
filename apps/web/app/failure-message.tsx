@@ -9,11 +9,17 @@ import { textLink } from './styles';
  * 重要な操作の前の本人確認（ApiErrors.RECENT_LOGIN_REQUIRED）なら、ログイン中でも開けるようにして添える。
  * 書きかけの入力を失わず、戻ってもう一度押せるよう、別のタブで開く
  */
-export function FailureMessage({ children }: { children: string }) {
+export function FailureMessage({
+  children,
+  loginRequired,
+}: {
+  children: string;
+  loginRequired?: boolean;
+}) {
   const t = useTranslations('ApiErrors');
   const common = useTranslations('Common');
   const confirm = children.includes(t('RECENT_LOGIN_REQUIRED'));
-  if (!confirm && !children.includes(t('UNAUTHORIZED'))) return children;
+  if (!loginRequired && !confirm && !children.includes(t('UNAUTHORIZED'))) return children;
   return (
     <>
       {children}{' '}

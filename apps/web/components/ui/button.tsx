@@ -6,7 +6,7 @@ import type { ComponentProps } from 'react';
 export type ButtonTone = 'default' | 'primary' | 'danger' | 'ghost';
 /**
  * small はコメントの「返信」「編集」「削除」。
- * icon はアイコンだけの丸いボタン（一覧のカードのブックマーク）、icon-large はその大きいもの（読む画面の本文の横のいいねとブックマーク）。名前は読み上げだけの文字（sr-only）で付ける
+ * icon はアイコンだけの丸いボタン（一覧のカードのブックマーク）、icon-large はその大きいもの（ノートを読む画面で本文の横に並ぶ操作）。名前は読み上げだけの文字（sr-only）で付ける
  */
 export type ButtonSize = 'default' | 'small' | 'icon' | 'icon-large';
 

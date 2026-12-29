@@ -47,6 +47,7 @@ import { sharingFiles, withCommentCards } from '../../../lib/body-cards';
 import type { CommentQuote } from '../../../lib/body-quote';
 import { bodyLang } from '../../../lib/body-words';
 import { type OpenForm, withOpenForms } from '../../../lib/comment-forms';
+import { commentLinkPath } from '../../../lib/comment-link';
 import { commentErrorText, commentSaver, commentSender } from '../../../lib/comment-sender';
 import { commentAiLabel, userPath } from '../../../lib/note-display';
 import { commentAnchor } from '../../../lib/note-sections';
@@ -60,12 +61,8 @@ import { MarkdownEditor, type MarkdownEditorHandle } from '../../notes/markdown-
 import { NoteBody } from '../../notes/note-body';
 import { actions, aiBadge, hint, noteMeta } from '../../styles';
 import { UserAvatar } from '../../user-avatar';
-import {
-  CommentLanding,
-  CopyCommentLink,
-  CopyLinkFailed,
-  useCopyCommentLink,
-} from './comment-link';
+import { useCommentCount } from './comment-count';
+import { CommentLanding, CopyCommentLink, CopyLinkFailed, useCopyLink } from './comment-link';
 import { CommentLikeButton, useCommentLikes } from './like-button';
 import { CommentQuotation, useQuote } from './quote-comment';
 import { SectionRetry, useSection } from './section';
@@ -239,6 +236,7 @@ function CommentsOf({ noteId, initial, acceptsComments, writer, linked = null }:
       words,
     ),
   );
+  useCommentCount(threads);
   const [forms, setForms] = useState<readonly OpenForm[]>([]);
   /** 済んだ操作の読み上げ。続けて同じ操作をしても読み上げるよう、読み直す前に空にする */
   const [done, setDone] = useState('');
@@ -426,7 +424,7 @@ function CommentItem({
   const { authorName, formatDateTime } = useNoteWords();
   const { opened, open, close } = useOpenForm('edit', comment.id);
   const likes = useCommentLikes(comment);
-  const link = useCopyCommentLink(noteId, comment.id);
+  const link = useCopyLink(commentLinkPath(noteId, comment.id));
   const editButton = useRef<HTMLButtonElement>(null);
   /** 編集の欄を閉じ、フォーカスを開いたボタンへ戻す */
   const closeEditor = () => {

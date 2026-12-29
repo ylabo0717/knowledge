@@ -4,7 +4,7 @@ import { shots } from './shots.ts';
 shots('react', async ({ page, writer, main, t, sample, notes, shoot }) => {
   const [, , id] = notes;
   const { question, welcome } = sample.comments;
-  await page.setViewportSize({ width: 900, height: 1400 });
+  await page.setViewportSize({ width: 900, height: 1660 });
   await page.goto(`/notes/${id}`);
   const comments = main.getByRole('region', { name: t.Note.comments });
   await comments.getByRole('textbox', { name: t.Comments.label }).fill(question);
@@ -20,6 +20,7 @@ shots('react', async ({ page, writer, main, t, sample, notes, shoot }) => {
   await shoot('reply', comments, [comments.getByRole('button', { name: t.Comments.reply })]);
 
   // 選んだあとに画面が動くとボタンが消えるので、開き直して一番上から撮る（再読み込みは、前の位置まで送り直す）
+  await page.setViewportSize({ width: 900, height: 820 });
   await page.goto(`/notes/${id}`);
   await main.locator('.note-body li').first().selectText();
   await shoot('quote', page.locator('body'), [

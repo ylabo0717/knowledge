@@ -125,7 +125,7 @@ export type NotificationMails = InferSchemaOutput<typeof notificationMails>;
 export type Introduction = InferSchemaOutput<typeof introduction>;
 /** 人のページの「あなたとの接点」の 1 つ */
 export type CommonGroundItem = InferSchemaOutput<typeof commonGroundItem>;
-/** 人のページと、記事の終わりの「書いた人」に出す人 */
+/** 人のページと、ノートの「書いた人」に出す人 */
 export type UserProfile = InferSchemaOutput<typeof userProfile>;
 export type FeedItem = InferSchemaOutput<typeof feedItem>;
 export type MyFollows = InferSchemaOutput<typeof myFollows>;
