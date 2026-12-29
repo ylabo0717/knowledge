@@ -220,7 +220,7 @@ export function revisionSessionSpec(
   /**
    * 過去の版に戻す（restoreRevision）。開いている人のセッションを割り込みの版にして閉じ、戻した内容を戻した人の版にする。
    * 版 1 の本文番号が下書きと同じなら何も書かない（unchanged）。違えば書き換えに新しい番号を振る。
-   * トークンの書き込みの取り消しは、全版をそのトークンが書いた場合を選び、空の本文（0）に戻す。
+   * トークンの書き込みを取り消して本文を空にする場合も、書き換えに新しい番号を振る。
    */
   function restore(s: State, author: Writer, target: 'first' | 'empty') {
     if (target === 'first' && s.note.body === s.revisions[0]) return { state: s, broken: [] };
