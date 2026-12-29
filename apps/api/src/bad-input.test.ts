@@ -667,7 +667,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     file,
   };
   const overrides: Record<string, Record<string, unknown>> = {
-    'POST /me/notes.zip': { id: [mine.id] },
+    'POST /me/notes.zip': { id: [mine.id], version: [String(mine.version)] },
     'POST /auth/login': { code: deps.mailer.sent.at(-1)?.text.match(/\d{6}/)?.[0] },
     'POST /auth/login-link': {
       token: await deps.loginCodes.issueLink('alice@example.com', new Date('9999-01-01')),
@@ -718,7 +718,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     // 並びは noteIds か outline のどちらか 1 つで送る。題を持つ outline を送る
     'POST /books': { noteIds: undefined },
     'PATCH /books/{id}': { id: books[1]?.id, 'if-match': '"1"', noteIds: undefined },
-    'DELETE /books/{id}': { id: books[2]?.id },
+    'DELETE /books/{id}': { id: books[2]?.id, 'if-match': '"1"' },
     'GET /books': { author: 'alice' },
     'GET /manual/{slug}': { slug: 'getting-started' },
     'PATCH /comments/{id}': { id: comment.id },

@@ -444,6 +444,7 @@ export const draftItem = noteDraft
  */
 export const ownNote = noteDraft
   .pick({
+    version: true,
     id: true,
     title: true,
     tags: true,
@@ -2531,6 +2532,8 @@ export const bookVisibility = z.enum(['public', 'private']);
 
 /** 一覧に並べる本 */
 export const bookSummary = z.object({
+  /** 更新のたびに増えるバージョン番号。更新の If-Match に送る */
+  version: z.number().int(),
   id: z.string(),
   title: z.string(),
   /** 付けていなければ null */
@@ -2554,8 +2557,6 @@ export const bookEntry = z.discriminatedUnion('kind', [
 
 /** 本。いまあるノートを読む順に並べたもの */
 export const book = bookSummary.extend({
-  /** 更新のたびに増えるバージョン番号。更新の If-Match に送る */
-  version: z.number().int(),
   /** 要求した人が読めるノートを、読む順に */
   notes: z.array(noteSummary),
   /**
@@ -4277,7 +4278,7 @@ export const contract = {
         path: '/notes/{id}/revisions/{number}',
         summary: '版の全文と差分',
         description:
-          '版の全文を返す。読める版と charsAdded・charsRemoved は一覧（GET /notes/{id}/revisions）と同じで、ほかの人が見せていない版を読むと、ない版と同じく 404。diff に版の番号を付けると、その版からこの版への行ごとの差分と、その版の題を diff に添える。比べる版も一覧に並ぶ版に限り、ほかの人がこの版の 1 つ前の版と比べるときは、一覧で 1 つ前に並ぶ版の番号を付ける。差分は変わった行の数が最も少なくなるように探すが、長い本文が大きく違うと探すのをやめ、変わった範囲をすべて消してすべて足したものとして返す。比べる版がないか読めなければ 404。閲覧としては記録しない',
+          '版の全文を返す。読める版と charsAdded・charsRemoved は一覧（GET /notes/{id}/revisions）と同じで、ほかの人が見せていない版を読むと、ない版と同じく 404。diff に版の番号を付けると、その版からこの版への行ごとの差分と、その版の題とタグを diff に添える。比べる版も一覧に並ぶ版に限り、ほかの人がこの版の 1 つ前の版と比べるときは、一覧で 1 つ前に並ぶ版の番号を付ける。差分は変わった行の数が最も少なくなるように探すが、長い本文が大きく違うと探すのをやめ、変わった範囲をすべて消してすべて足したものとして返す。比べる版がないか読めなければ 404。閲覧としては記録しない',
         tags: ['revisions'],
       })
       .errors({
@@ -4302,6 +4303,7 @@ export const contract = {
               base: z.number().int(),
               /** 比べた版の題 */
               title: z.string(),
+              tags: revision.shape.tags,
               lines: z.array(diffLine),
             })
             .optional(),
@@ -4699,18 +4701,26 @@ export const contract = {
       .route({
         method: 'DELETE',
         path: '/books/{id}',
+        inputStructure: 'detailed',
         successStatus: 204,
         summary: '本の削除',
         description:
-          '作った人だけができる（公開の本なら、ほかの人は 403）。入れたノートは消えない。本にゴミ箱はなく、元に戻せない',
+          '作った人だけができる（公開の本なら、ほかの人は 403）。入れたノートは消えない。本にゴミ箱はなく、元に戻せない。If-Match に確認した版を送る。版が違うときは 409、指定がなければ 428 で削除しない',
         tags: ['books'],
       })
       .errors({
         UNAUTHORIZED: errors.UNAUTHORIZED,
         FORBIDDEN: errors.FORBIDDEN,
         BOOK_NOT_FOUND: errors.BOOK_NOT_FOUND,
+        PRECONDITION_REQUIRED: errors.PRECONDITION_REQUIRED,
+        CONFLICT: { status: 409, message: errors.CONFLICT.message },
       })
-      .input(z.object({ id: z.string() }))
+      .input(
+        z.object({
+          params: z.object({ id: z.string() }),
+          headers: z.object({ 'if-match': versionTag.optional() }),
+        }),
+      )
       .output(z.void()),
   },
 
@@ -6609,21 +6619,23 @@ export type Contract = typeof contract;
  * GET /notes/{id}.md の契約。応答が JSON でなく oRPC の手続きにしない（apps/api の note-markdown.ts が受ける）ので contract には入れず、
  * 認証の条件とエラーと OpenAPI の文書をここから作る
  */
+export const markdownRevision = revisionNumber.optional();
 export const noteMarkdown = reader
   .route({
     method: 'GET',
     path: '/notes/{id}.md',
-    summary: 'ノートの Markdown の原文（公開中の版）',
+    summary: 'ノートの Markdown の原文（版を指定可能）',
     description:
-      '公開中の版の Markdown の原文だけを text/markdown で返す。AI やスクリプトが本文をそのまま読むためのもの。読める範囲・認証・閲覧の記録は GET /notes/{id} と同じ',
+      'Markdown の原文だけを text/markdown で返す。revision を省くと公開中の版、指定すると変更履歴で読めるその版だけを返す。AI やスクリプトが本文をそのまま読むためのもの。読める範囲・認証・閲覧の記録は GET /notes/{id} と同じ',
     tags: ['notes'],
   })
   .errors({
     UNAUTHORIZED: errors.UNAUTHORIZED,
     FORBIDDEN: errors.FORBIDDEN,
     NOT_FOUND: errors.NOT_FOUND,
+    BAD_REQUEST: { status: 400, message: 'バージョン番号が正しくありません' },
   })
-  .input(z.object({ id: z.string() }))
+  .input(z.object({ id: z.string(), revision: markdownRevision }))
   .output(z.file().mime('text/markdown'));
 
 /**
@@ -6647,14 +6659,25 @@ export const notesZip = adminOnly
 export const OWN_EXPORT_SELECTION_MAX = 1000;
 export const ownExportInput = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('all') }),
-  z.strictObject({
-    mode: z.literal('selected'),
-    id: z
-      .array(z.uuid().toLowerCase())
-      .min(1)
-      .max(OWN_EXPORT_SELECTION_MAX)
-      .refine((ids) => new Set(ids).size === ids.length),
-  }),
+  z
+    .strictObject({
+      mode: z.literal('selected'),
+      id: z
+        .array(z.uuid().toLowerCase())
+        .min(1)
+        .max(OWN_EXPORT_SELECTION_MAX)
+        .refine((ids) => new Set(ids).size === ids.length),
+      version: z
+        .array(
+          z
+            .string()
+            .regex(/^(0|[1-9]\d*)$/)
+            .max(10),
+        )
+        .max(OWN_EXPORT_SELECTION_MAX)
+        .optional(),
+    })
+    .refine(({ id, version }) => version === undefined || id.length === version.length),
 ]);
 
 export const ownNotesZip = sessionOnly
@@ -6662,7 +6685,7 @@ export const ownNotesZip = sessionOnly
     method: 'POST',
     path: '/me/notes.zip',
     summary: '自分のノートと添付ファイルの書き出し（ZIP）',
-    description: `ログインのセッションで、本人が所有するノートの最後に保存した下書きを書き出す。公開範囲を問わず未公開のノートも含み、ゴミ箱と他人のノートは除く。フォームで mode=all なら全部、mode=selected なら id を選んだ数だけ繰り返す（1〜${OWN_EXPORT_SELECTION_MAX} 件、重複不可）。選んだノートに対象外のものがあれば 404。ノートごとにフォルダーを分け、README.md と読める添付ファイルを入れる。書き出しを監査ログに残す`,
+    description: `ログインのセッションで、本人が所有するノートの最後に保存した下書きを書き出す。公開範囲を問わず未公開のノートも含み、ゴミ箱と他人のノートは除く。フォームで mode=all なら全部、mode=selected なら id を選んだ数だけ繰り返す（1〜${OWN_EXPORT_SELECTION_MAX} 件、重複不可）。version を id と同じ順に同じ数だけ渡すと、下書きが変わったときは 409。対象外のものがあれば 404。README.md の draft_version は下書きのバージョン、published_revision は公開中の版、publication_state は未公開（unpublished）、公開版と一致（published）、未公開の変更あり（changed）。ノートごとにフォルダーを分け、README.md と読める添付ファイルを入れる。書き出しを監査ログに残す`,
     tags: ['me'],
   })
   .errors({
@@ -6670,6 +6693,11 @@ export const ownNotesZip = sessionOnly
     FORBIDDEN: errors.FORBIDDEN,
     NOT_FOUND: errors.NOT_FOUND,
     BAD_REQUEST: { status: 400, message: '書き出すノートの指定が正しくありません' },
+    CONFLICT: {
+      status: 409,
+      message:
+        '選んだノートが更新されました。一覧を再読み込みし、更新されたノートを選び直してください。',
+    },
   })
   .input(ownExportInput)
   .output(z.file().mime('application/zip'));

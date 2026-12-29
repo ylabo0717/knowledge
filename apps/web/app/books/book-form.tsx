@@ -7,6 +7,7 @@ import {
   bookVisibility,
   NOTE_TITLE_MAX_LENGTH,
 } from '@knowledge/contract';
+import { safe } from '@orpc/client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -29,6 +30,7 @@ import { Textarea } from '../../components/ui/textarea';
 import { type Book, browserApi, type NoteSummary } from '../../lib/api';
 import { useApiErrorText } from '../../lib/api-error-message';
 import { type BookSaved, bookSaver } from '../../lib/book-saver';
+import { changedSelection } from '../../lib/book-selection';
 import { type BookRow, type BookRowNote, bookPath, bookRows } from '../../lib/books';
 import { type PendingMove, startMove } from '../../lib/pending-move';
 import { requestFailure } from '../../lib/request-failure';
@@ -59,7 +61,7 @@ export function BookForm({
   const { displayTitle, joinTags: joinNames } = useNoteWords();
   const errorText = useApiErrorText();
   const router = useRouter();
-  const [save] = useState(() =>
+  const [saver] = useState(() =>
     bookSaver(browserApi.books, book, userId, () => crypto.randomUUID()),
   );
   const [emoji, setEmoji] = useState(book?.emoji ?? null);
@@ -155,7 +157,25 @@ export function BookForm({
     }
     move.current = startMove();
     setPending(true);
-    const result = await save({
+    // 本には章の版を固定しない。保存の直前までの変更だけを確かめ、その後の再公開には追従する。
+    const { data: stale, error: readError } = await safe(
+      changedSelection(
+        noteRows.flatMap((row) => (row.note ? [row.note] : [])),
+        saver.savedNoteIds(),
+        (id) => browserApi.notes.get({ id, format: 'none' }),
+      ),
+    );
+    if (readError || stale) {
+      move.current = null;
+      setPending(false);
+      setError(
+        stale
+          ? t('noteChanged', { title: displayTitle(stale.title) })
+          : requestFailure(readError, t('noteCheckFailed'), errorText).message,
+      );
+      return;
+    }
+    const result = await saver.save({
       title,
       emoji,
       description: String(data.get('description') ?? ''),
@@ -309,14 +329,17 @@ export function BookForm({
             <SaveIcon />
             {pending ? t('saving') : t('save')}
           </Button>
-          <Link
-            href={book === null ? '/books' : bookPath(book.id)}
-            className={linkButton('default')}
-            onNavigate={() => setDiscarded(true)}
-          >
-            <XIcon />
-            {t('cancel')}
-          </Link>
+          {/* 保存要求を送ったあとは、画面を離れても取り消せない。 */}
+          {!pending && (
+            <Link
+              href={book === null ? '/books' : bookPath(book.id)}
+              className={linkButton('default')}
+              onNavigate={() => setDiscarded(true)}
+            >
+              <XIcon />
+              {t('cancel')}
+            </Link>
+          )}
         </div>
       </div>
     </ClientForm>

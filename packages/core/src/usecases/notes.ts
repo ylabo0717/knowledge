@@ -654,6 +654,7 @@ export interface RevisionDiff {
   base: number;
   /** 比べる版の題 */
   title: string;
+  tags: string[];
   lines: DiffLine[];
 }
 
@@ -678,7 +679,12 @@ export async function getRevision(
   if (base === null) return null;
   return {
     revision,
-    diff: { base: base.number, title: base.title, lines: lineDiff(base.body, revision.body) },
+    diff: {
+      base: base.number,
+      title: base.title,
+      tags: base.tags,
+      lines: lineDiff(base.body, revision.body),
+    },
   };
 }
 

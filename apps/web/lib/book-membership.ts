@@ -33,46 +33,45 @@ export async function myBooks(
   return { books, holding: new Set(holding.map(({ id }) => id)) };
 }
 
-/** 本の並びを送り直す回数の上限。ほかの画面が続けて変えている間、終わりなく送らない */
-const ATTEMPTS = 3;
+export type MembershipResult = number | 'changed' | 'full';
 
 /**
- * 自分の本の最後にこのノートを足すか、本から外す。並びは全体を置き換えるので、押したときのいまの並びを取り直してから変え、
- * 送る間にほかの画面が変えていたら、その並びに変え直して送る。もう変わっていれば送らない（応答だけを失ったあとに押し直したときも）。
- * 書けたとの応答でも、送ったとおりに変わった並びが返るまでは済んだことにしない。
- * 本の見出しは、noteIds だけを送れば API が残す。
- * full は、上限まで入っていて足せなかったこと。ほかの失敗は投げる
+ * 選んだ版だけを書き換え、続けて操作できるよう保存した版の番号を返す。見出しは API が残す。
+ * 版が変わっていたら changed、章の上限で足せなければ full を返す。ほかの失敗は例外を投げる。
  */
 export async function setInBook(
   api: Pick<BooksApi, 'get' | 'update'>,
-  { bookId, noteId, writer }: { bookId: string; noteId: string; writer: string },
+  {
+    bookId,
+    noteId,
+    writer,
+    version,
+  }: { bookId: string; noteId: string; writer: string; version: number },
   included: boolean,
-): Promise<'done' | 'full'> {
-  let book = await api.get({ id: bookId });
-  for (let attempt = 1; ; attempt += 1) {
-    const { noteIds } = book;
-    // 作った人にだけ届く。ほかのタブで別の人がログインし直すと null になる
-    if (noteIds === null) throw new Error('not the owner of the book');
-    if (noteIds.includes(noteId) === included) return 'done';
-    if (included && noteIds.length >= BOOK_NOTES_MAX) return 'full';
-    const next = included ? [...noteIds, noteId] : noteIds.filter((id) => id !== noteId);
-    const { error, data } = await safe(
-      api.update(
-        {
-          params: { id: bookId },
-          headers: { 'if-match': String(book.version) },
-          body: { noteIds: next },
-        },
-        { context: { writer } },
-      ),
-    );
-    if (error === null) {
-      if (data.noteIds?.includes(noteId) === included) return 'done';
-      if (attempt === ATTEMPTS) throw new Error('the saved notes differ from the sent ones');
-      book = data;
-      continue;
-    }
-    if (!isDefinedError(error) || error.code !== 'CONFLICT' || attempt === ATTEMPTS) throw error;
-    book = error.data.current;
+): Promise<MembershipResult> {
+  const book = await api.get({ id: bookId });
+  const { noteIds } = book;
+  // 全章の ID は作った人にだけ届く。ほかのタブで別の人がログインし直すと null になる。
+  if (noteIds === null) throw new Error('not the owner of the book');
+  if (book.version !== version) return 'changed';
+  if (noteIds.includes(noteId) === included) return version;
+  if (included && noteIds.length >= BOOK_NOTES_MAX) return 'full';
+  const next = included ? [...noteIds, noteId] : noteIds.filter((id) => id !== noteId);
+  const { error, data } = await safe(
+    api.update(
+      {
+        params: { id: bookId },
+        headers: { 'if-match': String(version) },
+        body: { noteIds: next },
+      },
+      { context: { writer } },
+    ),
+  );
+  if (error !== null) {
+    if (isDefinedError(error) && error.code === 'CONFLICT') return 'changed';
+    throw error;
   }
+  if (data.noteIds?.includes(noteId) !== included)
+    throw new Error('the saved notes differ from the sent ones');
+  return data.version;
 }

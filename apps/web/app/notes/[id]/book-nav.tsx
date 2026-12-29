@@ -1,14 +1,20 @@
+'use client';
+import { safe } from '@orpc/client';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { Fragment, type ReactNode, useId } from 'react';
+import { Fragment, type ReactNode, useId, useState } from 'react';
 import { ArrowLeftIcon, ArrowRightIcon } from '../../../components/ui/icons';
+import { browserApi } from '../../../lib/api';
 import {
   bookNotePath,
   bookPath,
   bookSections,
   DEFAULT_BOOK_EMOJI,
   type OpenBook,
+  sameBookOrder,
 } from '../../../lib/books';
+import { startMove } from '../../../lib/pending-move';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { OutdatedMark } from '../../outdated-mark';
 import { tocLink } from '../../styles';
@@ -92,23 +98,47 @@ export function BookStrip({ book }: { book: OpenBook }) {
 /** 本文の下に置く、本の前のノートと次のノートへのリンク。端では、ある側だけを出す */
 export function BookPager({ book }: { book: OpenBook }) {
   const t = useTranslations('BookNav');
+  const router = useRouter();
+  const [notice, setNotice] = useState<'changed' | 'failed' | null>(null);
+  async function follow(id: string) {
+    const move = startMove();
+    const result = await safe(browserApi.books.get({ id: book.id }));
+    if (!move.stands()) return;
+    if (result.error !== null) {
+      setNotice('failed');
+      return;
+    }
+    if (!sameBookOrder(book.notes, result.data.notes)) {
+      setNotice('changed');
+      router.refresh();
+      return;
+    }
+    router.push(bookNotePath(book.id, id));
+  }
   const previous = book.notes[book.index - 1];
   const next = book.notes[book.index + 1];
   if (previous === undefined && next === undefined) return null;
   return (
     <nav aria-label={t('pager')} className="mt-12 grid gap-3 sm:grid-cols-2 print:hidden">
-      {previous && <PagerLink bookId={book.id} note={previous} rel="prev" />}
-      {next && <PagerLink bookId={book.id} note={next} rel="next" />}
+      {notice && (
+        <p className="sm:col-span-2" role="status">
+          {t(notice)} <BookLink book={book} />
+        </p>
+      )}
+      {previous && <PagerLink follow={follow} bookId={book.id} note={previous} rel="prev" />}
+      {next && <PagerLink follow={follow} bookId={book.id} note={next} rel="next" />}
     </nav>
   );
 }
 
 /** 前か次のノート 1 件。広い幅では、次のノートを右に寄せる */
 function PagerLink({
+  follow,
   bookId,
   note,
   rel,
 }: {
+  follow: (id: string) => void;
   bookId: string;
   note: OpenBook['notes'][number];
   rel: 'prev' | 'next';
@@ -120,6 +150,11 @@ function PagerLink({
     <Link
       href={bookNotePath(bookId, note.id)}
       rel={rel}
+      prefetch={false}
+      onNavigate={(event) => {
+        event.preventDefault();
+        follow(note.id);
+      }}
       className={`grid content-start gap-1 rounded-card border border-border px-5 py-4 text-fg no-underline transition-colors hover:border-accent/50 hover:no-underline ${isNext ? 'sm:col-start-2 sm:text-right' : ''}`}
     >
       <span
