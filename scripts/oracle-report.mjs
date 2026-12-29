@@ -1,6 +1,7 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 
-const [, , pkg, summaryFile] = process.argv;
+const [, , pkg, summaryFile, event] = process.argv;
+const survey = event === 'schedule' || event === 'workflow_dispatch';
 const { provisional, results } = JSON.parse(readFileSync(0, 'utf8'));
 if (provisional !== false || !Array.isArray(results)) throw new Error('変異検査が完了していません');
 
@@ -42,10 +43,14 @@ for (const result of results) {
   ) {
     throw new Error('変異の場所または種類を読み取れません');
   }
-  console.log(`::${warning ? 'warning' : 'error'} file=${pkg}/${source},line=${line}::${kind}`);
+  if (!survey)
+    console.log(`::${warning ? 'warning' : 'error'} file=${pkg}/${source},line=${line}::${kind}`);
 }
 
 const summary = `変異検査（${pkg}） 検出 ${killed} 件、警告 ${warned} 件、要修正 ${errors} 件、対象外 ${uncovered} 件`;
 console.log(summary);
 if (summaryFile) appendFileSync(summaryFile, `${summary}\n`);
-if (errors) process.exitCode = 1;
+if (errors) {
+  if (survey) console.log(`::warning::${summary}`);
+  else process.exitCode = 1;
+}
