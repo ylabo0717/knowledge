@@ -240,9 +240,18 @@ export const retries: RetryScenario[] = [
   {
     name: '入力がなければ引き継いだ先の版と保存日時を示す',
     initial: start,
-    events: [{ ...waiting, since: start.note }, takeOver, { type: 'tookOver', current: other }],
+    events: [
+      { type: 'beingEdited', since: start.note, current: note(1, '元') },
+      takeOver,
+      { type: 'tookOver', current: other },
+    ],
     expected: {
-      state: { draft: draft('他の人'), saved: draft('他の人'), lastSavedAt: other.updatedAt },
+      state: {
+        note: { version: 2 },
+        draft: draft('他の人'),
+        saved: draft('他の人'),
+        lastSavedAt: other.updatedAt,
+      },
       label: 'saved',
       save: null,
     },
