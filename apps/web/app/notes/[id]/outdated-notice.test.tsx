@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { ORPCError } from '@orpc/client';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -7,16 +8,26 @@ import { WithMessages } from '../../../i18n/testing';
 
 const router = vi.hoisted(() => ({ bfcacheId: 'first', refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
-const api = vi.hoisted(() => ({ changeStatus: vi.fn(), search: vi.fn() }));
+const api = vi.hoisted(() => ({ linkPreviews: vi.fn(), changeStatus: vi.fn(), search: vi.fn() }));
 vi.mock('../../../lib/api', () => ({
-  browserApi: { notes: { changeStatus: api.changeStatus }, search: api.search },
+  browserApi: {
+    notes: { linkPreviews: api.linkPreviews, changeStatus: api.changeStatus },
+    search: api.search,
+  },
 }));
 
 import { OutdatedNotice } from './outdated-notice';
 
 const newer = { id: 'n-2', title: '新しい手順', status: 'normal' } as const;
 const author = { id: 'u-1', handle: 'sato', displayName: '佐藤', disabled: false };
-const found = (id: string, title: string) => ({ id, title, status: 'normal', emoji: null, author });
+const found = (id: string, title: string) => ({
+  id,
+  title,
+  revision: 4,
+  status: 'normal',
+  emoji: null,
+  author,
+});
 
 let root: Root;
 const show = (props: Partial<Parameters<typeof OutdatedNotice>[0]>) =>
@@ -48,6 +59,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.useFakeTimers();
   api.changeStatus.mockReset();
+  api.linkPreviews.mockReset();
   api.search.mockReset();
   router.refresh.mockReset();
   root = createRoot(document.body);
@@ -91,7 +103,9 @@ it('持ち主が候補から選ぶとすぐ保存し、画面を読み直す。�
     successor: { ...newer, id: 'n-3', title: '別の手順' },
   });
   await act(async () => options[0]?.click());
-  expect(api.changeStatus.mock.calls).toEqual([[{ id: 'n-1', successorId: 'n-3' }]]);
+  expect(api.changeStatus.mock.calls).toEqual([
+    [{ id: 'n-1', successorId: 'n-3', successorRevision: 4 }],
+  ]);
   expect(told()).toBe('「別の手順」へのリンクを表示しました');
   expect(router.refresh).toHaveBeenCalledTimes(1);
 });
@@ -105,7 +119,11 @@ it('リンクを削除すると、フォーカスを選ぶ欄へ移す。送れ�
   expect(router.refresh).toHaveBeenCalledTimes(1);
   api.changeStatus.mockResolvedValue({ status: 'outdated', successor: null });
   await act(async () => (removeButton() as HTMLElement | null)?.click());
-  expect(api.changeStatus).toHaveBeenLastCalledWith({ id: 'n-1', successorId: null });
+  expect(api.changeStatus).toHaveBeenLastCalledWith({
+    id: 'n-1',
+    successorId: null,
+    expectedSuccessorId: 'n-2',
+  });
   expect(told()).toBe('リンクを削除しました');
   expect(document.activeElement).toBe(input());
   await show({ manages: true });
@@ -124,10 +142,16 @@ it('保存を待つ間に選び直すと、続けて送り、最後に選んだ�
   await act(async () => wrong?.click());
   const right = (await search('別の手順')).at(-1);
   await act(async () => right?.click());
-  expect(api.changeStatus.mock.calls).toEqual([[{ id: 'n-1', successorId: 'n-2' }]]);
+  expect(api.changeStatus.mock.calls).toEqual([
+    [{ id: 'n-1', successorId: 'n-2', successorRevision: 4 }],
+  ]);
   await act(async () => answers[0]?.({ status: 'outdated', successor: newer }));
   expect(told()).toBe('');
-  expect(api.changeStatus).toHaveBeenLastCalledWith({ id: 'n-1', successorId: 'n-3' });
+  expect(api.changeStatus).toHaveBeenLastCalledWith({
+    id: 'n-1',
+    successorId: 'n-3',
+    successorRevision: 4,
+  });
   const chosen = { ...newer, id: 'n-3', title: '別の手順' };
   await act(async () => answers[1]?.({ status: 'outdated', successor: chosen }));
   expect(told()).toBe('「別の手順」へのリンクを表示しました');
@@ -160,4 +184,75 @@ it('ほかの画面で印を外していたら、変えたとは知らせずに�
   await act(async () => (removeButton() as HTMLElement | null)?.click());
   expect(told()).toBe('');
   expect(router.refresh).toHaveBeenCalledTimes(1);
+});
+
+it('候補が変わったら最新の題と抜粋を示し、選び直すまで保存しない', async () => {
+  api.search.mockResolvedValue({ results: [found('n-2', '受付')], nextCursor: null });
+  api.changeStatus.mockRejectedValueOnce(
+    new ORPCError('SUCCESSOR_CHANGED', { defined: true, status: 409 }),
+  );
+  api.linkPreviews.mockResolvedValueOnce({
+    notes: [{ id: 'n-2', title: '別地域', excerpt: '対象外' }],
+  });
+  await show({ manages: true });
+  const [option] = await search('受付');
+  await act(async () => option?.click());
+  const alert = document.querySelector('[role=alert]')?.textContent;
+  expect(alert).toContain('別地域');
+  expect(alert).toContain('対象外');
+  expect(api.changeStatus).toHaveBeenCalledTimes(1);
+});
+
+it('削除前に差し替わったら再確認を求め、読み直した案内を外すときはそのIDを送る', async () => {
+  await show({ manages: true, successor: newer });
+  api.changeStatus.mockRejectedValueOnce(
+    new ORPCError('SUCCESSOR_CHANGED', { defined: true, status: 409 }),
+  );
+  await act(async () => (removeButton() as HTMLElement)?.click());
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('確認');
+  expect(router.refresh).toHaveBeenCalledTimes(1);
+  await show({ manages: true, successor: { ...newer, id: 'n-3' } });
+  api.changeStatus.mockResolvedValueOnce({ status: 'outdated', successor: null });
+  await act(async () => (removeButton() as HTMLElement)?.click());
+  expect(api.changeStatus).toHaveBeenLastCalledWith({
+    id: 'n-1',
+    successorId: null,
+    expectedSuccessorId: 'n-3',
+  });
+});
+
+it('削除の応答を待つ間にもう一度押しても、送信は1回で削除できたことを知らせる', async () => {
+  let finish = () => {};
+  api.changeStatus
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ status: 'outdated', successor: null });
+        }),
+    )
+    .mockRejectedValueOnce(new ORPCError('SUCCESSOR_CHANGED', { defined: true, status: 409 }));
+  await show({ manages: true, successor: newer });
+  const remove = () => act(async () => (removeButton() as HTMLElement)?.click());
+  await remove();
+  expect(removeButton()?.getAttribute('aria-disabled')).toBe('true');
+  await remove();
+  await act(async () => finish());
+  expect(api.changeStatus).toHaveBeenCalledTimes(1);
+  expect(told()).toBe('リンクを削除しました');
+  expect(document.querySelector('[role=alert]')).toBeNull();
+});
+
+it('更新された候補の抜粋を読めなくても、保存しなかったことと選び直す手順を知らせる', async () => {
+  api.search.mockResolvedValue({ results: [found('n-2', '受付')], nextCursor: null });
+  api.changeStatus.mockRejectedValueOnce(
+    new ORPCError('SUCCESSOR_CHANGED', { defined: true, status: 409 }),
+  );
+  api.linkPreviews.mockRejectedValueOnce(new TypeError('通信断'));
+  await show({ manages: true });
+  const [option] = await search('受付');
+  await act(async () => option?.click());
+  const alert = document.querySelector('[role=alert]')?.textContent;
+  expect(alert).toContain('更新されたため、リンクを変更しませんでした');
+  expect(alert).toContain('もう一度選んでください');
+  expect(api.changeStatus).toHaveBeenCalledTimes(1);
 });

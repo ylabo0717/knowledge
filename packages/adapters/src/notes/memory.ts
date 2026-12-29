@@ -6,6 +6,7 @@ import {
   attachmentIdsIn,
   type Backlink,
   changedStatus,
+  checkSuccessor,
   type DayCount,
   type Decided,
   type DiffStats,
@@ -65,6 +66,7 @@ import {
   type RevisionSummary,
   type SessionClosing,
   type StatusChange,
+  type SuccessorError,
   sameContent,
   type TagCountQuery,
   type TagKey,
@@ -446,10 +448,23 @@ export class MemoryNoteRepository implements NoteRepository {
     ownerId: string,
     change: StatusChange,
     at: Date,
-  ): Promise<OutdatedState | null> {
+  ): Promise<OutdatedState | SuccessorError | null> {
     const row = this.lock(id);
     if (row === null || row.ownerId !== ownerId || row.trash !== null) return null;
     const current = { status: row.status, successorId: row.successorId };
+    const revision =
+      change.successorId == null
+        ? null
+        : (this.publishedNote(change.successorId, ownerId)?.revision ?? null);
+    const error = checkSuccessor(
+      id,
+      current,
+      change,
+      revision,
+      this.rows,
+      (noteId) => this.publishedNote(noteId, ownerId) !== null,
+    );
+    if (error) return error;
     const next = changedStatus(current, change);
     if (next === current) return current;
     Object.assign(row, next);

@@ -25,6 +25,7 @@ import {
   provisionalTitleOf,
   type SessionViewer,
   type StatusChange,
+  type SuccessorError,
   TRASH_RETENTION_DAYS,
   type TrashedNote,
   type Viewer,
@@ -1669,11 +1670,11 @@ export async function findSuccessor(
 export type SetNoteStatusResult =
   | { kind: 'changed'; status: NoteStatus; successor: NoteSummary | null }
   | { kind: 'not_found' }
-  | { kind: 'successor_unavailable' };
+  | { kind: SuccessorError };
 
 /**
  * 自分のノートに「この情報は古い」の印を付ける（outdated）か外し（normal）、印と一緒に、代わりに読む新しいノートを選ぶ
- * （PUT /notes/{id}/status）。変えられるのは持ち主だけなので、viewer が読めるかだけを確かめる。何度送っても同じ結果になる。選べるのは、viewer が読める、公開したことのあるほかのノートだけ。
+ * （PUT /notes/{id}/status）。変えられるのは持ち主だけなので、viewer が読めるかを確かめる。選べるのは、viewer が読める、公開したことのあるほかのノートだけ。
  * 内容を変えないので、更新した日時もバージョン番号も変えない。自分のノートでなければ（ない・ほかの人の・ゴミ箱）、管理者でも not_found
  */
 export async function setNoteStatus(
@@ -1691,6 +1692,7 @@ export async function setNoteStatus(
   if (successorId != null && chosen === null) return { kind: 'successor_unavailable' };
   const state = await deps.notes.setStatus(id, viewer.userId, change, deps.clock.now());
   if (state === null) return { kind: 'not_found' };
+  if (typeof state === 'string') return { kind: state };
   if (state.successorId === null) return { kind: 'changed', status: state.status, successor: null };
   // 選んだものは読み直さない。保存した直後に相手が読めなくなると、選べたのに外したように見える
   const successor = state.successorId === chosen?.id ? chosen : await readable(state.successorId);

@@ -1487,7 +1487,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       it('公開と一緒に「この情報は古い」の印を外し、選んだ新しいノートも忘れる。外さなければどちらも残る', async () => {
         const f = await create();
         const c = await published(f);
-        const marked = { status: 'outdated', successorId: crypto.randomUUID() } as const;
+        const marked = { status: 'outdated', successorId: (await published(f)).id } as const;
         await f.repository.setStatus(c.id, f.owner.id, marked, at);
         const republish = async (number: number, clearOutdated: boolean) => {
           await f.repository.update(c.id, () =>
@@ -3075,7 +3075,8 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       it('新しいノートを選ぶと公開したノートに出る。印がなければ選べない。省けば変えず、null か印を外せば忘れる。変わったときだけ変更履歴に残す', async () => {
         const f = await create();
         const c = await published(f);
-        const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+        const first = (await published(f)).id;
+        const second = (await published(f)).id;
         const steps: [StatusChange, string | null, changed: boolean][] = [
           [{ successorId: first }, null, false],
           [{ status: 'outdated', successorId: first }, first, true],
@@ -3108,6 +3109,60 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           title: '題',
           status: 'outdated',
         });
+      });
+
+      it('表示中のリンクや選んだ版が変わっていたら、案内も履歴も変えない', async () => {
+        const f = await create();
+        const a = await published(f);
+        const b = await published(f);
+        const c = await published(f);
+        const set = (change: StatusChange) => f.repository.setStatus(a.id, f.owner.id, change, at);
+        await set({ status: 'outdated', successorId: c.id, successorRevision: 1 });
+        expect(await set({ successorId: null, expectedSuccessorId: b.id })).toBe(
+          'successor_changed',
+        );
+        expect(await set({ successorId: b.id, successorRevision: 2 })).toBe('successor_changed');
+        expect((await f.repository.findById(a.id))?.successorId).toBe(c.id);
+        expect(await statusChanges(f, a.id)).toEqual([at]);
+        expect(await set({ successorId: null, expectedSuccessorId: c.id })).toEqual({
+          status: 'outdated',
+          successorId: null,
+        });
+      });
+
+      it('途中のノートを読めない人には、案内がどこへ戻るかを知らせない', async () => {
+        const f = await create();
+        const a = await published(f);
+        const b = await published(f, { ownerId: f.other.id });
+        const c = await published(f, { ownerId: f.other.id, visibility: 'private' });
+        const link = (id: string, ownerId: string, successorId: string) =>
+          f.repository.setStatus(id, ownerId, { status: 'outdated', successorId }, at);
+        await link(b.id, f.other.id, c.id);
+        const saved = { status: 'outdated', successorId: b.id };
+        expect(await link(a.id, f.owner.id, b.id)).toEqual(saved);
+        await f.repository.setStatus(a.id, f.owner.id, { status: 'normal' }, at);
+        await link(c.id, f.other.id, a.id);
+        expect(await link(a.id, f.owner.id, b.id)).toEqual(saved);
+        await share(f, c.id, 'public', []);
+        expect(await link(a.id, f.owner.id, b.id)).toBe('successor_cycle');
+        expect(await statusChanges(f, a.id)).toEqual([at, at, at]);
+      });
+
+      it('互いを案内する書き込みが同時に届いても一方だけを保存し、3件で戻る案内も止める', async () => {
+        const f = await create();
+        const a = await published(f);
+        const b = await published(f);
+        const c = await published(f);
+        const link = (id: string, successorId: string) =>
+          f.repository.setStatus(id, f.owner.id, { status: 'outdated', successorId }, at);
+        const results = await Promise.all([link(a.id, b.id), link(b.id, a.id)]);
+        expect(results).toContain('successor_cycle');
+        const [first, last] = results[0] === 'successor_cycle' ? [b, a] : [a, b];
+        expect((await f.repository.findById(first.id))?.successorId).toBe(last.id);
+        expect(await statusChanges(f, last.id)).toEqual([]);
+        await link(last.id, c.id);
+        expect(await link(c.id, first.id)).toBe('successor_cycle');
+        expect(await statusChanges(f, c.id)).toEqual([]);
       });
 
       it('同じ切り替えが同時に届いても、変更履歴に残すのは 1 回だけ', async () => {

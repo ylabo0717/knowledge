@@ -2760,6 +2760,15 @@ const errors = {
       noteIds: z.array(z.string()),
     }),
   },
+  SUCCESSOR_CHANGED: {
+    status: 409,
+    message:
+      'リンク先が変わったため、変更しませんでした。最新のリンク先を確認してから、もう一度操作してください。',
+  },
+  SUCCESSOR_CYCLE: {
+    status: 422,
+    message: 'このリンクをたどると、同じノートに戻ります。別のノートを選んでください。',
+  },
   SUCCESSOR_UNAVAILABLE: {
     status: 422,
     message:
@@ -3843,13 +3852,15 @@ export const contract = {
         path: '/notes/{id}/status',
         summary: '「この情報は古い」の切り替え',
         description:
-          '自分のノートに「この情報は古い」の印を付ける（outdated）か外す（normal）。印は読める人みんなに status で見え、読む人と AI に、うのみにせず新しい情報を探すよう知らせる。outdated にするときは、代わりに読む新しいノートを successorId で選べる（省けば選んであるものを変えず、null なら外す。normal にすると外れる）。status を省いて successorId だけを送ると、いま outdated のときだけ変え、normal なら何も変えない。選べるのは、公開したことのあるほかのノートのうち自分が読めるもので、ほかの人のノートでもよい。選べなければ何も変えずに 422 SUCCESSOR_UNAVAILABLE（ほかの人のノートや、印のないノートに送ったときも、こちらを先に返す）。選んだノートは、それを読める人にだけ GET /notes/{id} の successor で見える（持ち主が読めなくなったら、だれにも見えない）。何度送っても同じ結果になる。内容を変えないので If-Match は要らず、バージョン番号・updatedAt・版・公開の状態は変わらない。公開し直しても、clearOutdated を付けて公開しなければ印は外れない（新しいノートへの案内を書き足して公開し直すことがあるため）。まだ公開していないノートにも付けられる。変わったときは、読める人の GET /changes に upsert で出る。自分のノートでないとき（管理者でも）とゴミ箱のノートは 404',
+          '自分のノートに「この情報は古い」の印を付ける（outdated）か外す（normal）。印は読める人みんなに status で見え、読む人と AI に、うのみにせず新しい情報を探すよう知らせる。outdated にするときは、代わりに読む新しいノートを successorId で選べる（省けば選んであるものを変えず、null なら外す。normal にすると外れる）。status を省いて successorId だけを送ると、いま outdated のときだけ変え、normal なら何も変えない。選べるのは、公開したことのあるほかのノートのうち自分が読めるもので、ほかの人のノートでもよい。選べなければ何も変えずに 422 SUCCESSOR_UNAVAILABLE（ほかの人のノートや、印のないノートに送ったときも、こちらを先に返す）。リンクを外すときは表示中のリンク先を expectedSuccessorId に、選ぶときは検索結果の revision を successorRevision に指定できる。リンクを変更するとき、指定した値が変わっていたら 409 SUCCESSOR_CHANGED、自分が読める範囲で同じノートに戻る案内は 422 SUCCESSOR_CYCLE で変更しない。選んだノートは、それを読める人にだけ GET /notes/{id} の successor で見える（持ち主が読めなくなったら、だれにも見えない）。印を残して同じリンクを再度外すと、expectedSuccessorId が一致せず 409 になる。内容を変えないので If-Match は要らず、バージョン番号・updatedAt・版・公開の状態は変わらない。公開し直しても、clearOutdated を付けて公開しなければ印は外れない（新しいノートへの案内を書き足して公開し直すことがあるため）。まだ公開していないノートにも付けられる。変わったときは、読める人の GET /changes に upsert で出る。自分のノートでないとき（管理者でも）とゴミ箱のノートは 404',
         tags: ['notes'],
       })
       .errors({
         UNAUTHORIZED: errors.UNAUTHORIZED,
         FORBIDDEN: errors.FORBIDDEN,
         NOT_FOUND: errors.NOT_FOUND,
+        SUCCESSOR_CHANGED: errors.SUCCESSOR_CHANGED,
+        SUCCESSOR_CYCLE: errors.SUCCESSOR_CYCLE,
         SUCCESSOR_UNAVAILABLE: errors.SUCCESSOR_UNAVAILABLE,
       })
       .input(
@@ -3858,7 +3869,25 @@ export const contract = {
             id: z.string(),
             status: noteStatus.optional(),
             successorId: pickedNoteId.nullish(),
+            expectedSuccessorId: pickedNoteId.optional(),
+            successorRevision: z.number().int().positive().optional(),
           })
+          .refine(
+            ({ expectedSuccessorId, successorId }) =>
+              expectedSuccessorId === undefined || successorId === null,
+            {
+              path: ['expectedSuccessorId'],
+              message: 'expectedSuccessorId はリンクを外すときだけ指定できます',
+            },
+          )
+          .refine(
+            ({ successorRevision, successorId }) =>
+              successorRevision === undefined || successorId != null,
+            {
+              path: ['successorRevision'],
+              message: 'successorRevision はリンク先を選ぶときだけ指定できます',
+            },
+          )
           .refine(({ status, successorId }) => status !== undefined || successorId !== undefined, {
             message: 'status か successorId のどちらかが必要です',
           })
