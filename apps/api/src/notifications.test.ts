@@ -764,6 +764,69 @@ describe('フォロー中の新着', () => {
   const bell = async (s: Setup, auth: string) =>
     s.json(await s.send('GET', '/notifications/count', auth));
 
+  it('ミュート中に非公開になったノートの題を設定にも出さず、公開に戻っても解除まで知らせない', async () => {
+    const s = setup();
+    const [alice, bob] = [s.user('alice'), s.user('bob')];
+    await s.follow(alice.auth, '/users/bob');
+    await s.follow(alice.auth, '/tags/devops');
+    const id = await s.publish(bob.auth, '手順', '@alice 確認してください');
+    await s.flow(id);
+    await s.deliver();
+
+    const muted = async () =>
+      (await s.json(await s.send('GET', '/me/follows', alice.auth))).mutedNotes;
+    const check = async (visible: boolean) => {
+      const page = await s.list(alice.auth);
+      const followed = await s.json(await s.send('GET', '/me/follows/notes', alice.auth));
+      if (visible) {
+        expect(page.items).toMatchObject([
+          { kind: 'mention', note: { id, title: '手順' }, excerpt: '@alice 確認してください' },
+        ]);
+        expect(page.followed).toMatchObject({
+          count: 1,
+          tags: [{ count: 1 }],
+          authors: [{ count: 1 }],
+        });
+        expect(followed.items).toMatchObject([{ note: { id } }]);
+      } else {
+        expect(page).toEqual({ items: [], followed: null, nextCursor: null });
+        expect(followed.items).toEqual([]);
+      }
+      expect(await bell(s, alice.auth)).toEqual({
+        unseen: Number(visible),
+        unread: Number(visible),
+        followed: visible,
+      });
+    };
+    const visibility = async (value: 'private' | 'public') =>
+      s.json(
+        await s.send('PUT', `/notes/${id}/visibility`, bob.auth, {
+          visibility: value,
+          publishedRevision: 1,
+        }),
+      );
+    const path = `/notes/${id}/mute`;
+    await check(true);
+    await s.json(await s.send('PUT', path, alice.auth));
+    await check(false);
+    expect(await muted()).toMatchObject([{ id, title: '手順' }]);
+
+    await visibility('private');
+    await check(false);
+    expect(await muted()).toEqual([]);
+    expect((await s.send('DELETE', path, alice.auth)).status).toBe(404);
+
+    await visibility('public');
+    await check(false);
+    expect(await muted()).toMatchObject([{ id, title: '手順' }]);
+    await s.json(await s.send('DELETE', path, alice.auth));
+    await check(true);
+
+    // ミュートだけで隠れていたのではないことを、解除後にも確かめる。
+    await visibility('private');
+    await check(false);
+  });
+
   it('フォローしているタグと人の新着を 1 つにまとめ、数には足さずに、まだ見ていないことを返す', async () => {
     const s = setup();
     const [alice, bob, carol] = [s.user('alice'), s.user('bob'), s.user('carol')];
