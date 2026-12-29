@@ -830,7 +830,7 @@ describe('GET /search', () => {
       const res = await s.app.request(`/api/v1/notes/${id}/co-editors/bob`, {
         method,
         headers: { authorization: alice, 'content-type': 'application/json' },
-        ...(method === 'PUT' && { body: JSON.stringify({ publishedRevision: 1 }) }),
+        ...(method === 'PUT' && { body: '{}' }),
       });
       expect(res.status).toBe(200);
     };
