@@ -425,6 +425,88 @@ it('同じノートの書く画面を 2 つ通ったあと「戻る」で前の�
   window.history.replaceState(null, '', '/');
 });
 
+describe('作成の応答を待つ間にほかの画面へ移った', () => {
+  const open = (userId = 'u') =>
+    act(async () =>
+      root.render(
+        <WithMessages>
+          <NoteEditor note={null} editorMode="source" fileMaxMib={100} userId={userId} />
+        </WithMessages>,
+      ),
+    );
+
+  const leave = async () => {
+    window.history.replaceState(null, '', '/notes/new');
+    await open();
+    let answer = () => {};
+    api.create.mockImplementationOnce(
+      (request) =>
+        new Promise((resolve) => {
+          answer = () => resolve(accept(request));
+        }),
+    );
+    await write('連絡事項');
+    const entry = window.history.state;
+    window.history.pushState(null, '', '/me/notes');
+    // 作成後に移った先を読み直すと、隠れていた書く画面は作り直される
+    await act(async () => root.render(null));
+    expect(api.create).toHaveBeenCalledOnce();
+    await act(async () => answer());
+    expect(window.location.pathname).toBe('/me/notes');
+    return entry;
+  };
+
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('「戻る」で元の履歴に来たら、作った原稿の続きを出す', async () => {
+    const entry = await leave();
+    window.history.replaceState(entry, '', '/notes/new');
+    await open();
+    expect(doc()).toBe('連絡事項');
+    expect(status()).toEqual(['保存済み']);
+    expect(window.location.pathname).toBe(`/notes/${server.id}/edit`);
+    expect(api.create).toHaveBeenCalledOnce();
+  });
+
+  it('ほかの画面で続きを書いたら、戻った原稿にもその結果を反映する', async () => {
+    const entry = await leave();
+    server = { ...server, markdown: '連絡事項の追記', version: server.version + 1 };
+    window.history.replaceState(entry, '', '/notes/new');
+    await open();
+    expect(doc()).toBe('連絡事項の追記');
+    expect(api.create).toHaveBeenCalledOnce();
+  });
+
+  it('移った先の一覧から同じ原稿を開いて書き足したあとも、元の履歴から続きを開ける', async () => {
+    const entry = await leave();
+    window.history.pushState(null, '', `/me/notes/${server.id}`);
+    api.update.mockImplementation(accept);
+    await page(server);
+    await write('の続き');
+    await act(async () => root.render(null));
+    window.history.replaceState(entry, '', '/notes/new');
+    await open();
+    expect(doc()).toBe('連絡事項の続き');
+    expect(window.location.pathname).toBe(`/notes/${server.id}/edit`);
+  });
+
+  it('同じ URL でも、改めて「書く」を押したときは空の原稿から始める', async () => {
+    await leave();
+    window.history.pushState(null, '', '/notes/new');
+    await open();
+    expect(doc()).toBe('');
+    expect(window.location.pathname).toBe('/notes/new');
+  });
+
+  it('別の人で「戻る」を押しても、前の人が作った原稿を出さない', async () => {
+    const entry = await leave();
+    window.history.replaceState(entry, '', '/notes/new');
+    await open('other');
+    expect(doc()).toBe('');
+    expect(window.location.pathname).toBe('/notes/new');
+  });
+});
+
 it('新しいノートの画面で作ったノートを、離れている間にゴミ箱へ移していたら、「戻る」で来たときにそのノートの画面を開き直す', async () => {
   window.history.replaceState(null, '', '/notes/new');
   const show = (shown: boolean) =>
