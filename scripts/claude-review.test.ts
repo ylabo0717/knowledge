@@ -462,7 +462,12 @@ it('PR の中のコードを開いても、同じ場所や親の規約を Claude
   const files = ['CLAUDE.md', 'src/CLAUDE.md', 'src/CLAUDE.local.md', 'src/.claude/rules/a.md'];
   mkdirSync(join(dir, 'src/.claude/rules'), { recursive: true });
   for (const path of [...files, 'src/code.ts']) writeFileSync(join(dir, path), path);
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir });
+  // pre-push から引き継いだ GIT_DIR で、作業中のリポジトリを初期化しない。
+  const git = (...args: string[]) =>
+    execFileSync('git', args, {
+      cwd: dir,
+      env: { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: '1' },
+    });
   git('init', '-q');
   git('add', '.');
   git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'PR');
