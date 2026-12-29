@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, inject, it } from 'vitest';
 import type { AttachmentWriter } from '../domain/attachment.js';
 import type { DomainEvent } from '../domain/event.js';
 import type {
@@ -98,6 +98,12 @@ import {
   updateNote,
 } from './notes.js';
 import { revertTokenWrites } from './token-writes.js';
+
+declare module 'vitest' {
+  interface ProvidedContext {
+    extendedSession: boolean;
+  }
+}
 
 const at = new Date('2026-11-26T10:00:00+09:00');
 
@@ -3848,7 +3854,8 @@ describe('版の履歴と復元', () => {
       '生成した編集セッションを全探索の上限を超えて照合する（2つ目のタブは $tab2）',
       { timeout: 60_000 },
       async (people) => {
-        const maxLength = 96;
+        const extended = inject('extendedSession');
+        const maxLength = extended ? 192 : 96;
         const spec = revisionSessionSpec(correctRules, people, modelCloseReason, {
           minutes: maxLength,
           writes: maxLength,
@@ -3876,7 +3883,7 @@ describe('版の履歴と復元', () => {
             }
             exceededBothLimits ||= state.now > MAX_MINUTES && state.writes > MAX_WRITES;
           }),
-          { seed: 20261229, numRuns: 100 },
+          { seed: 20261229, numRuns: extended ? 500 : 100 },
         );
         expect(exceededBothLimits).toBe(true);
       },

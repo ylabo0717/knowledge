@@ -2,10 +2,10 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
-function report(results: unknown[], provisional = false) {
+function report(results: unknown[], provisional = false, event = 'pull_request') {
   const run = spawnSync(
     process.execPath,
-    [join(import.meta.dirname, 'oracle-report.mjs'), 'apps/web'],
+    [join(import.meta.dirname, 'oracle-report.mjs'), 'apps/web', '', event],
     {
       input: JSON.stringify({ provisional, results }),
       encoding: 'utf8',
@@ -43,3 +43,18 @@ it('途中の集計は通さず、ファイル名から別の命令を出せな�
   expect(status).toBe(1);
   expect(output).not.toContain('::notice');
 });
+
+it.each(['schedule', 'workflow_dispatch'])(
+  '%s では全体の見逃しを報告し、未完了なら落とす',
+  (event) => {
+    const { status, output } = report(
+      [{ ...location, outcome: 'survived', class: 'not-judged' }],
+      false,
+      event,
+    );
+    expect(status).toBe(0);
+    expect(output).toContain('::warning::変異検査');
+    expect(output).toContain('要修正 1 件');
+    expect(report([], true, event).status).toBe(1);
+  },
+);
