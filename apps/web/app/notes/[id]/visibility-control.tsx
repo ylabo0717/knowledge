@@ -267,25 +267,33 @@ export function VisibilityControl({
   const coEditorsLabel = people && t('coEditors', { count: people.coEditors.length });
   if (onCoEditorsChange) {
     const failure = status.kind === 'failed' && <Failure className="m-0">{status.message}</Failure>;
+    // ほかの画面で非公開に変わると選ぶ欄は消えるので、変えられなかったわけだけを出す
+    if (visibility === 'private') {
+      return (
+        failure && (
+          <>
+            <span>{t('choice.private')}</span>
+            {failure}
+          </>
+        )
+      );
+    }
     return (
       <>
         {/* 書く画面の上の行は公開のボタンと同じ行なので、並びを動かさないよう、選ぶ欄は浮かせて出す */}
-        {visibility !== 'private' && (
-          <Popover open={picking} onOpenChange={(open) => setPicking(open)}>
-            <PopoverTextTrigger className={`${actionButton} text-start`}>
-              <PeopleIcon />
-              {coEditorsLabel}
-            </PopoverTextTrigger>
-            <PopoverContent align="end">
-              <PopoverTitle>{tCoEditors('title')}</PopoverTitle>
-              {coEditorsPicker}
-              {failure}
-            </PopoverContent>
-          </Popover>
-        )}
-        {visibility === 'private' && failure && <span>{t('choice.private')}</span>}
-        {/* 面を閉じたあとか、非公開に変わって面が消えたあとに届いた失敗も見えるようにする */}
-        {(visibility === 'private' || !picking) && failure}
+        <Popover open={picking} onOpenChange={setPicking}>
+          <PopoverTextTrigger className={`${actionButton} text-start`}>
+            <PeopleIcon />
+            {coEditorsLabel}
+          </PopoverTextTrigger>
+          <PopoverContent align="end">
+            <PopoverTitle>{tCoEditors('title')}</PopoverTitle>
+            {coEditorsPicker}
+            {failure}
+          </PopoverContent>
+        </Popover>
+        {/* 面を閉じたあとに届いた失敗も見えるようにする */}
+        {!picking && failure}
       </>
     );
   }

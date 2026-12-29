@@ -172,7 +172,9 @@ it.each([
     await show(unpublished({ aiGenerated }, createdBy));
     await press('公開設定へ');
     expect(dialog()?.textContent?.includes('連携で作成された下書きです')).toBe(hinted);
-    expect(appearance()?.textContent?.includes('AI 生成')).toBe(aiGenerated);
+    expect(appearance()?.querySelector('[title="AI が半分以上を書いたノート"]') !== null).toBe(
+      aiGenerated,
+    );
   },
 );
 

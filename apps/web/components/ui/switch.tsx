@@ -2,7 +2,7 @@ import { SwitchThumb, Switch as UiSwitch } from '@ui-sdk/react/switch';
 import type { ComponentProps, ReactNode } from 'react';
 
 /**
- * オンとオフを切り替え、その場で効く設定のスイッチ。名前は aria-labelledby か、囲む label（LabeledSwitch）で付ける。
+ * オンとオフを切り替えるスイッチ。名前は aria-labelledby か、囲む label（LabeledSwitch）で付ける。
  * コントラストテーマでは面の色が消えるので、枠を付ける（つまみの動く幅が変わらないよう、枠の分だけ余白を減らす）
  */
 export function Switch({

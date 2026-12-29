@@ -1591,19 +1591,10 @@
     "restrictedTo": "Specific people ({count, plural, =0 {no readers selected} other {{names}}})",
     "nameSeparator": ", ",
     "targetText": "{audience} · {published, select, yes {version {revision} is {closed, select, yes {saved} other {published}}} other {not published yet}}",
-    "choice": {
-      "public": {
-        "label": "Public",
-        "guide": "Everyone who logs in"
-      },
-      "restricted": {
-        "label": "Specific people",
-        "guide": "People you choose and admins"
-      },
-      "private": {
-        "label": "Private",
-        "guide": "Only you and admins"
-      }
+    "choiceGuide": {
+      "public": "Everyone who logs in",
+      "restricted": "People you choose and admins",
+      "private": "Only you and admins"
     }
   },
   "BodyEditor": {

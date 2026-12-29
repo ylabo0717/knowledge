@@ -913,7 +913,9 @@ function Settings({
   coEditing: boolean;
 }) {
   const t = useTranslations('Publish');
+  const tVisibility = useTranslations('Visibility');
   const words = useNoteWords();
+  const ai = words.aiLabel(draft);
   const legendId = useId();
   const { coEditors } = state.target;
   const heading = useMemo(() => firstHeadingTitle(draft.title, preview), [draft.title, preview]);
@@ -946,8 +948,8 @@ function Settings({
                   key={visibility}
                   value={visibility}
                   icon={<AudienceIcon visibility={visibility} />}
-                  label={t(`choice.${visibility}.label`)}
-                  guide={t(`choice.${visibility}.guide`)}
+                  label={tVisibility(`choice.${visibility}`)}
+                  guide={t(`choiceGuide.${visibility}`)}
                 />
               ))}
             </RadioGroup>
@@ -991,9 +993,13 @@ function Settings({
                 {t('useHeading', { heading })}
               </Button>
             )}
-            {(draft.tags.length > 0 || draft.aiGenerated) && (
+            {(draft.tags.length > 0 || ai) && (
               <div className="flex flex-wrap items-center gap-1.5">
-                {draft.aiGenerated && <span className={aiBadge}>{t('aiGenerated')}</span>}
+                {ai && (
+                  <span className={aiBadge} title={ai}>
+                    AI
+                  </span>
+                )}
                 {draft.tags.length > 0 && (
                   <ul className={`${tagList} m-0`} aria-label={t('tags')}>
                     {draft.tags.map((tag) => (

@@ -1591,19 +1591,10 @@
     "restrictedTo": "指定した人だけ（{count, plural, =0 {指定読者なし} other {{names}}}）",
     "nameSeparator": "、",
     "targetText": "{audience}・{published, select, yes {バージョン {revision} を{closed, select, yes {確定済み} other {公開中}}} other {まだ公開していない}}",
-    "choice": {
-      "public": {
-        "label": "公開",
-        "guide": "ログインした人全員"
-      },
-      "restricted": {
-        "label": "指定した人だけ",
-        "guide": "選んだ人と管理者"
-      },
-      "private": {
-        "label": "非公開",
-        "guide": "自分と管理者だけ"
-      }
+    "choiceGuide": {
+      "public": "ログインした人全員",
+      "restricted": "選んだ人と管理者",
+      "private": "自分と管理者だけ"
     }
   },
   "BodyEditor": {
