@@ -131,7 +131,7 @@ describe('ファイルの行の後ろの「本文の中に表示」「カード�
   });
 
   it('強制改行で並ぶ2件目をカードにしても1件目は埋め込みのまま。取り消せば改行も戻る', () => {
-    const doc = `!${card}\\\n!${card}`;
+    const doc = `!${card}\\\n\\\n!${card}`;
     const { view, buttons, labels } = create(doc);
     expect(labels()).toEqual(['カードで表示', 'カードで表示']);
     buttons()[1]?.click();

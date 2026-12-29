@@ -7,7 +7,16 @@ const secondPath = '/files/0190c3a2-1111-7000-8000-00000000000b';
 const histories = [];
 for (const a of ['pdf', 'webm']) {
   for (const b of ['pdf', 'mp4']) {
-    for (const gap of ['\n', '\n\n', '\\\n', '  \n']) {
+    for (const gap of [
+      '\n',
+      '\n\n',
+      '\\\n',
+      '  \n',
+      '\\\n\\\n',
+      '\\\n  \\\n\\\n',
+      '  \n\\\n',
+      '\n\\\n',
+    ]) {
       for (const index of [0, 1]) {
         const first = `![A](${firstPath}/a.${a})`;
         const second = `![B](${secondPath}/b.${b})`;
@@ -61,6 +70,20 @@ oracleProperty({
 });
 
 const cases = [];
+const photo = `![写真](${secondPath}/x.png)`;
+for (const name of ['a.pdf', 'b.mp4']) {
+  const card = `[資料](${firstPath}/${name})`;
+  const file = '!' + card;
+  cases.push({
+    text: '上\\\n前\\\n\\\n' + file + '\\\n\\\n後\\\n下',
+    expected: '上\\\n前\n\n' + file + '\n\n後\\\n下',
+  });
+  cases.push({ text: '\\\n' + file, expected: '\n\n' + card });
+  for (const gap of ['\n', '\\\n', '\\\n\\\n']) {
+    cases.push({ text: photo + gap + file, expected: photo + '\n\n' + card });
+    cases.push({ text: file + gap + photo, expected: card + '\n\n' + photo });
+  }
+}
 for (const image of [
   '![外](https://example.com/x.png)',
   '![外](/files/invalid/x.png)',
@@ -112,7 +135,7 @@ oracleProperty({
     statement:
       '前後に説明が続く埋め込みは、記法と説明を残して空行で分ける。文中の添付や外部リンクは変えない。',
     authority: '#344 N14 と body-files.test.ts',
-    limits: '動画とPDFの前後に通常文、斜体、外部画像、行の途中、リストと引用。',
+    limits: '動画とPDFの前後に通常文、斜体、添付画像、外部画像、行の途中、リストと引用。',
   },
   histories: cases,
   label: ({ text }) => JSON.stringify(text),

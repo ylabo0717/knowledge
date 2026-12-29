@@ -50,10 +50,7 @@ export function embeddableFiles(state: EditorState, from: number, to: number): B
         if (!path || !EMBEDDABLE_NAME.test(path)) continue;
         const line = state.doc.lineAt(item.from);
         // 強制改行の記号を段落末に残すと文字として表示され、隣の資料がリンクに変わる。
-        const prev = item.prevSibling;
         const next = item.nextSibling;
-        const start =
-          prev?.name === 'HardBreak' && prev.to === line.from ? prev.from : line.from - 1;
         const end = next?.name === 'HardBreak' && next.to === line.to + 1 ? next.from : line.to;
         if (
           item.to > line.to ||
@@ -61,9 +58,31 @@ export function embeddableFiles(state: EditorState, from: number, to: number): B
           state.sliceDoc(item.to, end).trim()
         )
           continue;
+        let start = line.from - 1;
+        for (
+          let prev = item.prevSibling;
+          prev?.name === 'HardBreak' && prev.to === start + 1;
+          prev = prev.prevSibling
+        ) {
+          const row = state.doc.lineAt(prev.from);
+          if (row.from <= node.from || state.sliceDoc(row.from, prev.from).trim()) {
+            start = prev.from;
+            break;
+          }
+          start = row.from - 1;
+        }
+        let until = line.to + 1;
+        for (
+          let br = next?.to === until ? next.nextSibling : next;
+          br?.name === 'HardBreak';
+          br = br.nextSibling
+        ) {
+          if (state.sliceDoc(until, br.from).trim()) break;
+          until = br.to;
+        }
         const before =
           node.from < line.from ? { from: start, to: line.from, insert: '\n\n' } : null;
-        const after = node.to > line.to ? { from: end, to: line.to + 1, insert: '\n\n' } : null;
+        const after = node.to > line.to ? { from: end, to: until, insert: '\n\n' } : null;
         const embedded = item.name === 'Image';
         if (!embedded && (before !== null || after !== null)) continue;
         found.push({
