@@ -91,7 +91,10 @@ const createTemplate = (t: Words<'BodyEditor'>): Completion => ({
   },
 });
 
-/** 選んだひな形の下書きを読んで入れる。読んでいる間に打った行や、読み取り専用になった本文は変えない */
+/**
+ * 一覧で選んだひな形と下書きの ID・版・題・タグが一致するときだけ、下書きの本文を入れる。
+ * 読んでいる間に打った行や、読み取り専用になった本文は変えない
+ */
 const insertTemplate =
   (
     api: TemplateApi,
@@ -113,7 +116,7 @@ const insertTemplate =
           report(t('template.bodyChanged'));
           return;
         }
-        // 候補を出してから選ぶまでに、別の画面で同じノートが別の用途に書き換わることがある。
+        // 一覧を読んでから、選んだひな形の下書きが届くまでに、別の画面で同じノートが別の用途に書き換わることがある。
         if (
           draft.id !== selected.id ||
           draft.version !== selected.version ||
