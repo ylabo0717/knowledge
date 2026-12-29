@@ -520,6 +520,34 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     expect(noContent.filter(([, content]) => content !== undefined)).toEqual([]);
   });
 
+  it('無効な人のメールアドレスと自己紹介はどちらも null の場合だけ応答の契約を満たす', () => {
+    const endpoint = endpointOf('GET /users/{handle}');
+    const documented = endpoint.operation.responses['200']?.content?.['application/json'];
+    if (documented === undefined) throw new Error('プロフィールの形が文書にない');
+    const userProfile = z.fromJSONSchema(documented.schema);
+    const disabled = {
+      id: 'u-left',
+      handle: 'left',
+      displayName: '退職者',
+      disabled: true,
+      email: null,
+      introduction: null,
+      pickedNotes: [],
+    };
+    const introduction = {
+      affiliation: '開発部',
+      bio: '',
+      interests: [],
+      interestsUpdatedAt: null,
+    };
+    expect(userProfile.safeParse(disabled).success).toBe(true);
+    for (const field of [{ email: 'left@example.com' }, { introduction }]) {
+      const profile = { ...disabled, ...field };
+      expect(userProfile.safeParse({ ...profile, disabled: false }).success).toBe(true);
+      expect(userProfile.safeParse(profile).success).toBe(false);
+    }
+  });
+
   it('契約に定義したエラーの応答が、文書のスキーマに合う', async () => {
     const endpoint = endpointOf('GET /notes/{id}');
     const res = await send(setup(), endpoint, {});
