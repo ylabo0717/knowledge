@@ -1,4 +1,5 @@
 name: 編集と検索の変異検査
+cache-mode: none
 
 on:
   workflow_call:
