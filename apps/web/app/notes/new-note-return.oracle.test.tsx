@@ -267,6 +267,75 @@ const change = (name: string, wrong: object) => (trace: readonly Observation[]) 
     value: checkpoint === name ? { ...(value as object), ...wrong } : value,
   }));
 
+// 96 通りの履歴移動の後では、本人確認の変異が制限時間内にここまで届かない。
+oracleProperty({
+  id: 'draft-account',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      'ログイン中の人が変わると、前の人の原稿とタブの題を隠す。古い本人確認が届いても隠し続け、本人に戻ったら原稿を表示する。',
+    authority: 'note-editor.test.tsx の別の人での保存を断られた例と signed-in.ts の本人確認の順番',
+    limits: '本人確認の結果は直接渡す。サーバーでのログインと他のタブへの通知は対象外。',
+  },
+  histories: ['同じ本人', '別の人'] as const,
+  label: (who) => who,
+  model: (who) => {
+    const visible = { 題: '相談', 本文: '非公開の本文', タブ: '相談を編集' };
+    return {
+      元: visible,
+      確認後: who === '同じ本人' ? visible : { 題: null, 本文: null, タブ: 'knowledge' },
+      復帰: visible,
+    };
+  },
+  driver: async (who, observe) => {
+    const { render, view, close } = page();
+    const old = document.title;
+    const read = () => ({
+      題:
+        document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]')?.value ??
+        null,
+      本文: view()?.state.doc.toString() ?? null,
+      タブ: document.title,
+    });
+    try {
+      document.title = '相談を編集';
+      await render(true, 'u', {
+        ...BLANK,
+        id: `n-${++notes}`,
+        visibility: 'private',
+        title: '相談',
+        markdown: '非公開の本文',
+      });
+      const 元 = read();
+      const earlier = beginSignInCheck();
+      await act(async () => writerSignedIn(who === '同じ本人' ? 'u' : 'other', true));
+      await act(async () => writerSignedIn('u', true, earlier));
+      const 確認後 = read();
+      await act(async () => writerSignedIn('u', true));
+      observe('ログイン', { 元, 確認後, 復帰: read() });
+    } finally {
+      try {
+        await close();
+      } finally {
+        document.title = old;
+        writerSignedIn('u', true);
+      }
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('ログイン', '原稿とタブの題', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '別の人に本文を表示する',
+      history: { enumerated: '別の人' },
+      law: '原稿とタブの題',
+      corrupt: change('ログイン', {
+        確認後: { 題: null, 本文: '非公開の本文', タブ: 'knowledge' },
+      }),
+    },
+  ],
+});
+
 const member = { id: 'v', handle: 'v', displayName: '花子', disabled: false };
 const editorButton = (name: string) =>
   [...document.querySelectorAll('button')].find((button) => button.textContent === name);
@@ -1234,74 +1303,6 @@ oracleProperty({
       history: { enumerated: 0 },
       law: '印の付け方',
       corrupt: change(MARK, { 付いているのに書き直した回数: 1 }),
-    },
-  ],
-});
-
-oracleProperty({
-  id: 'draft-account',
-  owns: ['app/notes/note-editor.tsx#Editor'],
-  law: {
-    statement:
-      'ログイン中の人が変わると、前の人の原稿とタブの題を隠す。古い本人確認が届いても隠し続け、本人に戻ったら原稿を表示する。',
-    authority: 'note-editor.test.tsx の別の人での保存を断られた例と signed-in.ts の本人確認の順番',
-    limits: '本人確認の結果は直接渡す。サーバーでのログインと他のタブへの通知は対象外。',
-  },
-  histories: ['同じ本人', '別の人'] as const,
-  label: (who) => who,
-  model: (who) => {
-    const visible = { 題: '相談', 本文: '非公開の本文', タブ: '相談を編集' };
-    return {
-      元: visible,
-      確認後: who === '同じ本人' ? visible : { 題: null, 本文: null, タブ: 'knowledge' },
-      復帰: visible,
-    };
-  },
-  driver: async (who, observe) => {
-    const { render, view, close } = page();
-    const old = document.title;
-    const read = () => ({
-      題:
-        document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]')?.value ??
-        null,
-      本文: view()?.state.doc.toString() ?? null,
-      タブ: document.title,
-    });
-    try {
-      document.title = '相談を編集';
-      await render(true, 'u', {
-        ...BLANK,
-        id: `n-${++notes}`,
-        visibility: 'private',
-        title: '相談',
-        markdown: '非公開の本文',
-      });
-      const 元 = read();
-      const earlier = beginSignInCheck();
-      await act(async () => writerSignedIn(who === '同じ本人' ? 'u' : 'other', true));
-      await act(async () => writerSignedIn('u', true, earlier));
-      const 確認後 = read();
-      await act(async () => writerSignedIn('u', true));
-      observe('ログイン', { 元, 確認後, 復帰: read() });
-    } finally {
-      try {
-        await close();
-      } finally {
-        document.title = old;
-        writerSignedIn('u', true);
-      }
-    }
-  },
-  check: (_, trace, expected) =>
-    differs('ログイン', '原稿とタブの題', trace[0]?.value, expected) ?? pass,
-  calibrations: [
-    {
-      name: '別の人に本文を表示する',
-      history: { enumerated: '別の人' },
-      law: '原稿とタブの題',
-      corrupt: change('ログイン', {
-        確認後: { 題: null, 本文: '非公開の本文', タブ: 'knowledge' },
-      }),
     },
   ],
 });
