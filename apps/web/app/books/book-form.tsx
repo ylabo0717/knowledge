@@ -309,14 +309,16 @@ export function BookForm({
             <SaveIcon />
             {pending ? t('saving') : t('save')}
           </Button>
-          <Link
-            href={book === null ? '/books' : bookPath(book.id)}
-            className={linkButton('default')}
-            onNavigate={() => setDiscarded(true)}
-          >
-            <XIcon />
-            {t('cancel')}
-          </Link>
+          {!pending && (
+            <Link
+              href={book === null ? '/books' : bookPath(book.id)}
+              className={linkButton('default')}
+              onNavigate={() => setDiscarded(true)}
+            >
+              <XIcon />
+              {t('cancel')}
+            </Link>
+          )}
         </div>
       </div>
     </ClientForm>

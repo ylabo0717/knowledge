@@ -28,7 +28,7 @@ shots('books', async ({ page, main, t, sample, notes, shoot }) => {
     main.getByRole('button', { name: t.BookForm.save }),
   ]);
 
-  const { id } = await call<{ id: string }>(page, 'POST', '/books', {
+  const { id, version } = await call<{ id: string; version: number }>(page, 'POST', '/books', {
     data: { title: sample.book, noteIds: notes.slice(0, 2) },
   });
   try {
@@ -41,6 +41,6 @@ shots('books', async ({ page, main, t, sample, notes, shoot }) => {
       dialog.getByRole('link', { name: t.AddToBook.create }),
     ]);
   } finally {
-    await call(page, 'DELETE', `/books/${id}`);
+    await call(page, 'DELETE', `/books/${id}`, { headers: { 'If-Match': String(version) } });
   }
 });

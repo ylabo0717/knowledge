@@ -93,8 +93,9 @@ export class MemoryBookRepository implements BookRepository {
     return { kind: 'updated', book: this.toBook(row) };
   }
 
-  async delete(id: string, ownerId: string): Promise<void> {
-    if (this.rows.get(id)?.ownerId === ownerId) this.rows.delete(id);
+  async delete(id: string, ownerId: string, version: number): Promise<boolean> {
+    const row = this.rows.get(id);
+    return row?.ownerId === ownerId && row.version === version && this.rows.delete(id);
   }
 
   private keyed(ownerId: string, key: string): KeyedBook | null {

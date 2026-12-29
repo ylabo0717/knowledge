@@ -77,7 +77,12 @@ async function BookView({ params }: { params: Params }) {
             {t('edit')}
           </Link>
           <ClientMessages names={['DeleteBook']}>
-            <DeleteBookButton id={book.id} title={book.title} />
+            <DeleteBookButton
+              key={book.version}
+              version={book.version}
+              id={book.id}
+              title={book.title}
+            />
           </ClientMessages>
         </div>
       )}

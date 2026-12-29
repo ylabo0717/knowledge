@@ -61,7 +61,7 @@ export type UpdateBookResult =
   | { kind: 'notes_unavailable'; noteIds: string[] }
   | { kind: 'conflict'; current: OpenedBook };
 
-export type DeleteBookResult = { kind: 'deleted' | 'not_found' | 'forbidden' };
+export type DeleteBookResult = { kind: 'conflict' | 'deleted' | 'not_found' | 'forbidden' };
 
 /** 本を作る（POST /books） */
 export async function createBook(
@@ -190,12 +190,14 @@ export async function deleteBook(
   deps: Pick<BookDeps, 'books'>,
   viewer: Viewer,
   id: string,
+  version: number,
 ): Promise<DeleteBookResult> {
   const book = await readableBook(deps, viewer, id);
   if (book === null) return { kind: 'not_found' };
   if (book.owner.id !== viewer.userId) return { kind: 'forbidden' };
-  await deps.books.delete(id, viewer.userId);
-  return { kind: 'deleted' };
+  if (book.version !== version) return { kind: 'conflict' };
+  const deleted = await deps.books.delete(id, viewer.userId, book.version);
+  return { kind: deleted ? 'deleted' : 'conflict' };
 }
 
 async function readableBook(

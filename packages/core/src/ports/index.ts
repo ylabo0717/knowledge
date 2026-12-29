@@ -1924,8 +1924,8 @@ export interface BookRepository {
   list(query: BookListQuery): Promise<{ books: Book[]; next: BookCursor | null }>;
   /** バージョン番号が version のときだけ、中身を content に置き換え、バージョン番号を 1 上げる */
   update(id: string, version: number, content: BookContent, at: Date): Promise<BookUpdateResult>;
-  /** 本を消す。入れたノートは消えない。なければ何もしない */
-  delete(id: string, ownerId: string): Promise<void>;
+  /** 所有者と確認した版が一致して本を消せたときだけ true。入れたノートは消えない */
+  delete(id: string, ownerId: string, version: number): Promise<boolean>;
 }
 
 /* ---------- フォロー ---------- */
