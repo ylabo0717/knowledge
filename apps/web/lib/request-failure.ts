@@ -10,9 +10,13 @@ export function requestFailure(
   error: unknown,
   unsettled: string,
   errorText: ApiErrorText,
-): { message: string; unknown: boolean } {
+): { message: string; unknown: boolean; loginRequired: boolean } {
   if (error instanceof ORPCError && error.status < 500) {
-    return { message: errorText(error), unknown: false };
+    return {
+      message: errorText(error),
+      unknown: false,
+      loginRequired: error.code === 'UNAUTHORIZED',
+    };
   }
-  return { message: unsettled, unknown: true };
+  return { message: unsettled, unknown: true, loginRequired: false };
 }

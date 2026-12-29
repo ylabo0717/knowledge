@@ -217,6 +217,7 @@ describe('createApiClient', () => {
       expect(requestFailure(error, '分かりませんでした', jaErrorText)).toEqual({
         message: '本文が大きすぎます',
         unknown: false,
+        loginRequired: false,
       });
     },
   );

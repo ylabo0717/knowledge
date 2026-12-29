@@ -111,9 +111,14 @@ it('認証を失ったら原稿の退避と、再ログインできないとき�
     expect(event).toMatchObject({
       type: 'failed',
       unknown: false,
+      loginRequired: true,
       message: expect.stringMatching(/原稿をコピー.*別のタブ.*ログイン.*管理者/),
     });
   }
+  expect(createdEvent('fork', denied, wordsIn('Editor'), jaErrorText)).toMatchObject({
+    type: 'forkFailed',
+    loginRequired: true,
+  });
 });
 
 it('公開だけ断られた場合は保存停止や原稿のコピーを案内しない', () => {
