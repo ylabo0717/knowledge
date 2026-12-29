@@ -1014,6 +1014,15 @@
     display: block;
   }
 
+  .note-body .figure-zoom-separate > .figure-zoom-button {
+    position: static;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin: 0.25em 0.25em 0 0;
+  }
+
   .note-body .figure-zoom > img {
     cursor: zoom-in;
   }

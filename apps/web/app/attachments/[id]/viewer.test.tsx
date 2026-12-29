@@ -21,7 +21,11 @@ vi.mock('../../../lib/pdf', () => ({
       },
     }),
   }),
-  pageCanvas: () => ({ canvas: document.createElement('canvas') }),
+  pageCanvas: (_page: unknown, { width }: { width: number }) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    return { canvas };
+  },
 }));
 vi.mock('next/link', () => ({
   default: ({
@@ -125,4 +129,42 @@ it('CSV の列名と一致行を文字のまま表示する', async () => {
   expect(host.textContent).toContain('item,qty\nPaper,42\n<img>,1');
   expect(host.querySelector('img')).toBeNull();
   expect(host.querySelector('mark')?.textContent).toBe('Paper');
+});
+
+it('本文で指定したページは前に読んだページより優先する', async () => {
+  savePdfPage(sessionStorage, 'a', 2);
+  const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+  history.replaceState(null, '', '#pdf-page-5');
+  try {
+    await show(<PdfViewer id="a" url="/a" source={undefined} />);
+    expect(scroll.mock.contexts[0]).toBe(host.querySelector('#pdf-page-5'));
+  } finally {
+    history.replaceState(null, '', location.pathname);
+  }
+});
+
+it('幅が変われば各ページの画像だけを描き直し、選択できる本文を残す', async () => {
+  let change = () => {};
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        change = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(358);
+  await show(<PdfViewer id="a" url="/a" source={undefined} />);
+  const section = host.querySelector('#pdf-page-5');
+  const text = section?.querySelector('p');
+  const first = section?.querySelector('canvas');
+  expect(first?.width).toBe(358);
+  change();
+  expect(section?.querySelector('canvas')).toBe(first);
+  width.mockReturnValue(760);
+  change();
+  expect(section?.querySelector('canvas')?.width).toBe(760);
+  expect(section?.querySelector('p')).toBe(text);
 });

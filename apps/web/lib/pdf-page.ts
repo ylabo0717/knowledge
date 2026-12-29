@@ -62,3 +62,18 @@ export function pageAt(tops: readonly number[], line: number): number {
   const passed = tops.findLastIndex((top) => top <= line);
   return passed === -1 ? 1 : passed + 1;
 }
+
+/** 本文の「大きく表示」で指定したページがあれば、保存済みの続きより先に開く。 */
+export function initialPdfPage(hash: string, saved: number | null, count: number): number {
+  const requested = Number(/^#pdf-page-([1-9]\d*)$/.exec(hash)?.[1]);
+  if (requested <= count) return requested;
+  return saved !== null && saved <= count ? saved : 1;
+}
+
+export function sessionStore(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}

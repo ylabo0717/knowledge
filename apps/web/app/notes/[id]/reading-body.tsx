@@ -15,7 +15,7 @@ import { LinkPreviewPopover, type PreviewTarget } from './link-preview';
 /**
  * 読む画面の本文。公開時に変換して保存した HTML（変換も無害化も API が公開時に済ませたもの）を出し、読む画面で次を足す。
  * 公開時の変換は変えないので、前に公開したノートにもそのまま効く（公開し直さなくてよい）。
- * - 図（縦横の書いてある画像、読み込めた画像、Mermaid の図）に「拡大」のボタンを重ね、押すと図を拡大するダイアログを開く。リンクのない画像は、画像を押しても開く。
+ * - 図（縦横の書いてある画像、読み込めた画像、Mermaid の図）に「拡大」のボタンを付け、押すと図を拡大するダイアログを開く。リンクのない画像は、画像を押しても開く。
  *   リンク付きの画像は、画像を押せばリンクへ移り、拡大はボタンでだけ開く。閉じたら「拡大」へフォーカスを戻し、図をもとの高さに見せる
  * - 本文の幅に収まらず横に送る領域（表・コード・数式）は、Tab で止まって矢印のキーで送れるようにし、続きのある側の端を薄くする。
  *   表は、項目名がそろった細い先頭列を左に固定する
@@ -185,7 +185,7 @@ const BUTTON = 'figure-zoom-button';
 const NOT_FIGURE = '.file-card, .file-embed, .note-card, :is(h1, h2, h3, h4, h5, h6)';
 
 /**
- * 本文の図に「拡大」のボタンを重ねる。縦横の書いてある画像には、読み込みを待たずに付け、読み込めなくても外さない。
+ * 本文の図に「拡大」のボタンを付ける。小さな画像や 1 つのリンクに複数の画像があるときは、画像に重ねず下に置く。縦横の書いてある画像には、読み込みを待たずに付け、読み込めなくても外さない。
  * 縦横のない画像には、読み込めてから付ける。
  * 画像はボタンと一緒に入れ物（span.figure-zoom）で包み、リンク付きの画像はリンクごと包む（ボタンをリンクの中に入れない）。
  * Mermaid の図はコピーのボタンの並び（なければ図の箱）にボタンを足す。もう付けた図には付けない（開発中の副作用の 2 度の実行でも同じ形にする）。
@@ -196,14 +196,33 @@ function addZoomButtons(body: HTMLElement, t: Words<'Figure'>, locale: Locale): 
   const wrap = (img: HTMLImageElement) => {
     const link = img.parentElement?.closest('a');
     const holder = link && body.contains(link) ? link : img;
-    if (holder.parentElement?.classList.contains('figure-zoom')) return;
-    const wrapper = document.createElement('span');
-    wrapper.className = 'figure-zoom';
-    holder.replaceWith(wrapper);
-    wrapper.append(
-      holder,
-      zoomButton(img.alt ? t('enlargeNamed', { alt: img.alt }) : t('enlargeImage'), t, locale),
+    let wrapper = holder.parentElement;
+    if (!wrapper?.classList.contains('figure-zoom')) {
+      wrapper = document.createElement('span');
+      wrapper.className = 'figure-zoom';
+      holder.replaceWith(wrapper);
+      wrapper.append(holder);
+    }
+    const images = [...wrapper.querySelectorAll('img')];
+    const index = images.indexOf(img);
+    if (wrapper.querySelector(`button[data-image="${index}"]`)) return;
+    const button = zoomButton(
+      img.alt ? t('enlargeNamed', { alt: img.alt }) : t('enlargeImage'),
+      t,
+      locale,
     );
+    button.dataset.image = String(index);
+    if (images.length > 1)
+      button.textContent = img.alt
+        ? t('enlargeNamed', { alt: img.alt })
+        : `${index + 1} ${t('enlarge')}`;
+    wrapper.append(button);
+    if (
+      images.length > 1 ||
+      (img.width || img.naturalWidth) < 100 ||
+      (img.height || img.naturalHeight) < 60
+    )
+      wrapper.classList.add('figure-zoom-separate');
   };
   const wrapLoaded = (img: HTMLImageElement) => {
     if (img.naturalWidth > 0) wrap(img);
@@ -240,11 +259,10 @@ function zoomButton(label: string, t: Words<'Figure'>, locale: Locale): HTMLButt
 function zoomTargetOf(clicked: Element, t: Words<'Figure'>): ZoomTarget | null {
   const button = clicked.closest<HTMLElement>(`.${BUTTON}`);
   const image =
-    button?.parentElement?.querySelector('img') ??
+    button?.parentElement?.querySelectorAll('img')[Number(button.dataset.image)] ??
     clicked.closest<HTMLImageElement>('.figure-zoom > img');
-  const imageButton = image
-    ?.closest('.figure-zoom')
-    ?.querySelector<HTMLElement>(`:scope > .${BUTTON}`);
+  const imageButton =
+    button ?? image?.closest('.figure-zoom')?.querySelector<HTMLElement>(`:scope > .${BUTTON}`);
   if (image && imageButton) {
     return {
       trigger: imageButton,

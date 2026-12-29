@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithMessages, wordsIn } from '../i18n/testing';
 import type { AttachmentDetail } from '../lib/api';
 import { fillFileCards } from '../lib/file-cards';
+import { savePdfPage } from '../lib/pdf-page';
 import { BodyHtml } from './body-html';
 
 /** 開いた PDF。answer で開き終え、fail で失敗させる。描いたページは draws に出現順に並ぶ */
@@ -477,4 +478,37 @@ describe('本文の中の動画', () => {
     await show(`<p>書き足した</p>${videoEmbed(1)}`);
     expect(player()).toBe(before);
   });
+});
+
+it('大きく表示のリンクは資料ごとにいまのページを指す', async () => {
+  await show(embed(1) + embed(2));
+  await open();
+  await press('次へ');
+  expect(frameAt().querySelector('a[href^="/attachments/"]')?.getAttribute('href')).toContain(
+    '#pdf-page-2',
+  );
+  expect(frameAt(1).querySelector('a[href^="/attachments/"]')?.getAttribute('href')).toContain(
+    '#pdf-page-1',
+  );
+});
+
+it('戻ったときは同じ資料でも大きく表示した枠だけに最後のページを戻す', async () => {
+  const scroll = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+  const previous = history.state;
+  try {
+    await show(embed(1) + embed(1));
+    const link = frameAt(1).querySelector<HTMLAnchorElement>('.embed-meta a');
+    link?.addEventListener('click', (e) => e.preventDefault());
+    link?.click();
+    savePdfPage(sessionStorage, id(1), 4);
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'));
+    });
+    expect(status()).toBe('1 / 5 ページ');
+    expect(status(frameAt(1))).toBe('4 / 5 ページ');
+    expect(scroll).toHaveBeenCalledTimes(1);
+  } finally {
+    sessionStorage.clear();
+    history.replaceState(previous, '');
+  }
 });

@@ -1705,6 +1705,7 @@
       "discard": "Discard"
     },
     "file": {
+      "separate": "Add blank lines to show in the body",
       "embed": "Show in the body",
       "card": "Show as a card"
     },
@@ -1783,6 +1784,7 @@
       "canvas": "Image being edited",
       "loading": "Loading the image…",
       "unreadable": "Couldn't load this image. Close this, then try again.",
+      "animated": "Editing this image would remove the animation. Keep the original image to preserve the motion.",
       "unsupported": "This image can't be edited. You can edit PNG, JPEG, and WebP images.",
       "tooLarge": "This image is too large to edit in this browser ({width} × {height} pixels).",
       "mosaicNotice": "Only the edited image has the mosaic. Published notes show the original until you publish again. The original also remains in past versions and in other notes that use the same image.",

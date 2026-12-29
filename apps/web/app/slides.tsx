@@ -13,6 +13,7 @@ import {
   XIcon,
 } from '../components/ui/icons';
 import { openPdf, pageCanvas } from '../lib/pdf';
+import { readPdfPage, savePdfPage, sessionStore } from '../lib/pdf-page';
 
 /** 枠が見えるところのどれだけ手前から PDF を読むか。送って追いついたときに、読み終えていることが多い */
 const PRELOAD_MARGIN = '100% 0px';
@@ -153,6 +154,47 @@ export function Slides({ frame }: { frame: HTMLElement }) {
   const full = useFullscreen(frame);
   const labelOf = (page: number) => t('page', { number: page, pageCount });
   const { drawn, failed, retry } = usePdfPage(url, number, useNear(frame), stage, holder, labelOf);
+
+  useEffect(() => {
+    const link = frame.querySelector<HTMLAnchorElement>('.embed-meta a[href^="/attachments/"]');
+    if (!link) return;
+    link.setAttribute('href', `${link.pathname}#pdf-page-${number}`);
+    const remember = (event: MouseEvent) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const id = link.pathname.slice('/attachments/'.length);
+      const storage = sessionStore();
+      if (storage) savePdfPage(storage, id, number);
+      history.replaceState(
+        {
+          ...history.state,
+          slide: {
+            id,
+            index: [...document.querySelectorAll('.slides')].indexOf(frame),
+            top: frame.getBoundingClientRect().top,
+          },
+        },
+        '',
+      );
+    };
+    link.addEventListener('click', remember);
+    return () => link.removeEventListener('click', remember);
+  }, [frame, number]);
+
+  useEffect(() => {
+    const restore = () => {
+      const saved = history.state?.slide;
+      if (!saved || document.querySelectorAll('.slides')[saved.index] !== frame) return;
+      const link = frame.querySelector<HTMLAnchorElement>('.embed-meta a[href^="/attachments/"]');
+      if (link?.pathname !== `/attachments/${saved.id}`) return;
+      const storage = sessionStore();
+      if (storage) setNumber(Math.min(pageCount, readPdfPage(storage, saved.id) ?? 1));
+      history.replaceState({ ...history.state, slide: null }, '');
+      window.scrollBy(0, frame.getBoundingClientRect().top - saved.top);
+    };
+    restore();
+    window.addEventListener('pageshow', restore);
+    return () => window.removeEventListener('pageshow', restore);
+  }, [frame, pageCount]);
 
   const turn = (step: number) => setNumber((page) => Math.min(Math.max(page + step, 1), pageCount));
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {

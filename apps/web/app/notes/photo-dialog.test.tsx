@@ -186,6 +186,7 @@ it('Ctrl+Z で編集を取り消し、Ctrl+Shift+Z と Ctrl+Y でやり直す', 
 
 it.each([
   [{ reason: 'unreadable' }, 'この画像を読み込めませんでした'],
+  [{ reason: 'animated' }, '静止画になるため'],
   [{ reason: 'unsupported' }, '編集できるのは PNG・JPEG・WebP です'],
   [{ reason: 'tooLarge', width: 20000, height: 30000 }, '20000 × 30000 ピクセル'],
 ])('編集できない画像（%o）は、わけを出して確定させない', async (failure, message) => {

@@ -22,7 +22,15 @@ A line of text that stands for the image is added. If you delete that text, the 
 2. Select **Edit image** to crop the image or add arrows or a mosaic.
 3. Select **Preview** to see the image.
 
-Other files become cards that readers can download from. Readers can also select the card for a PDF, Word, or PowerPoint file to view it in the browser.
+Animated PNG and WebP images can't be edited here because editing would remove the animation. Keep the original image to preserve the motion.
+
+## Show a video or document in the body
+
+1. Put each video, PDF, Word document, or PowerPoint presentation on its own line. Leave a blank line between the file and any explanation.
+2. Select **Show in the body** next to the file. If you see **Add blank lines to show in the body**, select it to separate the file from the explanation.
+3. In **Preview**, play the video or use **Previous** and **Next** to turn pages. Select **Full screen** if your browser supports it. **View larger** opens the document at the current page.
+
+Select **Show as a card** to switch just that file back to a card.
 
 ## If something goes wrong
 

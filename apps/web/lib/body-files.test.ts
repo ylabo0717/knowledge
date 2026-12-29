@@ -70,3 +70,15 @@ it('書き方を、カードと埋め込みで行き来する', () => {
   expect(toggled()).toBe(card.replace('[', '!['));
   expect(toggled()).toBe(card);
 });
+
+it.each(['*説明*', '説明'])(
+  '埋め込みの直後に %s がある場合は空行を足して単独にできる',
+  (caption) => {
+    const file = `![動画](${url('a.webm')})`;
+    const state = stateOf(file + '\n' + caption);
+    const [item] = embeddableFiles(state, 0, state.doc.length);
+    expect(item?.separate).toBe(true);
+    if (item)
+      expect(state.update(toggleEmbed(item)).state.doc.toString()).toBe(file + '\n\n' + caption);
+  },
+);

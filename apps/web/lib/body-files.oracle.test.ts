@@ -1,0 +1,120 @@
+import { differs, oracleProperty, pass } from '@tanstack/oracles';
+import { embeddableFiles, toggleEmbed } from './body-files';
+import { stateOf } from './testing/marked-state';
+
+const histories = [];
+for (const a of ['pdf', 'webm']) {
+  for (const b of ['pdf', 'mp4']) {
+    for (const gap of ['\n', '\n\n']) {
+      for (const index of [0, 1]) {
+        const first = `![A](/files/01/a.${a})`;
+        const second = `![B](/files/02/b.${b})`;
+        histories.push({ first, second, gap, index });
+      }
+    }
+  }
+}
+oracleProperty({
+  id: 'body-files',
+  owns: ['lib/body-files.ts#embeddableFiles', 'lib/body-files.ts#toggleEmbed'],
+  law: {
+    statement:
+      '続く2件の動画・資料はどちらも選べて、片方だけをカードにしてももう片方を埋め込める。',
+    authority: '#344 N15',
+    limits: '埋め込み2件の改行・空行と順番。カードと埋め込みを別段落に分ける。',
+  },
+  histories,
+  label: ({ first, second, gap, index }) => [first, second, gap.length, index].join('/'),
+  model: ({ first, second, index }) =>
+    index === 0 ? first.slice(1) + '\n\n' + second : first + '\n\n' + second.slice(1),
+  driver: ({ first, second, gap, index }, observe) => {
+    let value: unknown;
+    try {
+      const state = stateOf(first + gap + second);
+      const file = embeddableFiles(state, 0, state.doc.length)[index];
+      value = file && state.update(toggleEmbed(file)).state.doc.toString();
+    } catch (error) {
+      value = { threw: String(error) };
+    }
+    observe('本文', value);
+  },
+  check: (_, trace, expected) =>
+    differs('本文', '選んだ資料だけ変更', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '2件目の操作を先頭に適用',
+      history: { enumerated: '![A](/files/01/a.pdf)/![B](/files/02/b.pdf)/1/1' },
+      law: '選んだ資料だけ変更',
+      corrupt: () => [
+        { checkpoint: '本文', value: '[A](/files/01/a.pdf)\n\n![B](/files/02/b.pdf)' },
+      ],
+    },
+  ],
+});
+
+const cases = [];
+for (const prefix of ['', '説明\n', '*前*\n']) {
+  for (const suffix of ['', '\n説明', '\n*後*']) {
+    for (const name of ['a.pdf', 'a.WEBM']) {
+      const card = `[説明](/files/01/${name})`;
+      const image = `!${card}`;
+      const text = prefix + image + suffix;
+      const expected =
+        prefix || suffix
+          ? (prefix ? prefix + '\n' : '') + image + (suffix ? '\n' + suffix : '')
+          : card;
+      cases.push({ text, expected });
+      cases.push({ text: prefix + card + suffix, expected: prefix || suffix ? null : image });
+    }
+  }
+}
+for (const text of [
+  '',
+  '文字',
+  '- ![A](/files/01/a.pdf)',
+  '> ![A](/files/01/a.pdf)',
+  '前 ![A](/files/01/a.pdf)',
+  '![A](/files/01/a.pdf) 後',
+  '![A](/files/01/a.png)',
+  '![A](https://example.com/a.pdf)',
+  '![A](/files/01/a.pdf?test)',
+  '![A](/files/01/a.pdf)![A](/files/01/a.pdf)',
+  '[名前][ref]',
+  '![ラベル\n2](/files/01/a.pdf)',
+])
+  cases.push({ text, expected: null });
+
+oracleProperty({
+  id: 'body-file-caption',
+  owns: ['lib/body-files.ts#embeddableFiles', 'lib/body-files.ts#toggleEmbed'],
+  law: {
+    statement:
+      '前後に説明が続く埋め込みは、記法と説明を残して空行で分ける。文中の添付や外部リンクは変えない。',
+    authority: '#344 N14 と body-files.test.ts',
+    limits: '動画とPDFの前後に通常文、斜体、行の途中、リストと引用。',
+  },
+  histories: cases,
+  label: ({ text }) => JSON.stringify(text),
+  model: ({ expected }) => expected,
+  driver: ({ text }, observe) => {
+    let result: unknown;
+    try {
+      const state = stateOf(text);
+      const [file] = embeddableFiles(state, 0, state.doc.length);
+      result = file ? state.update(toggleEmbed(file)).state.doc.toString() : null;
+    } catch (error) {
+      result = { threw: String(error) };
+    }
+    observe('区切り', result);
+  },
+  check: (_, trace, expected) =>
+    differs('区切り', '説明を別段落にする', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '斜体を続けた場合に操作が出ない',
+      history: { enumerated: JSON.stringify('![説明](/files/01/a.WEBM)\n*後*') },
+      law: '説明を別段落にする',
+      corrupt: () => [{ checkpoint: '区切り', value: null }],
+    },
+  ],
+});
