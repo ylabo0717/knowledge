@@ -2425,6 +2425,26 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       describe('findPublishedBodies', () => {
         const byId = (a: PublishedBody, b: PublishedBody) => (a.id < b.id ? -1 : 1);
 
+        it('検索の見出しを読んだあとで共同編集者を外したら、そのノートの本文は返さない', async () => {
+          const f = await create();
+          const reader = await f.addUser({ displayName: '読める人' });
+          const removed = await published(f, { body: '外したあとは読めない本文' });
+          const keep = await published(f, { body: '引き続き読める本文' });
+          await share(f, removed.id, 'restricted', [reader.id], null, [f.other.id]);
+          await share(f, keep.id, 'restricted', [], null, [f.other.id]);
+          const ids = [removed.id, keep.id];
+          const summaries = await f.repository.findSummaries(ids, f.other.id);
+          expect(summaries.map((n) => n.id).toSorted()).toEqual(ids.toSorted());
+          const bodies = async (userId: string) =>
+            (await f.repository.findPublishedBodies(ids, userId)).map((b) => b.id).toSorted();
+          expect(await bodies(f.other.id)).toEqual(ids.toSorted());
+
+          await share(f, removed.id, 'restricted', [reader.id]);
+          expect(await bodies(f.other.id)).toEqual([keep.id]);
+          expect(await bodies(reader.id)).toEqual([removed.id]);
+          expect(await bodies(f.owner.id)).toEqual(ids.toSorted());
+        });
+
         it('ids のノートのうち読む人に並べる公開したノートの、公開中の版の番号と本文と見出しを返す。公開していない下書きの本文は返さない', async () => {
           const f = await create();
           const headings = [{ depth: 2, text: '手順', anchor: '手順', offset: 0 }];
