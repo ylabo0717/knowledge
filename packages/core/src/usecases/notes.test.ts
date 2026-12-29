@@ -43,6 +43,7 @@ import type {
   UserRepository,
 } from '../ports/index.js';
 import { conform } from '../verification/conform.js';
+import { modelCloseReason } from '../verification/revision-session/close-reason.js';
 import {
   correctRules,
   IDLE_MINUTES,
@@ -3846,11 +3847,7 @@ describe('版の履歴と復元', () => {
       async (people) => {
         const covered = new Set<string>();
         await conform(
-          revisionSessionSpec(correctRules, people, (session, now) => {
-            const age = (start: Date) => (now.getTime() - start.getTime()) / 60_000;
-            if (age(session.lastEditedAt ?? session.startedAt) >= IDLE_MINUTES) return 'idle';
-            return age(session.startedAt) >= MAX_SESSION_MINUTES ? 'max_duration' : null;
-          }),
+          revisionSessionSpec(correctRules, people, modelCloseReason),
           async (before, step) => {
             const op = step.operation;
             if (!op) throw new Error('照合する操作がない');
