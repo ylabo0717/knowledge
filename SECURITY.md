@@ -1,93 +1,103 @@
 # セキュリティ / Security
 
+[English](#if-you-find-a-vulnerability)
+
 ## 脆弱性を見つけたら
 
-公開の issue には書かず、このリポジトリの「Security」タブの「Report a vulnerability」から、非公開で知らせてください。再現の手順、影響する版、起こりうる影響を書いてもらえると助かります。
+このリポジトリの「Security」タブで「Report a vulnerability」を選び、**非公開で報告してください**。公開の Issue には投稿しないでください。再現手順、影響を受けるバージョン、起こりうる影響をお知らせいただけると、調査に役立ちます。
 
-- 直すのは最新の版だけです。古い版には修正を出しません
-- できるだけ早く確かめますが、返信や修正の期限は約束できません
-- 直した版を出したあとに、内容を公開します
+- 修正の対象は最新バージョンのみです。旧バージョン向けの修正は提供しません。
+- 報告内容はできるだけ早く確認しますが、返信や修正の期限はお約束できません。
+- 修正を含むバージョンのリリース後に、脆弱性の詳細を公開します。
 
-次のものは、報告の対象になりません。
+次の項目は報告の対象外です。
 
-- 動かしている環境の設定の問題（証明書、`.env` の値の管理、サーバーの OS の更新など）
-- 使っているライブラリの既知の脆弱性で、knowledge への影響が分からないもの
-- 下の「知ったうえで受け入れていること」
+- 証明書や `.env` の値の管理、サーバーの OS の更新など、運用環境の設定や管理に関する問題
+- 使用しているライブラリの既知の脆弱性のうち、knowledge への影響が明らかでないもの
+- [受け入れているリスク](#受け入れているリスク)に記載した事項
 
-## 何を、だれから守るか
+## 保護する情報と想定する脅威
 
-設計とレビューで、守る範囲を決めるときの前提です。
+knowledge の設計とレビューでは、次の前提に基づいて保護の範囲を決めています。
 
-守るもの:
+**保護する情報**
 
-- 非公開のノート、指定した人だけのノート、下書き、ゴミ箱のノートと、それらの添付ファイル。中身だけでなく、題や、あること自体も、読めない人に知らせない（例外は下の `GET /changes`）
-- ログインのコード、セッション、API トークンと、画面で設定したパスワードなどの秘密の値
-- 書いた内容。失わず、ほかの人に書き換えさせない
+- 非公開のノート、指定した人だけに公開したノート、下書き、ゴミ箱内のノートと、それぞれの添付ファイルを保護します。閲覧権限のない人には本文やタイトルに加え、ノートの存在自体も知らせません。例外は[後述の `GET /changes`](#受け入れているリスク) です。
+- ログインコード、セッション、API トークン、設定画面で入力したパスワードなどの秘密情報を保護します。
+- 利用者が書いた内容の消失や、権限のない人による書き換えを防ぎます。
 
-想定する相手:
+**想定する脅威と対策**
 
-- **ログインしていない人**: ネットワークから届くところには、何でも送ってくる。ログインの前に届く口では、秘密の値を返さず、大きな処理もさせない
-- **ログインした人**: ふつうの利用者だが、他人のノートを読もうとしたり、スクリプトを仕込んだ本文やファイルを投稿したりするかもしれない。権限は、画面ではなく API で確かめる
-- **API トークンを持つ AI エージェント**: ノートに書かれた指示にだまされるかもしれない。トークンでできることは、発行した人の権限のうち、選んだ範囲までにする。管理者が発行しても、他人の非公開ノートを読むなど管理者の権限は使えない（利用状況の統計を読む `usage:read` だけは例外）
+- ネットワーク経由でアクセスできるエンドポイントには、ログインしていない人も任意のリクエストを送れます。認証なしで利用できるエンドポイントでは秘密情報を返さず、負荷の高い処理も実行しません。
+- ログイン済みの利用者が他人のノートを読もうとしたり、スクリプトを埋め込んだ本文やファイルを投稿したりする可能性があります。アクセス権限は API で確認します。
+- API トークンを持つ AI エージェントがノート内の指示に従って意図しない操作をする可能性があります。トークンで実行できる操作は、発行者の権限のうち発行時に選んだ範囲に限られます。管理者が発行したトークンでも、他人の非公開ノートを読むなどの管理者権限は使えません。唯一の例外は利用状況の統計を読み取る `usage:read` です。
 
-信頼するもの:
+**信頼する人とサービス**
 
-- サーバー、データベース、ストレージ、`.env` を扱える運用者。運用者からデータを隠す仕組みはない
-- 管理者。他人の公開範囲の限られたノートも、画面からなら読める。読んだことは監査ログに残る。下書きとゴミ箱のノートは、管理者でも読めない。管理画面で決める Webhook と推論サーバーの送り先は、運用者が `OUTBOUND_ALLOWED_HOSTS` で限れる（初期値は限らない）
-- 設定した ID プロバイダー、SMTP サーバー、埋め込みのサーバー
+- 運用者はサーバー、データベース、ストレージ、`.env` にアクセスできます。運用者からデータを隠す仕組みはありません。
+- 管理者は画面から他人の非公開ノートや公開範囲を限定したノートを閲覧できます。閲覧のたびに監査ログに記録が残ります。管理者でも他人の下書きやゴミ箱内のノートは閲覧できません。管理者が設定する Webhook と推論サーバーの送信先は、運用者が `OUTBOUND_ALLOWED_HOSTS` で制限できます。初期設定では送信先に制限はありません。
+- knowledge に設定した ID プロバイダー、SMTP サーバー、埋め込みを生成する推論サーバーを信頼します。
 
-Office ファイルの変換サーバー（`gotenberg`）と、添付ファイルの中身を読むサーバー（`reader`）は信頼しません。投稿されたファイルに乗っ取られうるものとして切り離し、データベースにも、ストレージの鍵にも、外のネットワークにも届かないようにしています。ただし、乗っ取られると、そのあとに開く添付ファイル（非公開のノートのものも含む）の中身を読まれ、プレビューの PDF・表紙・検索に使う文字を書き換えられ（読んだ中身を、別のファイルの文字に混ぜて攻撃者に渡すこともできます）、通知や検索の更新も含むジョブ処理全体を止められます。
+Office ファイルを変換する `gotenberg` と添付ファイルを読み取る `reader` は信頼しません。投稿されたファイルによって乗っ取られる可能性があるため、両サービスを隔離し、データベース、ストレージの認証情報、外部ネットワークにアクセスできないようにしています。
 
-## 知ったうえで受け入れていること
+それでも、攻撃者は乗っ取ったサービスがその後に開く添付ファイルの内容を読み取れます。非公開ノートの添付ファイルも対象です。攻撃者はプレビュー用の PDF、表紙、検索用のテキストを書き換えたり、読み取った内容を別のファイルの検索用テキストに混ぜて入手したりできます。通知や検索索引の更新を含むすべてのバックグラウンドジョブを停止させることもできます。
 
-- 投稿された HTML は、画面から切り離した枠の中でスクリプトごと動く。読む人のセッションとほかのノートには届かないが、WebRTC、リンクの先読み、読む人の操作で開く新しいタブを使えば、その HTML の中身と、読んだ人の接続元を外へ送れる。投稿できるのはログインした人だけで、だれが投稿したかが残る
-- 投稿された HTML は、決めた CDN（`apps/api/src/html-frame.ts` の `CDN_ORIGINS`）のスクリプト・スタイル・フォントを読み込める。CDN が改ざんされると、上と同じやり方で、その HTML の中身と読んだ人の接続元を外へ送れる。改ざんされていなくても、CDN の運営者には読んだ人の接続元が伝わる（どのページかは伝えない）
-- 上の 2 つを受け入れないなら、運用者が `HTML_ATTACHMENT_SCRIPTS=false` で、スクリプトと外からの読み込みを止められる（初期値は動かす）
-- 動画の位置情報などは保存するときに除くが、機器が独自の形で映像のデータに混ぜたものは見分けられず残ることがある。撮った場所を知られたくない動画は、書き出し直してから添付する
-- `ADMIN_EMAILS` にあるアドレスは、許していないドメインでもログインのコードを頼めるので、応答の違いから、そのアドレスが入っているかが分かる。ログインには、そのアドレスに届いたコードが要る
-- `GET /changes` は、読めなくなったノートを写しから消せるように、公開範囲・読める人・共同編集者を変えたか、ゴミ箱に出し入れしたノートのうち、いま読めないものの ID と変わった日時を返す。はじめから読めなかったノートのものも含む。題と本文は返さない
-- ログインの方法ごとの限りは、[deploy/README.md](./deploy/README.md) の「ログインの限り」に書いている
+## 受け入れているリスク
 
-## Reporting a vulnerability
+- 添付した HTML のスクリプトは画面から隔離したフレーム内で動作します。閲覧者のセッションやほかのノートにはアクセスできませんが、WebRTC、リンクの先読み、閲覧者の操作で開く新しいタブを通じて、HTML の内容と閲覧者の IP アドレスを外部に送信できます。HTML を投稿できるのはログイン済みの利用者だけで、投稿者の記録が残ります。
+- 添付した HTML は `apps/api/src/html-frame.ts` の `CDN_ORIGINS` に指定した CDN からスクリプト、スタイル、フォントを読み込めます。CDN が改ざんされると、同じ方法で HTML の内容と閲覧者の IP アドレスが外部に送信される可能性があります。改ざんがなくても CDN の運営者には閲覧者の IP アドレスが伝わります。どのページを閲覧したかは伝わりません。
+- この 2 つのリスクを避けるには、運用者が `HTML_ATTACHMENT_SCRIPTS=false` を設定し、添付した HTML でのスクリプトの実行と外部からの読み込みを無効にします。初期設定ではスクリプトが実行されます。
+- 動画の保存時に位置情報などのメタデータを削除します。ただし、撮影機器が独自の形式で映像データに埋め込んだ情報は識別できずに残ることがあります。撮影場所を知られたくない場合は、動画を書き出し直してから添付してください。
+- 許可されたドメインに属さないメールアドレスでも、`ADMIN_EMAILS` に登録されていればログインコードを要求できます。このため、応答の違いからアドレスの登録の有無が分かります。ログインするにはそのアドレスに届いたコードが必要です。
+- `GET /changes` は、閲覧できなくなったノートのコピーを削除できるように、現在閲覧権限のないノートの ID と変更日時を返します。対象は公開範囲、閲覧者、共同編集者が変わったノートと、ゴミ箱に移動したりゴミ箱から戻したりしたノートです。最初から閲覧権限がなかったノートも含まれます。タイトルと本文は返しません。
+- 各ログイン方法にはそれぞれ制約があります。詳しくは運用ガイドの[ログイン方法の制約と注意点](./deploy/README.md#ログイン方法の制約と注意点)を参照してください。
 
-Please do not open a public issue. Use "Report a vulnerability" under this repository's "Security" tab to report it privately. Steps to reproduce, the affected version and the possible impact all help.
+## If You Find a Vulnerability
 
-- Only the latest release gets fixes.
-- We look into reports as soon as we can, but we do not promise a response or a fix by any deadline.
-- We publish the details after a fixed release is out.
+Please select "Report a vulnerability" on the "Security" tab of this repository and **report it privately**. Do not post it to a public Issue. Providing reproduction steps, affected versions, and potential impacts will help our investigation.
 
-Misconfigured deployments, known vulnerabilities in dependencies with no shown impact on knowledge, and the accepted risks below are out of scope.
+- Fixes are provided only for the latest version. We do not offer fixes for older versions.
+- We will review reported contents as soon as possible, but we cannot promise a deadline for replies or fixes.
+- Details of the vulnerability will be disclosed after a version containing the fix is released.
 
-## What we protect, and from whom
+The following items are out of scope for reporting:
 
-These assumptions set the scope of design and review.
+- Issues related to operational environment settings and management, such as managing certificates or `.env` values, and updating the server OS
+- Known vulnerabilities in the libraries used whose impact on knowledge is not clear
+- Items listed in [Accepted Risks](#accepted-risks)
 
-What we protect:
+## Information to Protect and Assumed Threats
 
-- Private notes, notes shared with specific people, drafts and notes in the trash, with their attachments. People who cannot read a note should not learn its title or even that it exists (`GET /changes`, below, is the exception).
-- Sign-in codes, sessions, API tokens, and secrets entered in the settings screens, such as passwords.
-- What people wrote. It must not be lost, or changed by someone without permission.
+In the design and review of knowledge, the scope of protection is determined based on the following assumptions.
 
-Who we defend against:
+**Information to Protect**
 
-- **People who are not signed in** can send anything to whatever the network lets them reach. Endpoints that work before sign-in must not return secrets or do heavy work.
-- **Signed-in users** are mostly ordinary users, but may try to read other people's notes or post text and files that carry scripts. The API checks permissions, not the screens.
-- **AI agents holding an API token** may be fooled by instructions written in a note. A token can do only what its scopes allow within its owner's permissions, and an administrator's token carries no administrator rights, such as reading private notes (`usage:read`, which reads usage statistics, is the only exception).
+- Protect private notes, notes shared only with specified people, drafts, notes in the trash, and their respective attachments. People without viewing permission will not be informed of the existence of the note itself, in addition to the body and title. The exception is [`GET /changes` described later](#accepted-risks).
+- Protect secret information such as login codes, sessions, API tokens, and passwords entered on the settings screen.
+- Prevent loss of content written by users and unauthorized rewriting by people without permission.
 
-What we trust:
+**Assumed Threats and Countermeasures**
 
-- Operators who can access the server, database, storage and `.env`. Nothing hides data from them.
-- Administrators. From the screens they can read other people's restricted and private notes, and each read is recorded in the audit log. They cannot read other people's drafts or notes in the trash. Operators can limit where the webhooks and the embedding server that administrators configure may point, with `OUTBOUND_ALLOWED_HOSTS` (no limit by default).
-- The configured identity provider, SMTP server and embedding server.
+- Anyone, including unauthenticated users, can send arbitrary requests to endpoints accessible via the network. Endpoints that can be used without authentication do not return secret information and do not execute high-load processing.
+- Logged-in users may attempt to read other people's notes, or post body text or files with embedded scripts. Access permissions are verified by the API.
+- AI agents with API tokens may perform unintended operations following instructions within a note. Operations executable with a token are limited to the scope selected at the time of issuance within the issuer's permissions. Even for tokens issued by an administrator, administrator permissions such as reading other people's private notes cannot be used. The sole exception is `usage:read`, which reads usage statistics.
 
-We do not trust the Office file converter (`gotenberg`) or the attachment reader (`reader`). An uploaded file might compromise them, so they run isolated, with no access to the database, storage credentials or outside networks. A compromised one could still read the attachments it opens afterwards, including those of private notes, alter their preview PDFs, covers and searchable text (which can pass what it read to the attacker inside another file's text), and stop all background jobs, including notifications and search updates.
+**Trusted People and Services**
 
-## Accepted risks
+- Operators have access to the server, database, storage, and `.env`. There is no mechanism to hide data from the operator.
+- Administrators can view other people's private notes and notes with limited visibility from the screen. An audit log entry is recorded every time they view them. Even administrators cannot view other people's drafts or notes in the trash. Webhook and inference server destinations set by administrators can be restricted by operators using `OUTBOUND_ALLOWED_HOSTS`. By default, there are no restrictions on destinations.
+- The ID provider, SMTP server, and inference server for generating embeds configured in knowledge are trusted.
 
-- Posted HTML runs with its scripts in a sandboxed frame. It cannot reach the reader's session or other notes, but it can send its own content and the reader's IP address to an outside server through WebRTC, link preloading, or a new tab opened by the reader's click. Only signed-in users can post, and the author is recorded.
-- Posted HTML can load scripts, styles and fonts from a fixed list of CDNs (`CDN_ORIGINS` in `apps/api/src/html-frame.ts`). A compromised CDN could send out the HTML's content and the reader's IP address in the same way. Even without a compromise, the CDN operator sees the reader's IP address, but not which page was open.
-- The operator can rule out both of the above with `HTML_ATTACHMENT_SCRIPTS=false`, which stops scripts and outside loading in posted HTML. Scripts run by default.
-- Location and other metadata are removed from videos when they are saved, but data that some devices mix into the media stream in their own format may remain. Re-export a video before attaching it if the location must stay private.
-- Addresses in `ADMIN_EMAILS` can request a sign-in code even outside the allowed domains, so the response reveals whether an address is listed. Signing in still needs the code sent to that address.
-- `GET /changes` returns the IDs and change times of notes the caller cannot read, when their visibility, readers or co-editors changed or they were moved to or from the trash, so that copies can be deleted. This can include notes the caller could never read. It does not return titles or bodies.
-- The limits of each sign-in method are listed under 「ログインの限り」 in [deploy/README.md](./deploy/README.md) (Japanese).
+`gotenberg`, which converts Office files, and `reader`, which reads attachments, are not trusted. Since they could be compromised by posted files, both services are isolated so they cannot access the database, storage credentials, or external networks.
+
+Even so, an attacker can read the contents of attachments subsequently opened by a compromised service. Attachments of private notes are also subject to this. Attackers can rewrite PDFs for preview, covers, and text for search, or obtain read content by mixing it into text for search in another file. They can also stop all background jobs, including notifications and search index updates.
+
+## Accepted Risks
+
+- Scripts in attached HTML run within a frame isolated from the screen. Although they cannot access the viewer's session or other notes, they can send the HTML content and the viewer's IP address externally via WebRTC, link prefetching, or new tabs opened by viewer operations. Only logged-in users can post HTML, and a record of the poster remains.
+- Attached HTML can load scripts, styles, and fonts from CDNs specified in `CDN_ORIGINS` of `apps/api/src/html-frame.ts`. If a CDN is tampered with, the HTML content and the viewer's IP address might be sent externally in the same way. Even without tampering, the viewer's IP address will be transmitted to the CDN operator. Which page was viewed will not be transmitted.
+- To avoid these two risks, operators can set `HTML_ATTACHMENT_SCRIPTS=false` to disable script execution and external loading in attached HTML. By default, scripts are executed.
+- Metadata such as location information is removed when saving videos. However, information embedded in video data by recording devices in proprietary formats may remain unidentified. If you do not want the recording location to be known, please re-export the video before attaching it.
+- Email addresses that do not belong to allowed domains can still request login codes if registered in `ADMIN_EMAILS`. Therefore, the presence or absence of address registration can be known from the difference in responses. To log in, a code sent to that address is required.
+- `GET /changes` returns the IDs and updated dates/times of notes that currently do not have viewing permission, so that copies of notes that are no longer viewable can be deleted. The scope includes notes whose visibility, viewers, or co-editors have changed, and notes moved to or restored from the trash. Notes that did not have viewing permission from the beginning are also included. Titles and body text are not returned.
+- Each login method has its own limitations. For details, refer to [Limitations and Cautions of Login Methods](./deploy/README.md#ログイン方法の制約と注意点) in the operations guide.

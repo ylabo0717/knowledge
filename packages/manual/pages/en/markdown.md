@@ -1,37 +1,37 @@
 # Format a note with headings and tables
 
-You write notes in Markdown. You don't need to remember the symbols, because you can add headings and tables with a button.
+Notes use Markdown. You can add headings and tables with the editor's buttons even if you don't know the Markdown syntax.
 
-## Use the button
+## Insert headings, tables, and other elements
 
-In the text area, select an empty line.
+Place the cursor on a blank line in the editor.
 
-![The editor with the Insert list open, with numbers on Insert and the list](/manual/en/markdown-insert.png)
+![Editor showing the Insert button and its menu](/manual/en/markdown-insert.png)
 
 1. Select **Insert** to see what you can add. You can also type `/` on an empty line.
 2. Choose an item. There are headings, tables, code, and note boxes, and also templates for things like trying something out or introducing a topic.
 
-When you select some text, buttons appear for making it bold or turning it into a link.
+Select text to reveal buttons for making it bold or turning it into a link.
 
-## Type the symbols
+## Use Markdown syntax
 
-![Text written with symbols, shown in Preview, with numbers on a heading, a list, and a table](/manual/en/markdown-preview.png)
+![Preview of a heading, a list, and a table written in Markdown](/manual/en/markdown-preview.png)
 
 1. Start a line with `## ` to make a heading. With two or more headings, readers see a table of contents.
 2. Start a line with `- ` for a bulleted list, or `1. ` for numbered steps.
 3. You can also make a table from a spreadsheet. Copy the cells, paste them, and select the “Convert to a table” button that appears nearby. Use a table to keep superscripts and strikethrough or “Convert to code” for literal examples. Choosing “Paste as Markdown” or closing the prompt can turn symbols into emphasis or links and notify others. Immediately after converting to a table or code, choose “Restore unformatted text” to pick another format.
 
-These are the symbols you're likely to use most.
+Here are some common Markdown examples.
 
-| What you type                      | What you get                   |
-| ---------------------------------- | ------------------------------ |
-| `**important**`                    | Bold                           |
-| `[link text](https://example.com)` | Link                           |
-| `> quoted text`                    | Quote                          |
-| `` `command` ``                    | Code                           |
-| `- [ ] to do`                      | Checkbox                       |
-| `[[`                               | Choose another note to link to |
-| `@`                                | Choose a person to notify      |
+| What you type                      | Result                    |
+| ---------------------------------- | ------------------------- |
+| `**important**`                    | Bold text                 |
+| `[link text](https://example.com)` | Link                      |
+| `> quoted text`                    | Block quote               |
+| `` `command` ``                    | Inline code               |
+| `- [ ] to do`                      | Checkbox                  |
+| `[[`                               | Choose a note to link to  |
+| `@`                                | Choose a person to notify |
 
 ## Choose between notes with the same title
 
@@ -43,7 +43,7 @@ When you open the note, titles that were missing at publication are checked agai
 
 Unavailable links appear as plain text. Select the “Unavailable” message beside the text to search for that term. In a note you can edit, expand “Links to check” to jump to each occurrence.
 
-## If something goes wrong
+## Troubleshooting
 
-- If `## ` doesn't make a heading, check that there's a space after the symbols.
-- To show a symbol as it is, put `\` in front of it.
+- If `## ` doesn't create a heading, check that you typed a space after the two number signs.
+- To display a Markdown symbol as ordinary text, type `\` before it.

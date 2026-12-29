@@ -1,10 +1,10 @@
 # Show an announcement to everyone
 
-You can show a message on every page, such as a notice about planned maintenance.
+Use an announcement to share a message, such as a planned maintenance window, on every page.
 
-## Show an announcement
+## Post an announcement
 
-Open **Admin** from the menu, then **Global settings**, and select **Announcement**.
+From the menu, open **Admin**, select **Global settings**, then select **Announcement**.
 
 ![The announcement settings, with numbers on the text, end date and time, and Save](/manual/en/admin-announcement-form.png)
 
@@ -14,9 +14,9 @@ Open **Admin** from the menu, then **Global settings**, and select **Announcemen
 
 If you switch settings before saving, cancel the prompt to keep editing. Confirming discards the unsaved text and end time. If you use the browser’s Back button and immediately reopen **Announcement**, you can continue editing.
 
-The announcement is shown at the bottom right for everyone who's logged in.
+Everyone who's logged in sees the announcement in the lower right corner of the screen.
 
-![The home page, with a number on the announcement at the bottom right](/manual/en/admin-announcement-shown.png)
+![Announcement in the lower right corner of the home page](/manual/en/admin-announcement-shown.png)
 
 1. People can select × to close it. This hides it only in that browser. If you change the text, it's shown again, even to people who closed it.
 
@@ -26,6 +26,6 @@ To remove the announcement immediately, clear the text and select **Save**. This
 
 At the end time, the announcement disappears. The text and end time remain in the admin settings. To post it again, choose a future end time or clear the field and save. People who closed the announcement will see it again. Changing only the end time while the announcement is still up keeps it closed for those people.
 
-## If something goes wrong
+## Troubleshooting
 
-- If someone already has a page open, the announcement can take about 5 minutes to appear. If they still don't see it, they've already closed it.
+- If someone already has a page open, the announcement can take about 5 minutes to appear. If they still don't see it, they've already dismissed it.

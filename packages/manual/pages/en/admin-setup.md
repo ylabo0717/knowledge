@@ -1,33 +1,33 @@
 # Set up email and login before you start
 
-Before others start using the service, set up email and choose who can log in. Login codes are sent by email, so set up email first.
+Set up email before inviting anyone to log in. The site sends login codes by email, so you'll need to check that email works before choosing who can log in.
 
-To open the settings, open the menu, select **Admin**, and then select **Global settings**.
+From the menu, open **Admin** and select **Global settings**.
 
-## Set up email
+## Set up outgoing email
 
 Select **Email**.
 
-![The email settings, with numbers on the SMTP server, the sender email address, Send test email, and Save](/manual/en/admin-setup-mail.png)
+![Email settings showing the SMTP server, sender address, Send test email, and Save](/manual/en/admin-setup-mail.png)
 
-1. Enter the server that sends email. For the port and encryption, use the values from the person who runs the server.
+1. Enter the address of your outgoing mail server. Ask your mail server administrator which port and encryption method to use.
 2. Enter the sender's email address.
-3. Select **Send test email**, and check that the email reaches you.
+3. Select **Send test email** and check that the message arrives in your inbox.
 4. Select **Save**.
 
 ## Choose who can log in
 
 Select **Login**.
 
-![The login settings, with numbers on the email domains, people logging in for the first time, and Save](/manual/en/admin-setup-login.png)
+![Login settings showing allowed domains, approval for new users, and Save](/manual/en/admin-setup-login.png)
 
-1. Enter the part after the @ in the email addresses you want to allow. If you enter `example.com`, people with an `example.com` address can log in.
-2. Choose whether people logging in for the first time can start right away or must be approved by an admin.
+1. Enter the email domain you want to allow. This is the part after the @ sign. For example, enter `example.com` to allow addresses ending in `@example.com`.
+2. Choose whether new users can start using the site as soon as they log in or need an admin's approval first.
 3. Select **Save**.
 
-When you're done, ask someone else to log in.
+Ask someone else to try logging in to check your settings.
 
-## If something goes wrong
+## Troubleshooting
 
 - If you're asked to confirm it's you when you save, log in again from the link shown, then select **Save** again in the original tab. This happens when more than 15 minutes have passed since you logged in.
 - If the test email doesn't arrive, check the reason shown on the page. Also check your spam folder.

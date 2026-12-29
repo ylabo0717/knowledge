@@ -1,39 +1,39 @@
 # Write and publish a note
 
-Only you and the [co-editors](/help/co-edit) you add can read a draft. When you choose who can read the note, those people get access once you publish it.
+Only you and the [co-editors](/help/co-edit) you add can read your draft. People you add as readers get access when you publish the note.
 
 ## Write a note
 
-Select **Write** in the upper right.
+Select **Write** in the upper right corner.
 
-![The editor, with numbers on the title, a tag, the text, Preview, and Publish settings](/manual/en/publish-write.png)
+![Editor showing the title, tags, body, Preview, and Publish settings](/manual/en/publish-write.png)
 
-1. Enter a title. Use words that describe the note, so that people can find it by searching.
-2. Select **Tags** and add words that group the note with similar ones. Tags are optional.
-3. Enter the text. Start a line with `## ` for a heading, or with `- ` for a bulleted list.
-4. Select **Preview** to see how the note will look.
-5. When you've finished writing, select **Publish settings**.
+1. Enter a title. Include words that describe the note so people can find it in search results.
+2. Select **Tags** to add keywords that group related notes together. Tags are optional.
+3. Write the body of your note. Start a line with `## ` for a heading or `- ` for a bulleted list.
+4. Select **Preview** to see how the published note will look.
+5. When you're ready, select **Publish settings**.
 
-Your work is saved automatically. If you close the page, open the menu and continue from **Recent drafts**.
+Your work is saved automatically. If you close the page, open **Recent drafts** from the menu to pick up where you left off.
 
-## Publish the note
+## Publish to everyone
 
-![The publish settings, with numbers on Public and Publish to everyone](/manual/en/publish-settings.png)
+![Publish settings with Public selected and the Publish to everyone button highlighted](/manual/en/publish-settings.png)
 
-1. Choose who can read the note. To share it with everyone who can log in, leave **Public (everyone)** selected.
+1. Choose who can read your note. To share it with everyone who's logged in, leave **Public (everyone)** selected.
 2. Select **Publish to everyone**.
 
-A link to the note appears.
+A link to the published note appears.
 
-![The page after publishing, with numbers on Copy link and Read the published version](/manual/en/publish-done.png)
+![Publication confirmation with Copy link and Read the published version](/manual/en/publish-done.png)
 
-1. Select **Copy link** to paste the link into a chat or an email.
+1. Select **Copy link** to share the note in a chat or email.
 2. Select **Read the published version** to see the note as your readers see it.
 
-The first time you publish a note to everyone, people who receive new notes by email are notified. Later edits don't send an email.
+The first time you publish a note to everyone, users who subscribe to new note emails receive a notification. Later edits don't trigger another new note email.
 
-## If something goes wrong
+## Troubleshooting
 
-- If you can't select **Publish settings**, enter a title or some text first. It's also unavailable while an attachment is uploading.
-- If you see a warning about possible secrets, check that the note doesn't contain a password or an access key.
-- To share the note with only some people, see [Choose who can read a note](/help/visibility).
+- If **Publish settings** is unavailable, enter a title or some text. If an attachment is uploading, wait for the upload to finish.
+- If you see a warning about possible secrets, check the note for passwords or access keys.
+- To share the note with a smaller audience, see [Choose who can read a note](/help/visibility).

@@ -1,30 +1,30 @@
-# Find out why search or notifications aren't updated
+# Troubleshoot missing search results and notifications
 
-If a published note doesn't show up in search or notifications don't arrive, you can check whether processing on the server has stopped.
+If a published note doesn't appear in search results or notifications aren't arriving, check whether the server is still processing updates.
 
-## Check the status
+## Check delivery status
 
-Open **Admin** from the menu, then **Delivery status**.
+From the menu, open **Admin** and select **Delivery status**.
 
-![The delivery status page, with numbers on the counts for undelivered, waiting for retry, and quarantined](/manual/en/admin-troubleshoot-status.png)
+![Delivery status showing the three counts for pending and failed updates](/manual/en/admin-troubleshoot-status.png)
 
-1. **Undelivered** is the number of changes still to be applied to search and notifications. If it goes back to 0 after a while and **Quarantined** is also 0, everything is fine.
-2. **Waiting for retry** is the number of changes that failed and will be tried again later.
-3. **Quarantined** is the number of changes that failed many times and are no longer tried automatically.
+1. **Undelivered** counts updates waiting to appear in search results or trigger notifications. If this count returns to 0 after a while and **Quarantined** is also 0, processing is working normally.
+2. **Waiting for retry** counts failed updates that the server will retry automatically.
+3. **Quarantined** counts updates that have failed repeatedly. The server has stopped retrying them.
 
-## Retry what failed
+## Retry a quarantined update
 
-Changes that failed are listed in the table below the counts. Changes waiting for a retry are tried again automatically, so they have no **Retry** button.
+The table below the counts lists failed updates. Updates waiting for an automatic retry have no **Retry** button.
 
-![The table of failures, with numbers on the reason and Retry](/manual/en/admin-troubleshoot-failed.png)
+![Failed updates table showing the reason for failure and the Retry button](/manual/en/admin-troubleshoot-failed.png)
 
-1. For a quarantined change, look at the reason, then find and fix the cause using the server logs.
-2. Select **Retry** in that row. The row leaves the table and counts as **Undelivered** again.
+1. Find the quarantined update and check the type of failure. Use the server logs to identify and fix the cause.
+2. Select **Retry** in that row. The update disappears from the table and counts toward **Undelivered** again.
 
-If **Undelivered** goes back to 0 after a while and the row doesn't come back, the retry worked. If the cause is still there, the change fails again and returns to the table.
+The retry succeeded if **Undelivered** returns to 0 and the update stays out of the table. If the problem persists, the update fails again and reappears in the table.
 
-## If something goes wrong
+## Troubleshooting
 
-- If **Undelivered** keeps growing, check whether the program that does this work on the server (worker) has stopped. The steps are in the server operations document (`deploy/README.md`).
-- If only one person can't see a note, the cause may be who can read it, not a failure. Check the note's visibility.
-- If only emails don't arrive, select **Send test email** in [the mail and login settings](/help/admin-setup).
+- If **Undelivered** keeps increasing, check whether the server's background worker has stopped. See “障害を調べる” (Investigate an outage) in the Japanese deployment guide (`deploy/README.md`).
+- If only one person can't see a note, check whether the note's visibility settings grant them access.
+- If only email delivery is failing, select **Send test email** in the [email and login settings](/help/admin-setup).

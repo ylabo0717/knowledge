@@ -1,32 +1,32 @@
 # Connect an AI agent to your notes
 
-Connect an AI agent such as Claude Code, and it can search notes to answer you or turn your work into a draft.
+An AI agent such as Claude Code can search your notes to answer questions or draft a note summarizing your work.
 
 This page explains how to create a token, set up the AI, and replace or revoke a token. For Claude Code, there's a plugin that also includes Skills, which are instructions for searching notes and creating drafts. To see how to install it and what to ask, with screenshots, read [Search notes and create drafts with Claude Code](/help/claude-code).
 
 ## Create a token
 
-Select **Connect AI (MCP)** in the menu. A token is a key that lets the AI read and write notes on your behalf.
+Select **Connect AI (MCP)** from the menu. The agent needs an API token to read or write notes on your behalf.
 
-![The page for connecting AI, with numbers on the name, the permission, the expiration, and the button to create a token](/manual/en/connect-ai-issue.png)
+![Token settings showing the name, permission level, expiration, and Create button](/manual/en/connect-ai-issue.png)
 
-1. Enter a name that tells you where the token is used.
-2. Choose a permission.
-   - If the AI only needs to look things up, choose **Read only (search and view notes)**.
-   - If it should also write notes, choose **Drafts only (can also create and update drafts, but not publish)**. You publish and change who can see a note yourself.
-   - Choose **Read and write (can also publish, change visibility, and delete)** only if you want the AI to publish for you. It can also post comments and create books.
-3. Choose an expiration.
-   - For an AI on your own computer, keep 90 days.
-   - If you're only trying it out, choose 30 days.
-   - For a script that must not stop, choose 365 days and decide when you'll replace the token.
-   - Avoid **No expiration** if you can. A leaked token keeps working until someone notices.
+1. Give the token a name that identifies where you'll use it.
+2. Choose a permission level based on what you want the agent to do.
+   - Choose **Read only (search and view notes)** for search and reading only.
+   - Choose **Drafts only (can also create and update drafts, but not publish)** to let the agent write drafts. You publish the notes and change their visibility yourself.
+   - Choose **Read and write (can also publish, change visibility, and delete)** only if you want the agent to publish on your behalf. This also lets it post comments and create books.
+3. Choose when the token expires.
+   - For an agent on your own computer, keep the default of 90 days.
+   - For a trial, choose 30 days.
+   - For a script that needs to run without interruption, choose 365 days and schedule a replacement before the token expires.
+   - Avoid **No expiration** when possible. If the token leaks, someone could keep using it until you notice.
 4. Select **Create**.
 
-Create a separate token for each place you use one. If one leaks or is no longer needed, you can stop just that one.
+Create a separate token for each place you use one. If a token leaks or you no longer need it, you can revoke it without interrupting other connections.
 
-## Set up the AI
+## Configure your AI agent
 
-After you create the token, the token and the commands you need are shown.
+The site shows the new token and setup commands. For Claude Code, follow steps 1 and 2 in the screenshot. For other agents, use step 3.
 
 ![The page after creating a token, with numbers on the two commands for Claude Code and the configuration for other AI agents](/manual/en/connect-ai-setup.png)
 
@@ -44,26 +44,30 @@ Ask the AI something like “Search knowledge for notes about …”. knowledge 
 
 Under **How to create, retry and publish a draft**, you can check which arguments to send. If you lose the response to `create_note`, retry with the same input and `idempotencyKey`. Check the draft and its audience before you ask the agent to run `publish_note`.
 
-## When you no longer need it
+## Revoke a token or undo an agent's changes
 
 Select **Manage existing tokens** at the top of the page. Under **Your tokens**, select **Revoke**. Check the token ID, permissions and last use, then select **Revoke** again to confirm. The token stops working right away.
 
-To undo what the AI wrote, select **Undo writes**, choose a period, and check the opening lines and note IDs. Uncheck the notes you want to keep and select **Undo selected writes**. To undo everything, select **Undo all**. For notes the AI changed, the draft returns to how it was before. If the note is published, check the draft and publish it again so that readers see the restored text. Notes the AI created move to the trash, even if they're published.
+To undo what the AI wrote, select **Undo writes**, choose a period, and check the opening lines and note IDs. Uncheck the notes you want to keep and select **Undo selected writes**. To undo everything, select **Undo all**.
 
-## When a token is about to expire, or you want to change the permission
+For notes the agent edited, the draft returns to its previous state. If a note is already published, review the restored draft and publish it again so readers see the restored text.
 
-You can't change the expiration or the permission of a token, so replace it with a new one. You can check the expiration on the same page, under **Your tokens**.
+Notes the agent created move to the trash, even if they're already published.
+
+## Replace a token before it expires or to change permissions
+
+You can't change an existing token's expiration date or permissions. Check the expiration date under **Your tokens** after selecting **Manage existing tokens**.
 
 1. Create a new token.
-2. Set up the AI with the new token. For the Claude Code plugin, run command 2 under “Set up the AI” again, enter the token, and restart Claude Code. Until you restart it, it keeps using the old token.
-3. Check that the AI can search notes, and then revoke the old token.
+2. Configure the agent to use the new token. For the Claude Code plugin, repeat step 2 under “Configure your AI agent” with the new token. Claude Code keeps using the old token until you restart it.
+3. Check that the agent can search your notes, then revoke the old token.
 
-When you move from **Read and write** to **Drafts only**, the old token can still publish and delete notes until you revoke it.
+If you switch from **Read and write** to **Drafts only**, the old token can still publish and delete notes until you revoke it.
 
-## If something goes wrong
+## Troubleshooting
 
-- If you're asked to confirm it's you when you create a token, log in again from the link shown, then select **Create** again in the original tab. This happens when more than 15 minutes have passed since you logged in.
+- If you logged in more than 15 minutes ago, you'll need to confirm your identity when creating a token. Follow the link to log in again, return to the original tab, then select **Create** again.
 - If you closed the page before copying the token, revoke it and create a new one.
-- If the AI can't write notes, check whether the token is read-only.
-- If the AI can write drafts but can't publish them, the token's permission is **Drafts only**. Check the draft and publish it yourself.
-- If the connection suddenly stops working, check whether the token has expired.
+- If the agent can't write notes, check whether the token has read-only access.
+- If the agent can write drafts but can't publish them, the token has **Drafts only** access. Review the draft and publish it yourself.
+- If the agent suddenly can't connect, check whether the token has expired.
