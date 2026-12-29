@@ -253,10 +253,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # マージ前に変更行を調べる。main に入った後で同じ変異をもう一度試す費用を省く。
+  oracle:
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    uses: ./.github/workflows/oracle.yml # zizmor: ignore[self-repository]
+
   # 分けたジョブの結果を 1 つにまとめる。マージの条件にはこのジョブだけを使い、分け方を変えても条件を直さずに済むようにする。
   # 飛ばされたジョブは成功と同じ扱いになるので、取り消しや失敗のときも always() で必ず走らせて落とす
   check:
-    needs: [merged, static, test, e2e]
+    needs: [merged, static, test, e2e, oracle]
     if: ${{ always() && !github.event.pull_request.draft }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
@@ -264,10 +269,13 @@ jobs:
     steps:
       - name: すべての検査が通ったかの確認
         env:
-          RESULTS: ${{ needs.static.result }} ${{ needs.test.result }} ${{ needs.e2e.result }}
-          EXPECTED: ${{ needs.merged.outputs.same == 'true' && 'success skipped skipped' || 'success success success' }}
+          RESULTS: ${{ needs.static.result }} ${{ needs.test.result }} ${{ needs.e2e.result }} ${{ needs.oracle.result }}
+          EXPECTED: >-
+            ${{ github.event_name == 'pull_request' && 'success success success success'
+            || needs.merged.outputs.same == 'true' && 'success skipped skipped skipped'
+            || 'success success success skipped' }}
         run: |
-          echo "静的な検査・テスト・E2E: $RESULTS"
+          echo "静的な検査・テスト・E2E・変異検査: $RESULTS"
           [[ "$RESULTS" == "$EXPECTED" ]]
 
   # プルリクエストの CI が読むキャッシュを作る。プルリクエストで保存したキャッシュはほかのプルリクエストから読めないので、main で作る
