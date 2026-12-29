@@ -55,7 +55,7 @@ function setup() {
   }
   async function download(selection: 'all' | string[]) {
     const stream = await ownZip(deps, viewer, selection);
-    if (!stream) throw new Error('no zip');
+    if (!stream || stream === 'changed') throw new Error('no zip');
     return readZip(await new Response(stream).arrayBuffer());
   }
   return { deps, viewer, upload, note, download };

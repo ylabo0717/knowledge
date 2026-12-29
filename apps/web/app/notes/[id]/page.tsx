@@ -384,8 +384,11 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
               <HistoryIcon />
               {t('history')}
             </Link>
-            {/* 公開中の版の Markdown の原文（GET /api/v1/notes/{id}.md）。AI に渡すときやコピーに使う */}
-            <a href={`${API_PREFIX}${path}.md`} className={`${actionLink} text-meta`}>
+            {/* 表示中の版の Markdown の原文（GET /api/v1/notes/{id}.md）。AI に渡すときやコピーに使う */}
+            <a
+              href={`${API_PREFIX}${path}.md?revision=${note.revision}`}
+              className={`${actionLink} text-meta`}
+            >
               <FileCodeIcon />
               Markdown
             </a>

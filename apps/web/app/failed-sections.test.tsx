@@ -904,3 +904,21 @@ it('読む画面の題の下に、投稿した日時と更新した日時を言�
   };
   expect(await times()).toEqual(['2026/12/01 9:00 JST に投稿', '2026/12/20 12:04 JST に更新']);
 });
+
+it('本文を取り直したらMarkdownのリンクも表示したバージョンを指す', async () => {
+  state.api = {
+    ...healthy,
+    notes: {
+      ...healthy.notes,
+      get: async ({ format }: { format: string }) => ({
+        ...shown,
+        revision: format === 'html' ? 9 : 8,
+      }),
+    },
+  } as unknown as typeof healthy;
+  const page = await render(<NotePage params={params({ id: 'n-1' })} searchParams={params({})} />);
+  expect(page.body.textContent).toContain('バージョン 9');
+  expect(page.querySelector('a[href="/api/v1/notes/n-1.md?revision=9"]')?.textContent).toContain(
+    'Markdown',
+  );
+});

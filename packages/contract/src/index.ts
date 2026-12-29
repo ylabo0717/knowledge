@@ -444,6 +444,7 @@ export const draftItem = noteDraft
  */
 export const ownNote = noteDraft
   .pick({
+    version: true,
     id: true,
     title: true,
     tags: true,
@@ -6618,21 +6619,23 @@ export type Contract = typeof contract;
  * GET /notes/{id}.md の契約。応答が JSON でなく oRPC の手続きにしない（apps/api の note-markdown.ts が受ける）ので contract には入れず、
  * 認証の条件とエラーと OpenAPI の文書をここから作る
  */
+export const markdownRevision = revisionNumber.optional();
 export const noteMarkdown = reader
   .route({
     method: 'GET',
     path: '/notes/{id}.md',
-    summary: 'ノートの Markdown の原文（公開中の版）',
+    summary: 'ノートの Markdown の原文（版を指定可能）',
     description:
-      '公開中の版の Markdown の原文だけを text/markdown で返す。AI やスクリプトが本文をそのまま読むためのもの。読める範囲・認証・閲覧の記録は GET /notes/{id} と同じ',
+      'Markdown の原文だけを text/markdown で返す。revision を省くと公開中の版、指定すると変更履歴で読めるその版だけを返す。AI やスクリプトが本文をそのまま読むためのもの。読める範囲・認証・閲覧の記録は GET /notes/{id} と同じ',
     tags: ['notes'],
   })
   .errors({
     UNAUTHORIZED: errors.UNAUTHORIZED,
     FORBIDDEN: errors.FORBIDDEN,
     NOT_FOUND: errors.NOT_FOUND,
+    BAD_REQUEST: { status: 400, message: 'バージョン番号が正しくありません' },
   })
-  .input(z.object({ id: z.string() }))
+  .input(z.object({ id: z.string(), revision: markdownRevision }))
   .output(z.file().mime('text/markdown'));
 
 /**
@@ -6656,14 +6659,25 @@ export const notesZip = adminOnly
 export const OWN_EXPORT_SELECTION_MAX = 1000;
 export const ownExportInput = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('all') }),
-  z.strictObject({
-    mode: z.literal('selected'),
-    id: z
-      .array(z.uuid().toLowerCase())
-      .min(1)
-      .max(OWN_EXPORT_SELECTION_MAX)
-      .refine((ids) => new Set(ids).size === ids.length),
-  }),
+  z
+    .strictObject({
+      mode: z.literal('selected'),
+      id: z
+        .array(z.uuid().toLowerCase())
+        .min(1)
+        .max(OWN_EXPORT_SELECTION_MAX)
+        .refine((ids) => new Set(ids).size === ids.length),
+      version: z
+        .array(
+          z
+            .string()
+            .regex(/^(0|[1-9]\d*)$/)
+            .max(10),
+        )
+        .max(OWN_EXPORT_SELECTION_MAX)
+        .optional(),
+    })
+    .refine(({ id, version }) => version === undefined || id.length === version.length),
 ]);
 
 export const ownNotesZip = sessionOnly
@@ -6671,7 +6685,7 @@ export const ownNotesZip = sessionOnly
     method: 'POST',
     path: '/me/notes.zip',
     summary: '自分のノートと添付ファイルの書き出し（ZIP）',
-    description: `ログインのセッションで、本人が所有するノートの最後に保存した下書きを書き出す。公開範囲を問わず未公開のノートも含み、ゴミ箱と他人のノートは除く。フォームで mode=all なら全部、mode=selected なら id を選んだ数だけ繰り返す（1〜${OWN_EXPORT_SELECTION_MAX} 件、重複不可）。選んだノートに対象外のものがあれば 404。ノートごとにフォルダーを分け、README.md と読める添付ファイルを入れる。書き出しを監査ログに残す`,
+    description: `ログインのセッションで、本人が所有するノートの最後に保存した下書きを書き出す。公開範囲を問わず未公開のノートも含み、ゴミ箱と他人のノートは除く。フォームで mode=all なら全部、mode=selected なら id を選んだ数だけ繰り返す（1〜${OWN_EXPORT_SELECTION_MAX} 件、重複不可）。version を id と同じ順に同じ数だけ渡すと、下書きが変わったときは 409。対象外のものがあれば 404。README.md の draft_version は下書きのバージョン、published_revision は公開中の版、publication_state は未公開（unpublished）、公開版と一致（published）、未公開の変更あり（changed）。ノートごとにフォルダーを分け、README.md と読める添付ファイルを入れる。書き出しを監査ログに残す`,
     tags: ['me'],
   })
   .errors({
@@ -6679,6 +6693,11 @@ export const ownNotesZip = sessionOnly
     FORBIDDEN: errors.FORBIDDEN,
     NOT_FOUND: errors.NOT_FOUND,
     BAD_REQUEST: { status: 400, message: '書き出すノートの指定が正しくありません' },
+    CONFLICT: {
+      status: 409,
+      message:
+        '選んだノートが更新されました。一覧を再読み込みし、更新されたノートを選び直してください。',
+    },
   })
   .input(ownExportInput)
   .output(z.file().mime('application/zip'));
