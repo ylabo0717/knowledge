@@ -93,7 +93,7 @@ WEB_ORACLE_SUITE=autosave pnpm --filter @knowledge/web exec oracle-gaps --packag
 
 ### 以前検出した変異を追跡する
 
-`apps/web`、`packages/contract`、検査環境や検出基準を変える PR と、週次・手動実行では、以前検出した変異を個別に照合する。検出できなくなった場合も、式の変更などで変異自体が消えた場合も CI は落ちる。PR の全件結果は `oracle-1` の `autosave/results.json` にある。
+`apps/web`、`packages/contract`、検査環境や検出基準を変える PR と、週次・手動実行では、以前検出した変異を個別に照合する。検出できなくなった場合も、式の変更などで変異自体が消えた場合も CI は落ちる。PR の全件結果は自動保存が `oracle-1` の `autosave/results.json`、編集画面が `oracle-2` の `editor/results.json` にある。
 
 ```bash
 WEB_ORACLE_SUITE=autosave pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts --source lib/autosave.ts --seed 1 --out /tmp/autosave-all
@@ -106,6 +106,16 @@ node scripts/autosave-baseline.mjs scripts/autosave-baseline.json < /tmp/autosav
 node scripts/autosave-baseline.mjs --record < /tmp/autosave-all/results.json > /tmp/autosave-next.json
 node scripts/autosave-baseline.mjs /tmp/autosave-next.json scripts/autosave-baseline.json < /tmp/autosave-all/results.json
 diff -u scripts/autosave-baseline.json /tmp/autosave-next.json
+```
+
+編集画面では次のように 2 ファイルをまとめて調べる。基準の更新時も `--editor` を付ける。時間切れが出た場合は、同時に走る検査を減らして再測定する。
+
+```bash
+WEB_ORACLE_SUITE=other pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts --source app/notes/note-editor.tsx,lib/editor-session.ts --seed 1 --contexts 2 --out /tmp/editor-all
+node scripts/autosave-baseline.mjs --editor scripts/editor-baseline.json < /tmp/editor-all/results.json
+node scripts/autosave-baseline.mjs --editor --record < /tmp/editor-all/results.json > /tmp/editor-next.json
+node scripts/autosave-baseline.mjs --editor /tmp/editor-next.json scripts/editor-baseline.json < /tmp/editor-all/results.json
+diff -u scripts/editor-baseline.json /tmp/editor-next.json
 ```
 
 ### 基準に含めなかった変異の見直し方
