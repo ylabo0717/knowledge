@@ -26,7 +26,7 @@ const updates = [
   [
     /^\.github\/(?:workflows\/[\w-]+|actions\/[\w-]+\/action)\.ya?ml$/,
     'github-actions',
-    /^( +(?:- )?uses: (?:docker:\/\/)?([\w./-]+)@)(?:[a-f0-9]{40}|sha256:[a-f0-9]{64})(?: # v?\d[\w.-]*)?$/,
+    /^( +(?:- )?uses: (?:docker:\/\/)?([\w.-]+\/[\w.-]+)(?:\/[\w.-]+)*@)(?:[a-f0-9]{40}|sha256:[a-f0-9]{64})(?: # v?\d[\w.-]*)?$/,
   ],
   [
     /^(?:deploy|docker\/postgres)\/Dockerfile$/,
@@ -39,6 +39,44 @@ const updates = [
     /^( +image: ([\w./-]+):)[\w.-]+@sha256:[a-f0-9]{64}$/,
   ],
 ];
+
+// peer の版が変わると、利用側の版が同じでも行が変わる。署名された更新の旧版を新版に
+// 置き換えた結果と行全体が一致したときだけ、変更のない行として扱う。
+function matchPeerUpdates(lines, names) {
+  const oldVersions = new Set();
+  const newVersions = new Map();
+  for (const line of lines) {
+    const [, sign, name, version] =
+      line.match(/^([-+]) {2}'?([@\w./-]+)@(\d+\.\d+\.\d+[\w.-]*)'?:$/) ?? [];
+    if (!names.has(name)) continue;
+    if (sign === '-') oldVersions.add(`${name}@${version}`);
+    else newVersions.set(name, version);
+  }
+
+  const removed = [];
+  for (const [i, line] of lines.entries()) {
+    if (line[0] === '-') removed.push(i);
+    else if (line[0] !== '+') removed.length = 0;
+    else {
+      const index = removed.shift();
+      const prefix = line.match(
+        /^\+((?: {2}'?[@\w./-]+@| {6}'?[@\w./-]+'?: | {8}version: )\d[\w.-]*\()/,
+      )?.[1];
+      if (index === undefined || !prefix) continue;
+      const before = lines[index].slice(1);
+      if (!before.startsWith(prefix)) continue;
+      const updated = before.replace(/\(([@\w./-]+)@([\w.-]+)(?=[()])/g, (text, name, version) =>
+        oldVersions.has(`${name}@${version}`) && newVersions.has(name)
+          ? `(${name}@${newVersions.get(name)}`
+          : text,
+      );
+      if (updated !== line.slice(1)) return false;
+      lines[index] = ` ${before}`;
+      lines[i] = ` ${updated}`;
+    }
+  }
+  return true;
+}
 
 // 追加と削除を別々にたどる。更新対象が使う間接依存だけ、パッケージの版とその下の情報も変更できる。
 function lockfileSide(lines, names, sign) {
@@ -60,6 +98,8 @@ function lockfileSide(lines, names, sign) {
       continue;
     }
     if (!line) continue;
+    // 廃止の案内には移行先の URL が含まれることがある。
+    if (children && /^ {4}deprecated: /.test(line)) continue;
     if (line.includes('://') || /\b(?:file|link|tarball|git):/.test(line)) return false;
     const entry = line.match(/^ {2}'?([@\w./-]+)@(\d+\.\d+\.\d+[\w.-]*)/);
     if (entry) {
@@ -83,7 +123,7 @@ function lockfileSide(lines, names, sign) {
     if (!children) return false;
     if (/^ {4}resolution: \{integrity: sha\d+-[a-zA-Z0-9+/=]+\}$/.test(line)) continue;
     if (
-      !/^ {4}(?: {2}|(?:cpu|os|libc|engines|hasBin|optional|dependencies|optionalDependencies|peerDependencies|peerDependenciesMeta|transitivePeerDependencies):)/.test(
+      !/^ {4}(?: {2}|(?:cpu|os|libc|engines|hasBin|optional|dependencies|bundledDependencies|optionalDependencies|peerDependencies|peerDependenciesMeta|transitivePeerDependencies):)/.test(
         line,
       )
     )
@@ -102,7 +142,13 @@ function onlyVersions({ status, patch, additions, deletions }, pattern, names) {
     lines.filter((line) => line.startsWith('-')).length !== deletions
   )
     return false;
-  if (!pattern) return lockfileSide(lines, names, '-') && lockfileSide(lines, names, '+');
+  if (!pattern) {
+    return (
+      matchPeerUpdates(lines, names) &&
+      lockfileSide(lines, names, '-') &&
+      lockfileSide(lines, names, '+')
+    );
+  }
 
   const removed = [];
   for (const line of lines) {

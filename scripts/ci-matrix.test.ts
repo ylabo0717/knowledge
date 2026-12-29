@@ -142,7 +142,7 @@ const signed = {
   commit: {
     verification: { verified: true },
     message:
-      'Update\n---\nupdated-dependencies:\n- dependency-name: foo\n- dependency-name: "bar"\n- dependency-name: a/b\n...',
+      'Update\n---\nupdated-dependencies:\n- dependency-name: foo\n- dependency-name: "bar"\n- dependency-name: a/b\n- dependency-name: actions/cache\n- dependency-name: "@types/node"\n...',
   },
 };
 
@@ -188,6 +188,7 @@ function verdict({
   count = files.length,
   current = head,
   review = 'skipped',
+  status = 'completed',
   threads = '',
   error = '',
   event = 'opened',
@@ -212,7 +213,8 @@ function verdict({
     case "$2" in
       repos/o/r/pulls/1) echo "$CURRENT";;
       repos/o/r/compare/$BASE_SHA...$HEAD_SHA) [[ "$ERROR" != compare ]] && echo "$COMPARE";;
-      repos/o/r/commits/$HEAD_SHA/check-runs?check_name=review*) [[ "$ERROR" != checks ]] && echo "$REVIEW";;
+      "repos/o/r/commits/$HEAD_SHA/check-runs?check_name=review&app_id=15368")
+        [[ "$ERROR" != checks && "$3" == --jq ]] && jq -r "$4" <<< "$CHECKS";;
       graphql) [[ "$ERROR" != threads ]] && printf '%s' "$THREADS";;
       *) return 1;;
     esac
@@ -232,7 +234,9 @@ function verdict({
         GITHUB_TRIGGERING_ACTOR: trigger,
         GITHUB_EVENT_PATH: eventPath,
         CURRENT: current,
-        REVIEW: review,
+        CHECKS: JSON.stringify({
+          check_runs: review === 'none' ? [] : [{ status, conclusion: review }],
+        }),
         THREADS: threads,
         ERROR: error,
         COMPARE: JSON.stringify({ files, commits, total_commits: commits.length }),
@@ -261,11 +265,22 @@ it.each([
   expect(verdict({ files }), files[0]?.filename).toBe(0);
 });
 
-function lockUpdate(extra: string) {
+it('actions/cache のサブパスを維持した更新だけを同じ action の更新と認める', () => {
+  const cache = (path: string) =>
+    update(
+      '.github/actions/build/action.yml',
+      `    uses: actions/cache/restore@${base} # v1`,
+      `    uses: actions/cache/${path}@${head} # v2`,
+    );
+  expect(verdict({ files: [action, cache('restore')] })).toBe(0);
+  expect(verdict({ files: [action, cache('save')] })).toBe(1);
+});
+
+function lockUpdate(extra: string, old = 'foo@1.0.0', next = 'foo@1.1.0') {
   const patch = [
     '@@ -4 +4 @@',
-    '-  foo@1.0.0:',
-    '+  foo@1.1.0:',
+    `-  ${old}:`,
+    `+  ${next}:`,
     '@@ -21,2 +21,2 @@',
     ...extra.split('\n'),
   ];
@@ -303,6 +318,61 @@ it('更新した依存が使う間接依存の版も変わる場合はレビュ�
     ].join('\n'),
   );
   expect(verdict({ files: [manifest, lock] })).toBe(0);
+});
+
+it('追加された間接依存に廃止の案内や同梱するパッケージがあっても更新を認める', () => {
+  const lock = lockUpdate(
+    [
+      '+  helper@2.0.1:',
+      "+    deprecated: 'Moved to https://example.com/helper'",
+      '+    bundledDependencies:',
+      "+      - '@sample/cli'",
+      '@@ -50 +50,3 @@',
+      '-  foo@1.0.0: {}',
+      '+  foo@1.1.0:',
+      '+    dependencies:',
+      '+      helper: 2.0.1',
+    ].join('\n'),
+  );
+  expect(verdict({ files: [manifest, lock] })).toBe(0);
+});
+
+const peer = (changes: string) =>
+  lockUpdate(changes, "'@types/node@26.6.12'", "'@types/node@26.6.13'");
+
+it('peer の更新だけが別の依存の版・キー・参照に反映された場合も認める', () => {
+  const lock = peer(
+    [
+      '       vitest:',
+      '         specifier: 5.1.2',
+      '-        version: 5.1.2(@types/node@26.6.12)(vite@8.3.8(@types/node@26.6.12))',
+      '+        version: 5.1.2(@types/node@26.6.13)(vite@8.3.8(@types/node@26.6.13))',
+      '@@ -50,3 +50,3 @@',
+      '-  sharp@0.35.6(@types/node@26.6.12):',
+      '+  sharp@0.35.6(@types/node@26.6.13):',
+      '     dependencies:',
+      '-      vite: 8.3.8(@types/node@26.6.12)',
+      '+      vite: 8.3.8(@types/node@26.6.13)',
+    ].join('\n'),
+  );
+  expect(verdict({ files: [lock] })).toBe(0);
+});
+
+it.each([
+  'sharp@0.36.0(@types/node@26.6.13)(vite@8.3.8):',
+  'sharp@0.35.6(@types/node@26.6.14)(vite@8.3.8):',
+  'sharp@0.35.6(@types/node@26.6.13)(vite@8.3.9):',
+  'sharp@0.35.6(@types/node@26.6.13)(vite@8.3.8):\n-    hasBin: true\n+    hasBin: false',
+])('peer の更新に無関係な差分を混ぜたらレビューを求める %#', (after) => {
+  const lock = peer(`-  sharp@0.35.6(@types/node@26.6.12)(vite@8.3.8):\n+  ${after}`);
+  expect(verdict({ files: [lock] })).toBe(1);
+});
+
+it('まとめ更新に入った依存が参照していても、対象外の peer の版は変えられない', () => {
+  const lock = peer(
+    '-  foo@1.0.0(@types/node@26.6.12)(vite@8.3.8):\n+  foo@1.0.0(@types/node@26.6.13)(vite@8.3.9):',
+  );
+  expect(verdict({ files: [lock] })).toBe(1);
 });
 
 it.each([
@@ -358,7 +428,8 @@ it.each(['opened', 'synchronize', 'reopened', 'ready_for_review'])(
     expect(verdict(input)).toBe(0);
     expect(verdict({ ...input, current: base })).toBe(1);
     expect(verdict({ ...input, threads: 'x\n' })).toBe(1);
-    for (const review of ['skipped', 'none', 'in_progress', 'cancelled', 'failure'])
+    expect(verdict({ ...input, status: 'in_progress' })).toBe(1);
+    for (const review of ['skipped', 'none', 'cancelled', 'failure'])
       expect(verdict({ ...input, review }), review).toBe(1);
   },
 );
