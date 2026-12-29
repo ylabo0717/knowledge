@@ -2,8 +2,10 @@ import { appendFileSync, readFileSync } from 'node:fs';
 
 const [, , pkg, summaryFile] = process.argv;
 const { provisional, results } = JSON.parse(readFileSync(0, 'utf8'));
+// 途中の出力には、まだ判定していない変異が含まれない。空の配列だけで合格にしない。
 if (provisional !== false || !Array.isArray(results)) throw new Error('変異検査が完了していません');
 
+// 観測した値が変わらなければ、仕様上区別できない変異もあるので警告にとどめる。
 const warnings = new Set([
   'not-observed',
   'not-distinguished',
@@ -19,6 +21,7 @@ let warned = 0;
 let errors = 0;
 for (const result of results) {
   const { outcome, source, line, probeGuard } = result;
+  // oracle-gaps の集計と同じく、検査自体を確かめる probeGuard は実装の変異に数えない。
   if (probeGuard) continue;
   if (outcome === 'killed') {
     killed++;
@@ -33,6 +36,7 @@ for (const result of results) {
   if (warning) warned++;
   else errors++;
 
+  // ファイル名などに改行や区切りを入れて Actions の別の命令を書き込めないようにする。
   if (
     typeof source !== 'string' ||
     typeof kind !== 'string' ||
