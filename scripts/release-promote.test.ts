@@ -31,6 +31,7 @@ const COMPOSE = `services:
   caddy:
     image: caddy:2@sha256:c
 `;
+const CANDIDATES = [`${API}@sha256:a`, `${WEB}@sha256:b`].join('\n');
 const RELEASED = [`${API} sha256:a`, `${WEB} sha256:b`];
 
 let work: string;
@@ -47,12 +48,12 @@ beforeEach(() => {
 afterEach(() => rmSync(work, { recursive: true }));
 
 /** existing のタグがあるレジストリーに対して動かし、終わったあとのタグを返す */
-function promote(existing: string[], deny = '') {
+function promote(existing: string[], deny = '', candidates = CANDIDATES) {
   const tags = join(work, 'tags');
   writeFileSync(tags, existing.map((line) => `${line}\n`).join(''));
   const { status } = spawnSync(
     'bash',
-    [join(import.meta.dirname, 'release-promote.sh'), join(work, 'bundle.tar.gz')],
+    [join(import.meta.dirname, 'release-promote.sh'), join(work, 'bundle.tar.gz'), candidates],
     {
       env: { ...process.env, PATH: `${work}/bin:${process.env.PATH}`, TAGS: tags, DENY: deny },
     },
@@ -63,6 +64,21 @@ function promote(existing: string[], deny = '') {
 it('配布物が指す knowledge のイメージに、同じダイジェストのまま正式な版を付ける', () => {
   expect(promote([])).toEqual({ status: 0, tags: RELEASED });
 });
+
+it.each([
+  '',
+  CANDIDATES.replace('sha256:b', 'sha256:other'),
+  CANDIDATES.replaceAll('1.2.0', '1.3.0'),
+  CANDIDATES.replace('knowledge-web', 'knowledge-worker'),
+])(
+  '登録した候補と配布物の版・対象・中身が揃わないときは、どれにもタグを付けない（%s）',
+  (candidates) => {
+    expect(promote(['ほかのタグ x'], '', candidates)).toEqual({
+      status: 1,
+      tags: ['ほかのタグ x'],
+    });
+  },
+);
 
 it('途中まで付いていても、走らせ直せば残りも付く', () => {
   expect(promote([`${API} sha256:a`])).toEqual({ status: 0, tags: RELEASED });
@@ -75,4 +91,37 @@ it('同じ版が 1 つでも違う中身で出ていれば、どれにも付け�
 
 it('もう出ているかを確かめられなければ、まだないとみなさず、どれにも付けずに止まる', () => {
   expect(promote(['ほかのタグ x'], 'knowledge-web')).toEqual({ status: 1, tags: ['ほかのタグ x'] });
+});
+
+const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+const job = (name: string) => {
+  const [, block] = workflow.match(new RegExp(`^  ${name}:\\n((?:(?:    .*)?\\n)+)`, 'm')) ?? [];
+  if (!block) throw new Error(`${name} がない`);
+  return block;
+};
+
+it('依存の取得・ビルド・起動確認・外部ツールによる検査は書き込めないジョブで動かす', () => {
+  expect(job('build')).toContain('docker buildx bake');
+  expect(job('smoke')).toContain('scripts/release-smoke.sh');
+  expect(job('scan')).toContain('scripts/release-scan.mjs');
+  for (const name of ['build', 'smoke', 'scan']) {
+    expect(job(name)).toContain('permissions:');
+    expect(job(name)).not.toContain(': write');
+  }
+  const candidate = job('candidate');
+  expect(candidate.match(/\S+: write/g)).toEqual(['packages: write']);
+  expect(candidate).not.toContain('actions/checkout');
+  expect(candidate).toContain('skopeo copy --all --preserve-digests');
+  for (const name of ['candidate', 'publish']) {
+    expect(job(name)).not.toMatch(/pnpm|docker (run|compose)|scripts\/release-(?:smoke|scan)/);
+  }
+});
+
+it('候補を起動・検査できたタグだけを正式に公開する。手動試行は公開しない', () => {
+  expect(job('candidate')).toContain('needs: build');
+  for (const name of ['smoke', 'scan', 'publish']) {
+    expect(job(name)).toContain('needs.build.outputs.release');
+  }
+  expect(job('publish')).toContain('needs: [build, candidate, smoke, scan]');
+  expect(job('publish')).toContain("if: github.event_name == 'push' && github.ref_type == 'tag'");
 });

@@ -1,7 +1,7 @@
 name: Release
 
 # v1.2.0 の形のタグを push すると、本番のイメージを GHCR に置き、設定ファイルをまとめた配布物を GitHub Releases に載せる。
-# イメージは候補の名前（1.2.0-candidate）で置き、起動の確認（build）と脆弱性の検査（scan）に通ったものにだけ、同じダイジェストのまま正式な版を付ける（publish）。
+# イメージは候補の名前（1.2.0-candidate）で置き、起動の確認（smoke）と脆弱性の検査（scan）に通ったものにだけ、同じダイジェストのまま正式な版を付ける（publish）。
 # どれかが失敗すれば、正式な版も Releases も作らない。
 # タグを付ける前に手で走らせると（workflow_dispatch）、publish のほかを全部試せる。
 # 手順は CONTRIBUTING.md の「新しい版を出す」、配布物の使い方は deploy/README.md
@@ -18,7 +18,9 @@ concurrency:
 permissions: {}
 
 env:
-  # 手で走らせたときは、出す版と重ならない名前にする
+  # 登録先はビルドの出力から受け取らず、ここで決める
+  TARGETS: api postgres web worker
+  # 手動試行では配布物の名前とバージョンに仮の版を使う。登録先のタグは試行ごとに分ける
   VERSION_TAG: ${{ github.event_name == 'push' && github.ref_name || 'v0.0.0' }}
 
 jobs:
@@ -26,11 +28,13 @@ jobs:
     # 本番のサーバーと同じ x64 のイメージを作る
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      images: ${{ steps.images.outputs.artifact-id }}
+      release: ${{ steps.release.outputs.artifact-id }}
     permissions:
       # CI の結果を読む
       actions: read
       contents: read
-      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,7 +47,7 @@ jobs:
             echo "::error::main に入っていないコミットのタグなので、リリースしない"
             exit 1
           fi
-      # 続けてマージすると、途中のコミットの CI は止められる。そのコミットにはタグを付けられない
+      # タグの push が main の検査を追い越しても、検査が終わるまで公開しない
       - name: main の CI に通っていることの確認
         env:
           GH_TOKEN: ${{ github.token }}
@@ -59,35 +63,109 @@ jobs:
         shell: bash
         run: node scripts/sbom.mjs | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: GHCR へのログイン
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
-      - name: 候補のイメージのビルドと push
+      - name: 来歴を含む OCI アーカイブの作成
         run: |
           version="${VERSION_TAG#v}"
-          VERSION="$version" TAG="$version-candidate" docker buildx bake -f deploy/docker-bake.hcl --push \
+          mkdir deploy/images
+          outputs=()
+          for target in $TARGETS; do
+            outputs+=(--set "$target.output=type=oci,dest=deploy/images/$target.tar")
+          done
+          VERSION="$version" docker buildx bake -f deploy/docker-bake.hcl "${outputs[@]}" \
             --provenance mode=max --metadata-file "$RUNNER_TEMP/images.json"
+      - id: images
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images
+          path: deploy/images/*.tar
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
       - name: 配布物の作成
         run: |
           mkdir release
           node scripts/release-bundle.mjs "${VERSION_TAG#v}" "$RUNNER_TEMP/images.json" release
           mv sbom.cdx.json release/
-      - name: 配布物だけで起動することの確認
-        run: scripts/release-smoke.sh release/knowledge-*.tar.gz
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
           path: release
+          if-no-files-found: error
           retention-days: 7
 
-  # 外の検査の道具を動かすので、書き込みの権限を渡さない
-  scan:
+  # 依存を入れたりイメージを起動したりするランナーには、候補を登録する権限も渡さない
+  candidate:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      actions: read
+      packages: write
+    outputs:
+      images: ${{ steps.push.outputs.images }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.images || '0' }}
+          path: images
+      - name: GHCR へのログイン
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+      - name: 候補を登録し、正式な版に付けるイメージ名とダイジェストを記録
+        id: push
+        shell: bash
+        run: |
+          version="${VERSION_TAG#v}"
+          tag="$version-candidate"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            tag="trial-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          fi
+          images=()
+          for target in $TARGETS; do
+            image="ghcr.io/ylabo0717/knowledge-$target"
+            file="$RUNNER_TEMP/$target.digest"
+            skopeo copy --all --preserve-digests --digestfile "$file" "oci-archive:images/$target.tar" "docker://$image:$tag"
+            digest=$(<"$file")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            images+=("$image:$version@$digest")
+          done
+          {
+            echo 'images<<EOF'
+            printf '%s\n' "${images[@]}" | LC_ALL=C sort
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+  smoke:
+    needs: [build, candidate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.release || '0' }}
+          path: release
+      - name: GHCR へのログイン
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+      - name: 配布物だけで起動することの確認
+        run: scripts/release-smoke.sh "release/knowledge-${VERSION_TAG#v}.tar.gz"
+
+  # 外の検査の道具を動かすので、書き込みの権限を渡さない
+  scan:
+    needs: [build, candidate]
+    outputs:
+      scan: ${{ steps.scan.outputs.artifact-id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
       contents: read
       packages: read
     steps:
@@ -99,18 +177,20 @@ jobs:
           node-version-file: .nvmrc
           # リリースのジョブでは、ほかのジョブが作ったキャッシュを使わない
           package-manager-cache: false
-      - name: 配布物の取得
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run download "$GITHUB_RUN_ID" --name release --dir release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.release || '0' }}
+          path: release
       - name: イメージの脆弱性の検査と SBOM の作成
         shell: bash
         env:
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ github.token }}
-        run: node scripts/release-scan.mjs release/knowledge-*.tar.gz scan | tee -a "$GITHUB_STEP_SUMMARY"
+          CANDIDATES: ${{ needs.candidate.outputs.images }}
+        run: node scripts/release-scan.mjs "release/knowledge-${VERSION_TAG#v}.tar.gz" scan "$CANDIDATES" | tee -a "$GITHUB_STEP_SUMMARY"
       # 検査に落ちたときも、何を直すかを調べられるように残す
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: scan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: scan
@@ -120,12 +200,11 @@ jobs:
 
   # リポジトリに書き込める権限を、依存の install やビルドを動かすジョブに渡さないよう分ける
   publish:
-    needs: [build, scan]
-    if: github.event_name == 'push'
+    needs: [build, candidate, smoke, scan]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      actions: read
       contents: write
       packages: write
       # 配布物の来歴（どのコミットの、どのワークフローで作ったか）に署名する
@@ -135,13 +214,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 確かめた配布物と検査の結果の取得
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.release || '0' }}
+          path: bundle
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.scan.outputs.scan || '0' }}
+          path: scan
+      - name: 配布物と SBOM と検査の結果だけを署名の対象にする
         run: |
-          gh run download "$GITHUB_RUN_ID" --name release --dir release
-          gh run download "$GITHUB_RUN_ID" --name scan --dir scan
-          tar -czf "release/image-scan-${GITHUB_REF_NAME#v}.tar.gz" scan
+          version="${VERSION_TAG#v}"
+          test -s "bundle/knowledge-$version.tar.gz"
+          test -s bundle/sbom.cdx.json
+          test -s scan/summary.md
+          for target in $TARGETS; do
+            test -s "scan/knowledge-$target.trivy.json"
+            test -s "scan/knowledge-$target.cdx.json"
+          done
+          mkdir release
+          cp "bundle/knowledge-$version.tar.gz" bundle/sbom.cdx.json release/
+          tar -czf "release/image-scan-$version.tar.gz" scan/*.trivy.json scan/*.cdx.json scan/summary.md
       # 配布物の compose.yaml がイメージをダイジェストで指すので、配布物の来歴を確かめれば、イメージも同じものだと分かる
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -149,9 +242,10 @@ jobs:
       - name: 候補のイメージに正式な版を付ける
         env:
           GH_TOKEN: ${{ github.token }}
+          CANDIDATES: ${{ needs.candidate.outputs.images }}
         run: |
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
-          scripts/release-promote.sh release/knowledge-*.tar.gz
+          scripts/release-promote.sh "release/knowledge-${VERSION_TAG#v}.tar.gz" "$CANDIDATES"
       - name: GitHub Releases に載せる
         env:
           GH_TOKEN: ${{ github.token }}
