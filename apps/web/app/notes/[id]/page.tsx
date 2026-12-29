@@ -305,8 +305,8 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
 
   return (
     <ReadingView initial={reading}>
-      {/* 記事だけを白い面に載せ、コメントとこのノートへのリンクは、その下の地に置く。最後の部品の下の間隔は、面の余白と重なるので消す */}
-      <div className="surface *:last:mb-0">
+      {/* 記事だけを白い面に載せ、コメントとこのノートへのリンクは、その下の地に置く。面の下端に余白が重ならないよう、本文の下の部品は上だけ間隔を空ける */}
+      <div className="surface">
         {book && <BookStrip book={book} />}
         {/* 題の周り（題・書いた人・操作・タグ）は、下の線で本文と分ける */}
         <header className="mb-8 border-b border-b-border pb-6">
@@ -524,7 +524,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
             <HeadingLinks id={note.id} revision={note.revision} />
             {/* 本文の下の操作は、読み終えたところに置く淡い面にまとめる。役割で行を分け、上の行は書いた人に届く反応（いいね。質問や感想は下のコメント）、
           下の行は自分用の保存（ブックマーク）。どちらもボタンの隣に、だれに届くかを書く */}
-            <div className="my-12 grid gap-4 rounded-card bg-canvas px-5 py-6">
+            <div className="mt-12 grid gap-4 rounded-card bg-canvas px-5 py-6">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <LikeButton place="bottom" />
               </div>

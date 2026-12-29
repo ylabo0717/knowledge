@@ -4,7 +4,7 @@ import { shots } from './shots.ts';
 shots('react', async ({ page, writer, main, t, sample, notes, shoot }) => {
   const [, , id] = notes;
   const { question, welcome } = sample.comments;
-  await page.setViewportSize({ width: 900, height: 1400 });
+  await page.setViewportSize({ width: 900, height: 1660 });
   await page.goto(`/notes/${id}`);
   const comments = main.getByRole('region', { name: t.Note.comments });
   await comments.getByRole('textbox', { name: t.Comments.label }).fill(question);
