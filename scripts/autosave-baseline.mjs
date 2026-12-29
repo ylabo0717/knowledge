@@ -85,5 +85,12 @@ if (path === '--record') {
   console.log(
     `${label}の検出基準 ${expected.size} 件、見逃し ${missed} 件、変異の消失 ${missing} 件`,
   );
+  let timeouts = 0;
+  let uncoveredTimeouts = 0;
+  for (const result of current.values()) {
+    if (result.outcome === 'timeout') timeouts++;
+    if (result.outcome === 'uncovered' && result.detectedOutcome === 'timeout') uncoveredTimeouts++;
+  }
+  console.log(`時間切れ ${timeouts} 件、対象外の時間切れ ${uncoveredTimeouts} 件`);
   if (missing || missed) process.exitCode = 1;
 }

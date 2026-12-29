@@ -96,6 +96,20 @@ function baseline(
 const first = { key: 'lib/autosave.ts#first', outcome: 'killed' };
 const second = { key: 'lib/autosave.ts#second', outcome: 'killed' };
 
+it('基準外の時間切れを対象内と対象外に分けて表示する', () => {
+  const run = baseline(
+    [first.key],
+    [
+      first,
+      { ...second, outcome: 'timeout' },
+      { key: 'lib/autosave.ts#third', outcome: 'uncovered', detectedOutcome: 'timeout' },
+      { key: 'lib/autosave.ts#fourth', outcome: 'timeout', probeGuard: true },
+    ],
+  );
+  expect(run.status).toBe(0);
+  expect(run.stdout).toContain('時間切れ 1 件、対象外の時間切れ 1 件');
+});
+
 it('行が移動しても同じ変異を検出できれば通す', () => {
   expect(baseline([first.key], [{ ...first, line: 73 }, second]).status).toBe(0);
 });
