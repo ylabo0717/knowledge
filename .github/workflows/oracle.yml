@@ -68,10 +68,10 @@ jobs:
           report="$RUNNER_TEMP/oracle/results.json"
           previous=()
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            # テストだけの変更では変更行の検査は空になる。関係する PR は全体も検査する。
-            if git diff --quiet HEAD^1 HEAD -- apps/web/lib/autosave.ts \
-              'apps/web/*.oracle.test.*' apps/web/lib/testing apps/web/vitest.oracle.config.ts apps/web/vitest.setup.ts vitest.shared.ts \
-              apps/web/package.json pnpm-lock.yaml 'scripts/autosave-baseline.*' .github/workflows/oracle.yml; then
+            # 変更行の検査では、検査自体や公開先の比較・文言など依存先だけの変更を拾えない。
+            if git diff --quiet HEAD^1 HEAD -- apps/web packages/contract \
+              package.json pnpm-lock.yaml pnpm-workspace.yaml vitest.shared.ts 'tsconfig*.json' \
+              'scripts/autosave-baseline.*' .github/actions/setup .github/workflows/oracle.yml; then
               exit 0
             fi
             pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts \
