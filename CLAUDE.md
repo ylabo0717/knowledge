@@ -40,6 +40,7 @@
   - 別のスレッドや外の処理と時間で競わせない。終わらない処理は、テストが止めるまで返らない偽物で作る（例: `packages/adapters/src/testing/blocking-worker.ts`）
   - テストの時間の上限は止まったテストを見つけるためだけに使い、上限に近い重さのテストは書かない
   - `pnpm lint`（Biome）のプラグイン `biome-plugins/deterministic-tests.grit` が、テストの中のいまの時刻や経過時間に頼る書き方を落とす（落とす書き方の一覧はプラグインが正本）
+- **形式検証**: 製品のコードを変えるときは、実装を始める前に formal-verification スキル（.claude/skills/formal-verification/SKILL.md）を読み、変える振る舞いの約束を TanStack Oracles の検査（`*.oracle.test.ts`）に書いて、決めた範囲の入力と順番をすべて調べる。不具合の修正では、直す前のコードで検査が落ちるのを見てから直す。結果が条件の組み合わせや順番で変わらない変更（見た目・文言・配線など）は対象外にし、理由を記録する
 - **自分の想定の外を確かめる**: 振る舞いを足すか変えたら、実装を始める前に次の 4 つに当てはまる場面を挙げ、当てはまるものにテストを書く。これまでの総点検で見つかった不具合の多くは、このどれかの漏れだった
   - **順番**: 応答を待つ間に続けて打つ・もう一度押す、ほかのページへ移って戻る、ほかのタブや人が先に変える
   - **失敗**: 応答だけが届かずに送り直す、途中の 1 件だけが失敗する、読み込みに失敗する
@@ -103,6 +104,7 @@
 - 管理者の権限は API トークンに付けない（利用状況の統計を読む `usage:read` だけは例外で、管理者にだけ発行する）。他人の非公開ノートはトークン経由では読めない
 - 画面かメールの日本語の文章を足すか変えたら、プルリクエストを出す前に `/yomiyasu`（Skill ツールの `yomiyasu:yomiyasu`）で精査して見直す。見直す文章は、コミットしたあと `node scripts/review-gate.mjs wording` で出す。wording スキル（.claude/skills/wording/SKILL.md）の決まりと用語は yomiyasu の決まりより優先し、日本語の意味が変わったら英語も直す。終わったら `node scripts/review-gate.mjs record yomiyasu <結果のファイル>` で記録し、直した文（前 → 後）を PR の説明に書く。記録のない push は、次の `/simplify`・`/code-review`・`/security-review` と同じ Git フックが止める。文章を直すとコードも変わるので、この 3 つより先に行う
 - コードを変えたら、実装とテストを終えたあと、プルリクエストを出す前に `/simplify origin/main...HEAD`（Skill ツールの `simplify`）で、main から変えたコードを整理する。対象は変えたコードと、それと重なる既存のコードまでにし、もっと広い整理は別のプルリクエストにする。振る舞いは変えず、テストで確かめてから、整理だけのコミットにする。終わったら `node scripts/review-gate.mjs record simplify <結果のファイル>` で記録する
+- 続けて、変えた製品のコードを、ファイルごとに「検証した」か「対象外とその理由」のどちらかで `node scripts/review-gate.mjs record formal-verification <結果のファイル>` に記録する（書き方は formal-verification スキル）。検査そのものは、実装の前に書いておく
 - 続けて `/code-review medium origin/main...HEAD`（Skill ツールの `code-review`）を実行する。そのあと [REVIEW.md](./REVIEW.md) の「差分の外も読んで確かめるもの」を、差分に 1 つずつ当てはめて確かめる（`/code-review` は REVIEW.md を読まないことがあり、変えた振る舞いのテスト漏れと、コメントや CLAUDE.md とのずれを見落としやすい）。見つかった問題を直し、直した所を確かめ直してから `node scripts/review-gate.mjs record code-review <結果のファイル>` で記録する。直さない指摘は、理由を PR の説明に書く
 - 続けて `/security-review`（Skill ツールの `security-review`）も実行する（`origin/HEAD` がないと落ちるので、先に `git remote set-head origin main`）。見つかった問題は直してもう一度レビューし、問題がないことを確かめてから `node scripts/review-gate.mjs record security-review <結果のファイル>` で記録して push する。`/simplify`・`/code-review`・`/security-review` のどれでも、コードを直すとそれまでの記録は無効になるので、直した所を前の見直しの観点でも確かめて記録し直す。記録のない push は Git フックが止めるので、先に `pnpm install` でフックを入れておく。記録には、変えたファイルごとの結果を書いたファイルを渡す（書き方は、渡さずに `record` すると出る）。その見直しで実際に見たことだけを書き、`node scripts/review-gate.mjs results` の出力を PR の説明に貼る。どの見直しでも、見つけた脆弱性のうち main にあって直っていないものは、結果のファイルにも PR にも書かず、依頼を受けた会話（スレッド）で報告する。指定のコマンドやスキルを使えないときは、実施できなかった見直しを依頼者に報告する。レビューせずに記録したり、`--no-verify` で飛ばしたりしない（文書だけの変更は対象外）
 - プルリクエストはドラフトで出し、自動レビューが収束するまでドラフトのままにする（下の「プルリクエストの流れ」）

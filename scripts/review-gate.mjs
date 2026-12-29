@@ -101,9 +101,44 @@ const changedWording = ({ diff }) =>
     })
     .filter(hasWording);
 
+/** 形式検証の対象になりうる製品のコード。テストと、テストだけが使うもの、設定のファイルは除く */
+const PRODUCT_PATHS = [
+  ':(top,glob)apps/**/*.ts',
+  ':(top,glob)apps/**/*.tsx',
+  ':(top,glob)packages/**/*.ts',
+  ':(top,exclude)apps/e2e',
+  ':(top,exclude)packages/core/src/verification',
+  ':(top,exclude,glob)**/*.test.ts',
+  ':(top,exclude,glob)**/*.test.tsx',
+  ':(top,exclude,glob)**/*.bench.ts',
+  ':(top,exclude,glob)**/testing/**',
+  ':(top,exclude,glob)**/*.config.ts',
+  ':(top,exclude,glob)**/vitest.setup.ts',
+];
+
+/** コミットにあるファイルか */
+const committed = (path) => git('ls-tree', '--name-only', '--full-tree', 'HEAD', '--', path) !== '';
+
+/**
+ * 形式検証の結果として読めるか。検証したなら検査のファイルを、しなかったなら理由を書かせる。
+ * 「問題なし」とだけ書いて、検証も判断もせずに記録できないようにする
+ */
+const isVerification = (result) => {
+  if (/^対象外（.*[^\s）].*）$/.test(result)) return true;
+  const path = /^検証 `?([^\s`（]+)`?（.*[^\s）].*）$/.exec(result)?.[1];
+  return (
+    path !== undefined &&
+    /\.oracle\.test\.tsx?$|^packages\/core\/src\/verification\/.*\.test\.ts$/.test(path) &&
+    committed(path)
+  );
+};
+
 const recordCommand = (name) => `node scripts/review-gate.mjs record ${name} <結果のファイル>`;
 
-/** 見直しの種類。options と paths は差分の取り方、fingerprint は 1 つのファイルの見直すものの指紋で、見直すものがなければ undefined */
+/**
+ * 見直しの種類。options と paths は差分の取り方、fingerprint は 1 つのファイルの見直すものの指紋で、見直すものがなければ undefined。
+ * accepts は、結果の書き方が決まっているときに、その形かを確かめる（なければ、何か書いてあればよい）。form はその書き方
+ */
 const REVIEWS = {
   yomiyasu: {
     options: ['--unified=0'],
@@ -128,6 +163,19 @@ const REVIEWS = {
       '1. 実装とテストを終えてコミットし、/simplify origin/main...HEAD（Skill ツールの simplify）で、main から変えたコードを整理する',
       '2. 振る舞いを変えていないことをテストで確かめ、整理だけのコミットにする',
       `3. 結果をファイルに書き、${recordCommand('simplify')} で記録する`,
+    ],
+  },
+  'formal-verification': {
+    options: ['--binary'],
+    paths: PRODUCT_PATHS,
+    fingerprint: codeFingerprint,
+    accepts: isVerification,
+    form: '「検証 <*.oracle.test.ts のファイル>（調べた約束と範囲）」か「対象外（理由）」',
+    steps: [
+      '形式検証の記録がないので、push を止めました。',
+      '1. .claude/skills/formal-verification/SKILL.md を読み、変えたファイルごとに、検証の対象かを決める',
+      '2. 対象なら、約束を TanStack Oracles の検査（*.oracle.test.ts）に書いて通し、oracle-gaps で見逃しを調べてコミットする',
+      `3. ファイルごとの結果をファイルに書き、${recordCommand('formal-verification')} で記録する`,
     ],
   },
   'code-review': {
@@ -244,6 +292,7 @@ const record = (name, reportPath) => {
     return 0;
   }
   // 同じ結果のファイルですべての見直しをまとめて記録したり、直す前の結果で記録し直したりできないようにする
+  const { accepts = () => true, form = '見たことと結果' } = REVIEWS[name];
   const used = new Set(Object.keys(REVIEWS).flatMap(readRecords).map(resultLine));
   const report = readReport(reportPath);
   const records = files.map((it) => {
@@ -251,7 +300,7 @@ const record = (name, reportPath) => {
     const targets = it === target.whole ? [it.file] : [it.file, `${dirname(it.file)}/`];
     const result = targets
       .flatMap((name) => resultsFor(name, report))
-      .find((written) => !used.has(resultLine(written)));
+      .find((written) => !used.has(resultLine(written)) && accepts(written.result));
     return { ...it, ...result };
   });
   const missing = records.filter(({ result }) => !result);
@@ -259,8 +308,8 @@ const record = (name, reportPath) => {
     console.error(
       [
         `/${name} の結果が書かれていないファイルがあるので、記録しませんでした。`,
-        `見直しをまだ実行していなければ、先に実行してください。終えていれば、次のファイルの結果を「- ファイル: 見たことと結果」の形で 1 行ずつファイルに書き、${recordCommand(name)} で記録してください。`,
-        '同じフォルダーのファイルは「- フォルダー/: 見たことと結果」の 1 行にまとめられます。前の記録に使った行は数えません。',
+        `見直しをまだ実行していなければ、先に実行してください。終えていれば、次のファイルの結果を「- ファイル: 結果」の形で 1 行ずつファイルに書き、${recordCommand(name)} で記録してください。`,
+        `結果には、${form}を書きます。同じフォルダーのファイルは「- フォルダー/: 結果」の 1 行にまとめられます。前の記録に使った行は数えません。`,
         ...missing.map(({ file }) => `- ${file}`),
       ].join('\n'),
     );

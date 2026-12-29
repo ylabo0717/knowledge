@@ -27,7 +27,7 @@
       "entry": ["src/reader.ts"]
     },
     "apps/web": {
-      // oracle-gaps に渡す設定。verify-autosave スキルのコマンドで使う
+      // oracle-gaps に渡す設定。formal-verification スキルのコマンドで使う
       "vitest": { "config": ["vitest.config.ts", "vitest.oracle.config.ts"] }
     },
     "packages/adapters": {

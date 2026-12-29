@@ -73,13 +73,18 @@ const review = (name: string) => {
   const files = git('diff', '--name-only', '--no-renames', '-z', 'origin/main', 'HEAD').split('\0');
   return record(
     name,
-    files.map((file) => `- ${file}: ${commitId} を ${name} で見た結果\n`).join(''),
+    [...files, '全体']
+      .map((file) => {
+        const seen = `${commitId} を ${name} で見た結果`;
+        return `- ${file}: ${name === 'formal-verification' ? `対象外（${seen}）` : seen}\n`;
+      })
+      .join(''),
   );
 };
 
 /** コードの見直しをすべて記録する */
 const recordCodeReviews = () => {
-  for (const name of ['simplify', 'code-review', 'security-review']) {
+  for (const name of ['simplify', 'formal-verification', 'code-review', 'security-review']) {
     expect(review(name).status).toBe(0);
   }
 };
@@ -475,4 +480,67 @@ it('見直す文章として、足した文と変えた文だけを出す', () =
   git('switch', '-C', 'work');
   commit(JA, '{\n  "a": "前からある文",\n  "b": "変えた文"\n}\n');
   expect(run(['wording']).stdout).toBe('"b": "変えた文"\n');
+});
+
+const LOGIC = 'packages/core/src/a.ts';
+
+it('製品のコードを変えたら、ほかの見直しとは別に形式検証の記録も求める', () => {
+  commit(LOGIC, 'export const a = 2;\n');
+  for (const name of ['simplify', 'code-review', 'security-review']) review(name);
+  const result = push();
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('形式検証の記録がない');
+  expect(result.stderr).toContain('.claude/skills/formal-verification/SKILL.md');
+  review('formal-verification');
+  expect(push().status).toBe(0);
+});
+
+it.each([
+  '検証 packages/core/src/a.oracle.test.ts（同点の順位を 50 件まで）',
+  '検証 `packages/core/src/a.oracle.test.ts`（同点の順位を 50 件まで）',
+  '検証 packages/core/src/verification/v.test.ts（区切りの順番）',
+  '対象外（文言だけの変更）',
+])('形式検証の結果「%s」を記録する', (result) => {
+  commit(LOGIC, 'export const a = 2;\n');
+  commit('packages/core/src/a.oracle.test.ts', 'oracleProperty({});\n');
+  commit('packages/core/src/verification/v.test.ts', 'it();\n');
+  expect(record('formal-verification', `- ${LOGIC}: ${result}\n`).status).toBe(0);
+});
+
+it.each([
+  '問題なし',
+  '対象外',
+  '対象外（ ）',
+  '検証 packages/core/src/a.oracle.test.ts',
+  '検証 packages/core/src/none.oracle.test.ts（同点の順位）',
+  '検証 packages/core/src/a.test.ts（同点の順位）',
+])('形式検証の結果「%s」は記録せず、書き方を伝える', (result) => {
+  commit(LOGIC, 'export const a = 2;\n');
+  commit('packages/core/src/a.oracle.test.ts', 'oracleProperty({});\n');
+  commit('packages/core/src/a.test.ts', 'it();\n');
+  const refused = record('formal-verification', `- ${LOGIC}: ${result}\n`);
+  expect(refused.status).toBe(1);
+  expect(refused.stderr).toContain('「対象外（理由）」');
+  expect(refused.stderr).toContain(`- ${LOGIC}`);
+});
+
+it('検査だけを直しても、形式検証の記録は有効のまま', () => {
+  commit(LOGIC, 'export const a = 2;\n');
+  review('formal-verification');
+  commit('packages/core/src/a.oracle.test.ts', 'oracleProperty({});\n');
+  expect(push().stderr).not.toContain('形式検証の記録がない');
+  commit(LOGIC, 'export const a = 3;\n');
+  expect(push().stderr).toContain('形式検証の記録がない');
+});
+
+it.each([
+  'apps/web/lib/a.test.tsx',
+  'apps/web/lib/testing/world.ts',
+  'apps/web/vitest.config.ts',
+  'apps/e2e/tests/a.ts',
+  'packages/core/src/verification/model.ts',
+  'scripts/a.mjs',
+])('製品のコードでない %s では、形式検証を求めない', (path) => {
+  commit(path, 'export const a = 1;\n');
+  expect(push().stderr).not.toContain('形式検証の記録がない');
 });
