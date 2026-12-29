@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { CheckIcon, LinkIcon } from '../../../components/ui/icons';
 import { Input } from '../../../components/ui/input';
-import { commentLinkPath } from '../../../lib/comment-link';
 import { COMMENTS_ID, commentAnchor } from '../../../lib/note-sections';
 import { Failure } from '../../failure-message';
 import { FreshOnOpen } from '../../fresh-on-open';
@@ -16,8 +15,8 @@ import { showLanded } from './section-link-landing';
 /** ボタンに「コピーしました」を出しておく時間 */
 const COPIED_MS = 2_000;
 
-/** コメントのリンクをクリップボードに写す操作と、その結果。url は、写したか写せなかったリンク */
-export function useCopyCommentLink(noteId: string, commentId: string) {
+/** ノートやコメントのリンクをクリップボードに写す操作と、その結果。url は、写したか写せなかったリンク */
+export function useCopyLink(path: string) {
   const [result, setResult] = useState<{ copied: boolean; url: string } | null>(null);
   useEffect(() => {
     if (!result?.copied) return;
@@ -25,7 +24,7 @@ export function useCopyCommentLink(noteId: string, commentId: string) {
     return () => clearTimeout(timer);
   }, [result]);
   const copy = async () => {
-    const url = `${window.location.origin}${commentLinkPath(noteId, commentId)}`;
+    const url = `${window.location.origin}${path}`;
     try {
       await navigator.clipboard.writeText(url);
       setResult({ copied: true, url });
@@ -36,7 +35,7 @@ export function useCopyCommentLink(noteId: string, commentId: string) {
   return { result, copy };
 }
 
-type CopyState = ReturnType<typeof useCopyCommentLink>;
+type CopyState = ReturnType<typeof useCopyLink>;
 
 /** コメントの「リンクをコピー」。1 回押すとコピーし、少しの間ボタンの文字とアイコンで知らせる。狭い画面では、操作が 1 行に収まるようアイコンだけにする */
 export function CopyCommentLink({

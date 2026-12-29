@@ -1009,7 +1009,9 @@
   },
   "Like": {
     "commentLike": "いいね {count} {target}",
-    "reactions": "いいねとブックマーク",
+    "reactions": "ノートの操作",
+    "comments": "コメント",
+    "copyLink": "ノートのリンクをコピー",
     "count": "いいね {count}",
     "failed": "いいねできませんでした。通信状況を確認して、もう一度押してください。",
     "removeFailed": "いいねを取り消せませんでした。通信状況を確認して、もう一度押してください。",

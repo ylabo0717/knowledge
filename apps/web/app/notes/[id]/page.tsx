@@ -58,6 +58,7 @@ import { UnavailableFiles } from '../unavailable-files';
 import { AddToBook } from './add-to-book';
 import { Backlinks, BacklinksJump } from './backlinks';
 import { BookPager, BookStrip } from './book-nav';
+import { CommentCountScope } from './comment-count';
 import { Comments } from './comments';
 import { Connections } from './connections';
 import { DraftLinks, draftLinksForPage } from './draft-links';
@@ -96,7 +97,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * 持ち主のほかの人には、履歴と並べて「ミュート」を出し、このノートをトップと自分への通知から除けるようにする（MuteNoteButton）。
  * 持ち主が「この情報は古い」とした（OutdatedButton）ノートにはそのことを、なければ最終更新から 1 年以上たったノートに何年以上たって
  * いるかを、題の周りと本文の間に出す（だれにでも）。
- * 本文の横にいいねとブックマークをいつも見せ（SideReactions）、右に書いた人（狭い画面では本文の下）、本文の下にいいね、コメント、このノートへリンクしている読めるノートを出す（リンクがなければ何も出さない）。
+ * 本文の横にはいいね・コメント欄へのリンク・ブックマーク・リンクのコピーを置く（SideReactions）。書いた人は右側、狭い画面では本文の下に出す。
+ * 本文の下にはいいね、コメント、このノートへリンクしている読めるノートを出す（リンクがなければ何も出さない）。
  * 本から開いたとき（?book=）は、本の目次（NoteToc と BookStrip）と前後のノートへのリンク（BookPager）を出す。
  * その本が読めないか、このノートが入っていなければ、本から開いていないときと同じに出す。
  * コメントとこのノートへのリンクは本文を待たずに後から出し、遅れても取れなくても本文と目次から読み始められる（取れなければその欄だけで読み込み直す）。
@@ -124,11 +126,11 @@ export default function NotePage({
     // 面と目次を合わせた幅（--page-width）が真ん中に来るよう、左の余白を決めて面を左へ寄せる。寄せないと、xl の下限の幅（1280px）では目次が画面の右からはみ出す。
     // 相対位置（left）でずらすと、Firefox はずらす前の目次の位置まで横に送れるようにするので、余白で寄せる。
     // 目次があるかは中身が届くまでわからず、あるときだけ寄せると読み込みが終わった瞬間に面が跳ぶので、目次がなくてもいつも寄せる。
-    // 狭い画面では、左下に浮かぶいいねとブックマークが記事の終わりを隠さないよう、下を空ける。
+    // 狭い画面では、左下に浮かぶボタンが記事の終わりを隠さないよう、下を空ける。
     // HTML だけの記事は面を広げて真ん中に置くので、寄せない（globals.css の .html-embed）
     <main
       data-layout="note"
-      className="relative max-lg:mb-20 xl:not-has-[.note-body[data-heading-links]>.html-embed:only-child]:ml-[calc((100%-var(--page-width))/2)]"
+      className="relative max-lg:mb-28 xl:not-has-[.note-body[data-heading-links]>.html-embed:only-child]:ml-[calc((100%-var(--page-width))/2)]"
     >
       <ClientMessages
         names={[
@@ -168,10 +170,12 @@ export default function NotePage({
           'Visibility',
         ]}
       >
-        <QuoteScope>
-          {/* コメントの書きかけを、開き直しても残す */}
-          <SkeletonWhenSlow kind="note" keepsInput content={NoteView({ params, searchParams })} />
-        </QuoteScope>
+        <CommentCountScope>
+          <QuoteScope>
+            {/* コメントの書きかけを、開き直しても残す */}
+            <SkeletonWhenSlow kind="note" keepsInput content={NoteView({ params, searchParams })} />
+          </QuoteScope>
+        </CommentCountScope>
       </ClientMessages>
     </main>
   );

@@ -1009,7 +1009,9 @@
   },
   "Like": {
     "commentLike": "Like {count}, {target}",
-    "reactions": "Like and bookmark",
+    "reactions": "Note actions",
+    "comments": "Comments",
+    "copyLink": "Copy note link",
     "count": "{count, plural, one {# like} other {# likes}}",
     "failed": "Couldn't add your like. Check your connection and try again.",
     "removeFailed": "Couldn't remove your like. Check your connection and try again.",
