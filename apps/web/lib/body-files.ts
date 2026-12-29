@@ -50,15 +50,13 @@ export function embeddableFiles(state: EditorState, from: number, to: number): B
         const path = filePath(item);
         if (!path || !EMBEDDABLE_NAME.test(path)) continue;
         const line = state.doc.lineAt(item.from);
+        // コードの字下げになるのは、全角空白などより先に半角空白4つかタブがあるときだけ。
+        const prefix = state.sliceDoc(line.from, item.from);
+        if (prefix.trim() || /^(?: {4}| {0,3}\t)/.test(prefix)) continue;
         // 強制改行の記号を段落末に残すと文字として表示され、隣の資料がリンクに変わる。
         const next = item.nextSibling;
         const end = next?.name === 'HardBreak' && next.to === line.to + 1 ? next.from : line.to;
-        if (
-          item.to > line.to ||
-          !/^ {0,3}$/.test(state.sliceDoc(line.from, item.from)) ||
-          state.sliceDoc(item.to, end).trim()
-        )
-          continue;
+        if (item.to > line.to || state.sliceDoc(item.to, end).trim()) continue;
         let start = line.from - 1;
         for (
           let prev = item.prevSibling;

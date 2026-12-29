@@ -74,6 +74,18 @@ const photo = `![写真](${secondPath}/x.png)`;
 for (const name of ['a.pdf', 'b.mp4']) {
   const card = `[資料](${firstPath}/${name})`;
   const file = '!' + card;
+  for (const space of ['\u3000', '\u00a0']) {
+    for (const prefix of [space, '   ' + space, space + '\t', ' ' + space + '    ']) {
+      cases.push({ text: prefix + file, expected: prefix + card });
+      cases.push({ text: prefix + card, expected: prefix + file });
+      cases.push({ text: '前\n' + prefix + file, expected: '前\n\n' + prefix + file });
+      cases.push({ text: file + '\n' + prefix + file, expected: card + '\n\n' + prefix + file });
+    }
+    for (const indent of ['    ', '   \t']) {
+      cases.push({ text: '前\n' + indent + space + file, expected: null });
+      cases.push({ text: file + '\n' + indent + space + file, expected: null });
+    }
+  }
   for (const gap of ['\n', '\\\n\\\n']) {
     for (const indent of ['    ', '\t', '  \t']) {
       cases.push({ text: '前' + gap + indent + file, expected: null });
@@ -159,7 +171,7 @@ oracleProperty({
       '前後に説明が続く埋め込みは、記法と説明を残して空行で分ける。段落を分けるとコードやリストなどに変わる行、文中の添付や外部リンクは変えない。',
     authority: '#344 N14 と body-files.test.ts',
     limits:
-      '動画とPDFの前後に通常文、斜体、添付画像、外部画像、字下げとタブ、リスト番号や参照定義、行の途中、リストと引用。',
+      '動画とPDFの前後に通常文、斜体、添付画像、外部画像、字下げ、タブと全角空白・改行しない空白の順序、リスト番号や参照定義、行の途中、リストと引用。',
   },
   histories: cases,
   label: ({ text }) => JSON.stringify(text),

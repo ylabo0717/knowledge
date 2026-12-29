@@ -1,3 +1,4 @@
+import { renderNote } from '@knowledge/markdown';
 import { expect, it } from 'vitest';
 import { embeddableFiles, toggleEmbed } from './body-files';
 import { stateOf } from './testing/marked-state';
@@ -103,4 +104,18 @@ it('行末のバックスラッシュで改行した資料も両方選べ、切�
     a.slice(1) + '\n\n' + b,
     a + '\n\n' + b.slice(1),
   ]);
+});
+
+it('全角空白や改行しない空白を残して切り替えると、公開時の埋め込みとカードも切り替わる', async () => {
+  const file = '![資料](' + url('a.pdf') + ')';
+  for (const space of ['\u3000', '\u00a0', '   \u3000\t', '\u00a0    ']) {
+    const doc = space + file + space;
+    expect((await renderNote(doc)).html).toContain('file-embed-slot');
+    const state = stateOf(doc);
+    const [item] = embeddableFiles(state, 0, state.doc.length);
+    if (!item) throw new Error('切り替え対象がない');
+    const card = state.update(toggleEmbed(item)).newDoc.toString();
+    expect(card).toBe(space + file.slice(1) + space);
+    expect((await renderNote(card)).html).toContain('file-card-slot');
+  }
 });
