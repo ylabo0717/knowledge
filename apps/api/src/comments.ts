@@ -66,6 +66,9 @@ export function commentsRouter(deps: AppDeps) {
             body,
             // quote のない投稿は、quote を足す前に残した指紋と同じ形のままにする
             ...(quote === null ? [] : [quote.exact, quote.prefix, quote.suffix, quote.revision]),
+            ...(quote?.start === undefined && quote?.strikes === undefined
+              ? []
+              : [quote.start, quote.strikes]),
           ]),
         );
         switch (result.kind) {

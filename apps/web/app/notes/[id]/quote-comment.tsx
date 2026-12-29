@@ -169,9 +169,26 @@ export function QuoteButton({ revision }: { revision: number }) {
 const isQuotable = ({ exact }: Pick<CommentQuote, 'exact'>) =>
   exact.length <= COMMENT_QUOTE_LIMITS.exact;
 
+export function QuotedText({ quote }: { quote: CommentQuote }) {
+  const { exact, strikes } = quote;
+  if (!strikes) return exact;
+  const text: ReactNode[] = [];
+  let previous = 0;
+  for (const [from, to] of strikes) {
+    text.push(exact.slice(previous, from), <del key={from}>{exact.slice(from, to)}</del>);
+    previous = to;
+  }
+  return (
+    <>
+      {text}
+      {exact.slice(previous)}
+    </>
+  );
+}
+
 /**
  * コメントが引用した本文の文。押すと、いまの本文の同じ文へ移って少しの間だけ塗る。
- * いまの本文になければ、そのことと、選んだときの版の全文へのリンク（読む人がその版を読めるときだけ）を出す
+ * いまの本文で位置を特定できなければ、そのことと、選んだときの版の全文へのリンク（読む人がその版を読めるときだけ）を出す
  */
 export function CommentQuotation({ noteId, quote }: { noteId: string; quote: CommentQuote }) {
   const t = useTranslations('Comments');
@@ -180,7 +197,8 @@ export function CommentQuotation({ noteId, quote }: { noteId: string; quote: Com
 
   const show = async (button: HTMLElement) => {
     const body = bodyBeside(button);
-    if (body && showQuote(body, quote)) {
+    const revision = body?.closest('[data-note-revision]')?.getAttribute('data-note-revision');
+    if (body && showQuote(body, quote, revision === String(quote.revision))) {
       setMissing(false);
       return;
     }
@@ -204,7 +222,7 @@ export function CommentQuotation({ noteId, quote }: { noteId: string; quote: Com
         >
           <span className="sr-only">{t('goToQuote')}: </span>
           <span className={`wrap-anywhere whitespace-pre-wrap ${missing ? '' : 'line-clamp-3'}`}>
-            {quote.exact}
+            <QuotedText quote={quote} />
           </span>
         </button>
       </blockquote>

@@ -918,7 +918,7 @@
     "tooComplex": "コメントが長すぎるか複雑すぎるため、送信できませんでした。分けて送信してください。",
     "removeQuote": "引用を外す",
     "goToQuote": "本文のこの文へ移動",
-    "quoteMissing": "いまの本文にはない文です",
+    "quoteMissing": "いまの本文では引用した箇所を特定できません",
     "quoteSource": "引用元: バージョン {revision} の全文",
     "posted": "コメントを投稿しました",
     "savedDone": "コメントを保存しました",

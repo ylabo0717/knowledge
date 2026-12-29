@@ -64,7 +64,7 @@ import { UserAvatar } from '../../user-avatar';
 import { useCommentCount } from './comment-count';
 import { CommentLanding, CopyCommentLink, CopyLinkFailed, useCopyLink } from './comment-link';
 import { CommentLikeButton, useCommentLikes } from './like-button';
-import { CommentQuotation, useQuote } from './quote-comment';
+import { CommentQuotation, QuotedText, useQuote } from './quote-comment';
 import { SectionRetry, useSection } from './section';
 
 /** 書く欄の上に出す、選んだ文と、食い違ったときの最新の内容。Markdown の原文のまま、改行も出す */
@@ -770,7 +770,7 @@ function CommentForm({
       {quote && (
         <div className="flex flex-wrap items-start justify-end gap-x-3 gap-y-1">
           <blockquote className={`line-clamp-3 min-w-0 flex-1 basis-60 ${quoted}`}>
-            {quote.exact}
+            <QuotedText quote={quote} />
           </blockquote>
           <Button
             size="small"
