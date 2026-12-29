@@ -28,6 +28,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../../lib/api', () => ({
   browserApi: {
+    notes: { get: async ({ id }: { id: string }) => ({ id, updatedAt: '2026-12-02T00:00:00Z' }) },
     search: async ({ cursor = '0' }: { cursor?: string }) => {
       const next = Number(cursor) + 1;
       return {
@@ -58,6 +59,7 @@ const note = (id: string, title: string) =>
   ({
     id,
     title,
+    updatedAt: '2026-12-02T00:00:00Z',
     emoji: null,
     visibility: 'public',
     author: { id: 'u1', handle: 'sato', displayName: '佐藤', disabled: false },
@@ -457,4 +459,15 @@ describe('見出し', () => {
     expect(fields()).toHaveLength(BOOK_HEADINGS_MAX);
     expect(finder()).not.toBeNull();
   });
+});
+
+it('選んだあとに教材が改訂されたら保存せず、並びを残して選び直せる', async () => {
+  api.pages = [[{ ...note('d', 'D'), updatedAt: '2026-12-01T00:00:00Z' }]];
+  await find('検索');
+  await key('ArrowDown');
+  await key('Enter');
+  await press('保存する');
+  expect(api.sent).toEqual([]);
+  expect(alert()).toContain('選び直してください');
+  expect(titles()).toEqual(['A', '読めないノート', 'C', 'D']);
 });

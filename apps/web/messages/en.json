@@ -629,6 +629,7 @@
     "failed": "Couldn't delete the book. Check your connection and try again."
   },
   "BookForm": {
+    "noteChanged": "“{title}” changed or is no longer available. Select it again to add it.",
     "title": "Create a book",
     "editTitle": "Edit book",
     "name": "Title",
@@ -696,6 +697,7 @@
     "failed": "Couldn't load the books with this note."
   },
   "AddToBook": {
+    "changed": "The book has changed. Reopen Add to book to review it.",
     "open": "Add to a book",
     "title": "Add to a book",
     "loading": "Loading…",

@@ -30,10 +30,10 @@ function booksApi(noteIds: string[] | null, before: (() => void) | null = null, 
       return book();
     },
   };
-  const set = (included: boolean) =>
+  const set = (included: boolean, version = 1) =>
     setInBook(
       api as unknown as Parameters<typeof setInBook>[0],
-      { bookId: 'b-1', noteId: 'n-1', writer: 'u-1' },
+      { bookId: 'b-1', version, noteId: 'n-1', writer: 'u-1' },
       included,
     );
   return { state, set };
@@ -41,47 +41,50 @@ function booksApi(noteIds: string[] | null, before: (() => void) | null = null, 
 
 it('いまの並びの最後に足し、外すとほかの並びは変えない', async () => {
   const { state, set } = booksApi(['n-2', 'n-3']);
-  expect(await set(true)).toBe('done');
-  expect(await set(false)).toBe('done');
+  expect(await set(true)).toBe(2);
+  expect(await set(false, 2)).toBe(3);
   expect(state.sent).toEqual([
     ['n-2', 'n-3', 'n-1'],
     ['n-2', 'n-3'],
   ]);
 });
 
-it('送る間にほかの画面が並びを変えていたら、その並びに足し直す', async () => {
+it('送る間にほかの画面が並びを変えていたら、その並びに送り直さない', async () => {
   const { state, set } = booksApi(['n-2']);
   state.before = () => {
     state.before = null;
     state.noteIds = ['n-3', 'n-2'];
     state.version += 1;
   };
-  expect(await set(true)).toBe('done');
-  expect(state.sent).toEqual([['n-3', 'n-2', 'n-1']]);
+  expect(await set(true)).toBe('changed');
+  expect(state.sent).toEqual([]);
 });
 
-it('ほかの画面が変え続けていれば、決めた回数で諦めて投げる', async () => {
+it('ほかの画面の更新が続いても一度で止まる', async () => {
   const { state, set } = booksApi(['n-2']);
   state.before = () => {
     state.version += 1;
   };
-  await expect(set(true)).rejects.toMatchObject({ code: 'CONFLICT' });
+  expect(await set(true)).toBe('changed');
+  expect(state.version).toBe(2);
 });
 
 it('応答だけを失ったあとに押し直しても、二重に足さない', async () => {
   const { state, set } = booksApi(['n-2'], null, 1);
   await expect(set(true)).rejects.toThrow('Failed to fetch');
-  expect(await set(true)).toBe('done');
+  expect(await set(true)).toBe('changed');
+  expect(await set(true, 2)).toBe(2);
   expect(state.sent).toEqual([['n-2', 'n-1']]);
 });
 
-it('送ったのに入っていない応答が返れば、入れたことにせず、返ってきた並びに足し直す。続けば決めた回数で諦めて投げる', async () => {
+it('応答が送った並びと違えば、入れたことにせず失敗を伝える', async () => {
   const { state, set } = booksApi(['n-2']);
   state.ignored = 1;
-  expect(await set(true)).toBe('done');
+  await expect(set(true)).rejects.toThrow();
+  expect(await set(true)).toBe(2);
   expect(state.noteIds).toEqual(['n-2', 'n-1']);
   state.ignored = Number.POSITIVE_INFINITY;
-  await expect(set(false)).rejects.toThrow();
+  await expect(set(false, 2)).rejects.toThrow();
 });
 
 it('いまログインしている人の本でなければ（noteIds が届かなければ）、入れた・外したことにしない', async () => {
@@ -97,7 +100,7 @@ it('上限まで入っていれば送らない。入っているものを外す�
   expect(await set(true)).toBe('full');
   expect(state.sent).toEqual([]);
   state.noteIds = [...others, 'n-1'];
-  expect(await set(false)).toBe('done');
+  expect(await set(false)).toBe(2);
   expect(state.sent).toEqual([others]);
 });
 

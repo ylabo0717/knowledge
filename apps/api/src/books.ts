@@ -19,6 +19,7 @@ import { textSearchOf } from './search-terms.js';
 function toSummaryOutput({ book: b, noteCount }: ListedBook): z.input<typeof bookSummary> {
   return {
     id: b.id,
+    version: b.version,
     title: b.title,
     emoji: b.emoji,
     description: b.description,
@@ -37,7 +38,6 @@ async function toBookOutput(
   const toNote = await summaryOutputs(deps, notes);
   return {
     ...toSummaryOutput({ book: b, noteCount: notes.length }),
-    version: b.version,
     notes: notes.map(toNote),
     headings,
     noteIds: outline && noteIdsOf(outline),

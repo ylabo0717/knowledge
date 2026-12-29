@@ -29,6 +29,7 @@ import { Textarea } from '../../components/ui/textarea';
 import { type Book, browserApi, type NoteSummary } from '../../lib/api';
 import { useApiErrorText } from '../../lib/api-error-message';
 import { type BookSaved, bookSaver } from '../../lib/book-saver';
+import { changedSelection } from '../../lib/book-selection';
 import { type BookRow, type BookRowNote, bookPath, bookRows } from '../../lib/books';
 import { type PendingMove, startMove } from '../../lib/pending-move';
 import { requestFailure } from '../../lib/request-failure';
@@ -155,6 +156,17 @@ export function BookForm({
     }
     move.current = startMove();
     setPending(true);
+    const stale = await changedSelection(
+      noteRows.flatMap((row) => (row.note ? [row.note] : [])),
+      book?.noteIds ?? [],
+      (id) => browserApi.notes.get({ id, format: 'none' }),
+    );
+    if (stale) {
+      move.current = null;
+      setPending(false);
+      setError(t('noteChanged', { title: displayTitle(stale.title) }));
+      return;
+    }
     const result = await save({
       title,
       emoji,
