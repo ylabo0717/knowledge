@@ -36,6 +36,7 @@ import type { NoteDraft } from '../../lib/api';
 import { openedAutosave } from '../../lib/co-editing';
 import { editorSession } from '../../lib/editor-session';
 import { settleOpenEditors } from '../../lib/pending-saves';
+import { beginSignInCheck, writerSignedIn } from '../../lib/signed-in';
 import { newNoteMove } from '../new-note-link';
 import { LOOK_INTERVAL_MS } from './being-edited';
 import { NoteEditor } from './note-editor';
@@ -107,15 +108,16 @@ function page() {
   document.body.append(container);
   const root = createRoot(container);
   const render = (shown: boolean, userId = 'u', note: NoteDraft | null = null) =>
-    act(async () =>
+    act(async () => {
+      writerSignedIn(userId, true);
       root.render(
         <WithMessages>
           <Activity mode={shown ? 'visible' : 'hidden'}>
             <NoteEditor note={note} editorMode="source" fileMaxMib={100} userId={userId} />
           </Activity>
         </WithMessages>,
-      ),
-    );
+      );
+    });
   const view = () => {
     const element = document.querySelector<HTMLElement>('.cm-editor');
     return element && EditorView.findFromDOM(element);
@@ -354,8 +356,8 @@ oracleProperty({
     const shared = { ...note, version: 2, markdown: '共同編集者の追記' };
     const read = () => ({
       題: document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]')?.readOnly,
-      タグ: editorButton('タグ')?.getAttribute('aria-disabled') === 'true',
-      本文: document.querySelector('.cm-content')?.getAttribute('contenteditable') === 'false',
+      タグ: editorButton('タグ')?.matches('[aria-disabled=true]'),
+      本文: document.querySelector('.cm-content')?.matches('[contenteditable=false]'),
       原稿: view()?.state.doc.toString(),
     });
     api.update.mockReset();
@@ -637,6 +639,7 @@ oracleProperty({
   }),
   driver: async ({ title, tag }, observe) => {
     const { root, close } = page();
+    writerSignedIn('u', true);
     const previous = editorSession(
       newAutosave('previous', '前の原稿'),
       async () => {
@@ -799,7 +802,7 @@ oracleProperty({
     本文: '本文追記',
     保存: ['未保存', '保存できていません', '保存済み'],
     未反映: visibility === 'public' ? '未公開の変更があります' : '確定していない変更があります',
-    更新: Array(2).fill({ 版: '"1"', 題: '手順書', 本文: '本文追記' }),
+    更新: Array(2).fill({ 同じ原稿: true, 版: '"1"', 題: '手順書', 本文: '本文追記' }),
   }),
   driver: async ({ visibility, reason }, observe) => {
     vi.useFakeTimers();
@@ -873,7 +876,8 @@ oracleProperty({
         未反映: document.body.textContent.match(
           /未公開の変更があります|確定していない変更があります/,
         )?.[0],
-        更新: api.update.mock.calls.map(([{ headers, body }]) => ({
+        更新: api.update.mock.calls.map(([{ params, headers, body }]) => ({
+          同じ原稿: params.id === note.id,
           版: headers['if-match'],
           題: body.title,
           本文: body.markdown,
@@ -923,6 +927,7 @@ oracleProperty({
     再確認: warning,
     確定: (warning ? '確認して' : '') + (visibility === 'private' ? '非公開で確定' : '全員に公開'),
     タスク: stale,
+    ...(stale ? {} : { 完了できる行: true }),
     プレビュー失敗: true,
     公開要求: 0,
   }),
@@ -946,11 +951,13 @@ oracleProperty({
         area?.textContent.includes('最後まで確認できませんでした') ?? false;
       const 注意 = warned(document.querySelector('[role=note]'));
       const タスク = !!document.querySelector('[role=alert] a[href="/me/notes/tasks"]');
+      const 完了できる行 = !!editorButton('1 行目を完了');
       await pressEditorButton('公開設定へ');
       const dialog = document.querySelector('[role=dialog]');
       result = {
         注意,
         タスク,
+        ...(stale ? {} : { 完了できる行 }),
         再確認: warned(dialog),
         確定: [...document.querySelectorAll('[role=dialog] button')]
           .map((button) => button.textContent)
@@ -1205,6 +1212,74 @@ oracleProperty({
       history: { enumerated: 0 },
       law: '印の付け方',
       corrupt: change(MARK, { 付いているのに書き直した回数: 1 }),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'draft-account',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      'ログイン中の人が変わると、前の人の原稿とタブの題を隠す。古い本人確認が届いても隠し続け、本人に戻ったら原稿を表示する。',
+    authority: 'note-editor.test.tsx の別の人での保存を断られた例と signed-in.ts の本人確認の順番',
+    limits: '本人確認の結果は直接渡す。サーバーでのログインと他のタブへの通知は対象外。',
+  },
+  histories: ['同じ本人', '別の人'] as const,
+  label: (who) => who,
+  model: (who) => {
+    const visible = { 題: '相談', 本文: '非公開の本文', タブ: '相談を編集' };
+    return {
+      元: visible,
+      確認後: who === '同じ本人' ? visible : { 題: null, 本文: null, タブ: 'knowledge' },
+      復帰: visible,
+    };
+  },
+  driver: async (who, observe) => {
+    const { render, view, close } = page();
+    const old = document.title;
+    const read = () => ({
+      題:
+        document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]')?.value ??
+        null,
+      本文: view()?.state.doc.toString() ?? null,
+      タブ: document.title,
+    });
+    try {
+      document.title = '相談を編集';
+      await render(true, 'u', {
+        ...BLANK,
+        id: `n-${++notes}`,
+        visibility: 'private',
+        title: '相談',
+        markdown: '非公開の本文',
+      });
+      const 元 = read();
+      const earlier = beginSignInCheck();
+      await act(async () => writerSignedIn(who === '同じ本人' ? 'u' : 'other', true));
+      await act(async () => writerSignedIn('u', true, earlier));
+      const 確認後 = read();
+      await act(async () => writerSignedIn('u', true));
+      observe('ログイン', { 元, 確認後, 復帰: read() });
+    } finally {
+      try {
+        await close();
+      } finally {
+        document.title = old;
+        writerSignedIn('u', true);
+      }
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('ログイン', '原稿とタブの題', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '別の人に本文を表示する',
+      history: { enumerated: '別の人' },
+      law: '原稿とタブの題',
+      corrupt: change('ログイン', {
+        確認後: { 題: null, 本文: '非公開の本文', タブ: 'knowledge' },
+      }),
     },
   ],
 });
