@@ -249,6 +249,67 @@ const change = (name: string, wrong: object) => (trace: readonly Observation[]) 
     value: checkpoint === name ? { ...(value as object), ...wrong } : value,
   }));
 
+const member = { id: 'v', handle: 'v', displayName: '花子', disabled: false };
+const editorButton = (name: string) =>
+  [...document.querySelectorAll('button')].find((button) => button.textContent === name);
+
+const permissions = [
+  { role: '持ち主', published: true },
+  { role: '持ち主', published: false },
+  { role: '共同編集者', published: true },
+  { role: '共同編集者', published: false },
+  { role: '非公開の持ち主', published: false },
+] as const;
+
+oracleProperty({
+  id: 'draft-owner-tools',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      'ゴミ箱と共同編集者の管理は持ち主だけに出す。非公開なら共同編集者を選べず、コメントを追記できるのは公開したことのあるノートの持ち主だけ。',
+    authority: 'being-edited.test.tsx の共同編集者と公開先の検査、append-comment.test.tsx',
+    limits: '編集権を待っていない画面の操作。API の認可は別に調べる。',
+  },
+  histories: permissions,
+  label: ({ role, published }) => role + (published ? '・公開済み' : '・未公開'),
+  driver: async ({ role, published }, observe) => {
+    const { render, close } = page();
+    const note: NoteDraft = {
+      ...BLANK,
+      id: `n-${++notes}`,
+      visibility: role === '非公開の持ち主' ? 'private' : 'public',
+      publishedRevision: published ? 1 : null,
+      coEditors: role === '非公開の持ち主' ? [] : [member],
+    };
+    try {
+      await render(true, role === '共同編集者' ? member.id : 'u', note);
+      observe('操作', {
+        ゴミ箱: !!editorButton('ゴミ箱に移す'),
+        共同編集: [...document.querySelectorAll('summary')].some((e) =>
+          e.textContent.includes('共同編集者'),
+        ),
+        追記: !!editorButton('コメントから追記'),
+      });
+    } finally {
+      await close();
+    }
+  },
+  model: ({ role, published }) => ({
+    ゴミ箱: role !== '共同編集者',
+    共同編集: role === '持ち主',
+    追記: role === '持ち主' && published,
+  }),
+  check: (_, trace, expected) => differs('操作', '持ち主の操作', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '共同編集者にゴミ箱を出す',
+      history: { enumerated: 2 },
+      law: '持ち主の操作',
+      corrupt: change('操作', { ゴミ箱: true }),
+    },
+  ],
+});
+
 oracleProperty({
   id: 'existing-draft-return',
   owns: ['app/notes/note-editor.tsx#Editor'],

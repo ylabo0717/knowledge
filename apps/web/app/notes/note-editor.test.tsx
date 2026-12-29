@@ -19,7 +19,7 @@ vi.mock('../new-note-link', () => ({
 import { WithMessages } from '../../i18n/testing';
 import type { NoteDraft } from '../../lib/api';
 import { settlePendingSaves } from '../../lib/pending-saves';
-import { writerSignedIn } from '../../lib/signed-in';
+import { beginSignInCheck, writerSignedIn } from '../../lib/signed-in';
 import { parseView } from '../../lib/testing/parsed-state';
 import { NoteEditor } from './note-editor';
 
@@ -523,6 +523,7 @@ describe('書いている間の自動保存', () => {
 
   it('別の人での保存を断られたら原稿を隠し、書いた本人が戻ったときだけ入力を復元する', async () => {
     await start();
+    const earlierCheck = beginSignInCheck();
     document.title = '異動の相談を編集 | knowledge';
     const refused = vi.fn(
       async (_: Request) =>
@@ -555,6 +556,11 @@ describe('書いている間の自動保存', () => {
     vi.stubGlobal('fetch', other);
     await retry();
     expect(other.mock.calls.map(([input]) => asksWho(input))).toEqual([true]);
+    await act(async () => writerSignedIn(ME.id, true, earlierCheck));
+    await pass(10000);
+    expect(document.title).toBe('knowledge');
+    expect(button('手元の原稿をコピー')).toBeUndefined();
+    expect(other).toHaveBeenCalledTimes(1);
     expect(title()).toBeNull();
     expect(body()).toBeNull();
     vi.stubGlobal('fetch', acceptNote);
