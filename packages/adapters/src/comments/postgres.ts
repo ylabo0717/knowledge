@@ -51,6 +51,8 @@ const columns = {
   quotePrefix: comments.quotePrefix,
   quoteSuffix: comments.quoteSuffix,
   quoteRevision: comments.quoteRevision,
+  quoteStart: comments.quoteStart,
+  quoteStrikes: comments.quoteStrikes,
   createdAt: comments.createdAt,
   editedAt: comments.editedAt,
   deletedAt: comments.deletedAt,
@@ -59,7 +61,7 @@ const columns = {
 /** 本文から選んだ文の列。選んでいなければ、どれも null */
 type QuoteColumns = Pick<
   typeof comments.$inferSelect,
-  'quoteExact' | 'quotePrefix' | 'quoteSuffix' | 'quoteRevision'
+  'quoteExact' | 'quotePrefix' | 'quoteSuffix' | 'quoteRevision' | 'quoteStart' | 'quoteStrikes'
 >;
 
 type CommentRow = Omit<StoredComment, 'author' | 'quote'> &
@@ -72,6 +74,8 @@ const quoteColumns = (quote: CommentQuote | null): QuoteColumns => ({
   quotePrefix: quote?.prefix ?? null,
   quoteSuffix: quote?.suffix ?? null,
   quoteRevision: quote?.revision ?? null,
+  quoteStart: quote?.start ?? null,
+  quoteStrikes: quote?.strikes ?? null,
 });
 
 const toStored = ({
@@ -80,15 +84,24 @@ const toStored = ({
   quotePrefix: prefix,
   quoteSuffix: suffix,
   quoteRevision: revision,
+  quoteStart: start,
+  quoteStrikes: strikes,
   ...row
 }: CommentRow): StoredComment => ({
   ...row,
   author: toOwner(author),
-  // 列は全部入っているか全部 null（制約 comments_quote_whole）
+  // 必須の4列は全部入っているか全部 null（制約 comments_quote_whole）
   quote:
     exact === null || prefix === null || suffix === null || revision === null
       ? null
-      : { exact, prefix, suffix, revision },
+      : {
+          exact,
+          prefix,
+          suffix,
+          revision,
+          ...(start === null ? {} : { start }),
+          ...(strikes === null ? {} : { strikes }),
+        },
 });
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];

@@ -9,6 +9,7 @@ import {
   liveComment,
   type StoredComment,
   seenComment,
+  visibleQuote,
 } from '../domain/comment.js';
 import { type LikeState, NO_LIKES } from '../domain/like.js';
 import { authorTypeOf, type Viewer } from '../domain/note.js';
@@ -58,7 +59,7 @@ async function renderComment(
 }
 
 /**
- * コメントの引用（本文から選んだ文）のうち、選んだときの版を viewer が読めないものから、前後の文字を除く。
+ * コメントの引用（本文から選んだ文）のうち、選んだときの版を viewer が読めないものから、前後の文字と位置を除く。
  * 選んだ文は書いた人がコメントに載せたものだが、前後の文字は画面に出ないので、
  * 除かなければ、ほかの人に見せていない版の中身が、書いた人の知らないうちに伝わる
  */
@@ -72,9 +73,7 @@ async function withoutUnseenContext(
   const history = await listRevisions(deps, viewer, noteId);
   const readable = new Set(history?.revisions.map((r) => r.number));
   return comments.map((c) =>
-    c.quote === null || readable.has(c.quote.revision)
-      ? c
-      : { ...c, quote: { ...c.quote, prefix: '', suffix: '' } },
+    c.quote === null ? c : { ...c, quote: visibleQuote(c.quote, readable.has(c.quote.revision)) },
   );
 }
 

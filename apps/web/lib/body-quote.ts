@@ -12,7 +12,7 @@ import { readingLine } from './toc';
 export type CommentQuote = NonNullable<NoteComment['quote']>;
 
 /** 前後の文字も含めた、選んだ文の文字 */
-type QuoteText = Pick<CommentQuote, 'exact' | 'prefix' | 'suffix'>;
+type QuoteText = Omit<CommentQuote, 'revision'>;
 
 /**
  * 本文の文字として読まないもの。画面が足した部品（ボタン、カード、画像の代わりの文、題のない折りたたみの見出し、読み上げだけの文字）と、
@@ -87,6 +87,19 @@ function rangesOf(runs: readonly Run[], start: number, end: number): Range[] {
   });
 }
 
+function strikeRanges(runs: Run[], start: number, end: number) {
+  const strikes: [number, number][] = [];
+  for (const run of runs) {
+    const from = Math.max(start, run.start);
+    const to = Math.min(end, run.start + run.length);
+    if (from >= to || !elementOf(run.node).closest('del')) continue;
+    const last = strikes.at(-1);
+    if (last && last[1] === from - start) last[1] = to - start;
+    else strikes.push([from - start, to - start]);
+  }
+  return strikes;
+}
+
 /** 前後の文字の端で、絵文字などの 2 つ組の文字（サロゲートペア）が片方だけになっていれば落とす */
 const wholeChars = (text: string) => text.replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, '');
 
@@ -115,10 +128,13 @@ export function passageIn(
   if (exact === '') return null;
   start += selected.length - selected.trimStart().length;
   end = start + exact.length;
+  const strikes = strikeRanges(runs, start, end);
   const { context } = COMMENT_QUOTE_LIMITS;
   return {
     quote: {
       exact,
+      ...(text.indexOf(exact) !== text.lastIndexOf(exact) ? { start } : {}),
+      ...(strikes.length ? { strikes } : {}),
       prefix: wholeChars(text.slice(Math.max(start - context, 0), start)),
       suffix: wholeChars(text.slice(end, end + context)),
     },
@@ -127,18 +143,32 @@ export function passageIn(
 }
 
 /**
- * 本文の文字（text）の中で、引用した文がある位置。同じ文がいくつもあれば、前後の文字が長く一致する所（同じなら最初の所）。なければ null。
- * 文が少しでも書き直されていれば見つからないとする。似た文を引用した文として見せると、コメントの意味が変わるため
+ * 同文を区別する位置は選んだ版でだけ使う。他の版で同じ文が一つに減っても、残ったのが選んだ文とは限らない。
+ * 位置のない引用は、版が変わったら前後の文字まで一致する一つの文に限る。旧形式の同点も先頭を選ばない。
  */
-export function findQuote(text: string, { exact, prefix, suffix }: QuoteText): number | null {
-  let best: { at: number; matched: number } | null = null;
+export function findQuote(
+  text: string,
+  { exact, prefix, suffix, start }: QuoteText,
+  sameRevision = true,
+): number | null {
+  const matches = (at: number) =>
+    text.endsWith(prefix, at) && text.startsWith(suffix, at + exact.length);
+  if (start !== undefined)
+    return sameRevision && text.startsWith(exact, start) && matches(start) ? start : null;
+  if (!sameRevision) {
+    const at = text.indexOf(exact);
+    return at !== -1 && at === text.lastIndexOf(exact) && matches(at) ? at : null;
+  }
+  let best: { at: number | null; matched: number } | null = null;
   for (let at = text.indexOf(exact); at !== -1; at = text.indexOf(exact, at + 1)) {
     let before = 0;
     while (before < prefix.length && prefix.at(-1 - before) === text[at - 1 - before]) before++;
     let after = 0;
     const end = at + exact.length;
     while (after < suffix.length && suffix[after] === text[end + after]) after++;
-    if (best === null || before + after > best.matched) best = { at, matched: before + after };
+    if (best === null || before + after > best.matched) {
+      best = { at, matched: before + after };
+    } else if (before + after === best.matched) best.at = null;
   }
   return best?.at ?? null;
 }
@@ -154,9 +184,16 @@ let clearing: ReturnType<typeof setTimeout> | undefined;
  * 文字は CSS Custom Highlight API で塗り、本文の HTML を書き換えない。使えないブラウザーでは送るだけにする。
  * 読み上げとキーボードが続きから始まるよう、文を囲む要素にフォーカスを置く
  */
-export function showQuote(body: Element, quote: QuoteText): boolean {
+export function showQuote(body: Element, quote: QuoteText, sameRevision = true): boolean {
   const { text, runs } = readBodyText(body);
-  const at = findQuote(text, quote);
+  const at = findQuote(text, quote, sameRevision);
+  if (
+    !sameRevision &&
+    at !== null &&
+    JSON.stringify(strikeRanges(runs, at, at + quote.exact.length)) !==
+      JSON.stringify(quote.strikes ?? [])
+  )
+    return false;
   const ranges = at === null ? [] : rangesOf(runs, at, at + quote.exact.length);
   const [first] = ranges;
   if (first === undefined) return false;

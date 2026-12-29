@@ -63,7 +63,7 @@ const show = (
     root.render(
       <WithMessages>
         <Activity mode={mode}>
-          <main>
+          <main data-note-revision="3">
             <QuoteScope>
               <h1>本文の外</h1>
               <div
@@ -257,6 +257,35 @@ it('1,000 文字を超える文では、ボタンの代わりに長さの上限�
   expect(text()).toContain('コメントできるのは 1,000 文字までの文です');
 });
 
+it('改訂で一括の単価が変わっても、分納の同じ金額に移らず引用時の版を開ける', async () => {
+  api.revisions.mockResolvedValue({ revisions: [{ number: 2 }] });
+  const prior = { exact: '上限は10万円', prefix: '一括\n', suffix: '', revision: 2 };
+  await show(
+    [thread({ quote: prior })],
+    true,
+    '<h2>分納</h2><p>上限は10万円</p><h2>一括</h2><p>上限は12万円</p>',
+  );
+  await act(async () => document.querySelector<HTMLElement>('article blockquote button')?.click());
+  expect(document.activeElement).not.toBe(paragraph(0));
+  expect(document.querySelector('article [role=status] a')?.textContent).toBe(
+    '引用元: バージョン 2 の全文',
+  );
+});
+
+it('本文と表の引用で、取り消した単価だけに取消線を残す', async () => {
+  const exact = '旧72,000円 新162,000円';
+  const old = { ...quote, exact, strikes: [[1, 8] as [number, number]] };
+  await show(
+    [thread({ quote: old })],
+    true,
+    '<table><tbody><tr><td>単価</td><td><del>123</del></td></tr></tbody></table>',
+  );
+  expect(document.querySelector('article blockquote del')?.textContent).toBe('72,000円');
+  await select(document.querySelector('tr'));
+  await press('コメント');
+  expect(document.querySelector('.comment-form blockquote del')?.textContent).toBe('123');
+});
+
 it('一覧の引用は、HTML にせず文字のまま出す', async () => {
   await show([thread({ quote: { ...quote, exact: '<b>木曜</b>' } })]);
   expect(document.querySelector('article blockquote')?.textContent).toContain('<b>木曜</b>');
@@ -269,7 +298,7 @@ it('一覧の引用を押すと、本文の文へ移る', async () => {
   expect(link?.textContent).toBe('本文のこの文へ移動: 木曜に出す');
   await act(async () => link?.click());
   expect(document.activeElement).toBe(paragraph(1));
-  expect(text()).not.toContain('いまの本文にはない文です');
+  expect(text()).not.toContain('いまの本文では引用した箇所を特定できません');
   expect(api.revisions).not.toHaveBeenCalled();
 });
 
@@ -292,7 +321,7 @@ it.each([
   await show([thread({ quote: { ...quote, exact: '水曜に出す' } })]);
   await act(async () => document.querySelector<HTMLElement>('article blockquote button')?.click());
   expect(document.querySelector('article [role=status]')?.textContent).toContain(
-    'いまの本文にはない文です',
+    'いまの本文では引用した箇所を特定できません',
   );
   const found = document.querySelectorAll('article [role=status] a');
   expect(found).toHaveLength(links);

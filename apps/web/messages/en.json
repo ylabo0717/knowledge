@@ -909,7 +909,7 @@
     "tooComplex": "Couldn't send the comment because it's too long or too complex. Split it into several comments.",
     "removeQuote": "Remove quote",
     "goToQuote": "Go to this text in the note",
-    "quoteMissing": "This text is no longer in the note",
+    "quoteMissing": "Couldn’t locate the quoted passage in the current note",
     "quoteSource": "Quoted from: full text of version {revision}",
     "posted": "Comment posted",
     "savedDone": "Comment saved",

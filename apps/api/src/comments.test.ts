@@ -777,6 +777,14 @@ describe('本文から選んだ文（quote）へのコメント', () => {
     expect(await s.list(id, bob.token())).toEqual([{ ...posted, replies: [reply] }]);
   });
 
+  it('同文の位置と取消線を保存し、一覧からも返す', async () => {
+    const { s, bob, id } = await prepare();
+    const selected = { ...quote, start: 50, strikes: [[0, 2]] };
+    const response = await s.post(id, bob.token(), { body: '確認', quote: selected });
+    expect(await response.json()).toMatchObject({ quote: selected });
+    expect(await s.list(id, bob.token())).toMatchObject([{ quote: selected }]);
+  });
+
   it('文字の数え方は、選んだ文が前後の空白を除いて 1〜1000 文字、前後の文字が 32 文字まで。外れるか、値が足りなければ 400', async () => {
     const { s, bob, id } = await prepare();
     const longest = {
@@ -792,6 +800,18 @@ describe('本文から選んだ文（quote）へのコメント', () => {
       { ...quote, exact: 'あ'.repeat(1001) },
       { ...quote, prefix: 'い'.repeat(33) },
       { ...quote, suffix: 'う'.repeat(33) },
+      { ...quote, start: -1 },
+      { ...quote, start: 2 ** 40 },
+      { ...quote, strikes: [[0, 20]] },
+      { ...quote, strikes: [[1, 1]] },
+      {
+        ...quote,
+        strikes: [
+          [0, 3],
+          [2, 4],
+        ],
+      },
+      { ...quote, exact: '🎉', strikes: [[0, 1]] },
       { ...quote, revision: 0 },
       { ...quote, revision: 1.5 },
       { exact, prefix, suffix },
@@ -859,7 +879,10 @@ describe('本文から選んだ文（quote）へのコメント', () => {
       422,
       'INVALID_QUOTE',
     );
-    expect((await s.post(id, alice.token(), { body: '本文', quote })).status).toBe(201);
+    const privateQuote = { ...quote, start: 50 };
+    expect((await s.post(id, alice.token(), { body: '本文', quote: privateQuote })).status).toBe(
+      201,
+    );
     const shown = await s.post(id, bob.token(), { body: '本文', quote: { ...quote, revision: 2 } });
     expect(shown.status).toBe(201);
 
@@ -870,7 +893,7 @@ describe('本文から選んだ文（quote）へのコメント', () => {
       { ...quote, prefix: '', suffix: '' },
       { ...quote, revision: 2 },
     ]);
-    expect(await quotesSeenBy(alice.token())).toEqual([quote, { ...quote, revision: 2 }]);
+    expect(await quotesSeenBy(alice.token())).toEqual([privateQuote, { ...quote, revision: 2 }]);
   });
 
   it('読めないノートは、版の番号が正しくなくても 404。受け付けないノートは 403', async () => {
@@ -903,6 +926,8 @@ describe('本文から選んだ文（quote）へのコメント', () => {
     expect(await again.json()).toEqual(posted);
     for (const other of [
       null,
+      { ...quote, start: 0 },
+      { ...quote, strikes: [[0, 2]] },
       { ...quote, exact: '木曜に出す' },
       { ...quote, prefix: '前の版は' },
       { ...quote, suffix: '' },

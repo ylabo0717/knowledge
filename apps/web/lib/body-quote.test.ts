@@ -156,7 +156,7 @@ describe('本文の中の同じ文を探す（findQuote）', () => {
     );
   });
 
-  it('いくつもあれば、前後の文字が長く一致する所を返す。同じなら最初の所', () => {
+  it('いくつもあれば、前後の文字が長く一致する所を返す。同じなら移らない', () => {
     const last = text.lastIndexOf('金曜');
     const exact = '金曜に出す';
     expect(findQuote(text, { exact, prefix: '版 3 は', suffix: '。' })).toBe(last);
@@ -164,7 +164,19 @@ describe('本文の中の同じ文を探す（findQuote）', () => {
     expect(findQuote(text, { exact, prefix: '書き直した', suffix: '。版 2' })).toBe(
       text.indexOf(exact),
     );
-    expect(findQuote(text, { exact, prefix: '', suffix: '' })).toBe(text.indexOf(exact));
+    expect(findQuote(text, { exact, prefix: '', suffix: '' })).toBeNull();
+  });
+
+  it('前後32文字ずつも同じなら、選んだB工区の単価だけに戻る', () => {
+    const exact = '上限単価は30万円';
+    const part = `<p>${'前'.repeat(40)}<b>${exact}</b>${'後'.repeat(40)}</p>`;
+    const body = bodyOf(`<h2>A工区</h2>${part}<h2>B工区</h2>${part}`);
+    const range = document.createRange();
+    range.selectNodeContents(body.querySelectorAll('b')[1] as Element);
+    const quote = passageIn(body, range)?.quote;
+    if (!quote) throw new Error('選択なし');
+    const { text } = readBodyText(body);
+    expect(findQuote(text, quote)).toBe(text.lastIndexOf(exact));
   });
 
   it('なければ null', () => {

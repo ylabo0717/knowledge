@@ -291,18 +291,38 @@ export const note = noteSummary.omit(reactionCounts).extend({
 export const COMMENT_QUOTE_LIMITS = { exact: 1000, context: 32 } as const;
 
 /**
- * コメントが指す、ノートの本文の文。W3C の TextQuoteSelector と同じく、本文の位置ではなく文字で指すので、
- * 公開し直した本文でも、画面が同じ文を探せる。本文に本当にある文かは調べない
+ * コメントが指す、ノートの本文の文。本文に本当にある文かは調べない。位置はすべて UTF-16 の文字数。
+ * 取消線は選んだ文の中で前から順に、重ならず、サロゲートペアを分けない範囲に限る
  */
-export const commentQuote = z.object({
-  /** 選んだ文字。前後の空白は除く */
-  exact: z.string().trim().min(1).max(COMMENT_QUOTE_LIMITS.exact),
-  /** 選んだ文字のすぐ前とすぐ後の文字。同じ文字がいくつもある本文で、どれかを見分けるため。本文の先頭か末尾なら空。一覧では、版を読めない人にも空 */
-  prefix: z.string().max(COMMENT_QUOTE_LIMITS.context),
-  suffix: z.string().max(COMMENT_QUOTE_LIMITS.context),
-  /** 選んだときに読んでいた、公開中の版の番号 */
-  revision: z.number().int().min(1),
-});
+export const commentQuote = z
+  .object({
+    /** 選んだ文字。前後の空白は除く */
+    exact: z.string().trim().min(1).max(COMMENT_QUOTE_LIMITS.exact),
+    /** 選んだ文字のすぐ前とすぐ後の文字。同じ文字がいくつもある本文で、どれかを見分けるため。本文の先頭か末尾なら空。一覧では、版を読めない人にも空 */
+    prefix: z.string().max(COMMENT_QUOTE_LIMITS.context),
+    suffix: z.string().max(COMMENT_QUOTE_LIMITS.context),
+    /** 選んだときに読んでいた、公開中の版の番号 */
+    revision: z.number().int().min(1),
+    /** 同文が複数ある場合の、その版の本文での開始位置。版を読めない人には返さない */
+    start: z.int32().nonnegative().optional(),
+    /** 選んだ文字の先頭から数えた取消線の開始位置と終了位置（終端を含めない） */
+    strikes: z
+      .array(z.tuple([z.int().nonnegative(), z.int().positive()]))
+      .min(1)
+      .max(COMMENT_QUOTE_LIMITS.exact)
+      .optional(),
+  })
+  .refine(({ exact, strikes }) => {
+    if (!strikes) return true;
+    const boundary = (at: number) => !/[\uDC00-\uDFFF]/.test(exact[at] ?? '');
+    let end = 0;
+    for (const [from, to] of strikes) {
+      if (from < end || from >= to || to > exact.length || !boundary(from) || !boundary(to))
+        return false;
+      end = to;
+    }
+    return true;
+  });
 
 /**
  * 削除していないコメント。body はノートと同じ Markdown の原文で、html は書いたとき（投稿と編集）にノートの公開と同じ変換で無害化した HTML。
@@ -4341,7 +4361,7 @@ export const contract = {
         path: '/notes/{id}/comments',
         summary: 'ノートのコメントの一覧',
         description:
-          '返信でないコメントを作成日時の古い順にすべて返し、返信はそれぞれの replies に古い順に入れる。返信は 1 段だけ。ページ送りはしない。削除したコメントは、返信が残っていれば本文と書いた人と quote のない印（deleted: true）で残し、なければ返さない。削除した返信は返さない。quote の版が要求した人に読めない（持ち主が、非公開のうちに公開した版から選んだ）なら、quote の prefix と suffix を空にして返す。likes はそのコメントのいいねの数と、要求した人が付けているか。permissions.edit は要求した人が書いたコメントだけ true。このノートを読めなければ GET /notes/{id} と同じく 404',
+          '返信でないコメントを作成日時の古い順にすべて返し、返信はそれぞれの replies に古い順に入れる。返信は 1 段だけ。ページ送りはしない。削除したコメントは、返信が残っていれば本文と書いた人と quote のない印（deleted: true）で残し、なければ返さない。削除した返信は返さない。quote の版が要求した人に読めない（持ち主が、非公開のうちに公開した版から選んだ）なら、quote の prefix と suffix を空にし、start を省いて返す。likes はそのコメントのいいねの数と、要求した人が付けているか。permissions.edit は要求した人が書いたコメントだけ true。このノートを読めなければ GET /notes/{id} と同じく 404',
         tags: ['comments'],
       })
       .errors({
@@ -4370,7 +4390,7 @@ export const contract = {
         successStatus: 201,
         summary: 'コメントを書く',
         description:
-          'このノートにコメントを書き、書いたコメントを返す。読めるノートならだれでも書け、持ち主も書ける。持ち主がコメントを受け付けないようにしたノート（acceptsComments が false）には、持ち主も含めてだれも書けず、返信もできない（403 COMMENTS_CLOSED）。本文はノートと同じ Markdown で、前後の空白を除いて 1 文字以上（除いたものを保存する）。書いたときに、ノートを公開するときと同じ変換で HTML にして html に入れる。本文の [[タイトル]] は、書いた人に読める公開したノートへのリンクにする。@ユーザー名 は、有効な人ならその人のページへのリンクにして、その人に知らせる（書いた本人と、このノートを読めない人には知らせない）。変換が時間の上限までに終わらなければ 422 BODY_TOO_COMPLEX で、何も書かない。返信するときは parentId に返信先を付ける。返信先は同じノートの、削除されていない返信でないコメントで、そうでなければ 422 INVALID_PARENT。本文のある文へのコメントには、quote に選んだ文字（exact）・すぐ前とすぐ後の文字（prefix・suffix）・読んでいた公開中の版の番号（revision。GET /notes/{id} の revision）を付ける。返信に付けるか、revision がこのノートの、自分に読める公開した版でなければ 422 INVALID_QUOTE。選んだ文が本当にその版にあるかは調べない。トークンで書いたコメントは AI のコメント（authorType: agent）になる。このノートを読めなければ GET /notes/{id} と同じく 404。Idempotency-Key ヘッダーに投稿ごとの一意の値を付けると、結果を受け取れずに送り直しても、コメントも通知も二重にならない。同じ人が同じ値で、同じ中身（ノート、前後の空白を除いた body、parentId、quote）を送れば、新しく書かずに先に書いたコメントを 201 で返す（書いたあとに返信先が削除されても、ノートがコメントを受け付けなくなっても返す）。ただし書いたあとに編集・削除していれば、投稿の結果としては返さず、409 CONFLICT で data.current にいまのコメント（削除したなら deleted: true の印）を添える。中身が違えば 422 IDEMPOTENCY_KEY_REUSED で、何も書かない。値は人ごとに別に数え、期限はない。付けなければ送り直しを見分けられず、送るたびに新しいコメントになる。同じ本文をもう一度投稿するときは、新しい値を付ける',
+          'このノートにコメントを書き、書いたコメントを返す。読めるノートならだれでも書け、持ち主も書ける。持ち主がコメントを受け付けないようにしたノート（acceptsComments が false）には、持ち主も含めてだれも書けず、返信もできない（403 COMMENTS_CLOSED）。本文はノートと同じ Markdown で、前後の空白を除いて 1 文字以上（除いたものを保存する）。書いたときに、ノートを公開するときと同じ変換で HTML にして html に入れる。本文の [[タイトル]] は、書いた人に読める公開したノートへのリンクにする。@ユーザー名 は、有効な人ならその人のページへのリンクにして、その人に知らせる（書いた本人と、このノートを読めない人には知らせない）。変換が時間の上限までに終わらなければ 422 BODY_TOO_COMPLEX で、何も書かない。返信するときは parentId に返信先を付ける。返信先は同じノートの、削除されていない返信でないコメントで、そうでなければ 422 INVALID_PARENT。本文のある文へのコメントには、quote に選んだ文字（exact）・すぐ前とすぐ後の文字（prefix・suffix）・読んでいた公開中の版の番号（revision。GET /notes/{id} の revision）を付ける。同文の位置（start）と選んだ文の取消線（strikes）は任意。返信に付けるか、revision がこのノートの、自分に読める公開した版でなければ 422 INVALID_QUOTE。選んだ文が本当にその版にあるかは調べない。トークンで書いたコメントは AI のコメント（authorType: agent）になる。このノートを読めなければ GET /notes/{id} と同じく 404。Idempotency-Key ヘッダーに投稿ごとの一意の値を付けると、結果を受け取れずに送り直しても、コメントも通知も二重にならない。同じ人が同じ値で、同じ中身（ノート、前後の空白を除いた body、parentId、quote）を送れば、新しく書かずに先に書いたコメントを 201 で返す（書いたあとに返信先が削除されても、ノートがコメントを受け付けなくなっても返す）。ただし書いたあとに編集・削除していれば、投稿の結果としては返さず、409 CONFLICT で data.current にいまのコメント（削除したなら deleted: true の印）を添える。中身が違えば 422 IDEMPOTENCY_KEY_REUSED で、何も書かない。値は人ごとに別に数え、期限はない。付けなければ送り直しを見分けられず、送るたびに新しいコメントになる。同じ本文をもう一度投稿するときは、新しい値を付ける',
         tags: ['comments'],
       })
       .errors({

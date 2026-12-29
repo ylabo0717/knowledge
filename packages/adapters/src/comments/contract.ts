@@ -131,12 +131,12 @@ export function describeCommentRepository(
       const n = note();
       // 前後の文字は、本文の先頭か末尾の文なら空
       const [quoted, whole] = [
-        comment(f, n, { quote }),
+        comment(f, n, { quote: { ...quote, start: 35, strikes: [[0, 2]] } }),
         comment(f, n, { quote: { ...quote, prefix: '', suffix: '' } }),
       ];
       await f.repository.add(quoted);
       await f.repository.add(whole);
-      expect((await f.repository.findById(quoted.id))?.quote).toEqual(quote);
+      expect((await f.repository.findById(quoted.id))?.quote).toEqual(quoted.quote);
       expect((await f.repository.findById(whole.id))?.quote).toEqual(whole.quote);
       const edited = await f.repository.edit(quoted.id, {
         body: '書き直した',
@@ -145,7 +145,7 @@ export function describeCommentRepository(
         at: later,
         baseEditedAt: null,
       });
-      expect(edited).toMatchObject({ kind: 'edited', comment: { quote } });
+      expect(edited).toMatchObject({ kind: 'edited', comment: { quote: quoted.quote } });
       await f.repository.softDelete(quoted.id, later);
       expect((await f.repository.findById(quoted.id))?.quote).toBeNull();
     });

@@ -1003,6 +1003,8 @@ export const comments = pgTable(
     quotePrefix: text('quote_prefix'),
     quoteSuffix: text('quote_suffix'),
     quoteRevision: integer('quote_revision'),
+    quoteStart: integer('quote_start'),
+    quoteStrikes: jsonb('quote_strikes').$type<[number, number][]>(),
     /** 投稿の要求の Idempotency-Key と、その要求の中身の指紋。付いていなければ null。期限はなく、コメントの行とともに残る */
     idempotencyKey: text('idempotency_key'),
     idempotencyFingerprint: text('idempotency_fingerprint'),
@@ -1021,6 +1023,10 @@ export const comments = pgTable(
     check(
       'comments_quote_whole',
       sql`num_nulls(${t.quoteExact}, ${t.quotePrefix}, ${t.quoteSuffix}, ${t.quoteRevision}) in (0, 4)`,
+    ),
+    check(
+      'comments_quote_details',
+      sql`${t.quoteExact} is not null or (${t.quoteStart} is null and ${t.quoteStrikes} is null)`,
     ),
     check(
       'comments_quote_on_live_thread',

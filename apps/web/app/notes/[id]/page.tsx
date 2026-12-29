@@ -310,7 +310,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
   return (
     <ReadingView initial={reading}>
       {/* 記事だけを白い面に載せ、コメントとこのノートへのリンクは、その下の地に置く。面の下端に余白が重ならないよう、本文の下の部品は上だけ間隔を空ける */}
-      <div className="surface">
+      <div className="surface" data-note-revision={note.revision}>
         {book && <BookStrip book={book} />}
         {/* 題の周り（題・書いた人・操作・タグ）は、下の線で本文と分ける */}
         <header className="mb-8 border-b border-b-border pb-6">
