@@ -24,34 +24,29 @@ import { NoteEditor } from './note-editor';
 
 /** 新しいノートの画面を出している間の手 */
 type Move = '「書く」を押す' | '前のノートを作って「書く」を押す' | '読み直す' | '書く';
+const BEFORE: Move[][] = [
+  [],
+  ['「書く」を押す'],
+  ['前のノートを作って「書く」を押す'],
+  ['読み直す'],
+];
+const MOVES = BEFORE.flatMap((before): Move[][] => [
+  [...before, '書く'],
+  [...before, '書く', '読み直す'],
+]);
+/** 作成の応答が返るとき */
+const ANSWERED = ['離れている間', '来たあと'] as const;
+/** 離れている間、Next.js が元の画面を隠して残すか、捨てるか */
+const SCREENS = ['残る', '捨てられる'] as const;
 /** 離れたあと、その原稿の画面を見に来る方法 */
-type Arrival = '「戻る」' | '「書く」' | 'ログインした別の人が「戻る」';
+const ARRIVALS = ['「戻る」', '「書く」', 'ログインした別の人が「戻る」'] as const;
 
-interface History {
-  moves: Move[];
-  /** 作成の応答が返るとき */
-  answered: '離れている間' | '来たあと';
-  /** 離れている間、Next.js が元の画面を隠して残すか、捨てるか */
-  screen: '残る' | '捨てられる';
-  arrival: Arrival;
-}
-
-const histories = (
-  [[], ['「書く」を押す'], ['前のノートを作って「書く」を押す'], ['読み直す']] satisfies Move[][]
-)
-  .flatMap((before: Move[]): Move[][] => [
-    [...before, '書く'],
-    [...before, '書く', '読み直す'],
-  ])
-  .flatMap((moves) =>
-    (['離れている間', '来たあと'] as const).flatMap((answered) =>
-      (['残る', '捨てられる'] as const).flatMap((screen) =>
-        (['「戻る」', '「書く」', 'ログインした別の人が「戻る」'] as const).map(
-          (arrival): History => ({ moves, answered, screen, arrival }),
-        ),
-      ),
-    ),
-  );
+const histories = MOVES.flatMap((moves) =>
+  ANSWERED.flatMap((answered) =>
+    SCREENS.flatMap((screen) => ARRIVALS.map((arrival) => ({ moves, answered, screen, arrival }))),
+  ),
+);
+type History = (typeof histories)[number];
 
 const BLANK: NoteDraft = {
   createdByType: 'human',

@@ -589,7 +589,7 @@ function Editor({
     const path = editPathOnceCreated(session.state, window.location.pathname);
     if (path !== null) renameHere(path);
   }, [createdId, session]);
-  // 印が消えたことは知らされないので、依存を渡さず、描くたびに確かめる
+  // 印が消えたことは知らされないので、依存を渡さず、描くたびに確かめる。消えたあとに描き直されなくても、書けば描き直すので、残すもののある原稿には付く
   useEffect(() => markNewNote(session));
   // 同じ画面で次のノートを書いたあとに、戻る・進むで前のノートの URL に来たら、いまの原稿を出さずにそのノートの書く画面を開き直す（editsOtherNote）。
   // URL が変わったときだけ確かめる。「書く」で作り直した原稿は、/notes/new へ移る前の URL で開くため
