@@ -6,7 +6,13 @@
 import { hasIdentifiers, IDENTIFIER_CHARACTER, wholeTermPattern } from './identifier.js';
 import type { NoteHeading } from './note.js';
 import { nextRetryAt } from './retry.js';
-import { meetsTimes, type TimeCondition, timesInLabel, timesInText } from './time-condition.js';
+import {
+  meetsTimes,
+  type TimeCondition,
+  timesInLabel,
+  timesInText,
+  type WrittenTime,
+} from './time-condition.js';
 
 /** 埋め込みに使うモデル。リビジョンはモデルの版（Hugging Face のコミットなど）で、変えたら作り直す */
 export interface EmbeddingModel {
@@ -264,6 +270,18 @@ export function chunkChecker(
   if (identifiers.length === 0 && times.length === 0) return () => true;
   const { body } = published;
   const chunks = embeddingChunks(published);
+  /** 題と見出しの階層の日付。見出しの長い節がいくつに分かれても、同じ階層は 1 回だけ読む */
+  const headTimes = new Map<string, WrittenTime[]>();
+  const timesInHead = (head: string) => {
+    const known = headTimes.get(head);
+    if (known !== undefined) return known;
+    const read = head
+      .slice(EMBEDDING_DOCUMENT_PREFIX.length)
+      .split(/\n| > /)
+      .flatMap(timesInLabel);
+    headTimes.set(head, read);
+    return read;
+  };
   const bodyTimes = times.length === 0 ? [] : timesInText(body);
   return (chunk) => {
     const embedded = chunks.find((c) => c.start === chunk.start && c.end === chunk.end);
@@ -280,14 +298,7 @@ export function chunkChecker(
             inBody({ start: m.index, end: m.index + m[0].length }),
           ),
       ) &&
-      (times.length === 0 ||
-        meetsTimes(times, [
-          ...head
-            .slice(EMBEDDING_DOCUMENT_PREFIX.length)
-            .split(/\n| > /)
-            .flatMap(timesInLabel),
-          ...bodyTimes.filter(inBody),
-        ]))
+      (times.length === 0 || meetsTimes(times, [...timesInHead(head), ...bodyTimes.filter(inBody)]))
     );
   };
 }

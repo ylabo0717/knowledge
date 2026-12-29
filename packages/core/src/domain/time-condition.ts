@@ -54,7 +54,8 @@ const ERAS: Record<string, { before: number; last: number }> = {
 };
 
 const D = '[0-9０-９]';
-const S = '[ \u3000]*';
+// 空白の並びにも上限を置く。ないと、空白の長い行で、分け方の数だけ読み直す（2 乗の時間がかかる）
+const S = '[ \u3000]{0,5}';
 const ERA = `(?:${Object.keys(ERAS).join('|')})`;
 // 桁区切りと並べた数の個数に上限を置く。ないと、数の並んだ長い表やファイルで、数ごとに並びの終わりまで読み直す（2 乗の時間がかかる）
 const NUMBER = `${D}+(?:[,，]${D}{3}){0,4}(?!${D}|[,，]${D}{3}(?!${D}))`;
@@ -64,7 +65,7 @@ const START = '(?<![A-Za-z0-9_０-９#])(?<![A-Za-z0-9_０-９][.．/／-])';
 const LIST = `(?<list>(?:${NUMBER}${S}[〜～~、,，・]${S}){0,20})`;
 /** 単位の文字で始まる別の語（日本・日次・時間・分析・100分の20・年金）は、単位とみなさない */
 const UNIT = [
-  '年(?![金齢賀]|収(?![支入])|表(?![彰示]))',
+  '年(?![金齢賀代]|収(?![支入])|表(?![彰示]))',
   '[かヶケカヵ箇]月',
   '月',
   '週間?',
@@ -98,15 +99,22 @@ const yearsWithoutEra = (n: number): number[] =>
  */
 const joined = (joints: string) =>
   new RegExp(
-    `^度?末?(?:[（(][月火水木金土日祝・]+[）)])?${S}(?:${joints})${S}(?:[翌同]年?)?${S}$`,
+    `^度?末?(?:[（(][月火水木金土日祝・]+[）)])?${S}(?:${joints})${S}(?:[翌同]年?|午[前後])?${S}$`,
     'u',
   );
 const RANGE = joined('[〜～~–—‐−-]|から|より');
 const SERIES = joined('[〜～~–—‐−、,，・と-]|から|より|及び|または');
 /** 後ろに続けば、片側だけの範囲（「2022年度以降」「4月から」） */
-const OPEN = new RegExp(`^度?末?${S}(?:以降|以後|以前|から|より|まで)`, 'u');
+const OPEN = new RegExp(
+  `^度?末?(?:[（(][月火水木金土日祝・]+[）)])?${S}(?:以降|以後|以前|から|より|まで|[〜～~])`,
+  'u',
+);
+/** 「〜2022年」の、日付の前の記号 */
+const OPEN_BEFORE = /[〜～~][ \u3000]*$/u;
 /** 長さの後ろに続けば、割合（「1日1回」「1時間あたり」） */
 const RATE = new RegExp(`^${S}(?:${D}|あたり|当たり|につき)`, 'u');
+/** 長さの後ろに続けば、上限か下限（「6か月以上」）。探す言葉では条件に残し、ノートでは、ほかの長さも指すので違う値とはみなさない */
+const LIMIT = new RegExp(`^間?${S}(?:以上|以下|以内|未満|超|を超え|まで)`, 'u');
 /** 後ろに続けば、暦の値ではなく長さ（「4月10日から20日以内」の 20日） */
 const LENGTH = /^[ \u3000]*(?:間|以内|以上|以下|未満|前|後|保[存管証])/u;
 
@@ -118,14 +126,15 @@ function timeOf(
     era,
     inMonth,
     inHour,
-    pm,
+    half,
     century,
     after,
   }: {
     era: string;
     inMonth: boolean;
     inHour: boolean;
-    pm: boolean;
+    /** 午前か午後か。書いていなければ空 */
+    half: string;
     /** 並べた前の値が西暦なら、その世紀の始まり */
     century: number | undefined;
     after: string;
@@ -150,8 +159,12 @@ function timeOf(
   if (unit === '日') {
     return one(inMonth && n <= 31 ? 'day' : 'days');
   }
-  if (unit === '時')
-    return n <= 24 ? { unit: 'hour', values: [pm && n < 12 ? n + 12 : n] } : undefined;
+  if (unit === '時') {
+    if (n > 24) return undefined;
+    // 12 時までの、午前とも午後とも書いていない時刻は、どちらでもあり得る
+    const values = half === '前' || n >= 12 ? [n] : half === '後' ? [n + 12] : [n, n + 12];
+    return { unit: 'hour', values };
+  }
   if (unit === '時間') return one('hours');
   if (unit === '分') return one(inHour ? 'minute' : 'minutes');
   return one('seconds');
@@ -183,7 +196,13 @@ function markVague(text: string, times: WrittenTime[]): WrittenTime[] {
     const combined = date.parts.some(
       (part) => part.start !== first.start && part.end !== first.end,
     );
-    if (isPoint(first) ? OPEN.test(after) : combined || RATE.test(after)) vague(date);
+    if (
+      isPoint(first)
+        ? OPEN.test(after) ||
+          OPEN_BEFORE.test(text.slice(Math.max(0, first.start - 5), first.start))
+        : combined || RATE.test(after)
+    )
+      vague(date);
     const next = dates[i + 1];
     const to = next?.parts[0];
     if (next === undefined || to === undefined || isPoint(first) !== isPoint(to)) continue;
@@ -235,7 +254,7 @@ export function timesIn(text: string): WrittenTime[] {
         era,
         inMonth: /(?<![かヶケカヵ箇])月[ \u3000]*$/u.test(before) || previous?.unit === 'day',
         inHour: /時[ \u3000]*$/u.test(before),
-        pm: /午後[ \u3000]*$/u.test(before),
+        half: /午([前後])[ \u3000]*$/u.exec(before)?.[1] ?? '',
         century:
           previous?.unit === 'year' && (RANGE.test(gap) || gap.includes('・'))
             ? previous.value - (previous.value % 100)
@@ -273,7 +292,7 @@ export function timesIn(text: string): WrittenTime[] {
 
 const DATE = `(?:(?:${ERA}${S})?(?:${D}{1,4}|元)${S}年(?:${S}${D}{1,2}${S}月(?:${S}${D}{1,2}${S}日)?)?度?|${D}{4}(?:[/／.．-]${D}{1,2}){1,2})`;
 const noteOf = (noted: string) =>
-  `(?:${DATE}${S}に?(?:${noted})|(?:最終)?(?:${noted})日?${S}[:：]?${S}${DATE})`;
+  `(?:${DATE}${S}に?(?:${noted})|(?:最終)?(?:${noted})日?時?${S}[*_]{0,3}${S}[:：|]?[*_]{0,3}${S}${DATE})`;
 const NOTED = '追記|更新|追加|掲載';
 const NOTE = noteOf(NOTED);
 /** ノートでは、書いた日を表す言葉（「作成日: 2023/4/1」）も注記とみなす。探す言葉では、作った年を探しているかもしれないので除かない */
@@ -320,13 +339,19 @@ export function semanticConditionsOf(q: string): {
 
 /** 節に書いた日付と期間。書き足した日（「（2019年4月追記）」「最終更新: 2024/11/1」）は、節がいつのことかを言い切るものではない */
 export function timesInText(text: string, times = timesIn(text)): WrittenTime[] {
-  const notes = [...text.matchAll(NOTES)].map((m) => [m.index, m.index + m[0].length] as const);
-  return times.map((time) =>
-    notes.some(([start, end]) => time.start >= start && time.end <= end)
-      ? { ...time, sure: false }
-      : time,
-  );
+  const notes = text.matchAll(NOTES);
+  let note = notes.next().value;
+  return times.map((time) => {
+    // どちらも出た順なので、読み終えた注記には戻らない
+    while (note !== undefined && note.index + note[0].length < time.end) note = notes.next().value;
+    const noted = note !== undefined && time.start >= note.index;
+    return { ...time, sure: time.sure && !noted, vague: time.vague || isLimit(text, time) };
+  });
 }
+
+/** 上限か下限の長さか */
+const isLimit = (text: string, time: WrittenTime) =>
+  !isPoint(time) && LIMIT.test(text.slice(time.end));
 
 /** 番号のある名前（「Windows Server 2019」「エラー 2001」）の終わり */
 const NAME_END = /(?:[A-Za-z]|エラー|コード|ポート|番号?|上限|最大|定員)[ \u3000]*$/u;
@@ -335,9 +360,11 @@ const NAME_END = /(?:[A-Za-z]|エラー|コード|ポート|番号?|上限|最�
 export function timesInLabel(label: string): WrittenTime[] {
   const times = timesIn(label).map((time): WrittenTime => {
     const before = label.slice(0, time.start);
+    const after = label.slice(time.end);
     const atEdge =
-      /^[\s（(【［[〔]*$/u.test(before) || /^版?[\s）)】］\]〕]*$/u.test(label.slice(time.end));
-    const named = NAME_END.test(before);
+      (/^[\s（(【［[〔]*$/u.test(before) && /^(?:版|の|[\s|・:：）)】］\]〕]|$)/u.test(after)) ||
+      /^版?[\s）)】］\]〕]*$/u.test(after);
+    const named = NAME_END.test(before.slice(-10));
     return time.unit === 'year' && atEdge && !named ? { ...time, sure: true } : time;
   });
   return timesInText(label, times);
