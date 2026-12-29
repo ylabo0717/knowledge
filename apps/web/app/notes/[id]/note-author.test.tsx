@@ -12,9 +12,10 @@ const user = (introduction: UserProfile['introduction']): UserProfile => ({
   id: '0199c0de-0000-7000-8000-000000000001',
   handle: 'sato',
   displayName: '佐藤 美紀',
-  disabled: introduction === null,
   email: null,
-  introduction,
+  ...(introduction === null
+    ? { disabled: true, introduction: null }
+    : { disabled: false, introduction }),
   pickedNotes: [],
 });
 

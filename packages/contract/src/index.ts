@@ -1479,13 +1479,23 @@ export const introduction = z.object({
 /** 「まず読んでほしいノート」に選べる数の上限 */
 export const PICKED_NOTES_MAX = 3;
 
-/** 人のページに出す人。メールアドレスは公開範囲に従う。無効になった人のメールアドレスと自己紹介は null */
-export const userProfile = userSummary.extend({
-  email: z.string().nullable(),
-  introduction: introduction.nullable(),
+const profile = userSummary.extend({
   /** 本人が選んだ「まず読んでほしいノート」のうち、読む人の一覧に並ぶもの。選んだ順 */
   pickedNotes: z.array(noteSummary),
 });
+
+export const userProfile = z.discriminatedUnion('disabled', [
+  profile.extend({
+    disabled: z.literal(false),
+    email: z.string().nullable(),
+    introduction: introduction.nullable(),
+  }),
+  profile.extend({
+    disabled: z.literal(true),
+    email: z.literal(null),
+    introduction: z.literal(null),
+  }),
+]);
 
 /** 接点に添えるノート */
 const commonNote = z.object({ id: z.guid(), title: z.string() });
@@ -5328,7 +5338,7 @@ export const contract = {
         path: '/users/{handle}',
         summary: 'ユーザー',
         description:
-          'ユーザー名（大文字と小文字を区別する）の人を返す。メールアドレス（email）は本人と管理者のセッションに表示し、全体設定の showProfileEmail が有効ならほかの人にも表示する。本人のトークンでも読める。それ以外は null。退職などで無効になった人も返し、disabled で知らせ、email は null にする。pickedNotes は本人が選んだ「まず読んでほしいノート」を選んだ順に返し、非公開にされた他人のノートとゴミ箱のノートは除く（無効になった人は空）。いなければ 404 USER_NOT_FOUND。その人のノートは GET /notes の author で、よく書くタグは GET /tags の author で読む',
+          'ユーザー名（大文字と小文字を区別する）の人を返す。メールアドレス（email）は本人と管理者のセッションに表示し、全体設定の showProfileEmail が有効ならほかの人にも表示する。本人のトークンでも読める。それ以外は null。退職などで無効になった人も返し、disabled で知らせ、email と introduction は null にする。pickedNotes は本人が選んだ「まず読んでほしいノート」を選んだ順に返し、非公開にされた他人のノートとゴミ箱のノートは除く（無効になった人は空）。いなければ 404 USER_NOT_FOUND。その人のノートは GET /notes の author で、よく書くタグは GET /tags の author で読む',
         tags: ['users'],
       })
       .errors({
