@@ -34,6 +34,11 @@ export const newBookPath = (noteId: string): string =>
 export const bookNotePath = (bookId: string, noteId: string): string =>
   `/notes/${encodeURIComponent(noteId)}?${new URLSearchParams({ book: bookId })}`;
 
+export function sameBookOrder(before: Pick<NoteSummary, 'id'>[], after: Pick<NoteSummary, 'id'>[]) {
+  const ids = after.map((note) => note.id);
+  return before.length === ids.length && before.every((note, i) => note.id === ids[i]);
+}
+
 /** 読む画面に出す、開いている本。index は、いま読んでいるノートの notes での位置 */
 export interface OpenBook extends Pick<Book, 'id' | 'title' | 'emoji' | 'headings'> {
   notes: Pick<NoteSummary, 'id' | 'number' | 'title' | 'status'>[];
@@ -89,7 +94,10 @@ export function bookSections<T extends { id: string }>({
 }
 
 /** 本の編集画面で並べるノート */
-export type BookRowNote = Pick<NoteSummary, 'id' | 'title' | 'author' | 'visibility' | 'status'>;
+export type BookRowNote = Pick<
+  NoteSummary,
+  'id' | 'title' | 'author' | 'visibility' | 'status' | 'updatedAt'
+>;
 
 /** 本の編集画面で並べる 1 件。note が null なら、入れたあとに読めなくなったノート。見出しの id は、行を見分けるための画面だけの鍵 */
 export type BookRow =

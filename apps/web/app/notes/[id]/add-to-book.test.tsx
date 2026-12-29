@@ -8,7 +8,7 @@ import { WithMessages } from '../../../i18n/testing';
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 const api = vi.hoisted(() => ({
-  books: [] as { id: string; title: string; noteIds: string[] }[],
+  books: [] as { id: string; title: string; version: number; noteIds: string[] }[],
   lost: false,
   /** 一覧の応答を待たせるもの */
   wait: null as Promise<void> | null,
@@ -22,18 +22,30 @@ vi.mock('../../../lib/api', () => ({
         await api.wait;
         if (api.lost) throw new TypeError('Failed to fetch');
         const books = api.books.filter((b) => note === undefined || b.noteIds.includes(note));
-        return { books: books.map((b) => ({ ...b, visibility: 'private' })), nextCursor: null };
+        return {
+          books: books.map((b) => ({ visibility: 'private', ...b })),
+          nextCursor: null,
+        };
       },
       get: async ({ id }: { id: string }) => ({
         ...api.books.find((b) => b.id === id),
-        version: 1,
       }),
-      update: async ({ params, body }: { params: { id: string }; body: { noteIds: string[] } }) => {
+      update: async ({
+        params,
+        headers,
+        body,
+      }: {
+        headers: { 'if-match': string };
+        params: { id: string };
+        body: { noteIds: string[] };
+      }) => {
         await api.saving;
         if (api.lost) throw new TypeError('Failed to fetch');
         const book = api.books.find((b) => b.id === params.id);
-        if (book) book.noteIds = body.noteIds;
-        return book;
+        if (!book || headers['if-match'] !== String(book.version)) throw new Error('版が違う');
+        book.noteIds = body.noteIds;
+        book.version++;
+        return { ...book };
       },
     },
   },
@@ -57,8 +69,8 @@ beforeEach(async () => {
     wait: null,
     saving: null,
     books: [
-      { id: 'b-1', title: '検索の本', noteIds: ['n-2'] },
-      { id: 'b-2', title: '運用の本', noteIds: ['n-1'] },
+      { id: 'b-1', title: '検索の本', version: 1, noteIds: ['n-2'] },
+      { id: 'b-2', title: '運用の本', version: 1, noteIds: ['n-1'] },
     ],
   });
   root = createRoot(document.body.appendChild(document.createElement('div')));
@@ -84,7 +96,7 @@ it('自分の本を並べ、入っている本に印を付ける。押すと入�
   expect(named('検索の本')?.getAttribute('aria-pressed')).toBe('true');
   expect(api.books[0]?.noteIds).toEqual(['n-2', 'n-1']);
   await press('検索の本');
-  expect(api.books[0]?.noteIds).toEqual(['n-2']);
+  expect(api.books[0]).toMatchObject({ version: 3, noteIds: ['n-2'] });
   // 「このノートが入っている本」を描き直す
   expect(refresh).toHaveBeenCalledTimes(2);
 });
@@ -151,4 +163,14 @@ it('入れるのを待つ間に閉じて開き直しても、書き終わった�
   expect(named('検索の本')?.getAttribute('aria-pressed')).not.toBe('false');
   await act(async () => finish());
   expect(named('検索の本')?.getAttribute('aria-pressed')).toBe('true');
+});
+
+it('選択後に公開した本には追加せず、一覧を開き直すよう伝える', async () => {
+  await press('本に入れる');
+  const book = api.books[0];
+  if (!book) throw new Error('本がない');
+  Object.assign(book, { version: 2, visibility: 'public' });
+  await press('検索の本');
+  expect(book.noteIds).toEqual(['n-2']);
+  expect(dialog()?.textContent).toContain('開き直してください');
 });

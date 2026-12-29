@@ -129,7 +129,7 @@ describe('exportOwnNotes', () => {
   it('全件なら複数ページにまたがる下書きを一度ずつ返し、本人の書き出しとして記録する', async () => {
     const { deps, audits, drafts } = own(EXPORT_PAGE_SIZE + 1);
     const stream = await exportOwnNotes(deps, alice, 'all');
-    if (!stream) throw new Error('本人が書き出せない');
+    if (!stream || stream === 'changed') throw new Error('本人が書き出せない');
     expect(audits).toEqual([
       { actorId: alice.userId, action: 'notes.exported', targetId: null, detail: 'own', at },
     ]);
@@ -141,7 +141,7 @@ describe('exportOwnNotes', () => {
   it('選んだノートだけを最新の下書きで返す', async () => {
     const { deps } = own(2);
     const stream = await exportOwnNotes(deps, alice, ['n-4']);
-    if (!stream) throw new Error('本人が書き出せない');
+    if (!stream || stream === 'changed') throw new Error('本人が書き出せない');
     expect((await stream.next()).value).toMatchObject({ id: 'n-4', body: '最新の下書き' });
     expect((await stream.next()).done).toBe(true);
   });
@@ -161,7 +161,7 @@ describe('exportOwnNotes', () => {
   it('選んだノートが読み出す前にゴミ箱に移ったら、不完全なまま成功させない', async () => {
     const { deps, drafts } = own(1);
     const stream = await exportOwnNotes(deps, alice, ['n-2']);
-    if (!stream) throw new Error('本人が書き出せない');
+    if (!stream || stream === 'changed') throw new Error('本人が書き出せない');
     drafts.pop();
     await expect(stream.next()).rejects.toThrow();
   });

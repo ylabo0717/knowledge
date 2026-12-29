@@ -714,7 +714,12 @@ it.each(['private', 'restricted'])(
         get: async () => ({
           ...revision,
           markdown: '当時の本文',
-          diff: { title: '手順書', lines: [{ op: 'insert', text: '![図](/files/1/a.png)' }] },
+          tags: ['改訂', '共有'],
+          diff: {
+            title: '手順書',
+            tags: ['共有', '旧版'],
+            lines: [{ op: 'insert', text: '![図](/files/1/a.png)' }],
+          },
         }),
       },
     } as unknown as typeof healthy;
@@ -733,6 +738,9 @@ it.each(['private', 'restricted'])(
       expect(text).toContain('確定済み');
       expect(text).not.toContain('公開中');
     }
+    expect(shownTexts[1]).toContain('タグ：改訂 · 共有');
+    expect(shownTexts.at(-1)).toContain('追加したタグ：改訂');
+    expect(shownTexts.at(-1)).toContain('外したタグ：旧版');
     expect(shownTexts.at(-1)).toContain('確定済みのバージョンで使われていない場合');
   },
 );
@@ -895,4 +903,22 @@ it('読む画面の題の下に、投稿した日時と更新した日時を言�
     },
   };
   expect(await times()).toEqual(['2026/12/01 9:00 JST に投稿', '2026/12/20 12:04 JST に更新']);
+});
+
+it('本文を取り直したらMarkdownのリンクも表示したバージョンを指す', async () => {
+  state.api = {
+    ...healthy,
+    notes: {
+      ...healthy.notes,
+      get: async ({ format }: { format: string }) => ({
+        ...shown,
+        revision: format === 'html' ? 9 : 8,
+      }),
+    },
+  } as unknown as typeof healthy;
+  const page = await render(<NotePage params={params({ id: 'n-1' })} searchParams={params({})} />);
+  expect(page.body.textContent).toContain('バージョン 9');
+  expect(page.querySelector('a[href="/api/v1/notes/n-1.md?revision=9"]')?.textContent).toContain(
+    'Markdown',
+  );
 });

@@ -1,33 +1,35 @@
-# Let people log in with SSO
+# Set up single sign-on (SSO)
 
-If you use an identity provider such as Entra ID or Keycloak, people can log in with those accounts.
+With SSO, people can log in using an existing account with an identity provider such as Entra ID or Keycloak.
 
 ## Register the app with your identity provider
 
-Open **Admin** from the menu, then **Global settings**, and select **SSO**.
+From the menu, open **Admin**, select **Global settings**, then select **SSO**.
 
-![The SSO settings, with numbers on the redirect URI, the issuer URL, the client ID, the connection check, and Save](/manual/en/admin-sso-form.png)
+![SSO settings showing the redirect URI, issuer URL, client ID, Check connection, and Save](/manual/en/admin-sso-form.png)
 
-1. Select **Copy** next to **Redirect URI** and register the URI in your identity provider's admin console as the place to return to. You then get a client ID and a client secret.
-2. Enter the issuer URL of the identity provider.
-3. Enter the client ID and the client secret.
-4. Select **Check connection** and make sure it connects.
+1. Select **Copy** next to **Redirect URI**. In your identity provider's admin console, register the app using the URI you copied as its redirect URI. The provider issues a client ID and a client secret.
+2. Return to the SSO settings in knowledge and enter your provider's issuer URL.
+3. Enter the client ID and client secret.
+4. Select **Check connection** and verify that the test succeeds.
 5. Select **Save**.
 
-For Entra ID, change **Email addresses to accept** to **Also those it doesn't report on**. You also need to set up Entra ID to send email addresses. The steps are in the server operations document (`deploy/README.md`). Don't choose this for an identity provider that lets people change their own email address, because they could log in as someone else.
+For Entra ID, set **Email addresses to accept** to **Also those it doesn't report on**. Configure Entra ID to send email addresses to knowledge as well. See “Entra ID の設定” (Configure Entra ID) in the Japanese deployment guide (`deploy/README.md`).
 
-## Check that you can log in
+Don't select this option if your identity provider lets users change their own email addresses. They could enter someone else's address and log in as that person.
 
-Before you log out, try logging in with SSO in another browser. If you log out first and a setting is wrong, you may not be able to fix it.
+## Test SSO before logging out
 
-If there's already an account with the same email address as the SSO account, a verification code is sent to that address the first time that person logs in with SSO. Once they enter it on the page, they can use SSO to log in to their existing account. This keeps other people out of existing accounts.
+Stay logged in to knowledge in the browser you used for setup. Try logging in with SSO in another browser. If you log out first and a setting is wrong, you may lose access to the admin pages.
 
-If you haven't set any email domains in the login settings, email codes stop working once you save SSO. To keep email codes too, enter a domain in [the mail and login settings](/help/admin-setup).
+If your SSO email address matches an existing account, you'll receive a verification code at that address the first time you log in with SSO. Enter the code to link the accounts. This one-time check helps prevent someone else from accessing your existing account.
 
-## If something goes wrong
+If the list of allowed email domains is empty when you save your SSO settings, users can no longer log in with email codes. To keep both login methods available, enter a domain in the [email and login settings](/help/admin-setup).
 
-- If you see a message that a verification code couldn't be sent, check [the mail settings](/help/admin-setup).
-- If **Check connection** fails, read the reason shown. A wrong issuer URL is a common cause.
-- If the check succeeds but you can't log in, make sure the redirect URI matches the one you registered with the identity provider.
-- If you can't confirm it's you with SSO, the identity provider may not be sending the time it checked who you are. The steps to set this up are in the server operations document (`deploy/README.md`).
-- If no one can log in, issue a one-time login link on the server. The steps are in the server operations document (`deploy/README.md`).
+## Troubleshooting
+
+- If the site can't send a verification code, check the [email settings](/help/admin-setup).
+- If **Check connection** fails, read the error message. An incorrect issuer URL is a common cause.
+- If the connection succeeds but login fails, check that the redirect URI exactly matches the one you registered with the provider.
+- If you can't confirm your identity with SSO, your provider may be omitting the authentication time. See “管理者に多要素認証を求める” (Require multifactor authentication for admins) in `deploy/README.md`.
+- If no one can log in, generate a one-time login link on the server. See “メールを使わずにログインする” (Log in without email) in `deploy/README.md`.

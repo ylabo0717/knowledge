@@ -34,6 +34,40 @@ export const NOT_OUTDATED: OutdatedState = { status: 'normal', successorId: null
 export interface StatusChange {
   status?: NoteStatus | undefined;
   successorId?: string | null | undefined;
+  expectedSuccessorId?: string | undefined;
+  successorRevision?: number | undefined;
+}
+
+export type SuccessorError = 'successor_unavailable' | 'successor_changed' | 'successor_cycle';
+
+/** 保存する時点の案内先・公開版と照合する。読める範囲ですでに循環している案内にもつながない。 */
+export function checkSuccessor(
+  id: string,
+  current: OutdatedState,
+  change: StatusChange,
+  revision: number | null,
+  links: ReadonlyMap<string, Pick<OutdatedState, 'successorId'>>,
+  readable: (id: string) => boolean,
+): SuccessorError | null {
+  const { successorId, expectedSuccessorId, successorRevision } = change;
+  // 別の画面が印を外していれば、リンクだけの操作では何も変えず、照合の失敗も返さない。
+  if (current.status === 'normal' && change.status === undefined) return null;
+  if (expectedSuccessorId !== undefined && expectedSuccessorId !== current.successorId)
+    return 'successor_changed';
+  if (successorId == null) return null;
+  if (revision === null) return 'successor_unavailable';
+  if (successorRevision !== undefined && successorRevision !== revision) return 'successor_changed';
+
+  const seen = new Set<string>();
+  let next: string | null = successorId;
+  while (next !== null) {
+    if (next === id || seen.has(next)) return 'successor_cycle';
+    // 読めない先で何がつながっているかを、保存の成否からも推測できないようにする。
+    if (!readable(next)) return null;
+    seen.add(next);
+    next = links.get(next)?.successorId ?? null;
+  }
+  return null;
 }
 
 /** 印を change のとおりに変えたもの。変わらなければ current をそのまま返す。印がなければ、新しいノートは選べない */

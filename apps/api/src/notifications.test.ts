@@ -623,6 +623,27 @@ describe('GET /notifications', () => {
     ]);
   });
 
+  it('通知一覧で取り消した価格と有効な価格を区別する', async () => {
+    const s = setup();
+    const alice = s.user('alice');
+    const bob = s.user('bob');
+    const noteId = await s.publish(alice.auth, '価格');
+    const quote = {
+      exact: '旧100円 新200円',
+      prefix: '単価',
+      suffix: '。',
+      revision: 1,
+      strikes: [[1, 5]],
+    };
+    const response = await s.send('POST', `/notes/${noteId}/comments`, bob.auth, {
+      body: '確認',
+      quote,
+    });
+    const { id: commentId } = (await response.json()) as { id: string };
+    await s.notify({ noteId, commentId, actorId: bob.id, recipientId: alice.id, kind: 'comment' });
+    expect((await s.list(alice.auth)).items[0]?.quoteExcerpt).toBe('旧~~100円~~ 新200円');
+  });
+
   it('本文の文を選んで書いたコメントなら、選んだ文の先頭も返す。メンションを外したら、どちらも返さない', async () => {
     const s = setup();
     const [alice, bob, carol] = [s.user('alice'), s.user('bob'), s.user('carol')];

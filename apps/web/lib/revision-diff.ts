@@ -1,5 +1,12 @@
 import type { DiffLine } from './api';
 
+export function changedTags(before: string[], after: string[]) {
+  return {
+    added: after.filter((tag) => !before.includes(tag)),
+    removed: before.filter((tag) => !after.includes(tag)),
+  };
+}
+
 /** 版の全文の画面での、行ごとの差分（GET /notes/{id}/revisions/{number}?diff=）の見せ方 */
 
 /** 差分の 1 行に、比べた版（before）とこの版（after）での行番号を付けたもの。消した行に after はなく、足した行に before はない */

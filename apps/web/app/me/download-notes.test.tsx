@@ -34,6 +34,7 @@ afterEach(async () => {
 const note = (id: string, title: string) => ({
   id,
   title,
+  version: 0,
   provisionalTitle: 'メモの冒頭',
   publishedRevision: null,
   updatedAt: '2026-11-26T01:00:00Z',
@@ -80,7 +81,9 @@ it('全件は一覧を読まず、選んだときは続きのページでも選�
   expect(fields()).toEqual([
     ['mode', 'selected'],
     ['id', 'a'],
+    ['version', '0'],
     ['id', 'b'],
+    ['version', '0'],
   ]);
   expect(disabled()).not.toBe('true');
   await choose('すべてのノート');
@@ -90,7 +93,28 @@ it('全件は一覧を読まず、選んだときは続きのページでも選�
   expect(fields()).toEqual([
     ['mode', 'selected'],
     ['id', 'b'],
+    ['version', '0'],
   ]);
+});
+
+it('続きのページで選んだ原稿が更新されていたら、その原稿だけ選び直す', async () => {
+  list
+    .mockResolvedValueOnce({ notes: [note('a', '議事録'), note('b', '予定')], nextCursor: 'next' })
+    .mockResolvedValueOnce({
+      notes: [{ ...note('a', '新しい議事録'), version: 1 }],
+      nextCursor: null,
+    });
+  await choose('ノートを選ぶ');
+  await choose('議事録');
+  await choose('予定');
+  await press('続きを表示');
+  expect(fields()).toEqual([
+    ['mode', 'selected'],
+    ['id', 'b'],
+    ['version', '0'],
+  ]);
+  await choose('新しい議事録');
+  expect(fields()).toContainEqual(['version', '1']);
 });
 
 it('続きの読み込みに失敗しても選択を保ち、同じところからやり直せる', async () => {
@@ -108,6 +132,7 @@ it('続きの読み込みに失敗しても選択を保ち、同じところか�
   expect(fields()).toEqual([
     ['mode', 'selected'],
     ['id', 'a'],
+    ['version', '0'],
   ]);
 });
 
@@ -133,6 +158,7 @@ it('同名で更新日時も同じノートを本文の書き出しと ID で見
   expect(fields()).toEqual([
     ['mode', 'selected'],
     ['id', 'bbbb0002'],
+    ['version', '0'],
   ]);
 });
 
@@ -162,6 +188,21 @@ it('送信先を別の枠にし、失敗しても選択とダイアログを残�
   list.mockResolvedValueOnce({ notes: [note('a', '議事録')], nextCursor: null });
   await choose('ノートを選ぶ');
   await choose('議事録');
+  await failDownload();
+  expect(fields()).toContainEqual(['id', 'a']);
+  list.mockResolvedValueOnce({
+    notes: [{ ...note('a', '新しい議事録'), version: 1 }],
+    nextCursor: null,
+  });
+  await press('一覧を再読み込み');
+  expect(fields()).toEqual([['mode', 'selected']]);
+  expect(document.body.textContent).toContain('更新されました');
+  await choose('新しい議事録');
+  expect(fields()).toContainEqual(['version', '1']);
+  expect(document.body.textContent).not.toContain('更新されました');
+});
+
+async function failDownload() {
   const frame = document.querySelector('iframe');
   expect(form().target).toBeTruthy();
   expect(frame?.name).toBe(form().target);
@@ -172,5 +213,82 @@ it('送信先を別の枠にし、失敗しても選択とダイアログを残�
     frame?.dispatchEvent(new Event('load'));
   });
   expect(document.body.textContent).toContain('ダウンロードできませんでした');
-  expect(fields()).toContainEqual(['id', 'a']);
+}
+
+it('再読み込みで2ページ目まで選択を照合し、更新と削除だけを外す', async () => {
+  const first = { notes: [note('a', '固定')], nextCursor: 'second' };
+  list.mockResolvedValueOnce(first).mockResolvedValueOnce({
+    notes: [note('b', '変更前'), note('c', '削除予定')],
+    nextCursor: null,
+  });
+  await choose('ノートを選ぶ');
+  await choose('固定');
+  await press('続きを表示');
+  await choose('変更前');
+  await choose('削除予定');
+  await failDownload();
+  list.mockResolvedValueOnce(first).mockRejectedValueOnce(new TypeError());
+  await press('一覧を再読み込み');
+  expect(fields()).toContainEqual(['id', 'c']);
+  list
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({ notes: [{ ...note('b', '変更後'), version: 2 }], nextCursor: null });
+  await press('一覧を再読み込み');
+  expect(fields()).toEqual([
+    ['mode', 'selected'],
+    ['id', 'a'],
+    ['version', '0'],
+  ]);
+  expect(document.body.textContent).toContain('更新されました');
+  expect(document.body.textContent).not.toContain('削除予定');
+  await choose('変更後');
+  expect(fields()).toContainEqual(['version', '2']);
+});
+
+it('読み直す途中で先頭に移った原稿も、選択から外れたことを知らせて選び直せる', async () => {
+  const first = { notes: [note('a', '先頭')], nextCursor: 'more' };
+  list
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({ notes: [note('x', '以前の題')], nextCursor: null });
+  await choose('ノートを選ぶ');
+  await press('続きを表示');
+  await choose('以前の題');
+  await failDownload();
+  const updated = { ...note('x', '更新後の題'), version: 2 };
+  list.mockResolvedValueOnce(first).mockResolvedValueOnce({ notes: [], nextCursor: null });
+  await press('一覧を再読み込み');
+  expect(document.body.textContent).toContain('1 件を選択から外しました');
+  expect(fields()).not.toContainEqual(['id', 'x']);
+  list.mockResolvedValueOnce({ notes: [updated, ...first.notes], nextCursor: null });
+  await press('一覧を再読み込み');
+  expect(document.body.textContent).not.toContain('選択から外しました');
+  expect(document.body.textContent).toContain('更新されました');
+  await choose('更新後の題');
+  expect(fields()).toContainEqual(['version', '2']);
+});
+
+it('選択から外した原稿も続きまで探し、削除された原稿の案内は繰り返さない', async () => {
+  const first = { notes: [note('a', '先頭')], nextCursor: 'more' };
+  const updated = { ...note('x', '改訂後'), version: 2 };
+  const loadPages = (notes: ReturnType<typeof note>[]) =>
+    list.mockResolvedValueOnce(first).mockResolvedValueOnce({ notes, nextCursor: null });
+  loadPages([note('x', '改訂前'), note('y', '削除前'), note('z', '移動前')]);
+  await choose('ノートを選ぶ');
+  await choose('先頭');
+  await press('続きを表示');
+  for (const name of ['改訂前', '削除前', '移動前']) await choose(name);
+  await failDownload();
+  loadPages([updated]);
+  await press('一覧を再読み込み');
+  expect(document.body.textContent).toContain('2 件を選択から外しました');
+  loadPages([updated, { ...note('z', '移動後'), version: 2 }]);
+  await press('一覧を再読み込み');
+  expect(document.body.textContent).not.toContain('選択から外しました');
+  const marked = [...document.querySelectorAll('label')].filter((label) =>
+    label.textContent.includes('更新されました'),
+  );
+  expect(marked).toHaveLength(2);
+  expect(marked[0]?.textContent).toContain('改訂後');
+  expect(marked[1]?.textContent).toContain('移動後');
+  expect(fields().filter(([name]) => name === 'id')).toEqual([['id', 'a']]);
 });

@@ -353,11 +353,12 @@ function setup() {
     authorization: string | undefined,
     status: unknown,
     successorId?: string | null,
+    check?: { expectedSuccessorId?: string; successorRevision?: number },
   ) =>
     app.request(`/api/v1/notes/${id}/status`, {
       method: 'PUT',
       headers: { ...credential(authorization), 'content-type': 'application/json' },
-      body: JSON.stringify({ status, successorId }),
+      body: JSON.stringify({ status, successorId, ...check }),
     });
 
   /** コメントを受け付けるかの変更（PUT /notes/{id}/accepts-comments） */
@@ -1124,6 +1125,26 @@ describe('GET /notes', () => {
 });
 
 describe('GET /notes/{id}.md', () => {
+  it('表示中の版を指定したら改訂前の原文を返し、存在しない版や指定の誤りを最新版で代用しない', async () => {
+    const { user, request, patch, publish, createPublished } = setup();
+    const token = user('alice').token();
+    const reader = await user('bob').session();
+    const id = await createPublished(token, { markdown: '91,000円' });
+    const path = `/notes/${id}`;
+    expect((await patch(path, token, '0', { markdown: '59,000円' })).status).toBe(200);
+    expect((await publish(path, token, '1')).status).toBe(200);
+    expect(await (await request(`${path}.md?revision=1`, reader)).text()).toBe('91,000円');
+    expect(await (await request(`${path}.md`, reader)).text()).toBe('59,000円');
+    await expectProblem(await request(`${path}.md?revision=3`, reader), 404, 'NOT_FOUND');
+    for (const revision of ['', '0', '-1', '1&revision=2', 'abc']) {
+      await expectProblem(
+        await request(`${path}.md?revision=${revision}`, reader),
+        400,
+        'BAD_REQUEST',
+      );
+    }
+  });
+
   it('公開中の版の Markdown の原文だけを text/markdown で返す。そのあとの下書きは返さない', async () => {
     const { user, request, patch, createPublished } = setup();
     const token = user('alice').token();
@@ -1178,6 +1199,56 @@ describe('POST /me/notes.zip', () => {
       headers: { cookie, 'sec-fetch-site': site },
       body: new URLSearchParams(body),
     });
+
+  it('所有者の確認後に対象が消えたらZIPを開始せず404を返す', async () => {
+    const { app, user, createNote, notes } = setup();
+    const alice = user('alice');
+    const id = await createNote(alice.token(), { markdown: '議事録' });
+    vi.spyOn(notes, 'listOwnDraftsAfter').mockResolvedValueOnce([]);
+    await expectProblem(
+      await post(app, await alice.session(), `mode=selected&id=${id}&version=0`),
+      404,
+      'NOT_FOUND',
+    );
+  });
+
+  it('選んだ後の追記は再確認するまで含めない。公開範囲と原稿の公開状況を区別する', async () => {
+    const { app, user, createNote, createPublished, patch } = setup();
+    const alice = user('alice');
+    const token = alice.token();
+    const cookie = await alice.session();
+    const first = await createPublished(token, { markdown: '納期' });
+    const second = await createPublished(token, { markdown: '訪問一覧' });
+    const third = await createNote(token, { markdown: '草案' });
+    const body = `mode=selected&id=${second}&version=0&id=${first}&version=0&id=${third}&version=0`;
+    expect((await patch(`/notes/${first}`, token, '0', { markdown: '納期と原価' })).status).toBe(
+      200,
+    );
+    await expectProblem(await post(app, cookie, body), 409, 'CONFLICT');
+    const res = await post(app, cookie, body.replace(`${first}&version=0`, `${first}&version=1`));
+    expect(res.status).toBe(200);
+    const entries = [...readZip(await res.arrayBuffer()).values()].map(({ text }) => text);
+    for (const [id, version, published, state] of [
+      [first, 1, 1, 'changed'],
+      [second, 0, 1, 'published'],
+      [third, 0, null, 'unpublished'],
+    ] as const) {
+      const text = entries.find((value) => value.includes(id));
+      expect(text).toContain('visibility: "public"');
+      expect(text).toContain(`draft_version: ${version}
+`);
+      expect(text).toContain(`published_revision: ${published}
+`);
+      expect(text).toContain(`publication_state: "${state}"`);
+    }
+    for (const version of ['bad', '-1', '1.5', '', '0&version=0']) {
+      await expectProblem(
+        await post(app, cookie, `mode=selected&id=${first}&version=${version}`),
+        400,
+        'BAD_REQUEST',
+      );
+    }
+  });
 
   it('本人の ZIP の中断を読み出しの失敗として記録しない', async () => {
     vi.stubEnv('NODE_ENV', 'production');
@@ -3567,6 +3638,8 @@ describe('GET /me/notes', () => {
       code: 'CONFLICT',
       data: { current: { id, title } },
     });
+    const copy = await createNote(alice, { title: dailyDate, markdown: '別の下書き' });
+    expect((await patch(`/notes/${copy}`, alice, '0', { title: 'B社向け' })).status).toBe(200);
     expect((await read(await request(path, alice))).notes).toMatchObject([{ id, title }]);
   });
 
@@ -3593,6 +3666,7 @@ describe('GET /me/notes', () => {
     expect(notes.map((n) => n.id)).toEqual([memo, manual, hidden]);
     expect(notes[0]).toEqual({
       id: memo,
+      version: 0,
       title: '',
       tags: ['API'],
       emoji: null,
@@ -4002,6 +4076,86 @@ describe('PUT /notes/{id}/status', () => {
     expect(await seenBy(bob)).toMatchObject({ id: current });
     await read(await putVisibility(current, bob, 'private'));
     expect([await seenBy(alice), await seenBy(bob)]).toEqual([null, null]);
+  });
+
+  it('読めない案内の先が元のノートでも、行き止まりでも、保存の応答は同じ', async () => {
+    const { createPublished, putStatus, putVisibility, user } = setup();
+    const alice = user('alice').token();
+    const bob = user('bob').token();
+    const a = await createPublished(alice, { title: '古い手順' });
+    const b = await createPublished(bob, { title: '新しい手順' });
+    const c = await createPublished(bob, { title: '補足' });
+    await read(await putVisibility(c, bob, 'private'));
+    await read(await putStatus(b, bob, 'outdated', c));
+    const saved = await read(await putStatus(a, alice, 'outdated', b));
+    expect(saved.successor).toMatchObject({ id: b });
+    await read(await putStatus(a, alice, 'normal'));
+    await read(await putStatus(c, bob, 'outdated', a));
+    expect(await read(await putStatus(a, alice, 'outdated', b))).toEqual(saved);
+  });
+
+  it('印がないときはリンクだけを変える要求で版の違い・循環・削除先の違いを返さない', async () => {
+    const { createPublished, putStatus, user } = setup();
+    const alice = user('alice').token();
+    const a = await createPublished(alice, { title: '手順' });
+    const b = await createPublished(alice, { title: '補足' });
+    await read(await putStatus(b, alice, 'outdated', a));
+    const unchanged = { status: 'normal', successor: null };
+    expect(await read(await putStatus(a, alice, undefined, b))).toEqual(unchanged);
+    expect(await read(await putStatus(a, alice, undefined, b, { successorRevision: 2 }))).toEqual(
+      unchanged,
+    );
+    expect(
+      await read(await putStatus(a, alice, undefined, null, { expectedSuccessorId: b })),
+    ).toEqual(unchanged);
+  });
+
+  it('案内の差し替え、候補の再公開、元に戻る案内を検知し、読者には直前の案内が残る', async () => {
+    const { request, createPublished, putStatus, user, patch, publish } = setup();
+    const alice = user('alice').token();
+    const bob = user('bob').token();
+    const old = await createPublished(alice, { title: '提出先' });
+    const first = await createPublished(alice, { title: '受付' });
+    const last = await createPublished(alice, { title: '確定' });
+    await expectProblem(
+      await putStatus(old, alice, 'outdated', first, { successorRevision: 0 }),
+      400,
+      'BAD_REQUEST',
+    );
+    await expectProblem(
+      await putStatus(old, alice, 'outdated', first, { expectedSuccessorId: first }),
+      400,
+      'BAD_REQUEST',
+    );
+    await expectProblem(
+      await putStatus(old, alice, undefined, null, { successorRevision: 1 }),
+      400,
+      'BAD_REQUEST',
+    );
+    await read(await putStatus(old, alice, 'outdated', first));
+    await read(await putStatus(old, alice, undefined, last, { successorRevision: 1 }));
+    await expectProblem(
+      await putStatus(old, alice, undefined, null, { expectedSuccessorId: first }),
+      409,
+      'SUCCESSOR_CHANGED',
+    );
+    await read(await patch(`/notes/${first}`, alice, '0', { title: '別地域', markdown: '対象外' }));
+    await read(await publish(`/notes/${first}`, alice, '1'));
+    await expectProblem(
+      await putStatus(old, alice, undefined, first, { successorRevision: 1 }),
+      409,
+      'SUCCESSOR_CHANGED',
+    );
+    await expectProblem(await putStatus(last, alice, 'outdated', old), 422, 'SUCCESSOR_CYCLE');
+    expect((await read(await request(`/notes/${old}`, bob))).successor).toMatchObject({
+      id: last,
+      title: '確定',
+    });
+    await read(await putStatus(old, alice, undefined, first, { successorRevision: 2 }));
+    expect((await read(await request(`/notes/${old}`, bob))).successor).toMatchObject({
+      id: first,
+      title: '別地域',
+    });
   });
 
   it('successorId だけを送ると、印のないノートには付け直さない。ID は大文字でも同じノートを選ぶ', async () => {
@@ -4488,6 +4642,7 @@ describe('版の履歴と復元', () => {
         diff: {
           base: 2,
           title: '手順',
+          tags: ['運用'],
           lines: [
             { op: 'equal', text: '一行目' },
             { op: 'delete', text: '二行目' },

@@ -66,6 +66,7 @@ function toOwnNoteOutput(
 ): z.input<typeof ownNote> {
   return {
     id: draft.id,
+    version: draft.version,
     title: draft.title,
     tags: draft.tags,
     emoji: draft.emoji,

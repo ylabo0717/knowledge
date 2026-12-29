@@ -1,3 +1,4 @@
+import { plainQuote } from '../domain/comment.js';
 import type { AuthorType, NoteOwner, NoteSummary, Viewer } from '../domain/note.js';
 import type {
   Clock,
@@ -181,7 +182,10 @@ async function present(
     }
     if (comment === undefined) return [];
     const { authorType: actorType, body, quote, mentionedUserIds } = comment;
-    const excerpts = { excerpt: excerptOf(body), quoteExcerpt: quote && excerptOf(quote.exact) };
+    const excerpts = {
+      excerpt: excerptOf(body),
+      quoteExcerpt: quote && excerptOf(plainQuote(quote)),
+    };
     if (e.kind === 'mention') {
       const mentioned = mentionedUserIds.includes(recipientId)
         ? excerpts
