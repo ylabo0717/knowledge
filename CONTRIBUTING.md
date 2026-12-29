@@ -10,7 +10,7 @@ Apache License 2.0 の範囲で、フォークして自由に変更できます�
 
 変更をすぐ反映しながら開発するときは、アプリ本体をホストの `pnpm dev` で動かし、Docker ではミドルウェアだけを起動する（アプリのコンテナと同じポートを使うので、両方は同時に動かさない）。
 
-必要なもの: Node.js 26（`.nvmrc`）、pnpm 10、Docker、[gitleaks](https://github.com/gitleaks/gitleaks#installing)（コミット前の秘密情報の検査に使う）
+必要なもの: Node.js 26（`.nvmrc`）、pnpm 10、Docker、[jq](https://jqlang.org/download/)（CI のレビュー判定のテストに使う）、[gitleaks](https://github.com/gitleaks/gitleaks#installing)（コミット前の秘密情報の検査に使う）
 
 ```bash
 pnpm install
@@ -114,7 +114,9 @@ git push origin v1.2.0
 
 個人リポジトリではオーナーがレビューの起動とリリースを担当する。別の人がジョブを再実行しても最初の実行者の権限で動くため、ワークフローでは両方を確認する。レビューの規約とスクリプトは `main` の版を使うが、`pull_request` では実行する YAML 自体に変更が反映される。オーナーはレビューを起動する前にワークフローの変更を確認する。
 
-通常の CI はレビューとは別に起動する。ボット以外の PR でポリシーによりレビューが起動しなかった場合、CI はレビュー済みとは扱わない。オーナーが変更を確認し、同じリポジトリで対象の PR を開き直す。
+通常の CI はレビューとは別に起動する。CI が Claude レビューを省くのは、[Dependabot の依存更新と確認できた場合](./scripts/dependabot-update.mjs)だけ。オーナーが CI を再実行した場合も、レビューが必要になる。
+
+レビューが起動しなかったときは、オーナーが変更を確認し、同じリポジトリでドラフトの PR を開き直す。最新のコミットでレビューに通り、未解決の指摘がなくなってから ready for review にする。
 
 公開前に **Settings** で次の設定を確認する。ワークフローに環境の名前を書くだけでは、どのタグから利用できるかを制限できない。
 
