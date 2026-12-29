@@ -29,13 +29,18 @@ it.each(files)('%s はキャッシュを閉じ、テストと専用の保存ジ�
     expect(workflow.jobs[name].if).toBe("github.event_name == 'push'");
 });
 
-type Step = { uses?: string; with?: Record<string, unknown>; run?: string };
+type Step = { if?: string; uses?: string; with?: Record<string, unknown>; run?: string };
 
 it.each([
   ['middleware', 'cache'],
   ['browser', 'cache-browsers'],
 ])('%s は復元だけ行い、%s で準備が終わった後に同じ場所を保存する', (action, job) => {
-  const steps: Step[] = read(`actions/${action}/action.yml`).runs.steps;
+  const setup = read(`actions/${action}/action.yml`);
+  const steps: Step[] = setup.runs.steps;
+  expect(setup.outputs['save-key'].value).toBe(
+    '$' +
+      "{{ steps.restore.outputs.cache-hit != 'true' && steps.restore.outputs.cache-primary-key || '' }}",
+  );
   const cache = steps.filter((step) => step.uses?.startsWith('actions/cache'));
   expect(cache.map((step) => step.uses?.split('@')[0])).toEqual(['actions/cache/restore']);
   const writer: Step[] = read('workflows/ci.yml').jobs[job].steps;
@@ -43,6 +48,7 @@ it.each([
   const save = writer.findIndex((step) => step.uses?.startsWith('actions/cache/save@'));
   expect(wait).toBeGreaterThanOrEqual(0);
   expect(save).toBeGreaterThan(wait);
+  expect(writer[save]?.if).toBe(`steps.${action}.outputs.save-key != ''`);
   expect(writer[save]?.with?.path).toBe(cache[0]?.with?.path);
   expect(writer[save]?.with?.key).toBe('$' + '{{ steps.' + action + '.outputs.save-key }}');
 });
