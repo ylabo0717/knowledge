@@ -1,11 +1,17 @@
-import type {
-  NewRevision,
-  NoteCreation,
-  NoteCreationResult,
-  NoteForUpdate,
-  NoteOwner,
-  NotePublication,
-  NoteUpdate,
+import {
+  closeIdleSessions,
+  defaultRevisionSettings,
+  type NewRevision,
+  type NoteCreation,
+  type NoteCreationResult,
+  type NoteForUpdate,
+  type NoteOwner,
+  type NotePublication,
+  type NoteUpdate,
+  publishNote,
+  restoreRevision,
+  takeOverEditing,
+  updateNote,
 } from '@knowledge/core';
 import { createDb, type Db, schema } from '@knowledge/db';
 import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
@@ -964,7 +970,12 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       const withConnections = async (
         run: (gate: Db, first: PostgresNoteRepository, second: PostgresNoteRepository) => unknown,
       ) => {
-        const opened = [createDb(testDb.url), createDb(testDb.url), createDb(testDb.url)] as const;
+        const open = (name: string) => {
+          const url = new URL(testDb.url);
+          url.searchParams.set('application_name', name);
+          return createDb(url.toString(), { statementTimeoutMs: 15_000 });
+        };
+        const opened = [open('gate'), open('first'), open('second')] as const;
         const [gate, first, second] = opened;
         try {
           await run(
@@ -989,6 +1000,247 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       };
       const linksTo = (...notes: { id: string }[]) =>
         notes.map(({ id }) => ({ targetId: id, context: null }));
+
+      /** 同じ行を待つ順を確認する。1 件目はテストの接続を、2 件目は先に並んだ 1 件目を待つ。 */
+      async function waitingFor(
+        name: 'first' | 'second',
+        blocker: number,
+        pending: Promise<unknown>,
+      ) {
+        // 予期しない相手を待って止まっても、テストが押さえた行を解放できるようにする。
+        const deadline = AbortSignal.timeout(10_000);
+        let done = false;
+        const finish = () => {
+          done = true;
+        };
+        pending.then(finish, finish);
+        while (!done) {
+          deadline.throwIfAborted();
+          const [waiting] = await testDb.sql<{ pid: number }[]>`
+            select pid from pg_stat_activity
+            where datname = current_database() and application_name = ${name}
+              and ${blocker} = any(pg_blocking_pids(pid))`;
+          if (waiting) return waiting.pid;
+        }
+        await pending;
+        throw new Error('ノートの行を待たずに処理が終わった');
+      }
+
+      // AI の版 1 に人が追記した状態から始める。両方とも同じ下書き（バージョン 1）を見ている。
+      const editing = new Date(at.getTime() + defaultRevisionSettings.idleMs);
+      const original = '原文';
+      const before = { body: '人の追記', version: 1 };
+      const saved = { body: '保存した本文', version: 2 };
+      const written = { body: 'AI の本文', version: 2 };
+      const restored = { body: original, version: 2 };
+      const updated = { kind: 'updated', draft: saved };
+      const conflict = { kind: 'conflict', current: saved };
+      const continued = { ...saved, session: 'continued', revisions: [] };
+      const interrupted = { body: before.body, trigger: 'interrupted' };
+      const idle = { body: before.body, trigger: 'idle' };
+      const restore = { body: original, trigger: 'restore' };
+
+      it.each([
+        { first: '保存', second: '別タブの保存', results: [updated, conflict], ...continued },
+        { first: '保存', second: '公開', results: [updated, conflict], ...continued },
+        {
+          first: '公開',
+          second: '保存',
+          results: [{ kind: 'published', draft: before }, updated],
+          ...saved,
+          session: 'new',
+          revisions: [{ body: before.body, trigger: 'publish' }],
+        },
+        { first: '保存', second: '区切り', results: [updated, 0], ...continued },
+        {
+          first: '区切り',
+          second: '保存',
+          results: [1, updated],
+          ...saved,
+          session: 'new',
+          revisions: [idle],
+        },
+        {
+          first: '区切り',
+          second: '区切り',
+          results: [1, 0],
+          ...before,
+          session: 'closed',
+          revisions: [idle],
+        },
+        {
+          first: '保存',
+          second: '引き継ぎ',
+          results: [updated, { kind: 'taken_over', draft: saved }],
+          ...saved,
+          session: 'taken',
+          revisions: [{ body: saved.body, trigger: 'interrupted' }],
+        },
+        {
+          first: '引き継ぎ',
+          second: '保存',
+          results: [
+            { kind: 'taken_over', draft: before },
+            { kind: 'being_edited', current: before },
+          ],
+          ...before,
+          session: 'taken',
+          revisions: [interrupted],
+        },
+        { first: '保存', second: 'AI', results: [updated, conflict], ...continued },
+        {
+          first: 'AI',
+          second: '保存',
+          results: [
+            { kind: 'updated', draft: written },
+            { kind: 'conflict', current: written },
+          ],
+          ...written,
+          session: 'closed',
+          revisions: [interrupted, { body: written.body, trigger: 'agent' }],
+        },
+        {
+          first: '保存',
+          second: '復元',
+          results: [updated, { kind: 'restored', draft: { body: original, version: 3 } }],
+          body: original,
+          version: 3,
+          session: 'closed',
+          revisions: [{ body: saved.body, trigger: 'interrupted' }, restore],
+        },
+        {
+          first: '復元',
+          second: '保存',
+          results: [
+            { kind: 'restored', draft: restored },
+            { kind: 'conflict', current: restored },
+          ],
+          ...restored,
+          session: 'closed',
+          revisions: [interrupted, restore],
+        },
+      ] as const)(
+        '編集中の行を $first、$second の順で待つと、順に実行した結果と一致する',
+        async ({ first, second, results, body, version, session, revisions }) => {
+          const { owner, tokenId } = await insertOwner();
+          const coEditor = (await insertOwner()).owner;
+          const note = { ...agentCreation(owner, tokenId), body: original };
+          const { id } = note;
+          const repository = new PostgresNoteRepository(testDb.db);
+          await repository.create(note);
+          await testDb.db.insert(schema.noteCoEditors).values({ noteId: id, userId: coEditor.id });
+          const viewer = { kind: 'session', userId: owner.id, role: 'member' } as const;
+          const setup = { notes: repository, ids: uuidV7Ids, clock: { now: () => at } };
+          expect(await updateNote(setup, viewer, id, 0, { body: before.body })).toMatchObject({
+            kind: 'updated',
+            draft: before,
+          });
+
+          async function run(
+            operation: typeof first | typeof second,
+            notes: PostgresNoteRepository,
+          ) {
+            const deps = { notes, ids: uuidV7Ids, clock: { now: () => editing } };
+            switch (operation) {
+              case '保存':
+              case '別タブの保存':
+                return updateNote(deps, viewer, id, before.version, {
+                  body: operation === '保存' ? saved.body : '別タブの本文',
+                });
+              case 'AI':
+                return updateNote(
+                  deps,
+                  { kind: 'token', userId: owner.id, tokenId, scopes: ['notes:write'] },
+                  id,
+                  before.version,
+                  { body: written.body },
+                );
+              case '復元':
+                return restoreRevision(deps, viewer, id, 1);
+              case '引き継ぎ':
+                return takeOverEditing(deps, { ...viewer, userId: coEditor.id }, id);
+              case '区切り': {
+                // この接続のジョブはこのテストのノートだけを担当する。候補の取得にも実際の DB を使う。
+                const list = notes.listOpenSessions.bind(notes);
+                notes.listOpenSessions = async () =>
+                  (await list()).filter((entry) => entry.noteId === id);
+                return closeIdleSessions(deps);
+              }
+              case '公開':
+                return publishNote(
+                  {
+                    ...deps,
+                    users: { findActiveByHandles: async () => [] },
+                    attachments: { findUploaded: async () => [] },
+                    secrets: { scan: async () => ({ findings: [], complete: true }) },
+                    markdown: {
+                      render: async (body) => ({
+                        html: body,
+                        excerpt: body,
+                        links: [],
+                        headings: [],
+                        linkContexts: new Map(),
+                        mentions: [],
+                      }),
+                    },
+                  },
+                  viewer,
+                  id,
+                  before.version,
+                  { visibility: 'public', publishedRevision: null, readers: [] },
+                );
+            }
+          }
+
+          await withConnections(async (gate, a, b) => {
+            const pending: ReturnType<typeof run>[] = [];
+            try {
+              await gate.transaction(async (tx) => {
+                const [lock] = await tx
+                  .select({ pid: sql<number>`pg_backend_pid()` })
+                  .from(schema.notes)
+                  .where(eq(schema.notes.id, id))
+                  .for('update');
+                if (!lock) throw new Error('ノートがない');
+                const one = run(first, a);
+                pending.push(one);
+                const firstPid = await waitingFor('first', lock.pid, one);
+                const two = run(second, b);
+                pending.push(two);
+                await waitingFor('second', firstPid, two);
+              });
+              expect(await Promise.all(pending)).toMatchObject(results);
+            } finally {
+              await Promise.allSettled(pending);
+            }
+          });
+
+          const rows = await rowsOf(id);
+          const history = rows.revisions.toSorted((a, b) => a.number - b.number);
+          expect(history).toMatchObject(
+            [{ trigger: 'agent', body: original }, ...revisions].map(
+              ({ trigger, body }, index) => ({
+                number: index + 1,
+                trigger,
+                body,
+                authorId: owner.id,
+                authorType: trigger === 'agent' ? 'agent' : 'human',
+                tokenId: trigger === 'agent' ? tokenId : null,
+              }),
+            ),
+          );
+          expect(rows.note).toMatchObject({
+            body,
+            version,
+            sessionEditorId:
+              session === 'closed' ? null : session === 'taken' ? coEditor.id : owner.id,
+            sessionStartedAt: session === 'closed' ? null : session === 'continued' ? at : editing,
+            lastEditedAt: session === 'closed' || session === 'taken' ? null : editing,
+            currentRevisionId: history.at(-1)?.id ?? null,
+            publishedRevisionId: history.find((r) => r.trigger === 'publish')?.id ?? null,
+          });
+        },
+      );
 
       it.each(['コメントの編集', '返信の投稿'])(
         '公開範囲を広げるとき、書きかけの%sを待ち、変更を見つけて止める',
