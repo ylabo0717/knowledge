@@ -19,8 +19,11 @@ packageExtensions:
       typescript: "~6.0.3"
 # 数式は packages/markdown（rehype-katex の KaTeX）が公開時に HTML にし、画面（apps/web）が同じ KaTeX の CSS と字で見せる。
 # 版がずれると数式の見た目が崩れるので、画面の直接の依存と rehype-katex の依存をこの 1 か所の版に揃える
+# Oracles と、その peer の fast-check は、使うパッケージ（packages/core と apps/web）で同じ版にする
 catalog:
   katex: 0.19.2
+  "@tanstack/oracles": 0.0.11
+  fast-check: 4.11.1
 # tesseract.js は officeparser が画像の文字を読む（OCR）ときだけ動的に読み込む。このサービスは OCR をせず、使うと言語のデータを
 # 外から取りに行くので入れない
 overrides:

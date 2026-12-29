@@ -51,9 +51,11 @@
     "@knowledge/manual": "workspace:*",
     "@knowledge/markdown": "workspace:*",
     "@tailwindcss/postcss": "4.3.5",
+    "@tanstack/oracles": "catalog:",
     "@types/mdast": "^4.0.4",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.2.0",
+    "fast-check": "catalog:",
     "jsdom": "^31.3.0",
     "tailwindcss": "4.3.5"
   }

@@ -1,0 +1,660 @@
+import type { NoteDraft } from '../api';
+import {
+  type AutosaveEvent,
+  type AutosaveState,
+  type Confirmation,
+  canPublish,
+  confirmationOf,
+  confirmLeave,
+  type Draft,
+  forkKeepsDraft,
+  newAutosave,
+  refOf,
+  type SaveRequest,
+  secretsToConfirm,
+  statusLabel,
+  transition,
+} from '../autosave';
+import { lookedEvent, openedAutosave } from '../co-editing';
+
+/**
+ * 書く画面の自動保存（lib/autosave.ts の transition）を、偽物のサーバー・通信・ほかの画面とつなぎ、起こりうる順番をすべてたどる。
+ * 画面の側は本物のコードを呼ぶ。ここでは良し悪しを判断せず、1 手ごとに起きたことを Fact に写すだけにする
+ * （約束との照合は autosave.oracle.test.ts。使い方は .claude/skills/verify-autosave）。
+ * 部品（NoteEditor など）と同じく、その状態で押せるものだけを押す
+ */
+
+/** 書く内容。欄の比べ忘れも見つかるよう、互いに違う欄を 1 つずつ変えてある */
+const BASE: Draft = { title: '題', tags: [], emoji: null, aiGenerated: false, markdown: '本文' };
+export const CONTENTS = {
+  空: { ...BASE, title: '', markdown: '' },
+  元: BASE,
+  甲: { ...BASE, markdown: '甲' },
+  乙: { ...BASE, markdown: '甲', emoji: '🍀' },
+  丙: { ...BASE, title: '丙' },
+  丁: { ...BASE, tags: ['丁'] },
+  戊: { ...BASE, aiGenerated: true },
+  己: { ...BASE, markdown: '己' },
+} satisfies Record<string, Draft>;
+export type Content = keyof typeof CONTENTS;
+
+const textOf = (d: Draft) => JSON.stringify([d.title, d.tags, d.emoji, d.aiGenerated, d.markdown]);
+const NAMES = new Map(
+  (Object.keys(CONTENTS) as Content[]).map((name) => [textOf(CONTENTS[name]), name]),
+);
+/** 欄をすべて比べて、どの内容かを返す。autosave.ts の比べ方には頼らない */
+function nameOf(draft: Draft): Content {
+  const name = NAMES.get(textOf(draft));
+  if (name === undefined) throw new Error(`知らない内容: ${textOf(draft)}`);
+  return name;
+}
+
+const ME = 'me';
+const OTHER = { id: 'other', displayName: 'ほかの人', handle: 'other', disabled: false };
+
+/** 人か通信がすること。scope ごとに、使うものを選ぶ */
+export type Move =
+  | `「${Content}」と書く`
+  | '入力が止まる（か、ページを離れる）'
+  | 'Ctrl+S を押す'
+  | 'アプリを切り替える'
+  | '保存か公開がサーバーに届く'
+  | '保存か公開の応答が返る'
+  | '保存か公開の応答を失う'
+  | 'サーバーが保存か公開を断る'
+  | '応答をあきらめた要求が、遅れて届く'
+  | `ほかの画面が「${Content}」と保存する`
+  | 'ほかの画面が公開する'
+  | 'ほかの画面が公開範囲を変える'
+  | 'いまの下書きを読み始める'
+  | '読んだ下書きが届く'
+  | '「上書きする」を押す'
+  | '「最新の内容を読み込む」を押す'
+  | '読み込む内容が届く'
+  | '「別の下書きに残す」を押す'
+  | '残した結果が返る'
+  | '残した結果を失う'
+  | '公開の確認を開く'
+  | '公開の確認が、公開中の版を読む'
+  | '公開を確定する'
+  | '「いまの公開先で確かめ直す」を押す'
+  | '「公開状態を確認」を押す'
+  | '公開中の版の確認が返る'
+  | '公開中の版の確認に失敗する'
+  | `ほかの人が編集を始めて「${Content}」と保存する`
+  | 'ほかの人が編集を終える'
+  | '「引き継ぐ」を押す'
+  | '引き継ぎの結果が返る'
+  | '引き継ぎに失敗する';
+
+type Write = Extract<SaveRequest, { kind: 'create' | 'update' | 'publish' }>;
+type Visibility = NoteDraft['visibility'];
+
+/** サーバーにあるノート。約束は packages/core/src/usecases/notes.ts の createNote・updateNote・publishNote・takeOverEditing */
+interface Server {
+  /** 添字がバージョン番号。空なら、まだ作っていない */
+  drafts: readonly Content[];
+  /** 添字 + 1 が公開した版の番号 */
+  publications: readonly Content[];
+  visibility: Visibility;
+  /** ほかの画面かほかの人が、一度でも書いたか */
+  othersWrote: boolean;
+  /** ほかの人の編集セッションが開いているか */
+  otherEditing: boolean;
+  /** 「別の下書きに残す」で作ったノート。鍵と、送った内容 */
+  forks: Readonly<Record<string, Content>>;
+}
+
+interface World {
+  screen: AutosaveState;
+  server: Server;
+  /** 送っている保存か公開。answer は、届いて決まった結果（まだ応答は返っていない） */
+  write: { request: Write; answer: AutosaveEvent | null } | null;
+  /** 届く前に応答をあきらめた要求。あとから届くことがある */
+  late: Write | null;
+  fork: Extract<SaveRequest, { kind: 'fork' }> | null;
+  checking: boolean;
+  takingOver: boolean;
+  /** 読んでいる途中の下書き。since は読み始めたときの note */
+  looking: { since: AutosaveState['note']; current: NoteDraft } | null;
+  /** 「最新の内容を読み込む」で読んでいる途中の下書き。since は押したときの手元の内容 */
+  loading: { since: Draft; current: NoteDraft } | null;
+  /** 開いている公開の確認が見せている内容と公開先 */
+  dialog: Confirmation | null;
+  /** 確定を押して、まだ公開の要求を送っていないもの */
+  pressed: Pressed | null;
+  /** 最後に送った公開で、確定したもの */
+  publishing: Pressed | null;
+  /** この人が書いたか、画面で見た内容 */
+  seen: readonly Content[];
+}
+
+interface Pressed {
+  content: Content;
+  target: string;
+  /** 確定を押したときに、その本文で見つけた秘密情報を見せていたか */
+  secretsShown: boolean;
+}
+
+/** 1 手で起きたこと。照合に使うものだけを、内容の名前で書く */
+export interface Fact {
+  move: Move;
+  before: Content;
+  after: Content;
+  /** 手元にあった内容が、一度はサーバーに届いているか */
+  beforeStored: boolean;
+  /** 「最新の内容を読み込む」を押したときに手元にあった内容 */
+  abandoned: Content | null;
+  label: ReturnType<typeof statusLabel>;
+  /** タブを閉じる前に確かめさせるか */
+  asksBeforeLeaving: boolean;
+  /** 画面が指すバージョン番号で、サーバーにある内容。まだ作っていなければ null */
+  storedAtVersion: Content | null;
+  /** この手で送った保存か公開 */
+  sent: null | {
+    kind: Write['kind'];
+    /** 送ったとき、前の保存か公開の結果をまだ待っていたか */
+    overlaps: boolean;
+    /** 作成と更新で送った内容か、公開するバージョン番号にある内容 */
+    content: Content;
+    /** 更新で上書きする内容を、この人が書いたか見たか */
+    baseSeen: boolean;
+    /** 公開なら、確定したもの。確定していなければ null */
+    pressed: Pressed | null;
+    target: string | null;
+    confirmsSecrets: boolean;
+  };
+  /** この手で届いた作成を、同じ鍵で違う内容を送ったとしてサーバーが断ったか */
+  keyReused: boolean;
+  /** この手で「公開した」と告げた版の内容と、確定した内容 */
+  announced: { content: Content | null; pressed: Content | null } | null;
+  /** 「別の下書きに残した」と見せているなら、残した内容がサーバーにあるか */
+  forkStored: boolean | null;
+  /** ほかの画面かほかの人が、一度でも書いたか */
+  othersWrote: boolean;
+  /** このあとほかに何も起きず、通信が通れば行き着く保存の状態 */
+  settles: ReturnType<typeof statusLabel>;
+}
+
+export interface Scope {
+  name: string;
+  opening: '新しいノート' | '既存のノート';
+  /** 調べ始めるまでに起きたこと */
+  prefix?: readonly Move[];
+  moves: readonly Move[];
+  /** prefix のあと、何手までのすべての順番を調べるか */
+  depth: number;
+}
+
+/** 同じことが起きた手は 1 つにまとめ、そこに至るいちばん短い手順を付ける */
+export interface Observed {
+  steps: readonly Move[];
+  /** 起きたこと。画面のコードが例外を投げたら、その例外 */
+  fact: Fact | { threw: string };
+}
+
+/** 本文を調べた秘密情報。本文が「甲」か「己」なら見つかったことにし、どの本文で見つけたかを excerpt に書く */
+const secretsIn = (content: Content): NoteDraft['secrets'] => {
+  const { markdown } = CONTENTS[content];
+  const found = markdown === '甲' || markdown === '己';
+  return {
+    complete: true,
+    findings: found ? [{ ruleId: 'test', description: '', line: 1, excerpt: markdown }] : [],
+  };
+};
+
+const last = <T>(items: readonly T[]): T | undefined => items[items.length - 1];
+
+function draftOf(server: Server): NoteDraft {
+  const content = last(server.drafts);
+  if (content === undefined) throw new Error('まだ作っていないノートを読んだ');
+  const published = last(server.publications);
+  return {
+    ...CONTENTS[content],
+    id: 'n1',
+    createdByType: 'human',
+    version: server.drafts.length - 1,
+    visibility: server.visibility,
+    publishedRevision: published === undefined ? null : server.publications.length,
+    readers: [],
+    coEditors: [],
+    editing: server.otherEditing ? { editor: OTHER, startedAt: AT, lastEditedAt: AT } : null,
+    hasUnpublishedChanges: published !== content,
+    lastEditedByType: 'human',
+    acceptsComments: true,
+    secrets: secretsIn(content),
+    updatedAt: AT,
+  };
+}
+const AT = '2026-12-01T10:00:00+09:00';
+
+const targetText = (target: Pick<NoteDraft, 'visibility' | 'publishedRevision'>) =>
+  `${target.visibility}:${target.publishedRevision}`;
+
+const failed = (unknown: boolean): AutosaveEvent => ({ type: 'failed', message: '失敗', unknown });
+/** 422 IDEMPOTENCY_KEY_REUSED */
+const KEY_REUSED = failed(false);
+
+/** 保存か公開がサーバーに届いた。1 つのトランザクションで決まり、応答はその時点の下書き */
+function receive(server: Server, request: Write): { server: Server; answer: AutosaveEvent } {
+  if (request.kind === 'create') {
+    // 同じ鍵の送り直しには、先に作ったノートのいまの下書きを返す。ほかで書き換わっていれば 409、違う内容なら 422 にする
+    if (server.drafts.length > 0) {
+      const sent = nameOf(request.draft);
+      if (server.drafts[0] !== sent) return { server, answer: KEY_REUSED };
+      const type = last(server.drafts) === sent ? 'created' : 'conflicted';
+      return { server, answer: { type, current: draftOf(server) } };
+    }
+    const next = { ...server, drafts: [nameOf(request.draft)] };
+    return { server: next, answer: { type: 'created', current: draftOf(next) } };
+  }
+  const current = draftOf(server);
+  if (server.otherEditing) return { server, answer: { type: 'beingEdited', since: null, current } };
+  if (request.version !== current.version) {
+    return { server, answer: { type: 'conflicted', current } };
+  }
+  if (request.kind === 'update') {
+    const next = { ...server, drafts: [...server.drafts, nameOf(request.draft)] };
+    return { server: next, answer: { type: 'saved', current: draftOf(next) } };
+  }
+  if (targetText(request.target) !== targetText(current)) {
+    return { server, answer: { type: 'targetChanged', current } };
+  }
+  const content = nameOf(current);
+  if (last(server.publications) === content) {
+    return { server, answer: { type: 'published', note: refOf(current) } };
+  }
+  if (current.secrets.findings.length > 0 && request.confirmSecrets !== true) {
+    return { server, answer: { type: 'secretsFound', secrets: current.secrets } };
+  }
+  const next = { ...server, publications: [...server.publications, content] };
+  return { server: next, answer: { type: 'published', note: refOf(draftOf(next)) } };
+}
+
+type Transition = typeof transition;
+
+/** world で move が起きるとき、サーバーなどの変わったものと、画面に届くイベント（なければ null）。起こりえなければ null */
+function happen(
+  world: World,
+  move: Move,
+): { world: World; event: AutosaveEvent | null; pressed?: Pressed } | null {
+  const { screen, server, write, looking, loading, dialog } = world;
+  const { status } = screen;
+  const quoted = /「(.)」と(?:書く|保存する)$/.exec(move)?.[1] as Content | undefined;
+  const exists = server.drafts.length > 0;
+  const only = (event: AutosaveEvent | null, changes: Partial<World> = {}) => ({
+    world: { ...world, ...changes },
+    event,
+  });
+  const change = (changes: Partial<Server>) => only(null, { server: { ...server, ...changes } });
+
+  if (quoted !== undefined && move.startsWith('「')) {
+    // ほかの人が編集している間は書かせない（NoteEditor の locked）
+    if (status.kind === 'beingEdited' || nameOf(screen.draft) === quoted) return null;
+    return only({ type: 'edited', draft: CONTENTS[quoted] });
+  }
+  if (quoted !== undefined) {
+    const others = move.startsWith('ほかの人');
+    if (!exists || (last(server.drafts) === quoted && !others)) return null;
+    // 同じ人のほかの画面も、ほかの人が編集している間は書けない
+    if (server.otherEditing && !others) return null;
+    return change({ drafts: [...server.drafts, quoted], otherEditing: others, othersWrote: true });
+  }
+  switch (move) {
+    case '入力が止まる（か、ページを離れる）':
+      return only({ type: 'save' });
+    case 'Ctrl+S を押す':
+      return only({ type: 'saveNow' });
+    case 'アプリを切り替える':
+      return only({ type: 'hidden' });
+    case '保存か公開がサーバーに届く': {
+      if (write === null || write.answer !== null) return null;
+      const { server: next, answer } = receive(server, write.request);
+      return only(null, { server: next, write: { ...write, answer } });
+    }
+    case '保存か公開の応答が返る':
+      return write?.answer ? only(write.answer, { write: null }) : null;
+    case '保存か公開の応答を失う':
+      return write
+        ? only(failed(true), {
+            write: null,
+            late: write.answer === null ? write.request : world.late,
+          })
+        : null;
+    case '応答をあきらめた要求が、遅れて届く':
+      return world.late
+        ? only(null, { late: null, server: receive(server, world.late).server })
+        : null;
+    case 'サーバーが保存か公開を断る':
+      return write && write.answer === null ? only(failed(false), { write: null }) : null;
+    case 'ほかの画面が公開する':
+      return exists && !server.otherEditing && last(server.publications) !== last(server.drafts)
+        ? change({ publications: [...server.publications, last(server.drafts) as Content] })
+        : null;
+    case 'ほかの画面が公開範囲を変える':
+      return exists
+        ? change({ visibility: server.visibility === 'public' ? 'private' : 'public' })
+        : null;
+    case 'いまの下書きを読み始める':
+      // 送った保存が済むのを待ってから読む（lib/pending-saves.ts の readAfterSentSaves）
+      return screen.note.id !== null && looking === null && write === null
+        ? only(null, { looking: { since: screen.note, current: draftOf(server) } })
+        : null;
+    case '読んだ下書きが届く':
+      return looking
+        ? only(lookedEvent(looking.since, looking.current, ME), { looking: null })
+        : null;
+    case '「上書きする」を押す':
+      return status.kind === 'conflict' && status.fork?.kind !== 'sending' && loading === null
+        ? only({ type: 'overwrite' })
+        : null;
+    case '「最新の内容を読み込む」を押す':
+      return status.kind === 'conflict' && status.fork?.kind !== 'sending' && loading === null
+        ? only(null, { loading: { since: screen.draft, current: draftOf(server) } })
+        : null;
+    case '読み込む内容が届く':
+      return loading ? only({ type: 'loadLatest', ...loading }, { loading: null }) : null;
+    case '「別の下書きに残す」を押す':
+      return status.kind === 'conflict' && status.fork?.kind !== 'sending' && loading === null
+        ? only({ type: 'fork', key: `残す${Object.keys(server.forks).length}` })
+        : null;
+    case '残した結果が返る':
+    case '残した結果を失う': {
+      const { fork } = world;
+      if (fork === null) return null;
+      // 同じ鍵の送り直しには、先に作ったものを返す
+      const content = server.forks[fork.key] ?? nameOf(fork.draft);
+      const forks = { ...server.forks, [fork.key]: content };
+      const current = {
+        ...draftOf({ ...server, drafts: [content], publications: [] }),
+        id: fork.key,
+      };
+      return only(
+        move === '残した結果が返る'
+          ? { type: 'forked', current }
+          : { type: 'forkFailed', message: '失敗', unknown: true },
+        { fork: null, server: { ...server, forks } },
+      );
+    }
+    case '公開の確認を開く':
+      return dialog === null && status.kind !== 'conflict' && status.kind !== 'beingEdited'
+        ? only({ type: 'save' }, { dialog: confirmationOf(screen) })
+        : null;
+    case '公開の確認が、公開中の版を読む':
+      return dialog !== null && server.publications.length > 0
+        ? only({
+            type: 'publicationSeen',
+            current: {
+              visibility: server.visibility,
+              publishedRevision: server.publications.length,
+            },
+          })
+        : null;
+    case '公開を確定する': {
+      if (dialog === null || !canPublish(screen, { uploading: 0, failed: 0 })) return null;
+      const secrets = secretsToConfirm(screen);
+      return {
+        ...only(
+          { type: 'publish', confirmed: dialog, confirmSecrets: secrets !== null },
+          { dialog: null },
+        ),
+        pressed: {
+          content: nameOf(dialog.draft),
+          target: targetText(dialog.target),
+          secretsShown: secrets?.findings[0]?.excerpt === dialog.draft.markdown,
+        },
+      };
+    }
+    case '「いまの公開先で確かめ直す」を押す':
+      return screen.targetChanged ? only({ type: 'acceptTarget' }) : null;
+    case '「公開状態を確認」を押す':
+      return screen.publishTrouble?.kind === 'unknown' && !screen.publishTrouble.checking
+        ? only({ type: 'checkPublication' })
+        : null;
+    case '公開中の版の確認が返る': {
+      if (!world.checking) return null;
+      const content = last(server.publications);
+      return only(
+        {
+          type: 'publicationChecked',
+          published:
+            content === undefined
+              ? null
+              : {
+                  visibility: server.visibility,
+                  revision: server.publications.length,
+                  outdated: false,
+                  content: CONTENTS[content],
+                },
+        },
+        { checking: false },
+      );
+    }
+    case '公開中の版の確認に失敗する':
+      return world.checking ? only({ type: 'publicationCheckFailed' }, { checking: false }) : null;
+    case 'ほかの人が編集を終える':
+      return server.otherEditing ? change({ otherEditing: false }) : null;
+    case '「引き継ぐ」を押す':
+      return status.kind === 'beingEdited' && !status.takingOver
+        ? only({ type: 'takeOver' })
+        : null;
+    case '引き継ぎの結果が返る': {
+      if (!world.takingOver) return null;
+      const next = { ...server, otherEditing: false };
+      return only(
+        { type: 'tookOver', current: draftOf(next) },
+        { takingOver: false, server: next },
+      );
+    }
+    case '引き継ぎに失敗する':
+      return world.takingOver
+        ? only({ type: 'takeOverFailed', message: '失敗' }, { takingOver: false })
+        : null;
+  }
+  throw new Error(`知らない手: ${move}`);
+}
+
+const withContent = (contents: readonly Content[], ...added: Content[]) =>
+  [...new Set([...contents, ...added])].sort();
+
+/** event を画面に当て、画面が送った要求を通信に載せる */
+function apply(world: World, event: AutosaveEvent, step: Transition, pressed?: Pressed) {
+  const { state: screen, save } = step(world.screen, event);
+  const next: World = { ...world, screen };
+  // 確定が受け付けられたら、その内容で公開を待つか、すぐ送る
+  if (pressed && (screen.publishWanted !== null || save?.kind === 'publish'))
+    next.pressed = pressed;
+  let sent: Fact['sent'] = null;
+  if (save?.kind === 'fork') next.fork = save;
+  else if (save?.kind === 'check') next.checking = true;
+  else if (save?.kind === 'takeOver') next.takingOver = true;
+  else if (save) {
+    const { drafts } = world.server;
+    const base = save.kind === 'create' ? undefined : drafts[save.version];
+    if (save.kind !== 'create' && base === undefined) throw new Error('ない版に送った');
+    const content = save.kind === 'publish' ? (base as Content) : nameOf(save.draft);
+    sent = {
+      kind: save.kind,
+      overlaps: world.write !== null,
+      content,
+      baseSeen: base === undefined || world.seen.includes(base),
+      pressed: save.kind === 'publish' ? next.pressed : null,
+      target: save.kind === 'publish' ? targetText(save.target) : null,
+      confirmsSecrets: save.kind === 'publish' && save.confirmSecrets === true,
+    };
+    next.write = { request: save, answer: null };
+    if (save.kind === 'publish') {
+      next.publishing = next.pressed;
+      next.pressed = null;
+    }
+  }
+  if (screen.publishWanted === null && save?.kind !== 'publish') next.pressed = null;
+  // 手元の内容と、見せているほかの画面・ほかの人の下書きは、この人が見た内容になる
+  const { status } = screen;
+  next.seen = withContent(
+    world.seen,
+    nameOf(screen.draft),
+    ...(status.kind === 'conflict' || status.kind === 'beingEdited'
+      ? [nameOf(status.current)]
+      : []),
+  );
+  return { world: next, sent };
+}
+
+/** ほかに何も起きず、通信が通り、入力が止まるたびに保存したら行き着く状態 */
+function settle(start: World, step: Transition): Fact['settles'] {
+  let world = start;
+  for (let i = 0; i < 8; i += 1) {
+    for (const move of [
+      '保存か公開がサーバーに届く',
+      '保存か公開の応答が返る',
+      '入力が止まる（か、ページを離れる）',
+    ] as const) {
+      const happened = happen(world, move);
+      if (happened === null) continue;
+      world = happened.world;
+      if (happened.event !== null) world = apply(world, happened.event, step).world;
+    }
+  }
+  return statusLabel(world.screen);
+}
+
+function advance(
+  world: World,
+  move: Move,
+  step: Transition,
+  settled: Map<string, Fact['settles']>,
+): { world: World; key: string; fact: Fact } | null {
+  const happened = happen(world, move);
+  if (happened === null) return null;
+  const { world: next, sent } =
+    happened.event === null
+      ? { world: happened.world, sent: null }
+      : apply(happened.world, happened.event, step, happened.pressed);
+  const { screen, server } = next;
+  // 行き着く状態は、同じ状態からなら同じなので、1 度だけ求める
+  const key = keyOf(next);
+  let settles = settled.get(key);
+  if (settles === undefined) {
+    settles = settle(next, step);
+    settled.set(key, settles);
+  }
+  const before = nameOf(world.screen.draft);
+  const after = nameOf(screen.draft);
+  const { lastPublish, status } = screen;
+  const announced =
+    lastPublish?.kind === 'published' && lastPublish !== world.screen.lastPublish
+      ? {
+          content: server.publications[lastPublish.revision - 1] ?? null,
+          pressed: next.publishing?.content ?? null,
+        }
+      : null;
+  return {
+    world: next,
+    key,
+    fact: {
+      move,
+      before,
+      after,
+      beforeStored: server.drafts.includes(before) || Object.values(server.forks).includes(before),
+      abandoned:
+        move === '読み込む内容が届く' && world.loading ? nameOf(world.loading.since) : null,
+      label: statusLabel(screen),
+      asksBeforeLeaving: confirmLeave(screen, { uploading: 0, failed: 0 }),
+      storedAtVersion:
+        screen.note.id === null ? null : (server.drafts[screen.note.version] ?? null),
+      sent,
+      keyReused: next.write?.answer === KEY_REUSED && world.write?.answer === null,
+      announced,
+      forkStored:
+        status.kind === 'conflict' && status.fork?.kind === 'done' && forkKeepsDraft(screen)
+          ? server.forks[status.fork.id] === after
+          : null,
+      othersWrote: server.othersWrote,
+      settles,
+    },
+  };
+}
+
+function open(opening: Scope['opening']): World {
+  const server: Server = {
+    drafts: opening === '新しいノート' ? [] : ['元'],
+    publications: [],
+    visibility: 'public',
+    othersWrote: false,
+    otherEditing: false,
+    forks: {},
+  };
+  const screen =
+    opening === '新しいノート' ? newAutosave('作成') : openedAutosave(draftOf(server), ME);
+  return {
+    screen,
+    server,
+    write: null,
+    late: null,
+    fork: null,
+    checking: false,
+    takingOver: false,
+    looking: null,
+    loading: null,
+    dialog: null,
+    pressed: null,
+    publishing: null,
+    seen: [nameOf(screen.draft)],
+  };
+}
+
+/** 同じ状態か。読み始めたときの note と同じかは参照で比べられる（transition の shownAgain）ので、それも入れる */
+const keyOf = (world: World) =>
+  JSON.stringify([world, world.looking && world.looking.since === world.screen.note]);
+
+/**
+ * scope の手を、depth 手まで、起こりうる順番のすべてで動かし、起きたことを短い手順から順に返す。
+ * 幅優先でたどるので、付ける手順はいちばん短い。step は、照合が壊れた版を見つけられるかを確かめるときだけ差し替える
+ */
+export function explore(scope: Scope, step: Transition = transition): Observed[] {
+  let world = open(scope.opening);
+  const observed = new Map<string, Observed>();
+  const settled = new Map<string, Fact['settles']>();
+  const tryMove = (from: World, move: Move, steps: readonly Move[]) => {
+    try {
+      const next = advance(from, move, step, settled);
+      if (next !== null) note(steps, next.fact);
+      return next;
+    } catch (error) {
+      note(steps, { threw: String(error) });
+      return null;
+    }
+  };
+  const note = (steps: readonly Move[], fact: Observed['fact']) => {
+    const key = JSON.stringify(fact);
+    if (!observed.has(key)) observed.set(key, { steps, fact });
+  };
+  const prefix = scope.prefix ?? [];
+  for (const [i, move] of prefix.entries()) {
+    const steps = prefix.slice(0, i + 1);
+    const next = tryMove(world, move, steps);
+    // 調べ始めるところまで進めなければ、何も調べずに通ったことにしない
+    if (next === null) {
+      note(steps, { threw: '調べ始めるところまで進めない' });
+      return [...observed.values()];
+    }
+    world = next.world;
+  }
+  const visited = new Set([keyOf(world)]);
+  let frontier: { world: World; steps: readonly Move[] }[] = [{ world, steps: prefix }];
+  for (let depth = 0; depth < scope.depth; depth += 1) {
+    const reached: typeof frontier = [];
+    for (const from of frontier) {
+      for (const move of scope.moves) {
+        const steps = [...from.steps, move];
+        const next = tryMove(from.world, move, steps);
+        if (next === null || visited.has(next.key)) continue;
+        visited.add(next.key);
+        reached.push({ world: next.world, steps });
+      }
+    }
+    frontier = reached;
+  }
+  return [...observed.values()];
+}

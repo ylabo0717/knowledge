@@ -26,6 +26,10 @@
       // 別のコンテナで動かすもの（deploy/compose.yaml の reader）
       "entry": ["src/reader.ts"]
     },
+    "apps/web": {
+      // oracle-gaps に渡す設定。verify-autosave スキルのコマンドで使う
+      "vitest": { "config": ["vitest.config.ts", "vitest.oracle.config.ts"] }
+    },
     "packages/adapters": {
       // pdf-worker.ts が、中のフォントのファイルを実行時に探して読む
       "ignoreDependencies": ["@fontsource-variable/noto-sans-jp"]
