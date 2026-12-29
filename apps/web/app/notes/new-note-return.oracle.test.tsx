@@ -1,19 +1,34 @@
 // @vitest-environment jsdom
+import { ORPCError } from '@orpc/client';
 import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
 import { EditorView } from 'codemirror';
 import { Activity, act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { vi } from 'vitest';
+import { newAutosave } from '../../lib/autosave';
+import { rememberTrashed } from '../../lib/trashed-notes';
 
 const router = vi.hoisted(() => ({ bfcacheId: '', refresh: () => {}, replace: () => {} }));
 vi.mock('next/navigation', () => ({
   useRouter: () => router,
   usePathname: () => window.location.pathname,
 }));
-const api = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn(), getDraft: vi.fn() }));
+const preview = vi.hoisted(() => vi.fn());
+const api = vi.hoisted(() => ({
+  create: vi.fn(),
+  update: vi.fn(),
+  getDraft: vi.fn(),
+  trash: vi.fn(),
+  publish: vi.fn(),
+}));
 vi.mock('../../lib/api', async (original) => ({
   ...(await original<typeof import('../../lib/api')>()),
-  browserApi: { notes: api, me: { get: async () => ({ id: 'u' }) } },
+  browserApi: {
+    recordUsage: async () => {},
+    preview,
+    notes: api,
+    me: { get: async () => ({ id: 'u' }) },
+  },
 }));
 
 import { WithMessages } from '../../i18n/testing';
@@ -21,7 +36,9 @@ import type { NoteDraft } from '../../lib/api';
 import { openedAutosave } from '../../lib/co-editing';
 import { editorSession } from '../../lib/editor-session';
 import { settleOpenEditors } from '../../lib/pending-saves';
+import { beginSignInCheck, writerSignedIn } from '../../lib/signed-in';
 import { newNoteMove } from '../new-note-link';
+import { LOOK_INTERVAL_MS } from './being-edited';
 import { NoteEditor } from './note-editor';
 
 /** 新しいノートの画面を出している間の手 */
@@ -91,15 +108,16 @@ function page() {
   document.body.append(container);
   const root = createRoot(container);
   const render = (shown: boolean, userId = 'u', note: NoteDraft | null = null) =>
-    act(async () =>
+    act(async () => {
+      writerSignedIn(userId, true);
       root.render(
         <WithMessages>
           <Activity mode={shown ? 'visible' : 'hidden'}>
             <NoteEditor note={note} editorMode="source" fileMaxMib={100} userId={userId} />
           </Activity>
         </WithMessages>,
-      ),
-    );
+      );
+    });
   const view = () => {
     const element = document.querySelector<HTMLElement>('.cm-editor');
     return element && EditorView.findFromDOM(element);
@@ -249,20 +267,195 @@ const change = (name: string, wrong: object) => (trace: readonly Observation[]) 
     value: checkpoint === name ? { ...(value as object), ...wrong } : value,
   }));
 
+const member = { id: 'v', handle: 'v', displayName: '花子', disabled: false };
+const editorButton = (name: string) =>
+  [...document.querySelectorAll('button')].find((button) => button.textContent === name);
+
+const permissions = [
+  { role: '持ち主', published: true },
+  { role: '持ち主', published: false },
+  { role: '共同編集者', published: true },
+  { role: '共同編集者', published: false },
+  { role: '非公開の持ち主', published: false },
+  { role: '非公開の持ち主', published: true },
+] as const;
+
+oracleProperty({
+  id: 'draft-owner-tools',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      'ゴミ箱と共同編集者の管理は持ち主だけに出す。非公開なら共同編集者を選べず、コメントを追記できるのは公開または確定したノートの持ち主だけ。',
+    authority:
+      'being-edited.test.tsx の共同編集者と公開先の検査、packages/manual/pages/ja/react.md「コメントをノートの本文に加える」',
+    limits: '編集権を待っていない画面の操作。API の認可は別に調べる。',
+  },
+  histories: permissions,
+  label: ({ role, published }) => role + (published ? '・公開済み' : '・未公開'),
+  driver: async ({ role, published }, observe) => {
+    const { render, close } = page();
+    const note: NoteDraft = {
+      ...BLANK,
+      id: `n-${++notes}`,
+      visibility: role === '非公開の持ち主' ? 'private' : 'public',
+      publishedRevision: published ? 1 : null,
+      coEditors: role === '非公開の持ち主' ? [] : [member],
+    };
+    try {
+      await render(true, role === '共同編集者' ? member.id : 'u', note);
+      observe('操作', {
+        題の入力:
+          document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]')
+            ?.readOnly === false,
+        ゴミ箱: !!editorButton('ゴミ箱に移す'),
+        共同編集: [...document.querySelectorAll('summary')].some((e) =>
+          e.textContent.includes('共同編集者'),
+        ),
+        追記: !!editorButton('コメントから追記'),
+      });
+    } finally {
+      await close();
+    }
+  },
+  model: ({ role, published }) => ({
+    題の入力: true,
+    ゴミ箱: role !== '共同編集者',
+    共同編集: role === '持ち主',
+    追記: role === '共同編集者' ? false : published,
+  }),
+  check: (_, trace, expected) => differs('操作', '持ち主の操作', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '共同編集者にゴミ箱を出す',
+      history: { enumerated: 2 },
+      law: '持ち主の操作',
+      corrupt: change('操作', { ゴミ箱: true }),
+    },
+    {
+      name: '未確定の原稿にコメントから追記する操作を出す',
+      history: { enumerated: 1 },
+      law: '持ち主の操作',
+      corrupt: change('操作', { 追記: true }),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'draft-lock',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '他の人が編集している間とゴミ箱への移動中は、題・タグ・本文を変えられない。交代が終わるか移動に失敗したら、表示中の原稿から続けられる。',
+    authority: 'being-edited.test.tsx の交代待ち、note-editor.test.tsx のゴミ箱への移動',
+    limits: '持ち主が開いた保存済みの原稿。移動の成功と保存競合は含めない。',
+  },
+  histories: ['別の人が編集する', '移動に失敗する'] as const,
+  label: (action) => action,
+  driver: async (action, observe) => {
+    vi.useFakeTimers();
+    const { render, view, close } = page();
+    const note = {
+      ...BLANK,
+      id: `n-${++notes}`,
+      markdown: '原文',
+      coEditors: action === '別の人が編集する' ? [member] : [],
+    };
+    const shared = { ...note, version: 2, markdown: '共同編集者の追記' };
+    const read = () => ({
+      題: document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]')?.readOnly,
+      タグ: editorButton('タグ')?.matches('[aria-disabled=true]'),
+      本文: document.querySelector('.cm-content')?.matches('[contenteditable=false]'),
+      原稿: view()?.state.doc.toString(),
+    });
+    api.update.mockReset();
+    api.getDraft.mockReset().mockResolvedValue(note);
+    let refuse = () => {};
+    api.trash.mockReset().mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          refuse = () => reject(new TypeError('offline'));
+        }),
+    );
+    try {
+      await render(true, 'u', note);
+      const before = read();
+      if (action === '別の人が編集する') {
+        api.getDraft.mockResolvedValue({
+          ...shared,
+          editing: { editor: member, startedAt: note.updatedAt, lastEditedAt: note.updatedAt },
+        });
+        await act(async () => vi.advanceTimersByTimeAsync(LOOK_INTERVAL_MS));
+      } else {
+        await act(async () => editorButton('ゴミ箱に移す')?.click());
+      }
+      const during = read();
+      if (action === '別の人が編集する') {
+        api.getDraft.mockResolvedValue(shared);
+        await act(async () => vi.advanceTimersByTimeAsync(LOOK_INTERVAL_MS));
+      } else {
+        await act(async () => refuse());
+      }
+      observe('交代と移動', {
+        開始前: before,
+        途中: during,
+        終了後: read(),
+        保存回数: api.update.mock.calls.length,
+      });
+    } finally {
+      try {
+        await close();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  },
+  model: (action) => {
+    const text = action === '別の人が編集する' ? '共同編集者の追記' : '原文';
+    const open = { 題: false, タグ: false, 本文: false };
+    return {
+      開始前: { ...open, 原稿: '原文' },
+      途中: { 題: true, タグ: true, 本文: true, 原稿: text },
+      終了後: { ...open, 原稿: text },
+      保存回数: 0,
+    };
+  },
+  check: (_, trace, expected) =>
+    differs('交代と移動', '入力できる欄と原稿', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '移動中も入力できる',
+      history: { enumerated: 1 },
+      law: '入力できる欄と原稿',
+      corrupt: change('交代と移動', {
+        途中: { 題: false, タグ: false, 本文: false, 原稿: '原文' },
+      }),
+    },
+  ],
+});
+
 oracleProperty({
   id: 'existing-draft-return',
   owns: ['app/notes/note-editor.tsx#Editor'],
   law: {
     statement:
-      '保存済みの原稿を再表示すると、別画面で保存した最新の本文から続けられる。添付が未送信のまま開き直すとその原稿と未送信の件数も引き継ぐ。',
-    authority: 'left-editor.test.tsx の添付を残して開き直す例と autosave.ts の shownAgain',
+      '保存済みの原稿を再表示すると、別画面で保存した最新の本文から続けられる。添付が未送信のまま開き直すとその原稿と未送信の件数も引き継ぐ。前に読み込んだ同じ版や古い版で、手元の公開範囲や本文を巻き戻さない。',
+    authority:
+      'left-editor.test.tsx の添付を残して開き直す例、autosave.ts の shownAgain、note-editor.tsx の catchUp のコメント（開き直すときは新しい版だけを反映）',
     limits: '本文に未保存の入力はなく、同じ人が別画面で保存した場合。添付の再送は含めない。',
   },
-  histories: ['隠した画面に戻る', '添付を残して開き直す'] as const,
+  histories: [
+    '隠した画面に戻る',
+    '添付を残して開き直す',
+    '同じ版の公開範囲を変えて開き直す',
+    '別画面で保存して戻る',
+  ] as const,
   label: (history) => history,
   model: (history) => ({
-    本文: 'ほかの画面の追記',
-    未送信: history === '添付を残して開き直す' ? 1 : 0,
+    本文: history === '同じ版の公開範囲を変えて開き直す' ? '元の本文' : 'ほかの画面の追記',
+    未送信:
+      history === '添付を残して開き直す' || history === '同じ版の公開範囲を変えて開き直す' ? 1 : 0,
+    取得: history === '隠した画面に戻る' ? 1 : 0,
+    ...(history === '同じ版の公開範囲を変えて開き直す' ? { 公開範囲: 'private' } : {}),
   }),
   driver: async (history, observe) => {
     const { render, view, close } = page();
@@ -275,27 +468,43 @@ oracleProperty({
       return after;
     });
     let result: unknown;
+    const local: NoteDraft =
+      history === '別画面で保存して戻る'
+        ? after
+        : history === '同じ版の公開範囲を変えて開き直す'
+          ? { ...before, visibility: 'private' }
+          : before;
     const left = editorSession(
-      openedAutosave(before, 'u'),
+      openedAutosave(local, 'u'),
       async () => {
         throw new Error('未編集の原稿を保存した');
       },
       'u',
     );
     try {
-      if (history === '隠した画面に戻る') {
+      if (history === '隠した画面に戻る' || history === '別画面で保存して戻る') {
         await render(true, 'u', before);
         await render(false, 'u', before);
-        await render(true, 'u', before);
+        // 「広げる」で開いた画面が隠れる前に一覧の横の画面が再表示される。
+        const leave = history === '別画面で保存して戻る' ? left.show() : undefined;
+        try {
+          await render(true, 'u', before);
+        } finally {
+          leave?.();
+        }
       } else {
         const leave = left.show();
         left.setAttachments({ uploading: 0, failed: 1 });
         leave();
-        await render(true, 'u', after);
+        await render(true, 'u', history === '添付を残して開き直す' ? after : before);
       }
       result = {
         本文: view()?.state.doc.toString() ?? null,
         未送信: left.shown ? left.attachments.failed : 0,
+        取得: api.getDraft.mock.calls.length,
+        ...(history === '同じ版の公開範囲を変えて開き直す' && left.shown
+          ? { 公開範囲: left.state.target.visibility }
+          : {}),
       };
     } catch (error) {
       result = { 例外: String(error) };
@@ -306,19 +515,494 @@ oracleProperty({
     observe('再表示', result);
   },
   check: (_, trace, expected) =>
-    differs('再表示', '最新の本文と未送信の添付', trace[0]?.value, expected) ?? pass,
+    differs('再表示', '再取得した本文と引き継ぐ添付・公開範囲', trace[0]?.value, expected) ?? pass,
   calibrations: [
     {
       name: '以前の本文を表示する',
       history: { enumerated: 0 },
-      law: '最新の本文と未送信の添付',
+      law: '再取得した本文と引き継ぐ添付・公開範囲',
       corrupt: change('再表示', { 本文: '元の本文' }),
     },
     {
       name: '未送信の添付を失う',
       history: { enumerated: 1 },
-      law: '最新の本文と未送信の添付',
+      law: '再取得した本文と引き継ぐ添付・公開範囲',
       corrupt: change('再表示', { 未送信: 0 }),
+    },
+    {
+      name: '同じ版で公開範囲を元に戻す',
+      history: { enumerated: 2 },
+      law: '再取得した本文と引き継ぐ添付・公開範囲',
+      corrupt: change('再表示', { 公開範囲: 'public' }),
+    },
+    {
+      name: '隠した画面に戻っても最新版を取得しない',
+      history: { enumerated: 0 },
+      law: '再取得した本文と引き継ぐ添付・公開範囲',
+      corrupt: change('再表示', { 取得: 0 }),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'editor-return-read',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '隠した原稿に戻るとき、読み直した本文と版はその後の入力や保存を上書きしない。次の保存は表示中の原稿の ID と版を使う。',
+    authority: 'autosave.ts の shownAgain と left-editor.test.tsx の再表示の例',
+    limits: '既存ノート 1 件。保存は成功し、再表示の取得への応答が届く順番を変える。',
+  },
+  histories: ['入力前', '入力後', '保存後'] as const,
+  label: (when) => when,
+  model: (when) => {
+    const text = when === '入力前' ? '追記済みの続き' : '元の続き';
+    const writes = when === '保存後' ? [{ 同じ原稿: true, 版: '"1"', 本文: '元の' }] : [];
+    writes.push({ 同じ原稿: true, 版: when === '入力後' ? '"1"' : '"2"', 本文: text });
+    return { 読んだ原稿: [true], 本文: text, 保存: writes };
+  },
+  driver: async (when, observe) => {
+    const { render, view, close } = page();
+    const id = `n-${++notes}`;
+    const before = { ...BLANK, id, markdown: '元' };
+    const response = when === '入力前' ? { ...before, markdown: '追記済み', version: 2 } : before;
+    let answer = () => {};
+    const read = new Promise<NoteDraft>((resolve) => {
+      answer = () => resolve(response);
+    });
+    api.getDraft.mockReset().mockReturnValue(read);
+    let version = response.version;
+    api.update
+      .mockReset()
+      .mockImplementation(async ({ body }) => ({ ...before, ...body, version: ++version }));
+    const append = (insert: string) =>
+      act(async () => {
+        const editor = view();
+        if (!editor) throw new Error('本文の欄がない');
+        editor.dispatch({ changes: { from: editor.state.doc.length, insert } });
+      });
+    const save = () =>
+      act(async () => {
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 's',
+            code: 'KeyS',
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+    let result: unknown;
+    vi.useFakeTimers();
+    try {
+      window.history.replaceState(null, '', `/notes/${id}/edit`);
+      await render(true, 'u', before);
+      await render(false, 'u', before);
+      await render(true, 'u', before);
+      if (when !== '入力前') await append('の');
+      if (when === '保存後') await save();
+      await act(async () => answer());
+      await append(when === '入力前' ? 'の続き' : '続き');
+      await save();
+      result = {
+        読んだ原稿: api.getDraft.mock.calls.map(([request]) => request.id === id),
+        本文: view()?.state.doc.toString(),
+        保存: api.update.mock.calls.map(([request]) => ({
+          同じ原稿: request.params.id === id,
+          版: request.headers['if-match'],
+          本文: request.body.markdown,
+        })),
+      };
+    } catch (error) {
+      result = { 例外: String(error) };
+    } finally {
+      answer();
+      try {
+        await close();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+    observe('読み直し', result);
+  },
+  check: (_, trace, expected) =>
+    differs('読み直し', '追記と保存先', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '遅れた下書きで追記を消す',
+      history: { enumerated: '入力後' },
+      law: '追記と保存先',
+      corrupt: change('読み直し', { 本文: '元続き' }),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'seeded-note-history',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '題かタグを付けて「書く」を開けば、前の未送信の原稿を引き継がない。開いただけでは作成せず、元の URL から移る前には開き直さない。「戻る」で別のノートの URL に来たらその原稿を開き直す。',
+    authority:
+      'new/page.tsx の題とタグの初期値、note-editor.tsx の「書く」を押した直後と editsOtherNote のコメント',
+    limits:
+      '同じ利用者の新規作成画面と履歴の切り替え。別の URL に残った履歴の印も与える。Next.js のページ取得は含めない。',
+  },
+  histories: [false, true].flatMap((title) => [false, true].map((tag) => ({ title, tag }))),
+  label: ({ title, tag }) => `題${title ? 'あり' : 'なし'}・タグ${tag ? 'あり' : 'なし'}`,
+  model: ({ title, tag }) => ({
+    題: title ? '題の指定' : tag ? '' : '前の原稿',
+    タグ: tag,
+    作成: 0,
+    履歴を保持: true,
+    移動前: [],
+    戻った後: [['/notes/previous/edit']],
+  }),
+  driver: async ({ title, tag }, observe) => {
+    const { root, close } = page();
+    writerSignedIn('u', true);
+    const previous = editorSession(
+      newAutosave('previous', '前の原稿'),
+      async () => {
+        throw new Error('開いただけで送信した');
+      },
+      'u',
+    );
+    const leave = previous.show();
+    previous.setAttachments({ uploading: 0, failed: 1 });
+    leave();
+    api.create.mockReset();
+    const replace = vi.spyOn(router, 'replace');
+    const render = () =>
+      act(async () =>
+        root.render(
+          <WithMessages>
+            <NoteEditor
+              note={null}
+              title={title ? '題の指定' : ''}
+              tag={tag ? 'タグの指定' : undefined}
+              userId="u"
+              editorMode="source"
+              fileMaxMib={100}
+            />
+          </WithMessages>,
+        ),
+      );
+    let result: unknown;
+    try {
+      window.history.replaceState(
+        { __NA: true, knowledgeNewNote: previous.newNoteMark },
+        '',
+        '/notes/previous/edit',
+      );
+      await render();
+      const retained = window.history.state?.__NA === true;
+      window.history.replaceState(null, '', '/notes/new');
+      await render();
+      const before = replace.mock.calls.slice();
+      const seenTitle = document.querySelector<HTMLTextAreaElement>(
+        'textarea[aria-label="タイトル"]',
+      )?.value;
+      const hasTag = document.body.textContent?.includes('タグの指定');
+      window.history.replaceState(null, '', '/notes/previous/edit');
+      await render();
+      result = {
+        題: seenTitle,
+        タグ: hasTag,
+        作成: api.create.mock.calls.length,
+        履歴を保持: retained,
+        移動前: before,
+        戻った後: replace.mock.calls.slice(),
+      };
+    } catch (error) {
+      result = { 例外: String(error) };
+    } finally {
+      replace.mockRestore();
+      try {
+        await close();
+      } finally {
+        previous.discard();
+      }
+    }
+    observe('初期値と履歴', result);
+  },
+  check: (_, trace, expected) =>
+    differs('初期値と履歴', '原稿の選択', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '題を指定したのに前の原稿を開く',
+      history: { enumerated: '題あり・タグなし' },
+      law: '原稿の選択',
+      corrupt: change('初期値と履歴', { 題: '前の原稿' }),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'created-note-return',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '離れる時に作成できたノートへ戻ると、作った原稿を読み直す。ゴミ箱に移していたら、そのノートの URL を開き直す。',
+    authority: 'left-editor.test.tsx の作成の応答を待たずに離れる例とゴミ箱へ移して戻る例',
+    limits: '同じタブに残る画面に限る。ゴミ箱からの復元は含めない。',
+  },
+  histories: ['ほかの画面で保存', 'ゴミ箱へ移す'] as const,
+  label: (history) => history,
+  model: (history) =>
+    history === 'ゴミ箱へ移す'
+      ? { 開き直し: [true], 読み直し: [] }
+      : { 開き直し: [], 読み直し: [true], 本文: 'ほかの画面の追記' },
+  driver: async (history, observe) => {
+    const { render, view, close } = page();
+    const id = `n-${++notes}`;
+    const replace = vi.spyOn(router, 'replace');
+    api.create.mockReset().mockImplementation(async ({ body }) => ({ ...BLANK, id, ...body }));
+    api.getDraft.mockReset().mockImplementation(async () => {
+      if (history === 'ゴミ箱へ移す') throw new Error('移動済み');
+      return { ...BLANK, id, markdown: 'ほかの画面の追記', version: 2 };
+    });
+    let result: unknown;
+    try {
+      window.history.replaceState(null, '', '/notes/new');
+      await render(true);
+      await act(async () => view()?.dispatch({ changes: { from: 0, insert: '元の原稿' } }));
+      await render(false);
+      if (history === 'ゴミ箱へ移す') rememberTrashed(id);
+      await render(true);
+      result = {
+        開き直し: replace.mock.calls.map(([path]: unknown[]) => path === `/notes/${id}/edit`),
+        読み直し: api.getDraft.mock.calls.map(([request]) => request.id === id),
+        ...(history === 'ゴミ箱へ移す' ? {} : { 本文: view()?.state.doc.toString() }),
+      };
+    } catch (error) {
+      result = { 例外: String(error) };
+    } finally {
+      replace.mockRestore();
+      await close();
+    }
+    observe('作成した原稿', result);
+  },
+  check: (_, trace, expected) =>
+    differs('作成した原稿', '戻るときの取得先', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: 'ゴミ箱へ移したノートを開き直さない',
+      history: { enumerated: 'ゴミ箱へ移す' },
+      law: '戻るときの取得先',
+      corrupt: change('作成した原稿', { 開き直し: [] }),
+    },
+  ],
+});
+
+const pressEditorButton = (name: string) =>
+  act(async () => {
+    const button = editorButton(name);
+    if (!button) throw new Error(name);
+    button.click();
+  });
+const RETRY = '保存の再試行';
+const editorAudiences = ['public', 'private'] as const;
+oracleProperty({
+  id: 'editor-retry',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '保存を断られたときも応答が来ないときも手元の本文をコピーでき、再試行で同じ版へ同じ内容を送る。下書きが保存できても公開したとは表示しない。',
+    authority: 'note-editor.test.tsx の未保存の表示と request-failure.ts の応答不明の扱い',
+    limits:
+      '本人が既存の原稿を編集し、最初の保存が失敗して次の保存が通るまで。再試行前の追記は含めない。',
+  },
+  histories: editorAudiences.flatMap((visibility) =>
+    ['通信断', '拒否'].map((reason) => ({ visibility, reason })),
+  ),
+  label: ({ visibility, reason }) => `${visibility}・${reason}`,
+  model: ({ visibility, reason }) => ({
+    理由: reason,
+    コピー: ['手順書\n\n本文追記'],
+    本文: '本文追記',
+    保存: ['未保存', '保存できていません', '保存済み'],
+    未反映: visibility === 'public' ? '未公開の変更があります' : '確定していない変更があります',
+    更新: Array(2).fill({ 同じ原稿: true, 版: '"1"', 題: '手順書', 本文: '本文追記' }),
+  }),
+  driver: async ({ visibility, reason }, observe) => {
+    vi.useFakeTimers();
+    const { render, view, close } = page();
+    const note = {
+      ...BLANK,
+      id: `n-${++notes}`,
+      title: '手順書',
+      markdown: '本文',
+      visibility,
+      publishedRevision: 1,
+      hasUnpublishedChanges: false,
+    };
+    const writeText = vi.fn(async (_: string) => {});
+    vi.stubGlobal('navigator', {
+      platform: navigator.platform,
+      userAgent: navigator.userAgent,
+      clipboard: { writeText },
+    });
+    api.update
+      .mockReset()
+      .mockRejectedValueOnce(
+        reason === '拒否'
+          ? new ORPCError('PAYLOAD_TOO_LARGE', { status: 413 })
+          : new Error('offline'),
+      )
+      .mockResolvedValue({
+        ...note,
+        version: 2,
+        markdown: '本文追記',
+        hasUnpublishedChanges: true,
+      });
+    let result: unknown;
+    try {
+      window.history.replaceState(null, '', `/notes/${note.id}/edit`);
+      await render(true, 'u', note);
+      const status = () =>
+        [...document.querySelectorAll('[role=status]')].find((el) =>
+          ['未保存', '保存できていません', '保存済み'].includes(el.textContent),
+        )?.textContent;
+      await act(async () =>
+        view()?.dispatch({ changes: { from: note.markdown.length, insert: '追記' } }),
+      );
+      const before = status();
+      const title = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]');
+      await act(async () => {
+        title?.focus();
+        title?.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 's',
+            code: 'KeyS',
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      const failed = status();
+      const alert = document.querySelector('[role=alert]')?.textContent ?? '';
+      await pressEditorButton('手元の原稿をコピー');
+      await pressEditorButton('再試行');
+      result = {
+        理由: alert.includes('本文が大きすぎます')
+          ? '拒否'
+          : alert.includes('保存できたかどうかを確認できませんでした')
+            ? '通信断'
+            : null,
+        コピー: writeText.mock.calls.map(([text]) => text),
+        本文: view()?.state.doc.toString(),
+        保存: [before, failed, status()],
+        未反映: document.body.textContent.match(
+          /未公開の変更があります|確定していない変更があります/,
+        )?.[0],
+        更新: api.update.mock.calls.map(([{ params, headers, body }]) => ({
+          同じ原稿: params.id === note.id,
+          版: headers['if-match'],
+          題: body.title,
+          本文: body.markdown,
+        })),
+      };
+    } catch (error) {
+      result = { 例外: String(error) };
+    } finally {
+      try {
+        await close();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+    observe(RETRY, result);
+  },
+  check: (_, trace, expected) => differs(RETRY, '復旧と原稿', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '保存をやり直すと追記が消える',
+      history: { enumerated: 'public・通信断' },
+      law: '復旧と原稿',
+      corrupt: change(RETRY, { 本文: '' }),
+    },
+  ],
+});
+
+const CONFIRM = '初回の公開';
+oracleProperty({
+  id: 'editor-confirm',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '公開先に応じて確定の操作を区別し、確認を開くだけでは公開しない。秘密情報を最後まで検査できなければ原稿と確認の両方で警告し、古いタスクのリンクでは一覧への案内を出す。',
+    authority:
+      'publish-dialog.test.tsx の初回の確定と秘密情報の警告、edit-position.ts のタスクの版照合',
+    limits: '本人の未公開ノート。公開先を変更せず、プレビューを取得できない場合の確定前まで。',
+  },
+  histories: editorAudiences.flatMap((visibility) =>
+    [false, true].flatMap((warning) =>
+      [false, true].map((stale) => ({ visibility, warning, stale })),
+    ),
+  ),
+  label: ({ visibility, warning, stale }) => `${visibility}・警告${warning}・古い行${stale}`,
+  model: ({ visibility, warning, stale }) => ({
+    注意: warning,
+    再確認: warning,
+    確定: (warning ? '確認して' : '') + (visibility === 'private' ? '非公開で確定' : '全員に公開'),
+    タスク: stale,
+    ...(stale ? {} : { 完了できる行: true }),
+    プレビュー失敗: true,
+    公開要求: 0,
+  }),
+  driver: async ({ visibility, warning, stale }, observe) => {
+    const { render, close } = page();
+    const note = {
+      ...BLANK,
+      id: `n-${++notes}`,
+      visibility,
+      title: '手順書',
+      markdown: '- [ ] 確認',
+      secrets: { findings: [], complete: !warning },
+    };
+    api.publish.mockReset();
+    preview.mockReset().mockRejectedValue(new Error('offline'));
+    let result: unknown;
+    try {
+      window.history.replaceState(null, '', `/notes/${note.id}/edit#task-${stale ? 0 : 1}-1`);
+      await render(true, 'u', note);
+      const warned = (area: Element | null) =>
+        area?.textContent.includes('最後まで確認できませんでした') ?? false;
+      const 注意 = warned(document.querySelector('[role=note]'));
+      const タスク = !!document.querySelector('[role=alert] a[href="/me/notes/tasks"]');
+      const 完了できる行 = !!editorButton('1 行目を完了');
+      await pressEditorButton('公開設定へ');
+      const dialog = document.querySelector('[role=dialog]');
+      result = {
+        注意,
+        タスク,
+        ...(stale ? {} : { 完了できる行 }),
+        再確認: warned(dialog),
+        確定: [...document.querySelectorAll('[role=dialog] button')]
+          .map((button) => button.textContent)
+          .filter((text) => /全員に公開$|非公開で確定$/.test(text))
+          .join('、'),
+        プレビュー失敗: dialog?.textContent.includes('通信状況を確認して'),
+        公開要求: api.publish.mock.calls.length,
+      };
+    } catch (error) {
+      result = { 例外: String(error) };
+    } finally {
+      await close();
+    }
+    observe(CONFIRM, result);
+  },
+  check: (_, trace, expected) =>
+    differs(CONFIRM, '公開前の表示', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '確認時に警告を省く',
+      history: { enumerated: 'public・警告true・古い行false' },
+      law: '公開前の表示',
+      corrupt: change(CONFIRM, { 再確認: false }),
     },
   ],
 });
@@ -550,6 +1234,74 @@ oracleProperty({
       history: { enumerated: 0 },
       law: '印の付け方',
       corrupt: change(MARK, { 付いているのに書き直した回数: 1 }),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'draft-account',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      'ログイン中の人が変わると、前の人の原稿とタブの題を隠す。古い本人確認が届いても隠し続け、本人に戻ったら原稿を表示する。',
+    authority: 'note-editor.test.tsx の別の人での保存を断られた例と signed-in.ts の本人確認の順番',
+    limits: '本人確認の結果は直接渡す。サーバーでのログインと他のタブへの通知は対象外。',
+  },
+  histories: ['同じ本人', '別の人'] as const,
+  label: (who) => who,
+  model: (who) => {
+    const visible = { 題: '相談', 本文: '非公開の本文', タブ: '相談を編集' };
+    return {
+      元: visible,
+      確認後: who === '同じ本人' ? visible : { 題: null, 本文: null, タブ: 'knowledge' },
+      復帰: visible,
+    };
+  },
+  driver: async (who, observe) => {
+    const { render, view, close } = page();
+    const old = document.title;
+    const read = () => ({
+      題:
+        document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]')?.value ??
+        null,
+      本文: view()?.state.doc.toString() ?? null,
+      タブ: document.title,
+    });
+    try {
+      document.title = '相談を編集';
+      await render(true, 'u', {
+        ...BLANK,
+        id: `n-${++notes}`,
+        visibility: 'private',
+        title: '相談',
+        markdown: '非公開の本文',
+      });
+      const 元 = read();
+      const earlier = beginSignInCheck();
+      await act(async () => writerSignedIn(who === '同じ本人' ? 'u' : 'other', true));
+      await act(async () => writerSignedIn('u', true, earlier));
+      const 確認後 = read();
+      await act(async () => writerSignedIn('u', true));
+      observe('ログイン', { 元, 確認後, 復帰: read() });
+    } finally {
+      try {
+        await close();
+      } finally {
+        document.title = old;
+        writerSignedIn('u', true);
+      }
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('ログイン', '原稿とタブの題', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '別の人に本文を表示する',
+      history: { enumerated: '別の人' },
+      law: '原稿とタブの題',
+      corrupt: change('ログイン', {
+        確認後: { 題: null, 本文: '非公開の本文', タブ: 'knowledge' },
+      }),
     },
   ],
 });
