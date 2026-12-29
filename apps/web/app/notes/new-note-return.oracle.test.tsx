@@ -4,6 +4,8 @@ import { EditorView } from 'codemirror';
 import { Activity, act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { vi } from 'vitest';
+import { newAutosave } from '../../lib/autosave';
+import { rememberTrashed } from '../../lib/trashed-notes';
 
 const router = vi.hoisted(() => ({ bfcacheId: '', refresh: () => {}, replace: () => {} }));
 vi.mock('next/navigation', () => ({
@@ -600,6 +602,163 @@ oracleProperty({
       history: { enumerated: '入力後' },
       law: '追記と保存先',
       corrupt: change('読み直し', { 本文: '元続き' }),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'seeded-note-history',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '題かタグを付けて「書く」を開けば、前の未送信の原稿を引き継がない。開いただけでは作成せず、元の URL から移る前には開き直さない。「戻る」で別のノートの URL に来たらその原稿を開き直す。',
+    authority:
+      'new/page.tsx の題とタグの初期値、note-editor.tsx の「書く」を押した直後と editsOtherNote のコメント',
+    limits:
+      '同じ利用者の新規作成画面と履歴の切り替え。別の URL に残った履歴の印も与える。Next.js のページ取得は含めない。',
+  },
+  histories: [false, true].flatMap((title) => [false, true].map((tag) => ({ title, tag }))),
+  label: ({ title, tag }) => `題${title ? 'あり' : 'なし'}・タグ${tag ? 'あり' : 'なし'}`,
+  model: ({ title, tag }) => ({
+    題: title ? '題の指定' : tag ? '' : '前の原稿',
+    タグ: tag,
+    作成: 0,
+    履歴を保持: true,
+    移動前: [],
+    戻った後: [['/notes/previous/edit']],
+  }),
+  driver: async ({ title, tag }, observe) => {
+    const { root, close } = page();
+    const previous = editorSession(
+      newAutosave('previous', '前の原稿'),
+      async () => {
+        throw new Error('開いただけで送信した');
+      },
+      'u',
+    );
+    const leave = previous.show();
+    previous.setAttachments({ uploading: 0, failed: 1 });
+    leave();
+    api.create.mockReset();
+    const replace = vi.spyOn(router, 'replace');
+    const render = () =>
+      act(async () =>
+        root.render(
+          <WithMessages>
+            <NoteEditor
+              note={null}
+              title={title ? '題の指定' : ''}
+              tag={tag ? 'タグの指定' : undefined}
+              userId="u"
+              editorMode="source"
+              fileMaxMib={100}
+            />
+          </WithMessages>,
+        ),
+      );
+    let result: unknown;
+    try {
+      window.history.replaceState(
+        { __NA: true, knowledgeNewNote: previous.newNoteMark },
+        '',
+        '/notes/previous/edit',
+      );
+      await render();
+      const retained = window.history.state?.__NA === true;
+      window.history.replaceState(null, '', '/notes/new');
+      await render();
+      const before = replace.mock.calls.slice();
+      const seenTitle = document.querySelector<HTMLTextAreaElement>(
+        'textarea[aria-label="タイトル"]',
+      )?.value;
+      const hasTag = document.body.textContent?.includes('タグの指定');
+      window.history.replaceState(null, '', '/notes/previous/edit');
+      await render();
+      result = {
+        題: seenTitle,
+        タグ: hasTag,
+        作成: api.create.mock.calls.length,
+        履歴を保持: retained,
+        移動前: before,
+        戻った後: replace.mock.calls.slice(),
+      };
+    } catch (error) {
+      result = { 例外: String(error) };
+    } finally {
+      replace.mockRestore();
+      try {
+        await close();
+      } finally {
+        previous.discard();
+      }
+    }
+    observe('初期値と履歴', result);
+  },
+  check: (_, trace, expected) =>
+    differs('初期値と履歴', '原稿の選択', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '題を指定したのに前の原稿を開く',
+      history: { enumerated: '題あり・タグなし' },
+      law: '原稿の選択',
+      corrupt: change('初期値と履歴', { 題: '前の原稿' }),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'created-note-return',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '離れる時に作成できたノートへ戻ると、作った原稿を読み直す。ゴミ箱に移していたら、そのノートの URL を開き直す。',
+    authority: 'left-editor.test.tsx の作成の応答を待たずに離れる例とゴミ箱へ移して戻る例',
+    limits: '同じタブに残る画面に限る。ゴミ箱からの復元は含めない。',
+  },
+  histories: ['ほかの画面で保存', 'ゴミ箱へ移す'] as const,
+  label: (history) => history,
+  model: (history) =>
+    history === 'ゴミ箱へ移す'
+      ? { 開き直し: [true], 読み直し: [] }
+      : { 開き直し: [], 読み直し: [true], 本文: 'ほかの画面の追記' },
+  driver: async (history, observe) => {
+    const { render, view, close } = page();
+    const id = `n-${++notes}`;
+    const replace = vi.spyOn(router, 'replace');
+    api.create.mockReset().mockImplementation(async ({ body }) => ({ ...BLANK, id, ...body }));
+    api.getDraft.mockReset().mockImplementation(async () => {
+      if (history === 'ゴミ箱へ移す') throw new Error('移動済み');
+      return { ...BLANK, id, markdown: 'ほかの画面の追記', version: 2 };
+    });
+    let result: unknown;
+    try {
+      window.history.replaceState(null, '', '/notes/new');
+      await render(true);
+      await act(async () => view()?.dispatch({ changes: { from: 0, insert: '元の原稿' } }));
+      await render(false);
+      if (history === 'ゴミ箱へ移す') rememberTrashed(id);
+      await render(true);
+      result = {
+        開き直し: replace.mock.calls.map(([path]: unknown[]) => path === `/notes/${id}/edit`),
+        読み直し: api.getDraft.mock.calls.map(([request]) => request.id === id),
+        ...(history === 'ゴミ箱へ移す' ? {} : { 本文: view()?.state.doc.toString() }),
+      };
+    } catch (error) {
+      result = { 例外: String(error) };
+    } finally {
+      replace.mockRestore();
+      await close();
+    }
+    observe('作成した原稿', result);
+  },
+  check: (_, trace, expected) =>
+    differs('作成した原稿', '戻るときの取得先', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: 'ゴミ箱へ移したノートを開き直さない',
+      history: { enumerated: 'ゴミ箱へ移す' },
+      law: '戻るときの取得先',
+      corrupt: change('作成した原稿', { 開き直し: [] }),
     },
   ],
 });
