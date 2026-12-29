@@ -302,6 +302,52 @@ it.each([
   expect(failures[0]?.closest('[role=dialog]') === null).toBe(closed);
 });
 
+it('共同編集者を続けて外してすぐに面を閉じても、どちらも外す', async () => {
+  const JIRO = person('jiro', '次郎');
+  server = { ...server, coEditors: [HANAKO, JIRO] };
+  await open();
+  const answers: (() => void)[] = [];
+  notes.removeCoEditor.mockImplementation(
+    ({ handle }: { handle: string }) =>
+      new Promise((resolve) => {
+        answers.push(() => {
+          server = { ...server, coEditors: server.coEditors.filter((p) => p.handle !== handle) };
+          resolve(server);
+        });
+      }),
+  );
+  await press('共同編集者: 2 人');
+  await act(async () => {
+    for (const name of ['花子', '次郎'])
+      document.querySelector<HTMLButtonElement>(`button[aria-label="${name}さんを外す"]`)?.click();
+  });
+  await press('共同編集者: 2 人');
+  await act(async () => answers[0]?.());
+  await act(async () => answers[1]?.());
+  expect(notes.removeCoEditor.mock.calls.map(([input]) => input.handle)).toEqual([
+    'hanako',
+    'jiro',
+  ]);
+  expect(shows('共同編集者: なし')).toBe(true);
+  notes.removeCoEditor.mockReset();
+});
+
+it('面を開いている間に非公開へ変わったら、公開に戻っても面をひとりでに開かない', async () => {
+  await open();
+  await press('共同編集者: 1 人');
+  const shared = server;
+  server = { ...server, visibility: 'private', coEditors: [] };
+  notes.removeCoEditor.mockResolvedValueOnce(server);
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('button[aria-label="花子さんを外す"]')?.click(),
+  );
+  expect(shows('共同編集者:')).toBe(false);
+  server = { ...shared, version: shared.version + 1 };
+  await write('。続き');
+  await pass(1500);
+  expect(button('共同編集者: 1 人')?.getAttribute('aria-expanded')).toBe('false');
+});
+
 it('共同編集者のいないノートでタブに戻っても、公開を止めた理由を残す', async () => {
   server = { ...server, coEditors: [] };
   await open();

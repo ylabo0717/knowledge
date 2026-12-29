@@ -84,8 +84,8 @@ export function VisibilityControl({
   const [{ visibility, people }, setCurrent] = useServerValue(initial);
   const [choice, setChoice] = useState<{ from: Audience; to: Audience } | null>(null);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
-  /** 書く画面で、共同編集者を選ぶ面を開いているか */
-  const [picking, setPicking] = useState(false);
+  /** 書く画面で、共同編集者を選ぶ面 */
+  const [picker, setPicker] = useState<'unopened' | 'open' | 'closed'>('unopened');
   /** 送っている間か。続けて押したものは同じ描画の中で届くことがあるので、次の描画で変わる status では分からない */
   const sending = useRef(false);
   const fieldset = useRef<HTMLFieldSetElement>(null);
@@ -111,6 +111,8 @@ export function VisibilityControl({
       );
     }
   }
+  // 選ぶ面は非公開になると消える。開いたままにすると、公開に戻ったときに面がひとりでに開き、書いている本文からフォーカスを奪う
+  if (picker !== 'unopened' && visibility === 'private') setPicker('unopened');
   const chosen = choice?.to ?? applied;
   const next = settledAudience(chosen);
   const busy = status.kind === 'sending';
@@ -281,19 +283,23 @@ export function VisibilityControl({
     return (
       <>
         {/* 書く画面の上の行は公開のボタンと同じ行なので、並びを動かさないよう、選ぶ欄は浮かせて出す */}
-        <Popover open={picking} onOpenChange={setPicking}>
+        <Popover
+          open={picker === 'open'}
+          onOpenChange={(open) => setPicker(open ? 'open' : 'closed')}
+        >
           <PopoverTextTrigger className={`${actionButton} text-start`}>
             <PeopleIcon />
             {coEditorsLabel}
           </PopoverTextTrigger>
-          <PopoverContent align="end">
+          {/* 続けて選んだ人は、前の応答が返るまで選ぶ欄が覚えている。先に面を閉じても送り終えるよう、一度開いたら閉じても残す */}
+          <PopoverContent align="end" keepMounted={picker !== 'unopened'}>
             <PopoverTitle>{tCoEditors('title')}</PopoverTitle>
             {coEditorsPicker}
-            {failure}
+            {picker === 'open' && failure}
           </PopoverContent>
         </Popover>
         {/* 面を閉じたあとに届いた失敗も見えるようにする */}
-        {!picking && failure}
+        {picker !== 'open' && failure}
       </>
     );
   }
