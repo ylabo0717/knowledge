@@ -1,15 +1,20 @@
 import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
 import { chunkChecker, embeddingChunks } from './embedding.js';
-import { semanticConditionsOf } from './time-condition.js';
+import { semanticConditionsOf, timesIn } from './time-condition.js';
 
 /** 言葉やノートに書いた値 1 つ。kind と value が同じなら同じ値。書き方（text）は問わない */
 interface Written {
   kind: string;
   value: string;
   text: string;
+  /** 言い切れない書き方か。同じ値があるとはみなすが、違う値を書いたとはみなさない。「題以外」なら、題でだけ言い切れる */
+  unsure?: 'どこでも' | '題以外';
 }
 const written = (kind: string, value: string, ...texts: string[]): Written[] =>
   texts.map((text) => ({ kind, value, text }));
+
+const unsure = (values: Written[], where: Written['unsure']): Written[] =>
+  values.map((value) => ({ ...value, unsure: where }));
 
 /** 言葉で指定する値と、ノートに書くことのある値（同じ値の別の書き方、桁の違う値、別の値、同じ数の別の単位） */
 const groups: { asked: Written[]; noted: Written[] }[] = [
@@ -30,11 +35,15 @@ const groups: { asked: Written[]; noted: Written[] }[] = [
     asked: written('年', '2024', '2024年', '２０２４年度'),
     noted: [
       ...written('年', '2024', '2024年', '２０２４ 年', '2024/4/1', '2024-04-01', '令和６年'),
-      ...written('年', '2023', '2023年', '2023版', '2023-04-01'),
+      ...written('年', '2023', '2023年', '2023-04-01'),
       ...written('年', '2023', '令和５年'),
+      ...unsure(written('年', '2023', '2023', '2023版'), '題以外'),
+      ...unsure(written('年', '2024', '2024'), '題以外'),
       ...written('年数', '10', '10年間'),
       ...written('人数', '2', '2人'),
       ...written('金額', '2000', '2000円'),
+      ...written('文字数', '2000', '2000文字以内', '¥2000'),
+      ...written('URL', '2023', 'https://example.com/2023/04/01/x'),
       ...written('番号', 'ERR_2001', 'ERR_2001'),
     ],
   },
@@ -68,6 +77,24 @@ const groups: { asked: Written[]; noted: Written[] }[] = [
     ],
   },
   {
+    asked: written('日', '20', '4月20日'),
+    noted: [
+      ...written('日', '20', '5月 20日', '4月10日〜20日'),
+      ...unsure(written('日', '20', '20日'), 'どこでも'),
+      ...written('日', '10', '4月10日', '4月10日〜15日'),
+      ...written('日数', '180', '180日'),
+    ],
+  },
+  {
+    asked: written('日数', '15', '15日'),
+    noted: [
+      ...written('日数', '15', '15日'),
+      ...unsure(written('日数', '15', '4月15日'), 'どこでも'),
+      ...written('日数', '3', '3日前'),
+      ...written('日', '16', '4月16日'),
+    ],
+  },
+  {
     asked: written('月数', '12', '12か月', '１２ヶ月'),
     noted: [...written('月数', '12', '12カ月'), ...written('月数', '6', '6か月')],
   },
@@ -92,7 +119,7 @@ const codes: { asked: string | null; noted: string; matches: boolean }[] = [
   { asked: '404', noted: '', matches: false },
 ];
 const notes = ['', '（2019年 4 月追記）', '【平成30年10月更新】'];
-const places = ['題', '見出し', '同じ節', 'ほかの節'] as const;
+const places = ['題', '見出し', '節の先頭', '同じ節', 'ほかの節'] as const;
 
 interface Case {
   query: string;
@@ -160,12 +187,20 @@ const cases: Case[] = [
       ),
     );
   }),
-  // 1 桁の値と、日付や期間に読めない数字
+  // 条件のない言葉と、日付や期間に読めない数字
   caseOf(written('月', '4', '4月'), []),
   {
     ...caseOf([], [], { asked: '404', noted: '', matches: false }),
     query: '404 時の対応',
   },
+  // 並べた数の最後のほかは、識別子のまま
+  ...[
+    { asked: '10', noted: '10', matches: true },
+    { asked: '10', noted: '', matches: false },
+  ].map((code) => ({
+    ...caseOf(written('日数', '45', '45日'), [], code),
+    query: '10〜45日の復旧の手順',
+  })),
 ];
 
 const target = '探す節の手順';
@@ -176,7 +211,9 @@ function noteOf({ noted, code }: Case) {
   const before = `書き出し${at('ほかの節').join('')}\n\n`;
   return {
     title: `復旧${at('題').join('')}`,
-    body: `${before}${heading}\n\n${target} ${code.noted} ${at('同じ節').join('')}`,
+    body: `${before}${heading}\n\n${at('節の先頭')
+      .map((text) => text.slice(1))
+      .join('')}${target} ${code.noted} ${at('同じ節').join('')}`,
     headings: [{ depth: 2, text: heading.slice(3), anchor: '手順', offset: before.length }],
   };
 }
@@ -195,7 +232,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      'どんな書き方でも、節を使うのは、識別子が節にあり、指定した日付・期間の種類ごとに、同じ値のどれかが節にあるか、その種類の値がノートのどこにもないとき。終わりの追記日は結果を変えない。',
+      'どんな書き方でも、節を使うのは、識別子が節にあり、指定した日付・期間の種類ごとに、同じ値のどれかが節にあるか、その種類と言い切れる値がノートのどこにもないとき。条件のある言葉では、ノートの節の範囲と合わないものは使わない。終わりの追記日は結果を変えない。',
     authority: '#252 の改善方針と完了条件、#31 の識別子の照合',
     limits: '漢数字と 1 桁の値は対象外。添付ファイルの照合は semantic-contract.ts が確かめる。',
   },
@@ -208,7 +245,11 @@ oracleProperty({
       const wanted = asked.filter((v) => v.kind === kind).map((v) => v.value);
       const same = noted.filter((n) => n.value.kind === kind);
       const inSection = same.some((n) => n.place !== 'ほかの節' && wanted.includes(n.value.value));
-      return inSection || same.length === 0;
+      const other = same.some(
+        ({ value: { unsure: where }, place }) =>
+          where === undefined || (where === '題以外' && place === '題'),
+      );
+      return inSection || !other;
     }),
   driver: (input, observe) => {
     let result: unknown;
@@ -216,7 +257,11 @@ oracleProperty({
       const note = noteOf(input);
       const chunk = embeddingChunks(note).find((c) => c.text.includes(target));
       if (chunk === undefined) throw new Error('探す節がない');
-      result = chunkChecker(note, semanticConditionsOf(input.query))(chunk);
+      const conditions = semanticConditionsOf(input.query);
+      const usable = chunkChecker(note, conditions);
+      const conditional = conditions.identifiers.length + conditions.times.length > 0;
+      const elsewhere = usable({ start: chunk.start, end: chunk.end + 1 });
+      result = elsewhere === conditional ? '範囲の外の答えが違う' : usable(chunk);
     } catch (error) {
       result = { error: String(error) };
     }
@@ -225,5 +270,81 @@ oracleProperty({
   check: (_, trace, expected) => differs('使うか', 'usable', trace[0]?.value, expected) ?? pass,
   calibrations: [
     { name: '使うかどうかが逆', history: { enumerated: 0 }, law: 'usable', corrupt: flip },
+  ],
+});
+
+/** 値の範囲の端と、範囲の外。? は、日付や期間と言い切れない読み方 */
+const readings: [text: string, reading: string][] = [
+  ['1868年', 'year:1868'],
+  ['2099年', 'year:2099'],
+  ['2100年', ''],
+  ['1867年', ''],
+  ['100年', 'years:100'],
+  ['101年', ''],
+  ['元年', ''],
+  ['12月', 'month:12'],
+  ['13月', ''],
+  ['12週間', 'weeks:12'],
+  ['4月31日', 'month:4 day:31 days:31?'],
+  ['4月32日', 'month:4'],
+  ['31日', 'days:31 day:31?'],
+  ['32日', 'days:32'],
+  ['24時', 'hour:24'],
+  ['25時', ''],
+  ['24時間', 'hours:24'],
+  ['15分45秒', 'minutes:15 seconds:45'],
+  ['1949', ''],
+  ['1950', 'year:1950?'],
+  ['2039', 'year:2039?'],
+  ['2040', ''],
+  ['1868/12/31', 'year:1868 month:12 day:31'],
+  ['1867/4/1', ''],
+  ['2099/4/1', 'year:2099 month:4 day:1'],
+  ['2100/4/1', ''],
+  ['2024/0/1', ''],
+  ['2024/13/1', ''],
+  ['2024/4/32', ''],
+  ['2024/4', 'year:2024? month:4?'],
+  ['2024.4.1', 'year:2024? month:4? day:1?'],
+  ['4月10日〜20日', 'month:4 day:10 days:10? day:20 days:20?'],
+  ['4月10日。20日', 'month:4 day:10 days:10? days:20 day:20?'],
+  ['20日〜30日', 'days:20 day:20? days:30 day:30?'],
+  ['5,40日', 'days:5? day:5? days:40'],
+  ['令和元年', 'year:2019'],
+  ['64年度', 'year:1989,2082'],
+  ['100年度', ''],
+];
+
+oracleProperty({
+  id: 'search-time-reading',
+  owns: ['src/domain/time-condition.ts#timesIn', 'src/domain/time-condition.ts#timeOf'],
+  law: {
+    statement:
+      '日付と期間は、暦と時刻にあり得る範囲の値だけを読み、日付や期間と言い切れない書き方は、そうと分かる形で返す。',
+    authority: '#252 の改善方針（日付・期間と識別子を分ける）',
+    limits: '範囲の端と、読み方の種類ごとの代表だけを調べる。',
+  },
+  histories: readings.map(([text, reading]) => ({ text, reading })),
+  label: ({ text }) => text,
+  model: ({ reading }) => reading,
+  driver: ({ text }, observe) => {
+    let result: string;
+    try {
+      result = timesIn(text)
+        .map(({ unit, values, sure }) => `${unit}:${values.join()}${sure ? '' : '?'}`)
+        .join(' ');
+    } catch (error) {
+      result = String(error);
+    }
+    observe('読み方', result);
+  },
+  check: (_, trace, expected) => differs('読み方', 'reading', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '何も読まない',
+      history: { enumerated: 0 },
+      law: 'reading',
+      corrupt: (trace) => trace.map(({ checkpoint }) => ({ checkpoint, value: '' })),
+    },
   ],
 });

@@ -6,7 +6,7 @@
 import { hasIdentifiers, IDENTIFIER_CHARACTER, wholeTermPattern } from './identifier.js';
 import type { NoteHeading } from './note.js';
 import { nextRetryAt } from './retry.js';
-import { meetsTimes, type TimeCondition, timesIn } from './time-condition.js';
+import { meetsTimes, type TimeCondition, timesIn, timesInLabel } from './time-condition.js';
 
 /** 埋め込みに使うモデル。リビジョンはモデルの版（Hugging Face のコミットなど）で、変えたら作り直す */
 export interface EmbeddingModel {
@@ -265,7 +265,7 @@ export function chunkChecker(
   const { title, body } = published;
   const chunks = embeddingChunks(published);
   const bodyTimes = times.length === 0 ? [] : timesIn(body);
-  const noteTimes = [...bodyTimes, ...(times.length === 0 ? [] : timesIn(title))];
+  const noteTimes = [...bodyTimes, ...(times.length === 0 ? [] : timesInLabel(title))];
   return (chunk) => {
     const embedded = chunks.find((c) => c.start === chunk.start && c.end === chunk.end);
     if (embedded === undefined) return false;

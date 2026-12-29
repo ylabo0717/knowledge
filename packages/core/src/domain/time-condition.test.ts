@@ -4,7 +4,9 @@ import { attachmentChecker, semanticConditionsOf, timesIn } from './time-conditi
 const show = (times: { unit: string; values: number[] }[]) =>
   times.map(({ unit, values }) => `${unit}:${values.join()}`);
 const asked = (q: string) => show(semanticConditionsOf(q).times);
-const written = (text: string) => show(timesIn(text));
+/** 日付か期間と言い切れない読み方には ? を付ける */
+const written = (text: string) =>
+  timesIn(text).map(({ unit, values, sure }) => `${unit}:${values.join()}${sure ? '' : '?'}`);
 
 describe('semanticConditionsOf', () => {
   it('終わりの追記日・更新日は、日付の条件にも識別子にもしない（#252）', () => {
@@ -33,6 +35,21 @@ describe('semanticConditionsOf', () => {
 
   it('同じ種類の値は 1 つの条件にまとめ、1 桁の値は条件にしない', () => {
     expect(asked('離婚後200日と３００日、2024年04月1日')).toEqual(['days:200,300', 'year:2024']);
+  });
+
+  it('1 桁と 2 桁の値を並べた言葉は、どちらの値も条件に含める', () => {
+    expect(asked('9月と10月の予定')).toEqual(['month:9,10']);
+  });
+
+  it('日付の範囲の残りを、どのノートにもない識別子にしない', () => {
+    expect(semanticConditionsOf('2024/04/01-2024/04/30 の売上')).toEqual({
+      identifiers: [],
+      times: [
+        { unit: 'year', values: [2024, 2024] },
+        { unit: 'day', values: [1, 30] },
+      ],
+    });
+    expect(semanticConditionsOf('2024/04/01-30 の売上').identifiers).toEqual(['30']);
   });
 
   it('日付や期間と言い切れない数字は、識別子のまま残す', () => {
@@ -69,8 +86,11 @@ describe('semanticConditionsOf', () => {
 
 describe('timesIn', () => {
   it('暦の年は、書き方と元号によらず西暦の値にする。元号のない年度は、その数字の年があるどの元号でもよい', () => {
-    for (const text of ['2024年', '２０２４ 年度', '令和６年', '棚卸し 2024', '2024版']) {
+    for (const text of ['2024年', '２０２４ 年度', '令和６年']) {
       expect(written(text), text).toEqual(['year:2024']);
+    }
+    for (const text of ['棚卸し 2024', '2024版']) {
+      expect(written(text), text).toEqual(['year:2024?']);
     }
     expect(written('平成31年と令和元年')).toEqual(['year:2019', 'year:2019']);
     expect(written('昭和28年と平成28年')).toEqual(['year:1953', 'year:2016']);
@@ -78,10 +98,12 @@ describe('timesIn', () => {
   });
 
   it('数字だけの日付を読む。日付になり得ない数字は読まない', () => {
-    for (const text of ['2024/4/1', '2024-04-01', '２０２４．４．１']) {
+    for (const text of ['2024/4/1', '2024-04-01', '２０２４/４/１']) {
       expect(written(text), text).toEqual(['year:2024', 'month:4', 'day:1']);
     }
-    expect(written('2024/04')).toEqual(['year:2024', 'month:4']);
+    expect(written('2024.4.1')).toEqual(['year:2024?', 'month:4?', 'day:1?']);
+    expect(written('2024/04')).toEqual(['year:2024?', 'month:4?']);
+    expect(written('2024/04/01-2024/04/30')).toHaveLength(6);
     for (const text of [
       '上限は2000円',
       'ERR_2001 が出る',
@@ -96,8 +118,20 @@ describe('timesIn', () => {
   });
 
   it('時点と長さを分け、別の語が続いても単位を読む', () => {
-    expect(written('3月31日時点、4月10日付')).toEqual(['month:3', 'day:31', 'month:4', 'day:10']);
-    expect(written('10日程度、１８０日、1,180日')).toEqual(['days:10', 'days:180', 'days:1180']);
+    expect(written('3月31日時点、4月10日付')).toEqual([
+      'month:3',
+      'day:31',
+      'days:31?',
+      'month:4',
+      'day:10',
+      'days:10?',
+    ]);
+    expect(written('10日程度、１８０日、1,180日')).toEqual([
+      'days:10',
+      'day:10?',
+      'days:180',
+      'days:1180',
+    ]);
     expect(written('10年間、12か月、12週間、24時間')).toEqual([
       'years:10',
       'months:12',
@@ -109,13 +143,39 @@ describe('timesIn', () => {
   });
 
   it('並べた数は、最後の数の単位で読む', () => {
-    expect(written('5,7,14,28日ごと')).toEqual(['days:5', 'days:7', 'days:14', 'days:28']);
-    expect(written('10〜20日')).toEqual(['days:10', 'days:20']);
+    expect(written('5,7,45日ごと')).toEqual(['days:5?', 'day:5?', 'days:7?', 'day:7?', 'days:45']);
+    expect(written('10〜20時間')).toEqual(['hours:10?', 'hours:20']);
   });
 
-  it('同じ文字がどれだけ続いても、読み終える', () => {
-    for (const text of ['1,'.repeat(5000), '1 '.repeat(5000), '9'.repeat(10000)]) {
-      expect(timesIn(text)).toEqual([]);
+  it('「4月10日〜20日」の終わりも、暦の日と読む', () => {
+    for (const text of ['4月10日〜20日', '4月10日から 20日', '4月10・20日']) {
+      expect(written(text), text).toContain('day:20');
+    }
+  });
+
+  it('URL とリンクの宛先の日付は読まない', () => {
+    expect(written('[手順](https://example.com/2023/04/01/x)、](/a/2023/4/1) 2024年')).toEqual([
+      'year:2024',
+    ]);
+  });
+
+  it('数や日付がどれだけ続いても、文字の数に比例する手間で読み終える', () => {
+    // 2 乗の手間がかかる書き方なら、この長さでは数分から数時間かかり、テストの時間の上限で落ちる
+    const length = 500_000;
+    for (const [piece, last] of [
+      ['1,', '日'],
+      ['1、', '日'],
+      ['1〜 ', '日'],
+      ['111,', '日'],
+      ['1 ', '日'],
+      ['9', '日'],
+      ['　', '日'],
+      ['4月10日、180日で終わる。', ''],
+      ['2023-', ''],
+      ['](https://', ''],
+    ] as const) {
+      const text = `あ${piece.repeat(length / piece.length)}${last}`;
+      expect(timesIn(text).length, piece).toBeLessThan(length);
     }
   });
 });
@@ -127,5 +187,19 @@ describe('attachmentChecker', () => {
       attachmentChecker(file, [{ unit: 'days', values: [value] }])(excerpt);
     expect(meets(800, '800日まで')).toBe(false);
     expect(meets(1800, '保存は1,800日まで')).toBe(true);
+  });
+
+  it('ファイル名の年は、_ でつないでいても読む', () => {
+    const conditions = [{ unit: 'year' as const, values: [2024] }];
+    for (const [filename, expected] of [
+      ['議事録_2023年.docx', false],
+      ['report_2023.pdf', false],
+      ['2023_報告.pdf', false],
+      ['report_2024.pdf', true],
+      ['report.pdf', true],
+    ] as const) {
+      const file = { title: '資料', body: '', filename, text: '議事録' };
+      expect(attachmentChecker(file, conditions)('議事録'), filename).toBe(expected);
+    }
   });
 });

@@ -505,11 +505,9 @@ export class PostgresSemanticIndex implements SemanticIndex {
       .select({
         noteId: searchDocuments.noteId,
         revision: searchDocuments.revision,
-        attachment: {
-          attachmentId: attachmentChunks.attachmentId,
-          filename: searchAttachments.filename,
-          text: attachmentChunks.text,
-        },
+        attachmentId: attachmentChunks.attachmentId,
+        filename: searchAttachments.filename,
+        idx: attachmentChunks.idx,
         distance: sql<number>`${distance}`,
       })
       .from(searchDocuments)
@@ -527,29 +525,52 @@ export class PostgresSemanticIndex implements SemanticIndex {
         attachmentChunks.idx,
       );
     type Candidate = (typeof candidates)[number];
-    const keyOf = ({ noteId, attachment }: Candidate) => `${noteId}/${attachment.attachmentId}`;
+    const keyOf = ({ noteId, attachmentId }: Candidate) => `${noteId}/${attachmentId}`;
+    /** 読んだ節の文字。ファイルの ID と節の番号で引く */
+    const texts = new Map<string, string>();
+    const textKey = (chunk: { attachmentId: string; idx: number }) =>
+      `${chunk.attachmentId}/${chunk.idx}`;
     const found = await firstOfEachNote(candidates, q.limit, keyOf, async (batch) => {
-      const [documents, files] = await Promise.all([
+      const ids = [...new Set(batch.map((c) => c.attachmentId))];
+      const [documents, files, excerpts] = await Promise.all([
         this.documentsOf(batch.map((c) => c.noteId)),
         this.db
           .select()
           .from(searchAttachments)
+          .where(inArray(searchAttachments.attachmentId, ids)),
+        this.db
+          .select({
+            attachmentId: attachmentChunks.attachmentId,
+            idx: attachmentChunks.idx,
+            text: attachmentChunks.text,
+          })
+          .from(attachmentChunks)
           .where(
-            inArray(
-              searchAttachments.attachmentId,
-              batch.map((c) => c.attachment.attachmentId),
+            and(
+              eq(attachmentChunks.generation, q.generation),
+              inArray(attachmentChunks.attachmentId, ids),
             ),
           ),
       ]);
+      for (const excerpt of excerpts) texts.set(textKey(excerpt), excerpt.text);
       return batch.flatMap((c) => {
         const document = documents.find((d) => d.noteId === c.noteId);
-        const file = files.find((f) => f.attachmentId === c.attachment.attachmentId);
+        const file = files.find((f) => f.attachmentId === c.attachmentId);
         if (document?.revision !== c.revision || file === undefined) return [];
         const meets = attachmentChecker({ ...document, ...file }, q.times ?? []);
-        return [[keyOf(c), (each: Candidate) => meets(each.attachment.text)] as const];
+        const check = (each: Candidate) => {
+          const text = texts.get(textKey(each));
+          return text !== undefined && meets(text);
+        };
+        return [[keyOf(c), check] as const];
       });
     });
-    return found.map(({ distance: d, ...hit }) => ({ ...hit, similarity: 1 - Number(d) }));
+    return found.map(({ noteId, revision, attachmentId, filename, idx, distance: d }) => ({
+      noteId,
+      revision,
+      attachment: { attachmentId, filename, text: texts.get(textKey({ attachmentId, idx })) ?? '' },
+      similarity: 1 - Number(d),
+    }));
   }
 
   /** 添付ファイルの節を探す条件。識別子は、ファイル名か節の文字に識別子全体で含むか */
