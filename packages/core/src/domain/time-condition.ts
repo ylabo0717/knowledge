@@ -113,8 +113,8 @@ const OPEN = new RegExp(
 const OPEN_BEFORE = /[〜～~][ \u3000]*$/u;
 /** 長さの後ろに続けば、割合（「1日1回」「1時間あたり」） */
 const RATE = new RegExp(`^${S}(?:${D}|あたり|当たり|につき)`, 'u');
-/** 長さの後ろに続けば、上限か下限（「6か月以上」）。探す言葉では条件に残し、ノートでは、ほかの長さも指すので違う値とはみなさない */
-const LIMIT = new RegExp(`^間?${S}(?:以上|以下|以内|未満|超|を超え|まで)`, 'u');
+/** 長さの後ろに続けば、下限（「6か月以上」）。探す言葉では条件に残し、ノートでは、もっと長いものも指すので違う値とはみなさない */
+const MINIMUM = new RegExp(`^間?${S}(?:以上|超|を超え)`, 'u');
 /** 後ろに続けば、暦の値ではなく長さ（「4月10日から20日以内」の 20日） */
 const LENGTH = /^[ \u3000]*(?:間|以内|以上|以下|未満|前|後|保[存管証])/u;
 
@@ -345,13 +345,13 @@ export function timesInText(text: string, times = timesIn(text)): WrittenTime[] 
     // どちらも出た順なので、読み終えた注記には戻らない
     while (note !== undefined && note.index + note[0].length < time.end) note = notes.next().value;
     const noted = note !== undefined && time.start >= note.index;
-    return { ...time, sure: time.sure && !noted, vague: time.vague || isLimit(text, time) };
+    return { ...time, sure: time.sure && !noted, vague: time.vague || isMinimum(text, time) };
   });
 }
 
-/** 上限か下限の長さか */
-const isLimit = (text: string, time: WrittenTime) =>
-  !isPoint(time) && LIMIT.test(text.slice(time.end));
+/** 下限の長さか */
+const isMinimum = (text: string, time: WrittenTime) =>
+  !isPoint(time) && MINIMUM.test(text.slice(time.end));
 
 /** 番号のある名前（「Windows Server 2019」「エラー 2001」）の終わり */
 const NAME_END = /(?:[A-Za-z]|エラー|コード|ポート|番号?|上限|最大|定員)[ \u3000]*$/u;
