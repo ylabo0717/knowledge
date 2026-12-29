@@ -708,6 +708,69 @@ oracleProperty({
 });
 
 oracleProperty({
+  id: 'pending-note-history',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '作成の応答を待つ間に次の画面を準備しても、既存のノートでは本文と履歴を保ち、作成したノートに戻ればその本文と編集先を表示する。',
+    authority: 'editor-session.ts の newNoteAtEntry と autosave.test.ts の editPathOnceCreated',
+    limits: '同じタブで非表示の画面を描いた後に作成が完了する。Next.js のページ取得は含めない。',
+  },
+  histories: ['既存のノートへ移る', '作ったノートに戻る'] as const,
+  label: (history) => history,
+  model: (history) =>
+    history === '既存のノートへ移る'
+      ? { 本文: '既存の本文', 作成要求: 1, 編集先: true, 履歴: '一覧から' }
+      : { 本文: '作成中', 作成要求: 1, 編集先: true },
+  driver: async (history, observe) => {
+    const { root, render, view, close } = page();
+    const existing = { ...BLANK, id: `n-${++notes}`, markdown: '既存の本文' };
+    const created = { ...BLANK, id: `n-${++notes}`, markdown: '作成中' };
+    const next = history === '既存のノートへ移る' ? existing : null;
+    let answer = () => {};
+    const response = new Promise<NoteDraft>((resolve) => {
+      answer = () => resolve(created);
+    });
+    api.create.mockReset().mockReturnValue(response);
+    api.getDraft.mockReset().mockResolvedValue(created);
+    let result: unknown;
+    try {
+      window.history.replaceState(null, '', '/notes/new');
+      await render(true);
+      await act(async () => view()?.dispatch({ changes: { from: 0, insert: '作成中' } }));
+      await act(async () => root.render(null));
+      await render(false, 'u', next);
+      const 作成要求 = api.create.mock.calls.length;
+      await act(async () => answer());
+      if (next) window.history.pushState({ from: '一覧から' }, '', `/notes/${next.id}/edit`);
+      await render(true, 'u', next);
+      result = {
+        作成要求,
+        本文: view()?.state.doc.toString(),
+        編集先: window.location.pathname === `/notes/${(next ?? created).id}/edit`,
+        ...(next && { 履歴: window.history.state?.from }),
+      };
+    } catch (error) {
+      result = { 例外: String(error) };
+    } finally {
+      answer();
+      await close();
+    }
+    observe('移動後', result);
+  },
+  check: (_, trace, expected) =>
+    differs('移動後', '本文と編集先の履歴', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '新しい原稿の本文を表示する',
+      history: { enumerated: '既存のノートへ移る' },
+      law: '本文と編集先の履歴',
+      corrupt: change('移動後', { 本文: '作成中' }),
+    },
+  ],
+});
+
+oracleProperty({
   id: 'seeded-note-history',
   owns: ['app/notes/note-editor.tsx#Editor'],
   law: {
