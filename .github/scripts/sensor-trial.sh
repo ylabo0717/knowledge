@@ -12,6 +12,7 @@ phase=prepare
 cleanup() {
   local status=$?
   if $started; then sudo systemctl stop knowledge-sensor || status=1; fi
+  # コマンドの引数やファイル名を含む生ログは VM の外に持ち出さず、失敗した場合も消す
   rm -rf "$dir"
   if ((status != 0)); then echo "::error::試験失敗 ($phase)"; fi
   exit "$status"
@@ -25,6 +26,7 @@ cd "$dir/repo"
 
 start_sensor() {
   phase=download
+  # 公式 Action は展開前に本体を照合しないため、配布元の CPU ごとのハッシュをここに固定する
   case "$RUNNER_ARCH" in
     X64) arch=amd64; digest=686ecaf159ff9f81d9b10ca582b8745cf99b9fe868e581f1098f684b7a2c85cd ;;
     ARM64) arch=arm64; digest=363708e7cfd67fd124baa99eb34b64adca8cebe3557f55f04c19abced976e3e4 ;;
@@ -39,6 +41,7 @@ start_sensor() {
   chmod 700 "$sensor"
 
   phase=start
+  # 配布元で変わる標準ルールは取得しない。両方の VM で同じ処理を最後まで測るため、遮断せずに記録する
   cat > "$dir/config.yaml" <<'YAML'
 monitor_mode: true
 disable_baseline_rules: true
@@ -57,6 +60,7 @@ rule_sets:
         condition: remote_ip == "127.0.0.1" && remote_port == 17328
         action: detect
 YAML
+  # テストの通信はそのままにして、エージェントだけを外部のネットワークから切り離す
   sudo systemd-run --quiet --collect --unit=knowledge-sensor \
     -p NoNewPrivileges=yes -p PrivateNetwork=yes -p StandardOutput=null -p StandardError=null \
     "$sensor" agent start --provider github --runner machine --socket "$socket"

@@ -1,4 +1,5 @@
 name: cicd-sensor の比較
+# 試験には root 権限が要る。PR の検査に混ぜず、オーナーが main から試すときに限る
 on:
   workflow_dispatch:
 
@@ -16,6 +17,7 @@ jobs:
       max-parallel: 4
       matrix:
         sample: [1, 2, 3, 4, 5]
+        # ubuntu-slim は共有 VM のコンテナでセンサーの対象外。使い捨ての VM だけで比べる
         runner: [ubuntu-latest, ubuntu-26.04-arm]
         mode: [control, sensor]
     runs-on: ${{ matrix.runner }}
@@ -23,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # 後で起動するセンサーやインストール処理に checkout の認証情報を残さない
           persist-credentials: false
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
       - name: 依存の取得とロガーのテスト、模擬操作
