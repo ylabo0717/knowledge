@@ -720,8 +720,8 @@ oracleProperty({
   label: (history) => history,
   model: (history) =>
     history === '既存のノートへ移る'
-      ? { 本文: '既存の本文', 編集先: true, 履歴: '一覧から' }
-      : { 本文: '作成中', 編集先: true },
+      ? { 本文: '既存の本文', 作成要求: 1, 編集先: true, 履歴: '一覧から' }
+      : { 本文: '作成中', 作成要求: 1, 編集先: true },
   driver: async (history, observe) => {
     const { root, render, view, close } = page();
     const existing = { ...BLANK, id: `n-${++notes}`, markdown: '既存の本文' };
@@ -740,10 +740,12 @@ oracleProperty({
       await act(async () => view()?.dispatch({ changes: { from: 0, insert: '作成中' } }));
       await act(async () => root.render(null));
       await render(false, 'u', next);
+      const 作成要求 = api.create.mock.calls.length;
       await act(async () => answer());
       if (next) window.history.pushState({ from: '一覧から' }, '', `/notes/${next.id}/edit`);
       await render(true, 'u', next);
       result = {
+        作成要求,
         本文: view()?.state.doc.toString(),
         編集先: window.location.pathname === `/notes/${(next ?? created).id}/edit`,
         ...(next && { 履歴: window.history.state?.from }),
