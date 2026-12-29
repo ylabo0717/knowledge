@@ -1099,33 +1099,66 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
                 return restoreNote(deps, viewer, id);
             }
           };
-          const results = await inOrder(id, run(first, 1), run(second, 2), run(third, 3));
-
-          let deletedAt: Date | null = null;
-          let kept = 0;
-          const draft = () => ({ body: body(kept), version: kept === 0 ? 0 : 1 });
-          const events: string[] = [];
-          const expected = [first, second, third].map((operation, index) => {
-            if (operation === '戻す') {
-              if (deletedAt) events.push('note.restored');
-              deletedAt = null;
-              return { kind: 'restored', draft: draft() };
-            }
-            if (deletedAt) return { kind: 'not_found' };
-            if (operation === 'ゴミ箱へ') {
-              deletedAt = at;
-              events.push('note.trashed');
-              return { kind: 'trashed' };
-            }
-            if (kept !== 0) return { kind: 'conflict', current: draft() };
-            kept = index + 1;
-            return { kind: 'updated', draft: draft() };
-          });
-          expect(results).toMatchObject(expected);
+          const projected =
+            (operation: Operation, index: number) => async (notes: PostgresNoteRepository) => {
+              const result = await run(operation, index)(notes);
+              const current =
+                'draft' in result ? result.draft : 'current' in result ? result.current : null;
+              return current
+                ? { kind: result.kind, body: current.body, version: current.version }
+                : { kind: result.kind };
+            };
+          const results = await inOrder(
+            id,
+            projected(first, 1),
+            projected(second, 2),
+            projected(third, 3),
+          );
           const rows = await rowsOf(id);
-          expect(rows.note).toMatchObject({ ...draft(), deletedAt });
-          expect(rows.events.map((event) => event.type).toSorted()).toEqual(events.toSorted());
-          expect(await repository.usedAttachmentIds(files)).toEqual([files[kept]]);
+          const actual = {
+            results,
+            note: {
+              body: rows.note?.body,
+              version: rows.note?.version,
+              deletedAt: rows.note?.deletedAt,
+            },
+            events: rows.events.map((event) => event.type).toSorted(),
+            files: await repository.usedAttachmentIds(files),
+          };
+          function serial(order: number[]) {
+            let deletedAt: Date | null = null;
+            let kept = 0;
+            const draft = () => ({ body: body(kept), version: kept === 0 ? 0 : 1 });
+            const events: string[] = [];
+            const expected = order.map((index) => {
+              const operation = [first, second, third][index];
+              if (operation === '戻す') {
+                if (deletedAt) events.push('note.restored');
+                deletedAt = null;
+                return { kind: 'restored', ...draft() };
+              }
+              if (deletedAt) return { kind: 'not_found' };
+              if (operation === 'ゴミ箱へ') {
+                deletedAt = at;
+                events.push('note.trashed');
+                return { kind: 'trashed' };
+              }
+              if (kept !== 0) return { kind: 'conflict', ...draft() };
+              kept = index + 1;
+              return { kind: 'updated', ...draft() };
+            });
+
+            return {
+              results: [0, 1, 2].map((index) => expected[order.indexOf(index)]),
+              note: { ...draft(), deletedAt },
+              events: events.toSorted(),
+              files: [files[kept]],
+            };
+          }
+          // 先頭が行を書き換えると、後続は新しい行でロックを取り直す。応答と残った内容をまとめて一つの順と照合する。
+          const allowed = [serial([0, 1, 2])];
+          if (first !== '戻す') allowed.push(serial([0, 2, 1]));
+          expect(allowed).toContainEqual(actual);
         },
       );
 
