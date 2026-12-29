@@ -4,7 +4,7 @@ import { deleteBook } from './books.js';
 
 const histories = (['本人', 'ほかの人'] as const).flatMap((actor) =>
   (['private', 'public'] as const).flatMap((visibility) =>
-    (['変更なし', '確認後', '削除直前', '削除済み'] as const).map((change) => ({
+    (['変更なし', '確認後', '削除直前', '削除済み', '同時削除'] as const).map((change) => ({
       actor,
       visibility,
       change,
@@ -23,7 +23,7 @@ oracleProperty({
   histories,
   label: ({ actor, visibility, change }) => [actor, visibility, change].join('・'),
   model: ({ actor, visibility, change }) => {
-    const absent = change === '削除済み';
+    const absent = change === '削除済み' || (change === '同時削除' && actor === '本人');
     const kind = absent
       ? 'not_found'
       : actor === 'ほかの人'
@@ -53,6 +53,7 @@ oracleProperty({
     const books: BookRepository = {
       findById: async (id) => (present && id === book.id ? book : null),
       delete: async (id, ownerId, version) => {
+        if (change === '同時削除') present = false;
         const current = change === '削除直前' ? 3 : book.version;
         if (id !== book.id || ownerId !== book.owner.id || version !== current || !present)
           return false;

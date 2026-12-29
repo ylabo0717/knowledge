@@ -77,6 +77,7 @@ async function BookView({ params }: { params: Params }) {
             {t('edit')}
           </Link>
           <ClientMessages names={['DeleteBook']}>
+            {/* 版が変わったら、前の版で開いていた削除確認を閉じる。 */}
             <DeleteBookButton
               key={book.version}
               version={book.version}

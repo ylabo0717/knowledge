@@ -333,9 +333,6 @@ it('保存を待つ間に離れ、保存できたあとに戻ってきたら、�
     });
   await press('保存する');
   expect(button('保存中…')).toBeDefined();
-  expect([...document.querySelectorAll('a')].some((a) => a.textContent === 'キャンセル')).toBe(
-    false,
-  );
   history.pushState(null, '', '/elsewhere');
   await show(book, false);
   await act(async () => answer());

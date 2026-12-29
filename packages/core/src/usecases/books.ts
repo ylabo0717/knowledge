@@ -197,7 +197,9 @@ export async function deleteBook(
   if (book.owner.id !== viewer.userId) return { kind: 'forbidden' };
   if (book.version !== version) return { kind: 'conflict' };
   const deleted = await deps.books.delete(id, viewer.userId, book.version);
-  return { kind: deleted ? 'deleted' : 'conflict' };
+  if (deleted) return { kind: 'deleted' };
+  // 同じ版を別の画面から先に消したときは、再確認する本がもうない。
+  return { kind: (await deps.books.findById(id)) === null ? 'not_found' : 'conflict' };
 }
 
 async function readableBook(
