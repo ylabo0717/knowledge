@@ -1,0 +1,33 @@
+name: 編集と検索の変異検査
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  gaps:
+    name: 変異検査 (${{ matrix.package }})
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: packages/core, config: vitest.config.ts }
+          - { package: apps/web, config: vitest.oracle.config.ts }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      - name: 変更行に入れた誤りを検出できるか調べる
+        working-directory: ${{ matrix.package }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          CONFIG: ${{ matrix.config }}
+        run: |
+          pnpm exec oracle-gaps --package . --config "$CONFIG" --diff-base "${BASE:?}" \
+            --seed 1 --out "$RUNNER_TEMP/oracle"
