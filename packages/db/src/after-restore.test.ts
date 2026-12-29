@@ -149,10 +149,21 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     },
   );
 
-  it('復元前の全体設定が未保存なら、同じ利用者がいても公開しない', async () => {
-    for (const { sql } of [restored, previous]) await addUser(sql, ALICE, 'alice');
+  it.each([
+    { reason: '全体設定が未保存', user: ALICE, settings: 'missing' },
+    { reason: '公開設定の列がない旧版', user: ALICE, settings: 'legacy' },
+    { reason: '同じユーザー名でも利用者の ID が異なる別サイト', user: BOB, settings: 'public' },
+  ])('復元前の DB が「$reason」なら、メールアドレスを公開しない', async ({ user, settings }) => {
+    await addUser(restored.sql, ALICE, 'alice');
     await restored.sql`insert into site_settings (default_editor_mode, updated_at, show_profile_email) values ('live', now(), true)`;
-    await run(previous);
+    await addUser(previous.sql, user, 'alice');
+    if (settings === 'legacy') {
+      await previous.sql`alter table site_settings drop column show_profile_email`;
+      await previous.sql`insert into site_settings (default_editor_mode, updated_at) values ('live', now())`;
+    } else if (settings === 'public') {
+      await previous.sql`insert into site_settings (default_editor_mode, updated_at, show_profile_email) values ('live', now(), true)`;
+    }
+    expect(await run(previous)).toHaveProperty('非公開にしたメールアドレスの設定', 1);
     expect(await restored.sql`select show_profile_email from site_settings`).toEqual([
       { show_profile_email: false },
     ]);
