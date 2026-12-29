@@ -85,6 +85,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { alias, union } from 'drizzle-orm/pg-core';
+import { keepAttachments } from '../attachments/postgres.js';
 import { transferPublicBooks } from '../books/postgres.js';
 import { lockCommentVersion } from '../comments/postgres.js';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
@@ -372,6 +373,10 @@ async function replaceAttachments(
   );
   if (rows.length === 0) return;
   await tx.insert(noteAttachments).values(rows);
+  await keepAttachments(
+    tx,
+    rows.map((row) => row.attachmentId),
+  );
 }
 
 /** 本文に新しく入ったファイルを、書き入れた人（newAttachmentWriters）と一緒に記録する */
@@ -389,6 +394,7 @@ async function insertRevisions(tx: Tx, rows: ReturnType<typeof revisionRow>[]) {
   const used = rows.flatMap(({ id: revisionId, body }) =>
     attachmentIdsIn(body).map((attachmentId) => ({ revisionId, attachmentId })),
   );
+  // 版に写すのは保存前後の下書き。添付の未使用日時は下書きを書く replaceAttachments で解除する。
   if (used.length > 0) await tx.insert(revisionAttachments).values(used);
 }
 

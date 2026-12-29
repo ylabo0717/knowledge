@@ -1,5 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { AuditEntry, SettingGroupRepository, SettingGroups } from '@knowledge/core';
+import {
+  type AuditEntry,
+  attachmentIdsIn,
+  type SettingGroupRepository,
+  type SettingGroups,
+} from '@knowledge/core';
 import { uuidV7Ids } from '../ids/uuidv7.js';
 import type { MemoryUserRepository } from '../users/memory.js';
 
@@ -21,6 +26,10 @@ export class MemorySettingGroupRepository implements SettingGroupRepository {
   ): Promise<boolean> {
     if (!isDeepStrictEqual(this.groups[name] ?? null, base)) return false;
     this.groups[name] = structuredClone(value);
+    if (name === 'siteGuide' && 'texts' in value) {
+      const ids = Object.values(value.texts).flatMap((text) => attachmentIdsIn(text.markdown));
+      for (const file of ids) this.users.storageCleanups.unusedSince.delete(file);
+    }
     this.users.audits.push({ id: uuidV7Ids.newId(), ...audit });
     return true;
   }

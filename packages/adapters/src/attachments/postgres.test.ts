@@ -1,8 +1,11 @@
 import { schema } from '@knowledge/db';
 import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
-import { afterAll, beforeAll, describe } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PostgresCommentRepository } from '../comments/postgres.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
+import { PostgresNoteRepository } from '../notes/postgres.js';
 import { PostgresEventOutbox } from '../outbox/postgres.js';
+import { PostgresSettingGroupRepository } from '../setting-groups/postgres.js';
 import { PostgresStorageCleanupRepository } from '../storage-cleanups/postgres.js';
 import { describeAttachmentRepository } from './contract.js';
 import { PostgresAttachmentRepository } from './postgres.js';
@@ -47,5 +50,104 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       outbox: new PostgresEventOutbox(testDb.db),
       cleanups: new PostgresStorageCleanupRepository(testDb.db),
     };
+  });
+  it('未使用の確認後に保存された原稿・コメント・案内の添付を、古い候補一覧で消さない', async () => {
+    const ownerId = uuidV7Ids.newId();
+    await testDb.db.insert(schema.users).values({
+      id: ownerId,
+      email: `${ownerId}@example.com`,
+      handle: `u-${ownerId}`,
+      displayName: '書き手',
+    });
+    const files = new PostgresAttachmentRepository(testDb.db);
+    const cleanups = new PostgresStorageCleanupRepository(testDb.db);
+    const notes = new PostgresNoteRepository(testDb.db);
+    const start = new Date('2026-12-01T00:00:00Z');
+    const at = new Date('2026-12-02T00:00:00Z');
+    const used = uuidV7Ids.newId();
+    const unused = uuidV7Ids.newId();
+    const posted = uuidV7Ids.newId();
+    const edited = uuidV7Ids.newId();
+    const guide = uuidV7Ids.newId();
+    const ids = [used, posted, edited, guide, unused];
+    for (const id of ids) {
+      const storageKey = `attachments/${id}`;
+      await cleanups.reserve(storageKey, start);
+      expect(
+        await files.create({
+          id,
+          storageKey,
+          uploaderId: ownerId,
+          filename: 'a.png',
+          contentType: 'image/png',
+          size: 123,
+          sha256: 'ab'.repeat(32),
+          imageSize: { width: 1, height: 1 },
+          createdAt: start,
+        }),
+      ).toBe(true);
+    }
+    await files.recordUsage({ used: [], unused: ids }, start);
+    expect(await notes.usedAttachmentIds(ids)).toEqual([]);
+    const noteId = uuidV7Ids.newId();
+    const body = `![図](/files/${used}/a.png)`;
+    await notes.create({
+      id: noteId,
+      ownerId,
+      authorType: 'human',
+      title: '手順',
+      tags: [],
+      emoji: null,
+      aiGenerated: false,
+      body,
+      visibility: 'public',
+      at,
+      history: { kind: 'session' },
+      events: [],
+      idempotency: null,
+    });
+    expect(await notes.findDraft(noteId)).toMatchObject({ body });
+    const comments = new PostgresCommentRepository(testDb.db);
+    const add = (id: string, text: string) =>
+      comments.add({
+        id,
+        noteId,
+        parentId: null,
+        authorId: ownerId,
+        authorType: 'human',
+        body: text,
+        html: '',
+        mentionedUserIds: [],
+        quote: null,
+        at,
+        idempotency: null,
+      });
+    expect(await add(uuidV7Ids.newId(), `/files/${posted}/a.png`)).toMatchObject({ kind: 'added' });
+    const commentId = uuidV7Ids.newId();
+    await add(commentId, '元の文');
+    expect(
+      await comments.edit(commentId, {
+        body: `/files/${edited}/a.png`,
+        html: '',
+        mentionedUserIds: [],
+        at,
+        baseEditedAt: null,
+      }),
+    ).toMatchObject({ kind: 'edited' });
+    const settings = new PostgresSettingGroupRepository(testDb.db);
+    const ja = { markdown: `/files/${guide}/a.png`, html: '', updatedAt: at.toISOString() };
+    expect(
+      await settings.update(
+        'siteGuide',
+        { texts: { ja }, files: [{ attachmentId: guide, writerId: ownerId }] },
+        null,
+        { action: 'settings.site_guide_changed', at, actorId: ownerId, targetId: null, detail: '' },
+      ),
+    ).toBe(true);
+    await files.recordUsage({ used: [], unused: ids }, at);
+    expect(await files.deleteUnused(ids, start, at)).toBe(1);
+    expect(await files.findById(used)).toMatchObject({ id: used });
+    expect(await files.findById(unused)).toBeNull();
+    expect(await cleanups.claimDue(at, at)).toBe(`attachments/${unused}`);
   });
 });

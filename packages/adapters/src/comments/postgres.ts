@@ -1,5 +1,6 @@
 import {
   type Attachment,
+  attachmentIdsIn,
   attachmentPath,
   type CommentAddResult,
   type CommentEdit,
@@ -28,6 +29,7 @@ import {
   type SQL,
   sql,
 } from 'drizzle-orm';
+import { keepAttachments } from '../attachments/postgres.js';
 import { isUuid } from '../ids/uuidv7.js';
 import { outboxRow } from '../outbox/postgres.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
@@ -176,6 +178,7 @@ export class PostgresCommentRepository implements CommentRepository {
           );
         return { kind: 'exists', ...existing };
       }
+      await keepAttachments(tx, attachmentIdsIn(comment.body));
       await tx
         .insert(outboxEvents)
         .values(
@@ -233,6 +236,7 @@ export class PostgresCommentRepository implements CommentRepository {
       const [row] = await select(tx, and(eq(comments.id, id), isNull(deletedAt)));
       if (row === undefined) return null;
       if (edited.length === 0) return { kind: 'changed', current: row };
+      await keepAttachments(tx, attachmentIdsIn(row.body));
       if (row.mentionedUserIds.length > 0) {
         await tx
           .insert(outboxEvents)

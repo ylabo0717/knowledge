@@ -1122,6 +1122,21 @@ describe('GET /files/{id}/{ファイル名}', () => {
     await expectProblem(await s.app.request(url, { headers: bob }), 404, 'NOT_FOUND');
   });
 
+  it('未使用の記録後、削除直前に保存した下書きの添付は読める', async () => {
+    const s = setup();
+    const alice = s.user('alice').token(['notes:read', 'notes:write']);
+    const url = await s.uploaded(alice);
+    expect(await s.clean()).toBe(0);
+    s.setNow(new Date(now.getTime() + 86_400_000));
+    const remove = s.attachments.deleteUnused.bind(s.attachments);
+    s.attachments.deleteUnused = async (...args) => {
+      await s.createNote(alice, { title: '手順', markdown: `![図](${url})` });
+      return remove(...args);
+    };
+    expect(await s.clean()).toBe(0);
+    expect((await s.app.request(url, { headers: alice })).status).toBe(200);
+  });
+
   it('ゴミ箱の添付は整理しても残り、戻すと元の読者が読める。完全削除後は未使用になってから24時間で消える', async () => {
     const s = setup();
     const owner = s.user('alice');

@@ -34,6 +34,18 @@ import { ownerColumns, toOwner } from '../users/owner.js';
 
 const { attachments, attachmentPreviews, attachmentVariants, outboxEvents, users } = schema;
 
+/** 保存が先なら、整理が古い候補を使っても deleteUnused の期限に当たらないようにする。 */
+export async function keepAttachments(tx: Pick<Db, 'select' | 'update'>, ids: string[]) {
+  if (!ids.length) return;
+  const used = tx
+    .select({ id: attachments.id })
+    .from(attachments)
+    .where(and(inArray(attachments.id, ids), isNotNull(attachments.unusedSince)))
+    .orderBy(asc(attachments.id))
+    .for('update');
+  await tx.update(attachments).set({ unusedSince: null }).where(inArray(attachments.id, used));
+}
+
 /** 中身を読む種類（中核の READABLE_CONTENT_TYPES）か */
 const readable = inArray(attachments.contentType, [...READABLE_CONTENT_TYPES]);
 
@@ -406,10 +418,7 @@ export class PostgresAttachmentRepository implements AttachmentRepository {
     { used, unused }: { used: string[]; unused: string[] },
     at: Date,
   ): Promise<void> {
-    await this.db
-      .update(attachments)
-      .set({ unusedSince: null })
-      .where(and(inArray(attachments.id, used), isNotNull(attachments.unusedSince)));
+    await keepAttachments(this.db, used);
     await this.db
       .update(attachments)
       .set({ unusedSince: at })
@@ -431,6 +440,7 @@ export class PostgresAttachmentRepository implements AttachmentRepository {
             ),
           ),
         )
+        .orderBy(asc(attachments.id))
         .for('update');
       if (due.length === 0) return 0;
       const dueIds = due.map((r) => r.id);

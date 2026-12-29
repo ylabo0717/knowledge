@@ -1,6 +1,12 @@
-import type { AuditEntry, SettingGroupRepository, SettingGroups } from '@knowledge/core';
+import {
+  type AuditEntry,
+  attachmentIdsIn,
+  type SettingGroupRepository,
+  type SettingGroups,
+} from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import { and, eq } from 'drizzle-orm';
+import { keepAttachments } from '../attachments/postgres.js';
 import { auditRow } from '../users/audit-row.js';
 
 const { settingGroups, auditLogs } = schema;
@@ -39,6 +45,10 @@ export class PostgresSettingGroupRepository implements SettingGroupRepository {
               .where(and(eq(settingGroups.name, name), eq(settingGroups.value, base)))
               .returning({ name: settingGroups.name });
       if (written.length === 0) return false;
+      if (name === 'siteGuide' && 'texts' in value) {
+        const ids = Object.values(value.texts).flatMap((text) => attachmentIdsIn(text.markdown));
+        await keepAttachments(tx, ids);
+      }
       await tx.insert(auditLogs).values(auditRow(audit));
       return true;
     });
