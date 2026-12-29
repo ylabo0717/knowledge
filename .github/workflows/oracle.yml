@@ -31,3 +31,16 @@ jobs:
         run: |
           pnpm exec oracle-gaps --package . --config "$CONFIG" --diff-base "${BASE:?}" \
             --seed 1 --out "$RUNNER_TEMP/oracle"
+      - name: 見逃した変異を変更行に示す
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: node scripts/oracle-report.mjs "$PACKAGE" "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/oracle/results.json"
+      - name: 変異ごとの結果を残す
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oracle-${{ strategy.job-index }}
+          path: |
+            ${{ runner.temp }}/oracle/results.json
+            ${{ runner.temp }}/oracle/summary.md
+          retention-days: 7
