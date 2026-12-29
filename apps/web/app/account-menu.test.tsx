@@ -84,7 +84,7 @@ it.each([
   expect(hrefs.includes('/admin')).toBe(shown);
 });
 
-it('ログアウトできなかったわけは、次に何かを押すと消える', async () => {
+it('ログアウトできなかったわけは、スクロールやボタンを押した途中では消さず、クリックが確定したら消す', async () => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -105,19 +105,26 @@ it('ログアウトできなかったわけは、次に何かを押すと消え�
     ),
   );
   const alert = () => document.querySelector('[role=alert]')?.textContent;
-  await act(async () => document.querySelector('button')?.click());
+  const menu = document.querySelector('button');
+  await act(async () => menu?.click());
   const logOut = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find((el) =>
     el.textContent?.includes('ログアウト'),
   );
   // エージェントが押すと、人のセッションが切れる
   expect(logOut?.hasAttribute('data-agent-hidden')).toBe(true);
   await act(async () => logOut?.click());
-  expect(alert()).toContain('ログアウトしませんでした');
-  await act(async () =>
-    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })),
-  );
-  expect(alert()).toBeUndefined();
   unregister();
+  expect(alert()).toContain('ログアウトしませんでした');
+  // 画面を指で送るだけなら、まだ知らせを読める
+  for (const type of ['pointerdown', 'pointercancel']) {
+    await act(async () => document.body.dispatchEvent(new MouseEvent(type, { bubbles: true })));
+  }
+  expect(alert()).toContain('ログアウトしませんでした');
+  await act(async () => menu?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
+  expect(alert()).toContain('ログアウトしませんでした');
+  await act(async () => menu?.click());
+  expect(menu?.getAttribute('aria-expanded')).toBe('true');
+  expect(alert()).toBeUndefined();
 });
 
 it('ログアウトすると、保存していない変更があっても止めず、この端末に残した読み位置とお知らせを閉じた記録を消して、ログインの画面へ移る', async () => {

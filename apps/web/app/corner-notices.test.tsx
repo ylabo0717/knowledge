@@ -45,12 +45,12 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-const show = (failure?: string) =>
+const show = (failure?: string, onDismiss = () => {}) =>
   act(async () =>
     root.render(
       <WithMessages>
         <CornerNotices />
-        {failure && <CornerAlert onDismiss={() => {}}>{failure}</CornerAlert>}
+        {failure && <CornerAlert onDismiss={onDismiss}>{failure}</CornerAlert>}
       </WithMessages>,
     ),
   );
@@ -69,10 +69,11 @@ it('残した原稿の知らせが出ている間は、画面の下にその高�
   expect(reserved()).toBe('0px');
 });
 
-it('できなかったわけは、残した原稿の知らせの上に重ねずに並べる。次に押すと消えるので、下の高さは変えない', async () => {
+it('できなかったわけを残した原稿の知らせの上に並べ、下のボタンを隠さないよう両方の高さを空ける', async () => {
   await act(async () => setLeftEditors([{ id: 'n-1', title: '手順書' }]));
   await show();
-  await show('ピン留めできませんでした');
+  const dismiss = vi.fn();
+  await show('ピン留めできませんでした', dismiss);
   resized();
   const alerts = [...document.querySelectorAll('[role=alert]')];
   expect(alerts.map((alert) => alert.textContent)).toEqual([
@@ -82,5 +83,36 @@ it('できなかったわけは、残した原稿の知らせの上に重ねず�
   // 1 つの入れ物だけを画面に固定し、知らせは中で縦に並ぶ
   expect(new Set(alerts.map((alert) => alert.closest('.fixed'))).size).toBe(1);
   expect(alerts.some((alert) => alert.matches('.fixed'))).toBe(false);
+  expect(reserved()).toBe('120px');
+
+  // リンクがクリックを親に伝えなくても、リンクを開く操作と一緒に上の知らせを消す
+  const link = document.querySelector('a');
+  const open = vi.fn((event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  link?.addEventListener('click', open);
+  link?.click();
+  expect(open).toHaveBeenCalledOnce();
+  expect(dismiss).toHaveBeenCalledOnce();
+  await show();
+  resized();
   expect(reserved()).toBe('60px');
+});
+
+it.each([
+  [
+    'マウスの中央のボタンを押す',
+    () => document.dispatchEvent(new MouseEvent('auxclick', { button: 1 })),
+  ],
+  ['キーを打つ', () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }))],
+  ['ブラウザーで戻る', () => window.dispatchEvent(new PopStateEvent('popstate'))],
+] as const)('%sと、できなかったわけが消える', async (_, press) => {
+  await show();
+  const dismiss = vi.fn();
+  await show('ピン留めできませんでした', dismiss);
+  resized();
+  expect(reserved()).toBe('60px');
+  press();
+  expect(dismiss).toHaveBeenCalledOnce();
 });
