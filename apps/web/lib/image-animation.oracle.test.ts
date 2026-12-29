@@ -5,9 +5,11 @@ const histories = [];
 for (const type of ['image/png', 'image/webp']) {
   for (const frames of [0, 1, 4]) {
     for (const padding of [0, 1, 2, 17]) {
-      for (const decoy of [false, true]) histories.push({ type, frames, padding, decoy });
+      for (const decoy of [false, true])
+        histories.push({ type, frames, padding, decoy, truncated: false });
     }
   }
+  histories.push({ type, frames: 1, padding: 3, decoy: false, truncated: true });
 }
 
 oracleProperty({
@@ -23,7 +25,7 @@ oracleProperty({
   histories,
   label: (h) => [h.type, h.frames, h.padding, h.decoy].join('/'),
   model: (h) => h.frames > 0,
-  driver: ({ type, frames, padding, decoy }, observe) => {
+  driver: ({ type, frames, padding, decoy, truncated }, observe) => {
     let result: unknown;
     try {
       const png = type === 'image/png';
@@ -51,7 +53,9 @@ oracleProperty({
           : []),
         chunk(png ? 'IDAT' : 'VP8 ', Buffer.from(decoy ? 'acTLANMFANIM' : 'image')),
       ]);
-      result = animatedImage(type, bytes);
+      // 動きを示すチャンクの先頭だけ届いた場合も、編集できると判断しない。
+      const headerEnd = bytes.indexOf(png ? 'acTL' : 'ANIM') + (png ? 4 : 8);
+      result = animatedImage(type, truncated ? bytes.subarray(0, headerEnd) : bytes);
     } catch (e) {
       result = { threw: String(e) };
     }

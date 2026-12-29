@@ -25,14 +25,20 @@ oracleProperty({
   },
   histories,
   label: ({ first, second, gap, index }) => [first, second, gap.length, index].join('/'),
-  model: ({ first, second, index }) =>
-    index === 0 ? first.slice(1) + '\n\n' + second : first + '\n\n' + second.slice(1),
+  model: ({ first, second, index, gap }) => ({
+    text: index === 0 ? first.slice(1) + '\n\n' + second : first + '\n\n' + second.slice(1),
+    positions: index === 0 ? [first.length] : [first.length + gap.length + second.length],
+  }),
   driver: ({ first, second, gap, index }, observe) => {
     let value: unknown;
     try {
       const state = stateOf(first + gap + second);
       const file = embeddableFiles(state, 0, state.doc.length)[index];
-      value = file && state.update(toggleEmbed(file)).state.doc.toString();
+      const at = index === 0 ? first.length : first.length + gap.length;
+      value = file && {
+        text: state.update(toggleEmbed(file)).state.doc.toString(),
+        positions: embeddableFiles(state, at, at).map((item) => item.to),
+      };
     } catch (error) {
       value = { threw: String(error) };
     }
@@ -72,6 +78,8 @@ for (const text of [
   '',
   '文字',
   '- ![A](/files/01/a.pdf)',
+  '- 説明\n  ![A](/files/01/a.pdf)',
+  '![A](/files/01/a.pdf)\n===',
   '> ![A](/files/01/a.pdf)',
   '前 ![A](/files/01/a.pdf)',
   '![A](/files/01/a.pdf) 後',
