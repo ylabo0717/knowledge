@@ -7,6 +7,7 @@ import {
   canPublish,
   confirmationOf,
   confirmLeave,
+  confirms,
   type Draft,
   forkKeepsDraft,
   newAutosave,
@@ -121,8 +122,8 @@ interface World {
   looking: { since: AutosaveState['note']; current: NoteDraft } | null;
   /** 「最新の内容を読み込む」で読んでいる途中の下書き。since は押したときの手元の内容 */
   loading: { since: Draft; current: NoteDraft } | null;
-  /** 開いている公開の確認が見せている内容と公開先 */
-  dialog: Confirmation | null;
+  /** 開いている公開の確認が見せている内容。公開先は、固定せずいまのものを見せる（publish-dialog.tsx の Session） */
+  dialog: Draft | null;
   /** 確定を押して、まだ公開の要求を送っていないもの */
   pressed: Pressed | null;
   /** 最後に送った公開で、確定した内容 */
@@ -393,8 +394,10 @@ function happen(
       );
     }
     case '公開の確認を開く':
-      return dialog === null && canOpenPublish(screen, NO_ATTACHMENTS)
-        ? only({ type: 'save' }, { dialog: confirmationOf(screen) })
+      // 開いたままの確認を閉じて開き直すか、「いまの内容で確かめ直す」を押すのも、ここに含める
+      return (dialog === null || !confirms(screen, { ...confirmationOf(screen), draft: dialog })) &&
+        canOpenPublish(screen, NO_ATTACHMENTS)
+        ? only({ type: 'save' }, { dialog: screen.draft })
         : null;
     case '公開の確認が、公開中の版を読む':
       return dialog !== null && server.publications.length > 0
@@ -408,16 +411,15 @@ function happen(
         : null;
     case '公開を確定する': {
       if (dialog === null || !canPublish(screen, NO_ATTACHMENTS)) return null;
-      const secrets = secretsToConfirm(screen);
+      // 確かめた内容から変わっていても、画面が描き直してボタンを止める前なら押せる。そのとき警告は出していない
+      const confirmed: Confirmation = { ...confirmationOf(screen), draft: dialog };
+      const secrets = confirms(screen, confirmed) ? secretsToConfirm(screen) : null;
       return {
-        ...only(
-          { type: 'publish', confirmed: dialog, confirmSecrets: secrets !== null },
-          { dialog: null },
-        ),
+        ...only({ type: 'publish', confirmed, confirmSecrets: secrets !== null }),
         pressed: {
-          content: nameOf(dialog.draft),
-          target: targetText(dialog.target),
-          secretsShown: secrets?.findings[0]?.excerpt === dialog.draft.markdown,
+          content: nameOf(dialog),
+          target: targetText(confirmed.target),
+          secretsShown: secrets?.findings[0]?.excerpt === dialog.markdown,
         },
       };
     }
@@ -500,10 +502,12 @@ function apply(world: World, event: AutosaveEvent, step: Transition, pressed?: P
       next.pressed = null;
     }
   }
-  // 手元の内容と、見せているほかの画面・ほかの人の下書きは、この人が見た内容になる
+  // 公開できたら、確認は結果に替わる（断られたときは、確認に戻って押し直せる）
+  if (screen.lastPublish?.kind === 'published' && screen.lastPublish !== world.screen.lastPublish)
+    next.dialog = null;
+  // 手元の内容と、食い違いで見せている下書きは、この人が見た内容になる。ほかの人が編集している間は、書いた中身を見せない
   const { status } = screen;
-  const shown =
-    status.kind === 'conflict' || status.kind === 'beingEdited' ? [nameOf(status.current)] : [];
+  const shown = status.kind === 'conflict' ? [nameOf(status.current)] : [];
   next.seen = [...new Set([...world.seen, nameOf(screen.draft), ...shown])].sort();
   return { world: next, sent };
 }

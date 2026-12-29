@@ -130,6 +130,20 @@ const SCOPES: Scope[] = [
     depth: 8,
   },
   {
+    name: '秘密情報の警告が出てから書き換える',
+    opening: '既存のノート',
+    prefix: [
+      '「甲」と書く',
+      '公開の確認を開く',
+      '公開を確定する',
+      '保存か公開がサーバーに届く',
+      '保存か公開の応答が返る',
+      '保存か公開がサーバーに届く',
+    ],
+    moves: ['「丁」と書く', '「己」と書く', ...NETWORK, '公開の確認を開く', '公開を確定する'],
+    depth: 7,
+  },
+  {
     name: '保存の結果を失ったまま公開する',
     opening: '既存のノート',
     prefix: [
@@ -219,6 +233,7 @@ const REACH: Record<string, (fact: Fact) => boolean> = {
   結果を失った公開が届いていた: ({ announced, move }) =>
     announced !== null && move === '公開中の版の確認が返る',
   秘密情報を確かめて公開した: ({ sent }) => sent?.confirmsSecrets === true,
+  変わった公開先を確かめ直して公開した: ({ sent }) => sent?.target?.startsWith('private:') === true,
   引き継いで続きを書いた: ({ move, label }) => move === '引き継ぎの結果が返る' && label === 'saved',
 };
 
@@ -333,6 +348,17 @@ oracleProperty({
       }),
     },
     {
+      name: '引き継いだら、食い違いを見せずに上書きする',
+      law: '見ていない内容を上書きしない',
+      history: { enumerated: 'ほかの人と交代で書く' },
+      driver: broken((state, event) => {
+        const next = transition(state, event);
+        return event.type === 'tookOver' && next.state.status.kind === 'conflict'
+          ? transition(next.state, { type: 'overwrite' })
+          : next;
+      }),
+    },
+    {
       name: '保存を送っている間に、もう 1 つ送る',
       law: '書き込みは一度に1つ',
       history: { enumerated: '新しいノートを作る' },
@@ -358,6 +384,17 @@ oracleProperty({
           event.type === 'publish' ? { ...event, confirmed: confirmationOf(state) } : event,
         ),
       ),
+    },
+    {
+      name: '本文を書き換えても、前の本文の秘密情報の警告を残す',
+      law: '確かめた内容だけを公開する',
+      history: { enumerated: '秘密情報の警告が出てから書き換える' },
+      driver: broken((state, event) => {
+        const next = transition(state, event);
+        return event.type === 'edited'
+          ? { ...next, state: { ...next.state, secretsFound: state.secretsFound } }
+          : next;
+      }),
     },
     {
       name: '公開中の版があれば、内容を比べずに公開できたとする',
