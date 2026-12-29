@@ -67,6 +67,7 @@ import { draftDiff } from '../../lib/draft-diff';
 import {
   type EditorSession,
   editorSession,
+  markNewNote,
   newNoteAtEntry,
   sessionToContinue,
 } from '../../lib/editor-session';
@@ -588,23 +589,14 @@ function Editor({
     const path = editPathOnceCreated(session.state, window.location.pathname);
     if (path !== null) renameHere(path);
   }, [createdId, session]);
+  // 印が消えたことは知らされないので、依存を渡さず、描くたびに確かめる
+  useEffect(() => markNewNote(session));
   // 同じ画面で次のノートを書いたあとに、戻る・進むで前のノートの URL に来たら、いまの原稿を出さずにそのノートの書く画面を開き直す（editsOtherNote）。
   // URL が変わったときだけ確かめる。「書く」で作り直した原稿は、/notes/new へ移る前の URL で開くため
   const pathname = usePathname();
   const router = useRouter();
   const seenPath = useRef(pathname);
   useEffect(() => {
-    // 作成を待つ間に離れても、戻ったときだけ同じ原稿を開く。作成後に URL を替えると、この印も外れる（renameHere）
-    if (
-      note === null &&
-      session.state.note.id === null &&
-      window.location.pathname === '/notes/new'
-    ) {
-      window.history.replaceState(
-        { ...window.history.state, knowledgeNewNote: session.newNoteMark },
-        '',
-      );
-    }
     if (pathname === seenPath.current) return;
     seenPath.current = pathname;
     if (note === null && editsOtherNote(session.state, pathname)) router.replace(pathname);
