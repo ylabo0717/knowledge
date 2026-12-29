@@ -514,11 +514,15 @@ it('main のレビューは信頼できる起動元と PR を確認してから�
   const { start, read, publish, finish } = trusted.jobs;
   expect(start.permissions).toEqual({ checks: 'write', 'pull-requests': 'read' });
   const number = '$' + '{{ github.event.workflow_run.pull_requests[0].number }}';
+  const sha = '$' + '{{ github.event.workflow_run.head_sha }}';
   expect(trusted.concurrency).toBeUndefined();
-  expect(read.concurrency).toEqual({ group: `claude-read-${number}`, 'cancel-in-progress': true });
+  expect(read.concurrency).toEqual({
+    group: `claude-read-${number}-${sha}`,
+    'cancel-in-progress': true,
+  });
   expect(publish.concurrency).toEqual({
     group: `claude-publish-${number}`,
-    'cancel-in-progress': false,
+    queue: 'max',
   });
   expect(finish.if).toContain("always() && needs.start.result == 'success'");
   expect(finish.steps[0].env.RESULT).toBe(

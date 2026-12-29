@@ -8,3 +8,7 @@ paths:
   ".github/workflows/*.yml":
     ignore:
       - '^unexpected key "cache-mode" for "(workflow|job)" section\.'
+  # 1.7.12 がまだ知らない queue は、このファイルの投稿ジョブで max を使うことを scripts/claude-review.test.ts で検査する
+  ".github/workflows/claude-review-main.yml":
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\.'
