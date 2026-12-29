@@ -941,6 +941,19 @@ describe('食い違い（409）で、手元とサーバーの両方を残す', (
     ]);
   });
 
+  it('ログインが切れて退避できなかったら、ログインが必要なことを残す', () => {
+    const { state } = run(conflicted(), fork('f1'), {
+      type: 'forkFailed',
+      message: 'ログインしてください',
+      unknown: false,
+      loginRequired: true,
+    });
+    expect(state.status).toMatchObject({
+      kind: 'conflict',
+      fork: { kind: 'failed', loginRequired: true },
+    });
+  });
+
   it('退避をサーバーが断ったら（作っていないと分かる）、次の退避は同じ鍵でいまの内容を送る', () => {
     const { saves } = run(
       conflicted(),
