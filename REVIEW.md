@@ -1,6 +1,6 @@
 # レビューの決まり
 
-自動レビュー（[.github/workflows/claude-review.yml](./.github/workflows/claude-review.yml)）が読む決まり。Claude Code が手元で書いたコードも、プルリクエストを出す前に「差分の外も読んで確かめるもの」で確かめる（手順は CLAUDE.md）。プロジェクト全体の決まりは [CLAUDE.md](./CLAUDE.md) が正本で、ここには写さない。
+[main 側の自動レビュー](./.github/workflows/claude-review-main.yml)が読む決まり。Claude Code が手元で書いたコードも、プルリクエストを出す前に「差分の外も読んで確かめるもの」で確かめる（手順は CLAUDE.md）。プロジェクト全体の決まりは [CLAUDE.md](./CLAUDE.md) が正本で、ここには写さない。
 レビューはプルリクエストのベースブランチにあるこのファイルを読む。プルリクエストの中で変えた内容は、そのプルリクエストのレビューには効かない。変えたいときは先にこのファイルだけをマージする。
 
 ## 重さ

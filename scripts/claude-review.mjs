@@ -1,10 +1,10 @@
 /**
- * プルリクエストの自動レビュー（.github/workflows/claude-review.yml）の、Claude の前と後の仕事。
+ * プルリクエストの自動レビュー（.github/workflows/claude-review-main.yml）の、Claude の前と後の仕事。
  *
  *   node scripts/claude-review.mjs collect   Claude に読ませるもの（.review/）を集める
  *   node scripts/claude-review.mjs publish   Claude が返した結果を、行ごとのコメント・スレッドへの返信・まとめとして書く
  *
- * リポジトリは公開で、プルリクエストにはだれでもコメントできる。コメントに混ぜた指示に Claude が従っても何もできないように、
+ * レビューの投稿中は PR のロックが外れる。コメントに混ぜた指示の影響を抑えるため、
  * 読ませるのは共同作業者とこのレビュー自身のコメントだけにし、GitHub への書き込みは Claude にさせずにここで行う。
  */
 import { createHash } from 'node:crypto';

@@ -1,5 +1,13 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -8,11 +16,14 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
 const script = join(import.meta.dirname, 'claude-review.mjs');
-const workflow = readFileSync(
-  join(import.meta.dirname, '../.github/workflows/claude-review.yml'),
-  'utf8',
-);
-const [read = '', review = ''] = workflow.split('\n  review:');
+const workflows = join(import.meta.dirname, '../.github/workflows');
+const workflow = (file: string) => parse(readFileSync(join(workflows, file), 'utf8'));
+const trusted = workflow('claude-review-main.yml');
+const { start, read, publish, finish } = trusted.jobs;
+const number = '$' + '{{ github.event.workflow_run.pull_requests[0].number }}';
+const sha = '$' + '{{ github.event.workflow_run.head_sha }}';
+const checkout = (step: { uses?: string }) => step.uses?.startsWith('actions/checkout@');
+const [main, head] = read.steps.filter(checkout);
 
 const HEAD = 'a'.repeat(40);
 const LAST_HEAD = 'b'.repeat(40);
@@ -398,60 +409,80 @@ it('GitHub が結果の一部を捨てたら、その項目を知らせて失敗
   expect(writes).toEqual([]);
 });
 
-it('結果のどの項目も、分けて渡して受け取る', () => {
-  for (const field of Object.keys(result({})).map((name) => name.toLowerCase())) {
-    expect(workflow).toContain(
-      `${field}: \${{ steps.claude.outputs.structured_output && toJSON(fromJSON(steps.claude.outputs.structured_output).${field}) }}`,
-    );
-    expect(workflow).toContain(`needs.read.outputs.${field} != ''`);
-    expect(workflow).toContain(`${field.toUpperCase()}: \${{ needs.read.outputs.${field} }}`);
-  }
+it('PR 側ではオーナーの同一リポジトリの変更だけを権限なしで main に知らせる', () => {
+  expect(workflow('claude-review.yml')).toEqual({
+    name: 'Claude review',
+    'run-name': 'Claude review request $' + '{{ github.event.pull_request.head.sha }}',
+    'cache-mode': 'none',
+    on: { pull_request: { branches: ['main'], types: ['opened', 'synchronize', 'reopened'] } },
+    permissions: {},
+    jobs: {
+      request: {
+        if: 'github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.event.pull_request.head.repo.full_name == github.repository',
+        'runs-on': 'ubuntu-slim',
+        'timeout-minutes': 1,
+        steps: [{ run: ':' }],
+      },
+    },
+  });
 });
 
-it('Claude のジョブに、書き込みの権限と、外へ出られる道具を渡さない', () => {
-  const permissions = read.split('permissions:\n')[1]?.split('    outputs:')[0];
-  expect(permissions?.trim().split(/\n\s*/)).toEqual([
-    'contents: read',
-    'pull-requests: read',
-    'issues: read',
-  ]);
-  expect(read.match(/github_token: .*/g)).toEqual(['github_token: $' + '{{ github.token }}']);
-  // 同じ設定の別の書き方（--permission-mode=... や settings）が足されても気づくように、Claude に渡す設定を丸ごと比べる
-  const settings = read.slice(read.indexOf('        with:\n          # Claude の'));
-  expect(settings.match(/(?<=^ {10})\w+(?=:)/gm)).toEqual([
-    'claude_code_oauth_token',
-    'github_token',
-    'prompt',
-    'claude_args',
-  ]);
-  const args = settings.split('claude_args: >-\n')[1]?.split('\n\n')[0]?.trim().split(/\n\s*/);
-  expect(args).toEqual([
-    '--model opus',
-    '--permission-mode default',
-    '--tools "Read,Grep,Glob,Agent"',
-    '--allowedTools "Agent"',
-    "--json-schema '$" + "{{ steps.collect.outputs.schema }}'",
-  ]);
+it.each(readdirSync(workflows).filter((name) => /\.ya?ml$/.test(name)))(
+  '%s で Claude の専用環境と認証情報を使えるのは main の read だけ',
+  (file) => {
+    const { jobs, ...settings } = workflow(file);
+    if (file === 'claude-review-main.yml') {
+      expect(jobs.read.environment).toBe('claude-review');
+      delete jobs.read;
+    }
+    for (const id of Object.keys(jobs)) {
+      const { environment } = jobs[id];
+      if (environment === undefined) continue;
+      // 環境名は大文字小文字を区別しない。実行時にしか決まらない名前も認めない。
+      const name = typeof environment === 'string' ? environment : environment.name;
+      expect(name).not.toMatch(/^claude-review$|\$\{\{/i);
+    }
+    expect(JSON.stringify({ ...settings, jobs })).not.toMatch(
+      /\bCLAUDE_CODE_OAUTH_TOKEN\b|\bsecrets\b(?!\.\w+)/i,
+    );
+  },
+);
+
+it('Claude には読み取りだけを許し、外へ出られる道具を渡さない', () => {
+  expect(read.permissions).toEqual({ contents: 'read', 'pull-requests': 'read', issues: 'read' });
+  const claude = read.steps.find((step: { id?: string }) => step.id === 'claude');
+  // 別の書き方（--permission-mode=... や settings）で権限が足されても気づくように、設定を丸ごと比べる
+  expect(claude.with).toEqual({
+    claude_code_oauth_token: '$' + '{{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}',
+    github_token: '$' + '{{ github.token }}',
+    prompt: expect.any(String),
+    claude_args: [
+      '--model opus',
+      '--permission-mode default',
+      '--tools "Read,Grep,Glob,Agent"',
+      '--allowedTools "Agent"',
+      "--json-schema '$" + "{{ steps.collect.outputs.schema }}'",
+    ].join(' '),
+  });
 });
 
 it('収集と投稿は main の規約とスクリプトを使い、それらの変更も差分として読める', async () => {
-  expect(workflow).toMatch(/pull_request:\n {4}branches: \[main\]/);
-  for (const job of [read, review]) {
-    const first = job.split('uses: actions/checkout@')[1]?.split('\n      - ')[0];
-    expect(first).toContain('ref: $' + '{{ github.event.pull_request.base.sha }}');
-    expect(first).toContain('scripts/claude-review.mjs');
-    expect(first).not.toMatch(/path:|continue-on-error:/);
+  expect(read.steps.filter(checkout)).toHaveLength(2);
+  expect(publish.steps.filter(checkout)).toHaveLength(1);
+  for (const first of [main, publish.steps.find(checkout)]) {
+    expect(first.with.ref).toBe('$' + '{{ github.sha }}');
+    expect(first.with['persist-credentials']).toBe(false);
+    expect(first.with['sparse-checkout']).toContain('scripts/claude-review.mjs');
+    expect(first.with.path).toBeUndefined();
+    expect(first['continue-on-error']).toBeUndefined();
   }
-  expect(read.split('uses: actions/checkout@')[1]?.split('\n      - ')[0]).toContain(
-    '.claude/skills/*/SKILL.md',
+  expect(main.with['sparse-checkout'].split('\n')).toEqual(
+    expect.arrayContaining(['REVIEW.md', 'CLAUDE.md', '.claude/skills/*/SKILL.md']),
   );
-  expect(read).toMatch(/REVIEW\.md\s+CLAUDE\.md/);
-  expect(read).toMatch(
-    /run: node scripts\/claude-review\.mjs collect[\s\S]+github\.event\.pull_request\.head\.sha \}\}\s+path: pr-head/,
-  );
-  expect(review).toContain('run: node scripts/claude-review.mjs publish');
-  expect(review.match(/uses: actions\/checkout@/g)).toHaveLength(1);
-  expect(review).not.toContain('secrets.');
+  const collect = read.steps.find((step: { id?: string }) => step.id === 'collect');
+  expect(collect.run).toBe('node scripts/claude-review.mjs collect');
+  expect(collect.env).toMatchObject({ PR: number, HEAD_SHA: sha });
+  expect(read.steps.indexOf(collect)).toBeLessThan(read.steps.indexOf(head));
   diff = ['scripts/claude-review.mjs', 'REVIEW.md', 'CLAUDE.md', 'src/CLAUDE.md']
     .map((path) => DIFF.replaceAll('x.ts', path))
     .join('');
@@ -472,49 +503,61 @@ it('PR の中のコードを開いても、同じ場所や親の規約を Claude
   git('init', '-q');
   git('add', '.');
   git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'PR');
-  const checkout = read.split('path: pr-head')[1]?.split('\n      - ')[0] ?? '';
-  const patterns = checkout.match(/(?<=^ {12})\S+$/gm) ?? [];
-  if (checkout.includes('sparse-checkout-cone-mode: false'))
+  expect(head.with).toMatchObject({ ref: sha, path: 'pr-head', 'persist-credentials': false });
+  const patterns = head.with['sparse-checkout'].trim().split('\n');
+  if (head.with['sparse-checkout-cone-mode'] === false)
     git('sparse-checkout', 'set', '--no-cone', ...patterns);
   expect(existsSync(join(dir, 'src/code.ts'))).toBe(true);
   expect(files.filter((path) => existsSync(join(dir, path)))).toEqual([]);
 });
 
-it('読み取りに失敗したら、投稿を飛ばしても CI の review は失敗する', () => {
-  expect(review.split('    steps:')[0]).toContain('always()');
-  expect(review).toMatch(
-    /needs\.read\.result != 'success'[\s\S]+exit 1[\s\S]+Unlock while writing/,
-  );
+it('結果の全項目が届いたときだけロックを外し、投稿の成否を問わず掛け直す', () => {
+  const [unlock, post, lock] = publish.steps.slice(-3);
+  const fields = Object.keys(result({})).map((name) => name.toLowerCase());
+  for (const field of fields) {
+    expect(read.outputs[field]).toBe(
+      `\${{ steps.claude.outputs.structured_output && toJSON(fromJSON(steps.claude.outputs.structured_output).${field}) }}`,
+    );
+    expect(post.env[field.toUpperCase()]).toBe(`\${{ needs.read.outputs.${field} }}`);
+  }
+  const complete = fields.map((field) => `needs.read.outputs.${field} != ''`).join(' && ');
+  expect(unlock.if).toBe(`\${{ ${complete} }}`);
+  expect(unlock.run).toBe('gh api -X DELETE "repos/$REPO/issues/$PR/lock"');
+  expect(publish.env.PR).toBe(number);
+  expect(post.env.HEAD_SHA).toBe(sha);
+  expect(post.run).toBe('node scripts/claude-review.mjs publish');
+  expect(lock.if).toBe('$' + '{{ always() }}');
+  expect(lock.run).toBe('gh api -X PUT "repos/$REPO/issues/$PR/lock"');
 });
 
-it('ロックは書くものがあるときだけ外し、どの回でも掛け直す', () => {
-  expect(workflow).toMatch(
-    /- if: >-\n\s+\$\{\{ (?:needs\.read\.outputs\.\w+ != ''(?: &&\s+)?){5} \}\}\n\s+name: Unlock while writing\n\s+run: gh api -X DELETE "[^"]*\/lock"[\s\S]*claude-review\.mjs publish[\s\S]*- if: \$\{\{ always\(\) \}\}\n\s+name: Lock again\n\s+run: gh api -X PUT "[^"]*\/lock"/,
+it('読み取りと投稿の両方が成功したときだけ対象の SHA の review を成功にする', () => {
+  expect(start.steps[0].env).toMatchObject({ PR: number, HEAD_SHA: sha });
+  expect(start.steps[0].run).toContain(
+    '-f name=review -f head_sha="$HEAD_SHA" -f status=in_progress',
   );
-});
-
-it('同じリポジトリからオーナーが起動する PR だけでレビューし、他の人の再実行では書き込まない', () => {
-  const condition = workflow.split('  read:\n')[1]?.split('    runs-on:')[0];
-  expect(condition).toContain('github.actor == github.repository_owner');
-  expect(condition).toContain('github.triggering_actor == github.repository_owner');
-  expect(condition).toContain('github.event.pull_request.head.repo.full_name == github.repository');
-  const post = workflow.split('  review:\n')[1]?.split('    runs-on:')[0];
-  expect(post).toContain("needs.read.result != 'skipped'");
-  expect(post).toContain('github.triggering_actor == github.repository_owner');
+  expect(start.outputs.check).toBe('$' + '{{ steps.start.outputs.check }}');
+  expect(finish.needs).toEqual(['start', 'read', 'publish']);
+  expect(finish.if).toBe(
+    "always() && needs.start.result == 'success' && github.triggering_actor == github.repository_owner",
+  );
+  expect(finish.permissions).toEqual({ checks: 'write' });
+  const [step] = finish.steps;
+  expect(step.env.CHECK).toBe('$' + '{{ needs.start.outputs.check }}');
+  expect(step.env.RESULT).toBe(
+    '$' +
+      "{{ needs.read.result == 'success' && needs.publish.result == 'success' && 'success' || 'failure' }}",
+  );
+  expect(step.run).toContain(
+    'gh api -X PATCH "repos/$REPO/check-runs/$CHECK" -f status=completed -f conclusion="$RESULT"',
+  );
 });
 
 it('main のレビューは信頼できる起動元と PR を確認してから専用環境を使う', () => {
-  const trusted = parse(
-    readFileSync(join(import.meta.dirname, '../.github/workflows/claude-review-main.yml'), 'utf8'),
-  );
   expect(trusted.on).toEqual({
     workflow_run: { workflows: ['Claude review'], types: ['completed'] },
   });
   expect(trusted.permissions).toEqual({});
-  const { start, read, publish, finish } = trusted.jobs;
   expect(start.permissions).toEqual({ checks: 'write', 'pull-requests': 'read' });
-  const number = '$' + '{{ github.event.workflow_run.pull_requests[0].number }}';
-  const sha = '$' + '{{ github.event.workflow_run.head_sha }}';
   expect(trusted.concurrency).toBeUndefined();
   expect(read.concurrency).toEqual({
     group: `claude-read-${number}-${sha}`,
@@ -524,66 +567,32 @@ it('main のレビューは信頼できる起動元と PR を確認してから�
     group: `claude-publish-${number}`,
     queue: 'max',
   });
-  expect(finish.if).toContain("always() && needs.start.result == 'success'");
-  expect(finish.steps[0].env.RESULT).toBe(
-    '$' +
-      "{{ needs.read.result == 'success' && needs.publish.result == 'success' && 'success' || 'failure' }}",
-  );
-  const unlock = publish.steps.find(
-    (step: { name?: string }) => step.name === 'Unlock while writing',
-  );
-  for (const name of Object.keys(result({}))) {
-    expect(unlock.if).toContain(`needs.read.outputs.${name.toLowerCase()} != ''`);
-  }
-  expect(publish.steps.at(-1)).toMatchObject({
-    name: 'Lock again',
-    if: '$' + '{{ always() }}',
-    run: 'gh api -X PUT "repos/$REPO/issues/$PR/lock"',
-  });
   expect(read.needs).toBe('start');
-  expect(read.environment).toBe('claude-review');
-  expect(read.permissions).toEqual({ contents: 'read', 'pull-requests': 'read', issues: 'read' });
   expect(publish.needs).toEqual(['start', 'read']);
-  expect(finish.needs).toEqual(['start', 'read', 'publish']);
-  expect(finish.permissions).toEqual({ checks: 'write' });
-  for (const job of [start, read, publish, finish]) {
-    expect(job.if).toContain('github.triggering_actor == github.repository_owner');
-    if (job !== read) {
-      expect(job.environment).toBeUndefined();
-      expect(JSON.stringify(job)).not.toContain('secrets.');
-    }
+  for (const job of [start, publish, finish]) {
+    expect(job.environment).toBeUndefined();
+    expect(JSON.stringify(job)).not.toContain('secrets.');
   }
-  for (const condition of [
+  for (const job of [read, publish])
+    expect(job.if).toBe('github.triggering_actor == github.repository_owner');
+  expect(start.if.split(' && ')).toEqual([
     "github.ref == 'refs/heads/main'",
-    "github.event.workflow_run.path == '.github/workflows/claude-review.yml'",
-    "github.event.workflow_run.display_title == format('Claude review request {0}', github.event.workflow_run.head_sha)",
-    '!github.event.workflow_run.pull_requests[1]',
-    "github.event.workflow_run.event == 'pull_request'",
-    "github.event.workflow_run.conclusion == 'success'",
     'github.actor == github.repository_owner',
+    'github.triggering_actor == github.repository_owner',
     'github.event.workflow_run.actor.login == github.repository_owner',
     'github.event.workflow_run.triggering_actor.login == github.repository_owner',
+    "github.event.workflow_run.path == '.github/workflows/claude-review.yml'",
+    "github.event.workflow_run.display_title == format('Claude review request {0}', github.event.workflow_run.head_sha)",
+    "github.event.workflow_run.event == 'pull_request'",
+    "github.event.workflow_run.conclusion == 'success'",
     'github.event.workflow_run.head_repository.full_name == github.repository',
     "github.event.workflow_run.pull_requests[0].base.ref == 'main'",
-  ])
-    expect(start.if).toContain(condition);
-  for (const job of [read, publish]) {
-    const first = job.steps.find((step: { uses?: string }) =>
-      step.uses?.startsWith('actions/checkout@'),
-    );
-    expect(first.with.ref).toBe('$' + '{{ github.sha }}');
-    expect(first.with['persist-credentials']).toBe(false);
-  }
-  expect(
-    read.steps.find((step: { id?: string }) => step.id === 'claude').with.claude_code_oauth_token,
-  ).toBe('$' + '{{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}');
+    '!github.event.workflow_run.pull_requests[1]',
+  ]);
 });
 
 it('main のレビューは対象の PR・SHA が一致した場合だけ審査中にする', () => {
-  const { jobs } = parse(
-    readFileSync(join(import.meta.dirname, '../.github/workflows/claude-review-main.yml'), 'utf8'),
-  );
-  const command = jobs.start.steps[0].run;
+  const command = start.steps[0].run;
   const api = `
     gh() {
       case "$2" in
@@ -595,7 +604,7 @@ it('main のレビューは対象の PR・SHA が一致した場合だけ審査�
   `;
   const repo = { full_name: 'o/r' };
   const pr = { state: 'open', number: 7, base: { repo, ref: 'main' }, head: { repo, sha: 'new' } };
-  const start = (response: unknown, path = '.github/workflows/claude-review.yml') =>
+  const runStart = (response: unknown, path = '.github/workflows/claude-review.yml') =>
     execFileSync('bash', ['-c', `${api}\n${command}\necho check=$id`], {
       encoding: 'utf8',
       env: {
@@ -611,8 +620,8 @@ it('main のレビューは対象の PR・SHA が一致した場合だけ審査�
         GITHUB_OUTPUT: '/dev/null',
       },
     });
-  expect(start(pr)).toBe('check=42\n');
-  expect(() => start(pr, '.github/workflows/Claude-review.yml')).toThrow();
+  expect(runStart(pr)).toBe('check=42\n');
+  expect(() => runStart(pr, '.github/workflows/Claude-review.yml')).toThrow();
   for (const change of [
     { number: 8 },
     { state: 'closed' },
@@ -620,8 +629,8 @@ it('main のレビューは対象の PR・SHA が一致した場合だけ審査�
     { head: { repo, sha: 'old' } },
     { head: { repo: { full_name: 'fork/r' }, sha: 'new' } },
   ])
-    expect(() => start({ ...pr, ...change })).toThrow();
-  const configured = jobs.read.steps[0];
+    expect(() => runStart({ ...pr, ...change })).toThrow();
+  const configured = read.steps[0];
   expect(configured.env.CONFIGURED).toBe('$' + "{{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}");
   const check = (value: string) =>
     execFileSync('bash', ['-c', configured.run], { env: { CONFIGURED: String(Boolean(value)) } });
