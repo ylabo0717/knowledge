@@ -161,6 +161,20 @@ const repo = () => `/repos/${env('REPO')}`;
 const pull = () => `${repo()}/pulls/${env('PR')}`;
 const DIFF = { accept: 'application/vnd.github.diff' };
 
+// 差分の取得中やレビュー中に別の push が来ても、古い回の結果を新しい版に使わない
+const currentPull = async () => {
+  const pr = await request('GET', pull());
+  if (
+    pr.number !== Number(env('PR')) ||
+    pr.state !== 'open' ||
+    pr.base.ref !== 'main' ||
+    pr.head.sha !== env('HEAD_SHA')
+  ) {
+    throw new Error('レビュー対象のプルリクエストかコミットが変わった');
+  }
+  return pr;
+};
+
 const fetchOpenThreads = async () => {
   const [owner, name] = env('REPO').split('/');
   const threads = [];
@@ -201,6 +215,7 @@ const fetchDiffSince = async (head) => {
 const collect = async () => {
   const diff = await request('GET', pull(), DIFF);
   const last = await fetchLastSummary();
+  const { title, body } = await currentPull();
   const diffHash = fingerprint(diff);
   const unchanged = last?.diff === diffHash;
   appendFileSync(
@@ -208,9 +223,8 @@ const collect = async () => {
     `unchanged=${unchanged}\ndiff_hash=${diffHash}\nschema=${JSON.stringify(RESULT_SCHEMA)}\n`,
   );
   if (unchanged) return;
-  const { title, body } = await request('GET', pull());
   const since = last && (await fetchDiffSince(last.head));
-  // プルリクエストが同じ名前のファイルを持っていても、読ませない
+  // 前回の since-last.patch を残さない
   rmSync(INPUT_DIR, { recursive: true, force: true });
   mkdirSync(INPUT_DIR);
   const write = (name, content) => writeFileSync(`${INPUT_DIR}/${name}`, content);
@@ -298,6 +312,26 @@ const UNSETTLED = '⚠️ この指摘は、いまの差分にまた当てはま
 /** このレビューがスレッドに最後に書いたもの */
 const lastReplyOf = ({ comments }) => comments.findLast(({ byReviewer }) => byReviewer)?.body;
 
+// 投稿の途中で欠けた指摘に気づくと、それまでの返信だけが残る。Claude に渡した形で先に全件を調べる
+const matches = (schema, value) => {
+  if (schema.enum) return schema.enum.includes(value);
+  if (schema.type === 'string') return typeof value === 'string';
+  if (schema.type === 'integer') return Number.isSafeInteger(value) && value >= schema.minimum;
+  if (schema.type === 'array')
+    return Array.isArray(value) && value.every((item) => matches(schema.items, item));
+  return (
+    schema.type === 'object' &&
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    schema.required.every((key) => Object.hasOwn(value, key)) &&
+    Object.entries(value).every(
+      ([key, item]) =>
+        Object.hasOwn(schema.properties, key) && matches(schema.properties[key], item),
+    )
+  );
+};
+
 /** Claude のジョブが項目ごとに分けて渡した結果。項目 findings は環境変数 FINDINGS に入る */
 const receiveResult = () => {
   const received = RESULT_SCHEMA.required.map((field) => [field, process.env[field.toUpperCase()]]);
@@ -307,13 +341,18 @@ const receiveResult = () => {
       `結果の ${lost.join('・')} が届いていない。すべてなら Claude が途中で止まり、一部なら GitHub が秘密の値を疑って捨てた`,
     );
   }
-  return Object.fromEntries(received.map(([field, value]) => [field, JSON.parse(value)]));
+  const result = Object.fromEntries(received.map(([field, value]) => [field, JSON.parse(value)]));
+  if (!matches(RESULT_SCHEMA, result) || !/^[0-9a-f]{64}$/.test(env('DIFF_HASH'))) {
+    throw new Error('レビューの結果か差分の指紋が不正');
+  }
+  return result;
 };
 
 const publish = async () => {
   const result = receiveResult();
   // Claude が返した ID はそのまま使わず、いま未解決の、このレビューのスレッドだけに返信する
   const threads = await fetchOpenThreads();
+  await currentPull();
   const settled = threads.filter(({ id }) => result.settled.includes(id));
   const left = threads.filter((thread) => !settled.includes(thread));
   const replyTo = (thread) =>

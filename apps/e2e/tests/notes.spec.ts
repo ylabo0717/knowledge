@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import { attachHtml, call, PDF, published } from './awkward-data.ts';
 import { overflowing, overflowingPanels } from './layout.ts';
 import { expect, signUpToTop, test, unique } from './people.ts';
@@ -316,13 +316,17 @@ for (const again of [false, true]) {
       (request) => request.method() === 'POST' && request.url().endsWith('/api/v1/notes'),
     );
     await input.fill(title);
-    await sent;
+    const request = await sent;
     await writer.getByRole('banner').getByRole('link', { name: '自分のノート' }).click();
     await expect(writer.getByRole('link', { name: /今日のメモ/ })).toBeVisible();
     const item = writer.getByRole('link', { name: title });
     await expect(item).toHaveCount(0);
     // 応答のあと、移った先の一覧を読み直し、新しいノートが出てから戻る
     create.resolve();
+    const response = await request.response();
+    expect(response?.status(), request.failure()?.errorText ?? '一覧に移った後の新規保存').toBe(
+      201,
+    );
     await expect(item).toBeVisible();
     await expect(writer).toHaveURL('/me/notes');
     await writer.goBack();
@@ -334,6 +338,72 @@ for (const again of [false, true]) {
     await expect(input).toHaveValue('');
   });
 }
+
+test('自動保存の応答を待つ間に別のタブが保存しても、手元の追記を別に残して「戻る」で元の原稿を開ける', async ({
+  writer,
+}) => {
+  const path = await write(writer, unique('元の原稿'), '本文');
+  const title = (page: Page) => page.getByRole('textbox', { name: 'タイトル' });
+  const first = unique('応答待ち');
+  const local = unique('手元の追記');
+  const latest = unique('別のタブ');
+  // サーバーには保存し、最初のタブが成功を知るのは別のタブの保存後にする。
+  const pending = Promise.withResolvers<Route>();
+  await writer.route(`**/api/v1${path}`, (route) => pending.resolve(route), { times: 1 });
+  await title(writer).fill(first);
+  const route = await pending.promise;
+  expect(route.request().method()).toBe('PATCH');
+  const response = await route.fetch();
+  expect(response.status()).toBe(200);
+  await title(writer).fill(local);
+  await writer.getByRole('textbox', { name: '本文' }).click();
+  await writer.keyboard.press('ControlOrMeta+End');
+  await writer.keyboard.insertText('に追記');
+
+  const other = await writer.context().newPage();
+  await other.goto(`${path}/edit`);
+  // 題だけなら初期 HTML にもある。本文の欄が動き出してから題を書き換える。
+  await expect(other.getByRole('textbox', { name: '本文' })).toHaveText('本文');
+  await expect(title(other)).toHaveValue(first);
+  const competing = other.waitForResponse(
+    (response) =>
+      response.request().method() === 'PATCH' && response.url().endsWith(`/api/v1${path}`),
+  );
+  await title(other).fill(latest);
+  await expect(title(other)).toHaveValue(latest);
+  expect((await competing).status()).toBe(200);
+  await expect(saved(other)).toBeVisible();
+  await other.close();
+  await route.fulfill({ response });
+
+  const conflict = writer.getByRole('alert').filter({ hasText: '自動保存を停止しています' });
+  await expect(conflict).toContainText(local);
+  await expect(conflict).toContainText(latest);
+  await conflict.getByRole('button', { name: '別の下書きに保存' }).click();
+  const fork = conflict.getByRole('link', { name: '別の下書き' });
+  await expect(fork).toBeVisible();
+  const href = await fork.getAttribute('href');
+  if (!href) throw new Error('別の下書きのリンク先がない');
+  expect(href).toMatch(/^\/notes\/[^/]+\/edit$/);
+  expect(href).not.toBe(`${path}/edit`);
+  await conflict.getByRole('button', { name: '最新の内容を読み込む' }).click();
+  await expect(title(writer)).toHaveValue(latest);
+  await writer.getByRole('banner').getByRole('link', { name: '自分のノート' }).click();
+  await expect(writer.getByRole('link', { name: local })).toBeVisible();
+  await expect(writer.getByRole('link', { name: latest })).toBeVisible();
+  await writer.goBack();
+  await expect(writer).toHaveURL(`${path}/edit`);
+  await expect(title(writer)).toHaveValue(latest);
+  await expect(saved(writer)).toBeVisible();
+  expect(await call(writer, 'GET', `${path}/draft`)).toMatchObject({
+    title: latest,
+    markdown: '本文',
+  });
+  expect(await call(writer, 'GET', href.replace(/\/edit$/, '/draft'))).toMatchObject({
+    title: local,
+    markdown: '本文に追記',
+  });
+});
 
 test('共同編集者を選ぶと、本人に通知が届き、交代で書けて、変更履歴に書いた人が残る', async ({
   writer,

@@ -19,7 +19,8 @@ const BUILD_FILES = ['Dockerfile', 'docker-bake.hcl'];
 export const pinImages = (compose, version, metadata) =>
   compose.replace(/(ghcr\.io\/ylabo0717\/knowledge-(\w+)):dev$/gm, (_, image, target) => {
     const digest = metadata[target]?.['containerimage.digest'];
-    if (!digest) throw new Error(`${image} のダイジェストがメタデータにない`);
+    if (typeof digest !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(digest))
+      throw new Error(`${image} のダイジェストがないか、形式が正しくない`);
     return `${image}:${version}@${digest}`;
   });
 
