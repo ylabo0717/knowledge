@@ -3248,6 +3248,30 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         ]);
       });
 
+      it('限定ノートの共同編集者から外すと、引き続き読めるノートのタグだけを表記ごとに数える', async () => {
+        const f = await create();
+        const prefix = ownPrefix();
+        const [shared, upper, lower] = [`${prefix}-1`, `${prefix}-API`, `${prefix}-api`];
+        const kept = await published(f, { tags: [shared, upper] });
+        const removed = await published(f, { tags: [shared, lower] });
+        const reader = await f.addUser({ displayName: '読める人' });
+        await share(f, kept.id, 'restricted', [f.other.id]);
+        await share(f, removed.id, 'restricted', [reader.id], null, [f.other.id]);
+
+        const query = { readableBy: f.other.id };
+        expect(await tagsOf(f, query, prefix)).toEqual([
+          { ...tagOf(shared), count: 2 },
+          { ...tagOf(upper), count: 1 },
+          { ...tagOf(lower), count: 1 },
+        ]);
+
+        await share(f, removed.id, 'restricted', [reader.id]);
+        expect(await tagsOf(f, query, prefix)).toEqual([
+          { ...tagOf(shared), count: 1 },
+          { ...tagOf(upper), count: 1 },
+        ]);
+      });
+
       it('author を付けると、その人のノートだけを数える', async () => {
         const f = await create();
         const prefix = ownPrefix();
