@@ -16,6 +16,7 @@ describe('送れなかった要求の結果（requestFailure）', () => {
       expect(requestFailure(error, '分かりませんでした', jaErrorText)).toEqual({
         message: `${status} のわけ`,
         unknown: false,
+        loginRequired: code === 'UNAUTHORIZED',
       });
     }
   });
@@ -25,6 +26,7 @@ describe('送れなかった要求の結果（requestFailure）', () => {
       const error = new ORPCError('INTERNAL_SERVER_ERROR', { status, message: '内部のわけ' });
       expect(requestFailure(error, '分かりませんでした', jaErrorText)).toMatchObject({
         unknown: true,
+        loginRequired: false,
       });
       expect(requestFailure(error, '分かりませんでした', jaErrorText).message).not.toBe(
         '内部のわけ',
@@ -37,6 +39,7 @@ describe('送れなかった要求の結果（requestFailure）', () => {
       expect(requestFailure(error, '分かりませんでした', jaErrorText)).toEqual({
         message: '分かりませんでした',
         unknown: true,
+        loginRequired: false,
       });
     }
   });

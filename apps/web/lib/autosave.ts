@@ -87,7 +87,7 @@ type NewNote = { id: null } & Creation;
  */
 type Fork =
   | { kind: 'sending'; creation: Creation; sent: Draft }
-  | { kind: 'failed'; creation: Creation; message: string }
+  | { kind: 'failed'; creation: Creation; message: string; loginRequired?: boolean }
   | { kind: 'done'; id: string; draft: Draft }
   | { kind: 'changed'; id: string };
 
@@ -221,7 +221,7 @@ export type AutosaveStatus =
       coEditorsAfterSend?: CoEditorChange;
     }
   /** 保存に失敗したか、保存できたかが分からない。次の入力か「再試行」（かページを離れるとき）に保存し直す */
-  | { kind: 'error'; message: string };
+  | { kind: 'error'; message: string; loginRequired?: boolean };
 
 /**
  * 押したときの内容を保存したあとの公開がうまくいかなかった。failed はサーバーが断った（わけを出す）。unknown は結果を受け取れなかった
@@ -326,7 +326,7 @@ export type AutosaveEvent =
   | { type: 'publicationSeen'; current: SeenTarget }
   | { type: 'conflicted'; current: NoteDraft }
   /** 保存か公開が失敗した。unknown は結果を受け取れなかった（届いたかが分からない）。false ならサーバーが断った */
-  | { type: 'failed'; message: string; unknown: boolean }
+  | { type: 'failed'; message: string; unknown: boolean; loginRequired?: boolean }
   /** 「公開状態を確認」（非公開なら「確定できたかを確認」） */
   | { type: 'checkPublication' }
   /** 公開の結果を確かめるために読んだ公開中の版。まだ公開していなければ（404）null */
@@ -337,7 +337,7 @@ export type AutosaveEvent =
   | { type: 'fork'; key: string }
   /** 退避の応答の下書き（送り直しで、作ったあとにほかの画面が書き換えていたと断られたときは、そのいまの下書き） */
   | { type: 'forked'; current: NoteDraft }
-  | { type: 'forkFailed'; message: string; unknown: boolean }
+  | { type: 'forkFailed'; message: string; unknown: boolean; loginRequired?: boolean }
   /** 「この画面の内容で上書きする」 */
   | { type: 'overwrite' }
   /**
@@ -816,7 +816,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
             !state.updatesInDoubt.some((sent) => same(sent, status.sent))
               ? [...state.updatesInDoubt, status.sent]
               : state.updatesInDoubt,
-          status: { kind: 'error', message: event.message },
+          status: { kind: 'error', message: event.message, loginRequired: event.loginRequired },
           publishWanted: null,
         });
       }
@@ -929,6 +929,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         kind: 'failed',
         creation: afterCreateFailed(creation, sent, event.unknown),
         message: event.message,
+        loginRequired: event.loginRequired,
       };
       return stay({ ...state, status: { ...status, fork } });
     }

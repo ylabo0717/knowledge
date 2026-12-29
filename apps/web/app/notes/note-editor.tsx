@@ -317,7 +317,9 @@ function ConflictPanel({
       {fork?.kind === 'sending' && <p className="mt-0 mb-2">{t('forking')}</p>}
       {fork?.kind === 'failed' && (
         <p className="mt-0 mb-2 text-danger">
-          <FailureMessage>{t('forkFailed', { message: endSentence(fork.message) })}</FailureMessage>
+          <FailureMessage loginRequired={fork.loginRequired}>
+            {t('forkFailed', { message: endSentence(fork.message) })}
+          </FailureMessage>
         </p>
       )}
       {fork?.kind === 'changed' && (
@@ -675,7 +677,7 @@ function Editor({
   const failure = state.status.kind === 'error' && (
     <>
       <p className="mt-0 mb-2 text-danger">
-        <FailureMessage>
+        <FailureMessage loginRequired={state.status.loginRequired}>
           {t('saveFailed', {
             message: endSentence(state.status.message),
             lastSavedAt:

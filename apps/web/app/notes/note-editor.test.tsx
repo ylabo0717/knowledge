@@ -452,6 +452,24 @@ describe('書いている間の自動保存', () => {
     expect(EditorView.findFromDOM(body() ?? document.body)?.state.doc.toString()).toBe('');
   });
 
+  it('ログインが切れて自動保存が止まったら、原稿を残して別のタブでログインできる', async () => {
+    await start();
+    vi.stubGlobal('fetch', async () =>
+      Response.json(
+        { type: 'about:blank', code: 'UNAUTHORIZED', status: 401, title: 'ログインが必要です' },
+        { status: 401, headers: { 'content-type': 'application/problem+json' } },
+      ),
+    );
+    await type('作業中の手順書');
+    await pass(1500);
+    expect(document.body.textContent).toContain('保存が止まりました');
+    const link = document.querySelector('a[href="/login"]');
+    expect(link?.textContent).toBe('ログインの画面を開く');
+    expect(link?.getAttribute('target')).toBe('_blank');
+    expect(link?.getAttribute('rel')).toContain('noopener');
+    expect(title()?.value).toBe('作業中の手順書');
+  });
+
   it('通信が切れて保存できなかった原稿を、通信が戻ったら保存し直す', async () => {
     await start();
     await type('手順書');
@@ -459,6 +477,7 @@ describe('書いている間の自動保存', () => {
     expect(creations()).toBe(1);
     expect(document.body.textContent).toContain('保存できていません');
     expect(document.body.textContent).toContain('通信の復帰');
+    expect(document.querySelector('a[href="/login"]')).toBeNull();
     await act(async () => button('保存できていません')?.click());
     await pass(500);
     expect(document.querySelector('[role=dialog]')).not.toBeNull();

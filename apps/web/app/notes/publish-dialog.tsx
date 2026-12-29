@@ -801,7 +801,7 @@ function Troubles({
       {status.kind === 'error' && (
         <div role="alert" className={alert}>
           <p className="mt-0 mb-2">
-            <FailureMessage>
+            <FailureMessage loginRequired={status.loginRequired}>
               {t('saveFailed', { message: endSentence(status.message) })}
             </FailureMessage>
           </p>
