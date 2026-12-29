@@ -143,6 +143,15 @@ describe('ファイルの行の後ろの「本文の中に表示」「カード�
     view.destroy();
   });
 
+  it('空行を入れると資料か説明がコードになるところだけ操作を出さない', () => {
+    const file = '!' + card;
+    const { view, labels } = create(
+      [file + '\\\n\\\n    後', '前\n\t' + file, file + '\n   後'].join('\n\n'),
+    );
+    expect(labels()).toEqual(['空行を入れて本文の中に表示']);
+    view.destroy();
+  });
+
   it('外部画像と同じ段落にある資料は、段落を分けてからカードに切り替えられる', () => {
     const { view, buttons, labels } = create(`![写真](https://example.com/a.png)\n!${card}`);
     expect(labels()).toEqual(['空行を入れて本文の中に表示']);

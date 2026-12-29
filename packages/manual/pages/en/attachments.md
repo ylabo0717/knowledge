@@ -34,6 +34,7 @@ Select **Show as a card** to switch just that file back to a card.
 
 ## If something goes wrong
 
+- If the button next to a file is missing, check for extra spaces or tabs at the start of the file or description line. The button stays hidden if a blank line would turn that line into code or a list.
 - If a message says the file is too large, make the file smaller. The size limits are shown below the text.
 - If an upload fails, select **Retry**.
 - If part of an image shouldn't be seen, cover it with a mosaic before you publish.

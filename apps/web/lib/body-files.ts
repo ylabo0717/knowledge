@@ -1,6 +1,7 @@
 import { isolateHistory } from '@codemirror/commands';
 import type { ChangeSpec, EditorState, TransactionSpec } from '@codemirror/state';
 import { FILE_PATH } from '@knowledge/contract';
+import { blockParser } from './markdown-syntax';
 import { treeIfReady } from './syntax-tree';
 
 /** 最上位の行にファイルだけを書いた記法の場所。embedded は、本文の中に表示する書き方（![名前](/files/…)）か */
@@ -10,9 +11,9 @@ export interface BodyFileLine {
   embedded: boolean;
   /** 外部画像や説明と同じ段落で、埋め込みの記法がリンクとして表示されるときは、段落だけを分ける */
   separate: boolean;
-  /** 直前の行と同じ段落なら、その改行を空行に変える操作 */
+  /** 前の行と同じ段落なら、間にある強制改行だけの行も含めて空行1つにまとめる操作 */
   before: ChangeSpec | null;
-  /** 直後の行と同じ段落なら、その改行を空行に変える操作 */
+  /** 後の行と同じ段落なら、間にある強制改行だけの行も含めて空行1つにまとめる操作 */
   after: ChangeSpec | null;
 }
 
@@ -54,7 +55,7 @@ export function embeddableFiles(state: EditorState, from: number, to: number): B
         const end = next?.name === 'HardBreak' && next.to === line.to + 1 ? next.from : line.to;
         if (
           item.to > line.to ||
-          state.sliceDoc(line.from, item.from).trim() ||
+          !/^ {0,3}$/.test(state.sliceDoc(line.from, item.from)) ||
           state.sliceDoc(item.to, end).trim()
         )
           continue;
@@ -79,6 +80,14 @@ export function embeddableFiles(state: EditorState, from: number, to: number): B
         ) {
           if (state.sliceDoc(until, br.from).trim()) break;
           until = br.to;
+        }
+        // 段落の途中では普通の文でも、先頭に移るとコードやリストになる。参照の定義は名前もURLも複数行にまたがる。
+        if (node.to > line.to) {
+          const first = state.doc.lineAt(until).text;
+          const text = first.trimStart().startsWith('[') ? state.sliceDoc(until, node.to) : first;
+          const block = blockParser.parse(text).cursor();
+          block.firstChild();
+          if (block.name !== 'Paragraph') continue;
         }
         const before =
           node.from < line.from ? { from: start, to: line.from, insert: '\n\n' } : null;

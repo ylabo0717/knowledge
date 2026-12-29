@@ -74,6 +74,29 @@ const photo = `![写真](${secondPath}/x.png)`;
 for (const name of ['a.pdf', 'b.mp4']) {
   const card = `[資料](${firstPath}/${name})`;
   const file = '!' + card;
+  for (const gap of ['\n', '\\\n\\\n']) {
+    for (const indent of ['    ', '\t', '  \t']) {
+      cases.push({ text: '前' + gap + indent + file, expected: null });
+      cases.push({ text: file + gap + indent + file, expected: null });
+    }
+    for (const tail of [
+      '    後',
+      '\t後',
+      '  \t後',
+      '  2. 後',
+      '2) 後',
+      '+',
+      '<span>',
+      '    後\n別',
+      '  [注\n釈]:\n/a',
+      '[注]: /a',
+      '[注]:\n/a',
+    ]) {
+      cases.push({ text: file + gap + tail, expected: null });
+    }
+    cases.push({ text: file + gap + '   後', expected: file + '\n\n   後' });
+    cases.push({ text: '前' + gap + '   ' + file, expected: '前\n\n   ' + file });
+  }
   cases.push({
     text: '上\\\n前\\\n\\\n' + file + '\\\n\\\n後\\\n下',
     expected: '上\\\n前\n\n' + file + '\n\n後\\\n下',
@@ -133,9 +156,10 @@ oracleProperty({
   owns: ['lib/body-files.ts#embeddableFiles', 'lib/body-files.ts#toggleEmbed'],
   law: {
     statement:
-      '前後に説明が続く埋め込みは、記法と説明を残して空行で分ける。文中の添付や外部リンクは変えない。',
+      '前後に説明が続く埋め込みは、記法と説明を残して空行で分ける。段落を分けるとコードやリストなどに変わる行、文中の添付や外部リンクは変えない。',
     authority: '#344 N14 と body-files.test.ts',
-    limits: '動画とPDFの前後に通常文、斜体、添付画像、外部画像、行の途中、リストと引用。',
+    limits:
+      '動画とPDFの前後に通常文、斜体、添付画像、外部画像、字下げとタブ、リスト番号や参照定義、行の途中、リストと引用。',
   },
   histories: cases,
   label: ({ text }) => JSON.stringify(text),
