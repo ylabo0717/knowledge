@@ -341,7 +341,7 @@ describe('searchNotesHybrid', () => {
     const q = '2024年の ERR_42 の復旧（2019年 4 月追記）';
     await run(q);
     expect(semanticQueries).toMatchObject([
-      { identifiers: ['ERR_42'], times: [{ unit: 'year', values: ['2024'] }] },
+      { identifiers: ['ERR_42'], times: [{ unit: 'year', values: [2024] }] },
     ]);
     expect(embedded).toEqual([[`検索クエリ: ${q}`]]);
     expect(queries).toMatchObject([{ terms: q.split(' '), wholeIdentifiers: true }]);

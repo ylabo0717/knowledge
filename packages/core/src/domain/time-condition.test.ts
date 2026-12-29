@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import {
-  semanticConditionsOf,
-  type TimeCondition,
-  timeMentionPattern,
-  timeValuePattern,
-} from './time-condition.js';
+import { attachmentChecker, semanticConditionsOf, timesIn } from './time-condition.js';
 
-const timesOf = (q: string) =>
-  semanticConditionsOf(q).times.map((t) => `${t.unit}:${t.values.join()}`);
-const writes = (pattern: string, text: string) => new RegExp(pattern, 'iu').test(text);
+const show = (times: { unit: string; values: number[] }[]) =>
+  times.map(({ unit, values }) => `${unit}:${values.join()}`);
+const asked = (q: string) => show(semanticConditionsOf(q).times);
+const written = (text: string) => show(timesIn(text));
 
 describe('semanticConditionsOf', () => {
   it('終わりの追記日・更新日は、日付の条件にも識別子にもしない（#252）', () => {
@@ -19,6 +15,8 @@ describe('semanticConditionsOf', () => {
       '【令和５年10月更新】',
       '（最終更新: 2024/04/01）',
       '(2024-04-01 更新)',
+      '（2019年4月追記）（2020年5月更新）',
+      '（2019年4月追記・2020年5月更新）',
     ]) {
       expect(semanticConditionsOf(`業務用のシステムも対象ですか？${note}`), note).toEqual({
         identifiers: [],
@@ -28,37 +26,26 @@ describe('semanticConditionsOf', () => {
   });
 
   it('途中の更新日、括弧のない日付、版を選ぶ改訂の年は、条件に残す', () => {
-    expect(timesOf('手順書（2024年10月更新）の変更点')).toEqual(['year:2024', 'month:10']);
-    expect(timesOf('2024年10月更新')).toEqual(['year:2024', 'month:10']);
-    expect(timesOf('就業規則（2024年改訂）')).toEqual(['year:2024']);
+    expect(asked('手順書（2024年10月更新）の変更点')).toEqual(['year:2024', 'month:10']);
+    expect(asked('2024年10月更新')).toEqual(['year:2024', 'month:10']);
+    expect(asked('就業規則（2024年改訂）')).toEqual(['year:2024']);
   });
 
-  it('日付と期間を、時点と長さに分ける。全角の数字と桁区切りは半角の数字にそろえる', () => {
-    expect(timesOf('2024年と平成28年と30年度と30年6月')).toEqual(['year:2024,28,30,30']);
-    expect(timesOf('10年間、12か月、１８０日、1,180日、12週間、24時間')).toEqual([
-      'years:10',
-      'months:12',
-      'days:180,1180',
-      'weeks:12',
-      'hours:24',
-    ]);
-    expect(timesOf('12月10日 15時30分45秒')).toEqual([
-      'month:12',
-      'day:10',
-      'hour:15',
-      'minutes:30',
-      'seconds:45',
-    ]);
+  it('同じ種類の値は 1 つの条件にまとめ、1 桁の値は条件にしない', () => {
+    expect(asked('離婚後200日と３００日、2024年04月1日')).toEqual(['days:200,300', 'year:2024']);
   });
 
-  it('日付や期間に読めない数字と、別の語が続く数字は、識別子のまま残す', () => {
+  it('日付や期間と言い切れない数字は、識別子のまま残す', () => {
     for (const [q, identifiers] of [
       ['404 時の対応', ['404']],
       ['404日本語ページ', ['404']],
       ['ERR 500 分析', ['500']],
       ['42日次バッチ', ['42']],
+      ['8911 年金', ['8911']],
       ['100分の20', ['100', '20']],
       ['100人以上', ['100']],
+      ['審査システム改革 2018', ['2018']],
+      ['2024.1 の変更', ['2024.1']],
       ['FY2024年', ['FY2024']],
       ['#12月', ['#12']],
       ['v1.20 年', ['v1.20']],
@@ -66,55 +53,79 @@ describe('semanticConditionsOf', () => {
     ] as const) {
       expect(semanticConditionsOf(q), q).toEqual({ identifiers, times: [] });
     }
+    expect(semanticConditionsOf('404、30分で復旧')).toEqual({
+      identifiers: ['404'],
+      times: [{ unit: 'minutes', values: [30] }],
+    });
   });
 
   it('識別子と日付が混ざった言葉は、それぞれに分ける', () => {
     expect(semanticConditionsOf('2024年の ERR_42 の復旧と v1.2')).toEqual({
       identifiers: ['ERR_42', 'v1.2'],
-      times: [{ unit: 'year', values: ['2024'] }],
+      times: [{ unit: 'year', values: [2024] }],
     });
   });
 });
 
-describe('timeMentionPattern', () => {
-  const mentions = (unit: TimeCondition['unit'], text: string) =>
-    writes(timeMentionPattern({ unit, values: [] }), text);
-
-  it('年の書き方が違っても年とみなし、長さの年とは分ける', () => {
-    for (const text of ['2023年', '棚卸し 2023', '2023/04', '令和元年', '令和５年', '5年度']) {
-      expect(mentions('year', text), text).toBe(true);
+describe('timesIn', () => {
+  it('暦の年は、書き方と元号によらず西暦の値にする。元号のない年度は、その数字の年があるどの元号でもよい', () => {
+    for (const text of ['2024年', '２０２４ 年度', '令和６年', '棚卸し 2024', '2024版']) {
+      expect(written(text), text).toEqual(['year:2024']);
     }
-    expect(mentions('year', '保存期間は10年')).toBe(false);
-    expect(mentions('years', '保存期間は10年')).toBe(true);
-    expect(mentions('years', '2023年と平成 28年と30年度')).toBe(false);
+    expect(written('平成31年と令和元年')).toEqual(['year:2019', 'year:2019']);
+    expect(written('昭和28年と平成28年')).toEqual(['year:1953', 'year:2016']);
+    expect(written('30年度')).toEqual(['year:1897,1955,2018,2048']);
   });
 
-  it('月・日は、数字だけの日付も含める。長さとは分ける', () => {
-    for (const unit of ['month', 'day'] as const) {
-      expect(mentions(unit, '2023/4/1')).toBe(true);
-      expect(mentions(unit, '2023-04-01')).toBe(true);
+  it('数字だけの日付を読む。日付になり得ない数字は読まない', () => {
+    for (const text of ['2024/4/1', '2024-04-01', '２０２４．４．１']) {
+      expect(written(text), text).toEqual(['year:2024', 'month:4', 'day:1']);
     }
-    expect(mentions('month', '3か月')).toBe(false);
-    expect(mentions('days', '4月10日')).toBe(false);
-    expect(mentions('days', '180日')).toBe(true);
+    expect(written('2024/04')).toEqual(['year:2024', 'month:4']);
+    for (const text of [
+      '上限は2000円',
+      'ERR_2001 が出る',
+      'port 2049',
+      '24/7 で対応',
+      '比率は 1/2',
+      '2024/13/1',
+      '1800-4',
+    ]) {
+      expect(written(text), text).toEqual([]);
+    }
+  });
+
+  it('時点と長さを分け、別の語が続いても単位を読む', () => {
+    expect(written('3月31日時点、4月10日付')).toEqual(['month:3', 'day:31', 'month:4', 'day:10']);
+    expect(written('10日程度、１８０日、1,180日')).toEqual(['days:10', 'days:180', 'days:1180']);
+    expect(written('10年間、12か月、12週間、24時間')).toEqual([
+      'years:10',
+      'months:12',
+      'weeks:12',
+      'hours:24',
+    ]);
+    expect(written('15時30分45秒')).toEqual(['hour:15', 'minutes:30', 'seconds:45']);
+    expect(written('180.5日、30ページ')).toEqual([]);
+  });
+
+  it('並べた数は、最後の数の単位で読む', () => {
+    expect(written('5,7,14,28日ごと')).toEqual(['days:5', 'days:7', 'days:14', 'days:28']);
+    expect(written('10〜20日')).toEqual(['days:10', 'days:20']);
+  });
+
+  it('同じ文字がどれだけ続いても、読み終える', () => {
+    for (const text of ['1,'.repeat(5000), '1 '.repeat(5000), '9'.repeat(10000)]) {
+      expect(timesIn(text)).toEqual([]);
+    }
   });
 });
 
-describe('timeValuePattern', () => {
-  it('桁区切りの有無は区別せず、ほかの数の一部には一致しない', () => {
-    const value = timeValuePattern({ unit: 'days', values: ['1180'] });
-    expect(writes(value, '1,180日')).toBe(true);
-    expect(writes(value, '１，１８０日')).toBe(true);
-    for (const text of ['11180日', '1,180,000日', '1180.5日', 'v1180']) {
-      expect(writes(value, text), text).toBe(false);
-    }
-    for (const text of ['180人', '180 万円', '180年']) {
-      expect(writes(timeValuePattern({ unit: 'days', values: ['180'] }), text), text).toBe(false);
-    }
-    for (const text of ['資料 2024', '2024/4/1', '2024版']) {
-      expect(writes(timeValuePattern({ unit: 'year', values: ['2024'] }), text), text).toBe(true);
-    }
-    // 読点の代わりのカンマで並べた数は、桁区切りとみなさない
-    expect(writes(timeValuePattern({ unit: 'days', values: ['28'] }), '5,7,14,28日')).toBe(true);
+describe('attachmentChecker', () => {
+  it('長い行の途中で切れた節の値は、ファイルの文字全体にもなければ使わない', () => {
+    const file = { title: '資料', body: '', filename: 'a.docx', text: '保存は1,800日まで' };
+    const meets = (value: number, excerpt: string) =>
+      attachmentChecker(file, [{ unit: 'days', values: [value] }])(excerpt);
+    expect(meets(800, '800日まで')).toBe(false);
+    expect(meets(1800, '保存は1,800日まで')).toBe(true);
   });
 });

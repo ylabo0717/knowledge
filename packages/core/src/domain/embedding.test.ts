@@ -3,7 +3,7 @@ import {
   ATTACHMENT_CHUNK_MAX_LENGTH,
   ATTACHMENT_CHUNKS_MAX,
   attachmentChunks,
-  chunkMeetsConditions,
+  chunkChecker,
   EMBEDDING_CHUNK_MAX_LENGTH,
   type EmbeddingChunk,
   embeddingChunks,
@@ -159,7 +159,7 @@ describe('embeddingQueryText', () => {
   });
 });
 
-describe('chunkMeetsConditions', () => {
+describe('chunkChecker', () => {
   const body = [
     '書き出し',
     '# ERR_42',
@@ -178,28 +178,20 @@ describe('chunkMeetsConditions', () => {
   };
 
   it('節の見出しの階層か本文にある識別子だけを、その節の識別子とみなす（同じノートのほかの節の識別子は使わない）', () => {
-    expect(
-      chunkMeetsConditions(published, chunkAt('処理済みの印'), { identifiers: ['ERR_42'] }),
-    ).toBe(true);
-    expect(
-      chunkMeetsConditions(published, chunkAt('印を消して'), { identifiers: ['ERR_42'] }),
-    ).toBe(false);
-    expect(
-      chunkMeetsConditions(published, chunkAt('印を消して'), { identifiers: ['err_43'] }),
-    ).toBe(true);
+    expect(chunkChecker(published, { identifiers: ['ERR_42'] })(chunkAt('処理済みの印'))).toBe(
+      true,
+    );
+    expect(chunkChecker(published, { identifiers: ['ERR_42'] })(chunkAt('印を消して'))).toBe(false);
+    expect(chunkChecker(published, { identifiers: ['err_43'] })(chunkAt('印を消して'))).toBe(true);
   });
 
   it('識別子は識別子全体で照合する（ERR_420・ERR_42A は ERR_42 ではない）', () => {
-    expect(
-      chunkMeetsConditions(published, chunkAt('ERR_420 と'), { identifiers: ['ERR_42'] }),
-    ).toBe(false);
+    expect(chunkChecker(published, { identifiers: ['ERR_42'] })(chunkAt('ERR_420 と'))).toBe(false);
   });
 
   it('題にある識別子は、どの節にもある（埋め込んだ文字に題も入る）', () => {
     const titled = { ...published, title: 'ERR_43 の対処' };
-    expect(chunkMeetsConditions(titled, chunkAt('処理済みの印'), { identifiers: ['ERR_43'] })).toBe(
-      true,
-    );
+    expect(chunkChecker(titled, { identifiers: ['ERR_43'] })(chunkAt('処理済みの印'))).toBe(true);
   });
 
   it('長い節を上限で切った境目が識別子の途中にあっても、本文の続きを見て識別子全体で照合する（ERR_420 の ERR_42 までを ERR_42 と読まない）', () => {
@@ -209,17 +201,15 @@ describe('chunkMeetsConditions', () => {
     if (first === undefined || second === undefined) throw new Error('節が 2 つに分かれない');
     // 1 つ目の節の埋め込んだ文字は ERR_42 で終わるが、本文では ERR_420 の途中
     expect(first.text.endsWith(' ERR_42')).toBe(true);
-    expect(chunkMeetsConditions(split, first, { identifiers: ['ERR_42'] })).toBe(false);
-    expect(chunkMeetsConditions(split, second, { identifiers: ['ERR_43'] })).toBe(true);
+    expect(chunkChecker(split, { identifiers: ['ERR_42'] })(first)).toBe(false);
+    expect(chunkChecker(split, { identifiers: ['ERR_43'] })(second)).toBe(true);
     // 境目をまたぐ識別子は、どちらの節にも識別子全体ではない
-    expect(chunkMeetsConditions(split, second, { identifiers: ['ERR_420'] })).toBe(false);
+    expect(chunkChecker(split, { identifiers: ['ERR_420'] })(second)).toBe(false);
   });
 
   it('識別子がなければ、どの節も使う。版の節にない範囲なら使わない', () => {
-    expect(chunkMeetsConditions(published, chunkAt('書き出し'), { identifiers: [] })).toBe(true);
-    expect(chunkMeetsConditions(published, { start: 0, end: 3 }, { identifiers: ['ERR_42'] })).toBe(
-      false,
-    );
+    expect(chunkChecker(published, { identifiers: [] })(chunkAt('書き出し'))).toBe(true);
+    expect(chunkChecker(published, { identifiers: ['ERR_42'] })({ start: 0, end: 3 })).toBe(false);
   });
 });
 

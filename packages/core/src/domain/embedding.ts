@@ -3,10 +3,10 @@
  * このパッケージは外部の製品（DB、検索、ストレージ、認証など）を一切 import しない。
  */
 
-import { IDENTIFIER_CHARACTER, wholeTermPattern } from './identifier.js';
+import { hasIdentifiers, IDENTIFIER_CHARACTER, wholeTermPattern } from './identifier.js';
 import type { NoteHeading } from './note.js';
 import { nextRetryAt } from './retry.js';
-import { meetsTime, type TimeCondition } from './time-condition.js';
+import { meetsTimes, type TimeCondition, timesIn } from './time-condition.js';
 
 /** 埋め込みに使うモデル。リビジョンはモデルの版（Hugging Face のコミットなど）で、変えたら作り直す */
 export interface EmbeddingModel {
@@ -246,41 +246,45 @@ export function embeddingChunks(published: {
 }
 
 /**
- * 公開中の版の節（chunk。その版の原文の範囲）の埋め込んだ文字（題・見出しの階層・節の本文）に、どの識別子も識別子全体で
- * 含むか（identifier.ts）。おすすめの検索で、識別子を含む節だけを意味検索の根拠にする（同じノートのほかの節にある識別子は使わない）。
- * 節の本文は、本文全体の中で識別子全体として一致したところが節の範囲に収まるかで確かめる（長い節を上限で切った境目が識別子の
+ * 公開中の版の節（chunk。その版の原文の範囲）が、おすすめの検索の条件に合うかを調べる関数を作る。1 つの版の節をいくつ調べても、
+ * 節に分けるのと日付を読むのは 1 回だけ。
+ * 識別子は、埋め込んだ文字（題・見出しの階層・節の本文）にどれも識別子全体で含むか（identifier.ts。同じノートのほかの節にある
+ * 識別子は使わない）、日付と期間は meetsTimes（time-condition.ts）で確かめる。
+ * 節の本文は、本文全体の中で一致したところが節の範囲に収まるかで確かめる（長い節を上限で切った境目が識別子の
  * 途中にあっても、ERR_420 の ERR_42 までを ERR_42 と読まない。境目をまたぐ識別子は、どちらの節にもないとみなす）。
- * 日付・期間の条件（times）は、同じ値を同じ照合で探し、なければノート全体に同じ単位の値がないことを確かめる（time-condition.ts）。
  * 範囲がその版の節のどれとも合わなければ false
  */
-export function chunkMeetsConditions(
+export function chunkChecker(
   published: { title: string; body: string; headings: readonly NoteHeading[] },
-  chunk: { start: number; end: number },
   {
     identifiers = [],
     times = [],
   }: { identifiers?: readonly string[]; times?: readonly TimeCondition[] },
-): boolean {
-  if (identifiers.length === 0 && times.length === 0) return true;
-  const embedded = embeddingChunks(published).find(
-    (c) => c.start === chunk.start && c.end === chunk.end,
-  );
-  if (embedded === undefined) return false;
-  const { start, end } = embedded;
-  /** 埋め込んだ文字のうち、節の本文より前（プレフィックス・題・見出しの階層） */
-  const head = embedded.text.slice(0, embedded.text.length - (end - start));
-  const inChunk = (pattern: string) => {
-    if (new RegExp(pattern, 'iu').test(head)) return true;
-    for (const match of published.body.matchAll(new RegExp(pattern, 'giu'))) {
-      if (match.index >= end) break;
-      if (match.index >= start && match.index + match[0].length <= end) return true;
-    }
-    return false;
+): (chunk: { start: number; end: number }) => boolean {
+  if (identifiers.length === 0 && times.length === 0) return () => true;
+  const { title, body } = published;
+  const chunks = embeddingChunks(published);
+  const bodyTimes = times.length === 0 ? [] : timesIn(body);
+  const noteTimes = [...bodyTimes, ...(times.length === 0 ? [] : timesIn(title))];
+  return (chunk) => {
+    const embedded = chunks.find((c) => c.start === chunk.start && c.end === chunk.end);
+    if (embedded === undefined) return false;
+    const { start, end } = embedded;
+    /** 埋め込んだ文字のうち、節の本文より前（プレフィックス・題・見出しの階層） */
+    const head = embedded.text.slice(0, embedded.text.length - (end - start));
+    const inBody = (at: { start: number; end: number }) => at.start >= start && at.end <= end;
+    return (
+      identifiers.every(
+        (identifier) =>
+          hasIdentifiers(head, [identifier]) ||
+          [...body.matchAll(new RegExp(wholeTermPattern(identifier), 'giu'))].some((m) =>
+            inBody({ start: m.index, end: m.index + m[0].length }),
+          ),
+      ) &&
+      (times.length === 0 ||
+        meetsTimes(times, [...timesIn(head), ...bodyTimes.filter(inBody)], noteTimes))
+    );
   };
-  return (
-    identifiers.every((identifier) => inChunk(wholeTermPattern(identifier))) &&
-    times.every((time) => meetsTime(time, inChunk, [published.title, published.body]))
-  );
 }
 
 /** 見出しの行（下線の見出しなら下線の行も）の次の位置 */

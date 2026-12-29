@@ -1,6 +1,7 @@
 import {
   type AttachmentSemanticChunk,
-  chunkMeetsConditions,
+  attachmentChecker,
+  chunkChecker,
   type EmbeddingGeneration,
   type EmbeddingReservation,
   type FailedEmbedding,
@@ -11,9 +12,6 @@ import {
   type SemanticIndex,
   type SemanticIndexStatus,
   type SemanticQuery,
-  type TimeCondition,
-  timeMentionPattern,
-  timeValuePattern,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import {
@@ -30,7 +28,6 @@ import {
   lte,
   min,
   ne,
-  not,
   or,
   type SQL,
   sql,
@@ -59,6 +56,40 @@ type IndexedDocument = Pick<
   typeof searchDocuments.$inferSelect,
   'revision' | 'title' | 'body' | 'headings'
 >;
+
+/**
+ * 近い順の節 candidates から、ノートごとに条件に合う最初の節を、limit のノートがそろうまで選ぶ。
+ * 条件を確かめるための文字は keyOf が同じ節で共通なので、これから確かめる分だけを limit の数ずつ checkersOf で読む
+ * （返らなかったものは、読む間に索引から消えたか書き換わったので使わない）
+ */
+async function firstOfEachNote<C extends { noteId: string }>(
+  candidates: readonly C[],
+  limit: number,
+  keyOf: (candidate: C) => string,
+  checkersOf: (batch: C[]) => Promise<(readonly [string, (candidate: C) => boolean])[]>,
+): Promise<C[]> {
+  const read = new Set<string>();
+  const checkers = new Map<string, (candidate: C) => boolean>();
+  const found = new Map<string, C>();
+  for (const [i, candidate] of candidates.entries()) {
+    if (found.size >= limit) break;
+    if (found.has(candidate.noteId)) continue;
+    if (!read.has(keyOf(candidate))) {
+      const unread: C[] = [];
+      for (let j = i; j < candidates.length && unread.length < limit; j++) {
+        const next = candidates[j];
+        if (next === undefined || found.has(next.noteId) || read.has(keyOf(next))) continue;
+        read.add(keyOf(next));
+        unread.push(next);
+      }
+      for (const [key, meets] of await checkersOf(unread)) checkers.set(key, meets);
+    }
+    if (checkers.get(keyOf(candidate))?.(candidate) === true) {
+      found.set(candidate.noteId, candidate);
+    }
+  }
+  return [...found.values()];
+}
 
 /** 新しい ticket。ticket の列（bigserial）の連番から取る */
 const nextTicket = sql`nextval(pg_get_serial_sequence('search_embedding_pending', 'ticket'))`;
@@ -384,10 +415,14 @@ export class PostgresSemanticIndex implements SemanticIndex {
   }
 
   async search(q: SemanticQuery): Promise<SemanticHit[]> {
-    const conditional = (q.identifiers ?? []).length + (q.times ?? []).length > 0;
+    const timed = (q.times ?? []).length > 0;
     const [bodies, attachments] = await Promise.all([
-      conditional ? this.nearestWithConditions(q) : this.nearest(q),
-      q.withAttachments === true ? this.nearestAttachments(q) : [],
+      timed || (q.identifiers ?? []).length > 0 ? this.nearestMeeting(q) : this.nearest(q),
+      q.withAttachments !== true
+        ? []
+        : timed
+          ? this.nearestAttachmentsMeeting(q)
+          : this.nearestAttachments(q),
     ]);
     if (attachments.length === 0) return bodies;
     // どちらもノートごとに一番近い節の上位なので、ノートごとに近いほうを残せば、合わせた上位になる（同じ近さなら本文）
@@ -401,102 +436,33 @@ export class PostgresSemanticIndex implements SemanticIndex {
 
   /**
    * ノートに付いた添付ファイルの節から、ノートごとに一番近い節を選び、近い順に上限を切る。
-   * 識別子は、ファイル名か節の文字に識別子全体で含む節だけに絞り、日付・期間の条件は中核の meetsTime と同じに確かめる。節の文字とファイル名は、上限を切ったノートの分だけ読む
+   * 識別子は、ファイル名か節の文字に識別子全体で含む節だけに絞る。節の文字とファイル名は、上限を切ったノートの分だけ読む
    */
   private async nearestAttachments(q: SemanticQuery): Promise<SemanticHit[]> {
     const distance = cosineDistance(attachmentChunks.embedding, q.vector);
-    const contains = termIn({ wholeIdentifiers: true });
-    const times = q.times ?? [];
-    const flags = (of: (time: TimeCondition) => SQL) =>
-      sql<boolean[]>`array[${sql.join(times.map(of), sql`, `)}]::boolean[]`;
-    const near = this.db.$with('near').as(
-      this.db
-        .select({
-          noteId: searchDocuments.noteId,
-          revision: searchDocuments.revision,
-          attachmentId: attachmentChunks.attachmentId,
-          idx: attachmentChunks.idx,
-          distance: sql<number>`${distance}`.as('distance'),
-          // 条件ごとの、ファイル名か節の文字に同じ値があるか
-          written: flags((time) => {
-            const value = timeValuePattern(time);
-            return sql`${searchAttachments.filename} ~* ${value} or ${attachmentChunks.text} ~* ${value}`;
-          }).as('written'),
-        })
-        .from(searchDocuments)
-        // 配列を行に開いてから等しい ID でつなぐ（= any(配列) のままだと、ノートと節の総当たりになる）
-        .innerJoin(sql`lateral unnest(${searchDocuments.attachmentIds}) as file(id)`, sql`true`)
-        .innerJoin(attachmentChunks, sql`${attachmentChunks.attachmentId} = file.id`)
-        .innerJoin(
-          searchAttachments,
-          eq(searchAttachments.attachmentId, attachmentChunks.attachmentId),
-        )
-        .where(
-          and(
-            eq(attachmentChunks.generation, q.generation),
-            sql`${distance} <= ${1 - q.minSimilarity}`,
-            searchFilter(this.db, q),
-            ...(q.identifiers ?? []).map((identifier) =>
-              or(
-                contains(searchAttachments.filename, identifier),
-                contains(attachmentChunks.text, identifier),
-              ),
-            ),
-          ),
-        ),
-    );
-    // ノートの本文とファイルの文字全体は長いので、同じ単位の値がないことは、節ごとではなくノートとファイルの組ごとに 1 回だけ確かめる
-    const files = this.db
-      .selectDistinct({ noteId: near.noteId, attachmentId: near.attachmentId })
-      .from(near)
-      .where(sql`false = any(${near.written})`)
-      .as('files');
-    const silent = this.db.$with('silent').as(
-      this.db
-        .select({
-          noteId: files.noteId,
-          attachmentId: files.attachmentId,
-          unwritten: flags((time) => {
-            const mention = timeMentionPattern(time);
-            const texts = [
-              searchDocuments.title,
-              searchDocuments.body,
-              searchAttachments.filename,
-              searchAttachments.text,
-            ];
-            return sql`not (${sql.join(
-              texts.map((text) => sql`${text} ~* ${mention}`),
-              sql` or `,
-            )})`;
-          }).as('unwritten'),
-        })
-        .from(files)
-        .innerJoin(searchDocuments, eq(searchDocuments.noteId, files.noteId))
-        .innerJoin(searchAttachments, eq(searchAttachments.attachmentId, files.attachmentId)),
-    );
     const best = this.db
-      .with(near, silent)
-      .selectDistinctOn([near.noteId], {
-        noteId: near.noteId,
-        revision: near.revision,
-        attachmentId: near.attachmentId,
-        idx: near.idx,
-        distance: near.distance,
+      .selectDistinctOn([searchDocuments.noteId], {
+        noteId: searchDocuments.noteId,
+        revision: searchDocuments.revision,
+        attachmentId: attachmentChunks.attachmentId,
+        idx: attachmentChunks.idx,
+        distance: sql<number>`${distance}`.as('distance'),
       })
-      .from(near)
-      .leftJoin(
-        silent,
-        and(eq(silent.noteId, near.noteId), eq(silent.attachmentId, near.attachmentId)),
+      .from(searchDocuments)
+      // 配列を行に開いてから等しい ID でつなぐ（= any(配列) のままだと、ノートと節の総当たりになる）
+      .innerJoin(sql`lateral unnest(${searchDocuments.attachmentIds}) as file(id)`, sql`true`)
+      .innerJoin(attachmentChunks, sql`${attachmentChunks.attachmentId} = file.id`)
+      .innerJoin(
+        searchAttachments,
+        eq(searchAttachments.attachmentId, attachmentChunks.attachmentId),
       )
-      .where(
-        and(
-          ...times.map(
-            (_, i) =>
-              sql`(${near.written}[${sql.raw(`${i + 1}`)}] or ${silent.unwritten}[${sql.raw(`${i + 1}`)}])`,
-          ),
-        ),
+      .where(this.attachmentChunkFilter(q, distance))
+      .orderBy(
+        searchDocuments.noteId,
+        distance,
+        attachmentChunks.attachmentId,
+        attachmentChunks.idx,
       )
-      .orderBy(near.noteId, near.distance, near.attachmentId, near.idx)
       .as('best');
     const top = this.db
       .select()
@@ -527,6 +493,79 @@ export class PostgresSemanticIndex implements SemanticIndex {
       )
       .orderBy(top.distance, top.noteId);
     return rows.map(({ distance: d, ...hit }) => ({ ...hit, similarity: 1 - Number(d) }));
+  }
+
+  /**
+   * 添付ファイルの節から、日付・期間の条件にも合うものだけで、nearestAttachments と同じく選ぶ。条件は、ノートの題と本文と
+   * ファイルの文字全体を読んで中核の attachmentChecker で確かめるので、nearestMeeting と同じく近い順に要る分だけを読む
+   */
+  private async nearestAttachmentsMeeting(q: SemanticQuery): Promise<SemanticHit[]> {
+    const distance = cosineDistance(attachmentChunks.embedding, q.vector);
+    const candidates = await this.db
+      .select({
+        noteId: searchDocuments.noteId,
+        revision: searchDocuments.revision,
+        attachment: {
+          attachmentId: attachmentChunks.attachmentId,
+          filename: searchAttachments.filename,
+          text: attachmentChunks.text,
+        },
+        distance: sql<number>`${distance}`,
+      })
+      .from(searchDocuments)
+      .innerJoin(sql`lateral unnest(${searchDocuments.attachmentIds}) as file(id)`, sql`true`)
+      .innerJoin(attachmentChunks, sql`${attachmentChunks.attachmentId} = file.id`)
+      .innerJoin(
+        searchAttachments,
+        eq(searchAttachments.attachmentId, attachmentChunks.attachmentId),
+      )
+      .where(this.attachmentChunkFilter(q, distance))
+      .orderBy(
+        distance,
+        searchDocuments.noteId,
+        attachmentChunks.attachmentId,
+        attachmentChunks.idx,
+      );
+    type Candidate = (typeof candidates)[number];
+    const keyOf = ({ noteId, attachment }: Candidate) => `${noteId}/${attachment.attachmentId}`;
+    const found = await firstOfEachNote(candidates, q.limit, keyOf, async (batch) => {
+      const [documents, files] = await Promise.all([
+        this.documentsOf(batch.map((c) => c.noteId)),
+        this.db
+          .select()
+          .from(searchAttachments)
+          .where(
+            inArray(
+              searchAttachments.attachmentId,
+              batch.map((c) => c.attachment.attachmentId),
+            ),
+          ),
+      ]);
+      return batch.flatMap((c) => {
+        const document = documents.find((d) => d.noteId === c.noteId);
+        const file = files.find((f) => f.attachmentId === c.attachment.attachmentId);
+        if (document?.revision !== c.revision || file === undefined) return [];
+        const meets = attachmentChecker({ ...document, ...file }, q.times ?? []);
+        return [[keyOf(c), (each: Candidate) => meets(each.attachment.text)] as const];
+      });
+    });
+    return found.map(({ distance: d, ...hit }) => ({ ...hit, similarity: 1 - Number(d) }));
+  }
+
+  /** 添付ファイルの節を探す条件。識別子は、ファイル名か節の文字に識別子全体で含むか */
+  private attachmentChunkFilter(q: SemanticQuery, distance: SQL): SQL | undefined {
+    const contains = termIn({ wholeIdentifiers: true });
+    return and(
+      eq(attachmentChunks.generation, q.generation),
+      sql`${distance} <= ${1 - q.minSimilarity}`,
+      searchFilter(this.db, q),
+      ...(q.identifiers ?? []).map((identifier) =>
+        or(
+          contains(searchAttachments.filename, identifier),
+          contains(attachmentChunks.text, identifier),
+        ),
+      ),
+    );
   }
 
   /** 節を探す条件。世代・類似度の下限・絞り込みは、節を選ぶ前（上限を切る前）に where で行う */
@@ -599,10 +638,10 @@ export class PostgresSemanticIndex implements SemanticIndex {
    * 候補を絞ってから ~* で確かめる）、その節を 1 つの文で近い順に読む（距離を計算して並べるのは 1 回だけで、読む間に索引が
    * 書き換わっても読み飛ばさない）。節の行は位置と距離だけで、埋め込みも本文も含まない。距離の計算は識別子のない意味検索と同じく
    * 絞り込んだ節のすべてに対して行う（約 1 万ノートまでは総当たりで足りる見込み。超えたら、近似の索引（HNSW）の速さと取りこぼしを比べて入れる）。節を作った版の題・本文・見出しは、近い順に要るノートの分だけを
-   * 上限の数ずつ読み、中核の chunkMeetsConditions で節ごとに確かめ、上限のノートがそろったらやめる（上限を切る前に絞る）。
+   * 上限の数ずつ読み、中核の chunkChecker で節ごとに確かめ、上限のノートがそろったらやめる（上限を切る前に絞る）。
    * 2 つの読み出しの間に索引が書き換わったノートは、節の版と合わないので使わない
    */
-  private async nearestWithConditions(q: SemanticQuery): Promise<SemanticHit[]> {
+  private async nearestMeeting(q: SemanticQuery): Promise<SemanticHit[]> {
     const distance = cosineDistance(chunks.embedding, q.vector);
     const contains = termIn({ wholeIdentifiers: true });
     const containing = (q.identifiers ?? []).map((identifier) =>
@@ -622,34 +661,30 @@ export class PostgresSemanticIndex implements SemanticIndex {
       .innerJoin(searchDocuments, sameRevision)
       .where(this.chunkFilter(q, distance, ...containing))
       .orderBy(distance, chunks.noteId, chunks.idx);
-    /** 読んだノートの題・本文・見出し。読んだあとに索引から消えたノートは入らない */
+    /** 節を選んだあと、根拠に添える題・本文・見出し */
     const documents = new Map<string, IndexedDocument>();
-    const read = new Set<string>();
-    const hits = new Map<string, SemanticHit>();
-    for (const [i, { noteId, revision, distance: d, ...chunk }] of candidates.entries()) {
-      if (hits.size >= q.limit) break;
-      if (hits.has(noteId)) continue;
-      if (!read.has(noteId)) {
-        // これから確かめる節のノートを、まだ読んでいないものから上限の数だけまとめて読む
-        const unread: string[] = [];
-        for (let j = i; j < candidates.length && unread.length < q.limit; j++) {
-          const id = candidates[j]?.noteId;
-          if (id === undefined || read.has(id)) continue;
-          read.add(id);
-          unread.push(id);
-        }
-        for (const { noteId: id, ...document } of await this.documentsOf(unread)) {
-          documents.set(id, document);
-        }
-      }
+    const found = await firstOfEachNote(
+      candidates,
+      q.limit,
+      ({ noteId }) => noteId,
+      async (batch) => {
+        const read = await this.documentsOf(batch.map(({ noteId }) => noteId));
+        return read.map(({ noteId, ...document }) => {
+          documents.set(noteId, document);
+          const meets = chunkChecker(document, q);
+          return [
+            noteId,
+            (c: (typeof candidates)[number]) => document.revision === c.revision && meets(c),
+          ] as const;
+        });
+      },
+    );
+    return found.flatMap(({ noteId, revision, distance: d, ...chunk }) => {
       const document = documents.get(noteId);
-      if (document?.revision !== revision || !chunkMeetsConditions(document, chunk, q)) {
-        continue;
-      }
+      if (document === undefined) return [];
       const { body, headings } = document;
-      hits.set(noteId, { noteId, revision, body, headings, chunk, similarity: 1 - Number(d) });
-    }
-    return [...hits.values()];
+      return [{ noteId, revision, body, headings, chunk, similarity: 1 - Number(d) }];
+    });
   }
 
   /** ノートの全文検索の索引の版・題・本文・見出し */

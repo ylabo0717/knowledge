@@ -1,5 +1,5 @@
 import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
-import { chunkMeetsConditions, embeddingChunks } from './embedding.js';
+import { chunkChecker, embeddingChunks } from './embedding.js';
 import { semanticConditionsOf } from './time-condition.js';
 
 /** 言葉やノートに書いた値 1 つ。kind と value が同じなら同じ値。書き方（text）は問わない */
@@ -22,24 +22,29 @@ const groups: { asked: Written[]; noted: Written[] }[] = [
       ...written('日数', '90', '９０日'),
       ...written('人数', '180', '180人'),
       ...written('日', '18', '4月18日'),
+      ...written('日数', '80', '80日程度'),
+      ...written('数', '180', '180ページ'),
     ],
   },
   {
     asked: written('年', '2024', '2024年', '２０２４年度'),
     noted: [
-      ...written('年', '2024', '2024年', '２０２４ 年', '2024/4/1'),
+      ...written('年', '2024', '2024年', '２０２４ 年', '2024/4/1', '2024-04-01', '令和６年'),
       ...written('年', '2023', '2023年', '2023版', '2023-04-01'),
-      ...written('年', '令和5', '令和５年'),
+      ...written('年', '2023', '令和５年'),
       ...written('年数', '10', '10年間'),
       ...written('人数', '2', '2人'),
+      ...written('金額', '2000', '2000円'),
+      ...written('番号', 'ERR_2001', 'ERR_2001'),
     ],
   },
   {
-    asked: written('年', '平成28', '平成28年'),
+    asked: written('年', '2016', '平成28年'),
     noted: [
-      ...written('年', '平成28', '平成 28 年', '平成２８年度'),
-      ...written('年', '平成29', '平成29年'),
-      ...written('年', '令和1', '令和元年'),
+      ...written('年', '2016', '平成 28 年', '２８年度', '2016年'),
+      ...written('年', '2017', '平成29年'),
+      ...written('年', '2019', '令和元年'),
+      ...written('年', '1953', '昭和28年'),
       ...written('人数', '28', '28人'),
     ],
   },
@@ -49,14 +54,16 @@ const groups: { asked: Written[]; noted: Written[] }[] = [
       ...written('年数', '10', '１０年'),
       ...written('年数', '5', '5年'),
       ...written('年', '2023', '2023年'),
-      ...written('年', '平成28', '平成28年'),
+      ...written('年', '2016', '平成28年'),
     ],
   },
   {
     asked: written('月', '12', '12月'),
     noted: [
       ...written('月', '12', '１２月'),
+      ...written('月', '12', '2023-12-01'),
       ...written('月', '11', '11月', '2023/11/1'),
+      ...written('比', '1/2', '1/2', '24/7'),
       ...written('月数', '12', '12か月'),
     ],
   },
@@ -181,16 +188,16 @@ oracleProperty({
   id: 'search-time-condition',
   owns: [
     'src/domain/time-condition.ts#semanticConditionsOf',
-    'src/domain/time-condition.ts#timeValuePattern',
-    'src/domain/time-condition.ts#meetsTime',
-    'src/domain/embedding.ts#chunkMeetsConditions',
+    'src/domain/time-condition.ts#timesIn',
+    'src/domain/time-condition.ts#timeOf',
+    'src/domain/time-condition.ts#meetsTimes',
+    'src/domain/embedding.ts#chunkChecker',
   ],
   law: {
     statement:
       'どんな書き方でも、節を使うのは、識別子が節にあり、指定した日付・期間の種類ごとに、同じ値のどれかが節にあるか、その種類の値がノートのどこにもないとき。終わりの追記日は結果を変えない。',
     authority: '#252 の改善方針と完了条件、#31 の識別子の照合',
-    limits:
-      '和暦と西暦の読み替え、漢数字、1 桁の値は対象外。SQL での照合は semantic-contract.ts が確かめる。',
+    limits: '漢数字と 1 桁の値は対象外。添付ファイルの照合は semantic-contract.ts が確かめる。',
   },
   histories: cases,
   label: ({ query, noted }) =>
@@ -209,7 +216,7 @@ oracleProperty({
       const note = noteOf(input);
       const chunk = embeddingChunks(note).find((c) => c.text.includes(target));
       if (chunk === undefined) throw new Error('探す節がない');
-      result = chunkMeetsConditions(note, chunk, semanticConditionsOf(input.query));
+      result = chunkChecker(note, semanticConditionsOf(input.query))(chunk);
     } catch (error) {
       result = { error: String(error) };
     }

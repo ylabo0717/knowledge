@@ -342,28 +342,32 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
         { title: 'f 別の日数', body: '180人で90日まで' },
         { title: 'g ほかの節に別の日数', body: '日数は引き継ぎます\n\n## 上限\n\n９０日' },
       ];
-      expect(await titlesMeeting(notes, { times: [{ unit: 'days', values: ['180'] }] })).toEqual([
+      expect(await titlesMeeting(notes, { times: [{ unit: 'days', values: [180] }] })).toEqual([
         'a 全角',
         'b 半角',
         'c 書いていない',
       ]);
     });
 
-    it('指定した年のノートがなくても、違う年のノートは使わない。識別子と一緒なら、どちらの条件も満たす節だけを使う', async () => {
+    it('年は書き方によらず値で比べ、違う年のノートは使わない。識別子と一緒なら、どちらの条件も満たす節だけを使う', async () => {
       const notes = [
         { title: '棚卸し 2023', body: 'ERR_42 の復旧' },
         { title: '令和5年度の棚卸し', body: 'ERR_42 の復旧' },
         { title: '棚卸し', body: 'ERR_42 の復旧' },
+        { title: '一覧（2024-04-01）', body: 'ERR_42 の復旧' },
         { title: '似た番号', body: '2024年の ERR_420 の復旧' },
       ];
-      const times = [{ unit: 'year' as const, values: ['2024'] }];
-      expect(await titlesMeeting(notes, { times, identifiers: ['ERR_42'] })).toEqual(['棚卸し']);
+      const times = [{ unit: 'year' as const, values: [2024] }];
+      expect(await titlesMeeting(notes, { times, identifiers: ['ERR_42'] })).toEqual([
+        '一覧（2024-04-01）',
+        '棚卸し',
+      ]);
       expect(
         await titlesMeeting([...notes, { title: '棚卸し 2024', body: 'ERR_42 の復旧' }], {
           times,
           identifiers: ['ERR_42'],
         }),
-      ).toEqual(['棚卸し', '棚卸し 2024']);
+      ).toEqual(['一覧（2024-04-01）', '棚卸し', '棚卸し 2024']);
     });
 
     it('generationBuiltAt は、作り終えた世代の日時を返し、作っている途中か記録のない世代なら null', async () => {
@@ -1045,6 +1049,7 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
           await add('手順 ２０２４年.docx', ['手順']),
           await add('a.docx', ['2024年の手順']),
           await add('b.docx', ['手順']),
+          await add('令和6年.docx', ['手順']),
         ];
         await add('手順 2023.docx', ['手順']);
         await add('c.docx', ['手順', '2023年度版']);
@@ -1054,7 +1059,7 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
           query(f, g, {
             vector: vec(f, { 0: 1 }),
             minSimilarity: 0.9,
-            times: [{ unit: 'year', values: ['2024'] }],
+            times: [{ unit: 'year', values: [2024] }],
             withAttachments: true,
           }),
         );
