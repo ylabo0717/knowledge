@@ -52,7 +52,7 @@ description: 版の設計（自動保存・編集セッション・版の区切�
 | `apps/web/lib/autosave.ts`                         | 書く画面が確かめる公開先（`target`）を変える場面。`publish-target.ts` のタブの公開先と同じ決まり                                                                                                                                                                                                                                    |
 | `packages/adapters/src/notes/postgres.ts`          | `PostgresNoteRepository` の `update`（版の復元も通る）・`publish`・`closeSession`（区切りのジョブと引き継ぎ。notes の行を `FOR NO KEY UPDATE` で押さえ、読み直しから書き込みまでを 1 つのトランザクションで行う）                                                                                                                   |
 | `apps/worker/src/main.ts`                          | `QUEUES.closeIdleSessions` のジョブ（`closeIdleSessions` を呼ぶ）                                                                                                                                                                                                                                                                   |
-| `packages/core/src/verification/revision-session/` | モデル（`model.ts`・`publish-target.ts`）、検査器（`../explore.ts`）、テスト（`model.test.ts`・`publish-target.test.ts`）                                                                                                                                                                                                           |
+| `packages/core/src/verification/revision-session/` | モデル（`model.ts`・`publish-target.ts`）、探索（`../explore.ts`）と照合（`../conform.ts`）、テスト（`model.test.ts`・`publish-target.test.ts`）                                                                                                                                                                                    |
 
 **同期したコミット: `d17bb19`**（このコミットの上記のコードを、モデルが表していることを確かめた）。`publish-target.ts` は、公開先の照合を入れたプルリクエストのコードに合わせて書いた
 
@@ -67,13 +67,14 @@ git diff --stat d17bb19 -- packages/core/src/domain/revision.ts packages/db/src/
 ## 走らせる
 
 ```bash
-pnpm --filter @knowledge/core exec vitest run src/verification
+pnpm --filter @knowledge/core exec vitest run src/verification src/usecases/notes.test.ts
 ```
 
-ツールはリポジトリの vitest だけで、追加のインストールはいらない。20 秒ほどで終わり、16 件のテストが通れば正常。`pnpm check`（`pnpm test`）にも含まれる。
+ツールはリポジトリの vitest だけで、追加のインストールはいらない。モデルとユースケースのテストがすべて通れば正常。`pnpm check`（`pnpm test`）にも含まれる。
 
 - 「同じ人の 2 つのタブと AI が…」「持ち主と共同編集者が…」: 正しい決まりのモデルで、到達できる約 43 万（同じ人）と約 66 万（2 人）の状態すべてで性質が成り立つか。
 - 「〇〇 を守らないと 〇〇 が破れる」（1 人の 6 件と 2 人の 3 件）と「区切りの判定が『編集が止まった』を見落とすと…」: 決まりや判定を壊した版で、検査がちゃんと失敗するか。これが通らなくなったら、検査が何も見なくなっている。
+- 「公開先モデルの各遷移で」（`notes.test.ts`）は、モデルの「公開する」の直前の状態を毎回作り、`publishNote` の結果と保存先に渡す判定を照合する。成功時は公開範囲と本文、版の番号も調べる。画面からの送信、DB への反映、実際に同時に書いたときのロックはこの検査に含まない。
 - 「どの順番で動いても、公開した内容は押した人の確かめた公開先にだけ届く」（`publish-target.test.ts`）: 公開先のモデルの到達できる約 5,500 の状態すべてで成り立つか。続く 3 件は、バージョン番号の照合、公開の公開先の照合、読む画面の公開範囲の変更の照合をそれぞれ壊した版で失敗するか。
 
 上限（`model.ts` の先頭）: タブ 2 つ、AI 1 つ、時計は 4 分まで、本文の書き換えは合計 5 回まで。状態数を抑えるため 10 分・60 分を 2 分・3 分に縮めている（`modelSettings`。「止まった時間 < 最大長」の大小は保つ）。区切りの判定には本物の `sessionCloseReason` を `modelSettings` 付きで呼んでいる。
