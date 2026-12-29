@@ -208,7 +208,7 @@ describe('本（/books）', () => {
     for (const res of [
       await send('GET', `/books/${id}`, bob),
       await send('PATCH', `/books/${id}`, bob, { title: 'x' }, { 'if-match': '1' }),
-      await send('DELETE', `/books/${id}`, bob),
+      await send('DELETE', `/books/${id}`, bob, undefined, { 'if-match': '1' }),
     ]) {
       expect(res.status).toBe(404);
       expect(await res.json()).toMatchObject({ code: 'BOOK_NOT_FOUND' });
@@ -229,9 +229,36 @@ describe('本（/books）', () => {
     expect((await send('GET', `/books/${id}`, admin)).status).toBe(200);
     const patched = await send('PATCH', `/books/${id}`, admin, { title: 'x' }, { 'if-match': '1' });
     expect(patched.status).toBe(403);
-    expect((await send('DELETE', `/books/${id}`, admin)).status).toBe(403);
-    expect((await send('DELETE', `/books/${id}`, alice)).status).toBe(204);
+    expect(
+      (await send('DELETE', `/books/${id}`, admin, undefined, { 'if-match': '1' })).status,
+    ).toBe(403);
+    expect(
+      (await send('DELETE', `/books/${id}`, alice, undefined, { 'if-match': '1' })).status,
+    ).toBe(204);
     expect((await send('GET', `/books/${id}`, alice)).status).toBe(404);
+  });
+
+  it('確認後に公開した本は古い確認では消せず、読者にも目次が残る', async () => {
+    const { user, createPublished, createBook, send } = setup();
+    const alice = user('alice').token();
+    const bob = user('bob').token();
+    const note = await createPublished(alice);
+    const { id } = await createBook(alice, {
+      title: '輪読会',
+      visibility: 'private',
+      noteIds: [note],
+    });
+    const path = `/books/${id}`;
+    const old = { 'if-match': '"1"' };
+    expect((await send('PATCH', path, alice, { visibility: 'public' }, old)).status).toBe(200);
+    expect((await send('DELETE', path, alice, undefined, old)).status).toBe(409);
+    expect((await send('DELETE', path, alice)).status).toBe(428);
+    expect(await (await send('GET', path, bob)).json()).toMatchObject({
+      version: 2,
+      notes: [{ id: note }],
+    });
+    expect((await send('DELETE', path, alice, undefined, { 'if-match': '"2"' })).status).toBe(204);
+    expect((await send('GET', `/notes/${note}`, bob)).status).toBe(200);
   });
 
   it('ノートを入れた本だけに絞れる。読めないノートで絞ると、入れた本があっても 0 件にして、あることを知らせない', async () => {

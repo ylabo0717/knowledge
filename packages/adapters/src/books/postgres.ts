@@ -193,8 +193,12 @@ export class PostgresBookRepository implements BookRepository {
     });
   }
 
-  async delete(id: string, ownerId: string): Promise<void> {
-    await this.db.delete(books).where(and(eq(books.id, id), eq(books.ownerId, ownerId)));
+  async delete(id: string, ownerId: string, version: number): Promise<boolean> {
+    const deleted = await this.db
+      .delete(books)
+      .where(and(eq(books.id, id), eq(books.ownerId, ownerId), eq(books.version, version)))
+      .returning({ id: books.id });
+    return deleted.length === 1;
   }
 }
 

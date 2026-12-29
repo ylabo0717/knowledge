@@ -4699,18 +4699,26 @@ export const contract = {
       .route({
         method: 'DELETE',
         path: '/books/{id}',
+        inputStructure: 'detailed',
         successStatus: 204,
         summary: '本の削除',
         description:
-          '作った人だけができる（公開の本なら、ほかの人は 403）。入れたノートは消えない。本にゴミ箱はなく、元に戻せない',
+          '作った人だけができる（公開の本なら、ほかの人は 403）。入れたノートは消えない。本にゴミ箱はなく、元に戻せない。If-Match に確認した版を送る。版が違うときは 409、指定がなければ 428 で削除しない',
         tags: ['books'],
       })
       .errors({
         UNAUTHORIZED: errors.UNAUTHORIZED,
         FORBIDDEN: errors.FORBIDDEN,
         BOOK_NOT_FOUND: errors.BOOK_NOT_FOUND,
+        PRECONDITION_REQUIRED: errors.PRECONDITION_REQUIRED,
+        CONFLICT: { status: 409, message: errors.CONFLICT.message },
       })
-      .input(z.object({ id: z.string() }))
+      .input(
+        z.object({
+          params: z.object({ id: z.string() }),
+          headers: z.object({ 'if-match': versionTag.optional() }),
+        }),
+      )
       .output(z.void()),
   },
 

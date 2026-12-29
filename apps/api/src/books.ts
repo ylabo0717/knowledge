@@ -140,8 +140,12 @@ export function booksRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireScope)
       .handler(async ({ context, input, errors }) => {
-        const result = await deleteBook(deps, context.viewer, input.id);
+        const version = input.headers['if-match'];
+        if (version === undefined) throw errors.PRECONDITION_REQUIRED();
+        const result = await deleteBook(deps, context.viewer, input.params.id, version);
         switch (result.kind) {
+          case 'conflict':
+            throw errors.CONFLICT();
           case 'deleted':
             return;
           case 'not_found':

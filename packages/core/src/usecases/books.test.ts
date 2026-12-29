@@ -37,7 +37,7 @@ function setup() {
     findById: async () => stored,
     findByIdempotencyKey: async () => null,
     list: async () => ({ books: [stored], next: null }),
-    delete: async () => {},
+    delete: async () => false,
   };
   const deps: BookDeps = {
     books,

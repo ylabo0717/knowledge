@@ -442,9 +442,14 @@ describe('API', () => {
       );
     });
 
-    it('ノートと本の更新と、公開だけが If-Match を受け取り、必須と示す', async () => {
+    it('ノートの更新・公開と本の更新・削除だけが If-Match を受け取り、必須と示す', async () => {
       const { operations, namesOf } = await readDocument();
-      const names = ['PATCH /books/{id}', 'PATCH /notes/{id}', 'POST /notes/{id}/publish'];
+      const names = [
+        'DELETE /books/{id}',
+        'PATCH /books/{id}',
+        'PATCH /notes/{id}',
+        'POST /notes/{id}/publish',
+      ];
       const ifMatch = ({ parameters }: Operation) =>
         parameters?.find((p) => p.in === 'header' && p.name === 'if-match');
       expect(namesOf((operation) => ifMatch(operation) !== undefined)).toEqual(names);
