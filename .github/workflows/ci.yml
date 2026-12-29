@@ -112,7 +112,8 @@ jobs:
               }
             }' --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not) | "x"' | wc -l)
           echo "自動レビュー: $review / 未解決の指摘: $unresolved 件"
-          if [[ ! "$review" =~ ^(success|skipped)$ || "$unresolved" -ne 0 ]]; then
+          # オーナー以外の実行ではレビューが飛ばされることがある。人の PR で skipped を成功として扱わない
+          if [[ "$review" != success || "$unresolved" -ne 0 ]]; then
             echo "::error::自動レビューが収束していないので、この CI の実行を失敗にした（レビュー: $review、未解決の指摘: $unresolved 件）。プルリクエストをドラフトに戻し、レビューが終わって指摘が 0 件になってから ready for review にする。レビュー自体が failure なら、先に Claude review を再実行する。手順は CLAUDE.md「プルリクエストの流れ」"
             exit 1
           fi
