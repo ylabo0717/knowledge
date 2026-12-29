@@ -667,7 +667,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     file,
   };
   const overrides: Record<string, Record<string, unknown>> = {
-    'POST /me/notes.zip': { id: [mine.id] },
+    'POST /me/notes.zip': { id: [mine.id], version: [String(mine.version)] },
     'POST /auth/login': { code: deps.mailer.sent.at(-1)?.text.match(/\d{6}/)?.[0] },
     'POST /auth/login-link': {
       token: await deps.loginCodes.issueLink('alice@example.com', new Date('9999-01-01')),
