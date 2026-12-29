@@ -552,6 +552,10 @@ it('読み取りと投稿の両方が成功したときだけ対象の SHA の r
   );
 });
 
+it('main 側の実行を Actions の一覧で PR 番号と対象の SHA から探せる', () => {
+  expect(trusted['run-name']).toBe(`Claude review PR #${number} ${sha}`);
+});
+
 it('main のレビューは信頼できる起動元と PR を確認してから専用環境を使う', () => {
   expect(trusted.on).toEqual({
     workflow_run: { workflows: ['Claude review'], types: ['completed'] },

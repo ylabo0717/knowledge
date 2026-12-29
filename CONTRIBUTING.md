@@ -116,7 +116,7 @@ git push origin v1.2.0
 
 1. 先に [main 側の処理](./.github/workflows/claude-review-main.yml) を取り込む。Actions → Policies ではこのファイルをオーナーの `workflow_run` に限る。Environments に `claude-review` を作り、Selected branches and tags で Branch の `main` だけを許す。タグや PR の参照元、release 環境は使わない。
 2. オーナーが安全な端末で `claude setup-token` により新しく発行し、専用環境に `CLAUDE_CODE_OAUTH_TOKEN` として直接登録する。値や認証画面を貼ったり、旧トークンを Actions で取り出したりしない。
-3. オーナーが同じリポジトリでドラフトの PR を開く。最新のコミットの `review` から `Claude review (main)` の詳細を開き、`read` と `publish` の成功と、PR への投稿を確認する。PR 側の `Claude review request` に続く SHA は依頼したコミットを示す。依頼の成功だけではレビューは終わっていない。
+3. オーナーが同じリポジトリでドラフトの PR を開く。PR 側の `Claude review request` に続く SHA が依頼したコミットを示す。[Actions → Claude review (main)](https://github.com/ylabo0717/knowledge/actions/workflows/claude-review-main.yml) で実行名の PR 番号と SHA が一致するものを開く。`read` と `publish` の成功、PR への投稿、最新のコミットの `review` の成功を確認する。
 4. [同名の秘密情報は環境の値が優先される](https://docs.github.com/en/actions/reference/security/secrets)。環境に値がなくても、リポジトリに旧値があればレビューは動く。環境への登録と動作を確かめたら、リポジトリから旧値を削除し、発行元でも失効させる。保存先が専用環境だけになった後、別の差分でレビューの成功を確かめて移行完了とする。
 
 環境はワークフロー名までは制限しない。main に入れる前に、専用環境を使うのが読み取りジョブだけであることを確認する。PR は読むだけで、収集と投稿は main の同じ版を使う。依頼元の成果物やキャッシュは使わない。
