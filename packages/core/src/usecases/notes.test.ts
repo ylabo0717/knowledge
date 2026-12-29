@@ -36,6 +36,8 @@ import type {
   User,
   UserRepository,
 } from '../ports/index.js';
+import { conform } from '../verification/conform.js';
+import { publishTargetSpec } from '../verification/revision-session/publish-target.js';
 import {
   addCoEditor,
   addReader,
@@ -1790,6 +1792,58 @@ describe('publishNote', () => {
     return decision.publication;
   };
 
+  it('公開先モデルの各遷移で、公開の結果と保存する版・公開範囲が合う', async () => {
+    const outcomes = new Set<string>();
+    await conform(
+      publishTargetSpec(),
+      async ({ note, published: publishedBodyNumber }, { publish, state }) => {
+        if (!publish) return;
+        const { view, audience, result } = publish;
+        const body = String(note.body);
+        const previous =
+          publishedBodyNumber === null
+            ? null
+            : {
+                id: 'old',
+                number: publishedBodyNumber,
+                body: String(publishedBodyNumber),
+                authorType: 'human' as const,
+                title: '前のタイトル',
+                tags: [],
+                emoji: null,
+                aiGenerated: false,
+              };
+        const row = locked({
+          ...note,
+          body,
+          session: note.body === (publishedBodyNumber ?? 0) ? null : session,
+          latestRevision: previous,
+          publishedRevision: previous,
+        });
+        const { deps, onlyPublication, drafts } = withLocked(row);
+        drafts.set('n-1', draft({ ...note, body, publishedRevision: publishedBodyNumber }));
+        const actual = await publishNote(deps, human, 'n-1', view.baseVersion, {
+          visibility: view.target.visibility,
+          publishedRevision: view.target.published,
+          readers: [],
+          audience: view.target.published === null ? { visibility: audience } : undefined,
+        });
+        expect(actual.kind).toBe(result);
+        const decision = onlyPublication();
+        if (result === 'published') {
+          const write = published(decision);
+          expect(write.revision?.number).toBe((publishedBodyNumber ?? 0) + 1);
+          expect(write.access?.visibility ?? row.visibility).toBe(state.note.visibility);
+          expect(write.renderedHtml).toBe(`<p>${state.published}</p>`);
+        } else {
+          expect(decision.kind).toBe(result);
+        }
+        outcomes.add(result);
+      },
+    );
+    expect(outcomes).toEqual(new Set(['published', 'conflict', 'target_changed']));
+  });
+
   it('編集中のセッションがあれば、いまの下書きで publish の人の版を作って閉じ、その版を公開する', async () => {
     const { deps, seen, onlyPublication } = withLocked(
       locked({
@@ -2582,6 +2636,32 @@ describe('publishNote', () => {
       });
       expect(result.kind).toBe('published');
       expect(published(onlyPublication()).share).toBeNull();
+    });
+
+    it('読者と共同編集者を別々に照合し、どちらも確認した人と同じときだけ公開する', async () => {
+      const groups = [[], ['bob'], ['carol'], ['carol', 'bob']];
+      for (const readers of groups) {
+        for (const coEditors of groups) {
+          const { deps, onlyPublication } = appended({
+            visibility: 'restricted',
+            readers: [person('bob'), person('carol')],
+            coEditors: [person('carol')],
+          });
+          const result = await publishNote(deps, human, 'n-1', 3, {
+            visibility: 'restricted',
+            publishedRevision: 2,
+            readers,
+            coEditors,
+          });
+          const matches =
+            readers.length === 2 && coEditors.length === 1 && coEditors[0] === 'carol';
+          expect(result.kind, JSON.stringify({ readers, coEditors })).toBe(
+            matches ? 'published' : 'target_changed',
+          );
+          if (matches) expect(published(onlyPublication()).access).toBeNull();
+          else expect(onlyPublication()).toEqual({ kind: 'target_changed' });
+        }
+      }
     });
 
     it('バージョン番号の食い違いは、公開先の食い違いより先に conflict にする', async () => {

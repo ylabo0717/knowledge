@@ -11,9 +11,9 @@ export interface Step<S> {
   broken?: string[];
 }
 
-export interface Spec<S> {
+export interface Spec<S, T extends Step<S> = Step<S>> {
   init: S;
-  next(state: S): Step<S>[];
+  next(state: S): T[];
   /** すべての到達可能な状態で成り立つべき性質 */
   invariants: Record<string, (state: S) => boolean>;
 }

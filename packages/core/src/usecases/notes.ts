@@ -103,7 +103,7 @@ export interface NoteDeps {
  * @ユーザー名 は有効な人に決める。linkReader が null なら、だれでも読めるノートだけに決める。ファイルの種類と縦横は、writerId の人がアップロードしたものだけを答える
  */
 export const resolversFor = (
-  deps: Pick<NoteDeps, 'notes' | 'users' | 'attachments'>,
+  deps: Pick<NoteDeps, 'users' | 'attachments'> & { notes: Pick<NoteRepository, 'resolveLinks'> },
   writerId: string,
   linkReader: string | null = writerId,
 ): RenderResolvers => ({
@@ -764,8 +764,10 @@ export async function overwriteDraft(
   }
 }
 
+type DraftLinks = Pick<NoteRepository, 'findById' | 'resolveLinks' | 'listWriters'>;
+
 function draftLinks(
-  notes: NoteRepository,
+  notes: DraftLinks,
   viewer: Viewer,
   draft: NoteDraft,
 ): Pick<RenderResolvers, 'links' | 'previous'> {
@@ -975,10 +977,10 @@ export type PublishNoteResult =
  * clearOutdated も同じく、公開と一緒に「この情報は古い」の印を外す（持ち主だけ）。付けなければ印は残る。軽い直しで公開しただけで、古いという知らせが消えないように、勝手には外さない
  */
 export async function publishNote(
-  deps: Pick<
-    NoteDeps,
-    'notes' | 'ids' | 'clock' | 'markdown' | 'secrets' | 'users' | 'attachments'
-  >,
+  deps: Pick<NoteDeps, 'ids' | 'clock' | 'markdown' | 'secrets' | 'users' | 'attachments'> & {
+    notes: DraftLinks &
+      Pick<NoteRepository, 'findDraft' | 'listAttachmentWriters' | 'hasSharedNotes' | 'publish'>;
+  },
   viewer: Viewer,
   id: string,
   expectedVersion: number,
