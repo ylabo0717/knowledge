@@ -285,8 +285,9 @@ oracleProperty({
   owns: ['app/notes/note-editor.tsx#Editor'],
   law: {
     statement:
-      'ゴミ箱と共同編集者の管理は持ち主だけに出す。非公開なら共同編集者を選べず、コメントを追記できるのは公開したことのあるノートの持ち主だけ。',
-    authority: 'being-edited.test.tsx の共同編集者と公開先の検査、append-comment.test.tsx',
+      'ゴミ箱と共同編集者の管理は持ち主だけに出す。非公開なら共同編集者を選べず、コメントを追記できるのは公開または確定したノートの持ち主だけ。',
+    authority:
+      'being-edited.test.tsx の共同編集者と公開先の検査、packages/manual/pages/ja/react.md「コメントをノートの本文に加える」',
     limits: '編集権を待っていない画面の操作。API の認可は別に調べる。',
   },
   histories: permissions,
@@ -320,7 +321,7 @@ oracleProperty({
     題の入力: true,
     ゴミ箱: role !== '共同編集者',
     共同編集: role === '持ち主',
-    追記: role !== '共同編集者' && published,
+    追記: role === '共同編集者' ? false : published,
   }),
   check: (_, trace, expected) => differs('操作', '持ち主の操作', trace[0]?.value, expected) ?? pass,
   calibrations: [
@@ -329,6 +330,12 @@ oracleProperty({
       history: { enumerated: 2 },
       law: '持ち主の操作',
       corrupt: change('操作', { ゴミ箱: true }),
+    },
+    {
+      name: '未確定の原稿にコメントから追記する操作を出す',
+      history: { enumerated: 1 },
+      law: '持ち主の操作',
+      corrupt: change('操作', { 追記: true }),
     },
   ],
 });
@@ -432,7 +439,8 @@ oracleProperty({
   law: {
     statement:
       '保存済みの原稿を再表示すると、別画面で保存した最新の本文から続けられる。添付が未送信のまま開き直すとその原稿と未送信の件数も引き継ぐ。前に読み込んだ同じ版や古い版で、手元の公開範囲や本文を巻き戻さない。',
-    authority: 'left-editor.test.tsx の添付を残して開き直す例と autosave.ts の shownAgain',
+    authority:
+      'left-editor.test.tsx の添付を残して開き直す例、autosave.ts の shownAgain、note-editor.tsx の catchUp のコメント（開き直すときは新しい版だけを反映）',
     limits: '本文に未保存の入力はなく、同じ人が別画面で保存した場合。添付の再送は含めない。',
   },
   histories: [
@@ -447,7 +455,7 @@ oracleProperty({
     未送信:
       history === '添付を残して開き直す' || history === '同じ版の公開範囲を変えて開き直す' ? 1 : 0,
     取得: history === '隠した画面に戻る' ? 1 : 0,
-    公開範囲: history === '同じ版の公開範囲を変えて開き直す' ? 'private' : 'public',
+    ...(history === '同じ版の公開範囲を変えて開き直す' ? { 公開範囲: 'private' } : {}),
   }),
   driver: async (history, observe) => {
     const { render, view, close } = page();
@@ -494,7 +502,9 @@ oracleProperty({
         本文: view()?.state.doc.toString() ?? null,
         未送信: left.shown ? left.attachments.failed : 0,
         取得: api.getDraft.mock.calls.length,
-        公開範囲: left.state.target.visibility,
+        ...(history === '同じ版の公開範囲を変えて開き直す' && left.shown
+          ? { 公開範囲: left.state.target.visibility }
+          : {}),
       };
     } catch (error) {
       result = { 例外: String(error) };
@@ -505,19 +515,31 @@ oracleProperty({
     observe('再表示', result);
   },
   check: (_, trace, expected) =>
-    differs('再表示', '最新の本文と未送信の添付', trace[0]?.value, expected) ?? pass,
+    differs('再表示', '再取得した本文と引き継ぐ添付・公開範囲', trace[0]?.value, expected) ?? pass,
   calibrations: [
     {
       name: '以前の本文を表示する',
       history: { enumerated: 0 },
-      law: '最新の本文と未送信の添付',
+      law: '再取得した本文と引き継ぐ添付・公開範囲',
       corrupt: change('再表示', { 本文: '元の本文' }),
     },
     {
       name: '未送信の添付を失う',
       history: { enumerated: 1 },
-      law: '最新の本文と未送信の添付',
+      law: '再取得した本文と引き継ぐ添付・公開範囲',
       corrupt: change('再表示', { 未送信: 0 }),
+    },
+    {
+      name: '同じ版で公開範囲を元に戻す',
+      history: { enumerated: 2 },
+      law: '再取得した本文と引き継ぐ添付・公開範囲',
+      corrupt: change('再表示', { 公開範囲: 'public' }),
+    },
+    {
+      name: '隠した画面に戻っても最新版を取得しない',
+      history: { enumerated: 0 },
+      law: '再取得した本文と引き継ぐ添付・公開範囲',
+      corrupt: change('再表示', { 取得: 0 }),
     },
   ],
 });
