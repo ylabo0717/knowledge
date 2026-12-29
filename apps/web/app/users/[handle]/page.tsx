@@ -133,7 +133,7 @@ async function UserNotes({ params, searchParams }: { params: Params; searchParam
               <FollowButtons
                 target={{ kind: 'author', handle }}
                 initial={choice}
-                releaseOnly={user.disabled}
+                mode={user.disabled ? 'release' : 'both'}
               />
             </ClientMessages>
           )}
