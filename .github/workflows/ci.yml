@@ -43,7 +43,7 @@ jobs:
       same: ${{ steps.merged.outputs.same }}
     steps:
       # プルリクエストが main の先頭を取り込んでいて、その CI が通っていれば、マージ後の中身は確かめたものと同じになる。
-      # そのときは時間のかかる検査を省き、日によって結果が変わる脆弱性の検査と、main の版ごとに残す SBOM だけを通す。
+      # そのときも、セキュリティの検査と main の版ごとに残す SBOM の作成は省かない。
       # 確かめられなければ（マージコミットでない push や API の失敗も含む）、省かずに全部走らせる
       - name: プルリクエストの CI で確かめた中身と同じかの確認
         id: merged
@@ -61,7 +61,7 @@ jobs:
           fi
           behind=$(gh api "repos/$REPO/compare/$base...$head?per_page=1" --jq .behind_by)
           head_tree=$(gh api "repos/$REPO/commits/$head" --jq .commit.tree.sha)
-          # 名前が同じ check はほかのワークフローにもあるので、このワークフローの、ドラフトで飛ばした回を除いた最後の実行を見る
+          # ドラフトで飛ばした回を除いた、このワークフローの最後の実行を見る
           passed=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request" \
             --jq '[.workflow_runs[] | select(.conclusion != "skipped")][0].conclusion == "success"')
           echo "取り込んでいない main のコミット: $behind / 中身: $head_tree → $tree / 最後の CI の成功: $passed"
@@ -258,10 +258,46 @@ jobs:
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     uses: ./.github/workflows/oracle.yml # zizmor: ignore[self-repository]
 
+  gitleaks:
+    if: ${{ !github.event.pull_request.draft }}
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/gitleaks.yml # zizmor: ignore[self-repository]
+    with:
+      from_ci: true
+
+  # 必須の検査をファイル名で絞ると、対象外の変更で結果を待ち続けるので毎回調べる
+  actionlint:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 # 1.7.12
+        with:
+          args: -color
+
+  zizmor:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # 問題を見つけたら、このジョブを失敗させる。Code Scanning に送ると security-events: write の権限が要り、
+      # 権限を contents: read だけにしておけなくなるので、結果はログに出す
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+
   # 分けたジョブの結果を 1 つにまとめる。マージの条件にはこのジョブだけを使い、分け方を変えても条件を直さずに済むようにする。
   # 飛ばされたジョブは成功と同じ扱いになるので、取り消しや失敗のときも always() で必ず走らせて落とす
   check:
-    needs: [merged, static, test, e2e, oracle]
+    needs: [merged, static, test, e2e, oracle, gitleaks, actionlint, zizmor]
     if: ${{ always() && !github.event.pull_request.draft }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
@@ -269,14 +305,19 @@ jobs:
     steps:
       - name: すべての検査が通ったかの確認
         env:
-          RESULTS: ${{ needs.static.result }} ${{ needs.test.result }} ${{ needs.e2e.result }} ${{ needs.oracle.result }}
-          EXPECTED: >-
-            ${{ github.event_name == 'pull_request' && 'success success success success'
-            || needs.merged.outputs.same == 'true' && 'success skipped skipped skipped'
-            || 'success success success skipped' }}
+          RESULTS: ${{ needs.static.result }} ${{ needs.test.result }} ${{ needs.e2e.result }} ${{ needs.oracle.result }} ${{ needs.gitleaks.result }} ${{ needs.actionlint.result }} ${{ needs.zizmor.result }}
+          SAME: ${{ needs.merged.outputs.same }}
+        shell: bash
         run: |
-          echo "静的な検査・テスト・E2E・変異検査: $RESULTS"
-          [[ "$RESULTS" == "$EXPECTED" ]]
+          echo "静的な検査・テスト・E2E・変異検査・Gitleaks・actionlint・zizmor: $RESULTS"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            expected="success success success success"
+          elif [[ "$SAME" == true ]]; then
+            expected="success skipped skipped skipped"
+          else
+            expected="success success success skipped"
+          fi
+          [[ "$RESULTS" == "$expected success success success" ]]
 
   # プルリクエストの CI が読むキャッシュを作る。プルリクエストで保存したキャッシュはほかのプルリクエストから読めないので、main で作る
   cache:

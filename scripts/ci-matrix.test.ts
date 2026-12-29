@@ -1,12 +1,16 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import playwright from '../apps/e2e/playwright.config.ts';
 import manual from '../apps/e2e/playwright.manual.config.ts';
 
 /** CI は、テストを分けて別々のジョブで走らせる。分け方を変えたときに、どのジョブでも走らないテストが出ないことを確かめる */
-const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')
-  // コメントに書いたもの（行末のコメントも）は走らない
-  .replace(/(^|\s)#.*$/gm, '$1');
+const workflows = new URL('../.github/workflows/', import.meta.url);
+const workflow = (file: string) =>
+  readFileSync(new URL(file, workflows), 'utf8')
+    // コメントに書いたもの（行末のコメントも）は走らない
+    .replace(/(^|\s)#.*$/gm, '$1');
+const ci = workflow('ci.yml');
 const all = (pattern: RegExp) => [...ci.matchAll(pattern)].map((match) => match.slice(1));
 
 /** 「1/3」の形で分けたテストの、分けた数だけの番号がそろっているか */
@@ -55,6 +59,10 @@ it('E2E テストのジョブは使うブラウザーを入れ、どのブラウ
   expect(new Set(saved[0]?.split(', '))).toEqual(new Set(used.values()));
 });
 
+const check = ci.split(/^ {2}check:$/m)[1]?.split(/^ {2}[\w-]+:$/m)[0] ?? '';
+const results = [...check.matchAll(/needs\.([\w-]+)\.result/g)].map(([, job]) => job);
+const security = ['gitleaks', 'actionlint', 'zizmor'];
+
 it('マージの条件にする check は、検査をするすべてのジョブの結果を見る', () => {
   const jobs = [...(ci.split(/^jobs:$/m)[1] ?? '').matchAll(/^ {2}([\w-]+):$/gm)].map(
     ([, job]) => job,
@@ -63,9 +71,44 @@ it('マージの条件にする check は、検査をするすべてのジョブ
   const checks = jobs.filter(
     (job = '') => !['merged', 'cache', 'cache-browsers', 'check'].includes(job),
   );
-  const [results = []] = all(/^ +RESULTS: (.+)$/gm);
-  expect([...(results[0] ?? '').matchAll(/needs\.(\w+)\.result/g)].map(([, job]) => job)).toEqual(
-    checks,
+  expect(checks).toEqual(expect.arrayContaining(security));
+  expect(check.match(/needs: \[(.+)\]/)?.[1]?.split(', ')).toEqual(['merged', ...checks]);
+  expect(results).toEqual(checks);
+});
+
+it.each([
+  ['pull_request', '', []],
+  ['push', '', ['oracle']],
+  ['push', 'true', ['test', 'e2e', 'oracle']],
+] as const)(
+  '%s で検査を省ける場合（same=%s）も、秘密情報とワークフローの検査は必須',
+  (event, same, skipped) => {
+    // check のシェルをそのまま実行して、GitHub に返す終了コードを見る
+    const command = check.split('run: |')[1] ?? '';
+    function verdict(target = '', result = '') {
+      const omit: readonly string[] = skipped;
+      const outcomes = results.map((job) => {
+        if (job === target) return result;
+        return omit.includes(job) ? 'skipped' : 'success';
+      });
+      return spawnSync('bash', ['-e', '-c', command], {
+        env: { GITHUB_EVENT_NAME: event, SAME: same, RESULTS: outcomes.join(' ') },
+      }).status;
+    }
+    expect(verdict()).toBe(0);
+    for (const job of security)
+      for (const result of ['failure', 'cancelled', 'skipped'])
+        expect(verdict(job, result), `${job} ${result}`).toBe(1);
+  },
+);
+
+it('必須の check は CI だけが報告し、配布前には同じコミットの main の CI を確認する', () => {
+  const files = readdirSync(workflows).filter((name) => /\.ya?ml$/.test(name));
+  expect(files.filter((file) => /^ {2}check:$|^ {4}name: check$/m.test(workflow(file)))).toEqual([
+    'ci.yml',
+  ]);
+  expect(workflow('release.yml')).toContain(
+    'actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main',
   );
 });
 
