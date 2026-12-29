@@ -4,6 +4,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+const lookup = vi.hoisted(() => vi.fn());
+vi.mock('../../lib/api', () => ({ browserApi: { me: { bookmarked: lookup } } }));
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => {
   const router = { refresh };
@@ -66,5 +68,35 @@ it('読み直しても同じ並びなら、読み直しを繰り返さない', a
 it('見ている一覧の中で外したときは、読み直さずに残す', async () => {
   await show(['shown']);
   await act(async () => mark('shown', false));
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+it('タブに戻ったとき、ほかのタブで外したブックマークをまとめて照合する', async () => {
+  await show(['retained', 'removed-in-tab']);
+  lookup.mockResolvedValue({ noteIds: ['retained'] });
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+  });
+  expect(lookup).toHaveBeenCalledWith({ noteIds: ['retained', 'removed-in-tab'] });
+  expect(bookmarkStates.get('removed-in-tab')?.on).toBe(false);
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+it('新しい照合が済んだら、先に始めた照合の結果で元に戻さない', async () => {
+  await show(['racing']);
+  let finish = () => {};
+  lookup
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ noteIds: [] });
+      }),
+    )
+    .mockResolvedValueOnce({ noteIds: ['racing'] });
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await act(async () => finish());
+  expect(bookmarkStates.get('racing')?.on).toBe(true);
   expect(refresh).not.toHaveBeenCalled();
 });

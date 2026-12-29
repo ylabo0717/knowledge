@@ -31,6 +31,17 @@ export function createSharedToggles() {
     get(id: string): SharedToggle | undefined {
       return states.get(id);
     },
+    /** 一覧の再取得中に押したボタンや、押して応答を待っているボタンを古い値に戻さない。 */
+    reconcile(ids: string[]) {
+      const before = new Map(ids.map((id) => [id, states.get(id)]));
+      return (enabled: string[]) => {
+        const on = new Set(enabled);
+        for (const [id, previous] of before) {
+          if (!previous?.sending && states.get(id) === previous)
+            set(id, { on: on.has(id), sending: false });
+        }
+      };
+    },
     /** この画面（タブ）で「する」にしたノートの ID */
     turnedOn(): string[] {
       return [...states].filter(([, { on }]) => on === true).map(([id]) => id);

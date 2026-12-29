@@ -311,6 +311,7 @@
     }
   },
   "FeedCheck": {
+    "allUpdates": "See all updates, including minor edits",
     "undo": "Undo",
     "confirm": "Mark as seen",
     "guide": "When you select “Mark as seen”, a line separates new updates from the ones you've seen the next time you open the feed (recorded only on this device).",
@@ -321,8 +322,8 @@
     "failed": "Couldn't record your feed position on this device.",
     "undone": "No longer marked as seen.",
     "never": "You haven't marked anything in the feed as seen on this device yet.",
-    "fresh": "There are new updates since you last marked the feed as seen.",
-    "noFresh": "No new updates since you last marked the feed as seen.",
+    "fresh": "New items have appeared in the feed since you last checked.",
+    "noFresh": "No new items have appeared in the feed since you last checked.",
     "off": "Your last feed position isn't shown because this device is set not to record it. <a>Data on this device</a>"
   },
   "FeedRows": {
@@ -684,6 +685,8 @@
     "noneFound": "No notes you can choose match “{q}”"
   },
   "BookNav": {
+    "changed": "The book order has changed. Check the current contents.",
+    "failed": "Could not check the book order. Try again.",
     "position": "{position} of {count}",
     "contents": "Book contents",
     "page": "Open the book page",
@@ -778,6 +781,7 @@
     "quoted": "“{text}”"
   },
   "SearchDisplay": {
+    "retryAmount": "Search for “{amount}” without thousands separators",
     "coverage": {
       "title": "Title",
       "section": "Same section",
@@ -1210,6 +1214,9 @@
     "add": "Add co-editors"
   },
   "Revisions": {
+    "tags": "Tags: {tags}",
+    "tagsAdded": "Tags added: {tags}",
+    "tagsRemoved": "Tags removed: {tags}",
     "title": "Version history",
     "guide": "Changes are saved as a new version when you publish or stop editing for a while.",
     "none": "No versions yet.",

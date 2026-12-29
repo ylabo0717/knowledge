@@ -1,7 +1,9 @@
 'use client';
 
+import { safe } from '@orpc/client';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
+import { browserApi } from '../../lib/api';
 import { bookmarkStates } from '../../lib/bookmark-states';
 
 /**
@@ -20,5 +22,26 @@ export function RefreshChanged({ ids, first }: { ids: readonly string[]; first: 
     const added = first && bookmarkStates.turnedOn().some((id) => !shown.has(id));
     if (removed || added) router.refresh();
   }, [listed, first, router]);
+  useEffect(() => {
+    if (!listed) return;
+    const noteIds = listed.split(' ');
+    let latest = 0;
+    async function check() {
+      if (document.hidden) return;
+      const request = ++latest;
+      const apply = bookmarkStates.reconcile(noteIds);
+      const result = await safe(browserApi.me.bookmarked({ noteIds }));
+      if (request !== latest || result.error !== null) return;
+      apply(result.data.noteIds);
+      if (noteIds.some((id) => bookmarkStates.get(id)?.on === false)) router.refresh();
+    }
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      latest++;
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [listed, router]);
   return null;
 }

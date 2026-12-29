@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 import type { OpenBook } from '../../../lib/books';
 import { BookContents, BookPager } from './book-nav';
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({}) }));
 const book = (index: number, count = 3, headings: OpenBook['headings'] = []): OpenBook => ({
   id: 'b-1',
   title: '検索の本',

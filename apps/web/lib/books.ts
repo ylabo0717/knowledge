@@ -34,6 +34,11 @@ export const newBookPath = (noteId: string): string =>
 export const bookNotePath = (bookId: string, noteId: string): string =>
   `/notes/${encodeURIComponent(noteId)}?${new URLSearchParams({ book: bookId })}`;
 
+export function sameBookOrder(before: Pick<NoteSummary, 'id'>[], after: Pick<NoteSummary, 'id'>[]) {
+  const ids = after.map((note) => note.id);
+  return before.length === ids.length && before.every((note, i) => note.id === ids[i]);
+}
+
 /** 読む画面に出す、開いている本。index は、いま読んでいるノートの notes での位置 */
 export interface OpenBook extends Pick<Book, 'id' | 'title' | 'emoji' | 'headings'> {
   notes: Pick<NoteSummary, 'id' | 'number' | 'title' | 'status'>[];
