@@ -194,13 +194,14 @@ oracleProperty({
   ],
 });
 
-const expectedConfirmation = {
+const open: PublishTarget = { ...shared, visibility: 'public', readers: [], coEditors: [] };
+const expectedConfirmation = (before: PublishTarget) => ({
   draft: draft('元'),
-  target: shared,
-  audience: { visibility: shared.visibility, readers: shared.readers },
-};
+  target: before,
+  audience: { visibility: before.visibility, readers: before.readers },
+});
 
-const targets: [string, PublishTarget, boolean][] = [
+const targets: [name: string, target: PublishTarget, same: boolean, before?: PublishTarget][] = [
   ['同じ公開先', shared, true],
   [
     '順序と表示名だけ変更',
@@ -217,6 +218,8 @@ const targets: [string, PublishTarget, boolean][] = [
   ['共同編集者を交代', { ...shared, coEditors: [editor, replacement] }, false],
   ['読める人を交代', { ...shared, readers: [reader, replacement] }, false],
   ['版だけ変更', { ...shared, publishedRevision: 2 }, false],
+  ['公開先が公開のまま', open, true, open],
+  ['公開範囲だけ非公開に変更', { ...open, visibility: 'private' }, false, open],
   ['公開範囲を変更', { ...shared, visibility: 'public', readers: [] }, false],
 ];
 oracleProperty({
@@ -232,22 +235,23 @@ oracleProperty({
     authority: 'autosave.ts の Confirmation と audience.ts の peopleKey',
     limits: '公開範囲を選び直さず確定する場合。サーバーの権限検査は含めない。',
   },
-  histories: targets.flatMap(([name, target, same]) =>
+  histories: targets.flatMap(([name, target, same, before = shared]) =>
     [true, false].map((edited) => ({
       name: `${name}・${edited ? '追記あり' : '追記なし'}`,
+      before,
       target,
       same,
       edited,
     })),
   ),
   label: ({ name }) => name,
-  model: ({ same, edited }) => ({
-    confirmed: expectedConfirmation,
+  model: ({ before, same, edited }) => ({
+    confirmed: expectedConfirmation(before),
     valid: same && !edited,
   }),
-  driver: ({ target, edited }, observe) => {
+  driver: ({ before, target, edited }, observe) => {
     try {
-      const confirmed = confirmationOf({ ...start, target: shared });
+      const confirmed = confirmationOf({ ...start, target: before });
       const valid = confirms({ ...start, target, draft: draft(edited ? '追記' : '元') }, confirmed);
       // 公開と同時に変える audience は、公開先のうち範囲と読める人だけを約束する。
       const { visibility, readers } = confirmed.audience;
@@ -273,7 +277,7 @@ oracleProperty({
         {
           checkpoint: '確定',
           value: {
-            confirmed: expectedConfirmation,
+            confirmed: expectedConfirmation(shared),
             valid: true,
           },
         },
