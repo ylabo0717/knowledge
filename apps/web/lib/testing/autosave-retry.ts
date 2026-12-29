@@ -24,6 +24,7 @@ const publish = {
 const conflict = { kind: 'conflict', current: other, fork: null } as const;
 const waiting = { type: 'beingEdited', since: null, current: note(1, '元') } as const;
 const takeOver = { type: 'takeOver' } as const;
+const editor = { id: 'b', handle: 'b', displayName: '乙', disabled: false };
 const failed = { type: 'takeOverFailed', message: '切断' } as const;
 
 export const retries: RetryScenario[] = [
@@ -72,6 +73,7 @@ export const retries: RetryScenario[] = [
     expected: {
       state: {
         saved: first,
+        updatesInDoubt: [],
         draft: more,
         lastSavedAt: created.updatedAt,
         note: {
@@ -97,6 +99,22 @@ export const retries: RetryScenario[] = [
       confirmLeave: true,
     },
   })),
+  {
+    name: '作成の応答が更新中にもう一度届いても追記を保存済みにしない',
+    initial: fresh,
+    events: [
+      edit,
+      save,
+      { type: 'created', current: created },
+      append,
+      save,
+      { type: 'created', current: created },
+    ],
+    expected: {
+      state: { draft: more, saved: first, status: { kind: 'saving', sent: more } },
+      save: null,
+    },
+  },
   {
     name: '新規作成を取り消したら応答を失っていても再送しない',
     initial: fresh,
@@ -187,6 +205,36 @@ export const retries: RetryScenario[] = [
     },
   },
   {
+    name: '競合中にほかの人が編集していると分かっても残す原稿を選ばせる',
+    initial: start,
+    events: [
+      edit,
+      save,
+      { type: 'conflicted', current: other },
+      { ...waiting, since: start.note, current: other },
+    ],
+    expected: { state: { draft: first, status: conflict }, save: null },
+  },
+  {
+    name: '引き継ぎ後に失敗の応答が遅れても保存中の招待を取り消さない',
+    initial: start,
+    events: [
+      edit,
+      save,
+      waiting,
+      takeOver,
+      { type: 'tookOver', current: waiting.current },
+      { type: 'coEditorsChanged', visibility: 'public', coEditors: [editor] },
+      failed,
+      { type: 'saved', current: arrived },
+    ],
+    expected: {
+      state: { saved: first, note: { coEditors: [editor] }, target: { coEditors: [editor] } },
+      label: 'saved',
+      save: null,
+    },
+  },
+  {
     name: '引き継ぎ中に相手が書き足したら待ったまま相手の原稿だけを差し替える',
     initial: start,
     events: [edit, save, waiting, takeOver, { ...waiting, since: start.note, current: other }],
@@ -235,7 +283,10 @@ export const retries: RetryScenario[] = [
     name: '同じ版で引き継いだら待っていた原稿をすぐ送る',
     initial: start,
     events: [edit, save, waiting, takeOver, { type: 'tookOver', current: waiting.current }],
-    expected: { state: { draft: first }, save: { kind: 'update', version: 1, draft: first } },
+    expected: {
+      state: { draft: first, status: { kind: 'saving', flush: false } },
+      save: { kind: 'update', version: 1, draft: first },
+    },
   },
   {
     name: '入力がなければ引き継いだ先の版と保存日時を示す',
@@ -248,6 +299,7 @@ export const retries: RetryScenario[] = [
     expected: {
       state: {
         note: { version: 2 },
+        status: { kind: 'idle' },
         draft: draft('他の人'),
         saved: draft('他の人'),
         lastSavedAt: other.updatedAt,
