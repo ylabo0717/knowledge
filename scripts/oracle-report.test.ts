@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
@@ -58,3 +60,54 @@ it.each(['schedule', 'workflow_dispatch'])(
     expect(report([], true, event).status).toBe(1);
   },
 );
+
+function autosave(keys: string[], results: object[], options = {}, previous?: string[]) {
+  const dir = mkdtempSync(join(tmpdir(), 'autosave-'));
+  try {
+    const args = [join(import.meta.dirname, 'autosave-baseline.mjs')];
+    for (const list of previous ? [keys, previous] : [keys]) {
+      const path = join(dir, String(args.length));
+      writeFileSync(path, JSON.stringify(list));
+      args.push(path);
+    }
+    return spawnSync(process.execPath, args, {
+      input: JSON.stringify({
+        provisional: false,
+        options: { sources: [location.source], seed: '1', ...options },
+        results: results.map((r) => ({ ...location, ...r })),
+      }),
+      encoding: 'utf8',
+      env: {},
+    });
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+}
+
+const first = { key: 'lib/autosave.ts#first', outcome: 'killed' };
+const second = { key: 'lib/autosave.ts#second', outcome: 'killed' };
+
+it('行が移動しても同じ変異を検出できれば通す', () => {
+  expect(autosave([first.key], [{ ...first, line: 73 }, second]).status).toBe(0);
+});
+
+it.each(['uncovered', 'survived', 'unreached'])(
+  '検出数が同じでも以前の変異が %s なら落とす',
+  (outcome) => {
+    const run = autosave([first.key], [{ ...first, outcome }, second]);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain(first.key);
+  },
+);
+
+it('変異が消えたら基準の更新を求め、実装に残る変異は基準から外せない', () => {
+  expect(autosave([first.key], [second]).status).toBe(1);
+  expect(autosave([second.key], [second], {}, [first.key]).status).toBe(0);
+  expect(autosave([second.key], [first, second], {}, [first.key]).status).toBe(1);
+});
+
+it('部分検査、重複、検査用の変異だけの結果は受け付けない', () => {
+  expect(autosave([first.key], [first], { diffBase: 'HEAD^1' }).status).toBe(1);
+  expect(autosave([first.key], [first, first]).status).toBe(1);
+  expect(autosave([first.key], [{ ...first, probeGuard: true }]).status).toBe(1);
+});
