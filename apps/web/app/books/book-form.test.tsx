@@ -98,6 +98,8 @@ const press = (name: string) =>
     pressed.focus();
     pressed.click();
   });
+const cancelLink = () =>
+  [...document.querySelectorAll('a')].find((a) => a.textContent === 'キャンセル');
 const titles = () => [...document.querySelectorAll('li p.font-semibold')].map((p) => p.textContent);
 const alert = () => document.querySelector('[role=alert]')?.textContent;
 const announced = () => document.querySelector('[role=status].sr-only')?.textContent;
@@ -162,6 +164,7 @@ it('入れられないノートがあれば、どれかを知らせ、並びを�
   await press('保存する');
   expect(alert()).toContain('もう一度保存してください：C');
   expect(titles()).toHaveLength(3);
+  expect(cancelLink()).toBeDefined();
   expect(router.replace).not.toHaveBeenCalled();
 });
 
@@ -212,10 +215,7 @@ it.each([
 });
 
 describe('ほかのページへ移ったあとでタブを閉じるとき', () => {
-  const cancel = () =>
-    act(async () =>
-      [...document.querySelectorAll('a')].find((a) => a.textContent === 'キャンセル')?.click(),
-    );
+  const cancel = () => act(async () => cancelLink()?.click());
 
   it('変更が残っていれば確かめさせ、戻って保存したら確かめさせない', async () => {
     await press('「C」を上へ移動');
@@ -333,12 +333,14 @@ it('保存を待つ間に離れ、保存できたあとに戻ってきたら、�
     });
   await press('保存する');
   expect(button('保存中…')).toBeDefined();
+  expect(cancelLink()).toBeUndefined();
   history.pushState(null, '', '/elsewhere');
   await show(book, false);
   await act(async () => answer());
   await show(book);
   expect(button('保存する')?.disabled).toBe(false);
   expect(document.querySelector('[inert]')).toBeNull();
+  expect(cancelLink()).toBeDefined();
 });
 
 it('読む画面から来たら、そのノートを並べた状態で始まり、そのまま作ると本に入る', async () => {
