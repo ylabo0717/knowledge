@@ -10,7 +10,12 @@ vi.mock('next/navigation', () => ({
   useRouter: () => router,
   usePathname: () => window.location.pathname,
 }));
-const api = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn(), getDraft: vi.fn() }));
+const api = vi.hoisted(() => ({
+  create: vi.fn(),
+  update: vi.fn(),
+  getDraft: vi.fn(),
+  trash: vi.fn(),
+}));
 vi.mock('../../lib/api', async (original) => ({
   ...(await original<typeof import('../../lib/api')>()),
   browserApi: { notes: api, me: { get: async () => ({ id: 'u' }) } },
@@ -22,6 +27,7 @@ import { openedAutosave } from '../../lib/co-editing';
 import { editorSession } from '../../lib/editor-session';
 import { settleOpenEditors } from '../../lib/pending-saves';
 import { newNoteMove } from '../new-note-link';
+import { LOOK_INTERVAL_MS } from './being-edited';
 import { NoteEditor } from './note-editor';
 
 /** 新しいノートの画面を出している間の手 */
@@ -259,6 +265,7 @@ const permissions = [
   { role: '共同編集者', published: true },
   { role: '共同編集者', published: false },
   { role: '非公開の持ち主', published: false },
+  { role: '非公開の持ち主', published: true },
 ] as const;
 
 oracleProperty({
@@ -284,6 +291,9 @@ oracleProperty({
     try {
       await render(true, role === '共同編集者' ? member.id : 'u', note);
       observe('操作', {
+        題の入力:
+          document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]')
+            ?.readOnly === false,
         ゴミ箱: !!editorButton('ゴミ箱に移す'),
         共同編集: [...document.querySelectorAll('summary')].some((e) =>
           e.textContent.includes('共同編集者'),
@@ -295,9 +305,10 @@ oracleProperty({
     }
   },
   model: ({ role, published }) => ({
+    題の入力: true,
     ゴミ箱: role !== '共同編集者',
     共同編集: role === '持ち主',
-    追記: role === '持ち主' && published,
+    追記: role !== '共同編集者' && published,
   }),
   check: (_, trace, expected) => differs('操作', '持ち主の操作', trace[0]?.value, expected) ?? pass,
   calibrations: [
@@ -306,6 +317,99 @@ oracleProperty({
       history: { enumerated: 2 },
       law: '持ち主の操作',
       corrupt: change('操作', { ゴミ箱: true }),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'draft-lock',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '他の人が編集している間とゴミ箱への移動中は、題・タグ・本文を変えられない。交代が終わるか移動に失敗したら、表示中の原稿から続けられる。',
+    authority: 'being-edited.test.tsx の交代待ち、note-editor.test.tsx のゴミ箱への移動',
+    limits: '持ち主が開いた保存済みの原稿。移動の成功と保存競合は含めない。',
+  },
+  histories: ['別の人が編集する', '移動に失敗する'] as const,
+  label: (action) => action,
+  driver: async (action, observe) => {
+    vi.useFakeTimers();
+    const { render, view, close } = page();
+    const note = {
+      ...BLANK,
+      id: `n-${++notes}`,
+      markdown: '原文',
+      coEditors: action === '別の人が編集する' ? [member] : [],
+    };
+    const shared = { ...note, version: 2, markdown: '共同編集者の追記' };
+    const read = () => ({
+      題: document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]')?.readOnly,
+      タグ: editorButton('タグ')?.getAttribute('aria-disabled') === 'true',
+      本文: document.querySelector('.cm-content')?.getAttribute('contenteditable') === 'false',
+      原稿: view()?.state.doc.toString(),
+    });
+    api.update.mockReset();
+    api.getDraft.mockReset().mockResolvedValue(note);
+    let refuse = () => {};
+    api.trash.mockReset().mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          refuse = () => reject(new TypeError('offline'));
+        }),
+    );
+    try {
+      await render(true, 'u', note);
+      const before = read();
+      if (action === '別の人が編集する') {
+        api.getDraft.mockResolvedValue({
+          ...shared,
+          editing: { editor: member, startedAt: note.updatedAt, lastEditedAt: note.updatedAt },
+        });
+        await act(async () => vi.advanceTimersByTimeAsync(LOOK_INTERVAL_MS));
+      } else {
+        await act(async () => editorButton('ゴミ箱に移す')?.click());
+      }
+      const during = read();
+      if (action === '別の人が編集する') {
+        api.getDraft.mockResolvedValue(shared);
+        await act(async () => vi.advanceTimersByTimeAsync(LOOK_INTERVAL_MS));
+      } else {
+        await act(async () => refuse());
+      }
+      observe('交代と移動', {
+        開始前: before,
+        途中: during,
+        終了後: read(),
+        保存回数: api.update.mock.calls.length,
+      });
+    } finally {
+      try {
+        await close();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  },
+  model: (action) => {
+    const text = action === '別の人が編集する' ? '共同編集者の追記' : '原文';
+    const open = { 題: false, タグ: false, 本文: false };
+    return {
+      開始前: { ...open, 原稿: '原文' },
+      途中: { 題: true, タグ: true, 本文: true, 原稿: text },
+      終了後: { ...open, 原稿: text },
+      保存回数: 0,
+    };
+  },
+  check: (_, trace, expected) =>
+    differs('交代と移動', '入力できる欄と原稿', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '移動中も入力できる',
+      history: { enumerated: 1 },
+      law: '入力できる欄と原稿',
+      corrupt: change('交代と移動', {
+        途中: { 題: false, タグ: false, 本文: false, 原稿: '原文' },
+      }),
     },
   ],
 });
