@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from '@orpc/client';
 import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
 import { EditorView } from 'codemirror';
 import { Activity, act } from 'react';
@@ -759,6 +760,136 @@ oracleProperty({
       history: { enumerated: 'ゴミ箱へ移す' },
       law: '戻るときの取得先',
       corrupt: change('作成した原稿', { 開き直し: [] }),
+    },
+  ],
+});
+
+const pressEditorButton = (name: string) =>
+  act(async () => {
+    const button = editorButton(name);
+    if (!button) throw new Error(name);
+    button.click();
+  });
+const RETRY = '保存の再試行';
+const editorAudiences = ['public', 'private'] as const;
+oracleProperty({
+  id: 'editor-retry',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '保存を断られたときも応答が来ないときも手元の本文をコピーでき、再試行で同じ版へ同じ内容を送る。下書きが保存できても公開したとは表示しない。',
+    authority: 'note-editor.test.tsx の未保存の表示と request-failure.ts の応答不明の扱い',
+    limits:
+      '本人が既存の原稿を編集し、最初の保存が失敗して次の保存が通るまで。再試行前の追記は含めない。',
+  },
+  histories: editorAudiences.flatMap((visibility) =>
+    ['通信断', '拒否'].map((reason) => ({ visibility, reason })),
+  ),
+  label: ({ visibility, reason }) => `${visibility}・${reason}`,
+  model: ({ visibility, reason }) => ({
+    理由: reason,
+    コピー: ['手順書\n\n本文追記'],
+    本文: '本文追記',
+    保存: ['未保存', '保存できていません', '保存済み'],
+    未反映: visibility === 'public' ? '未公開の変更があります' : '確定していない変更があります',
+    更新: Array(2).fill({ 版: '"1"', 題: '手順書', 本文: '本文追記' }),
+  }),
+  driver: async ({ visibility, reason }, observe) => {
+    vi.useFakeTimers();
+    const { render, view, close } = page();
+    const note = {
+      ...BLANK,
+      id: `n-${++notes}`,
+      title: '手順書',
+      markdown: '本文',
+      visibility,
+      publishedRevision: 1,
+      hasUnpublishedChanges: false,
+    };
+    const writeText = vi.fn(async (_: string) => {});
+    vi.stubGlobal('navigator', {
+      platform: navigator.platform,
+      userAgent: navigator.userAgent,
+      clipboard: { writeText },
+    });
+    api.update
+      .mockReset()
+      .mockRejectedValueOnce(
+        reason === '拒否'
+          ? new ORPCError('PAYLOAD_TOO_LARGE', { status: 413 })
+          : new Error('offline'),
+      )
+      .mockResolvedValue({
+        ...note,
+        version: 2,
+        markdown: '本文追記',
+        hasUnpublishedChanges: true,
+      });
+    let result: unknown;
+    try {
+      window.history.replaceState(null, '', `/notes/${note.id}/edit`);
+      await render(true, 'u', note);
+      const status = () =>
+        [...document.querySelectorAll('[role=status]')].find((el) =>
+          ['未保存', '保存できていません', '保存済み'].includes(el.textContent),
+        )?.textContent;
+      await act(async () =>
+        view()?.dispatch({ changes: { from: note.markdown.length, insert: '追記' } }),
+      );
+      const before = status();
+      const title = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]');
+      await act(async () => {
+        title?.focus();
+        title?.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 's',
+            code: 'KeyS',
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      const failed = status();
+      const alert = document.querySelector('[role=alert]')?.textContent ?? '';
+      await pressEditorButton('手元の原稿をコピー');
+      await pressEditorButton('再試行');
+      result = {
+        理由: alert.includes('本文が大きすぎます')
+          ? '拒否'
+          : alert.includes('保存できたかどうかを確認できませんでした')
+            ? '通信断'
+            : null,
+        コピー: writeText.mock.calls.map(([text]) => text),
+        本文: view()?.state.doc.toString(),
+        保存: [before, failed, status()],
+        未反映: document.body.textContent.match(
+          /未公開の変更があります|確定していない変更があります/,
+        )?.[0],
+        更新: api.update.mock.calls.map(([{ headers, body }]) => ({
+          版: headers['if-match'],
+          題: body.title,
+          本文: body.markdown,
+        })),
+      };
+    } catch (error) {
+      result = { 例外: String(error) };
+    } finally {
+      try {
+        await close();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+    observe(RETRY, result);
+  },
+  check: (_, trace, expected) => differs(RETRY, '復旧と原稿', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '保存をやり直すと追記が消える',
+      history: { enumerated: 'public・通信断' },
+      law: '復旧と原稿',
+      corrupt: change(RETRY, { 本文: '' }),
     },
   ],
 });
