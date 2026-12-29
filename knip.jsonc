@@ -9,7 +9,11 @@
   "workspaces": {
     ".": {
       // 人か AI エージェントが、手順書や Skill のとおりにコマンドで動かすもの
-      "entry": [".claude/skills/*/scripts/**/*.{mjs,mts}", "plugins/*/skills/*/scripts/*.mjs"],
+      "entry": [
+        "scripts/search-benchmark/search.mts",
+        ".claude/skills/*/scripts/**/*.{mjs,mts}",
+        "plugins/*/skills/*/scripts/*.mjs"
+      ],
       // グローバルに入っているものを使う（理由は page.mjs）
       "ignoreDependencies": ["playwright"]
     },
