@@ -36,6 +36,19 @@ describe('fuseRankings', () => {
     expect(ids(['a'], ['b'])).toEqual(['a', 'b']);
   });
 
+  // 先の 2 組は 5/198、最後の組は 2/99。逆数を小数で足すと B の得点がわずかに大きくなる。
+  it.each([
+    [12, 28, 39, 6],
+    [28, 12, 39, 6],
+    [30, 50, 39, 39],
+  ])('分母が違っても同点なら全文順位を優先する A(%i, %i) と B(%i, %i)', (fa, sa, fb, sb) => {
+    const ranked = (a: number, b: number, prefix: string) =>
+      Array.from({ length: Math.max(a, b) }, (_, i) =>
+        i + 1 === a ? 'A' : i + 1 === b ? 'B' : prefix + i,
+      );
+    expect(ids(ranked(fa, fb, 'f'), ranked(sa, sb, 's')).slice(0, 2)).toEqual(['A', 'B']);
+  });
+
   it('古いとしたノートは、意味検索の並びで、すぐ後ろの 3 件までのいまのノートの後ろにする', () => {
     expect(ids([], ['old', 'a', 'b', 'c', 'd'], ['old'])).toEqual(['a', 'b', 'c', 'old', 'd']);
     // 全文検索でも意味検索でも見つけた新旧は、意味の近さが逆でも、いまのノートが先
