@@ -115,8 +115,21 @@ describe('FollowButtons', () => {
     expect(calls.sent).toEqual(['users.mute', 'users.follow']);
   });
 
+  it('ノートではフォローだけを出し、ミュートを解除してフォローできることを伝える', async () => {
+    await show({ kind: 'author', handle: 'bob' }, { initial: 'mute', mode: 'follow' });
+    expect(pressed()).toEqual(['false', undefined]);
+    expect(guide('フォロー')).toContain('ミュートが解除されます');
+    await press('フォロー');
+    expect(pressed()).toEqual(['true', undefined]);
+    expect(status()).toContain('ミュートを解除してフォローしました');
+    expect(document.body.textContent).not.toContain('ミュートするとフォローが外れます');
+    await press('フォロー');
+    expect(pressed()).toEqual(['false', undefined]);
+    expect(calls.sent).toEqual(['users.follow', 'users.unfollow']);
+  });
+
   it('やめることだけができる相手（無効になった人）には、いましている方のボタンだけを出す', async () => {
-    await show({ kind: 'author', handle: 'bob' }, { initial: 'mute', releaseOnly: true });
+    await show({ kind: 'author', handle: 'bob' }, { initial: 'mute', mode: 'release' });
     expect(pressed()).toEqual([undefined, 'true']);
     await press('ミュート');
     expect(pressed()).toEqual([undefined, 'false']);

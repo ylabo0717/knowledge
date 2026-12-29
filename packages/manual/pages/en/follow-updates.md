@@ -13,7 +13,9 @@ In any of the lists, select **Hide AI-generated notes** in the upper right to le
 
 ## Follow a person or a tag
 
-In a note, select the author's name or a tag to open the page for that person or tag.
+You can select **Follow** next to the author’s name on the right of a note. On narrow screens, the button is below the note.
+
+Select the author's name or a tag to open the page for that person or tag.
 
 ![A person's page, with numbers on Follow and Mute](/manual/en/follow-updates-follow.png)
 

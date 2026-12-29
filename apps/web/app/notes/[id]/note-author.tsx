@@ -1,41 +1,60 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import type { NoteSummary, UserProfile } from '../../../lib/api';
+import type { MyFollows, NoteSummary, UserProfile } from '../../../lib/api';
+import { followChoice } from '../../../lib/follows';
 import { userPath } from '../../../lib/note-display';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { AuthorLink } from '../../author-link';
+import { FollowButtons } from '../../follow-buttons';
 import { Interests } from '../../interests';
 import { hint } from '../../styles';
 import { UserAvatar } from '../../user-avatar';
 
 /**
- * 記事の終わりで、現在の持ち主を紹介する。引き継いだ記事では、書いた人と区別して今の担当を示す。
- * 中身は本人が書いた自己紹介だけ。何も書いていない人と無効になった人には出さない（名前は題の下にある）
+ * 現在の持ち主を紹介する。引き継いだ記事では、書いた人と区別して今の担当を示す。
+ * 自己紹介を書いていなくても名前から人のページへ移れ、フォローできる。無効になった人には出さない
  */
-export function NoteAuthor({ user, inherited }: { user: UserProfile; inherited?: boolean }) {
+export function NoteAuthor({
+  user,
+  inherited,
+  readerId,
+  follows,
+}: {
+  user: UserProfile;
+  inherited?: boolean;
+  readerId?: string;
+  follows?: MyFollows | null;
+}) {
   const note = useTranslations('Note');
   const t = useTranslations('NoteAuthor');
   const { authorName } = useNoteWords();
   const { introduction } = user;
   if (introduction === null) return null;
-  const { affiliation, bio, interests } = introduction;
-  if (affiliation === '' && bio === '' && interests.length === 0) return null;
+  const { affiliation, bio } = introduction;
+  const target = { kind: 'author', handle: user.handle } as const;
   return (
     <section
       aria-label={inherited ? note('currentOwner') : t('title')}
-      className="my-12 flex items-start gap-4 rounded-card border border-border px-5 py-5"
+      className="mt-12 grid grid-cols-[minmax(0,1fr)] gap-3 rounded-card border border-border bg-bg p-4 xl:mt-0 xl:max-h-[50dvh] xl:overflow-y-auto xl:html-only:mt-12 xl:html-only:max-h-none"
     >
-      <UserAvatar user={user} size="large" />
-      <div className="grid min-w-0 gap-3">
-        <p className="wrap-anywhere m-0 flex flex-wrap items-baseline gap-x-3">
-          <Link href={userPath(user.handle)} className="font-bold text-fg">
-            {authorName(user)}
-          </Link>
-          {affiliation !== '' && <span className={hint}>{affiliation}</span>}
-        </p>
-        {bio !== '' && <p className="wrap-anywhere m-0">{bio}</p>}
-        <Interests introduction={introduction} titleAs="p" />
-      </div>
+      <Link
+        href={userPath(user.handle)}
+        className="flex min-w-0 items-center gap-3 font-bold text-fg"
+      >
+        <UserAvatar user={user} size="large" />
+        <span className="wrap-anywhere">{authorName(user)}</span>
+      </Link>
+      {affiliation !== '' && <p className={`${hint} wrap-anywhere m-0`}>{affiliation}</p>}
+      {readerId && readerId !== user.id && follows && (
+        <FollowButtons
+          key={user.id}
+          target={target}
+          initial={followChoice(follows, target)}
+          mode="follow"
+        />
+      )}
+      {bio !== '' && <p className="wrap-anywhere m-0 text-meta">{bio}</p>}
+      <Interests introduction={introduction} titleAs="p" />
     </section>
   );
 }

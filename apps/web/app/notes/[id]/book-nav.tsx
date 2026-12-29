@@ -96,7 +96,7 @@ export function BookPager({ book }: { book: OpenBook }) {
   const next = book.notes[book.index + 1];
   if (previous === undefined && next === undefined) return null;
   return (
-    <nav aria-label={t('pager')} className="my-12 grid gap-3 sm:grid-cols-2 print:hidden">
+    <nav aria-label={t('pager')} className="mt-12 grid gap-3 sm:grid-cols-2 print:hidden">
       {previous && <PagerLink bookId={book.id} note={previous} rel="prev" />}
       {next && <PagerLink bookId={book.id} note={next} rel="next" />}
     </nav>

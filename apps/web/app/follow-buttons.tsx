@@ -28,7 +28,7 @@ type Feedback =
 const icons = { follow: <PlusIcon />, mute: <EyeOffIcon /> };
 
 /**
- * タグのページと人のページの「フォロー」と「ミュート」のボタン。押すたびにする・やめるを切り替え、API が返した状態を出す
+ * タグ・人のページとノートの「フォロー」と「ミュート」のボタン。押すたびにする・やめるを切り替え、API が返した状態を出す
  * （押したままの方がいまの状態）。どちらか一方だけで、もう一方を押すと入れ替わる。
  * どちらも本人だけのもので、だれにも（相手の人にも）知らせない。フォローしたタグと人のノートはトップの「フォロー中」に並ぶので、結果にその入口を添える。
  * 送り終えたら画面を読み直し、戻ったトップの「フォロー中」にも変えたフォローを出す（公開範囲の切り替えと同じ）
@@ -36,12 +36,12 @@ const icons = { follow: <PlusIcon />, mute: <EyeOffIcon /> };
 export function FollowButtons({
   target,
   initial,
-  releaseOnly = false,
+  mode = 'both',
 }: {
   target: FollowTarget;
   initial: FollowChoice | null;
-  /** やめることだけができる相手（無効になった人）か。initial の方のボタンだけを出す */
-  releaseOnly?: boolean;
+  /** ノートではフォローだけ、無効になった人には今の状態の解除だけを出す */
+  mode?: 'both' | 'follow' | 'release';
 }) {
   const t = useTranslations('Follow');
   const errorText = useApiErrorText();
@@ -51,7 +51,10 @@ export function FollowButtons({
   const [feedback, setFeedback] = useState<Feedback>({ kind: 'none' });
   const descriptionId = useId();
 
-  const switchingTo = releaseOnly || !chosen ? null : chosen === 'follow' ? 'mute' : 'follow';
+  const choices = (['follow', 'mute'] as const).filter((choice) =>
+    mode === 'release' ? choice === initial : mode === 'both' || choice === 'follow',
+  );
+  const switchingTo = chosen && choices.find((choice) => choice !== chosen);
 
   const toggle = async (choice: FollowChoice) => {
     if (sending) return;
@@ -73,30 +76,28 @@ export function FollowButtons({
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 max-sm:w-full">
       {/* 押した状態は、押したときではなく API が返したときに変える */}
-      {(['follow', 'mute'] as const)
-        .filter((choice) => !releaseOnly || choice === initial)
-        .map((choice) => (
-          <Fragment key={choice}>
-            <Toggle
-              tone="accent"
-              size="small"
-              pressed={chosen === choice}
-              onPressedChange={() => toggle(choice)}
-              disabled={sending}
-              aria-describedby={
-                switchingTo === choice
-                  ? `${descriptionId}-${choice} ${descriptionId}`
-                  : `${descriptionId}-${choice}`
-              }
-            >
-              {chosen === choice ? <CheckIcon /> : icons[choice]}
-              {t(choice)}
-            </Toggle>
-            <span id={`${descriptionId}-${choice}`} className="sr-only">
-              {t(`guide.${choice}.${target.kind}`)}
-            </span>
-          </Fragment>
-        ))}
+      {choices.map((choice) => (
+        <Fragment key={choice}>
+          <Toggle
+            tone="accent"
+            size="small"
+            pressed={chosen === choice}
+            onPressedChange={() => toggle(choice)}
+            disabled={sending}
+            aria-describedby={
+              switchingTo === choice
+                ? `${descriptionId}-${choice} ${descriptionId}`
+                : `${descriptionId}-${choice}`
+            }
+          >
+            {chosen === choice ? <CheckIcon /> : icons[choice]}
+            {t(choice)}
+          </Toggle>
+          <span id={`${descriptionId}-${choice}`} className="sr-only">
+            {t(`guide.${choice}.${target.kind}`)}
+          </span>
+        </Fragment>
+      ))}
       {/* w-0 は、人のページの名前の隣で、長い知らせが欄を広げてボタンごと次の行に落とすのを防ぐ */}
       <span role="status" className="relative w-0 basis-full text-meta text-muted empty:absolute">
         {feedback.kind === 'done' &&
@@ -118,7 +119,7 @@ export function FollowButtons({
           !feedback.on &&
           (feedback.choice === 'follow'
             ? t('unfollowed')
-            : t(releaseOnly ? 'unmuted' : 'afterUnmute'))}
+            : t(mode === 'release' ? 'unmuted' : 'afterUnmute'))}
       </span>
       {switchingTo && (
         <span id={descriptionId} className="w-0 basis-full text-meta text-muted">
