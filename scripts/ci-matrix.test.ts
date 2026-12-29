@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { parse } from 'yaml';
 import playwright from '../apps/e2e/playwright.config.ts';
 import manual from '../apps/e2e/playwright.manual.config.ts';
 
@@ -27,6 +28,51 @@ it('「ほか」のジョブで除いたパッケージのテストは、専用�
     const rows = own.filter(([other]) => other === name).map(([, shard]) => shard ?? '1/1');
     expectComplete(rows);
   }
+});
+
+it.each([
+  ['ci.yml', ['pull_request', 'push']],
+  ['gitleaks.yml', ['pull_request', 'workflow_call']],
+  ['oracle.yml', ['schedule', 'workflow_call', 'workflow_dispatch']],
+  ['lock-pull-request.yml', ['pull_request']],
+] as const)('実行者の例外にする %s は、起動条件と権限を広げない', (file, events) => {
+  const { on, permissions, jobs } = parse(workflow(file));
+  expect(Object.keys(on).sort()).toEqual(events);
+  expect(workflow(file)).not.toMatch(/\bsecrets\b(?!\.GITHUB_TOKEN\b)|\benvironment:/i);
+  expect(permissions).not.toBe('write-all');
+  expect(Object.values(permissions)).not.toContain('write');
+  for (const [name, job] of Object.entries<{
+    permissions?: Record<string, string>;
+    steps?: unknown;
+  }>(jobs)) {
+    if (file === 'lock-pull-request.yml' && name === 'lock') {
+      expect(job.permissions).toEqual({ 'pull-requests': 'write' });
+      expect(job.steps).toEqual([
+        expect.objectContaining({ run: 'gh api -X PUT "repos/$REPO/issues/$PR/lock"' }),
+      ]);
+    } else {
+      expect(job.permissions).not.toBe('write-all');
+      expect(Object.values(job.permissions ?? {})).not.toContain('write');
+    }
+  }
+});
+
+it('週次の検査は読み取りに限り、失敗時の通知だけを別のジョブに許す', () => {
+  const { jobs, permissions } = parse(workflow('dependency-check.yml'));
+  expect(permissions).toEqual({});
+  expect(jobs.audit.permissions).toEqual({ contents: 'read' });
+  expect(jobs.notify.needs).toBe('audit');
+  expect(jobs.notify.if).toContain("needs.audit.result == 'failure'");
+  for (const job of [jobs.audit, jobs.notify]) {
+    expect(job.if).toContain("github.ref == 'refs/heads/main'");
+    expect(job.if).toContain('github.actor == github.repository_owner');
+    expect(job.if).toContain('github.triggering_actor == github.repository_owner');
+  }
+  expect(jobs.notify.permissions).toEqual({ issues: 'write' });
+  expect(jobs.notify.steps).toEqual([
+    expect.objectContaining({ run: expect.stringContaining('gh issue create') }),
+  ]);
+  expect(jobs.notify.steps[0].uses).toBeUndefined();
 });
 
 it('リポジトリ全体のテスト（test:repo）を、どれかのジョブが走らせる', () => {
