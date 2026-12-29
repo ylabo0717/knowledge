@@ -1124,6 +1124,26 @@ describe('GET /notes', () => {
 });
 
 describe('GET /notes/{id}.md', () => {
+  it('表示中の版を指定したら改訂前の原文を返し、存在しない版や指定の誤りを最新版で代用しない', async () => {
+    const { user, request, patch, publish, createPublished } = setup();
+    const token = user('alice').token();
+    const reader = await user('bob').session();
+    const id = await createPublished(token, { markdown: '91,000円' });
+    const path = `/notes/${id}`;
+    expect((await patch(path, token, '0', { markdown: '59,000円' })).status).toBe(200);
+    expect((await publish(path, token, '1')).status).toBe(200);
+    expect(await (await request(`${path}.md?revision=1`, reader)).text()).toBe('91,000円');
+    expect(await (await request(`${path}.md`, reader)).text()).toBe('59,000円');
+    await expectProblem(await request(`${path}.md?revision=3`, reader), 404, 'NOT_FOUND');
+    for (const revision of ['', '0', '-1', '1&revision=2', 'abc']) {
+      await expectProblem(
+        await request(`${path}.md?revision=${revision}`, reader),
+        400,
+        'BAD_REQUEST',
+      );
+    }
+  });
+
   it('公開中の版の Markdown の原文だけを text/markdown で返す。そのあとの下書きは返さない', async () => {
     const { user, request, patch, createPublished } = setup();
     const token = user('alice').token();
@@ -1178,6 +1198,44 @@ describe('POST /me/notes.zip', () => {
       headers: { cookie, 'sec-fetch-site': site },
       body: new URLSearchParams(body),
     });
+
+  it('選んだ後の追記は再確認するまで含めない。公開範囲と原稿の公開状況を区別する', async () => {
+    const { app, user, createNote, createPublished, patch } = setup();
+    const alice = user('alice');
+    const token = alice.token();
+    const cookie = await alice.session();
+    const first = await createPublished(token, { markdown: '納期' });
+    const second = await createPublished(token, { markdown: '訪問一覧' });
+    const third = await createNote(token, { markdown: '草案' });
+    const body = `mode=selected&id=${second}&version=0&id=${first}&version=0&id=${third}&version=0`;
+    expect((await patch(`/notes/${first}`, token, '0', { markdown: '納期と原価' })).status).toBe(
+      200,
+    );
+    await expectProblem(await post(app, cookie, body), 409, 'CONFLICT');
+    const res = await post(app, cookie, body.replace(`${first}&version=0`, `${first}&version=1`));
+    expect(res.status).toBe(200);
+    const entries = [...readZip(await res.arrayBuffer()).values()].map(({ text }) => text);
+    for (const [id, version, published, state] of [
+      [first, 1, 1, 'changed'],
+      [second, 0, 1, 'published'],
+      [third, 0, null, 'unpublished'],
+    ] as const) {
+      const text = entries.find((value) => value.includes(id));
+      expect(text).toContain('visibility: "public"');
+      expect(text).toContain(`draft_version: ${version}
+`);
+      expect(text).toContain(`published_revision: ${published}
+`);
+      expect(text).toContain(`publication_state: "${state}"`);
+    }
+    for (const version of ['bad', '-1', '1.5', '', '0&version=0']) {
+      await expectProblem(
+        await post(app, cookie, `mode=selected&id=${first}&version=${version}`),
+        400,
+        'BAD_REQUEST',
+      );
+    }
+  });
 
   it('本人の ZIP の中断を読み出しの失敗として記録しない', async () => {
     vi.stubEnv('NODE_ENV', 'production');
@@ -3593,6 +3651,7 @@ describe('GET /me/notes', () => {
     expect(notes.map((n) => n.id)).toEqual([memo, manual, hidden]);
     expect(notes[0]).toEqual({
       id: memo,
+      version: 0,
       title: '',
       tags: ['API'],
       emoji: null,

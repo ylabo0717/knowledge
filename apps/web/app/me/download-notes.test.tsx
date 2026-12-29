@@ -34,6 +34,7 @@ afterEach(async () => {
 const note = (id: string, title: string) => ({
   id,
   title,
+  version: 0,
   provisionalTitle: 'メモの冒頭',
   publishedRevision: null,
   updatedAt: '2026-11-26T01:00:00Z',
@@ -80,7 +81,9 @@ it('全件は一覧を読まず、選んだときは続きのページでも選�
   expect(fields()).toEqual([
     ['mode', 'selected'],
     ['id', 'a'],
+    ['version', '0'],
     ['id', 'b'],
+    ['version', '0'],
   ]);
   expect(disabled()).not.toBe('true');
   await choose('すべてのノート');
@@ -90,7 +93,28 @@ it('全件は一覧を読まず、選んだときは続きのページでも選�
   expect(fields()).toEqual([
     ['mode', 'selected'],
     ['id', 'b'],
+    ['version', '0'],
   ]);
+});
+
+it('続きのページで選んだ原稿が更新されていたら、その原稿だけ選び直す', async () => {
+  list
+    .mockResolvedValueOnce({ notes: [note('a', '議事録'), note('b', '予定')], nextCursor: 'next' })
+    .mockResolvedValueOnce({
+      notes: [{ ...note('a', '新しい議事録'), version: 1 }],
+      nextCursor: null,
+    });
+  await choose('ノートを選ぶ');
+  await choose('議事録');
+  await choose('予定');
+  await press('続きを表示');
+  expect(fields()).toEqual([
+    ['mode', 'selected'],
+    ['id', 'b'],
+    ['version', '0'],
+  ]);
+  await choose('新しい議事録');
+  expect(fields()).toContainEqual(['version', '1']);
 });
 
 it('続きの読み込みに失敗しても選択を保ち、同じところからやり直せる', async () => {
@@ -108,6 +132,7 @@ it('続きの読み込みに失敗しても選択を保ち、同じところか�
   expect(fields()).toEqual([
     ['mode', 'selected'],
     ['id', 'a'],
+    ['version', '0'],
   ]);
 });
 
@@ -133,6 +158,7 @@ it('同名で更新日時も同じノートを本文の書き出しと ID で見
   expect(fields()).toEqual([
     ['mode', 'selected'],
     ['id', 'bbbb0002'],
+    ['version', '0'],
   ]);
 });
 
@@ -173,4 +199,14 @@ it('送信先を別の枠にし、失敗しても選択とダイアログを残�
   });
   expect(document.body.textContent).toContain('ダウンロードできませんでした');
   expect(fields()).toContainEqual(['id', 'a']);
+  list.mockResolvedValueOnce({
+    notes: [{ ...note('a', '新しい議事録'), version: 1 }],
+    nextCursor: null,
+  });
+  await press('一覧を再読み込み');
+  expect(fields()).toEqual([['mode', 'selected']]);
+  expect(document.body.textContent).toContain('更新されました');
+  await choose('新しい議事録');
+  expect(fields()).toContainEqual(['version', '1']);
+  expect(document.body.textContent).not.toContain('更新されました');
 });

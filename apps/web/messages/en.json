@@ -1971,7 +1971,9 @@
     "guide": "We count from January 1 to December 31, Japan time (up to today for the current year). Notes count those created that year and published at least once, including ones that are now private. Each reader counts once, no matter how many of your notes they read or on how many days. Likes is the number your notes received that year. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Readers, likes, and AI references don't include your own. Notes in the trash don't count. Still being read is the note from an earlier year that the most people read that year. If an admin has set how long records are kept, views older than that aren't counted."
   },
   "DownloadNotes": {
-    "downloadFailed": "Download failed. Check that you are signed in, then select your notes again and retry.",
+    "downloadFailed": "Download failed. Check that you are signed in. If you selected notes, reload the list and select any updated notes again.",
+    "reload": "Reload list",
+    "changed": "Updated. Check the content and select the note again.",
     "title": "Download my notes",
     "guide": "Unzip the file to get a folder for each note with its Markdown (README.md) and the attachments you can open.",
     "scope": "Notes to download",

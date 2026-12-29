@@ -47,10 +47,17 @@ export function notesZipRoute(deps: AppDeps) {
     const parsed = ownExportInput.safeParse({
       ...Object.fromEntries(form),
       ...(form.has('id') && { id: form.getAll('id') }),
+      ...(form.has('version') && { version: form.getAll('version') }),
     });
     if (!parsed.success) return badRequest();
     const input = parsed.data;
-    const stream = await ownZip(deps, viewer, input.mode === 'all' ? 'all' : input.id);
+    const versions =
+      input.mode === 'selected' && input.version
+        ? new Map(input.id.map((id, i) => [id, Number(input.version?.[i])]))
+        : undefined;
+    const stream = await ownZip(deps, viewer, input.mode === 'all' ? 'all' : input.id, versions);
+    if (stream === 'changed')
+      return problemResponse(toProblem({ code: 'CONFLICT', ...errorMap.CONFLICT }));
     if (stream === null) {
       return problemResponse(toProblem({ code: 'NOT_FOUND', ...errorMap.NOT_FOUND }));
     }
