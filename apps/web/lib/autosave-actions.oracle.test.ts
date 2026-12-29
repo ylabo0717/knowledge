@@ -2,6 +2,7 @@ import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { confirmLeave, newAutosave, statusLabel, transition } from './autosave';
 import { conflicts } from './testing/autosave-conflicts';
 import { publications } from './testing/autosave-publication';
+import { requests } from './testing/autosave-requests';
 import { type RetryScenario, retries } from './testing/autosave-retry';
 import { saves } from './testing/autosave-saves';
 
@@ -43,6 +44,9 @@ oracleProperty({
     'lib/autosave.ts#unsaved',
     'lib/autosave.ts#refOf',
     'lib/autosave.ts#sendSave',
+    'lib/autosave.ts#startSave',
+    'lib/autosave.ts#publishResultOf',
+    'lib/autosave.ts#withSeen',
     'lib/autosave.ts#afterCreateFailed',
     'lib/autosave.ts#contentToCreate',
     'lib/autosave.ts#conflictWith',
@@ -55,7 +59,7 @@ oracleProperty({
     authority: 'autosave.ts の操作ごとの約束と autosave.test.ts',
     limits: '列挙した操作列の最後の手で指定した項目。サーバーと画面部品は含まない。',
   },
-  histories: [...saves, ...conflicts, ...publications, ...retries],
+  histories: [...saves, ...conflicts, ...publications, ...requests, ...retries],
   label: ({ name }) => name,
   model: ({ expected }) => expected,
   driver: (scenario, observe) => {

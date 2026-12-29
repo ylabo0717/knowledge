@@ -56,6 +56,7 @@ git diff --stat 59cf7f0 -- apps/web/lib/autosave.ts apps/web/lib/co-editing.ts a
 - `autosave-saves.ts` は離れるときの保存と確認、保存中の追記、応答を失った更新を調べる。
 - `autosave-conflicts.ts` は競合した原稿の退避、上書き、読み込み中の追記、編集の引き継ぎを調べる。
 - `autosave-publication.ts` は公開先の再確認、秘密情報の警告、応答を失った後にどの版を公開済みと示せるかを調べる。
+- `autosave-requests.ts` は公開時に送る内容、画面を離れるときの追記の保存、前の公開の応答が遅れたときの扱いを調べる。
 - `autosave-retry.ts` は新規作成、応答が届かなかった後の再送、引き継ぎ中の再読込を調べる。
 
 別の検査では状態の組み合わせを調べる。`autosave-editors.oracle.test.ts` は古い応答で共同編集者が戻らないこと、`autosave-logout.oracle.test.ts` は添付と未保存の編集があるときのログアウト、`autosave-access.oracle.test.ts` は公開の可否、秘密情報の警告と公開先の変更を扱う。
