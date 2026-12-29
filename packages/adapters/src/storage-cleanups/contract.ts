@@ -177,6 +177,46 @@ export function describeStorageCleanupRepository(
       expect(await s.cleanUp()).toEqual({ removed: 0, failed: [] });
     });
 
+    it.each(['実体を消す前', '予約を消す前', '予約を消した後'])(
+      '登録に失敗した添付の回収が%sに止まっても、送り直した添付を残して回収を終える',
+      async (when) => {
+        const s = await setup();
+        const attachments = withFake(s.deps.attachments, 'create', fail);
+        await expect(s.upload({ attachments })).rejects.toBe(lost);
+        const id = s.lastId();
+        const orphan = `attachments/${id}`;
+        expect(await s.stored(orphan)).toBe(true);
+        expect(await s.deps.attachments.findById(id)).toBeNull();
+
+        const retry = await s.upload();
+        if (retry.kind !== 'uploaded') throw new Error('送り直しに失敗した');
+        const broken =
+          when === '実体を消す前'
+            ? { storage: withFake(s.deps.storage, 'delete', fail) }
+            : {
+                storageCleanups: withFake(s.deps.storageCleanups, 'release', async (key) => {
+                  if (when === '予約を消した後') await s.deps.storageCleanups.release(key);
+                  throw lost;
+                }),
+              };
+        s.at(60);
+        expect(await s.cleanUp(broken)).toEqual({
+          removed: 0,
+          failed: [{ storageKey: orphan, error: lost }],
+        });
+        expect(await s.stored(orphan)).toBe(when === '実体を消す前');
+        s.at(70);
+        expect(await s.cleanUp()).toEqual({
+          removed: when === '予約を消した後' ? 0 : 1,
+          failed: [],
+        });
+        expect(await s.stored(orphan)).toBe(false);
+        s.at(120);
+        expect(await s.cleanUp()).toEqual({ removed: 0, failed: [] });
+        expect(await s.readAttachment(retry.attachment.id)).toMatchObject({ body: png });
+      },
+    );
+
     it('アイコンを置いたあとに切替が失敗したら、置いた実体だけを回収し、いまのアイコンは残す', async () => {
       const s = await setup();
       await s.setAvatar();
