@@ -67,6 +67,15 @@ done
 拡大版のおすすめ検索では set を faq-large と miracl-large に替える。両実装ともノートはメモリに置き、検索索引を切り替える。
 更新日時をそろえ、入力順に ID を割り当てる。辞書の言い換えや Lindera による補完は使わない。
 
+## 中断した計測を再開する
+
+同じ環境変数と入力で検索コマンドをもう一度実行する。索引は作り直すが、おすすめ検索で計算済みの文書の節と質問は、保存したベクトルを使う。検索結果のファイルは、そのセットの全問が終わったときに書く。途中で止まった場合に以前の結果と取り違えないよう、計測ごとに出力名を変える。
+
+- 保存先は `.verify/benchmark/vectors.sqlite`。別の場所を使うには、実行前に `VERIFY_EMBEDDING_CACHE` に手元の専用ディレクトリを指定する。ベクトルは公開せず、同じ保存先への書き込みは一度に一つのプロセスで行う。
+- モデル名、版、次元、推論に渡した文字列が一致したときに再利用する。推論サーバーの実装、精度、入力の切り詰め方などを変えたときは、空のディレクトリを指定する。
+- 推論は要求ごとに 180 秒待ち、時間切れだけ最大 2 回再試行する。開始時の接続確認は従来どおり 10 秒なので、モデルの読み込みが済んでから実行する。
+- 索引は最大 50 文書ごと、検索は質問ごとに進捗を調べ、30 秒以上経過したときと完了時に件数、経過秒数、残りの見込み秒数を標準エラーに出す。見込みは各工程の平均なので、保存済みの分を読み終えると長くなることがある。
+
 ## 結果を読む
 
 変更後は label を after に替えて同じ手順を繰り返す。次の例は JaGovFaqs の小規模版。
@@ -91,7 +100,7 @@ PR にはセット・範囲・方式別の結果と、悪化した質問の調�
 ```bash
 B=scripts/search-benchmark
 mkdir -p .verify/benchmark
-for file in "$B"/baseline/*.json.gz
+for file in "$B"/baseline/*-fulltext.json.gz
 do
   gzip -dc "$file" > .verify/benchmark/baseline.json
   node "$B/score.mts" .verify/benchmark/baseline.json
@@ -106,3 +115,34 @@ done
 | faq-large    | 1,991 |      1,982 |
 | miracl-small |   128 |        128 |
 | miracl-large |   860 |        860 |
+
+## おすすめ検索の基準値と比べる
+
+同じ公開セットで、全文検索と、全文検索に意味検索を組み合わせたおすすめ検索を比べた。正解は ID で判定し、JaGovFaqs は重複する質問を統合した。全文検索の順位は上の保存済みのものと全問で一致した。次の表はおすすめ検索の結果。0 件は候補が一つも出なかった質問数。
+
+| 入力         | 上位 3 件に正解がある質問 | 1 位正解率 |  Hit@3 |  MRR@3 | 平均 Recall@3 | 0 件 |
+| ------------ | ------------------------: | ---------: | -----: | -----: | ------------: | ---: |
+| faq-small    |             1,775 / 1,991 |     81.97% | 89.15% | 0.8523 |        89.15% |   62 |
+| faq-large    |             1,544 / 1,991 |     61.13% | 77.55% | 0.6846 |        77.55% |   32 |
+| miracl-small |                 124 / 128 |     84.38% | 96.88% | 0.8997 |        78.44% |    0 |
+| miracl-large |                 798 / 860 |     76.74% | 92.79% | 0.8399 |        75.88% |    0 |
+
+JaGovFaqs は同じ質問で対象を全回答に広げると Hit@3 が約 11.60 ポイント下がった。MIRACL は質問も増えるため、差を検索対象の拡大だけでは説明できない。MIRACL の 1 位が無関係と判定済みの質問は小規模版で 19 問、拡大版で 186 問。未判定はそれぞれ 1 問、14 問だった。
+
+メモリ版で上記の ruri-v3-130m の版と下限 0.82 を使った。推論は CPU 版 TEI で時間切れになったため、同じ重みと tokenizer.json を使い、手元の TEI 互換サーバーで実行した。PyTorch 2.16.0+cpu、Transformers 4.57.6、float32、SDPA、最大 1,024 トークン。パディングを除く最終層の平均を L2 正規化した。推論実装による丸めの差で境界付近の順位は変わりうる。
+
+原文とモデルを使わずに、同じ質問の順位と指標を比較するには次を実行する。
+
+```bash
+B=scripts/search-benchmark
+D=.verify/benchmark
+mkdir -p "$D"
+for set in faq-small faq-large miracl-small miracl-large
+do
+  for method in fulltext hybrid
+  do
+    gzip -dc "$B/baseline/$set-$method.json.gz" > "$D/$set-$method.json"
+  done
+  node "$B/score.mts" "$D/$set-fulltext.json" "$D/$set-hybrid.json" > "$D/$set-comparison.json"
+done
+```
