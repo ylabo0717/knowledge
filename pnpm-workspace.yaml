@@ -19,7 +19,7 @@ packageExtensions:
       typescript: "~6.0.3"
 # 数式は packages/markdown（rehype-katex の KaTeX）が公開時に HTML にし、画面（apps/web）が同じ KaTeX の CSS と字で見せる。
 # 版がずれると数式の見た目が崩れるので、画面の直接の依存と rehype-katex の依存をこの 1 か所の版に揃える
-# Oracles と、その peer の fast-check は、使うパッケージ（packages/core と apps/web）で同じ版にする
+# Oracles と、その peer の fast-check は、使うパッケージ（packages/core・apps/web と、見直しの関門のある直下）で同じ版にする
 catalog:
   katex: 0.19.2
   "@tanstack/oracles": 0.0.11

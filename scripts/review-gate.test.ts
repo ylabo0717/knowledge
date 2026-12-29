@@ -517,6 +517,7 @@ it.each([
   '検証 packages/core/src/a.test.ts（同点の順位）',
   '検証 packages/core/src/other.oracle.test.ts（ほかのファイルの検査）',
   '検証 apps/web/a.oracle.test.ts（ほかのパッケージの検査）',
+  '検証 packages/core/src/commented.oracle.test.ts（owns がコメントの中だけ）',
 ])('形式検証の結果「%s」は記録せず、書き方を伝える', (result) => {
   commit(LOGIC, 'export const a = 2;\n');
   commit('packages/core/src/a.oracle.test.ts', ORACLE);
@@ -526,6 +527,7 @@ it.each([
     "oracleProperty({ owns: ['src/ab.ts#f'], law: { authority: 'src/a.ts' } });\n",
   );
   commit('apps/web/a.oracle.test.ts', ORACLE);
+  commit('packages/core/src/commented.oracle.test.ts', `// ${ORACLE}oracleProperty({});\n`);
   const refused = record('formal-verification', `- ${LOGIC}: ${result}\n`);
   expect(refused.status).toBe(1);
   expect(refused.stderr).toContain('「対象外（理由）」');
@@ -566,6 +568,8 @@ it.each([
   'apps/web/vitest.config.ts',
   'apps/e2e/tests/a.ts',
   'packages/core/src/verification/model.ts',
+  'packages/adapters/src/notes/contract.ts',
+  'packages/adapters/src/search/semantic-contract.ts',
   'scripts/a.mjs',
 ])('製品のコードでない %s では、形式検証を求めない', (path) => {
   commit(path, 'export const a = 1;\n');

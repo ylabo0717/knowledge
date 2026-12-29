@@ -16,6 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { declarationsOf } from '@tanstack/oracles/declarations';
 
 const git = (...args) =>
   execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 });
@@ -112,6 +113,9 @@ const PRODUCT_PATHS = [
   ':(top,exclude,glob)**/*.test.tsx',
   ':(top,exclude,glob)**/*.bench.ts',
   ':(top,exclude,glob)**/testing/**',
+  // 同じ接続口の実装がどれも通る共通テスト
+  ':(top,exclude,glob)packages/adapters/src/**/contract.ts',
+  ':(top,exclude,glob)packages/adapters/src/**/*-contract.ts',
   ':(top,exclude,glob)**/*.config.ts',
   ':(top,exclude,glob)**/vitest.setup.ts',
 ];
@@ -125,10 +129,9 @@ const contentIn = (commit, path) => {
 /** 検査の owns（確かめる関数。パッケージからの道で「lib/x.ts#関数名」か「lib/x.ts」）に、そのファイルがあるか */
 const owns = (oracle, content, file) => {
   const root = oracle.split('/').slice(0, 2).join('/');
-  // app/notes/[id]/ のような道もあるので、引用符の中の ] では終わらせない
-  return [...content.matchAll(/\bowns:\s*\[((?:[^\]'"`]|(['"`]).*?\2)*)\]/gs)]
-    .flatMap(([, list]) => [...list.matchAll(/['"`]([^'"`#]+)(?:#[^'"`]*)?['"`]/g)])
-    .some(([, path]) => `${root}/${path}` === file);
+  return declarationsOf(oracle, content).entries.some(
+    (owned) => `${root}/${owned.split('#')[0]}` === file,
+  );
 };
 
 /**
