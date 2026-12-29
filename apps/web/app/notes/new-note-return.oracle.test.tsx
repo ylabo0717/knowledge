@@ -419,15 +419,23 @@ oracleProperty({
   owns: ['app/notes/note-editor.tsx#Editor'],
   law: {
     statement:
-      '保存済みの原稿を再表示すると、別画面で保存した最新の本文から続けられる。添付が未送信のまま開き直すとその原稿と未送信の件数も引き継ぐ。',
+      '保存済みの原稿を再表示すると、別画面で保存した最新の本文から続けられる。添付が未送信のまま開き直すとその原稿と未送信の件数も引き継ぐ。前に読み込んだ同じ版や古い版で、手元の公開範囲や本文を巻き戻さない。',
     authority: 'left-editor.test.tsx の添付を残して開き直す例と autosave.ts の shownAgain',
     limits: '本文に未保存の入力はなく、同じ人が別画面で保存した場合。添付の再送は含めない。',
   },
-  histories: ['隠した画面に戻る', '添付を残して開き直す'] as const,
+  histories: [
+    '隠した画面に戻る',
+    '添付を残して開き直す',
+    '同じ版の公開範囲を変えて開き直す',
+    '別画面で保存して戻る',
+  ] as const,
   label: (history) => history,
   model: (history) => ({
-    本文: 'ほかの画面の追記',
-    未送信: history === '添付を残して開き直す' ? 1 : 0,
+    本文: history === '同じ版の公開範囲を変えて開き直す' ? '元の本文' : 'ほかの画面の追記',
+    未送信:
+      history === '添付を残して開き直す' || history === '同じ版の公開範囲を変えて開き直す' ? 1 : 0,
+    取得: history === '隠した画面に戻る' ? 1 : 0,
+    公開範囲: history === '同じ版の公開範囲を変えて開き直す' ? 'private' : 'public',
   }),
   driver: async (history, observe) => {
     const { render, view, close } = page();
@@ -440,27 +448,41 @@ oracleProperty({
       return after;
     });
     let result: unknown;
+    const local: NoteDraft =
+      history === '別画面で保存して戻る'
+        ? after
+        : history === '同じ版の公開範囲を変えて開き直す'
+          ? { ...before, visibility: 'private' }
+          : before;
     const left = editorSession(
-      openedAutosave(before, 'u'),
+      openedAutosave(local, 'u'),
       async () => {
         throw new Error('未編集の原稿を保存した');
       },
       'u',
     );
     try {
-      if (history === '隠した画面に戻る') {
+      if (history === '隠した画面に戻る' || history === '別画面で保存して戻る') {
         await render(true, 'u', before);
         await render(false, 'u', before);
-        await render(true, 'u', before);
+        // 「広げる」で開いた画面が隠れる前に一覧の横の画面が再表示される。
+        const leave = history === '別画面で保存して戻る' ? left.show() : undefined;
+        try {
+          await render(true, 'u', before);
+        } finally {
+          leave?.();
+        }
       } else {
         const leave = left.show();
         left.setAttachments({ uploading: 0, failed: 1 });
         leave();
-        await render(true, 'u', after);
+        await render(true, 'u', history === '添付を残して開き直す' ? after : before);
       }
       result = {
         本文: view()?.state.doc.toString() ?? null,
         未送信: left.shown ? left.attachments.failed : 0,
+        取得: api.getDraft.mock.calls.length,
+        公開範囲: left.state.target.visibility,
       };
     } catch (error) {
       result = { 例外: String(error) };
@@ -484,6 +506,100 @@ oracleProperty({
       history: { enumerated: 1 },
       law: '最新の本文と未送信の添付',
       corrupt: change('再表示', { 未送信: 0 }),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'editor-return-read',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '隠した原稿に戻るとき、読み直した本文と版はその後の入力や保存を上書きしない。次の保存は表示中の原稿の ID と版を使う。',
+    authority: 'autosave.ts の shownAgain と left-editor.test.tsx の再表示の例',
+    limits: '既存ノート 1 件。保存は成功し、再表示の取得への応答が届く順番を変える。',
+  },
+  histories: ['入力前', '入力後', '保存後'] as const,
+  label: (when) => when,
+  model: (when) => {
+    const text = when === '入力前' ? '追記済みの続き' : '元の続き';
+    const writes = when === '保存後' ? [{ 同じ原稿: true, 版: '"1"', 本文: '元の' }] : [];
+    writes.push({ 同じ原稿: true, 版: when === '入力後' ? '"1"' : '"2"', 本文: text });
+    return { 読んだ原稿: [true], 本文: text, 保存: writes };
+  },
+  driver: async (when, observe) => {
+    const { render, view, close } = page();
+    const id = `n-${++notes}`;
+    const before = { ...BLANK, id, markdown: '元' };
+    const response = when === '入力前' ? { ...before, markdown: '追記済み', version: 2 } : before;
+    let answer = () => {};
+    const read = new Promise<NoteDraft>((resolve) => {
+      answer = () => resolve(response);
+    });
+    api.getDraft.mockReset().mockReturnValue(read);
+    let version = response.version;
+    api.update
+      .mockReset()
+      .mockImplementation(async ({ body }) => ({ ...before, ...body, version: ++version }));
+    const append = (insert: string) =>
+      act(async () => {
+        const editor = view();
+        if (!editor) throw new Error('本文の欄がない');
+        editor.dispatch({ changes: { from: editor.state.doc.length, insert } });
+      });
+    const save = () =>
+      act(async () => {
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 's',
+            code: 'KeyS',
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+    let result: unknown;
+    vi.useFakeTimers();
+    try {
+      window.history.replaceState(null, '', `/notes/${id}/edit`);
+      await render(true, 'u', before);
+      await render(false, 'u', before);
+      await render(true, 'u', before);
+      if (when !== '入力前') await append('の');
+      if (when === '保存後') await save();
+      await act(async () => answer());
+      await append(when === '入力前' ? 'の続き' : '続き');
+      await save();
+      result = {
+        読んだ原稿: api.getDraft.mock.calls.map(([request]) => request.id === id),
+        本文: view()?.state.doc.toString(),
+        保存: api.update.mock.calls.map(([request]) => ({
+          同じ原稿: request.params.id === id,
+          版: request.headers['if-match'],
+          本文: request.body.markdown,
+        })),
+      };
+    } catch (error) {
+      result = { 例外: String(error) };
+    } finally {
+      answer();
+      try {
+        await close();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+    observe('読み直し', result);
+  },
+  check: (_, trace, expected) =>
+    differs('読み直し', '追記と保存先', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '遅れた下書きで追記を消す',
+      history: { enumerated: '入力後' },
+      law: '追記と保存先',
+      corrupt: change('読み直し', { 本文: '元続き' }),
     },
   ],
 });
