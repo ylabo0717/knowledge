@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { openPdf, pageCanvas } from '../../../lib/pdf';
 import {
   initialPdfPage,
-  pageAt,
+  pdfPositionAt,
   readPdfPage,
   savePdfPage,
   sessionStore,
@@ -88,12 +88,15 @@ export function PdfViewer({
         if (typeof ResizeObserver !== 'undefined') {
           const resize = new ResizeObserver(() => {
             const next = container.clientWidth * window.devicePixelRatio;
-            if (next === width || next === 0 || signal.aborted) return;
-            width = next;
-            observer.disconnect();
-            for (const { section, page, number } of sheets) {
-              section.querySelector('canvas')?.replaceWith(render(page, number));
+            if (next === 0 || signal.aborted) return;
+            if (next !== width) {
+              width = next;
+              observer.disconnect();
+              for (const { section, page, number } of sheets) {
+                section.querySelector('canvas')?.replaceWith(render(page, number));
+              }
             }
+            // 拡大率が変わると、画像の画素数は同じでもページの表示幅が変わる。
             restore();
           });
           resize.observe(container);
@@ -186,27 +189,33 @@ function restorePosition(
   if (last > 1 || location.hash || match) pages[last - 1]?.scrollIntoView();
   if (storage && saved !== last) savePdfPage(storage, id, last);
   let frame = 0;
-  let ratio = 0;
+  let renderedWidth = typeof ResizeObserver === 'undefined' ? undefined : container.clientWidth;
+  const measure = () =>
+    pdfPositionAt(
+      pages.map((page) => page.getBoundingClientRect()),
+      readingLine(0, window.innerHeight),
+      container.clientWidth,
+      renderedWidth ?? container.clientWidth,
+    );
+  let ratio = measure()?.ratio ?? 0;
   const save = () => {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
       // 画面の中を移って離れる途中（ページがもう外れている）なら測らない
       if (!container.isConnected) return;
-      const tops = pages.map((page) => page.getBoundingClientRect().top);
-      const reading = pageAt(tops, readingLine(0, window.innerHeight));
-      const section = pages[reading - 1];
-      if (section) {
-        const rect = section.getBoundingClientRect();
-        if (rect.height) ratio = (readingLine(0, window.innerHeight) - rect.top) / rect.height;
-      }
-      if (reading === last) return;
-      last = reading;
-      if (storage) savePdfPage(storage, id, reading);
+      const position = measure();
+      if (!position) return;
+      ratio = position.ratio;
+      if (position.page === last) return;
+      last = position.page;
+      if (storage) savePdfPage(storage, id, last);
     });
   };
   window.addEventListener('scroll', save, { passive: true, signal });
   signal.addEventListener('abort', () => cancelAnimationFrame(frame));
   return () => {
+    if (renderedWidth === container.clientWidth) return;
+    renderedWidth = container.clientWidth;
     const rect = pages[last - 1]?.getBoundingClientRect();
     if (rect && window.scrollY > 0)
       window.scrollBy(0, rect.top + ratio * rect.height - readingLine(0, window.innerHeight));

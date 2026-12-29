@@ -78,3 +78,19 @@ export function sessionStore(): Storage | null {
     return null;
   }
 }
+
+/** スクロールの記録が再描画より先に届いたら、新しい幅でずれたページを保存しない。 */
+export function pdfPositionAt(
+  rects: readonly { top: number; height: number }[],
+  line: number,
+  width: number,
+  renderedWidth: number,
+) {
+  if (width !== renderedWidth) return null;
+  const page = pageAt(
+    rects.map((rect) => rect.top),
+    line,
+  );
+  const rect = rects[page - 1];
+  return rect?.height ? { page, ratio: (line - rect.top) / rect.height } : null;
+}

@@ -3,7 +3,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
-import { savePdfPage } from '../../../lib/pdf-page';
+import { readPdfPage, savePdfPage } from '../../../lib/pdf-page';
 import ja from '../../../messages/ja.json';
 import { AttachmentLink } from '../../search/attachment-link';
 import { PdfViewer } from './pdf-viewer';
@@ -145,7 +145,7 @@ it('本文で指定したページは前に読んだページより優先する'
   }
 });
 
-it('幅が変われば各ページの画像だけを描き直し、選択できる本文を残す', async () => {
+function watchResize() {
   let change = () => {};
   vi.stubGlobal(
     'ResizeObserver',
@@ -157,6 +157,11 @@ it('幅が変われば各ページの画像だけを描き直し、選択でき�
       disconnect() {}
     },
   );
+  return () => change();
+}
+
+it('幅が変われば各ページの画像だけを描き直し、選択できる本文を残す', async () => {
+  const change = watchResize();
   const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(358);
   await show(<PdfViewer id="a" url="/a" source={undefined} />);
   const section = host.querySelector('#pdf-page-5');
@@ -170,3 +175,52 @@ it('幅が変われば各ページの画像だけを描き直し、選択でき�
   expect(section?.querySelector('canvas')?.width).toBe(760);
   expect(section?.querySelector('p')).toBe(text);
 });
+
+it.each(['回転前に保存', '保存が先', '再描画が先', '画素数は同じ'])(
+  'スクロール直後に横向きにしても5ページ目の途中を保つ（%s）',
+  async (order) => {
+    const resize = watchResize();
+    let width = 358;
+    let height = 200;
+    let frame = () => {};
+    vi.stubGlobal('requestAnimationFrame', (next: () => void) => {
+      frame = next;
+      return 1;
+    });
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    vi.stubGlobal('scrollY', 700);
+    vi.stubGlobal('innerHeight', 600);
+    vi.stubGlobal('scrollBy', (_x: number, y: number) =>
+      vi.stubGlobal('scrollY', window.scrollY + y),
+    );
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const page = Number(this.id.replace('pdf-page-', ''));
+      return new DOMRect(0, (page - 1) * height - window.scrollY, width, height);
+    });
+    savePdfPage(sessionStorage, 'a', 5);
+    await show(<PdfViewer id="a" url="/a" source={undefined} />);
+    window.dispatchEvent(new Event('scroll'));
+    frame();
+    window.scrollBy(0, 8);
+    window.dispatchEvent(new Event('scroll'));
+    if (order === '回転前に保存') frame();
+    width = 760;
+    if (order === '画素数は同じ') vi.stubGlobal('devicePixelRatio', 358 / width);
+    height = 400;
+    vi.stubGlobal('innerHeight', 390);
+    if (order === '保存が先') frame();
+    resize();
+    if (order === '再描画が先') frame();
+    expect(readPdfPage(sessionStorage, 'a')).toBe(5);
+    const top = host.querySelector('#pdf-page-5')?.getBoundingClientRect().top;
+    // 読んでいる線は上から130px。回転前の最後の測定は5ページ目の50%か、8px進んだ54%。
+    expect(top).toBe(order === '回転前に保存' ? -86 : -70);
+    window.scrollBy(0, 400);
+    window.dispatchEvent(new Event('scroll'));
+    frame();
+    expect(readPdfPage(sessionStorage, 'a')).toBe(6);
+  },
+);
