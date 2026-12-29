@@ -629,6 +629,7 @@
     "failed": "Couldn't delete the book. Check your connection and try again."
   },
   "BookForm": {
+    "noteCheckFailed": "We couldn’t check the notes, so the book wasn’t saved. Check your connection and save again.",
     "noteChanged": "“{title}” changed or is no longer available. Select it again to add it.",
     "title": "Create a book",
     "editTitle": "Edit book",

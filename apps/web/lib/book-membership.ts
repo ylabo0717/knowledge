@@ -35,7 +35,10 @@ export async function myBooks(
 
 export type MembershipResult = number | 'changed' | 'full';
 
-/** 選んだ版だけを書き換え、続けて操作できるよう保存した版を返す。見出しは API が残す。 */
+/**
+ * 選んだ版だけを書き換え、続けて操作できるよう保存した版の番号を返す。見出しは API が残す。
+ * 版が変わっていたら changed、章の上限で足せなければ full を返す。ほかの失敗は例外を投げる。
+ */
 export async function setInBook(
   api: Pick<BooksApi, 'get' | 'update'>,
   {
@@ -48,6 +51,7 @@ export async function setInBook(
 ): Promise<MembershipResult> {
   const book = await api.get({ id: bookId });
   const { noteIds } = book;
+  // 全章の ID は作った人にだけ届く。ほかのタブで別の人がログインし直すと null になる。
   if (noteIds === null) throw new Error('not the owner of the book');
   if (book.version !== version) return 'changed';
   if (noteIds.includes(noteId) === included) return version;

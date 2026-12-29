@@ -7,6 +7,7 @@ import {
   bookVisibility,
   NOTE_TITLE_MAX_LENGTH,
 } from '@knowledge/contract';
+import { safe } from '@orpc/client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -60,7 +61,7 @@ export function BookForm({
   const { displayTitle, joinTags: joinNames } = useNoteWords();
   const errorText = useApiErrorText();
   const router = useRouter();
-  const [save] = useState(() =>
+  const [saver] = useState(() =>
     bookSaver(browserApi.books, book, userId, () => crypto.randomUUID()),
   );
   const [emoji, setEmoji] = useState(book?.emoji ?? null);
@@ -156,18 +157,25 @@ export function BookForm({
     }
     move.current = startMove();
     setPending(true);
-    const stale = await changedSelection(
-      noteRows.flatMap((row) => (row.note ? [row.note] : [])),
-      book?.noteIds ?? [],
-      (id) => browserApi.notes.get({ id, format: 'none' }),
+    // 本には章の版を固定しない。保存の直前までの変更だけを確かめ、その後の再公開には追従する。
+    const { data: stale, error: readError } = await safe(
+      changedSelection(
+        noteRows.flatMap((row) => (row.note ? [row.note] : [])),
+        saver.savedNoteIds(),
+        (id) => browserApi.notes.get({ id, format: 'none' }),
+      ),
     );
-    if (stale) {
+    if (readError || stale) {
       move.current = null;
       setPending(false);
-      setError(t('noteChanged', { title: displayTitle(stale.title) }));
+      setError(
+        stale
+          ? t('noteChanged', { title: displayTitle(stale.title) })
+          : requestFailure(readError, t('noteCheckFailed'), errorText).message,
+      );
       return;
     }
-    const result = await save({
+    const result = await saver.save({
       title,
       emoji,
       description: String(data.get('description') ?? ''),

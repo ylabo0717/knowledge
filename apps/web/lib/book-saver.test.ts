@@ -37,7 +37,10 @@ function setup(
   };
   let issued = 0;
   const api = { create: reply, update: reply } as unknown as BooksApi;
-  return { save: bookSaver(api, opened, 'u1', () => `k${++issued}`), requests };
+  return {
+    ...bookSaver(api, opened && { ...opened, noteIds: [] }, 'u1', () => `k${++issued}`),
+    requests,
+  };
 }
 const lost = () => {
   throw new TypeError('Failed to fetch');

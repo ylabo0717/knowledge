@@ -59,10 +59,10 @@ const contentKey = ({
  */
 export function bookSaver(
   api: BooksApi,
-  opened: Pick<Book, 'id' | 'version'> | null,
+  opened: Pick<Book, 'id' | 'version' | 'noteIds'> | null,
   writer: string,
   newKey: () => string,
-): (content: BookContent) => Promise<BookSaved> {
+) {
   const context = { context: { writer } };
   let base = opened;
   /** 送ったが、作れたか分からない本 */
@@ -117,10 +117,13 @@ export function bookSaver(
     return own && result.kind === 'changed' ? update(current, body) : result;
   }
 
-  return (written) => {
+  function save(written: BookContent): Promise<BookSaved> {
     const body = stored(written);
     return base === null ? create(body) : update(base, body);
-  };
+  }
+
+  // 「戻る」で編集を続けるときも、次の更新に使う版と同じ時点の章を収録済みとする。
+  return { save, savedNoteIds: (): readonly string[] => base?.noteIds ?? [] };
 }
 
 /** いまの本が送った内容になっていれば、保存できたとみなす */

@@ -15,6 +15,8 @@ vi.mock('next/link', () => ({
     createElement('a', { ...props, onClick: onNavigate }),
 }));
 const api = vi.hoisted(() => ({
+  get: vi.fn(async ({ id }: { id: string }) => ({ id, updatedAt: '2026-12-02T00:00:00Z' })),
+  wait: null as Promise<void> | null,
   sent: [] as {
     outline: ({ kind: 'note'; id: string } | { kind: 'heading'; title: string })[];
     title: string;
@@ -28,7 +30,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../../lib/api', () => ({
   browserApi: {
-    notes: { get: async ({ id }: { id: string }) => ({ id, updatedAt: '2026-12-02T00:00:00Z' }) },
+    notes: { get: api.get },
     search: async ({ cursor = '0' }: { cursor?: string }) => {
       const next = Number(cursor) + 1;
       return {
@@ -39,11 +41,15 @@ vi.mock('../../lib/api', () => ({
     books: {
       create: async ({ body }: { body: (typeof api.sent)[number] }) => {
         api.sent.push(body);
-        return { id: 'book-2', version: 1, ...body };
+        await api.wait;
+        const noteIds = body.outline.flatMap((entry) => (entry.kind === 'note' ? [entry.id] : []));
+        return { id: 'book-2', version: 1, noteIds, ...body };
       },
       update: async ({ body }: { body: (typeof api.sent)[number] }) => {
         api.sent.push(body);
-        return api.reply === null ? { id: 'book-1', ...body } : api.reply();
+        await api.wait;
+        const noteIds = body.outline.flatMap((entry) => (entry.kind === 'note' ? [entry.id] : []));
+        return api.reply === null ? { id: 'book-1', version: 2, noteIds, ...body } : api.reply();
       },
     },
   },
@@ -79,12 +85,12 @@ const book = {
 
 let root: Root;
 /** 編集する画面を出す。shown が false なら、ほかのページへ移って隠れたまま残っている */
-const show = (opened: Book, shown = true) =>
+const show = (opened: Book | null, shown = true) =>
   act(async () =>
     root.render(
       <WithMessages>
         <Activity mode={shown ? 'visible' : 'hidden'}>
-          <BookForm key={opened.id} book={opened} userId="u1" />
+          <BookForm key={opened?.id ?? 'new'} book={opened} userId="u1" />
         </Activity>
       </WithMessages>,
     ),
@@ -107,7 +113,8 @@ const focused = () => document.activeElement?.getAttribute('aria-label');
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(api, { sent: [], reply: null, pages: [] });
+  api.get.mockReset();
+  Object.assign(api, { wait: null, sent: [], reply: null, pages: [] });
   router.replace.mockReset();
   root = createRoot(document.body);
   await show(book);
@@ -471,3 +478,56 @@ it('選んだあとに教材が改訂されたら保存せず、並びを残し�
   expect(alert()).toContain('選び直してください');
   expect(titles()).toEqual(['A', '読めないノート', 'C', 'D']);
 });
+
+it.each([
+  [new TypeError('Failed to fetch'), '通信状況'],
+  [new Error('HTTP 502'), '通信状況'],
+  [new ORPCError('UNAUTHORIZED', { defined: true, status: 401 }), 'ログインの有効期限'],
+  [new ORPCError('NOT_FOUND', { status: 404 }), '選び直してください'],
+] as const)(
+  '追加する章を確認できなければ理由を伝え、再試行できる（%s）',
+  async (error, message) => {
+    api.pages = [[note('d', 'D')]];
+    await find('検索');
+    await key('ArrowDown');
+    await key('Enter');
+    api.get.mockRejectedValueOnce(error);
+    await press('保存する');
+    expect(alert()).toContain(message);
+    expect(api.sent).toHaveLength(0);
+    await press('保存する');
+    expect(api.sent).toHaveLength(1);
+  },
+);
+
+it.each([
+  { opened: null, kind: '作成' },
+  { opened: book, kind: '編集' },
+])(
+  '$kind の保存中に離れ、保存後に戻って題を変えるとき、保存済みの章の再公開では止めない',
+  async ({ opened }) => {
+    await show(opened);
+    const input = document.querySelector<HTMLInputElement>('input[name=title]');
+    if (!input) throw new Error('タイトル欄がない');
+    await type(input, '輪読会');
+    api.pages = [[note('d', 'D')]];
+    await find('検索');
+    await key('ArrowDown');
+    await key('Enter');
+    let finish = () => {};
+    api.wait = new Promise((resolve) => {
+      finish = resolve;
+    });
+    await press('保存する');
+    expect(api.get).toHaveBeenCalledTimes(1);
+    history.pushState(null, '', '/elsewhere');
+    await show(opened, false);
+    await act(async () => finish());
+    api.get.mockResolvedValue({ id: 'd', updatedAt: '2026-12-03T00:00:00Z' });
+    await show(opened);
+    await type(input, '輪読会の記録');
+    await press('保存する');
+    expect(api.sent.map(({ title }) => title)).toEqual(['輪読会', '輪読会の記録']);
+    expect(api.get).toHaveBeenCalledTimes(1);
+  },
+);
