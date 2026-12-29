@@ -33,5 +33,17 @@ or {
     `vi.waitUntil($...)`
   } as $call where {
     register_diagnostic(span=$call, message="1 秒であきらめるので、機械が混むと落ちる。終わりを知らせる Promise を待つ。React の更新のように知らせる口がなければ、apps/web/lib/testing/until.ts の until を使う（CLAUDE.md「テストは決定的に」）")
+  },
+  or {
+    `arbitrary: $_`,
+    JsShorthandPropertyObjectMember(name=`arbitrary`),
+    `Math.random()`,
+    or {
+      `fc.sample($...)`,
+      `fc.assert($...)`,
+      `fc.check($...)`
+    } as $run where { $run <: not contains `seed` }
+  } as $call where {
+    register_diagnostic(span=$call, message="毎回違う乱数で調べている。場面を一覧で渡すか、fast-check に seed を渡す（CLAUDE.md「テストは決定的に」）")
   }
 }

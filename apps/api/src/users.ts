@@ -44,18 +44,20 @@ export function usersRouter(deps: AppDeps) {
           listPickedNotes(deps, viewer, user),
           siteSettings(deps),
         ]);
-        const showEmail =
-          !user.disabled &&
-          (viewer.userId === user.id || isAdmin(viewer) || settings.showProfileEmail);
         const toOutput = await summaryOutputs(deps, pickedNotes);
-        return {
+        const profile = {
           id: user.id,
           handle: user.handle,
           displayName: user.displayName,
-          disabled: user.disabled,
-          email: showEmail ? user.email : null,
-          introduction: user.disabled ? null : toIntroductionOutput(user.introduction),
           pickedNotes: pickedNotes.map(toOutput),
+        };
+        if (user.disabled) return { ...profile, disabled: true, email: null, introduction: null };
+        const showEmail = viewer.userId === user.id || isAdmin(viewer) || settings.showProfileEmail;
+        return {
+          ...profile,
+          disabled: false,
+          email: showEmail ? user.email : null,
+          introduction: toIntroductionOutput(user.introduction),
         };
       }),
     commonGround: os.users.commonGround

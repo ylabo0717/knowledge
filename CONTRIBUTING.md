@@ -32,7 +32,7 @@ apps/worker/node_modules/.bin/tsx .claude/skills/verify-knowledge/scripts/fake-i
 # OIDC_ISSUER=http://127.0.0.1:18090 / OIDC_CLIENT_ID=knowledge / OIDC_CLIENT_SECRET=fake-idp-secret / OIDC_TRUST_EMAIL=true
 ```
 
-`pnpm install` で Git フック（[lefthook.yml](./lefthook.yml)）も入る。コミットの前に変えたファイルの Biome と gitleaks、push の前に `pnpm check` が走る。Claude Code からの push では、先に、[CLAUDE.md](./CLAUDE.md) が求める見直し（`/code-review` など）の記録があるかも確かめる。
+`pnpm install` で Git フック（[lefthook.yml](./lefthook.yml)）も入る。コミットの前に変えたファイルの Biome と gitleaks、push の前に `pnpm check` が走る。Claude Code からの push では、先に、[CLAUDE.md](./CLAUDE.md) が求める見直し（形式検証や `/code-review` など）の記録があるかも確かめる。
 
 ## テストの準備
 

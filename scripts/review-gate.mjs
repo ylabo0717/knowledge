@@ -16,6 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { declarationsOf } from '@tanstack/oracles/declarations';
 
 const git = (...args) =>
   execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 });
@@ -101,9 +102,61 @@ const changedWording = ({ diff }) =>
     })
     .filter(hasWording);
 
+/** 形式検証の対象になりうる製品のコード。テストと、テストだけが使うもの、設定のファイルは除く */
+const PRODUCT_PATHS = [
+  ':(top,glob)apps/**/*.ts',
+  ':(top,glob)apps/**/*.tsx',
+  ':(top,glob)packages/**/*.ts',
+  ':(top,exclude)apps/e2e',
+  ':(top,exclude)packages/core/src/verification',
+  ':(top,exclude,glob)**/*.test.ts',
+  ':(top,exclude,glob)**/*.test.tsx',
+  ':(top,exclude,glob)**/*.bench.ts',
+  ':(top,exclude,glob)**/testing/**',
+  // 同じ接続口の実装がどれも通る共通テスト
+  ':(top,exclude,glob)packages/adapters/src/**/contract.ts',
+  ':(top,exclude,glob)packages/adapters/src/**/*-contract.ts',
+  ':(top,exclude,glob)**/*.config.ts',
+  ':(top,exclude,glob)**/vitest.setup.ts',
+];
+
+/** コミットにあるファイルの中身。なければ undefined */
+const contentIn = (commit, path) => {
+  const exists = git('ls-tree', '--name-only', '--full-tree', commit, '--', path) !== '';
+  return exists ? git('show', `${commit}:${path}`) : undefined;
+};
+
+/** 検査の owns（確かめる関数。パッケージからの道で「lib/x.ts#関数名」か「lib/x.ts」）に、そのファイルがあるか */
+const owns = (oracle, content, file) => {
+  const root = oracle.split('/').slice(0, 2).join('/');
+  return declarationsOf(oracle, content).entries.some(
+    (owned) => `${root}/${owned.split('#')[0]}` === file,
+  );
+};
+
+/**
+ * 形式検証の結果として読めるか。検証したなら検査のファイルを、しなかったなら理由を書かせる。
+ * 「問題なし」とだけ書いて、検証も判断もせずに記録できないようにする。変えたファイルを確かめない検査も受け付けない。
+ * 順番のモデルの検査（verification）は、製品のコードを動かさずに写したものなので、対応は人が確かめる
+ */
+const isVerification = (result, file, commit) => {
+  if (/^対象外（.*[^\s）].*）$/.test(result)) return true;
+  const path = /^検証 `?([^\s`（]+)`?（.*[^\s）].*）$/.exec(result)?.[1];
+  const content = path && contentIn(commit, path);
+  if (!content) return false;
+  if (/^packages\/core\/src\/verification\/.*\.test\.ts$/.test(path)) return true;
+  return /\.oracle\.test\.tsx?$/.test(path) && owns(path, content, file);
+};
+
 const recordCommand = (name) => `node scripts/review-gate.mjs record ${name} <結果のファイル>`;
 
-/** 見直しの種類。options と paths は差分の取り方、fingerprint は 1 つのファイルの見直すものの指紋で、見直すものがなければ undefined */
+/** 変えたコード全体を見る見直しに共通の、差分の取り方と指紋 */
+const CODE = { options: ['--binary'], paths: CODE_PATHS, fingerprint: codeFingerprint };
+
+/**
+ * 見直しの種類。options と paths は差分の取り方、fingerprint は 1 つのファイルの見直すものの指紋で、見直すものがなければ undefined。
+ * accepts は、結果の書き方が決まっているときに、そのコミットでも成り立つかを確かめる（なければ、何か書いてあればよい）。form はその書き方
+ */
 const REVIEWS = {
   yomiyasu: {
     options: ['--unified=0'],
@@ -120,9 +173,7 @@ const REVIEWS = {
     ],
   },
   simplify: {
-    options: ['--binary'],
-    paths: CODE_PATHS,
-    fingerprint: codeFingerprint,
+    ...CODE,
     steps: [
       'コードを整理した記録がないので、push を止めました。',
       '1. 実装とテストを終えてコミットし、/simplify origin/main...HEAD（Skill ツールの simplify）で、main から変えたコードを整理する',
@@ -130,10 +181,20 @@ const REVIEWS = {
       `3. 結果をファイルに書き、${recordCommand('simplify')} で記録する`,
     ],
   },
+  'formal-verification': {
+    ...CODE,
+    paths: PRODUCT_PATHS,
+    accepts: isVerification,
+    form: '「検証 <そのファイルを owns に書いた *.oracle.test.ts>（調べた約束と範囲）」か「対象外（理由）」',
+    steps: [
+      '形式検証の記録がないので、push を止めました。',
+      '1. .claude/skills/formal-verification/SKILL.md を読み、変えたファイルごとに、検証の対象かを決める',
+      '2. 対象なら、約束を TanStack Oracles の検査（*.oracle.test.ts）に書いて通し、oracle-gaps で見逃しを調べてコミットする',
+      `3. ファイルごとの結果をファイルに書き、${recordCommand('formal-verification')} で記録する`,
+    ],
+  },
   'code-review': {
-    options: ['--binary'],
-    paths: CODE_PATHS,
-    fingerprint: codeFingerprint,
+    ...CODE,
     steps: [
       'コードレビューの記録がないので、push を止めました。',
       '1. 実装とテストを終えてコミットし、/code-review medium origin/main...HEAD（Skill ツールの code-review）を実行する',
@@ -143,9 +204,7 @@ const REVIEWS = {
     ],
   },
   'security-review': {
-    options: ['--binary'],
-    paths: CODE_PATHS,
-    fingerprint: codeFingerprint,
+    ...CODE,
     steps: [
       'セキュリティレビューの記録がないので、push を止めました。',
       '1. 実装とテストを終えてコミットし、git remote set-head origin main のあと /security-review（Skill ツールの security-review）を実行する',
@@ -154,6 +213,13 @@ const REVIEWS = {
     ],
   },
 };
+
+/** ファイルごとではなく、変更の組み合わせ全体の記録の名前 */
+const WHOLE = '全体';
+
+/** その見直しの結果として認めるか。書き方の決まりは、ファイルごとの結果だけに掛ける */
+const isAccepted = (name, { file, result }, commit) =>
+  file === WHOLE || (REVIEWS[name].accepts?.(result, file, commit) ?? true);
 
 /** 記録は手元の .git の中に置き、コミットしない。1 行に 1 つのファイルの記録（指紋と、結果の行）を書く */
 const recordPath = (name) => git('rev-parse', '--git-path', `${name}-reviewed.jsonl`).trim();
@@ -178,15 +244,23 @@ const filesToReview = (name, commit) => {
   const files = changedFiles(commit, options, paths)
     .map((changed) => ({ file: changed.file, print: fingerprint(changed) }))
     .filter(({ print }) => print);
-  return { files, whole: { file: '全体', print: hash(files.map(({ print }) => print)) } };
+  return { files, commit, whole: { file: WHOLE, print: hash(files.map(({ print }) => print)) } };
+};
+
+/** いまの変更についての記録。検証に使った検査を記録のあとで消すなどして、認められなくなったものは除く */
+const currentRecords = (name, { files, commit, whole }) => {
+  const prints = new Set([...files, whole].map(({ print }) => print));
+  return readRecords(name).filter((it) => prints.has(it.print) && isAccepted(name, it, commit));
 };
 
 /** 見直しの記録がないもの。直したあとは変わったファイルだけ、変更を取り消しただけなら全体になる */
-const unreviewed = (name, { files, whole }) => {
-  const recorded = new Set(readRecords(name).map(({ print }) => print));
-  if (files.length === 0 || recorded.has(whole.print)) return [];
+const unreviewed = (name, target) => {
+  const { files, whole } = target;
+  if (files.length === 0) return [];
+  const recorded = new Set(currentRecords(name, target).map(({ print }) => print));
   const changed = files.filter(({ print }) => !recorded.has(print));
-  return changed.length > 0 ? changed : [whole];
+  if (changed.length > 0) return changed;
+  return recorded.has(whole.print) ? [] : [whole];
 };
 
 /** 結果のファイルの行のうち、「- 」で始まるもの */
@@ -244,6 +318,7 @@ const record = (name, reportPath) => {
     return 0;
   }
   // 同じ結果のファイルですべての見直しをまとめて記録したり、直す前の結果で記録し直したりできないようにする
+  const { form = '見たことと結果' } = REVIEWS[name];
   const used = new Set(Object.keys(REVIEWS).flatMap(readRecords).map(resultLine));
   const report = readReport(reportPath);
   const records = files.map((it) => {
@@ -251,7 +326,11 @@ const record = (name, reportPath) => {
     const targets = it === target.whole ? [it.file] : [it.file, `${dirname(it.file)}/`];
     const result = targets
       .flatMap((name) => resultsFor(name, report))
-      .find((written) => !used.has(resultLine(written)));
+      .find(
+        (written) =>
+          !used.has(resultLine(written)) &&
+          isAccepted(name, { ...it, result: written.result }, target.commit),
+      );
     return { ...it, ...result };
   });
   const missing = records.filter(({ result }) => !result);
@@ -259,8 +338,8 @@ const record = (name, reportPath) => {
     console.error(
       [
         `/${name} の結果が書かれていないファイルがあるので、記録しませんでした。`,
-        `見直しをまだ実行していなければ、先に実行してください。終えていれば、次のファイルの結果を「- ファイル: 見たことと結果」の形で 1 行ずつファイルに書き、${recordCommand(name)} で記録してください。`,
-        '同じフォルダーのファイルは「- フォルダー/: 見たことと結果」の 1 行にまとめられます。前の記録に使った行は数えません。',
+        `見直しをまだ実行していなければ、先に実行してください。終えていれば、次のファイルの結果を「- ファイル: 結果」の形で 1 行ずつファイルに書き、${recordCommand(name)} で記録してください。`,
+        `結果には、${form}を書きます。同じフォルダーのファイルは「- フォルダー/: 結果」の 1 行にまとめられます。前の記録に使った行は数えません。`,
         ...missing.map(({ file }) => `- ${file}`),
       ].join('\n'),
     );
@@ -278,9 +357,8 @@ const results = () => {
   let status = 0;
   for (const name of Object.keys(REVIEWS)) {
     const target = filesToReview(name, 'HEAD');
-    const prints = new Set([...target.files, target.whole].map(({ print }) => print));
-    const lines = readRecords(name)
-      .filter(({ print, result }) => prints.has(print) && result)
+    const lines = currentRecords(name, target)
+      .filter(({ result }) => result)
       .map(resultLine);
     if (lines.length > 0) console.log([`### /${name}`, '', ...new Set(lines), ''].join('\n'));
     const missing = unreviewed(name, target).map(({ file }) => file);

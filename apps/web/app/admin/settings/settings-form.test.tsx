@@ -226,6 +226,35 @@ describe('SettingsForm', () => {
     expect(text()).toContain('保存しました');
   });
 
+  const firstLost = settingsOf(['PC', 'パソコン']);
+  const secondLost = settingsOf(['重い', '遅い']);
+  it.each([
+    [1, firstLost, secondLost],
+    [2, secondLost, firstLost],
+  ] as const)(
+    '応答を2度失い、%i回目の設定から自動で送り直す間に別の管理者が変更したら止まる',
+    async (_, current, changed) => {
+      const mine = settingsOf(['有休', '有給']);
+      api.answers = [lost, lost, conflict(current), conflict(changed), accept(mine)];
+      await show(<SettingsForm initial={opened} />);
+      for (const input of ['PC、パソコン', '重い、遅い', '有休、有給']) {
+        await type(input);
+        await save();
+      }
+      expect(api.sent).toEqual([
+        { ...firstLost, base: opened },
+        { ...secondLost, base: opened },
+        { ...mine, base: opened },
+        { ...mine, base: current },
+      ]);
+      expect(alertText()).toContain('保存していません');
+      expect(textarea().value).toBe('有休、有給');
+      await save();
+      expect(api.sent[4]).toEqual({ ...mine, base: changed });
+      expect(text()).toContain('保存しました');
+    },
+  );
+
   it.each([
     ['保存できた', accept(settingsOf(['重い', '遅い']))],
     ['ほかの画面の変更だと知らせた', conflict(settingsOf(['稟議', '決裁']))],

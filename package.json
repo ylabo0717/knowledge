@@ -22,8 +22,10 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
+    "@tanstack/oracles": "catalog:",
     "@types/node": "^26.6.12",
     "dependency-cruiser": "^18.9.1",
+    "fast-check": "catalog:",
     "knip": "^6.58.0",
     "lefthook": "^2.3.3",
     "spdx-satisfies": "^6.0.1",
