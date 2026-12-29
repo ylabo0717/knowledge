@@ -1,8 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 import type { UserProfile } from '../../../lib/api';
 import { NoteAuthor, NoteByline } from './note-author';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
 const nothingWritten = { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null };
 
@@ -16,7 +18,7 @@ const user = (introduction: UserProfile['introduction']): UserProfile => ({
   pickedNotes: [],
 });
 
-describe('記事の終わりの「書いた人」', () => {
+describe('ノートの「書いた人」', () => {
   it('人のページへのリンクと、書いた自己紹介を出す', () => {
     const html = renderToStaticMarkup(
       <WithMessages>
@@ -68,14 +70,44 @@ describe('記事の終わりの「書いた人」', () => {
     expect(html).not.toContain('最近の興味');
   });
 
-  it('何も書いていない人と、無効になった人には出さない', () => {
-    expect(
-      renderToStaticMarkup(
+  const author = user(nothingWritten);
+  const follows = { tags: [], authors: [], mutedTags: [], mutedAuthors: [], mutedNotes: [] };
+
+  it('自己紹介がなくても、アイコン、名前とフォローの状態を出す', () => {
+    const html = renderToStaticMarkup(
+      <WithMessages>
+        <NoteAuthor
+          user={author}
+          readerId="reader"
+          follows={{ ...follows, authors: [{ ...author, followedAt: '2026-12-01T00:00:00.000Z' }] }}
+        />
+      </WithMessages>,
+    );
+    expect(html).toContain(`/avatars/${author.id}`);
+    expect(html).toContain('佐藤 美紀');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('フォロー');
+    expect(html).not.toContain('ミュート');
+  });
+
+  it.each([
+    [author.id, follows],
+    [undefined, follows],
+    ['reader', null],
+  ] as const)(
+    '自分の記事や読む人・状態が不明なときはフォローを出さない（%s）',
+    (readerId, state) => {
+      const html = renderToStaticMarkup(
         <WithMessages>
-          <NoteAuthor user={user(nothingWritten)} />
+          <NoteAuthor user={author} readerId={readerId} follows={state} />
         </WithMessages>,
-      ),
-    ).toBe('');
+      );
+      expect(html).toContain('佐藤 美紀');
+      expect(html).not.toContain('<button');
+    },
+  );
+
+  it('無効になった人には出さない', () => {
     expect(
       renderToStaticMarkup(
         <WithMessages>

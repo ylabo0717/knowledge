@@ -69,3 +69,16 @@ it('本から開いたノートに、開いている間に節が増えても、�
   await show([]);
   expect(floating()).toBeNull();
 });
+
+it('目次のない記事でも、本文のあとに書いた人を一度だけ出す', async () => {
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <NoteToc items={[]} book={null} author={<section>書いた人</section>}>
+          <p>本文</p>
+        </NoteToc>
+      </WithMessages>,
+    ),
+  );
+  expect(document.body.textContent).toBe('本文書いた人');
+});

@@ -4,7 +4,7 @@ Tell the author what helped you or what wasn't clear.
 
 ## Like a note or write a comment
 
-Open the note and go to the end of the text.
+Open the note and scroll to the end of the text. On narrow screens, the comments appear below the author’s profile.
 
 ![The comments on a note, with numbers on Like, the comment box, and the button to post](/manual/en/react-write.png)
 
