@@ -1283,7 +1283,7 @@ export class PostgresNoteRepository implements NoteRepository {
       .innerJoin(users, eq(users.id, notes.ownerId))
       .where(
         and(
-          listedFor(readableBy, assigned),
+          listedForUsing(readableBy, assigned),
           author === undefined ? undefined : eq(users.handle, author),
           publicOnly ? eq(notes.visibility, 'public') : undefined,
           // 利用状況などで多くのタグを渡されても値の数の上限に当たらないよう、1 つの配列で渡す
@@ -1914,7 +1914,9 @@ const includesUserInBulk: typeof includesUser = (table, userId) =>
 const listedForAnyone = and(isNull(notes.deletedAt), eq(notes.visibility, 'public'));
 
 /** 一覧や検索で userId の人に並べるノートか。isListedFor と同じ判定 */
-const listedFor = (userId: string, assigned = includesUser) =>
+const listedFor = (userId: string) => listedForUsing(userId, includesUser);
+
+const listedForUsing = (userId: string, assigned: typeof includesUser) =>
   and(
     isNull(notes.deletedAt),
     or(
