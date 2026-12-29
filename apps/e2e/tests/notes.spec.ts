@@ -316,13 +316,17 @@ for (const again of [false, true]) {
       (request) => request.method() === 'POST' && request.url().endsWith('/api/v1/notes'),
     );
     await input.fill(title);
-    await sent;
+    const request = await sent;
     await writer.getByRole('banner').getByRole('link', { name: '自分のノート' }).click();
     await expect(writer.getByRole('link', { name: /今日のメモ/ })).toBeVisible();
     const item = writer.getByRole('link', { name: title });
     await expect(item).toHaveCount(0);
     // 応答のあと、移った先の一覧を読み直し、新しいノートが出てから戻る
     create.resolve();
+    const response = await request.response();
+    expect(response?.status(), request.failure()?.errorText ?? '一覧に移った後の新規保存').toBe(
+      201,
+    );
     await expect(item).toBeVisible();
     await expect(writer).toHaveURL('/me/notes');
     await writer.goBack();
