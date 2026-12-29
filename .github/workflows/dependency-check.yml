@@ -17,12 +17,13 @@ permissions: {}
 
 jobs:
   audit:
+    if: >-
+      github.ref_protected && github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-slim
     timeout-minutes: 10
     permissions:
       contents: read
-      # 問題が見つかったら issue を立てる
-      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,9 +36,20 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: node scripts/sbom.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-      # 予定の実行の失敗は見落としやすいので、issue にする。開いたままの issue があれば、重ねて立てない
+
+  # 依存をインストールするジョブには書き込みを許さない。通知だけを再実行する場合も実行者を確かめる
+  notify:
+    needs: audit
+    if: >-
+      failure() && needs.audit.result == 'failure' &&
+      github.ref_protected && github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
       - name: 問題を issue にする
-        if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
