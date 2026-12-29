@@ -266,10 +266,10 @@
     }
   }
 
-  /* 画面の左下にいいねとブックマークが浮かんでいる間（lg 未満）も同じ */
+  /* 左下の操作はアイコンの下に件数も出すので、右下の目次よりも高い */
   @media (width < 64rem) {
     :root:has([data-side-reactions]) {
-      --floating-height: 5rem;
+      --floating-height: 7rem;
     }
   }
 
@@ -1280,7 +1280,7 @@
     max-width: 1202px;
   }
 
-  /* いいねとブックマークを左の外に置く幅（lg 以上）では、その場所（左右に 5rem ずつ）を残して広げる */
+  /* ノートの操作を左の外に置く幅（lg 以上）では、その場所（左右に 5rem ずつ）を残して広げる */
   @media (width >= 64rem) {
     main:has(.note-body[data-heading-links] > .html-embed:only-child) {
       max-width: min(1202px, calc(100vw - 10rem));

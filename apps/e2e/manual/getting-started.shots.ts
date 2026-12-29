@@ -24,7 +24,13 @@ shots('getting-started', async ({ page, main, t, sample, notes, newNote, status,
     .getByRole('button', { name: t.Bookmark.bookmark })
     .filter({ visible: true })
     .first();
-  await shoot('read', main, [like, bookmark]);
+  const actions = main.getByRole('complementary', { name: t.Like.reactions });
+  await shoot('read', main, [
+    like,
+    actions.getByRole('link'),
+    bookmark,
+    actions.getByRole('button', { name: t.Like.copyLink }),
+  ]);
 
   await page.setViewportSize({ width: 900, height: 540 });
   const title = await newNote(sample.practice.title);

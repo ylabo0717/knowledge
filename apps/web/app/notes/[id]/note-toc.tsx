@@ -273,11 +273,11 @@ function TocDialog({
     >
       <div
         data-toc-button
-        className="fixed right-4 bottom-4 z-10 mb-(--corner-height) rounded-control shadow-md typing:hidden xl:hidden"
+        className="fixed right-4 bottom-4 z-10 mb-(--corner-height) rounded-control shadow-md typing:hidden max-sm:right-[8px] max-sm:[&>button]:size-[44px] max-sm:[&>button]:min-h-0 max-sm:[&>button]:p-0 xl:hidden"
       >
         <DialogTrigger>
           <TocIcon />
-          {t('title')}
+          <span className="max-sm:sr-only">{t('title')}</span>
         </DialogTrigger>
       </div>
       <DialogContent

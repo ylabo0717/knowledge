@@ -4,7 +4,7 @@ import { shots } from './shots.ts';
 shots('edit-and-delete', async ({ page, main, t, sample, publish, shoot }) => {
   const { title, lead, added } = sample.article;
   const id = await publish({ title, markdown: lead });
-  await page.setViewportSize({ width: 900, height: 620 });
+  await page.setViewportSize({ width: 900, height: 740 });
   await page.goto(`/notes/${id}`);
   const trash = main.getByRole('button', { name: t.TrashButton.trash });
   await shoot('read', page.locator('body'), [

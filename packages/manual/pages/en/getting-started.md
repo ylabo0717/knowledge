@@ -24,12 +24,14 @@ On the home page, select the title of a note that interests you.
 
 Use **Skip to body** or **Skip to comments** below the title to jump to that part of the note.
 
-![A note, with numbers on Like and Bookmark in the lower left](/manual/en/getting-started-read.png)
+![A note, with numbers on the four actions in the lower left](/manual/en/getting-started-read.png)
 
 1. If the note helped you, select **Like** to let the author know.
-2. To come back to the note later, select **Bookmark**. Only you can see your bookmarks.
+2. The number below the speech bubble counts comments and replies. Select the bubble to jump to the comments.
+3. To come back to the note later, select **Bookmark**. Only you can see your bookmarks.
+4. Select **Copy note link** to paste the link into a chat or email.
 
-On a wide screen, these two buttons are to the left of the text.
+On a wide screen, these four actions are to the left of the text.
 
 ## Write a note
 
