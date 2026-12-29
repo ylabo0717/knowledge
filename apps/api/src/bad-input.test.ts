@@ -713,8 +713,13 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'DELETE /notes/{id}/readers/{handle}': { id: limited.id },
     'PUT /notes/{id}/mute': { id: theirs.id },
     'GET /books/{id}': { id: books[0]?.id },
-    // 新しいノートは、outdated のときだけ、読めるほかのノートを選べる
-    'PUT /notes/{id}/status': { status: 'outdated', successorId: theirs.id },
+    // リンクを選ぶ要求には候補の公開版を添え、外すときだけ使う照合先は省く
+    'PUT /notes/{id}/status': {
+      status: 'outdated',
+      successorId: theirs.id,
+      successorRevision: theirs.revision,
+      expectedSuccessorId: undefined,
+    },
     // 並びは noteIds か outline のどちらか 1 つで送る。題を持つ outline を送る
     'POST /books': { noteIds: undefined },
     'PATCH /books/{id}': { id: books[1]?.id, 'if-match': '"1"', noteIds: undefined },
