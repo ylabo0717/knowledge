@@ -309,14 +309,17 @@ export function BookForm({
             <SaveIcon />
             {pending ? t('saving') : t('save')}
           </Button>
-          <Link
-            href={book === null ? '/books' : bookPath(book.id)}
-            className={linkButton('default')}
-            onNavigate={() => setDiscarded(true)}
-          >
-            <XIcon />
-            {t('cancel')}
-          </Link>
+          {/* 保存要求を送ったあとは、画面を離れても取り消せない。 */}
+          {!pending && (
+            <Link
+              href={book === null ? '/books' : bookPath(book.id)}
+              className={linkButton('default')}
+              onNavigate={() => setDiscarded(true)}
+            >
+              <XIcon />
+              {t('cancel')}
+            </Link>
+          )}
         </div>
       </div>
     </ClientForm>
