@@ -125,9 +125,10 @@ const contentIn = (commit, path) => {
 /** 検査の owns（確かめる関数。パッケージからの道で「lib/x.ts#関数名」か「lib/x.ts」）に、そのファイルがあるか */
 const owns = (oracle, content, file) => {
   const root = oracle.split('/').slice(0, 2).join('/');
-  return [...content.matchAll(/['"`]([^'"`#\n]+)(?:#[^'"`\n]*)?['"`]/g)].some(
-    ([, path]) => `${root}/${path}` === file,
-  );
+  // app/notes/[id]/ のような道もあるので、引用符の中の ] では終わらせない
+  return [...content.matchAll(/\bowns:\s*\[((?:[^\]'"`]|(['"`]).*?\2)*)\]/gs)]
+    .flatMap(([, list]) => [...list.matchAll(/['"`]([^'"`#]+)(?:#[^'"`]*)?['"`]/g)])
+    .some(([, path]) => `${root}/${path}` === file);
 };
 
 /**
@@ -141,13 +142,13 @@ const isVerification = (result, file, commit) => {
   const content = path && contentIn(commit, path);
   if (!content) return false;
   if (/^packages\/core\/src\/verification\/.*\.test\.ts$/.test(path)) return true;
-  return /\.oracle\.test\.tsx?$/.test(path) && (file === WHOLE || owns(path, content, file));
+  return /\.oracle\.test\.tsx?$/.test(path) && owns(path, content, file);
 };
 
-/** ファイルごとではなく、変更の組み合わせ全体の記録の名前 */
-const WHOLE = '全体';
-
 const recordCommand = (name) => `node scripts/review-gate.mjs record ${name} <結果のファイル>`;
+
+/** 変えたコード全体を見る見直しに共通の、差分の取り方と指紋 */
+const CODE = { options: ['--binary'], paths: CODE_PATHS, fingerprint: codeFingerprint };
 
 /**
  * 見直しの種類。options と paths は差分の取り方、fingerprint は 1 つのファイルの見直すものの指紋で、見直すものがなければ undefined。
@@ -169,9 +170,7 @@ const REVIEWS = {
     ],
   },
   simplify: {
-    options: ['--binary'],
-    paths: CODE_PATHS,
-    fingerprint: codeFingerprint,
+    ...CODE,
     steps: [
       'コードを整理した記録がないので、push を止めました。',
       '1. 実装とテストを終えてコミットし、/simplify origin/main...HEAD（Skill ツールの simplify）で、main から変えたコードを整理する',
@@ -180,9 +179,8 @@ const REVIEWS = {
     ],
   },
   'formal-verification': {
-    options: ['--binary'],
+    ...CODE,
     paths: PRODUCT_PATHS,
-    fingerprint: codeFingerprint,
     accepts: isVerification,
     form: '「検証 <そのファイルを owns に書いた *.oracle.test.ts>（調べた約束と範囲）」か「対象外（理由）」',
     steps: [
@@ -193,9 +191,7 @@ const REVIEWS = {
     ],
   },
   'code-review': {
-    options: ['--binary'],
-    paths: CODE_PATHS,
-    fingerprint: codeFingerprint,
+    ...CODE,
     steps: [
       'コードレビューの記録がないので、push を止めました。',
       '1. 実装とテストを終えてコミットし、/code-review medium origin/main...HEAD（Skill ツールの code-review）を実行する',
@@ -205,9 +201,7 @@ const REVIEWS = {
     ],
   },
   'security-review': {
-    options: ['--binary'],
-    paths: CODE_PATHS,
-    fingerprint: codeFingerprint,
+    ...CODE,
     steps: [
       'セキュリティレビューの記録がないので、push を止めました。',
       '1. 実装とテストを終えてコミットし、git remote set-head origin main のあと /security-review（Skill ツールの security-review）を実行する',
@@ -216,6 +210,13 @@ const REVIEWS = {
     ],
   },
 };
+
+/** ファイルごとではなく、変更の組み合わせ全体の記録の名前 */
+const WHOLE = '全体';
+
+/** その見直しの結果として認めるか。書き方の決まりは、ファイルごとの結果だけに掛ける */
+const isAccepted = (name, { file, result }, commit) =>
+  file === WHOLE || (REVIEWS[name].accepts?.(result, file, commit) ?? true);
 
 /** 記録は手元の .git の中に置き、コミットしない。1 行に 1 つのファイルの記録（指紋と、結果の行）を書く */
 const recordPath = (name) => git('rev-parse', '--git-path', `${name}-reviewed.jsonl`).trim();
@@ -243,18 +244,17 @@ const filesToReview = (name, commit) => {
   return { files, commit, whole: { file: WHOLE, print: hash(files.map(({ print }) => print)) } };
 };
 
-/** 見直しの記録がないもの。直したあとは変わったファイルだけ、変更を取り消しただけなら全体になる */
-const unreviewed = (name, { files, commit, whole }) => {
-  if (files.length === 0) return [];
-  const { accepts = () => true } = REVIEWS[name];
-  // 記録したあとに検査を消したり名前を変えたりすると、その記録は成り立たなくなる
-  const holds = ({ file, result }) => result === undefined || accepts(result, file, commit);
+/** いまの変更についての記録。検証に使った検査を記録のあとで消すなどして、認められなくなったものは除く */
+const currentRecords = (name, { files, commit, whole }) => {
   const prints = new Set([...files, whole].map(({ print }) => print));
-  const recorded = new Set(
-    readRecords(name)
-      .filter((it) => prints.has(it.print) && holds(it))
-      .map(({ print }) => print),
-  );
+  return readRecords(name).filter((it) => prints.has(it.print) && isAccepted(name, it, commit));
+};
+
+/** 見直しの記録がないもの。直したあとは変わったファイルだけ、変更を取り消しただけなら全体になる */
+const unreviewed = (name, target) => {
+  const { files, whole } = target;
+  if (files.length === 0) return [];
+  const recorded = new Set(currentRecords(name, target).map(({ print }) => print));
   const changed = files.filter(({ print }) => !recorded.has(print));
   if (changed.length > 0) return changed;
   return recorded.has(whole.print) ? [] : [whole];
@@ -315,7 +315,7 @@ const record = (name, reportPath) => {
     return 0;
   }
   // 同じ結果のファイルですべての見直しをまとめて記録したり、直す前の結果で記録し直したりできないようにする
-  const { accepts = () => true, form = '見たことと結果' } = REVIEWS[name];
+  const { form = '見たことと結果' } = REVIEWS[name];
   const used = new Set(Object.keys(REVIEWS).flatMap(readRecords).map(resultLine));
   const report = readReport(reportPath);
   const records = files.map((it) => {
@@ -324,7 +324,9 @@ const record = (name, reportPath) => {
     const result = targets
       .flatMap((name) => resultsFor(name, report))
       .find(
-        (written) => !used.has(resultLine(written)) && accepts(written.result, it.file, 'HEAD'),
+        (written) =>
+          !used.has(resultLine(written)) &&
+          isAccepted(name, { ...it, result: written.result }, target.commit),
       );
     return { ...it, ...result };
   });
@@ -352,9 +354,8 @@ const results = () => {
   let status = 0;
   for (const name of Object.keys(REVIEWS)) {
     const target = filesToReview(name, 'HEAD');
-    const prints = new Set([...target.files, target.whole].map(({ print }) => print));
-    const lines = readRecords(name)
-      .filter(({ print, result }) => prints.has(print) && result)
+    const lines = currentRecords(name, target)
+      .filter(({ result }) => result)
       .map(resultLine);
     if (lines.length > 0) console.log([`### /${name}`, '', ...new Set(lines), ''].join('\n'));
     const missing = unreviewed(name, target).map(({ file }) => file);

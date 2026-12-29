@@ -521,7 +521,10 @@ it.each([
   commit(LOGIC, 'export const a = 2;\n');
   commit('packages/core/src/a.oracle.test.ts', ORACLE);
   commit('packages/core/src/a.test.ts', 'it();\n');
-  commit('packages/core/src/other.oracle.test.ts', "oracleProperty({ owns: ['src/ab.ts#f'] });\n");
+  commit(
+    'packages/core/src/other.oracle.test.ts',
+    "oracleProperty({ owns: ['src/ab.ts#f'], law: { authority: 'src/a.ts' } });\n",
+  );
   commit('apps/web/a.oracle.test.ts', ORACLE);
   const refused = record('formal-verification', `- ${LOGIC}: ${result}\n`);
   expect(refused.status).toBe(1);
@@ -536,6 +539,14 @@ it('検査だけを直しても、形式検証の記録は有効のまま', () =
   expect(push().stderr).not.toContain('形式検証の記録がない');
   commit(LOGIC, 'export const a = 3;\n');
   expect(push().stderr).toContain('形式検証の記録がない');
+});
+
+it('名前に [ ] のあるファイルの検査も、owns から見つける', () => {
+  const file = 'apps/web/app/notes/[id]/a.ts';
+  const oracle = 'apps/web/app/notes/[id]/a.oracle.test.ts';
+  commit(file, 'export const a = 2;\n');
+  commit(oracle, "oracleProperty({ owns: ['lib/b.ts#g', 'app/notes/[id]/a.ts#f'] });\n");
+  expect(record('formal-verification', `- ${file}: 検証 ${oracle}（場面）\n`).status).toBe(0);
 });
 
 it('記録したあとに検査を消すと、形式検証の記録は無効になる', () => {

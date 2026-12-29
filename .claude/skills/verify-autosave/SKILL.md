@@ -70,12 +70,7 @@ pnpm --filter @knowledge/web exec vitest run lib/autosave.oracle.test.ts
 pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts --source lib/autosave.ts --diff-base origin/main --seed 1 --out /tmp/autosave-gaps
 ```
 
-`gap` の行が、見つけられなかった誤り。終了コードは `gap` があっても 0 なので、行を読む。
-
-- `unreached`: 変えた行を一度も通っていない。`moves` に手を足すか、`depth` を深くする。下の「範囲外」の処理なら、`autosave.test.ts` で確かめる。
-- `not-judged`: 動きは変わったが、どの約束も破れない。約束に関わる変更なら、`Fact` に写し忘れたものがないかを見る。関わらない変更（表示の細部など）なら、`autosave.test.ts` で確かめる。
-- `not-distinguished`・`not-observed`・`branch-never-taken`: 通ったが、起きたことが変わらない。分かれ道を区別する手か内容（`CONTENTS`）が足りない。
-- `extra-work`: 結果は同じで、手間だけが変わる。直さなくてよい。
+`gap` の行が、見つけられなかった誤り。読み方は [formal-verification](../formal-verification/SKILL.md) の 4。ここでは、足りない手は `moves`、手数は `depth`、内容は `CONTENTS`、照合に渡す事実は `Fact` に足す。下の「範囲外」の処理と、約束に関わらない変更は、`autosave.test.ts` で確かめる。
 
 ## 結果の読み方
 

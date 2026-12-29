@@ -36,15 +36,9 @@ or {
   },
   or {
     `arbitrary: $_`,
-    JsShorthandPropertyObjectMember(name=`arbitrary`)
+    JsShorthandPropertyObjectMember(name=`arbitrary`),
+    `fc.sample($...)` as $sample where { $sample <: not contains `seed` }
   } as $call where {
-    register_diagnostic(span=$call, message="毎回違う乱数で調べている。場面を一覧で渡すか、fc.sample に seed を渡して作る（.claude/skills/formal-verification）")
-  },
-  or {
-    `fc.sample($_)`,
-    `fc.sample($_, $_)`
-  } as $call where {
-    $call <: not contains `seed`,
     register_diagnostic(span=$call, message="毎回違う乱数で調べている。場面を一覧で渡すか、fc.sample に seed を渡して作る（.claude/skills/formal-verification）")
   }
 }
