@@ -667,6 +667,35 @@ describe('POST /notes の Idempotency-Key', () => {
     return ((await res.json()) as { notes: { id: string }[] }).notes.map((n) => n.id);
   };
 
+  it.each(['確定前', '確定直後'])(
+    '作成の%sに接続が切れても、同じ鍵で送り直せばノート、版、版の作成イベントは各 1 件になる',
+    async (when) => {
+      const s = setup();
+      const token = s.user('alice').token();
+      const key = crypto.randomUUID();
+      const send = () => s.createWithKey(token, key, { title: '手順', markdown: '本文' });
+      const create = s.notes.create.bind(s.notes);
+      s.notes.create = async (input) => {
+        if (when === '確定直後') await create(input);
+        throw new Error('接続が切れた');
+      };
+      expect((await send()).status).toBe(500);
+      const before = await listedIds(s, token);
+      expect(before).toHaveLength(when === '確定直後' ? 1 : 0);
+
+      s.notes.create = create;
+      const retry = await send();
+      expect(retry.status).toBe(201);
+      const draft = (await retry.json()) as { id: string };
+      expect(draft).toMatchObject({ title: '手順', markdown: '本文', version: 0 });
+      if (when === '確定直後') expect(before).toEqual([draft.id]);
+      expect(await listedIds(s, token)).toEqual([draft.id]);
+      const history = await s.request(`/notes/${draft.id}/revisions`, token);
+      expect(await history.json()).toMatchObject({ revisions: [{ number: 1 }] });
+      expect(s.notes.events).toMatchObject([{ type: 'note.revision_created', noteId: draft.id }]);
+    },
+  );
+
   it('同じ値で同じ中身を送り直すと、201 で先に作ったノートを返し、ノートは 1 つのまま', async () => {
     const s = setup();
     const token = s.user('alice').token();
