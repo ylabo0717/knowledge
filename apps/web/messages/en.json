@@ -24,6 +24,8 @@
     "BOOK_NOT_FOUND": "The book doesn't exist, or you don't have permission to view it",
     "MANUAL_PAGE_NOT_FOUND": "The help page doesn't exist",
     "BOOK_NOTES_UNAVAILABLE": "Some notes can't be added to the book. You can add only notes that have been published and that you can read.",
+    "SUCCESSOR_CHANGED": "The link changed. Check the current link and try again.",
+    "SUCCESSOR_CYCLE": "This link leads back to a note you already visited. Choose a different note.",
     "SUCCESSOR_UNAVAILABLE": "You can't choose this note. You can choose only other notes that have been published and that you can read.",
     "COMMENT_NOT_FOUND": "The comment doesn't exist, was deleted, or you don't have permission to view it",
     "INVALID_QUOTE": "This text can't be quoted. You can only quote from a published version of this note, and not in a reply.",
@@ -311,6 +313,7 @@
     }
   },
   "FeedCheck": {
+    "allUpdates": "See all updates, including minor edits",
     "undo": "Undo",
     "confirm": "Mark as seen",
     "guide": "When you select “Mark as seen”, a line separates new updates from the ones you've seen the next time you open the feed (recorded only on this device).",
@@ -321,8 +324,8 @@
     "failed": "Couldn't record your feed position on this device.",
     "undone": "No longer marked as seen.",
     "never": "You haven't marked anything in the feed as seen on this device yet.",
-    "fresh": "There are new updates since you last marked the feed as seen.",
-    "noFresh": "No new updates since you last marked the feed as seen.",
+    "fresh": "New items have appeared in the feed since you last checked.",
+    "noFresh": "No new items have appeared in the feed since you last checked.",
     "off": "Your last feed position isn't shown because this device is set not to record it. <a>Data on this device</a>"
   },
   "FeedRows": {
@@ -629,6 +632,8 @@
     "failed": "Couldn't delete the book. Check your connection and try again."
   },
   "BookForm": {
+    "noteCheckFailed": "We couldn’t check the notes, so the book wasn’t saved. Check your connection and save again.",
+    "noteChanged": "“{title}” changed or is no longer available. Select it again to add it.",
     "title": "Create a book",
     "editTitle": "Edit book",
     "name": "Title",
@@ -684,6 +689,8 @@
     "noneFound": "No notes you can choose match “{q}”"
   },
   "BookNav": {
+    "changed": "The book order has changed. Check the current contents.",
+    "failed": "Could not check the book order. Try again.",
     "position": "{position} of {count}",
     "contents": "Book contents",
     "page": "Open the book page",
@@ -696,6 +703,7 @@
     "failed": "Couldn't load the books with this note."
   },
   "AddToBook": {
+    "changed": "The book has changed. Reopen Add to book to review it.",
     "open": "Add to a book",
     "title": "Add to a book",
     "loading": "Loading…",
@@ -778,6 +786,7 @@
     "quoted": "“{text}”"
   },
   "SearchDisplay": {
+    "retryAmount": "Search for “{amount}” without thousands separators",
     "coverage": {
       "title": "Title",
       "section": "Same section",
@@ -909,7 +918,7 @@
     "tooComplex": "Couldn't send the comment because it's too long or too complex. Split it into several comments.",
     "removeQuote": "Remove quote",
     "goToQuote": "Go to this text in the note",
-    "quoteMissing": "This text is no longer in the note",
+    "quoteMissing": "Couldn’t locate the quoted passage in the current note",
     "quoteSource": "Quoted from: full text of version {revision}",
     "posted": "Comment posted",
     "savedDone": "Comment saved",
@@ -1039,6 +1048,8 @@
     "mark": "Outdated"
   },
   "Successor": {
+    "republishedWithoutPreview": "The note changed, so the link was left unchanged. Review the latest content and choose again.",
+    "republished": "The note changed, so the link was left unchanged. Review the new content and choose again. “{title}” {excerpt}",
     "label": "Note to read instead",
     "placeholder": "Search for the newer note",
     "guide": "A link to the note you choose is shown here. It's not shown to people who can't read that note.",
@@ -1211,6 +1222,9 @@
     "add": "Add co-editors"
   },
   "Revisions": {
+    "tags": "Tags: {tags}",
+    "tagsAdded": "Tags added: {tags}",
+    "tagsRemoved": "Tags removed: {tags}",
     "title": "Version history",
     "guide": "Changes are saved as a new version when you publish or stop editing for a while.",
     "none": "No versions yet.",
@@ -1974,7 +1988,10 @@
     "guide": "We count from January 1 to December 31, Japan time (up to today for the current year). Notes count those created that year and published at least once, including ones that are now private. Each reader counts once, no matter how many of your notes they read or on how many days. Likes is the number your notes received that year. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Readers, likes, and AI references don't include your own. Notes in the trash don't count. Still being read is the note from an earlier year that the most people read that year. If an admin has set how long records are kept, views older than that aren't counted."
   },
   "DownloadNotes": {
-    "downloadFailed": "Download failed. Check that you are signed in, then select your notes again and retry.",
+    "missing": "{count, plural, one {One note was not found and was deselected.} other {# notes were not found and were deselected.}} Reload the list and select the notes you need again.",
+    "downloadFailed": "Download failed. Check that you are signed in. If you selected notes, reload the list and select any updated notes again.",
+    "reload": "Reload list",
+    "changed": "Updated. Check the content and select the note again.",
     "title": "Download my notes",
     "guide": "Unzip the file to get a folder for each note with its Markdown (README.md) and the attachments you can open.",
     "scope": "Notes to download",
@@ -3302,6 +3319,8 @@
       "BOOK_NOT_FOUND": "Book not found",
       "MANUAL_PAGE_NOT_FOUND": "Help page not found",
       "BOOK_NOTES_UNAVAILABLE": "Some notes can't be added to the book",
+      "SUCCESSOR_CHANGED": "The link changed",
+      "SUCCESSOR_CYCLE": "The link creates a cycle",
       "SUCCESSOR_UNAVAILABLE": "The note can't be chosen as the newer note",
       "COMMENT_NOT_FOUND": "Comment not found",
       "COMMENTS_CLOSED": "Comments are turned off for the note",

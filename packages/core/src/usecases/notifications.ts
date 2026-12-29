@@ -1,3 +1,4 @@
+import { plainQuote } from '../domain/comment.js';
 import { mailLocale } from '../domain/locale.js';
 import {
   accessOf,
@@ -494,7 +495,7 @@ async function mailContent(
     settingsUrl,
     actorName: nameOf(comment.author),
     actorType: comment.authorType,
-    passage: comment.quote?.exact ?? null,
+    passage: comment.quote && plainQuote(comment.quote),
     quote: comment.body,
   };
 }

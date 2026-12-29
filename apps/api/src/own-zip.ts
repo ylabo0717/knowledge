@@ -2,6 +2,7 @@ import { WorkerMarkdownRenderer } from '@knowledge/adapters';
 import {
   type Attachment,
   exportOwnNotes,
+  exportVersion,
   type NoteDraft,
   readAttachment,
   type Viewer,
@@ -27,9 +28,16 @@ type Deps = Pick<
 const parser = new WorkerMarkdownRenderer({ threads: 1 });
 const logger = getLogger(['api']);
 
-export async function ownZip(deps: Deps, viewer: Viewer, selection: 'all' | string[]) {
-  const notes = await exportOwnNotes(deps, viewer, selection);
-  return notes === null ? null : makeZip(logReadErrors(entries(deps, viewer, notes)));
+export async function ownZip(
+  deps: Deps,
+  viewer: Viewer,
+  selection: 'all' | string[],
+  versions?: ReadonlyMap<string, number>,
+) {
+  const notes = await exportOwnNotes(deps, viewer, selection, versions);
+  return notes === null || notes === 'changed'
+    ? notes
+    : makeZip(logReadErrors(entries(deps, viewer, notes)));
 }
 
 function safeName(name: string) {
@@ -138,6 +146,7 @@ async function* entries(deps: Deps, viewer: Viewer, notes: AsyncIterable<NoteDra
       id: note.id,
       tags: note.tags,
       visibility: note.visibility,
+      ...exportVersion(note),
       updated_at: note.updatedAt,
       ai_generated: note.aiGenerated,
       url: `${deps.webOrigin}/me/notes/${note.id}`,

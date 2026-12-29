@@ -52,3 +52,19 @@ it('ほかのタブでもう確認していて、押すとボタンが消える�
   expect(document.activeElement).toBe(document.querySelector('[role=status]'));
   expect(focused()).toBe(t('already'));
 });
+
+it('フィードに新しい項目がないときにも、すべての更新への入口がある', async () => {
+  await press();
+  await act(async () => root.render(null));
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <FeedCheck userId="u-1" seqs={[5, 4]} continued={false}>
+          <FeedCheckBar />
+        </FeedCheck>
+      </WithMessages>,
+    ),
+  );
+  expect(document.body.textContent).toContain('フィードに新しく載った項目はありません');
+  expect(document.querySelector('a[href="/"]')?.textContent).toContain('小さな修正');
+});

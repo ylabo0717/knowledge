@@ -471,6 +471,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       'PATCH /notes/{id}',
       'POST /notes/{id}/publish',
       'PATCH /books/{id}',
+      'DELETE /books/{id}',
     ]);
     for (const endpoint of requiring) {
       const { operation } = endpoint;

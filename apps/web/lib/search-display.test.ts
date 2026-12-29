@@ -756,3 +756,18 @@ describe('検索の結果の見せ方', () => {
     });
   });
 });
+
+it.each(['all', 'hybrid'] as const)(
+  'ブックマーク内の「162,000」が0件なら桁区切りなしで再検索できる（%s）',
+  (match) => {
+    const retries = searchRetries(
+      { q: '162,000', match, scope: 'bookmarks', sort: 'relevance', target: 'withAttachments' },
+      t,
+      false,
+    );
+    expect(retries).toContainEqual({
+      label: '桁区切りを外して「162000」で検索',
+      path: `/search?q=162000&match=${match}&target=withAttachments&scope=bookmarks`,
+    });
+  },
+);

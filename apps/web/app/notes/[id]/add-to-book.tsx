@@ -10,7 +10,12 @@ import { BookOpenIcon, CheckIcon, PlusIcon, XIcon } from '../../../components/ui
 import { Toggle } from '../../../components/ui/toggle';
 import { type BookSummary, browserApi } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
-import { type MyBooks, myBooks, setInBook } from '../../../lib/book-membership';
+import {
+  type MembershipResult,
+  type MyBooks,
+  myBooks,
+  setInBook,
+} from '../../../lib/book-membership';
 import { DEFAULT_BOOK_EMOJI, newBookPath } from '../../../lib/books';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { Failure } from '../../failure-message';
@@ -54,8 +59,12 @@ export function AddToBook({
     if (order === latest.current) setMine(loaded);
   }
 
-  function save(bookId: string, included: boolean) {
-    const sent = setInBook(browserApi.books, { bookId, noteId, writer: reader.id }, included);
+  function save(bookId: string, version: number, included: boolean) {
+    const sent = setInBook(
+      browserApi.books,
+      { bookId, version, noteId, writer: reader.id },
+      included,
+    );
     saving.current = Promise.allSettled([saving.current, sent]);
     return sent;
   }
@@ -117,7 +126,7 @@ function MyBookList({
 }: {
   mine: LoadedBooks;
   onRetry: () => void;
-  save: (bookId: string, included: boolean) => Promise<'done' | 'full'>;
+  save: (bookId: string, version: number, included: boolean) => Promise<MembershipResult>;
   onSaved: () => void;
 }) {
   const t = useTranslations('AddToBook');
@@ -143,7 +152,7 @@ function MyBookList({
           key={book.id}
           book={book}
           initial={mine.holding.has(book.id)}
-          save={(included) => save(book.id, included)}
+          save={(version, included) => save(book.id, version, included)}
           onSaved={onSaved}
         />
       ))}
@@ -160,12 +169,13 @@ function BookChoice({
 }: {
   book: BookSummary;
   initial: boolean;
-  save: (included: boolean) => Promise<'done' | 'full'>;
+  save: (version: number, included: boolean) => Promise<MembershipResult>;
   onSaved: () => void;
 }) {
   const t = useTranslations('AddToBook');
   const words = useNoteWords();
   const errorMessage = useApiErrorMessage();
+  const [version, setVersion] = useState(book.version);
   const [included, setIncluded] = useState(initial);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -174,10 +184,16 @@ function BookChoice({
     setPending(true);
     setError(null);
     try {
-      if ((await save(!included)) === 'full') {
+      const result = await save(version, !included);
+      if (result === 'changed') {
+        setError(t('changed'));
+        return;
+      }
+      if (result === 'full') {
         setError(t('full', { max: BOOK_NOTES_MAX }));
         return;
       }
+      setVersion(result);
       setIncluded(!included);
       onSaved();
     } catch (e) {

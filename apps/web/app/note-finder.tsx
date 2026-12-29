@@ -11,7 +11,7 @@ import {
   ComboboxStatus,
   useAsyncOptions,
 } from '../components/ui/combobox';
-import { browserApi, type NoteSummary } from '../lib/api';
+import { browserApi, type SearchResult } from '../lib/api';
 import { suggestionMatch } from '../lib/header-search';
 import { DEFAULT_NOTE_EMOJI } from '../lib/note-emoji';
 import { useNoteWords } from '../lib/use-note-words';
@@ -21,7 +21,7 @@ import { OutdatedMark } from './outdated-mark';
 interface Candidate {
   value: string;
   label: string;
-  note: NoteSummary;
+  note: SearchResult;
 }
 
 /** 一度に読む候補の数 */
@@ -41,7 +41,7 @@ export function NoteFinder({
   label: string;
   placeholder: string;
   excluded: ReadonlySet<string>;
-  onChoose: (note: NoteSummary) => void;
+  onChoose: (note: SearchResult) => void;
   confirmText?: (title: string) => string;
 }) {
   const t = useTranslations('NoteFinder');

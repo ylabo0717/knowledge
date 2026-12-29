@@ -19,6 +19,7 @@ import { textSearchOf } from './search-terms.js';
 function toSummaryOutput({ book: b, noteCount }: ListedBook): z.input<typeof bookSummary> {
   return {
     id: b.id,
+    version: b.version,
     title: b.title,
     emoji: b.emoji,
     description: b.description,
@@ -37,7 +38,6 @@ async function toBookOutput(
   const toNote = await summaryOutputs(deps, notes);
   return {
     ...toSummaryOutput({ book: b, noteCount: notes.length }),
-    version: b.version,
     notes: notes.map(toNote),
     headings,
     noteIds: outline && noteIdsOf(outline),
@@ -140,8 +140,12 @@ export function booksRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireScope)
       .handler(async ({ context, input, errors }) => {
-        const result = await deleteBook(deps, context.viewer, input.id);
+        const version = input.headers['if-match'];
+        if (version === undefined) throw errors.PRECONDITION_REQUIRED();
+        const result = await deleteBook(deps, context.viewer, input.params.id, version);
         switch (result.kind) {
+          case 'conflict':
+            throw errors.CONFLICT();
           case 'deleted':
             return;
           case 'not_found':

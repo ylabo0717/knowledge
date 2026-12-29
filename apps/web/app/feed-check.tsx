@@ -198,6 +198,11 @@ export function FeedCheckBar() {
       <p id={statusId} role="status" tabIndex={-1} className="m-0">
         {message(loaded, done, top, t)}
       </p>
+      {!fresh && (
+        <Link href="/" className={textLink}>
+          {t('allUpdates')}
+        </Link>
+      )}
       {(confirmed || fresh) && (
         <CheckButton
           confirmed={confirmed}

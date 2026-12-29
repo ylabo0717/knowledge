@@ -31,7 +31,7 @@ const contentKey = ({ parentId, body, quote }: Omit<CommentContent, 'noteId'>) =
   JSON.stringify([
     parentId,
     body,
-    quote && [quote.exact, quote.prefix, quote.suffix, quote.revision],
+    quote && [quote.exact, quote.prefix, quote.suffix, quote.revision, quote.start, quote.strikes],
   ]);
 
 /**

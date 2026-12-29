@@ -8,7 +8,7 @@ import { getNoteWords } from '../../../../../lib/get-note-words';
 import { sectionData } from '../../../../../lib/page-failure';
 import { dataTitle, notFoundTitle } from '../../../../../lib/page-title';
 import { publicationAudience } from '../../../../../lib/restricted-audience';
-import { addedLines } from '../../../../../lib/revision-diff';
+import { addedLines, changedTags } from '../../../../../lib/revision-diff';
 import {
   adjacentRevisions,
   compareBase,
@@ -105,6 +105,7 @@ async function RevisionView({
     revision.diff !== undefined && revision.diff.title !== revision.title
       ? { from: revision.diff.title, to: revision.title }
       : null;
+  const tags = revision.diff && changedTags(revision.diff.tags, revision.tags);
   const lines = revision.diff?.lines ?? addedLines(revision.markdown);
   const bodyChanged = lines.some((line) => line.op !== 'equal');
 
@@ -167,6 +168,9 @@ async function RevisionView({
               ? t('originalOutdated', { number, published: publishedRevision, closed })
               : t('original', { number })}
           </p>
+          {revision.tags.length > 0 && (
+            <p className="wrap-anywhere">{t('tags', { tags: revision.tags.join(' · ') })}</p>
+          )}
           {revision.markdown === '' ? (
             <p>{t('empty')}</p>
           ) : (
@@ -217,6 +221,12 @@ async function RevisionView({
             number={number}
             base={base ?? null}
           />
+          {tags && tags.added.length > 0 && (
+            <p className="wrap-anywhere">{t('tagsAdded', { tags: tags.added.join(' · ') })}</p>
+          )}
+          {tags && tags.removed.length > 0 && (
+            <p className="wrap-anywhere">{t('tagsRemoved', { tags: tags.removed.join(' · ') })}</p>
+          )}
           {titleChange && (
             <p>
               {t.rich('titleChanged', {

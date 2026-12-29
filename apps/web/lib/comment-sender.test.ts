@@ -116,6 +116,14 @@ describe('コメントの投稿（commentSender）', () => {
     }
   });
 
+  it('同じ引用でも位置と取消線を変えたら、直前の送信と区別する', async () => {
+    const { send, keys } = setup(lost, lost, lost);
+    await send({ ...content, quote });
+    await send({ ...content, quote: { ...quote, start: 0 } });
+    await send({ ...content, quote: { ...quote, start: 0, strikes: [[0, 2]] } });
+    expect(keys()).toEqual(['k1', 'k2', 'k3']);
+  });
+
   it('本文か返信先かノートか選んだ文を変えて送るときは、新しい鍵を付ける', async () => {
     const { send, keys } = setup(lost, lost, lost, lost, lost, lost);
     await send({ ...content, quote });

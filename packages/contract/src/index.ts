@@ -291,18 +291,37 @@ export const note = noteSummary.omit(reactionCounts).extend({
 export const COMMENT_QUOTE_LIMITS = { exact: 1000, context: 32 } as const;
 
 /**
- * コメントが指す、ノートの本文の文。W3C の TextQuoteSelector と同じく、本文の位置ではなく文字で指すので、
- * 公開し直した本文でも、画面が同じ文を探せる。本文に本当にある文かは調べない
+ * コメントが指す、ノートの本文の文。本文に本当にある文かは調べない。位置はすべて UTF-16 の文字数。
+ * 取消線は選んだ文の中で前から順に、重ならず、サロゲートペアを分けない範囲に限る
  */
-export const commentQuote = z.object({
-  /** 選んだ文字。前後の空白は除く */
-  exact: z.string().trim().min(1).max(COMMENT_QUOTE_LIMITS.exact),
-  /** 選んだ文字のすぐ前とすぐ後の文字。同じ文字がいくつもある本文で、どれかを見分けるため。本文の先頭か末尾なら空。一覧では、版を読めない人にも空 */
-  prefix: z.string().max(COMMENT_QUOTE_LIMITS.context),
-  suffix: z.string().max(COMMENT_QUOTE_LIMITS.context),
-  /** 選んだときに読んでいた、公開中の版の番号 */
-  revision: z.number().int().min(1),
-});
+export const commentQuote = z
+  .object({
+    /** 選んだ文字。前後の空白は除く */
+    exact: z.string().trim().min(1).max(COMMENT_QUOTE_LIMITS.exact),
+    /** 選んだ文字のすぐ前とすぐ後の文字。同じ文字がいくつもある本文で、どれかを見分けるため。本文の先頭か末尾なら空。一覧では、版を読めない人にも空 */
+    prefix: z.string().max(COMMENT_QUOTE_LIMITS.context),
+    suffix: z.string().max(COMMENT_QUOTE_LIMITS.context),
+    /** 選んだときに読んでいた、公開中の版の番号 */
+    revision: z.number().int().min(1),
+    /** 同文が複数ある場合の、その版の本文での開始位置。版を読めない人には返さない */
+    start: z.int32().nonnegative().optional(),
+    /** 選んだ文字の先頭から数えた取消線の開始位置と終了位置（終端を含めない）。空なら取消線なし、省略なら不明 */
+    strikes: z
+      .array(z.tuple([z.int().nonnegative(), z.int().positive()]))
+      .max(COMMENT_QUOTE_LIMITS.exact)
+      .optional(),
+  })
+  .refine(({ exact, strikes }) => {
+    if (!strikes) return true;
+    const boundary = (at: number) => !/[\uDC00-\uDFFF]/.test(exact[at] ?? '');
+    let end = 0;
+    for (const [from, to] of strikes) {
+      if (from < end || from >= to || to > exact.length || !boundary(from) || !boundary(to))
+        return false;
+      end = to;
+    }
+    return true;
+  });
 
 /**
  * 削除していないコメント。body はノートと同じ Markdown の原文で、html は書いたとき（投稿と編集）にノートの公開と同じ変換で無害化した HTML。
@@ -444,6 +463,7 @@ export const draftItem = noteDraft
  */
 export const ownNote = noteDraft
   .pick({
+    version: true,
     id: true,
     title: true,
     tags: true,
@@ -1256,7 +1276,7 @@ export const notification = z.discriminatedUnion('kind', [
     actorType: authorType,
     /** コメントの先頭（Markdown の原文の改行を空白にし、長ければ「…」で縮める） */
     excerpt: z.string(),
-    /** ノートの本文の文を選んで書いたコメントなら、選んだ文の先頭（縮め方は excerpt と同じ）。ほかは null */
+    /** ノートの本文の文を選んで書いたコメントなら、選んだ文の先頭（取消線の範囲を ~~ で囲み、excerpt と同じように縮める）。ほかは null */
     quoteExcerpt: z.string().nullable(),
   }),
   z.object({
@@ -1268,7 +1288,7 @@ export const notification = z.discriminatedUnion('kind', [
     actorType: authorType,
     /** コメントの先頭か、ノートの本文の呼んだ所の一文（なければ空）。そのあとメンションを外していれば空 */
     excerpt: z.string(),
-    /** ノートの本文の文を選んで書いたコメントで呼ばれたなら、選んだ文の先頭。ほかと、メンションを外していれば null */
+    /** ノートの本文の文を選んで書いたコメントで呼ばれたなら、選んだ文の先頭（取消線の範囲を ~~ で囲む）。ほかと、メンションを外していれば null */
     quoteExcerpt: z.string().nullable(),
     /** コメントで呼ばれたか。ノートの本文で呼ばれたなら false */
     onComment: z.boolean(),
@@ -2535,6 +2555,8 @@ export const bookVisibility = z.enum(['public', 'private']);
 
 /** 一覧に並べる本 */
 export const bookSummary = z.object({
+  /** 更新のたびに増えるバージョン番号。更新の If-Match に送る */
+  version: z.number().int(),
   id: z.string(),
   title: z.string(),
   /** 付けていなければ null */
@@ -2558,8 +2580,6 @@ export const bookEntry = z.discriminatedUnion('kind', [
 
 /** 本。いまあるノートを読む順に並べたもの */
 export const book = bookSummary.extend({
-  /** 更新のたびに増えるバージョン番号。更新の If-Match に送る */
-  version: z.number().int(),
   /** 要求した人が読めるノートを、読む順に */
   notes: z.array(noteSummary),
   /**
@@ -2762,6 +2782,15 @@ const errors = {
       /** 入れられなかったノートの ID */
       noteIds: z.array(z.string()),
     }),
+  },
+  SUCCESSOR_CHANGED: {
+    status: 409,
+    message:
+      'リンク先が変わったため、変更しませんでした。最新のリンク先を確認してから、もう一度操作してください。',
+  },
+  SUCCESSOR_CYCLE: {
+    status: 422,
+    message: 'このリンクをたどると、同じノートに戻ります。別のノートを選んでください。',
   },
   SUCCESSOR_UNAVAILABLE: {
     status: 422,
@@ -3846,13 +3875,15 @@ export const contract = {
         path: '/notes/{id}/status',
         summary: '「この情報は古い」の切り替え',
         description:
-          '自分のノートに「この情報は古い」の印を付ける（outdated）か外す（normal）。印は読める人みんなに status で見え、読む人と AI に、うのみにせず新しい情報を探すよう知らせる。outdated にするときは、代わりに読む新しいノートを successorId で選べる（省けば選んであるものを変えず、null なら外す。normal にすると外れる）。status を省いて successorId だけを送ると、いま outdated のときだけ変え、normal なら何も変えない。選べるのは、公開したことのあるほかのノートのうち自分が読めるもので、ほかの人のノートでもよい。選べなければ何も変えずに 422 SUCCESSOR_UNAVAILABLE（ほかの人のノートや、印のないノートに送ったときも、こちらを先に返す）。選んだノートは、それを読める人にだけ GET /notes/{id} の successor で見える（持ち主が読めなくなったら、だれにも見えない）。何度送っても同じ結果になる。内容を変えないので If-Match は要らず、バージョン番号・updatedAt・版・公開の状態は変わらない。公開し直しても、clearOutdated を付けて公開しなければ印は外れない（新しいノートへの案内を書き足して公開し直すことがあるため）。まだ公開していないノートにも付けられる。変わったときは、読める人の GET /changes に upsert で出る。自分のノートでないとき（管理者でも）とゴミ箱のノートは 404',
+          '自分のノートに「この情報は古い」の印を付ける（outdated）か外す（normal）。印は読める人みんなに status で見え、読む人と AI に、うのみにせず新しい情報を探すよう知らせる。outdated にするときは、代わりに読む新しいノートを successorId で選べる（省けば選んであるものを変えず、null なら外す。normal にすると外れる）。status を省いて successorId だけを送ると、いま outdated のときだけ変え、normal なら何も変えない。選べるのは、公開したことのあるほかのノートのうち自分が読めるもので、ほかの人のノートでもよい。選べなければ何も変えずに 422 SUCCESSOR_UNAVAILABLE（ほかの人のノートや、印のないノートに送ったときも、こちらを先に返す）。リンクを外すときは表示中のリンク先を expectedSuccessorId に、選ぶときは検索結果の revision を successorRevision に指定できる。リンクを変更するとき、指定した値が変わっていたら 409 SUCCESSOR_CHANGED、自分が読める範囲で同じノートに戻る案内は 422 SUCCESSOR_CYCLE で変更しない。選んだノートは、それを読める人にだけ GET /notes/{id} の successor で見える（持ち主が読めなくなったら、だれにも見えない）。印を残して同じリンクを再度外すと、expectedSuccessorId が一致せず 409 になる。内容を変えないので If-Match は要らず、バージョン番号・updatedAt・版・公開の状態は変わらない。公開し直しても、clearOutdated を付けて公開しなければ印は外れない（新しいノートへの案内を書き足して公開し直すことがあるため）。まだ公開していないノートにも付けられる。変わったときは、読める人の GET /changes に upsert で出る。自分のノートでないとき（管理者でも）とゴミ箱のノートは 404',
         tags: ['notes'],
       })
       .errors({
         UNAUTHORIZED: errors.UNAUTHORIZED,
         FORBIDDEN: errors.FORBIDDEN,
         NOT_FOUND: errors.NOT_FOUND,
+        SUCCESSOR_CHANGED: errors.SUCCESSOR_CHANGED,
+        SUCCESSOR_CYCLE: errors.SUCCESSOR_CYCLE,
         SUCCESSOR_UNAVAILABLE: errors.SUCCESSOR_UNAVAILABLE,
       })
       .input(
@@ -3861,7 +3892,25 @@ export const contract = {
             id: z.string(),
             status: noteStatus.optional(),
             successorId: pickedNoteId.nullish(),
+            expectedSuccessorId: pickedNoteId.optional(),
+            successorRevision: z.number().int().positive().optional(),
           })
+          .refine(
+            ({ expectedSuccessorId, successorId }) =>
+              expectedSuccessorId === undefined || successorId === null,
+            {
+              path: ['expectedSuccessorId'],
+              message: 'expectedSuccessorId はリンクを外すときだけ指定できます',
+            },
+          )
+          .refine(
+            ({ successorRevision, successorId }) =>
+              successorRevision === undefined || successorId != null,
+            {
+              path: ['successorRevision'],
+              message: 'successorRevision はリンク先を選ぶときだけ指定できます',
+            },
+          )
           .refine(({ status, successorId }) => status !== undefined || successorId !== undefined, {
             message: 'status か successorId のどちらかが必要です',
           })
@@ -4281,7 +4330,7 @@ export const contract = {
         path: '/notes/{id}/revisions/{number}',
         summary: '版の全文と差分',
         description:
-          '版の全文を返す。読める版と charsAdded・charsRemoved は一覧（GET /notes/{id}/revisions）と同じで、ほかの人が見せていない版を読むと、ない版と同じく 404。diff に版の番号を付けると、その版からこの版への行ごとの差分と、その版の題を diff に添える。比べる版も一覧に並ぶ版に限り、ほかの人がこの版の 1 つ前の版と比べるときは、一覧で 1 つ前に並ぶ版の番号を付ける。差分は変わった行の数が最も少なくなるように探すが、長い本文が大きく違うと探すのをやめ、変わった範囲をすべて消してすべて足したものとして返す。比べる版がないか読めなければ 404。閲覧としては記録しない',
+          '版の全文を返す。読める版と charsAdded・charsRemoved は一覧（GET /notes/{id}/revisions）と同じで、ほかの人が見せていない版を読むと、ない版と同じく 404。diff に版の番号を付けると、その版からこの版への行ごとの差分と、その版の題とタグを diff に添える。比べる版も一覧に並ぶ版に限り、ほかの人がこの版の 1 つ前の版と比べるときは、一覧で 1 つ前に並ぶ版の番号を付ける。差分は変わった行の数が最も少なくなるように探すが、長い本文が大きく違うと探すのをやめ、変わった範囲をすべて消してすべて足したものとして返す。比べる版がないか読めなければ 404。閲覧としては記録しない',
         tags: ['revisions'],
       })
       .errors({
@@ -4306,6 +4355,7 @@ export const contract = {
               base: z.number().int(),
               /** 比べた版の題 */
               title: z.string(),
+              tags: revision.shape.tags,
               lines: z.array(diffLine),
             })
             .optional(),
@@ -4345,7 +4395,7 @@ export const contract = {
         path: '/notes/{id}/comments',
         summary: 'ノートのコメントの一覧',
         description:
-          '返信でないコメントを作成日時の古い順にすべて返し、返信はそれぞれの replies に古い順に入れる。返信は 1 段だけ。ページ送りはしない。削除したコメントは、返信が残っていれば本文と書いた人と quote のない印（deleted: true）で残し、なければ返さない。削除した返信は返さない。quote の版が要求した人に読めない（持ち主が、非公開のうちに公開した版から選んだ）なら、quote の prefix と suffix を空にして返す。likes はそのコメントのいいねの数と、要求した人が付けているか。permissions.edit は要求した人が書いたコメントだけ true。このノートを読めなければ GET /notes/{id} と同じく 404',
+          '返信でないコメントを作成日時の古い順にすべて返し、返信はそれぞれの replies に古い順に入れる。返信は 1 段だけ。ページ送りはしない。削除したコメントは、返信が残っていれば本文と書いた人と quote のない印（deleted: true）で残し、なければ返さない。削除した返信は返さない。quote の版が要求した人に読めない（持ち主が、非公開のうちに公開した版から選んだ）なら、quote の prefix と suffix を空にし、start を省いて返す。likes はそのコメントのいいねの数と、要求した人が付けているか。permissions.edit は要求した人が書いたコメントだけ true。このノートを読めなければ GET /notes/{id} と同じく 404',
         tags: ['comments'],
       })
       .errors({
@@ -4374,7 +4424,7 @@ export const contract = {
         successStatus: 201,
         summary: 'コメントを書く',
         description:
-          'このノートにコメントを書き、書いたコメントを返す。読めるノートならだれでも書け、持ち主も書ける。持ち主がコメントを受け付けないようにしたノート（acceptsComments が false）には、持ち主も含めてだれも書けず、返信もできない（403 COMMENTS_CLOSED）。本文はノートと同じ Markdown で、前後の空白を除いて 1 文字以上（除いたものを保存する）。書いたときに、ノートを公開するときと同じ変換で HTML にして html に入れる。本文の [[タイトル]] は、書いた人に読める公開したノートへのリンクにする。@ユーザー名 は、有効な人ならその人のページへのリンクにして、その人に知らせる（書いた本人と、このノートを読めない人には知らせない）。変換が時間の上限までに終わらなければ 422 BODY_TOO_COMPLEX で、何も書かない。返信するときは parentId に返信先を付ける。返信先は同じノートの、削除されていない返信でないコメントで、そうでなければ 422 INVALID_PARENT。本文のある文へのコメントには、quote に選んだ文字（exact）・すぐ前とすぐ後の文字（prefix・suffix）・読んでいた公開中の版の番号（revision。GET /notes/{id} の revision）を付ける。返信に付けるか、revision がこのノートの、自分に読める公開した版でなければ 422 INVALID_QUOTE。選んだ文が本当にその版にあるかは調べない。トークンで書いたコメントは AI のコメント（authorType: agent）になる。このノートを読めなければ GET /notes/{id} と同じく 404。Idempotency-Key ヘッダーに投稿ごとの一意の値を付けると、結果を受け取れずに送り直しても、コメントも通知も二重にならない。同じ人が同じ値で、同じ中身（ノート、前後の空白を除いた body、parentId、quote）を送れば、新しく書かずに先に書いたコメントを 201 で返す（書いたあとに返信先が削除されても、ノートがコメントを受け付けなくなっても返す）。ただし書いたあとに編集・削除していれば、投稿の結果としては返さず、409 CONFLICT で data.current にいまのコメント（削除したなら deleted: true の印）を添える。中身が違えば 422 IDEMPOTENCY_KEY_REUSED で、何も書かない。値は人ごとに別に数え、期限はない。付けなければ送り直しを見分けられず、送るたびに新しいコメントになる。同じ本文をもう一度投稿するときは、新しい値を付ける',
+          'このノートにコメントを書き、書いたコメントを返す。読めるノートならだれでも書け、持ち主も書ける。持ち主がコメントを受け付けないようにしたノート（acceptsComments が false）には、持ち主も含めてだれも書けず、返信もできない（403 COMMENTS_CLOSED）。本文はノートと同じ Markdown で、前後の空白を除いて 1 文字以上（除いたものを保存する）。書いたときに、ノートを公開するときと同じ変換で HTML にして html に入れる。本文の [[タイトル]] は、書いた人に読める公開したノートへのリンクにする。@ユーザー名 は、有効な人ならその人のページへのリンクにして、その人に知らせる（書いた本人と、このノートを読めない人には知らせない）。変換が時間の上限までに終わらなければ 422 BODY_TOO_COMPLEX で、何も書かない。返信するときは parentId に返信先を付ける。返信先は同じノートの、削除されていない返信でないコメントで、そうでなければ 422 INVALID_PARENT。本文のある文へのコメントには、quote に選んだ文字（exact）・すぐ前とすぐ後の文字（prefix・suffix）・読んでいた公開中の版の番号（revision。GET /notes/{id} の revision）を付ける。同文の位置（start）と選んだ文の取消線（strikes）は任意。返信に付けるか、revision がこのノートの、自分に読める公開した版でなければ 422 INVALID_QUOTE。選んだ文が本当にその版にあるかは調べない。トークンで書いたコメントは AI のコメント（authorType: agent）になる。このノートを読めなければ GET /notes/{id} と同じく 404。Idempotency-Key ヘッダーに投稿ごとの一意の値を付けると、結果を受け取れずに送り直しても、コメントも通知も二重にならない。同じ人が同じ値で、同じ中身（ノート、前後の空白を除いた body、parentId、quote）を送れば、新しく書かずに先に書いたコメントを 201 で返す（書いたあとに返信先が削除されても、ノートがコメントを受け付けなくなっても返す）。ただし書いたあとに編集・削除していれば、投稿の結果としては返さず、409 CONFLICT で data.current にいまのコメント（削除したなら deleted: true の印）を添える。中身が違えば 422 IDEMPOTENCY_KEY_REUSED で、何も書かない。値は人ごとに別に数え、期限はない。付けなければ送り直しを見分けられず、送るたびに新しいコメントになる。同じ本文をもう一度投稿するときは、新しい値を付ける',
         tags: ['comments'],
       })
       .errors({
@@ -4703,18 +4753,26 @@ export const contract = {
       .route({
         method: 'DELETE',
         path: '/books/{id}',
+        inputStructure: 'detailed',
         successStatus: 204,
         summary: '本の削除',
         description:
-          '作った人だけができる（公開の本なら、ほかの人は 403）。入れたノートは消えない。本にゴミ箱はなく、元に戻せない',
+          '作った人だけができる（公開の本なら、ほかの人は 403）。入れたノートは消えない。本にゴミ箱はなく、元に戻せない。If-Match に確認した版を送る。版が違うときは 409、指定がなければ 428 で削除しない',
         tags: ['books'],
       })
       .errors({
         UNAUTHORIZED: errors.UNAUTHORIZED,
         FORBIDDEN: errors.FORBIDDEN,
         BOOK_NOT_FOUND: errors.BOOK_NOT_FOUND,
+        PRECONDITION_REQUIRED: errors.PRECONDITION_REQUIRED,
+        CONFLICT: { status: 409, message: errors.CONFLICT.message },
       })
-      .input(z.object({ id: z.string() }))
+      .input(
+        z.object({
+          params: z.object({ id: z.string() }),
+          headers: z.object({ 'if-match': versionTag.optional() }),
+        }),
+      )
       .output(z.void()),
   },
 
@@ -6613,21 +6671,23 @@ export type Contract = typeof contract;
  * GET /notes/{id}.md の契約。応答が JSON でなく oRPC の手続きにしない（apps/api の note-markdown.ts が受ける）ので contract には入れず、
  * 認証の条件とエラーと OpenAPI の文書をここから作る
  */
+export const markdownRevision = revisionNumber.optional();
 export const noteMarkdown = reader
   .route({
     method: 'GET',
     path: '/notes/{id}.md',
-    summary: 'ノートの Markdown の原文（公開中の版）',
+    summary: 'ノートの Markdown の原文（版を指定可能）',
     description:
-      '公開中の版の Markdown の原文だけを text/markdown で返す。AI やスクリプトが本文をそのまま読むためのもの。読める範囲・認証・閲覧の記録は GET /notes/{id} と同じ',
+      'Markdown の原文だけを text/markdown で返す。revision を省くと公開中の版、指定すると変更履歴で読めるその版だけを返す。AI やスクリプトが本文をそのまま読むためのもの。読める範囲・認証・閲覧の記録は GET /notes/{id} と同じ',
     tags: ['notes'],
   })
   .errors({
     UNAUTHORIZED: errors.UNAUTHORIZED,
     FORBIDDEN: errors.FORBIDDEN,
     NOT_FOUND: errors.NOT_FOUND,
+    BAD_REQUEST: { status: 400, message: 'バージョン番号が正しくありません' },
   })
-  .input(z.object({ id: z.string() }))
+  .input(z.object({ id: z.string(), revision: markdownRevision }))
   .output(z.file().mime('text/markdown'));
 
 /**
@@ -6651,14 +6711,25 @@ export const notesZip = adminOnly
 export const OWN_EXPORT_SELECTION_MAX = 1000;
 export const ownExportInput = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('all') }),
-  z.strictObject({
-    mode: z.literal('selected'),
-    id: z
-      .array(z.uuid().toLowerCase())
-      .min(1)
-      .max(OWN_EXPORT_SELECTION_MAX)
-      .refine((ids) => new Set(ids).size === ids.length),
-  }),
+  z
+    .strictObject({
+      mode: z.literal('selected'),
+      id: z
+        .array(z.uuid().toLowerCase())
+        .min(1)
+        .max(OWN_EXPORT_SELECTION_MAX)
+        .refine((ids) => new Set(ids).size === ids.length),
+      version: z
+        .array(
+          z
+            .string()
+            .regex(/^(0|[1-9]\d*)$/)
+            .max(10),
+        )
+        .max(OWN_EXPORT_SELECTION_MAX)
+        .optional(),
+    })
+    .refine(({ id, version }) => version === undefined || id.length === version.length),
 ]);
 
 export const ownNotesZip = sessionOnly
@@ -6666,7 +6737,7 @@ export const ownNotesZip = sessionOnly
     method: 'POST',
     path: '/me/notes.zip',
     summary: '自分のノートと添付ファイルの書き出し（ZIP）',
-    description: `ログインのセッションで、本人が所有するノートの最後に保存した下書きを書き出す。公開範囲を問わず未公開のノートも含み、ゴミ箱と他人のノートは除く。フォームで mode=all なら全部、mode=selected なら id を選んだ数だけ繰り返す（1〜${OWN_EXPORT_SELECTION_MAX} 件、重複不可）。選んだノートに対象外のものがあれば 404。ノートごとにフォルダーを分け、README.md と読める添付ファイルを入れる。書き出しを監査ログに残す`,
+    description: `ログインのセッションで、本人が所有するノートの最後に保存した下書きを書き出す。公開範囲を問わず未公開のノートも含み、ゴミ箱と他人のノートは除く。フォームで mode=all なら全部、mode=selected なら id を選んだ数だけ繰り返す（1〜${OWN_EXPORT_SELECTION_MAX} 件、重複不可）。version を id と同じ順に同じ数だけ渡すと、下書きが変わったときは 409。対象外のものがあれば 404。README.md の draft_version は下書きのバージョン、published_revision は公開中の版、publication_state は未公開（unpublished）、公開版と一致（published）、未公開の変更あり（changed）。ノートごとにフォルダーを分け、README.md と読める添付ファイルを入れる。書き出しを監査ログに残す`,
     tags: ['me'],
   })
   .errors({
@@ -6674,6 +6745,11 @@ export const ownNotesZip = sessionOnly
     FORBIDDEN: errors.FORBIDDEN,
     NOT_FOUND: errors.NOT_FOUND,
     BAD_REQUEST: { status: 400, message: '書き出すノートの指定が正しくありません' },
+    CONFLICT: {
+      status: 409,
+      message:
+        '選んだノートが更新されました。一覧を再読み込みし、更新されたノートを選び直してください。',
+    },
   })
   .input(ownExportInput)
   .output(z.file().mime('application/zip'));

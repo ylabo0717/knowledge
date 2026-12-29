@@ -319,8 +319,16 @@ const retryScope: RetryRule = ({ scope }, t) =>
         change: { scope: undefined },
       };
 
+// 金額だけのときに限って提案する。品番などの途中にあるカンマは残す。
+const amountRetry: RetryRule = ({ q }, t) => {
+  if (!/^[1-9]\d{0,2}(?:,\d{3})+円?$/.test(q)) return null;
+  const amount = q.replaceAll(',', '');
+  return { label: t.text('retryAmount', { amount }), change: { q: amount } };
+};
+
 /** 言葉で探すときだけの条件（言葉・一致のしかた・期間・探すところ）を変える提案 */
 const wordRules: readonly RetryRule[] = [
+  amountRetry,
   ({ q }, t) => {
     const width = usualWidth(q);
     return width === q ? null : { label: t.text('retryWidth', { q, width }), change: { q: width } };

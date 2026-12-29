@@ -20,8 +20,17 @@ import { Failure } from '../../failure-message';
 import { actions } from '../../styles';
 
 /** 本を消すボタン。本にはゴミ箱がなく戻せないので、確かめてから消し、本の一覧へ移る */
-export function DeleteBookButton({ id, title }: { id: string; title: string }) {
+export function DeleteBookButton({
+  id,
+  title,
+  version,
+}: {
+  id: string;
+  title: string;
+  version: number;
+}) {
   const t = useTranslations('DeleteBook');
+  const common = useTranslations('Common');
   const errorMessage = useApiErrorMessage();
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -31,12 +40,18 @@ export function DeleteBookButton({ id, title }: { id: string; title: string }) {
     const move = startMove();
     setPending(true);
     setError(null);
-    const result = await safe(browserApi.books.delete({ id }));
+    const result = await safe(
+      browserApi.books.delete({ params: { id }, headers: { 'if-match': `"${version}"` } }),
+    );
     // ほかの画面で先に消していても、消えたことに変わりはない
     const gone = isDefinedError(result.error) && result.error.code === 'BOOK_NOT_FOUND';
     if (result.error !== null && !gone) {
       setPending(false);
-      setError(errorMessage(result.error, t('failed')));
+      setError(
+        isDefinedError(result.error) && result.error.code === 'CONFLICT'
+          ? common('changedElsewhere')
+          : errorMessage(result.error, t('failed')),
+      );
       return;
     }
     // 消した本のページに「戻る」で戻らないよう、履歴を置き換える
