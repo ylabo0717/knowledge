@@ -1,5 +1,5 @@
 name: セットアップ
-description: pnpm と Node.js（.nvmrc の版）を入れて依存を install する。CI の各ジョブで同じ版を使うため、ここ一か所で指定する
+description: Node.js は .nvmrc、pnpm は配布用の Dockerfile と同じ版を使い、依存を入れる
 
 runs:
   using: composite
@@ -9,8 +9,26 @@ runs:
         node-version-file: .nvmrc
         # 依存の取得は 4 秒ほどで終わり、キャッシュを戻しても縮まない
         package-manager-cache: false
-    # pnpm/action-setup は自分を入れ替えるのに 6 秒かかるので、package.json で固定した版を npm から直に入れる
+    # pnpm 本体は lockfile を読む前に必要なので、配布用と同じ SHA-256 で照合する
     - run: | # zizmor: ignore[adhoc-packages]
-        npm install --global --no-audit --no-fund "$(node --print 'require("./package.json").packageManager')"
+        set -euo pipefail
+        version=$(sed -n '/^ARG PNPM_VERSION=/p' deploy/Dockerfile)
+        version=${version#*=}
+        sha256=$(sed -n '/^ARG PNPM_SHA256=/p' deploy/Dockerfile)
+        sha256=${sha256#*=}
+        if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! $sha256 =~ ^[0-9a-f]{64}$ ]]; then
+          echo "::error::deploy/Dockerfile の pnpm の版と SHA-256 を確認してください"
+          exit 1
+        fi
+        if [[ "pnpm@$version" != "$(node --print 'require("./package.json").packageManager')" ]]; then
+          echo "::error::package.json と deploy/Dockerfile で pnpm の版が違います"
+          exit 1
+        fi
+        dir=$(mktemp -d)
+        trap 'rm -rf "$dir"' EXIT
+        file="$dir/pnpm-$version.tgz"
+        npm pack --silent --ignore-scripts --pack-destination "$dir" "pnpm@$version"
+        printf '%s  %s\n' "$sha256" "$file" | sha256sum --check --strict
+        npm install --global --offline --ignore-scripts --no-audit --no-fund "$file"
         pnpm install --frozen-lockfile
       shell: bash

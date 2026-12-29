@@ -56,6 +56,38 @@ export PATH="$(brew --prefix gnu-tar)/libexec/gnubin:$(brew --prefix coreutils)/
 | `pnpm --filter @knowledge/db db:generate` | スキーマからマイグレーションを生成                                     |
 | `pnpm --filter @knowledge/db db:migrate`  | マイグレーションを DB に当てる                                         |
 
+## CI で使うツールを更新する
+
+[セットアップ](./.github/actions/setup/action.yml) は、[配布用の Dockerfile](./deploy/Dockerfile) にある版と SHA-256 で pnpm を照合する。更新するときは次の順で進める。
+
+1. [pnpm のリリース](https://github.com/pnpm/pnpm/releases) で版を選び、変数 `v` に入れる。空の作業用フォルダーで `npm view "pnpm@$v" dist.tarball dist.integrity` を実行し、取得先が `https://registry.npmjs.org/pnpm/-/` 配下か確認する。
+2. `npm pack --ignore-scripts "pnpm@$v"` で取得する。`openssl dgst -sha512 -binary "pnpm-$v.tgz" | openssl base64 -A` の結果を `dist.integrity` の `sha512-` に続く値と比べる。配布元に疑いがあれば、同じ場所の値と一致しても保留する。
+3. 同じ場所で `npm init -y`、`npm install --ignore-scripts --save-exact "pnpm@$v"`、[`npm audit signatures`](https://docs.npmjs.com/cli/v11/commands/npm-audit/#audit-signatures) を実行する。署名と来歴を検証し、`package-lock.json` の pnpm の `integrity` も同じ値か確認する。
+4. 一致したファイルの `sha256sum "pnpm-$v.tgz"` が出す 64 桁の値を `PNPM_SHA256` に入れる。`PNPM_VERSION` と [package.json](./package.json) の `packageManager` も同じ PR で変える。レビューで取得先と版を確認し、別の環境でも照合する。
+
+ロックファイルの外から取るものは、更新前後で次の記録を比べる。[ワークフロー](./.github/workflows/) の完全なコミット SHA で Action のコードを特定し、そこから取得するツールの版も調べる。
+
+| 対象                                      | 取得元・版と照合先                                                                                                                                                              |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js、npm、ランナーのコマンド          | `.nvmrc` はメジャー版。ランナーのイメージと `actions/setup-node` のログで取得元（キャッシュ、`actions/node-versions`、Node.js 公式）と実際の版を確認する。                      |
+| SBOM 用の pnpm                            | npm から `dlx` で取得する。[sbom.mjs](./scripts/sbom.mjs) の `SBOM_PNPM` を照合する。セットアップとは別の版。                                                                   |
+| Gitleaks、zizmor                          | Gitleaks は GitHub Releases の取得記録と Action の `src/index.js` の版を比べる。zizmor は Action の `support/locks/zizmor-latest.txt` が指定する版とハッシュで pip が照合する。 |
+| Bun、Claude Code                          | `oven-sh/setup-bun` の取得元と `claude.ai` のインストーラーを確認する。ログの版を Claude Code Action の `action.yml` と `src/entrypoints/run.ts` に照らす。                     |
+| Buildx、BuildKit                          | ランナーの Buildx がなければ GitHub Releases から取得する。`docker/setup-buildx-action` のログで両方の版を確認する。                                                            |
+| actionlint、Trivy、サービスのイメージ     | レジストリーのダイジェストを `ci.yml`、[release-scan.mjs](./scripts/release-scan.mjs)、Compose、Dockerfile の固定値と比べる。                                                   |
+| Playwright のブラウザーと OS のパッケージ | `pnpm-lock.yaml` に対応するブラウザーの版と配布先、apt の取得元と版をログで確認する。キャッシュを戻した場合は保存元の実行も追う。                                               |
+| pg_bigm、draw.io                          | GitHub のタグと [pg_bigm.sha256](./docker/postgres/pg_bigm.sha256)、[drawio.json](./apps/web/drawio.json) のハッシュで照合する。                                                |
+
+## 依存元で事故が起きたとき
+
+1. **該当する更新と公開を止める。** 公式公報の製品・版・配布経路と対象期間（UTC）を記録する。該当するか判断できないものも含め、更新 PR のマージとタグ付けを保留する。進行中の該当ジョブは取り消す。対象外と確認できたセキュリティ修正は続ける。
+2. **記録を保全する。** Actions の実行 ID・試行回数・コミット SHA ごとにログと成果物を非公開で保存する。ログの保存期間はリポジトリの Actions 設定で確認する。[Release](./.github/workflows/release.yml) の `images` は 1 日、`release` と `scan` は 7 日、[CI](./.github/workflows/ci.yml) の `main` の SBOM は 90 日の指定。各実行の期限を先に確認する。
+3. **配布した版までたどる。** 取得時刻・取得先・版を当時の固定値、`pnpm-lock.yaml`、`sbom.cdx.json`、イメージ別の SBOM と突き合わせる。配布物、`sbom.cdx.json`、`image-scan-<版>.tar.gz` はそれぞれ[来歴の確認手順](./deploy/README.md#配布物を手に入れる)で署名元を検証する。`gh attestation verify` に `--source-digest` でその実行のコミット SHA も指定する。配布物の `compose.yaml` が指すダイジェストを GHCR と照合する。不一致なら公開を止める。署名だけではビルド中の侵害を否定できない。ログが欠けた期間や SBOM に載らないツールなど、判断できない範囲を記録する。
+4. **認証情報と利用者を守る。** 該当ジョブの権限と、読めた秘密の値の名前を調べる。短期トークンの失効と操作履歴を確認し、漏れたおそれのある鍵は失効・交換する。生のログや調査中の脆弱性は [SECURITY.md](./SECURITY.md) に従い非公開で扱う。配布済みの版に影響のおそれがあれば、対象の版とダイジェスト、利用停止や[確認済みの版に戻す手順](./deploy/README.md#前の版に戻す)を利用者に知らせる。
+5. **安全を確認できた分から再開する。** 公報と照合し、信頼できる取得元と版に戻すか、修正版に固定する。必要な鍵の交換後、疑わしいキャッシュや成果物を使わず CI と公開前の検査をやり直す。照合が通った対象と根拠、判断者、時刻を記録する。公開済みの版は上書きせず、新しい版を出す。
+
+訓練は架空の公報と手元の模擬記録だけで行う。たとえば 4 月 1 日に `packages.example` から取得したツール 2.1 が対象なら、同日の 2.0 は継続、2.1 は停止、取得記録がない 2.1 は保留。確認済みの 2.2 で検査と鍵の交換を終えた想定で再開を記録する。実際の公開・鍵の失効・本番データの変更は行わない。
+
 ## 新しい版を出す
 
 新しい版は、`main` のコミットに `v1.2.0` の形のタグを付けて push すると出る。
