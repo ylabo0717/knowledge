@@ -1,0 +1,181 @@
+import type { AutosaveEvent, Publication } from '../autosave';
+import { draft, note, type Scenario, start } from './autosave-scenario';
+
+const confirmed = { draft: draft('元'), target: start.target, audience: start.target };
+const publish = { type: 'publish', confirmed } satisfies AutosaveEvent;
+const lost = { type: 'failed', message: '通信が切れた', unknown: true } satisfies AutosaveEvent;
+const changed = { visibility: 'private', publishedRevision: 2 } as const;
+const seen = { type: 'publicationSeen', current: changed } satisfies AutosaveEvent;
+const published: Publication = {
+  visibility: start.target.visibility,
+  revision: 1,
+  content: draft('元'),
+  outdated: false,
+};
+const checked = { type: 'publicationChecked', published } satisfies AutosaveEvent;
+const success = { kind: 'published', revision: 1 } as const;
+
+const blank = { ...draft(''), title: '' };
+
+export const publications: Scenario[] = [
+  {
+    name: '空の原稿で確定し直しても前の公開結果を出さず、公開もしない',
+    initial: { ...start, draft: blank, lastPublish: success },
+    events: [{ ...publish, confirmed: { ...confirmed, draft: blank } }],
+    expected: { state: { lastPublish: null, publishWanted: null }, save: null },
+  },
+  {
+    name: '公開中にもう一度確定しても二重に送らない',
+    initial: start,
+    events: [publish, publish],
+    expected: { state: { status: { kind: 'publishing' } }, save: null },
+  },
+  {
+    name: '警告のない原稿に秘密情報の確認済みの印を付けない',
+    initial: start,
+    events: [{ ...publish, confirmSecrets: true }],
+    expected: { save: { kind: 'publish', confirmSecrets: undefined } },
+  },
+  {
+    name: '古いという表示を取り下げる公開は、表示が残っていれば成功と告げない',
+    initial: start,
+    events: [
+      { ...publish, clearOutdated: true },
+      lost,
+      { ...checked, published: { ...published, outdated: true } },
+    ],
+    expected: { state: { lastPublish: null, publishTrouble: { kind: 'notPublished' } } },
+  },
+  {
+    name: '公開だけが拒否されたらその理由を示して自動では送り直さない',
+    initial: start,
+    events: [publish, { type: 'failed', unknown: false, message: '権限なし' }],
+    expected: { state: { publishTrouble: { kind: 'failed', message: '権限なし' } }, save: null },
+  },
+  {
+    name: '確認後に書き足していたら古い確定で公開しない',
+    initial: start,
+    events: [{ type: 'edited', draft: draft('追記') }, publish],
+    expected: { state: { draft: draft('追記'), publishWanted: null }, save: null },
+  },
+  {
+    name: 'ほかの画面で公開先が変わったら、古い公開先で送らない',
+    initial: start,
+    events: [seen, publish],
+    expected: { state: { targetChanged: changed, target: start.target }, save: null },
+  },
+  {
+    name: '公開先を確かめ直しても、もう一度確定するまでは送らない',
+    initial: start,
+    events: [seen, { type: 'acceptTarget' }],
+    expected: { state: { target: changed, targetChanged: null }, save: null },
+  },
+  {
+    name: '公開中に読み直した版で、送った公開の結果を先取りしない',
+    initial: start,
+    events: [publish, seen],
+    expected: { state: { targetChanged: null, status: { kind: 'publishing' } }, save: null },
+  },
+  {
+    name: '秘密情報の警告を確かめたら、送り直す公開に確認済みの印を付ける',
+    initial: start,
+    events: [
+      publish,
+      { type: 'secretsFound', secrets: { findings: [], complete: false } },
+      { ...publish, confirmSecrets: true },
+    ],
+    expected: { state: { secretsFound: null }, save: { kind: 'publish', confirmSecrets: true } },
+  },
+  {
+    name: '公開を断られたあと、押し直したら前の失敗を下ろす',
+    initial: start,
+    events: [publish, { ...lost, unknown: false }, publish],
+    expected: { state: { publishTrouble: null }, save: { kind: 'publish' } },
+  },
+  {
+    name: '公開後は公開した版を表示し、次の確認でもその版を使う',
+    initial: start,
+    events: [
+      publish,
+      {
+        type: 'published',
+        note: { ...note(1, '元'), publishedRevision: 1, hasUnpublishedChanges: false },
+      },
+    ],
+    expected: {
+      state: {
+        note: { publishedRevision: 1, hasUnpublishedChanges: false },
+        target: { publishedRevision: 1 },
+        lastPublish: success,
+      },
+    },
+  },
+  {
+    name: '公開先の食い違いでは新しい公開先を示し、下書きの版は進めない',
+    initial: start,
+    events: [publish, { type: 'targetChanged', current: { ...note(4, '別の原稿'), ...changed } }],
+    expected: {
+      state: { targetChanged: changed, note: { version: 1 }, draft: draft('元') },
+      save: null,
+    },
+  },
+  {
+    name: '公開した版も読めなければ結果が分からないまま確認を終える',
+    initial: start,
+    events: [publish, lost, { type: 'publicationCheckFailed' }],
+    expected: {
+      state: { publishTrouble: { kind: 'unknown', checking: false }, lastPublish: null },
+      save: null,
+    },
+  },
+  {
+    name: '応答を失っても同じ原稿の公開を確かめられたら、未公開の変更はない',
+    initial: start,
+    events: [publish, lost, checked],
+    expected: {
+      state: {
+        note: { publishedRevision: 1, hasUnpublishedChanges: false },
+        target: { publishedRevision: 1, visibility: published.visibility },
+        publishTrouble: null,
+        lastPublish: success,
+      },
+      save: null,
+    },
+  },
+  {
+    name: '同じ原稿でも確定した公開範囲と違えば、公開したと告げずに再確認を促す',
+    initial: start,
+    events: [
+      publish,
+      lost,
+      { type: 'publicationChecked', published: { ...published, visibility: 'private' } },
+    ],
+    expected: {
+      state: {
+        targetChanged: { visibility: 'private', publishedRevision: 1 },
+        publishTrouble: { kind: 'notPublished' },
+        lastPublish: null,
+      },
+      save: null,
+    },
+  },
+  {
+    name: '確認中に保存した追記は公開した版に含めない',
+    initial: start,
+    events: [
+      publish,
+      lost,
+      { type: 'edited', draft: draft('追記') },
+      { type: 'save' },
+      { type: 'saved', current: note(2, '追記') },
+      checked,
+    ],
+    expected: {
+      state: {
+        saved: draft('追記'),
+        note: { version: 2, publishedRevision: 1, hasUnpublishedChanges: true },
+        lastPublish: success,
+      },
+    },
+  },
+];

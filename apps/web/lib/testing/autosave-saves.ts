@@ -1,0 +1,118 @@
+import type { AutosaveEvent } from '../autosave';
+import { draft, note, type Scenario, start } from './autosave-scenario';
+
+const first = draft('甲');
+const next = draft('乙');
+const edit = { type: 'edited', draft: first } as const;
+const append = { type: 'edited', draft: next } as const;
+const save = { type: 'save' } as const;
+const hidden = { type: 'hidden' } as const;
+const saved = { type: 'saved', current: note(2, '甲') } as const;
+const lost = { type: 'failed', unknown: true, message: '応答なし' } as const;
+const refused = {
+  type: 'failed',
+  unknown: false,
+  message: '要ログイン',
+  loginRequired: true,
+} as const;
+const publish: AutosaveEvent = {
+  type: 'publish',
+  confirmed: { draft: start.draft, target: start.target, audience: start.target },
+};
+const saving = [edit, save];
+const update = { kind: 'update', draft: next } as const;
+const unknown = { kind: 'unknown', checking: true, sent: start.draft } as const;
+const error = { kind: 'error', message: '要ログイン', loginRequired: true } as const;
+
+function sequence(name: string, events: AutosaveEvent[], expected: Scenario['expected']): Scenario {
+  return { name, initial: start, events, expected };
+}
+
+export const saves: Scenario[] = [
+  sequence('入力だけなら離れる前に確認する', [edit], { label: 'unsaved', confirmLeave: true }),
+  sequence('未入力で離れるときは確認しない', [], { label: 'saved', confirmLeave: false }),
+  ...[
+    { uploading: 1, failed: 0 },
+    { uploading: 0, failed: 1 },
+  ].map((attachments) => ({
+    name: attachments.uploading ? '添付を送信中' : '添付の送信に失敗',
+    initial: start,
+    events: [],
+    attachments,
+    expected: { confirmLeave: true },
+  })),
+  sequence('保存の応答までは保存中', saving, { label: 'saving', confirmLeave: true }),
+  sequence('公開の応答までは公開中', [publish], { label: 'publishing', confirmLeave: true }),
+  sequence('保存した時刻はサーバーの応答に従う', [...saving, saved], {
+    state: { lastSavedAt: saved.current.updatedAt, saved: first },
+    label: 'saved',
+  }),
+  sequence('同じ入力を映し直しても失敗を取り下げない', [...saving, refused, edit], {
+    state: { status: error, updatesInDoubt: [] },
+    label: 'failed',
+  }),
+  sequence('書き始めれば保存の失敗を取り下げる', [...saving, refused, append], {
+    label: 'unsaved',
+  }),
+  sequence(
+    '保存待ちでの公開が失敗したら予約を取り消す',
+    [edit, { ...publish, confirmed: { ...publish.confirmed, draft: first } }, refused],
+    { state: { publishWanted: null, status: error } },
+  ),
+  sequence('二度応答を失っても同じ原稿は一つだけ覚える', [...saving, lost, save, lost], {
+    state: { updatesInDoubt: [first] },
+  }),
+  sequence('別の原稿も応答を失ったら両方残す', [...saving, lost, append, save, lost], {
+    state: { updatesInDoubt: [first, next] },
+  }),
+  sequence('裏に回ったら未送信の入力を送る', [edit, hidden], {
+    save: { kind: 'update', draft: first },
+  }),
+  sequence('入力がなければ裏に回っても保存しない', [hidden], { save: null }),
+  sequence('保存中に追記がなければ送信を急がない', [...saving, hidden], {
+    state: { status: { flush: false } },
+    save: null,
+  }),
+  ...[save, hidden].flatMap((event) => [
+    sequence(`${event.type} で保存後すぐ追記を送る`, [...saving, append, event, saved], {
+      save: { ...update, version: 2 },
+    }),
+    sequence(
+      `${event.type} で公開の応答を失ったら追記の保存を優先する`,
+      [publish, append, event, lost],
+      { state: { publishTrouble: { ...unknown, checking: false } }, save: update },
+    ),
+  ]),
+  sequence('公開中に追記がなければ裏に回っても結果を確認する', [publish, hidden, lost], {
+    state: { publishTrouble: unknown },
+    save: { kind: 'check', id: 'n1' },
+  }),
+  sequence('結果が不明な公開は書き始めても確認を続ける', [publish, lost, edit], {
+    state: { publishTrouble: unknown },
+  }),
+  sequence('拒否された公開は書き始めれば下ろす', [publish, refused, edit], {
+    state: { publishTrouble: null },
+  }),
+  sequence(
+    '保存の競合で自動送信を止める',
+    [...saving, { type: 'conflicted', current: note(2, '他') }],
+    { label: 'stopped', save: null },
+  ),
+  sequence('公開の競合でも選択を待つ', [publish, { type: 'conflicted', current: note(2, '他') }], {
+    label: 'stopped',
+    save: null,
+  }),
+  ...(
+    [
+      saved,
+      { type: 'created', current: note(1, '甲') },
+      { type: 'conflicted', current: note(2, '他') },
+      lost,
+    ] satisfies AutosaveEvent[]
+  ).map((event) =>
+    sequence(`送信していないときの ${event.type} は無視する`, [edit, event], {
+      state: { draft: first, saved: start.saved, status: { kind: 'idle' } },
+      save: null,
+    }),
+  ),
+];

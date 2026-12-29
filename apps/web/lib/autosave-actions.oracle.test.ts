@@ -1,0 +1,66 @@
+import { differs, oracleProperty, pass } from '@tanstack/oracles';
+import { confirmLeave, statusLabel, transition } from './autosave';
+import { conflicts } from './testing/autosave-conflicts';
+import { publications } from './testing/autosave-publication';
+import { saves } from './testing/autosave-saves';
+import type { Scenario } from './testing/autosave-scenario';
+
+const checkpoint = '操作後';
+
+// 指定した項目だけを観測する。配列は件数と順序も含めて比べる。
+function select(actual: unknown, expected: unknown): unknown {
+  if (!actual || !expected || typeof actual !== 'object' || typeof expected !== 'object')
+    return actual;
+  if (Array.isArray(expected)) return actual;
+  return Object.fromEntries(
+    Object.entries(expected).map(([key, value]) => [key, select(Reflect.get(actual, key), value)]),
+  );
+}
+
+function run({ initial, events, attachments, expected }: Scenario) {
+  let result: ReturnType<typeof transition> = { state: initial, save: null };
+  for (const event of events) result = transition(result.state, event);
+  return select(
+    {
+      ...result,
+      label: statusLabel(result.state),
+      confirmLeave: confirmLeave(result.state, attachments ?? { uploading: 0, failed: 0 }),
+    },
+    expected,
+  );
+}
+
+oracleProperty({
+  id: 'autosave-actions',
+  owns: [
+    'lib/autosave.ts#transition',
+    'lib/autosave.ts#statusLabel',
+    'lib/autosave.ts#confirmLeave',
+  ],
+  law: {
+    statement: '各操作のあとに原稿、表示、次に送る要求が利用者の選択と一致する',
+    authority: 'autosave.ts の操作ごとの約束と autosave.test.ts',
+    limits: '列挙した操作列の最後の手で指定した項目。サーバーと画面部品は含まない。',
+  },
+  histories: [...saves, ...conflicts, ...publications],
+  label: ({ name }) => name,
+  model: ({ expected }) => expected,
+  driver: (scenario, observe) => {
+    let result: unknown;
+    try {
+      result = run(scenario);
+    } catch (error) {
+      result = { threw: String(error) };
+    }
+    observe(checkpoint, result);
+  },
+  check: (_, trace, expected) => differs(checkpoint, '操作結果', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '未保存のままタブを閉じても確認しない',
+      history: { enumerated: '入力だけなら離れる前に確認する' },
+      law: '操作結果',
+      corrupt: () => [{ checkpoint, value: { label: 'unsaved', confirmLeave: false } }],
+    },
+  ],
+});

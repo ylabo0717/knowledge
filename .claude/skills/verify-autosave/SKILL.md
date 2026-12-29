@@ -10,7 +10,7 @@ description: 書く画面の自動保存と公開（apps/web/lib/autosave.ts の
 
 ## 確かめている約束
 
-`apps/web/lib/autosave.oracle.test.ts` の `LAWS` が正本。
+`apps/web/lib/autosave.oracle.test.ts` の `LAWS` が、順番をすべてたどる検査の正本。
 
 | 名前                         | 約束                                                                                                                                   | 破れたときの害                                                           |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -49,10 +49,20 @@ git diff --stat 59cf7f0 -- apps/web/lib/autosave.ts apps/web/lib/co-editing.ts a
 
 同期したコミットは、変わったコードを `autosave-world.ts` が表していると確かめてから進める。走らせて通っただけでは進めない。
 
+## 操作ごとに確かめること
+
+`apps/web/lib/autosave-actions.oracle.test.ts` は、全探索では区別しない操作後の状態や次の要求も照合する。`apps/web/lib/testing/` に、開始時の状態、操作列、最後に期待する項目をセットで置く。
+
+- `autosave-saves.ts` は離れるときの保存と確認、保存中の追記、応答を失った更新を調べる。
+- `autosave-conflicts.ts` は競合した原稿の退避、上書き、読み込み中の追記、編集の引き継ぎを調べる。
+- `autosave-publication.ts` は公開先の再確認、秘密情報の警告、応答を失った後にどの版を公開済みと示せるかを調べる。
+
+操作の途中でも守るべき約束は、その手を最後にした例を足す。期待する値は仕様から決め、実装の戻り値から作らない。画面で押せなくても、遅れて届いた応答や二重の要求を状態遷移が無視することも調べる。
+
 ## 走らせる
 
 ```bash
-pnpm --filter @knowledge/web exec vitest run lib/autosave.oracle.test.ts
+pnpm --filter @knowledge/web exec vitest run lib/autosave.oracle.test.ts lib/autosave-actions.oracle.test.ts
 ```
 
 10 秒ほどで終わり、すべて通れば正常。`pnpm test` と CI にも含まれる。乱数は使わないので、結果は毎回同じになる。
@@ -70,7 +80,16 @@ pnpm --filter @knowledge/web exec vitest run lib/autosave.oracle.test.ts
 pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts --source lib/autosave.ts --diff-base origin/main --seed 1 --out /tmp/autosave-gaps
 ```
 
-`gap` の行が、見つけられなかった誤り。読み方は [formal-verification](../formal-verification/SKILL.md) の 4。ここでは、足りない手は `moves`、手数は `depth`、内容は `CONTENTS`、照合に渡す事実は `Fact` に足す。下の「範囲外」の処理と、約束に関わらない変更は、`autosave.test.ts` で確かめる。
+`gap` の行が、見つけられなかった誤り。読み方は [formal-verification](../formal-verification/SKILL.md) の 4。順番をたどる検査では、足りない手は `moves`、手数は `depth`、内容は `CONTENTS`、照合に渡す事実は `Fact` に足す。下の「範囲外」の処理と、約束に関わらない変更は、`autosave.test.ts` で確かめる。
+
+検査だけを変えたときは `--diff-base origin/main` を外して全体を調べる。前後の `results.json` の `results` を `key` で対応させ、見逃しが `killed` になったかを確かめる。対象外への移動は検出に数えない。
+
+### 競合を解いたときに残る見逃し
+
+次の代入を消す変異は、操作の順番をたどる検査で `not-judged` と出る。今の探索範囲では、代入を消しても返す状態と要求は同じ。競合に入る経路や保存の始め方を変えたら、この前提をもう一度確かめる。
+
+- `overwrite` の `status: IDLE`。続けて呼ぶ `startSave` が、送るときは保存中、送らないときは待機中にする。
+- `loadLatest` の `publishWanted: null`。競合に入るときに公開予約を消す。新規作成の応答で競合に入る場合は、まだ公開を予約できない。競合中も新しい公開予約は受け付けない。
 
 ## 結果の読み方
 
@@ -105,12 +124,12 @@ pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle
 1. 新しいイベントを足したら、`Move` と `happen` に手を足し、使う場面の `moves` に入れる。画面でその操作ができない状態では `null` を返す。
 2. 新しい要求を足したら、`apply` で通信に載せ、答えを `receive` か `happen` に書く。答えは API の側のコードから写し、`autosave.ts` の期待から逆算しない。
 3. 約束を変えるなら、`LAWS`・対応する `calibration`・上の表を、同じプルリクエストで直す。約束を足すときも `calibration` を 1 件足し、落ちることを確かめる。
-4. `autosave-world.ts` では良し悪しを判断しない。判断は `LAWS` だけに書く。
+4. `autosave-world.ts` では良し悪しを判断しない。順番をたどる検査の判断は `LAWS` だけに書く。
 5. `depth` を深くしたら時間を測り、1 つの場面を 1 秒以内に収める。深い所を調べたいときは、`prefix` で途中から始める。
 
 この検証が、確かめないまま入った変更でコードとずれたときは、pstack の `/pstack:maintain-formal-verification-skill` で合わせ直す。
 
-## 範囲外
+## 順番の全探索の範囲外
 
 - 手数と内容は有限。`depth` より長い順番と、`CONTENTS` にない内容は調べていない。場面をまたぐ組み合わせ（交代で書きながら公開するなど）も調べていない。
 - 画面 1 つから見る。ほかの画面とほかの人は、サーバーに書くだけの相手として動く。
