@@ -7,7 +7,8 @@ import {
 import type { EditorState, TransactionSpec } from '@codemirror/state';
 import { TEMPLATE_TAG, withLf } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
-import type { ApiClient } from './api';
+import type { ApiClient, OwnNote } from './api';
+import { sameTags } from './autosave';
 import { draftHeading } from './draft-display';
 import { belowTable, blockPadding, includesQuery, insertTriggerAt } from './markdown-commands';
 import { type NoteWords, newNotePath } from './note-display';
@@ -64,7 +65,7 @@ export function ownTemplateSource(
                   completion: {
                     label: t('template.label', { title: text }),
                     detail: t('template.mine'),
-                    apply: insertTemplate(api, note.id, report, t),
+                    apply: insertTemplate(api, note, report, t),
                   },
                   names: ALIASES,
                 };
@@ -90,11 +91,14 @@ const createTemplate = (t: Words<'BodyEditor'>): Completion => ({
   },
 });
 
-/** 選んだひな形の下書きを読んで入れる。読んでいる間に打った行や、読み取り専用になった本文は変えない */
+/**
+ * 一覧で選んだひな形と下書きの ID・版・題・タグが一致するときだけ、下書きの本文を入れる。
+ * 読んでいる間に打った行や、読み取り専用になった本文は変えない
+ */
 const insertTemplate =
   (
     api: TemplateApi,
-    id: string,
+    selected: Pick<OwnNote, 'id' | 'version' | 'title' | 'tags'>,
     report: (failure: string | null) => void,
     t: Words<'BodyEditor'>,
   ): Completion['apply'] =>
@@ -102,8 +106,8 @@ const insertTemplate =
     const line = view.state.doc.lineAt(from).text;
     closeCompletion(view);
     void api.notes
-      .getDraft({ id })
-      .then(({ markdown }) => {
+      .getDraft({ id: selected.id })
+      .then((draft) => {
         // 作り直されて画面から消えたエディターには入れない
         if (!view.dom.isConnected) return;
         const { state } = view;
@@ -112,8 +116,18 @@ const insertTemplate =
           report(t('template.bodyChanged'));
           return;
         }
+        // 一覧を読んでから、選んだひな形の下書きが届くまでに、別の画面で同じノートが別の用途に書き換わることがある。
+        if (
+          draft.id !== selected.id ||
+          draft.version !== selected.version ||
+          draft.title !== selected.title ||
+          !sameTags(draft.tags, selected.tags)
+        ) {
+          report(t('template.changed', { title: completion.label }));
+          return;
+        }
         view.dispatch({
-          ...insertTemplateSpec(state, markdown, from, to),
+          ...insertTemplateSpec(state, draft.markdown, from, to),
           annotations: pickedCompletion.of(completion),
         });
         report(null);
@@ -128,7 +142,10 @@ export function insertTemplateSpec(
   from: number,
   to: number,
 ): TransactionSpec {
-  const text = withLf(body).trim();
+  // コードの字下げと改行を表す行末の空白は残し、前後の空行だけを除く。
+  const lines = withLf(body).split('\n');
+  const hasText = (line: string) => /[^ \t]/.test(line);
+  const text = lines.slice(lines.findIndex(hasText), lines.findLastIndex(hasText) + 1).join('\n');
   const { before, after } = blockPadding(state, from, to);
   const blank = text.indexOf('\n\n');
   const below = blank === -1 ? belowTable(text) : '';

@@ -859,6 +859,12 @@ export function MarkdownEditor({
               ? t('singleColumn')
               : `${endSentence(t(offerHost.offer.kind))} ${t('restoreHint', { kind: offerHost.offer.kind })}`)}
       </p>
+      {/* 長い原稿の末尾まで移動せずに読めるよう、警告は本文の前に置く。題に切れ目のない長い語があっても枠内で折り返す。 */}
+      {insertErrors.length > 0 && (
+        <p role="alert" className="wrap-anywhere text-danger">
+          {insertErrors.join(' ')}
+        </p>
+      )}
       <div ref={area} className="flex items-start gap-3">
         <div className="relative min-w-0 flex-1">
           <AgentText label={name} value={doc} onAgentChange={agentChange}>
@@ -996,11 +1002,6 @@ export function MarkdownEditor({
             </li>
           ))}
         </ul>
-      )}
-      {insertErrors.length > 0 && (
-        <p role="alert" className="text-danger">
-          {insertErrors.join(' ')}
-        </p>
       )}
     </>
   );

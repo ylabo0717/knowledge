@@ -1,0 +1,55 @@
+import { CompletionContext } from '@codemirror/autocomplete';
+import type { TransactionSpec } from '@codemirror/state';
+import type { EditorView } from '@codemirror/view';
+import { vi } from 'vitest';
+import { jaNoteWords, wordsIn } from '../../i18n/testing';
+import { ownTemplateSource, type TemplateApi } from '../own-templates';
+import { stateOf } from './marked-state';
+
+/** 自分のノートのうち、タグ「ひな形」の付いたものとして templates を返す API */
+export function apiWith(
+  templates: {
+    id: string;
+    title: string;
+    version?: number;
+    tags?: string[];
+    provisionalTitle?: string | null;
+  }[],
+) {
+  const list = vi.fn(async () => ({
+    notes: templates.map((t) => ({ provisionalTitle: null, version: 0, tags: ['ひな形'], ...t })),
+    nextCursor: null,
+  }));
+  return { list, api: { me: { notes: { list } }, notes: {} } as unknown as TemplateApi };
+}
+
+/** 候補を出した本文 input で最初の候補を選ぶ。ひな形の本文は draft が届いたら入る */
+export async function pick(
+  input: string,
+  templates: Parameters<typeof apiWith>[0],
+  draft?: unknown,
+) {
+  const { api } = apiWith(templates);
+  const getDraft = vi.fn((_input: { id: string }) => draft);
+  Object.assign(api.notes, { getDraft });
+  const report = vi.fn();
+  const editor = {
+    state: stateOf(input),
+    dom: { isConnected: true },
+    dispatch(spec: TransactionSpec) {
+      editor.state = editor.state.update(spec).state;
+    },
+  };
+  const source = ownTemplateSource(api, {
+    editingId: () => null,
+    report,
+    words: jaNoteWords,
+    t: wordsIn('BodyEditor'),
+  });
+  const { head } = editor.state.selection.main;
+  const result = await source(new CompletionContext(editor.state, head, false));
+  const option = result?.options[0];
+  if (!result || typeof option?.apply !== 'function') throw new Error('選べる候補がない');
+  option.apply(editor as unknown as EditorView, option, result.from, head);
+  return { editor, getDraft, report };
+}
