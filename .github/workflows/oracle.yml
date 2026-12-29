@@ -27,6 +27,7 @@ jobs:
   gaps:
     name: 変異検査 (${{ matrix.package }})
     runs-on: ubuntu-26.04-arm
+    # 変更行の変異ごとに検査をやり直す分、通常のテストより長く待つ。
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -38,17 +39,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # PR のマージ結果と、その時点でのマージ先（第 1 親）を比べるために親まで取る。
           fetch-depth: 2
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      # oracle-gaps は見逃しがあっても成功する。見逃しの判定には results.json が必要。
       - name: 実装に入れた誤りを検出できるか調べる
         working-directory: ${{ matrix.package }}
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
           CONFIG: ${{ matrix.config }}
         run: |
           scope=()
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            scope=(--diff-base "${BASE:?}")
+            scope=(--diff-base HEAD^1)
           fi
           pnpm exec oracle-gaps --package . --config "$CONFIG" "${scope[@]}" \
             --seed 1 --out "$RUNNER_TEMP/oracle"

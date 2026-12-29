@@ -253,6 +253,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # マージ前に変更行を調べる。main に入った後で同じ変異をもう一度試す費用を省く。
   oracle:
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     uses: ./.github/workflows/oracle.yml # zizmor: ignore[self-repository]
