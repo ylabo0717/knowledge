@@ -815,6 +815,56 @@ describe('GET /search', () => {
     expect(await found()).toEqual([[], [], []]);
   });
 
+  it('共同編集者を外すと、索引の更新前から全文・意味・ブックマークの検索に出なくなる', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const bob = s.user('bob').token();
+    const content = (label: string) => ({
+      title: '実行の手順',
+      markdown: `${label}の重複を防ぐため、印を付けてから再実行する。`,
+    });
+    const id = await s.createNote(alice, { ...content('限定資料'), visibility: 'restricted' });
+    const keep = await s.createNote(alice, content('公開資料'));
+    const unmarked = await s.createNote(alice, content('別の資料'));
+    const change = async (method: 'PUT' | 'DELETE') => {
+      const res = await s.app.request(`/api/v1/notes/${id}/co-editors/bob`, {
+        method,
+        headers: { authorization: alice, 'content-type': 'application/json' },
+        ...(method === 'PUT' && { body: JSON.stringify({ publishedRevision: 1 }) }),
+      });
+      expect(res.status).toBe(200);
+    };
+    await change('PUT');
+    await s.deliver();
+    await s.embed();
+    await s.bookmark(id, bob);
+    await s.bookmark(keep, bob);
+
+    // 同じ話題の別の語で探し、全文検索への切り替えだけで通らないようにする。
+    const check = async (bookmarked: string[]) => {
+      for (const scope of ['all', 'bookmarks']) {
+        const ids = (scope === 'all' ? [...bookmarked, unmarked] : bookmarked).toSorted();
+        const fulltext = await s.searchFor({ q: '重複', scope }, bob);
+        expect(idsOf(fulltext).toSorted()).toEqual(ids);
+        const hybrid = await s.searchFor({ q: '二重に処理しない', match: 'hybrid', scope }, bob);
+        expect(hybrid.semanticSearch).toBe('searched');
+        expect(idsOf(hybrid).toSorted()).toEqual(ids);
+        expect(hybrid.results.every((r) => r.foundBy === 'semantic')).toBe(true);
+        for (const page of [fulltext, hybrid]) {
+          for (const result of page.results) {
+            expect(result.excerpt.includes('限定資料')).toBe(result.id === id);
+          }
+        }
+      }
+    };
+    await check([id, keep]);
+    await change('DELETE');
+    await check([keep]);
+    await s.deliver();
+    await s.embed();
+    await check([keep]);
+  });
+
   it('索引が古く公開のままでも、ノートのいまの状態で読めないノートは返さない', async () => {
     const s = setup();
     const alice = s.user('alice');
