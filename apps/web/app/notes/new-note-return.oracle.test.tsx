@@ -13,15 +13,22 @@ vi.mock('next/navigation', () => ({
   useRouter: () => router,
   usePathname: () => window.location.pathname,
 }));
+const preview = vi.hoisted(() => vi.fn());
 const api = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   getDraft: vi.fn(),
   trash: vi.fn(),
+  publish: vi.fn(),
 }));
 vi.mock('../../lib/api', async (original) => ({
   ...(await original<typeof import('../../lib/api')>()),
-  browserApi: { notes: api, me: { get: async () => ({ id: 'u' }) } },
+  browserApi: {
+    recordUsage: async () => {},
+    preview,
+    notes: api,
+    me: { get: async () => ({ id: 'u' }) },
+  },
 }));
 
 import { WithMessages } from '../../i18n/testing';
@@ -890,6 +897,83 @@ oracleProperty({
       history: { enumerated: 'public・通信断' },
       law: '復旧と原稿',
       corrupt: change(RETRY, { 本文: '' }),
+    },
+  ],
+});
+
+const CONFIRM = '初回の公開';
+oracleProperty({
+  id: 'editor-confirm',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '公開先に応じて確定の操作を区別し、確認を開くだけでは公開しない。秘密情報を最後まで検査できなければ原稿と確認の両方で警告し、古いタスクのリンクでは一覧への案内を出す。',
+    authority:
+      'publish-dialog.test.tsx の初回の確定と秘密情報の警告、edit-position.ts のタスクの版照合',
+    limits: '本人の未公開ノート。公開先を変更せず、プレビューを取得できない場合の確定前まで。',
+  },
+  histories: editorAudiences.flatMap((visibility) =>
+    [false, true].flatMap((warning) =>
+      [false, true].map((stale) => ({ visibility, warning, stale })),
+    ),
+  ),
+  label: ({ visibility, warning, stale }) => `${visibility}・警告${warning}・古い行${stale}`,
+  model: ({ visibility, warning, stale }) => ({
+    注意: warning,
+    再確認: warning,
+    確定: (warning ? '確認して' : '') + (visibility === 'private' ? '非公開で確定' : '全員に公開'),
+    タスク: stale,
+    プレビュー失敗: true,
+    公開要求: 0,
+  }),
+  driver: async ({ visibility, warning, stale }, observe) => {
+    const { render, close } = page();
+    const note = {
+      ...BLANK,
+      id: `n-${++notes}`,
+      visibility,
+      title: '手順書',
+      markdown: '- [ ] 確認',
+      secrets: { findings: [], complete: !warning },
+    };
+    api.publish.mockReset();
+    preview.mockReset().mockRejectedValue(new Error('offline'));
+    let result: unknown;
+    try {
+      window.history.replaceState(null, '', `/notes/${note.id}/edit#task-${stale ? 0 : 1}-1`);
+      await render(true, 'u', note);
+      const warned = (area: Element | null) =>
+        area?.textContent.includes('最後まで確認できませんでした') ?? false;
+      const 注意 = warned(document.querySelector('[role=note]'));
+      const タスク = !!document.querySelector('[role=alert] a[href="/me/notes/tasks"]');
+      await pressEditorButton('公開設定へ');
+      const dialog = document.querySelector('[role=dialog]');
+      result = {
+        注意,
+        タスク,
+        再確認: warned(dialog),
+        確定: [...document.querySelectorAll('[role=dialog] button')]
+          .map((button) => button.textContent)
+          .filter((text) => /全員に公開$|非公開で確定$/.test(text))
+          .join('、'),
+        プレビュー失敗: dialog?.textContent.includes('通信状況を確認して'),
+        公開要求: api.publish.mock.calls.length,
+      };
+    } catch (error) {
+      result = { 例外: String(error) };
+    } finally {
+      await close();
+    }
+    observe(CONFIRM, result);
+  },
+  check: (_, trace, expected) =>
+    differs(CONFIRM, '公開前の表示', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '確認時に警告を省く',
+      history: { enumerated: 'public・警告true・古い行false' },
+      law: '公開前の表示',
+      corrupt: change(CONFIRM, { 再確認: false }),
     },
   ],
 });
