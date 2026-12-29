@@ -11,9 +11,24 @@ const conflict: AutosaveState = {
 };
 const fork: AutosaveEvent = { type: 'fork', key: '別の下書き' };
 const forked: AutosaveEvent = { type: 'forked', current: { ...note(1, '手元'), id: 'copy' } };
+const lost: AutosaveEvent = { type: 'forkFailed', message: '切断', unknown: true };
+const denied: AutosaveEvent = {
+  type: 'forkFailed',
+  message: 'ログインしてください',
+  unknown: false,
+  loginRequired: true,
+};
+const append: AutosaveEvent = { type: 'edited', draft: draft('追記') };
+const retry: AutosaveEvent = { type: 'fork', key: '別の鍵' };
+const again: AutosaveEvent = { type: 'fork', key: '新しい鍵' };
+const changed: AutosaveEvent = { type: 'forked', current: { ...note(2, '別の内容'), id: 'copy' } };
+const oldReply: AutosaveEvent = { type: 'forked', current: { ...latest, id: 'old-copy' } };
 const load: AutosaveEvent = { type: 'loadLatest', since: mine, current: latest };
 const overwrite: AutosaveEvent = { type: 'overwrite' };
-const sending = { kind: 'conflict', fork: { kind: 'sending', sent: mine } } as const;
+const sending = {
+  kind: 'conflict',
+  fork: { kind: 'sending', sent: mine, creation: { key: fork.key } },
+} as const;
 const stored = { kind: 'conflict', fork: { kind: 'done', id: 'copy', draft: mine } } as const;
 const shown: AutosaveEvent = { type: 'shownAgain', since: start.note, current: latest };
 const waiting: AutosaveState = {
@@ -35,7 +50,7 @@ export const conflicts: Scenario[] = [
       save: { kind: 'fork', key: fork.key, draft: mine, visibility: 'private' },
     },
   },
-  ...[fork, overwrite, load].map((event) => ({
+  ...[retry, overwrite, load].map((event) => ({
     name: `退避の応答を待つ間は原稿を残して ${event.type} を止める`,
     initial: conflict,
     events: [fork, event],
@@ -44,17 +59,20 @@ export const conflicts: Scenario[] = [
   {
     name: '退避できた原稿を二重に送らない',
     initial: conflict,
-    events: [fork, forked, { type: 'fork', key: '二度目' }],
+    events: [fork, forked, retry],
     expected: { state: { draft: mine, status: stored }, save: null },
   },
   {
     name: '退避の応答が途切れたら失敗を知らせて原稿を残す',
     initial: conflict,
-    events: [fork, { type: 'forkFailed', message: '切断', unknown: true }],
+    events: [fork, lost],
     expected: {
       state: {
         draft: mine,
-        status: { kind: 'conflict', fork: { kind: 'failed', message: '切断' } },
+        status: {
+          kind: 'conflict',
+          fork: { kind: 'failed', message: '切断', creation: { key: fork.key, inDoubt: mine } },
+        },
       },
       save: null,
     },
@@ -62,17 +80,84 @@ export const conflicts: Scenario[] = [
   {
     name: '退避の応答を失ってから追記しても、同じ鍵で元の原稿を送り直す',
     initial: conflict,
-    events: [
-      fork,
-      { type: 'forkFailed', message: '切断', unknown: true },
-      { type: 'edited', draft: draft('追記') },
-      { type: 'fork', key: '別の鍵' },
-    ],
+    events: [fork, lost, append, retry],
     expected: {
-      state: { draft: draft('追記') },
+      state: { draft: append.draft },
       save: { kind: 'fork', key: fork.key, draft: mine },
     },
   },
+  {
+    name: 'ログインが切れて退避を断られたら、再ログインを求めて原稿を残す',
+    initial: conflict,
+    events: [fork, denied],
+    expected: {
+      state: {
+        draft: mine,
+        status: {
+          kind: 'conflict',
+          fork: { kind: 'failed', loginRequired: true, creation: { key: fork.key, inDoubt: null } },
+        },
+      },
+      save: null,
+    },
+  },
+  {
+    name: '断られた退避は同じ鍵で追記後の原稿を送る',
+    initial: conflict,
+    events: [fork, denied, append, retry],
+    expected: { save: { kind: 'fork', key: fork.key, draft: append.draft } },
+  },
+  {
+    name: '退避の結果が分からないまま再送を断られても、追記前の原稿を同じ鍵で送る',
+    initial: conflict,
+    events: [fork, lost, retry, denied, append, again],
+    expected: {
+      state: { draft: append.draft },
+      save: { kind: 'fork', key: fork.key, draft: mine },
+    },
+  },
+  {
+    name: '送り直した原稿を残せたあと、追記した分は新しい鍵で退避する',
+    initial: conflict,
+    events: [fork, lost, append, retry, forked, again],
+    expected: { save: { kind: 'fork', key: again.key, draft: append.draft } },
+  },
+  {
+    name: '送り直した退避先が書き換わっていれば、残せたことにせず原稿と退避先を示す',
+    initial: conflict,
+    events: [fork, lost, retry, changed],
+    expected: {
+      state: { draft: mine, status: { kind: 'conflict', fork: { kind: 'changed', id: 'copy' } } },
+      confirmLeave: true,
+      save: null,
+    },
+  },
+  {
+    name: '書き換わった退避先には送らず、新しい鍵で手元の原稿を残す',
+    initial: conflict,
+    events: [fork, lost, retry, changed, again],
+    expected: { save: { kind: 'fork', key: again.key, draft: mine } },
+  },
+  ...[fork, oldReply, lost].map<Scenario>((event) => ({
+    name: `競合を解いたあとに届いた ${event.type} で読み込んだ原稿を変えない`,
+    initial: conflict,
+    events: [load, event],
+    expected: { state: { draft: draft('最新'), status: { kind: 'idle' } }, save: null },
+  })),
+  ...[oldReply, lost].flatMap<Scenario>((event) => [
+    {
+      name: `まだ退避を送っていなければ ${event.type} を無視する`,
+      initial: conflict,
+      events: [event],
+      expected: { state: { draft: mine, status: conflict.status }, save: null },
+    },
+    {
+      name: `退避が終わってから届いた ${event.type} で退避先を変えない`,
+      initial: conflict,
+      events: [fork, forked, event],
+      expected: { state: { draft: mine, status: stored }, save: null },
+    },
+  ]),
   {
     name: '上書きには競合先の版番号と手元の原稿を使う',
     initial: conflict,
