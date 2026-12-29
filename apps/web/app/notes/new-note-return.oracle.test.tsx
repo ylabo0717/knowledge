@@ -323,6 +323,161 @@ oracleProperty({
   ],
 });
 
+const endings = [
+  '手を止める',
+  'Ctrl+S',
+  '非表示',
+  '変換を確定',
+  '変換中に欄を離れる',
+  '変換中に非表示',
+] as const;
+const titleHistories = endings.flatMap((end) => [false, true].map((started) => ({ started, end })));
+const SEND = '新規作成の要求';
+
+async function typeTitle({ started, end }: (typeof titleHistories)[number]) {
+  vi.useFakeTimers();
+  const { render, close } = page();
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const id = `n-${++notes}`;
+  let saved = { ...BLANK, id };
+  api.create.mockReset().mockImplementation(async ({ body }) => {
+    saved = { ...saved, ...body };
+    return saved;
+  });
+  api.update.mockReset().mockImplementation(async ({ body }) => {
+    saved = { ...saved, ...body, version: saved.version + 1 };
+    return saved;
+  });
+  api.getDraft.mockReset().mockImplementation(async () => saved);
+  const advance = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+  try {
+    window.history.replaceState(null, '', '/notes/new');
+    await render(true);
+    const title = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]');
+    if (!title) throw new Error('題の欄がない');
+    await act(async () => title.focus());
+    const input = (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+          title,
+          value,
+        );
+        title.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    const dispatch = (event: Event) =>
+      act(async () => {
+        title.dispatchEvent(event);
+      });
+    if (started) {
+      await input('申');
+      await advance(1000);
+    } else {
+      await advance(10000);
+    }
+    if (end.startsWith('変換')) {
+      await dispatch(new CompositionEvent('compositionstart', { bubbles: true }));
+      await input('申請しょ');
+      await advance(10000);
+    } else {
+      await input('申請書');
+      await advance(1499);
+    }
+    const early = api.create.mock.calls.length;
+    switch (end) {
+      case '手を止める':
+        await advance(1);
+        break;
+      case 'Ctrl+S':
+        await dispatch(
+          new KeyboardEvent('keydown', {
+            key: 's',
+            code: 'KeyS',
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        break;
+      case '非表示':
+      case '変換中に非表示':
+        visibility.mockReturnValue('hidden');
+        await act(async () => {
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        break;
+      case '変換を確定':
+        await input('申請書');
+        await dispatch(new CompositionEvent('compositionend', { bubbles: true }));
+        await advance(0);
+        break;
+      case '変換中に欄を離れる':
+        await input('申請書');
+        await act(async () => title.blur());
+        await advance(0);
+        break;
+    }
+    return {
+      早すぎる送信: early,
+      作成: api.create.mock.calls.map(([request, options]) => ({
+        題: request.body.title,
+        鍵あり: Boolean(request.headers['idempotency-key']),
+        keepalive: options.context.keepalive,
+      })),
+      更新: api.update.mock.calls.length,
+    };
+  } finally {
+    try {
+      await close();
+    } finally {
+      visibility.mockRestore();
+      vi.useRealTimers();
+    }
+  }
+}
+
+oracleProperty({
+  id: 'new-note-title-save',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '新しいノートは、開いてからの時間にかかわらず最後に題を打ってから 1.5 秒後に保存する。変換中は入力から 10 秒たっても待ち、確定か欄を離れた時点で送る。Ctrl+S や非表示ではすぐに送る。作成の鍵を付けて一度だけ作り、非表示では keepalive を指定する。',
+    authority:
+      'note-editor.test.tsx の「書いている間の自動保存」と autosave.ts の AUTOSAVE_MAX_WAIT_MS のコメント',
+    limits: '短い題の最初の作成要求まで。本文の変換、大きい原稿、通信失敗は含めない。',
+  },
+  histories: titleHistories,
+  label: ({ started, end }) => `${started ? '入力途中' : '開いて10秒後に書き始め'}・${end}`,
+  driver: async (history, observe) => {
+    let result: unknown;
+    try {
+      result = await typeTitle(history);
+    } catch (error) {
+      result = { 例外: String(error) };
+    }
+    observe(SEND, result);
+  },
+  model: ({ end }) => ({
+    早すぎる送信: 0,
+    作成: [
+      {
+        題: end === '変換中に非表示' ? '申請しょ' : '申請書',
+        鍵あり: true,
+        keepalive: end === '非表示' || end === '変換中に非表示',
+      },
+    ],
+    更新: 0,
+  }),
+  check: (_, trace, expected) => differs(SEND, '送る時点と内容', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '変換中に直前の入力を送る',
+      history: { enumerated: '入力途中・変換を確定' },
+      law: '送る時点と内容',
+      corrupt: change(SEND, { 早すぎる送信: 1 }),
+    },
+  ],
+});
+
 oracleProperty({
   id: 'new-note-return',
   owns: [
