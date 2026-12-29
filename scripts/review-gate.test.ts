@@ -47,6 +47,8 @@ const run = (args: string[], input = '', extraEnv: Record<string, string> = {}) 
     env: {
       ...env,
       CLAUDECODE: '1',
+      CODEX_THREAD_ID: '',
+      CODEX_SESSION_ID: '',
       PATH: `${join(dir, 'bin')}${delimiter}${env.PATH}`,
       ...extraEnv,
     },
@@ -188,9 +190,26 @@ it('プルリクエストの有無がわからないときは止める', () => {
   expect(push().status).toBe(1);
 });
 
-it('Claude Code の外からの push とブランチの削除は止めない', () => {
+it.each(['CODEX_THREAD_ID', 'CODEX_SESSION_ID'])(
+  'Codex（%s）は記録がそろうまで push を止める',
+  (key) => {
+    const codex = { CLAUDECODE: '', [key]: 'test' };
+    commit('a.ts', 'export const a = 2;\n');
+    const result = push(codex);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('AGENTS.md');
+    expect(result.stderr).toContain('code-review');
+    recordCodeReviews();
+    expect(push(codex).status).toBe(0);
+    fakeGh(1);
+    commit('a.ts', 'export const a = 3;\n');
+    expect(push(codex).status).toBe(1);
+  },
+);
+
+it('人が手で行う push とブランチの削除は止めない', () => {
   commit('a.ts', 'export const a = 2;\n');
-  expect(push({ CLAUDECODE: '' }).status).toBe(0);
+  expect(push({ CLAUDECODE: '', CODEX_HOME: '/home/test/.codex' }).status).toBe(0);
   expect(
     run(['check'], `(delete) ${'0'.repeat(40)} refs/heads/work ${git('rev-parse', 'HEAD')}\n`)
       .status,
