@@ -1,16 +1,23 @@
 import {
   type Attachment,
   type AttachmentRepository,
+  type CommentRepository,
   type DomainEvent,
   type EventOutbox,
+  type NoteRepository,
   READABLE_CONTENT_TYPES,
+  type SettingGroupRepository,
   type StorageCleanupRepository,
+  updateNote,
 } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 
 /** 共通テストに渡すもの。ユーザーは認証のモジュールが持つので、用意する側が作る */
 export interface AttachmentRepositoryFixture {
   repository: AttachmentRepository;
+  notes: NoteRepository;
+  comments: CommentRepository;
+  settings: SettingGroupRepository;
   /** アップロードした人にするユーザーの ID */
   uploaderId: string;
   /** ほかの人を作り、ID を返す */
@@ -50,6 +57,110 @@ export function describeAttachmentRepository(
       await f.cleanups.reserve(a.storageKey, a.createdAt);
       return f.repository.create(a);
     };
+
+    it('未使用の確認後に保存された原稿・コメント・案内の添付を、古い候補一覧で消さない', async () => {
+      const f = await create();
+      const { repository: files, notes, comments, settings, cleanups } = f;
+      const ownerId = await f.addUser({ handle: 'writer', displayName: '書き手' });
+      const start = attachment(f).createdAt;
+      const at = new Date(start.getTime() + 86_400_000);
+      const updated = crypto.randomUUID();
+      const used = crypto.randomUUID();
+      const unused = crypto.randomUUID();
+      const posted = crypto.randomUUID();
+      const edited = crypto.randomUUID();
+      const guide = crypto.randomUUID();
+      const ids = [used, updated, posted, edited, guide, unused];
+      for (const id of ids) {
+        expect(
+          await register(f, {
+            ...attachment(f),
+            id,
+            uploaderId: ownerId,
+            storageKey: `attachments/${id}`,
+          }),
+        ).toBe(true);
+      }
+      await files.recordUsage({ used: [], unused: ids }, start);
+      expect(await notes.usedAttachmentIds(ids)).toEqual([]);
+      const noteId = crypto.randomUUID();
+      const body = `![図](/files/${used}/a.png)`;
+      await notes.create({
+        id: noteId,
+        ownerId,
+        authorType: 'human',
+        title: '手順',
+        tags: [],
+        emoji: null,
+        aiGenerated: false,
+        body,
+        visibility: 'public',
+        at,
+        history: { kind: 'session' },
+        events: [],
+        idempotency: null,
+      });
+      expect(await notes.findDraft(noteId)).toMatchObject({ body });
+      expect(
+        await updateNote(
+          { notes, clock: { now: () => at }, ids: { newId: () => crypto.randomUUID() } },
+          { kind: 'session', userId: ownerId, role: 'member' },
+          noteId,
+          0,
+          { body: `/files/${updated}/a.png` },
+        ),
+      ).toMatchObject({ kind: 'updated' });
+      const add = (id: string, text: string) =>
+        comments.add({
+          id,
+          noteId,
+          parentId: null,
+          authorId: ownerId,
+          authorType: 'human',
+          body: text,
+          html: '',
+          mentionedUserIds: [],
+          quote: null,
+          at,
+          idempotency: null,
+        });
+      expect(await add(crypto.randomUUID(), `/files/${posted}/a.png`)).toMatchObject({
+        kind: 'added',
+      });
+      const commentId = crypto.randomUUID();
+      await add(commentId, '元の文');
+      expect(
+        await comments.edit(commentId, {
+          body: `/files/${edited}/a.png`,
+          html: '',
+          mentionedUserIds: [],
+          at,
+          baseEditedAt: null,
+        }),
+      ).toMatchObject({ kind: 'edited' });
+
+      const ja = { markdown: `/files/${guide}/a.png`, html: '', updatedAt: at.toISOString() };
+      expect(
+        await settings.update(
+          'siteGuide',
+          { texts: { ja }, files: [{ attachmentId: guide, writerId: ownerId }] },
+          null,
+          {
+            action: 'settings.site_guide_changed',
+            at,
+            actorId: ownerId,
+            targetId: null,
+            detail: '',
+          },
+        ),
+      ).toBe(true);
+      await files.recordUsage({ used: [], unused: ids }, at);
+      expect(await files.deleteUnused(ids, start, at)).toBe(1);
+      for (const id of [used, updated, posted, edited, guide])
+        expect(await files.findById(id)).toMatchObject({ id });
+      expect(await files.findById(unused)).toBeNull();
+      expect(await cleanups.claimDue(at, at)).toBe(`attachments/${unused}`);
+    });
 
     it('保存したファイルの情報を、ID で同じ内容で読める', async () => {
       const f = await create();
