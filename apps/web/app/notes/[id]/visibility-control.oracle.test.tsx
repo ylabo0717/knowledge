@@ -38,6 +38,10 @@ interface Seen {
   /** ボタンに出ている人数。欄がなければ null */
   count: number | null;
   open: boolean;
+  /** 開いた面の題 */
+  title: string | null;
+  /** 欄が消えたわけとして、いまの公開範囲（非公開）を書いているか */
+  madePrivate: boolean;
   /** 失敗のわけが出ている所 */
   failure: '面の中' | '上の行' | '2 か所' | null;
 }
@@ -82,6 +86,8 @@ function after(now: Expected, move: Move): Expected | null {
     next.failed = false;
   }
   if (next.count !== null) next.count = next.people.length;
+  next.madePrivate = next.count === null;
+  next.title = next.open ? '共同編集者' : null;
   next.failure = next.failed ? (next.open ? '面の中' : '上の行') : null;
   return next;
 }
@@ -89,16 +95,20 @@ const START: Expected = {
   asked: [],
   count: PEOPLE.length,
   open: false,
+  title: null,
+  madePrivate: false,
   failure: null,
   people: [...PEOPLE],
   waiting: [],
   sending: null,
   failed: false,
 };
-const seenOf = ({ asked, count, open, failure }: Expected): Seen => ({
+const seenOf = ({ asked, count, open, title, madePrivate, failure }: Expected): Seen => ({
   asked,
   count,
   open,
+  title,
+  madePrivate,
   failure,
 });
 
@@ -166,6 +176,11 @@ async function run(moves: Move[]): Promise<Seen[]> {
       asked: [...asked],
       count: label === undefined ? null : Number(label?.match(/\d+/)?.[0] ?? 0),
       open: trigger()?.getAttribute('aria-expanded') === 'true',
+      title:
+        trigger()?.getAttribute('aria-expanded') === 'true'
+          ? (document.querySelector('[role=dialog] :is(h1, h2, h3)')?.textContent ?? null)
+          : null,
+      madePrivate: container.querySelector('span')?.textContent === '非公開',
       failure: failures.length > 1 ? '2 か所' : failures[0] ? (inside ? '面の中' : '上の行') : null,
     };
   };
@@ -230,7 +245,8 @@ oracleProperty({
   },
   histories,
   label: (moves) => moves.join(' → '),
-  driver: async (moves, observe) => observe('画面', await run(moves)),
+  driver: async (moves, observe) =>
+    observe('画面', await run(moves).catch((error: unknown) => `例外: ${error}`)),
   model: expected,
   check: (_, trace, answer) => differs('画面', '共同編集者の欄', steps(trace), answer) ?? pass,
   calibrations: [
