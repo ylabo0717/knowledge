@@ -1036,6 +1036,28 @@ describe('sendNotifications', () => {
     expect(s.sent).toEqual([]);
   });
 
+  it('メールの再送時には共同編集者から外された管理者に本文を送らず、読める人には送る', async () => {
+    const s = setup();
+    s.users.set('carol', user('carol', { role: 'admin' }));
+    const restricted = { visibility: 'restricted' as const, readerIds: ['bob'] };
+    s.notes.set('n-1', note('n-1', 'alice', { ...restricted, coEditorIds: ['carol'] }));
+    s.mentions.set('n-1', [
+      { userId: 'bob', sentence: '限定の手順を確認してください' },
+      { userId: 'carol', sentence: '限定の手順を確認してください' },
+    ]);
+    await notifyMentions(s.deps, 'n-1');
+    s.refused.add('bob@mail.example.com');
+    s.refused.add('carol@mail.example.com');
+    expect((await sendNotifications(s.deps)).failed).toHaveLength(2);
+    expect(s.sent).toEqual([]);
+
+    s.notes.set('n-1', note('n-1', 'alice', restricted));
+    s.refused.clear();
+    expect(await sendNotifications(s.deps)).toEqual(result({ sent: 1, dropped: 1 }));
+    expect(s.sent.map((mail) => mail.to)).toEqual(['bob@mail.example.com']);
+    expect(s.sent[0]?.text).toContain('限定の手順を確認してください');
+  });
+
   it('送れなかった通知は残して次の回に送り直し、ほかの通知は送る', async () => {
     const s = setup();
     s.comments.set('c-1', comment('c-1', 'carol', { parentId: null }));
@@ -1358,6 +1380,29 @@ describe('初めて公開したノートの知らせ', () => {
       ['bob@mail.example.com', 'aliceさんが「デプロイの手順」を公開しました'],
       ['carol@mail.example.com', 'aliceさんが「デプロイの手順」を公開しました'],
     ]);
+  });
+
+  it('送信待ちの間に最後のフォローを外した人には送らず、タグのフォローが残る人には一度だけ送る', async () => {
+    const s = setup();
+    s.notes.set('n-1', note('n-1', 'alice', { tags: ['CSV'] }));
+    choose(s, 'bob', 'following');
+    choose(s, 'carol', 'following');
+    s.followers.set('alice', ['bob', 'carol']);
+    s.followers.set('csv', ['carol']);
+    await notifyFirstShared(s.deps, 'n-1');
+    expect(made(s)).toEqual([
+      ['bob', 'published'],
+      ['carol', 'published'],
+    ]);
+
+    s.followers.delete('alice');
+    await sendNotifications(s.deps);
+    expect(s.sent.map((m) => m.to)).toEqual(['carol@mail.example.com']);
+    expect(s.rows.map((r) => r.outcome)).toEqual(['mail_off', 'sent']);
+
+    s.followers.set('alice', ['bob', 'carol']);
+    await sendNotifications(s.deps);
+    expect(s.sent.map((m) => m.to)).toEqual(['carol@mail.example.com']);
   });
 
   it('列で待つ間に、受け取り方をフォロー中に変えたか、書いた人かタグをミュートした人には送らない', async () => {
