@@ -1,5 +1,6 @@
 import type { OpenSession, RevisionSettings } from '../../domain/revision.js';
 
+/** 製品の既定値の誤りも検出するため、defaultRevisionSettings から値を取らない */
 export const defaultLimits = { idleMs: 10 * 60_000, maxSessionMs: 60 * 60_000 };
 
 export function modelCloseReason(
