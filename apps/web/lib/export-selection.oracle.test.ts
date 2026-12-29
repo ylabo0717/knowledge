@@ -99,35 +99,54 @@ oracleProperty({
   ],
 });
 
+const outcomes = (['選択', '印', 'なし'] as const).flatMap((state) =>
+  (['一致', '改訂', '不在'] as const).map((result) => ({ state, result })),
+);
+type Outcome = (typeof outcomes)[number];
+const scenes: Outcome[][] = [
+  [],
+  ...outcomes.map((one) => [one]),
+  ...outcomes.flatMap((one) => outcomes.map((two) => [one, two])),
+  [
+    { state: '選択', result: '改訂' },
+    { state: '選択', result: '一致' },
+    { state: '選択', result: '不在' },
+    { state: '印', result: '不在' },
+  ],
+];
 oracleProperty({
   id: 'reread-removed',
   owns: ['lib/export-selection.ts#recheckMarks'],
   law: {
     statement:
-      '再読み込みで選択を外した原稿は見つかれば印を残す。同じ不在のために二度目の解除を知らせない。',
+      '再読み込みで選択を外した原稿は見つかれば印を残す。再び不在の原稿の印だけを消し、ほかの印は消さない。',
     authority: '#351 P14、#366 のページをまたぐ選択の再確認',
-    limits: '1件の原稿。ページ取得に成功した場合のみ。',
+    limits:
+      '0～2件の全組み合わせと、改訂・一致・初回と再度の不在が重なる4件。取得に成功した場合のみ。',
   },
-  histories: (['選択', '印', 'なし'] as const).flatMap((state) =>
-    (['一致', '改訂', '不在'] as const).map((result) => ({ state, result })),
-  ),
-  label: ({ state, result }) => state + result,
-  model: ({ state, result }) =>
-    state === '選択' ? result !== '一致' : state === '印' && result !== '不在',
-  driver: ({ state, result }, observe) => {
+  histories: scenes,
+  label: (rows) => rows.map(({ state, result }) => state + result).join('/') || '空',
+  model: (rows) =>
+    rows.flatMap(({ state, result }, i) => {
+      if (state === '選択' && result !== '一致') return [String(i)];
+      if (state === '印' && result !== '不在') return [String(i)];
+      return [];
+    }),
+  driver: (rows, observe) => {
     const selected = new Map<string, number>();
-    if (state === '選択') selected.set('x', 1);
-    const marked = new Set(state === '印' ? ['x'] : []);
+    const marked = new Set<string>();
+    const missing: string[] = [];
+    const page: { id: string; version: number }[] = [];
+    rows.forEach(({ state, result }, i) => {
+      const id = String(i);
+      if (state === '選択') selected.set(id, 1);
+      if (state === '印') marked.add(id);
+      if (result !== '不在') page.push({ id, version: result === '一致' ? 1 : 2 });
+      else if (state !== 'なし') missing.push(id);
+    });
     try {
-      observe(
-        '印',
-        recheckMarks(
-          marked,
-          selected,
-          state === '選択' && result === '改訂' ? ['x'] : [],
-          result === '不在' && state !== 'なし' ? ['x'] : [],
-        ).has('x'),
-      );
+      const stale = changedSelections(selected, page);
+      observe('印', [...recheckMarks(marked, selected, stale, missing)].sort());
     } catch (error) {
       observe('印', String(error));
     }
@@ -138,7 +157,13 @@ oracleProperty({
       name: '不在を繰り返し知らせる',
       history: { enumerated: '印不在' },
       law: '再確認',
-      corrupt: () => [{ checkpoint: '印', value: true }],
+      corrupt: () => [{ checkpoint: '印', value: ['0'] }],
+    },
+    {
+      name: '見つかった別の原稿の印まで消す',
+      history: { enumerated: '印一致/印不在' },
+      law: '再確認',
+      corrupt: () => [{ checkpoint: '印', value: [] }],
     },
   ],
 });

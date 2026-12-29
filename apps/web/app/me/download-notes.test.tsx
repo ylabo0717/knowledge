@@ -284,7 +284,11 @@ it('選択から外した原稿も続きまで探し、削除された原稿の�
   loadPages([updated, { ...note('z', '移動後'), version: 2 }]);
   await press('一覧を再読み込み');
   expect(document.body.textContent).not.toContain('選択から外しました');
-  expect(document.body.textContent).toContain('改訂後');
-  expect(document.body.textContent).toContain('移動後');
+  const marked = [...document.querySelectorAll('label')].filter((label) =>
+    label.textContent.includes('更新されました'),
+  );
+  expect(marked).toHaveLength(2);
+  expect(marked[0]?.textContent).toContain('改訂後');
+  expect(marked[1]?.textContent).toContain('移動後');
   expect(fields().filter(([name]) => name === 'id')).toEqual([['id', 'a']]);
 });
