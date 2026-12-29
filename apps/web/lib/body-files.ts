@@ -1,5 +1,6 @@
 import { isolateHistory } from '@codemirror/commands';
-import type { EditorState, TransactionSpec } from '@codemirror/state';
+import type { ChangeSpec, EditorState, TransactionSpec } from '@codemirror/state';
+import { FILE_PATH } from '@knowledge/contract';
 import { treeIfReady } from './syntax-tree';
 
 /** 最上位の行にファイルだけを書いた記法の場所。embedded は、本文の中に表示する書き方（![名前](/files/…)）か */
@@ -7,14 +8,16 @@ export interface BodyFileLine {
   from: number;
   to: number;
   embedded: boolean;
-  /** 説明と同じ段落なら、記法を変えず前後に空行を足す */
+  /** 外部画像や説明と同じ段落で、埋め込みの記法がリンクとして表示されるときは、段落だけを分ける */
   separate: boolean;
-  before: number | null;
-  after: number | null;
+  /** 直前の行と同じ段落なら、その改行を空行に変える操作 */
+  before: ChangeSpec | null;
+  /** 直後の行と同じ段落なら、その改行を空行に変える操作 */
+  after: ChangeSpec | null;
 }
 
 /** 本文の中に表示できるファイル。種類はサーバーに尋ねず、名前の終わりで見分ける */
-const EMBEDDABLE_URL = /^\/files\/[^/]+\/[^/?#]+\.(?:pdf|docx?|pptx?|mp4|m4v|mov|webm)$/i;
+const EMBEDDABLE_NAME = /\.(?:pdf|docx?|pptx?|mp4|m4v|mov|webm)$/i;
 
 /** 本文の from〜to にある、公開するとカードか埋め込みになるファイル（めくって読む資料と動画）の行 */
 export function embeddableFiles(state: EditorState, from: number, to: number): BodyFileLine[] {
@@ -24,32 +27,43 @@ export function embeddableFiles(state: EditorState, from: number, to: number): B
     to,
     enter({ name, node }) {
       if (name === 'Document') return;
+      // 公開時にリストや引用の中のファイルはリンクのままなので、最上位の段落だけを見る。
       if (name !== 'Paragraph') return false;
-      // 画像の記法だけが並ぶ段落はそのまま埋め込める。説明が混ざるときは空行で分ける。
-      const siblings = node.getChildren('Image');
+      const filePath = (item: typeof node) => {
+        const link = item.getChild('URL');
+        if (!link) return null;
+        const url = state.sliceDoc(link.from, link.to).replace(/^<(.*)>$/, '$1');
+        return FILE_PATH.test(url) ? url : null;
+      };
+      // 公開時の splitEmbeds と同じく、添付の画像記法と空白・改行だけなら1件ずつ埋め込まれる。
       let last = node.from;
       const allImages =
-        siblings.every((img) => {
+        node.getChildren('Image').every((img) => {
           const gap = state.sliceDoc(last, img.from);
           last = img.to;
-          return gap.trim() === '';
+          return filePath(img) !== null && gap.replace(/\\\n/g, '\n').trim() === '';
         }) && state.sliceDoc(last, node.to).trim() === '';
       for (let item = node.firstChild; item; item = item.nextSibling) {
         if ((item.name !== 'Image' && item.name !== 'Link') || item.to < from || item.from > to)
           continue;
-        const link = item.getChild('URL');
-        if (!link) continue;
-        const url = state.sliceDoc(link.from, link.to).replace(/^<(.*)>$/, '$1');
-        if (!EMBEDDABLE_URL.test(url)) continue;
+        const path = filePath(item);
+        if (!path || !EMBEDDABLE_NAME.test(path)) continue;
         const line = state.doc.lineAt(item.from);
+        // 強制改行の記号を段落末に残すと文字として表示され、隣の資料がリンクに変わる。
+        const prev = item.prevSibling;
+        const next = item.nextSibling;
+        const start =
+          prev?.name === 'HardBreak' && prev.to === line.from ? prev.from : line.from - 1;
+        const end = next?.name === 'HardBreak' && next.to === line.to + 1 ? next.from : line.to;
         if (
           item.to > line.to ||
           state.sliceDoc(line.from, item.from).trim() ||
-          state.sliceDoc(item.to, line.to).trim()
+          state.sliceDoc(item.to, end).trim()
         )
           continue;
-        const before = node.from < line.from ? line.from : null;
-        const after = node.to > line.to ? line.to : null;
+        const before =
+          node.from < line.from ? { from: start, to: line.from, insert: '\n\n' } : null;
+        const after = node.to > line.to ? { from: end, to: line.to + 1, insert: '\n\n' } : null;
         const embedded = item.name === 'Image';
         if (!embedded && (before !== null || after !== null)) continue;
         found.push({
@@ -67,7 +81,7 @@ export function embeddableFiles(state: EditorState, from: number, to: number): B
   return found;
 }
 
-/** カードの書き方と、本文の中に表示する書き方を入れ替える。前後に書いた文字とは別に、1 回で取り消せる */
+/** 前後の行と段落を分け、separate のとき以外はカードと埋め込みを切り替える。まとめて1回で取り消せる */
 export const toggleEmbed = ({
   from,
   embedded,
@@ -76,9 +90,9 @@ export const toggleEmbed = ({
   after,
 }: BodyFileLine): TransactionSpec => ({
   changes: [
-    ...(before === null ? [] : [{ from: before, insert: '\n' }]),
+    ...(before === null ? [] : [before]),
     ...(separate ? [] : [embedded ? { from, to: from + 1 } : { from, insert: '!' }]),
-    ...(after === null ? [] : [{ from: after, insert: '\n' }]),
+    ...(after === null ? [] : [after]),
   ],
   annotations: isolateHistory.of('full'),
   userEvent: 'input',

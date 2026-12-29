@@ -2264,6 +2264,10 @@ export const noteInsight = z.object({
   backlinks: z.number().int(),
 });
 
+/** 本文に貼った添付ファイルのパス（/files/{ID}/{ファイル名}）。書く画面が入れる形で、クエリーとハッシュのないもの */
+export const FILE_PATH =
+  /^\/files\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/[^/?#]+$/;
+
 /** 添付ファイルの URL（/files/{id}/{ファイル名}）のファイル名を戻したもの。戻せない（% の書き方が正しくない）名前は、書いたまま */
 export function decodedFilename(name: string): string {
   try {

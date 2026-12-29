@@ -137,7 +137,9 @@ it('本文で指定したページは前に読んだページより優先する'
   history.replaceState(null, '', '#pdf-page-5');
   try {
     await show(<PdfViewer id="a" url="/a" source={undefined} />);
-    expect(scroll.mock.contexts[0]).toBe(host.querySelector('#pdf-page-5'));
+    const target = host.querySelector('#pdf-page-5');
+    expect(scroll.mock.contexts[0]).toBe(target);
+    expect(target?.classList.contains('sm:scroll-mt-2')).toBe(true);
   } finally {
     history.replaceState(null, '', location.pathname);
   }

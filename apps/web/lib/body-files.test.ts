@@ -82,3 +82,25 @@ it.each(['*説明*', '説明'])(
       expect(state.update(toggleEmbed(item)).state.doc.toString()).toBe(file + '\n\n' + caption);
   },
 );
+
+it('外部の画像が混ざる段落では、資料をカードにせず空行で分ける', () => {
+  const external = '![外](https://example.com/image.png)';
+  const file = `![資料](${url('a.pdf')})`;
+  const state = stateOf(external + '\n' + file);
+  const [item] = embeddableFiles(state, 0, state.doc.length);
+  expect(item?.separate).toBe(true);
+  if (item)
+    expect(state.update(toggleEmbed(item)).newDoc.toString()).toBe(external + '\n\n' + file);
+});
+
+it('行末のバックスラッシュで改行した資料も両方選べ、切り替えた後に記号を残さない', () => {
+  const a = `![A](${url('a.pdf')})`;
+  const b = `![B](${url('b.pdf')})`;
+  const state = stateOf(a + '\\\n' + b);
+  const files = embeddableFiles(state, 0, state.doc.length);
+  expect(files.map((file) => file.separate)).toEqual([false, false]);
+  expect(files.map((file) => state.update(toggleEmbed(file)).newDoc.toString())).toEqual([
+    a.slice(1) + '\n\n' + b,
+    a + '\n\n' + b.slice(1),
+  ]);
+});

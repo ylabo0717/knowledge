@@ -2,13 +2,15 @@ import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { embeddableFiles, toggleEmbed } from './body-files';
 import { stateOf } from './testing/marked-state';
 
+const firstPath = '/files/0190c3a2-1111-7000-8000-00000000000a';
+const secondPath = '/files/0190c3a2-1111-7000-8000-00000000000b';
 const histories = [];
 for (const a of ['pdf', 'webm']) {
   for (const b of ['pdf', 'mp4']) {
-    for (const gap of ['\n', '\n\n']) {
+    for (const gap of ['\n', '\n\n', '\\\n', '  \n']) {
       for (const index of [0, 1]) {
-        const first = `![A](/files/01/a.${a})`;
-        const second = `![B](/files/02/b.${b})`;
+        const first = `![A](${firstPath}/a.${a})`;
+        const second = `![B](${secondPath}/b.${b})`;
         histories.push({ first, second, gap, index });
       }
     }
@@ -21,10 +23,10 @@ oracleProperty({
     statement:
       '続く2件の動画・資料はどちらも選べて、片方だけをカードにしてももう片方を埋め込める。',
     authority: '#344 N15',
-    limits: '埋め込み2件の改行・空行と順番。カードと埋め込みを別段落に分ける。',
+    limits: '埋め込み2件の改行・空行・強制改行と順番。カードと埋め込みを別段落に分ける。',
   },
   histories,
-  label: ({ first, second, gap, index }) => [first, second, gap.length, index].join('/'),
+  label: ({ first, second, gap, index }) => [first, second, JSON.stringify(gap), index].join('/'),
   model: ({ first, second, index, gap }) => ({
     text: index === 0 ? first.slice(1) + '\n\n' + second : first + '\n\n' + second.slice(1),
     positions: index === 0 ? [first.length] : [first.length + gap.length + second.length],
@@ -49,20 +51,31 @@ oracleProperty({
   calibrations: [
     {
       name: '2件目の操作を先頭に適用',
-      history: { enumerated: '![A](/files/01/a.pdf)/![B](/files/02/b.pdf)/1/1' },
+      history: { enumerated: `![A](${firstPath}/a.pdf)/![B](${secondPath}/b.pdf)/"\\n"/1` },
       law: '選んだ資料だけ変更',
       corrupt: () => [
-        { checkpoint: '本文', value: '[A](/files/01/a.pdf)\n\n![B](/files/02/b.pdf)' },
+        { checkpoint: '本文', value: `[A](${firstPath}/a.pdf)\n\n![B](${secondPath}/b.pdf)` },
       ],
     },
   ],
 });
 
 const cases = [];
+for (const image of [
+  '![外](https://example.com/x.png)',
+  '![外](/files/invalid/x.png)',
+  '![空]()',
+]) {
+  const file = `![資料](${firstPath}/a.pdf)`;
+  for (const gap of ['\n', '\\\n']) {
+    cases.push({ text: image + gap + file, expected: image + '\n\n' + file });
+    cases.push({ text: file + gap + image, expected: file + '\n\n' + image });
+  }
+}
 for (const prefix of ['', '説明\n', '*前*\n']) {
   for (const suffix of ['', '\n説明', '\n*後*']) {
     for (const name of ['a.pdf', 'a.WEBM']) {
-      const card = `[説明](/files/01/${name})`;
+      const card = `[説明](${firstPath}/${name})`;
       const image = `!${card}`;
       const text = prefix + image + suffix;
       const expected =
@@ -77,18 +90,18 @@ for (const prefix of ['', '説明\n', '*前*\n']) {
 for (const text of [
   '',
   '文字',
-  '- ![A](/files/01/a.pdf)',
-  '- 説明\n  ![A](/files/01/a.pdf)',
-  '![A](/files/01/a.pdf)\n===',
-  '> ![A](/files/01/a.pdf)',
-  '前 ![A](/files/01/a.pdf)',
-  '![A](/files/01/a.pdf) 後',
-  '![A](/files/01/a.png)',
+  `- ![A](${firstPath}/a.pdf)`,
+  `- 説明\n  ![A](${firstPath}/a.pdf)`,
+  `![A](${firstPath}/a.pdf)\n===`,
+  `> ![A](${firstPath}/a.pdf)`,
+  `前 ![A](${firstPath}/a.pdf)`,
+  `![A](${firstPath}/a.pdf) 後`,
+  `![A](${firstPath}/a.png)`,
   '![A](https://example.com/a.pdf)',
-  '![A](/files/01/a.pdf?test)',
-  '![A](/files/01/a.pdf)![A](/files/01/a.pdf)',
+  `![A](${firstPath}/a.pdf?test)`,
+  `![A](${firstPath}/a.pdf)![A](${firstPath}/a.pdf)`,
   '[名前][ref]',
-  '![ラベル\n2](/files/01/a.pdf)',
+  `![ラベル\n2](${firstPath}/a.pdf)`,
 ])
   cases.push({ text, expected: null });
 
@@ -99,7 +112,7 @@ oracleProperty({
     statement:
       '前後に説明が続く埋め込みは、記法と説明を残して空行で分ける。文中の添付や外部リンクは変えない。',
     authority: '#344 N14 と body-files.test.ts',
-    limits: '動画とPDFの前後に通常文、斜体、行の途中、リストと引用。',
+    limits: '動画とPDFの前後に通常文、斜体、外部画像、行の途中、リストと引用。',
   },
   histories: cases,
   label: ({ text }) => JSON.stringify(text),
@@ -120,7 +133,7 @@ oracleProperty({
   calibrations: [
     {
       name: '斜体を続けた場合に操作が出ない',
-      history: { enumerated: JSON.stringify('![説明](/files/01/a.WEBM)\n*後*') },
+      history: { enumerated: JSON.stringify(`![説明](${firstPath}/a.WEBM)\n*後*`) },
       law: '説明を別段落にする',
       corrupt: () => [{ checkpoint: '区切り', value: null }],
     },

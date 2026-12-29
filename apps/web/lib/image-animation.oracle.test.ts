@@ -3,13 +3,15 @@ import { animatedImage } from './image-animation';
 
 const histories = [];
 for (const type of ['image/png', 'image/webp']) {
-  for (const frames of [0, 1, 4]) {
-    for (const padding of [0, 1, 2, 17]) {
-      for (const decoy of [false, true])
-        histories.push({ type, frames, padding, decoy, truncated: false });
+  for (const extra of [0, 1, 2]) {
+    for (const frames of [0, 1, 4]) {
+      for (const padding of [0, 1, 2, 17]) {
+        for (const decoy of [false, true])
+          histories.push({ type, extra, frames, padding, decoy, truncated: false });
+      }
     }
+    histories.push({ type, extra, frames: 1, padding: 3, decoy: false, truncated: true });
   }
-  histories.push({ type, frames: 1, padding: 3, decoy: false, truncated: true });
 }
 
 oracleProperty({
@@ -20,12 +22,12 @@ oracleProperty({
       'キャンバスで静止画になる APNG とアニメーション WebP は編集前に止める。画像データ内の同じ文字列では止めない。',
     authority: '#341 N01、image-metadata.test.ts の PNG と WebP のチャンク',
     limits:
-      'API が種類を判定した画像のチャンク構造だけを調べる。画素の復号はブラウザーで確かめる。',
+      'API が種類を判定した画像のチャンク構造（途中に奇数長のチャンクを0～2個）だけを調べる。画素の復号はブラウザーで確かめる。',
   },
   histories,
-  label: (h) => [h.type, h.frames, h.padding, h.decoy].join('/'),
+  label: (h) => [h.type, h.frames, h.padding, h.decoy, h.extra].join('/'),
   model: (h) => h.frames > 0,
-  driver: ({ type, frames, padding, decoy, truncated }, observe) => {
+  driver: ({ type, frames, padding, decoy, truncated, extra }, observe) => {
     let result: unknown;
     try {
       const png = type === 'image/png';
@@ -43,6 +45,10 @@ oracleProperty({
       const bytes = Buffer.concat([
         Buffer.alloc(png ? 8 : 12),
         chunk(png ? 'IHDR' : 'VP8X', Buffer.alloc(padding)),
+        ...[
+          chunk(png ? 'sRGB' : 'ICCP', Buffer.alloc(png ? 1 : 3)),
+          chunk(png ? 'pHYs' : 'JUNK', Buffer.alloc(9)),
+        ].slice(0, extra),
         ...(frames
           ? [
               chunk(png ? 'acTL' : 'ANIM', Buffer.alloc(8)),
@@ -66,7 +72,7 @@ oracleProperty({
   calibrations: [
     {
       name: 'WebP の動画を静止画として開く',
-      history: { enumerated: 'image/webp/4/1/false' },
+      history: { enumerated: 'image/webp/4/1/false/2' },
       law: '静止画化を防ぐ',
       corrupt: () => [{ checkpoint: '編集前', value: false }],
     },

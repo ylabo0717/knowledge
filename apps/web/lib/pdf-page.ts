@@ -70,6 +70,7 @@ export function initialPdfPage(hash: string, saved: number | null, count: number
   return saved !== null && saved <= count ? saved : 1;
 }
 
+// 保存を許可しない設定のブラウザーでは、sessionStorage を読むだけで例外になる。
 export function sessionStore(): Storage | null {
   try {
     return window.sessionStorage;

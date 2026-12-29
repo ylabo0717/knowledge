@@ -994,6 +994,7 @@
     "close": "閉じる",
     "enlarge": "拡大",
     "enlargeNamed": "「{alt}」を拡大",
+    "enlargeNumbered": "{number} 枚目を拡大",
     "enlargeImage": "画像を拡大",
     "enlargeFigure": "図を拡大",
     "image": "画像",

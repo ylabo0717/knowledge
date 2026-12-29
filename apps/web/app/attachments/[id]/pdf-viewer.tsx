@@ -22,7 +22,8 @@ const PRELOAD_MARGIN = '200% 0px';
 /**
  * PDF のビューア。ページを上から順に並べ、見えるところに近づいたページから描く（何百ページでも開いた瞬間に全部は描かない）。
  * 開くのと描くのは、本文の中でめくる資料と同じ（lib/pdf.ts）。
- * 読んでいるページを同じタブに残し（lib/pdf-page.ts）、本文に戻ってから同じ添付を開き直すと、そのページから見せる
+ * 読んでいるページを同じタブに残し（lib/pdf-page.ts）、本文に戻ってから同じ添付を開き直すと、そのページから見せる。
+ * #pdf-page-N で指定したページは前に読んだページより優先する。幅が変われば表示位置を保って描き直す。
  */
 export function PdfViewer({
   id,
@@ -64,6 +65,7 @@ export function PdfViewer({
           canvas.className = 'block h-auto w-full border border-border';
           canvas.setAttribute('role', 'img');
           canvas.setAttribute('aria-label', t('page', { number, numPages: doc.numPages }));
+          // 1ページ描けなくても、ほかのページは見せる。
           draws.set(canvas, () => void draw().promise.catch(() => {}));
           observer.observe(canvas);
           return canvas;
@@ -76,7 +78,8 @@ export function PdfViewer({
           if (signal.aborted) return;
           const section = document.createElement('section');
           section.id = `pdf-page-${number}`;
-          section.className = 'min-w-0';
+          // ヘッダーが上に残る幅では、全体のスクロール余白（4rem）に足りない分だけ足す。
+          section.className = 'min-w-0 sm:scroll-mt-2';
           section.append(render(page, number));
           container.append(section);
           sheets.push({ page, section, number });

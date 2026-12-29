@@ -206,16 +206,14 @@ function addZoomButtons(body: HTMLElement, t: Words<'Figure'>, locale: Locale): 
     const images = [...wrapper.querySelectorAll('img')];
     const index = images.indexOf(img);
     if (wrapper.querySelector(`button[data-image="${index}"]`)) return;
-    const button = zoomButton(
-      img.alt ? t('enlargeNamed', { alt: img.alt }) : t('enlargeImage'),
-      t,
-      locale,
-    );
+    const label = img.alt
+      ? t('enlargeNamed', { alt: img.alt })
+      : images.length > 1
+        ? t('enlargeNumbered', { number: index + 1 })
+        : t('enlargeImage');
+    const button = zoomButton(label, t, locale);
     button.dataset.image = String(index);
-    if (images.length > 1)
-      button.textContent = img.alt
-        ? t('enlargeNamed', { alt: img.alt })
-        : `${index + 1} ${t('enlarge')}`;
+    if (images.length > 1) button.textContent = label;
     wrapper.append(button);
     if (
       images.length > 1 ||

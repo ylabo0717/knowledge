@@ -994,6 +994,7 @@
     "close": "Close",
     "enlarge": "Enlarge",
     "enlargeNamed": "Enlarge “{alt}”",
+    "enlargeNumbered": "Enlarge image {number}",
     "enlargeImage": "Enlarge image",
     "enlargeFigure": "Enlarge figure",
     "image": "Image",

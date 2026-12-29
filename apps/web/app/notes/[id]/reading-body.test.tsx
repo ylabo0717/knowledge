@@ -153,3 +153,13 @@ it('同じリンク内の小さな図と大きな図に個別の拡大操作を�
   await act(async () => buttons[1]?.click());
   expect(document.querySelector('[role="dialog"] img')?.getAttribute('width')).toBe('640');
 });
+
+it('同じリンク内で代替テキストのない図も、見える番号と同じ名前で区別できる', async () => {
+  await show(
+    '<p><a href="/"><img width="28" height="28" src="/a.png" alt=""> <img width="640" height="480" src="/b.png" alt=""></a></p>',
+  );
+  const buttons = [...document.querySelectorAll('.figure-zoom > button')];
+  const labels = buttons.map((button) => button.textContent);
+  expect(labels).toEqual(['1 枚目を拡大', '2 枚目を拡大']);
+  expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(labels);
+});
