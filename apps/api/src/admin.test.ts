@@ -924,7 +924,7 @@ describe('管理（/admin）', () => {
     showProfileEmail: false,
   };
 
-  it('メールアドレスの公開を切り替えると、画面とトークンの両方に反映される', async () => {
+  it('画面とトークンでメールアドレスの公開を切り替える。無効な人のメールアドレスと自己紹介は常に隠す', async () => {
     const s = setup();
     const admin = await s.session('admin', 'admin');
     const member = await s.session('member');
@@ -944,6 +944,10 @@ describe('管理（/admin）', () => {
     expect(own.status).toBe(200);
     expect(await own.json()).toMatchObject({ email: 'reader@example.com' });
     const other = await s.session('other');
+    const id = s.users.insert({ handle: 'left', disabled: true });
+    await s.users.updateProfile(id, {
+      introduction: { affiliation: '開発部', bio: 'DB の係', interests: [], savedAt: now },
+    });
     const shared = { ...initialSettings, showProfileEmail: true };
     for (const [base, next] of [
       [initialSettings, shared],
@@ -957,6 +961,15 @@ describe('管理（/admin）', () => {
       }
       expect(await email(admin.cookie)).toBe(address);
       expect(await email(member.cookie)).toBe(address);
+      for (const auth of [admin.cookie, other.cookie, reader, adminToken]) {
+        const profile = await s.request('/users/left', auth);
+        expect(profile.status).toBe(200);
+        expect(await profile.json()).toMatchObject({
+          disabled: true,
+          email: null,
+          introduction: null,
+        });
+      }
     }
   });
 
