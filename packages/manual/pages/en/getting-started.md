@@ -1,22 +1,21 @@
 # Read and write your first note
 
-knowledge is a place to write down what you know in notes and read what others have written.
-Follow this page in order to read your first note and write your first note.
+Use knowledge to share what you know and learn from others. In this guide, you'll read a note someone else published, then write a private note of your own.
 
 ## Find your way around
 
-The home page opens when you log in. Select the logo in the upper left to return to it at any time.
+The home page opens when you log in. Select the logo in the upper left corner to return here at any time.
 
 Press Tab on the home page to reveal **Skip to notes**. Press Enter to move to the list, then Tab to select the first note.
 
-![The home page, with numbers on the list of notes, search, the menu, and Write](/manual/en/getting-started-home.png)
+![Home page showing the list of notes, Search, your profile icon, and Write](/manual/en/getting-started-home.png)
 
-1. These are notes that others have published, with the most recently updated first.
-2. Use **Search** to find notes by words, tags, or people's names.
-3. Select your icon to open the menu. Your notes and settings are here.
+1. Notes published by other people appear here, with the most recently updated notes first.
+2. Select **Search** to find notes by keyword, tag, or author.
+3. Select your profile icon to open the menu. You'll find your notes and settings here.
 4. Select **Write** to start a new note.
 
-If you’re new, **New here?** also appears above the list. Select **Read about this site** to learn what the site is for and what to write in notes. After you open or close it, it no longer appears.
+On your first visit, **New here?** appears above the list. Select **Read about this site** to learn what the site is for and what to write about. Once you open or dismiss the welcome message, it won't appear again.
 
 ## Read a note
 
@@ -33,28 +32,28 @@ Use **Skip to body** or **Skip to comments** below the title to jump to that par
 
 On a wide screen, these four actions are to the left of the text.
 
-## Write a note
+## Write a private note
 
-For practice, create a private note. Only you and admins can read a private note.
+For practice, create a private note. Only you and admins can read it.
 
-Select **Write** in the upper right, and write your note.
+Select **Write** in the upper right corner.
 
-![The editor, with numbers on the title, the text, and Publish settings](/manual/en/getting-started-write.png)
+![Editor showing the title field, note body, and Publish settings](/manual/en/getting-started-write.png)
 
 1. Enter a title.
-2. Enter the text. Your work is saved automatically, and **Saved** appears.
-3. Select **Publish settings** to open the settings.
+2. Write the body of your note. Your work is saved automatically. Look for **Saved** to confirm.
+3. Select **Publish settings** to choose who can read the note.
 
-![The publish settings, with numbers on Private and Save version as private](/manual/en/getting-started-publish.png)
+![Publish settings with Private selected and the Save version as private button highlighted](/manual/en/getting-started-publish.png)
 
 1. Select **Private (only you and admins)**.
 2. Select **Save version as private**.
 
-You've written your first note. To find it later, open the menu and select **My notes**.
+To open your note again, select **My notes** from the menu.
 
-When you write a note for everyone, select **Public (everyone)** in the publish settings, and then select **Publish to everyone**.
+To share a note with everyone who's logged in, choose **Public (everyone)** in the publish settings, then select **Publish to everyone**.
 
-## If something goes wrong
+## Troubleshooting
 
 - If **Couldn't save** appears, check your connection and select **Retry**. Your text is still on the screen.
 - If your draft is hidden because a different user signed in, keep the editor tab open. Sign in as the original user in another tab, then return to the editor and select **Retry** if it appears. Wait for **Saved** before closing the tab.
@@ -62,6 +61,6 @@ When you write a note for everyone, select **Public (everyone)** in the publish 
 
 ## Get help
 
-Open the menu and select **Help** to read these pages at any time. To check what to write and what not to write, select **About this site** in the menu.
+Select **Help** from the menu to return to these guides. For guidance on what to post and what to leave out, select **About this site**.
 
-![The open menu, with a number on Help](/manual/en/getting-started-menu.png)
+![Help in the profile menu](/manual/en/getting-started-menu.png)

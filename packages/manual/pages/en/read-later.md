@@ -1,37 +1,37 @@
 # Save notes to read later
 
-Bookmark notes you want to read later or open often, and you can find them right away.
+Bookmark notes you want to read later or return to often.
 
 ## Bookmark a note
 
-Open the note you want to keep.
+Open the note you want to save.
 
-![A note, with a number on Bookmark](/manual/en/read-later-mark.png)
+![Bookmark button on a note](/manual/en/read-later-mark.png)
 
 1. Select **Bookmark**. Select it again to remove the bookmark.
 
-Only you can see your bookmarks. The author isn't told either. The same button is on notes in search results and on the home page.
+Only you can see your bookmarks. The author won't receive a notification. You can also bookmark notes directly from search results or the home page.
 
-## Open your bookmarked notes
+## Open a bookmarked note
 
-Select **Bookmarks** in the menu.
+Select **Bookmarks** from the menu.
 
-![The bookmarks page, with numbers on the search box and a note](/manual/en/read-later-list.png)
+![Bookmarks page showing the search box and a bookmarked note](/manual/en/read-later-list.png)
 
 1. Search only the notes you bookmarked. To filter by author, search for a name and select the author.
 2. Select a title to open the note. The most recently bookmarked notes come first. Select **Recently updated** to read the latest revisions first.
 
-## Continue a note you were reading
+## Pick up where you left off
 
-When you open a note again, the heading you were reading is shown above the text.
+When you reopen a note you were reading, the heading of the section you last read appears above the text.
 
-![A note opened again, with a number on Resume reading](/manual/en/read-later-resume.png)
+![Resume reading above the note](/manual/en/read-later-resume.png)
 
-1. Select **Resume reading** to go to that heading. If the note has changed since then, you see **Updated since you last read it** instead.
+1. Select **Resume reading** to jump to that heading. If the note has changed since your last visit, you'll see **Updated since you last read it** instead.
 
-Your reading position is kept only on that device. To stop keeping it, open **Settings** from the menu and go to **Data on this device**.
+Your reading position is saved only on the device you used. To stop saving it, open **Settings** from the menu and change your preferences under **Data on this device**.
 
-## If something goes wrong
+## Troubleshooting
 
-- If a bookmarked note isn't in the list, its author changed who can read it or deleted it.
-- If **Resume reading** doesn't appear, you may have read the note only briefly, or it may have no headings. Reading positions are also cleared after 90 days and when you log out.
+- If a bookmarked note disappears from your list, the author has deleted it or changed its visibility so you no longer have access.
+- **Resume reading** may be missing if you read the note only briefly or it has no headings. Saved reading positions also expire after 90 days and are cleared when you log out.

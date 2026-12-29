@@ -1,31 +1,31 @@
-# Approve people, make them admins, or disable accounts
+# Approve users, manage admin access, and disable accounts
 
-To see everyone who uses the service, open the menu and select **Admin**. Everyone who has logged in is listed under **Users**.
+Open **Admin** from the menu. The **Users** section lists everyone who has logged in at least once.
 
-## Approve a new person
+## Approve new users
 
-If approval is required, admins get an email when someone logs in for the first time. That person can't use the service until you approve them.
+If the site requires approval, admins receive an email when someone logs in for the first time. The new user can't use the site until an admin approves their account.
 
-![People waiting for approval, with numbers on Pending approval, Approve, and Reject](/manual/en/admin-users-pending.png)
+![Pending users with the Pending approval filter and the Approve and Reject buttons](/manual/en/admin-users-pending.png)
 
-1. Select **Pending approval** to show only the people who are waiting.
-2. Check the name and email address, and select **Approve**.
-3. If you don't recognize the person, select **Reject**. They aren't notified.
+1. Select **Pending approval** to see only users awaiting approval.
+2. Check the name and email address. If you recognize the person, select **Approve**.
+3. If you don't recognize the person, select **Reject**. They won't receive a notification.
 
-## Make someone an admin or disable an account
+## Manage roles and account access
 
-Search by name or email address to find a person quickly.
+Find the user, then choose the action you need.
 
-![The list of users, with numbers on search, Make admin, Disable, and Revoke access](/manual/en/admin-users-list.png)
+![User list showing Search, Make admin, Disable, and Revoke access](/manual/en/admin-users-list.png)
 
 On a phone, check the username above the buttons. If two people have the same name, match the username in the confirmation dialog too.
 
-1. Enter a name or an email address and select **Search**.
-2. Select **Make admin** to let the person use these pages. They can also read other people's private notes.
-3. Select **Disable** to stop the person from logging in right away. Use this for people who no longer use the service.
-4. Select **Revoke access** to log the person out on every device and stop all their existing API tokens from working. Use this when someone loses a device or an API token may have leaked.
+1. Enter a name or email address and select **Search**.
+2. Select **Make admin** to give the user access to the admin pages. They'll also be able to read other people's private notes.
+3. Select **Disable** when someone no longer needs their account. This immediately prevents them from logging in.
+4. If someone loses a device or an API token may have leaked, select **Revoke access**. This logs the user out on every device and invalidates all their existing API tokens.
 
-Notes and comments that the person published stay available. Select **Enable** to let them log in again. To hand a disabled person's notes to someone else, select **Transfer notes**.
+Disabling an account leaves the user's published notes and comments in place. Select **Transfer notes** to transfer their notes to someone else. Select **Enable** to let the user log in again.
 
 ![Transfer dialog with one of two notes selected and one remaining](/manual/en/admin-users-transfer.png)
 
@@ -35,19 +35,21 @@ Notes and comments that the person published stay available. Select **Enable** t
 
 Selecting a book does not transfer ownership of its chapters. Select the individual notes as well to transfer them. Private books stay with the original owner. Chapter order and access to each note stay the same. If the new owner cannot read the full table of contents, nothing is transferred. Choose someone who can read the full table of contents. If it needs editing and the original owner is allowed to log in again, enable their account, ask them to edit it, then disable the account before retrying.
 
-After you select **Revoke access**, the person can log in again right away unless their account is disabled. If you use SSO, also sign them out at your identity provider. Otherwise, the lost device can log in again. When you enable a disabled account, its old API tokens work again. To prevent that, revoke access before you enable it.
+After you select **Revoke access**, the user can log back in immediately if their account is enabled. If you use SSO, also sign the user out at the identity provider to prevent anyone from logging in again on a lost device.
 
-Every change is recorded in the **Audit log**. It also records what people do with their own accounts, such as linking an SSO account, issuing or revoking API tokens, and exporting notes.
+Disabling an account alone leaves its API tokens intact. Any unexpired tokens will work again when you enable the account. To prevent this, select **Revoke access** before you enable it.
+
+The **Audit log** records all these changes. It also records actions users take themselves, such as linking an SSO account, creating or revoking API tokens, and exporting notes.
 
 Filter the audit log by username, action or date range. To find a note transfer, enter the username of either the previous owner or the recipient. Open **Transferred note IDs** to check the notes. Older entries do not include IDs.
 
-If someone enters a wrong login code more than 10 times in 24 hours, their logins are paused, and the audit log records that too. If it wasn't them, someone else may have tried to log in as them.
+If someone enters an incorrect login code more than 10 times in 24 hours, the site temporarily blocks login by email code for that account. The audit log records the block. If the user doesn't recognize the attempts, someone else may have tried to log in as them.
 
 ## Download everyone's public notes
 
 Use **Download public notes** in the admin area to save the published versions as Markdown in a ZIP. Restricted and private notes, drafts and attachments are excluded.
 
-## If something goes wrong
+## Troubleshooting
 
-- If you're asked to confirm it's you when you approve someone, re-enable an account, or change someone's role, log in again from the link shown, then try again in the original tab. This happens when more than 15 minutes have passed since you logged in. The same applies when you read someone else's private note or transfer notes.
-- If a person isn't in the list, they haven't logged in yet.
+- If you logged in more than 15 minutes ago, you'll need to confirm your identity when you select **Approve**, **Enable**, **Make admin**, or **Make member**. The same applies when you read someone else's private note or transfer notes. Follow the link to log in again, then retry the action in the original tab.
+- If you can't find a user by searching, they haven't logged in yet.
