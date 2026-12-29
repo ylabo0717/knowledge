@@ -64,7 +64,12 @@ import {
 } from '../../lib/autosave';
 import { hasCoEditors, isCoEditor, lookedEvent, openedAutosave } from '../../lib/co-editing';
 import { draftDiff } from '../../lib/draft-diff';
-import { type EditorSession, editorSession, sessionToContinue } from '../../lib/editor-session';
+import {
+  type EditorSession,
+  editorSession,
+  newNoteAtEntry,
+  sessionToContinue,
+} from '../../lib/editor-session';
 import { endSentence } from '../../lib/end-sentence';
 import { noteTitleFromHtml } from '../../lib/file-paste';
 import { focusStays } from '../../lib/focus-stays';
@@ -423,6 +428,15 @@ function Editor({
   const t = useTranslations('Editor');
   const errorText = useApiErrorText();
   const [session] = useState((): EditorSession => {
+    // 移った先で保存が済み一覧を読み直すと、隠れていた書く画面が作り直され、作った原稿は未保存のものにも残らない
+    if (
+      note === null &&
+      typeof window !== 'undefined' &&
+      window.location.pathname === '/notes/new'
+    ) {
+      const previous = newNoteAtEntry(userId, window.history.state);
+      if (previous !== null) return previous;
+    }
     // 題やタグを決めて開いた新しいノートは、前に作れなかった原稿の続きにしない
     const left = title || tag !== undefined ? null : sessionToContinue(note, userId);
     if (left !== null) return left;
@@ -580,6 +594,17 @@ function Editor({
   const router = useRouter();
   const seenPath = useRef(pathname);
   useEffect(() => {
+    // 作成を待つ間に離れても、戻ったときだけ同じ原稿を開く。作成後に URL を替えると、この印も外れる（renameHere）
+    if (
+      note === null &&
+      session.state.note.id === null &&
+      window.location.pathname === '/notes/new'
+    ) {
+      window.history.replaceState(
+        { ...window.history.state, knowledgeNewNote: session.newNoteMark },
+        '',
+      );
+    }
     if (pathname === seenPath.current) return;
     seenPath.current = pathname;
     if (note === null && editsOtherNote(session.state, pathname)) router.replace(pathname);
@@ -596,7 +621,8 @@ function Editor({
   }, [besideList, waiting, written, router]);
   // この画面は、ほかの画面へ移っても状態ごと残り、戻る・進むでまた出る（Activity が effect をやり直す）。隠れていた間に「広げる」などの
   // ほかの画面で書いていれば、古い下書きから続けて食い違いにしないよう、いまの下書きを読んで合わせる
-  const shown = useRef(false);
+  // 履歴の印から開き直した原稿も、ほかの画面での変更に合わせる
+  const shown = useRef(note === null && session.state.note.id !== null);
   // 一覧の隣では保存のたびに読み直して note が別の値になるので、下の effect は note そのものに頼らせない
   const isNew = note === null;
   /** 残した原稿の続きから開き直した（sessionToContinue）が、このページが読んだ下書きのほうが新しければ、それに合わせる */
