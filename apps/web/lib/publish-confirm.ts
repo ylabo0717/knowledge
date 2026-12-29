@@ -16,7 +16,7 @@ export interface PublishPlan {
   /** 確認の題 */
   title: string;
   /**
-   * 確認の中身。settings は公開先を選び、題・タグ・AI 生成の印・添付・見た目を見せる（初回）。
+   * 確認の中身。settings は公開先を選び、公開したときの見た目（題・絵文字・タグ・AI 生成の印・本文）を見せる（初回）。
    * changes は、読者がいま見ている公開中の版と下書きの題・タグ・AI 生成の印・本文・添付の差を見せる（改訂）
    */
   review: 'settings' | 'changes';
