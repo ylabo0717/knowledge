@@ -19,7 +19,7 @@ import { Radio, RadioGroup } from '../../components/ui/radio';
 import { API_PREFIX, browserApi, type OwnNote } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
 import { draftHeading } from '../../lib/draft-display';
-import { changedSelections, rereadSelection } from '../../lib/export-selection';
+import { changedSelections, recheckMarks, rereadSelection } from '../../lib/export-selection';
 import { ownNoteLabels } from '../../lib/own-notes';
 import { DEFAULT_TEXT_MATCH } from '../../lib/text-search';
 import { useNoteWords } from '../../lib/use-note-words';
@@ -102,7 +102,7 @@ function DownloadForm({
       browserApi.me.notes.list({ state: 'all', match: DEFAULT_TEXT_MATCH, cursor });
     const result = await safe(
       restart
-        ? rereadSelection(selected.keys(), read)
+        ? rereadSelection([...selected.keys(), ...changed], read)
         : read(cursor ?? undefined).then((page) => ({ ...page, missing: [] })),
     );
     setLoading(false);
@@ -113,7 +113,7 @@ function DownloadForm({
     const stale = changedSelections(selected, result.data.notes);
     const { missing } = result.data;
     if (stale.length || missing.length) {
-      setChanged((previous) => new Set([...previous, ...stale, ...missing]));
+      setChanged(recheckMarks(changed, selected, stale, missing));
       setSelected((previous) => {
         const remaining = new Map(previous);
         for (const id of [...stale, ...missing]) remaining.delete(id);

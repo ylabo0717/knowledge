@@ -29,3 +29,19 @@ export async function rereadSelection<T extends { id: string }>(
     cursor = page.nextCursor;
   }
 }
+
+export function recheckMarks(
+  changed: ReadonlySet<string>,
+  selected: ReadonlyMap<string, number>,
+  stale: string[],
+  missing: string[],
+) {
+  // 選択を外した原稿も次の再読み込みで探す。再び見つからなければ、同じ解除を二度知らせない。
+  const marked = new Set(changed);
+  for (const id of missing) {
+    if (selected.has(id)) marked.add(id);
+    else marked.delete(id);
+  }
+  for (const id of stale) marked.add(id);
+  return marked;
+}

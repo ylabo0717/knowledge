@@ -1,5 +1,5 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { changedSelections, rereadSelection } from './export-selection';
+import { changedSelections, recheckMarks, rereadSelection } from './export-selection';
 
 oracleProperty({
   id: 'confirmed-selection',
@@ -95,6 +95,50 @@ oracleProperty({
       history: { enumerated: '次' },
       law: '選択の全件照合',
       corrupt: (trace) => trace.map((o) => ({ ...o, value: [['a'], 'b', []] })),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'reread-removed',
+  owns: ['lib/export-selection.ts#recheckMarks'],
+  law: {
+    statement:
+      '再読み込みで選択を外した原稿は見つかれば印を残す。同じ不在のために二度目の解除を知らせない。',
+    authority: '#351 P14、#366 のページをまたぐ選択の再確認',
+    limits: '1件の原稿。ページ取得に成功した場合のみ。',
+  },
+  histories: (['選択', '印', 'なし'] as const).flatMap((state) =>
+    (['一致', '改訂', '不在'] as const).map((result) => ({ state, result })),
+  ),
+  label: ({ state, result }) => state + result,
+  model: ({ state, result }) =>
+    state === '選択' ? result !== '一致' : state === '印' && result !== '不在',
+  driver: ({ state, result }, observe) => {
+    const selected = new Map<string, number>();
+    if (state === '選択') selected.set('x', 1);
+    const marked = new Set(state === '印' ? ['x'] : []);
+    try {
+      observe(
+        '印',
+        recheckMarks(
+          marked,
+          selected,
+          state === '選択' && result === '改訂' ? ['x'] : [],
+          result === '不在' && state !== 'なし' ? ['x'] : [],
+        ).has('x'),
+      );
+    } catch (error) {
+      observe('印', String(error));
+    }
+  },
+  check: (_, trace, expected) => differs('印', '再確認', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '不在を繰り返し知らせる',
+      history: { enumerated: '印不在' },
+      law: '再確認',
+      corrupt: () => [{ checkpoint: '印', value: true }],
     },
   ],
 });

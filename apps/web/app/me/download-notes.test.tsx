@@ -266,3 +266,25 @@ it('読み直す途中で先頭に移った原稿も、選択から外れたこ�
   await choose('更新後の題');
   expect(fields()).toContainEqual(['version', '2']);
 });
+
+it('選択から外した原稿も続きまで探し、削除された原稿の案内は繰り返さない', async () => {
+  const first = { notes: [note('a', '先頭')], nextCursor: 'more' };
+  const updated = { ...note('x', '改訂後'), version: 2 };
+  const loadPages = (notes: ReturnType<typeof note>[]) =>
+    list.mockResolvedValueOnce(first).mockResolvedValueOnce({ notes, nextCursor: null });
+  loadPages([note('x', '改訂前'), note('y', '削除前'), note('z', '移動前')]);
+  await choose('ノートを選ぶ');
+  await choose('先頭');
+  await press('続きを表示');
+  for (const name of ['改訂前', '削除前', '移動前']) await choose(name);
+  await failDownload();
+  loadPages([updated]);
+  await press('一覧を再読み込み');
+  expect(document.body.textContent).toContain('2 件を選択から外しました');
+  loadPages([updated, { ...note('z', '移動後'), version: 2 }]);
+  await press('一覧を再読み込み');
+  expect(document.body.textContent).not.toContain('選択から外しました');
+  expect(document.body.textContent).toContain('改訂後');
+  expect(document.body.textContent).toContain('移動後');
+  expect(fields().filter(([name]) => name === 'id')).toEqual([['id', 'a']]);
+});
