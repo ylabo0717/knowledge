@@ -39,12 +39,12 @@ description: 書く画面の自動保存と公開（apps/web/lib/autosave.ts の
 | `apps/web/app/notes/publish-dialog.tsx`                             | 確認を開く・公開中の版を読む・確定する所（`openChange`・`useBase`・`Confirming` の `confirm` と `onRefresh`）。`happen` に写してある                                                                                                                                 |
 | `packages/core/src/usecases/notes.ts`                               | `createNote`（同じ鍵の送り直し）・`updateNote`・`publishNote`・`takeOverEditing` が、何を照合し、何を返すか。`receive` と `happen` に写してある                                                                                                                      |
 
-**同期したコミット: `9c00d35`**（このコミットの上のコードを、`autosave-world.ts` が表していることを確かめた）
+**同期したコミット: `59cf7f0`**（このコミットの上のコードを、`autosave-world.ts` が表していることを確かめた）
 
 このコミットのあとに対象が変わったかは、次で分かる。何か出たら、その差分を `autosave-world.ts` と突き合わせる。
 
 ```bash
-git diff --stat 9c00d35 -- apps/web/lib/autosave.ts apps/web/lib/co-editing.ts apps/web/lib/save-events.ts apps/web/app/notes/note-editor.tsx apps/web/app/notes/publish-dialog.tsx packages/core/src/usecases/notes.ts
+git diff --stat 59cf7f0 -- apps/web/lib/autosave.ts apps/web/lib/co-editing.ts apps/web/lib/save-events.ts apps/web/app/notes/note-editor.tsx apps/web/app/notes/publish-dialog.tsx packages/core/src/usecases/notes.ts
 ```
 
 同期したコミットは、変わったコードを `autosave-world.ts` が表していると確かめてから進める。走らせて通っただけでは進めない。
