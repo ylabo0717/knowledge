@@ -12,7 +12,10 @@ permissions:
 
 jobs:
   histories:
-    if: github.event_name != 'pull_request'
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name != 'pull_request' &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner)
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
     steps:
@@ -35,6 +38,9 @@ jobs:
         run: pnpm test:replay
 
   gaps:
+    if: >-
+      github.event_name == 'push' || github.event_name == 'pull_request' ||
+      (github.actor == github.repository_owner && github.triggering_actor == github.repository_owner)
     name: 変異検査 (${{ matrix.suite }})
     env:
       WEB_ORACLE_SUITE: ${{ matrix.suite }}

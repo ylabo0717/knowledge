@@ -18,7 +18,7 @@ permissions: {}
 jobs:
   audit:
     if: >-
-      github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.ref == 'refs/heads/main' &&
       github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-slim
     timeout-minutes: 10
@@ -42,7 +42,7 @@ jobs:
     needs: audit
     if: >-
       failure() && needs.audit.result == 'failure' &&
-      github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.ref == 'refs/heads/main' &&
       github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-slim
     timeout-minutes: 5

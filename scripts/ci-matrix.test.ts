@@ -31,13 +31,41 @@ it('「ほか」のジョブで除いたパッケージのテストは、専用�
 });
 
 it.each([
-  ['ci.yml', ['pull_request', 'push']],
-  ['gitleaks.yml', ['pull_request', 'workflow_call']],
-  ['oracle.yml', ['schedule', 'workflow_call', 'workflow_dispatch']],
-  ['lock-pull-request.yml', ['pull_request']],
+  [
+    'ci.yml',
+    {
+      pull_request: {
+        branches: ['main'],
+        types: ['opened', 'synchronize', 'reopened', 'ready_for_review'],
+      },
+      push: { branches: ['main'] },
+    },
+  ],
+  [
+    'gitleaks.yml',
+    {
+      pull_request: null,
+      workflow_call: { inputs: { from_ci: { type: 'boolean', required: true } } },
+    },
+  ],
+  [
+    'oracle.yml',
+    { schedule: [{ cron: '27 18 * * 6' }], workflow_call: null, workflow_dispatch: null },
+  ],
+  ['lock-pull-request.yml', { pull_request: { types: ['opened', 'reopened'] } }],
 ] as const)('実行者の例外にする %s は、起動条件と権限を広げない', (file, events) => {
   const { on, permissions, jobs } = parse(workflow(file));
-  expect(Object.keys(on).sort()).toEqual(events);
+  expect(on).toEqual(events);
+  if (file === 'oracle.yml') {
+    for (const job of [jobs.histories, jobs.gaps]) {
+      expect(job.if).toContain("github.event_name == 'push'");
+      expect(job.if).toContain(
+        'github.actor == github.repository_owner && github.triggering_actor == github.repository_owner',
+      );
+    }
+    expect(jobs.gaps.if).toContain("github.event_name == 'pull_request'");
+    expect(jobs.histories.if).not.toContain("github.event_name == 'pull_request'");
+  }
   expect(workflow(file)).not.toMatch(/\bsecrets\b(?!\.GITHUB_TOKEN\b)|\benvironment:/i);
   expect(permissions).not.toBe('write-all');
   expect(Object.values(permissions)).not.toContain('write');
@@ -64,7 +92,7 @@ it('週次の検査は読み取りに限り、失敗時の通知だけを別の�
   expect(jobs.notify.needs).toBe('audit');
   expect(jobs.notify.if).toContain("needs.audit.result == 'failure'");
   for (const job of [jobs.audit, jobs.notify]) {
-    expect(job.if).toContain("github.ref == 'refs/heads/main'");
+    expect(job.if).toContain("github.ref_protected && github.ref == 'refs/heads/main'");
     expect(job.if).toContain('github.actor == github.repository_owner');
     expect(job.if).toContain('github.triggering_actor == github.repository_owner');
   }
