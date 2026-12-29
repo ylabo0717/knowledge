@@ -1,48 +1,48 @@
-# React with likes and comments
+# Like a note or leave a comment
 
-Tell the author what helped you or what wasn't clear.
+Let the author know what you found helpful or ask about anything you didn't understand.
 
-## Like a note or write a comment
+## Like or comment on a note
 
 Open the note and scroll to the end of the text. On narrow screens, the comments appear below the author’s profile.
 
-![The comments on a note, with numbers on Like, the comment box, and the button to post](/manual/en/react-write.png)
+![Like button, comment field, and Comment button below a note](/manual/en/react-write.png)
 
-1. If the note helped you, select **Like**. Select it again to undo it.
-2. To ask a question or share a thought, write in the comment box.
-3. Select **Comment**. The author is notified.
+1. Select **Like** if the note helped you. Select it again to undo your like.
+2. Enter your question or feedback in the comment field.
+3. Select **Comment** to post it. The author receives a notification.
 
-Everyone who can read the note can see your comment. You can change or remove your own comments later with **Edit** and **Delete**.
+Everyone who can read the note can see your comment. You can use **Edit** or **Delete** to change or remove your own comments later.
 
-## Comment on part of the text
+## Comment on a passage
 
-To show which part your comment is about, select a sentence in the note.
+Select the part of the note you want to discuss.
 
-![A note with a sentence selected, with a number on Comment](/manual/en/react-quote.png)
+![Comment button next to a selected passage](/manual/en/react-quote.png)
 
-1. Select **Comment** next to the selected text. The text is added to your comment as a quote.
+1. Select **Comment** next to the passage. The selected text appears as a quote in the comment field.
 
 ## Reply to a comment
 
-![A note with a comment, with a number on Reply](/manual/en/react-reply.png)
+![Reply button below a comment](/manual/en/react-reply.png)
 
-1. Select **Reply** and write your reply.
+1. Select **Reply** and enter your response.
 
-Type `@` and a name to choose a person from the list. They're notified if they can read the note.
+Type `@` followed by a name, then choose a person from the suggestions. They'll receive a notification if they have permission to read the note.
 
-Your browser asks before reloading the page when you have an unsent comment or reply. Stay on the page to keep writing. Signing out or selecting **Cancel** while replying or editing discards your changes.
+If you try to reload the page with an unfinished comment or reply, your browser asks for confirmation. Stay on the page to keep writing. Logging out or selecting **Cancel** while replying or editing discards your unsaved text.
 
-## Add a comment to your note
+## Add text from a comment to your note
 
-You can add a comment or reply to a note you own, including a note you saved privately.
+If you own the note, you can add information from a comment or reply to the body of the note.
 
-1. Open the editor and select **Append from comments**.
-2. Review the comment and select **Add to end of note**. Its Markdown appears at the end of your draft. If the comment has attachments, copy just the text you need instead.
-3. Keep the parts you need, select **Review changes**, and publish the note or save it privately.
+1. Open the editor for a note you've published or saved as a version and select **Append from comments**.
+2. Review the comment and select **Add to end of note**. Its Markdown appears at the end of your draft. You can't append comments with attachments, so copy just the text you need from those comments.
+3. Keep the parts you want, select **Review changes**, then publish the note or save the version.
 
-You can now find the note by searching for the words you added. Only the owner can find a private note in search. Editing or deleting the original comment leaves the note unchanged.
+You can now search for the note using the words you added. Only the owner can find a private note in search. Editing or deleting the original comment later won't change the note.
 
-## If something goes wrong
+## Troubleshooting
 
-- If there's no comment box, the author has turned off comments for the note.
-- If you aren't sure whether your comment was posted, select **Comment** again without reloading the page. The same comment isn't posted twice.
+- If the comment field is missing, the author has turned off comments for the note.
+- If you're unsure whether your comment went through, select **Comment** again without reloading the page. The same comment won't be posted twice.
