@@ -968,12 +968,13 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     );
 
     describe('同じ時に進む書き込みとの待ち合い', () => {
-      /** テスト・書き込み 2 つの、別々の接続。testDb.db は接続が 1 本なので、並べて待たせられない */
+      /** テストと書き込みごとに別々の接続。testDb.db は接続が 1 本なので、並べて待たせられない */
       const withConnections = async <T>(
         run: (
           gate: Db,
           first: PostgresNoteRepository,
           second: PostgresNoteRepository,
+          third: PostgresNoteRepository,
         ) => Promise<T>,
       ) => {
         const open = (name: string) => {
@@ -981,13 +982,14 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           url.searchParams.set('application_name', name);
           return createDb(url.toString(), { statementTimeoutMs: 15_000 });
         };
-        const opened = [open('gate'), open('first'), open('second')] as const;
-        const [gate, first, second] = opened;
+        const opened = [open('gate'), open('first'), open('second'), open('third')] as const;
+        const [gate, first, second, third] = opened;
         try {
           return await run(
             gate.db,
             new PostgresNoteRepository(first.db),
             new PostgresNoteRepository(second.db),
+            new PostgresNoteRepository(third.db),
           );
         } finally {
           await Promise.all(opened.map((o) => o.close()));
@@ -1007,9 +1009,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       const linksTo = (...notes: { id: string }[]) =>
         notes.map(({ id }) => ({ targetId: id, context: null }));
 
-      /** 同じ行を待つ順を確認する。1 件目はテストの接続を、2 件目は先に並んだ 1 件目を待つ。 */
+      /** 同じ行を待つ順を確認する。1 件目はテストの接続を、以降は直前に並んだ接続を待つ。 */
       async function waitingFor(
-        name: 'first' | 'second',
+        name: 'first' | 'second' | 'third',
         blocker: number,
         pending: Promise<unknown>,
       ) {
@@ -1036,8 +1038,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         id: string,
         first: (notes: PostgresNoteRepository) => Promise<unknown>,
         second: (notes: PostgresNoteRepository) => Promise<unknown>,
+        third?: (notes: PostgresNoteRepository) => Promise<unknown>,
       ) {
-        return withConnections(async (gate, a, b) => {
+        return withConnections(async (gate, a, b, c) => {
           const pending: Promise<unknown>[] = [];
           try {
             await gate.transaction(async (tx) => {
@@ -1052,7 +1055,12 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
               const firstPid = await waitingFor('first', lock.pid, one);
               const two = second(b);
               pending.push(two);
-              await waitingFor('second', firstPid, two);
+              const secondPid = await waitingFor('second', firstPid, two);
+              if (third) {
+                const three = third(c);
+                pending.push(three);
+                await waitingFor('third', secondPid, three);
+              }
             });
             return await Promise.all(pending);
           } finally {
@@ -1060,6 +1068,66 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           }
         });
       }
+
+      const operations = ['保存', 'ゴミ箱へ', '戻す'] as const;
+      type Operation = (typeof operations)[number];
+      const orders = operations.flatMap((first) =>
+        operations.flatMap((second) => operations.map((third) => ({ first, second, third }))),
+      );
+
+      it.each(orders)(
+        '同じ下書きで $first → $second → $third が並ぶと、応答と残る添付が逐次実行と一致する',
+        async ({ first, second, third }) => {
+          const { owner } = await insertOwner();
+          const viewer = { kind: 'session', userId: owner.id, role: 'member' } as const;
+          const repository = new PostgresNoteRepository(testDb.db);
+          const files = Array.from({ length: 4 }, () => uuidV7Ids.newId());
+          const body = (i: number) => `![図](/files/${files[i]}/zu.png)`;
+          const note = creation(owner.id, { body: body(0) });
+          const { id } = note;
+          await repository.create(note);
+
+          // どのタブも同じ版を開いている。最初に受理された保存の添付だけが残る。
+          const run = (operation: Operation, index: number) => (notes: PostgresNoteRepository) => {
+            const deps = { notes, ids: uuidV7Ids, clock: { now: () => at } };
+            switch (operation) {
+              case '保存':
+                return updateNote(deps, viewer, id, 0, { body: body(index) });
+              case 'ゴミ箱へ':
+                return trashNote(deps, viewer, id);
+              case '戻す':
+                return restoreNote(deps, viewer, id);
+            }
+          };
+          const results = await inOrder(id, run(first, 1), run(second, 2), run(third, 3));
+
+          let deletedAt: Date | null = null;
+          let kept = 0;
+          const draft = () => ({ body: body(kept), version: kept === 0 ? 0 : 1 });
+          const events: string[] = [];
+          const expected = [first, second, third].map((operation, index) => {
+            if (operation === '戻す') {
+              if (deletedAt) events.push('note.restored');
+              deletedAt = null;
+              return { kind: 'restored', draft: draft() };
+            }
+            if (deletedAt) return { kind: 'not_found' };
+            if (operation === 'ゴミ箱へ') {
+              deletedAt = at;
+              events.push('note.trashed');
+              return { kind: 'trashed' };
+            }
+            if (kept !== 0) return { kind: 'conflict', current: draft() };
+            kept = index + 1;
+            return { kind: 'updated', draft: draft() };
+          });
+          expect(results).toMatchObject(expected);
+          const rows = await rowsOf(id);
+          expect(rows.note).toMatchObject({ ...draft(), deletedAt });
+          expect(rows.events.map((event) => event.type).toSorted()).toEqual(events.toSorted());
+          expect(await repository.usedAttachmentIds(files)).toEqual([files[kept]]);
+        },
+      );
 
       describe.each(purgeWays)('%s', (_name, purge) => {
         it.each(['復元', '完全削除'])('%s が先なら、その操作だけが成立する', async (first) => {
