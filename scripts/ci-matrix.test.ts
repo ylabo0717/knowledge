@@ -1,6 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { parse } from 'yaml';
 import playwright from '../apps/e2e/playwright.config.ts';
 import manual from '../apps/e2e/playwright.manual.config.ts';
 
@@ -123,34 +126,245 @@ it('main の push はその回のコミットを調べきり、同じ PR の古�
   );
 });
 
-it('人の PR ではレビューが実際に成功し、未解決の指摘がない場合だけ通す', () => {
-  const gate = ci.split('  static:\n')[1]?.split('\n      - ')[1] ?? '';
-  expect(gate).toContain("github.event_name == 'pull_request' && !endsWith(github.actor, '[bot]')");
-  const checkReview = gate.split('run: |')[1] ?? '';
-  expect(checkReview).toContain('check_name=review');
-  // GitHub への問い合わせだけを置き換える。未解決のスレッドは1行につき1件
+const workflowCI = parse(readFileSync(new URL('ci.yml', workflows), 'utf8'));
+const [checkout] = workflowCI.jobs.static.steps;
+const gate = workflowCI.jobs.static.steps.find(
+  (step: { name?: string }) => step.name === '自動レビューが収束しているかの確認',
+);
+const head = 'a'.repeat(40);
+const base = 'b'.repeat(40);
+const dependabot = { id: 49699333, login: 'dependabot[bot]' };
+const owner = { id: 1, login: 'o' };
+const signed = {
+  sha: head,
+  author: dependabot,
+  committer: { id: 19864447, login: 'web-flow' },
+  commit: {
+    verification: { verified: true },
+    message:
+      'Update\n---\nupdated-dependencies:\n- dependency-name: foo\n- dependency-name: "bar"\n- dependency-name: a/b\n...',
+  },
+};
+
+function update(filename: string, from: string, to: string) {
+  return {
+    filename,
+    status: 'modified',
+    additions: 1,
+    deletions: 1,
+    patch: `@@ -3 +3 @@\n-${from}\n+${to}`,
+  };
+}
+const manifest = update('apps/api/package.json', '    "foo": "^1.0.0"', '    "foo": "^1.1.0"');
+const action = update(
+  '.github/workflows/ci.yml',
+  `  - uses: a/b@${base} # v1`,
+  `  - uses: a/b@${head} # v2`,
+);
+const image = (tag: string, digest: string) => `a/b:${tag}@sha256:${digest.repeat(64)}`;
+
+it('main への push ではレビューを求めず、ドラフト解除を含むすべての PR で main の判定を使う', () => {
+  expect(workflowCI.on.pull_request.types).toEqual([
+    'opened',
+    'synchronize',
+    'reopened',
+    'ready_for_review',
+  ]);
+  expect(gate.if).toBe("github.event_name == 'pull_request'");
+  expect(checkout.if).toBe(
+    "github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333",
+  );
+  expect(checkout.with.ref).toBe('$' + '{{ github.event.pull_request.base.sha }}');
+  expect(checkout.with['persist-credentials']).toBe(false);
+});
+
+function verdict({
+  actor = dependabot,
+  trigger = actor.login,
+  author = dependabot,
+  repo = 'o/r',
+  files = [manifest],
+  commits = [signed],
+  count = files.length,
+  current = head,
+  review = 'skipped',
+  threads = '',
+  error = '',
+  event = 'opened',
+} = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-review-'));
+  const eventPath = join(dir, 'event.json');
+  writeFileSync(
+    eventPath,
+    JSON.stringify({
+      action: event,
+      pull_request: {
+        user: author,
+        head: { repo: { full_name: repo }, sha: head },
+        base: { sha: base },
+        changed_files: count,
+        commits: commits.length,
+      },
+    }),
+  );
+  // GitHub の応答だけ置き換え、問い合わせる対象とシェルの終了コードを確かめる。
   const gh = `gh() {
-    if [[ "$2" == graphql ]]; then
-      printf '%s' "$THREADS"
-    else
-      echo "$REVIEW"
-    fi
+    case "$2" in
+      repos/o/r/pulls/1) echo "$CURRENT";;
+      repos/o/r/compare/$BASE_SHA...$HEAD_SHA) [[ "$ERROR" != compare ]] && echo "$COMPARE";;
+      repos/o/r/commits/$HEAD_SHA/check-runs?check_name=review*) [[ "$ERROR" != checks ]] && echo "$REVIEW";;
+      graphql) [[ "$ERROR" != threads ]] && printf '%s' "$THREADS";;
+      *) return 1;;
+    esac
   }`;
-  function verdict(review: string, threads = '') {
-    return spawnSync('bash', ['-c', gh + '\n' + checkReview], {
+  try {
+    return spawnSync('bash', ['-c', `${gh}\n${gate.run}`], {
       env: {
+        PATH: process.env.PATH,
         REPO: 'o/r',
-        HEAD_SHA: 'a',
         OWNER: 'o',
         NAME: 'r',
         PR: '1',
+        HEAD_SHA: head,
+        BASE_SHA: base,
+        GITHUB_ACTOR: actor.login,
+        GITHUB_ACTOR_ID: String(actor.id),
+        GITHUB_TRIGGERING_ACTOR: trigger,
+        GITHUB_EVENT_PATH: eventPath,
+        CURRENT: current,
         REVIEW: review,
         THREADS: threads,
+        ERROR: error,
+        COMPARE: JSON.stringify({ files, commits, total_commits: commits.length }),
       },
     }).status;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
-  expect(verdict('success')).toBe(0);
-  expect(verdict('success', 'x\n')).toBe(1);
-  for (const review of ['skipped', 'none', 'in_progress', 'cancelled', 'failure'])
-    expect(verdict(review), review).toBe(1);
+}
+
+const from = image('1.2.0', 'a');
+const to = image('1.3.0', 'b');
+it.each([
+  [
+    manifest,
+    update('pnpm-workspace.yaml', '  bar: 1.0.0', '  bar: 1.0.1'),
+    update('pnpm-lock.yaml', '  foo@1.0.0:', '  foo@1.1.0:'),
+  ],
+  [action, { ...action, filename: '.github/actions/setup/action.yml' }],
+  [update('deploy/Dockerfile', `FROM ${from} AS base`, `FROM ${to} AS base`)],
+  [update('docker/postgres/Dockerfile', `FROM ${from}`, `FROM ${to}`)],
+  ...['docker-compose.yml', 'deploy/compose.yaml', 'deploy/monitoring/compose.yaml'].map((path) => [
+    update(path, `    image: ${from}`, `    image: ${to}`),
+  ]),
+])('Dependabot が依存の版だけを更新したときは Claude レビューを求めない %#', (...files) => {
+  expect(verdict({ files }), files[0]?.filename).toBe(0);
+});
+
+function lockUpdate(extra: string) {
+  const patch = [
+    '@@ -4 +4 @@',
+    '-  foo@1.0.0:',
+    '+  foo@1.1.0:',
+    '@@ -21,2 +21,2 @@',
+    ...extra.split('\n'),
+  ];
+  return {
+    filename: 'pnpm-lock.yaml',
+    status: 'modified',
+    additions: patch.filter((line) => line.startsWith('+')).length,
+    deletions: patch.filter((line) => line.startsWith('-')).length,
+    patch: patch.join('\n'),
+  };
+}
+
+it.each([
+  "   '@sample/cli@1.0.0':\n-    hasBin: true\n+    hasBin: false",
+  ' overrides:\n-  other: 1.0.0\n+  other: 1.1.0',
+  '     other:\n-      specifier: 1.0.0\n+      specifier: 1.1.0',
+  '       other:\n-        version: 1.0.0\n+        version: 1.1.0',
+  '-  other@1.0.0:\n+  other@1.1.0:',
+])('lockfile の別の依存に変更が混ざるとレビューを求める %#', (extra) => {
+  expect(verdict({ files: [manifest, lockUpdate(extra)] })).toBe(1);
+});
+
+it('更新した依存が使う間接依存の版も変わる場合はレビューを省ける', () => {
+  const lock = lockUpdate(
+    [
+      '-  helper@2.0.0:',
+      '+  helper@2.0.1:',
+      '     hasBin: true',
+      '@@ -50,3 +50,3 @@',
+      '-  foo@1.0.0:',
+      '+  foo@1.1.0:',
+      '     dependencies:',
+      '-      helper: 2.0.0',
+      '+      helper: 2.0.1',
+    ].join('\n'),
+  );
+  expect(verdict({ files: [manifest, lock] })).toBe(0);
+});
+
+it.each([
+  { author: owner },
+  { author: { ...dependabot, id: 1 } },
+  { repo: 'other/r' },
+  { actor: owner },
+  { actor: { ...dependabot, id: 1 } },
+  { trigger: owner.login },
+  { actor: { id: 2, login: 'other[bot]' } },
+  { commits: [] },
+  { commits: [{ ...signed, sha: base }] },
+  { commits: [{ ...signed, author: owner, sha: base }, signed], event: 'synchronize' },
+  { commits: [{ ...signed, committer: owner }] },
+  { commits: [{ ...signed, commit: { ...signed.commit, message: 'Update' } }] },
+  { commits: [{ ...signed, commit: { ...signed.commit, verification: { verified: false } } }] },
+  { files: [] },
+  { files: [update('pnpm-lock.yaml', '  other@1.0.0:', '  other@1.1.0:')] },
+  { files: [manifest, action] },
+  { count: 2 },
+  { error: 'compare' },
+  { files: [manifest, { ...manifest, filename: 'index.ts' }] },
+])(
+  '作成者・実行者・再実行者やコミットの出所、差分の全体を確かめられなければレビューを求める %#',
+  (input) => {
+    expect(verdict(input), JSON.stringify(input)).toBe(1);
+  },
+);
+
+it.each([
+  { ...manifest, filename: 'index.ts' },
+  { ...manifest, status: 'renamed' },
+  { ...manifest, patch: '' },
+  update('package.json', '    "other": "1.0.0"', '    "other": "1.1.0"'),
+  { ...manifest, additions: 2 },
+  update('package.json', '    "test": "vitest"', '    "test": "other"'),
+  update('pnpm-workspace.yaml', 'minimumReleaseAge: 1440', 'minimumReleaseAge: 0'),
+  update('pnpm-lock.yaml', '  autoInstallPeers: true', '  autoInstallPeers: false'),
+  update('deploy/compose.yaml', '    command: one', '    command: two'),
+  update('deploy/Dockerfile', 'RUN one', 'RUN two'),
+  update(action.filename, '  contents: read', '  contents: write'),
+  update(action.filename, '  - run: one', '  - run: two'),
+  { ...action, patch: action.patch.replace(`a/b@${head}`, `a/c@${head}`) },
+  { ...action, patch: `${action.patch}\n+    run: other`, additions: 2 },
+])('$filename で実行する内容や権限、参照先の名前などを変えた場合はレビューを求める %#', (file) => {
+  expect(verdict({ files: [file] }), file.patch).toBe(1);
+});
+
+it.each(['opened', 'synchronize', 'reopened', 'ready_for_review'])(
+  '%s で最新コミットのレビューが成功し、未解決の指摘がない場合だけ通す',
+  (event) => {
+    const input = { actor: owner, author: owner, event, review: 'success' };
+    expect(verdict(input)).toBe(0);
+    expect(verdict({ ...input, current: base })).toBe(1);
+    expect(verdict({ ...input, threads: 'x\n' })).toBe(1);
+    for (const review of ['skipped', 'none', 'in_progress', 'cancelled', 'failure'])
+      expect(verdict({ ...input, review }), review).toBe(1);
+  },
+);
+it('判定情報が取れない場合やオーナーの再実行でも通常のレビューに戻す', () => {
+  for (const error of ['checks', 'threads'])
+    expect(verdict({ actor: owner, review: 'success', error })).toBe(1);
+  expect(verdict({ trigger: owner.login, review: 'success' })).toBe(0);
+  expect(verdict({ error: 'compare', review: 'success' })).toBe(0);
 });
