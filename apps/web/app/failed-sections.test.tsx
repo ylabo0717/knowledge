@@ -714,7 +714,12 @@ it.each(['private', 'restricted'])(
         get: async () => ({
           ...revision,
           markdown: '当時の本文',
-          diff: { title: '手順書', lines: [{ op: 'insert', text: '![図](/files/1/a.png)' }] },
+          tags: ['改訂', '共有'],
+          diff: {
+            title: '手順書',
+            tags: ['共有', '旧版'],
+            lines: [{ op: 'insert', text: '![図](/files/1/a.png)' }],
+          },
         }),
       },
     } as unknown as typeof healthy;
@@ -733,6 +738,9 @@ it.each(['private', 'restricted'])(
       expect(text).toContain('確定済み');
       expect(text).not.toContain('公開中');
     }
+    expect(shownTexts[1]).toContain('タグ：改訂 · 共有');
+    expect(shownTexts.at(-1)).toContain('追加したタグ：改訂');
+    expect(shownTexts.at(-1)).toContain('外したタグ：旧版');
     expect(shownTexts.at(-1)).toContain('確定済みのバージョンで使われていない場合');
   },
 );

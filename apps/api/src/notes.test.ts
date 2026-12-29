@@ -3567,6 +3567,8 @@ describe('GET /me/notes', () => {
       code: 'CONFLICT',
       data: { current: { id, title } },
     });
+    const copy = await createNote(alice, { title: dailyDate, markdown: '別の下書き' });
+    expect((await patch(`/notes/${copy}`, alice, '0', { title: 'B社向け' })).status).toBe(200);
     expect((await read(await request(path, alice))).notes).toMatchObject([{ id, title }]);
   });
 
@@ -4488,6 +4490,7 @@ describe('版の履歴と復元', () => {
         diff: {
           base: 2,
           title: '手順',
+          tags: ['運用'],
           lines: [
             { op: 'equal', text: '一行目' },
             { op: 'delete', text: '二行目' },
