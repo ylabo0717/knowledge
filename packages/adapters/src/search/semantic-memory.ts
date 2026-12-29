@@ -1,12 +1,12 @@
 import {
   type AttachmentSemanticChunk,
-  attachmentChecker,
   chunkChecker,
   type EmbeddingGeneration,
   type EmbeddingReservation,
   type FailedEmbedding,
   hasIdentifiers,
   type InitialBuild,
+  meetsTimes,
   type PendingAttachment,
   type SemanticChunk,
   type SemanticDocument,
@@ -14,6 +14,8 @@ import {
   type SemanticIndex,
   type SemanticIndexStatus,
   type SemanticQuery,
+  timesInFilename,
+  timesInSection,
 } from '@knowledge/core';
 import type { MemorySearchIndex } from './memory.js';
 
@@ -296,8 +298,10 @@ export class MemorySemanticIndex implements SemanticIndex {
                 ),
             );
           if (near.length === 0) return [];
-          const meets = attachmentChecker({ ...document, ...attachment }, q.times ?? []);
-          return near.filter(({ attachment: { text } }) => meets(text));
+          const named = [...timesInSection([document.title], ''), ...timesInFilename(filename)];
+          return near.filter(({ attachment: { text } }) =>
+            meetsTimes(q.times ?? [], [...named, ...timesInSection([], text)]),
+          );
         })
         .toSorted((a, b) => b.similarity - a.similarity)[0];
       return best === undefined ? [] : [{ noteId, revision: document.revision, ...best }];

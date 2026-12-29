@@ -1,17 +1,19 @@
 import {
   type AttachmentSemanticChunk,
-  attachmentChecker,
   chunkChecker,
   type EmbeddingGeneration,
   type EmbeddingReservation,
   type FailedEmbedding,
   type InitialBuild,
+  meetsTimes,
   type PendingAttachment,
   type SemanticDocument,
   type SemanticHit,
   type SemanticIndex,
   type SemanticIndexStatus,
   type SemanticQuery,
+  timesInFilename,
+  timesInSection,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import {
@@ -496,8 +498,8 @@ export class PostgresSemanticIndex implements SemanticIndex {
   }
 
   /**
-   * 添付ファイルの節から、日付・期間の条件にも合うものだけで、nearestAttachments と同じく選ぶ。条件は、ノートの題と本文と
-   * ファイルの文字全体を読んで中核の attachmentChecker で確かめるので、nearestMeeting と同じく近い順に要る分だけを読む
+   * 添付ファイルの節から、日付・期間の条件にも合うものだけで、nearestAttachments と同じく選ぶ。条件は、ノートの題・ファイル名・
+   * 節の文字を中核の meetsTimes で確かめるので、nearestMeeting と同じく、近い順に要る分だけの文字を読む
    */
   private async nearestAttachmentsMeeting(q: SemanticQuery): Promise<SemanticHit[]> {
     const distance = cosineDistance(attachmentChunks.embedding, q.vector);
@@ -505,6 +507,7 @@ export class PostgresSemanticIndex implements SemanticIndex {
       .select({
         noteId: searchDocuments.noteId,
         revision: searchDocuments.revision,
+        title: searchDocuments.title,
         attachmentId: attachmentChunks.attachmentId,
         filename: searchAttachments.filename,
         idx: attachmentChunks.idx,
@@ -525,20 +528,16 @@ export class PostgresSemanticIndex implements SemanticIndex {
         attachmentChunks.idx,
       );
     type Candidate = (typeof candidates)[number];
-    const keyOf = ({ noteId, attachmentId }: Candidate) => `${noteId}/${attachmentId}`;
     /** 読んだ節の文字。ファイルの ID と節の番号で引く */
     const texts = new Map<string, string>();
-    const textKey = (chunk: { attachmentId: string; idx: number }) =>
-      `${chunk.attachmentId}/${chunk.idx}`;
-    const found = await firstOfEachNote(candidates, q.limit, keyOf, async (batch) => {
-      const ids = [...new Set(batch.map((c) => c.attachmentId))];
-      const [documents, files, excerpts] = await Promise.all([
-        this.documentsOf(batch.map((c) => c.noteId)),
-        this.db
-          .select()
-          .from(searchAttachments)
-          .where(inArray(searchAttachments.attachmentId, ids)),
-        this.db
+    const textOf = ({ attachmentId, idx }: { attachmentId: string; idx: number }) =>
+      texts.get(`${attachmentId}/${idx}`);
+    const found = await firstOfEachNote(
+      candidates,
+      q.limit,
+      ({ attachmentId }) => attachmentId,
+      async (batch) => {
+        const read = await this.db
           .select({
             attachmentId: attachmentChunks.attachmentId,
             idx: attachmentChunks.idx,
@@ -548,28 +547,31 @@ export class PostgresSemanticIndex implements SemanticIndex {
           .where(
             and(
               eq(attachmentChunks.generation, q.generation),
-              inArray(attachmentChunks.attachmentId, ids),
+              inArray(
+                attachmentChunks.attachmentId,
+                batch.map((c) => c.attachmentId),
+              ),
             ),
-          ),
-      ]);
-      for (const excerpt of excerpts) texts.set(textKey(excerpt), excerpt.text);
-      return batch.flatMap((c) => {
-        const document = documents.find((d) => d.noteId === c.noteId);
-        const file = files.find((f) => f.attachmentId === c.attachmentId);
-        if (document?.revision !== c.revision || file === undefined) return [];
-        const meets = attachmentChecker({ ...document, ...file }, q.times ?? []);
-        const check = (each: Candidate) => {
-          const text = texts.get(textKey(each));
-          return text !== undefined && meets(text);
+          );
+        for (const { attachmentId, idx, text } of read) texts.set(`${attachmentId}/${idx}`, text);
+        const meets = (c: Candidate) => {
+          const text = textOf(c);
+          return (
+            text !== undefined &&
+            meetsTimes(q.times ?? [], [
+              ...timesInSection([c.title], text),
+              ...timesInFilename(c.filename),
+            ])
+          );
         };
-        return [[keyOf(c), check] as const];
-      });
-    });
-    return found.map(({ noteId, revision, attachmentId, filename, idx, distance: d }) => ({
-      noteId,
-      revision,
-      attachment: { attachmentId, filename, text: texts.get(textKey({ attachmentId, idx })) ?? '' },
-      similarity: 1 - Number(d),
+        return batch.map((c) => [c.attachmentId, meets] as const);
+      },
+    );
+    return found.map((c) => ({
+      noteId: c.noteId,
+      revision: c.revision,
+      attachment: { attachmentId: c.attachmentId, filename: c.filename, text: textOf(c) ?? '' },
+      similarity: 1 - Number(c.distance),
     }));
   }
 
@@ -691,12 +693,13 @@ export class PostgresSemanticIndex implements SemanticIndex {
       async (batch) => {
         const read = await this.documentsOf(batch.map(({ noteId }) => noteId));
         return read.map(({ noteId, ...document }) => {
-          documents.set(noteId, document);
-          const meets = chunkChecker(document, q);
-          return [
-            noteId,
-            (c: (typeof candidates)[number]) => document.revision === c.revision && meets(c),
-          ] as const;
+          const checker = chunkChecker(document, q);
+          const meets = (c: (typeof candidates)[number]) => {
+            if (document.revision !== c.revision || !checker(c)) return false;
+            documents.set(noteId, document);
+            return true;
+          };
+          return [noteId, meets] as const;
         });
       },
     );

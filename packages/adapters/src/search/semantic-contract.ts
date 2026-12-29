@@ -332,7 +332,7 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
       return hits.map((hit) => titles.get(hit.noteId)).toSorted();
     };
 
-    it('times を渡すと、同じ値の節と、題にも本文にも同じ単位の値がないノートの節だけを使う（全角と半角、桁区切りは区別しない）', async () => {
+    it('times を渡すと、同じ値の節と、題にも節にも同じ単位の値がない節だけを使う（全角と半角、桁区切りは区別しない）', async () => {
       const notes = [
         { title: 'a 全角', body: '１８０日を引き継ぎます' },
         { title: 'b 半角', body: '180 日まで' },
@@ -340,12 +340,14 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
         { title: 'd 一桁多い', body: '1800日まで' },
         { title: 'e 桁区切り', body: '1,180日まで' },
         { title: 'f 別の日数', body: '180人で90日まで' },
-        { title: 'g ほかの節に別の日数', body: '日数は引き継ぎます\n\n## 上限\n\n９０日' },
+        { title: 'g 題に別の日数 ９０日', body: '日数は引き継ぎます' },
+        { title: 'h ほかの節に別の日数', body: '日数は引き継ぎます\n\n## 上限\n\n９０日' },
       ];
       expect(await titlesMeeting(notes, { times: [{ unit: 'days', values: [180] }] })).toEqual([
         'a 全角',
         'b 半角',
         'c 書いていない',
+        'h ほかの節に別の日数',
       ]);
     });
 
@@ -1023,7 +1025,7 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
         expect(hits[1]).toMatchObject({ attachment: { text: 'err_42 の説明' } });
       });
 
-      it('times は、ファイル名か節の文字に同じ値がある節と、ノートの題・本文・ファイル名・ファイルの文字のどこにも同じ単位の値がない節だけを使う', async () => {
+      it('times は、ノートの題・ファイル名・節の文字に、同じ値があるか、同じ単位の値がない節だけを使う', async () => {
         const f = await create();
         const g = (await newGeneration(f)).id;
         const add = async (
@@ -1050,11 +1052,12 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
           await add('a.docx', ['2024年の手順']),
           await add('b.docx', ['手順']),
           await add('令和6年.docx', ['手順']),
+          await add('c.docx', ['手順', '2023年度版']),
+          await add('d.docx', ['手順'], { body: '令和5年の資料' }),
         ];
         await add('手順 2023.docx', ['手順']);
-        await add('c.docx', ['手順', '2023年度版']);
-        await add('d.docx', ['手順'], { title: '2023年の資料' });
-        await add('e.docx', ['手順'], { body: '令和5年の資料' });
+        await add('e.docx', ['2023年度版の手順']);
+        await add('f.docx', ['手順'], { title: '2023年の資料' });
         const hits = await f.index.search(
           query(f, g, {
             vector: vec(f, { 0: 1 }),

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { attachmentChecker, semanticConditionsOf, timesIn } from './time-condition.js';
+import {
+  meetsTimes,
+  semanticConditionsOf,
+  timesIn,
+  timesInFilename,
+  timesInSection,
+} from './time-condition.js';
 
 const show = (times: { unit: string; values: number[] }[]) =>
   times.map(({ unit, values }) => `${unit}:${values.join()}`);
@@ -39,16 +45,28 @@ describe('semanticConditionsOf', () => {
 
   it('1 桁と 2 桁の値を並べた言葉は、どちらの値も条件に含める', () => {
     expect(asked('9月と10月の予定')).toEqual(['month:9,10']);
+    expect(asked('10・11月の予定')).toEqual(['month:10,11']);
+  });
+
+  it('期間を、暦の日付のすぐ後ろでも読む', () => {
+    for (const q of ['4月10日から180日以内の届出', '6か月180日', '4月180日']) {
+      expect(asked(q), q).toContain('days:180');
+    }
+    expect(written('1か月15日')).toEqual(['months:1', 'days:15', 'day:15?']);
+    expect(written('4月10日、20日以内')).toContain('days:20');
+  });
+
+  it('続く語の初めの文字が同じでも、別の語なら日付と読む', () => {
+    for (const q of ['2024年収支', '2024年表彰式', '2024年4月20日報告書']) {
+      expect(asked(q), q).toContain('year:2024');
+      expect(semanticConditionsOf(q).identifiers, q).toEqual([]);
+    }
   });
 
   it('日付の範囲の残りを、どのノートにもない識別子にしない', () => {
-    expect(semanticConditionsOf('2024/04/01-2024/04/30 の売上')).toEqual({
-      identifiers: [],
-      times: [
-        { unit: 'year', values: [2024, 2024] },
-        { unit: 'day', values: [1, 30] },
-      ],
-    });
+    for (const q of ['2024/04/01-2024/04/30 の売上', '2022年〜2025年の売上', '10〜20日の売上']) {
+      expect(semanticConditionsOf(q), q).toEqual({ identifiers: [], times: [] });
+    }
     expect(semanticConditionsOf('2024/04/01-30 の売上').identifiers).toEqual(['30']);
   });
 
@@ -138,13 +156,13 @@ describe('timesIn', () => {
       'weeks:12',
       'hours:24',
     ]);
-    expect(written('15時30分45秒')).toEqual(['hour:15', 'minutes:30', 'seconds:45']);
+    expect(written('15時30分45秒')).toEqual(['hour:15', 'minute:30', 'seconds:45']);
     expect(written('180.5日、30ページ')).toEqual([]);
   });
 
   it('並べた数は、最後の数の単位で読む', () => {
     expect(written('5,7,45日ごと')).toEqual(['days:5?', 'day:5?', 'days:7?', 'day:7?', 'days:45']);
-    expect(written('10〜20時間')).toEqual(['hours:10?', 'hours:20']);
+    expect(written('10〜20時間')).toEqual(['hours:10', 'hours:20']);
   });
 
   it('「4月10日〜20日」の終わりも、暦の日と読む', () => {
@@ -180,26 +198,42 @@ describe('timesIn', () => {
   });
 });
 
-describe('attachmentChecker', () => {
-  it('長い行の途中で切れた節の値は、ファイルの文字全体にもなければ使わない', () => {
-    const file = { title: '資料', body: '', filename: 'a.docx', text: '保存は1,800日まで' };
-    const meets = (value: number, excerpt: string) =>
-      attachmentChecker(file, [{ unit: 'days', values: [value] }])(excerpt);
-    expect(meets(800, '800日まで')).toBe(false);
-    expect(meets(1800, '保存は1,800日まで')).toBe(true);
-  });
+describe('meetsTimes', () => {
+  /** 2024年 か 12月 か 30分 を条件にしたとき、この題と本文の節を使うか */
+  const meets = (q: string, title: string, text: string) =>
+    meetsTimes(semanticConditionsOf(q).times, timesInSection([title], text));
 
-  it('ファイル名の年は、_ でつないでいても読む', () => {
-    const conditions = [{ unit: 'year' as const, values: [2024] }];
+  it('ファイル名の年は、_ や - でつないでいても読む', () => {
+    const { times } = semanticConditionsOf('2024年の議事録');
     for (const [filename, expected] of [
       ['議事録_2023年.docx', false],
       ['report_2023.pdf', false],
+      ['report-2023.pdf', false],
       ['2023_報告.pdf', false],
-      ['report_2024.pdf', true],
+      ['report-2024.pdf', true],
       ['report.pdf', true],
     ] as const) {
-      const file = { title: '資料', body: '', filename, text: '議事録' };
-      expect(attachmentChecker(file, conditions)('議事録'), filename).toBe(expected);
+      expect(meetsTimes(times, timesInFilename(filename)), filename).toBe(expected);
     }
+  });
+
+  it('範囲の間・時刻・書き足した日・名前の番号は、違う値を書いたとはみなさない', () => {
+    for (const [q, title, text] of [
+      ['2024年の料金表', '料金表', '2022年〜2025年の料金表'],
+      ['2024年10月の料金表', '料金表', '2022年4月から2025年3月まで'],
+      ['2024年の料金表', '料金表', '2022/4/1〜2025/3/31 の料金表'],
+      ['30分で復旧する手順', '復旧', '定例は毎日15時45分。止まったら再起動する'],
+      ['2024年の出張費の上限', '出張費', '上限は変わらない（2019年4月追記）'],
+      ['12月の棚卸し', '棚卸し', '手順。最終更新: 2024/11/1'],
+      ['2024年の更新プログラム', 'Windows Server 2019', '更新プログラムの当て方'],
+      ['2024年のエラー', 'エラー 2001', '対処'],
+    ] as const) {
+      expect(meets(q, title, text), `${q} / ${title} / ${text}`).toBe(true);
+    }
+  });
+
+  it('範囲や書き足した日に同じ値があれば合い、ほかに違う値があれば合わない', () => {
+    expect(meets('2024年の料金表', '料金表 2023', '（2024年4月更新）')).toBe(true);
+    expect(meets('2024年の料金表', '料金表 2023', '（2022年4月更新）')).toBe(false);
   });
 });

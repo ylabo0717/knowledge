@@ -7,8 +7,8 @@ interface Written {
   kind: string;
   value: string;
   text: string;
-  /** 言い切れない書き方か。同じ値があるとはみなすが、違う値を書いたとはみなさない。「題以外」なら、題でだけ言い切れる */
-  unsure?: 'どこでも' | '題以外';
+  /** 言い切れない書き方か。同じ値があるとはみなすが、違う値を書いたとはみなさない。「題と見出し以外」なら、題と見出しでだけ言い切れる */
+  unsure?: 'どこでも' | '題と見出し以外';
 }
 const written = (kind: string, value: string, ...texts: string[]): Written[] =>
   texts.map((text) => ({ kind, value, text }));
@@ -37,12 +37,14 @@ const groups: { asked: Written[]; noted: Written[] }[] = [
       ...written('年', '2024', '2024年', '２０２４ 年', '2024/4/1', '2024-04-01', '令和６年'),
       ...written('年', '2023', '2023年', '2023-04-01'),
       ...written('年', '2023', '令和５年'),
-      ...unsure(written('年', '2023', '2023', '2023版'), '題以外'),
-      ...unsure(written('年', '2024', '2024'), '題以外'),
+      ...unsure(written('年', '2023', '2023', '2023版'), '題と見出し以外'),
+      ...unsure(written('年', '2024', '2024'), '題と見出し以外'),
       ...written('年数', '10', '10年間'),
       ...written('人数', '2', '2人'),
       ...written('金額', '2000', '2000円'),
       ...written('文字数', '2000', '2000文字以内', '¥2000'),
+      ...unsure(written('年', '2019', '2019年4月追記', '最終更新: 2019/11/1'), 'どこでも'),
+      ...written('製品', '2019', 'Server 2019'),
       ...written('URL', '2023', 'https://example.com/2023/04/01/x'),
       ...written('番号', 'ERR_2001', 'ERR_2001'),
     ],
@@ -54,6 +56,7 @@ const groups: { asked: Written[]; noted: Written[] }[] = [
       ...written('年', '2017', '平成29年'),
       ...written('年', '2019', '令和元年'),
       ...written('年', '1953', '昭和28年'),
+      ...unsure(written('年', '2014', '平成26年〜30年', '2014年4月〜17年3月'), 'どこでも'),
       ...written('人数', '28', '28人'),
     ],
   },
@@ -79,9 +82,10 @@ const groups: { asked: Written[]; noted: Written[] }[] = [
   {
     asked: written('日', '20', '4月20日'),
     noted: [
-      ...written('日', '20', '5月 20日', '4月10日〜20日'),
-      ...unsure(written('日', '20', '20日'), 'どこでも'),
-      ...written('日', '10', '4月10日', '4月10日〜15日'),
+      ...written('日', '20', '5月 20日', '4月10日、20日'),
+      ...unsure(written('日', '20', '20日', '4月10日〜20日'), 'どこでも'),
+      ...written('日', '10', '4月10日', '4月10日、15日', '4月10日から180日'),
+      ...unsure(written('日', '10', '4月10日〜15日'), 'どこでも'),
       ...written('日数', '180', '180日'),
     ],
   },
@@ -104,7 +108,11 @@ const groups: { asked: Written[]; noted: Written[] }[] = [
   },
   {
     asked: written('分', '30', '30分'),
-    noted: [...written('分', '30', '３０分'), ...written('分', '15', '15分')],
+    noted: [
+      ...written('分', '30', '３０分'),
+      ...written('分', '15', '15分'),
+      ...written('時刻', '45', '15時45分'),
+    ],
   },
 ];
 
@@ -199,7 +207,7 @@ const cases: Case[] = [
     { asked: '10', noted: '', matches: false },
   ].map((code) => ({
     ...caseOf(written('日数', '45', '45日'), [], code),
-    query: '10〜45日の復旧の手順',
+    query: '10、45日の復旧の手順',
   })),
 ];
 
@@ -228,11 +236,13 @@ oracleProperty({
     'src/domain/time-condition.ts#timesIn',
     'src/domain/time-condition.ts#timeOf',
     'src/domain/time-condition.ts#meetsTimes',
+    'src/domain/time-condition.ts#timesInSection',
+    'src/domain/time-condition.ts#markRanges',
     'src/domain/embedding.ts#chunkChecker',
   ],
   law: {
     statement:
-      'どんな書き方でも、節を使うのは、識別子が節にあり、指定した日付・期間の種類ごとに、同じ値のどれかが節にあるか、その種類と言い切れる値がノートのどこにもないとき。条件のある言葉では、ノートの節の範囲と合わないものは使わない。終わりの追記日は結果を変えない。',
+      'どんな書き方でも、節を使うのは、識別子が節にあり、指定した日付・期間の種類ごとに、同じ値のどれかが節（題・見出しを含む）にあるか、その種類と言い切れる値が節にないとき。条件のある言葉では、ノートの節の範囲と合わないものは使わない。終わりの追記日は結果を変えない。',
     authority: '#252 の改善方針と完了条件、#31 の識別子の照合',
     limits: '漢数字と 1 桁の値は対象外。添付ファイルの照合は semantic-contract.ts が確かめる。',
   },
@@ -243,11 +253,11 @@ oracleProperty({
     code.matches &&
     asked.every(({ kind }) => {
       const wanted = asked.filter((v) => v.kind === kind).map((v) => v.value);
-      const same = noted.filter((n) => n.value.kind === kind);
-      const inSection = same.some((n) => n.place !== 'ほかの節' && wanted.includes(n.value.value));
+      const same = noted.filter((n) => n.value.kind === kind && n.place !== 'ほかの節');
+      const inSection = same.some((n) => wanted.includes(n.value.value));
       const other = same.some(
         ({ value: { unsure: where }, place }) =>
-          where === undefined || (where === '題以外' && place === '題'),
+          where === undefined || (where === '題と見出し以外' && ['題', '見出し'].includes(place)),
       );
       return inSection || !other;
     }),
@@ -273,7 +283,7 @@ oracleProperty({
   ],
 });
 
-/** 値の範囲の端と、範囲の外。? は、日付や期間と言い切れない読み方 */
+/** 値の範囲の端と、範囲の外。? は言い切れない読み方、~ は範囲の端 */
 const readings: [text: string, reading: string][] = [
   ['1868年', 'year:1868'],
   ['2099年', 'year:2099'],
@@ -286,7 +296,7 @@ const readings: [text: string, reading: string][] = [
   ['13月', ''],
   ['12週間', 'weeks:12'],
   ['4月31日', 'month:4 day:31 days:31?'],
-  ['4月32日', 'month:4'],
+  ['4月32日', 'month:4 days:32'],
   ['31日', 'days:31 day:31?'],
   ['32日', 'days:32'],
   ['24時', 'hour:24'],
@@ -306,9 +316,18 @@ const readings: [text: string, reading: string][] = [
   ['2024/4/32', ''],
   ['2024/4', 'year:2024? month:4?'],
   ['2024.4.1', 'year:2024? month:4? day:1?'],
-  ['4月10日〜20日', 'month:4 day:10 days:10? day:20 days:20?'],
+  ['4月10日〜20日', 'month:4~ day:10~ days:10?~ day:20~ days:20?~'],
+  ['10〜20時間', 'hours:10~ hours:20~'],
+  ['10・20時間', 'hours:10 hours:20'],
+  ['404、30分', 'minutes:404? minutes:30'],
+  ['平成28年〜30年', 'year:2016~ year:2018~'],
+  ['2023年〜24年', 'year:2023~ year:2024~'],
+  ['2024年から30年間', 'year:2024 years:30'],
+  ['6か月15日', 'months:6 days:15 day:15?'],
+  ['4月10日から20日以内', 'month:4 day:10 days:10? days:20 day:20?'],
+  ['15時45分', 'hour:15 minute:45'],
   ['4月10日。20日', 'month:4 day:10 days:10? days:20 day:20?'],
-  ['20日〜30日', 'days:20 day:20? days:30 day:30?'],
+  ['20日〜30日', 'days:20~ day:20?~ days:30~ day:30?~'],
   ['5,40日', 'days:5? day:5? days:40'],
   ['令和元年', 'year:2019'],
   ['64年度', 'year:1989,2082'],
@@ -331,7 +350,10 @@ oracleProperty({
     let result: string;
     try {
       result = timesIn(text)
-        .map(({ unit, values, sure }) => `${unit}:${values.join()}${sure ? '' : '?'}`)
+        .map(
+          ({ unit, values, sure, inRange }) =>
+            `${unit}:${values.join()}${sure ? '' : '?'}${inRange ? '~' : ''}`,
+        )
         .join(' ');
     } catch (error) {
       result = String(error);
