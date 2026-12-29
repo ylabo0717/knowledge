@@ -122,3 +122,35 @@ it('main の push はその回のコミットを調べきり、同じ PR の古�
     "${{ github.workflow }}-${{ github.event_name == 'push' && github.run_id || github.ref }}",
   );
 });
+
+it('人の PR ではレビューが実際に成功し、未解決の指摘がない場合だけ通す', () => {
+  const gate = ci.split('  static:\n')[1]?.split('\n      - ')[1] ?? '';
+  expect(gate).toContain("github.event_name == 'pull_request' && !endsWith(github.actor, '[bot]')");
+  const checkReview = gate.split('run: |')[1] ?? '';
+  expect(checkReview).toContain('check_name=review');
+  // GitHub への問い合わせだけを置き換える。未解決のスレッドは1行につき1件
+  const gh = `gh() {
+    if [[ "$2" == graphql ]]; then
+      printf '%s' "$THREADS"
+    else
+      echo "$REVIEW"
+    fi
+  }`;
+  function verdict(review: string, threads = '') {
+    return spawnSync('bash', ['-c', gh + '\n' + checkReview], {
+      env: {
+        REPO: 'o/r',
+        HEAD_SHA: 'a',
+        OWNER: 'o',
+        NAME: 'r',
+        PR: '1',
+        REVIEW: review,
+        THREADS: threads,
+      },
+    }).status;
+  }
+  expect(verdict('success')).toBe(0);
+  expect(verdict('success', 'x\n')).toBe(1);
+  for (const review of ['skipped', 'none', 'in_progress', 'cancelled', 'failure'])
+    expect(verdict(review), review).toBe(1);
+});

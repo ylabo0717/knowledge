@@ -23,8 +23,10 @@ permissions: {}
 jobs:
   # Claude が読むだけのジョブ
   read:
-    # ボット（Dependabot など）のプルリクエストはアクションが断り、秘密情報も渡されないので走らせない
-    if: ${{ !endsWith(github.actor, '[bot]') }}
+    # 秘密情報を使うのはオーナーが同じリポジトリで起動するレビューだけ。Dependabot の検査は CI が行う
+    if: >-
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-slim
     timeout-minutes: 30
     # 書き込みの権限と id-token を足さない。id-token があると、書き込みのできるアプリのトークンに引き換えられる
@@ -134,7 +136,7 @@ jobs:
   review:
     needs: read
     # read が失敗したり止められたりしたときに飛ばすと、CI からはレビューが済んだように見える。走らせて失敗にする
-    if: ${{ always() && !endsWith(github.actor, '[bot]') }}
+    if: ${{ always() && needs.read.result != 'skipped' && github.triggering_actor == github.repository_owner }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:

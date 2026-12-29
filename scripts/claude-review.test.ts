@@ -486,3 +486,13 @@ it('ロックは書くものがあるときだけ外し、どの回でも掛け�
     /- if: >-\n\s+\$\{\{ (?:needs\.read\.outputs\.\w+ != ''(?: &&\s+)?){5} \}\}\n\s+name: Unlock while writing\n\s+run: gh api -X DELETE "[^"]*\/lock"[\s\S]*claude-review\.mjs publish[\s\S]*- if: \$\{\{ always\(\) \}\}\n\s+name: Lock again\n\s+run: gh api -X PUT "[^"]*\/lock"/,
   );
 });
+
+it('同じリポジトリからオーナーが起動する PR だけでレビューし、他の人の再実行では書き込まない', () => {
+  const condition = workflow.split('  read:\n')[1]?.split('    runs-on:')[0];
+  expect(condition).toContain('github.actor == github.repository_owner');
+  expect(condition).toContain('github.triggering_actor == github.repository_owner');
+  expect(condition).toContain('github.event.pull_request.head.repo.full_name == github.repository');
+  const post = workflow.split('  review:\n')[1]?.split('    runs-on:')[0];
+  expect(post).toContain("needs.read.result != 'skipped'");
+  expect(post).toContain('github.triggering_actor == github.repository_owner');
+});
