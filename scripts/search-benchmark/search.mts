@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { semanticSearchFromEnv, TeiConnector } from '../../packages/adapters/src/embedding/tei.ts';
 import { MemoryNoteRepository } from '../../packages/adapters/src/notes/memory.ts';
 import { MemorySearchIndex } from '../../packages/adapters/src/search/memory.ts';
@@ -8,6 +10,7 @@ import { HYBRID_CANDIDATES, RRF_K } from '../../packages/core/src/domain/hybrid.
 import type { SearchIndex, SemanticIndex } from '../../packages/core/src/ports/index.ts';
 import { embedPendingNotes } from '../../packages/core/src/usecases/embeddings.ts';
 import { reindexNote, searchNotesHybrid } from '../../packages/core/src/usecases/search.ts';
+import { cachedEmbedder } from './cache.mts';
 import { readDataset, writeRun } from './run.mts';
 
 const [input, output, backend, method] = process.argv.slice(2);
@@ -87,6 +90,23 @@ async function indexNotes(search: SearchIndex) {
   return ids;
 }
 
+// 進捗は標準エラーに出し、比較する結果には実行環境に依存する所要時間を含めない。
+function progress(label: string, count: number) {
+  const start = Date.now();
+  let last = start;
+  return (n: number) => {
+    const now = Date.now();
+    if (n !== count && now - last < 30000) return;
+    last = now;
+    const seconds = (now - start) / 1000;
+    console.error(
+      `${label} ${n}/${count}、経過 ${Math.round(seconds)} 秒、残り約 ${Math.ceil((seconds * (count - n)) / n)} 秒`,
+    );
+  };
+}
+
+let cache: ReturnType<typeof cachedEmbedder> | undefined;
+
 async function buildSemantic(index: SemanticIndex, env: NodeJS.ProcessEnv) {
   const server = semanticSearchFromEnv({
     EMBEDDING_URL: env.VERIFY_EMBEDDING_URL,
@@ -96,9 +116,13 @@ async function buildSemantic(index: SemanticIndex, env: NodeJS.ProcessEnv) {
   });
   if (!server) throw new Error('hybrid には VERIFY_EMBEDDING_URL が必要です');
   const { EMBEDDING_DIMENSIONS } = await import('../../packages/db/src/schema.ts');
-  const connector = new TeiConnector(EMBEDDING_DIMENSIONS);
+  // 公開データを CPU で索引化すると長い節が本番の 30 秒を超えるため、検証時だけ 3 分待つ。
+  const connector = new TeiConnector(EMBEDDING_DIMENSIONS, 180_000);
   await connector.check(server);
-  const embedder = connector.connect(server);
+  const dir = env.VERIFY_EMBEDDING_CACHE || '.verify/benchmark';
+  mkdirSync(dir, { recursive: true });
+  const embedder = cachedEmbedder(connector.connect(server), join(dir, 'vectors.sqlite'));
+  cache = embedder;
   const { model, revision, minSimilarity } = server;
   Object.assign(settings, {
     model,
@@ -108,6 +132,7 @@ async function buildSemantic(index: SemanticIndex, env: NodeJS.ProcessEnv) {
     rrfK: RRF_K,
     candidates: HYBRID_CANDIDATES,
   });
+  const report = progress('索引', data.documents.length);
   let total = 0;
   while (total < data.documents.length) {
     const run = await embedPendingNotes({
@@ -119,6 +144,7 @@ async function buildSemantic(index: SemanticIndex, env: NodeJS.ProcessEnv) {
     if (run.failed.length || !run.embedded)
       throw new Error(`埋め込みに失敗しました (${total}/${data.documents.length})`);
     total += run.embedded;
+    report(total);
     if (total === data.documents.length && run.state !== 'ready')
       throw new Error('意味検索の索引が未完成です');
   }
@@ -135,6 +161,7 @@ async function rank(search: SearchIndex, index: SemanticIndex) {
     semanticSearch: async () => semantic,
   };
   const rankings = new Map<string, string[]>();
+  const report = progress('検索', data.queries.length);
   for (const { id, text } of data.queries) {
     const page = await searchNotesHybrid(
       deps,
@@ -155,6 +182,7 @@ async function rank(search: SearchIndex, index: SemanticIndex) {
         return doc;
       }),
     );
+    report(rankings.size);
   }
   return rankings;
 }
@@ -179,5 +207,5 @@ async function run() {
   }
 }
 
-const rankings = await run();
+const rankings = await run().finally(() => cache?.close());
 writeRun(data, output, backend, method, settings, rankings);
