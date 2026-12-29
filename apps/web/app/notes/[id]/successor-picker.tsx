@@ -9,6 +9,7 @@ import { browserApi } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { focusStays } from '../../../lib/focus-stays';
 import { latestOnly } from '../../../lib/latest-only';
+import { type SuccessorChoice, saveSuccessor } from '../../../lib/successor';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { Failure } from '../../failure-message';
 import { NoteFinder } from '../../note-finder';
@@ -25,32 +26,40 @@ export function SuccessorPicker({ id, successorId }: { id: string; successorId: 
   const router = useRouter();
   const box = useRef<HTMLDivElement>(null);
   const [save] = useState(() =>
-    latestOnly((next: string | null) => browserApi.notes.changeStatus({ id, successorId: next })),
+    latestOnly((choice: SuccessorChoice) => saveSuccessor(browserApi.notes, id, choice)),
   );
   const [result, setResult] = useState<{ done: string } | { error: string } | null>(null);
 
-  const change = async (next: string | null) => {
+  const change = async (next: SuccessorChoice) => {
     const stays = focusStays();
     setResult(null);
-    try {
-      const saved = await save(next);
-      // 待つ間に選び直したら、最後に選んだものの結果だけを出す
-      if (saved === undefined) return;
-      // ほかの画面で印を外していたら何も変わらず、読み直すとこの欄ごと消える
-      if (saved.status === 'outdated') {
-        const { successor } = saved;
+    const saved = await save(next);
+    // 待つ間に選び直したら、最後に選んだものの結果だけを出す。
+    if (saved === undefined) return;
+    switch (saved.kind) {
+      case 'failed':
+        setResult({ error: errorMessage(saved.error, t('failed')) });
+        break;
+      case 'republished':
         setResult({
-          done: successor ? t('chosen', { title: displayTitle(successor.title) }) : t('removed'),
+          error: saved.preview
+            ? t('republished', {
+                title: displayTitle(saved.preview.title),
+                excerpt: saved.preview.excerpt ?? '',
+              })
+            : t('republishedWithoutPreview'),
         });
-      }
-      // 外すボタンは消えるので、フォーカスを欄に移す
-      if (next === null && stays()) box.current?.querySelector('input')?.focus();
-      router.refresh();
-    } catch (e) {
-      setResult({ error: errorMessage(e, t('failed')) });
-      // 選び直す前のものや、応答だけが届かなかったものは、保存されていることがある
-      router.refresh();
+        break;
+      case 'chosen':
+        setResult({ done: t('chosen', { title: displayTitle(saved.title) }) });
+        break;
+      case 'removed':
+        setResult({ done: t('removed') });
+        if (stays()) box.current?.querySelector('input')?.focus();
+        break;
     }
+    // 選び直す前のものや、応答だけが届かなかったものは、保存されていることがある。
+    router.refresh();
   };
 
   return (
@@ -61,12 +70,13 @@ export function SuccessorPicker({ id, successorId }: { id: string; successorId: 
             label={t('label')}
             placeholder={t('placeholder')}
             excluded={new Set([id, successorId ?? id])}
-            onChoose={(note) => change(note.id)}
+            onChoose={change}
             confirmText={(title) => t('agent', { title })}
           />
         </div>
         {successorId !== null && (
-          <Button onClick={() => change(null)} data-agent-confirm={t('agentRemove')}>
+          // Promise をボタンに返すと、削除を待つ間の二度押しを防げる。
+          <Button onClick={() => change(successorId)} data-agent-confirm={t('agentRemove')}>
             <XIcon />
             {t('remove')}
           </Button>

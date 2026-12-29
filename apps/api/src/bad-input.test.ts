@@ -232,6 +232,9 @@ function sample(schema: JsonSchema, known: Record<string, unknown>, name = ''): 
         ]),
       );
     case 'array':
+      // 固定長の組は items ではなく、位置ごとの prefixItems を持つ。
+      if (type.prefixItems)
+        return type.prefixItems.map((item) => sample(item as JsonSchema, known));
       return Array.from({ length: Math.max(type.minItems ?? 1, 1) }, () =>
         sample(type.items as JsonSchema, known),
       );
@@ -257,7 +260,7 @@ function* places(
 ): Generator<[Path, JsonSchema, unknown]> {
   const type = concrete(schema);
   if (at.length > 0) yield [at, type, value];
-  const inside = type.items ? { 0: type.items } : type.properties;
+  const inside = type.prefixItems ?? (type.items ? { 0: type.items } : type.properties);
   for (const [key, inner] of Object.entries(inside ?? {})) {
     yield* places(inner as JsonSchema, Reflect.get(Object(value), key), [...at, key]);
   }
@@ -656,6 +659,8 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     email: 'bob@example.com',
     secret: upload.url.split('/').at(-1),
     exact: '検索の本文',
+    // 取消線は開始位置より後で、引用した文の中で終わる。
+    strikes: [[0, 2]],
     emoji: '🎉',
     url: hook.url,
     searchParaphrases: [['検索', 'サーチ']],
@@ -713,8 +718,13 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'DELETE /notes/{id}/readers/{handle}': { id: limited.id },
     'PUT /notes/{id}/mute': { id: theirs.id },
     'GET /books/{id}': { id: books[0]?.id },
-    // 新しいノートは、outdated のときだけ、読めるほかのノートを選べる
-    'PUT /notes/{id}/status': { status: 'outdated', successorId: theirs.id },
+    // リンクを選ぶ要求には候補の公開版を添え、外すときだけ使う照合先は省く
+    'PUT /notes/{id}/status': {
+      status: 'outdated',
+      successorId: theirs.id,
+      successorRevision: theirs.revision,
+      expectedSuccessorId: undefined,
+    },
     // 並びは noteIds か outline のどちらか 1 つで送る。題を持つ outline を送る
     'POST /books': { noteIds: undefined },
     'PATCH /books/{id}': { id: books[1]?.id, 'if-match': '"1"', noteIds: undefined },
@@ -854,6 +864,17 @@ async function probe(
   }
   return [...problems, ...usageFailures.splice(0).map((error) => `利用を記録できない: ${error}`)];
 }
+
+it('配列の中の組は位置ごとに型を読み、両方の値を一つずつ差し替える', () => {
+  const schema: JsonSchema = {
+    type: 'array',
+    items: { type: 'array', prefixItems: [{ type: 'string' }, { type: 'integer', minimum: 2 }] },
+  };
+  const base = sample(schema, {});
+  expect(base).toEqual([['a', 2]]);
+  const inputs = [...places(schema, base)].map(([at]) => replaced(base, at, 'null'));
+  expect(inputs).toEqual(['[null]', '[[null,2]]', '[["a",null]]']);
+});
 
 describe.skipIf(!baseUrl)('PostgreSQL で組み立てた API に、悪い値を 1 つずつ送る', () => {
   let testDb: TestDatabase;

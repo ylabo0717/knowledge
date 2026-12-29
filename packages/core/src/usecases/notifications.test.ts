@@ -1003,6 +1003,25 @@ describe('sendNotifications', () => {
     expect(s.sent[0]?.text).not.toContain('次の版は');
   });
 
+  it('メールでも引用した旧価格にだけ取消線の印を付ける', async () => {
+    const s = setup();
+    s.comments.set(
+      'c-1',
+      comment('c-1', 'bob', {
+        quote: {
+          exact: '旧100円 新200円',
+          prefix: '単価',
+          suffix: '。',
+          revision: 1,
+          strikes: [[1, 5]],
+        },
+      }),
+    );
+    await notifyComment(s.deps, 'c-1');
+    await sendNotifications(s.deps);
+    expect(s.sent[0]?.text).toContain('> 旧~~100円~~ 新200円\n');
+  });
+
   it('知らせる意味がなくなった通知は送らずに終える', async () => {
     const s = setup();
     s.comments.set('c-1', comment('c-1', 'bob'));
