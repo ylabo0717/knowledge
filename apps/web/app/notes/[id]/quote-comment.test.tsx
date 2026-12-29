@@ -143,6 +143,7 @@ it('本文の文を選んで「コメント」を押すと、書く欄に移っ�
   expect(button('コメント')).toBeUndefined();
 
   const sent = {
+    strikes: [],
     exact: '版 1 は金曜に出す。',
     prefix: '',
     suffix: '\n版 2 は木曜に出す。',

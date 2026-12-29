@@ -83,6 +83,7 @@ describe('選んだ文（passageIn）', () => {
     const before = 'あ'.repeat(40);
     const body = bodyOf(`<p>${before}次は <b>金曜</b>に出す 予定です</p>`);
     expect(passageIn(body, select(body, ' ', '出す '))?.quote).toEqual({
+      strikes: [],
       exact: '金曜に出す',
       prefix: `${'あ'.repeat(29)}次は `,
       suffix: ' 予定です',
@@ -92,6 +93,7 @@ describe('選んだ文（passageIn）', () => {
   it('段落をまたいで選ぶと、境を改行にする。次の段落の先頭で終わる選択（3 回のクリック）は、次の段落を含めない', () => {
     const body = bodyOf('<p>一つ目の文。</p>\n<p>二つ目の文。</p>\n<p>三つ目</p>');
     expect(passageIn(body, select(body, '目の文', '二つ目'))?.quote).toEqual({
+      strikes: [],
       exact: '目の文。\n二つ目',
       prefix: '一つ',
       suffix: 'の文。\n三つ目',
@@ -105,6 +107,7 @@ describe('選んだ文（passageIn）', () => {
   it('数式の一部だけを選んでも、数式の全体にする', () => {
     const body = bodyOf(`<p>式は ${math} です</p>`);
     expect(passageIn(body, select(body, 'mc2', ' です'))?.quote).toEqual({
+      strikes: [],
       exact: 'E=mc^2 です',
       prefix: '式は ',
       suffix: '',
@@ -114,6 +117,7 @@ describe('選んだ文（passageIn）', () => {
   it('絵文字の途中で切れた前後の文字は、切れた分を落とす', () => {
     const body = bodyOf(`<p>${'🎉'.repeat(20)}あ選ぶあ${'🎉'.repeat(20)}</p>`);
     expect(passageIn(body, select(body, '選ぶ'))?.quote).toEqual({
+      strikes: [],
       exact: '選ぶ',
       prefix: `${'🎉'.repeat(15)}あ`,
       suffix: `あ${'🎉'.repeat(15)}`,

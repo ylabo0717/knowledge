@@ -134,7 +134,7 @@ export function passageIn(
     quote: {
       exact,
       ...(text.indexOf(exact) !== text.lastIndexOf(exact) ? { start } : {}),
-      ...(strikes.length ? { strikes } : {}),
+      strikes,
       prefix: wholeChars(text.slice(Math.max(start - context, 0), start)),
       suffix: wholeChars(text.slice(end, end + context)),
     },
@@ -180,7 +180,8 @@ const HIGHLIGHT = 'quoted-passage';
 let clearing: ReturnType<typeof setTimeout> | undefined;
 
 /**
- * 引用した文を本文（body）の中に探し、読む位置へ送って、少しの間だけ塗る。いまの本文になければ何もせず false。
+ * 引用した文を本文（body）の中に探し、読む位置へ送って、少しの間だけ塗る。位置を一つに絞れないときは何もせず false。
+ * 金額は取消線の有無で意味が変わるので、改訂後に取消線の範囲が変わったときも移動しない。旧形式では範囲が分からないので比べない。
  * 文字は CSS Custom Highlight API で塗り、本文の HTML を書き換えない。使えないブラウザーでは送るだけにする。
  * 読み上げとキーボードが続きから始まるよう、文を囲む要素にフォーカスを置く
  */
@@ -189,9 +190,10 @@ export function showQuote(body: Element, quote: QuoteText, sameRevision = true):
   const at = findQuote(text, quote, sameRevision);
   if (
     !sameRevision &&
+    quote.strikes !== undefined &&
     at !== null &&
     JSON.stringify(strikeRanges(runs, at, at + quote.exact.length)) !==
-      JSON.stringify(quote.strikes ?? [])
+      JSON.stringify(quote.strikes)
   )
     return false;
   const ranges = at === null ? [] : rangesOf(runs, at, at + quote.exact.length);

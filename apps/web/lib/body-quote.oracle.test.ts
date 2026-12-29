@@ -86,7 +86,7 @@ oracleProperty({
       ].join('');
       result = {
         文: quote.exact,
-        取消: quote.strikes ?? [],
+        取消: quote.strikes,
         移動先: findQuote(text, quote, edit === 'そのまま'),
       };
     } catch (error) {
@@ -173,17 +173,22 @@ oracleProperty({
   law: {
     statement: '版をまたいで金額に取消線が付いたり外れたりしたら、金額の文字が同じでも移動しない。',
     authority: 'GitHub #352 Q02・Q03、取消線の有無で金額の意味が変わる',
-    limits: '同じ版では従来の取消線情報がない引用でも移動する。描画とスクロール位置は含めない。',
+    limits: '旧形式では取消線が不明なので、文字と前後で判定する。描画とスクロール位置は含めない。',
   },
   histories: [true, false].flatMap((same) =>
-    [true, false].flatMap((struck) =>
+    [true, false, undefined].flatMap((struck) =>
       ['有効', '取消', '別の値'].map((current) => ({ same, struck, current })),
     ),
   ),
   label: ({ same, struck, current }) =>
-    [same ? '同版' : '改訂', struck ? '取消' : '有効', current].join('・'),
+    [
+      same ? '同版' : '改訂',
+      struck === undefined ? '旧形式' : struck ? '取消' : '有効',
+      current,
+    ].join('・'),
   model: ({ same, struck, current }) =>
-    current !== '別の値' && (same || current === (struck ? '取消' : '有効')),
+    current !== '別の値' &&
+    (same || struck === undefined || current === (struck ? '取消' : '有効')),
   driver: ({ same, struck, current }, observe) => {
     const body = document.createElement('div');
     const amount = document.createElement(current === '取消' ? 'del' : 'b');
@@ -196,7 +201,10 @@ oracleProperty({
       Range.prototype.getBoundingClientRect = () => new DOMRect();
       result = showQuote(
         body,
-        { ...old, ...(struck ? { strikes: [[0, 2] as [number, number]] } : {}) },
+        {
+          ...old,
+          ...(struck === undefined ? {} : { strikes: struck ? [[0, 2] as [number, number]] : [] }),
+        },
         same ? undefined : false,
       );
     } catch (error) {

@@ -9,7 +9,7 @@ import type { AuthorType, NoteOwner, Viewer } from './note.js';
 /**
  * コメントが指す、ノートの本文の文。読む人が選んだ文字（exact）と、同じ文字がいくつもある本文で見分けるための前後の文字、
  * 選んだときに読んでいた公開中の版の番号を持つ（W3C の TextQuoteSelector と同じ考え方）。
- * 同じ文が複数ある場合だけ、その版での位置も持つ。取消線は選択した文の先頭からの範囲
+ * 同じ文が複数ある場合だけ、その版での位置も持つ。取消線は選択した文の先頭からの範囲。空配列は取消線なし、省略は不明
  */
 export interface CommentQuote {
   exact: string;
@@ -18,6 +18,20 @@ export interface CommentQuote {
   revision: number;
   start?: number;
   strikes?: [number, number][];
+}
+
+/**
+ * 通知の一覧とメールは平文なので、取り消した金額などを本文と同じ Markdown の印で囲む。
+ * 前後の文や引用元の位置は含めない
+ */
+export function plainQuote({ exact, strikes }: CommentQuote): string {
+  let text = '';
+  let previous = 0;
+  for (const [from, to] of strikes ?? []) {
+    text += `${exact.slice(previous, from)}~~${exact.slice(from, to)}~~`;
+    previous = to;
+  }
+  return text + exact.slice(previous);
 }
 
 /** 引用として載せた文字とその取消線以外は、選択元の版を読める人だけに見せる */

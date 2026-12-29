@@ -305,10 +305,9 @@ export const commentQuote = z
     revision: z.number().int().min(1),
     /** 同文が複数ある場合の、その版の本文での開始位置。版を読めない人には返さない */
     start: z.int32().nonnegative().optional(),
-    /** 選んだ文字の先頭から数えた取消線の開始位置と終了位置（終端を含めない） */
+    /** 選んだ文字の先頭から数えた取消線の開始位置と終了位置（終端を含めない）。空なら取消線なし、省略なら不明 */
     strikes: z
       .array(z.tuple([z.int().nonnegative(), z.int().positive()]))
-      .min(1)
       .max(COMMENT_QUOTE_LIMITS.exact)
       .optional(),
   })
@@ -1276,7 +1275,7 @@ export const notification = z.discriminatedUnion('kind', [
     actorType: authorType,
     /** コメントの先頭（Markdown の原文の改行を空白にし、長ければ「…」で縮める） */
     excerpt: z.string(),
-    /** ノートの本文の文を選んで書いたコメントなら、選んだ文の先頭（縮め方は excerpt と同じ）。ほかは null */
+    /** ノートの本文の文を選んで書いたコメントなら、選んだ文の先頭（取消線の範囲を ~~ で囲み、excerpt と同じように縮める）。ほかは null */
     quoteExcerpt: z.string().nullable(),
   }),
   z.object({
@@ -1288,7 +1287,7 @@ export const notification = z.discriminatedUnion('kind', [
     actorType: authorType,
     /** コメントの先頭か、ノートの本文の呼んだ所の一文（なければ空）。そのあとメンションを外していれば空 */
     excerpt: z.string(),
-    /** ノートの本文の文を選んで書いたコメントで呼ばれたなら、選んだ文の先頭。ほかと、メンションを外していれば null */
+    /** ノートの本文の文を選んで書いたコメントで呼ばれたなら、選んだ文の先頭（取消線の範囲を ~~ で囲む）。ほかと、メンションを外していれば null */
     quoteExcerpt: z.string().nullable(),
     /** コメントで呼ばれたか。ノートの本文で呼ばれたなら false */
     onComment: z.boolean(),

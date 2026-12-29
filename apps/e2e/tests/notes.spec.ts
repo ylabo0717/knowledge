@@ -603,6 +603,23 @@ test('公開したノートを、ほかの人が検索で見つけて開ける',
   await expect(reader.getByRole('article')).toContainText('検索で見つけてほしい本文です。');
 });
 
+test('読む画面で同じ版の引用から二つ目の単価へ移る', async ({ writer }) => {
+  const id = await published(writer, { title: unique('単価'), markdown: 'A百円\n\nB百円' });
+  const path = `/notes/${id}`;
+  const quote = {
+    exact: '百円',
+    prefix: 'A百円\nB',
+    suffix: '',
+    start: 5,
+    revision: 1,
+    strikes: [],
+  };
+  await call(writer, 'POST', `${path}/comments`, { data: { body: '確認', quote } });
+  await writer.goto(path);
+  await writer.getByRole('button', { name: /本文のこの文へ移動/ }).click();
+  await expect(writer.locator('.note-body p').filter({ hasText: 'B百円' })).toBeFocused();
+});
+
 test('持ち主がコメントの補足を本文に加えて公開すると、読者が検索で見つけられる', async ({
   writer,
   reader,

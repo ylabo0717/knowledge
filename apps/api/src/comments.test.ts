@@ -779,10 +779,14 @@ describe('本文から選んだ文（quote）へのコメント', () => {
 
   it('同文の位置と取消線を保存し、一覧からも返す', async () => {
     const { s, bob, id } = await prepare();
+    const active = { ...quote, strikes: [] };
+    expect(
+      await (await s.post(id, bob.token(), { body: '有効', quote: active })).json(),
+    ).toMatchObject({ quote: active });
     const selected = { ...quote, start: 50, strikes: [[0, 2]] };
     const response = await s.post(id, bob.token(), { body: '確認', quote: selected });
     expect(await response.json()).toMatchObject({ quote: selected });
-    expect(await s.list(id, bob.token())).toMatchObject([{ quote: selected }]);
+    expect(await s.list(id, bob.token())).toMatchObject([{ quote: active }, { quote: selected }]);
   });
 
   it('文字の数え方は、選んだ文が前後の空白を除いて 1〜1000 文字、前後の文字が 32 文字まで。外れるか、値が足りなければ 400', async () => {
