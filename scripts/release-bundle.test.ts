@@ -31,6 +31,14 @@ describe('配布物の compose.yaml', () => {
 `);
   });
 
+  it.each(['sha256:abc', digest('x'), `${digest('a')}\n  image: other`])(
+    '不正なダイジェスト %s では配布物を作らない',
+    (invalid) => {
+      const broken = { ...metadata, api: { 'containerimage.digest': invalid } };
+      expect(() => pinImages(compose, '1.2.0', broken)).toThrow('knowledge-api');
+    },
+  );
+
   it('作っていないイメージがあれば、配布物を作らない', () => {
     const extra = `${compose}  new:\n    image: ghcr.io/ylabo0717/knowledge-new:dev\n`;
     expect(() => pinImages(extra, '1.2.0', metadata)).toThrow('knowledge-new');

@@ -2,14 +2,17 @@
 # 検査と起動の確認に通った配布物が指している候補のイメージに、正式な版のタグを付ける。作り直さず、同じダイジェストに名前を足すだけ。
 # 途中で落ちて走らせ直しても、同じ配布物なら同じ結果になる。
 #
-#   scripts/release-promote.sh <knowledge-<版>.tar.gz>
+#   scripts/release-promote.sh <knowledge-<版>.tar.gz> <登録した候補の一覧>
 set -euo pipefail
 
 bundle="${1:?配布物の .tar.gz を渡してください}"
 
 # compose.yaml の knowledge のイメージ（<名前>:<版>@<ダイジェスト>。release-scan.mjs の isOwn と同じもの）。api は 2 か所で使う
-images="$(tar -xOzf "$bundle" --wildcards '*/compose.yaml' | sed -n 's/^ *image: \(ghcr\.io\/ylabo0717\/.*@sha256:.*\)$/\1/p' | sort -u)"
-[ -n "$images" ] || { echo "配布物に knowledge のイメージがない" >&2; exit 1; }
+images="$(tar -xOzf "$bundle" --wildcards '*/compose.yaml' | sed -n 's/^ *image: \(ghcr\.io\/ylabo0717\/.*@sha256:.*\)$/\1/p' | LC_ALL=C sort -u)"
+if [[ -z "$images" || "$images" != "${2:-}" ]]; then
+  echo "配布物のイメージが登録した候補と違う" >&2
+  exit 1
+fi
 
 digest_of() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
 

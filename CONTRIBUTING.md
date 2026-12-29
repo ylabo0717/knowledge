@@ -66,9 +66,13 @@ git tag v1.2.0 origin/main
 git push origin v1.2.0
 ```
 
-[release.yml](./.github/workflows/release.yml) が、候補のイメージを GitHub のレジストリーに置き、配布物だけで起動してログインできることと、直した版のある重大な脆弱性がイメージにないことを確かめる。両方に通ったときだけ、同じイメージに正式な版を付け、SBOM・検査の結果・来歴の署名と一緒に Releases に載せる。`main` の CI が成功していないコミットのタグは断る。
+[release.yml](./.github/workflows/release.yml) は、`main` に取り込まれ、CI が成功したコミットだけを受け付ける。ビルドしたイメージを `candidate` が GitHub のレジストリー（GHCR）に `1.2.0-candidate` のような名前で登録する。GHCR に書き込めるのは `candidate` と `publish` だけ。
 
-タグを付ける前に、GitHub の Actions の画面で「Release」を `main` で手で走らせると、正式な版を付けて載せるところのほかを試せる。検査で落ちたら、実行の画面のまとめに出るものを直す。OS のパッケージなら、直した版が Debian から出たあとに作り直せば直る。公開の途中（`publish`）で落ちたら「Re-run failed jobs」で続ける。「Re-run all jobs」はイメージを作り直すので、先に付いた版と中身が食い違い、断られる。
+`smoke` が配布物だけで起動してログインできることを確かめる。`scan` がイメージに直した版のある重大な脆弱性がないことを調べる。どちらも通り、登録した候補と配布物のダイジェストが一致したら、`publish` が同じイメージに正式な版を付け、配布物を SBOM・検査の結果・来歴の署名と一緒に Releases に載せる。
+
+タグを付ける前に、GitHub の Actions の画面で「Release」を `main` で手で走らせると、GHCR に `trial-<実行 ID>-<試行回数>` の名前で候補を登録して検査まで試せる。正式な版と GitHub Releases は作らない。
+
+検査で落ちたら、実行の画面のまとめに出るものを直す。OS のパッケージなら、直した版が Debian から出たあとに作り直せば直る。公開の途中（`publish`）で落ちたら「Re-run failed jobs」で続ける。「Re-run all jobs」はイメージを作り直すので、先に付いた版と中身が食い違い、断られる。
 
 版は、使う人が上げるときに設定の変更などの作業が要るならメジャー、機能が増えたならマイナー、直しだけならパッチを上げる。
 
