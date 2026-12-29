@@ -242,7 +242,7 @@
     line-height: 1.7;
     /* 見出しのアンカーへ飛んだとき、上に残るヘッダーの下に隠れないようにする */
     scroll-padding-top: 4rem;
-    /* 画面の右下に残る知らせの高さ（app/corner-notices.tsx が測って入れる）と、画面の下に浮かぶボタンの高さ。Tab で移った先がその下に隠れないようにする */
+    /* 画面の右下に出ているすべての知らせの高さ（app/corner-notices.tsx が測って入れる）と、画面の下に浮かぶボタンの高さ。Tab で移った先がその下に隠れないようにする */
     --corner-height: 0px;
     --floating-height: 0px;
     scroll-padding-bottom: calc(var(--floating-height) + var(--corner-height));
