@@ -1,4 +1,6 @@
 name: Claude review (main)
+# PR の review の詳細からは main 側の実行に移れないので、Actions の一覧で対象を見分けられるようにする
+run-name: "Claude review PR #${{ github.event.workflow_run.pull_requests[0].number }} ${{ github.event.workflow_run.head_sha }}"
 cache-mode: none
 
 # PR 側の実行からは成果物もスクリプトも引き継がない。GitHub が記録した PR 番号と SHA を API と突き合わせる
