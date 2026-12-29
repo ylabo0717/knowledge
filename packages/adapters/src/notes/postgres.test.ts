@@ -19,6 +19,7 @@ import { createDb, type Db, schema } from '@knowledge/db';
 import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
 import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PostgresAttachmentRepository } from '../attachments/postgres.js';
 import { PostgresBookRepository } from '../books/postgres.js';
 import { PostgresCommentRepository } from '../comments/postgres.js';
 import { commentVersion } from '../comments/version.js';
@@ -968,6 +969,11 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     );
 
     describe('同じ時に進む書き込みとの待ち合い', () => {
+      const open = (name: string) => {
+        const url = new URL(testDb.url);
+        url.searchParams.set('application_name', name);
+        return createDb(url.toString(), { statementTimeoutMs: 15_000 });
+      };
       /** テストと書き込みごとに別々の接続。testDb.db は接続が 1 本なので、並べて待たせられない */
       const withConnections = async <T>(
         run: (
@@ -977,11 +983,6 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           third: PostgresNoteRepository,
         ) => Promise<T>,
       ) => {
-        const open = (name: string) => {
-          const url = new URL(testDb.url);
-          url.searchParams.set('application_name', name);
-          return createDb(url.toString(), { statementTimeoutMs: 15_000 });
-        };
         const opened = [open('gate'), open('first'), open('second'), open('third')] as const;
         const [gate, first, second, third] = opened;
         try {
@@ -1031,7 +1032,42 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           if (waiting) return waiting.pid;
         }
         await pending;
-        throw new Error('ノートの行を待たずに処理が終わった');
+        throw new Error('行を待たずに処理が終わった');
+      }
+
+      async function queued(
+        gate: Db,
+        table: typeof schema.notes | typeof schema.attachments,
+        id: string,
+        first: () => Promise<unknown>,
+        second: () => Promise<unknown>,
+        third?: () => Promise<unknown>,
+      ) {
+        const pending: Promise<unknown>[] = [];
+        try {
+          await gate.transaction(async (tx) => {
+            const [lock] = await tx
+              .select({ pid: sql<number>`pg_backend_pid()` })
+              .from(table)
+              .where(eq(table.id, id))
+              .for('update');
+            if (!lock) throw new Error('ロックする行がない');
+            const one = first();
+            pending.push(one);
+            const firstPid = await waitingFor('first', lock.pid, one);
+            const two = second();
+            pending.push(two);
+            const secondPid = await waitingFor('second', firstPid, two);
+            if (third) {
+              const three = third();
+              pending.push(three);
+              await waitingFor('third', secondPid, three);
+            }
+          });
+          return await Promise.all(pending);
+        } finally {
+          await Promise.allSettled(pending);
+        }
       }
 
       async function inOrder(
@@ -1040,34 +1076,61 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         second: (notes: PostgresNoteRepository) => Promise<unknown>,
         third?: (notes: PostgresNoteRepository) => Promise<unknown>,
       ) {
-        return withConnections(async (gate, a, b, c) => {
-          const pending: Promise<unknown>[] = [];
-          try {
-            await gate.transaction(async (tx) => {
-              const [lock] = await tx
-                .select({ pid: sql<number>`pg_backend_pid()` })
-                .from(schema.notes)
-                .where(eq(schema.notes.id, id))
-                .for('update');
-              if (!lock) throw new Error('ノートがない');
-              const one = first(a);
-              pending.push(one);
-              const firstPid = await waitingFor('first', lock.pid, one);
-              const two = second(b);
-              pending.push(two);
-              const secondPid = await waitingFor('second', firstPid, two);
-              if (third) {
-                const three = third(c);
-                pending.push(three);
-                await waitingFor('third', secondPid, three);
-              }
-            });
-            return await Promise.all(pending);
-          } finally {
-            await Promise.allSettled(pending);
-          }
-        });
+        return withConnections((gate, a, b, c) =>
+          queued(
+            gate,
+            schema.notes,
+            id,
+            () => first(a),
+            () => second(b),
+            third && (() => third(c)),
+          ),
+        );
       }
+
+      it.each(['保存', '整理'])(
+        '添付の行で%sが先に進むとき、保存が先なら添付が残り、整理が先なら消える',
+        async (first) => {
+          const { owner } = await insertOwner();
+          const file = uuidV7Ids.newId();
+          const start = new Date(at.getTime() - 86_400_000);
+          await testDb.db.insert(schema.attachments).values({
+            id: file,
+            uploaderId: owner.id,
+            storageKey: `attachments/${file}`,
+            filename: 'a.png',
+            contentType: 'image/png',
+            size: 12,
+            sha256: 'ab'.repeat(32),
+            createdAt: start,
+            unusedSince: start,
+          });
+          const note = creation(owner.id, { body: `![図](/files/${file}/a.png)` });
+          const gate = open('gate');
+          const a = open('first');
+          const b = open('second');
+          const saveFirst = first === '保存';
+          const notes = new PostgresNoteRepository(saveFirst ? a.db : b.db);
+          const files = new PostgresAttachmentRepository(saveFirst ? b.db : a.db);
+          const save = () => notes.create(note);
+          const clean = () => files.deleteUnused([file], start, at);
+          try {
+            const results = await queued(
+              gate.db,
+              schema.attachments,
+              file,
+              saveFirst ? save : clean,
+              saveFirst ? clean : save,
+            );
+            expect(results[saveFirst ? 1 : 0]).toBe(saveFirst ? 0 : 1);
+            expect(await notes.findDraft(note.id)).toMatchObject({ body: note.body });
+            // 整理が先に確定した場合、本文には存在しないファイルの URL も書ける。
+            expect((await files.findById(file))?.id).toBe(saveFirst ? file : undefined);
+          } finally {
+            await Promise.all([gate.close(), a.close(), b.close()]);
+          }
+        },
+      );
 
       const operations = ['保存', 'ゴミ箱へ', '戻す'] as const;
       type Operation = (typeof operations)[number];
