@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { parse } from 'yaml';
 import playwright from '../apps/e2e/playwright.config.ts';
 import manual from '../apps/e2e/playwright.manual.config.ts';
 
@@ -101,6 +102,31 @@ it.each([
         expect(verdict(job, result), `${job} ${result}`).toBe(1);
   },
 );
+
+it('センサーの比較はオーナーが main で手動実行し、読み取りだけで同じ条件を試す', () => {
+  const source = workflow('sensor-trial.yml');
+  const trial = parse(source);
+  expect(trial.on).toEqual({ workflow_dispatch: null });
+  expect(trial.permissions).toEqual({ contents: 'read' });
+  expect(Object.keys(trial.jobs)).toEqual(['compare']);
+  const job = trial.jobs.compare;
+  expect(job.permissions).toBeUndefined();
+  expect(job.if).toBe(
+    "github.repository == 'ylabo0717/knowledge' && github.ref == 'refs/heads/main' && " +
+      'github.actor == github.repository_owner && github.triggering_actor == github.repository_owner',
+  );
+  expect(job.strategy.matrix).toEqual({
+    sample: [1, 2, 3, 4, 5],
+    runner: ['ubuntu-latest', 'ubuntu-26.04-arm'],
+    mode: ['control', 'sensor'],
+  });
+  expect(job['runs-on']).toBe('$' + '{{ matrix.runner }}');
+  expect(job.steps[0].with['persist-credentials']).toBe(false);
+  const trialStep = job.steps.at(-1);
+  expect(trialStep.env.MODE).toBe('$' + '{{ matrix.mode }}');
+  expect(trialStep.run).toBe('.github/scripts/sensor-trial.sh');
+  expect(source).not.toMatch(/secrets|upload-artifact/);
+});
 
 it('必須の check は CI だけが報告し、配布前には同じコミットの main の CI を確認する', () => {
   const files = readdirSync(workflows).filter((name) => /\.ya?ml$/.test(name));
