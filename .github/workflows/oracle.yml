@@ -12,7 +12,11 @@ permissions:
 
 jobs:
   histories:
-    if: github.event_name != 'pull_request'
+    # 長い操作履歴は毎回の PR を待たせるため、週次と手動に限る。
+    # このファイルは Dependabot からも呼べるので、週次と手動では初回と再実行の両方でオーナーを確認する
+    if: >-
+      github.event_name != 'pull_request' &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
     steps:
@@ -35,6 +39,10 @@ jobs:
         run: pnpm test:replay
 
   gaps:
+    # 変更行の検査は Dependabot の PR でもマージ前に必要。CI は PR のときだけここを呼ぶ
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.actor == github.repository_owner && github.triggering_actor == github.repository_owner)
     name: 変異検査 (${{ matrix.suite }})
     env:
       WEB_ORACLE_SUITE: ${{ matrix.suite }}

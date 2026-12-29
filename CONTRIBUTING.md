@@ -10,7 +10,7 @@ Apache License 2.0 の範囲で、フォークして自由に変更できます�
 
 変更をすぐ反映しながら開発するときは、アプリ本体をホストの `pnpm dev` で動かし、Docker ではミドルウェアだけを起動する（アプリのコンテナと同じポートを使うので、両方は同時に動かさない）。
 
-必要なもの: Node.js 26（`.nvmrc`）、pnpm 10、Docker、[gitleaks](https://github.com/gitleaks/gitleaks#installing)（コミット前の秘密情報の検査に使う）
+必要なもの: Node.js 26（`.nvmrc`）、pnpm 10、Docker、[jq](https://jqlang.org/download/)（CI のレビュー判定のテストに使う）、[gitleaks](https://github.com/gitleaks/gitleaks#installing)（コミット前の秘密情報の検査に使う）
 
 ```bash
 pnpm install
@@ -56,6 +56,38 @@ export PATH="$(brew --prefix gnu-tar)/libexec/gnubin:$(brew --prefix coreutils)/
 | `pnpm --filter @knowledge/db db:generate` | スキーマからマイグレーションを生成                                     |
 | `pnpm --filter @knowledge/db db:migrate`  | マイグレーションを DB に当てる                                         |
 
+## CI で使うツールを更新する
+
+[セットアップ](./.github/actions/setup/action.yml) は、[配布用の Dockerfile](./deploy/Dockerfile) にある版と SHA-256 で pnpm を照合する。更新するときは次の順で進める。
+
+1. [pnpm のリリース](https://github.com/pnpm/pnpm/releases) で版を選び、変数 `v` に入れる。空の作業用フォルダーで `npm view "pnpm@$v" dist.tarball dist.integrity` を実行し、取得先が `https://registry.npmjs.org/pnpm/-/` 配下か確認する。
+2. `npm pack --ignore-scripts "pnpm@$v"` で取得する。`openssl dgst -sha512 -binary "pnpm-$v.tgz" | openssl base64 -A` の結果を `dist.integrity` の `sha512-` に続く値と比べる。配布元に疑いがあれば、同じ場所の値と一致しても保留する。
+3. 同じ場所で `npm init -y`、`npm install --ignore-scripts --save-exact "pnpm@$v"`、[`npm audit signatures`](https://docs.npmjs.com/cli/v11/commands/npm-audit/#audit-signatures) を実行する。署名と来歴を検証し、`package-lock.json` の pnpm の `integrity` も同じ値か確認する。
+4. 一致したファイルの `sha256sum "pnpm-$v.tgz"` が出す 64 桁の値を `PNPM_SHA256` に入れる。`PNPM_VERSION` と [package.json](./package.json) の `packageManager` も同じ PR で変える。レビューで取得先と版を確認し、別の環境でも照合する。
+
+ロックファイルの外から取るものは、更新前後で次の記録を比べる。[ワークフロー](./.github/workflows/) の完全なコミット SHA で Action のコードを特定し、そこから取得するツールの版も調べる。
+
+| 対象                                      | 取得元・版と照合先                                                                                                                                                              |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js、npm、ランナーのコマンド          | `.nvmrc` はメジャー版。ランナーのイメージと `actions/setup-node` のログで取得元（キャッシュ、`actions/node-versions`、Node.js 公式）と実際の版を確認する。                      |
+| SBOM 用の pnpm                            | npm から `dlx` で取得する。[sbom.mjs](./scripts/sbom.mjs) の `SBOM_PNPM` を照合する。セットアップとは別の版。                                                                   |
+| Gitleaks、zizmor                          | Gitleaks は GitHub Releases の取得記録と Action の `src/index.js` の版を比べる。zizmor は Action の `support/locks/zizmor-latest.txt` が指定する版とハッシュで pip が照合する。 |
+| Bun、Claude Code                          | `oven-sh/setup-bun` の取得元と `claude.ai` のインストーラーを確認する。ログの版を Claude Code Action の `action.yml` と `src/entrypoints/run.ts` に照らす。                     |
+| Buildx、BuildKit                          | ランナーの Buildx がなければ GitHub Releases から取得する。`docker/setup-buildx-action` のログで両方の版を確認する。                                                            |
+| actionlint、Trivy、サービスのイメージ     | レジストリーのダイジェストを `ci.yml`、[release-scan.mjs](./scripts/release-scan.mjs)、Compose、Dockerfile の固定値と比べる。                                                   |
+| Playwright のブラウザーと OS のパッケージ | `pnpm-lock.yaml` に対応するブラウザーの版と配布先、apt の取得元と版をログで確認する。キャッシュを戻した場合は保存元の実行も追う。                                               |
+| pg_bigm、draw.io                          | GitHub のタグと [pg_bigm.sha256](./docker/postgres/pg_bigm.sha256)、[drawio.json](./apps/web/drawio.json) のハッシュで照合する。                                                |
+
+## 依存元で事故が起きたとき
+
+1. **該当する更新と公開を止める。** 公式公報の製品・版・配布経路と対象期間（UTC）を記録する。該当するか判断できないものも含め、更新 PR のマージとタグ付けを保留する。進行中の該当ジョブは取り消す。対象外と確認できたセキュリティ修正は続ける。
+2. **記録を保全する。** Actions の実行 ID・試行回数・コミット SHA ごとにログと成果物を非公開で保存する。ログの保存期間はリポジトリの Actions 設定で確認する。[Release](./.github/workflows/release.yml) の `images` は 1 日、`release` と `scan` は 7 日、[CI](./.github/workflows/ci.yml) の `main` の SBOM は 90 日の指定。各実行の期限を先に確認する。
+3. **配布した版までたどる。** 取得時刻・取得先・版を当時の固定値、`pnpm-lock.yaml`、`sbom.cdx.json`、イメージ別の SBOM と突き合わせる。配布物、`sbom.cdx.json`、`image-scan-<版>.tar.gz` はそれぞれ[来歴の確認手順](./deploy/README.md#配布物を手に入れる)で署名元を検証する。`gh attestation verify` に `--source-digest` でその実行のコミット SHA も指定する。配布物の `compose.yaml` が指すダイジェストを GHCR と照合する。不一致なら公開を止める。署名だけではビルド中の侵害を否定できない。ログが欠けた期間や SBOM に載らないツールなど、判断できない範囲を記録する。
+4. **認証情報と利用者を守る。** 該当ジョブの権限と、読めた秘密の値の名前を調べる。短期トークンの失効と操作履歴を確認し、漏れたおそれのある鍵は失効・交換する。生のログや調査中の脆弱性は [SECURITY.md](./SECURITY.md) に従い非公開で扱う。配布済みの版に影響のおそれがあれば、対象の版とダイジェスト、利用停止や[確認済みの版に戻す手順](./deploy/README.md#前の版に戻す)を利用者に知らせる。
+5. **安全を確認できた分から再開する。** 公報と照合し、信頼できる取得元と版に戻すか、修正版に固定する。必要な鍵の交換後、疑わしいキャッシュや成果物を使わず CI と公開前の検査をやり直す。照合が通った対象と根拠、判断者、時刻を記録する。公開済みの版は上書きせず、新しい版を出す。
+
+訓練は架空の公報と手元の模擬記録だけで行う。たとえば 4 月 1 日に `packages.example` から取得したツール 2.1 が対象なら、同日の 2.0 は継続、2.1 は停止、取得記録がない 2.1 は保留。確認済みの 2.2 で検査と鍵の交換を終えた想定で再開を記録する。実際の公開・鍵の失効・本番データの変更は行わない。
+
 ## 新しい版を出す
 
 新しい版は、`main` のコミットに `v1.2.0` の形のタグを付けて push すると出る。
@@ -78,11 +110,26 @@ git push origin v1.2.0
 
 リポジトリのコードのまま本番の構成を動かすには、`docker buildx bake -f deploy/docker-bake.hcl --load` でイメージを作ってから、`deploy/` で同じ手順を行う。
 
+## Claude の認証情報を専用環境に移す
+
+`pull_request` では PR で変更された YAML が動き、環境の参照元は通常 `refs/pull/番号/merge` になる。この参照元を許すと、環境名を指定した別の PR 処理も候補になる。毎回オーナーが処理を確認して承認する方法もあるが、更新ごとの自動レビューを続けるため、認証情報を使う処理は保護された main から `workflow_run` で起動する。
+
+1. 先に [main 側の処理](./.github/workflows/claude-review-main.yml) を取り込む。Actions → Policies ではこのファイルをオーナーの `workflow_run` に限る。Environments に `claude-review` を作り、Selected branches and tags で Branch の `main` だけを許す。タグや PR の参照元、release 環境は使わない。
+2. オーナーが安全な端末で `claude setup-token` により新しく発行し、専用環境に `CLAUDE_CODE_OAUTH_TOKEN` として直接登録する。値や認証画面を貼ったり、旧トークンを Actions で取り出したりしない。
+3. PR 側は `claude-review.yml` の起動依頼（実行名 `Claude review request` の後ろに対象 SHA を付ける）だけに切り替える。オーナーの同一リポジトリ内の PR で、main 側の読み取りと投稿が成功し、最新の SHA に `review` が付くことを確認する。元の実行と再実行の両方でオーナーを確認する。
+4. 同名のリポジトリ秘密情報が残っていると環境から消したときに旧値が使われる。リポジトリから削除し、発行元でも旧値を失効させる。保存先が専用環境だけであることと、別の差分でのレビュー成功を確認して移行完了とする。
+
+環境はワークフロー名までは制限しない。main に入れる前に、専用環境を使うのが読み取りジョブだけであることを確認する。PR は読むだけで、収集と投稿は main の同じ版を使う。依頼元の成果物やキャッシュは使わない。
+
+異常時は main 側のワークフローを無効にし、進行中の実行を中止する。両方の保存先を確認して発行元で失効させ、漏れたおそれのある値は再使用しない。未審査の PR はドラフトのままにして必須の検査を維持する。再開時は保護と保存先を確認し、専用環境に再発行した値を登録してから、オーナーが PR を開き直す。
+
 ## レビューとリリースの実行者を制限する
 
 個人リポジトリではオーナーがレビューの起動とリリースを担当する。別の人がジョブを再実行しても最初の実行者の権限で動くため、ワークフローでは両方を確認する。レビューの規約とスクリプトは `main` の版を使うが、`pull_request` では実行する YAML 自体に変更が反映される。オーナーはレビューを起動する前にワークフローの変更を確認する。
 
-通常の CI はレビューとは別に起動する。ボット以外の PR でポリシーによりレビューが起動しなかった場合、CI はレビュー済みとは扱わない。オーナーが変更を確認し、同じリポジトリで対象の PR を開き直す。
+通常の CI はレビューとは別に起動する。CI が Claude レビューを省くのは、[Dependabot の依存更新と確認できた場合](./scripts/dependabot-update.mjs)だけ。オーナーが CI を再実行した場合も、レビューが必要になる。
+
+レビューが起動しなかったときは、オーナーが変更を確認し、同じリポジトリでドラフトの PR を開き直す。最新のコミットでレビューに通り、未解決の指摘がなくなってから ready for review にする。
 
 公開前に **Settings** で次の設定を確認する。ワークフローに環境の名前を書くだけでは、どのタグから利用できるかを制限できない。
 
@@ -96,3 +143,25 @@ git push origin v1.2.0
 変更前に対象・実行者・例外を記録する。ポリシーは Evaluate で始め、Policy insights と Actions の実行履歴で通常の PR、Dependabot、オーナーのレビューとリリースの条件を照合してから Active にする。設定の確認だけのためにタグを作ったり候補を登録したりしない。
 
 意図した処理まで止まったら公開を中断し、変更したポリシーだけを Evaluate に戻す。タグの作成制限だけを戻す場合は追加したルールだけを無効にする。環境の条件や SHA の要件は記録した状態と比較し、許可する対象を直してから再確認する。一人で運用する間は、承認者を本人だけにした状態で自己承認を禁止しない。
+
+## 新しいワークフローと自動化の権限を管理する
+
+新規・改名直後の初回から制限するため、[Actions → Policies](https://github.com/ylabo0717/knowledge/settings/actions/rules) で全ワークフローを対象にし、実行者をオーナーに限る。除外するのは下表の上から4ファイルの **完全なパス** だけ。この4件には別のポリシーでオーナーと `dependabot[bot]` だけを許す。表のファイルはすべて `.github/workflows/` 直下。呼び出し先も含め、起動条件を YAML で下表に絞る。
+
+| ファイル                | 起動の契機                         | 書き込み先と認証情報                                                                 |
+| ----------------------- | ---------------------------------- | ------------------------------------------------------------------------------------ |
+| `ci.yml`                | main 向け PR、main への push       | テストは読み取りのみ。キャッシュの保存は main への push だけ                         |
+| `gitleaks.yml`          | PR、CI からの呼び出し              | 読み取りのみ                                                                         |
+| `oracle.yml`            | CI からの呼び出し、週次、手動      | 読み取りのみ。週次・手動はオーナーが担当                                             |
+| `lock-pull-request.yml` | PR を開く・開き直す                | 当該 PR のロック。コードは取得しない                                                 |
+| `dependency-check.yml`  | main の週次・手動                  | 検査は読み取りのみ。失敗時の通知だけが Issue を作成                                  |
+| `claude-review.yml`     | main 向け PR                       | 読み取り時だけ Claude の認証情報を使う。投稿は PR と Issue に書き込む                |
+| `release.yml`           | 版タグの push、main からの手動試行 | 候補はパッケージに書き込む。正式公開だけが release 環境、リリース、証明、OIDC を使う |
+
+上の2つの実行者ポリシーは対象を重ねない。Release と Claude review の個別の制限は既定の制限と併用する。新しい例外は用途・イベント・実行者・書き込み先を確認し、`scripts/ci-matrix.test.ts` の検査を更新する。改名先を許可する前に古いパスを例外から外す。例外を広いパターンで指定しない。
+
+1. 両方を Evaluate にし、[Policy insights](https://github.com/ylabo0717/knowledge/settings/actions/rules/insights) と履歴で通常の PR、Dependabot、再利用、定期実行の実行者を照合する。週次の担当が変わった場合はオーナーがスケジュールを更新する。履歴がなければ模擬確認として記録し、初回実行も確認する。
+2. 例外の4件、既定の順に Active にする。新規・改名先はオーナー以外が起動できず、例外でも別の bot が起動できないことを確認する。問題があれば変更したポリシーだけを Evaluate に戻す。既存の保護は外さない。
+3. 連携の追加・更新・廃止時に、Settings の GitHub Apps、Deploy keys と、個人の Developer settings の PAT を照合する。用途、対象、必要な権限、期限、失効方法を非公開で記録する。不明なものは所有者に確認し、不要なら対象から外すか失効させる。公開の確認記録には範囲と未確認事項だけを残す。
+
+オーナー本人として動く連携は実行者の制限では区別できない。対象をこのリポジトリだけに絞れる GitHub App を優先し、通常のコード更新には Workflows の書き込みを許さない。PAT は期限と対象を絞り、Deploy key は読み取り専用を原則とする。他の利用者の PAT など一覧できない権限は、リポジトリへの書き込み権限の見直しと、ワークフロー変更・実行履歴の確認で補う。

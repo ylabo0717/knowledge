@@ -86,11 +86,18 @@ jobs:
       checks: read
       pull-requests: read
     steps:
+      # 依存更新を判定するコードは、検査する PR に書き換えさせない
+      - if: github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: scripts/dependabot-update.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       # レビューの指摘を直し終えていないのに ready になっていたら、この実行を失敗にする。
       # レビューの終わりは待たない（待つ間、ほかの CI の枠をふさぐ）。ready のまま push すると必ず止まるので、先にドラフトへ戻す。
-      # main への push と、自動レビューの対象外のボットでは確かめない
       - name: 自動レビューが収束しているかの確認
-        if: ${{ github.event_name == 'pull_request' && !endsWith(github.actor, '[bot]') }}
+        if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -98,10 +105,22 @@ jobs:
           NAME: ${{ github.event.repository.name }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          review=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=review" \
-            --jq '.check_runs[0] | .conclusion // .status // "none"')
+          current=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
+          if [[ "$current" != "$HEAD_SHA" ]]; then
+            echo "::error::PR の先頭が変わったので、最新のコミットで確認してください"
+            exit 1
+          fi
+          if [[ "$GITHUB_ACTOR" == 'dependabot[bot]' && -f scripts/dependabot-update.mjs ]] &&
+            gh api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA" | node scripts/dependabot-update.mjs; then
+            echo "Dependabot の依存更新なので Claude レビューを省きます"
+            exit 0
+          fi
+          # GitHub Actions が付けた review だけを見る
+          review=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=review&app_id=15368" \
+            --jq '.check_runs[0] | if .status == "completed" then .conclusion else .status // "none" end')
           # shellcheck disable=SC2016 # $ で始まるのは GraphQL の変数
           unresolved=$(gh api graphql --paginate -F owner="$OWNER" -F name="$NAME" -F pr="$PR" -f query='
             query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
@@ -115,7 +134,10 @@ jobs:
               }
             }' --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not) | "x"' | wc -l)
           echo "自動レビュー: $review / 未解決の指摘: $unresolved 件"
-          # オーナー以外の実行ではレビューが飛ばされることがある。人の PR で skipped を成功として扱わない
+          if [[ "$review" == skipped || "$review" == none ]]; then
+            echo "::error::レビューがありません。オーナーが変更を確認し、同じリポジトリでドラフトの PR を開き直してください。手順は CONTRIBUTING.md"
+            exit 1
+          fi
           if [[ "$review" != success || "$unresolved" -ne 0 ]]; then
             echo "::error::自動レビューが収束していないので、この CI の実行を失敗にした（レビュー: $review、未解決の指摘: $unresolved 件）。プルリクエストをドラフトに戻し、レビューが終わって指摘が 0 件になってから ready for review にする。レビュー自体が failure なら、先に Claude review を再実行する。手順は CLAUDE.md「プルリクエストの流れ」"
             exit 1

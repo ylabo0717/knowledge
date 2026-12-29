@@ -1277,6 +1277,9 @@ export class PostgresNoteRepository implements NoteRepository {
     publicOnly,
     keys,
   }: TagCountQuery): Promise<TagNameCount[]> {
+    // 全体の集計では、相関副問い合わせの見積費用が高くなり、PostgreSQL が JIT に時間を使うことがある。
+    // 著者やタグで絞ると、読める人や共同編集者に指定されたノートをまとめて引く方が遅いことがある。
+    const assigned = author === undefined && keys === undefined ? includesUserInBulk : includesUser;
     // タグはそのタグのノートがなくなっても行が残るので、読む人に並べるノートとの結合で数え、0 件のタグを除く
     const rows = await this.db
       .select({ name: noteTags.name, count: count() })
@@ -1286,7 +1289,7 @@ export class PostgresNoteRepository implements NoteRepository {
       .innerJoin(users, eq(users.id, notes.ownerId))
       .where(
         and(
-          listedFor(readableBy),
+          listedForUsing(readableBy, assigned),
           author === undefined ? undefined : eq(users.handle, author),
           publicOnly ? eq(notes.visibility, 'public') : undefined,
           // 利用状況などで多くのタグを渡されても値の数の上限に当たらないよう、1 つの配列で渡す
@@ -1910,11 +1913,16 @@ const toDraft = ({
 const includesUser = (table: typeof noteReaders | typeof noteCoEditors, userId: string) =>
   sql`exists (select 1 from ${table} where ${table.noteId} = ${notes.id} and ${table.userId} = ${userId})`;
 
+const includesUserInBulk: typeof includesUser = (table, userId) =>
+  sql`${notes.id} in (select ${table.noteId} from ${table} where ${table.userId} = ${userId})`;
+
 /** だれにでも並べるノートか。中核の isPublic と同じ判定（公開中の版があるかは別に確かめる） */
 const listedForAnyone = and(isNull(notes.deletedAt), eq(notes.visibility, 'public'));
 
 /** 一覧や検索で userId の人に並べるノートか。isListedFor と同じ判定 */
-const listedFor = (userId: string) =>
+const listedFor = (userId: string) => listedForUsing(userId, includesUser);
+
+const listedForUsing = (userId: string, assigned: typeof includesUser) =>
   and(
     isNull(notes.deletedAt),
     or(
@@ -1925,7 +1933,7 @@ const listedFor = (userId: string) =>
           eq(notes.visibility, 'public'),
           and(
             eq(notes.visibility, 'restricted'),
-            or(includesUser(noteReaders, userId), includesUser(noteCoEditors, userId)),
+            or(assigned(noteReaders, userId), assigned(noteCoEditors, userId)),
           ),
         ),
       ),

@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { parse } from 'yaml';
 
 const script = join(import.meta.dirname, 'claude-review.mjs');
 const workflow = readFileSync(
@@ -500,4 +501,130 @@ it('同じリポジトリからオーナーが起動する PR だけでレビュ
   const post = workflow.split('  review:\n')[1]?.split('    runs-on:')[0];
   expect(post).toContain("needs.read.result != 'skipped'");
   expect(post).toContain('github.triggering_actor == github.repository_owner');
+});
+
+it('main のレビューは信頼できる起動元と PR を確認してから専用環境を使う', () => {
+  const trusted = parse(
+    readFileSync(join(import.meta.dirname, '../.github/workflows/claude-review-main.yml'), 'utf8'),
+  );
+  expect(trusted.on).toEqual({
+    workflow_run: { workflows: ['Claude review'], types: ['completed'] },
+  });
+  expect(trusted.permissions).toEqual({});
+  const { start, read, publish, finish } = trusted.jobs;
+  expect(start.permissions).toEqual({ checks: 'write', 'pull-requests': 'read' });
+  const number = '$' + '{{ github.event.workflow_run.pull_requests[0].number }}';
+  const sha = '$' + '{{ github.event.workflow_run.head_sha }}';
+  expect(trusted.concurrency).toBeUndefined();
+  expect(read.concurrency).toEqual({
+    group: `claude-read-${number}-${sha}`,
+    'cancel-in-progress': true,
+  });
+  expect(publish.concurrency).toEqual({
+    group: `claude-publish-${number}`,
+    queue: 'max',
+  });
+  expect(finish.if).toContain("always() && needs.start.result == 'success'");
+  expect(finish.steps[0].env.RESULT).toBe(
+    '$' +
+      "{{ needs.read.result == 'success' && needs.publish.result == 'success' && 'success' || 'failure' }}",
+  );
+  const unlock = publish.steps.find(
+    (step: { name?: string }) => step.name === 'Unlock while writing',
+  );
+  for (const name of Object.keys(result({}))) {
+    expect(unlock.if).toContain(`needs.read.outputs.${name.toLowerCase()} != ''`);
+  }
+  expect(publish.steps.at(-1)).toMatchObject({
+    name: 'Lock again',
+    if: '$' + '{{ always() }}',
+    run: 'gh api -X PUT "repos/$REPO/issues/$PR/lock"',
+  });
+  expect(read.needs).toBe('start');
+  expect(read.environment).toBe('claude-review');
+  expect(read.permissions).toEqual({ contents: 'read', 'pull-requests': 'read', issues: 'read' });
+  expect(publish.needs).toEqual(['start', 'read']);
+  expect(finish.needs).toEqual(['start', 'read', 'publish']);
+  expect(finish.permissions).toEqual({ checks: 'write' });
+  for (const job of [start, read, publish, finish]) {
+    expect(job.if).toContain('github.triggering_actor == github.repository_owner');
+    if (job !== read) {
+      expect(job.environment).toBeUndefined();
+      expect(JSON.stringify(job)).not.toContain('secrets.');
+    }
+  }
+  for (const condition of [
+    "github.ref == 'refs/heads/main'",
+    "github.event.workflow_run.path == '.github/workflows/claude-review.yml'",
+    "github.event.workflow_run.display_title == format('Claude review request {0}', github.event.workflow_run.head_sha)",
+    '!github.event.workflow_run.pull_requests[1]',
+    "github.event.workflow_run.event == 'pull_request'",
+    "github.event.workflow_run.conclusion == 'success'",
+    'github.actor == github.repository_owner',
+    'github.event.workflow_run.actor.login == github.repository_owner',
+    'github.event.workflow_run.triggering_actor.login == github.repository_owner',
+    'github.event.workflow_run.head_repository.full_name == github.repository',
+    "github.event.workflow_run.pull_requests[0].base.ref == 'main'",
+  ])
+    expect(start.if).toContain(condition);
+  for (const job of [read, publish]) {
+    const first = job.steps.find((step: { uses?: string }) =>
+      step.uses?.startsWith('actions/checkout@'),
+    );
+    expect(first.with.ref).toBe('$' + '{{ github.sha }}');
+    expect(first.with['persist-credentials']).toBe(false);
+  }
+  expect(
+    read.steps.find((step: { id?: string }) => step.id === 'claude').with.claude_code_oauth_token,
+  ).toBe('$' + '{{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}');
+});
+
+it('main のレビューは対象の PR・SHA が一致した場合だけ審査中にする', () => {
+  const { jobs } = parse(
+    readFileSync(join(import.meta.dirname, '../.github/workflows/claude-review-main.yml'), 'utf8'),
+  );
+  const command = jobs.start.steps[0].run;
+  const api = `
+    gh() {
+      case "$2" in
+        repos/o/r/pulls/7) echo "$RESPONSE" ;;
+        repos/o/r/check-runs) echo 42 ;;
+        *) exit 1 ;;
+      esac
+    }
+  `;
+  const repo = { full_name: 'o/r' };
+  const pr = { state: 'open', number: 7, base: { repo, ref: 'main' }, head: { repo, sha: 'new' } };
+  const start = (response: unknown, path = '.github/workflows/claude-review.yml') =>
+    execFileSync('bash', ['-c', `${api}\n${command}\necho check=$id`], {
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        REPO: 'o/r',
+        PR: '7',
+        HEAD_SHA: 'new',
+        SOURCE_PATH: path,
+        GITHUB_REF: 'refs/heads/main',
+        RESPONSE: JSON.stringify(response),
+        GITHUB_SERVER_URL: 'https://example.invalid',
+        GITHUB_RUN_ID: '1',
+        GITHUB_OUTPUT: '/dev/null',
+      },
+    });
+  expect(start(pr)).toBe('check=42\n');
+  expect(() => start(pr, '.github/workflows/Claude-review.yml')).toThrow();
+  for (const change of [
+    { number: 8 },
+    { state: 'closed' },
+    { base: { repo, ref: 'other' } },
+    { head: { repo, sha: 'old' } },
+    { head: { repo: { full_name: 'fork/r' }, sha: 'new' } },
+  ])
+    expect(() => start({ ...pr, ...change })).toThrow();
+  const configured = jobs.read.steps[0];
+  expect(configured.env.CONFIGURED).toBe('$' + "{{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}");
+  const check = (value: string) =>
+    execFileSync('bash', ['-c', configured.run], { env: { CONFIGURED: String(Boolean(value)) } });
+  expect(() => check('')).toThrow();
+  expect(() => check('dummy')).not.toThrow();
 });
