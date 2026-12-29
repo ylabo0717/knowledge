@@ -1,6 +1,9 @@
 import { explore, type Spec, type Step } from './explore.js';
 
-/** 合流する遷移も含め、到達できる各状態からの操作を実装と照合する。各回の実装は遷移前の状態から始める。 */
+/**
+ * 合流する遷移も含め、遷移前の状態から操作を実装と照合する。
+ * key を渡すと、null の遷移は照合を省き、同じキーは最初の一度だけ照合する。探索はどちらも続ける。
+ */
 export async function conform<S, T extends Step<S>>(
   spec: Spec<S, T>,
   check: (before: S, step: T) => Promise<void>,

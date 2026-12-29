@@ -219,10 +219,11 @@ export function revisionSessionSpec(
 
   /**
    * 過去の版に戻す（restoreRevision）。開いている人のセッションを割り込みの版にして閉じ、戻した内容を戻した人の版にする。
-   * 戻した内容は前の版と同じ本文でも、書き換えとして新しい本文の番号にする。
-   * 下書きがもう戻す版と同じなら実装は何も書かない（unchanged）。状態が変わらないので遷移にしない
+   * 版 1 の本文番号が下書きと同じなら何も書かない（unchanged）。違えば書き換えに新しい番号を振る。
+   * トークンの書き込みの取り消しは、全版をそのトークンが書いた場合を選び、空の本文（0）に戻す。
    */
-  function restore(s: State, author: Writer) {
+  function restore(s: State, author: Writer, target: 'first' | 'empty') {
+    if (target === 'first' && s.note.body === s.revisions[0]) return { state: s, broken: [] };
     let cur = s;
     const broken: string[] = [];
     if (rules.restoreClosesSessionFirst && cur.note.sessionStartedAt !== null) {
@@ -374,7 +375,7 @@ export function revisionSessionSpec(
 
       // POST /notes/{id}/revisions/{number}/restore（過去の版に戻す）
       if (canWrite && s.revisions.length > 0) {
-        const r = restore(s, person);
+        const r = restore(s, person, 'first');
         steps.push({
           operation: { kind: 'restore', actor: person },
           label: `${tab} で過去の版に戻す（本文 ${r.state.note.body}）`,
@@ -444,7 +445,7 @@ export function revisionSessionSpec(
     // 人のセッションが開いていれば変えない（keep）。版を書いたのが AI かは状態に持たないので、最新の版が人のものでも戻せることにして、
     // 実装より多くの順番を確かめる。ゴミ箱に移すのは本文も版も変えないので入れていない
     if (canWrite && s.revisions.length > 0 && s.note.sessionStartedAt === null) {
-      const r = restore(s, 'owner');
+      const r = restore(s, 'owner', 'empty');
       steps.push({
         operation: { kind: 'revert' },
         label: `トークンの書き込みをまとめて戻す（本文 ${r.state.note.body}）`,
@@ -456,7 +457,7 @@ export function revisionSessionSpec(
     // AI が過去の版に戻す（トークンで POST /notes/{id}/revisions/{number}/restore）。
     // バージョン番号を照合しないので、ノートを読んでいなくても戻せる。応答の下書きを読んだことになる
     if (canWrite && s.revisions.length > 0 && !isRefused(s, 'owner')) {
-      const r = restore(s, 'agent');
+      const r = restore(s, 'agent', 'first');
       steps.push({
         operation: { kind: 'restore', actor: 'agent' },
         label: `AI が過去の版に戻す（本文 ${r.state.note.body}）`,

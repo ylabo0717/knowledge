@@ -3765,6 +3765,7 @@ describe('版の履歴と復元', () => {
         }
         case 'restore':
           if (revisions[0] === note.body) {
+            expect(server(after)).toEqual(server(before));
             expect((await restore()).kind).toBe('unchanged');
             expect(s.onlyDecision()).toEqual({ kind: 'unchanged' });
             return;
