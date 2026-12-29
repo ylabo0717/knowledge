@@ -127,7 +127,7 @@ const codes: { asked: string | null; noted: string; matches: boolean }[] = [
   { asked: '404', noted: '', matches: false },
 ];
 const notes = ['', '（2019年 4 月追記）', '【平成30年10月更新】'];
-const places = ['題', '見出し', '節の先頭', '同じ節', 'ほかの節'] as const;
+const places = ['題', '題の先頭', '見出し', '節の先頭', '同じ節', 'ほかの節'] as const;
 
 interface Case {
   query: string;
@@ -201,6 +201,11 @@ const cases: Case[] = [
     ...caseOf([], [], { asked: '404', noted: '', matches: false }),
     query: '404 時の対応',
   },
+  // 範囲を書いた言葉は、違う年のノートも使う
+  {
+    ...caseOf([], [{ value: { kind: '年', value: '2019', text: '2019年' }, place: '同じ節' }]),
+    query: '2022年〜2025年の復旧の手順',
+  },
   // 並べた数の最後のほかは、識別子のまま
   ...[
     { asked: '10', noted: '10', matches: true },
@@ -218,7 +223,9 @@ function noteOf({ noted, code }: Case) {
   const heading = `## 手順${at('見出し').join('')}`;
   const before = `書き出し${at('ほかの節').join('')}\n\n`;
   return {
-    title: `復旧${at('題').join('')}`,
+    title: `${at('題の先頭')
+      .map((text) => text.slice(1))
+      .join('')} 復旧${at('題').join('')}`,
     body: `${before}${heading}\n\n${at('節の先頭')
       .map((text) => text.slice(1))
       .join('')}${target} ${code.noted} ${at('同じ節').join('')}`,
@@ -258,7 +265,8 @@ oracleProperty({
       const inSection = same.some((n) => wanted.includes(n.value.value));
       const other = same.some(
         ({ value: { unsure: where }, place }) =>
-          where === undefined || (where === '題と見出し以外' && ['題', '見出し'].includes(place)),
+          where === undefined ||
+          (where === '題と見出し以外' && ['題', '題の先頭', '見出し'].includes(place)),
       );
       return inSection || !other;
     }),
@@ -332,6 +340,8 @@ const readings: [text: string, reading: string][] = [
   ['2022年度以降', 'year:2022~'],
   ['1日1回', 'days:1~ day:1?~'],
   ['1時間あたり', 'hours:1~'],
+  ['2024年・99年', 'year:2024 year:2099'],
+  ['2024年・100年', 'year:2024 years:100'],
   ['2024年・25年', 'year:2024 year:2025'],
   ['4月10日。20日', 'month:4 day:10 days:10? days:20 day:20?'],
   ['20日〜30日', 'days:20~ day:20?~ days:30~ day:30?~'],
