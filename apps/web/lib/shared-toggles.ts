@@ -36,10 +36,14 @@ export function createSharedToggles() {
       const before = new Map(ids.map((id) => [id, states.get(id)]));
       return (enabled: string[]) => {
         const on = new Set(enabled);
+        let removed = false;
         for (const [id, previous] of before) {
-          if (!previous?.sending && states.get(id) === previous)
-            set(id, { on: on.has(id), sending: false });
+          if (previous?.sending || states.get(id) !== previous) continue;
+          const enabledNow = on.has(id);
+          if (!enabledNow && previous?.on !== false) removed = true;
+          set(id, { on: enabledNow, sending: false });
         }
+        return removed;
       };
     },
     /** この画面（タブ）で「する」にしたノートの ID */

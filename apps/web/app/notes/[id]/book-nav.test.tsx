@@ -1,12 +1,26 @@
 // @vitest-environment jsdom
 
+import { act, type ComponentProps, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 import type { OpenBook } from '../../../lib/books';
 import { BookContents, BookPager } from './book-nav';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({}) }));
+const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
+const get = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
+vi.mock('../../../lib/api', () => ({ browserApi: { books: { get } } }));
+// ルーターなしでも、クリックで Next.js の onNavigate を呼ぶ。
+vi.mock('next/link', () => ({
+  default: ({
+    onNavigate,
+    prefetch: _,
+    ...props
+  }: ComponentProps<'a'> & { onNavigate?: ComponentProps<'a'>['onClick']; prefetch?: boolean }) =>
+    createElement('a', { ...props, onClick: onNavigate }),
+}));
 const book = (index: number, count = 3, headings: OpenBook['headings'] = []): OpenBook => ({
   id: 'b-1',
   title: '検索の本',
@@ -107,4 +121,72 @@ it('本の目次に見出しを挟み、ノート番号を表示する。1 ペ�
   expect(titleOf.size).toBe(4);
   const names = [...html.matchAll(/aria-labelledby="([^"]+)"/g)].map(([, id]) => titleOf.get(id));
   expect(names).toEqual(['準備', '実行', '準備', '実行']);
+});
+
+describe('前後のリンクを押したときの照合', () => {
+  let root: Root;
+  beforeEach(async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.clearAllMocks();
+    root = createRoot(document.body);
+    await act(async () =>
+      root.render(
+        <WithMessages>
+          <BookPager book={book(1)} />
+        </WithMessages>,
+      ),
+    );
+  });
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  });
+  const click = (rel: 'next' | 'prev') =>
+    act(async () => {
+      const link = document.querySelector<HTMLAnchorElement>(`a[rel="${rel}"]`);
+      if (!link) throw new Error(rel);
+      const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+      link.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    });
+  it('同じ順なら表示していた次のノートへ移る', async () => {
+    get.mockResolvedValueOnce(book(1));
+    await click('next');
+    expect(get).toHaveBeenCalledWith({ id: 'b-1' });
+    expect(router.push).toHaveBeenCalledWith('/notes/n-2?book=b-1');
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+  it('逆順になっていたら移らず、現在の目次を取り直す', async () => {
+    get.mockResolvedValueOnce({ notes: book(1).notes.reverse() });
+    await click('next');
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.refresh).toHaveBeenCalledOnce();
+    expect(document.querySelector('[role=status]')?.textContent).toContain(
+      '本の並びが変わりました',
+    );
+  });
+  it('取得に失敗したら案内を出し、その場に残る', async () => {
+    get.mockRejectedValueOnce(new TypeError());
+    await click('prev');
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.refresh).not.toHaveBeenCalled();
+    expect(document.querySelector('[role=status]')?.textContent).toContain(
+      '本の並びを確認できませんでした',
+    );
+  });
+  it('次を押した直後に前を押したら、前への移動だけを行う', async () => {
+    let finish = () => {};
+    get
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = () => resolve(book(1));
+        }),
+      )
+      .mockResolvedValueOnce(book(1));
+    await click('next');
+    await click('prev');
+    await act(async () => finish());
+    expect(router.push).toHaveBeenCalledOnce();
+    expect(router.push).toHaveBeenCalledWith('/notes/n-0?book=b-1');
+  });
 });

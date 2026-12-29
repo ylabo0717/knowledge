@@ -24,6 +24,7 @@ const mark = (id: string, bookmarked: boolean) =>
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   refresh.mockClear();
+  lookup.mockReset();
   root = createRoot(document.body);
 });
 afterEach(async () => {
@@ -98,5 +99,40 @@ it('新しい照合が済んだら、先に始めた照合の結果で元に戻�
   });
   await act(async () => finish());
   expect(bookmarkStates.get('racing')?.on).toBe(true);
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+it('この一覧で外したカードは、別のウィンドウから戻っても付け直せるよう残す', async () => {
+  await show(['local']);
+  await mark('local', false);
+  lookup.mockResolvedValue({ noteIds: [] });
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+  });
+  expect(lookup).toHaveBeenCalledOnce();
+  expect(bookmarkStates.get('local')?.on).toBe(false);
+  expect(refresh).not.toHaveBeenCalled();
+  await mark('local', true);
+  lookup.mockResolvedValue({ noteIds: [] });
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect(bookmarkStates.get('local')?.on).toBe(false);
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+it('照合の応答を待つ間にこの一覧で外したカードも残す', async () => {
+  await show(['during']);
+  let finish = () => {};
+  lookup.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = () => resolve({ noteIds: [] });
+    }),
+  );
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+  });
+  await mark('during', false);
+  await act(async () => finish());
   expect(refresh).not.toHaveBeenCalled();
 });

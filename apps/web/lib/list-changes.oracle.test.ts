@@ -138,23 +138,27 @@ oracleProperty({
   id: 'bookmark-return',
   owns: ['lib/shared-toggles.ts#createSharedToggles'],
   law: {
-    statement: '再表示時の読み込みより後に押したボタンを巻き戻さず、送信中の項目には触らない。',
+    statement:
+      '再表示時の読み込みより後に押したボタンを巻き戻さず、送信中の項目には触らない。照合で新たに外れたときだけ一覧を更新する。',
     authority: 'Issue #355 Q15 と shared-toggles.ts の二重送信防止',
     limits: '一覧の2件。通信中、応答後、操作なしに別タブの状態を反映。',
   },
   histories: [false, true].flatMap((saved) =>
-    (['なし', '既に送信中', '送信中', '完了'] as const).map((write) => ({ saved, write })),
+    (['なし', '既に送信中', '送信中', '完了'] as const).flatMap((write) =>
+      [undefined, true, false].map((initial) => ({ saved, write, initial })),
+    ),
   ),
-  label: ({ saved, write }) => String(saved) + write,
-  model: ({ saved, write }) => [
+  label: ({ saved, write, initial }) => `${initial}/${saved}${write}`,
+  model: ({ saved, write, initial }) => [
     write === 'なし' ? saved : !saved,
-    false,
+    true,
     write === '送信中' || write === '既に送信中',
+    write === 'なし' && !saved && initial !== false,
   ],
-  driver: async ({ saved, write }, observe) => {
+  driver: async ({ saved, write, initial }, observe) => {
     const states = createSharedToggles();
     try {
-      await states.send('b', true, async () => true);
+      if (initial !== undefined) await states.send('a', initial, async () => initial);
       const reconcile = write === '既に送信中' ? null : states.reconcile(['a', 'b']);
       let answer = () => {};
       const response = new Promise<boolean>((resolve) => {
@@ -165,11 +169,11 @@ oracleProperty({
         answer();
         await send;
       }
-      (reconcile ?? states.reconcile(['a', 'b']))(saved ? ['a'] : []);
+      const removed = (reconcile ?? states.reconcile(['a', 'b']))(saved ? ['a', 'b'] : ['b']);
       const sending = states.get('a')?.sending;
       answer();
       await send;
-      observe('状態', [states.get('a')?.on, states.get('b')?.on, sending]);
+      observe('状態', [states.get('a')?.on, states.get('b')?.on, sending, removed]);
     } catch (error) {
       observe('状態', String(error));
     }
@@ -179,9 +183,9 @@ oracleProperty({
   calibrations: [
     {
       name: '解除を見落とす',
-      history: { enumerated: 'falseなし' },
+      history: { enumerated: 'undefined/falseなし' },
       law: '別タブとの照合',
-      corrupt: (trace) => trace.map((o) => ({ ...o, value: [true, true] })),
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: [false, true, false, false] })),
     },
   ],
 });
