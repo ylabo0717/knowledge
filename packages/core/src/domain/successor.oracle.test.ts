@@ -7,8 +7,8 @@ for (const current of [null, 'b', 'c']) {
     for (const next of [null, 'b', 'c']) {
       for (const guard of next === null ? [undefined] : [undefined, 1]) {
         for (const revision of [null, 1, 2]) {
-          for (const b of [null, 'a', 'b', 'c']) {
-            for (const c of [null, 'a', 'b', 'c']) {
+          for (const b of [null, 'a', 'b', 'c', 'gone']) {
+            for (const c of [null, 'a', 'b', 'c', 'gone']) {
               histories.push({ current, displayed, next, revision, b, c, guard });
             }
           }
@@ -26,7 +26,7 @@ oracleProperty({
       '代わりに読むノートは、外すときに表示していた相手と、選んだときの公開版が一致するときだけ変更する。元のノートへ戻る案内も、途中で同じノートに戻る案内も保存しない。',
     authority: '#358 R10・R11・R12。PUT /notes/{id}/status の指定を省いたときの互換性。',
     limits:
-      '3件の案内の全組み合わせ。表示した版は未指定か1、公開中の版は1、2か読めない。DBのロックと権限は共通テストで確認する。',
+      '3件の案内の全組み合わせ。途中で完全に削除された相手も含める。表示した版は未指定か1、公開中の版は1、2か読めない。DBのロックと権限は共通テストで確認する。',
   },
   histories,
   label: (h) =>
@@ -37,10 +37,9 @@ oracleProperty({
     if (revision === null) return 'successor_unavailable';
     if (guard && revision === 2) return 'successor_changed';
     // 3件なら行き止まりは、選んだ先か、もう一方にしかない。
-    const ends =
-      next === 'b'
-        ? b === null || (b === 'c' && c === null)
-        : c === null || (c === 'b' && b === null);
+    const endB = b === null || b === 'gone';
+    const endC = c === null || c === 'gone';
+    const ends = next === 'b' ? endB || (b === 'c' && endC) : endC || (c === 'b' && endB);
     return ends ? null : 'successor_cycle';
   },
   driver: ({ current, displayed, next, revision, b, c, guard }, observe) => {
