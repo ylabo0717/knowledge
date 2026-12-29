@@ -1,8 +1,11 @@
 import { schema } from '@knowledge/db';
 import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
 import { afterAll, beforeAll, describe } from 'vitest';
+import { PostgresCommentRepository } from '../comments/postgres.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
+import { PostgresNoteRepository } from '../notes/postgres.js';
 import { PostgresEventOutbox } from '../outbox/postgres.js';
+import { PostgresSettingGroupRepository } from '../setting-groups/postgres.js';
 import { PostgresStorageCleanupRepository } from '../storage-cleanups/postgres.js';
 import { describeAttachmentRepository } from './contract.js';
 import { PostgresAttachmentRepository } from './postgres.js';
@@ -43,6 +46,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     return {
       repository: new PostgresAttachmentRepository(testDb.db),
       uploaderId,
+      notes: new PostgresNoteRepository(testDb.db),
+      comments: new PostgresCommentRepository(testDb.db),
+      settings: new PostgresSettingGroupRepository(testDb.db),
       addUser,
       outbox: new PostgresEventOutbox(testDb.db),
       cleanups: new PostgresStorageCleanupRepository(testDb.db),

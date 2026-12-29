@@ -251,6 +251,9 @@ describeAttachmentRepository('memory', async () => {
   return {
     repository,
     uploaderId: crypto.randomUUID(),
+    notes: new MemoryNoteRepository(users),
+    comments: new MemoryCommentRepository(users),
+    settings: new MemorySettingGroupRepository(users),
     addUser: async (user) => users.insert(user),
     outbox: new MemoryEventOutbox(repository.events),
     cleanups: repository.storageCleanups,

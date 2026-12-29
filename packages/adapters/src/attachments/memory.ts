@@ -32,8 +32,6 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
   /** 中身を読むことと、変換に失敗した回数 */
   private readonly contentFailures = new Map<string, number>();
   private readonly previewFailures = new Map<string, number>();
-  /** 使われていないファイルの ID と、最初に気づいた日時 */
-  private readonly unusedSince = new Map<string, Date>();
 
   /**
    * events は記録したイベントの列で、MemoryEventOutbox と共有できる（MemoryNoteRepository の events を渡すなど）。
@@ -224,15 +222,16 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
     { used, unused }: { used: string[]; unused: string[] },
     at: Date,
   ): Promise<void> {
-    for (const id of used) this.unusedSince.delete(id);
-    for (const id of unused) if (!this.unusedSince.has(id)) this.unusedSince.set(id, at);
+    for (const id of used) this.storageCleanups.unusedSince.delete(id);
+    for (const id of unused)
+      if (!this.storageCleanups.unusedSince.has(id)) this.storageCleanups.unusedSince.set(id, at);
   }
 
   async deleteUnused(ids: string[], since: Date, at: Date): Promise<number> {
     let deleted = 0;
     for (const id of ids) {
       const row = this.rows.get(id);
-      const unusedSince = this.unusedSince.get(id);
+      const unusedSince = this.storageCleanups.unusedSince.get(id);
       if (row === undefined || unusedSince === undefined || unusedSince > since) continue;
       const content = this.contents.get(id);
       if (isReadableContentType(row.contentType) && content === undefined) continue;
@@ -244,7 +243,7 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
       this.postponedPreviews.delete(id);
       this.contentFailures.delete(id);
       this.previewFailures.delete(id);
-      this.unusedSince.delete(id);
+      this.storageCleanups.unusedSince.delete(id);
       await this.storageCleanups.reserve(row.storageKey, at);
       if (content?.status === 'read' && content.pdf !== null) {
         await this.storageCleanups.reserve(content.pdf.cover.storageKey, at);

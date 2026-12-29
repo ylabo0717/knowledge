@@ -245,6 +245,7 @@ export class MemoryNoteRepository implements NoteRepository {
       createdAt: c.at,
       updatedAt: c.at,
     };
+    for (const file of attachmentIdsIn(c.body)) this.users.storageCleanups.unusedSince.delete(file);
     this.rows.set(c.id, row);
     this.events.push(...c.events);
     return { kind: 'created', draft: this.draftOf(row) };
@@ -859,6 +860,7 @@ export class MemoryNoteRepository implements NoteRepository {
       aiGenerated: u.aiGenerated,
       body: u.body,
     };
+    for (const file of attachmentIdsIn(u.body)) this.users.storageCleanups.unusedSince.delete(file);
     this.rows.set(id, {
       ...row,
       ...written,
