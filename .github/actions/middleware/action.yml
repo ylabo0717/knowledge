@@ -1,11 +1,17 @@
 name: ミドルウェアの起動を始める
 description: テストで使う PostgreSQL・VersityGW・Mailpit の起動を裏で始める。使う前に .github/scripts/background.sh wait middleware で待つ
 
+outputs:
+  save-key:
+    description: 準備が終わってから保存するときのキー。完全に一致するものを復元したら保存しない
+    value: ${{ steps.restore.outputs.cache-hit != 'true' && steps.restore.outputs.cache-primary-key || '' }}
+
 runs:
   using: composite
   steps:
     # PostgreSQL のイメージは pg_bigm を毎回ビルドすると 40 秒以上かかるので、できたイメージをキャッシュに置く
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/postgres-image.tar
         key: knowledge-dev-postgres-image-${{ runner.arch }}-${{ hashFiles('docker/postgres/**') }}

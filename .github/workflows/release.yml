@@ -1,4 +1,5 @@
 name: Release
+cache-mode: none
 
 # v1.2.0 の形のタグを push すると、本番のイメージを GHCR に置き、設定ファイルをまとめた配布物を GitHub Releases に載せる。
 # イメージは候補の名前（1.2.0-candidate）で置き、起動の確認（smoke）と脆弱性の検査（scan）に通ったものにだけ、同じダイジェストのまま正式な版を付ける（publish）。
@@ -25,6 +26,11 @@ env:
 
 jobs:
   build:
+    # 最初の実行者と再実行を頼んだ人を両方確かめる。手動試行で候補を登録できるのは main だけ
+    if: >-
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+      ((github.event_name == 'push' && github.ref_type == 'tag') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     # 本番のサーバーと同じ x64 のイメージを作る
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -63,6 +69,8 @@ jobs:
         shell: bash
         run: node scripts/sbom.mjs | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
       - name: 来歴を含む OCI アーカイブの作成
         run: |
           version="${VERSION_TAG#v}"
@@ -97,6 +105,8 @@ jobs:
   # 依存を入れたりイメージを起動したりするランナーには、候補を登録する権限も渡さない
   candidate:
     needs: build
+    # 失敗したジョブだけを再実行すると、成功済みの build での確認は繰り返されない
+    if: github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -201,7 +211,8 @@ jobs:
   # リポジトリに書き込める権限を、依存の install やビルドを動かすジョブに渡さないよう分ける
   publish:
     needs: [build, candidate, smoke, scan]
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.triggering_actor == github.repository_owner
+    environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

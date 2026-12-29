@@ -125,3 +125,18 @@ it('候補を起動・検査できたタグだけを正式に公開する。手�
   expect(job('publish')).toContain('needs: [build, candidate, smoke, scan]');
   expect(job('publish')).toContain("if: github.event_name == 'push' && github.ref_type == 'tag'");
 });
+
+it('リリースの実行と書き込みの再試行はオーナーに限り、公開だけをタグ用の環境に結び付ける', () => {
+  expect(workflow).toContain('tags: ["v[0-9]+.[0-9]+.[0-9]+"]');
+  const build = job('build').split('    runs-on:')[0];
+  expect(build).toContain('github.actor == github.repository_owner');
+  expect(build).toContain(
+    "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'",
+  );
+  for (const name of ['build', 'candidate', 'publish'])
+    expect(job(name).split('    runs-on:')[0]).toContain(
+      'github.triggering_actor == github.repository_owner',
+    );
+  expect(job('publish')).toContain('environment: release');
+  expect(workflow.match(/^ {4}environment:/gm)).toHaveLength(1);
+});
