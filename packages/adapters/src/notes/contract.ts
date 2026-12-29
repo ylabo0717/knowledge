@@ -3130,6 +3130,21 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         });
       });
 
+      it('途中のノートを読めない人には、案内がどこへ戻るかを知らせない', async () => {
+        const f = await create();
+        const a = await published(f);
+        const b = await published(f, { ownerId: f.other.id });
+        const c = await published(f, { ownerId: f.other.id, visibility: 'private' });
+        const link = (id: string, ownerId: string, successorId: string) =>
+          f.repository.setStatus(id, ownerId, { status: 'outdated', successorId }, at);
+        await link(b.id, f.other.id, c.id);
+        await link(c.id, f.other.id, a.id);
+        expect(await link(a.id, f.owner.id, b.id)).toBe('successor_unavailable');
+        await share(f, c.id, 'public', []);
+        expect(await link(a.id, f.owner.id, b.id)).toBe('successor_cycle');
+        expect(await statusChanges(f, a.id)).toEqual([]);
+      });
+
       it('互いを案内する書き込みが同時に届いても一方だけを保存し、3件で戻る案内も止める', async () => {
         const f = await create();
         const a = await published(f);

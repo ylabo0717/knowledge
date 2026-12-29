@@ -456,7 +456,14 @@ export class MemoryNoteRepository implements NoteRepository {
       change.successorId == null
         ? null
         : (this.publishedNote(change.successorId, ownerId)?.revision ?? null);
-    const error = checkSuccessor(id, current.successorId, change, revision, this.rows);
+    const error = checkSuccessor(
+      id,
+      current.successorId,
+      change,
+      revision,
+      this.rows,
+      (noteId) => this.publishedNote(noteId, ownerId) !== null,
+    );
     if (error) return error;
     const next = changedStatus(current, change);
     if (next === current) return current;

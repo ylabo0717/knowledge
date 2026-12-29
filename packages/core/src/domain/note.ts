@@ -47,6 +47,7 @@ export function checkSuccessor(
   change: StatusChange,
   revision: number | null,
   links: ReadonlyMap<string, Pick<OutdatedState, 'successorId'>>,
+  readable: (id: string) => boolean,
 ): SuccessorError | null {
   const { successorId, expectedSuccessorId, successorRevision } = change;
   if (expectedSuccessorId !== undefined && expectedSuccessorId !== current)
@@ -55,10 +56,12 @@ export function checkSuccessor(
   if (revision === null) return 'successor_unavailable';
   if (successorRevision !== undefined && successorRevision !== revision) return 'successor_changed';
 
-  const seen = new Set([id]);
+  const seen = new Set<string>();
   let next: string | null = successorId;
   while (next !== null) {
-    if (seen.has(next)) return 'successor_cycle';
+    if (next === id || seen.has(next)) {
+      return [...seen].every(readable) ? 'successor_cycle' : 'successor_unavailable';
+    }
     seen.add(next);
     next = links.get(next)?.successorId ?? null;
   }
