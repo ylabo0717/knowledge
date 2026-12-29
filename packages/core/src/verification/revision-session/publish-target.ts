@@ -92,11 +92,19 @@ const initial: PublishTargetState = {
 const other = (v: Visibility): Visibility => (v === 'public' ? 'private' : 'public');
 const label = (v: Visibility) => (v === 'public' ? '公開' : '非公開');
 
+type PublishStep = Step<PublishTargetState> & {
+  publish?: {
+    view: TabView;
+    audience: Visibility;
+    result: 'conflict' | 'target_changed' | 'published';
+  };
+};
+
 export function publishTargetSpec(
   rules: PublishTargetRules = correctPublishTargetRules,
-): Spec<PublishTargetState> {
-  function next(s: PublishTargetState): Step<PublishTargetState>[] {
-    const steps: Step<PublishTargetState>[] = [];
+): Spec<PublishTargetState, PublishStep> {
+  function next(s: PublishTargetState): PublishStep[] {
+    const steps: PublishStep[] = [];
     const current: Target = { visibility: s.note.visibility, published: s.published };
     const withTab = (tab: Tab, view: TabView | null, state = s): PublishTargetState => ({
       ...state,
@@ -147,11 +155,13 @@ export function publishTargetSpec(
       const targetChanged = !sameTarget(view.target, current);
       if (rules.publishChecksVersion && view.baseVersion !== s.note.version) {
         steps.push({
+          publish: { view, audience: view.target.visibility, result: 'conflict' },
           label: `${tab} の「公開する」が 409 になり、読み直す`,
           state: withTab(tab, reread),
         });
       } else if (rules.publishChecksTarget && targetChanged) {
         steps.push({
+          publish: { view, audience: view.target.visibility, result: 'target_changed' },
           label: `${tab} の「公開する」が公開先の食い違いで 409 になり、いまの公開先を確かめ直す`,
           state: withTab(tab, { ...view, target: current }),
         });
@@ -165,6 +175,7 @@ export function publishTargetSpec(
           ? [visibility, other(visibility)]
           : [s.note.visibility]) {
           steps.push({
+            publish: { view, audience, result: 'published' },
             label: `${tab} で「公開する」を押す（本文 ${published} を${label(audience)}で公開）`,
             state: withTab(
               tab,
