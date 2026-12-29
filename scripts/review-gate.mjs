@@ -388,6 +388,8 @@ const check = () => {
     .map((line) => line.split(' ').slice(-3)) // 先頭の欄（送り元の式）は空白を含むことがあるので、後ろから取る
     .filter(([commit, ref]) => ref?.startsWith('refs/heads/') && !/^0+$/.test(commit))
     .map(([commit, ref]) => ({ commit, branch: ref.slice('refs/heads/'.length) }));
+  // Claude Code は PR 作成前の見直しを必須とし、作成後の修正は PR の自動レビューに任せる。
+  // Codex は修正のたびに手元の見直しの記録を残すため、PR 作成後も免除しない。
   const missing = Object.entries(REVIEWS).filter(([name]) =>
     branches.some(
       ({ commit, branch }) =>
