@@ -48,6 +48,7 @@ jobs:
             scripts/claude-review.mjs
             REVIEW.md
             CLAUDE.md
+            .claude/skills/*/SKILL.md
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Collect what Claude reads

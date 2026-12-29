@@ -441,6 +441,9 @@ it('収集と投稿は main の規約とスクリプトを使い、それらの�
     expect(first).toContain('scripts/claude-review.mjs');
     expect(first).not.toMatch(/path:|continue-on-error:/);
   }
+  expect(read.split('uses: actions/checkout@')[1]?.split('\n      - ')[0]).toContain(
+    '.claude/skills/*/SKILL.md',
+  );
   expect(read).toMatch(/REVIEW\.md\s+CLAUDE\.md/);
   expect(read).toMatch(
     /run: node scripts\/claude-review\.mjs collect[\s\S]+github\.event\.pull_request\.head\.sha \}\}\s+path: pr-head/,
