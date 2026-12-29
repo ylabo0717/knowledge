@@ -18,7 +18,9 @@ vi.mock('../../lib/api', async (original) => ({
 
 import { WithMessages } from '../../i18n/testing';
 import type { NoteDraft } from '../../lib/api';
-import { settleOpenEditors, settlePendingSaves } from '../../lib/pending-saves';
+import { openedAutosave } from '../../lib/co-editing';
+import { editorSession } from '../../lib/editor-session';
+import { settleOpenEditors } from '../../lib/pending-saves';
 import { newNoteMove } from '../new-note-link';
 import { NoteEditor } from './note-editor';
 
@@ -73,8 +75,7 @@ const isMarked = () => Boolean(window.history.state?.knowledgeNewNote);
 let notes = 0;
 let opened = 0;
 
-/** 本物の書く画面を、Next.js と同じように履歴を書き換えながら動かす */
-async function visit({ moves, answered, screen, arrival }: History) {
+function page() {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('matchMedia', () => ({
     matches: true,
@@ -85,6 +86,40 @@ async function visit({ moves, answered, screen, arrival }: History) {
   Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
   Element.prototype.checkVisibility ??= () => false;
 
+  const container = document.createElement('div');
+  container.dataset.layout = 'editor';
+  document.body.append(container);
+  const root = createRoot(container);
+  const render = (shown: boolean, userId = 'u', note: NoteDraft | null = null) =>
+    act(async () =>
+      root.render(
+        <WithMessages>
+          <Activity mode={shown ? 'visible' : 'hidden'}>
+            <NoteEditor note={note} editorMode="source" fileMaxMib={100} userId={userId} />
+          </Activity>
+        </WithMessages>,
+      ),
+    );
+  const view = () => {
+    const element = document.querySelector<HTMLElement>('.cm-editor');
+    return element && EditorView.findFromDOM(element);
+  };
+
+  const close = async () => {
+    try {
+      await act(async () => root.unmount());
+    } finally {
+      container.remove();
+      window.history.replaceState(null, '', '/');
+      vi.unstubAllGlobals();
+    }
+  };
+  return { render, view, root, close };
+}
+
+/** 本物の書く画面を、Next.js と同じように履歴を書き換えながら動かす */
+async function visit({ moves, answered, screen, arrival }: History) {
+  const { render, view, root, close } = page();
   const server = new Map<string, NoteDraft>();
   const store = (note: NoteDraft) => {
     server.set(note.id, note);
@@ -107,22 +142,16 @@ async function visit({ moves, answered, screen, arrival }: History) {
     const before = server.get(id) ?? BLANK;
     return store({ ...before, ...body, version: before.version + 1 });
   });
-  api.getDraft.mockReset().mockImplementation(async ({ id }) => server.get(id));
+  let missing = 0;
+  api.getDraft.mockReset().mockImplementation(async ({ id }) => {
+    const draft = server.get(id);
+    if (!draft) {
+      missing++;
+      throw new Error('存在しない下書きを要求した');
+    }
+    return draft;
+  });
 
-  const container = document.createElement('div');
-  container.dataset.layout = 'editor';
-  document.body.append(container);
-  const root = createRoot(container);
-  const render = (shown: boolean, userId = 'u', note: NoteDraft | null = null) =>
-    act(async () =>
-      root.render(
-        <WithMessages>
-          <Activity mode={shown ? 'visible' : 'hidden'}>
-            <NoteEditor note={note} editorMode="source" fileMaxMib={100} userId={userId} />
-          </Activity>
-        </WithMessages>,
-      ),
-    );
   // Next.js は、リンクで移るときも読み直すときも、履歴の項目の state を自分のものだけに書き換える（app-router.js の HistoryUpdater）
   const byNext = () => ({ __NA: true });
   const wronglyMarked: string[] = [];
@@ -146,10 +175,6 @@ async function visit({ moves, answered, screen, arrival }: History) {
   window.history.replaceState = (state, unused, url) => {
     if (isMarked() && state?.knowledgeNewNote === window.history.state.knowledgeNewNote) rewrites++;
     replaceState(state, unused, url);
-  };
-  const view = () => {
-    const element = document.querySelector<HTMLElement>('.cm-editor');
-    return element && EditorView.findFromDOM(element);
   };
 
   try {
@@ -203,17 +228,14 @@ async function visit({ moves, answered, screen, arrival }: History) {
         本文: view()?.state.doc.toString() ?? null,
         場所: pathname === `/notes/${createdIds.at(-1)}/edit` ? '作ったノート' : pathname,
         作った数: createdIds.length,
+        存在しない下書きの要求: missing,
       },
       印: { 新しいノートでない履歴に付いた: wronglyMarked, 付いているのに書き直した回数: rewrites },
     };
   } finally {
     answer();
     window.history.replaceState = replaceState;
-    await act(async () => root.unmount());
-    await act(async () => settlePendingSaves());
-    container.remove();
-    window.history.replaceState(null, '', '/');
-    vi.unstubAllGlobals();
+    await close();
   }
 }
 
@@ -228,6 +250,80 @@ const change = (name: string, wrong: object) => (trace: readonly Observation[]) 
   }));
 
 oracleProperty({
+  id: 'existing-draft-return',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '保存済みの原稿を再表示すると、別画面で保存した最新の本文から続けられる。添付が未送信のまま開き直すとその原稿と未送信の件数も引き継ぐ。',
+    authority: 'left-editor.test.tsx の添付を残して開き直す例と autosave.ts の shownAgain',
+    limits: '本文に未保存の入力はなく、同じ人が別画面で保存した場合。添付の再送は含めない。',
+  },
+  histories: ['隠した画面に戻る', '添付を残して開き直す'] as const,
+  label: (history) => history,
+  model: (history) => ({
+    本文: 'ほかの画面の追記',
+    未送信: history === '添付を残して開き直す' ? 1 : 0,
+  }),
+  driver: async (history, observe) => {
+    const { render, view, close } = page();
+    const before = { ...BLANK, id: `n-${++notes}`, markdown: '元の本文' };
+    const after = { ...before, version: 2, markdown: 'ほかの画面の追記' };
+    window.history.replaceState(null, '', `/notes/${before.id}/edit`);
+    router.bfcacheId = `${++opened}`;
+    api.getDraft.mockReset().mockImplementation(async ({ id }) => {
+      if (id !== before.id) throw new Error('下書きがない');
+      return after;
+    });
+    let result: unknown;
+    const left = editorSession(
+      openedAutosave(before, 'u'),
+      async () => {
+        throw new Error('未編集の原稿を保存した');
+      },
+      'u',
+    );
+    try {
+      if (history === '隠した画面に戻る') {
+        await render(true, 'u', before);
+        await render(false, 'u', before);
+        await render(true, 'u', before);
+      } else {
+        const leave = left.show();
+        left.setAttachments({ uploading: 0, failed: 1 });
+        leave();
+        await render(true, 'u', after);
+      }
+      result = {
+        本文: view()?.state.doc.toString() ?? null,
+        未送信: left.shown ? left.attachments.failed : 0,
+      };
+    } catch (error) {
+      result = { 例外: String(error) };
+    } finally {
+      await close();
+      left.discard();
+    }
+    observe('再表示', result);
+  },
+  check: (_, trace, expected) =>
+    differs('再表示', '最新の本文と未送信の添付', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '以前の本文を表示する',
+      history: { enumerated: 0 },
+      law: '最新の本文と未送信の添付',
+      corrupt: change('再表示', { 本文: '元の本文' }),
+    },
+    {
+      name: '未送信の添付を失う',
+      history: { enumerated: 1 },
+      law: '最新の本文と未送信の添付',
+      corrupt: change('再表示', { 未送信: 0 }),
+    },
+  ],
+});
+
+oracleProperty({
   id: 'new-note-return',
   owns: [
     'lib/editor-session.ts#markNewNote',
@@ -236,7 +332,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '新しいノートを書き、作成の応答を待たずに離れても、「戻る」ではその履歴で書いた原稿が開く。作り終えてから改めて「書く」を押せば空の原稿、別の人なら前の人の原稿のない画面が開く。ノートは書いた数だけ作る。印は、新しいノートの履歴だけに付け、付いていれば書き直さない（Safari は、短い間に何度も書き換えると断る）。',
+      '新しいノートを書き、作成の応答を待たずに離れても、「戻る」ではその履歴で書いた原稿が開く。作り終えてから改めて「書く」を押せば空の原稿、別の人なら前の人の原稿のない画面が開く。ノートは書いた数だけ作り、まだ作られていない下書きを取得しない。印は、新しいノートの履歴だけに付け、付いていれば書き直さない（Safari は、短い間に何度も書き換えると断る）。',
     authority: '#257 と、left-editor.test.tsx の「作成の応答を待つ間にほかの画面へ移った」',
     limits:
       '履歴の書き換えは Next.js の HistoryUpdater を写したもので、本物は apps/e2e の notes.spec.ts で確かめる。作成の失敗、題つきの「書く」、ほかの画面での追記は対象外。',
@@ -261,6 +357,7 @@ oracleProperty({
       画面: {
         本文: continues ? text : '',
         場所: continues ? '作ったノート' : '/notes/new',
+        存在しない下書きの要求: 0,
         作った数: moves.includes('前のノートを作って「書く」を押す') ? 2 : 1,
       },
       印: { 新しいノートでない履歴に付いた: [], 付いているのに書き直した回数: 0 },
@@ -275,6 +372,12 @@ oracleProperty({
     );
   },
   calibrations: [
+    {
+      name: '作成の応答を待つ間に存在しない下書きを読もうとする',
+      history: { enumerated: '書く、離れて「戻る」（応答は来たあと、元の画面は残る）' },
+      law: '戻った原稿',
+      corrupt: change(SCREEN, { 存在しない下書きの要求: 1 }),
+    },
     {
       name: '「戻る」で空の原稿を開く',
       history: { enumerated: 0 },
