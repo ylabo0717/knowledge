@@ -26,7 +26,7 @@ shots('publish', async ({ page, main, t, sample, newNote, status, shoot }) => {
   const dialog = page.getByRole('dialog');
   const confirm = dialog.getByRole('button', { name: t.Publish.confirm.public });
   await shoot('settings', dialog, [
-    dialog.getByText(t.Publish.choice.public.label, { exact: true }),
+    dialog.locator('label').filter({ hasText: t.Publish.choice.public.guide }),
     confirm,
   ]);
   await confirm.click();

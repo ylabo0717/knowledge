@@ -50,7 +50,7 @@ shots('getting-started', async ({ page, main, t, sample, notes, newNote, status,
   await dialog.getByRole('radio', { name: t.Publish.choice.private.label }).check();
   const confirm = dialog.getByRole('button', { name: t.Publish.confirm.firstPrivate });
   await shoot('publish', dialog, [
-    dialog.getByText(t.Publish.choice.private.label, { exact: true }),
+    dialog.locator('label').filter({ hasText: t.Publish.choice.private.guide }),
     confirm,
   ]);
 });

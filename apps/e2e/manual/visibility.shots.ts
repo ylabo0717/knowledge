@@ -11,7 +11,7 @@ shots('visibility', async ({ page, main, t, sample, publish, newNote, shoot }) =
   await dialog.getByRole('option').first().click();
   const confirm = dialog.getByRole('button', { name: t.Publish.confirm.restricted });
   await shoot('settings', dialog, [
-    dialog.getByText(t.Publish.choice.restricted.label, { exact: true }),
+    dialog.locator('label').filter({ hasText: t.Publish.choice.restricted.guide }),
     picker,
     confirm,
   ]);
