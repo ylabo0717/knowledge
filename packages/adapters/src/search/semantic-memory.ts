@@ -15,7 +15,8 @@ import {
   type SemanticIndexStatus,
   type SemanticQuery,
   timesInFilename,
-  timesInSection,
+  timesInLabel,
+  timesInText,
 } from '@knowledge/core';
 import type { MemorySearchIndex } from './memory.js';
 
@@ -298,9 +299,9 @@ export class MemorySemanticIndex implements SemanticIndex {
                 ),
             );
           if (near.length === 0) return [];
-          const named = [...timesInSection([document.title], ''), ...timesInFilename(filename)];
+          const named = [...timesInLabel(document.title), ...timesInFilename(filename)];
           return near.filter(({ attachment: { text } }) =>
-            meetsTimes(q.times ?? [], [...named, ...timesInSection([], text)]),
+            meetsTimes(q.times ?? [], [...named, ...timesInText(text)]),
           );
         })
         .toSorted((a, b) => b.similarity - a.similarity)[0];

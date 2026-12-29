@@ -13,7 +13,8 @@ import {
   type SemanticIndexStatus,
   type SemanticQuery,
   timesInFilename,
-  timesInSection,
+  timesInLabel,
+  timesInText,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import {
@@ -559,7 +560,8 @@ export class PostgresSemanticIndex implements SemanticIndex {
           return (
             text !== undefined &&
             meetsTimes(q.times ?? [], [
-              ...timesInSection([c.title], text),
+              ...timesInLabel(c.title),
+              ...timesInText(text),
               ...timesInFilename(c.filename),
             ])
           );

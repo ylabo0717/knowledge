@@ -84,8 +84,8 @@ const groups: { asked: Written[]; noted: Written[] }[] = [
     noted: [
       ...written('日', '20', '5月 20日', '4月10日、20日'),
       ...unsure(written('日', '20', '20日', '4月10日〜20日'), 'どこでも'),
-      ...written('日', '10', '4月10日', '4月10日、15日', '4月10日から180日'),
-      ...unsure(written('日', '10', '4月10日〜15日'), 'どこでも'),
+      ...written('日', '10', '4月10日', '4月10日、15日'),
+      ...unsure(written('日', '10', '4月10日〜15日', '4月10日から180日'), 'どこでも'),
       ...written('日数', '180', '180日'),
     ],
   },
@@ -236,8 +236,9 @@ oracleProperty({
     'src/domain/time-condition.ts#timesIn',
     'src/domain/time-condition.ts#timeOf',
     'src/domain/time-condition.ts#meetsTimes',
-    'src/domain/time-condition.ts#timesInSection',
-    'src/domain/time-condition.ts#markRanges',
+    'src/domain/time-condition.ts#timesInText',
+    'src/domain/time-condition.ts#timesInLabel',
+    'src/domain/time-condition.ts#markVague',
     'src/domain/embedding.ts#chunkChecker',
   ],
   law: {
@@ -283,7 +284,7 @@ oracleProperty({
   ],
 });
 
-/** 値の範囲の端と、範囲の外。? は言い切れない読み方、~ は範囲の端 */
+/** 値の範囲の端と、範囲の外。? は言い切れない読み方、~ は範囲の端・組み合わせた長さ・割合 */
 const readings: [text: string, reading: string][] = [
   ['1868年', 'year:1868'],
   ['2099年', 'year:2099'],
@@ -302,7 +303,7 @@ const readings: [text: string, reading: string][] = [
   ['24時', 'hour:24'],
   ['25時', ''],
   ['24時間', 'hours:24'],
-  ['15分45秒', 'minutes:15 seconds:45'],
+  ['15分45秒', 'minutes:15~ seconds:45~'],
   ['1949', ''],
   ['1950', 'year:1950?'],
   ['2039', 'year:2039?'],
@@ -322,10 +323,16 @@ const readings: [text: string, reading: string][] = [
   ['404、30分', 'minutes:404? minutes:30'],
   ['平成28年〜30年', 'year:2016~ year:2018~'],
   ['2023年〜24年', 'year:2023~ year:2024~'],
-  ['2024年から30年間', 'year:2024 years:30'],
-  ['6か月15日', 'months:6 days:15 day:15?'],
-  ['4月10日から20日以内', 'month:4 day:10 days:10? days:20 day:20?'],
+  ['2024年から30年間', 'year:2024~ years:30'],
+  ['6か月15日', 'months:6~ days:15~ day:15?~'],
+  ['4月10日から20日以内', 'month:4~ day:10~ days:10?~ days:20 day:20?'],
   ['15時45分', 'hour:15 minute:45'],
+  ['午後3時', 'hour:15'],
+  ['午後12時', 'hour:12'],
+  ['2022年度以降', 'year:2022~'],
+  ['1日1回', 'days:1~ day:1?~'],
+  ['1時間あたり', 'hours:1~'],
+  ['2024年・25年', 'year:2024 year:2025'],
   ['4月10日。20日', 'month:4 day:10 days:10? days:20 day:20?'],
   ['20日〜30日', 'days:20~ day:20?~ days:30~ day:30?~'],
   ['5,40日', 'days:5? day:5? days:40'],
@@ -351,8 +358,8 @@ oracleProperty({
     try {
       result = timesIn(text)
         .map(
-          ({ unit, values, sure, inRange }) =>
-            `${unit}:${values.join()}${sure ? '' : '?'}${inRange ? '~' : ''}`,
+          ({ unit, values, sure, vague }) =>
+            `${unit}:${values.join()}${sure ? '' : '?'}${vague ? '~' : ''}`,
         )
         .join(' ');
     } catch (error) {

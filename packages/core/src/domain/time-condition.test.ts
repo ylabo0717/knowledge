@@ -4,7 +4,8 @@ import {
   semanticConditionsOf,
   timesIn,
   timesInFilename,
-  timesInSection,
+  timesInLabel,
+  timesInText,
 } from './time-condition.js';
 
 const show = (times: { unit: string; values: number[] }[]) =>
@@ -49,11 +50,12 @@ describe('semanticConditionsOf', () => {
   });
 
   it('期間を、暦の日付のすぐ後ろでも読む', () => {
-    for (const q of ['4月10日から180日以内の届出', '6か月180日', '4月180日']) {
+    for (const q of ['4月10日から180日以内の届出', '4月180日']) {
       expect(asked(q), q).toContain('days:180');
     }
     expect(written('1か月15日')).toEqual(['months:1', 'days:15', 'day:15?']);
     expect(written('4月10日、20日以内')).toContain('days:20');
+    expect(asked('2024年と10年保存の書類')).toEqual(['year:2024', 'years:10']);
   });
 
   it('続く語の初めの文字が同じでも、別の語なら日付と読む', () => {
@@ -64,7 +66,12 @@ describe('semanticConditionsOf', () => {
   });
 
   it('日付の範囲の残りを、どのノートにもない識別子にしない', () => {
-    for (const q of ['2024/04/01-2024/04/30 の売上', '2022年〜2025年の売上', '10〜20日の売上']) {
+    for (const q of [
+      '2024/04/01-2024/04/30 の売上',
+      '2022年度〜2025年度の売上',
+      '2022年以降の売上',
+      '10〜20日の売上',
+    ]) {
       expect(semanticConditionsOf(q), q).toEqual({ identifiers: [], times: [] });
     }
     expect(semanticConditionsOf('2024/04/01-30 の売上').identifiers).toEqual(['30']);
@@ -199,9 +206,9 @@ describe('timesIn', () => {
 });
 
 describe('meetsTimes', () => {
-  /** 2024年 か 12月 か 30分 を条件にしたとき、この題と本文の節を使うか */
+  /** 言葉の条件に、この題と本文の節が合うか */
   const meets = (q: string, title: string, text: string) =>
-    meetsTimes(semanticConditionsOf(q).times, timesInSection([title], text));
+    meetsTimes(semanticConditionsOf(q).times, [...timesInLabel(title), ...timesInText(text)]);
 
   it('ファイル名の年は、_ や - でつないでいても読む', () => {
     const { times } = semanticConditionsOf('2024年の議事録');
@@ -212,6 +219,7 @@ describe('meetsTimes', () => {
       ['2023_報告.pdf', false],
       ['report-2024.pdf', true],
       ['report.pdf', true],
+      ['Windows Server 2019.pdf', true],
     ] as const) {
       expect(meetsTimes(times, timesInFilename(filename)), filename).toBe(expected);
     }
@@ -222,6 +230,19 @@ describe('meetsTimes', () => {
       ['2024年の料金表', '料金表', '2022年〜2025年の料金表'],
       ['2024年10月の料金表', '料金表', '2022年4月から2025年3月まで'],
       ['2024年の料金表', '料金表', '2022/4/1〜2025/3/31 の料金表'],
+      ['2024年度の料金表', '料金表', '2022年度〜2025年度の料金表'],
+      ['2024年の料金表', '料金表', '2022年以降の料金はこちら'],
+      ['10月の予定', '予定', '4月〜翌3月の予定'],
+      ['4月20日の受付', '受付', '4月10日（金）〜30日（木）'],
+      ['90分の会議', '会議', '会議は1時間30分です'],
+      ['18か月の保証', '保証', '1年6か月です'],
+      ['30日間の研修', '研修', '研修は1日8時間です'],
+      ['14日以内の届出', '届出', '受付は1日1回確認します'],
+      ['15時の定例', '定例', '毎日午後3時に始めます'],
+      ['2024年の出張費', '出張費', '作成日: 2023/4/1\n\n上限'],
+      ['2024年の料金', '2000 GB プラン', '料金'],
+      ['2024年の会員上限', '会員の上限 2000', '会員'],
+      ['2024年の障害', '障害', '詳しくは https://a.jp/手順/2023/04/01 を見る'],
       ['30分で復旧する手順', '復旧', '定例は毎日15時45分。止まったら再起動する'],
       ['2024年の出張費の上限', '出張費', '上限は変わらない（2019年4月追記）'],
       ['12月の棚卸し', '棚卸し', '手順。最終更新: 2024/11/1'],
