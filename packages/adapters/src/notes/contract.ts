@@ -3138,11 +3138,14 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const link = (id: string, ownerId: string, successorId: string) =>
           f.repository.setStatus(id, ownerId, { status: 'outdated', successorId }, at);
         await link(b.id, f.other.id, c.id);
+        const saved = { status: 'outdated', successorId: b.id };
+        expect(await link(a.id, f.owner.id, b.id)).toEqual(saved);
+        await f.repository.setStatus(a.id, f.owner.id, { status: 'normal' }, at);
         await link(c.id, f.other.id, a.id);
-        expect(await link(a.id, f.owner.id, b.id)).toBe('successor_unavailable');
+        expect(await link(a.id, f.owner.id, b.id)).toEqual(saved);
         await share(f, c.id, 'public', []);
         expect(await link(a.id, f.owner.id, b.id)).toBe('successor_cycle');
-        expect(await statusChanges(f, a.id)).toEqual([]);
+        expect(await statusChanges(f, a.id)).toEqual([at, at, at]);
       });
 
       it('互いを案内する書き込みが同時に届いても一方だけを保存し、3件で戻る案内も止める', async () => {

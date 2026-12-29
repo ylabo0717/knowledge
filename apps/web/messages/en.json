@@ -1040,6 +1040,7 @@
     "mark": "Outdated"
   },
   "Successor": {
+    "republishedWithoutPreview": "The note changed, so the link was left unchanged. Review the latest content and choose again.",
     "republished": "The note changed, so the link was left unchanged. Review the new content and choose again. “{title}” {excerpt}",
     "label": "Note to read instead",
     "placeholder": "Search for the newer note",

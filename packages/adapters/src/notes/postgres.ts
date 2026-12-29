@@ -1149,7 +1149,7 @@ export class PostgresNoteRepository implements NoteRepository {
         .where(and(eq(notes.id, id), eq(notes.ownerId, ownerId), isNull(notes.deletedAt)))
         .for('no key update');
       if (current === undefined) return null;
-      const links = new Map<string, { successorId: string | null; readable: boolean }>();
+      const links = new Map<string, { successorId: string | null }>();
       let revision: number | null = null;
       if (target != null) {
         const [chosen] = await tx
@@ -1159,30 +1159,21 @@ export class PostgresNoteRepository implements NoteRepository {
           .where(and(eq(notes.id, target), listedFor(ownerId)));
         revision = chosen?.revision ?? null;
         if (chosen) {
-          // UNION で既存の循環でも止まる。途中の非公開ノートのIDは外に返さない。
-          const rows = await tx.execute<{
-            id: string;
-            successorId: string | null;
-            readable: boolean;
-          }>(sql`
+          // 読めないノートに着いたらその先を取得しない。既存の循環は UNION で止める。
+          const rows = await tx.execute<{ id: string; successorId: string | null }>(sql`
             with recursive chain as (
-              select id, successor_id from notes where id = ${target}
+              select id, successor_id from notes where id = ${target} and ${listedFor(ownerId)}
               union
-              select n.id, n.successor_id from notes n join chain c on n.id = c.successor_id
+              select notes.id, notes.successor_id from notes join chain c on notes.id = c.successor_id
+              where notes.published_revision_id is not null and ${listedFor(ownerId)}
             )
-            select notes.id, notes.successor_id as "successorId", ${listedFor(ownerId)} as readable
-            from notes inner join chain on notes.id = chain.id
+            select id, successor_id as "successorId" from chain
           `);
           for (const row of rows) links.set(row.id, row);
         }
       }
-      const error = checkSuccessor(
-        id.toLowerCase(),
-        current.successorId,
-        change,
-        revision,
-        links,
-        (noteId) => links.get(noteId)?.readable === true,
+      const error = checkSuccessor(id.toLowerCase(), current, change, revision, links, (noteId) =>
+        links.has(noteId),
       );
       if (error) return error;
       const next = changedStatus(current, change);

@@ -1054,7 +1054,7 @@ export interface NoteRepository {
   setAcceptsComments(id: string, ownerId: string, acceptsComments: boolean): Promise<boolean>;
   /**
    * ownerId の、ゴミ箱にないノートの「この情報は古い」の印を change のとおりに変え（changedStatus）、変えたあとの印を返す。
-   * 選んだ版・外す相手・案内の循環を保存と同じトランザクションで確認し、失敗したら何も書かずに理由を返す。
+   * リンクを変えるときは、選んだ版・外す相手・持ち主が読める範囲の循環を保存と同じトランザクションで確認し、失敗したら何も書かずに理由を返す。
    * 更新した日時・バージョン番号・版・公開の状態は変えない。いまと違うときだけ書き、同じトランザクションで変更履歴と note.status_changed を残す
    * （同じ切り替えが同時に届いても 1 行だけ）。当てはまるノートがなければ（ID の形が正しくないときも）null
    */

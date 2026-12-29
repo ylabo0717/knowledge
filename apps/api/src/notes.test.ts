@@ -4005,6 +4005,38 @@ describe('PUT /notes/{id}/status', () => {
     expect([await seenBy(alice), await seenBy(bob)]).toEqual([null, null]);
   });
 
+  it('読めない案内の先が元のノートでも、行き止まりでも、保存の応答は同じ', async () => {
+    const { createPublished, putStatus, putVisibility, user } = setup();
+    const alice = user('alice').token();
+    const bob = user('bob').token();
+    const a = await createPublished(alice, { title: '古い手順' });
+    const b = await createPublished(bob, { title: '新しい手順' });
+    const c = await createPublished(bob, { title: '補足' });
+    await read(await putVisibility(c, bob, 'private'));
+    await read(await putStatus(b, bob, 'outdated', c));
+    const saved = await read(await putStatus(a, alice, 'outdated', b));
+    expect(saved.successor).toMatchObject({ id: b });
+    await read(await putStatus(a, alice, 'normal'));
+    await read(await putStatus(c, bob, 'outdated', a));
+    expect(await read(await putStatus(a, alice, 'outdated', b))).toEqual(saved);
+  });
+
+  it('印がないときはリンクだけを変える要求で版の違い・循環・削除先の違いを返さない', async () => {
+    const { createPublished, putStatus, user } = setup();
+    const alice = user('alice').token();
+    const a = await createPublished(alice, { title: '手順' });
+    const b = await createPublished(alice, { title: '補足' });
+    await read(await putStatus(b, alice, 'outdated', a));
+    const unchanged = { status: 'normal', successor: null };
+    expect(await read(await putStatus(a, alice, undefined, b))).toEqual(unchanged);
+    expect(await read(await putStatus(a, alice, undefined, b, { successorRevision: 2 }))).toEqual(
+      unchanged,
+    );
+    expect(
+      await read(await putStatus(a, alice, undefined, null, { expectedSuccessorId: b })),
+    ).toEqual(unchanged);
+  });
+
   it('案内の差し替え、候補の再公開、元に戻る案内を検知し、読者には直前の案内が残る', async () => {
     const { request, createPublished, putStatus, user, patch, publish } = setup();
     const alice = user('alice').token();

@@ -458,7 +458,7 @@ export class MemoryNoteRepository implements NoteRepository {
         : (this.publishedNote(change.successorId, ownerId)?.revision ?? null);
     const error = checkSuccessor(
       id,
-      current.successorId,
+      current,
       change,
       revision,
       this.rows,

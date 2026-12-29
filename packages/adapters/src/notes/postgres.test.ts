@@ -1088,6 +1088,26 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         );
       }
 
+      it('離れた2か所を同時につないでも、4件で元に戻る案内はできない', async () => {
+        const { owner, repository, notes } = await drafts(4);
+        for (const note of notes) await publishFirst(repository, owner.id, note.id);
+        const [a, b, c, d] = notes;
+        if (!b || !c || !d) throw new Error('4件必要');
+        const link = (repo: PostgresNoteRepository, from: NoteCreation, to: NoteCreation) =>
+          repo.setStatus(from.id, owner.id, { status: 'outdated', successorId: to.id }, at);
+        await link(repository, b, c);
+        await link(repository, d, a);
+        // a の行を止めておく。c と d は別の行なので、案内のロックがなければ2件目が先に通ってしまう。
+        const result = await inOrder(
+          a.id,
+          (repo) => link(repo, a, b),
+          (repo) => link(repo, c, d),
+        );
+        expect(result).toEqual([{ status: 'outdated', successorId: b.id }, 'successor_cycle']);
+        expect((await repository.findById(a.id))?.successorId).toBe(b.id);
+        expect((await repository.findById(c.id))?.successorId).toBeNull();
+      });
+
       it.each(['保存', '整理'])(
         '添付の行で%sが先に進むとき、保存が先なら添付が残り、整理が先なら消える',
         async (first) => {

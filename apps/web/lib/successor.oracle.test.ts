@@ -1,48 +1,145 @@
+import { ORPCError } from '@orpc/client';
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { successorRequest } from './successor';
+import { saveSuccessor } from './successor';
 
-const histories = ['a', 'b', 'c'].flatMap((id) =>
-  ['a', 'b', 'c'].flatMap((target) => [null, 1, 2].map((revision) => ({ id, target, revision }))),
-);
+const histories = [];
+for (const id of ['a', 'b', 'c']) {
+  for (const target of ['a', 'b', 'c']) {
+    if (id === target) continue;
+    for (const revision of [null, 1, 2]) {
+      for (const response of ['保存', '印なし', '競合', '通信断', '循環'] as const) {
+        const previews = response === '競合' && revision ? ['最新', '空', '失敗'] : ['なし'];
+        for (const preview of previews) histories.push({ id, target, revision, response, preview });
+      }
+    }
+  }
+}
 
 oracleProperty({
   id: 'successor-request',
-  owns: ['lib/successor.ts#successorRequest'],
+  owns: ['lib/successor.ts#saveSuccessor'],
   law: {
     statement:
-      'リンクを外すときは表示中の相手を、選ぶときは候補の相手と公開版を、元のノートのIDとともに送る。',
-    authority: '#358 R10・R11',
-    limits: '3件のIDと公開版1、2。候補の表示と応答はoutdated-notice.test.tsxで確かめる。',
+      '表示した相手と版に対してだけ操作する。候補の競合だけで抜粋を取り直し、取得できなくても更新と選び直しを知らせる。',
+    authority: '#358 R10・R11、#369 の再選択と読み込み失敗',
+    limits: '異なる3件のIDと公開版1、2。削除の連打と応答の順序は画面テストで確かめる。',
   },
   histories,
-  label: ({ id, target, revision }) => [id, target, revision].join('/'),
-  model: ({ id, target, revision }) =>
-    revision === null
-      ? { id, successorId: null, expectedSuccessorId: target }
-      : { id, successorId: target, successorRevision: revision },
-  driver: ({ id, target, revision }, observe) => {
-    let result: unknown;
-    try {
-      result = successorRequest(id, revision === null ? target : { id: target, revision });
-    } catch (error) {
-      result = { threw: String(error) };
-    }
-    observe('送信', result);
+  label: ({ id, target, revision, response, preview }) =>
+    [id, target, revision, response, preview].join('/'),
+  model: ({ id, target, revision, response, preview }) => {
+    const outcomes = {
+      保存: revision ? ['chosen', '新版'] : ['removed'],
+      印なし: ['unmarked'],
+      競合: revision
+        ? ['republished', preview === '最新' ? '抜粋' : null]
+        : ['failed', 'SUCCESSOR_CHANGED'],
+      通信断: ['failed', '通信断'],
+      循環: ['failed', 'SUCCESSOR_CYCLE'],
+    };
+    return {
+      operation: [id, target, revision],
+      reads: preview === 'なし' ? [] : [target],
+      outcome: outcomes[response],
+    };
   },
-  check: (_, trace, expected) =>
-    differs('送信', '表示した案内先', trace[0]?.value, expected) ?? pass,
+  driver: async ({ id, target, revision, response, preview }, observe) => {
+    let operation: unknown;
+    const reads: string[] = [];
+    const api = {
+      changeStatus: async (input: {
+        id: string;
+        successorId: string | null;
+        expectedSuccessorId?: string;
+        successorRevision?: number;
+      }) => {
+        operation =
+          input.successorId === null
+            ? [input.id, input.expectedSuccessorId, null]
+            : [input.id, input.successorId, input.successorRevision];
+        if (response === '通信断') throw new TypeError('通信断');
+        if (response === '競合')
+          throw new ORPCError('SUCCESSOR_CHANGED', { status: 409, defined: true });
+        if (response === '循環')
+          throw new ORPCError('SUCCESSOR_CYCLE', { status: 422, defined: true });
+        if (response === '印なし') return { status: 'normal', successor: null };
+        return {
+          status: 'outdated',
+          successor: input.successorId ? { id: input.successorId, title: '新版' } : null,
+        };
+      },
+      linkPreviews: async ({ ids }: { ids: string[] }) => {
+        reads.push(...ids);
+        if (preview === '失敗') throw new Error('抜粋取得失敗');
+        return {
+          notes: preview === '最新' ? [{ id: target, title: '別の題', excerpt: '抜粋' }] : [],
+        };
+      },
+    };
+    let outcome: unknown;
+    try {
+      const result = await saveSuccessor(
+        api as unknown as Parameters<typeof saveSuccessor>[0],
+        id,
+        revision ? { id: target, revision } : target,
+      );
+      switch (result.kind) {
+        case 'republished':
+          outcome = [result.kind, result.preview?.excerpt ?? null];
+          break;
+        case 'chosen':
+          outcome = [result.kind, result.title];
+          break;
+        case 'failed':
+          outcome = [
+            result.kind,
+            result.error instanceof ORPCError
+              ? result.error.code
+              : String((result.error as Error).message),
+          ];
+          break;
+        default:
+          outcome = [result.kind];
+      }
+    } catch (error) {
+      outcome = { threw: String(error) };
+    }
+    observe('送信', { operation, reads, outcome });
+  },
+  check: (_, trace, expected) => differs('送信', '操作と結果', trace[0]?.value, expected) ?? pass,
   calibrations: [
     {
       name: '選んだ版が抜ける',
-      history: { enumerated: 'a/b/1' },
-      law: '表示した案内先',
-      corrupt: () => [{ checkpoint: '送信', value: { id: 'a', successorId: 'b' } }],
+      history: { enumerated: 'a/b/1/保存/なし' },
+      law: '操作と結果',
+      corrupt: () => [
+        {
+          checkpoint: '送信',
+          value: { operation: ['a', 'b', null], reads: [], outcome: ['chosen', '新版'] },
+        },
+      ],
     },
     {
       name: '外す相手が抜ける',
-      history: { enumerated: 'a/b/' },
-      law: '表示した案内先',
-      corrupt: () => [{ checkpoint: '送信', value: { id: 'a', successorId: null } }],
+      history: { enumerated: 'a/b//保存/なし' },
+      law: '操作と結果',
+      corrupt: () => [
+        {
+          checkpoint: '送信',
+          value: { operation: ['a', null, null], reads: [], outcome: ['removed'] },
+        },
+      ],
+    },
+    {
+      name: '抜粋の読み込み失敗で競合が消える',
+      history: { enumerated: 'a/b/2/競合/失敗' },
+      law: '操作と結果',
+      corrupt: () => [
+        {
+          checkpoint: '送信',
+          value: { operation: ['a', 'b', 2], reads: ['b'], outcome: ['failed', '抜粋取得失敗'] },
+        },
+      ],
     },
   ],
 });

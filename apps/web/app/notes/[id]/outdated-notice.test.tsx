@@ -59,6 +59,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.useFakeTimers();
   api.changeStatus.mockReset();
+  api.linkPreviews.mockReset();
   api.search.mockReset();
   router.refresh.mockReset();
   root = createRoot(document.body);
@@ -218,4 +219,40 @@ it('削除前に差し替わったら再確認を求め、読み直した案内�
     successorId: null,
     expectedSuccessorId: 'n-3',
   });
+});
+
+it('削除の応答を待つ間にもう一度押しても、送信は1回で削除できたことを知らせる', async () => {
+  let finish = () => {};
+  api.changeStatus
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ status: 'outdated', successor: null });
+        }),
+    )
+    .mockRejectedValueOnce(new ORPCError('SUCCESSOR_CHANGED', { defined: true, status: 409 }));
+  await show({ manages: true, successor: newer });
+  const remove = () => act(async () => (removeButton() as HTMLElement)?.click());
+  await remove();
+  expect(removeButton()?.getAttribute('aria-disabled')).toBe('true');
+  await remove();
+  await act(async () => finish());
+  expect(api.changeStatus).toHaveBeenCalledTimes(1);
+  expect(told()).toBe('リンクを削除しました');
+  expect(document.querySelector('[role=alert]')).toBeNull();
+});
+
+it('更新された候補の抜粋を読めなくても、保存しなかったことと選び直す手順を知らせる', async () => {
+  api.search.mockResolvedValue({ results: [found('n-2', '受付')], nextCursor: null });
+  api.changeStatus.mockRejectedValueOnce(
+    new ORPCError('SUCCESSOR_CHANGED', { defined: true, status: 409 }),
+  );
+  api.linkPreviews.mockRejectedValueOnce(new TypeError('通信断'));
+  await show({ manages: true });
+  const [option] = await search('受付');
+  await act(async () => option?.click());
+  const alert = document.querySelector('[role=alert]')?.textContent;
+  expect(alert).toContain('更新されたため、リンクを変更しませんでした');
+  expect(alert).toContain('もう一度選んでください');
+  expect(api.changeStatus).toHaveBeenCalledTimes(1);
 });
