@@ -43,7 +43,7 @@ jobs:
             echo "::error::main に入っていないコミットのタグなので、リリースしない"
             exit 1
           fi
-      # 続けてマージすると、途中のコミットの CI は止められる。そのコミットにはタグを付けられない
+      # タグの push が main の検査を追い越しても、検査が終わるまで公開しない
       - name: main の CI に通っていることの確認
         env:
           GH_TOKEN: ${{ github.token }}

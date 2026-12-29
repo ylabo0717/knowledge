@@ -12,9 +12,9 @@ on:
   push:
     branches: [main]
 
-# 同じブランチに続けて push したら、古い実行を止める。main に続けてマージしたときも、確かめるのは最後の状態だけでよい
+# 同じ PR への push は古い実行を止める。main は Gitleaks が push ごとのコミットを調べるので、続けてマージしても一つずつ最後まで走らせる
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -268,6 +268,7 @@ jobs:
       from_ci: true
 
   # 必須の検査をファイル名で絞ると、対象外の変更で結果を待ち続けるので毎回調べる
+  # actionlint と zizmor は Docker のイメージで動かすので、Docker がある ubuntu-latest を使う
   actionlint:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest

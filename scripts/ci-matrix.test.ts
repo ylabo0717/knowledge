@@ -116,3 +116,9 @@ it('マニュアルの撮影は手順どおり HTTP で起動した画面を開�
   expect(manual.use?.baseURL).toBe('http://localhost:3000');
   expect(manual.use?.ignoreHTTPSErrors).toBeFalsy();
 });
+
+it('main の push はその回のコミットを調べきり、同じ PR の古い実行だけを止める', () => {
+  expect(ci.match(/^ {2}group: (.*)$/m)?.[1]).toBe(
+    "${{ github.workflow }}-${{ github.event_name == 'push' && github.run_id || github.ref }}",
+  );
+});
