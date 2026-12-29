@@ -2,6 +2,8 @@ import type { StorageCleanupRepository } from '@knowledge/core';
 
 /** メモリーに持つ、消してよいかもしれない実体の予約。添付とユーザーのメモリー実装が共有する */
 export class MemoryStorageCleanupRepository implements StorageCleanupRepository {
+  /** 本文の保存と添付の整理が共有する、未使用になった日時 */
+  readonly unusedSince = new Map<string, Date>();
   private readonly rows = new Map<string, { dueAt: Date; claimed: boolean }>();
 
   async reserve(storageKey: string, dueAt: Date): Promise<void> {

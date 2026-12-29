@@ -3,7 +3,7 @@
  * 直した版が出ている重大な脆弱性が knowledge のイメージにあれば失敗し、リリースを止める。ほかの製品のイメージは、
  * こちらでは直せず、新しい版が出れば Dependabot が知らせるので、結果を残すだけにする。
  *
- *   node scripts/release-scan.mjs <配布物の .tar.gz> <結果を置くフォルダー>
+ *   node scripts/release-scan.mjs <配布物の .tar.gz> <結果を置くフォルダー> <登録した候補の一覧>
  *
  * 結果は、イメージごとの脆弱性とパッケージの一覧（*.trivy.json）と、knowledge のイメージの SBOM（*.cdx.json）。まとめは標準出力に書く。
  */
@@ -24,6 +24,14 @@ export const imagesOf = (compose) => [
 ];
 
 export const isOwn = (image) => image.startsWith('ghcr.io/ylabo0717/');
+
+/** 候補を登録したジョブが記録した名前・版・ダイジェストと異なれば、レジストリーには接続しない */
+export const verifiedImages = (compose, candidates) => {
+  const images = imagesOf(compose);
+  if (!candidates || images.filter(isOwn).sort().join('\n') !== candidates)
+    throw new Error('配布物のイメージが登録した候補と違う');
+  return images;
+};
 
 /** 直した版が出ている、重大な脆弱性 */
 export const fixable = (report) =>
@@ -52,12 +60,13 @@ export const summarize = (results) => {
 };
 
 if (import.meta.main) {
-  const [bundle, out] = process.argv.slice(2);
+  const [bundle, out, candidates] = process.argv.slice(2);
   if (!out) throw new Error('配布物と、結果を置くフォルダーを渡す');
   mkdirSync(out, { recursive: true });
   const composeFiles = execFileSync('tar', ['-xOzf', bundle, '--wildcards', '*/compose.yaml'], {
     encoding: 'utf8',
   });
+  const images = verifiedImages(composeFiles, candidates);
   const trivy = (args, options = []) =>
     execFileSync(
       'docker',
@@ -70,7 +79,7 @@ if (import.meta.main) {
     );
   // GitHub のトークンを渡して調べる前に取っておく。いっしょに取ると、脆弱性の一覧を配るレジストリーにもトークンが送られる
   trivy(['image', '--download-db-only']);
-  const results = imagesOf(composeFiles).map((image) => {
+  const results = images.map((image) => {
     const [, name] = image.match(/([^/:]+):[^/]+$/) ?? [];
     const report = `${name}.trivy.json`;
     const scan =

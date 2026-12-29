@@ -1,3 +1,10 @@
-# actionlint 1.7.12 は、GitHub の arm64 のランナー ubuntu-26.04-arm をまだ知らない。対応した版に上げたら、この設定ごと消す
+# actionlint 1.7.12 は、GitHub の arm64 のランナー ubuntu-26.04-arm をまだ知らない。対応した版に上げたら、self-hosted-runner の指定を消す
 self-hosted-runner:
   labels: [ubuntu-26.04-arm]
+
+# 1.7.12 がまだ知らない cache-mode の許可値と範囲は scripts/ci-cache.test.ts で検査する
+# https://github.com/rhysd/actionlint/pull/745 を含む版に更新したら外す
+paths:
+  ".github/workflows/*.yml":
+    ignore:
+      - '^unexpected key "cache-mode" for "(workflow|job)" section\.'

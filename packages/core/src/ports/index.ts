@@ -263,6 +263,7 @@ export interface SecretCipher {
  * API とジョブ処理を再起動しなくても効くよう、使うたびに読む
  */
 export interface SettingGroupRepository {
+  // update でサイト案内を保存するときは、その本文の添付の未使用日時を同じトランザクションで消す（AttachmentRepository.deleteUnused）。
   /** 保存した値。まだ一度も保存していなければ null */
   get<K extends keyof SettingGroups>(name: K): Promise<SettingGroups[K] | null>;
   /**
@@ -1010,6 +1011,7 @@ export type NoteTransferRefusal =
   | 'recipient_not_active';
 
 export interface NoteRepository {
+  // create・update・publish で本文を書き込むときは、その本文の添付の未使用日時を同じトランザクションで消す（AttachmentRepository.deleteUnused）。
   /**
    * ノートを作る。creation.idempotency の key を同じ持ち主のノートがすでに持っていれば、何も書かずに exists を返す。
    * 同じ key の作成が同時に届いても、作るのは 1 つだけ
@@ -2057,6 +2059,7 @@ export type CommentEditResult =
  * 書いてよいかはノートの公開範囲で決まるので、書く前にノートのモジュールで確かめる
  */
 export interface CommentRepository {
+  // add・edit で本文を書き込むときは、その本文の添付の未使用日時を同じトランザクションで消す（AttachmentRepository.deleteUnused）。
   /**
    * コメントを書き、同じトランザクションでコメントを書いたイベント（comment.posted）を記録して、書いたコメントを返す。
    * comment.idempotency の key を同じ人のコメントがすでに持っていれば、コメントもイベントも書かずに exists を返す。
@@ -2192,8 +2195,9 @@ export interface AttachmentRepository {
    */
   recordUsage(usage: { used: string[]; unused: string[] }, at: Date): Promise<void>;
   /**
-   * ids のうち、since 以前から使われていない（recordUsage）ファイルを消し、消した数を返す。同じトランザクションで、
-   * 本体と PDF の表紙、画面に表示するための PDF とその表紙の実体を at を期限にして予約し（StorageCleanupRepository）、attachment.deleted を記録する。
+   * ids のうち、未使用日時が since 以前のファイルを消し、消した数を返す。
+   * 本文の保存で未使用日時が消えた行は、候補に残っていても消さない。
+   * 同じトランザクションで、本体と PDF の表紙、画面に表示するための PDF とその表紙の実体を at を期限にして予約し（StorageCleanupRepository）、attachment.deleted を記録する。
    * 中身を読む種類のファイルは、読み終えるまで消さない（読んでいる途中に消すと、あとから置いた表紙がどこからも参照されずに残る）
    */
   deleteUnused(ids: string[], since: Date, at: Date): Promise<number>;

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -11,10 +11,12 @@ const workflow = readFileSync(
   join(import.meta.dirname, '../.github/workflows/claude-review.yml'),
   'utf8',
 );
+const [read = '', review = ''] = workflow.split('\n  review:');
 
 const HEAD = 'a'.repeat(40);
 const LAST_HEAD = 'b'.repeat(40);
 const DIFF = 'diff --git a/x.ts b/x.ts\nindex 1..2\n@@ -1 +1 @@\n-1\n+2\n';
+const openPull = () => ({ number: 5, state: 'open', head: { sha: HEAD }, base: { ref: 'main' } });
 
 const bot = { __typename: 'Bot', login: 'github-actions' };
 const owner = { __typename: 'User', login: 'owner' };
@@ -76,6 +78,8 @@ let comments: { id: number; user: { login: string }; body: string }[];
 let refuses: (body: Record<string, unknown>) => boolean;
 /** 前回からの差分を返すときのステータス */
 let compareStatus: number;
+let pull: ReturnType<typeof openPull>;
+let diff: string;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'claude-review-'));
@@ -85,6 +89,8 @@ beforeEach(async () => {
   comments = [];
   refuses = () => false;
   compareStatus = 200;
+  pull = openPull();
+  diff = DIFF;
   server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -110,7 +116,7 @@ beforeEach(async () => {
       if (call.path.includes('/files')) return send([{ filename: 'first.ts' }]);
       if (call.path.includes('/comments')) return send(comments);
       const isDiff = request.headers.accept?.endsWith('diff');
-      return send(isDiff ? DIFF : { title: '題', body: '本文' });
+      return send(isDiff ? diff : { ...pull, title: '題', body: '本文' });
     }
     writes.push(call);
     const isLineComment = call.path === '/repos/o/r/pulls/5/comments';
@@ -192,6 +198,11 @@ it('まとめの印は、このレビューが書いたものだけを信じ、�
   rmSync(join(dir, 'output'));
   await run('collect');
   expect(readFileSync(join(dir, 'output'), 'utf8')).toContain('unchanged=true');
+
+  // 前回と同じ差分でも、実行中に別の push があれば古い回を成功にしない
+  rmSync(join(dir, 'output'));
+  expect(await run('collect', { HEAD_SHA: LAST_HEAD })).not.toBe(0);
+  expect(existsSync(join(dir, 'output'))).toBe(false);
 
   // 差分が変わっていれば、前回からの差分も渡す
   comments = [lastSummary(1)];
@@ -309,10 +320,12 @@ it('main にある脆弱性は、件数だけのスレッドにして CI を止�
   await run('publish', result({ undisclosed: 2 }));
   expect(writes.map(({ path }) => path)).toEqual(['/repos/o/r/issues/5/comments']);
   writes = [];
+  pull.head.sha = LAST_HEAD;
   await run('publish', { ...result({ undisclosed: 2 }), HEAD_SHA: LAST_HEAD });
   expect(writes[0]?.path).toBe('/repos/o/r/pulls/5/comments');
   expect(summaryOf(writes[1])).toContain('🟣 2');
 
+  pull.head.sha = HEAD;
   await run('collect');
   expect(collected()).toEqual([]);
 });
@@ -352,6 +365,31 @@ it('結果が空なら失敗し、何も書かない', async () => {
   expect(writes).toEqual([]);
 });
 
+it.each([
+  { number: 6 },
+  { state: 'closed' },
+  { base: { ref: 'feature' } },
+  { head: { sha: LAST_HEAD } },
+])('レビュー中に対象が変わったら、返信もまとめも書かない（%j）', async (changed) => {
+  pull = { ...pull, ...changed };
+  threads = [thread('T1', [say(bot, 'NONE', '🟡 **前の指摘**')])];
+  expect(await run('publish', result({ settled: ['T1'], findings: [finding] }))).not.toBe(0);
+  expect(writes).toEqual([]);
+});
+
+it.each([
+  { DIFF_HASH: '' },
+  { FINDINGS: 'null' },
+  { FINDINGS: JSON.stringify([finding, { ...finding, line: 0 }]) },
+  { REPLIES: '[{"thread":"T1"}]' },
+  { SETTLED: '[42]' },
+  { UNDISCLOSED: '-1' },
+  { OMITTED: 'null' },
+])('結果の一部が不正なら、ほかの指摘も書く前に止まる（%j）', async (invalid) => {
+  expect(await run('publish', { ...result({ findings: [finding] }), ...invalid })).not.toBe(0);
+  expect(writes).toEqual([]);
+});
+
 it('GitHub が結果の一部を捨てたら、その項目を知らせて失敗し、何も書かない', async () => {
   const code = await run('publish', { ...result({ settled: ['T1'] }), FINDINGS: '' });
   expect(code).not.toBe(0);
@@ -370,7 +408,6 @@ it('結果のどの項目も、分けて渡して受け取る', () => {
 });
 
 it('Claude のジョブに、書き込みの権限と、外へ出られる道具を渡さない', () => {
-  const read = workflow.slice(workflow.indexOf('\n  read:'), workflow.indexOf('\n  review:'));
   const permissions = read.split('permissions:\n')[1]?.split('    outputs:')[0];
   expect(permissions?.trim().split(/\n\s*/)).toEqual([
     'contents: read',
@@ -396,8 +433,71 @@ it('Claude のジョブに、書き込みの権限と、外へ出られる道具
   ]);
 });
 
+it('収集と投稿は main の規約とスクリプトを使い、それらの変更も差分として読める', async () => {
+  expect(workflow).toMatch(/pull_request:\n {4}branches: \[main\]/);
+  for (const job of [read, review]) {
+    const first = job.split('uses: actions/checkout@')[1]?.split('\n      - ')[0];
+    expect(first).toContain('ref: $' + '{{ github.event.pull_request.base.sha }}');
+    expect(first).toContain('scripts/claude-review.mjs');
+    expect(first).not.toMatch(/path:|continue-on-error:/);
+  }
+  expect(read.split('uses: actions/checkout@')[1]?.split('\n      - ')[0]).toContain(
+    '.claude/skills/*/SKILL.md',
+  );
+  expect(read).toMatch(/REVIEW\.md\s+CLAUDE\.md/);
+  expect(read).toMatch(
+    /run: node scripts\/claude-review\.mjs collect[\s\S]+github\.event\.pull_request\.head\.sha \}\}\s+path: pr-head/,
+  );
+  expect(review).toContain('run: node scripts/claude-review.mjs publish');
+  expect(review.match(/uses: actions\/checkout@/g)).toHaveLength(1);
+  expect(review).not.toContain('secrets.');
+  diff = ['scripts/claude-review.mjs', 'REVIEW.md', 'CLAUDE.md', 'src/CLAUDE.md']
+    .map((path) => DIFF.replaceAll('x.ts', path))
+    .join('');
+  expect(await run('collect')).toBe(0);
+  expect(readFileSync(join(dir, '.review/diff.patch'), 'utf8')).toBe(diff);
+});
+
+it('PR の中のコードを開いても、同じ場所や親の規約を Claude が自動で読まない', () => {
+  const files = ['CLAUDE.md', 'src/CLAUDE.md', 'src/CLAUDE.local.md', 'src/.claude/rules/a.md'];
+  mkdirSync(join(dir, 'src/.claude/rules'), { recursive: true });
+  for (const path of [...files, 'src/code.ts']) writeFileSync(join(dir, path), path);
+  // pre-push から引き継いだ GIT_DIR で、作業中のリポジトリを初期化しない。
+  const git = (...args: string[]) =>
+    execFileSync('git', args, {
+      cwd: dir,
+      env: { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: '1' },
+    });
+  git('init', '-q');
+  git('add', '.');
+  git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'PR');
+  const checkout = read.split('path: pr-head')[1]?.split('\n      - ')[0] ?? '';
+  const patterns = checkout.match(/(?<=^ {12})\S+$/gm) ?? [];
+  if (checkout.includes('sparse-checkout-cone-mode: false'))
+    git('sparse-checkout', 'set', '--no-cone', ...patterns);
+  expect(existsSync(join(dir, 'src/code.ts'))).toBe(true);
+  expect(files.filter((path) => existsSync(join(dir, path)))).toEqual([]);
+});
+
+it('読み取りに失敗したら、投稿を飛ばしても CI の review は失敗する', () => {
+  expect(review.split('    steps:')[0]).toContain('always()');
+  expect(review).toMatch(
+    /needs\.read\.result != 'success'[\s\S]+exit 1[\s\S]+Unlock while writing/,
+  );
+});
+
 it('ロックは書くものがあるときだけ外し、どの回でも掛け直す', () => {
   expect(workflow).toMatch(
     /- if: >-\n\s+\$\{\{ (?:needs\.read\.outputs\.\w+ != ''(?: &&\s+)?){5} \}\}\n\s+name: Unlock while writing\n\s+run: gh api -X DELETE "[^"]*\/lock"[\s\S]*claude-review\.mjs publish[\s\S]*- if: \$\{\{ always\(\) \}\}\n\s+name: Lock again\n\s+run: gh api -X PUT "[^"]*\/lock"/,
   );
+});
+
+it('同じリポジトリからオーナーが起動する PR だけでレビューし、他の人の再実行では書き込まない', () => {
+  const condition = workflow.split('  read:\n')[1]?.split('    runs-on:')[0];
+  expect(condition).toContain('github.actor == github.repository_owner');
+  expect(condition).toContain('github.triggering_actor == github.repository_owner');
+  expect(condition).toContain('github.event.pull_request.head.repo.full_name == github.repository');
+  const post = workflow.split('  review:\n')[1]?.split('    runs-on:')[0];
+  expect(post).toContain("needs.read.result != 'skipped'");
+  expect(post).toContain('github.triggering_actor == github.repository_owner');
 });

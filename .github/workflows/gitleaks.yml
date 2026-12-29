@@ -1,20 +1,23 @@
 name: Gitleaks
+cache-mode: none
 
 # 秘密情報はコードにも文書にも紛れ込むので、変更の種類で絞らずに毎回調べる。
 # コミット前のフックを --no-verify で飛ばしたときの受け皿でもある
 on:
   pull_request:
-  push:
-    branches: [main]
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  workflow_call:
+    inputs:
+      from_ci:
+        type: boolean
+        required: true
 
 permissions: {}
 
 jobs:
   scan:
+    # main に向けたレビュー可能なプルリクエストと main への push は CI が呼び出す。
+    # ドラフトとほかのブランチに向けた変更も、CI を待たずに調べる
+    if: inputs.from_ci || github.event.pull_request.draft || github.base_ref != 'main'
     runs-on: ubuntu-slim
     timeout-minutes: 10
     permissions:

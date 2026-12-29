@@ -38,6 +38,7 @@ import {
 } from '@knowledge/contract';
 import {
   CONTENT_TEXT_MAX,
+  deleteUnusedAttachments,
   INITIAL_SITE_SETTINGS,
   OPEN_RANGE_MAX,
   type SiteSettings,
@@ -143,6 +144,8 @@ function setup(overrides: Pick<AppDeps, 'staticHtml'> = {}) {
   const attachments = new MemoryAttachmentRepository([], users.storageCleanups);
   const siteSettings = new MemorySiteSettingsRepository(users);
   const storage = new MemoryObjectStorage();
+  const comments = new MemoryCommentRepository(users);
+  const settingGroups = new MemorySettingGroupRepository(users);
   let current = now;
   const app = createApp({
     notes,
@@ -158,7 +161,7 @@ function setup(overrides: Pick<AppDeps, 'staticHtml'> = {}) {
     books: new MemoryBookRepository(users),
     manual: new MemoryManualRepository(),
     follows: new MemoryFollowRepository(users),
-    comments: new MemoryCommentRepository(users),
+    comments,
     notifications: new MemoryNotificationRepository(),
     views: new MemoryNoteViewRepository(),
     usage: new MemoryUsageEventRepository(),
@@ -174,7 +177,7 @@ function setup(overrides: Pick<AppDeps, 'staticHtml'> = {}) {
     webhooks: new MemoryWebhookRepository(users),
     siteSettings,
     adminEmails: new Set<string>(),
-    settingGroups: new MemorySettingGroupRepository(users),
+    settingGroups,
     loginEnv: {},
     sessions,
     loginAttempts: new MemoryLoginAttemptRepository(),
@@ -206,7 +209,7 @@ function setup(overrides: Pick<AppDeps, 'staticHtml'> = {}) {
       return { authorization: `Bearer ${secret}` };
     };
     const session = async () => ({
-      cookie: `${SESSION_COOKIE}=${await sessions.create({ userId: id, expiresAt: new Date(now.getTime() + 86_400_000) })}`,
+      cookie: `${SESSION_COOKIE}=${await sessions.create({ userId: id, expiresAt: new Date(current.getTime() + 86_400_000) })}`,
     });
     return { id, token, session };
   };
@@ -267,6 +270,14 @@ function setup(overrides: Pick<AppDeps, 'staticHtml'> = {}) {
   };
 
   return {
+    clean: () =>
+      deleteUnusedAttachments({
+        notes,
+        attachments,
+        comments,
+        settingGroups,
+        clock: { now: () => current },
+      }),
     setSettings,
     app,
     user,
@@ -1109,6 +1120,80 @@ describe('GET /files/{id}/{ファイル名}', () => {
       ).status,
     ).toBe(200);
     await expectProblem(await s.app.request(url, { headers: bob }), 404, 'NOT_FOUND');
+  });
+
+  it('未使用の記録後、削除直前に保存した下書きの添付は読める', async () => {
+    const s = setup();
+    const alice = s.user('alice').token(['notes:read', 'notes:write']);
+    const url = await s.uploaded(alice);
+    expect(await s.clean()).toBe(0);
+    s.setNow(new Date(now.getTime() + 86_400_000));
+    const remove = s.attachments.deleteUnused.bind(s.attachments);
+    s.attachments.deleteUnused = async (...args) => {
+      await s.createNote(alice, { title: '手順', markdown: `![図](${url})` });
+      return remove(...args);
+    };
+    expect(await s.clean()).toBe(0);
+    expect((await s.app.request(url, { headers: alice })).status).toBe(200);
+  });
+
+  it('ゴミ箱の添付は整理しても残り、戻すと元の読者が読める。完全削除後は未使用になってから24時間で消える', async () => {
+    const s = setup();
+    const owner = s.user('alice');
+    const alice = owner.token(['notes:read', 'notes:write']);
+    const bob = s.user('bob').token(['notes:read']);
+    const carol = s.user('carol').token(['notes:read']);
+    const url = await s.uploaded(alice);
+    const id = await s.createNote(alice, { title: '手順', markdown: `![図](${url})` });
+    await s.publish(alice, id, 0);
+    const path = `/notes/${id}`;
+    expect(
+      (
+        await s.send('PUT', `${path}/visibility`, alice, {
+          visibility: 'restricted',
+          publishedRevision: 1,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await s.send('PUT', `${path}/readers/bob`, alice, { publishedRevision: 1 })).status,
+    ).toBe(200);
+    const statuses = (headers: Record<string, string>) =>
+      Promise.all(
+        [`/api/v1${path}`, url, `/api/v1/attachments/${url.split('/')[2]}`].map(
+          async (target) => (await s.app.request(target, { headers })).status,
+        ),
+      );
+    const visible = [200, 200, 200];
+    const hidden = [404, 404, 404];
+    expect(await statuses(bob)).toEqual(visible);
+    expect(await statuses(carol)).toEqual(hidden);
+    const trash = () => s.app.request(`/api/v1${path}`, { method: 'DELETE', headers: alice });
+    expect((await trash()).status).toBe(204);
+    expect(await statuses(bob)).toEqual(hidden);
+    expect(await statuses(carol)).toEqual(hidden);
+    const day = 86_400_000;
+    const later = (days: number) => new Date(now.getTime() + days * day);
+    expect(await s.clean()).toBe(0);
+    s.setNow(later(1));
+    expect(await s.clean()).toBe(0);
+    expect((await s.send('POST', `${path}/restore`, alice, {})).status).toBe(200);
+    expect(await statuses(bob)).toEqual(visible);
+    expect(await statuses(carol)).toEqual(hidden);
+    expect((await trash()).status).toBe(204);
+    expect(
+      (
+        await s.app.request(`/api/v1/trash/${id}`, {
+          method: 'DELETE',
+          headers: { ...(await owner.session()), 'sec-fetch-site': 'same-origin' },
+        })
+      ).status,
+    ).toBe(204);
+    expect(await s.clean()).toBe(0);
+    s.setNow(new Date(later(2).getTime() - 1));
+    expect(await s.clean()).toBe(0);
+    s.setNow(later(2));
+    expect(await s.clean()).toBe(1);
   });
 
   it('コメントに貼ったファイルは、上げた人の削除していないコメントが使い、そのノートを読める人なら読める。ほかの人のコメントに ID を書いても読めない', async () => {

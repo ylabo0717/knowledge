@@ -38,6 +38,8 @@ export class MemoryCommentRepository implements CommentRepository {
     const existing = comment.idempotency && this.keyed(comment.authorId, comment.idempotency.key);
     if (existing) return { kind: 'exists', ...existing };
     const row: CommentRow = { ...comment, createdAt: at, editedAt: null, deletedAt: null };
+    for (const file of attachmentIdsIn(row.body))
+      this.users.storageCleanups.unusedSince.delete(file);
     this.rows.push(row);
     this.events.push({ type: 'comment.posted', noteId: comment.noteId, commentId: comment.id });
     return { kind: 'added', comment: this.toStored(row) };
@@ -72,6 +74,8 @@ export class MemoryCommentRepository implements CommentRepository {
     if (baseEditedAt !== undefined && row.editedAt?.getTime() !== baseEditedAt?.getTime()) {
       return { kind: 'changed', current: this.toStored(row) };
     }
+    for (const file of attachmentIdsIn(edit.body))
+      this.users.storageCleanups.unusedSince.delete(file);
     Object.assign(row, { ...edit, editedAt: at });
     if (row.mentionedUserIds.length > 0) {
       this.events.push({ type: 'comment.edited', noteId: row.noteId, commentId: row.id });

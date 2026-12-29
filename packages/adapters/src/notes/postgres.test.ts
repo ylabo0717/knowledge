@@ -9,14 +9,17 @@ import {
   type NotePublication,
   type NoteUpdate,
   publishNote,
+  restoreNote,
   restoreRevision,
   takeOverEditing,
+  trashNote,
   updateNote,
 } from '@knowledge/core';
 import { createDb, type Db, schema } from '@knowledge/db';
 import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
 import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PostgresAttachmentRepository } from '../attachments/postgres.js';
 import { PostgresBookRepository } from '../books/postgres.js';
 import { PostgresCommentRepository } from '../comments/postgres.js';
 import { commentVersion } from '../comments/version.js';
@@ -966,22 +969,28 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     );
 
     describe('同じ時に進む書き込みとの待ち合い', () => {
-      /** テスト・書き込み 2 つの、別々の接続。testDb.db は接続が 1 本なので、並べて待たせられない */
-      const withConnections = async (
-        run: (gate: Db, first: PostgresNoteRepository, second: PostgresNoteRepository) => unknown,
+      const open = (name: string) => {
+        const url = new URL(testDb.url);
+        url.searchParams.set('application_name', name);
+        return createDb(url.toString(), { statementTimeoutMs: 15_000 });
+      };
+      /** テストと書き込みごとに別々の接続。testDb.db は接続が 1 本なので、並べて待たせられない */
+      const withConnections = async <T>(
+        run: (
+          gate: Db,
+          first: PostgresNoteRepository,
+          second: PostgresNoteRepository,
+          third: PostgresNoteRepository,
+        ) => Promise<T>,
       ) => {
-        const open = (name: string) => {
-          const url = new URL(testDb.url);
-          url.searchParams.set('application_name', name);
-          return createDb(url.toString(), { statementTimeoutMs: 15_000 });
-        };
-        const opened = [open('gate'), open('first'), open('second')] as const;
-        const [gate, first, second] = opened;
+        const opened = [open('gate'), open('first'), open('second'), open('third')] as const;
+        const [gate, first, second, third] = opened;
         try {
-          await run(
+          return await run(
             gate.db,
             new PostgresNoteRepository(first.db),
             new PostgresNoteRepository(second.db),
+            new PostgresNoteRepository(third.db),
           );
         } finally {
           await Promise.all(opened.map((o) => o.close()));
@@ -1001,9 +1010,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       const linksTo = (...notes: { id: string }[]) =>
         notes.map(({ id }) => ({ targetId: id, context: null }));
 
-      /** 同じ行を待つ順を確認する。1 件目はテストの接続を、2 件目は先に並んだ 1 件目を待つ。 */
+      /** 同じ行を待つ順を確認する。1 件目はテストの接続を、以降は直前に並んだ接続を待つ。 */
       async function waitingFor(
-        name: 'first' | 'second',
+        name: 'first' | 'second' | 'third',
         blocker: number,
         pending: Promise<unknown>,
       ) {
@@ -1023,8 +1032,236 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           if (waiting) return waiting.pid;
         }
         await pending;
-        throw new Error('ノートの行を待たずに処理が終わった');
+        throw new Error('行を待たずに処理が終わった');
       }
+
+      async function queued(
+        gate: Db,
+        table: typeof schema.notes | typeof schema.attachments,
+        id: string,
+        first: () => Promise<unknown>,
+        second: () => Promise<unknown>,
+        third?: () => Promise<unknown>,
+      ) {
+        const pending: Promise<unknown>[] = [];
+        try {
+          await gate.transaction(async (tx) => {
+            const [lock] = await tx
+              .select({ pid: sql<number>`pg_backend_pid()` })
+              .from(table)
+              .where(eq(table.id, id))
+              .for('update');
+            if (!lock) throw new Error('ロックする行がない');
+            const one = first();
+            pending.push(one);
+            const firstPid = await waitingFor('first', lock.pid, one);
+            const two = second();
+            pending.push(two);
+            const secondPid = await waitingFor('second', firstPid, two);
+            if (third) {
+              const three = third();
+              pending.push(three);
+              await waitingFor('third', secondPid, three);
+            }
+          });
+          return await Promise.all(pending);
+        } finally {
+          await Promise.allSettled(pending);
+        }
+      }
+
+      async function inOrder(
+        id: string,
+        first: (notes: PostgresNoteRepository) => Promise<unknown>,
+        second: (notes: PostgresNoteRepository) => Promise<unknown>,
+        third?: (notes: PostgresNoteRepository) => Promise<unknown>,
+      ) {
+        return withConnections((gate, a, b, c) =>
+          queued(
+            gate,
+            schema.notes,
+            id,
+            () => first(a),
+            () => second(b),
+            third && (() => third(c)),
+          ),
+        );
+      }
+
+      it.each(['保存', '整理'])(
+        '添付の行で%sが先に進むとき、保存が先なら添付が残り、整理が先なら消える',
+        async (first) => {
+          const { owner } = await insertOwner();
+          const file = uuidV7Ids.newId();
+          const start = new Date(at.getTime() - 86_400_000);
+          await testDb.db.insert(schema.attachments).values({
+            id: file,
+            uploaderId: owner.id,
+            storageKey: `attachments/${file}`,
+            filename: 'a.png',
+            contentType: 'image/png',
+            size: 12,
+            sha256: 'ab'.repeat(32),
+            createdAt: start,
+            unusedSince: start,
+          });
+          const note = creation(owner.id, { body: `![図](/files/${file}/a.png)` });
+          const gate = open('gate');
+          const a = open('first');
+          const b = open('second');
+          const saveFirst = first === '保存';
+          const notes = new PostgresNoteRepository(saveFirst ? a.db : b.db);
+          const files = new PostgresAttachmentRepository(saveFirst ? b.db : a.db);
+          const save = () => notes.create(note);
+          const clean = () => files.deleteUnused([file], start, at);
+          try {
+            const results = await queued(
+              gate.db,
+              schema.attachments,
+              file,
+              saveFirst ? save : clean,
+              saveFirst ? clean : save,
+            );
+            expect(results[saveFirst ? 1 : 0]).toBe(saveFirst ? 0 : 1);
+            expect(await notes.findDraft(note.id)).toMatchObject({ body: note.body });
+            // 整理が先に確定した場合、本文には存在しないファイルの URL も書ける。
+            expect((await files.findById(file))?.id).toBe(saveFirst ? file : undefined);
+          } finally {
+            await Promise.all([gate.close(), a.close(), b.close()]);
+          }
+        },
+      );
+
+      const operations = ['保存', 'ゴミ箱へ', '戻す'] as const;
+      type Operation = (typeof operations)[number];
+      const orders = operations.flatMap((first) =>
+        operations.flatMap((second) => operations.map((third) => ({ first, second, third }))),
+      );
+
+      it.each(orders)(
+        '同じ下書きで $first → $second → $third が並ぶと、応答と残る添付が逐次実行と一致する',
+        async ({ first, second, third }) => {
+          const { owner } = await insertOwner();
+          const viewer = { kind: 'session', userId: owner.id, role: 'member' } as const;
+          const repository = new PostgresNoteRepository(testDb.db);
+          const files = Array.from({ length: 4 }, () => uuidV7Ids.newId());
+          const body = (i: number) => `![図](/files/${files[i]}/zu.png)`;
+          const note = creation(owner.id, { body: body(0) });
+          const { id } = note;
+          await repository.create(note);
+
+          // どのタブも同じ版を開いている。最初に受理された保存の添付だけが残る。
+          const run = (operation: Operation, index: number) => (notes: PostgresNoteRepository) => {
+            const deps = { notes, ids: uuidV7Ids, clock: { now: () => at } };
+            switch (operation) {
+              case '保存':
+                return updateNote(deps, viewer, id, 0, { body: body(index) });
+              case 'ゴミ箱へ':
+                return trashNote(deps, viewer, id);
+              case '戻す':
+                return restoreNote(deps, viewer, id);
+            }
+          };
+          const projected =
+            (operation: Operation, index: number) => async (notes: PostgresNoteRepository) => {
+              const result = await run(operation, index)(notes);
+              const current =
+                'draft' in result ? result.draft : 'current' in result ? result.current : null;
+              return current
+                ? { kind: result.kind, body: current.body, version: current.version }
+                : { kind: result.kind };
+            };
+          const results = await inOrder(
+            id,
+            projected(first, 1),
+            projected(second, 2),
+            projected(third, 3),
+          );
+          const rows = await rowsOf(id);
+          const actual = {
+            results,
+            note: {
+              body: rows.note?.body,
+              version: rows.note?.version,
+              deletedAt: rows.note?.deletedAt,
+            },
+            events: rows.events.map((event) => event.type).toSorted(),
+            files: await repository.usedAttachmentIds(files),
+          };
+          function serial(order: number[]) {
+            let deletedAt: Date | null = null;
+            let kept = 0;
+            const draft = () => ({ body: body(kept), version: kept === 0 ? 0 : 1 });
+            const events: string[] = [];
+            const expected = order.map((index) => {
+              const operation = [first, second, third][index];
+              if (operation === '戻す') {
+                if (deletedAt) events.push('note.restored');
+                deletedAt = null;
+                return { kind: 'restored', ...draft() };
+              }
+              if (deletedAt) return { kind: 'not_found' };
+              if (operation === 'ゴミ箱へ') {
+                deletedAt = at;
+                events.push('note.trashed');
+                return { kind: 'trashed' };
+              }
+              if (kept !== 0) return { kind: 'conflict', ...draft() };
+              kept = index + 1;
+              return { kind: 'updated', ...draft() };
+            });
+
+            return {
+              results: [0, 1, 2].map((index) => expected[order.indexOf(index)]),
+              note: { ...draft(), deletedAt },
+              events: events.toSorted(),
+              files: [files[kept]],
+            };
+          }
+          // 先頭が行を書き換えると、後続は新しい行でロックを取り直す。応答と残った内容をまとめて一つの順と照合する。
+          const allowed = [serial([0, 1, 2])];
+          if (first !== '戻す') allowed.push(serial([0, 2, 1]));
+          expect(allowed).toContainEqual(actual);
+        },
+      );
+
+      describe.each(purgeWays)('%s', (_name, purge) => {
+        it.each(['復元', '完全削除'])('%s が先なら、その操作だけが成立する', async (first) => {
+          const { owner } = await insertOwner();
+          const viewer = { kind: 'session', userId: owner.id, role: 'member' } as const;
+          const repository = new PostgresNoteRepository(testDb.db);
+          const file = uuidV7Ids.newId();
+          const start = new Date('2002-12-02T00:00:00Z');
+          const due = new Date('2003-01-01T00:00:00Z');
+          const note = creation(owner.id, { at: start, body: `![図](/files/${file}/zu.png)` });
+          const { id } = note;
+          await repository.create(note);
+          expect(
+            await trashNote({ notes: repository, clock: { now: () => start } }, viewer, id),
+          ).toEqual({ kind: 'trashed' });
+          expect(await repository.usedAttachmentIds([file])).toEqual([file]);
+          const restore = (notes: PostgresNoteRepository) =>
+            restoreNote({ notes, clock: { now: () => due } }, viewer, id);
+          const remove = (notes: PostgresNoteRepository) => purge(notes, note, due);
+          const restored = first === '復元';
+          if (restored) {
+            expect(await inOrder(id, restore, remove)).toMatchObject([
+              { kind: 'restored', draft: { body: note.body } },
+              0,
+            ]);
+          } else {
+            expect(await inOrder(id, remove, restore)).toEqual([1, { kind: 'not_found' }]);
+          }
+          const rows = await rowsOf(id);
+          expect(rows.events.map((event) => event.type).toSorted()).toEqual([
+            restored ? 'note.restored' : 'note.purged',
+            'note.trashed',
+          ]);
+          if (restored) expect(rows.note).toMatchObject({ deletedAt: null, purgeAfter: null });
+          else expect(rows.note).toBeUndefined();
+          expect(await repository.usedAttachmentIds([file])).toEqual(restored ? [file] : []);
+        });
+      });
 
       // AI の版 1 に人が追記した状態から始める。両方とも同じ下書き（バージョン 1）を見ている。
       const editing = new Date(at.getTime() + defaultRevisionSettings.idleMs);
@@ -1192,28 +1429,13 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             }
           }
 
-          await withConnections(async (gate, a, b) => {
-            const pending: ReturnType<typeof run>[] = [];
-            try {
-              await gate.transaction(async (tx) => {
-                const [lock] = await tx
-                  .select({ pid: sql<number>`pg_backend_pid()` })
-                  .from(schema.notes)
-                  .where(eq(schema.notes.id, id))
-                  .for('update');
-                if (!lock) throw new Error('ノートがない');
-                const one = run(first, a);
-                pending.push(one);
-                const firstPid = await waitingFor('first', lock.pid, one);
-                const two = run(second, b);
-                pending.push(two);
-                await waitingFor('second', firstPid, two);
-              });
-              expect(await Promise.all(pending)).toMatchObject(results);
-            } finally {
-              await Promise.allSettled(pending);
-            }
-          });
+          expect(
+            await inOrder(
+              id,
+              (notes) => run(first, notes),
+              (notes) => run(second, notes),
+            ),
+          ).toMatchObject(results);
 
           const rows = await rowsOf(id);
           const history = rows.revisions.toSorted((a, b) => a.number - b.number);
@@ -1768,37 +1990,6 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         expect(await purge(repository, c, now)).toBe(1);
         expect(await attachmentRows()).toEqual([]);
         expect(await repository.listAttachmentWriters(c.id)).toEqual([]);
-      });
-
-      it('ほかのトランザクションがゴミ箱から戻している間は待ち、戻されたノートは消さない', async () => {
-        const { owner } = await insertOwner();
-        const repository = new PostgresNoteRepository(testDb.db);
-        const c = await trashedNote(repository, owner.id);
-        const other = createDb(testDb.url);
-        let pending: Promise<number> | undefined;
-        try {
-          await other.db.transaction(async (tx) => {
-            await tx.select().from(schema.notes).where(eq(schema.notes.id, c.id)).for('update');
-            pending = purge(repository, c, now);
-            // 消す側がロックを待ち始めるまで待つ（待たずに消す実装なら、待つ相手がいないまま 2 秒で先へ進む）
-            for (let i = 0; i < 100; i++) {
-              const [waiting] = await tx.execute<{ n: number }>(
-                sql`select count(*)::int as n from pg_stat_activity
-                    where datname = current_database() and wait_event_type = 'Lock'`,
-              );
-              if ((waiting?.n ?? 0) > 0) break;
-              await new Promise((resolve) => setTimeout(resolve, 20));
-            }
-            await tx
-              .update(schema.notes)
-              .set({ deletedAt: null, purgeAfter: null })
-              .where(eq(schema.notes.id, c.id));
-          });
-          expect(await pending).toBe(0);
-        } finally {
-          await other.close();
-        }
-        expect(await repository.findDraft(c.id)).toMatchObject({ id: c.id, deletedAt: null });
       });
     });
 
