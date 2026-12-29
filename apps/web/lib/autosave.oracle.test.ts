@@ -109,6 +109,7 @@ const SCOPES: Scope[] = [
       '「別の下書きに残す」を押す',
       '残した結果が返る',
       '残した結果を失う',
+      'ほかの画面が、残した下書きを「丙」に書き換える',
       '「上書きする」を押す',
       '「最新の内容を読み込む」を押す',
       '読み込む内容が届く',
@@ -415,19 +416,16 @@ oracleProperty({
       name: '送り直した退避に違う下書きが返っても、残したとする',
       law: '別の下書きに残したは本当',
       history: { enumerated: '食い違った原稿を、別の下書きに残す' },
-      driver: broken((state, event) => {
-        const next = transition(state, event);
-        const { status } = next.state;
-        return event.type === 'forked' && status.kind === 'conflict' && status.fork?.kind === 'done'
-          ? {
-              ...next,
-              state: withStatus(next.state, {
-                ...status,
-                fork: { ...status.fork, draft: state.draft },
-              }),
-            }
-          : next;
-      }),
+      driver: broken((state, event) =>
+        transition(
+          state,
+          event.type === 'forked' &&
+            state.status.kind === 'conflict' &&
+            state.status.fork?.kind === 'sending'
+            ? { ...event, current: { ...event.current, ...state.status.fork.sent } }
+            : event,
+        ),
+      ),
     },
     {
       name: '断られたあとも、保存中のままにする',

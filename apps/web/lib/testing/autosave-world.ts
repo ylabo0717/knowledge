@@ -77,6 +77,7 @@ export type Move =
   | '「別の下書きに残す」を押す'
   | '残した結果が返る'
   | '残した結果を失う'
+  | 'ほかの画面が、残した下書きを「丙」に書き換える'
   | '公開の確認を開く'
   | '公開の確認が、公開中の版を読む'
   | '公開を確定する'
@@ -104,8 +105,8 @@ interface Server {
   othersWrote: boolean;
   /** ほかの人の編集セッションが開いているか */
   otherEditing: boolean;
-  /** 「別の下書きに残す」で作ったノート。鍵と、送った内容 */
-  forks: Readonly<Record<string, Content>>;
+  /** 「別の下書きに残す」で作ったノート。鍵と、作ったときに送った内容、いまの内容 */
+  forks: Readonly<Record<string, { sent: Content; now: Content }>>;
 }
 
 interface World {
@@ -171,7 +172,7 @@ export interface Fact {
   keyReused: boolean;
   /** この手で「公開した」と告げた版の内容と、確定した内容 */
   announced: { content: Content | null; pressed: Content | null } | null;
-  /** 「別の下書きに残した」と見せているなら、残した内容がサーバーにあるか */
+  /** この手で「別の下書きに残した」と告げたなら、その下書きのいまの内容が手元と同じか */
   forkStored: boolean | null;
   /** ほかの画面かほかの人が、一度でも書いたか */
   othersWrote: boolean;
@@ -377,12 +378,13 @@ function happen(
     case '残した結果を失う': {
       const { fork } = world;
       if (fork === null) return null;
-      // 同じ鍵の送り直しには、先に作ったものを返す。違う内容なら 422 にする
-      const content = nameOf(fork.draft);
-      const reused = (server.forks[fork.key] ?? content) !== content;
-      const forks = reused ? server.forks : { ...server.forks, [fork.key]: content };
+      // 同じ鍵の送り直しには、先に作ったノートのいまの下書きを返す（ほかで書き換わっていれば 409）。違う内容なら 422 にする
+      const sent = nameOf(fork.draft);
+      const made = server.forks[fork.key] ?? { sent, now: sent };
+      const reused = made.sent !== sent;
+      const forks = { ...server.forks, [fork.key]: made };
       const current = {
-        ...draftOf({ ...server, drafts: [content], publications: [] }),
+        ...draftOf({ ...server, drafts: [made.now], publications: [] }),
         id: fork.key,
       };
       const answer: AutosaveEvent = reused ? FORK_KEY_REUSED : { type: 'forked', current };
@@ -392,6 +394,12 @@ function happen(
           : { type: 'forkFailed', message: '失敗', unknown: true },
         { fork: null, server: { ...server, forks } },
       );
+    }
+    case 'ほかの画面が、残した下書きを「丙」に書き換える': {
+      const last = Object.entries(server.forks).at(-1);
+      return last === undefined || last[1].now === '丙'
+        ? null
+        : change({ forks: { ...server.forks, [last[0]]: { ...last[1], now: '丙' } } });
     }
     case '公開の確認を開く':
       // 開いたままの確認を閉じて開き直すか、「いまの内容で確かめ直す」を押すのも、ここに含める
@@ -575,7 +583,9 @@ function advance(
       move,
       before,
       after,
-      beforeStored: server.drafts.includes(before) || Object.values(server.forks).includes(before),
+      beforeStored:
+        server.drafts.includes(before) ||
+        Object.values(server.forks).some(({ sent }) => sent === before),
       abandoned:
         move === '読み込む内容が届く' && world.loading ? nameOf(world.loading.since) : null,
       label: statusLabel(screen),
@@ -588,8 +598,11 @@ function advance(
         (next.write?.answer === KEY_REUSED && world.write?.answer === null),
       announced,
       forkStored:
-        status.kind === 'conflict' && status.fork?.kind === 'done' && forkKeepsDraft(screen)
-          ? server.forks[status.fork.id] === after
+        move === '残した結果が返る' &&
+        status.kind === 'conflict' &&
+        status.fork?.kind === 'done' &&
+        forkKeepsDraft(screen)
+          ? server.forks[status.fork.id]?.now === after
           : null,
       othersWrote: server.othersWrote,
       settles,
