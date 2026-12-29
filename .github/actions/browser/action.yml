@@ -6,6 +6,11 @@ inputs:
     description: 入れるブラウザー（chromium・firefox・webkit）
     default: chromium
 
+outputs:
+  save-key:
+    description: 準備が終わってから保存するときのキー。完全に一致するものを復元したら保存しない
+    value: ${{ steps.restore.outputs.cache-hit != 'true' && steps.restore.outputs.cache-primary-key || '' }}
+
 runs:
   using: composite
   steps:
@@ -19,7 +24,8 @@ runs:
         echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
         echo "key=$prefix$ImageVersion" >> "$GITHUB_OUTPUT"
       shell: bash
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ~/.cache/ms-playwright

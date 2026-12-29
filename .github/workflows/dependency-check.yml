@@ -1,4 +1,5 @@
 name: Dependency check
+cache-mode: none
 
 # 依存を変えていない週でも、脆弱性は新しく見つかる。週に一度、main の依存の脆弱性とライセンスを調べ直す。
 # 依存を変えたときの検査は ci.yml

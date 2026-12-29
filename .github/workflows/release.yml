@@ -1,4 +1,5 @@
 name: Release
+cache-mode: none
 
 # v1.2.0 の形のタグを push すると、本番のイメージを GHCR に置き、設定ファイルをまとめた配布物を GitHub Releases に載せる。
 # イメージは候補の名前（1.2.0-candidate）で置き、起動の確認（build）と脆弱性の検査（scan）に通ったものにだけ、同じダイジェストのまま正式な版を付ける（publish）。
@@ -59,6 +60,8 @@ jobs:
         shell: bash
         run: node scripts/sbom.mjs | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
       - name: GHCR へのログイン
         env:
           GH_TOKEN: ${{ github.token }}
