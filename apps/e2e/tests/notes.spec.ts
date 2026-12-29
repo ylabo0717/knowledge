@@ -294,6 +294,37 @@ test('新しく書いたノートが、「戻る」で来た自分のノート�
   await expect(writer.getByRole('link', { name: title })).toBeVisible();
 });
 
+test('新規保存を待つ間に一覧に移っても、確定後に「戻る」で作った原稿が開く', async ({ writer }) => {
+  const title = unique('戻って書き足すノート');
+  const create = Promise.withResolvers<void>();
+  await writer.route('**/api/v1/notes', async (route) => {
+    if (route.request().method() === 'POST') await create.promise;
+    await route.continue();
+  });
+  await writer.goto('/notes/new');
+  const input = writer.getByRole('textbox', { name: 'タイトル' });
+  const sent = writer.waitForRequest(
+    (request) => request.method() === 'POST' && request.url().endsWith('/api/v1/notes'),
+  );
+  await input.fill(title);
+  await sent;
+  await writer.getByRole('banner').getByRole('link', { name: '自分のノート' }).click();
+  await expect(writer.getByRole('link', { name: /今日のメモ/ })).toBeVisible();
+  const item = writer.getByRole('link', { name: title });
+  await expect(item).toHaveCount(0);
+  // 応答のあと、移った先の一覧を読み直し、新しいノートが出てから戻る
+  create.resolve();
+  await expect(item).toBeVisible();
+  await expect(writer).toHaveURL('/me/notes');
+  await writer.goBack();
+  await expect(writer).toHaveURL(/\/notes\/[^/]+\/edit$/);
+  await expect(saved(writer)).toBeVisible();
+  await expect(input).toHaveValue(title);
+  await writer.getByRole('banner').getByRole('link', { name: '書く' }).click();
+  await expect(writer).toHaveURL('/notes/new');
+  await expect(input).toHaveValue('');
+});
+
 test('共同編集者を選ぶと、本人に通知が届き、交代で書けて、変更履歴に書いた人が残る', async ({
   writer,
   reader,

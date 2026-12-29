@@ -39,6 +39,8 @@ import {
 export interface EditorSession {
   /** 書いている人のユーザー ID */
   readonly writer: string;
+  /** 新しく書き始めた原稿と、作成前の履歴の項目を結び付ける印。本文や API の鍵は履歴に残さない */
+  readonly newNoteMark: string | null;
   readonly state: AutosaveState;
   readonly attachments: WaitingAttachments;
   readonly body: EditorBody;
@@ -98,6 +100,21 @@ const writtenAs = (state: AutosaveState) => {
   );
 };
 
+/** 作成の応答が来る前に離れた /notes/new の履歴に戻った。別の履歴や人には、作ったノートを出さない */
+export function newNoteAtEntry(writer: string, entry: unknown): EditorSession | null {
+  if (!entry || typeof entry !== 'object' || !('knowledgeNewNote' in entry)) return null;
+  const mark = entry.knowledgeNewNote;
+  if (typeof mark !== 'string') return null;
+  return (
+    [...known].find(
+      (session) =>
+        session.writer === writer &&
+        session.newNoteMark === mark &&
+        (session.state.note.id !== null || unsettled(session)),
+    ) ?? null
+  );
+}
+
 /** writer が書いた、id のノート（まだ作っていなければ null）の、保存できていない入力か、本文に入るのを待っている添付か、描きかけの図などが残っている原稿 */
 export const unsettledSession = (id: string | null, writer: string): EditorSession | null =>
   sessionsOf(id, writer).find(unsettled) ?? null;
@@ -135,6 +152,7 @@ export function editorSession(
   writer: string,
 ): EditorSession {
   let state = initial;
+  let newNoteMark: string | null = initial.note.id === null ? crypto.randomUUID() : null;
   let attachments: WaitingAttachments = { uploading: 0, failed: 0 };
   const listeners = new Set<() => void>();
   /** この原稿を出している書く画面の数。開き直すと、前の画面が隠れる前に次の画面が出ることがある */
@@ -147,6 +165,9 @@ export function editorSession(
 
   const session: EditorSession = {
     writer,
+    get newNoteMark() {
+      return newNoteMark;
+    },
     get state() {
       return state;
     },
@@ -267,6 +288,8 @@ export function editorSession(
     for (const other of known) {
       const { id } = other.state.note;
       const replaced = id !== null && id === state.note.id && !other.shown && !unsettled(other);
+      // 作成を待たずに一覧へ移り、一覧から同じ原稿を開いた。元の履歴からも新しいほうを開けるようにする
+      if (replaced && other.writer === writer) newNoteMark ??= other.newNoteMark;
       if (other === session || replaced) known.delete(other);
     }
     known.add(session);
