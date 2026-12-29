@@ -18,7 +18,7 @@ pre-commit:
 pre-push:
   piped: true
   jobs:
-    # Claude Code が書いたものは、プルリクエストを出す前に見直しを通す（種類は scripts/review-gate.mjs の REVIEWS）
+    # Claude Code と Codex の見直しの記録を確かめる（scripts/review-gate.mjs の REVIEWS）
     - name: review-gate
       run: node scripts/review-gate.mjs check
       use_stdin: true
