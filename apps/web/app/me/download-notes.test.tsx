@@ -244,3 +244,25 @@ it('再読み込みで2ページ目まで選択を照合し、更新と削除だ
   await choose('変更後');
   expect(fields()).toContainEqual(['version', '2']);
 });
+
+it('読み直す途中で先頭に移った原稿も、選択から外れたことを知らせて選び直せる', async () => {
+  const first = { notes: [note('a', '先頭')], nextCursor: 'more' };
+  list
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({ notes: [note('x', '以前の題')], nextCursor: null });
+  await choose('ノートを選ぶ');
+  await press('続きを表示');
+  await choose('以前の題');
+  await failDownload();
+  const updated = { ...note('x', '更新後の題'), version: 2 };
+  list.mockResolvedValueOnce(first).mockResolvedValueOnce({ notes: [], nextCursor: null });
+  await press('一覧を再読み込み');
+  expect(document.body.textContent).toContain('1 件を選択から外しました');
+  expect(fields()).not.toContainEqual(['id', 'x']);
+  list.mockResolvedValueOnce({ notes: [updated, ...first.notes], nextCursor: null });
+  await press('一覧を再読み込み');
+  expect(document.body.textContent).not.toContain('選択から外しました');
+  expect(document.body.textContent).toContain('更新されました');
+  await choose('更新後の題');
+  expect(fields()).toContainEqual(['version', '2']);
+});

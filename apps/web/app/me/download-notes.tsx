@@ -90,6 +90,8 @@ function DownloadForm({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const choosing = mode === 'selected';
+  // 読み直す途中の更新で、まだ読んでいない原稿が先頭へ移り、一度も現れないことがある。
+  const unseen = [...changed].filter((id) => !notes.has(id)).length;
   const full = selected.size >= OWN_EXPORT_SELECTION_MAX;
 
   async function load(restart = false) {
@@ -111,7 +113,7 @@ function DownloadForm({
     const stale = changedSelections(selected, result.data.notes);
     const { missing } = result.data;
     if (stale.length || missing.length) {
-      setChanged((previous) => new Set([...previous, ...stale]));
+      setChanged((previous) => new Set([...previous, ...stale, ...missing]));
       setSelected((previous) => {
         const remaining = new Map(previous);
         for (const id of [...stale, ...missing]) remaining.delete(id);
@@ -211,8 +213,11 @@ function DownloadForm({
           </>
         )}
       </div>
+      {choosing && unseen > 0 && (
+        <Failure className="m-0">{t('missing', { count: unseen })}</Failure>
+      )}
       {failed && <Failure className="m-0">{t('downloadFailed')}</Failure>}
-      {failed && choosing && (
+      {(failed || unseen > 0) && choosing && (
         <Button size="small" disabled={loading} onClick={() => load(true)}>
           {t('reload')}
         </Button>
