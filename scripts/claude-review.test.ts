@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -448,11 +448,27 @@ it('収集と投稿は main の規約とスクリプトを使い、それらの�
   expect(review).toContain('run: node scripts/claude-review.mjs publish');
   expect(review.match(/uses: actions\/checkout@/g)).toHaveLength(1);
   expect(review).not.toContain('secrets.');
-  diff = ['scripts/claude-review.mjs', 'REVIEW.md']
+  diff = ['scripts/claude-review.mjs', 'REVIEW.md', 'CLAUDE.md', 'src/CLAUDE.md']
     .map((path) => DIFF.replaceAll('x.ts', path))
     .join('');
   expect(await run('collect')).toBe(0);
   expect(readFileSync(join(dir, '.review/diff.patch'), 'utf8')).toBe(diff);
+});
+
+it('PR の中のコードを開いても、同じ場所や親の規約を Claude が自動で読まない', () => {
+  const files = ['CLAUDE.md', 'src/CLAUDE.md', 'src/CLAUDE.local.md', 'src/.claude/rules/a.md'];
+  mkdirSync(join(dir, 'src/.claude/rules'), { recursive: true });
+  for (const path of [...files, 'src/code.ts']) writeFileSync(join(dir, path), path);
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir });
+  git('init', '-q');
+  git('add', '.');
+  git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'PR');
+  const checkout = read.split('path: pr-head')[1]?.split('\n      - ')[0] ?? '';
+  const patterns = checkout.match(/(?<=^ {12})\S+$/gm) ?? [];
+  if (checkout.includes('sparse-checkout-cone-mode: false'))
+    git('sparse-checkout', 'set', '--no-cone', ...patterns);
+  expect(existsSync(join(dir, 'src/code.ts'))).toBe(true);
+  expect(files.filter((path) => existsSync(join(dir, path)))).toEqual([]);
 });
 
 it('読み取りに失敗したら、投稿を飛ばしても CI の review は失敗する', () => {
