@@ -25,7 +25,9 @@ jobs:
         run: pnpm --filter @knowledge/core test src/usecases/notes.test.ts -t '生成した編集セッション'
 
   gaps:
-    name: 変異検査 (${{ matrix.package }})
+    name: 変異検査 (${{ matrix.suite }})
+    env:
+      WEB_ORACLE_SUITE: ${{ matrix.suite }}
     runs-on: ubuntu-26.04-arm
     # 変更行の変異ごとに検査をやり直す分、通常のテストより長く待つ。
     timeout-minutes: 60
@@ -33,8 +35,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { package: packages/core, config: vitest.config.ts }
-          - { package: apps/web, config: vitest.oracle.config.ts }
+          - { package: packages/core, config: vitest.config.ts, suite: core }
+          - { package: apps/web, config: vitest.oracle.config.ts, suite: autosave }
+          - { package: apps/web, config: vitest.oracle.config.ts, suite: other }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,6 +61,28 @@ jobs:
         env:
           PACKAGE: ${{ matrix.package }}
         run: node scripts/oracle-report.mjs "$PACKAGE" "$GITHUB_STEP_SUMMARY" "$GITHUB_EVENT_NAME" < "$RUNNER_TEMP/oracle/results.json"
+      - name: 自動保存で以前検出した変異を照合する
+        if: matrix.suite == 'autosave'
+        shell: bash
+        run: |
+          report="$RUNNER_TEMP/oracle/results.json"
+          previous=()
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # テストだけの変更では変更行の検査は空になる。関係する PR は全体も検査する。
+            if git diff --quiet HEAD^1 HEAD -- apps/web/lib/autosave.ts \
+              'apps/web/*.oracle.test.*' apps/web/lib/testing apps/web/vitest.oracle.config.ts apps/web/vitest.setup.ts vitest.shared.ts \
+              apps/web/package.json pnpm-lock.yaml 'scripts/autosave-baseline.*' .github/workflows/oracle.yml; then
+              exit 0
+            fi
+            pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts \
+              --source lib/autosave.ts --seed 1 --out "$RUNNER_TEMP/oracle/autosave"
+            report="$RUNNER_TEMP/oracle/autosave/results.json"
+            if git cat-file -e HEAD^1:scripts/autosave-baseline.json; then
+              git show HEAD^1:scripts/autosave-baseline.json > "$RUNNER_TEMP/previous.json"
+              previous=("$RUNNER_TEMP/previous.json")
+            fi
+          fi
+          node scripts/autosave-baseline.mjs scripts/autosave-baseline.json "${previous[@]}" < "$report" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: 変異ごとの結果を残す
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -66,4 +91,6 @@ jobs:
           path: |
             ${{ runner.temp }}/oracle/results.json
             ${{ runner.temp }}/oracle/summary.md
+            ${{ runner.temp }}/oracle/autosave/results.json
+            ${{ runner.temp }}/oracle/autosave/summary.md
           retention-days: 7

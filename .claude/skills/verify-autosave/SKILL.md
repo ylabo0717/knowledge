@@ -58,12 +58,14 @@ git diff --stat 59cf7f0 -- apps/web/lib/autosave.ts apps/web/lib/co-editing.ts a
 - `autosave-publication.ts` は公開先の再確認、秘密情報の警告、応答を失った後にどの版を公開済みと示せるかを調べる。
 - `autosave-retry.ts` は新規作成、応答が届かなかった後の再送、引き継ぎ中の再読込を調べる。
 
+別の検査では状態の組み合わせを調べる。`autosave-editors.oracle.test.ts` は古い応答で共同編集者が戻らないこと、`autosave-logout.oracle.test.ts` は添付と未保存の編集があるときのログアウト、`autosave-access.oracle.test.ts` は公開の可否、秘密情報の警告と公開先の変更を扱う。
+
 操作の途中でも守るべき約束は、その手を最後にした例を足す。期待する値は仕様から決め、実装の戻り値から作らない。画面で押せなくても、遅れて届いた応答や二重の要求を状態遷移が無視することも調べる。
 
 ## 走らせる
 
 ```bash
-pnpm --filter @knowledge/web exec vitest run lib/autosave.oracle.test.ts lib/autosave-actions.oracle.test.ts
+pnpm --filter @knowledge/web exec vitest run --config vitest.oracle.config.ts lib/autosave
 ```
 
 10 秒ほどで終わり、すべて通れば正常。`pnpm test` と CI にも含まれる。乱数は使わないので、結果は毎回同じになる。
@@ -78,12 +80,35 @@ pnpm --filter @knowledge/web exec vitest run lib/autosave.oracle.test.ts lib/aut
 `autosave.ts` を変えたら、続けて走らせる。Oracles の `oracle-gaps` が、main から変えた行に 1 か所ずつ誤りを入れ、上の検査が落ちるかを調べる（ファイルは書き換えない）。コミットしていない変更も調べる。5 行ほどの変更で 1 分かかり、変えた行が多いほど延びる。
 
 ```bash
-pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts --source lib/autosave.ts --diff-base origin/main --seed 1 --out /tmp/autosave-gaps
+WEB_ORACLE_SUITE=autosave pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts --source lib/autosave.ts --diff-base origin/main --seed 1 --out /tmp/autosave-gaps
 ```
 
 `gap` の行が、見つけられなかった誤り。読み方は [formal-verification](../formal-verification/SKILL.md) の 4。順番をたどる検査では、足りない手は `moves`、手数は `depth`、内容は `CONTENTS`、照合に渡す事実は `Fact` に足す。下の「範囲外」のうち個別にも照合しない処理と、約束に関わらない変更は、`autosave.test.ts` で確かめる。
 
 検査だけを変えたときは `--diff-base origin/main` を外して全体を調べる。前後の `results.json` の `results` を `key` で対応させ、見逃しが `killed` になったかを確かめる。対象外への移動は検出に数えない。
+
+### 以前検出した変異を追跡する
+
+自動保存や照合の変更時と週次・手動実行時は、以前検出した変異を個別に照合する。検出できなくなった場合も、式の変更などで変異自体が消えた場合も CI は落ちる。PR の全件結果は `oracle-1` の `autosave/results.json` にある。
+
+```bash
+WEB_ORACLE_SUITE=autosave pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts --source lib/autosave.ts --seed 1 --out /tmp/autosave-all
+node scripts/autosave-baseline.mjs scripts/autosave-baseline.json < /tmp/autosave-all/results.json
+```
+
+見逃しは検査を直す。実装変更で式が消えた場合は、対応する新しい式の検出結果と、同じ約束を引き続き確かめていることを確認する。新しい検出を固定するときも、次の手順で差分を確認してから基準を更新する。PR では変更前の基準にある変異が実装に残る限り、基準から外せない。
+
+```bash
+node scripts/autosave-baseline.mjs --record < /tmp/autosave-all/results.json > /tmp/autosave-next.json
+node scripts/autosave-baseline.mjs /tmp/autosave-next.json scripts/autosave-baseline.json < /tmp/autosave-all/results.json
+diff -u scripts/autosave-baseline.json /tmp/autosave-next.json
+```
+
+最初の基準は 1,063 件中 924 件。残りは次のように扱う。
+
+- 警告 58 件のうち 16 件は未到達。操作を追加するときは `transition` の該当行に入るか確認する。残りは区別できない 18 件、余分な処理 12 件、分岐を通らない 8 件、観測していない 4 件。保存内容や次の要求に差が出るものから検査を足す。
+- 対象外 79 件のうち 38 件は公開先などの表示名。表示や下書きの文字列は通常のテストも確認する。残りには `startSave` や作成後の遷移も含むため、保存や画面移動の仕様を変えるときに優先して見直す。
+- 要修正 2 件の判断根拠は次の通り。
 
 ### 競合を解いたときに残る見逃し
 
