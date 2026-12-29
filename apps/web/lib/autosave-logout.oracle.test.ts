@@ -110,7 +110,7 @@ oracleProperty({
     statement:
       '添付を待ってから原稿を保存し、再試行は一度に限る。原稿や添付の失敗を残してログアウトしない。',
     authority:
-      'autosave.test.ts のログアウトの前の保存と、editor-session.ts のログアウト時の待ち合わせ',
+      'autosave.test.ts のログアウトの前の保存と、editor-session.test.ts の添付を待つ例、autosave.ts の logoutStep のコメント',
     limits:
       '列挙した編集状態と送信中・失敗した添付の有無、再試行の前後。通信や画面遷移は含めない。',
   },
