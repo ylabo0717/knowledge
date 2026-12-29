@@ -1709,6 +1709,7 @@
       "mine": "Your note",
       "create": "Create your own template",
       "createDetail": "Notes tagged “{tag}”",
+      "changed": "“{title}” changed after you opened the list, so it wasn’t inserted. Reopen the list and choose again.",
       "bodyChanged": "The template wasn't inserted because the body changed first. Choose it again.",
       "failed": "Couldn't load the template. Choose it again."
     },

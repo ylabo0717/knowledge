@@ -102,6 +102,14 @@ const pasteFiles = (files: File[]) =>
     editorView().contentDOM.dispatchEvent(paste);
   });
 
+it('挿入できなかった理由を長い原稿の下まで移動せずに読めるよう、本文より前に出す', async () => {
+  await pasteFiles([new File([], '空.pdf')]);
+  const alert = document.querySelector('[role="alert"]');
+  expect(alert?.compareDocumentPosition(editorView().contentDOM)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+});
+
 it('空のファイルは容量超過に数えず、上限を超えたファイルと一緒なら一度だけ記録する', async () => {
   const empty = new File([], '空.pdf');
   const large = new File([new Uint8Array(IMAGE_MAX_BYTES + 1)], '大.png', { type: 'image/png' });
