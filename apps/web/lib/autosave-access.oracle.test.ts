@@ -18,6 +18,7 @@ const secondReader = { id: 'a', handle: 'a', displayName: '甲', disabled: false
 const reader = { id: 'b', handle: 'b', displayName: '乙', disabled: false };
 const editor = { id: 'c', handle: 'c', displayName: '丙', disabled: false };
 const secondEditor = { id: 'd', handle: 'd', displayName: '丁', disabled: false };
+const replacement = { id: 'e', handle: 'e', displayName: '戊', disabled: false };
 const shared: PublishTarget = {
   visibility: 'restricted',
   readers: [reader, secondReader],
@@ -212,20 +213,11 @@ const targets: [string, PublishTarget, boolean][] = [
     { ...shared, coEditors: [secondEditor, { ...editor, displayName: '戊' }] },
     true,
   ],
-  [
-    '共同編集者を追加',
-    {
-      ...shared,
-      coEditors: [
-        editor,
-        secondEditor,
-        { id: 'e', handle: 'e', displayName: '戊', disabled: false },
-      ],
-    },
-    false,
-  ],
+  ['共同編集者を追加', { ...shared, coEditors: [editor, secondEditor, replacement] }, false],
+  ['共同編集者を交代', { ...shared, coEditors: [editor, replacement] }, false],
+  ['読める人を交代', { ...shared, readers: [reader, replacement] }, false],
   ['版だけ変更', { ...shared, publishedRevision: 2 }, false],
-  ['公開範囲を変更', { ...shared, visibility: 'private', readers: [] }, false],
+  ['公開範囲を変更', { ...shared, visibility: 'public', readers: [] }, false],
 ];
 oracleProperty({
   id: 'publish-confirmation',
