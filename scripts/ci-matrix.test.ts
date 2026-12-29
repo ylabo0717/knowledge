@@ -58,7 +58,7 @@ it.each([
   expect(on).toEqual(events);
   if (file === 'oracle.yml') {
     for (const job of [jobs.histories, jobs.gaps]) {
-      expect(job.if).toContain("github.event_name == 'push'");
+      expect(job.if).not.toContain("github.event_name == 'push'");
       expect(job.if).toContain(
         'github.actor == github.repository_owner && github.triggering_actor == github.repository_owner',
       );
