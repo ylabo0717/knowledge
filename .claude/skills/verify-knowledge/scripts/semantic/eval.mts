@@ -279,14 +279,17 @@ function simulate(o: Outcome, min: number, k: number): string[] {
     const i = list.indexOf(key);
     return i === -1 ? null : i + 1;
   };
-  const score = (r: number | null) => (r === null ? 0 : 1 / (k + r));
+  // 同点を丸め誤差で API との不一致に数えないよう、全順位の分母を掛けて整数で比べる。
+  let unit = 1n;
+  for (let r = 1; r <= HYBRID_CANDIDATES; r++) unit *= BigInt(k + r);
+  const score = (r: number | null) => (r === null ? 0n : unit / BigInt(k + r));
   const order = (a: number | null, b: number | null) =>
     a === b ? 0 : a === null ? 1 : b === null ? -1 : a - b;
   return [...new Set([...fulltext, ...semantic])]
     .map((key) => ({ key, f: rank(fulltext, key), s: rank(semantic, key) }))
     .sort(
       (a, b) =>
-        score(b.f) + score(b.s) - (score(a.f) + score(a.s)) ||
+        Number(score(b.f) + score(b.s) - (score(a.f) + score(a.s))) ||
         order(a.f, b.f) ||
         order(a.s, b.s) ||
         (ids[a.key] < ids[b.key] ? -1 : 1),

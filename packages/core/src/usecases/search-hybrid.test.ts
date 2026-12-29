@@ -206,6 +206,24 @@ describe('searchNotesHybrid', () => {
     });
   });
 
+  it.each([
+    [12, 28, 39, 6],
+    [28, 12, 39, 6],
+    [30, 50, 39, 39],
+  ])('同点の A(%i, %i) と B(%i, %i) を全文順位の順に返す', async (fa, sa, fb, sb) => {
+    const fulltext = Array.from({ length: HYBRID_CANDIDATES }, (_, i) => lexical(`f${i}`));
+    const semantic = Array.from({ length: HYBRID_CANDIDATES }, (_, i) => near(`s${i}`));
+    fulltext[fa - 1] = lexical('A');
+    fulltext[fb - 1] = lexical('B');
+    semantic[sa - 1] = near('A');
+    semantic[sb - 1] = near('B');
+    const listed = [...new Set([...fulltext, ...semantic].map((hit) => hit.noteId))].map((id) =>
+      summary(id),
+    );
+    const { run } = setup({ fulltext, semantic, listed });
+    expect(idsOf(await run('二重', { limit: 2 }))).toEqual(['A', 'B']);
+  });
+
   it('AI 生成を除くとき、索引の印が古くても、いまの公開中の版が AI 生成のノートはどちらの経路でも返さない', async () => {
     const ai = { aiGenerated: true };
     const { run } = setup({
