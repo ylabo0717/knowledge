@@ -19,7 +19,7 @@ import { Radio, RadioGroup } from '../../components/ui/radio';
 import { API_PREFIX, browserApi, type OwnNote } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
 import { draftHeading } from '../../lib/draft-display';
-import { changedSelections } from '../../lib/export-selection';
+import { changedSelections, rereadSelection } from '../../lib/export-selection';
 import { ownNoteLabels } from '../../lib/own-notes';
 import { DEFAULT_TEXT_MATCH } from '../../lib/text-search';
 import { useNoteWords } from '../../lib/use-note-words';
@@ -96,12 +96,12 @@ function DownloadForm({
     if (loading || (!restart && cursor === null)) return;
     setLoading(true);
     setError(null);
+    const read = (cursor: string | undefined) =>
+      browserApi.me.notes.list({ state: 'all', match: DEFAULT_TEXT_MATCH, cursor });
     const result = await safe(
-      browserApi.me.notes.list({
-        state: 'all',
-        match: DEFAULT_TEXT_MATCH,
-        cursor: restart ? undefined : (cursor ?? undefined),
-      }),
+      restart
+        ? rereadSelection(selected.keys(), read)
+        : read(cursor ?? undefined).then((page) => ({ ...page, missing: [] })),
     );
     setLoading(false);
     if (result.error !== null) {
@@ -109,15 +109,16 @@ function DownloadForm({
       return;
     }
     const stale = changedSelections(selected, result.data.notes);
-    if (stale.length) {
+    const { missing } = result.data;
+    if (stale.length || missing.length) {
       setChanged((previous) => new Set([...previous, ...stale]));
       setSelected((previous) => {
         const remaining = new Map(previous);
-        for (const id of stale) remaining.delete(id);
+        for (const id of [...stale, ...missing]) remaining.delete(id);
         return remaining;
       });
     }
-    const next = new Map(notes);
+    const next = restart ? new Map<string, OwnNote>() : new Map(notes);
     for (const note of result.data.notes) next.set(note.id, note);
     setNotes(next);
     setCursor(result.data.nextCursor);

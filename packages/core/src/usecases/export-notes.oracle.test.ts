@@ -25,35 +25,32 @@ oracleProperty({
     limits: '本人の下書き2件。取得順と選択順は逆。添付と実際のZIPはAPIで確かめる。',
   },
   histories: states.flatMap((state) =>
-    (['そのまま', '選択後', '応答開始後', '番号の指定なし'] as const).map((when) => ({
+    (
+      [
+        'そのまま',
+        '選択後',
+        '応答開始後',
+        '後続の更新',
+        '照合中に削除',
+        '照合中に取得失敗',
+        '番号の指定なし',
+      ] as const
+    ).map((when) => ({
       state,
       when,
     })),
   ),
   label: ({ state, when }) => state.state + when,
-  model: ({ state, when }) =>
-    when === '選択後'
-      ? '選び直し'
-      : when === '応答開始後'
-        ? '中断'
-        : [
-            [
-              '元の本文',
-              {
-                draft_version: 0,
-                published_revision: state.publishedRevision,
-                publication_state: state.state,
-              },
-            ],
-            [
-              '別の本文',
-              {
-                draft_version: 1,
-                published_revision: state.publishedRevision,
-                publication_state: state.state,
-              },
-            ],
-          ],
+  model: ({ state, when }) => {
+    const status = { published_revision: state.publishedRevision, publication_state: state.state };
+    const first = ['元の本文', { draft_version: 0, ...status }];
+    if (when === '選択後') return '選び直し';
+    if (when === '照合中に削除') return '対象外';
+    if (when === '照合中に取得失敗') return 'Error: DB取得失敗';
+    if (when === '応答開始後') return ['中断'];
+    if (when === '後続の更新') return [first, '中断'];
+    return [first, ['別の本文', { draft_version: 1, ...status }]];
+  },
   driver: async ({ state, when }, observe) => {
     const ids = ['b', 'a'];
     const common: Omit<NoteDraft, 'id' | 'version' | 'body'> = {
@@ -87,7 +84,10 @@ oracleProperty({
       auditLogs: { add: async () => {} },
       notes: {
         findSummaries: async () => ids.map((id) => ({ id, owner }) as NoteSummary),
-        listOwnDraftsAfter: async () => drafts,
+        listOwnDraftsAfter: async () => {
+          if (when === '照合中に取得失敗') throw new Error('DB取得失敗');
+          return when === '照合中に削除' ? drafts.slice(0, 1) : drafts;
+        },
       },
     };
     if (when === '選択後') edit();
@@ -106,16 +106,14 @@ oracleProperty({
         return observe('ZIP', stream === null ? '対象外' : '選び直し');
       started = true;
       if (when === '応答開始後') edit();
+      if (when === '後続の更新') drafts[1] = { ...common, id: 'b', version: 2, body: '原価メモ' };
       for await (const draft of stream) entries.push([draft.body, exportVersion(draft)]);
       observe('ZIP', entries);
     } catch (error) {
       observe(
         'ZIP',
-        started &&
-          entries.length === 0 &&
-          error instanceof Error &&
-          error.message === '選んだノートが更新された'
-          ? '中断'
+        started && error instanceof Error && error.message === '選んだノートが更新された'
+          ? [...entries, '中断']
           : String(error),
       );
     }

@@ -9,3 +9,23 @@ export function changedSelections(
     .filter((note) => selected.has(note.id) && selected.get(note.id) !== note.version)
     .map((note) => note.id);
 }
+
+// 先頭に留めたノートが多いと、更新した原稿も2ページ目以降にある。
+export async function rereadSelection<T extends { id: string }>(
+  selected: Iterable<string>,
+  read: (cursor: string | undefined) => Promise<{ notes: T[]; nextCursor: string | null }>,
+) {
+  const missing = new Set(selected);
+  const notes: T[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await read(cursor);
+    for (const note of page.notes) {
+      notes.push(note);
+      missing.delete(note.id);
+    }
+    if (!missing.size || page.nextCursor === null)
+      return { notes, nextCursor: page.nextCursor, missing: [...missing] };
+    cursor = page.nextCursor;
+  }
+}

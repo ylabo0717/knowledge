@@ -1199,6 +1199,18 @@ describe('POST /me/notes.zip', () => {
       body: new URLSearchParams(body),
     });
 
+  it('所有者の確認後に対象が消えたらZIPを開始せず404を返す', async () => {
+    const { app, user, createNote, notes } = setup();
+    const alice = user('alice');
+    const id = await createNote(alice.token(), { markdown: '議事録' });
+    vi.spyOn(notes, 'listOwnDraftsAfter').mockResolvedValueOnce([]);
+    await expectProblem(
+      await post(app, await alice.session(), `mode=selected&id=${id}&version=0`),
+      404,
+      'NOT_FOUND',
+    );
+  });
+
   it('選んだ後の追記は再確認するまで含めない。公開範囲と原稿の公開状況を区別する', async () => {
     const { app, user, createNote, createPublished, patch } = setup();
     const alice = user('alice');

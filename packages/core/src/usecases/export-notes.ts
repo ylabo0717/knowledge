@@ -88,14 +88,21 @@ export async function exportOwnNotes(
       return null;
     // ZIP の応答後には選び直しを求められない。下書きは一度に 1 ページ分だけ読む。
     if (versions) {
-      for await (const note of ownNotes(deps.notes, viewer.userId, ids)) {
-        if (versions.get(note.id) !== note.version) return 'changed';
+      try {
+        for await (const note of ownNotes(deps.notes, viewer.userId, ids)) {
+          if (versions.get(note.id) !== note.version) return 'changed';
+        }
+      } catch (error) {
+        if (error instanceof MissingDraft) return null;
+        throw error;
       }
     }
   }
   await recordExport(deps, viewer, 'own');
   return ownNotes(deps.notes, viewer.userId, ids, versions);
 }
+
+class MissingDraft extends Error {}
 
 async function* ownNotes(
   notes: Pick<NoteRepository, 'listOwnDraftsAfter'>,
@@ -118,5 +125,5 @@ async function* ownNotes(
     if (last === undefined || page.length < EXPORT_PAGE_SIZE) break;
     after = last.id;
   }
-  if (ids && count !== ids.length) throw new Error('選んだノートを書き出せなくなった');
+  if (ids && count !== ids.length) throw new MissingDraft('選んだノートを書き出せなくなった');
 }

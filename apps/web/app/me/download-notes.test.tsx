@@ -188,16 +188,7 @@ it('送信先を別の枠にし、失敗しても選択とダイアログを残�
   list.mockResolvedValueOnce({ notes: [note('a', '議事録')], nextCursor: null });
   await choose('ノートを選ぶ');
   await choose('議事録');
-  const frame = document.querySelector('iframe');
-  expect(form().target).toBeTruthy();
-  expect(frame?.name).toBe(form().target);
-  await act(async () => {
-    form().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-  });
-  await act(async () => {
-    frame?.dispatchEvent(new Event('load'));
-  });
-  expect(document.body.textContent).toContain('ダウンロードできませんでした');
+  await failDownload();
   expect(fields()).toContainEqual(['id', 'a']);
   list.mockResolvedValueOnce({
     notes: [{ ...note('a', '新しい議事録'), version: 1 }],
@@ -209,4 +200,47 @@ it('送信先を別の枠にし、失敗しても選択とダイアログを残�
   await choose('新しい議事録');
   expect(fields()).toContainEqual(['version', '1']);
   expect(document.body.textContent).not.toContain('更新されました');
+});
+
+async function failDownload() {
+  const frame = document.querySelector('iframe');
+  expect(form().target).toBeTruthy();
+  expect(frame?.name).toBe(form().target);
+  await act(async () => {
+    form().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await act(async () => {
+    frame?.dispatchEvent(new Event('load'));
+  });
+  expect(document.body.textContent).toContain('ダウンロードできませんでした');
+}
+
+it('再読み込みで2ページ目まで選択を照合し、更新と削除だけを外す', async () => {
+  const first = { notes: [note('a', '固定')], nextCursor: 'second' };
+  list.mockResolvedValueOnce(first).mockResolvedValueOnce({
+    notes: [note('b', '変更前'), note('c', '削除予定')],
+    nextCursor: null,
+  });
+  await choose('ノートを選ぶ');
+  await choose('固定');
+  await press('続きを表示');
+  await choose('変更前');
+  await choose('削除予定');
+  await failDownload();
+  list.mockResolvedValueOnce(first).mockRejectedValueOnce(new TypeError());
+  await press('一覧を再読み込み');
+  expect(fields()).toContainEqual(['id', 'c']);
+  list
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({ notes: [{ ...note('b', '変更後'), version: 2 }], nextCursor: null });
+  await press('一覧を再読み込み');
+  expect(fields()).toEqual([
+    ['mode', 'selected'],
+    ['id', 'a'],
+    ['version', '0'],
+  ]);
+  expect(document.body.textContent).toContain('更新されました');
+  expect(document.body.textContent).not.toContain('削除予定');
+  await choose('変更後');
+  expect(fields()).toContainEqual(['version', '2']);
 });
