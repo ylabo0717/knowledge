@@ -172,7 +172,7 @@ export interface Fact {
   keyReused: boolean;
   /** この手で「公開した」と告げた版の内容と、確定した内容 */
   announced: { content: Content | null; pressed: Content | null } | null;
-  /** この手で「別の下書きに残した」と告げたなら、その下書きのいまの内容が手元と同じか */
+  /** 「別の下書きに残した」と見せているなら、残した内容が手元と同じか。告げた手では、その下書きのいまの内容と比べる */
   forkStored: boolean | null;
   /** ほかの画面かほかの人が、一度でも書いたか */
   othersWrote: boolean;
@@ -576,6 +576,12 @@ function advance(
           pressed: next.publishing,
         }
       : null;
+  let forkStored: Fact['forkStored'] = null;
+  if (status.kind === 'conflict' && status.fork?.kind === 'done' && forkKeepsDraft(screen)) {
+    const made = server.forks[status.fork.id];
+    // 告げたあとにほかの画面が書き換えても、残したことは変わらない
+    forkStored = (move === '残した結果が返る' ? made?.now : made?.sent) === after;
+  }
   return {
     world: next,
     key,
@@ -597,13 +603,7 @@ function advance(
         event === FORK_KEY_REUSED ||
         (next.write?.answer === KEY_REUSED && world.write?.answer === null),
       announced,
-      forkStored:
-        move === '残した結果が返る' &&
-        status.kind === 'conflict' &&
-        status.fork?.kind === 'done' &&
-        forkKeepsDraft(screen)
-          ? server.forks[status.fork.id]?.now === after
-          : null,
+      forkStored,
       othersWrote: server.othersWrote,
       settles,
     },
