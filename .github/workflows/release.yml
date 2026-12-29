@@ -20,6 +20,7 @@ permissions: {}
 env:
   # 登録先はビルドの出力から受け取らず、ここで決める
   TARGETS: api postgres web worker
+  # 手動試行では配布物の名前とバージョンに仮の版を使う。登録先のタグは試行ごとに分ける
   VERSION_TAG: ${{ github.event_name == 'push' && github.ref_name || 'v0.0.0' }}
 
 jobs:
@@ -70,7 +71,7 @@ jobs:
           for target in $TARGETS; do
             outputs+=(--set "$target.output=type=oci,dest=deploy/images/$target.tar")
           done
-          VERSION="$version" TAG="$version-candidate" docker buildx bake -f deploy/docker-bake.hcl "${outputs[@]}" \
+          VERSION="$version" docker buildx bake -f deploy/docker-bake.hcl "${outputs[@]}" \
             --provenance mode=max --metadata-file "$RUNNER_TEMP/images.json"
       - id: images
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
