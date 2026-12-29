@@ -15,6 +15,19 @@ const published: Publication = {
 const checked = { type: 'publicationChecked', published } satisfies AutosaveEvent;
 const success = { kind: 'published', revision: 1 } as const;
 
+const unreadable = { type: 'publicationCheckFailed' } as const;
+const check = { type: 'checkPublication' } as const;
+const retry = [publish, lost, unreadable, check];
+const checking = {
+  kind: 'unknown',
+  checking: true,
+  sent: draft('元'),
+  audience: start.target,
+  clearOutdated: false,
+} as const;
+
+const previous = { ...start.target, publishedRevision: 1 };
+
 const blank = { ...draft(''), title: '' };
 
 export const publications: Scenario[] = [
@@ -120,9 +133,86 @@ export const publications: Scenario[] = [
     },
   },
   {
+    name: '公開の応答が途切れたら送った内容を残し、そのノートの公開状態だけを読む',
+    initial: start,
+    events: [publish, lost],
+    expected: { state: { publishTrouble: checking }, save: { kind: 'check', id: 'n1' } },
+  },
+  {
+    name: '公開状態を読めなかった後でも同じノートを確かめ直せる',
+    initial: start,
+    events: retry,
+    expected: { state: { publishTrouble: checking }, save: { kind: 'check', id: 'n1' } },
+  },
+  {
+    name: '確かめ直している途中でもう一度押しても二重に読まない',
+    initial: start,
+    events: [...retry, check],
+    expected: { state: { publishTrouble: checking }, save: null },
+  },
+  {
+    name: '確かめ直した後に届いた古い確認要求や失敗で成功を取り消さない',
+    initial: start,
+    events: [...retry, checked, unreadable, check],
+    expected: { state: { lastPublish: success, publishTrouble: null }, save: null },
+  },
+  {
+    name: '確かめ直しても別の原稿なら公開できたとせず今の公開先を示す',
+    initial: start,
+    events: [...retry, { ...checked, published: { ...published, content: draft('別の原稿') } }],
+    expected: {
+      state: {
+        draft: draft('元'),
+        lastPublish: null,
+        publishTrouble: { kind: 'notPublished' },
+        targetChanged: { visibility: 'public', publishedRevision: 1 },
+      },
+      save: null,
+    },
+  },
+  {
+    name: '送る前と同じ版に前の原稿が残っていれば、公開先の再確認は求めない',
+    initial: { ...start, note: { ...note(1, '元'), publishedRevision: 1 }, target: previous },
+    events: [
+      { ...publish, confirmed: { ...confirmed, target: previous, audience: previous } },
+      lost,
+      { ...checked, published: { ...published, content: draft('前の原稿') } },
+    ],
+    expected: {
+      state: { lastPublish: null, publishTrouble: { kind: 'notPublished' }, targetChanged: null },
+      save: null,
+    },
+  },
+  {
+    name: '公開中の版がなければ公開できたとせず自動では送り直さない',
+    initial: start,
+    events: [...retry, { ...checked, published: null }],
+    expected: {
+      state: { lastPublish: null, publishTrouble: { kind: 'notPublished' }, targetChanged: null },
+      save: null,
+    },
+  },
+  {
+    name: '確認中に見えた版が送った公開なら公開先の再確認を取り下げる',
+    initial: start,
+    events: [
+      publish,
+      lost,
+      { ...seen, current: { visibility: 'public', publishedRevision: 1 } },
+      checked,
+    ],
+    expected: { state: { lastPublish: success, targetChanged: null }, save: null },
+  },
+  {
+    name: '古いという表示を取り下げていなければ、表示が残ったままでも公開成功になる',
+    initial: start,
+    events: [publish, lost, { ...checked, published: { ...published, outdated: true } }],
+    expected: { state: { lastPublish: success, publishTrouble: null }, save: null },
+  },
+  {
     name: '公開した版も読めなければ結果が分からないまま確認を終える',
     initial: start,
-    events: [publish, lost, { type: 'publicationCheckFailed' }],
+    events: [publish, lost, unreadable],
     expected: {
       state: { publishTrouble: { kind: 'unknown', checking: false }, lastPublish: null },
       save: null,
