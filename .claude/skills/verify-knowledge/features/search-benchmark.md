@@ -1,0 +1,108 @@
+# 公開データで検索の変更前後を比べる
+
+検索ロジック、モデル、辞書、類似度の下限を変えたら、JaGovFaqs と MIRACL 日本語版を別々に測る。
+通常の PR では `pnpm test` で採点・差分と、型番、旧版、閲覧範囲の回帰を調べる。公開データも推論サーバーも要らない。
+[51 ノートの評価](./semantic-index.md) は識別子や言い換えの回帰と下限の調整に使ってきた。公開セットにも [#251](https://github.com/ylabo0717/knowledge/issues/251) で試した条件がある。調整で見た質問 ID を PR に残し、未使用の確認問題と区別する。両セットを合算して採否を決めない。
+
+## 入力を用意する
+
+リポジトリのルートで Node.js 26、pnpm、Python 3.12、curl を使う。初回は Hugging Face から取得する。
+
+```bash
+pnpm install --frozen-lockfile
+B=scripts/search-benchmark
+D="$PWD/.verify/benchmark"
+python3 -m venv "$D/venv"
+"$D/venv/bin/pip" install pyarrow==27.0.0
+"$D/venv/bin/python" "$B/prepare.py" "$D"
+python3 -B -m unittest discover -s "$B"
+```
+
+[prepare.py](../../../../scripts/search-benchmark/prepare.py) の SOURCES に取得先、版、SHA-256 がある。
+再実行時も raw のファイルを照合する。検索時には加工後の入力も照合する。原文、モデル、ベクトル、作業用 DB はコミットしない。
+
+| 入力         |  質問 |                  全問共通の検索対象 |
+| ------------ | ----: | ----------------------------------: |
+| faq-small    | 1,991 | 除外前の test に対応する 2,048 回答 |
+| faq-large    | 1,991 |                      全 22,794 回答 |
+| miracl-small |   128 |                          1,241 段落 |
+| miracl-large |   860 |                          8,066 段落 |
+
+- [JaGovFaqsRetrieval](https://huggingface.co/datasets/mteb/JaGovFaqsRetrieval)（MTEB 配布版、CC BY 4.0）は題名を FAQ に固定し、回答だけを本文にする。質問の前後の空白を除いて NFC にそろえ、200 UTF-16 コード単位超、次に異なる語が 8 個超の質問を除く。対象 ID と理由は入力 JSON の exclusions に残る。同じ質問の正解を統合する。
+- [MIRACL](https://doi.org/10.1162/tacl_a_00595) は [質問・判定](https://huggingface.co/datasets/miracl/miracl)（Apache-2.0）と日本語版 Wikipedia の[本文の利用条件](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use/ja)を区別する。dev の質問と 8,354 判定を公式 TSV と照合し、元の題名と段落を使う。小規模版は `SHA-256("knowledge-v1/" + 質問ID)` の昇順で先頭 128 問を選ぶ。無関係な段落だけを検索する補助検査はこの採点に含めない。
+
+いずれも正解を含むよう検索範囲を絞った Knowledge 用の値で、公式スコアや実運用の成功率には換算できない。
+
+## 索引を作って検索する
+
+変更前と変更後の各コミットで同じ入力を使う。次の例は全文検索。各実行で索引を作り直す。
+
+```bash
+S=apps/worker/node_modules/.bin/tsx
+label=before
+for set in faq-small miracl-small faq-large miracl-large
+do
+  "$S" "$B/search.mts" "$D/$set.json" "$D/$set-$label.json" memory fulltext || break
+done
+```
+
+おすすめ検索には [実モデルの TEI](./semantic-index.md#本物のモデルruri-v3) を起動する。
+PostgreSQL は pg_bigm と pgvector がある検証専用のサーバーを使う。実行ごとにデータベースを作成して削除する権限が必要。
+
+```bash
+docker compose up -d postgres
+export TEST_DATABASE_URL=postgres://knowledge:knowledge@localhost:5432/postgres
+export VERIFY_EMBEDDING_URL=http://localhost:18081 VERIFY_EMBEDDING_MODEL=cl-nagoya/ruri-v3-130m
+export VERIFY_EMBEDDING_MODEL_REVISION=e3114c6ee10dbab8b4b235fbc6dcf9dd4d5ac1a6 VERIFY_EMBEDDING_MIN_SIMILARITY=0.82
+for set in faq-small miracl-small
+do
+  for db in memory postgres
+  do
+    "$S" "$B/search.mts" "$D/$set.json" "$D/$set-$label-$db.json" "$db" hybrid || break 2
+  done
+  node "$B/score.mts" "$D/$set-$label-memory.json" "$D/$set-$label-postgres.json"
+done
+```
+
+拡大版のおすすめ検索では set を faq-large と miracl-large に替える。両実装ともノートはメモリに置き、検索索引を切り替える。
+更新日時をそろえ、入力順に ID を割り当てる。辞書の言い換えや Lindera による補完は使わない。
+
+## 結果を読む
+
+変更後は label を after に替えて同じ手順を繰り返す。次の例は JaGovFaqs の小規模版。
+
+```bash
+node "$B/score.mts" "$D/faq-small-before.json"
+node "$B/score.mts" "$D/faq-small-before.json" "$D/faq-small-after.json"
+node "$B/score.mts" "$D/faq-small-before-memory.json" "$D/faq-small-after-memory.json"
+```
+
+入力が異なると比較は止まる。実行ごとの commit、backend、method、settings を確認する。
+metrics は質問数、1 位正解率、Hit@3、最初の正解順位の逆数の平均、正解のうち上位 3 件で拾えた割合の平均、0 件の質問数を示す。率は 0 から 1。正解が上位 3 件になければ各指標に 0 を入れる。
+MIRACL は 1 位が明示的に無関係だった件数と未判定だった件数を分ける。FAQ の sameText は同文の別 ID も正解に加え、original は統合前の 1,993 問を採点する。
+
+improved と regressed は Hit@3 が変わった質問 ID。changes は順位だけの変化も含むので、メモリ版と PostgreSQL 版で空か確かめる。
+PR にはセット・範囲・方式別の結果と、悪化した質問の調査結果を示す。再集計には ID と順位が入った検索結果 JSON と Node.js だけを使う。
+
+## 全文検索の基準値を再集計する
+
+[保存した順位](../../../../scripts/search-benchmark/baseline/) は e205cbde610cce5986ef174eb34842c69f6004f3 のメモリ版で測った。Node.js 26.15.1、ICU 78.3 を使用した。モデル・辞書・BM25 補完は使っていない。#251 の表は意味検索または BM25 を含むため、直接比べられない。
+
+```bash
+B=scripts/search-benchmark
+mkdir -p .verify/benchmark
+for file in "$B"/baseline/*.json.gz
+do
+  gzip -dc "$file" > .verify/benchmark/baseline.json
+  node "$B/score.mts" .verify/benchmark/baseline.json
+done
+```
+
+どの検索範囲でも 1 位正解率、Hit@3、MRR@3、平均 Recall@3 は 0。全文検索は空白で区切った語がすべて含まれる文書を探す。質問に空白がなければ、質問全体が一つの語になる。MIRACL は全問で候補がなく、1 位が無関係・未判定の件数もともに 0 だった。
+
+| 入力         |  質問 | 0 件の質問 |
+| ------------ | ----: | ---------: |
+| faq-small    | 1,991 |      1,990 |
+| faq-large    | 1,991 |      1,982 |
+| miracl-small |   128 |        128 |
+| miracl-large |   860 |        860 |
