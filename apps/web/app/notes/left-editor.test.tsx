@@ -435,9 +435,10 @@ describe('作成の応答を待つ間にほかの画面へ移った', () => {
       ),
     );
 
-  const leave = async () => {
+  const leave = async (beforeWriting = () => {}) => {
     window.history.replaceState(null, '', '/notes/new');
     await open();
+    beforeWriting();
     let answer = () => {};
     api.create.mockImplementationOnce(
       (request) =>
@@ -466,6 +467,14 @@ describe('作成の応答を待つ間にほかの画面へ移った', () => {
     expect(status()).toEqual(['保存済み']);
     expect(window.location.pathname).toBe(`/notes/${server.id}/edit`);
     expect(api.create).toHaveBeenCalledOnce();
+  });
+
+  it('「書く」を押し直して、Next.js が履歴の項目を書き換えたあとに書いても、「戻る」で続きを出す', async () => {
+    const entry = await leave(() => window.history.replaceState(null, '', '/notes/new'));
+    window.history.replaceState(entry, '', '/notes/new');
+    await open();
+    expect(doc()).toBe('連絡事項');
+    expect(window.location.pathname).toBe(`/notes/${server.id}/edit`);
   });
 
   it('ほかの画面で続きを書いたら、戻った原稿にもその結果を反映する', async () => {

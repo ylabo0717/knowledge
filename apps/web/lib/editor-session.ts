@@ -100,6 +100,17 @@ const writtenAs = (state: AutosaveState) => {
   );
 };
 
+/**
+ * 作成を待つ間に離れても「戻る」で同じ原稿を開けるよう（newNoteAtEntry）、いまの履歴の項目に印を付ける。作成後に URL を替えると外れる（renameHere）。
+ * 印は、Next.js が同じ URL への移動（「書く」の押し直し）や読み直し（router.refresh）で項目を書き換えると消えるので、書く画面を描くたびに呼ぶ
+ */
+export function markNewNote({ state, newNoteMark }: EditorSession): void {
+  const { location, history } = window;
+  if (state.note.id !== null || location.pathname !== '/notes/new') return;
+  if (history.state?.knowledgeNewNote === newNoteMark) return;
+  history.replaceState({ ...history.state, knowledgeNewNote: newNoteMark }, '');
+}
+
 /** 作成の応答が来る前に離れた /notes/new の履歴に戻った。別の履歴や人には、作ったノートを出さない */
 export function newNoteAtEntry(writer: string, entry: unknown): EditorSession | null {
   if (!entry || typeof entry !== 'object' || !('knowledgeNewNote' in entry)) return null;
