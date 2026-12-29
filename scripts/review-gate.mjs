@@ -1,5 +1,5 @@
 /**
- * Claude Code が書いたものを、プルリクエストを出す前に見直すための関門。
+ * Claude Code と Codex からの push で見直しの記録を確かめる。
  * 見直しの種類と、どれをいつ通すかは下の REVIEWS に書く。
  * push の前の Git フック（lefthook.yml）から check を呼び、見直しの記録がなければ push を止める。
  * 見直しをせずに記録だけが付くことがあったので、記録には、ファイルごとに何を見てどうだったかを求める。
@@ -380,22 +380,31 @@ const wording = () => {
 const check = () => {
   // 人が手で push するときは対象にしない
   // biome-ignore lint/suspicious/noUndeclaredEnvVars: Turborepo のタスクではなく Git フックから呼ぶ
-  if (!process.env.CLAUDECODE) return 0;
+  const codex = process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID;
+  // biome-ignore lint/suspicious/noUndeclaredEnvVars: Turborepo のタスクではなく Git フックから呼ぶ
+  if (!codex && !process.env.CLAUDECODE) return 0;
   const branches = readFileSync(0, 'utf8')
     .split('\n')
     .map((line) => line.split(' ').slice(-3)) // 先頭の欄（送り元の式）は空白を含むことがあるので、後ろから取る
     .filter(([commit, ref]) => ref?.startsWith('refs/heads/') && !/^0+$/.test(commit))
     .map(([commit, ref]) => ({ commit, branch: ref.slice('refs/heads/'.length) }));
+  // Claude Code は PR 作成前の見直しを必須とし、作成後の修正は PR の自動レビューに任せる。
+  // Codex は修正のたびに手元の見直しの記録を残すため、PR 作成後も免除しない。
   const missing = Object.entries(REVIEWS).filter(([name]) =>
     branches.some(
       ({ commit, branch }) =>
-        unreviewed(name, filesToReview(name, commit)).length > 0 && !hasOpenPull(branch),
+        unreviewed(name, filesToReview(name, commit)).length > 0 && (codex || !hasOpenPull(branch)),
     ),
   );
   if (missing.length === 0) return 0;
   console.error(
     [
-      ...missing.flatMap(([, { steps }]) => steps),
+      ...(codex
+        ? [
+            `見直しの記録がないので、push を止めました（${missing.map(([name]) => name).join('、')}）。`,
+            'AGENTS.md の「コミット後の見直し」に従って確認し、結果を記録してください。',
+          ]
+        : missing.flatMap(([, { steps }]) => steps)),
       'コードを直すと、それまでのコードの見直しの記録は無効になる。直した所を前の見直しの観点でも確かめて、記録し直すこと。',
       '見直しをせずに記録したり、--no-verify でフックを飛ばしたりしないこと。',
     ].join('\n'),
