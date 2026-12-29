@@ -38,8 +38,23 @@ export interface FusedRank {
   semantic: number | null;
 }
 
-/** 順位の得点。その経路の候補になければ 0 */
-const scoreOf = (rank: number | null) => (rank === null ? 0 : 1 / (RRF_K + rank));
+/** 両方で見つかれば 1/f + 1/s を通分する。片方だけならその経路の逆数を使う */
+function scoreOf({ fulltext, semantic }: FusedRank) {
+  const f = fulltext === null ? 0 : RRF_K + fulltext;
+  const s = semantic === null ? 0 : RRF_K + semantic;
+  if (f === 0 || s === 0) return { numerator: 1, denominator: f + s };
+  return { numerator: f + s, denominator: f * s };
+}
+
+/**
+ * 1/72 + 1/88 と 1/99 + 1/66 のように、同点でも小数で足すと差が出るので整数のまま比べる。
+ * 各経路が 50 件までなら、交差積は最大でも 220 × 110² で整数の精度に収まる
+ */
+function byScore(a: FusedRank, b: FusedRank) {
+  const left = scoreOf(a);
+  const right = scoreOf(b);
+  return right.numerator * left.denominator - left.numerator * right.denominator;
+}
 
 /** 順位の小さいものを先にする。候補になければ後ろ */
 const byRank = (a: number | null, b: number | null) =>
@@ -49,8 +64,6 @@ const byRank = (a: number | null, b: number | null) =>
  * 全文検索と意味検索のノートの並び（どちらもよいものから順で、同じノートは 1 度だけ）を RRF で 1 つにする。
  * 全文検索の並びは、索引が古いとしたノートを後ろにしている。意味検索の並びは近さだけの順なので、ここで少し後ろにしてから順位を付ける。
  * 得点は経路ごとの 1/(RRF_K + 順位) の和で、大きい順。同じ得点なら全文の順位、意味の順位、ノートの ID の順で決める。
- * 各経路の候補の数（HYBRID_CANDIDATES）までの得点は、分母の組が違えば和も違うので、同じ得点になるのは経路を入れ替えた組だけ
- * （小数の丸めで順が入れ替わらない）
  */
 export function fuseRankings(
   fulltext: readonly string[],
@@ -71,10 +84,9 @@ export function fuseRankings(
   demoteOutdated(semantic).forEach(({ noteId }, i) => {
     rankOf(noteId).semantic = i + 1;
   });
-  const score = (rank: FusedRank) => scoreOf(rank.fulltext) + scoreOf(rank.semantic);
   return [...ranks.values()].toSorted(
     (a, b) =>
-      score(b) - score(a) ||
+      byScore(a, b) ||
       byRank(a.fulltext, b.fulltext) ||
       byRank(a.semantic, b.semantic) ||
       (a.noteId < b.noteId ? -1 : a.noteId > b.noteId ? 1 : 0),
