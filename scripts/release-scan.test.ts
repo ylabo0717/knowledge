@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { fixable, imagesOf, isOwn, summarize } from './release-scan.mjs';
+import { fixable, imagesOf, isOwn, summarize, verifiedImages } from './release-scan.mjs';
 
 const vulnerability = (Severity: string, FixedVersion?: string) => ({
   VulnerabilityID: 'CVE-2026-1',
@@ -22,6 +22,15 @@ it('compose.yaml のイメージを、重ねずにすべて調べる', () => {
     'knowledge-worker',
   ]);
   expect(images.map((image) => image.split(':')[0])).toContain('caddy');
+});
+
+it('登録した候補と照合してから検査する。重複する参照は一つにまとめる', () => {
+  const image = 'ghcr.io/ylabo0717/knowledge-api:1.2.0@sha256:a';
+  const compose = `  image: ${image}\n  image: caddy:2@sha256:c\n  image: ${image}\n`;
+  expect(verifiedImages(compose, image)).toEqual([image, 'caddy:2@sha256:c']);
+  expect(() => verifiedImages(compose, image.replace('sha256:a', 'sha256:other'))).toThrow();
+  expect(() => verifiedImages(compose, '')).toThrow();
+  expect(() => verifiedImages('', image)).toThrow();
 });
 
 it('直した版の出ている、重大な脆弱性だけを数える', () => {
