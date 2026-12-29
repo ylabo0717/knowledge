@@ -15,12 +15,18 @@ const lost: AutosaveEvent[] = [...sending, { type: 'failed', unknown: true, mess
 const first = note(0, '初稿');
 const second = { ...note(0, '初稿'), id: 'n10' };
 
-const editPages = { n1: '/notes/n1/edit', n10: '/notes/n10/edit' };
+const uuid = '12345678-1234-4567-89ab-123456789abc';
+const editPages = {
+  [uuid]: '/notes/12345678-1234-4567-89ab-123456789abc/edit',
+  n1: '/notes/n1/edit',
+  n10: '/notes/n10/edit',
+};
 const stages: [name: string, events: AutosaveEvent[], created: keyof typeof editPages | null][] = [
   ['開いた直後', [], null],
   ['作成中', sending, null],
   ['応答を失った', lost, null],
   ['最初のノートを作成', [...sending, { type: 'created', current: first }], 'n1'],
+  ['UUID のノートを作成', [...sending, { type: 'created', current: { ...first, id: uuid } }], uuid],
   ['次のノートを作成', [...sending, { type: 'created', current: second }], 'n10'],
   ['再送して作成を確認', [...lost, save, { type: 'created', current: first }], 'n1'],
   [
@@ -34,6 +40,8 @@ const stages: [name: string, events: AutosaveEvent[], created: keyof typeof edit
 const pages = [
   { path: '/notes/new', editing: null },
   { path: '/notes', editing: null },
+  { path: `/notes/${uuid}`, editing: null },
+  { path: editPages[uuid], editing: uuid },
   { path: '/notes/n1', editing: null },
   { path: '/notes/n10', editing: null },
   { path: '/notes/n1/edit', editing: 'n1' },
