@@ -2144,13 +2144,13 @@ export type CommentEdit = Pick<NewComment, 'body' | 'html' | 'mentionedUserIds' 
 export type CommentEditResult =
   { kind: 'edited'; comment: StoredComment } | { kind: 'changed'; current: StoredComment };
 
+/** 本文の先頭だけのコメント */
+export type CommentHead = Omit<StoredComment, 'html'>;
+
 /**
  * コメントと、コメントへのいいねの保存。書いた人は users から引く。
  * 書いてよいかはノートの公開範囲で決まるので、書く前にノートのモジュールで確かめる
  */
-/** 本文の先頭だけのコメント */
-export type CommentHead = Omit<StoredComment, 'html'>;
-
 export interface CommentRepository {
   // add・edit で本文を書き込むときは、その本文の添付の未使用日時を同じトランザクションで消す（AttachmentRepository.deleteUnused）。
   /**

@@ -150,24 +150,33 @@ export function seenComment(
   return comment.deletedAt === null ? liveComment(comment, viewer, likes) : deletedMark(comment);
 }
 
+/** 返信を、返信先の ID ごとにまとめる。並びは変えない */
+function repliesByParent<T extends { parentId: string | null }>(
+  items: readonly T[],
+): Map<string, T[]> {
+  const byParent = new Map<string, T[]>();
+  for (const item of items) {
+    if (item.parentId === null) continue;
+    const siblings = byParent.get(item.parentId);
+    if (siblings) siblings.push(item);
+    else byParent.set(item.parentId, [item]);
+  }
+  return byParent;
+}
+
 /**
  * 一覧の 1 ページに入れるコメント。並びは、返信でないコメントの後ろにその返信を続けたもの（places はどれも古い順）。
  * 一覧に出さないもの（削除した返信と、削除していない返信のない削除したコメント）は数えずに、after の次から limit 件まで、
  * 大きさの合計が maxSize を超えないところまで入れる。1 件で超えるコメントも読めるよう、1 件は必ず入れる。
- * 返信の途中から始まるページには、どのコメントへの返信か分かるよう、返信先も先頭に入れる。
+ * 返信の途中から始まるページには、どのコメントへの返信か分かるよう、返信先も先頭に入れる。返信先は数えない
+ * （大きさに数えると、長いコメントへの返信が 1 ページに 1 件ずつになる）。
  * after のコメントは、前のページを読んだあとに削除されていてもよい（行は残る）。places になければ null
  */
 export function commentPage(
   places: readonly CommentPlace[],
   { after, limit, maxSize }: { after: string | null; limit: number; maxSize: number },
 ): { ids: string[]; next: string | null; count: number } | null {
-  const repliesOf = new Map<string, CommentPlace[]>();
-  for (const place of places) {
-    if (place.parentId === null) continue;
-    const siblings = repliesOf.get(place.parentId);
-    if (siblings) siblings.push(place);
-    else repliesOf.set(place.parentId, [place]);
-  }
+  const repliesOf = repliesByParent(places);
   const tops = places.filter((p) => p.parentId === null);
   const ordered = tops.flatMap((top) => {
     const replies = repliesOf.get(top.id) ?? [];
@@ -180,15 +189,16 @@ export function commentPage(
   const first = rest[0];
   const parent = first !== undefined && first.id !== first.top.id ? [first.top] : [];
   const page: CommentPlace[] = [];
-  let size = parent[0]?.size ?? 0;
+  let size = 0;
   for (const place of rest) {
     size += place.size;
     if (page.length === limit || (page.length > 0 && size > maxSize)) break;
     page.push(place);
   }
+  const ids = [...parent, ...page].map((p) => p.id);
   return {
-    ids: [...parent, ...page].map((p) => p.id),
-    next: page.length < rest.length ? (page.at(-1)?.id ?? null) : null,
+    ids,
+    next: page.length < rest.length ? (ids.at(-1) ?? null) : null,
     count: places.filter((p) => !p.deleted).length,
   };
 }
@@ -204,16 +214,10 @@ export function commentThreads(
   likes: ReadonlyMap<string, LikeState>,
 ): CommentThread[] {
   const live = (c: StoredComment) => liveComment(c, viewer, likes.get(c.id) ?? NO_LIKES);
-  const replies = new Map<string, LiveComment[]>();
-  for (const c of comments) {
-    if (c.parentId === null || c.deletedAt !== null) continue;
-    const siblings = replies.get(c.parentId) ?? [];
-    siblings.push(live(c));
-    replies.set(c.parentId, siblings);
-  }
+  const replies = repliesByParent(comments.filter((c) => c.deletedAt === null));
   return comments.flatMap((c): CommentThread[] => {
     if (c.parentId !== null) return [];
-    const own = replies.get(c.id) ?? [];
+    const own = (replies.get(c.id) ?? []).map(live);
     if (c.deletedAt === null) return [{ ...live(c), replies: own }];
     const [first, ...rest] = own;
     if (first === undefined) return [];

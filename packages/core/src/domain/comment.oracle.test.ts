@@ -127,7 +127,7 @@ oracleProperty({
   owns: ['src/domain/comment.ts#commentPage'],
   law: {
     statement:
-      'どこから読んでも、出すべき続きのコメントを抜かさず、決めた件数と大きさまで詰めて返す。続きがあれば、最後のコメントを次の位置にする。返信から始まるページには返信先を添える。件数はどのページでも全体の数。',
+      'どこから読んでも、出すべき続きのコメントを抜かさず、決めた件数と大きさまで詰めて返す。続きがあれば、最後のコメントを次の位置にする。返信から始まるページには返信先を添え、大きさには数えない。件数はどのページでも全体の数。',
     authority: 'GET /notes/{id}/comments の説明と、2026-12-30 の依頼「計測で重かった 8 件も直す」',
     limits:
       'コメントと返信を合わせて 4 件まで。1 件の大きさは 3 通り。ほかの件数は同じ形のくり返しとみなす。',
@@ -177,7 +177,7 @@ oracleProperty({
       const ids = result.ids.map(Number);
       const page = ids.slice(parent.length);
       if (`${ids.slice(0, parent.length)}` !== `${parent}`) return wrong('返信先を添える');
-      const total = (list: number[]) => [...parent, ...list].reduce((sum, i) => sum + sizeOf(i), 0);
+      const total = (list: number[]) => list.reduce((sum, i) => sum + sizeOf(i), 0);
       const fits = (list: number[]) =>
         list.length <= limit && (list.length <= 1 || total(list) <= MAX_SIZE);
       const longer = rest.slice(0, page.length + 1);

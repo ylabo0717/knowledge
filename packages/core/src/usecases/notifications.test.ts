@@ -198,11 +198,6 @@ function setup() {
   const coEditors = new Map<string, string[]>();
   const comments = new Map<string, StoredComment>();
   /** 公開中の版の書き出し */
-  const findNamedDraft = async (id: string) => {
-    const draft = drafts.get(id);
-    if (draft === undefined) return null;
-    return { ...draft, coEditors: (coEditors.get(id) ?? []).map(person) };
-  };
   const excerpts = new Map<string, string>();
   const users = new Map<string, User>(
     ['alice', 'bob', 'carol'].map((id) => [id, user(id)] as const),
@@ -241,8 +236,11 @@ function setup() {
       findRevision: async (id: string) => ({
         author: person(writers.get(id) ?? notes.get(id)?.owner.id ?? ''),
       }),
-      findDraft: findNamedDraft,
-      findDraftHead: findNamedDraft,
+      findDraftHead: async (id: string) => {
+        const draft = drafts.get(id);
+        if (draft === undefined) return null;
+        return { ...draft, coEditors: (coEditors.get(id) ?? []).map(person) };
+      },
     } as unknown as NoteRepository,
     comments: {
       findById: async (id: string) => comments.get(id) ?? null,

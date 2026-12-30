@@ -237,7 +237,7 @@ export async function notifyReaders(deps: NotifyDeps, noteId: string): Promise<v
  * 選ばれた人は公開する前の下書きも書けるので、まだ公開していないノートでも知らせる
  */
 export async function notifyCoEditors(deps: NotifyDeps, noteId: string): Promise<void> {
-  const draft = await deps.notes.findDraft(noteId);
+  const draft = await deps.notes.findDraftHead(noteId);
   if (draft === null || draft.deletedAt !== null) return;
   await notifyNamed(
     deps,
