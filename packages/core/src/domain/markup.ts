@@ -285,11 +285,12 @@ function markRanges(body: string, range: BodyRange, markup: Markup): BodyRange[]
   const openings = markup.openings.filter((opening) => overlaps(opening, range));
   const ranges: BodyRange[] = [...hidden, ...openings];
   // 正規表現の ^ は読み始めも行の頭とみなすので、行の頭の記号は、range が行の途中から始まっても行の頭から読んで見分ける。
-  // 行の頭が LINE_START_REACH_MAX より前なら、そこの記号は range まで続かないとみなす
+  // 行の頭が LINE_START_REACH_MAX より前なら、そこの記号は range まで続かないとみなし、次の行から見分ける
+  const startsLine = (at: number) => at === 0 || body[at - 1] === '\n' || body[at - 1] === '\r';
   const farthest = Math.max(0, range.start - LINE_START_REACH_MAX);
   let lineStart = range.start;
-  while (lineStart > farthest && body[lineStart - 1] !== '\n' && body[lineStart - 1] !== '\r')
-    lineStart--;
+  while (lineStart > farthest && !startsLine(lineStart)) lineStart--;
+  while (lineStart < range.end && !startsLine(lineStart)) lineStart++;
   // コードの中は書いたまま画面に出るので、囲む印と、ブロックを囲む引用の印だけを外す
   for (const { start, end, inside, quotes } of blocks) {
     ranges.push({ start, end: inside.start }, { start: inside.end, end });

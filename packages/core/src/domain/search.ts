@@ -511,7 +511,7 @@ const firstOf = (found: readonly BodyRange[]) =>
 
 /**
  * 抜粋を作るために、一致の前と後ろで記号を外す長さの目安の上限。記号ばかりが続く本文で、結果の 1 件ごとに本文全体を読み直さないようにする。
- * 記号がこれより長く続けば、その先の文字は抜粋に入れない
+ * 記号がこれより長く続けば、その先の文字は抜粋に入れず、切ったところとして「…」を付ける
  */
 const STRIP_REACH_MAX = 50_000;
 
@@ -550,7 +550,10 @@ function excerptAt(
     const end = Math.min(within.end, lineAround(body, to).end, pairStart(body, to + reach));
     const plain = plainRange(body, { start, end }, at, found, markup);
     if (reach === STRIP_REACH_MAX || reaches(plain, start === within.start, end === within.end)) {
-      return cutAround(plain.text, plain.at);
+      return cutAround(plain.text, plain.at, {
+        before: start > within.start,
+        after: end < within.end,
+      });
     }
   }
 }
@@ -565,9 +568,14 @@ const reaches = ({ text, at }: PlainText, fromStart: boolean, toEnd: boolean) =>
  * 切り出す（終わりに近ければ、本文の終わりまでで長さいっぱいになるよう前へずらす）。at が 0 なら本文の先頭から切り出す。
  * 切ったところには「…」を付け、書記素（組み合わせた絵文字、結合文字、サロゲートペア）の途中では切らない。
  * 長い本文でも、at の前後の切り出しに要るところだけを読む。ただし読み始めが並んだ国旗の中なら、対の組み方を決めるため、
- * 前に続く地域指示記号を並びの頭まで数える（並びの長さに比例する手間）
+ * 前に続く地域指示記号を並びの頭まで数える（並びの長さに比例する手間）。
+ * body が、もとの本文の途中から始まるか途中で終わるときは、unread の before か after を true にする（その端も切ったところとする）
  */
-function cutAround(body: string, at: number): string {
+function cutAround(
+  body: string,
+  at: number,
+  unread: { before: boolean; after: boolean } = { before: false, after: false },
+): string {
   // 両側に長さより 2 文字（本文の端で除く空白の 1 文字と、切ったと分かるための 1 文字）多く読めば、さらに外の文字は切り出しに入らない
   // 読み始めを国旗の途中にすると、そこから対を組み違える
   const from = flagStart(body, walk(body, at, EXCERPT_LENGTH + 2, -1));
@@ -621,5 +629,7 @@ function cutAround(body: string, at: number): string {
   // 来ても識別子の途中として外すため。後に合わせるのは、識別子の終わりに結合文字が続くと、外したあとの頭が書記素の途中になるため
   alignToGraphemes();
   end = Math.max(start, end);
-  return `${start > 0 ? '…' : ''}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`;
+  const cutBefore = start > 0 || unread.before;
+  const cutAfter = end < flat.length || unread.after;
+  return `${cutBefore ? '…' : ''}${flat.slice(start, end)}${cutAfter ? '…' : ''}`;
 }

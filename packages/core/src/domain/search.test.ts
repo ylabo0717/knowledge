@@ -47,8 +47,8 @@ const anchorOf = (n: ReturnType<typeof note>, text: string) =>
 describe('searchEvidence の抜粋', () => {
   it.each([
     [10_000, '遠い文 E104 の手順'],
-    // 上限より長く記号が続けば、その先は読まない
-    [300_000, 'E104 の手順'],
+    // 上限より長く記号が続けば、その先は読まず、切ったところに「…」を付ける
+    [300_000, '…E104 の手順'],
   ])('一致の前に画面に出ない文字が %i 文字続く本文', (length, expected) => {
     const body = `遠い文![](/${'a'.repeat(length)}) E104 の手順`;
     expect(excerptOf(body, 'E104')).toBe(expected);
@@ -81,8 +81,21 @@ describe('searchEvidence の抜粋', () => {
     const long = note(`${line('E104')}\n\n## 表\n\nE105 の表`, [h2('表')]);
     expect(searchEvidence(long, ['E104', 'E105'])).toMatchObject({
       matchedIn: 'sections',
-      excerpts: ['E104 の手順', 'E105 の表'],
+      excerpts: ['…E104 の手順', 'E105 の表'],
     });
+  });
+
+  it('一致の後ろで読むのを打ち切ったときも、「…」を付ける', () => {
+    expect(excerptOf(`E104 の手順![](/${'a'.repeat(300_000)}) 遠い文`, 'E104')).toBe(
+      'E104 の手順…',
+    );
+  });
+
+  it.each([
+    ['>', 200_000],
+    ['> ', 1_500],
+  ])('長い行の途中に続く %s は、行の頭の記号ではないので残す', (mark, count) => {
+    expect(excerptOf(`x${mark.repeat(count)} E104 の手順`, 'E104')).toMatch(/^…[> ]+E104 の手順$/);
   });
 
   it('短い本文は、空白と改行を 1 つの空白につめて全体を返す', () => {
