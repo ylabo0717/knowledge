@@ -4328,7 +4328,11 @@ export const contract = {
         UNAUTHORIZED: errors.UNAUTHORIZED,
         FORBIDDEN: errors.FORBIDDEN,
         NOT_FOUND: errors.NOT_FOUND,
-        DAILY_CONFLICT: { status: 409, message: '指定した日のメモに戻せません。' },
+        DAILY_CONFLICT: {
+          status: 409,
+          message:
+            'この日のメモに戻せませんでした。通常のノートとして戻すには、チェックを外してもう一度「戻す」を押してください。',
+        },
       })
       .input(
         z.object({

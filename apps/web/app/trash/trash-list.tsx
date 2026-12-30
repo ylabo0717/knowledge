@@ -169,10 +169,6 @@ function TrashItem({
       return;
     }
     setPending(false);
-    if (isDefinedError(result.error) && result.error.code === 'DAILY_CONFLICT') {
-      setError(t('dailyConflict'));
-      return;
-    }
     // 自分のゴミ箱にあったノートが見つからないのは、完全に削除されたとき
     const purged = isDefinedError(result.error) && result.error.code === 'NOT_FOUND';
     if (purged) rememberLeftTrash(note.id);

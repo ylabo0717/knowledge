@@ -1,5 +1,6 @@
 {
   "ApiErrors": {
+    "DAILY_CONFLICT": "Could not restore the daily note. Clear the checkbox and select Restore again to restore it as a regular note.",
     "EXPIRY_PASSED": "Choose a future end time or clear the field.",
     "UNAUTHORIZED": "Your session has expired. Log in again in another tab, then try again.",
     "RECENT_LOGIN_REQUIRED": "For security, confirm it's you before you do this. Log in again in another tab, then try again.",
@@ -1912,7 +1913,6 @@
   },
   "TrashList": {
     "daily": "Restore as the daily note for {date}",
-    "dailyConflict": "Could not restore the daily note. Clear the checkbox and select Restore again to restore it as a regular note.",
     "empty": "The trash is empty.",
     "failed": "Couldn't restore the note. Try again.",
     "purged": "This note was permanently deleted and can't be restored",
