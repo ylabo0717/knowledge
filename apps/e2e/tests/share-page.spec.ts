@@ -29,10 +29,10 @@ test('共有した資料の5ページ目を別の人が開ける。非公開に�
   expect(shared).toBe(new URL(`/attachments/${pdf.id}#pdf-page-5`, writer.url()).href);
   await reader.goto(shared);
   const fifth = reader.getByRole('img', { name: '5 / 7 ページ' });
-  await expect(fifth).toBeInViewport();
+  await expect(fifth).toBeInViewport({ ratio: 0.95 });
   const second = reader.getByRole('img', { name: '2 / 7 ページ' });
   await reader.goto(`/attachments/${pdf.id}#pdf-page-2`);
-  await expect(second).toBeInViewport();
+  await expect(second).toBeInViewport({ ratio: 0.95 });
   await expect
     .poll(() =>
       reader.evaluate(() => JSON.parse(sessionStorage.getItem('knowledge:pdf-pages') ?? '[]')),
@@ -40,10 +40,10 @@ test('共有した資料の5ページ目を別の人が開ける。非公開に�
     .toContainEqual({ id: pdf.id, page: 2 });
   await reader.goto(`/notes/${id}`);
   await reader.goto(`/attachments/${pdf.id}`);
-  await expect(second).toBeInViewport();
+  await expect(second).toBeInViewport({ ratio: 0.95 });
   await reader.goto(`/notes/${id}`);
   await reader.goto(shared);
-  await expect(fifth).toBeInViewport();
+  await expect(fifth).toBeInViewport({ ratio: 0.95 });
   await call(writer, 'PUT', `/notes/${id}/visibility`, {
     data: { visibility: 'private', publishedRevision: 1 },
   });
