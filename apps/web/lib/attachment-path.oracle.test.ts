@@ -33,7 +33,16 @@ oracleProperty({
   ],
 });
 
-const listings = [[], ['a'], ['b'], ['b', 'a'], null];
+const listings = [
+  '',
+  '[表](/files/a/a.csv)',
+  '/files/b/a.csv',
+  '参照 [**表**](/FILES/A/a.csv?x=1 "説明")',
+  null,
+  '/files/ab/a.csv',
+  undefined,
+  '/other/a/a.csv',
+];
 oracleProperty({
   id: 'attachment-return',
   owns: ['lib/attachment-path.ts#returnNote'],
@@ -41,23 +50,24 @@ oracleProperty({
     statement:
       '添付が読めても、参照元を読めない場合や現在の本文から外れた場合、元のノートへのリンクは出さない。',
     authority: '#342 N09',
-    limits: '出典なし、掲載中、別の添付、掲載終了、取得失敗。閲覧権限の変更は実画面でも確認。',
+    limits:
+      '出典なし、掲載中（強調・大文字・説明付きも含む）、別の添付、掲載終了、取得失敗。閲覧権限の変更は実画面でも確認。',
   },
   histories: [undefined, 'n', 'm'].flatMap((source) =>
-    listings.map((ids, index) => ({ source, ids, index })),
+    listings.map((markdown, index) => ({ source, markdown, index })),
   ),
   label: ({ source, index }) => [source, index].join('/'),
   model: ({ source, index }) => ({
     back: source && (index === 1 || index === 3) ? source : null,
     requested: source ? [source] : [],
   }),
-  driver: async ({ source, ids }, observe) => {
+  driver: async ({ source, markdown }, observe) => {
     const requested: string[] = [];
     try {
       const value = await returnNote('a', source, async (note) => {
         requested.push(note);
-        if (ids === null) throw new Error('取得できません');
-        return ids;
+        if (markdown === null) throw new Error('取得できません');
+        return markdown;
       });
       observe('閲覧', { back: value ?? null, requested });
     } catch (error) {

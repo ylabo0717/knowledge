@@ -10,9 +10,10 @@ export function attachmentPath(id: string, source?: string) {
 export async function returnNote(
   file: string,
   source: string | undefined,
-  listed: (id: string) => Promise<string[]>,
+  read: (id: string) => Promise<string | undefined>,
 ) {
   if (!source) return undefined;
-  const ids = await listed(source).catch(() => null);
-  return ids?.includes(file) ? source : undefined;
+  // 保存時の attachmentIdsIn と同様に、リンクの装飾を問わず本文中の /files/{ID}/ を調べる。
+  const markdown = await read(source).catch(() => undefined);
+  return markdown?.toLowerCase().includes(`/files/${file}/`) ? source : undefined;
 }

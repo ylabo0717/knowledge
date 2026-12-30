@@ -50,7 +50,10 @@ it('共有 URL から元のノートに戻れ、先頭だけの表示を知ら�
   api.text.mockResolvedValue({
     content: { status: 'read', text: 'item,qty', nextOffset: 8, truncated: false },
   });
-  api.note.mockResolvedValueOnce({ id: 'note-1', html: `<a href="/files/${id}/a.csv">表</a>` });
+  api.note.mockResolvedValueOnce({
+    id: 'note-1',
+    markdown: `参照 [**表**](/files/${id.toUpperCase()}/a.csv?x=1 "説明") を読む`,
+  });
   await open('note-1');
   expect(api.forPage.mock.calls[0]?.[0]).toBe(`/attachments/${id}?source=note-1`);
   expect(document.querySelector('a[href="/notes/note-1"]')?.textContent).toBe(ja.Attachment.source);
@@ -73,7 +76,7 @@ it.each([
 it('元のノートを読めなくなった場合や掲載をやめた場合も添付だけは開ける', async () => {
   api.note
     .mockRejectedValueOnce(new Error('not found'))
-    .mockResolvedValueOnce({ id: 'note-1', html: '<p>別の資料</p>' });
+    .mockResolvedValueOnce({ id: 'note-1', markdown: '別の資料' });
   for (let i = 0; i < 2; i++) {
     await open('note-1', 'pending');
     expect(document.querySelector('h1')?.textContent).toBe('a.csv');
