@@ -87,6 +87,13 @@ function setup(notes: Note[]) {
             (n.visibility === 'public' || n.owner.id === readableBy),
         )
         .map(({ body: _b, renderedHtml: _h, headings: _hs, deletedAt: _d, ...s }) => s),
+    async findLinkPreviews(ids: string[], readableBy: string) {
+      const rows = await repository.findSummaries(ids, readableBy);
+      return rows.map((note) => ({
+        note,
+        excerpt: notes.find((n) => n.id === note.id)?.body ?? null,
+      }));
+    },
   } as unknown as NoteRepository;
   let now = at;
   return {
@@ -139,6 +146,7 @@ describe('listBookmarks', () => {
       ['n-3', 2000],
       ['n-1', 0],
     ]);
+    expect(page.items.map((i) => i.excerpt)).toEqual(['本文', '本文']);
     // ブックマークは残す
     expect(s.rows).toHaveLength(3);
   });

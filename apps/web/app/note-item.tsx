@@ -51,6 +51,7 @@ export function NoteItem({
   followedRevision,
   listedTitle,
   bookmarked,
+  bookmarkExcerpt,
   mark,
   highlight,
   provisionalTitle = null,
@@ -68,6 +69,7 @@ export function NoteItem({
   followedRevision?: number | null;
   listedTitle?: string;
   bookmarked?: boolean;
+  bookmarkExcerpt?: string | null;
   mark?: ReactNode;
   /** 題の中で印を付ける語（検索の語） */
   highlight?: readonly string[];
@@ -91,6 +93,7 @@ export function NoteItem({
   const changedTitle = listedTitle !== undefined && listedTitle !== note.title;
   const at = feed?.at ?? note.updatedAt;
   const ai = aiLabel(note);
+  const excerpt = feed?.excerpt ?? bookmarkExcerpt;
   // まだ公開していないノートはブックマークできない（API が 404 を返す）ので、ボタンを出さない
   const bookmarkInitial = note.published ? bookmarked : undefined;
   return (
@@ -125,6 +128,9 @@ export function NoteItem({
               className={`${cardLink} wrap-anywhere font-bold text-lead leading-snug after:rounded-card ${heading.untitled && provisionalTitle !== null ? 'text-muted' : 'text-fg'}`}
             >
               {highlight ? <Highlighted text={heading.text} patterns={highlight} /> : heading.text}
+              {bookmarkExcerpt !== undefined && (
+                <span className="sr-only">{` #${note.number}`}</span>
+              )}
               {/* 書く画面に移ることは、見た目では「未公開」の印で分かる。読み上げではリンクの名前で伝える */}
               {!note.published && <span className="sr-only">{t('edit')}</span>}
             </Link>
@@ -226,10 +232,8 @@ export function NoteItem({
             )}
             {/* 書き出しは押すと題のリンクと同じく本文に移るので、題のリンクより下に置く。長ければ 2 行で切る。
             空白のない長い URL やログも折り返し、一覧のカードすべてを画面の外へ広げない */}
-            {feed?.excerpt && (
-              <p className="m-0 mt-1 line-clamp-2 wrap-anywhere text-meta text-fg">
-                {feed.excerpt}
-              </p>
+            {excerpt && (
+              <p className="m-0 mt-1 line-clamp-2 wrap-anywhere text-meta text-fg">{excerpt}</p>
             )}
             {/* 抜粋の文字を選べるよう、カード全体に広げた題のリンクより上に置く */}
             {children && <div className="relative">{children}</div>}

@@ -64,7 +64,7 @@ const api = {
       }),
     },
     bookmarks: async ({ sort }: { sort?: string }) => ({
-      items: [{ note: bookmarked }],
+      items: [{ note: bookmarked, excerpt: '甲 123円' }],
       nextCursor: sort === 'updated' ? 'next' : null,
     }),
     notes: {
@@ -198,6 +198,7 @@ it('ブックマークの一覧のカードに、ブックマークを外すボ�
 it('更新順のブックマークは続きでも検索でも更新順と保存範囲を保つ', async () => {
   const html = await htmlOf(<BookmarksPage searchParams={Promise.resolve({ sort: 'updated' })} />);
   expect(html).toContain('手順');
+  expect(html).toContain('甲 123円');
   expect(html).toContain('/bookmarks?sort=updated&amp;cursor=next');
   expect(html).toContain('name="sort" value="updated"');
   expect(html).toContain('name="scope" value="bookmarks"');

@@ -21,6 +21,8 @@ Select **Bookmarks** from the menu.
 1. Search only the notes you bookmarked. To filter by author, search for a name and select the author.
 2. Select a title to open the note. The most recently bookmarked notes come first. Select **Recently updated** to read the latest revisions first.
 
+You can distinguish notes with the same title by their numbers and the opening text. If no excerpt is available, check the note number.
+
 ## Check changes since you bookmarked a note
 
 The bookmark list shows the version available when you saved a note. When the note changes, look for “Updated” and compare it with the version you saved or last reviewed. If you cannot read the earlier version, open the title to check the current note.
