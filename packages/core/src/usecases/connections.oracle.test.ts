@@ -73,6 +73,8 @@ function setup(states: readonly State[]) {
   const index = [{ note: source, indexed: 1 }, ...targets];
   const listed = [source, ...targets.filter((t) => t.state !== '読めない').map((t) => t.note)];
   let bodiesRead = 0;
+  /** 索引に頼んだ件数 */
+  const asked = new Set<number>();
   const deps = {
     notes: {
       findById: async () => ({
@@ -107,6 +109,7 @@ function setup(states: readonly State[]) {
     },
     search: {
       findByErrorCode: async (q: { excluding: string[]; after?: SearchCursor; limit: number }) => {
+        asked.add(q.limit);
         const from =
           q.after === undefined ? 0 : index.findIndex((e) => e.note.id === q.after?.id) + 1;
         const rest = index.slice(from).filter(({ note }) => !q.excluding.includes(note.id));
@@ -127,7 +130,7 @@ function setup(states: readonly State[]) {
       },
     },
   };
-  return { deps: deps as unknown as ConnectionDeps, bodiesRead: () => bodiesRead };
+  return { deps: deps as unknown as ConnectionDeps, bodiesRead: () => bodiesRead, asked };
 }
 
 /** 約束から決める答え。リンク済みのノートは関係（relations）として先に数える */
@@ -136,22 +139,29 @@ function model({ states, limit }: Input) {
   const candidates = states.flatMap((state, i) =>
     state === '候補' || UNCONFIRMED.includes(state) ? [{ state, id: `相手${i}` }] : [],
   );
-  const picked = candidates.slice(0, Math.max(0, limit - linked));
+  const room = Math.max(0, limit - linked);
+  const picked = candidates.slice(0, room);
   return {
     suggestions: picked
       .filter(({ state }) => state === '候補')
       .map(({ id }) => ({ id, revision: 2, reasons: ['same_identifier'] })),
     truncated: linked + candidates.length > limit,
     bodiesRead: picked.length,
+    // 返せる件数と、残りがあるかを知るための 1 件
+    asked: [room + 1],
   };
 }
 
 oracleProperty({
   id: 'connection-candidates',
-  owns: ['src/usecases/connections.ts#findByCode', 'src/usecases/connections.ts#withReasons'],
+  owns: [
+    'src/usecases/connections.ts#listConnections',
+    'src/usecases/connections.ts#findByCode',
+    'src/usecases/connections.ts#withReasons',
+  ],
   law: {
     statement:
-      '索引に何がどの順に残っていても、同じコードのあるノートは、いま読めて索引の版が公開中の版と同じもので、まだリンクしていないものを索引の順に limit 件まで選び、理由を確かめられたものだけを返す。truncated もそのノートだけで数え、本文は選んだ候補の分だけ読む。',
+      '索引に何がどの順に残っていても、同じコードのあるノートは、いま読めて索引の版が公開中の版と同じもので、まだリンクしていないものを索引の順に limit 件まで選び、理由を確かめられたものだけを返す。truncated もそのノートだけで数え、本文は選んだ候補の分だけ読む。索引に頼むのは、返せる件数と、残りがあるかを知るための 1 件だけ。',
     authority: 'listConnections・findByCode・withReasons のコメント、connections.test.ts',
     limits:
       'コードは 1 つ、相手は 3 件まで。コードごとの並びのまとめ方は connection.test.ts で、索引の並びは接続口の共通テストで確かめる。',
@@ -174,6 +184,7 @@ oracleProperty({
               })),
               truncated: result.truncated,
               bodiesRead: s.bodiesRead(),
+              asked: [...s.asked],
             }
           : result,
       );

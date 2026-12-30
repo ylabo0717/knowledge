@@ -1309,7 +1309,7 @@ describe.skipIf(!baseUrl)('マイグレーション 0112（索引に古いかを
 });
 
 describe.skipIf(!baseUrl)('マイグレーション 0133（索引にエラーコードを写す）のデータの移行', () => {
-  it('いままでの索引の行に、題と本文のエラーコードを、大文字で重ねずに入れる。識別子の途中には見つけない', async () => {
+  it('いままでの索引の行に、題と本文のエラーコードを、大文字で重ねずに入れる。識別子の途中には見つけない。記号の間にあるものも落とさない', async () => {
     const long = '9'.repeat(64);
     await acrossMigration(
       132,
@@ -1320,8 +1320,8 @@ describe.skipIf(!baseUrl)('マイグレーション 0133（索引にエラーコ
             `err_42 と ERR_43。\nERR_42A XERR_44 a.ERR_45 ERR_46.1 ERR_${long} ERR_${long}9`,
           ],
           [
-            '画面に出ない',
-            '<!-- ERR_1\n\nERR_2 -->[手順](/files/ERR_3) <!-- ERR_4 --> ERR_5 ![図](/files/ERR_6)',
+            '記号の間',
+            '`<!--` で始める。ERR_1 が出たら `-->` で閉じる。条件[1](ERR_2 が出たとき)\n<!-- ERR_3 -->',
           ],
           ['コードなし', '本文'],
         ] as const) {
@@ -1339,7 +1339,7 @@ describe.skipIf(!baseUrl)('マイグレーション 0133（索引にエラーコ
         expect(new Map(rows.map((row) => [row.title, row.error_codes.toSorted()]))).toEqual(
           new Map([
             ['Err_42 の対処', ['ERR_42', 'ERR_43', `ERR_${long}`]],
-            ['画面に出ない', ['ERR_5']],
+            ['記号の間', ['ERR_1', 'ERR_2', 'ERR_3']],
             ['コードなし', []],
           ]),
         );
