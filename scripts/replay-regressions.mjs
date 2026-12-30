@@ -130,6 +130,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 371,
+    undoFirst: [441],
     fix: '250a519ce6213e27a2795b77183cceecc69ffa98',
     files: ['lib/search-display.ts'],
     test: 'lib/search-display.test.ts',
@@ -290,8 +291,14 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 398,
+    undoFirst: [440],
     fix: 'a4abc6abace69ac005063d7cd81d506ab8c35d3f',
-    files: ['app/notes/[id]/comments.tsx', 'app/notes/[id]/quote-comment.tsx', 'lib/body-quote.ts'],
+    files: [
+      'app/notes/[id]/comment-link.tsx',
+      'app/notes/[id]/comments.tsx',
+      'app/notes/[id]/quote-comment.tsx',
+      'lib/body-quote.ts',
+    ],
     test: 'app/notes/[id]/quote-comment.test.tsx',
     title: '同じ版で本文へ移れるときも、引用の横に節と列、版へのリンクを示す',
     failure: /^AssertionError: expected [\s\S]* to contain '案 A'/,
@@ -413,6 +420,7 @@ const cases = [
   {
     workspace: 'apps/api',
     pr: 411,
+    undoFirst: [438],
     fix: 'dce317eadeea4a064f895616e886581e5191f093',
     files: ['src/own-zip.ts'],
     test: 'src/own-zip.test.ts',
@@ -432,6 +440,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 414,
+    undoFirst: [440],
     fix: 'dcb54a06f9a6510af92bd21fec3e6c9835f86e7b',
     files: ['app/slides.tsx'],
     test: 'app/body-html.test.tsx',
@@ -484,11 +493,40 @@ const cases = [
     title: '検索を切り替えても選択中の原稿と確認した版を保ち、検索結果にない原稿も外せる',
     failure: /^Error: ノートの絞り込みがない/,
   },
+  {
+    workspace: 'apps/web',
+    pr: 439,
+    fix: '1b5b924811b541cd71ae8ad64e2055822808153f',
+    files: ['app/attachments/[id]/page.tsx'],
+    test: 'app/attachments/[id]/page.test.tsx',
+    title: '元のノートを読めなくなった場合や掲載をやめた場合も添付だけは開ける',
+    failure: /^AssertionError: expected <a .* to be null/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 440,
+    fix: '1420c26b5df2061791b2820307df87ef36d324b8',
+    files: ['app/slides.tsx'],
+    test: 'app/body-html.test.tsx',
+    title: '同じ表示名の資料を並べても、描き終えた5ページ目を選んだ枠から共有できる',
+    failure: /^Error: 「このページのリンクをコピー」がない/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 441,
+    fix: '303566c79a67efd1d0817c53906d3164ef76a177',
+    files: ['app/search/page.tsx'],
+    test: 'app/failed-sections.test.tsx',
+    title: '全角数字で0件なら、絞り込みを保って半角にした件数を選ぶ前に示す',
+    failure:
+      /^AssertionError: expected '半角の「162000」で検索' to be '半角の「162000」で検索（ノート 2 件）'/,
+  },
 ];
 
 // 再現例に含まれない後続修正も、取り消す対象は各例で指定したファイルに限る。
 const fixes = new Map(cases.map(({ pr, fix }) => [pr, fix]));
 fixes.set(381, '470d60499b988278d26a97fb4088d3f02eeba8b8');
+fixes.set(438, 'd2c9d153b66f66bae8ef677c39cec23075d974e4');
 
 const root = resolve(import.meta.dirname, '..');
 const git = (...args) => execFileSync('git', args, { cwd: root, maxBuffer: 64 * 1024 * 1024 });
