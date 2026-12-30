@@ -403,7 +403,7 @@ docker compose up -d
 docker compose restart caddy gotenberg otel-collector  # Caddyfile などの設定ファイルを読み直す
 ```
 
-停止時に `api` は処理中のリクエスト、`worker` は実行中のジョブ 1 件を最長約 1 分待つ。`migrate` が DB を更新すると両サービスが新しいイメージで起動する。
+停止時に `api` は処理中のリクエストが終わるまで最長 30 秒、`worker` は実行中のジョブ 1 件が終わるまで最長 60 秒待つ。`migrate` が DB を更新すると両サービスが新しいイメージで起動する。
 
 管理画面（`/admin`）の最下部に新しいバージョンが表示されることを確認する。knowledge から新しいリリースの通知は届かない。メールで受け取るには GitHub のリポジトリで「Watch」→「Custom」→「Releases」を選ぶ。
 

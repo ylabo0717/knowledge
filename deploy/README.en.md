@@ -403,7 +403,7 @@ docker compose up -d
 docker compose restart caddy gotenberg otel-collector  # Reload Caddyfile and other configuration files
 ```
 
-During shutdown, `api` and `worker` each wait up to about one minute. `api` waits for in-flight requests and `worker` waits for one running job. Once `migrate` updates the database, both services start with the new images.
+During shutdown, `api` waits up to 30 seconds for in-flight requests to finish. `worker` waits up to 60 seconds for one running job to finish. Once `migrate` updates the database, both services start with the new images.
 
 Verify that the new version appears at the very bottom of the admin dashboard (`/admin`). Notifications of new releases are not sent from knowledge. To receive via email, select "Watch" → "Custom" → "Releases" on the GitHub repository.
 
