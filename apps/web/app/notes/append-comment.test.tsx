@@ -66,6 +66,19 @@ it('削除した親を除き返信の Markdown を見せる。追加は直前の
   expect(view.state.doc.toString()).toBe('元の本文。');
 });
 
+it('続きのページのコメントも見せ、選んで追加できる', async () => {
+  const later = { ...reply, id: 'r2', body: '続きのページの返信' };
+  list.mockImplementation(async ({ cursor }: { cursor?: string }) =>
+    cursor === 'next'
+      ? { comments: [{ id: 'c2', deleted: true, replies: [later] }], nextCursor: null }
+      : { comments: [], nextCursor: 'next' },
+  );
+  await press('コメントから追記');
+  expect(dialog()?.textContent).toContain(later.body);
+  await press('本文の末尾に追加');
+  expect(view.state.doc.toString()).toBe('元の本文\n\n続きのページの返信');
+});
+
 it('開いてから消えたコメントは追加せず、一覧から外す', async () => {
   await press('コメントから追記');
   list.mockResolvedValue({ comments: [] });

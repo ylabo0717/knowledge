@@ -57,6 +57,7 @@ function setup(notes: Note[]) {
     create: unused,
     findById: async (id) => notes.find((n) => n.id === id) ?? null,
     findDraft: unused,
+    findDraftHead: unused,
     list: unused,
     findSummaries: unused,
     findLinkPreviews: unused,

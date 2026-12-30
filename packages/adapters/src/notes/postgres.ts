@@ -10,6 +10,7 @@ import {
   type Decided,
   type DiffStats,
   type DomainEvent,
+  type DraftHead,
   type DraftListPage,
   type DraftListQuery,
   type DraftState,
@@ -1037,6 +1038,18 @@ export class PostgresNoteRepository implements NoteRepository {
   async findDraft(id: string): Promise<NoteDraft | null> {
     if (!isUuid(id)) return null;
     return readDraft(this.db, id);
+  }
+
+  async findDraftHead(id: string): Promise<DraftHead | null> {
+    if (!isUuid(id)) return null;
+    const { title, ownerId, coEditors, deletedAt } = draftColumns;
+    const [row] = await this.db
+      .select({ id: notes.id, title, ownerId, coEditors, deletedAt })
+      .from(notes)
+      // 持ち主の列は使わないが、結合しないと共同編集者を読めない（peopleOf）
+      .innerJoin(users, eq(users.id, notes.ownerId))
+      .where(eq(notes.id, id));
+    return row ?? null;
   }
 
   async listDrafts(q: DraftListQuery): Promise<DraftListPage> {

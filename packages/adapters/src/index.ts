@@ -8,7 +8,6 @@ export { PostgresBookRepository } from './books/postgres.js';
 export { secretCipherFromEnv } from './cipher/aes.js';
 export { MemoryCommentRepository } from './comments/memory.js';
 export { PostgresCommentRepository } from './comments/postgres.js';
-export { commentVersion } from './comments/version.js';
 export { memorySemanticSearch } from './embedding/memory.js';
 export { semanticSearchFromEnv, TeiConnector } from './embedding/tei.js';
 export {

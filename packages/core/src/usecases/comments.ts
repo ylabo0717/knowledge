@@ -2,6 +2,7 @@ import {
   type CommentQuote,
   type CommentThread,
   canEditComment,
+  commentPage,
   commentThreads,
   type DeletedComment,
   isReplyTarget,
@@ -84,15 +85,50 @@ const likeStateOf = async (
   id: string,
 ): Promise<LikeState> => (await deps.comments.likesOf([id], viewer.userId)).get(id) ?? NO_LIKES;
 
-/** ノートのコメントの一覧（GET /notes/{id}/comments）。読めないノート（getNote が null）なら null */
+/**
+ * 一覧の 1 ページで返す本文と HTML の大きさの上限（バイト）。本文の長さにもコメントの数にも上限がないので、全部を 1 度に返すと、
+ * 長いコメントの多いノートを何人かが開いただけで、API のメモリーを使い切る
+ */
+const COMMENT_PAGE_SIZE = 4 * 1024 * 1024;
+
+export type ListCommentsResult =
+  | {
+      kind: 'listed';
+      threads: CommentThread[];
+      /** 続きを読むときの after。続きがなければ null */
+      next: string | null;
+      /** ほかのページのものも含む、削除していないコメントと返信の数 */
+      count: number;
+      /** CommentRepository.versionOf。先頭のページだけで、続きのページでは null */
+      version: string | null;
+    }
+  /** 読めないノート（getNote が null） */
+  | { kind: 'not_found' }
+  /** after が、このノートのコメントでない */
+  | { kind: 'invalid_after' };
+
+/**
+ * ノートのコメントの一覧（GET /notes/{id}/comments）の 1 ページ。返信には必ず返信先を添える（ページへの入れ方は commentPage）
+ */
 export async function listComments(
   deps: Pick<CommentDeps, 'comments' | 'notes'>,
   viewer: Viewer,
   noteId: string,
-): Promise<CommentThread[] | null> {
+  { after, limit }: { after: string | null; limit: number },
+): Promise<ListCommentsResult> {
   const note = await getNote(deps, viewer, noteId);
-  if (note === null) return null;
-  const comments = await deps.comments.listByNote(note.id);
+  if (note === null) return { kind: 'not_found' };
+  // 数より先に読む。間にコメントが増えても、数と合わない古い値が残り、公開範囲の変更の照合で断られる。
+  // 逆にすると、数に入れずに見せたコメントまで、確かめたことになる
+  const version = after === null ? await deps.comments.versionOf(note.id) : null;
+  const page = commentPage(await deps.comments.listPlaces(note.id), {
+    after,
+    limit,
+    maxSize: COMMENT_PAGE_SIZE,
+  });
+  if (page === null) return { kind: 'invalid_after' };
+  const found = new Map((await deps.comments.findMany(page.ids)).map((c) => [c.id, c]));
+  const comments = page.ids.flatMap((id) => found.get(id) ?? []);
   const [seen, likes] = await Promise.all([
     withoutUnseenContext(deps, viewer, note.id, comments),
     deps.comments.likesOf(
@@ -100,7 +136,8 @@ export async function listComments(
       viewer.userId,
     ),
   ]);
-  return commentThreads(seen, viewer, likes);
+  const { next, count } = page;
+  return { kind: 'listed', threads: commentThreads(seen, viewer, likes), next, count, version };
 }
 
 export type PostCommentResult =

@@ -314,6 +314,9 @@ export interface NoteDraft {
   updatedAt: Date;
 }
 
+/** 下書きの題と、下書きを読める人（canReadDraft）を決めるもの */
+export type DraftHead = Pick<NoteDraft, 'id' | 'title' | 'ownerId' | 'coEditors' | 'deletedAt'>;
+
 /** 題のない下書きの仮見出しの長さの上限（文字数）。切ったところに付ける「…」は数えない */
 export const PROVISIONAL_TITLE_MAX_LENGTH = 30;
 

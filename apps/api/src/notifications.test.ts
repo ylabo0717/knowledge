@@ -677,6 +677,22 @@ describe('GET /notifications', () => {
     await s.notify({ recipientId: alice.id, kind: 'comment', noteId, actorId: bob.id, commentId });
     expect((await s.list(alice.auth)).items[0]?.excerpt).toBe(`${'🎉'.repeat(120)}…`);
   });
+
+  it('コメントは先頭だけを読む。読まなかった続きがあれば、読んだ所が短くても「…」を付ける', async () => {
+    const s = setup();
+    const [alice, bob] = [s.user('alice'), s.user('bob')];
+    const noteId = await s.publish(alice.auth, '手順');
+    const excerptOf = async (body: string) => {
+      const commentId = await s.comment(bob.auth, noteId, body);
+      const to = { recipientId: alice.id, noteId, actorId: bob.id, commentId };
+      await s.notify({ ...to, kind: 'comment' });
+      return (await s.list(alice.auth)).items.find((i) => i.commentId === commentId)?.excerpt;
+    };
+    expect(await excerptOf(`初め${'\n'.repeat(1997)}終`)).toBe('初め 終');
+    // 1 文字だけ多いときも、読まなかったことにした終わりの文字を出さない
+    expect(await excerptOf(`初め${'\n'.repeat(1998)}終`)).toBe('初め…');
+    expect(await excerptOf(`初め${'\n'.repeat(2100)}終`)).toBe('初め…');
+  });
 });
 
 describe('GET /notifications/count', () => {
