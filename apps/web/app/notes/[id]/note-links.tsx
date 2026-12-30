@@ -7,7 +7,7 @@ import { revisionPagePath } from '../../../lib/revision-display';
 import { alert } from '../../styles';
 import { useCopyLink } from './comment-link';
 
-/** 改訂後も同じ原文を開けるよう、版はコピー時に取り直さず、画面に出した本文から受け取る。 */
+/** 表示中の原文を指すため、版はコピー時に取り直さず、画面に出した本文から受け取る。 */
 export function NoteLinks({ id, revision }: { id: string; revision: number }) {
   const t = useTranslations('Like');
   const feedback = useTranslations('HeadingLinks');

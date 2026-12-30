@@ -1,5 +1,5 @@
 import type { Locator, Page, Route } from '@playwright/test';
-import { attachHtml, call, PDF, published } from './awkward-data.ts';
+import { attachHtml, call, draft, PDF, published } from './awkward-data.ts';
 import { overflowing, overflowingPanels } from './layout.ts';
 import { expect, signUpToTop, test, unique } from './people.ts';
 
@@ -1214,4 +1214,43 @@ test('版の全文は当時の原文を保ち、後継を非公開にしたら�
   await expect(article.locator(`a[href="/notes/${successor}"]`)).toHaveCount(0);
   await article.getByRole('link', { name: '現在のノートを開く' }).click();
   await expect(reader).toHaveURL(`/notes/${id}`);
+});
+
+test('指定した人だけの全文リンクは、改訂後に閲覧だけの人が開けなくなることを選ぶ前に知らせる', async ({
+  writer,
+  reader,
+}) => {
+  const { handle } = await call<{ handle: string }>(reader, 'GET', '/me');
+  const first = await draft(writer, { title: '限定の見積', markdown: '当初の金額' });
+  const path = `/notes/${first.id}`;
+  const audience = { visibility: 'restricted', readers: [handle] };
+  await call(writer, 'POST', `${path}/publish`, {
+    headers: { 'If-Match': String(first.version) },
+    data: { visibility: first.visibility, publishedRevision: null, audience },
+  });
+  await reader.setViewportSize({ width: 390, height: 844 });
+  await reader.goto(path);
+  await reader.getByRole('button', { name: 'ノートのリンクをコピー' }).click();
+  const panel = reader.getByRole('dialog', { name: 'ノートのリンクをコピー' });
+  await expect(panel).toContainText('閲覧だけの人は以前のバージョンを開けません');
+  await expect(
+    panel.getByRole('button', { name: 'バージョン 1 の全文へのリンクをコピー' }),
+  ).toBeVisible();
+  const full = `${path}/revisions/1?view=full`;
+  await reader.goto(full);
+  await expect(reader.getByRole('article').locator('pre')).toHaveText('当初の金額');
+  const current = await call<{ version: number }>(writer, 'GET', `${path}/draft`);
+  const changed = await call<{ version: number }>(writer, 'PATCH', path, {
+    data: { markdown: '改訂後の金額' },
+    headers: { 'If-Match': String(current.version) },
+  });
+  await call(writer, 'POST', `${path}/publish`, {
+    data: { ...audience, publishedRevision: 1 },
+    headers: { 'If-Match': String(changed.version) },
+  });
+  await reader.reload();
+  await expect(reader.getByText('ページが見つかりません', { exact: true }).first()).toBeVisible();
+  expect(await reader.content()).not.toContain('当初の金額');
+  await reader.goto(path);
+  await expect(reader.getByText('改訂後の金額', { exact: true }).first()).toBeVisible();
 });

@@ -1023,7 +1023,7 @@
     "comments": "Comments",
     "copyLatest": "Copy link to the latest version",
     "copyFull": "Copy link to the full text of version {revision}",
-    "copyGuide": "To keep the original text after an update, choose the full text of the version shown here.",
+    "copyGuide": "The full-text link opens the version shown here. If you publish an update for specific people only, readers without editing access can no longer open earlier versions.",
     "copyLink": "Copy note link",
     "count": "{count, plural, one {# like} other {# likes}}",
     "failed": "Couldn't add your like. Check your connection and try again.",
