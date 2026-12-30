@@ -1,5 +1,6 @@
 import { CompletionContext, startCompletion } from '@codemirror/autocomplete';
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
+import { vi } from 'vitest';
 import { jaNoteWords, wordsIn } from '../i18n/testing';
 import { ownTemplateSource, retrySelection } from './own-templates';
 import { stateOf } from './testing/marked-state';
@@ -232,6 +233,21 @@ const second = [
   { id: 'c', title: '議事録' },
 ];
 const searches = [
+  { name: '絞り込みなし', query: '', pages: [first], requests: 1, labels: ['ひな形：見積書'] },
+  {
+    name: '英語で追加',
+    query: 'Template',
+    pages: [first],
+    requests: 1,
+    labels: ['ひな形：見積書', '自分のひな形を作成'],
+  },
+  {
+    name: '末尾で追加',
+    query: 'ひな形',
+    pages: [first, second],
+    requests: 2,
+    labels: ['ひな形：見積書', 'ひな形：離島見積', 'ひな形：議事録', '自分のひな形を作成'],
+  },
   {
     name: '追加',
     query: 'ひな形',
@@ -392,6 +408,57 @@ oracleProperty({
       law: '表示と送信',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: { ...(o.value as object), 候補: ['ひな形：見積書'] } })),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'template-create',
+  owns: ['lib/own-templates.ts#createTemplate'],
+  law: {
+    statement:
+      'ひな形を作るときは、打った命令だけを取り除き、以前の警告を消し、ひな形のタグを付けて新規画面を別のタブで開く。',
+    authority: 'GitHub #350 P13',
+    limits: '未登録・登録済みの2通り。実際のタブとタグの表示はブラウザーで確認。',
+  },
+  histories: [0, 1],
+  label: (count) => String(count),
+  model: () => ({
+    本文: '前\n',
+    通知: [[null]],
+    候補: 'タグ「ひな形」を付けた新しいノートを開く',
+    行き先: [['/notes/new?tag=ひな形', '_blank', 'noopener']],
+  }),
+  driver: async (count, observe) => {
+    const open = vi.fn();
+    vi.stubGlobal('window', { open });
+    try {
+      const { editor, report, option } = await pick(
+        '前\n/ひな形«»',
+        count ? [selected] : [],
+        undefined,
+        count,
+      );
+      observe('作成', {
+        本文: editor.state.doc.toString(),
+        通知: report.mock.calls,
+        候補: option.detail,
+        行き先: open.mock.calls.map(([path, ...rest]) => [decodeURIComponent(path), ...rest]),
+      });
+    } catch (error) {
+      observe('作成', String(error));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+  check: (_, trace, expected) => differs('作成', '登録の入口', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '選んでも新しいノートが開かない',
+      history: { enumerated: '1' },
+      law: '登録の入口',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), 行き先: [] } })),
     },
   ],
 });
