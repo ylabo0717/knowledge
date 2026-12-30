@@ -91,7 +91,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 367,
-    undoFirst: [388],
+    undoFirst: [393, 388],
     fix: '302e19e6dc70cb78d7a4bc6bfe5bd1352b719f52',
     files: ['lib/book-membership.ts'],
     test: 'lib/book-membership.test.ts',
@@ -210,6 +210,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 388,
+    undoFirst: [393],
     fix: '0deea8c819b59c3b600f81a6534d1959afb91b42',
     files: ['lib/book-membership.ts'],
     test: 'app/notes/[id]/add-to-book.test.tsx',
