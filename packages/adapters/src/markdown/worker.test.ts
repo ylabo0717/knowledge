@@ -194,7 +194,8 @@ describe('WorkerMarkdownRenderer', () => {
 });
 
 describe('WorkerMarkdownRenderer の上限', () => {
-  const setup = () => {
+  // 上限を超えた本文を断り、次へ進むことは worker.oracle.test.ts で確かめる
+  it('変換が終わらないあいだも、イベントループとほかの本文の変換は待たずに進む', async () => {
     const timers = new ManualTimers();
     const renderer = new WorkerMarkdownRenderer({
       timeoutMs: 1000,
@@ -202,34 +203,6 @@ describe('WorkerMarkdownRenderer の上限', () => {
       timers,
       workerUrl: blockingWorker,
     });
-    return { timers, renderer };
-  };
-
-  it('時間の上限までに変換しきれなければ null を返し、次の変換はふつうに返す', async () => {
-    const { timers, renderer } = setup();
-    try {
-      const heavy = renderer.render('BLOCK', noLinks);
-      await timers.armed();
-      timers.advance(1000);
-      expect(await heavy).toBeNull();
-      expect(await renderer.render('本文', noLinks)).toMatchObject({ links: [] });
-    } finally {
-      await renderer.close();
-    }
-  });
-
-  it('入れ子が深すぎて変換のスタックがあふれても null を返し、次の変換はふつうに返す', async () => {
-    const { renderer } = setup();
-    try {
-      expect(await renderer.render('OVERFLOW', noLinks)).toBeNull();
-      expect(await renderer.render('本文', noLinks)).toMatchObject({ links: [] });
-    } finally {
-      await renderer.close();
-    }
-  });
-
-  it('変換が終わらないあいだも、イベントループとほかの本文の変換は待たずに進む', async () => {
-    const { timers, renderer } = setup();
     try {
       let heavyDone = false;
       const heavy = renderer.render('BLOCK', noLinks).then((r) => {

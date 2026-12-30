@@ -279,6 +279,7 @@
     "nothingFollowed": "You aren’t following anyone or any tags. Muting a person or tag also unfollows them.",
     "findPeople": "Find people in “Following and muted” in Settings",
     "followingNone": "No notes from the tags and people you follow yet.",
+    "filteredCheck": "“Mark as seen” is unavailable while filtering to avoid marking hidden updates as seen. Select “Hide AI-generated notes” again to clear the filter.",
     "noneButAiGenerated": "No notes to show when AI-generated notes are hidden. <a>Show AI-generated notes too</a>",
     "feedRules": "What appears in the feed",
     "feedRulesIntro": "When you publish a note or change its visibility to Public, it appears in the feed if either of these applies. Small edits may not appear.",
@@ -1050,7 +1051,7 @@
     "enlargeNamed": "Enlarge “{alt}”",
     "enlargeNumbered": "Enlarge image {number}",
     "enlargeImage": "Enlarge image",
-    "enlargeFigure": "Enlarge figure",
+    "enlargeFigure": "Enlarge figure {number}",
     "image": "Image",
     "figure": "Figure",
     "codeNamed": "Code: {filename}",
@@ -1352,6 +1353,7 @@
     "aiReferences": "{aiReferences, plural, one {# AI reference} other {# AI references}}"
   },
   "BodyCards": {
+    "copyFigure": "{action} for figure {number}",
     "unavailableLink": "Unavailable. Search for “{name}”",
     "reviewLinks": "Links to check ({count})",
     "createNote": "Create note",
@@ -1576,6 +1578,7 @@
     },
     "compared": "Changes from version {revision} ({closed, select, yes {the last version you saved} other {what readers see now}})",
     "same": "The title, tags, emoji, AI generated setting, and body are the same as in the {closed, select, yes {saved version. There's nothing to save.} other {published version. There's nothing to publish.}}",
+    "removedTagNotice": "People who follow only a removed tag will no longer see this note in Following. To let them know about the change, publish a separate note with that tag.",
     "change": "{before} → {after}",
     "titleChange": "“{before}” → “{after}”",
     "body": "Body",

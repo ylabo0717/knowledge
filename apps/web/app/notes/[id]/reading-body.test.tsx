@@ -163,3 +163,20 @@ it('同じリンク内で代替テキストのない図も、見える番号と�
   expect(labels).toEqual(['1 枚目を拡大', '2 枚目を拡大']);
   expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(labels);
 });
+
+it('3点の図で、画像とソースのコピー、拡大の操作名がそれぞれの図を指す', async () => {
+  const html =
+    '<div class="mermaid"><svg></svg><div class="diagram-actions"><button class="diagram-copy" data-copy="image">画像をコピー</button><button class="diagram-copy" data-copy="source">ソースをコピー</button></div></div>';
+  await show(html.repeat(3));
+  expect(
+    [...document.querySelectorAll('.diagram-actions button')].map((b) =>
+      b.getAttribute('aria-label'),
+    ),
+  ).toEqual(
+    [1, 2, 3].flatMap((number) => [
+      `図 ${number} の画像をコピー`,
+      `図 ${number} のソースをコピー`,
+      `図 ${number} を拡大`,
+    ]),
+  );
+});

@@ -57,7 +57,11 @@ export function FigureZoom({
     >
       {target && (
         <DialogContent size="screen" finalFocus={() => target.trigger}>
-          <DialogTitle>{target.title}</DialogTitle>
+          <DialogTitle>
+            <span className="block max-h-[12dvh] overflow-auto overscroll-contain [overflow-wrap:anywhere]">
+              {target.title}
+            </span>
+          </DialogTitle>
           {/* 閉じると中身ごと消えるので、開くたびに倍率と送り位置は初めから */}
           <ZoomView target={target} />
         </DialogContent>
@@ -174,7 +178,11 @@ function ZoomView({ target }: { target: ZoomTarget }) {
             ))}
         </section>
         {target.caption && (
-          <figcaption className={`${hint} text-center`}>{target.caption}</figcaption>
+          <figcaption
+            className={`${hint} max-h-[12dvh] overflow-auto overscroll-contain text-center [overflow-wrap:anywhere]`}
+          >
+            {target.caption}
+          </figcaption>
         )}
       </figure>
       <div className={`${actions} items-center`}>
