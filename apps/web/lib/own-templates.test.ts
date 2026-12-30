@@ -71,6 +71,15 @@ describe('自分のひな形の候補（ownTemplateSource）', () => {
     );
   });
 
+  it('非公開のひな形を確定してから直すと、確定していない変更があると知らせる', async () => {
+    const { api } = apiWith([
+      { ...minutes, visibility: 'private', publishedRevision: 1, hasUnpublishedChanges: true },
+    ]);
+    expect((await complete(api, '/議事«»'))?.options[0]?.detail).toContain(
+      '下書きを挿入（確定していない変更あり）',
+    );
+  });
+
   it('1 つも登録していなければ、作り方への入口を出す', async () => {
     const { api } = apiWith([]);
     expect(labels(await complete(api, '/«»'))).toEqual(['自分のひな形を作成']);

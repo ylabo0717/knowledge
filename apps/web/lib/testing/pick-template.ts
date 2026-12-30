@@ -11,6 +11,7 @@ export function apiWith(
   templates: {
     id: string;
     title: string;
+    visibility?: 'public' | 'private' | 'restricted';
     version?: number;
     tags?: string[];
     provisionalTitle?: string | null;
@@ -23,6 +24,7 @@ export function apiWith(
   const list = vi.fn(async () => ({
     notes: templates.map((t) => ({
       updatedAt: '2026-12-01T00:00:00Z',
+      visibility: 'public',
       opening: null,
       publishedRevision: null,
       hasUnpublishedChanges: true,

@@ -92,6 +92,7 @@ oracleProperty({
 const prices = [
   {
     name: '未公開',
+    visibility: 'public',
     publishedRevision: null,
     hasUnpublishedChanges: true,
     amount: 50,
@@ -99,6 +100,7 @@ const prices = [
   },
   {
     name: '公開中',
+    visibility: 'public',
     publishedRevision: 1,
     hasUnpublishedChanges: false,
     amount: 60,
@@ -106,20 +108,37 @@ const prices = [
   },
   {
     name: '公開後の変更',
+    visibility: 'public',
     publishedRevision: 1,
     hasUnpublishedChanges: true,
     amount: 35,
     source: '下書きを挿入（未公開の変更あり）',
   },
-];
+  {
+    name: '非公開で確定後の変更',
+    visibility: 'private',
+    publishedRevision: 1,
+    hasUnpublishedChanges: true,
+    amount: 25,
+    source: '下書きを挿入（確定していない変更あり）',
+  },
+  {
+    name: '限定公開で変更',
+    visibility: 'restricted',
+    publishedRevision: 1,
+    hasUnpublishedChanges: true,
+    amount: 45,
+    source: '下書きを挿入（変更あり）',
+  },
+] as const;
 oracleProperty({
   id: 'template-preview',
   owns: ['lib/own-templates.ts#ownTemplateSource'],
   law: {
     statement:
-      '同名のひな形から案件を選ぶ前に、下書きの金額と未公開の変更を示す。選んだ下書きだけを入れ、版が変わったら入力を残す。',
+      '同名のひな形から案件を選ぶ前に、下書きの金額と公開範囲に応じた変更の案内を示す。選んだ下書きだけを入れ、版が変わったら入力を残す。',
     authority:
-      'GitHub #350 P09・P10 と GET /me/notes の opening、publishedRevision、hasUnpublishedChanges',
+      'GitHub #350 P09・P10 と GET /me/notes の opening、visibility、publishedRevision、hasUnpublishedChanges',
     limits:
       '公開時は60万円。書き出しに金額が含まれる下書き2件を並べる。画面幅や読み上げ名は実機で確かめる。',
   },
@@ -142,6 +161,7 @@ oracleProperty({
         title: '商談定例',
         tags: ['A社', 'ひな形'],
         version: 3,
+        visibility: price.visibility,
         publishedRevision: price.publishedRevision,
         hasUnpublishedChanges: price.hasUnpublishedChanges,
         opening: `見積は${price.amount}万円`,

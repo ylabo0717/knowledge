@@ -62,9 +62,10 @@ export function ownTemplateSource(
               .map((note) => {
                 const { text } = draftHeading(note, words);
                 // 同じ題でも案件と挿入する下書きを選ぶ前に見分けられるよう、一覧で表示を許された書き出しだけを使う。
+                // 一覧の readers は既読者数で、限定公開の共有相手の有無はわからない。限定公開では変更の有無だけを示す。
                 const source =
                   note.publishedRevision !== null && note.hasUnpublishedChanges
-                    ? t('template.changedDraft')
+                    ? t('template.changedDraft', { visibility: note.visibility })
                     : t('template.draft');
                 const tags = words.joinTags(note.tags.filter((tag) => tag !== TEMPLATE_TAG));
                 const updated = t('template.updated', {
