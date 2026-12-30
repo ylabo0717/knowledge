@@ -3087,7 +3087,7 @@
       },
       "login_disabled": {
         "name": "Disabled account notice",
-        "guide": "Sent instead of a code when someone with a disabled account requests a login code."
+        "guide": "Sent instead of a code when someone with a disabled account requests a login code, or when someone new tries to log in with an address that differs only after a plus sign."
       },
       "approval_request": {
         "name": "Approval request",
