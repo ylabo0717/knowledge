@@ -9,7 +9,12 @@ import { ClientMessages } from '../i18n/client-messages';
 import type { Words } from '../i18n/words';
 import type { MyFollows } from '../lib/api';
 import { findForPage, forPage, sectionForPage, serverApi } from '../lib/api-server';
-import { FEED_VIEW_COOKIE, parseFeedView, readableFeedRevisions } from '../lib/feed-rows';
+import {
+  FEED_VIEW_COOKIE,
+  parseFeedView,
+  readableFeedRevisions,
+  repeatedNoteIds,
+} from '../lib/feed-rows';
 import { guidePath } from '../lib/help';
 import {
   type HomeList,
@@ -266,7 +271,7 @@ async function PublishedNotes({
  * フィードに流れた公開（GET /feed）を届いた新しい順に。この端末に残した前回の確認位置（feed-check.tsx）との境目に線を引き、
  * 先頭のページの上に「ここまで確認」を出す。確認位置は利用者ごとなので、だれが見ているかも取る（取れなければ確認位置を示さない）。
  * 同じノートの掲載は、このページの中で線をまたがずに 1 枚にまとめ（feed-rows.tsx。並べ方は端末の Cookie で時系列に戻せる）、
- * 2 回以上並んだノートは、掲載のときの版へリンクしてよいかを版の一覧で確かめる（取れなければリンクしない）
+ * 旧版の掲載があるノートは、閲覧可能な版の一覧から当時の題を取り、読める旧版だけリンクする
  */
 async function Feed({ cursor, aiGenerated }: ListViewProps) {
   const t = await getTranslations('Home');
@@ -307,8 +312,8 @@ async function Feed({ cursor, aiGenerated }: ListViewProps) {
         )}
         {/* AI 生成を除いていれば、見せていない項目があるかもしれないので、先頭までを確認済みにさせない */}
         {!aiGenerated && <FeedCheckBar />}
-        {/* 並べ方を変えて見え方が変わるのは、同じノートが 2 回以上並ぶページ（readable にそのノートがある）だけ */}
-        {Object.keys(readable).length > 0 && <FeedViewSwitch initial={view} />}
+        {/* 並べ方を変えて見え方が変わるのは、同じノートが 2 回以上並ぶページだけ */}
+        {repeatedNoteIds(items).size > 0 && <FeedViewSwitch initial={view} />}
         <PagedList
           words={listWords(t, 'feed')}
           firstPath={pathAt()}

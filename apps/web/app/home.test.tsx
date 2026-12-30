@@ -41,6 +41,7 @@ const api = {
       nextCursor: null,
     })),
   },
+  revisions: { list: async () => ({ revisions: [{ number: 1, title: '前のタイトル' }] }) },
   feed: vi.fn(async (_query: { aiGenerated?: 'hide' }) => ({
     items: (state.noNotes ? [] : listed).map((item, at) => ({
       seq: 9 - at,
@@ -129,6 +130,21 @@ it('一覧の読み込み中も、最初のリンクで一覧にフォーカス�
   } finally {
     loading.mockRestore();
   }
+});
+
+it('フィードに旧版が1回だけ載っても並べ方は出さず、同じノートが2回並ぶと出す', async () => {
+  const [item] = (await api.feed({})).items;
+  if (!item) throw new Error('掲載がない');
+  const old = { ...item, publishedRevision: 2 };
+  api.feed.mockResolvedValueOnce({ items: [old], nextCursor: null });
+  const once = await home('feed');
+  expect(once).toContain('前のタイトル');
+  expect(once).not.toContain('まとめずに時系列で表示');
+  api.feed.mockResolvedValueOnce({
+    items: [{ ...old, revision: 2, seq: 10, kind: 'update' }, old],
+    nextCursor: null,
+  });
+  expect(await home('feed')).toContain('まとめずに時系列で表示');
 });
 
 it('フォロー中が空なら、設定で人を探すか、タグの一覧に移れる', async () => {

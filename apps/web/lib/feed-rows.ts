@@ -29,7 +29,7 @@ export interface FeedRow<T> {
 type Placed = Pick<FeedItem, 'seq'> & { note: Pick<FeedItem['note'], 'id'> };
 
 /** このページに 2 回以上並んだノートの ID */
-function repeatedNoteIds(items: readonly Placed[]): Set<string> {
+export function repeatedNoteIds(items: readonly Placed[]): Set<string> {
   const seen = new Set<string>();
   const repeated = new Set<string>();
   for (const { note } of items) (seen.has(note.id) ? repeated : seen).add(note.id);
