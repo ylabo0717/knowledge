@@ -1348,7 +1348,7 @@ it.skipIf(!baseUrl)(
   '本を記録する前のブックマークは保存版と確認版を保ち、本を推定しない',
   async () => {
     await acrossMigration(
-      130,
+      131,
       async (sql, owner) => {
         const id = await insertNote(sql, owner);
         await sql`insert into bookmarks(user_id,note_id,saved_revision,reviewed_revision) values (${owner},${id},2,4)`;

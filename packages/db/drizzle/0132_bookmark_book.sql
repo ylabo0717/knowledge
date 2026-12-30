@@ -1,0 +1,1 @@
+ALTER TABLE "bookmarks" ADD COLUMN "book_id" uuid;
