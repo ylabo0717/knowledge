@@ -603,6 +603,33 @@ test('公開したノートを、ほかの人が検索で見つけて開ける',
   await expect(reader.getByRole('article')).toContainText('検索で見つけてほしい本文です。');
 });
 
+test('狭い画面でも同じ題のひな形を案件と金額で見分け、未公開の下書きを選べる', async ({
+  writer,
+}) => {
+  const title = '商談定例';
+  const id = await published(writer, { title, tags: ['ひな形', 'A社'], markdown: '上限は60万円' });
+  const { version } = await call<{ version: number }>(writer, 'GET', `/notes/${id}/draft`);
+  await call(writer, 'PATCH', `/notes/${id}`, {
+    headers: { 'If-Match': String(version) },
+    data: { markdown: '上限は35万円' },
+  });
+  await published(writer, { title, tags: ['ひな形', 'B社'], markdown: '上限は80万円' });
+  await writer.setViewportSize({ width: 320, height: 800 });
+  await writer.goto('/notes/new');
+  const editor = writer.getByRole('textbox', { name: '本文' });
+  await editor.click();
+  await writer.keyboard.insertText('/商談定例');
+  await expect(writer.getByRole('option', { name: /商談定例.*B社.*80万円/ })).toBeVisible();
+  const selected = writer.getByRole('option', {
+    name: /商談定例.*下書き.*未公開の変更あり.*A社.*35万円/,
+  });
+  await expect(selected).toBeVisible();
+  // 読み上げ名には含まれていても、幅を超えた金額は画面では読めない。
+  expect(await selected.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
+  await selected.click();
+  await expect(editor).toHaveText('上限は35万円');
+});
+
 test('読む画面で同じ版の引用から二つ目の単価へ移る', async ({ writer }) => {
   const id = await published(writer, { title: unique('単価'), markdown: 'A百円\n\nB百円' });
   const path = `/notes/${id}`;

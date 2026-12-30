@@ -1739,6 +1739,16 @@
   font-style: normal;
   font-size: var(--text-meta);
 }
+/* ひな形は狭い画面でも選ぶ前に案件と金額を読めるよう、候補の中で書き出しまで折り返す */
+.markdown-editor .cm-editor .cm-tooltip-autocomplete > ul > li.own-template {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.markdown-editor .cm-editor .own-template .cm-completionDetail {
+  display: block;
+  margin-left: 0;
+  white-space: pre-line;
+}
 
 /*
  * 印刷と PDF への保存。題・書いた人・日時（通し番号・版・非公開などの印も）と本文だけを出す（ほかの部品は print:hidden で隠す）。

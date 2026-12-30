@@ -593,6 +593,7 @@ export function MarkdownEditor({
           // 候補に種類の印を付けないので、印の場所を空けない
           icons: false,
           addToOptions: [noteOptionLink(words)],
+          optionClass: (option) => (option.type === 'template' ? 'own-template' : ''),
           override: [
             ...noteCompletions(),
             mentionCompletionSource(browserApi),
