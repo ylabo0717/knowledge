@@ -552,3 +552,12 @@ it('プレビューでもコピーの対象を図の順番で選べる', async (
     [...place.querySelectorAll('.diagram-copy')].map((b) => b.getAttribute('aria-label')),
   ).toEqual(['Copy image for figure 1', 'Copy image for figure 2', 'Copy image for figure 3']);
 });
+
+it('ページを送っても大きく表示のリンクは元のノートを保つ', async () => {
+  await show(embed(1).replace(`/attachments/${id(1)}`, `/attachments/${id(1)}?source=note-1`));
+  await open();
+  await press('次へ');
+  expect(frameAt().querySelector('a[href^="/attachments/"]')?.getAttribute('href')).toBe(
+    `/attachments/${id(1)}?source=note-1#pdf-page-2`,
+  );
+});
