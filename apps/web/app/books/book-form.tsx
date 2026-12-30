@@ -29,6 +29,7 @@ import { Radio, RadioGroup } from '../../components/ui/radio';
 import { Textarea } from '../../components/ui/textarea';
 import { type Book, browserApi, type SearchResult } from '../../lib/api';
 import { useApiErrorText } from '../../lib/api-error-message';
+import { bookBackup } from '../../lib/book-backup';
 import { type BookSaved, bookSaver } from '../../lib/book-saver';
 import { changedSelection } from '../../lib/book-selection';
 import { type BookRow, type BookRowNote, bookPath, bookRows } from '../../lib/books';
@@ -40,6 +41,7 @@ import { ClientForm } from '../client-form';
 import { Failure } from '../failure-message';
 import { NoteFinder } from '../note-finder';
 import { EmojiPicker } from '../notes/emoji-picker';
+import { CopyButton } from '../settings/tokens/copy-button';
 import { actions, hint, linkButton } from '../styles';
 import { BookRows } from './book-rows';
 
@@ -57,7 +59,6 @@ export function BookForm({
   userId: string;
 }) {
   const t = useTranslations('BookForm');
-  const tCommon = useTranslations('Common');
   const { displayTitle, joinTags: joinNames } = useNoteWords();
   const errorText = useApiErrorText();
   const router = useRouter();
@@ -74,7 +75,7 @@ export function BookForm({
   /** 「キャンセル」で、保存していない変更を捨てて離れたか */
   const [discarded, setDiscarded] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | { backup: string } | null>(null);
   /** 並びを変えたことの読み上げ。続けて同じ文になっても（同じ題の見出しを越えたときなど）読み上げるよう、count で要素を作り直す */
   const [announcement, setAnnouncement] = useState({ text: '', count: 0 });
   const visibilityId = useId();
@@ -176,10 +177,11 @@ export function BookForm({
       );
       return;
     }
+    const description = String(data.get('description') ?? '');
     const result = await saver.save({
       title,
       emoji,
-      description: String(data.get('description') ?? ''),
+      description,
       visibility,
       outline: rows.map((row) =>
         row.kind === 'heading'
@@ -202,13 +204,20 @@ export function BookForm({
       return;
     }
     setPending(false);
+    if (result.kind === 'changed') {
+      // ほかの人の変更と混ぜず、保存を押したときの入力だけを控える。
+      const labels = rows.map((row) => ({
+        kind: row.kind,
+        label: row.kind === 'heading' ? t('backupHeading', { title: row.title }) : titleOf(row),
+      }));
+      setError({ backup: bookBackup(title, description, labels) });
+      return;
+    }
     setError(failureText(result));
   }
 
-  function failureText(result: Exclude<BookSaved, { kind: 'saved' }>) {
+  function failureText(result: Exclude<BookSaved, { kind: 'saved' | 'changed' }>) {
     switch (result.kind) {
-      case 'changed':
-        return tCommon('changedElsewhere');
       case 'unavailable': {
         const refused = noteRows.filter(({ id }) => result.noteIds.includes(id));
         return t('unavailable', { titles: joinNames(refused.map(titleOf)) });
@@ -328,7 +337,24 @@ export function BookForm({
         </div>
       </div>
       <div className="grid gap-2 border-t border-t-border pt-4">
-        {error !== null && <Failure className="m-0 wrap-anywhere">{error}</Failure>}
+        {typeof error === 'string' && <Failure className="m-0 wrap-anywhere">{error}</Failure>}
+        {error && typeof error === 'object' && (
+          <>
+            <Failure className="m-0 wrap-anywhere">
+              {t(book === null ? 'createdConflict' : 'conflict')}
+            </Failure>
+            <Textarea
+              readOnly
+              aria-label={t('backup')}
+              rows={6}
+              value={error.backup}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            <div className={actions}>
+              <CopyButton value={error.backup} label={t('copyBackup')} />
+            </div>
+          </>
+        )}
         <div className={actions}>
           <Button type="submit" tone="primary" disabled={pending} data-agent-confirm={t('agent')}>
             <SaveIcon />
