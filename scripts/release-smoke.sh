@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# 配布物（scripts/release-bundle.mjs が作る knowledge-<版>.tar.gz）だけで knowledge が起動し、暗号化したバックアップから戻せることを、
-# 空のデータから確かめる。
-# 80 番と 443 番のポートを使う。使っているデータに触れないよう、別のプロジェクト名で起動し、終わったらデータごと消す。
+# 空の環境で配布物（scripts/release-bundle.mjs が作成する knowledge-<version>.tar.gz）だけを使って knowledge を起動し、
+# 暗号化したバックアップから復元できることを確認する。
+# 80 番と 443 番のポートを使う。既存のデータに影響しないように別のプロジェクト名で起動し、終了後にデータごと削除する。
 #
-#   scripts/release-smoke.sh <knowledge-<版>.tar.gz>
+#   scripts/release-smoke.sh knowledge-<version>.tar.gz
 set -euo pipefail
 
 bundle="$(realpath "${1:?配布物の .tar.gz を渡してください}")"

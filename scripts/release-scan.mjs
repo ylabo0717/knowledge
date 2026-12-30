@@ -1,9 +1,9 @@
 /**
- * 配布物（scripts/release-bundle.mjs が作る knowledge-<版>.tar.gz）が使うコンテナイメージを、OS のパッケージも含めて調べる。
- * 直した版が出ている重大な脆弱性が knowledge のイメージにあれば失敗し、リリースを止める。ほかの製品のイメージは、
- * こちらでは直せず、新しい版が出れば Dependabot が知らせるので、結果を残すだけにする。
+ * knowledge-<version>.tar.gz に指定されたコンテナイメージの脆弱性を、OS パッケージも含めて検査する。
+ * knowledge のイメージに修正済みのバージョンがある重大な脆弱性が残っていれば、リリースを停止する。
+ * ほかの製品のイメージはここでは修正できず、更新時に Dependabot が通知するため、検査結果の記録にとどめる。
  *
- *   node scripts/release-scan.mjs <配布物の .tar.gz> <結果を置くフォルダー> <登録した候補の一覧>
+ *   node scripts/release-scan.mjs knowledge-<version>.tar.gz <output-dir> "$CANDIDATES"
  *
  * 結果は、イメージごとの脆弱性とパッケージの一覧（*.trivy.json）と、knowledge のイメージの SBOM（*.cdx.json）。まとめは標準出力に書く。
  */
@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-/** 脆弱性の一覧は実行のたびに新しいものを取るので、版は毎回上げなくてよい */
+/** 脆弱性データベースは実行ごとに更新するため、毎回 Trivy をアップグレードする必要はない */
 const TRIVY =
   'aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36';
 
@@ -25,7 +25,7 @@ export const imagesOf = (compose) => [
 
 export const isOwn = (image) => image.startsWith('ghcr.io/ylabo0717/');
 
-/** 候補を登録したジョブが記録した名前・版・ダイジェストと異なれば、レジストリーには接続しない */
+/** イメージ名、バージョン、ダイジェストが候補の登録時の記録と一致しない場合はレジストリーに接続しない */
 export const verifiedImages = (compose, candidates) => {
   const images = imagesOf(compose);
   if (!candidates || images.filter(isOwn).sort().join('\n') !== candidates)
@@ -33,7 +33,7 @@ export const verifiedImages = (compose, candidates) => {
   return images;
 };
 
-/** 直した版が出ている、重大な脆弱性 */
+/** 修正済みのバージョンがある重大な脆弱性 */
 export const fixable = (report) =>
   (report.Results ?? [])
     .filter(({ Target }) => !NOT_AFFECTED.includes(Target))
@@ -52,7 +52,7 @@ export const summarize = (results) => {
       ),
     );
   return [
-    '| イメージ | 直した版のある重大な脆弱性 |',
+    '| イメージ | 修正済みのバージョンがある重大な脆弱性 |',
     '| --- | --- |',
     ...rows,
     ...(todo.length > 0 ? ['', '直すもの:', '', ...todo] : []),

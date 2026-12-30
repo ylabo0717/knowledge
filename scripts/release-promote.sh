@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# 検査と起動の確認に通った配布物が指している候補のイメージに、正式な版のタグを付ける。作り直さず、同じダイジェストに名前を足すだけ。
-# 途中で落ちて走らせ直しても、同じ配布物なら同じ結果になる。
+# 起動テストと脆弱性検査に合格したリリース候補に正式なバージョンのタグを付ける。
+# イメージは再ビルドしない。同じ配布物で再実行しても結果は変わらない。
 #
-#   scripts/release-promote.sh <knowledge-<版>.tar.gz> <登録した候補の一覧>
+#   scripts/release-promote.sh knowledge-<version>.tar.gz "$CANDIDATES"
 set -euo pipefail
 
 bundle="${1:?配布物の .tar.gz を渡してください}"
 
-# compose.yaml の knowledge のイメージ（<名前>:<版>@<ダイジェスト>。release-scan.mjs の isOwn と同じもの）。api は 2 か所で使う
+# compose.yaml から knowledge のイメージ（<name>:<version>@<digest>）を抽出する。対象は release-scan.mjs の isOwn と同じ。api は 2 か所で使う。
 images="$(tar -xOzf "$bundle" --wildcards '*/compose.yaml' | sed -n 's/^ *image: \(ghcr\.io\/ylabo0717\/.*@sha256:.*\)$/\1/p' | LC_ALL=C sort -u)"
 if [[ -z "$images" || "$images" != "${2:-}" ]]; then
   echo "配布物のイメージが登録した候補と違う" >&2
@@ -16,11 +16,11 @@ fi
 
 digest_of() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
 
-# 1 つでも食い違えば、どれにも付けない。出した版の中身は変えない
+# 公開済みのイメージとダイジェストが 1 件でも異なれば、どのイメージにもタグを付けずに停止する。
 while read -r image; do
   tag="${image%@*}" digest="${image#*@}"
   if current="$(digest_of "$tag" 2>&1)"; then
-    [ "$current" = "$digest" ] || { echo "$tag は、違う中身ですでに公開されている。新しい版を付け直す" >&2; exit 1; }
+    [ "$current" = "$digest" ] || { echo "$tag はダイジェストが異なるイメージに使用済みです。新しいバージョン番号でリリースしてください。" >&2; exit 1; }
   elif [[ "$current" != *"not found"* ]]; then
     echo "$tag があるかを確かめられない: $current" >&2
     exit 1

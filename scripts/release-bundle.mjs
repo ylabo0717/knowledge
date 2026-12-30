@@ -1,10 +1,10 @@
 /**
- * 配布物（knowledge-<版>.tar.gz）を作る。本番のサーバーで要る deploy/ のファイルだけを入れ、
- * compose.yaml のイメージをその版とダイジェストに固定する。あとからイメージのタグが動いても、配った版の中身は変わらない。
+ * 本番サーバーで必要な deploy/ のファイルだけを knowledge-<version>.tar.gz にまとめる。
+ * compose.yaml のイメージはバージョンとダイジェストで固定する。タグの参照先が変わっても同じイメージを取得できる。
  *
- *   node scripts/release-bundle.mjs <版> <メタデータ.json> <出力先のフォルダー>
+ *   node scripts/release-bundle.mjs <version> <metadata.json> <output-dir>
  *
- * メタデータは docker buildx bake --metadata-file が書くもの。ファイルは作業中のものではなく HEAD のコミットから取る。
+ * メタデータには docker buildx bake --metadata-file の出力を使う。配布するファイルは作業ツリーではなく HEAD のコミットから取得する。
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,7 +15,7 @@ const ROOT = join(import.meta.dirname, '..');
 /** イメージを作るときだけ使うファイル */
 const BUILD_FILES = ['Dockerfile', 'docker-bake.hcl'];
 
-/** compose.yaml の knowledge のイメージを、版とダイジェストに固定する */
+/** compose.yaml の knowledge のイメージをバージョンとダイジェストで固定する */
 export const pinImages = (compose, version, metadata) =>
   compose.replace(/(ghcr\.io\/ylabo0717\/knowledge-(\w+)):dev$/gm, (_, image, target) => {
     const digest = metadata[target]?.['containerimage.digest'];
@@ -24,13 +24,14 @@ export const pinImages = (compose, version, metadata) =>
     return `${image}:${version}@${digest}`;
   });
 
-/** 配布物に入らない deploy/ の外へのリンクを、同じ版の GitHub のページに向ける */
+/** 配布物に含まれない deploy/ 外のファイルへのリンクを、同じバージョンの GitHub の URL に変更する */
 export const linkToRepository = (markdown, version) =>
   markdown.replaceAll('](../', `](https://github.com/ylabo0717/knowledge/blob/v${version}/`);
 
 if (import.meta.main) {
   const [version, metadataFile, outDir] = process.argv.slice(2);
-  if (!outDir) throw new Error('版・メタデータのファイル・出力先を渡す');
+  if (!outDir)
+    throw new Error('バージョン番号、メタデータファイル、出力先ディレクトリを指定してください');
   const metadata = JSON.parse(readFileSync(metadataFile, 'utf8'));
   const name = `knowledge-${version}`;
   const output = join(resolve(outDir), `${name}.tar.gz`);
