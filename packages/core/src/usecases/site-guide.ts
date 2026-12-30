@@ -2,6 +2,7 @@ import {
   type AttachmentWriter,
   attachmentIdsIn,
   newAttachmentWriters,
+  writerLookup,
 } from '../domain/attachment.js';
 import { type Locale, locales } from '../domain/locale.js';
 import type { Viewer } from '../domain/note.js';
@@ -50,8 +51,8 @@ export function siteGuideReader(
 export async function siteGuideFiles(deps: SiteGuideDeps): Promise<AttachmentWriter[]> {
   const stored = await deps.settingGroups.get('siteGuide');
   if (stored === null) return [];
-  const used = attachmentIdsIn(joined(viewOf(stored)));
-  return stored.files.filter((file) => used.includes(file.attachmentId));
+  const used = new Set(attachmentIdsIn(joined(viewOf(stored))));
+  return stored.files.filter((file) => used.has(file.attachmentId));
 }
 
 /** 言語ごとの本文（Markdown） */
@@ -118,8 +119,10 @@ export async function updateSiteGuide(
       const rendered = await deps.markdown.render(markdown, {
         // だれでも読むページなので、保存する人にだけ読めるノートへはリンクしない。ノートがあることと ID も知らせない
         ...resolversFor(deps, viewer.userId, null),
-        files: (ids) =>
-          deps.attachments.findUploaded(files.filter((f) => ids.includes(f.attachmentId))),
+        files: (ids) => {
+          const used = new Set(ids);
+          return deps.attachments.findUploaded(files.filter((f) => used.has(f.attachmentId)));
+        },
       });
       if (rendered === null) return { kind: 'too_complex' };
       texts[locale] = { markdown, html: rendered.html, updatedAt: at.toISOString() };
@@ -145,9 +148,9 @@ function filesAfter(
   writerId: string,
 ): AttachmentWriter[] {
   const known = stored?.files ?? [];
+  const isKnown = writerLookup(known);
   const added = newAttachmentWriters(joined(current), joined(next), writerId).filter(
-    ({ attachmentId }) =>
-      !known.some((file) => file.attachmentId === attachmentId && file.writerId === writerId),
+    (file) => !isKnown(file),
   );
   return [...known, ...added];
 }

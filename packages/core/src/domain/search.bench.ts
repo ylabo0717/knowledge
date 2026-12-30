@@ -15,6 +15,13 @@ test('searchEvidence: 6 万個のリンクの行き先に 1 文字の検索が�
   }).run();
 });
 
+test('searchEvidence: 行き先だけのリンクが 1 行に 34 万個並ぶ本文', async ({ bench }) => {
+  const published = { title: '', body: `## a\n\nE104${']()'.repeat(340_000)}`, headings };
+  await bench('行き先ごとに、対になる [ を前へ読み直さない', () => {
+    searchEvidence(published, ['E104']);
+  }).run();
+});
+
 test('searchEvidence: 閉じていない HTML のコメントの始まりが 20 万個並ぶ本文', async ({
   bench,
 }) => {

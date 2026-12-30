@@ -11,6 +11,7 @@ import {
   isPreviewable,
   isReadableContentType,
   type PreviewState,
+  writerLookup,
 } from '@knowledge/core';
 import { MemoryStorageCleanupRepository } from '../storage-cleanups/memory.js';
 import { MemoryUserRepository } from '../users/memory.js';
@@ -62,8 +63,9 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
   }
 
   async findUploaded(writers: AttachmentWriter[]): Promise<BodyFile[]> {
+    const hasWritten = writerLookup(writers);
     return [...this.rows.values()].flatMap((a) =>
-      writers.some((w) => w.attachmentId === a.id && w.writerId === a.uploaderId)
+      hasWritten({ attachmentId: a.id, writerId: a.uploaderId })
         ? [{ attachmentId: a.id, kind: attachmentKind(a.contentType), imageSize: a.imageSize }]
         : [],
     );

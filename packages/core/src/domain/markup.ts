@@ -129,6 +129,8 @@ export interface Markup {
    * 原文を読み解かずに形だけで見分ける（字下げだけで書いたコードのブロックは見分けない）
    */
   hidden: BodyRange[];
+  /** hidden のうちリンクと画像の行き先と、対になる `[`（画像なら `![`） */
+  openings: BodyRange[];
 }
 
 /**
@@ -140,6 +142,7 @@ export function markupOf(body: string, blocks: readonly CodeBlock[] = codeBlocks
   const spanEnds = codeSpanEnds(body, blocks);
   const spans: (BodyRange & { mark: number })[] = [];
   const hidden: BodyRange[] = [];
+  const destinations: number[] = [];
   const markup = new RegExp(MARKUP);
   let block = 0;
   // 閉じる --> がもうないと分かったら、次の <!-- からは探さない
@@ -176,12 +179,13 @@ export function markupOf(body: string, blocks: readonly CodeBlock[] = codeBlocks
       const destination = LINK_DESTINATION.exec(body);
       if (destination === null) continue;
       hidden.push({ start, end: start + destination[0].length });
+      destinations.push(start);
       markup.lastIndex = start + destination[0].length;
     } else {
       hidden.push({ start, end: start + found.length });
     }
   }
-  return { blocks, spans, hidden };
+  return { blocks, spans, hidden, openings: linkOpenings(body, destinations) };
 }
 
 /** 行の頭の引用・見出し・リスト・タスクの記号。番号のリストの番号は、画面にも出るので残す */
@@ -203,17 +207,29 @@ const INLINE_MARKS = /\[\^[^\]\s]{1,100}\]:?|\\[!-/:-@[-`{-~]|\*+|~~|\n/g;
 const OPEN_MARKS_MAX = 20;
 /** リンクの文字の始まり（[）を、行き先の前に探す長さ */
 const LINK_TEXT_MAX = 300;
+/** 行の頭の記号を見分けるために、読み始めより前に行の頭を探す長さ。長い 1 行の途中から読むたびに、行全体を読み直さないようにする */
+const LINE_START_REACH_MAX = 1_000;
 
-/** リンクと画像の行き先（`](`）の位置 at から、対になる `[`（画像なら `![`）の範囲。見つからなければ null */
-function linkOpening(text: string, at: number): BodyRange | null {
-  let depth = 0;
-  for (let i = at - 1; i >= Math.max(0, at - LINK_TEXT_MAX) && text[i] !== '\n'; i--) {
-    if (text[i] === ']') depth++;
-    if (text[i] !== '[') continue;
-    if (depth-- > 0) continue;
-    return { start: text[i - 1] === '!' ? i - 1 : i, end: i + 1 };
+/**
+ * リンクと画像の行き先（`](`）の位置 destinations（先頭からの順）ごとに、対になる `[`（画像なら `![`）の範囲。見つからない行き先の分は含めない。
+ * 本文を 1 度たどるだけで、行き先ごとに前を読み直さない
+ */
+function linkOpenings(text: string, destinations: readonly number[]): BodyRange[] {
+  const openings: BodyRange[] = [];
+  /** 同じ行の、まだ閉じていない [ の位置 */
+  let open: number[] = [];
+  let i = 0;
+  for (const at of destinations) {
+    for (; i < at; i++) {
+      if (text[i] === '[') open.push(i);
+      else if (text[i] === ']') open.pop();
+      else if (text[i] === '\n') open = [];
+    }
+    const start = open.at(-1);
+    if (start === undefined || start < at - LINK_TEXT_MAX) continue;
+    openings.push({ start: text[start - 1] === '!' ? start - 1 : start, end: start + 1 });
   }
-  return null;
+  return openings;
 }
 
 /**
@@ -265,16 +281,19 @@ function markRanges(body: string, range: BodyRange, markup: Markup): BodyRange[]
   const blocks = markup.blocks.filter((block) => overlaps(block, range));
   const spans = markup.spans.filter((span) => overlaps(span, range));
   const hidden = markup.hidden.filter((h) => overlaps(h, range));
-  const ranges: BodyRange[] = [...hidden];
-  // 正規表現の ^ は読み始めも行の頭とみなすので、行の頭の記号は、range が行の途中から始まっても行の頭から読んで見分ける
-  let lineStart = range.start;
-  while (lineStart > 0 && body[lineStart - 1] !== '\n' && body[lineStart - 1] !== '\r') lineStart--;
-  // リンクの文字だけが range に入り、行き先が後ろに外れることもある
-  for (const { start } of markup.hidden) {
-    if (start < range.start || start >= range.end + LINK_TEXT_MAX) continue;
-    const opening = body.startsWith('](', start) ? linkOpening(body, start) : null;
-    if (opening !== null) ranges.push(opening);
-  }
+  // リンクの文字だけが range に入り、行き先が後ろに外れることもあるので、[ は行き先と別に選ぶ
+  const openings = markup.openings.filter((opening) => overlaps(opening, range));
+  const ranges: BodyRange[] = [...hidden, ...openings];
+  // 正規表現の ^ は読み始めも行の頭とみなすので、行の頭の記号は、range が行の途中から始まっても行の頭から読んで見分ける。
+  // 行の頭が LINE_START_REACH_MAX より前なら、そこの記号は range まで続かないとみなし、次の行から見分ける
+  const lines = body
+    .slice(Math.max(0, range.start - LINE_START_REACH_MAX - 1), range.start)
+    .split(/[\n\r]/);
+  const [restOfLine = ''] = body.slice(range.start, range.end).match(/^[^\n\r]*[\n\r]?/) ?? [];
+  const lineStart =
+    lines.length > 1 || range.start <= LINE_START_REACH_MAX
+      ? range.start - (lines.at(-1) ?? '').length
+      : range.start + restOfLine.length;
   // コードの中は書いたまま画面に出るので、囲む印と、ブロックを囲む引用の印だけを外す
   for (const { start, end, inside, quotes } of blocks) {
     ranges.push({ start, end: inside.start }, { start: inside.end, end });

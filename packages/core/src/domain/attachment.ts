@@ -451,22 +451,44 @@ export interface NoteAttachmentWriters {
   writers: readonly AttachmentWriter[];
 }
 
+/** 書き入れた人の記録に、ファイルと人の組があるかを答える関数を作る。ファイルの数だけ尋ねても、記録は読み直さない */
+export function writerLookup(
+  writers: readonly AttachmentWriter[],
+): (writer: AttachmentWriter) => boolean {
+  const keyOf = ({ attachmentId, writerId }: AttachmentWriter) => `${attachmentId} ${writerId}`;
+  const keys = new Set(writers.map(keyOf));
+  return (writer) => keys.has(keyOf(writer));
+}
+
 /**
- * ノートにファイル attachmentId を書き入れた人。だれの記録もないファイルは、記録のない前の版のアプリが書いたもので、
+ * ノートにファイル attachmentIds を書き入れた人（ファイルの順）。だれの記録もないファイルは、記録のない前の版のアプリが書いたもので、
  * そのときに書けたのは持ち主だけなので、持ち主が書き入れたものとする
  */
 export function writersOf(
   { ownerId, writers }: NoteAttachmentWriters,
-  attachmentId: string,
+  attachmentIds: readonly string[],
 ): AttachmentWriter[] {
-  const recorded = writers.filter((w) => w.attachmentId === attachmentId);
-  return recorded.length === 0 ? [{ attachmentId, writerId: ownerId }] : recorded;
+  const recorded = new Map<string, AttachmentWriter[]>();
+  for (const { attachmentId, writerId } of writers) {
+    const known = recorded.get(attachmentId) ?? [];
+    known.push({ attachmentId, writerId });
+    recorded.set(attachmentId, known);
+  }
+  return attachmentIds.flatMap(
+    (attachmentId) => recorded.get(attachmentId) ?? [{ attachmentId, writerId: ownerId }],
+  );
 }
 
-/** ノートにファイル attachmentId を writerId の人が書き入れたか（writersOf） */
-export function hasWritten(
-  note: NoteAttachmentWriters,
-  { attachmentId, writerId }: AttachmentWriter,
-): boolean {
-  return writersOf(note, attachmentId).some((w) => w.writerId === writerId);
+/**
+ * ノートにファイル attachmentId を writerId の人が書き入れたかを答える関数を作る。だれの記録もないファイルの扱いは writersOf と同じ。
+ * ファイルの数だけ尋ねても、記録は読み直さない
+ */
+export function writtenIn({
+  ownerId,
+  writers,
+}: NoteAttachmentWriters): (writer: AttachmentWriter) => boolean {
+  const isRecorded = writerLookup(writers);
+  const recordedFiles = new Set(writers.map((w) => w.attachmentId));
+  return (writer) =>
+    isRecorded(writer) || (writer.writerId === ownerId && !recordedFiles.has(writer.attachmentId));
 }

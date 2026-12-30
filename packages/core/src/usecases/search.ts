@@ -1,4 +1,4 @@
-import { attachmentIdsIn, hasWritten, isReadableContentType } from '../domain/attachment.js';
+import { attachmentIdsIn, isReadableContentType, writtenIn } from '../domain/attachment.js';
 import { embeddingGeneration, embeddingQueryText } from '../domain/embedding.js';
 import { fuseRankings, HYBRID_CANDIDATES } from '../domain/hybrid.js';
 import { identifiersOnly } from '../domain/identifier.js';
@@ -61,6 +61,7 @@ export async function reindexNote(deps: SearchDeps, noteId: string): Promise<voi
     Promise.all(attachmentIdsIn(note.body).map((id) => deps.attachments.findById(id))),
     deps.notes.listAttachmentWriters(noteId),
   ]);
+  const hasWritten = writtenIn({ ownerId: note.owner.id, writers });
   const { title, body, headings } = composedNote(note);
   await deps.search.upsert({
     noteId: note.id,
@@ -77,10 +78,7 @@ export async function reindexNote(deps: SearchDeps, noteId: string): Promise<voi
     aiGenerated: note.aiGenerated,
     attachmentIds: files.flatMap((file) =>
       file !== null &&
-      hasWritten(
-        { ownerId: note.owner.id, writers },
-        { attachmentId: file.id, writerId: file.uploaderId },
-      ) &&
+      hasWritten({ attachmentId: file.id, writerId: file.uploaderId }) &&
       isReadableContentType(file.contentType)
         ? [file.id]
         : [],

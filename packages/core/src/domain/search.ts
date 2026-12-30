@@ -453,6 +453,12 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
 const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
 
+/** index がサロゲートペアの途中なら、そのペアの始まり */
+const pairStart = (body: string, index: number) =>
+  isHighSurrogate(body.charCodeAt(index - 1)) && isLowSurrogate(body.charCodeAt(index))
+    ? index - 1
+    : index;
+
 /** 空白と改行の並びを 1 つの空白につめる */
 const squash = (text: string) => text.replace(/\s+/g, ' ');
 
@@ -472,7 +478,7 @@ function walk(body: string, at: number, count: number, step: 1 | -1): number {
     i += step;
     while (space && isSpace(ahead(i))) i += step;
   }
-  if (isHighSurrogate(body.charCodeAt(i - 1)) && isLowSurrogate(body.charCodeAt(i))) i += step;
+  if (pairStart(body, i) !== i) i += step;
   return i;
 }
 
@@ -504,39 +510,60 @@ const firstOf = (found: readonly BodyRange[]) =>
   found.length === 0 ? 0 : Math.min(...found.map(({ start }) => start));
 
 /**
- * 本文の、最初の一致を含む行の中だけで作る抜粋（excerptAt と同じ切り出し）。節ごとの抜粋を並べるとき、となりの節の文と重ねないようにする
+ * 抜粋を作るために、一致の前と後ろで記号を外す長さの目安の上限。記号ばかりが続く本文で、結果の 1 件ごとに本文全体を読み直さないようにする。
+ * 記号がこれより長く続けば、その先の文字は抜粋に入れない。空白のほかの文字が残っていれば、切ったところとして「…」を付ける
  */
-export function lineExcerptAt(body: string, found: readonly BodyRange[], markup: Markup): string {
-  const at = firstOf(found);
-  const line = plainRange(body, lineAround(body, at), at, found, markup);
-  return cutAround(line.text, line.at);
-}
+const STRIP_REACH_MAX = 50_000;
+
+/** 記号を外す長さ。足りるまで順に広げる */
+const STRIP_REACHES = [EXCERPT_LENGTH * 4, EXCERPT_LENGTH * 32, STRIP_REACH_MAX];
+
+/**
+ * 本文の、最初の一致を含む行の中だけで作る抜粋（excerptAt と同じ切り出し）。節ごとの抜粋を並べるとき、となりの節の文と重ねないようにする。
+ * 表の行と、離れて対になる印（**）を見分けられるよう、はじめから上限までの長さを読む
+ */
+export const lineExcerptAt = (body: string, found: readonly BodyRange[], markup: Markup): string =>
+  excerptAt(body, found, markup, lineAround(body, firstOf(found)), [STRIP_REACH_MAX]);
 
 /** 抜粋の片側に要る、つめた文字の数。切ったと分かるための分も含む（cutAround が読む長さ） */
 const EXCERPT_REACH = EXCERPT_LENGTH + 2;
 
 /**
  * 本文（Markdown の原文）の、画面に出る文字で一致したところ（found）のうち、最初の一致のまわりの抜粋。一致がなければ本文の書き出し。記法の記号を外して（plainRange）、読む画面と同じ文字で見せる。
- * 長い本文でも、最初の一致の前後の、記号を外しても切り出しに足りるところだけを外す
+ * 長い本文でも、最初の一致の前後の、記号を外しても切り出しに足りるところだけを外す（STRIP_REACH_MAX まで）。
+ * within を渡せば、その範囲の中だけで作る。reaches は、一致の前と後ろで記号を外す長さを、試す順に並べたもの
  */
-function excerptAt(body: string, found: readonly BodyRange[], markup: Markup): string {
+function excerptAt(
+  body: string,
+  found: readonly BodyRange[],
+  markup: Markup,
+  within: BodyRange = { start: 0, end: body.length },
+  reaches = STRIP_REACHES,
+): string {
   const at = firstOf(found);
-  for (let reach = EXCERPT_LENGTH * 4; ; reach *= 2) {
+  let excerpt = '';
+  for (const reach of reaches) {
     // 行の頭から読まないと、行の頭の記号を見分けられない。行がとても長ければ、その途中から読む
     const from = Math.max(0, at - reach);
     const to = Math.min(body.length, at + reach);
     const start = Math.max(
+      within.start,
       lineAround(body, from).start,
-      flagStart(body, Math.max(0, from - reach)),
+      flagStart(body, pairStart(body, Math.max(0, from - reach))),
     );
-    const end = Math.min(lineAround(body, to).end, to + reach);
+    const end = Math.min(within.end, lineAround(body, to).end, pairStart(body, to + reach));
     const plain = plainRange(body, { start, end }, at, found, markup);
-    if (reaches(plain, start === 0, end === body.length)) return cutAround(plain.text, plain.at);
+    excerpt = cutAround(plain.text, plain.at, {
+      before: /\S/.test(body.slice(within.start, start)),
+      after: /\S/.test(body.slice(end, within.end)),
+    });
+    if (isEnough(plain, start === within.start, end === within.end)) break;
   }
+  return excerpt;
 }
 
-/** 記号を外した文字が、抜粋を切り出すのに足りるか。本文の端まで読んでいれば足りる */
-const reaches = ({ text, at }: PlainText, fromStart: boolean, toEnd: boolean) =>
+/** 記号を外した文字が、抜粋を切り出すのに足りるか。作る範囲の端まで読んでいれば足りる */
+const isEnough = ({ text, at }: PlainText, fromStart: boolean, toEnd: boolean) =>
   (fromStart || squash(text.slice(0, at)).length > EXCERPT_REACH) &&
   (toEnd || squash(text.slice(at)).length > EXCERPT_REACH);
 
@@ -545,9 +572,14 @@ const reaches = ({ text, at }: PlainText, fromStart: boolean, toEnd: boolean) =>
  * 切り出す（終わりに近ければ、本文の終わりまでで長さいっぱいになるよう前へずらす）。at が 0 なら本文の先頭から切り出す。
  * 切ったところには「…」を付け、書記素（組み合わせた絵文字、結合文字、サロゲートペア）の途中では切らない。
  * 長い本文でも、at の前後の切り出しに要るところだけを読む。ただし読み始めが並んだ国旗の中なら、対の組み方を決めるため、
- * 前に続く地域指示記号を並びの頭まで数える（並びの長さに比例する手間）
+ * 前に続く地域指示記号を並びの頭まで数える（並びの長さに比例する手間）。
+ * body の外に、読まなかった、空白のほかの文字が残っているときは、unread の before か after を true にする（その端も切ったところとする）
  */
-function cutAround(body: string, at: number): string {
+function cutAround(
+  body: string,
+  at: number,
+  unread: { before: boolean; after: boolean } = { before: false, after: false },
+): string {
   // 両側に長さより 2 文字（本文の端で除く空白の 1 文字と、切ったと分かるための 1 文字）多く読めば、さらに外の文字は切り出しに入らない
   // 読み始めを国旗の途中にすると、そこから対を組み違える
   const from = flagStart(body, walk(body, at, EXCERPT_LENGTH + 2, -1));
@@ -601,5 +633,7 @@ function cutAround(body: string, at: number): string {
   // 来ても識別子の途中として外すため。後に合わせるのは、識別子の終わりに結合文字が続くと、外したあとの頭が書記素の途中になるため
   alignToGraphemes();
   end = Math.max(start, end);
-  return `${start > 0 ? '…' : ''}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`;
+  const cutBefore = start > 0 || unread.before;
+  const cutAfter = end < flat.length || unread.after;
+  return `${cutBefore ? '…' : ''}${flat.slice(start, end)}${cutAfter ? '…' : ''}`;
 }

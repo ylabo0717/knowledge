@@ -1814,7 +1814,7 @@ export class PostgresNoteRepository implements NoteRepository {
       .where(
         and(
           eq(noteAttachments.attachmentId, attachmentId),
-          // hasWritten と同じ判定。だれの記録もなければ、持ち主が書き入れたものとする
+          // writtenIn と同じ判定。だれの記録もなければ、持ち主が書き入れたものとする
           or(
             writersWhere(eq(noteAttachmentWriters.writerId, uploaderId)),
             and(eq(notes.ownerId, uploaderId), not(writersWhere())),

@@ -7,10 +7,10 @@ import {
   contentIsTruncated,
   detectAttachmentType,
   detectImageType,
-  hasWritten,
   isReadableContentType,
   newAttachmentWriters,
   normalizeContentText,
+  writtenIn,
 } from './attachment.js';
 
 const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));
@@ -368,7 +368,7 @@ describe('newAttachmentWriters', () => {
   });
 });
 
-describe('hasWritten', () => {
+describe('writtenIn', () => {
   const writers = [
     { attachmentId: 'a', writerId: 'u-other' },
     { attachmentId: 'b', writerId: 'u-owner' },
@@ -383,6 +383,6 @@ describe('hasWritten', () => {
     ['none', 'u-owner', true],
     ['none', 'u-other', false],
   ])('ファイル %s を %s が書き入れたかは %s', (attachmentId, writerId, expected) => {
-    expect(hasWritten({ ownerId: 'u-owner', writers }, { attachmentId, writerId })).toBe(expected);
+    expect(writtenIn({ ownerId: 'u-owner', writers })({ attachmentId, writerId })).toBe(expected);
   });
 });

@@ -17,7 +17,6 @@ import {
   type DraftState,
   EMPTY_CONTENT,
   foldName,
-  hasWritten,
   type IdempotencyKey,
   isBodyShownTo,
   isDraftShownTo,
@@ -77,6 +76,7 @@ import {
   tagOf,
   tokyoDay,
   type Visibility,
+  writtenIn,
 } from '@knowledge/core';
 import { canTransferOutline } from '../books/transfer.js';
 import { commentVersion } from '../comments/version.js';
@@ -831,7 +831,7 @@ export class MemoryNoteRepository implements NoteRepository {
     // 下書きと公開中の版の本文から、その都度読み取る（PostgreSQL の実装は書くたびに note_attachments へ記録する）
     return [...this.rows.values()].some((row) => {
       const { ownerId, attachmentWriters: writers } = row;
-      if (!hasWritten({ ownerId, writers }, { attachmentId, writerId: uploaderId })) return false;
+      if (!writtenIn({ ownerId, writers })({ attachmentId, writerId: uploaderId })) return false;
       const bodies = { draft: row.body, published: row.published?.revision.body ?? '' };
       return (['draft', 'published'] as const).some(
         (body) =>
