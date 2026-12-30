@@ -11,7 +11,7 @@ oracleProperty({
       '見出し2つ、同名の章と読めない章を含む最大3章。クリップボードとサーバーの競合は画面で確認。',
   },
   histories: ['', '月曜\n宿題あり'].flatMap((description) =>
-    ['空', '先頭', '途中', '末尾'].flatMap((position) =>
+    ['空', '先頭', '途中', '末尾', '同名'].flatMap((position) =>
       [false, true].map((reverse) => ({ description, position, reverse })),
     ),
   ),
@@ -20,6 +20,10 @@ oracleProperty({
   model: ({ description, position, reverse }) => {
     const prefix = description ? '輪読会\n\n月曜\n宿題あり' : '輪読会';
     if (position === '空') return prefix;
+    if (position === '同名')
+      return [prefix, '', '【第1週】', '1. 演習', '2. 演習', '【第2週】', '3. 読めないノート'].join(
+        '\n',
+      );
     const first = reverse ? '1. #72 演習' : '1. #35 演習';
     const second = reverse ? '2. #35 演習' : '2. #72 演習';
     const heading = '【第2週】';
@@ -33,7 +37,7 @@ oracleProperty({
     return [prefix, '', '【第1週】', ...contents].join('\n');
   },
   driver: ({ description, position, reverse }, observe) => {
-    const labels = ['#35 演習', '#72 演習'];
+    const labels = position === '同名' ? ['演習', '演習'] : ['#35 演習', '#72 演習'];
     if (reverse) labels.reverse();
     const rows: { kind: 'heading' | 'note'; label: string }[] = [...labels, '読めないノート'].map(
       (label) => ({
@@ -41,10 +45,14 @@ oracleProperty({
         label,
       }),
     );
-    rows.splice(position === '末尾' ? rows.length : position === '途中' ? 1 : 0, 0, {
-      kind: 'heading',
-      label: '【第2週】',
-    });
+    rows.splice(
+      position === '同名' ? 2 : position === '末尾' ? rows.length : position === '途中' ? 1 : 0,
+      0,
+      {
+        kind: 'heading',
+        label: '【第2週】',
+      },
+    );
     rows.unshift({ kind: 'heading', label: '【第1週】' });
     try {
       observe('控え', bookBackup('輪読会', description, position === '空' ? [] : rows));

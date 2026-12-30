@@ -43,7 +43,7 @@ vi.mock('../../lib/api', () => ({
         api.sent.push(body);
         await api.wait;
         const noteIds = body.outline.flatMap((entry) => (entry.kind === 'note' ? [entry.id] : []));
-        return { id: 'book-2', version: 1, noteIds, ...body };
+        return api.reply === null ? { id: 'book-2', version: 1, noteIds, ...body } : api.reply();
       },
       update: async ({ body }: { body: (typeof api.sent)[number] }) => {
         api.sent.push(body);
@@ -368,6 +368,30 @@ it('読む画面から来たら、そのノートを並べた状態で始まり�
     { title: '新しい本', outline: [{ kind: 'note', id: 'n', revision: 4 }] },
   ]);
   expect(router.replace).toHaveBeenCalledWith('/books/book-2');
+});
+
+it('作成の応答を失い別の画面で変更されたら、本ができたことを伝え、一覧へ案内する', async () => {
+  await show(null);
+  const input = document.querySelector<HTMLInputElement>('input[name=title]');
+  if (input) input.value = '輪読会';
+  api.reply = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  await press('保存する');
+  api.reply = async () => {
+    throw new ORPCError('CONFLICT', {
+      defined: true,
+      status: 409,
+      data: { current: { ...book, id: 'book-2', version: 2 } },
+    });
+  };
+  await press('保存する');
+  expect(alert()).toContain('本はすでに作成され');
+  expect(alert()).toContain('本の一覧');
+  expect(alert()).not.toContain('再読み込み');
+  expect(document.querySelector<HTMLTextAreaElement>('textarea[readonly]')?.value).toBe('輪読会');
+  expect(api.sent).toHaveLength(2);
+  expect(router.replace).not.toHaveBeenCalled();
 });
 
 it('別の画面が先に改題しても、保存しようとした紹介文、見出し、章の順をコピーできる', async () => {

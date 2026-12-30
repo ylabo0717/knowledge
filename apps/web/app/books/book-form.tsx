@@ -340,7 +340,9 @@ export function BookForm({
         {typeof error === 'string' && <Failure className="m-0 wrap-anywhere">{error}</Failure>}
         {error && typeof error === 'object' && (
           <>
-            <Failure className="m-0 wrap-anywhere">{t('conflict')}</Failure>
+            <Failure className="m-0 wrap-anywhere">
+              {t(book === null ? 'createdConflict' : 'conflict')}
+            </Failure>
             <Textarea
               readOnly
               aria-label={t('backup')}
