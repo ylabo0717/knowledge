@@ -108,7 +108,7 @@ const home = (list?: string, aiGenerated?: 'hide', cursor?: string) =>
       searchParams={Promise.resolve({
         ...(list && { list }),
         ...(aiGenerated && { aiGenerated }),
-        ...(cursor && { cursor }),
+        ...(cursor && { feed: cursor }),
       })}
     />,
   );
@@ -319,7 +319,8 @@ describe('トップの「AI 生成を除く」', () => {
       for (const cursor of [undefined, 'next']) {
         const empty = await home('feed', 'hide', cursor);
         expect(empty).toContain('絞り込みを解除するには');
-        expect(empty).not.toContain('オフにすると使えます');
+        expect(empty.includes('これより前にフィードに載ったノートはありません。')).toBe(!!cursor);
+        expect(empty).not.toContain('確認のバー');
       }
       state.noNotes = false;
       expect(await home('feed')).not.toContain('非表示の更新まで確認済み');
