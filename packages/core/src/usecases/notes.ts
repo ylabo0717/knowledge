@@ -60,6 +60,7 @@ import type {
   Clock,
   Decided,
   DraftCursor,
+  DraftListPage,
   DraftState,
   IdempotencyKey,
   IdGenerator,
@@ -1680,6 +1681,7 @@ export async function listDrafts(
 
 /** 自分のノートの一覧の 1 件。opening は題の下に出す書き出し（openingOf）で、出せなければ null */
 export interface OwnNoteItem extends DraftListItem {
+  draft: DraftListPage['drafts'][number];
   opening: string | null;
   /** 共同編集のノートの持ち主。自分のノートなら null */
   owner: NoteOwner | null;

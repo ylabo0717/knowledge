@@ -3743,7 +3743,12 @@ describe('GET /me/notes', () => {
     });
     const copy = await createNote(alice, { title: dailyDate, markdown: '別の下書き' });
     expect((await patch(`/notes/${copy}`, alice, '0', { title: 'B社向け' })).status).toBe(200);
-    expect((await read(await request(path, alice))).notes).toMatchObject([{ id, title }]);
+    expect((await read(await request(path, alice))).notes).toMatchObject([
+      { id, title, dailyDate },
+    ]);
+    const listed = (await read(await request('/me/notes', alice))).notes;
+    expect(listed.filter((note) => 'dailyDate' in note)).toHaveLength(2);
+    expect(listed.find((note) => note.id === copy)).not.toHaveProperty('dailyDate');
   });
 
   it('公開したかによらず自分のノートを下書きの内容で返し、state と tag で絞れ、counts が同じ範囲の数を返す', async () => {

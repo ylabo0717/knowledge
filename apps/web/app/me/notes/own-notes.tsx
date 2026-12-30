@@ -3,7 +3,9 @@ import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
+import { Field, FieldLabel } from '../../../components/ui/field';
 import { CheckSquareIcon, PenIcon } from '../../../components/ui/icons';
+import { Input } from '../../../components/ui/input';
 import { TagIcon } from '../../../components/ui/tag-icon';
 import { ClientMessages } from '../../../i18n/client-messages';
 import type { OwnNote, TagCount } from '../../../lib/api';
@@ -60,8 +62,9 @@ export async function ownNotesView(
   ]);
   const now = new Date();
   // counts は 1 つの条件だけで絞った件数。押すとほかの条件と重なる所には、押した先の件数と合わないので出さない
-  const stateCounts = q === undefined && tag === undefined ? counts : null;
-  const showsTagCounts = counts !== null && q === undefined && state === 'all';
+  const unsearched = q === undefined && query.dailyDate === undefined;
+  const stateCounts = unsearched && tag === undefined ? counts : null;
+  const showsTagCounts = counts !== null && unsearched && state === 'all';
   // 共同編集のノートがない人には、使わない絞り込みを出さない。件数を取れなければ、ノートへ戻る道をなくさないよう出す
   const states = ownNoteState.options.filter(
     (value) => value !== 'co_editing' || state === value || counts?.co_editing !== 0,
@@ -163,7 +166,7 @@ export async function ownNotesView(
   // 件数を取れなければ、絞り込んでいない一覧が空かで決める
   const wroteNothing =
     counts === null
-      ? state === 'all' && tag === undefined && q === undefined
+      ? state === 'all' && tag === undefined && unsearched
       : state !== 'co_editing' && counts.all === 0;
   const list = listStart(
     <>
@@ -172,7 +175,10 @@ export async function ownNotesView(
           {t.rich('containing', {
             q,
             a: (text) => (
-              <ListLink href={ownNotesPath({ state, tag }, open)} className={textLink}>
+              <ListLink
+                href={ownNotesPath({ state, tag, dailyDate: query.dailyDate }, open)}
+                className={textLink}
+              >
                 {text}
               </ListLink>
             ),
@@ -229,7 +235,7 @@ export async function ownNotesView(
  * 一致のしかたと続きの位置は前の言葉のものなので送らず、いつも既定（DEFAULT_TEXT_MATCH）で先頭から探す
  */
 function OwnNotesSearch({
-  query: { state, tag, q },
+  query: { state, tag, q, dailyDate, match },
   open,
 }: {
   query: OwnNotesQuery;
@@ -237,14 +243,34 @@ function OwnNotesSearch({
 }) {
   const t = useTranslations('OwnNotes');
   return (
-    // 言葉が替わったら欄を作り直す（言葉を外したのに欄に残らないように）
+    // 言葉や日付を外したとき、古い値が入力欄に残らないようにする。
     <ListForm
-      key={q}
+      key={JSON.stringify([q, dailyDate])}
       action={ownNotesPath({ state: 'all' }, open)}
       role="search"
       className="mb-4 max-w-120"
     >
       <SearchField q={q ?? ''} label={t('search')} />
+      {state !== 'co_editing' && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-meta">
+          <Field>
+            <FieldLabel>{t('dailyFilter')}</FieldLabel>
+            <Input
+              type="date"
+              name="dailyDate"
+              className="min-w-0 max-w-full"
+              min="1970-01-01"
+              max="9999-12-31"
+              defaultValue={dailyDate ?? ''}
+            />
+          </Field>
+          {dailyDate && (
+            <ListLink href={ownNotesPath({ state, tag, q, match }, open)} className={textLink}>
+              {t('clearDaily')}
+            </ListLink>
+          )}
+        </div>
+      )}
       {state !== 'all' && <input type="hidden" name="state" value={state} />}
       {tag !== undefined && <input type="hidden" name="tag" value={tag} />}
     </ListForm>
@@ -362,6 +388,11 @@ function OwnNoteRow({
         >
           {heading.text}
         </span>
+        {note.dailyDate && (
+          <span className="block text-meta font-semibold">
+            {t('dailyLabel', { date: note.dailyDate })}
+          </span>
+        )}
         {shared && <span className="wrap-anywhere block text-meta font-semibold">{shared}</span>}
         {note.excerpt !== null ? (
           <span className="wrap-anywhere block text-meta text-muted">

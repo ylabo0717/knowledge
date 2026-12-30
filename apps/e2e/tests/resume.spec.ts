@@ -37,6 +37,13 @@ test('今日のメモは最初の保存前に改題しても、日付を題に�
   await expect(writer.getByRole('status').filter({ hasText: /^保存済み/ })).toBeVisible();
   const id = new URL(writer.url()).pathname.split('/')[2];
   await writer.goto('/me/notes');
+  const memo = writer.getByRole('link', { name: /シフトメモ/ });
+  await expect(memo).toContainText('今日のメモ 2026-12-22');
+  await writer.getByLabel('メモの日付（日本時間）').fill('2026-12-22');
+  await writer.getByRole('main').getByRole('button', { name: '検索', exact: true }).click();
+  await expect(writer).toHaveURL(/dailyDate=2026-12-22/);
+  await expect(memo).toBeVisible();
+  await expect(writer.getByText('通常の投稿')).toHaveCount(0);
   await today.click();
   await expect(writer).toHaveURL(`/me/notes/${id}`);
   await expect(title).toHaveValue('シフトメモ');
@@ -142,4 +149,37 @@ test('共有中の今日のメモから別件を自分用に書き、共有原�
   await writer.goto('/me/notes');
   await today.click();
   await expect(writer).toHaveURL(`/me/notes/${id}`);
+});
+
+test('今日のメモを二つのタブで作り、別の下書きを改題しても本体の印は移らない', async ({
+  writer,
+}) => {
+  const other = await writer.context().newPage();
+  const first = '2026-12-22';
+  const title = (page: typeof writer) => page.getByRole('textbox', { name: 'タイトル' });
+  const saved = (page: typeof writer) => page.getByRole('status').filter({ hasText: /^保存済み/ });
+  for (const page of [writer, other]) {
+    await page.clock.setFixedTime(new Date('2026-12-22T10:00:00+09:00'));
+    await page.goto('/notes/new?dailyDate=2026-12-22');
+    await expect(title(page)).toHaveValue(first);
+  }
+  await title(writer).fill('東部商談');
+  await expect(saved(writer)).toBeVisible();
+  await title(other).fill('西部商談');
+  const conflict = other.getByRole('alert').filter({ hasText: '自動保存を停止しています' });
+  await conflict.getByRole('button', { name: '別の下書きに保存' }).click();
+  const href = await conflict.getByRole('link', { name: '別の下書き' }).getAttribute('href');
+  if (!href) throw new Error('別の下書きのリンク先がない');
+  await writer.goto(href);
+  await expect(title(writer)).toHaveValue('西部商談');
+  await title(writer).fill('西部訪問');
+  await expect(saved(writer)).toBeVisible();
+  await writer.goto('/me/notes');
+  await expect(writer.getByRole('link', { name: /東部商談/ })).toContainText(
+    '今日のメモ 2026-12-22',
+  );
+  const fork = writer.getByRole('link', { name: /西部訪問/ });
+  await expect(fork).toBeVisible();
+  await expect(fork).not.toContainText('今日のメモ');
+  await other.close();
 });

@@ -1,7 +1,13 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { jaNoteWords } from '../i18n/testing';
 import type { ApiClient } from './api';
-import { findTodayNote, sharedDraftText, todayNote } from './own-notes';
+import {
+  findTodayNote,
+  ownNotesPath,
+  ownNotesQuery,
+  sharedDraftText,
+  todayNote,
+} from './own-notes';
 
 const people = [
   { id: 'a', handle: 'a', displayName: 'A&B', disabled: false },
@@ -77,6 +83,53 @@ oracleProperty({
       history: { enumerated: 'false/1' },
       law: '共有相手と行き先',
       corrupt: () => [{ checkpoint: '入口', value: [null, '/me/notes/memo'] }],
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'daily-list',
+  owns: ['lib/own-notes.ts#ownNotesQuery', 'lib/own-notes.ts#ownNotesPath'],
+  law: {
+    statement: '自分のメモの日付だけを一覧と個別画面で引き継ぎ、共同編集には持ち込まない。',
+    authority: 'Issue #349 P01・P02',
+    limits: '日付の境界、共同編集、記号を含む検索とタグ。日付と本文の照合は接続口と実画面で確認。',
+  },
+  histories: ['all', 'changed', 'co_editing'].flatMap((state) =>
+    ['', '1969-12-31', '1970-01-01', '2028-02-29', '2026-02-29', '9999-12-31'].map((dailyDate) => ({
+      state,
+      dailyDate,
+    })),
+  ),
+  label: ({ state, dailyDate }) => `${state}/${dailyDate}`,
+  model: ({ state, dailyDate }) => [
+    state !== 'co_editing' && ['1970-01-01', '2028-02-29', '9999-12-31'].includes(dailyDate)
+      ? dailyDate
+      : null,
+    'a&b',
+    'C++',
+  ],
+  driver: ({ state, dailyDate }, observe) => {
+    try {
+      const query = ownNotesQuery({ state, dailyDate, q: 'a&b', tag: 'C++' });
+      const path = new URL(ownNotesPath(query, 'note'), 'https://example.com');
+      observe('一覧', [
+        path.searchParams.get('dailyDate'),
+        path.searchParams.get('q'),
+        path.searchParams.get('tag'),
+      ]);
+    } catch (error) {
+      observe('一覧', String(error));
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('一覧', '日付と検索条件', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '改題したメモの日付を落とす',
+      history: { enumerated: 'all/2028-02-29' },
+      law: '日付と検索条件',
+      corrupt: () => [{ checkpoint: '一覧', value: [null, 'a&b', 'C++'] }],
     },
   ],
 });
