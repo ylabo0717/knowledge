@@ -1,5 +1,5 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { attachmentPath, attachmentSource } from './attachment-path';
+import { attachmentPath, attachmentSource, returnNote } from './attachment-path';
 
 const histories = ['a', 'b'].flatMap((id) =>
   [undefined, 'n_1', 'n-2', '', '../n', 'n?x', 'n#x', 'n&x', ['n', 'm']].map((raw, index) => ({
@@ -29,6 +29,39 @@ oracleProperty({
       history: { enumerated: 'a/1' },
       law: '添付と戻り先',
       corrupt: () => [{ checkpoint: '移動', value: '/attachments/a?source=n-2' }],
+    },
+  ],
+});
+
+const listings = [[], ['a'], ['b'], ['b', 'a'], null];
+oracleProperty({
+  id: 'attachment-return',
+  owns: ['lib/attachment-path.ts#returnNote'],
+  law: {
+    statement:
+      '添付が読めても、参照元を読めない場合や現在の本文から外れた場合、元のノートへのリンクは出さない。',
+    authority: '#342 N09',
+    limits: '出典なし、掲載中、別の添付、掲載終了、取得失敗。閲覧権限の変更は実画面でも確認。',
+  },
+  histories: [undefined, 'n', 'm'].flatMap((source) =>
+    listings.map((ids, index) => ({ source, ids, index })),
+  ),
+  label: ({ source, index }) => [source, index].join('/'),
+  model: ({ source, index }) => (source && (index === 1 || index === 3) ? source : null),
+  driver: async ({ source, ids }, observe) => {
+    const value = await returnNote('a', source, async (note) => {
+      if (ids === null) throw new Error('取得できません');
+      return note === source ? ids : [];
+    });
+    observe('閲覧', value ?? null);
+  },
+  check: (_, trace, expected) => differs('閲覧', '戻り先', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '掲載をやめたノート',
+      history: { enumerated: 'n/0' },
+      law: '戻り先',
+      corrupt: () => [{ checkpoint: '閲覧', value: 'n' }],
     },
   ],
 });

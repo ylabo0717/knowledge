@@ -5,8 +5,8 @@ import { getTranslations } from 'next-intl/server';
 import { DownloadIcon } from '../../../components/ui/icons';
 import { ClientMessages } from '../../../i18n/client-messages';
 import { forPage, sectionForPage, serverApi } from '../../../lib/api-server';
-import { attachmentPath, attachmentSource } from '../../../lib/attachment-path';
-import { formatBytes, kindLabel, viewerPages } from '../../../lib/file-cards';
+import { attachmentPath, attachmentSource, returnNote } from '../../../lib/attachment-path';
+import { fileCardIds, formatBytes, kindLabel, viewerPages } from '../../../lib/file-cards';
 import { dataTitle } from '../../../lib/page-title';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import { linkButton, noteMeta, notice, textLink } from '../../styles';
@@ -48,6 +48,10 @@ async function AttachmentView({ params, searchParams }: Props) {
   const api = await serverApi();
   const file = await forPage(path, api.attachments.get({ id }));
   if (file.contentType === 'text/html') return <HtmlViewer file={file} />;
+  const back = await returnNote(file.id, source, async (noteId) => {
+    const note = await api.notes.get({ id: noteId, format: 'html' });
+    return fileCardIds(note.html ?? '');
+  });
   const content = file.contentType === 'application/pdf' ? file.content : null;
   const preview =
     file.contentType === 'text/plain' && file.content?.status === 'read'
@@ -63,8 +67,8 @@ async function AttachmentView({ params, searchParams }: Props) {
     <article>
       <h1 className="break-all">{file.filename}</h1>
       <div className={`${noteMeta} mb-6`}>
-        {source && (
-          <Link href={`/notes/${source}`} className={textLink}>
+        {back && (
+          <Link href={`/notes/${back}`} className={textLink}>
             {t('source')}
           </Link>
         )}
