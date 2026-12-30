@@ -60,6 +60,15 @@ describe('semanticConditionsOf', () => {
     }
   });
 
+  it('2 桁の値のあとに、候補がいくつもある 1 桁の値が続いても、条件に残す', () => {
+    expect(semanticConditionsOf('10時と3時の定例').times).toEqual([
+      { unit: 'hour', values: [10, 22, 3, 15] },
+    ]);
+    const [year] = semanticConditionsOf('2024年と5年度の予算').times;
+    expect(year).toMatchObject({ unit: 'year' });
+    expect(year?.values).toEqual(expect.arrayContaining([2024, 2023]));
+  });
+
   it('1 桁と 2 桁の値を並べた言葉は、どちらの値も条件に含める', () => {
     expect(asked('9月と10月の予定')).toEqual(['month:9,10']);
     expect(asked('10・11月の予定')).toEqual(['month:10,11']);
