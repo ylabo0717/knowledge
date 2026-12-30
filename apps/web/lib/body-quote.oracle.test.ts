@@ -351,6 +351,7 @@ const revisions = [
   ['同じ本文', original],
   ['先頭に追加', `<p>追記</p>${original}`],
   ['見出しを段落に変更', `${original.replace('<h2>西</h2>', '<p>西</p>')}<p>追記</p>`],
+  ['見出しを枠に変更', `${original.replace('<h2>西</h2>', '<div>西</div>')}<p>追記</p>`],
   ['前の節だけ改訂', `${original.replace('東', '南')}<p>追記</p>`],
   ['引用だけ改訂', `${original.replace('西</h2><p>百円', '西</h2><p>十円')}<p>追記</p>`],
   ['先の節だけ残る', '<h2>東</h2><p>百円</p>'],
