@@ -15,6 +15,7 @@ function booksApi(noteIds: string[] | null, before: (() => void) | null = null, 
     ({
       id: 'b-1',
       noteIds: state.noteIds,
+      noteCount: state.noteIds?.length ?? 0,
       outline: state.noteIds?.map((id) => ({ kind: 'note', id })),
       version: state.version,
     }) as Book;
@@ -50,8 +51,8 @@ function booksApi(noteIds: string[] | null, before: (() => void) | null = null, 
 
 it('いまの並びの最後に足し、外すとほかの並びは変えない', async () => {
   const { state, set } = booksApi(['n-2', 'n-3']);
-  expect(await set(true)).toBe(2);
-  expect(await set(false, 2)).toBe(3);
+  expect(await set(true)).toEqual({ version: 2, noteCount: 3 });
+  expect(await set(false, 2)).toEqual({ version: 3, noteCount: 2 });
   expect(state.sent).toEqual([
     ['n-2', 'n-3', 'n-1'],
     ['n-2', 'n-3'],
@@ -82,7 +83,7 @@ it('応答だけを失ったあとに押し直しても、二重に足さない'
   const { state, set } = booksApi(['n-2'], null, 1);
   await expect(set(true)).rejects.toThrow('Failed to fetch');
   expect(await set(true)).toBe('changed');
-  expect(await set(true, 2)).toBe(2);
+  expect(await set(true, 2)).toEqual({ version: 2, noteCount: 2 });
   expect(state.sent).toEqual([['n-2', 'n-1']]);
 });
 
@@ -90,7 +91,7 @@ it('応答が送った並びと違えば、入れたことにせず失敗を伝�
   const { state, set } = booksApi(['n-2']);
   state.ignored = 1;
   await expect(set(true)).rejects.toThrow();
-  expect(await set(true)).toBe(2);
+  expect(await set(true)).toEqual({ version: 2, noteCount: 2 });
   expect(state.noteIds).toEqual(['n-2', 'n-1']);
   state.ignored = Number.POSITIVE_INFINITY;
   await expect(set(false, 2)).rejects.toThrow();
@@ -109,7 +110,7 @@ it('上限まで入っていれば送らない。入っているものを外す�
   expect(await set(true)).toBe('full');
   expect(state.sent).toEqual([]);
   state.noteIds = [...others, 'n-1'];
-  expect(await set(false)).toBe(2);
+  expect(await set(false)).toEqual({ version: 2, noteCount: 99 });
   expect(state.sent).toEqual([others]);
 });
 

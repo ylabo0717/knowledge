@@ -136,6 +136,7 @@ export default function NotePage({
       <ClientMessages
         names={[
           'AddToBook',
+          'BookItem',
           'NoteFinder',
           'NoteItem',
           'BodyCards',

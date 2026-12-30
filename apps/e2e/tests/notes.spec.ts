@@ -1292,6 +1292,35 @@ test('長い索引の31件目も後から照合でき、未作成と同名の候
   );
 });
 
+test('非公開の先が見えて案内が循環したら、現在と版の全文で止める', async ({ writer, reader }) => {
+  const a = await published(writer, { title: '春の規程', markdown: '春の原文' });
+  const b = await published(reader, { title: '夏の規程', markdown: '夏の原文' });
+  const c = await published(reader, { title: '秋の規程', markdown: '秋の原文' });
+  const visibility = (visibility: 'private' | 'public') =>
+    call(reader, 'PUT', `/notes/${c}/visibility`, { data: { visibility, publishedRevision: 1 } });
+  const link = (page: Page, id: string, successorId: string) =>
+    call(page, 'PUT', `/notes/${id}/status`, { data: { status: 'outdated', successorId } });
+  await visibility('private');
+  await link(reader, b, c);
+  await link(reader, c, a);
+  await link(writer, a, b);
+  await writer.setViewportSize({ width: 390, height: 844 });
+  const notice = writer.getByRole('note').filter({ hasText: '情報は古い' });
+  await writer.goto(`/notes/${a}`);
+  await expect(notice.getByRole('link', { name: '夏の規程' })).toBeVisible();
+  await visibility('public');
+  for (const path of [`/notes/${a}`, `/notes/${a}/revisions/1?view=full`]) {
+    await writer.goto(path);
+    await expect(notice).toContainText('すでに通ったノートに戻ります');
+    await expect(notice.locator('a')).toHaveCount(0);
+  }
+  await expect(writer.getByRole('article').locator('pre')).toHaveText('春の原文');
+  await visibility('private');
+  await writer.reload();
+  await expect(notice.getByRole('link', { name: '夏の規程' })).toBeVisible();
+  await expect(notice).not.toContainText('秋の規程');
+});
+
 test('版の全文は当時の原文を保ち、後継を非公開にしたら題もリンクも出さない', async ({
   writer,
   reader,

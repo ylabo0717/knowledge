@@ -33,10 +33,11 @@ export async function myBooks(
   return { books, holding: new Set(holding.map(({ id }) => id)) };
 }
 
-export type MembershipResult = number | 'changed' | 'full' | { heading: string };
+export type MembershipResult =
+  Pick<BookSummary, 'version' | 'noteCount'> | 'changed' | 'full' | { heading: string };
 
 /**
- * 選んだ版だけを書き換え、続けて操作できるよう保存した版の番号を返す。公開本に足すときは最後の見出しを確認してから、その下に追加する。
+ * 選んだ版だけを書き換え、保存した版の番号と、その人が読めるノートの件数を返す。公開本に足すときは最後の見出しを確認してから、その下に追加する。
  * 版が変わっていたら changed、章の上限で足せなければ full を返す。ほかの失敗は例外を投げる。
  */
 export async function setInBook(
@@ -63,7 +64,7 @@ export async function setInBook(
   // 全章の ID は作った人にだけ届く。ほかのタブで別の人がログインし直すと null になる。
   if (noteIds === null || !book.outline) throw new Error('not the owner of the book');
   if (book.version !== version) return 'changed';
-  if (noteIds.includes(noteId) === included) return version;
+  if (noteIds.includes(noteId) === included) return { version, noteCount: book.noteCount };
   if (included && noteIds.length >= BOOK_NOTES_MAX) return 'full';
   // 末尾の区切りに初めて読める章が入ると、それまで見えなかった見出しも読者に見える。
   if (included && book.visibility === 'public') {
@@ -89,5 +90,5 @@ export async function setInBook(
   }
   if (data.noteIds?.includes(noteId) !== included)
     throw new Error('the saved notes differ from the sent ones');
-  return data.version;
+  return { version: data.version, noteCount: data.noteCount };
 }

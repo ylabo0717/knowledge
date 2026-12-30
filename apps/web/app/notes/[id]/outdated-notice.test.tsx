@@ -89,6 +89,21 @@ it('読める新しいノートがあれば、題のリンクを出す。それ�
   expect(document.body.textContent).toContain('古い情報');
 });
 
+it('循環した案内をたどるリンクは出さず、持ち主は案内を外せる', async () => {
+  await show({ manages: true, successor: { ...newer, status: 'outdated', stop: 'cycle' } });
+  expect(link()?.getAttribute('href')).toBeUndefined();
+  expect(document.body.textContent).toContain(
+    '「新しい手順」から案内をたどると、すでに通ったノートに戻ります',
+  );
+  api.changeStatus.mockResolvedValue({ status: 'outdated', successor: null });
+  await act(async () => (removeButton() as HTMLElement | null)?.click());
+  expect(api.changeStatus).toHaveBeenCalledWith({
+    id: 'n-1',
+    successorId: null,
+    expectedSuccessorId: 'n-2',
+  });
+});
+
 it('新しいノートを選んでいないか、読めなければ、リンクも、あることも出さない。ほかの人には選ぶ欄を出さない', async () => {
   await show({});
   expect(document.body.textContent).toBe(
