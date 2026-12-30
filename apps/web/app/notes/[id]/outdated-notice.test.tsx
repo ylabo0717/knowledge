@@ -80,6 +80,21 @@ it('読める新しいノートがあれば、題のリンクを出す。それ�
   expect(document.body.textContent).toContain('古い情報');
 });
 
+it('循環した案内をたどるリンクは出さず、持ち主は案内を外せる', async () => {
+  await show({ manages: true, successor: { ...newer, status: 'outdated', stop: 'cycle' } });
+  expect(link()?.getAttribute('href')).toBeUndefined();
+  expect(document.body.textContent).toContain(
+    '「新しい手順」から案内をたどると、すでに通ったノートに戻ります',
+  );
+  api.changeStatus.mockResolvedValue({ status: 'outdated', successor: null });
+  await act(async () => (removeButton() as HTMLElement | null)?.click());
+  expect(api.changeStatus).toHaveBeenCalledWith({
+    id: 'n-1',
+    successorId: null,
+    expectedSuccessorId: 'n-2',
+  });
+});
+
 it('新しいノートを選んでいないか、読めなければ、リンクも、あることも出さない。ほかの人には選ぶ欄を出さない', async () => {
   await show({});
   expect(document.body.textContent).toBe(
@@ -100,13 +115,13 @@ it('持ち主が候補から選ぶとすぐ保存し、画面を読み直す。�
   ]);
   api.changeStatus.mockResolvedValue({
     status: 'outdated',
-    successor: { ...newer, id: 'n-3', title: '別の手順' },
+    successor: { ...newer, id: 'n-3', title: '別の手順', stop: 'limit' },
   });
   await act(async () => options[0]?.click());
   expect(api.changeStatus.mock.calls).toEqual([
     [{ id: 'n-1', successorId: 'n-3', successorRevision: 4 }],
   ]);
-  expect(told()).toBe('「別の手順」へのリンクを表示しました');
+  expect(told()).toBe('「別の手順」を案内先に選びました');
   expect(router.refresh).toHaveBeenCalledTimes(1);
 });
 
@@ -154,7 +169,7 @@ it('保存を待つ間に選び直すと、続けて送り、最後に選んだ�
   });
   const chosen = { ...newer, id: 'n-3', title: '別の手順' };
   await act(async () => answers[1]?.({ status: 'outdated', successor: chosen }));
-  expect(told()).toBe('「別の手順」へのリンクを表示しました');
+  expect(told()).toBe('「別の手順」を案内先に選びました');
 });
 
 it('選び直したものだけ送れなければ、できなかったことを知らせ、先に保存されたものに画面を合わせる', async () => {

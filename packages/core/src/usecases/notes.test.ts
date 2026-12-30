@@ -478,6 +478,10 @@ function setup() {
         tags: ownTags,
       }),
       setPinned: async () => true,
+      findSuccessorStep: async (id) => {
+        const found = summaries.find((item) => item.id === id);
+        return found ? { ...found, ownerId: found.owner.id, successorId: null } : null;
+      },
       setStatus: async (id, ownerId, change, at) => {
         statusChanges.push({ id, ownerId, change, at });
         return ownerId === 'u-owner'
@@ -1128,7 +1132,7 @@ describe('setNoteStatus', () => {
     expect(await choose('n-2')).toEqual({
       kind: 'changed',
       status: 'outdated',
-      successor: chosen,
+      successor: { id: chosen.id, title: chosen.title, status: chosen.status },
     });
   });
 
@@ -1144,7 +1148,11 @@ describe('setNoteStatus', () => {
     };
     expect(
       await setNoteStatus(deps, human, 'n-1', { status: 'outdated', successorId: 'n-2' }),
-    ).toEqual({ kind: 'changed', status: 'outdated', successor: chosen });
+    ).toEqual({
+      kind: 'changed',
+      status: 'outdated',
+      successor: { id: chosen.id, title: chosen.title, status: chosen.status },
+    });
   });
 });
 

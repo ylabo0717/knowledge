@@ -3143,7 +3143,23 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         await f.repository.setStatus(a.id, f.owner.id, { status: 'normal' }, at);
         await link(c.id, f.other.id, a.id);
         expect(await link(a.id, f.owner.id, b.id)).toEqual(saved);
+        const step = (from: string, viewer: string) =>
+          f.repository.findSuccessorStep(c.id, from, viewer);
+        expect(await step(f.owner.id, f.other.id)).toBeNull();
+        expect(await step(f.other.id, f.owner.id)).toBeNull();
+        expect(await step(f.other.id, f.other.id)).toMatchObject({
+          id: c.id,
+          ownerId: f.other.id,
+          successorId: a.id,
+          status: 'outdated',
+        });
         await share(f, c.id, 'public', []);
+        expect(await step(f.other.id, f.owner.id)).toMatchObject({
+          id: c.id,
+          ownerId: f.other.id,
+          successorId: a.id,
+          status: 'outdated',
+        });
         expect(await link(a.id, f.owner.id, b.id)).toBe('successor_cycle');
         expect(await statusChanges(f, a.id)).toEqual([at, at, at]);
       });

@@ -96,6 +96,7 @@ function setup(notes: Note[]) {
     countOwn: unused,
     setPinned: unused,
     setAcceptsComments: unused,
+    findSuccessorStep: unused,
     setStatus: unused,
     purgeTrashed: unused,
     purgeTrashedNote: unused,

@@ -118,6 +118,7 @@ describe('API', () => {
       countOwn: untouched,
       setPinned: untouched,
       setAcceptsComments: untouched,
+      findSuccessorStep: untouched,
       setStatus: untouched,
       purgeTrashed: untouched,
       purgeTrashedNote: untouched,
