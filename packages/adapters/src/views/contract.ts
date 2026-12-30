@@ -236,6 +236,12 @@ export function describeNoteViewRepository(
           aiReferences: 0,
           readersByNote: new Map([[both, 1]]),
         });
+
+        // これまでの累計には、持ち主になる前に読んだ分も残る
+        await f.repository.rollup([day], startedAt);
+        expect((await f.repository.noteTotals([onlyHeir], day)).totals).toEqual(
+          new Map([[onlyHeir, { readers: 1, readersToday: 1, views: 1, aiReferences: 0 }]]),
+        );
       });
 
       it('ノートと日ごとに、画面で読んだ人の数と、トークンでの取得の記録の数を数える', async () => {

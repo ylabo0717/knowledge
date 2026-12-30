@@ -2383,7 +2383,7 @@ export interface NoteViewRepository {
   /**
    * noteId の閲覧の記録を、すべて ownerId のノートのものにする（ノートを引き継いだとき）。前の持ち主の数からは外れる。
    * ownerId が前に読んだ記録は残すが、持ち主に見せる読者（ownerDailyTotals・periodTotals・listReadNotes）には数えない。
-   * これまでに読んだ人の累計（noteTotals）には、前に読んだ人として残る
+   * これまでに読まれた累計（noteTotals の人数と回数）には、前に読んだ人の分として残る
    */
   changeOwner(noteId: string, ownerId: string): Promise<void>;
   /**

@@ -63,8 +63,11 @@ oracleProperty({
     const views = new MemoryNoteViewRepository();
     for (const move of moves) {
       if (move === 'rollup') {
-        await views.rollup([...DAYS], new Date('2026-12-30T12:00:00Z'));
-        observe('数', (await views.noteTotals(['n'], DAYS[1])).totals.get('n') ?? none);
+        const failure = await views
+          .rollup([...DAYS], new Date('2026-12-30T12:00:00Z'))
+          .then(() => null, String);
+        const { totals } = await views.noteTotals(['n'], DAYS[1]);
+        observe('数', failure ?? totals.get('n') ?? none);
         continue;
       }
       const channel: ViewChannel = move.web

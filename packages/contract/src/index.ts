@@ -3646,7 +3646,7 @@ export const contract = {
         method: 'GET',
         path: '/notes/{id}/insights',
         summary: '自分のノートの読まれた数（本人だけ）',
-        description: `自分のノートの数を返す。ほかの人と管理者には 404。ゴミ箱のノートは、戻すまで本人にも 404。readers はこれまでに画面で読んだ人の数で、同じ人が何度読んでも 1 人（${READ_AGAIN}）。readersToday はそのうち日本時間の今日初めて読んだ人の数。views は画面で読まれた回数で、同じ人が読み返すたびに数える。aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どれも本人の閲覧は数えない。likeCount はいまのいいねの数、backlinks は GET /notes/{id}/backlinks と同じ数。読まれた数は 10 分ごとに集計し、集計が成功すると反映する。応答には Cache-Control: private, no-store を付ける`,
+        description: `自分のノートの数を返す。ほかの人と管理者には 404。ゴミ箱のノートは、戻すまで本人にも 404。readers はこれまでに画面で読んだ人の数で、同じ人が何度読んでも 1 人（${READ_AGAIN}）。readersToday はそのうち日本時間の今日初めて読んだ人の数。views は画面で読まれた回数で、同じ人が読み返すたびに数える。aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どれも本人の閲覧は数えない（引き継いだノートでは、持ち主になる前に自分が読んだ分は readers と views に残る）。likeCount はいまのいいねの数、backlinks は GET /notes/{id}/backlinks と同じ数。読まれた数は 10 分ごとに集計し、集計が成功すると反映する。応答には Cache-Control: private, no-store を付ける`,
         tags: ['notes'],
       })
       .errors({
@@ -5680,7 +5680,7 @@ export const contract = {
         method: 'GET',
         path: '/me/insights',
         summary: 'マイページの数字',
-        description: `自分の数字だけを返す。管理者でも、ほかの人の数字は返さない。contributions は草で、自分が人として作った版（区切った編集セッション）と、画面で書いた削除していないコメントの数を日ごとに合わせ、日本時間の今日を含む 365 日について日の古い順に返す。どちらもない日は含めず、AI の版とコメント（トークンでの書き込み）は数えない。コメントは書いた日に数え、編集しても増えない。contributionPeriod はその期間（from から to まで、日本時間の日で両端を含む。to が日本時間の今日）。months は読者数の推移で、自分のノートの数を月ごとに合わせ、日本時間の今月を含む 12 か月を古い順にすべて返す。ゴミ箱に移したノートの数も、完全に消すまでは含める。notes は自分の公開したことのあるノート（非公開も含む。まだ公開していないものとゴミ箱のものは除く）を、一覧（GET /notes）と同じ並びですべて返す。readers は画面で読んだ人の数を日ごとに数えて合わせたもの（同じ人が同じ日にいくつのノートを読んでも 1 人で、別の日に読めば、その日数だけ数える）、aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どちらも本人の閲覧は数えない。notes の readers・views・aiReferences は全期間で、notes の readers だけは同じ人が何度読んでも 1 人と数える（${READ_AGAIN}。GET /notes/{id}/insights の readers と同じ）。notes の views は画面で読まれた回数で、同じ人が読み返すたびに数える。likeCount はいまのいいねの数、backlinks は GET /notes/{id}/backlinks と同じ数。notes の readers・views・aiReferences は 10 分ごとに集計する。rollupStartedAt は最後に成功した集計の開始時刻（記録がなければ null）。readersPending は集計が 0 人でも昨日か今日に読まれた記録があれば true`,
+        description: `自分の数字だけを返す。管理者でも、ほかの人の数字は返さない。contributions は草で、自分が人として作った版（区切った編集セッション）と、画面で書いた削除していないコメントの数を日ごとに合わせ、日本時間の今日を含む 365 日について日の古い順に返す。どちらもない日は含めず、AI の版とコメント（トークンでの書き込み）は数えない。コメントは書いた日に数え、編集しても増えない。contributionPeriod はその期間（from から to まで、日本時間の日で両端を含む。to が日本時間の今日）。months は読者数の推移で、自分のノートの数を月ごとに合わせ、日本時間の今月を含む 12 か月を古い順にすべて返す。ゴミ箱に移したノートの数も、完全に消すまでは含める。notes は自分の公開したことのあるノート（非公開も含む。まだ公開していないものとゴミ箱のものは除く）を、一覧（GET /notes）と同じ並びですべて返す。readers は画面で読んだ人の数を日ごとに数えて合わせたもの（同じ人が同じ日にいくつのノートを読んでも 1 人で、別の日に読めば、その日数だけ数える）、aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どちらも本人の閲覧は数えない。notes の readers・views・aiReferences は全期間で、notes の readers だけは同じ人が何度読んでも 1 人と数える（${READ_AGAIN}。GET /notes/{id}/insights の readers と同じ）。notes の views は画面で読まれた回数で、同じ人が読み返すたびに数える（引き継いだノートでは、持ち主になる前に自分が読んだ分は notes の readers と views に残る）。likeCount はいまのいいねの数、backlinks は GET /notes/{id}/backlinks と同じ数。notes の readers・views・aiReferences は 10 分ごとに集計する。rollupStartedAt は最後に成功した集計の開始時刻（記録がなければ null）。readersPending は集計が 0 人でも昨日か今日に読まれた記録があれば true`,
         tags: ['me'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
