@@ -179,6 +179,7 @@ function setup(
       findBySsoIdentity: async ({ issuer, subject }: SsoIdentity) =>
         linked?.issuer === issuer && linked.subject === subject ? user : null,
       findByEmail: async (email: string) => (exists && email === user.email ? user : null),
+      hasDisabledIn: async (mailbox: string) => exists && user.disabled && user.email === mailbox,
       findById: async () => user,
       findByHandle: async () => user,
       findActiveByHandles: async () => [],
@@ -541,6 +542,19 @@ describe('login', () => {
     const code = codes.get(challenge)?.code ?? '';
     expect(await login(deps, challenge, code)).toEqual({ kind: 'failed' });
     expect(created).toEqual([]);
+  });
+
+  it('無効にした人と同じ受信箱の別名では、コードの代わりに無効だと知らせ、新しいユーザーを作らない', async () => {
+    const { deps, signedIn, sent, codes } = setup({ disabled: true });
+    const result = await requestLoginCode(deps, 'alice+new@example.com');
+    expect(sent).toMatchObject([
+      { to: 'alice+new@example.com', text: expect.stringContaining('無効') },
+    ]);
+    expect(sent[0]?.text).not.toContain('100001');
+    const challenge = result.kind === 'sent' ? result.challenge : '';
+    const code = codes.get(challenge)?.code ?? '';
+    expect(await login(deps, challenge, code)).toEqual({ kind: 'failed' });
+    expect(signedIn).toEqual([]);
   });
 });
 

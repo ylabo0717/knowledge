@@ -297,6 +297,31 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
       expect(await f.repository.findByEmail(newEmail())).toBeNull();
     });
 
+    it('同じ受信箱（+ から後ろを除いたアドレス）に無効な人がいるか。有効と承認待ちの人は数えない', async () => {
+      const f = await create();
+      const domain = `d-${crypto.randomUUID().slice(0, 8)}.example.com`;
+      for (const local of ['gone', 'tagged+a+b']) {
+        await f.insertUser({
+          email: `${local}@${domain}`,
+          handle: `${local}-${domain}`,
+          role: 'member',
+          disabled: true,
+        });
+      }
+      await f.repository.signIn(`active@${domain}`, at);
+      await f.repository.signIn(`waiting@${domain}`, at, { pending: true });
+      for (const [mailbox, expected] of [
+        [`gone@${domain}`, true],
+        [`tagged@${domain}`, true],
+        [`active@${domain}`, false],
+        [`waiting@${domain}`, false],
+        [`one@${domain}`, false],
+        [`gone@sub.${domain}`, false],
+      ] as const) {
+        expect([mailbox, await f.repository.hasDisabledIn(mailbox)]).toEqual([mailbox, expected]);
+      }
+    });
+
     it('自分の設定は書いた項目だけ変え、変えたユーザーを返す。ログインし直しても変わらない', async () => {
       const f = await create();
       const d = newEmail();

@@ -44,7 +44,7 @@ import { sendIfConfigured } from './send-if-configured.js';
 /**
  * ログインのコードを頼んだ結果。
  * - sent: コードを作った。challenge はコードを頼んだブラウザーの Cookie に入れる秘密の値
- *   （無効のユーザーのアドレスには、コードの代わりに無効だと知らせるメールを送って同じ結果を返し、無効かどうかを知らせない）
+ *   （無効だと断るアドレス（isDisabledAccount）には、コードの代わりに無効だと知らせるメールを送って同じ結果を返し、無効かどうかを知らせない）
  * - domain_not_allowed: ログインを許すドメイン（loginSettings）のアドレスでも ADMIN_EMAILS のアドレスでもないか、受け付ける形のアドレスでない
  * - throttled: 同じ受信箱（mailboxOf）に送りすぎたので送らなかった。retryAt から頼める
  */
@@ -66,7 +66,7 @@ function codeMail(
 }
 
 /**
- * 無効のユーザーのアドレスに、コードの代わりに送るメール。
+ * 無効だと断るアドレス（isDisabledAccount）に、コードの代わりに送るメール。
  * 何も送らないと、応答の速さや SMTP の障害時の応答で、だれが無効かが外から分かってしまう
  */
 export function disabledAccountMail(to: string, locale: Locale, templates: MailTemplates): Mail {
@@ -106,6 +106,7 @@ export async function requestLoginCode(
 
 /** コードを作ってメールで送るのに要るもの */
 interface SendCodeDeps extends LoginSettingsDeps {
+  adminEmails: ReadonlySet<string>;
   users: UserRepository;
   loginCodes: LoginCodeRepository;
   loginAttempts: LoginAttemptRepository;
@@ -142,9 +143,10 @@ async function sendCode(
       deps.users.findByEmail(email),
       mailTemplates(deps),
     ]);
+    const disabled = await isDisabledAccount(deps, email, user);
     const language = mailLocale(user, locale);
     await deps.mailer.send(
-      user?.disabled
+      disabled
         ? disabledAccountMail(email, language, templates)
         : codeMail(sso ? 'sso_link_code' : 'login_code', email, code, language, templates),
     );
@@ -153,6 +155,21 @@ async function sendCode(
     await deps.loginAttempts.undo(key, attempt.expiresAt);
     throw error;
   }
+}
+
+/**
+ * このアドレスでのログインを、無効なアカウントとして断るか。user はアドレスの人（いなければ null）。
+ * まだいない人と承認待ちの人は、同じ受信箱（mailboxOf）に無効な人がいれば断る。受信箱を読める本人が、+ を付けた別名で新しいユーザーになるため。
+ * それ以外の人は、管理者がその人として見て決めた状態に従う。
+ * ADMIN_EMAILS のアドレスは、サーバーを動かす人が選んだものなので、受信箱では断らない（別のアドレスで管理者に戻れるように）
+ */
+async function isDisabledAccount(
+  deps: { users: Pick<UserRepository, 'hasDisabledIn'>; adminEmails: ReadonlySet<string> },
+  email: string,
+  user: User | null,
+): Promise<boolean> {
+  if (user !== null && (user.disabled || !user.pending)) return user.disabled;
+  return !deps.adminEmails.has(email) && (await deps.users.hasDisabledIn(mailboxOf(email)));
 }
 
 /**
@@ -341,10 +358,12 @@ async function startSession(
   const { requireApproval } = await loginSettings(deps);
   const listedAdmin = deps.adminEmails.has(email);
   const mustWait = requireApproval && !listedAdmin;
+  const existing = await deps.users.findByEmail(email);
+  if (await isDisabledAccount(deps, email, existing)) return { kind: 'disabled' };
   // 知らせてから作る。だれにも知らせられなければ作らないので、次の試行でまた知らせる。
   // 送れない管理者のアドレス（退職者など）が 1 つあっても止まらないよう、1 人にでも届けば作る。
   // 有効な管理者がいなければ知らせずに作る（止めるとだれも登録できない。管理者は一覧で承認できる）
-  if (mustWait && (await deps.users.findByEmail(email)) === null) {
+  if (mustWait && existing === null) {
     const [admins, templates] = await Promise.all([
       deps.users.activeAdminContacts(),
       mailTemplates(deps),
@@ -494,7 +513,6 @@ async function sendLinkCode(
   sso: SsoIdentity,
   locale: Locale | undefined,
 ): Promise<SsoLoginResult> {
-  if ((await deps.users.findByEmail(email))?.disabled) return { kind: 'disabled' };
   try {
     const sent = await sendCode(deps, email, { sso, ...(locale && { locale }) });
     return sent.kind === 'sent'
