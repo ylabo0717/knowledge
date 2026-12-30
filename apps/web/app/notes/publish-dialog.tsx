@@ -30,7 +30,7 @@ import { SecondPressGuard } from '../../components/ui/second-press-guard';
 import { LabeledSwitch } from '../../components/ui/switch';
 import { Tooltip } from '../../components/ui/tooltip';
 import type { Words } from '../../i18n/words';
-import { browserApi, type SecretScan } from '../../lib/api';
+import { browserApi } from '../../lib/api';
 import {
   type Audience,
   applyAudience,
@@ -86,6 +86,7 @@ import { type CommentsSetting, CommentsSwitch, useCommentsSetting } from './comm
 import { LostPeople } from './lost-people';
 import { PeoplePicker } from './people-picker';
 import { RestrictedAudience } from './restricted-audience';
+import { SecretWarning } from './secret-warning';
 
 /** 公開中の版を読む（GET /notes/{id}?format=markdown）。まだ公開していなければ（404）null、読めなければ failed */
 export async function readPublication(
@@ -106,33 +107,6 @@ export async function readPublication(
   }
   if (isDefinedError(result.error) && result.error.code === 'NOT_FOUND') return null;
   return 'failed';
-}
-
-/** 秘密情報の警告。見つけたもの（行・種類・値を伏せた抜粋）と、本文が長すぎて調べきれなかったことを分けて出す */
-export function SecretWarning({ secrets }: { secrets: SecretScan }) {
-  const t = useTranslations('Publish');
-  return (
-    <>
-      {secrets.findings.length > 0 && (
-        <>
-          <p className="mt-0 mb-2">{t('secrets.found')}</p>
-          <ul className="mt-0 mb-2">
-            {secrets.findings.map((s) => (
-              <li key={`${s.line}-${s.ruleId}`}>
-                {t.rich('secrets.item', {
-                  line: s.line,
-                  description: s.description,
-                  excerpt: s.excerpt,
-                  code: (text) => <code>{text}</code>,
-                })}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {!secrets.complete && <p className="mt-0 mb-2">{t('secrets.incomplete')}</p>}
-    </>
-  );
 }
 
 /** 公開がうまくいかなかったときの文。下書きは保存してあることと、公開は送り直していないことを伝える。open は確認を開くボタンの名前（publishPlan） */

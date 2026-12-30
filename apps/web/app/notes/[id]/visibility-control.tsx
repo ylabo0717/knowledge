@@ -14,7 +14,7 @@ import {
   PopoverTitle,
 } from '../../../components/ui/popover';
 import { Radio, RadioGroup } from '../../../components/ui/radio';
-import { browserApi, type NoteDraft } from '../../../lib/api';
+import { browserApi, type NoteDraft, type SecretScan } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import {
   type Audience,
@@ -28,10 +28,11 @@ import {
 } from '../../../lib/audience';
 import { useServerValue } from '../../../lib/server-value';
 import { Failure } from '../../failure-message';
-import { actionButton, actions, noticeBox } from '../../styles';
+import { actionButton, actions, alert, noticeBox } from '../../styles';
 import { LostPeople } from '../lost-people';
 import { PeoplePicker } from '../people-picker';
 import { RestrictedAudience } from '../restricted-audience';
+import { SecretWarning } from '../secret-warning';
 import { useWideningCheck, WideningCheck } from './widening-check';
 
 /** 公開範囲・読める人・共同編集者を変える要求 */
@@ -82,7 +83,12 @@ export function VisibilityControl({
   const errorMessage = useApiErrorMessage();
   const router = useRouter();
   const [{ visibility, people }, setCurrent] = useServerValue(initial);
-  const [choice, setChoice] = useState<{ from: Audience; to: Audience } | null>(null);
+  /** found は、この選択を反映しようとして見つかった、版 revision の秘密情報。見せたあとに押せば、確かめたことを送る */
+  const [choice, setChoice] = useState<{
+    from: Audience;
+    to: Audience;
+    found?: { revision: number | null; secrets: SecretScan };
+  } | null>(null);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   /** 書く画面で、共同編集者を選ぶ面 */
   const [picker, setPicker] = useState<'unopened' | 'open' | 'closed'>('unopened');
@@ -118,6 +124,13 @@ export function VisibilityControl({
   const busy = status.kind === 'sending';
   const pending = people !== null && (status.kind === 'unknown' || !sameAudience(next, applied));
 
+  // 見せたあとに公開し直していれば、確かめたのは前の版なので使わない
+  const secrets = choice?.found?.revision === publishedRevision ? choice.found.secrets : null;
+  // 警告が出たらフォーカスを移す。押したボタンに残すと、キーを押したままか続けて押したときに、読む前に確かめたことになる
+  const warning = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (secrets !== null) warning.current?.focus();
+  }, [secrets]);
   // まだ公開していなければ、反映しても何も見えるようにならない
   const gained = pending && !unpublished ? gainedReaders(applied, next) : null;
   const widening = useWideningCheck(id, gained !== null);
@@ -183,6 +196,11 @@ export function VisibilityControl({
         setChoice(null);
         return settleOr(appliedOf(result.error.data.current), changedElsewhere);
       }
+      if (result.error.code === 'SECRETS_FOUND') {
+        const found = { revision: publishedRevision, secrets: result.error.data.secrets };
+        setChoice((current) => current && { ...current, found });
+        return finish(wasUnknown ? status : { kind: 'idle' });
+      }
       const message = errorMessage(result.error, failed);
       return finish({ kind: wasUnknown ? 'unknown' : 'failed', message });
     }
@@ -221,6 +239,7 @@ export function VisibilityControl({
       readers: handlesOf(next.readers),
       publishedRevision,
       expectedCommentVersion: gained !== null ? widening.commentVersion : undefined,
+      confirmSecrets: secrets !== null ? true : undefined,
       confirmed: {
         visibility: applied.visibility,
         readers: handlesOf(applied.readers),
@@ -373,6 +392,11 @@ export function VisibilityControl({
                     />
                   )}
                 </div>
+                {secrets !== null && (
+                  <div ref={warning} role="alert" tabIndex={-1} className={alert}>
+                    <SecretWarning secrets={secrets} />
+                  </div>
+                )}
                 <div className={actions}>
                   <Button
                     tone="primary"
@@ -382,7 +406,7 @@ export function VisibilityControl({
                     onClick={() => void apply()}
                   >
                     <CheckIcon />
-                    {t(busy ? 'applying' : 'applyAction')}
+                    {t(busy ? 'applying' : secrets !== null ? 'applyAnyway' : 'applyAction')}
                   </Button>
                   {status.kind !== 'unknown' && (
                     <Button

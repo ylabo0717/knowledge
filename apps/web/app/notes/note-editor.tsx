@@ -103,9 +103,9 @@ import {
   PublishedVersion,
   publishTroubleText,
   readPublication,
-  SecretWarning,
 } from './publish-dialog';
 import { renderPreview } from './render-preview';
+import { SecretWarning } from './secret-warning';
 import { TagInput } from './tag-input';
 import { useTaskAction } from './task-action';
 import { useWriterNotice } from './writer-only';

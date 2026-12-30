@@ -810,7 +810,9 @@ export type NoteAccessDecision =
   /** 公開範囲か読める人を変える人が確かめた公開先が、いまのノートと違うので、変えさせない */
   | { kind: 'target_changed'; commentsChanged?: true }
   /** 足すか、読める人に選んだ人の中に、いない人か有効でない人（handles）がいるので、変えさせない */
-  | { kind: 'user_not_found'; handles: string[] };
+  | { kind: 'user_not_found'; handles: string[] }
+  /** 新しく読める人に見せる公開中の版に秘密情報があるので、変えさせない */
+  | { kind: 'secrets' };
 
 /** 一覧の並び（更新日時の新しい順、同じなら ID の大きい順）の中の、1 つのノートの位置 */
 export interface NoteCursor {
