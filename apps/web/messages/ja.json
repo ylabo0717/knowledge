@@ -1377,6 +1377,7 @@
     "inlineFile": "（{size} · {action}）",
     "viewLarger": "大きく表示",
     "slides": {
+      "print": "ノートを印刷すると、資料の表紙だけが載ります。ほかのページを印刷するには、資料をダウンロードしてページを指定してください。",
       "previous": "前へ",
       "next": "次へ",
       "page": "{number} / {pageCount} ページ",

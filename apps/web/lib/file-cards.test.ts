@@ -317,7 +317,8 @@ describe('埋め込みの印', () => {
         `<img class="slides-cover" src="${pathOf(a)}?variant=cover" alt="" width="480" height="679" loading="lazy"></div>` +
         '<div class="slides-controls"></div>' +
         '<p class="embed-meta"><span class="embed-name">資料 &lt;案&gt;.pdf</span><span lang="ja">PDF · 12 ページ · 1.5 MB</span>' +
-        `<a href="/attachments/${a}" lang="ja">大きく表示</a><a href="${pathOf(a)}" download lang="ja">ダウンロード</a></p></div>`,
+        `<a href="/attachments/${a}" lang="ja">大きく表示</a><a href="${pathOf(a)}" download lang="ja">ダウンロード</a></p>` +
+        '<p class="embed-meta print:hidden" lang="ja">ノートを印刷すると、資料の表紙だけが載ります。ほかのページを印刷するには、資料をダウンロードしてページを指定してください。</p></div>',
     );
   });
 

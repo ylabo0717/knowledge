@@ -1377,6 +1377,7 @@
     "inlineFile": " ({size} · {action})",
     "viewLarger": "View larger",
     "slides": {
+      "print": "Printing the note includes only the first page of this file. To print other pages, download the file and select the pages to print.",
       "previous": "Previous",
       "next": "Next",
       "page": "Page {number} of {pageCount}",
