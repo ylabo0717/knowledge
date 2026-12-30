@@ -19,10 +19,10 @@ const kinds = {
     template: false,
   },
   長いひな形: { body: `- [ ] 0\n\n${filler}`, tasks: 0, more: false, long: false, template: true },
-  // 1 つでは上限に届かず、2 つで超える
-  '300件': {
-    body: Array.from({ length: 300 }, (_, i) => `- [ ] ${i}`).join('\n'),
-    tasks: 300,
+  // 1 つでは届かず、ほかのノートのタスクと合わせて上限に届く
+  上限の1つ手前: {
+    body: Array.from({ length: OPEN_TASKS_MAX - 1 }, (_, i) => `- [ ] ${i}`).join('\n'),
+    tasks: OPEN_TASKS_MAX - 1,
     more: false,
     long: false,
     template: false,
@@ -56,14 +56,15 @@ oracleProperty({
   law: {
     statement:
       '続きを最後までたどると、済んでいないタスクのあるノートがどれも 1 度ずつ、更新の新しい順に出る。長いノートを読むか、読んだタスクの合計が上限に届いたら、その回はそこで終える。',
-    authority: 'OPEN_TASKS_MAX と OPEN_TASKS_SCAN_LENGTH のコメント、GET /me/tasks の説明',
+    authority:
+      'OPEN_TASKS_MAX と OPEN_TASKS_SCAN_LENGTH と listOpenTasks のコメント、GET /me/tasks の説明',
     limits:
       'ノートの種類を混ぜるのは 3 件まで。続きを読む間に変わるノートと、秘密情報の検査は扱わない。',
   },
   histories: [
     ...sequences.flatMap((notes) => [1, 2, 3].map((limit) => ({ notes, limit }))),
     // DB から 1 度に読む数（5 件）より多いページ。長いノートと、出さないノートを、まとまりの境目の前後に置く
-    ...(['短い', 'コードだけ', '長い', '上限超え'] as const).flatMap((kind) =>
+    ...(['短い', 'コードだけ', '長い', '上限の1つ手前', '上限超え'] as const).flatMap((kind) =>
       Array.from({ length: 8 }, (_, at) => at).flatMap((at) =>
         [4, 5, 6, 8, 12].map((limit) => ({
           notes: Array.from({ length: 8 }, (_, i): Kind => (i === at ? kind : '短い')),
