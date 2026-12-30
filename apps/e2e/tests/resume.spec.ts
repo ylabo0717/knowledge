@@ -161,6 +161,7 @@ test('今日のメモを二つのタブで作り、別の下書きを改題し�
   for (const page of [writer, other]) {
     await page.clock.setFixedTime(new Date('2026-12-22T10:00:00+09:00'));
     await page.goto('/notes/new?dailyDate=2026-12-22');
+    await expect(page.getByRole('textbox', { name: '本文' })).toBeVisible();
     await expect(title(page)).toHaveValue(first);
   }
   await title(writer).fill('東部商談');
@@ -172,7 +173,14 @@ test('今日のメモを二つのタブで作り、別の下書きを改題し�
   if (!href) throw new Error('別の下書きのリンク先がない');
   await writer.goto(href);
   await expect(title(writer)).toHaveValue('西部商談');
+  await expect(writer.getByRole('textbox', { name: '本文' })).toBeVisible();
+  const renamed = writer.waitForResponse(
+    (response) =>
+      response.request().method() === 'PATCH' &&
+      response.url().endsWith(`/api/v1${href.replace(/\/edit$/, '')}`),
+  );
   await title(writer).fill('西部訪問');
+  expect((await renamed).status()).toBe(200);
   await expect(saved(writer)).toBeVisible();
   await writer.goto('/me/notes');
   await expect(writer.getByRole('link', { name: /東部商談/ })).toContainText(

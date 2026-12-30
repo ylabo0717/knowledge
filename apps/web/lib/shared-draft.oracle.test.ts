@@ -109,16 +109,19 @@ oracleProperty({
     'a&b',
     'C++',
     state,
+    null,
   ],
   driver: ({ state, dailyDate }, observe) => {
     try {
       const query = ownNotesQuery({ state, dailyDate, q: 'a&b', tag: 'C++' });
       const path = new URL(ownNotesPath(query, 'note'), 'https://example.com');
+      const shared = ownNotesPath({ ...query, state: 'co_editing', dailyDate });
       observe('一覧', [
         path.searchParams.get('dailyDate'),
         path.searchParams.get('q'),
         path.searchParams.get('tag'),
         path.searchParams.get('state') ?? 'all',
+        new URL(shared, 'https://example.com').searchParams.get('dailyDate'),
       ]);
     } catch (error) {
       observe('一覧', String(error));
@@ -131,7 +134,7 @@ oracleProperty({
       name: '改題したメモの日付を落とす',
       history: { enumerated: 'all/2028-02-29' },
       law: '日付と検索条件',
-      corrupt: () => [{ checkpoint: '一覧', value: [null, 'a&b', 'C++', 'all'] }],
+      corrupt: () => [{ checkpoint: '一覧', value: [null, 'a&b', 'C++', 'all', null] }],
     },
   ],
 });
