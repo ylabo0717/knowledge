@@ -34,6 +34,7 @@ const memo: OwnNote = {
   pinned: false,
   status: 'normal',
   readers: 0,
+  views: 0,
   owner: null,
   lastEditedByType: 'human',
   updatedAt: '2026-11-26T01:00:00Z',
@@ -245,7 +246,7 @@ it('共同編集のノートの行には持ち主を出し、ピン留めのボ�
     (await documentOf((await ownNotesView({ state: 'co_editing' })).list)).querySelector('li');
   expect((await row())?.querySelector('button')).not.toBeNull();
   list.mockResolvedValueOnce({
-    notes: [{ ...memo, owner, readers: null }],
+    notes: [{ ...memo, owner, readers: null, views: null }],
     nextCursor: null,
     highlights: [],
   });
@@ -253,6 +254,21 @@ it('共同編集のノートの行には持ち主を出し、ピン留めのボ�
   expect(shared?.textContent).toContain('持ち主: 鈴木');
   expect(shared?.querySelector('button')).toBeNull();
   expect(shared?.textContent).not.toContain('人に読まれ');
+});
+
+it('読まれたノートの行に、読んだ人の数を出し、読み返した人がいれば回数も出す', async () => {
+  const shownFor = async (numbers: { readers: number; views: number }) => {
+    list.mockResolvedValueOnce({
+      notes: [{ ...memo, ...numbers }],
+      nextCursor: null,
+      highlights: [],
+    });
+    const { list: shown } = await ownNotesView({ state: 'all' });
+    return (await documentOf(shown)).querySelector('li')?.textContent;
+  };
+  expect(await shownFor({ readers: 3, views: 8 })).toContain('3 人に計 8 回読まれました');
+  expect(await shownFor({ readers: 2, views: 2 })).toContain('2 人に読まれました');
+  expect(await shownFor({ readers: 0, views: 0 })).not.toContain('読まれました');
 });
 
 it('1 件も書いていない人にだけ、書き方の「使い方」へのリンクを出す', async () => {

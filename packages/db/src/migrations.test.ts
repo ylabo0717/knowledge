@@ -1308,11 +1308,11 @@ describe.skipIf(!baseUrl)('マイグレーション 0112（索引に古いかを
   });
 });
 
-describe.skipIf(!baseUrl)('マイグレーション 0133（索引にエラーコードを写す）のデータの移行', () => {
+describe.skipIf(!baseUrl)('マイグレーション 0134（索引にエラーコードを写す）のデータの移行', () => {
   it('いままでの索引の行に、題と本文のエラーコードを、大文字で重ねずに入れる。識別子の途中には見つけない。記号の間にあるものも落とさない', async () => {
     const long = '9'.repeat(64);
     await acrossMigration(
-      132,
+      133,
       async (sql, owner) => {
         for (const [title, body] of [
           [
@@ -1396,6 +1396,29 @@ it.skipIf(!baseUrl)(
       async (sql) => {
         const rows = await sql`select saved_revision,reviewed_revision,book_id from bookmarks`;
         expect([...rows]).toEqual([{ saved_revision: 2, reviewed_revision: 4, book_id: null }]);
+      },
+    );
+  },
+);
+
+it.skipIf(!baseUrl)(
+  '0133 より前の閲覧は、何度読んだか分からないので 1 人が 1 日に 1 回読んだものとして数える',
+  async () => {
+    const [note, owner] = [crypto.randomUUID(), crypto.randomUUID()];
+    await acrossMigration(
+      132,
+      async (sql) => {
+        await sql`insert into note_views (note_id, owner_id, viewer_id, day, channel)
+          values (${note}, ${owner}, ${crypto.randomUUID()}, '2026-12-02', 'web')`;
+        await sql`insert into note_daily_stats (note_id, day, readers, ai_references, first_readers)
+          values (${note}, '2026-12-01', 3, 5, 2), (${note}, '2026-12-02', 0, 1, 0)`;
+      },
+      async (sql) => {
+        expect([...(await sql`select times from note_views`)]).toEqual([{ times: 1 }]);
+        expect([...(await sql`select views from note_daily_stats order by day`)]).toEqual([
+          { views: 3 },
+          { views: 0 },
+        ]);
       },
     );
   },

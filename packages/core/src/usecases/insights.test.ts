@@ -277,7 +277,7 @@ describe('getMyInsights', () => {
     const [newer, older] = [summary('n-newer'), summary('n-older')];
     const s = setup({
       published: [newer, older],
-      totals: new Map([['n-older', { readers: 7, readersToday: 1, aiReferences: 2 }]]),
+      totals: new Map([['n-older', { readers: 7, readersToday: 1, views: 20, aiReferences: 2 }]]),
       likes: new Map([['n-newer', 3]]),
       commentCounts: new Map([['n-older', 4]]),
       backlinks: new Map([['n-older', 1]]),
@@ -296,6 +296,7 @@ describe('getMyInsights', () => {
         readersPending: false,
         readers: 0,
         readersToday: 0,
+        views: 0,
         aiReferences: 0,
         likes: 3,
         comments: 0,
@@ -306,6 +307,7 @@ describe('getMyInsights', () => {
         readersPending: false,
         readers: 7,
         readersToday: 1,
+        views: 20,
         aiReferences: 2,
         likes: 0,
         comments: 4,

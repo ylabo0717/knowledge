@@ -1,5 +1,5 @@
 {
-  "id": "c1c7e459-97c6-408e-984b-659838d7f05d",
+  "id": "3eebb0d4-a105-4026-88de-5991cdb0a001",
   "prevId": "959a9550-efd7-4294-93b3-947009b275aa",
   "version": "7",
   "dialect": "postgresql",
@@ -1873,6 +1873,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "views": {
+          "name": "views",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {
@@ -2583,6 +2590,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "times": {
+          "name": "times",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
         }
       },
       "indexes": {
@@ -3731,12 +3745,6 @@
           "type": "uuid[]",
           "primaryKey": false,
           "notNull": true
-        },
-        "error_codes": {
-          "name": "error_codes",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true
         }
       },
       "indexes": {
@@ -3775,21 +3783,6 @@
           "columns": [
             {
               "expression": "attachment_ids",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
-          "with": {}
-        },
-        "search_documents_error_codes": {
-          "name": "search_documents_error_codes",
-          "columns": [
-            {
-              "expression": "error_codes",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

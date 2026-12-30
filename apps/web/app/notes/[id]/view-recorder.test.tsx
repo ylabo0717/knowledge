@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { Activity, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -36,6 +36,31 @@ it('5 秒見えていたら 1 回だけ送り、記録が済んだノートを�
   expect(noteReads.get('n-1')?.on).toBeUndefined();
   await act(async () => finish());
   expect(noteReads.get('n-1')?.on).toBe(true);
+});
+
+it('開いたままなら何度も送らず、ほかのページから戻って 5 秒見えていたら、読み返しとしてもう 1 回送る', async () => {
+  // 離れたページは消えずに隠れ、戻ると同じ部品がまた見える（next.config の cacheComponents）
+  const show = (mode: 'visible' | 'hidden') =>
+    act(async () =>
+      root.render(
+        <Activity mode={mode}>
+          <ViewRecorder id="n-again" />
+        </Activity>,
+      ),
+    );
+  await show('visible');
+  await wait(READ_AFTER_MS * 3);
+  expect(recordView).toHaveBeenCalledOnce();
+
+  await show('hidden');
+  await wait(READ_AFTER_MS);
+  expect(recordView).toHaveBeenCalledOnce();
+
+  await show('visible');
+  await wait(READ_AFTER_MS - 1);
+  expect(recordView).toHaveBeenCalledOnce();
+  await wait(1);
+  expect(recordView).toHaveBeenCalledTimes(2);
 });
 
 it('5 秒たつ前に離れたら送らず、記録に失敗したら覚えない', async () => {

@@ -106,7 +106,9 @@ export function describeNoteViewRepository(
       expect(await f.recorded()).toEqual([other]);
       expect(
         (await f.repository.noteTotals([purged.noteId, other.noteId], other.day)).totals,
-      ).toEqual(new Map([[other.noteId, { readers: 1, readersToday: 1, aiReferences: 0 }]]));
+      ).toEqual(
+        new Map([[other.noteId, { readers: 1, readersToday: 1, views: 1, aiReferences: 0 }]]),
+      );
       expect(await f.repository.ownerDailyTotals(purged.ownerId, '2026-01-01')).toEqual([]);
     });
 
@@ -122,7 +124,7 @@ export function describeNoteViewRepository(
       expect(await f.repository.deleteBefore('2026-11-28')).toBe(0);
       expect(await f.recorded()).toEqual([kept]);
       expect((await f.repository.noteTotals([old.noteId], kept.day)).totals).toEqual(
-        new Map([[old.noteId, { readers: 2, readersToday: 1, aiReferences: 0 }]]),
+        new Map([[old.noteId, { readers: 2, readersToday: 1, views: 2, aiReferences: 0 }]]),
       );
       expect(await f.repository.readNoteIds(old.viewerId)).toEqual([old.noteId]);
     });
@@ -186,7 +188,7 @@ export function describeNoteViewRepository(
         await f.repository.record(read(n, id(), id()));
         await f.repository.rollup([day], startedAt);
         expect((await f.repository.noteTotals([n], day)).totals).toEqual(
-          new Map([[n, { readers: 2, readersToday: 2, aiReferences: 0 }]]),
+          new Map([[n, { readers: 2, readersToday: 2, views: 2, aiReferences: 0 }]]),
         );
       });
 
@@ -234,6 +236,12 @@ export function describeNoteViewRepository(
           aiReferences: 0,
           readersByNote: new Map([[both, 1]]),
         });
+
+        // これまでの累計には、持ち主になる前に読んだ分も残る
+        await f.repository.rollup([day], startedAt);
+        expect((await f.repository.noteTotals([onlyHeir], day)).totals).toEqual(
+          new Map([[onlyHeir, { readers: 1, readersToday: 1, views: 1, aiReferences: 0 }]]),
+        );
       });
 
       it('ノートと日ごとに、画面で読んだ人の数と、トークンでの取得の記録の数を数える', async () => {
@@ -258,10 +266,10 @@ export function describeNoteViewRepository(
 
         expect((await f.repository.noteTotals([n, m, others, id()], nextDay)).totals).toEqual(
           new Map([
-            [n, { readers: 2, readersToday: 0, aiReferences: 3 }],
-            // ノートごとの読者は人の数なので、同じ人が別の日に読んでも 1 人
-            [m, { readers: 1, readersToday: 0, aiReferences: 0 }],
-            [others, { readers: 1, readersToday: 0, aiReferences: 0 }],
+            [n, { readers: 2, readersToday: 0, views: 2, aiReferences: 3 }],
+            // ノートごとの読者は人の数なので、同じ人が別の日に読んでも 1 人。閲覧回数は 2 回
+            [m, { readers: 1, readersToday: 0, views: 2, aiReferences: 0 }],
+            [others, { readers: 1, readersToday: 0, views: 1, aiReferences: 0 }],
           ]),
         );
         expect((await f.repository.noteTotals([], day)).totals).toEqual(new Map());
@@ -303,14 +311,14 @@ export function describeNoteViewRepository(
         await f.repository.rollup([day], startedAt);
         await f.repository.rollup([day], startedAt);
         expect((await f.repository.noteTotals([n], day)).totals).toEqual(
-          new Map([[n, { readers: 1, readersToday: 1, aiReferences: 0 }]]),
+          new Map([[n, { readers: 1, readersToday: 1, views: 1, aiReferences: 0 }]]),
         );
 
         await f.repository.record(read(n, owner, bob));
         await f.repository.record(read(n, owner, bob, { channel: 'mcp', tokenId: id() }));
         await f.repository.rollup([day], startedAt);
         expect((await f.repository.noteTotals([n], day)).totals).toEqual(
-          new Map([[n, { readers: 2, readersToday: 2, aiReferences: 1 }]]),
+          new Map([[n, { readers: 2, readersToday: 2, views: 2, aiReferences: 1 }]]),
         );
       });
 
@@ -331,9 +339,34 @@ export function describeNoteViewRepository(
 
         const readersOn = async (today: string) =>
           (await f.repository.noteTotals([n], today)).totals.get(n);
-        expect(await readersOn(day)).toEqual({ readers: 2, readersToday: 1, aiReferences: 1 });
-        expect(await readersOn(nextDay)).toEqual({ readers: 2, readersToday: 1, aiReferences: 1 });
-        expect(await readersOn(lastDay)).toEqual({ readers: 2, readersToday: 0, aiReferences: 1 });
+        const sums = { readers: 2, views: 4, aiReferences: 1 };
+        expect(await readersOn(day)).toEqual({ ...sums, readersToday: 1 });
+        expect(await readersOn(nextDay)).toEqual({ ...sums, readersToday: 1 });
+        expect(await readersOn(lastDay)).toEqual({ ...sums, readersToday: 0 });
+      });
+
+      it('noteTotals の閲覧回数は、画面で読むたびに 1 回と数える。人数とトークンでの取得の数は、同じ日に何度読んでも変わらない', async () => {
+        const f = await create();
+        const [owner, alice, bob, n] = [id(), id(), id(), id()];
+        const token: ViewChannel = { channel: 'mcp', tokenId: id() };
+        const times = async (v: NoteView, count: number) => {
+          for (let i = 0; i < count; i++) await f.repository.record(v);
+        };
+        await times(read(n, owner, alice), 3);
+        await times(read(n, owner, bob), 1);
+        await times(read(n, owner, alice, token), 2);
+        await times(read(n, owner, alice, { channel: 'web' }, nextDay), 2);
+        await f.repository.rollup([day, nextDay], startedAt);
+        const totals = async () => (await f.repository.noteTotals([n], nextDay)).totals.get(n);
+        expect(await totals()).toEqual({ readers: 2, readersToday: 0, views: 6, aiReferences: 1 });
+
+        // 集計し直すと足し込まずに置き換え、集計のあとに読んだ分も入る
+        await times(read(n, owner, bob, { channel: 'web' }, nextDay), 1);
+        await f.repository.rollup([day, nextDay], startedAt);
+        expect(await totals()).toEqual({ readers: 2, readersToday: 0, views: 7, aiReferences: 1 });
+        // 閲覧の記録を消しても、これまでの回数は残る
+        await f.repository.deleteBefore('2026-12-01');
+        expect(await totals()).toEqual({ readers: 2, readersToday: 0, views: 7, aiReferences: 1 });
       });
 
       it('何年あけて読み直しても、同じ人は 1 人と数える', async () => {
@@ -343,7 +376,7 @@ export function describeNoteViewRepository(
         await f.repository.record(read(n, owner, alice));
         await f.repository.rollup(['2023-11-28', day], startedAt);
         expect((await f.repository.noteTotals([n], day)).totals).toEqual(
-          new Map([[n, { readers: 1, readersToday: 0, aiReferences: 0 }]]),
+          new Map([[n, { readers: 1, readersToday: 0, views: 2, aiReferences: 0 }]]),
         );
       });
 
@@ -424,12 +457,12 @@ export function describeNoteViewRepository(
         await f.repository.record(token(day));
         await f.repository.record(token(nextDay));
         await f.repository.rollup([nextDay], startedAt);
-        expect(await totals()).toEqual({ readers: 0, readersToday: 0, aiReferences: 1 });
+        expect(await totals()).toEqual({ readers: 0, readersToday: 0, views: 0, aiReferences: 1 });
 
         await f.repository.rollup([day], startedAt);
         await f.repository.record(read(n, owner, bob));
         await f.repository.rollup([nextDay], startedAt);
-        expect(await totals()).toEqual({ readers: 0, readersToday: 0, aiReferences: 2 });
+        expect(await totals()).toEqual({ readers: 0, readersToday: 0, views: 0, aiReferences: 2 });
       });
     });
   });

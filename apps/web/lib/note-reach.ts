@@ -1,9 +1,12 @@
 import type { Words } from '../i18n/words';
 import type { NoteInsight } from './api';
 
-/** 「N 人に読まれました」。自分のノートの読む画面と一覧で使う */
-export function readBy(readers: number, t: Words<'NoteReach'>): string {
-  return t('readers', { readers });
+/** 「N 人に計 M 回読まれました」。読み返した人がいなければ、人数と同じ回数は出さない。自分のノートの読む画面と一覧で使う */
+export function readBy(
+  { readers, views }: Pick<NoteInsight, 'readers' | 'views'>,
+  t: Words<'NoteReach'>,
+): string {
+  return views > readers ? t('reread', { readers, views }) : t('readers', { readers });
 }
 
 /**
@@ -15,8 +18,9 @@ export function noteReach(
   {
     readers,
     readersToday,
+    views,
     aiReferences,
-  }: Pick<NoteInsight, 'readers' | 'readersToday' | 'aiReferences'>,
+  }: Pick<NoteInsight, 'readers' | 'readersToday' | 'views' | 'aiReferences'>,
   t: Words<'NoteReach'>,
 ): { readers: string | null; details: string[] } | null {
   const details = [
@@ -24,5 +28,5 @@ export function noteReach(
     aiReferences > 0 && t('aiReferences', { aiReferences }),
   ].filter((text) => text !== false);
   if (readers === 0 && details.length === 0) return null;
-  return { readers: readers === 0 ? null : readBy(readers, t), details };
+  return { readers: readers === 0 ? null : readBy({ readers, views }, t), details };
 }
