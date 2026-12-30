@@ -1,13 +1,21 @@
 'use client';
 
-import { type ReactNode, useSyncExternalStore } from 'react';
+import { safe } from '@orpc/client';
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
 import { CalendarIcon } from '../components/ui/icons';
-import { browserApi } from '../lib/api';
+import { browserApi, type OwnNote } from '../lib/api';
 import { isNewNotePath } from '../lib/note-display';
-import { findTodayNote, isoDay, TODAY_NOTE_PATH } from '../lib/own-notes';
-import { newNoteMove } from './new-note-link';
+import {
+  findTodayNote,
+  isoDay,
+  sharedDraftText,
+  TODAY_NOTE_PATH,
+  todayNote,
+} from '../lib/own-notes';
+import { useNoteWords } from '../lib/use-note-words';
+import { NewNoteLink, newNoteMove } from './new-note-link';
 import { SettledLink } from './settled-link';
-import { ownNotesShortcut } from './styles';
+import { actionLink, ownNotesShortcut, textLink } from './styles';
 
 /**
  * 今日のメモへの移り方。まだなければ新しいノートを開くので、ヘッダーの「書く」と同じく原稿を作り直させる。
@@ -41,25 +49,64 @@ function watchDay(change: () => void) {
   };
 }
 
-export function TodayDate() {
-  // 先読みした日のまま表示しないよう、日付はブラウザーで開いてから出す。
+function useTodayPreview() {
   const date = useSyncExternalStore(watchDay, today, () => '');
-  return date && <time dateTime={date}>{date}</time>;
+  const words = useNoteWords();
+  const [preview, setPreview] = useState<{ date: string; people: OwnNote['coEditors'] }>();
+  useEffect(() => {
+    if (!date) return;
+    // 別の画面で共有相手が変わるので、戻るたびに確認する。前の日や前の照合の応答は使わない。
+    let latest = 0;
+    async function refresh() {
+      const request = ++latest;
+      const result = await safe(todayNote(browserApi, date));
+      if (request === latest && result.error === null)
+        setPreview({ date, people: result.data?.coEditors });
+    }
+    void refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      latest++;
+      window.removeEventListener('focus', refresh);
+    };
+  }, [date]);
+  const shared = sharedDraftText(preview?.date === date ? preview.people : undefined, words);
+  return {
+    shared,
+    content: (
+      <>
+        {date && <time dateTime={date}>{date}</time>}
+        {shared && <span className="wrap-anywhere block text-meta">{shared}</span>}
+      </>
+    ),
+    words,
+  };
+}
+export function TodayDate() {
+  return useTodayPreview().content;
 }
 
 /** 自分のノートの絞り込みの上に置く「今日のメモ」 */
 export function TodayNoteLink({ children }: { children: ReactNode }) {
+  const { shared, content, words } = useTodayPreview();
   return (
-    <SettledLink
-      href={TODAY_NOTE_PATH}
-      prefetch={false}
-      className={ownNotesShortcut}
-      {...todayNoteMove}
-    >
-      <CalendarIcon />
-      <span>
-        {children} <TodayDate />
-      </span>
-    </SettledLink>
+    <div className="grid min-w-0">
+      <SettledLink
+        href={TODAY_NOTE_PATH}
+        prefetch={false}
+        className={ownNotesShortcut}
+        {...todayNoteMove}
+      >
+        <CalendarIcon />
+        <span>
+          {children} {content}
+        </span>
+      </SettledLink>
+      {shared && (
+        <NewNoteLink className={`${actionLink} ${textLink} px-3 text-meta`}>
+          {words.t('personalDraft')}
+        </NewNoteLink>
+      )}
+    </div>
   );
 }

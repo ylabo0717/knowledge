@@ -5,7 +5,7 @@ import type { z } from 'zod';
 import type { Words } from '../i18n/words';
 import type { ApiClient, NoteDraft, OwnNote } from './api';
 import type { ApiErrorText } from './api-error-message';
-import { newNotePath } from './note-display';
+import { type NoteWords, newNotePath } from './note-display';
 import { paramText, setTextSearch, type TextSearch, textSearchParams } from './text-search';
 
 /** 自分のノートの画面（/me/notes）の絞り込みと、一覧での見せ方 */
@@ -60,12 +60,20 @@ const formats = { ja: dates('ja-JP'), en: dates('en-US') } satisfies Record<Loca
 /** 今日のメモを開くパス（me/notes/today/page.tsx）。別のタブで開くときと、押したときに行き先を調べられなかったときに使う */
 export const TODAY_NOTE_PATH = '/me/notes/today';
 
-/** 題は書き始める前にも変えられるので、開いた日（日本時間）で探す。まだなければ最初の入力で作る */
+export function sharedDraftText(people: OwnNote['coEditors'], words: NoteWords) {
+  const active = people?.filter((person) => !person.disabled);
+  return active?.length ? words.t('sharedDraft', { names: words.joinNames(active) }) : null;
+}
+
+/** 改題されても、入口の共有先と移り先を同じ日付で探す。 */
+export async function todayNote(api: ApiClient, dailyDate: string) {
+  const { notes } = await api.me.notes.list({ dailyDate, limit: 1 });
+  return notes[0];
+}
+
 export async function findTodayNote(api: ApiClient, now: Date): Promise<string> {
   const dailyDate = isoDay.format(now);
-  const {
-    notes: [found],
-  } = await api.me.notes.list({ dailyDate, limit: 1 });
+  const found = await todayNote(api, dailyDate);
   return found ? ownNotesPath({ state: 'all' }, found.id) : newNotePath({ dailyDate });
 }
 

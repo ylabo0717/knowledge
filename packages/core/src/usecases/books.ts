@@ -6,6 +6,7 @@ import type {
   BookEntry,
   BookListQuery,
   BookRepository,
+  BookSelection,
   Clock,
   IdempotencyKey,
   IdGenerator,
@@ -51,8 +52,25 @@ export type CreateBookResult =
   /** 送り直しだが、先に作った本がそのあとに書き換えられている */
   | { kind: 'changed'; current: OpenedBook };
 
+type EntryToSave = BookEntry & { revision?: number | undefined };
+type ContentToSave = Omit<BookContent, 'outline'> & { outline: EntryToSave[] };
+
+/** 選んだ版は今回の保存条件。目次に残すと、その後の再公開に追従できなくなる。 */
+function selection(
+  viewerId: string,
+  entries: EntryToSave[],
+): { outline: BookEntry[]; check: BookSelection } {
+  const revisions = new Map<string, number>();
+  const outline = entries.map((entry): BookEntry => {
+    if (entry.kind === 'heading') return entry;
+    if (entry.revision !== undefined) revisions.set(entry.id, entry.revision);
+    return { kind: 'note', id: entry.id };
+  });
+  return { outline, check: { viewerId, revisions } };
+}
+
 /** 本の中身のうち変えるもの。noteIds は、見出しを変えないときに送るノートだけの並び（withNoteOrder） */
-export type BookChanges = Partial<BookContent> & { noteIds?: string[] | undefined };
+export type BookChanges = Partial<ContentToSave> & { noteIds?: string[] | undefined };
 
 export type UpdateBookResult =
   | { kind: 'updated'; opened: OpenedBook }
@@ -67,7 +85,7 @@ export type DeleteBookResult = { kind: 'conflict' | 'deleted' | 'not_found' | 'f
 export async function createBook(
   deps: BookDeps,
   viewer: Viewer,
-  content: BookContent,
+  content: ContentToSave,
   idempotency: IdempotencyKey | null,
 ): Promise<CreateBookResult> {
   // 送り直しなら、先に作ったあとに読めなくなったノートがあっても先の結果を返せるよう、ノートより先に確かめる
@@ -76,13 +94,19 @@ export async function createBook(
   if (existing) return resent(deps, viewer, content, idempotency, existing);
   const unavailable = await unavailableNotes(deps, viewer, noteIdsOf(content.outline));
   if (unavailable.length > 0) return { kind: 'notes_unavailable', noteIds: unavailable };
-  const created = await deps.books.create({
-    ...content,
-    id: deps.ids.newId(),
-    ownerId: viewer.userId,
-    at: deps.clock.now(),
-    idempotency,
-  });
+  const { outline, check } = selection(viewer.userId, content.outline);
+  const created = await deps.books.create(
+    {
+      ...content,
+      outline,
+      id: deps.ids.newId(),
+      ownerId: viewer.userId,
+      at: deps.clock.now(),
+      idempotency,
+    },
+    check,
+  );
+  if (created.kind === 'notes_unavailable') return created;
   return created.kind === 'created'
     ? { kind: 'created', opened: await open(deps, viewer, created.book) }
     : resent(deps, viewer, content, idempotency, created);
@@ -172,12 +196,15 @@ export async function updateBook(
   const added = noteIdsOf(outline).filter((noteId) => !kept.has(noteId));
   const unavailable = await unavailableNotes(deps, viewer, added);
   if (unavailable.length > 0) return { kind: 'notes_unavailable', noteIds: unavailable };
+  const selected = selection(viewer.userId, outline);
   const result = await deps.books.update(
     id,
     expectedVersion,
-    { title, emoji, description, visibility, outline },
+    { title, emoji, description, visibility, outline: selected.outline },
     deps.clock.now(),
+    selected.check,
   );
+  if (result.kind === 'notes_unavailable') return result;
   if (result.kind === 'gone') return { kind: 'not_found' };
   const opened = await open(deps, viewer, result.book);
   return result.kind === 'updated'

@@ -118,26 +118,23 @@ const LINK_DESTINATION =
 /** 行の頭（字下げは 3 つまで）で始まる HTML のコメント。閉じていなければ本文の終わりまで画面に出ない */
 const LINE_START_COMMENT = /(?:^|\n) {0,3}$/;
 
-/**
- * 本文（Markdown の原文）のうち、読む画面に文字として出ないところ（先頭からの順で、重ならない）。リンクと画像の行き先と題
- * （`](...)`）、参照の定義の行（`[名前]: URL`）、HTML のコメント。コード（``` や ~~~ で囲んだブロックと ` で囲んだところ）の中は
- * 書いたまま画面に出るので含めない。原文を読み解かずに形だけで見分ける（字下げだけで書いたコードのブロックは見分けない）。
- * 本文を先頭から 1 度たどるだけで、同じところを何度も読み直さない
- */
-export const hiddenRanges = (body: string): BodyRange[] => markupOf(body).hidden;
-
 /** 本文全体を読んで見分けた、コードと画面に出ないところ（どれも先頭からの順） */
 export interface Markup {
   blocks: readonly CodeBlock[];
   /** ` で囲んだところ。mark は囲む印の長さ */
   spans: readonly (BodyRange & { mark: number })[];
+  /**
+   * 読む画面に文字として出ないところ（重ならない）。リンクと画像の行き先と題（`](...)`）、参照の定義の行（`[名前]: URL`）、
+   * HTML のコメント。コード（``` や ~~~ で囲んだブロックと ` で囲んだところ）の中は書いたまま画面に出るので含めない。
+   * 原文を読み解かずに形だけで見分ける（字下げだけで書いたコードのブロックは見分けない）
+   */
   hidden: BodyRange[];
 }
 
 /**
  * 本文全体の Markup。本文の一部だけを読むと、コメントやコードの途中から始まるときに見分けを誤るので、
  * 一部の記号を外すとき（plainRange）も、本文全体から作ったものを渡す。
- * blocks は本文のコードのブロック
+ * blocks は本文のコードのブロック。本文を先頭から 1 度たどるだけで、同じところを何度も読み直さない
  */
 export function markupOf(body: string, blocks: readonly CodeBlock[] = codeBlocks(body)): Markup {
   const spanEnds = codeSpanEnds(body, blocks);

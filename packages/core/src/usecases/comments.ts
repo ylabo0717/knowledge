@@ -42,7 +42,7 @@ export interface CommentDeps {
 /**
  * コメント id の本文を HTML にし、本文で呼んだ人を取り出す。変換はノートを公開するときと同じで、内部リンクは書いた人に読める公開したノートに解決する。
  * 同じページのノートの本文やほかのコメントと重ならないよう、HTML の id にはコメントの ID を前に付ける。
- * 時間の上限までに変換しきれなければ null
+ * 変換しきれなければ null（MarkdownRenderer.render と同じ）
  */
 async function renderComment(
   deps: Pick<CommentDeps, 'notes' | 'markdown' | 'users' | 'attachments'>,
@@ -111,7 +111,7 @@ export type PostCommentResult =
   | { kind: 'invalid_parent' }
   /** 本文から選んだ文を返信に付けたか、選んだ文の版が、書く人の読める公開した版でない */
   | { kind: 'invalid_quote' }
-  /** 本文の変換が時間の上限までに終わらなかった */
+  /** 本文を変換しきれなかった（MarkdownRenderer.render が null） */
   | { kind: 'too_complex' }
   /** 同じ人が同じ Idempotency-Key を、中身の違う投稿ですでに使っていた */
   | { kind: 'key_reused' }
@@ -225,7 +225,7 @@ export type EditCommentResult =
   | { kind: 'forbidden' }
   /** もとにしたコメントを、ほかの画面が先に書き直していた。何も変えていない。current はいまのコメント */
   | { kind: 'changed'; current: LiveComment }
-  /** 本文の変換が時間の上限までに終わらなかった */
+  /** 本文を変換しきれなかった（MarkdownRenderer.render が null） */
   | { kind: 'too_complex' };
 
 /**

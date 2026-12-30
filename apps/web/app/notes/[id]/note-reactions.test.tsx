@@ -36,7 +36,12 @@ const render = (canLike: boolean) =>
     root.render(
       <WithMessages>
         <LikeScope id={id} initial={{ count: 2, liked: false }} canLike={canLike} hint={null}>
-          <SideReactions id={id} target={{ title: '手順', number: 42 }} bookmarked={false} />
+          <SideReactions
+            revision={7}
+            id={id}
+            target={{ title: '手順', number: 42 }}
+            bookmarked={false}
+          />
           <section>
             <LikeButton place="bottom" />
             <BookmarkButton
@@ -53,6 +58,14 @@ const render = (canLike: boolean) =>
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   for (const call of Object.values(notes)) call.mockReset();
   id = `n-${Number(id.slice(2)) + 1}`;
   root = createRoot(document.body);
@@ -142,16 +155,23 @@ it('ノートのリンクには、開いていたコメントや見出しを含�
   vi.stubGlobal('navigator', { clipboard: { writeText } });
   window.history.replaceState(null, '', '/notes/n?comment=c#section');
   await press(inSide('ノートのリンクをコピー'));
+  expect(writeText).not.toHaveBeenCalled();
+  await press(find('[role=dialog]', '最新のバージョンへのリンクをコピー'));
   expect(writeText).toHaveBeenCalledWith(`${location.origin}/notes/${id}`);
-  expect(document.querySelector('aside')?.textContent).toContain('コピーしました');
+  await press(find('[role=dialog]', 'バージョン 7 の全文へのリンクをコピー'));
+  expect(writeText).toHaveBeenLastCalledWith(
+    `${location.origin}/notes/${id}/revisions/7?view=full`,
+  );
+  expect(document.querySelector('[role=dialog]')?.textContent).toContain('コピーしました');
 });
 
 it('リンクをコピーできなければ、ノートの URL を表示し、次の操作で消す', async () => {
   vi.stubGlobal('navigator', {});
   await press(inSide('ノートのリンクをコピー'));
-  const alert = () => document.querySelector('aside [role=alert]')?.textContent;
+  await press(find('[role=dialog]', 'バージョン 7 の全文へのリンクをコピー'));
+  const alert = () => document.querySelector('[role=dialog] [role=alert]')?.textContent;
+  expect(alert()).toContain(`${location.origin}/notes/${id}/revisions/7?view=full`);
+  await press(find('[role=dialog]', '最新のバージョンへのリンクをコピー'));
   expect(alert()).toContain(`${location.origin}/notes/${id}`);
-  notes.bookmark.mockResolvedValue({ bookmarked: true });
-  await press(inSide('ブックマーク'));
-  expect(alert()).toBeUndefined();
+  expect(alert()).not.toContain('revisions');
 });

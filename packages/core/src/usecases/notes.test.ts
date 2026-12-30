@@ -15,7 +15,7 @@ import type {
   TrashedNote,
   Viewer,
 } from '../domain/note.js';
-import { changedStatus } from '../domain/note.js';
+import { changedStatus, OPEN_TASKS_MAX } from '../domain/note.js';
 import {
   type DiffStats,
   defaultRevisionSettings,
@@ -604,7 +604,9 @@ function setup() {
     expect(publications).toHaveLength(1);
     return publications[0] as NotePublishDecision;
   };
+  /** ただ 1 つの決定。読める人が増えるなら、先に 1 度、書かずに抜けて秘密情報を調べる */
   const onlyAccessChange = () => {
+    if (accessChanges.length === 2) expect(accessChanges.shift()).toEqual({ kind: 'secrets' });
     expect(accessChanges).toHaveLength(1);
     return accessChanges[0] as NoteAccessDecision;
   };
@@ -1248,6 +1250,30 @@ describe('listOpenTasks', () => {
     }
   });
 
+  it('短いノートなら、数が多くても 2 回で読む。長いノートが続けば、読む数を増やさない', async () => {
+    const limitsOf = async (length: number) => {
+      const { deps } = setup();
+      const all = Array.from({ length: 100 }, (_, i) =>
+        draft({ id: `n-${i}`, body: `- [ ] 点検\n\n${'あ'.repeat(length)}` }),
+      );
+      const limits: number[] = [];
+      deps.notes.listDrafts = async ({ after, limit }) => {
+        limits.push(limit);
+        const from = after === undefined ? 0 : all.findIndex((d) => d.id === after.id) + 1;
+        const drafts = all.slice(from, from + limit);
+        const last = drafts.at(-1);
+        return {
+          drafts,
+          next: last && last !== all.at(-1) ? { id: last.id, updatedAt: last.updatedAt } : null,
+        };
+      };
+      const { items } = await listOpenTasks(deps, human, { exceptTag: 'ひな形', limit: 100 });
+      return { limits, read: items.length };
+    };
+    expect(await limitsOf(100)).toEqual({ limits: [5, 95], read: 100 });
+    expect(await limitsOf(150_000)).toEqual({ limits: [5, 2], read: 7 });
+  });
+
   it('ひな形（タグ「ひな形」のノート）のタスクは、やることではないので返さない', async () => {
     const { deps, draftPage } = setup();
     draftPage.drafts.push(
@@ -1263,11 +1289,18 @@ describe('listOpenTasks', () => {
     draftPage.drafts.push(
       draft({ id: 'n-1', title: '接続', body: '- [ ] 替える SECRET=abcd' }),
       draft({ id: 'n-2', title: '', body: 'TOO_LONG\n- [ ] 続き' }),
+      // 件数が上限を超えることも、本文から分かることなので返さない
+      draft({
+        id: 'n-3',
+        title: '',
+        body: `SECRET=abcd\n${'- [ ] 多い\n'.repeat(OPEN_TASKS_MAX + 1)}`,
+      }),
     );
     const { items } = await listOpenTasks(deps, human, { exceptTag: 'ひな形', limit: 5 });
-    expect(items.map((i) => [i.draft.id, i.provisionalTitle, i.tasks])).toEqual([
-      ['n-1', null, null],
-      ['n-2', null, null],
+    expect(items.map((i) => [i.draft.id, i.provisionalTitle, i.tasks, i.moreTasks])).toEqual([
+      ['n-1', null, null, false],
+      ['n-2', null, null, false],
+      ['n-3', null, null, false],
     ]);
   });
 });
@@ -2938,6 +2971,8 @@ describe('公開範囲とゴミ箱', () => {
         'n-1',
         draft({ version: row.version, visibility: row.visibility, deletedAt: row.deletedAt }),
       );
+      const { publishedRevision: published } = row;
+      if (published) s.revisions.set('n-1', [{ ...published } as unknown as Revision]);
     }
     return s;
   };
@@ -2986,6 +3021,49 @@ describe('公開範囲とゴミ箱', () => {
             events: [{ type: 'note.visibility_changed', noteId: 'n-1' }],
           },
         });
+      }
+    });
+
+    it('調べる版が見つからなければ、調べきれなかったことにして止める。公開中の版がないか、非公開にするなら調べない', async () => {
+      const row = { ...lockedPublished(), visibility: 'private' as const };
+      const missing = withLocked(row);
+      // いったん決めてから調べるまでの間に、ノートが完全に消えた
+      missing.revisions.clear();
+      const widen = { visibility: 'public' as const };
+      expect(
+        await changeVisibility(missing.deps, agent, 'n-1', widen, { publishedRevision: 2 }),
+      ).toEqual({ kind: 'secrets_refused', secrets: { findings: [], complete: false } });
+      expect(missing.onlyAccessChange()).toEqual({ kind: 'secrets' });
+
+      for (const [current, next, publishedRevision] of [
+        [locked({ visibility: 'private' }), widen, null],
+        [lockedPublished(), { visibility: 'private' as const }, 2],
+      ] as const) {
+        const { deps, scans } = withLocked(current);
+        const result = await changeVisibility(deps, agent, 'n-1', next, { publishedRevision });
+        expect(result.kind).toBe('updated');
+        expect(scans).toEqual([]);
+      }
+    });
+
+    it('秘密情報を調べて返すのは、変えられる人だけ。読める人が増える変更でも、ほかの人には、調べずに断るわけだけを返す', async () => {
+      const readable = {
+        ...lockedPublished(),
+        visibility: 'restricted' as const,
+        readers: [{ id: other.userId, handle: 'other', displayName: 'Other', disabled: false }],
+      };
+      for (const { readers, kind } of [
+        { readers: readable.readers, kind: 'forbidden' },
+        { readers: [], kind: 'not_found' },
+      ]) {
+        const { deps, revisions, scans } = withLocked({ ...readable, readers });
+        revisions.set('n-1', [{ number: 2, body: 'SECRET' } as Revision]);
+        const expected = { publishedRevision: 2 };
+        expect([
+          await changeVisibility(deps, other, 'n-1', { visibility: 'public' }, expected),
+          await addReader(deps, other, 'n-1', 'bob', expected),
+        ]).toEqual([{ kind }, { kind }]);
+        expect(scans).toEqual([]);
       }
     });
 

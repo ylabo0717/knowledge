@@ -1,5 +1,5 @@
 import type { Locator, Page, Route } from '@playwright/test';
-import { attachHtml, call, PDF, published } from './awkward-data.ts';
+import { attachHtml, call, draft, PDF, published } from './awkward-data.ts';
 import { overflowing, overflowingPanels } from './layout.ts';
 import { expect, signUpToTop, test, unique } from './people.ts';
 
@@ -108,9 +108,20 @@ test('同名のノートは手入力で決めず、全文を別のタブで確�
   const open = writer.getByRole('button', { name: '公開設定へ' });
   const dialog = writer.getByRole('dialog');
   const preview = dialog.getByRole('region', { name: '公開したときの見た目' });
+  const pending = Promise.withResolvers<Route>();
+  await writer.route('**/api/v1/preview', (route) => pending.resolve(route), { times: 1 });
   await open.click();
+  const route = await pending.promise;
+  const publish = dialog.getByRole('button', { name: '全員に公開' });
+  await expect(publish).toBeDisabled();
+  await route.abort();
+  const retry = dialog.getByRole('button', { name: '本文を再確認' });
+  await expect(retry).toBeVisible();
+  await expect(publish).toBeDisabled();
+  await retry.click();
   await expect(dialog).toContainText(`${title}のリンク先を選んでください`);
   await expect(preview.getByRole('link', { name: title })).toHaveCount(0);
+  await expect(publish).toBeEnabled();
   await writer.keyboard.press('Escape');
 
   const body = writer.getByRole('textbox', { name: '本文' });
@@ -603,6 +614,83 @@ test('公開したノートを、ほかの人が検索で見つけて開ける',
   await expect(reader.getByRole('article')).toContainText('検索で見つけてほしい本文です。');
 });
 
+test('ひな形を読み込めなくても /etc の行で Enter を押すと改行できる', async ({ writer }) => {
+  await writer.goto('/notes/new');
+  const editor = writer.getByRole('textbox', { name: '本文' });
+  await editor.click();
+  const failed = () =>
+    writer.waitForEvent('requestfailed', (request) =>
+      new URL(request.url()).pathname.endsWith('/me/notes'),
+    );
+  await writer.route(
+    (url) => url.pathname.endsWith('/me/notes') && url.searchParams.get('tag') === 'ひな形',
+    (route) => route.abort(),
+  );
+  await Promise.all([failed(), writer.keyboard.insertText('/etc')]);
+  const retry = writer.getByRole('option', { name: /自分のひな形を読み込めませんでした.*再試行/ });
+  await expect(retry).toBeVisible();
+  await expect(retry).not.toHaveAttribute('aria-selected', 'true');
+  await expect(saved(writer)).toBeVisible();
+  await writer.keyboard.press('ArrowDown');
+  await expect(retry).toHaveAttribute('aria-selected', 'true');
+  await Promise.all([failed(), writer.keyboard.press('Enter')]);
+  await expect(retry).not.toHaveAttribute('aria-selected', 'true');
+  await expect(retry).toBeVisible();
+  await writer.keyboard.press('Enter');
+  await writer.keyboard.insertText('次の行');
+  await expect(editor.locator('.cm-line')).toHaveText(['/etc', '次の行']);
+});
+
+test('自分のひな形だけを読み直す間も、標準の候補と入力を残す', async ({ writer }) => {
+  await published(writer, { title: '離島見積', tags: ['ひな形'], markdown: '船賃' });
+  await writer.goto('/notes/new');
+  const editor = writer.getByRole('textbox', { name: '本文' });
+  await editor.click();
+  await writer.route(
+    (url) => url.pathname.endsWith('/me/notes') && url.searchParams.get('tag') === 'ひな形',
+    (route) => route.abort(),
+    { times: 1 },
+  );
+  await writer.keyboard.insertText('/ひな形');
+  const retry = writer.getByRole('option', { name: /自分のひな形を読み込めませんでした.*再試行/ });
+  await expect(retry).toBeVisible();
+  await expect(writer.getByRole('option', { name: /ひな形：入門・解説/ })).toBeVisible();
+  await retry.click();
+  const choice = writer.getByRole('option', { name: /ひな形：離島見積/ });
+  await expect(choice).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await expect(editor).toHaveText('/ひな形');
+  await choice.click();
+  await expect(editor).toHaveText('船賃');
+});
+
+test('狭い画面でも同じ題のひな形を案件と金額で見分け、未公開の下書きを選べる', async ({
+  writer,
+}) => {
+  const title = '商談定例';
+  const id = await published(writer, { title, tags: ['ひな形', 'A社'], markdown: '上限は60万円' });
+  const { version } = await call<{ version: number }>(writer, 'GET', `/notes/${id}/draft`);
+  await call(writer, 'PATCH', `/notes/${id}`, {
+    headers: { 'If-Match': String(version) },
+    data: { markdown: '上限は35万円' },
+  });
+  await published(writer, { title, tags: ['ひな形', 'B社'], markdown: '上限は80万円' });
+  await writer.setViewportSize({ width: 320, height: 800 });
+  await writer.goto('/notes/new');
+  const editor = writer.getByRole('textbox', { name: '本文' });
+  await editor.click();
+  await writer.keyboard.insertText('/商談定例');
+  await expect(writer.getByRole('option', { name: /商談定例.*B社.*80万円/ })).toBeVisible();
+  const selected = writer.getByRole('option', {
+    name: /商談定例.*下書き.*未公開の変更あり.*A社.*35万円/,
+  });
+  await expect(selected).toBeVisible();
+  // 読み上げ名には含まれていても、幅を超えた金額は画面では読めない。
+  expect(await selected.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
+  await selected.click();
+  await expect(editor).toHaveText('上限は35万円');
+});
+
 test('読む画面で同じ版の引用から二つ目の単価へ移る', async ({ writer }) => {
   const id = await published(writer, { title: unique('単価'), markdown: 'A百円\n\nB百円' });
   const path = `/notes/${id}`;
@@ -716,8 +804,11 @@ test('本文の画像を切り抜いてモザイクを付けると、その画�
   await expect(edit).toBeVisible();
   const imageUrl = async () => (await body.innerText()).match(/\/files\/[^)\s]+/)?.[0] ?? '';
   const original = await imageUrl();
-
-  await edit.click();
+  await body.press('ControlOrMeta+End');
+  await writer.keyboard.insertText(`\n\n![再掲](${original})`);
+  await expect(edit).toHaveCount(2);
+  await writer.setViewportSize({ width: 390, height: 844 });
+  await edit.first().click();
   const dialog = writer.getByRole('dialog', { name: '画像を編集' });
   const image = dialog.getByRole('img', { name: '編集中の画像' });
   /** 画像の幅と高さに対する割合で、from から to まで引く */
@@ -732,11 +823,38 @@ test('本文の画像を切り抜いてモザイクを付けると、その画�
   };
   await draw('モザイク', [0.1, 0.1], [0.6, 0.4]);
   await expect(dialog.getByText('モザイクがかかるのは、編集した画像だけです')).toBeVisible();
+  await draw('モザイク', [0.5, 0.5], [0.7, 0.8]);
+  await dialog.getByRole('button', { name: '原寸で確認' }).click();
+  const frame = dialog.getByRole('region', { name: '原寸で確認' });
+  for (const [width, height] of [
+    [390, 844],
+    [844, 390],
+  ] as const) {
+    await writer.setViewportSize({ width, height });
+    await expect.poll(async () => (await image.boundingBox())?.width).toBe(800);
+    // 縦では横、横では縦にスクロールできる。最後のモザイクの中心（480, 260）に、指の座標の丸めを許して合わせる。
+    await expect
+      .poll(() =>
+        frame.evaluate((el, portrait) => {
+          const offset = portrait
+            ? 480 - el.scrollLeft - el.clientWidth / 2
+            : 260 - el.scrollTop - el.clientHeight / 2;
+          return Math.abs(offset);
+        }, width < height),
+      )
+      .toBeLessThan(4);
+  }
+  await dialog.getByRole('button', { name: '編集に戻る' }).click();
+  await writer.setViewportSize({ width: 390, height: 844 });
   await draw('切り抜き', [0.25, 0.25], [0.75, 0.75]);
   await dialog.getByRole('button', { name: '変更を反映' }).click();
   await expect(dialog).toBeHidden();
   await expect.poll(imageUrl).not.toBe(original);
 
+  await expect(writer.getByText('元画像のパスが本文に 1 か所残っています')).toBeVisible();
+  await writer.getByRole('button', { name: '次の元画像へ' }).click();
+  await expect(body).toBeFocused();
+  await expect(body).toContainText(`![再掲](${original})`);
   // PNG の幅と高さは、先頭の IHDR のチャンクにある
   const png = await (await writer.request.get(await imageUrl())).body();
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([400, 200]);
@@ -1172,4 +1290,85 @@ test('長い索引の31件目も後から照合でき、未作成と同名の候
     'href',
     new RegExp(encodeURIComponent(`${prefix}32`)),
   );
+});
+
+test('版の全文は当時の原文を保ち、後継を非公開にしたら題もリンクも出さない', async ({
+  writer,
+  reader,
+}) => {
+  const id = await published(writer, { title: '旧規程', markdown: '上限は72,000円' });
+  const successor = await published(writer, { title: '新しい規程', markdown: '上限は162,000円' });
+  await call(writer, 'PUT', `/notes/${id}/status`, {
+    data: { status: 'outdated', successorId: successor },
+  });
+  await reader.setViewportSize({ width: 390, height: 844 });
+  await reader.goto(`/notes/${id}`);
+  await reader.getByRole('button', { name: 'ノートのリンクをコピー' }).click();
+  const panel = reader.getByRole('dialog', { name: 'ノートのリンクをコピー' });
+  // 狭い画面のアイコンの大きさで選択肢を固定すると、文字が隣のボタンに重なる。
+  for (const name of [
+    '最新のバージョンへのリンクをコピー',
+    'バージョン 1 の全文へのリンクをコピー',
+  ]) {
+    const button = panel.getByRole('button', { name });
+    await expect(button).toBeVisible();
+    expect(await button.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(
+      true,
+    );
+  }
+  await reader.goto(`/notes/${id}/revisions/1?view=full`);
+  const article = reader.getByRole('article');
+  await expect(article.locator('pre')).toHaveText('上限は72,000円');
+  await expect(article.getByRole('link', { name: '新しい規程' })).toHaveAttribute(
+    'href',
+    `/notes/${successor}`,
+  );
+  await call(writer, 'PUT', `/notes/${successor}/visibility`, {
+    data: { visibility: 'private', publishedRevision: 1 },
+  });
+  await reader.reload();
+  await expect(article.getByRole('note')).toContainText('情報は古い');
+  await expect(article).not.toContainText('新しい規程');
+  await expect(article.locator(`a[href="/notes/${successor}"]`)).toHaveCount(0);
+  await article.getByRole('link', { name: '現在のノートを開く' }).click();
+  await expect(reader).toHaveURL(`/notes/${id}`);
+});
+
+test('指定した人だけの全文リンクは、改訂後に閲覧だけの人が開けなくなることを選ぶ前に知らせる', async ({
+  writer,
+  reader,
+}) => {
+  const { handle } = await call<{ handle: string }>(reader, 'GET', '/me');
+  const first = await draft(writer, { title: '限定の見積', markdown: '当初の金額' });
+  const path = `/notes/${first.id}`;
+  const audience = { visibility: 'restricted', readers: [handle] };
+  await call(writer, 'POST', `${path}/publish`, {
+    headers: { 'If-Match': String(first.version) },
+    data: { visibility: first.visibility, publishedRevision: null, audience },
+  });
+  await reader.setViewportSize({ width: 390, height: 844 });
+  await reader.goto(path);
+  await reader.getByRole('button', { name: 'ノートのリンクをコピー' }).click();
+  const panel = reader.getByRole('dialog', { name: 'ノートのリンクをコピー' });
+  await expect(panel).toContainText('閲覧だけの人は以前のバージョンを開けません');
+  await expect(
+    panel.getByRole('button', { name: 'バージョン 1 の全文へのリンクをコピー' }),
+  ).toBeVisible();
+  const full = `${path}/revisions/1?view=full`;
+  await reader.goto(full);
+  await expect(reader.getByRole('article').locator('pre')).toHaveText('当初の金額');
+  const current = await call<{ version: number }>(writer, 'GET', `${path}/draft`);
+  const changed = await call<{ version: number }>(writer, 'PATCH', path, {
+    data: { markdown: '改訂後の金額' },
+    headers: { 'If-Match': String(current.version) },
+  });
+  await call(writer, 'POST', `${path}/publish`, {
+    data: { ...audience, publishedRevision: 1 },
+    headers: { 'If-Match': String(changed.version) },
+  });
+  await reader.reload();
+  await expect(reader.getByText('ページが見つかりません', { exact: true }).first()).toBeVisible();
+  expect(await reader.content()).not.toContain('当初の金額');
+  await reader.goto(path);
+  await expect(reader.getByText('改訂後の金額', { exact: true }).first()).toBeVisible();
 });

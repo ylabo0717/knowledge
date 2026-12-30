@@ -23,7 +23,7 @@
     "ATTACHMENT_NOT_FOUND": "The file doesn't exist, or you don't have permission to view it",
     "BOOK_NOT_FOUND": "The book doesn't exist, or you don't have permission to view it",
     "MANUAL_PAGE_NOT_FOUND": "The help page doesn't exist",
-    "BOOK_NOTES_UNAVAILABLE": "Some notes can't be added to the book. You can add only notes that have been published and that you can read.",
+    "BOOK_NOTES_UNAVAILABLE": "A note has changed or can't be added right now. Select a published note you can read and check its revision.",
     "SUCCESSOR_CHANGED": "The link changed. Check the current link and try again.",
     "SUCCESSOR_CYCLE": "This link leads back to a note you already visited. Choose a different note.",
     "SUCCESSOR_UNAVAILABLE": "You can't choose this note. You can choose only other notes that have been published and that you can read.",
@@ -117,6 +117,8 @@
     "leaveProfile": "{drafts} Leave without saving?"
   },
   "NoteWords": {
+    "sharedDraft": "Draft shared with {names}",
+    "personalDraft": "Start a separate draft for myself",
     "readCandidate": "Read ↗",
     "readCandidateHint": "Read the full note in a new tab (Alt+Enter)",
     "nameSeparator": ", ",
@@ -663,7 +665,7 @@
     "headingRemove": "Delete “{title}”",
     "headingRemoved": "Deleted “{title}”",
     "headingUntitled": "Untitled heading",
-    "headingEmpty": "Not shown in the contents because there's no note right below it.",
+    "headingEmpty": "This heading is hidden because there is no note below it. Adding a note here also shows the heading to anyone who can read that note.",
     "headingRequired": "The book wasn't saved because a heading is empty. Enter the heading or delete it.",
     "headingsFull": "A book can have up to {max} headings. Delete one to add another.",
     "visibility": "Visibility",
@@ -679,7 +681,7 @@
     "saving": "Saving…",
     "cancel": "Cancel",
     "agent": "Save the book. If its visibility is Public, everyone can read it",
-    "unavailable": "The book wasn't saved because some notes can't be added. Remove these notes, then save again: {titles}",
+    "unavailable": "The book wasn't saved. Some notes have changed or can't be added. Remove them and select them again if needed: {titles}",
     "unsettled": "Couldn't confirm whether the book was saved. Check your connection and save again."
   },
   "NoteFinder": {
@@ -703,6 +705,11 @@
     "failed": "Couldn't load the books with this note."
   },
   "AddToBook": {
+    "unavailable": "The note has changed or is no longer available. It was not added. Reload the note and check its contents.",
+    "reload": "Reload",
+    "heading": "This note will go at the end under “{heading}”. Anyone who can read the note will also see the heading.",
+    "confirmHeading": "Add under “{heading}” in “{title}”",
+    "confirm": "Add note",
     "changed": "The book has changed. Reopen Add to book to review it.",
     "open": "Add to a book",
     "title": "Add to a book",
@@ -1003,6 +1010,7 @@
     "close": "Close",
     "enlarge": "Enlarge",
     "enlargeNamed": "Enlarge “{alt}”",
+    "enlargeNumbered": "Enlarge image {number}",
     "enlargeImage": "Enlarge image",
     "enlargeFigure": "Enlarge figure",
     "image": "Image",
@@ -1020,6 +1028,9 @@
     "commentLike": "Like {count}, {target}",
     "reactions": "Note actions",
     "comments": "Comments",
+    "copyLatest": "Copy link to the latest version",
+    "copyFull": "Copy link to the full text of version {revision}",
+    "copyGuide": "The full-text link opens the version shown here. If you publish an update for specific people only, readers without editing access can no longer open earlier versions.",
     "copyLink": "Copy note link",
     "count": "{count, plural, one {# like} other {# likes}}",
     "failed": "Couldn't add your like. Check your connection and try again.",
@@ -1162,6 +1173,7 @@
       "failed": "Couldn't check the number of comments or whether your draft has changes. If there are comments, they will also become visible."
     },
     "applyAction": "Apply changes",
+    "applyAnyway": "Apply changes anyway",
     "applying": "Applying…",
     "cancel": "Cancel",
     "choice": {
@@ -1271,6 +1283,7 @@
     "deleted": "Deleted: ",
     "added": "Added: ",
     "original": "The original Markdown when version {number} was created.",
+    "openCurrent": "Open the current note",
     "originalOutdated": "The original Markdown when version {number} was created. The {closed, select, yes {saved} other {published}} version is now version {published}.",
     "unavailable": "Can't compare with version {requested}. Either you can't view it (for example, it's unpublished, or from a note that was made private again), or it isn't older than version {number}.{compared, select, yes { Comparing with the previous version, version {base}, instead.} other {}}",
     "firstRevision": "{first, select, yes {This is the first version.} other {There are no earlier versions you can view.}}{body, select, empty { The body is empty.} same { The body hasn't changed.} other {}}",
@@ -1451,17 +1464,17 @@
     "unsettled": "Couldn't confirm whether your changes were saved (the connection was lost or there was a server problem)",
     "aiGeneratedHelp": "About AI generated"
   },
+  "SecretWarning": {
+    "found": "We found text that may contain secrets, such as passwords or access keys. Make sure it's OK for other people to see.",
+    "item": "Line {line} ({description}): <code>{excerpt}</code>",
+    "incomplete": "The body is too long for us to check all of it for secrets. Make sure it's OK for other people to see."
+  },
   "Publish": {
     "outdated": {
       "keep": "Keep the “Outdated” notice",
       "guide": "If you turn this off and {closed, select, yes {save the version} other {publish}}, the notice is removed. If you chose a newer note, its link is removed too.",
       "stays": "This note shows the “Outdated” notice. It stays after you {closed, select, yes {save the version} other {publish}}. Only the owner can remove it.",
       "agent": "Choose whether to keep or remove the “Outdated” notice on this note"
-    },
-    "secrets": {
-      "found": "We found text that may contain secrets, such as passwords or access keys. Make sure it's OK for other people to see.",
-      "item": "Line {line} ({description}): <code>{excerpt}</code>",
-      "incomplete": "The body is too long for us to check all of it for secrets. Make sure it's OK for other people to see."
     },
     "trouble": {
       "failed": "{message} Your draft is saved.",
@@ -1480,7 +1493,9 @@
     "publishing": "{closed, select, yes {Saving version…} other {Publishing…}}",
     "checking": "{closed, select, yes {Checking whether the version was saved…} other {Checking the publish status…}}",
     "confirmAnyway": "{confirm} anyway",
-    "linksFailed": "Couldn't check whether other people can open the linked notes.",
+    "checkingBody": "Checking the note and its links…",
+    "bodyCheckFailed": "Could not check the note and its links.",
+    "retryBody": "Check again",
     "sectionLinks": "The section links “{titles}” have no version. Adding a heading with the same name can change where they lead. Check the targets and copy the links beside the headings if needed.",
     "unresolvedLinks": "Choose a destination for {titles}. Retype [[ followed by the title and select a note by number. Otherwise the title will appear as plain text.",
     "closedLinks": "{links, plural, one {Some readers can't open # link} other {Some readers can't open # links}} because the linked notes are unpublished, shown only to some people, or deleted. Everyone who reads this note still sees the link text.",
@@ -1510,7 +1525,6 @@
     "appearance": "How it will look",
     "useHeading": "Use “{heading}” as the title",
     "emptyBody": "The body is empty.",
-    "creatingPreview": "Creating preview…",
     "base": {
       "missing": "Couldn't find the {closed, select, yes {saved} other {published}} version (it may be in the trash, or you may no longer have access)",
       "failed": "Couldn't load the {closed, select, yes {saved} other {published}} version. Check your connection.",
@@ -1707,7 +1721,10 @@
     "pendingFailed": "Upload failed",
     "template": {
       "label": "Template: {title}",
-      "mine": "Your note",
+      "draft": "Insert draft",
+      "changedDraft": "Insert draft ({visibility, select, private {changes since the saved version} restricted {changes in draft} other {unpublished changes}})",
+      "updated": "Updated {date}",
+      "retry": "Could not load your templates. Retry",
       "create": "Create your own template",
       "createDetail": "Notes tagged “{tag}”",
       "changed": "“{title}” changed after you opened the list, so it wasn’t inserted. Reopen the list and choose again.",
@@ -1722,6 +1739,7 @@
       "discard": "Discard"
     },
     "file": {
+      "separate": "Add blank lines to show in the body",
       "embed": "Show in the body",
       "card": "Show as a card"
     },
@@ -1800,9 +1818,14 @@
       "canvas": "Image being edited",
       "loading": "Loading the image…",
       "unreadable": "Couldn't load this image. Close this, then try again.",
+      "animated": "Editing this image would remove the animation. Keep the original image to preserve the motion.",
       "unsupported": "This image can't be edited. You can edit PNG, JPEG, and WebP images.",
       "tooLarge": "This image is too large to edit in this browser ({width} × {height} pixels).",
-      "mosaicNotice": "Only the edited image has the mosaic. Published notes show the original until you publish again. The original also remains in past versions and in other notes that use the same image.",
+      "actualSize": "View actual size",
+      "backToEdit": "Back to editing",
+      "originals": "{count, plural, one {The original image path remains in one place} other {Original image paths remain in # places}} in the text. Check whether to edit the remaining copies.",
+      "nextOriginal": "Next original image",
+      "mosaicNotice": "Only the edited image has the mosaic. Other copies, past versions and other notes keep the original. Readers still see the original until you update the content you shared.",
       "apply": "Apply changes",
       "cancel": "Cancel",
       "saving": "Creating the image…",
@@ -1989,7 +2012,12 @@
   },
   "DownloadNotes": {
     "missing": "{count, plural, one {One note was not found and was deselected.} other {# notes were not found and were deselected.}} Reload the list and select the notes you need again.",
-    "downloadFailed": "Download failed. Check that you are signed in. If you selected notes, reload the list and select any updated notes again.",
+    "preview": "Check text",
+    "closePreview": "Close text",
+    "emptyBody": "No text.",
+    "previewFailed": "Could not load this version. Reload the list.",
+    "selectionFailed": "Download failed. Reload the list and check the notes you selected.",
+    "downloadFailed": "Download failed. Check that you are signed in.",
     "reload": "Reload list",
     "changed": "Updated. Check the content and select the note again.",
     "title": "Download my notes",
@@ -2055,6 +2083,7 @@
   "Tasks": {
     "clearTag": "Remove the tag filter “{tag}”",
     "count": "{count} unfinished",
+    "countOver": "More than {count} unfinished (showing the first {count})",
     "quoted": "Quote",
     "continuation": "Continued: {text}",
 

@@ -2741,6 +2741,51 @@ describe('POST /notes/{id}/publish', () => {
         publishedRevision: null,
       });
     });
+
+    it('秘密情報のある公開中の版を新しく見せる操作も、人には確かめてもらい、AI は断る。読める人が増えなければ止めない', async () => {
+      const { app, publish, patch, request, alice, user, token, id } = await withNote();
+      const cookie = await alice.session();
+      user('bob');
+      const put = (path: string, who: string, body: object) =>
+        app.request(`/api/v1/notes/${id}${path}`, {
+          method: 'PUT',
+          headers: { ...credential(who), 'content-type': 'application/json' },
+          body: JSON.stringify({ publishedRevision: null, ...body }),
+        });
+      expect((await put('/visibility', cookie, { visibility: 'restricted' })).status).toBe(200);
+      await patch(`/notes/${id}`, cookie, '0', { markdown: secretBody });
+      const published = await publish(`/notes/${id}`, cookie, '1', { confirmSecrets: true });
+      expect(published.status).toBe(200);
+      const { publishedRevision } = (await published.json()) as { publishedRevision: number };
+
+      const widening = [
+        ['/visibility', { visibility: 'public', publishedRevision }],
+        ['/readers/bob', { publishedRevision }],
+      ] as const;
+      for (const [path, body] of widening) {
+        for (const [who, extra, code] of [
+          [cookie, {}, 'SECRETS_FOUND'],
+          [token, {}, 'SECRETS_REFUSED'],
+          [token, { confirmSecrets: true }, 'SECRETS_REFUSED'],
+        ] as const) {
+          const stopped = await put(path, who, { ...body, ...extra });
+          expect(stopped.status).toBe(422);
+          expect(await stopped.json()).toMatchObject({ code, data: { secrets: found } });
+        }
+      }
+      expect(await (await request(`/notes/${id}/draft`, cookie)).json()).toMatchObject({
+        visibility: 'restricted',
+        readers: [],
+      });
+
+      const [toPublic, addBob] = widening;
+      const added = await put(addBob[0], cookie, { ...addBob[1], confirmSecrets: true });
+      expect(await added.json()).toMatchObject({ readers: [{ handle: 'bob' }] });
+      const hidden = await put('/visibility', token, { visibility: 'private', publishedRevision });
+      expect(await hidden.json()).toMatchObject({ visibility: 'private' });
+      const opened = await put(toPublic[0], cookie, { ...toPublic[1], confirmSecrets: true });
+      expect(await opened.json()).toMatchObject({ visibility: 'public' });
+    });
   });
 
   describe('確かめた公開先（visibility・publishedRevision）を送ったとき', () => {
@@ -3875,6 +3920,7 @@ describe('GET /me/tasks', () => {
             { text: '牛乳', line: 2 },
             { text: '卵', line: 3 },
           ],
+          moreTasks: false,
         },
         expect.objectContaining({ id: published, title: '定例', tasks: ['予算'] }),
       ],
@@ -5287,6 +5333,8 @@ describe('共同編集者（PUT / DELETE /notes/{id}/co-editors/{handle}、POST 
     const listed = async (query: string, auth = cookies.bob) =>
       (await ok(await request(`/me/notes${query}`, auth))).notes;
 
+    expect(await listed('', cookies.alice)).toMatchObject([{ id, coEditors: [bob.owner] }]);
+    expect((await listed('?state=co_editing'))[0]).not.toHaveProperty('coEditors');
     expect(await listed('?state=co_editing')).toEqual([
       expect.objectContaining({ id, owner: alice.owner, readers: null, pinned: false }),
     ]);

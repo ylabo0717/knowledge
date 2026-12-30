@@ -19,6 +19,7 @@ import {
 import { SkeletonWhenSlow } from '../../../../skeleton-when-slow';
 import { actionLink, hint, notice, textLink } from '../../../../styles';
 import { RereadIfTrashed } from '../../../../trashed-note';
+import { CurrentNoteNotice } from '../current-note-notice';
 import { RevisionMeta } from '../revision-meta';
 import { BaseChooser, ComparedRevisions, DiffLegend, UnlinedNotice } from './compare';
 import { LineDiff } from './line-diff';
@@ -97,10 +98,16 @@ async function RevisionView({
   // 差分は既定でこの人が読める 1 つ前の版と、選べばこの人がいま読める古い版と比べる。比べる版がない（最初の版）ときと全文では比べない
   const compare = compareBase(revisions, number, from);
   const base = view === 'diff' && compare.base !== null ? compare.base : undefined;
-  const revision = await forPage(
-    path,
-    api.revisions.get(base === undefined ? { id, number } : { id, number, diff: base }),
-  );
+  const [revision, current] = await Promise.all([
+    forPage(
+      path,
+      api.revisions.get(base === undefined ? { id, number } : { id, number, diff: base }),
+    ),
+    // 履歴の「公開中」は情報の有効性を示さない。全文では本人の権限で現在の状態だけを取得する。
+    view === 'full' && publishedRevision !== null
+      ? forPage(path, api.notes.get({ id, format: 'none' }))
+      : null,
+  ]);
   const titleChange =
     revision.diff !== undefined && revision.diff.title !== revision.title
       ? { from: revision.diff.title, to: revision.title }
@@ -162,6 +169,7 @@ async function RevisionView({
       </nav>
       {view === 'full' ? (
         <>
+          <CurrentNoteNotice id={id} current={current} />
           {/* 見出しからコピーした「この版の全文」のリンクでも来るので、当時の原文で、いまの版とは限らないことを書く */}
           <p className={hint}>
             {publishedRevision !== null && publishedRevision !== number

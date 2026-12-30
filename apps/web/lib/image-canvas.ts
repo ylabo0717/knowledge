@@ -1,4 +1,5 @@
 import type { Size } from './figure-zoom';
+import { animatedImage } from './image-animation';
 import {
   type Area,
   arrowPath,
@@ -26,7 +27,10 @@ export interface OpenedImage extends Size {
 
 /** 編集できないわけ。ブラウザーの canvas に載らない大きさなら、その縦横も返す */
 export type OpenFailure =
-  { reason: 'unreadable' } | { reason: 'unsupported' } | ({ reason: 'tooLarge' } & Size);
+  | { reason: 'unreadable' }
+  | { reason: 'unsupported' }
+  | { reason: 'animated' }
+  | ({ reason: 'tooLarge' } & Size);
 
 /** 添付の画像を開く。種類は URL の拡張子ではなく、API が中身で見分けたもので決める */
 export async function openImage(
@@ -38,6 +42,11 @@ export async function openImage(
     if (!response.ok) return { reason: 'unreadable' };
     const blob = await response.blob();
     if (!EDITABLE_TYPES.includes(blob.type)) return { reason: 'unsupported' };
+    if (
+      blob.type !== 'image/jpeg' &&
+      animatedImage(blob.type, new Uint8Array(await blob.arrayBuffer()))
+    )
+      return { reason: 'animated' };
     const source = await loadImage(blob);
     // JPEG の向き（Orientation）は、縦横にも描いた結果にも効いている
     const size = { width: source.naturalWidth, height: source.naturalHeight };

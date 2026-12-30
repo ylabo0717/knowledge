@@ -477,6 +477,12 @@ export function openingOf({ title, body }: Pick<NoteDraft, 'title' | 'body'>): s
 /** 未完了タスクの一覧に出す文の長さの上限（文字数）。切ったところに付ける「…」は数えない */
 export const TASK_TEXT_MAX_LENGTH = 200;
 
+/**
+ * 未完了タスクの一覧に 1 つのノートから取り出すタスクの数の上限。どのタスクにも見出しと親の名前を添えるので、
+ * 上限がないと、短いタスクを並べた本文から、本文の何十倍もの応答ができる
+ */
+export const OPEN_TASKS_MAX = 500;
+
 /** 済んでいないタスクの、リストの記号より後ろ。後ろに文が要る */
 const OPEN_TASK = /^\[ \]\s+(\S.*)$/;
 
@@ -496,9 +502,10 @@ export interface OpenTask {
  * 本文の済んでいないタスク（リストの記号と同じ行に書いた `[ ]`）の文を、空白をまとめて上から順に返す。コードブロックと HTML のブロック（コメントを含む）の中のものは除く。
  * 一覧で同じ文のタスクを見分けられるよう、見出し・親の名前・続きの文・引用かどうかも返す。
  * 字下げした行は、囲む引用とリストによって入れ子の項目にもコードにもなるので、CommonMark に沿って囲むものを行をまたいで追う
- * （PROVISIONAL_TITLE_MAX_NESTING 段まで）。仮見出しと違って本文の後ろにもあるので、全体を 1 度だけ読む
+ * （PROVISIONAL_TITLE_MAX_NESTING 段まで）。仮見出しと違って本文の後ろにもあるので、全体を 1 度だけ読む。
+ * 取り出すのは OPEN_TASKS_MAX 件までで、その先にもまだあれば more が true になる
  */
-export function openTasksOf(body: string): OpenTask[] {
+export function openTasksOf(body: string): { tasks: OpenTask[]; more: boolean } {
   const tasks: OpenTask[] = [];
   let heading: string | undefined;
   const parents = new WeakMap<Container, string>();
@@ -580,6 +587,7 @@ export function openTasksOf(body: string): OpenTask[] {
     // 空なら子から外側の親までさかのぼれるよう、名前を登録しない。
     if (name) parents.set(item, name);
     if (text === undefined) continue;
+    if (tasks.length === OPEN_TASKS_MAX) return { tasks, more: true };
     const ancestor = open.slice(0, -1).findLast((container) => parents.has(container));
     const parent = ancestor && parents.get(ancestor);
     current = {
@@ -591,7 +599,7 @@ export function openTasksOf(body: string): OpenTask[] {
     };
     tasks.push(current);
   }
-  return tasks;
+  return { tasks, more: false };
 }
 
 /** tab を、CommonMark と同じ 4 桁ごとの位置までの空白にする */

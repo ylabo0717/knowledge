@@ -81,6 +81,7 @@ function toOwnNoteOutput(
     pinned: draft.pinned,
     status: draft.status,
     owner,
+    coEditors: owner === null && draft.coEditors.length > 0 ? draft.coEditors : undefined,
     readers,
     lastEditedByType: draft.lastEditedByType,
     updatedAt: draft.updatedAt.toISOString(),
@@ -154,7 +155,7 @@ export function openTasksRouter(deps: AppDeps) {
         limit: input.limit,
       });
       return {
-        notes: page.items.map(({ draft, provisionalTitle, tasks }) => ({
+        notes: page.items.map(({ draft, provisionalTitle, tasks, moreTasks }) => ({
           id: draft.id,
           title: draft.title,
           updatedAt: draft.updatedAt.toISOString(),
@@ -162,6 +163,7 @@ export function openTasksRouter(deps: AppDeps) {
           version: draft.version,
           tasks: tasks?.map(({ text }) => text) ?? null,
           taskDetails: tasks,
+          moreTasks,
           taskLines: tasks?.map(({ line }) => line) ?? null,
         })),
         nextCursor: page.next && encodeCursor(page.next),

@@ -476,6 +476,8 @@ export const ownNote = noteDraft
     updatedAt: true,
   })
   .extend({
+    /** 自分が持ち主で共同編集者がいるときだけ、下書きを開く前に共有先を確認できるようにする。 */
+    coEditors: noteDraft.shape.coEditors.optional(),
     inherited: z.boolean().optional(),
     provisionalTitle: draftItem.shape.provisionalTitle,
     /**
@@ -514,6 +516,8 @@ export const openTasksNote = noteDraft
         }),
       )
       .nullable(),
+    /** 1 つのノートで返す数の上限を超え、tasks のあとにもまだタスクがあるか。tasks が null なら false */
+    moreTasks: z.boolean(),
   });
 
 /**
@@ -2284,6 +2288,10 @@ export const noteInsight = z.object({
   backlinks: z.number().int(),
 });
 
+/** 本文に貼った添付ファイルのパス（/files/{ID}/{ファイル名}）。書く画面が入れる形で、クエリーとハッシュのないもの */
+export const FILE_PATH =
+  /^\/files\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/[^/?#]+$/;
+
 /** 添付ファイルの URL（/files/{id}/{ファイル名}）のファイル名を戻したもの。戻せない（% の書き方が正しくない）名前は、書いたまま */
 export function decodedFilename(name: string): string {
   try {
@@ -2604,7 +2612,11 @@ const bookOutline = z
   .array(
     z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('heading'), title: bookTitle }),
-      z.object({ kind: z.literal('note'), id: pickedNoteId }),
+      z.object({
+        kind: z.literal('note'),
+        id: pickedNoteId,
+        revision: z.number().int().positive().optional(),
+      }),
     ]),
   )
   .refine((entries) => entries.filter(({ kind }) => kind === 'note').length <= BOOK_NOTES_MAX, {
@@ -2623,7 +2635,7 @@ const hasOneOrder = ({ noteIds, outline }: { noteIds?: unknown; outline?: unknow
 const ONE_ORDER = { message: 'noteIds と outline は、どちらか 1 つだけを送ってください' };
 
 /** 本の並びの送り方と、入れられるノート。作成と更新の説明に足す */
-const BOOK_NOTES_RULE = `並びは、noteIds か outline のどちらか 1 つで送る（両方なら 400）。noteIds は、入れるノートの ID を読む順に ${BOOK_NOTES_MAX} 件まで。outline は、同じ並びの途中に見出し（題だけの行。${BOOK_HEADINGS_MAX} 件まで）も入れたもの。入れられるのは、公開したことのあるノートのうち自分が読めるもので、ほかの人のノートでもよい。入れられないものが混ざれば、何もせずに 422 BOOK_NOTES_UNAVAILABLE で data.noteIds にその ID を返す`;
+const BOOK_NOTES_RULE = `並びは、noteIds か outline のどちらか 1 つで送る（両方なら 400）。noteIds は、入れるノートの ID を読む順に ${BOOK_NOTES_MAX} 件まで。outline は、同じ並びの途中に見出し（題だけの行。${BOOK_HEADINGS_MAX} 件まで）も入れたもの。入れられるのは、公開したことのあるノートのうち自分が読めるもので、ほかの人のノートでもよい。outline のノートに revision を付けると保存時にその公開版を照合する（保存後は最新版に追従）。版が違うか、入れられないものが混ざれば、何もせずに 422 BOOK_NOTES_UNAVAILABLE で data.noteIds にその ID を返す`;
 
 /* ---------- エラー ---------- */
 
@@ -2773,7 +2785,7 @@ const errors = {
   BOOK_NOTES_UNAVAILABLE: {
     status: 422,
     message:
-      '本に入れられないノートがあります。入れられるのは、公開したことのあるノートのうち、あなたが読めるものだけです。',
+      '選んだときとバージョンが違うか、今は本に入れられないノートがあります。読める公開済みのノートを選び直してください。',
     data: z.object({
       /** 入れられなかったノートの ID */
       noteIds: z.array(z.string()),
@@ -2863,7 +2875,7 @@ const errors = {
   SECRETS_FOUND: {
     status: 422,
     message:
-      '本文に秘密情報の可能性がある文字列があるか、本文が長すぎて最後まで確認できませんでした。内容を確認してから、confirmSecrets: true を付けて公開してください。',
+      '本文に秘密情報の可能性がある文字列があるか、本文が長すぎて最後まで確認できませんでした。内容を確認してから、confirmSecrets: true を付けて、もう一度送信してください。',
     data: z.object({ secrets: secretScan }),
   },
   IDEMPOTENCY_KEY_REUSED: {
@@ -2891,7 +2903,7 @@ const errors = {
   SECRETS_REFUSED: {
     status: 422,
     message:
-      '本文に秘密情報の可能性がある文字列があるか、本文が長すぎて最後まで確認できなかったため、AI からは公開できません。書いた本人が画面で確認して公開してください。',
+      '本文に秘密情報の可能性がある文字列があるか、本文が長すぎて最後まで確認できなかったため、AI からは公開することも、読める人を増やすこともできません。本人が画面で確認してから操作してください。',
     data: z.object({ secrets: secretScan }),
   },
 } as const;
@@ -4009,7 +4021,7 @@ export const contract = {
         inputStructure: 'detailed',
         summary: '公開する',
         description:
-          'いまの下書きを公開中の版にし、ほかの人に見せる。持ち主と共同編集者ができる。人も AI も同じ。ほかの共同編集者か持ち主が編集している間は、何も書かずに 409 NOTE_BEING_EDITED を返し、data.current にいまの下書き（編集している人は editing）を添える（If-Match の食い違いより先に確かめる。トークンでも同じ）。If-Match に、見ている下書きのバージョン番号を送る。本文の visibility と publishedRevision には、公開する人が確かめた公開範囲と、比べた公開中の版の番号（まだ公開していなければ null）を、下書きの値のまま必ず送る（AI も、直前に受け取った下書きの値を送る）。visibility が restricted なら、readers に下書きの readers のユーザー名（handle）をすべて送る（省くと、だれも指定していないと確かめたことになる）。共同編集者も確かめたときは、coEditors に同じ下書きの共同編集者全員のユーザー名を送る（いなければ空の配列。省けば共同編集者は照合しない）。If-Match と一緒に照合し、どれかがいまと違えば（ほかの画面で公開範囲か読める人を変えた・公開した）何もせずに 409 PUBLISH_TARGET_CHANGED を返し、data.current にいまの下書きを添える。まだ公開していなくても同じに照合する。visibility は確かめた値で、公開範囲は変えない（いまと違う値を送ると 409）。バージョン番号・公開範囲・公開中の版のどれかを省くと、照合しない公開になるので受け付けない（If-Match は 428、visibility と publishedRevision は 400）。If-Match も食い違えば、先に 409 CONFLICT を返す。下書きが公開中の版と同じ（まだ何も書いていないノートも含む）なら何もせずに 200 を返す。フィードに流すかは前に公開した版との差で決める。本文に秘密情報らしいもの（Gitleaks の既定のルール）があるか、長すぎて時間の上限までに調べきれなければ、人の公開は 422 SECRETS_FOUND で止め、確かめて confirmSecrets: true を付ければ公開する。トークン（AI）の公開は confirmSecrets を付けても 422 SECRETS_REFUSED で断る。本文はここで HTML に変換する（作成と下書きの更新では変換しない）。本文の @ユーザー名 で呼んだ有効な人のうち、このノートを読める人に知らせる（同じノートからは 1 人 1 回だけ）。下書きのタグ・絵文字・AI 生成の印もここでほかの人に見えるようになる。変換が時間の上限までに終わらなければ、人も AI も 422 BODY_TOO_COMPLEX で断る。本文は Content-Type: application/json の JSON で送る（本文のない POST はフォームの送信と区別できない）',
+          'いまの下書きを公開中の版にし、ほかの人に見せる。持ち主と共同編集者ができる。人も AI も同じ。ほかの共同編集者か持ち主が編集している間は、何も書かずに 409 NOTE_BEING_EDITED を返し、data.current にいまの下書き（編集している人は editing）を添える（If-Match の食い違いより先に確かめる。トークンでも同じ）。If-Match に、見ている下書きのバージョン番号を送る。本文の visibility と publishedRevision には、公開する人が確かめた公開範囲と、比べた公開中の版の番号（まだ公開していなければ null）を、下書きの値のまま必ず送る（AI も、直前に受け取った下書きの値を送る）。visibility が restricted なら、readers に下書きの readers のユーザー名（handle）をすべて送る（省くと、だれも指定していないと確かめたことになる）。共同編集者も確かめたときは、coEditors に同じ下書きの共同編集者全員のユーザー名を送る（いなければ空の配列。省けば共同編集者は照合しない）。If-Match と一緒に照合し、どれかがいまと違えば（ほかの画面で公開範囲か読める人を変えた・公開した）何もせずに 409 PUBLISH_TARGET_CHANGED を返し、data.current にいまの下書きを添える。まだ公開していなくても同じに照合する。visibility は確かめた値で、公開範囲は変えない（いまと違う値を送ると 409）。バージョン番号・公開範囲・公開中の版のどれかを省くと、照合しない公開になるので受け付けない（If-Match は 428、visibility と publishedRevision は 400）。If-Match も食い違えば、先に 409 CONFLICT を返す。下書きが公開中の版と同じ（まだ何も書いていないノートも含む）なら何もせずに 200 を返す。フィードに流すかは前に公開した版との差で決める。本文に秘密情報らしいもの（Gitleaks の既定のルール）があるか、長すぎて時間の上限までに調べきれなければ、人の公開は 422 SECRETS_FOUND で止め、確かめて confirmSecrets: true を付ければ公開する。トークン（AI）の公開は confirmSecrets を付けても 422 SECRETS_REFUSED で断る。本文はここで HTML に変換する（作成と下書きの更新では変換しない）。本文の @ユーザー名 で呼んだ有効な人のうち、このノートを読める人に知らせる（同じノートからは 1 人 1 回だけ）。下書きのタグ・絵文字・AI 生成の印もここでほかの人に見えるようになる。変換が時間の上限までに終わらないか、変換した HTML が大きくなりすぎれば、人も AI も 422 BODY_TOO_COMPLEX で断る。本文は Content-Type: application/json の JSON で送る（本文のない POST はフォームの送信と区別できない）',
         tags: ['notes'],
       })
       .errors({
@@ -4071,7 +4083,7 @@ export const contract = {
         path: '/notes/{id}/visibility',
         summary: '公開範囲と読める人の変更',
         description:
-          '公開範囲を public（全員が読める）、restricted（持ち主と指定読者、共同編集者）、private（持ち主だけ）のどれかに変える。どの範囲でも管理者は画面から読める。restricted なら、読める人のユーザー名をすべて readers で送れば、一覧ごと同時に替わる（いない人・無効になった人・管理者の承認を待っている人がいれば、何も変えずに 404 READERS_NOT_FOUND で data.handles にその人のユーザー名を返す）。readers を省けば、restricted のままなら変えず、restricted にするならだれも指定しない。1 人ずつなら PUT /notes/{id}/readers/{handle} で足せる。restricted からほかに変えると、指定した人は残らない。private に変えると、共同編集者も残らない。変えられるのは持ち主だけ（共同編集者には 403）。人も AI も同じ。公開中の版はそのままで、誰に見せるかだけが変わる（公開中の版の範囲をすぐに変える、明示の操作）。本文を変えないので If-Match は要らず、バージョン番号も上げない。変えたあとに古い公開先を送った POST /notes/{id}/publish は 409 PUBLISH_TARGET_CHANGED になる。まだ公開していないノートの公開範囲も、公開する前にこれで変える（未公開のあいだは持ち主と共同編集者だけが読める）。publishedRevision（比べた公開中の版の番号。まだ公開していないと見ていたなら null）を必ず送り、いまの公開中の版と違えば公開範囲を変えずに 409 PUBLISH_TARGET_CHANGED を返す（いまと同じ公開範囲を送っても照合する。見ていない版をほかの人に見せないため）。confirmed に、確かめたいまの公開範囲と読める人（共同編集者は省ける）を送れば、それも照合し、どれかが違えば同じ 409 を返す（だれが読めなくなるかを確かめてから変えるため。省けば照合しない）。いまと同じ公開範囲でも 200 で下書きを返す。検索の索引は数秒ほどで新しい公開範囲になるが、それまでもほかの人の検索には出ない。ゴミ箱のノートは本人にも 404',
+          '公開範囲を public（全員が読める）、restricted（持ち主と指定読者、共同編集者）、private（持ち主だけ）のどれかに変える。どの範囲でも管理者は画面から読める。restricted なら、読める人のユーザー名をすべて readers で送れば、一覧ごと同時に替わる（いない人・無効になった人・管理者の承認を待っている人がいれば、何も変えずに 404 READERS_NOT_FOUND で data.handles にその人のユーザー名を返す）。readers を省けば、restricted のままなら変えず、restricted にするならだれも指定しない。1 人ずつなら PUT /notes/{id}/readers/{handle} で足せる。restricted からほかに変えると、指定した人は残らない。private に変えると、共同編集者も残らない。変えられるのは持ち主だけ（共同編集者には 403）。人も AI も同じ。公開中の版はそのままで、誰に見せるかだけが変わる（公開中の版の範囲をすぐに変える、明示の操作）。本文を変えないので If-Match は要らず、バージョン番号も上げない。変えたあとに古い公開先を送った POST /notes/{id}/publish は 409 PUBLISH_TARGET_CHANGED になる。まだ公開していないノートの公開範囲も、公開する前にこれで変える（未公開のあいだは持ち主と共同編集者だけが読める）。publishedRevision（比べた公開中の版の番号。まだ公開していないと見ていたなら null）を必ず送り、いまの公開中の版と違えば公開範囲を変えずに 409 PUBLISH_TARGET_CHANGED を返す（いまと同じ公開範囲を送っても照合する。見ていない版をほかの人に見せないため）。confirmed に、確かめたいまの公開範囲と読める人（共同編集者は省ける）を送れば、それも照合し、どれかが違えば同じ 409 を返す（だれが読めなくなるかを確かめてから変えるため。省けば照合しない）。公開中の版を新しく読める人が増えるとき、その版に秘密情報の可能性がある文字列があるか、長すぎて最後まで確認できなければ、何も変えずに 422 SECRETS_FOUND を返す（confirmSecrets: true を付けると変えられる）。AI は付けても 422 SECRETS_REFUSED。いまと同じ公開範囲でも 200 で下書きを返す。検索の索引は数秒ほどで新しい公開範囲になるが、それまでもほかの人の検索には出ない。ゴミ箱のノートは本人にも 404',
         tags: ['notes'],
       })
       .errors({
@@ -4081,6 +4093,8 @@ export const contract = {
         READERS_NOT_FOUND: errors.READERS_NOT_FOUND,
         PUBLISH_TARGET_CHANGED: errors.PUBLISH_TARGET_CHANGED,
         COMMENTS_CHANGED: errors.COMMENTS_CHANGED,
+        SECRETS_FOUND: errors.SECRETS_FOUND,
+        SECRETS_REFUSED: errors.SECRETS_REFUSED,
       })
       .input(
         nextAudience.safeExtend({
@@ -4093,6 +4107,8 @@ export const contract = {
             .describe(
               'GET /notes/{id}/comments で確かめた commentVersion。コメントや返信が変わっていれば何も変えずに 409 COMMENTS_CHANGED。省けば照合しない',
             ),
+          /** 公開中の版の秘密情報らしいものを、本人が確かめた。人の操作だけに効く */
+          confirmSecrets: z.boolean().optional(),
           /** 変える人が確かめた、いまの相手。人はユーザー名（順番は問わない） */
           confirmed: z
             .object({
@@ -4113,7 +4129,7 @@ export const contract = {
         path: '/notes/{id}/readers/{handle}',
         summary: '読める人を足す',
         description:
-          '公開範囲が restricted の自分のノートに、ユーザー名（大文字と小文字を区別する）の人を読める人として足し、変えたあとの下書きを返す。人も AI も同じ。公開中の版があれば、足した人はすぐに読め、同じノートから 1 人 1 回だけ通知が届く。まだ公開していなければ、公開したときに読めるようになる。すでに足した人と自分なら何もせずに 200 を返す。publishedRevision（比べた公開中の版の番号。まだ公開していないと見ていたなら null）を必ず送り、いまの公開中の版と違うか、公開範囲が restricted でなければ、足さずに 409 PUBLISH_TARGET_CHANGED を返す。いない人・無効になった人・管理者の承認を待っている人は 404 USER_NOT_FOUND。候補は GET /users で探せる。If-Match は要らず、バージョン番号も上げない',
+          '公開範囲が restricted の自分のノートに、ユーザー名（大文字と小文字を区別する）の人を読める人として足し、変えたあとの下書きを返す。人も AI も同じ。公開中の版があれば、足した人はすぐに読め、同じノートから 1 人 1 回だけ通知が届く。まだ公開していなければ、公開したときに読めるようになる。すでに足した人と自分なら何もせずに 200 を返す。publishedRevision（比べた公開中の版の番号。まだ公開していないと見ていたなら null）を必ず送り、いまの公開中の版と違うか、公開範囲が restricted でなければ、足さずに 409 PUBLISH_TARGET_CHANGED を返す。公開中の版に秘密情報の可能性がある文字列があるときは、PUT /notes/{id}/visibility と同じく 422 SECRETS_FOUND か SECRETS_REFUSED。いない人・無効になった人・管理者の承認を待っている人は 404 USER_NOT_FOUND。候補は GET /users で探せる。If-Match は要らず、バージョン番号も上げない',
         tags: ['notes'],
       })
       .errors({
@@ -4122,6 +4138,8 @@ export const contract = {
         NOT_FOUND: errors.NOT_FOUND,
         USER_NOT_FOUND: errors.USER_NOT_FOUND,
         PUBLISH_TARGET_CHANGED: errors.PUBLISH_TARGET_CHANGED,
+        SECRETS_FOUND: errors.SECRETS_FOUND,
+        SECRETS_REFUSED: errors.SECRETS_REFUSED,
       })
       .input(
         z.object({
@@ -4129,6 +4147,8 @@ export const contract = {
           handle: z.string(),
           /** 足す人が比べた公開中の版の番号。まだ公開していないと見ていたなら null */
           publishedRevision: noteDraft.shape.publishedRevision,
+          /** 公開中の版の秘密情報らしいものを、本人が確かめた。人の操作だけに効く */
+          confirmSecrets: z.boolean().optional(),
         }),
       )
       .output(noteDraft),
@@ -4420,7 +4440,7 @@ export const contract = {
         successStatus: 201,
         summary: 'コメントを書く',
         description:
-          'このノートにコメントを書き、書いたコメントを返す。読めるノートならだれでも書け、持ち主も書ける。持ち主がコメントを受け付けないようにしたノート（acceptsComments が false）には、持ち主も含めてだれも書けず、返信もできない（403 COMMENTS_CLOSED）。本文はノートと同じ Markdown で、前後の空白を除いて 1 文字以上（除いたものを保存する）。書いたときに、ノートを公開するときと同じ変換で HTML にして html に入れる。本文の [[タイトル]] は、書いた人に読める公開したノートへのリンクにする。@ユーザー名 は、有効な人ならその人のページへのリンクにして、その人に知らせる（書いた本人と、このノートを読めない人には知らせない）。変換が時間の上限までに終わらなければ 422 BODY_TOO_COMPLEX で、何も書かない。返信するときは parentId に返信先を付ける。返信先は同じノートの、削除されていない返信でないコメントで、そうでなければ 422 INVALID_PARENT。本文のある文へのコメントには、quote に選んだ文字（exact）・すぐ前とすぐ後の文字（prefix・suffix）・読んでいた公開中の版の番号（revision。GET /notes/{id} の revision）を付ける。同文の位置（start）と選んだ文の取消線（strikes）は任意。返信に付けるか、revision がこのノートの、自分に読める公開した版でなければ 422 INVALID_QUOTE。選んだ文が本当にその版にあるかは調べない。トークンで書いたコメントは AI のコメント（authorType: agent）になる。このノートを読めなければ GET /notes/{id} と同じく 404。Idempotency-Key ヘッダーに投稿ごとの一意の値を付けると、結果を受け取れずに送り直しても、コメントも通知も二重にならない。同じ人が同じ値で、同じ中身（ノート、前後の空白を除いた body、parentId、quote）を送れば、新しく書かずに先に書いたコメントを 201 で返す（書いたあとに返信先が削除されても、ノートがコメントを受け付けなくなっても返す）。ただし書いたあとに編集・削除していれば、投稿の結果としては返さず、409 CONFLICT で data.current にいまのコメント（削除したなら deleted: true の印）を添える。中身が違えば 422 IDEMPOTENCY_KEY_REUSED で、何も書かない。値は人ごとに別に数え、期限はない。付けなければ送り直しを見分けられず、送るたびに新しいコメントになる。同じ本文をもう一度投稿するときは、新しい値を付ける',
+          'このノートにコメントを書き、書いたコメントを返す。読めるノートならだれでも書け、持ち主も書ける。持ち主がコメントを受け付けないようにしたノート（acceptsComments が false）には、持ち主も含めてだれも書けず、返信もできない（403 COMMENTS_CLOSED）。本文はノートと同じ Markdown で、前後の空白を除いて 1 文字以上（除いたものを保存する）。書いたときに、ノートを公開するときと同じ変換で HTML にして html に入れる。本文の [[タイトル]] は、書いた人に読める公開したノートへのリンクにする。@ユーザー名 は、有効な人ならその人のページへのリンクにして、その人に知らせる（書いた本人と、このノートを読めない人には知らせない）。変換が時間の上限までに終わらないか、変換した HTML が大きくなりすぎれば 422 BODY_TOO_COMPLEX で、何も書かない。返信するときは parentId に返信先を付ける。返信先は同じノートの、削除されていない返信でないコメントで、そうでなければ 422 INVALID_PARENT。本文のある文へのコメントには、quote に選んだ文字（exact）・すぐ前とすぐ後の文字（prefix・suffix）・読んでいた公開中の版の番号（revision。GET /notes/{id} の revision）を付ける。同文の位置（start）と選んだ文の取消線（strikes）は任意。返信に付けるか、revision がこのノートの、自分に読める公開した版でなければ 422 INVALID_QUOTE。選んだ文が本当にその版にあるかは調べない。トークンで書いたコメントは AI のコメント（authorType: agent）になる。このノートを読めなければ GET /notes/{id} と同じく 404。Idempotency-Key ヘッダーに投稿ごとの一意の値を付けると、結果を受け取れずに送り直しても、コメントも通知も二重にならない。同じ人が同じ値で、同じ中身（ノート、前後の空白を除いた body、parentId、quote）を送れば、新しく書かずに先に書いたコメントを 201 で返す（書いたあとに返信先が削除されても、ノートがコメントを受け付けなくなっても返す）。ただし書いたあとに編集・削除していれば、投稿の結果としては返さず、409 CONFLICT で data.current にいまのコメント（削除したなら deleted: true の印）を添える。中身が違えば 422 IDEMPOTENCY_KEY_REUSED で、何も書かない。値は人ごとに別に数え、期限はない。付けなければ送り直しを見分けられず、送るたびに新しいコメントになる。同じ本文をもう一度投稿するときは、新しい値を付ける',
         tags: ['comments'],
       })
       .errors({
@@ -4455,7 +4475,7 @@ export const contract = {
         path: '/comments/{id}',
         summary: '自分のコメントの編集',
         description:
-          '自分が書いたコメントの本文を書き直し、HTML に変換し直して、editedAt を入れて返す。本文から選んだ文（quote）は変えない。本文の決まりと変換は書くときと同じで、変換が時間の上限までに終わらなければ 422 BODY_TOO_COMPLEX で、何も変えない。baseEditedAt に、書き直しのもとにしたコメントの editedAt（編集していなければ null）を付けると、そのあとにほかの画面で書き直されていたときは 409 CONFLICT で何も変えず、data.current にいまのコメントを添える。付けなければ照合せず、先の編集を知らせずに上書きする。編集で足した @ユーザー名 の人にも知らせ、同じコメントで前に知らせた人には知らせ直さない。ほかの人のコメントは、ノートの持ち主や管理者でも 403。ないコメント、削除したコメント、読めないノートのコメントは 404 COMMENT_NOT_FOUND',
+          '自分が書いたコメントの本文を書き直し、HTML に変換し直して、editedAt を入れて返す。本文から選んだ文（quote）は変えない。本文の決まりと変換は書くときと同じで、変換が時間の上限までに終わらないか、変換した HTML が大きくなりすぎれば 422 BODY_TOO_COMPLEX で、何も変えない。baseEditedAt に、書き直しのもとにしたコメントの editedAt（編集していなければ null）を付けると、そのあとにほかの画面で書き直されていたときは 409 CONFLICT で何も変えず、data.current にいまのコメントを添える。付けなければ照合せず、先の編集を知らせずに上書きする。編集で足した @ユーザー名 の人にも知らせ、同じコメントで前に知らせた人には知らせ直さない。ほかの人のコメントは、ノートの持ち主や管理者でも 403。ないコメント、削除したコメント、読めないノートのコメントは 404 COMMENT_NOT_FOUND',
         tags: ['comments'],
       })
       .errors({
@@ -4843,7 +4863,7 @@ export const contract = {
       path: '/preview',
       summary: '本文のプレビュー',
       description:
-        '送った Markdown を、公開するとき（POST /notes/{id}/publish）と同じ変換で無害化した HTML にして返す。公開したときの見た目を公開する前に確かめるためのもので、何も保存しない。本文の [[タイトル]] は、読める公開済みの候補が 1 件ならそのノート、複数なら文字だけ、0 件なら新規作成へのリンクにする。編集できるノートの sourceId を送ると、公開時と同様に前の版のリンク先を引き継ぎ、書いた全員が読めるか確かめる。前のリンク先が読めず文字だけで公開した場合は、同名の別のノートへの切り替えを防ぐため、ID で選び直すまで文字だけになる。publicLinks が true なら sourceId は使わない。ノートの URL へのリンク（[表示名](/notes/{id})）は、書いたままのリンクにする（同じ題のほかのノートに切り替えない）。@ユーザー名 は、有効な人ならその人のページへのリンクにする（プレビューではだれにも知らせない）。変換が時間の上限までに終わらなければ 422 BODY_TOO_COMPLEX（そのまま公開しても同じ理由で断られる）。idPrefix を送ると、HTML の id（見出し・脚注・図）とそれを指すページの中のリンクの前に付ける（コメントの書く欄のように、ほかの本文と同じページに出すとき。英数字・-・_ だけ）。publicLinks が true なら、[[タイトル]] は、だれでも読める公開したノートだけへのリンクにする（「このサイトについて」の案内を保存するときと同じ）',
+        '送った Markdown を、公開するとき（POST /notes/{id}/publish）と同じ変換で無害化した HTML にして返す。公開したときの見た目を公開する前に確かめるためのもので、何も保存しない。本文の [[タイトル]] は、読める公開済みの候補が 1 件ならそのノート、複数なら文字だけ、0 件なら新規作成へのリンクにする。編集できるノートの sourceId を送ると、公開時と同様に前の版のリンク先を引き継ぎ、書いた全員が読めるか確かめる。前のリンク先が読めず文字だけで公開した場合は、同名の別のノートへの切り替えを防ぐため、ID で選び直すまで文字だけになる。publicLinks が true なら sourceId は使わない。ノートの URL へのリンク（[表示名](/notes/{id})）は、書いたままのリンクにする（同じ題のほかのノートに切り替えない）。@ユーザー名 は、有効な人ならその人のページへのリンクにする（プレビューではだれにも知らせない）。変換が時間の上限までに終わらないか、変換した HTML が大きくなりすぎれば 422 BODY_TOO_COMPLEX（そのまま公開しても同じ理由で断られる）。idPrefix を送ると、HTML の id（見出し・脚注・図）とそれを指すページの中のリンクの前に付ける（コメントの書く欄のように、ほかの本文と同じページに出すとき。英数字・-・_ だけ）。publicLinks が true なら、[[タイトル]] は、だれでも読める公開したノートだけへのリンクにする（「このサイトについて」の案内を保存するときと同じ）',
       tags: ['notes'],
     })
     .errors({
@@ -5736,7 +5756,7 @@ export const contract = {
           path: '/me/notes',
           summary: '自分のノート',
           description:
-            '自分のノートを、公開したかによらず、下書きの内容で返す。並びは、留めたもの（PUT /notes/{id}/pin）を先に、それぞれ updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも、ほかの人のノートは返さない。ただし state を co_editing にすると、自分のノートの代わりに、自分が共同編集者になっているほかの人のノートを、留めたかによらず updatedAt の新しい順で、持ち主（owner）を付けて返す（読んだ人の数は持ち主だけのものなので null）。state で絞れ、unpublished はまだ公開していないもの、changed は公開したことのあるもののうち公開していない変更があるもの、public と private は公開したことのあるもののうち公開範囲がそれのもの。tag を付けると、下書きにそのタグが付いたものだけを、title を付けると、下書きの題がそのまま同じものだけを返す。q と match を付けると、GET /me/drafts と同じ決まりで下書きの題か本文で探し、一致したところの抜粋（excerpt）を付ける。公開したノートも、公開中の版ではなく下書きの内容で探す。dailyDate（YYYY-MM-DD）を付けると、その日の自分の「今日のメモ」だけを返す。state・tag・title・dailyDate・q はどれも満たすものだけを返す。仮見出しと書き出しと抜粋は本文の断片なので、応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付け、同じ state・tag・title・dailyDate・q・match で読む',
+            '自分のノートを、公開したかによらず、下書きの内容で返す。持ち主には共同編集者がいれば coEditors に添える。並びは、留めたもの（PUT /notes/{id}/pin）を先に、それぞれ updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも、ほかの人のノートは返さない。ただし state を co_editing にすると、自分のノートの代わりに、自分が共同編集者になっているほかの人のノートを、留めたかによらず updatedAt の新しい順で、持ち主（owner）を付けて返す（読んだ人の数は持ち主だけのものなので null）。state で絞れ、unpublished はまだ公開していないもの、changed は公開したことのあるもののうち公開していない変更があるもの、public と private は公開したことのあるもののうち公開範囲がそれのもの。tag を付けると、下書きにそのタグが付いたものだけを、title を付けると、下書きの題がそのまま同じものだけを返す。q と match を付けると、GET /me/drafts と同じ決まりで下書きの題か本文で探し、一致したところの抜粋（excerpt）を付ける。公開したノートも、公開中の版ではなく下書きの内容で探す。dailyDate（YYYY-MM-DD）を付けると、その日の自分の「今日のメモ」だけを返す。state・tag・title・dailyDate・q はどれも満たすものだけを返す。仮見出しと書き出しと抜粋は本文の断片なので、応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付け、同じ state・tag・title・dailyDate・q・match で読む',
           tags: ['me'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -5791,7 +5811,7 @@ export const contract = {
         path: '/me/tasks',
         summary: '自分の未完了タスク',
         description:
-          'tag を指定すると下書きにそのタグがあるものに絞る。taskDetails は行番号と文に見出し、親項目、続き、引用の印を添えたもの。自分のノートのうち、下書きの本文に済んでいないタスク（リストの項目の `[ ]`。コードブロックや HTML のコメント・ブロックの中のものは除く）のあるものを、公開したかによらず、updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）に、タスクの文とともに返す。ゴミ箱のノートと、タグ「ひな形」を付けたノートは含めない。管理者でも、ほかの人のノートは返さない。文は本文の断片なので、応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付けて読む。`[ ]` をコードブロックや HTML の中だけに書いたノートとひな形は読んだあとに除くので、続きがあっても limit 件より少なく（0 件のことも）返すことがある',
+          'tag を指定すると下書きにそのタグがあるものに絞る。taskDetails は行番号と文に見出し、親項目、続き、引用の印を添えたもの。自分のノートのうち、下書きの本文に済んでいないタスク（リストの項目の `[ ]`。コードブロックや HTML のコメント・ブロックの中のものは除く）のあるものを、公開したかによらず、updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）に、タスクの文とともに返す。ゴミ箱のノートと、タグ「ひな形」を付けたノートは含めない。管理者でも、ほかの人のノートは返さない。文は本文の断片なので、応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付けて読む。`[ ]` をコードブロックや HTML の中だけに書いたノートとひな形は読んだあとに除くので、続きがあっても limit 件より少なく（0 件のことも）返すことがある。1 つのノートで返すタスクは先頭から決まった件数までで、まだあれば moreTasks が true。長いノートやタスクの多いノートが続くと、1 回で返すノートを減らす（残りは続きで読める）',
         tags: ['me'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -6377,7 +6397,7 @@ export const contract = {
           method: 'PATCH',
           path: '/admin/settings/site-guide',
           summary: '案内（このサイトについて）の変更（管理）',
-          description: `「このサイトについて」に出す案内を、日本語と英語をまとめて変え、変えたあとの本文を返す。ノートと同じ Markdown で、保存したときにノートの公開と同じ変換で HTML にする（@ユーザー名 のリンクも同じだが、呼んだ人には知らせない。[[タイトル]] などのノートへのリンクは、だれでも読める公開したノートだけを指す）。初期の文面（defaults）と同じ本文を送った言語は、初期の文面に戻る。空の本文は 400。本文に書いたファイル（/files/{id}/…）は、変える人が自分でアップロードしたものなら、ログインした全員が読めるようになる。base に、変えるもとにした本文を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの本文を添える。もう送った内容になっていれば、base が違っても 200。変換が時間の上限までに終わらなければ 422 BODY_TOO_COMPLEX で、何も変えない。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
+          description: `「このサイトについて」に出す案内を、日本語と英語をまとめて変え、変えたあとの本文を返す。ノートと同じ Markdown で、保存したときにノートの公開と同じ変換で HTML にする（@ユーザー名 のリンクも同じだが、呼んだ人には知らせない。[[タイトル]] などのノートへのリンクは、だれでも読める公開したノートだけを指す）。初期の文面（defaults）と同じ本文を送った言語は、初期の文面に戻る。空の本文は 400。本文に書いたファイル（/files/{id}/…）は、変える人が自分でアップロードしたものなら、ログインした全員が読めるようになる。base に、変えるもとにした本文を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの本文を添える。もう送った内容になっていれば、base が違っても 200。変換が時間の上限までに終わらないか、変換した HTML が大きくなりすぎれば 422 BODY_TOO_COMPLEX で、何も変えない。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({

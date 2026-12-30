@@ -1,6 +1,6 @@
 'use client';
 
-import { autocompletion } from '@codemirror/autocomplete';
+import { autocompletion, currentCompletions, selectedCompletion } from '@codemirror/autocomplete';
 import { indentLess, indentMore } from '@codemirror/commands';
 import {
   deleteMarkupBackward,
@@ -21,7 +21,15 @@ import { tags } from '@lezer/highlight';
 import { safe } from '@orpc/client';
 import { EditorView, minimalSetup } from 'codemirror';
 import { useLocale, useTranslations } from 'next-intl';
-import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from 'react';
+import {
+  type Ref,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { AgentText } from '../../components/ui/agent-text';
 import { Button, press } from '../../components/ui/button';
@@ -31,7 +39,7 @@ import { agentEdit, textChanges } from '../../lib/agent-tools';
 import { browserApi, type EditorMode } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
 import type { WaitingAttachments } from '../../lib/autosave';
-import type { BodyImage } from '../../lib/body-images';
+import { type BodyImage, nextPhotoLocation, originalPhotoLocations } from '../../lib/body-images';
 import { startDiagramUpload } from '../../lib/diagram';
 import {
   bodyState,
@@ -64,7 +72,7 @@ import {
   openSelectedNote,
   selectedNotePath,
 } from '../../lib/note-completion';
-import { ownTemplateSource } from '../../lib/own-templates';
+import { ownTemplateSource, retrySelection } from '../../lib/own-templates';
 import {
   dismissTableOffer,
   focusTableOfferCommand,
@@ -73,6 +81,7 @@ import {
 import {
   cancelImageUpload,
   failImageUpload,
+  findPending,
   finishImageUpload,
   pendingImages,
   pendingUploads,
@@ -335,6 +344,24 @@ export function MarkdownEditor({
   const resend = useRef<((key: string) => void) | null>(null);
   // エージェントに見せるいまの本文
   const [doc, setDoc] = useState(initialDoc);
+  const [originals, setOriginals] = useState<readonly string[]>([]);
+  // 画像を編集していない間は、入力のたびに本文全体を調べない。
+  const locations = useMemo(
+    () => (originals.length === 0 ? [] : originalPhotoLocations(doc, originals)),
+    [doc, originals],
+  );
+  function nextOriginal() {
+    const editor = body.view;
+    if (editor === null) return;
+    const current = originalPhotoLocations(editor.state.doc.toString(), originals);
+    const at = nextPhotoLocation(current, editor.state.selection.main.head);
+    if (at === null) return;
+    editor.dispatch({
+      selection: { anchor: at },
+      effects: EditorView.scrollIntoView(at, { y: 'center' }),
+    });
+    editor.focus();
+  }
   const firstDoc = useEffectEvent(() => initialDoc);
   // ファイルをページの上でドラッグしているか。落とす先を見せる
   const [dragging, setDragging] = useState(false);
@@ -438,8 +465,16 @@ export function MarkdownEditor({
         ),
       ).then(({ error, data }) => {
         const state = bodyState(body);
-        if (state === null || !pendingUploads(state).some((upload) => upload.key === key)) return;
-        if (error === null && replacementLost(state, key)) setInsertErrors([t('photo.lost')]);
+        if (state === null) return;
+        const pending = findPending(state, key);
+        if (pending === undefined) return;
+        if (error === null && pending.kind === 'replace') {
+          if (replacementLost(state, key)) setInsertErrors([t('photo.lost')]);
+          else
+            setOriginals((previous) =>
+              previous.includes(pending.url) ? previous : [...previous, pending.url],
+            );
+        }
         settleUpload((now) =>
           error === null
             ? finishImageUpload(now, key, {
@@ -558,6 +593,7 @@ export function MarkdownEditor({
           // 候補に種類の印を付けないので、印の場所を空けない
           icons: false,
           addToOptions: [noteOptionLink(words)],
+          optionClass: (option) => (option.type === 'template' ? 'own-template' : ''),
           override: [
             ...noteCompletions(),
             mentionCompletionSource(browserApi),
@@ -572,6 +608,11 @@ export function MarkdownEditor({
             emojiCompletionSource(locale),
           ],
         }),
+        EditorState.transactionExtender.of((tr) =>
+          tr.effects.length
+            ? retrySelection(selectedCompletion(tr.state), currentCompletions(tr.startState))
+            : null,
+        ),
         visibleTooltipSpace,
         selectionToolbar(setToolbarHost),
         insertButton(t),
@@ -864,6 +905,17 @@ export function MarkdownEditor({
         <p role="alert" className="wrap-anywhere text-danger">
           {insertErrors.join(' ')}
         </p>
+      )}
+      {locations.length > 0 && (
+        <div
+          role="status"
+          className="mb-2 flex flex-wrap items-center gap-2 rounded-control border border-notice/30 bg-notice-bg px-3 py-2 text-meta"
+        >
+          {t('photo.originals', { count: locations.length })}
+          <Button size="small" onClick={nextOriginal}>
+            {t('photo.nextOriginal')}
+          </Button>
+        </div>
       )}
       <div ref={area} className="flex items-start gap-3">
         <div className="relative min-w-0 flex-1">

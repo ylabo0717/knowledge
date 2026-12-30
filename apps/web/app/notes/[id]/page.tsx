@@ -167,6 +167,7 @@ export default function NotePage({
           'Toc',
           'TrashButton',
           'UnavailableFiles',
+          'SecretWarning',
           'Visibility',
         ]}
       >
@@ -397,7 +398,9 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
                 <MuteNoteButton id={note.id} initial={note.muted} />
               </FreshOnOpen>
             )}
-            {reader !== null && <AddToBook noteId={note.id} reader={reader} />}
+            {reader !== null && (
+              <AddToBook revision={note.revision} noteId={note.id} reader={reader} />
+            )}
             {/* 広い画面の目次の下にも同じボタンがあるので、そのときはここに出さない */}
             <span className={sideToc ? 'xl:hidden xl:html-only:block' : undefined}>
               <ReadingSettingsButton />
@@ -463,7 +466,12 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           canLike={note.permissions.like}
           hint={likeHint(note.author, note.permissions.manage, tHints)}
         >
-          <SideReactions id={note.id} target={target} bookmarked={note.bookmarked} />
+          <SideReactions
+            revision={note.revision}
+            id={note.id}
+            target={target}
+            bookmarked={note.bookmarked}
+          />
           {age !== null && (
             <div role="note" className={staleNotice}>
               <InfoIcon className="mt-[0.3em] text-notice" />

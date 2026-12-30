@@ -1,5 +1,9 @@
+import { CompletionContext, startCompletion } from '@codemirror/autocomplete';
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { pick } from './testing/pick-template';
+import { jaNoteWords, wordsIn } from '../i18n/testing';
+import { ownTemplateSource, retrySelection } from './own-templates';
+import { stateOf } from './testing/marked-state';
+import { apiWith, pick } from './testing/pick-template';
 
 const selected = { id: 't-1', title: '記号見本', version: 0, tags: ['研修', 'ひな形'] };
 const replies = [
@@ -85,6 +89,292 @@ oracleProperty({
           ...o,
           value: { ...(o.value as object), 本文: '別件', 選択結果: [null] },
         })),
+    },
+  ],
+});
+
+const prices = [
+  {
+    name: '未公開',
+    visibility: 'public',
+    publishedRevision: null,
+    hasUnpublishedChanges: true,
+    amount: 50,
+    source: '下書きを挿入',
+  },
+  {
+    name: '公開中',
+    visibility: 'public',
+    publishedRevision: 1,
+    hasUnpublishedChanges: false,
+    amount: 60,
+    source: '下書きを挿入',
+  },
+  {
+    name: '公開後の変更',
+    visibility: 'public',
+    publishedRevision: 1,
+    hasUnpublishedChanges: true,
+    amount: 35,
+    source: '下書きを挿入（未公開の変更あり）',
+  },
+  {
+    name: '非公開で確定後の変更',
+    visibility: 'private',
+    publishedRevision: 1,
+    hasUnpublishedChanges: true,
+    amount: 25,
+    source: '下書きを挿入（確定していない変更あり）',
+  },
+  {
+    name: '限定公開で変更',
+    visibility: 'restricted',
+    publishedRevision: 1,
+    hasUnpublishedChanges: true,
+    amount: 45,
+    source: '下書きを挿入（変更あり）',
+  },
+] as const;
+oracleProperty({
+  id: 'template-preview',
+  owns: ['lib/own-templates.ts#ownTemplateSource'],
+  law: {
+    statement:
+      '同名のひな形から案件を選ぶ前に、下書きの金額と公開範囲に応じた変更の案内を示す。選んだ下書きだけを入れ、版が変わったら入力を残す。',
+    authority:
+      'GitHub #350 P09・P10 と GET /me/notes の opening、visibility、publishedRevision、hasUnpublishedChanges',
+    limits:
+      '公開時は60万円。書き出しに金額が含まれる下書き2件を並べる。画面幅や読み上げ名は実機で確かめる。',
+  },
+  histories: prices.flatMap((price) =>
+    [0, 1].flatMap((index) => [false, true].map((stale) => ({ price, index, stale }))),
+  ),
+  label: ({ price, index, stale }) => [price.name, index, stale ? '変更' : '同版'].join('・'),
+  model: ({ price, stale }) => ({
+    候補の種類: 'template',
+    案内: `${price.source} · A社 · 2026/12/01 9:00 JST 更新\n見積は${price.amount}万円`,
+    読込: [[{ id: 'a' }]],
+    本文: stale ? '/商談' : `見積は${price.amount}万円`,
+    再選択: stale,
+  }),
+  driver: async ({ price, index, stale }, observe) => {
+    let value: unknown;
+    try {
+      const chosen = {
+        id: 'a',
+        title: '商談定例',
+        tags: ['A社', 'ひな形'],
+        version: 3,
+        visibility: price.visibility,
+        publishedRevision: price.publishedRevision,
+        hasUnpublishedChanges: price.hasUnpublishedChanges,
+        opening: `見積は${price.amount}万円`,
+      };
+      const other = {
+        id: 'b',
+        title: '商談定例',
+        tags: ['ひな形', 'B社'],
+        opening: '見積は80万円',
+      };
+      const { option, getDraft, editor, report } = await pick(
+        '/商談«»',
+        index === 0 ? [chosen, other] : [other, chosen],
+        Promise.resolve({
+          ...chosen,
+          version: stale ? 4 : 3,
+          markdown: stale ? '見積は20万円' : chosen.opening,
+        }),
+        index,
+      );
+      value = {
+        候補の種類: option.type,
+        案内: option.detail,
+        読込: getDraft.mock.calls,
+        本文: editor.state.doc.toString(),
+        再選択: report.mock.calls.some(([message]) => message?.includes('選び直してください')),
+      };
+    } catch (error) {
+      value = { 例外: String(error) };
+    }
+    observe('候補と挿入', value);
+  },
+  check: (_, trace, expected) =>
+    differs('候補と挿入', '案件と下書き', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '公開中の金額を案内する',
+      history: { enumerated: '公開後の変更・1・同版' },
+      law: '案件と下書き',
+      corrupt: (trace) =>
+        trace.map((o) => ({
+          ...o,
+          value: {
+            ...(o.value as object),
+            案内: '下書きを挿入 · A社 · 2026/12/01 9:00 JST 更新\n見積は60万円',
+          },
+        })),
+    },
+  ],
+});
+
+const retry = '自分のひな形を読み込めませんでした。再試行';
+const recent = Array.from({ length: 100 }, (_, i) => ({ id: String(i), title: `見積${i}` }));
+const titles = recent.map(({ title }) => `ひな形：${title}`);
+const first = [
+  { id: 'a', title: '見積書' },
+  { id: 'self', title: '自分の見積' },
+];
+const second = [
+  { id: 'b', title: '離島見積' },
+  { id: 'c', title: '議事録' },
+];
+const searches = [
+  { name: '未登録', query: '', pages: [[]], requests: 1, labels: ['自分のひな形を作成'] },
+  { name: '該当なし', query: '見積', pages: [[]], requests: 1, labels: null },
+  { name: '通常の行', query: 'etc', pages: [null], requests: 1, labels: [retry] },
+  { name: '途中まで該当なし', query: 'etc', pages: [first, null], requests: 2, labels: [retry] },
+  { name: '一覧で失敗', query: '', pages: [null], requests: 1, labels: [retry] },
+  { name: '別名で失敗', query: 'ひながた', pages: [null], requests: 1, labels: [retry] },
+  { name: '英語で失敗', query: 'template', pages: [null], requests: 1, labels: [retry] },
+  { name: '先頭で失敗', query: 'ひな形', pages: [null], requests: 1, labels: [retry] },
+  {
+    name: '途中で失敗',
+    query: '見積',
+    pages: [first, null],
+    requests: 2,
+    labels: ['ひな形：見積書', retry],
+  },
+  {
+    name: '部分一致',
+    query: '見積',
+    pages: [first, second],
+    requests: 2,
+    labels: ['ひな形：見積書', 'ひな形：離島見積'],
+  },
+  {
+    name: '絞り込み前',
+    query: '',
+    pages: [first, second],
+    requests: 1,
+    labels: ['ひな形：見積書'],
+  },
+  { name: '上限', query: '見積', pages: [recent, second], requests: 1, labels: titles },
+  {
+    name: '途中で上限',
+    query: '見積',
+    pages: [first, recent],
+    requests: 2,
+    labels: ['ひな形：見積書', ...titles.slice(0, 99)],
+  },
+];
+oracleProperty({
+  id: 'template-pages',
+  owns: ['lib/own-templates.ts#ownTemplateSource', 'lib/own-templates.ts#retrySelection'],
+  law: {
+    statement:
+      '入力は送らずに編集中の原稿を除いたひな形を最大100件まで探す。未登録なら作成、失敗なら読めた候補に再試行を加える。再び失敗しても再試行は自動で選ばず、入力変更後は古い通信を中止する。',
+    authority:
+      'GitHub #350 P11・P19 と GET /me/notes の nextCursor、既存の候補上限と編集中の原稿の除外',
+    limits:
+      '初回は2ページまで。各応答直前の入力変更と、再試行の先頭で再び失敗する順番を調べる。復旧と標準候補の併存はブラウザーで確かめる。',
+  },
+  histories: searches.flatMap((search) =>
+    Array.from({ length: search.requests + 1 }, (_, cancel) => ({ search, cancel })),
+  ),
+  label: ({ search, cancel }) => [search.name, cancel].join('・'),
+  model: ({ search, cancel }) => ({
+    候補: cancel ? null : search.labels,
+    開いた時の選択変更: !cancel && search.labels?.[0] === retry ? -1 : null,
+    手で選んだ時の選択変更: null,
+    再試行後:
+      !cancel && search.labels?.includes(retry)
+        ? { 候補: [retry], 選択変更: -1, 送信: [{ tag: 'ひな形', limit: 100, cursor: undefined }] }
+        : null,
+    送信: [
+      { tag: 'ひな形', limit: 100, cursor: undefined },
+      { tag: 'ひな形', limit: 100, cursor: '次' },
+    ].slice(0, cancel || search.requests),
+    中止: Boolean(cancel),
+  }),
+  driver: async ({ search, cancel }, observe) => {
+    const { api, list } = apiWith([]);
+    const state = stateOf(`/${search.query}«»`);
+    const context = new CompletionContext(state, state.selection.main.head, false);
+    let inputChanged = () => {};
+    context.addEventListener = (_, abort, options) => {
+      if (options?.onDocChange) inputChanged = abort;
+    };
+    const sent: unknown[] = [];
+    let signal: AbortSignal | undefined;
+    list.mockImplementation(async (...args: unknown[]) => {
+      const [input, options] = args;
+      signal = (options as { signal?: AbortSignal })?.signal;
+      sent.push(input);
+      const rows = search.pages[sent.length - 1];
+      if (sent.length === cancel) inputChanged();
+      if (!rows) throw new Error('取得失敗');
+      const page = await apiWith(rows).list();
+      return { ...page, nextCursor: sent.length < search.pages.length ? '次' : null };
+    });
+    const source = ownTemplateSource(api, {
+      editingId: () => 'self',
+      report: () => {},
+      words: jaNoteWords,
+      t: wordsIn('BodyEditor'),
+    });
+    let value: unknown;
+    try {
+      const result = await source(context);
+      const previous = result?.options ?? [];
+      const last = previous.at(-1);
+      const automatic = retrySelection(previous[0] ?? null, []);
+      const manual = retrySelection(last ?? null, previous);
+      let again = null;
+      if (last?.label === retry && last.type === 'template' && last.apply === startCompletion) {
+        // 画面で矢印キーと Enter を押すと、同じ入力から補完を明示的に開き直す。
+        const requests: unknown[] = [];
+        list.mockImplementation(async (...args: unknown[]) => {
+          requests.push(args[0]);
+          throw new Error('再試行も失敗');
+        });
+        const next = await source(new CompletionContext(state, state.selection.main.head, true));
+        again = {
+          候補: next?.options.map((option) => option.label),
+          選択変更: retrySelection(next?.options[0] ?? null, previous)?.effects.value ?? null,
+          送信: requests,
+        };
+      }
+      value = {
+        候補: result === null ? null : result.options.map((option) => option.label),
+        開いた時の選択変更: automatic?.effects.value ?? null,
+        手で選んだ時の選択変更: manual?.effects.value ?? null,
+        再試行後: again,
+        送信: sent,
+        中止: signal?.aborted,
+      };
+    } catch (error) {
+      value = { 例外: String(error) };
+    }
+    observe('一覧', value);
+  },
+  check: (_, trace, expected) => differs('一覧', '表示と送信', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '再失敗で同じ文言の再試行が選ばれたままになる',
+      history: { enumerated: '通常の行・0' },
+      law: '表示と送信',
+      corrupt: (trace) =>
+        trace.map((o) => {
+          const value = o.value as { 再試行後: object };
+          return { ...o, value: { ...value, 再試行後: { ...value.再試行後, 選択変更: null } } };
+        }),
+    },
+    {
+      name: '途中の失敗を隠す',
+      history: { enumerated: '途中で失敗・0' },
+      law: '表示と送信',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), 候補: ['ひな形：見積書'] } })),
     },
   ],
 });

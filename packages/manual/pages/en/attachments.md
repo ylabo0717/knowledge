@@ -22,10 +22,27 @@ When you attach an image, the editor inserts Markdown for it. Deleting that Mark
 2. Select **Edit image** to crop the image, add arrows, or pixelate part of it.
 3. Select **Preview** to see the image in the note.
 
-Other attachments appear as cards. Readers can download the file from its card. For PDF, Word, and PowerPoint files, readers can also select the card to view the file in the browser.
+Animated PNG and WebP images can't be edited here because editing would remove the animation. Keep the original image to preserve the motion.
+
+After applying a mosaic, select **View actual size**. The view centers on the last area you pixelated. Scroll around it to check for any text you meant to hide. To adjust the area, select **Back to editing**.
+
+**Apply changes** replaces only the image you edited. If the original file path still appears in the note, the editor shows how many times it appears, including in links and code. Select **Next original image** to decide which other occurrences to edit. Check them before reopening the editor.
+
+Readers see the original image until you publish again. Past versions and other notes keep their original images.
+
+## Choose how to display videos and documents
+
+A PDF, Word document, or PowerPoint presentation in its own paragraph appears as a card by default. Readers can open or download a document from its card. A video in its own paragraph plays in the body by default.
+
+1. Put each video, PDF, Word document, or PowerPoint presentation on its own line. Leave a blank line between files and between a file and any explanation. If you attach several files at once and they appear as links, add a blank line between them.
+2. To display a document in the body instead of a card, select **Show in the body** next to the document. If you see **Add blank lines to show in the body**, select it to separate the document from the explanation.
+3. In **Preview**, play the video or use **Previous** and **Next** to turn pages. Select **Full screen** if your browser supports it. **View larger** opens the document at the current page.
+
+Select **Show as a card** next to a video or document to display just that file as a card.
 
 ## Troubleshooting
 
+- If the button next to a file is missing, check for extra spaces or tabs at the start of the file or description line. The button stays hidden if a blank line would turn that line into code or a list.
 - If the file is too large, check the size limit below the editor and reduce the file size.
 - If an upload fails, select **Retry**.
 - If an image contains information you don't want to share, pixelate that area before publishing.

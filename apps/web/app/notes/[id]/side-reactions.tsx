@@ -2,13 +2,18 @@
 
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { Button } from '../../../components/ui/button';
-import { CheckIcon, LinkIcon } from '../../../components/ui/icons';
+import { LinkIcon } from '../../../components/ui/icons';
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from '../../../components/ui/popover';
 import { BookmarkButton } from '../../bookmark-button';
-import { sideAlert } from '../../styles';
 import { CommentJump } from './comment-count';
-import { useCopyLink } from './comment-link';
 import { LikeButton } from './like-button';
+import { NoteLinks } from './note-links';
 
 /**
  * どこを読んでいても押せる、ノートの操作。LikeScope の中に置く。
@@ -18,25 +23,25 @@ import { LikeButton } from './like-button';
  */
 export function SideReactions({
   id,
+  revision,
   target,
   bookmarked,
 }: {
   id: string;
+  revision: number;
   target: { title: string; number: number };
   bookmarked: boolean;
 }) {
   const t = useTranslations('Like');
-  const feedback = useTranslations('HeadingLinks');
-  const { result, copy } = useCopyLink(`/notes/${encodeURIComponent(id)}`);
-  const [last, setLast] = useState<'like' | 'bookmark' | 'copy'>();
-  const copied = last === 'copy' && result?.copied;
+  const [last, setLast] = useState<'like' | 'bookmark'>();
   return (
     <aside
       aria-label={t('reactions')}
       data-side-reactions
       className="z-10 max-lg:fixed max-lg:bottom-4 max-sm:left-[8px] sm:max-lg:left-4 max-lg:mb-(--corner-height) max-lg:typing:hidden lg:absolute lg:top-0 lg:right-full lg:mr-4 lg:h-full"
     >
-      <div className="flex items-start max-sm:gap-[4px] max-sm:p-[6px] max-sm:[&_button]:size-[44px] max-sm:[&_svg]:max-w-[80%] max-sm:[&_svg]:max-h-[80%] max-lg:rounded-card sm:gap-3 lg:items-center max-lg:border max-lg:border-border max-lg:bg-bg sm:max-lg:p-1.5 max-lg:shadow-md lg:sticky lg:top-20 lg:flex-col">
+      {/* 狭い画面で正方形にそろえるのはアイコンだけ。開いた面のリンクの選択肢は文字を折り返す。 */}
+      <div className="flex items-start max-sm:gap-[4px] max-sm:p-[6px] max-sm:[&_button:has(svg)]:size-[44px] max-sm:[&_svg]:max-w-[80%] max-sm:[&_svg]:max-h-[80%] max-lg:rounded-card sm:gap-3 lg:items-center max-lg:border max-lg:border-border max-lg:bg-bg sm:max-lg:p-1.5 max-lg:shadow-md lg:sticky lg:top-20 lg:flex-col">
         {/* できなかったわけを浮かべる基準は、広い画面では各ボタン、狭い画面では並び全体（右へはみ出さない）。いいねできない人には中身がないので、間も空けない */}
         <div className="flex flex-col items-center gap-1 wrap-anywhere max-sm:max-w-[64px] empty:hidden lg:relative">
           <LikeButton place="side" muted={last !== 'like'} onPress={() => setLast('like')} />
@@ -52,28 +57,21 @@ export function SideReactions({
             onPress={() => setLast('bookmark')}
           />
         </div>
-        <div className="lg:relative">
-          <Button
+        <Popover>
+          <PopoverTrigger
             size="icon-large"
             title={t('copyLink')}
-            onClick={() => {
-              setLast('copy');
-              return copy();
-            }}
+            onClick={() => setLast(undefined)}
           >
-            {copied ? <CheckIcon /> : <LinkIcon />}
+            <LinkIcon />
             <span className="sr-only">{t('copyLink')}</span>
-          </Button>
-          <span role="status" className="sr-only">
-            {copied && feedback('copied')}
-          </span>
-          {last === 'copy' && result?.copied === false && (
-            <p role="alert" className={sideAlert}>
-              {feedback('failed')}{' '}
-              <span className="block select-all wrap-anywhere">{result.url}</span>
-            </p>
-          )}
-        </div>
+          </PopoverTrigger>
+          <PopoverContent sideOffset={6}>
+            <PopoverTitle>{t('copyLink')}</PopoverTitle>
+            <PopoverDescription>{t('copyGuide')}</PopoverDescription>
+            <NoteLinks key={revision} id={id} revision={revision} />
+          </PopoverContent>
+        </Popover>
       </div>
     </aside>
   );

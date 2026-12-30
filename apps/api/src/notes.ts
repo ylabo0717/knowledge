@@ -619,6 +619,10 @@ export function notesRouter(deps: AppDeps) {
             throw errors.READERS_NOT_FOUND({ data: { handles: result.handles } });
           case 'comments_changed':
             throw errors.COMMENTS_CHANGED();
+          case 'secrets_found':
+            throw errors.SECRETS_FOUND({ data: { secrets: result.secrets } });
+          case 'secrets_refused':
+            throw errors.SECRETS_REFUSED({ data: { secrets: result.secrets } });
           case 'target_changed':
             throw errors.PUBLISH_TARGET_CHANGED({
               data: { current: await draftOutput(result.current) },
@@ -631,6 +635,7 @@ export function notesRouter(deps: AppDeps) {
       .handler(async ({ context, input, errors }) => {
         const result = await addReader(deps, context.viewer, input.id, input.handle, {
           publishedRevision: input.publishedRevision,
+          confirmSecrets: input.confirmSecrets,
         });
         switch (result.kind) {
           case 'updated':
@@ -641,6 +646,10 @@ export function notesRouter(deps: AppDeps) {
             throw errors.FORBIDDEN();
           case 'user_not_found':
             throw errors.USER_NOT_FOUND();
+          case 'secrets_found':
+            throw errors.SECRETS_FOUND({ data: { secrets: result.secrets } });
+          case 'secrets_refused':
+            throw errors.SECRETS_REFUSED({ data: { secrets: result.secrets } });
           case 'target_changed':
             throw errors.PUBLISH_TARGET_CHANGED({
               data: { current: await draftOutput(result.current) },

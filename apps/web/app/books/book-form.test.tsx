@@ -171,7 +171,7 @@ it('入れられないノートがあれば、どれかを知らせ、並びを�
     });
   };
   await press('保存する');
-  expect(alert()).toContain('もう一度保存してください：C');
+  expect(alert()).toContain('必要なら選び直してください：C');
   expect(titles()).toHaveLength(3);
   expect(cancelLink()).toBeDefined();
   expect(router.replace).not.toHaveBeenCalled();
@@ -356,7 +356,7 @@ it('読む画面から来たら、そのノートを並べた状態で始まり�
   await act(async () =>
     root.render(
       <WithMessages>
-        <BookForm book={null} first={[note('n', 'N')]} userId="u1" />
+        <BookForm book={null} first={[{ ...note('n', 'N'), revision: 4 }]} userId="u1" />
       </WithMessages>,
     ),
   );
@@ -364,7 +364,9 @@ it('読む画面から来たら、そのノートを並べた状態で始まり�
   const input = document.querySelector<HTMLInputElement>('input[name=title]');
   if (input) input.value = '新しい本';
   await press('保存する');
-  expect(api.sent).toMatchObject([{ title: '新しい本', outline: notesOf('n') }]);
+  expect(api.sent).toMatchObject([
+    { title: '新しい本', outline: [{ kind: 'note', id: 'n', revision: 4 }] },
+  ]);
   expect(router.replace).toHaveBeenCalledWith('/books/book-2');
 });
 

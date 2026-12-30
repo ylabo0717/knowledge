@@ -35,5 +35,6 @@ The first time you publish a note to everyone, users who subscribe to new note e
 ## Troubleshooting
 
 - If **Publish settings** is unavailable, enter a title or some text. If an attachment is uploading, wait for the upload to finish.
+- You can’t publish or confirm while the note or its links are being checked. If the check fails, select **Check again**.
 - If you see a warning about possible secrets, check the note for passwords or access keys.
 - To share the note with a smaller audience, see [Choose who can read a note](/help/visibility).

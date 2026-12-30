@@ -491,6 +491,43 @@ describe('searchNotes', () => {
     expect(s.bodyRequests).toEqual([]);
   });
 
+  it('同じ添付ファイルを貼ったノートがいくつあっても、ファイルの文字は 1 度しか探さない', async () => {
+    let reads = 0;
+    // 索引がノートごとに別のオブジェクトで返しても、ID が同じなら同じファイル
+    const file = () => ({
+      attachmentId: 'f-1',
+      filename: 'E104.txt',
+      get text() {
+        reads++;
+        return '名前にだけ一致する';
+      },
+    });
+    const ids = ['n-1', 'n-2', 'n-3'];
+    const s = setup({
+      page: {
+        hits: ids.map((noteId) => ({
+          noteId,
+          revision: 1,
+          body: '資料',
+          headings: [],
+          attachments: [file()],
+        })),
+        next: null,
+      },
+      listed: ids.map((id) => summary({ id, revision: 1 })),
+    });
+    const { results } = await searchNotes(s.deps, viewer, {
+      sort: 'relevance',
+      target: 'withAttachments',
+      terms: ['E104'],
+      limit: 3,
+    });
+    expect(results.map((r) => [r.note.id, r.matchedIn])).toEqual(
+      ids.map((id) => [id, 'attachment']),
+    );
+    expect(reads).toBe(1);
+  });
+
   it('一致したところを含む節の見出しを、抜粋と同じ索引の本文と見出しから決めて返す。決まらなければ null', async () => {
     const heading = { depth: 2, text: '装置IDを4桁に戻す', anchor: '装置idを4桁に戻す', offset: 6 };
     const s = setup({

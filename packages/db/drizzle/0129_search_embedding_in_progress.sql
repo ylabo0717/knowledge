@@ -1,0 +1,2 @@
+ALTER TABLE "search_attachment_embeddings" ADD COLUMN "in_progress" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "search_embedding_pending" ADD COLUMN "in_progress" boolean DEFAULT false NOT NULL;

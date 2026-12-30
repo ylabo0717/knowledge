@@ -62,3 +62,35 @@ export function pageAt(tops: readonly number[], line: number): number {
   const passed = tops.findLastIndex((top) => top <= line);
   return passed === -1 ? 1 : passed + 1;
 }
+
+/** 本文の「大きく表示」で指定したページがあれば、保存済みの続きより先に開く。 */
+export function initialPdfPage(hash: string, saved: number | null, count: number): number {
+  const requested = Number(/^#pdf-page-([1-9]\d*)$/.exec(hash)?.[1]);
+  if (requested <= count) return requested;
+  return saved !== null && saved <= count ? saved : 1;
+}
+
+// 保存を許可しない設定のブラウザーでは、sessionStorage を読むだけで例外になる。
+export function sessionStore(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** スクロールの記録が再描画より先に届いたら、新しい幅でずれたページを保存しない。 */
+export function pdfPositionAt(
+  rects: readonly { top: number; height: number }[],
+  line: number,
+  width: number,
+  renderedWidth: number,
+) {
+  if (width !== renderedWidth) return null;
+  const page = pageAt(
+    rects.map((rect) => rect.top),
+    line,
+  );
+  const rect = rects[page - 1];
+  return rect?.height ? { page, ratio: (line - rect.top) / rect.height } : null;
+}

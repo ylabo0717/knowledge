@@ -95,6 +95,48 @@ export const attachmentSearchFields = ({ filename, text }: SearchAttachment): st
   text.toLowerCase(),
 ];
 
+/** 添付ファイルの中で語を探す関数。同じファイルで同じ語を 2 度探さない（attachmentFinder） */
+export interface AttachmentFinder {
+  /** 名前か文字が語を含むか（termMatcher と同じ照合） */
+  has(attachment: SearchAttachment, term: string): boolean;
+  /** 文字での最初の一致の位置。なければ null */
+  indexOf(attachment: SearchAttachment, term: string): number | null;
+  /** 名前に一致するか。抜粋と同じく、語の中の空白の並びはどの長さの空白にも一致させる */
+  inName(attachment: SearchAttachment, term: string): boolean;
+}
+
+/**
+ * 1 回の検索で使い回す AttachmentFinder を作る。同じファイルをいくつものノートに貼れるので、ノートごとに探し直すと、
+ * 手間がファイルの長さとノートの数の掛け算で増える。ファイルは attachmentId で見分ける
+ */
+export function attachmentFinder(wholeIdentifiers: boolean): AttachmentFinder {
+  const pattern = (term: string) => new RegExp(termPattern(term, wholeIdentifiers), 'iu');
+  const fields = memoized(attachmentSearchFields);
+  return {
+    has: memoized((attachment, term) =>
+      fields(attachment, '').some(termMatcher(term, wholeIdentifiers)),
+    ),
+    indexOf: memoized(({ text }, term) => pattern(term).exec(text)?.index ?? null),
+    inName: ({ filename }, term) => pattern(term).test(composed(filename)),
+  };
+}
+
+/** ファイルと語の組ごとに、結果を 1 度だけ計算する */
+function memoized<T>(
+  compute: (attachment: SearchAttachment, term: string) => T,
+): (attachment: SearchAttachment, term: string) => T {
+  const results = new Map<string, Map<string, T>>();
+  return (attachment, term) => {
+    const known = results.get(attachment.attachmentId) ?? new Map<string, T>();
+    results.set(attachment.attachmentId, known);
+    const before = known.get(term);
+    if (before !== undefined) return before;
+    const result = compute(attachment, term);
+    known.set(term, result);
+    return result;
+  };
+}
+
 /**
  * 公開中の版の題・本文・タグが検索の条件に一致するか。索引と同じく、どの語も題か本文にそのまま含むか（語ごとに題と本文のどちらでも
  * よい。target が title なら題だけ、withAttachments なら attachments の名前・文字でもよい。英字の大文字と小文字、濁点を分けて書いたか（composed）は
@@ -113,15 +155,19 @@ export function matchesSearch(
     tag?: TagKey;
     wholeIdentifiers?: boolean;
   },
+  files = attachmentFinder(query.wholeIdentifiers ?? false),
 ): boolean {
   const title = composed(published.title).toLowerCase();
   const body = composed(published.body).toLowerCase();
-  const attachments =
-    query.target === 'withAttachments' ? published.attachments.flatMap(attachmentSearchFields) : [];
+  const attachments = query.target === 'withAttachments' ? published.attachments : [];
   return (
     query.terms.every((term) => {
       const has = termMatcher(term, query.wholeIdentifiers ?? false);
-      return has(title) || (query.target !== 'title' && has(body)) || attachments.some(has);
+      return (
+        has(title) ||
+        (query.target !== 'title' && has(body)) ||
+        attachments.some((file) => files.has(file, term))
+      );
     }) &&
     (query.tag === undefined || published.tags.some((name) => tagKey(name) === query.tag))
   );
@@ -220,7 +266,10 @@ export function searchEvidence(
   published: { title: string; body: string; headings: readonly NoteHeading[] },
   terms: readonly string[],
   attachments: readonly SearchAttachment[] = [],
-  { wholeIdentifiers = false }: { wholeIdentifiers?: boolean } = {},
+  {
+    wholeIdentifiers = false,
+    files = attachmentFinder(wholeIdentifiers),
+  }: { wholeIdentifiers?: boolean; files?: AttachmentFinder } = {},
 ): SearchEvidence {
   const { title: composedTitle, body, headings } = composedNote(published);
   const title = composedTitle.toLowerCase();
@@ -241,7 +290,7 @@ export function searchEvidence(
     return m !== undefined && !m.inTitle && m.visible.size === 0 && m.hidden === null;
   });
   const fromAttachments =
-    outside.length === 0 ? null : attachmentEvidence(attachments, outside, wholeIdentifiers);
+    outside.length === 0 ? null : attachmentEvidence(attachments, outside, files);
   if (fromAttachments !== null) return fromAttachments;
   const required = inBody.filter((m) => !m.inTitle);
   const allInTitle = matches.every((m) => m.inTitle);
@@ -309,15 +358,15 @@ export function searchEvidence(
 function attachmentEvidence(
   attachments: readonly SearchAttachment[],
   terms: readonly string[],
-  wholeIdentifiers: boolean,
+  finder: AttachmentFinder,
 ): SearchEvidence | null {
-  const patterns = terms.map((term) => new RegExp(termPattern(term, wholeIdentifiers), 'iu'));
   const files: AttachmentEvidence[] = [];
-  for (const { attachmentId, filename, text } of attachments) {
-    const at = Math.min(...patterns.map((pattern) => pattern.exec(text)?.index ?? Infinity));
+  for (const attachment of attachments) {
+    const { attachmentId, filename } = attachment;
+    const at = Math.min(...terms.map((term) => finder.indexOf(attachment, term) ?? Infinity));
     if (at !== Infinity) {
-      files.push({ attachmentId, filename, excerpt: cutAround(text, at) });
-    } else if (patterns.some((pattern) => pattern.test(composed(filename)))) {
+      files.push({ attachmentId, filename, excerpt: cutAround(attachment.text, at) });
+    } else if (terms.some((term) => finder.inName(attachment, term))) {
       files.push({ attachmentId, filename, excerpt: '' });
     }
   }

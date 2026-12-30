@@ -4,6 +4,7 @@ import { fuseRankings, HYBRID_CANDIDATES } from '../domain/hybrid.js';
 import { identifiersOnly } from '../domain/identifier.js';
 import type { NoteHeading, NoteSummary, Viewer } from '../domain/note.js';
 import {
+  attachmentFinder,
   composed,
   composedNote,
   matchesSearch,
@@ -204,6 +205,8 @@ async function verifiedResults(
   query: Pick<SearchQuery, 'terms' | 'target' | 'tag' | 'wholeIdentifiers' | 'excludeAiGenerated'>,
   summaries: readonly NoteSummary[],
 ): Promise<NoteSearchResult[]> {
+  const wholeIdentifiers = query.wholeIdentifiers ?? false;
+  const files = attachmentFinder(wholeIdentifiers);
   const byId = new Map(summaries.map((s) => [s.id, s]));
   const staleIds = hits
     .filter((hit) => {
@@ -222,7 +225,8 @@ async function verifiedResults(
   ): NoteSearchResult => ({
     note,
     ...searchEvidence({ ...published, title: note.title }, query.terms, attachments, {
-      wholeIdentifiers: query.wholeIdentifiers ?? false,
+      wholeIdentifiers,
+      files,
     }),
     revision: published.revision,
   });
@@ -237,7 +241,7 @@ async function verifiedResults(
     // 索引の添付ファイルのうち、いまの公開中の版の本文にもあるものだけで確かめる（差し替えて外した添付ファイルでは一致させない）
     const inBody = new Set(attachmentIdsIn(published.body));
     const attachments = hit.attachments.filter((attachment) => inBody.has(attachment.attachmentId));
-    if (!matchesSearch({ ...note, body: published.body, attachments }, query)) return [];
+    if (!matchesSearch({ ...note, body: published.body, attachments }, query, files)) return [];
     return [resultOf(note, published, attachments)];
   });
 }

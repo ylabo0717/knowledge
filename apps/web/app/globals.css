@@ -1014,6 +1014,15 @@
     display: block;
   }
 
+  .note-body .figure-zoom-separate > .figure-zoom-button {
+    position: static;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin: 0.25em 0.25em 0 0;
+  }
+
   .note-body .figure-zoom > img {
     cursor: zoom-in;
   }
@@ -1729,6 +1738,16 @@
   color: var(--color-muted);
   font-style: normal;
   font-size: var(--text-meta);
+}
+/* ひな形は狭い画面でも選ぶ前に案件と金額を読めるよう、候補の中で書き出しまで折り返す */
+.markdown-editor .cm-editor .cm-tooltip-autocomplete > ul > li.own-template {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.markdown-editor .cm-editor .own-template .cm-completionDetail {
+  display: block;
+  margin-left: 0;
+  white-space: pre-line;
 }
 
 /*

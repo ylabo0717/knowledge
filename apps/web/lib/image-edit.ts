@@ -209,3 +209,14 @@ export function framePath(area: Area, width: number): string {
     })
   );
 }
+
+/** 切り抜いた左上を基準に、最後に付けたモザイクのうち見えている部分を原寸で確認する。 */
+export function inspectionCenter(visible: Area, edits: readonly ImageEdit[]): Point {
+  for (const edit of [...edits].reverse()) {
+    if (edit.tool !== 'mosaic') continue;
+    const part = intersect(visible, edit.area);
+    if (part.width > 0 && part.height > 0)
+      return { x: part.x - visible.x + part.width / 2, y: part.y - visible.y + part.height / 2 };
+  }
+  return { x: visible.width / 2, y: visible.height / 2 };
+}
