@@ -7,8 +7,8 @@ type Selection = Pick<NoteSummary, 'id' | 'title' | 'updatedAt'>;
  * 本は常に最新版を読むので、選び直しが必要なのは初めて入れる章だけ。
  * 選んだ内容を確認できない章も止める。通信やログインの失敗は選び直しても直らないので呼び出し元に返す。
  */
-export async function changedSelection(
-  notes: readonly Selection[],
+export async function changedSelection<T extends Selection>(
+  notes: readonly T[],
   original: readonly string[],
   read: (id: string) => Promise<{ updatedAt: string }>,
 ) {

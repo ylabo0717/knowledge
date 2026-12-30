@@ -64,6 +64,7 @@ const notesOf = (...ids: string[]) => ids.map((id) => ({ kind: 'note' as const, 
 const note = (id: string, title: string) =>
   ({
     id,
+    number: id.charCodeAt(0) - 96,
     title,
     updatedAt: '2026-12-02T00:00:00Z',
     emoji: null,
@@ -128,21 +129,21 @@ afterEach(async () => {
 });
 
 it('並べ替えても、いま読めないノートを残したまま並び全体を送り、本のページへ移る', async () => {
-  expect(titles()).toEqual(['A', '読めないノート', 'C']);
-  await press('「C」を上へ移動');
+  expect(titles()).toEqual(['#1 A', '読めないノート', '#3 C']);
+  await press('「#3 C」を上へ移動');
   await press('保存する');
   expect(api.sent).toMatchObject([{ outline: notesOf('a', 'c', 'b'), visibility: 'private' }]);
   expect(router.replace).toHaveBeenCalledWith('/books/book-1');
 });
 
 it('動かしたノートの同じボタンにフォーカスを残し、動かした先の上の項目を知らせる', async () => {
-  await press('「A」を下へ移動');
-  expect(titles()).toEqual(['読めないノート', 'A', 'C']);
-  expect(focused()).toBe('「A」を下へ移動');
-  expect(announced()).toBe('「A」を「読めないノート（移動前は 2 番目）」の下に移動しました');
-  await press('「A」を上へ移動');
-  expect(focused()).toBe('「A」を上へ移動');
-  expect(announced()).toBe('「A」を先頭に移動しました');
+  await press('「#1 A」を下へ移動');
+  expect(titles()).toEqual(['読めないノート', '#1 A', '#3 C']);
+  expect(focused()).toBe('「#1 A」を下へ移動');
+  expect(announced()).toBe('「#1 A」を「読めないノート（移動前は 2 番目）」の下に移動しました');
+  await press('「#1 A」を上へ移動');
+  expect(focused()).toBe('「#1 A」を上へ移動');
+  expect(announced()).toBe('「#1 A」を先頭に移動しました');
 });
 
 it('続けて同じ文になっても、読み上げの要素を作り直して知らせる', async () => {
@@ -174,10 +175,10 @@ it('読めないノート同士の移動と削除を、それぞれ操作前の�
 });
 
 it('外すと次のノートへ、最後の 1 件なら追加する欄へフォーカスを移す', async () => {
-  await press('「A」を本から外す');
+  await press('「#1 A」を本から外す');
   expect(focused()).toBe('「読めないノート（1 番目）」を本から外す');
   await press('「読めないノート（1 番目）」を本から外す');
-  await press('「C」を本から外す');
+  await press('「#3 C」を本から外す');
   expect(focused()).toBe('ノートを追加');
 });
 
@@ -190,7 +191,7 @@ it('入れられないノートがあれば、どれかを知らせ、並びを�
     });
   };
   await press('保存する');
-  expect(alert()).toContain('必要なら選び直してください：C');
+  expect(alert()).toContain('必要なら選び直してください：#3 C');
   expect(titles()).toHaveLength(3);
   expect(cancelLink()).toBeDefined();
   expect(router.replace).not.toHaveBeenCalled();
@@ -246,7 +247,7 @@ describe('ほかのページへ移ったあとでタブを閉じるとき', () =
   const cancel = () => act(async () => cancelLink()?.click());
 
   it('変更が残っていれば確かめさせ、戻って保存したら確かめさせない', async () => {
-    await press('「C」を上へ移動');
+    await press('「#3 C」を上へ移動');
     await show(book, false);
     expect(asksBeforeUnload()).toBe(true);
     await show(book);
@@ -259,7 +260,7 @@ describe('ほかのページへ移ったあとでタブを閉じるとき', () =
     await show(book, false);
     expect(asksBeforeUnload()).toBe(false);
     await show(book);
-    await press('「C」を上へ移動');
+    await press('「#3 C」を上へ移動');
     await show(book, false);
     await act(async () => root.render(null));
     expect(asksBeforeUnload()).toBe(false);
@@ -271,7 +272,7 @@ describe('ほかのページへ移ったあとでタブを閉じるとき', () =
       new Promise((resolve) => {
         answer = () => resolve({ ...book, version: 2, outline: notesOf('a', 'c', 'b') } as never);
       });
-    await press('「C」を上へ移動');
+    await press('「#3 C」を上へ移動');
     await press('保存する');
     await show(book, false);
     expect(asksBeforeUnload()).toBe(true);
@@ -280,7 +281,7 @@ describe('ほかのページへ移ったあとでタブを閉じるとき', () =
   });
 
   it('「キャンセル」で離れたら確かめさせず、「戻る」で変更の残った欄に来てまた離れたら、確かめさせる', async () => {
-    await press('「C」を上へ移動');
+    await press('「#3 C」を上へ移動');
     await cancel();
     await show(book, false);
     expect(asksBeforeUnload()).toBe(false);
@@ -290,9 +291,9 @@ describe('ほかのページへ移ったあとでタブを閉じるとき', () =
   });
 
   it('「キャンセル」を押してから移るまでの間に続きを書いて離れたら、確かめさせる', async () => {
-    await press('「C」を上へ移動');
+    await press('「#3 C」を上へ移動');
     await cancel();
-    await press('「C」を上へ移動');
+    await press('「#3 C」を上へ移動');
     await show(book, false);
     expect(asksBeforeUnload()).toBe(true);
   });
@@ -304,7 +305,7 @@ it.each([
 ])(
   'ログアウトなどでアプリが読み込み直すときは、%s画面の変更があっても、その 1 回だけ確かめさせない',
   async (_, shown) => {
-    await press('「C」を上へ移動');
+    await press('「#3 C」を上へ移動');
     await show(book, shown);
     leaveUnasked();
     expect(asksBeforeUnload()).toBe(false);
@@ -326,7 +327,7 @@ it('もう入っているノートばかりのページは飛ばし、見つけ�
   await find('検索');
   await key('ArrowDown');
   await key('Enter');
-  expect(titles()).toEqual(['A', '読めないノート', 'C', 'D']);
+  expect(titles()).toEqual(['#1 A', '読めないノート', '#3 C', '#4 D']);
   expect(api.sent).toEqual([]);
 });
 
@@ -379,7 +380,7 @@ it('読む画面から来たら、そのノートを並べた状態で始まり�
       </WithMessages>,
     ),
   );
-  expect(titles()).toEqual(['N']);
+  expect(titles()).toEqual(['#14 N']);
   const input = document.querySelector<HTMLInputElement>('input[name=title]');
   if (input) input.value = '新しい本';
   await press('保存する');
@@ -497,10 +498,10 @@ describe('見出し', () => {
     await press('見出しを追加');
     expect(document.activeElement).toBe(fields()[0]);
     await type(fields()[0] as HTMLInputElement, '実行');
-    await press('「A」の上に見出しを追加');
+    await press('「#1 A」の上に見出しを追加');
     expect(document.activeElement).toBe(fields()[0]);
     await type(fields()[0] as HTMLInputElement, '準備');
-    expect(rows()).toEqual(['準備', '1 A', '2 読めないノート', '3 C', '実行']);
+    expect(rows()).toEqual(['準備', '1 #1 A', '2 読めないノート', '3 #3 C', '実行']);
     expect(document.querySelector('h2')?.textContent).toBe('ノート（3 件）');
     await press('保存する');
     const outline = [heading('準備'), ...notesOf('a', 'b', 'c'), heading('実行')];
@@ -511,12 +512,12 @@ describe('見出し', () => {
   it('見出しだけを動かし、下のノートは動かさない。消すと次の行へフォーカスを移す', async () => {
     await showOutline([...notesOf('a', 'c'), heading('準備')]);
     await press('「準備」を上へ移動');
-    expect(rows()).toEqual(['1 A', '準備', '2 C']);
-    expect(announced()).toBe('「準備」を「A」の下に移動しました');
+    expect(rows()).toEqual(['1 #1 A', '準備', '2 #3 C']);
+    expect(announced()).toBe('「準備」を「#1 A」の下に移動しました');
     await press('「準備」を削除');
-    expect(rows()).toEqual(['1 A', '2 C']);
+    expect(rows()).toEqual(['1 #1 A', '2 #3 C']);
     expect(announced()).toBe('「準備」を削除しました');
-    expect(focused()).toBe('「C」を本から外す');
+    expect(focused()).toBe('「#3 C」を本から外す');
   });
 
   it('見出しの欄で Enter を押しても保存しない', async () => {
@@ -563,7 +564,7 @@ describe('見出し', () => {
     await press('見出しを追加');
     expect(document.body.textContent).toContain(full);
     await press('見出しを追加');
-    await press('「A」の上に見出しを追加');
+    await press('「#1 A」の上に見出しを追加');
     expect(fields()).toHaveLength(BOOK_HEADINGS_MAX);
     expect(finder()).not.toBeNull();
   });
@@ -577,7 +578,7 @@ it('選んだあとに教材が改訂されたら保存せず、並びを残し�
   await press('保存する');
   expect(api.sent).toEqual([]);
   expect(alert()).toContain('選び直してください');
-  expect(titles()).toEqual(['A', '読めないノート', 'C', 'D']);
+  expect(titles()).toEqual(['#1 A', '読めないノート', '#3 C', '#4 D']);
 });
 
 it.each([
@@ -632,3 +633,20 @@ it.each([
     expect(api.get).toHaveBeenCalledTimes(1);
   },
 );
+
+it('同じ題と著者の章を番号で見分け、本文のリンクと移動・除外後に保存する順番が一致する', async () => {
+  const notes = [
+    { ...note('a', '交通費'), number: 13 },
+    { ...note('c', '交通費'), number: 14 },
+  ];
+  await show({ ...book, id: 'book-2', notes, outline: notesOf('a', 'c') });
+  await press('「#14 交通費」を上へ移動');
+  expect([...document.querySelectorAll('li a')].map((a) => a.getAttribute('href'))).toEqual([
+    '/notes/c',
+    '/notes/a',
+  ]);
+  expect(api.sent).toEqual([]);
+  await press('「#13 交通費」を本から外す');
+  await press('保存する');
+  expect(api.sent).toMatchObject([{ outline: notesOf('c') }]);
+});

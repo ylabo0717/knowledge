@@ -35,6 +35,7 @@ async function NewBook({ searchParams }: { searchParams: SearchParams }) {
     ? [
         {
           id: note.id,
+          number: note.number,
           title: note.title,
           updatedAt: note.updatedAt,
           revision: note.revision,
