@@ -233,9 +233,9 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 387,
-    undoFirst: [427],
+    undoFirst: [440, 427],
     fix: '7872f02cb57d0bace3fa66d7f4fae77d53e1cadd',
-    files: ['app/notes/[id]/side-reactions.tsx'],
+    files: ['app/notes/[id]/comment-link.tsx', 'app/notes/[id]/side-reactions.tsx'],
     test: 'app/notes/[id]/note-reactions.test.tsx',
     title: 'ノートのリンクには、開いていたコメントや見出しを含めない',
     failure:
