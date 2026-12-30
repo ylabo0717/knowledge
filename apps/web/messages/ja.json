@@ -349,6 +349,7 @@
     "likes": "いいね",
     "comments": "コメント {commentCount} 件",
     "followedReasons": "「フォロー中」に表示されている理由",
+    "updatedSinceRead": "この端末で読んだ後に更新",
     "tags": "タグ",
     "firstPost": "はじめての投稿",
     "new": "新規",

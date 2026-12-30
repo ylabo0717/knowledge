@@ -349,6 +349,7 @@
     "likes": "Likes",
     "comments": "{commentCount, plural, one {# comment} other {# comments}}",
     "followedReasons": "Why this appears under “Following”",
+    "updatedSinceRead": "Updated since you read it on this device",
     "tags": "Tags",
     "firstPost": "First post",
     "new": "New",

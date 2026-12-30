@@ -43,6 +43,7 @@ vi.mock('../lib/api', () => {
 });
 
 import { sendNoteMute } from '../lib/note-mutes';
+import { READING_KEY, recordRead } from '../lib/reading-marks';
 import { FeedRows } from './feed-rows';
 import { HomeNoteItem } from './home-note-item';
 
@@ -298,4 +299,29 @@ describe('フィードに同じノートが何度も並ぶとき', () => {
     expect(buttons(mute)).toHaveLength(2);
     expect(cards()[0]?.contains(document.activeElement)).toBe(true);
   });
+});
+
+it('既読の規程はこの端末で読んだ版より新しいときだけ更新を示す', async () => {
+  const note = noteOf();
+  const now = Date.parse('2026-12-01T00:00:00Z');
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  const props = { publishedRevision: 2, viewerId };
+  const label = 'この端末で読んだ後に更新';
+  const read = (revision: number) =>
+    recordRead(localStorage, viewerId, { noteId: note.id, revision, heading: null }, now);
+  try {
+    read(1);
+    await show(note, props);
+    expect(cards()[0]?.textContent).toContain(label);
+    await show(note, { ...props, viewerId: 'another' });
+    expect(cards()[0]?.textContent).not.toContain(label);
+    await show(note, props);
+    expect(cards()[0]?.textContent).toContain(label);
+    read(2);
+    await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: READING_KEY })));
+    expect(cards()[0]?.textContent).not.toContain(label);
+  } finally {
+    clock.mockRestore();
+    localStorage.removeItem(READING_KEY);
+  }
 });

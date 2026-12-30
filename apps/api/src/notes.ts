@@ -322,7 +322,10 @@ export function notesRouter(deps: AppDeps) {
         });
         const toOutput = await summaryOutputs(deps, page.notes);
         return {
-          notes: page.notes.map(toOutput),
+          notes: page.notes.map((note) => ({
+            ...toOutput(note),
+            publishedRevision: note.revision,
+          })),
           nextCursor: page.next && encodeCursor(page.next),
         };
       }),

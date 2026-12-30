@@ -201,7 +201,8 @@ function NoneButAiGenerated({ list }: { list: HomeList }) {
 
 /**
  * 公開したノートを、公開の新しい順に（GET /notes の state=published）。自分のまだ公開していないノートは「自分のノート」に並ぶ。
- * 「すべての更新」はすべて、「未読」は自分がまだ読んでいない、ほかの人のノートだけ（unread=only）を並べる
+ * 「すべての更新」はすべて、「未読」は自分がまだ読んでいない、ほかの人のノートだけ（unread=only）を並べる。
+ * 閲覧を送れず読み位置だけ残ることがあるため、「未読」では読んだ後の更新を調べない。
  */
 async function PublishedNotes({
   list,
@@ -257,6 +258,7 @@ async function PublishedNotes({
             <HomeNoteItem
               key={note.id}
               note={note}
+              publishedRevision={list === 'updates' ? note.publishedRevision : null}
               bookmarked={bookmarked?.has(note.id)}
               viewerId={me?.id ?? null}
             />

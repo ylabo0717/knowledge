@@ -3568,7 +3568,14 @@ export const contract = {
           limit: z.coerce.number().int().min(1).max(100).default(20),
         }),
       )
-      .output(z.object({ notes: z.array(noteSummary), nextCursor: z.string().nullable() })),
+      .output(
+        z.object({
+          notes: z.array(
+            noteSummary.extend({ publishedRevision: noteDraft.shape.publishedRevision }),
+          ),
+          nextCursor: z.string().nullable(),
+        }),
+      ),
 
     get: reader
       .route({

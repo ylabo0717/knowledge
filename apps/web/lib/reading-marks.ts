@@ -64,7 +64,7 @@ const isRead = (value: unknown): value is ReadPosition => {
  * userId の人の記録のうち、期限内のもの。ほかの人の記録が残っていれば（利用者が替わった）その場で消して空を返す。
  * 壊れていれば（ほかの版の画面が書いたものなど）空
  */
-function load(storage: ReadingStorage, userId: string, now: number): Records {
+function load(storage: ReadingStorage, userId: string, now: number, clearPrevious = true): Records {
   const empty = { userId, reads: [] };
   let parsed: unknown;
   try {
@@ -76,7 +76,7 @@ function load(storage: ReadingStorage, userId: string, now: number): Records {
   const { userId: owner, reads } = parsed as Record<string, unknown>;
   if (owner !== userId) {
     // 前の人の読み位置だけを消す（フィードの確認位置は、だれのものかを feed-check.ts が確かめる）
-    storage.removeItem(READING_KEY);
+    if (clearPrevious) storage.removeItem(READING_KEY);
     return empty;
   }
   return {
@@ -190,6 +190,19 @@ export function recordRead(
     ...records.reads.filter((item) => item.noteId !== read.noteId),
   ].slice(0, READ_LIMIT);
   save(storage, { ...records, reads });
+}
+
+/** 古いタブから今の利用者の記録を消さないように、一覧では参照だけにする。 */
+export function updatedSinceRead(
+  storage: ReadingStorage | null,
+  userId: string,
+  noteId: string,
+  publishedRevision: number | null | undefined,
+  now: number,
+): boolean {
+  if (!storage || !publishedRevision || isReadingOff(storage)) return false;
+  const read = load(storage, userId, now, false).reads.find((item) => item.noteId === noteId);
+  return !!read && read.revision > 0 && read.revision < publishedRevision;
 }
 
 /** 直近の読み位置をすべて消す */
