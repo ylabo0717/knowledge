@@ -1,10 +1,10 @@
 # 閲覧の記録
 
-ほかの人の公開ノートを読んだことを、計測のモジュールが `note_views` に 1 行ずつ記録する。画面は読む画面のタブが前面にある時間が合わせて 5 秒になったら `POST /api/v1/notes/<id>/views` を 1 回送る（本文は空の JSON、成功は 204）。トークンでの `GET /notes/<id>` と MCP の `get_note` は、API が経路（`api` / `mcp`）と使ったトークンを付けて自動で記録する。行はノート・閲覧者・日（Asia/Tokyo の暦の日）・経路の組で 1 つ。本人の閲覧と、読めないノートは記録しない。記録の集計（マイページの数字）は [insights.md](./insights.md)。画面で読んだときは、これとは別に本人の既読（`note_reads`。人とノートの組で 1 行）も残し、トップの「未読」（[web-home.md](./web-home.md) の `web-home-unread`）から除くためだけに使う。
+ほかの人の公開ノートを読んだことを、計測のモジュールが `note_views` に 1 行ずつ記録する。画面は読む画面のタブが前面にある時間が合わせて 5 秒になったら `POST /api/v1/notes/<id>/views` を 1 回送る（本文は空の JSON、成功は 204）。トークンでの `GET /notes/<id>` と MCP の `get_note` は、API が経路（`api` / `mcp`）と使ったトークンを付けて自動で記録する。行はノート・閲覧者・日（Asia/Tokyo の暦の日）・経路の組で 1 つで、画面で同じ日に読み返すと、行を増やさず `times`（回数）が 1 増える。本人の閲覧と、読めないノートは記録しない。記録の集計（マイページの数字）は [insights.md](./insights.md)。画面で読んだときは、これとは別に本人の既読（`note_reads`。人とノートの組で 1 行）も残し、トップの「未読」（[web-home.md](./web-home.md) の `web-home-unread`）から除くためだけに使う。
 
 ## Sub-features
 
-- `views-post`: 画面のセッションで `POST /notes/<id>/views`（`content-type: application/json`、本文 `{}`）は 204 で本文なし。`note_views` に `channel = web`、`token_id` が空の行が 1 つ。同じ日にもう一度送っても 204 で、行は増えない。
+- `views-post`: 画面のセッションで `POST /notes/<id>/views`（`content-type: application/json`、本文 `{}`）は 204 で本文なし。`note_views` に `channel = web`、`token_id` が空の行が 1 つ。同じ日にもう一度送っても 204 で行は増えず、その行の `times` が 1 から 2 になる。
 - `views-post-own`: 自分のノートは 204 で、行は増えない。
 - `views-post-not-found`: 読めないノート（他人の非公開ノート、ないノート）は 404 `NOT_FOUND`。
 - `views-post-auth`: トークンは 403 `FORBIDDEN`（「この操作は API トークンではできません。画面にログインして行ってください。」）。認証なしは 401。本文も Content-Type もない POST は CSRF の確かめで 403。
@@ -31,7 +31,7 @@ Preconditions:
 - `W=$($V token alice notes:write)`、`B=$($V token bob notes:read)`。alice のトークンで公開ノートを作って公開する（[likes.md](./likes.md) の前提と同じ）。非公開のノートも 1 つ作って公開しておく。
 - `SB=$($V login bob)`、`SA=$($V login alice)` でセッションの秘密の値を取る（[auth.md](./auth.md)）。
 
-- **画面の閲覧。** `$V capture views-post -X POST -H "cookie: __Host-knowledge-session=$SB" -H 'content-type: application/json' -d '{}' http://localhost:18787/api/v1/notes/<id>/views`。204。`$V sql "select channel, token_id is null, day from note_views"` が `web | t | <日本時間の今日>`。もう一度送っても 204 で 1 行のまま。
+- **画面の閲覧。** `$V capture views-post -X POST -H "cookie: __Host-knowledge-session=$SB" -H 'content-type: application/json' -d '{}' http://localhost:18787/api/v1/notes/<id>/views`。204。`$V sql "select channel, token_id is null, day, times from note_views"` が `web | t | <日本時間の今日> | 1`。もう一度送っても 204 で 1 行のまま、`times` が 2 になる。
 - **既読と未読。** 送る前と後で `curl -s -H "cookie: __Host-knowledge-session=$SB" 'http://localhost:18787/api/v1/notes?unread=only'` を比べると、送ったノートだけが消える。`$V sql "select count(*) from note_reads"` が 1 増える。
 - **自分のノート。** `SA` で同じ要求を送る。204 で、行は増えない。
 - **読めない・送れない。** `SB` で非公開ノートに送ると 404。`-H "authorization: Bearer $B"` で送ると 403。認証なしは 401。`-d '{}'` と Content-Type を外すと 403（CSRF）。どれも行は増えない。
@@ -44,5 +44,5 @@ Preconditions:
 
 - `day` は日本時間で決まるので、UTC の 15 時（日本時間の 0 時）をまたぐと、同じ人の同じノートの閲覧でも別の行になる。数を確かめるときは時刻を見る。
 - 画面の 5 秒は、タブが前面にある時間だけを数える。playwright のヘッドレスのページは見えている扱い（`visibilityState` が `visible`）。
-- 同じ人・同じ日・同じ経路の行は 1 つなので、画面の確かめに API で送ったのと同じノートを使うと、ブラウザーの送信は 204 でも行は増えない。別のノートを使う。
+- 同じ人・同じ日・同じ経路の行は 1 つなので、画面の確かめに API で送ったのと同じノートを使うと、ブラウザーの送信は 204 でも行は増えない（`times` だけが増える）。別のノートを使う。
 - `$V token bob` で作った bob と、`$V login bob` した bob はアドレス（`bob@example.com`）で同じユーザーになる。

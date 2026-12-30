@@ -1,6 +1,6 @@
 import { dateTimeInput, type draftItem, type ownNote, TEMPLATE_TAG } from '@knowledge/contract';
 import {
-  countNoteReaders,
+  countNoteViews,
   countOwnNotes,
   type DraftCursor,
   type DraftListItem,
@@ -62,7 +62,7 @@ export function draftsRouter(deps: AppDeps) {
 
 function toOwnNoteOutput(
   { draft, owner, provisionalTitle, opening, excerpt }: OwnNoteItem,
-  readers: number | null,
+  { readers, views }: { readers: number | null; views: number | null },
 ): z.input<typeof ownNote> {
   return {
     id: draft.id,
@@ -84,6 +84,7 @@ function toOwnNoteOutput(
     dailyDate: draft.dailyDate,
     coEditors: owner === null && draft.coEditors.length > 0 ? draft.coEditors : undefined,
     readers,
+    views,
     lastEditedByType: draft.lastEditedByType,
     updatedAt: draft.updatedAt.toISOString(),
   };
@@ -120,14 +121,14 @@ export function ownNotesRouter(deps: AppDeps) {
           after: input.cursor === undefined ? undefined : decodeOwnNotesCursor(input.cursor),
           limit: input.limit,
         });
-        const readers = await countNoteReaders(
+        const views = await countNoteViews(
           deps,
           page.items.flatMap(({ draft, owner }) => (owner === null ? [draft.id] : [])),
         );
         return {
           notes: page.items.map((item) =>
-            // 読んだ人の数は持ち主だけに見せる
-            toOwnNoteOutput(item, item.owner === null ? (readers.get(item.draft.id) ?? 0) : null),
+            // 読まれた数は持ち主だけに見せる。上で数えたのは、自分が持ち主のノートだけ
+            toOwnNoteOutput(item, views.get(item.draft.id) ?? { readers: null, views: null }),
           ),
           nextCursor: page.next && encodeOwnNotesCursor(page.next),
           highlights: highlightsOf(search),

@@ -1203,7 +1203,7 @@ export const weeklyMails = pgTable('weekly_mails', {
 
 /**
  * 個人単位の閲覧の記録。計測のモジュールのテーブルで、ノートと人とトークンはほかのモジュールのものなので外部キーにしない。
- * ノート・閲覧者・日（Asia/Tokyo）・経路の組で 1 行。主キーの先頭がノートなので、ノートごとに消すときはこの索引を使う。
+ * ノート・閲覧者・日（Asia/Tokyo）・経路の組で 1 行にし、同じ日に画面で読み返した分は行を増やさず回数に足す。主キーの先頭がノートなので、ノートごとに消すときはこの索引を使う。
  * 日ごとの集計は日で選ぶので、日にも索引を張る。ノートを完全に消したときと、管理者が決めた保存期間（UsageRecordSettings）を過ぎたときに消す
  */
 export const noteViews = pgTable(
@@ -1219,6 +1219,8 @@ export const noteViews = pgTable(
     /** API・MCP の取得に使ったトークン。画面の閲覧はログインのセッションなので null */
     tokenId: uuid('token_id'),
     createdAt: createdAt(),
+    /** その日に画面で読んだ回数。API・MCP の取得は 1 日 1 回と数えるので、いつも 1 */
+    times: integer('times').notNull().default(1),
   },
   (t) => [
     primaryKey({ columns: [t.noteId, t.viewerId, t.day, t.channel] }),
@@ -1261,7 +1263,7 @@ export const lastViewRollup = pgTable(
 /**
  * ノートごとの日ごとの閲覧の集計。計測のモジュールのテーブルで、ジョブ処理が note_views から作り直す。
  * ノートと人はほかのモジュールのものなので外部キーにしない。
- * ノートと日の組で 1 行。日やノートをまたいで足すと同じ人を重ねて数えるので、人数を足せるのは firstReaders だけ
+ * ノートと日の組で 1 行。日やノートをまたいで足すと同じ人を重ねて数えるので、足せるのは、人数では firstReaders だけと、回数（views・aiReferences）
  */
 export const noteDailyStats = pgTable(
   'note_daily_stats',
@@ -1275,6 +1277,8 @@ export const noteDailyStats = pgTable(
     aiReferences: integer('ai_references').notNull(),
     /** その日に初めて画面で読んだ人の数。日をまたいで足すと、重なりを除いたノートの読者数になる */
     firstReaders: integer('first_readers').notNull().default(0),
+    /** その日に画面で読んだ回数。同じ人が読み返すたびに数える */
+    views: integer('views').notNull().default(0),
   },
   (t) => [
     primaryKey({ columns: [t.noteId, t.day] }),
