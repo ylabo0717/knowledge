@@ -8,7 +8,7 @@ test('自分の検索が0件なら同じ言葉で共同編集のノートを探�
   });
   await call(writer, 'PUT', `/notes/${id}/co-editors/${handle}`, { data: {} });
   await reader.goto('/me/notes?q=地域訪問&match=literal&tag=個人');
-  const search = reader.getByRole('link', { name: '同じ言葉で共同編集のノートを探す' });
+  const search = reader.getByRole('link', { name: '同じ言葉で共同編集のノートを検索する' });
   await expect(reader.getByText(/自分が持ち主のノートだけを検索しました/)).toBeVisible();
   await search.click();
   await expect(reader.getByRole('link', { name: /地域訪問/ })).toBeVisible();

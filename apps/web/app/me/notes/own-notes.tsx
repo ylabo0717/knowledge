@@ -161,7 +161,7 @@ export async function ownNotesView(
     return { search, filters, list };
   }
   const { notes, nextCursor, highlights } = listed;
-  const sharedSearch = notes.length === 0 ? coEditorSearch(query) : null;
+  const sharedSearch = notes.length === 0 ? coEditorSearch(query, open) : null;
   // 件数を取れなければ、絞り込んでいない一覧が空かで決める
   const wroteNothing =
     counts === null
@@ -186,23 +186,25 @@ export async function ownNotesView(
       )}
       {notes.length === 0 ? (
         <EmptyState action={{ href: '/notes/new', icon: <PenIcon />, label: t('write') }}>
-          {sharedSearch !== null
-            ? t.rich('noOwnMatch', {
+          {wroteNothing
+            ? t.rich('empty', {
                 a: (text) => (
-                  <ListLink className={textLink} href={sharedSearch}>
+                  <Link href={guidePath('publish')} className={textLink}>
                     {text}
-                  </ListLink>
+                  </Link>
                 ),
               })
-            : wroteNothing
-              ? t.rich('empty', {
-                  a: (text) => (
-                    <Link href={guidePath('publish')} className={textLink}>
-                      {text}
-                    </Link>
-                  ),
-                })
-              : t('noMatch')}
+            : sharedSearch === null
+              ? t('noMatch')
+              : t('noOwnMatch')}
+          {sharedSearch !== null && counts?.co_editing !== 0 && (
+            <>
+              {' '}
+              <ListLink className={textLink} href={sharedSearch}>
+                {t('searchShared')}
+              </ListLink>
+            </>
+          )}
         </EmptyState>
       ) : (
         groupByUpdated(notes, now).map((group) => (

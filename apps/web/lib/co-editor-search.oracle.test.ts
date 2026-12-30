@@ -14,7 +14,7 @@ oracleProperty({
   owns: ['lib/own-notes.ts#coEditorSearch'],
   law: {
     statement:
-      '自分のノートを言葉で検索して最初から該当なしなら、共同編集に同じ言葉と一致方法だけを引き継ぐ。',
+      '自分のノートを言葉で検索して最初から該当なしなら、共同編集に同じ言葉と一致方法だけを引き継ぎ、右のノートは開いたままにする。',
     authority: 'Issue #349 P06',
     limits:
       '最初のページ、続き、タグだけの絞り込み、共同編集の検索。リンクの表示条件と押した後は画面で確認。',
@@ -25,11 +25,11 @@ oracleProperty({
     if (!q || state === 'co_editing' || cursor) return null;
     return q === '議事録'
       ? ['/me/notes', { state: 'co_editing', q: '議事録' }]
-      : ['/me/notes', { state: 'co_editing', q: 'A&B C++', match: 'literal' }];
+      : ['/me/notes/n-1', { state: 'co_editing', q: 'A&B C++', match: 'literal' }];
   },
   driver: (query, observe) => {
     try {
-      const path = coEditorSearch(query);
+      const path = coEditorSearch(query, query.tag ? 'n-1' : undefined);
       const url = path === null ? null : new URL(path, 'https://example.com');
       observe('遷移', url === null ? null : [url.pathname, Object.fromEntries(url.searchParams)]);
     } catch (e) {

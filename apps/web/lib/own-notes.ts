@@ -190,8 +190,11 @@ export function pinFailure(
   return t(want ? 'pinFailed' : 'unpinFailed');
 }
 
-/** 所有分で見つからないとき、言葉と一致方法だけを共同編集に引き継ぐ。続きのページでは該当なしとは限らない。 */
-export function coEditorSearch({ state, q, cursor, match }: OwnNotesQuery): string | null {
+/** 所有分で見つからないとき、言葉と一致方法だけを共同編集に引き継ぎ、右のノートは開いたままにする。続きのページでは該当なしとは限らない。 */
+export function coEditorSearch(
+  { state, q, cursor, match }: OwnNotesQuery,
+  open?: string,
+): string | null {
   if (q === undefined || state === 'co_editing' || cursor !== undefined) return null;
-  return ownNotesPath({ state: 'co_editing', q, match });
+  return ownNotesPath({ state: 'co_editing', q, match }, open);
 }
