@@ -28,12 +28,12 @@ export function TagInput({
   tags,
   disabled = false,
   onChange,
-  onOpenChange,
+  onPendingChange,
 }: {
   tags: string[];
   disabled?: boolean;
   onChange: (tags: string[]) => void;
-  onOpenChange?: (open: boolean) => void;
+  onPendingChange?: (pending: boolean) => void;
 }) {
   const t = useTranslations('TagInput');
   const [field, updateField] = useState<{
@@ -43,7 +43,8 @@ export function TagInput({
   const open = field !== null;
   function setField(next: typeof field) {
     updateField(next);
-    if (open !== (next !== null)) onOpenChange?.(next !== null);
+    // 入力を残す案内があるときは、フォーカスを外しても確定しない。
+    onPendingChange?.(Boolean(next?.text && !next.notice));
   }
   const input = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -141,7 +142,9 @@ export function TagInput({
               commit(text);
             }}
             // 変換中の区切りは、変換を確定したときに付ける（確定のあとに入力のイベントが来ないブラウザーがある）
+            onCompositionStart={() => onPendingChange?.(true)}
             onCompositionEnd={(event) => {
+              onPendingChange?.(Boolean(event.currentTarget.value && !field.notice));
               if (endsWithSeparator(event.currentTarget.value)) commit(event.currentTarget.value);
             }}
             onKeyDown={(event) => {
@@ -158,6 +161,7 @@ export function TagInput({
               }
             }}
             onBlur={() => {
+              onPendingChange?.(false);
               if (!field.notice) commit(field.text, true);
             }}
           />

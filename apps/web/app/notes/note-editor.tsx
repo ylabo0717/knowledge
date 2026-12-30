@@ -559,8 +559,8 @@ function Editor({
 
   // 題と本文には変換中の読みも入る。変換が長引いても、その読みを下書きに送らない。
   const [composing, setComposing] = useState(false);
-  // タグ欄からフォーカスを移すと打ちかけのタグを確定するため、欄を閉じるまでは日付を尋ねない。
-  const [tagOpen, setTagOpen] = useState(false);
+  // タグ欄からフォーカスを移すと打ちかけのタグを確定するため、確定する入力が残る間は日付を尋ねない。
+  const [pendingTag, setPendingTag] = useState(false);
   const composition = {
     onCompositionStartCapture: ({ target, currentTarget }: CompositionEvent<HTMLElement>) => {
       const inTitle = target === currentTarget;
@@ -763,7 +763,7 @@ function Editor({
         <DailyChoice
           opened={dailyDate}
           state={state}
-          editing={composing || tagOpen}
+          editing={composing || pendingTag}
           attachments={attachments}
         />
       )}
@@ -890,7 +890,7 @@ function Editor({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <TagInput
-          onOpenChange={setTagOpen}
+          onPendingChange={setPendingTag}
           tags={state.draft.tags}
           disabled={locked}
           onChange={(tags) => edit({ tags })}
