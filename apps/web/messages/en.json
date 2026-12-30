@@ -2080,6 +2080,9 @@
     "download": "Download"
   },
   "OwnNotes": {
+    "dailyFilter": "Daily note date (Japan time)",
+    "dailyLabel": "Daily note {date}",
+    "clearDaily": "Clear date",
     "pinScope": "Pins only affect your list. Choose “Read this first” on a note to recommend it to readers.",
     "title": "My notes",
     "back": "Go to my notes",

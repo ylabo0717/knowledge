@@ -391,7 +391,10 @@ export class MemoryNoteRepository implements NoteRepository {
           (after === undefined || order(after, draft) < 0),
       )
       .toSorted(order);
-    const drafts = matched.slice(0, q.limit);
+    const drafts = matched.slice(0, q.limit).map((draft) => {
+      const dailyDate = this.rows.get(draft.id)?.dailyDate;
+      return dailyDate && draft.ownerId === q.userId ? { ...draft, dailyDate } : draft;
+    });
     const last = drafts.at(-1);
     return {
       drafts,
