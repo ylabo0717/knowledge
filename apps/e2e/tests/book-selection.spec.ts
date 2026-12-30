@@ -61,7 +61,7 @@ test('末尾の見出しの下に入れる前に読者への表示を確認す�
   await dialog.getByRole('button', { name: '「講義」の「未確定の予定」の下に追加する' }).click();
   await expect(dialog.getByText(/追加していません/)).toBeVisible();
   expect(await headings()).toEqual([]);
-  await dialog.getByRole('button', { name: 'ノートを読み込み直す' }).click();
+  await dialog.getByRole('button', { name: '再読み込み' }).click();
   await expect(writer.getByText('改訂した教材です。', { exact: true })).toBeVisible();
   await writer.getByRole('button', { name: '本に入れる', exact: true }).click();
   await dialog.getByRole('button', { name: '「講義」に入れる' }).click();

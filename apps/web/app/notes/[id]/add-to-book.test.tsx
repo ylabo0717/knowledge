@@ -215,7 +215,7 @@ it('見出しの確認後に改訂されたら、追加せず本文を読み込�
   await press('検索の本');
   expect(dialog()?.textContent).not.toContain('次回未確定');
   expect(dialog()?.textContent).toContain('追加していません');
-  await press('ノートを読み込み直す');
+  await press('再読み込み');
   expect(refresh).toHaveBeenCalledTimes(1);
   expect(dialog()).toBeNull();
   expect(api.books[0]?.version).toBe(1);
