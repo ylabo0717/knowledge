@@ -757,7 +757,7 @@ export interface NotePublication {
 export type NotePublishDecision =
   | { kind: 'publish'; publication: NotePublication }
   | { kind: 'unchanged' }
-  /** 本文に秘密情報があり、公開させない */
+  /** 題・タグ・本文か、また読めるようになる以前の版に秘密情報があり（調べきれないときも）、公開させない */
   | { kind: 'secrets' }
   /** 本文を変換しきれず（MarkdownRenderer.render が null）、HTML を作れないので、公開させない */
   | { kind: 'too_complex' }
@@ -2587,7 +2587,7 @@ export interface UsageStatsRepository {
 
 /* ---------- 秘密情報の検知 ---------- */
 
-/** 本文の中で見つかった、秘密情報らしき文字列 */
+/** 渡した文字の中で見つかった、秘密情報らしき文字列 */
 export interface SecretFinding {
   /** 見つけたルールの ID（例: aws-access-token） */
   ruleId: string;

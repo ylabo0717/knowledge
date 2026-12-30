@@ -48,7 +48,7 @@ export interface Draft {
 type CoEditorChange = Pick<NoteDraft, 'visibility' | 'coEditors'>;
 
 /**
- * 保存したノートを指すものと、公開の状態と、保存した本文で見つけた秘密情報と、保存した時刻。更新と公開の If-Match にバージョン番号を付ける。
+ * 保存したノートを指すものと、公開の状態と、保存した題・タグ・本文で見つけた秘密情報と、保存した時刻。更新と公開の If-Match にバージョン番号を付ける。
  * どれもサーバーの応答のままで、公開範囲と公開中の版も、本人が確かめた公開先（AutosaveState.target）とは別に持つ
  */
 type NoteRef = Pick<
@@ -268,7 +268,7 @@ export interface AutosaveState {
   updatesInDoubt: readonly Draft[];
   /**
    * 公開の確認の確定が押され、確かめた題・タグ・本文（draft）の保存が済むのを待っている。
-   * confirmSecrets は、見つけた秘密情報を確かめたうえで押した（確かめたのは draft と同じ、保存した本文）
+   * confirmSecrets は、見つけた秘密情報を確かめたうえで押した（確かめたのは draft と同じ、保存した題・タグ・本文）
    */
   publishWanted: (Confirmation & { confirmSecrets: boolean; clearOutdated: boolean }) | null;
   /** 秘密情報らしいもの（か、調べきれなかったこと）で公開を止められた。本人が確かめるか題・タグ・本文を書き換えるまで出す */

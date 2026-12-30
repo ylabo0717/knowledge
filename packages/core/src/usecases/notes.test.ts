@@ -1076,7 +1076,7 @@ describe('listDrafts', () => {
     expect(items.map((item) => item.provisionalTitle)).toEqual([null, null]);
   });
 
-  it('題のない下書きでも、本文に秘密情報のおそれがあるか調べきれなければ（下書きの secrets と同じ検査）、仮見出しは null', async () => {
+  it('題のない下書きでも、本文に秘密情報のおそれがあるか調べきれなければ、仮見出しは null', async () => {
     const { deps, draftPage } = setup();
     draftPage.drafts.push(
       draft({ id: 'n-1', title: '', body: '接続のメモ\nSECRET=abcd' }),
