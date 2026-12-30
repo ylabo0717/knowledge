@@ -36,12 +36,13 @@ const BETWEEN = '\n。\n';
 /** 題・タグ・本文を調べる。題とタグはつなげて 1 度に調べ、行で見分ける（題は、API からは改行を入れて送れる） */
 export async function scanContent(
   scanner: SecretScanner,
+  requestedBy: string,
   { title, tags, body }: Content,
   revision: number | null = null,
 ): Promise<ContentScan> {
   const [heading, text] = await Promise.all([
-    scanner.scan([title, ...tags].join(BETWEEN)),
-    scanner.scan(body),
+    scanner.scan([title, ...tags].join(BETWEEN), requestedBy),
+    scanner.scan(body, requestedBy),
   ]);
   const titleLines = title.split('\n').length;
   return {
@@ -74,6 +75,7 @@ export async function scanSharedRevisions(
     secrets: SecretScanner;
     notes: Pick<NoteRepository, 'listRevisions' | 'findRevision'>;
   },
+  requestedBy: string,
   id: string,
   shown: ContentScan,
   scanned: number | null,
@@ -86,7 +88,7 @@ export async function scanSharedRevisions(
     const revision = await deps.notes.findRevision(id, number, 'shared');
     // 調べる間にノートが完全に消えた。もうだれにも見せない
     if (revision === null) break;
-    const scan = await scanContent(deps.secrets, revision, number);
+    const scan = await scanContent(deps.secrets, requestedBy, revision, number);
     findings.push(...scan.findings);
     if (!scan.complete) return { findings, complete: false };
   }

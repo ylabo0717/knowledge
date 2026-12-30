@@ -207,9 +207,10 @@ function toDraftOutput(draft: NoteDraft, secrets: ContentScan): z.input<typeof n
 /** 下書きを調べてから応答の形にする。調べた結果を持たない操作（公開のほか）が使う */
 export async function scanDraftOutput(
   deps: Pick<AppDeps, 'secrets'>,
+  viewer: Viewer,
   draft: NoteDraft,
 ): Promise<z.input<typeof noteDraft>> {
-  return toDraftOutput(draft, await scanContent(deps.secrets, draft));
+  return toDraftOutput(draft, await scanContent(deps.secrets, viewer.userId, draft));
 }
 
 function toConnectedNoteOutput({ note, revision }: PublishedNote): z.input<typeof connectedNote> {
@@ -299,7 +300,7 @@ export function decodeCursor(cursor: string): NoteCursor {
 
 /** ノートの手続き */
 export function notesRouter(deps: AppDeps) {
-  const draftOutput = (draft: NoteDraft) => scanDraftOutput(deps, draft);
+  const draftOutput = (viewer: Viewer, draft: NoteDraft) => scanDraftOutput(deps, viewer, draft);
   return {
     list: os.notes.list
       .use(signedIn(deps))
@@ -359,7 +360,7 @@ export function notesRouter(deps: AppDeps) {
       .handler(async ({ context, input, errors }) => {
         const draft = await getDraft(deps, context.viewer, input.id);
         if (draft === null) throw errors.NOT_FOUND();
-        return draftOutput(draft);
+        return draftOutput(context.viewer, draft);
       }),
     backlinks: os.notes.backlinks
       .use(signedIn(deps))
@@ -544,9 +545,11 @@ export function notesRouter(deps: AppDeps) {
         if (result.kind === 'key_reused') throw errors.IDEMPOTENCY_KEY_REUSED();
         if (result.kind === 'trashed') throw errors.NOTE_TRASHED({ data: { id: result.id } });
         if (result.kind === 'changed') {
-          throw errors.CONFLICT({ data: { current: await draftOutput(result.current) } });
+          throw errors.CONFLICT({
+            data: { current: await draftOutput(context.viewer, result.current) },
+          });
         }
-        return draftOutput(result.draft);
+        return draftOutput(context.viewer, result.draft);
       }),
     update: os.notes.update
       .use(signedIn(deps))
@@ -563,16 +566,18 @@ export function notesRouter(deps: AppDeps) {
         });
         switch (result.kind) {
           case 'updated':
-            return draftOutput(result.draft);
+            return draftOutput(context.viewer, result.draft);
           case 'not_found':
             throw errors.NOT_FOUND();
           case 'forbidden':
             throw errors.FORBIDDEN();
           case 'conflict':
-            throw errors.CONFLICT({ data: { current: await draftOutput(result.current) } });
+            throw errors.CONFLICT({
+              data: { current: await draftOutput(context.viewer, result.current) },
+            });
           case 'being_edited':
             throw errors.NOTE_BEING_EDITED({
-              data: { current: await draftOutput(result.current) },
+              data: { current: await draftOutput(context.viewer, result.current) },
             });
         }
       }),
@@ -626,7 +631,7 @@ export function notesRouter(deps: AppDeps) {
         const result = await changeVisibility(deps, context.viewer, input.id, input, input);
         switch (result.kind) {
           case 'updated':
-            return draftOutput(result.draft);
+            return draftOutput(context.viewer, result.draft);
           case 'not_found':
             throw errors.NOT_FOUND();
           case 'forbidden':
@@ -641,7 +646,7 @@ export function notesRouter(deps: AppDeps) {
             throw errors.SECRETS_REFUSED({ data: { secrets: result.secrets } });
           case 'target_changed':
             throw errors.PUBLISH_TARGET_CHANGED({
-              data: { current: await draftOutput(result.current) },
+              data: { current: await draftOutput(context.viewer, result.current) },
             });
         }
       }),
@@ -655,7 +660,7 @@ export function notesRouter(deps: AppDeps) {
         });
         switch (result.kind) {
           case 'updated':
-            return draftOutput(result.draft);
+            return draftOutput(context.viewer, result.draft);
           case 'not_found':
             throw errors.NOT_FOUND();
           case 'forbidden':
@@ -668,7 +673,7 @@ export function notesRouter(deps: AppDeps) {
             throw errors.SECRETS_REFUSED({ data: { secrets: result.secrets } });
           case 'target_changed':
             throw errors.PUBLISH_TARGET_CHANGED({
-              data: { current: await draftOutput(result.current) },
+              data: { current: await draftOutput(context.viewer, result.current) },
             });
         }
       }),
@@ -679,7 +684,7 @@ export function notesRouter(deps: AppDeps) {
         const result = await removeReader(deps, context.viewer, input.id, input.handle);
         switch (result.kind) {
           case 'updated':
-            return draftOutput(result.draft);
+            return draftOutput(context.viewer, result.draft);
           case 'not_found':
             throw errors.NOT_FOUND();
           case 'forbidden':
@@ -698,7 +703,7 @@ export function notesRouter(deps: AppDeps) {
         );
         switch (result.kind) {
           case 'updated':
-            return draftOutput(result.draft);
+            return draftOutput(context.viewer, result.draft);
           case 'not_found':
             throw errors.NOT_FOUND();
           case 'forbidden':
@@ -707,7 +712,7 @@ export function notesRouter(deps: AppDeps) {
             throw errors.USER_NOT_FOUND();
           case 'target_changed':
             throw errors.NOTE_PRIVATE({
-              data: { current: await draftOutput(result.current) },
+              data: { current: await draftOutput(context.viewer, result.current) },
             });
         }
       }),
@@ -718,7 +723,7 @@ export function notesRouter(deps: AppDeps) {
         const result = await removeCoEditor(deps, context.viewer, input.id, input.handle);
         switch (result.kind) {
           case 'updated':
-            return draftOutput(result.draft);
+            return draftOutput(context.viewer, result.draft);
           case 'not_found':
             throw errors.NOT_FOUND();
           case 'forbidden':
@@ -732,7 +737,7 @@ export function notesRouter(deps: AppDeps) {
         const result = await takeOverEditing(deps, context.viewer, input.params.id);
         switch (result.kind) {
           case 'taken_over':
-            return draftOutput(result.draft);
+            return draftOutput(context.viewer, result.draft);
           case 'not_found':
             throw errors.NOT_FOUND();
           case 'forbidden':
@@ -778,7 +783,7 @@ export function notesRouter(deps: AppDeps) {
         );
         if (result.kind === 'daily_conflict') throw errors.DAILY_CONFLICT();
         if (result.kind === 'not_found') throw errors.NOT_FOUND();
-        return draftOutput(result.draft);
+        return draftOutput(context.viewer, result.draft);
       }),
     listTrash: os.notes.listTrash
       .use(signedIn(deps))

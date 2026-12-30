@@ -55,7 +55,7 @@ const now = new Date('2026-11-26T10:00:00+09:00');
 /** ログインのセッションの Cookie の名前 */
 const SESSION_COOKIE = '__Host-knowledge-session';
 
-/** 検査の worker スレッドは、すべてのテストで 1 つを使い回し、最後に止める */
+/** 検査のスレッドを作り直さないよう、すべてのテストで 1 つの検査器を使い回し、最後に止める */
 const secrets = new GitleaksSecretScanner();
 afterAll(() => secrets.close());
 
@@ -183,9 +183,9 @@ function setup() {
       },
     },
     secrets: {
-      scan: (text) => {
+      scan: (text, requestedBy) => {
         scans.push(text);
-        return secrets.scan(text);
+        return secrets.scan(text, requestedBy);
       },
     },
   });

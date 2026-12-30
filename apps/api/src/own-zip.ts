@@ -104,7 +104,7 @@ async function* entries(deps: Deps, viewer: Viewer, notes: AsyncIterable<NoteDra
   for await (const note of notes) {
     const folder = `${documents.length + 1}-${safeName(note.title) || 'note'}/`;
     const links = note.body.includes('/files/')
-      ? await parser.attachmentLinks(note.body, deps.webOrigin)
+      ? await parser.attachmentLinks(note.body, deps.webOrigin, viewer.userId)
       : [];
     if (!links) throw new Error('添付へのリンクを解析できませんでした');
     let fileIndex = 0;
