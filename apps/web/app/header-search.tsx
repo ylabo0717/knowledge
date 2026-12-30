@@ -24,7 +24,7 @@ import { CalendarIcon, PenIcon, SearchIcon, XIcon } from '../components/ui/icons
 import { useShortcut, useShortcutHint } from '../components/ui/shortcuts';
 import type { Words } from '../i18n/words';
 import { browserApi, type Note, type SearchResult } from '../lib/api';
-import { bookPath, DEFAULT_BOOK_EMOJI } from '../lib/books';
+import { bookPath, booksPath, DEFAULT_BOOK_EMOJI } from '../lib/books';
 import {
   loadSuggestions,
   newNoteTitle,
@@ -35,6 +35,7 @@ import {
   type SuggestionSources,
   type Suggestions,
   suggestionLoader,
+  suggestionMatch,
 } from '../lib/header-search';
 import { newNotePath, newSearchPath } from '../lib/note-display';
 import { TODAY_NOTE_PATH } from '../lib/own-notes';
@@ -137,7 +138,7 @@ function SearchPanel({
     const sources: SuggestionSources = {
       search: (q, match, limit) => browserApi.search({ q, match, limit }),
       drafts: async (q, match, limit) => (await browserApi.me.drafts({ q, match, limit })).drafts,
-      books: async (q, match, limit) => (await browserApi.books.list({ q, match, limit })).books,
+      books: (q, match, limit) => browserApi.books.list({ q, match, limit }),
       tags: retryAfterFailure(async () => (await browserApi.tags.list({})).tags),
       authors: async (q, limit) => (await browserApi.authors.list({ q, limit })).authors,
     };
@@ -369,27 +370,34 @@ function Failed({ label }: { label: string }) {
   return <p className="m-0 px-2 py-1 text-meta text-muted">{t('groupFailed', { label })}</p>;
 }
 
-/** 候補の一群。読み込めなければその旨を、1 件もなければ何も出さない。failedLabel は、読み込めなかったときに群と違う名前で呼ぶもの */
+/** 候補の一群。読み込めなければその旨を、1 件もなければ何も出さない。failedLabel は、読み込めなかったときに群と違う名前で呼ぶもの、more は最後に置く、続きへのリンク */
 function Group<T>({
   group,
   label,
   failedLabel = label,
+  more,
   children,
 }: {
   group: SuggestionGroup<T>;
   label: string;
   failedLabel?: string;
+  more?: ReactNode;
   children: (item: T) => ReactNode;
 }) {
   if (group.kind === 'failed') return <Failed label={failedLabel} />;
   if (group.items.length === 0) return null;
-  return <CommandGroup label={label}>{group.items.map(children)}</CommandGroup>;
+  return (
+    <CommandGroup label={label}>
+      {group.items.map(children)}
+      {more}
+    </CommandGroup>
+  );
 }
 
 function Groups({ suggestions }: { suggestions: Suggestions }) {
   const t = useTranslations('HeaderSearch');
   const { authorName } = useNoteWords();
-  const { notes, drafts, books, tags, authors } = suggestions;
+  const { q, notes, drafts, books, tags, authors } = suggestions;
   return (
     <>
       {notes.kind === 'failed' ? (
@@ -438,7 +446,19 @@ function Groups({ suggestions }: { suggestions: Suggestions }) {
           </CommandLinkItem>
         )}
       </Group>
-      <Group group={books} label={t('books')}>
+      <Group
+        group={books}
+        label={t('books')}
+        more={
+          // 本の一覧には検索欄がなく、検索の結果のページは番号を全体で照合するので、番号の途中で一致した本の残りへは、ここからだけ行ける
+          books.kind === 'shown' &&
+          books.hasMore && (
+            <CommandLinkItem value="books" href={booksPath({ q, match: suggestionMatch(q) })}>
+              {t('allBooks')}
+            </CommandLinkItem>
+          )
+        }
+      >
         {(book) => (
           <CommandLinkItem key={book.id} value={`book:${book.id}`} href={bookPath(book.id)}>
             <span aria-hidden="true">{book.emoji ?? DEFAULT_BOOK_EMOJI}</span>

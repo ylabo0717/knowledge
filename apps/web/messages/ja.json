@@ -196,6 +196,7 @@
     "drafts": "下書き",
     "myDrafts": "自分の下書き",
     "books": "本",
+    "allBooks": "一致する本をすべて見る",
     "tags": "タグ",
     "count": "{count} 件",
     "groupCount": "{label} {count} 件",

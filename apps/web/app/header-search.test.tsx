@@ -8,7 +8,9 @@ import { WithMessages } from '../i18n/testing';
 vi.mock('next/navigation', () => ({ useRouter: () => ({}), usePathname: () => '/' }));
 const daily = vi.hoisted(() => vi.fn(async () => ({ notes: [] as unknown[] })));
 const search = vi.hoisted(() => vi.fn());
-const books = vi.hoisted(() => vi.fn(async () => ({ books: [] as unknown[] })));
+const books = vi.hoisted(() =>
+  vi.fn(async () => ({ books: [] as unknown[], nextCursor: null as string | null })),
+);
 vi.mock('../lib/api', () => ({
   browserApi: {
     search,
@@ -72,12 +74,33 @@ it('一致した本も候補に出て、本のページを直接開ける', asyn
   });
   books.mockResolvedValueOnce({
     books: [{ id: 'b-1', title: '復旧の手順集', emoji: null, author }],
+    nextCursor: null,
   });
   await show('復旧');
   const book = document.querySelector('a[href="/books/b-1"]');
   expect(book?.textContent).toContain('復旧の手順集');
   expect(book?.closest('[role=group]')?.getAttribute('aria-labelledby')).toBeTruthy();
   expect(document.querySelector('[role=status]')?.textContent).toContain('本 1 件');
+  expect(document.querySelector('a[href^="/books?"]')).toBeNull();
+});
+
+it.each([
+  ['ERR_42', '/books?q=ERR_42'],
+  // 語が多くて連続一致で探したときは、開いた一覧でも同じ探し方にする
+  ['a b c d e f g h i', '/books?q=a+b+c+d+e+f+g+h+i&match=literal'],
+])('候補に出しきれない本があれば、同じ探し方の本の一覧を開ける: %s', async (q, href) => {
+  search.mockResolvedValue({
+    results: [],
+    hasIdentifierTerms: false,
+    highlights: [],
+    nextCursor: null,
+  });
+  books.mockResolvedValueOnce({
+    books: [{ id: 'b-1', title: '復旧の手順集', emoji: null, author }],
+    nextCursor: 'next',
+  });
+  await show(q);
+  expect(document.querySelector('a[href^="/books?"]')?.getAttribute('href')).toBe(href);
 });
 
 it('検索を開いたまま日付をまたいでも、画面に戻ると日本時間の今日のメモを選べる', async () => {

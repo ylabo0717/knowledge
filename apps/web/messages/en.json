@@ -196,6 +196,7 @@
     "drafts": "Drafts",
     "myDrafts": "My drafts",
     "books": "Books",
+    "allBooks": "View all matching books",
     "tags": "Tags",
     "count": "{count}",
     "groupCount": "{label}: {count}",

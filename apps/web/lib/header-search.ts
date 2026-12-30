@@ -59,6 +59,10 @@ export type NoteSuggestions =
     }
   | { kind: 'failed' };
 
+/** 本の候補。hasMore なら、候補の数より多く一致している */
+export type BookSuggestions =
+  { kind: 'shown'; items: BookSummary[]; hasMore: boolean } | { kind: 'failed' };
+
 /** 記事の候補を読む検索（GET /search）の応答のうち、候補に使うもの */
 export type SuggestionPage = Pick<
   Awaited<ReturnType<ApiClient['search']>>,
@@ -71,7 +75,7 @@ export interface Suggestions {
   notes: NoteSuggestions;
   /** 自分の下書き。記事の候補にも出ているノートは除く */
   drafts: SuggestionGroup<DraftItem>;
-  books: SuggestionGroup<BookSummary>;
+  books: BookSuggestions;
   tags: SuggestionGroup<TagCount>;
   authors: SuggestionGroup<AuthorCount>;
 }
@@ -80,7 +84,11 @@ export interface Suggestions {
 export interface SuggestionSources {
   search(q: string, match: SearchMatch, limit: number): Promise<SuggestionPage>;
   drafts(q: string, match: TextMatch, limit: number): Promise<DraftItem[]>;
-  books(q: string, match: TextMatch, limit: number): Promise<BookSummary[]>;
+  books(
+    q: string,
+    match: TextMatch,
+    limit: number,
+  ): Promise<Pick<Awaited<ReturnType<ApiClient['books']['list']>>, 'books' | 'nextCursor'>>;
   /** タグの一覧（数の多い順）。候補はこれを入力で絞る */
   tags(): Promise<TagCount[]>;
   authors(q: string, limit: number): Promise<AuthorCount[]>;
@@ -125,7 +133,14 @@ export async function loadSuggestions(
       shownDrafts.kind === 'shown'
         ? { kind: 'shown', items: draftsNotListed(shownDrafts.items, listed) }
         : shownDrafts,
-    books: group(books),
+    books:
+      books.status === 'fulfilled'
+        ? {
+            kind: 'shown',
+            items: books.value.books,
+            hasMore: books.value.nextCursor !== null,
+          }
+        : { kind: 'failed' },
     tags: group(tags),
     authors: group(authors),
   };

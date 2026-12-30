@@ -19,7 +19,8 @@ export function SectionSwitch({
   children,
 }: {
   section: (typeof sections)[number][0];
-  /** 切り替えと同じ段の右に置く操作。段の高さは操作がなくても同じにし、切り替えたときに一覧が動かないようにする */
+  /** 切り替えと同じ段の右に置く操作。段の高さは操作がなくても同じにし、切り替えたときに一覧が動かないようにする。
+   * 狭い幅でも 1 行に収まるよう、切り替えの余白とアイコンを減らす（英語の名前は長い） */
   children?: ReactNode;
 }) {
   const t = useTranslations('SectionSwitch');
@@ -32,9 +33,9 @@ export function SectionSwitch({
               <Link
                 href={href}
                 aria-current={name === section ? 'page' : undefined}
-                className="-mb-px flex items-center gap-2 border-b-2 border-b-transparent px-3 py-2 font-bold text-lead text-muted no-underline transition-colors hover:text-fg hover:no-underline aria-[current=page]:border-b-accent aria-[current=page]:text-fg forced-colors:aria-[current=page]:contrast-selected"
+                className="-mb-px flex items-center gap-2 border-b-2 border-b-transparent px-2 py-2 min-[26rem]:px-3 font-bold text-lead text-muted no-underline transition-colors hover:text-fg hover:no-underline aria-[current=page]:border-b-accent aria-[current=page]:text-fg forced-colors:aria-[current=page]:contrast-selected"
               >
-                <Icon />
+                <Icon className="max-[24rem]:hidden" />
                 {t(name)}
               </Link>
             </li>
