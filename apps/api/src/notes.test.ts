@@ -32,7 +32,7 @@ import {
   memorySsoServer,
   uuidV7Ids,
 } from '@knowledge/adapters';
-import { CONNECTIONS_MAX_LIMIT, LINK_PREVIEW_MAX } from '@knowledge/contract';
+import { CONNECTIONS_MAX_LIMIT, LINK_PREVIEW_MAX, noteSummary } from '@knowledge/contract';
 import {
   closeIdleSessions,
   type NoteLinkRef,
@@ -964,6 +964,7 @@ describe('GET /notes', () => {
     expect(page.notes[2]).toEqual({
       id: ids.alicePublic,
       published: true,
+      publishedRevision: 1,
       title: 'A 公開',
       number: 1,
       tags: ['設計'],
@@ -1830,7 +1831,7 @@ describe('GET /notes/{id}/backlinks', () => {
     return { ...s, alice, bob, target, ids, backlinks, idsOf };
   };
 
-  it('そのノートへリンクしているノートを、一覧と同じ形に公開中の版の番号とリンクのまわりを足して、公開した日時の新しい順に返す。他人の非公開ノートは管理者のトークンでも返さない', async () => {
+  it('そのノートへリンクしているノートを、一覧の見出しに公開中の版の番号とリンクのまわりを足して、公開した日時の新しい順に返す。他人の非公開ノートは管理者のトークンでも返さない', async () => {
     const { app, request, user, alice, bob, ids, backlinks, idsOf } = await withLinks();
     const liked = await app.request(`/api/v1/notes/${ids.bobPublic}/like`, {
       method: 'PUT',
@@ -1838,7 +1839,7 @@ describe('GET /notes/{id}/backlinks', () => {
     });
     expect(liked.status).toBe(200);
     const listed = (await (await request('/notes', alice)).json()) as { notes: { id: string }[] };
-    const summaryOf = (id: string) => listed.notes.find((n) => n.id === id);
+    const summaryOf = (id: string) => noteSummary.parse(listed.notes.find((n) => n.id === id));
     // いいねの数も一覧と同じ（1 つ付けたノートは 1）
     expect(summaryOf(ids.bobPublic)).toMatchObject({ likeCount: 1 });
     expect(await backlinks(alice)).toEqual([
@@ -2152,10 +2153,10 @@ describe('GET /notes/link-previews', () => {
     expect(notes.map((note) => note.id).sort()).toEqual([ids.alicePublic, ids.bobPublic].sort());
   });
 
-  it('読めるノートの公開中の版を、一覧と同じ形に抜粋を足して、送った順に重ねずに返す。同じ題のノートも ID で分ける', async () => {
+  it('読めるノートの公開中の版を、一覧の見出しに抜粋を足して、送った順に重ねずに返す。同じ題のノートも ID で分ける', async () => {
     const { request, alice, ids, previews } = await withNotes();
     const listed = (await (await request('/notes', alice)).json()) as { notes: { id: string }[] };
-    const summaryOf = (id: string) => listed.notes.find((n) => n.id === id);
+    const summaryOf = (id: string) => noteSummary.parse(listed.notes.find((n) => n.id === id));
 
     expect(await previews(alice, [ids.bobPublic, ids.alicePublic, ids.bobPublic])).toEqual([
       { ...summaryOf(ids.bobPublic), excerpt: '同僚の手順' },

@@ -444,6 +444,8 @@ describe('GET /notes?unread=only', () => {
     await s.recordView(id, s.session);
     await s.republish(id, s.alice);
     expect(await s.unread(s.session)).toEqual([]);
+    const all = await s.send('GET', '/notes?state=published', s.session);
+    expect(await all.json()).toMatchObject({ notes: [{ id, publishedRevision: 2 }] });
   });
 
   it('「指定した人だけ」のノートは、選ばれた人の未読に並び、読むと除く。選ばれていない人には出ない', async () => {

@@ -30,6 +30,7 @@ import {
   memorySsoServer,
   uuidV7Ids,
 } from '@knowledge/adapters';
+import { noteSummary } from '@knowledge/contract';
 import { rollupViews, type TokenScope } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
@@ -479,13 +480,14 @@ describe('GET /me/years/{year}', () => {
       notes: { id: string }[];
     };
     // ノートの見出しと並びは一覧と同じ
-    const summaryOf = (id: string) => listed.notes.find((n) => n.id === id);
+    const summaries = noteSummary.array().parse(listed.notes);
+    const summaryOf = (id: string) => summaries.find((n) => n.id === id);
     const ofYear = new Set([fresh, secret, quiet]);
     expect(review).toEqual({
       inheritedCount: 0,
       year: 2026,
       period: { from: '2026-01-01', to: today },
-      notes: listed.notes.filter((n) => ofYear.has(n.id)),
+      notes: summaries.filter((n) => ofYear.has(n.id)),
       // bob は 2 つのノートを 2 日ずつ読んだが 1 人。carol と合わせて 2 人
       readers: 2,
       aiReferences: 1,

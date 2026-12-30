@@ -340,6 +340,7 @@
     "count": "{scope, select, unseen {Unseen updates on this page} seen {Seen updates on this page} other {Updates on this page}}: {count}"
   },
   "NoteItem": {
+    "updatedSinceRead": "Updated since you read it on this device",
     "edit": "(Edit)",
     "likes": "Likes",
     "comments": "{commentCount, plural, one {# comment} other {# comments}}",

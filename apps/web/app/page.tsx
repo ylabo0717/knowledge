@@ -252,6 +252,7 @@ async function PublishedNotes({
             <HomeNoteItem
               key={note.id}
               note={note}
+              publishedRevision={note.publishedRevision}
               bookmarked={bookmarked?.has(note.id)}
               viewerId={me?.id ?? null}
             />
@@ -399,6 +400,7 @@ async function Following({ cursor, aiGenerated }: ListViewProps) {
               key={item.note.id}
               note={item.note}
               followed={item.reasons}
+              followedRevision={item.publishedRevision}
               bookmarked={bookmarked?.has(item.note.id)}
               viewerId={me?.id ?? null}
             />

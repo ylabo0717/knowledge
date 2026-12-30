@@ -340,6 +340,7 @@
     "count": "{scope, select, unseen {このページの未確認の} seen {このページの確認済みの} other {このページの}}更新 {count} 件"
   },
   "NoteItem": {
+    "updatedSinceRead": "この端末で読んだ後に更新",
     "edit": "（編集する）",
     "likes": "いいね",
     "comments": "コメント {commentCount} 件",

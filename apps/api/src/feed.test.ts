@@ -30,7 +30,7 @@ import {
   memorySsoServer,
   uuidV7Ids,
 } from '@knowledge/adapters';
-import { FEED_RULES } from '@knowledge/contract';
+import { FEED_RULES, noteSummary } from '@knowledge/contract';
 import {
   defaultRevisionSettings,
   deliverEvents,
@@ -301,7 +301,7 @@ describe('GET /feed', () => {
     expect(await s.feedFor(alice)).toEqual({
       items: [
         {
-          note: listed.notes.find((n) => n.id === long),
+          note: noteSummary.parse(listed.notes.find((n) => n.id === long)),
           kind: 'new',
           revision: 1,
           publishedRevision: 1,

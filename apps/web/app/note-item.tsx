@@ -55,6 +55,7 @@ export function NoteItem({
   rank,
   showAuthor = true,
   action,
+  readingUpdate,
   frame = (content) => content,
   children,
 }: {
@@ -73,6 +74,7 @@ export function NoteItem({
   rank?: number | null;
   showAuthor?: boolean;
   action?: ReactNode;
+  readingUpdate?: ReactNode;
   frame?: (content: ReactNode) => ReactNode;
   children?: ReactNode;
 }) {
@@ -138,6 +140,7 @@ export function NoteItem({
               {note.visibility !== 'public' && (
                 <span className={badge}>{words.t(note.visibility)}</span>
               )}
+              {readingUpdate}
               <OutdatedMark id={outdatedId} status={note.status} />
               {ai && (
                 // 印のツールチップが出るよう、カード全体に広げた題のリンクより上に置く
