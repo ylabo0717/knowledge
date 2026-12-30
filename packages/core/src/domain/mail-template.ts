@@ -28,7 +28,7 @@ export const TEXT_ONLY_VARIABLES: readonly string[] = [
   'settingsUrl',
 ];
 
-/** 初期の文面の件名の先頭に付ける印。受信箱でどのサービスのメールか分かり、振り分けにも使える。文面の一部なので、管理画面で消せる */
+/** メールの件名の先頭に付ける印。受信箱でどのサービスのメールか分かり、振り分けにも使える。初期の文面では文面の一部なので、管理画面で消せる（確認のメールは変えられないので、いつも付く） */
 export const SUBJECT_TAG = '[Knowledge]';
 
 const signature = {
