@@ -597,6 +597,8 @@ export type NoteCreationResult =
 
 /** 更新のためにノートの行をロックして読み直した内容 */
 export interface NoteForUpdate {
+  /** 本体の日付。ゴミ箱では移す前の日付を復元の照合にだけ使う。 */
+  dailyDate?: string;
   ownerId: string;
   visibility: Visibility;
   /** 読める人として指定した人。visibility が restricted でなければ空 */
@@ -785,6 +787,8 @@ export interface NoteAccess {
  * リポジトリは、ロックした行にこれを同じトランザクションで書く
  */
 export interface NoteAccessChange extends NoteAccess {
+  /** 復元する本体の日付。すでに別の本体があれば何も書かず target_changed にする。 */
+  restoreDailyDate?: string;
   /** コメントと返信の照合を求める場合、保存時に食い違えば何も書かずに target_changed（commentsChanged）を返す */
   expectedCommentVersion?: string;
   /** 変えた日時。外部連携向けの変更履歴（listChanges）に書く */

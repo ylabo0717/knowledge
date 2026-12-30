@@ -1,5 +1,6 @@
 {
   "ApiErrors": {
+    "DAILY_CONFLICT": "Could not restore as “Today's note”. Try again without specifying a date to restore it as a regular note.",
     "EXPIRY_PASSED": "Choose a future end time or clear the field.",
     "UNAUTHORIZED": "Your session has expired. Log in again in another tab, then try again.",
     "RECENT_LOGIN_REQUIRED": "For security, confirm it's you before you do this. Log in again in another tab, then try again.",
@@ -1925,6 +1926,7 @@
     "guide": "No one can see notes in the trash until you restore them. Notes that have been permanently deleted can't be restored."
   },
   "TrashList": {
+    "daily": "Restore as “Today's note” for {date}",
     "empty": "The trash is empty.",
     "failed": "Couldn't restore the note. Try again.",
     "purged": "This note was permanently deleted and can't be restored",
@@ -2099,6 +2101,8 @@
     "myTags": "My tags",
     "write": "Write",
     "empty": "No notes yet. Only you and the co-editors you add can read your drafts. See <a>Help</a> to learn how to write a note.",
+    "searchedOwn": "This search only includes notes you own.",
+    "searchShared": "Search notes you co-edit for the same words",
     "noMatch": "No matching notes.",
     "next": "Next",
     "otherTags": "{otherTags, plural, one {# more tag} other {# more tags}}",

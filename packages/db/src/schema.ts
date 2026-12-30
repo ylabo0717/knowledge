@@ -240,6 +240,8 @@ export const notes = pgTable(
       .references(() => users.id),
     /** 「今日のメモ」を開いた日（日本時間）。従来のノートは題だけでは通常の投稿と区別できないので空のままにする */
     dailyDate: date('daily_date', { mode: 'string' }),
+    // ゴミ箱ではその日を空け、復元時に選べるよう元の日付だけ保持する。
+    trashedDailyDate: date('trashed_daily_date', { mode: 'string' }),
     /** ゴミ箱や引き継ぎで日付との対応を外しても、作った人の利用日を統計に残す */
     createdAsDailyNote: boolean('created_as_daily_note').notNull().default(false),
     /** ほかの人に引き継いだノートの、最初の持ち主。引き継いでいなければ null。書いたことや公開したことの統計は、この人のものとして数える */

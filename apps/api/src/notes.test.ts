@@ -3514,6 +3514,28 @@ describe('DELETE /notes/{id}', () => {
 });
 
 describe('POST /notes/{id}/restore', () => {
+  it('日付を指定して戻すときは元の日と空きを確認し、失敗したらゴミ箱に残す', async () => {
+    const s = setup();
+    const alice = await s.user('alice').session();
+    const bob = await s.user('bob').session();
+    const dailyDate = '2026-11-26';
+    const id = await s.createNote(alice, { dailyDate, title: '訪問' });
+    await s.trash(id, alice);
+    const path = `/notes/${id}/restore`;
+    expect((await s.request(path, bob, { dailyDate })).status).toBe(404);
+    expect((await s.request(path, alice, { dailyDate: '2026-11-25' })).status).toBe(409);
+    const other = await s.createNote(alice, { dailyDate });
+    expect((await s.request(path, alice, { dailyDate })).status).toBe(409);
+    expect(await (await s.request('/trash', alice)).json()).toMatchObject({
+      notes: [{ id, dailyDate }],
+    });
+    await s.trash(other, alice);
+    for (const _ of [1, 2]) expect((await s.request(path, alice, { dailyDate })).status).toBe(200);
+    expect(await (await s.request(`/me/notes?dailyDate=${dailyDate}`, alice)).json()).toMatchObject(
+      { notes: [{ id, title: '訪問' }] },
+    );
+  });
+
   /** alice が書き込みのトークンで作って公開し、ゴミ箱に移したノート */
   const withTrashed = async () => {
     const s = setup();
