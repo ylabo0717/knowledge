@@ -1,6 +1,6 @@
 'use client';
 
-import { autocompletion } from '@codemirror/autocomplete';
+import { autocompletion, currentCompletions, selectedCompletion } from '@codemirror/autocomplete';
 import { indentLess, indentMore } from '@codemirror/commands';
 import {
   deleteMarkupBackward,
@@ -72,7 +72,7 @@ import {
   openSelectedNote,
   selectedNotePath,
 } from '../../lib/note-completion';
-import { ownTemplateSource } from '../../lib/own-templates';
+import { ownTemplateSource, retrySelection } from '../../lib/own-templates';
 import {
   dismissTableOffer,
   focusTableOfferCommand,
@@ -608,6 +608,11 @@ export function MarkdownEditor({
             emojiCompletionSource(locale),
           ],
         }),
+        EditorState.transactionExtender.of((tr) =>
+          tr.effects.length
+            ? retrySelection(selectedCompletion(tr.state), currentCompletions(tr.startState))
+            : null,
+        ),
         visibleTooltipSpace,
         selectionToolbar(setToolbarHost),
         insertButton(t),

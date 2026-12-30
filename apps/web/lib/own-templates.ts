@@ -3,6 +3,8 @@ import {
   type CompletionSource,
   closeCompletion,
   pickedCompletion,
+  setSelectedCompletion,
+  startCompletion,
 } from '@codemirror/autocomplete';
 import type { EditorState, TransactionSpec } from '@codemirror/state';
 import { TEMPLATE_TAG, withLf } from '@knowledge/contract';
@@ -30,6 +32,13 @@ export type TemplateApi = {
   notes: Pick<ApiClient['notes'], 'getDraft'>;
 };
 
+// /etc などで再試行だけが自動で選ばれると Enter で改行できない。
+// 新しく出た再試行だけ選択を外し、矢印キーで選んだときは Enter で実行できるようにする。
+export const retrySelection = (selected: Completion | null, previous: readonly Completion[]) =>
+  selected?.apply === startCompletion && !previous.includes(selected)
+    ? { effects: setSelectedCompletion(-1) }
+    : null;
+
 /**
  * 挿入の候補の後ろに並べる、自分のひな形の候補。1 つも登録していなければ、代わりに作り方への入口を出す。
  * editingId は本文を書いているノートで、自分自身は入れても意味がないので除く。report は選んだひな形を入れられなければわけを、入れたら null を渡して呼ぶ
@@ -51,44 +60,58 @@ export function ownTemplateSource(
   return async (context) => {
     const trigger = insertTriggerAt(context.state, context.pos, context.explicit, treeUpTo);
     if (trigger === null) return null;
-    let choices: { completion: Completion; names: string[] }[];
-    try {
-      const { notes } = await api.me.notes.list({ tag: TEMPLATE_TAG, limit: LIMIT });
-      choices =
-        notes.length === 0
-          ? [{ completion: createTemplate(t), names: [] }]
-          : notes
-              .filter((note) => note.id !== editingId())
-              .map((note) => {
-                const { text } = draftHeading(note, words);
-                // 同じ題でも案件と挿入する下書きを選ぶ前に見分けられるよう、一覧で表示を許された書き出しだけを使う。
-                // 一覧の readers は既読者数で、限定公開の共有相手の有無はわからない。限定公開では変更の有無だけを示す。
-                const source =
-                  note.publishedRevision !== null && note.hasUnpublishedChanges
-                    ? t('template.changedDraft', { visibility: note.visibility })
-                    : t('template.draft');
-                const tags = words.joinTags(note.tags.filter((tag) => tag !== TEMPLATE_TAG));
-                const updated = t('template.updated', {
-                  date: words.formatDateTime(note.updatedAt),
-                });
-                const summary = [source, tags, updated].filter(Boolean).join(' · ');
-                return {
-                  completion: {
-                    label: t('template.label', { title: text }),
-                    type: 'template',
-                    detail: note.opening ? `${summary}\n${note.opening}` : summary,
-                    apply: insertTemplate(api, note, report, t),
-                  },
-                  names: ALIASES,
-                };
-              });
-    } catch {
-      return null;
-    }
-    const options = choices
-      .filter(({ completion, names }) => includesQuery([completion.label, ...names], trigger.query))
-      .map(({ completion }) => completion);
-    if (context.aborted || options.length === 0) return null;
+    // 入力が進んだら古い候補を捨て、次のページも読まない。
+    const controller = new AbortController();
+    context.addEventListener('abort', () => controller.abort(), { onDocChange: true });
+    const options: Completion[] = [];
+    let cursor: string | undefined;
+    do {
+      // / の後ろには原稿の一部が入る。検索語を URL に載せず、本人の一覧だけを手元で絞る。
+      const page = await api.me.notes
+        .list({ tag: TEMPLATE_TAG, limit: LIMIT, cursor }, { signal: controller.signal })
+        .catch(() => null);
+      if (controller.signal.aborted) return null;
+      if (!page) {
+        // 読めたページの候補や標準の候補は残し、本文を変えずに同じ入力から探し直す。
+        // 再び失敗したときも手で選んだ候補と区別できるよう、再試行の候補は毎回作る。
+        options.push({
+          label: t('template.retry'),
+          type: 'template',
+          apply: startCompletion,
+        });
+        break;
+      }
+      if (!cursor && page.notes.length === 0) {
+        const create = createTemplate(t);
+        if (includesQuery([create.label], trigger.query)) options.push(create);
+      }
+      for (const note of page.notes) {
+        if (note.id === editingId()) continue;
+        const { text } = draftHeading(note, words);
+        const label = t('template.label', { title: text });
+        if (!includesQuery([label, ...ALIASES], trigger.query)) continue;
+        // 同じ題でも案件と挿入する下書きを選ぶ前に見分けられるよう、一覧で表示を許された書き出しだけを使う。
+        // 一覧の readers は既読者数で、限定公開の共有相手の有無はわからない。限定公開では変更の有無だけを示す。
+        const source =
+          note.publishedRevision !== null && note.hasUnpublishedChanges
+            ? t('template.changedDraft', { visibility: note.visibility })
+            : t('template.draft');
+        const tags = words.joinTags(note.tags.filter((tag) => tag !== TEMPLATE_TAG));
+        const updated = t('template.updated', {
+          date: words.formatDateTime(note.updatedAt),
+        });
+        const summary = [source, tags, updated].filter(Boolean).join(' · ');
+        options.push({
+          label,
+          type: 'template',
+          detail: note.opening ? `${summary}\n${note.opening}` : summary,
+          apply: insertTemplate(api, note, report, t),
+        });
+        if (options.length === LIMIT) break;
+      }
+      cursor = page.nextCursor ?? undefined;
+    } while (trigger.query && cursor && options.length < LIMIT);
+    if (options.length === 0) return null;
     return { from: trigger.from, to: trigger.to, filter: false, options };
   };
 }

@@ -1723,6 +1723,7 @@
       "draft": "Insert draft",
       "changedDraft": "Insert draft ({visibility, select, private {changes since the saved version} restricted {changes in draft} other {unpublished changes}})",
       "updated": "Updated {date}",
+      "retry": "Could not load your templates. Retry",
       "create": "Create your own template",
       "createDetail": "Notes tagged “{tag}”",
       "changed": "“{title}” changed after you opened the list, so it wasn’t inserted. Reopen the list and choose again.",

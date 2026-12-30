@@ -614,6 +614,56 @@ test('公開したノートを、ほかの人が検索で見つけて開ける',
   await expect(reader.getByRole('article')).toContainText('検索で見つけてほしい本文です。');
 });
 
+test('ひな形を読み込めなくても /etc の行で Enter を押すと改行できる', async ({ writer }) => {
+  await writer.goto('/notes/new');
+  const editor = writer.getByRole('textbox', { name: '本文' });
+  await editor.click();
+  const failed = () =>
+    writer.waitForEvent('requestfailed', (request) =>
+      new URL(request.url()).pathname.endsWith('/me/notes'),
+    );
+  await writer.route(
+    (url) => url.pathname.endsWith('/me/notes') && url.searchParams.get('tag') === 'ひな形',
+    (route) => route.abort(),
+  );
+  await Promise.all([failed(), writer.keyboard.insertText('/etc')]);
+  const retry = writer.getByRole('option', { name: /自分のひな形を読み込めませんでした.*再試行/ });
+  await expect(retry).toBeVisible();
+  await expect(retry).not.toHaveAttribute('aria-selected', 'true');
+  await expect(saved(writer)).toBeVisible();
+  await writer.keyboard.press('ArrowDown');
+  await expect(retry).toHaveAttribute('aria-selected', 'true');
+  await Promise.all([failed(), writer.keyboard.press('Enter')]);
+  await expect(retry).not.toHaveAttribute('aria-selected', 'true');
+  await expect(retry).toBeVisible();
+  await writer.keyboard.press('Enter');
+  await writer.keyboard.insertText('次の行');
+  await expect(editor.locator('.cm-line')).toHaveText(['/etc', '次の行']);
+});
+
+test('自分のひな形だけを読み直す間も、標準の候補と入力を残す', async ({ writer }) => {
+  await published(writer, { title: '離島見積', tags: ['ひな形'], markdown: '船賃' });
+  await writer.goto('/notes/new');
+  const editor = writer.getByRole('textbox', { name: '本文' });
+  await editor.click();
+  await writer.route(
+    (url) => url.pathname.endsWith('/me/notes') && url.searchParams.get('tag') === 'ひな形',
+    (route) => route.abort(),
+    { times: 1 },
+  );
+  await writer.keyboard.insertText('/ひな形');
+  const retry = writer.getByRole('option', { name: /自分のひな形を読み込めませんでした.*再試行/ });
+  await expect(retry).toBeVisible();
+  await expect(writer.getByRole('option', { name: /ひな形：入門・解説/ })).toBeVisible();
+  await retry.click();
+  const choice = writer.getByRole('option', { name: /ひな形：離島見積/ });
+  await expect(choice).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await expect(editor).toHaveText('/ひな形');
+  await choice.click();
+  await expect(editor).toHaveText('船賃');
+});
+
 test('狭い画面でも同じ題のひな形を案件と金額で見分け、未公開の下書きを選べる', async ({
   writer,
 }) => {
