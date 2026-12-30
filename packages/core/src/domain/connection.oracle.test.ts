@@ -103,7 +103,7 @@ function model({ source, targets: candidates }: Input) {
 
 oracleProperty({
   id: 'connection-evidence',
-  owns: ['src/domain/connection.ts#connectionReasonsFrom', 'src/domain/connection.ts#evidenceIn'],
+  owns: ['src/domain/connection.ts#connectionReasonsFrom', 'src/domain/connection.ts#evidenceAt'],
   law: {
     statement:
       'いくつの候補とコードを続けて確かめても、理由は候補ごとに、題への言及、起点に出た順のコードの順に並び、根拠は、それを書いたノートのその行の、画面に出る文字と見出しになる。',
