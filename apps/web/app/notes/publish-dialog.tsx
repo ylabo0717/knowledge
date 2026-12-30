@@ -686,7 +686,6 @@ function usePreview(
       !checkLinks || !preview
         ? null
         : async () => ({
-            kind: 'shown' as const,
             value: await closedLinks(
               anchorsIn(preview.converted),
               self,
@@ -701,7 +700,9 @@ function usePreview(
   return { preview, check };
 }
 
-function useCheck<T>(run: (() => Promise<Rendered<T>>) | null): Check<T> | null {
+function useCheck<T>(
+  run: (() => Promise<{ value: T } | { message: string }>) | null,
+): Check<T> | undefined {
   const [attempt, setAttempt] = useState(0);
   // 本文を戻したときや再試行でも、前の確認結果で一瞬でも確定できてはいけない。
   const request = useMemo(() => ({ run, retry: () => setAttempt(attempt + 1) }), [run, attempt]);
@@ -723,13 +724,13 @@ function useCheck<T>(run: (() => Promise<Rendered<T>>) | null): Check<T> | null 
     const timer = setTimeout(() => finish({ kind: 'failed', retry }), 30_000);
     void run()
       .then((result) => {
-        if (result.kind === 'failed') finish({ kind: 'failed', message: result.message, retry });
-        else finish({ kind: 'ready', value: result.value });
+        if ('value' in result) finish({ kind: 'ready', value: result.value });
+        else finish({ kind: 'failed', message: result.message, retry });
       })
       .catch(() => finish({ kind: 'failed', retry }));
     return stop;
   }, [request]);
-  if (!run) return null;
+  if (!run) return;
   return answer?.request === request ? answer.check : { kind: 'pending' };
 }
 

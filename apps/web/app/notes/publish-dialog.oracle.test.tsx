@@ -43,6 +43,7 @@ oracleProperty({
   model: ({ stage, move }) =>
     stage === '本文なし'
       ? {
+          失敗の案内: null,
           変換数: 0,
           送信数: [1],
           原稿: '',
@@ -56,6 +57,12 @@ oracleProperty({
           残ったタイマー数: 0,
         }
       : {
+          失敗の案内:
+            move === '失敗' && stage === '変換'
+              ? '変換失敗'
+              : move === '失敗' || move === '期限切れ'
+                ? '本文とリンク先を確認できませんでした。'
+                : null,
           変換数: move === '差し替え' || (stage === '変換' && move !== '完了') ? 2 : 1,
           照会: stage === 'リンク' && move !== '完了' ? [[id], [id]] : [[id]],
           確認中: move === '完了' ? [true, false] : [true, move === '差し替え', true, false],
@@ -125,6 +132,7 @@ oracleProperty({
           if (!button) throw new Error(name);
           button.click();
         });
+      let failure: string | null = null;
       const counts: number[] = [];
       const pending: boolean[] = [];
       const confirm = async (privateOnly = false) => {
@@ -160,6 +168,7 @@ oracleProperty({
               vi.advanceTimersByTime(30_000);
             });
           await confirm();
+          failure = document.querySelector('[role=dialog] [role=alert] p')?.textContent ?? null;
           await press('本文を再確認');
         }
         if (move === '期限切れ') await answer(true);
@@ -173,6 +182,7 @@ oracleProperty({
       const text = document.querySelector('[role=dialog]')?.textContent;
       await confirm();
       result = {
+        失敗の案内: failure,
         変換数: conversions,
         送信数: counts,
         照会: linkPreviews.mock.calls.map(([request]) => request.ids),
