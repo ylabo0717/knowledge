@@ -6,7 +6,7 @@ import { Button } from '../../../components/ui/button';
 import { bookNotePath } from '../../../lib/books';
 import { revisionPagePath } from '../../../lib/revision-display';
 import { alert } from '../../styles';
-import { useCopyLink } from './comment-link';
+import { useCopyLink } from '../../use-copy-link';
 
 export function CopyBookPosition({ bookId, id }: { bookId: string; id: string }) {
   const t = useTranslations('BookNav');

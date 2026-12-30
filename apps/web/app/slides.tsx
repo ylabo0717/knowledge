@@ -14,6 +14,7 @@ import {
 } from '../components/ui/icons';
 import { openPdf, pageCanvas } from '../lib/pdf';
 import { pdfPageStep, readPdfPage, savePdfPage, sessionStore } from '../lib/pdf-page';
+import { SlideLink } from './slide-link';
 
 /** 枠が見えるところのどれだけ手前から PDF を読むか。送って追いついたときに、読み終えていることが多い */
 const PRELOAD_MARGIN = '100% 0px';
@@ -146,6 +147,7 @@ export function Slides({ frame }: { frame: HTMLElement }) {
   const pageCount = Number(pages);
   const stage = frame.querySelector<HTMLElement>('.slides-stage');
   const controls = frame.querySelector('.slides-controls');
+  const link = frame.querySelector<HTMLAnchorElement>('.embed-meta a[href^="/attachments/"]');
   const holder = useRef<HTMLDivElement>(null);
   const [number, setNumber] = useState(1);
   const full = useFullscreen(frame);
@@ -153,7 +155,6 @@ export function Slides({ frame }: { frame: HTMLElement }) {
   const { drawn, failed, retry } = usePdfPage(url, number, useNear(frame), stage, holder, labelOf);
 
   useEffect(() => {
-    const link = frame.querySelector<HTMLAnchorElement>('.embed-meta a[href^="/attachments/"]');
     if (!link) return;
     link.setAttribute('href', `${link.pathname}${link.search}#pdf-page-${number}`);
     const remember = (event: MouseEvent) => {
@@ -175,13 +176,12 @@ export function Slides({ frame }: { frame: HTMLElement }) {
     };
     link.addEventListener('click', remember);
     return () => link.removeEventListener('click', remember);
-  }, [frame, number]);
+  }, [frame, link, number]);
 
   useEffect(() => {
     const restore = () => {
       const saved = history.state?.slide;
       if (!saved || document.querySelectorAll('.slides')[saved.index] !== frame) return;
-      const link = frame.querySelector<HTMLAnchorElement>('.embed-meta a[href^="/attachments/"]');
       if (link?.pathname !== `/attachments/${saved.id}`) return;
       const storage = sessionStore();
       if (storage) setNumber(Math.min(pageCount, readPdfPage(storage, saved.id) ?? 1));
@@ -191,7 +191,7 @@ export function Slides({ frame }: { frame: HTMLElement }) {
     restore();
     window.addEventListener('pageshow', restore);
     return () => window.removeEventListener('pageshow', restore);
-  }, [frame, pageCount]);
+  }, [frame, link, pageCount]);
 
   const turn = (step: number) => setNumber((page) => Math.min(Math.max(page + step, 1), pageCount));
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
@@ -241,7 +241,7 @@ export function Slides({ frame }: { frame: HTMLElement }) {
       {createPortal(
         // 狭い欄では、1 行に収めるためアイコンだけを見せる（文字は読み上げだけにする）。文字を大きくしていて収まらなければ折り返す
         <div className="@container" lang={locale}>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 @max-xs:gap-1">
             <Button
               size="small"
               className="touch-manipulation"
@@ -271,10 +271,11 @@ export function Slides({ frame }: { frame: HTMLElement }) {
               </span>
               <span role="status">{labelOf(number)}</span>
             </span>
+            {link && <SlideLink link={link} number={number} drawn={drawn} failed={failed} />}
             {document.fullscreenEnabled && (
               <Button
                 size="small"
-                className="ml-auto"
+                className={link ? undefined : 'ml-auto'}
                 onClick={() => {
                   void (full ? document.exitFullscreen() : frame.requestFullscreen());
                 }}
