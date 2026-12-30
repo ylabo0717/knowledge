@@ -50,7 +50,8 @@ oracleProperty({
       警告へ移った: stopped,
       続けて押したあとの公開: stopped ? 1 : 0,
       押し直して警告へ戻った: false,
-      操作: move === '題にする' ? ['edited', 'saveNow'] : stopped ? ['publish', 'publish'] : [],
+      押し直したあとの公開: stopped ? 2 : 0,
+      保存している題: move === '題にする' ? '費用' : null,
     };
   },
   driver: async ({ saved, move }, observe) => {
@@ -70,6 +71,7 @@ oracleProperty({
         secrets: scans[saved],
       });
       const fired: AutosaveEvent['type'][] = [];
+      const publishes = () => fired.filter((type) => type === 'publish').length;
       const send = (event: AutosaveEvent) => {
         state = transition(state, event).state;
       };
@@ -104,8 +106,6 @@ oracleProperty({
       };
       await show();
       await press('公開設定へ');
-      // 開くときの保存はここで調べる約束ではないので、開いたあとの操作だけを見る
-      fired.length = 0;
       if (move === '題にする') await press('「費用」をタイトルにする');
       else if (move !== '開く') {
         await press(saved === 'なし' ? '非公開で確定' : '確認して非公開で確定');
@@ -119,13 +119,14 @@ oracleProperty({
           if (focused instanceof HTMLButtonElement) focused.click();
         });
       }
-      const published = fired.filter((type) => type === 'publish').length;
+      const published = publishes();
       if (moved) await press('確認して非公開で確定');
       result = {
         警告へ移った: moved,
         続けて押したあとの公開: published,
         押し直して警告へ戻った: document.activeElement?.getAttribute('role') === 'alert',
-        操作: fired,
+        押し直したあとの公開: publishes(),
+        保存している題: state.status.kind === 'saving' ? state.status.sent.title : null,
       };
     } catch (error) {
       result = { 例外: String(error) };
