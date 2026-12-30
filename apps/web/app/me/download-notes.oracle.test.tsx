@@ -39,13 +39,15 @@ oracleProperty({
     '公開状況のみ',
     '解除する',
     '読み直す',
+    '削除',
     '上限',
     '超過',
   ].flatMap((change) => [false, true].map((clear) => ({ change, clear }))),
   label: ({ change, clear }) => change + (clear ? '解除' : '絞る'),
   model: ({ change, clear }) => {
     const empty = change === '対象外' || change.endsWith('のみ') || change === '解除する';
-    const remove = !clear && change === '解除する';
+    const missing = !clear && change === '削除';
+    const remove = missing || (!clear && change === '解除する');
     const request = [
       change === 'タグのみ' || change === '公開状況のみ' ? '' : '離島',
       change === '検索のみ' || change === '公開状況のみ' ? '' : '見積',
@@ -56,7 +58,8 @@ oracleProperty({
     if (change === '超過') request[0] = 'a b c d e f g h i';
     const all = ['', '', 'all', 'partial', ''];
     const requests = change === '超過' ? [all] : [all, [...request, '']];
-    if ((clear && change !== '超過') || change === '読み直す') requests.push(all);
+    if ((clear && change !== '超過') || change === '読み直す' || change === '削除')
+      requests.push(all);
     else if (change === '同じ') requests.push([...request, 'next']);
     else if (change === '失敗') requests.push([...request, '']);
     return {
@@ -64,10 +67,11 @@ oracleProperty({
       posted: remove || change === '改訂' ? [] : ['a', '1'],
       checked: !remove && change !== '改訂',
       extra: !remove && !clear && (empty || change === '失敗') ? '見積 (ID 末尾 a)' : null,
-      issue: !clear && (change === '失敗' || change === '超過'),
+      missing,
+      issue: missing || (!clear && (change === '失敗' || change === '超過')),
       refused: !clear && change === '超過',
       noMatch: !clear && empty,
-      search: clear || change === '読み直す' ? '' : request[0],
+      search: missing || clear || change === '読み直す' ? '' : request[0],
       intermediate: !clear && change === '同じ',
       label: true,
     };
@@ -93,6 +97,7 @@ oracleProperty({
       return {
         notes:
           cursor ||
+          (change === '削除' && !clear && requests.length === 3) ||
           ((q || tag || state !== 'all') &&
             (change === '対象外' || change.endsWith('のみ') || change === '解除する'))
             ? []
@@ -126,6 +131,14 @@ oracleProperty({
       const label = labels.every((name) =>
         document.querySelector('form[aria-label]')?.textContent.includes(name),
       );
+      if (change === '上限') {
+        await act(async () => {
+          const input = document.querySelector<HTMLInputElement>('input[name=q]');
+          if (!input?.form) throw new Error('検索欄がない');
+          input.value = 'a b c d e f g h i';
+          input.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        });
+      }
       await act(async () => {
         const form = document.querySelector<HTMLFormElement>('form[aria-label="絞り込む"]');
         const input = form?.elements.namedItem('q');
@@ -147,7 +160,7 @@ oracleProperty({
         await click('label', 'すべてのノート');
         await click('label', 'ノートを選ぶ');
       } else if (clear) await click('button', '条件をクリア');
-      else if (change === '読み直す') {
+      else if (change === '読み直す' || change === '削除') {
         await click('button', '本文を確認');
         await click('button', '一覧を再読み込み');
       } else if (change === '同じ') {
@@ -164,6 +177,9 @@ oracleProperty({
       const posted = document.querySelector<HTMLFormElement>('form[action]');
       if (!posted) throw new Error('書き出し先がない');
       answer = {
+        missing:
+          document.body.textContent.includes('一覧で見つからなかった 1 件') &&
+          document.body.textContent.includes('ノートはまだありません。'),
         refused: document.body.textContent.includes('検索する語を 8 語以内に減らしてください。'),
         intermediate,
         requests,
