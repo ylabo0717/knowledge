@@ -577,3 +577,15 @@ describe('formatBytes', () => {
     expect(formatBytes(1048524)).toBe('1023.9 KB');
   });
 });
+
+it('本文の埋め込み、カード、行内リンクはどれも資料を開いたノートを保つ', () => {
+  const html = `${embed(a) + slot(a)}<p>参照 <a href="${pathOf(a)}">資料</a></p>`;
+  for (const source of [a, b]) {
+    document.body.innerHTML = fillFileCards(html, new Map([[a, pdf(a)]]), t, 'ja', source);
+    const links = [...document.querySelectorAll('a[href^="/attachments/"]')];
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(
+      Array(3).fill(`/attachments/${a}?source=${source}`),
+    );
+    expect(document.querySelector('a[download]')?.getAttribute('href')).toBe(pathOf(a));
+  }
+});

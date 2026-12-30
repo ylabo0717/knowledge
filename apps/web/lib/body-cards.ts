@@ -44,6 +44,7 @@ async function fillCards(
   notes: Promise<LinkPreview[]>,
   api: CardApi,
   words: BodyWords,
+  source?: string,
 ): Promise<string> {
   const [readable, withFiles] = await Promise.all([
     notes,
@@ -52,6 +53,7 @@ async function fillCards(
       (id) => api.attachments.get({ id }),
       words.cards,
       words.locale,
+      source,
     ),
   ]);
   return fillNoteCards(withFiles, new Map(readable.map((note) => [note.id, note])), words.note);
@@ -73,6 +75,7 @@ export async function withCardsAndPreviews(
   html: string,
   api: CardApi,
   words: BodyWords,
+  source?: string,
 ): Promise<{ html: string; previews: LinkPreview[]; unavailableLinks: UnavailableLink[] }> {
   const linked = linkPreviewIds(html);
   const checked = new Set<string>();
@@ -81,7 +84,7 @@ export async function withCardsAndPreviews(
     for (const id of ids) if (linked.includes(id)) checked.add(id);
     return response.notes;
   });
-  const [carded, readable] = await Promise.all([fillCards(html, notes, api, words), notes]);
+  const [carded, readable] = await Promise.all([fillCards(html, notes, api, words, source), notes]);
   const previews = readable.filter((note) => linked.includes(note.id));
   const unavailableLinks: UnavailableLink[] = [];
   return {

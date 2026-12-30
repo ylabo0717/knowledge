@@ -1,6 +1,7 @@
 import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
 import type { AttachmentDetail } from './api';
+import { attachmentPath } from './attachment-path';
 
 /**
  * 本文のファイルのカード（段落に添付ファイルへのリンクだけを書いたもの）と、埋め込み（画像の書き方で、画像でないファイルだけを書いたもの）。
@@ -150,8 +151,9 @@ function embedMeta(
   t: Words<'BodyCards'>,
   locale: Locale,
   { viewer = true, label = '' } = {},
+  source?: string,
 ): string {
-  const larger = `<a href="/attachments/${id}" lang="${locale}">${escapeHtml(t('viewLarger'))}</a>`;
+  const larger = `<a href="${attachmentPath(id, source)}" lang="${locale}">${escapeHtml(t('viewLarger'))}</a>`;
   return (
     `<p class="embed-meta">${label ? `<span class="embed-label">${label}</span>` : ''}<span class="embed-name">${escapeHtml(filename)}</span><span lang="${locale}">${escapeHtml(facts)}</span>` +
     `${viewer ? larger : ''}<a href="${escapeHtml(url)}" download lang="${locale}">${escapeHtml(t('download'))}</a></p>`
@@ -221,6 +223,7 @@ function slides(
   labelHtml: string,
   t: Words<'BodyCards'>,
   locale: Locale,
+  source?: string,
 ): string {
   const { coverWidth: width, coverHeight: height } = pages;
   const { name, label } = embedName(file, labelHtml);
@@ -228,7 +231,7 @@ function slides(
     `<div ${embedAttributes('slides', href)} role="group" aria-label="${name}" data-pdf="${escapeHtml(pages.pdfUrl)}" data-pages="${pages.pageCount}">` +
     `<div class="slides-stage" style="aspect-ratio:${width}/${height}" tabindex="-1">` +
     `<img class="slides-cover" src="${escapeHtml(pages.coverUrl)}" alt="" width="${width}" height="${height}" loading="lazy"></div>` +
-    `<div class="slides-controls"></div>${embedMeta(file, pagesFacts(file, pages, t), t, locale, { label })}` +
+    `<div class="slides-controls"></div>${embedMeta(file, pagesFacts(file, pages, t), t, locale, { label }, source)}` +
     (pages.pageCount > 1
       ? `<p class="embed-meta print:hidden" lang="${locale}">${escapeHtml(t('slides.print'))}</p>`
       : '') +
@@ -275,6 +278,7 @@ function fileCard(
   locale: Locale,
   labelHtml = '',
   number?: FileNumber,
+  source?: string,
 ): string {
   const { alias } = cardName(file, labelHtml);
   const label = alias ? `<span class="file-card-label">${alias}</span>` : '';
@@ -284,7 +288,7 @@ function fileCard(
   const start = `<p class="file-card-slot"><a${number?.attribute ?? ''} class="file-card"`;
   if (pages !== null) {
     return (
-      `${start} href="/attachments/${file.id}">` +
+      `${start} href="${attachmentPath(file.id, source)}">` +
       `<img class="file-card-cover" src="${escapeHtml(pages.coverUrl)}" alt="" ` +
       `width="${pages.coverWidth}" height="${pages.coverHeight}" loading="lazy">` +
       text(`${pagesFacts(file, pages, t)} · ${t('view')}`)
@@ -317,13 +321,16 @@ export function fillFileCards(
   files: ReadonlyMap<string, AttachmentDetail>,
   t: Words<'BodyCards'>,
   locale: Locale,
+  source?: string,
 ): string {
   const numbers = fileNumbersInDocumentOrder(html, files, t);
   const linked = html.replace(INLINE, (link, href: string, id: string, label: string) => {
     const file = files.get(id);
     if (file === undefined) return link;
     const view = viewerPages(file) !== null || file.contentType === 'text/html';
-    const target = view ? `href="/attachments/${id}"` : `href="${href}" download`;
+    const target = view
+      ? `href="${attachmentPath(id, file.contentType === 'text/html' ? undefined : source)}"`
+      : `href="${href}" download`;
     const number = numbers.get(id);
     const meta = t('inlineFile', {
       size: (number?.prefix ?? '') + formatBytes(file.size),
@@ -339,14 +346,14 @@ export function fillFileCards(
     }
     const pages = viewerPages(file);
     if (shape === 'embed') {
-      if (pages !== null) return slides(file, pages, href, text, t, locale);
+      if (pages !== null) return slides(file, pages, href, text, t, locale, source);
       if (file.contentType.startsWith('video/')) return video(file, href, text, t, locale);
       if (file.contentType.startsWith('image/')) {
         // text は文字として逃がしてあり、" がそのまま入っている。属性の値にすると、属性を足せてしまう
         return `<p><img src="${href}" alt="${text.replaceAll('"', '&quot;')}"></p>`;
       }
     }
-    return fileCard(file, pages, href, t, locale, text, numbers.get(id));
+    return fileCard(file, pages, href, t, locale, text, numbers.get(id), source);
   });
 }
 
@@ -362,6 +369,7 @@ export async function withFileCards(
   find: (id: string) => Promise<AttachmentDetail | null>,
   t: Words<'BodyCards'>,
   locale: Locale,
+  source?: string,
 ): Promise<string> {
   const ids = fileCardIds(html).slice(0, FILE_CARD_MAX);
   if (ids.length === 0) return html;
@@ -373,5 +381,6 @@ export async function withFileCards(
     new Map(found.filter((entry): entry is [string, AttachmentDetail] => entry[1] !== null)),
     t,
     locale,
+    source,
   );
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { attachmentPath } from '../../lib/attachment-path';
 import { textLink } from '../styles';
 
 interface Match {
@@ -20,7 +21,7 @@ export function takeAttachmentPatterns(source: string | undefined, id: string): 
 export function AttachmentLink({ filename, ...match }: Match & { filename: string }) {
   return (
     <Link
-      href={`/attachments/${encodeURIComponent(match.id)}?source=${encodeURIComponent(match.source)}`}
+      href={attachmentPath(match.id, match.source)}
       className={textLink}
       onNavigate={() => {
         lastMatch = match;

@@ -155,7 +155,7 @@ export function Slides({ frame }: { frame: HTMLElement }) {
   useEffect(() => {
     const link = frame.querySelector<HTMLAnchorElement>('.embed-meta a[href^="/attachments/"]');
     if (!link) return;
-    link.setAttribute('href', `${link.pathname}#pdf-page-${number}`);
+    link.setAttribute('href', `${link.pathname}${link.search}#pdf-page-${number}`);
     const remember = (event: MouseEvent) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const id = link.pathname.slice('/attachments/'.length);
