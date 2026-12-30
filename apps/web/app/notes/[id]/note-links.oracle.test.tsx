@@ -14,6 +14,13 @@ const statuses = [
   { name: '古い', status: 'outdated', successor: null, warning: true, link: false },
   { name: '後継を読める', status: 'outdated', successor: next, warning: true, link: true },
   {
+    name: '現行候補',
+    status: 'outdated',
+    successor: { ...next, status: 'outdated', current: { id: 'end', title: '新年度' } },
+    warning: true,
+    link: true,
+  },
+  {
     name: '循環',
     status: 'outdated',
     successor: { ...next, status: 'outdated', stop: 'cycle' },
@@ -38,8 +45,8 @@ oracleProperty({
   ],
   law: {
     statement:
-      '本の位置と最新のバージョンと表示中の版の全文を選んで共有できる。古い資料の後継は読める場合だけ示し、循環や探索上限なら理由を示して止め、現在のノートへ戻れる。',
-    authority: 'GitHub #348 O12、#358 R12、#353 Q07・Q09、#357 R08 と版の全文の URL',
+      '本の位置、最新のバージョン、表示中の版の全文を選んで共有できる。古い資料の後継は読める場合だけ示し、循環や探索上限なら理由を示して止め、現在のノートへ戻れる。',
+    authority: 'GitHub #348 O12、#358 R12・R13、#353 Q07・Q09、#357 R08 と版の全文の URL',
     limits:
       '表示版1・7、コピー成功と失敗。閲覧者ごとにAPIが絞った後継を使う。実際の権限変更はブラウザーで確かめる。',
   },
@@ -63,6 +70,8 @@ oracleProperty({
       上限: status.name === '探索上限',
       題: Boolean(status.successor),
       案内: status.link,
+      候補: status.name === '現行候補',
+      近道: status.name === '現行候補' ? '/notes/end' : null,
       後継: status.link ? '/notes/next' : null,
     };
   },
@@ -127,6 +136,8 @@ oracleProperty({
         上限: host.textContent.includes('案内が長く続くため'),
         題: host.textContent.includes('後継資料'),
         案内: host.textContent.includes('代わりに次のノート'),
+        候補: host.textContent.includes('現行候補'),
+        近道: link('新年度'),
         後継: host.querySelector('[role="note"] a')?.getAttribute('href') ?? null,
       };
     } catch (error) {

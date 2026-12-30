@@ -34,6 +34,14 @@ export function OutdatedMessage({
           <OutdatedMark status={successor.status} />
         </p>
       )}
+      {showLink && successor.current && (
+        <p className="m-0 wrap-anywhere">
+          {t('outdatedCurrent')}{' '}
+          <Link href={`/notes/${encodeURIComponent(successor.current.id)}`}>
+            {displayTitle(successor.current.title)}
+          </Link>
+        </p>
+      )}
       {children}
     </div>
   );

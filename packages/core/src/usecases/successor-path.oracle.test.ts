@@ -7,6 +7,7 @@ const paths = [
   { name: 'なし', targets: [], stop: undefined },
   { name: '終点', targets: ['b'], stop: undefined },
   { name: '直線', targets: ['b', 'c'], stop: undefined },
+  { name: '古いまま終点', targets: ['b', 'c'], stop: undefined },
   { name: '自分', targets: ['a'], stop: 'cycle' },
   { name: '元に戻る', targets: ['b', 'a'], stop: 'cycle' },
   { name: '途中に戻る', targets: ['b', 'c', 'b'], stop: 'cycle' },
@@ -29,17 +30,18 @@ oracleProperty({
   owns: ['src/usecases/notes.ts#findSuccessor'],
   law: {
     statement:
-      '読み手と各案内元の持ち主がともに読める先だけをたどる。同じノートに戻る場合と16件を超える場合を区別する。',
-    authority: 'GitHub #358 R12 と SECURITY.md の非公開ノートの扱い',
+      '読み手と各案内元の持ち主がともに読める先だけをたどる。同じノートに戻る場合と16件を超える場合を区別する。途中に古い案内があれば、古い印のない終点を示す。',
+    authority: 'GitHub #358 R12・R13 と SECURITY.md の非公開ノートの扱い',
     limits:
       '直線、起点と途中への循環、16件の前後。各段階で一人の権限を外して戻す。実際の認可は接続口でも検証する。',
   },
   histories,
   label: (h) => [h.name, h.hidden, h.denied].join('・'),
-  model: ({ targets, stop, hidden }) =>
+  model: ({ name, targets, stop, hidden }) =>
     [false, true, false].map((changed) => {
       const blocked = changed && hidden >= 0;
       const first = targets[0];
+      const end = targets.at(-1);
       return {
         案内:
           !first || (blocked && hidden === 0)
@@ -49,13 +51,16 @@ oracleProperty({
                 title: `題-${first}`,
                 status: targets.length > 1 || first === 'a' ? 'outdated' : 'normal',
                 ...(!blocked && stop ? { stop } : {}),
+                ...(!blocked && (name === '直線' || name === '上限で終点')
+                  ? { current: { id: end, title: `題-${end}` } }
+                  : {}),
               },
         照会: targets
           .slice(0, blocked ? hidden + 1 : 17)
           .map((target, i) => [target, owner(targets[i - 1] ?? 'a'), 'viewer']),
       };
     }),
-  driver: async ({ targets, hidden, denied }, observe) => {
+  driver: async ({ name, targets, hidden, denied }, observe) => {
     const path = ['a', ...targets];
     for (const changed of [false, true, false]) {
       const calls: string[][] = [];
@@ -76,7 +81,8 @@ oracleProperty({
             title: `題-${id}`,
             ownerId: owner(id),
             successorId,
-            status: successorId ? ('outdated' as const) : ('normal' as const),
+            status:
+              successorId || name === '古いまま終点' ? ('outdated' as const) : ('normal' as const),
           };
         },
       };
@@ -104,6 +110,12 @@ oracleProperty({
       expected,
     ) ?? pass,
   calibrations: [
+    {
+      name: '途中の閲覧権限を失っても近道を残す',
+      history: { enumerated: '直線・0・読み手' },
+      law: '案内と照会',
+      corrupt: (trace) => trace.map((o, i) => (i === 1 ? { ...o, value: trace[0]?.value } : o)),
+    },
     {
       name: '読めなくなった先の循環を伝える',
       history: { enumerated: '途中に戻る・1・読み手' },
@@ -148,6 +160,7 @@ oracleProperty({
             title: '先頭',
             status: 'outdated',
             ...(!lost && stop ? { stop } : {}),
+            ...(!lost && !stop ? { current: { id: '16', title: '途中' } } : {}),
           },
   }),
   driver: async ({ length, stop, select, lost }, observe) => {
