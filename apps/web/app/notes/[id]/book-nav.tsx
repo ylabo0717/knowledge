@@ -115,6 +115,9 @@ export function BookPager({ book }: { book: OpenBook }) {
     }
     router.push(bookNotePath(book.id, id));
   }
+  const sections = bookSections(book);
+  const headingOf = (index: number) =>
+    sections.findLast(({ first }) => first <= index + 1)?.heading;
   const previous = book.notes[book.index - 1];
   const next = book.notes[book.index + 1];
   if (previous === undefined && next === undefined) return null;
@@ -125,8 +128,24 @@ export function BookPager({ book }: { book: OpenBook }) {
           {t(notice)} <BookLink book={book} />
         </p>
       )}
-      {previous && <PagerLink follow={follow} bookId={book.id} note={previous} rel="prev" />}
-      {next && <PagerLink follow={follow} bookId={book.id} note={next} rel="next" />}
+      {previous && (
+        <PagerLink
+          follow={follow}
+          bookId={book.id}
+          note={previous}
+          heading={headingOf(book.index - 1)}
+          rel="prev"
+        />
+      )}
+      {next && (
+        <PagerLink
+          follow={follow}
+          bookId={book.id}
+          note={next}
+          heading={headingOf(book.index + 1)}
+          rel="next"
+        />
+      )}
     </nav>
   );
 }
@@ -136,11 +155,13 @@ function PagerLink({
   follow,
   bookId,
   note,
+  heading,
   rel,
 }: {
   follow: (id: string) => void;
   bookId: string;
   note: OpenBook['notes'][number];
+  heading: string | null | undefined;
   rel: 'prev' | 'next';
 }) {
   const t = useTranslations('BookNav');
@@ -164,8 +185,10 @@ function PagerLink({
         {t(isNext ? 'next' : 'previous')}
         {isNext && <ArrowRightIcon />}
       </span>
+      {heading && <span className="wrap-anywhere text-meta text-muted">{heading}</span>}
       <span className="wrap-anywhere font-semibold">
-        {displayTitle(note.title)} <OutdatedMark status={note.status} />
+        <span className="text-muted tabular-nums">#{note.number}</span> {displayTitle(note.title)}{' '}
+        <OutdatedMark status={note.status} />
       </span>
     </Link>
   );

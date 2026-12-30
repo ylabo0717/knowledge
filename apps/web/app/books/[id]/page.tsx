@@ -126,7 +126,9 @@ function BookNote({ bookId, note, mine }: { bookId: string; note: NoteSummary; m
       </Link>
       <div className={`${noteMeta} mt-1`}>
         <AuthorLink user={note.author} />
-        <RelativeTime iso={note.updatedAt} />
+        <span>
+          {t('noteUpdated')} <RelativeTime iso={note.updatedAt} />
+        </span>
         {note.visibility !== 'public' && (
           <>
             <span className={badge}>{words.t(note.visibility)}</span>

@@ -181,3 +181,18 @@ it('書いた人が古いとしたノートは、開く前に分かるよう、�
     '#32 前の手順 古い情報',
   ]);
 });
+
+it('ノートだけを改訂した場合、本の情報とノートの更新日時を分けて示す', async () => {
+  const changed = '2026-12-25T00:00:00.000Z';
+  const html = await textOf(<BookPage params={params} />, {
+    ...book,
+    notes: [{ ...note, updatedAt: changed }],
+  });
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  expect(doc.querySelector(`time[datetime="${book.updatedAt}"]`)?.textContent).toContain(
+    '本の情報と目次の更新',
+  );
+  expect(doc.querySelector(`li time[datetime="${changed}"]`)?.parentElement?.textContent).toContain(
+    'ノートの更新',
+  );
+});
