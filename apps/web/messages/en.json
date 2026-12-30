@@ -1044,7 +1044,6 @@
     "enlargeNumbered": "Enlarge image {number}",
     "enlargeImage": "Enlarge image",
     "enlargeFigure": "Enlarge figure {number}",
-    "copyFigure": "{action} for figure {number}",
     "image": "Image",
     "figure": "Figure",
     "codeNamed": "Code: {filename}",
@@ -1346,6 +1345,7 @@
     "aiReferences": "{aiReferences, plural, one {# AI reference} other {# AI references}}"
   },
   "BodyCards": {
+    "copyFigure": "{action} for figure {number}",
     "unavailableLink": "Unavailable. Search for “{name}”",
     "reviewLinks": "Links to check ({count})",
     "createNote": "Create note",

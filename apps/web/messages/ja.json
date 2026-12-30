@@ -1044,7 +1044,6 @@
     "enlargeNumbered": "{number} 枚目を拡大",
     "enlargeImage": "画像を拡大",
     "enlargeFigure": "図 {number} を拡大",
-    "copyFigure": "図 {number} の{action}",
     "image": "画像",
     "figure": "図",
     "codeNamed": "コード {filename}",
@@ -1346,6 +1345,7 @@
     "aiReferences": "AI からの参照 {aiReferences, number} 回"
   },
   "BodyCards": {
+    "copyFigure": "図 {number} の{action}",
     "unavailableLink": "現在開けません。「{name}」を検索",
     "reviewLinks": "確認が必要なリンク {count} 件",
     "createNote": "新規作成",

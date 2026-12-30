@@ -33,7 +33,7 @@ export function BodyHtml({
   html: string;
   ref?: Ref<HTMLDivElement>;
 }) {
-  const t = useTranslations('Figure');
+  const t = useTranslations('BodyCards');
   const body = useRef<HTMLDivElement>(null);
   useImperativeHandle<HTMLDivElement | null, HTMLDivElement | null>(ref, () => body.current, []);
   const [frames, setFrames] = useState<Frame[]>([]);
