@@ -41,7 +41,7 @@ for (const result of results) {
   if (
     typeof source !== 'string' ||
     typeof kind !== 'string' ||
-    !/^[\w./-]+$/.test(source) ||
+    !/^[\w./[\]-]+$/.test(source) ||
     !Number.isSafeInteger(line) ||
     !/^[a-z-]+$/.test(kind)
   ) {

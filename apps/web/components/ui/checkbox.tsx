@@ -7,9 +7,8 @@ export function Checkbox({
   checked,
   disabled,
   onCheckedChange,
-  'aria-describedby': describedBy,
   children,
-}: Pick<ComponentProps<typeof UiCheckbox>, 'disabled' | 'aria-describedby'> & {
+}: Pick<ComponentProps<typeof UiCheckbox>, 'disabled'> & {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   children: ReactNode;
@@ -22,7 +21,6 @@ export function Checkbox({
         checked={checked}
         disabled={disabled}
         onCheckedChange={(next) => onCheckedChange(next === true)}
-        aria-describedby={describedBy}
         className="m-[3px_3px_3px_4px] inline-grid size-[13px] shrink-0 place-items-center border border-muted bg-bg p-0 text-bg data-checked:border-accent data-checked:bg-accent data-disabled:opacity-60"
       >
         <CheckboxIndicator className="grid place-items-center">

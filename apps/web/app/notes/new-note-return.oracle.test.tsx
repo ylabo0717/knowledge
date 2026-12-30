@@ -349,6 +349,86 @@ const permissions = [
   { role: '非公開の持ち主', published: true },
 ] as const;
 
+const AI_LABEL = 'AI 生成（自己申告）';
+oracleProperty({
+  id: 'editor-tools',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement:
+      '上の行には、保存したノートなら公開の状態・共同編集者・履歴を、一覧の隣ならさらに広げる操作を出し、まだ保存していなければ何も出さない。AI 生成はスイッチで選べ、目安は隣の「?」の説明として読める。',
+    authority:
+      '編集画面の説明をツールチップに移す依頼と、機能の地図 web-notes.md の web-notes-ai-generated',
+    limits: '持ち主の未公開のノート。並びの位置と大きさは E2E と目で確かめる。',
+  },
+  histories: [
+    { stored: false, besideList: false },
+    { stored: true, besideList: false },
+    { stored: true, besideList: true },
+  ] as const,
+  label: ({ stored, besideList }) =>
+    (stored ? '保存済み' : '新規') + (besideList ? '・一覧の隣' : ''),
+  driver: async ({ stored, besideList }, observe) => {
+    const { root, close } = page();
+    writerSignedIn('u', true);
+    // 前の場面の新しいノートを開き直さない
+    router.bfcacheId = `${++opened}`;
+    // 閉じるときに、切り替えた印を保存する
+    api.create
+      .mockReset()
+      .mockImplementation(async ({ body }) => ({ ...BLANK, ...body, id: `n-${++notes}` }));
+    api.update.mockReset().mockImplementation(async ({ params: { id }, body }) => ({
+      ...BLANK,
+      ...body,
+      id,
+      version: 2,
+    }));
+    try {
+      await act(async () =>
+        root.render(
+          <WithMessages>
+            <NoteEditor
+              note={stored ? { ...BLANK, id: `n-${++notes}`, markdown: '本文' } : null}
+              editorMode="source"
+              fileMaxMib={100}
+              userId="u"
+              besideList={besideList}
+            />
+          </WithMessages>,
+        ),
+      );
+      const toggle = document.querySelector<HTMLElement>('[role=switch]');
+      const help = toggle?.closest('label')?.nextElementSibling;
+      const 見えるもの = {
+        上の行: editorButton('公開設定へ')?.previousElementSibling?.textContent,
+        スイッチ: toggle?.closest('label')?.textContent,
+        説明の名前: help?.getAttribute('aria-label'),
+        説明: document.getElementById(help?.getAttribute('aria-describedby') ?? '')?.textContent,
+      };
+      await act(async () => toggle?.click());
+      observe('画面', { ...見えるもの, 押したあと: toggle?.getAttribute('aria-checked') });
+    } finally {
+      await close();
+    }
+  },
+  model: ({ stored, besideList }) => ({
+    上の行: (stored ? '未公開共同編集者: なし履歴' : '') + (besideList ? '広げる' : ''),
+    スイッチ: AI_LABEL,
+    説明の名前: 'AI 生成の説明',
+    説明: 'AI が本文の半分以上を書いたときにオンにします。構成案の作成、翻訳、誤字の修正だけなら不要です。',
+    押したあと: 'true',
+  }),
+  check: (_, trace, expected) =>
+    differs('画面', '編集画面の道具', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '説明を出さない',
+      history: { enumerated: 0 },
+      law: '編集画面の道具',
+      corrupt: change('画面', { 説明: undefined }),
+    },
+  ],
+});
+
 oracleProperty({
   id: 'draft-owner-tools',
   owns: ['app/notes/note-editor.tsx#Editor'],
@@ -377,7 +457,7 @@ oracleProperty({
           document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]')
             ?.readOnly === false,
         ゴミ箱: !!editorButton('ゴミ箱に移す'),
-        共同編集: [...document.querySelectorAll('summary')].some((e) =>
+        共同編集: [...document.querySelectorAll('button')].some((e) =>
           e.textContent.includes('共同編集者'),
         ),
         追記: !!editorButton('コメントから追記'),

@@ -4,7 +4,7 @@ import { safe } from '@orpc/client';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { Checkbox } from '../../components/ui/checkbox';
+import { LabeledSwitch } from '../../components/ui/switch';
 import { browserApi, type NoteDraft } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
 import { Failure } from '../failure-message';
@@ -66,8 +66,8 @@ export function useCommentsSetting(
   };
 }
 
-/** 「コメントを受け付ける」のチェックボックス。送っている間は、フォーカスを失わないよう押せるままにする（切り替えは送らない） */
-export function CommentsCheckbox({
+/** 「コメントを受け付ける」のスイッチ。送っている間は、フォーカスを失わないよう押せるままにする（切り替えは送らない） */
+export function CommentsSwitch({
   setting,
   disabled,
 }: {
@@ -77,13 +77,13 @@ export function CommentsCheckbox({
   const t = useTranslations('CommentsSetting');
   return (
     <div data-agent-confirm={t('agent')}>
-      <Checkbox
+      <LabeledSwitch
         checked={setting.acceptsComments}
         disabled={disabled}
         onCheckedChange={setting.change}
       >
         {t('label')}
-      </Checkbox>
+      </LabeledSwitch>
       {setting.failure !== null && <Failure className="mt-1 mb-0">{setting.failure}</Failure>}
     </div>
   );
@@ -93,5 +93,5 @@ export function CommentsCheckbox({
 export function CommentsControl({ id, acceptsComments }: NoteSetting) {
   const router = useRouter();
   const setting = useCommentsSetting({ id, acceptsComments }, () => router.refresh());
-  return <CommentsCheckbox setting={setting} />;
+  return <CommentsSwitch setting={setting} />;
 }

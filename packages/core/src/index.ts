@@ -26,6 +26,7 @@ export { SITE_GUIDE_TEMPLATES } from './domain/site-guide.js';
 export * from './domain/size.js';
 export * from './domain/sso-server.js';
 export * from './domain/tag.js';
+export * from './domain/time-condition.js';
 export * from './domain/token.js';
 export * from './domain/usage.js';
 export * from './domain/usage-stats.js';

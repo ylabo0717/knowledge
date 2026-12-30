@@ -16,12 +16,15 @@ export function overflowing(): string[] {
   return [`ページが ${scrollWidth}px に広がる: ${names.join(' / ')}`];
 }
 
-/** 開いたダイアログなどの、画面の外に出るものと、中を横に送らないと読めないもの。横に送ってよいのは本文の表とコードと、1 行の入力欄だけ */
+/** 開いたダイアログなどの、画面の外に出るものと、中を横に送らないと読めないもの。読み上げ専用の文字（.sr-only）は画面に出ないので数えない。横に送ってよいのは本文の表とコードと、1 行の入力欄だけ */
 export function overflowingPanels(): string[] {
   const panels = [...document.querySelectorAll('[role=dialog], [role=alertdialog]')];
   return panels
     .filter((panel) => panel.checkVisibility())
-    .flatMap((panel) => [panel, ...panel.querySelectorAll('*:not(.note-body *, input)')])
+    .flatMap((panel) => [
+      panel,
+      ...panel.querySelectorAll('*:not(.note-body *, .sr-only *, input)'),
+    ])
     .filter((element) => {
       const { left, right, width } = element.getBoundingClientRect();
       const { overflowX, textOverflow } = getComputedStyle(element);

@@ -1,7 +1,7 @@
 import { attachmentIdsIn, hasWritten, isReadableContentType } from '../domain/attachment.js';
 import { embeddingGeneration, embeddingQueryText } from '../domain/embedding.js';
 import { fuseRankings, HYBRID_CANDIDATES } from '../domain/hybrid.js';
-import { identifiersOf, identifiersOnly } from '../domain/identifier.js';
+import { identifiersOnly } from '../domain/identifier.js';
 import type { NoteHeading, NoteSummary, Viewer } from '../domain/note.js';
 import {
   composed,
@@ -16,6 +16,7 @@ import {
   semanticEvidence,
 } from '../domain/search.js';
 import { type TagKey, tagKey } from '../domain/tag.js';
+import { semanticConditionsOf } from '../domain/time-condition.js';
 import type {
   AttachmentRepository,
   BookmarkRepository,
@@ -479,8 +480,8 @@ export async function searchNotesHybrid(
 }
 
 /**
- * 意味検索の候補。いまの世代を作り終えていれば、検索語を 1 回埋め込み、同じ絞り込みで、q の識別子を含む節だけから近い順に
- * HYBRID_CANDIDATES 件のノートを探す（類似度が設定の下限 minSimilarity より小さい節は使わない）。使えなければその理由
+ * 意味検索の候補。いまの世代を作り終えていれば、検索語を 1 回埋め込み、同じ絞り込みで、q の識別子を含み日付・期間の条件に合う節
+ * （time-condition.ts）だけから、近い順に HYBRID_CANDIDATES 件のノートを探す（類似度が設定の下限 minSimilarity より小さい節は使わない）。使えなければその理由
  */
 async function semanticHits(
   semantic: SemanticSearchDeps,
@@ -517,7 +518,7 @@ async function semanticHits(
       generation,
       vector,
       minSimilarity: semantic.minSimilarity,
-      identifiers: identifiersOf(q),
+      ...semanticConditionsOf(q),
       withAttachments,
       limit: HYBRID_CANDIDATES,
     });
