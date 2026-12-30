@@ -185,7 +185,7 @@ function PagerLink({
         {t(isNext ? 'next' : 'previous')}
         {isNext && <ArrowRightIcon />}
       </span>
-      {heading && <span className="wrap-anywhere text-meta text-muted">{heading}</span>}
+      {heading ? <span className="wrap-anywhere text-meta text-muted">{heading}</span> : null}
       <span className="wrap-anywhere font-semibold">
         <span className="text-muted tabular-nums">#{note.number}</span> {displayTitle(note.title)}{' '}
         <OutdatedMark status={note.status} />

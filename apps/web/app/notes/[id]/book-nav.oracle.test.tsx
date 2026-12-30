@@ -28,7 +28,7 @@ oracleProperty({
     let section = '';
     return [90, 42, 81].flatMap((n, i) => {
       if (mask & (1 << i)) section = '部' + i;
-      return Math.abs(i - index) === 1 ? [[`/notes/n-${n}?book=b`, section, `#${n}`]] : [];
+      return Math.abs(i - index) === 1 ? [[`/notes/n-${n}?book=b`, section, `#${n}`, true]] : [];
     });
   },
   driver: ({ index, mask }, observe) => {
@@ -53,6 +53,7 @@ oracleProperty({
         a.getAttribute('href'),
         a.textContent.match(/部\d/)?.[0] ?? '',
         a.textContent.match(/#\d+/)?.[0] ?? '',
+        a.textContent.includes('解説'),
       ]),
     );
   },
