@@ -319,3 +319,121 @@ oracleProperty({
     },
   ],
 });
+
+oracleProperty({
+  id: 'quote-refresh',
+  owns: [
+    'app/notes/[id]/quote-comment.tsx#QuoteSources',
+    'app/notes/[id]/quote-comment.tsx#CommentQuotation',
+  ],
+  law: {
+    statement: '返信後は同じ引用の出典を保ち、違うノート、閲覧不可、古い応答を混ぜない。',
+    authority: 'GitHub #352 Q04・Q05 とコメント一覧の閲覧権限',
+    limits: '同一版を引用した一覧を読み直し、権限の変更や応答の追い越しを比較。',
+  },
+  histories: [
+    '返信',
+    '別ノート',
+    '前後を非表示',
+    '最初から前後なし',
+    '位置のみ',
+    '別の文',
+    '削除後に再表示',
+  ].flatMap((change) =>
+    ['許可', '拒否', '遅れて許可', '遅れて拒否'].map((reply) => ({ change, reply })),
+  ),
+  label: ({ change, reply }) => [change, reply].join('・'),
+  model: ({ change, reply }) => ({
+    待機: change === '返信' || change === '位置のみ' ? '一括' : null,
+    確定: reply === '許可' || reply === '遅れて拒否' ? (change === '別の文' ? null : '更新') : null,
+    リンク:
+      reply === '許可' || reply === '遅れて拒否'
+        ? change === '別ノート'
+          ? '/notes/n2/revisions/1?view=full'
+          : '/notes/n1/revisions/1?view=full'
+        : null,
+  }),
+  driver: async ({ change, reply }, observe) => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const holder = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(holder);
+    const section = () => holder.querySelector('[role=status] span')?.textContent ?? null;
+    const render = (id: string, quote: CommentQuote | null) =>
+      act(async () =>
+        root.render(
+          <WithMessages>
+            <QuoteSources
+              noteId={id}
+              comments={[
+                { deleted: false, quote },
+                { deleted: false, quote: { revision: 1, exact: '数量', prefix: '', suffix: '' } },
+              ]}
+            >
+              {quote && <CommentQuotation noteId={id} quote={quote} />}
+            </QuoteSources>
+          </WithMessages>,
+        ),
+      );
+    const initial: CommentQuote = {
+      revision: 1,
+      exact: 'A\n123\n45',
+      prefix: '数量\n',
+      suffix: '',
+    };
+    if (change === '最初から前後なし' || change === '位置のみ') initial.prefix = '';
+    if (change === '位置のみ') initial.start = 11;
+    const quote = { ...initial };
+    const noteId = change === '別ノート' ? 'n2' : 'n1';
+    if (change === '前後を非表示') quote.prefix = '';
+    if (change === '別の文') quote.exact = '別の文';
+    let finish = () => {};
+    let actual: unknown;
+    try {
+      getRevision.mockReset().mockResolvedValueOnce({ number: 1, html: table });
+      await render('n1', initial);
+      if (change === '削除後に再表示') await render('n1', null);
+      getRevision.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            finish = () =>
+              reply.endsWith('許可')
+                ? resolve({
+                    number: 1,
+                    html: table.replace('一括', reply === '許可' ? '更新' : '古い応答'),
+                  })
+                : reject(new Error('NOT_FOUND'));
+          }),
+      );
+      await render(noteId, quote);
+      const 待機 = section();
+      if (reply.startsWith('遅れて')) {
+        if (reply === '遅れて許可') getRevision.mockRejectedValueOnce(new Error('NOT_FOUND'));
+        else getRevision.mockResolvedValueOnce({ number: 1, html: table.replace('一括', '更新') });
+        await render(noteId, { ...quote });
+      }
+      await act(async () => finish());
+      actual = {
+        待機,
+        確定: section(),
+        リンク: holder.querySelector('a')?.getAttribute('href') ?? null,
+      };
+    } catch (error) {
+      actual = { 例外: String(error) };
+    } finally {
+      await act(async () => root.unmount());
+      holder.remove();
+      vi.unstubAllGlobals();
+    }
+    observe('一覧', actual);
+  },
+  check: (_, trace, model) => differs('一覧', '最新の権限', trace[0]?.value, model) ?? pass,
+  calibrations: [
+    {
+      name: '再取得が終わるまで引用を隠す',
+      history: { enumerated: '返信・許可' },
+      law: '最新の権限',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), 待機: null } })),
+    },
+  ],
+});

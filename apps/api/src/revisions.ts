@@ -2,11 +2,11 @@ import type { revision as revisionSchema, revisionSummary } from '@knowledge/con
 import {
   getRevision,
   listRevisions,
-  previewMarkdown,
   type Revision,
   type RevisionSummary,
   restoreRevision,
 } from '@knowledge/core';
+import { type DefaultTreeAdapterTypes, parseFragment, serialize } from 'parse5';
 import type { z } from 'zod';
 import { requireScope, signedIn } from './authenticate.js';
 import { type AppDeps, os } from './context.js';
@@ -38,6 +38,30 @@ function toRevisionOutput(r: Revision): z.input<typeof revisionSchema> {
   };
 }
 
+/**
+ * 版に保存した HTML には、公開時に解決した内部リンクの ID が含まれる。
+ * 引用には文字と構造だけを渡す。リンクと下見の印から、今は読めないリンク先の有無も分からないようにする。
+ */
+export function quoteHtml(html: string) {
+  const root = parseFragment(html);
+  function clean(parent: DefaultTreeAdapterTypes.ParentNode) {
+    parent.childNodes = parent.childNodes.flatMap((node): DefaultTreeAdapterTypes.ChildNode[] => {
+      if (!('tagName' in node)) return node.nodeName === '#text' ? [node] : [];
+      const classes = node.attrs.find((a) => a.name === 'class')?.value.split(' ') ?? [];
+      if (classes.includes('link-preview-slot') || node.tagName === 'template') return [];
+      clean(node);
+      if (node.tagName === 'a' || classes.some((c) => c.startsWith('wikilink-'))) {
+        if (node.attrs.some((a) => a.name.startsWith('data-footnote-'))) return [];
+        return node.childNodes;
+      }
+      node.attrs = node.attrs.filter((a) => ['class', 'rowspan', 'colspan'].includes(a.name));
+      return [node];
+    });
+  }
+  clean(root);
+  return serialize(root);
+}
+
 /** 版の手続き */
 export function revisionsRouter(deps: AppDeps) {
   return {
@@ -62,17 +86,14 @@ export function revisionsRouter(deps: AppDeps) {
           input.id,
           input.number,
           input.diff ?? null,
+          input.render === 'html',
         );
         if (found === null) throw errors.NOT_FOUND();
         const output = toRevisionOutput(found.revision);
-        // 引用の出典には、閲覧を許された版だけを、今の読者の権限で変換する。
-        const rendered =
-          input.render === 'html'
-            ? await previewMarkdown(deps, context.viewer, output.markdown)
-            : null;
+        const { renderedHtml } = found.revision;
         return {
           ...output,
-          ...(rendered?.kind === 'rendered' ? { html: rendered.html } : {}),
+          ...(renderedHtml == null ? {} : { html: quoteHtml(renderedHtml) }),
           ...(found.diff === null ? {} : { diff: found.diff }),
         };
       }),

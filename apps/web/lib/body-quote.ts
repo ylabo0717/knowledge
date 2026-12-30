@@ -254,7 +254,11 @@ export function quoteContext(body: Element, quote: QuoteText) {
   const heading = [...body.querySelectorAll('h1,h2,h3,h4,h5,h6')].findLast((h) =>
     Boolean(h.compareDocumentPosition(first.node) & Node.DOCUMENT_POSITION_FOLLOWING),
   );
-  const section = heading && !heading.querySelector('del') ? readBodyText(heading).text.trim() : '';
+  // 見出しの文を選んだときは、その見出しを引用の下で繰り返さない。
+  const section =
+    heading && !heading.contains(first.node) && !heading.querySelector('del')
+      ? readBodyText(heading).text.trim()
+      : '';
   const plain = { section, headers: [] };
   const row = elementOf(first.node).closest('tr');
   const table = row?.closest('table');

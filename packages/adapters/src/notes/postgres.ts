@@ -1615,6 +1615,7 @@ export class PostgresNoteRepository implements NoteRepository {
     noteId: string,
     number: number,
     scope: RevisionScope,
+    withHtml = false,
   ): Promise<Revision | null> {
     if (!isRevisionNumber(noteId, number)) return null;
     const [row] = await this.db
@@ -1624,6 +1625,7 @@ export class PostgresNoteRepository implements NoteRepository {
         emoji: noteRevisions.emoji,
         aiGenerated: noteRevisions.aiGenerated,
         body: noteRevisions.body,
+        ...(withHtml ? { renderedHtml: noteRevisions.renderedHtml } : {}),
       })
       .from(noteRevisions)
       .innerJoin(users, eq(users.id, noteRevisions.authorId))

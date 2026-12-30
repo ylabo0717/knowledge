@@ -596,10 +596,11 @@ async function revisionIn(
   id: string,
   number: number,
   access: RevisionAccess,
+  withHtml = false,
 ): Promise<Revision | null> {
-  if (access.scope !== 'published') return notes.findRevision(id, number, access.scope);
+  if (access.scope !== 'published') return notes.findRevision(id, number, access.scope, withHtml);
   if (number !== access.publishedRevision) return null;
-  const revision = await notes.findRevision(id, number, 'all');
+  const revision = await notes.findRevision(id, number, 'all', withHtml);
   if (revision === null) return null;
   // 前の版があることも、その長さも明かさないよう、初めて見せる版と同じく空の本文と比べる
   const { added, removed } = diffStats('', revision.body);
@@ -671,10 +672,11 @@ export async function getRevision(
   id: string,
   number: number,
   diffBase: number | null,
+  withHtml = false,
 ): Promise<{ revision: Revision; diff: RevisionDiff | null } | null> {
   const access = await revisionAccess(deps, viewer, id);
   if (access === null) return null;
-  const revision = await revisionIn(deps.notes, id, number, access);
+  const revision = await revisionIn(deps.notes, id, number, access, withHtml);
   if (revision === null) return null;
   if (diffBase === null) return { revision, diff: null };
   const base = await revisionIn(deps.notes, id, diffBase, access);

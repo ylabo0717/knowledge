@@ -1192,7 +1192,12 @@ export interface NoteRepository {
    * 読めるかは確かめない（中核が決める）。
    * ないか、ID の形が正しくないか、number が版の番号になりえない数（1 より小さい、整数でない、大きすぎる）なら null
    */
-  findRevision(noteId: string, number: number, scope: RevisionScope): Promise<Revision | null>;
+  findRevision(
+    noteId: string,
+    number: number,
+    scope: RevisionScope,
+    withHtml?: boolean,
+  ): Promise<Revision | null>;
   /**
    * noteId のノートの、番号が number の版が scope の範囲にあり、公開したことがあるか。編集の区切りでできただけの版は false。
    * 読めるかは確かめない（中核が決める）。ないか、ID の形が正しくないか、版の番号になりえない数なら false

@@ -249,6 +249,7 @@ oracleProperty({
         '節なし',
         '節を取り消し',
         '段落',
+        '見出しの中',
         'セル内の改行',
       ].map((head) => ({ part, reverse, head })),
     ),
@@ -256,7 +257,8 @@ oracleProperty({
   label: ({ part, reverse, head }) => [part, reverse ? '逆' : '順', head].join('・'),
   model: ({ part, reverse, head }) => ({
     section:
-      ['重複', '誤った位置'].includes(part) || ['節なし', '節を取り消し'].includes(head)
+      ['重複', '誤った位置'].includes(part) ||
+      ['節なし', '節を取り消し', '見出しの中'].includes(head)
         ? ''
         : '一括',
     headers: !['正常', '節なし', '節を取り消し'].includes(head)
@@ -301,7 +303,8 @@ oracleProperty({
         if (cell) cell.textContent = '1\n23';
       }
     }
-    const [first, chosen] = body.querySelectorAll('tbody tr, p');
+    if (head === '見出しの中') body.innerHTML = '<h2>会議</h2><h3><strong>会議</strong></h3>';
+    const [first, chosen] = body.querySelectorAll(head === '見出しの中' ? 'h2,h3' : 'tbody tr, p');
     if (!first || !chosen) throw new Error('引用元なし');
     const selection = document.createRange();
     selection.selectNodeContents(chosen);

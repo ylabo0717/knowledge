@@ -187,9 +187,11 @@ export function QuotedText({ quote }: { quote: CommentQuote }) {
 }
 
 type Source = ReturnType<typeof quoteContext>;
-const Sources = createContext(new Map<CommentQuote, Source>());
+const Sources = createContext(new Map<string, Source>());
+// 一覧を読み直すと同じ引用でもオブジェクトは作り直される。
+const sourceKey = (noteId: string, quote: CommentQuote) => JSON.stringify([noteId, quote]);
 
-/** 一覧と同じ人の権限で、同じ版は一度だけ読む。一覧を読み直したら前の版の情報を持ち越さない。 */
+/** 一覧と同じ人の権限で、同じ版は一度だけ読む。出典は表示中の一覧だけで共有する。 */
 export function QuoteSources({
   noteId,
   comments,
@@ -199,25 +201,27 @@ export function QuoteSources({
   comments: readonly ({ deleted: true } | { deleted: false; quote: CommentQuote | null })[];
   children: ReactNode;
 }) {
-  const [loaded, setLoaded] = useState(new Map<CommentQuote, Source>());
+  const [loaded, setLoaded] = useState(new Map<string, Source>());
   useLayoutEffect(() => {
-    // 戻る操作で同じ一覧が再表示されても、権限を確かめ直してから出典を出す。
-    setLoaded(new Map());
-
+    const groups = new Map<number, Map<string, CommentQuote>>();
+    const keep = new Set<string>();
+    for (const comment of comments) {
+      if (comment.deleted || !comment.quote) continue;
+      const { quote } = comment;
+      const key = sourceKey(noteId, quote);
+      const group = groups.get(quote.revision) ?? new Map<string, CommentQuote>();
+      group.set(key, quote);
+      groups.set(quote.revision, group);
+      // 読めなくなった版は API が前後と位置を伏せる。確認できない間は前の見出しも出さない。
+      if (quote.prefix || quote.suffix || quote.start !== undefined) keep.add(key);
+    }
+    setLoaded((previous) => new Map([...previous].filter(([key]) => keep.has(key))));
     const stop = new AbortController();
     const { signal } = stop;
     async function load() {
-      const sources = new Map<CommentQuote, Source>();
-      // 履歴の長いノートでも変換を一斉に要求せず、取得した本文は照合後に手放す。
-      const groups = new Map<number, CommentQuote[]>();
-      for (const comment of comments) {
-        if (comment.deleted || !comment.quote) continue;
-        const { quote } = comment;
-        const group = groups.get(quote.revision) ?? [];
-        group.push(quote);
-        groups.set(quote.revision, group);
-      }
+      // 版ごとに取り直し、返信と無関係な引用は応答が届くまで表示し続ける。
       for (const [number, group] of groups) {
+        const fresh = new Map<string, Source>();
         try {
           const revision = await browserApi.revisions.get(
             { id: noteId, number, render: 'html' },
@@ -227,13 +231,18 @@ export function QuoteSources({
           const body = revision.html
             ? new DOMParser().parseFromString(revision.html, 'text/html').body
             : null;
-          for (const quote of group)
-            sources.set(quote, body ? quoteContext(body, quote) : { section: '', headers: [] });
-          setLoaded(new Map(sources));
+          for (const [key, quote] of group)
+            fresh.set(key, body ? quoteContext(body, quote) : { section: '', headers: [] });
         } catch {
-          // 版を読めると確かめられなければ、引用した文字だけを残す。
+          // 失敗した版だけ以前の表示も取り下げる。
           if (signal.aborted) return;
         }
+        setLoaded((previous) => {
+          const next = new Map(previous);
+          for (const key of group.keys()) next.delete(key);
+          for (const [key, source] of fresh) next.set(key, source);
+          return next;
+        });
       }
     }
     void load();
@@ -263,7 +272,7 @@ function QuotedRow({ quote, headers }: { quote: CommentQuote; headers: string[] 
 /** 引用元の版の案内とは別に、引用した文を押したらいまの本文の同じ文へ移る。 */
 export function CommentQuotation({ noteId, quote }: { noteId: string; quote: CommentQuote }) {
   const t = useTranslations('Comments');
-  const source = use(Sources).get(quote);
+  const source = use(Sources).get(sourceKey(noteId, quote));
   const [missing, setMissing] = useState(false);
   const show = (button: HTMLElement) => {
     const body = bodyBeside(button);
