@@ -233,6 +233,22 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
       return noteId;
     };
 
+    it('題・見出し・本文に答えの手がかりがある節だけから、最も近い節を選ぶ', async () => {
+      const f = await create();
+      const g = (await newGeneration(f)).id;
+      const noteId = await indexedSections(
+        f,
+        g,
+        { title: '山田', body: '北の町の出身。\n\n## 生年月日\n\n1900年1月2日。' },
+        (text) => ({ 0: 1, 1: text.includes('1900年') ? 1 : 0 }),
+      );
+      const q = query(f, g, { vector: vec(f, { 0: 1 }), limit: 1 });
+      expect(found(await f.index.search(q))).toEqual([[noteId, 0]]);
+      const supportsAnswer = (section: string) =>
+        ['山田', '生年月日', '1900年'].every((term) => section.includes(term));
+      expect(found(await f.index.search({ ...q, supportsAnswer }))).toEqual([[noteId, 1]]);
+    });
+
     it('identifiers を渡すと、埋め込んだ文字（題・見出しの階層・節の本文）にどの識別子も識別子全体で含む節だけを使う', async () => {
       const f = await create();
       const g = (await newGeneration(f)).id;
@@ -963,6 +979,31 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
         index,
         excerpt,
         embedding,
+      });
+
+      it('同じ添付でもノートの題・ファイル名・節の文字を合わせてから、答えの手がかりがある節を選ぶ', async () => {
+        const f = await create();
+        const g = (await newGeneration(f)).id;
+        const file = await indexedFile(f, '生年月日.pdf');
+        const noteId = await indexed(f, { title: '山田', attachmentIds: [file] });
+        await indexed(f, { title: '鈴木', attachmentIds: [file] });
+        await f.index.replaceAttachment(
+          file,
+          g,
+          [part(0, vec(f, { 0: 1 }), '北の町'), part(1, vec(f, { 0: 1, 1: 1 }), '1900年')],
+          at,
+        );
+        const hits = await f.index.search(
+          query(f, g, {
+            vector: vec(f, { 0: 1 }),
+            withAttachments: true,
+            supportsAnswer: (section) =>
+              ['山田', '生年月日', '1900年'].every((term) => section.includes(term)),
+          }),
+        );
+        expect(hits).toMatchObject([
+          { noteId, attachment: { attachmentId: file, text: '1900年' } },
+        ]);
       });
 
       it('withAttachments なら、本文と添付ファイルの中で一番近い節を、ノートごとに 1 つ返す', async () => {
