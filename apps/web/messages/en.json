@@ -354,6 +354,14 @@
     "followTag": "Following the tag “{tag}”"
   },
   "Bookmark": {
+    "unknown": "Saved version unknown",
+    "savedVersion": "Saved at version {revision}",
+    "reviewed": "Reviewed through version {revision}",
+    "changed": "Updated to version {revision}",
+    "diff": "Compare versions {from} and {to}",
+    "review": "Mark version {revision} as reviewed",
+    "reviewFailed": "Could not record your review. Reload the list and try again.",
+    "changedAgain": "A new version is available. Check the changes and try again.",
     "bookmarkOf": "Bookmark {title} #{number}",
     "full": "Saves this note for you. The author isn't notified, and the number of bookmarks isn't shown.",
     "bookmark": "Bookmark",

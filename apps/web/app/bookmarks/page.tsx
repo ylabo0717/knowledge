@@ -11,6 +11,7 @@ import { PagedList } from '../paged-list';
 import { SearchForm } from '../search-form';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
 import { actionLink } from '../styles';
+import { BookmarkReview } from './bookmark-review';
 import { RefreshChanged } from './refresh-changed';
 
 const orderLink = `${actionLink} aria-[current=page]:font-semibold aria-[current=page]:text-fg aria-[current=page]:no-underline`;
@@ -72,20 +73,14 @@ async function Bookmarks(updated: boolean, cursor?: string) {
   const api = await serverApi();
   const data = await forPage(
     bookmarksPath(cursor),
-    sectionData(
-      updated
-        ? api.notes
-            .list({ scope: 'bookmarks', cursor })
-            .then(({ notes, nextCursor }) => ({ items: notes, nextCursor }))
-        : api.me.bookmarks({ cursor }).then(({ items, nextCursor }) => ({
-            items: items.map(({ note }) => note),
-            nextCursor,
-          })),
-    ),
+    sectionData(api.me.bookmarks({ cursor, sort: updated ? 'updated' : undefined })),
   );
   return (
     <>
-      <RefreshChanged ids={data?.items.map((note) => note.id) ?? []} first={cursor === undefined} />
+      <RefreshChanged
+        ids={data?.items.map(({ note }) => note.id) ?? []}
+        first={cursor === undefined}
+      />
       <PagedList
         page={listPage(cursor, data)}
         words={{ label: t('title'), more: t('more'), end: t('end') }}
@@ -93,7 +88,13 @@ async function Bookmarks(updated: boolean, cursor?: string) {
         nextPath={bookmarksPath}
         none={<EmptyState>{t('none')}</EmptyState>}
       >
-        {(items) => items.map((note) => <NoteItem key={note.id} note={note} bookmarked />)}
+        {(items) =>
+          items.map(({ note, ...progress }) => (
+            <NoteItem key={note.id} note={note} bookmarked>
+              <BookmarkReview key={progress.bookmarkedAt} id={note.id} {...progress} />
+            </NoteItem>
+          ))
+        }
       </PagedList>
     </>
   );

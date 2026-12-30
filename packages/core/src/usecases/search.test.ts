@@ -140,6 +140,7 @@ function setup({
     countHumanRevisionsByDay: unused,
     listRevisions: unused,
     findRevision: unused,
+    sharedPublishedRevisions: unused,
     isPublishedRevision: unused,
     usedAttachmentIds: unused,
     listAttachmentWriters: async () => attachmentWriters,

@@ -161,7 +161,7 @@ function setup() {
     const res = await send('GET', `/me/bookmarks${query}`, auth);
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
-      items: { note: { id: string }; bookmarkedAt: string }[];
+      items: { note: { id: string }; bookmarkedAt: string; compareFrom: number | null }[];
       nextCursor: string | null;
     };
     return { ids: body.items.map((i) => i.note.id), items: body.items, next: body.nextCursor };
@@ -183,6 +183,30 @@ function setup() {
     send,
     user,
     createPublished,
+    republish: async (id: string, auth: string, markdown: string) => {
+      const path = `/notes/${id}`;
+      const draft = (await (await send('GET', `${path}/draft`, auth)).json()) as {
+        version: number;
+      };
+      const headers = {
+        ...credential(auth),
+        'content-type': 'application/json',
+        'if-match': String(draft.version),
+      };
+      const saved = await app.request(`/api/v1${path}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ markdown }),
+      });
+      expect(saved.status).toBe(200);
+      headers['if-match'] = String(((await saved.json()) as { version: number }).version);
+      const published = await app.request(`/api/v1${path}/publish`, {
+        method: 'POST',
+        headers,
+        body: await seenTarget(app, id, headers),
+      });
+      expect(published.status).toBe(200);
+    },
     bookmark,
     unbookmark,
     bookmarkedOf,
@@ -425,4 +449,77 @@ describe('GET /me/bookmarks/contains', () => {
     expect((await s.send('GET', `/me/bookmarks/contains?${hundred}`, bob)).status).toBe(200);
     expect((await s.send('GET', '/me/bookmarks/contains?noteIds[]=x')).status).toBe(401);
   });
+});
+
+it('同じ題の3件のうち改訂した1件だけを保存版と比較し、見直し中の再改訂を消さない', async () => {
+  const s = setup();
+  const alice = s.user('alice').token();
+  const reader = s.user('bob');
+  const bob = reader.token();
+  const ids: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const id = await s.createPublished(alice);
+    ids.push(id);
+    await s.bookmark(id, bob);
+    s.tick();
+  }
+  const id = ids[0] as string;
+  const saved = await s.listOf(bob);
+  expect(saved.items[2]).toMatchObject({
+    savedRevision: 1,
+    reviewedRevision: null,
+    currentRevision: 1,
+    compareFrom: null,
+  });
+  const bookmarkedAt = saved.items[2]?.bookmarkedAt;
+  const review = async (auth: string, revision: number) =>
+    s.send('PUT', `/notes/${id}/bookmark/review`, auth, { revision, bookmarkedAt });
+  await s.republish(id, alice, '第2版');
+  await s.bookmark(id, bob);
+  const updated = await s.listOf(bob, '?sort=updated');
+  expect(updated.ids[0]).toBe(id);
+  expect(updated.items.map((i) => i.compareFrom)).toEqual([1, null, null]);
+  const first = await s.listOf(bob, '?sort=updated&limit=1');
+  const rest = await s.listOf(bob, `?sort=updated&cursor=${encodeURIComponent(first.next ?? '')}`);
+  expect([...first.ids, ...rest.ids]).toEqual(updated.ids);
+  expect((await review(reader.token(['notes:read']), 2)).status).toBe(403);
+  expect((await review(alice, 2)).status).toBe(404);
+  expect(await (await review(bob, 2)).json()).toEqual({ reviewed: true });
+  expect((await s.listOf(bob)).items[2]).toMatchObject({
+    savedRevision: 1,
+    reviewedRevision: 2,
+    currentRevision: 2,
+    compareFrom: null,
+  });
+  s.tick();
+  await s.republish(id, alice, '第3版');
+  expect(await (await review(bob, 2)).json()).toEqual({ reviewed: false });
+  expect((await s.listOf(bob)).items[2]).toMatchObject({
+    savedRevision: 1,
+    reviewedRevision: 2,
+    currentRevision: 3,
+    compareFrom: 2,
+  });
+  await s.unbookmark(id, bob);
+  await s.bookmark(id, bob);
+  expect((await review(bob, 3)).status).toBe(404);
+  const latest = await s.listOf(bob);
+  expect(latest.items[0]).toMatchObject({ savedRevision: 3, reviewedRevision: null });
+  expect(
+    (
+      await s.send('PUT', `/notes/${id}/visibility`, alice, {
+        visibility: 'private',
+        publishedRevision: 3,
+      })
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await s.send('PUT', `/notes/${id}/bookmark/review`, bob, {
+        bookmarkedAt: latest.items[0]?.bookmarkedAt,
+        revision: 3,
+      })
+    ).status,
+  ).toBe(404);
+  expect((await s.listOf(bob, '?sort=updated')).ids).not.toContain(id);
 });

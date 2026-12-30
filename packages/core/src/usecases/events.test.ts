@@ -173,6 +173,7 @@ function setup(
     countHumanRevisionsByDay: unused,
     listRevisions: unused,
     findRevision: async () => null,
+    sharedPublishedRevisions: unused,
     isPublishedRevision: unused,
     usedAttachmentIds: unused,
     listAttachmentWriters: async () => [],
@@ -280,6 +281,8 @@ function setup(
     remove: unused,
     has: unused,
     hasMany: unused,
+    review: unused,
+    findMany: unused,
     noteIdsOf: unused,
     list: unused,
     removeAll: async (noteId) => {

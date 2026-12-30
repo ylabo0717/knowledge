@@ -1633,6 +1633,20 @@ export class PostgresNoteRepository implements NoteRepository {
     return row ? toRevision(row) : null;
   }
 
+  async sharedPublishedRevisions(versions: ReadonlyMap<string, number>) {
+    const pairs = [...versions].flatMap(([id, number]) =>
+      isRevisionNumber(id, number)
+        ? [and(eq(noteRevisions.noteId, id), eq(noteRevisions.number, number))]
+        : [],
+    );
+    if (!pairs.length) return new Set<string>();
+    const rows = await this.db
+      .select({ id: noteRevisions.noteId })
+      .from(noteRevisions)
+      .where(and(isNotNull(noteRevisions.renderedHtml), inScope('shared'), or(...pairs)));
+    return new Set(rows.map((row) => row.id));
+  }
+
   async isPublishedRevision(
     noteId: string,
     number: number,

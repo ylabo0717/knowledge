@@ -16,6 +16,10 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     writes: ['auth.logout'],
     why: 'ログアウトは、エージェントから隠す（hiddenFromAgents）',
   },
+  'app/bookmarks/bookmark-review.tsx': {
+    writes: ['notes.reviewBookmark'],
+    why: '自分のブックマークの確認版だけを変える',
+  },
   'app/bookmark-button.tsx': {
     writes: ['browserApi'],
     why: '自分のブックマークだけが変わる',

@@ -1326,3 +1326,20 @@ describe.skipIf(!baseUrl)('マイグレーション 0126（メールアドレス
     }
   });
 });
+
+it.skipIf(!baseUrl)('0130 より前のブックマークは日時を保ち、保存した版を推定しない', async () => {
+  await acrossMigration(
+    129,
+    async (sql, owner) => {
+      const id = await insertNote(sql, owner);
+      await sql`insert into bookmarks(user_id,note_id,created_at) values (${owner},${id},'2026-12-01T00:00:00Z')`;
+    },
+    async (sql) => {
+      const rows =
+        await sql`select saved_revision,reviewed_revision,created_at = '2026-12-01T00:00:00Z' as preserved from bookmarks`;
+      expect([...rows]).toEqual([
+        { saved_revision: null, reviewed_revision: null, preserved: true },
+      ]);
+    },
+  );
+});

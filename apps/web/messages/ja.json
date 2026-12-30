@@ -354,6 +354,14 @@
     "followTag": "タグ「{tag}」をフォロー"
   },
   "Bookmark": {
+    "unknown": "保存時のバージョンは不明",
+    "savedVersion": "保存時はバージョン {revision}",
+    "reviewed": "バージョン {revision} まで見直し済み",
+    "changed": "更新あり（バージョン {revision}）",
+    "diff": "{from} から {to} への変更を見る",
+    "review": "バージョン {revision} を見直し済みにする",
+    "reviewFailed": "見直しを記録できませんでした。一覧を再読み込みして、もう一度お試しください。",
+    "changedAgain": "新しいバージョンがあります。内容を確認してから、もう一度お試しください。",
     "bookmarkOf": "ブックマーク {title} #{number}",
     "full": "自分用に保存します。書いた人には通知されず、ブックマークした数も表示されません。",
     "bookmark": "ブックマーク",

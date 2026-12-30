@@ -1,6 +1,6 @@
 import type { NoteSummary, Viewer } from '../domain/note.js';
 import type { BookmarkCursor, BookmarkRepository, Clock, NoteRepository } from '../ports/index.js';
-import { getNote } from './notes.js';
+import { getNote, listNotes } from './notes.js';
 
 /** ブックマークの操作が使う接続口。ノートを読めるかとノートの見出しは、ノートのモジュールの公開している口で読む */
 export interface BookmarkDeps {
@@ -22,40 +22,116 @@ export async function setBookmark(
   const note = await getNote(deps, viewer, id);
   if (note === null) return null;
   if (bookmarked) {
-    await deps.bookmarks.add({ userId: viewer.userId, noteId: note.id, at: deps.clock.now() });
+    await deps.bookmarks.add({
+      userId: viewer.userId,
+      noteId: note.id,
+      at: deps.clock.now(),
+      savedRevision: note.revision,
+    });
   } else {
     await deps.bookmarks.remove(viewer.userId, note.id);
   }
   return { bookmarked };
 }
 
+/** 画面で確認した版だけを記録する。照合の直後に再公開されても、新しい版には進めない。 */
+export async function reviewBookmark(
+  deps: Pick<BookmarkDeps, 'notes' | 'bookmarks'>,
+  viewer: Viewer,
+  entry: BookmarkCursor,
+  revision: number,
+) {
+  const note = await getNote(deps, viewer, entry.noteId);
+  if (!note) return null;
+  if (note.revision !== revision) return { reviewed: false };
+  return (await deps.bookmarks.review(viewer.userId, entry, revision)) ? { reviewed: true } : null;
+}
+
 export interface BookmarkPage {
-  items: { note: NoteSummary; bookmarkedAt: Date }[];
-  /** 続きがあれば、このページの最後の項目の位置。なければ null */
+  items: {
+    note: NoteSummary;
+    bookmarkedAt: Date;
+    savedRevision: number | null;
+    reviewedRevision: number | null;
+    currentRevision: number;
+    compareFrom: number | null;
+  }[];
   next: BookmarkCursor | null;
 }
 
-/**
- * 自分のブックマーク（GET /me/bookmarks）。付けた日時の新しい順に、ノートのいまの見出しで返す。
- * 見せるかはノートのいまの状態で確かめ、一覧（listNotes）に並ばないノート（非公開にされた他人のノート、ゴミ箱のノート）は除く。
- * ブックマークは残すので、公開に戻れば、またここに並ぶ。続きがあっても limit 件より少なく返すことがある
- */
-export async function listBookmarks(
-  deps: Pick<BookmarkDeps, 'bookmarks' | 'notes'>,
+type ListingDeps = Pick<BookmarkDeps, 'notes' | 'bookmarks'>;
+
+/** 更新順は閲覧範囲を絞ってからノートでページを切る。保存順では読めなくなったノートの分だけ件数が減る。 */
+async function rowsOf(
+  deps: ListingDeps,
   viewer: Viewer,
-  query: { after?: BookmarkCursor; limit: number },
-): Promise<BookmarkPage> {
+  query: { after?: BookmarkCursor; limit: number; sort?: 'updated' | undefined },
+) {
+  if (query.sort === 'updated') {
+    const { after, limit } = query;
+    const page = await listNotes(deps, viewer, {
+      noteIds: await deps.bookmarks.noteIdsOf(viewer.userId),
+      publishedOnly: true,
+      limit,
+      after: after && { updatedAt: after.at, id: after.noteId },
+    });
+    const entries = await deps.bookmarks.findMany(
+      viewer.userId,
+      page.notes.map((n) => n.id),
+    );
+    const byId = new Map(entries.map((e) => [e.noteId, e]));
+    return {
+      items: page.notes.flatMap((note) => {
+        const entry = byId.get(note.id);
+        return entry ? [{ note, entry }] : [];
+      }),
+      next: page.next && { at: page.next.updatedAt, noteId: page.next.id },
+    };
+  }
   const page = await deps.bookmarks.list(viewer.userId, query);
   const summaries = await deps.notes.findSummaries(
     page.items.map((i) => i.noteId),
     viewer.userId,
   );
-  const byId = new Map(summaries.map((s) => [s.id, s]));
+  const byId = new Map(summaries.map((n) => [n.id, n]));
   return {
-    items: page.items.flatMap(({ noteId, at }) => {
-      const note = byId.get(noteId);
-      return note === undefined ? [] : [{ note, bookmarkedAt: at }];
+    items: page.items.flatMap((entry) => {
+      const note = byId.get(entry.noteId);
+      return note ? [{ note, entry }] : [];
     }),
     next: page.next,
   };
+}
+
+/** 保存順・更新順とも、見出しと版は同じノートの読み取り結果を使う。 */
+export async function listBookmarks(
+  deps: ListingDeps,
+  viewer: Viewer,
+  query: { after?: BookmarkCursor; limit: number; sort?: 'updated' | undefined },
+): Promise<BookmarkPage> {
+  const page = await rowsOf(deps, viewer, query);
+  const items: BookmarkPage['items'] = [];
+  const candidates = new Map<string, number>();
+  for (const { note, entry } of page.items) {
+    if (note.revision === null) continue;
+    const { savedRevision, reviewedRevision } = entry;
+    const from = reviewedRevision ?? savedRevision;
+    const changed = from !== null && from < note.revision;
+    const own = note.owner.id === viewer.userId;
+    // 指定した人だけに見せていた版は、現在のノートを公開していても履歴から読めるとは限らない。
+    if (changed && !own && note.visibility === 'public') candidates.set(note.id, from);
+    items.push({
+      note,
+      bookmarkedAt: entry.at,
+      savedRevision,
+      reviewedRevision,
+      currentRevision: note.revision,
+      compareFrom: changed && own ? from : null,
+    });
+  }
+  const shared = await deps.notes.sharedPublishedRevisions(candidates);
+  for (const item of items) {
+    if (shared.has(item.note.id)) item.compareFrom = candidates.get(item.note.id) ?? null;
+  }
+  return { items, next: page.next };
 }

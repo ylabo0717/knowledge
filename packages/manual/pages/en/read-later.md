@@ -21,6 +21,14 @@ Select **Bookmarks** from the menu.
 1. Search only the notes you bookmarked. To filter by author, search for a name and select the author.
 2. Select a title to open the note. The most recently bookmarked notes come first. Select **Recently updated** to read the latest revisions first.
 
+## Check changes since you bookmarked a note
+
+The bookmark list shows the version available when you saved a note. When the note changes, look for “Updated” and compare it with the version you saved or last reviewed. If you cannot read the earlier version, open the title to check the current note.
+
+Mark the displayed version as reviewed to clear its update badge. A newer version published while you were reviewing still appears as updated. If the saved version is unknown, your first review sets the starting point for future comparisons.
+
+Your reviews follow your account across devices. Removing a bookmark also removes its review history.
+
 ## Pick up where you left off
 
 When you reopen a note you were reading, the heading of the section you last read appears above the text.

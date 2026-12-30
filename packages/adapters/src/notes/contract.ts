@@ -1409,6 +1409,23 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         };
         expect(await publishedIn('all')).toEqual([1, 2]);
         expect(await publishedIn('shared')).toEqual([2]);
+        const other = await sharedFromTwo(f);
+        expect(
+          await f.repository.sharedPublishedRevisions(
+            new Map([
+              [c.id, 2],
+              [other.id, 1],
+            ]),
+          ),
+        ).toEqual(new Set([c.id]));
+        expect(
+          await f.repository.sharedPublishedRevisions(
+            new Map([
+              [c.id, 3],
+              [other.id, 2],
+            ]),
+          ),
+        ).toEqual(new Set([other.id]));
         for (const id of [crypto.randomUUID(), 'x']) {
           expect(await f.repository.isPublishedRevision(id, 1, 'all')).toBe(false);
         }
