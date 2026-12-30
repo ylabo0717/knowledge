@@ -103,6 +103,24 @@ it.each([
   expect(document.querySelector('a[href^="/books?"]')?.getAttribute('href')).toBe(href);
 });
 
+it('本の候補だけを読み込めなければ、そのことを本の群の場所に出し、ほかの候補は出す', async () => {
+  search.mockResolvedValue({
+    results: [found('n-1', 'normal')],
+    hasIdentifierTerms: false,
+    highlights: [],
+    nextCursor: null,
+  });
+  books.mockRejectedValueOnce(new Error('届かない'));
+  await show('復旧');
+  expect(document.querySelector('a[href="/notes/n-1"]')).not.toBeNull();
+  expect(document.querySelector('[role=dialog]')?.textContent).toContain(
+    '本の候補を読み込めませんでした。上の「すべてのノートから検索」は使えます。',
+  );
+  expect(document.querySelector('[role=status]')?.textContent).toContain(
+    '本の候補は読み込めませんでした',
+  );
+});
+
 it('検索を開いたまま日付をまたいでも、画面に戻ると日本時間の今日のメモを選べる', async () => {
   vi.setSystemTime('2026-12-21T14:59:59Z');
   await openSearch();
