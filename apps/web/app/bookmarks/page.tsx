@@ -10,7 +10,7 @@ import { NoteItem } from '../note-item';
 import { PagedList } from '../paged-list';
 import { SearchForm } from '../search-form';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
-import { actionLink } from '../styles';
+import { actionLink, hint } from '../styles';
 import { BookmarkReview } from './bookmark-review';
 import { RefreshChanged } from './refresh-changed';
 
@@ -34,6 +34,7 @@ export default async function BookmarksPage({ searchParams }: { searchParams: Se
   return (
     <main data-layout="list">
       <h1>{t('title')}</h1>
+      <p className={hint}>{t('readableOnly')}</p>
       <SearchForm
         scope="bookmarks"
         label={t('search')}
