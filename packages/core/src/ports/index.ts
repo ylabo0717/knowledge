@@ -1660,6 +1660,8 @@ export interface SemanticQuery extends SearchFilter {
    * 同じ値があるか、同じ種類の値がなければ合う。添付ファイルの節なら、ノートの題・ファイル名・節の文字で確かめる。上限を切る前に絞る
    */
   times?: TimeCondition[];
+  /** 題・見出しかファイル名・節の文字を調べ、ノートごとの一番近い節を選ぶ前に絞る */
+  supportsAnswer?: ((section: string) => boolean) | undefined;
   /**
    * true なら、ノートの添付ファイル（全文検索の索引の attachmentIds）の節も探し、ノートごとに本文と添付ファイルの中で一番近い節を選ぶ。
    * 添付ファイルの節の識別子は、ファイル名か節の文字に識別子全体で含むかで確かめる

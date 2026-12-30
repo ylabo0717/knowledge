@@ -305,9 +305,14 @@ export function chunkChecker(
   {
     identifiers = [],
     times = [],
-  }: { identifiers?: readonly string[]; times?: readonly TimeCondition[] },
+    supportsAnswer,
+  }: {
+    identifiers?: readonly string[];
+    times?: readonly TimeCondition[];
+    supportsAnswer?: ((section: string) => boolean) | undefined;
+  },
 ): (chunk: { start: number; end: number }) => boolean {
-  if (identifiers.length === 0 && times.length === 0) return () => true;
+  if (identifiers.length === 0 && times.length === 0 && !supportsAnswer) return () => true;
   const { body } = published;
   const found = identifiers.map((identifier) => {
     const pattern = wholeTermPattern(identifier);
@@ -333,7 +338,11 @@ export function chunkChecker(
     if (
       found.every(({ whole, within }) => within(range).length > 0 || whole.test(head)) &&
       (times.length === 0 ||
-        meetsTimes(times, [...[title, ...path].flatMap(timesOfLabel), ...bodyTimesWithin(range)]))
+        meetsTimes(times, [
+          ...[title, ...path].flatMap(timesOfLabel),
+          ...bodyTimesWithin(range),
+        ])) &&
+      (!supportsAnswer || supportsAnswer([title, ...path, body.slice(start, end)].join(' ')))
     ) {
       usable.set(start, end);
     }
