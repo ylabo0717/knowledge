@@ -102,10 +102,14 @@ async function htmlOf(page: ReactNode) {
   const { prelude } = await prerender(<WithMessages>{page}</WithMessages>);
   return (await new Response(prelude).text()).replaceAll('<!-- -->', '');
 }
-const home = (list?: string, aiGenerated?: 'hide') =>
+const home = (list?: string, aiGenerated?: 'hide', cursor?: string) =>
   htmlOf(
     <Home
-      searchParams={Promise.resolve({ ...(list && { list }), ...(aiGenerated && { aiGenerated }) })}
+      searchParams={Promise.resolve({
+        ...(list && { list }),
+        ...(aiGenerated && { aiGenerated }),
+        ...(cursor && { feed: cursor }),
+      })}
     />,
   );
 /** ミュートのボタンの名前 */
@@ -307,7 +311,19 @@ describe('トップの「AI 生成を除く」', () => {
   it('除いた「フィード」では、見せていない項目まで確認済みにしないよう「ここまで確認」を出さない', async () => {
     const bar = vi.spyOn(feedCheck, 'FeedCheckBar').mockReturnValue(<span>確認のバー</span>);
     try {
-      expect(await home('feed', 'hide')).not.toContain('確認のバー');
+      const filtered = await home('feed', 'hide');
+      expect(filtered).not.toContain('確認のバー');
+      expect(filtered).toContain('非表示の更新まで確認済み');
+      expect(filtered).toContain('絞り込みを解除するには');
+      state.noNotes = true;
+      for (const cursor of [undefined, 'next']) {
+        const empty = await home('feed', 'hide', cursor);
+        expect(empty).toContain('絞り込みを解除するには');
+        expect(empty.includes('これより前にフィードに載ったノートはありません。')).toBe(!!cursor);
+        expect(empty).not.toContain('確認のバー');
+      }
+      state.noNotes = false;
+      expect(await home('feed')).not.toContain('非表示の更新まで確認済み');
       expect(await home('feed')).toContain('確認のバー');
     } finally {
       bar.mockRestore();

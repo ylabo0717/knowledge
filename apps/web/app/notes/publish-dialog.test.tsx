@@ -615,19 +615,20 @@ it('確定を続けて押しても結果が読めるよう、結果に替わっ�
   expect(dialog()).toBeNull();
 });
 
-it('共有していない限定公開では比較する版も確定済みと書く', async () => {
+it('共有していない限定公開では確定済みと書き、タグを外しても影響を案内しない', async () => {
   const state = unpublished({ markdown: '直した本文' });
   const target = { ...state.target, visibility: 'restricted' as const, publishedRevision: 1 };
   get.mockResolvedValue({
     ...state.draft,
     visibility: target.visibility,
+    tags: ['規程'],
     revision: 1,
     markdown: '本文',
   });
   await show({ ...state, target });
   await press('変更を確認');
   expect(document.body.textContent).toContain('確定済み（バージョン 1）');
-  expect(document.body.textContent).not.toMatch(/公開中|公開済み/);
+  expect(document.body.textContent).not.toMatch(/公開中|公開済み|外したタグ/);
 });
 
 it.each([
@@ -729,3 +730,51 @@ it('公開し直すときも本文の確認中と失敗後には送らず、再�
   await press('全員に公開');
   expect(sent()).toMatchObject([{ confirmed: { draft: { markdown: '変更後' } } }]);
 });
+
+it.each([
+  [['規程'], [], true],
+  [['規程'], ['規程', '手順'], false],
+  [['PDF'], ['pdf'], false],
+] as const)(
+  '公開中のタグ %j を %j に変えるとき、外す場合だけフォローへの影響を示す',
+  async (before, after, warn) => {
+    const state = unpublished({ markdown: '変更後', tags: [...after] });
+    const target = { ...state.target, visibility: 'public' as const, publishedRevision: 1 };
+    get.mockResolvedValue({
+      ...state.draft,
+      visibility: 'public',
+      tags: [...before],
+      revision: 1,
+      markdown: '旧版',
+    });
+    await show({ ...state, target });
+    await press('変更を確認');
+    expect(dialog()?.textContent?.includes('外したタグ')).toBe(warn);
+    expect(dialog()?.textContent?.includes('別のノート')).toBe(warn);
+  },
+);
+
+it.each([
+  ['restricted', true],
+  ['private', false],
+] as const)(
+  'タグを外す影響を案内するのは共有できる公開範囲だけ（%s）',
+  async (visibility, warn) => {
+    const state = unpublished({ markdown: '改訂' });
+    const target = {
+      ...(visibility === 'restricted' ? shared().target : state.target),
+      visibility,
+      publishedRevision: 1,
+    };
+    get.mockResolvedValue({
+      ...state.draft,
+      visibility,
+      tags: ['規程'],
+      revision: 1,
+      markdown: '旧版',
+    });
+    await show({ ...state, target });
+    await press('変更を確認');
+    expect(dialog()?.textContent?.includes('外したタグ')).toBe(warn);
+  },
+);

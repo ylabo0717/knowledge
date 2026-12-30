@@ -29,6 +29,7 @@ import { publicNoteHtml } from '../../../lib/public-note-html';
 import { publishedNote } from '../../../lib/published-note';
 import { READING_COOKIE } from '../../../lib/reading-settings';
 import { publicationAudience } from '../../../lib/restricted-audience';
+import { republished } from '../../../lib/revision-diff';
 import { addConnectionButtons, connectionsInTime } from '../../../lib/section-connections';
 import { parseSectionLink, sectionLinkPath } from '../../../lib/section-link';
 import { tocItems } from '../../../lib/toc';
@@ -337,7 +338,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
             <NoteByline user={note.author} inherited={note.inherited} />
             <time dateTime={note.firstPublishedAt}>{t('posted', { at: posted })}</time>
             {/* 一度も公開し直していなければ、同じ日時を 2 つ並べない */}
-            {updated !== posted && (
+            {republished(note) && (
               <time dateTime={note.updatedAt}>{t('updated', { at: updated })}</time>
             )}
             {/* 公開中の版の番号。見出しのリンクや版の履歴が指す「バージョン N」と同じ */}
