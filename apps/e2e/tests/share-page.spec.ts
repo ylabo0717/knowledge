@@ -30,8 +30,18 @@ test('共有した資料の5ページ目を別の人が開ける。非公開に�
   await reader.goto(shared);
   const fifth = reader.getByRole('img', { name: '5 / 7 ページ' });
   await expect(fifth).toBeInViewport();
+  const second = reader.getByRole('img', { name: '2 / 7 ページ' });
   await reader.goto(`/attachments/${pdf.id}#pdf-page-2`);
-  await expect(reader.getByRole('img', { name: '2 / 7 ページ' })).toBeInViewport();
+  await expect(second).toBeInViewport();
+  await expect
+    .poll(() =>
+      reader.evaluate(() => JSON.parse(sessionStorage.getItem('knowledge:pdf-pages') ?? '[]')),
+    )
+    .toContainEqual({ id: pdf.id, page: 2 });
+  await reader.goto(`/notes/${id}`);
+  await reader.goto(`/attachments/${pdf.id}`);
+  await expect(second).toBeInViewport();
+  await reader.goto(`/notes/${id}`);
   await reader.goto(shared);
   await expect(fifth).toBeInViewport();
   await call(writer, 'PUT', `/notes/${id}/visibility`, {
