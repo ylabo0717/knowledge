@@ -9,10 +9,13 @@ test('表の一行を引用すると、改訂後も選んだ版の列と節が�
   const path = `/notes/${id}`;
   await reader.setViewportSize({ width: 320, height: 800 });
   await reader.goto(path);
+  // 本文は先に届く。選択の変化を受け取れるよう、コメントの入力欄が使えるまで待つ。
+  const editor = reader.getByRole('textbox', { name: 'コメント', exact: true });
+  await expect(editor).toBeEditable();
   const row = reader.locator('.note-body[data-heading-links] tbody tr').first();
   await row.evaluate((tr) => document.getSelection()?.selectAllChildren(tr));
   await reader.getByRole('button', { name: 'コメント', exact: true }).click();
-  await reader.getByRole('textbox', { name: 'コメント', exact: true }).click();
+  await editor.click();
   await reader.keyboard.insertText('単価の確認です');
   await reader.getByRole('button', { name: 'コメントする' }).click();
   const comment = reader.getByRole('article', { name: /のコメント .* #1$/ });
