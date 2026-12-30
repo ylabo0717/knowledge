@@ -53,6 +53,9 @@ const EMBEDDING_RUN_MINUTES = 10;
 /** 推論サーバーが動いているかを確かめる短い入力 */
 const PROBE = `${EMBEDDING_DOCUMENT_PREFIX}確認`;
 
+/** 作り終える前にプロセスが止まったときに残る、失敗の分類 */
+const INTERRUPTED = 'INTERRUPTED';
+
 /** 1 回のジョブの結果 */
 export interface EmbeddingRun {
   /** 埋め込みを作り終えて、予約を消したノートの数 */
@@ -73,6 +76,9 @@ export interface EmbeddingRun {
  *   （続けても同じく失敗するので、時間の上限を何度も待たない）
  * - 通ればそのノートだけの失敗として数え、間をあけて試し直す（続けて失敗したら隔離する）。ほかのノートは作り続ける
  *
+ * 取りかかる前に、失敗として記録しておく。メモリー不足などでプロセスごと止まると、エラーを受け取って数えることができず、
+ * 起動のたびに同じノートで止まり続けるため。作り終えれば予約ごと消える
+ *
  * 推論サーバーのモデルが設定と違えば、何も送らず、世代も作り始めずにエラーを投げる。作っている間に設定が変わったら、そこでこの回を終える（次の回に
  * 新しい設定で続ける。前の設定の世代は作り終えたと記録しない）
  */
@@ -90,20 +96,21 @@ export async function embedPendingNotes(
   for (const reservation of pending) {
     if (deps.stopping?.aborted || deps.clock.now().getTime() >= deadline) break;
     if ((await deps.source?.isCurrent()) === false) return run;
+    const failureOf = (reason: string, now: Date) => {
+      const attempts = reservation.attempts + 1;
+      return { attempts, reason, nextAttemptAt: nextEmbeddingAt(attempts, now) };
+    };
+    const begunAt = deps.clock.now();
+    await deps.semantic.fail(reservation, failureOf(INTERRUPTED, begunAt), begunAt);
     try {
       await embedNote(deps, generation.id, reservation.noteId);
     } catch (error) {
       if (!(await inferenceWorks(deps.embedder))) {
-        await deps.semantic.postpone(reservation);
+        await deps.semantic.postpone(reservation, deps.clock.now());
         throw error;
       }
       const now = deps.clock.now();
-      const attempts = reservation.attempts + 1;
-      const failure = {
-        attempts,
-        reason: failureReason(error),
-        nextAttemptAt: nextEmbeddingAt(attempts, now),
-      };
+      const failure = failureOf(failureReason(error), now);
       if (await deps.semantic.fail(reservation, failure, now)) {
         run.failed.push({ noteId: reservation.noteId, ...failure });
       }

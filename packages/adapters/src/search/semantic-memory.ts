@@ -1,6 +1,6 @@
 import {
   type AttachmentSemanticChunk,
-  chunkHasIdentifiers,
+  chunkIdentifierMatcher,
   type EmbeddingGeneration,
   type EmbeddingReservation,
   type FailedEmbedding,
@@ -77,6 +77,7 @@ export class MemorySemanticIndex implements SemanticIndex {
         noteId,
         ticket,
         attempts: failure?.attempts ?? 0,
+        reason: failure?.reason ?? null,
       }));
   }
 
@@ -84,9 +85,12 @@ export class MemorySemanticIndex implements SemanticIndex {
     if (this.unchanged(reservation)) this.reservations.delete(reservation.noteId);
   }
 
-  async postpone(reservation: EmbeddingReservation): Promise<void> {
+  async postpone(reservation: EmbeddingReservation, at: Date): Promise<void> {
     const stored = this.unchanged(reservation);
-    if (stored) stored.ticket = ++this.ticket;
+    if (!stored) return;
+    const { attempts, reason } = reservation;
+    stored.ticket = ++this.ticket;
+    stored.failure = reason === null ? null : { attempts, reason, nextAttemptAt: at };
   }
 
   async fail(
@@ -237,13 +241,10 @@ export class MemorySemanticIndex implements SemanticIndex {
         continue;
       }
       // ノートごとに一番近い節（同じ近さなら番号の小さい節）。類似度の下限と識別子は、節を選ぶ前に確かめる
+      const hasEvery = chunkIdentifierMatcher(document, q.identifiers ?? []);
       const best = stored.chunks
         .map((chunk) => ({ chunk, similarity: similarityOf(chunk.embedding, q.vector) }))
-        .filter(
-          ({ chunk, similarity }) =>
-            similarity >= q.minSimilarity &&
-            chunkHasIdentifiers(document, chunk, q.identifiers ?? []),
-        )
+        .filter(({ chunk, similarity }) => similarity >= q.minSimilarity && hasEvery(chunk))
         .toSorted((a, b) => b.similarity - a.similarity || a.chunk.index - b.chunk.index)[0];
       if (best === undefined) continue;
       // ノートごとに 1 つ。添付ファイルの節のほうが近ければそちらを残す

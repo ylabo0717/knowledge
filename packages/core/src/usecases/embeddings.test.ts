@@ -88,13 +88,20 @@ function setup(
         .filter(([, r]) => !isQuarantined(r) && (r.failed?.nextAttemptAt ?? now) <= now)
         .sort(([, a], [, b]) => a.ticket - b.ticket)
         .slice(0, limit)
-        .map(([noteId, r]) => ({ noteId, ticket: r.ticket, attempts: r.failed?.attempts ?? 0 })),
+        .map(([noteId, r]) => ({
+          noteId,
+          ticket: r.ticket,
+          attempts: r.failed?.attempts ?? 0,
+          reason: r.failed?.reason ?? null,
+        })),
     release: async (r) => {
       if (reservations.get(r.noteId)?.ticket === r.ticket) reservations.delete(r.noteId);
     },
-    postpone: async (r) => {
-      const reservation = reservations.get(r.noteId);
-      if (reservation?.ticket === r.ticket) reservation.ticket = ++ticket;
+    postpone: async ({ noteId, ticket: taken, attempts, reason }, nextAttemptAt) => {
+      const reservation = reservations.get(noteId);
+      if (reservation?.ticket !== taken) return;
+      reservation.ticket = ++ticket;
+      reservation.failed = reason === null ? null : { attempts, reason, nextAttemptAt };
     },
     fail: async (r, failed) => {
       const reservation = reservations.get(r.noteId);
@@ -248,8 +255,8 @@ describe('embedPendingNotes', () => {
     expect(s.finished).toEqual([]);
     // 推論サーバーを落とすノートがあってもほかのノートが進むよう、後ろに回す
     expect(await s.deps.semantic.pending(10, at)).toEqual([
-      { noteId: 'n-2', ticket: expect.any(Number), attempts: 0 },
-      { noteId: 'n-1', ticket: expect.any(Number), attempts: 0 },
+      { noteId: 'n-2', ticket: expect.any(Number), attempts: 0, reason: null },
+      { noteId: 'n-1', ticket: expect.any(Number), attempts: 0, reason: null },
     ]);
 
     // 直れば、次の回に続きから作る
@@ -278,6 +285,34 @@ describe('embedPendingNotes', () => {
       { attempts: 2, nextAttemptAt: minutesLater(3) },
     ]);
     expect(s.finished).toEqual([]);
+  });
+
+  it('プロセスごと止まるノートは、起動し直すたびに 1 回の失敗と数え、続けば隔離する。ほかのノートは作る', async () => {
+    const s = setup([noteWith('n-crash'), noteWith('n-1')]);
+    /** 作っている途中でプロセスが止まる。止まると、あとの処理は何も動かない */
+    let crash = () => {};
+    s.hooks.onEmbed = async (inputs) => {
+      if (!inputs.join('').includes('n-crash')) return;
+      crash();
+      await new Promise<never>(() => {});
+    };
+    const runUntilCrash = () =>
+      new Promise<string>((resolve) => {
+        crash = () => resolve('止まった');
+        void embedPendingNotes(s.deps).then(() => resolve('終わった'));
+      });
+    const outcomes: string[] = [];
+    for (let minute = 0; minute < 40; minute++) {
+      s.time.now = minutesLater(minute);
+      outcomes.push(await runUntilCrash());
+    }
+    expect(outcomes.filter((o) => o === '止まった')).toHaveLength(5);
+    expect(s.reservations.get('n-crash')?.failed).toMatchObject({
+      attempts: 5,
+      reason: 'INTERRUPTED',
+      nextAttemptAt: null,
+    });
+    expect([...s.chunks.keys()]).toEqual([`n-1/${generation}`]);
   });
 
   it('失敗した埋め込みのあいだに予約し直していれば、失敗に記録せず、失敗したノートとしても返さない', async () => {

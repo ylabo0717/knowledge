@@ -1,6 +1,6 @@
 import {
   type AttachmentSemanticChunk,
-  chunkHasIdentifiers,
+  chunkIdentifierMatcher,
   type EmbeddingGeneration,
   type EmbeddingReservation,
   type FailedEmbedding,
@@ -88,7 +88,12 @@ export class PostgresSemanticIndex implements SemanticIndex {
 
   async pending(limit: number, now: Date): Promise<EmbeddingReservation[]> {
     return this.db
-      .select({ noteId: pending.noteId, ticket: pending.ticket, attempts: pending.attempts })
+      .select({
+        noteId: pending.noteId,
+        ticket: pending.ticket,
+        attempts: pending.attempts,
+        reason: pending.lastError,
+      })
       .from(pending)
       .where(
         and(notQuarantined, or(isNull(pending.nextAttemptAt), lte(pending.nextAttemptAt, now))),
@@ -101,8 +106,16 @@ export class PostgresSemanticIndex implements SemanticIndex {
     await this.db.delete(pending).where(sameTicket(reservation));
   }
 
-  async postpone(reservation: EmbeddingReservation): Promise<void> {
-    await this.db.update(pending).set({ ticket: nextTicket }).where(sameTicket(reservation));
+  async postpone(reservation: EmbeddingReservation, at: Date): Promise<void> {
+    const { attempts, reason } = reservation;
+    await this.db
+      .update(pending)
+      .set({
+        ...untried,
+        ticket: nextTicket,
+        ...(reason !== null && { attempts, lastError: reason, nextAttemptAt: at }),
+      })
+      .where(sameTicket(reservation));
   }
 
   async fail(
@@ -542,7 +555,7 @@ export class PostgresSemanticIndex implements SemanticIndex {
    * 候補を絞ってから ~* で確かめる）、その節を 1 つの文で近い順に読む（距離を計算して並べるのは 1 回だけで、読む間に索引が
    * 書き換わっても読み飛ばさない）。節の行は位置と距離だけで、埋め込みも本文も含まない。距離の計算は識別子のない意味検索と同じく
    * 絞り込んだ節のすべてに対して行う（約 1 万ノートまでは総当たりで足りる見込み。超えたら、近似の索引（HNSW）の速さと取りこぼしを比べて入れる）。節を作った版の題・本文・見出しは、近い順に要るノートの分だけを
-   * 上限の数ずつ読み、中核の chunkHasIdentifiers で節ごとに確かめ、上限のノートがそろったらやめる（上限を切る前に絞る）。
+   * 上限の数ずつ読み、中核の chunkIdentifierMatcher で節ごとに確かめ、上限のノートがそろったらやめる（上限を切る前に絞る）。
    * 2 つの読み出しの間に索引が書き換わったノートは、節の版と合わないので使わない
    */
   private async nearestWithIdentifiers(
@@ -569,7 +582,10 @@ export class PostgresSemanticIndex implements SemanticIndex {
       .where(this.chunkFilter(q, distance, ...containing))
       .orderBy(distance, chunks.noteId, chunks.idx);
     /** 読んだノートの題・本文・見出し。読んだあとに索引から消えたノートは入らない */
-    const documents = new Map<string, IndexedDocument>();
+    const documents = new Map<
+      string,
+      IndexedDocument & { hasEvery: ReturnType<typeof chunkIdentifierMatcher> }
+    >();
     const read = new Set<string>();
     const hits = new Map<string, SemanticHit>();
     for (const [i, { noteId, revision, distance: d, ...chunk }] of candidates.entries()) {
@@ -585,11 +601,12 @@ export class PostgresSemanticIndex implements SemanticIndex {
           unread.push(id);
         }
         for (const { noteId: id, ...document } of await this.documentsOf(unread)) {
-          documents.set(id, document);
+          const hasEvery = chunkIdentifierMatcher(document, identifiers);
+          documents.set(id, { ...document, hasEvery });
         }
       }
       const document = documents.get(noteId);
-      if (document?.revision !== revision || !chunkHasIdentifiers(document, chunk, identifiers)) {
+      if (document?.revision !== revision || !document.hasEvery(chunk)) {
         continue;
       }
       const { body, headings } = document;

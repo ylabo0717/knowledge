@@ -1582,6 +1582,8 @@ export interface EmbeddingReservation {
   ticket: number;
   /** 続けて失敗した回数。まだ失敗していなければ 0 */
   attempts: number;
+  /** 最後の失敗の分類（FailedEmbedding の reason）。まだ失敗していなければ null */
+  reason: string | null;
 }
 
 /** 埋め込みに失敗し、まだ作り終えていないノート */
@@ -1619,7 +1621,7 @@ export interface SemanticQuery extends SearchFilter {
   minSimilarity: number;
   /**
    * 渡せば、題か本文にどの識別子も識別子全体で含むノート（全文検索と同じく、見出しは本文の行で見る）の、埋め込んだ文字
-   * （題・見出しの階層・節の本文）にどの識別子も識別子全体で含む節だけを使う（中核の chunkHasIdentifiers）。
+   * （題・見出しの階層・節の本文）にどの識別子も識別子全体で含む節だけを使う（中核の chunkIdentifierMatcher）。
    * 同じノートのほかの節にあるだけの識別子では使わない。上限を切る前に絞る
    */
   identifiers?: string[];
@@ -1669,8 +1671,11 @@ export interface SemanticIndex {
   pending(limit: number, now: Date): Promise<EmbeddingReservation[]>;
   /** 予約を消す。取り出したあとに予約し直していれば（ticket が違えば）消さない */
   release(reservation: EmbeddingReservation): Promise<void>;
-  /** 失敗を数えずに、予約を後ろに回す（ticket を新しくする）。取り出したあとに予約し直していれば何もしない */
-  postpone(reservation: EmbeddingReservation): Promise<void>;
+  /**
+   * 失敗を数えずに、予約を後ろに回す（ticket を新しくする）。失敗の記録は取り出したときのものに戻し、at から試せるようにする。
+   * 取り出したあとに予約し直していれば何もしない
+   */
+  postpone(reservation: EmbeddingReservation, at: Date): Promise<void>;
   /** 失敗を記録する。nextAttemptAt が null なら隔離する。取り出したあとに予約し直していれば何もせず false を返す */
   fail(
     reservation: EmbeddingReservation,

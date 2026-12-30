@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONNECTION_CODES_MAX, connectionReasons, mentionsIn } from './connection.js';
+import { CONNECTION_CODES_MAX, connectionReasonsFrom, mentionsIn } from './connection.js';
 
 /** 本文全体での言及を、題の候補とコードの文字だけにする */
 const mentioned = (body: string) => {
@@ -54,18 +54,16 @@ describe('mentionsIn の、かぎ括弧の中の文字', () => {
   });
 });
 
-describe('connectionReasons の根拠の文', () => {
+describe('connectionReasonsFrom の根拠の文', () => {
   it.each([
     ['前に「 **重要**」と *書いた*', '前に「 **重要**」と 書いた'],
     ['前に「**重要**」と *書いた*', '前に「**重要**」と 書いた'],
   ])('%s は、題に入っている記号だけを残す', (body, expected) => {
     const published = (id: string, text: string) => ({ id, revision: 1, body: text, headings: [] });
-    const [reason] = connectionReasons(
+    const [reason] = connectionReasonsFrom(
       published('a', body),
       mentionsIn(body, { start: 0, end: body.length }),
-      { ...published('b', ''), title: '**重要**' },
-      false,
-    );
+    )({ ...published('b', ''), title: '**重要**' }, false);
     expect(reason?.evidence?.text).toBe(expected);
   });
 });

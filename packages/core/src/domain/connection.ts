@@ -4,7 +4,7 @@
  */
 
 import { errorCodesIn } from './identifier.js';
-import { type BodyRange, hiddenRanges, markupOf } from './markup.js';
+import { type BodyRange, hiddenRanges, type Markup, markupOf } from './markup.js';
 import {
   type Backlink,
   type LinkContext,
@@ -87,14 +87,21 @@ function headingAt({ headings }: PublishedText, at: number): LinkContext['headin
   return heading === undefined ? null : { text: heading.text, anchor: heading.anchor };
 }
 
-/** 本文の at から後ろに最初に出る text（題か識別子）のまわり。題の at は、題の前のかぎ括弧の位置 */
-const evidenceAt = (note: PublishedText, at: number, text: string): ConnectionEvidence => {
-  const start = note.body.indexOf(text, at);
-  return {
-    noteId: note.id,
-    revision: note.revision,
-    heading: headingAt(note, start),
-    text: lineExcerptAt(note.body, [{ start, end: start + text.length }], markupOf(note.body)),
+/**
+ * 本文の at から後ろに最初に出る text（題か識別子）のまわりを返す関数。題の at は、題の前のかぎ括弧の位置。
+ * 1 つの本文から根拠をいくつも取り出すので、記号の読み取り（本文の長さに比例する）は初めて使うときの 1 度だけにする
+ */
+const evidenceIn = (note: PublishedText) => {
+  let markup: Markup | undefined;
+  return (at: number, text: string): ConnectionEvidence => {
+    markup ??= markupOf(note.body);
+    const start = note.body.indexOf(text, at);
+    return {
+      noteId: note.id,
+      revision: note.revision,
+      heading: headingAt(note, start),
+      text: lineExcerptAt(note.body, [{ start, end: start + text.length }], markup),
+    };
   };
 };
 
@@ -283,40 +290,43 @@ function rankOf(
 }
 
 /**
- * 候補 target を挙げた理由。title_mention、same_identifier（起点に出た順）の順。sameTitle は、読む人に並ぶ同じ題のノートがほかにもあるか。
- * 題も本文も同じ版のものを渡す。読む画面に出るところに理由がなければ空
+ * 起点 source の候補 target を挙げた理由を返す関数。title_mention、same_identifier（起点に出た順）の順。sameTitle は、読む人に並ぶ
+ * 同じ題のノートがほかにもあるか。題も本文も同じ版のものを渡す。読む画面に出るところに理由がなければ空。
+ * 起点の本文は候補ごとに読み直さない
  */
-export function connectionReasons(
+export function connectionReasonsFrom(
   source: PublishedText,
   { titles, codes }: ConnectionMentions,
-  target: PublishedText & { title: string },
-  sameTitle: boolean,
-): ConnectionReason[] {
-  const mentionedAt = titles.get(target.title);
-  const inTitle = firstCodes(target.title);
-  const inBody = firstCodes(visibleText(target.body));
-  return [
-    ...(mentionedAt === undefined
-      ? []
-      : [
+): (target: PublishedText & { title: string }, sameTitle: boolean) => ConnectionReason[] {
+  const inSource = evidenceIn(source);
+  return (target, sameTitle) => {
+    const inTarget = evidenceIn(target);
+    const mentionedAt = titles.get(target.title);
+    const titleCodes = firstCodes(target.title);
+    const bodyCodes = firstCodes(visibleText(target.body));
+    return [
+      ...(mentionedAt === undefined
+        ? []
+        : [
+            {
+              kind: 'title_mention',
+              sameTitle,
+              evidence: inSource(mentionedAt, target.title),
+            } as const,
+          ]),
+      ...codes.flatMap((code): ConnectionReason[] => {
+        const key = codeKey(code.text);
+        const found = bodyCodes.get(key);
+        if (found === undefined && !titleCodes.has(key)) return [];
+        return [
           {
-            kind: 'title_mention',
-            sameTitle,
-            evidence: evidenceAt(source, mentionedAt, target.title),
-          } as const,
-        ]),
-    ...codes.flatMap((code): ConnectionReason[] => {
-      const key = codeKey(code.text);
-      const found = inBody.get(key);
-      if (found === undefined && !inTitle.has(key)) return [];
-      return [
-        {
-          kind: 'same_identifier',
-          identifier: code.text,
-          evidence: evidenceAt(source, code.at, code.text),
-          targetEvidence: found === undefined ? null : evidenceAt(target, found.at, found.text),
-        },
-      ];
-    }),
-  ];
+            kind: 'same_identifier',
+            identifier: code.text,
+            evidence: inSource(code.at, code.text),
+            targetEvidence: found === undefined ? null : inTarget(found.at, found.text),
+          },
+        ];
+      }),
+    ];
+  };
 }

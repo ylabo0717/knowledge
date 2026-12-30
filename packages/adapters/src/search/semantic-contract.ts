@@ -576,13 +576,13 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
 
       // 取り出したあとに b を予約し直すと、b は a より後ろのまま、ticket が新しくなる
       await f.index.reserve(b, at);
-      await f.index.release(takenA ?? { noteId: a, ticket: 0, attempts: 0 });
-      await f.index.release(takenB ?? { noteId: b, ticket: 0, attempts: 0 });
+      await f.index.release(takenA ?? { noteId: a, ticket: 0, attempts: 0, reason: null });
+      await f.index.release(takenB ?? { noteId: b, ticket: 0, attempts: 0, reason: null });
       const [left] = await mine();
       expect((await mine()).map((r) => r.noteId)).toEqual([b]);
       expect(left?.ticket).toBeGreaterThan(takenB?.ticket ?? 0);
 
-      await f.index.release(left ?? { noteId: b, ticket: 0, attempts: 0 });
+      await f.index.release(left ?? { noteId: b, ticket: 0, attempts: 0, reason: null });
       expect(await mine()).toEqual([]);
     });
 
@@ -614,7 +614,7 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
       expect(await f.index.beginGeneration(generation, at)).toEqual({ builtAt: null });
       const reservation = await isPending();
       expect(reservation).toBeDefined();
-      await f.index.release(reservation ?? { noteId: a, ticket: 0, attempts: 0 });
+      await f.index.release(reservation ?? { noteId: a, ticket: 0, attempts: 0, reason: null });
 
       expect(await f.index.beginGeneration(generation, at)).toEqual({ builtAt: null });
       expect(await isPending()).toBeUndefined();
@@ -743,17 +743,23 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
       await releaseAll(f);
     });
 
-    it('postpone は予約を後ろに回し、失敗した回数は変えない', async () => {
+    it('postpone は予約を後ろに回し、失敗の記録を取り出したときのものに戻す', async () => {
       const f = await create();
       const first = await reserveOnly(f);
       const second = crypto.randomUUID();
       await f.index.reserve(second, at);
       const failure = { attempts: 2, reason: 'Error', nextAttemptAt: at };
       await f.index.fail(first, failure, at);
-      await f.index.postpone(first);
-      expect(await f.index.pending(10, at)).toMatchObject([
-        { noteId: second, attempts: 0 },
-        { noteId: first.noteId, attempts: 2 },
+      const [taken, untried] = await f.index.pending(10, at);
+      if (taken === undefined || untried === undefined) throw new Error('予約がない');
+      // 取りかかる前に書いた失敗（隔離も）は、取り出したときの記録に戻す
+      const begun = { attempts: 5, reason: 'INTERRUPTED', nextAttemptAt: null };
+      for (const r of [taken, untried]) await f.index.fail(r, begun, at);
+      await f.index.postpone(untried, minutesLater(1));
+      await f.index.postpone(taken, minutesLater(1));
+      expect(await f.index.pending(10, minutesLater(1))).toMatchObject([
+        { noteId: second, attempts: 0, reason: null },
+        { noteId: first.noteId, attempts: 2, reason: 'Error' },
       ]);
       await releaseAll(f);
     });

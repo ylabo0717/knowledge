@@ -33,10 +33,10 @@ export interface EmbeddingGeneration {
  * 埋め込む文字の書式の版。プレフィックスや、題・見出しの階層・本文のつなぎ方を変えたら上げる（すべてのノートを作り直す）。
  * プレフィックスは ruri-v3 の決まり（文書に「検索文書: 」、検索語に「検索クエリ: 」を 1 回だけ付ける）
  */
-export const EMBEDDING_INPUT_FORMAT = 1;
+export const EMBEDDING_INPUT_FORMAT = 2;
 
 /** 節の分け方の版。ノートか添付ファイルの分け方や長さの上限を変えたら上げる（どちらもすべて作り直す） */
-export const EMBEDDING_CHUNKING = 1;
+export const EMBEDDING_CHUNKING = 2;
 
 /** 文書として埋め込む文字の先頭に付けるもの（ruri-v3 の文書のプレフィックス） */
 export const EMBEDDING_DOCUMENT_PREFIX = '検索文書: ';
@@ -52,6 +52,12 @@ export const embeddingQueryText = (q: string): string => `${EMBEDDING_QUERY_PREF
  * ruri-v3 の分かち書きでおよそ 350〜480 トークン。ほかの長さと比べた結果は .claude/skills/verify-knowledge/features/semantic-index.md の「本物のモデル」
  */
 export const EMBEDDING_CHUNK_MAX_LENGTH = 800;
+
+/**
+ * 1 つのノートから意味検索の索引に入れる節の数の上限。超えた分は埋め込まず、全文検索だけで見つける。
+ * 節の長さの上限まで書いた 160 万文字に当たり、短い節を大量に並べた本文だけが届く
+ */
+export const EMBEDDING_CHUNKS_MAX = 2000;
 
 /** 意味検索の索引に入れる、公開中の版の 1 つの節 */
 export interface EmbeddingChunk {
@@ -122,8 +128,14 @@ export function initialBuildState(build: InitialBuild): InitialBuildState {
  */
 export const ATTACHMENT_CHUNK_MAX_LENGTH = 300;
 
-/** 節に添える親の見出しの長さの上限。本文を見出しにしたファイルでも、節ごとに長い文字を繰り返さない */
-const ANCESTOR_MAX_LENGTH = 100;
+/** 節に添える見出しの長さの上限。本文を見出しにしたノートやファイルでも、節ごとに長い文字を繰り返さない */
+export const ANCESTOR_MAX_LENGTH = 100;
+
+/** 節に添える見出し。識別子の途中では切らない（切ると、ERR_420 の見出しが ERR_42 に一致してしまう） */
+const ancestorText = (text: string): string =>
+  text.length <= ANCESTOR_MAX_LENGTH
+    ? text
+    : text.slice(0, beforePair(text, beforeIdentifier(text, 0, ANCESTOR_MAX_LENGTH)));
 
 /** 1 つの添付ファイルから意味検索の索引に入れる節の数の上限。超えた分は埋め込まず、全文検索だけで見つける */
 export const ATTACHMENT_CHUNKS_MAX = 200;
@@ -188,7 +200,7 @@ export function attachmentChunks({
     while ((ancestors.at(-1)?.depth ?? 0) >= heading.depth) ancestors.pop();
     ancestors.push(heading);
     add(
-      ancestors.map((h) => h.text.slice(0, beforePair(h.text, ANCESTOR_MAX_LENGTH))),
+      ancestors.map((h) => ancestorText(h.text)),
       { start: heading.offset, end: headings[i + 1]?.offset ?? text.length },
     );
   }
@@ -205,7 +217,8 @@ interface Range {
  * 公開中の版を、意味検索の節に分ける。headings は公開中の版の見出し（ルートの見出しだけで、原文の位置付き）。
  * 最初の見出しより前の書き出しと、見出しごとに次の見出しの前までを 1 つの節にし、見出しの行は本文から除いて見出しの階層に入れる。
  * 見出しのない本文は全体が 1 つの節になる。空白だけの節は作らない（見出しだけの節の見出しは、子の節の階層に残る）。
- * EMBEDDING_CHUNK_MAX_LENGTH より長い節は段落（空行）の境で分け、1 つの段落が上限より長ければ上限ごとに切る
+ * EMBEDDING_CHUNK_MAX_LENGTH より長い節は段落（空行）の境で分け、1 つの段落が上限より長ければ上限ごとに切る。
+ * 先頭から EMBEDDING_CHUNKS_MAX 個までを返す
  */
 export function embeddingChunks(published: {
   title: string;
@@ -224,14 +237,17 @@ export function embeddingChunks(published: {
     const end = headings[i + 1]?.offset ?? body.length;
     sections.push({
       anchor: heading.anchor,
-      path: ancestors.map((h) => h.text.trim()).filter((text) => text !== ''),
+      path: ancestors.map((h) => ancestorText(h.text.trim())).filter((text) => text !== ''),
       range: { start: Math.min(afterHeading(body, heading.offset), end), end },
     });
   });
   const title = published.title.trim();
-  return sections
-    .flatMap(({ anchor, path, range }) =>
-      pieces(body, trimmed(body, range), EMBEDDING_CHUNK_MAX_LENGTH, cut).map((piece) => ({
+  const chunks: EmbeddingChunk[] = [];
+  for (const { anchor, path, range } of sections) {
+    for (const piece of pieces(body, trimmed(body, range), EMBEDDING_CHUNK_MAX_LENGTH, cut)) {
+      if (chunks.length === EMBEDDING_CHUNKS_MAX) return chunks;
+      chunks.push({
+        index: chunks.length,
         anchor,
         ...piece,
         text: [
@@ -239,40 +255,46 @@ export function embeddingChunks(published: {
           ...(path.length === 0 ? [] : [path.join(' > ')]),
           body.slice(piece.start, piece.end),
         ].join('\n'),
-      })),
-    )
-    .map((chunk, index) => ({ index, ...chunk }));
+      });
+    }
+  }
+  return chunks;
 }
 
 /**
  * 公開中の版の節（chunk。その版の原文の範囲）の埋め込んだ文字（題・見出しの階層・節の本文）に、どの識別子も識別子全体で
- * 含むか（identifier.ts）。おすすめの検索で、識別子を含む節だけを意味検索の根拠にする（同じノートのほかの節にある識別子は使わない）。
+ * 含むか（identifier.ts）を答える関数を返す。おすすめの検索で、識別子を含む節だけを意味検索の根拠にする（同じノートのほかの節にある
+ * 識別子は使わない）。1 つのノートの節を何度も確かめるので、節に分けるのと識別子を探すのは 1 度だけにする。
  * 節の本文は、本文全体の中で識別子全体として一致したところが節の範囲に収まるかで確かめる（長い節を上限で切った境目が識別子の
  * 途中にあっても、ERR_420 の ERR_42 までを ERR_42 と読まない。境目をまたぐ識別子は、どちらの節にもないとみなす）。
  * 範囲がその版の節のどれとも合わなければ false
  */
-export function chunkHasIdentifiers(
+export function chunkIdentifierMatcher(
   published: { title: string; body: string; headings: readonly NoteHeading[] },
-  chunk: { start: number; end: number },
   identifiers: readonly string[],
-): boolean {
-  if (identifiers.length === 0) return true;
-  const embedded = embeddingChunks(published).find(
-    (c) => c.start === chunk.start && c.end === chunk.end,
-  );
-  if (embedded === undefined) return false;
-  const { start, end } = embedded;
-  /** 埋め込んだ文字のうち、節の本文より前（プレフィックス・題・見出しの階層） */
-  const head = embedded.text.slice(0, embedded.text.length - (end - start));
-  return identifiers.every((identifier) => {
-    if (hasIdentifiers(head, [identifier])) return true;
-    const pattern = new RegExp(wholeTermPattern(identifier), 'giu');
-    for (const match of published.body.matchAll(pattern)) {
-      if (match.index >= end) break;
-      if (match.index >= start && match.index + match[0].length <= end) return true;
-    }
-    return false;
-  });
+): (chunk: { start: number; end: number }) => boolean {
+  if (identifiers.length === 0) return () => true;
+  const matching = new Map<number, number>();
+  /** 識別子ごとの、本文で一致したところ（出た順）と、次に見るところ。節も出た順なので、先頭から見送る */
+  const found = identifiers.map((identifier) => ({
+    identifier,
+    at: Array.from(
+      published.body.matchAll(new RegExp(wholeTermPattern(identifier), 'giu')),
+      (match) => ({ start: match.index, end: match.index + match[0].length }),
+    ),
+    next: 0,
+  }));
+  for (const { start, end, text } of embeddingChunks(published)) {
+    /** 埋め込んだ文字のうち、節の本文より前（プレフィックス・題・見出しの階層） */
+    const head = text.slice(0, text.length - (end - start));
+    const inChunk = found.map((f) => {
+      while ((f.at[f.next]?.start ?? end) < start) f.next++;
+      const match = f.at[f.next];
+      return (match !== undefined && match.end <= end) || hasIdentifiers(head, [f.identifier]);
+    });
+    if (inChunk.every(Boolean)) matching.set(start, end);
+  }
+  return ({ start, end }) => matching.get(start) === end;
 }
 
 /** 見出しの行（下線の見出しなら下線の行も）の次の位置 */
