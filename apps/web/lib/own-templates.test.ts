@@ -30,7 +30,10 @@ describe('自分のひな形の候補（ownTemplateSource）', () => {
     const result = await complete(api, '段落\n/«»');
     expect(result).toMatchObject({ from: 3, to: 4, filter: false });
     expect(labels(result)).toEqual(['ひな形：議事録', 'ひな形：日報']);
-    expect(list).toHaveBeenCalledWith({ tag: 'ひな形', limit: 100 });
+    expect(list).toHaveBeenCalledWith(
+      { tag: 'ひな形', limit: 100 },
+      { signal: expect.any(AbortSignal) },
+    );
   });
 
   it('打った文字を題か「ひな形」の読み・英語に含むものに絞る', async () => {
@@ -87,12 +90,36 @@ describe('自分のひな形の候補（ownTemplateSource）', () => {
     expect(await complete(api, '/表«»')).toBeNull();
   });
 
-  it('挿入の候補を開かない所では読まない。読めなければ候補を出さない', async () => {
+  it('挿入の候補を開かない所では読まない。読めなければ作成ではなく再試行を出す', async () => {
     const { api, list } = apiWith([minutes]);
     expect(await complete(api, 'https://example.com/«»')).toBeNull();
     expect(list).not.toHaveBeenCalled();
     list.mockRejectedValueOnce(new Error('届かない'));
-    expect(await complete(api, '/«»')).toBeNull();
+    expect(labels(await complete(api, '/«»'))).toEqual([
+      '自分のひな形を読み込めませんでした。再試行',
+    ]);
+  });
+
+  it('ひな形107件のうち101件目を題で探す。絞り込む前は最初の100件だけを読む', async () => {
+    const { api, list } = apiWith([]);
+    const first = await apiWith(
+      Array.from({ length: 100 }, (_, i) => ({
+        id: String(i),
+        title: `見積様式${i}`,
+      })),
+    ).list();
+    const rest = await apiWith(
+      Array.from({ length: 7 }, (_, i) => ({
+        id: String(100 + i),
+        title: i === 0 ? '離島見積' : `見積様式${100 + i}`,
+      })),
+    ).list();
+    const page = { ...first, nextCursor: '次' };
+    list.mockResolvedValueOnce(page).mockResolvedValueOnce(page).mockResolvedValueOnce(rest);
+    expect(labels(await complete(api, '/«»'))).toHaveLength(100);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(labels(await complete(api, '/離島見積«»'))).toEqual(['ひな形：離島見積']);
+    expect(list).toHaveBeenCalledTimes(3);
   });
 });
 

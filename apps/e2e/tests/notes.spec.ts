@@ -603,6 +603,29 @@ test('公開したノートを、ほかの人が検索で見つけて開ける',
   await expect(reader.getByRole('article')).toContainText('検索で見つけてほしい本文です。');
 });
 
+test('自分のひな形だけを読み直す間も、標準の候補と入力を残す', async ({ writer }) => {
+  await published(writer, { title: '離島見積', tags: ['ひな形'], markdown: '船賃' });
+  await writer.goto('/notes/new');
+  const editor = writer.getByRole('textbox', { name: '本文' });
+  await editor.click();
+  await writer.route(
+    (url) => url.pathname.endsWith('/me/notes') && url.searchParams.get('tag') === 'ひな形',
+    (route) => route.abort(),
+    { times: 1 },
+  );
+  await writer.keyboard.insertText('/ひな形');
+  const retry = writer.getByRole('option', { name: /自分のひな形を読み込めませんでした.*再試行/ });
+  await expect(retry).toBeVisible();
+  await expect(writer.getByRole('option', { name: /ひな形：入門・解説/ })).toBeVisible();
+  await retry.click();
+  const choice = writer.getByRole('option', { name: /ひな形：離島見積/ });
+  await expect(choice).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await expect(editor).toHaveText('/ひな形');
+  await choice.click();
+  await expect(editor).toHaveText('船賃');
+});
+
 test('狭い画面でも同じ題のひな形を案件と金額で見分け、未公開の下書きを選べる', async ({
   writer,
 }) => {

@@ -1711,6 +1711,7 @@
       "draft": "下書きを挿入",
       "changedDraft": "下書きを挿入（{visibility, select, private {確定していない変更あり} restricted {変更あり} other {未公開の変更あり}}）",
       "updated": "{date} 更新",
+      "retry": "自分のひな形を読み込めませんでした。再試行",
       "create": "自分のひな形を作成",
       "createDetail": "タグ「{tag}」のノート",
       "changed": "候補を表示した後に「{title}」が変わったため、挿入しませんでした。候補を開き直して選び直してください。",

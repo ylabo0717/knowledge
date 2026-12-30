@@ -1,5 +1,9 @@
+import { CompletionContext } from '@codemirror/autocomplete';
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { pick } from './testing/pick-template';
+import { jaNoteWords, wordsIn } from '../i18n/testing';
+import { ownTemplateSource } from './own-templates';
+import { stateOf } from './testing/marked-state';
+import { apiWith, pick } from './testing/pick-template';
 
 const selected = { id: 't-1', title: '記号見本', version: 0, tags: ['研修', 'ひな形'] };
 const replies = [
@@ -209,6 +213,131 @@ oracleProperty({
             案内: '下書きを挿入 · A社 · 2026/12/01 9:00 JST 更新\n見積は60万円',
           },
         })),
+    },
+  ],
+});
+
+const retry = '自分のひな形を読み込めませんでした。再試行';
+const recent = Array.from({ length: 100 }, (_, i) => ({ id: String(i), title: `見積${i}` }));
+const titles = recent.map(({ title }) => `ひな形：${title}`);
+const first = [
+  { id: 'a', title: '見積書' },
+  { id: 'self', title: '自分の見積' },
+];
+const second = [
+  { id: 'b', title: '離島見積' },
+  { id: 'c', title: '議事録' },
+];
+const searches = [
+  { name: '未登録', query: '', pages: [[]], requests: 1, labels: ['自分のひな形を作成'] },
+  { name: '該当なし', query: '見積', pages: [[]], requests: 1, labels: null },
+  { name: '先頭で失敗', query: 'ひな形', pages: [null], requests: 1, labels: [retry] },
+  {
+    name: '途中で失敗',
+    query: '見積',
+    pages: [first, null],
+    requests: 2,
+    labels: ['ひな形：見積書', retry],
+  },
+  {
+    name: '部分一致',
+    query: '見積',
+    pages: [first, second],
+    requests: 2,
+    labels: ['ひな形：見積書', 'ひな形：離島見積'],
+  },
+  {
+    name: '絞り込み前',
+    query: '',
+    pages: [first, second],
+    requests: 1,
+    labels: ['ひな形：見積書'],
+  },
+  { name: '上限', query: '見積', pages: [recent, second], requests: 1, labels: titles },
+  {
+    name: '途中で上限',
+    query: '見積',
+    pages: [first, recent],
+    requests: 2,
+    labels: ['ひな形：見積書', ...titles.slice(0, 99)],
+  },
+];
+oracleProperty({
+  id: 'template-pages',
+  owns: ['lib/own-templates.ts#ownTemplateSource'],
+  law: {
+    statement:
+      '入力は送らずに編集中の原稿を除いたひな形を最大100件まで探す。未登録なら作成、失敗なら再試行を案内し、入力変更後は古い通信を中止する。',
+    authority:
+      'GitHub #350 P11・P19 と GET /me/notes の nextCursor、既存の候補上限と編集中の原稿の除外',
+    limits:
+      '2ページまで。各応答直前に入力変更がある場合も調べる。再試行と標準候補の併存はブラウザーで確かめる。',
+  },
+  histories: searches.flatMap((search) =>
+    Array.from({ length: search.requests + 1 }, (_, cancel) => ({ search, cancel })),
+  ),
+  label: ({ search, cancel }) => [search.name, cancel].join('・'),
+  model: ({ search, cancel }) => ({
+    候補: cancel ? null : search.labels,
+    再試行: !cancel && Boolean(search.labels?.includes(retry)),
+    送信: [
+      { tag: 'ひな形', limit: 100, cursor: undefined },
+      { tag: 'ひな形', limit: 100, cursor: '次' },
+    ].slice(0, cancel || search.requests),
+    中止: Boolean(cancel),
+  }),
+  driver: async ({ search, cancel }, observe) => {
+    const { api, list } = apiWith([]);
+    const state = stateOf(`/${search.query}«»`);
+    const context = new CompletionContext(state, state.selection.main.head, false);
+    let inputChanged = () => {};
+    context.addEventListener = (_, abort, options) => {
+      if (options?.onDocChange) inputChanged = abort;
+    };
+    const sent: unknown[] = [];
+    let signal: AbortSignal | undefined;
+    list.mockImplementation(async (...args: unknown[]) => {
+      const [input, options] = args;
+      signal = (options as { signal?: AbortSignal })?.signal;
+      sent.push(input);
+      const rows = search.pages[sent.length - 1];
+      if (sent.length === cancel) inputChanged();
+      if (!rows) throw new Error('取得失敗');
+      const page = await apiWith(rows).list();
+      return { ...page, nextCursor: sent.length < search.pages.length ? '次' : null };
+    });
+    const source = ownTemplateSource(api, {
+      editingId: () => 'self',
+      report: () => {},
+      words: jaNoteWords,
+      t: wordsIn('BodyEditor'),
+    });
+    let value: unknown;
+    try {
+      const result = await source(context);
+      value = {
+        候補: result === null ? null : result.options.map((option) => option.label),
+        再試行: Boolean(
+          result?.options.some(
+            (o) => o.label === retry && o.type === 'template' && typeof o.apply === 'function',
+          ),
+        ),
+        送信: sent,
+        中止: signal?.aborted,
+      };
+    } catch (error) {
+      value = { 例外: String(error) };
+    }
+    observe('一覧', value);
+  },
+  check: (_, trace, expected) => differs('一覧', '表示と送信', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '途中の失敗を隠す',
+      history: { enumerated: '途中で失敗・0' },
+      law: '表示と送信',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), 候補: ['ひな形：見積書'] } })),
     },
   ],
 });

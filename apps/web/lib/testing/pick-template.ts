@@ -33,7 +33,7 @@ export function apiWith(
       tags: ['ひな形'],
       ...t,
     })),
-    nextCursor: null,
+    nextCursor: null as string | null,
   }));
   return { list, api: { me: { notes: { list } }, notes: {} } as unknown as TemplateApi };
 }
