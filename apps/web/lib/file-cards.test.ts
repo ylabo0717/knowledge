@@ -311,7 +311,7 @@ describe('埋め込みの印', () => {
     fillFileCards(html, new Map(files.map((file) => [file.id, file])), t, 'ja');
 
   it('読み終えた PDF は、1 ページ目の縦横で場所を空けたスライドの枠にする。名前は逃がす', () => {
-    expect(fill(embed(a), pdf(a))).toBe(
+    expect(fill(embed(a, '資料 &#x3C;案>.pdf'), pdf(a))).toBe(
       `<div class="file-embed slides" data-src="${pathOf(a)}" role="group" aria-label="資料 &lt;案&gt;.pdf" data-pdf="${pathOf(a)}" data-pages="12">` +
         '<div class="slides-stage" style="aspect-ratio:480/679" tabindex="-1">' +
         `<img class="slides-cover" src="${pathOf(a)}?variant=cover" alt="" width="480" height="679" loading="lazy"></div>` +
@@ -319,6 +319,20 @@ describe('埋め込みの印', () => {
         '<p class="embed-meta"><span class="embed-name">資料 &lt;案&gt;.pdf</span><span lang="ja">PDF · 12 ページ · 1.5 MB</span>' +
         `<a href="/attachments/${a}" lang="ja">大きく表示</a><a href="${pathOf(a)}" download lang="ja">ダウンロード</a></p></div>`,
     );
+  });
+
+  it('同名資料の表示名を読み上げ名にも含め、引用符を属性として解釈しない', () => {
+    const place = document.createElement('div');
+    place.innerHTML = fill(embed(a, '青版" title="別名') + embed(b, '水色版'), pdf(a), pdf(b));
+    expect(
+      [...place.querySelectorAll('.slides')].map((el) => [
+        el.getAttribute('aria-label'),
+        el.querySelector('.embed-name')?.textContent,
+      ]),
+    ).toEqual(
+      ['青版" title="別名', '水色版'].map((name) => Array(2).fill(name + ' · 資料 <案>.pdf')),
+    );
+    expect(place.querySelector('[title]')).toBeNull();
   });
 
   it('変換し終えた Word と PowerPoint は、変換した PDF をめくり、ダウンロードは元のファイルへ向ける', () => {
@@ -382,17 +396,17 @@ describe('埋め込みの印', () => {
     place.innerHTML = fill(embed(a, '操作', name), file);
     const video = place.querySelector('video');
     expect(video?.getAttribute('src')).toBe(pathOf(a, name));
-    expect(video?.getAttribute('aria-label')).toBe('操作 <"1">.mp4');
+    expect(video?.getAttribute('aria-label')).toBe('操作 · 操作 <"1">.mp4');
     expect(video?.controls).toBe(true);
     expect(video?.autoplay).toBe(false);
     expect(video?.style.aspectRatio).toBe('1080 / 1920');
     expect(place.querySelector('.embed-meta')?.textContent).toBe(
-      '操作 <"1">.mp4動画 · 1.5 MBダウンロード',
+      '操作 · 操作 <"1">.mp4動画 · 1.5 MBダウンロード',
     );
     // 再生できないときに替えるカードは、替えるまで出さない
     expect(place.querySelector('a.file-card')).toBeNull();
     const card = place.querySelector('template')?.content.querySelector('a.file-card');
-    expect(card?.textContent).toBe('操作 <"1">.mp4動画 · 1.5 MB · ダウンロード');
+    expect(card?.textContent).toBe('操作 <"1">.mp4操作動画 · 1.5 MB · ダウンロード');
     expect(fill(slot(a, '操作', name), file)).toContain('class="file-card"');
 
     const unknown = fill(embed(a, '操作', name), { ...file, dimensions: null });

@@ -149,11 +149,11 @@ function embedMeta(
   facts: string,
   t: Words<'BodyCards'>,
   locale: Locale,
-  { viewer = true } = {},
+  { viewer = true, name = escapeHtml(filename) } = {},
 ): string {
   const larger = `<a href="/attachments/${id}" lang="${locale}">${escapeHtml(t('viewLarger'))}</a>`;
   return (
-    `<p class="embed-meta"><span class="embed-name">${escapeHtml(filename)}</span><span lang="${locale}">${escapeHtml(facts)}</span>` +
+    `<p class="embed-meta"><span class="embed-name">${name}</span><span lang="${locale}">${escapeHtml(facts)}</span>` +
     `${viewer ? larger : ''}<a href="${escapeHtml(url)}" download lang="${locale}">${escapeHtml(t('download'))}</a></p>`
   );
 }
@@ -199,6 +199,12 @@ const pagesFacts = (file: AttachmentDetail, { pageCount }: ViewerPages, t: Words
       : []),
   ].join(' · ');
 
+function embedName(file: AttachmentDetail, labelHtml: string) {
+  const { alias } = cardName(file, labelHtml);
+  const filename = escapeHtml(file.filename);
+  return alias ? `${alias.replaceAll('"', '&quot;')} · ${filename}` : filename;
+}
+
 /**
  * 本文の中でめくる資料の枠。初めは 1 ページ目の表紙の画像を、その縦横で空けた場所に出しておき、
  * めくる操作（.slides-controls）とページの絵は、ブラウザーの部品（app/slides.tsx）が data-pdf・data-pages を読んで足す
@@ -207,15 +213,17 @@ function slides(
   file: AttachmentDetail,
   pages: ViewerPages,
   href: string,
+  labelHtml: string,
   t: Words<'BodyCards'>,
   locale: Locale,
 ): string {
   const { coverWidth: width, coverHeight: height } = pages;
+  const name = embedName(file, labelHtml);
   return (
-    `<div ${embedAttributes('slides', href)} role="group" aria-label="${escapeHtml(file.filename)}" data-pdf="${escapeHtml(pages.pdfUrl)}" data-pages="${pages.pageCount}">` +
+    `<div ${embedAttributes('slides', href)} role="group" aria-label="${name}" data-pdf="${escapeHtml(pages.pdfUrl)}" data-pages="${pages.pageCount}">` +
     `<div class="slides-stage" style="aspect-ratio:${width}/${height}" tabindex="-1">` +
     `<img class="slides-cover" src="${escapeHtml(pages.coverUrl)}" alt="" width="${width}" height="${height}" loading="lazy"></div>` +
-    `<div class="slides-controls"></div>${embedMeta(file, pagesFacts(file, pages, t), t, locale)}</div>`
+    `<div class="slides-controls"></div>${embedMeta(file, pagesFacts(file, pages, t), t, locale, { name })}</div>`
   );
 }
 
@@ -227,18 +235,21 @@ function slides(
 function video(
   file: AttachmentDetail,
   href: string,
+  labelHtml: string,
   t: Words<'BodyCards'>,
   locale: Locale,
 ): string {
   const { width, height } = file.dimensions ?? { width: 1280, height: 720 };
+  const name = embedName(file, labelHtml);
   return (
     `<div ${embedAttributes('video-embed', href)}>` +
-    `<video src="${escapeHtml(file.url)}" aria-label="${escapeHtml(file.filename)}" controls playsinline preload="metadata" ` +
+    `<video src="${escapeHtml(file.url)}" aria-label="${name}" controls playsinline preload="metadata" ` +
     `style="aspect-ratio:${width}/${height};width:min(100%,${width}px,80svh*${width}/${height})"></video>` +
     embedMeta(file, `${kindLabel(file.contentType, t)} · ${formatBytes(file.size)}`, t, locale, {
       viewer: false,
+      name,
     }) +
-    `<template>${fileCard(file, null, href, t, locale)}</template></div>`
+    `<template>${fileCard(file, null, href, t, locale, labelHtml)}</template></div>`
   );
 }
 
@@ -319,8 +330,8 @@ export function fillFileCards(
     }
     const pages = viewerPages(file);
     if (shape === 'embed') {
-      if (pages !== null) return slides(file, pages, href, t, locale);
-      if (file.contentType.startsWith('video/')) return video(file, href, t, locale);
+      if (pages !== null) return slides(file, pages, href, text, t, locale);
+      if (file.contentType.startsWith('video/')) return video(file, href, text, t, locale);
       if (file.contentType.startsWith('image/')) {
         // text は文字として逃がしてあり、" がそのまま入っている。属性の値にすると、属性を足せてしまう
         return `<p><img src="${href}" alt="${text.replaceAll('"', '&quot;')}"></p>`;

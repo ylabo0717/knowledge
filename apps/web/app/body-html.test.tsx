@@ -450,6 +450,22 @@ describe('本文の中の動画', () => {
   const card = () => place.querySelector('a.file-card');
   beforeEach(() => vi.stubGlobal('MediaError', { MEDIA_ERR_NETWORK: 2 }));
 
+  it('次の動画を再生すると先の動画だけを止める。遅れて届いた再生通知では止めない', async () => {
+    await show(videoEmbed(1) + videoEmbed(2));
+    const [a, b] = place.querySelectorAll('video');
+    if (!a || !b) throw new Error('2件の動画が必要');
+    for (const el of [a, b]) {
+      Object.defineProperty(el, 'paused', { configurable: true, value: false });
+      vi.spyOn(el, 'pause').mockImplementation(() => {
+        Object.defineProperty(el, 'paused', { value: true });
+      });
+    }
+    b.dispatchEvent(new Event('play'));
+    expect(a.paused).toBe(true);
+    a.dispatchEvent(new Event('play'));
+    expect(b.paused).toBe(false);
+  });
+
   it('再生できれば、そのまま残す。途中で通信が切れても替えない', async () => {
     await show(videoEmbed(1));
     await settle(player(), { readyState: 1, videoWidth: 1920 }, 'loadedmetadata');
@@ -465,7 +481,7 @@ describe('本文の中の動画', () => {
     await show(videoEmbed(1));
     await settle(player(), state, event);
     expect(place.querySelector('video')).toBeNull();
-    expect(card()?.textContent).toBe('操作1.mp4動画 · 1.0 KB · ダウンロード');
+    expect(card()?.textContent).toBe('操作1.mp4操作動画 · 1.0 KB · ダウンロード');
     // 書き足してプレビューを作り直しても、カードのまま
     await show(`<p>書き足した</p>${videoEmbed(1)}`);
     expect(place.querySelector('video')).toBeNull();
