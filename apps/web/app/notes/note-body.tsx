@@ -570,6 +570,7 @@ export function NoteBody({
             onWheel={pauseByHand}
             onTouchMove={pauseByHand}
             onKeyDown={(event: KeyboardEvent) => {
+              // 資料のページ送りなどでキーを使ったときはプレビュー自体は動かないので、本文への追従を続ける。
               if (!event.defaultPrevented && SCROLL_KEYS.has(event.key)) pauseByHand();
             }}
             onPointerDown={(event) => {

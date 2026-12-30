@@ -202,6 +202,7 @@ export function Slides({ frame }: { frame: HTMLElement }) {
   });
   useEffect(() => {
     const listen = (event: KeyboardEvent) => onKeyDown(event);
+    // 操作ボタンはポータル内にあり、バブリングではプレビューが先にキーを受け取る。枠で先にページ送りを引き受ける。
     frame.addEventListener('keydown', listen, true);
     return () => frame.removeEventListener('keydown', listen, true);
   }, [frame]);
