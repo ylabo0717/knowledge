@@ -2,7 +2,6 @@
 
 import { PICKED_NOTES_MAX } from '@knowledge/contract';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
@@ -12,6 +11,7 @@ import { Tooltip } from '../../../components/ui/tooltip';
 import { browserApi, type NoteSummary } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { userPath } from '../../../lib/note-display';
+import { rememberWrite } from '../../../lib/own-writes';
 import { useServerValue } from '../../../lib/server-value';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { FailureMessage } from '../../failure-message';
@@ -33,7 +33,6 @@ export function PickNoteButton({
 }) {
   const t = useTranslations('PickNote');
   const errorMessage = useApiErrorMessage();
-  const router = useRouter();
   const [picked, setPicked] = useServerValue(initial);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +55,7 @@ export function PickNoteButton({
       if (replace !== null && pickedNotes.some((note) => note.id === id)) {
         cancel();
         setPicked(true);
-        router.refresh();
+        rememberWrite(false);
         return;
       }
       const others = pickedNotes.map((note) => note.id).filter((noteId) => noteId !== id);
@@ -84,7 +83,7 @@ export function PickNoteButton({
       // 選んだ状態は、押したときではなく API が返した並びから出す
       setPicked(saved.pickedNotes.some((note) => note.id === id));
       // 「戻る」で自分のページに来たときに、選ぶ前の並びを残さない
-      router.refresh();
+      rememberWrite(false);
     } catch (e) {
       setError(errorMessage(e, t(picked ? 'removeFailed' : 'failed')));
     } finally {

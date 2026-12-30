@@ -45,7 +45,8 @@ const limit = {
     publishedRevision: start.target.publishedRevision,
   },
 } satisfies AutosaveEvent;
-const limited = { ...empty(), audience: ['restricted', 'b'], confirmed: ['restricted', 'b'] };
+const empty = { note: [], target: [] };
+const limited = { ...empty, audience: ['restricted', 'b'], confirmed: ['restricted', 'b'] };
 const current = note(2, '元');
 const publish: AutosaveEvent = {
   type: 'publish',
@@ -61,10 +62,6 @@ const take: AutosaveEvent = { type: 'takeOver' };
 const saving: AutosaveEvent[] = [{ type: 'edited', draft: draft('追記') }, { type: 'save' }];
 const conflict: AutosaveEvent = { type: 'conflicted', current };
 const invited = { note: [person], target: [person] };
-function empty() {
-  return { note: [], target: [] };
-}
-
 interface History {
   name: string;
   initial?: AutosaveState;
@@ -98,12 +95,12 @@ const histories: History[] = [
       remove,
       { type: 'saved', current: { ...note(2, '追記'), coEditors: [person] } },
     ],
-    expected: empty(),
+    expected: empty,
   },
   {
     name: '引き継ぎの前に招待した人が応答で外れていたら戻さない',
     events: [wait, invite, take, taken],
-    expected: empty(),
+    expected: empty,
   },
   {
     name: 'ほかの画面で非公開になったら遅い保存の応答で読者も共同編集者も戻さない',
@@ -120,7 +117,7 @@ const histories: History[] = [
         },
       },
     ],
-    expected: { ...empty(), privateReaders: [] },
+    expected: { ...empty, privateReaders: [] },
   },
   {
     name: '公開後にも招待が残る',
@@ -131,7 +128,7 @@ const histories: History[] = [
   {
     name: '引き継ぎ直すときは前回の招待を持ち越さない',
     events: [wait, take, invite, { type: 'takeOverFailed', message: '失敗' }, remove, take, taken],
-    expected: empty(),
+    expected: empty,
   },
   {
     name: '作成前は招待を受け付けない',
@@ -143,7 +140,7 @@ const histories: History[] = [
     name: '非公開の原稿に遅れて招待が届いても戻さない',
     initial: initialAutosave({ ...current, visibility: 'private' }),
     events: [invite],
-    expected: { ...empty(), privateReaders: [] },
+    expected: { ...empty, privateReaders: [] },
   },
   {
     name: '変えた公開範囲は、先に送った保存の古い応答で戻さない',
@@ -207,6 +204,12 @@ const histories: History[] = [
     events: [invite],
     loaded: limit.current,
     expected: { ...invited, loaded: ['restricted', 'b', 'a'] },
+  },
+  {
+    name: '最新の下書きを読んでいる間に、保存だけが済んだ（ほかの画面での変更を残す）',
+    events: [...saving, { type: 'saved', current: note(2, '追記') }],
+    loaded: { ...limit.current, coEditors: [person] },
+    expected: { ...empty, loaded: ['restricted', 'b', 'a'] },
   },
   ...[true, false].flatMap<History>((first) => {
     const order = first ? '招待が先' : '招待が後';
@@ -278,7 +281,7 @@ oracleProperty({
       name: '遅い応答で招待を取り消す',
       law: '招待と解除',
       history: { enumerated: '保存後にも招待が残る' },
-      corrupt: () => [{ checkpoint: '共同編集者', value: empty() }],
+      corrupt: () => [{ checkpoint: '共同編集者', value: empty }],
     },
   ],
 });

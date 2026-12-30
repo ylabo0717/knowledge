@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { ClockAlertIcon } from '../../../components/ui/icons';
@@ -8,16 +7,16 @@ import { Toggle } from '../../../components/ui/toggle';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { browserApi } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
+import { rememberWrite } from '../../../lib/own-writes';
 import { useServerValue } from '../../../lib/server-value';
 import { Failure } from '../../failure-message';
 
 /**
- * 持ち主が、このノートに「この情報は古い」の印を付ける・外すボタン。変えたら画面を読み直し、本文の上の知らせを合わせる
+ * 持ち主が、このノートに「この情報は古い」の印を付ける・外すボタン。読む画面と一覧の印は、書く画面を離れたときに合わせる（rememberWrite）
  */
 export function OutdatedButton({ id, initial }: { id: string; initial: boolean }) {
   const t = useTranslations('OutdatedButton');
   const errorMessage = useApiErrorMessage();
-  const router = useRouter();
   const [outdated, setOutdated] = useServerValue(initial);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +33,7 @@ export function OutdatedButton({ id, initial }: { id: string; initial: boolean }
       });
       // 印の状態は、押したときではなく API の応答から出す
       setOutdated(saved.status === 'outdated');
-      router.refresh();
+      rememberWrite(false);
     } catch (e) {
       setError(errorMessage(e, t('failed')));
     } finally {

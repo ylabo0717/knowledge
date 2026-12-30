@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { browserApi, type CommentThread } from '../../../lib/api';
 import type { Audience, ChosenPeople } from '../../../lib/audience';
-import { COMMENTS_ID } from '../../../lib/note-sections';
+import { commentsPath } from '../../../lib/note-sections';
 import { publicationAudience } from '../../../lib/restricted-audience';
 import { revisionPagePath } from '../../../lib/revision-display';
 import { useNoteWords } from '../../../lib/use-note-words';
@@ -63,8 +63,7 @@ export function useWideningCheck(id: string, active: boolean) {
     if (!active) return;
     let current = true;
     void read(id).then((now) => {
-      if (!current) return;
-      setFound(now);
+      if (current) setFound(now);
     });
     return () => {
       current = false;
@@ -176,10 +175,7 @@ export function WideningCheck({
                 : t.rich('comments', {
                     count: found.comments,
                     a: (text) => (
-                      <Link
-                        href={`/notes/${encodeURIComponent(id)}#${COMMENTS_ID}`}
-                        className={textLink}
-                      >
+                      <Link href={commentsPath(id)} className={textLink}>
                         {text}
                       </Link>
                     ),

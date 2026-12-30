@@ -529,18 +529,14 @@ function Editor({
     [fire, session],
   );
   async function loadLatest(): Promise<string | null> {
-    const { id } = session.state.note;
-    if (id === null) return null;
+    const before = createdNote(session.state);
+    if (before === null) return null;
     const since = session.state.draft;
-    const before = session.state.note;
-    const { error, data } = await safe(browserApi.notes.getDraft({ id }));
+    const { error, data } = await safe(browserApi.notes.getDraft({ id: before.id }));
     if (error !== null) return errorMessage(error, t('loadLatestFailed'));
     // 本文を読み直している間にも、公開範囲と共同編集者は変更できる
     const now = createdNote(session.state);
-    const current = withLaterPeople(
-      data,
-      now && before.id !== null && now !== before ? laterPeople(before, now) : undefined,
-    );
+    const current = withLaterPeople(data, now === null ? undefined : laterPeople(before, now));
     fire({ type: 'loadLatest', since, current });
     // 選んでいる間にほかの人が編集し始めていれば、書かせずに待つ
     fire(lookedEvent(session.state.note, current, userId));

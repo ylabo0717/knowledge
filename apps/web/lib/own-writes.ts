@@ -6,7 +6,10 @@
 let written = false;
 const listeners = new Set<() => void>();
 
-/** 書いたものが確定した。書く画面をもう離れていれば（onScreen が false）、移った先の画面にすぐ知らせる */
+/**
+ * 書いたものが確定した。書く画面をもう離れていれば（onScreen が false）、移った先の画面にすぐ知らせる。
+ * 書く画面の中にいるかを呼ぶ側が知らなければ false にする（聞く側が、打っている画面は読み直さずに残す）
+ */
 export function rememberWrite(onScreen: boolean): void {
   written = true;
   if (!onScreen) for (const listener of listeners) listener();

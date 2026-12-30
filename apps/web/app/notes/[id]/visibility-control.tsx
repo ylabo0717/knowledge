@@ -303,7 +303,8 @@ export function VisibilityControl({
           // 送っている間は閉じさせない。閉じたあとに失敗しても、気づけないため
           if (!open && sending.current) return;
           setChoosing(open);
-          if (!open) discard();
+          // 開くときに、共同編集者を変えられなかったわけは持ち込まない。共同編集者を送っている間は、送り終えるまで待つ
+          if (!sending.current) discard();
         }}
       >
         <DialogTextTrigger className={actionButton}>

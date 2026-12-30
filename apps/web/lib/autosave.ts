@@ -1,7 +1,13 @@
 import { DEFAULT_VISIBILITY, uniqueTagNames, withLf } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
 import type { NoteDraft, SecretScan } from './api';
-import { type Audience, applyAudience, peopleKey, sameAudience } from './audience';
+import {
+  type Audience,
+  applyAudience,
+  type ChosenPeople,
+  peopleKey,
+  sameAudience,
+} from './audience';
 import type { NoteWords } from './note-display';
 import { publicationAudience } from './restricted-audience';
 
@@ -48,11 +54,9 @@ export interface Draft {
 type CoEditorChange = Pick<NoteDraft, 'visibility' | 'coEditors'>;
 /**
  * 要求を送ったあとに確定した、だれに見せ、だれに書かせるか。先に送った要求の遅い応答で、元に戻さないために覚える。
- * 公開範囲を変えたら全部を、共同編集者だけを変えたら共同編集者だけを（非公開になっていたら全部を）、応答より優先する
+ * 応答より優先するものだけを持つ。公開範囲を変えたら全部、共同編集者だけを変えたら共同編集者だけ（非公開になっていたら全部）
  */
-type LaterPeople =
-  | ({ by: 'audience' } & Audience & Pick<NoteDraft, 'coEditors'>)
-  | ({ by: 'coEditors' } & CoEditorChange);
+type LaterPeople = Pick<NoteDraft, 'coEditors'> & Partial<Audience>;
 
 /**
  * 保存したノートを指すものと、公開の状態と、保存した題・タグ・本文で見つけた秘密情報と、保存した時刻。更新と公開の If-Match にバージョン番号を付ける。
@@ -441,23 +445,22 @@ export const refOf = (note: NoteDraft): NoteRef => ({
   updatedAt: note.updatedAt,
 });
 
-export function withLaterPeople<T extends Audience & Pick<NoteDraft, 'coEditors'>>(
+export function withLaterPeople<T extends Audience & ChosenPeople>(
   note: T,
   change?: LaterPeople,
 ): T {
-  if (change?.by === 'audience') {
-    const { visibility, readers, coEditors } = change;
-    return { ...note, visibility, readers, coEditors };
-  }
-  if (!change || note.visibility === 'private') return note;
-  if (change.visibility === 'private')
-    return { ...note, visibility: 'private', readers: [], coEditors: [] };
-  return { ...note, coEditors: change.coEditors };
+  // 非公開のノートに共同編集者はいない
+  if (!change || (change.visibility === undefined && note.visibility === 'private')) return note;
+  return { ...note, ...change };
 }
 
-/** 送っている要求の応答か、読んでいる下書きが届いたときに優先する、before のあとに確定したもの */
-export function laterPeople(before: PublishTarget, now: PublishTarget): LaterPeople {
-  return { ...now, by: sameAudience(before, now) ? 'coEditors' : 'audience' };
+const NOBODY: LaterPeople = { visibility: 'private', readers: [], coEditors: [] };
+
+/** 読んでいる下書きが届いたときに優先する、before のあとに確定したもの。何も変えていなければ、届いた下書きのほうが新しい */
+export function laterPeople(before: PublishTarget, now: PublishTarget): LaterPeople | undefined {
+  const { visibility, readers, coEditors } = now;
+  if (!sameAudience(before, now)) return { visibility, readers, coEditors };
+  return peopleKey(before.coEditors) === peopleKey(coEditors) ? undefined : { coEditors };
 }
 
 /**
@@ -474,9 +477,10 @@ function settlePeople(state: AutosaveState, later: LaterPeople): AutosaveState {
   }
   if (!answering) return state;
   // 公開範囲を変えたあとに共同編集者を変えたら、どちらも残す
-  const before = status.peopleAfterSend;
-  const peopleAfterSend = before?.by === 'audience' ? withLaterPeople(before, later) : later;
-  return { ...state, status: { ...status, peopleAfterSend } };
+  return {
+    ...state,
+    status: { ...status, peopleAfterSend: { ...status.peopleAfterSend, ...later } },
+  };
 }
 
 /** 作ったノート。まだ作っていなければ null */
@@ -689,11 +693,8 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
   switch (event.type) {
     case 'coEditorsChanged': {
       if (state.note.id === null || state.note.visibility === 'private') return stay(state);
-      const later: LaterPeople = {
-        by: 'coEditors',
-        visibility: event.visibility,
-        coEditors: event.coEditors,
-      };
+      const later: LaterPeople =
+        event.visibility === 'private' ? NOBODY : { coEditors: event.coEditors };
       return stay({
         ...settlePeople(state, later),
         note: withLaterPeople(state.note, later),
@@ -704,9 +705,10 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
     case 'audienceChanged': {
       if (state.note.id === null) return stay(state);
       const { current } = event;
+      const { visibility, readers, coEditors } = current;
       const seen = current.publishedRevision === state.target.publishedRevision;
       return stay({
-        ...settlePeople(state, { by: 'audience', ...current }),
+        ...settlePeople(state, { visibility, readers, coEditors }),
         note: { ...state.note, ...current },
         // 公開範囲は本人が画面で確かめた。公開中の版まで替わっていたら、公開の前に中身も確かめ直させる
         ...(seen ? { target: current, targetChanged: null } : { targetChanged: current }),

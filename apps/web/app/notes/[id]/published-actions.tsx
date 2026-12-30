@@ -1,7 +1,7 @@
 'use client';
 
 import { safe } from '@orpc/client';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { browserApi } from '../../../lib/api';
 import { OutdatedButton } from './outdated-button';
 import { PickNoteButton } from './pick-note-button';
@@ -28,9 +28,16 @@ async function readMarks(id: string): Promise<Marks | null> {
 /**
  * 書く画面で、公開したノートに持ち主が付ける印（まず読んでほしい・情報が古い）。
  * 書く画面のまま初めて公開したり、公開と一緒に「情報が古い」をやめたり、ほかの画面で変えて戻ったりするので、公開した版（revision）が
- * 変わるたびと、画面がまた出たときに読む。読めなければ、違う状態を見せないよう出さない
+ * 変わるたびと、画面がまた出たときに読む。読めなければ、違う状態を見せないよう出さない。
+ * 書く画面は 1 文字打つたびに描き直すので、memo で一緒に描き直さない
  */
-export function PublishedActions({ id, revision }: { id: string; revision: number }) {
+export const PublishedActions = memo(function PublishedActions({
+  id,
+  revision,
+}: {
+  id: string;
+  revision: number;
+}) {
   const [marks, setMarks] = useState<Marks | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: revision が変わったら読み直す
   useEffect(() => {
@@ -51,4 +58,4 @@ export function PublishedActions({ id, revision }: { id: string; revision: numbe
       <OutdatedButton id={id} initial={marks.outdated} />
     </>
   );
-}
+});

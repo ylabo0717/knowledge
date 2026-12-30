@@ -5,8 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 
-const refresh = vi.hoisted(() => vi.fn());
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({}) }));
 const api = vi.hoisted(() => ({ picked: [] as string[], sent: [] as string[][], lost: false }));
 vi.mock('../../../lib/api', () => ({
   browserApi: {
@@ -26,6 +25,7 @@ vi.mock('../../../lib/api', () => ({
   },
 }));
 
+import { takeWrites } from '../../../lib/own-writes';
 import { PickNoteButton } from './pick-note-button';
 
 let root: Root;
@@ -43,7 +43,7 @@ const show = (initial: boolean) =>
   );
 
 beforeEach(() => {
-  refresh.mockReset();
+  takeWrites();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(api, { picked: [], sent: [], lost: false });
   root = createRoot(document.body);
@@ -58,11 +58,12 @@ it('押すと、ほかの画面で選んだものも残して最後に足し、�
   api.picked = ['n-2'];
   await press();
   expect(button()?.getAttribute('aria-pressed')).toBe('true');
+  expect(takeWrites()).toBe(true);
   await press();
   expect(button()?.getAttribute('aria-pressed')).toBe('false');
   expect(api.sent).toEqual([['n-2', 'n-1'], ['n-2']]);
-  // 前に開いた自分のページにも出るよう、変えるたびに読み直す
-  expect(refresh).toHaveBeenCalledTimes(2);
+  // 前に開いた自分のページにも出るよう、変えるたびに覚える
+  expect(takeWrites()).toBe(true);
 });
 
 it.each([false, true])(
