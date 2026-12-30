@@ -19,6 +19,7 @@ import {
   ownNoteLabels,
   ownNotesPath,
   ownNoteTime,
+  sharedDraftText,
 } from '../../../lib/own-notes';
 import { sectionData } from '../../../lib/page-failure';
 import { tagBar } from '../../../lib/tag-bar';
@@ -347,6 +348,7 @@ function OwnNoteRow({
   const { aiLabel, formatDateTime } = words;
   const heading = draftHeading(note, words);
   const ai = aiLabel(note);
+  const shared = sharedDraftText(note.coEditors, words);
   return (
     <li className="relative">
       <SettledLink
@@ -360,6 +362,7 @@ function OwnNoteRow({
         >
           {heading.text}
         </span>
+        {shared && <span className="wrap-anywhere block text-meta font-semibold">{shared}</span>}
         {note.excerpt !== null ? (
           <span className="wrap-anywhere block text-meta text-muted">
             <Highlighted text={note.excerpt} patterns={highlights} />

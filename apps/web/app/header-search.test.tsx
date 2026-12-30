@@ -6,12 +6,17 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../i18n/testing';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({}), usePathname: () => '/' }));
+const daily = vi.hoisted(() => vi.fn(async () => ({ notes: [] as unknown[] })));
 const search = vi.hoisted(() => vi.fn());
 vi.mock('../lib/api', () => ({
   browserApi: {
     search,
     recordUsage: async () => {},
-    me: { get: async () => ({ id: 'u-1' }), drafts: async () => ({ drafts: [] }) },
+    me: {
+      notes: { list: daily },
+      get: async () => ({ id: 'u-1' }),
+      drafts: async () => ({ drafts: [] }),
+    },
     tags: { list: async () => ({ tags: [] }) },
     authors: { list: async () => ({ authors: [] }) },
   },
@@ -131,4 +136,36 @@ it.each(['当番', '未登録'])('「%s」の候補を表示順に矢印で選�
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
   });
   expect(input.getAttribute('aria-activedescendant')).toBe(links[1]?.id);
+});
+
+it('今日のメモの入口は日付が変わったら前日の共有相手を残さない', async () => {
+  vi.setSystemTime('2026-12-21T14:59:59Z');
+  daily.mockResolvedValueOnce({ notes: [{ id: 'n', coEditors: [author] }] });
+  await openSearch();
+  const today = document.querySelector('a[href="/me/notes/today"]');
+  expect(today?.textContent).toContain('佐藤さんと下書きを共有中');
+  vi.setSystemTime('2026-12-21T15:00:00Z');
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect(today?.textContent).not.toContain('佐藤');
+});
+
+it('同じ日の別画面で共有を始めても、戻った後に届いた古い空の一覧で共有先を消さない', async () => {
+  let finish = () => {};
+  daily
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ notes: [] });
+      }),
+    )
+    .mockResolvedValueOnce({ notes: [{ id: 'n', coEditors: [author] }] });
+  await openSearch();
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+  });
+  await act(async () => finish());
+  expect(document.querySelector('a[href="/me/notes/today"]')?.textContent).toContain(
+    '佐藤さんと下書きを共有中',
+  );
 });

@@ -89,3 +89,52 @@ test('同文の未完了タスクのうち選んだ方に書き足せる', async
     markdown: `- [ ] 点検\n\n${gap}\n- [ ] 点検する\n\n${gap}`,
   });
 });
+
+test('共有中の今日のメモから別件を自分用に書き、共有原稿には保存しない', async ({
+  writer,
+  reader,
+}) => {
+  await writer.setViewportSize({ width: 390, height: 844 });
+  await writer.clock.setFixedTime(new Date('2026-12-22T10:00:00+09:00'));
+  const other = await call<{ handle: string; displayName: string }>(reader, 'GET', '/me');
+  const { id } = await call<{ id: string }>(writer, 'POST', '/notes', {
+    data: { dailyDate: '2026-12-22', title: '午前の日報', markdown: '引き継ぎ' },
+  });
+  await call(writer, 'PUT', `/notes/${id}/co-editors/${other.handle}`, { data: {} });
+  const original = await call<{ version: number }>(reader, 'GET', `/notes/${id}/draft`);
+  const writes: string[] = [];
+  writer.on('request', (request) => {
+    if (request.method() === 'PATCH' && new URL(request.url()).pathname === `/api/v1/notes/${id}`)
+      writes.push(request.url());
+  });
+  await writer.goto('/me/notes');
+  const today = writer.getByRole('link', { name: /今日のメモ（日本時間）/ });
+  const shared = `${other.displayName}さんと下書きを共有中`;
+  await expect(writer.getByRole('link', { name: /午前の日報/ })).toContainText(shared);
+  await expect(today).toContainText(shared);
+  await today.click();
+  await expect(writer).toHaveURL(`/me/notes/${id}`);
+  await expect(writer.getByRole('note').filter({ hasText: shared })).toBeVisible();
+  await writer.getByRole('link', { name: '自分用の新しい下書きを書く' }).click();
+  await expect(writer).toHaveURL('/notes/new');
+  const body = writer.getByRole('textbox', { name: '本文' });
+  await body.click();
+  await writer.keyboard.insertText('午後の別件');
+  await writer.waitForURL(/\/notes\/[^/]+\/edit$/);
+  await expect(writer.getByRole('status').filter({ hasText: /^保存済み/ })).toBeVisible();
+  const personal = new URL(writer.url()).pathname.split('/')[2];
+  expect(personal).not.toBe(id);
+  expect(await call(writer, 'GET', `/notes/${personal}/draft`)).toMatchObject({
+    markdown: '午後の別件',
+    coEditors: [],
+  });
+  expect((await reader.request.get(`/api/v1/notes/${personal}/draft`)).status()).toBe(404);
+  expect(await call(reader, 'GET', `/notes/${id}/draft`)).toMatchObject({
+    markdown: '引き継ぎ',
+    version: original.version,
+  });
+  expect(writes).toEqual([]);
+  await writer.goto('/me/notes');
+  await today.click();
+  await expect(writer).toHaveURL(`/me/notes/${id}`);
+});

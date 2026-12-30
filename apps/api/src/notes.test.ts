@@ -5287,6 +5287,8 @@ describe('共同編集者（PUT / DELETE /notes/{id}/co-editors/{handle}、POST 
     const listed = async (query: string, auth = cookies.bob) =>
       (await ok(await request(`/me/notes${query}`, auth))).notes;
 
+    expect(await listed('', cookies.alice)).toMatchObject([{ id, coEditors: [bob.owner] }]);
+    expect((await listed('?state=co_editing'))[0]).not.toHaveProperty('coEditors');
     expect(await listed('?state=co_editing')).toEqual([
       expect.objectContaining({ id, owner: alice.owner, readers: null, pinned: false }),
     ]);

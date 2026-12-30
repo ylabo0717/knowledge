@@ -117,6 +117,8 @@
     "leaveProfile": "{drafts} 保存せずに移動しますか？"
   },
   "NoteWords": {
+    "sharedDraft": "{names}さんと下書きを共有中",
+    "personalDraft": "自分用の新しい下書きを書く",
     "readCandidate": "全文 ↗",
     "readCandidateHint": "全文を別のタブで開く（Alt+Enter）",
     "nameSeparator": "、",

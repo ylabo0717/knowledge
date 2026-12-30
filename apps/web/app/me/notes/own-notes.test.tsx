@@ -257,3 +257,17 @@ it('ピン留めの対象を一覧で確認できる', async () => {
   expect(doc.body.textContent).toContain('ピン留めは自分の一覧だけ');
   expect(doc.querySelector('button[aria-label="「定例」をピン留め"]')).not.toBeNull();
 });
+
+it('自分の下書きは開く前に共同編集者の名前が分かる', async () => {
+  list.mockResolvedValueOnce({
+    notes: [
+      { ...memo, coEditors: [{ id: '2', displayName: '佐藤', handle: 'sato', disabled: false }] },
+    ],
+    nextCursor: null,
+    highlights: [],
+  });
+  const page = await documentOf((await ownNotesView({ state: 'all' })).list);
+  expect(page.querySelector('a[href="/me/notes/n-1"]')?.textContent).toContain(
+    '佐藤さんと下書きを共有中',
+  );
+});

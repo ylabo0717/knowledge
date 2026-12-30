@@ -117,6 +117,8 @@
     "leaveProfile": "{drafts} Leave without saving?"
   },
   "NoteWords": {
+    "sharedDraft": "Draft shared with {names}",
+    "personalDraft": "Start a separate draft for myself",
     "readCandidate": "Read ↗",
     "readCandidateHint": "Read the full note in a new tab (Alt+Enter)",
     "nameSeparator": ", ",
