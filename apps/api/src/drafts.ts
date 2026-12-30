@@ -81,6 +81,7 @@ function toOwnNoteOutput(
     pinned: draft.pinned,
     status: draft.status,
     owner,
+    coEditors: owner === null && draft.coEditors.length > 0 ? draft.coEditors : undefined,
     readers,
     lastEditedByType: draft.lastEditedByType,
     updatedAt: draft.updatedAt.toISOString(),

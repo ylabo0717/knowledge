@@ -476,6 +476,8 @@ export const ownNote = noteDraft
     updatedAt: true,
   })
   .extend({
+    /** 自分が持ち主で共同編集者がいるときだけ、下書きを開く前に共有先を確認できるようにする。 */
+    coEditors: noteDraft.shape.coEditors.optional(),
     inherited: z.boolean().optional(),
     provisionalTitle: draftItem.shape.provisionalTitle,
     /**
@@ -5746,7 +5748,7 @@ export const contract = {
           path: '/me/notes',
           summary: '自分のノート',
           description:
-            '自分のノートを、公開したかによらず、下書きの内容で返す。並びは、留めたもの（PUT /notes/{id}/pin）を先に、それぞれ updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも、ほかの人のノートは返さない。ただし state を co_editing にすると、自分のノートの代わりに、自分が共同編集者になっているほかの人のノートを、留めたかによらず updatedAt の新しい順で、持ち主（owner）を付けて返す（読んだ人の数は持ち主だけのものなので null）。state で絞れ、unpublished はまだ公開していないもの、changed は公開したことのあるもののうち公開していない変更があるもの、public と private は公開したことのあるもののうち公開範囲がそれのもの。tag を付けると、下書きにそのタグが付いたものだけを、title を付けると、下書きの題がそのまま同じものだけを返す。q と match を付けると、GET /me/drafts と同じ決まりで下書きの題か本文で探し、一致したところの抜粋（excerpt）を付ける。公開したノートも、公開中の版ではなく下書きの内容で探す。dailyDate（YYYY-MM-DD）を付けると、その日の自分の「今日のメモ」だけを返す。state・tag・title・dailyDate・q はどれも満たすものだけを返す。仮見出しと書き出しと抜粋は本文の断片なので、応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付け、同じ state・tag・title・dailyDate・q・match で読む',
+            '自分のノートを、公開したかによらず、下書きの内容で返す。持ち主には共同編集者がいれば coEditors に添える。並びは、留めたもの（PUT /notes/{id}/pin）を先に、それぞれ updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも、ほかの人のノートは返さない。ただし state を co_editing にすると、自分のノートの代わりに、自分が共同編集者になっているほかの人のノートを、留めたかによらず updatedAt の新しい順で、持ち主（owner）を付けて返す（読んだ人の数は持ち主だけのものなので null）。state で絞れ、unpublished はまだ公開していないもの、changed は公開したことのあるもののうち公開していない変更があるもの、public と private は公開したことのあるもののうち公開範囲がそれのもの。tag を付けると、下書きにそのタグが付いたものだけを、title を付けると、下書きの題がそのまま同じものだけを返す。q と match を付けると、GET /me/drafts と同じ決まりで下書きの題か本文で探し、一致したところの抜粋（excerpt）を付ける。公開したノートも、公開中の版ではなく下書きの内容で探す。dailyDate（YYYY-MM-DD）を付けると、その日の自分の「今日のメモ」だけを返す。state・tag・title・dailyDate・q はどれも満たすものだけを返す。仮見出しと書き出しと抜粋は本文の断片なので、応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付け、同じ state・tag・title・dailyDate・q・match で読む',
           tags: ['me'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
