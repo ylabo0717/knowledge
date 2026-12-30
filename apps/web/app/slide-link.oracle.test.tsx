@@ -35,10 +35,14 @@ oracleProperty({
     const url = `${location.origin}/attachments/report#pdf-page-${page.number}`;
     const visible = page.canCopy && !moved;
     return {
+      title: 'このページのリンクをコピー',
       sent: page.canCopy ? [url] : [],
       opened: page.canCopy ? page.number : null,
       feedback: visible && !blocked,
-      fallback: visible && blocked ? url : null,
+      fallback:
+        visible && blocked
+          ? 'コピーできませんでした。下のリンクを選択してコピーしてください。 ' + url
+          : null,
     };
   },
   driver: async ({ page, blocked, moved }, observe) => {
@@ -75,10 +79,11 @@ oracleProperty({
       if (moved) await show(3, 3, false);
       await act(async () => release());
       actual = {
+        title: host.querySelector('button')?.title,
         sent,
         opened: sent[0] ? initialPdfPage(new URL(sent[0]).hash, 2, 7) : null,
         feedback: host.querySelector('[aria-live=polite]')?.textContent === 'コピーしました',
-        fallback: host.querySelector('[role=alert] span')?.textContent ?? null,
+        fallback: host.querySelector('[role=alert]')?.textContent ?? null,
       };
     } catch (error) {
       actual = { error: String(error) };
