@@ -44,14 +44,9 @@ export class GitleaksSecretScanner implements SecretScanner {
     this.workerUrl = workerUrl;
   }
 
-  async scan(text: string, requestedBy: string | null): Promise<SecretScan> {
+  scan(text: string, requestedBy: string | null): Promise<SecretScan> {
     const deadline = this.timers.now() + this.timeoutMs;
-    const leave = await this.turns.take(requestedBy);
-    try {
-      return await this.run(text, deadline);
-    } finally {
-      leave();
-    }
+    return this.turns.run(requestedBy, () => this.run(text, deadline));
   }
 
   /** worker スレッドを止める。テストの後片付けに使う（待っていない worker はプロセスの終了を止めない） */
@@ -107,7 +102,8 @@ export class GitleaksSecretScanner implements SecretScanner {
         void worker.terminate();
         const next = this.spawn();
         next.catch(() => undefined);
-        this.idle.push(next);
+        // 読み込み終えたスレッドがあれば、そちらを先に使う
+        this.idle.unshift(next);
         resolve(INCOMPLETE);
       }, remaining);
       worker.on('message', onMessage);

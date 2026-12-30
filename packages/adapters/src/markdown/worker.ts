@@ -112,14 +112,10 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
     return this.run<AttachmentLink[]>(requestedBy, { markdown, origin });
   }
 
-  private async run<T>(requestedBy: string | null, request: object): Promise<T | null> {
-    const leave = await this.turns.take(requestedBy);
-    try {
-      const worker = this.idle.pop() ?? (await spawn(this.workerUrl, this.maxHeapMb));
-      return await this.runOn<T>(worker, request);
-    } finally {
-      leave();
-    }
+  private run<T>(requestedBy: string | null, request: object): Promise<T | null> {
+    return this.turns.run(requestedBy, async () =>
+      this.runOn<T>(this.idle.pop() ?? (await spawn(this.workerUrl, this.maxHeapMb)), request),
+    );
   }
 
   private runOn<T>(worker: Worker, request: object): Promise<T | null> {

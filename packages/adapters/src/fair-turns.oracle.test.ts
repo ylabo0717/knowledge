@@ -22,10 +22,15 @@ const sequences = (length: number): Move[][] =>
         ),
       );
 
+/** 頼んだ順の番号と人 */
+interface Request {
+  n: number;
+  person: string;
+}
+
 interface Step {
-  /** いま使っているもの。頼んだ順の番号と人 */
-  running: { n: number; person: string }[];
-  waiting: { n: number; person: string }[];
+  running: Request[];
+  waiting: Request[];
 }
 
 const countOf = (list: { person: string }[], person: string) =>
@@ -34,7 +39,7 @@ const countOf = (list: { person: string }[], person: string) =>
 oracleProperty({
   id: 'fair-turns',
   owns: [
-    'src/fair-turns.ts#FairTurns.take',
+    'src/fair-turns.ts#FairTurns.run',
     'src/fair-turns.ts#FairTurns.canStart',
     'src/fair-turns.ts#FairTurns.start',
     'src/fair-turns.ts#FairTurns.leave',
@@ -52,14 +57,13 @@ oracleProperty({
   model: () => null,
   driver: async ({ slots, perPerson, moves }, observe) => {
     const turns = new FairTurns<string>(slots, perPerson);
-    const running: { n: number; person: string; leave: () => void }[] = [];
-    const waiting: { n: number; person: string }[] = [];
+    const running: (Request & { leave: () => void })[] = [];
+    const waiting: Request[] = [];
     let asked = 0;
     const record = async () => {
-      // take の続きは、待たせた Promise が進んでから動く
-      for (let i = 0; i < 5; i++) await Promise.resolve();
-      const shown = (list: { n: number; person: string }[]) =>
-        list.map(({ n, person }) => ({ n, person }));
+      // 譲られた側は、待たせた Promise が進んでから動く
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      const shown = (list: Request[]) => list.map(({ n, person }) => ({ n, person }));
       observe('様子', { running: shown(running), waiting: shown(waiting) } satisfies Step);
     };
     for (const move of moves) {
@@ -68,10 +72,16 @@ oracleProperty({
       } else {
         const request = { n: asked++, person: move };
         waiting.push(request);
-        void turns.take(move).then((leave) => {
-          waiting.splice(waiting.indexOf(request), 1);
-          running.push({ ...request, leave });
-        });
+        // 1 つおきに失敗で終わらせ、失敗しても次に譲ることも確かめる
+        const work = () =>
+          new Promise<void>((resolve, reject) => {
+            waiting.splice(waiting.indexOf(request), 1);
+            running.push({
+              ...request,
+              leave: request.n % 2 === 0 ? resolve : () => reject(new Error('失敗')),
+            });
+          });
+        turns.run(move, work).catch(() => {});
       }
       await record();
     }

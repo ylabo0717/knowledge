@@ -15,8 +15,8 @@ export class FairTurns<Person> {
     private readonly perPerson: number,
   ) {}
 
-  /** 順番が来るまで待つ。使い終えたら、返した関数を 1 回呼ぶ */
-  async take(person: Person): Promise<() => void> {
+  /** 順番が来るまで待って work を動かす。成功しても失敗しても、終わったら次に譲る */
+  async run<T>(person: Person, work: () => Promise<T>): Promise<T> {
     if (this.canStart(person)) this.start(person);
     else {
       await new Promise<void>((resolve) => {
@@ -25,7 +25,11 @@ export class FairTurns<Person> {
         else mine.push(resolve);
       });
     }
-    return () => this.leave(person);
+    try {
+      return await work();
+    } finally {
+      this.leave(person);
+    }
   }
 
   private canStart(person: Person): boolean {
@@ -42,14 +46,15 @@ export class FairTurns<Person> {
     const left = (this.using.get(person) ?? 0) - 1;
     if (left > 0) this.using.set(person, left);
     else this.using.delete(person);
-    for (const [next, [resolve, ...rest]] of this.waiting) {
-      if (resolve === undefined || !this.canStart(next)) continue;
+    for (const [next, queue] of this.waiting) {
+      if (!this.canStart(next)) continue;
+      const resolve = queue.shift();
       // まだ待つものがあれば、列の最後に並び直す
       this.waiting.delete(next);
-      if (rest.length > 0) this.waiting.set(next, rest);
+      if (queue.length > 0) this.waiting.set(next, queue);
       // 待っていた側が動き出す前に数えておき、その間に来た人に取られないようにする
       this.start(next);
-      resolve();
+      resolve?.();
       return;
     }
   }
