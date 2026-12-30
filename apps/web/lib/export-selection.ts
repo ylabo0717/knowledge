@@ -1,4 +1,4 @@
-import type { ownExportInput } from '@knowledge/contract';
+import { type ownExportInput, ownNoteState } from '@knowledge/contract';
 import type { z } from 'zod';
 import type { NoteDraft, OwnNote } from './api';
 
@@ -78,4 +78,13 @@ export type ExportScope = z.infer<typeof ownExportInput>['mode'];
 export function downloadFailure(mode: ExportScope, failed: ExportScope | null) {
   if (failed !== mode) return null;
   return mode === 'selected' ? 'selectionFailed' : 'downloadFailed';
+}
+
+export const exportStates = ownNoteState.options.filter((value) => value !== 'co_editing');
+export function exportFilters(state: string, q: string, tag: string) {
+  return {
+    state: exportStates.find((value) => value === state) ?? ('all' as const),
+    ...(q.trim() && { q: q.trim() }),
+    ...(tag.trim() && { tag: tag.trim() }),
+  };
 }

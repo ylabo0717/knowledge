@@ -313,6 +313,14 @@ describe('ノートの表示', () => {
     expect(
       searchPageStart({ q: 'a b c d e f g h', match: 'all', sort: 'relevance', target: 'any' }),
     ).toEqual({ kind: 'search' });
+    expect(
+      searchPageStart({
+        q: 'a b c d e f g が か\u3099',
+        match: 'all',
+        sort: 'relevance',
+        target: 'title',
+      }),
+    ).toEqual({ kind: 'search' });
     // 英字の大文字と小文字だけが違う語は 1 語と数える（API と同じ数え方）
     expect(
       searchPageStart({ q: 'a b c d e f g h H', match: 'all', sort: 'relevance', target: 'any' }),

@@ -56,3 +56,26 @@ test('同じ題と書き出しのノートを見分け、見つからないも�
   expect(submissions).toHaveLength(2);
   expect(new URLSearchParams(submissions[1]).getAll('id')).toEqual([keep.id]);
 });
+
+test('書き出しで次のページの案件を検索し、選んだ対象を保持する', async ({ writer }) => {
+  await writer.setViewportSize({ width: 390, height: 844 });
+  await draft(writer, { title: '離島見積', tags: ['見積'], markdown: '来月納品' });
+  for (let i = 0; i < 20; i++) await draft(writer, { title: `別の案件 ${i}`, markdown: '下書き' });
+  await writer.goto('/me');
+  await writer.getByRole('button', { name: '自分のノートをダウンロード' }).click();
+  const dialog = writer.getByRole('dialog');
+  await dialog.getByText('ノートを選ぶ', { exact: true }).click();
+  await dialog.getByRole('checkbox', { name: /別の案件 19/ }).click();
+  await expect(dialog).not.toContainText('離島見積');
+  await dialog.getByLabel('タイトルと本文').fill('離島');
+  await dialog.getByLabel('タグ', { exact: true }).fill('見積');
+  await dialog.getByRole('button', { name: '絞り込む', exact: true }).click();
+  await dialog.getByRole('checkbox', { name: /離島見積/ }).click();
+  await expect(dialog.getByRole('checkbox', { name: /別の案件 19/ })).toBeChecked();
+  await expect(dialog).toContainText('2 件を選択中');
+  const clear = dialog.getByRole('button', { name: '条件をクリア' });
+  await clear.focus();
+  await clear.press('Enter');
+  await expect(dialog.getByLabel('タイトルと本文')).toHaveValue('');
+  await expect(clear).toBeFocused();
+});

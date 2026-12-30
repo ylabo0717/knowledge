@@ -1,8 +1,6 @@
 import {
   NOTE_TITLE_MAX_LENGTH,
-  SEARCH_TERMS_MAX,
   type SearchMatch,
-  searchTerms,
   type TextMatch,
   tagKey,
   tagKeyText,
@@ -10,7 +8,7 @@ import {
 import { ORPCError } from '@orpc/client';
 import type { ApiClient, AuthorCount, DraftItem, Note, SearchResult, TagCount } from './api';
 import { draftsNotListed } from './draft-display';
-import { tagOfParam } from './note-display';
+import { refusedText, tagOfParam } from './note-display';
 import type { ReadPosition } from './reading-marks';
 
 export const SUGGESTION_LIMIT = 5;
@@ -30,7 +28,7 @@ export const SUGGESTION_LIMIT = 5;
  * API が断るので、候補だけは連続一致で探す（すべての記事からの検索は、検索の結果のページが語の数の案内を出す）
  */
 export function suggestionMatch(q: string): 'partial' | 'literal' {
-  return searchTerms(q, 'partial').length > SEARCH_TERMS_MAX ? 'literal' : 'partial';
+  return refusedText(q, 'partial') !== null ? 'literal' : 'partial';
 }
 
 /** 候補の一群。shown は届いた候補、failed は読み込めなかった（ほかの群とすべての結果への検索はそのまま使える） */

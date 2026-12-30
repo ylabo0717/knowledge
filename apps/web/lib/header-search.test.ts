@@ -127,7 +127,9 @@ describe('loadSuggestions', () => {
     await loadSuggestions(sources, 'CSV 匿名化', 5);
     await loadSuggestions(sources, 'a b c d e f g h', 5);
     await loadSuggestions(sources, 'a b c d e f g h i', 5);
-    expect(asked).toEqual(['partial', 'partial', 'literal']);
+    // 濁点を別に入力した「が」は、直前の「が」と同じ語。
+    await loadSuggestions(sources, 'a b c d e f g が か\u3099', 5);
+    expect(asked).toEqual(['partial', 'partial', 'literal', 'partial']);
   });
 
   it.each(['ERR_42', 'ERR_42 復旧'])(
