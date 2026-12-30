@@ -78,10 +78,12 @@ export async function listConnections(
   // 位置が分からず、節の中か決められないリンクの相手も、リンクのない候補には入れない
   const linked = relations.filter((r) => r.direction === 'outgoing');
   const excluded = new Set([source.id, ...linked.map((r) => r.note.id)]);
-  const found = await findCandidates(deps, viewer, mentions, titled, excluded, limit + 1);
+  const first = requested.slice(0, limit);
+  // 候補を置ける件数と、残りがあるかを知るための 1 件
+  const enough = limit - first.length + 1;
+  const found = await findCandidates(deps, viewer, mentions, titled, excluded, enough);
   const candidates = rankCandidates(mentions, found);
 
-  const first = requested.slice(0, limit);
   const picked = candidates.slice(0, limit - first.length);
   const last = around.slice(0, limit - first.length - picked.length);
   const suggestions = await withReasons(deps, viewer, source, mentions, picked, titled);

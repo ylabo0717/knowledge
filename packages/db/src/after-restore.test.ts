@@ -269,8 +269,8 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     // 公開のままのノートから外した共同編集者
     await addPerson(restored.sql, 'note_co_editors', uuid(100), BOB);
     await restored.sql`
-      insert into search_documents (note_id, owner_id, visibility, reader_ids, title, body, headings, tag_keys, revision, updated_at, attachment_ids)
-      select id, owner_id, visibility, array[${BOB}::uuid], '', '', '[]', '{}', 1, now(), '{}' from notes where id in (${uuid(100)}, ${uuid(108)})`;
+      insert into search_documents (note_id, owner_id, visibility, reader_ids, title, body, headings, tag_keys, revision, updated_at, attachment_ids, error_codes)
+      select id, owner_id, visibility, array[${BOB}::uuid], '', '', '[]', '{}', 1, now(), '{}', '{}' from notes where id in (${uuid(100)}, ${uuid(108)})`;
     for (const [i, now] of (['public', 'private'] as const).entries()) {
       const book = { id: uuid(200 + i), owner_id: ALICE, title: 't', description: '' };
       await restored.sql`insert into books ${restored.sql({ ...book, visibility: 'public' })}`;

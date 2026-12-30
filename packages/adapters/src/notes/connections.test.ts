@@ -15,7 +15,6 @@ import {
 import { linkRefsIn, renderNote } from '@knowledge/markdown';
 import { afterAll, describe, expect, it } from 'vitest';
 import { MemoryAttachmentRepository } from '../attachments/memory.js';
-import { MemoryBookmarkRepository } from '../bookmarks/memory.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
 import { WorkerMarkdownRenderer } from '../markdown/worker.js';
 import { MemorySearchIndex } from '../search/memory.js';
@@ -114,7 +113,6 @@ function setup(renderer?: MarkdownRenderer) {
     users,
     search,
     attachments: new MemoryAttachmentRepository(),
-    bookmarks: new MemoryBookmarkRepository(),
     ids: uuidV7Ids,
     clock,
     markdown: renderer ?? markdown,

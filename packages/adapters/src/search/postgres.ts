@@ -84,6 +84,18 @@ const relevanceOrder = (inTitle: SQL<boolean>): SQL[] => [
 const isRankedAfter = (inTitle: SQL<boolean>, after: SearchCursor): SQL =>
   sql`(${inTitle}, ${isCurrent}, ${searchDocuments.updatedAt}, ${searchDocuments.noteId}) < (${after.titleMatch}::boolean, ${!after.outdated}::boolean, ${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`;
 
+/** 続きがあるかを知るために 1 件多く読んだ行を、ページと、続きの位置に分ける */
+function pageOf<Row extends Omit<SearchCursor, 'id'> & { noteId: string }>(
+  rows: Row[],
+  limit: number,
+): { page: Row[]; next: SearchCursor | null } {
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  if (rows.length <= limit || last === undefined) return { page, next: null };
+  const { titleMatch, outdated, updatedAt, noteId } = last;
+  return { page, next: { titleMatch, outdated, updatedAt, id: noteId } };
+}
+
 /**
  * 全文検索の索引。検索のモジュールが持つテーブル（search_documents と、添付ファイルの文字の search_attachments）を pg_bigm で探す。
  * 絞り込みは searchFilter
@@ -138,20 +150,8 @@ export class PostgresSearchIndex implements SearchIndex {
       )
       .orderBy(...relevanceOrder(inTitle))
       .limit(q.limit + 1);
-    const page = rows.slice(0, q.limit);
-    const last = page.at(-1);
-    return {
-      hits: page.map(({ noteId, revision }) => ({ noteId, revision })),
-      next:
-        rows.length > q.limit && last
-          ? {
-              titleMatch: last.titleMatch,
-              outdated: last.outdated,
-              updatedAt: last.updatedAt,
-              id: last.noteId,
-            }
-          : null,
-    };
+    const { page, next } = pageOf(rows, q.limit);
+    return { hits: page.map(({ noteId, revision }) => ({ noteId, revision })), next };
   }
 
   async search(q: SearchQuery): Promise<SearchPage> {
@@ -209,8 +209,7 @@ export class PostgresSearchIndex implements SearchIndex {
           : [desc(searchDocuments.updatedAt), desc(searchDocuments.noteId)]),
       )
       .limit(q.limit + 1);
-    const page = rows.slice(0, q.limit);
-    const last = page.at(-1);
+    const { page, next } = pageOf(rows, q.limit);
     const attachments =
       q.target === 'withAttachments'
         ? await this.matchingAttachments(
@@ -229,15 +228,7 @@ export class PostgresSearchIndex implements SearchIndex {
           return attachment === undefined ? [] : [attachment];
         }),
       })),
-      next:
-        rows.length > q.limit && last
-          ? {
-              titleMatch: last.titleMatch,
-              outdated: last.outdated,
-              updatedAt: last.updatedAt,
-              id: last.noteId,
-            }
-          : null,
+      next,
     };
   }
 
