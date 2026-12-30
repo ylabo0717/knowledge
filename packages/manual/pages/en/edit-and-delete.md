@@ -44,6 +44,8 @@ After 30 days in the trash, the site permanently deletes the note.
 
 On My page, select **Download my notes**. Choose **All my notes** or **Select notes**, check the notes you want, then select **Download**.
 
+Filter by title and body, tag, or publication status. Changing filters keeps your selection. You can uncheck selected notes even when they are outside the current list.
+
 Extract the ZIP and open each folder’s `README.md` in the Markdown preview in VS Code. Keep the `files` folder beside it so images display. Attachments you cannot access are omitted.
 
 The ZIP includes the latest saved version of notes you own across all visibility levels, except notes in the trash. Check before sharing it because it can include unpublished drafts and edits.

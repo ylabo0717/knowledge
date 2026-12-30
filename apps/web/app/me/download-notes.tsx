@@ -1,6 +1,10 @@
 'use client';
 
-import { OWN_EXPORT_SELECTION_MAX } from '@knowledge/contract';
+import {
+  NOTE_TAG_MAX_LENGTH,
+  OWN_EXPORT_SELECTION_MAX,
+  SEARCH_QUERY_MAX_LENGTH,
+} from '@knowledge/contract';
 import { safe } from '@orpc/client';
 import { useTranslations } from 'next-intl';
 import { Fragment, useId, useRef, useState } from 'react';
@@ -14,8 +18,11 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../../components/ui/dialog';
+import { Field, FieldLabel } from '../../components/ui/field';
 import { DownloadIcon, XIcon } from '../../components/ui/icons';
+import { Input } from '../../components/ui/input';
 import { Radio, RadioGroup } from '../../components/ui/radio';
+import { Select } from '../../components/ui/select';
 import { API_PREFIX, browserApi, type OwnNote } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
 import { draftHeading } from '../../lib/draft-display';
@@ -23,6 +30,8 @@ import {
   changedSelections,
   downloadFailure,
   type ExportScope,
+  exportFilters,
+  exportStates,
   missingSelections,
   recheckMarks,
   rereadSelection,
@@ -80,6 +89,8 @@ export function DownloadNotes() {
   );
 }
 
+const allNotes = exportFilters('all', '', '');
+
 function DownloadForm({
   target,
   failed,
@@ -96,7 +107,11 @@ function DownloadForm({
   const words = useNoteWords();
   const errorMessage = useApiErrorMessage();
   const [mode, setMode] = useState<ExportScope>('all');
-  const [selected, setSelected] = useState(new Map<string, number>());
+  const [reset, setReset] = useState(0);
+  const [filters, setFilters] = useState(allNotes);
+  const [chosen, setChosen] = useState(new Map<string, OwnNote>());
+  const selected = new Map([...chosen].map(([id, note]) => [id, note.version]));
+
   const [changed, setChanged] = useState(new Set<string>());
   const [notes, setNotes] = useState(new Map<string, OwnNote>());
   const [cursor, setCursor] = useState<string | null>();
@@ -106,6 +121,8 @@ function DownloadForm({
   const [preview, setPreview] = useState<SelectionPreview | null>(null);
   const failure = downloadFailure(mode, failed);
   const choosing = mode === 'selected';
+  const outside = [...chosen.values()].filter((note) => !notes.has(note.id));
+  const filtered = filters.state !== 'all' || filters.q || filters.tag;
   const full = selected.size >= OWN_EXPORT_SELECTION_MAX;
 
   async function togglePreview(note: OwnNote) {
@@ -119,17 +136,28 @@ function DownloadForm({
     setPreview((current) => resolvePreview(current, request, data));
   }
 
-  async function load(restart = false) {
-    if (loading || (!restart && cursor === null)) return;
+  async function load(action: 'more' | 'reload' | typeof filters = 'more') {
+    if (loading || (action === 'more' && cursor === null)) return;
+    // 選び直しでは絞り込みを外す。条件に合わないだけの原稿を削除済みとみなさない。
+    const restart = action === 'reload';
+    const query = action === 'more' ? filters : action === 'reload' ? allNotes : action;
+    if (typeof action !== 'string') {
+      setFilters(query);
+      setNotes(new Map());
+      setCursor(undefined);
+    }
     setPreview(null);
     setLoading(true);
     setError(null);
     const read = (cursor: string | undefined) =>
-      browserApi.me.notes.list({ state: 'all', match: DEFAULT_TEXT_MATCH, cursor });
+      browserApi.me.notes.list({ ...query, match: DEFAULT_TEXT_MATCH, cursor });
     const result = await safe(
       restart
         ? rereadSelection([...selected.keys(), ...changed], read)
-        : read(cursor ?? undefined).then((page) => ({ ...page, missing: [] })),
+        : read(action === 'more' ? (cursor ?? undefined) : undefined).then((page) => ({
+            ...page,
+            missing: [],
+          })),
     );
     setLoading(false);
     if (result.error !== null) {
@@ -139,32 +167,35 @@ function DownloadForm({
     const stale = changedSelections(selected, result.data.notes);
     const { missing } = result.data;
     if (restart) {
-      setUnseen(missingSelections(missing, selected, notes));
+      setReset((n) => n + 1);
+      setFilters(allNotes);
+      setUnseen(missingSelections(missing, selected, chosen));
       onReload();
     }
     if (stale.length || missing.length) {
       setChanged(recheckMarks(changed, selected, stale, missing));
-      setSelected((previous) => {
+      setChosen((previous) => {
         const remaining = new Map(previous);
         for (const id of [...stale, ...missing]) remaining.delete(id);
         return remaining;
       });
     }
-    const next = restart ? new Map<string, OwnNote>() : new Map(notes);
+    const next = action === 'more' ? new Map(notes) : new Map<string, OwnNote>();
     for (const note of result.data.notes) next.set(note.id, note);
     setNotes(next);
     setCursor(result.data.nextCursor);
   }
 
-  function toggle({ id, version }: OwnNote, checked: boolean) {
-    const next = new Map(selected);
+  function toggle(note: OwnNote, checked: boolean) {
+    const { id } = note;
+    const next = new Map(chosen);
     if (checked) {
-      next.set(id, version);
+      next.set(id, note);
       const remaining = new Set(changed);
       remaining.delete(id);
       setChanged(remaining);
     } else next.delete(id);
-    setSelected(next);
+    setChosen(next);
   }
 
   return (
@@ -192,6 +223,87 @@ function DownloadForm({
         <p className={`${hint} m-0`}>{t('scopeGuide')}</p>
         {choosing && (
           <>
+            <form
+              aria-label={t('filter')}
+              className="grid gap-2"
+              key={reset}
+              onSubmit={(event) => {
+                event.preventDefault();
+                const data = new FormData(event.currentTarget);
+                void load(
+                  exportFilters(
+                    String(data.get('state') ?? ''),
+                    String(data.get('q') ?? ''),
+                    String(data.get('tag') ?? ''),
+                  ),
+                );
+              }}
+            >
+              <Field>
+                <FieldLabel>{t('query')}</FieldLabel>
+                <Input
+                  name="q"
+                  defaultValue={filters.q}
+                  maxLength={SEARCH_QUERY_MAX_LENGTH}
+                  className="min-w-0"
+                />
+              </Field>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel>{t('tag')}</FieldLabel>
+                  <Input
+                    name="tag"
+                    defaultValue={filters.tag}
+                    maxLength={NOTE_TAG_MAX_LENGTH}
+                    className="min-w-0"
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel>{t('state')}</FieldLabel>
+                  <Select
+                    name="state"
+                    defaultValue={filters.state}
+                    items={exportStates.map((value) => ({
+                      value,
+                      label: labels(`state.${value}`),
+                    }))}
+                  />
+                </Field>
+              </div>
+              <div className={actions}>
+                <Button size="small" type="submit" disabled={loading}>
+                  {t('filter')}
+                </Button>
+                <Button
+                  size="small"
+                  type="button"
+                  disabled={loading}
+                  onClick={() => {
+                    setReset((n) => n + 1);
+                    void load(allNotes);
+                  }}
+                >
+                  {t('clear')}
+                </Button>
+              </div>
+            </form>
+            {outside.length > 0 && (
+              <div className="grid gap-1">
+                <p className="m-0 text-meta">{t('outside')}</p>
+                {outside.map((note) => (
+                  <Checkbox
+                    key={note.id}
+                    checked
+                    disabled={loading}
+                    onCheckedChange={() => toggle(note, false)}
+                  >
+                    <span className="wrap-anywhere">
+                      {words.displayTitle(note.title)} ({t('shortId', { id: note.id.slice(-8) })})
+                    </span>
+                  </Checkbox>
+                ))}
+              </div>
+            )}
             {notes.size > 0 && (
               <ul className="m-0 list-none divide-y divide-border rounded-card border border-border px-3">
                 {[...notes.values()].map((note) => (
@@ -266,7 +378,7 @@ function DownloadForm({
               !error &&
               notes.size === 0 && (
                 <p role="status" className="m-0">
-                  {t('empty')}
+                  {filtered ? labels('noMatch') : t('empty')}
                 </p>
               )
             )}
@@ -287,7 +399,7 @@ function DownloadForm({
       )}
       {failure && <Failure className="m-0">{t(failure)}</Failure>}
       {(failure || unseen.length > 0 || preview?.text === null || error?.restart) && choosing && (
-        <Button size="small" disabled={loading} onClick={() => load(true)}>
+        <Button size="small" disabled={loading} onClick={() => load('reload')}>
           {t('reload')}
         </Button>
       )}
