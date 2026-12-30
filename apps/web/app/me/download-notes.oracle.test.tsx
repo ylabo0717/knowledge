@@ -31,6 +31,7 @@ oracleProperty({
   },
   histories: [
     '同じ',
+    '誤入力後の続き',
     '対象外',
     '改訂',
     '失敗',
@@ -60,12 +61,12 @@ oracleProperty({
     if (change === '超過') request[0] = 'a b c d e f g h i';
     if (change === '長すぎる') request[0] = '長'.repeat(201);
     if (change === '濁点') request[0] = 'a b c d e f g が か\u3099';
-    const more = !clear && (change === '同じ' || change === '失敗');
+    const more = !clear && (change === '誤入力後の続き' || change === '失敗');
     const all = ['', '', 'all', 'partial', ''];
     const requests = change === '超過' || change === '長すぎる' ? [all] : [all, [...request, '']];
     if ((clear && change !== '超過') || change === '読み直す' || change === '削除')
       requests.push(all);
-    else if (change === '同じ') requests.push([...request, 'next']);
+    else if (change === '同じ' || change === '誤入力後の続き') requests.push([...request, 'next']);
     else if (change === '失敗') requests.push([...request, '']);
     return {
       requests,
@@ -82,7 +83,7 @@ oracleProperty({
         : missing || clear || change === '読み直す'
           ? ''
           : request[0],
-      intermediate: !clear && change === '同じ',
+      intermediate: !clear && (change === '同じ' || change === '誤入力後の続き'),
       label: true,
     };
   },
@@ -112,7 +113,8 @@ oracleProperty({
             (change === '対象外' || change.endsWith('のみ') || change === '解除する'))
             ? []
             : [{ ...item, version: q && change === '改訂' ? 2 : 1 }],
-        nextCursor: q && change === '同じ' && !cursor ? 'next' : null,
+        nextCursor:
+          q && (change === '同じ' || change === '誤入力後の続き') && !cursor ? 'next' : null,
       };
     });
     const root = createRoot(document.body.appendChild(document.createElement('div')));
@@ -168,7 +170,7 @@ oracleProperty({
         if (form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
           throw new Error('フォームが送られた');
       });
-      if (!clear && (change === '同じ' || change === '失敗' || change === '読み直す'))
+      if (!clear && (change === '誤入力後の続き' || change === '失敗' || change === '読み直す'))
         await tooMany();
       let intermediate = false;
       if (clear && change === '超過') {
@@ -178,7 +180,7 @@ oracleProperty({
       else if (change === '読み直す' || change === '削除') {
         await click('button', '本文を確認');
         await click('button', '一覧を再読み込み');
-      } else if (change === '同じ') {
+      } else if (change === '同じ' || change === '誤入力後の続き') {
         await click('button', '続きを表示');
         intermediate = !!document.querySelector('ul [role=checkbox][aria-checked=true]');
         await act(async () => {
