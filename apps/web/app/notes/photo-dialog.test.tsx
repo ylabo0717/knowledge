@@ -219,10 +219,15 @@ it('編集するたびに渡し、渡した編集で開くと続きから編集�
   expect(onEdit).toHaveBeenLastCalledWith(null);
 });
 
-it('原寸で確認する間は指を動かしても描き足さず、戻ってから編集できる', async () => {
+it('モザイクを選んだら描き始める前に注意を示す', async () => {
   await open();
   await press('モザイク');
   expect(document.body.textContent).toContain('モザイクがかかるのは、編集した画像だけです');
+});
+
+it('原寸で確認する間は指を動かしても描き足さず、戻ってから編集できる', async () => {
+  await open();
+  await press('モザイク');
   await drag();
   expect(drawn()).toBe(1);
   await press('原寸で確認');
