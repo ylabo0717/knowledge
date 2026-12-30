@@ -355,7 +355,7 @@ function setup() {
     authorization: string | undefined,
     status: unknown,
     successorId?: string | null,
-    check?: { expectedSuccessorId?: string; successorRevision?: number },
+    check?: { expectedSuccessorId?: string | null; successorRevision?: number },
   ) =>
     app.request(`/api/v1/notes/${id}/status`, {
       method: 'PUT',
@@ -4322,7 +4322,7 @@ describe('PUT /notes/{id}/status', () => {
       'BAD_REQUEST',
     );
     await expectProblem(
-      await putStatus(old, alice, 'outdated', first, { expectedSuccessorId: first }),
+      await putStatus(old, alice, 'outdated', undefined, { expectedSuccessorId: first }),
       400,
       'BAD_REQUEST',
     );
@@ -4331,8 +4331,28 @@ describe('PUT /notes/{id}/status', () => {
       400,
       'BAD_REQUEST',
     );
-    await read(await putStatus(old, alice, 'outdated', first));
-    await read(await putStatus(old, alice, undefined, last, { successorRevision: 1 }));
+    await read(await putStatus(old, alice, 'outdated', first, { expectedSuccessorId: null }));
+    await read(
+      await putStatus(old, alice, undefined, last, {
+        successorRevision: 1,
+        expectedSuccessorId: first,
+      }),
+    );
+    const other = await createPublished(alice, { title: '別の窓口' });
+    for (const expectedSuccessorId of [first, null]) {
+      const conflict = await putStatus(old, alice, undefined, other, {
+        expectedSuccessorId,
+        successorRevision: 1,
+      });
+      expect(conflict.status).toBe(409);
+      expect(await conflict.json()).toMatchObject({
+        code: 'SUCCESSOR_CHANGED',
+        data: { reason: 'link' },
+      });
+      expect((await read(await request(`/notes/${old}`, bob))).successor).toMatchObject({
+        id: last,
+      });
+    }
     await expectProblem(
       await putStatus(old, alice, undefined, null, { expectedSuccessorId: first }),
       409,
@@ -4350,7 +4370,12 @@ describe('PUT /notes/{id}/status', () => {
       id: last,
       title: '確定',
     });
-    await read(await putStatus(old, alice, undefined, first, { successorRevision: 2 }));
+    await read(
+      await putStatus(old, alice, undefined, first, {
+        successorRevision: 2,
+        expectedSuccessorId: last,
+      }),
+    );
     expect((await read(await request(`/notes/${old}`, bob))).successor).toMatchObject({
       id: first,
       title: '別地域',

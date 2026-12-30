@@ -1216,6 +1216,23 @@ export class PostgresNoteRepository implements NoteRepository {
           for (const row of rows) links.set(row.id, row);
         }
       }
+      if (
+        change.expectedSuccessorId === null &&
+        current.successorId &&
+        !links.has(current.successorId)
+      ) {
+        const [visible] = await tx
+          .select({ id: notes.id, successorId: notes.successorId })
+          .from(notes)
+          .where(
+            and(
+              eq(notes.id, current.successorId),
+              isNotNull(notes.publishedRevisionId),
+              listedFor(ownerId),
+            ),
+          );
+        if (visible) links.set(visible.id, visible);
+      }
       const error = checkSuccessor(id.toLowerCase(), current, change, revision, links, (noteId) =>
         links.has(noteId),
       );

@@ -7,7 +7,8 @@ for (const id of ['a', 'b', 'c']) {
   for (const target of ['a', 'b', 'c']) {
     if (id === target) continue;
     for (const revision of [null, 1, 2]) {
-      for (const response of ['保存', '印なし', '競合', '通信断', '循環'] as const) {
+      for (const response of ['保存', '印なし', '差し替え', '競合', '通信断', '循環'] as const) {
+        if (response === '差し替え' && !revision) continue;
         const previews = response === '競合' && revision ? ['最新', '空', '失敗'] : ['なし'];
         for (const preview of previews) histories.push({ id, target, revision, response, preview });
       }
@@ -21,7 +22,7 @@ oracleProperty({
   law: {
     statement:
       '表示した相手と版に対してだけ操作する。候補の競合だけで抜粋を取り直し、取得できなくても更新と選び直しを知らせる。',
-    authority: '#358 R10・R11、#369 の再選択と読み込み失敗',
+    authority: '#448 と #358 R10・R11、#369 の再選択と読み込み失敗',
     limits: '異なる3件のIDと公開版1、2。削除の連打と応答の順序は画面テストで確かめる。',
   },
   histories,
@@ -29,6 +30,7 @@ oracleProperty({
     [id, target, revision, response, preview].join('/'),
   model: ({ id, target, revision, response, preview }) => {
     const outcomes = {
+      差し替え: ['replaced'],
       保存: revision ? ['chosen', '新版'] : ['removed'],
       印なし: ['unmarked'],
       競合: revision
@@ -38,7 +40,9 @@ oracleProperty({
       循環: ['failed', 'SUCCESSOR_CYCLE'],
     };
     return {
-      operation: [id, target, revision],
+      operation: revision
+        ? [id, target, revision, revision === 1 ? 'old' : null]
+        : [id, target, null],
       reads: preview === 'なし' ? [] : [target],
       outcome: outcomes[response],
     };
@@ -50,14 +54,20 @@ oracleProperty({
       changeStatus: async (input: {
         id: string;
         successorId: string | null;
-        expectedSuccessorId?: string;
+        expectedSuccessorId?: string | null;
         successorRevision?: number;
       }) => {
         operation =
           input.successorId === null
             ? [input.id, input.expectedSuccessorId, null]
-            : [input.id, input.successorId, input.successorRevision];
+            : [input.id, input.successorId, input.successorRevision, input.expectedSuccessorId];
         if (response === '通信断') throw new TypeError('通信断');
+        if (response === '差し替え')
+          throw new ORPCError('SUCCESSOR_CHANGED', {
+            status: 409,
+            defined: true,
+            data: { reason: 'link' },
+          });
         if (response === '競合')
           throw new ORPCError('SUCCESSOR_CHANGED', { status: 409, defined: true });
         if (response === '循環')
@@ -81,7 +91,9 @@ oracleProperty({
       const result = await saveSuccessor(
         api as unknown as Parameters<typeof saveSuccessor>[0],
         id,
-        revision ? { id: target, revision } : target,
+        revision
+          ? { id: target, revision, expectedSuccessorId: revision === 1 ? 'old' : null }
+          : target,
       );
       switch (result.kind) {
         case 'republished':
@@ -115,7 +127,7 @@ oracleProperty({
       corrupt: () => [
         {
           checkpoint: '送信',
-          value: { operation: ['a', 'b', null], reads: [], outcome: ['chosen', '新版'] },
+          value: { operation: ['a', 'b', null, 'old'], reads: [], outcome: ['chosen', '新版'] },
         },
       ],
     },
@@ -137,7 +149,11 @@ oracleProperty({
       corrupt: () => [
         {
           checkpoint: '送信',
-          value: { operation: ['a', 'b', 2], reads: ['b'], outcome: ['failed', '抜粋取得失敗'] },
+          value: {
+            operation: ['a', 'b', 2, null],
+            reads: ['b'],
+            outcome: ['failed', '抜粋取得失敗'],
+          },
         },
       ],
     },

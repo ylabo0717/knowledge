@@ -138,7 +138,7 @@ it('持ち主が候補を確定すると保存し、画面を読み直す。こ�
   await act(async () => options[0]?.click());
   await apply();
   expect(api.changeStatus.mock.calls).toEqual([
-    [{ id: 'n-1', successorId: 'n-3', successorRevision: 4 }],
+    [{ id: 'n-1', successorId: 'n-3', expectedSuccessorId: 'n-2', successorRevision: 4 }],
   ]);
   expect(told()).toBe('「別の手順」を案内先に選びました');
   expect(router.refresh).toHaveBeenCalledTimes(1);
@@ -179,13 +179,14 @@ it('保存を待つ間に選び直すと、続けて送り、最後に選んだ�
   await act(async () => right?.click());
   await apply();
   expect(api.changeStatus.mock.calls).toEqual([
-    [{ id: 'n-1', successorId: 'n-2', successorRevision: 4 }],
+    [{ id: 'n-1', successorId: 'n-2', expectedSuccessorId: null, successorRevision: 4 }],
   ]);
   await act(async () => answers[0]?.({ status: 'outdated', successor: newer }));
   expect(told()).toBe('');
   expect(api.changeStatus).toHaveBeenLastCalledWith({
     id: 'n-1',
     successorId: 'n-3',
+    expectedSuccessorId: null,
     successorRevision: 4,
   });
   const chosen = { ...newer, id: 'n-3', title: '別の手順' };
@@ -241,6 +242,32 @@ it('候補が変わったら最新の題と抜粋を示し、選び直すまで�
   expect(alert).toContain('別地域');
   expect(alert).toContain('対象外');
   expect(api.changeStatus).toHaveBeenCalledTimes(1);
+});
+
+it('差し替えが競合したら候補を保ち、最新の案内を確認してから保存する', async () => {
+  api.search.mockResolvedValue({ results: [found('n-3', '受付')], nextCursor: null });
+  await show({ manages: true, successor: newer });
+  const [option] = await search('受付');
+  await act(async () => option?.click());
+  api.changeStatus.mockRejectedValueOnce(
+    new ORPCError('SUCCESSOR_CHANGED', { defined: true, status: 409, data: { reason: 'link' } }),
+  );
+  await apply();
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('確認');
+  await show({ manages: true, successor: { ...newer, id: 'n-4', title: '臨時' } });
+  expect(api.changeStatus).toHaveBeenCalledTimes(1);
+  expect(document.body.textContent).toContain('受付');
+  api.changeStatus.mockResolvedValueOnce({
+    status: 'outdated',
+    successor: { ...newer, id: 'n-3', title: '受付' },
+  });
+  await apply();
+  expect(api.changeStatus).toHaveBeenLastCalledWith({
+    id: 'n-1',
+    successorId: 'n-3',
+    successorRevision: 4,
+    expectedSuccessorId: 'n-4',
+  });
 });
 
 it('削除前に差し替わったら再確認を求め、読み直した案内を外すときはそのIDを送る', async () => {
@@ -322,7 +349,7 @@ it('同じ題と著者の後継候補を番号と抜粋で選び、本文を開�
   await apply();
   expect(document.activeElement).toBe(input());
   expect(api.changeStatus.mock.calls).toEqual([
-    [{ id: 'n-1', successorId: 'n-4', successorRevision: 6 }],
+    [{ id: 'n-1', successorId: 'n-4', expectedSuccessorId: null, successorRevision: 6 }],
   ]);
 });
 
@@ -339,7 +366,9 @@ it('通信が切れたら検索欄に戻り、同じ候補を検索し直さず�
   expect(link()?.getAttribute('href')).toBe('/notes/n-2/revisions/4?view=full');
   await apply();
   expect(api.changeStatus.mock.calls).toEqual(
-    Array(2).fill([{ id: 'n-1', successorId: 'n-2', successorRevision: 4 }]),
+    Array(2).fill([
+      { id: 'n-1', successorId: 'n-2', expectedSuccessorId: null, successorRevision: 4 },
+    ]),
   );
   expect(api.search).toHaveBeenCalledTimes(1);
   expect(link()).toBeNull();

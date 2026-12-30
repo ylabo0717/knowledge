@@ -3139,6 +3139,41 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         });
       });
 
+      it('表示されなくなった案内先はリンクがない場合と同じように選び直せる', async () => {
+        const f = await create();
+        const old = await published(f);
+        const a = await published(f, { ownerId: f.other.id });
+        const b = await published(f);
+        const set = (change: StatusChange) =>
+          f.repository.setStatus(old.id, f.owner.id, change, at);
+        await set({ status: 'outdated', successorId: a.id });
+        await share(f, a.id, 'private', []);
+        expect(
+          await set({ successorId: b.id, expectedSuccessorId: null, successorRevision: 1 }),
+        ).toEqual({ status: 'outdated', successorId: b.id });
+      });
+
+      it('別画面で同じ案内先から差し替えると一方だけが保存される', async () => {
+        const f = await create();
+        const old = await published(f);
+        const a = await published(f);
+        const b = await published(f);
+        const c = await published(f);
+        const set = (change: StatusChange) =>
+          f.repository.setStatus(old.id, f.owner.id, change, at);
+        await set({ status: 'outdated', successorId: a.id });
+        const results = await Promise.all(
+          [b, c].map((note) =>
+            set({ successorId: note.id, expectedSuccessorId: a.id, successorRevision: 1 }),
+          ),
+        );
+        const saved = (await f.repository.findById(old.id))?.successorId;
+        expect([b.id, c.id]).toContain(saved);
+        expect(results).toContainEqual({ status: 'outdated', successorId: saved });
+        expect(results).toContain('successor_replaced');
+        expect(await statusChanges(f, old.id)).toHaveLength(2);
+      });
+
       it('表示中のリンクや選んだ版が変わっていたら、案内も履歴も変えない', async () => {
         const f = await create();
         const a = await published(f);
@@ -3149,6 +3184,9 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await set({ successorId: null, expectedSuccessorId: b.id })).toBe(
           'successor_changed',
         );
+        expect(
+          await set({ successorId: b.id, expectedSuccessorId: null, successorRevision: 1 }),
+        ).toBe('successor_replaced');
         expect(await set({ successorId: b.id, successorRevision: 2 })).toBe('successor_changed');
         expect((await f.repository.findById(a.id))?.successorId).toBe(c.id);
         expect(await statusChanges(f, a.id)).toEqual([at]);
