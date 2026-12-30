@@ -35,6 +35,7 @@ import {
   AVATAR_MAX_BYTES,
   DEFAULT_ATTACHMENT_TEXT_LIMIT,
   IMAGE_MAX_BYTES,
+  MIB,
 } from '@knowledge/contract';
 import {
   CONTENT_TEXT_MAX,
@@ -292,6 +293,12 @@ function setup(overrides: Pick<AppDeps, 'staticHtml'> = {}) {
     setNow,
   };
 }
+
+/** 応答の状態。ファイルは受け取り終えるまでを同時に送る 1 件と数えるので、本文も読む */
+const statusOf = async (res: Response) => {
+  await res.arrayBuffer();
+  return res.status;
+};
 
 const expectProblem = async (res: Response, status: number, code: string) => {
   expect(res.status).toBe(status);
@@ -612,6 +619,56 @@ describe('アップロード用の一時 URL', () => {
       expect((await s.attachments.findById(body.id))?.uploaderId).toBe(alice.id);
       expect((await s.app.request(body.url, { headers: token })).status).toBe(200);
     }
+  });
+
+  it('URL をいくつ使っても、同時に本文を読むのは、同じ人の分は 3 件、大きなファイルは 2 件まで。ほかの人は待たない', async () => {
+    const s = setup();
+    const reading: string[] = [];
+    const finish = new Map<string, () => void>();
+    const settle = async () => {
+      for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+    };
+    /** 新しい URL へ、finish を呼ぶまで届き終わらない本文を送る */
+    const send = async (name: string, headers: Record<string, string>, length?: number) => {
+      const { url } = await issueUrl(s, headers);
+      const body = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            reading.push(name);
+            await new Promise<void>((resolve) => finish.set(name, resolve));
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      const init = { method: 'POST', body, duplex: 'half' };
+      const sent = s.app.request(new URL(url).pathname, {
+        ...init,
+        headers: {
+          'content-type': 'multipart/form-data; boundary=x',
+          ...(length === undefined ? {} : { 'content-length': `${length}` }),
+        },
+      });
+      await settle();
+      return { sent };
+    };
+    const alice = s.user('alice');
+    const [bob, carol] = [s.user('bob').token(), s.user('carol').token()];
+    const all = [];
+    // トークンを分けても、同じ人の分として数える
+    for (const name of ['a1', 'a2', 'a3', 'a4']) all.push(await send(name, alice.token(), MIB));
+    expect(reading).toEqual(['a1', 'a2', 'a3']);
+    const large = IMAGE_MAX_BYTES + MIB;
+    for (const name of ['b1', 'b2', 'b3']) all.push(await send(name, bob, large));
+    all.push(await send('c1', carol));
+    expect(reading.slice(3)).toEqual(['b1', 'b2', 'c1']);
+
+    finish.get('a1')?.();
+    finish.get('b1')?.();
+    await settle();
+    expect(reading.slice(6).sort()).toEqual(['a4', 'b3']);
+    for (const done of finish.values()) done();
+    for (const { sent } of all) expect((await sent).status).toBe(400);
   });
 
   it('期限を過ぎた URL と、ない URL は 404 UPLOAD_URL_NOT_FOUND。本文は読まない', async () => {
@@ -1069,10 +1126,10 @@ describe('GET /files/{id}/{ファイル名}', () => {
         expect(res.headers.get('content-range')).toBe(`bytes */${s.size}`);
       }
       for (const range of ['bytes=5-2', 'bytes=0-1,3-4', 'bytes=-', 'items=0-1']) {
-        expect((await s.read(range)).status, range).toBe(200);
+        expect(await statusOf(await s.read(range)), range).toBe(200);
       }
       const ifRange = async (tag: string) =>
-        (await s.read('bytes=0-1', { ...s.alice, 'if-range': tag })).status;
+        statusOf(await s.read('bytes=0-1', { ...s.alice, 'if-range': tag }));
       expect(await ifRange('"1"')).toBe(200);
       expect(await ifRange((await s.read('bytes=0-1')).headers.get('etag') ?? '')).toBe(206);
     });
@@ -1280,8 +1337,8 @@ describe('GET /files/{id}/{ファイル名}', () => {
     /** 本体・表紙・情報の応答の状態 */
     const statuses = async (headers: Record<string, string>) =>
       Promise.all(
-        [doc.url, `${doc.url}?variant=cover`, `/api/v1/attachments/${doc.id}`].map(
-          async (path) => (await s.app.request(path, { headers })).status,
+        [doc.url, `${doc.url}?variant=cover`, `/api/v1/attachments/${doc.id}`].map(async (path) =>
+          statusOf(await s.app.request(path, { headers })),
         ),
       );
     const id = await s.createNote(alice, { title: '装置の操作手順', markdown: '手順' });

@@ -140,14 +140,34 @@ describe('1 人の要求が、ほかの人の要求を待たせない', () => {
     expect(s.started.at(-1)).toBe('stream3');
   });
 
-  it('本文を送らない HEAD の書き出しは、30 秒待たずに次に譲る', async () => {
+  it.each([
+    ['書き出し', '/api/v1/notes.zip', 1],
+    ['ファイル', '/files/f1/a.png', 6],
+  ])('本文を送らない HEAD の%sは、30 秒待たずに次に譲る', async (_, path, running) => {
     const s = setup();
-    const path = '/api/v1/notes.zip';
-    await s.send('stream1', alice, { path, method: 'HEAD' });
-    await s.send('stream2', alice, { path });
-    expect(s.started).toEqual(['stream1']);
+    const heads = names('stream', running);
+    for (const name of heads) await s.send(name, alice, { path, method: 'HEAD' });
+    await s.send('next', alice, { path });
+    expect(s.started).toEqual(heads);
     await s.end('stream1');
-    expect(s.started).toEqual(['stream1', 'stream2']);
+    expect(s.started).toEqual([...heads, 'next']);
+  });
+
+  it('ファイルを受け取り終えるまでを 1 つと数え、6 件まで同時に送る。ほかの要求は待たせない', async () => {
+    const s = setup();
+    const paths = ['/files/f1/a.png', '/html/h1'];
+    const sent = [];
+    for (const [i, name] of names('stream', 7).entries()) {
+      sent.push(await s.send(name, alice, { path: paths[i % 2] }));
+    }
+    for (const name of names('stream', 6)) await s.end(name);
+    await s.send('page', alice);
+    expect(s.started).toEqual([...names('stream', 6), 'page']);
+    const body = (await sent[0]?.response)?.text();
+    await s.end('stream1:end');
+    await body;
+    await s.settle();
+    expect(s.started.at(-1)).toBe('stream7');
   });
 
   it('大きなファイルのアップロードが続いても、同じ人のほかの要求は待たない', async () => {

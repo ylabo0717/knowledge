@@ -6,6 +6,7 @@ import {
   isReadableContentType,
   type PreviewState,
 } from '../domain/attachment.js';
+import { PIECE_BYTES } from '../domain/file-body.js';
 import type { SessionViewer, Viewer } from '../domain/note.js';
 import {
   type AttachmentRepository,
@@ -17,6 +18,7 @@ import {
   type OfficeConverter,
 } from '../ports/index.js';
 import {
+  type AttachmentVariant,
   convertPendingOfficeFiles,
   getAttachment,
   readAttachment,
@@ -176,13 +178,24 @@ function setup(listedFor: [attachmentId: string, readableBy: string][] = []) {
       return previews.get(id) ?? { status: 'pending' };
     },
   };
+  /** ストレージから一部だけ読んだところ */
+  const spans: [number, number][] = [];
   const storage: ObjectStorage = {
     put: async (key, body, contentType) => {
       objects.set(key, { body, contentType });
       return { key, size: body.byteLength, contentType };
     },
-    get: async (key) => objects.get(key) ?? null,
-    head: unused,
+    get: async (key, span) => {
+      const stored = objects.get(key);
+      if (stored === undefined) return null;
+      if (span === undefined) return stored;
+      spans.push([span.start, span.end]);
+      return { ...stored, body: stored.body.slice(span.start, span.end + 1) };
+    },
+    head: async (key) => {
+      const stored = objects.get(key);
+      return stored ? { key, size: stored.body.length, contentType: stored.contentType } : null;
+    },
     delete: unused,
   };
   const notes = {
@@ -217,7 +230,22 @@ function setup(listedFor: [attachmentId: string, readableBy: string][] = []) {
     ids: { newId: () => `a-${++seq}` },
     clock: { now: () => now },
   };
-  return { deps, siteGuide, rows, objects, asked, contents, previews, reserved };
+  return { deps, siteGuide, rows, objects, asked, contents, previews, reserved, spans };
+}
+
+/** viewer が読んだファイルと、その中身のすべて */
+async function contentFor(
+  s: ReturnType<typeof setup>,
+  viewer: Viewer,
+  id: string,
+  variant?: AttachmentVariant,
+) {
+  const file = await readAttachment(s.deps, viewer, id, variant);
+  if (file === null) return null;
+  const body: number[] = [];
+  for await (const piece of file.body.pieces()) body.push(...piece);
+  expect(file.body.size).toBe(body.length);
+  return { ...file, body: Uint8Array.from(body) };
 }
 
 describe('uploadAttachment', () => {
@@ -391,14 +419,48 @@ describe('readAttachment', () => {
     return { s, attachment: result.attachment };
   }
 
+  it('空のファイルは、空の中身を返す。ストレージに一部は求めない', async () => {
+    const s = setup();
+    const file = { filename: '空.txt', bytes: new Uint8Array() };
+    const result = await uploadAttachment(s.deps, alice, file, sha256, limits);
+    if (result.kind !== 'uploaded') throw new Error('アップロードできなかった');
+    expect((await contentFor(s, alice, result.attachment.id))?.body).toEqual(new Uint8Array());
+    expect(s.spans).toEqual([]);
+  });
+
+  it('大きなファイルは、求められるまで次の 1 MiB を読まない', async () => {
+    const { s, attachment } = await uploaded();
+    const size = 2 * PIECE_BYTES + 1;
+    s.rows.set(attachment.id, { ...attachment, size });
+    s.objects.set(attachment.storageKey, { body: new Uint8Array(size), contentType: 'image/png' });
+    const pieces = (await readAttachment(s.deps, alice, attachment.id))?.body.pieces();
+    const last = 2 * PIECE_BYTES;
+    const read = [];
+    for (let i = 0; i < 4; i++) {
+      const next = await pieces?.next();
+      read.push([next?.value?.length, s.spans.length]);
+    }
+    expect(read).toEqual([
+      [PIECE_BYTES, 1],
+      [PIECE_BYTES, 2],
+      [1, 3],
+      [undefined, 3],
+    ]);
+    expect(s.spans).toEqual([
+      [0, PIECE_BYTES - 1],
+      [PIECE_BYTES, last - 1],
+      [last, last],
+    ]);
+  });
+
   it('アップロードした人は、どのノートも使っていなくても読める', async () => {
     const { s, attachment } = await uploaded();
-    expect(await readAttachment(s.deps, alice, attachment.id)).toEqual({
+    expect(await contentFor(s, alice, attachment.id)).toEqual({
       attachment,
       contentType: 'image/png',
       body: png,
     });
-    expect(await readAttachment(s.deps, aliceAgent, attachment.id)).toEqual({
+    expect(await contentFor(s, aliceAgent, attachment.id)).toEqual({
       attachment,
       contentType: 'image/png',
       body: png,
@@ -407,7 +469,7 @@ describe('readAttachment', () => {
 
   it('ほかの人は、アップロードした人のノートでそのファイルを使うものが自分に並ぶときだけ読める', async () => {
     const { s, attachment } = await uploaded([['a-1', 'u-bob']]);
-    expect(await readAttachment(s.deps, bob, attachment.id)).toEqual({
+    expect(await contentFor(s, bob, attachment.id)).toEqual({
       attachment,
       contentType: 'image/png',
       body: png,
@@ -528,7 +590,7 @@ describe('添付ファイルの中身', () => {
       pdf: null,
     });
     expect([...s.objects.keys()]).toEqual([doc.storageKey]);
-    expect(await readAttachment(s.deps, alice, doc.id, 'cover')).toBeNull();
+    expect(await contentFor(s, alice, doc.id, 'cover')).toBeNull();
   });
 
   it('長すぎる文字は、上限までを記録する', async () => {
@@ -705,9 +767,9 @@ describe('添付ファイルの中身', () => {
     const s = setup();
     const doc = await upload(s, '資料.pdf', '%PDF-1.7\n');
     const image = await upload(s, '図.png', String.fromCharCode(...png));
-    expect(await readAttachment(s.deps, alice, doc.id, 'cover')).toBeNull();
+    expect(await contentFor(s, alice, doc.id, 'cover')).toBeNull();
     await readPendingContents({ ...s.deps, contents: reader() });
-    expect(await readAttachment(s.deps, alice, doc.id, 'cover')).toEqual({
+    expect(await contentFor(s, alice, doc.id, 'cover')).toEqual({
       attachment: doc,
       contentType: 'image/webp',
       body: cover,
@@ -787,8 +849,8 @@ describe('Word と PowerPoint の表示', () => {
       content: null,
       preview: { status: 'pending' },
     });
-    expect(await readAttachment(s.deps, alice, doc.id, 'pdf')).toBeNull();
-    expect(await readAttachment(s.deps, alice, doc.id, 'cover')).toBeNull();
+    expect(await contentFor(s, alice, doc.id, 'pdf')).toBeNull();
+    expect(await contentFor(s, alice, doc.id, 'cover')).toBeNull();
 
     const calls: string[] = [];
     expect(await convert(s, calls)).toBe(1);
@@ -798,18 +860,18 @@ describe('Word と PowerPoint の表示', () => {
       pageCount: 3,
       cover: { contentType: 'image/webp', width: 480, height: 270 },
     });
-    expect(await readAttachment(s.deps, alice, doc.id, 'pdf')).toEqual({
+    expect(await contentFor(s, alice, doc.id, 'pdf')).toEqual({
       attachment: doc,
       contentType: 'application/pdf',
       body: bytesOf('%PDF 3'),
     });
-    expect(await readAttachment(s.deps, alice, doc.id, 'cover')).toEqual({
+    expect(await contentFor(s, alice, doc.id, 'cover')).toEqual({
       attachment: doc,
       contentType: 'image/webp',
       body: cover,
     });
     // 元のファイルは変わらない
-    expect((await readAttachment(s.deps, alice, doc.id))?.body).toEqual(bytesOf('3'));
+    expect((await contentFor(s, alice, doc.id))?.body).toEqual(bytesOf('3'));
     // 読めない人には、変換したものも読ませない
     expect(await readAttachment(s.deps, bob, doc.id, 'pdf')).toBeNull();
     expect(await readAttachment(s.deps, bob, doc.id, 'cover')).toBeNull();
@@ -965,7 +1027,7 @@ describe('Word と PowerPoint の表示', () => {
     s.deps.attachments.savePreview = savePreview;
     await convert(s);
     for (const key of first) s.objects.delete(key);
-    expect((await readAttachment(s.deps, alice, 'w-1', 'pdf'))?.body).toEqual(bytesOf('%PDF ok'));
-    expect((await readAttachment(s.deps, alice, 'w-1', 'cover'))?.body).toEqual(cover);
+    expect((await contentFor(s, alice, 'w-1', 'pdf'))?.body).toEqual(bytesOf('%PDF ok'));
+    expect((await contentFor(s, alice, 'w-1', 'cover'))?.body).toEqual(cover);
   });
 });

@@ -3,6 +3,7 @@ import {
   attachmentKind,
   canReadAttachment,
   DIAGRAM_CONTENT_TYPE,
+  type FileBody,
   HTML_CONTENT_TYPE,
   hasScope,
   isVideoType,
@@ -18,6 +19,7 @@ import type { AppDeps } from './context.js';
 import { cachedTag, REVALIDATE } from './etag.js';
 import { htmlFrameResponse } from './html-frame.js';
 import { problemResponse, toProblem } from './problem.js';
+import { streamOf } from './stream.js';
 
 /**
  * 添付ファイルの本体を返すルート（GET /files/{id}/{ファイル名}）。本体はバイナリーなので、oRPC の手続きではなく
@@ -63,7 +65,9 @@ function requestedRange(c: Context, etag: string): RequestedRange | null {
   return Number(start) <= Number(end) ? { start: Number(start), end: Number(end) } : null;
 }
 
-const fileHeaders = (filename: string, contentType: string, etag: string) => ({
+const fileHeaders = (filename: string, contentType: string, etag: string, body: FileBody) => ({
+  // 流して返すと付かないので、受け取る側が進み具合を示せるよう自分で付ける
+  'content-length': `${body.size}`,
   'content-type': contentType,
   'content-disposition': contentDisposition(filename, contentType),
   'cache-control': REVALIDATE,
@@ -108,20 +112,19 @@ export function filesRoute(deps: AppDeps) {
       return c.body(null, 416, { 'content-range': `bytes */${part.attachment.size}` });
     }
     if (part) {
-      const { attachment, span } = part;
-      return c.body(part.body as Uint8Array<ArrayBuffer>, 206, {
-        ...fileHeaders(attachment.filename, attachment.contentType, etag),
+      const { attachment, span, body } = part;
+      return c.body(streamOf(body.pieces()), 206, {
+        ...fileHeaders(attachment.filename, attachment.contentType, etag, body),
         'content-range': `bytes ${span.start}-${span.end}/${attachment.size}`,
       });
     }
     const file = await readAttachment(deps, viewer, id, variant);
     if (file === null) return notFound();
     const extension = variant === undefined ? '' : VARIANT_EXTENSIONS[variant];
-    // ストレージから読んだ中身は SharedArrayBuffer でないので、写さずにそのまま返す
     return c.body(
-      file.body as Uint8Array<ArrayBuffer>,
+      streamOf(file.body.pieces()),
       200,
-      fileHeaders(`${file.attachment.filename}${extension}`, file.contentType, etag),
+      fileHeaders(`${file.attachment.filename}${extension}`, file.contentType, etag, file.body),
     );
   });
 }
@@ -140,6 +143,6 @@ export function htmlRoute(deps: AppDeps) {
     const viewer = await fileReader(deps, c);
     const file = viewer && (await readAttachment(deps, viewer, id));
     if (file?.contentType !== HTML_CONTENT_TYPE) return notFound();
-    return htmlFrameResponse(file.body, deps.staticHtml);
+    return htmlFrameResponse(file.body.pieces, deps.staticHtml);
   });
 }

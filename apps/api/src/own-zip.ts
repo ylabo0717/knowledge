@@ -127,7 +127,7 @@ async function* entries(deps: Deps, viewer: Viewer, notes: AsyncIterable<NoteDra
           countEntry();
           yield {
             name: folder + path,
-            input: file.body,
+            input: file.body.pieces(),
             lastModified: new TokyoClock(file.attachment.createdAt),
           };
         }

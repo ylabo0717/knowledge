@@ -15,6 +15,8 @@ const MAX_WAITING = 300;
 const REQUESTS = { name: 'requests', running: 6 };
 /** 本文が届き終わるまで続くので、遅い回線で大きなファイルを送っている間に、同じ人の画面を待たせないよう分ける */
 const UPLOADS = { name: 'uploads', running: 3 };
+/** 本文を送り終えるまで続くので、大きなファイルを受け取っている間に、同じ人の画面を待たせないよう分ける */
+const DOWNLOADS = { name: 'downloads', running: 6 };
 /** すべてのノートを読みながら送るので重い */
 const EXPORTS = { name: 'exports', running: 1 };
 
@@ -81,9 +83,11 @@ export function shareFairly(
     try {
       await next();
     } finally {
-      // 本文を送りながら処理を続ける応答（書き出しと、MCP のツールの結果）は、ヘッダーではなく本文を送り終えるまでを 1 つと数える
+      // 本文を送りながら処理を続ける応答（書き出し・ファイル・MCP のツールの結果）は、ヘッダーではなく本文を送り終えるまでを 1 つと数える
       const streams =
-        kind === EXPORTS || c.res.headers.get('content-type')?.startsWith('text/event-stream');
+        kind === EXPORTS ||
+        (kind === DOWNLOADS && c.res.ok) ||
+        c.res.headers.get('content-type')?.startsWith('text/event-stream');
       if (streams && c.res.body) c.res = new Response(whenDone(c.res.body, leave), c.res);
       else leave();
     }
@@ -92,6 +96,7 @@ export function shareFairly(
 
 function kindOf(c: Context, uploadUrl: string | null) {
   if (uploadUrl !== null || c.req.path === UPLOAD_PATH) return UPLOADS;
+  if (/^\/(?:files|html)\//.test(c.req.path)) return DOWNLOADS;
   return EXPORT_PATHS.has(c.req.path) ? EXPORTS : REQUESTS;
 }
 

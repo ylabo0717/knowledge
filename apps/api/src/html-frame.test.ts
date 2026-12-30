@@ -1,12 +1,19 @@
+import { PIECE_BYTES } from '@knowledge/core';
 // @ts-expect-error 型（@types/jsdom）は DOM の型を API 全体に足してしまうので入れない
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 import { htmlFrameResponse } from './html-frame.js';
 
+/** 保存した HTML を、ストレージから読むのと同じ大きさに分けて渡す */
+const frameOf = (html: Uint8Array, staticOnly?: boolean) =>
+  htmlFrameResponse(async function* () {
+    for (let at = 0; at < html.length; at += PIECE_BYTES) yield html.subarray(at, at + PIECE_BYTES);
+  }, staticOnly);
+
 describe('投稿された HTML の中のリンク', () => {
   /** 応答の HTML を開いて #link を押したあとの、リンクの target と rel */
   const click = async (html: string) => {
-    const response = htmlFrameResponse(new TextEncoder().encode(html));
+    const response = await frameOf(new TextEncoder().encode(html));
     const { window } = new JSDOM(await response.text(), {
       url: 'https://knowledge.example/html/1',
       runScripts: 'dangerously',
@@ -49,7 +56,7 @@ describe('投稿された HTML の中のリンク', () => {
 describe('スクリプトを止めた HTML', () => {
   /** 応答の HTML を、その文字コードで読んだブラウザーの中の要素 */
   const opened = async (html: Buffer, charset = 'utf-8') => {
-    const response = htmlFrameResponse(html, true);
+    const response = await frameOf(html, true);
     const text = new TextDecoder(charset).decode(await response.arrayBuffer());
     return new JSDOM(text).window.document;
   };
@@ -107,7 +114,7 @@ describe('スクリプトを止めた HTML', () => {
     for (let before = 0; before <= tags.length; before++) {
       const text = 'x'.repeat(1024 * 1024 - doctype.length - before);
       const html = Buffer.from(`${doctype}${text}${tags}${text}`);
-      const body = await htmlFrameResponse(html, true).text();
+      const body = await (await frameOf(html, true)).text();
       const sent = body.slice(doctype.length).replaceAll(text, '');
       expect(sent, `境目は tags の ${before} 文字目`).toMatch(
         /^<link rel="stylesheet" rel="prerender" href="\/\/example.com"><script><\/script>\n<p style="[^"]*">[^<]*<br>[^<]*<\/p>\n$/,
@@ -115,9 +122,22 @@ describe('スクリプトを止めた HTML', () => {
     }
   });
 
+  it.each([
+    ['UTF-8。文字が境目をまたぐ', 'あ', 'text/html; charset=utf-8'],
+    ['UTF-8 でない。違いは 2 つ目の分だけにある', '\x82', 'text/html'],
+  ])('文字コードは、大きな HTML でも終わりまで見て決める: %s', async (_, last, type) => {
+    const end = Buffer.from(last, last === 'あ' ? 'utf-8' : 'latin1');
+    const html = Buffer.concat([
+      Buffer.alloc(PIECE_BYTES - 1, 'x'),
+      Buffer.from(last === 'あ' ? '' : 'xx'),
+      end,
+    ]);
+    expect((await frameOf(html)).headers.get('content-type')).toBe(type);
+  });
+
   it('ほかのバイトは変えない', async () => {
     const html = Buffer.from([...Buffer.from('<!doctype html><p>'), 0x82, 0xa0, 0xff, 0x0a]);
-    const body = Buffer.from(await htmlFrameResponse(html, true).arrayBuffer());
+    const body = Buffer.from(await (await frameOf(html, true)).arrayBuffer());
     expect(body.subarray(0, html.length)).toEqual(html);
   });
 });
