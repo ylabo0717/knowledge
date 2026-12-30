@@ -581,10 +581,10 @@ export class PostgresSemanticIndex implements SemanticIndex {
       .innerJoin(searchDocuments, sameRevision)
       .where(this.chunkFilter(q, distance, ...containing))
       .orderBy(distance, chunks.noteId, chunks.idx);
-    /** 読んだノートの題・本文・見出し。読んだあとに索引から消えたノートは入らない */
+    /** 読んだノートと、節に識別子があるかを答える関数（初めて確かめるときに作る）。読んだあとに索引から消えたノートは入らない */
     const documents = new Map<
       string,
-      IndexedDocument & { hasEvery: ReturnType<typeof chunkIdentifierMatcher> }
+      { document: IndexedDocument; hasEvery?: ReturnType<typeof chunkIdentifierMatcher> }
     >();
     const read = new Set<string>();
     const hits = new Map<string, SemanticHit>();
@@ -601,15 +601,14 @@ export class PostgresSemanticIndex implements SemanticIndex {
           unread.push(id);
         }
         for (const { noteId: id, ...document } of await this.documentsOf(unread)) {
-          const hasEvery = chunkIdentifierMatcher(document, identifiers);
-          documents.set(id, { ...document, hasEvery });
+          documents.set(id, { document });
         }
       }
-      const document = documents.get(noteId);
-      if (document?.revision !== revision || !document.hasEvery(chunk)) {
-        continue;
-      }
-      const { body, headings } = document;
+      const known = documents.get(noteId);
+      if (known?.document.revision !== revision) continue;
+      known.hasEvery ??= chunkIdentifierMatcher(known.document, identifiers);
+      if (!known.hasEvery(chunk)) continue;
+      const { body, headings } = known.document;
       hits.set(noteId, { noteId, revision, body, headings, chunk, similarity: 1 - Number(d) });
     }
     return [...hits.values()];

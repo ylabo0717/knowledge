@@ -3,7 +3,7 @@
  * このパッケージは外部の製品（DB、検索、ストレージ、認証など）を一切 import しない。
  */
 
-import { hasIdentifiers, IDENTIFIER_CHARACTER, wholeTermPattern } from './identifier.js';
+import { IDENTIFIER_CHARACTER, wholeTermPattern } from './identifier.js';
 import type { NoteHeading } from './note.js';
 import { nextRetryAt } from './retry.js';
 
@@ -226,26 +226,11 @@ export function embeddingChunks(published: {
   headings: readonly NoteHeading[];
 }): EmbeddingChunk[] {
   const { body, headings } = published;
-  const sections: { anchor: string | null; path: string[]; range: Range }[] = [
-    { anchor: null, path: [], range: { start: 0, end: headings[0]?.offset ?? body.length } },
-  ];
-  /** いまの見出しとその親の見出し（浅いものから） */
-  const ancestors: NoteHeading[] = [];
-  headings.forEach((heading, i) => {
-    while ((ancestors.at(-1)?.depth ?? 0) >= heading.depth) ancestors.pop();
-    ancestors.push(heading);
-    const end = headings[i + 1]?.offset ?? body.length;
-    sections.push({
-      anchor: heading.anchor,
-      path: ancestors.map((h) => ancestorText(h.text.trim())).filter((text) => text !== ''),
-      range: { start: Math.min(afterHeading(body, heading.offset), end), end },
-    });
-  });
   const title = published.title.trim();
   const chunks: EmbeddingChunk[] = [];
-  for (const { anchor, path, range } of sections) {
+  const add = (anchor: string | null, path: string[], range: Range) => {
     for (const piece of pieces(body, trimmed(body, range), EMBEDDING_CHUNK_MAX_LENGTH, cut)) {
-      if (chunks.length === EMBEDDING_CHUNKS_MAX) return chunks;
+      if (chunks.length === EMBEDDING_CHUNKS_MAX) return;
       chunks.push({
         index: chunks.length,
         anchor,
@@ -257,6 +242,20 @@ export function embeddingChunks(published: {
         ].join('\n'),
       });
     }
+  };
+  add(null, [], { start: 0, end: headings[0]?.offset ?? body.length });
+  /** いまの見出しとその親の見出し（浅いものから） */
+  const ancestors: { depth: number; text: string }[] = [];
+  for (const [i, { depth, text, anchor, offset }] of headings.entries()) {
+    if (chunks.length === EMBEDDING_CHUNKS_MAX) break;
+    while ((ancestors.at(-1)?.depth ?? 0) >= depth) ancestors.pop();
+    ancestors.push({ depth, text: ancestorText(text.trim()) });
+    const end = headings[i + 1]?.offset ?? body.length;
+    add(
+      anchor,
+      ancestors.map((h) => h.text).filter((h) => h !== ''),
+      { start: Math.min(afterHeading(body, offset), end), end },
+    );
   }
   return chunks;
 }
@@ -276,23 +275,26 @@ export function chunkIdentifierMatcher(
   if (identifiers.length === 0) return () => true;
   const matching = new Map<number, number>();
   /** 識別子ごとの、本文で一致したところ（出た順）と、次に見るところ。節も出た順なので、先頭から見送る */
-  const found = identifiers.map((identifier) => ({
-    identifier,
-    at: Array.from(
-      published.body.matchAll(new RegExp(wholeTermPattern(identifier), 'giu')),
-      (match) => ({ start: match.index, end: match.index + match[0].length }),
-    ),
-    next: 0,
-  }));
+  const found = identifiers.map((identifier) => {
+    const pattern = wholeTermPattern(identifier);
+    return {
+      whole: new RegExp(pattern, 'iu'),
+      at: Array.from(published.body.matchAll(new RegExp(pattern, 'giu')), (match) => ({
+        start: match.index,
+        end: match.index + match[0].length,
+      })),
+      next: 0,
+    };
+  });
   for (const { start, end, text } of embeddingChunks(published)) {
     /** 埋め込んだ文字のうち、節の本文より前（プレフィックス・題・見出しの階層） */
     const head = text.slice(0, text.length - (end - start));
-    const inChunk = found.map((f) => {
+    const hasEvery = found.every((f) => {
       while ((f.at[f.next]?.start ?? end) < start) f.next++;
       const match = f.at[f.next];
-      return (match !== undefined && match.end <= end) || hasIdentifiers(head, [f.identifier]);
+      return (match !== undefined && match.end <= end) || f.whole.test(head);
     });
-    if (inChunk.every(Boolean)) matching.set(start, end);
+    if (hasEvery) matching.set(start, end);
   }
   return ({ start, end }) => matching.get(start) === end;
 }
