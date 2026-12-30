@@ -173,6 +173,7 @@ async function withReasons(
   candidates: readonly PublishedNote[],
   titled: readonly PublishedNote[],
 ): Promise<ConnectionSuggestion[]> {
+  if (candidates.length === 0) return [];
   const reasonsFor = connectionReasonsFrom(source, mentions);
   const suggestions: ConnectionSuggestion[] = [];
   // 1 件ずつ読む。長い本文をまとめて持たず、本文を読み解く合間に、ほかの人の要求も進む

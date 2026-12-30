@@ -14,7 +14,13 @@ const STATES = [
   'リンク済み',
   // 候補を見つけたあとに公開し直された
   '途中で改版',
+  // 候補を見つけたあとに読めなくなった
+  '途中で消えた',
+  // コードが読む画面に出ない（索引を作り直す前のノート）
+  '画面に出ない',
 ] as const;
+/** 候補として数えるが、本文を読むと理由を確かめられず、返さないもの */
+const UNCONFIRMED: readonly State[] = ['途中で改版', '途中で消えた', '画面に出ない'];
 type State = (typeof STATES)[number];
 
 interface Input {
@@ -25,7 +31,7 @@ interface Input {
 
 const sequences = (length: number): State[][] =>
   length === 0 ? [[]] : sequences(length - 1).flatMap((s) => STATES.map((next) => [...s, next]));
-const histories: Input[] = [0, 1, 2, 3, 4].flatMap((length) =>
+const histories: Input[] = [0, 1, 2, 3].flatMap((length) =>
   sequences(length).flatMap((states) => [1, 2, 3].map((limit) => ({ states, limit }))),
 );
 
@@ -90,11 +96,11 @@ function setup(states: readonly State[]) {
       findPublishedBodies: async (ids: string[]) => {
         bodiesRead += ids.length;
         return targets
-          .filter(({ note }) => ids.includes(note.id))
+          .filter(({ note, state }) => ids.includes(note.id) && state !== '途中で消えた')
           .map(({ note, state }) => ({
             id: note.id,
             revision: state === '途中で改版' ? 3 : 2,
-            body: BODY,
+            body: state === '画面に出ない' ? '<!-- ERR_1 -->' : BODY,
             headings: [],
           }));
       },
@@ -128,11 +134,13 @@ function setup(states: readonly State[]) {
 function model({ states, limit }: Input) {
   const linked = states.filter((s) => s === 'リンク済み').length;
   const candidates = states.flatMap((state, i) =>
-    state === '候補' || state === '途中で改版' ? [{ state, id: `相手${i}` }] : [],
+    state === '候補' || UNCONFIRMED.includes(state) ? [{ state, id: `相手${i}` }] : [],
   );
   const picked = candidates.slice(0, Math.max(0, limit - linked));
   return {
-    suggestions: picked.filter(({ state }) => state === '候補').map(({ id }) => id),
+    suggestions: picked
+      .filter(({ state }) => state === '候補')
+      .map(({ id }) => ({ id, revision: 2, reasons: ['same_identifier'] })),
     truncated: linked + candidates.length > limit,
     bodiesRead: picked.length,
   };
@@ -143,10 +151,10 @@ oracleProperty({
   owns: ['src/usecases/connections.ts#findByCode', 'src/usecases/connections.ts#withReasons'],
   law: {
     statement:
-      '索引に何がどの順に残っていても、同じコードのあるノートは、いま読めて索引の版が公開中の版と同じもので、まだリンクしていないものだけを、索引の順に limit 件まで返す。truncated もそのノートだけで数え、本文は返す候補の分だけ読む。',
+      '索引に何がどの順に残っていても、同じコードのあるノートは、いま読めて索引の版が公開中の版と同じもので、まだリンクしていないものを索引の順に limit 件まで選び、理由を確かめられたものだけを返す。truncated もそのノートだけで数え、本文は選んだ候補の分だけ読む。',
     authority: 'listConnections・findByCode・withReasons のコメント、connections.test.ts',
     limits:
-      'コードは 1 つ、相手は 4 件まで。コードごとの並びのまとめ方は connection.test.ts で、索引の並びは接続口の共通テストで確かめる。',
+      'コードは 1 つ、相手は 3 件まで。コードごとの並びのまとめ方は connection.test.ts で、索引の並びは接続口の共通テストで確かめる。',
   },
   histories,
   label: ({ states, limit }) => `${states.join('・') || '相手なし'}（limit ${limit}）`,
@@ -159,7 +167,11 @@ oracleProperty({
         '結果',
         result.kind === 'found'
           ? {
-              suggestions: result.suggestions.map(({ note }) => note.id),
+              suggestions: result.suggestions.map(({ note, revision, reasons }) => ({
+                id: note.id,
+                revision,
+                reasons: reasons.map(({ kind }) => kind),
+              })),
               truncated: result.truncated,
               bodiesRead: s.bodiesRead(),
             }
