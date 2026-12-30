@@ -1,11 +1,12 @@
 import {
   type AttachmentSemanticChunk,
-  chunkIdentifierMatcher,
+  chunkChecker,
   type EmbeddingGeneration,
   type EmbeddingReservation,
   type FailedEmbedding,
   hasIdentifiers,
   type InitialBuild,
+  meetsTimes,
   type PendingAttachment,
   type SemanticChunk,
   type SemanticDocument,
@@ -13,6 +14,9 @@ import {
   type SemanticIndex,
   type SemanticIndexStatus,
   type SemanticQuery,
+  timesInFilename,
+  timesInLabel,
+  timesInText,
 } from '@knowledge/core';
 import type { MemorySearchIndex } from './memory.js';
 
@@ -279,11 +283,14 @@ export class MemorySemanticIndex implements SemanticIndex {
       ) {
         continue;
       }
-      // ノートごとに一番近い節（同じ近さなら番号の小さい節）。類似度の下限と識別子は、節を選ぶ前に確かめる
-      const hasEvery = chunkIdentifierMatcher(document, q.identifiers ?? []);
-      const best = stored.chunks
+      const near = stored.chunks
         .map((chunk) => ({ chunk, similarity: similarityOf(chunk.embedding, q.vector) }))
-        .filter(({ chunk, similarity }) => similarity >= q.minSimilarity && hasEvery(chunk))
+        .filter(({ similarity }) => similarity >= q.minSimilarity);
+      if (near.length === 0) continue;
+      const meets = chunkChecker(document, q);
+      // ノートごとに一番近い節（同じ近さなら番号の小さい節）。類似度の下限と識別子・日付は、節を選ぶ前に確かめる
+      const best = near
+        .filter(({ chunk }) => meets(chunk))
         .toSorted((a, b) => b.similarity - a.similarity || a.chunk.index - b.chunk.index)[0];
       if (best === undefined) continue;
       // ノートごとに 1 つ。添付ファイルの節のほうが近ければそちらを残す
@@ -319,22 +326,27 @@ export class MemorySemanticIndex implements SemanticIndex {
         .flatMap((id) => {
           const attachment = this.documents.attachment(id);
           const chunks = this.attachments.get(q.generation)?.get(id)?.chunks ?? [];
-          return attachment === undefined
-            ? []
-            : chunks.map(({ excerpt, embedding }) => ({
-                attachment: { ...attachment, text: excerpt },
-                similarity: similarityOf(embedding, q.vector),
-              }));
+          if (attachment === undefined) return [];
+          const { filename } = attachment;
+          const near = chunks
+            .map(({ excerpt, embedding }) => ({
+              attachment: { ...attachment, text: excerpt },
+              similarity: similarityOf(embedding, q.vector),
+            }))
+            .filter(
+              ({ attachment: { text }, similarity }) =>
+                similarity >= q.minSimilarity &&
+                (q.identifiers ?? []).every(
+                  (identifier) =>
+                    hasIdentifiers(filename, [identifier]) || hasIdentifiers(text, [identifier]),
+                ),
+            );
+          if (near.length === 0) return [];
+          const named = [...timesInLabel(document.title), ...timesInFilename(filename)];
+          return near.filter(({ attachment: { text } }) =>
+            meetsTimes(q.times ?? [], [...named, ...timesInText(text)]),
+          );
         })
-        .filter(
-          ({ attachment, similarity }) =>
-            similarity >= q.minSimilarity &&
-            (q.identifiers ?? []).every(
-              (identifier) =>
-                hasIdentifiers(attachment.filename, [identifier]) ||
-                hasIdentifiers(attachment.text, [identifier]),
-            ),
-        )
         .toSorted((a, b) => b.similarity - a.similarity)[0];
       return best === undefined ? [] : [{ noteId, revision: document.revision, ...best }];
     });

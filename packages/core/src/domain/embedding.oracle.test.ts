@@ -1,7 +1,7 @@
 import { differs, oracleProperty, pass, violation } from '@tanstack/oracles';
 import {
   ANCESTOR_MAX_LENGTH,
-  chunkIdentifierMatcher,
+  chunkChecker,
   EMBEDDING_CHUNK_MAX_LENGTH,
   embeddingChunks,
 } from './embedding.js';
@@ -83,13 +83,13 @@ oracleProperty({
   id: 'embedding-chunks',
   owns: [
     'src/domain/embedding.ts#embeddingChunks',
-    'src/domain/embedding.ts#chunkIdentifierMatcher',
+    'src/domain/embedding.ts#chunkChecker',
     'src/domain/embedding.ts#ancestorText',
   ],
   law: {
     statement:
       '節の文字は、見出しがどれだけ長くても、題・見出しの上限・節の上限で決まる長さに収まる。節に識別子があると答えるのは、題か、節に添えた見出しの原文か、節の本文に、識別子全体であるときだけ。',
-    authority: 'ANCESTOR_MAX_LENGTH と chunkIdentifierMatcher のコメント、embedding.test.ts',
+    authority: 'ANCESTOR_MAX_LENGTH と chunkChecker のコメント、embedding.test.ts',
     limits:
       '見出し 2 段と節 3 つ。上限より後ろにだけある見出しの識別子は、節にないものとする（全文検索で見つける）。節の数の上限は embedding.test.ts で確かめる。',
   },
@@ -106,7 +106,7 @@ oracleProperty({
   driver: (input, observe) => {
     const published = noteOf(input);
     try {
-      const matches = chunkIdentifierMatcher(published, [IDENTIFIER]);
+      const matches = chunkChecker(published, { identifiers: [IDENTIFIER] });
       observe(
         '節',
         embeddingChunks(published).map(({ start, end, anchor, text }) => ({

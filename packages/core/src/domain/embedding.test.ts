@@ -4,7 +4,7 @@ import {
   ATTACHMENT_CHUNK_MAX_LENGTH,
   ATTACHMENT_CHUNKS_MAX,
   attachmentChunks,
-  chunkIdentifierMatcher,
+  chunkChecker,
   EMBEDDING_CHUNK_MAX_LENGTH,
   EMBEDDING_CHUNKS_MAX,
   type EmbeddingChunk,
@@ -171,7 +171,7 @@ describe('embeddingChunks の上限', () => {
       `検索文書: 長い見出し\n${'あ'.repeat(ANCESTOR_MAX_LENGTH - 6)} > 手順\n再実行する。`,
     );
     if (chunk === undefined) throw new Error('節がない');
-    expect(chunkIdentifierMatcher(published, ['ERR_42'])(chunk)).toBe(false);
+    expect(chunkChecker(published, { identifiers: ['ERR_42'] })(chunk)).toBe(false);
   });
 
   it(`節は先頭から ${EMBEDDING_CHUNKS_MAX} 個まで`, () => {
@@ -182,7 +182,7 @@ describe('embeddingChunks の上限', () => {
   });
 });
 
-describe('chunkIdentifierMatcher', () => {
+describe('chunkChecker', () => {
   const body = [
     '書き出し',
     '# ERR_42',
@@ -201,18 +201,20 @@ describe('chunkIdentifierMatcher', () => {
   };
 
   it('節の見出しの階層か本文にある識別子だけを、その節の識別子とみなす（同じノートのほかの節の識別子は使わない）', () => {
-    expect(chunkIdentifierMatcher(published, ['ERR_42'])(chunkAt('処理済みの印'))).toBe(true);
-    expect(chunkIdentifierMatcher(published, ['ERR_42'])(chunkAt('印を消して'))).toBe(false);
-    expect(chunkIdentifierMatcher(published, ['err_43'])(chunkAt('印を消して'))).toBe(true);
+    expect(chunkChecker(published, { identifiers: ['ERR_42'] })(chunkAt('処理済みの印'))).toBe(
+      true,
+    );
+    expect(chunkChecker(published, { identifiers: ['ERR_42'] })(chunkAt('印を消して'))).toBe(false);
+    expect(chunkChecker(published, { identifiers: ['err_43'] })(chunkAt('印を消して'))).toBe(true);
   });
 
   it('識別子は識別子全体で照合する（ERR_420・ERR_42A は ERR_42 ではない）', () => {
-    expect(chunkIdentifierMatcher(published, ['ERR_42'])(chunkAt('ERR_420 と'))).toBe(false);
+    expect(chunkChecker(published, { identifiers: ['ERR_42'] })(chunkAt('ERR_420 と'))).toBe(false);
   });
 
   it('題にある識別子は、どの節にもある（埋め込んだ文字に題も入る）', () => {
     const titled = { ...published, title: 'ERR_43 の対処' };
-    expect(chunkIdentifierMatcher(titled, ['ERR_43'])(chunkAt('処理済みの印'))).toBe(true);
+    expect(chunkChecker(titled, { identifiers: ['ERR_43'] })(chunkAt('処理済みの印'))).toBe(true);
   });
 
   it('長い節を上限で切った境目が識別子の途中にあっても、本文の続きを見て識別子全体で照合する（ERR_420 の ERR_42 までを ERR_42 と読まない）', () => {
@@ -222,15 +224,38 @@ describe('chunkIdentifierMatcher', () => {
     if (first === undefined || second === undefined) throw new Error('節が 2 つに分かれない');
     // 1 つ目の節の埋め込んだ文字は ERR_42 で終わるが、本文では ERR_420 の途中
     expect(first.text.endsWith(' ERR_42')).toBe(true);
-    expect(chunkIdentifierMatcher(split, ['ERR_42'])(first)).toBe(false);
-    expect(chunkIdentifierMatcher(split, ['ERR_43'])(second)).toBe(true);
+    expect(chunkChecker(split, { identifiers: ['ERR_42'] })(first)).toBe(false);
+    expect(chunkChecker(split, { identifiers: ['ERR_43'] })(second)).toBe(true);
     // 境目をまたぐ識別子は、どちらの節にも識別子全体ではない
-    expect(chunkIdentifierMatcher(split, ['ERR_420'])(second)).toBe(false);
+    expect(chunkChecker(split, { identifiers: ['ERR_420'] })(second)).toBe(false);
+  });
+
+  it('長い節を切った境目が日付の途中にあっても、残りの文字を違う値と読まない（180日 の 80日 からを 80日 と読まない）', () => {
+    const split = { title: '長い記録', body: `${'あ'.repeat(799)}180日 で終わる`, headings: [] };
+    const second = embeddingChunks(split)[1];
+    if (second === undefined) throw new Error('節が 2 つに分かれない');
+    expect(second.text).toContain('\n80日 で終わる');
+    const times = [{ unit: 'days' as const, values: [180] }];
+    expect(chunkChecker(split, { times })(second)).toBe(true);
+  });
+
+  it('題と見出しの中の「 > 」では分けず、途中の年を終わりの年と読まない', () => {
+    const times = [{ unit: 'year' as const, values: [2024] }];
+    const usable = (title: string, heading: string) => {
+      const text = `# ${heading}\n\n手順`;
+      const note = { title, body: text, headings: headingsOf(text) };
+      const [chunk] = embeddingChunks(note);
+      return chunk !== undefined && chunkChecker(note, { times })(chunk);
+    };
+    expect(usable('棚卸し 2023 > 手順', '準備')).toBe(true);
+    expect(usable('棚卸し', '資料 2023 > 手順')).toBe(true);
+    expect(usable('棚卸し 2023', '準備')).toBe(false);
+    expect(usable('棚卸し', '資料 2023')).toBe(false);
   });
 
   it('識別子がなければ、どの節も使う。版の節にない範囲なら使わない', () => {
-    expect(chunkIdentifierMatcher(published, [])(chunkAt('書き出し'))).toBe(true);
-    expect(chunkIdentifierMatcher(published, ['ERR_42'])({ start: 0, end: 3 })).toBe(false);
+    expect(chunkChecker(published, { identifiers: [] })(chunkAt('書き出し'))).toBe(true);
+    expect(chunkChecker(published, { identifiers: ['ERR_42'] })({ start: 0, end: 3 })).toBe(false);
   });
 });
 

@@ -6,6 +6,13 @@
 import { IDENTIFIER_CHARACTER, wholeTermPattern } from './identifier.js';
 import type { NoteHeading } from './note.js';
 import { nextRetryAt } from './retry.js';
+import {
+  meetsTimes,
+  type TimeCondition,
+  timesInLabel,
+  timesInText,
+  type WrittenTime,
+} from './time-condition.js';
 
 /** 埋め込みに使うモデル。リビジョンはモデルの版（Hugging Face のコミットなど）で、変えたら作り直す */
 export interface EmbeddingModel {
@@ -220,34 +227,44 @@ interface Range {
  * EMBEDDING_CHUNK_MAX_LENGTH より長い節は段落（空行）の境で分け、1 つの段落が上限より長ければ上限ごとに切る。
  * 先頭から EMBEDDING_CHUNKS_MAX 個までを返す
  */
-export function embeddingChunks(published: {
+export function embeddingChunks(published: PublishedText): EmbeddingChunk[] {
+  return sectionPieces(published).map(({ title, path, ...chunk }) => ({
+    ...chunk,
+    text: `${headText(title, path)}\n${published.body.slice(chunk.start, chunk.end)}`,
+  }));
+}
+
+/** 節に分ける、公開中の版の題と本文と見出し */
+interface PublishedText {
   title: string;
   body: string;
   headings: readonly NoteHeading[];
-}): EmbeddingChunk[] {
-  const { body, headings } = published;
-  const title = published.title.trim();
-  const chunks: EmbeddingChunk[] = [];
+}
+
+/** 埋め込む文字のうち、節の本文より前 */
+const headText = (title: string, path: readonly string[]) =>
+  [`${EMBEDDING_DOCUMENT_PREFIX}${title}`, ...(path.length === 0 ? [] : [path.join(' > ')])].join(
+    '\n',
+  );
+
+/** embeddingChunks の節を、題と見出しの階層（path）をつなぐ前の形で返す */
+function sectionPieces({
+  title,
+  body,
+  headings,
+}: PublishedText): (Omit<EmbeddingChunk, 'text'> & { title: string; path: string[] })[] {
+  const out: (Omit<EmbeddingChunk, 'text'> & { title: string; path: string[] })[] = [];
   const add = (anchor: string | null, path: string[], range: Range) => {
     for (const piece of pieces(body, trimmed(body, range), EMBEDDING_CHUNK_MAX_LENGTH, cut)) {
-      if (chunks.length === EMBEDDING_CHUNKS_MAX) return;
-      chunks.push({
-        index: chunks.length,
-        anchor,
-        ...piece,
-        text: [
-          `${EMBEDDING_DOCUMENT_PREFIX}${title}`,
-          ...(path.length === 0 ? [] : [path.join(' > ')]),
-          body.slice(piece.start, piece.end),
-        ].join('\n'),
-      });
+      if (out.length === EMBEDDING_CHUNKS_MAX) return;
+      out.push({ index: out.length, anchor, ...piece, title: title.trim(), path });
     }
   };
   add(null, [], { start: 0, end: headings[0]?.offset ?? body.length });
   /** いまの見出しとその親の見出し（浅いものから） */
   const ancestors: { depth: number; text: string }[] = [];
   for (const [i, { depth, text, anchor, offset }] of headings.entries()) {
-    if (chunks.length === EMBEDDING_CHUNKS_MAX) break;
+    if (out.length === EMBEDDING_CHUNKS_MAX) break;
     while ((ancestors.at(-1)?.depth ?? 0) >= depth) ancestors.pop();
     ancestors.push({ depth, text: ancestorText(text.trim()) });
     const end = headings[i + 1]?.offset ?? body.length;
@@ -257,46 +274,71 @@ export function embeddingChunks(published: {
       { start: Math.min(afterHeading(body, offset), end), end },
     );
   }
-  return chunks;
+  return out;
 }
 
 /**
- * 公開中の版の節（chunk。その版の原文の範囲）の埋め込んだ文字（題・見出しの階層・節の本文）に、どの識別子も識別子全体で
- * 含むか（identifier.ts）を答える関数を返す。おすすめの検索で、識別子を含む節だけを意味検索の根拠にする（同じノートのほかの節にある
- * 識別子は使わない）。1 つのノートの節を何度も確かめるので、節に分けるのと識別子を探すのは 1 度だけにする。
- * 節の本文は、本文全体の中で識別子全体として一致したところが節の範囲に収まるかで確かめる（長い節を上限で切った境目が識別子の
+ * 本文で見つけたもの（出た順）のうち、範囲に収まるものを返す関数。範囲も出た順に渡すと、いくつの節を調べても、見つけたものを
+ * 1 度たどるだけで済む
+ */
+function inOrder<T extends Range>(items: readonly T[]): (range: Range) => T[] {
+  let next = 0;
+  return ({ start, end }) => {
+    while ((items[next]?.start ?? start) < start) next++;
+    const from = next;
+    while ((items[next]?.start ?? end) < end) next++;
+    return items.slice(from, next).filter((item) => item.end <= end);
+  };
+}
+
+/**
+ * 公開中の版の節（chunk。その版の原文の範囲）が、おすすめの検索の条件に合うかを調べる関数を作る。1 つの版の節をいくつ調べても、
+ * 節に分けるのと、識別子と日付を探すのは 1 回だけ。
+ * 識別子は、埋め込んだ文字（題・見出しの階層・節の本文）にどれも識別子全体で含むか（identifier.ts。同じノートのほかの節にある
+ * 識別子は使わない）、日付と期間も、埋め込んだ文字だけを meetsTimes（time-condition.ts）で確かめる。
+ * 節の本文は、どちらも、本文全体の中で一致したところが節の範囲に収まるかで確かめる（長い節を上限で切った境目が識別子の
  * 途中にあっても、ERR_420 の ERR_42 までを ERR_42 と読まない。境目をまたぐ識別子は、どちらの節にもないとみなす）。
  * 範囲がその版の節のどれとも合わなければ false
  */
-export function chunkIdentifierMatcher(
-  published: { title: string; body: string; headings: readonly NoteHeading[] },
-  identifiers: readonly string[],
+export function chunkChecker(
+  published: PublishedText,
+  {
+    identifiers = [],
+    times = [],
+  }: { identifiers?: readonly string[]; times?: readonly TimeCondition[] },
 ): (chunk: { start: number; end: number }) => boolean {
-  if (identifiers.length === 0) return () => true;
-  const matching = new Map<number, number>();
-  /** 識別子ごとの、本文で一致したところ（出た順）と、次に見るところ。節も出た順なので、先頭から見送る */
+  if (identifiers.length === 0 && times.length === 0) return () => true;
+  const { body } = published;
   const found = identifiers.map((identifier) => {
     const pattern = wholeTermPattern(identifier);
-    return {
-      whole: new RegExp(pattern, 'iu'),
-      at: Array.from(published.body.matchAll(new RegExp(pattern, 'giu')), (match) => ({
-        start: match.index,
-        end: match.index + match[0].length,
-      })),
-      next: 0,
-    };
+    const matches = Array.from(body.matchAll(new RegExp(pattern, 'giu')), (m) => ({
+      start: m.index,
+      end: m.index + m[0].length,
+    }));
+    return { whole: new RegExp(pattern, 'iu'), within: inOrder(matches) };
   });
-  for (const { start, end, text } of embeddingChunks(published)) {
-    /** 埋め込んだ文字のうち、節の本文より前（プレフィックス・題・見出しの階層） */
-    const head = text.slice(0, text.length - (end - start));
-    const hasEvery = found.every((f) => {
-      while ((f.at[f.next]?.start ?? end) < start) f.next++;
-      const match = f.at[f.next];
-      return (match !== undefined && match.end <= end) || f.whole.test(head);
-    });
-    if (hasEvery) matching.set(start, end);
+  /** 題と、それぞれの見出しの日付。同じ見出しは、いくつの節の階層に入っていても 1 回だけ読む */
+  const labelTimes = new Map<string, WrittenTime[]>();
+  const timesOfLabel = (label: string) => {
+    const read = labelTimes.get(label) ?? timesInLabel(label);
+    labelTimes.set(label, read);
+    return read;
+  };
+  const bodyTimesWithin = inOrder(times.length === 0 ? [] : timesInText(body));
+  /** 条件に合う節の、始まり → 終わり */
+  const usable = new Map<number, number>();
+  for (const { title, path, start, end } of sectionPieces(published)) {
+    const head = headText(title, path);
+    const range = { start, end };
+    if (
+      found.every(({ whole, within }) => within(range).length > 0 || whole.test(head)) &&
+      (times.length === 0 ||
+        meetsTimes(times, [...[title, ...path].flatMap(timesOfLabel), ...bodyTimesWithin(range)]))
+    ) {
+      usable.set(start, end);
+    }
   }
-  return ({ start, end }) => matching.get(start) === end;
+  return ({ start, end }) => usable.get(start) === end;
 }
 
 /** 見出しの行（下線の見出しなら下線の行も）の次の位置 */
