@@ -12,6 +12,7 @@ const cases = [
   {
     workspace: 'packages/core',
     pr: 121,
+    undoFirst: [381],
     fix: '3dfa47c3178b087e47c9a6c976082bcd49c9bf70',
     files: ['src/domain/search.ts'],
     test: 'src/domain/search.test.ts',
@@ -78,6 +79,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 366,
+    undoFirst: [385],
     fix: 'e24648542046446549506627c1f94f691d4b0396',
     files: ['app/me/download-notes.tsx'],
     test: 'app/me/download-notes.test.tsx',
@@ -89,6 +91,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 367,
+    undoFirst: [388],
     fix: '302e19e6dc70cb78d7a4bc6bfe5bd1352b719f52',
     files: ['lib/book-membership.ts'],
     test: 'lib/book-membership.test.ts',
@@ -146,6 +149,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 374,
+    undoFirst: [389, 382],
     fix: '4788f6b7a2ad5998637c6ffec718c2ae5e3fbb82',
     files: ['lib/own-templates.ts'],
     test: 'lib/own-templates.test.ts',
@@ -153,7 +157,88 @@ const cases = [
     failure:
       /^AssertionError: expected '<p><a href="\/notes\/target".* to be '<div class="code-block"><pre><code>/,
   },
+  {
+    workspace: 'apps/web',
+    pr: 384,
+    fix: '1bfa29acfa3d12d85af2c7dbf966bc90f7f5bf46',
+    files: ['app/notes/publish-dialog.tsx'],
+    test: 'app/notes/publish-dialog.test.tsx',
+    title: '同名のリンク先を調べる間は公開を送らず、結果を知らせてから確定できる',
+    failure:
+      /^AssertionError: expected \[ \{ type: 'publish', …\(3\) \} \] to have a length of \+0 but got 1/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 383,
+    fix: '9698ff0a1bfcb9e92594e33a316cafbfe44ea6f2',
+    files: ['app/me/notes/own-notes.tsx'],
+    test: 'app/me/notes/own-notes.test.tsx',
+    title: '自分の下書きは開く前に共同編集者の名前が分かる',
+    failure:
+      /^AssertionError: expected '定例来年の予算を決める11月26日' to contain '佐藤さんと下書きを共有中'/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 382,
+    undoFirst: [389],
+    fix: '699f17d30f5c2917cd42dc33da7b4e8dd25f61a0',
+    files: ['lib/own-templates.ts'],
+    test: 'lib/own-templates.test.ts',
+    title: '書き出しを表示できないときも、未公開の変更が入ることを知らせる',
+    failure:
+      /^AssertionError: expected 'BodyEditor\.template\.mine' to be '下書きを挿入（未公開の変更あり）/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 389,
+    fix: '19e59011adcb6e7865b4276d48ec53f9461b1632',
+    files: ['lib/own-templates.ts'],
+    test: 'lib/own-templates.test.ts',
+    title: 'ひな形107件のうち101件目を題で探す。絞り込む前は最初の100件だけを読む',
+    failure: /^AssertionError: expected null to deeply equal \[ 'ひな形：離島見積' \]/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 386,
+    fix: '022d19daf2e2f2904c317ceb1b5025431c1a5b45',
+    files: ['app/notes/photo-dialog.tsx'],
+    test: 'app/notes/photo-dialog.test.tsx',
+    title: '原寸で確認する間は指を動かしても描き足さず、戻ってから編集できる',
+    failure: /^Error: 「原寸で確認」のボタンがない/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 388,
+    fix: '0deea8c819b59c3b600f81a6534d1959afb91b42',
+    files: ['lib/book-membership.ts'],
+    test: 'app/notes/[id]/add-to-book.test.tsx',
+    title: '公開本の末尾にある見出しを確認するまでは追加しない',
+    failure: /^AssertionError: expected .* to contain '次回未確定'/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 385,
+    fix: '3b31276ae8fb955e8d2d2d807c050afd5491df34',
+    files: ['app/me/download-notes.tsx'],
+    test: 'app/me/download-notes.test.tsx',
+    title: '同じ原稿を開き直した後に、閉じた確認の本文が届いても表示しない',
+    failure: /^Error: 本文を確認/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 387,
+    fix: '7872f02cb57d0bace3fa66d7f4fae77d53e1cadd',
+    files: ['app/notes/[id]/side-reactions.tsx'],
+    test: 'app/notes/[id]/note-reactions.test.tsx',
+    title: 'ノートのリンクには、開いていたコメントや見出しを含めない',
+    failure:
+      /^AssertionError: expected "vi\.fn\(\)" to not be called at all, but actually been called 1 times/,
+  },
 ];
+
+// 再現例に含まれない後続修正も、取り消す対象は各例で指定したファイルに限る。
+const fixes = new Map(cases.map(({ pr, fix }) => [pr, fix]));
+fixes.set(381, '470d60499b988278d26a97fb4088d3f02eeba8b8');
 
 const root = resolve(import.meta.dirname, '..');
 const git = (...args) => execFileSync('git', args, { cwd: root, maxBuffer: 64 * 1024 * 1024 });
@@ -161,6 +246,7 @@ const head = git('rev-parse', 'HEAD').toString().trim();
 
 function run(dir, { workspace, test, title, failure }, reverted) {
   const report = join(dir, reverted ? 'before.json' : 'after.json');
+  rmSync(report, { force: true });
   const result = spawnSync(
     join(root, 'node_modules/.bin/vitest'),
     [
@@ -188,12 +274,10 @@ function run(dir, { workspace, test, title, failure }, reverted) {
   if (reverted) assert.match(tests[0].failureMessages[0], failure);
 }
 
-console.log(`検査するコミット ${head}`);
-for (const entry of cases) {
-  const { workspace, fix, files, pr, title } = entry;
-  const archive = git('archive', head, workspace, 'vitest.shared.ts', 'tsconfig.base.json');
+// 同じ製品ファイルの後続修正だけを先に取り消す。検査ファイルは常に HEAD のまま。
+function undo(dir, { workspace, files }, fix) {
   const parent = git('rev-parse', `${fix}^`).toString().trim();
-  console.log(`#${pr} ${title}\n${parent} → ${fix}`);
+  console.log(`取り消す修正 ${parent} → ${fix}`);
   const patch = git(
     '--literal-pathspecs',
     'diff',
@@ -205,6 +289,14 @@ for (const entry of cases) {
     '--',
     ...files.map((file) => `${workspace}/${file}`),
   );
+  execFileSync('git', ['apply', '--no-index'], { cwd: dir, input: patch });
+}
+
+console.log(`検査するコミット ${head}`);
+for (const entry of cases) {
+  const { workspace, fix, pr, title } = entry;
+  const archive = git('archive', head, workspace, 'vitest.shared.ts', 'tsconfig.base.json');
+  console.log(`#${pr} ${title}`);
   const dir = mkdtempSync(join(tmpdir(), 'knowledge-replay-'));
   try {
     execFileSync('tar', ['-xf', '-'], { cwd: dir, input: archive });
@@ -212,7 +304,13 @@ for (const entry of cases) {
       symlinkSync(join(root, path), join(dir, path), 'dir');
     }
     run(dir, entry, false);
-    execFileSync('git', ['apply', '--no-index'], { cwd: dir, input: patch });
+    for (const later of entry.undoFirst ?? []) {
+      const next = fixes.get(later);
+      assert.ok(next && next !== fix, `先に取り消す修正 #${later} を確認してください`);
+      undo(dir, entry, next);
+      run(dir, entry, false);
+    }
+    undo(dir, entry, fix);
     run(dir, entry, true);
     console.log('現行で成功、修正を取り消すと不具合を検出');
   } finally {
