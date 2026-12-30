@@ -50,10 +50,13 @@ export const EMBEDDING_BATCH = 50;
  */
 const EMBEDDING_RUN_MINUTES = 10;
 
+/** 1 度に埋め込みを頼む、ノートの節の数。この数ごとに、止めるよう頼まれたかを確かめる */
+export const EMBEDDING_REQUEST_CHUNKS = 32;
+
 /** 推論サーバーが動いているかを確かめる短い入力 */
 const PROBE = `${EMBEDDING_DOCUMENT_PREFIX}確認`;
 
-/** 作り終える前にプロセスが止まったときに残る、失敗の分類 */
+/** 作り終える前にプロセスが止まったことを表す、失敗の分類 */
 const INTERRUPTED = 'INTERRUPTED';
 
 /** 1 回のジョブの結果 */
@@ -76,8 +79,8 @@ export interface EmbeddingRun {
  *   （続けても同じく失敗するので、時間の上限を何度も待たない）
  * - 通ればそのノートだけの失敗として数え、間をあけて試し直す（続けて失敗したら隔離する）。ほかのノートは作り続ける
  *
- * 取りかかる前に、失敗として記録しておく。メモリー不足などでプロセスごと止まると、エラーを受け取って数えることができず、
- * 起動のたびに同じノートで止まり続けるため。作り終えれば予約ごと消える
+ * 取りかかる前に印を付ける。メモリー不足などでプロセスごと止まると、エラーを受け取って数えることができず、起動のたびに同じノートで
+ * 止まり続けるため。印が残っているノートは、次の回が失敗 1 回と数える。ふつうの終了では、長いノートも途中でやめて印を消す
  *
  * 推論サーバーのモデルが設定と違えば、何も送らず、世代も作り始めずにエラーを投げる。作っている間に設定が変わったら、そこでこの回を終える（次の回に
  * 新しい設定で続ける。前の設定の世代は作り終えたと記録しない）
@@ -96,25 +99,33 @@ export async function embedPendingNotes(
   for (const reservation of pending) {
     if (deps.stopping?.aborted || deps.clock.now().getTime() >= deadline) break;
     if ((await deps.source?.isCurrent()) === false) return run;
-    const failureOf = (reason: string, now: Date) => {
-      const attempts = reservation.attempts + 1;
-      return { attempts, reason, nextAttemptAt: nextEmbeddingAt(attempts, now) };
-    };
-    const begunAt = deps.clock.now();
-    await deps.semantic.fail(reservation, failureOf(INTERRUPTED, begunAt), begunAt);
-    try {
-      await embedNote(deps, generation.id, reservation.noteId);
-    } catch (error) {
-      if (!(await inferenceWorks(deps.embedder))) {
-        await deps.semantic.postpone(reservation, deps.clock.now());
-        throw error;
-      }
+    const fail = async (reason: string) => {
       const now = deps.clock.now();
-      const failure = failureOf(failureReason(error), now);
+      const attempts = reservation.attempts + 1;
+      const failure = { attempts, reason, nextAttemptAt: nextEmbeddingAt(attempts, now) };
       if (await deps.semantic.fail(reservation, failure, now)) {
         run.failed.push({ noteId: reservation.noteId, ...failure });
       }
+    };
+    if (reservation.interrupted) {
+      await fail(INTERRUPTED);
       continue;
+    }
+    await deps.semantic.begin(reservation);
+    let finished: boolean;
+    try {
+      finished = await embedNote(deps, generation.id, reservation.noteId);
+    } catch (error) {
+      if (!(await inferenceWorks(deps.embedder))) {
+        await deps.semantic.postpone(reservation);
+        throw error;
+      }
+      await fail(failureReason(error));
+      continue;
+    }
+    if (!finished) {
+      await deps.semantic.postpone(reservation);
+      break;
     }
     await deps.semantic.release(reservation);
     run.embedded++;
@@ -141,8 +152,8 @@ export interface AttachmentEmbeddingRun {
  * いまの世代のノートを作り終えてから始める（世代の切り替えを、数の多い添付ファイルの節で待たせない）。
  * 節は 1 つずつ推論サーバーに送る。まとめて送ると、同じサーバーを使う検索語の埋め込みが、まとまりが終わるまで待って時間の上限を過ぎるため。
  * 失敗したら、ノートと同じく短い入力で推論サーバーの停止と分け、停止ならその回をやめる（回数に数えない）。
- * 取りかかる前に失敗として記録しておくのも、ノートと同じ（プロセスごと止まったファイルが、いつも最初に選ばれ続けないようにする）。
- * 1 件に時間がかかるので、設定が変わったかは節ごとに確かめる
+ * 取りかかる前に印を付け、残っていれば失敗と数えるのも、ノートと同じ（プロセスごと止まったファイルが、いつも最初に選ばれ続けないようにする）。
+ * 1 件に時間がかかるので、設定が変わったかと、止めるよう頼まれたかは節ごとに確かめる
  */
 export async function embedPendingAttachments({
   semantic,
@@ -165,16 +176,23 @@ export async function embedPendingAttachments({
     const { attachmentId } = pending;
     if (!checked) await source?.checkModel();
     checked = true;
-    const failureOf = (reason: string, now: Date) => {
+    const fail = async (reason: string) => {
       const attempts = pending.attempts + 1;
-      return { attempts, reason, nextAttemptAt: nextAttachmentEmbeddingAt(attempts, now) };
+      const nextAttemptAt = nextAttachmentEmbeddingAt(attempts, clock.now());
+      const failure = { attempts, reason, nextAttemptAt };
+      await semantic.failAttachment(attachmentId, generation, failure);
+      run.failed.push({ attachmentId, ...failure });
     };
-    await semantic.failAttachment(attachmentId, generation, failureOf(INTERRUPTED, clock.now()));
+    if (pending.interrupted) {
+      await fail(INTERRUPTED);
+      continue;
+    }
+    await semantic.beginAttachment(attachmentId, generation);
     try {
       const chunks: AttachmentSemanticChunk[] = [];
       for (const { text, ...chunk } of attachmentChunks(pending)) {
-        if ((await source?.isCurrent()) === false) {
-          await semantic.postponeAttachment(pending, generation, clock.now());
+        if (stopping?.aborted || (await source?.isCurrent()) === false) {
+          await semantic.postponeAttachment(attachmentId, generation);
           return run;
         }
         const [embedding] = await embedder.embed([text]);
@@ -185,12 +203,10 @@ export async function embedPendingAttachments({
       run.embedded++;
     } catch (error) {
       if (!(await inferenceWorks(embedder))) {
-        await semantic.postponeAttachment(pending, generation, clock.now());
+        await semantic.postponeAttachment(attachmentId, generation);
         throw error;
       }
-      const failure = failureOf(failureReason(error), clock.now());
-      await semantic.failAttachment(attachmentId, generation, failure);
-      run.failed.push({ attachmentId, ...failure });
+      await fail(failureReason(error));
     }
   }
   return run;
@@ -209,16 +225,32 @@ async function inferenceWorks(embedder: Embedder): Promise<boolean> {
 /**
  * ノートの節を、いまの公開中の版で作り直す。公開中の版がない（まだ公開していない・ゴミ箱にある・消えた）なら、どの世代の節も外す。
  * 書き込む直前に読み直し、埋め込むあいだに公開し直したかゴミ箱に移したなら書かない（古い版を書き戻さない）。
- * そのときはノートのモジュールが出したイベントで予約し直すので、次の回にいまの状態で作る
+ * そのときはノートのモジュールが出したイベントで予約し直すので、次の回にいまの状態で作る。
+ * 長いノートは、プロセスを止めるまでの待ち時間（apps/worker の register-job.ts）では終わらないことがあるので、止めるよう頼まれたら途中でやめて
+ * false を返す（何も書かない）
  */
-async function embedNote(deps: EmbeddingDeps, generation: string, noteId: string): Promise<void> {
+async function embedNote(
+  deps: EmbeddingDeps & Stoppable,
+  generation: string,
+  noteId: string,
+): Promise<boolean> {
   const note = await deps.notes.findById(noteId);
-  if (note === null || note.deletedAt !== null) return deps.semantic.remove(noteId);
+  if (note === null || note.deletedAt !== null) {
+    await deps.semantic.remove(noteId);
+    return true;
+  }
   // 節の位置は、全文検索の索引に入れた本文（reindexNote と同じ形）での位置にする
   const chunks = embeddingChunks(composedNote(note));
-  const vectors = chunks.length === 0 ? [] : await deps.embedder.embed(chunks.map((c) => c.text));
+  const vectors: number[][] = [];
+  for (let i = 0; i < chunks.length; i += EMBEDDING_REQUEST_CHUNKS) {
+    if (i > 0 && deps.stopping?.aborted) return false;
+    const texts = chunks.slice(i, i + EMBEDDING_REQUEST_CHUNKS).map((c) => c.text);
+    vectors.push(...(await deps.embedder.embed(texts)));
+  }
   const latest = await deps.notes.findById(noteId);
-  if (latest === null || latest.deletedAt !== null || latest.revision !== note.revision) return;
+  if (latest === null || latest.deletedAt !== null || latest.revision !== note.revision) {
+    return true;
+  }
   await deps.semantic.replace({
     noteId,
     revision: note.revision,
@@ -230,4 +262,5 @@ async function embedNote(deps: EmbeddingDeps, generation: string, noteId: string
       return { ...chunk, embedding };
     }),
   });
+  return true;
 }

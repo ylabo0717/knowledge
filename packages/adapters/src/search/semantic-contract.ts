@@ -750,24 +750,53 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
       await releaseAll(f);
     });
 
-    it('postpone は予約を後ろに回し、失敗の記録を取り出したときのものに戻す', async () => {
+    it('postpone は予約を後ろに回し、失敗した回数は変えない', async () => {
       const f = await create();
       const first = await reserveOnly(f);
       const second = crypto.randomUUID();
       await f.index.reserve(second, at);
       const failure = { attempts: 2, reason: 'Error', nextAttemptAt: at };
       await f.index.fail(first, failure, at);
-      const [taken, untried] = await f.index.pending(10, at);
-      if (taken === undefined || untried === undefined) throw new Error('予約がない');
-      // 取りかかる前に書いた失敗（隔離も）は、取り出したときの記録に戻す
-      const begun = { attempts: 5, reason: 'INTERRUPTED', nextAttemptAt: null };
-      for (const r of [taken, untried]) await f.index.fail(r, begun, at);
-      await f.index.postpone(untried, minutesLater(1));
-      await f.index.postpone(taken, minutesLater(1));
-      expect(await f.index.pending(10, minutesLater(1))).toMatchObject([
-        { noteId: second, attempts: 0, reason: null },
-        { noteId: first.noteId, attempts: 2, reason: 'Error' },
+      await f.index.postpone(first);
+      expect(await f.index.pending(10, at)).toMatchObject([
+        { noteId: second, attempts: 0 },
+        { noteId: first.noteId, attempts: 2 },
       ]);
+      await releaseAll(f);
+    });
+
+    it('begin の印は、失敗の記録と状態を変えず、postpone・fail・reserve・世代の作り始めで消える。予約し直したあとの begin は何もしない', async () => {
+      const f = await create();
+      const reserved = await reserveOnly(f);
+      const taken = async () => existing((await f.index.pending(10, at))[0]);
+      expect(reserved.interrupted).toBe(false);
+      const begin = async () => {
+        await f.index.begin(await taken());
+        expect(await taken()).toMatchObject({ attempts: 0, interrupted: true });
+      };
+      await begin();
+      expect((await f.index.status('', 10)).failed).toEqual([]);
+      await f.index.postpone(await taken());
+      expect((await taken()).interrupted).toBe(false);
+
+      await begin();
+      await f.index.fail(await taken(), { attempts: 1, reason: 'Error', nextAttemptAt: at }, at);
+      expect(await taken()).toMatchObject({ attempts: 1, interrupted: false });
+
+      const old = await taken();
+      await f.index.begin(old);
+      await f.index.reserve(old.noteId, at);
+      expect((await taken()).interrupted).toBe(false);
+      await f.index.begin(old);
+      expect((await taken()).interrupted).toBe(false);
+      await releaseAll(f);
+
+      const noteId = await indexed(f);
+      await f.index.reserve(noteId, at);
+      await begin();
+      await newGeneration(f);
+      const mine = (await f.index.pending(1_000_000, at)).find((r) => r.noteId === noteId);
+      expect(mine?.interrupted).toBe(false);
       await releaseAll(f);
     });
 
@@ -996,28 +1025,29 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
           filename: '新しい.pdf',
           text: '新しい.pdf の文字',
           attempts: 0,
-          reason: null,
+          interrupted: false,
         });
-        const fail = () =>
-          f.index.failAttachment(newer, g, {
-            attempts: 1,
-            reason: 'Error',
-            nextAttemptAt: minutesLater(1),
-          });
-        await fail();
-        // 失敗を数えずに戻すと、取り出したときの記録（まだ失敗していない）で、その時刻から試せる
-        await f.index.postponeAttachment({ attachmentId: newer, attempts: 0, reason: null }, g, at);
-        expect(await f.index.pendingAttachment(g, at)).toMatchObject({
+        // 取りかかった印は、失敗を数えずに消せる
+        const pendingNow = () => f.index.pendingAttachment(g, at);
+        await f.index.beginAttachment(newer, g);
+        expect(await pendingNow()).toMatchObject({
           attachmentId: newer,
           attempts: 0,
-          reason: null,
+          interrupted: true,
         });
-        await fail();
+        await f.index.postponeAttachment(newer, g);
+        expect(await pendingNow()).toMatchObject({ attachmentId: newer, interrupted: false });
+        await f.index.beginAttachment(newer, g);
+        await f.index.failAttachment(newer, g, {
+          attempts: 1,
+          reason: 'Error',
+          nextAttemptAt: minutesLater(1),
+        });
         expect(await f.index.pendingAttachment(g, at)).toMatchObject({ attachmentId: older });
         expect(await f.index.pendingAttachment(g, minutesLater(1))).toMatchObject({
           attachmentId: newer,
           attempts: 1,
-          reason: 'Error',
+          interrupted: false,
         });
         // 節がなくても作り終えた記録は残り、もう返さない
         await f.index.replaceAttachment(newer, g, [], at);

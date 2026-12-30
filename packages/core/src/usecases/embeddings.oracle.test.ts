@@ -31,14 +31,15 @@ const note = {
 
 /** 予約 1 件だけを持つ索引。使わない操作は持たない */
 function indexOf() {
-  const stored: { ticket: number; failure: Omit<FailedEmbedding, 'noteId'> | null } = {
-    ticket: 1,
-    failure: null,
-  };
+  const stored: {
+    ticket: number;
+    failure: Omit<FailedEmbedding, 'noteId'> | null;
+    inProgress: boolean;
+  } = { ticket: 1, failure: null, inProgress: false };
   const semantic = {
     beginGeneration: async () => ({ builtAt: new Date(start) }),
     pending: async (_: number, now: Date) => {
-      const { ticket, failure } = stored;
+      const { ticket, failure, inProgress } = stored;
       if (failure !== null && (failure.nextAttemptAt === null || failure.nextAttemptAt > now)) {
         return [];
       }
@@ -47,24 +48,28 @@ function indexOf() {
           noteId: note.id,
           ticket,
           attempts: failure?.attempts ?? 0,
-          reason: failure?.reason ?? null,
+          interrupted: inProgress,
         },
       ];
+    },
+    begin: async () => {
+      stored.inProgress = true;
     },
     fail: async (r, failure) => {
       if (r.ticket !== stored.ticket) return false;
       stored.failure = failure;
+      stored.inProgress = false;
       return true;
     },
-    postpone: async (r, nextAttemptAt) => {
+    postpone: async (r) => {
       if (r.ticket !== stored.ticket) return;
       stored.ticket++;
-      const { attempts, reason } = r;
-      stored.failure = reason === null ? null : { attempts, reason, nextAttemptAt };
+      stored.inProgress = false;
     },
     reserve: async () => {
       stored.ticket++;
       stored.failure = null;
+      stored.inProgress = false;
     },
   } satisfies Partial<SemanticIndex>;
   return { stored, semantic: semantic as unknown as SemanticIndex };
@@ -72,10 +77,12 @@ function indexOf() {
 
 async function play(steps: readonly Step[]) {
   const { stored, semantic } = indexOf();
-  const results: { tried: boolean; attempts: number; quarantined: boolean }[] = [];
+  const results: { tried: boolean; attempts: number; quarantined: boolean; reported: number }[] =
+    [];
   for (const [i, step] of steps.entries()) {
     const now = new Date(start + i * RUN_INTERVAL_MS);
     let tried = false;
+    let reported = 0;
     await new Promise<void>((stop) => {
       const embed = async (texts: string[]): Promise<number[][]> => {
         const isNote = texts.some((text) => text.includes(note.body));
@@ -97,7 +104,10 @@ async function play(steps: readonly Step[]) {
         embedder: { model, embed },
         clock: { now: () => now },
       }).then(
-        () => stop(),
+        ({ failed }) => {
+          reported = failed.length;
+          stop();
+        },
         () => stop(),
       );
     });
@@ -106,6 +116,7 @@ async function play(steps: readonly Step[]) {
       tried,
       attempts: failure?.attempts ?? 0,
       quarantined: failure !== null && failure.nextAttemptAt === null,
+      reported,
     });
   }
   return results;
@@ -116,7 +127,7 @@ oracleProperty({
   owns: ['src/usecases/embeddings.ts#embedPendingNotes'],
   law: {
     statement:
-      'ノートの失敗は、エラーが返ってもプロセスごと止まっても 1 回と数え、続けて 5 回で隔離して試さない。推論サーバー全体の停止は数えず、公開し直せば 0 に戻る。',
+      'ノートの失敗は、エラーが返っても、プロセスごと止まっても（次の回に）1 回と数えて返し、続けて 5 回で隔離して試さない。推論サーバー全体の停止は数えず、公開し直せば 0 に戻る。',
     authority: 'embedPendingNotes のコメント、embeddings.test.ts の隔離と停止のテスト',
     limits: `${LENGTH} 回までのジョブの、${STEPS.length} 通りの起き方のすべての並び。待ち時間の長さは embedding.test.ts で確かめる。`,
   },
@@ -124,11 +135,14 @@ oracleProperty({
   label: ({ steps }) => steps.join(' → '),
   model: ({ steps }: { steps: Step[] }) => {
     let attempts = 0;
+    let interrupted = false;
     return steps.map((step) => {
-      const tried = attempts < 5;
-      if (tried && (step === 'crash' || step === 'fail')) attempts++;
+      const tried = !interrupted && attempts < 5;
+      const counted = interrupted || (tried && step === 'fail');
+      if (counted) attempts++;
       if (tried && step === 'republish') attempts = 0;
-      return { tried, attempts, quarantined: attempts === 5 };
+      interrupted = tried && step === 'crash';
+      return { tried, attempts, quarantined: attempts === 5, reported: counted ? 1 : 0 };
     });
   },
   driver: async ({ steps }, observe) => {
@@ -150,16 +164,20 @@ oracleProperty({
           if (!Array.isArray(value)) throw new Error('状態が配列ではない');
           return {
             checkpoint,
-            value: value.map(() => ({ tried: true, attempts: 0, quarantined: false })),
+            value: value.map(() => ({ tried: true, attempts: 0, quarantined: false, reported: 0 })),
           };
         }),
     },
   ],
 });
 
-/** 1 回のジョブで、確かめる添付ファイルに起きること。switch は作っている途中の設定の変更（別の推論サーバーに替える） */
-const FILE_STEPS = ['crash', 'fail', 'outage', 'switch'] as const;
+/**
+ * 1 回のジョブで、確かめる添付ファイルに起きること。switch は作っている途中の設定の変更（別の推論サーバーに替える）、
+ * stop はプロセスをふつうに止める頼み
+ */
+const FILE_STEPS = ['crash', 'fail', 'outage', 'switch', 'stop'] as const;
 type FileStep = (typeof FILE_STEPS)[number];
+const FILE_LENGTH = 4;
 const fileSequences = (length: number): FileStep[][] =>
   length === 0
     ? [[]]
@@ -170,6 +188,7 @@ const FILE_RUN_INTERVAL_MS = 25 * 60 * 60_000;
 
 async function playFile(steps: readonly FileStep[]) {
   let failure: { attempts: number; reason: string; nextAttemptAt: Date } | null = null;
+  let inProgress = false;
   const semantic = {
     generationBuiltAt: async () => new Date(start),
     pendingAttachment: async (_, now) =>
@@ -178,21 +197,27 @@ async function playFile(steps: readonly FileStep[]) {
         : {
             attachmentId: 'f-1',
             filename: '手順.txt',
-            text: '本文',
+            text: '# 手順\n本文\n# 戻し方\n本文',
             attempts: failure?.attempts ?? 0,
-            reason: failure?.reason ?? null,
+            interrupted: inProgress,
           },
     failAttachment: async (_id, _generation, next) => {
       failure = next;
+      inProgress = false;
     },
-    postponeAttachment: async ({ attempts, reason }, _generation, nextAttemptAt) => {
-      failure = reason === null ? null : { attempts, reason, nextAttemptAt };
+    beginAttachment: async () => {
+      inProgress = true;
+    },
+    postponeAttachment: async () => {
+      inProgress = false;
     },
   } satisfies Partial<SemanticIndex>;
-  const results: { tried: boolean; attempts: number }[] = [];
+  const results: { tried: boolean; attempts: number; reported: number }[] = [];
   for (const [i, step] of steps.entries()) {
     const now = new Date(start + i * FILE_RUN_INTERVAL_MS);
     let tried = false;
+    let reported = 0;
+    const stopping = { aborted: false };
     await new Promise<void>((stop) => {
       const embed = async (texts: string[]): Promise<number[][]> => {
         if (!texts.some((text) => text.includes('本文'))) {
@@ -203,9 +228,14 @@ async function playFile(steps: readonly FileStep[]) {
           stop();
           return new Promise(() => {});
         }
+        if (step === 'stop') {
+          stopping.aborted = true;
+          return [[1]];
+        }
         throw new Error('失敗');
       };
       embedPendingAttachments({
+        stopping,
         semantic: semantic as unknown as SemanticIndex,
         embedder: { model, embed },
         clock: { now: () => now },
@@ -217,7 +247,10 @@ async function playFile(steps: readonly FileStep[]) {
           },
         },
       }).then(
-        () => stop(),
+        ({ failed }) => {
+          reported = failed.length;
+          stop();
+        },
         () => stop(),
       );
     });
@@ -225,7 +258,7 @@ async function playFile(steps: readonly FileStep[]) {
       '',
       new Date(now.getTime() + FILE_RUN_INTERVAL_MS),
     );
-    results.push({ tried, attempts: after?.attempts ?? -1 });
+    results.push({ tried, attempts: after?.attempts ?? -1, reported });
   }
   return results;
 }
@@ -235,17 +268,21 @@ oracleProperty({
   owns: ['src/usecases/embeddings.ts#embedPendingAttachments'],
   law: {
     statement:
-      '添付ファイルの失敗は、エラーが返ってもプロセスごと止まっても 1 回と数え、隔離はせずに試し続ける。推論サーバー全体の停止と、途中の設定の変更は数えない。',
+      '添付ファイルの失敗は、エラーが返っても、プロセスごと止まっても（次の回に）1 回と数えて返し、隔離はせずに試し続ける。推論サーバー全体の停止、途中の設定の変更、ふつうの終了は数えない。',
     authority: 'embedPendingAttachments のコメント、embeddings.test.ts の添付ファイルのテスト',
-    limits: `${LENGTH} 回までのジョブの、${FILE_STEPS.length} 通りの起き方のすべての並び。待ち時間の長さと、ほかのファイルを先に作ることは embeddings.test.ts で確かめる。`,
+    limits: `${FILE_LENGTH} 回までのジョブの、${FILE_STEPS.length} 通りの起き方のすべての並び。待ち時間の長さと、ほかのファイルを先に作ることは embeddings.test.ts で確かめる。`,
   },
-  histories: fileSequences(LENGTH).map((steps) => ({ steps })),
+  histories: fileSequences(FILE_LENGTH).map((steps) => ({ steps })),
   label: ({ steps }) => steps.join(' → '),
   model: ({ steps }: { steps: FileStep[] }) => {
     let attempts = 0;
+    let interrupted = false;
     return steps.map((step) => {
-      if (step === 'crash' || step === 'fail') attempts++;
-      return { tried: true, attempts };
+      const tried = !interrupted;
+      const counted = interrupted || step === 'fail';
+      if (counted) attempts++;
+      interrupted = tried && step === 'crash';
+      return { tried, attempts, reported: counted ? 1 : 0 };
     });
   },
   driver: async ({ steps }, observe) => {
@@ -265,7 +302,10 @@ oracleProperty({
       corrupt: (trace) =>
         trace.map(({ checkpoint, value }) => {
           if (!Array.isArray(value)) throw new Error('状態が配列ではない');
-          return { checkpoint, value: value.map(() => ({ tried: true, attempts: 0 })) };
+          return {
+            checkpoint,
+            value: value.map(() => ({ tried: true, attempts: 0, reported: 0 })),
+          };
         }),
     },
   ],

@@ -1574,8 +1574,8 @@ export type AttachmentSemanticChunk = Omit<AttachmentChunk, 'text'> & { embeddin
 export interface PendingAttachment extends SearchAttachment {
   /** 続けて失敗した回数。まだ失敗していなければ 0 */
   attempts: number;
-  /** 最後の失敗の分類（failAttachment の reason）。まだ失敗していなければ null */
-  reason: string | null;
+  /** 前に取りかかった（beginAttachment）まま、作り終えても失敗を記録してもいないか。プロセスが途中で止まった */
+  interrupted: boolean;
 }
 
 /** 埋め込みを作る予約。ticket は予約し直すたびに大きくなるので、取り出したあとに予約し直したかが分かる */
@@ -1584,8 +1584,8 @@ export interface EmbeddingReservation {
   ticket: number;
   /** 続けて失敗した回数。まだ失敗していなければ 0 */
   attempts: number;
-  /** 最後の失敗の分類（FailedEmbedding の reason）。まだ失敗していなければ null */
-  reason: string | null;
+  /** 前に取りかかった（begin）まま、作り終えても失敗を記録してもいないか。プロセスが途中で止まった */
+  interrupted: boolean;
 }
 
 /** 埋め込みに失敗し、まだ作り終えていないノート */
@@ -1674,10 +1674,12 @@ export interface SemanticIndex {
   /** 予約を消す。取り出したあとに予約し直していれば（ticket が違えば）消さない */
   release(reservation: EmbeddingReservation): Promise<void>;
   /**
-   * 失敗を数えずに、予約を後ろに回す（ticket を新しくする）。失敗の記録は取り出したときのものに戻し、at から試せるようにする。
+   * 取りかかった印を付ける。release・postpone・fail・reserve のどれかで消え、失敗の記録と状態（status）は変えない。
    * 取り出したあとに予約し直していれば何もしない
    */
-  postpone(reservation: EmbeddingReservation, at: Date): Promise<void>;
+  begin(reservation: EmbeddingReservation): Promise<void>;
+  /** 失敗を数えずに、予約を後ろに回す（ticket を新しくする）。取り出したあとに予約し直していれば何もしない */
+  postpone(reservation: EmbeddingReservation): Promise<void>;
   /** 失敗を記録する。nextAttemptAt が null なら隔離する。取り出したあとに予約し直していれば何もせず false を返す */
   fail(
     reservation: EmbeddingReservation,
@@ -1712,12 +1714,13 @@ export interface SemanticIndex {
     generation: string,
     failure: { attempts: number; reason: string; nextAttemptAt: Date },
   ): Promise<void>;
-  /** 失敗を数えずに、失敗の記録を取り出したときのものに戻し、at から試せるようにする。書かない場合は failAttachment と同じ */
-  postponeAttachment(
-    attachment: Pick<PendingAttachment, 'attachmentId' | 'attempts' | 'reason'>,
-    generation: string,
-    at: Date,
-  ): Promise<void>;
+  /**
+   * 添付ファイルに取りかかった印を付ける。replaceAttachment・failAttachment・postponeAttachment のどれかで消え、失敗の記録は変えない。
+   * 書かない場合は failAttachment と同じ
+   */
+  beginAttachment(attachmentId: string, generation: string): Promise<void>;
+  /** 失敗を数えずに、取りかかった印を消す。書かない場合は failAttachment と同じ */
+  postponeAttachment(attachmentId: string, generation: string): Promise<void>;
   /**
    * 世代を作り始める。記録がなければ記録し、全文検索の索引にあるノート（公開中でゴミ箱にないもの）をすべて、まだ失敗していない
    * 初期構築の対象として予約する（いままでの予約は、前のモデルでの失敗と隔離を消し、ticket は変えない）。

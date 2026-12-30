@@ -776,6 +776,8 @@ export const searchAttachmentEmbeddings = pgTable(
     nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
     /** 最後の失敗の分類（エラーの名前とコード） */
     lastError: text('last_error'),
+    /** 作っている途中か。true のまま残っていれば、前に取りかかったプロセスが途中で止まった */
+    inProgress: boolean('in_progress').notNull().default(false),
   },
   (t) => [
     primaryKey({ columns: [t.attachmentId, t.generation] }),
@@ -840,6 +842,8 @@ export const searchEmbeddingPending = pgTable('search_embedding_pending', {
   /** 最後の失敗の分類（エラーの名前とコード） */
   lastError: text('last_error'),
   quarantinedAt: timestamp('quarantined_at', { withTimezone: true }),
+  /** 作っている途中か。true のまま残っていれば、前に取りかかったプロセスが途中で止まった */
+  inProgress: boolean('in_progress').notNull().default(false),
 });
 
 /* ---------- フィード ---------- */

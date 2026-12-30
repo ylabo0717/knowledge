@@ -60,7 +60,13 @@ type IndexedDocument = Pick<
 const nextTicket = sql`nextval(pg_get_serial_sequence('search_embedding_pending', 'ticket'))`;
 
 /** まだ失敗していない予約の列 */
-const untried = { attempts: 0, nextAttemptAt: null, lastError: null, quarantinedAt: null };
+const untried = {
+  attempts: 0,
+  nextAttemptAt: null,
+  lastError: null,
+  quarantinedAt: null,
+  inProgress: false,
+};
 
 /** 近い順。同じ近さならノートの ID の順 */
 const bySimilarity = (a: SemanticHit, b: SemanticHit) =>
@@ -92,7 +98,7 @@ export class PostgresSemanticIndex implements SemanticIndex {
         noteId: pending.noteId,
         ticket: pending.ticket,
         attempts: pending.attempts,
-        reason: pending.lastError,
+        interrupted: pending.inProgress,
       })
       .from(pending)
       .where(
@@ -106,15 +112,14 @@ export class PostgresSemanticIndex implements SemanticIndex {
     await this.db.delete(pending).where(sameTicket(reservation));
   }
 
-  async postpone(reservation: EmbeddingReservation, at: Date): Promise<void> {
-    const { attempts, reason } = reservation;
+  async begin(reservation: EmbeddingReservation): Promise<void> {
+    await this.db.update(pending).set({ inProgress: true }).where(sameTicket(reservation));
+  }
+
+  async postpone(reservation: EmbeddingReservation): Promise<void> {
     await this.db
       .update(pending)
-      .set({
-        ...untried,
-        ticket: nextTicket,
-        ...(reason !== null && { attempts, lastError: reason, nextAttemptAt: at }),
-      })
+      .set({ ticket: nextTicket, inProgress: false })
       .where(sameTicket(reservation));
   }
 
@@ -130,6 +135,7 @@ export class PostgresSemanticIndex implements SemanticIndex {
         lastError: reason,
         nextAttemptAt,
         quarantinedAt: nextAttemptAt === null ? at : null,
+        inProgress: false,
       })
       .where(sameTicket(reservation))
       .returning({ noteId: pending.noteId });
@@ -173,7 +179,7 @@ export class PostgresSemanticIndex implements SemanticIndex {
         filename: searchAttachments.filename,
         text: searchAttachments.text,
         attempts: attachmentEmbeddings.attempts,
-        reason: attachmentEmbeddings.lastError,
+        interrupted: attachmentEmbeddings.inProgress,
       })
       .from(searchAttachments)
       .leftJoin(
@@ -196,7 +202,8 @@ export class PostgresSemanticIndex implements SemanticIndex {
       )
       .orderBy(desc(searchAttachments.attachmentId))
       .limit(1);
-    return row === undefined ? null : { ...row, attempts: row.attempts ?? 0 };
+    if (row === undefined) return null;
+    return { ...row, attempts: row.attempts ?? 0, interrupted: row.interrupted ?? false };
   }
 
   async replaceAttachment(
@@ -205,7 +212,13 @@ export class PostgresSemanticIndex implements SemanticIndex {
     list: AttachmentSemanticChunk[],
     at: Date,
   ): Promise<void> {
-    const done = { embeddedAt: at, attempts: 0, nextAttemptAt: null, lastError: null };
+    const done = {
+      embeddedAt: at,
+      attempts: 0,
+      nextAttemptAt: null,
+      lastError: null,
+      inProgress: false,
+    };
     await this.db.transaction(async (tx) => {
       if (!(await this.recordAttachment(tx, attachmentId, generation, done))) return;
       await tx
@@ -240,21 +253,21 @@ export class PostgresSemanticIndex implements SemanticIndex {
         attempts,
         nextAttemptAt,
         lastError: reason,
+        inProgress: false,
       }),
     );
   }
 
-  async postponeAttachment(
-    {
-      attachmentId,
-      attempts,
-      reason,
-    }: Pick<PendingAttachment, 'attachmentId' | 'attempts' | 'reason'>,
-    generation: string,
-    nextAttemptAt: Date,
-  ): Promise<void> {
-    const record = { embeddedAt: null, attempts, nextAttemptAt, lastError: reason };
-    await this.db.transaction((tx) => this.recordAttachment(tx, attachmentId, generation, record));
+  async beginAttachment(attachmentId: string, generation: string): Promise<void> {
+    await this.db.transaction((tx) =>
+      this.recordAttachment(tx, attachmentId, generation, { inProgress: true }),
+    );
+  }
+
+  async postponeAttachment(attachmentId: string, generation: string): Promise<void> {
+    await this.db.transaction((tx) =>
+      this.recordAttachment(tx, attachmentId, generation, { inProgress: false }),
+    );
   }
 
   /** 添付ファイルのその世代の記録を書く。添付ファイルの行か世代の行がもうなければ（作る間に消えた）書かずに false を返す */
@@ -262,7 +275,7 @@ export class PostgresSemanticIndex implements SemanticIndex {
     tx: Pick<Db, 'select' | 'insert'>,
     attachmentId: string,
     generation: string,
-    record: Omit<typeof attachmentEmbeddings.$inferSelect, 'attachmentId' | 'generation'>,
+    record: Partial<Omit<typeof attachmentEmbeddings.$inferSelect, 'attachmentId' | 'generation'>>,
   ): Promise<boolean> {
     // 書き終えるまで消されないように、外部キーの先の行を押さえてから書く
     const file = await tx
@@ -333,7 +346,7 @@ export class PostgresSemanticIndex implements SemanticIndex {
         select ${searchDocuments.noteId}, true, ${at.toISOString()}::timestamptz
         from ${searchDocuments}
         on conflict (note_id) do update
-        set initial = true, attempts = 0, next_attempt_at = null, last_error = null, quarantined_at = null`);
+        set initial = true, attempts = 0, next_attempt_at = null, last_error = null, quarantined_at = null, in_progress = false`);
       return { builtAt: null };
     });
   }
