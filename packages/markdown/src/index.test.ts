@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   HEADING_MAX_LENGTH,
+  HTML_MAX_LENGTH,
   linkRefsIn,
   mentionHandlesIn,
   publishedTitleTargets,
@@ -1385,6 +1386,21 @@ describe('renderNote', () => {
       );
       expect(r.html).not.toContain('<span class="link-preview-slot"');
     });
+  });
+});
+
+describe('HTML_MAX_LENGTH', () => {
+  // HTML の長さは本文の長さに比例するので、小さい本文の倍率から、大きい本文の長さを見積もる
+  it.each([
+    {
+      name: '上限（1 MiB）いっぱいの色付けしたコード',
+      body: `\`\`\`json\n${'{"a": 1, "b": [true, null]}\n'.repeat(500)}\`\`\`\n`,
+      size: 1024 * 1024,
+    },
+    { name: '数式だけの 200 KB', body: '$x^2$ '.repeat(500), size: 200_000 },
+  ])('$name が収まる', async ({ body, size }) => {
+    const { html } = await renderNote(body);
+    expect((html.length / body.length) * size).toBeLessThan(HTML_MAX_LENGTH);
   });
 });
 

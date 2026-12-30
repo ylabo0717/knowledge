@@ -757,7 +757,7 @@ export type NotePublishDecision =
   | { kind: 'unchanged' }
   /** 本文に秘密情報があり、公開させない */
   | { kind: 'secrets' }
-  /** 本文の変換が時間の上限までに終わらず、HTML を作れないので、公開させない */
+  /** 本文を変換しきれず（MarkdownRenderer.render が null）、HTML を作れないので、公開させない */
   | { kind: 'too_complex' }
   | { kind: 'not_found' }
   | { kind: 'forbidden' }

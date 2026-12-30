@@ -795,7 +795,7 @@ function draftLinks(
 
 export type PreviewMarkdownResult =
   | { kind: 'rendered'; html: string }
-  /** 本文の変換が時間の上限までに終わらなかった */
+  /** 本文を変換しきれなかった（MarkdownRenderer.render が null） */
   | { kind: 'too_complex' };
 
 /**
@@ -958,7 +958,7 @@ export type PublishNoteResult =
   | { kind: 'secrets_refused'; secrets: SecretScan }
   /** options の audience の readers に、いない人か有効でない人（handles）がいた。何も書かない */
   | { kind: 'user_not_found'; handles: string[] }
-  /** 本文の変換が時間の上限までに終わらず、HTML を作れなかった。人も AI も公開できない */
+  /** 本文を変換しきれず（MarkdownRenderer.render が null）、HTML を作れなかった。人も AI も公開できない */
   | { kind: 'too_complex' };
 
 /**
@@ -968,7 +968,7 @@ export type PublishNoteResult =
  * 打って消しただけのセッションや、中身の同じ版があっても、公開し直さない。
  * 見ている下書きを公開するために、バージョン番号を照合する。読めるか・書けるか・バージョン番号の扱いは updateNote と同じ。
  * 本文に秘密情報があるか、長すぎて調べきれなければ、人の公開は confirmSecrets を付けるまで止め、AI の公開は断る。
- * 公開する本文はここで HTML に変換する（自動保存では変換しない）。下書きのタグ・絵文字・AI 生成の印も、公開した版のものとしてほかの人に見えるようになる。変換が時間の上限までに終わらなければ、人も AI も公開できない。
+ * 公開する本文はここで HTML に変換する（自動保存では変換しない）。下書きのタグ・絵文字・AI 生成の印も、公開した版のものとしてほかの人に見えるようになる。変換しきれなければ（MarkdownRenderer.render が null）、人も AI も公開できない。
  * 本文の内部リンクは、公開する人と、このノートを書いたことのある人の全員に読める公開したノートの ID に解決し、[[タイトル]] はその ID を HTML に書き込むので、リンク先を改題してもリンクは切れない
  * （解決の決まりは NoteRepository.resolveLinks）。未作成のリンクは保存した HTML に残し、読む画面で読者ごとに候補を確かめる。
  * 解決したリンク先は重複なく、本文で最初に出てくるリンクのまわり（節の見出しと一文）を添えて、バックリンクのために保存する。

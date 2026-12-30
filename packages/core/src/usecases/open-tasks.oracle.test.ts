@@ -19,18 +19,26 @@ const kinds = {
     template: false,
   },
   長いひな形: { body: `- [ ] 0\n\n${filler}`, tasks: 0, more: false, long: false, template: true },
+  // 1 つでは上限に届かず、2 つで超える
+  '300件': {
+    body: Array.from({ length: 300 }, (_, i) => `- [ ] ${i}`).join('\n'),
+    tasks: 300,
+    more: false,
+    long: false,
+    template: false,
+  },
   上限ちょうど: {
     body: Array.from({ length: OPEN_TASKS_MAX }, (_, i) => `- [ ] ${i}`).join('\n'),
     tasks: OPEN_TASKS_MAX,
     more: false,
-    long: true,
+    long: false,
     template: false,
   },
   上限超え: {
     body: Array.from({ length: OPEN_TASKS_MAX + 1 }, (_, i) => `- [ ] ${i}`).join('\n'),
     tasks: OPEN_TASKS_MAX,
     more: true,
-    long: true,
+    long: false,
     template: false,
   },
 };
@@ -47,7 +55,7 @@ oracleProperty({
   owns: ['src/usecases/notes.ts#listOpenTasks', 'src/domain/note.ts#openTasksOf'],
   law: {
     statement:
-      '続きを最後までたどると、済んでいないタスクのあるノートがどれも 1 度ずつ、更新の新しい順に出る。長いノートかタスクの多いノートを 1 つ読んだら、その回はそこで終える。',
+      '続きを最後までたどると、済んでいないタスクのあるノートがどれも 1 度ずつ、更新の新しい順に出る。長いノートを読むか、読んだタスクの合計が上限に届いたら、その回はそこで終える。',
     authority: 'OPEN_TASKS_MAX と OPEN_TASKS_SCAN_LENGTH のコメント、GET /me/tasks の説明',
     limits:
       'ノートの種類を混ぜるのは 3 件まで。続きを読む間に変わるノートと、秘密情報の検査は扱わない。',
@@ -66,16 +74,19 @@ oracleProperty({
   ],
   label: ({ notes, limit }) => `${limit}件ずつ ${notes.join('・')}`,
   model: ({ notes, limit }) => {
-    // 1 ページは、limit 件か、長いノートの終わりまで。最後のノートで終えたら続きはない
+    // 1 ページは、limit 件か、長いノートか、タスクの合計が上限に届いたノートの終わりまで。最後のノートで終えたら続きはない
     const pages: unknown[][] = [[]];
     let read = 0;
+    let found = 0;
     for (const [i, kind] of notes.entries()) {
       const { tasks, more, long, template } = kinds[kind];
       if (tasks > 0) pages.at(-1)?.push([i, template ? 0 : tasks, more]);
       read++;
-      if ((long || read === limit) && i < notes.length - 1) {
+      found += tasks;
+      if ((long || found >= OPEN_TASKS_MAX || read === limit) && i < notes.length - 1) {
         pages.push([]);
         read = 0;
+        found = 0;
       }
     }
     return pages;

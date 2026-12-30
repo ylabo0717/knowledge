@@ -15,7 +15,7 @@ import type {
   TrashedNote,
   Viewer,
 } from '../domain/note.js';
-import { changedStatus } from '../domain/note.js';
+import { changedStatus, OPEN_TASKS_MAX } from '../domain/note.js';
 import {
   type DiffStats,
   defaultRevisionSettings,
@@ -1287,11 +1287,18 @@ describe('listOpenTasks', () => {
     draftPage.drafts.push(
       draft({ id: 'n-1', title: '接続', body: '- [ ] 替える SECRET=abcd' }),
       draft({ id: 'n-2', title: '', body: 'TOO_LONG\n- [ ] 続き' }),
+      // 件数が上限を超えることも、本文から分かることなので返さない
+      draft({
+        id: 'n-3',
+        title: '',
+        body: `SECRET=abcd\n${'- [ ] 多い\n'.repeat(OPEN_TASKS_MAX + 1)}`,
+      }),
     );
     const { items } = await listOpenTasks(deps, human, { exceptTag: 'ひな形', limit: 5 });
-    expect(items.map((i) => [i.draft.id, i.provisionalTitle, i.tasks])).toEqual([
-      ['n-1', null, null],
-      ['n-2', null, null],
+    expect(items.map((i) => [i.draft.id, i.provisionalTitle, i.tasks, i.moreTasks])).toEqual([
+      ['n-1', null, null, false],
+      ['n-2', null, null, false],
+      ['n-3', null, null, false],
     ]);
   });
 });
