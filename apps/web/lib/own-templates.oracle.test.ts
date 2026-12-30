@@ -7,6 +7,7 @@ import { stateOf } from './testing/marked-state';
 import { apiWith, pick } from './testing/pick-template';
 
 const selected = { id: 't-1', title: '記号見本', version: 0, tags: ['研修', 'ひな形'] };
+const clean = { complete: true, findings: [] };
 const replies = [
   { name: '同じ下書き', change: {} },
   { name: '本文だけ変更', change: { version: 1 } },
@@ -14,6 +15,10 @@ const replies = [
   { name: '改題', change: { title: '別件' } },
   { name: 'タグを外す', change: { tags: ['研修'] } },
   { name: 'タグを追加', change: { tags: ['研修', 'ひな形', '訪問'] } },
+  { name: '題を消す', change: { title: '' } },
+  { name: '改題と解除', change: { title: '新題', version: 2, tags: [] } },
+  { name: '検査中断', change: { title: '非表示', secrets: { complete: false, findings: [] } } },
+  { name: '警告あり', change: { title: '非表示', secrets: { complete: true, findings: [{}] } } },
   { name: 'タグを置換', change: { tags: ['連絡', 'ひな形'] } },
 ];
 const examples = [
@@ -22,6 +27,8 @@ const examples = [
   '説明  \n続き',
   '  見出し\n\n本文  ',
   '',
+  '🐙'.repeat(80),
+  '🐙'.repeat(80) + '外',
 ];
 const histories = replies.flatMap((reply) =>
   examples.flatMap((body, index) =>
@@ -33,23 +40,51 @@ oracleProperty({
   owns: [
     'lib/own-templates.ts#ownTemplateSource',
     'lib/own-templates.ts#insertTemplate',
+    'lib/own-templates.ts#currentTemplate',
     'lib/own-templates.ts#insertTemplateSpec',
   ],
   law: {
     statement:
-      '選んだ下書きが同じなら、本文が空なら入力を残し編集先を示す。本文があれば字下げと行末の空白を保つ。別の版・題・タグ・原稿なら選び直すまで入力を変えない。',
-    authority: 'GitHub #350 P07・P08・P12、web-notes-own-template の下書きの挿入',
+      '選んだ下書きが同じなら、本文が空なら入力を残し編集先を示す。本文があれば字下げと行末の空白を保つ。変更時は入力を残し、同じ原稿で安全を確認できた場合だけ今の題と書き出しを表示する。ひな形のままなら選び直し、外れたら理由が分かる。',
+    authority: 'GitHub #449、#350 P07・P08・P12、web-notes-own-template の下書きの挿入',
     limits:
-      '本人が行頭の候補を選ぶ。版だけの更新と、応答が個々の項目だけ食い違う場合を含む。公開と通知の配信は含めない。',
+      '本人が行頭の候補を選ぶ。版・題・タグ・原稿と秘密情報の検査結果、書き出しの80文字の前後を含む。公開と通知の配信は含めない。',
   },
   histories,
   label: ({ reply, index, padding }) => `${reply.name}・${index}${padding ? '・空行あり' : ''}`,
-  model: ({ reply, body }) =>
-    reply.name === '同じ下書き'
-      ? body === ''
-        ? { 読込: [[{ id: selected.id }]], 本文: '/記号', 選択結果: [['本文なし', selected.id]] }
-        : { 読込: [[{ id: selected.id }]], 本文: body, 選択結果: [null] }
-      : { 読込: [[{ id: selected.id }]], 本文: '/記号', 選択結果: ['選び直し'] },
+  model: ({ reply, body, index }) => {
+    const keep = { 読込: [[{ id: selected.id }]], 本文: '/記号' };
+    if (reply.name === '同じ下書き') {
+      return body === ''
+        ? { ...keep, 選択結果: [['本文なし', selected.id]] }
+        : { ...keep, 本文: body, 選択結果: [null] };
+    }
+    if (reply.name === '別の原稿') return { ...keep, 選択結果: ['読めない'] };
+    const hidden = reply.name === '警告あり' || reply.name === '検査中断';
+    const removed = reply.name === 'タグを外す' || reply.name === '改題と解除';
+    const current = reply.change.title || (reply.name === '題を消す' ? '無題' : selected.title);
+    const opening = [
+      '[[訪問記号]] __init__',
+      '見本',
+      '説明 続き',
+      '見出し 本文',
+      '',
+      '🐙'.repeat(80),
+      '🐙'.repeat(80) + '…',
+    ][index];
+    const detail = hidden
+      ? 'タイトルと本文は表示できません。'
+      : `現在のタイトルは「${current}」です。${opening ? `本文の冒頭は「${opening}」です。` : '本文は空です。'}`;
+    const next = removed
+      ? 'タグ「ひな形」が外れたため、候補に出ません。'
+      : '候補を開き直して選び直してください。';
+    return {
+      ...keep,
+      選択結果: [
+        [`「ひな形：記号見本」が変わったため、挿入しませんでした。${detail}${next}`, selected.id],
+      ],
+    };
+  },
   driver: async ({ reply, body, padding }, observe) => {
     let value: unknown;
     try {
@@ -57,14 +92,15 @@ oracleProperty({
       const { editor, report, getDraft } = await pick(
         '/記号«»',
         [selected],
-        Promise.resolve({ ...selected, ...reply.change, markdown }),
+        Promise.resolve({ ...selected, secrets: clean, ...reply.change, markdown }),
       );
       value = {
         読込: getDraft.mock.calls,
         本文: editor.state.doc.toString(),
         選択結果: report.mock.calls.map(([message, edit]) => {
           if (message?.includes('本文がありません')) return ['本文なし', edit];
-          return message?.includes('選び直してください') ? '選び直し' : message;
+          if (message?.includes('読み込めませんでした') && !edit) return '読めない';
+          return edit ? [message, edit] : message;
         }),
       };
     } catch (error) {
@@ -185,6 +221,7 @@ oracleProperty({
         index === 0 ? [chosen, other] : [other, chosen],
         Promise.resolve({
           ...chosen,
+          secrets: clean,
           version: stale ? 4 : 3,
           markdown: stale ? '見積は20万円' : chosen.opening,
         }),
