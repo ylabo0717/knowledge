@@ -1319,6 +1319,10 @@ describe.skipIf(!baseUrl)('マイグレーション 0133（索引にエラーコ
             'Err_42 の対処',
             `err_42 と ERR_43。\nERR_42A XERR_44 a.ERR_45 ERR_46.1 ERR_${long} ERR_${long}9`,
           ],
+          [
+            '画面に出ない',
+            '<!-- ERR_1\n\nERR_2 -->[手順](/files/ERR_3) <!-- ERR_4 --> ERR_5 ![図](/files/ERR_6)',
+          ],
           ['コードなし', '本文'],
         ] as const) {
           await sql`
@@ -1335,6 +1339,7 @@ describe.skipIf(!baseUrl)('マイグレーション 0133（索引にエラーコ
         expect(new Map(rows.map((row) => [row.title, row.error_codes.toSorted()]))).toEqual(
           new Map([
             ['Err_42 の対処', ['ERR_42', 'ERR_43', `ERR_${long}`]],
+            ['画面に出ない', ['ERR_5']],
             ['コードなし', []],
           ]),
         );
