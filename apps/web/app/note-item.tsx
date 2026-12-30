@@ -51,6 +51,7 @@ export function NoteItem({
   followedRevision,
   listedTitle,
   bookmarked,
+  bookmarkBookId,
   mark,
   highlight,
   provisionalTitle = null,
@@ -68,6 +69,8 @@ export function NoteItem({
   followedRevision?: number | null;
   listedTitle?: string;
   bookmarked?: boolean;
+  /** 同じカードで外してすぐに戻したときも、元の本で再開できるようにする。 */
+  bookmarkBookId?: string | undefined;
   mark?: ReactNode;
   /** 題の中で印を付ける語（検索の語） */
   highlight?: readonly string[];
@@ -249,6 +252,7 @@ export function NoteItem({
                 {action}
                 {bookmarkInitial !== undefined && (
                   <BookmarkButton
+                    bookId={bookmarkBookId}
                     id={note.id}
                     target={{ title: heading.text, number: note.number }}
                     initial={bookmarkInitial}

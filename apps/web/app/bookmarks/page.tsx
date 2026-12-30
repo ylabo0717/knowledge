@@ -92,7 +92,7 @@ async function Bookmarks(updated: boolean, cursor?: string) {
       >
         {(items) =>
           items.map(({ note, ...progress }) => (
-            <NoteItem key={note.id} note={note} bookmarked>
+            <NoteItem key={note.id} note={note} bookmarked bookmarkBookId={progress.resumeBook?.id}>
               <BookmarkReview key={progress.bookmarkedAt} id={note.id} {...progress} />
             </NoteItem>
           ))

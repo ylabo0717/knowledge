@@ -23,7 +23,13 @@ test('2冊に収録されたノートを元の本で再開し、本が非公開�
   const resume = reader.getByRole('link', { name: '「春の講義」で続きを読む' });
   await reader.goto('/bookmarks');
   await expect(resume).toHaveAttribute('href', path);
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await expect(resume).toHaveCount(0);
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
   await reader.goto('/bookmarks?sort=updated');
+  await expect(resume).toHaveAttribute('href', path);
   await resume.click();
   await expect(reader).toHaveURL(path);
   await expect(
