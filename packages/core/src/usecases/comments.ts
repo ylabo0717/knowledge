@@ -108,7 +108,7 @@ export type ListCommentsResult =
   | { kind: 'invalid_after' };
 
 /**
- * ノートのコメントの一覧（GET /notes/{id}/comments）の 1 ページ。返信の途中から続くページは、返信先のコメントをもう一度先頭に入れる
+ * ノートのコメントの一覧（GET /notes/{id}/comments）の 1 ページ。返信には必ず返信先を添える（ページへの入れ方は commentPage）
  */
 export async function listComments(
   deps: Pick<CommentDeps, 'comments' | 'notes'>,
