@@ -4187,10 +4187,33 @@ describe('PUT /notes/{id}/status', () => {
     expect([await seenBy(alice), await seenBy(bob)]).toEqual([null, null]);
   });
 
+  it('途中か終点を読めない間は近道を示さない。終点にも古い印が付けば直接の案内だけを残す', async () => {
+    const { request, createPublished, putStatus, putVisibility, user } = setup();
+    const alice = user('alice').token();
+    const bob = user('bob').token();
+    const a = await createPublished(alice, { title: '旧規程' });
+    const b = await createPublished(alice, { title: '追補' });
+    const c = await createPublished(alice, { title: '新年度' });
+    const direct = { id: b, title: '追補', status: 'outdated' };
+    const linked = { ...direct, current: { id: c, title: '新年度' } };
+    const see = async () => (await read(await request(`/notes/${a}`, bob))).successor;
+    await read(await putStatus(b, alice, 'outdated', c));
+    expect((await read(await putStatus(a, alice, 'outdated', b))).successor).toEqual(linked);
+    for (const id of [b, c]) {
+      await read(await putVisibility(id, alice, 'private'));
+      expect(await see()).toEqual(id === b ? null : direct);
+      await read(await putVisibility(id, alice, 'public'));
+      expect(await see()).toEqual(linked);
+    }
+    await read(await putStatus(c, alice, 'outdated'));
+    expect(await see()).toEqual(direct);
+  });
+
   it('案内が17件目で終わるときも保存の応答で閲覧時と同じ上限を知らせる', async () => {
     const { request, createPublished, putStatus, user } = setup();
     const alice = user('alice').token();
-    let next = await createPublished(alice, { title: '17' });
+    const end = await createPublished(alice, { title: '17' });
+    let next = end;
     for (let i = 16; i >= 1; i--) {
       const previous = await createPublished(alice, { title: String(i) });
       const saved = await read(await putStatus(previous, alice, 'outdated', next));
@@ -4198,6 +4221,7 @@ describe('PUT /notes/{id}/status', () => {
         id: next,
         title: String(i + 1),
         status: i === 16 ? 'normal' : 'outdated',
+        ...(i < 16 ? { current: { id: end, title: '17' } } : {}),
       });
       next = previous;
     }

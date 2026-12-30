@@ -281,6 +281,8 @@ export const note = noteSummary.omit(reactionCounts).extend({
     .extend({
       /** 閲覧時の案内を止める理由。読める範囲で同じノートに戻る場合は cycle、探索の上限を超えた場合は limit */
       stop: z.enum(['cycle', 'limit']).optional(),
+      /** 直接の案内先も古く、読める案内だけで古い印がない終点まで進めるときの現行候補 */
+      current: noteSummary.pick({ id: true, title: true }).optional(),
     })
     .nullable(),
   /** 要求した人がこのノートにできること。人ごとに違う。like は自分のノートでも true で、管理者として他人の非公開ノートを読むとき（GET /admin/notes/{id}）だけ false */
