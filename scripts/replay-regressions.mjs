@@ -316,7 +316,7 @@ const cases = [
     files: ['app/home-note-item.tsx'],
     test: 'app/home-note-item.test.tsx',
     title: '既読の規程はこの端末で読んだ版より新しいときだけ更新を示す',
-    failure: /^AssertionError: expected .* to contain 'この端末で読んだ後に更新'/,
+    failure: /^AssertionError: expected .*(?<! not) to contain 'この端末で読んだ後に更新'/,
   },
 ];
 
