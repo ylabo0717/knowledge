@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Note, NoteSummary, Viewer } from '../domain/note.js';
-import type { BookmarkRepository, NoteRepository } from '../ports/index.js';
+import type { BookmarkEntry, BookmarkRepository, NoteRepository } from '../ports/index.js';
 import { listBookmarks, setBookmark } from './bookmarks.js';
 
 const at = new Date('2026-12-15T09:00:00+09:00');
@@ -41,16 +41,23 @@ const note = (id: string, ownerId: string, over: Partial<Note> = {}): Note => ({
 });
 
 function setup(notes: Note[]) {
-  const rows: { userId: string; noteId: string; at: Date }[] = [];
+  const rows: (BookmarkEntry & { userId: string })[] = [];
   const bookmarks: BookmarkRepository = {
     add: async (b) => {
-      if (!rows.some((r) => r.userId === b.userId && r.noteId === b.noteId)) rows.push(b);
+      if (!rows.some((r) => r.userId === b.userId && r.noteId === b.noteId))
+        rows.push({ ...b, reviewedRevision: null });
     },
     remove: async (userId, noteId) => {
       const i = rows.findIndex((r) => r.userId === userId && r.noteId === noteId);
       if (i >= 0) rows.splice(i, 1);
     },
     has: async (userId, noteId) => rows.some((r) => r.userId === userId && r.noteId === noteId),
+    review: async () => {
+      throw new Error('使わない');
+    },
+    findMany: async () => {
+      throw new Error('使わない');
+    },
     hasMany: async () => {
       throw new Error('使わない');
     },
@@ -62,12 +69,13 @@ function setup(notes: Note[]) {
         .filter((r) => r.userId === userId)
         .toReversed()
         .slice(0, limit)
-        .map(({ noteId, at }) => ({ noteId, at })),
+        .map(({ userId: _user, ...entry }) => entry),
       next: null,
     }),
     removeAll: async () => {},
   };
   const repository = {
+    sharedPublishedRevisions: async () => new Set<string>(),
     findById: async (id: string) => notes.find((n) => n.id === id) ?? null,
     // 一覧に並ぶのは公開ノートと本人のノートだけ
     findSummaries: async (ids: string[], readableBy: string) =>
@@ -78,9 +86,7 @@ function setup(notes: Note[]) {
             n.deletedAt === null &&
             (n.visibility === 'public' || n.owner.id === readableBy),
         )
-        .map(
-          ({ body: _b, renderedHtml: _h, headings: _hs, revision: _r, deletedAt: _d, ...s }) => s,
-        ),
+        .map(({ body: _b, renderedHtml: _h, headings: _hs, deletedAt: _d, ...s }) => s),
   } as unknown as NoteRepository;
   let now = at;
   return {
@@ -136,4 +142,20 @@ describe('listBookmarks', () => {
     // ブックマークは残す
     expect(s.rows).toHaveLength(3);
   });
+});
+
+it('同名の見積3件のうち改訂した1件だけに、ブックマークした版との差分を示す', async () => {
+  const notes = ['a', 'b', 'c'].map((id) => note(id, 'alice', { title: '見積' }));
+  const s = setup(notes);
+  for (const item of notes) {
+    await setBookmark(s.deps, alice, item.id, true);
+    s.tick();
+  }
+  notes[1] = note('b', 'alice', { title: '見積', revision: 3, body: '金額変更' });
+  const page = await listBookmarks(s.deps, alice, { limit: 3 });
+  expect(
+    page.items
+      .filter((i) => i.compareFrom != null)
+      .map((i) => [i.note.id, i.compareFrom, i.currentRevision]),
+  ).toEqual([['b', 1, 3]]);
 });

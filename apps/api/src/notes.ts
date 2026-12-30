@@ -42,6 +42,7 @@ import {
   removeCoEditor,
   removeReader,
   restoreNote,
+  reviewBookmark,
   type SecretScan,
   type Successor,
   setAcceptsComments,
@@ -441,6 +442,19 @@ export function notesRouter(deps: AppDeps) {
       .use(requireScope)
       .handler(async ({ context, input, errors }) => {
         const result = await setBookmark(deps, context.viewer, input.id, true);
+        if (result === null) throw errors.NOT_FOUND();
+        return result;
+      }),
+    reviewBookmark: os.notes.reviewBookmark
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(async ({ context, input, errors }) => {
+        const result = await reviewBookmark(
+          deps,
+          context.viewer,
+          { noteId: input.id, at: new Date(input.bookmarkedAt) },
+          input.revision,
+        );
         if (result === null) throw errors.NOT_FOUND();
         return result;
       }),

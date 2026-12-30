@@ -381,6 +381,8 @@ OpenTelemetry に対応したツールには `api` と `worker` のメトリク�
 
 まず GitHub Releases で変更内容を確認する。**PostgreSQL のメジャーバージョンが変わる場合は、通常の更新を行わずに[専用の手順](#postgresql-のメジャーバージョンが変わるとき)に進む。**
 
+ブックマークの保存時と見直し時のバージョンは、更新後の操作から記録する。更新前のブックマークはそのまま残り、保存時のバージョンは不明と表示される。過去の保存日時からバージョンは推定しない。
+
 通常の更新でも PostgreSQL のメジャーバージョンが変わる場合でも、`knowledge-<version>.tar.gz` の `<version>` は更新先のバージョン番号に置き換える。
 
 バックアップを取り、新しい配布物を同じ場所に上書き展開する。`.env`・`certs/`・`ca/` は残るが、`compose.yaml` と `Caddyfile` は上書きされる。Compose の変更は `compose.override.yaml` に書く。
