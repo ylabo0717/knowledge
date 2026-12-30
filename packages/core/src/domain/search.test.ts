@@ -91,6 +91,12 @@ describe('searchEvidence の抜粋', () => {
     );
   });
 
+  it.each(['', '\n', ' \n\n'])('読まなかったのが空白だけなら、「…」を付けない（%j）', (blank) => {
+    const hidden = `![](/${'a'.repeat(60_000)})`;
+    expect(excerptOf(`E104 の手順${hidden}${blank}`, 'E104')).toBe('E104 の手順');
+    expect(excerptOf(`${blank}${hidden} E104 の手順`, 'E104')).toBe('E104 の手順');
+  });
+
   it.each([
     ['>', 200_000],
     ['> ', 1_500],

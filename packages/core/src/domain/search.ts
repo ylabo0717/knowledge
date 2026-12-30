@@ -511,7 +511,7 @@ const firstOf = (found: readonly BodyRange[]) =>
 
 /**
  * 抜粋を作るために、一致の前と後ろで記号を外す長さの目安の上限。記号ばかりが続く本文で、結果の 1 件ごとに本文全体を読み直さないようにする。
- * 記号がこれより長く続けば、その先の文字は抜粋に入れず、切ったところとして「…」を付ける
+ * 記号がこれより長く続けば、その先の文字は抜粋に入れない。空白のほかの文字が残っていれば、切ったところとして「…」を付ける
  */
 const STRIP_REACH_MAX = 50_000;
 
@@ -551,8 +551,8 @@ function excerptAt(
     const plain = plainRange(body, { start, end }, at, found, markup);
     if (reach === STRIP_REACH_MAX || reaches(plain, start === within.start, end === within.end)) {
       return cutAround(plain.text, plain.at, {
-        before: start > within.start,
-        after: end < within.end,
+        before: /\S/.test(body.slice(within.start, start)),
+        after: /\S/.test(body.slice(end, within.end)),
       });
     }
   }

@@ -77,3 +77,53 @@ oracleProperty({
     },
   ],
 });
+
+const BEFORE = ['', '前\n', '前\r'];
+/** 記号の並び。> は行の頭の記号、- は記号だけの行になる */
+const RUNS = ['>', '-'];
+/** 行の頭から読み始めまでの長さ。行の頭を探す長さ（1,000 文字）の前後を含む */
+const OFFSETS = [0, 1, 2, 999, 1_000, 1_001, 1_500];
+
+oracleProperty({
+  id: 'line-start',
+  owns: ['src/domain/markup.ts#markRanges'],
+  law: {
+    statement:
+      '行の途中から読んでも、行の頭が 1,000 文字前までにあれば、行の頭から続く記号を外す。行の頭がもっと前か、行の頭が記号でなければ、文字として残す。次の行の頭の記号は、どちらでも外す。',
+    authority: 'markRanges と LINE_START_REACH_MAX のコメント',
+    limits: '> と - の並び。コードのブロックの引用の印と、ほかの記号は markup.test.ts で確かめる。',
+  },
+  histories: BEFORE.flatMap((before) =>
+    ['', 'x'].flatMap((head) =>
+      RUNS.flatMap((run) => OFFSETS.map((offset) => ({ before, head, run, offset }))),
+    ),
+  ),
+  label: ({ before, head, run, offset }) => JSON.stringify([before, head, run, offset]),
+  model: ({ head, run, offset }) => {
+    const line = head + run.repeat(2_000);
+    const removed = head === '' && offset <= 1_000;
+    return `${removed ? '' : line.slice(offset)}\n次の行`;
+  },
+  driver: ({ before, head, run, offset }, observe) => {
+    const text = `${before}${head}${run.repeat(2_000)}\n> 次の行`;
+    const start = before.length + offset;
+    try {
+      observe(
+        '文字',
+        plainRange(text, { start, end: text.length }, start, [], markupOf(text)).text,
+      );
+    } catch (error) {
+      observe('文字', `例外: ${String(error)}`);
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('文字', '行の頭から続く記号だけを外す', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '行の途中の記号を外す',
+      history: { enumerated: '["","x",">",1500]' },
+      law: '行の頭から続く記号だけを外す',
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: '\n次の行' })),
+    },
+  ],
+});

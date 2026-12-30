@@ -1,5 +1,5 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { attachmentFinder, type SearchAttachment } from './search.js';
+import { attachmentFinder, type SearchAttachment, searchEvidence } from './search.js';
 
 const files = [
   { filename: '点検表.txt', text: '東棟の E104 と 給湯室' },
@@ -88,6 +88,79 @@ oracleProperty({
       law: '読むのは 1 度だけ',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: { ...(o.value as { reads: number }), reads: 8 } })),
+    },
+  ],
+});
+
+/** 画面に出ない文字の長さ。40,000 は必ず先まで読み、60,000 は同じ行だけを読み、120,000 はその途中で読むのをやめる長さ */
+const HIDDEN = [0, 40_000, 60_000, 120_000];
+/** 一致した行の外側の文字。空白だけのもの、同じ行の文字、となりの行の文字 */
+const BEFORES = ['', '\n', ' \n\n', '遠い文', '遠い文\n'];
+const AFTERS = ['', '\n', '\n\n ', '遠い文', '\n遠い文'];
+const hidden = (length: number) => (length === 0 ? ' ' : ` ![](/${'a'.repeat(length)}) `);
+
+oracleProperty({
+  id: 'excerpt-ends',
+  owns: ['src/domain/search.ts#excerptAt'],
+  law: {
+    statement:
+      '抜粋は、作る範囲の画面に出る文字を並べる。読むのをやめた側に、空白のほかの文字が残っていれば「…」を付ける。残ったのが空白だけなら付けない。節に散ったときは、一致した行だけで作り、となりの行があっても「…」を付けない。',
+    authority: 'excerptAt と STRIP_REACH_MAX のコメント',
+    limits:
+      '短い文字だけの本文と、読む長さの上限から離れた長さ。160 文字を超える抜粋の切り方と、上限のちょうどの位置は search.test.ts で確かめる。',
+  },
+  histories: [false, true].flatMap((sections) =>
+    BEFORES.flatMap((before) =>
+      AFTERS.flatMap((after) =>
+        HIDDEN.flatMap((front) => HIDDEN.map((back) => ({ sections, before, after, front, back }))),
+      ),
+    ),
+  ),
+  label: (scene) => JSON.stringify(Object.values(scene)),
+  model: ({ sections, before, after, front, back }) => {
+    const nearBefore = sections ? (before.split('\n').at(-1) ?? '') : before;
+    const nearAfter = sections ? (after.split('\n')[0] ?? '') : after;
+    const side = (text: string, length: number) => {
+      const shown = text.trim();
+      if (length === 120_000) return '…';
+      return length === 60_000 && shown !== '' && text.includes('\n') ? '…' : shown;
+    };
+    const head = side(nearBefore, front);
+    const tail = side(nearAfter, back);
+    return `${head}${head === '' || head === '…' ? '' : ' '}E104${tail === '' || tail === '…' ? '' : ' '}${tail}`;
+  },
+  driver: ({ sections, before, after, front, back }, observe) => {
+    const line = `${before}${hidden(front)}E104${hidden(back)}${after}`;
+    const other = '\n\n## 表\n\nE105';
+    const body = sections ? line + other : line;
+    const headings = sections
+      ? [{ depth: 2, text: '表', anchor: '表', offset: line.length + 2 }]
+      : [];
+    try {
+      const evidence = searchEvidence(
+        { title: '', body, headings },
+        sections ? ['E104', 'E105'] : ['E104'],
+      );
+      observe(
+        '抜粋',
+        evidence.matchedIn === 'sections'
+          ? evidence.excerpts[0]
+          : 'excerpt' in evidence
+            ? evidence.excerpt
+            : evidence.matchedIn,
+      );
+    } catch (error) {
+      observe('抜粋', `例外: ${String(error)}`);
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('抜粋', '読まなかった側にだけ「…」を付ける', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '空白だけを読まなかったのに「…」を付ける',
+      history: { enumerated: '[false,"","\\n",0,60000]' },
+      law: '読まなかった側にだけ「…」を付ける',
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: `${String(o.value)}…` })),
     },
   ],
 });
