@@ -241,7 +241,7 @@ export function PhotoDialog({
         </div>
         <div className="grid gap-2">
           <div role="status" className="empty:hidden">
-            {edits.some((e) => e.tool === 'mosaic') && (
+            {(tool === 'mosaic' || edits.some((e) => e.tool === 'mosaic')) && (
               <p className="m-0 rounded-control border border-notice/30 bg-notice-bg px-4 py-2 text-meta">
                 {t('mosaicNotice')}
               </p>
