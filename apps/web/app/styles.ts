@@ -104,12 +104,9 @@ export const actions = 'flex flex-wrap gap-2';
 export const describedActions =
   'grid gap-y-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-3 sm:gap-y-2';
 
-/** describedActions の 1 行。ボタン、説明（describedActionGuide）の順に置き、結果やエラーは col-span-full で下に出す */
+/** describedActions の 1 行。ボタン、説明（hint）の順に置き、結果やエラーは col-span-full で下に出す */
 export const describedAction =
   'grid items-center justify-items-start gap-y-1 sm:col-span-full sm:grid-cols-subgrid sm:justify-items-stretch';
-
-/** describedAction の説明 */
-export const describedActionGuide = 'm-0 text-meta text-muted';
 
 /** 入力欄を縦に並べるフォーム（ログイン、トークンの発行） */
 export const form = 'grid max-w-90 grid-cols-1 gap-3';

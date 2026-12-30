@@ -14,7 +14,7 @@ import { userPath } from '../../../lib/note-display';
 import { useServerValue } from '../../../lib/server-value';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { FailureMessage } from '../../failure-message';
-import { actions, describedAction, describedActionGuide, textLink } from '../../styles';
+import { actions, describedAction, hint, textLink } from '../../styles';
 
 /**
  * 持ち主が、このノートを自分のページの「まず読んでほしいノート」に選ぶ・外すボタン。
@@ -106,7 +106,7 @@ export function PickNoteButton({
         <PinIcon className={picked ? 'fill-current' : undefined} />
         {t('pick')}
       </Toggle>
-      <p className={describedActionGuide}>
+      <p className={`${hint} m-0`}>
         <span id={guideId}>{t('guide', { count: PICKED_NOTES_MAX })}</span>{' '}
         {picked && (
           <Link href={userPath(handle)} className={`${textLink} inline-block`}>

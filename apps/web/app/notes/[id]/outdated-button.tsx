@@ -9,7 +9,7 @@ import { browserApi } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { useServerValue } from '../../../lib/server-value';
 import { Failure } from '../../failure-message';
-import { describedAction, describedActionGuide } from '../../styles';
+import { describedAction, hint } from '../../styles';
 
 /**
  * 持ち主が、このノートに「この情報は古い」の印を付ける・外すボタン。変えたら画面を読み直し、本文の上の知らせを合わせる
@@ -55,7 +55,7 @@ export function OutdatedButton({ id, initial }: { id: string; initial: boolean }
         <ClockAlertIcon />
         {t('mark')}
       </Toggle>
-      <p id={guideId} className={describedActionGuide}>
+      <p id={guideId} className={`${hint} m-0`}>
         {t('guide')}
       </p>
       {error !== null && <Failure className="col-span-full m-0">{error}</Failure>}
