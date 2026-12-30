@@ -23,6 +23,8 @@ A note disappears from your list if its sharing settings change and you lose acc
 1. Search only the notes you bookmarked. To filter by author, search for a name and select the author.
 2. Select a title to open the note. The most recently bookmarked notes come first. Select **Recently updated** to read the latest revisions first.
 
+When you bookmark a note from a book, select “Continue reading” with the book title in your bookmarks. This link appears while you can read both and the book still contains the note. Select the note title to open the note on its own.
+
 ## Check changes since you bookmarked a note
 
 The bookmark list shows the version available when you saved a note. When the note changes, look for “Updated” and compare it with the version you saved or last reviewed. If you cannot read the earlier version, open the title to check the current note.
