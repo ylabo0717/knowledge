@@ -268,6 +268,7 @@ describe('searchNotesHybrid', () => {
         vector: [1, 0, 0],
         minSimilarity: 0.82,
         identifiers: ['ERR_42'],
+        times: [],
         withAttachments: false,
         limit: HYBRID_CANDIDATES,
       },
@@ -333,6 +334,17 @@ describe('searchNotesHybrid', () => {
     const page = found(await run('二重', { target: 'withAttachments' }));
     expect(page.attachmentSearch).toMatchObject({ status: 'failed' });
     expect(idsOf(page)).toEqual(['a', 'b']);
+  });
+
+  it('日付・期間は識別子と分けて意味検索に渡す。終わりの追記日は条件にせず、埋め込む言葉と全文検索の言葉には残す', async () => {
+    const { run, queries, semanticQueries, embedded } = setup();
+    const q = '2024年の ERR_42 の復旧（2019年 4 月追記）';
+    await run(q);
+    expect(semanticQueries).toMatchObject([
+      { identifiers: ['ERR_42'], times: [{ unit: 'year', values: [2024] }] },
+    ]);
+    expect(embedded).toEqual([[`検索クエリ: ${q}`]]);
+    expect(queries).toMatchObject([{ terms: q.split(' '), wholeIdentifiers: true }]);
   });
 
   it('言葉が識別子だけなら意味検索の設定も読まず、識別子全体で照合する全文検索だけで返す', async () => {

@@ -317,6 +317,61 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
       ).toEqual([]);
     });
 
+    /** 題と本文が 1 つずつの節になるノートを、どれも検索語に同じ近さで入れ、times に合うものの題を返す */
+    const titlesMeeting = async (
+      notes: Pick<SearchDocument, 'title' | 'body'>[],
+      q: Pick<SemanticQuery, 'identifiers' | 'times'>,
+    ) => {
+      const f = await create();
+      const g = (await newGeneration(f)).id;
+      const titles = new Map<string, string>();
+      for (const note of notes) {
+        titles.set(await indexedSections(f, g, note, () => ({ 0: 1 })), note.title);
+      }
+      const hits = await f.index.search(query(f, g, { vector: vec(f, { 0: 1 }), ...q }));
+      return hits.map((hit) => titles.get(hit.noteId)).toSorted();
+    };
+
+    it('times を渡すと、同じ値の節と、題にも節にも同じ単位の値がない節だけを使う（全角と半角、桁区切りは区別しない）', async () => {
+      const notes = [
+        { title: 'a 全角', body: '１８０日を引き継ぎます' },
+        { title: 'b 半角', body: '180 日まで' },
+        { title: 'c 書いていない', body: '日数は引き継ぎます' },
+        { title: 'd 一桁多い', body: '1800日まで' },
+        { title: 'e 桁区切り', body: '1,180日まで' },
+        { title: 'f 別の日数', body: '180人で90日まで' },
+        { title: 'g 題に別の日数 ９０日', body: '日数は引き継ぎます' },
+        { title: 'h ほかの節に別の日数', body: '日数は引き継ぎます\n\n## 上限\n\n９０日' },
+      ];
+      expect(await titlesMeeting(notes, { times: [{ unit: 'days', values: [180] }] })).toEqual([
+        'a 全角',
+        'b 半角',
+        'c 書いていない',
+        'h ほかの節に別の日数',
+      ]);
+    });
+
+    it('年は書き方によらず値で比べ、違う年のノートは使わない。識別子と一緒なら、どちらの条件も満たす節だけを使う', async () => {
+      const notes = [
+        { title: '棚卸し 2023', body: 'ERR_42 の復旧' },
+        { title: '令和5年度の棚卸し', body: 'ERR_42 の復旧' },
+        { title: '棚卸し', body: 'ERR_42 の復旧' },
+        { title: '一覧（2024-04-01）', body: 'ERR_42 の復旧' },
+        { title: '似た番号', body: '2024年の ERR_420 の復旧' },
+      ];
+      const times = [{ unit: 'year' as const, values: [2024] }];
+      expect(await titlesMeeting(notes, { times, identifiers: ['ERR_42'] })).toEqual([
+        '一覧（2024-04-01）',
+        '棚卸し',
+      ]);
+      expect(
+        await titlesMeeting([...notes, { title: '棚卸し 2024', body: 'ERR_42 の復旧' }], {
+          times,
+          identifiers: ['ERR_42'],
+        }),
+      ).toEqual(['一覧（2024-04-01）', '棚卸し', '棚卸し 2024']);
+    });
+
     it('generationBuiltAt は、作り終えた世代の日時を返し、作っている途中か記録のない世代なら null', async () => {
       const f = await create();
       const generation = await newGeneration(f);
@@ -968,6 +1023,77 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
           [inText, other],
         ]);
         expect(hits[1]).toMatchObject({ attachment: { text: 'err_42 の説明' } });
+      });
+
+      it('times は、ノートの題・ファイル名・節の文字に、同じ値があるか、同じ単位の値がない節だけを使う', async () => {
+        const f = await create();
+        const g = (await newGeneration(f)).id;
+        const add = async (
+          filename: string,
+          parts: string[],
+          note: Partial<Pick<SearchDocument, 'title' | 'body'>> = {},
+        ) => {
+          const file = newFileId();
+          await f.documents.upsertAttachment({
+            attachmentId: file,
+            filename,
+            text: parts.join('\n'),
+          });
+          await f.index.replaceAttachment(
+            file,
+            g,
+            parts.map((text, i) => part(i, vec(f, i === 0 ? { 0: 1 } : { 1: 1 }), text)),
+            at,
+          );
+          return indexed(f, { title: '資料', body: '資料です', ...note, attachmentIds: [file] });
+        };
+        const wanted = [
+          await add('手順 ２０２４年.docx', ['手順']),
+          await add('a.docx', ['2024年の手順']),
+          await add('b.docx', ['手順']),
+          await add('令和6年.docx', ['手順']),
+          await add('c.docx', ['手順', '2023年度版']),
+          await add('d.docx', ['手順'], { body: '令和5年の資料' }),
+        ];
+        await add('手順 2023.docx', ['手順']);
+        await add('e.docx', ['2023年度版の手順']);
+        await add('f.docx', ['手順'], { title: '2023年の資料' });
+        const hits = await f.index.search(
+          query(f, g, {
+            vector: vec(f, { 0: 1 }),
+            minSimilarity: 0.9,
+            times: [{ unit: 'year', values: [2024] }],
+            withAttachments: true,
+          }),
+        );
+        expect(hits.map((hit) => hit.noteId).toSorted()).toEqual(wanted.toSorted());
+      });
+
+      it('times に合わない近い節がいくつあっても、上限まで、合う遠い節で見つける', async () => {
+        const f = await create();
+        const g = (await newGeneration(f)).id;
+        const add = async (parts: ReturnType<typeof part>[]) => {
+          const file = await indexedFile(f, '手順.docx');
+          await f.index.replaceAttachment(file, g, parts, at);
+          return [await indexed(f, { attachmentIds: [file] }), file];
+        };
+        const near = vec(f, { 0: 1 });
+        await add([part(0, near, '2023年度版の手順')]);
+        await add([part(0, near, '2022年度版の手順')]);
+        const wanted = await add([
+          part(0, near, '2023年度版の手順'),
+          part(1, vec(f, { 0: 1, 1: 1 }), '手順'),
+        ]);
+        const hits = await f.index.search(
+          query(f, g, {
+            vector: near,
+            limit: 1,
+            times: [{ unit: 'year', values: [2024] }],
+            withAttachments: true,
+          }),
+        );
+        expect(found(hits)).toEqual([wanted]);
+        expect(hits[0]).toMatchObject({ attachment: { text: '手順' } });
       });
 
       it('pendingAttachment は、ノートに付いた作り終えていないファイルを新しいものから返す。失敗したものは次に試す時刻まで返さない', async () => {
