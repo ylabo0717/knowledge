@@ -121,12 +121,13 @@ function restoreCards(body: HTMLElement, origin: string): void {
     const id = /\/(?:files|attachments)\/([0-9a-f-]{36})/.exec(href ?? '')?.[1];
     if (name === undefined || id === undefined) continue;
     const url = `${origin}/files/${id}/${encodeURIComponent(name)}`;
+    const label = card.querySelector('.file-card-label, .embed-label')?.textContent ?? name;
     if (card.hasAttribute('data-src')) {
       const image = create(body.ownerDocument, 'img');
       image.setAttribute('src', url);
-      image.setAttribute('alt', name);
+      image.setAttribute('alt', label);
       card.replaceWith(create(body.ownerDocument, 'p', image));
-    } else card.replaceWith(link(url, card.querySelector('.file-card-label')?.textContent ?? name));
+    } else card.replaceWith(link(url, label));
   }
   // ファイル名の付いたコードブロック（```ts:src/app.ts）。名前は言語のあとに戻す（rich-markdown.ts が読む）
   for (const filename of body.querySelectorAll('.code-block > .code-filename')) {
