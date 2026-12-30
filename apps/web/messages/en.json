@@ -1424,6 +1424,9 @@
     "failed": "Couldn't show the PDF. Download it to open it."
   },
   "Editor": {
+    "dailyChoice": "Which daily note do you want to write in?",
+    "dailyContinue": "Write in the note for {date}",
+    "dailyOpen": "Open today’s note (JST)",
     "staleTask": "The draft differs from the task list. We couldn’t open the selected line.",
     "refreshTasks": "Open the updated task list",
     "completeTask": "Complete line {line}",
