@@ -48,6 +48,8 @@ Filter by title and body, tag, or publication status. Changing filters keeps you
 
 Extract the ZIP and open each folder’s `README.md` in the Markdown preview in VS Code. Keep the `files` folder beside it so images display. Attachments you cannot access are omitted.
 
+For two or more notes, look up the /notes/ path from a link in the top-level `index.md` and open the matching `README.md`. Title-only links remain unchanged to avoid confusing notes with the same title. The index is omitted if notes and attachments fill all 65,535 file slots.
+
 The ZIP includes the latest saved version of notes you own across all visibility levels, except notes in the trash. Check before sharing it because it can include unpublished drafts and edits.
 
 ## Troubleshooting

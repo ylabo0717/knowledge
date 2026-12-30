@@ -77,3 +77,30 @@ test('本の持ち主だけが読めないノートの件数と編集画面の�
     await context.close();
   }
 });
+
+test('同名の前後の章を、狭い画面でも見出しと番号で選び分ける', async ({ writer, reader }) => {
+  const outline = [];
+  for (const [title, body] of [
+    ['解説', '前編'],
+    ['演習', '課題'],
+    ['解説', '後編'],
+  ] as const) {
+    if (title === '解説') outline.push({ kind: 'heading', title: body });
+    outline.push({ kind: 'note', id: await published(writer, { title, markdown: body }) });
+  }
+  const { id, notes } = await call<{ id: string; notes: { id: string; number: number }[] }>(
+    writer,
+    'POST',
+    '/books',
+    { data: { title: '練習問題', visibility: 'public', outline } },
+  );
+  if (!notes[0] || !notes[1] || !notes[2]) throw new Error('目次に3件ありません');
+  await reader.setViewportSize({ width: 390, height: 844 });
+  await reader.goto(`/notes/${notes[1].id}?book=${id}`);
+  const links = reader.getByRole('navigation', { name: '本の前後のノート' });
+  await expect(
+    links.getByRole('link', { name: new RegExp(`前編.*#${notes[0].number}.*解説`) }),
+  ).toHaveAttribute('href', `/notes/${notes[0].id}?book=${id}`);
+  await links.getByRole('link', { name: new RegExp(`後編.*#${notes[2].number}.*解説`) }).click();
+  await expect(reader).toHaveURL(`/notes/${notes[2].id}?book=${id}`);
+});
