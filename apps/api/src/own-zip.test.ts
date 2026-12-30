@@ -80,7 +80,8 @@ it('同じ題のノートを別々に展開でき、同名の添付もリンク�
     `![図](./files/1-資料.txt) [同じ](./files/1-資料.txt "表") [別][ref]\n\n[ref]: ./files/2-資料.txt\n\n\`[例](${a})\`\n\n[外部](https://example.org${a})`,
   );
   const all = await download('all');
-  expect(all.size).toBe(5);
+  expect(all.size).toBe(6);
+  expect(all.delete('index.md')).toBe(true);
   expect(new Set([...all.keys()].map((name) => name.split('/')[0])).size).toBe(2);
 });
 
@@ -154,4 +155,30 @@ it('置換範囲を特定できない添付は本文のまま残し、未同梱�
   const md = [...files.values()][0]?.text;
   expect(md).toContain(`omitted_attachments: ${JSON.stringify([url])}`);
   expect(md).toContain(body);
+});
+
+it('同名の原稿が並んでも同梱したIDからだけ該当する README を開ける', async () => {
+  const { note, download } = setup();
+  const target = await note('東部納期');
+  const excluded = await note('同名の未選択原稿');
+  const original = `[東部](/notes/${target}) [[手順]] [外](/notes/${excluded})`;
+  const source = await note(original);
+  const files = await download([source, target]);
+  const index = files.get('index.md')?.text;
+  expect(index).toBeDefined();
+  expect(index).not.toContain(excluded);
+  expect(index).not.toContain('[[手順]]');
+  const entries = Array.from(
+    index?.matchAll(/^- `\/notes\/([\w-]+)` \[[^\]]+\]\(\.\/([^)]+)\)$/gm) ?? [],
+  );
+  expect(entries).toHaveLength(2);
+  for (const [id, body] of [
+    [target, '東部納期'],
+    [source, original],
+  ] as const) {
+    const path = entries.find(([, key]) => key === id)?.[2] ?? '';
+    expect(path).toMatch(/^\d+-_手順\/README\.md$/);
+    expect(files.get(path)?.text).toContain(`id: "${id}"`);
+    expect(files.get(path)?.text).toContain(body);
+  }
 });

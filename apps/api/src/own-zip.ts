@@ -100,9 +100,9 @@ async function* entries(deps: Deps, viewer: Viewer, notes: AsyncIterable<NoteDra
   function countEntry() {
     if (++count > MAX_FILES) throw new Error(`ZIP の上限 ${MAX_FILES} 件を超えました`);
   }
-  let index = 0;
+  const documents: { id: string; path: string }[] = [];
   for await (const note of notes) {
-    const folder = `${++index}-${safeName(note.title) || 'note'}/`;
+    const folder = `${documents.length + 1}-${safeName(note.title) || 'note'}/`;
     const links = note.body.includes('/files/')
       ? await parser.attachmentLinks(note.body, deps.webOrigin)
       : [];
@@ -155,10 +155,21 @@ async function* entries(deps: Deps, viewer: Viewer, notes: AsyncIterable<NoteDra
     const header = Object.entries(meta)
       .map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
       .join('\n');
+    const path = `${folder}README.md`;
+    documents.push({ id: note.id, path });
     yield {
-      name: `${folder}README.md`,
+      name: path,
       lastModified: new TokyoClock(note.updatedAt),
       input: `---\n${header}\n---\n\n${parts.join('')}`,
     };
   }
+  const index = noteIndex(documents, count);
+  if (index !== null)
+    yield { name: 'index.md', lastModified: new TokyoClock(deps.clock.now()), input: index };
+}
+
+// 原稿の読み直しや同名の推測をせず、実際に書き出した ID と相対パスだけを残す。上限ちょうどなら原稿と添付を優先する。
+export function noteIndex(documents: readonly { id: string; path: string }[], count: number) {
+  if (documents.length < 2 || count >= MAX_FILES) return null;
+  return documents.map(({ id, path }) => `- \`/notes/${id}\` [${path}](./${path})`).join('\n');
 }
