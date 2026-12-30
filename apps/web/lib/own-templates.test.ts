@@ -1,20 +1,11 @@
 import { CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
-import type { TransactionSpec } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import { renderNote } from '@knowledge/markdown';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { jaNoteWords, wordsIn } from '../i18n/testing';
 import { insertTemplateSpec, ownTemplateSource, type TemplateApi } from './own-templates';
 import { show, stateOf } from './testing/marked-state';
+import { apiWith, pick } from './testing/pick-template';
 import { until } from './testing/until';
-
-/** 自分のノートのうち、タグ「ひな形」の付いたものとして templates を返す API */
-function apiWith(templates: { id: string; title: string; provisionalTitle?: string | null }[]) {
-  const list = vi.fn(async () => ({
-    notes: templates.map((t) => ({ provisionalTitle: null, ...t })),
-    nextCursor: null,
-  }));
-  return { list, api: { me: { notes: { list } }, notes: {} } as unknown as TemplateApi };
-}
 
 async function complete(api: TemplateApi, input: string, explicit = false) {
   const state = stateOf(input);
@@ -69,44 +60,40 @@ describe('自分のひな形の候補（ownTemplateSource）', () => {
 describe('候補を選んだとき', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  /** 候補を出した本文 input で最初の候補を選ぶ。ひな形の本文は draft が届いたら入る */
-  async function pick(input: string, templates: { id: string; title: string }[], draft?: unknown) {
-    const { api } = apiWith(templates);
-    const getDraft = vi.fn(() => draft);
-    Object.assign(api.notes, { getDraft });
-    const report = vi.fn();
-    const editor = {
-      state: stateOf(input),
-      dom: { isConnected: true },
-      dispatch(spec: TransactionSpec) {
-        editor.state = editor.state.update(spec).state;
-      },
-    };
-    const source = ownTemplateSource(api, {
-      editingId: () => null,
-      report,
-      words: jaNoteWords,
-      t: wordsIn('BodyEditor'),
-    });
-    const { head } = editor.state.selection.main;
-    const result = await source(new CompletionContext(editor.state, head, false));
-    const option = result?.options[0];
-    if (!result || typeof option?.apply !== 'function') throw new Error('選べる候補がない');
-    option.apply(editor as unknown as EditorView, option, result.from, head);
-    return { editor, getDraft, report };
-  }
   const minutes = [{ id: 't-1', title: '議事録' }];
 
   it('選んだひな形の下書きを読んで入れ、前に出したわけを消す', async () => {
     const { editor, getDraft, report } = await pick(
       '前\n\n/議事«»',
       minutes,
-      Promise.resolve({ markdown: '## 日時\n\n## 場所' }),
+      Promise.resolve({
+        ...minutes[0],
+        tags: ['ひな形'],
+        version: 0,
+        markdown: '## 日時\n\n## 場所',
+      }),
     );
     await until(() => expect(report).toHaveBeenCalled());
     expect(getDraft).toHaveBeenCalledWith({ id: 't-1' });
     expect(show(editor.state)).toBe('前\n\n## 日時\n«»\n## 場所');
     expect(report.mock.calls).toEqual([[null]]);
+  });
+
+  it('候補を表示した後に別件の文に変わり、ひな形から外れたら挿入せずに選び直せる', async () => {
+    const changed = {
+      id: 't-1',
+      title: '別件の商談',
+      markdown: '別件の本文',
+      tags: ['不要'],
+      version: 1,
+    };
+    const { editor, report } = await pick('/議事«»', minutes, Promise.resolve(changed));
+    await until(() => expect(report).toHaveBeenCalled());
+    expect(show(editor.state)).toBe('/議事«»');
+    expect(report.mock.calls).toEqual([[expect.stringContaining('選び直してください')]]);
+    const current = { ...changed, tags: ['ひな形'], version: 2 };
+    const { editor: retry } = await pick('/別件«»', [current], Promise.resolve(current));
+    expect(show(retry.state)).toBe('別件の本文«»');
   });
 
   it('読んでいる間に、選んだ行か行の始まりが変わっていれば、入れずにわけを出す', async () => {
@@ -162,6 +149,18 @@ describe('ひな形の本文を入れる（insertTemplateSpec）', () => {
       state.update(insertTemplateSpec(state, body, state.doc.lineAt(head).from, head)).state,
     );
   };
+
+  it('公開時にコードの見本をリンクや被リンクの通知先に変えない', async () => {
+    const body = '    [[訪問記号]] __init__';
+    const publish = (markdown: string) => renderNote(markdown, { resolveTitle: () => 'target' });
+    const before = await publish(body);
+    const after = await publish(inserted('/«»', body).replace('«»', ''));
+    expect(after.html).toBe(before.html);
+    expect(after.html).toContain('<code>[[訪問記号]] __init__');
+    expect(after.links).toEqual([]);
+    expect(after.linkContexts.size).toBe(0);
+    expect((await publish('[[訪問記号]]')).linkContexts.has('target')).toBe(true);
+  });
 
   it('最初の空行にカーソルを置く。空行がなければ終わりに置く', () => {
     expect(inserted('/«»', '## 日時\n\n## 決めたこと\n')).toBe('## 日時\n«»\n## 決めたこと');
