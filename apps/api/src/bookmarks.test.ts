@@ -95,7 +95,7 @@ function setup() {
         html: `<p>${markdown}</p>`,
         links: [],
         headings: [],
-        excerpt: '',
+        excerpt: markdown,
         linkContexts: new Map(),
         mentions: [],
       }),
@@ -328,6 +328,7 @@ describe('GET /me/bookmarks', () => {
     expect(list.ids).toEqual([second, first]);
     expect(list.items[0]).toMatchObject({
       note: { id: second, title: '題', author: { handle: 'alice' } },
+      excerpt: '本文',
       bookmarkedAt: '2026-12-15T01:00:01.000Z',
     });
     expect(list.next).toBeNull();
