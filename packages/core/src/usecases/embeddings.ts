@@ -243,7 +243,7 @@ async function embedNote(
   const chunks = embeddingChunks(composedNote(note));
   const vectors: number[][] = [];
   for (let i = 0; i < chunks.length; i += EMBEDDING_REQUEST_CHUNKS) {
-    if (i > 0 && deps.stopping?.aborted) return false;
+    if (deps.stopping?.aborted) return false;
     const texts = chunks.slice(i, i + EMBEDDING_REQUEST_CHUNKS).map((c) => c.text);
     vectors.push(...(await deps.embedder.embed(texts)));
   }

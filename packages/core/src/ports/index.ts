@@ -1674,7 +1674,7 @@ export interface SemanticIndex {
   /** 予約を消す。取り出したあとに予約し直していれば（ticket が違えば）消さない */
   release(reservation: EmbeddingReservation): Promise<void>;
   /**
-   * 取りかかった印を付ける。release・postpone・fail・reserve のどれかで消え、失敗の記録と状態（status）は変えない。
+   * 取りかかった印を付ける。release・postpone・fail・reserve・beginGeneration のどれかで消え、失敗の記録と状態（status）は変えない。
    * 取り出したあとに予約し直していれば何もしない
    */
   begin(reservation: EmbeddingReservation): Promise<void>;

@@ -785,6 +785,7 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
 
       const old = await taken();
       await f.index.begin(old);
+      expect(await taken()).toMatchObject({ attempts: 1, interrupted: true });
       await f.index.reserve(old.noteId, at);
       expect((await taken()).interrupted).toBe(false);
       await f.index.begin(old);
@@ -1049,6 +1050,12 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
           attempts: 1,
           interrupted: false,
         });
+        // 失敗したあとの印も、失敗した回数を変えない
+        const later = () => f.index.pendingAttachment(g, minutesLater(1));
+        await f.index.beginAttachment(newer, g);
+        expect(await later()).toMatchObject({ attempts: 1, interrupted: true });
+        await f.index.postponeAttachment(newer, g);
+        expect(await later()).toMatchObject({ attempts: 1, interrupted: false });
         // 節がなくても作り終えた記録は残り、もう返さない
         await f.index.replaceAttachment(newer, g, [], at);
         await f.index.replaceAttachment(older, g, [part(0, vec(f, { 0: 1 }))], at);

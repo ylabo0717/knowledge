@@ -27,7 +27,7 @@ interface GenerationRecord {
   builtAt: Date | null;
 }
 
-/** 添付ファイルの、1 つの世代の埋め込みの記録。chunks が null なら、失敗して試し直しを待っている */
+/** 添付ファイルの、1 つの世代の埋め込みの記録。chunks が null なら、まだ作り終えていない */
 interface StoredAttachment {
   chunks: AttachmentSemanticChunk[] | null;
   attempts: number;

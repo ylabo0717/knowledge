@@ -21,7 +21,7 @@ export const ONE_AT_A_TIME = {
 } as const satisfies QueueOptions;
 
 /**
- * プロセスを止めるときに、動いているジョブが終わるのを待つ時間の上限（ミリ秒）。ジョブはいまの 1 件を終えたら返るので、ふだんは数秒で済む。
+ * プロセスを止めるときに、動いているジョブが終わるのを待つ時間の上限（ミリ秒）。ジョブはいまの 1 件を終えたら（埋め込みは途中でもやめて）返るので、ふだんは数秒で済む。
  * コンテナを止める側の待ち時間（deploy/compose.yaml の worker の stop_grace_period）は、これより長くする
  */
 export const STOP_LIMIT_MS = 60_000;
