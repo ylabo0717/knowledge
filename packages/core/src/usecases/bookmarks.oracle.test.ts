@@ -41,13 +41,14 @@ oracleProperty({
       '読める資料だけを指定の順で返し、書き出しは同じ資料の同じ版に限る。見直した版か初回保存版が古く、履歴を読めるときだけ比較する。古いデータの保存版は推定しない。',
     authority: '#354 Q10、#353 Q08 と GET /me/bookmarks、版履歴の公開範囲',
     limits:
-      '2件の保存順と更新順、本人の限定・非公開、版の飛び、権限喪失と解除。並行更新は実DBの契約試験で確認。',
+      '2件の保存順と更新順、本人の限定・非公開、版の飛び、権限喪失と解除、書き出しなしを扱う。更新順では一覧取得後の改訂と閲覧権限の喪失を応答の違いで再現する。実際の並行実行は対象外。',
   },
   histories: versions.flatMap((version) =>
     [
       '公開',
       '書き出しなし',
       '取得後に改訂',
+      '取得後に読めなくなる',
       '本人',
       '本人・非公開',
       '本人・限定',
@@ -69,7 +70,10 @@ oracleProperty({
       version.saved,
       version.reviewed,
       version.current,
-      access === '書き出しなし' || (updated && access === '取得後に改訂') ? null : '甲 10円',
+      access === '書き出しなし' ||
+      (updated && ['取得後に改訂', '取得後に読めなくなる'].includes(access))
+        ? null
+        : '甲 10円',
       ['公開', '本人', '本人・非公開', '本人・限定'].includes(access) ? version.from : null,
     ];
     const other = ['b', stamp.at, 1, null, 1, '乙 20円', null];
@@ -82,8 +86,9 @@ oracleProperty({
       rows,
       next: updated ? stamp : null,
       requested:
-        (['公開', '書き出しなし', '取得後に改訂'].includes(access) && version.from !== null) ||
-        (access === '旧版非公開' && version.from !== null)
+        ['公開', '書き出しなし', '取得後に改訂', '取得後に読めなくなる', '旧版非公開'].includes(
+          access,
+        ) && version.from !== null
           ? [['a', version.from]]
           : [],
     };
@@ -120,6 +125,7 @@ oracleProperty({
       findLinkPreviews: async (keys, id) =>
         summaries
           .filter((s) => id === 'reader' && keys.includes(s.id))
+          .filter((s) => !(updated && access === '取得後に読めなくなる' && s.id === 'a'))
           .map((note) => ({
             note:
               note.id === 'a' && updated && access === '取得後に改訂'
@@ -157,6 +163,19 @@ oracleProperty({
   },
   check: (_, trace, expected) => differs('一覧', '比較の範囲', trace[0]?.value, expected) ?? pass,
   calibrations: [
+    {
+      name: '一覧の後で読めなくなった見出しを、書き出しと一緒に落とす',
+      history: { enumerated: '・・3・取得後に読めなくなる・更新' },
+      law: '比較の範囲',
+      corrupt: (t) =>
+        t.map((o) => ({
+          ...o,
+          value: {
+            ...(o.value as object),
+            rows: [['b', stamp.at, 1, null, 1, '乙 20円', null]],
+          },
+        })),
+    },
     {
       name: '書き出しを別の見積と取り違える',
       history: { enumerated: '・・3・公開・保存' },

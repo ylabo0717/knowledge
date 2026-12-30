@@ -41,6 +41,7 @@ import { TagLink } from './tag-link';
  * mark はカードの上のすきまに重ねて出す（フィードの前回の確認位置の線。カードの大きさは変えない）。
  * bookmarked（ブックマークの初期の状態。一覧ごとに listedBookmarks でまとめて取る。ブックマークの一覧ではいつも true）を渡すと、
  * 公開したノートのカードの右下にブックマークのボタンを出す。ボタンは題のリンクの中に入れず、題・書いた人・タグの次に Tab で移る。
+ * bookmarkExcerpt はブックマークの一覧だけで渡す。書き出しがないときも null を渡し、題の読み上げに番号を含める。
  * 人のページでは showAuthor を false にして、ページの上に出ている書いた人をカードごとにくり返さない。
  * action はブックマークの左に並べるボタン、frame はカードの中身（mark のほか）を包むもの（トップのミュート。home-note-item.tsx）
  */
@@ -128,6 +129,7 @@ export function NoteItem({
               className={`${cardLink} wrap-anywhere font-bold text-lead leading-snug after:rounded-card ${heading.untitled && provisionalTitle !== null ? 'text-muted' : 'text-fg'}`}
             >
               {highlight ? <Highlighted text={heading.text} patterns={highlight} /> : heading.text}
+              {/* 保存した同じ題のノートをリンクだけでたどるときは、リンクの外の番号が読み上げられないため */}
               {bookmarkExcerpt !== undefined && (
                 <span className="sr-only">{` #${note.number}`}</span>
               )}
