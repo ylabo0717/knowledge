@@ -404,6 +404,23 @@ it('絵文字を探しただけでは変えたことにせず、選ぶと変え�
 
 describe('見出し', () => {
   const heading = (title: string) => ({ kind: 'heading' as const, title });
+  it('見出しの下で読めない章を動かして外すと、見出しを数えずに位置を読み上げる', async () => {
+    await show({
+      ...book,
+      id: 'chapters',
+      notes: [],
+      outline: [heading('準備'), ...notesOf('a', 'b'), heading('実行'), ...notesOf('c')],
+    });
+    await press('「読めないノート（2 番目）」を上へ移動');
+    expect(announced()).toBe('「読めないノート（移動前は 2 番目）」を「準備」の下に移動しました');
+    await press('「読めないノート（1 番目）」を下へ移動');
+    expect(announced()).toBe(
+      '「読めないノート（移動前は 1 番目）」を「読めないノート（移動前は 2 番目）」の下に移動しました',
+    );
+    await press('「読めないノート（3 番目）」を本から外す');
+    expect(announced()).toBe('「読めないノート（3 番目）」を本から外しました');
+  });
+
   /** 見出しの欄。並びの順 */
   const fields = () => [...document.querySelectorAll<HTMLInputElement>('li input')];
   /** 並びを、ノートは番号と題、見出しは書いてある文字で読む */
