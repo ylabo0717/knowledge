@@ -84,7 +84,7 @@ export function shareFairly(
     try {
       await next();
     } finally {
-      // 本文を送りながら処理を続ける応答（書き出し・ファイル・MCP のツールの結果）は、ヘッダーではなく本文を送り終えるまでを 1 つと数える
+      // 本文を送りながら処理を続ける応答（書き出しと、MCP のツールの結果）は、ヘッダーではなく本文を送り終えるまでを 1 つと数える
       const streams =
         kind === EXPORTS || c.res.headers.get('content-type')?.startsWith('text/event-stream');
       if (streams && c.res.body) c.res = new Response(whenDone(c.res.body, leave), c.res);
