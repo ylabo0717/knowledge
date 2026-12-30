@@ -1,5 +1,5 @@
-/** ファイルの中の、続いた一部。start から end まで（end も含む） */
-interface Span {
+/** 中身の一部。start から end まで（0 から数えたバイトの位置で、end も含む） */
+export interface ByteSpan {
   start: number;
   end: number;
 }
@@ -19,17 +19,24 @@ export interface FileBody {
 
 /** span の部分の中身。読めないことが応答を始める前に分かるよう、最初の分はここで読む */
 export async function openFileBody(
-  read: (span: Span) => Promise<Uint8Array>,
-  { start, end }: Span,
+  read: (span: ByteSpan) => Promise<Uint8Array>,
+  { start, end }: ByteSpan,
   pieceBytes = PIECE_BYTES,
 ): Promise<FileBody> {
   const readFrom = (from: number) =>
     read({ start: from, end: Math.min(from + pieceBytes - 1, end) });
-  const first = await readFrom(start);
+  const size = end - start + 1;
+  let first: Uint8Array | null = await readFrom(start);
+  const takeFirst = () => {
+    const piece = first ?? readFrom(start);
+    // 続きがあるなら、送り終えた分を最後まで持ち続けない。読み直すときは、もう一度ストレージから読む
+    if (size > pieceBytes) first = null;
+    return piece;
+  };
   return {
-    size: end - start + 1,
+    size,
     pieces: async function* () {
-      yield first;
+      yield await takeFirst();
       for (let from = start + pieceBytes; from <= end; from += pieceBytes) {
         yield await readFrom(from);
       }

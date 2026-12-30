@@ -10,14 +10,13 @@ import {
   type PdfCover,
   type PreviewState,
 } from '../domain/attachment.js';
-import { type FileBody, openFileBody } from '../domain/file-body.js';
+import { type ByteSpan, type FileBody, openFileBody } from '../domain/file-body.js';
 import { stripImageMetadata } from '../domain/image-metadata.js';
 import { imageSize } from '../domain/image-size.js';
 import type { Viewer } from '../domain/note.js';
 import { isVideoType, stripVideoMetadata, videoSize } from '../domain/video.js';
 import {
   type AttachmentRepository,
-  type ByteSpan,
   type Clock,
   type CommentRepository,
   type ContentReader,

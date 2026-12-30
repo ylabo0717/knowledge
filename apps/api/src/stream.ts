@@ -1,15 +1,5 @@
-/** 受け取る側が求めるたびに、次の 1 つだけを読んで送る。先に読んでためない */
-export const streamOf = (pieces: AsyncGenerator<Uint8Array>): ReadableStream<Uint8Array> =>
-  new ReadableStream(
-    {
-      async pull(controller) {
-        const { done, value } = await pieces.next();
-        if (done) controller.close();
-        else controller.enqueue(value);
-      },
-      async cancel() {
-        await pieces.return(undefined);
-      },
-    },
-    { highWaterMark: 0 },
-  );
+import { ReadableStream as NodeReadableStream } from 'node:stream/web';
+
+/** 受け取る側が求めるたびに、次の 1 つだけを読んで送る。応答に渡せるよう、同じものをブラウザーと共通の型で返す（そちらの型には from がない） */
+export const streamOf = (pieces: AsyncIterable<Uint8Array>) =>
+  NodeReadableStream.from(pieces) as ReadableStream<Uint8Array>;

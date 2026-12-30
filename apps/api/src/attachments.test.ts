@@ -435,7 +435,6 @@ describe('POST /attachments', () => {
   it('画像でないファイルは、管理者が決めた上限までを受け取り、超えれば 413 でいまの上限を添える。画像の上限は変わらない', async () => {
     const s = setup();
     const alice = s.user('alice').token();
-    const MIB = 1024 * 1024;
     expect((await s.upload(alice, pdf('既定.pdf', 3 * MIB))).status).toBe(201);
     await s.setSettings({ fileMaxMib: 2 });
     expect((await s.upload(alice, pdf('ちょうど.pdf', 2 * MIB))).status).toBe(201);
@@ -730,7 +729,6 @@ describe('アップロード用の一時 URL', () => {
     await expectProblem(await uploadTo(s, url, large), 413, 'PAYLOAD_TOO_LARGE');
     expect((await uploadTo(s, url, png('ちょうど.png', IMAGE_MAX_BYTES))).status).toBe(201);
     // 管理者が変えた上限も、発行済みの URL にすぐ効く
-    const MIB = 1024 * 1024;
     await s.setSettings({ fileMaxMib: 2 });
     expect((await uploadTo(s, url, pdf('ちょうど.pdf', 2 * MIB))).status).toBe(201);
     const over = await uploadTo(s, url, pdf('超える.pdf', 2 * MIB + 1));

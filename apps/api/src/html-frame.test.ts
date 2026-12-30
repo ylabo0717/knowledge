@@ -112,7 +112,7 @@ describe('スクリプトを止めた HTML', () => {
     const doctype = '<!doctype html>';
     // 1 MiB の境目を、1 文字ずつずらして tags の初めから終わりまで動かす
     for (let before = 0; before <= tags.length; before++) {
-      const text = 'x'.repeat(1024 * 1024 - doctype.length - before);
+      const text = 'x'.repeat(PIECE_BYTES - doctype.length - before);
       const html = Buffer.from(`${doctype}${text}${tags}${text}`);
       const body = await (await frameOf(html, true)).text();
       const sent = body.slice(doctype.length).replaceAll(text, '');

@@ -7,10 +7,14 @@ const upTo = (n: number) => Array.from({ length: n }, (_, i) => i);
 /** 受け取る側が続きを求めた数だけ、中身と、そのときまでにストレージから読んだところを返す */
 interface Seen {
   size: number;
+  /** 求められる前に読んだところ */
+  opened: string[];
   /** 求めるたびに受け取ったものと、それまでに読んだところ */
   steps: { got: string | null; reads: string[] }[];
   /** 先頭から読み直したときの全体 */
   again: string;
+  /** 読み直すために、もう一度ストレージから読んだ回数。1 回で足りる大きさなら、持っているものを返す */
+  againReads: number;
 }
 
 async function seen({
@@ -33,6 +37,7 @@ async function seen({
     { start, end },
     piece,
   );
+  const opened = [...reads];
   const steps: Seen['steps'] = [];
   const pieces = body.pieces();
   for (let done = false; !done && steps.length < 10; ) {
@@ -40,12 +45,13 @@ async function seen({
     done = next.done === true;
     steps.push({ got: next.done ? null : text(next.value), reads: [...reads] });
   }
+  const before = reads.length;
   let again = '';
   for await (const part of body.pieces()) {
     again += text(part);
     if (again.length > FILE.length) break;
   }
-  return { size: body.size, steps, again };
+  return { size: body.size, opened, steps, again, againReads: reads.length - before };
 }
 
 oracleProperty({
@@ -53,7 +59,7 @@ oracleProperty({
   owns: ['src/domain/file-body.ts#openFileBody'],
   law: {
     statement:
-      '求められた部分を、抜けも重なりもなく順に返す。1 回に読むのは決めた大きさまでで、求められるまで次を読まない。大きさは中身と一致し、読み直しても同じ中身を返す。',
+      '求められた部分を、抜けも重なりもなく順に返す。1 回に読むのは決めた大きさまでで、求められるまで次を読まない。最初の分だけは、応答を始める前に読む。大きさは中身と一致し、読み直しても同じ中身を返す。続きのある中身の先頭は、送り終えたら持ち続けない。',
     authority: '2026-12-30 の依頼「計測で重かった 8 件も直す」',
     limits: '7 バイトのファイルのすべての部分と、空のファイル。1 回に読む大きさは 1〜8 バイト。',
   },
@@ -70,7 +76,13 @@ oracleProperty({
       want.slice(i * piece, (i + 1) * piece),
     );
     const steps = [...parts, null].map((got, i) => ({ got, reads: parts.slice(0, i + 1) }));
-    return { size: want.length, steps, again: want };
+    return {
+      size: want.length,
+      opened: parts.slice(0, 1),
+      steps,
+      again: want,
+      againReads: parts.length > 1 ? parts.length : 0,
+    };
   },
   driver: async (scene, observe) => {
     observe('中身', await seen(scene).catch((error: unknown) => String(error)));
@@ -87,12 +99,14 @@ oracleProperty({
           checkpoint: '中身',
           value: {
             size: 2,
+            opened: ['0', '1'],
             steps: [
               { got: '0', reads: ['0', '1'] },
               { got: '1', reads: ['0', '1'] },
               { got: null, reads: ['0', '1'] },
             ],
             again: '01',
+            againReads: 2,
           },
         },
       ],
