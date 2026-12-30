@@ -820,9 +820,11 @@ test('本文の画像を切り抜いてモザイクを付けると、その画�
     await writer.mouse.down();
     await writer.mouse.move(box.x + to[0] * box.width, box.y + to[1] * box.height, { steps: 3 });
     await writer.mouse.up();
+    return box;
   };
-  await draw('モザイク', [0.1, 0.1], [0.6, 0.4]);
+  const before = await draw('モザイク', [0.1, 0.1], [0.6, 0.4]);
   await expect(dialog.getByText('モザイクがかかるのは、編集した画像だけです')).toBeVisible();
+  expect(await image.boundingBox()).toEqual(before);
   await draw('モザイク', [0.5, 0.5], [0.7, 0.8]);
   await dialog.getByRole('button', { name: '原寸で確認' }).click();
   const frame = dialog.getByRole('region', { name: '原寸で確認' });
@@ -1290,6 +1292,35 @@ test('長い索引の31件目も後から照合でき、未作成と同名の候
     'href',
     new RegExp(encodeURIComponent(`${prefix}32`)),
   );
+});
+
+test('追補を読める間だけ、元の規程とその旧版から現行候補も開ける', async ({ writer, reader }) => {
+  const make = (title: string) => published(writer, { title, markdown: '適用期間' });
+  const a = await make('規程');
+  const b = await make('追補');
+  const c = await make('新年度');
+  for (const [id, successorId] of [
+    [a, b],
+    [b, c],
+  ] as const) {
+    await call(writer, 'PUT', `/notes/${id}/status`, { data: { status: 'outdated', successorId } });
+  }
+  for (const path of [`/notes/${a}`, `/notes/${a}/revisions/1?view=full`]) {
+    await reader.goto(path);
+    const guide = reader.getByRole('note').filter({ hasText: '現行候補' });
+    await expect(guide.getByRole('link', { name: '追補' })).toHaveAttribute('href', `/notes/${b}`);
+    await expect(guide.getByRole('link', { name: '新年度' })).toHaveAttribute(
+      'href',
+      `/notes/${c}`,
+    );
+  }
+  await call(writer, 'PUT', `/notes/${b}/visibility`, {
+    data: { visibility: 'private', publishedRevision: 1 },
+  });
+  await reader.goto(`/notes/${a}`);
+  const guide = reader.getByRole('note').filter({ hasText: '情報は古い' });
+  await expect(guide).toBeVisible();
+  await expect(guide).not.toContainText(/追補|新年度|現行候補/);
 });
 
 test('非公開の先が見えて案内が循環したら、現在と版の全文で止める', async ({ writer, reader }) => {

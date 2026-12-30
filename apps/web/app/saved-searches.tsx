@@ -152,7 +152,12 @@ export function SaveSearch({ query }: { query: SearchQuery }) {
   // 読み込み後に結果が動く幅を抑えるため、保存ボタンの高さだけは先に空ける。リンクや説明の高さは端末の幅で変わる
   const row = 'mt-3 mb-4 grid min-h-8 gap-2 text-meta';
   if (loaded.kind === 'reading') return <div className={row} />;
-  const link = <CopyLink label={t('link')} url={window.location.origin + searchPath(conditions)} />;
+  const link = (
+    <>
+      {conditions.scope === 'bookmarks' && <p className={`m-0 ${hint}`}>{t('personalScope')}</p>}
+      <CopyLink label={t('link')} url={window.location.origin + searchPath(conditions)} />
+    </>
+  );
   if (loaded.kind === 'unavailable') {
     return (
       <section aria-label={t('section')} className={row}>

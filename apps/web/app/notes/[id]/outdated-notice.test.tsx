@@ -89,6 +89,15 @@ it('読める新しいノートがあれば、題のリンクを出す。それ�
   expect(document.body.textContent).toContain('古い情報');
 });
 
+it('追補とその先の現行候補を別々に開ける', async () => {
+  await show({
+    successor: { ...newer, status: 'outdated', current: { id: 'n-3', title: '新年度' } },
+  });
+  expect(link()?.getAttribute('href')).toBe('/notes/n-2');
+  expect(document.querySelector('a[href="/notes/n-3"]')?.textContent).toBe('新年度');
+  expect(document.body.textContent).toContain('現行候補');
+});
+
 it('循環した案内をたどるリンクは出さず、持ち主は案内を外せる', async () => {
   await show({ manages: true, successor: { ...newer, status: 'outdated', stop: 'cycle' } });
   expect(link()?.getAttribute('href')).toBeUndefined();

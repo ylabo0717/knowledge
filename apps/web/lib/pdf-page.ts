@@ -94,3 +94,19 @@ export function pdfPositionAt(
   const rect = rects[page - 1];
   return rect?.height ? { page, ratio: (line - rect.top) / rect.height } : null;
 }
+
+export function pdfPageStep(
+  event: Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>,
+) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return 0;
+  switch (event.key) {
+    case 'ArrowRight':
+    case 'PageDown':
+      return 1;
+    case 'ArrowLeft':
+    case 'PageUp':
+      return -1;
+    default:
+      return 0;
+  }
+}

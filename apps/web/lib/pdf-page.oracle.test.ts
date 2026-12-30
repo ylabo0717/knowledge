@@ -1,5 +1,5 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { initialPdfPage, pdfPositionAt } from './pdf-page';
+import { initialPdfPage, pdfPageStep, pdfPositionAt } from './pdf-page';
 
 const histories = [];
 for (const count of [1, 5, 7]) {
@@ -115,6 +115,52 @@ oracleProperty({
       history: { enumerated: '再描画前/760/3/0.25' },
       law: '描き直し中の測定を除く',
       corrupt: () => [{ checkpoint: '位置', value: { page: 3, ratio: 0.25 } }],
+    },
+  ],
+});
+
+const turns = ['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', ' ', 'ArrowDown', 'Home'].flatMap(
+  (key) =>
+    ['plain', 'ctrlKey', 'shiftKey', 'altKey', 'metaKey'].map((modifier) => ({ key, modifier })),
+);
+
+oracleProperty({
+  id: 'embedded-pdf-keys',
+  owns: ['lib/pdf-page.ts#pdfPageStep'],
+  law: {
+    statement:
+      '資料内の左右と PageUp・PageDown だけでめくり、修飾キーやスペースはブラウザーに任せる。',
+    authority: '#342 N07',
+    limits: '単独キーと修飾キー各1個。フォーカスと端のページは画面で確認。',
+  },
+  histories: turns,
+  label: ({ key, modifier }) => [modifier, key].join('/'),
+  model: ({ key, modifier }) =>
+    modifier !== 'plain'
+      ? 0
+      : ['ArrowLeft', 'PageUp'].includes(key)
+        ? -1
+        : ['ArrowRight', 'PageDown'].includes(key)
+          ? 1
+          : 0,
+  driver: ({ key, modifier }, observe) =>
+    observe(
+      '移動',
+      pdfPageStep({
+        key,
+        ctrlKey: modifier === 'ctrlKey',
+        altKey: modifier === 'altKey',
+        shiftKey: modifier === 'shiftKey',
+        metaKey: modifier === 'metaKey',
+      }),
+    ),
+  check: (_, trace, expected) => differs('移動', 'ページ送り', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: 'PageDown を無視',
+      history: { enumerated: 'plain/PageDown' },
+      law: 'ページ送り',
+      corrupt: () => [{ checkpoint: '移動', value: 0 }],
     },
   ],
 });
