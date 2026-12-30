@@ -38,6 +38,8 @@ Select **Added** to remove the note from that book. Adding it again puts it at t
 
 Open the book and choose a note from the table of contents. Select **Next note** at the end of each note to continue reading in order.
 
+The links to the previous and next notes show the note number and section heading, if any. The book lists updates to its details and table of contents separately from updates to individual notes.
+
 To direct someone to a particular note, share the number beside its title in the table of contents, such as `#87`. The number stays the same even if the table of contents looks different for each reader.
 
 If you follow an old link to a note that is no longer listed, you can open the latest table of contents if you still have access to the book.

@@ -516,7 +516,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           dailyDate,
           limit: 5,
         });
-        expect(page.drafts.map((d) => d.id)).toEqual([own.id]);
+        expect(page.drafts).toMatchObject([{ id: own.id, dailyDate }]);
       });
 
       it('作成の要求の Idempotency-Key は引き継がない。引き継いだ人の同じ key と重ならない', async () => {
@@ -2874,7 +2874,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const invite = (id: string, trash: NoteAccessChange['trash'] = null) =>
           share(f, id, 'public', [], trash, [f.other.id]);
         const shared = await published(f, { title: '手順', tags: ['設計'] });
-        const memo = creation(f, { title: '草案', at: yesterday });
+        const memo = creation(f, { title: '草案', at: yesterday, dailyDate: '2026-11-26' });
         await f.repository.create(memo);
         const trashed = await published(f);
         const removed = await published(f);
@@ -2890,6 +2890,12 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
               (d) => d.id,
             ),
           );
+        const sharedList = await f.repository.listDrafts({
+          userId: f.other.id,
+          state: 'co_editing',
+          limit: 20,
+        });
+        expect(sharedList.drafts.find((d) => d.id === memo.id)).not.toHaveProperty('dailyDate');
         expect(await found({ state: 'co_editing' })).toEqual(new Set([shared.id, memo.id]));
         expect(await found({ state: 'co_editing', tag: tagKey('設計') })).toEqual(
           new Set([shared.id]),
