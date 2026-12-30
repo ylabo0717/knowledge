@@ -22,9 +22,9 @@ oracleProperty({
       '同じ題と絵文字の本を、操作名と行の情報で見分けられる。選んだ本だけを変更し、表示する件数は読めるノートに限る。',
     authority: 'GitHub #346 O04・O05',
     limits:
-      '3冊のうち同じ題の2冊を別のページに置く。紹介文の有無と重なり、並び順、末尾の見出し、追加と除外を組み合わせる。',
+      '3冊のうち同じ題の2冊を別のページに置く。空白の数・濁点の表し方、紹介文の有無と重なり、並び順、末尾の見出し、追加と除外を組み合わせる。',
   },
-  histories: ['曜日', '同文', '空', '長文'].flatMap((detail) =>
+  histories: ['曜日', '同文', '空', '長文', '空白', '濁点'].flatMap((detail) =>
     [false, true].flatMap((reverse) =>
       [false, true].flatMap((heading) =>
         [false, true].map((remove) => ({ detail, reverse, heading, remove })),
@@ -51,7 +51,7 @@ oracleProperty({
     const root = createRoot(host);
     const mon = {
       id: '月',
-      title: '講義',
+      title: detail === '空白' ? '春 講義' : detail === '濁点' ? 'ゼミ' : '講義',
       emoji: '📘',
       description: detail === '空' ? '' : detail === '長文' ? '📘'.repeat(41) : monday,
       visibility: 'public',
@@ -61,6 +61,7 @@ oracleProperty({
     const tue = {
       ...mon,
       id: '火',
+      title: detail === '空白' ? '春   講義' : detail === '濁点' ? 'セ\u3099ミ' : mon.title,
       description: detail === '曜日' ? tuesday : mon.description,
       noteCount: detail === '曜日' ? 0 : mon.noteCount,
     };
