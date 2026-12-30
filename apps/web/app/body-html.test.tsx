@@ -273,7 +273,9 @@ describe('本文の中でめくる資料', () => {
     expect(status()).toBe('2 / 5 ページ');
     await key(next, 'PageUp');
     expect(status()).toBe('1 / 5 ページ');
-    expect(frameAt().textContent).toContain('PageDown');
+    expect(next.getAttribute('aria-keyshortcuts')).toBe('ArrowRight PageDown');
+    expect(button('前へ').getAttribute('aria-keyshortcuts')).toBe('ArrowLeft PageUp');
+    expect(next.title).toContain('PageDown');
   });
 
   it('左右の矢印のキーは、フォーカスが中にあるときだけ効く。ほかのキーと組み合わせたものは取らない', async () => {

@@ -244,6 +244,8 @@ export function Slides({ frame }: { frame: HTMLElement }) {
             <Button
               size="small"
               className="touch-manipulation"
+              aria-keyshortcuts="ArrowLeft PageUp"
+              title={pageCount > 1 ? t('keys') : undefined}
               disabled={number === 1}
               onClick={() => turn(-1)}
             >
@@ -253,6 +255,8 @@ export function Slides({ frame }: { frame: HTMLElement }) {
             <Button
               size="small"
               className="touch-manipulation"
+              aria-keyshortcuts="ArrowRight PageDown"
+              title={pageCount > 1 ? t('keys') : undefined}
               disabled={number === pageCount}
               onClick={() => turn(1)}
             >
@@ -279,7 +283,7 @@ export function Slides({ frame }: { frame: HTMLElement }) {
               </Button>
             )}
           </div>
-          {pageCount > 1 && <p className="m-0 text-meta text-muted">{t('keys')}</p>}
+          {pageCount > 1 && <p className="sr-only">{t('keys')}</p>}
         </div>,
         controls,
       )}
