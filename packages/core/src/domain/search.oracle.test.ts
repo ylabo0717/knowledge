@@ -109,12 +109,18 @@ oracleProperty({
     limits:
       '短い文字だけの本文と、読む長さの上限から離れた長さ。160 文字を超える抜粋の切り方と、上限のちょうどの位置は search.test.ts で確かめる。',
   },
+  // 前と後ろは別々に決まるので、片側をすべて試すあいだ、反対側は代表の 2 つだけにする
   histories: [false, true].flatMap((sections) =>
-    BEFORES.flatMap((before) =>
-      AFTERS.flatMap((after) =>
-        HIDDEN.flatMap((front) => HIDDEN.map((back) => ({ sections, before, after, front, back }))),
-      ),
-    ),
+    HIDDEN.flatMap((length) => [
+      ...BEFORES.flatMap((before) => [
+        { sections, before, after: '', front: length, back: 0 },
+        { sections, before, after: '\n遠い文', front: length, back: 60_000 },
+      ]),
+      ...AFTERS.flatMap((after) => [
+        { sections, before: '', after, front: 0, back: length },
+        { sections, before: '遠い文\n', after, front: 60_000, back: length },
+      ]),
+    ]),
   ),
   label: (scene) => JSON.stringify(Object.values(scene)),
   model: ({ sections, before, after, front, back }) => {
