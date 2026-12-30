@@ -114,6 +114,15 @@ const groups: { asked: Written[]; noted: Written[] }[] = [
       ...written('時刻', '45', '15時45分'),
     ],
   },
+  {
+    // 午前とも午後とも書いていない 10時 は、22時 でもあり得る
+    asked: written('時刻', '10', '10時'),
+    noted: [
+      ...written('時刻', '10', '１０時', '22時', '午後10時'),
+      ...written('時刻', '11', '11時', '23時'),
+      ...written('時間数', '11', '11時間'),
+    ],
+  },
 ];
 
 const codes: { asked: string | null; noted: string; matches: boolean }[] = [
