@@ -738,6 +738,13 @@ export class MemoryNoteRepository implements NoteRepository {
     return this.revisionsIn(noteId, scope).find((r) => r.number === number) ?? null;
   }
 
+  async sharedPublishedRevisions(versions: ReadonlyMap<string, number>) {
+    const visible = new Set<string>();
+    for (const [id, number] of versions)
+      if (await this.isPublishedRevision(id, number, 'shared')) visible.add(id);
+    return visible;
+  }
+
   async isPublishedRevision(
     noteId: string,
     number: number,

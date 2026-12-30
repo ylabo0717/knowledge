@@ -63,7 +63,10 @@ const api = {
         mutedNotes: [],
       }),
     },
-    bookmarks: async () => ({ items: [{ note: bookmarked }], nextCursor: null }),
+    bookmarks: async ({ sort }: { sort?: string }) => ({
+      items: [{ note: bookmarked }],
+      nextCursor: sort === 'updated' ? 'next' : null,
+    }),
     notes: {
       list: async () => ({ notes: [], nextCursor: null }),
       counts: async () => ({ all: 3, unpublished: 0, public: 3, private: 0, tags: [] }),

@@ -4,13 +4,47 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
 
 const { bookmarks } = schema;
+const columns = {
+  noteId: bookmarks.noteId,
+  at: bookmarks.createdAt,
+  savedRevision: bookmarks.savedRevision,
+  reviewedRevision: bookmarks.reviewedRevision,
+};
 
 /** ブックマーク。反応のモジュールが持つテーブル（bookmarks）だけを読み書きする */
 export class PostgresBookmarkRepository implements BookmarkRepository {
   constructor(private readonly db: Db) {}
 
-  async add({ userId, noteId, at }: { userId: string; noteId: string; at: Date }): Promise<void> {
-    await this.db.insert(bookmarks).values({ userId, noteId, createdAt: at }).onConflictDoNothing();
+  async add({ at, ...entry }: Parameters<BookmarkRepository['add']>[0]): Promise<void> {
+    await this.db
+      .insert(bookmarks)
+      .values({ ...entry, createdAt: at })
+      .onConflictDoNothing();
+  }
+
+  async review(userId: string, { noteId, at }: BookmarkCursor, revision: number) {
+    const rows = await this.db
+      .update(bookmarks)
+      .set({ reviewedRevision: revision })
+      .where(
+        and(
+          eq(bookmarks.userId, userId),
+          eq(bookmarks.noteId, noteId),
+          eq(bookmarks.createdAt, at),
+          sql`coalesce(${bookmarks.reviewedRevision},${bookmarks.savedRevision},0) <= ${revision}`,
+        ),
+      )
+      .returning({ noteId: bookmarks.noteId });
+    return rows.length === 1;
+  }
+
+  async findMany(userId: string, noteIds: string[]) {
+    const ids = noteIds.filter(isUuid);
+    if (!ids.length) return [];
+    return this.db
+      .select(columns)
+      .from(bookmarks)
+      .where(and(eq(bookmarks.userId, userId), inArray(bookmarks.noteId, ids)));
   }
 
   async remove(userId: string, noteId: string): Promise<void> {
@@ -49,7 +83,7 @@ export class PostgresBookmarkRepository implements BookmarkRepository {
   async list(userId: string, { after, limit }: { after?: BookmarkCursor; limit: number }) {
     // 続きがあるかを知るために 1 件多く読む
     const rows = await this.db
-      .select({ noteId: bookmarks.noteId, at: bookmarks.createdAt })
+      .select(columns)
       .from(bookmarks)
       .where(
         and(

@@ -112,6 +112,7 @@ describe('getMyInsights', () => {
       countHumanRevisionsByDay: ask('countHumanRevisionsByDay', data.revisions ?? []),
       listRevisions: unused,
       findRevision: unused,
+      sharedPublishedRevisions: unused,
       isPublishedRevision: unused,
       update: unused,
       listOpenSessions: unused,

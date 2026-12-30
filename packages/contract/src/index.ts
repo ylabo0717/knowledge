@@ -1157,6 +1157,10 @@ export const bookmarkItem = z.object({
   note: noteSummary,
   /** ブックマークした日時 */
   bookmarkedAt: z.iso.datetime({ offset: true }),
+  savedRevision: z.number().int().positive().nullable(),
+  reviewedRevision: z.number().int().positive().nullable(),
+  currentRevision: z.number().int().positive(),
+  compareFrom: z.number().int().positive().nullable(),
 });
 
 /**
@@ -3807,6 +3811,29 @@ export const contract = {
       .input(z.object({ id: z.string() }))
       .output(bookmarkState),
 
+    reviewBookmark: writer
+      .route({
+        method: 'PUT',
+        path: '/notes/{id}/bookmark/review',
+        summary: 'ブックマークを見直し済みにする',
+        description:
+          '自分が見直した公開版の番号（revision）とブックマークした日時（bookmarkedAt）を送る。公開中の版が変わっていれば記録せず reviewed は false。外した、付け直した、または読めない場合は 404。保存時の版と順序は変えない。',
+        tags: ['notes'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+      })
+      .input(
+        z.object({
+          id: z.string(),
+          revision: z.number().int().positive(),
+          bookmarkedAt: dateTimeInput,
+        }),
+      )
+      .output(z.object({ reviewed: z.boolean() })),
+
     unbookmark: writer
       .route({
         method: 'DELETE',
@@ -5677,13 +5704,14 @@ export const contract = {
         path: '/me/bookmarks',
         summary: '自分のブックマーク',
         description:
-          '自分がブックマークしたノートを、bookmarkedAt（ブックマークした日時）の新しい順（同じならノートの ID の大きい順）に返す。note はノートのいまの見出しで、一覧（GET /notes）と同じく公開ノートと自分のノートだけを返し、非公開にされた他人のノートとゴミ箱のノートは除く（ブックマークは残るので、公開に戻れば並ぶ）。除いた分、続きがあっても limit 件より少なく返すことがある。続きは、応答の nextCursor を cursor に付けて読む',
+          '自分がブックマークしたノートを、bookmarkedAt（ブックマークした日時）の新しい順（同じならノートの ID の大きい順）に返す。sort=updated なら更新の新しい順。savedRevision は保存時の版（記録がなければ null）、reviewedRevision は最後に見直した版（未確認なら null）、currentRevision は公開中の版。compareFrom は見直した版か保存版と差分を読めるときだけその版を返し、それ以外は null。note はいま読めるノートの見出しで、非公開にされた他人のノートとゴミ箱のノートは除く（ブックマークは残るので、公開に戻れば並ぶ）。除いた分、続きがあっても limit 件より少なく返すことがある。続きは、応答の nextCursor を cursor に付けて読む',
         tags: ['me'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
       .input(
         z.object({
-          /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る */
+          sort: z.literal('updated').optional(),
+          /** 同じ並び順で受け取った nextCursor */
           cursor: z.string().optional(),
           limit: z.coerce.number().int().min(1).max(100).default(20),
         }),

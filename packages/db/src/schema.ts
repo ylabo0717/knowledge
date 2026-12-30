@@ -970,6 +970,8 @@ export const bookmarks = pgTable(
   {
     userId: uuid('user_id').notNull(),
     noteId: uuid('note_id').notNull(),
+    savedRevision: integer('saved_revision'),
+    reviewedRevision: integer('reviewed_revision'),
     createdAt: createdAt(),
   },
   (t) => [

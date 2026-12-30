@@ -716,6 +716,11 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'DELETE /trash/{id}': { id: trashed.id },
     'PUT /notes/{id}/readers/{handle}': { id: limited.id, publishedRevision: null },
     'DELETE /notes/{id}/readers/{handle}': { id: limited.id },
+    'PUT /notes/{id}/bookmark/review': {
+      id: theirs.id,
+      revision: theirs.revision,
+      bookmarkedAt: now.toISOString(),
+    },
     'PUT /notes/{id}/mute': { id: theirs.id },
     'GET /books/{id}': { id: books[0]?.id },
     // リンクを選ぶ要求には候補の公開版を添え、外すときだけ使う照合先は省く

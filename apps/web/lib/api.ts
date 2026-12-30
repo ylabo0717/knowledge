@@ -8,6 +8,7 @@ import type {
   authorCount,
   backlink,
   book,
+  bookmarkItem,
   bookSummary,
   Contract,
   comment,
@@ -103,6 +104,7 @@ export type ApiClient = ContractRouterClient<Contract, ApiContext>;
 export type AttachmentDetail = InferSchemaOutput<typeof attachmentDetail>;
 export type Note = InferSchemaOutput<typeof note>;
 export type Book = InferSchemaOutput<typeof book>;
+export type BookmarkItem = InferSchemaOutput<typeof bookmarkItem>;
 export type BookSummary = InferSchemaOutput<typeof bookSummary>;
 export type ManualEntry = InferSchemaOutput<typeof manualEntry>;
 export type NoteSummary = InferSchemaOutput<typeof noteSummary>;

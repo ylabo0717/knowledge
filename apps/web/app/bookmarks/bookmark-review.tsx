@@ -1,0 +1,77 @@
+'use client';
+
+import { safe } from '@orpc/client';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Button } from '../../components/ui/button';
+import { type BookmarkItem, browserApi } from '../../lib/api';
+import { bookmarkStates } from '../../lib/bookmark-states';
+import { revisionPagePath } from '../../lib/revision-display';
+import { newBadge, textLink } from '../styles';
+
+export function BookmarkReview({
+  id,
+  bookmarkedAt,
+  savedRevision,
+  reviewedRevision,
+  currentRevision,
+  compareFrom,
+}: Omit<BookmarkItem, 'note'> & { id: string }) {
+  const t = useTranslations('Bookmark');
+  const router = useRouter();
+  const [message, setMessage] = useState('');
+  const base = reviewedRevision ?? savedRevision;
+  const changed = base !== null && currentRevision > base;
+  const toggle = useSyncExternalStore(
+    bookmarkStates.subscribe,
+    () => bookmarkStates.get(id),
+    () => undefined,
+  );
+  // 付け直すと以前の見直し記録はなくなり、保存順では先頭に移る。古い保存日時で確認を送らないよう一覧を再取得する。
+  const removed = useRef(false);
+  useEffect(() => {
+    if (removed.current && toggle?.on) router.refresh();
+    removed.current = toggle?.on === false;
+  }, [router, toggle]);
+  if (toggle?.on === false) return null;
+
+  async function review() {
+    const result = await safe(
+      browserApi.notes.reviewBookmark({ id, bookmarkedAt, revision: currentRevision }),
+    );
+    setMessage(result.error ? t('reviewFailed') : result.data.reviewed ? '' : t('changedAgain'));
+    router.refresh();
+  }
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-meta">
+      <span className="text-muted">
+        {savedRevision === null ? t('unknown') : t('savedVersion', { revision: savedRevision })}
+      </span>
+      {reviewedRevision !== null && (
+        <span className="text-muted">{t('reviewed', { revision: reviewedRevision })}</span>
+      )}
+      {changed && <span className={newBadge}>{t('changed', { revision: currentRevision })}</span>}
+      {compareFrom !== null && (
+        <Link
+          href={revisionPagePath(id, currentRevision, 'diff', String(compareFrom))}
+          className={textLink}
+        >
+          {t('diff', { from: compareFrom, to: currentRevision })}
+        </Link>
+      )}
+      {(changed || base === null) && (
+        <Button size="small" disabled={toggle?.sending} onClick={review}>
+          {t('review', { revision: currentRevision })}
+        </Button>
+      )}
+      {message && (
+        <span role="alert" className="basis-full text-danger">
+          {message}
+        </span>
+      )}
+    </div>
+  );
+}
