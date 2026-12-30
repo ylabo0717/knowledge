@@ -12,6 +12,7 @@ import { bodyLang, fillBodyWords } from '../../../../lib/body-words';
 import { userPath } from '../../../../lib/note-display';
 import { useFocusWhenGone } from '../../../../lib/use-focus-when-gone';
 import { useNoteWords } from '../../../../lib/use-note-words';
+import { BodyHtml } from '../../../body-html';
 import { Failure } from '../../../failure-message';
 import { noteMeta } from '../../../styles';
 
@@ -37,12 +38,10 @@ export function AdminNoteReader({ id }: { id: string }) {
         <span>{t(`visibility.${note.visibility}`)}</span>
         <time dateTime={note.updatedAt}>{formatDateTime(note.updatedAt)}</time>
       </p>
-      <div
+      <BodyHtml
         className="note-body"
         lang={bodyLang(note.html ?? '')}
-        // API が公開時に Markdown から変換し、rehype-sanitize で無害化した HTML。画面ではそのまま出す
-        // biome-ignore lint/security/noDangerouslySetInnerHtml: 無害化は API の公開時に済んでいる
-        dangerouslySetInnerHTML={{ __html: fillBodyWords(note.html ?? '', words, locale) }}
+        html={fillBodyWords(note.html ?? '', words, locale)}
       />
     </article>
   );
