@@ -458,12 +458,12 @@ export class PostgresSemanticIndex implements SemanticIndex {
   }
 
   async search(q: SemanticQuery): Promise<SemanticHit[]> {
-    const timed = (q.times ?? []).length > 0;
+    const checkSection = (q.times ?? []).length > 0 || q.supportsAnswer !== undefined;
     const [bodies, attachments] = await Promise.all([
-      timed || (q.identifiers ?? []).length > 0 ? this.nearestMeeting(q) : this.nearest(q),
+      checkSection || (q.identifiers ?? []).length > 0 ? this.nearestMeeting(q) : this.nearest(q),
       q.withAttachments !== true
         ? []
-        : timed
+        : checkSection
           ? this.nearestAttachmentsMeeting(q)
           : this.nearestAttachments(q),
     ]);
@@ -539,8 +539,8 @@ export class PostgresSemanticIndex implements SemanticIndex {
   }
 
   /**
-   * 添付ファイルの節から、日付・期間の条件にも合うものだけで、nearestAttachments と同じく選ぶ。条件は、ノートの題・ファイル名・
-   * 節の文字を中核の meetsTimes で確かめるので、nearestMeeting と同じく、近い順に要る分だけの文字を読む
+   * 添付ファイルの節から、日付・期間や答えの条件にも合うものだけで、nearestAttachments と同じく選ぶ。条件は、ノートの題・ファイル名・
+   * 節の文字を中核で確かめるので、nearestMeeting と同じく、近い順に要る分だけの文字を読む
    */
   private async nearestAttachmentsMeeting(q: SemanticQuery): Promise<SemanticHit[]> {
     const distance = cosineDistance(attachmentChunks.embedding, q.vector);
@@ -599,6 +599,7 @@ export class PostgresSemanticIndex implements SemanticIndex {
           const text = textOf(c);
           return (
             text !== undefined &&
+            (q.supportsAnswer?.([c.title, c.filename, text].join(' ')) ?? true) &&
             meetsTimes(q.times ?? [], [
               ...timesInLabel(c.title),
               ...timesInText(text),
@@ -698,7 +699,7 @@ export class PostgresSemanticIndex implements SemanticIndex {
   }
 
   /**
-   * 識別子を含み、日付・期間の条件に合う節だけから、ノートごとに一番近い節を選ぶ。埋め込んだ文字（題・見出しの階層・節の本文）は持たないので、
+   * 識別子を含み、日付・期間や答えの条件に合う節だけから、ノートごとに一番近い節を選ぶ。埋め込んだ文字（題・見出しの階層・節の本文）は持たないので、
    * どの識別子も題か本文に識別子全体で含むノート（見出しは本文の行にある）に絞り（全文検索と同じく、pg_bigm の索引が効く like で
    * 候補を絞ってから ~* で確かめる）、その節を 1 つの文で近い順に読む（距離を計算して並べるのは 1 回だけで、読む間に索引が
    * 書き換わっても読み飛ばさない）。節の行は位置と距離だけで、埋め込みも本文も含まない。距離の計算は識別子のない意味検索と同じく

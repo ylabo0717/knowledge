@@ -288,7 +288,7 @@ export class MemorySemanticIndex implements SemanticIndex {
         .filter(({ similarity }) => similarity >= q.minSimilarity);
       if (near.length === 0) continue;
       const meets = chunkChecker(document, q);
-      // ノートごとに一番近い節（同じ近さなら番号の小さい節）。類似度の下限と識別子・日付は、節を選ぶ前に確かめる
+      // ノートごとに一番近い節（同じ近さなら番号の小さい節）。類似度の下限と識別子・日付・答えの条件は、節を選ぶ前に確かめる
       const best = near
         .filter(({ chunk }) => meets(chunk))
         .toSorted((a, b) => b.similarity - a.similarity || a.chunk.index - b.chunk.index)[0];
@@ -343,8 +343,10 @@ export class MemorySemanticIndex implements SemanticIndex {
             );
           if (near.length === 0) return [];
           const named = [...timesInLabel(document.title), ...timesInFilename(filename)];
-          return near.filter(({ attachment: { text } }) =>
-            meetsTimes(q.times ?? [], [...named, ...timesInText(text)]),
+          return near.filter(
+            ({ attachment: { text } }) =>
+              (q.supportsAnswer?.([document.title, filename, text].join(' ')) ?? true) &&
+              meetsTimes(q.times ?? [], [...named, ...timesInText(text)]),
           );
         })
         .toSorted((a, b) => b.similarity - a.similarity)[0];
