@@ -1268,6 +1268,23 @@ export class PostgresNoteRepository implements NoteRepository {
       .where(inArray(tags.key, keys.map(tagKeyText)));
   }
 
+  async findSuccessorStep(id: string, fromOwnerId: string, viewerId: string) {
+    if (!isUuid(id)) return null;
+    // 長い案内でも本文を読み込まず、両方の閲覧権限を同じ問い合わせで確かめる。
+    const [step] = await this.db
+      .select({
+        id: notes.id,
+        title: publishedRevisions.title,
+        status: notes.status,
+        ownerId: notes.ownerId,
+        successorId: notes.successorId,
+      })
+      .from(notes)
+      .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(and(eq(notes.id, id), listedFor(fromOwnerId), listedFor(viewerId)));
+    return step ?? null;
+  }
+
   async findSummaries(ids: string[], readableBy: string): Promise<NoteSummary[]> {
     if (ids.length === 0) return [];
     const rows = await this.db

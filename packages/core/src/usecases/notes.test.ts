@@ -478,6 +478,9 @@ function setup() {
         tags: ownTags,
       }),
       setPinned: async () => true,
+      findSuccessorStep: async () => {
+        throw new Error('ノートの操作では使わない');
+      },
       setStatus: async (id, ownerId, change, at) => {
         statusChanges.push({ id, ownerId, change, at });
         return ownerId === 'u-owner'

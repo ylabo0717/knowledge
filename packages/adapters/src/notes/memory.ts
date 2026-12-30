@@ -484,6 +484,23 @@ export class MemoryNoteRepository implements NoteRepository {
     return true;
   }
 
+  async findSuccessorStep(id: string, fromOwnerId: string, viewerId: string) {
+    const row = this.lock(id);
+    if (
+      !row?.published ||
+      !isListedFor(accessOf(row), fromOwnerId) ||
+      !isListedFor(accessOf(row), viewerId)
+    )
+      return null;
+    return {
+      id: row.id,
+      title: row.published.revision.title,
+      status: row.status,
+      ownerId: row.ownerId,
+      successorId: row.successorId,
+    };
+  }
+
   async findSummaries(ids: string[], readableBy: string): Promise<NoteSummary[]> {
     return ids.flatMap((id) => {
       const row = this.lock(id);

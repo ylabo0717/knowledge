@@ -1065,6 +1065,18 @@ export interface NoteRepository {
     change: StatusChange,
     at: Date,
   ): Promise<OutdatedState | SuccessorError | null>;
+  /** 公開中の版があり、案内元の持ち主と閲覧者がともに読める場合だけ、次の案内をたどるための情報を返す */
+  findSuccessorStep(
+    id: string,
+    fromOwnerId: string,
+    viewerId: string,
+  ): Promise<
+    | (Pick<NoteSummary, 'id' | 'title' | 'status'> & {
+        ownerId: string;
+        successorId: string | null;
+      })
+    | null
+  >;
   /**
    * ids のノートのうち、isListedFor(ノート, readableBy) が真のものを、一覧と同じ形で返す。
    * ないノートと、readableBy に並べないノート（他人の非公開、ゴミ箱）は含めない。順番は決めない

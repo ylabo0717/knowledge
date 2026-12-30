@@ -4079,6 +4079,29 @@ describe('PUT /notes/{id}/status', () => {
     expect([await seenBy(alice), await seenBy(bob)]).toEqual([null, null]);
   });
 
+  it('非公開だった途中の案内が見える間だけ、同じノートへ戻ることを伝える', async () => {
+    const { request, createPublished, putStatus, putVisibility, user } = setup();
+    const alice = user('alice').token();
+    const bob = user('bob').token();
+    const a = await createPublished(alice, { title: '春' });
+    const b = await createPublished(bob, { title: '夏' });
+    const c = await createPublished(bob, { title: '秋' });
+    await read(await putVisibility(c, bob, 'private'));
+    await read(await putStatus(b, bob, 'outdated', c));
+    await read(await putStatus(c, bob, 'outdated', a));
+    await read(await putStatus(a, alice, 'outdated', b));
+    const seen = async (who: string) => (await read(await request(`/notes/${a}`, who))).successor;
+    const summer = { id: b, title: '夏', status: 'outdated' };
+    expect(await seen(alice)).toEqual(summer);
+    expect(await seen(bob)).toEqual({ ...summer, stop: 'cycle' });
+    await read(await putVisibility(c, bob, 'public'));
+    expect(await seen(alice)).toEqual({ ...summer, stop: 'cycle' });
+    await read(await putVisibility(c, bob, 'private'));
+    expect(await seen(alice)).toEqual(summer);
+    await read(await putStatus(a, alice, undefined, null, { expectedSuccessorId: b }));
+    expect(await seen(bob)).toBeNull();
+  });
+
   it('読めない案内の先が元のノートでも、行き止まりでも、保存の応答は同じ', async () => {
     const { createPublished, putStatus, putVisibility, user } = setup();
     const alice = user('alice').token();

@@ -43,6 +43,7 @@ import {
   removeReader,
   restoreNote,
   type SecretScan,
+  type Successor,
   setAcceptsComments,
   setBookmark,
   setLike,
@@ -129,7 +130,7 @@ const toSuccessorOutput = (note: NoteSummary | null): z.input<typeof noteSchema>
 
 /** ノートの応答のうち、読む人ごとに変わる値。いいねの数と自分のいいね・自分のブックマーク・自分のミュート・読める新しいノート */
 interface ReaderState {
-  successor: NoteSummary | null;
+  successor: Successor | null;
   likes: LikeState;
   bookmarked: boolean;
   muted: boolean;
@@ -172,7 +173,7 @@ export function toNoteOutput(
     bookmarked,
     muted,
     acceptsComments: note.acceptsComments,
-    successor: toSuccessorOutput(successor),
+    successor,
     permissions: notePermissions(accessOf(note), viewer),
   };
 }

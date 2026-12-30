@@ -15,10 +15,18 @@ export function OutdatedMessage({
 }) {
   const t = useTranslations('Note');
   const { displayTitle } = useNoteWords();
+  const showLink = successor && !successor.stop;
   return (
     <div className="grid min-w-0 grow gap-2">
-      <p className="m-0">{t(successor ? 'outdatedReplaced' : 'outdated')}</p>
-      {successor && (
+      <p className="m-0">{t(showLink ? 'outdatedReplaced' : 'outdated')}</p>
+      {successor?.stop && (
+        <p className="m-0 wrap-anywhere">
+          {t(successor.stop === 'cycle' ? 'outdatedCycle' : 'outdatedLimit', {
+            title: displayTitle(successor.title),
+          })}
+        </p>
+      )}
+      {showLink && (
         <p className="m-0 wrap-anywhere font-semibold">
           <Link href={`/notes/${encodeURIComponent(successor.id)}`}>
             {displayTitle(successor.title)}

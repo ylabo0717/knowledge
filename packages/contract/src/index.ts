@@ -276,7 +276,13 @@ export const note = noteSummary.omit(reactionCounts).extend({
    * status が outdated のノートの、代わりに読む新しいノート。持ち主が PUT /notes/{id}/status で選ぶ。
    * 選んでいないときと、要求した人が読めない（非公開、ゴミ箱など）ときは、どちらも null
    */
-  successor: noteSummary.pick({ id: true, title: true, status: true }).nullable(),
+  successor: noteSummary
+    .pick({ id: true, title: true, status: true })
+    .extend({
+      /** 閲覧時の案内を止める理由。読める範囲で同じノートに戻る場合は cycle、探索の上限を超えた場合は limit */
+      stop: z.enum(['cycle', 'limit']).optional(),
+    })
+    .nullable(),
   /** 要求した人がこのノートにできること。人ごとに違う。like は自分のノートでも true で、管理者として他人の非公開ノートを読むとき（GET /admin/notes/{id}）だけ false */
   permissions: z.object({
     /** 内容を書き換えて公開できるか（持ち主と共同編集者） */
