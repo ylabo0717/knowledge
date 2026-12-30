@@ -18,12 +18,12 @@ import { realTimers, type Timers } from '../timers.js';
 const RENDER_TIMEOUT_MS = 60_000;
 
 /**
- * 1 本のスレッドが使ってよいヒープ（MB）。変換の途中の木は HTML の何十倍もの大きさになり、本文の形によっては（数式の並ぶ 1 MB の
- * 本文など）、HTML_MAX_LENGTH で断る前に数 GB に膨らむ。HTML_MAX_LENGTH の内で重い、数式だけで 200 KB の本文が 1 GB では足りず、
- * 1.5 GB で通る。
- * スレッドが 4 本なら、合わせて 6 GB ほどまで使いうる。Node の起動に --max-old-space-size を付けると、スレッドにもその値が使われ、この上限は効かない
+ * 1 本のスレッドが使ってよいヒープ（MB）。変換の途中の木は HTML の何十倍もの大きさになり、本文の形によっては（1 MB の 1 つの数式など）、
+ * HTML_MAX_LENGTH で断る前に数 GB に膨らむ。Node の既定の上限はサーバーのメモリーの量で変わるので、決めた値で止める。
+ * 1.5 GB では、いまの長さの上限（1 MiB）に近い表のノートまで断るので、それを通す 2 GB にする（1 文字だけのセルが 10 列並ぶ表などは断る）。
+ * スレッドが 4 本なら、合わせて 8 GB ほどまで使いうる。Node の起動に --max-old-space-size を付けると、スレッドにもその値が使われ、この上限は効かない
  */
-const MAX_HEAP_MB = 1536;
+const MAX_HEAP_MB = 2048;
 
 /**
  * Markdown を worker スレッドで変換する（中身は render-worker.ts）。
