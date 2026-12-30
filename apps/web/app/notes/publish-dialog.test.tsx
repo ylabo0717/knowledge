@@ -17,7 +17,12 @@ import {
   initialAutosave,
   transition,
 } from '../../lib/autosave';
-import { PublishControl, PublishedVersion, readPublication } from './publish-dialog';
+import {
+  type PreviewResult,
+  PublishControl,
+  PublishedVersion,
+  readPublication,
+} from './publish-dialog';
 
 let root: Root;
 
@@ -66,6 +71,10 @@ const show = (
   fire: (event: AutosaveEvent) => void = () => {},
   coEditing = false,
   html = '<p>本文</p>',
+  renderPreview: (markdown: string) => Promise<PreviewResult> = async () => ({
+    kind: 'shown',
+    value: { html, converted: html },
+  }),
 ) =>
   act(async () =>
     root.render(
@@ -75,7 +84,7 @@ const show = (
           state={state}
           attachments={{ uploading: 0, failed: 0 }}
           fire={fire}
-          renderPreview={async () => ({ kind: 'shown', value: { html, converted: html } })}
+          renderPreview={renderPreview}
           coEditing={coEditing}
         />
       </WithMessages>,
@@ -601,4 +610,28 @@ it.each([
   expect(document.querySelector('[role=dialog]')?.textContent?.includes('見出しを追加すると')).toBe(
     warn,
   );
+});
+
+it('同名のリンク先を調べる間は公開を送らず、結果を知らせてから確定できる', async () => {
+  let finish!: (value: PreviewResult) => void;
+  const held = new Promise<PreviewResult>((resolve) => {
+    finish = resolve;
+  });
+  const events: AutosaveEvent[] = [];
+  const state = unpublished({ markdown: '[[見積参照]]' });
+  await show(
+    { ...state, target: { ...state.target, visibility: 'public' } },
+    (event) => events.push(event),
+    false,
+    undefined,
+    () => held,
+  );
+  await press('公開設定へ');
+  await press('全員に公開');
+  expect(events.filter((event) => event.type === 'publish')).toHaveLength(0);
+  const html = '<span class="wikilink-ambiguous">見積参照</span>';
+  await act(async () => finish({ kind: 'shown', value: { html, converted: html } }));
+  expect(dialog()?.textContent).toContain('見積参照のリンク先を選んでください');
+  await press('全員に公開');
+  expect(events.filter((event) => event.type === 'publish')).toHaveLength(1);
 });
