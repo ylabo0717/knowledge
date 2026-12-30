@@ -21,7 +21,7 @@ oracleProperty({
   owns: ['app/slide-link.tsx#SlideLink', 'app/use-copy-link.ts#useCopyLink'],
   law: {
     statement:
-      '見えているページだけを共有する。共有先に元のノートのIDは含めず、受け手の前の位置より指定ページを優先する。成功を2秒間知らせ、別のページでコピー結果を表示しない。',
+      '見えているページだけを共有する。共有先に元のノートのIDは含めず、受け手の前の位置より指定ページを優先する。最後の成功を2秒間知らせ、別のページでコピー結果を表示しない。',
     authority: 'GitHub #342 N08・N09、資料だけを共有する場合の参照元の保護',
     limits:
       '表紙、5・7ページ、更新中と失敗、返信前の移動、コピー拒否。権限変更とPDFの描画は実画面で確かめる。',
@@ -36,7 +36,7 @@ oracleProperty({
     const visible = page.canCopy && !moved;
     return {
       title: 'このページのリンクをコピー',
-      sent: page.canCopy ? [url] : [],
+      sent: page.canCopy ? Array(moved ? 1 : 2).fill(url) : [],
       opened: page.canCopy ? page.number : null,
       feedback: visible && !blocked ? [true, true, false] : [false, false, false],
       fallback:
@@ -79,6 +79,13 @@ oracleProperty({
       await act(async () => host.querySelector('button')?.click());
       if (moved) await show(3, 3, false);
       await act(async () => release());
+      if (!moved) {
+        await act(async () => {
+          vi.advanceTimersByTime(1000);
+        });
+        await act(async () => host.querySelector('button')?.click());
+        await act(async () => release());
+      }
       const copied = () =>
         host.querySelector('[aria-live=polite]')?.textContent === 'コピーしました';
       const feedback = [copied()];
