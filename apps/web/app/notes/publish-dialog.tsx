@@ -157,7 +157,8 @@ export function publishTroubleText(
 }
 
 /** 公開の確認に出す、見た目（POST /preview で公開するときと同じに変換したもの。書く画面のプレビューと同じ変換を使う） */
-export type PreviewResult = Rendered<{ html: string; converted: string }>;
+type Preview = { html: string; converted: string };
+export type PreviewResult = Rendered<Preview>;
 
 /** 改訂の確認で比べる、読者がいま見ている公開中の版 */
 type Base =
@@ -460,11 +461,13 @@ function Confirming({
   const shown = next.visibility !== 'private';
   // 公開先を選ぶときは、だれが読めるかを選択肢に書いてあるので、題の下でくり返さない
   const choosing = plan.review === 'settings' && !coEditing;
-  const preview = usePreview(
+  const { preview, check } = usePreview(
     (plan.review === 'settings' || shown) && session.draft.markdown.trim() !== ''
       ? session.draft.markdown
       : null,
     renderPreview,
+    state.note.id,
+    shown,
   );
   // 受け付けるかの切り替えが届く前に公開すると、受け付けないつもりのノートに書かれうるので、送り終えるまで待つ
   const confirmable =
@@ -472,6 +475,7 @@ function Confirming({
     !stale &&
     outdated === null &&
     ready &&
+    check.kind === 'ready' &&
     !busy &&
     !comments.sending;
 
@@ -541,13 +545,24 @@ function Confirming({
             <SecretWarning secrets={secrets} />
           </div>
         )}
-        {preview?.kind === 'shown' && <UnresolvedLinks html={preview.value.converted} />}
-        {shown && preview !== null && (
-          <ClosedLinks
-            html={preview.kind === 'shown' ? preview.value.converted : null}
-            self={note?.id ?? null}
-          />
+        {preview && <UnresolvedLinks html={preview.converted} />}
+        {check.kind === 'pending' && (
+          <p role="status" className={`m-0 ${hint}`}>
+            {t('checkingBody')}
+          </p>
         )}
+        {check.kind === 'failed' && (
+          <div role="alert" className={alert}>
+            <p className="mt-0 mb-2">
+              <FailureMessage>{check.message ?? t('bodyCheckFailed')}</FailureMessage>
+            </p>
+            <Button onClick={check.retry}>
+              <RefreshIcon />
+              {t('retryBody')}
+            </Button>
+          </div>
+        )}
+        {check.kind === 'ready' && <ClosedLinks links={check.value} />}
         {next.visibility === 'restricted' && plan.share && !choosing && (
           <RestrictedAudience readers={next.readers} coEditors={next.coEditors} />
         )}
@@ -644,24 +659,79 @@ function AudienceIcon({ visibility }: Pick<PublishTarget, 'visibility'>) {
   return visibility === 'restricted' ? <PeopleIcon /> : <LockIcon />;
 }
 
-/** 公開するときと同じ変換の結果。変換しているあいだと、markdown が null（使わない）なら null */
+type Check<T> =
+  | { kind: 'pending' }
+  | { kind: 'failed'; message?: string; retry: () => void }
+  | { kind: 'ready'; value: T };
+
+/**
+ * 本文の変換は公開先によらない。公開先を選び直しても見た目を残し、必要なときにリンクを調べる。
+ * 変換や照会が失敗したり時間切れになったりすると、書き手は見た目やリンク先を確認できない。
+ * 未確認のまま確定しないよう、再試行が成功するまで待つ。
+ */
 function usePreview(
   markdown: string | null,
   renderPreview: (markdown: string) => Promise<PreviewResult>,
-): PreviewResult | null {
-  const [preview, setPreview] = useState<PreviewResult | null>(null);
+  self: string | null,
+  checkLinks: boolean,
+) {
+  const convert = useMemo(
+    () => (markdown === null ? null : () => renderPreview(markdown)),
+    [markdown, renderPreview],
+  );
+  const body = useCheck(convert);
+  const preview = body?.kind === 'ready' ? body.value : null;
+  const lookup = useMemo(
+    () =>
+      !checkLinks || !preview
+        ? null
+        : async () => ({
+            value: await closedLinks(
+              anchorsIn(preview.converted),
+              self,
+              async (ids) => (await browserApi.notes.linkPreviews({ ids })).notes,
+            ),
+          }),
+    [preview, self, checkLinks],
+  );
+  const links = useCheck(lookup);
+  const check =
+    body && body.kind !== 'ready' ? body : (links ?? { kind: 'ready' as const, value: [] });
+  return { preview, check };
+}
+
+function useCheck<T>(
+  run: (() => Promise<{ value: T } | { message: string }>) | null,
+): Check<T> | undefined {
+  const [attempt, setAttempt] = useState(0);
+  // 本文を戻したときや再試行でも、前の確認結果で一瞬でも確定できてはいけない。
+  const request = useMemo(() => ({ run, retry: () => setAttempt(attempt + 1) }), [run, attempt]);
+  const [answer, setAnswer] = useState<{ request: typeof request; check: Check<T> } | null>(null);
   useEffect(() => {
+    const { run, retry } = request;
+    if (!run) return;
     let current = true;
-    setPreview(null);
-    if (markdown === null) return;
-    void renderPreview(markdown).then((result) => {
-      if (current) setPreview(result);
-    });
-    return () => {
+    const stop = () => {
       current = false;
+      clearTimeout(timer);
     };
-  }, [markdown, renderPreview]);
-  return preview;
+    const finish = (check: Check<T>) => {
+      if (!current) return;
+      stop();
+      setAnswer({ request, check });
+    };
+    // 通信が終わらなくても再試行できるようにし、期限を過ぎて届いた応答は捨てる。
+    const timer = setTimeout(() => finish({ kind: 'failed', retry }), 30_000);
+    void run()
+      .then((result) => {
+        if ('value' in result) finish({ kind: 'ready', value: result.value });
+        else finish({ kind: 'failed', message: result.message, retry });
+      })
+      .catch(() => finish({ kind: 'failed', retry }));
+    return stop;
+  }, [request]);
+  if (!run) return;
+  return answer?.request === request ? answer.check : { kind: 'pending' };
 }
 
 function UnresolvedLinks({ html }: { html: string }) {
@@ -709,34 +779,9 @@ function UnresolvedLinks({ html }: { html: string }) {
   );
 }
 
-/**
- * 公開しても開けない人がいるリンクの知らせ（lib/publish-confirm.ts の closedLinks）。止めずに知らせるだけにする。
- * html は公開するときと同じ変換の結果で、変換できなければ null
- */
-function ClosedLinks({ html, self }: { html: string | null; self: string | null }) {
+/** 読める人が異なるノートを意図して参照することもある。確認済みのリンクは書き手に知らせ、公開を止めない。 */
+function ClosedLinks({ links }: { links: ClosedLink[] }) {
   const t = useTranslations('Publish');
-  const [links, setLinks] = useState<ClosedLink[] | 'failed'>([]);
-  useEffect(() => {
-    if (html === null) {
-      setLinks('failed');
-      return;
-    }
-    let current = true;
-    closedLinks(
-      anchorsIn(html),
-      self,
-      async (ids) => (await browserApi.notes.linkPreviews({ ids })).notes,
-    ).then(
-      (found) => current && setLinks(found),
-      () => current && setLinks('failed'),
-    );
-    return () => {
-      current = false;
-    };
-  }, [html, self]);
-  if (links === 'failed') {
-    return <p className={`m-0 ${hint}`}>{t('linksFailed')}</p>;
-  }
   if (links.length === 0) return null;
   return (
     <div role="note" className={alert}>
@@ -871,9 +916,9 @@ function AttachmentList({ items }: { items: AttachmentRef[] }) {
   );
 }
 
-function firstHeadingTitle(title: string, preview: PreviewResult | null): string | null {
-  if (title.trim() !== '' || preview?.kind !== 'shown') return null;
-  const page = new DOMParser().parseFromString(preview.value.converted, 'text/html');
+function firstHeadingTitle(title: string, preview: Preview | null): string | null {
+  if (title.trim() !== '' || !preview) return null;
+  const page = new DOMParser().parseFromString(preview.converted, 'text/html');
   const first = page.body.querySelector(':scope > :is(h1, h2, h3, h4, h5, h6)');
   if (!first) return null;
   // 目次と同じ文字なら、脚注の番号が混じらず、画像の代替テキストも残る
@@ -909,7 +954,7 @@ function Settings({
   busy: boolean;
   onChoose: (audience: Audience) => void;
   onTitle: ((title: string) => void) | null;
-  preview: PreviewResult | null;
+  preview: Preview | null;
   coEditing: boolean;
 }) {
   const t = useTranslations('Publish');
@@ -1012,21 +1057,12 @@ function Settings({
               </div>
             )}
           </div>
-          {preview === null && (
-            <p className={`m-0 ${hint}`}>
-              {draft.markdown.trim() === '' ? t('emptyBody') : t('creatingPreview')}
-            </p>
-          )}
-          {preview?.kind === 'failed' && (
-            <p className="m-0 text-danger">
-              <FailureMessage>{preview.message}</FailureMessage>
-            </p>
-          )}
-          {preview?.kind === 'shown' && (
+          {draft.markdown.trim() === '' && <p className={`m-0 ${hint}`}>{t('emptyBody')}</p>}
+          {preview && (
             <BodyHtml
               className="note-body"
-              lang={bodyLang(preview.value.converted)}
-              html={preview.value.html}
+              lang={bodyLang(preview.converted)}
+              html={preview.html}
             />
           )}
         </div>

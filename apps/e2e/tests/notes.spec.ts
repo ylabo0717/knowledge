@@ -108,9 +108,20 @@ test('同名のノートは手入力で決めず、全文を別のタブで確�
   const open = writer.getByRole('button', { name: '公開設定へ' });
   const dialog = writer.getByRole('dialog');
   const preview = dialog.getByRole('region', { name: '公開したときの見た目' });
+  const pending = Promise.withResolvers<Route>();
+  await writer.route('**/api/v1/preview', (route) => pending.resolve(route), { times: 1 });
   await open.click();
+  const route = await pending.promise;
+  const publish = dialog.getByRole('button', { name: '全員に公開' });
+  await expect(publish).toBeDisabled();
+  await route.abort();
+  const retry = dialog.getByRole('button', { name: '本文を再確認' });
+  await expect(retry).toBeVisible();
+  await expect(publish).toBeDisabled();
+  await retry.click();
   await expect(dialog).toContainText(`${title}のリンク先を選んでください`);
   await expect(preview.getByRole('link', { name: title })).toHaveCount(0);
+  await expect(publish).toBeEnabled();
   await writer.keyboard.press('Escape');
 
   const body = writer.getByRole('textbox', { name: '本文' });
