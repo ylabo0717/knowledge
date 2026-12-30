@@ -286,6 +286,7 @@ it('所有分の検索が0件のときだけ、同じ言葉で共同編集に移
     list.mockResolvedValueOnce({ notes: [], nextCursor: null, highlights: [] });
     getCounts.mockResolvedValueOnce({ ...counts, all: 0, co_editing: count });
     const doc = await documentOf((await ownNotesView(query)).list);
+    expect(doc.body.textContent).toContain('自分が持ち主のノートだけを検索しました');
     expect(doc.querySelector('a[href="/help/publish"]')).not.toBeNull();
     expect(doc.body.textContent.includes('同じ言葉で共同編集のノートを検索する')).toBe(count === 1);
   }

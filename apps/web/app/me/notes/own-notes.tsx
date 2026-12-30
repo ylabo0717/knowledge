@@ -186,6 +186,7 @@ export async function ownNotesView(
       )}
       {notes.length === 0 ? (
         <EmptyState action={{ href: '/notes/new', icon: <PenIcon />, label: t('write') }}>
+          {sharedSearch !== null && <>{t('searchedOwn')} </>}
           {wroteNothing
             ? t.rich('empty', {
                 a: (text) => (
@@ -194,9 +195,7 @@ export async function ownNotesView(
                   </Link>
                 ),
               })
-            : sharedSearch === null
-              ? t('noMatch')
-              : t('noOwnMatch')}
+            : t('noMatch')}
           {sharedSearch !== null && counts?.co_editing !== 0 && (
             <>
               {' '}
