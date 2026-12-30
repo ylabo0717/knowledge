@@ -112,6 +112,11 @@ test('共有中の今日のメモから別件を自分用に書き、共有原�
   const shared = `${other.displayName}さんと下書きを共有中`;
   await expect(writer.getByRole('link', { name: /午前の日報/ })).toContainText(shared);
   await expect(today).toContainText(shared);
+  await expect(writer.getByRole('link', { name: '自分用の新しい下書きを書く' })).toBeVisible();
+  await reader.goto(`/notes/${id}/edit`);
+  await expect(reader.getByRole('textbox', { name: 'タイトル' })).toHaveValue('午前の日報');
+  await expect(reader.getByRole('note').filter({ hasText: shared })).toHaveCount(0);
+  await expect(reader.getByRole('link', { name: '自分用の新しい下書きを書く' })).toHaveCount(0);
   await today.click();
   await expect(writer).toHaveURL(`/me/notes/${id}`);
   await expect(writer.getByRole('note').filter({ hasText: shared })).toBeVisible();

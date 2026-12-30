@@ -60,7 +60,8 @@ function useTodayPreview() {
     async function refresh() {
       const request = ++latest;
       const result = await safe(todayNote(browserApi, date));
-      if (request === latest) setPreview({ date, people: result.data?.coEditors });
+      if (request === latest && result.error === null)
+        setPreview({ date, people: result.data?.coEditors });
     }
     void refresh();
     window.addEventListener('focus', refresh);

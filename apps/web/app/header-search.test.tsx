@@ -144,11 +144,21 @@ it('今日のメモの入口は日付が変わったら前日の共有相手を�
   await openSearch();
   const today = document.querySelector('a[href="/me/notes/today"]');
   expect(today?.textContent).toContain('佐藤さんと下書きを共有中');
+  let finish = () => {};
+  daily.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = () =>
+        resolve({ notes: [{ id: 'tomorrow', coEditors: [{ ...author, displayName: '田中' }] }] });
+    }),
+  );
   vi.setSystemTime('2026-12-21T15:00:00Z');
   await act(async () => {
     document.dispatchEvent(new Event('visibilitychange'));
   });
+  expect(today?.textContent).toContain('2026-12-22');
   expect(today?.textContent).not.toContain('佐藤');
+  await act(async () => finish());
+  expect(today?.textContent).toContain('田中さんと下書きを共有中');
 });
 
 it('同じ日の別画面で共有を始めても、戻った後に届いた古い空の一覧で共有先を消さない', async () => {
@@ -168,4 +178,21 @@ it('同じ日の別画面で共有を始めても、戻った後に届いた古�
   expect(document.querySelector('a[href="/me/notes/today"]')?.textContent).toContain(
     '佐藤さんと下書きを共有中',
   );
+});
+
+it('同じ日の再照会に失敗しても共有先を残し、共有の解除を確認できたら消す', async () => {
+  daily
+    .mockResolvedValueOnce({ notes: [{ id: 'n', coEditors: [author] }] })
+    .mockRejectedValueOnce(new TypeError())
+    .mockResolvedValueOnce({ notes: [{ id: 'n' }] });
+  await openSearch();
+  const today = document.querySelector('a[href="/me/notes/today"]');
+  const focus = () =>
+    act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+  await focus();
+  expect(today?.textContent).toContain('佐藤さんと下書きを共有中');
+  await focus();
+  expect(today?.textContent).not.toContain('佐藤');
 });
