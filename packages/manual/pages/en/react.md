@@ -22,6 +22,8 @@ Select the part of the note you want to discuss.
 
 1. Select **Comment** next to the passage. The selected text appears as a quote in the comment field.
 
+After you post, the quote links to the full version you quoted. It also shows the section and table column headings when they can be identified. Readers who cannot access that version see neither the link nor the headings.
+
 ## Reply to a comment
 
 ![Reply button below a comment](/manual/en/react-reply.png)

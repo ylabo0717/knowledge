@@ -1078,6 +1078,12 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           c.id,
           publication(f, c.id, { number: 2, renderedHtml: '<p>書き直した本文</p>' }),
         );
+        expect(await f.repository.findRevision(c.id, 1, 'all', true)).toMatchObject({
+          renderedHtml: '<p>本文</p>',
+        });
+        expect(await f.repository.findRevision(c.id, 2, 'all', true)).toMatchObject({
+          renderedHtml: '<p>書き直した本文</p>',
+        });
         expect(await f.repository.findById(c.id)).toMatchObject({
           body: '書き直した本文',
           renderedHtml: '<p>書き直した本文</p>',

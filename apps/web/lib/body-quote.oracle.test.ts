@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { vi } from 'vitest';
-import { findQuote, passageIn, showQuote } from './body-quote';
+import { findQuote, passageIn, quoteContext, showQuote } from './body-quote';
 
 const price = '上限は10万円';
 const histories = [false, true].flatMap((table) =>
@@ -222,6 +222,122 @@ oracleProperty({
       history: { enumerated: '改訂・有効・取消' },
       law: '単価の有効性',
       corrupt: (trace) => trace.map((o) => ({ ...o, value: true })),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'quoted-columns',
+  owns: ['lib/body-quote.ts#quoteContext'],
+  law: {
+    statement:
+      '表の一行の引用に、その節と選んだセルに対応する列の見出しだけを付ける。列や位置を決められなければ補わない。',
+    authority: 'GitHub #352 Q04・Q05',
+    limits: '3列2行の表。位置あり、同文で位置なし、部分選択、列の入れ替え、見出しの欠落を比較。',
+  },
+  histories: ['一行', '単価だけ', '途中', '重複', '誤った位置', '二行'].flatMap((part) =>
+    [true, false].flatMap((reverse) =>
+      [
+        '正常',
+        'なし',
+        '列不足',
+        '取り消し',
+        '結合',
+        '見出しなし',
+        '本文のセル',
+        '重複行',
+        '節なし',
+        '節を取り消し',
+        '段落',
+        '見出しの中',
+        'セル内の改行',
+      ].map((head) => ({ part, reverse, head })),
+    ),
+  ),
+  label: ({ part, reverse, head }) => [part, reverse ? '逆' : '順', head].join('・'),
+  model: ({ part, reverse, head }) => ({
+    section:
+      ['重複', '誤った位置'].includes(part) ||
+      ['節なし', '節を取り消し', '見出しの中'].includes(head)
+        ? ''
+        : '一括',
+    headers: !['正常', '節なし', '節を取り消し'].includes(head)
+      ? []
+      : part === '単価だけ'
+        ? ['単価']
+        : part === '一行'
+          ? reverse
+            ? ['案', '数量', '単価']
+            : ['案', '単価', '数量']
+          : [],
+  }),
+  driver: ({ part, reverse, head }, observe) => {
+    const body = document.createElement('div');
+    const values = reverse ? ['A', '45', '123'] : ['A', '123', '45'];
+    const names = reverse ? ['案', '数量', '単価'] : ['案', '単価', '数量'];
+    const row = `<tr><td>${values.join('</td>\n<td>')}</td></tr>`;
+    const headers = names
+      .slice(0, head === '列不足' ? 2 : 3)
+      .map((x) =>
+        head === '本文のセル'
+          ? `<td>${x}</td>`
+          : `<th>${head === '取り消し' ? `<del>${x}</del>` : head === '見出しなし' ? '' : x}</th>`,
+      )
+      .join('\n');
+    const thead =
+      head === 'なし'
+        ? ''
+        : `<thead><tr>${headers}</tr>${head === '重複行' ? '<tr></tr>' : ''}</thead>\n`;
+    const section =
+      head === '節なし'
+        ? ''
+        : head === '節を取り消し'
+          ? '<h2><del>一括</del></h2>'
+          : '<h2>一括</h2>';
+    body.innerHTML = `${section}\n<table>${thead}<tbody>${row}\n${row}</tbody></table>`;
+    if (head === '結合') body.querySelector('td')?.setAttribute('colspan', '2');
+    if (head === '段落') body.innerHTML = '<h2>一括</h2><p>会議</p><p>会議</p>';
+    if (head === 'セル内の改行') {
+      for (const tr of body.querySelectorAll('tbody tr')) {
+        const cell = tr.children[reverse ? 2 : 1];
+        if (cell) cell.textContent = '1\n23';
+      }
+    }
+    if (head === '見出しの中') body.innerHTML = '<h2>会議</h2><h3><strong>会議</strong></h3>';
+    const [first, chosen] = body.querySelectorAll(head === '見出しの中' ? 'h2,h3' : 'tbody tr, p');
+    if (!first || !chosen) throw new Error('引用元なし');
+    const selection = document.createRange();
+    selection.selectNodeContents(chosen);
+    if (part === '単価だけ')
+      selection.selectNodeContents(chosen.children[reverse ? 2 : 1] ?? chosen);
+    if (part === '途中') selection.setEnd(chosen.children[2]?.firstChild ?? chosen, 1);
+    if (part === '二行') selection.setStart(first, 0);
+    const passage = passageIn(body, selection);
+    if (!passage) throw new Error('選択なし');
+    const { quote } = passage;
+    if (part === '重複') {
+      delete quote.start;
+      quote.prefix = '';
+      quote.suffix = '';
+    }
+    if (part === '誤った位置') quote.start = 1;
+    let result: unknown;
+    try {
+      result = quoteContext(body, quote);
+    } catch (error) {
+      result = { 例外: String(error) };
+    }
+    observe('出典', result);
+  },
+  check: (_, trace, expected) => differs('出典', '節と列', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '単価と数量を逆にする',
+      history: { enumerated: '一行・順・正常' },
+      law: '節と列',
+      corrupt: () => [
+        { checkpoint: '出典', value: { section: '一括', headers: ['案', '数量', '単価'] } },
+      ],
     },
   ],
 });

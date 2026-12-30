@@ -80,6 +80,7 @@ function setup() {
   const notes = new MemoryNoteRepository(users);
   /** 秘密情報を調べた本文。調べた順 */
   const scans: string[] = [];
+  const rendered: string[] = [];
   const app = createApp({
     notes,
     attachments: new MemoryAttachmentRepository([], users.storageCleanups),
@@ -127,6 +128,7 @@ function setup() {
     // 抜粋は見出しでない最初の行、リンクのまわりは最初の見出しと、リンクを書いた最初の行とする（変換そのものは markdown のテストで確かめる）
     markdown: {
       render: async (markdown, resolve, options) => {
+        rendered.push(markdown);
         if (markdown.includes('TOO_COMPLEX')) return null;
         const distinct = (pattern: RegExp) => [
           ...new Set([...markdown.matchAll(pattern)].map((m) => m[1] ?? '')),
@@ -406,6 +408,7 @@ function setup() {
     setNow,
     runCloseIdleSessions,
     scans,
+    rendered,
   };
 }
 
@@ -4743,6 +4746,28 @@ describe('版の履歴と復元', () => {
       });
     });
 
+    it('引用元は公開時のHTMLからリンク先を除き、閲覧のたびに変換しない', async () => {
+      const { user, createPublished, request, rendered } = setup();
+      const alice = user('alice').token();
+      const bob = user('bob').token({ scopes: ['notes:read'] });
+      const hidden = await createPublished(alice, {
+        title: '控え',
+        markdown: '内容',
+        visibility: 'private',
+      });
+      const id = await createPublished(alice, { title: '手順', markdown: '[[控え]]' });
+      const published = await request(`/notes/${id}?format=html`, alice);
+      expect(((await published.json()) as { html: string }).html).toContain(hidden);
+      rendered.length = 0;
+      const response = await request(`/notes/${id}/revisions/1?render=html`, bob);
+      expect(response.status).toBe(200);
+      const { html } = (await response.json()) as { html: string };
+      expect(rendered).toEqual([]);
+      expect(html).toContain('控え');
+      expect(html).not.toContain(hidden);
+      expect(html).not.toContain('href');
+    });
+
     it('ほかの人は公開した版を読め、まだ公開していない版は、比べる版としても、ない版と同じく 404', async () => {
       const { request, user, token, id } = await withHistory();
       const bob = user('bob').token({ scopes: ['notes:read'] });
@@ -4753,6 +4778,17 @@ describe('版の履歴と復元', () => {
         aiGenerated: false,
         markdown: '一行目',
       });
+      expect(
+        await (await request(`/notes/${id}/revisions/1?render=html`, bob)).json(),
+      ).toMatchObject({
+        number: 1,
+        html: expect.stringContaining('一行目'),
+      });
+      await expectProblem(
+        await request(`/notes/${id}/revisions/2?render=html`, bob),
+        404,
+        'NOT_FOUND',
+      );
       await expectProblem(await request(`/notes/${id}/revisions/2`, bob), 404, 'NOT_FOUND');
       await expectProblem(await request(`/notes/${id}/revisions/1?diff=3`, bob), 404, 'NOT_FOUND');
       await expectProblem(await request(`/notes/${id}/revisions/9`, token), 404, 'NOT_FOUND');
