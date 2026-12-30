@@ -1,9 +1,9 @@
-import { contentsRead, PDF, published, upload } from './awkward-data.ts';
+import { PDF, published, upload, waitForAttachmentRead } from './awkward-data.ts';
 import { expect, test, unique } from './people.ts';
 
 test('2 ページ目でも印刷前に表紙だけと分かり、元の資料を選べる', async ({ writer }) => {
   const pdf = await upload(writer, '発表.pdf', 'application/pdf', PDF);
-  await contentsRead(writer, [pdf]);
+  await waitForAttachmentRead(writer, [pdf]);
   const id = await published(writer, { title: unique('発表'), markdown: `![発表](${pdf.url})` });
   await writer.goto(`/notes/${id}`);
   const slides = writer.getByRole('group', { name: '発表.pdf' });
