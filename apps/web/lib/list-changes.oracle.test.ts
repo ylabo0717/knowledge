@@ -2,7 +2,7 @@ import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { wordsIn } from '../i18n/testing';
 import { sameBookOrder } from './books';
 import { changedTags } from './revision-diff';
-import { searchRetries } from './search-display';
+import { digitCount, searchRetries } from './search-display';
 import { createSharedToggles } from './shared-toggles';
 
 const t = { text: wordsIn('SearchDisplay'), condition: wordsIn('SearchConditions') };
@@ -186,6 +186,164 @@ oracleProperty({
       history: { enumerated: 'undefined/falseなし' },
       law: '別タブとの照合',
       corrupt: (trace) => trace.map((o) => ({ ...o, value: [false, true, false, false] })),
+    },
+  ],
+});
+
+const widths = [
+  ['１６２０００', '162000'],
+  ['０', '0'],
+  ['００1２', '0012'],
+  ['1234', null],
+  ['１,２３４', null],
+  ['１ ２', null],
+  ['v１', null],
+  ['１２_A', null],
+  ['１２円', null],
+  ['ｶﾅ', null],
+  ['', null],
+] as const;
+
+oracleProperty({
+  id: 'digit-retry',
+  owns: ['lib/search-display.ts#widthRetry', 'lib/search-display.ts#searchRetries'],
+  law: {
+    statement: '半角にする数字だけの候補を、検索条件を変えずに1件だけ数える。品番などは数えない。',
+    authority: 'Issue #354 Q13',
+    limits:
+      '数字の混在、記号、カナ、空文字、4つの照合方法とブックマーク。実際の閲覧権限はAPIと実画面で調べる。',
+  },
+  histories: widths.flatMap(([q, expected]) =>
+    (['literal', 'all', 'hybrid', 'partial'] as const).flatMap((match) =>
+      (['all', 'bookmarks'] as const).map((scope) => ({ q, expected, match, scope })),
+    ),
+  ),
+  label: ({ q, match, scope }) => [q, match, scope].join('/'),
+  model: ({ expected, match, scope }) =>
+    expected === null
+      ? []
+      : [
+          [
+            expected,
+            match,
+            scope,
+            '料金',
+            'hide',
+            'taro',
+            '7d',
+            'relevance',
+            'withAttachments',
+            null,
+            expected,
+          ],
+        ],
+  driver: ({ q, match, scope }, observe) => {
+    try {
+      const links = searchRetries(
+        {
+          q,
+          match,
+          scope,
+          sort: 'relevance',
+          target: 'withAttachments',
+          tag: '料金',
+          aiGenerated: 'hide',
+          author: 'taro',
+          period: '7d',
+          cursor: 'later',
+        },
+        t,
+        true,
+      );
+      observe(
+        '再検索',
+        links.flatMap(({ countQuery: c, path }) =>
+          c
+            ? [
+                [
+                  c.q,
+                  c.match,
+                  c.scope,
+                  c.tag,
+                  c.aiGenerated,
+                  c.author,
+                  c.period,
+                  c.sort,
+                  c.target,
+                  c.cursor ?? null,
+                  new URL(path, 'https://example.org').searchParams.get('q'),
+                ],
+              ]
+            : [],
+        ),
+      );
+    } catch (error) {
+      observe('再検索', String(error));
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('再検索', '同じ条件の数字', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '先頭の0を落とす',
+      history: { enumerated: '００1２/all/bookmarks' },
+      law: '同じ条件の数字',
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: [] })),
+    },
+  ],
+});
+
+const counts = [
+  [0, null, '（ノート 0 件）'],
+  [1, null, '（ノート 1 件）'],
+  [20, null, '（ノート 20 件）'],
+  [20, 'next', '（ノート 20 件以上）'],
+  [1, 'next', '（ノート 1 件以上）'],
+  [0, 'next', ''],
+] as const;
+oracleProperty({
+  id: 'digit-retry-count',
+  owns: ['lib/search-display.ts#digitCount'],
+  law: {
+    statement: '読み切れば件数、続きがあれば確認できた下限だけを示す。件数不明を0件と表示しない。',
+    authority: 'Issue #354 Q13',
+    limits: '先頭ページ0・1・20件と続き、通信・添付検索・意味検索の一時的な失敗。',
+  },
+  histories: counts.flatMap(([size, nextCursor, label]) =>
+    (['ok', 'failed', 'attachment', 'temporary', 'notConfigured'] as const).map((status) => ({
+      size,
+      nextCursor,
+      label,
+      status,
+    })),
+  ),
+  label: ({ size, nextCursor, status }) => [size, nextCursor, status].join('/'),
+  model: ({ status, label }) => (status === 'ok' || status === 'notConfigured' ? label : ''),
+  driver: ({ size, nextCursor, status }, observe) => {
+    try {
+      const result =
+        status === 'failed'
+          ? null
+          : {
+              results: Array.from({ length: size }),
+              nextCursor,
+              attachmentSearch:
+                status === 'attachment' ? ('failed' as const) : ('searched' as const),
+              semanticReason:
+                status === 'temporary' || status === 'notConfigured' ? status : undefined,
+            };
+      observe('表示', digitCount(result, wordsIn('Search')));
+    } catch (error) {
+      observe('表示', String(error));
+    }
+  },
+  check: (_, trace, expected) => differs('表示', '件数の確かさ', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '途中の件数を総数とする',
+      history: { enumerated: '20/next/ok' },
+      law: '件数の確かさ',
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: '（ノート 20 件）' })),
     },
   ],
 });
