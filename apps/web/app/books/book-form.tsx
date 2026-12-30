@@ -38,7 +38,7 @@ import { UnsavedMark } from '../../lib/unsaved-mark';
 import { useNoteWords } from '../../lib/use-note-words';
 import { ClientForm } from '../client-form';
 import { Failure } from '../failure-message';
-import { NoteFinder } from '../note-finder';
+import { NoteFinder, numberedTitle } from '../note-finder';
 import { EmojiPicker } from '../notes/emoji-picker';
 import { actions, hint, linkButton } from '../styles';
 import { BookRows } from './book-rows';
@@ -98,7 +98,7 @@ export function BookForm({
 
   function titleOf(row: BookRow) {
     if (row.kind === 'heading') return row.title.trim() || t('headingUntitled');
-    return row.note === null ? t('unreadable') : displayTitle(row.note.title);
+    return row.note === null ? t('unreadable') : numberedTitle(row.note, displayTitle);
   }
 
   /** 保存を待つ間の画面の移動。待っていなければ null */
@@ -125,7 +125,7 @@ export function BookForm({
   const add = (note: SearchResult) =>
     changeRows(
       [...rows, { kind: 'note', id: note.id, note }],
-      t('added', { title: displayTitle(note.title) }),
+      t('added', { title: numberedTitle(note, displayTitle) }),
     );
 
   const focusHeading = (id: string) =>
@@ -171,7 +171,7 @@ export function BookForm({
       setPending(false);
       setError(
         stale
-          ? t('noteChanged', { title: displayTitle(stale.title) })
+          ? t('noteChanged', { title: numberedTitle(stale, displayTitle) })
           : requestFailure(readError, t('noteCheckFailed'), errorText).message,
       );
       return;

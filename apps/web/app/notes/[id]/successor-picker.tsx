@@ -5,32 +5,34 @@ import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { XIcon } from '../../../components/ui/icons';
-import { browserApi } from '../../../lib/api';
+import { browserApi, type SearchResult } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { focusStays } from '../../../lib/focus-stays';
 import { latestOnly } from '../../../lib/latest-only';
 import { type SuccessorChoice, saveSuccessor } from '../../../lib/successor';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { Failure } from '../../failure-message';
-import { NoteFinder } from '../../note-finder';
+import { NoteFinder, numberedTitle, SelectionLink } from '../../note-finder';
 import { hint } from '../../styles';
 
 /**
  * 持ち主が、「この情報は古い」としたノートに、代わりに読む新しいノートを選ぶ欄と、選んだものを外すボタン。
- * 選ぶとすぐ保存し、画面を読み直して知らせの中のリンクを合わせる
+ * 候補を確認してリンクを確定すると保存し、画面を読み直して知らせの中のリンクを合わせる
  */
 export function SuccessorPicker({ id, successorId }: { id: string; successorId: string | null }) {
   const t = useTranslations('Successor');
-  const { displayTitle } = useNoteWords();
+  const { displayTitle, authorName } = useNoteWords();
   const errorMessage = useApiErrorMessage();
   const router = useRouter();
   const box = useRef<HTMLDivElement>(null);
   const [save] = useState(() =>
     latestOnly((choice: SuccessorChoice) => saveSuccessor(browserApi.notes, id, choice)),
   );
+  const [candidate, setCandidate] = useState<SearchResult | null>(null);
   const [result, setResult] = useState<{ done: string } | { error: string } | null>(null);
 
   const change = async (next: SuccessorChoice) => {
+    setCandidate(null);
     const stays = focusStays();
     setResult(null);
     const saved = await save(next);
@@ -70,8 +72,10 @@ export function SuccessorPicker({ id, successorId }: { id: string; successorId: 
             label={t('label')}
             placeholder={t('placeholder')}
             excluded={new Set([id, successorId ?? id])}
-            onChoose={change}
-            confirmText={(title) => t('agent', { title })}
+            onChoose={(note) => {
+              setResult(null);
+              setCandidate(note);
+            }}
           />
         </div>
         {successorId !== null && (
@@ -83,6 +87,31 @@ export function SuccessorPicker({ id, successorId }: { id: string; successorId: 
         )}
       </div>
       <p className={`${hint} m-0`}>{t('guide')}</p>
+      {candidate && (
+        <div className="grid min-w-0 gap-2 wrap-anywhere">
+          <p className="m-0">
+            <SelectionLink note={candidate} title={numberedTitle(candidate, displayTitle)} />{' '}
+            {authorName(candidate.author)}
+          </p>
+          <p className="m-0 text-meta">{candidate.excerpt}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              onClick={() => change(candidate)}
+              data-agent-confirm={t('agent', { title: numberedTitle(candidate, displayTitle) })}
+            >
+              {t('apply')}
+            </Button>
+            <Button
+              onClick={() => {
+                setCandidate(null);
+                box.current?.querySelector('input')?.focus();
+              }}
+            >
+              {t('cancel')}
+            </Button>
+          </div>
+        </div>
+      )}
       <p role="status" className="m-0 empty:hidden">
         {result && 'done' in result ? result.done : ''}
       </p>

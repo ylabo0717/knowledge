@@ -96,7 +96,7 @@ export function bookSections<T extends { id: string }>({
 /** 本の編集画面で並べるノート */
 export type BookRowNote = Pick<
   NoteSummary,
-  'id' | 'title' | 'author' | 'visibility' | 'status' | 'updatedAt'
+  'id' | 'number' | 'title' | 'author' | 'visibility' | 'status' | 'updatedAt'
 > & { revision?: number };
 
 /** 本の編集画面で並べる 1 件。note が null なら、入れたあとに読めなくなったノート。見出しの id は、行を見分けるための画面だけの鍵 */

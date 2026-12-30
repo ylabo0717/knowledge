@@ -14,8 +14,10 @@ import {
 import { browserApi, type SearchResult } from '../lib/api';
 import { suggestionMatch } from '../lib/header-search';
 import { DEFAULT_NOTE_EMOJI } from '../lib/note-emoji';
+import { revisionPagePath } from '../lib/revision-display';
 import { useNoteWords } from '../lib/use-note-words';
 import { OutdatedMark } from './outdated-mark';
+import { textLink } from './styles';
 
 /** 候補の 1 件。value は送る ID、label は欄が読み上げる名前 */
 interface Candidate {
@@ -29,20 +31,17 @@ const SEARCH_LIMIT = 20;
 
 /**
  * ノートを検索して選ぶ欄。選ぶと onChoose を呼び、続けて探せるよう打った文字を消す。もう選んだノートなど（excluded）は候補に出さない。
- * 選ぶとすぐほかの人に見えるものが変わる画面では、候補を選ぶ AI エージェントに確かめる文（confirmText）を渡す
  */
 export function NoteFinder({
   label,
   placeholder,
   excluded,
   onChoose,
-  confirmText,
 }: {
   label: string;
   placeholder: string;
   excluded: ReadonlySet<string>;
   onChoose: (note: SearchResult) => void;
-  confirmText?: (title: string) => string;
 }) {
   const t = useTranslations('NoteFinder');
   const { displayTitle, authorName } = useNoteWords();
@@ -60,7 +59,7 @@ export function NoteFinder({
         if (selectable.length > 0) {
           return selectable.map((note) => ({
             value: note.id,
-            label: displayTitle(note.title),
+            label: numberedTitle(note, displayTitle),
             note,
           }));
         }
@@ -116,12 +115,7 @@ export function NoteFinder({
           <ComboboxList>
             {(state) =>
               (state.items as Candidate[]).map(({ value, label, note }) => (
-                <ComboboxItem
-                  key={value}
-                  value={value}
-                  label={label}
-                  data-agent-confirm={confirmText?.(label)}
-                >
+                <ComboboxItem key={value} value={value} label={label}>
                   <span aria-hidden="true">{note.emoji ?? DEFAULT_NOTE_EMOJI}</span>
                   <span className="grid min-w-0">
                     <span className="truncate">{label}</span>
@@ -130,6 +124,7 @@ export function NoteFinder({
                       <OutdatedMark status={note.status} />{' '}
                       <span className="truncate">{authorName(note.author)}</span>
                     </span>
+                    <span className="line-clamp-2 wrap-anywhere text-meta">{note.excerpt}</span>
                   </span>
                 </ComboboxItem>
               ))
@@ -138,5 +133,38 @@ export function NoteFinder({
         </ComboboxContent>
       </Combobox>
     </div>
+  );
+}
+
+export function numberedTitle(
+  note: Pick<SearchResult, 'number' | 'title'>,
+  displayTitle: (title: string) => string,
+) {
+  return `#${note.number} ${displayTitle(note.title)}`;
+}
+
+/** 新たに選んだノートでは検索時の版を、保存済みの章では本が参照する最新版を開く。 */
+export function SelectionLink({
+  note,
+  title,
+}: {
+  note: { id: string; revision?: number };
+  title: string;
+}) {
+  const t = useTranslations('NoteFinder');
+  const href =
+    note.revision === undefined
+      ? `/notes/${encodeURIComponent(note.id)}`
+      : revisionPagePath(note.id, note.revision, 'full');
+  return (
+    <a
+      className={textLink}
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={t('open', { title })}
+    >
+      {title}
+    </a>
   );
 }

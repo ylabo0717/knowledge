@@ -9,7 +9,7 @@ Open **Books** from the menu and select **Create a book**.
 ![New book form showing the title, note search, visibility, and Save](/manual/en/books-new.png)
 
 1. Enter a title.
-2. Search for a note and select it from the suggestions. Notes appear in the order you add them. You can rearrange them later.
+2. Search for a note and select it from the suggestions. If titles match, compare the note numbers (#) and excerpts. Select an added note’s title to check its contents in a new tab. You can reorder the notes before saving.
 3. Choose **Public** to let others read the book. The default is **Private**, so only you can read it.
 4. Select **Save**.
 

@@ -15,6 +15,7 @@ import {
 import { Input } from '../../components/ui/input';
 import { type BookRow, type BookRowNote, moved } from '../../lib/books';
 import { useNoteWords } from '../../lib/use-note-words';
+import { SelectionLink } from '../note-finder';
 import { OutdatedMark } from '../outdated-mark';
 import { badge, hint, noteMeta } from '../styles';
 
@@ -205,7 +206,9 @@ function NoteCell({
         {position}
       </span>
       <div className="min-w-32 flex-1">
-        <p className="m-0 wrap-anywhere font-semibold">{title}</p>
+        <p className="m-0 wrap-anywhere font-semibold">
+          {note === null ? title : <SelectionLink note={note} title={title} />}
+        </p>
         {note === null ? (
           <p className={`${hint} m-0`}>{t('unreadableGuide')}</p>
         ) : (

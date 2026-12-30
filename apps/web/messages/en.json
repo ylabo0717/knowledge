@@ -685,6 +685,7 @@
     "unsettled": "Couldn't confirm whether the book was saved. Check your connection and save again."
   },
   "NoteFinder": {
+    "open": "Open {title} in a new tab",
     "searching": "Searching…",
     "searchFailed": "Couldn't load notes. Check your connection and type again.",
     "found": "{count, plural, one {# match} other {# matches}}",
@@ -1062,7 +1063,9 @@
     "republished": "The note changed, so the link was left unchanged. Review the new content and choose again. “{title}” {excerpt}",
     "label": "Note to read instead",
     "placeholder": "Search for the newer note",
-    "guide": "A link to the note you choose is shown here. It's not shown to people who can't read that note.",
+    "guide": "Select a suggestion, then open its title in a new tab to check the text. Select “Show link” to show the link to people who can read the note.",
+    "apply": "Show link",
+    "cancel": "Cancel",
     "agent": "Tell readers of this note to read “{title}” instead",
     "chosen": "Added a link to “{title}”",
     "failed": "Couldn't change the link. Try again.",
