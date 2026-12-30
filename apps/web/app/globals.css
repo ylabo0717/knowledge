@@ -1173,6 +1173,7 @@
     font-size: var(--text-meta);
   }
 
+  .note-body .embed-label,
   .note-body .embed-name {
     overflow-wrap: anywhere;
   }

@@ -18,9 +18,17 @@ export function Video({ frame }: { frame: HTMLElement }) {
     };
     // この部品が動き出す前に、読めるかが決まっていることがある
     check();
+    const pauseOthers = () => {
+      if (video.paused) return;
+      for (const other of document.querySelectorAll<HTMLVideoElement>('.video-embed video')) {
+        if (other !== video && !other.paused) other.pause();
+      }
+    };
+    video.addEventListener('play', pauseOthers);
     video.addEventListener('error', check);
     video.addEventListener('loadedmetadata', check);
     return () => {
+      video.removeEventListener('play', pauseOthers);
       video.removeEventListener('error', check);
       video.removeEventListener('loadedmetadata', check);
     };
