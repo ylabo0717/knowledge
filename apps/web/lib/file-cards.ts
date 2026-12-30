@@ -228,7 +228,11 @@ function slides(
     `<div ${embedAttributes('slides', href)} role="group" aria-label="${name}" data-pdf="${escapeHtml(pages.pdfUrl)}" data-pages="${pages.pageCount}">` +
     `<div class="slides-stage" style="aspect-ratio:${width}/${height}" tabindex="-1">` +
     `<img class="slides-cover" src="${escapeHtml(pages.coverUrl)}" alt="" width="${width}" height="${height}" loading="lazy"></div>` +
-    `<div class="slides-controls"></div>${embedMeta(file, pagesFacts(file, pages, t), t, locale, { label })}</div>`
+    `<div class="slides-controls"></div>${embedMeta(file, pagesFacts(file, pages, t), t, locale, { label })}` +
+    (pages.pageCount > 1
+      ? `<p class="embed-meta print:hidden" lang="${locale}">${escapeHtml(t('slides.print'))}</p>`
+      : '') +
+    '</div>'
   );
 }
 

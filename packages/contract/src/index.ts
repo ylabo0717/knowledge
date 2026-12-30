@@ -488,6 +488,8 @@ export const ownNote = noteDraft
   .extend({
     /** 自分が持ち主で共同編集者がいるときだけ、下書きを開く前に共有先を確認できるようにする。 */
     coEditors: noteDraft.shape.coEditors.optional(),
+    /** 持ち主の「今日のメモ」だけに付ける日本時間の日付。 */
+    dailyDate: dayInput.optional(),
     inherited: z.boolean().optional(),
     provisionalTitle: draftItem.shape.provisionalTitle,
     /**
@@ -6802,7 +6804,7 @@ export const ownNotesZip = sessionOnly
     method: 'POST',
     path: '/me/notes.zip',
     summary: '自分のノートと添付ファイルの書き出し（ZIP）',
-    description: `ログインのセッションで、本人が所有するノートの最後に保存した下書きを書き出す。公開範囲を問わず未公開のノートも含み、ゴミ箱と他人のノートは除く。フォームで mode=all なら全部、mode=selected なら id を選んだ数だけ繰り返す（1〜${OWN_EXPORT_SELECTION_MAX} 件、重複不可）。version を id と同じ順に同じ数だけ渡すと、下書きが変わったときは 409。対象外のものがあれば 404。README.md の draft_version は下書きのバージョン、published_revision は公開中の版、publication_state は未公開（unpublished）、公開版と一致（published）、未公開の変更あり（changed）。ノートごとにフォルダーを分け、README.md と読める添付ファイルを入れる。書き出しを監査ログに残す`,
+    description: `ログインのセッションで、本人が所有するノートの最後に保存した下書きを書き出す。公開範囲を問わず未公開のノートも含み、ゴミ箱と他人のノートは除く。フォームで mode=all なら全部、mode=selected なら id を選んだ数だけ繰り返す（1〜${OWN_EXPORT_SELECTION_MAX} 件、重複不可）。version を id と同じ順に同じ数だけ渡すと、下書きが変わったときは 409。対象外のものがあれば 404。README.md の draft_version は下書きのバージョン、published_revision は公開中の版、publication_state は未公開（unpublished）、公開版と一致（published）、未公開の変更あり（changed）。ノートごとにフォルダーを分け、README.md と読める添付ファイルを入れる。2件以上でファイル数の上限に空きがある場合は、ノートのIDと相対パスを対応づけた index.md を付ける。書き出しを監査ログに残す`,
     tags: ['me'],
   })
   .errors({

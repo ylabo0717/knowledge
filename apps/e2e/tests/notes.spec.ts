@@ -820,9 +820,11 @@ test('本文の画像を切り抜いてモザイクを付けると、その画�
     await writer.mouse.down();
     await writer.mouse.move(box.x + to[0] * box.width, box.y + to[1] * box.height, { steps: 3 });
     await writer.mouse.up();
+    return box;
   };
-  await draw('モザイク', [0.1, 0.1], [0.6, 0.4]);
+  const before = await draw('モザイク', [0.1, 0.1], [0.6, 0.4]);
   await expect(dialog.getByText('モザイクがかかるのは、編集した画像だけです')).toBeVisible();
+  expect(await image.boundingBox()).toEqual(before);
   await draw('モザイク', [0.5, 0.5], [0.7, 0.8]);
   await dialog.getByRole('button', { name: '原寸で確認' }).click();
   const frame = dialog.getByRole('region', { name: '原寸で確認' });

@@ -14,6 +14,8 @@ You can add co-editors to **Public** notes and notes shared with **Specific peop
 
 When you add co-editors, their names appear in **My notes** and in the editor. If you share **Today's note (JST)**, you can also see their names before opening it. To write about something else without sharing it with those co-editors, select **Start a separate draft for myself**.
 
+When you rename a daily note, **My notes** still shows its date. Choose a **Daily note date (Japan time)** and select **Search** to see only that day’s note.
+
 ## Read a draft
 
 Open the note from the notification and select **Read draft**. The other person can keep editing while you read. Close and reopen the draft to see their latest changes.

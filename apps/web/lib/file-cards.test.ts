@@ -310,6 +310,17 @@ describe('埋め込みの印', () => {
   const fill = (html: string, ...files: AttachmentDetail[]) =>
     fillFileCards(html, new Map(files.map((file) => [file.id, file])), t, 'ja');
 
+  it('1 ページの資料にはほかのページを印刷する案内を出さない', () => {
+    const file = pdf(a);
+    if (file.content?.status !== 'read' || !file.content.pdf) throw new Error('PDF が必要');
+    const html = fill(embed(a), {
+      ...file,
+      content: { ...file.content, pdf: { ...file.content.pdf, pageCount: 1 } },
+    });
+    expect(html).toContain('1 ページ');
+    expect(html).not.toContain('ほかのページを印刷');
+  });
+
   it('読み終えた PDF は、1 ページ目の縦横で場所を空けたスライドの枠にする。名前は逃がす', () => {
     expect(fill(embed(a, '資料 &#x3C;案>.pdf'), pdf(a))).toBe(
       `<div class="file-embed slides" data-src="${pathOf(a)}" role="group" aria-label="資料 &lt;案&gt;.pdf" data-pdf="${pathOf(a)}" data-pages="12">` +
@@ -317,7 +328,8 @@ describe('埋め込みの印', () => {
         `<img class="slides-cover" src="${pathOf(a)}?variant=cover" alt="" width="480" height="679" loading="lazy"></div>` +
         '<div class="slides-controls"></div>' +
         '<p class="embed-meta"><span class="embed-name">資料 &lt;案&gt;.pdf</span><span lang="ja">PDF · 12 ページ · 1.5 MB</span>' +
-        `<a href="/attachments/${a}" lang="ja">大きく表示</a><a href="${pathOf(a)}" download lang="ja">ダウンロード</a></p></div>`,
+        `<a href="/attachments/${a}" lang="ja">大きく表示</a><a href="${pathOf(a)}" download lang="ja">ダウンロード</a></p>` +
+        '<p class="embed-meta print:hidden" lang="ja">ノートを印刷すると、資料の表紙だけが載ります。ほかのページを印刷するには、資料をダウンロードしてページを指定してください。</p></div>',
     );
   });
 

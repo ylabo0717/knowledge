@@ -626,6 +626,7 @@
     "end": "これより前に更新された本はありません。"
   },
   "BookItem": {
+    "updated": "本の情報と目次の更新",
     "notes": "{count} 件のノート"
   },
   "Book": {
@@ -634,7 +635,8 @@
     "missing": "{total} 件中 {count} 件のノートを読めません。編集画面の {positions} 番目です。",
     "checkOrder": "編集画面で確認する",
     "all": "本の一覧",
-    "updated": "{at} 更新",
+    "updated": "本の情報と目次の更新 {at}",
+    "noteUpdated": "ノートの更新",
     "contents": "目次",
     "empty": "現在表示できるノートはありません。",
     "emptyMine": "この本には、まだノートがありません。「編集する」からノートを追加すると、ここに並びます。",
@@ -1377,6 +1379,7 @@
     "inlineFile": "（{size} · {action}）",
     "viewLarger": "大きく表示",
     "slides": {
+      "print": "ノートを印刷すると、資料の表紙だけが載ります。ほかのページを印刷するには、資料をダウンロードしてページを指定してください。",
       "previous": "前へ",
       "next": "次へ",
       "page": "{number} / {pageCount} ページ",
@@ -2071,6 +2074,9 @@
     "download": "ダウンロード"
   },
   "OwnNotes": {
+    "dailyFilter": "メモの日付（日本時間）",
+    "dailyLabel": "今日のメモ {date}",
+    "clearDaily": "日付を外す",
     "pinScope": "ピン留めは自分の一覧だけに反映されます。読者へのおすすめはノートの「まず読んでほしい」で選びます。",
     "title": "自分のノート",
     "back": "自分のノートの一覧へ",
