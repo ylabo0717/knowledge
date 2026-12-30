@@ -35,6 +35,8 @@ When you select **Move to trash**, the note goes to the trash and others can no 
 
 ![Restore and Permanently delete options in the trash](/manual/en/edit-and-delete-trash.png)
 
+Moving a daily note to the trash frees up its date. If the original date appears, select the checkbox next to it before you select **Restore** to restore it as your daily note. If another note already has that date, leave the checkbox cleared to restore the old note as a regular note.
+
 1. Select **Restore**. If a confirmation dialog appears, check who can read the note and select **Restore** again. Existing links and bookmarks work again immediately.
 2. Select **Permanently delete** to delete the note immediately. You can't undo this action.
 

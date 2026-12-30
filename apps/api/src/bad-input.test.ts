@@ -510,7 +510,13 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
   for (const title of ['検索の下書き 1', '検索の下書き 2']) {
     await call(alice.headers, 'POST /notes', { title, markdown: '本文' });
   }
-  const trashed = await call(alice.headers, 'POST /notes', { title: 'ゴミ箱', markdown: '本文' });
+  // 日付を指定する復元が成功するのは、元のメモと同じ日だけ。
+  const dailyDate = '2026-12-01';
+  const trashed = await call(alice.headers, 'POST /notes', {
+    title: 'ゴミ箱',
+    markdown: '本文',
+    dailyDate,
+  });
   await call(alice.headers, `DELETE /notes/${trashed.id}`);
 
   /** 読める人を足せる、指定した人だけのノート */
@@ -712,7 +718,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
       base: semanticSearchSettings,
     },
     'POST /admin/settings/semantic-search/check': { settings: semanticSearchSettings },
-    'POST /notes/{id}/restore': { id: trashed.id },
+    'POST /notes/{id}/restore': { id: trashed.id, dailyDate },
     'DELETE /trash/{id}': { id: trashed.id },
     'PUT /notes/{id}/readers/{handle}': { id: limited.id, publishedRevision: null },
     'DELETE /notes/{id}/readers/{handle}': { id: limited.id },

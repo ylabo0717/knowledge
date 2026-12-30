@@ -15,6 +15,7 @@ import {
   AlertDialogTrigger,
 } from '../../components/ui/alert-dialog';
 import { Button } from '../../components/ui/button';
+import { Checkbox } from '../../components/ui/checkbox';
 import { TrashIcon, UndoIcon, XIcon } from '../../components/ui/icons';
 import { browserApi, type TrashedNote } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
@@ -136,6 +137,7 @@ function TrashItem({
   const { audience, people } = publicationAudience(note);
   const editors = note.coEditors.filter((person) => !person.disabled);
   const confirm = needsRestoreConfirmation(note);
+  const [daily, setDaily] = useState(false);
   const label = {
     'aria-label': t('restoreNote', { title }),
     'aria-describedby': `identity-${note.id}`,
@@ -155,7 +157,12 @@ function TrashItem({
     onRestore();
     setPending(true);
     setError(null);
-    const result = await safe(browserApi.notes.restore({ params: { id: note.id }, body: {} }));
+    const result = await safe(
+      browserApi.notes.restore({
+        params: { id: note.id },
+        body: daily ? { dailyDate: note.dailyDate } : {},
+      }),
+    );
     if (result.error === null) {
       rememberLeftTrash(note.id);
       onDone('restore');
@@ -214,6 +221,11 @@ function TrashItem({
             })}
           </span>
         </div>
+        {note.dailyDate && (
+          <Checkbox checked={daily} disabled={pending} onCheckedChange={setDaily}>
+            {t('daily', { date: note.dailyDate })}
+          </Checkbox>
+        )}
         {error && <Failure className="mt-1 mb-0">{error}</Failure>}
       </div>
       {/* 元に戻せない「完全に削除」は、枠のない弱い見た目にして「戻す」のあとに置く。狭い画面では左右の端に離す */}

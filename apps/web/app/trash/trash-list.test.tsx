@@ -8,7 +8,7 @@ import { WithMessages } from '../../i18n/testing';
 
 /** 戻す要求と完全に消す要求。テストが置き換えて、返す順と失敗を決める */
 const api = vi.hoisted(() => ({
-  restore: async (_id: string): Promise<unknown> => ({}),
+  restore: async (_id: string, _body: { dailyDate?: string }): Promise<unknown> => ({}),
   purge: async (_id: string): Promise<unknown> => ({}),
 }));
 const refresh = vi.hoisted(() => vi.fn());
@@ -16,7 +16,8 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 vi.mock('../../lib/api', () => ({
   browserApi: {
     notes: {
-      restore: ({ params }: { params: { id: string } }) => api.restore(params.id),
+      restore: ({ params, body }: { params: { id: string }; body: { dailyDate?: string } }) =>
+        api.restore(params.id, body),
       purge: ({ id }: { id: string }) => api.purge(id),
     },
   },
@@ -125,7 +126,7 @@ it('指定した読者を確認してキャンセルでき、確かめて戻し�
   expect(titles()).toEqual(['手順']);
   await restore('手順');
   await press('戻す');
-  expect(send).toHaveBeenCalledExactlyOnceWith('手順');
+  expect(send).toHaveBeenCalledExactlyOnceWith('手順', {});
   expect(titles()).toEqual([]);
 });
 
@@ -294,3 +295,43 @@ it('戻すか消したら画面を読み直し、一覧から外れたあとも�
   expect(titles()).toEqual(['c']);
   expect(document.querySelectorAll('[role=status] p')).toHaveLength(2);
 });
+
+for (const publishedRevision of [null, 1]) {
+  it(`${publishedRevision === null ? '下書き' : '公開済み'}の日付を指定して復元し、競合後に指定を外して再試行する`, async () => {
+    const dailyDate = '2026-12-22';
+    const sent = vi
+      .fn()
+      .mockRejectedValueOnce(new ORPCError('DAILY_CONFLICT', { defined: true, status: 409 }))
+      .mockResolvedValue({});
+    api.restore = sent;
+    await act(async () =>
+      root.render(
+        <WithMessages>
+          <TrashList notes={[note('普通'), { ...note('訪問'), dailyDate, publishedRevision }]} />
+        </WithMessages>,
+      ),
+    );
+    const choices = document.querySelectorAll<HTMLElement>('[role=checkbox]');
+    expect(choices).toHaveLength(1);
+    const choice = choices[0];
+    expect(choice?.getAttribute('aria-checked')).toBe('false');
+    const submit = async (count: number) => {
+      await act(async () => choice?.click());
+      await restore('訪問');
+      if (publishedRevision !== null) {
+        expect(sent).toHaveBeenCalledTimes(count);
+        await press('戻す');
+      }
+    };
+    await submit(0);
+    expect(sent).toHaveBeenCalledExactlyOnceWith('訪問', { dailyDate });
+    expect(document.body.textContent).toContain('日付を指定せずに');
+    expect(choice?.getAttribute('aria-checked')).toBe('true');
+    await submit(1);
+    expect(sent.mock.calls).toEqual([
+      ['訪問', { dailyDate }],
+      ['訪問', {}],
+    ]);
+    expect(titles()).toEqual(['普通']);
+  });
+}
