@@ -333,24 +333,10 @@ export function describeNoteViewRepository(
 
         const readersOn = async (today: string) =>
           (await f.repository.noteTotals([n], today)).totals.get(n);
-        expect(await readersOn(day)).toEqual({
-          readers: 2,
-          readersToday: 1,
-          views: 4,
-          aiReferences: 1,
-        });
-        expect(await readersOn(nextDay)).toEqual({
-          readers: 2,
-          readersToday: 1,
-          views: 4,
-          aiReferences: 1,
-        });
-        expect(await readersOn(lastDay)).toEqual({
-          readers: 2,
-          readersToday: 0,
-          views: 4,
-          aiReferences: 1,
-        });
+        const sums = { readers: 2, views: 4, aiReferences: 1 };
+        expect(await readersOn(day)).toEqual({ ...sums, readersToday: 1 });
+        expect(await readersOn(nextDay)).toEqual({ ...sums, readersToday: 1 });
+        expect(await readersOn(lastDay)).toEqual({ ...sums, readersToday: 0 });
       });
 
       it('noteTotals の閲覧回数は、画面で読むたびに 1 回と数える。人数とトークンでの取得の数は、同じ日に何度読んでも変わらない', async () => {

@@ -127,13 +127,8 @@ export function ownNotesRouter(deps: AppDeps) {
         );
         return {
           notes: page.items.map((item) =>
-            // 読まれた数は持ち主だけに見せる
-            toOwnNoteOutput(
-              item,
-              item.owner === null
-                ? (views.get(item.draft.id) ?? { readers: 0, views: 0 })
-                : { readers: null, views: null },
-            ),
+            // 読まれた数は持ち主だけに見せる。上で数えたのは、自分が持ち主のノートだけ
+            toOwnNoteOutput(item, views.get(item.draft.id) ?? { readers: null, views: null }),
           ),
           nextCursor: page.next && encodeOwnNotesCursor(page.next),
           highlights: highlightsOf(search),

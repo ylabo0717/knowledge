@@ -215,13 +215,14 @@ export async function getNoteInsight(
   return (await noteNumbers(deps, viewer.userId, [draft.id])).numbersOf(draft.id);
 }
 
-/** ノートごとの、これまでに読まれた数。読まれていないノートは含めない。本人のノートの ID だけを渡す */
+/** ノートごとの、これまでに読まれた数。読まれていないノートは 0。本人のノートの ID だけを渡す */
 export async function countNoteViews(
   deps: Pick<InsightsDeps, 'views' | 'clock'>,
   ids: string[],
 ): Promise<Map<string, NoteViewTotals>> {
   if (ids.length === 0) return new Map();
-  return (await deps.views.noteTotals(ids, tokyoDay(deps.clock.now()))).totals;
+  const { totals } = await deps.views.noteTotals(ids, tokyoDay(deps.clock.now()));
+  return new Map(ids.map((id) => [id, totals.get(id) ?? none]));
 }
 
 /** 持ち主 owner のノート ids の数をまとめて数え、集計の開始時刻と ID から引く関数を返す。集計のないノートは 0 */
