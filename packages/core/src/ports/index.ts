@@ -1093,7 +1093,7 @@ export interface NoteRepository {
   /**
    * ids のノートのうち、公開中の版があって isListedFor(ノート, readableBy) が真のものの、一覧と同じ形の見出しと、公開中の版に保存した
    * 抜粋を返す。ないノート、まだ公開していないノート、readableBy に並べないノート（他人の非公開、ゴミ箱）と、ID の形が正しくないものは
-   * 含めない。順番は決めない。内部リンクの下見と、フィードの項目の書き出しに使う
+   * 含めない。順番は決めない。内部リンクの下見、フィードの項目の書き出し、ブックマーク一覧の見出しと書き出しに使う
    */
   findLinkPreviews(ids: string[], readableBy: string): Promise<LinkPreview[]>;
   /**

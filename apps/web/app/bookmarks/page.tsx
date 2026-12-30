@@ -91,8 +91,14 @@ async function Bookmarks(updated: boolean, cursor?: string) {
         none={<EmptyState>{t('none')}</EmptyState>}
       >
         {(items) =>
-          items.map(({ note, ...progress }) => (
-            <NoteItem key={note.id} note={note} bookmarked bookmarkBookId={progress.resumeBook?.id}>
+          items.map(({ note, excerpt, ...progress }) => (
+            <NoteItem
+              key={note.id}
+              note={note}
+              bookmarked
+              bookmarkBookId={progress.resumeBook?.id}
+              bookmarkExcerpt={excerpt ?? null}
+            >
               <BookmarkReview key={progress.bookmarkedAt} id={note.id} {...progress} />
             </NoteItem>
           ))

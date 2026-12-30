@@ -20,7 +20,7 @@ export function BookmarkReview({
   reviewedRevision,
   currentRevision,
   compareFrom,
-}: Omit<BookmarkItem, 'note'> & { id: string }) {
+}: Omit<BookmarkItem, 'note' | 'excerpt'> & { id: string }) {
   const t = useTranslations('Bookmark');
   const router = useRouter();
   const [message, setMessage] = useState('');

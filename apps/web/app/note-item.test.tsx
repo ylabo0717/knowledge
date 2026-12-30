@@ -115,3 +115,18 @@ it('書いた人が古いとしたノートは、題のリンクの説明でも�
   await show(noteOf({ status: 'outdated' }));
   expect(description()).toBe('古い情報');
 });
+
+it('ブックマークでは同じ題でもリンクの名前と書き出しから会社と金額を区別できる', async () => {
+  for (const [number, bookmarkExcerpt] of [
+    [21, '甲 123円'],
+    [22, '乙 456円'],
+    [23, '丙 789円'],
+    [24, null],
+  ] as const) {
+    await show(noteOf({ number, title: '見積' }), { bookmarked: true, bookmarkExcerpt });
+    const link = document.querySelector('a[href="/notes/n-1"]');
+    expect(link?.textContent).toContain(`見積 #${number}`);
+    if (bookmarkExcerpt) expect(document.body.textContent).toContain(bookmarkExcerpt);
+    else expect(document.body.textContent).not.toContain('丙');
+  }
+});
