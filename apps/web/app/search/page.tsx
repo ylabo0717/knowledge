@@ -4,11 +4,11 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
-import type { ReactNode } from 'react';
+import { type ReactNode, Suspense } from 'react';
 import { ClientMessages } from '../../i18n/client-messages';
 import type { Words } from '../../i18n/words';
 import type { ApiClient, SearchParaphrase } from '../../lib/api';
-import { forPage, serverApi } from '../../lib/api-server';
+import { forPage, sectionForPage, serverApi } from '../../lib/api-server';
 import { booksPath } from '../../lib/books';
 import { draftSearchOf, draftsBesideResults } from '../../lib/draft-display';
 import { getNoteWords } from '../../lib/get-note-words';
@@ -28,6 +28,7 @@ import {
 import { ownNotesPath } from '../../lib/own-notes';
 import { sectionData } from '../../lib/page-failure';
 import {
+  digitCount,
   fullTextOnlyNotice,
   hybridUnsupportedText,
   paraphraseOptions,
@@ -372,6 +373,29 @@ async function FilteredNotes({
   );
 }
 
+function noteResults(
+  api: ApiClient,
+  path: string,
+  { q, match, author, tag, sort, target, period, scope, aiGenerated }: SearchQuery,
+  cursor?: string,
+) {
+  return sectionForPage(
+    path,
+    api.search({
+      q,
+      match,
+      author: author || undefined,
+      tag: tag || undefined,
+      sort,
+      target,
+      period,
+      scope,
+      aiGenerated,
+      cursor,
+    }),
+  );
+}
+
 async function SearchResults({
   query,
   cursor,
@@ -386,28 +410,12 @@ async function SearchResults({
     condition: await getTranslations('SearchConditions'),
     text: await getTranslations('SearchDisplay'),
   };
-  const { q, match, author, tag, sort, target, period, scope, aiGenerated } = query;
+  const { q, match, tag, target, scope } = query;
   const api = await serverApi();
   const path = searchPath({ ...query, cursor });
   // 取れなければ（壊れた cursor の 400 も）結果の場所に再試行を出し、言葉と絞り込みの欄はそのまま使える
   const [data, myDrafts, books, manual, names] = await Promise.all([
-    forPage(
-      path,
-      sectionData(
-        api.search({
-          q,
-          match,
-          author: author || undefined,
-          tag: tag || undefined,
-          sort,
-          target,
-          period,
-          scope,
-          aiGenerated,
-          cursor,
-        }),
-      ),
-    ),
+    noteResults(api, path, query, cursor),
     cursor === undefined ? matchingDrafts(api, path, query) : null,
     cursor === undefined ? matchingBooks(api, path, query) : null,
     cursor === undefined ? matchingManual(api, path, query) : null,
@@ -828,6 +836,11 @@ function ResultStatus({
   );
 }
 
+async function DigitCount({ query, path }: { query: SearchQuery; path: string }) {
+  const result = await noteResults(await serverApi(), path, query);
+  return digitCount(result, await getTranslations('Search'));
+}
+
 /** 一致がないときの、条件を 1 つだけ変えて探し直すリンク（lib/search-display.ts の searchRetries）。変えられる条件がなければ出さない */
 function RetryLinks({
   query,
@@ -851,6 +864,11 @@ function RetryLinks({
           <li key={retry.path} className="wrap-anywhere">
             <ListLink href={retry.path} className={actionLink}>
               {retry.label}
+              {retry.countQuery && (
+                <Suspense key={retry.path} fallback={null}>
+                  <DigitCount query={retry.countQuery} path={searchPath(query)} />
+                </Suspense>
+              )}
             </ListLink>
           </li>
         ))}
