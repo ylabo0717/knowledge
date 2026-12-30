@@ -569,7 +569,7 @@ const reaches = ({ text, at }: PlainText, fromStart: boolean, toEnd: boolean) =>
  * 切ったところには「…」を付け、書記素（組み合わせた絵文字、結合文字、サロゲートペア）の途中では切らない。
  * 長い本文でも、at の前後の切り出しに要るところだけを読む。ただし読み始めが並んだ国旗の中なら、対の組み方を決めるため、
  * 前に続く地域指示記号を並びの頭まで数える（並びの長さに比例する手間）。
- * body が、もとの本文の途中から始まるか途中で終わるときは、unread の before か after を true にする（その端も切ったところとする）
+ * body の外に、読まなかった、空白のほかの文字が残っているときは、unread の before か after を true にする（その端も切ったところとする）
  */
 function cutAround(
   body: string,
