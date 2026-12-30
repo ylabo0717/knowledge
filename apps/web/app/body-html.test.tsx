@@ -512,3 +512,12 @@ it('戻ったときは同じ資料でも大きく表示した枠だけに最後�
     history.replaceState(previous, '');
   }
 });
+
+it('プレビューでもコピーの対象を図の順番で選べる', async () => {
+  const diagram =
+    '<div class="mermaid"><svg></svg><div class="diagram-actions"><button class="diagram-copy" data-copy="image">Copy image</button></div></div>';
+  await show(diagram.repeat(3), 'en');
+  expect(
+    [...place.querySelectorAll('.diagram-copy')].map((b) => b.getAttribute('aria-label')),
+  ).toEqual(['Copy image for figure 1', 'Copy image for figure 2', 'Copy image for figure 3']);
+});

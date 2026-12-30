@@ -236,9 +236,6 @@ function addZoomButtons(body: HTMLElement, t: Words<'Figure'>, locale: Locale): 
     // コピーのボタンの並びの最後に置く（並びのない、前に公開した図は図の箱に置く）
     const actions = box.querySelector(':scope > .diagram-actions') ?? box;
     const number = index + 1;
-    for (const copy of actions.querySelectorAll(':scope > .diagram-copy')) {
-      copy.setAttribute('aria-label', t('copyFigure', { number, action: copy.textContent ?? '' }));
-    }
     if (!actions.querySelector(`:scope > .${BUTTON}`))
       actions.append(zoomButton(t('enlargeFigure', { number }), t, locale));
   }
