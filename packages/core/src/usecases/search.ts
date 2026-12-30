@@ -1,4 +1,5 @@
 import { attachmentIdsIn, isReadableContentType, writtenIn } from '../domain/attachment.js';
+import { errorCodeKeysIn } from '../domain/connection.js';
 import { embeddingGeneration, embeddingQueryText } from '../domain/embedding.js';
 import { fuseRankings, HYBRID_CANDIDATES } from '../domain/hybrid.js';
 import { identifiersOnly } from '../domain/identifier.js';
@@ -83,6 +84,7 @@ export async function reindexNote(deps: SearchDeps, noteId: string): Promise<voi
         ? [file.id]
         : [],
     ),
+    errorCodes: errorCodeKeysIn({ title, body }),
   });
 }
 

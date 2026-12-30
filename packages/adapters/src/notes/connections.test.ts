@@ -677,6 +677,19 @@ describe('listConnections の読める範囲と版', () => {
     expect(await s.connect(bob, source, { revision: 2 })).toEqual({ kind: 'not_found' });
   });
 
+  it('公開し直したあと索引が追いつくまでは、コードが残っていても候補にしない', async () => {
+    const s = setup();
+    const alice = s.user('alice');
+    const source = await s.write(alice, { title: '入口', markdown: 'ERR_42' });
+    const target = await s.write(alice, DUPLICATE);
+    await s.revise(alice, target, 'ERR_42 の書き直した本文');
+    expect(await s.outline(alice, source)).toEqual(NOTHING);
+    await s.reindex(target);
+    expect((await s.outline(alice, source)).suggestions).toEqual([
+      `same_identifier ${DUPLICATE.title}`,
+    ]);
+  });
+
   it('調べている途中で相手が公開し直されたら、前の題や版と新しい本文を組み合わせずに除く', async () => {
     const s = setup();
     const alice = s.user('alice');

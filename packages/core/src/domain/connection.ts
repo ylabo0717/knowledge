@@ -15,7 +15,7 @@ import {
 } from './note.js';
 import { lineExcerptAt } from './search.js';
 
-/** 一度に調べるエラーコードの数の上限。コードごとに検索するので、コードの一覧のような本文でも検索の回数を抑える */
+/** 一度に調べるエラーコードの数の上限。コードごとに索引を引くので、コードの一覧のような本文でも引く回数を抑える */
 export const CONNECTION_CODES_MAX = 20;
 
 /**
@@ -198,7 +198,15 @@ function visibleText(body: string, { hidden }: Markup): string {
 }
 
 /** 同じエラーコードか（英字の大小は区別しない）を比べる鍵 */
-const codeKey = (code: string) => code.toUpperCase();
+export const codeKey = (code: string) => code.toUpperCase();
+
+/** 題か、本文の読む画面に出るところにあるエラーコードの鍵（重ならない）。検索の索引に入れ、つながりを調べるたびに本文を読み直さないようにする */
+export const errorCodeKeysIn = ({ title, body }: { title: string; body: string }): string[] => [
+  ...new Set([
+    ...firstCodes(title).keys(),
+    ...firstCodes(visibleText(body, markupOf(body))).keys(),
+  ]),
+];
 
 /** エラーコードごとの、最初に出るところ（出た順） */
 function firstCodes(text: string): Map<string, Mention> {

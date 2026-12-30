@@ -202,6 +202,7 @@ function setup(
     latestChangeSeqs: unused,
   };
   const search: SearchIndex = {
+    findByErrorCode: unused,
     upsert: async (d) => {
       indexed.push(d.noteId);
     },

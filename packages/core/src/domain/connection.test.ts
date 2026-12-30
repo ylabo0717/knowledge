@@ -69,6 +69,11 @@ describe('connectionReasonsFrom の根拠の文', () => {
 });
 
 describe('mentionsIn の、エラーコード', () => {
+  it('数字が 64 桁を超えるものはエラーコードとみなさない（検索の索引に入る長さにする）', () => {
+    const longest = `ERR_${'9'.repeat(64)}`;
+    expect(mentioned(`${longest} ${longest}9`).codes).toEqual([longest]);
+  });
+
   it('ERR_数字 を識別子全体で、英字の大小を問わずに取り出し、同じコードは最初の表記だけにする', () => {
     expect(mentioned('err_42 と ERR_42、ERR_420。ERR_43（タイムアウト）').codes).toEqual([
       'err_42',

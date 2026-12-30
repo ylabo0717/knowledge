@@ -1308,6 +1308,41 @@ describe.skipIf(!baseUrl)('マイグレーション 0112（索引に古いかを
   });
 });
 
+describe.skipIf(!baseUrl)('マイグレーション 0133（索引にエラーコードを写す）のデータの移行', () => {
+  it('いままでの索引の行に、題と本文のエラーコードを、大文字で重ねずに入れる。識別子の途中には見つけない', async () => {
+    const long = '9'.repeat(64);
+    await acrossMigration(
+      132,
+      async (sql, owner) => {
+        for (const [title, body] of [
+          [
+            'Err_42 の対処',
+            `err_42 と ERR_43。\nERR_42A XERR_44 a.ERR_45 ERR_46.1 ERR_${long} ERR_${long}9`,
+          ],
+          ['コードなし', '本文'],
+        ] as const) {
+          await sql`
+            insert into search_documents (note_id, owner_id, visibility, title, body, headings, tag_keys, revision,
+              updated_at, attachment_ids)
+            values (${crypto.randomUUID()}, ${owner}, 'public', ${title}, ${body}, '[]'::jsonb, '{}', 1,
+              '2026-01-01T00:00:00Z', '{}')`;
+        }
+      },
+      async (sql) => {
+        const rows = await sql<
+          { title: string; error_codes: string[] }[]
+        >`select title, error_codes from search_documents`;
+        expect(new Map(rows.map((row) => [row.title, row.error_codes.toSorted()]))).toEqual(
+          new Map([
+            ['Err_42 の対処', ['ERR_42', 'ERR_43', `ERR_${long}`]],
+            ['コードなし', []],
+          ]),
+        );
+      },
+    );
+  });
+});
+
 describe.skipIf(!baseUrl)('マイグレーション 0126（メールアドレスの公開範囲）', () => {
   it.each([true, false])('既存環境では公開を維持する。設定の保存済み = %s', async (saved) => {
     const { db, sql, drop } = await createEmptyTestDatabase(baseUrl ?? '');

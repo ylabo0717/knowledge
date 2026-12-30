@@ -1,6 +1,9 @@
 import {
+  type ErrorCodePage,
+  type ErrorCodeQuery,
   identifierBoundaries,
   type SearchAttachment,
+  type SearchCursor,
   type SearchDocument,
   type SearchFilter,
   type SearchIndex,
@@ -66,6 +69,21 @@ export function termIn(
   };
 }
 
+/** 書いた人が古いとしていないか */
+const isCurrent = sql<boolean>`not ${searchDocuments.outdated}`;
+
+/** 一致順（relevance）の並び。inTitle は題に含むかの条件 */
+const relevanceOrder = (inTitle: SQL<boolean>): SQL[] => [
+  desc(inTitle),
+  desc(isCurrent),
+  desc(searchDocuments.updatedAt),
+  desc(searchDocuments.noteId),
+];
+
+/** 一致順で after より後ろか */
+const isRankedAfter = (inTitle: SQL<boolean>, after: SearchCursor): SQL =>
+  sql`(${inTitle}, ${isCurrent}, ${searchDocuments.updatedAt}, ${searchDocuments.noteId}) < (${after.titleMatch}::boolean, ${!after.outdated}::boolean, ${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`;
+
 /**
  * 全文検索の索引。検索のモジュールが持つテーブル（search_documents と、添付ファイルの文字の search_attachments）を pg_bigm で探す。
  * 絞り込みは searchFilter
@@ -98,6 +116,44 @@ export class PostgresSearchIndex implements SearchIndex {
     await this.db.delete(searchAttachments).where(eq(searchAttachments.attachmentId, attachmentId));
   }
 
+  async findByErrorCode(q: ErrorCodeQuery): Promise<ErrorCodePage> {
+    const inTitle = sql<boolean>`${termIn({ wholeIdentifiers: true })(searchDocuments.title, q.code)}`;
+    // 続きがあるかを知るために 1 件多く読む。本文は長いことがあるので読まない
+    const rows = await this.db
+      .select({
+        noteId: searchDocuments.noteId,
+        revision: searchDocuments.revision,
+        titleMatch: inTitle,
+        outdated: searchDocuments.outdated,
+        updatedAt: searchDocuments.updatedAt,
+      })
+      .from(searchDocuments)
+      .where(
+        and(
+          sql`${searchDocuments.errorCodes} @> array[${q.code}::text]`,
+          sql`${searchDocuments.noteId} <> all(${sql.param(q.excluding)}::uuid[])`,
+          searchFilter(this.db, q),
+          q.after && isRankedAfter(inTitle, q.after),
+        ),
+      )
+      .orderBy(...relevanceOrder(inTitle))
+      .limit(q.limit + 1);
+    const page = rows.slice(0, q.limit);
+    const last = page.at(-1);
+    return {
+      hits: page.map(({ noteId, revision }) => ({ noteId, revision })),
+      next:
+        rows.length > q.limit && last
+          ? {
+              titleMatch: last.titleMatch,
+              outdated: last.outdated,
+              updatedAt: last.updatedAt,
+              id: last.noteId,
+            }
+          : null,
+    };
+  }
+
   async search(q: SearchQuery): Promise<SearchPage> {
     const { after } = q;
     const has = termIn(q);
@@ -123,7 +179,6 @@ export class PostgresSearchIndex implements SearchIndex {
           );
     // 一致順はすべての語をタイトルに含むもの、書いた人が古いとしていないものを先に並べる。更新順は更新日時と ID だけで並べ、位置の titleMatch と outdated はいつも false
     const byRelevance = q.sort === 'relevance';
-    const current = sql<boolean>`not ${searchDocuments.outdated}`;
     // 続きがあるかを知るために 1 件多く読む
     const rows = await this.db
       .select({
@@ -144,14 +199,14 @@ export class PostgresSearchIndex implements SearchIndex {
           after === undefined
             ? undefined
             : byRelevance
-              ? sql`(${inTitle}, ${current}, ${searchDocuments.updatedAt}, ${searchDocuments.noteId}) < (${after.titleMatch}::boolean, ${!after.outdated}::boolean, ${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`
+              ? isRankedAfter(inTitle, after)
               : sql`(${searchDocuments.updatedAt}, ${searchDocuments.noteId}) < (${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`,
         ),
       )
       .orderBy(
-        ...(byRelevance ? [desc(inTitle), desc(current)] : []),
-        desc(searchDocuments.updatedAt),
-        desc(searchDocuments.noteId),
+        ...(byRelevance
+          ? relevanceOrder(inTitle)
+          : [desc(searchDocuments.updatedAt), desc(searchDocuments.noteId)]),
       )
       .limit(q.limit + 1);
     const page = rows.slice(0, q.limit);

@@ -1,0 +1,185 @@
+import { differs, oracleProperty, pass } from '@tanstack/oracles';
+import type { NoteSummary, Viewer } from '../domain/note.js';
+import type { SearchCursor } from '../ports/index.js';
+import { type ConnectionDeps, listConnections } from './connections.js';
+
+/** 索引に並ぶ、起点と同じコードを持つノートの状態 */
+const STATES = [
+  '候補',
+  // 索引の版が、公開中の版より古い
+  '索引が古い',
+  // 索引に残っているが、もう一覧に並ばない
+  '読めない',
+  // 起点から、もうリンクしている
+  'リンク済み',
+  // 候補を見つけたあとに公開し直された
+  '途中で改版',
+] as const;
+type State = (typeof STATES)[number];
+
+interface Input {
+  /** 索引の並びの順 */
+  states: State[];
+  limit: number;
+}
+
+const sequences = (length: number): State[][] =>
+  length === 0 ? [[]] : sequences(length - 1).flatMap((s) => STATES.map((next) => [...s, next]));
+const histories: Input[] = [0, 1, 2, 3, 4].flatMap((length) =>
+  sequences(length).flatMap((states) => [1, 2, 3].map((limit) => ({ states, limit }))),
+);
+
+const viewer: Viewer = {
+  kind: 'token',
+  userId: 'u-1',
+  tokenId: 't-1',
+  scopes: ['notes:read'],
+};
+const at = new Date('2026-12-01T00:00:00Z');
+const BODY = 'ERR_1 が出る。';
+
+const summary = (id: string, updatedAt: Date, revision: number): NoteSummary => ({
+  id,
+  owner: { id: 'u-1', handle: 'alice', displayName: 'アリス', disabled: false },
+  published: true,
+  title: id,
+  number: 1,
+  tags: [],
+  emoji: null,
+  aiGenerated: false,
+  revision,
+  visibility: 'public',
+  status: 'normal',
+  createdByType: 'human',
+  lastEditedByType: 'human',
+  createdAt: at,
+  updatedAt,
+});
+
+function setup(states: readonly State[]) {
+  const source = summary('起点', at, 1);
+  // 前にあるものほど新しい。起点は索引ではいちばん前にある
+  const targets = states.map((state, i) => ({
+    state,
+    note: summary(`相手${i}`, new Date(at.getTime() - i * 1000), 2),
+    indexed: state === '索引が古い' ? 1 : 2,
+  }));
+  const index = [{ note: source, indexed: 1 }, ...targets];
+  const listed = [source, ...targets.filter((t) => t.state !== '読めない').map((t) => t.note)];
+  let bodiesRead = 0;
+  const deps = {
+    notes: {
+      findById: async () => ({
+        ...source,
+        body: BODY,
+        renderedHtml: '',
+        headings: [],
+        readerIds: [],
+        coEditorIds: [],
+        firstPublishedAt: at,
+        deletedAt: null,
+        acceptsComments: true,
+      }),
+      listOutgoingLinks: async () =>
+        targets
+          .filter((t) => t.state === 'リンク済み')
+          .map(({ note }) => ({ note, revision: 2, context: null })),
+      listBacklinks: async () => [],
+      findPublishedByTitles: async () => [],
+      findSummaries: async (ids: string[]) => listed.filter(({ id }) => ids.includes(id)),
+      findPublishedBodies: async (ids: string[]) => {
+        bodiesRead += ids.length;
+        return targets
+          .filter(({ note }) => ids.includes(note.id))
+          .map(({ note, state }) => ({
+            id: note.id,
+            revision: state === '途中で改版' ? 3 : 2,
+            body: BODY,
+            headings: [],
+          }));
+      },
+    },
+    search: {
+      findByErrorCode: async (q: { excluding: string[]; after?: SearchCursor; limit: number }) => {
+        const from =
+          q.after === undefined ? 0 : index.findIndex((e) => e.note.id === q.after?.id) + 1;
+        const rest = index.slice(from).filter(({ note }) => !q.excluding.includes(note.id));
+        const page = rest.slice(0, q.limit);
+        const last = page.at(-1);
+        return {
+          hits: page.map(({ note, indexed }) => ({ noteId: note.id, revision: indexed })),
+          next:
+            rest.length > q.limit && last
+              ? {
+                  titleMatch: false,
+                  outdated: false,
+                  updatedAt: last.note.updatedAt,
+                  id: last.note.id,
+                }
+              : null,
+        };
+      },
+    },
+  };
+  return { deps: deps as unknown as ConnectionDeps, bodiesRead: () => bodiesRead };
+}
+
+/** 約束から決める答え。リンク済みのノートは関係（relations）として先に数える */
+function model({ states, limit }: Input) {
+  const linked = states.filter((s) => s === 'リンク済み').length;
+  const candidates = states.flatMap((state, i) =>
+    state === '候補' || state === '途中で改版' ? [{ state, id: `相手${i}` }] : [],
+  );
+  const picked = candidates.slice(0, Math.max(0, limit - linked));
+  return {
+    suggestions: picked.filter(({ state }) => state === '候補').map(({ id }) => id),
+    truncated: linked + candidates.length > limit,
+    bodiesRead: picked.length,
+  };
+}
+
+oracleProperty({
+  id: 'connection-candidates',
+  owns: ['src/usecases/connections.ts#findByCode', 'src/usecases/connections.ts#withReasons'],
+  law: {
+    statement:
+      '索引に何がどの順に残っていても、同じコードのあるノートは、いま読めて索引の版が公開中の版と同じもので、まだリンクしていないものだけを、索引の順に limit 件まで返す。truncated もそのノートだけで数え、本文は返す候補の分だけ読む。',
+    authority: 'listConnections・findByCode・withReasons のコメント、connections.test.ts',
+    limits:
+      'コードは 1 つ、相手は 4 件まで。コードごとの並びのまとめ方は connection.test.ts で、索引の並びは接続口の共通テストで確かめる。',
+  },
+  histories,
+  label: ({ states, limit }) => `${states.join('・') || '相手なし'}（limit ${limit}）`,
+  model,
+  driver: async ({ states, limit }, observe) => {
+    const s = setup(states);
+    try {
+      const result = await listConnections(s.deps, viewer, { id: '起点', revision: 1, limit });
+      observe(
+        '結果',
+        result.kind === 'found'
+          ? {
+              suggestions: result.suggestions.map(({ note }) => note.id),
+              truncated: result.truncated,
+              bodiesRead: s.bodiesRead(),
+            }
+          : result,
+      );
+    } catch (error) {
+      observe('結果', { error: String(error) });
+    }
+  },
+  check: (_, trace, expected) => differs('結果', 'candidates', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: 'もう読めないノートがあることを truncated に表す',
+      history: { enumerated: 0 },
+      law: 'candidates',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), truncated: true },
+        })),
+    },
+  ],
+});
