@@ -627,6 +627,7 @@
     "end": "これより前に更新された本はありません。"
   },
   "BookItem": {
+    "updated": "本の情報と目次の更新",
     "notes": "{count} 件のノート"
   },
   "Book": {
@@ -635,7 +636,8 @@
     "missing": "{total} 件中 {count} 件のノートを読めません。編集画面の {positions} 番目です。",
     "checkOrder": "編集画面で確認する",
     "all": "本の一覧",
-    "updated": "{at} 更新",
+    "updated": "本の情報と目次の更新 {at}",
+    "noteUpdated": "ノートの更新",
     "contents": "目次",
     "empty": "現在表示できるノートはありません。",
     "emptyMine": "この本には、まだノートがありません。「編集する」からノートを追加すると、ここに並びます。",
