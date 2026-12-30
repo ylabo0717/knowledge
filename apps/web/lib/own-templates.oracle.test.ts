@@ -1,4 +1,4 @@
-import { CompletionContext } from '@codemirror/autocomplete';
+import { CompletionContext, startCompletion } from '@codemirror/autocomplete';
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { jaNoteWords, wordsIn } from '../i18n/testing';
 import { ownTemplateSource, retrySelection } from './own-templates';
@@ -272,11 +272,11 @@ oracleProperty({
   owns: ['lib/own-templates.ts#ownTemplateSource', 'lib/own-templates.ts#retrySelection'],
   law: {
     statement:
-      '入力は送らずに編集中の原稿を除いたひな形を最大100件まで探す。未登録なら作成、失敗なら再試行を案内する。再試行は自動で選ばず、入力変更後は古い通信を中止する。',
+      '入力は送らずに編集中の原稿を除いたひな形を最大100件まで探す。未登録なら作成、失敗なら読めた候補に再試行を加える。再び失敗しても再試行は自動で選ばず、入力変更後は古い通信を中止する。',
     authority:
       'GitHub #350 P11・P19 と GET /me/notes の nextCursor、既存の候補上限と編集中の原稿の除外',
     limits:
-      '2ページまで。各応答直前に入力変更がある場合も調べる。再試行と標準候補の併存はブラウザーで確かめる。',
+      '初回は2ページまで。各応答直前の入力変更と、再試行の先頭で再び失敗する順番を調べる。復旧と標準候補の併存はブラウザーで確かめる。',
   },
   histories: searches.flatMap((search) =>
     Array.from({ length: search.requests + 1 }, (_, cancel) => ({ search, cancel })),
@@ -286,7 +286,10 @@ oracleProperty({
     候補: cancel ? null : search.labels,
     開いた時の選択変更: !cancel && search.labels?.[0] === retry ? -1 : null,
     手で選んだ時の選択変更: null,
-    再試行: !cancel && Boolean(search.labels?.includes(retry)),
+    再試行後:
+      !cancel && search.labels?.includes(retry)
+        ? { 候補: [retry], 選択変更: -1, 送信: [{ tag: 'ひな形', limit: 100, cursor: undefined }] }
+        : null,
     送信: [
       { tag: 'ひな形', limit: 100, cursor: undefined },
       { tag: 'ひな形', limit: 100, cursor: '次' },
@@ -322,17 +325,30 @@ oracleProperty({
     let value: unknown;
     try {
       const result = await source(context);
+      const previous = result?.options ?? [];
+      const last = previous.at(-1);
+      const automatic = retrySelection(previous[0] ?? null, []);
+      const manual = retrySelection(last ?? null, previous);
+      let again = null;
+      if (last?.label === retry && last.type === 'template' && last.apply === startCompletion) {
+        // 画面で矢印キーと Enter を押すと、同じ入力から補完を明示的に開き直す。
+        const requests: unknown[] = [];
+        list.mockImplementation(async (...args: unknown[]) => {
+          requests.push(args[0]);
+          throw new Error('再試行も失敗');
+        });
+        const next = await source(new CompletionContext(state, state.selection.main.head, true));
+        again = {
+          候補: next?.options.map((option) => option.label),
+          選択変更: retrySelection(next?.options[0] ?? null, previous)?.effects.value ?? null,
+          送信: requests,
+        };
+      }
       value = {
         候補: result === null ? null : result.options.map((option) => option.label),
-        開いた時の選択変更: retrySelection(result?.options[0] ?? null, [])?.effects.value ?? null,
-        手で選んだ時の選択変更:
-          retrySelection(result?.options.at(-1) ?? null, result?.options ?? [])?.effects.value ??
-          null,
-        再試行: Boolean(
-          result?.options.some(
-            (o) => o.label === retry && o.type === 'template' && typeof o.apply === 'function',
-          ),
-        ),
+        開いた時の選択変更: automatic?.effects.value ?? null,
+        手で選んだ時の選択変更: manual?.effects.value ?? null,
+        再試行後: again,
         送信: sent,
         中止: signal?.aborted,
       };
@@ -343,6 +359,16 @@ oracleProperty({
   },
   check: (_, trace, expected) => differs('一覧', '表示と送信', trace[0]?.value, expected) ?? pass,
   calibrations: [
+    {
+      name: '再失敗で同じ文言の再試行が選ばれたままになる',
+      history: { enumerated: '通常の行・0' },
+      law: '表示と送信',
+      corrupt: (trace) =>
+        trace.map((o) => {
+          const value = o.value as { 再試行後: object };
+          return { ...o, value: { ...value, 再試行後: { ...value.再試行後, 選択変更: null } } };
+        }),
+    },
     {
       name: '途中の失敗を隠す',
       history: { enumerated: '途中で失敗・0' },

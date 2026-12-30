@@ -72,6 +72,8 @@ export function ownTemplateSource(
         .catch(() => null);
       if (controller.signal.aborted) return null;
       if (!page) {
+        // 読めたページの候補や標準の候補は残し、本文を変えずに同じ入力から探し直す。
+        // 再び失敗したときも手で選んだ候補と区別できるよう、再試行の候補は毎回作る。
         options.push({
           label: t('template.retry'),
           type: 'template',
