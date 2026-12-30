@@ -1,0 +1,1 @@
+ALTER TABLE "notes" ADD COLUMN "trashed_daily_date" date;

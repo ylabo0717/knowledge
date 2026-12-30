@@ -280,6 +280,7 @@ function toTrashedOutput({
     publishedRevision: note.publishedRevision,
     deletedAt: note.deletedAt.toISOString(),
     purgeAfter: note.purgeAfter.toISOString(),
+    dailyDate: note.dailyDate,
   };
 }
 
@@ -769,7 +770,13 @@ export function notesRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireScope)
       .handler(async ({ context, input, errors }) => {
-        const result = await restoreNote(deps, context.viewer, input.params.id);
+        const result = await restoreNote(
+          deps,
+          context.viewer,
+          input.params.id,
+          input.body.dailyDate,
+        );
+        if (result.kind === 'daily_conflict') throw errors.DAILY_CONFLICT();
         if (result.kind === 'not_found') throw errors.NOT_FOUND();
         return draftOutput(result.draft);
       }),

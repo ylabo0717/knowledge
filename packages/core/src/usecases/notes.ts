@@ -1570,7 +1570,8 @@ export async function moveToTrash(
   return decision.kind === 'forbidden' ? decision : { kind: 'not_found' };
 }
 
-export type RestoreNoteResult = { kind: 'restored'; draft: NoteDraft } | { kind: 'not_found' };
+export type RestoreNoteResult =
+  { kind: 'restored'; draft: NoteDraft } | { kind: 'not_found' } | { kind: 'daily_conflict' };
 
 /**
  * ゴミ箱のノートを戻す（POST /notes/{id}/restore）。人も AI も同じ。公開範囲・下書き・公開中の版は移す前のまま。
@@ -1581,16 +1582,20 @@ export async function restoreNote(
   deps: Pick<NoteDeps, 'notes' | 'clock'>,
   viewer: Viewer,
   id: string,
+  dailyDate?: string,
 ): Promise<RestoreNoteResult> {
   const at = deps.clock.now();
   const decided = await deps.notes.changeAccess(id, (current): NoteAccessDecision => {
     if (current === null || current.ownerId !== viewer.userId) return { kind: 'not_found' };
+    if (dailyDate !== undefined && current.dailyDate !== dailyDate)
+      return { kind: 'target_changed' };
     if (current.deletedAt === null) return { kind: 'unchanged' };
     return {
       kind: 'write',
       change: {
         ...keptAccess(current),
         at,
+        restoreDailyDate: dailyDate,
         trash: null,
         share: null,
         events: [{ type: 'note.restored', noteId: id }],
@@ -1599,6 +1604,7 @@ export async function restoreNote(
   });
   const { decision } = decided;
   if (decision.kind === 'not_found' || decision.kind === 'forbidden') return { kind: 'not_found' };
+  if (decision.kind === 'target_changed') return { kind: 'daily_conflict' };
   return { kind: 'restored', draft: decidedDraft(id, decided.draft) };
 }
 

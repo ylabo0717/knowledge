@@ -678,7 +678,9 @@ export interface TrashedNote
     Pick<
       NoteDraft,
       'id' | 'title' | 'body' | 'visibility' | 'readers' | 'coEditors' | 'publishedRevision'
-    > {}
+    > {
+  dailyDate?: string;
+}
 
 export interface NoteAccessInfo {
   ownerId: string;

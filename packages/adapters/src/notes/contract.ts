@@ -4651,10 +4651,11 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         }));
 
       /** 公開範囲はそのままで、ゴミ箱から戻す */
-      const restore = (f: NoteRepositoryFixture, id: string) =>
+      const restore = (f: NoteRepositoryFixture, id: string, restoreDailyDate?: string) =>
         f.repository.changeAccess(id, (current) => ({
           kind: 'write',
           change: {
+            restoreDailyDate,
             visibility: current?.visibility ?? 'public',
             readerIds: [],
             coEditorIds: [],
@@ -4664,6 +4665,56 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
             events: [],
           },
         }));
+
+      it('改題したメモを復元するとき、別の画面で同じ日の本体を作っても両方の原稿を守る', async () => {
+        const f = await create();
+        const dailyDate = '2026-11-26';
+        const previous = await published(f, { dailyDate, title: '訪問' });
+        await trash(f, previous.id);
+        expect(await f.repository.listTrash(f.owner.id)).toMatchObject([
+          { id: previous.id, dailyDate },
+        ]);
+        const next = creation(f, { dailyDate, title: '会議' });
+        const [restored, created] = await Promise.all([
+          restore(f, previous.id, dailyDate),
+          f.repository.create(next),
+        ]);
+        const page = await f.repository.listDrafts({
+          userId: f.owner.id,
+          state: 'all',
+          dailyDate,
+          limit: 5,
+        });
+        if (created.kind === 'created') {
+          expect(restored.decision.kind).toBe('target_changed');
+          expect(page.drafts).toMatchObject([{ id: next.id, title: '会議' }]);
+          expect(await f.repository.listTrash(f.owner.id)).toMatchObject([
+            { id: previous.id, title: '訪問', dailyDate },
+          ]);
+        } else {
+          expect(created.kind).toBe('daily_exists');
+          expect(restored.decision.kind).toBe('write');
+          expect(page.drafts).toMatchObject([{ id: previous.id, title: '訪問' }]);
+          expect(await f.repository.listTrash(f.owner.id)).toEqual([]);
+        }
+      });
+      it('日付が埋まっていれば復元を止め、空いたら元の本体に戻せる', async () => {
+        const f = await create();
+        const dailyDate = '2026-11-26';
+        const previous = await published(f, { dailyDate, title: '訪問' });
+        await trash(f, previous.id);
+        const other = await published(f, { dailyDate });
+        expect((await restore(f, previous.id, dailyDate)).decision.kind).toBe('target_changed');
+        await trash(f, other.id);
+        expect((await restore(f, previous.id, dailyDate)).decision.kind).toBe('write');
+        const page = await f.repository.listDrafts({
+          userId: f.owner.id,
+          state: 'all',
+          dailyDate,
+          limit: 5,
+        });
+        expect(page.drafts).toMatchObject([{ id: previous.id, title: '訪問' }]);
+      });
 
       it('今日のメモを捨てて作り直した後、ゴミ箱から戻しても新しいメモが開く', async () => {
         const f = await create();

@@ -599,6 +599,7 @@ export const trashedNote = noteDraft
     /** 題が空のときの仮見出し。決まりは GET /me/drafts と同じ */
     provisionalTitle: draftItem.shape.provisionalTitle,
     opening: ownNote.shape.opening,
+    dailyDate: dayInput.optional(),
     /** ゴミ箱に移した日時 */
     deletedAt: z.iso.datetime({ offset: true }),
     /** 完全に消す予定の日時（移した日時の 30 日後）。過ぎると 1 時間ほどで消え、戻せなくなる */
@@ -4316,19 +4317,25 @@ export const contract = {
       .route({
         method: 'POST',
         path: '/notes/{id}/restore',
-        // 本文を空の JSON で送らせるため、パスと本文を分けて受け取る
+        // 日付なしでも JSON で送らせるため、パスと本文を分けて受け取る
         inputStructure: 'detailed',
         summary: 'ゴミ箱から戻す',
         description:
-          'ゴミ箱のノートを、移す前の公開範囲・下書き・公開中の版のまま戻し、下書きを返す。ゴミ箱になければ何もせずに 200 を返す。戻せるのは持ち主だけで、ほかの人には管理者でも、ゴミ箱にあるかどうかによらず 404。本文は Content-Type: application/json の空の JSON（{}）を送る（本文のない POST はフォームの送信と区別できない）',
+          'ゴミ箱のノートを、移す前の公開範囲・下書き・公開中の版のまま戻し、下書きを返す。dailyDate（YYYY-MM-DD）を指定した場合だけ、元の日の「今日のメモ」に戻す。元の日付と違う場合や、その日のメモがすでにほかにある場合は 409 で何も変えない。復元済みで日付の指定がないか一致する場合は何もせずに 200 を返す。戻せるのは持ち主だけで、ほかの人には管理者でも、ゴミ箱にあるかどうかによらず 404。日付を指定しない場合も Content-Type: application/json で空の JSON（{}）を送る（本文のない POST はフォームの送信と区別できない）',
         tags: ['notes'],
       })
       .errors({
         UNAUTHORIZED: errors.UNAUTHORIZED,
         FORBIDDEN: errors.FORBIDDEN,
         NOT_FOUND: errors.NOT_FOUND,
+        DAILY_CONFLICT: { status: 409, message: '指定した日のメモに戻せません。' },
       })
-      .input(z.object({ params: z.object({ id: z.string() }), body: z.object({}) }))
+      .input(
+        z.object({
+          params: z.object({ id: z.string() }),
+          body: z.object({ dailyDate: dayInput.optional() }),
+        }),
+      )
       .output(noteDraft),
 
     listTrash: reader

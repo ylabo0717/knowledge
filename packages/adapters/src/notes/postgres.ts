@@ -275,6 +275,7 @@ async function lockNote(
     readers: people?.readers ?? [],
     coEditors: people?.coEditors ?? [],
     deletedAt: row.deletedAt,
+    dailyDate: row.trashedDailyDate ?? row.dailyDate ?? undefined,
     version: row.version,
     title: row.title,
     tags: row.tags,
@@ -670,49 +671,64 @@ export class PostgresNoteRepository implements NoteRepository {
     decide: (current: NoteForUpdate | null) => NoteAccessDecision,
   ): Promise<Decided<NoteAccessDecision>> {
     if (!isUuid(id)) return { decision: decide(null), draft: null };
-    return this.db.transaction(async (tx) => {
-      const locked = await lockNote(tx, id);
-      const decision = decide(locked?.current ?? null);
-      if (decision.kind !== 'write' || locked === null)
-        return { decision, draft: await readDraft(tx, id) };
+    return this.db
+      .transaction(async (tx): Promise<Decided<NoteAccessDecision>> => {
+        const locked = await lockNote(tx, id);
+        const decision = decide(locked?.current ?? null);
+        if (decision.kind !== 'write' || locked === null)
+          return { decision, draft: await readDraft(tx, id) };
 
-      const { expectedCommentVersion } = decision.change;
-      if (
-        expectedCommentVersion !== undefined &&
-        (await lockCommentVersion(tx, id)) !== expectedCommentVersion
-      ) {
-        return {
-          decision: { kind: 'target_changed', commentsChanged: true },
-          draft: await readDraft(tx, id),
-        };
-      }
-
-      // 本文は変えないので、バージョン番号・更新日時・セッション・公開中の版・タグ・リンクはそのまま
-      const { visibility, readerIds, coEditorIds, at, trash, share, lastFeedAt, events } =
-        decision.change;
-      if (share) {
-        if (locked.publishedRevisionId === null) {
-          throw new Error(`ノート ${id} には、ほかの人に見せる公開中の版がありません`);
+        const { expectedCommentVersion } = decision.change;
+        if (
+          expectedCommentVersion !== undefined &&
+          (await lockCommentVersion(tx, id)) !== expectedCommentVersion
+        ) {
+          return {
+            decision: { kind: 'target_changed', commentsChanged: true },
+            draft: await readDraft(tx, id),
+          };
         }
-        await shareRevision(tx, id, locked.publishedRevisionId, share, at);
-      }
-      await tx
-        .update(notes)
-        .set({
-          visibility,
-          deletedAt: trash?.deletedAt ?? null,
-          // 同じ日のメモを作り直せるよう、捨てたときに日付を外す。ゴミ箱から戻しても新しいメモと重ならない
-          dailyDate: trash ? null : undefined,
-          purgeAfter: trash?.purgeAfter ?? null,
-          lastFeedAt,
-        })
-        .where(eq(notes.id, id));
-      await replacePeople(tx, noteReaders, id, readerIds);
-      await replacePeople(tx, noteCoEditors, id, coEditorIds);
-      await recordChanges(tx, [{ noteId: id, kind: trash === null ? 'visibility' : 'delete', at }]);
-      if (events.length > 0) await tx.insert(outboxEvents).values(events.map(outboxRow));
-      return { decision, draft: await readDraft(tx, id) };
-    });
+
+        // 本文は変えないので、バージョン番号・更新日時・セッション・公開中の版・タグ・リンクはそのまま
+        const { visibility, readerIds, coEditorIds, at, trash, share, lastFeedAt, events } =
+          decision.change;
+        if (share) {
+          if (locked.publishedRevisionId === null) {
+            throw new Error(`ノート ${id} には、ほかの人に見せる公開中の版がありません`);
+          }
+          await shareRevision(tx, id, locked.publishedRevisionId, share, at);
+        }
+        await tx
+          .update(notes)
+          .set({
+            visibility,
+            deletedAt: trash?.deletedAt ?? null,
+            dailyDate: trash ? null : decision.change.restoreDailyDate,
+            trashedDailyDate: trash ? notes.dailyDate : null,
+            purgeAfter: trash?.purgeAfter ?? null,
+            lastFeedAt,
+          })
+          .where(eq(notes.id, id));
+        await replacePeople(tx, noteReaders, id, readerIds);
+        await replacePeople(tx, noteCoEditors, id, coEditorIds);
+        await recordChanges(tx, [
+          { noteId: id, kind: trash === null ? 'visibility' : 'delete', at },
+        ]);
+        if (events.length > 0) await tx.insert(outboxEvents).values(events.map(outboxRow));
+        return { decision, draft: await readDraft(tx, id) };
+      })
+      .catch((error: unknown) => {
+        // 同じ日の作成や復元が並行した場合も、一意制約違反ならトランザクション全体が取り消されている。
+        const cause = error instanceof Error ? error.cause : null;
+        if (
+          cause instanceof Error &&
+          'constraint_name' in cause &&
+          cause.constraint_name === 'notes_daily_date'
+        ) {
+          return { decision: { kind: 'target_changed' as const }, draft: null };
+        }
+        throw error;
+      });
   }
 
   async transferPreview(fromId: string, viewerId: string) {
@@ -820,6 +836,7 @@ export class PostgresNoteRepository implements NoteRepository {
         .set({
           ownerId: toId,
           dailyDate: null,
+          trashedDailyDate: null,
           originalOwnerId: sql`coalesce(${notes.originalOwnerId}, ${notes.ownerId})`,
           pinned: false,
           // 人が記録されていないセッションは持ち主のものとみなす（openSession）ので、前の持ち主の記録にする
@@ -884,6 +901,7 @@ export class PostgresNoteRepository implements NoteRepository {
         body: notes.body,
         deletedAt: notes.deletedAt,
         purgeAfter: notes.purgeAfter,
+        trashedDailyDate: notes.trashedDailyDate,
         visibility: notes.visibility,
         readers: draftColumns.readers,
         coEditors: draftColumns.coEditors,
@@ -894,8 +912,17 @@ export class PostgresNoteRepository implements NoteRepository {
       .where(and(eq(notes.ownerId, ownerId), isNotNull(notes.deletedAt)))
       .orderBy(desc(notes.deletedAt), desc(notes.id));
     // ゴミ箱に移すときは、削除日時と完全に消す予定の日時を一緒に書く
-    return rows.flatMap(({ deletedAt, purgeAfter, ...note }) =>
-      deletedAt === null || purgeAfter === null ? [] : [{ ...note, deletedAt, purgeAfter }],
+    return rows.flatMap(({ deletedAt, purgeAfter, trashedDailyDate, ...note }) =>
+      deletedAt === null || purgeAfter === null
+        ? []
+        : [
+            {
+              ...note,
+              deletedAt,
+              purgeAfter,
+              ...(trashedDailyDate && { dailyDate: trashedDailyDate }),
+            },
+          ],
     );
   }
 

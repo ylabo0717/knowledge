@@ -1911,6 +1911,8 @@
     "guide": "No one can see notes in the trash until you restore them. Notes that have been permanently deleted can't be restored."
   },
   "TrashList": {
+    "daily": "Restore as the daily note for {date}",
+    "dailyConflict": "Could not restore the daily note. Clear the checkbox and select Restore again to restore it as a regular note.",
     "empty": "The trash is empty.",
     "failed": "Couldn't restore the note. Try again.",
     "purged": "This note was permanently deleted and can't be restored",
