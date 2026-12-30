@@ -1,4 +1,4 @@
-import { PDF, published, upload, waitForAttachmentRead } from './awkward-data.ts';
+import { call, PDF, published, upload, waitForAttachmentRead } from './awkward-data.ts';
 import { expect, test, unique } from './people.ts';
 
 test('同名・同サイズの添付をプレビューと本文で区別し、指定した版を開ける', async ({
@@ -53,7 +53,7 @@ test('同名・同サイズの添付をプレビューと本文で区別し、�
     );
     await expect(reader.getByRole('link', { name: /手順の改訂版.*閲覧/ })).toHaveAttribute(
       'href',
-      `/attachments/${newPdf.id}`,
+      `/attachments/${newPdf.id}?source=${id}`,
     );
   }
   for (const [file, marker] of [
@@ -64,4 +64,37 @@ test('同名・同サイズの添付をプレビューと本文で区別し、�
     expect(response.ok()).toBe(true);
     expect((await response.body()).toString()).toContain(marker);
   }
+});
+
+test('同じ資料を別タブで開いても掲載元に戻れ、非公開になったら資料だけを読める', async ({
+  writer,
+  reader,
+}) => {
+  const pdf = await upload(writer, '発表.pdf', 'application/pdf', PDF);
+  await waitForAttachmentRead(writer, [pdf]);
+  const markdown = `![発表](${pdf.url})`;
+  const first = await published(writer, { title: unique('初回'), markdown });
+  const second = await published(writer, { title: unique('続き'), markdown });
+  const tab = await reader.context().newPage();
+  const back = tab.getByRole('link', { name: '元のノートへ' });
+  for (const id of [first, second]) {
+    await reader.goto(`/notes/${id}`);
+    const slides = reader.getByRole('group', { name: '発表.pdf' });
+    await slides.getByRole('button', { name: '次へ' }).click();
+    const large = slides.getByRole('link', { name: '大きく表示' });
+    await expect(large).toHaveAttribute('href', `/attachments/${pdf.id}?source=${id}#pdf-page-2`);
+    await tab.goto(await large.evaluate((a: HTMLAnchorElement) => a.href));
+    await expect(back).toHaveAttribute('href', `/notes/${id}`);
+    if (id === first) {
+      await back.click();
+      await expect(tab).toHaveURL(`/notes/${id}`);
+    }
+  }
+  await call(writer, 'PUT', `/notes/${second}/visibility`, {
+    data: { visibility: 'private', publishedRevision: 1 },
+  });
+  await tab.reload();
+  await expect(tab.getByRole('heading', { name: '発表.pdf' })).toBeVisible();
+  await expect(back).toHaveCount(0);
+  await tab.close();
 });

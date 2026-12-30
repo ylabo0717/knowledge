@@ -44,7 +44,11 @@ test('同じ語を含む添付をまとめて示し、2 番目のファイルを
   const title = unique('集計');
   const id = await published(writer, {
     title,
-    markdown: files.map((file) => file.link).join('\n\n'),
+    markdown: files
+      .map((file, index) =>
+        index === 1 ? `参照 [**集計表**](${file.url}?x=1 "説明") を読む` : file.link,
+      )
+      .join('\n\n'),
   });
   await waitForAttachmentRead(writer, files);
   const main = writer.getByRole('main');

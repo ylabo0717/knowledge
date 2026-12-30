@@ -10,30 +10,8 @@ import { Failure } from '../../failure-message';
 import { FreshOnOpen } from '../../fresh-on-open';
 import { arrival } from '../../new-note-link';
 import { alert } from '../../styles';
+import type { useCopyLink } from '../../use-copy-link';
 import { showLanded } from './section-link-landing';
-
-/** ボタンに「コピーしました」を出しておく時間 */
-const COPIED_MS = 2_000;
-
-/** ノートやコメントのリンクをクリップボードに写す操作と、その結果。url は、写したか写せなかったリンク */
-export function useCopyLink(path: string) {
-  const [result, setResult] = useState<{ copied: boolean; url: string } | null>(null);
-  useEffect(() => {
-    if (!result?.copied) return;
-    const timer = setTimeout(() => setResult(null), COPIED_MS);
-    return () => clearTimeout(timer);
-  }, [result]);
-  const copy = async () => {
-    const url = `${window.location.origin}${path}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      setResult({ copied: true, url });
-    } catch {
-      setResult({ copied: false, url });
-    }
-  };
-  return { result, copy };
-}
 
 type CopyState = ReturnType<typeof useCopyLink>;
 

@@ -222,6 +222,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
       await refreshMissingLinks(shown.html, api.notes, words.cards, words.locale),
       cardApi,
       words,
+      shown.id,
     ),
   );
   // 「この節の関連」を付ける節。ボタンも本文の行の間に置くので本文と一緒に待つが、遅ければ待たずにボタンなしで出す。
