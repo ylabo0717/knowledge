@@ -2,7 +2,7 @@
 
 import { SEARCH_QUERY_MAX_LENGTH } from '@knowledge/contract';
 import { useTranslations } from 'next-intl';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import {
   Command,
   CommandEmpty,
@@ -369,6 +369,23 @@ function Failed({ label }: { label: string }) {
   return <p className="m-0 px-2 py-1 text-meta text-muted">{t('groupFailed', { label })}</p>;
 }
 
+/** 候補の一群。読み込めなければその旨を、1 件もなければ何も出さない。failedLabel は、読み込めなかったときに群と違う名前で呼ぶもの */
+function Group<T>({
+  group,
+  label,
+  failedLabel = label,
+  children,
+}: {
+  group: SuggestionGroup<T>;
+  label: string;
+  failedLabel?: string;
+  children: (item: T) => ReactNode;
+}) {
+  if (group.kind === 'failed') return <Failed label={failedLabel} />;
+  if (group.items.length === 0) return null;
+  return <CommandGroup label={label}>{group.items.map(children)}</CommandGroup>;
+}
+
 function Groups({ suggestions }: { suggestions: Suggestions }) {
   const t = useTranslations('HeaderSearch');
   const { authorName } = useNoteWords();
@@ -408,86 +425,62 @@ function Groups({ suggestions }: { suggestions: Suggestions }) {
           )}
         </>
       )}
-      {drafts.kind === 'failed' ? (
-        <Failed label={t('drafts')} />
-      ) : (
-        drafts.items.length > 0 && (
-          <CommandGroup label={t('myDrafts')}>
-            {drafts.items.map((draft) => (
-              <CommandLinkItem
-                key={draft.id}
-                value={`draft:${draft.id}`}
-                href={`/notes/${encodeURIComponent(draft.id)}/edit`}
-              >
-                <span className="grid min-w-0">
-                  <DraftSummary draft={draft} />
-                </span>
-              </CommandLinkItem>
-            ))}
-          </CommandGroup>
-        )
-      )}
-      {books.kind === 'failed' ? (
-        <Failed label={t('books')} />
-      ) : (
-        books.items.length > 0 && (
-          <CommandGroup label={t('books')}>
-            {books.items.map((book) => (
-              <CommandLinkItem key={book.id} value={`book:${book.id}`} href={bookPath(book.id)}>
-                <span aria-hidden="true">{book.emoji ?? DEFAULT_BOOK_EMOJI}</span>
-                <span className="grid min-w-0">
-                  <span className="truncate font-semibold">{book.title}</span>
-                  <span className="truncate text-meta text-muted">{authorName(book.author)}</span>
-                </span>
-              </CommandLinkItem>
-            ))}
-          </CommandGroup>
-        )
-      )}
-      {tags.kind === 'failed' ? (
-        <Failed label={t('tags')} />
-      ) : (
-        tags.items.length > 0 && (
-          <CommandGroup label={t('tags')}>
-            {tags.items.map((tag) => (
-              <CommandLinkItem
-                key={tag.name}
-                value={`tag:${tag.name}`}
-                href={`/tags/${encodeURIComponent(tag.name)}`}
-              >
-                <span className="min-w-0 truncate">{tag.name}</span>
-                <span className="ml-auto shrink-0 text-meta text-muted">
-                  {t('count', { count: tag.count })}
-                </span>
-              </CommandLinkItem>
-            ))}
-          </CommandGroup>
-        )
-      )}
-      {authors.kind === 'failed' ? (
-        <Failed label={t('people')} />
-      ) : (
-        authors.items.length > 0 && (
-          <CommandGroup label={t('people')}>
-            {authors.items.map((author) => (
-              <CommandLinkItem
-                key={author.id}
-                value={`author:${author.handle}`}
-                href={`/users/${encodeURIComponent(author.handle)}`}
-              >
-                <UserAvatar user={author} />
-                <span className="min-w-0 truncate">
-                  {author.displayName}{' '}
-                  <span className="ml-1 text-meta text-muted">@{author.handle}</span>
-                </span>
-                <span className="ml-auto shrink-0 text-meta text-muted">
-                  {t('count', { count: author.count })}
-                </span>
-              </CommandLinkItem>
-            ))}
-          </CommandGroup>
-        )
-      )}
+      <Group group={drafts} label={t('myDrafts')} failedLabel={t('drafts')}>
+        {(draft) => (
+          <CommandLinkItem
+            key={draft.id}
+            value={`draft:${draft.id}`}
+            href={`/notes/${encodeURIComponent(draft.id)}/edit`}
+          >
+            <span className="grid min-w-0">
+              <DraftSummary draft={draft} />
+            </span>
+          </CommandLinkItem>
+        )}
+      </Group>
+      <Group group={books} label={t('books')}>
+        {(book) => (
+          <CommandLinkItem key={book.id} value={`book:${book.id}`} href={bookPath(book.id)}>
+            <span aria-hidden="true">{book.emoji ?? DEFAULT_BOOK_EMOJI}</span>
+            <span className="grid min-w-0">
+              <span className="truncate font-semibold">{book.title}</span>
+              <span className="truncate text-meta text-muted">{authorName(book.author)}</span>
+            </span>
+          </CommandLinkItem>
+        )}
+      </Group>
+      <Group group={tags} label={t('tags')}>
+        {(tag) => (
+          <CommandLinkItem
+            key={tag.name}
+            value={`tag:${tag.name}`}
+            href={`/tags/${encodeURIComponent(tag.name)}`}
+          >
+            <span className="min-w-0 truncate">{tag.name}</span>
+            <span className="ml-auto shrink-0 text-meta text-muted">
+              {t('count', { count: tag.count })}
+            </span>
+          </CommandLinkItem>
+        )}
+      </Group>
+      <Group group={authors} label={t('people')}>
+        {(author) => (
+          <CommandLinkItem
+            key={author.id}
+            value={`author:${author.handle}`}
+            href={`/users/${encodeURIComponent(author.handle)}`}
+          >
+            <UserAvatar user={author} />
+            <span className="min-w-0 truncate">
+              {author.displayName}{' '}
+              <span className="ml-1 text-meta text-muted">@{author.handle}</span>
+            </span>
+            <span className="ml-auto shrink-0 text-meta text-muted">
+              {t('count', { count: author.count })}
+            </span>
+          </CommandLinkItem>
+        )}
+      </Group>
     </>
   );
 }

@@ -33,8 +33,7 @@ oracleProperty({
       if (failed.includes(group)) throw new Error('届かない');
       return value;
     };
-    /** 本の読み込みに渡った一致のしかたと件数。候補の件数と断られない探し方は、記事と同じにする */
-    const observed = async () => {
+    const shownGroups = async () => {
       const suggestions = await loadSuggestions(
         {
           search: () =>
@@ -46,6 +45,7 @@ oracleProperty({
             }),
           drafts: () => read('drafts', [found('drafts') as unknown as DraftItem]),
           books: (_q, match, limit) => {
+            // 候補の件数と、断られない一致のしかたは、記事と同じにする
             observe('本の探し方', `${match} ${limit}`);
             return read('books', [found('books') as unknown as BookSummary]);
           },
@@ -68,7 +68,7 @@ oracleProperty({
       );
     };
     // 例外も結果として記録し、約束と比べる
-    observe('群', await observed().catch((error: unknown) => ({ error: String(error) })));
+    observe('群', await shownGroups().catch((error: unknown) => ({ error: String(error) })));
   },
   check: (_, trace, expected) => {
     const seen = (checkpoint: string) => trace.find((o) => o.checkpoint === checkpoint)?.value;

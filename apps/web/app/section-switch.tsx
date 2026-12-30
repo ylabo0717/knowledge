@@ -41,7 +41,7 @@ export function SectionSwitch({
           ))}
         </ul>
       </nav>
-      {children}
+      {children && <div className="my-1">{children}</div>}
     </div>
   );
 }
