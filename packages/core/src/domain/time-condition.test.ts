@@ -44,6 +44,22 @@ describe('semanticConditionsOf', () => {
     expect(asked('離婚後200日と３００日、2024年04月1日')).toEqual(['days:200,300', 'year:2024']);
   });
 
+  it('候補がいくつもある 1 桁の値（3時・5年度）は条件にせず、2 桁以上の値に決まるものは条件にする', () => {
+    for (const q of ['3時の定例', '５年度の予算']) {
+      expect(semanticConditionsOf(q).times, q).toEqual([]);
+    }
+    for (const [q, unit, value] of [
+      ['10時の定例', 'hour', 22],
+      ['午後3時の定例', 'hour', 15],
+      ['30年度の予算', 'year', 2018],
+      ['令和6年の予算', 'year', 2024],
+    ] as const) {
+      const [time] = semanticConditionsOf(q).times;
+      expect(time?.unit, q).toBe(unit);
+      expect(time?.values, q).toContain(value);
+    }
+  });
+
   it('1 桁と 2 桁の値を並べた言葉は、どちらの値も条件に含める', () => {
     expect(asked('9月と10月の予定')).toEqual(['month:9,10']);
     expect(asked('10・11月の予定')).toEqual(['month:10,11']);
@@ -184,28 +200,27 @@ describe('timesIn', () => {
     ]);
   });
 
-  it('数や日付がどれだけ続いても、文字の数に比例する手間で読み終える', () => {
-    // 2 乗の手間がかかる書き方なら、この長さでは数分から数時間かかり、テストの時間の上限で落ちる
-    const length = 500_000;
-    for (const [piece, last] of [
-      ['1,', '日'],
-      ['1、', '日'],
-      ['1〜 ', '日'],
-      ['111,', '日'],
-      ['1 ', '日'],
-      ['9', '日'],
-      ['　', '日'],
-      [`更新${' '.repeat(100)}`, ''],
-      [`10日、${' '.repeat(1000)}`, ''],
-      ['更新日: 2023/4/1、', ''],
-      ['2023年a ', ''],
-      ['4月10日、180日で終わる。', ''],
-      ['2023-', ''],
-      ['](https://', ''],
-    ] as const) {
-      const text = `あ${piece.repeat(length / piece.length)}${last}`;
-      expect(timesInLabel(text).length, piece).toBeLessThan(length);
-    }
+  // 並びの長さの上限がないと、本文の長さの 2 乗の手間がかかる。速さは time-condition.bench.ts で測る
+  it('空白と並べた数は、上限までを 1 つの日付とみなす', () => {
+    expect(written(`180${' '.repeat(5)}日`)).toContain('days:180');
+    expect(written(`180${' '.repeat(6)}日`)).toEqual([]);
+    const listed = timesIn(`${'40、'.repeat(30)}40日`);
+    expect(listed).toHaveLength(21);
+    expect(listed.at(-1)).toMatchObject({ unit: 'days', values: [40] });
+  });
+
+  it('桁区切りは、上限までを 1 つの数とみなす', () => {
+    expect(written(`1${',111'.repeat(4)}日`)).toEqual(['days:1111111111111']);
+    expect(written(`1${',111'.repeat(6)}日`)).not.toContain('days:1111111111111111111');
+  });
+
+  it('題の初めと終わりの年は、括弧がいくつ続いても読み、途中の年は言い切れないままにする', () => {
+    const sure = (label: string) => timesInLabel(label).map((time) => time.sure);
+    expect(sure(`${'('.repeat(1000)}2023 手順${')'.repeat(1000)}`)).toEqual([true]);
+    expect(sure(`${'('.repeat(1000)}手順 2023版${')'.repeat(1000)}`)).toEqual([true]);
+    expect(sure(`${'('.repeat(1000)}手順${' 2023'.repeat(1000)} 手順`)).toEqual(
+      Array.from({ length: 1000 }, () => false),
+    );
   });
 });
 

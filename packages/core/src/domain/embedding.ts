@@ -214,12 +214,32 @@ interface Range {
  * 見出しのない本文は全体が 1 つの節になる。空白だけの節は作らない（見出しだけの節の見出しは、子の節の階層に残る）。
  * EMBEDDING_CHUNK_MAX_LENGTH より長い節は段落（空行）の境で分け、1 つの段落が上限より長ければ上限ごとに切る
  */
-export function embeddingChunks(published: {
+export function embeddingChunks(published: PublishedText): EmbeddingChunk[] {
+  return sectionPieces(published).map(({ title, path, ...chunk }) => ({
+    ...chunk,
+    text: `${headText(title, path)}\n${published.body.slice(chunk.start, chunk.end)}`,
+  }));
+}
+
+/** 節に分ける、公開中の版の題と本文と見出し */
+interface PublishedText {
   title: string;
   body: string;
   headings: readonly NoteHeading[];
-}): EmbeddingChunk[] {
-  const { body, headings } = published;
+}
+
+/** 埋め込む文字のうち、節の本文より前 */
+const headText = (title: string, path: readonly string[]) =>
+  [`${EMBEDDING_DOCUMENT_PREFIX}${title}`, ...(path.length === 0 ? [] : [path.join(' > ')])].join(
+    '\n',
+  );
+
+/** embeddingChunks の節を、題と見出しの階層（path）をつなぐ前の形で返す */
+function sectionPieces({
+  title,
+  body,
+  headings,
+}: PublishedText): (Omit<EmbeddingChunk, 'text'> & { title: string; path: string[] })[] {
   const sections: { anchor: string | null; path: string[]; range: Range }[] = [
     { anchor: null, path: [], range: { start: 0, end: headings[0]?.offset ?? body.length } },
   ];
@@ -235,17 +255,13 @@ export function embeddingChunks(published: {
       range: { start: Math.min(afterHeading(body, heading.offset), end), end },
     });
   });
-  const title = published.title.trim();
   return sections
     .flatMap(({ anchor, path, range }) =>
       pieces(body, trimmed(body, range), EMBEDDING_CHUNK_MAX_LENGTH, cut).map((piece) => ({
         anchor,
         ...piece,
-        text: [
-          `${EMBEDDING_DOCUMENT_PREFIX}${title}`,
-          ...(path.length === 0 ? [] : [path.join(' > ')]),
-          body.slice(piece.start, piece.end),
-        ].join('\n'),
+        title: title.trim(),
+        path,
       })),
     )
     .map((chunk, index) => ({ index, ...chunk }));
@@ -261,7 +277,7 @@ export function embeddingChunks(published: {
  * 範囲がその版の節のどれとも合わなければ false
  */
 export function chunkChecker(
-  published: { title: string; body: string; headings: readonly NoteHeading[] },
+  published: PublishedText,
   {
     identifiers = [],
     times = [],
@@ -269,26 +285,20 @@ export function chunkChecker(
 ): (chunk: { start: number; end: number }) => boolean {
   if (identifiers.length === 0 && times.length === 0) return () => true;
   const { body } = published;
-  const chunks = embeddingChunks(published);
-  /** 題と見出しの階層の日付。見出しの長い節がいくつに分かれても、同じ階層は 1 回だけ読む */
-  const headTimes = new Map<string, WrittenTime[]>();
-  const timesInHead = (head: string) => {
-    const known = headTimes.get(head);
-    if (known !== undefined) return known;
-    const read = head
-      .slice(EMBEDDING_DOCUMENT_PREFIX.length)
-      .split(/\n| > /)
-      .flatMap(timesInLabel);
-    headTimes.set(head, read);
+  const chunks = sectionPieces(published);
+  /** 題と、それぞれの見出しの日付。同じ見出しは、いくつの節の階層に入っていても 1 回だけ読む */
+  const labelTimes = new Map<string, WrittenTime[]>();
+  const timesOfLabel = (label: string) => {
+    const read = labelTimes.get(label) ?? timesInLabel(label);
+    labelTimes.set(label, read);
     return read;
   };
   const bodyTimes = times.length === 0 ? [] : timesInText(body);
   return (chunk) => {
     const embedded = chunks.find((c) => c.start === chunk.start && c.end === chunk.end);
     if (embedded === undefined) return false;
-    const { start, end } = embedded;
-    /** 埋め込んだ文字のうち、節の本文より前（プレフィックス・題・見出しの階層） */
-    const head = embedded.text.slice(0, embedded.text.length - (end - start));
+    const { title, path, start, end } = embedded;
+    const head = headText(title, path);
     const inBody = (at: { start: number; end: number }) => at.start >= start && at.end <= end;
     return (
       identifiers.every(
@@ -298,7 +308,8 @@ export function chunkChecker(
             inBody({ start: m.index, end: m.index + m[0].length }),
           ),
       ) &&
-      (times.length === 0 || meetsTimes(times, [...timesInHead(head), ...bodyTimes.filter(inBody)]))
+      (times.length === 0 ||
+        meetsTimes(times, [...[title, ...path].flatMap(timesOfLabel), ...bodyTimes.filter(inBody)]))
     );
   };
 }

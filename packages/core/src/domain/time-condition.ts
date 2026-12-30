@@ -311,14 +311,15 @@ const TRAILING_NOTES = new RegExp(
 /**
  * 探した言葉を、意味検索で節を絞る条件に読み分ける。identifiers は同じ文字のない節を使わない識別子、times は日付と期間。
  * 「離婚後200日と300日」のように同じ種類の値がいくつか並ぶ言葉では、どれか 1 つを書いたノートも答えになり得るので、種類ごとにまとめる。
- * 1 桁の数字だけの種類は、識別子（2 文字以上）と同じく条件にしない。埋め込む言葉と全文検索の言葉は変えない
+ * 1 桁の数字だけの種類は、識別子（2 文字以上）と同じく条件にしない。「令和6年」「午後3時」のように、元号や午前・午後で 2 桁以上の
+ * 値に決まるものは条件にし、「5年度」「3時」のように候補がいくつもあるものは、書いた数字の桁で決める。埋め込む言葉と全文検索の言葉は変えない
  */
 export function semanticConditionsOf(q: string): {
   identifiers: string[];
   times: TimeCondition[];
 } {
   const text = q.replace(TRAILING_NOTES, '');
-  const times = new Map<TimeUnit, number[]>();
+  const times = new Map<TimeUnit, { values: number[]; specific: boolean }>();
   const identifiers: string[] = [];
   let from = 0;
   /** 日付を除いた残り。日付のすぐ後ろの記号（「2024/4/1-30」の -）は、前がなくなると識別子の一部に見えるので除く */
@@ -328,13 +329,22 @@ export function semanticConditionsOf(q: string): {
     if (!sure) continue;
     identifiers.push(...between(start));
     from = end;
-    if (!vague) times.set(unit, [...(times.get(unit) ?? []), ...values]);
+    if (vague) continue;
+    const known = times.get(unit);
+    const specific =
+      values.length === 1
+        ? values.some((value) => value >= 10)
+        : /[0-9０-９]{2}/u.test(text.slice(start, end));
+    times.set(unit, {
+      values: [...(known?.values ?? []), ...values],
+      specific: specific || known?.specific === true,
+    });
   }
   identifiers.push(...between());
   return {
     identifiers,
-    times: [...times].flatMap(([unit, values]) =>
-      values.some((value) => value >= 10) ? [{ unit, values }] : [],
+    times: [...times].flatMap(([unit, { values, specific }]) =>
+      specific ? [{ unit, values }] : [],
     ),
   };
 }
@@ -358,15 +368,20 @@ const isMinimum = (text: string, time: WrittenTime) =>
 /** 番号のある名前（「Windows Server 2019」「エラー 2001」）の終わり */
 const NAME_END = /(?:[A-Za-z]|エラー|コード|ポート|番号?|上限|最大|定員)[ \u3000]*$/u;
 
+const CLOSING = /[\s）)】］\]〕]/u;
+
 /** 題や見出しの日付と期間。初めか終わりにある年（「棚卸し 2023」）は、名前の番号でなければ、その年のものと言い切れる */
 export function timesInLabel(label: string): WrittenTime[] {
+  // 初めの括弧の終わりと、終わりの括弧の初めは 1 回だけ求める。日付ごとに調べ直すと、括弧の並ぶ長い見出しで 2 乗の時間がかかる
+  const opened = /^[\s（(【［[〔]*/u.exec(label)?.[0].length ?? 0;
+  let closed = label.length;
+  while (closed > 0 && CLOSING.test(label.charAt(closed - 1))) closed--;
   const times = timesIn(label).map((time): WrittenTime => {
-    const before = label.slice(0, time.start);
-    const after = label.slice(time.end);
+    const after = label.slice(time.end, time.end + 1);
     const atEdge =
-      (/^[\s（(【［[〔]*$/u.test(before) && /^(?:版|の|[\s|・:：）)】］\]〕]|$)/u.test(after)) ||
-      /^版?[\s）)】］\]〕]*$/u.test(after);
-    const named = NAME_END.test(before.slice(-10));
+      (time.start <= opened && /^(?:[版の\s|・:：）)】］\]〕]|$)/u.test(after)) ||
+      time.end + (after === '版' ? 1 : 0) >= closed;
+    const named = NAME_END.test(label.slice(Math.max(0, time.start - 10), time.start));
     return time.unit === 'year' && atEdge && !named ? { ...time, sure: true } : time;
   });
   return timesInText(label, times);

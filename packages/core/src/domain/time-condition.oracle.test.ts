@@ -206,6 +206,13 @@ const cases: Case[] = [
     ...caseOf([], [{ value: { kind: '年', value: '2019', text: '2019年' }, place: '同じ節' }]),
     query: '2022年〜2025年の復旧の手順',
   },
+  // 1 桁で書いた、候補がいくつもある値は、違う値のノートも使う
+  ...[
+    { query: '5年度の復旧の手順', value: { kind: '年', value: '2024', text: '2024年度' } },
+    { query: '3時の復旧の手順', value: { kind: '時刻', value: '10', text: '10時' } },
+  ].flatMap(({ query, value }) =>
+    places.map((place) => ({ ...caseOf([], [{ value, place }]), query })),
+  ),
   // 並べた数の最後のほかは、識別子のまま
   ...[
     { asked: '10', noted: '10', matches: true },
@@ -252,7 +259,8 @@ oracleProperty({
     statement:
       'どんな書き方でも、節を使うのは、識別子が節にあり、指定した日付・期間の種類ごとに、同じ値のどれかが節（題・見出しを含む）にあるか、その種類と言い切れる値が節にないとき。条件のある言葉では、ノートの節の範囲と合わないものは使わない。終わりの追記日は結果を変えない。',
     authority: '#252 の改善方針と完了条件、#31 の識別子の照合',
-    limits: '漢数字と 1 桁の値は対象外。添付ファイルの照合は semantic-contract.ts が確かめる。',
+    limits:
+      '漢数字は対象外。1 桁の値は、条件にしないことだけを調べる。添付ファイルの照合は semantic-contract.ts が確かめる。',
   },
   histories: cases,
   label: ({ query, noted }) =>

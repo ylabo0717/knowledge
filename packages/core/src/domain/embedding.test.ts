@@ -207,6 +207,29 @@ describe('chunkChecker', () => {
     expect(chunkChecker(split, { identifiers: ['ERR_420'] })(second)).toBe(false);
   });
 
+  it('長い節を切った境目が日付の途中にあっても、残りの文字を違う値と読まない（180日 の 80日 からを 80日 と読まない）', () => {
+    const split = { title: '長い記録', body: `${'あ'.repeat(799)}180日 で終わる`, headings: [] };
+    const second = embeddingChunks(split)[1];
+    if (second === undefined) throw new Error('節が 2 つに分かれない');
+    expect(second.text).toContain('\n80日 で終わる');
+    const times = [{ unit: 'days' as const, values: [180] }];
+    expect(chunkChecker(split, { times })(second)).toBe(true);
+  });
+
+  it('題と見出しの中の「 > 」では分けず、途中の年を終わりの年と読まない', () => {
+    const times = [{ unit: 'year' as const, values: [2024] }];
+    const usable = (title: string, heading: string) => {
+      const text = `# ${heading}\n\n手順`;
+      const note = { title, body: text, headings: headingsOf(text) };
+      const [chunk] = embeddingChunks(note);
+      return chunk !== undefined && chunkChecker(note, { times })(chunk);
+    };
+    expect(usable('棚卸し 2023 > 手順', '準備')).toBe(true);
+    expect(usable('棚卸し', '資料 2023 > 手順')).toBe(true);
+    expect(usable('棚卸し 2023', '準備')).toBe(false);
+    expect(usable('棚卸し', '資料 2023')).toBe(false);
+  });
+
   it('識別子がなければ、どの節も使う。版の節にない範囲なら使わない', () => {
     expect(chunkChecker(published, { identifiers: [] })(chunkAt('書き出し'))).toBe(true);
     expect(chunkChecker(published, { identifiers: ['ERR_42'] })({ start: 0, end: 3 })).toBe(false);

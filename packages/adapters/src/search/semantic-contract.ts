@@ -1069,6 +1069,33 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
         expect(hits.map((hit) => hit.noteId).toSorted()).toEqual(wanted.toSorted());
       });
 
+      it('times に合わない近い節がいくつあっても、上限まで、合う遠い節で見つける', async () => {
+        const f = await create();
+        const g = (await newGeneration(f)).id;
+        const add = async (parts: ReturnType<typeof part>[]) => {
+          const file = await indexedFile(f, '手順.docx');
+          await f.index.replaceAttachment(file, g, parts, at);
+          return [await indexed(f, { attachmentIds: [file] }), file];
+        };
+        const near = vec(f, { 0: 1 });
+        await add([part(0, near, '2023年度版の手順')]);
+        await add([part(0, near, '2022年度版の手順')]);
+        const wanted = await add([
+          part(0, near, '2023年度版の手順'),
+          part(1, vec(f, { 0: 1, 1: 1 }), '手順'),
+        ]);
+        const hits = await f.index.search(
+          query(f, g, {
+            vector: near,
+            limit: 1,
+            times: [{ unit: 'year', values: [2024] }],
+            withAttachments: true,
+          }),
+        );
+        expect(found(hits)).toEqual([wanted]);
+        expect(hits[0]).toMatchObject({ attachment: { text: '手順' } });
+      });
+
       it('pendingAttachment は、ノートに付いた作り終えていないファイルを新しいものから返す。失敗したものは次に試す時刻まで返さない', async () => {
         const f = await create();
         const g = (await newGeneration(f)).id;
