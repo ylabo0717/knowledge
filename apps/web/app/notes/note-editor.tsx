@@ -59,10 +59,12 @@ import {
   refOf,
   type SaveRequest,
   statusLabel,
+  type WaitingAttachments,
   waitingToSave,
   withLaterCoEditors,
 } from '../../lib/autosave';
 import { hasCoEditors, isCoEditor, lookedEvent, openedAutosave } from '../../lib/co-editing';
+import { askDailyDate } from '../../lib/daily-choice';
 import { draftDiff } from '../../lib/draft-diff';
 import {
   type EditorSession,
@@ -88,6 +90,7 @@ import { FailureMessage } from '../failure-message';
 import { arrival, NewNoteLink, useNewNoteOpens } from '../new-note-link';
 import { SettledLink } from '../settled-link';
 import { actionLink, actions, alert, badge, textLink } from '../styles';
+import { TodayNoteLink, useTodayDate } from '../today-note-link';
 import { TrashButton } from './[id]/trash-button';
 import { VisibilityControl } from './[id]/visibility-control';
 import { AppendComment } from './append-comment';
@@ -413,6 +416,37 @@ export function NoteEditor(props: EditorProps) {
   );
 }
 
+function DailyChoice({
+  opened,
+  state,
+  composing,
+  attachments,
+}: {
+  opened: string;
+  state: AutosaveState;
+  composing: boolean;
+  attachments: WaitingAttachments;
+}) {
+  const today = useTodayDate();
+  const [continued, setContinued] = useState('');
+  const t = useTranslations('Editor');
+  if (!askDailyDate(opened, today, continued, state, composing, attachments)) return null;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) setContinued(today);
+      }}
+    >
+      <DialogContent>
+        <DialogTitle>{t('dailyChoice')}</DialogTitle>
+        <Button onClick={() => setContinued(today)}>{t('dailyContinue', { date: opened })}</Button>
+        <TodayNoteLink>{t('dailyOpen')}</TodayNoteLink>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function Editor({
   note,
   title,
@@ -723,6 +757,14 @@ function Editor({
   return (
     // 列の幅は面の幅に合わせる（既定の auto のままだと、エディターの中身の幅まで広がって狭い画面ではみ出す）
     <div ref={screen} className="grid grid-cols-[minmax(0,1fr)] gap-3">
+      {dailyDate && (
+        <DailyChoice
+          opened={dailyDate}
+          state={state}
+          composing={composing}
+          attachments={attachments}
+        />
+      )}
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2 text-meta text-muted">
         {/* 書き始めると増えるものは、すべてこの中に置く。残りの幅の中で折り返すので、右端の公開のボタンは動かない */}
         <div className="flex min-h-10 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">

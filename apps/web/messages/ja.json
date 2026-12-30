@@ -1414,6 +1414,9 @@
     "failed": "PDF を表示できませんでした。ダウンロードして開いてください。"
   },
   "Editor": {
+    "dailyChoice": "どの日のメモに書きますか？",
+    "dailyContinue": "{date} のメモに書く",
+    "dailyOpen": "今日のメモを開く（日本時間）",
     "staleTask": "一覧を開いたときと本文が違うため、選んだ行に移動できませんでした。",
     "refreshTasks": "最新のタスク一覧を開く",
     "completeTask": "{line} 行目を完了",
