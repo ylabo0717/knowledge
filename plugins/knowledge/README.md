@@ -1,5 +1,7 @@
 # knowledge プラグイン
 
+日本語 | [English](./README.en.md)
+
 Claude Code から [knowledge](https://github.com/ylabo0717/knowledge) のノートを検索・作成できます。接続先はほかの MCP クライアントと共通の `/mcp` です。
 
 | スキル              | 機能                                                                               |

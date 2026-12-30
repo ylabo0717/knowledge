@@ -1,5 +1,7 @@
 # knowledge のデプロイと運用
 
+日本語 | [English](./README.en.md)
+
 knowledge をオンプレミスの Linux サーバー 1 台に Docker Compose で導入する。利用者はブラウザーから HTTPS でアクセスし、メールのコードか SSO でログインする。
 
 ## 目次

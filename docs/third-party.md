@@ -1,5 +1,7 @@
 # 同梱するソフトウェア
 
+日本語 | [English](./third-party.en.md)
+
 使っているソフトウェアの一覧（SBOM、CycloneDX）は `pnpm run sbom` で作れます。使ってよいライセンスと例外の理由は [license-policy.json](../license-policy.json) に書いています。
 
 - 載せるもの: npm の依存（間接の依存と、ほかの OS・CPU 向けも含む。開発だけで使うものには印を付ける）、コンテナイメージ、npm の外から取り込むもの（draw.io、pg_bigm、gitleaks のルール、アイコンの線画、埋め込みモデル）
