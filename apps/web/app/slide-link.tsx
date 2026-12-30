@@ -3,8 +3,8 @@
 import { useTranslations } from 'next-intl';
 import { Button } from '../components/ui/button';
 import { CheckIcon, LinkIcon } from '../components/ui/icons';
-import { useCopyLink } from './notes/[id]/comment-link';
 import { alert } from './styles';
+import { useCopyLink } from './use-copy-link';
 
 export function SlideLink({
   link,

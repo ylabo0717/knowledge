@@ -18,10 +18,10 @@ const pages = [
 
 oracleProperty({
   id: 'slide-link',
-  owns: ['app/slide-link.tsx#SlideLink'],
+  owns: ['app/slide-link.tsx#SlideLink', 'app/use-copy-link.ts#useCopyLink'],
   law: {
     statement:
-      '見えているページだけを共有する。共有先に元のノートのIDは含めず、受け手の前の位置より指定ページを優先する。別のページでコピー結果を表示しない。',
+      '見えているページだけを共有する。共有先に元のノートのIDは含めず、受け手の前の位置より指定ページを優先する。成功を2秒間知らせ、別のページでコピー結果を表示しない。',
     authority: 'GitHub #342 N08・N09、資料だけを共有する場合の参照元の保護',
     limits:
       '表紙、5・7ページ、更新中と失敗、返信前の移動、コピー拒否。権限変更とPDFの描画は実画面で確かめる。',
@@ -38,14 +38,15 @@ oracleProperty({
       title: 'このページのリンクをコピー',
       sent: page.canCopy ? [url] : [],
       opened: page.canCopy ? page.number : null,
-      feedback: visible && !blocked,
+      feedback: visible && !blocked ? [true, true, false] : [false, false, false],
       fallback:
         visible && blocked
-          ? 'コピーできませんでした。下のリンクを選択してコピーしてください。 ' + url
+          ? `コピーできませんでした。下のリンクを選択してコピーしてください。 ${url}`
           : null,
     };
   },
   driver: async ({ page, blocked, moved }, observe) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const sent: string[] = [];
     let release = () => {};
@@ -78,11 +79,22 @@ oracleProperty({
       await act(async () => host.querySelector('button')?.click());
       if (moved) await show(3, 3, false);
       await act(async () => release());
+      const copied = () =>
+        host.querySelector('[aria-live=polite]')?.textContent === 'コピーしました';
+      const feedback = [copied()];
+      await act(async () => {
+        vi.advanceTimersByTime(1999);
+      });
+      feedback.push(copied());
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      feedback.push(copied());
       actual = {
         title: host.querySelector('button')?.title,
         sent,
         opened: sent[0] ? initialPdfPage(new URL(sent[0]).hash, 2, 7) : null,
-        feedback: host.querySelector('[aria-live=polite]')?.textContent === 'コピーしました',
+        feedback,
         fallback: host.querySelector('[role=alert]')?.textContent ?? null,
       };
     } catch (error) {
@@ -91,6 +103,7 @@ oracleProperty({
       await act(async () => root.unmount());
       host.remove();
       vi.unstubAllGlobals();
+      vi.useRealTimers();
     }
     observe('共有', actual);
   },
