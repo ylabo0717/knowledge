@@ -1,3 +1,4 @@
+import { answerCondition } from '../domain/answer-condition.js';
 import { attachmentIdsIn, hasWritten, isReadableContentType } from '../domain/attachment.js';
 import { embeddingGeneration, embeddingQueryText } from '../domain/embedding.js';
 import { fuseRankings, HYBRID_CANDIDATES } from '../domain/hybrid.js';
@@ -431,18 +432,24 @@ export async function searchNotesHybrid(
     summaries,
   );
   const listed = new Map(summaries.map((s) => [s.id, s]));
+  const byFulltext = new Map(lexical.map((result) => [result.note.id, result]));
+  const supports = answerCondition(q);
   // 意味検索の節は、いまの公開中の版のものだけを使う（古い版の節を根拠にしない。新しい版の埋め込みができるまでは全文検索だけで見つける）
   const semanticResults: NoteSearchResult[] = near.hits.flatMap((hit) => {
     const note = listed.get(hit.noteId);
     if (note?.revision !== hit.revision) return [];
     if (filter.excludeAiGenerated && note.aiGenerated) return [];
+    if (supports && !byFulltext.has(hit.noteId)) {
+      const section =
+        'attachment' in hit ? hit.attachment.text : hit.body.slice(hit.chunk.start, hit.chunk.end);
+      if (!supports(section)) return [];
+    }
     const evidence =
       'attachment' in hit
         ? semanticAttachmentEvidence(hit.attachment)
         : semanticEvidence(hit, hit.chunk);
     return [{ note, revision: hit.revision, ...evidence }];
   });
-  const byFulltext = new Map(lexical.map((result) => [result.note.id, result]));
   const bySemantic = new Map(semanticResults.map((result) => [result.note.id, result]));
   const ranked = fuseRankings(
     [...byFulltext.keys()],
