@@ -1363,6 +1363,8 @@ export const shownNotifications = z
 
 /** フォロー中の一覧（GET /me/follows/notes）の 1 件 */
 export const followedNote = z.object({
+  /** フォロー中の一覧に載せた公開版。番号がないときは推測しない */
+  publishedRevision: z.number().int().positive().nullable(),
   /** ノートのいまの見出し。一覧と同じ形 */
   note: noteSummary,
   /**

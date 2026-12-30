@@ -8,6 +8,7 @@ import { followReasonLinks } from '../lib/follows';
 import { feedKindLabel, feedRevisionLabel, noteCardPath } from '../lib/note-display';
 import { DEFAULT_NOTE_EMOJI } from '../lib/note-emoji';
 import { commentsPath } from '../lib/note-sections';
+import { revisionPagePath } from '../lib/revision-display';
 import { usageRank } from '../lib/usage';
 import { useNoteWords } from '../lib/use-note-words';
 import { AuthorLink } from './author-link';
@@ -47,6 +48,8 @@ export function NoteItem({
   note,
   feed,
   followed,
+  followedRevision,
+  listedTitle,
   bookmarked,
   mark,
   highlight,
@@ -61,6 +64,8 @@ export function NoteItem({
   note: NoteSummary;
   feed?: Pick<FeedItem, 'kind' | 'firstPost' | 'at' | 'revision' | 'publishedRevision' | 'excerpt'>;
   followed?: FollowedNote['reasons'];
+  followedRevision?: number | null;
+  listedTitle?: string;
   bookmarked?: boolean;
   mark?: ReactNode;
   /** 題の中で印を付ける語（検索の語） */
@@ -81,6 +86,7 @@ export function NoteItem({
   const outdatedId = useId();
   const { aiLabel } = words;
   const heading = draftHeading({ title: note.title, provisionalTitle }, words);
+  const changedTitle = listedTitle !== undefined && listedTitle !== note.title;
   const at = feed?.at ?? note.updatedAt;
   const ai = aiLabel(note);
   // まだ公開していないノートはブックマークできない（API が 404 を返す）ので、ボタンを出さない
@@ -103,6 +109,12 @@ export function NoteItem({
           </span>
           {/* 題から下は札の右に並べる。長い題を札の幅の分だけ狭めて折り返す（min-w-0） */}
           <div className="min-w-0 grow">
+            {changedTitle && (
+              <p className="m-0 text-meta wrap-anywhere">
+                {t('listedTitle', { title: words.displayTitle(listedTitle) })}
+              </p>
+            )}
+            {changedTitle && <span className="text-meta">{t('currentTitle')} </span>}
             <Link
               href={noteCardPath(note)}
               // 題のリンクを ::after でカード全体に広げる。フォーカスの枠もカード全体に出す
@@ -126,12 +138,38 @@ export function NoteItem({
               ) : (
                 <RelativeTime iso={at} />
               )}
+              {followed && followedRevision != null && (
+                <Link
+                  className={`${authorLink} relative`}
+                  href={revisionPagePath(note.id, followedRevision, 'diff')}
+                >
+                  {t(followedRevision === 1 ? 'firstVersion' : 'revisedVersion', {
+                    revision: followedRevision,
+                  })}
+                </Link>
+              )}
               {feed && (
                 <>
                   <span className={feed.kind === 'new' ? newBadge : badge}>
                     {feedKindLabel(feed, t)}
                   </span>
                   <span>{feedRevisionLabel(feed, t)}</span>
+                  {(feed.revision === feed.publishedRevision || listedTitle !== undefined) && (
+                    <Link
+                      className={`${authorLink} relative`}
+                      href={revisionPagePath(note.id, feed.revision, 'diff')}
+                    >
+                      {t('changesAt', { revision: feed.revision })}
+                    </Link>
+                  )}
+                  {feed.revision !== feed.publishedRevision && (
+                    <Link
+                      className={`${authorLink} relative`}
+                      href={revisionPagePath(note.id, feed.publishedRevision, 'diff')}
+                    >
+                      {t('changesAt', { revision: feed.publishedRevision })}
+                    </Link>
+                  )}
                 </>
               )}
               {!note.published && <span className={badge}>{words.t('unpublished')}</span>}

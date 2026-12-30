@@ -15,6 +15,7 @@ const item = (seq: number, noteId: string, revision = 1) => ({
   seq,
   note: { id: noteId },
   revision,
+  publishedRevision: revision,
 });
 
 /** 行ごとの、並べた項目の番号 */
@@ -101,29 +102,34 @@ describe('まとめた行の名前', () => {
 });
 
 describe('当時の版を読めるか', () => {
-  it('このページに 2 回以上並んだノートだけを 1 回ずつ問い合わせ、並んだ掲載の版のうち読めるものだけを返す', async () => {
+  it('旧版があるノートだけを 1 回ずつ問い合わせ、並んだ掲載の版のうち読めるものだけを返す', async () => {
     const asked: string[] = [];
     const readable = await readableFeedRevisions(
-      [item(9, 'a', 5), item(8, 'b', 3), item(7, 'a', 4), item(6, 'a', 2)],
+      [
+        item(9, 'a', 5),
+        item(8, 'b', 3),
+        { ...item(7, 'a', 4), publishedRevision: 5 },
+        { ...item(6, 'a', 2), publishedRevision: 5 },
+      ],
       async (id) => {
         asked.push(id);
         // a の版 2 はほかの人に見せていない（読めない）。版 3 は掲載されていない
-        return { revisions: [{ number: 5 }, { number: 4 }, { number: 3 }] };
+        return { revisions: [5, 4, 3].map((number) => ({ number, title: String(number) })) };
       },
     );
     expect(asked).toEqual(['a']);
-    expect(readable).toEqual({ a: [5, 4] });
+    expect(readable).toEqual({ a: { 4: '4' } });
   });
 
   it('版の一覧を読めなければ（読めなくなった・取れなかった）、どの版にもリンクしない', async () => {
     const readable = await readableFeedRevisions(
-      [item(2, 'a', 2), item(1, 'a', 1)],
+      [{ ...item(1, 'a', 1), publishedRevision: 2 }],
       async () => null,
     );
-    expect(readable).toEqual({ a: [] });
+    expect(readable).toEqual({ a: {} });
   });
 
-  it('同じノートが 2 回並ばなければ問い合わせない', async () => {
+  it('公開中の版だけなら問い合わせない', async () => {
     const readable = await readableFeedRevisions([item(2, 'a'), item(1, 'b')], async () => {
       throw new Error('呼ばない');
     });

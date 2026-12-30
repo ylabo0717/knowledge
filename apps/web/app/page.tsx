@@ -399,6 +399,7 @@ async function Following({ cursor, aiGenerated }: ListViewProps) {
               key={item.note.id}
               note={item.note}
               followed={item.reasons}
+              followedRevision={item.publishedRevision}
               bookmarked={bookmarked?.has(item.note.id)}
               viewerId={me?.id ?? null}
             />
