@@ -615,6 +615,10 @@
     "notes": "{count, plural, one {# note} other {# notes}}"
   },
   "Book": {
+    "notListed": "This note isn’t in the current table of contents.",
+    "latestContents": "Open the latest table of contents for “{title}”",
+    "missing": "You can’t read {count} of the {total} notes. {count, plural, one {Its position in the editor is} other {Their positions in the editor are}} {positions}.",
+    "checkOrder": "Check in the editor",
     "all": "All books",
     "updated": "Updated {at}",
     "contents": "Contents",
@@ -646,6 +650,8 @@
     "notesGuide": "The book lists its notes in this order. When a note is edited and published, the book shows the new content.",
     "notesEmpty": "No notes yet. Search for notes below to add them, and they'll be listed here.",
     "unreadable": "Note you can't read",
+    "unreadableBeforeMove": "Unreadable note (position {position} before the move)",
+    "unreadableAt": "Unreadable note at position {position}",
     "unreadableGuide": "This note's visibility changed, or it was deleted. It's not shown to people who can't read it.",
     "drag": "Drag to reorder",
     "up": "Move “{title}” up",
@@ -1176,6 +1182,7 @@
       "failed": "Couldn't check the number of comments or whether your draft has changes. If there are comments, they will also become visible."
     },
     "applyAction": "Apply changes",
+    "applyAnyway": "Apply changes anyway",
     "applying": "Applying…",
     "cancel": "Cancel",
     "choice": {
@@ -1466,17 +1473,17 @@
     "unsettled": "Couldn't confirm whether your changes were saved (the connection was lost or there was a server problem)",
     "aiGeneratedHelp": "About AI generated"
   },
+  "SecretWarning": {
+    "found": "We found text that may contain secrets, such as passwords or access keys. Make sure it's OK for other people to see.",
+    "item": "Line {line} ({description}): <code>{excerpt}</code>",
+    "incomplete": "The body is too long for us to check all of it for secrets. Make sure it's OK for other people to see."
+  },
   "Publish": {
     "outdated": {
       "keep": "Keep the “Outdated” notice",
       "guide": "If you turn this off and {closed, select, yes {save the version} other {publish}}, the notice is removed. If you chose a newer note, its link is removed too.",
       "stays": "This note shows the “Outdated” notice. It stays after you {closed, select, yes {save the version} other {publish}}. Only the owner can remove it.",
       "agent": "Choose whether to keep or remove the “Outdated” notice on this note"
-    },
-    "secrets": {
-      "found": "We found text that may contain secrets, such as passwords or access keys. Make sure it's OK for other people to see.",
-      "item": "Line {line} ({description}): <code>{excerpt}</code>",
-      "incomplete": "The body is too long for us to check all of it for secrets. Make sure it's OK for other people to see."
     },
     "trouble": {
       "failed": "{message} Your draft is saved.",

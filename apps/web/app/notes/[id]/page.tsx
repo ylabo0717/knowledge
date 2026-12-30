@@ -35,6 +35,7 @@ import { tocItems } from '../../../lib/toc';
 import { markUnavailableImages, unavailableFiles } from '../../../lib/unavailable-files';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { BookmarkButton } from '../../bookmark-button';
+import { RemovedChapter } from '../../books/book-notices';
 import { FreshOnOpen } from '../../fresh-on-open';
 import { LoadingSkeleton } from '../../loading-skeleton';
 import { ListFailed } from '../../paged-list';
@@ -100,7 +101,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * 本文の横にはいいね・コメント欄へのリンク・ブックマーク・リンクのコピーを置く（SideReactions）。書いた人は右側、狭い画面では本文の下に出す。
  * 本文の下にはいいね、コメント、このノートへリンクしている読めるノートを出す（リンクがなければ何も出さない）。
  * 本から開いたとき（?book=）は、本の目次（NoteToc と BookStrip）と前後のノートへのリンク（BookPager）を出す。
- * その本が読めないか、このノートが入っていなければ、本から開いていないときと同じに出す。
+ * その本を読めてもこのノートが目次になければ、最新の目次へ案内する。本を読めなければ情報を出さない。
  * コメントとこのノートへのリンクは本文を待たずに後から出し、遅れても取れなくても本文と目次から読み始められる（取れなければその欄だけで読み込み直す）。
  * 持ち主のほかの人には、数秒表示したら閲覧を送る。
  * 見出しの左のリンクのアイコンを押すと、その節の最新のこの節のリンクをコピーし（HeadingLinks）、
@@ -167,6 +168,7 @@ export default function NotePage({
           'Toc',
           'TrashButton',
           'UnavailableFiles',
+          'SecretWarning',
           'Visibility',
         ]}
       >
@@ -311,6 +313,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
     <ReadingView initial={reading}>
       {/* 記事だけを白い面に載せ、コメントとこのノートへのリンクは、その下の地に置く。面の下端に余白が重ならないよう、本文の下の部品は上だけ間隔を空ける */}
       <div className="surface" data-note-revision={note.revision}>
+        <RemovedChapter book={opened} current={book} />
         {book && <BookStrip book={book} />}
         {/* 題の周り（題・書いた人・操作・タグ）は、下の線で本文と分ける */}
         <header className="mb-8 border-b border-b-border pb-6">

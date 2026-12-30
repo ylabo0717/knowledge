@@ -41,7 +41,7 @@ export function BookRows({
   headingsFullId: string | undefined;
 }) {
   const t = useTranslations('BookForm');
-  const notes = rows.filter(({ kind }) => kind === 'note');
+  let position = 0;
   const list = useRef<HTMLOListElement>(null);
   const [dragged, setDragged] = useState<number | null>(null);
   /** 離すと入る所。この行の上（行の数と同じなら最後） */
@@ -57,16 +57,23 @@ export function BookRows({
     row?.querySelector<HTMLElement>(`[data-control=${target.control}]`)?.focus();
   }, [rows]);
 
+  // 操作前にボタンで選んだ位置を読み上げる。見出しは章に数えない。
+  function announcedTitle(row: BookRow, action: 'move' | 'remove') {
+    if (row.kind !== 'note' || row.note !== null) return titleOf(row);
+    const before = rows.slice(0, rows.indexOf(row)).filter((item) => item.kind === 'note').length;
+    return t(action === 'move' ? 'unreadableBeforeMove' : 'unreadableAt', { position: before + 1 });
+  }
+
   function move(from: number, to: number) {
     const row = rows[from];
     if (row === undefined || to < 0 || to >= rows.length || to === from) return;
     const next = moved(rows, from, to);
     const above = next[to - 1];
-    const title = titleOf(row);
+    const title = announcedTitle(row, 'move');
     const message =
       above === undefined
         ? t('movedFirst', { title })
-        : t('movedBelow', { title, above: titleOf(above) });
+        : t('movedBelow', { title, above: announcedTitle(above, 'move') });
     onChange(next, message);
   }
   function step(index: number, by: 1 | -1) {
@@ -76,7 +83,7 @@ export function BookRows({
   function remove(index: number, row: BookRow) {
     focusNext.current = { index, control: 'remove' };
     const message = row.kind === 'heading' ? 'headingRemoved' : 'removed';
-    onChange(rows.toSpliced(index, 1), t(message, { title: titleOf(row) }));
+    onChange(rows.toSpliced(index, 1), t(message, { title: announcedTitle(row, 'remove') }));
   }
   function dragOver(event: DragEvent<HTMLElement>, index: number) {
     if (dragged === null) return;
@@ -98,7 +105,11 @@ export function BookRows({
   return (
     <ol ref={list} className="m-0 list-none border-b border-b-border p-0">
       {rows.map((row, index) => {
-        const title = titleOf(row);
+        if (row.kind === 'note') position++;
+        const label = titleOf(row);
+        // 同じ「読めないノート」が並んでも、操作する行を区別できるようにする。見出しは数えない。
+        const title =
+          row.kind === 'note' && row.note === null ? t('unreadableAt', { position }) : label;
         const isLast = index === rows.length - 1;
         /** 離すと入る所を示す線。最後に入るときだけ、最後の行の下に出す */
         const line = gap === index ? 'top-0' : isLast && gap === rows.length ? 'bottom-0' : null;
@@ -139,7 +150,7 @@ export function BookRows({
                 onChange={(title) => onChange(rows.with(index, { ...row, title }), '')}
               />
             ) : (
-              <NoteCell note={row.note} title={title} position={notes.indexOf(row) + 1} />
+              <NoteCell note={row.note} title={label} position={position} />
             )}
             <div className="flex gap-1">
               {row.kind === 'note' && (

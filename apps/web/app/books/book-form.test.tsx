@@ -140,7 +140,7 @@ it('動かしたノートの同じボタンにフォーカスを残し、動か�
   await press('「#1 A」を下へ移動');
   expect(titles()).toEqual(['読めないノート', '#1 A', '#3 C']);
   expect(focused()).toBe('「#1 A」を下へ移動');
-  expect(announced()).toBe('「#1 A」を「読めないノート」の下に移動しました');
+  expect(announced()).toBe('「#1 A」を「読めないノート（移動前は 2 番目）」の下に移動しました');
   await press('「#1 A」を上へ移動');
   expect(focused()).toBe('「#1 A」を上へ移動');
   expect(announced()).toBe('「#1 A」を先頭に移動しました');
@@ -155,10 +155,29 @@ it('続けて同じ文になっても、読み上げの要素を作り直して�
   expect(said()).not.toBe(first);
 });
 
+it('読めないノートを移すと、操作名も移動後の番号になる', async () => {
+  await press('「読めないノート（2 番目）」を上へ移動');
+  expect(button('「読めないノート（1 番目）」を上へ移動')).toBeDefined();
+  await press('「読めないノート（1 番目）」を下へ移動');
+  expect(focused()).toBe('「読めないノート（2 番目）」を下へ移動');
+});
+
+it('読めないノート同士の移動と削除を、それぞれ操作前の位置で読み上げる', async () => {
+  await show({ ...book, id: 'missing', notes: [] });
+  await press('「読めないノート（2 番目）」を上へ移動');
+  expect(announced()).toBe('「読めないノート（移動前は 2 番目）」を先頭に移動しました');
+  await press('「読めないノート（1 番目）」を下へ移動');
+  expect(announced()).toBe(
+    '「読めないノート（移動前は 1 番目）」を「読めないノート（移動前は 2 番目）」の下に移動しました',
+  );
+  await press('「読めないノート（2 番目）」を本から外す');
+  expect(announced()).toBe('「読めないノート（2 番目）」を本から外しました');
+});
+
 it('外すと次のノートへ、最後の 1 件なら追加する欄へフォーカスを移す', async () => {
   await press('「#1 A」を本から外す');
-  expect(focused()).toBe('「読めないノート」を本から外す');
-  await press('「読めないノート」を本から外す');
+  expect(focused()).toBe('「読めないノート（1 番目）」を本から外す');
+  await press('「読めないノート（1 番目）」を本から外す');
   await press('「#3 C」を本から外す');
   expect(focused()).toBe('ノートを追加');
 });
@@ -386,6 +405,23 @@ it('絵文字を探しただけでは変えたことにせず、選ぶと変え�
 
 describe('見出し', () => {
   const heading = (title: string) => ({ kind: 'heading' as const, title });
+  it('見出しの下で読めない章を動かして外すと、見出しを数えずに位置を読み上げる', async () => {
+    await show({
+      ...book,
+      id: 'chapters',
+      notes: [],
+      outline: [heading('準備'), ...notesOf('a', 'b'), heading('実行'), ...notesOf('c')],
+    });
+    await press('「読めないノート（2 番目）」を上へ移動');
+    expect(announced()).toBe('「読めないノート（移動前は 2 番目）」を「準備」の下に移動しました');
+    await press('「読めないノート（1 番目）」を下へ移動');
+    expect(announced()).toBe(
+      '「読めないノート（移動前は 1 番目）」を「読めないノート（移動前は 2 番目）」の下に移動しました',
+    );
+    await press('「読めないノート（3 番目）」を本から外す');
+    expect(announced()).toBe('「読めないノート（3 番目）」を本から外しました');
+  });
+
   /** 見出しの欄。並びの順 */
   const fields = () => [...document.querySelectorAll<HTMLInputElement>('li input')];
   /** 並びを、ノートは番号と題、見出しは書いてある文字で読む */

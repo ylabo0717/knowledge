@@ -19,6 +19,7 @@ export function EditorMessages({ children }: { children: ReactNode }) {
         'LeftDraft',
         'PeoplePicker',
         'Publish',
+        'SecretWarning',
         'Readers',
         'TagInput',
         'TrashButton',

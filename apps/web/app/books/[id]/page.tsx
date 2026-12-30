@@ -16,6 +16,7 @@ import { OutdatedMark } from '../../outdated-mark';
 import { RelativeTime } from '../../relative-time';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import { actionLink, actions, badge, cardLink, hint, linkButton, noteMeta } from '../../styles';
+import { MissingChapters } from '../book-notices';
 import { DeleteBookButton } from './delete-book-button';
 
 type Params = Promise<{ id: string }>;
@@ -88,6 +89,7 @@ async function BookView({ params }: { params: Params }) {
         </div>
       )}
       <h2>{t('contents')}</h2>
+      <MissingChapters book={book} />
       {book.notes.length === 0 ? (
         <p className={hint}>{t(empty)}</p>
       ) : (

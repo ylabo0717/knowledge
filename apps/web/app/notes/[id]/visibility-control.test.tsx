@@ -912,3 +912,57 @@ it('「再読み込み」の途中でキャンセルしたら、次に広げる�
   expect(document.body.textContent).toContain('コメントと下書きを確認中…');
   expect(document.body.textContent).not.toContain('コメント 4 件');
 });
+
+const secretsFound = (line = 3) =>
+  new ORPCError('SECRETS_FOUND', {
+    defined: true,
+    status: 422,
+    data: {
+      secrets: {
+        findings: [
+          { ruleId: 'github-pat', description: 'GitHub のトークン', line, excerpt: 'ghp_…' },
+        ],
+        complete: true,
+      },
+    },
+  });
+const sentConfirm = () => api.changeVisibility.mock.calls.map(([input]) => input.confirmSecrets);
+
+it('見せる版に秘密情報があって止められたら、見つけた所を出し、もう一度押すと確かめたことを送る', async () => {
+  api.changeVisibility.mockRejectedValueOnce(secretsFound()).mockResolvedValueOnce({
+    visibility: 'public',
+    readers: [],
+    coEditors: [],
+  });
+  await applyPublic();
+  expect(alertText()).toContain('3 行目（GitHub のトークン）: ghp_…');
+  // 押したボタンに残すと、Enter を押したままで確かめたことになる
+  expect(document.activeElement?.getAttribute('role')).toBe('alert');
+  // 選んだものは残り、まだ変わっていない
+  expect(chosen()).toEqual(['公開']);
+  expect(statusText()).toBe(PENDING);
+  expect(button('変更を反映')).toBeUndefined();
+
+  await click(button('確認して変更を反映'));
+  expect(sentConfirm()).toEqual([undefined, true]);
+  expect(statusText()).toBe('公開にしました。ログインした人は全員読めます。');
+  expect(alertText()).toBeUndefined();
+});
+
+it('秘密情報を見たあとに選び直すか、公開中の版が替わったら、確かめたことにしない', async () => {
+  api.changeVisibility.mockRejectedValue(secretsFound());
+  const initial: Initial = { visibility: 'private', people: { readers: [], coEditors: [] } };
+  await show(initial);
+  await applyPublic();
+  await click(button('キャンセル'));
+  expect(alertText()).toBeUndefined();
+  await applyPublic();
+  expect(alertText()).toContain('3 行目');
+
+  // ほかの画面で公開し直し、ページが読み直された
+  await show(initial, 2);
+  expect(alertText()).toBeUndefined();
+  await apply();
+  expect(sentConfirm()).toEqual([undefined, undefined, undefined]);
+  expect(api.changeVisibility.mock.lastCall?.[0].publishedRevision).toBe(2);
+});
