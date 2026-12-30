@@ -626,6 +626,7 @@
     "end": "There are no books updated before these."
   },
   "BookItem": {
+    "updated": "Book details and contents updated",
     "notes": "{count, plural, one {# note} other {# notes}}"
   },
   "Book": {
@@ -634,7 +635,8 @@
     "missing": "You can’t read {count} of the {total} notes. {count, plural, one {Its position in the editor is} other {Their positions in the editor are}} {positions}.",
     "checkOrder": "Check in the editor",
     "all": "All books",
-    "updated": "Updated {at}",
+    "updated": "Book details and contents updated {at}",
+    "noteUpdated": "Note updated",
     "contents": "Contents",
     "empty": "No notes are available to view right now.",
     "emptyMine": "This book doesn't have any notes yet. Select “Edit” to add notes, and they'll be listed here.",

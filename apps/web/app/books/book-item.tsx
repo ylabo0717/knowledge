@@ -30,7 +30,9 @@ export function BookItem({ book }: { book: BookSummary }) {
           <div className={`${noteMeta} mt-1.5`}>
             <AuthorLink user={book.author} />
             <span>{t('notes', { count: book.noteCount })}</span>
-            <RelativeTime iso={book.updatedAt} />
+            <span>
+              {t('updated')} <RelativeTime iso={book.updatedAt} />
+            </span>
             {book.visibility === 'private' && <span className={badge}>{words.t('private')}</span>}
           </div>
           {book.description !== '' && (

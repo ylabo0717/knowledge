@@ -23,6 +23,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh() {}, replace() {} }),
 }));
 
+import { BookItem } from '../book-item';
 import EditBookPage from './edit/page';
 import BookPage from './page';
 
@@ -180,4 +181,34 @@ it('書いた人が古いとしたノートは、開く前に分かるよう、�
     '#51 手順',
     '#32 前の手順 古い情報',
   ]);
+});
+
+it('ノートだけを改訂した場合、本の情報とノートの更新日時を分けて示す', async () => {
+  const changed = '2026-12-25T00:00:00.000Z';
+  const html = await textOf(<BookPage params={params} />, {
+    ...book,
+    notes: [{ ...note, updatedAt: changed }],
+  });
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  expect(doc.querySelector(`time[datetime="${book.updatedAt}"]`)?.textContent).toContain(
+    '本の情報と目次の更新',
+  );
+  expect(doc.querySelector(`li time[datetime="${changed}"]`)?.parentElement?.textContent).toContain(
+    'ノートの更新',
+  );
+});
+
+it('一覧と収録先で使う本のカードは、更新日時が本の情報と目次のものだと示す', async () => {
+  const html = await textOf(
+    <main>
+      <ul>
+        <BookItem book={{ ...book, visibility: 'public' }} />
+      </ul>
+    </main>,
+    book,
+  );
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  expect(
+    doc.querySelector(`time[datetime="${book.updatedAt}"]`)?.parentElement?.textContent,
+  ).toContain('本の情報と目次の更新');
 });
