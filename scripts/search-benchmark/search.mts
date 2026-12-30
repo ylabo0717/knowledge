@@ -13,14 +13,16 @@ import { reindexNote, searchNotesHybrid } from '../../packages/core/src/usecases
 import { cachedEmbedder } from './cache.mts';
 import { readDataset, writeRun } from './run.mts';
 
-const [input, output, backend, method] = process.argv.slice(2);
+const [input, output, backend, method, option, extra] = process.argv.slice(2);
 if (
   !input ||
   !output ||
+  extra !== undefined ||
+  (option !== undefined && (method !== 'hybrid' || option !== '--candidates')) ||
   (backend !== 'memory' && backend !== 'postgres') ||
   (method !== 'fulltext' && method !== 'hybrid')
 ) {
-  throw new Error('search.mts INPUT OUTPUT memory|postgres fulltext|hybrid');
+  throw new Error('search.mts INPUT OUTPUT memory|postgres fulltext|hybrid [--candidates]');
 }
 const data = readDataset(input);
 const users = new MemoryUserRepository();
@@ -166,7 +168,7 @@ async function rank(search: SearchIndex, index: SemanticIndex) {
     const page = await searchNotesHybrid(
       deps,
       { kind: 'session', userId: ownerId, role: 'member' },
-      { q: text, terms: searchTerms(text, 'hybrid'), target: 'any', limit: 3 },
+      { q: text, terms: searchTerms(text, 'hybrid'), target: 'any', limit: option ? 20 : 3 },
     );
     if (page.status !== 'found') throw new Error(id);
     const state = page.semanticSearch;
@@ -208,4 +210,4 @@ async function run() {
 }
 
 const rankings = await run().finally(() => cache?.close());
-writeRun(data, output, backend, method, settings, rankings);
+writeRun(data, output, backend, method, settings, rankings, Boolean(option));
