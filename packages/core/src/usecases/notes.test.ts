@@ -3046,20 +3046,25 @@ describe('公開範囲とゴミ箱', () => {
       }
     });
 
-    it('秘密情報を調べて返すのは、変えられる人だけ。ほかの人には、調べずに断るわけだけを返す', async () => {
-      const row = lockedPublished();
-      const { deps, revisions, scans } = withLocked(row);
-      revisions.set('n-1', [{ number: 2, body: 'SECRET' } as Revision]);
-      expect(
-        await changeVisibility(
-          deps,
-          other,
-          'n-1',
-          { visibility: 'restricted' },
-          { publishedRevision: 2 },
-        ),
-      ).toEqual({ kind: 'forbidden' });
-      expect(scans).toEqual([]);
+    it('秘密情報を調べて返すのは、変えられる人だけ。読める人が増える変更でも、ほかの人には、調べずに断るわけだけを返す', async () => {
+      const readable = {
+        ...lockedPublished(),
+        visibility: 'restricted' as const,
+        readers: [{ id: other.userId, handle: 'other', displayName: 'Other', disabled: false }],
+      };
+      for (const { readers, kind } of [
+        { readers: readable.readers, kind: 'forbidden' },
+        { readers: [], kind: 'not_found' },
+      ]) {
+        const { deps, revisions, scans } = withLocked({ ...readable, readers });
+        revisions.set('n-1', [{ number: 2, body: 'SECRET' } as Revision]);
+        const expected = { publishedRevision: 2 };
+        expect([
+          await changeVisibility(deps, other, 'n-1', { visibility: 'public' }, expected),
+          await addReader(deps, other, 'n-1', 'bob', expected),
+        ]).toEqual([{ kind }, { kind }]);
+        expect(scans).toEqual([]);
+      }
     });
 
     it('公開ノートにすると、まだ見せていない公開中の版をほかの人に見せた版にし、文字数は 1 つ前に見せた版と比べる', async () => {
