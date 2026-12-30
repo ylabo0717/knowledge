@@ -191,6 +191,7 @@ function setup(
     listDrafts: unused,
     countOwn: unused,
     setPinned: unused,
+    findSuccessorStep: unused,
     setStatus: unused,
     purgeTrashed: unused,
     purgeTrashedNote: unused,

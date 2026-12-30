@@ -35,11 +35,16 @@ oracleProperty({
   model: ({ add, change }) => {
     switch (change) {
       case '一致':
-        return { result: 2, writes: [add ? ['b', 'a'] : ['b']] };
+        return {
+          result: { version: 2, noteCount: add ? 2 : 1 },
+          writes: [add ? ['b', 'a'] : ['b']],
+        };
       case '上限':
-        return add ? { result: 'full', writes: [] } : { result: 2, writes: [full.slice(1)] };
+        return add
+          ? { result: 'full', writes: [] }
+          : { result: { version: 2, noteCount: full.length - 1 }, writes: [full.slice(1)] };
       case '同じ版で反映済み':
-        return { result: 1, writes: [] };
+        return { result: { version: 1, noteCount: add ? 2 : 1 }, writes: [] };
       case '送信中':
       case '選択後':
       case '反映済み':
@@ -65,6 +70,7 @@ oracleProperty({
       id: 'book',
       version,
       noteIds,
+      noteCount: noteIds?.length,
       outline: change === '目次なし' ? null : noteIds?.map((id) => ({ kind: 'note', id })),
     });
     const api = {
@@ -97,7 +103,7 @@ oracleProperty({
         if (change === '並びなし') return { ...current(), noteIds: null };
         const sent = body.outline?.map((entry) => entry.id) ?? body.noteIds ?? [];
         writes.push(sent);
-        return { ...current(), version: ++version, noteIds: sent };
+        return { ...current(), version: ++version, noteIds: sent, noteCount: sent.length };
       },
     };
     let result: unknown;
@@ -118,7 +124,12 @@ oracleProperty({
       name: '公開した本に古い確認で追加',
       history: { enumerated: '追加・選択後' },
       law: '版と目次',
-      corrupt: () => [{ checkpoint: '確定', value: { result: 3, writes: [['b', 'a']] } }],
+      corrupt: () => [
+        {
+          checkpoint: '確定',
+          value: { result: { version: 3, noteCount: 2 }, writes: [['b', 'a']] },
+        },
+      ],
     },
   ],
 });
@@ -142,12 +153,15 @@ oracleProperty({
   label: ({ visibility, count, confirm, adding }) =>
     [adding ? '追加' : '外す', visibility, count, confirm ?? '未確認'].join('・'),
   model: ({ visibility, count, confirm, adding }) => {
-    if (!adding) return { result: 2, sent: { noteIds: [] } };
+    if (!adding) return { result: { version: 2, noteCount: 0 }, sent: { noteIds: [] } };
     const last = count === 2 ? '次回' : count === 1 ? '前回' : undefined;
     if (visibility === 'public' && last && confirm !== last)
       return { result: { heading: last }, sent: null };
     const headings = ['前回', '次回'].slice(0, count).map((title) => ({ kind: 'heading', title }));
-    return { result: 2, sent: { outline: [...headings, { kind: 'note', id: 'a', revision: 4 }] } };
+    return {
+      result: { version: 2, noteCount: 1 },
+      sent: { outline: [...headings, { kind: 'note', id: 'a', revision: 4 }] },
+    };
   },
   driver: async ({ visibility, count, confirm, adding }, observe) => {
     let sent: unknown = null;
@@ -163,7 +177,7 @@ oracleProperty({
       }),
       update: async ({ body }: { body: unknown }) => {
         sent = body;
-        return { version: 2, noteIds: adding ? ['a'] : [] };
+        return { version: 2, noteIds: adding ? ['a'] : [], noteCount: adding ? 1 : 0 };
       },
     };
     const result = await setInBook(
@@ -180,7 +194,12 @@ oracleProperty({
       name: '前の見出しの確認で追加する',
       history: { enumerated: '追加・public・2・前回' },
       law: '確認した見出しと版',
-      corrupt: () => [{ checkpoint: '追加', value: { result: 2, sent: { noteIds: ['a'] } } }],
+      corrupt: () => [
+        {
+          checkpoint: '追加',
+          value: { result: { version: 2, noteCount: 1 }, sent: { noteIds: ['a'] } },
+        },
+      ],
     },
   ],
 });
