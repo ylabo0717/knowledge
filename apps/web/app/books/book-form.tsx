@@ -27,7 +27,7 @@ import { HeadingIcon, SaveIcon, XIcon } from '../../components/ui/icons';
 import { Input } from '../../components/ui/input';
 import { Radio, RadioGroup } from '../../components/ui/radio';
 import { Textarea } from '../../components/ui/textarea';
-import { type Book, browserApi, type NoteSummary } from '../../lib/api';
+import { type Book, browserApi, type SearchResult } from '../../lib/api';
 import { useApiErrorText } from '../../lib/api-error-message';
 import { type BookSaved, bookSaver } from '../../lib/book-saver';
 import { changedSelection } from '../../lib/book-selection';
@@ -122,7 +122,7 @@ export function BookForm({
     setAnnouncement(({ count }) => ({ text: message, count: count + 1 }));
     markChanged();
   }
-  const add = (note: NoteSummary) =>
+  const add = (note: SearchResult) =>
     changeRows(
       [...rows, { kind: 'note', id: note.id, note }],
       t('added', { title: displayTitle(note.title) }),
@@ -157,11 +157,12 @@ export function BookForm({
     }
     move.current = startMove();
     setPending(true);
-    // 本には章の版を固定しない。保存の直前までの変更だけを確かめ、その後の再公開には追従する。
+    // 先に変更された章の題を知らせ、通信中の改訂は保存時に公開版で確かめる。収録後は最新版に追従する。
+    const original = saver.savedNoteIds();
     const { data: stale, error: readError } = await safe(
       changedSelection(
         noteRows.flatMap((row) => (row.note ? [row.note] : [])),
-        saver.savedNoteIds(),
+        original,
         (id) => browserApi.notes.get({ id, format: 'none' }),
       ),
     );
@@ -183,7 +184,11 @@ export function BookForm({
       outline: rows.map((row) =>
         row.kind === 'heading'
           ? { kind: 'heading', title: row.title }
-          : { kind: 'note', id: row.id },
+          : {
+              kind: 'note',
+              id: row.id,
+              revision: original.includes(row.id) ? undefined : row.note?.revision,
+            },
       ),
     });
     const stands = move.current.stands();

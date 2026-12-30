@@ -39,6 +39,7 @@ When you switch away from **Specific people** and apply the change, the site cle
 
 ## Troubleshooting
 
+- You can’t publish or confirm while the note or its links are being checked. If the check fails, select **Check again**.
 - If someone doesn't appear in the suggestions, try part of their name or their username. Spaces between names are optional. Users who have never logged in, are awaiting approval, or have a disabled account won't appear.
 - If someone can't open a link you sent, check whether the note's visibility settings give them access.
 - If you can't change the visibility, the note belongs to someone else. Only the owner can change who can read it.

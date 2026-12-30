@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { ORPCError } from '@orpc/client';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -9,7 +10,9 @@ const refresh = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 const api = vi.hoisted(() => ({
   books: [] as { id: string; title: string; version: number; noteIds: string[] }[],
+  heading: false,
   lost: false,
+  revised: false,
   /** 一覧の応答を待たせるもの */
   wait: null as Promise<void> | null,
   /** 書き換えを待たせるもの */
@@ -29,6 +32,13 @@ vi.mock('../../../lib/api', () => ({
       },
       get: async ({ id }: { id: string }) => ({
         ...api.books.find((b) => b.id === id),
+        visibility: api.heading ? 'public' : 'private',
+        outline: api.heading
+          ? [
+              { kind: 'note', id: 'n-2' },
+              { kind: 'heading', title: '次回未確定' },
+            ]
+          : api.books.find((b) => b.id === id)?.noteIds.map((id) => ({ kind: 'note', id })),
       }),
       update: async ({
         params,
@@ -37,13 +47,21 @@ vi.mock('../../../lib/api', () => ({
       }: {
         headers: { 'if-match': string };
         params: { id: string };
-        body: { noteIds: string[] };
+        body: { noteIds?: string[]; outline?: { kind: string; id?: string; revision?: number }[] };
       }) => {
         await api.saving;
+        if (api.revised)
+          throw new ORPCError('BOOK_NOTES_UNAVAILABLE', {
+            defined: true,
+            status: 422,
+            data: { noteIds: ['n-1'] },
+          });
         if (api.lost) throw new TypeError('Failed to fetch');
         const book = api.books.find((b) => b.id === params.id);
         if (!book || headers['if-match'] !== String(book.version)) throw new Error('版が違う');
-        book.noteIds = body.noteIds;
+        if (body.outline)
+          expect(body.outline.at(-1)).toEqual({ kind: 'note', id: 'n-1', revision: 3 });
+        book.noteIds = body.noteIds ?? body.outline?.flatMap((e) => (e.id ? [e.id] : [])) ?? [];
         book.version++;
         return { ...book };
       },
@@ -65,7 +83,9 @@ beforeEach(async () => {
   refresh.mockReset();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(api, {
+    heading: false,
     lost: false,
+    revised: false,
     wait: null,
     saving: null,
     books: [
@@ -77,7 +97,7 @@ beforeEach(async () => {
   await act(async () =>
     root.render(
       <WithMessages>
-        <AddToBook noteId="n-1" reader={{ id: 'u-1', handle: 'sato' }} />
+        <AddToBook revision={3} noteId="n-1" reader={{ id: 'u-1', handle: 'sato' }} />
       </WithMessages>,
     ),
   );
@@ -116,6 +136,7 @@ it('自分の本を読めなければ、読み込み直せる', async () => {
   api.lost = true;
   await press('本に入れる');
   expect(dialog()?.textContent).toContain('自分の本を読み込めませんでした');
+  api.heading = false;
   api.lost = false;
   await press('再読み込み');
   expect(named('検索の本')).toBeDefined();
@@ -173,4 +194,29 @@ it('選択後に公開した本には追加せず、一覧を開き直すよう�
   await press('検索の本');
   expect(book.noteIds).toEqual(['n-2']);
   expect(dialog()?.textContent).toContain('開き直してください');
+});
+
+it('公開本の末尾にある見出しを確認するまでは追加しない', async () => {
+  api.heading = true;
+  await press('本に入れる');
+  await press('検索の本');
+  expect(dialog()?.textContent).toContain('次回未確定');
+  expect(api.books[0]?.version).toBe(1);
+  await press('検索の本');
+  expect(api.books[0]?.noteIds).toEqual(['n-2', 'n-1']);
+  api.heading = false;
+});
+
+it('見出しの確認後に改訂されたら、追加せず本文を読み込み直せる', async () => {
+  api.heading = true;
+  await press('本に入れる');
+  await press('検索の本');
+  api.revised = true;
+  await press('検索の本');
+  expect(dialog()?.textContent).not.toContain('次回未確定');
+  expect(dialog()?.textContent).toContain('追加していません');
+  await press('再読み込み');
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(dialog()).toBeNull();
+  expect(api.books[0]?.version).toBe(1);
 });

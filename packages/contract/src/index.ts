@@ -476,6 +476,8 @@ export const ownNote = noteDraft
     updatedAt: true,
   })
   .extend({
+    /** 自分が持ち主で共同編集者がいるときだけ、下書きを開く前に共有先を確認できるようにする。 */
+    coEditors: noteDraft.shape.coEditors.optional(),
     inherited: z.boolean().optional(),
     provisionalTitle: draftItem.shape.provisionalTitle,
     /**
@@ -2610,7 +2612,11 @@ const bookOutline = z
   .array(
     z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('heading'), title: bookTitle }),
-      z.object({ kind: z.literal('note'), id: pickedNoteId }),
+      z.object({
+        kind: z.literal('note'),
+        id: pickedNoteId,
+        revision: z.number().int().positive().optional(),
+      }),
     ]),
   )
   .refine((entries) => entries.filter(({ kind }) => kind === 'note').length <= BOOK_NOTES_MAX, {
@@ -2629,7 +2635,7 @@ const hasOneOrder = ({ noteIds, outline }: { noteIds?: unknown; outline?: unknow
 const ONE_ORDER = { message: 'noteIds と outline は、どちらか 1 つだけを送ってください' };
 
 /** 本の並びの送り方と、入れられるノート。作成と更新の説明に足す */
-const BOOK_NOTES_RULE = `並びは、noteIds か outline のどちらか 1 つで送る（両方なら 400）。noteIds は、入れるノートの ID を読む順に ${BOOK_NOTES_MAX} 件まで。outline は、同じ並びの途中に見出し（題だけの行。${BOOK_HEADINGS_MAX} 件まで）も入れたもの。入れられるのは、公開したことのあるノートのうち自分が読めるもので、ほかの人のノートでもよい。入れられないものが混ざれば、何もせずに 422 BOOK_NOTES_UNAVAILABLE で data.noteIds にその ID を返す`;
+const BOOK_NOTES_RULE = `並びは、noteIds か outline のどちらか 1 つで送る（両方なら 400）。noteIds は、入れるノートの ID を読む順に ${BOOK_NOTES_MAX} 件まで。outline は、同じ並びの途中に見出し（題だけの行。${BOOK_HEADINGS_MAX} 件まで）も入れたもの。入れられるのは、公開したことのあるノートのうち自分が読めるもので、ほかの人のノートでもよい。outline のノートに revision を付けると保存時にその公開版を照合する（保存後は最新版に追従）。版が違うか、入れられないものが混ざれば、何もせずに 422 BOOK_NOTES_UNAVAILABLE で data.noteIds にその ID を返す`;
 
 /* ---------- エラー ---------- */
 
@@ -2779,7 +2785,7 @@ const errors = {
   BOOK_NOTES_UNAVAILABLE: {
     status: 422,
     message:
-      '本に入れられないノートがあります。入れられるのは、公開したことのあるノートのうち、あなたが読めるものだけです。',
+      '選んだときとバージョンが違うか、今は本に入れられないノートがあります。読める公開済みのノートを選び直してください。',
     data: z.object({
       /** 入れられなかったノートの ID */
       noteIds: z.array(z.string()),
@@ -5750,7 +5756,7 @@ export const contract = {
           path: '/me/notes',
           summary: '自分のノート',
           description:
-            '自分のノートを、公開したかによらず、下書きの内容で返す。並びは、留めたもの（PUT /notes/{id}/pin）を先に、それぞれ updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも、ほかの人のノートは返さない。ただし state を co_editing にすると、自分のノートの代わりに、自分が共同編集者になっているほかの人のノートを、留めたかによらず updatedAt の新しい順で、持ち主（owner）を付けて返す（読んだ人の数は持ち主だけのものなので null）。state で絞れ、unpublished はまだ公開していないもの、changed は公開したことのあるもののうち公開していない変更があるもの、public と private は公開したことのあるもののうち公開範囲がそれのもの。tag を付けると、下書きにそのタグが付いたものだけを、title を付けると、下書きの題がそのまま同じものだけを返す。q と match を付けると、GET /me/drafts と同じ決まりで下書きの題か本文で探し、一致したところの抜粋（excerpt）を付ける。公開したノートも、公開中の版ではなく下書きの内容で探す。dailyDate（YYYY-MM-DD）を付けると、その日の自分の「今日のメモ」だけを返す。state・tag・title・dailyDate・q はどれも満たすものだけを返す。仮見出しと書き出しと抜粋は本文の断片なので、応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付け、同じ state・tag・title・dailyDate・q・match で読む',
+            '自分のノートを、公開したかによらず、下書きの内容で返す。持ち主には共同編集者がいれば coEditors に添える。並びは、留めたもの（PUT /notes/{id}/pin）を先に、それぞれ updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも、ほかの人のノートは返さない。ただし state を co_editing にすると、自分のノートの代わりに、自分が共同編集者になっているほかの人のノートを、留めたかによらず updatedAt の新しい順で、持ち主（owner）を付けて返す（読んだ人の数は持ち主だけのものなので null）。state で絞れ、unpublished はまだ公開していないもの、changed は公開したことのあるもののうち公開していない変更があるもの、public と private は公開したことのあるもののうち公開範囲がそれのもの。tag を付けると、下書きにそのタグが付いたものだけを、title を付けると、下書きの題がそのまま同じものだけを返す。q と match を付けると、GET /me/drafts と同じ決まりで下書きの題か本文で探し、一致したところの抜粋（excerpt）を付ける。公開したノートも、公開中の版ではなく下書きの内容で探す。dailyDate（YYYY-MM-DD）を付けると、その日の自分の「今日のメモ」だけを返す。state・tag・title・dailyDate・q はどれも満たすものだけを返す。仮見出しと書き出しと抜粋は本文の断片なので、応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付け、同じ state・tag・title・dailyDate・q・match で読む',
           tags: ['me'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

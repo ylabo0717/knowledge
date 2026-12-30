@@ -12,6 +12,8 @@ Once your note is saved, select **Co-editors** at the top of the editor. You can
 
 You can add co-editors to **Public** notes and notes shared with **Specific people**, even while the note is still a draft. Co-editors can read the unpublished draft and the entire version history.
 
+When you add co-editors, their names appear in **My notes** and in the editor. If you share **Today's note (JST)**, you can also see their names before opening it. To write about something else without sharing it with those co-editors, select **Start a separate draft for myself**.
+
 ## Read a draft
 
 Open the note from the notification and select **Read draft**. The other person can keep editing while you read. Close and reopen the draft to see their latest changes.

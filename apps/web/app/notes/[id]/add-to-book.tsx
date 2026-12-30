@@ -1,6 +1,7 @@
 'use client';
 
 import { BOOK_NOTES_MAX } from '@knowledge/contract';
+import { ORPCError } from '@orpc/client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -32,9 +33,11 @@ type LoadedBooks = MyBooks | 'failed' | null;
  */
 export function AddToBook({
   noteId,
+  revision,
   reader,
 }: {
   noteId: string;
+  revision: number;
   reader: { id: string; handle: string };
 }) {
   const t = useTranslations('AddToBook');
@@ -59,10 +62,10 @@ export function AddToBook({
     if (order === latest.current) setMine(loaded);
   }
 
-  function save(bookId: string, version: number, included: boolean) {
+  function save(bookId: string, version: number, included: boolean, confirmedHeading?: string) {
     const sent = setInBook(
       browserApi.books,
-      { bookId, version, noteId, writer: reader.id },
+      { bookId, version, noteId, writer: reader.id, revision, confirmedHeading },
       included,
     );
     saving.current = Promise.allSettled([saving.current, sent]);
@@ -126,7 +129,12 @@ function MyBookList({
 }: {
   mine: LoadedBooks;
   onRetry: () => void;
-  save: (bookId: string, version: number, included: boolean) => Promise<MembershipResult>;
+  save: (
+    bookId: string,
+    version: number,
+    included: boolean,
+    confirmedHeading?: string,
+  ) => Promise<MembershipResult>;
   onSaved: () => void;
 }) {
   const t = useTranslations('AddToBook');
@@ -152,7 +160,7 @@ function MyBookList({
           key={book.id}
           book={book}
           initial={mine.holding.has(book.id)}
-          save={(version, included) => save(book.id, version, included)}
+          save={(version, included, heading) => save(book.id, version, included, heading)}
           onSaved={onSaved}
         />
       ))}
@@ -169,7 +177,11 @@ function BookChoice({
 }: {
   book: BookSummary;
   initial: boolean;
-  save: (version: number, included: boolean) => Promise<MembershipResult>;
+  save: (
+    version: number,
+    included: boolean,
+    confirmedHeading?: string,
+  ) => Promise<MembershipResult>;
   onSaved: () => void;
 }) {
   const t = useTranslations('AddToBook');
@@ -180,11 +192,19 @@ function BookChoice({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const router = useRouter();
+  const [unavailable, setUnavailable] = useState(false);
+  const [heading, setHeading] = useState<string>();
   async function toggle() {
     setPending(true);
     setError(null);
     try {
-      const result = await save(version, !included);
+      const result = await save(version, !included, heading);
+      if (typeof result === 'object') {
+        setHeading(result.heading);
+        return;
+      }
+      setHeading(undefined);
       if (result === 'changed') {
         setError(t('changed'));
         return;
@@ -197,6 +217,11 @@ function BookChoice({
       setIncluded(!included);
       onSaved();
     } catch (e) {
+      if (e instanceof ORPCError && e.code === 'BOOK_NOTES_UNAVAILABLE') {
+        setHeading(undefined);
+        setUnavailable(true);
+        return;
+      }
       setError(errorMessage(e, t(included ? 'removeFailed' : 'failed')));
     } finally {
       setPending(false);
@@ -218,15 +243,34 @@ function BookChoice({
             size="small"
             pressed={included}
             onPressedChange={toggle}
-            disabled={pending}
-            aria-label={t(included ? 'isIn' : 'put', { title: book.title })}
-            data-agent-confirm={t(included ? 'agentRemove' : 'agent', { title: book.title })}
+            disabled={pending || unavailable}
+            aria-label={
+              heading
+                ? t('confirmHeading', { title: book.title, heading })
+                : t(included ? 'isIn' : 'put', { title: book.title })
+            }
+            data-agent-confirm={
+              heading
+                ? t('confirmHeading', { title: book.title, heading })
+                : t(included ? 'agentRemove' : 'agent', { title: book.title })
+            }
           >
             {included ? <CheckIcon /> : <PlusIcon />}
-            {t(included ? 'included' : 'add')}
+            {heading ? t('confirm') : t(included ? 'included' : 'add')}
           </Toggle>
         </span>
       </div>
+      {unavailable && (
+        <>
+          <Failure className="m-0 text-meta">{t('unavailable')}</Failure>
+          <DialogClose onClick={() => router.refresh()}>{t('reload')}</DialogClose>
+        </>
+      )}
+      {heading && (
+        <p className="m-0 text-meta wrap-anywhere" role="status">
+          {t('heading', { heading })}
+        </p>
+      )}
       {error !== null && <Failure className="m-0 text-meta">{error}</Failure>}
     </li>
   );

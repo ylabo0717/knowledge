@@ -28,7 +28,9 @@ Use **Skip to body** or **Skip to comments** below the title to jump to that par
 1. If the note helped you, select **Like** to let the author know.
 2. The number below the speech bubble counts comments and replies. Select the bubble to jump to the comments.
 3. To come back to the note later, select **Bookmark**. Only you can see your bookmarks.
-4. Select **Copy note link** to paste the link into a chat or email.
+4. Select **Copy note link**, choose a link, then paste it into a chat or email.
+   - To share a link that follows updates, select **Copy link to the latest version**.
+   - To share the text you are reading, choose the full-text link with the version number. Sharing a link does not grant access. If a new version is published for **Specific people**, readers without editing access can no longer open earlier versions.
 
 On a wide screen, these four actions are to the left of the text.
 
@@ -55,6 +57,7 @@ To share a note with everyone who's logged in, choose **Public** in the publish 
 
 ## Troubleshooting
 
+- You can’t publish or confirm while the note or its links are being checked. If the check fails, select **Check again**.
 - If **Couldn't save** appears, check your connection and select **Retry**. Your text is still on the screen.
 - If your draft is hidden because a different user signed in, keep the editor tab open. Sign in as the original user in another tab, then return to the editor and select **Retry** if it appears. Wait for **Saved** before closing the tab.
 - If you can't select **Publish settings**, enter a title or some text first.

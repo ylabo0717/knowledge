@@ -5,6 +5,7 @@ import type {
   BookRepository,
   NewBook,
   NoteOwner,
+  NoteRepository,
 } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { interleaveOnFindById } from '../testing/interleave.js';
@@ -12,8 +13,64 @@ import { interleaveOnFindById } from '../testing/interleave.js';
 /** 共通テストに渡すもの。ユーザーは認証のモジュールが持つので、用意する側が作る。create はテストごとに呼び、本のない状態で返す */
 export interface BookRepositoryFixture {
   repository: BookRepository;
+  notes: NoteRepository;
   alice: NoteOwner;
   bob: NoteOwner;
+}
+
+/** 本を作る人とは別の人が、章に使うノートの最初の版を確定する。 */
+export async function publishChapter(
+  notes: NoteRepository,
+  ownerId: string,
+  visibility: 'public' | 'private',
+) {
+  const id = crypto.randomUUID();
+  const at = new Date('2026-12-01T00:00:00Z');
+  await notes.create({
+    id,
+    ownerId,
+    authorType: 'human',
+    title: '教材',
+    tags: [],
+    emoji: null,
+    aiGenerated: false,
+    body: '本文',
+    visibility,
+    at,
+    history: { kind: 'session' },
+    events: [],
+    idempotency: null,
+  });
+  await notes.publish(id, () => ({
+    kind: 'publish',
+    publication: {
+      revision: {
+        id: crypto.randomUUID(),
+        number: 1,
+        authorId: ownerId,
+        authorType: 'human',
+        tokenId: null,
+        startedAt: at,
+        endedAt: at,
+        charsAdded: 2,
+        charsRemoved: 0,
+        trigger: 'publish',
+      },
+      renderedHtml: '<p>本文</p>',
+      excerpt: '本文',
+      links: [],
+      mentions: [],
+      headings: [],
+      feedWorthy: false,
+      share: null,
+      access: null,
+      clearOutdated: false,
+      at,
+      lastFeedAt: null,
+      events: [],
+    },
+  }));
+  return id;
 }
 
 /**
@@ -79,6 +136,71 @@ export function describeBookRepository(name: string, create: () => Promise<BookR
       expect(await f.repository.findById('not-a-uuid')).toBeNull();
     });
 
+    const unavailable = (note: string) => ({ kind: 'notes_unavailable', noteIds: [note] });
+    const chapters = async () => {
+      const f = await create();
+      const chapter = await publishChapter(f.notes, f.bob.id, 'public');
+      const hidden = await publishChapter(f.notes, f.bob.id, 'private');
+      const selection = (id: string, revision: number) => ({
+        viewerId: f.alice.id,
+        revisions: new Map([[id, revision]]),
+      });
+      return { f, chapter, hidden, selection };
+    };
+
+    it('選んだ版を読めなければ本も鍵も残さず、同じ鍵での送り直しは章より先に確かめる', async () => {
+      const { f, chapter, hidden, selection } = await chapters();
+      const id = uuid();
+      const idempotency = { key: 'create', fingerprint: 'first' };
+      const save = (note: string, revision: number, bookId = id) =>
+        f.repository.create(
+          {
+            ...content({ outline: notes(note) }),
+            id: bookId,
+            ownerId: f.alice.id,
+            at,
+            idempotency,
+          },
+          selection(note, revision),
+        );
+      expect(await save(hidden, 1)).toEqual(unavailable(hidden));
+      expect(await save(chapter, 2)).toEqual(unavailable(chapter));
+      expect(await f.repository.findById(id)).toBeNull();
+      expect(await f.repository.findByIdempotencyKey(f.alice.id, idempotency.key)).toBeNull();
+      const first = await save(chapter, 1);
+      if (first.kind !== 'created') throw new Error(first.kind);
+      expect(await save(chapter, 2, uuid())).toEqual({
+        kind: 'exists',
+        book: first.book,
+        fingerprint: 'first',
+      });
+    });
+
+    it('更新する本の競合や削除を先に確かめ、選んだ版を読めないときは題も並びも変えない', async () => {
+      const { f, chapter, hidden, selection } = await chapters();
+      const first = await add(f);
+      const { id } = first;
+      const update = (version: number, note: string, revision: number) =>
+        f.repository.update(
+          id,
+          version,
+          content({ title: '改訂', outline: notes(note) }),
+          later(1000),
+          selection(note, revision),
+        );
+      expect(await update(1, hidden, 1)).toEqual(unavailable(hidden));
+      expect(await update(1, chapter, 2)).toEqual(unavailable(chapter));
+      expect(await f.repository.findById(id)).toEqual(first);
+      const next = await update(1, chapter, 1);
+      expect(next).toMatchObject({ kind: 'updated', book: { version: 2, title: '改訂' } });
+      expect(await update(1, chapter, 2)).toEqual({
+        kind: 'stale',
+        book: await f.repository.findById(id),
+      });
+      expect(await f.repository.delete(id, f.alice.id, 2)).toBe(true);
+      expect(await update(2, hidden, 1)).toEqual({ kind: 'gone' });
+    });
+
     it('同じ人が同じ Idempotency-Key で作っても 1 冊だけで、先の本のいまの内容と指紋を返す。ほかの人の同じ key は別', async () => {
       const f = await create();
       const idempotency = { key: 'k', fingerprint: 'first' };
@@ -117,8 +239,9 @@ export function describeBookRepository(name: string, create: () => Promise<BookR
         ),
       );
       expect(results.map((r) => r.kind).toSorted()).toEqual(['created', 'exists', 'exists']);
-      expect(new Set(results.map((r) => r.book.id)).size).toBe(1);
-      expect(results.map((r) => r.book.outline)).toEqual(results.map(() => notes(ordered(1))));
+      const saved = results.filter((r) => r.kind !== 'notes_unavailable');
+      expect(new Set(saved.map((r) => r.book.id)).size).toBe(1);
+      expect(saved.map((r) => r.book.outline)).toEqual(results.map(() => notes(ordered(1))));
     });
 
     it('一覧は、公開の本と自分の本を、更新した日時の新しい順（同じなら ID の大きい順）に、続きも読めるように返す', async () => {

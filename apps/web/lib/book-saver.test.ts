@@ -125,6 +125,22 @@ it('作れたか分からない公開の本を、非公開に変えて送り直�
   expect(requests.map(({ body }) => body.visibility)).toEqual(['private', 'private']);
 });
 
+it('仮の非公開本を作っても、改訂で公開を断られた章は次の保存でも照合する', async () => {
+  const { save, savedNoteIds } = setup(
+    null,
+    ({ body }) => bookOf(body, { version: 1, noteIds: ['a', 'b'] }),
+    () => {
+      throw problem('BOOK_NOTES_UNAVAILABLE', 422, { noteIds: ['b'] });
+    },
+    ({ body }) => bookOf(body, { noteIds: ['a', 'b'] }),
+  );
+  const open = { ...content, visibility: 'public' as const };
+  expect(await save(open)).toEqual({ kind: 'unavailable', noteIds: ['b'] });
+  expect(savedNoteIds()).toEqual([]);
+  expect(await save(open)).toMatchObject({ kind: 'saved' });
+  expect(savedNoteIds()).toEqual(['a', 'b']);
+});
+
 it('作れたあとの公開だけに失敗したら、次の保存は同じ本を公開にする', async () => {
   const { save, requests } = setup(
     null,

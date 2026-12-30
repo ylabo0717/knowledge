@@ -3,12 +3,21 @@ import { expect, it } from 'vitest';
 import type { Book, BookSummary } from './api';
 import { myBooks, setInBook } from './book-membership';
 
-type Update = { headers: { 'if-match'?: string }; body: { noteIds?: string[] } };
+type Update = {
+  headers: { 'if-match'?: string };
+  body: { noteIds?: string[]; outline?: { id: string }[] };
+};
 
 /** 本が 1 冊ある API。before は、書き換えが届く直前に起こること、lost は応答だけを失う回数、state.ignored は送った並びを書かずに、いまの本を返す回数 */
 function booksApi(noteIds: string[] | null, before: (() => void) | null = null, lost = 0) {
   const state = { noteIds, version: 1, sent: [] as (string[] | null)[], before, lost, ignored: 0 };
-  const book = () => ({ id: 'b-1', noteIds: state.noteIds, version: state.version }) as Book;
+  const book = () =>
+    ({
+      id: 'b-1',
+      noteIds: state.noteIds,
+      outline: state.noteIds?.map((id) => ({ kind: 'note', id })),
+      version: state.version,
+    }) as Book;
   const api = {
     get: async () => book(),
     update: async ({ headers, body }: Update) => {
@@ -20,7 +29,7 @@ function booksApi(noteIds: string[] | null, before: (() => void) | null = null, 
         state.ignored -= 1;
         return book();
       }
-      state.noteIds = body.noteIds ?? state.noteIds;
+      state.noteIds = body.outline?.map((entry) => entry.id) ?? body.noteIds ?? state.noteIds;
       state.version += 1;
       state.sent.push(state.noteIds);
       if (state.lost > 0) {
@@ -33,7 +42,7 @@ function booksApi(noteIds: string[] | null, before: (() => void) | null = null, 
   const set = (included: boolean, version = 1) =>
     setInBook(
       api as unknown as Parameters<typeof setInBook>[0],
-      { bookId: 'b-1', version, noteId: 'n-1', writer: 'u-1' },
+      { bookId: 'b-1', version, noteId: 'n-1', writer: 'u-1', revision: 3 },
       included,
     );
   return { state, set };

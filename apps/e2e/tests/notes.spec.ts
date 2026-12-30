@@ -1,5 +1,5 @@
 import type { Locator, Page, Route } from '@playwright/test';
-import { attachHtml, call, PDF, published } from './awkward-data.ts';
+import { attachHtml, call, draft, PDF, published } from './awkward-data.ts';
 import { overflowing, overflowingPanels } from './layout.ts';
 import { expect, signUpToTop, test, unique } from './people.ts';
 
@@ -108,9 +108,20 @@ test('同名のノートは手入力で決めず、全文を別のタブで確�
   const open = writer.getByRole('button', { name: '公開設定へ' });
   const dialog = writer.getByRole('dialog');
   const preview = dialog.getByRole('region', { name: '公開したときの見た目' });
+  const pending = Promise.withResolvers<Route>();
+  await writer.route('**/api/v1/preview', (route) => pending.resolve(route), { times: 1 });
   await open.click();
+  const route = await pending.promise;
+  const publish = dialog.getByRole('button', { name: '全員に公開' });
+  await expect(publish).toBeDisabled();
+  await route.abort();
+  const retry = dialog.getByRole('button', { name: '本文を再確認' });
+  await expect(retry).toBeVisible();
+  await expect(publish).toBeDisabled();
+  await retry.click();
   await expect(dialog).toContainText(`${title}のリンク先を選んでください`);
   await expect(preview.getByRole('link', { name: title })).toHaveCount(0);
+  await expect(publish).toBeEnabled();
   await writer.keyboard.press('Escape');
 
   const body = writer.getByRole('textbox', { name: '本文' });
@@ -1229,4 +1240,85 @@ test('長い索引の31件目も後から照合でき、未作成と同名の候
     'href',
     new RegExp(encodeURIComponent(`${prefix}32`)),
   );
+});
+
+test('版の全文は当時の原文を保ち、後継を非公開にしたら題もリンクも出さない', async ({
+  writer,
+  reader,
+}) => {
+  const id = await published(writer, { title: '旧規程', markdown: '上限は72,000円' });
+  const successor = await published(writer, { title: '新しい規程', markdown: '上限は162,000円' });
+  await call(writer, 'PUT', `/notes/${id}/status`, {
+    data: { status: 'outdated', successorId: successor },
+  });
+  await reader.setViewportSize({ width: 390, height: 844 });
+  await reader.goto(`/notes/${id}`);
+  await reader.getByRole('button', { name: 'ノートのリンクをコピー' }).click();
+  const panel = reader.getByRole('dialog', { name: 'ノートのリンクをコピー' });
+  // 狭い画面のアイコンの大きさで選択肢を固定すると、文字が隣のボタンに重なる。
+  for (const name of [
+    '最新のバージョンへのリンクをコピー',
+    'バージョン 1 の全文へのリンクをコピー',
+  ]) {
+    const button = panel.getByRole('button', { name });
+    await expect(button).toBeVisible();
+    expect(await button.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(
+      true,
+    );
+  }
+  await reader.goto(`/notes/${id}/revisions/1?view=full`);
+  const article = reader.getByRole('article');
+  await expect(article.locator('pre')).toHaveText('上限は72,000円');
+  await expect(article.getByRole('link', { name: '新しい規程' })).toHaveAttribute(
+    'href',
+    `/notes/${successor}`,
+  );
+  await call(writer, 'PUT', `/notes/${successor}/visibility`, {
+    data: { visibility: 'private', publishedRevision: 1 },
+  });
+  await reader.reload();
+  await expect(article.getByRole('note')).toContainText('情報は古い');
+  await expect(article).not.toContainText('新しい規程');
+  await expect(article.locator(`a[href="/notes/${successor}"]`)).toHaveCount(0);
+  await article.getByRole('link', { name: '現在のノートを開く' }).click();
+  await expect(reader).toHaveURL(`/notes/${id}`);
+});
+
+test('指定した人だけの全文リンクは、改訂後に閲覧だけの人が開けなくなることを選ぶ前に知らせる', async ({
+  writer,
+  reader,
+}) => {
+  const { handle } = await call<{ handle: string }>(reader, 'GET', '/me');
+  const first = await draft(writer, { title: '限定の見積', markdown: '当初の金額' });
+  const path = `/notes/${first.id}`;
+  const audience = { visibility: 'restricted', readers: [handle] };
+  await call(writer, 'POST', `${path}/publish`, {
+    headers: { 'If-Match': String(first.version) },
+    data: { visibility: first.visibility, publishedRevision: null, audience },
+  });
+  await reader.setViewportSize({ width: 390, height: 844 });
+  await reader.goto(path);
+  await reader.getByRole('button', { name: 'ノートのリンクをコピー' }).click();
+  const panel = reader.getByRole('dialog', { name: 'ノートのリンクをコピー' });
+  await expect(panel).toContainText('閲覧だけの人は以前のバージョンを開けません');
+  await expect(
+    panel.getByRole('button', { name: 'バージョン 1 の全文へのリンクをコピー' }),
+  ).toBeVisible();
+  const full = `${path}/revisions/1?view=full`;
+  await reader.goto(full);
+  await expect(reader.getByRole('article').locator('pre')).toHaveText('当初の金額');
+  const current = await call<{ version: number }>(writer, 'GET', `${path}/draft`);
+  const changed = await call<{ version: number }>(writer, 'PATCH', path, {
+    data: { markdown: '改訂後の金額' },
+    headers: { 'If-Match': String(current.version) },
+  });
+  await call(writer, 'POST', `${path}/publish`, {
+    data: { ...audience, publishedRevision: 1 },
+    headers: { 'If-Match': String(changed.version) },
+  });
+  await reader.reload();
+  await expect(reader.getByText('ページが見つかりません', { exact: true }).first()).toBeVisible();
+  expect(await reader.content()).not.toContain('当初の金額');
+  await reader.goto(path);
+  await expect(reader.getByText('改訂後の金額', { exact: true }).first()).toBeVisible();
 });

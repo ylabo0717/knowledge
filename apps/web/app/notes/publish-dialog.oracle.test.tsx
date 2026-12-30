@@ -1,0 +1,218 @@
+// @vitest-environment jsdom
+import { differs, oracleProperty, pass } from '@tanstack/oracles';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { vi } from 'vitest';
+import { WithMessages } from '../../i18n/testing';
+import { initialAutosave } from '../../lib/autosave';
+import { note } from '../../lib/testing/autosave-scenario';
+import { type PreviewResult, PublishControl } from './publish-dialog';
+
+const linkPreviews = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
+vi.mock('../usage-recorders', () => ({ PublishCheckUsage: () => null }));
+vi.mock('../../lib/api', () => ({ browserApi: { notes: { linkPreviews } } }));
+
+const id = '018f305a-5484-7ff4-8f03-7d27d846bb95';
+const self = '018f305a-5484-7ff4-8f03-7d27d846bb96';
+const markdown = `## 費用\n\n[[見積参照]] [別紙](/notes/${id}) [自身](/notes/${self})`;
+
+oracleProperty({
+  id: 'publish-link-check',
+  owns: [
+    'app/notes/publish-dialog.tsx#Confirming',
+    'app/notes/publish-dialog.tsx#usePreview',
+    'app/notes/publish-dialog.tsx#useCheck',
+    'app/notes/publish-dialog.tsx#Settings',
+  ],
+  law: {
+    statement:
+      'いまの原稿の変換とリンク先の確認が済むまで送らない。失敗したら再試行でき、前の応答では確定できない。',
+    authority: 'GitHub #350 P21',
+    limits:
+      '初回公開。本文なし、または同名の候補、別のノートと自分自身へのリンク。確認中に原稿の差し替えか再試行が1回、またはリンク照会中に非公開を経て全員に戻す。',
+  },
+  histories: [
+    { stage: 'リンク', move: '公開先変更' },
+    { stage: '本文なし', move: '完了' },
+    ...['変換', 'リンク'].flatMap((stage) =>
+      ['完了', '失敗', '期限切れ', '差し替え'].map((move) => ({ stage, move })),
+    ),
+  ],
+  label: ({ stage, move }) => stage + move,
+  model: ({ stage, move }) =>
+    stage === '本文なし'
+      ? {
+          失敗の案内: null,
+          変換数: 0,
+          送信数: [1],
+          原稿: '',
+          言語: null,
+          題の候補: false,
+          空の案内: true,
+          同名: false,
+          開けない: false,
+          照会: [],
+          確認中: [false],
+          残ったタイマー数: 0,
+        }
+      : {
+          失敗の案内:
+            move === '失敗' && stage === '変換'
+              ? '変換失敗'
+              : move === '失敗' || move === '期限切れ'
+                ? '本文とリンク先を確認できませんでした。'
+                : null,
+          変換数: move === '差し替え' || (stage === '変換' && move !== '完了') ? 2 : 1,
+          照会: stage === 'リンク' && move !== '完了' ? [[id], [id]] : [[id]],
+          確認中: move === '完了' ? [true, false] : [true, move === '差し替え', true, false],
+          残ったタイマー数: 0,
+          送信数: move === '完了' ? [0, 1] : [0, 0, 0, 1],
+          原稿: move === '差し替え' ? `改訂 ${markdown}` : markdown,
+          言語: 'ja',
+          題の候補: move === '公開先変更',
+          空の案内: false,
+          同名: true,
+          開けない: true,
+        },
+  driver: async ({ stage, move }, observe) => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.useFakeTimers();
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    let result: unknown;
+    try {
+      const waiting: ((ok: boolean) => void)[] = [];
+      const wait = () => new Promise<boolean>((resolve) => waiting.push(resolve));
+      const answer = async (ok: boolean, index = 0) =>
+        act(async () => {
+          waiting.splice(index, 1)[0]?.(ok);
+        });
+      let conversions = 0;
+      const renderPreview = async (body: string): Promise<PreviewResult> => {
+        conversions++;
+        if (stage === '変換' && !(await wait()))
+          return { kind: 'failed', message: '変換失敗', tooComplex: false };
+        const html =
+          body.slice(0, body.indexOf('[')).replace('## 費用', '<h2>費用</h2>') +
+          `<span class="wikilink-ambiguous">見積参照</span><a href="/notes/${id}">別紙</a><a href="/notes/${self}">自身</a>`;
+        return { kind: 'shown', value: { html, converted: html } };
+      };
+      linkPreviews.mockReset().mockImplementation(async () => {
+        if (stage === 'リンク' && !(await wait())) throw new Error('offline');
+        return { notes: [] };
+      });
+      const sent: string[] = [];
+      const show = (body: string) =>
+        act(async () =>
+          root.render(
+            <WithMessages>
+              <PublishControl
+                state={initialAutosave({
+                  ...note(1, body),
+                  id: self,
+                  title: move === '公開先変更' ? '' : '題',
+                })}
+                coEditing={false}
+                attachments={{ uploading: 0, failed: 0 }}
+                renderPreview={renderPreview}
+                fire={(event) => {
+                  if (event.type === 'publish') sent.push(event.confirmed.draft.markdown);
+                }}
+              />
+            </WithMessages>,
+          ),
+        );
+      const press = (name: string) =>
+        act(async () => {
+          const button = [...document.querySelectorAll('button')].find(
+            (b) => b.textContent === name,
+          );
+          if (!button) throw new Error(name);
+          button.click();
+        });
+      let failure: string | null = null;
+      const counts: number[] = [];
+      const pending: boolean[] = [];
+      const confirm = async (privateOnly = false) => {
+        pending.push(
+          !!document.querySelector('[role=dialog]')?.textContent.includes('本文とリンク先を確認中'),
+        );
+        if (!privateOnly) await press('全員に公開');
+        counts.push(sent.length);
+      };
+      await show(stage === '本文なし' ? '' : markdown);
+      await press('公開設定へ');
+      if (stage !== '本文なし') await confirm();
+      if (move !== '完了') {
+        if (move === '公開先変更') {
+          for (const label of ['非公開', '公開']) {
+            await act(async () => {
+              const choice = [...document.querySelectorAll('[role=radio]')].find((item) =>
+                item.closest('label')?.textContent?.startsWith(label),
+              );
+              choice?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+            });
+            if (label === '非公開') await confirm(true);
+          }
+          await answer(true);
+        } else if (move === '差し替え') {
+          await show(`改訂 ${markdown}`);
+          await confirm();
+          await press('最新の内容を確認');
+        } else {
+          if (move === '失敗') await answer(false);
+          else
+            await act(async () => {
+              vi.advanceTimersByTime(30_000);
+            });
+          await confirm();
+          failure = document.querySelector('[role=dialog] [role=alert] p')?.textContent ?? null;
+          await press('本文を再確認');
+        }
+        if (move === '期限切れ') await answer(true);
+        await confirm();
+      }
+      await answer(true, move === '差し替え' ? 1 : 0);
+      if (move === '差し替え') await answer(true);
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+      const text = document.querySelector('[role=dialog]')?.textContent;
+      await confirm();
+      result = {
+        失敗の案内: failure,
+        変換数: conversions,
+        送信数: counts,
+        照会: linkPreviews.mock.calls.map(([request]) => request.ids),
+        確認中: pending,
+        残ったタイマー数: vi.getTimerCount(),
+        原稿: sent[0],
+        言語: document.querySelector('[role=dialog] .note-body')?.getAttribute('lang') ?? null,
+        題の候補: text?.includes('「費用」をタイトルにする'),
+        空の案内: text?.includes('本文は空です。'),
+        同名: text?.includes('見積参照のリンク先を選んでください'),
+        開けない: text?.includes('開けない人がいるリンクが 1 件'),
+      };
+    } catch (error) {
+      result = { 例外: String(error) };
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+    observe('確認', result);
+  },
+  check: (_, trace, expected) => differs('確認', '公開の順番', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '古い応答で公開',
+      history: { enumerated: 'リンク差し替え' },
+      law: '公開の順番',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), 送信数: [0, 0, 1, 2] } })),
+    },
+  ],
+});

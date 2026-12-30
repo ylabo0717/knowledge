@@ -75,7 +75,7 @@ import { endSentence } from '../../lib/end-sentence';
 import { noteTitleFromHtml } from '../../lib/file-paste';
 import { focusStays } from '../../lib/focus-stays';
 import { focusesBodyOnOpen } from '../../lib/new-note-focus';
-import { listedAs } from '../../lib/own-notes';
+import { listedAs, sharedDraftText } from '../../lib/own-notes';
 import { renameHere } from '../../lib/pending-move';
 import { readAfterSentSaves } from '../../lib/pending-saves';
 import { publishPlan } from '../../lib/publish-confirm';
@@ -85,7 +85,7 @@ import { wasTrashed } from '../../lib/trashed-notes';
 import { useBodyWords } from '../../lib/use-body-words';
 import { useNoteWords } from '../../lib/use-note-words';
 import { FailureMessage } from '../failure-message';
-import { arrival, useNewNoteOpens } from '../new-note-link';
+import { arrival, NewNoteLink, useNewNoteOpens } from '../new-note-link';
 import { SettledLink } from '../settled-link';
 import { actionLink, actions, alert, badge, textLink } from '../styles';
 import { TrashButton } from './[id]/trash-button';
@@ -473,7 +473,8 @@ function Editor({
   const tp = useTranslations('Publish');
   const tb = useTranslations('BodyEditor');
   const errorMessage = useApiErrorMessage();
-  const { formatDateTime } = useNoteWords();
+  const words = useNoteWords();
+  const { formatDateTime } = words;
   const bodyWords = useBodyWords();
   const preview = useCallback(
     (markdown: string) =>
@@ -658,6 +659,7 @@ function Editor({
   // ほかの人が編集している間も書かせない。保存を断られ、打った分が残せないため
   const locked = trashing || waiting;
   const coEditing = created !== null && isCoEditor(created, userId);
+  const shared = coEditing ? null : sharedDraftText(created?.coEditors, words);
   // 本文の入力のたびに公開先の一覧を比較し直さない
   const sharing = useMemo(() => {
     if (!created || coEditing) return null;
@@ -759,6 +761,17 @@ function Editor({
           coEditing={coEditing}
         />
       </div>
+      {shared && (
+        <div
+          role="note"
+          className="wrap-anywhere flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card bg-accent-soft px-3 py-2 text-meta"
+        >
+          <strong>{shared}</strong>
+          <NewNoteLink className={`${actionLink} ${textLink}`}>
+            {words.t('personalDraft')}
+          </NewNoteLink>
+        </div>
+      )}
       {created !== null && hasSecretWarning(created.secrets) && (
         <div role="note" className={alert}>
           <SecretWarning secrets={created.secrets} />

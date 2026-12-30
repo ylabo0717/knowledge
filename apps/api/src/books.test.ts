@@ -66,7 +66,7 @@ function setup() {
     feed: new MemoryFeedRepository(),
     likes: new MemoryLikeRepository(),
     bookmarks: new MemoryBookmarkRepository(),
-    books: new MemoryBookRepository(users),
+    books: new MemoryBookRepository(users, notes),
     manual: new MemoryManualRepository(),
     follows: new MemoryFollowRepository(users),
     comments: new MemoryCommentRepository(users),
@@ -177,6 +177,30 @@ function setup() {
 }
 
 describe('本（/books）', () => {
+  it('選んだ公開版が違えば作成も追加もせず、選び直した後も目次に版は固定しない', async () => {
+    const { user, createPublished, createBook, send } = setup();
+    const owner = user('owner').token();
+    const id = await createPublished(user('writer').token());
+    const body = (revision: number) => ({
+      title: '輪読',
+      outline: [{ kind: 'note', id, revision }],
+    });
+    expect((await send('POST', '/books', owner, body(2))).status).toBe(422);
+    const book = await createBook(owner, { title: '仮題' });
+    const save = (revision: number) =>
+      send('PATCH', `/books/${book.id}`, owner, body(revision), { 'if-match': '1' });
+    expect((await save(2)).status).toBe(422);
+    expect(await (await send('GET', `/books/${book.id}`, owner)).json()).toMatchObject({
+      version: 1,
+      title: '仮題',
+      outline: [],
+    });
+    const saved = await save(1);
+    expect(saved.status).toBe(200);
+    expect((await saved.json()).outline).toEqual([{ kind: 'note', id }]);
+    expect((await send('POST', '/books', owner, body(0))).status).toBe(400);
+  });
+
   it('ほかの人のノートも混ぜて読む順に並べ、作った人は取り出せる。省いた項目は既定の値になる', async () => {
     const { user, createPublished, createBook, send } = setup();
     const [alice, bob] = [await user('alice').session(), user('bob').token()];

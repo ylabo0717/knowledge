@@ -1914,6 +1914,11 @@ export interface BookListQuery extends TextSearch {
   limit: number;
 }
 
+export interface BookSelection {
+  viewerId: string;
+  revisions: ReadonlyMap<string, number>;
+}
+
 export interface NewBook extends BookContent {
   id: string;
   ownerId: string;
@@ -1929,11 +1934,17 @@ export interface KeyedBook {
 }
 
 /** 作成の結果。exists は、同じ人の本がすでにその Idempotency-Key を持っていたことで、何も書いていない */
-export type BookCreationResult = { kind: 'created'; book: Book } | ({ kind: 'exists' } & KeyedBook);
+export type BookCreationResult =
+  | { kind: 'notes_unavailable'; noteIds: string[] }
+  | { kind: 'created'; book: Book }
+  | ({ kind: 'exists' } & KeyedBook);
 
 /** 更新の結果。stale は、バージョン番号が違って何も書かなかったことで、book はいまの内容。gone は本がないこと */
 export type BookUpdateResult =
-  { kind: 'updated'; book: Book } | { kind: 'stale'; book: Book } | { kind: 'gone' };
+  | { kind: 'notes_unavailable'; noteIds: string[] }
+  | { kind: 'updated'; book: Book }
+  | { kind: 'stale'; book: Book }
+  | { kind: 'gone' };
 
 /**
  * 本の保存。返す本は、どれも書き込みと同じトランザクションで読んだ内容。
@@ -1941,7 +1952,7 @@ export type BookUpdateResult =
  */
 export interface BookRepository {
   /** 本を作る。idempotency の key を同じ人の本がすでに持っていれば何も書かない。同じ key の作成が同時に届いても、作るのは 1 冊だけ */
-  create(book: NewBook): Promise<BookCreationResult>;
+  create(book: NewBook, selection?: BookSelection): Promise<BookCreationResult>;
   /** ownerId が Idempotency-Key の key を付けて作った本を返す。なければ null */
   findByIdempotencyKey(ownerId: string, key: string): Promise<KeyedBook | null>;
   /** 本を返す。見つからないか、ID の形が正しくなければ null */
@@ -1949,7 +1960,13 @@ export interface BookRepository {
   /** query に当たる本を、更新した日時の新しい順（同じなら ID の大きい順）に limit 件まで返す */
   list(query: BookListQuery): Promise<{ books: Book[]; next: BookCursor | null }>;
   /** バージョン番号が version のときだけ、中身を content に置き換え、バージョン番号を 1 上げる */
-  update(id: string, version: number, content: BookContent, at: Date): Promise<BookUpdateResult>;
+  update(
+    id: string,
+    version: number,
+    content: BookContent,
+    at: Date,
+    selection?: BookSelection,
+  ): Promise<BookUpdateResult>;
   /** 所有者と確認した版が一致して本を消せたときだけ true。入れたノートは消えない */
   delete(id: string, ownerId: string, version: number): Promise<boolean>;
 }
