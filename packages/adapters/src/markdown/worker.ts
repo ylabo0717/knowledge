@@ -18,14 +18,22 @@ import { realTimers, type Timers } from '../timers.js';
 const RENDER_TIMEOUT_MS = 60_000;
 
 /**
+ * 1 本のスレッドが使ってよいヒープ（MB）。変換の途中の木は HTML の何十倍もの大きさになり、本文の形によっては（数式の並ぶ 1 MB の
+ * 本文など）、HTML_MAX_LENGTH で断る前に数 GB に膨らむ。HTML_MAX_LENGTH の内で重い、数式だけで 200 KB の本文が 1 GB では足りず、
+ * 1.5 GB で通る。Node の起動に --max-old-space-size を付けると、スレッドにもその値が使われ、この上限は効かない
+ */
+const MAX_HEAP_MB = 1536;
+
+/**
  * Markdown を worker スレッドで変換する（中身は render-worker.ts）。
  * 変換（remark）は本文によって長くかかるので、API のイベントループでは動かさない。
  * スレッドは threads 本まで作り、1 本で 1 件ずつ変換する。重い本文がほかの人の保存を待たせないよう、2 本以上にする。
  * 上限はスレッドを受け取ってから数え、超えたらスレッドを止めて捨て、変換しきれなかったと null を返す。
- * 入れ子が深すぎてスタックがあふれたときと、HTML が大きくなりすぎたとき（@knowledge/markdown の HTML_MAX_LENGTH）も同じ
+ * ヒープの上限（MAX_HEAP_MB）を超えたときと、入れ子が深すぎてスタックがあふれたときと、HTML が大きくなりすぎたとき（@knowledge/markdown の HTML_MAX_LENGTH）も同じ
  */
 export class WorkerMarkdownRenderer implements MarkdownRenderer {
   private readonly timeoutMs: number;
+  private readonly maxHeapMb: number;
   private readonly threads: number;
   private readonly timers: Timers;
   private readonly workerUrl: URL;
@@ -38,11 +46,13 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
 
   constructor({
     timeoutMs = RENDER_TIMEOUT_MS,
+    maxHeapMb = MAX_HEAP_MB,
     threads = Math.min(4, Math.max(2, availableParallelism() - 1)),
     timers = realTimers,
     workerUrl = new URL('./render-worker.ts', import.meta.url),
   }: {
     timeoutMs?: number;
+    maxHeapMb?: number;
     threads?: number;
     /** テストが時間の上限を手で進めるときに差し替える */
     timers?: Timers;
@@ -50,6 +60,7 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
     workerUrl?: URL;
   } = {}) {
     this.timeoutMs = timeoutMs;
+    this.maxHeapMb = maxHeapMb;
     this.threads = threads;
     this.timers = timers;
     this.workerUrl = workerUrl;
@@ -118,7 +129,7 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
       const onError = (error: Error) => {
         done();
         this.discard(worker);
-        if (isStackOverflow(error)) resolve(null);
+        if (isStackOverflow(error) || isHeapExhausted(error)) resolve(null);
         else reject(error);
       };
       const timer = this.timers.setTimeout(() => {
@@ -145,7 +156,7 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
     if (this.spawned < this.threads) {
       this.spawned++;
       try {
-        return await spawn(this.workerUrl);
+        return await spawn(this.workerUrl, this.maxHeapMb);
       } catch (error) {
         this.spawned--;
         // 空いた枠を、待っている変換に渡す（そのまま待たせると、要求が返らない）
@@ -179,9 +190,13 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
 const isStackOverflow = (error: Error): boolean =>
   error instanceof RangeError && error.message === 'Maximum call stack size exceeded';
 
+/** スレッドがヒープの上限を使い切って止まった誤りか。これも本文のせいなので、想定外の失敗にしない */
+const isHeapExhausted = (error: Error): boolean =>
+  'code' in error && error.code === 'ERR_WORKER_OUT_OF_MEMORY';
+
 /** スレッドを作り、変換の処理を読み込み終えるのを待つ */
-function spawn(url: URL): Promise<Worker> {
-  const worker = new Worker(url);
+function spawn(url: URL, maxOldGenerationSizeMb: number): Promise<Worker> {
+  const worker = new Worker(url, { resourceLimits: { maxOldGenerationSizeMb } });
   return new Promise<Worker>((resolve, reject) => {
     worker.once('message', () => {
       worker.off('error', reject);
