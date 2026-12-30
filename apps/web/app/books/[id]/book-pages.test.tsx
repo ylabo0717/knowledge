@@ -124,6 +124,22 @@ it('目次での位置が変わっても、同じノート番号から同じ手�
   }
 });
 
+it('読めないノートの件数と編集上の位置は本の持ち主だけに示す', async () => {
+  const partial = {
+    ...book,
+    noteIds: ['n-1', 'hidden-a', 'n-3', 'hidden-b'],
+    notes: [note, { ...note, id: 'n-3', number: 53 }],
+    noteCount: 2,
+  };
+  const html = await textOf(<BookPage params={params} />, partial);
+  expect(html).toContain('4 件中 2 件のノートを読めません');
+  expect(html).toContain('編集画面の 2、4 番目です');
+  expect(html).not.toContain('hidden-a');
+  const theirs = await textOf(<BookPage params={params} />, theirsOf(partial));
+  expect(theirs).not.toContain('件のノートを読めません');
+  expect(theirs).not.toContain('編集画面で確認する');
+});
+
 it('空の本では、作った人にだけ、ノートの足し方を案内する', async () => {
   const empty = { ...book, notes: [], noteCount: 0 };
   const guide = '「編集する」からノートを追加';

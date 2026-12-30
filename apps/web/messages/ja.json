@@ -615,6 +615,10 @@
     "notes": "{count} 件のノート"
   },
   "Book": {
+    "notListed": "このノートは現在、目次に含まれていません。",
+    "latestContents": "「{title}」の最新の目次を開く",
+    "missing": "{total} 件中 {count} 件のノートを読めません。編集画面の {positions} 番目です。",
+    "checkOrder": "編集画面で確認する",
     "all": "本の一覧",
     "updated": "{at} 更新",
     "contents": "目次",
@@ -646,6 +650,8 @@
     "notesGuide": "この順に、本の目次に並びます。ノートを編集して公開すると、本にも反映されます。",
     "notesEmpty": "まだノートがありません。下の欄でノートを検索して追加すると、ここに並びます。",
     "unreadable": "読めないノート",
+    "unreadableBeforeMove": "読めないノート（移動前は {position} 番目）",
+    "unreadableAt": "読めないノート（{position} 番目）",
     "unreadableGuide": "公開範囲が変わったか、削除されたノートです。このノートを読めない人の画面には表示されません。",
     "drag": "ドラッグして並べ替え",
     "up": "「{title}」を上へ移動",
