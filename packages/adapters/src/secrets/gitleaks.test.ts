@@ -1,3 +1,4 @@
+import type { Worker } from 'node:worker_threads';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ManualTimers } from '../testing/manual-timers.js';
 import { CachedSecretScanner } from './cached.js';
@@ -209,14 +210,28 @@ describe('GitleaksSecretScanner の時間の上限', () => {
     }
   });
 
-  it('close は、検査中のスレッドも止める', async () => {
+  it('close は、検査中のスレッドも止め、そのあとの時間切れや順番待ちでも作り直さない', async () => {
     const { timers, scanner } = setup();
-    const exited = new Promise((resolve) =>
-      process.once('worker', (worker) => worker.once('exit', resolve)),
-    );
-    void scanner.scan('BLOCK', 'u1');
+    let started = 0;
+    let exited = Promise.resolve();
+    const onWorker = (worker: Worker) => {
+      started++;
+      exited = new Promise((resolve) => worker.once('exit', () => resolve()));
+    };
+    process.on('worker', onWorker);
+    const running = scanner.scan('BLOCK', 'u1');
     await timers.armed();
+    timers.advance(600);
+    const waiting = scanner.scan('ふつうの文章', 'u1');
     await scanner.close();
     await exited;
+    timers.advance(400);
+    expect(await Promise.all([running, waiting])).toEqual(
+      Array(2).fill({ findings: [], complete: false }),
+    );
+    // worker のイベントは次の周で届く
+    await new Promise((resolve) => setImmediate(resolve));
+    process.off('worker', onWorker);
+    expect(started).toBe(1);
   });
 });

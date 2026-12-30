@@ -24,6 +24,8 @@ export class GitleaksSecretScanner implements SecretScanner {
   private readonly idle: Promise<Worker>[] = [];
   /** 動いている worker のすべて（検査中のものも）。close で止める */
   private readonly workers = new Set<Worker>();
+  /** close のあとは、残った時間切れや順番待ちが worker を作り直さない */
+  private closed = false;
   private readonly turns = new FairTurns<string | null>(THREADS, 1);
 
   private readonly timeoutMs: number;
@@ -53,6 +55,7 @@ export class GitleaksSecretScanner implements SecretScanner {
 
   /** worker スレッドを止める。テストの後片付けに使う（待っていない worker はプロセスの終了を止めない） */
   async close(): Promise<void> {
+    this.closed = true;
     this.idle.length = 0;
     await Promise.all([...this.workers].map((worker) => worker.terminate()));
   }
@@ -74,7 +77,7 @@ export class GitleaksSecretScanner implements SecretScanner {
   }
 
   private async run(text: string, deadline: number): Promise<SecretScan> {
-    if (deadline <= this.timers.now()) return INCOMPLETE;
+    if (this.closed || deadline <= this.timers.now()) return INCOMPLETE;
     const worker = await (this.idle.pop() ?? this.spawn());
     const remaining = Math.max(deadline - this.timers.now(), 0);
     if (remaining === 0) {
@@ -101,13 +104,14 @@ export class GitleaksSecretScanner implements SecretScanner {
       };
       const timer = this.timers.setTimeout(() => {
         done();
+        resolve(INCOMPLETE);
+        if (this.closed) return;
         // 走っている検査は途中で止められないので、スレッドごと捨て、次のスレッドを作り始めておく
         void worker.terminate();
         const next = this.spawn();
         next.catch(() => undefined);
         // 読み込み終えたスレッドがあれば、そちらを先に使う
         this.idle.unshift(next);
-        resolve(INCOMPLETE);
       }, remaining);
       worker.on('message', onMessage);
       worker.on('error', onError);
