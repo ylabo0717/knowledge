@@ -1360,3 +1360,26 @@ it.skipIf(!baseUrl)(
     );
   },
 );
+
+it.skipIf(!baseUrl)(
+  '0133 より前の閲覧は、何度読んだか分からないので 1 人が 1 日に 1 回読んだものとして数える',
+  async () => {
+    const [note, owner] = [crypto.randomUUID(), crypto.randomUUID()];
+    await acrossMigration(
+      132,
+      async (sql) => {
+        await sql`insert into note_views (note_id, owner_id, viewer_id, day, channel)
+          values (${note}, ${owner}, ${crypto.randomUUID()}, '2026-12-02', 'web')`;
+        await sql`insert into note_daily_stats (note_id, day, readers, ai_references, first_readers)
+          values (${note}, '2026-12-01', 3, 5, 2), (${note}, '2026-12-02', 0, 1, 0)`;
+      },
+      async (sql) => {
+        expect([...(await sql`select times from note_views`)]).toEqual([{ times: 1 }]);
+        expect([...(await sql`select views from note_daily_stats order by day`)]).toEqual([
+          { views: 3 },
+          { views: 0 },
+        ]);
+      },
+    );
+  },
+);

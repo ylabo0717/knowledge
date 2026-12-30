@@ -23,6 +23,8 @@ const firstReadersOfDay = sql<number>`(count(distinct ${noteViews.viewerId}) fil
   where earlier.note_id = note_views.note_id and earlier.viewer_id = note_views.viewer_id
     and earlier.channel = 'web' and earlier.day < note_views.day
 )))::int`;
+/** その日に画面で読んだ回数。sum は bigint なので int に戻す */
+const viewsOfDay = sql<number>`coalesce(sum(${noteViews.times}) filter (where ${noteViews.channel} = 'web'), 0)::int`;
 const aiReferencesOfRows = sql<number>`(count(*) filter (where ${noteViews.channel} <> 'web'))::int`;
 
 /** 持ち主が自分で読んだ記録を除く。持ち主の閲覧は記録しないが、引き継ぐ前に読んでいた人は、引き継ぐと自分のノートの読者になる */
@@ -44,7 +46,11 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
         channel,
         tokenId: view.channel === 'web' ? null : view.tokenId,
       })
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: [noteViews.noteId, noteViews.viewerId, noteViews.day, noteViews.channel],
+        set: { times: sql`${noteViews.times} + 1` },
+        setWhere: eq(noteViews.channel, 'web'),
+      });
   }
 
   async markRead(userId: string, noteId: string): Promise<void> {
@@ -100,6 +106,7 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
               readers: readersOfRows.as(noteDailyStats.readers.name),
               aiReferences: aiReferencesOfRows.as(noteDailyStats.aiReferences.name),
               firstReaders: firstReadersOfDay.as(noteDailyStats.firstReaders.name),
+              views: viewsOfDay.as(noteDailyStats.views.name),
             })
             .from(noteViews)
             .where(inArray(noteViews.day, days))
@@ -111,6 +118,7 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
             readers: sql`excluded.${sql.identifier(noteDailyStats.readers.name)}`,
             aiReferences: sql`excluded.${sql.identifier(noteDailyStats.aiReferences.name)}`,
             firstReaders: sql`excluded.${sql.identifier(noteDailyStats.firstReaders.name)}`,
+            views: sql`excluded.${sql.identifier(noteDailyStats.views.name)}`,
           },
         });
     });
@@ -139,6 +147,7 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
         readers: sql<number>`sum(${noteDailyStats.firstReaders})::int`,
         readersToday: sql<number>`coalesce(sum(${noteDailyStats.firstReaders}) filter (where ${noteDailyStats.day} = ${today}), 0)::int`,
         // sum は bigint なので int に戻す
+        views: sql<number>`sum(${noteDailyStats.views})::int`,
         aiReferences: sql<number>`sum(${noteDailyStats.aiReferences})::int`,
       })
       .from(noteDailyStats)

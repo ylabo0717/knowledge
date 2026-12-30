@@ -34,6 +34,7 @@ const memo: OwnNote = {
   pinned: false,
   status: 'normal',
   readers: 0,
+  views: 0,
   owner: null,
   lastEditedByType: 'human',
   updatedAt: '2026-11-26T01:00:00Z',
@@ -245,7 +246,7 @@ it('共同編集のノートの行には持ち主を出し、ピン留めのボ�
     (await documentOf((await ownNotesView({ state: 'co_editing' })).list)).querySelector('li');
   expect((await row())?.querySelector('button')).not.toBeNull();
   list.mockResolvedValueOnce({
-    notes: [{ ...memo, owner, readers: null }],
+    notes: [{ ...memo, owner, readers: null, views: null }],
     nextCursor: null,
     highlights: [],
   });

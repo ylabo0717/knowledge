@@ -425,8 +425,10 @@ function OwnNoteRow({
             </span>
           )}
           {/* 読まれていなければ 0 とは書かず、何も出さない */}
-          {note.readers !== null && note.readers > 0 && (
-            <span className="font-semibold text-accent">{readBy(note.readers, tReach)}</span>
+          {note.readers !== null && note.views !== null && note.readers > 0 && (
+            <span className="font-semibold text-accent">
+              {readBy({ readers: note.readers, views: note.views }, tReach)}
+            </span>
           )}
           {note.inherited && !note.owner && <span className={badge}>{t('inherited')}</span>}
           {ownNoteLabels(note, t).map((label) => (

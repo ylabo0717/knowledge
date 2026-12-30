@@ -139,6 +139,7 @@ it('担当する4件のうち引き継ぎ3件と現在全員に公開してい�
       published: true,
       visibility: number === 1 ? 'private' : 'public',
       readers: 0,
+      views: 0,
       aiReferences: 0,
       backlinks: 0,
     })) as never[],
@@ -148,12 +149,39 @@ it('担当する4件のうち引き継ぎ3件と現在全員に公開してい�
   expect(html).toContain('自分が作成 1 件、引き継ぎ 3 件。現在、全員に公開中 3 件。');
 });
 
+it('ノートごとの集計に、読者数と閲覧回数を並べる。集計待ちなら、どちらも 0 とは書かない', async () => {
+  const insights = await api.me.insights();
+  vi.spyOn(api.me, 'insights').mockResolvedValueOnce({
+    ...insights,
+    notes: [
+      { readers: 3, views: 1200, readersPending: false },
+      { readers: 0, views: 0, readersPending: true },
+    ].map((numbers, i) => ({
+      ...untitled(`n-${i}`),
+      createdAt: '2026-06-01T00:00:00Z',
+      aiReferences: 0,
+      backlinks: 0,
+      ...numbers,
+    })) as never[],
+  });
+  const html = await htmlOf(<MyPage />);
+  const rows = (html.split('id="note-insights"')[1]?.match(/<tr>.*?<\/tr>/gs) ?? []).map((row) =>
+    [...row.matchAll(/<t[hd][^>]*>(.*?)<\/t[hd]>/gs)].slice(1, 3).map(([, cell]) => cell),
+  );
+  expect(rows).toEqual([
+    ['読者数', '閲覧回数'],
+    ['3', '1,200'],
+    ['集計待ち', '集計待ち'],
+  ]);
+});
+
 it('12 月と 1 月に上で知らせている年のふりかえりは、下の年の並びにくり返さない', async () => {
   const insights = await api.me.insights();
   const written = (createdAt: string) => ({
     ...untitled('n-1'),
     createdAt,
     readers: 0,
+    views: 0,
     aiReferences: 0,
     backlinks: 0,
   });

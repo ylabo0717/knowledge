@@ -3811,6 +3811,7 @@ describe('GET /me/notes', () => {
       status: 'normal',
       owner: null,
       readers: 0,
+      views: 0,
       lastEditedByType: 'human',
       updatedAt: today.toISOString(),
     });

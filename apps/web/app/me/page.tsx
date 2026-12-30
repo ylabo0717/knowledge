@@ -269,6 +269,9 @@ function NoteTable({ notes }: { notes: MyInsights['notes'] }) {
                 {t('readers')}
               </th>
               <th scope="col" className={numberColumnHeader}>
+                {t('views')}
+              </th>
+              <th scope="col" className={numberColumnHeader}>
                 {t('aiReferences')}
               </th>
               <th scope="col" className={numberColumnHeader}>
@@ -301,6 +304,7 @@ function NoteRows({ notes }: { notes: MyInsights['notes'] }) {
       <td className={numberCell}>
         {note.readersPending ? t('pending') : formatCount(note.readers)}
       </td>
+      <td className={numberCell}>{note.readersPending ? t('pending') : formatCount(note.views)}</td>
       <td className={numberCell}>{formatCount(note.aiReferences)}</td>
       <td className={numberCell}>{formatCount(note.likeCount)}</td>
       <td className={numberCell}>

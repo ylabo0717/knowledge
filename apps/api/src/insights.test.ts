@@ -58,6 +58,7 @@ interface Insights {
     visibility: string;
     author: { id: string };
     readers: number;
+    views: number;
     aiReferences: number;
     likeCount: number;
     backlinks: number;
@@ -296,7 +297,8 @@ describe('GET /me/insights', () => {
     // bob のノートから alice のノートへ 2 つリンクする
     await s.write(bob.token(), { markdown: '[[よく読まれる]] と [[AI が書いた]]' });
 
-    // read: 画面で bob と carol、トークンで bob。本人の閲覧は数えない
+    // read: 画面で bob が 2 回と carol が 1 回、トークンで bob。本人の閲覧は数えない
+    await s.view(read, bob.session);
     await s.view(read, bob.session);
     await s.view(read, carol.session);
     await s.view(read, alice.session);
@@ -328,15 +330,15 @@ describe('GET /me/insights', () => {
     };
     expect(notes.map((n) => n.id)).toEqual(listed.notes.map((n) => n.id));
     const numbers = Object.fromEntries(
-      notes.map(({ id, readers, aiReferences, likeCount, backlinks }) => [
+      notes.map(({ id, readers, views, aiReferences, likeCount, backlinks }) => [
         id,
-        { readers, aiReferences, likeCount, backlinks },
+        { readers, views, aiReferences, likeCount, backlinks },
       ]),
     );
     expect(numbers).toEqual({
-      [read]: { readers: 2, aiReferences: 1, likeCount: 2, backlinks: 1 },
-      [quiet]: { readers: 0, aiReferences: 0, likeCount: 0, backlinks: 0 },
-      [byAi]: { readers: 0, aiReferences: 1, likeCount: 1, backlinks: 1 },
+      [read]: { readers: 2, views: 3, aiReferences: 1, likeCount: 2, backlinks: 1 },
+      [quiet]: { readers: 0, views: 0, aiReferences: 0, likeCount: 0, backlinks: 0 },
+      [byAi]: { readers: 0, views: 0, aiReferences: 1, likeCount: 1, backlinks: 1 },
     });
     // ノートの見出しは一覧と同じ形
     expect(notes.find((n) => n.id === quiet)).toMatchObject({
@@ -576,13 +578,14 @@ describe('GET /notes/{id}/insights', () => {
   const read = (s: ReturnType<typeof setup>, id: string, auth?: string) =>
     s.send('GET', `/notes/${id}/insights`, auth);
 
-  it('持ち主に、読んだ人の数・今日の数・AI 参照回数・いいね・バックリンクの数を返す', async () => {
+  it('持ち主に、読んだ人の数・今日の数・読まれた回数・AI 参照回数・いいね・バックリンクの数を返す', async () => {
     const s = setup();
     const alice = await s.user('alice');
     const bob = await s.user('bob');
     const carol = await s.user('carol');
     const id = await s.write(alice.session, { title: '手順' });
     await s.write(bob.token(), { markdown: '[[手順]]' });
+    await s.view(id, bob.session);
     await s.view(id, bob.session);
     await s.view(id, carol.session);
     await s.view(id, alice.session);
@@ -596,6 +599,7 @@ describe('GET /notes/{id}/insights', () => {
     expect(await res.json()).toEqual({
       readers: 2,
       readersToday: 2,
+      views: 3,
       aiReferences: 1,
       likeCount: 1,
       backlinks: 1,
@@ -605,7 +609,14 @@ describe('GET /notes/{id}/insights', () => {
   it('まだ読まれていないノートは 0。まだ公開していないノートも持ち主なら 0 で返す', async () => {
     const s = setup();
     const alice = await s.user('alice');
-    const none = { readers: 0, readersToday: 0, aiReferences: 0, likeCount: 0, backlinks: 0 };
+    const none = {
+      readers: 0,
+      readersToday: 0,
+      views: 0,
+      aiReferences: 0,
+      likeCount: 0,
+      backlinks: 0,
+    };
     for (const publish of [true, false]) {
       const id = await s.write(alice.session, { publish });
       expect(await (await read(s, id, alice.session)).json()).toEqual(none);
@@ -626,8 +637,8 @@ describe('GET /notes/{id}/insights', () => {
   });
 });
 
-describe('GET /me/notes の readers', () => {
-  it('ノートごとに読んだ人の数を添える。読まれていないノートとまだ公開していないノートは 0', async () => {
+describe('GET /me/notes の readers と views', () => {
+  it('ノートごとに読んだ人の数と読まれた回数を添える。読まれていないノートとまだ公開していないノートは 0', async () => {
     const s = setup();
     const alice = await s.user('alice');
     const bob = await s.user('bob');
@@ -635,15 +646,18 @@ describe('GET /me/notes の readers', () => {
     const quiet = await s.write(alice.session);
     const memo = await s.write(alice.session, { publish: false });
     await s.view(read, bob.session);
+    await s.view(read, bob.session);
     await s.rollup();
 
     const res = await s.send('GET', '/me/notes', alice.session);
-    const { notes } = (await res.json()) as { notes: { id: string; readers: number }[] };
-    expect(new Map(notes.map((n) => [n.id, n.readers]))).toEqual(
+    const { notes } = (await res.json()) as {
+      notes: { id: string; readers: number; views: number }[];
+    };
+    expect(new Map(notes.map((n) => [n.id, [n.readers, n.views]]))).toEqual(
       new Map([
-        [read, 1],
-        [quiet, 0],
-        [memo, 0],
+        [read, [1, 2]],
+        [quiet, [0, 0]],
+        [memo, [0, 0]],
       ]),
     );
   });

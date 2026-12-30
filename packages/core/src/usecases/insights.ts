@@ -96,7 +96,7 @@ export interface YearReview {
   longRead: ReviewedNote | null;
 }
 
-const none: NoteViewTotals = { readers: 0, readersToday: 0, aiReferences: 0 };
+const none: NoteViewTotals = { readers: 0, readersToday: 0, views: 0, aiReferences: 0 };
 
 /**
  * 閲覧の集計のジョブ（10 分ごと）。日本時間の昨日と今日の集計を閲覧の記録から作り直す。何度動かしても、記録が同じなら同じ結果になる。
@@ -215,14 +215,13 @@ export async function getNoteInsight(
   return (await noteNumbers(deps, viewer.userId, [draft.id])).numbersOf(draft.id);
 }
 
-/** ノートごとの、これまでに画面で読んだ人の数。読まれていないノートは含めない。本人のノートの ID だけを渡す */
-export async function countNoteReaders(
+/** ノートごとの、これまでに読まれた数。読まれていないノートは含めない。本人のノートの ID だけを渡す */
+export async function countNoteViews(
   deps: Pick<InsightsDeps, 'views' | 'clock'>,
   ids: string[],
-): Promise<Map<string, number>> {
+): Promise<Map<string, NoteViewTotals>> {
   if (ids.length === 0) return new Map();
-  const { totals } = await deps.views.noteTotals(ids, tokyoDay(deps.clock.now()));
-  return new Map([...totals].map(([id, { readers }]) => [id, readers]));
+  return (await deps.views.noteTotals(ids, tokyoDay(deps.clock.now()))).totals;
 }
 
 /** 持ち主 owner のノート ids の数をまとめて数え、集計の開始時刻と ID から引く関数を返す。集計のないノートは 0 */
