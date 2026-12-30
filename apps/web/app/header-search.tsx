@@ -24,6 +24,7 @@ import { CalendarIcon, PenIcon, SearchIcon, XIcon } from '../components/ui/icons
 import { useShortcut, useShortcutHint } from '../components/ui/shortcuts';
 import type { Words } from '../i18n/words';
 import { browserApi, type Note, type SearchResult } from '../lib/api';
+import { bookPath, DEFAULT_BOOK_EMOJI } from '../lib/books';
 import {
   loadSuggestions,
   newNoteTitle,
@@ -136,6 +137,7 @@ function SearchPanel({
     const sources: SuggestionSources = {
       search: (q, match, limit) => browserApi.search({ q, match, limit }),
       drafts: async (q, match, limit) => (await browserApi.me.drafts({ q, match, limit })).drafts,
+      books: async (q, match, limit) => (await browserApi.books.list({ q, match, limit })).books,
       tags: retryAfterFailure(async () => (await browserApi.tags.list({})).tags),
       authors: async (q, limit) => (await browserApi.authors.list({ q, limit })).authors,
     };
@@ -296,6 +298,7 @@ function statusText(s: Suggestions, t: Words<'HeaderSearch'>): string {
   return [
     notesCount(s.notes, t),
     count(t('drafts'), s.drafts),
+    count(t('books'), s.books),
     count(t('tags'), s.tags),
     count(t('people'), s.authors),
   ].reduce((first, second) => t('join', { first, second }));
@@ -368,7 +371,8 @@ function Failed({ label }: { label: string }) {
 
 function Groups({ suggestions }: { suggestions: Suggestions }) {
   const t = useTranslations('HeaderSearch');
-  const { notes, drafts, tags, authors } = suggestions;
+  const { authorName } = useNoteWords();
+  const { notes, drafts, books, tags, authors } = suggestions;
   return (
     <>
       {notes.kind === 'failed' ? (
@@ -417,6 +421,23 @@ function Groups({ suggestions }: { suggestions: Suggestions }) {
               >
                 <span className="grid min-w-0">
                   <DraftSummary draft={draft} />
+                </span>
+              </CommandLinkItem>
+            ))}
+          </CommandGroup>
+        )
+      )}
+      {books.kind === 'failed' ? (
+        <Failed label={t('books')} />
+      ) : (
+        books.items.length > 0 && (
+          <CommandGroup label={t('books')}>
+            {books.items.map((book) => (
+              <CommandLinkItem key={book.id} value={`book:${book.id}`} href={bookPath(book.id)}>
+                <span aria-hidden="true">{book.emoji ?? DEFAULT_BOOK_EMOJI}</span>
+                <span className="grid min-w-0">
+                  <span className="truncate font-semibold">{book.title}</span>
+                  <span className="truncate text-meta text-muted">{authorName(book.author)}</span>
                 </span>
               </CommandLinkItem>
             ))}

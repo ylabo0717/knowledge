@@ -5,7 +5,7 @@ test('短い画面でも検索で選んだ題を読んでから開ける', async
   const query = unique('Visitor');
   const title = `${query} badge`;
   const id = await published(writer, { title, markdown: 'collection' });
-  const input = writer.getByRole('combobox', { name: 'ノート・タグ・人を検索' });
+  const input = writer.getByRole('combobox', { name: 'ノート・本・タグ・人を検索' });
   await writer.getByRole('banner').getByRole('button', { name: '検索', exact: true }).click();
   const note = writer.getByRole('dialog').getByText(title, { exact: true });
   await expect(async () => {

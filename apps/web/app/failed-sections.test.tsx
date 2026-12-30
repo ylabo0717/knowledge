@@ -721,7 +721,8 @@ it('本の一覧は、言葉で絞ると番号の途中にも一致させて探�
   expect((await pageOf({})).body.textContent).toContain(words('none'));
   const page = await pageOf({ q: '当番' });
   expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ q: '当番', match: 'partial' }));
-  expect(page.querySelector<HTMLInputElement>('input[name="q"]')?.value).toBe('当番');
+  // 検索はヘッダーに任せ、本の一覧に欄を二重に置かない
+  expect(page.querySelector('input')).toBeNull();
   expect(page.querySelector('p a[href="/books"]')).not.toBeNull();
   expect(page.body.textContent).toContain(words('noMatch'));
   expect(page.body.textContent).not.toContain(words('none'));
@@ -736,7 +737,7 @@ it('本の一覧は、言葉で絞ると番号の途中にも一致させて探�
 it('トップと本の一覧の上に、ノートと本の切り替えを出す。一覧を取れなくても残り、いまの方だけに印を付ける', async () => {
   const links = async (page: ReactNode) => {
     const words = wordsIn('SectionSwitch');
-    const nav = (await render(page)).querySelector(`main > nav[aria-label="${words('label')}"]`);
+    const nav = (await render(page)).querySelector(`main nav[aria-label="${words('label')}"]`);
     return [...(nav?.querySelectorAll('a') ?? [])].map((link) => [
       link.textContent,
       link.getAttribute('href'),

@@ -6,7 +6,15 @@ import {
   tagKeyText,
 } from '@knowledge/contract';
 import { ORPCError } from '@orpc/client';
-import type { ApiClient, AuthorCount, DraftItem, Note, SearchResult, TagCount } from './api';
+import type {
+  ApiClient,
+  AuthorCount,
+  BookSummary,
+  DraftItem,
+  Note,
+  SearchResult,
+  TagCount,
+} from './api';
 import { draftsNotListed } from './draft-display';
 import { refusedText, tagOfParam } from './note-display';
 import type { ReadPosition } from './reading-marks';
@@ -15,7 +23,7 @@ export const SUGGESTION_LIMIT = 5;
 
 /**
  * ヘッダーの検索の候補を決めて読む手順。
- * 入力すると記事（GET /search）・自分の下書き（GET /me/drafts の q。検索は公開中の版だけを探すため）・タグ（GET /tags を絞る）・人（GET /authors）を分けて出し、何も入れていなければ
+ * 入力すると記事（GET /search）・自分の下書き（GET /me/drafts の q。検索は公開中の版だけを探すため）・本（GET /books の q。題か紹介文の一致）・タグ（GET /tags を絞る）・人（GET /authors）を分けて出し、何も入れていなければ
  * この端末で最近読んだノートを、読む人の権限で取り直してから出す。
  * 記事の候補は、打つたびに読むので、番号の途中にも一致する全文検索（match=partial）で探す（おすすめは検索語を埋め込むので、打つたびには呼ばない）。
  * 識別子（ERR_42・v1.2 など）の語があれば（応答の hasIdentifierTerms）、おすすめと同じく識別子全体で照合するすべての語（match=all）でも探し、
@@ -63,6 +71,7 @@ export interface Suggestions {
   notes: NoteSuggestions;
   /** 自分の下書き。記事の候補にも出ているノートは除く */
   drafts: SuggestionGroup<DraftItem>;
+  books: SuggestionGroup<BookSummary>;
   tags: SuggestionGroup<TagCount>;
   authors: SuggestionGroup<AuthorCount>;
 }
@@ -71,6 +80,7 @@ export interface Suggestions {
 export interface SuggestionSources {
   search(q: string, match: SearchMatch, limit: number): Promise<SuggestionPage>;
   drafts(q: string, match: TextMatch, limit: number): Promise<DraftItem[]>;
+  books(q: string, match: TextMatch, limit: number): Promise<BookSummary[]>;
   /** タグの一覧（数の多い順）。候補はこれを入力で絞る */
   tags(): Promise<TagCount[]>;
   authors(q: string, limit: number): Promise<AuthorCount[]>;
@@ -90,15 +100,16 @@ export function matchingTags(tags: TagCount[], q: string, limit: number): TagCou
 const group = <T>(result: PromiseSettledResult<T[]>): SuggestionGroup<T> =>
   result.status === 'fulfilled' ? { kind: 'shown', items: result.value } : { kind: 'failed' };
 
-/** 記事・自分の下書き・タグ・人の候補を並べて読む。読めなかった群だけを failed にする */
+/** 記事・自分の下書き・本・タグ・人の候補を並べて読む。読めなかった群だけを failed にする */
 export async function loadSuggestions(
   sources: SuggestionSources,
   q: string,
   limit: number,
 ): Promise<Suggestions> {
-  const [notes, drafts, tags, authors] = await Promise.allSettled([
+  const [notes, drafts, books, tags, authors] = await Promise.allSettled([
     noteSuggestions(sources, q, limit),
     sources.drafts(q, suggestionMatch(q), limit),
+    sources.books(q, suggestionMatch(q), limit),
     sources.tags().then((all) => matchingTags(all, q, limit)),
     sources.authors(q, limit),
   ]);
@@ -114,6 +125,7 @@ export async function loadSuggestions(
       shownDrafts.kind === 'shown'
         ? { kind: 'shown', items: draftsNotListed(shownDrafts.items, listed) }
         : shownDrafts,
+    books: group(books),
     tags: group(tags),
     authors: group(authors),
   };
