@@ -6,7 +6,7 @@ import { NoteItem } from './note-item';
 import { ReadingUpdate } from './reading-update';
 
 /**
- * トップの一覧（すべての更新・フィード・フォロー中）の 1 件。ほかの人の公開したノートなら、カードの上でミュートできるようにする。
+ * トップの一覧（すべての更新・未読・フィード・フォロー中）の 1 件。ほかの人の公開したノートなら、カードの上でミュートできるようにする。
  * ミュートは、流れてくるノートをトップから除くためのものなので、検索やブックマークのように自分で開いた一覧のカードには付けない。
  * viewerId は見ている人（取れなければ null で、自分のノートか分からないのでボタンを出さない）
  */
@@ -31,12 +31,14 @@ export function HomeNoteItem({
     <NoteItem
       {...item}
       readingUpdate={
-        <ReadingUpdate
-          viewerId={viewerId}
-          noteId={note.id}
-          revision={revision}
-          label={t('updatedSinceRead')}
-        />
+        revision != null && (
+          <ReadingUpdate
+            viewerId={viewerId}
+            noteId={note.id}
+            revision={revision}
+            label={t('updatedSinceRead')}
+          />
+        )
       }
       frame={(card) => (
         <MutableNote id={note.id} title={displayTitle(note.title)}>

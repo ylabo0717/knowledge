@@ -23,7 +23,7 @@ export function ReadingUpdate({
 }: {
   viewerId: string;
   noteId: string;
-  revision: number | null | undefined;
+  revision: number;
   label: string;
 }) {
   const updated = useSyncExternalStore(

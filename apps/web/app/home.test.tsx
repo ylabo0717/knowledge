@@ -37,7 +37,7 @@ const state = { follows: noFollows, knownViewer: true, noNotes: false, seen: tru
 const api = {
   notes: {
     list: vi.fn(async (_query: { unread?: 'only' }) => ({
-      notes: state.noNotes ? [] : listed,
+      notes: state.noNotes ? [] : listed.map((n) => ({ ...n, publishedRevision: 2 })),
       nextCursor: null,
     })),
   },
@@ -94,6 +94,7 @@ vi.mock('next/navigation', async (original) => ({
 
 import * as feedCheck from './feed-check';
 import Home from './page';
+import * as reading from './reading-update';
 import * as skeleton from './skeleton-when-slow';
 
 async function htmlOf(page: ReactNode) {
@@ -183,6 +184,21 @@ describe('トップの「はじめての方へ」', () => {
 });
 
 describe('トップの未読', () => {
+  it('端末に読み位置だけが残っても、未読では前回読んだ後の更新を調べない', async () => {
+    const mark = vi
+      .spyOn(reading, 'ReadingUpdate')
+      .mockImplementation(({ label }) => <span>{label}</span>);
+    try {
+      expect(await home()).toContain('この端末で読んだ後に更新');
+      mark.mockClear();
+      const unread = await home('unread');
+      expect(unread).toContain('ほかの人のノート');
+      expect(mark).not.toHaveBeenCalled();
+    } finally {
+      mark.mockRestore();
+    }
+  });
+
   it('「すべての更新」と同じ範囲から、まだ読んでいないノートだけを取る。「すべての更新」では絞らない', async () => {
     await home('unread');
     const all = { state: 'published', muted: 'hide' };

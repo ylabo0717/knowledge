@@ -107,10 +107,11 @@ function setup() {
     return { id, token };
   };
 
-  const send = (method: string, path: string, auth?: string, body?: unknown) =>
+  const send = (method: string, path: string, auth?: string, body?: unknown, version?: number) =>
     app.request(`/api/v1${path}`, {
       method,
       headers: {
+        ...(version === undefined ? {} : { 'if-match': String(version) }),
         ...(auth === undefined ? {} : { authorization: auth }),
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
@@ -653,6 +654,47 @@ describe('GET /me/follows', () => {
 });
 
 describe('GET /me/follows/notes', () => {
+  it('フォロー中の公開版は公開し直したときだけ進み、タグが下書きにしかないノートは載らない', async () => {
+    const s = setup();
+    const reader = s.user('alice').token();
+    const writer = s.user('bob').token();
+    await s.followUser('bob', reader);
+    await s.followTag('csv', reader);
+    const draft = await s.send('POST', '/notes', reader, {
+      title: '未公開',
+      markdown: '下書き',
+      tags: ['csv'],
+    });
+    expect(draft.status).toBe(201);
+    const own = (await draft.json()) as { id: string };
+    const id = await s.createPublished(writer);
+    // 下書きのタグはフォローの対象外。自分の一覧では公開版の番号がない。
+    const all = await s.send('GET', '/notes?author=alice', reader);
+    expect(await all.json()).toMatchObject({ notes: [{ id: own.id, publishedRevision: null }] });
+    const check = async (publishedRevision: number) => {
+      const res = await s.send('GET', '/me/follows/notes', reader);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ items: [{ note: { id }, publishedRevision }] });
+    };
+    await check(1);
+    expect(
+      (await s.send('PATCH', `/notes/${id}`, writer, { markdown: '提出期限を変更' }, 0)).status,
+    ).toBe(200);
+    await check(1);
+    expect(
+      (
+        await s.send(
+          'POST',
+          `/notes/${id}/publish`,
+          writer,
+          { visibility: 'public', publishedRevision: 1 },
+          1,
+        )
+      ).status,
+    ).toBe(200);
+    await check(2);
+  });
+
   it('何もフォローしていなければ空。no-store', async () => {
     const s = setup();
     const alice = s.user('alice').token();
