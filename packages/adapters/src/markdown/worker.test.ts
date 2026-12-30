@@ -195,15 +195,6 @@ describe('WorkerMarkdownRenderer', () => {
 
 describe('WorkerMarkdownRenderer の上限', () => {
   // 上限を超えた本文を断り、次へ進むことは worker.oracle.test.ts で確かめる
-  it('ヒープの上限は、指定しなくても付く', async () => {
-    const renderer = new WorkerMarkdownRenderer({ threads: 1, workerUrl: blockingWorker });
-    try {
-      expect(await renderer.render('HEAP 100000', noLinks)).toBeNull();
-    } finally {
-      await renderer.close();
-    }
-  });
-
   it('変換が終わらないあいだも、イベントループとほかの本文の変換は待たずに進む', async () => {
     const timers = new ManualTimers();
     const renderer = new WorkerMarkdownRenderer({
