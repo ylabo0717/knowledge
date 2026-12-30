@@ -81,6 +81,7 @@ function toOwnNoteOutput(
     pinned: draft.pinned,
     status: draft.status,
     owner,
+    dailyDate: draft.dailyDate,
     coEditors: owner === null && draft.coEditors.length > 0 ? draft.coEditors : undefined,
     readers,
     lastEditedByType: draft.lastEditedByType,

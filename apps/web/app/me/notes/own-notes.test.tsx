@@ -124,6 +124,7 @@ it('件数は、押した先に並ぶ件数と合うときだけ出す', async (
   expect(await shown({ state: 'all', tag: '定例' })).toEqual([undefined, '1']);
   expect(await shown({ state: 'private', tag: '定例' })).toEqual([undefined, undefined]);
   expect(await shown({ state: 'all', q: '予算' })).toEqual([undefined, undefined]);
+  expect(await shown({ state: 'all', dailyDate: '2026-12-22' })).toEqual([undefined, undefined]);
 });
 
 it('番号の途中にも一致させて探す。検索の結果から移ってきたら、そこと同じ一致のしかたのまま探す', async () => {
@@ -134,20 +135,36 @@ it('番号の途中にも一致させて探す。検索の結果から移って�
 });
 
 it('検索欄は、開いているノートと状態とタグを保って送る。言葉を外しても、状態とタグは残る', async () => {
-  const query = { state: 'changed', tag: '定例', q: '予算 会議', match: 'literal', cursor: 'c' };
+  const query = {
+    state: 'changed',
+    tag: '定例',
+    q: '予算 会議',
+    dailyDate: '2026-12-22',
+    match: 'literal',
+    cursor: 'c',
+  };
   const { search, list } = await ownNotesView(query as OwnNotesQuery, 'n-1');
   const form = (await documentOf(search)).querySelector('form');
   expect(form?.getAttribute('action')).toBe('/me/notes/n-1');
   expect([...(form?.querySelectorAll('input') ?? [])].map((i) => [i.name, i.value])).toEqual([
     ['q', '予算 会議'],
+    ['dailyDate', '2026-12-22'],
     ['state', 'changed'],
     ['tag', '定例'],
   ]);
+  const clearDaily = [...(form?.querySelectorAll('a') ?? [])].find(
+    (a) => a.textContent === '日付を外す',
+  );
+  expect(decodeURIComponent(clearDaily?.getAttribute('href') ?? '')).toBe(
+    '/me/notes/n-1?state=changed&tag=定例&q=予算+会議&match=literal',
+  );
+  const shared = await ownNotesView({ state: 'co_editing' });
+  expect((await documentOf(shared.search)).querySelector('input[name="dailyDate"]')).toBeNull();
   const clear = [...(await documentOf(list)).querySelectorAll('a')].find(
     (a) => a.textContent === '検索の言葉を外す',
   );
   expect(decodeURIComponent(clear?.getAttribute('href') ?? '')).toBe(
-    '/me/notes/n-1?state=changed&tag=定例',
+    '/me/notes/n-1?state=changed&tag=定例&dailyDate=2026-12-22',
   );
 });
 

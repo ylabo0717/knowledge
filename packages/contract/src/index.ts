@@ -488,6 +488,8 @@ export const ownNote = noteDraft
   .extend({
     /** 自分が持ち主で共同編集者がいるときだけ、下書きを開く前に共有先を確認できるようにする。 */
     coEditors: noteDraft.shape.coEditors.optional(),
+    /** 持ち主の「今日のメモ」だけに付ける日本時間の日付。 */
+    dailyDate: dayInput.optional(),
     inherited: z.boolean().optional(),
     provisionalTitle: draftItem.shape.provisionalTitle,
     /**
