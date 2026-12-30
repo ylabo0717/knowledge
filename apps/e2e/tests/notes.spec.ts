@@ -1173,3 +1173,45 @@ test('長い索引の31件目も後から照合でき、未作成と同名の候
     new RegExp(encodeURIComponent(`${prefix}32`)),
   );
 });
+
+test('版の全文は当時の原文を保ち、後継を非公開にしたら題もリンクも出さない', async ({
+  writer,
+  reader,
+}) => {
+  const id = await published(writer, { title: '旧規程', markdown: '上限は72,000円' });
+  const successor = await published(writer, { title: '新しい規程', markdown: '上限は162,000円' });
+  await call(writer, 'PUT', `/notes/${id}/status`, {
+    data: { status: 'outdated', successorId: successor },
+  });
+  await reader.setViewportSize({ width: 390, height: 844 });
+  await reader.goto(`/notes/${id}`);
+  await reader.getByRole('button', { name: 'ノートのリンクをコピー' }).click();
+  const panel = reader.getByRole('dialog', { name: 'ノートのリンクをコピー' });
+  // 狭い画面のアイコンの大きさで選択肢を固定すると、文字が隣のボタンに重なる。
+  for (const name of [
+    '最新のバージョンへのリンクをコピー',
+    'バージョン 1 の全文へのリンクをコピー',
+  ]) {
+    const button = panel.getByRole('button', { name });
+    await expect(button).toBeVisible();
+    expect(await button.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(
+      true,
+    );
+  }
+  await reader.goto(`/notes/${id}/revisions/1?view=full`);
+  const article = reader.getByRole('article');
+  await expect(article.locator('pre')).toHaveText('上限は72,000円');
+  await expect(article.getByRole('link', { name: '新しい規程' })).toHaveAttribute(
+    'href',
+    `/notes/${successor}`,
+  );
+  await call(writer, 'PUT', `/notes/${successor}/visibility`, {
+    data: { visibility: 'private', publishedRevision: 1 },
+  });
+  await reader.reload();
+  await expect(article.getByRole('note')).toContainText('情報は古い');
+  await expect(article).not.toContainText('新しい規程');
+  await expect(article.locator(`a[href="/notes/${successor}"]`)).toHaveCount(0);
+  await article.getByRole('link', { name: '現在のノートを開く' }).click();
+  await expect(reader).toHaveURL(`/notes/${id}`);
+});

@@ -1,0 +1,133 @@
+// @vitest-environment jsdom
+import { differs, oracleProperty, pass } from '@tanstack/oracles';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { vi } from 'vitest';
+import { WithMessages } from '../../../i18n/testing';
+import { NoteLinks } from './note-links';
+import { CurrentNoteNotice } from './revisions/current-note-notice';
+
+const next = { id: 'next', title: '後継資料', status: 'normal' } as const;
+const statuses = [
+  { name: '未公開', status: null, successor: null, warning: false, link: false },
+  { name: '通常', status: 'normal', successor: null, warning: false, link: false },
+  { name: '古い', status: 'outdated', successor: null, warning: true, link: false },
+  { name: '後継を読める', status: 'outdated', successor: next, warning: true, link: true },
+] as const;
+oracleProperty({
+  id: 'note-links',
+  owns: [
+    'app/notes/[id]/note-links.tsx#NoteLinks',
+    'app/notes/[id]/outdated-message.tsx#OutdatedMessage',
+    'app/notes/[id]/revisions/current-note-notice.tsx#CurrentNoteNotice',
+  ],
+  law: {
+    statement:
+      '最新のバージョンと表示中の版の全文を選んで共有できる。古い資料の後継は読める場合だけ示し、現在のノートへ戻れる。',
+    authority: 'GitHub #353 Q07・Q09、#357 R08 と版の全文の URL',
+    limits:
+      '表示版1・7、コピー成功と失敗。閲覧者ごとにAPIが絞った後継を使う。実際の権限変更はブラウザーで確かめる。',
+  },
+  histories: statuses.flatMap((status) =>
+    [1, 7].flatMap((revision) => [false, true].map((blocked) => ({ status, revision, blocked }))),
+  ),
+  label: ({ status, revision, blocked }) =>
+    [status.name, revision, blocked ? '拒否' : '成功'].join('・'),
+  model: ({ status, revision, blocked }) => {
+    const current = `${location.origin}/notes/n`;
+    const full = `${current}/revisions/${revision}?view=full`;
+    return {
+      コピー: [full, current],
+      処理中: ['true', 'true'],
+      結果: [full, current].map((url) =>
+        blocked ? `コピーできませんでした ${url}` : 'リンクをコピーしました',
+      ),
+      現在: '/notes/n',
+      警告: status.warning,
+      案内: status.link,
+      後継: status.link ? '/notes/next' : null,
+    };
+  },
+  driver: async ({ status, revision, blocked }, observe) => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const sent: string[] = [];
+    let release = () => {};
+    vi.stubGlobal('navigator', {
+      clipboard: {
+        writeText: async (url: string) => {
+          sent.push(url);
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          if (blocked) throw new Error('拒否');
+        },
+      },
+    });
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    let value: unknown;
+    try {
+      await act(async () =>
+        root.render(
+          <WithMessages>
+            <NoteLinks id="n" revision={revision} />
+            <CurrentNoteNotice id="n" current={status.status === null ? null : status} />
+          </WithMessages>,
+        ),
+      );
+      const pending = [];
+      const feedback = [];
+      for (const name of [
+        `バージョン ${revision} の全文へのリンクをコピー`,
+        '最新のバージョンへのリンクをコピー',
+      ]) {
+        const button = [...host.querySelectorAll('button')].find(
+          (button) => button.textContent === name,
+        );
+        await act(async () => button?.click());
+        pending.push(button?.getAttribute('aria-busy'));
+        await act(async () => release());
+        feedback.push(
+          host.querySelector('[role="alert"]')?.textContent ||
+            host.querySelector('span[role="status"]')?.textContent,
+        );
+      }
+      const link = (name: string) =>
+        [...host.querySelectorAll('a')].find((a) => a.textContent === name)?.getAttribute('href') ??
+        null;
+      value = {
+        コピー: sent,
+        処理中: pending,
+        結果: feedback,
+        現在: link('現在のノートを開く'),
+        警告: host.textContent.includes('情報は古い'),
+        案内: host.textContent.includes('代わりに次のノート'),
+        後継: link('後継資料'),
+      };
+    } catch (error) {
+      value = { 例外: String(error) };
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+    observe('共有', value);
+  },
+  check: (_, trace, expected) =>
+    differs('共有', '共有先と現在の案内', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '表示版の代わりに最新のバージョンを共有',
+      history: { enumerated: '古い・1・成功' },
+      law: '共有先と現在の案内',
+      corrupt: (trace) =>
+        trace.map((o) => ({
+          ...o,
+          value: {
+            ...(o.value as object),
+            コピー: [`${location.origin}/notes/n`, `${location.origin}/notes/n`],
+          },
+        })),
+    },
+  ],
+});
