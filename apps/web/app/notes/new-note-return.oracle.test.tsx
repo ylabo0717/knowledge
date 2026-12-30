@@ -434,9 +434,9 @@ oracleProperty({
   owns: ['app/notes/note-editor.tsx#Editor'],
   law: {
     statement:
-      'ゴミ箱と共同編集者の管理は持ち主だけに出す。非公開なら共同編集者を選べず、コメントを追記できるのは公開または確定したノートの持ち主だけ。',
+      'ゴミ箱と共同編集者の管理は持ち主だけに出す。下書きの共有先と自分用の新規作成リンクは共有中の持ち主だけに出す。非公開なら共同編集者を選べず、コメントを追記できるのは公開または確定したノートの持ち主だけ。',
     authority:
-      'being-edited.test.tsx の共同編集者と公開先の検査、packages/manual/pages/ja/react.md「コメントをノートの本文に加える」',
+      'Issue #349 P05、being-edited.test.tsx の共同編集者と公開先の検査、packages/manual/pages/ja/react.md「コメントをノートの本文に加える」',
     limits: '編集権を待っていない画面の操作。API の認可は別に調べる。',
   },
   histories: permissions,
@@ -452,7 +452,12 @@ oracleProperty({
     };
     try {
       await render(true, role === '共同編集者' ? member.id : 'u', note);
+      const notice = document.querySelector('[role="note"]');
+      const personal = notice?.querySelector('a');
       observe('操作', {
+        共有先: notice?.querySelector('strong')?.textContent,
+        自分用: personal?.textContent,
+        移動先: personal?.getAttribute('href'),
         題の入力:
           document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]')
             ?.readOnly === false,
@@ -467,6 +472,9 @@ oracleProperty({
     }
   },
   model: ({ role, published }) => ({
+    共有先: role === '持ち主' ? '花子さんと下書きを共有中' : undefined,
+    自分用: role === '持ち主' ? '自分用の新しい下書きを書く' : undefined,
+    移動先: role === '持ち主' ? '/notes/new' : undefined,
     題の入力: true,
     ゴミ箱: role !== '共同編集者',
     共同編集: role === '持ち主',
@@ -474,6 +482,18 @@ oracleProperty({
   }),
   check: (_, trace, expected) => differs('操作', '持ち主の操作', trace[0]?.value, expected) ?? pass,
   calibrations: [
+    {
+      name: '共有先を出さない',
+      history: { enumerated: '持ち主・未公開' },
+      law: '持ち主の操作',
+      corrupt: change('操作', { 共有先: undefined }),
+    },
+    {
+      name: '自分用の下書きへのリンクに名前がない',
+      history: { enumerated: '持ち主・公開済み' },
+      law: '持ち主の操作',
+      corrupt: change('操作', { 自分用: '' }),
+    },
     {
       name: '共同編集者にゴミ箱を出す',
       history: { enumerated: 2 },
