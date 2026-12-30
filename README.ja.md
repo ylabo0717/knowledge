@@ -34,7 +34,7 @@ docker compose up --build
 `localhost` に HTTP でアクセスする場合は Chromium 系のブラウザーか Firefox を使ってください。macOS の WebKit ではログインに HTTPS が必要です。
 
 1. http://localhost:3000 で管理者のメールアドレス `alice@example.com` を入力します。
-2. http://localhost:8025 でメールを開き、確認コードをログイン画面に入力します。メールは外部に届きません。
+2. http://localhost:8025 でメールを開き、ログイン画面にログインコードを入力します。メールは外部に届きません。
 
 試用後にデータも削除する場合は `docker compose down -v` を実行します。
 

@@ -26,7 +26,7 @@ knowledge をオンプレミスの Linux サーバー 1 台に Docker Compose �
 
 [GitHub Releases](https://github.com/ylabo0717/knowledge/releases) から `knowledge-<version>.tar.gz` だけをダウンロードし、サーバーにコピーする。`<version>` にはタグの先頭の `v` を除いた番号を使う（例：`v1.2.0` → `knowledge-1.2.0.tar.gz`）。
 
-ビルドは不要。Docker Compose が `compose.yaml` のダイジェストに一致するイメージを `ghcr.io` から取得する。
+ビルドは不要。Docker Compose は配布物の `compose.yaml` に記載されたダイジェストに従い、knowledge のイメージを `ghcr.io` から、ほかのイメージを Docker Hub から取得する。
 
 公式リポジトリで作成された配布物かどうかは [GitHub CLI](https://cli.github.com/) で確認できる。
 
@@ -76,7 +76,7 @@ docker compose ps -a
 docker compose exec api node --import tsx src/login-link.ts admin@example.com
 ```
 
-10 分以内に URL をブラウザーで開き、「ログイン」を押す。**リンクは 1 回限りだが、誰でも管理者としてログインできる。ほかの人には渡さない。**
+10 分以内に URL をブラウザーで開き、「ログイン」を押す。リンクは 1 回だけ使える。**URL を知っている人はだれでも管理者としてログインできるため、ほかの人には渡さない。**
 
 ログイン用 Cookie は `Secure` 属性付き。HTTP や証明書と異なるホスト名ではログインできない。
 
