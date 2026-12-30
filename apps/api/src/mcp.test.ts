@@ -1237,6 +1237,10 @@ describe('MCP（/mcp）', () => {
     const description = tools.find((tool) => tool.name === 'search_notes')?.description ?? '';
     expect(description).toContain('match: hybrid');
     expect(description).toContain('foundBy が semantic');
+    expect(description).not.toContain('関係のない質問なら 0 件になる');
+    expect(description).toContain('質問の答えが書かれているとは限らない');
+    expect(description).toContain('その節を読み');
+    expect(description).toContain('回答を保留');
   });
 
   it('search_notes も sort・target・period で並び順・題だけ・期間を選べ、結果に語がそろったところ（coverage）を添える', async () => {

@@ -181,6 +181,43 @@ function found(page: HybridSearchPage) {
 const idsOf = (page: HybridSearchPage) => found(page).results.map((r) => r.note.id);
 
 describe('searchNotesHybrid', () => {
+  it.each([
+    [
+      '作家はいつ生まれた？',
+      '港町の生まれ。３人兄弟の次男。',
+      '作家（1889年3月1日 - 1962年8月1日）',
+    ],
+    ['人数の最小値は？', '最大は10人。', '下限は2人。'],
+    ['人数の最大値は？', '最小は2人。', '上限は10人。'],
+  ])(
+    '%s に答えない節をページに含めず、答えがないときは検索成功で0件にする',
+    async (q, weak, answer) => {
+      const section = (noteId: string, text: string): SemanticHit => ({
+        noteId,
+        revision: 1,
+        similarity: 0.9,
+        body: text + '\n\n' + answer,
+        headings: [],
+        chunk: { index: 0, anchor: null, start: 0, end: text.length },
+      });
+      const a = section('a', weak);
+      const listed = [summary('a'), summary('b'), summary('c')];
+      const none = setup({ semantic: [a], listed });
+      expect(await none.run(q)).toMatchObject({
+        results: [],
+        next: null,
+        semanticSearch: { status: 'searched' },
+      });
+      const { run } = setup({ semantic: [a, section('b', answer), section('c', answer)], listed });
+      const first = found(await run(q, { limit: 1 }));
+      expect(idsOf(first)).toEqual(['b']);
+      if (!first.next) throw new Error('続きがない');
+      const second = found(await run(q, { limit: 1, at: first.next }));
+      expect(idsOf(second)).toEqual(['c']);
+      expect(second.next).toBeNull();
+    },
+  );
+
   it('全文だけ・意味だけ・両方で見つけたノートを、RRF の順で 1 つの結果に並べ、見つけた経路を添える', async () => {
     const { run } = setup({
       fulltext: [lexical('a'), lexical('b')],

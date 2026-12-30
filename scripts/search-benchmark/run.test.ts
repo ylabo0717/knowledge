@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { readDataset, writeRun } from './run.mts';
+import { negativeOnly, readDataset, writeRun } from './run.mts';
 import type { Dataset, Run } from './types.mts';
 
 const question = { id: '1', text: '質問文', relevant: ['a', 'b'], irrelevant: [] };
@@ -60,4 +60,48 @@ it('再順位付け用に4位以降も残し、採点は上位3件に限る', ({
   expect(() => save(ids)).toThrow();
   expect(() => save(['a', 'b', 'c', 'x'])).toThrow();
   expect(() => save(['a', 'b', 'c', 'c'])).toThrow();
+});
+
+it('質問ごとに無関係と判定された段落だけを検索し、判定がない質問は数えない', async () => {
+  const data: Dataset = {
+    dataset: 'miracl',
+    scope: 'small',
+    documents: [
+      ...input.documents,
+      { id: 'd', title: '', text: '段落' },
+      { id: 'e', title: '', text: '段落' },
+    ],
+    queries: [
+      { ...question, relevant: ['a'], irrelevant: ['b'] },
+      { ...question, id: '2', relevant: ['b'], irrelevant: ['a', 'c'] },
+      { ...question, id: '3' },
+      { ...question, id: '4', relevant: ['e'], irrelevant: ['a', 'b', 'c', 'd'] },
+    ],
+  };
+  const report = await negativeOnly(data, async ({ queries, documents }) => {
+    expect(queries).toHaveLength(1);
+    expect(documents.map((doc) => doc.id)).toEqual(queries[0]?.irrelevant);
+    const result = documents.filter((doc) => doc.id !== 'b').map((doc) => doc.id);
+    return new Map(queries.map(({ id }) => [id, result]));
+  });
+  expect(report).toMatchObject({
+    count: 3,
+    withResults: 2,
+    skipped: 1,
+    rows: [
+      { id: '1', irrelevant: ['b'], top: [] },
+      { id: '2', irrelevant: ['a', 'c'], top: ['a', 'c'] },
+      { id: '4', irrelevant: ['a', 'b', 'c', 'd'], top: ['a', 'c', 'd'] },
+    ],
+  });
+  await expect(negativeOnly(data, async () => new Map())).rejects.toThrow();
+  for (const top of [['e'], ['b', 'b'], ['a', 'b', 'c', 'd']]) {
+    const rankings = new Map([
+      ['1', []],
+      ['2', []],
+      ['4', top],
+    ]);
+    await expect(negativeOnly(data, async () => rankings)).rejects.toThrow();
+  }
+  await expect(negativeOnly(input, async () => new Map())).rejects.toThrow();
 });

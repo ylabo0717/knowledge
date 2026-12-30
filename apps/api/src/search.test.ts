@@ -45,6 +45,7 @@ import {
   type UserRole,
 } from '@knowledge/core';
 import { setupLogger } from '@knowledge/logger';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from './app.js';
 import { seenTarget } from './testing.js';
@@ -2042,6 +2043,46 @@ describe('GET /search の match=hybrid（おすすめ）', () => {
     expect(idsOf(page)).not.toContain(otherSection);
     expect(idsOf(page)).not.toContain(otherCode);
     expect(page.semanticSearch).toBe('searched');
+  });
+
+  it('REST と MCP で、出生地しかないときの 0 件と意味検索の障害による 0 件を区別する', async ({
+    onTestFinished,
+  }) => {
+    const s = setup();
+    const authorization = s.user('alice').token();
+    await s.createNote(authorization, {
+      title: 'オリガ',
+      markdown: 'オリガはモスクワで生まれた。',
+    });
+    await s.deliver();
+    await s.embed();
+
+    const client = new Client({ name: 'test', version: '0.0.0' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {
+        requestInit: { headers: { authorization } },
+        fetch: async (url, init) => s.app.request(String(url), init),
+      }),
+    );
+    onTestFinished(() => client.close());
+    const query = { q: 'オリガはいつ生まれた？', match: 'hybrid' };
+    const search = async () => {
+      const rest = await s.searchFor(query, authorization);
+      const mcp = await client.callTool({ name: 'search_notes', arguments: query });
+      expect(mcp.structuredContent).toEqual(rest);
+      return rest;
+    };
+
+    const empty = { results: [], nextCursor: null };
+    const nothing = await search();
+    expect(nothing).toMatchObject({ ...empty, semanticSearch: 'searched' });
+    expect(nothing).not.toHaveProperty('semanticReason');
+    s.stopEmbedder();
+    expect(await search()).toMatchObject({
+      ...empty,
+      semanticSearch: 'unavailable',
+      semanticReason: 'temporary',
+    });
   });
 
   it('該当する記事のない質問では、意味が遠い節で一覧を埋めず 0 件を返す。先頭の0が消える の単独の 0 は識別子にしないので、意味でも探す', async () => {
