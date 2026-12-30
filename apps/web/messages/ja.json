@@ -340,6 +340,11 @@
     "count": "{scope, select, unseen {このページの未確認の} seen {このページの確認済みの} other {このページの}}更新 {count} 件"
   },
   "NoteItem": {
+    "listedTitle": "フィードに載ったときのタイトル「{title}」",
+    "currentTitle": "現在のタイトル",
+    "changesAt": "バージョン {revision} の変更点",
+    "firstVersion": "初回公開・バージョン {revision}",
+    "revisedVersion": "改訂・バージョン {revision} の変更点",
     "edit": "（編集する）",
     "likes": "いいね",
     "comments": "コメント {commentCount} 件",

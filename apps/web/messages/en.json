@@ -340,6 +340,11 @@
     "count": "{scope, select, unseen {Unseen updates on this page} seen {Seen updates on this page} other {Updates on this page}}: {count}"
   },
   "NoteItem": {
+    "listedTitle": "Title when posted: “{title}”",
+    "currentTitle": "Current title",
+    "changesAt": "Changes in version {revision}",
+    "firstVersion": "First publication · Version {revision}",
+    "revisedVersion": "Revised · Changes in version {revision}",
     "edit": "(Edit)",
     "likes": "Likes",
     "comments": "{commentCount, plural, one {# comment} other {# comments}}",
