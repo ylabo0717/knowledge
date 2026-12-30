@@ -689,6 +689,8 @@ describe('GET /notifications', () => {
       return (await s.list(alice.auth)).items.find((i) => i.commentId === commentId)?.excerpt;
     };
     expect(await excerptOf(`初め${'\n'.repeat(1997)}終`)).toBe('初め 終');
+    // 1 文字だけ多いときも、読まなかったことにした終わりの文字を出さない
+    expect(await excerptOf(`初め${'\n'.repeat(1998)}終`)).toBe('初め…');
     expect(await excerptOf(`初め${'\n'.repeat(2100)}終`)).toBe('初め…');
   });
 });

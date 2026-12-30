@@ -101,9 +101,14 @@ function excerptOf(body: string, continues = false): string {
     : chars.join('');
 }
 
-/** 1 文字多く読んだ（COMMENT_HEAD_LENGTH + 1）コメントの抜粋 */
-const commentExcerpt = ({ body }: CommentHead): string =>
-  excerptOf(body, [...body].length > COMMENT_HEAD_LENGTH);
+/** 1 文字多く読んだ（COMMENT_HEAD_LENGTH + 1）コメントの抜粋。多く読めた 1 文字は、続きがあるかを決めるのにだけ使う */
+function commentExcerpt({ body }: CommentHead): string {
+  const chars = [...body];
+  return excerptOf(
+    chars.slice(0, COMMENT_HEAD_LENGTH).join(''),
+    chars.length > COMMENT_HEAD_LENGTH,
+  );
+}
 
 const linkTo = ({ id, title }: Pick<NoteSummary, 'id' | 'title'>) => ({ id, title });
 

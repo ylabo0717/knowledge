@@ -127,7 +127,7 @@ oracleProperty({
   owns: ['src/domain/comment.ts#commentPage'],
   law: {
     statement:
-      'どこから読んでも、出すべき続きのコメントを抜かさず、決めた件数と大きさまで詰めて返す。続きがあれば、最後のコメントを次の位置にする。返信から始まるページには返信先を添え、大きさには数えない。件数はどのページでも全体の数。',
+      'どこから読んでも、出すべき続きのコメントを抜かさず、決めた件数と大きさまで詰めて返す。続きがあれば、最後のコメントを次の位置にする。返信には必ず返信先を添え、件数にも大きさにも数えない。出すもののないページは作らない。件数はどのページでも全体の数。',
     authority: 'GET /notes/{id}/comments の説明と、2026-12-30 の依頼「計測で重かった 8 件も直す」',
     limits:
       'コメントと返信を合わせて 4 件まで。1 件の大きさは 3 通り。ほかの件数は同じ形のくり返しとみなす。',
@@ -139,12 +139,7 @@ oracleProperty({
     ),
   label: ({ kinds, size, limit }) => `${kinds.join('')}・大きさ ${size}・${limit} 件ずつ`,
   // 書いた順（返信は直前のコメントの下）が、そのまま一覧の順になる
-  model: ({ kinds }) =>
-    kinds.flatMap((kind, i) => {
-      const next = kinds.findIndex((k, at) => at > i && (k === '親' || k === '消'));
-      const replies = kinds.slice(i + 1, next === -1 ? undefined : next);
-      return kind === '親' || kind === '返' || (kind === '消' && replies.includes('返')) ? [i] : [];
-    }),
+  model: ({ kinds }) => kinds.flatMap((kind, i) => (kind === '親' || kind === '返' ? [i] : [])),
   driver: ({ kinds, size, limit }, observe) => {
     const places = placesOf(kinds, size);
     for (const after of [null, ...kinds.map((_, i) => `${i}`), 'ない']) {
@@ -169,14 +164,16 @@ oracleProperty({
       }
       if (result === null || typeof result !== 'object') return wrong('抜かさず詰める');
       const rest = shown.filter((i) => after === null || i > Number(after));
-      const first = rest[0];
-      const parent =
-        first !== undefined && isReply(first)
-          ? [kinds.findLastIndex((_, i) => i < first && !isReply(i))]
-          : [];
       const ids = result.ids.map(Number);
-      const page = ids.slice(parent.length);
-      if (`${ids.slice(0, parent.length)}` !== `${parent}`) return wrong('返信先を添える');
+      const page = ids.filter((i) => rest.includes(i));
+      // 返信の前には、同じページにまだなければ返信先を添える
+      const withParents: number[] = [];
+      for (const i of page) {
+        const parent = kinds.findLastIndex((_, at) => at < i && !isReply(at));
+        if (isReply(i) && !withParents.includes(parent)) withParents.push(parent);
+        withParents.push(i);
+      }
+      if (`${ids}` !== `${withParents}`) return wrong('返信先を添える');
       const total = (list: number[]) => list.reduce((sum, i) => sum + sizeOf(i), 0);
       const fits = (list: number[]) =>
         list.length <= limit && (list.length <= 1 || total(list) <= MAX_SIZE);

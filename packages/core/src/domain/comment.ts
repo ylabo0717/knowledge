@@ -166,10 +166,10 @@ function repliesByParent<T extends { parentId: string | null }>(
 
 /**
  * 一覧の 1 ページに入れるコメント。並びは、返信でないコメントの後ろにその返信を続けたもの（places はどれも古い順）。
- * 一覧に出さないもの（削除した返信と、削除していない返信のない削除したコメント）は数えずに、after の次から limit 件まで、
- * 大きさの合計が maxSize を超えないところまで入れる。1 件で超えるコメントも読めるよう、1 件は必ず入れる。
- * 返信の途中から始まるページには、どのコメントへの返信か分かるよう、返信先も先頭に入れる。返信先は数えない
- * （大きさに数えると、長いコメントへの返信が 1 ページに 1 件ずつになる）。
+ * 削除していないコメントと返信を、after の次から limit 件まで、大きさの合計が maxSize を超えないところまで入れる。
+ * 1 件で超えるコメントも読めるよう、1 件は必ず入れる。返信には、どのコメントへの返信か分かるよう、返信先（削除したものは印になる）を
+ * 必ず添える。前のページに出した返信先も、削除した返信先も、件数にも大きさにも数えない（大きさに数えると、長いコメントへの返信が
+ * 1 ページに 1 件ずつになり、件数に数えると、印だけの、出すもののないページができる）。
  * after のコメントは、前のページを読んだあとに削除されていてもよい（行は残る）。places になければ null
  */
 export function commentPage(
@@ -178,27 +178,26 @@ export function commentPage(
 ): { ids: string[]; next: string | null; count: number } | null {
   const repliesOf = repliesByParent(places);
   const tops = places.filter((p) => p.parentId === null);
-  const ordered = tops.flatMap((top) => {
-    const replies = repliesOf.get(top.id) ?? [];
-    const shown = !top.deleted || replies.some((r) => !r.deleted);
-    return [{ ...top, top, shown }, ...replies.map((r) => ({ ...r, top, shown: !r.deleted }))];
-  });
+  const ordered = tops.flatMap((top) => [top, ...(repliesOf.get(top.id) ?? [])]);
   const from = after === null ? 0 : ordered.findIndex((p) => p.id === after) + 1;
   if (after !== null && from === 0) return null;
-  const rest = ordered.slice(from).filter((p) => p.shown);
-  const first = rest[0];
-  const parent = first !== undefined && first.id !== first.top.id ? [first.top] : [];
+  const rest = ordered.slice(from).filter((p) => !p.deleted);
   const page: CommentPlace[] = [];
   let size = 0;
+  let last: string | null = null;
+  let next: string | null = null;
   for (const place of rest) {
     size += place.size;
-    if (page.length === limit || (page.length > 0 && size > maxSize)) break;
+    if (page.length === limit || (page.length > 0 && size > maxSize)) {
+      next = last;
+      break;
+    }
     page.push(place);
+    last = place.id;
   }
-  const ids = [...parent, ...page].map((p) => p.id);
   return {
-    ids,
-    next: page.length < rest.length ? (ids.at(-1) ?? null) : null,
+    ids: [...new Set(page.flatMap((p) => (p.parentId === null ? [p.id] : [p.parentId, p.id])))],
+    next,
     count: places.filter((p) => !p.deleted).length,
   };
 }

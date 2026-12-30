@@ -576,7 +576,12 @@ const linkTo = (text: string) =>
   [...document.querySelectorAll('a')].find((a) => a.textContent === text)?.getAttribute('href');
 
 it('広げる前に、見えるようになる版・確定していない変更・返信も入れたコメントの件数を出し、反映するまで何も送らない', async () => {
-  comments.list.mockResolvedValue({ comments: threads, commentCount: 4, commentVersion: 'four' });
+  // 1 件だけを読み、件数は一覧の長さではなく全体の数を使う
+  comments.list.mockResolvedValue({
+    comments: threads.slice(0, 1),
+    commentCount: 4,
+    commentVersion: 'four',
+  });
   api.getDraft.mockResolvedValue({ hasUnpublishedChanges: true });
   await choosePublic();
   const described = button('変更を反映')?.getAttribute('aria-describedby') ?? '';
@@ -584,6 +589,7 @@ it('広げる前に、見えるようになる版・確定していない変更�
   expect(text).toContain('バージョン 1 の内容です');
   expect(text).toContain('確定していない変更は反映しても見えません。');
   expect(text).toContain('コメント 4 件も見えるようになります。');
+  expect(comments.list).toHaveBeenCalledWith({ id: 'n-1', limit: 1 });
   // 件数と中身がずれないよう、ページのコメントの一覧も読み直す
   expect(refresh).toHaveBeenCalledTimes(1);
   expect(linkTo('バージョン 1')).toBe('/notes/n-1/revisions/1?view=full');
@@ -591,6 +597,12 @@ it('広げる前に、見えるようになる版・確定していない変更�
   await click(button('キャンセル'));
   expect(document.body.textContent).not.toContain('コメント');
   expect(api.changeVisibility).not.toHaveBeenCalled();
+});
+
+it('照合の値がない応答では、件数を確かめたことにしない', async () => {
+  comments.list.mockResolvedValue({ comments: [], commentCount: 0, commentVersion: null });
+  await choosePublic();
+  expect(alertText()).toContain('コメントの件数と、下書きに変更があるかを確認できませんでした。');
 });
 
 it('共有相手がいない限定公開を広げるときは、確定していない変更と書く', async () => {
