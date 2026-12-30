@@ -197,7 +197,9 @@ oracleProperty({
         missing:
           document.body.textContent.includes('一覧で見つからなかった 1 件') &&
           document.body.textContent.includes('ノートはまだありません。'),
-        long: document.body.textContent.includes('検索できるのは 200 文字までです。'),
+        long: document.body.textContent.includes(
+          'タイトルと本文の検索は 200 文字以内にしてください。',
+        ),
         refused: document.body.textContent.includes('検索する語を 8 語以内に減らしてください。'),
         intermediate,
         requests,

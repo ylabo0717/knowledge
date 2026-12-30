@@ -107,7 +107,6 @@ function DownloadForm({
 }) {
   const t = useTranslations('DownloadNotes');
   const labels = useTranslations('OwnNotes');
-  const search = useTranslations('Search');
   const words = useNoteWords();
   const errorMessage = useApiErrorMessage();
   const [mode, setMode] = useState<ExportScope>('all');
@@ -151,7 +150,7 @@ function DownloadForm({
       if (reason) {
         setFilterError(
           reason === 'tooLong'
-            ? search('tooLong', { max: SEARCH_QUERY_MAX_LENGTH })
+            ? t('shorten', { max: SEARCH_QUERY_MAX_LENGTH })
             : t('reduce', { count: SEARCH_TERMS_MAX }),
         );
         return;
