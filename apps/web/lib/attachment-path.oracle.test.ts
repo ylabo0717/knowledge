@@ -47,13 +47,22 @@ oracleProperty({
     listings.map((ids, index) => ({ source, ids, index })),
   ),
   label: ({ source, index }) => [source, index].join('/'),
-  model: ({ source, index }) => (source && (index === 1 || index === 3) ? source : null),
+  model: ({ source, index }) => ({
+    back: source && (index === 1 || index === 3) ? source : null,
+    requested: source ? [source] : [],
+  }),
   driver: async ({ source, ids }, observe) => {
-    const value = await returnNote('a', source, async (note) => {
-      if (ids === null) throw new Error('取得できません');
-      return note === source ? ids : [];
-    });
-    observe('閲覧', value ?? null);
+    const requested: string[] = [];
+    try {
+      const value = await returnNote('a', source, async (note) => {
+        requested.push(note);
+        if (ids === null) throw new Error('取得できません');
+        return ids;
+      });
+      observe('閲覧', { back: value ?? null, requested });
+    } catch (error) {
+      observe('閲覧', { error: String(error) });
+    }
   },
   check: (_, trace, expected) => differs('閲覧', '戻り先', trace[0]?.value, expected) ?? pass,
   calibrations: [
@@ -61,7 +70,7 @@ oracleProperty({
       name: '掲載をやめたノート',
       history: { enumerated: 'n/0' },
       law: '戻り先',
-      corrupt: () => [{ checkpoint: '閲覧', value: 'n' }],
+      corrupt: () => [{ checkpoint: '閲覧', value: { back: 'n', requested: ['n'] } }],
     },
   ],
 });
