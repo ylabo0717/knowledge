@@ -26,7 +26,8 @@ oracleProperty({
     statement:
       '書き出しの条件を切り替えても、選択済みの原稿が一覧から消えず、改訂を検出した原稿だけは選び直す。',
     authority: '#351 P20・P14',
-    limits: '初回選択後に絞り込み、同じ原稿・対象外・改訂・取得失敗と条件の解除を比較する。',
+    limits:
+      '初回選択後に絞り込み、同じ原稿・対象外・改訂・取得失敗・語数上限を比較する。語数を超えたら対象を全件に戻して再選択する。',
   },
   histories: [
     '同じ',
@@ -55,7 +56,7 @@ oracleProperty({
     if (change === '超過') request[0] = 'a b c d e f g h i';
     const all = ['', '', 'all', 'partial', ''];
     const requests = change === '超過' ? [all] : [all, [...request, '']];
-    if (clear || change === '読み直す') requests.push(all);
+    if ((clear && change !== '超過') || change === '読み直す') requests.push(all);
     else if (change === '同じ') requests.push([...request, 'next']);
     else if (change === '失敗') requests.push([...request, '']);
     return {
@@ -142,7 +143,10 @@ oracleProperty({
           throw new Error('フォームが送られた');
       });
       let intermediate = false;
-      if (clear) await click('button', '条件をクリア');
+      if (clear && change === '超過') {
+        await click('label', 'すべてのノート');
+        await click('label', 'ノートを選ぶ');
+      } else if (clear) await click('button', '条件をクリア');
       else if (change === '読み直す') {
         await click('button', '本文を確認');
         await click('button', '一覧を再読み込み');
