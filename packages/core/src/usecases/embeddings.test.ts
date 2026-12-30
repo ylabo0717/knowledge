@@ -79,6 +79,7 @@ function setup(
     pendingAttachment: unused,
     replaceAttachment: unused,
     failAttachment: unused,
+    postponeAttachment: unused,
     reserve: async (noteId) => {
       const initial = reservations.get(noteId)?.initial ?? false;
       reservations.set(noteId, { ticket: ++ticket, initial, failed: null });
@@ -486,6 +487,7 @@ describe('embedPendingAttachments', () => {
               filename: `${id}.docx`,
               text: texts[id] ?? '',
               attempts: failures.get(id)?.attempts ?? 0,
+              reason: failures.get(id)?.reason ?? null,
             };
       },
       replaceAttachment: async (
@@ -494,11 +496,20 @@ describe('embedPendingAttachments', () => {
         chunks: Parameters<SemanticIndex['replaceAttachment']>[2],
       ) => {
         saved.set(id, chunks);
+        failures.delete(id);
       },
       failAttachment: async (id: string, _generation: string, failure: Failure) => {
         failures.set(id, failure);
       },
-    } as unknown as SemanticIndex;
+      postponeAttachment: async (
+        { attachmentId, attempts, reason },
+        _generation,
+        nextAttemptAt,
+      ) => {
+        if (reason === null) failures.delete(attachmentId);
+        else failures.set(attachmentId, { attempts, reason, nextAttemptAt });
+      },
+    } satisfies Partial<SemanticIndex> as unknown as SemanticIndex;
     const embedder: Embedder = {
       model,
       embed: async (inputs) => {
@@ -574,7 +585,42 @@ describe('embedPendingAttachments', () => {
     }
   });
 
-  it('推論サーバーが止まっていれば、回数に数えずにその回をやめる', async () => {
+  it('作っている途中でプロセスごと止まったファイルも、失敗した 1 回と数えて間をあけ、ほかのファイルを先に作る', async () => {
+    const s = setupAttachments({ 'f-1': '作れる', 'f-2': '止まる' });
+    const embed = s.deps.embedder.embed;
+    // プロセスごと止まると、エラーも結果も返らない
+    await new Promise<void>((stop) => {
+      const embedder: Embedder = {
+        model,
+        embed: () => {
+          stop();
+          return new Promise(() => {});
+        },
+      };
+      void embedPendingAttachments({ ...s.deps, embedder });
+    });
+    expect(s.failures.get('f-2')).toEqual({
+      attempts: 1,
+      reason: 'INTERRUPTED',
+      nextAttemptAt: minutesLater(1),
+    });
+    const embedder: Embedder = { model, embed };
+    expect(await embedPendingAttachments({ ...s.deps, embedder })).toEqual({
+      embedded: 1,
+      failed: [],
+    });
+    expect([...s.saved.keys()]).toEqual(['f-1']);
+  });
+
+  it('推論サーバーが止まっていれば、回数に数えずにその回をやめる。前の失敗の記録は残す', async () => {
+    const failed = setupAttachments({ 'f-1': '手順' });
+    failed.failures.set('f-1', { attempts: 2, reason: 'Error', nextAttemptAt: at });
+    failed.hooks.onEmbed = () => {
+      throw new Error('止まっている');
+    };
+    await expect(embedPendingAttachments(failed.deps)).rejects.toThrow('止まっている');
+    expect(failed.failures.get('f-1')).toEqual({ attempts: 2, reason: 'Error', nextAttemptAt: at });
+
     const s = setupAttachments({ 'f-1': '手順' });
     s.hooks.onEmbed = () => {
       throw new Error('止まっている');

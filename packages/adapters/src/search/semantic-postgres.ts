@@ -173,6 +173,7 @@ export class PostgresSemanticIndex implements SemanticIndex {
         filename: searchAttachments.filename,
         text: searchAttachments.text,
         attempts: attachmentEmbeddings.attempts,
+        reason: attachmentEmbeddings.lastError,
       })
       .from(searchAttachments)
       .leftJoin(
@@ -241,6 +242,19 @@ export class PostgresSemanticIndex implements SemanticIndex {
         lastError: reason,
       }),
     );
+  }
+
+  async postponeAttachment(
+    {
+      attachmentId,
+      attempts,
+      reason,
+    }: Pick<PendingAttachment, 'attachmentId' | 'attempts' | 'reason'>,
+    generation: string,
+    nextAttemptAt: Date,
+  ): Promise<void> {
+    const record = { embeddedAt: null, attempts, nextAttemptAt, lastError: reason };
+    await this.db.transaction((tx) => this.recordAttachment(tx, attachmentId, generation, record));
   }
 
   /** 添付ファイルのその世代の記録を書く。添付ファイルの行か世代の行がもうなければ（作る間に消えた）書かずに false を返す */

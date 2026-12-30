@@ -31,6 +31,7 @@ interface GenerationRecord {
 interface StoredAttachment {
   chunks: AttachmentSemanticChunk[] | null;
   attempts: number;
+  reason: string | null;
   nextAttemptAt: Date | null;
 }
 
@@ -133,9 +134,9 @@ export class MemorySemanticIndex implements SemanticIndex {
         return !record || (record.chunks === null && (record.nextAttemptAt ?? now) <= now);
       })
       .toSorted((a, b) => (a.attachmentId < b.attachmentId ? 1 : -1))[0];
-    return pending === undefined
-      ? null
-      : { ...pending, attempts: records?.get(pending.attachmentId)?.attempts ?? 0 };
+    if (pending === undefined) return null;
+    const { attempts = 0, reason = null } = records?.get(pending.attachmentId) ?? {};
+    return { ...pending, attempts, reason };
   }
 
   async replaceAttachment(
@@ -143,15 +144,32 @@ export class MemorySemanticIndex implements SemanticIndex {
     generation: string,
     chunks: AttachmentSemanticChunk[],
   ): Promise<void> {
-    this.record(attachmentId, generation, { chunks, attempts: 0, nextAttemptAt: null });
+    this.record(attachmentId, generation, {
+      chunks,
+      attempts: 0,
+      reason: null,
+      nextAttemptAt: null,
+    });
   }
 
   async failAttachment(
     attachmentId: string,
     generation: string,
-    { attempts, nextAttemptAt }: { attempts: number; nextAttemptAt: Date },
+    failure: { attempts: number; reason: string; nextAttemptAt: Date },
   ): Promise<void> {
-    this.record(attachmentId, generation, { chunks: null, attempts, nextAttemptAt });
+    this.record(attachmentId, generation, { chunks: null, ...failure });
+  }
+
+  async postponeAttachment(
+    {
+      attachmentId,
+      attempts,
+      reason,
+    }: Pick<PendingAttachment, 'attachmentId' | 'attempts' | 'reason'>,
+    generation: string,
+    nextAttemptAt: Date,
+  ): Promise<void> {
+    this.record(attachmentId, generation, { chunks: null, attempts, reason, nextAttemptAt });
   }
 
   /** 添付ファイルが索引にないか、世代の記録がなければ書かない */

@@ -1,5 +1,6 @@
 import {
   type EmbeddingGeneration,
+  type EmbeddingReservation,
   embeddingChunks,
   type NoteHeading,
   type NoteOwner,
@@ -12,6 +13,12 @@ import {
   tagKey,
 } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
+
+/** 取り出した予約。なければ落とす */
+function existing(reservation: EmbeddingReservation | undefined): EmbeddingReservation {
+  if (reservation === undefined) throw new Error('予約がない');
+  return reservation;
+}
 
 /** 添付ファイルの ID に使う通し番号 */
 let files = 0;
@@ -576,13 +583,13 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
 
       // 取り出したあとに b を予約し直すと、b は a より後ろのまま、ticket が新しくなる
       await f.index.reserve(b, at);
-      await f.index.release(takenA ?? { noteId: a, ticket: 0, attempts: 0, reason: null });
-      await f.index.release(takenB ?? { noteId: b, ticket: 0, attempts: 0, reason: null });
+      await f.index.release(existing(takenA));
+      await f.index.release(existing(takenB));
       const [left] = await mine();
       expect((await mine()).map((r) => r.noteId)).toEqual([b]);
       expect(left?.ticket).toBeGreaterThan(takenB?.ticket ?? 0);
 
-      await f.index.release(left ?? { noteId: b, ticket: 0, attempts: 0, reason: null });
+      await f.index.release(existing(left));
       expect(await mine()).toEqual([]);
     });
 
@@ -614,7 +621,7 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
       expect(await f.index.beginGeneration(generation, at)).toEqual({ builtAt: null });
       const reservation = await isPending();
       expect(reservation).toBeDefined();
-      await f.index.release(reservation ?? { noteId: a, ticket: 0, attempts: 0, reason: null });
+      await f.index.release(existing(reservation));
 
       expect(await f.index.beginGeneration(generation, at)).toEqual({ builtAt: null });
       expect(await isPending()).toBeUndefined();
@@ -989,16 +996,28 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
           filename: '新しい.pdf',
           text: '新しい.pdf の文字',
           attempts: 0,
+          reason: null,
         });
-        await f.index.failAttachment(newer, g, {
-          attempts: 1,
-          reason: 'Error',
-          nextAttemptAt: minutesLater(1),
+        const fail = () =>
+          f.index.failAttachment(newer, g, {
+            attempts: 1,
+            reason: 'Error',
+            nextAttemptAt: minutesLater(1),
+          });
+        await fail();
+        // 失敗を数えずに戻すと、取り出したときの記録（まだ失敗していない）で、その時刻から試せる
+        await f.index.postponeAttachment({ attachmentId: newer, attempts: 0, reason: null }, g, at);
+        expect(await f.index.pendingAttachment(g, at)).toMatchObject({
+          attachmentId: newer,
+          attempts: 0,
+          reason: null,
         });
+        await fail();
         expect(await f.index.pendingAttachment(g, at)).toMatchObject({ attachmentId: older });
         expect(await f.index.pendingAttachment(g, minutesLater(1))).toMatchObject({
           attachmentId: newer,
           attempts: 1,
+          reason: 'Error',
         });
         // 節がなくても作り終えた記録は残り、もう返さない
         await f.index.replaceAttachment(newer, g, [], at);

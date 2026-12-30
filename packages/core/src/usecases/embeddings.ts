@@ -141,6 +141,7 @@ export interface AttachmentEmbeddingRun {
  * いまの世代のノートを作り終えてから始める（世代の切り替えを、数の多い添付ファイルの節で待たせない）。
  * 節は 1 つずつ推論サーバーに送る。まとめて送ると、同じサーバーを使う検索語の埋め込みが、まとまりが終わるまで待って時間の上限を過ぎるため。
  * 失敗したら、ノートと同じく短い入力で推論サーバーの停止と分け、停止ならその回をやめる（回数に数えない）。
+ * 取りかかる前に失敗として記録しておくのも、ノートと同じ（プロセスごと止まったファイルが、いつも最初に選ばれ続けないようにする）。
  * 1 件に時間がかかるので、設定が変わったかは節ごとに確かめる
  */
 export async function embedPendingAttachments({
@@ -164,10 +165,18 @@ export async function embedPendingAttachments({
     const { attachmentId } = pending;
     if (!checked) await source?.checkModel();
     checked = true;
+    const failureOf = (reason: string, now: Date) => {
+      const attempts = pending.attempts + 1;
+      return { attempts, reason, nextAttemptAt: nextAttachmentEmbeddingAt(attempts, now) };
+    };
+    await semantic.failAttachment(attachmentId, generation, failureOf(INTERRUPTED, clock.now()));
     try {
       const chunks: AttachmentSemanticChunk[] = [];
       for (const { text, ...chunk } of attachmentChunks(pending)) {
-        if ((await source?.isCurrent()) === false) return run;
+        if ((await source?.isCurrent()) === false) {
+          await semantic.postponeAttachment(pending, generation, clock.now());
+          return run;
+        }
         const [embedding] = await embedder.embed([text]);
         if (embedding === undefined) throw new Error('埋め込みが返らなかった');
         chunks.push({ ...chunk, embedding });
@@ -175,14 +184,11 @@ export async function embedPendingAttachments({
       await semantic.replaceAttachment(attachmentId, generation, chunks, clock.now());
       run.embedded++;
     } catch (error) {
-      if (!(await inferenceWorks(embedder))) throw error;
-      const now = clock.now();
-      const attempts = pending.attempts + 1;
-      const failure = {
-        attempts,
-        reason: failureReason(error),
-        nextAttemptAt: nextAttachmentEmbeddingAt(attempts, now),
-      };
+      if (!(await inferenceWorks(embedder))) {
+        await semantic.postponeAttachment(pending, generation, clock.now());
+        throw error;
+      }
+      const failure = failureOf(failureReason(error), clock.now());
       await semantic.failAttachment(attachmentId, generation, failure);
       run.failed.push({ attachmentId, ...failure });
     }

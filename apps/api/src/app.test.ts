@@ -345,6 +345,7 @@ describe('API', () => {
       pendingAttachment: untouched,
       replaceAttachment: untouched,
       failAttachment: untouched,
+      postponeAttachment: untouched,
       beginGeneration: untouched,
       initialBuild: untouched,
       finishGeneration: untouched,
