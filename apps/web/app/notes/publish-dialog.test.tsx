@@ -635,3 +635,61 @@ it('同名のリンク先を調べる間は公開を送らず、結果を知ら�
   await press('全員に公開');
   expect(events.filter((event) => event.type === 'publish')).toHaveLength(1);
 });
+
+it('公開先だけを選び直したときは本文を変換し直さず、見た目を残す', async () => {
+  const state = unpublished();
+  const html = '<p>変換済みの本文</p>';
+  const render = vi.fn(
+    async (): Promise<PreviewResult> => ({
+      kind: 'shown',
+      value: { html, converted: html },
+    }),
+  );
+  await show(
+    { ...state, target: { ...state.target, visibility: 'public' } },
+    undefined,
+    false,
+    undefined,
+    render,
+  );
+  await press('公開設定へ');
+  for (const name of ['非公開', '公開']) {
+    await choose(name);
+    expect(radio(name)?.getAttribute('aria-checked')).toBe('true');
+    expect(appearance()?.textContent).toContain('変換済みの本文');
+    expect(render).toHaveBeenCalledTimes(1);
+  }
+});
+
+it('公開し直すときも本文の確認中と失敗後には送らず、再試行で確定できる', async () => {
+  const state = unpublished({ markdown: '変更後' });
+  get.mockResolvedValue({ ...state.draft, markdown: '変更前', visibility: 'public', revision: 1 });
+  const events: AutosaveEvent[] = [];
+  let finish!: (value: PreviewResult) => void;
+  const held = new Promise<PreviewResult>((resolve) => {
+    finish = resolve;
+  });
+  const render = vi
+    .fn<() => Promise<PreviewResult>>()
+    .mockReturnValueOnce(held)
+    .mockResolvedValue({ kind: 'shown', value: { html: '変更後', converted: '変更後' } });
+  await show(
+    { ...state, target: { ...state.target, publishedRevision: 1, visibility: 'public' } },
+    (event) => events.push(event),
+    false,
+    undefined,
+    render,
+  );
+  await press('変更を確認');
+  const sent = () => events.filter((event) => event.type === 'publish');
+  expect(dialog()?.textContent).toContain('本文とリンク先を確認中');
+  await press('全員に公開');
+  expect(sent()).toHaveLength(0);
+  await act(async () => finish({ kind: 'failed', message: '変換失敗', tooComplex: false }));
+  expect(dialog()?.textContent).toContain('本文を再確認');
+  await press('全員に公開');
+  expect(sent()).toHaveLength(0);
+  await press('本文を再確認');
+  await press('全員に公開');
+  expect(sent()).toMatchObject([{ confirmed: { draft: { markdown: '変更後' } } }]);
+});

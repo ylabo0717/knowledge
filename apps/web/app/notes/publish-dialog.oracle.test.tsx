@@ -22,6 +22,7 @@ oracleProperty({
   owns: [
     'app/notes/publish-dialog.tsx#Confirming',
     'app/notes/publish-dialog.tsx#usePreview',
+    'app/notes/publish-dialog.tsx#useCheck',
     'app/notes/publish-dialog.tsx#Settings',
   ],
   law: {
@@ -29,9 +30,10 @@ oracleProperty({
       'いまの原稿の変換とリンク先の確認が済むまで送らない。失敗したら再試行でき、前の応答では確定できない。',
     authority: 'GitHub #350 P21',
     limits:
-      '初回公開。本文なし、または同名の候補、別のノートと自分自身へのリンク。確認中に原稿の差し替えか再試行が1回。',
+      '初回公開。本文なし、または同名の候補、別のノートと自分自身へのリンク。確認中に原稿の差し替えか再試行が1回、またはリンク照会中に非公開を経て全員に戻す。',
   },
   histories: [
+    { stage: 'リンク', move: '公開先変更' },
     { stage: '本文なし', move: '完了' },
     ...['変換', 'リンク'].flatMap((stage) =>
       ['完了', '失敗', '期限切れ', '差し替え'].map((move) => ({ stage, move })),
@@ -41,6 +43,7 @@ oracleProperty({
   model: ({ stage, move }) =>
     stage === '本文なし'
       ? {
+          変換数: 0,
           送信数: [1],
           原稿: '',
           空の案内: true,
@@ -51,6 +54,7 @@ oracleProperty({
           残ったタイマー数: 0,
         }
       : {
+          変換数: move === '差し替え' || (stage === '変換' && move !== '完了') ? 2 : 1,
           照会: stage === 'リンク' && move !== '完了' ? [[id], [id]] : [[id]],
           確認中: move === '完了' ? [true, false] : [true, move === '差し替え', true, false],
           残ったタイマー数: 0,
@@ -74,7 +78,9 @@ oracleProperty({
         act(async () => {
           waiting.splice(index, 1)[0]?.(ok);
         });
+      let conversions = 0;
       const renderPreview = async (body: string): Promise<PreviewResult> => {
+        conversions++;
         if (stage === '変換' && !(await wait()))
           return { kind: 'failed', message: '変換失敗', tooComplex: false };
         const html =
@@ -113,18 +119,29 @@ oracleProperty({
         });
       const counts: number[] = [];
       const pending: boolean[] = [];
-      const confirm = async () => {
+      const confirm = async (privateOnly = false) => {
         pending.push(
           !!document.querySelector('[role=dialog]')?.textContent.includes('本文とリンク先を確認中'),
         );
-        await press('全員に公開');
+        if (!privateOnly) await press('全員に公開');
         counts.push(sent.length);
       };
       await show(stage === '本文なし' ? '' : markdown);
       await press('公開設定へ');
       if (stage !== '本文なし') await confirm();
       if (move !== '完了') {
-        if (move === '差し替え') {
+        if (move === '公開先変更') {
+          for (const label of ['非公開', '公開']) {
+            await act(async () => {
+              const choice = [...document.querySelectorAll('[role=radio]')].find((item) =>
+                item.closest('label')?.textContent?.startsWith(label),
+              );
+              choice?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+            });
+            if (label === '非公開') await confirm(true);
+          }
+          await answer(true);
+        } else if (move === '差し替え') {
           await show(`改訂 ${markdown}`);
           await confirm();
           await press('最新の内容を確認');
@@ -148,6 +165,7 @@ oracleProperty({
       const text = document.querySelector('[role=dialog]')?.textContent;
       await confirm();
       result = {
+        変換数: conversions,
         送信数: counts,
         照会: linkPreviews.mock.calls.map(([request]) => request.ids),
         確認中: pending,

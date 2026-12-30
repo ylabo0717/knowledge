@@ -157,7 +157,8 @@ export function publishTroubleText(
 }
 
 /** 公開の確認に出す、見た目（POST /preview で公開するときと同じに変換したもの。書く画面のプレビューと同じ変換を使う） */
-export type PreviewResult = Rendered<{ html: string; converted: string }>;
+type Preview = { html: string; converted: string };
+export type PreviewResult = Rendered<Preview>;
 
 /** 改訂の確認で比べる、読者がいま見ている公開中の版 */
 type Base =
@@ -460,7 +461,7 @@ function Confirming({
   const shown = next.visibility !== 'private';
   // 公開先を選ぶときは、だれが読めるかを選択肢に書いてあるので、題の下でくり返さない
   const choosing = plan.review === 'settings' && !coEditing;
-  const check = usePreview(
+  const { preview, check } = usePreview(
     (plan.review === 'settings' || shown) && session.draft.markdown.trim() !== ''
       ? session.draft.markdown
       : null,
@@ -468,7 +469,6 @@ function Confirming({
     state.note.id,
     shown,
   );
-  const preview = check.kind === 'ready' ? (check.preview ?? null) : null;
   // 受け付けるかの切り替えが届く前に公開すると、受け付けないつもりのノートに書かれうるので、送り終えるまで待つ
   const confirmable =
     canPublish(state, attachments) &&
@@ -545,7 +545,7 @@ function Confirming({
             <SecretWarning secrets={secrets} />
           </div>
         )}
-        {preview?.kind === 'shown' && <UnresolvedLinks html={preview.value.converted} />}
+        {preview && <UnresolvedLinks html={preview.converted} />}
         {check.kind === 'pending' && (
           <p role="status" className={`m-0 ${hint}`}>
             {t('checkingBody')}
@@ -562,7 +562,7 @@ function Confirming({
             </Button>
           </div>
         )}
-        {check.kind === 'ready' && <ClosedLinks links={check.links} />}
+        {check.kind === 'ready' && <ClosedLinks links={check.value} />}
         {next.visibility === 'restricted' && plan.share && !choosing && (
           <RestrictedAudience readers={next.readers} coEditors={next.coEditors} />
         )}
@@ -659,64 +659,73 @@ function AudienceIcon({ visibility }: Pick<PublishTarget, 'visibility'>) {
   return visibility === 'restricted' ? <PeopleIcon /> : <LockIcon />;
 }
 
-type BodyCheck =
+type Check<T> =
   | { kind: 'pending' }
   | { kind: 'failed'; message?: string; retry: () => void }
-  | {
-      kind: 'ready';
-      preview?: Extract<PreviewResult, { kind: 'shown' }>;
-      links: ClosedLink[];
-    };
+  | { kind: 'ready'; value: T };
 
-/** 本文を変換し、その結果からリンクを調べる。読めない人がいても、知らせを出したら公開できる。 */
+/** 本文の変換は公開先によらない。公開先を選び直しても見た目を残し、必要なときにリンクを調べる。 */
 function usePreview(
   markdown: string | null,
   renderPreview: (markdown: string) => Promise<PreviewResult>,
   self: string | null,
   checkLinks: boolean,
-): BodyCheck {
+) {
+  const convert = useMemo(
+    () => (markdown === null ? null : () => renderPreview(markdown)),
+    [markdown, renderPreview],
+  );
+  const body = useCheck(convert);
+  const preview = body?.kind === 'ready' ? body.value : null;
+  const lookup = useMemo(
+    () =>
+      !checkLinks || !preview
+        ? null
+        : async () => ({
+            kind: 'shown' as const,
+            value: await closedLinks(
+              anchorsIn(preview.converted),
+              self,
+              async (ids) => (await browserApi.notes.linkPreviews({ ids })).notes,
+            ),
+          }),
+    [preview, self, checkLinks],
+  );
+  const links = useCheck(lookup);
+  const check =
+    body && body.kind !== 'ready' ? body : (links ?? { kind: 'ready' as const, value: [] });
+  return { preview, check };
+}
+
+function useCheck<T>(run: (() => Promise<Rendered<T>>) | null): Check<T> | null {
   const [attempt, setAttempt] = useState(0);
   // 本文を戻したときや再試行でも、前の確認結果で一瞬でも確定できてはいけない。
-  const request = useMemo(
-    () => ({ markdown, renderPreview, self, checkLinks, retry: () => setAttempt(attempt + 1) }),
-    [markdown, renderPreview, self, checkLinks, attempt],
-  );
-  const [answer, setAnswer] = useState<{ request: typeof request; check: BodyCheck } | null>(null);
+  const request = useMemo(() => ({ run, retry: () => setAttempt(attempt + 1) }), [run, attempt]);
+  const [answer, setAnswer] = useState<{ request: typeof request; check: Check<T> } | null>(null);
   useEffect(() => {
-    const { markdown, renderPreview, self, checkLinks, retry } = request;
-    if (markdown === null) return;
+    const { run, retry } = request;
+    if (!run) return;
     let current = true;
     const stop = () => {
       current = false;
       clearTimeout(timer);
     };
-    const finish = (check: BodyCheck) => {
+    const finish = (check: Check<T>) => {
       if (!current) return;
       stop();
       setAnswer({ request, check });
     };
     // 通信が終わらなくても再試行できるようにし、期限を過ぎて届いた応答は捨てる。
     const timer = setTimeout(() => finish({ kind: 'failed', retry }), 30_000);
-    void renderPreview(markdown)
-      .then(async (preview) => {
-        if (!current) return;
-        if (preview.kind === 'failed') {
-          finish({ kind: 'failed', message: preview.message, retry });
-          return;
-        }
-        const links = checkLinks
-          ? await closedLinks(
-              anchorsIn(preview.value.converted),
-              self,
-              async (ids) => (await browserApi.notes.linkPreviews({ ids })).notes,
-            )
-          : [];
-        finish({ kind: 'ready', preview, links });
+    void run()
+      .then((result) => {
+        if (result.kind === 'failed') finish({ kind: 'failed', message: result.message, retry });
+        else finish({ kind: 'ready', value: result.value });
       })
       .catch(() => finish({ kind: 'failed', retry }));
     return stop;
   }, [request]);
-  if (markdown === null) return { kind: 'ready', links: [] };
+  if (!run) return null;
   return answer?.request === request ? answer.check : { kind: 'pending' };
 }
 
@@ -901,9 +910,9 @@ function AttachmentList({ items }: { items: AttachmentRef[] }) {
   );
 }
 
-function firstHeadingTitle(title: string, preview: PreviewResult | null): string | null {
-  if (title.trim() !== '' || preview?.kind !== 'shown') return null;
-  const page = new DOMParser().parseFromString(preview.value.converted, 'text/html');
+function firstHeadingTitle(title: string, preview: Preview | null): string | null {
+  if (title.trim() !== '' || !preview) return null;
+  const page = new DOMParser().parseFromString(preview.converted, 'text/html');
   const first = page.body.querySelector(':scope > :is(h1, h2, h3, h4, h5, h6)');
   if (!first) return null;
   // 目次と同じ文字なら、脚注の番号が混じらず、画像の代替テキストも残る
@@ -939,7 +948,7 @@ function Settings({
   busy: boolean;
   onChoose: (audience: Audience) => void;
   onTitle: ((title: string) => void) | null;
-  preview: PreviewResult | null;
+  preview: Preview | null;
   coEditing: boolean;
 }) {
   const t = useTranslations('Publish');
@@ -1043,11 +1052,11 @@ function Settings({
             )}
           </div>
           {draft.markdown.trim() === '' && <p className={`m-0 ${hint}`}>{t('emptyBody')}</p>}
-          {preview?.kind === 'shown' && (
+          {preview && (
             <BodyHtml
               className="note-body"
-              lang={bodyLang(preview.value.converted)}
-              html={preview.value.html}
+              lang={bodyLang(preview.converted)}
+              html={preview.html}
             />
           )}
         </div>
