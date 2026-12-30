@@ -14,7 +14,7 @@ const notes = [90, 42, 81].map((number) => ({
 }));
 oracleProperty({
   id: 'book-pager-identity',
-  owns: ['app/notes/[id]/book-nav.tsx#BookPager'],
+  owns: ['app/notes/[id]/book-nav.tsx#BookPager', 'app/notes/[id]/book-nav.tsx#PagerLink'],
   law: {
     statement: '同名の章でも、各リンクの番号・見出しと移動先が一致する。',
     authority: '#348 O11',
@@ -35,11 +35,17 @@ oracleProperty({
     const headings = notes.flatMap(({ id }, i) =>
       mask & (1 << i) ? [{ noteId: id, title: '部' + i }] : [],
     );
-    const html = renderToStaticMarkup(
-      <WithMessages>
-        <BookPager book={{ id: 'b', title: '教材', emoji: null, notes, index, headings }} />
-      </WithMessages>,
-    );
+    let html: string;
+    try {
+      html = renderToStaticMarkup(
+        <WithMessages>
+          <BookPager book={{ id: 'b', title: '教材', emoji: null, notes, index, headings }} />
+        </WithMessages>,
+      );
+    } catch (error) {
+      observe('前後', String(error));
+      return;
+    }
     const doc = new DOMParser().parseFromString(html, 'text/html');
     observe(
       '前後',
