@@ -329,10 +329,12 @@ oracleProperty({
   law: {
     statement: '返信後は同じ引用の出典を保ち、違うノート、閲覧不可、古い応答を混ぜない。',
     authority: 'GitHub #352 Q04・Q05 とコメント一覧の閲覧権限',
-    limits: '同一版を引用した一覧を読み直し、権限の変更や応答の追い越しを比較。',
+    limits:
+      '同じ版と異なる版を引用した一覧を読み直し、1件だけの失敗、権限の変更や応答の追い越しを比較。',
   },
   histories: [
     '返信',
+    '版2を再取得できない',
     '別ノート',
     '前後を非表示',
     '最初から前後なし',
@@ -344,7 +346,15 @@ oracleProperty({
   ),
   label: ({ change, reply }) => [change, reply].join('・'),
   model: ({ change, reply }) => ({
-    待機: change === '返信' || change === '位置のみ' ? '一括' : null,
+    待機: ['返信', '位置のみ', '版2を再取得できない'].includes(change) ? '一括' : null,
+    版2の待機:
+      change === '版2を再取得できない' ? ['分納', '/notes/n1/revisions/2?view=full'] : null,
+    版2の確定: null,
+    版2の取得回数: change === '版2を再取得できない' ? 2 : 0,
+    版1の列:
+      change === '版2を再取得できない' && (reply === '許可' || reply === '遅れて拒否')
+        ? ['案 A', '単価 123', '数量 45']
+        : [],
     確定: reply === '許可' || reply === '遅れて拒否' ? (change === '別の文' ? null : '更新') : null,
     リンク:
       reply === '許可' || reply === '遅れて拒否'
@@ -357,7 +367,21 @@ oracleProperty({
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const holder = document.body.appendChild(document.createElement('div'));
     const root = createRoot(holder);
-    const section = () => holder.querySelector('[role=status] span')?.textContent ?? null;
+    const first = () => holder.querySelector('section');
+    const section = () => first()?.querySelector('[role=status] span')?.textContent ?? null;
+    const second = () => {
+      const source = holder.querySelector('aside [role=status]');
+      const heading = source?.querySelector('span')?.textContent;
+      const href = source?.querySelector('a')?.getAttribute('href');
+      return heading || href ? [heading, href] : null;
+    };
+    const initial: CommentQuote = {
+      revision: 1,
+      exact: 'A\n123\n45',
+      prefix: '数量\n',
+      suffix: '',
+    };
+    const other = change === '版2を再取得できない' ? { ...initial, revision: 2 } : null;
     const render = (id: string, quote: CommentQuote | null) =>
       act(async () =>
         root.render(
@@ -366,20 +390,20 @@ oracleProperty({
               noteId={id}
               comments={[
                 { deleted: false, quote },
+                ...(other ? [{ deleted: false, quote: { ...other } }] : []),
                 { deleted: false, quote: { revision: 1, exact: '数量', prefix: '', suffix: '' } },
               ]}
             >
-              {quote && <CommentQuotation noteId={id} quote={quote} />}
+              <section>{quote && <CommentQuotation noteId={id} quote={quote} />}</section>
+              {other && (
+                <aside>
+                  <CommentQuotation noteId={id} quote={other} />
+                </aside>
+              )}
             </QuoteSources>
           </WithMessages>,
         ),
       );
-    const initial: CommentQuote = {
-      revision: 1,
-      exact: 'A\n123\n45',
-      prefix: '数量\n',
-      suffix: '',
-    };
     if (change === '最初から前後なし' || change === '位置のみ') initial.prefix = '';
     if (change === '位置のみ') initial.start = 11;
     const quote = { ...initial };
@@ -390,6 +414,10 @@ oracleProperty({
     let actual: unknown;
     try {
       getRevision.mockReset().mockResolvedValueOnce({ number: 1, html: table });
+      if (other)
+        getRevision
+          .mockResolvedValueOnce({ number: 2, html: table.replace('一括', '分納') })
+          .mockRejectedValue(new Error('NOT_FOUND'));
       await render('n1', initial);
       if (change === '削除後に再表示') await render('n1', null);
       getRevision.mockImplementationOnce(
@@ -406,6 +434,7 @@ oracleProperty({
       );
       await render(noteId, quote);
       const 待機 = section();
+      const 版2の待機 = second();
       if (reply.startsWith('遅れて')) {
         if (reply === '遅れて許可') getRevision.mockRejectedValueOnce(new Error('NOT_FOUND'));
         else getRevision.mockResolvedValueOnce({ number: 1, html: table.replace('一括', '更新') });
@@ -415,7 +444,15 @@ oracleProperty({
       actual = {
         待機,
         確定: section(),
-        リンク: holder.querySelector('a')?.getAttribute('href') ?? null,
+        リンク: first()?.querySelector('a')?.getAttribute('href') ?? null,
+        版2の待機,
+        版2の確定: second(),
+        版2の取得回数: getRevision.mock.calls.filter(([input]) => input.number === 2).length,
+        版1の列: other
+          ? [...holder.querySelectorAll('section button > span:last-child > span')].map(
+              (el) => el.textContent,
+            )
+          : [],
       };
     } catch (error) {
       actual = { 例外: String(error) };

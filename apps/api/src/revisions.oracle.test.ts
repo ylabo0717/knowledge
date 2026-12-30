@@ -6,6 +6,7 @@ const links = {
     '<a class="wikilink wikilink-title" href="/notes/hidden">控え</a><span class="link-preview-slot" data-note-id="hidden"></span>',
   未作成: '<a class="wikilink wikilink-missing" href="/notes/new?title=控え">控え</a>',
   読めない: '<span class="wikilink-unavailable">控え</span>',
+  曖昧: '<span class="wikilink-ambiguous">控え</span>',
   文字: '控え',
 };
 oracleProperty({
@@ -16,7 +17,7 @@ oracleProperty({
       '引用用のHTMLは公開時の見出し、表と取り消した値を残し、内部リンクの解決先や解決できたかどうかを示さない。',
     authority: 'GitHub #352 Q04・Q05 と SECURITY.md の非公開ノートの保護',
     limits:
-      '公開時に題のリンクを解決できた場合とできなかった場合、下見の印、脚注、添付、列の結合を比較。',
+      '公開時に題のリンクを解決できた場合とできなかった場合、同じ題が複数ある場合、下見の印、脚注、添付、列の結合を比較。',
   },
   histories: Object.entries(links).flatMap(([kind, content]) =>
     [true, false].flatMap((merged) =>
