@@ -43,7 +43,8 @@ oracleProperty({
     answers: asked.map(({ file, term }) => {
       const { filename, text } = files[file] ?? { filename: '', text: '' };
       const at = firstAt(text, term, whole);
-      return [at !== null || firstAt(filename, term, whole) !== null, at];
+      const inName = firstAt(filename, term, whole) !== null;
+      return [at !== null || inName, at, inName];
     }),
     // 名前か文字にあるかはファイルごとに 1 度、位置はファイルと語の組ごとに 1 度
     reads:
@@ -67,7 +68,11 @@ oracleProperty({
       const answers = asked.map(({ file, term }) => {
         const attachment = attachments[file];
         if (attachment === undefined) throw new Error('見本にないファイル');
-        return [finder.has(attachment, term), finder.indexOf(attachment, term)];
+        return [
+          finder.has(attachment, term),
+          finder.indexOf(attachment, term),
+          finder.inName(attachment, term),
+        ];
       });
       observe('答え', { answers, reads });
     } catch (error) {
