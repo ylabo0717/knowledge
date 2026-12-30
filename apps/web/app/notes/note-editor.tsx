@@ -419,18 +419,18 @@ export function NoteEditor(props: EditorProps) {
 function DailyChoice({
   opened,
   state,
-  composing,
+  editing,
   attachments,
 }: {
   opened: string;
   state: AutosaveState;
-  composing: boolean;
+  editing: boolean;
   attachments: WaitingAttachments;
 }) {
   const today = useTodayDate();
   const [continued, setContinued] = useState('');
   const t = useTranslations('Editor');
-  if (!askDailyDate(opened, today, continued, state, composing, attachments)) return null;
+  if (!askDailyDate(opened, today, continued, state, editing, attachments)) return null;
   return (
     <Dialog
       open
@@ -559,6 +559,8 @@ function Editor({
 
   // 題と本文には変換中の読みも入る。変換が長引いても、その読みを下書きに送らない。
   const [composing, setComposing] = useState(false);
+  // タグ欄からフォーカスを移すと打ちかけのタグを確定するため、欄を閉じるまでは日付を尋ねない。
+  const [tagOpen, setTagOpen] = useState(false);
   const composition = {
     onCompositionStartCapture: ({ target, currentTarget }: CompositionEvent<HTMLElement>) => {
       const inTitle = target === currentTarget;
@@ -761,7 +763,7 @@ function Editor({
         <DailyChoice
           opened={dailyDate}
           state={state}
-          composing={composing}
+          editing={composing || tagOpen}
           attachments={attachments}
         />
       )}
@@ -887,7 +889,12 @@ function Editor({
         />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <TagInput tags={state.draft.tags} disabled={locked} onChange={(tags) => edit({ tags })} />
+        <TagInput
+          onOpenChange={setTagOpen}
+          tags={state.draft.tags}
+          disabled={locked}
+          onChange={(tags) => edit({ tags })}
+        />
         {/* 自己申告なので、オンにしなくても保存も公開もできる。目安は、読みたい人が「?」で読む */}
         <div className="flex items-center gap-1 text-meta">
           <LabeledSwitch

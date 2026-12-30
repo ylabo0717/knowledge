@@ -8,6 +8,11 @@ const next = '2027-01-01';
 const scenarios = [
   '空',
   '本文あり',
+  '題だけ',
+  'タグだけ',
+  '絵文字だけ',
+  'AI生成の印だけ',
+  'タグ入力中',
   '変換中',
   '送信中',
   '添付待ち',
@@ -39,16 +44,27 @@ oracleProperty({
     const state =
       scenario === '作成済み' ? initialAutosave(note(1, '')) : newAutosave('key', opened);
     if (scenario === '本文あり') state.draft = { ...state.draft, markdown: '本文' };
+    if (scenario === '題だけ') state.draft = { ...state.draft, title: '訪問' };
+    if (scenario === 'タグだけ') state.draft = { ...state.draft, tags: ['会議'] };
+    if (scenario === '絵文字だけ') state.draft = { ...state.draft, emoji: '📝' };
+    if (scenario === 'AI生成の印だけ') state.draft = { ...state.draft, aiGenerated: true };
     if (scenario === '送信中') state.status = { kind: 'saving', sent: state.draft, flush: false };
     if (scenario === '保存先不明' && state.note.id === null)
       state.note = { ...state.note, inDoubt: state.draft };
     try {
       observe(
         '日付',
-        askDailyDate(opened, today, choice, state, scenario === '変換中', {
-          uploading: Number(scenario === '添付待ち'),
-          failed: Number(scenario === '添付の失敗'),
-        }),
+        askDailyDate(
+          opened,
+          today,
+          choice,
+          state,
+          scenario === '変換中' || scenario === 'タグ入力中',
+          {
+            uploading: Number(scenario === '添付待ち'),
+            failed: Number(scenario === '添付の失敗'),
+          },
+        ),
       );
     } catch (e) {
       observe('日付', String(e));

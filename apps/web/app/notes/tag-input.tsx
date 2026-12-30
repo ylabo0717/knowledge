@@ -28,17 +28,23 @@ export function TagInput({
   tags,
   disabled = false,
   onChange,
+  onOpenChange,
 }: {
   tags: string[];
   disabled?: boolean;
   onChange: (tags: string[]) => void;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const t = useTranslations('TagInput');
-  const [field, setField] = useState<{
+  const [field, updateField] = useState<{
     text: string;
     notice?: string;
   } | null>(null);
   const open = field !== null;
+  function setField(next: typeof field) {
+    updateField(next);
+    if (open !== (next !== null)) onOpenChange?.(next !== null);
+  }
   const input = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
   // 使われているタグの名前。取る前と、取れなかったときは null（次に欄に入ったときに取り直す）

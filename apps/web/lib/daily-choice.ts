@@ -5,7 +5,7 @@ export function askDailyDate(
   today: string,
   continued: string,
   state: AutosaveState,
-  composing: boolean,
+  editing: boolean,
   attachments: WaitingAttachments,
 ) {
   return (
@@ -16,7 +16,7 @@ export function askDailyDate(
     state.note.inDoubt === null &&
     state.status.kind === 'idle' &&
     !waitingToSave(state) &&
-    !composing &&
+    !editing &&
     attachments.uploading === 0 &&
     attachments.failed === 0
   );
