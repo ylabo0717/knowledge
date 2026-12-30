@@ -454,8 +454,6 @@ export function withLaterPeople<T extends Audience & ChosenPeople>(
   return { ...note, ...change };
 }
 
-const NOBODY: LaterPeople = { visibility: 'private', readers: [], coEditors: [] };
-
 /** 読んでいる下書きが届いたときに優先する、before のあとに確定したもの。何も変えていなければ、届いた下書きのほうが新しい */
 export function laterPeople(before: PublishTarget, now: PublishTarget): LaterPeople | undefined {
   const { visibility, readers, coEditors } = now;
@@ -694,7 +692,9 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
     case 'coEditorsChanged': {
       if (state.note.id === null || state.note.visibility === 'private') return stay(state);
       const later: LaterPeople =
-        event.visibility === 'private' ? NOBODY : { coEditors: event.coEditors };
+        event.visibility === 'private'
+          ? { visibility: 'private', readers: [], coEditors: [] }
+          : { coEditors: event.coEditors };
       return stay({
         ...settlePeople(state, later),
         note: withLaterPeople(state.note, later),

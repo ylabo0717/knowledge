@@ -117,7 +117,7 @@ const histories: History[] = [
         },
       },
     ],
-    expected: { ...empty, privateReaders: [] },
+    expected: { ...empty, privateReaders: [], audience: ['private', ''] },
   },
   {
     name: '公開後にも招待が残る',
@@ -144,7 +144,11 @@ const histories: History[] = [
   },
   {
     name: '変えた公開範囲は、先に送った保存の古い応答で戻さない',
-    events: [...saving, limit, { type: 'saved', current: note(2, '追記') }],
+    events: [
+      ...saving,
+      limit,
+      { type: 'saved', current: { ...note(2, '追記'), coEditors: [person] } },
+    ],
     expected: limited,
   },
   {
@@ -194,9 +198,9 @@ const histories: History[] = [
     expected: { note: null, target: [], confirmed: ['public', ''] },
   },
   {
-    name: '下書きを読み込む間に公開範囲を変えたら、届いた古い公開範囲に戻さない',
+    name: '下書きを読み込む間に公開範囲を変えたら、届いた古い公開範囲と共同編集者に戻さない',
     events: [limit],
-    loaded: current,
+    loaded: { ...current, coEditors: [person] },
     expected: { ...limited, loaded: ['restricted', 'b', ''] },
   },
   {
@@ -204,6 +208,12 @@ const histories: History[] = [
     events: [invite],
     loaded: limit.current,
     expected: { ...invited, loaded: ['restricted', 'b', 'a'] },
+  },
+  {
+    name: '下書きを読み込む間に招待しても、届いた下書きが非公開なら共同編集者を付けない',
+    events: [invite],
+    loaded: { ...current, visibility: 'private' },
+    expected: { ...invited, loaded: ['private', '', ''] },
   },
   {
     name: '最新の下書きを読んでいる間に、保存だけが済んだ（ほかの画面での変更を残す）',
