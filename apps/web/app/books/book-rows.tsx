@@ -56,16 +56,23 @@ export function BookRows({
     row?.querySelector<HTMLElement>(`[data-control=${target.control}]`)?.focus();
   }, [rows]);
 
+  // 操作前にボタンで選んだ位置を読み上げる。見出しは章に数えない。
+  function announcedTitle(row: BookRow, action: 'move' | 'remove') {
+    if (row.kind !== 'note' || row.note !== null) return titleOf(row);
+    const before = rows.slice(0, rows.indexOf(row)).filter((item) => item.kind === 'note').length;
+    return t(action === 'move' ? 'unreadableBeforeMove' : 'unreadableAt', { position: before + 1 });
+  }
+
   function move(from: number, to: number) {
     const row = rows[from];
     if (row === undefined || to < 0 || to >= rows.length || to === from) return;
     const next = moved(rows, from, to);
     const above = next[to - 1];
-    const title = titleOf(row);
+    const title = announcedTitle(row, 'move');
     const message =
       above === undefined
         ? t('movedFirst', { title })
-        : t('movedBelow', { title, above: titleOf(above) });
+        : t('movedBelow', { title, above: announcedTitle(above, 'move') });
     onChange(next, message);
   }
   function step(index: number, by: 1 | -1) {
@@ -75,7 +82,7 @@ export function BookRows({
   function remove(index: number, row: BookRow) {
     focusNext.current = { index, control: 'remove' };
     const message = row.kind === 'heading' ? 'headingRemoved' : 'removed';
-    onChange(rows.toSpliced(index, 1), t(message, { title: titleOf(row) }));
+    onChange(rows.toSpliced(index, 1), t(message, { title: announcedTitle(row, 'remove') }));
   }
   function dragOver(event: DragEvent<HTMLElement>, index: number) {
     if (dragged === null) return;

@@ -139,7 +139,7 @@ it('動かしたノートの同じボタンにフォーカスを残し、動か�
   await press('「A」を下へ移動');
   expect(titles()).toEqual(['読めないノート', 'A', 'C']);
   expect(focused()).toBe('「A」を下へ移動');
-  expect(announced()).toBe('「A」を「読めないノート」の下に移動しました');
+  expect(announced()).toBe('「A」を「読めないノート（移動前は 2 番目）」の下に移動しました');
   await press('「A」を上へ移動');
   expect(focused()).toBe('「A」を上へ移動');
   expect(announced()).toBe('「A」を先頭に移動しました');
@@ -159,6 +159,18 @@ it('読めないノートを移すと、操作名も移動後の番号になる'
   expect(button('「読めないノート（1 番目）」を上へ移動')).toBeDefined();
   await press('「読めないノート（1 番目）」を下へ移動');
   expect(focused()).toBe('「読めないノート（2 番目）」を下へ移動');
+});
+
+it('読めないノート同士の移動と削除を、それぞれ操作前の位置で読み上げる', async () => {
+  await show({ ...book, id: 'missing', notes: [] });
+  await press('「読めないノート（2 番目）」を上へ移動');
+  expect(announced()).toBe('「読めないノート（移動前は 2 番目）」を先頭に移動しました');
+  await press('「読めないノート（1 番目）」を下へ移動');
+  expect(announced()).toBe(
+    '「読めないノート（移動前は 1 番目）」を「読めないノート（移動前は 2 番目）」の下に移動しました',
+  );
+  await press('「読めないノート（2 番目）」を本から外す');
+  expect(announced()).toBe('「読めないノート（2 番目）」を本から外しました');
 });
 
 it('外すと次のノートへ、最後の 1 件なら追加する欄へフォーカスを移す', async () => {
