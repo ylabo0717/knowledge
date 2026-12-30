@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { vi } from 'vitest';
-import { findQuote, passageIn, quoteContext, showQuote } from './body-quote';
+import { findQuote, passageIn, quoteContext, showQuote, unchangedPrefix } from './body-quote';
 
 const price = '上限は10万円';
 const histories = [false, true].flatMap((table) =>
@@ -25,7 +25,7 @@ oracleProperty({
       '同じ版なら選んだ位置に戻る。改訂でほかの条件にしか金額が残らなければ移らない。本文と表で取り消した部分を区別する。',
     authority: 'GitHub #352 Q01〜03 と verify-knowledge の web-comments-quote',
     limits:
-      '二つの工区または単独の工区で、金額の範囲に一つの取消線。新しい版では元の文が複数あった場合も移動を控える。',
+      '二つの工区または単独の工区で、金額の範囲に一つの取消線。末尾追記を確認できない場合は改訂前の位置を使わない。',
   },
   histories,
   label: ({ table, width, place, edit, struck }) =>
@@ -177,7 +177,7 @@ oracleProperty({
   },
   histories: [true, false].flatMap((same) =>
     [true, false, undefined].flatMap((struck) =>
-      ['有効', '取消', '別の値'].map((current) => ({ same, struck, current })),
+      ['有効', '取消', '別の値', '位置あり'].map((current) => ({ same, struck, current })),
     ),
   ),
   label: ({ same, struck, current }) =>
@@ -188,6 +188,7 @@ oracleProperty({
     ].join('・'),
   model: ({ same, struck, current }) =>
     current !== '別の値' &&
+    (same || current !== '位置あり') &&
     (same || struck === undefined || current === (struck ? '取消' : '有効')),
   driver: ({ same, struck, current }, observe) => {
     const body = document.createElement('div');
@@ -203,6 +204,7 @@ oracleProperty({
         body,
         {
           ...old,
+          start: current === '位置あり' ? 1 : undefined,
           ...(struck === undefined ? {} : { strikes: struck ? [[0, 2] as [number, number]] : [] }),
         },
         same ? undefined : false,
@@ -338,6 +340,66 @@ oracleProperty({
       corrupt: () => [
         { checkpoint: '出典', value: { section: '一括', headers: ['案', '数量', '単価'] } },
       ],
+    },
+  ],
+});
+
+const original = '<h2>東</h2><p>百円</p><h2>西</h2><p>百円</p>';
+const revisions = [
+  ['末尾追記', `${original}<p>追記</p>`],
+  ['節を追記', `${original}<h2>北</h2><p>百円</p>`],
+  ['同じ本文', original],
+  ['先頭に追加', `<p>追記</p>${original}`],
+  ['見出しを段落に変更', `${original.replace('<h2>西</h2>', '<p>西</p>')}<p>追記</p>`],
+  ['前の節だけ改訂', `${original.replace('東', '南')}<p>追記</p>`],
+  ['引用だけ改訂', `${original.replace('西</h2><p>百円', '西</h2><p>十円')}<p>追記</p>`],
+  ['先の節だけ残る', '<h2>東</h2><p>百円</p>'],
+  [
+    '文字の区切りが変わる',
+    `${original.replace('西</h2><p>百円', '西</h2><p><em>百</em>円')}<p>追記</p>`,
+  ],
+  ['取消', `${original.replace('西</h2><p>百円', '西</h2><p><del>百円</del>')}<p>追記</p>`],
+  ['文の途中に追加', original.replace('東</h2>', '東</h2><p>別</p>')],
+  ['同じ段落を延長', `${original.slice(0, -4)}です</p>`],
+  [
+    '取り消した見出しを段落に変更',
+    '<h2>東</h2><p>百円</p><p><del>西</del></p><p>百円</p><p>追記</p>',
+  ],
+  ['本文なし', ''],
+] as const;
+
+oracleProperty({
+  id: 'quote-append',
+  owns: ['lib/body-quote.ts#unchangedPrefix'],
+  law: {
+    statement: '旧版の本文と節、取消線を保ったまま末尾に段落を追加した場合だけ同じ位置を使える。',
+    authority: 'GitHub #450',
+    limits: '同文が二つある本文で、見出し・段落・金額・取消線を変更する。',
+  },
+  histories: revisions,
+  label: ([name]) => name,
+  model: ([name]) => (name === '末尾追記' || name === '節を追記' ? '東\n百円\n西\n百円' : null),
+  driver: ([name, html], observe) => {
+    try {
+      const old = document.createElement('div');
+      old.innerHTML =
+        name === '取り消した見出しを段落に変更'
+          ? original.replace('西', '<del>西</del>')
+          : original;
+      const current = document.createElement('div');
+      current.innerHTML = html;
+      observe('改訂', unchangedPrefix(old, current));
+    } catch (error) {
+      observe('改訂', { 例外: String(error) });
+    }
+  },
+  check: (_, trace, expected) => differs('改訂', '位置の再利用', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '改訂前の位置を使う',
+      history: { enumerated: '前の節だけ改訂' },
+      law: '位置の再利用',
+      corrupt: () => [{ checkpoint: '改訂', value: '東\n百円\n西\n百円' }],
     },
   ],
 });
