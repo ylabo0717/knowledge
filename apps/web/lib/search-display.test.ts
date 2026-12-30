@@ -332,6 +332,7 @@ describe('検索の結果の見せ方', () => {
     const toAll = '検索方法を「連続一致」から「すべての語」に変更';
     expect(labels('CSV　先頭ゼロ', 'literal')).toEqual([toAll]);
     expect(labels('a b c d e f g h', 'literal')).toEqual([toAll]);
+    expect(labels('a b c d e f g が か\u3099', 'literal')).toEqual([toAll]);
     // 同じ語の繰り返しも、すべての語なら 1 語で探すので広くなる
     expect(labels('CSV csv', 'literal')).toEqual([toAll]);
     expect(labels('a　a', 'literal')).toEqual([toAll]);
@@ -692,6 +693,13 @@ describe('検索の結果の見せ方', () => {
         fullTextOnlyNotice({ ...query, match: 'all', target: 'withAttachments' }, t),
       ).toBeNull();
       expect(fullTextOnlyNotice(query, t)).toBeNull();
+      // 濁点の入力の違いを除くと8語なので、タイトルだけを探した後もおすすめへ戻れる。
+      expect(
+        fullTextOnlyNotice(
+          { ...query, q: 'a b c d e f g が か\u3099', match: 'all', target: 'title' },
+          t,
+        )?.hybridLabel,
+      ).toContain('おすすめで検索');
       // おすすめで探せる語の数（すべての語と同じ上限）を超える言葉は、おすすめに戻しても探せないので案内しない
       expect(
         fullTextOnlyNotice(
