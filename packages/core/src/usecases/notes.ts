@@ -952,10 +952,7 @@ export type PublishNoteResult =
   | { kind: 'being_edited'; current: NoteDraft; secrets: SecretScan }
   /** 押した人が確かめた公開範囲か、比べた公開中の版か、指定した人が、いまのノートと違った。何も書かず、いまの下書きを返す */
   | { kind: 'target_changed'; current: NoteDraft; secrets: SecretScan }
-  /** 人の公開で秘密情報が見つかった（または調べきれなかった）。本人が確かめて confirmSecrets を付ければ公開できる */
-  | { kind: 'secrets_found'; secrets: SecretScan }
-  /** AI の公開で秘密情報が見つかった（または調べきれなかった）。AI には公開させず、本人に任せる */
-  | { kind: 'secrets_refused'; secrets: SecretScan }
+  | SecretsRefusal
   /** options の audience の readers に、いない人か有効でない人（handles）がいた。何も書かない */
   | { kind: 'user_not_found'; handles: string[] }
   /** 本文を変換しきれず（MarkdownRenderer.render が null）、HTML を作れなかった。人も AI も公開できない */
@@ -1022,9 +1019,7 @@ export async function publishNote(
   const checkedBody = draft === null || rendered === null ? null : draft.body;
   const secrets: SecretScan =
     checkedBody === null ? { findings: [], complete: true } : await deps.secrets.scan(checkedBody);
-  const blockedBySecrets =
-    (secrets.findings.length > 0 || !secrets.complete) &&
-    (viewer.kind === 'token' || !options.confirmSecrets);
+  const refusedBySecrets = secretsRefusal(viewer, secrets, options.confirmSecrets);
   const { audience, clearOutdated = false, publishedRevision: comparedRevision } = options;
   const [sharedBefore, found] = await Promise.all([
     // はじめての投稿になりうるのは、まだ公開していないノートだけ。公開し直すときは調べない
@@ -1048,7 +1043,7 @@ export async function publishNote(
     const access = audience === undefined ? null : nextAccess(current, audience, found);
     if (access !== null && 'kind' in access) return access;
     if (rendered === null) return { kind: 'too_complex' };
-    if (blockedBySecrets) return { kind: 'secrets' };
+    if (refusedBySecrets !== null) return { kind: 'secrets' };
     const visibility = access?.visibility ?? current.visibility;
 
     const revision =
@@ -1105,7 +1100,8 @@ export async function publishNote(
   const { decision } = decided;
   switch (decision.kind) {
     case 'secrets':
-      return { kind: viewer.kind === 'session' ? 'secrets_found' : 'secrets_refused', secrets };
+      if (refusedBySecrets === null) throw new Error(`ノート ${id} を断る秘密情報がありません`);
+      return refusedBySecrets;
     case 'not_found':
     case 'forbidden':
     case 'too_complex':
@@ -1141,24 +1137,54 @@ export type ChangeVisibilityResult =
   | { kind: 'user_not_found'; handles: string[] };
 
 /**
+ * 秘密情報が見つかった（または調べきれなかった）ので断る。何も書かない。
+ * secrets_found は人の操作で、本人が確かめて confirmSecrets を付ければ通る。secrets_refused は AI の操作で、確かめられないので通さず、本人に任せる
+ */
+type SecretsRefusal = { kind: 'secrets_found' | 'secrets_refused'; secrets: SecretScan };
+
+/** 秘密情報が見つからず、最後まで調べられたか */
+const isClean = ({ findings, complete }: SecretScan): boolean => complete && findings.length === 0;
+
+/** 調べた結果 secrets で viewer の操作を断るなら、その結果。confirmed は、人が確かめたか */
+function secretsRefusal(
+  viewer: Viewer,
+  secrets: SecretScan,
+  confirmed: boolean | undefined,
+): SecretsRefusal | null {
+  if (isClean(secrets)) return null;
+  if (viewer.kind === 'token') return { kind: 'secrets_refused', secrets };
+  return confirmed ? null : { kind: 'secrets_found', secrets };
+}
+
+/** next に替えると、公開中の版を新しく読める人がいるか。共同編集者は、どの公開範囲でももう読める（非公開では残らない） */
+function widens(current: NoteForUpdate, next: NoteAccess): boolean {
+  if (current.publishedRevision === null || current.visibility === 'public') return false;
+  if (next.visibility === 'public') return true;
+  const access = lockedAccess(current);
+  return next.readerIds.some((id) => !isListedFor(access, id));
+}
+
+/**
  * 公開範囲と読める人をまとめて変える（PUT /notes/{id}/visibility）。人も AI も同じ。本文を変えないので、バージョン番号は照合も上げもしない。
  * 公開中の版はそのままで、誰に見せるかだけが変わる。いまと同じ相手なら何も書かずにいまの下書きを返す。
  * 公開ノートにするとき、公開中の版をまだほかの人に見せていなければ、見せた版にする。
  * 非公開にしても、もう見せた版はそのまま。だれが外れるかは nextAccess。
  * 読めるか・書けるかの扱いは updateNote と同じ（ゴミ箱のノートは本人にも not_found）。
  * expected の publishedRevision は、変える人が比べた公開中の版（省けない）。confirmed は、変える人が確かめたいまの相手（外れる人を
- * 見せて確かめた画面が添える）。行をロックして照合し、食い違えば何も書かずに target_changed を返す。同じ相手を送っても照合する
+ * 見せて確かめた画面が添える）。行をロックして照合し、食い違えば何も書かずに target_changed を返す。同じ相手を送っても照合する。
+ * 公開中の版を新しく読める人がいるなら、公開と同じく、その版の秘密情報で止める。非公開で公開したときに人が確かめたのは、
+ * そのときの相手に見せることだけで、AI が広げれば、だれも確かめずに見せてしまうため
  */
 export async function changeVisibility(
-  deps: Pick<NoteDeps, 'notes' | 'users' | 'clock'>,
+  deps: Pick<NoteDeps, 'notes' | 'users' | 'clock' | 'secrets'>,
   viewer: Viewer,
   id: string,
   next: NextAudience,
-  expected: ExpectedTarget & { expectedCommentVersion?: string },
-): Promise<ChangeVisibilityResult | { kind: 'comments_changed' }> {
+  expected: ExpectedTarget & { expectedCommentVersion?: string; confirmSecrets?: boolean },
+): Promise<ChangeVisibilityResult | SecretsRefusal | { kind: 'comments_changed' }> {
   const at = deps.clock.now();
   const found = await findReaders(deps, next);
-  const decided = await deps.notes.changeAccess(id, (current): NoteAccessDecision => {
+  const decided = await changeCheckingSecrets(deps, viewer, id, expected, (current) => {
     const refusal = denyManage(current, viewer);
     if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
     if (targetChanged(current, expected)) return { kind: 'target_changed' };
@@ -1208,15 +1234,61 @@ export async function changeVisibility(
       },
     };
   });
+  if ('kind' in decided) return decided;
   if (decided.decision.kind === 'target_changed' && decided.decision.commentsChanged) {
     return { kind: 'comments_changed' };
   }
   return audienceResult(id, decided);
 }
 
+/**
+ * 公開範囲か読める人を decide のとおりに変える。公開中の版を新しく読める人が増えるなら、書く前にその版の秘密情報を調べ、見つかれば断る。
+ * 調べるのは、書いてよい人が読める人を増やすときだけにする（調べるのは 1 つずつなので、長い本文では、ほかの人の公開を待たせる）。
+ * 増えるかは行をロックして初めて決まり、ロックしたまま調べると長く止めるので、いったん書かずに抜けて調べ、もう一度決める。
+ * 版の本文は変わらず、decide は expected の公開中の版と違えば断るので、調べた版でないものを見せることはない
+ */
+async function changeCheckingSecrets(
+  deps: Pick<NoteDeps, 'secrets'> & {
+    notes: Pick<NoteRepository, 'changeAccess' | 'findRevision'>;
+  },
+  viewer: Viewer,
+  id: string,
+  expected: Pick<PublishTarget, 'publishedRevision'> & { confirmSecrets?: boolean },
+  decide: (current: NoteForUpdate | null) => PlainAccessDecision,
+): Promise<Decided<PlainAccessDecision> | SecretsRefusal> {
+  const { publishedRevision, confirmSecrets } = expected;
+  let unchecked = viewer.kind === 'token' || !confirmSecrets;
+  for (;;) {
+    const { decision, draft } = await deps.notes.changeAccess(id, (current): NoteAccessDecision => {
+      const decided = decide(current);
+      const stops =
+        unchecked &&
+        current !== null &&
+        decided.kind === 'write' &&
+        widens(current, decided.change);
+      return stops ? { kind: 'secrets' } : decided;
+    });
+    if (decision.kind !== 'secrets') return { decision, draft };
+    const revision =
+      publishedRevision === null
+        ? null
+        : await deps.notes.findRevision(id, publishedRevision, 'all');
+    const secrets =
+      revision === null
+        ? { findings: [], complete: false }
+        : await deps.secrets.scan(revision.body);
+    const refused = secretsRefusal(viewer, secrets, confirmSecrets);
+    if (refused !== null) return refused;
+    unchecked = false;
+  }
+}
+
+/** 秘密情報を調べる前の決定 */
+type PlainAccessDecision = Exclude<NoteAccessDecision, { kind: 'secrets' }>;
+
 function audienceResult(
   id: string,
-  { decision, draft }: Decided<NoteAccessDecision>,
+  { decision, draft }: Decided<PlainAccessDecision>,
 ): ChangeVisibilityResult {
   switch (decision.kind) {
     case 'not_found':
@@ -1245,7 +1317,7 @@ const replacePeople = (
   list: PeopleList,
   userIds: string[],
   at: Date,
-): NoteAccessDecision => ({
+): NoteAccessDecision & { kind: 'write' } => ({
   kind: 'write',
   change: {
     ...keptAccess(current),
@@ -1261,20 +1333,20 @@ const replacePeople = (
 type PeopleList = 'readers' | 'coEditors';
 
 /**
- * 一覧 list に、ユーザー名 handle の人を足す。changed は、足す前提（公開範囲や公開中の版）が変わっていて target_changed を返すかの判定。
+ * 一覧 list に、ユーザー名 handle の人を足す決定。changed は、足す前提（公開範囲や公開中の版）が変わっていて target_changed を返すかの判定。
  * 足せるのは有効な人だけで、いない人・無効な人・承認待ちの人は user_not_found。もう足した人と持ち主なら何も書かない
  */
-async function addPerson(
-  deps: Pick<NoteDeps, 'notes' | 'users' | 'clock'>,
+async function addingPerson(
+  deps: Pick<NoteDeps, 'users' | 'clock'>,
   viewer: Viewer,
   id: string,
   handle: string,
   list: PeopleList,
   changed: (current: NoteForUpdate) => boolean,
-): Promise<ChangeVisibilityResult> {
+): Promise<(current: NoteForUpdate | null) => PlainAccessDecision> {
   const at = deps.clock.now();
   const [user] = await deps.users.findActiveByHandles([handle]);
-  const decided = await deps.notes.changeAccess(id, (current): NoteAccessDecision => {
+  return (current) => {
     const refusal = denyManage(current, viewer);
     if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
     if (changed(current)) return { kind: 'target_changed' };
@@ -1283,8 +1355,7 @@ async function addPerson(
     const ids = idsOf(current[list]);
     if (user.userId === current.ownerId || ids.includes(user.userId)) return { kind: 'unchanged' };
     return replacePeople(id, current, list, [...ids, user.userId], at);
-  });
-  return audienceResult(id, decided);
+  };
 }
 
 /** 一覧 list から、ユーザー名 handle の人を外す。いない人なら何も書かない。足したあとに無効になった人も外せる */
@@ -1310,16 +1381,16 @@ async function removePerson(
 /**
  * 指定した人だけのノートに、読める人を足す（PUT /notes/{id}/readers/{handle}）。人も AI も同じ。公開中の版があれば、足した人はすぐに読める。
  * 読める人が増えるので、changeVisibility と同じく比べた公開中の版を照合し、公開範囲が restricted でなくなっていたときも target_changed を返す。
- * 足せるのは有効な人だけで、いない人・無効な人・承認待ちの人は user_not_found。もう足した人と持ち主なら何も書かない
+ * 公開中の版の秘密情報で止めるのも同じ。足せるのは有効な人だけで、いない人・無効な人・承認待ちの人は user_not_found。もう足した人と持ち主なら何も書かない
  */
-export function addReader(
-  deps: Pick<NoteDeps, 'notes' | 'users' | 'clock'>,
+export async function addReader(
+  deps: Pick<NoteDeps, 'notes' | 'users' | 'clock' | 'secrets'>,
   viewer: Viewer,
   id: string,
   handle: string,
-  expected: Pick<PublishTarget, 'publishedRevision'>,
-): Promise<ChangeVisibilityResult> {
-  return addPerson(
+  expected: Pick<PublishTarget, 'publishedRevision'> & { confirmSecrets?: boolean },
+): Promise<ChangeVisibilityResult | SecretsRefusal> {
+  const decide = await addingPerson(
     deps,
     viewer,
     id,
@@ -1327,6 +1398,8 @@ export function addReader(
     'readers',
     (current) => publishedRevisionChanged(current, expected) || current.visibility !== 'restricted',
   );
+  const decided = await changeCheckingSecrets(deps, viewer, id, expected, decide);
+  return 'kind' in decided ? decided : audienceResult(id, decided);
 }
 
 /**
@@ -1347,15 +1420,16 @@ export function removeReader(
  * 共同編集者を足す（PUT /notes/{id}/co-editors/{handle}）。足せるのは持ち主だけ。人も AI も同じ。
  * 足した人は、下書きとすべての版を読め、内容を書き換えて公開できる。公開範囲・共同編集者・ゴミ箱は変えられない。
  * 非公開ノートでは選べず（本人だけが読むノートのため）、target_changed でいまの下書きを返す。足した人に下書きを見せる明示の操作なので、
- * 公開中の版は照合しない。足せるのは有効な人だけで、もう足した人と持ち主なら何も書かない
+ * 公開中の版は照合せず、秘密情報でも止めない（下書きには、確かめる前の書きかけがいつもありうる）。
+ * 足せるのは有効な人だけで、もう足した人と持ち主なら何も書かない
  */
-export function addCoEditor(
+export async function addCoEditor(
   deps: Pick<NoteDeps, 'notes' | 'users' | 'clock'>,
   viewer: Viewer,
   id: string,
   handle: string,
 ): Promise<ChangeVisibilityResult> {
-  return addPerson(
+  const decide = await addingPerson(
     deps,
     viewer,
     id,
@@ -1363,6 +1437,10 @@ export function addCoEditor(
     'coEditors',
     (current) => current.visibility === 'private',
   );
+  const { decision, draft } = await deps.notes.changeAccess(id, decide);
+  // decide は秘密情報で断らない
+  if (decision.kind === 'secrets') throw new Error(`ノート ${id} を秘密情報で断りました`);
+  return audienceResult(id, { decision, draft });
 }
 
 /**
@@ -1816,8 +1894,7 @@ async function showsBody(
   deps: Pick<NoteDeps, 'secrets'>,
   draft: Pick<NoteDraft, 'body'>,
 ): Promise<boolean> {
-  const secrets = await deps.secrets.scan(draft.body);
-  return secrets.complete && secrets.findings.length === 0;
+  return isClean(await deps.secrets.scan(draft.body));
 }
 
 /** 下書きの本文の一致したところの抜粋。言葉で探していなければ null。下書きは見出しを持たないので、本文全体を 1 つの節として探す */

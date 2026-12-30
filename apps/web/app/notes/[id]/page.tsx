@@ -167,6 +167,7 @@ export default function NotePage({
           'Toc',
           'TrashButton',
           'UnavailableFiles',
+          'SecretWarning',
           'Visibility',
         ]}
       >
