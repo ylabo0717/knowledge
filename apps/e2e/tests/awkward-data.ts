@@ -141,12 +141,40 @@ export async function withBoss(use: (boss: PgBoss) => Promise<unknown>) {
   }
 }
 
-/** ジョブ処理にいま頼む。定期実行に任せると、データがそろうかが走らせた時刻で変わる */
-const runJob = (queue: string) => withBoss((boss) => boss.send(queue));
+/**
+ * 読み取りが待機中か実行中だと次の依頼は登録されない。その回が今回の添付も読めばそこで終える。
+ * すでに対象を選び終えていた場合に備え、未処理の添付が残る間だけ読み取りを頼む。
+ */
+export async function waitForAttachmentRead(page: Page, files: readonly { id: string }[]) {
+  await withBoss(async (boss) => {
+    await expect
+      .poll(
+        async () => {
+          const states = await Promise.all(
+            files.map(async ({ id }) => {
+              const { content } = await call<{ content: { status: string } }>(
+                page,
+                'GET',
+                `/attachments/${id}`,
+              );
+              if (content.status !== 'pending' && content.status !== 'read') {
+                throw new Error(`添付を読み取れません（${content.status}）`);
+              }
+              return content.status;
+            }),
+          );
+          if (states.includes('pending')) await boss.send('attachments.read-contents');
+          return states;
+        },
+        { timeout: 0 },
+      )
+      .toEqual(files.map(() => 'read'));
+  });
+}
 
 /** 利用状況のグラフのもとになる集計を頼む。集計が済むまで利用状況のページは空 */
 async function rollUpUsage(admin: Page) {
-  await runJob('usage.rollup');
+  await withBoss((boss) => boss.send('usage.rollup'));
   await expect(async () => {
     const usage = await call<{ recordedSince: string | null }>(admin, 'GET', '/usage/metrics');
     expect(usage.recordedSince).not.toBeNull();
@@ -176,16 +204,7 @@ async function readableFiles(page: Page) {
     'text/csv',
     `item,qty\n${UNBROKEN},42\n${'Paper,1\n'.repeat(12500)}`,
   );
-  await runJob('attachments.read-contents');
-  for (const { id } of [pdf, csv])
-    await expect(async () => {
-      const { content } = await call<{ content: { status: string } }>(
-        page,
-        'GET',
-        `/attachments/${id}`,
-      );
-      expect(content.status).toBe('read');
-    }).toPass();
+  await waitForAttachmentRead(page, [pdf, csv]);
   return { pdf, csv };
 }
 
