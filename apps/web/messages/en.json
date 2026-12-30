@@ -634,6 +634,10 @@
     "failed": "Couldn't delete the book. Check your connection and try again."
   },
   "BookForm": {
+    "conflict": "The book changed in another window. Your changes were not saved. Before reloading, copy the title, description and contents from your last save attempt.",
+    "backup": "Title, description and contents from your last save attempt",
+    "copyBackup": "Copy your version of the book",
+    "backupHeading": "[{title}]",
     "noteCheckFailed": "We couldn’t check the notes, so the book wasn’t saved. Check your connection and save again.",
     "noteChanged": "“{title}” changed or is no longer available. Select it again to add it.",
     "title": "Create a book",

@@ -13,6 +13,8 @@ Open **Books** from the menu and select **Create a book**.
 3. Choose **Public** to let others read the book. The default is **Private**, so only you can read it.
 4. Select **Save**.
 
+If the book changed in another window, select **Copy** before reloading to keep the title, description and contents from your last save attempt. After reloading, review the latest book and apply only the changes you still need.
+
 For a longer book, select **Add heading** to divide the table of contents into sections.
 
 Publishing a book doesn't change who can read the individual notes. When someone updates a note, readers see the new version in the book.
