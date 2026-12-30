@@ -570,7 +570,8 @@ export function NoteBody({
             onWheel={pauseByHand}
             onTouchMove={pauseByHand}
             onKeyDown={(event: KeyboardEvent) => {
-              if (SCROLL_KEYS.has(event.key)) pauseByHand();
+              // 資料のページ送りなどでキーを使ったときはプレビュー自体は動かないので、本文への追従を続ける。
+              if (!event.defaultPrevented && SCROLL_KEYS.has(event.key)) pauseByHand();
             }}
             onPointerDown={(event) => {
               // スクロールバーをつかんだ（中身の文字や図、欄の余白を押したときは止めない）

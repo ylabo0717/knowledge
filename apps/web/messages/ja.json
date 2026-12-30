@@ -1386,6 +1386,7 @@
       "previous": "前へ",
       "next": "次へ",
       "page": "{number} / {pageCount} ページ",
+      "keys": "資料内では ← または PageUp で前へ、→ または PageDown で次へ進みます。",
       "fullscreen": "全画面",
       "exitFullscreen": "全画面を終了",
       "loading": "読み込み中…",
