@@ -603,6 +603,33 @@ test('公開したノートを、ほかの人が検索で見つけて開ける',
   await expect(reader.getByRole('article')).toContainText('検索で見つけてほしい本文です。');
 });
 
+test('ひな形を読み込めなくても /etc の行で Enter を押すと改行できる', async ({ writer }) => {
+  await writer.goto('/notes/new');
+  const editor = writer.getByRole('textbox', { name: '本文' });
+  await editor.click();
+  const failed = () =>
+    writer.waitForEvent('requestfailed', (request) =>
+      new URL(request.url()).pathname.endsWith('/me/notes'),
+    );
+  await writer.route(
+    (url) => url.pathname.endsWith('/me/notes') && url.searchParams.get('tag') === 'ひな形',
+    (route) => route.abort(),
+  );
+  await Promise.all([failed(), writer.keyboard.insertText('/etc')]);
+  const retry = writer.getByRole('option', { name: /自分のひな形を読み込めませんでした.*再試行/ });
+  await expect(retry).toBeVisible();
+  await expect(retry).not.toHaveAttribute('aria-selected', 'true');
+  await expect(saved(writer)).toBeVisible();
+  await writer.keyboard.press('ArrowDown');
+  await expect(retry).toHaveAttribute('aria-selected', 'true');
+  await Promise.all([failed(), writer.keyboard.press('Enter')]);
+  await expect(retry).not.toHaveAttribute('aria-selected', 'true');
+  await expect(retry).toBeVisible();
+  await writer.keyboard.press('Enter');
+  await writer.keyboard.insertText('次の行');
+  await expect(editor.locator('.cm-line')).toHaveText(['/etc', '次の行']);
+});
+
 test('自分のひな形だけを読み直す間も、標準の候補と入力を残す', async ({ writer }) => {
   await published(writer, { title: '離島見積', tags: ['ひな形'], markdown: '船賃' });
   await writer.goto('/notes/new');

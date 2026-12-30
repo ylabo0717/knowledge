@@ -3,6 +3,7 @@ import {
   type CompletionSource,
   closeCompletion,
   pickedCompletion,
+  setSelectedCompletion,
   startCompletion,
 } from '@codemirror/autocomplete';
 import type { EditorState, TransactionSpec } from '@codemirror/state';
@@ -30,6 +31,13 @@ export type TemplateApi = {
   me: { notes: Pick<ApiClient['me']['notes'], 'list'> };
   notes: Pick<ApiClient['notes'], 'getDraft'>;
 };
+
+// /etc などで再試行だけが自動で選ばれると Enter で改行できない。
+// 新しく出た再試行だけ選択を外し、矢印キーで選んだときは Enter で実行できるようにする。
+export const retrySelection = (selected: Completion | null, previous: readonly Completion[]) =>
+  selected?.apply === startCompletion && !previous.includes(selected)
+    ? { effects: setSelectedCompletion(-1) }
+    : null;
 
 /**
  * 挿入の候補の後ろに並べる、自分のひな形の候補。1 つも登録していなければ、代わりに作り方への入口を出す。
@@ -64,7 +72,6 @@ export function ownTemplateSource(
         .catch(() => null);
       if (controller.signal.aborted) return null;
       if (!page) {
-        // 読めたページの候補や標準の候補は残し、本文を変えずに同じ入力から探し直す。
         options.push({
           label: t('template.retry'),
           type: 'template',

@@ -1,7 +1,7 @@
 import { CompletionContext } from '@codemirror/autocomplete';
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { jaNoteWords, wordsIn } from '../i18n/testing';
-import { ownTemplateSource } from './own-templates';
+import { ownTemplateSource, retrySelection } from './own-templates';
 import { stateOf } from './testing/marked-state';
 import { apiWith, pick } from './testing/pick-template';
 
@@ -231,6 +231,11 @@ const second = [
 const searches = [
   { name: '未登録', query: '', pages: [[]], requests: 1, labels: ['自分のひな形を作成'] },
   { name: '該当なし', query: '見積', pages: [[]], requests: 1, labels: null },
+  { name: '通常の行', query: 'etc', pages: [null], requests: 1, labels: [retry] },
+  { name: '途中まで該当なし', query: 'etc', pages: [first, null], requests: 2, labels: [retry] },
+  { name: '一覧で失敗', query: '', pages: [null], requests: 1, labels: [retry] },
+  { name: '別名で失敗', query: 'ひながた', pages: [null], requests: 1, labels: [retry] },
+  { name: '英語で失敗', query: 'template', pages: [null], requests: 1, labels: [retry] },
   { name: '先頭で失敗', query: 'ひな形', pages: [null], requests: 1, labels: [retry] },
   {
     name: '途中で失敗',
@@ -264,10 +269,10 @@ const searches = [
 ];
 oracleProperty({
   id: 'template-pages',
-  owns: ['lib/own-templates.ts#ownTemplateSource'],
+  owns: ['lib/own-templates.ts#ownTemplateSource', 'lib/own-templates.ts#retrySelection'],
   law: {
     statement:
-      '入力は送らずに編集中の原稿を除いたひな形を最大100件まで探す。未登録なら作成、失敗なら再試行を案内し、入力変更後は古い通信を中止する。',
+      '入力は送らずに編集中の原稿を除いたひな形を最大100件まで探す。未登録なら作成、失敗なら再試行を案内する。再試行は自動で選ばず、入力変更後は古い通信を中止する。',
     authority:
       'GitHub #350 P11・P19 と GET /me/notes の nextCursor、既存の候補上限と編集中の原稿の除外',
     limits:
@@ -279,6 +284,8 @@ oracleProperty({
   label: ({ search, cancel }) => [search.name, cancel].join('・'),
   model: ({ search, cancel }) => ({
     候補: cancel ? null : search.labels,
+    開いた時の選択変更: !cancel && search.labels?.[0] === retry ? -1 : null,
+    手で選んだ時の選択変更: null,
     再試行: !cancel && Boolean(search.labels?.includes(retry)),
     送信: [
       { tag: 'ひな形', limit: 100, cursor: undefined },
@@ -317,6 +324,10 @@ oracleProperty({
       const result = await source(context);
       value = {
         候補: result === null ? null : result.options.map((option) => option.label),
+        開いた時の選択変更: retrySelection(result?.options[0] ?? null, [])?.effects.value ?? null,
+        手で選んだ時の選択変更:
+          retrySelection(result?.options.at(-1) ?? null, result?.options ?? [])?.effects.value ??
+          null,
         再試行: Boolean(
           result?.options.some(
             (o) => o.label === retry && o.type === 'template' && typeof o.apply === 'function',
