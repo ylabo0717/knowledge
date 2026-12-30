@@ -59,10 +59,12 @@ import {
   refOf,
   type SaveRequest,
   statusLabel,
+  type WaitingAttachments,
   waitingToSave,
   withLaterCoEditors,
 } from '../../lib/autosave';
 import { hasCoEditors, isCoEditor, lookedEvent, openedAutosave } from '../../lib/co-editing';
+import { askDailyDate } from '../../lib/daily-choice';
 import { draftDiff } from '../../lib/draft-diff';
 import {
   type EditorSession,
@@ -88,6 +90,7 @@ import { FailureMessage } from '../failure-message';
 import { arrival, NewNoteLink, useNewNoteOpens } from '../new-note-link';
 import { SettledLink } from '../settled-link';
 import { actionLink, actions, alert, badge, textLink } from '../styles';
+import { TodayNoteLink, useTodayDate } from '../today-note-link';
 import { TrashButton } from './[id]/trash-button';
 import { VisibilityControl } from './[id]/visibility-control';
 import { AppendComment } from './append-comment';
@@ -413,6 +416,37 @@ export function NoteEditor(props: EditorProps) {
   );
 }
 
+function DailyChoice({
+  opened,
+  state,
+  editing,
+  attachments,
+}: {
+  opened: string;
+  state: AutosaveState;
+  editing: boolean;
+  attachments: WaitingAttachments;
+}) {
+  const today = useTodayDate();
+  const [continued, setContinued] = useState('');
+  const t = useTranslations('Editor');
+  if (!askDailyDate(opened, today, continued, state, editing, attachments)) return null;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) setContinued(today);
+      }}
+    >
+      <DialogContent>
+        <DialogTitle>{t('dailyChoice')}</DialogTitle>
+        <Button onClick={() => setContinued(today)}>{t('dailyContinue', { date: opened })}</Button>
+        <TodayNoteLink>{t('dailyOpen')}</TodayNoteLink>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function Editor({
   note,
   title,
@@ -525,6 +559,8 @@ function Editor({
 
   // 題と本文には変換中の読みも入る。変換が長引いても、その読みを下書きに送らない。
   const [composing, setComposing] = useState(false);
+  // タグ欄からフォーカスを移すと打ちかけのタグを確定するため、確定する入力が残る間は日付を尋ねない。
+  const [pendingTag, setPendingTag] = useState(false);
   const composition = {
     onCompositionStartCapture: ({ target, currentTarget }: CompositionEvent<HTMLElement>) => {
       const inTitle = target === currentTarget;
@@ -723,6 +759,14 @@ function Editor({
   return (
     // 列の幅は面の幅に合わせる（既定の auto のままだと、エディターの中身の幅まで広がって狭い画面ではみ出す）
     <div ref={screen} className="grid grid-cols-[minmax(0,1fr)] gap-3">
+      {dailyDate && (
+        <DailyChoice
+          opened={dailyDate}
+          state={state}
+          editing={composing || pendingTag}
+          attachments={attachments}
+        />
+      )}
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2 text-meta text-muted">
         {/* 書き始めると増えるものは、すべてこの中に置く。残りの幅の中で折り返すので、右端の公開のボタンは動かない */}
         <div className="flex min-h-10 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
@@ -845,7 +889,12 @@ function Editor({
         />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <TagInput tags={state.draft.tags} disabled={locked} onChange={(tags) => edit({ tags })} />
+        <TagInput
+          onPendingChange={setPendingTag}
+          tags={state.draft.tags}
+          disabled={locked}
+          onChange={(tags) => edit({ tags })}
+        />
         {/* 自己申告なので、オンにしなくても保存も公開もできる。目安は、読みたい人が「?」で読む */}
         <div className="flex items-center gap-1 text-meta">
           <LabeledSwitch

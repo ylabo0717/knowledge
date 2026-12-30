@@ -58,7 +58,7 @@ const choose = (name: string) =>
     control.click();
   });
 const form = () => {
-  const element = document.querySelector('form');
+  const element = document.querySelector<HTMLFormElement>('form[action]');
   if (!element) throw new Error('フォームがない');
   return element;
 };
@@ -388,4 +388,108 @@ it('本文を閉じた後に届いた応答で確認を開き直さない', asyn
   await act(async () => finish());
   expect(document.body.textContent).not.toContain('閉じた本文');
   expect(document.body.textContent).toContain('本文を確認');
+});
+
+async function filter(q: string, tag = '') {
+  const search = document.querySelector<HTMLFormElement>('form[aria-label="絞り込む"]');
+  if (!search) throw new Error('ノートの絞り込みがない');
+  await act(async () => {
+    for (const [name, value] of Object.entries({ q, tag })) {
+      const input = search.elements.namedItem(name);
+      if (!(input instanceof HTMLInputElement)) throw new Error(name);
+      input.value = value;
+    }
+    search.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+}
+it('検索を切り替えても選択中の原稿と確認した版を保ち、検索結果にない原稿も外せる', async () => {
+  list
+    .mockResolvedValueOnce({ notes: [note('a', '手元の原稿')], nextCursor: 'first' })
+    .mockResolvedValueOnce({ notes: [note('b', '離島見積')], nextCursor: 'more' })
+    .mockResolvedValueOnce({ notes: [], nextCursor: null });
+  await choose('ノートを選ぶ');
+  await choose('手元の原稿');
+  await filter(' 離島 ', ' 見積 ');
+  expect(list).toHaveBeenLastCalledWith(
+    expect.objectContaining({ q: '離島', tag: '見積', state: 'all', cursor: undefined }),
+  );
+  await choose('離島見積');
+  await press('続きを表示');
+  expect(list).toHaveBeenLastCalledWith(
+    expect.objectContaining({ q: '離島', tag: '見積', cursor: 'more' }),
+  );
+  expect(fields()).toEqual([
+    ['mode', 'selected'],
+    ['id', 'a'],
+    ['version', '0'],
+    ['id', 'b'],
+    ['version', '0'],
+  ]);
+  await choose('手元の原稿');
+  expect(fields()).not.toContainEqual(['id', 'a']);
+});
+it('絞り込みで失敗しても選択は残る。再試行後に更新された原稿だけを選び直す', async () => {
+  list
+    .mockResolvedValueOnce({ notes: [note('x', '元の原稿')], nextCursor: null })
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ notes: [{ ...note('x', '新しい題'), version: 2 }], nextCursor: null });
+  await choose('ノートを選ぶ');
+  await choose('元の原稿');
+  await filter('新しい');
+  expect(fields()).toContainEqual(['version', '0']);
+  await press('再読み込み');
+  expect(list).toHaveBeenLastCalledWith(
+    expect.objectContaining({ q: '新しい', cursor: undefined }),
+  );
+  expect(fields()).toEqual([['mode', 'selected']]);
+  await choose('新しい題');
+  expect(fields()).toContainEqual(['version', '2']);
+});
+it('9語では送信せず、8語に直すと検索できる。条件をクリアすると検索欄が空になる', async () => {
+  list.mockResolvedValue({ notes: [note('a', '見積')], nextCursor: null });
+  await choose('ノートを選ぶ');
+  await filter('a b c d e f g h i');
+  expect(document.body.textContent).toContain('検索する語を 8 語以内に減らしてください。');
+  expect(list).toHaveBeenCalledTimes(1);
+  await filter('a b c d e f g h');
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(document.body.textContent).not.toContain('語以内');
+  await press('条件をクリア');
+  expect(document.querySelector<HTMLInputElement>('input[name=q]')?.value).toBe('');
+});
+it('本文を確認できなかったら条件を外して読み直し、条件外の選択と元の版を保つ', async () => {
+  const all = { notes: [note('a', '原稿')], nextCursor: null };
+  list
+    .mockResolvedValueOnce(all)
+    .mockResolvedValueOnce({ notes: [note('b', '離島の案件')], nextCursor: null })
+    .mockResolvedValueOnce(all);
+  getDraft.mockRejectedValueOnce(new Error('通信断'));
+  await choose('ノートを選ぶ');
+  await choose('原稿');
+  await filter('離島', '見積');
+  await press('本文を確認');
+  await press('一覧を再読み込み');
+  expect(list).toHaveBeenLastCalledWith({ match: 'partial', state: 'all', cursor: undefined });
+  expect(document.querySelector<HTMLInputElement>('input[name=q]')?.value).toBe('');
+  expect(document.querySelector<HTMLInputElement>('input[name=tag]')?.value).toBe('');
+  expect(fields()).toEqual([
+    ['mode', 'selected'],
+    ['id', 'a'],
+    ['version', '0'],
+  ]);
+});
+
+it('濁点を別に入力した同じ語は1語として数え、9語の案内は続きを読んでも残す', async () => {
+  const q = 'a b c d e f g が か\u3099';
+  list
+    .mockResolvedValueOnce({ notes: [note('a', '見積')], nextCursor: null })
+    .mockResolvedValueOnce({ notes: [note('a', '見積')], nextCursor: 'next' })
+    .mockResolvedValueOnce({ notes: [], nextCursor: null });
+  await choose('ノートを選ぶ');
+  await filter(q);
+  expect(list).toHaveBeenCalledTimes(2);
+  await filter('a b c d e f g h i');
+  await press('続きを表示');
+  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ q, cursor: 'next' }));
+  expect(document.body.textContent).toContain('検索する語を 8 語以内に減らしてください。');
 });

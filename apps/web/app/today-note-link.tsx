@@ -49,8 +49,12 @@ function watchDay(change: () => void) {
   };
 }
 
+export function useTodayDate() {
+  return useSyncExternalStore(watchDay, today, () => '');
+}
+
 function useTodayPreview() {
-  const date = useSyncExternalStore(watchDay, today, () => '');
+  const date = useTodayDate();
   const words = useNoteWords();
   const [preview, setPreview] = useState<{ date: string; people: OwnNote['coEditors'] }>();
   useEffect(() => {

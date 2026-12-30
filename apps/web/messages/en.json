@@ -1424,6 +1424,9 @@
     "failed": "Couldn't show the PDF. Download it to open it."
   },
   "Editor": {
+    "dailyChoice": "Which daily note do you want to write in?",
+    "dailyContinue": "Write in the note for {date}",
+    "dailyOpen": "Open today’s note (JST)",
     "staleTask": "The draft differs from the task list. We couldn’t open the selected line.",
     "refreshTasks": "Open the updated task list",
     "completeTask": "Complete line {line}",
@@ -2058,6 +2061,14 @@
     "guide": "We count from January 1 to December 31, Japan time (up to today for the current year). Notes count those created that year and published at least once, including ones that are now private. Each reader counts once, no matter how many of your notes they read or on how many days. Likes is the number your notes received that year. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Readers, likes, and AI references don't include your own. Notes in the trash don't count. Still being read is the note from an earlier year that the most people read that year. If an admin has set how long records are kept, views older than that aren't counted."
   },
   "DownloadNotes": {
+    "shorten": "Use up to {max} characters to search titles and text.",
+    "reduce": "Use {count} search terms or fewer.",
+    "query": "Title and body",
+    "tag": "Tag",
+    "state": "Publication status",
+    "filter": "Filter",
+    "clear": "Clear filters",
+    "outside": "Selected notes outside this list",
     "missing": "{count, plural, one {One note was not found and was deselected.} other {# notes were not found and were deselected.}} Reload the list and select the notes you need again.",
     "preview": "Check text",
     "closePreview": "Close text",

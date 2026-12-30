@@ -1,4 +1,10 @@
-import { type APIRequestContext, test as base, expect, type Page } from '@playwright/test';
+import {
+  type APIRequestContext,
+  type Browser,
+  test as base,
+  expect,
+  type Page,
+} from '@playwright/test';
 
 const MAILPIT = 'http://localhost:8025/api/v1';
 
@@ -76,8 +82,51 @@ export async function chooseLocale(page: Page, locale: 'ja' | 'en') {
 /** ほかのテストや前に走らせたときのデータと重ならない名前 */
 export const unique = (name: string) => `${name}-${crypto.randomUUID().slice(0, 8)}`;
 
+/** ページのボタンが動き出すまで待つ。本文（.note-body）とエディター（.cm-editor）の中のボタンは React が作らないので、待たない */
+const buttonsReady = (page: Page) =>
+  page.waitForFunction(
+    () =>
+      [...document.querySelectorAll('button')].every(
+        (button) =>
+          button.closest('.note-body, .cm-editor') !== null ||
+          Object.keys(button).some((key) => key.startsWith('__reactProps$')),
+      ),
+    undefined,
+    // 動き出さないとき、テストの上限より先に、ここで待っていたと分かる形で落とす
+    { timeout: 30_000 },
+  );
+
+/**
+ * page を開いたとき、読み直したとき、移った先の URL を待つときに、ボタンが動き出すまで待つようにする。
+ * 初期 HTML のボタンは、JavaScript が動き出す（React が印を付ける）まで押しても何も起きず、遅い機械では押した操作が消える
+ */
+function waitForButtons(page: Page) {
+  const thenReady =
+    <A extends unknown[], R>(open: (...args: A) => Promise<R>) =>
+    async (...args: A) => {
+      const response = await open(...args);
+      await buttonsReady(page);
+      return response;
+    };
+  page.goto = thenReady(page.goto.bind(page));
+  page.reload = thenReady(page.reload.bind(page));
+  // ログインや初回の画面は location.replace で次のページを読み込む
+  page.waitForURL = thenReady(page.waitForURL.bind(page));
+}
+
+/** browser でこれから開くすべてのタブで、ボタンが動き出すまで待つようにする */
+export const waitForButtonsIn = (browser: Browser) =>
+  browser.on('context', (context) => context.on('page', waitForButtons));
+
 /** ログイン済みの 2 人。writer が書き、reader が別のブラウザーで読む */
 export const test = base.extend<{ writer: Page; reader: Page }>({
+  browser: [
+    async ({ browser }, use) => {
+      waitForButtonsIn(browser);
+      await use(browser);
+    },
+    { scope: 'worker' },
+  ],
   writer: async ({ page }, use) => {
     await signUpToTop(page);
     await use(page);

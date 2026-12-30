@@ -2,6 +2,7 @@ import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import {
   changedSelections,
   downloadFailure,
+  exportFilters,
   missingSelections,
   recheckMarks,
   rereadSelection,
@@ -291,6 +292,45 @@ oracleProperty({
       history: { enumerated: 'selected/selected' },
       law: '失敗した範囲',
       corrupt: () => [{ checkpoint: '案内', value: 'downloadFailed' }],
+    },
+  ],
+});
+oracleProperty({
+  id: 'own-export-filter',
+  owns: ['lib/export-selection.ts#exportFilters'],
+  law: {
+    authority: '#351 P20',
+    statement: '所有分の検索条件だけを受け取り、タイトル・本文とタグの空欄は絞り込まない。',
+    limits: '6種類の状態、共同編集と不明値、語句とタグの空白・指定ありを組み合わせる。',
+  },
+  histories: [
+    'all',
+    'public',
+    'restricted',
+    'private',
+    'unpublished',
+    'changed',
+    'co_editing',
+    'unknown',
+  ].flatMap((state) =>
+    [false, true].flatMap((search) => [false, true].map((tag) => ({ state, search, tag }))),
+  ),
+  label: ({ state, search, tag }) => [state, search, tag].join('/'),
+  model: ({ state, search, tag }) => ({
+    state: state === 'co_editing' || state === 'unknown' ? 'all' : state,
+    ...(search && { q: '離島' }),
+    ...(tag && { tag: '見積' }),
+  }),
+  driver: ({ state, search, tag }, observe) => {
+    observe('取得', exportFilters(state, search ? ' 離島 ' : ' ', tag ? ' 見積 ' : ' '));
+  },
+  check: (_, trace, expected) => differs('取得', '絞り込み', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '共同編集分も対象にする',
+      history: { enumerated: 'co_editing/false/false' },
+      law: '絞り込み',
+      corrupt: () => [{ checkpoint: '取得', value: { state: 'co_editing' } }],
     },
   ],
 });
