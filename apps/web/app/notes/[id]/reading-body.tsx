@@ -231,11 +231,16 @@ function addZoomButtons(body: HTMLElement, t: Words<'Figure'>, locale: Locale): 
     else if (img.complete) wrapLoaded(img);
     else img.addEventListener('load', () => wrapLoaded(img), { once: true, signal: stop.signal });
   }
-  for (const box of body.querySelectorAll('.mermaid:has(> svg)')) {
+  const diagrams = body.querySelectorAll('.mermaid:has(> svg)');
+  for (const [index, box] of diagrams.entries()) {
     // コピーのボタンの並びの最後に置く（並びのない、前に公開した図は図の箱に置く）
     const actions = box.querySelector(':scope > .diagram-actions') ?? box;
+    const number = index + 1;
+    for (const copy of actions.querySelectorAll(':scope > .diagram-copy')) {
+      copy.setAttribute('aria-label', t('copyFigure', { number, action: copy.textContent ?? '' }));
+    }
     if (!actions.querySelector(`:scope > .${BUTTON}`))
-      actions.append(zoomButton(t('enlargeFigure'), t, locale));
+      actions.append(zoomButton(t('enlargeFigure', { number }), t, locale));
   }
   return () => stop.abort();
 }
