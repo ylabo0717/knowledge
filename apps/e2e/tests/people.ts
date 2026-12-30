@@ -97,7 +97,7 @@ const buttonsReady = (page: Page) =>
   );
 
 /**
- * page を開いたときと読み直したときに、ボタンが動き出すまで待つようにする。
+ * page を開いたとき、読み直したとき、移った先の URL を待つときに、ボタンが動き出すまで待つようにする。
  * 初期 HTML のボタンは、JavaScript が動き出す（React が印を付ける）まで押しても何も起きず、遅い機械では押した操作が消える
  */
 function waitForButtons(page: Page) {
@@ -110,6 +110,8 @@ function waitForButtons(page: Page) {
     };
   page.goto = thenReady(page.goto.bind(page));
   page.reload = thenReady(page.reload.bind(page));
+  // ログインや初回の画面は location.replace で次のページを読み込む
+  page.waitForURL = thenReady(page.waitForURL.bind(page));
 }
 
 /** browser でこれから開くすべてのタブで、ボタンが動き出すまで待つようにする */
