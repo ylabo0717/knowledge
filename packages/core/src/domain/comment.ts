@@ -66,6 +66,15 @@ export interface StoredComment {
   deletedAt: Date | null;
 }
 
+/** 一覧のページを決めるのに要ることだけ。本文は、長いコメントが多くても読まずに済むよう、大きさだけを持つ */
+export interface CommentPlace {
+  id: string;
+  parentId: string | null;
+  deleted: boolean;
+  /** 本文と HTML の大きさ（バイト） */
+  size: number;
+}
+
 /** 読む人がそのコメントにできること。編集と削除は書いた本人だけで、ノートの持ち主や管理者でもほかの人のものはできない */
 export interface CommentPermissions {
   edit: boolean;
@@ -142,7 +151,50 @@ export function seenComment(
 }
 
 /**
- * ノートのコメント（listByNote の並び）を、返信でないコメントごとに返信をまとめた一覧にする。並びは変えない。
+ * 一覧の 1 ページに入れるコメント。並びは、返信でないコメントの後ろにその返信を続けたもの（places はどれも古い順）。
+ * 一覧に出さないもの（削除した返信と、削除していない返信のない削除したコメント）は数えずに、after の次から limit 件まで、
+ * 大きさの合計が maxSize を超えないところまで入れる。1 件で超えるコメントも読めるよう、1 件は必ず入れる。
+ * 返信の途中から始まるページには、どのコメントへの返信か分かるよう、返信先も先頭に入れる。
+ * after のコメントは、前のページを読んだあとに削除されていてもよい（行は残る）。places になければ null
+ */
+export function commentPage(
+  places: readonly CommentPlace[],
+  { after, limit, maxSize }: { after: string | null; limit: number; maxSize: number },
+): { ids: string[]; next: string | null; count: number } | null {
+  const repliesOf = new Map<string, CommentPlace[]>();
+  for (const place of places) {
+    if (place.parentId === null) continue;
+    const siblings = repliesOf.get(place.parentId);
+    if (siblings) siblings.push(place);
+    else repliesOf.set(place.parentId, [place]);
+  }
+  const tops = places.filter((p) => p.parentId === null);
+  const ordered = tops.flatMap((top) => {
+    const replies = repliesOf.get(top.id) ?? [];
+    const shown = !top.deleted || replies.some((r) => !r.deleted);
+    return [{ ...top, top, shown }, ...replies.map((r) => ({ ...r, top, shown: !r.deleted }))];
+  });
+  const from = after === null ? 0 : ordered.findIndex((p) => p.id === after) + 1;
+  if (after !== null && from === 0) return null;
+  const rest = ordered.slice(from).filter((p) => p.shown);
+  const first = rest[0];
+  const parent = first !== undefined && first.id !== first.top.id ? [first.top] : [];
+  const page: CommentPlace[] = [];
+  let size = parent[0]?.size ?? 0;
+  for (const place of rest) {
+    size += place.size;
+    if (page.length === limit || (page.length > 0 && size > maxSize)) break;
+    page.push(place);
+  }
+  return {
+    ids: [...parent, ...page].map((p) => p.id),
+    next: page.length < rest.length ? (page.at(-1)?.id ?? null) : null,
+    count: places.filter((p) => !p.deleted).length,
+  };
+}
+
+/**
+ * ノートのコメント（古い順）を、返信でないコメントごとに返信をまとめた一覧にする。並びは変えない。
  * 削除した返信は返さず、削除したコメントは削除していない返信があるときだけ印で残す。
  * likes はコメントの ID ごとの、viewer から見たいいね。いいねのないコメントは含めない
  */

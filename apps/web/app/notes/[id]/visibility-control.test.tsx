@@ -43,7 +43,7 @@ const showDraft = ({
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   for (const mock of [...Object.values(api), users.list, comments.list, refresh]) mock.mockReset();
-  comments.list.mockResolvedValue({ comments: [], commentVersion: 'empty' });
+  comments.list.mockResolvedValue({ comments: [], commentCount: 0, commentVersion: 'empty' });
   api.getDraft.mockResolvedValue({ hasUnpublishedChanges: false });
   const container = document.createElement('div');
   document.body.append(container);
@@ -576,7 +576,7 @@ const linkTo = (text: string) =>
   [...document.querySelectorAll('a')].find((a) => a.textContent === text)?.getAttribute('href');
 
 it('広げる前に、見えるようになる版・確定していない変更・返信も入れたコメントの件数を出し、反映するまで何も送らない', async () => {
-  comments.list.mockResolvedValue({ comments: threads, commentVersion: 'four' });
+  comments.list.mockResolvedValue({ comments: threads, commentCount: 4, commentVersion: 'four' });
   api.getDraft.mockResolvedValue({ hasUnpublishedChanges: true });
   await choosePublic();
   const described = button('変更を反映')?.getAttribute('aria-describedby') ?? '';
@@ -638,7 +638,7 @@ it('コメントと下書きを確かめ終えるまでは反映できない。�
   await act(async () => fail(lost));
   expect(retry?.getAttribute('aria-disabled')).not.toBe('true');
   expect(document.activeElement).toBe(retry);
-  comments.list.mockResolvedValue({ comments: threads, commentVersion: 'four' });
+  comments.list.mockResolvedValue({ comments: threads, commentCount: 4, commentVersion: 'four' });
   await click(retry);
   expect(alertText()).toBeUndefined();
   expect(document.body.textContent).toContain('コメント 4 件も見えるようになります。');
@@ -673,9 +673,9 @@ it('まだ公開していなければ、反映しても何も見えないので�
 
 it('件数が同じでもやり取りが変わったら止め、確認し直した内容で反映する', async () => {
   await showDraft(restricted(hanako));
-  comments.list.mockResolvedValue({ comments: threads, commentVersion: 'before' });
+  comments.list.mockResolvedValue({ comments: threads, commentCount: 4, commentVersion: 'before' });
   await choosePublic();
-  comments.list.mockResolvedValue({ comments: threads, commentVersion: 'after' });
+  comments.list.mockResolvedValue({ comments: threads, commentCount: 4, commentVersion: 'after' });
   api.changeVisibility.mockResolvedValue({ visibility: 'public', readers: [], coEditors: [] });
   await apply();
   expect(api.changeVisibility).not.toHaveBeenCalled();
@@ -690,10 +690,14 @@ it('件数が同じでもやり取りが変わったら止め、確認し直し�
 
 it('読み直してから保存までにコメントが変わったら最新の件数を見せ、キャンセルできる', async () => {
   await showDraft(restricted(hanako));
-  comments.list.mockResolvedValue({ comments: [], commentVersion: 'before' });
+  comments.list.mockResolvedValue({ comments: [], commentCount: 0, commentVersion: 'before' });
   await choosePublic();
   api.changeVisibility.mockImplementationOnce(async () => {
-    comments.list.mockResolvedValue({ comments: threads, commentVersion: 'after' });
+    comments.list.mockResolvedValue({
+      comments: threads,
+      commentCount: 4,
+      commentVersion: 'after',
+    });
     throw new ORPCError('COMMENTS_CHANGED', { defined: true, status: 409 });
   });
   await apply();
@@ -718,7 +722,7 @@ it('保存時にコメントが変わり、読み直せなければ、再読み�
   await apply();
   expect(api.changeVisibility).toHaveBeenCalledTimes(1);
 
-  comments.list.mockResolvedValue({ comments: threads, commentVersion: 'after' });
+  comments.list.mockResolvedValue({ comments: threads, commentCount: 4, commentVersion: 'after' });
   await click(button('再読み込み'));
   expect(document.body.textContent).toContain('コメント 4 件も見えるようになります。');
   api.changeVisibility.mockResolvedValue({ visibility: 'public', readers: [], coEditors: [] });
@@ -732,7 +736,7 @@ it('保存時にコメントが変わり、読み直せなければ、再読み�
 it('見せたあとにコメントが付いていたら、反映せずに新しい件数を見せ、確かめてからもう一度反映できる', async () => {
   await choosePublic();
   expect(document.body.textContent).toContain('コメントはありません。');
-  comments.list.mockResolvedValue({ comments: threads, commentVersion: 'four' });
+  comments.list.mockResolvedValue({ comments: threads, commentCount: 4, commentVersion: 'four' });
   await apply();
   expect(api.changeVisibility).not.toHaveBeenCalled();
   expect(alertText()).toContain('コメントや返信が変わったため、変更を反映していません。');
@@ -746,7 +750,7 @@ it('見せたあとにコメントが付いていたら、反映せずに新し�
 });
 
 it('読み直せずにもう一度押したときも、確認済みのコメントと保存時に照合する', async () => {
-  comments.list.mockResolvedValue({ comments: threads, commentVersion: 'before' });
+  comments.list.mockResolvedValue({ comments: threads, commentCount: 4, commentVersion: 'before' });
   await choosePublic();
   comments.list.mockRejectedValue(lost);
   await apply();
@@ -813,7 +817,7 @@ it('反映する直前に読み直している間は、もう一度押しても�
   await click(button('キャンセル'));
   expect(chosen()).toEqual(['公開']);
   expect(api.changeVisibility).not.toHaveBeenCalled();
-  await act(async () => finish({ comments: [], commentVersion: 'empty' }));
+  await act(async () => finish({ comments: [], commentCount: 0, commentVersion: 'empty' }));
   expect(api.changeVisibility).toHaveBeenCalledTimes(1);
   expect(statusText()).toBe('公開にしました。ログインした人は全員読めます。');
 });
@@ -824,7 +828,7 @@ it('変えられたか分からないあとの読み直しで止めても、分�
     throw lost;
   });
   await applyPublic();
-  comments.list.mockResolvedValue({ comments: threads, commentVersion: 'four' });
+  comments.list.mockResolvedValue({ comments: threads, commentCount: 4, commentVersion: 'four' });
   await apply();
   expect(api.changeVisibility).toHaveBeenCalledTimes(1);
   expect(document.body.textContent).toContain('コメントや返信が変わったため');
@@ -886,7 +890,7 @@ it('反映する直前の読み直しの間に公開範囲も変わっていた�
   );
   await apply();
   await arrive('public');
-  await act(async () => finish({ comments: threads, commentVersion: 'four' }));
+  await act(async () => finish({ comments: threads, commentCount: 4, commentVersion: 'four' }));
   expect(api.changeVisibility).not.toHaveBeenCalled();
   await arrive('private');
   comments.list.mockReturnValueOnce(new Promise(() => {}));
@@ -908,7 +912,7 @@ it('「再読み込み」の途中でキャンセルしたら、次に広げる�
   await click(button('キャンセル'));
   comments.list.mockReturnValueOnce(new Promise(() => {}));
   await choosePublic();
-  await act(async () => finish({ comments: threads, commentVersion: 'four' }));
+  await act(async () => finish({ comments: threads, commentCount: 4, commentVersion: 'four' }));
   expect(document.body.textContent).toContain('コメントと下書きを確認中…');
   expect(document.body.textContent).not.toContain('コメント 4 件');
 });

@@ -614,3 +614,48 @@ it('同じ人が同時刻に同じ内容を書いても返信先とコピー先�
     ]);
   }
 });
+
+describe('続きのあるコメントの一覧', () => {
+  const second = { ...mine, id: 'c-second', body: '次のページ', html: '<p>次のページ</p>' };
+  const showFirst = () =>
+    act(async () =>
+      root.render(
+        <WithMessages>
+          <Comments
+            noteId="n-1"
+            initial={[mine]}
+            continues
+            acceptsComments={false}
+            writer={{ userId: 'u-1', editorMode: 'source', fileMaxMib: 100 }}
+          />
+        </WithMessages>,
+      ),
+    );
+
+  it('先頭のページをすぐ出し、続きもすべて読んで出す', async () => {
+    let finish = (_: unknown) => {};
+    comments.list
+      .mockResolvedValueOnce({ comments: [mine], nextCursor: 'next' })
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await showFirst();
+    expect(text()).toContain('先に書いた');
+    expect(text()).toContain('読み込み中');
+    await act(async () => finish({ comments: [second], nextCursor: null }));
+    expect(comments.list.mock.calls.map(([input]) => input.cursor)).toEqual([undefined, 'next']);
+    expect(text()).toContain('先に書いた');
+    expect(text()).toContain('次のページ');
+    expect(text()).not.toContain('読み込み中');
+  });
+
+  it('続きを読み込めなければ、先頭のページを残してそう知らせ、読み込み直せる', async () => {
+    comments.list.mockRejectedValue(new Error('offline'));
+    await showFirst();
+    expect(text()).toContain('先に書いた');
+    expect(text()).not.toContain('読み込み中');
+    expect(alerts()).toHaveLength(1);
+    comments.list.mockResolvedValue({ comments: [mine, second], nextCursor: null });
+    await press('再読み込み');
+    expect(alerts()).toEqual([]);
+    expect(text()).toContain('次のページ');
+  });
+});

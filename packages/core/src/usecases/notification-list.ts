@@ -2,6 +2,7 @@ import { plainQuote } from '../domain/comment.js';
 import type { AuthorType, NoteOwner, NoteSummary, Viewer } from '../domain/note.js';
 import type {
   Clock,
+  CommentHead,
   CommentRepository,
   FeedRepository,
   FollowRepository,
@@ -83,15 +84,26 @@ export type NotificationItem = {
 /** 一覧に出すコメントと一文の長さの上限（文字） */
 const EXCERPT_LENGTH = 120;
 
+/**
+ * 抜粋を作るために読む、コメントの先頭の長さ（文字）。本文の長さに上限はないので、全部を読むと、長いコメントの通知が
+ * 並んだだけで、ベルの数を数えるたびに何百 MB も読む。続く空白は 1 つに縮めるので、EXCERPT_LENGTH より長く読む
+ */
+const COMMENT_HEAD_LENGTH = 2000;
+
 /** ベルの数を数える上限（行）。これより多くても、この数までにする */
 export const UNSEEN_COUNT_MAX = 100;
 
-function excerptOf(body: string): string {
+/** continues は、body のあとにも続きがあるか */
+function excerptOf(body: string, continues = false): string {
   const chars = [...body.replace(/\s+/g, ' ').trim()];
-  return chars.length > EXCERPT_LENGTH
+  return continues || chars.length > EXCERPT_LENGTH
     ? `${chars.slice(0, EXCERPT_LENGTH).join('')}…`
     : chars.join('');
 }
+
+/** 1 文字多く読んだ（COMMENT_HEAD_LENGTH + 1）コメントの抜粋 */
+const commentExcerpt = ({ body }: CommentHead): string =>
+  excerptOf(body, [...body].length > COMMENT_HEAD_LENGTH);
 
 const linkTo = ({ id, title }: Pick<NoteSummary, 'id' | 'title'>) => ({ id, title });
 
@@ -117,7 +129,10 @@ async function present(
       [...new Set(entries.flatMap((e) => [e.noteId, ...(e.linkedNoteIds ?? [])]))],
       recipientId,
     ),
-    deps.comments.findMany(entries.flatMap((e) => e.commentId ?? [])),
+    deps.comments.findHeads(
+      entries.flatMap((e) => e.commentId ?? []),
+      COMMENT_HEAD_LENGTH + 1,
+    ),
     Promise.all(
       [...mentioning].map(async (noteId) => {
         const mentions = await deps.notes.listMentions(noteId);
@@ -149,7 +164,7 @@ async function present(
     const comment = e.commentId === null ? undefined : commentsById.get(e.commentId);
     if (e.commentId !== null && (comment === undefined || comment.deletedAt !== null)) return [];
     if (e.kind === 'like') {
-      const excerpt = comment === undefined ? '' : excerptOf(comment.body);
+      const excerpt = comment === undefined ? '' : commentExcerpt(comment);
       const onComment = comment !== undefined;
       return [
         { ...common, kind: 'like', count: e.count, commentId: e.commentId, onComment, excerpt },
@@ -181,9 +196,9 @@ async function present(
       ];
     }
     if (comment === undefined) return [];
-    const { authorType: actorType, body, quote, mentionedUserIds } = comment;
+    const { authorType: actorType, quote, mentionedUserIds } = comment;
     const excerpts = {
-      excerpt: excerptOf(body),
+      excerpt: commentExcerpt(comment),
       quoteExcerpt: quote && excerptOf(plainQuote(quote)),
     };
     if (e.kind === 'mention') {

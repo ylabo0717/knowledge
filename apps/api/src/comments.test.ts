@@ -310,6 +310,85 @@ it.each(['コメントを編集', '返信を編集', '削除して投稿', '投�
   },
 );
 
+describe('コメントの一覧のページ送り', () => {
+  interface Page {
+    comments: { id: string; replies: { id: string }[] }[];
+    nextCursor: string | null;
+    commentCount: number;
+    commentVersion: string | null;
+  }
+  const read = async (s: ReturnType<typeof setup>, id: string, auth: string, query: string) => {
+    const res = await s.send('GET', `/notes/${id}/comments${query}`, auth);
+    expect(res.status).toBe(200);
+    return (await res.json()) as Page;
+  };
+  const shape = ({ comments }: Page) => comments.map((c) => [c.id, ...c.replies.map((r) => r.id)]);
+
+  it('返信も数えて limit 件ずつ返す。返信の途中から続くページは、返信先をもう一度入れる。件数はどのページでも全体の数', async () => {
+    const s = setup();
+    const auth = s.user('alice').token();
+    const id = await s.createPublished(auth);
+    const a = await s.comment(id, auth);
+    const b = await s.comment(id, auth);
+    const a1 = await s.comment(id, auth, '返信', a.id);
+    const a2 = await s.comment(id, auth, '返信', a.id);
+    const first = await read(s, id, auth, '?limit=2');
+    expect(shape(first)).toEqual([[a.id, a1.id]]);
+    expect(first).toMatchObject({ commentCount: 4, commentVersion: expect.any(String) });
+    // 前のページの最後のコメントを消しても、続きを読める
+    await s.remove(a1.id, auth);
+    const second = await read(s, id, auth, `?limit=2&cursor=${first.nextCursor}`);
+    expect(shape(second)).toEqual([[a.id, a2.id], [b.id]]);
+    expect(second).toMatchObject({ nextCursor: null, commentCount: 3, commentVersion: null });
+  });
+
+  it('長いコメントが多ければ、limit 件より少なく返して続きに回す', async () => {
+    const s = setup();
+    const auth = s.user('alice').token();
+    const id = await s.createPublished(auth);
+    // このテストの HTML は本文とほぼ同じ長さなので、1 件で約 1.8 MB
+    const ids = [];
+    for (let i = 0; i < 3; i++)
+      ids.push((await s.comment(id, auth, 'a'.repeat(900 * 1024) + i)).id);
+    const first = await read(s, id, auth, '');
+    expect(shape(first)).toEqual([[ids[0]], [ids[1]]]);
+    const second = await read(s, id, auth, `?cursor=${first.nextCursor}`);
+    expect(shape(second)).toEqual([[ids[2]]]);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it('ほかのノートの cursor と、形の正しくない cursor は 400', async () => {
+    const s = setup();
+    const auth = s.user('alice').token();
+    const [id, other] = [await s.createPublished(auth), await s.createPublished(auth)];
+    for (const note of [id, id, other, other]) await s.comment(note, auth);
+    const { nextCursor } = await read(s, other, auth, '?limit=1');
+    for (const cursor of [nextCursor, 'x']) {
+      const res = await s.send('GET', `/notes/${id}/comments?cursor=${cursor}`, auth);
+      await expectProblem(res, 400, 'BAD_REQUEST');
+    }
+  });
+
+  it('件数を数える直前に付いたコメントは件数に入るが、照合の値には入らず、公開範囲を変えられない', async () => {
+    const s = setup();
+    const auth = s.user('alice').token();
+    const id = await s.createPublished(auth, 'private');
+    const listPlaces = s.comments.listPlaces.bind(s.comments);
+    vi.spyOn(s.comments, 'listPlaces').mockImplementationOnce(async (noteId) => {
+      await s.comment(id, auth);
+      return listPlaces(noteId);
+    });
+    const { commentCount, commentVersion } = await read(s, id, auth, '');
+    expect(commentCount).toBe(1);
+    const change = { visibility: 'public', publishedRevision: 1 };
+    const res = await s.send('PUT', `/notes/${id}/visibility`, auth, {
+      ...change,
+      expectedCommentVersion: commentVersion,
+    });
+    await expectProblem(res, 409, 'COMMENTS_CHANGED');
+  });
+});
+
 describe('GET / POST /notes/{id}/comments', () => {
   it('書くと 201 で書いたコメントを返し、一覧は古い順で、返信は返信先の replies に入る。持ち主も書ける', async () => {
     const s = setup();

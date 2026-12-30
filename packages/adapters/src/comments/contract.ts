@@ -80,6 +80,13 @@ export function describeCommentRepository(
     /** だれも呼ばない本文 body への書き直し */
     const rewrite = (body: string) => ({ body, html: `<p>${body}</p>`, mentionedUserIds: [] });
 
+    /** noteId のコメントを、listPlaces の順に */
+    const listed = async (f: CommentRepositoryFixture, noteId: string) => {
+      const ids = (await f.repository.listPlaces(noteId)).map((p) => p.id);
+      const found = await f.repository.findMany(ids);
+      return ids.map((id) => found.find((c) => c.id === id));
+    };
+
     /** まだ配っていないイベント */
     const delivered = async (f: CommentRepositoryFixture): Promise<DomainEvent[]> => {
       const events: DomainEvent[] = [];
@@ -122,7 +129,7 @@ export function describeCommentRepository(
       await delivered(f);
       const reply = comment(f, n, { parentId: top.id });
       expect(await f.repository.add(reply)).toEqual({ kind: 'parent_gone' });
-      expect(await f.repository.listByNote(n)).toEqual([]);
+      expect(await listed(f, n)).toEqual([]);
       expect(await delivered(f)).toEqual([]);
     });
 
@@ -217,7 +224,7 @@ export function describeCommentRepository(
           ...exists,
         });
         expect(await f.repository.findByIdempotencyKey(f.author.id, key)).toEqual(exists);
-        expect(await f.repository.listByNote(n)).toEqual([exists.comment]);
+        expect(await listed(f, n)).toEqual([exists.comment]);
         expect(await delivered(f)).toEqual([
           { type: 'comment.posted', noteId: n, commentId: first.id },
         ]);
@@ -260,7 +267,7 @@ export function describeCommentRepository(
         for (const c of [mine, theirs, comment(f, n), comment(f, n)]) {
           expect(await f.repository.add(c)).toMatchObject({ kind: 'added', comment: { id: c.id } });
         }
-        expect(await f.repository.listByNote(n)).toHaveLength(4);
+        expect(await listed(f, n)).toHaveLength(4);
         expect(await f.repository.findByIdempotencyKey(f.other.id, key)).toMatchObject({
           comment: { id: theirs.id },
         });
@@ -293,7 +300,7 @@ export function describeCommentRepository(
               comment: written,
             })),
           );
-          expect(await f.repository.listByNote(n)).toEqual([stored(top, f.author), written]);
+          expect(await listed(f, n)).toEqual([stored(top, f.author), written]);
           expect(await delivered(f)).toEqual([
             { type: 'comment.posted', noteId: n, commentId: winner.id },
           ]);
@@ -319,14 +326,80 @@ export function describeCommentRepository(
       for (const c of [first, reply, tie, earliest, comment(f, other)]) await f.repository.add(c);
       await f.repository.softDelete(first.id, later);
 
-      expect(await f.repository.listByNote(n)).toEqual([
+      expect(await listed(f, n)).toEqual([
         stored(earliest, f.author),
         stored(tie, f.other),
         stored(first, f.author, { body: '', html: '', deletedAt: later }),
         stored(reply, f.author),
       ]);
-      expect(await f.repository.listByNote(note())).toEqual([]);
-      expect(await f.repository.listByNote('not-a-uuid')).toEqual([]);
+      expect(await listed(f, note())).toEqual([]);
+      expect(await listed(f, 'not-a-uuid')).toEqual([]);
+    });
+
+    it('一覧の場所は、返信先・削除したか・本文と HTML のバイト数だけを返す', async () => {
+      const f = await create();
+      const n = note();
+      const top = comment(f, n, { body: 'あa', html: '<p>あa</p>' });
+      const reply = comment(f, n, { parentId: top.id, at: later });
+      for (const c of [top, reply]) await f.repository.add(c);
+      await f.repository.softDelete(reply.id, later);
+      expect(await f.repository.listPlaces(n)).toEqual([
+        { id: top.id, parentId: null, deleted: false, size: 4 + 11 },
+        { id: reply.id, parentId: top.id, deleted: true, size: 0 },
+      ]);
+    });
+
+    it('findHeads は、本文を先頭の指定の文字数までにし、HTML を除いて返す。ないものと ID の形が正しくないものは含めない', async () => {
+      const f = await create();
+      const n = note();
+      const long = comment(f, n, { body: '😀い\nう', mentionedUserIds: [f.other.id] });
+      const short = comment(f, n, { body: 'あ' });
+      const gone = comment(f, n);
+      for (const c of [long, short, gone]) await f.repository.add(c);
+      await f.repository.softDelete(gone.id, later);
+      const without = ({ html: _, ...rest }: StoredComment) => rest;
+      const heads = await f.repository.findHeads(
+        [long.id, short.id, gone.id, crypto.randomUUID(), 'not-a-uuid'],
+        3,
+      );
+      expect(heads).toHaveLength(3);
+      expect(heads).toEqual(
+        expect.arrayContaining([
+          without(stored(long, f.author, { body: '😀い\n' })),
+          without(stored(short, f.author)),
+          without(stored(gone, f.author, { body: '', deletedAt: later })),
+        ]),
+      );
+      expect(await f.repository.findHeads([], 3)).toEqual([]);
+    });
+
+    it('versionOf は、書く・編集する・削除するたびに変わり、いいねとほかのノートのコメントでは変わらない', async () => {
+      const f = await create();
+      const n = note();
+      const c = comment(f, n);
+      const seen = [await f.repository.versionOf(n)];
+      const next = async () => {
+        const version = await f.repository.versionOf(n);
+        expect(seen).not.toContain(version);
+        seen.push(version);
+      };
+      await f.repository.add(c);
+      await next();
+      await f.repository.edit(c.id, { ...rewrite('直した'), at: later, baseEditedAt: undefined });
+      await next();
+      // 同じ時刻に書き直しても、本文で見分ける
+      await f.repository.edit(c.id, {
+        ...rewrite('また直した'),
+        at: later,
+        baseEditedAt: undefined,
+      });
+      await next();
+      await f.repository.like({ commentId: c.id, userId: f.other.id, at: later });
+      await f.repository.add(comment(f, note()));
+      expect(await f.repository.versionOf(n)).toBe(seen.at(-1));
+      await f.repository.softDelete(c.id, later);
+      expect(await f.repository.versionOf(n)).toBe(seen[0]);
+      expect(await f.repository.versionOf('not-a-uuid')).toBe(seen[0]);
     });
 
     it('編集すると本文と HTML と呼んだ人と編集日時が変わり、変えたコメントを返す。ないコメントは null', async () => {
@@ -620,9 +693,9 @@ export function describeCommentRepository(
 
       await f.repository.removeAll(n);
       await f.repository.removeAll(n);
-      expect(await f.repository.listByNote(n)).toEqual([]);
+      expect(await listed(f, n)).toEqual([]);
       expect(await f.repository.findById(reply.id)).toBeNull();
-      expect(await f.repository.listByNote(other)).toEqual([stored(kept, f.author)]);
+      expect(await listed(f, other)).toEqual([stored(kept, f.author)]);
     });
 
     describe('いいね', () => {

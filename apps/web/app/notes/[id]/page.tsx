@@ -249,7 +249,10 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
   const comments = sectionForPage(
     here,
     // コメントのカードも本文と同じく、読む人に読めるものだけを埋める
-    api.comments.list({ id }).then((list) => withCommentCards(list.comments, cardApi, words)),
+    api.comments.list({ id }).then(async (list) => ({
+      threads: await withCommentCards(list.comments, cardApi, words),
+      continues: list.nextCursor !== null,
+    })),
   );
   const backlinks = sectionForPage(
     here,
@@ -640,16 +643,18 @@ async function NoteComments({
   withoutWriter,
 }: {
   id: string;
-  comments: Promise<CommentThread[] | null>;
+  comments: Promise<{ threads: CommentThread[]; continues: boolean } | null>;
   acceptsComments: boolean;
   writer: ComponentProps<typeof Comments>['writer'];
   linked: string | null;
   withoutWriter: ReactNode;
 }) {
+  const first = await comments;
   return (
     <Comments
       noteId={id}
-      initial={await comments}
+      initial={first?.threads ?? null}
+      continues={first?.continues}
       acceptsComments={acceptsComments}
       writer={writer}
       linked={linked}

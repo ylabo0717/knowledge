@@ -4,9 +4,9 @@ import {
   accessOf,
   canRead,
   canReadDraft,
+  type DraftHead,
   isPublic,
   type Note,
-  type NoteDraft,
 } from '../domain/note.js';
 import {
   commentTargets,
@@ -342,11 +342,11 @@ export async function notifyFirstShared(
 
 /** 共同編集者に選ばれた知らせで見せる下書き。まだ公開していないこともあるので下書きを見せる。もう共同編集者でないか、ゴミ箱にあれば null */
 export async function findInvitedDraft(
-  deps: { notes: Pick<NoteRepository, 'findDraft'> },
+  deps: { notes: Pick<NoteRepository, 'findDraftHead'> },
   noteId: string,
   recipientId: string,
-): Promise<NoteDraft | null> {
-  const draft = await deps.notes.findDraft(noteId);
+): Promise<DraftHead | null> {
+  const draft = await deps.notes.findDraftHead(noteId);
   const viewer = { kind: 'session', userId: recipientId, role: 'member' } as const;
   return draft !== null && canReadDraft(draft, viewer) ? draft : null;
 }

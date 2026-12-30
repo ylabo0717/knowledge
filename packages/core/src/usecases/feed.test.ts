@@ -70,6 +70,7 @@ function setup(
     create: unused,
     findById: unused,
     findDraft: unused,
+    findDraftHead: unused,
     list: unused,
     findSummaries: unused,
     findLinkPreviews: async (ids, readableBy) => {

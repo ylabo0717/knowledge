@@ -12,6 +12,7 @@ import {
   type SetStateAction,
   useContext,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -48,6 +49,7 @@ import type { CommentQuote } from '../../../lib/body-quote';
 import { bodyLang } from '../../../lib/body-words';
 import { type OpenForm, withOpenForms } from '../../../lib/comment-forms';
 import { commentLinkPath } from '../../../lib/comment-link';
+import { allComments } from '../../../lib/comment-pages';
 import { commentErrorText, commentSaver, commentSender } from '../../../lib/comment-sender';
 import { commentAiLabel, userPath } from '../../../lib/note-display';
 import { commentAnchor } from '../../../lib/note-sections';
@@ -215,14 +217,24 @@ export function Comments({
 interface CommentsProps {
   noteId: string;
   initial: CommentThread[] | null;
+  /** initial が一覧の先頭のページだけで、続きがあるか。あれば、続きも読んで出す */
+  continues?: boolean;
   acceptsComments: boolean;
   writer: Writer;
   /** コメントのリンクで来たときの、リンクが指すコメントの ID */
   linked?: string | null;
 }
 
-function CommentsOf({ noteId, initial, acceptsComments, writer, linked = null }: CommentsProps) {
+function CommentsOf({
+  noteId,
+  initial,
+  continues = false,
+  acceptsComments,
+  writer,
+  linked = null,
+}: CommentsProps) {
   const t = useTranslations('Comments');
+  const common = useTranslations('Common');
   const words = useBodyWords();
   const {
     data: threads,
@@ -231,12 +243,18 @@ function CommentsOf({ noteId, initial, acceptsComments, writer, linked = null }:
     reload: load,
   } = useSection(initial, async () =>
     withCommentCards(
-      (await browserApi.comments.list({ id: noteId })).comments,
+      await allComments((cursor) => browserApi.comments.list({ id: noteId, cursor })),
       sharingFiles(browserApi),
       words,
     ),
   );
-  useCommentCount(threads);
+  /** 先頭のページだけを出しているか */
+  const partial = continues && threads === initial;
+  const loadRest = useEffectEvent(() => void load());
+  useEffect(() => {
+    if (continues && initial !== null) loadRest();
+  }, [continues, initial]);
+  useCommentCount(partial ? null : threads);
   const [forms, setForms] = useState<readonly OpenForm[]>([]);
   /** 済んだ操作の読み上げ。続けて同じ操作をしても読み上げるよう、読み直す前に空にする */
   const [done, setDone] = useState('');
@@ -257,7 +275,9 @@ function CommentsOf({ noteId, initial, acceptsComments, writer, linked = null }:
   const post = usePostComment(noteId, writer.userId, { quote }, reload, () =>
     setQuote((current) => (current === quote ? null : current)),
   );
-  const landing = <CommentLanding linked={linked} loaded={threads !== null && !failed} />;
+  const landing = (
+    <CommentLanding linked={linked} loaded={threads !== null && !partial && !failed} />
+  );
   if (threads === null) {
     return (
       <>
@@ -301,6 +321,7 @@ function CommentsOf({ noteId, initial, acceptsComments, writer, linked = null }:
               </ol>
             </QuoteSources>
           )}
+          {partial && !failed && <p role="status">{common('loading')}</p>}
           <CommentForm
             label={t('label')}
             submitLabel={
