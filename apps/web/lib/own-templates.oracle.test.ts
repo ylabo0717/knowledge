@@ -236,7 +236,7 @@ const searches = [
   { name: '絞り込みなし', query: '', pages: [first], requests: 1, labels: ['ひな形：見積書'] },
   {
     name: '英語で追加',
-    query: 'Template',
+    query: 'ＴＥＭＰＬＡＴＥ',
     pages: [first],
     requests: 1,
     labels: ['ひな形：見積書', '自分のひな形を作成'],

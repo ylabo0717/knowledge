@@ -40,8 +40,10 @@ export const retrySelection = (selected: Completion | null, previous: readonly C
     : null;
 
 /**
- * 挿入の候補の後ろに並べる、自分のひな形の候補。未登録のときや「/ひな形」で一覧を開いたときは最後に作成の入口を出す。
- * editingId は本文を書いているノートで、自分自身は入れても意味がないので除く。report は選んだひな形を入れられなければわけを、入れたら null を渡して呼ぶ
+ * 挿入の候補の後ろに並べる、自分のひな形の候補。「/ひな形」か別名で開いたら最後に作成の入口を出す。
+ * 未登録なら作成の名前に合う絞り込みでも出す。取得に失敗したら再試行を出す。
+ * editingId は本文を書いているノートで、自分自身は入れても意味がないので除く。
+ * report には入れられない理由を、本文が空なら編集先の ID も渡す。挿入や作成の入口を選んで成功したら null で前の案内を消す。
  */
 export function ownTemplateSource(
   api: TemplateApi,
@@ -110,8 +112,7 @@ export function ownTemplateSource(
       if (!cursor || options.length === LIMIT) {
         const create = createTemplate(t, report);
         if (
-          trigger.query === TEMPLATE_TAG ||
-          ALIASES.includes(trigger.query.toLowerCase()) ||
+          [TEMPLATE_TAG, ...ALIASES].includes(trigger.query.normalize('NFKC').toLowerCase()) ||
           (firstEmpty && includesQuery([create.label], trigger.query))
         )
           options.push(create);
