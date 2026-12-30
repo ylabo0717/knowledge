@@ -103,7 +103,7 @@ import { plainPasteKey } from '../../lib/text-paste';
 import { newUsageId, sendUsage } from '../../lib/usage-recorder';
 import { useNoteWords } from '../../lib/use-note-words';
 import { FailureMessage } from '../failure-message';
-import { hint } from '../styles';
+import { hint, textLink } from '../styles';
 import { DiagramDialog } from './diagram-dialog';
 import {
   editImageButtons,
@@ -324,7 +324,8 @@ export function MarkdownEditor({
   const ownTemplates = useEffectEvent(() =>
     ownTemplateSource(browserApi, {
       editingId: () => editingId(),
-      report: (failure) => setInsertErrors(failure === null ? [] : [failure]),
+      report: (failure, editId) =>
+        setInsertError({ messages: failure === null ? [] : [failure], editId }),
       words,
       t,
     }),
@@ -334,7 +335,10 @@ export function MarkdownEditor({
   const uploadsChanged = useEffectEvent(onUploadsChange);
   const htmlTitled = useEffectEvent((title: string) => onHtmlTitle?.(title));
   // 大きすぎて送らなかったファイルと、入れられなかったひな形のわけ。次に入れるまで出しておく
-  const [insertErrors, setInsertErrors] = useState<string[]>([]);
+  const [{ messages: insertErrors, editId }, setInsertError] = useState<{
+    messages: string[];
+    editId?: string;
+  }>({ messages: [] });
   // 本文に入るのを待っている添付（エディターの状態から作る）
   const [uploads, setUploads] = useState<readonly UploadRow[]>([]);
   const shownUploads = useRef<readonly UploadRow[]>([]);
@@ -469,7 +473,7 @@ export function MarkdownEditor({
         const pending = findPending(state, key);
         if (pending === undefined) return;
         if (error === null && pending.kind === 'replace') {
-          if (replacementLost(state, key)) setInsertErrors([t('photo.lost')]);
+          if (replacementLost(state, key)) setInsertError({ messages: [t('photo.lost')] });
           else
             setOriginals((previous) =>
               previous.includes(pending.url) ? previous : [...previous, pending.url],
@@ -505,7 +509,7 @@ export function MarkdownEditor({
       if (editor.state.readOnly) return true;
       const plan = planFilePaste(files, () => crypto.randomUUID(), maxMib(), t);
       if (plan === null) return false;
-      setInsertErrors(plan.rejected.map(({ message }) => message));
+      setInsertError({ messages: plan.rejected.map(({ message }) => message) });
       if (plan.rejected.some(({ reason }) => reason === 'tooLarge')) {
         sendUsage({ id: newUsageId(), kind: 'stumble', code: 'FILE_TOO_LARGE' });
       }
@@ -548,14 +552,14 @@ export function MarkdownEditor({
         },
         () => {
           open(null);
-          setInsertErrors([t('photo.openFailed')]);
+          setInsertError({ messages: [t('photo.openFailed')] });
         },
       );
     };
     /** 「画像を編集」。ダイアログは初めて使うときに読み込む */
     const openPhoto = (place: BodyImage) => {
       open({ kind: 'photo', place, unsaved: null });
-      setInsertErrors([]);
+      setInsertError({ messages: [] });
       loadPhotoDialog();
     };
 
@@ -903,7 +907,17 @@ export function MarkdownEditor({
       {/* 長い原稿の末尾まで移動せずに読めるよう、警告は本文の前に置く。題に切れ目のない長い語があっても枠内で折り返す。 */}
       {insertErrors.length > 0 && (
         <p role="alert" className="wrap-anywhere text-danger">
-          {insertErrors.join(' ')}
+          {insertErrors.join(' ')}{' '}
+          {editId && (
+            <a
+              href={`/notes/${encodeURIComponent(editId)}/edit`}
+              target="_blank"
+              rel="noopener"
+              className={textLink}
+            >
+              {t('template.edit')}
+            </a>
+          )}
         </p>
       )}
       {locations.length > 0 && (
