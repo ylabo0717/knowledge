@@ -20,6 +20,10 @@ describe('noteReach', () => {
     expect(noteReach({ ...none, readers: 1, views: 2 }, t)?.readers).toBe(
       '1 人に計 2 回読まれました',
     );
+    const en = wordsIn('NoteReach', 'en');
+    expect(noteReach({ ...none, readers: 1, views: 2 }, en)?.readers).toBe(
+      'Read 2 times by 1 person',
+    );
   });
 
   it('0 の数は出さない', () => {

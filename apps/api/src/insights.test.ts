@@ -661,4 +661,19 @@ describe('GET /me/notes の readers と views', () => {
       ]),
     );
   });
+
+  it('共同編集者の一覧では、読まれていても人数と回数を返さない', async () => {
+    const s = setup();
+    const alice = await s.user('alice');
+    const bob = await s.user('bob');
+    const carol = await s.user('carol');
+    const id = await s.write(alice.session);
+    const added = await s.send('PUT', `/notes/${id}/co-editors/bob`, alice.session, {});
+    expect(added.status).toBe(200);
+    await s.view(id, carol.session);
+    await s.rollup();
+
+    const res = await s.send('GET', '/me/notes?state=co_editing', bob.session);
+    expect(await res.json()).toMatchObject({ notes: [{ id, readers: null, views: null }] });
+  });
 });
