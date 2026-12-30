@@ -776,6 +776,16 @@ describe('API', () => {
       expect(JSON.parse(all[0] ?? '')).toHaveProperty('openapi');
     });
 
+    it('OpenAPI の仕様書を作れなければ 500 を返し、次の要求で作り直す', async () => {
+      const generate = vi
+        .spyOn(OpenAPIGenerator.prototype, 'generate')
+        .mockRejectedValueOnce(new Error('作れない'));
+      const fresh = createApp(deps);
+      const statusOf = async () => (await fresh.request('/api/v1/openapi.json')).status;
+      expect([await statusOf(), await statusOf()]).toEqual([500, 200]);
+      generate.mockRestore();
+    });
+
     it('OpenAPI の仕様書でもエラーの形を problem+json として示す', async () => {
       const res = await app.request('/api/v1/openapi.json');
       const doc = (await res.json()) as {

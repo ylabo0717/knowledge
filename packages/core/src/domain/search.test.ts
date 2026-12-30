@@ -63,6 +63,19 @@ describe('searchEvidence の抜粋', () => {
     expect(JSON.stringify(excerptOf(body, 'E104'))).not.toMatch(/\\ud[89a-f]/i);
   });
 
+  it.each([
+    [`| ${'長い説明の文。'.repeat(300)} | 番号 | E104 | 手順 |`, '| '],
+    [`**${'長い説明の文。'.repeat(300)}E104 の手順** のあと`, '**'],
+  ])('節に散ったときも、長い行の記号を行の頭から見分けて外す', (line, mark) => {
+    const evidence = searchEvidence(note(`${line}\n\n## 表\n\nE105 の表`, [h2('表')]), [
+      'E104',
+      'E105',
+    ]);
+    const [excerpt = ''] = evidence.matchedIn === 'sections' ? evidence.excerpts : [];
+    expect(excerpt).toContain('E104');
+    expect(excerpt).not.toContain(mark);
+  });
+
   it('節に散ったときも、一致した行の中で上限より遠い文字は読まない', () => {
     const line = (word: string) => `遠い文![](/${'a'.repeat(300_000)}) ${word} の手順`;
     const long = note(`${line('E104')}\n\n## 表\n\nE105 の表`, [h2('表')]);

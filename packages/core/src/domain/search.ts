@@ -516,10 +516,11 @@ const firstOf = (found: readonly BodyRange[]) =>
 const STRIP_REACH_MAX = 50_000;
 
 /**
- * 本文の、最初の一致を含む行の中だけで作る抜粋（excerptAt と同じ切り出し）。節ごとの抜粋を並べるとき、となりの節の文と重ねないようにする
+ * 本文の、最初の一致を含む行の中だけで作る抜粋（excerptAt と同じ切り出し）。節ごとの抜粋を並べるとき、となりの節の文と重ねないようにする。
+ * 表の行と、離れて対になる印（**）を見分けられるよう、はじめから上限までの長さを読む
  */
 export const lineExcerptAt = (body: string, found: readonly BodyRange[], markup: Markup): string =>
-  excerptAt(body, found, markup, lineAround(body, firstOf(found)));
+  excerptAt(body, found, markup, lineAround(body, firstOf(found)), STRIP_REACH_MAX);
 
 /** 抜粋の片側に要る、つめた文字の数。切ったと分かるための分も含む（cutAround が読む長さ） */
 const EXCERPT_REACH = EXCERPT_LENGTH + 2;
@@ -527,16 +528,17 @@ const EXCERPT_REACH = EXCERPT_LENGTH + 2;
 /**
  * 本文（Markdown の原文）の、画面に出る文字で一致したところ（found）のうち、最初の一致のまわりの抜粋。一致がなければ本文の書き出し。記法の記号を外して（plainRange）、読む画面と同じ文字で見せる。
  * 長い本文でも、最初の一致の前後の、記号を外しても切り出しに足りるところだけを外す（STRIP_REACH_MAX まで）。
- * within を渡せば、その範囲の中だけで作る
+ * within を渡せば、その範囲の中だけで作る。firstReach は、はじめに記号を外す、一致の前と後ろの長さ
  */
 function excerptAt(
   body: string,
   found: readonly BodyRange[],
   markup: Markup,
   within: BodyRange = { start: 0, end: body.length },
+  firstReach = EXCERPT_LENGTH * 4,
 ): string {
   const at = firstOf(found);
-  for (let reach = EXCERPT_LENGTH * 4; ; reach = Math.min(reach * 2, STRIP_REACH_MAX)) {
+  for (let reach = firstReach; ; reach = Math.min(reach * 2, STRIP_REACH_MAX)) {
     // 行の頭から読まないと、行の頭の記号を見分けられない。行がとても長ければ、その途中から読む
     const from = Math.max(0, at - reach);
     const to = Math.min(body.length, at + reach);
