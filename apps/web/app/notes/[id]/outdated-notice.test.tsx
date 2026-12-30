@@ -43,9 +43,13 @@ const link = () => document.querySelector('a');
 const input = () => document.querySelector('input');
 const removeButton = () => document.querySelector('button[data-agent-confirm]');
 const apply = () =>
-  act(async () =>
-    [...document.querySelectorAll('button')].find((b) => b.textContent === 'リンクを表示')?.click(),
-  );
+  act(async () => {
+    const button = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent === 'リンクを表示',
+    );
+    button?.focus();
+    button?.click();
+  });
 const told = () => document.querySelector('p[role=status]')?.textContent;
 
 /** 欄に q を打ち、出た候補を返す */
@@ -105,14 +109,14 @@ it('持ち主が候補を確定すると保存し、画面を読み直す。こ�
   ]);
   api.changeStatus.mockResolvedValue({
     status: 'outdated',
-    successor: { ...newer, id: 'n-3', title: '別の手順' },
+    successor: { ...newer, id: 'n-3', title: '別の手順', stop: 'limit' },
   });
   await act(async () => options[0]?.click());
   await apply();
   expect(api.changeStatus.mock.calls).toEqual([
     [{ id: 'n-1', successorId: 'n-3', successorRevision: 4 }],
   ]);
-  expect(told()).toBe('「別の手順」へのリンクを表示しました');
+  expect(told()).toBe('「別の手順」を案内先に選びました');
   expect(router.refresh).toHaveBeenCalledTimes(1);
 });
 
@@ -162,7 +166,7 @@ it('保存を待つ間に選び直すと、続けて送り、最後に選んだ�
   });
   const chosen = { ...newer, id: 'n-3', title: '別の手順' };
   await act(async () => answers[1]?.({ status: 'outdated', successor: chosen }));
-  expect(told()).toBe('「別の手順」へのリンクを表示しました');
+  expect(told()).toBe('「別の手順」を案内先に選びました');
 });
 
 it('選び直したものだけ送れなければ、できなかったことを知らせ、先に保存されたものに画面を合わせる', async () => {
@@ -208,6 +212,7 @@ it('候補が変わったら最新の題と抜粋を示し、選び直すまで�
   const [option] = await search('受付');
   await act(async () => option?.click());
   await apply();
+  expect(document.activeElement).toBe(input());
   const alert = document.querySelector('[role=alert]')?.textContent;
   expect(alert).toContain('別地域');
   expect(alert).toContain('対象外');
@@ -263,6 +268,7 @@ it('更新された候補の抜粋を読めなくても、保存しなかった�
   const [option] = await search('受付');
   await act(async () => option?.click());
   await apply();
+  expect(document.activeElement).toBe(input());
   const alert = document.querySelector('[role=alert]')?.textContent;
   expect(alert).toContain('更新されたため、リンクを変更しませんでした');
   expect(alert).toContain('もう一度選んでください');
@@ -286,12 +292,53 @@ it('同じ題と著者の後継候補を番号と抜粋で選び、本文を開�
     await act(async () => option?.click());
     expect(link()?.getAttribute('href')).toBe(`/notes/n-${n}/revisions/${n + 2}?view=full`);
     expect(link()?.target).toBe('_blank');
+    await act(async () => link()?.click());
     expect(api.changeStatus).not.toHaveBeenCalled();
   }
-  await act(async () =>
-    document.querySelector<HTMLButtonElement>('button[data-agent-confirm]')?.click(),
-  );
+  await apply();
+  expect(document.activeElement).toBe(input());
   expect(api.changeStatus.mock.calls).toEqual([
     [{ id: 'n-1', successorId: 'n-4', successorRevision: 6 }],
   ]);
+});
+
+it('通信が切れたら検索欄に戻り、同じ候補を検索し直さずに確定できる', async () => {
+  api.search.mockResolvedValue({ results: [found('n-2', '新しい手順')], nextCursor: null });
+  api.changeStatus
+    .mockRejectedValueOnce(new TypeError('通信断'))
+    .mockResolvedValueOnce({ status: 'outdated', successor: newer });
+  await show({ manages: true });
+  const [option] = await search('手順');
+  await act(async () => option?.click());
+  await apply();
+  expect(document.activeElement).toBe(input());
+  expect(link()?.getAttribute('href')).toBe('/notes/n-2/revisions/4?view=full');
+  await apply();
+  expect(api.changeStatus.mock.calls).toEqual(
+    Array(2).fill([{ id: 'n-1', successorId: 'n-2', successorRevision: 4 }]),
+  );
+  expect(api.search).toHaveBeenCalledTimes(1);
+  expect(link()).toBeNull();
+});
+
+it('返事を待つ間に別の候補を選んだら、失敗した先の候補を戻さない', async () => {
+  api.search.mockResolvedValue({
+    results: [found('n-2', '甲'), found('n-3', '乙')],
+    nextCursor: null,
+  });
+  let fail = () => {};
+  api.changeStatus.mockImplementation(
+    () =>
+      new Promise((_, reject) => {
+        fail = () => reject(new TypeError('通信断'));
+      }),
+  );
+  await show({ manages: true });
+  const [a] = await search('甲');
+  await act(async () => a?.click());
+  await apply();
+  const b = (await search('乙')).at(-1);
+  await act(async () => b?.click());
+  await act(async () => fail());
+  expect(link()?.getAttribute('href')).toBe('/notes/n-3/revisions/4?view=full');
 });

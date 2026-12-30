@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from '@orpc/client';
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -10,7 +11,7 @@ import { SuccessorPicker } from './notes/[id]/successor-picker';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }) }));
 const sent = vi.hoisted(() => [] as unknown[]);
-const data = vi.hoisted(() => ({ stale: false }));
+const data = vi.hoisted(() => ({ stale: false, blank: false, fail: false, denied: false }));
 const choices = [3, 4].map((n) => ({
   id: `note-${n}`,
   number: n + 10,
@@ -24,10 +25,15 @@ const choices = [3, 4].map((n) => ({
 }));
 vi.mock('../lib/api', () => ({
   browserApi: {
-    search: async () => ({ results: choices, nextCursor: null }),
+    search: async () => ({
+      results: data.blank ? choices.map((c) => ({ ...c, title: '' })) : choices,
+      nextCursor: null,
+    }),
     notes: {
       changeStatus: async (input: unknown) => {
         sent.push(input);
+        if (data.denied) throw new ORPCError('NOT_FOUND', { defined: true, status: 404 });
+        if (data.fail) throw new TypeError();
         return { status: 'outdated', successor: choices[0] };
       },
       get: async () => ({ updatedAt: data.stale ? '時点2' : '時点1' }),
@@ -57,19 +63,25 @@ oracleProperty({
       '候補を番号と抜粋で識別し、本文の確認までは保存しない。確定した後継または並べ替えた章だけを確認した版で送る。',
     authority: '#347 O08・#358 R14',
     limits:
-      '同じ著者と題の公開ノート2件。章の改訂時と保存後に片方が読めない場合を含む。別タブでの閲覧と実際の保存結果はブラウザーで照合する。',
+      '同じ著者とタイトルの公開ノート2件。無題、通信断、章の改訂時と保存後に片方が読めない場合を含む。別タブでの閲覧と実際の保存結果はブラウザーで照合する。',
   },
   histories: [3, 4].flatMap((first) =>
-    ['取消', '後継', '選び直し', '移動', '除外', '改訂'].map((action) => ({ first, action })),
+    ['取消', '通信断', '閲覧不可', '削除通信断', '後継', '選び直し', '移動', '除外', '改訂'].map(
+      (action) => ({
+        first,
+        action,
+      }),
+    ),
   ),
   label: ({ first, action }) => `${first}万円・${action}`,
   model: ({ first, action }) => {
     const other = first === 3 ? 4 : 3;
+    const label = first === 4 ? '無題' : '交通費';
     const preview = (n: number) => [
-      `#${n + 10} 交通費`,
+      `#${n + 10} ${label}`,
       `/notes/note-${n}/revisions/${n + 2}?view=full`,
       '_blank',
-      `#${n + 10} 交通費 の本文を新しいタブで開く`,
+      `#${n + 10} ${label} の本文を新しいタブで開く`,
     ];
     const chapter = (n: number) => ({ kind: 'note', id: `note-${n}`, revision: n + 2 });
     const n = action === '選び直し' ? other : first;
@@ -85,14 +97,23 @@ oracleProperty({
     return {
       候補: [true, true],
       確認: book
-        ? `「#${first + 10} 交通費」を最後に追加しました`
-        : [true, true, `このノートを読む人に、代わりに「#${first + 10} 交通費」を読むよう案内する`],
+        ? `「#${first + 10} ${label}」を最後に追加しました`
+        : [
+            true,
+            true,
+            `このノートを読む人に、代わりに「#${first + 10} ${label}」を読むよう案内する`,
+          ],
       取消後の焦点: action === '取消' ? true : null,
-      確定操作の残り: false,
+      確定後の焦点: book || action === '取消' ? null : action !== '削除通信断',
+      確定操作の残り: action === '通信断',
       改訂の案内:
-        action === '改訂'
-          ? `「#${first + 10} 交通費」が変更されたか、読めなくなりました。追加する場合は選び直してください。`
-          : null,
+        action === '閲覧不可'
+          ? 'ノートが見つからないか、閲覧する権限がありません'
+          : action === '通信断' || action === '削除通信断'
+            ? 'リンクを変更できませんでした。もう一度試してください。'
+            : action === '改訂'
+              ? `「#${first + 10} ${label}」が変更されたか、読めなくなりました。追加する場合は選び直してください。`
+              : null,
       最後の案内: action === '後継' ? '' : null,
       再訪: action === '移動' ? [`/notes/note-${other}`, '読めないノート'] : null,
       最初: [preview(first)],
@@ -101,14 +122,21 @@ oracleProperty({
       送信:
         action === '取消' || action === '改訂'
           ? []
-          : action === '移動' || action === '除外'
-            ? [order.map(chapter)]
-            : [{ id: 'old', successorId: `note-${n}`, successorRevision: n + 2 }],
+          : action === '削除通信断'
+            ? [{ id: 'old', successorId: null, expectedSuccessorId: 'previous' }]
+            : action === '移動' || action === '除外'
+              ? [order.map(chapter)]
+              : [{ id: 'old', successorId: `note-${n}`, successorRevision: n + 2 }],
     };
   },
   driver: async ({ first, action }, observe) => {
     const other = first === 3 ? 4 : 3;
+    const label = first === 4 ? '無題' : '交通費';
     sent.length = 0;
+    data.blank = first === 4;
+    const remove = action === '削除通信断';
+    data.fail = action === '通信断' || remove;
+    data.denied = action === '閲覧不可';
     data.stale = action === '改訂';
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.useFakeTimers();
@@ -135,7 +163,7 @@ oracleProperty({
         input?.focus();
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
           input,
-          '交通費',
+          '上限',
         );
         input?.dispatchEvent(new Event('input', { bubbles: true }));
       });
@@ -145,7 +173,8 @@ oracleProperty({
       const rows = [...document.querySelectorAll<HTMLElement>('[role=option]')];
       const options = rows.map(
         (r, i) =>
-          r.textContent.includes(`#${13 + i} 交通費`) && r.textContent.includes(`上限${3 + i}万円`),
+          r.textContent.includes(`#${13 + i} ${label}`) &&
+          r.textContent.includes(`上限${3 + i}万円`),
       );
       await act(async () => rows.find((r) => r.textContent.includes(`#${10 + n}`))?.click());
       return options;
@@ -159,7 +188,7 @@ oracleProperty({
             {book ? (
               <BookForm book={null} userId="u" />
             ) : (
-              <SuccessorPicker id="old" successorId={null} />
+              <SuccessorPicker id="old" successorId={remove ? 'previous' : null} />
             )}
           </WithMessages>,
         ),
@@ -175,7 +204,9 @@ oracleProperty({
         : [
             host.textContent.includes('佐藤'),
             host.textContent.includes(`上限${first}万円`),
-            host.querySelector('button[data-agent-confirm]')?.getAttribute('data-agent-confirm'),
+            [...host.querySelectorAll('button[data-agent-confirm]')]
+              .at(-1)
+              ?.getAttribute('data-agent-confirm'),
           ];
       if (action === '取消') await click('キャンセル');
       const focused =
@@ -183,12 +214,19 @@ oracleProperty({
           ? document.activeElement === host.querySelector('input[role=combobox]')
           : null;
       if (action === '移動' || action === '除外' || action === '選び直し') await select(other);
-      if (action === '移動') await click(`「#${10 + other} 交通費」を上へ移動`);
-      if (action === '除外') await click(`「#${10 + first} 交通費」を本から外す`);
+      if (action === '移動') await click(`「#${10 + other} ${label}」を上へ移動`);
+      if (action === '除外') await click(`「#${10 + first} ${label}」を本から外す`);
       const before = links();
       const early = [...sent];
-      if (action !== '取消') await click(book ? '保存する' : 'リンクを表示');
-      const remaining = !book && !!host.querySelector('button[data-agent-confirm]');
+      if (action !== '取消')
+        await click(book ? '保存する' : remove ? 'リンクを削除' : 'リンクを表示');
+      const focusAfter =
+        book || action === '取消'
+          ? null
+          : document.activeElement === host.querySelector('input[role=combobox]');
+      const remaining = [...host.querySelectorAll('button')].some(
+        (b) => b.textContent === 'リンクを表示',
+      );
       const error = host.querySelector('[role=alert]')?.textContent ?? null;
       if (action === '後継') await select(other);
       const result = action === '後継' ? host.querySelector('p[role=status]')?.textContent : null;
@@ -206,7 +244,7 @@ oracleProperty({
             {
               id,
               number: 10 + other,
-              title: '交通費',
+              title: data.blank ? '' : '交通費',
               author: choices[0]?.author,
               visibility: 'public',
               status: 'normal',
@@ -229,6 +267,7 @@ oracleProperty({
         候補: options,
         確認: summary,
         取消後の焦点: focused,
+        確定後の焦点: focusAfter,
         確定操作の残り: remaining,
         改訂の案内: error,
         最後の案内: result,

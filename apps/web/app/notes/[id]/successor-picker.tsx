@@ -28,16 +28,21 @@ export function SuccessorPicker({ id, successorId }: { id: string; successorId: 
   const [save] = useState(() =>
     latestOnly((choice: SuccessorChoice) => saveSuccessor(browserApi.notes, id, choice)),
   );
-  const [candidate, setCandidate] = useState<SearchResult | null>(null);
+  const [candidate, setCandidate] = useState<SearchResult | 'saving' | null>(null);
   const [result, setResult] = useState<{ done: string } | { error: string } | null>(null);
 
-  const change = async (next: SuccessorChoice) => {
-    setCandidate(null);
+  const change = async (next: SearchResult | string) => {
+    if (typeof next !== 'string') box.current?.querySelector('input')?.focus();
+    setCandidate('saving');
     const stays = focusStays();
     setResult(null);
     const saved = await save(next);
     // 待つ間に選び直したら、最後に選んだものの結果だけを出す。
     if (saved === undefined) return;
+    // 通信が切れたら同じ候補で試せるようにする。待つ間に選び直した候補は上書きしない。
+    const retry =
+      typeof next !== 'string' && saved.kind === 'failed' && saved.error instanceof TypeError;
+    setCandidate((current) => (current === 'saving' ? (retry ? next : null) : current));
     switch (saved.kind) {
       case 'failed':
         setResult({ error: errorMessage(saved.error, t('failed')) });
@@ -87,7 +92,7 @@ export function SuccessorPicker({ id, successorId }: { id: string; successorId: 
         )}
       </div>
       <p className={`${hint} m-0`}>{t('guide')}</p>
-      {candidate && (
+      {candidate && candidate !== 'saving' && (
         <div className="grid min-w-0 gap-2 wrap-anywhere">
           <p className="m-0">
             <SelectionLink note={candidate} title={numberedTitle(candidate, displayTitle)} />{' '}
