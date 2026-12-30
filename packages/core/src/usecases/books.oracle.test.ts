@@ -52,6 +52,7 @@ oracleProperty({
     };
     let present = change !== '削除済み';
     const books: BookRepository = {
+      resumeChapters: async () => new Map(),
       findById: async (id) => (present && id === book.id ? book : null),
       delete: async (id, ownerId, version) => {
         if (change === '同時削除') present = false;
@@ -153,6 +154,7 @@ oracleProperty({
       return noteIds.length ? { kind: 'notes_unavailable' as const, noteIds } : null;
     }
     const books: BookRepository = {
+      resumeChapters: async () => new Map(),
       findById: async () => book,
       findByIdempotencyKey: async () => null,
       list: async () => ({ books: [], next: null }),

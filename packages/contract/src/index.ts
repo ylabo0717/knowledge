@@ -1162,6 +1162,7 @@ export const commentsSetting = z.object({ acceptsComments: z.boolean() });
 
 /** 自分のブックマークの 1 件 */
 export const bookmarkItem = z.object({
+  resumeBook: z.object({ id: z.string(), title: z.string() }).optional(),
   /** ノートのいまの見出し。一覧と同じ形 */
   note: noteSummary,
   /** 現在のバージョンの本文の書き出し。未作成や一覧の取得中に改訂されたときは null */
@@ -3811,7 +3812,7 @@ export const contract = {
         path: '/notes/{id}/bookmark',
         summary: 'ブックマークする',
         description:
-          'このノートをブックマークする。もうしていれば何もしない。ブックマークは本人だけが見る（持ち主にも数は見せない）。自分のノートもブックマークできる。このノートを読めなければ GET /notes/{id} と同じく 404',
+          'このノートをブックマークする。bookId を指定すると、読める本に収録されている場合に本も覚える。もうしていれば何もしない。ブックマークは本人だけが見る（持ち主にも数は見せない）。自分のノートもブックマークできる。このノートを読めなければ GET /notes/{id} と同じく 404',
         tags: ['notes'],
       })
       .errors({
@@ -3819,7 +3820,7 @@ export const contract = {
         FORBIDDEN: errors.FORBIDDEN,
         NOT_FOUND: errors.NOT_FOUND,
       })
-      .input(z.object({ id: z.string() }))
+      .input(z.object({ id: z.string(), bookId: z.guid().optional() }))
       .output(bookmarkState),
 
     reviewBookmark: writer
@@ -5727,7 +5728,7 @@ export const contract = {
         path: '/me/bookmarks',
         summary: '自分のブックマーク',
         description:
-          '自分がブックマークしたノートを、bookmarkedAt（ブックマークした日時）の新しい順（同じならノートの ID の大きい順）に返す。sort=updated なら更新の新しい順。savedRevision は保存時の版（記録がなければ null）、reviewedRevision は最後に見直した版（未確認なら null）、currentRevision は公開中の版。compareFrom は見直した版か保存版と差分を読めるときだけその版を返し、それ以外は null。note はいま読めるノートの見出しで、非公開にされた他人のノートとゴミ箱のノートは除く（ブックマークは残るので、公開に戻れば並ぶ）。除いた分、続きがあっても limit 件より少なく返すことがある。続きは、応答の nextCursor を cursor に付けて読む',
+          '自分がブックマークしたノートを、bookmarkedAt（ブックマークした日時）の新しい順（同じならノートの ID の大きい順）に返す。sort=updated なら更新の新しい順。resumeBook は保存時の本をいまも読めてこのノートが収録されている場合だけ返す。savedRevision は保存時の版（記録がなければ null）、reviewedRevision は最後に見直した版（未確認なら null）、currentRevision は公開中の版。compareFrom は見直した版か保存版と差分を読めるときだけその版を返し、それ以外は null。note はいま読めるノートの見出しで、非公開にされた他人のノートとゴミ箱のノートは除く（ブックマークは残るので、公開に戻れば並ぶ）。除いた分、続きがあっても limit 件より少なく返すことがある。続きは、応答の nextCursor を cursor に付けて読む',
         tags: ['me'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

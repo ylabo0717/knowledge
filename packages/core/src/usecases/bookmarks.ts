@@ -1,9 +1,16 @@
 import type { NoteSummary, Viewer } from '../domain/note.js';
-import type { BookmarkCursor, BookmarkRepository, Clock, NoteRepository } from '../ports/index.js';
+import type {
+  BookmarkCursor,
+  BookmarkRepository,
+  BookRepository,
+  Clock,
+  NoteRepository,
+} from '../ports/index.js';
 import { getNote, listNotes } from './notes.js';
 
 /** ブックマークの操作が使う接続口。ノートを読めるかとノートの見出しは、ノートのモジュールの公開している口で読む */
 export interface BookmarkDeps {
+  books: Pick<BookRepository, 'resumeChapters'>;
   bookmarks: BookmarkRepository;
   notes: NoteRepository;
   clock: Clock;
@@ -18,11 +25,16 @@ export async function setBookmark(
   viewer: Viewer,
   id: string,
   bookmarked: boolean,
+  bookId?: string,
 ): Promise<{ bookmarked: boolean } | null> {
   const note = await getNote(deps, viewer, id);
   if (note === null) return null;
   if (bookmarked) {
+    const chapter =
+      bookId &&
+      (await deps.books.resumeChapters(viewer.userId, new Map([[note.id, bookId]]))).get(note.id);
     await deps.bookmarks.add({
+      ...(chapter && { bookId: chapter.id }),
       userId: viewer.userId,
       noteId: note.id,
       at: deps.clock.now(),
@@ -50,6 +62,7 @@ export async function reviewBookmark(
 export interface BookmarkPage {
   items: {
     note: NoteSummary;
+    resumeBook?: { id: string; title: string };
     excerpt: string | null;
     bookmarkedAt: Date;
     savedRevision: number | null;
@@ -60,7 +73,7 @@ export interface BookmarkPage {
   next: BookmarkCursor | null;
 }
 
-type ListingDeps = Pick<BookmarkDeps, 'notes' | 'bookmarks'>;
+type ListingDeps = Pick<BookmarkDeps, 'notes' | 'bookmarks' | 'books'>;
 
 /** 更新順は閲覧範囲を絞ってからノートでページを切る。保存順では読めなくなったノートの分だけ件数が減る。 */
 async function rowsOf(
@@ -117,9 +130,11 @@ export async function listBookmarks(
 ): Promise<BookmarkPage> {
   const page = await rowsOf(deps, viewer, query);
   const items: BookmarkPage['items'] = [];
+  const pairs = new Map<string, string>();
   const candidates = new Map<string, number>();
   for (const { note, entry, excerpt } of page.items) {
     if (note.revision === null) continue;
+    if (entry.bookId) pairs.set(note.id, entry.bookId);
     const { savedRevision, reviewedRevision } = entry;
     const from = reviewedRevision ?? savedRevision;
     const changed = from !== null && from < note.revision;
@@ -136,8 +151,13 @@ export async function listBookmarks(
       compareFrom: changed && own ? from : null,
     });
   }
-  const shared = await deps.notes.sharedPublishedRevisions(candidates);
+  const [shared, chapters] = await Promise.all([
+    deps.notes.sharedPublishedRevisions(candidates),
+    deps.books.resumeChapters(viewer.userId, pairs),
+  ]);
   for (const item of items) {
+    const book = chapters.get(item.note.id);
+    if (book) item.resumeBook = book;
     if (shared.has(item.note.id)) item.compareFrom = candidates.get(item.note.id) ?? null;
   }
   return { items, next: page.next };

@@ -22,13 +22,14 @@ export function describeBookmarkRepository(
     it('最初の保存版と最新の確認版を別に保ち、別人や付け直しの前の確認は反映しない', async () => {
       const { repository } = await create();
       const [userId, noteId] = [uuid(), uuid()];
+      const bookId = uuid();
       const entry = { noteId, at };
-      await repository.add({ ...entry, userId, savedRevision: 2 });
+      await repository.add({ ...entry, userId, bookId, savedRevision: 2 });
       await repository.add({ ...entry, userId, savedRevision: 5 });
       expect(await repository.review(uuid(), entry, 6)).toBe(false);
       await Promise.all([8, 4, 6].map((n) => repository.review(userId, entry, n)));
       expect(await repository.findMany(userId, [noteId])).toEqual([
-        { ...entry, savedRevision: 2, reviewedRevision: 8 },
+        { ...entry, savedRevision: 2, bookId, reviewedRevision: 8 },
       ]);
       expect(await repository.review(userId, entry, 4)).toBe(false);
       await repository.remove(userId, noteId);
@@ -38,6 +39,7 @@ export function describeBookmarkRepository(
       expect(await repository.review(userId, { noteId, at: later(1) }, 9)).toBe(true);
       expect((await repository.list(userId, { limit: 1 })).items[0]).toMatchObject({
         savedRevision: null,
+        bookId: null,
         reviewedRevision: 9,
       });
     });
@@ -81,9 +83,21 @@ export function describeBookmarkRepository(
       await f.repository.add({ savedRevision: null, userId: bob, noteId: n1, at: later(3000) });
       expect(await f.repository.list(alice, { limit: 10 })).toEqual({
         items: [
-          { noteId: n3, at: later(1000), savedRevision: null, reviewedRevision: null },
-          { noteId: n2, at: later(1000), savedRevision: null, reviewedRevision: null },
-          { noteId: n1, at, savedRevision: null, reviewedRevision: null },
+          {
+            noteId: n3,
+            at: later(1000),
+            savedRevision: null,
+            bookId: null,
+            reviewedRevision: null,
+          },
+          {
+            noteId: n2,
+            at: later(1000),
+            savedRevision: null,
+            bookId: null,
+            reviewedRevision: null,
+          },
+          { noteId: n1, at, savedRevision: null, bookId: null, reviewedRevision: null },
         ],
         next: null,
       });
@@ -101,7 +115,7 @@ export function describeBookmarkRepository(
       expect(first.next).toEqual({ at: later(1000), noteId: ids[1] });
       const second = await f.repository.list(alice, { after: first.next ?? undefined, limit: 2 });
       expect(second).toEqual({
-        items: [{ noteId: ids[0], at, savedRevision: null, reviewedRevision: null }],
+        items: [{ noteId: ids[0], at, savedRevision: null, bookId: null, reviewedRevision: null }],
         next: null,
       });
     });

@@ -45,7 +45,7 @@ function setup(notes: Note[]) {
   const bookmarks: BookmarkRepository = {
     add: async (b) => {
       if (!rows.some((r) => r.userId === b.userId && r.noteId === b.noteId))
-        rows.push({ ...b, reviewedRevision: null });
+        rows.push({ ...b, bookId: b.bookId ?? null, reviewedRevision: null });
     },
     remove: async (userId, noteId) => {
       const i = rows.findIndex((r) => r.userId === userId && r.noteId === noteId);
@@ -97,7 +97,12 @@ function setup(notes: Note[]) {
   } as unknown as NoteRepository;
   let now = at;
   return {
-    deps: { bookmarks, notes: repository, clock: { now: () => now } },
+    deps: {
+      books: { resumeChapters: async () => new Map() },
+      bookmarks,
+      notes: repository,
+      clock: { now: () => now },
+    },
     rows,
     tick: () => {
       now = new Date(now.getTime() + 1000);
@@ -106,6 +111,29 @@ function setup(notes: Note[]) {
 }
 
 describe('setBookmark', () => {
+  it('元の本を読める間だけ再開できる。別の本から再送しても保存先は変わらない', async () => {
+    const s = setup([note('n-1', 'bob')]);
+    let canRead = true;
+    const books = {
+      resumeChapters: async (user: string, pairs: ReadonlyMap<string, string>) => {
+        const id = pairs.get('n-1');
+        return user === alice.userId && canRead && id
+          ? new Map([['n-1', { id, title: '実習' }]])
+          : new Map();
+      },
+    };
+    const deps = { ...s.deps, books };
+    const read = async () => (await listBookmarks(deps, alice, { limit: 10 })).items[0]?.resumeBook;
+    await setBookmark(deps, alice, 'n-1', true, 'book1');
+    await setBookmark(deps, alice, 'n-1', true, 'book2');
+    expect(await read()).toEqual({ id: 'book1', title: '実習' });
+    canRead = false;
+    expect(await read()).toBeUndefined();
+    await setBookmark(deps, alice, 'n-1', false);
+    await setBookmark(deps, alice, 'n-1', true, 'book2');
+    canRead = true;
+    expect(await read()).toBeUndefined();
+  });
   it('読めるノートは、ほかの人のものも自分のものもブックマークでき、何度送っても 1 つ', async () => {
     const s = setup([note('n-1', 'bob'), note('n-2', 'alice')]);
     expect(await setBookmark(s.deps, alice, 'n-1', true)).toEqual({ bookmarked: true });

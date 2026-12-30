@@ -1871,6 +1871,7 @@ export interface BookmarkCursor {
 
 /** 保存した版は既存データでは不明。見直しても保存版は書き換えない。 */
 export interface BookmarkEntry extends BookmarkCursor {
+  bookId: string | null;
   savedRevision: number | null;
   reviewedRevision: number | null;
 }
@@ -1881,7 +1882,9 @@ export interface BookmarkEntry extends BookmarkCursor {
  */
 export interface BookmarkRepository {
   /** userId が noteId をブックマークする。もうしていれば何もしない（付けた日時も最初のまま） */
-  add(bookmark: BookmarkCursor & { userId: string; savedRevision: number | null }): Promise<void>;
+  add(
+    bookmark: BookmarkCursor & { userId: string; bookId?: string; savedRevision: number | null },
+  ): Promise<void>;
   /** 表示したブックマークに限り、見直した版を進める。削除・付け直し・古い版なら false。 */
   review(userId: string, entry: BookmarkCursor, revision: number): Promise<boolean>;
   findMany(userId: string, noteIds: string[]): Promise<BookmarkEntry[]>;
@@ -1985,6 +1988,11 @@ export type BookUpdateResult =
  * だれが読み書きしてよいかと、ノートを入れてよいか（読めるか）は、中核が確かめてから呼ぶ
  */
 export interface BookRepository {
+  /** 保存したノートと本の組のうち、今も本に収録されていて本を読めるもの。ノート自体の閲覧可否は呼び出し側で確かめる */
+  resumeChapters(
+    viewerId: string,
+    pairs: ReadonlyMap<string, string>,
+  ): Promise<Map<string, { id: string; title: string }>>;
   /** 本を作る。idempotency の key を同じ人の本がすでに持っていれば何も書かない。同じ key の作成が同時に届いても、作るのは 1 冊だけ */
   create(book: NewBook, selection?: BookSelection): Promise<BookCreationResult>;
   /** ownerId が Idempotency-Key の key を付けて作った本を返す。なければ null */

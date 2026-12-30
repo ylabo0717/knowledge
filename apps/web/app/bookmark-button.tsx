@@ -74,6 +74,7 @@ const places = {
  * 本文の横のほかは、置く先は折り返す横並び（flex-wrap）で、結果は 1 行を使う。本文の下では、自分用であることをボタンの隣に短く出し、全文は読み上げとポインターを重ねたときに出す。カードの上では、カード全体に広げた題のリンクより上に置いて押せるようにする
  */
 export function BookmarkButton({
+  bookId,
   id,
   target,
   initial,
@@ -82,6 +83,7 @@ export function BookmarkButton({
   onPress,
 }: {
   id: string;
+  bookId?: string | undefined;
   target: { title: string; number: number };
   /** 画面を描いたときの状態。この画面でまだ押していなければこれを出す */
   initial: boolean;
@@ -108,7 +110,8 @@ export function BookmarkButton({
     try {
       const result = await bookmarkStates.send(id, !bookmarked, async (want) => {
         const { notes } = browserApi;
-        return (await (want ? notes.bookmark({ id }) : notes.unbookmark({ id }))).bookmarked;
+        return (await (want ? notes.bookmark({ id, bookId }) : notes.unbookmark({ id })))
+          .bookmarked;
       });
       // null は、同じノートをほかのボタンから送っている途中だったとき（送らなかった）
       if (result !== null)

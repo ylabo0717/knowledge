@@ -29,6 +29,7 @@ function setup() {
     return book;
   };
   const books: BookRepository = {
+    resumeChapters: async () => new Map(),
     create: async ({ title }) => ({ kind: 'created', book: confirm(bookOf(title, 1)) }),
     update: async (_, version, { title }) => ({
       kind: 'updated',

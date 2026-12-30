@@ -8,12 +8,14 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '../../components/ui/button';
 import { type BookmarkItem, browserApi } from '../../lib/api';
 import { bookmarkStates } from '../../lib/bookmark-states';
+import { bookNotePath } from '../../lib/books';
 import { revisionPagePath } from '../../lib/revision-display';
 import { newBadge, textLink } from '../styles';
 
 export function BookmarkReview({
   id,
   bookmarkedAt,
+  resumeBook,
   savedRevision,
   reviewedRevision,
   currentRevision,
@@ -47,6 +49,11 @@ export function BookmarkReview({
 
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-meta">
+      {resumeBook && (
+        <Link className={`${textLink} wrap-anywhere`} href={bookNotePath(resumeBook.id, id)}>
+          {t('resume', { title: resumeBook.title })}
+        </Link>
+      )}
       <span className="text-muted">
         {savedRevision === null ? t('unknown') : t('savedVersion', { revision: savedRevision })}
       </span>

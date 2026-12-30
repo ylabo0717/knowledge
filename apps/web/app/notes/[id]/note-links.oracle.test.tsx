@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
-import { NoteLinks } from './note-links';
+import { CopyBookPosition, NoteLinks } from './note-links';
 import { CurrentNoteNotice } from './revisions/current-note-notice';
 
 const next = { id: 'next', title: '後継資料', status: 'normal' } as const;
@@ -39,13 +39,14 @@ oracleProperty({
   id: 'note-links',
   owns: [
     'app/notes/[id]/note-links.tsx#NoteLinks',
+    'app/notes/[id]/note-links.tsx#CopyBookPosition',
     'app/notes/[id]/outdated-message.tsx#OutdatedMessage',
     'app/notes/[id]/revisions/current-note-notice.tsx#CurrentNoteNotice',
   ],
   law: {
     statement:
-      '最新のバージョンと表示中の版の全文を選んで共有できる。古い資料の後継は読める場合だけ示し、循環や探索上限なら理由を示して止め、現在のノートへ戻れる。',
-    authority: 'GitHub #358 R12・R13、#353 Q07・Q09、#357 R08 と版の全文の URL',
+      '本の位置、最新のバージョン、表示中の版の全文を選んで共有できる。古い資料の後継は読める場合だけ示し、循環や探索上限なら理由を示して止め、現在のノートへ戻れる。',
+    authority: 'GitHub #348 O12、#358 R12・R13、#353 Q07・Q09、#357 R08 と版の全文の URL',
     limits:
       '表示版1・7、コピー成功と失敗。閲覧者ごとにAPIが絞った後継を使う。実際の権限変更はブラウザーで確かめる。',
   },
@@ -58,9 +59,9 @@ oracleProperty({
     const current = `${location.origin}/notes/n`;
     const full = `${current}/revisions/${revision}?view=full`;
     return {
-      コピー: [full, current],
-      処理中: ['true', 'true'],
-      結果: [full, current].map((url) =>
+      コピー: [full, current, `${current}?book=textbook`],
+      処理中: ['true', 'true', 'true'],
+      結果: [full, current, `${current}?book=textbook`].map((url) =>
         blocked ? `コピーできませんでした ${url}` : 'リンクをコピーしました',
       ),
       現在: '/notes/n',
@@ -96,7 +97,10 @@ oracleProperty({
       await act(async () =>
         root.render(
           <WithMessages>
-            <NoteLinks id="n" revision={revision} />
+            <div>
+              <NoteLinks id="n" revision={revision} />
+            </div>
+            <CopyBookPosition bookId="textbook" id="n" />
             <CurrentNoteNotice id="n" current={status.status === null ? null : status} />
           </WithMessages>,
         ),
@@ -106,6 +110,7 @@ oracleProperty({
       for (const name of [
         `バージョン ${revision} の全文へのリンクをコピー`,
         '最新のバージョンへのリンクをコピー',
+        'この本の位置をコピー',
       ]) {
         const button = [...host.querySelectorAll('button')].find(
           (button) => button.textContent === name,
@@ -114,8 +119,8 @@ oracleProperty({
         pending.push(button?.getAttribute('aria-busy'));
         await act(async () => release());
         feedback.push(
-          host.querySelector('[role="alert"]')?.textContent ||
-            host.querySelector('span[role="status"]')?.textContent,
+          button?.parentElement?.querySelector('[role="alert"]')?.textContent ||
+            button?.parentElement?.querySelector('span[role="status"]')?.textContent,
         );
       }
       const link = (name: string) =>

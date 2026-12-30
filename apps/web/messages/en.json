@@ -362,6 +362,7 @@
     "followTag": "Following the tag “{tag}”"
   },
   "Bookmark": {
+    "resume": "Continue reading in “{title}”",
     "unknown": "Saved version unknown",
     "savedVersion": "Saved at version {revision}",
     "reviewed": "Reviewed through version {revision}",
@@ -723,6 +724,7 @@
     "noneFound": "No notes you can choose match “{q}”"
   },
   "BookNav": {
+    "copyPosition": "Copy link to this place in the book",
     "changed": "The book order has changed. Check the current contents.",
     "failed": "Could not check the book order. Try again.",
     "position": "{position} of {count}",
