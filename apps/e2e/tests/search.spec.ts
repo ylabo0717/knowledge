@@ -1,4 +1,4 @@
-import { call, published, upload, withBoss } from './awkward-data.ts';
+import { call, contentsRead, published, upload } from './awkward-data.ts';
 import { expect, test, unique } from './people.ts';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -46,7 +46,7 @@ test('同じ語を含む添付をまとめて示し、2 番目のファイルを
     title,
     markdown: files.map((file) => file.link).join('\n\n'),
   });
-  await withBoss((boss) => boss.send('attachments.read-contents'));
+  await contentsRead(writer, files);
   const main = writer.getByRole('main');
   const search = (q: string) =>
     writer.goto(

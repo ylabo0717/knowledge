@@ -168,6 +168,25 @@ async function failingWebhook(admin: Page) {
   }).toPass();
 }
 
+/**
+ * 添付の中身を読むようジョブ処理に頼み、files をすべて読み終えるまで待つ。
+ * このジョブは待っているか動いている間は次の頼みを捨てる（exclusive）。ほかのテストの回に当たると自分の添付は読まれないので、読まれるまで頼み直す
+ */
+export const contentsRead = (page: Page, files: { id: string }[]) =>
+  withBoss((boss) =>
+    expect(async () => {
+      await boss.send('attachments.read-contents');
+      for (const { id } of files) {
+        const { content } = await call<{ content: { status: string } }>(
+          page,
+          'GET',
+          `/attachments/${id}`,
+        );
+        expect(content.status).toBe('read');
+      }
+    }).toPass(),
+  );
+
 async function readableFiles(page: Page) {
   const pdf = await upload(page, `${UNBROKEN}.pdf`, 'application/pdf', PDF);
   const csv = await upload(
@@ -176,16 +195,7 @@ async function readableFiles(page: Page) {
     'text/csv',
     `item,qty\n${UNBROKEN},42\n${'Paper,1\n'.repeat(12500)}`,
   );
-  await runJob('attachments.read-contents');
-  for (const { id } of [pdf, csv])
-    await expect(async () => {
-      const { content } = await call<{ content: { status: string } }>(
-        page,
-        'GET',
-        `/attachments/${id}`,
-      );
-      expect(content.status).toBe('read');
-    }).toPass();
+  await contentsRead(page, [pdf, csv]);
   return { pdf, csv };
 }
 
