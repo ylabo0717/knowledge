@@ -31,34 +31,39 @@ describe('プラグインの定義', () => {
     expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
-  it('画面と README の入れ方が、プラグインとマーケットプレイスの名前・設定と合う', () => {
-    const { plugin: command, pluginConfigure } = mcpSetup(
-      'https://knowledge.example.com',
-      null,
-      '<token>',
-    );
-    const repository = new URL(manifest.repository).pathname.slice(1);
-    const install = `claude plugin install ${manifest.name} --marketplace ${repository} `;
-    const readme = read('plugins/knowledge/README.md');
-    const marketplace = JSON.parse(read('.claude-plugin/marketplace.json')).name;
-    expect(command).toContain(install);
-    expect(readme).toContain(install);
-    // 秘密の値は、コマンドの履歴と引数に残らないよう、あとから入力してもらう
-    const notSecret = Object.keys(manifest.userConfig).filter(
-      (key) => !manifest.userConfig[key].sensitive,
-    );
-    for (const text of [command, readme]) {
-      expect(Array.from(text.matchAll(/--config "?(\w+)=/g), ([, key]) => key)).toEqual(notSecret);
-    }
-    expect(pluginConfigure).toBe(`/plugin configure ${manifest.name}@${marketplace}`);
-    expect(readme).toContain(pluginConfigure);
-    for (const locale of ['ja', 'en']) {
-      expect(JSON.parse(read(`apps/web/messages/${locale}.json`)).McpGuide.pluginUpdate).toContain(
-        marketplace,
+  it.each(['plugins/knowledge/README.md', 'plugins/knowledge/README.en.md'])(
+    '画面と %s の入れ方が、プラグインとマーケットプレイスの名前・設定と合う',
+    (path) => {
+      const { plugin: command, pluginConfigure } = mcpSetup(
+        'https://knowledge.example.com',
+        null,
+        '<token>',
       );
-    }
-    expect(readme).toContain(marketplace);
-  });
+      const repository = new URL(manifest.repository).pathname.slice(1);
+      const install = `claude plugin install ${manifest.name} --marketplace ${repository} `;
+      const readme = read(path);
+      const marketplace = JSON.parse(read('.claude-plugin/marketplace.json')).name;
+      expect(command).toContain(install);
+      expect(readme).toContain(install);
+      // 秘密の値は、コマンドの履歴と引数に残らないよう、あとから入力してもらう
+      const notSecret = Object.keys(manifest.userConfig).filter(
+        (key) => !manifest.userConfig[key].sensitive,
+      );
+      for (const text of [command, readme]) {
+        expect(Array.from(text.matchAll(/--config "?(\w+)=/g), ([, key]) => key)).toEqual(
+          notSecret,
+        );
+      }
+      expect(pluginConfigure).toBe(`/plugin configure ${manifest.name}@${marketplace}`);
+      expect(readme).toContain(pluginConfigure);
+      for (const locale of ['ja', 'en']) {
+        expect(
+          JSON.parse(read(`apps/web/messages/${locale}.json`)).McpGuide.pluginUpdate,
+        ).toContain(marketplace);
+      }
+      expect(readme).toContain(marketplace);
+    },
+  );
 
   it('トークンは秘密の値として受け取り、Skill の文に埋め込まない', () => {
     expect(manifest.userConfig.token.sensitive).toBe(true);

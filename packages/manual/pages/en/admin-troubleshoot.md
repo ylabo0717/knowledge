@@ -25,6 +25,6 @@ The retry succeeded if **Undelivered** returns to 0 and the update stays out of 
 
 ## Troubleshooting
 
-- If **Undelivered** keeps increasing, check whether the server's background worker has stopped. See “障害を調べる” (Investigate an outage) in the Japanese deployment guide (`deploy/README.md`).
+- If **Undelivered** keeps increasing, check whether the server's background worker has stopped. See “Investigating issues” in the deployment guide (`deploy/README.en.md`).
 - If only one person can't see a note, check whether the note's visibility settings grant them access.
 - If only email delivery is failing, select **Send test email** in the [email and login settings](/help/admin-setup).

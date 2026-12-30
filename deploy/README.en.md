@@ -260,7 +260,7 @@ OUTBOUND_ALLOWED_HOSTS=search.example.com,tei.internal
 - An empty list allows all destinations. **Removing the last entry lifts all restrictions.** To block all destinations, specify a single nonexistent hostname such as `none`.
 - When handling production data, restricting to only utilized destinations is recommended.
 - Hostnames are matched during both configuration and sending. If a host is removed from `.env` (or replaced with `none` if it was the last item) and `docker compose up -d` is executed, sending to already configured destinations also stops. "Webhook" in the admin dashboard displays "Host not permitted by server settings". "Recommended" search falls back to full-text search only, with reasons logged in `worker` logs.
-- The host specified in `EMBEDDING_URL` of `.env` is permitted even if not included in the list. SMTP servers and SSO issuers configured in the admin dashboard are also excluded from restrictions.
+- The host in `EMBEDDING_URL` in `.env` is allowed even if it is missing from the list. The list never restricts SMTP servers or SSO issuers, even when you configure them in the admin dashboard.
 - Neither Webhooks nor semantic search follow redirects (3xx), treating them as failed transmissions.
 
 If Webhook destinations are not configured, change notifications are not sent. If the semantic search inference server URL is empty, body text and search terms are also not sent.
@@ -403,7 +403,7 @@ docker compose up -d
 docker compose restart caddy gotenberg otel-collector  # Reload Caddyfile and other configuration files
 ```
 
-Upon stopping, `api` waits up to approx. 1 minute for in-flight requests, and `worker` waits for 1 running job. When `migrate` updates DB, both services start with new images.
+During shutdown, `api` and `worker` each wait up to about one minute. `api` waits for in-flight requests and `worker` waits for one running job. Once `migrate` updates the database, both services start with the new images.
 
 Verify that the new version appears at the very bottom of the admin dashboard (`/admin`). Notifications of new releases are not sent from knowledge. To receive via email, select "Watch" → "Custom" → "Releases" on the GitHub repository.
 

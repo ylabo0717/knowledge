@@ -14,7 +14,7 @@ From the menu, open **Admin**, select **Global settings**, then select **SSO**.
 4. Select **Check connection** and verify that the test succeeds.
 5. Select **Save**.
 
-For Entra ID, set **Email addresses to accept** to **Also those it doesn't report on**. Configure Entra ID to send email addresses to knowledge as well. See “Entra ID の設定” (Configure Entra ID) in the Japanese deployment guide (`deploy/README.md`).
+For Entra ID, set **Email addresses to accept** to **Also those it doesn't report on**. Configure Entra ID to send email addresses to knowledge as well. See “Entra ID Settings” in the deployment guide (`deploy/README.en.md`).
 
 Don't select this option if your identity provider lets users change their own email addresses. They could enter someone else's address and log in as that person.
 
@@ -31,5 +31,5 @@ If the list of allowed email domains is empty when you save your SSO settings, u
 - If the site can't send a verification code, check the [email settings](/help/admin-setup).
 - If **Check connection** fails, read the error message. An incorrect issuer URL is a common cause.
 - If the connection succeeds but login fails, check that the redirect URI exactly matches the one you registered with the provider.
-- If you can't confirm your identity with SSO, your provider may be omitting the authentication time. See “管理者に多要素認証を求める” (Require multifactor authentication for admins) in `deploy/README.md`.
-- If no one can log in, generate a one-time login link on the server. See “メールを使わずにログインする” (Log in without email) in `deploy/README.md`.
+- If you can't confirm your identity with SSO, your provider may be omitting the authentication time. See “Requiring Multi-Factor Authentication for Administrators” in the deployment guide (`deploy/README.en.md`).
+- If no one can log in, generate a one-time login link on the server. See “Logging in Without Email” in the deployment guide (`deploy/README.en.md`).
