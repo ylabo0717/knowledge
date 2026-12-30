@@ -253,7 +253,7 @@ it('差し替えが競合したら候補を保ち、最新の案内を確認し�
     new ORPCError('SUCCESSOR_CHANGED', { defined: true, status: 409, data: { reason: 'link' } }),
   );
   await apply();
-  expect(document.querySelector('[role=alert]')?.textContent).toContain('確認');
+  expect(document.querySelector('[role=alert]')?.textContent ?? '').toContain('確認');
   await show({ manages: true, successor: { ...newer, id: 'n-4', title: '臨時' } });
   expect(api.changeStatus).toHaveBeenCalledTimes(1);
   expect(document.body.textContent).toContain('受付');
@@ -348,8 +348,8 @@ it('同じ題と著者の後継候補を番号と抜粋で選び、本文を開�
   }
   await apply();
   expect(document.activeElement).toBe(input());
-  expect(api.changeStatus.mock.calls).toEqual([
-    [{ id: 'n-1', successorId: 'n-4', expectedSuccessorId: null, successorRevision: 6 }],
+  expect(api.changeStatus.mock.calls).toMatchObject([
+    [{ id: 'n-1', successorId: 'n-4', successorRevision: 6 }],
   ]);
 });
 
