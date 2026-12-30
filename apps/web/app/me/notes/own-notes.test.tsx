@@ -288,3 +288,35 @@ it('自分の下書きは開く前に共同編集者の名前が分かる', asyn
     '佐藤さんと下書きを共有中',
   );
 });
+
+it('所有分の検索が0件のときだけ、同じ言葉で共同編集に移る。所有分がない場合も案内する', async () => {
+  const link = async (query: OwnNotesQuery) => {
+    const { list: part } = await ownNotesView(query, 'n-1');
+    const doc = await documentOf(part);
+    return [...doc.querySelectorAll('a')].find(
+      (a) => a.textContent === '同じ言葉で共同編集のノートを検索する',
+    );
+  };
+  const query: OwnNotesQuery = { state: 'private', tag: '営業', q: '見積 定例', match: 'literal' };
+  expect(await link(query)).toBeUndefined();
+  for (const count of [0, 1]) {
+    list.mockResolvedValueOnce({ notes: [], nextCursor: null, highlights: [] });
+    getCounts.mockResolvedValueOnce({ ...counts, all: 0, co_editing: count });
+    const doc = await documentOf((await ownNotesView(query)).list);
+    expect(doc.body.textContent).toContain('自分が持ち主のノートだけを検索しました');
+    expect(doc.querySelector('a[href="/help/publish"]')).not.toBeNull();
+    expect(doc.body.textContent.includes('同じ言葉で共同編集のノートを検索する')).toBe(count === 1);
+  }
+  for (const state of ['private', 'co_editing'] as const) {
+    list.mockResolvedValueOnce({ notes: [], nextCursor: null, highlights: [] });
+    getCounts.mockResolvedValueOnce({ ...counts, all: 1, co_editing: 1 });
+    const shown = await link({ ...query, state });
+    if (state === 'co_editing') expect(shown).toBeUndefined();
+    else {
+      expect(shown?.parentElement?.textContent).toContain('自分が持ち主のノート');
+      expect(decodeURIComponent(shown?.getAttribute('href') ?? '')).toBe(
+        '/me/notes/n-1?state=co_editing&q=見積+定例&match=literal',
+      );
+    }
+  }
+});

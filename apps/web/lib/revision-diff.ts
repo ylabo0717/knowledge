@@ -1,4 +1,19 @@
-import type { DiffLine } from './api';
+import { tagKey } from '@knowledge/contract';
+import type { DiffLine, Note } from './api';
+
+/** 変更履歴は表記の変更も示す。フォローから外れるのは、同じタグを残さなかったときだけ。 */
+export function losesTag(before: string[], after: string[]) {
+  const kept = new Set(after.map(tagKey));
+  return before.some((tag) => !kept.has(tagKey(tag)));
+}
+
+/** 同じ分の改訂もあるため、分までの表示に直す前の公開日時で比べる。 */
+export function republished({
+  firstPublishedAt,
+  updatedAt,
+}: Pick<Note, 'firstPublishedAt' | 'updatedAt'>) {
+  return firstPublishedAt !== updatedAt;
+}
 
 export function changedTags(before: string[], after: string[]) {
   return {

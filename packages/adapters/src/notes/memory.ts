@@ -104,6 +104,7 @@ interface NoteRow {
   ownerId: string;
   originalOwnerId: string;
   dailyDate: string | null;
+  trashedDailyDate?: string;
   /** 下書き */
   title: string;
   tags: string[];
@@ -1035,7 +1036,16 @@ export class MemoryNoteRepository implements NoteRepository {
     }
 
     // 本文は変えないので、バージョン番号・更新日時・セッション・公開中の版はそのまま
-    const { visibility, readerIds, coEditorIds, at, trash, share, lastFeedAt } = decision.change;
+    const { visibility, readerIds, coEditorIds, at, trash, share, lastFeedAt, restoreDailyDate } =
+      decision.change;
+    if (
+      restoreDailyDate &&
+      [...this.rows.values()].some(
+        (other) => other.ownerId === row.ownerId && other.dailyDate === restoreDailyDate,
+      )
+    ) {
+      return { decision: { kind: 'target_changed' }, draft: null };
+    }
     this.rows.set(id, {
       ...row,
       lastFeedAt: lastFeedAt ?? row.lastFeedAt,
@@ -1043,7 +1053,8 @@ export class MemoryNoteRepository implements NoteRepository {
       readerIds: [...readerIds],
       coEditorIds: [...coEditorIds],
       trash: trash && { ...trash },
-      dailyDate: trash ? null : row.dailyDate,
+      dailyDate: trash ? null : (restoreDailyDate ?? row.dailyDate),
+      trashedDailyDate: trash ? (row.dailyDate ?? undefined) : undefined,
       ...(share === null ? {} : this.sharePublished(row, share)),
     });
     this.recordChange(id, trash === null ? 'visibility' : 'delete', at);
@@ -1136,6 +1147,7 @@ export class MemoryNoteRepository implements NoteRepository {
         ...row,
         ownerId: toId,
         dailyDate: null,
+        trashedDailyDate: undefined,
         readerIds: row.readerIds.filter((id) => id !== toId),
         coEditorIds: row.coEditorIds.filter((id) => id !== toId),
         pinned: false,
@@ -1168,6 +1180,7 @@ export class MemoryNoteRepository implements NoteRepository {
                 coEditors: this.peopleOf(row.coEditorIds),
                 publishedRevision: row.published?.revision.number ?? null,
                 ...row.trash,
+                ...(row.trashedDailyDate && { dailyDate: row.trashedDailyDate }),
               },
             ]
           : [],
@@ -1304,6 +1317,7 @@ const forUpdate = (row: NoteRow): Omit<NoteForUpdate, 'readers' | 'coEditors'> =
     ownerId: row.ownerId,
     visibility: row.visibility,
     deletedAt: row.trash?.deletedAt ?? null,
+    dailyDate: row.trashedDailyDate ?? row.dailyDate ?? undefined,
     version: row.version,
     title: row.title,
     tags: [...row.tags],

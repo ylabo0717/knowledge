@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import {
   type ComponentPropsWithoutRef,
   type Ref,
@@ -32,6 +33,7 @@ export function BodyHtml({
   html: string;
   ref?: Ref<HTMLDivElement>;
 }) {
+  const t = useTranslations('BodyCards');
   const body = useRef<HTMLDivElement>(null);
   useImperativeHandle<HTMLDivElement | null, HTMLDivElement | null>(ref, () => body.current, []);
   const [frames, setFrames] = useState<Frame[]>([]);
@@ -40,6 +42,15 @@ export function BodyHtml({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: html は枠を探し直すきっかけで、副作用の中では DOM を読む
   useLayoutEffect(() => {
+    const diagrams = body.current?.querySelectorAll('.mermaid:has(> svg)') ?? [];
+    for (const [index, diagram] of diagrams.entries()) {
+      for (const copy of diagram.querySelectorAll(':scope > .diagram-actions > .diagram-copy')) {
+        copy.setAttribute(
+          'aria-label',
+          t('copyFigure', { number: index + 1, action: copy.textContent ?? '' }),
+        );
+      }
+    }
     const before = latest.current;
     const found = [
       ...(body.current?.querySelectorAll<HTMLElement>('.slides, .video-embed') ?? []),
@@ -56,7 +67,7 @@ export function BodyHtml({
     if (found.length === 0 && before.length === 0) return;
     latest.current = found;
     setFrames(found);
-  }, [html]);
+  }, [html, t]);
 
   return (
     <>

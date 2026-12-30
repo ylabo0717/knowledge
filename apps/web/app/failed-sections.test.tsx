@@ -922,3 +922,23 @@ it('本文を取り直したらMarkdownのリンクも表示したバージョ�
     'Markdown',
   );
 });
+
+it.each([
+  ['00:00:00', false],
+  ['00:00:47', true],
+  ['00:01:00', true],
+] as const)('投稿後の改訂は投稿と同じ分でも更新日時を示す（%s）', async (time, changed) => {
+  const updatedAt = `2026-12-01T${time}.000Z`;
+  state.api = {
+    ...healthy,
+    notes: {
+      ...healthy.notes,
+      get: async () => ({ ...shown, revision: changed ? 2 : 1, updatedAt }),
+    },
+  };
+  const page = await render(<NotePage params={params({ id: 'n-1' })} searchParams={params({})} />);
+  const dates = [...page.querySelectorAll<HTMLTimeElement>('[data-note-revision] header time')];
+  expect(dates.map((t) => t.dateTime)).toEqual(
+    changed ? [shown.firstPublishedAt, updatedAt] : [shown.firstPublishedAt],
+  );
+});
