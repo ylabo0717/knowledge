@@ -450,6 +450,77 @@ it('姓を検索すると同姓の候補から選べる。何にも一致しな�
   expect(empty.body.textContent).toContain('一致するノートはありません。');
 });
 
+it('全角数字で0件なら、絞り込みを保って半角にした件数を選ぶ前に示す', async () => {
+  const filters = {
+    match: 'all',
+    scope: 'bookmarks',
+    target: 'title',
+    sort: 'updated',
+    aiGenerated: 'hide',
+    author: 'taro',
+    tag: '料金',
+    period: '7d',
+  };
+  const requests: unknown[] = [];
+  state.api = {
+    ...healthy,
+    search: async (input: { q: string }) => {
+      requests.push(input);
+      return {
+        ...(await healthy.search()),
+        results: input.q === '162000' ? [note, { ...note, id: 'n-2' }] : [],
+      };
+    },
+  } as unknown as typeof healthy;
+  const page = await render(
+    <SearchPage searchParams={params({ ...filters, q: '１６２０００' })} />,
+  );
+  const link = page.querySelector('[aria-labelledby="search-retries"] a[href*="q=162000"]');
+  expect(link?.textContent).toBe('半角の「162000」で検索（ノート 2 件）');
+  expect(requests).toEqual([
+    { ...filters, q: '１６２０００' },
+    { ...filters, q: '162000' },
+  ]);
+  expect(page.querySelector('#search-results')?.textContent).toContain('１６２０００');
+  expect(page.body.textContent).not.toContain(note.title);
+});
+
+it('結果があるときや続きのページでは半角の件数を調べない', async () => {
+  const queries: string[] = [];
+  state.api = {
+    ...healthy,
+    search: async ({ q, cursor }: { q: string; cursor?: string }) => {
+      queries.push(q);
+      return {
+        ...(await healthy.search()),
+        highlights: [q],
+        results: cursor ? [] : [{ ...note, excerpt: q, matchedIn: 'body', coverage: 'section' }],
+      };
+    },
+  } as unknown as typeof healthy;
+  for (const input of [{ q: '１６２０００' }, { q: '１６２０００', cursor: 'next' }]) {
+    const page = await render(<SearchPage searchParams={params(input)} />);
+    expect(page.querySelector('#search-retries')).toBeNull();
+  }
+  expect(queries).toEqual(['１６２０００', '１６２０００']);
+});
+
+it('候補の件数だけ取れなくても0件と決めず、半角での再検索を残す', async () => {
+  state.api = {
+    ...healthy,
+    search: async ({ q }: { q: string }) => {
+      if (q === '162000') throw new Error('候補の検索失敗');
+      return healthy.search();
+    },
+  } as unknown as typeof healthy;
+  const page = await render(
+    <SearchPage searchParams={params({ q: '１６２０００', match: 'literal' })} />,
+  );
+  expect(
+    page.querySelector('[aria-labelledby="search-retries"] a[href*="q=162000"]')?.textContent,
+  ).toBe('半角の「162000」で検索');
+});
+
 it('検索結果を先頭ページで読み切ったときだけ総数を示す', async () => {
   const results = Array.from({ length: 7 }, (_, i) => ({
     ...note,

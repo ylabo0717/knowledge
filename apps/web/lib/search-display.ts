@@ -12,7 +12,7 @@ import {
   searchTarget,
 } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
-import type { SearchParaphrase, SearchResult } from './api';
+import type { ApiClient, SearchParaphrase, SearchResult } from './api';
 import type { ListPage } from './list-page';
 import {
   FULL_TEXT_MATCH,
@@ -265,6 +265,8 @@ export function searchOptions(
 export interface SearchRetry {
   label: string;
   path: string;
+  /** クリックする前に、条件を変えた先のノートの件数を示す提案だけに付ける。 */
+  countQuery?: SearchQuery | undefined;
 }
 
 /**
@@ -293,7 +295,7 @@ type RetryRule = (
   query: SearchQuery,
   t: SearchWords,
   hasIdentifierTerms: boolean,
-) => { label: string; change: Partial<SearchQuery> } | null;
+) => { label: string; change: Partial<SearchQuery>; count?: true } | null;
 
 /**
  * 連続一致から、語に分けて探すように変えると広くなるか。空白がなければ一致は変わらない（同じ語の繰り返しは、すべての語なら 1 語で
@@ -319,13 +321,35 @@ const amountRetry: RetryRule = ({ q }, t) => {
   return { label: t.text('retryAmount', { amount }), change: { q: amount } };
 };
 
+const widthRetry: RetryRule = ({ q }, t) => {
+  const width = usualWidth(q);
+  if (width === q) return null;
+  if (/^[0-9０-９]+$/.test(q))
+    return { label: t.text('retryDigits', { width }), change: { q: width }, count: true };
+  return { label: t.text('retryWidth', { q, width }), change: { q: width } };
+};
+
+/** 件数のために続きのページまでは読まない。添付や意味の検索が一時的に失敗した場合は件数を出さない。 */
+export function digitCount(
+  result:
+    | (Pick<
+        Awaited<ReturnType<ApiClient['search']>>,
+        'nextCursor' | 'attachmentSearch' | 'semanticReason'
+      > & { results: readonly unknown[] })
+    | null,
+  t: Words<'Search'>,
+) {
+  if (!result || result.attachmentSearch === 'failed' || result.semanticReason === 'temporary')
+    return '';
+  const count = result.results.length;
+  if (result.nextCursor === null) return t('noteTotal', { count });
+  return count ? t('noteMinimum', { count }) : '';
+}
+
 /** 言葉で探すときだけの条件（言葉・一致のしかた・期間・探すところ）を変える提案 */
 const wordRules: readonly RetryRule[] = [
   amountRetry,
-  ({ q }, t) => {
-    const width = usualWidth(q);
-    return width === q ? null : { label: t.text('retryWidth', { q, width }), change: { q: width } };
-  },
+  widthRetry,
   ({ q, match }, t) => {
     // 語はそのまま続けて含むところに一致するので、「復旧の手順」では「復旧手順」が見つからない。連続一致では、区切っても続けて探すので変わらない
     // 濁点を分けて書いた文字（NFD）でも、検索と同じ形にそろえてから助詞を見分ける
@@ -393,7 +417,7 @@ const filterRules: readonly RetryRule[] = [
 
 /**
  * 検索全体で一致がないとき（lib/list-page.ts の none）に出す提案。どれもいまの条件から 1 つだけを変え、押すまで条件は変えない。
- * 条件と、言葉に識別子の語があるか（hasIdentifierTerms）だけから決め、ほかの検索はしないので、件数も出さず、表示できないノートがあるかを提案から推し量れない。先頭から読む。
+ * 条件と、言葉に識別子の語があるか（hasIdentifierTerms）だけから決める。数字だけを半角にする場合に限り、同じ条件で件数を調べる。
  * 言葉なしで書いた人・タグで絞った一覧（searchPageStart の filtered）では、ブックマーク内・書いた人・タグ・AI 生成を除く絞り込みのいずれかを外す提案だけを出し、
  * 外すと絞り込みが残らない（言葉も絞り込みもない案内だけのページになる）ものは出さない。
  * 一致のしかたを変えないものは条件を広げるだけなので、おすすめで探していれば、変えたあともおすすめで使える
@@ -409,7 +433,13 @@ export function searchRetries(
     if (retry === null) return [];
     const changed = { ...query, ...retry.change, cursor: undefined };
     if (changed.q === '' && !changed.author && !changed.tag) return [];
-    return [{ label: retry.label, path: searchPath(changed) }];
+    return [
+      {
+        label: retry.label,
+        path: searchPath(changed),
+        countQuery: retry.count ? changed : undefined,
+      },
+    ];
   });
 }
 
