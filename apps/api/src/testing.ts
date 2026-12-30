@@ -105,3 +105,22 @@ export const png = () =>
     '図.png',
     { type: 'image/png' },
   );
+
+/** 始まった順の名前の記録。時間ではなく、いくつ目かが始まったことを待つ */
+export function startOrder() {
+  const names: string[] = [];
+  const waiting: { count: number; resolve: () => void }[] = [];
+  return {
+    names,
+    add(name: string) {
+      names.push(name);
+      for (const { count, resolve } of waiting) if (count <= names.length) resolve();
+    },
+    /** 合わせて count 個が始まるまで待つ */
+    reached: (count: number) =>
+      new Promise<void>((resolve) => {
+        if (count <= names.length) resolve();
+        else waiting.push({ count, resolve });
+      }),
+  };
+}

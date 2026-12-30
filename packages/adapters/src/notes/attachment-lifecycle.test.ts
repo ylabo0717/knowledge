@@ -14,6 +14,7 @@ import {
   trashNote,
   updateNote,
   uploadAttachment,
+  type Viewer,
 } from '@knowledge/core';
 import fc from 'fast-check';
 import { expect, it } from 'vitest';
@@ -22,6 +23,7 @@ import { MemoryCommentRepository } from '../comments/memory.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
 import { MemorySettingGroupRepository } from '../setting-groups/memory.js';
 import { MemoryObjectStorage } from '../storage/memory.js';
+import { wholeFile } from '../testing/whole-file.js';
 import { MemoryUserRepository } from '../users/memory.js';
 import { MemoryNoteRepository } from './memory.js';
 
@@ -153,8 +155,12 @@ async function setup() {
         shared ||= attached;
       } else expect(note).toBeNull();
     }
-    expect((await readAttachment(deps, owner, file))?.body).toEqual(exists ? bytes : undefined);
-    expect((await readAttachment(deps, reader, file))?.body).toEqual(shared ? bytes : undefined);
+    const read = async (viewer: Viewer) => {
+      const found = await readAttachment(deps, viewer, file);
+      return found && wholeFile(found.body);
+    };
+    expect(await read(owner)).toEqual(exists ? bytes : null);
+    expect(await read(reader)).toEqual(shared ? bytes : null);
   }
   return { deps, owner, notes, body, advanceDay, check };
 }

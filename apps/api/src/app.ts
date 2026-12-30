@@ -4,7 +4,7 @@ import { getLogger } from '@knowledge/logger';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { ORPCError, onError } from '@orpc/server';
 import { ResponseHeadersPlugin } from '@orpc/server/plugins';
-import { type Context, Hono, type MiddlewareHandler, type Next } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { getCookie } from 'hono/cookie';
 import { csrf } from 'hono/csrf';
@@ -50,7 +50,7 @@ import { storableUrl } from './storable-text.js';
 import { tagsRouter } from './tags.js';
 import { limitTokenRequests } from './token-rate-limit.js';
 import { tokensRouter } from './tokens.js';
-import { MULTIPART_OVERHEAD_BYTES, UploadTurns } from './upload-turns.js';
+import { limitUploads, MULTIPART_OVERHEAD_BYTES } from './uploads.js';
 import {
   recordStumbles,
   usageRecordSettingsRouter,
@@ -212,17 +212,13 @@ export function createApp(deps: AppDeps) {
     const maxSize = Math.max(IMAGE_MAX_BYTES, fileMaxMib * MIB) + MULTIPART_OVERHEAD_BYTES;
     return limitBody(maxSize, message, { fileMaxMib })(c, next);
   };
-  const uploadTurns = new UploadTurns();
-  const inTurn = (userId: string, c: Context, next: Next) => {
-    const length = c.req.header('content-length');
-    return uploadTurns.run(userId, length === undefined ? null : Number(length), next);
-  };
+  const uploads = limitUploads();
   // ログインなしで大きな本文を読ませないよう、一時 URL の秘密の値は本文を読む前に確かめる。
   // 手続きの照合は末尾の / を見ないので、パスの形で絞らず、この前置きの要求をすべて確かめる
   app.post(`${UPLOAD_URL_PREFIX}*`, async (c, next) => {
     const secret = uploadUrlSecret(c.req.path) ?? '';
     const viewer = await authenticateUploadSecret(deps, secret);
-    if (viewer !== null) return inTurn(viewer.userId, c, next);
+    if (viewer !== null) return uploads.enter(viewer.userId, c, next);
     const { status, message } =
       contract.attachments.uploadToUrl['~orpc'].errorMap.UPLOAD_URL_NOT_FOUND;
     return problemResponse(toProblem({ code: 'UPLOAD_URL_NOT_FOUND', status, message }));
@@ -233,7 +229,7 @@ export function createApp(deps: AppDeps) {
       authorization: c.req.header('authorization'),
       session: getCookie(c, SESSION_COOKIE),
     });
-    if (viewer !== null) return inTurn(viewer.userId, c, next);
+    if (viewer !== null) return uploads.enter(viewer.userId, c, next);
     const { message } = contract.attachments.upload['~orpc'].errorMap.UNAUTHORIZED;
     const res = problemResponse(toProblem({ code: 'UNAUTHORIZED', status: 401, message }));
     res.headers.set('www-authenticate', 'Bearer');
@@ -259,6 +255,8 @@ export function createApp(deps: AppDeps) {
       ? rejectCrossSiteForm(c, next)
       : next(),
   );
+  app.post(UPLOAD_PATH, uploads.receive);
+  app.post(`${UPLOAD_URL_PREFIX}*`, uploads.receive);
 
   // だれでも読める口なので、要求のたびに作り直さず、JSON の文字にしたものを使い回す。契約だけから作るので、動いている間は変わらない。
   // 作れなかったときは残さず、次の要求で作り直す

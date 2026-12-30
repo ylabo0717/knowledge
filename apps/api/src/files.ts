@@ -143,6 +143,6 @@ export function htmlRoute(deps: AppDeps) {
     const viewer = await fileReader(deps, c);
     const file = viewer && (await readAttachment(deps, viewer, id));
     if (file?.contentType !== HTML_CONTENT_TYPE) return notFound();
-    return htmlFrameResponse(file.body.pieces, deps.staticHtml);
+    return htmlFrameResponse(file.body, deps.staticHtml);
   });
 }

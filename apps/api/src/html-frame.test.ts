@@ -6,9 +6,16 @@ import { htmlFrameResponse } from './html-frame.js';
 
 /** 保存した HTML を、ストレージから読むのと同じ大きさに分けて渡す */
 const frameOf = (html: Uint8Array, staticOnly?: boolean) =>
-  htmlFrameResponse(async function* () {
-    for (let at = 0; at < html.length; at += PIECE_BYTES) yield html.subarray(at, at + PIECE_BYTES);
-  }, staticOnly);
+  htmlFrameResponse(
+    {
+      size: html.length,
+      pieces: async function* () {
+        for (let at = 0; at < html.length; at += PIECE_BYTES)
+          yield html.subarray(at, at + PIECE_BYTES);
+      },
+    },
+    staticOnly,
+  );
 
 describe('投稿された HTML の中のリンク', () => {
   /** 応答の HTML を開いて #link を押したあとの、リンクの target と rel */

@@ -8,10 +8,19 @@ import {
   MemoryUserRepository,
   uuidV7Ids,
 } from '@knowledge/adapters';
-import { attachmentPath, createNote, type SessionViewer, uploadAttachment } from '@knowledge/core';
-import { expect, it } from 'vitest';
+import {
+  attachmentPath,
+  createNote,
+  PIECE_BYTES,
+  type SessionViewer,
+  uploadAttachment,
+} from '@knowledge/core';
+import { setupLogger } from '@knowledge/logger';
+import { afterEach, expect, it, vi } from 'vitest';
 import { ownZip } from './own-zip.js';
 import { readZip } from './testing.js';
+
+afterEach(() => vi.restoreAllMocks());
 
 function setup() {
   const users = new MemoryUserRepository();
@@ -38,7 +47,7 @@ function setup() {
       who,
       { filename, bytes: new TextEncoder().encode(text) },
       () => 'a'.repeat(64),
-      { image: 100, file: 100, total: null },
+      { image: 100, file: 2 * PIECE_BYTES, total: null },
     );
     if (result.kind !== 'uploaded') throw new Error(result.kind);
     return attachmentPath(result.attachment);
@@ -181,4 +190,17 @@ it('同名の原稿が並んでも同梱したIDからだけ該当する README 
     expect(files.get(path)?.text).toContain(`id: "${id}"`);
     expect(files.get(path)?.text).toContain(body);
   }
+});
+
+it('大きなファイルの続きが読めなければ、書き出しを途中で止めて、理由をログに 1 回残す', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  setupLogger();
+  const { note, upload, download, deps } = setup();
+  await note(`[資料](${await upload('資料.txt', 'a'.repeat(PIECE_BYTES + 1))})`);
+  const get = deps.storage.get.bind(deps.storage);
+  vi.spyOn(deps.storage, 'get').mockImplementation((key, span) =>
+    span?.start ? Promise.reject(new Error('続きが読めない')) : get(key, span),
+  );
+  await expect(download('all')).rejects.toThrow('続きが読めない');
+  expect(error).toHaveBeenCalledTimes(1);
 });

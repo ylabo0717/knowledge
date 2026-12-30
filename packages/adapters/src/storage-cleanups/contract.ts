@@ -18,6 +18,7 @@ import { uuidV7Ids } from '../ids/uuidv7.js';
 import { MemoryNoteRepository } from '../notes/memory.js';
 import { MemorySettingGroupRepository } from '../setting-groups/memory.js';
 import { MemoryObjectStorage } from '../storage/memory.js';
+import { wholeFile } from '../testing/whole-file.js';
 import { MemoryUserRepository } from '../users/memory.js';
 
 /** 共通テストに渡すもの。create はテストごとに呼び、予約のない状態で返す */
@@ -141,7 +142,11 @@ export function describeStorageCleanupRepository(
           cleanUpStorage({ ...deps, ...overrides }),
         avatarId: async () => (await f.users.findById(userId))?.avatarId ?? null,
         stored: async (key: string) => (await storage.head(key)) !== null,
-        readAttachment: (id: string) => readAttachment(deps, viewer, id),
+        /** 添付の中身。読めなければ null */
+        readAttachment: async (id: string) => {
+          const found = await readAttachment(deps, viewer, id);
+          return found && wholeFile(found.body);
+        },
         readAvatar: () => readAvatar(deps, userId),
       };
     }
@@ -213,7 +218,7 @@ export function describeStorageCleanupRepository(
         expect(await s.stored(orphan)).toBe(false);
         s.at(120);
         expect(await s.cleanUp()).toEqual({ removed: 0, failed: [] });
-        expect(await s.readAttachment(retry.attachment.id)).toMatchObject({ body: png });
+        expect(await s.readAttachment(retry.attachment.id)).toEqual(png);
       },
     );
 
@@ -261,7 +266,7 @@ export function describeStorageCleanupRepository(
         s.at(minutes);
         expect(await s.cleanUp()).toEqual({ removed: 0, failed: [] });
       }
-      expect(await s.readAttachment(attachmentId)).toMatchObject({ body: png });
+      expect(await s.readAttachment(attachmentId)).toEqual(png);
       expect(await s.readAvatar()).toMatchObject({ kind: 'image', avatarId, body: png });
     });
 

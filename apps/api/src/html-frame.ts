@@ -1,4 +1,4 @@
-import { PIECE_BYTES } from '@knowledge/core';
+import { type FileBody, PIECE_BYTES } from '@knowledge/core';
 import { streamOf } from './stream.js';
 
 /**
@@ -107,8 +107,7 @@ const DISARMED: [RegExp | string, string][] = [
   [/<(?:set|animate)(?=[\s/>])/gi, '$& attributename=""'],
 ];
 
-/** 先頭から読み直せる HTML */
-type Pieces = () => AsyncIterable<Uint8Array>;
+type Pieces = FileBody['pieces'];
 
 const latin1 = (bytes: Uint8Array) =>
   Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1');
@@ -145,9 +144,12 @@ async function* withLinks(html: Pieces): AsyncGenerator<Uint8Array> {
 }
 
 /** スクリプトを動かし、外部へのリンクを新しいタブで開く表示 */
-const interactive = (html: Pieces) => ({
-  body: withLinks(html),
-  headers: { 'content-security-policy': INTERACTIVE_POLICY },
+const interactive = ({ size, pieces }: FileBody) => ({
+  body: withLinks(pieces),
+  headers: {
+    'content-length': `${size + Buffer.byteLength(OPEN_LINKS_IN_NEW_TAB)}`,
+    'content-security-policy': INTERACTIVE_POLICY,
+  },
 });
 
 /** スクリプトを動かさず、外から何も読み込まない表示 */
@@ -180,9 +182,9 @@ async function isUtf8(html: Pieces): Promise<boolean> {
  * 正しい UTF-8 でなければ文字コードを示さず、HTML の meta とブラウザーの判定に任せる（Shift_JIS のファイルもある）。
  * 文字コードは送る前に示すので、終わりまで 1 度読んで確かめてから、先頭から読み直して送る
  */
-export async function htmlFrameResponse(html: Pieces, staticOnly = false): Promise<Response> {
-  const { body, headers } = staticOnly ? contained(html) : interactive(html);
-  const utf8 = await isUtf8(html);
+export async function htmlFrameResponse(html: FileBody, staticOnly = false): Promise<Response> {
+  const { body, headers } = staticOnly ? contained(html.pieces) : interactive(html);
+  const utf8 = await isUtf8(html.pieces);
   return new Response(streamOf(body), {
     headers: {
       ...headers,

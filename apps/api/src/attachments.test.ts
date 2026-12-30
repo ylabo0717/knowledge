@@ -48,7 +48,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import type { AppDeps } from './context.js';
-import { seenTarget } from './testing.js';
+import { seenTarget, startOrder } from './testing.js';
 
 const now = new Date('2026-11-28T10:00:00+09:00');
 const MINUTE_MS = 60 * 1000;
@@ -620,9 +620,9 @@ describe('アップロード用の一時 URL', () => {
     }
   });
 
-  it('URL をいくつ使っても、同時に本文を読むのは、同じ人の分は 3 件、大きなファイルは 2 件まで。ほかの人は待たない', async () => {
+  it('URL をいくつ使っても、同時に受け取るのは、同じ人の分は 3 件まで。大きなファイルが途中で止まっていても、ほかの人は待たない', async () => {
     const s = setup();
-    const reading: string[] = [];
+    const reading = startOrder();
     const finish = new Map<string, () => void>();
     const settle = async () => {
       for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
@@ -633,7 +633,7 @@ describe('アップロード用の一時 URL', () => {
       const body = new ReadableStream<Uint8Array>(
         {
           async pull(controller) {
-            reading.push(name);
+            reading.add(name);
             await new Promise<void>((resolve) => finish.set(name, resolve));
             controller.close();
           },
@@ -656,16 +656,18 @@ describe('アップロード用の一時 URL', () => {
     const all = [];
     // トークンを分けても、同じ人の分として数える
     for (const name of ['a1', 'a2', 'a3', 'a4']) all.push(await send(name, alice.token(), MIB));
-    expect(reading).toEqual(['a1', 'a2', 'a3']);
+    expect(reading.names).toEqual(['a1', 'a2', 'a3']);
     const large = IMAGE_MAX_BYTES + MIB;
-    for (const name of ['b1', 'b2', 'b3']) all.push(await send(name, bob, large));
-    all.push(await send('c1', carol));
-    expect(reading.slice(3)).toEqual(['b1', 'b2', 'c1']);
+    for (const name of ['b1', 'b2', 'b3', 'b4']) all.push(await send(name, bob, large));
+    // 長さを示さないもの
+    for (const name of ['c1', 'c2', 'c3']) all.push(await send(name, carol));
+    await reading.reached(9);
+    expect(reading.names.slice(3).sort()).toEqual(['b1', 'b2', 'b3', 'c1', 'c2', 'c3']);
 
     finish.get('a1')?.();
     finish.get('b1')?.();
-    await settle();
-    expect(reading.slice(6).sort()).toEqual(['a4', 'b3']);
+    await reading.reached(11);
+    expect(reading.names.slice(9).sort()).toEqual(['a4', 'b4']);
     for (const done of finish.values()) done();
     for (const { sent } of all) expect((await sent).status).toBe(400);
   });

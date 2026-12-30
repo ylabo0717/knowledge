@@ -76,7 +76,7 @@ function fileName({ filename, contentType }: Attachment, index: number) {
   return `files/${index}-${safeName(stem) || 'file'}.${extension}`;
 }
 
-// client-zip が中断時に yield へ投げる例外と区別するため、次のファイルを読む間だけ捕捉する。
+// client-zip が中断時に yield へ投げる例外と区別するため、次のファイルか、ファイルの続きを読む間だけ捕捉する。
 async function* logReadErrors<T>(files: AsyncGenerator<T>) {
   try {
     for (;;) {
@@ -127,7 +127,7 @@ async function* entries(deps: Deps, viewer: Viewer, notes: AsyncIterable<NoteDra
           countEntry();
           yield {
             name: folder + path,
-            input: file.body.pieces(),
+            input: logReadErrors(file.body.pieces()),
             lastModified: new TokyoClock(file.attachment.createdAt),
           };
         }

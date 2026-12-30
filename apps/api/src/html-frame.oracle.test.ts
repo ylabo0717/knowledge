@@ -23,12 +23,17 @@ type Shown = Awaited<ReturnType<typeof shown>>;
 
 async function shown(html: Buffer, cuts: readonly number[], staticOnly: boolean) {
   const edges = [0, ...cuts, html.length];
-  const res = await htmlFrameResponse(async function* () {
+  const pieces = async function* () {
     for (const [i, end] of edges.slice(1).entries()) yield html.subarray(edges[i], end);
-  }, staticOnly);
+  };
+  const res = await htmlFrameResponse({ size: html.length, pieces }, staticOnly);
+  const body = Buffer.from(await res.arrayBuffer()).toString('latin1');
+  const length = res.headers.get('content-length');
   return {
     type: res.headers.get('content-type'),
-    body: Buffer.from(await res.arrayBuffer()).toString('latin1'),
+    // スクリプトを止める表示の長さは、読み替えるまで分からないので示さない
+    length: length === null ? null : Number(length) - body.length,
+    body,
   };
 }
 
@@ -68,7 +73,12 @@ oracleProperty({
         (name === 'スクリプト') !== seen.body.includes('<p style='));
     return (
       differs('応答', '分け方で変わらない', seen, expected) ??
-      differs('応答', '打ち消しと文字コード', { type: seen.type, wrong }, { type, wrong: false }) ??
+      differs(
+        '応答',
+        '打ち消しと文字コード',
+        { type: seen.type, length: seen.length, wrong },
+        { type, length: staticOnly ? null : 0, wrong: false },
+      ) ??
       differs(
         '応答',
         '中身を残す',
@@ -87,7 +97,7 @@ oracleProperty({
         ...(whole ? [whole] : []),
         {
           checkpoint: '応答',
-          value: { type: 'text/html; charset=utf-8', body: 'a<link rel="x">b' },
+          value: { type: 'text/html; charset=utf-8', length: null, body: 'a<link rel="x">b' },
         },
       ],
     },
