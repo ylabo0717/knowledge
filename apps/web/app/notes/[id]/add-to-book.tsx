@@ -1,6 +1,7 @@
 'use client';
 
 import { BOOK_NOTES_MAX } from '@knowledge/contract';
+import { ORPCError } from '@orpc/client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -191,6 +192,8 @@ function BookChoice({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const router = useRouter();
+  const [unavailable, setUnavailable] = useState(false);
   const [heading, setHeading] = useState<string>();
   async function toggle() {
     setPending(true);
@@ -214,6 +217,11 @@ function BookChoice({
       setIncluded(!included);
       onSaved();
     } catch (e) {
+      if (e instanceof ORPCError && e.code === 'BOOK_NOTES_UNAVAILABLE') {
+        setHeading(undefined);
+        setUnavailable(true);
+        return;
+      }
       setError(errorMessage(e, t(included ? 'removeFailed' : 'failed')));
     } finally {
       setPending(false);
@@ -235,7 +243,7 @@ function BookChoice({
             size="small"
             pressed={included}
             onPressedChange={toggle}
-            disabled={pending}
+            disabled={pending || unavailable}
             aria-label={
               heading
                 ? t('confirmHeading', { title: book.title, heading })
@@ -252,6 +260,12 @@ function BookChoice({
           </Toggle>
         </span>
       </div>
+      {unavailable && (
+        <>
+          <Failure className="m-0 text-meta">{t('unavailable')}</Failure>
+          <DialogClose onClick={() => router.refresh()}>{t('reload')}</DialogClose>
+        </>
+      )}
       {heading && (
         <p className="m-0 text-meta wrap-anywhere" role="status">
           {t('heading', { heading })}

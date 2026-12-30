@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { ORPCError } from '@orpc/client';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -11,6 +12,7 @@ const api = vi.hoisted(() => ({
   books: [] as { id: string; title: string; version: number; noteIds: string[] }[],
   heading: false,
   lost: false,
+  revised: false,
   /** 一覧の応答を待たせるもの */
   wait: null as Promise<void> | null,
   /** 書き換えを待たせるもの */
@@ -48,6 +50,12 @@ vi.mock('../../../lib/api', () => ({
         body: { noteIds?: string[]; outline?: { kind: string; id?: string; revision?: number }[] };
       }) => {
         await api.saving;
+        if (api.revised)
+          throw new ORPCError('BOOK_NOTES_UNAVAILABLE', {
+            defined: true,
+            status: 422,
+            data: { noteIds: ['n-1'] },
+          });
         if (api.lost) throw new TypeError('Failed to fetch');
         const book = api.books.find((b) => b.id === params.id);
         if (!book || headers['if-match'] !== String(book.version)) throw new Error('版が違う');
@@ -77,6 +85,7 @@ beforeEach(async () => {
   Object.assign(api, {
     heading: false,
     lost: false,
+    revised: false,
     wait: null,
     saving: null,
     books: [
@@ -196,4 +205,18 @@ it('公開本の末尾にある見出しを確認するまでは追加しない'
   await press('検索の本');
   expect(api.books[0]?.noteIds).toEqual(['n-2', 'n-1']);
   api.heading = false;
+});
+
+it('見出しの確認後に改訂されたら、追加せず本文を読み込み直せる', async () => {
+  api.heading = true;
+  await press('本に入れる');
+  await press('検索の本');
+  api.revised = true;
+  await press('検索の本');
+  expect(dialog()?.textContent).not.toContain('次回未確定');
+  expect(dialog()?.textContent).toContain('追加していません');
+  await press('ノートを読み込み直す');
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(dialog()).toBeNull();
+  expect(api.books[0]?.version).toBe(1);
 });

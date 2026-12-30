@@ -90,24 +90,50 @@ async function findKeyed(db: Db | Tx, ownerId: string, key: string): Promise<Key
   return { fingerprint, book: toBook(book) };
 }
 
-// 公開と同じノート行を順にロックし、待っている間に確定した改訂も次の読み取りで捉える。
-async function unavailable(tx: Tx, selection?: BookSelection) {
-  if (!selection?.revisions.size) return [];
-  const { notes, noteRevisions } = schema;
-  const ids = [...selection.revisions.keys()];
-  await tx
-    .select({ id: notes.id })
-    .from(notes)
-    .where(inArray(notes.id, ids))
-    .orderBy(asc(notes.id))
-    .for('share');
-  const current = await tx
-    .select({ id: notes.id, revision: noteRevisions.number })
-    .from(notes)
-    .innerJoin(noteRevisions, eq(notes.publishedRevisionId, noteRevisions.id))
-    .where(and(inArray(notes.id, ids), listedFor(selection.viewerId)));
-  const versions = new Map(current.map((row) => [row.id, row.revision]));
-  return ids.filter((id) => versions.get(id) !== selection.revisions.get(id));
+class UnavailableNotes extends Error {
+  constructor(readonly noteIds: string[]) {
+    super('選んだ版を利用できません');
+  }
+}
+
+/**
+ * 行のロックは引き継ぎ（transferNotes）と同じくノートから本の順に取る。
+ * 同じ鍵の本や更新の競合を先に判定し、書き込んだ場合だけ章を照合して、選んだ版が使えなければ本ごと戻す。
+ */
+async function save<T extends BookCreationResult | BookUpdateResult>(
+  db: Db,
+  selection: BookSelection | undefined,
+  write: (tx: Tx) => Promise<T>,
+): Promise<T | { kind: 'notes_unavailable'; noteIds: string[] }> {
+  try {
+    return await db.transaction(async (tx) => {
+      if (!selection?.revisions.size) return write(tx);
+      const { notes, noteRevisions } = schema;
+      const ids = [...selection.revisions.keys()];
+      await tx
+        .select({ id: notes.id })
+        .from(notes)
+        .where(inArray(notes.id, ids))
+        .orderBy(asc(notes.id))
+        .for('share');
+      const result = await write(tx);
+      if (result.kind !== 'created' && result.kind !== 'updated') return result;
+      // ロックを待つ間に確定した改訂は、新しい読み取りで捉える。
+      const current = await tx
+        .select({ id: notes.id, revision: noteRevisions.number })
+        .from(notes)
+        .innerJoin(noteRevisions, eq(notes.publishedRevisionId, noteRevisions.id))
+        .where(and(inArray(notes.id, ids), listedFor(selection.viewerId)));
+      const versions = new Map(current.map((row) => [row.id, row.revision]));
+      const unavailable = ids.filter((id) => versions.get(id) !== selection.revisions.get(id));
+      if (unavailable.length) throw new UnavailableNotes(unavailable);
+      return result;
+    });
+  } catch (error) {
+    if (error instanceof UnavailableNotes)
+      return { kind: 'notes_unavailable', noteIds: error.noteIds };
+    throw error;
+  }
 }
 
 /** 本。本のモジュールが持つテーブル（books・book_notes・book_headings）だけを書く */
@@ -118,9 +144,7 @@ export class PostgresBookRepository implements BookRepository {
     { outline, at, idempotency, ...book }: NewBook,
     selection?: BookSelection,
   ): Promise<BookCreationResult> {
-    return this.db.transaction(async (tx): Promise<BookCreationResult> => {
-      const noteIds = await unavailable(tx, selection);
-      if (noteIds.length) return { kind: 'notes_unavailable', noteIds };
+    return save(this.db, selection, async (tx): Promise<BookCreationResult> => {
       // 同じ人の同じ key の行があれば入れない。書いている途中のトランザクションがあれば、終わるのを待ってから決める
       const inserted = await tx
         .insert(books)
@@ -204,9 +228,7 @@ export class PostgresBookRepository implements BookRepository {
     at: Date,
     selection?: BookSelection,
   ): Promise<BookUpdateResult> {
-    return this.db.transaction(async (tx): Promise<BookUpdateResult> => {
-      const noteIds = await unavailable(tx, selection);
-      if (noteIds.length) return { kind: 'notes_unavailable', noteIds };
+    return save(this.db, selection, async (tx): Promise<BookUpdateResult> => {
       const updated = await tx
         .update(books)
         .set({ ...content, version: version + 1, updatedAt: at })

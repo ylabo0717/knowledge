@@ -703,6 +703,8 @@
     "failed": "Couldn't load the books with this note."
   },
   "AddToBook": {
+    "unavailable": "The note has changed or is no longer available. It was not added. Reload the note and check its contents.",
+    "reload": "Reload note",
     "heading": "This note will go at the end under “{heading}”. Anyone who can read the note will also see the heading.",
     "confirmHeading": "Add under “{heading}” in “{title}”",
     "confirm": "Add note",

@@ -30,7 +30,7 @@ test('本を選ぶ間に公開されたら、開き直して選ぶまで目次�
 });
 
 test('末尾の見出しの下に入れる前に読者への表示を確認する', async ({ writer, reader }) => {
-  const note = await published(writer, { title: '教材', markdown: '内容' });
+  const note = await published(reader, { title: '教材', markdown: '内容' });
   const { id } = await call<{ id: string }>(writer, 'POST', '/books', {
     data: {
       title: '講義',
@@ -47,6 +47,24 @@ test('末尾の見出しの下に入れる前に読者への表示を確認す�
   await dialog.getByRole('button', { name: '「講義」に入れる' }).click();
   await expect(dialog.getByRole('status').filter({ hasText: '未確定の予定' })).toBeVisible();
   expect(await headings()).toEqual([]);
+  // 追加を確定する前に別の人が改訂したら、変更後の本文を読むまで目次に入れない。
+  const path = `/notes/${note}`;
+  const draft = await call<{ version: number }>(reader, 'GET', `${path}/draft`);
+  const changed = await call<{ version: number }>(reader, 'PATCH', path, {
+    data: { markdown: '改訂した教材です。' },
+    headers: { 'If-Match': String(draft.version) },
+  });
+  await call(reader, 'POST', `${path}/publish`, {
+    data: { visibility: 'public', publishedRevision: 1 },
+    headers: { 'If-Match': String(changed.version) },
+  });
+  await dialog.getByRole('button', { name: '「講義」の「未確定の予定」の下に追加する' }).click();
+  await expect(dialog.getByText(/追加していません/)).toBeVisible();
+  expect(await headings()).toEqual([]);
+  await dialog.getByRole('button', { name: 'ノートを読み込み直す' }).click();
+  await expect(writer.getByText('改訂した教材です。', { exact: true })).toBeVisible();
+  await writer.getByRole('button', { name: '本に入れる', exact: true }).click();
+  await dialog.getByRole('button', { name: '「講義」に入れる' }).click();
   await dialog.getByRole('button', { name: '「講義」の「未確定の予定」の下に追加する' }).click();
   await expect(dialog.getByRole('button', { name: '「講義」に入っています' })).toBeVisible();
   expect(await headings()).toEqual([{ title: '未確定の予定', noteId: note }]);
