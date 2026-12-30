@@ -180,6 +180,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
   'PUT /notes/{id}/co-editors/{handle}': {},
   'POST /notes/{id}/takeover': {},
   'PUT /notes/{id}/accepts-comments': { acceptsComments: false },
+  'PUT /notes/{id}/bookmark': { bookId: '00000000-0000-4000-8000-000000000001' },
   'PUT /notes/{id}/bookmark/review': { revision: 1, bookmarkedAt: '2026-12-15T01:00:00Z' },
   'PUT /notes/{id}/status': { status: 'outdated' },
   'POST /notes/{id}/restore': {},

@@ -22,12 +22,14 @@ import { NoteLinks } from './note-links';
  * できなかったわけは近くに重なって浮かぶので、後に押したほうの 1 つだけを出す
  */
 export function SideReactions({
+  bookId,
   id,
   revision,
   target,
   bookmarked,
 }: {
   id: string;
+  bookId?: string | undefined;
   revision: number;
   target: { title: string; number: number };
   bookmarked: boolean;
@@ -49,6 +51,7 @@ export function SideReactions({
         <CommentJump onJump={() => setLast(undefined)} />
         <div className="lg:relative">
           <BookmarkButton
+            bookId={bookId}
             id={id}
             target={target}
             initial={bookmarked}

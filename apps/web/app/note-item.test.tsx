@@ -7,6 +7,10 @@ import { WithMessages } from '../i18n/testing';
 import type { NoteSummary } from '../lib/api';
 import { NoteItem } from './note-item';
 
+const save = vi.hoisted(() => vi.fn(async () => ({ bookmarked: true })));
+vi.mock('../lib/api', () => ({
+  browserApi: { notes: { bookmark: save, unbookmark: async () => ({ bookmarked: false }) } },
+}));
 vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({}) }));
 
 const noteOf = (overrides: Partial<NoteSummary> = {}): NoteSummary => ({
@@ -60,6 +64,17 @@ const commentsLink = () => {
   for (const hidden of spoken.querySelectorAll('[aria-hidden]')) hidden.remove();
   return { href: link.getAttribute('href'), name: spoken.textContent };
 };
+
+it('同じカードで付け直しても本の位置を送り、題からは単体を開ける', async () => {
+  await show(noteOf({ id: 'spring' }), { bookmarked: true, bookmarkBookId: 'course' });
+  const button = document.querySelector<HTMLButtonElement>('button[aria-label^="ブックマーク"]');
+  expect(button?.getAttribute('aria-pressed')).toBe('true');
+  await act(async () => button?.click());
+  expect(button?.getAttribute('aria-pressed')).toBe('false');
+  await act(async () => button?.click());
+  expect(save).toHaveBeenCalledWith({ id: 'spring', bookId: 'course' });
+  expect(document.querySelector('a')?.getAttribute('href')).toBe('/notes/spring');
+});
 
 describe('カードのコメントの数', () => {
   it.each([

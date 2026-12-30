@@ -246,6 +246,21 @@ it('更新順の一覧は自分のブックマークと著者で絞ってから�
 });
 
 describe('PUT / DELETE /notes/{id}/bookmark', () => {
+  it('本のIDの形式を確かめ、存在しない本を指定してもノート単体だけを保存する', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const id = await s.createPublished(alice);
+    const save = (bookId: string) => s.send('PUT', `/notes/${id}/bookmark`, alice, { bookId });
+    expect((await save('unknown')).status).toBe(400);
+    expect(await s.bookmarkedOf(id, alice)).toBe(false);
+    expect(await (await save(crypto.randomUUID())).json()).toEqual({ bookmarked: true });
+    const page = (await (await s.send('GET', '/me/bookmarks', alice)).json()) as {
+      items: unknown[];
+    };
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).not.toHaveProperty('resumeBook');
+    expect(page.items[0]).not.toHaveProperty('bookId');
+  });
   it('ほかの人のノートも自分のノートもブックマークでき、何度送っても同じ。GET /notes/{id} の bookmarked に出る', async () => {
     const s = setup();
     const alice = s.user('alice').token();

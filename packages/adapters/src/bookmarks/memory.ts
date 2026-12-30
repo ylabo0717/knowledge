@@ -6,7 +6,7 @@ export class MemoryBookmarkRepository implements BookmarkRepository {
 
   async add(bookmark: Parameters<BookmarkRepository['add']>[0]): Promise<void> {
     if (this.rows.some((r) => r.userId === bookmark.userId && r.noteId === bookmark.noteId)) return;
-    this.rows.push({ ...bookmark, reviewedRevision: null });
+    this.rows.push({ ...bookmark, bookId: bookmark.bookId ?? null, reviewedRevision: null });
   }
 
   async review(userId: string, entry: BookmarkCursor, revision: number) {

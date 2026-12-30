@@ -50,9 +50,16 @@ const ME = me.parse({
 });
 const asksWho = (input: Request) => new URL(input.url).pathname.endsWith('/me');
 
-const pageOf = (userId: string, note: NoteDraft | null = null) => (
+const pageOf = (userId: string, note: NoteDraft | null = null, dailyDate?: string) => (
   <WithMessages>
-    <NoteEditor note={note} title="" editorMode="live" fileMaxMib={100} userId={userId} />
+    <NoteEditor
+      note={note}
+      title=""
+      editorMode="live"
+      fileMaxMib={100}
+      userId={userId}
+      {...(dailyDate ? { dailyDate } : {})}
+    />
   </WithMessages>
 );
 const page = pageOf(ME.id);
@@ -144,6 +151,26 @@ it('公開中のバージョンから変えていなければ、公開の状態�
   await start();
   await act(async () => root.render(pageOf(ME.id, note)));
   expect(container.textContent?.match(/確定済み|公開済み|公開中/g)).toEqual(['確定済み']);
+});
+
+it('日付をまたいだ空のメモでは開いた日付を選んで確認を閉じられる', async () => {
+  vi.setSystemTime('2026-12-21T14:59:00Z');
+  try {
+    await start();
+    await act(async () => root.render(pageOf(ME.id, null, '2026-12-21')));
+    const choice = () => button('2026-12-21 のメモに書く');
+    expect(choice()).toBeUndefined();
+    vi.setSystemTime('2026-12-21T15:00:00Z');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const previous = choice();
+    expect(previous, '開いた日のメモを選ぶボタン').toBeDefined();
+    await act(async () => previous?.click());
+    expect(choice()).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 describe('新しいノートの書く画面を PC で開いたとき', () => {

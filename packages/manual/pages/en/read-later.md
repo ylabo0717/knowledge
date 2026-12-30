@@ -25,6 +25,8 @@ A note disappears from your list if its sharing settings change and you lose acc
 
 You can distinguish notes with the same title by their numbers and the opening text. If no excerpt is available, check the note number.
 
+When you bookmark a note from a book, select “Continue reading” with the book title in your bookmarks. This link appears while you can read both and the book still contains the note. Select the note title to open the note on its own. If you remove and immediately restore a bookmark on the same card, you can still resume from the same book.
+
 ## Check changes since you bookmarked a note
 
 The bookmark list shows the version available when you saved a note. When the note changes, look for “Updated” and compare it with the version you saved or last reviewed. If you cannot read the earlier version, open the title to check the current note.

@@ -44,6 +44,7 @@ oracleProperty({
         ...(item.reviewed ? [`バージョン ${item.reviewed} まで見直し済み`] : []),
         ...(item.changed ? ['更新あり（バージョン 5）'] : []),
       ],
+      resume: item.saved ? [`/notes/${id}?book=course`, '「新学期」で続きを読む'] : null,
       link: item.from
         ? [`/notes/${id}/revisions/5?from=${item.from}`, `${item.from} から 5 への変更を見る`]
         : null,
@@ -79,6 +80,7 @@ oracleProperty({
             <BookmarkReview
               id={id}
               bookmarkedAt={bookmarkedAt}
+              {...(item.saved && { resumeBook: { title: '新学期', id: 'course' } })}
               currentRevision={5}
               savedRevision={item.saved}
               reviewedRevision={item.reviewed}
@@ -87,7 +89,8 @@ oracleProperty({
           </WithMessages>,
         ),
       );
-      const anchor = document.querySelector('a');
+      const anchor = document.querySelector('a[href*="/revisions/"]');
+      const resume = document.querySelector('a[href*="?book="]');
       const labels = [...document.querySelectorAll('div > span')].map((s) => s.textContent);
       const button = document.querySelector('button');
       if (action === '解除') {
@@ -108,6 +111,7 @@ oracleProperty({
       } else await act(async () => button?.click());
       observe('カード', {
         labels,
+        resume: resume ? [resume.getAttribute('href'), resume.textContent] : null,
         link: anchor ? [anchor.getAttribute('href'), anchor.textContent] : null,
         button: button?.textContent ?? null,
         request: api.reviewBookmark.mock.calls,

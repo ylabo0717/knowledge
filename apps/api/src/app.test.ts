@@ -186,6 +186,7 @@ describe('API', () => {
       removeAll: untouched,
     },
     books: {
+      resumeChapters: untouched,
       create: untouched,
       findByIdempotencyKey: untouched,
       findById: untouched,

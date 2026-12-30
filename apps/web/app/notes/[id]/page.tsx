@@ -70,6 +70,7 @@ import { HoldingBooks } from './holding-books';
 import { LikeButton, LikeScope } from './like-button';
 import { MuteNoteButton } from './mute-note-button';
 import { NoteAuthor, NoteByline } from './note-author';
+import { CopyBookPosition } from './note-links';
 import { MissingSection, NoteToc } from './note-toc';
 import { OutdatedButton } from './outdated-button';
 import { OutdatedNotice } from './outdated-notice';
@@ -316,7 +317,12 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
       {/* 記事だけを白い面に載せ、コメントとこのノートへのリンクは、その下の地に置く。面の下端に余白が重ならないよう、本文の下の部品は上だけ間隔を空ける */}
       <div className="surface" data-note-revision={note.revision}>
         <RemovedChapter book={opened} current={book} />
-        {book && <BookStrip book={book} />}
+        {book && (
+          <>
+            <BookStrip book={book} />
+            <CopyBookPosition bookId={book.id} id={note.id} />
+          </>
+        )}
         {/* 題の周り（題・書いた人・操作・タグ）は、下の線で本文と分ける */}
         <header className="mb-8 border-b border-b-border pb-6">
           {/* 絵文字を題の上に大きく出し、題・情報の行と一緒に真ん中にそろえる。付けていなければ一覧のカードと同じ既定の絵文字。
@@ -471,6 +477,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           hint={likeHint(note.author, note.permissions.manage, tHints)}
         >
           <SideReactions
+            bookId={book?.id}
             revision={note.revision}
             id={note.id}
             target={target}
@@ -549,6 +556,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
               </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <BookmarkButton
+                  bookId={book?.id}
                   id={note.id}
                   target={target}
                   initial={note.bookmarked}

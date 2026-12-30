@@ -313,6 +313,7 @@ it('所有分の検索が0件のときだけ、同じ言葉で共同編集に移
     const shown = await link({ ...query, state });
     if (state === 'co_editing') expect(shown).toBeUndefined();
     else {
+      expect(shown, '共同編集のノートを検索するリンク').toBeDefined();
       expect(shown?.parentElement?.textContent).toContain('自分が持ち主のノート');
       expect(decodeURIComponent(shown?.getAttribute('href') ?? '')).toBe(
         '/me/notes/n-1?state=co_editing&q=見積+定例&match=literal',
