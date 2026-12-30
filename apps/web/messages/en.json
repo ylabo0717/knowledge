@@ -2082,6 +2082,7 @@
     "myTags": "My tags",
     "write": "Write",
     "empty": "No notes yet. Only you and the co-editors you add can read your drafts. See <a>Help</a> to learn how to write a note.",
+    "noOwnMatch": "No notes you own match these filters. <a>Search notes you co-edit for the same words</a>",
     "noMatch": "No matching notes.",
     "next": "Next",
     "otherTags": "{otherTags, plural, one {# more tag} other {# more tags}}",

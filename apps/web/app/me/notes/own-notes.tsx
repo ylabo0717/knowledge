@@ -13,6 +13,7 @@ import { guidePath } from '../../../lib/help';
 import { refusedText } from '../../../lib/note-display';
 import { readBy } from '../../../lib/note-reach';
 import {
+  coEditorSearch,
   groupByUpdated,
   type OwnNotesQuery,
   openTasksPath,
@@ -160,6 +161,7 @@ export async function ownNotesView(
     return { search, filters, list };
   }
   const { notes, nextCursor, highlights } = listed;
+  const sharedSearch = notes.length === 0 ? coEditorSearch(query) : null;
   // 件数を取れなければ、絞り込んでいない一覧が空かで決める
   const wroteNothing =
     counts === null
@@ -184,15 +186,23 @@ export async function ownNotesView(
       )}
       {notes.length === 0 ? (
         <EmptyState action={{ href: '/notes/new', icon: <PenIcon />, label: t('write') }}>
-          {wroteNothing
-            ? t.rich('empty', {
+          {sharedSearch !== null
+            ? t.rich('noOwnMatch', {
                 a: (text) => (
-                  <Link href={guidePath('publish')} className={textLink}>
+                  <ListLink className={textLink} href={sharedSearch}>
                     {text}
-                  </Link>
+                  </ListLink>
                 ),
               })
-            : t('noMatch')}
+            : wroteNothing
+              ? t.rich('empty', {
+                  a: (text) => (
+                    <Link href={guidePath('publish')} className={textLink}>
+                      {text}
+                    </Link>
+                  ),
+                })
+              : t('noMatch')}
         </EmptyState>
       ) : (
         groupByUpdated(notes, now).map((group) => (
