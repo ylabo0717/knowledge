@@ -63,8 +63,8 @@ describe('sectionData', () => {
   };
 
   it('取れれば中身を返す', async () => {
-    const shown = await comments(() => Response.json({ comments: [], commentVersion: 'empty' }));
-    expect(shown).toEqual({ comments: [], commentVersion: 'empty' });
+    const page = { comments: [], nextCursor: null, commentCount: 0, commentVersion: 'empty' };
+    expect(await comments(() => Response.json(page))).toEqual(page);
   });
 
   it('API の不調（500）や通信の失敗では投げずに null を返し、その欄だけを読み込み直させる', async () => {
