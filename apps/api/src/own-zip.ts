@@ -10,7 +10,7 @@ import {
 import { getLogger } from '@knowledge/logger';
 import { makeZip } from 'client-zip';
 import type { AppDeps } from './context.js';
-import { MAX_FILES, TokyoClock } from './zip-utils.js';
+import { MAX_FILES, noteIndex, TokyoClock } from './zip-utils.js';
 
 type Deps = Pick<
   AppDeps,
@@ -166,10 +166,4 @@ async function* entries(deps: Deps, viewer: Viewer, notes: AsyncIterable<NoteDra
   const index = noteIndex(documents, count);
   if (index !== null)
     yield { name: 'index.md', lastModified: new TokyoClock(deps.clock.now()), input: index };
-}
-
-// 原稿の読み直しや同名の推測をせず、実際に書き出した ID と相対パスだけを残す。上限ちょうどなら原稿と添付を優先する。
-export function noteIndex(documents: readonly { id: string; path: string }[], count: number) {
-  if (documents.length < 2 || count >= MAX_FILES) return null;
-  return documents.map(({ id, path }) => `- \`/notes/${id}\` [${path}](./${path})`).join('\n');
 }

@@ -1,10 +1,9 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { noteIndex } from './own-zip.js';
-import { MAX_FILES } from './zip-utils.js';
+import { MAX_FILES, noteIndex } from './zip-utils.js';
 
 oracleProperty({
   id: 'zip-note-index',
-  owns: ['src/own-zip.ts#noteIndex'],
+  owns: ['src/zip-utils.ts#noteIndex'],
   law: {
     statement: '2件以上の同梱原稿は、ファイル数に空きがあれば、IDと実際の展開先が1対1になる。',
     authority: '#351 P18',
