@@ -44,17 +44,20 @@ it('再順位付け用に4位以降も残し、採点は上位3件に限る', ({
   const dir = mkdtempSync(join(tmpdir(), 'rank-'));
   onTestFinished(() => rmSync(dir, { recursive: true }));
   const file = join(dir, 'out.json');
-  const extended = {
-    ...input,
-    documents: [...input.documents, { id: 'd', title: 'FAQ', text: '追加' }],
-  };
-  const save = (last: string) =>
-    writeRun(extended, file, 'memory', 'hybrid', {}, new Map([['1', ['c', 'b', 'a', last]]]), true);
-  save('d');
+  const documents = Array.from({ length: 21 }, (_, i) => ({
+    id: String.fromCharCode(97 + i),
+    title: 'FAQ',
+    text: String(i),
+  }));
+  const ids = documents.map(({ id }) => id);
+  const save = (top: string[]) =>
+    writeRun({ ...input, documents }, file, 'memory', 'hybrid', {}, new Map([['1', top]]), true);
+  save(ids.slice(0, 20));
   expect(JSON.parse(readFileSync(file, 'utf8')).rows[0]).toMatchObject({
-    top: ['c', 'b', 'a'],
-    candidates: ['c', 'b', 'a', 'd'],
+    top: ['a', 'b', 'c'],
+    candidates: ids.slice(0, 20),
   });
-  expect(() => save('x')).toThrow();
-  expect(() => save('c')).toThrow();
+  expect(() => save(ids)).toThrow();
+  expect(() => save(['a', 'b', 'c', 'x'])).toThrow();
+  expect(() => save(['a', 'b', 'c', 'c'])).toThrow();
 });

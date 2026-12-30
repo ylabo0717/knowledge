@@ -52,10 +52,17 @@ class RerankTest(unittest.TestCase):
         self.assertIsNone(scores)
         self.assertEqual(rank(ids, scores, 10), [0, 1, 2])
 
-    def test_extra_candidates_are_rejected_before_scoring(self):
+    def test_candidate_limit_and_invalid_ids(self):
+        known = [str(i) for i in range(21)]
         data = {"queries": [{"id": "1", "text": "q"}],
-                "documents": [{"id": "a", "title": "", "text": "test"}]}
-        for ids in [["a", "a"], ["unknown"], ["a"] * 21]:
+                "documents": [{"id": x, "title": "", "text": x} for x in known]}
+
+        def run(ids, score):
             row = {"id": "1", "top": ids[:3], "candidates": ids}
+            return evaluate(data, {"rows": [row], "settings": {}}, score)
+
+        results, _, _ = run(known[:20], lambda _, docs: [int(x) for x in docs])
+        self.assertEqual(results[20]["rows"][0]["top"], ["19", "18", "17"])
+        for ids in [["0", "0"], ["unknown"], known]:
             with self.assertRaises(ValueError):
-                evaluate(data, {"rows": [row]}, self.fail)
+                run(ids, lambda *_: self.fail("不正な候補を推論に渡した"))

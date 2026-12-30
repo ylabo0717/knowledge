@@ -1,7 +1,5 @@
 # 公開データで検索の変更前後を比べる
 
-[上位 10 件・20 件の再順位付けの結果と再現手順](../../../../scripts/search-benchmark/rerank.md) も参照。
-
 検索ロジック、モデル、辞書、類似度の下限を変えたら、JaGovFaqs と MIRACL 日本語版を別々に測る。
 通常の PR では `pnpm test` で採点・差分と、型番、旧版、閲覧範囲の回帰を調べる。公開データも推論サーバーも要らない。
 [51 ノートの評価](./semantic-index.md) は識別子や言い換えの回帰と下限の調整に使ってきた。公開セットにも [#251](https://github.com/ylabo0717/knowledge/issues/251) で試した条件がある。調整で見た質問 ID を PR に残し、未使用の確認問題と区別する。両セットを合算して採否を決めない。
@@ -150,3 +148,36 @@ do
   node "$B/score.mts" "$D/$set-fulltext.json" "$D/$set-hybrid.json" > "$D/$set-comparison.json"
 done
 ```
+
+## 上位 10 件と 20 件の再順位付けを比べる
+
+[初回の計測結果と質問 ID](https://github.com/ylabo0717/knowledge/pull/401)。上の手順で 4 入力、Python 3.12 の仮想環境、ローカルの埋め込みサーバーと `VERIFY_EMBEDDING_*` を用意する。以下は Linux CPU 用。モデルを取得したら、推論はローカルで行う。
+
+```bash
+set -e
+B=scripts/search-benchmark
+D="$PWD/.verify/benchmark"
+W="$D/ruri-reranker-small"
+P="$D/venv/bin/python"
+mkdir -p "$W"
+"$P" -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0+cpu
+"$P" -m pip install transformers==4.57.6 sentencepiece==0.2.1 fugashi==1.5.2 unidic-lite==1.0.8
+rev=d914442f30b8194ff87b9570744c561d36315320
+for file in config.json spiece.model model.safetensors
+do
+  curl -fsSL -o "$W/$file" "https://huggingface.co/cl-nagoya/ruri-reranker-small/resolve/$rev/$file"
+done
+export OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 HF_HUB_OFFLINE=1
+for set in faq-small faq-large miracl-small miracl-large
+do
+  out="$D/$set-rerank"
+  apps/worker/node_modules/.bin/tsx "$B/search.mts" "$D/$set.json" "$out-base.json" memory hybrid --candidates
+  "$P" -B "$B/rerank.py" "$D/$set.json" "$out-base.json" "$W" "$out" >"$out-timing.json"
+  for k in 10 20
+  do
+    node "$B/score.mts" "$out-base.json" "$out-$k.json" >"$out-$k-report.json"
+  done
+done
+```
+
+`--candidates` はおすすめ検索だけで使える。通常の上位 3 件に加え、閲覧範囲・識別子などの絞り込み後に返った最大 20 件の ID を残す。モデルの 3 ファイルは読み込み前に SHA-256 で照合する。配布元の Python コードは実行しない。質問ごとに推論が失敗した場合は両条件とも元の順位に戻す。失敗した質問の ID を timing の failed に出し、異常終了するので採点に使わない。入力やモデルの読み込みに失敗した場合も処理を中止する。
