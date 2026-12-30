@@ -1240,6 +1240,7 @@ describe('MCP（/mcp）', () => {
     expect(description).not.toContain('関係のない質問なら 0 件になる');
     expect(description).toContain('質問の答えが書かれているとは限らない');
     expect(description).toContain('その節を読み');
+    expect(description).toContain('上限・下限');
     expect(description).toContain('回答を保留');
   });
 

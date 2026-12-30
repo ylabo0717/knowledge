@@ -139,7 +139,16 @@ function setup({
       search: async (query) => {
         semanticQueries.push(query);
         if (failure === 'search') throw new Error('意味検索の索引が読めない');
-        return semantic.slice(0, query.limit);
+        return semantic
+          .filter(
+            (hit) =>
+              query.supportsAnswer?.(
+                'attachment' in hit
+                  ? hit.attachment.text
+                  : hit.body.slice(hit.chunk.start, hit.chunk.end),
+              ) ?? true,
+          )
+          .slice(0, query.limit);
       },
     },
   };

@@ -1,5 +1,6 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import type { SemanticHit } from '../ports/index.js';
+import { chunkChecker } from '../domain/embedding.js';
+import type { SemanticHit, SemanticQuery } from '../ports/index.js';
 import { searchNotesHybrid } from './search.js';
 
 const cases = [
@@ -27,6 +28,10 @@ const cases = [
   ['最大値は？', '上限は１００件です。', true],
   ['最小値は？', '下限は二件です。', true],
   ['上限は何件？', '10件までです。', true],
+  ['上下限は？', '範囲は2〜10件です。', true],
+  ['いつ生まれた？', '1990年に\n東京で生まれた。', true],
+  ['上限は？', '上限は\r\n100件です。', true],
+  ['下限は？', '下限は\n\n100件です。', false],
   ['最小値と最大値は？', '範囲は2〜10人です。', true],
   ['下限を変更する方法は？', '設定画面で変更します。', true],
   ['最小値と最大値の差は？', '差は8。', true],
@@ -53,7 +58,11 @@ const histories = cases.flatMap(([q, text, supports]) =>
 
 oracleProperty({
   id: 'hybrid-answer-evidence',
-  owns: ['src/usecases/search.ts#searchNotesHybrid', 'src/domain/answer-condition.ts'],
+  owns: [
+    'src/usecases/search.ts#semanticHits',
+    'src/domain/embedding.ts#chunkChecker',
+    'src/domain/answer-condition.ts',
+  ],
   law: {
     statement:
       '出生時期や数値の上下限を問うとき、意味検索だけで見つけた節に答えの手がかりがなければ除く。全文一致とほかの問いは残す。',
@@ -63,7 +72,8 @@ oracleProperty({
   },
   histories,
   label: ({ q, text, attachment, lexical }) => `${q} ${text} 添付${attachment} 全文${lexical}`,
-  model: ({ supports, lexical }) => (lexical ? ['both'] : supports ? ['semantic'] : []),
+  model: ({ supports, lexical }) =>
+    lexical ? [supports ? 'both' : 'fulltext'] : supports ? ['semantic'] : [],
   driver: async ({ q, text, attachment, lexical }, observe) => {
     const id = 'a';
     const base = { noteId: id, revision: 1, similarity: 0.91 };
@@ -85,7 +95,16 @@ oracleProperty({
           model: { name: 'test', revision: '1', dimensions: 1 },
           embed: async () => [[1]],
         },
-        index: { generationBuiltAt: async () => new Date(0), search: async () => [hit] },
+        index: {
+          generationBuiltAt: async () => new Date(0),
+          search: async (query: SemanticQuery) => {
+            const accepted =
+              'attachment' in hit
+                ? (query.supportsAnswer?.(text) ?? true)
+                : chunkChecker({ title: '資料', body: text, headings: [] }, query)(hit.chunk);
+            return accepted ? [hit] : [];
+          },
+        },
       }),
     } as unknown as Parameters<typeof searchNotesHybrid>[0];
     try {
