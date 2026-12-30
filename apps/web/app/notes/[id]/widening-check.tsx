@@ -2,7 +2,6 @@
 
 import { safe } from '@orpc/client';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { browserApi, type CommentThread } from '../../../lib/api';
@@ -57,28 +56,24 @@ async function read(id: string): Promise<Exclude<Found, { kind: 'loading' }>> {
  * 公開範囲を広げる前に確かめるものを、広げる選択をしたとき（active）に読む。ページを開いたあとに、コメントが付いたり、
  * ほかの画面で書き直したりしていることがあるので、ページの内容は使わない。active でない間は loading のまま。
  * 見せたあとにもコメントは付くので、反映する直前に recheck で読み直し、見せたものと違えば新しいものを見せて、反映させない。
- * 件数を見た人が中身も確かめられるよう、ページのコメントの一覧も読み直す
  */
 export function useWideningCheck(id: string, active: boolean) {
   const [found, setFound] = useState<Found>({ kind: 'loading' });
-  const { refresh } = useRouter();
   useEffect(() => {
     if (!active) return;
     let current = true;
     void read(id).then((now) => {
       if (!current) return;
       setFound(now);
-      if (now.kind === 'loaded' && now.comments > 0) refresh();
     });
     return () => {
       current = false;
       // 次に広げる選択をしたとき、前に読んだものを一瞬でも見せない
       setFound({ kind: 'loading' });
     };
-  }, [id, active, refresh]);
+  }, [id, active]);
   function refuse(latest: Found) {
     setFound((shown) => (shown === found ? latest : shown));
-    refresh();
   }
   return {
     found,
@@ -103,7 +98,6 @@ export function useWideningCheck(id: string, active: boolean) {
       const now = await read(id);
       const latest = now.kind === 'failed' ? found : now;
       setFound((shown) => (shown === retrying ? latest : shown));
-      if (now.kind === 'loaded') refresh();
     },
     /** 見せたものから変わっていなければ true。確かめられなかったことを見せていたなら、分かったうえで押しているので、読み直さない */
     recheck: async (): Promise<boolean> => {
@@ -123,7 +117,7 @@ export function useWideningCheck(id: string, active: boolean) {
 
 /**
  * 公開範囲を広げると、だれに、どの版とコメントが見えるようになるかを、反映する前に出す。見えるのは確定した版だけなので、
- * 確定していない変更があれば、先に確定できるよう書く画面へ案内する
+ * 確定していない変更があれば、先に確定するよう案内する
  */
 export function WideningCheck({
   id,
@@ -174,16 +168,7 @@ export function WideningCheck({
         {found.kind === 'loaded' && (
           <>
             {found.changed && (
-              <li>
-                {t.rich('changed', {
-                  closed: publicationAudience(applied).closed,
-                  a: (text) => (
-                    <Link href={`/notes/${encodeURIComponent(id)}/edit`} className={textLink}>
-                      {text}
-                    </Link>
-                  ),
-                })}
-              </li>
+              <li>{t('changed', { closed: publicationAudience(applied).closed })}</li>
             )}
             <li>
               {found.comments === 0
@@ -191,9 +176,12 @@ export function WideningCheck({
                 : t.rich('comments', {
                     count: found.comments,
                     a: (text) => (
-                      <a href={`#${COMMENTS_ID}`} className={textLink}>
+                      <Link
+                        href={`/notes/${encodeURIComponent(id)}#${COMMENTS_ID}`}
+                        className={textLink}
+                      >
                         {text}
-                      </a>
+                      </Link>
                     ),
                   })}
             </li>

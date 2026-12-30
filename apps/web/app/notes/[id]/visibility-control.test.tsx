@@ -5,6 +5,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
+import { showPopoversInJsdom } from '../../../lib/testing/shown-popovers';
 
 const api = vi.hoisted(() => ({
   changeVisibility: vi.fn(),
@@ -15,15 +16,24 @@ const api = vi.hoisted(() => ({
 const users = vi.hoisted(() => ({ list: vi.fn() }));
 const comments = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock('../../../lib/api', () => ({ browserApi: { notes: api, users, comments } }));
-const refresh = vi.hoisted(() => vi.fn());
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh, bfcacheId: 'opened' }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ bfcacheId: 'opened' }) }));
 
 import { VisibilityControl } from './visibility-control';
 
 type Initial = Parameters<typeof VisibilityControl>[0]['initial'];
+/** 自動保存に渡す、確定した状態 */
+const settled = { audience: vi.fn(), coEditors: vi.fn() };
+showPopoversInJsdom();
 let root: Root;
-const show = (initial: Initial, publishedRevision: number | null = 1) =>
+const button = (name: string) =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent === name);
+const click = (element: Element | undefined | null) =>
   act(async () =>
+    element?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })),
+  );
+/** 描いて、公開範囲のダイアログを開いておく */
+const show = async (initial: Initial, publishedRevision: number | null = 1) => {
+  await act(async () =>
     root.render(
       <WithMessages>
         <VisibilityControl
@@ -31,34 +41,24 @@ const show = (initial: Initial, publishedRevision: number | null = 1) =>
           id="n-1"
           initial={initial}
           publishedRevision={publishedRevision}
+          onCoEditorsChange={settled.coEditors}
+          onAudienceChange={settled.audience}
         />
       </WithMessages>,
     ),
   );
-const showDraft = ({
-  visibility,
-  ...people
-}: { visibility: Initial['visibility'] } & NonNullable<Initial['people']>) =>
-  show({ visibility, people });
+  if (document.querySelector('[role=radiogroup]') === null) await click(button('公開範囲'));
+};
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  for (const mock of [...Object.values(api), users.list, comments.list, refresh]) mock.mockReset();
+  for (const mock of [...Object.values(api), users.list, comments.list, ...Object.values(settled)])
+    mock.mockReset();
   comments.list.mockResolvedValue({ comments: [], commentVersion: 'empty' });
   api.getDraft.mockResolvedValue({ hasUnpublishedChanges: false });
   const container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
-  await act(async () =>
-    root.render(
-      <WithMessages>
-        <VisibilityControl
-          id="n-1"
-          initial={{ visibility: 'private', people: { readers: [], coEditors: [] } }}
-          publishedRevision={1}
-        />
-      </WithMessages>,
-    ),
-  );
+  await show({ visibility: 'private', readers: [], coEditors: [] });
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -83,12 +83,6 @@ const alertText = () => document.querySelector('[role=alert]')?.textContent;
 const statusText = () => document.querySelector('[role=status]')?.textContent;
 const lost = new TypeError('Failed to fetch');
 
-const button = (name: string) =>
-  [...document.querySelectorAll('button')].find((b) => b.textContent === name);
-const click = (element: Element | undefined | null) =>
-  act(async () =>
-    element?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })),
-  );
 const apply = () => click(button('変更を反映'));
 const applyPublic = async () => {
   await choosePublic();
@@ -114,11 +108,15 @@ it('選んだだけでは送らず、「変更を反映」を押すと、見て�
   expect(chosen()).toEqual(['公開']);
   expect(statusText()).toBe('公開にしました。ログインした人は全員読めます。');
   expect(button('変更を反映')).toBeUndefined();
-  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(settled.audience).toHaveBeenCalledExactlyOnceWith({
+    visibility: 'public',
+    readers: [],
+    coEditors: [],
+  });
 });
 
 it('左右のキーで選択肢を通り過ぎても、何も送らず、選んでいた読める人も残る', async () => {
-  await showDraft(restricted(hanako, taro));
+  await show(restricted(hanako, taro));
   const arrow = (key: string) =>
     act(async () =>
       document.activeElement?.dispatchEvent(
@@ -138,7 +136,7 @@ it('左右のキーで選択肢を通り過ぎても、何も送らず、選ん�
 });
 
 it('キャンセルすると、送らずに、いまの公開範囲と読める人に戻り、フォーカスもそこへ戻る', async () => {
-  await showDraft(restricted(hanako));
+  await show(restricted(hanako));
   await click(document.querySelector('li button'));
   await choose('非公開');
   button('キャンセル')?.focus();
@@ -150,7 +148,7 @@ it('キャンセルすると、送らずに、いまの公開範囲と読める�
 });
 
 it('反映する前に、読めなくなる人と、共同編集者から外れる人の数と名前を出す', async () => {
-  await showDraft({ ...restricted(hanako, taro), coEditors: [taro] });
+  await show({ ...restricted(hanako, taro), coEditors: [taro] });
   await choose('非公開');
   expect(document.body.textContent).toContain('読める人から外れる人: 1 人（花子）');
   expect(document.body.textContent).toContain('共同編集者から外れる人: 1 人（太郎）');
@@ -167,7 +165,7 @@ it('まだ公開していなければ、公開先を設定しただけで未公�
     ['public', '公開'],
     ['restricted', '指定した人だけ'],
   ] as const) {
-    await show({ visibility: 'private', people }, null);
+    await show({ visibility: 'private', ...people }, null);
     api.changeVisibility.mockResolvedValue({ visibility, ...people });
     await choose(name);
     expect(document.body.textContent).toContain('未公開のまま');
@@ -186,7 +184,7 @@ it('応答だけが届かず、変わっていたら、いまの公開範囲を�
   expect(chosen()).toEqual(['公開']);
   expect(statusText()).toBe('公開にしました。ログインした人は全員読めます。');
   expect(alertText()).toBeUndefined();
-  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(settled.audience).toHaveBeenCalledTimes(1);
 });
 
 it('届かず、変わっていなければ、選んだものを残して知らせ、もう一度反映できる', async () => {
@@ -259,7 +257,7 @@ it('変えられたか分からないあとに、もう一度送って断られ�
 });
 
 it('ほかの画面で公開範囲か人が変わっていて断られたら、選んだものを捨てて、いまの状態を出す', async () => {
-  await showDraft(restricted(hanako));
+  await show(restricted(hanako));
   const refused = (current: ReturnType<typeof restricted>) =>
     new ORPCError('PUBLISH_TARGET_CHANGED', { defined: true, status: 409, data: { current } });
   api.changeVisibility.mockRejectedValueOnce(refused(restricted(hanako, taro)));
@@ -268,7 +266,7 @@ it('ほかの画面で公開範囲か人が変わっていて断られたら、�
   expect(chosen()).toEqual(['指定した人だけ']);
   expect(people()).toEqual(['花花子 @hanako', '太太郎 @taro']);
   expect(alertText()).toContain('変更を反映していません');
-  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(settled.audience).toHaveBeenCalledExactlyOnceWith(restricted(hanako, taro));
   // 前に送ったものが届いていて、送り直しが断られたなら、反映できている
   api.changeVisibility.mockRejectedValueOnce(
     refused({ visibility: 'public', readers: [], coEditors: [] } as never),
@@ -334,7 +332,7 @@ it('「指定した人だけ」を選ぶと、読める人の一覧と足す欄�
 });
 
 it('検索して選ぶと足し、すでに足した人は候補に出さない。足したあとは続けて検索できる', async () => {
-  await showDraft(restricted(taro));
+  await show(restricted(taro));
   users.list.mockResolvedValue({ users: [hanako, taro] });
   await search('a');
   expect(options().map((option) => option.textContent)).toEqual(['花花子@hanako']);
@@ -356,7 +354,7 @@ it('検索して選ぶと足し、すでに足した人は候補に出さない�
 });
 
 it('× で外し、フォーカスを次の人の × へ、だれもいなくなれば足す欄へ移す', async () => {
-  await showDraft(restricted(hanako, taro));
+  await show(restricted(hanako, taro));
   const remove = (name: string) =>
     document.querySelector<HTMLButtonElement>(`button[aria-label="${name}さんを外す"]`);
   remove('花子')?.focus();
@@ -369,7 +367,7 @@ it('× で外し、フォーカスを次の人の × へ、だれもいなくな
 });
 
 it('描き直す前に続けて外しても、どちらも外れる', async () => {
-  await showDraft(restricted(hanako, taro));
+  await show(restricted(hanako, taro));
   const [first, second] = document.querySelectorAll<HTMLButtonElement>('li button');
   await act(async () => {
     first?.click();
@@ -380,14 +378,14 @@ it('描き直す前に続けて外しても、どちらも外れる', async () =
 
 it('一致する人が多くて、選んでいない人が候補に入りきらなければ、全員を選んだとは言わない', async () => {
   const many = Array.from({ length: 20 }, (_, i) => ({ ...hanako, id: `m${i}`, handle: `m${i}` }));
-  await showDraft(restricted(...many.slice(0, 12)));
+  await show(restricted(...many.slice(0, 12)));
   users.list.mockImplementation(async ({ limit }: { limit: number }) => ({
     users: many.slice(0, limit),
   }));
   await search('花');
   expect(options()).toHaveLength(8);
 
-  await showDraft(restricted(...many));
+  await show(restricted(...many));
   await search('花');
   expect(document.body.textContent).toContain('検索する文字を増やしてください');
   expect(document.body.textContent).not.toContain('すでに全員指定しています');
@@ -398,10 +396,18 @@ const open = (...coEditors: (typeof hanako)[]) => ({
   readers: [],
   coEditors,
 });
-const summary = () => document.querySelector('summary')?.textContent;
+const summary = () =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent?.startsWith('共同編集者: '))
+    ?.textContent;
+/** 公開範囲のダイアログを閉じて、共同編集者の面を開く */
+const showCoEditors = async (draft: Initial) => {
+  await show(draft);
+  await click(button('閉じる'));
+  await click(button(summary() ?? ''));
+};
 
-it('共同編集者を検索して足し、× で外す。畳んだままでも人数が分かる', async () => {
-  await showDraft(open());
+it('共同編集者を検索して足し、× で外す。面を閉じたままでも人数が分かる', async () => {
+  await showCoEditors(open());
   expect(summary()).toBe('共同編集者: なし');
   users.list.mockResolvedValue({ users: [hanako] });
   await search('花', '共同編集者');
@@ -413,6 +419,7 @@ it('共同編集者を検索して足し、× で外す。畳んだままでも�
   });
   expect(people('共同編集者')).toEqual(['花花子 @hanako']);
   expect(summary()).toBe('共同編集者: 1 人');
+  expect(settled.coEditors).toHaveBeenLastCalledWith(open(hanako));
 
   api.removeCoEditor.mockResolvedValue(open());
   await click(picker('共同編集者')?.querySelector('li button'));
@@ -420,41 +427,21 @@ it('共同編集者を検索して足し、× で外す。畳んだままでも�
   expect(summary()).toBe('共同編集者: なし');
 });
 
-it('非公開のノートで公開範囲を選んだだけなら、反映するまで共同編集者の欄を出さない', async () => {
+it('共同編集者は、反映済みの公開範囲が非公開でなければ選べる。非公開に変えて公開に戻すと、一覧は空になる', async () => {
   await choosePublic();
-  expect(button('変更を反映')).toBeDefined();
-  expect(picker('共同編集者')).toBeNull();
-  api.changeVisibility.mockResolvedValue(open());
-  await apply();
-  expect(picker('共同編集者')).not.toBeNull();
-});
-
-it('非公開では共同編集者の欄を出さない。非公開に変えて公開に戻すと、一覧は空になる', async () => {
-  await showDraft(open(hanako));
+  expect(summary()).toBeUndefined();
+  await show(open(hanako));
   api.changeVisibility.mockResolvedValue({ visibility: 'private', readers: [], coEditors: [] });
   await choose('非公開');
-  expect(picker('共同編集者')).toBeNull();
   await apply();
   // 共同編集者が外れるときだけ、確かめた一覧も照合させる（外れない変更を、足し引きの食い違いで断らせない）
   expect(api.changeVisibility.mock.lastCall?.[0].confirmed).toMatchObject({
     coEditors: ['hanako'],
   });
-  expect(picker('共同編集者')).toBeNull();
+  expect(summary()).toBeUndefined();
   api.changeVisibility.mockResolvedValue(open());
   await applyPublic();
   expect(summary()).toBe('共同編集者: なし');
-});
-
-it('公開範囲を選んでいる途中に共同編集者を足しても、選んだものは残る', async () => {
-  await showDraft(open());
-  await choose('指定した人だけ');
-  users.list.mockResolvedValue({ users: [hanako] });
-  await search('花', '共同編集者');
-  api.addCoEditor.mockResolvedValue(open(hanako));
-  await click(options()[0]);
-  expect(people('共同編集者')).toEqual(['花花子 @hanako']);
-  expect(chosen()).toEqual(['指定した人だけ']);
-  expect(button('変更を反映')).toBeDefined();
 });
 
 it('足した応答だけが届かなければ、いまの下書きを読み直して、足せたかどうかを見せる', async () => {
@@ -464,7 +451,7 @@ it('足した応答だけが届かなければ、いまの下書きを読み直�
     await click(options()[0]);
   };
   api.addCoEditor.mockRejectedValue(lost);
-  await showDraft(open());
+  await showCoEditors(open());
   api.getDraft.mockResolvedValueOnce(open());
   await add();
   expect(alertText()).toBe('共同編集者を変更できませんでした。もう一度試してください。');
@@ -477,8 +464,8 @@ it('足した応答だけが届かなければ、いまの下書きを読み直�
   expect(people('共同編集者')).toEqual(['花花子 @hanako']);
 });
 
-it('足す間に、ほかの画面で非公開に変わっていたら、足さずにいまの公開範囲を出す', async () => {
-  await showDraft(open());
+it('足す間に、ほかの画面で非公開に変わっていたら、足さずに選ぶ欄をなくして知らせる', async () => {
+  await showCoEditors(open());
   users.list.mockResolvedValue({ users: [hanako] });
   await search('花', '共同編集者');
   api.addCoEditor.mockRejectedValue(
@@ -489,37 +476,21 @@ it('足す間に、ほかの画面で非公開に変わっていたら、足さ�
     }),
   );
   await click(options()[0]);
-  expect(chosen()).toEqual(['非公開']);
+  expect(summary()).toBeUndefined();
   expect(alertText()).toContain('共同編集者は変更していません');
 });
 
-it('選んだ人を読み込めなかったら、だれもいないように見せない', async () => {
-  for (const visibility of ['restricted', 'public', 'private'] as const) {
-    await show({ visibility, people: null });
-    expect(alertText()).toContain('読める人と共同編集者を読み込めませんでした');
-    expect(document.body.textContent).not.toContain('まだ誰も');
-    expect(summary()).toBeUndefined();
-    // 反映すると外れる人を確かめられないので、公開範囲も選ばせない
-    await choose(visibility === 'public' ? '非公開' : '公開');
-    expect(button('変更を反映')).toBeUndefined();
-  }
-});
-
-it('共同編集者を続けて外しても、1 人ずつ順に送り、取りこぼさない。返るまで公開範囲も反映しない', async () => {
-  await showDraft(open(hanako, taro));
+it('共同編集者を続けて外しても、1 人ずつ順に送り、取りこぼさない。返るまで公開範囲も選ばせない', async () => {
+  await showCoEditors(open(hanako, taro));
   const answers: ((draft: ReturnType<typeof open>) => void)[] = [];
   api.removeCoEditor.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
   const answer = (draft: ReturnType<typeof open>) => act(async () => answers.shift()?.(draft));
-  const remove = (nth: number) => click(picker('共同編集者')?.querySelectorAll('li button')[nth]);
-
-  await choose('指定した人だけ');
-  await remove(0);
-  await remove(1);
+  const [first, second] = picker('共同編集者')?.querySelectorAll('li button') ?? [];
+  await click(first);
+  await click(second);
   // 返る前にもう一度押しても、外すのは 1 回だけ
-  await remove(0);
-  await apply();
+  await click(first);
   expect(answers).toHaveLength(1);
-  expect(api.changeVisibility).not.toHaveBeenCalled();
   await answer(open(taro));
   await answer(open());
   expect(answers).toHaveLength(0);
@@ -527,8 +498,54 @@ it('共同編集者を続けて外しても、1 人ずつ順に送り、取り�
   expect(people('共同編集者')).toEqual([]);
 });
 
+it('共同編集者の変更を送っている間は、公開範囲を選ばせず、2 つの変更を続けて送らない', async () => {
+  await showCoEditors(open(hanako));
+  let answer = (_: ReturnType<typeof open>) => {};
+  api.removeCoEditor.mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+  await click(picker('共同編集者')?.querySelector('li button'));
+  await click(button('公開範囲'));
+  await choose('非公開');
+  expect(chosen()).toEqual(['公開']);
+  await act(async () => answer(open()));
+  await choose('非公開');
+  expect(chosen()).toEqual(['非公開']);
+});
+
+it('閉じると選んだものを捨てる。送っている間は、結果に気づけるよう閉じさせない', async () => {
+  await choosePublic();
+  let fail = (_: Error) => {};
+  api.changeVisibility.mockReturnValueOnce(
+    new Promise((_, reject) => {
+      fail = reject;
+    }),
+  );
+  await apply();
+  const pressEscape = () =>
+    act(async () => {
+      document
+        .querySelector('[role=dialog]')
+        ?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+        );
+    });
+  await pressEscape();
+  api.getDraft.mockResolvedValue({ visibility: 'private', readers: [], coEditors: [] });
+  await act(async () => fail(lost));
+  expect(alertText()).toBe('公開範囲を変更できませんでした。もう一度試してください。');
+  await pressEscape();
+  expect(radios()).toEqual([]);
+  expect(alertText()).toBeUndefined();
+  await click(button('公開範囲'));
+  expect(chosen()).toEqual(['非公開']);
+  expect(button('変更を反映')).toBeUndefined();
+});
+
 it('同姓同名の候補を所属とユーザー名で見分けて選べる', async () => {
-  await showDraft(restricted());
+  await show(restricted());
   users.list.mockResolvedValue({
     users: [
       { ...hanako, displayName: '田中 彩香', affiliation: '開発部' },
@@ -545,14 +562,14 @@ it('同姓同名の候補を所属とユーザー名で見分けて選べる', a
 });
 
 it('共同編集者の候補がなければ別の探し方を案内する', async () => {
-  await showDraft(restricted());
+  await showCoEditors(restricted());
   users.list.mockResolvedValue({ users: [] });
   await search('田中', '共同編集者');
   expect(document.body.textContent).toContain('名前の一部かユーザー名');
 });
 
 it('兼任者はひとりと数え、指定読者から外したあとも共同編集者として表示する', async () => {
-  await showDraft({ ...restricted(hanako), coEditors: [hanako] });
+  await show({ ...restricted(hanako), coEditors: [hanako] });
   const audience = () => document.querySelector('[aria-label="公開先の内訳"]')?.textContent;
   expect(audience()).toContain('1 人');
   expect(audience()).toContain('花子 @hanako指定読者・共同編集者');
@@ -562,9 +579,9 @@ it('兼任者はひとりと数え、指定読者から外したあとも共同�
 });
 
 it('無効な共同編集者しかいないとき、空の内訳を出さない', async () => {
-  await showDraft({ ...restricted(), coEditors: [{ ...hanako, disabled: true }] });
+  await show({ ...restricted(), coEditors: [{ ...hanako, disabled: true }] });
   expect(document.querySelector('[aria-label="公開先の内訳"]')).toBeNull();
-  expect(people('共同編集者')).toHaveLength(1);
+  expect(summary()).toBe('共同編集者: 1 人');
 });
 
 /** 削除したコメントは、返信が残っていれば印だけが並ぶ */
@@ -584,10 +601,8 @@ it('広げる前に、見えるようになる版・確定していない変更�
   expect(text).toContain('バージョン 1 の内容です');
   expect(text).toContain('確定していない変更は反映しても見えません。');
   expect(text).toContain('コメント 4 件も見えるようになります。');
-  // 件数と中身がずれないよう、ページのコメントの一覧も読み直す
-  expect(refresh).toHaveBeenCalledTimes(1);
   expect(linkTo('バージョン 1')).toBe('/notes/n-1/revisions/1?view=full');
-  expect(linkTo('編集画面')).toBe('/notes/n-1/edit');
+  expect(linkTo('コメント 4 件')).toBe('/notes/n-1#note:comments');
   await click(button('キャンセル'));
   expect(document.body.textContent).not.toContain('コメント');
   expect(api.changeVisibility).not.toHaveBeenCalled();
@@ -595,14 +610,14 @@ it('広げる前に、見えるようになる版・確定していない変更�
 
 it('共有相手がいない限定公開を広げるときは、確定していない変更と書く', async () => {
   api.getDraft.mockResolvedValue({ hasUnpublishedChanges: true });
-  await showDraft(restricted());
+  await show(restricted());
   await choosePublic();
   expect(document.body.textContent).toContain('確定していない変更は反映しても見えません。');
 });
 
 it('「指定した人だけ」から公開に広げるときは、未公開の変更と書く。変更もコメントもなければ、ないと分かる', async () => {
   api.getDraft.mockResolvedValue({ hasUnpublishedChanges: true });
-  await showDraft(restricted(hanako));
+  await show(restricted(hanako));
   await choosePublic();
   expect(document.body.textContent).toContain('未公開の変更は反映しても見えません。');
   await click(button('キャンセル'));
@@ -610,7 +625,6 @@ it('「指定した人だけ」から公開に広げるときは、未公開の�
   await choosePublic();
   expect(document.body.textContent).not.toContain('反映しても見えません');
   expect(document.body.textContent).toContain('コメントはありません。');
-  expect(refresh).not.toHaveBeenCalled();
 });
 
 it('コメントと下書きを確かめ終えるまでは反映できない。確かめられなければ、そう知らせたうえで反映でき、もう一度確かめられる', async () => {
@@ -642,8 +656,6 @@ it('コメントと下書きを確かめ終えるまでは反映できない。�
   await click(retry);
   expect(alertText()).toBeUndefined();
   expect(document.body.textContent).toContain('コメント 4 件も見えるようになります。');
-  // 件数と中身がずれないよう、ページのコメントの一覧も読み直す
-  expect(refresh).toHaveBeenCalledTimes(1);
   // 読めるとボタンは消えるので、確かめるもののすぐ前の文へ移す。ノートの題へは飛ばない
   expect(document.activeElement?.textContent).toBe(
     '反映すると、ログインした人は全員読めるようになります。',
@@ -652,27 +664,27 @@ it('コメントと下書きを確かめ終えるまでは反映できない。�
 
 it('読める人を足すと、新しく読めるようになる人の名前を出す。もう読める人と、狭める変更では出さない', async () => {
   users.list.mockResolvedValue({ users: [taro] });
-  await showDraft(restricted(hanako));
+  await show(restricted(hanako));
   await search('taro');
   await click(document.querySelector('[role=option]'));
   expect(document.body.textContent).toContain('新しく読めるようになる人: 1 人（太郎）');
   await choose('非公開');
   expect(document.body.textContent).not.toContain('新しく読めるようになる人');
   expect(document.body.textContent).not.toContain('見えるようになるのは');
-  await showDraft({ visibility: 'public', readers: [], coEditors: [] });
+  await show({ visibility: 'public', readers: [], coEditors: [] });
   await choose('指定した人だけ');
   expect(document.body.textContent).not.toContain('見えるようになるのは');
 });
 
 it('まだ公開していなければ、反映しても何も見えないので、版とコメントを出さない', async () => {
-  await show({ visibility: 'private', people: { readers: [], coEditors: [] } }, null);
+  await show({ visibility: 'private', readers: [], coEditors: [] }, null);
   await choosePublic();
   expect(comments.list).not.toHaveBeenCalled();
   expect(document.body.textContent).not.toContain('見えるようになるのは');
 });
 
 it('件数が同じでもやり取りが変わったら止め、確認し直した内容で反映する', async () => {
-  await showDraft(restricted(hanako));
+  await show(restricted(hanako));
   comments.list.mockResolvedValue({ comments: threads, commentVersion: 'before' });
   await choosePublic();
   comments.list.mockResolvedValue({ comments: threads, commentVersion: 'after' });
@@ -680,7 +692,6 @@ it('件数が同じでもやり取りが変わったら止め、確認し直し�
   await apply();
   expect(api.changeVisibility).not.toHaveBeenCalled();
   expect(alertText()).toContain('コメントや返信が変わったため');
-  expect(refresh).toHaveBeenCalledTimes(2);
   await apply();
   expect(api.changeVisibility).toHaveBeenCalledWith(
     expect.objectContaining({ expectedCommentVersion: 'after' }),
@@ -689,7 +700,7 @@ it('件数が同じでもやり取りが変わったら止め、確認し直し�
 });
 
 it('読み直してから保存までにコメントが変わったら最新の件数を見せ、キャンセルできる', async () => {
-  await showDraft(restricted(hanako));
+  await show(restricted(hanako));
   comments.list.mockResolvedValue({ comments: [], commentVersion: 'before' });
   await choosePublic();
   api.changeVisibility.mockImplementationOnce(async () => {
@@ -705,7 +716,7 @@ it('読み直してから保存までにコメントが変わったら最新の�
 });
 
 it('保存時にコメントが変わり、読み直せなければ、再読み込みに成功するまで反映できない', async () => {
-  await showDraft(restricted(hanako));
+  await show(restricted(hanako));
   await choosePublic();
   api.changeVisibility.mockImplementationOnce(async () => {
     comments.list.mockRejectedValue(lost);
@@ -736,8 +747,6 @@ it('見せたあとにコメントが付いていたら、反映せずに新し�
   await apply();
   expect(api.changeVisibility).not.toHaveBeenCalled();
   expect(alertText()).toContain('コメントや返信が変わったため、変更を反映していません。');
-  // 中身も確かめられるよう、ページのコメントの一覧も読み直す
-  expect(refresh).toHaveBeenCalledTimes(1);
   expect(document.body.textContent).toContain('コメント 4 件も見えるようになります。');
   api.changeVisibility.mockResolvedValue({ visibility: 'public', readers: [], coEditors: [] });
   await apply();
@@ -762,11 +771,11 @@ it('読み直せずにもう一度押したときも、確認済みのコメン�
 
 it('全員に公開すると、前に公開していたときの版も変更履歴に戻ることを知らせる。指定した人には見えないので出さない', async () => {
   const text = 'バージョンがあれば、変更履歴からまた読めるようになります。';
-  await showDraft(restricted());
+  await show(restricted());
   await choosePublic();
   // 版が 1 つなら、前に見せた版はない
   expect(document.body.textContent).not.toContain(text);
-  await show({ visibility: 'restricted', people: { readers: [], coEditors: [] } }, 2);
+  await show({ visibility: 'restricted', readers: [], coEditors: [] }, 2);
   await choosePublic();
   expect(document.body.textContent).toContain(text);
   expect(linkTo('変更履歴')).toBe('/notes/n-1/revisions');
@@ -780,7 +789,7 @@ it('全員に公開すると、前に公開していたときの版も変更履�
 
 it('下書きだけが変わっていても反映しない。止めたわけは、続けて人を選んでも残り、キャンセルで消える', async () => {
   users.list.mockResolvedValue({ users: [hanako, taro] });
-  await showDraft(restricted());
+  await show(restricted());
   const pick = async (name: string) => {
     await search(name);
     await click(options()[0]);
@@ -832,14 +841,17 @@ it('変えられたか分からないあとの読み直しで止めても、分�
   expect(button('キャンセル')).toBeUndefined();
 });
 
-/** 同じ画面のまま、サーバーから新しい値が届く（router.refresh）。show と違って作り直さない */
+/** 同じ画面のまま、新しい値が届く（自動保存が、ほかの画面での変更を知った）。show と違って作り直さない */
 const arrive = (visibility: Initial['visibility']) =>
   act(async () =>
     root.render(
       <WithMessages>
         <VisibilityControl
+          key={JSON.stringify({ visibility: 'private', readers: [], coEditors: [] })}
           id="n-1"
-          initial={{ visibility, people: { readers: [], coEditors: [] } }}
+          initial={{ visibility, readers: [], coEditors: [] }}
+          onCoEditorsChange={settled.coEditors}
+          onAudienceChange={settled.audience}
           publishedRevision={1}
         />
       </WithMessages>,
@@ -970,7 +982,7 @@ it('公開にするときに調べきれなければ、以前のバージョン�
 
 it('秘密情報を見たあとに選び直すか、公開中の版が替わったら、確かめたことにしない', async () => {
   api.changeVisibility.mockRejectedValue(secretsFound());
-  const initial: Initial = { visibility: 'private', people: { readers: [], coEditors: [] } };
+  const initial: Initial = { visibility: 'private', readers: [], coEditors: [] };
   await show(initial);
   await applyPublic();
   await click(button('キャンセル'));

@@ -157,9 +157,10 @@ async function run(moves: Move[]): Promise<Seen[]> {
       <WithMessages>
         <VisibilityControl
           id="n"
-          initial={{ visibility, people: { readers, coEditors } }}
+          initial={{ visibility, readers, coEditors }}
           publishedRevision={null}
           onCoEditorsChange={render}
+          onAudienceChange={render}
         />
       </WithMessages>,
     );

@@ -65,11 +65,14 @@ it('押すと、ほかの画面で選んだものも残して最後に足し、�
   expect(refresh).toHaveBeenCalledTimes(2);
 });
 
-it.each([false, true])('何が起きるボタンかを、見える説明で伝える（picked: %s）', async (picked) => {
-  await show(picked);
-  // 「自分のページ」のリンクの名前は、ボタンの説明に混ぜない
-  expect(description()).toBe('読者向けに自分のページに表示（3 件まで）');
-});
+it.each([false, true])(
+  '何が起きるボタンかを、ツールチップと読み上げで伝える（picked: %s）',
+  async (picked) => {
+    await show(picked);
+    // 「自分のページ」のリンクの名前は、ボタンの説明に混ぜない
+    expect(description()).toBe('読者向けに自分のページに表示（3 件まで）');
+  },
+);
 
 it('3件を照合して取り消すか、選んだ1件だけを入れ替える', async () => {
   await show(false);

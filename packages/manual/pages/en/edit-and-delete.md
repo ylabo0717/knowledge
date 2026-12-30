@@ -6,11 +6,10 @@ You can edit a published note at any time. The version history keeps earlier ver
 
 Open your note. The posted and updated times and the times in version history use Japan Standard Time (JST, UTC+9).
 
-![Edit, History, and Move to trash on a note you own](/manual/en/edit-and-delete-read.png)
+![Edit and History on a note you own](/manual/en/edit-and-delete-read.png)
 
 1. Select **Edit** to open the editor.
 2. Select **History** to review previous changes.
-3. Select **Move to trash** to delete the note.
 
 When you finish editing, select **Review changes** in the editor.
 

@@ -54,14 +54,16 @@ import {
   editsOtherNote,
   forkKeepsDraft,
   hasSecretWarning,
+  laterPeople,
   newAutosave,
   publicationLabel,
   refOf,
   type SaveRequest,
   statusLabel,
+  targetOf,
   type WaitingAttachments,
   waitingToSave,
-  withLaterCoEditors,
+  withLaterPeople,
 } from '../../lib/autosave';
 import { hasCoEditors, isCoEditor, lookedEvent, openedAutosave } from '../../lib/co-editing';
 import { askDailyDate } from '../../lib/daily-choice';
@@ -89,8 +91,9 @@ import { useNoteWords } from '../../lib/use-note-words';
 import { FailureMessage } from '../failure-message';
 import { arrival, NewNoteLink, useNewNoteOpens } from '../new-note-link';
 import { SettledLink } from '../settled-link';
-import { actionLink, actions, alert, badge, describedActions, textLink } from '../styles';
+import { actionLink, actions, alert, badge, textLink } from '../styles';
 import { TodayNoteLink, useTodayDate } from '../today-note-link';
+import { PublishedActions } from './[id]/published-actions';
 import { TrashButton } from './[id]/trash-button';
 import { VisibilityControl } from './[id]/visibility-control';
 import { AppendComment } from './append-comment';
@@ -532,9 +535,12 @@ function Editor({
     const before = session.state.note;
     const { error, data } = await safe(browserApi.notes.getDraft({ id }));
     if (error !== null) return errorMessage(error, t('loadLatestFailed'));
-    // 本文を読み直している間にも、共同編集者は変更できる
+    // 本文を読み直している間にも、公開範囲と共同編集者は変更できる
     const now = createdNote(session.state);
-    const current = withLaterCoEditors(data, now && now !== before ? now : undefined);
+    const current = withLaterPeople(
+      data,
+      now && before.id !== null && now !== before ? laterPeople(before, now) : undefined,
+    );
     fire({ type: 'loadLatest', since, current });
     // 選んでいる間にほかの人が編集し始めていれば、書かせずに待つ
     fire(lookedEvent(session.state.note, current, userId));
@@ -704,9 +710,12 @@ function Editor({
       <VisibilityControl
         id={id}
         publishedRevision={publishedRevision}
-        initial={{ visibility, people: { readers, coEditors } }}
+        initial={{ visibility, readers, coEditors }}
         onCoEditorsChange={({ visibility, coEditors }) =>
           fire({ type: 'coEditorsChanged', visibility, coEditors })
+        }
+        onAudienceChange={(current) =>
+          fire({ type: 'audienceChanged', current: targetOf(current) })
         }
       />
     );
@@ -769,13 +778,15 @@ function Editor({
       )}
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2 text-meta text-muted">
         {/* 書き始めると増えるものは、すべてこの中に置く。残りの幅の中で折り返すので、右端の公開のボタンは動かない */}
-        <div className="flex min-h-10 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-          {publication && (
-            <p className={`${badge} m-0`}>{t(`publication.${publication}`, closed)}</p>
-          )}
-          <PublishedVersion state={state} coEditing={coEditing} />
-          {/* 公開の状態は左に、ほかの操作は公開のボタンの隣に寄せる。狭い画面では、状態の下に左からそろえる */}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 empty:hidden sm:ms-auto">
+        <div className="flex min-h-10 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 max-sm:contents">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 max-sm:min-h-10 max-sm:flex-1">
+            {publication && (
+              <p className={`${badge} m-0`}>{t(`publication.${publication}`, closed)}</p>
+            )}
+            <PublishedVersion state={state} coEditing={coEditing} />
+          </div>
+          {/* 公開の状態は左に、ほかの操作は公開のボタンの隣に寄せる。狭い画面では、公開のボタンの下の行に、左から並べる */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 empty:hidden max-sm:order-last max-sm:basis-full sm:ms-auto">
             {sharing}
             {readPath && (
               <Link href={`${readPath}/revisions`} className={actionLink}>
@@ -988,8 +999,11 @@ function Editor({
         </div>
       </NoteBody>
       {created && !coEditing && (
-        // 持ち主は、読む画面に寄らなくても、書く画面からゴミ箱へ移せる。移す前に、書いた内容の保存が済むのを待つ（TrashButton）
-        <div className={`${describedActions} ml-auto w-fit`}>
+        // 持ち主だけの操作。ゴミ箱へ移す前に、書いた内容の保存が済むのを待つ（TrashButton）
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {created.publishedRevision !== null && (
+            <PublishedActions id={created.id} revision={created.publishedRevision} />
+          )}
           <TrashButton
             id={created.id}
             visibility={created.visibility}

@@ -1,0 +1,78 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { WithMessages } from '../../../i18n/testing';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
+const notes = vi.hoisted(() => ({ get: vi.fn() }));
+const users = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock('../../../lib/api', () => ({ browserApi: { notes, users } }));
+
+import { PublishedActions } from './published-actions';
+
+let root: Root;
+const show = (revision: number) =>
+  act(async () =>
+    root.render(
+      <WithMessages>
+        <PublishedActions id="n-1" revision={revision} />
+      </WithMessages>,
+    ),
+  );
+const marks = () =>
+  [...document.querySelectorAll('button')].map((button) => [
+    button.textContent,
+    button.getAttribute('aria-pressed') === 'true',
+  ]);
+const lost = new TypeError('Failed to fetch');
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  notes.get.mockReset().mockResolvedValue({ status: 'outdated', author: { handle: 'sato' } });
+  users.get.mockReset().mockResolvedValue({ pickedNotes: [{ id: 'n-1' }] });
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+it('いまの印を読んで出し、公開し直すと読み直す（公開と一緒に「情報が古い」をやめられる）', async () => {
+  await show(1);
+  expect(users.get).toHaveBeenCalledWith({ handle: 'sato' });
+  expect(marks()).toEqual([
+    ['まず読んでほしい', true],
+    ['情報が古い', true],
+  ]);
+  notes.get.mockResolvedValue({ status: 'normal', author: { handle: 'sato' } });
+  await show(2);
+  expect(marks()).toEqual([
+    ['まず読んでほしい', true],
+    ['情報が古い', false],
+  ]);
+});
+
+it('読めなければ、違う状態を見せないよう出さない', async () => {
+  users.get.mockRejectedValue(lost);
+  await show(1);
+  expect(marks()).toEqual([['情報が古い', true]]);
+  notes.get.mockRejectedValue(lost);
+  await show(2);
+  expect(marks()).toEqual([]);
+});
+
+it('公開し直して続けて読んだとき、前の版の遅い応答で戻さない', async () => {
+  let answer = (_: unknown) => {};
+  notes.get.mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+  await show(1);
+  notes.get.mockResolvedValue({ status: 'normal', author: { handle: 'sato' } });
+  await show(2);
+  await act(async () => answer({ status: 'outdated', author: { handle: 'sato' } }));
+  expect(marks()).toContainEqual(['情報が古い', false]);
+});

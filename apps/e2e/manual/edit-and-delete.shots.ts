@@ -6,11 +6,9 @@ shots('edit-and-delete', async ({ page, main, t, sample, publish, shoot }) => {
   const id = await publish({ title, markdown: lead });
   await page.setViewportSize({ width: 900, height: 740 });
   await page.goto(`/notes/${id}`);
-  const trash = main.getByRole('button', { name: t.TrashButton.trash });
   await shoot('read', page.locator('body'), [
     main.getByRole('link', { name: t.Note.edit }),
     main.getByRole('link', { name: t.Note.history }),
-    trash,
   ]);
 
   await page.setViewportSize({ width: 900, height: 760 });

@@ -1182,7 +1182,6 @@
     "conflictAfterUnknown": "Your change wasn't applied. The latest state is now shown. Check it, then make your change again.",
     "failed": "Couldn't change the visibility. Try again.",
     "unknown": "Couldn't confirm whether the visibility changed. Check your connection, then select “Apply changes” again.",
-    "peopleMissing": "Couldn't load the people you chose for this note. Reload the page.",
     "coEditorsConflict": "Co-editors weren't changed because the visibility was changed on another screen. The latest visibility is now shown. Check it, then choose again.",
     "coEditorsFailed": "Couldn't change the co-editors. Try again.",
     "coEditorsUnknown": "Couldn't confirm whether the co-editors were changed. Check your connection and reload the page.",
@@ -1203,7 +1202,7 @@
     "widen": {
       "readers": "People who will newly be able to read this note: {count} ({names})",
       "revision": "They will see <a>version {revision}</a>.",
-      "changed": "{closed, select, yes {Your changes that aren't in the saved version stay hidden. To show the new content, save it in the <a>editor</a> first.} other {Your unpublished changes stay hidden. To show the new content, publish it in the <a>editor</a> first.}}",
+      "changed": "{closed, select, yes {Your changes that aren't in the saved version stay hidden. To show the new content, save it first.} other {Your unpublished changes stay hidden. To show the new content, publish it first.}}",
       "comments": "They will also see <a>{count, plural, one {# comment} other {# comments}}</a>.",
       "noComments": "There are no comments.",
       "earlier": "If earlier versions were shown while this note was public, people can read them again in the <a>version history</a>.",
@@ -1214,6 +1213,7 @@
       "loading": "Checking comments and your draft…",
       "failed": "Couldn't check the number of comments or whether your draft has changes. If there are comments, they will also become visible."
     },
+    "close": "Close",
     "applyAction": "Apply changes",
     "applyAnyway": "Apply changes anyway",
     "applying": "Applying…",

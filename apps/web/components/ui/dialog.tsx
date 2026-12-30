@@ -52,6 +52,13 @@ export function DialogTrigger({
   return <UiDialogTrigger focusableWhenDisabled className={buttonClass(tone, size)} {...props} />;
 }
 
+/** 文字のままの操作（履歴など）と並べるトリガー。隣と同じ見た目を className で渡す */
+export function DialogTextTrigger(
+  props: ComponentProps<typeof UiDialogTrigger> & { className: string },
+) {
+  return <UiDialogTrigger {...props} />;
+}
+
 /**
  * 入力欄に見えるトリガー（ヘッダーの検索）。押すと入力欄のあるダイアログを開く。並べ方（幅など）は className で決める
  */

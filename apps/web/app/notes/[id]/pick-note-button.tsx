@@ -4,17 +4,18 @@ import { PICKED_NOTES_MAX } from '@knowledge/contract';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useId, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { PinIcon } from '../../../components/ui/icons';
 import { Toggle } from '../../../components/ui/toggle';
+import { Tooltip } from '../../../components/ui/tooltip';
 import { browserApi, type NoteSummary } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { userPath } from '../../../lib/note-display';
 import { useServerValue } from '../../../lib/server-value';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { FailureMessage } from '../../failure-message';
-import { actions, describedAction, hint, textLink } from '../../styles';
+import { actions, textLink } from '../../styles';
 
 /**
  * 持ち主が、このノートを自分のページの「まず読んでほしいノート」に選ぶ・外すボタン。
@@ -38,7 +39,6 @@ export function PickNoteButton({
   const [error, setError] = useState<string | null>(null);
 
   const { displayTitle } = useNoteWords();
-  const guideId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [choices, setChoices] = useState<NoteSummary[]>([]);
   const [remove, setRemove] = useState<string | null>(null);
@@ -93,29 +93,26 @@ export function PickNoteButton({
   };
 
   return (
-    <div className={describedAction}>
-      <Toggle
-        ref={trigger}
-        tone="accent"
-        pressed={picked}
-        onPressedChange={() => toggle()}
-        disabled={pending || choices.length > 0}
-        aria-describedby={guideId}
-        data-agent-confirm={t('agent')}
-      >
-        <PinIcon className={picked ? 'fill-current' : undefined} />
-        {t('pick')}
-      </Toggle>
-      <p className={`${hint} m-0`}>
-        <span id={guideId}>{t('guide', { count: PICKED_NOTES_MAX })}</span>{' '}
-        {picked && (
-          <Link href={userPath(handle)} className={`${textLink} inline-block`}>
-            {t('page')}
-          </Link>
-        )}
-      </p>
+    <>
+      <Tooltip
+        tip={t('guide', { count: PICKED_NOTES_MAX })}
+        trigger={
+          <Toggle
+            ref={trigger}
+            tone="accent"
+            size="small"
+            pressed={picked}
+            onPressedChange={() => toggle()}
+            disabled={pending || choices.length > 0}
+            data-agent-confirm={t('agent')}
+          >
+            <PinIcon className={picked ? 'fill-current' : undefined} />
+            {t('pick')}
+          </Toggle>
+        }
+      />
       {choices.length > 0 && (
-        <fieldset className="col-span-full my-3 grid justify-items-start gap-2">
+        <fieldset className="order-last my-3 grid basis-full justify-items-start gap-2">
           <legend className="mb-2">{t('full', { count: PICKED_NOTES_MAX })}</legend>
           {choices.map((note) => (
             <Toggle
@@ -145,13 +142,13 @@ export function PickNoteButton({
         </fieldset>
       )}
       {error !== null && (
-        <p role="alert" className="col-span-full m-0 text-danger">
+        <p role="alert" className="order-last m-0 basis-full text-danger">
           <FailureMessage>{error}</FailureMessage>{' '}
           <Link href={userPath(handle)} className={textLink}>
             {t('page')}
           </Link>
         </p>
       )}
-    </div>
+    </>
   );
 }

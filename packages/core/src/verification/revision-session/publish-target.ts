@@ -1,7 +1,7 @@
 /**
  * 「公開する」の公開先（公開範囲と、比べた公開中の版）のモデル。
  *
- * 同じ人の 2 つの書く画面（タブ）と、読む画面での公開範囲の変更が、あらゆる順番で動いたときに、
+ * 同じ人の 2 つの書く画面（タブ）と、公開範囲のダイアログでの変更が、あらゆる順番で動いたときに、
  * 公開した内容が、押した人の確かめた公開先にだけ届くかを explore() ですべての順番について確かめる。
  * 編集セッション・版の区切り・AI は model.ts が確かめるので、ここでは本文・バージョン番号・公開範囲・公開中の版だけを持つ
  * （公開範囲を足すと model.ts の状態数が上限を大きく超えるため、分けている）。
@@ -19,7 +19,7 @@ type Visibility = 'public' | 'private';
 
 /** 本文を書き換える回数の上限 */
 export const MAX_WRITES = 3;
-/** 読む画面で公開範囲を変える回数の上限。2 回で、狭める向きと広げる向きの両方を試す */
+/** ダイアログで公開範囲を変える回数の上限。2 回で、狭める向きと広げる向きの両方を試す */
 export const MAX_VISIBILITY_CHANGES = 2;
 
 /** 実装が守るべき決まり。true が正しい実装。false にした壊れた版で、性質が実際に破れることをテストで確かめる */
@@ -33,7 +33,7 @@ export interface PublishTargetRules {
    */
   publishChecksTarget: boolean;
   /**
-   * 読む画面の「変更を反映」（PUT /notes/{id}/visibility）は、選んだ人が見ていた公開範囲と公開中の版を、
+   * 「変更を反映」（PUT /notes/{id}/visibility）は、選んだ人が見ていた公開範囲と公開中の版を、
    * 同じトランザクションで照合し、食い違えば 409 にする（changeVisibility の targetChanged）
    */
   visibilityChangeChecksTarget: boolean;
@@ -73,7 +73,7 @@ export interface PublishTargetState {
   /** 公開中の本文の番号。まだ公開していなければ null。ほかの人に見えるのはこれだけ */
   published: number | null;
   tabs: { tab1: TabView | null; tab2: TabView | null };
-  /** 読む画面に出している公開先。開いていなければ null */
+  /** 公開範囲のダイアログに出している公開先。開いていなければ null */
   reading: Target | null;
   writes: number;
   visibilityChanges: number;
@@ -191,26 +191,26 @@ export function publishTargetSpec(
       steps.push({ label: `${tab} を閉じる`, state: withTab(tab, null) });
     }
 
-    // GET /notes/{id}: 読む画面を開く
+    // 公開範囲のダイアログを開く
     if (s.reading === null) {
       steps.push({
-        label: `読む画面を開く（${label(current.visibility)}、公開中 ${current.published ?? 'なし'}）`,
+        label: `公開範囲のダイアログを開く（${label(current.visibility)}、公開中 ${current.published ?? 'なし'}）`,
         state: { ...s, reading: current },
       });
       return steps;
     }
-    // PUT /notes/{id}/visibility（読む画面で公開範囲を選んで「変更を反映」を押す）。本文もバージョン番号も変えず、
+    // PUT /notes/{id}/visibility（ダイアログで公開範囲を選んで「変更を反映」を押す）。本文もバージョン番号も変えず、
     // 見ていた公開先を照合する。食い違えば変えずに、いまの公開先を出す
     const seenChanged = !sameTarget(s.reading, current);
     if (rules.visibilityChangeChecksTarget && seenChanged) {
       steps.push({
-        label: '読む画面の「変更を反映」が公開先の食い違いで 409 になり、いまの公開先を出す',
+        label: '「変更を反映」が公開先の食い違いで 409 になり、いまの公開先を出す',
         state: { ...s, reading: current },
       });
     } else if (s.visibilityChanges < MAX_VISIBILITY_CHANGES) {
       const visibility = other(s.reading.visibility);
       steps.push({
-        label: `読む画面で公開範囲に${label(visibility)}を選んで反映する`,
+        label: `公開範囲に${label(visibility)}を選んで反映する`,
         state: {
           ...s,
           note: { ...s.note, visibility },

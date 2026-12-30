@@ -26,7 +26,11 @@ vi.mock('../../lib/api', async (original) => ({
   browserApi: {
     recordUsage: async () => {},
     preview,
-    notes: api,
+    // 公開したノートの印（PublishedActions）
+    notes: Object.assign(api, {
+      get: async () => ({ status: 'normal', author: { handle: 'me' } }),
+    }),
+    users: { get: async () => ({ pickedNotes: [] }) },
     me: { get: async () => ({ id: 'u' }) },
   },
 }));
@@ -474,7 +478,7 @@ oracleProperty({
   owns: ['app/notes/note-editor.tsx#Editor'],
   law: {
     statement:
-      '上の行には、保存したノートなら公開の状態・共同編集者・履歴を、一覧の隣ならさらに広げる操作を出し、まだ保存していなければ何も出さない。AI 生成はスイッチで選べ、目安は隣の「?」の説明として読める。',
+      '上の行には、保存したノートなら公開の状態・公開範囲・共同編集者・履歴を、一覧の隣ならさらに広げる操作を出し、まだ保存していなければ何も出さない。AI 生成はスイッチで選べ、目安は隣の「?」の説明として読める。',
     authority:
       '編集画面の説明をツールチップに移す依頼と、機能の地図 web-notes.md の web-notes-ai-generated',
     limits: '持ち主の未公開のノート。並びの位置と大きさは E2E と目で確かめる。',
@@ -530,7 +534,7 @@ oracleProperty({
     }
   },
   model: ({ stored, besideList }) => ({
-    上の行: (stored ? '未公開共同編集者: なし履歴' : '') + (besideList ? '広げる' : ''),
+    上の行: (stored ? '未公開公開範囲共同編集者: なし履歴' : '') + (besideList ? '広げる' : ''),
     スイッチ: AI_LABEL,
     説明の名前: 'AI 生成の説明',
     説明: 'AI が本文の半分以上を書いたときにオンにします。構成案の作成、翻訳、誤字の修正だけなら不要です。',

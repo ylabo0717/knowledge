@@ -46,6 +46,13 @@ export interface Draft {
 }
 
 type CoEditorChange = Pick<NoteDraft, 'visibility' | 'coEditors'>;
+/**
+ * 要求を送ったあとに確定した、だれに見せ、だれに書かせるか。先に送った要求の遅い応答で、元に戻さないために覚える。
+ * 公開範囲を変えたら全部を、共同編集者だけを変えたら共同編集者だけを（非公開になっていたら全部を）、応答より優先する
+ */
+type LaterPeople =
+  | ({ by: 'audience' } & Audience & Pick<NoteDraft, 'coEditors'>)
+  | ({ by: 'coEditors' } & CoEditorChange);
 
 /**
  * 保存したノートを指すものと、公開の状態と、保存した題・タグ・本文で見つけた秘密情報と、保存した時刻。更新と公開の If-Match にバージョン番号を付ける。
@@ -103,7 +110,8 @@ export type PublishTarget = Pick<
 /** 公開中の版を読んで分かる公開先。指定した人と共同編集者は、ノートを読む API が返さないので分からない */
 export type SeenTarget = Omit<PublishTarget, 'readers' | 'coEditors'>;
 
-const targetOf = (note: PublishTarget): PublishTarget => ({
+/** 公開先だけを取り出す */
+export const targetOf = (note: PublishTarget): PublishTarget => ({
   visibility: note.visibility,
   publishedRevision: note.publishedRevision,
   readers: note.readers,
@@ -192,7 +200,7 @@ export type AutosaveStatus =
    * 要求を 1 つ送っている。sent は送った内容。
    * flush は送っている間にページを離れようとした印で、返ったら残りの入力を待たずに送る
    */
-  | { kind: 'saving'; sent: Draft; flush: boolean; coEditorsAfterSend?: CoEditorChange }
+  | { kind: 'saving'; sent: Draft; flush: boolean; peopleAfterSend?: LaterPeople }
   /**
    * 公開を送っている。flush は saving と同じ。target は送った公開先（応答の版と比べて、新しい版を公開したかを決める）、
    * audience は公開と同時に反映する公開範囲と読める人
@@ -202,7 +210,7 @@ export type AutosaveStatus =
       flush: boolean;
       target: PublishTarget;
       audience: Audience;
-      coEditorsAfterSend?: CoEditorChange;
+      peopleAfterSend?: LaterPeople;
       clearOutdated: boolean;
     }
   /**
@@ -218,7 +226,7 @@ export type AutosaveStatus =
       current: NoteDraft;
       takingOver: boolean;
       failure: string | null;
-      coEditorsAfterSend?: CoEditorChange;
+      peopleAfterSend?: LaterPeople;
     }
   /** 保存に失敗したか、保存できたかが分からない。次の入力か「再試行」（かページを離れるとき）に保存し直す */
   | { kind: 'error'; message: string; loginRequired?: boolean };
@@ -302,6 +310,8 @@ const publishResultOf = (revision: number | null, sent: PublishTarget): PublishR
 export type AutosaveEvent =
   | { type: 'edited'; draft: Draft }
   | ({ type: 'coEditorsChanged' } & CoEditorChange)
+  /** 持ち主がこの画面で公開範囲を変えたか、変えようとしてほかの画面での変更が分かった。current は、画面に出した最新の公開先 */
+  | { type: 'audienceChanged'; current: PublishTarget }
   /** 入力が止まった、ページを離れる、または「再試行」。保存するものがあれば送る */
   | { type: 'save' }
   /** アプリやタブを切り替えた。ページは残るので、未送信の入力があるときだけ保存を急ぐ */
@@ -431,11 +441,42 @@ export const refOf = (note: NoteDraft): NoteRef => ({
   updatedAt: note.updatedAt,
 });
 
-export function withLaterCoEditors<T extends PublishTarget>(note: T, change?: CoEditorChange): T {
+export function withLaterPeople<T extends Audience & Pick<NoteDraft, 'coEditors'>>(
+  note: T,
+  change?: LaterPeople,
+): T {
+  if (change?.by === 'audience') {
+    const { visibility, readers, coEditors } = change;
+    return { ...note, visibility, readers, coEditors };
+  }
   if (!change || note.visibility === 'private') return note;
   if (change.visibility === 'private')
     return { ...note, visibility: 'private', readers: [], coEditors: [] };
   return { ...note, coEditors: change.coEditors };
+}
+
+/** 送っている要求の応答か、読んでいる下書きが届いたときに優先する、before のあとに確定したもの */
+export function laterPeople(before: PublishTarget, now: PublishTarget): LaterPeople {
+  return { ...now, by: sameAudience(before, now) ? 'coEditors' : 'audience' };
+}
+
+/**
+ * だれに見せ、だれに書かせるかが、いま確定した（later）。先に送った保存・公開・引き継ぎの応答と、選ばせている最新の下書きで元に戻さない
+ */
+function settlePeople(state: AutosaveState, later: LaterPeople): AutosaveState {
+  const { status } = state;
+  const answering =
+    status.kind === 'saving' ||
+    status.kind === 'publishing' ||
+    (status.kind === 'beingEdited' && status.takingOver);
+  if (status.kind === 'conflict') {
+    return { ...state, status: { ...status, current: withLaterPeople(status.current, later) } };
+  }
+  if (!answering) return state;
+  // 公開範囲を変えたあとに共同編集者を変えたら、どちらも残す
+  const before = status.peopleAfterSend;
+  const peopleAfterSend = before?.by === 'audience' ? withLaterPeople(before, later) : later;
+  return { ...state, status: { ...status, peopleAfterSend } };
 }
 
 /** 作ったノート。まだ作っていなければ null */
@@ -648,21 +689,27 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
   switch (event.type) {
     case 'coEditorsChanged': {
       if (state.note.id === null || state.note.visibility === 'private') return stay(state);
-      const { coEditors } = event;
+      const later: LaterPeople = {
+        by: 'coEditors',
+        visibility: event.visibility,
+        coEditors: event.coEditors,
+      };
       return stay({
-        ...state,
-        // 先に送った保存・公開・引き継ぎの応答で、あとから確定した共同編集者を元に戻さない
-        status:
-          status.kind === 'saving' ||
-          status.kind === 'publishing' ||
-          (status.kind === 'beingEdited' && status.takingOver)
-            ? { ...status, coEditorsAfterSend: event }
-            : status.kind === 'conflict'
-              ? { ...status, current: withLaterCoEditors(status.current, event) }
-              : status,
-        note: withLaterCoEditors(state.note, event),
-        target: { ...state.target, coEditors },
-        targetChanged: state.targetChanged && withLaterCoEditors(state.targetChanged, event),
+        ...settlePeople(state, later),
+        note: withLaterPeople(state.note, later),
+        target: { ...state.target, coEditors: event.coEditors },
+        targetChanged: state.targetChanged && withLaterPeople(state.targetChanged, later),
+      });
+    }
+    case 'audienceChanged': {
+      if (state.note.id === null) return stay(state);
+      const { current } = event;
+      const seen = current.publishedRevision === state.target.publishedRevision;
+      return stay({
+        ...settlePeople(state, { by: 'audience', ...current }),
+        note: { ...state.note, ...current },
+        // 公開範囲は本人が画面で確かめた。公開中の版まで替わっていたら、公開の前に中身も確かめ直させる
+        ...(seen ? { target: current, targetChanged: null } : { targetChanged: current }),
       });
     }
     case 'edited':
@@ -707,7 +754,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
     }
     case 'saved': {
       if (status.kind !== 'saving') return stay(state);
-      const current = withLaterCoEditors(event.current, status.coEditorsAfterSend);
+      const current = withLaterPeople(event.current, status.peopleAfterSend);
       // 成功の応答でも、送った内容と違えば保存済みにしない。手元の原稿を残し、食い違いと同じく選ばせる
       if (!sameContent(contentOf(current), status.sent)) {
         return stay({
@@ -759,7 +806,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
     case 'published': {
       if (status.kind !== 'publishing') return stay(state);
       // 押したときの公開先で公開できた（か、公開中の版と同じで何もしなかった）ので、そのあとの公開範囲と公開中の版を、次に確かめる公開先にする
-      const note = withLaterCoEditors(event.note, status.coEditorsAfterSend);
+      const note = withLaterPeople(event.note, status.peopleAfterSend);
       const next = {
         ...state,
         note,
@@ -777,7 +824,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       const next = {
         ...state,
         status: IDLE,
-        targetChanged: withLaterCoEditors(targetOf(event.current), status.coEditorsAfterSend),
+        targetChanged: withLaterPeople(targetOf(event.current), status.peopleAfterSend),
       };
       return status.flush ? startSave(next) : stay(next);
     }
@@ -800,7 +847,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
     }
     case 'conflicted': {
       if (status.kind !== 'saving' && status.kind !== 'publishing') return stay(state);
-      const current = withLaterCoEditors(event.current, status.coEditorsAfterSend);
+      const current = withLaterPeople(event.current, status.peopleAfterSend);
       return status.kind === 'saving'
         ? reconcile(state, current, status.sent, status.flush)
         : stay(conflictWith(state, current));
@@ -987,9 +1034,9 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         return stay(state);
       // 食い違いは、どちらを残すかを選ばせてから送る（そのとき、まだ編集していれば断られてここに来る）
       if (status.kind === 'conflict') return stay(state);
-      const current = withLaterCoEditors(
+      const current = withLaterPeople(
         event.current,
-        'coEditorsAfterSend' in status ? status.coEditorsAfterSend : undefined,
+        'peopleAfterSend' in status ? status.peopleAfterSend : undefined,
       );
       // 保存できていない入力がなければ、その人の書いた内容を映す。あれば消さずに残し、書けるようになったら続ける
       const followed = unsaved(state) ? { ...state, publishWanted: null } : follow(state, current);
@@ -1010,7 +1057,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       };
     case 'tookOver':
       return status.kind === 'beingEdited'
-        ? resumeEditing(state, withLaterCoEditors(event.current, status.coEditorsAfterSend))
+        ? resumeEditing(state, withLaterPeople(event.current, status.peopleAfterSend))
         : stay(state);
     case 'takeOverFailed':
       if (status.kind !== 'beingEdited') return stay(state);
@@ -1020,7 +1067,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
           ...status,
           takingOver: false,
           failure: event.message,
-          coEditorsAfterSend: undefined,
+          peopleAfterSend: undefined,
         },
       });
   }

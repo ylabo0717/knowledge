@@ -16,13 +16,18 @@ const notes = vi.hoisted(() => ({
   update: vi.fn(),
   getDraft: vi.fn(),
   removeCoEditor: vi.fn(),
+  changeVisibility: vi.fn(),
   takeOver: vi.fn(),
   publish: vi.fn(),
 }));
 vi.mock('../../lib/api', async (original) => ({
   ...(await original<typeof import('../../lib/api')>()),
   browserApi: {
-    notes,
+    // 公開したノートの印（PublishedActions）
+    notes: Object.assign(notes, {
+      get: async () => ({ status: 'normal', author: { handle: 'me' } }),
+    }),
+    users: { get: async () => ({ pickedNotes: [] }) },
     recordUsage: async () => {},
     preview: async () => ({ html: '<p>本文</p>' }),
   },
@@ -431,9 +436,30 @@ it('待っている間に共同編集者から外されたら、ページを読�
 it('共同編集者には、持ち主だけができる「ゴミ箱へ移す」と公開先の選択を出さない', async () => {
   await open(HANAKO.id);
   expect(shows('ゴミ箱')).toBe(false);
+  expect(button('公開範囲')).toBeUndefined();
   await press('公開設定へ');
   expect(document.querySelector('[role=radiogroup]')).toBeNull();
   expect(shows('公開先を変更できるのは、ノートの持ち主だけです')).toBe(true);
+});
+
+it('公開範囲を変えたら、続けて書いて保存しても元に戻さず、公開の確認にも変えた公開先を出す', async () => {
+  server = { ...server, coEditors: [] };
+  await open();
+  await press('公開範囲');
+  const radio = [...document.querySelectorAll('label')].find((l) => l.textContent === '非公開');
+  await act(async () => radio?.querySelector<HTMLElement>('[role=radio]')?.click());
+  const before = server;
+  notes.changeVisibility.mockImplementationOnce(async () => ({ ...before, visibility: 'private' }));
+  await press('変更を反映');
+  await press('閉じる');
+  // 保存の応答は、公開範囲を変える前に読んだものが遅れて届くことがある
+  await write('。続き');
+  server = { ...server, visibility: 'private' };
+  await pass(1500);
+  expect(doc()).toBe('本文。続き');
+  await press('公開設定へ');
+  await pass(0);
+  expect(button('非公開で確定')).toBeDefined();
 });
 
 it('ほかの人が書いた本文を映しても、公開できなかった知らせは消えない', async () => {

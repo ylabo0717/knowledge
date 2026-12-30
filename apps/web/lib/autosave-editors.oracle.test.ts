@@ -1,12 +1,31 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
+import { peopleKey } from './audience';
 import {
   type AutosaveEvent,
   type AutosaveState,
   initialAutosave,
+  laterPeople,
   newAutosave,
+  type PublishTarget,
   transition,
+  withLaterPeople,
 } from './autosave';
 import { draft, note, start } from './testing/autosave-scenario';
+
+const audienceOf = ({ visibility, readers }: AutosaveState['target']) => [
+  visibility,
+  peopleKey(readers),
+];
+/** note-editor.tsx の loadLatest と同じく、読み始め（before）といま（now）の差を、届いた下書きに重ねる */
+const loadedPeople = (loaded: PublishTarget, before: PublishTarget, now: PublishTarget) => {
+  const shown = withLaterPeople(loaded, laterPeople(before, now));
+  return [...audienceOf(shown), peopleKey(shown.coEditors)];
+};
+/** 非公開のノートを開いた */
+const hidden = ({ note: ref, target }: AutosaveState): Pick<AutosaveState, 'note' | 'target'> => ({
+  note: { ...ref, visibility: 'private' } as AutosaveState['note'],
+  target: { ...target, visibility: 'private' },
+});
 
 const person = { id: 'a', handle: 'a', displayName: '花子', disabled: false };
 const invite = {
@@ -15,6 +34,18 @@ const invite = {
   coEditors: [person],
 } satisfies AutosaveEvent;
 const remove = { ...invite, coEditors: [] };
+const reader = { ...person, id: 'b', handle: 'b' };
+/** 公開範囲のダイアログで「変更を反映」を押して、確定した公開先 */
+const limit = {
+  type: 'audienceChanged',
+  current: {
+    visibility: 'restricted',
+    readers: [reader],
+    coEditors: [],
+    publishedRevision: start.target.publishedRevision,
+  },
+} satisfies AutosaveEvent;
+const limited = { ...empty(), audience: ['restricted', 'b'], confirmed: ['restricted', 'b'] };
 const current = note(2, '元');
 const publish: AutosaveEvent = {
   type: 'publish',
@@ -30,17 +61,26 @@ const take: AutosaveEvent = { type: 'takeOver' };
 const saving: AutosaveEvent[] = [{ type: 'edited', draft: draft('追記') }, { type: 'save' }];
 const conflict: AutosaveEvent = { type: 'conflicted', current };
 const invited = { note: [person], target: [person] };
-const empty = { note: [], target: [] };
+function empty() {
+  return { note: [], target: [] };
+}
 
 interface History {
   name: string;
   initial?: AutosaveState;
   events: AutosaveEvent[];
+  /** events の前に読み始め、あとに届いた最新の下書き */
+  loaded?: PublishTarget;
   expected: {
     note: (typeof person)[] | null;
     target: (typeof person)[];
     alternative?: (typeof person)[];
     privateReaders?: (typeof person)[];
+    /** 公開範囲と読める人。画面に出すもの（audience）と、次の公開で確かめたことにするもの（confirmed） */
+    audience?: string[];
+    confirmed?: string[];
+    /** 届いた下書きを画面に合わせたもの。公開範囲、読める人、共同編集者の順 */
+    loaded?: string[];
   };
 }
 
@@ -58,12 +98,12 @@ const histories: History[] = [
       remove,
       { type: 'saved', current: { ...note(2, '追記'), coEditors: [person] } },
     ],
-    expected: empty,
+    expected: empty(),
   },
   {
     name: '引き継ぎの前に招待した人が応答で外れていたら戻さない',
     events: [wait, invite, take, taken],
-    expected: empty,
+    expected: empty(),
   },
   {
     name: 'ほかの画面で非公開になったら遅い保存の応答で読者も共同編集者も戻さない',
@@ -80,7 +120,7 @@ const histories: History[] = [
         },
       },
     ],
-    expected: { ...empty, privateReaders: [] },
+    expected: { ...empty(), privateReaders: [] },
   },
   {
     name: '公開後にも招待が残る',
@@ -91,7 +131,7 @@ const histories: History[] = [
   {
     name: '引き継ぎ直すときは前回の招待を持ち越さない',
     events: [wait, take, invite, { type: 'takeOverFailed', message: '失敗' }, remove, take, taken],
-    expected: empty,
+    expected: empty(),
   },
   {
     name: '作成前は招待を受け付けない',
@@ -103,7 +143,70 @@ const histories: History[] = [
     name: '非公開の原稿に遅れて招待が届いても戻さない',
     initial: initialAutosave({ ...current, visibility: 'private' }),
     events: [invite],
-    expected: { ...empty, privateReaders: [] },
+    expected: { ...empty(), privateReaders: [] },
+  },
+  {
+    name: '変えた公開範囲は、先に送った保存の古い応答で戻さない',
+    events: [...saving, limit, { type: 'saved', current: note(2, '追記') }],
+    expected: limited,
+  },
+  {
+    name: '変えた公開範囲は、引き継ぎの古い応答で戻さない',
+    events: [wait, take, limit, taken],
+    expected: limited,
+  },
+  {
+    name: '公開範囲を変えたあとに招待しても、保存の古い応答でどちらも戻さない',
+    events: [
+      ...saving,
+      limit,
+      { ...invite, visibility: 'restricted' },
+      { type: 'saved', current: note(2, '追記') },
+    ],
+    expected: { ...limited, note: [person], target: [person] },
+  },
+  {
+    name: '非公開から変えた公開範囲も、保存の古い応答で戻さない',
+    initial: { ...start, ...hidden(start) },
+    events: [
+      ...saving,
+      limit,
+      { type: 'saved', current: { ...note(2, '追記'), visibility: 'private' } },
+    ],
+    expected: limited,
+  },
+  {
+    name: '競合の比較相手でも、変えた公開範囲を使う',
+    events: [...saving, conflict, limit],
+    expected: { ...limited, alternative: [] },
+  },
+  {
+    name: '公開を断られたあとに公開範囲を変えたら、その公開先を確かめたことにする',
+    events: [publish, changed, limit],
+    expected: limited,
+  },
+  {
+    name: '公開中の版まで替わっていたら、公開の前に確かめ直させる',
+    events: [{ ...limit, current: { ...limit.current, publishedRevision: 9 } }],
+    expected: { ...limited, confirmed: ['public', ''], alternative: [] },
+  },
+  {
+    name: '作成前は公開範囲の変更を受け付けない',
+    initial: newAutosave('新規'),
+    events: [limit],
+    expected: { note: null, target: [], confirmed: ['public', ''] },
+  },
+  {
+    name: '下書きを読み込む間に公開範囲を変えたら、届いた古い公開範囲に戻さない',
+    events: [limit],
+    loaded: current,
+    expected: { ...limited, loaded: ['restricted', 'b', ''] },
+  },
+  {
+    name: '下書きを読み込む間に招待しただけなら、届いた新しい公開範囲は使い、招待は残す',
+    events: [invite],
+    loaded: limit.current,
+    expected: { ...invited, loaded: ['restricted', 'b', 'a'] },
   },
   ...[true, false].flatMap<History>((first) => {
     const order = first ? '招待が先' : '招待が後';
@@ -125,16 +228,21 @@ const histories: History[] = [
 
 oracleProperty({
   id: 'autosave-editors',
-  owns: ['lib/autosave.ts#transition', 'lib/autosave.ts#withLaterCoEditors'],
+  owns: [
+    'lib/autosave.ts#transition',
+    'lib/autosave.ts#withLaterPeople',
+    'lib/autosave.ts#laterPeople',
+  ],
   law: {
-    statement: '応答が前後しても、原稿と公開先と比較相手の共同編集者を巻き戻さない',
-    authority: 'note-editor.tsx の onCoEditorsChange と autosave.test.ts',
-    limits: '一人の招待と解除。サーバーの権限判定は含めない。',
+    statement:
+      '応答が前後しても、原稿と公開先と比較相手の共同編集者と、変えた公開範囲と読める人を巻き戻さない',
+    authority: 'note-editor.tsx の onCoEditorsChange・onAudienceChange と autosave.test.ts',
+    limits: '一人の招待と解除と、「指定した人だけ」への 1 回の変更。サーバーの権限判定は含めない。',
   },
   histories,
   label: ({ name }) => name,
   model: ({ expected }) => expected,
-  driver: ({ initial = start, events }, observe) => {
+  driver: ({ initial = start, events, loaded, expected }, observe) => {
     let result: unknown;
     try {
       let state = initial;
@@ -149,6 +257,14 @@ oracleProperty({
           ? { privateReaders: state.note.readers }
           : {}),
         ...(alternative ? { alternative: alternative.coEditors } : {}),
+        // 公開範囲を変える順番でだけ、公開範囲と読める人も照合する
+        ...(expected.confirmed ? { confirmed: audienceOf(state.target) } : {}),
+        ...(expected.audience && state.note.id !== null
+          ? { audience: audienceOf(state.note) }
+          : {}),
+        ...(loaded && initial.note.id !== null && state.note.id !== null
+          ? { loaded: loadedPeople(loaded, initial.note, state.note) }
+          : {}),
       };
     } catch (error) {
       result = { threw: String(error) };
@@ -162,7 +278,7 @@ oracleProperty({
       name: '遅い応答で招待を取り消す',
       law: '招待と解除',
       history: { enumerated: '保存後にも招待が残る' },
-      corrupt: () => [{ checkpoint: '共同編集者', value: empty }],
+      corrupt: () => [{ checkpoint: '共同編集者', value: empty() }],
     },
   ],
 });

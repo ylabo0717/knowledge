@@ -97,17 +97,6 @@ export const hint = 'text-meta text-muted';
 /** ボタンを横に並べる */
 export const actions = 'flex flex-wrap gap-2';
 
-/**
- * 説明の付いた操作を 1 行に 1 つずつ並べる面（持ち主だけの操作）。説明の長さが違っても行と行でそろうよう、ボタンの列と説明の列を分ける。
- * 狭い画面では、説明をボタンの下に置く
- */
-export const describedActions =
-  'grid gap-y-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-3 sm:gap-y-2';
-
-/** describedActions の 1 行。ボタン、説明（hint）の順に置き、結果やエラーは col-span-full で下に出す */
-export const describedAction =
-  'grid items-center justify-items-start gap-y-1 sm:col-span-full sm:grid-cols-subgrid sm:justify-items-stretch';
-
 /** 入力欄を縦に並べるフォーム（ログイン、トークンの発行） */
 export const form = 'grid max-w-90 grid-cols-1 gap-3';
 

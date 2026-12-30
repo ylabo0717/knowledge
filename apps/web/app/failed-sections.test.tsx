@@ -781,7 +781,7 @@ it('共有せずに確定したあとに変更があると、読む画面には�
   expect(page.body.textContent).not.toContain('ほかの人には公開中のバージョンが表示されます');
 });
 
-it('共同編集者にも、書く画面への入口（未公開のノートの「編集」と「このバージョンに戻す」）を出し、公開範囲の欄は出さない', async () => {
+it('共同編集者にも、書く画面への入口（未公開のノートの「編集」と「このバージョンに戻す」）を出す', async () => {
   const entries = async () => {
     const version = await render(
       <RevisionPage params={params({ id: 'n-1', number: '1' })} searchParams={params({})} />,
@@ -791,11 +791,7 @@ it('共同編集者にも、書く画面への入口（未公開のノートの�
       <NotePage params={params({ id: 'n-1' })} searchParams={params({})} />,
     );
     const links = [...note.querySelectorAll('a[href^="/notes/n-1/"]')];
-    return {
-      restore,
-      links: links.map((link) => link.getAttribute('href')),
-      visibility: note.querySelector('[role=radiogroup]') !== null,
-    };
+    return { restore, links: links.map((link) => link.getAttribute('href')) };
   };
   const show = (coEditors: { id: string }[]) => {
     fail('notes.get', refused('NOT_FOUND', 404));
@@ -804,9 +800,9 @@ it('共同編集者にも、書く画面への入口（未公開のノートの�
   };
   const both = { restore: true, links: ['/notes/n-1/edit', '/notes/n-1/revisions'] };
   show([]);
-  expect(await entries()).toEqual({ ...both, visibility: true });
+  expect(await entries()).toEqual(both);
   show([me]);
-  expect(await entries()).toEqual({ ...both, visibility: false });
+  expect(await entries()).toEqual(both);
 });
 
 it('人のページで読む人の情報だけが取れなければ、ノートの一覧は出し、自分のページかで変わる操作は出さない', async () => {

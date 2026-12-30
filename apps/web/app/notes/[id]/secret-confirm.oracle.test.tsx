@@ -5,6 +5,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
+import { showPopoversInJsdom } from '../../../lib/testing/shown-popovers';
 
 const api = vi.hoisted(() => ({ changeVisibility: vi.fn(), getDraft: vi.fn() }));
 const comments = vi.hoisted(() => ({ list: vi.fn() }));
@@ -16,9 +17,11 @@ vi.mock('next/navigation', () => ({ useRouter: () => router }));
 
 import { VisibilityControl } from './visibility-control';
 
+showPopoversInJsdom();
+
 const CHOICES = ['公開', '指定した人だけ'] as const;
 type Choice = (typeof CHOICES)[number];
-/** 非公開のノートを読む画面で起こること。応答は、送ったものに 1 つずつ返る */
+/** 非公開のノートの公開範囲のダイアログで起こること。応答は、送ったものに 1 つずつ返る */
 const MOVES = [
   '公開を選ぶ',
   '指定した人だけを選ぶ',
@@ -189,18 +192,24 @@ async function run(moves: Move[]): Promise<Seen[]> {
       answer = { resolve, reject };
     });
   });
-  const initial = { visibility: 'private' as const, people: { readers: [], coEditors: [] } };
+  const initial = { visibility: 'private' as const, readers: [], coEditors: [] };
   const render = (revision: number) =>
     root.render(
       <WithMessages>
-        <VisibilityControl id="n" initial={initial} publishedRevision={revision} />
+        <VisibilityControl
+          id="n"
+          initial={initial}
+          publishedRevision={revision}
+          onCoEditorsChange={() => {}}
+          onAudienceChange={() => {}}
+        />
       </WithMessages>,
     );
   const button = (...names: string[]) =>
-    [...container.querySelectorAll('button')].find((b) => names.includes(b.textContent ?? ''));
+    [...document.querySelectorAll('button')].find((b) => names.includes(b.textContent ?? ''));
   const applying = () => button('変更を反映', '確認して変更を反映', '反映中…');
   const look = (): Seen => {
-    const alerts = [...container.querySelectorAll('[role=alert]')];
+    const alerts = [...document.querySelectorAll('[role=alert]')];
     const warning = alerts.find((a) => a.textContent?.includes('秘密情報'));
     const line = warning?.textContent?.match(/(\d+) 行目/)?.[1];
     return {
@@ -212,7 +221,7 @@ async function run(moves: Move[]): Promise<Seen[]> {
     };
   };
   const pick = (name: Choice) =>
-    [...container.querySelectorAll('[role=radio]')]
+    [...document.querySelectorAll('[role=radio]')]
       .find((radio) => radio.closest('label')?.textContent === name)
       ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
   const act1 = (move: Move) => {
@@ -241,6 +250,7 @@ async function run(moves: Move[]): Promise<Seen[]> {
   const seen: Seen[] = [];
   try {
     await act(async () => render(1));
+    await act(async () => container.querySelector('button')?.click());
     for (const move of moves) {
       await act(async () => {
         act1(move);

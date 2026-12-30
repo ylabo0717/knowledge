@@ -2,11 +2,17 @@
 
 import { visibility as noteVisibility } from '@knowledge/contract';
 import { type ClientPromiseResult, isDefinedError, safe } from '@orpc/client';
-import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
-import { CheckIcon, PeopleIcon, XIcon } from '../../../components/ui/icons';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTextTrigger,
+  DialogTitle,
+} from '../../../components/ui/dialog';
+import { CheckIcon, EyeIcon, PeopleIcon, XIcon } from '../../../components/ui/icons';
 import {
   Popover,
   PopoverContent,
@@ -58,11 +64,12 @@ type Status =
   | { kind: 'unknown'; message: string };
 
 /**
- * 読む画面では公開範囲・読める人・共同編集者を選ぶ。書く画面では共同編集者だけを選び、結果を自動保存に渡す。
+ * 書く画面の上の行で、公開範囲と読める人（ダイアログ）と、共同編集者（浮かせた面）を選ぶ。変えた結果は自動保存に渡し、あとの公開の照合に使う。
+ * 送る変更は 1 つずつにするので、2 つの操作の状態をここでまとめて持つ。
  * 公開範囲と読める人は、選んだだけでは画面の中だけの選択で、「変更を反映」を押したときに 1 つの要求でまとめて送る。
  * 選ぶたびに送ると、矢印キーで選択肢を通り過ぎただけで、ノートが全員に見えたり、選んでいた人が消えたりする。
  * 公開中の版はそのままで、だれに見せるかだけが変わる。押した人が見ていた公開中の版（publishedRevision。まだ公開していなければ null）と
- * 公開範囲と人も一緒に送って照合する。ほかの画面で変わっていれば変えずに断られるので、画面を読み直していまの状態を見せる。
+ * 公開範囲と人も一緒に送って照合する。ほかの画面で変わっていれば変えずに断られるので、応答のいまの状態を見せる。
  * 応答だけが届かなければ、変わったかどうかを読み直して確かめる（公開したのに「非公開」と見せない）。
  * 共同編集者は、1 人ずつボタンで足し引きするので、押すとすぐ送る
  */
@@ -71,18 +78,19 @@ export function VisibilityControl({
   initial,
   publishedRevision,
   onCoEditorsChange,
+  onAudienceChange,
 }: {
   id: string;
-  /** people は、下書きを読み込めなければ null。反映すると外れる人を確かめられないので、公開範囲も変えさせない */
-  initial: { visibility: Audience['visibility']; people: ChosenPeople | null };
+  initial: Applied;
   publishedRevision: number | null;
-  onCoEditorsChange?: (now: Applied) => void;
+  onCoEditorsChange: (now: NoteDraft) => void;
+  onAudienceChange: (now: NoteDraft) => void;
 }) {
   const t = useTranslations('Visibility');
   const tCoEditors = useTranslations('CoEditors');
   const errorMessage = useApiErrorMessage();
-  const router = useRouter();
-  const [{ visibility, people }, setCurrent] = useServerValue(initial);
+  const [applied, setApplied] = useServerValue(initial);
+  const { visibility, coEditors } = applied;
   /** found は、この選択を反映しようとして見つかった、版 revision の秘密情報。見せたあとに押せば、確かめたことを送る */
   const [choice, setChoice] = useState<{
     from: Audience;
@@ -90,12 +98,13 @@ export function VisibilityControl({
     found?: { revision: number | null; secrets: SecretScan };
   } | null>(null);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
-  /** 書く画面で、共同編集者を選ぶ面 */
+  /** 公開範囲のダイアログが開いているか */
+  const [choosing, setChoosing] = useState(false);
+  /** 共同編集者を選ぶ面 */
   const [picker, setPicker] = useState<'unopened' | 'open' | 'closed'>('unopened');
   /** 送っている間か。続けて押したものは同じ描画の中で届くことがあるので、次の描画で変わる status では分からない */
   const sending = useRef(false);
-  const fieldset = useRef<HTMLFieldSetElement>(null);
-  const legendId = useId();
+  const radios = useRef<HTMLDivElement>(null);
   const pendingId = useId();
   const applyId = useId();
   // まだ公開していなければ、変わるのは次に公開するときの公開先だけ。もう読める・読めるようになるとは書かない
@@ -104,7 +113,6 @@ export function VisibilityControl({
   // 前に送ったものが届いたか分からないなら、変えたのはこの画面かもしれない
   const conflictMessage = () => t(status.kind === 'unknown' ? 'conflictAfterUnknown' : 'conflict');
 
-  const applied: Applied = { visibility, readers: [], coEditors: [], ...people };
   // 公開範囲が変わったら（反映できた、ほかの画面で変わった）、前の公開範囲を見て選んだものは捨てる。送っている間は、結果が決まるまで待つ。
   // 選んでいる間に届いた読み直し（WideningCheck）で変わったときは、選んだものが黙って消えないように、わけを出す
   if (choice !== null && status.kind !== 'sending' && !sameAudience(choice.from, applied)) {
@@ -122,7 +130,7 @@ export function VisibilityControl({
   const chosen = choice?.to ?? applied;
   const next = settledAudience(chosen);
   const busy = status.kind === 'sending';
-  const pending = people !== null && (status.kind === 'unknown' || !sameAudience(next, applied));
+  const pending = status.kind === 'unknown' || !sameAudience(next, applied);
 
   // 見せたあとに公開し直していれば、確かめたのは前の版なので使わない
   const secrets = choice?.found?.revision === publishedRevision ? choice.found.secrets : null;
@@ -140,7 +148,7 @@ export function VisibilityControl({
   const wasPending = useRef(pending);
   useLayoutEffect(() => {
     if (wasPending.current && !pending && document.activeElement === document.body) {
-      fieldset.current?.querySelector<HTMLElement>('[role=radio][aria-checked=true]')?.focus();
+      radios.current?.querySelector<HTMLElement>('[role=radio][aria-checked=true]')?.focus();
     }
     wasPending.current = pending;
   }, [pending]);
@@ -155,6 +163,7 @@ export function VisibilityControl({
       failed,
       canRetry,
       unknown,
+      onSettled,
     }: {
       reached: (now: Applied) => boolean;
       onReached: Status;
@@ -164,6 +173,8 @@ export function VisibilityControl({
       /** 読み直した公開範囲で、同じ操作をもう一度できるか。できなければ failed ではなく conflict を出す */
       canRetry: (now: Applied) => boolean;
       unknown: Status;
+      /** 確定したいまの状態を、自動保存に渡す */
+      onSettled: (now: NoteDraft) => void;
     },
   ) {
     const wasUnknown = status.kind === 'unknown';
@@ -174,20 +185,15 @@ export function VisibilityControl({
       sending.current = false;
       setStatus(after);
     };
-    const settle = (now: Applied, after: Status) => {
-      setCurrent({
-        visibility: now.visibility,
-        people: { readers: now.readers, coEditors: now.coEditors },
-      });
-      finish(after);
-      if (onCoEditorsChange) onCoEditorsChange(now);
-      else router.refresh();
+    const settleOr = (current: NoteDraft, otherwise: Status) => {
+      const now = appliedOf(current);
+      setApplied(now);
+      finish(reached(now) ? onReached : otherwise);
+      onSettled(current);
     };
-    const settleOr = (now: Applied, otherwise: Status) =>
-      settle(now, reached(now) ? onReached : otherwise);
     const changedElsewhere: Status = { kind: 'failed', message: conflict };
     // 共同編集者を外す操作は、ほかの画面で非公開に変わっていても成功を返す。外せたように見せず、いまの公開範囲を知らせる
-    if (result.error === null) return settleOr(appliedOf(result.data), changedElsewhere);
+    if (result.error === null) return settleOr(result.data, changedElsewhere);
     if (isDefinedError(result.error)) {
       if (result.error.code === 'COMMENTS_CHANGED') {
         await widening.onCommentsChanged();
@@ -195,7 +201,7 @@ export function VisibilityControl({
       }
       if (result.error.code === 'PUBLISH_TARGET_CHANGED' || result.error.code === 'NOTE_PRIVATE') {
         setChoice(null);
-        return settleOr(appliedOf(result.error.data.current), changedElsewhere);
+        return settleOr(result.error.data.current, changedElsewhere);
       }
       if (result.error.code === 'SECRETS_FOUND') {
         const found = { revision: publishedRevision, secrets: result.error.data.secrets };
@@ -207,10 +213,9 @@ export function VisibilityControl({
     }
     const current = await safe(browserApi.notes.getDraft({ id }));
     if (current.error !== null) return finish(unknown);
-    const now = appliedOf(current.data);
     settleOr(
-      now,
-      canRetry(now)
+      current.data,
+      canRetry(appliedOf(current.data))
         ? { kind: 'failed', message: errorMessage(result.error, failed) }
         : changedElsewhere,
     );
@@ -255,6 +260,7 @@ export function VisibilityControl({
       failed: t('failed'),
       canRetry: (now) => sameAudience(now, applied),
       unknown: { kind: 'unknown', message: t('unknown') },
+      onSettled: onAudienceChange,
     });
   }
 
@@ -273,97 +279,64 @@ export function VisibilityControl({
         failed: t('coEditorsFailed'),
         canRetry: (now) => now.visibility !== 'private',
         unknown: { kind: 'failed', message: t('coEditorsUnknown') },
+        onSettled: onCoEditorsChange,
       },
     );
     return true;
   }
 
-  const coEditorsPicker = people && (
-    <PeoplePicker
-      kind="CoEditors"
-      people={people.coEditors}
-      busy={busy}
-      onChoose={({ handle }, writes) => changeCoEditor(handle, writes)}
-    />
-  );
-  const coEditorsLabel = people && t('coEditors', { count: people.coEditors.length });
-  if (onCoEditorsChange) {
-    const failure = status.kind === 'failed' && <Failure className="m-0">{status.message}</Failure>;
-    // ほかの画面で非公開に変わると選ぶ欄は消えるので、変えられなかったわけだけを出す
-    if (visibility === 'private') {
-      return (
-        failure && (
-          <>
-            <span>{t('choice.private')}</span>
-            {failure}
-          </>
-        )
-      );
-    }
-    return (
-      <>
-        {/* 書く画面の上の行は公開のボタンと同じ行なので、並びを動かさないよう、選ぶ欄は浮かせて出す */}
-        <Popover
-          open={picker === 'open'}
-          onOpenChange={(open) => setPicker(open ? 'open' : 'closed')}
-        >
-          <PopoverTextTrigger className={`${actionButton} text-start`}>
-            <PeopleIcon />
-            {coEditorsLabel}
-          </PopoverTextTrigger>
-          {/* 続けて選んだ人は、前の応答が返るまで選ぶ欄が覚えている。先に面を閉じても送り終えるよう、一度開いたら閉じても残す */}
-          <PopoverContent align="end" keepMounted={picker !== 'unopened'}>
-            <PopoverTitle>{tCoEditors('title')}</PopoverTitle>
-            {coEditorsPicker}
-            {picker === 'open' && failure}
-          </PopoverContent>
-        </Popover>
-        {/* 面を閉じたあとに届いた失敗も見えるようにする */}
-        {picker !== 'open' && failure}
-      </>
-    );
+  /** 選んだものを捨てる。変えられたか分からないあとは、いまの公開範囲が分からないので捨てない */
+  function discard() {
+    if (status.kind === 'unknown') return;
+    setChoice(null);
+    setStatus({ kind: 'idle' });
   }
 
+  const failed = (status.kind === 'failed' || status.kind === 'unknown') && (
+    <Failure className="m-0">{status.message}</Failure>
+  );
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {/* 見出し（legend）とラジオボタンを 1 行に（狭い画面では上下に）並べる。float にした legend は、枠の上でなく中に並ぶ */}
-        <fieldset ref={fieldset} className="grid gap-1 sm:flex sm:items-center sm:gap-3">
-          <legend id={legendId} className="float-left shrink-0 whitespace-nowrap text-muted">
-            {t('title')}
-          </legend>
-          <RadioGroup
-            aria-labelledby={legendId}
-            className="flex flex-wrap items-center gap-x-3 gap-y-1"
-            value={chosen.visibility}
-            disabled={people === null}
-            onValueChange={(to) => to !== null && choose({ ...chosen, visibility: to })}
-          >
-            {noteVisibility.options.map((option) => (
-              <Radio key={option} value={option} className="flex items-center gap-1">
-                {t(`choice.${option}`)}
-              </Radio>
-            ))}
-          </RadioGroup>
-        </fieldset>
-        <span role="status">
-          {pending
-            ? t('pending')
-            : status.kind === 'saved' &&
-              t(`${unpublished ? 'savedUnpublished' : 'saved'}.${visibility}`)}
-        </span>
-        {(status.kind === 'failed' || status.kind === 'unknown') && (
-          <Failure className="m-0">{status.message}</Failure>
-        )}
-      </div>
-      {/* 選んだ人と反映の操作は、どの選択のものかが分かるよう、公開範囲のすぐ下に出す */}
-      {people === null ? (
-        <Failure className="m-0">{t('peopleMissing')}</Failure>
-      ) : (
-        (pending || chosen.visibility !== 'private') && (
-          <div className="grid gap-3">
-            {chosen.visibility === 'restricted' && people.coEditors.length > 0 && (
-              <RestrictedAudience readers={chosen.readers} coEditors={people.coEditors} />
+      <Dialog
+        open={choosing}
+        onOpenChange={(open) => {
+          // 送っている間は閉じさせない。閉じたあとに失敗しても、気づけないため
+          if (!open && sending.current) return;
+          setChoosing(open);
+          if (!open) discard();
+        }}
+      >
+        <DialogTextTrigger className={actionButton}>
+          <EyeIcon />
+          {t('title')}
+        </DialogTextTrigger>
+        <DialogContent>
+          <DialogTitle>{t('title')}</DialogTitle>
+          <div className="grid content-start gap-3 overflow-y-auto overscroll-contain">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <RadioGroup
+                ref={radios}
+                aria-label={t('title')}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1"
+                value={chosen.visibility}
+                onValueChange={(to) => to !== null && choose({ ...chosen, visibility: to })}
+              >
+                {noteVisibility.options.map((option) => (
+                  <Radio key={option} value={option} className="flex items-center gap-1">
+                    {t(`choice.${option}`)}
+                  </Radio>
+                ))}
+              </RadioGroup>
+              <span role="status">
+                {pending
+                  ? t('pending')
+                  : status.kind === 'saved' &&
+                    t(`${unpublished ? 'savedUnpublished' : 'saved'}.${visibility}`)}
+              </span>
+              {failed}
+            </div>
+            {chosen.visibility === 'restricted' && coEditors.length > 0 && (
+              <RestrictedAudience readers={chosen.readers} coEditors={coEditors} />
             )}
             {chosen.visibility === 'restricted' && (
               <PeoplePicker
@@ -398,44 +371,65 @@ export function VisibilityControl({
                     <SecretWarning secrets={secrets} past={next.visibility === 'public'} />
                   </div>
                 )}
-                <div className={actions}>
-                  <Button
-                    tone="primary"
-                    disabled={busy || (gained !== null && widening.blocked)}
-                    aria-describedby={pendingId}
-                    data-agent-confirm={t('agent', { visibility: next.visibility })}
-                    onClick={() => void apply()}
-                  >
-                    <CheckIcon />
-                    {t(busy ? 'applying' : secrets !== null ? 'applyAnyway' : 'applyAction')}
-                  </Button>
-                  {status.kind !== 'unknown' && (
-                    <Button
-                      disabled={busy}
-                      onClick={() => {
-                        setChoice(null);
-                        setStatus({ kind: 'idle' });
-                      }}
-                    >
-                      <XIcon />
-                      {t('cancel')}
-                    </Button>
-                  )}
-                </div>
               </section>
             )}
-            {/* 選ぶことは少ないので、人数だけを出して畳んでおく。足し引きはその場で反映するので、反映済みの公開範囲が非公開の間は出さない */}
-            {applied.visibility !== 'private' &&
-              chosen.visibility !== 'private' &&
-              status.kind !== 'unknown' &&
-              coEditorsPicker && (
-                <details>
-                  <summary className="w-fit cursor-pointer text-muted">{coEditorsLabel}</summary>
-                  <div className="mt-2">{coEditorsPicker}</div>
-                </details>
-              )}
           </div>
-        )
+          <div className={actions}>
+            {pending && (
+              <Button
+                tone="primary"
+                disabled={busy || (gained !== null && widening.blocked)}
+                aria-describedby={pendingId}
+                data-agent-confirm={t('agent', { visibility: next.visibility })}
+                onClick={() => void apply()}
+              >
+                <CheckIcon />
+                {t(busy ? 'applying' : secrets !== null ? 'applyAnyway' : 'applyAction')}
+              </Button>
+            )}
+            {pending && status.kind !== 'unknown' ? (
+              <Button disabled={busy} onClick={discard}>
+                <XIcon />
+                {t('cancel')}
+              </Button>
+            ) : (
+              <DialogClose>
+                <XIcon />
+                {t('close')}
+              </DialogClose>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+      {visibility !== 'private' && (
+        /* 上の行は公開のボタンと同じ行なので、並びを動かさないよう、選ぶ欄は浮かせて出す */
+        <Popover
+          open={picker === 'open'}
+          onOpenChange={(open) => setPicker(open ? 'open' : 'closed')}
+        >
+          <PopoverTextTrigger className={`${actionButton} text-start`}>
+            <PeopleIcon />
+            {t('coEditors', { count: coEditors.length })}
+          </PopoverTextTrigger>
+          {/* 続けて選んだ人は、前の応答が返るまで選ぶ欄が覚えている。先に面を閉じても送り終えるよう、一度開いたら閉じても残す */}
+          <PopoverContent align="end" keepMounted={picker !== 'unopened'}>
+            <PopoverTitle>{tCoEditors('title')}</PopoverTitle>
+            <PeoplePicker
+              kind="CoEditors"
+              people={coEditors}
+              busy={busy}
+              onChoose={({ handle }, writes) => changeCoEditor(handle, writes)}
+            />
+            {picker === 'open' && failed}
+          </PopoverContent>
+        </Popover>
+      )}
+      {/* 共同編集者を変えられなかったわけは、面を閉じたあとに届いても、ほかの画面で非公開に変わって面が消えても見えるようにする */}
+      {picker !== 'open' && !choosing && status.kind === 'failed' && (
+        <>
+          {visibility === 'private' && <span>{t('choice.private')}</span>}
+          {failed}
+        </>
       )}
     </>
   );

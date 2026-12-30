@@ -4,7 +4,7 @@ Co-editors can edit and publish your note. Only one person can edit at a time, s
 
 ## Add a co-editor
 
-Once your note is saved, select **Co-editors** at the top of the editor. You can also add co-editors below the visibility settings when viewing the note.
+Once your note is saved, select **Co-editors** at the top of the editor.
 
 ![Co-editor search field in the editor](/manual/en/co-edit-add.png)
 

@@ -1,6 +1,6 @@
 import type { NoteDraft } from './api';
 
-/** 公開範囲と、「指定した人だけ」の読める人（ほかの公開範囲なら空）。書く画面の公開の確認と、読む画面の公開範囲の欄で選ぶ */
+/** 公開範囲と、「指定した人だけ」の読める人（ほかの公開範囲なら空）。書く画面の公開の確認と、公開範囲のダイアログで選ぶ */
 export type Audience = Pick<NoteDraft, 'visibility' | 'readers'>;
 /** 持ち主が選んだ人。readers は「指定した人だけ」の読める人（ほかの公開範囲なら空）、coEditors は共同編集者（非公開なら空） */
 export type ChosenPeople = Pick<NoteDraft, 'readers' | 'coEditors'>;
