@@ -112,14 +112,13 @@ describe('ノートの状態ごとの操作名と確認の中身（publishPlan�
     });
   });
 
-  it('非公開の版は、管理者が読めることと、本人だけの下書きとの違いを書く', () => {
+  it('非公開の版は、管理者も読めることを書く', () => {
     for (const publishedRevision of [null, 2]) {
       const { readers } = publishPlan(
         { visibility: 'private', publishedRevision, readers: [], coEditors: [] },
         wordsIn('Publish'),
       );
       expect(readers).toContain('管理者');
-      expect(readers).toContain('下書き');
     }
     expect(
       publishPlan(

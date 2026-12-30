@@ -8,7 +8,7 @@ In the editor, select **Publish settings**.
 
 ![Publish settings showing Specific people, the reader search field, and Publish to specific people](/manual/en/visibility-settings.png)
 
-1. Choose who can read the note. For this example, select **Specific people (people you choose and admins)**.
+1. Choose who can read the note. For this example, select **Specific people**.
 2. Enter a name or username and select a person from the suggestions. If several people have the same name, check their usernames and any affiliation they've shared.
 3. Select **Publish to specific people**.
 

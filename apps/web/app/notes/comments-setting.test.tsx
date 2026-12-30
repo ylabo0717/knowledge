@@ -16,9 +16,10 @@ import { CommentsControl } from './comments-setting';
 import { PublishControl } from './publish-dialog';
 
 let root: Root;
-const checkbox = () => document.querySelector('[role=checkbox]');
-const checked = () => checkbox()?.getAttribute('aria-checked');
-const toggle = () => act(async () => checkbox()?.dispatchEvent(new MouseEvent('click', bubbling)));
+const toggleSwitch = () => document.querySelector('[role=switch]');
+const checked = () => toggleSwitch()?.getAttribute('aria-checked');
+const toggle = () =>
+  act(async () => toggleSwitch()?.dispatchEvent(new MouseEvent('click', bubbling)));
 const alertText = () => document.querySelector('[role=alert]')?.textContent;
 const bubbling = { bubbles: true, cancelable: true };
 
@@ -64,7 +65,7 @@ describe('読む画面の「コメントを受け付ける」', () => {
 
   it('切り替えるとすぐに送り、応答の値を出して、画面を読み直す。もう一度切り替えると戻る', async () => {
     await show('n-1', true);
-    expect(checkbox()?.closest('label')?.textContent).toBe('コメントを受け付ける');
+    expect(toggleSwitch()?.closest('label')?.textContent).toBe('コメントを受け付ける');
     await toggle();
     expect(checked()).toBe('false');
     expect(refresh).toHaveBeenCalledTimes(1);
@@ -79,19 +80,19 @@ describe('読む画面の「コメントを受け付ける」', () => {
 
   it('ほかの人のコメントに影響するので、画面のエージェントには人の確認を求める', async () => {
     await show('n-1', true);
-    expect(checkbox()?.closest('[data-agent-confirm]')?.getAttribute('data-agent-confirm')).toBe(
-      'このノートでコメントを受け付けるかどうかを切り替える',
-    );
+    expect(
+      toggleSwitch()?.closest('[data-agent-confirm]')?.getAttribute('data-agent-confirm'),
+    ).toBe('このノートでコメントを受け付けるかどうかを切り替える');
   });
 
   it('送っている間は、選んだ値を出したまま、次の切り替えを送らない。フォーカスは残す', async () => {
     await show('n-1', true);
     const answer = holdAnswer();
-    (checkbox() as HTMLElement).focus();
+    (toggleSwitch() as HTMLElement).focus();
     await toggle();
     await toggle();
     expect(checked()).toBe('false');
-    expect(document.activeElement).toBe(checkbox());
+    expect(document.activeElement).toBe(toggleSwitch());
     expect(changeAcceptsComments).toHaveBeenCalledTimes(1);
     await answer.succeed(false);
     expect(checked()).toBe('false');
@@ -196,7 +197,7 @@ describe('公開の確認の「コメントを受け付ける」', () => {
     await press('公開設定へ');
     await toggle();
     await press('キャンセル');
-    expect(checkbox()).toBeNull();
+    expect(toggleSwitch()).toBeNull();
     await show(unpublished({ acceptsComments: true }));
     await press('公開設定へ');
     expect(checked()).toBe('false');
@@ -213,15 +214,15 @@ describe('公開の確認の「コメントを受け付ける」', () => {
   it('ノートを作り終えるまでと、公開を送っている間は切り替えられない', async () => {
     await show({ ...newAutosave('key', '題', []), draft: content });
     await press('公開設定へ');
-    expect(disabled(checkbox())).toBe(true);
+    expect(disabled(toggleSwitch())).toBe(true);
     await toggle();
     expect(changeAcceptsComments).not.toHaveBeenCalled();
 
     await show(unpublished());
-    expect(disabled(checkbox())).toBe(false);
+    expect(disabled(toggleSwitch())).toBe(false);
     await press(confirmName);
     await show(next);
     expect(button('確定中…')).toBeDefined();
-    expect(disabled(checkbox())).toBe(true);
+    expect(disabled(toggleSwitch())).toBe(true);
   });
 });

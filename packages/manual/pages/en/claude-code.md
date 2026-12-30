@@ -77,10 +77,10 @@ You can also use a file on your computer. For example, ask “Make report.md a d
 
 Open the address of the draft and check what it says.
 
-![The editor showing the draft the AI created, with numbers on the title, the AI generated check box, and the button to open publish settings](/manual/en/claude-code-draft.png)
+![The editor showing the draft the AI created, with numbers on the title, the AI generated switch, and the button to open publish settings](/manual/en/claude-code-draft.png)
 
 1. Read the title and the body, and fix any mistakes. Make sure there are no passwords or anything else that other people shouldn't see.
-2. If AI wrote at least half of the body, check **AI generated**.
+2. If AI wrote at least half of the body, turn on **AI generated (self-reported)**.
 3. Select **Publish settings** and choose who can read the note. The rest is the same as in [Write and publish a note](/help/publish).
 
 ## Keep the plugin up to date

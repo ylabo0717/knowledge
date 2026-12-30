@@ -10,7 +10,6 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
-  useId,
   useMemo,
   useReducer,
   useRef,
@@ -18,7 +17,6 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { Button } from '../../components/ui/button';
-import { Checkbox } from '../../components/ui/checkbox';
 import {
   Dialog,
   DialogClose,
@@ -34,7 +32,9 @@ import {
   SaveIcon,
 } from '../../components/ui/icons';
 import { useShortcut } from '../../components/ui/shortcuts';
+import { LabeledSwitch } from '../../components/ui/switch';
 import { TitleInput } from '../../components/ui/textarea';
+import { HelpTip } from '../../components/ui/tooltip';
 import type { Words } from '../../i18n/words';
 import { browserApi, type EditorMode, type NoteDraft } from '../../lib/api';
 import {
@@ -87,7 +87,7 @@ import { useNoteWords } from '../../lib/use-note-words';
 import { FailureMessage } from '../failure-message';
 import { arrival, useNewNoteOpens } from '../new-note-link';
 import { SettledLink } from '../settled-link';
-import { actionLink, actions, alert, badge, hint, textLink } from '../styles';
+import { actionLink, actions, alert, badge, textLink } from '../styles';
 import { TrashButton } from './[id]/trash-button';
 import { VisibilityControl } from './[id]/visibility-control';
 import { AppendComment } from './append-comment';
@@ -100,6 +100,7 @@ import { MarkdownEditor, type MarkdownEditorHandle } from './markdown-editor';
 import { NoteBody } from './note-body';
 import {
   PublishControl,
+  PublishedVersion,
   publishTroubleText,
   readPublication,
   SecretWarning,
@@ -683,7 +684,6 @@ function Editor({
     if (!locked && mayFocus.current?.()) editor.current?.focus();
     mayFocus.current = null;
   }, [takingOver, locked]);
-  const aiGeneratedHintId = useId();
 
   // 再試行や通信の復帰で閉じる操作を通らずにダイアログが外れるので、開いていたときだけ入力行に戻す。
   const recoveryOpen = useRef(false);
@@ -721,11 +721,35 @@ function Editor({
   return (
     // 列の幅は面の幅に合わせる（既定の auto のままだと、エディターの中身の幅まで広がって狭い画面ではみ出す）
     <div ref={screen} className="grid grid-cols-[minmax(0,1fr)] gap-3">
-      <div className="flex min-h-[1.7em] flex-wrap items-center gap-x-2 gap-y-1 text-meta text-muted">
-        {publication && <p className={`${badge} m-0`}>{t(`publication.${publication}`, closed)}</p>}
-        {/* 公開の状態は左に寄せ、公開先と公開の操作・履歴は右に寄せる */}
-        <span aria-hidden="true" className="grow" />
-        {sharing}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2 text-meta text-muted">
+        {/* 書き始めると増えるものは、すべてこの中に置く。残りの幅の中で折り返すので、右端の公開のボタンは動かない */}
+        <div className="flex min-h-10 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+          {publication && (
+            <p className={`${badge} m-0`}>{t(`publication.${publication}`, closed)}</p>
+          )}
+          <PublishedVersion state={state} coEditing={coEditing} />
+          {/* 公開の状態は左に、ほかの操作は公開のボタンの隣に寄せる。狭い画面では、状態の下に左からそろえる */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 empty:hidden sm:ms-auto">
+            {sharing}
+            {readPath && (
+              <Link href={`${readPath}/revisions`} className={actionLink}>
+                <HistoryIcon />
+                {t('history')}
+              </Link>
+            )}
+            {/* 一覧の隣では狭くて並べられないプレビューを、書く画面だけに広げれば横に並べられる */}
+            {readPath && besideList && (
+              <SettledLink
+                href={`${readPath}/edit`}
+                refusal="widen"
+                className={`${actionLink} max-lg:hidden`}
+              >
+                <MaximizeIcon />
+                {t('widen')}
+              </SettledLink>
+            )}
+          </div>
+        </div>
         {/* 確認を開くボタン（「公開設定へ」「変更を確認」）と公開の確認。添付が本文に入るまでは押させず、わけを出す */}
         <PublishControl
           state={state}
@@ -734,23 +758,6 @@ function Editor({
           renderPreview={preview}
           coEditing={coEditing}
         />
-        {readPath && (
-          <Link href={`${readPath}/revisions`} className={actionLink}>
-            <HistoryIcon />
-            {t('history')}
-          </Link>
-        )}
-        {/* 一覧の隣では狭くて並べられないプレビューを、書く画面だけに広げれば横に並べられる */}
-        {readPath && besideList && (
-          <SettledLink
-            href={`${readPath}/edit`}
-            refusal="widen"
-            className={`${actionLink} max-lg:hidden`}
-          >
-            <MaximizeIcon />
-            {t('widen')}
-          </SettledLink>
-        )}
       </div>
       {created !== null && hasSecretWarning(created.secrets) && (
         <div role="note" className={alert}>
@@ -824,20 +831,19 @@ function Editor({
           onEnter={() => editor.current?.focus()}
         />
       </div>
-      <TagInput tags={state.draft.tags} disabled={locked} onChange={(tags) => edit({ tags })} />
-      {/* 自己申告なので、付けなくても保存も公開もできる */}
-      <div className="flex flex-wrap items-center gap-x-2">
-        <Checkbox
-          checked={state.draft.aiGenerated}
-          disabled={locked}
-          onCheckedChange={(aiGenerated) => edit({ aiGenerated })}
-          aria-describedby={aiGeneratedHintId}
-        >
-          {t('aiGenerated')}
-        </Checkbox>
-        <span id={aiGeneratedHintId} className={hint}>
-          {t('aiGeneratedHint')}
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <TagInput tags={state.draft.tags} disabled={locked} onChange={(tags) => edit({ tags })} />
+        {/* 自己申告なので、オンにしなくても保存も公開もできる。目安は、読みたい人が「?」で読む */}
+        <div className="flex items-center gap-1 text-meta">
+          <LabeledSwitch
+            checked={state.draft.aiGenerated}
+            disabled={locked}
+            onCheckedChange={(aiGenerated) => edit({ aiGenerated })}
+          >
+            {t('aiGenerated')}
+          </LabeledSwitch>
+          <HelpTip label={t('aiGeneratedHelp')}>{t('aiGeneratedHint')}</HelpTip>
+        </div>
       </div>
       <NoteBody
         sourceId={note?.id}

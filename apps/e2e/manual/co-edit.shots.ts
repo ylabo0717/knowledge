@@ -6,7 +6,7 @@ shots('co-edit', async ({ page, writer, main, t, sample, publish, shoot }) => {
   const { title, lead, added } = sample.article;
   const id = await publish({ title, markdown: lead });
   await page.goto(`/notes/${id}/edit`);
-  await main.locator('summary').filter({ hasText: t.CoEditors.title }).click();
+  await main.getByRole('button', { name: t.CoEditors.title }).click();
   const people = main.getByRole('region', { name: t.CoEditors.title });
   await shoot('add', main, [people.getByRole('combobox', { name: t.CoEditors.add })]);
 

@@ -39,6 +39,13 @@ it.each(['not-judged', 'crashed', 'timeout', 'unknown'])('%s は変更行に示�
   expect(output).toContain(`::error file=apps/web/lib/autosave.ts,line=42::${kind}`);
 });
 
+it('ページの引数を表す [id] のフォルダーのファイルも、場所を示す', () => {
+  const source = 'app/notes/[id]/visibility-control.tsx';
+  const { status, output } = report([{ source, line: 307, outcome: 'unreached' }]);
+  expect(status).toBe(0);
+  expect(output).toContain(`::warning file=apps/web/${source},line=307::unreached`);
+});
+
 it('途中の集計は通さず、ファイル名から別の命令を出せない', () => {
   expect(report([], true).status).toBe(1);
   const { status, output } = report([{ outcome: 'crashed', line: 2, source: 'a\n::notice::bad' }]);

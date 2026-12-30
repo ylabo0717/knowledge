@@ -782,7 +782,7 @@
     "anyTime": "すべて",
     "lastDays": "過去 {period} 日",
     "hideAiGenerated": "AI 生成を除く",
-    "hideAiGeneratedHint": "{hidden, select, yes {「AI 生成」にチェックが入ったノートを除いています。押すとすべて表示します。} other {「AI 生成」にチェックが入ったノートを除いて表示します。}}",
+    "hideAiGeneratedHint": "{hidden, select, yes {「AI 生成」をオンにしたノートを除いています。押すとすべて表示します。} other {「AI 生成」をオンにしたノートを除いて表示します。}}",
     "quoted": "「{text}」"
   },
   "SearchDisplay": {
@@ -1200,7 +1200,7 @@
   "Readers": {
     "title": "指定読者",
     "empty": "なし",
-    "guide": "指定した人には、ノートが読めるようになったときに通知します。ほかの公開範囲に変更して確定すると、指定した人の一覧は消えます。",
+    "guide": "指定した人には、ノートを読めるようになったときに通知が届きます。",
     "add": "読める人を追加",
     "breakdown": "公開先の内訳",
     "audience": "指定読者と共同編集者（計 {count} 人）。持ち主と管理者も読めます。",
@@ -1217,7 +1217,7 @@
   "CoEditors": {
     "title": "共同編集者",
     "empty": "まだ誰も選んでいません",
-    "guide": "選んだ人には、ノートごとに 1 回だけ通知が届きます。下書きを読めるのは持ち主と共同編集者だけです。読める人に指定しただけでは、下書きは見えません。共同編集者は変更履歴もすべて読め、編集と公開ができます。同時に編集できるのは 1 人です。公開範囲を非公開に変更して確定すると、共同編集者の一覧は消えます。",
+    "guide": "追加した人は、下書きと変更履歴の閲覧、編集、公開ができます。追加すると通知が届きます。",
     "add": "共同編集者を追加"
   },
   "Revisions": {
@@ -1428,8 +1428,8 @@
     "retry": "再試行",
     "title": "タイトル",
     "untitled": "無題",
-    "aiGenerated": "AI 生成",
-    "aiGeneratedHint": "AI が本文の半分以上を書いた場合は、チェックを入れてください。構成案の作成、翻訳、誤字の修正だけに利用した場合は不要です。",
+    "aiGenerated": "AI 生成（自己申告）",
+    "aiGeneratedHint": "AI が本文の半分以上を書いたときにオンにします。構成案の作成、翻訳、誤字の修正だけなら不要です。",
     "status": {
       "saving": "保存中…",
       "publishing": "{closed, select, yes {確定中…} other {公開しています…}}",
@@ -1448,12 +1448,13 @@
       "emoji": "絵文字: {emoji}",
       "aiGenerated": "AI 生成: はい"
     },
-    "unsettled": "保存できたかどうかを確認できませんでした（通信が切れたか、サーバーで問題が発生しました）"
+    "unsettled": "保存できたかどうかを確認できませんでした（通信が切れたか、サーバーで問題が発生しました）",
+    "aiGeneratedHelp": "AI 生成の説明"
   },
   "Publish": {
     "outdated": {
       "keep": "「情報が古い」の知らせを残す",
-      "guide": "チェックを外して{closed, select, yes {確定} other {公開}}すると、知らせは消えます。新しいノートを選んでいれば、そのリンクも削除されます。",
+      "guide": "オフにして{closed, select, yes {確定} other {公開}}すると、知らせと、選んだ新しいノートへのリンクが消えます。",
       "stays": "このノートには「情報が古い」の知らせが表示されています。{closed, select, yes {確定} other {公開}}しても、知らせは残ります。消せるのは持ち主だけです。",
       "agent": "このノートの「情報が古い」の知らせを残すか消すかを選ぶ"
     },
@@ -1504,8 +1505,7 @@
     "tags": "タグ",
     "emoji": "絵文字",
     "aiGenerated": "AI 生成",
-    "integrationHint": "この下書きは連携で作成されました。AI が本文の半分以上を書いた場合は、編集画面でチェックを入れてください。人が書いた文章の転載や、構成案の作成、翻訳、誤字の修正だけなら、チェックを外してください。",
-    "aiGeneratedHint": "AI が本文の半分以上を書いた場合は、編集画面でチェックを入れてください。構成案の作成、翻訳、誤字の修正だけに利用した場合は不要です。",
+    "integrationHint": "連携で作成された下書きです。AI が本文の半分以上を書いた場合は、編集画面で「AI 生成（自己申告）」をオンにしてください。",
     "attachments": "添付",
     "appearance": "公開したときの見た目",
     "useHeading": "「{heading}」をタイトルにする",
@@ -1518,7 +1518,7 @@
       "reload": "再読み込み",
       "guide": "{message}再読み込みするまで確定できません。"
     },
-    "compared": "比べる対象: バージョン {revision}（{closed, select, yes {前回確定した内容} other {いま読者が見ている内容}}）と、今回確定する下書き",
+    "compared": "バージョン {revision}（{closed, select, yes {前回確定した内容} other {いま読者が見ている内容}}）との違い",
     "same": "タイトル・タグ・絵文字・AI 生成・本文は、{closed, select, yes {確定済み} other {公開中}}のバージョンと同じです。確定する変更はありません。",
     "change": "{before} → {after}",
     "titleChange": "「{before}」→「{after}」",
@@ -1527,7 +1527,7 @@
     "publishedLines": "{closed, select, yes {確定済み} other {公開中}}のバージョンの違う行",
     "published": "{closed, select, yes {確定済み} other {公開中}}（バージョン {revision}）",
     "draftLines": "下書きの違う行",
-    "draft": "今回確定する下書き",
+    "draft": "下書き",
     "added": "追加される添付",
     "removed": "削除される添付",
     "leftover": "確定したあとに書いた内容は、下書きに保存されています（まだ{closed, select, yes {確定} other {公開}}していません）。",
@@ -1546,16 +1546,13 @@
       "settings": "公開設定",
       "changes": "変更を確認"
     },
-    "addReaders": {
-      "settings": "共有するには、名前かユーザー名で読者を追加してください。",
-      "changes": "共有するには、ノートを読む画面の「公開範囲」で読者を追加してください。"
-    },
+    "addReaders": "共有するには、ノートを読む画面の「公開範囲」で読者を追加してください。",
     "readers": {
       "public": "ログインした人は全員読めます。",
       "restricted": "{shared, select, yes {共同編集者を含む {count} 人が読めます。持ち主と管理者も読めます。} other {読めるのは、あなたと、指定した {count} 人と、管理者だけです。}}",
       "unshared": "確定した内容を読めるのは、あなたと管理者だけです。",
-      "firstPrivate": "非公開です。確定した内容を読めるのは、あなたと管理者だけです。下書きは、これまでどおりあなただけに見えます。",
-      "privateRevision": "非公開のままです。確定した内容を読めるのは、あなたと管理者だけです。下書きは、これまでどおりあなただけに見えます。"
+      "firstPrivate": "非公開です。読めるのは、あなたと管理者だけです。",
+      "privateRevision": "非公開のままです。読めるのは、あなたと管理者だけです。"
     },
     "confirm": {
       "unshared": "共有せずに確定",
@@ -1593,7 +1590,12 @@
     "withCoEditors": "{audience}・共同編集者：{names}",
     "restrictedTo": "指定した人だけ（{count, plural, =0 {指定読者なし} other {{names}}}）",
     "nameSeparator": "、",
-    "targetText": "{audience}・{published, select, yes {バージョン {revision} を{closed, select, yes {確定済み} other {公開中}}} other {まだ公開していない}}"
+    "targetText": "{audience}・{published, select, yes {バージョン {revision} を{closed, select, yes {確定済み} other {公開中}}} other {まだ公開していない}}",
+    "choiceGuide": {
+      "public": "ログインした人全員",
+      "restricted": "選んだ人と管理者",
+      "private": "自分と管理者だけ"
+    }
   },
   "BodyEditor": {
     "attachmentHint": "名前と表示サイズが同じ添付ファイルがあります。本文の [ ] 内のリンク名に「修正前」「修正後」などを加えると、読む人が見分けられます。",

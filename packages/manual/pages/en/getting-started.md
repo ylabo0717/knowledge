@@ -46,12 +46,12 @@ Select **Write** in the upper right corner.
 
 ![Publish settings with Private selected and the Save version as private button highlighted](/manual/en/getting-started-publish.png)
 
-1. Select **Private (only you and admins)**.
+1. Select **Private**.
 2. Select **Save version as private**.
 
 To open your note again, select **My notes** from the menu.
 
-To share a note with everyone who's logged in, choose **Public (everyone)** in the publish settings, then select **Publish to everyone**.
+To share a note with everyone who's logged in, choose **Public** in the publish settings, then select **Publish to everyone**.
 
 ## Troubleshooting
 

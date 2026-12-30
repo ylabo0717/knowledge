@@ -857,7 +857,7 @@ test('指定した人だけに公開したノートは、選んだ人だけが�
   const remove = dialog.getByRole('button', { name: `${name}さんを外す` });
   await expect(remove).toBeVisible();
   await dialog.getByRole('button', { name: `「${title}」をタイトルにする` }).click();
-  await expect(dialog.getByRole('definition').filter({ hasText: title })).toHaveText(title);
+  await expect(dialog.locator('[data-note-title]')).toHaveText(title);
   expect(await writer.evaluate(overflowing)).toEqual([]);
   expect(await writer.evaluate(overflowingPanels)).toEqual([]);
   await dialog.getByRole('button', { name: '指定した人だけに公開' }).click();

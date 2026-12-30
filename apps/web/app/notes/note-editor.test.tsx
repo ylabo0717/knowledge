@@ -81,6 +81,9 @@ beforeEach(() => {
   Element.prototype.checkVisibility ??= () => false;
   // jsdom は文字の位置を測れない
   Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+  // UI SDK は、浮く面（ポップオーバー）を出せないブラウザーでだけ面を body へ移す。jsdom は出せないので、サーバーの HTML と食い違わないよう、出せることにする
+  HTMLElement.prototype.showPopover ??= () => {};
+  HTMLElement.prototype.hidePopover ??= () => {};
   // サーバーの HTML が先に画面に出る。画面の処理はまだ動いていない
   container = document.createElement('div');
   container.innerHTML = renderToString(page);
@@ -282,6 +285,36 @@ describe('書いている間の自動保存', () => {
       field.dispatchEvent(new Event('input', { bubbles: true }));
     });
   const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
+  it('AI 生成はスイッチで選んで保存し、目安は「?」の説明として読める', async () => {
+    const saves: unknown[] = [];
+    vi.stubGlobal('fetch', async (input: Request) => {
+      if (!asksWho(input)) saves.push((await input.clone().json()).aiGenerated);
+      return acceptNote(input);
+    });
+    await start();
+    await act(async () =>
+      root.render(
+        pageOf(ME.id, {
+          ...saved,
+          title: '手順書',
+          tags: [],
+          emoji: null,
+          aiGenerated: false,
+          markdown: '本文',
+        }),
+      ),
+    );
+    const toggle = container.querySelector<HTMLElement>('[role=switch]');
+    expect(toggle?.closest('label')?.textContent).toBe('AI 生成（自己申告）');
+    const help = container.querySelector('button[aria-label="AI 生成の説明"]');
+    const hint = document.getElementById(help?.getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toContain('AI が本文の半分以上を書いたときにオンにします');
+    await act(async () => toggle?.click());
+    expect(toggle?.getAttribute('aria-checked')).toBe('true');
+    await pass(1500);
+    expect(saves).toEqual([true]);
+  });
 
   const compose = (field: Element, event: 'compositionstart' | 'compositionend') =>
     act(async () => {

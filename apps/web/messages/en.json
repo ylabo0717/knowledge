@@ -782,7 +782,7 @@
     "anyTime": "Any time",
     "lastDays": "Last {period} days",
     "hideAiGenerated": "Hide AI-generated notes",
-    "hideAiGeneratedHint": "{hidden, select, yes {Notes with “AI generated” checked are hidden. Select to show all notes.} other {Hide notes with “AI generated” checked.}}",
+    "hideAiGeneratedHint": "{hidden, select, yes {Notes marked “AI generated” are hidden. Select to show all notes.} other {Hide notes marked “AI generated”.}}",
     "quoted": "“{text}”"
   },
   "SearchDisplay": {
@@ -1200,7 +1200,7 @@
   "Readers": {
     "title": "Designated readers",
     "empty": "None",
-    "guide": "People you choose are notified when they can read the note. If you switch to another visibility and confirm the change, this list is cleared.",
+    "guide": "People you choose are notified when they can read the note.",
     "add": "Add people who can read",
     "breakdown": "Audience by role",
     "audience": "Readers and co-editors ({count}). The owner and admins also have access.",
@@ -1217,7 +1217,7 @@
   "CoEditors": {
     "title": "Co-editors",
     "empty": "No one chosen yet",
-    "guide": "Each person you select is notified once per note. Only the owner and co-editors can read the draft. Choosing who can read the published note does not give them access to the draft. Co-editors can also read the entire version history, edit and publish the note. Only one person can edit at a time. If you switch the note to private and confirm the change, this list is cleared.",
+    "guide": "People you add can read the draft and version history, and can edit and publish the note. They are notified when you add them.",
     "add": "Add co-editors"
   },
   "Revisions": {
@@ -1428,8 +1428,8 @@
     "retry": "Retry",
     "title": "Title",
     "untitled": "Untitled",
-    "aiGenerated": "AI generated",
-    "aiGeneratedHint": "Check this box if AI wrote at least half of the body of your note. Leave it unchecked if you only used AI to create an outline, translate text, or fix typos.",
+    "aiGenerated": "AI generated (self-reported)",
+    "aiGeneratedHint": "Turn this on if AI wrote at least half of the body. You can leave it off if you only used AI to outline, translate, or fix typos.",
     "status": {
       "saving": "Saving…",
       "publishing": "{closed, select, yes {Saving version…} other {Publishing…}}",
@@ -1448,12 +1448,13 @@
       "emoji": "Emoji: {emoji}",
       "aiGenerated": "AI generated: yes"
     },
-    "unsettled": "Couldn't confirm whether your changes were saved (the connection was lost or there was a server problem)"
+    "unsettled": "Couldn't confirm whether your changes were saved (the connection was lost or there was a server problem)",
+    "aiGeneratedHelp": "About AI generated"
   },
   "Publish": {
     "outdated": {
       "keep": "Keep the “Outdated” notice",
-      "guide": "If you clear this and {closed, select, yes {save the version} other {publish}}, the notice is removed. If you chose a newer note, its link is removed too.",
+      "guide": "If you turn this off and {closed, select, yes {save the version} other {publish}}, the notice is removed. If you chose a newer note, its link is removed too.",
       "stays": "This note shows the “Outdated” notice. It stays after you {closed, select, yes {save the version} other {publish}}. Only the owner can remove it.",
       "agent": "Choose whether to keep or remove the “Outdated” notice on this note"
     },
@@ -1504,8 +1505,7 @@
     "tags": "Tags",
     "emoji": "Emoji",
     "aiGenerated": "AI generated",
-    "integrationHint": "An integration created this draft. Check the box in the editor if AI wrote at least half of the text. Clear it if you reposted human writing or only used AI to outline, translate, or fix typos.",
-    "aiGeneratedHint": "Check the box in the editor if AI wrote at least half of the body of your note. Leave it unchecked if you only used AI to create an outline, translate text, or fix typos.",
+    "integrationHint": "An integration created this draft. If AI wrote at least half of the body, turn on “AI generated (self-reported)” in the editor.",
     "attachments": "Attachments",
     "appearance": "How it will look",
     "useHeading": "Use “{heading}” as the title",
@@ -1518,7 +1518,7 @@
       "reload": "Reload",
       "guide": "{message} Reload to continue."
     },
-    "compared": "Comparing version {revision} ({closed, select, yes {the last version you saved} other {what readers see now}}) with this draft",
+    "compared": "Changes from version {revision} ({closed, select, yes {the last version you saved} other {what readers see now}})",
     "same": "The title, tags, emoji, AI generated setting, and body are the same as in the {closed, select, yes {saved version. There's nothing to save.} other {published version. There's nothing to publish.}}",
     "change": "{before} → {after}",
     "titleChange": "“{before}” → “{after}”",
@@ -1527,7 +1527,7 @@
     "publishedLines": "Lines that differ in the {closed, select, yes {saved} other {published}} version",
     "published": "{closed, select, yes {Saved} other {Published}} (version {revision})",
     "draftLines": "Lines that differ in the draft",
-    "draft": "This draft",
+    "draft": "Draft",
     "added": "Attachments to be added",
     "removed": "Attachments to be removed",
     "leftover": "Anything you wrote after that is saved as a draft (not {closed, select, yes {included in this version} other {published yet}}).",
@@ -1546,16 +1546,13 @@
       "settings": "Publish settings",
       "changes": "Review changes"
     },
-    "addReaders": {
-      "settings": "To share, add readers by name or username.",
-      "changes": "To share, open the note and add readers under Visibility."
-    },
+    "addReaders": "To share, open the note and add readers under Visibility.",
     "readers": {
       "public": "Everyone who logs in can read this note.",
       "restricted": "{shared, select, yes {{count, plural, one {One co-editor} other {# people including co-editors}} can read this version. The owner and admins can also read it.} other {Only you, {count, plural, one {the person you chose} other {the # people you chose}}, and admins can read it.}}",
       "unshared": "Only you and admins can read this version.",
-      "firstPrivate": "This note is private. Only you and admins can read the saved version. As before, only you can see your draft.",
-      "privateRevision": "This note stays private. Only you and admins can read the saved version. As before, only you can see your draft."
+      "firstPrivate": "This note is private. Only you and admins can read it.",
+      "privateRevision": "This note stays private. Only you and admins can read it."
     },
     "confirm": {
       "unshared": "Save without sharing",
@@ -1593,7 +1590,12 @@
     "withCoEditors": "{audience} · Co-editors: {names}",
     "restrictedTo": "Specific people ({count, plural, =0 {no readers selected} other {{names}}})",
     "nameSeparator": ", ",
-    "targetText": "{audience} · {published, select, yes {version {revision} is {closed, select, yes {saved} other {published}}} other {not published yet}}"
+    "targetText": "{audience} · {published, select, yes {version {revision} is {closed, select, yes {saved} other {published}}} other {not published yet}}",
+    "choiceGuide": {
+      "public": "Everyone who logs in",
+      "restricted": "People you choose and admins",
+      "private": "Only you and admins"
+    }
   },
   "BodyEditor": {
     "attachmentHint": "Some attachments have the same name and displayed size. Add “original” or “revised” to the link text inside [ ] so readers can tell them apart.",

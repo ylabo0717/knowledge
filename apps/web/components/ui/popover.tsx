@@ -25,6 +25,13 @@ export function PopoverTrigger({
   return <UiPopoverTrigger focusableWhenDisabled className={buttonClass(tone, size)} {...props} />;
 }
 
+/** 文字のままの操作（履歴など）と並べるトリガー。隣と同じ見た目を className で渡す */
+export function PopoverTextTrigger(
+  props: ComponentProps<typeof UiPopoverTrigger> & { className: string },
+) {
+  return <UiPopoverTrigger {...props} />;
+}
+
 /** 浮くものなので影を付ける */
 export function PopoverContent(props: Omit<ComponentProps<typeof UiPopoverContent>, 'className'>) {
   return (

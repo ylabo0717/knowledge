@@ -7,7 +7,6 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/ui/button';
-import { Checkbox } from '../../components/ui/checkbox';
 import {
   Dialog,
   DialogClose,
@@ -26,8 +25,10 @@ import {
   RefreshIcon,
   XIcon,
 } from '../../components/ui/icons';
-import { Radio, RadioGroup } from '../../components/ui/radio';
+import { RadioCard, RadioGroup } from '../../components/ui/radio';
 import { SecondPressGuard } from '../../components/ui/second-press-guard';
+import { LabeledSwitch } from '../../components/ui/switch';
+import { Tooltip } from '../../components/ui/tooltip';
 import type { Words } from '../../i18n/words';
 import { browserApi, type SecretScan } from '../../lib/api';
 import {
@@ -64,7 +65,6 @@ import type { Rendered } from '../../lib/preview-updates';
 import {
   type AttachmentRef,
   anchorsIn,
-  attachmentsIn,
   type ClosedLink,
   closedLinks,
   type PublishOutcome,
@@ -80,9 +80,9 @@ import { useNoteWords } from '../../lib/use-note-words';
 import { BodyHtml } from '../body-html';
 import { CopyLink } from '../copy-link';
 import { FailureMessage } from '../failure-message';
-import { actions, alert, hint, linkButton, plainChip, tagList, textLink } from '../styles';
+import { actions, aiBadge, alert, hint, linkButton, plainChip, tagList, textLink } from '../styles';
 import { PublishCheckUsage } from '../usage-recorders';
-import { CommentsCheckbox, type CommentsSetting, useCommentsSetting } from './comments-setting';
+import { type CommentsSetting, CommentsSwitch, useCommentsSetting } from './comments-setting';
 import { LostPeople } from './lost-people';
 import { PeoplePicker } from './people-picker';
 import { RestrictedAudience } from './restricted-audience';
@@ -210,6 +210,38 @@ function useLastEditing() {
   return () => (last.current?.isConnected ? last.current : null);
 }
 
+/** 公開したノートの、いまの公開先と公開中のバージョン。まだ公開していなければ何も出さない */
+export function PublishedVersion({
+  state,
+  coEditing,
+}: {
+  state: AutosaveState;
+  coEditing: boolean;
+}) {
+  const t = useTranslations('Publish');
+  const words = useNoteWords();
+  const note = createdNote(state);
+  const { publishedRevision } = state.target;
+  if (note === null || publishedRevision === null) return null;
+  return (
+    <p className="m-0">
+      {t.rich('current', {
+        // 「自分が選んだ人」と書けるのは持ち主にだけ。共同編集者には、選ばれた人の名前を出す
+        visibility: coEditing
+          ? audienceLabel(state.target, t, words)
+          : t(`audience.${state.target.visibility}`),
+        publishedRevision,
+        closed: publicationAudience(state.target).closed,
+        a: (text) => (
+          <Link href={`/notes/${note.id}/revisions/${publishedRevision}`} className={textLink}>
+            {text}
+          </Link>
+        ),
+      })}
+    </p>
+  );
+}
+
 /**
  * 書く画面の公開の操作。ノートの状態ごとの表（lib/publish-confirm.ts の publishPlan）で、確認を開くボタンの名前（「公開設定へ」
  * 「変更を確認」）と確認の中身を決める。確認は開いたときの題・タグ・絵文字・AI 生成の印・本文を固定して見せ、確定ではそれと見せている公開先を送る
@@ -231,16 +263,13 @@ export function PublishControl({
   coEditing: boolean;
 }) {
   const t = useTranslations('Publish');
-  const words = useNoteWords();
   const [session, setSession] = useState<Session | null>(null);
   const editingField = useLastEditing();
-  const reasonId = useId();
   const plan = publishPlan(state.target, t);
   const reason = publishWaitReason(state, attachments, t);
   const note = createdNote(state);
   // 確認を閉じても送っている途中の切り替えと選んだ値を失わないよう、確認の外で持つ
   const comments = useCommentsSetting(note);
-  const { publishedRevision } = state.target;
 
   function openChange(open: boolean) {
     if (!open) {
@@ -271,36 +300,21 @@ export function PublishControl({
 
   return (
     <>
-      {note !== null && publishedRevision !== null && (
-        <p className="m-0">
-          {t.rich('current', {
-            // 「自分が選んだ人」と書けるのは持ち主にだけ。共同編集者には、選ばれた人の名前を出す
-            visibility: coEditing
-              ? audienceLabel(state.target, t, words)
-              : t(`audience.${state.target.visibility}`),
-            publishedRevision,
-            closed: plan.closed,
-            a: (text) => (
-              <Link href={`/notes/${note.id}/revisions/${publishedRevision}`} className={textLink}>
-                {text}
-              </Link>
-            ),
-          })}
-        </p>
-      )}
       <Dialog open={session !== null} onOpenChange={openChange}>
-        <DialogTrigger
-          tone="primary"
-          disabled={!canOpenPublish(state, attachments)}
-          aria-describedby={reason === null ? undefined : reasonId}
-        >
-          {plan.review === 'changes' ? (
-            <CompareIcon />
-          ) : (
-            <AudienceIcon visibility={state.target.visibility} />
-          )}
-          {plan.open}
-        </DialogTrigger>
+        {/* 押せないわけは、出たり消えたりしてもボタンが動かないよう、行に並べずボタンの説明にする */}
+        <Tooltip
+          tip={reason}
+          trigger={
+            <DialogTrigger tone="primary" disabled={!canOpenPublish(state, attachments)}>
+              {plan.review === 'changes' ? (
+                <CompareIcon />
+              ) : (
+                <AudienceIcon visibility={state.target.visibility} />
+              )}
+              {plan.open}
+            </DialogTrigger>
+          }
+        />
         {session !== null && (
           <DialogContent finalFocus={returnTo}>
             <PublishCheckUsage noteId={note?.id ?? null} />
@@ -322,13 +336,8 @@ export function PublishControl({
           </DialogContent>
         )}
       </Dialog>
-      {reason !== null && (
-        <p id={reasonId} className="m-0">
-          {reason}
-        </p>
-      )}
       {session === null && state.targetChanged !== null && (
-        <p role="alert" className="m-0 text-danger">
+        <p role="alert" className="m-0 basis-full text-danger">
           {t('targetChanged', { open: plan.open })}
         </p>
       )}
@@ -449,6 +458,8 @@ function Confirming({
   const marked = ready && base.kind === 'loaded' && base.publication.outdated;
   // 公開したときの見た目と、開けないリンクの知らせの両方に使う
   const shown = next.visibility !== 'private';
+  // 公開先を選ぶときは、だれが読めるかを選択肢に書いてあるので、題の下でくり返さない
+  const choosing = plan.review === 'settings' && !coEditing;
   const preview = usePreview(
     (plan.review === 'settings' || shown) && session.draft.markdown.trim() !== ''
       ? session.draft.markdown
@@ -484,19 +495,21 @@ function Confirming({
     <>
       <div className="grid gap-1">
         <DialogTitle>{plan.title}</DialogTitle>
-        <DialogDescription>
-          {plan.readers}
-          {next.visibility === 'restricted' && !plan.share && (
-            <span className="block">{t(`addReaders.${plan.review}`)}</span>
-          )}
-        </DialogDescription>
+        {!choosing && (
+          <DialogDescription>
+            {plan.readers}
+            {next.visibility === 'restricted' && !plan.share && (
+              <span className="block">{t('addReaders')}</span>
+            )}
+          </DialogDescription>
+        )}
       </div>
       <section
         aria-label={t('review')}
         // 長い差分でもキーボードで送れるよう、フォーカスを受ける
         // biome-ignore lint/a11y/noNoninteractiveTabindex: 送れる領域はキーボードで送れるようにする
         tabIndex={0}
-        className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto rounded-control"
+        className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto rounded-control"
       >
         {next.visibility === 'restricted' &&
           [...next.readers, ...next.coEditors].some((person) => person.disabled) && (
@@ -535,11 +548,9 @@ function Confirming({
             self={note?.id ?? null}
           />
         )}
-        {next.visibility === 'restricted' &&
-          plan.share &&
-          (coEditing || plan.review === 'changes' || next.coEditors.length > 0) && (
-            <RestrictedAudience readers={next.readers} coEditors={next.coEditors} />
-          )}
+        {next.visibility === 'restricted' && plan.share && !choosing && (
+          <RestrictedAudience readers={next.readers} coEditors={next.coEditors} />
+        )}
         {marked && (
           <OutdatedChoice
             keeps={keepsOutdated}
@@ -612,9 +623,14 @@ function OutdatedChoice({
   if (coEditing) return <p className="m-0">{t('outdated.stays', { closed })}</p>;
   return (
     <div data-agent-confirm={t('outdated.agent')}>
-      <Checkbox checked={keeps} disabled={busy} aria-describedby={guideId} onCheckedChange={onKeep}>
+      <LabeledSwitch
+        checked={keeps}
+        disabled={busy}
+        aria-describedby={guideId}
+        onCheckedChange={onKeep}
+      >
         {t('outdated.keep')}
-      </Checkbox>
+      </LabeledSwitch>
       <p id={guideId} className={`mt-1 mb-0 ${hint}`}>
         {t('outdated.guide', { closed })}
       </p>
@@ -832,6 +848,9 @@ function Troubles({
   );
 }
 
+/** 確認の中の、まとまりの名前 */
+const sectionName = 'text-meta font-bold text-muted';
+
 /** 一覧の 1 行 */
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -864,9 +883,8 @@ function firstHeadingTitle(title: string, preview: PreviewResult | null): string
 }
 
 /**
- * 初めての公開の確認。公開先（指定した人だけなら読める人も。確定したときに反映する）と、コメントを受け付けるか（選ぶとその場で保存する）を選び、
- * 題・タグ・絵文字・AI 生成の印・添付と、公開したときの見た目を見せる。
- * 付けていないタグ・絵文字・添付の行は出さず、見た目を先に確かめられるようにする
+ * 初めての公開の確認。公開先（指定した人だけなら読める人も。確定したときに反映する）と、コメントを受け付けるか（選ぶとその場で保存する）を選ぶ。
+ * 絵文字・題・タグ・AI 生成の印は、項目名を付けて並べず、読む画面と同じ並びで本文の見た目に続ける
  */
 function Settings({
   state,
@@ -895,22 +913,30 @@ function Settings({
   coEditing: boolean;
 }) {
   const t = useTranslations('Publish');
+  const tVisibility = useTranslations('Visibility');
   const words = useNoteWords();
-  const { displayTitle, aiGeneratedText } = words;
+  const ai = words.aiLabel(draft);
   const legendId = useId();
-  const attachments = attachmentsIn(draft.markdown);
+  const { coEditors } = state.target;
   const heading = useMemo(() => firstHeadingTitle(draft.title, preview), [draft.title, preview]);
   return (
     <>
-      {!coEditing && (
+      {coEditing ? (
+        <dl className="m-0">
+          <Row label={t('visibility')}>
+            {audienceLabel(state.target, t, words)}
+            <span className={`block ${hint}`}>{t('ownerChooses')}</span>
+          </Row>
+        </dl>
+      ) : (
         <>
-          <fieldset className="grid gap-1">
-            <legend id={legendId} className="text-meta text-muted">
+          <fieldset className="min-w-0">
+            <legend id={legendId} className={`mb-2 ${sectionName}`}>
               {t('visibility')}
             </legend>
             <RadioGroup
               aria-labelledby={legendId}
-              className="flex flex-wrap items-center gap-x-4 gap-y-1"
+              className="grid grid-cols-1 gap-2 sm:grid-cols-3"
               value={chosen.visibility}
               disabled={busy}
               onValueChange={(visibility) =>
@@ -918,89 +944,92 @@ function Settings({
               }
             >
               {noteVisibility.options.map((visibility) => (
-                <Radio key={visibility} value={visibility} className="flex items-center gap-1">
-                  {t(`audience.${visibility}`)}
-                </Radio>
+                <RadioCard
+                  key={visibility}
+                  value={visibility}
+                  icon={<AudienceIcon visibility={visibility} />}
+                  label={tVisibility(`choice.${visibility}`)}
+                  guide={t(`choiceGuide.${visibility}`)}
+                />
               ))}
             </RadioGroup>
           </fieldset>
           {chosen.visibility === 'restricted' && (
-            <PeoplePicker
-              kind="Readers"
-              people={chosen.readers}
-              busy={busy}
-              onChoose={(person, reads) => {
-                onChoose({ ...chosen, readers: withPerson(chosen.readers, person, reads) });
-                return true;
-              }}
-            />
+            <>
+              <PeoplePicker
+                kind="Readers"
+                people={chosen.readers}
+                busy={busy}
+                onChoose={(person, reads) => {
+                  onChoose({ ...chosen, readers: withPerson(chosen.readers, person, reads) });
+                  return true;
+                }}
+              />
+              {coEditors.length > 0 && (
+                <RestrictedAudience readers={chosen.readers} coEditors={coEditors} />
+              )}
+            </>
           )}
           <div id={lostId} className="empty:hidden">
             <LostPeople {...lostPeople(state.target, chosen)} />
           </div>
-          <CommentsCheckbox setting={comments} disabled={state.note.id === null || busy} />
+          <CommentsSwitch setting={comments} disabled={state.note.id === null || busy} />
         </>
       )}
-      <dl className="m-0 grid gap-2">
-        {coEditing && (
-          <Row label={t('visibility')}>
-            {audienceLabel(state.target, t, words)}
-            <span className={`block ${hint}`}>{t('ownerChooses')}</span>
-          </Row>
-        )}
-        <Row label={t('title')}>
-          {displayTitle(draft.title)}
-          {heading && onTitle && (
-            <Button size="small" className="ms-2" onClick={() => onTitle(heading)}>
-              {t('useHeading', { heading })}
-            </Button>
+      {/* 連携（API・MCP）で作った下書きは、AI が書いたかを本人がまだ申告していないことが多い */}
+      {createdNote(state)?.createdByType === 'agent' && !draft.aiGenerated && (
+        <p className={`m-0 ${hint}`}>{t('integrationHint')}</p>
+      )}
+      <section aria-label={t('appearance')} className="grid grid-cols-[minmax(0,1fr)] gap-2">
+        <p className={`m-0 ${sectionName}`}>{t('appearance')}</p>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-control border border-border px-4 py-3">
+          <div className="grid justify-items-start gap-2 border-b border-border pb-3">
+            <p className="wrap-anywhere m-0 text-title font-bold">
+              {draft.emoji !== null && <span className="me-2">{draft.emoji}</span>}
+              <span data-note-title>{words.displayTitle(draft.title)}</span>
+            </p>
+            {heading && onTitle && (
+              <Button size="small" onClick={() => onTitle(heading)}>
+                {t('useHeading', { heading })}
+              </Button>
+            )}
+            {(draft.tags.length > 0 || ai) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {ai && (
+                  <span className={aiBadge} title={ai}>
+                    AI
+                  </span>
+                )}
+                {draft.tags.length > 0 && (
+                  <ul className={`${tagList} m-0`} aria-label={t('tags')}>
+                    {draft.tags.map((tag) => (
+                      <li key={tag} className={plainChip}>
+                        {tag}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+          {preview === null && (
+            <p className={`m-0 ${hint}`}>
+              {draft.markdown.trim() === '' ? t('emptyBody') : t('creatingPreview')}
+            </p>
           )}
-        </Row>
-        {draft.tags.length > 0 && (
-          <Row label={t('tags')}>
-            <ul className={`${tagList} m-0`}>
-              {draft.tags.map((tag) => (
-                <li key={tag} className={plainChip}>
-                  {tag}
-                </li>
-              ))}
-            </ul>
-          </Row>
-        )}
-        {draft.emoji !== null && <Row label={t('emoji')}>{draft.emoji}</Row>}
-        <Row label={t('aiGenerated')}>
-          {aiGeneratedText(draft.aiGenerated)}{' '}
-          {state.note.id !== null && state.note.createdByType === 'agent' ? (
-            <span className={hint}>{t('integrationHint')}</span>
-          ) : (
-            !draft.aiGenerated && <span className={hint}>{t('aiGeneratedHint')}</span>
+          {preview?.kind === 'failed' && (
+            <p className="m-0 text-danger">
+              <FailureMessage>{preview.message}</FailureMessage>
+            </p>
           )}
-        </Row>
-        {attachments.length > 0 && (
-          <Row label={t('attachments')}>
-            <AttachmentList items={attachments} />
-          </Row>
-        )}
-      </dl>
-      <section aria-label={t('appearance')} className="grid grid-cols-[minmax(0,1fr)] gap-1">
-        <p className="m-0 text-meta text-muted">{t('appearance')}</p>
-        {preview === null && (
-          <p className={`m-0 ${hint}`}>
-            {draft.markdown.trim() === '' ? t('emptyBody') : t('creatingPreview')}
-          </p>
-        )}
-        {preview?.kind === 'failed' && (
-          <p className="m-0 text-danger">
-            <FailureMessage>{preview.message}</FailureMessage>
-          </p>
-        )}
-        {preview?.kind === 'shown' && (
-          <BodyHtml
-            className="note-body rounded-control border border-border px-3"
-            lang={bodyLang(preview.value.converted)}
-            html={preview.value.html}
-          />
-        )}
+          {preview?.kind === 'shown' && (
+            <BodyHtml
+              className="note-body"
+              lang={bodyLang(preview.value.converted)}
+              html={preview.value.html}
+            />
+          )}
+        </div>
       </section>
     </>
   );
@@ -1078,7 +1107,7 @@ function Changes({ base, draft, target }: { base: Base; draft: Draft; target: Pu
   const { added, removed } = changes.attachments;
   return (
     <>
-      <p className="m-0">{t('compared', { revision, ...closed })}</p>
+      <p className={`m-0 ${sectionName}`}>{t('compared', { revision, ...closed })}</p>
       {changes.none && added.length === 0 && removed.length === 0 ? (
         <p className="m-0">{t('same', closed)}</p>
       ) : (
@@ -1118,15 +1147,23 @@ function Changes({ base, draft, target }: { base: Base; draft: Draft; target: Pu
           {changes.body && (
             <Row label={t('body')}>
               {t('differs', { line: changes.body.line })}
-              <div className="grid gap-2 sm:grid-cols-2">
-                <section aria-label={t('publishedLines', closed)} className="min-w-0">
-                  <p className="m-0 font-semibold">{t('published', { revision, ...closed })}</p>
+              <div className="mt-1 grid gap-2 sm:grid-cols-2">
+                <section
+                  aria-label={t('publishedLines', closed)}
+                  className={`min-w-0 rounded-control px-3 py-2 ${changes.body.published.length > 0 ? 'bg-danger-bg' : 'bg-dim-bg'}`}
+                >
+                  <p className="mt-0 mb-1 text-meta font-bold">
+                    {t('published', { revision, ...closed })}
+                  </p>
                   <pre className="m-0 whitespace-pre-wrap wrap-anywhere">
                     {changes.body.published.join('\n') || t('empty')}
                   </pre>
                 </section>
-                <section aria-label={t('draftLines')} className="min-w-0">
-                  <p className="m-0 font-semibold">{t('draft')}</p>
+                <section
+                  aria-label={t('draftLines')}
+                  className={`min-w-0 rounded-control px-3 py-2 ${changes.body.draft.length > 0 ? 'bg-added-bg' : 'bg-dim-bg'}`}
+                >
+                  <p className="mt-0 mb-1 text-meta font-bold">{t('draft')}</p>
                   <pre className="m-0 whitespace-pre-wrap wrap-anywhere">
                     {changes.body.draft.join('\n') || t('empty')}
                   </pre>
