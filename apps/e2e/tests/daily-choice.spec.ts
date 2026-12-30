@@ -11,6 +11,7 @@ for (const useToday of [true, false]) {
     await writer.clock.pauseAt(new Date('2026-12-31T14:59:00Z'));
     await writer.goto('/notes/new?dailyDate=2026-12-31');
     const title = writer.getByRole('textbox', { name: 'タイトル' });
+    await expect(writer.getByRole('textbox', { name: '本文' })).toBeVisible();
     await expect(title).toHaveValue(previous);
     await writer.clock.fastForward(180_000);
     await writer.clock.resume();

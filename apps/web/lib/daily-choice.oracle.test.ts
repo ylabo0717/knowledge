@@ -1,6 +1,7 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { newAutosave } from './autosave';
+import { initialAutosave, newAutosave } from './autosave';
 import { askDailyDate } from './daily-choice';
+import { note } from './testing/autosave-scenario';
 
 const opened = '2026-12-31';
 const next = '2027-01-01';
@@ -35,12 +36,12 @@ oracleProperty({
   label: ({ today, choice, scenario }) => [today, choice, scenario].join('/'),
   model: ({ ask, scenario }) => ask && scenario === '空',
   driver: ({ today, choice, scenario }, observe) => {
-    const state = newAutosave('key', opened);
+    const state =
+      scenario === '作成済み' ? initialAutosave(note(1, '')) : newAutosave('key', opened);
     if (scenario === '本文あり') state.draft = { ...state.draft, markdown: '本文' };
     if (scenario === '送信中') state.status = { kind: 'saving', sent: state.draft, flush: false };
     if (scenario === '保存先不明' && state.note.id === null)
       state.note = { ...state.note, inDoubt: state.draft };
-    if (scenario === '作成済み') state.note = { ...state.note, id: 'n' } as typeof state.note;
     try {
       observe(
         '日付',
