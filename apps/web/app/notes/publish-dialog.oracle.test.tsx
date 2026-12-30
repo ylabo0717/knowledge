@@ -15,7 +15,7 @@ vi.mock('../../lib/api', () => ({ browserApi: { notes: { linkPreviews } } }));
 
 const id = '018f305a-5484-7ff4-8f03-7d27d846bb95';
 const self = '018f305a-5484-7ff4-8f03-7d27d846bb96';
-const markdown = `[[見積参照]] [別紙](/notes/${id}) [自身](/notes/${self})`;
+const markdown = `## 費用\n\n[[見積参照]] [別紙](/notes/${id}) [自身](/notes/${self})`;
 
 oracleProperty({
   id: 'publish-link-check',
@@ -46,6 +46,8 @@ oracleProperty({
           変換数: 0,
           送信数: [1],
           原稿: '',
+          言語: null,
+          題の候補: false,
           空の案内: true,
           同名: false,
           開けない: false,
@@ -60,6 +62,8 @@ oracleProperty({
           残ったタイマー数: 0,
           送信数: move === '完了' ? [0, 1] : [0, 0, 0, 1],
           原稿: move === '差し替え' ? `改訂 ${markdown}` : markdown,
+          言語: 'ja',
+          題の候補: move === '公開先変更',
           空の案内: false,
           同名: true,
           開けない: true,
@@ -84,7 +88,7 @@ oracleProperty({
         if (stage === '変換' && !(await wait()))
           return { kind: 'failed', message: '変換失敗', tooComplex: false };
         const html =
-          body.slice(0, body.indexOf('[')) +
+          body.slice(0, body.indexOf('[')).replace('## 費用', '<h2>費用</h2>') +
           `<span class="wikilink-ambiguous">見積参照</span><a href="/notes/${id}">別紙</a><a href="/notes/${self}">自身</a>`;
         return { kind: 'shown', value: { html, converted: html } };
       };
@@ -98,7 +102,11 @@ oracleProperty({
           root.render(
             <WithMessages>
               <PublishControl
-                state={initialAutosave({ ...note(1, body), id: self })}
+                state={initialAutosave({
+                  ...note(1, body),
+                  id: self,
+                  title: move === '公開先変更' ? '' : '題',
+                })}
                 coEditing={false}
                 attachments={{ uploading: 0, failed: 0 }}
                 renderPreview={renderPreview}
@@ -171,6 +179,8 @@ oracleProperty({
         確認中: pending,
         残ったタイマー数: vi.getTimerCount(),
         原稿: sent[0],
+        言語: document.querySelector('[role=dialog] .note-body')?.getAttribute('lang') ?? null,
+        題の候補: text?.includes('「費用」をタイトルにする'),
         空の案内: text?.includes('本文は空です。'),
         同名: text?.includes('見積参照のリンク先を選んでください'),
         開けない: text?.includes('開けない人がいるリンクが 1 件'),
