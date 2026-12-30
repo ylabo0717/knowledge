@@ -357,14 +357,14 @@ export function editTableButtons(
 /** ファイルだけの行の後ろの、カードと本文の中の表示を切り替えるボタン */
 class ToggleEmbedButton extends WidgetType {
   constructor(
-    private readonly embedded: boolean,
+    private readonly action: 'file.card' | 'file.embed' | 'file.separate',
     private readonly t: Words<'BodyEditor'>,
   ) {
     super();
   }
 
   override eq(other: ToggleEmbedButton) {
-    return other.embedded === this.embedded;
+    return other.action === this.action;
   }
 
   toDOM(view: EditorView) {
@@ -385,18 +385,22 @@ class ToggleEmbedButton extends WidgetType {
   // 切り替えてもボタンを作り直さず、キーボードで押したときのフォーカスを残す
   override updateDOM(button: HTMLElement) {
     // アイコンは globals.css が付ける
-    button.textContent = this.t(this.embedded ? 'file.card' : 'file.embed');
+    button.textContent = this.t(this.action);
     return true;
   }
 }
 
-/** 本文の PDF・Word・PowerPoint だけの行に、カードと本文の中の表示を切り替えるボタンを置く */
+/** 本文の動画・PDF・Word・PowerPoint だけの行に、カードと本文の中の表示を切り替えるボタンを置く */
 export function toggleEmbedButtons(t: Words<'BodyEditor'>): Extension {
   return visibleWidgets((view, from, to) =>
     embeddableFiles(view.state, from, to).map((file) =>
-      Decoration.widget({ widget: new ToggleEmbedButton(file.embedded, t), side: 1 }).range(
-        file.to,
-      ),
+      Decoration.widget({
+        widget: new ToggleEmbedButton(
+          file.separate ? 'file.separate' : file.embedded ? 'file.card' : 'file.embed',
+          t,
+        ),
+        side: 1,
+      }).range(file.to),
     ),
   );
 }

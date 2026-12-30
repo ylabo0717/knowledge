@@ -137,3 +137,29 @@ it('印刷の前に、まだ読み込んでいない画像を読み込ませる'
   window.dispatchEvent(new Event('beforeprint'));
   expect(document.querySelector('img')?.getAttribute('loading')).toBe('eager');
 });
+
+it('同じリンク内の小さな図と大きな図に個別の拡大操作を添え、2枚目の図を開く', async () => {
+  vi.stubGlobal('fetch', async () => new Response());
+  await show(
+    '<p><a href="/"><img width="28" height="28" src="/a.png" alt="ランプ"> <img width="640" height="480" src="/b.png" alt="画面"></a></p>',
+  );
+  const buttons = [...document.querySelectorAll<HTMLElement>('.figure-zoom > button')];
+  expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+    expect.stringContaining('ランプ'),
+    expect.stringContaining('画面'),
+  ]);
+  expect(buttons[1]?.textContent).toContain('画面');
+  expect(document.querySelectorAll('.figure-zoom > a > img')).toHaveLength(2);
+  await act(async () => buttons[1]?.click());
+  expect(document.querySelector('[role="dialog"] img')?.getAttribute('width')).toBe('640');
+});
+
+it('同じリンク内で代替テキストのない図も、見える番号と同じ名前で区別できる', async () => {
+  await show(
+    '<p><a href="/"><img width="28" height="28" src="/a.png" alt=""> <img width="640" height="480" src="/b.png" alt=""></a></p>',
+  );
+  const buttons = [...document.querySelectorAll('.figure-zoom > button')];
+  const labels = buttons.map((button) => button.textContent);
+  expect(labels).toEqual(['1 枚目を拡大', '2 枚目を拡大']);
+  expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(labels);
+});

@@ -1,6 +1,7 @@
 import {
   attachmentLabel,
   decodedFilename,
+  FILE_PATH,
   linkedNoteId,
   MENTION_HANDLE,
   MENTION_REF,
@@ -684,10 +685,6 @@ function rehypeNoteCardSlots() {
  * http だけは除く。ヘッダーのあとの本文の言語を全言語で試して推測するので、長い本文で変換が時間の上限を超える
  */
 const { http: _http, ...CODE_LANGUAGES } = all;
-
-/** 本文に貼った添付ファイルのパス（/files/{ID}/{ファイル名}）。書く画面が入れる形で、クエリーとハッシュのないもの */
-const FILE_PATH =
-  /^\/files\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/[^/?#]+$/;
 
 /** 画像として受け付けるファイルの、名前の終わり */
 const IMAGE_NAME = /\.(?:png|jpe?g|gif|webp|svg)$/i;

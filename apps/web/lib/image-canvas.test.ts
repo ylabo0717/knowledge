@@ -68,3 +68,14 @@ describe('編集する画像を開く', () => {
     expect(await open()).toEqual({ reason: 'unreadable' });
   });
 });
+
+it.each([
+  ['image/png', 8, 'acTL'],
+  ['image/webp', 12, 'ANIM'],
+] as const)('動く %s は画像を開く前に編集を止める', async (type, start, tag) => {
+  const data = new Uint8Array(start + 20);
+  data.set(new TextEncoder().encode(tag), start + (type === 'image/png' ? 4 : 0));
+  vi.stubGlobal('fetch', async () => new Response(data, { headers: { 'Content-Type': type } }));
+  expect(await open()).toEqual({ reason: 'animated' });
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+});
