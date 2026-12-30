@@ -113,6 +113,7 @@ function setup({
     create: unused,
     findById: async (id) => notes.find((n) => n.id === id) ?? null,
     findDraft: unused,
+    findDraftHead: unused,
     list: unused,
     findSummaries: async (ids, readableBy) => {
       summaryRequests.push({ ids, readableBy });

@@ -1,4 +1,3 @@
-import { commentVersion } from '@knowledge/adapters';
 import type { comment, commentThread, deletedComment } from '@knowledge/contract';
 import {
   type CommentThread,
@@ -10,9 +9,10 @@ import {
   postComment,
   setCommentLike,
 } from '@knowledge/core';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { requireScope, signedIn } from './authenticate.js';
 import { type AppDeps, os } from './context.js';
+import { cursorCodec, invalidCursor } from './cursor.js';
 import { idempotencyOf } from './idempotency.js';
 
 /** 中核のコメントを応答の形にする */
@@ -35,6 +35,9 @@ function toThreadOutput(thread: CommentThread): z.input<typeof commentThread> {
     : { ...toCommentOutput(thread), replies };
 }
 
+/** 一覧の nextCursor の中身。前のページの最後のコメント */
+const listCursor = cursorCodec(z.object({ id: z.string() }));
+
 /** コメントの手続き */
 export function commentsRouter(deps: AppDeps) {
   return {
@@ -42,12 +45,22 @@ export function commentsRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireScope)
       .handler(async ({ context, input, errors }) => {
-        const threads = await listComments(deps, context.viewer, input.id);
-        if (threads === null) throw errors.NOT_FOUND();
-        const live = threads.flatMap((thread) =>
-          thread.deleted ? thread.replies : [thread, ...thread.replies],
-        );
-        return { comments: threads.map(toThreadOutput), commentVersion: commentVersion(live) };
+        const after = input.cursor === undefined ? null : listCursor.decode(input.cursor).id;
+        const { limit } = input;
+        const listed = await listComments(deps, context.viewer, input.id, { after, limit });
+        switch (listed.kind) {
+          case 'not_found':
+            throw errors.NOT_FOUND();
+          case 'invalid_after':
+            throw invalidCursor();
+          case 'listed':
+            return {
+              comments: listed.threads.map(toThreadOutput),
+              nextCursor: listed.next && listCursor.encode({ id: listed.next }),
+              commentCount: listed.count,
+              commentVersion: listed.version,
+            };
+        }
       }),
     create: os.comments.create
       .use(signedIn(deps))

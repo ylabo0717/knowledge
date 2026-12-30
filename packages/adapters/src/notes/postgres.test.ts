@@ -22,7 +22,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PostgresAttachmentRepository } from '../attachments/postgres.js';
 import { PostgresBookRepository } from '../books/postgres.js';
 import { PostgresCommentRepository } from '../comments/postgres.js';
-import { commentVersion } from '../comments/version.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
 import { PostgresUsageStatsRepository } from '../usage/stats-postgres.js';
 import { describeNoteRepository, purgeWays } from './contract.js';
@@ -1508,7 +1507,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             idempotency: null,
           };
           await comments.add(parent);
-          const confirmed = commentVersion(await comments.listByNote(note.id));
+          const confirmed = await comments.versionOf(note.id);
           const widen = (repo: PostgresNoteRepository, expectedCommentVersion: string) =>
             repo.changeAccess(note.id, () => ({
               kind: 'write',
@@ -1552,7 +1551,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             if (replying) expect((await replying).kind).toBe('added');
             expect((await changing)?.draft?.visibility).toBe('restricted');
           });
-          const latest = commentVersion(await comments.listByNote(note.id));
+          const latest = await comments.versionOf(note.id);
           expect((await widen(repository, latest)).draft?.visibility).toBe('public');
         },
       );

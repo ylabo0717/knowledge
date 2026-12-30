@@ -15,6 +15,7 @@ import { bodyLang } from '../../../lib/body-words';
 import { bookNotePath, openBook } from '../../../lib/books';
 import { isCoEditor } from '../../../lib/co-editing';
 import { commentLinkPath, parseCommentLink } from '../../../lib/comment-link';
+import { firstComments } from '../../../lib/comment-pages';
 import { editorModeOf } from '../../../lib/editor-mode';
 import { getBodyWords } from '../../../lib/get-note-words';
 import { refreshMissingLinks } from '../../../lib/missing-links';
@@ -250,7 +251,11 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
   const comments = sectionForPage(
     here,
     // コメントのカードも本文と同じく、読む人に読めるものだけを埋める
-    api.comments.list({ id }).then((list) => withCommentCards(list.comments, cardApi, words)),
+    api.comments
+      .list({ id })
+      .then((list) =>
+        firstComments(list, (comments) => withCommentCards(comments, cardApi, words)),
+      ),
   );
   const backlinks = sectionForPage(
     here,
@@ -641,16 +646,18 @@ async function NoteComments({
   withoutWriter,
 }: {
   id: string;
-  comments: Promise<CommentThread[] | null>;
+  comments: Promise<{ threads: CommentThread[]; continues: boolean } | null>;
   acceptsComments: boolean;
   writer: ComponentProps<typeof Comments>['writer'];
   linked: string | null;
   withoutWriter: ReactNode;
 }) {
+  const first = await comments;
   return (
     <Comments
       noteId={id}
-      initial={await comments}
+      initial={first?.threads ?? null}
+      continues={first?.continues}
       acceptsComments={acceptsComments}
       writer={writer}
       linked={linked}

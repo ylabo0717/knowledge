@@ -12,6 +12,7 @@ import {
   type DiffStats,
   type DomainEvent,
   type DraftCursor,
+  type DraftHead,
   type DraftListPage,
   type DraftListQuery,
   type DraftState,
@@ -79,7 +80,7 @@ import {
   writtenIn,
 } from '@knowledge/core';
 import { canTransferOutline } from '../books/transfer.js';
-import { commentVersion } from '../comments/version.js';
+import { memoryCommentVersion } from '../comments/memory.js';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { isActive, isActiveAdmin, type MemoryUserRepository } from '../users/memory.js';
 import { draftCursor } from './draft-cursor.js';
@@ -279,6 +280,13 @@ export class MemoryNoteRepository implements NoteRepository {
   async findDraft(id: string): Promise<NoteDraft | null> {
     const row = this.lock(id);
     return row ? this.draftOf(row) : null;
+  }
+
+  async findDraftHead(id: string): Promise<DraftHead | null> {
+    const draft = await this.findDraft(id);
+    if (draft === null) return null;
+    const { title, ownerId, coEditors, deletedAt } = draft;
+    return { id: draft.id, title, ownerId, coEditors, deletedAt };
   }
 
   /** 持ち主が指定した人（読める人か共同編集者）。ユーザー名の順 */
@@ -1026,8 +1034,7 @@ export class MemoryNoteRepository implements NoteRepository {
     const { expectedCommentVersion } = decision.change;
     if (
       expectedCommentVersion !== undefined &&
-      commentVersion(this.users.comments.filter((r) => r.noteId === id && r.deletedAt === null)) !==
-        expectedCommentVersion
+      memoryCommentVersion(this.users.comments, id) !== expectedCommentVersion
     ) {
       return {
         decision: { kind: 'target_changed', commentsChanged: true },

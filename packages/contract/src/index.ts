@@ -4477,7 +4477,7 @@ export const contract = {
         path: '/notes/{id}/comments',
         summary: 'ノートのコメントの一覧',
         description:
-          '返信でないコメントを作成日時の古い順にすべて返し、返信はそれぞれの replies に古い順に入れる。返信は 1 段だけ。ページ送りはしない。削除したコメントは、返信が残っていれば本文と書いた人と quote のない印（deleted: true）で残し、なければ返さない。削除した返信は返さない。quote の版が要求した人に読めない（持ち主が、非公開のうちに公開した版から選んだ）なら、quote の prefix と suffix を空にし、start を省いて返す。likes はそのコメントのいいねの数と、要求した人が付けているか。permissions.edit は要求した人が書いたコメントだけ true。このノートを読めなければ GET /notes/{id} と同じく 404',
+          '返信でないコメントを作成日時の古い順に返し、返信はそれぞれの replies に古い順に入れる。返信は 1 段だけ。1 ページに、返信も数えて limit 件まで入れる。削除したコメントの印は、返信に添えるだけで数えない。長いコメントが多ければ、limit 件より少なく返すことがある。続きは、応答の nextCursor を cursor に付けて読む。返信の途中から続くページでは、返信先のコメントをもう一度先頭に入れ（これも数えない）、残りの返信をその replies に入れる。削除したコメントは、返信が残っていれば本文と書いた人と quote のない印（deleted: true）で残し、なければ返さない。削除した返信は返さない。quote の版が要求した人に読めない（持ち主が、非公開のうちに公開した版から選んだ）なら、quote の prefix と suffix を空にし、start を省いて返す。likes はそのコメントのいいねの数と、要求した人が付けているか。permissions.edit は要求した人が書いたコメントだけ true。このノートを読めなければ GET /notes/{id} と同じく 404',
         tags: ['comments'],
       })
       .errors({
@@ -4485,14 +4485,28 @@ export const contract = {
         FORBIDDEN: errors.FORBIDDEN,
         NOT_FOUND: errors.NOT_FOUND,
       })
-      .input(z.object({ id: z.string() }))
+      .input(
+        z.object({
+          id: z.string(),
+          limit: z.coerce.number().int().min(1).max(100).default(100),
+          /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る */
+          cursor: z.string().optional(),
+        }),
+      )
       .output(
         z.object({
           comments: z.array(commentThread),
+          /** 続きを読むときに cursor に付ける。続きがなければ null */
+          nextCursor: z.string().nullable(),
+          commentCount: z
+            .number()
+            .int()
+            .describe('削除していないコメントと返信の数。ほかのページのものも含む'),
           commentVersion: z
             .string()
+            .nullable()
             .describe(
-              '公開範囲の変更時に expectedCommentVersion として送る値。いいねの変更は含まない',
+              '公開範囲の変更時に expectedCommentVersion として送る値。ほかのページのコメントの変更も含み、いいねの変更は含まない。cursor を付けたときは null',
             ),
         }),
       ),

@@ -339,6 +339,7 @@ function setup() {
       },
       findById: async (id) => stored.get(id) ?? null,
       findDraft: async (id) => drafts.get(id) ?? null,
+      findDraftHead: async (id) => drafts.get(id) ?? null,
       update: async (id, decide) => {
         const decision = decide(lockedRows.get(id) ?? null);
         decisions.push(decision);

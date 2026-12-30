@@ -20,7 +20,7 @@ import type {
   AuditFilter,
   AuditLogRecord,
 } from '../domain/audit.js';
-import type { CommentQuote, StoredComment } from '../domain/comment.js';
+import type { CommentPlace, CommentQuote, StoredComment } from '../domain/comment.js';
 import type {
   AttachmentChunk,
   EmbeddingChunk,
@@ -45,6 +45,7 @@ import type {
   AuthorCount,
   AuthorType,
   Backlink,
+  DraftHead,
   LinkContext,
   LinkedNote,
   LinkPreview,
@@ -1031,6 +1032,8 @@ export interface NoteRepository {
   findById(id: string): Promise<Note | null>;
   /** 下書きを返す。見つからなければ null。ID の形が正しくないときも null を返す */
   findDraft(id: string): Promise<NoteDraft | null>;
+  /** 下書きのうち、題と、読める人を決めるものだけを返す。本文を使わない所で、長い本文を読み込まないために使う。ほかは findDraft と同じ */
+  findDraftHead(id: string): Promise<DraftHead | null>;
   /** 絞り込んだノートを、更新日時の新しい順（同じなら ID の大きい順）に limit 件まで返す */
   list(query: NoteListQuery): Promise<NoteListPage>;
   /**
@@ -2141,6 +2144,9 @@ export type CommentEdit = Pick<NewComment, 'body' | 'html' | 'mentionedUserIds' 
 export type CommentEditResult =
   { kind: 'edited'; comment: StoredComment } | { kind: 'changed'; current: StoredComment };
 
+/** 本文の先頭だけのコメント */
+export type CommentHead = Omit<StoredComment, 'html'>;
+
 /**
  * コメントと、コメントへのいいねの保存。書いた人は users から引く。
  * 書いてよいかはノートの公開範囲で決まるので、書く前にノートのモジュールで確かめる
@@ -2160,10 +2166,20 @@ export interface CommentRepository {
   /** ids のコメントを返す。削除したものも返す。見つからないものと、ID の形が正しくないものは含めない。順番は決めない */
   findMany(ids: string[]): Promise<StoredComment[]>;
   /**
-   * noteId のコメントを、返信も削除したものも含めてすべて、作成日時の古い順（同じなら ID の小さい順）に返す。
-   * ID の形が正しくなければ空
+   * ids のコメントを、本文を先頭の length 文字までにし、HTML を除いて返す。ほかは findMany と同じ。
+   * 抜粋だけを見せる所で、長い本文を何件も読み込まないために使う
    */
-  listByNote(noteId: string): Promise<StoredComment[]>;
+  findHeads(ids: string[], length: number): Promise<CommentHead[]>;
+  /**
+   * noteId のコメントの場所を、返信も削除したものも含めてすべて、作成日時の古い順（同じなら ID の小さい順）に返す。
+   * 本文は読み込まない。ID の形が正しくなければ空
+   */
+  listPlaces(noteId: string): Promise<CommentPlace[]>;
+  /**
+   * noteId の削除していないコメントの内容を表す値。書く・編集する・削除するのどれかがあれば変わり、いいねでは変わらない。
+   * 公開範囲を変えるときに、確かめたコメントから変わっていないかの照合に使う（AccessChange の expectedCommentVersion）
+   */
+  versionOf(noteId: string): Promise<string>;
   /**
    * 削除していないコメントの本文と HTML と呼んだ人を変え（本文から選んだ文は変えない）、編集日時を at にして、変えたコメントを返す。見つからないか、削除したものなら null。
    * だれかを呼んでいれば、同じトランザクションでコメントを編集したイベント（comment.edited）を記録する。
