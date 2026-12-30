@@ -544,3 +544,36 @@ describe('ログインが切れて作れなかった新しいノート', () => {
     session.discard();
   });
 });
+
+it('保存後も開いている画面に描きかけの図があれば、移動を断る', async () => {
+  const { session, api, id } = openNote();
+  write(session, { markdown: '変更' });
+  const moving = settleOpenEditors();
+  await api.accept(2, id);
+  expect(await moving).toBe(true);
+  session.body.dialog = { kind: 'diagram', url: null, range: null, unsaved: '描きかけ' };
+  try {
+    expect(asksBeforeUnload()).toBe(true);
+    expect(await settleOpenEditors()).toBe(false);
+    expect(api.sent).toHaveLength(1);
+  } finally {
+    session.body.dialog = null;
+  }
+  expect(await settleOpenEditors()).toBe(true);
+});
+
+it('画面を離れて保存が済んだ原稿には、タブを閉じるときに通知が届かない', async () => {
+  const { session, api, id, hide } = openNote();
+  write(session, { markdown: '変更' });
+  hide();
+  await api.accept(2, id);
+  const notified = vi.fn();
+  const stop = session.subscribe(notified);
+  try {
+    window.dispatchEvent(new Event('pagehide'));
+    expect(notified).not.toHaveBeenCalled();
+    expect(api.sent).toHaveLength(1);
+  } finally {
+    stop();
+  }
+});
