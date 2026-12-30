@@ -191,17 +191,17 @@ oracleProperty({
 });
 
 const widths = [
-  ['１６２０００', '162000'],
-  ['０', '0'],
-  ['００1２', '0012'],
-  ['1234', null],
-  ['１,２３４', null],
-  ['１ ２', null],
-  ['v１', null],
-  ['１２_A', null],
-  ['１２円', null],
-  ['ｶﾅ', null],
-  ['', null],
+  ['１６２０００', '162000', true],
+  ['０', '0', true],
+  ['００1２', '0012', true],
+  ['1234', null, false],
+  ['１,２３４', '1,234', false],
+  ['１ ２', '1 2', false],
+  ['v１', 'v1', false],
+  ['１２_A', '12_A', false],
+  ['１２円', '12円', false],
+  ['ｶﾅ', 'カナ', false],
+  ['', null, false],
 ] as const;
 
 oracleProperty({
@@ -213,29 +213,36 @@ oracleProperty({
     limits:
       '数字の混在、記号、カナ、空文字、4つの照合方法とブックマーク。実際の閲覧権限はAPIと実画面で調べる。',
   },
-  histories: widths.flatMap(([q, expected]) =>
+  histories: widths.flatMap(([q, expected, count]) =>
     (['literal', 'all', 'hybrid', 'partial'] as const).flatMap((match) =>
-      (['all', 'bookmarks'] as const).map((scope) => ({ q, expected, match, scope })),
+      (['all', 'bookmarks'] as const).map((scope) => ({ q, expected, count, match, scope })),
     ),
   ),
   label: ({ q, match, scope }) => [q, match, scope].join('/'),
-  model: ({ expected, match, scope }) =>
+  model: ({ q, expected, count, match, scope }) =>
     expected === null
       ? []
       : [
-          [
-            expected,
-            match,
-            scope,
-            '料金',
-            'hide',
-            'taro',
-            '7d',
-            'relevance',
-            'withAttachments',
-            null,
-            expected,
-          ],
+          {
+            term: expected,
+            label: count
+              ? `半角の「${expected}」で検索`
+              : `言葉を「${q}」から「${expected}」に変更（英数字は半角、カタカナは全角に統一）`,
+            query: count
+              ? {
+                  q: expected,
+                  cursor: undefined,
+                  match,
+                  scope,
+                  tag: '料金',
+                  aiGenerated: 'hide',
+                  author: 'taro',
+                  period: '7d',
+                  sort: 'relevance',
+                  target: 'withAttachments',
+                }
+              : null,
+          },
         ],
   driver: ({ q, match, scope }, observe) => {
     try {
@@ -257,25 +264,10 @@ oracleProperty({
       );
       observe(
         '再検索',
-        links.flatMap(({ countQuery: c, path }) =>
-          c
-            ? [
-                [
-                  c.q,
-                  c.match,
-                  c.scope,
-                  c.tag,
-                  c.aiGenerated,
-                  c.author,
-                  c.period,
-                  c.sort,
-                  c.target,
-                  c.cursor ?? null,
-                  new URL(path, 'https://example.org').searchParams.get('q'),
-                ],
-              ]
-            : [],
-        ),
+        links.flatMap(({ label, path, countQuery }) => {
+          const term = new URL(path, 'https://example.org').searchParams.get('q') ?? '';
+          return term === q && !countQuery ? [] : [{ term, label, query: countQuery ?? null }];
+        }),
       );
     } catch (error) {
       observe('再検索', String(error));
