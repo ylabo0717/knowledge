@@ -1,4 +1,4 @@
-import { ownNoteState } from '@knowledge/contract';
+import { dayInput, ownNoteState } from '@knowledge/contract';
 import { ORPCError } from '@orpc/client';
 import type { Locale } from 'next-intl';
 import type { z } from 'zod';
@@ -14,6 +14,7 @@ type OwnNoteState = z.infer<typeof ownNoteState>;
 
 export interface OwnNotesQuery extends TextSearch {
   state: OwnNoteState;
+  dailyDate?: string;
   tag?: string;
   cursor?: string;
 }
@@ -24,8 +25,11 @@ export function ownNotesQuery(
 ): OwnNotesQuery {
   const tag = paramText(params.tag);
   const cursor = paramText(params.cursor);
+  const state = ownNoteState.safeParse(params.state).data ?? 'all';
+  const dailyDate = state === 'co_editing' ? undefined : dayInput.safeParse(params.dailyDate).data;
   return {
-    state: ownNoteState.safeParse(params.state).data ?? 'all',
+    state,
+    ...(dailyDate && { dailyDate }),
     ...(tag !== undefined && { tag }),
     ...textSearchParams(params),
     ...(cursor !== undefined && { cursor }),
@@ -34,13 +38,14 @@ export function ownNotesQuery(
 
 /** 自分のノートの画面のパス。open を渡すと、そのノートを一覧の右で開く */
 export function ownNotesPath(
-  { state, tag, cursor, ...search }: OwnNotesQuery,
+  { state, tag, dailyDate, cursor, ...search }: OwnNotesQuery,
   open?: string,
 ): string {
   const path = open === undefined ? '/me/notes' : `/me/notes/${encodeURIComponent(open)}`;
   const params = new URLSearchParams();
   if (state !== 'all') params.set('state', state);
   if (tag) params.set('tag', tag);
+  if (dailyDate && state !== 'co_editing') params.set('dailyDate', dailyDate);
   setTextSearch(params, search);
   if (cursor) params.set('cursor', cursor);
   const query = params.toString();

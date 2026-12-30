@@ -924,7 +924,7 @@ export interface DraftListQuery extends TextSearch {
 }
 
 export interface DraftListPage {
-  drafts: NoteDraft[];
+  drafts: (NoteDraft & { dailyDate?: string })[];
   /** 続きがあれば、このページの最後の下書きの位置（updatedAt は下書きを更新した日時）。なければ null */
   next: DraftCursor | null;
 }

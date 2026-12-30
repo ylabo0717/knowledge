@@ -1381,6 +1381,7 @@
     "inlineFile": "（{size} · {action}）",
     "viewLarger": "大きく表示",
     "slides": {
+      "print": "ノートを印刷すると、資料の表紙だけが載ります。ほかのページを印刷するには、資料をダウンロードしてページを指定してください。",
       "previous": "前へ",
       "next": "次へ",
       "page": "{number} / {pageCount} ページ",
@@ -2075,6 +2076,9 @@
     "download": "ダウンロード"
   },
   "OwnNotes": {
+    "dailyFilter": "メモの日付（日本時間）",
+    "dailyLabel": "今日のメモ {date}",
+    "clearDaily": "日付を外す",
     "pinScope": "ピン留めは自分の一覧だけに反映されます。読者へのおすすめはノートの「まず読んでほしい」で選びます。",
     "title": "自分のノート",
     "back": "自分のノートの一覧へ",
