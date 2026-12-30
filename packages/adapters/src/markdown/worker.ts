@@ -20,7 +20,8 @@ const RENDER_TIMEOUT_MS = 60_000;
 /**
  * 1 本のスレッドが使ってよいヒープ（MB）。変換の途中の木は HTML の何十倍もの大きさになり、本文の形によっては（数式の並ぶ 1 MB の
  * 本文など）、HTML_MAX_LENGTH で断る前に数 GB に膨らむ。HTML_MAX_LENGTH の内で重い、数式だけで 200 KB の本文が 1 GB では足りず、
- * 1.5 GB で通る。Node の起動に --max-old-space-size を付けると、スレッドにもその値が使われ、この上限は効かない
+ * 1.5 GB で通る。
+ * スレッドが 4 本なら、合わせて 6 GB ほどまで使いうる。Node の起動に --max-old-space-size を付けると、スレッドにもその値が使われ、この上限は効かない
  */
 const MAX_HEAP_MB = 1536;
 
@@ -29,7 +30,8 @@ const MAX_HEAP_MB = 1536;
  * 変換（remark）は本文によって長くかかるので、API のイベントループでは動かさない。
  * スレッドは threads 本まで作り、1 本で 1 件ずつ変換する。重い本文がほかの人の保存を待たせないよう、2 本以上にする。
  * 上限はスレッドを受け取ってから数え、超えたらスレッドを止めて捨て、変換しきれなかったと null を返す。
- * ヒープの上限（MAX_HEAP_MB）を超えたときと、入れ子が深すぎてスタックがあふれたときと、HTML が大きくなりすぎたとき（@knowledge/markdown の HTML_MAX_LENGTH）も同じ
+ * ヒープの上限（MAX_HEAP_MB）を超えたとき、入れ子が深すぎてスタックがあふれたとき、HTML が大きくなりすぎたとき
+ * （@knowledge/markdown の HTML_MAX_LENGTH）も同じ
  */
 export class WorkerMarkdownRenderer implements MarkdownRenderer {
   private readonly timeoutMs: number;
