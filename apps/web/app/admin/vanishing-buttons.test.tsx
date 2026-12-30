@@ -164,6 +164,30 @@ it('ボタンが消える前にほかの所へ移ったフォーカスは、奪�
   expect(document.activeElement).toBe(input);
 });
 
+it('管理者が読む操作をしてから、コピーする図を番号で選べる', async () => {
+  const original = note.html;
+  try {
+    note.html =
+      '<div class="mermaid"><svg></svg><div class="diagram-actions"><button type="button" class="diagram-copy" data-copy="source"></button></div></div>'.repeat(
+        3,
+      );
+    await act(async () =>
+      root.render(
+        <WithMessages>
+          <AdminNoteReader id="n-1" />
+        </WithMessages>,
+      ),
+    );
+    expect(document.querySelector('.diagram-copy')).toBeNull();
+    await press();
+    expect(
+      [...document.querySelectorAll('.diagram-copy')].map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['図 1 のソースをコピー', '図 2 のソースをコピー', '図 3 のソースをコピー']);
+  } finally {
+    note.html = original;
+  }
+});
+
 it('管理者としてノートを読むと、ボタンの代わりに出た題にフォーカスを移す', async () => {
   await act(async () =>
     root.render(
