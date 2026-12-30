@@ -10,6 +10,24 @@ import { INITIAL_SEMANTIC_SEARCH_SETTINGS } from '../packages/core/src/usecases/
  */
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
+// 日本語版で検査する権限、再起動するサービス、モデルやイメージの固定値を英語版でも同じにする。
+it('デプロイ手順の日英のコード例はコメントを除いて一致する', () => {
+  const examples = (path: string) =>
+    Array.from(
+      read(path).matchAll(/^ *```([^\n]*)\n([\s\S]*?)^ *``` *$/gm),
+      ([, language, body]) => [
+        language,
+        body
+          .split('\n')
+          .map((line) => line.replace(/(^| +)# .*/, '').trimEnd())
+          .filter(Boolean),
+      ],
+    );
+  const japanese = examples('deploy/README.md');
+  expect(japanese.length).toBeGreaterThan(0);
+  expect(examples('deploy/README.en.md')).toEqual(japanese);
+});
+
 /** compose のファイルの、サービス 1 つの設定 */
 function service(path: string, name: string): string {
   const [, block] = read(path).match(new RegExp(`^  ${name}:\\n((?:(?:    .*)?\\n)+)`, 'm')) ?? [];

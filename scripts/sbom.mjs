@@ -31,6 +31,7 @@ const IMAGE_FILES = [
   { path: 'deploy/Dockerfile', dev: false },
   { path: 'docker/postgres/Dockerfile', dev: false },
   { path: 'deploy/README.md', dev: false },
+  { path: 'deploy/README.en.md', dev: false },
 ];
 
 /** package.json のライセンス。古い書き方（オブジェクトと配列）も読む。書いていなければ、pnpm と同じ Unknown */
