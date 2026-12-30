@@ -40,7 +40,7 @@ export const retrySelection = (selected: Completion | null, previous: readonly C
     : null;
 
 /**
- * 挿入の候補の後ろに並べる、自分のひな形の候補。1 つも登録していなければ、代わりに作り方への入口を出す。
+ * 挿入の候補の後ろに並べる、自分のひな形の候補。未登録のときや「/ひな形」で一覧を開いたときは最後に作成の入口を出す。
  * editingId は本文を書いているノートで、自分自身は入れても意味がないので除く。report は選んだひな形を入れられなければわけを、入れたら null を渡して呼ぶ
  */
 export function ownTemplateSource(
@@ -52,7 +52,7 @@ export function ownTemplateSource(
     t,
   }: {
     editingId: () => string | null;
-    report: (failure: string | null) => void;
+    report: (failure: string | null, editId?: string) => void;
     words: NoteWords;
     t: Words<'BodyEditor'>;
   },
@@ -81,10 +81,6 @@ export function ownTemplateSource(
         });
         break;
       }
-      if (!cursor && page.notes.length === 0) {
-        const create = createTemplate(t);
-        if (includesQuery([create.label], trigger.query)) options.push(create);
-      }
       for (const note of page.notes) {
         if (note.id === editingId()) continue;
         const { text } = draftHeading(note, words);
@@ -109,19 +105,30 @@ export function ownTemplateSource(
         });
         if (options.length === LIMIT) break;
       }
+      const firstEmpty = !cursor && page.notes.length === 0;
       cursor = page.nextCursor ?? undefined;
+      if (!cursor || options.length === LIMIT) {
+        const create = createTemplate(t, report);
+        if (
+          trigger.query === TEMPLATE_TAG ||
+          ALIASES.includes(trigger.query.toLowerCase()) ||
+          (firstEmpty && includesQuery([create.label], trigger.query))
+        )
+          options.push(create);
+      }
     } while (trigger.query && cursor && options.length < LIMIT);
     if (options.length === 0) return null;
     return { from: trigger.from, to: trigger.to, filter: false, options };
   };
 }
 
-/** ひな形を 1 つも登録していないときの候補。書いている原稿から離れないよう、タグを付けた新しいノートを別のタブで開く */
-const createTemplate = (t: Words<'BodyEditor'>): Completion => ({
+/** ひな形を追加する候補。書いている原稿から離れないよう、タグを付けた新しいノートを別のタブで開く */
+const createTemplate = (t: Words<'BodyEditor'>, report: (failure: null) => void): Completion => ({
   label: t('template.create'),
   detail: t('template.createDetail', { tag: TEMPLATE_TAG }),
   apply: (view, completion, from, to) => {
     view.dispatch({ changes: { from, to }, annotations: pickedCompletion.of(completion) });
+    report(null);
     window.open(newNotePath({ tag: TEMPLATE_TAG }), '_blank', 'noopener');
   },
 });
@@ -134,7 +141,7 @@ const insertTemplate =
   (
     api: TemplateApi,
     selected: Pick<OwnNote, 'id' | 'version' | 'title' | 'tags'>,
-    report: (failure: string | null) => void,
+    report: (failure: string | null, editId?: string) => void,
     t: Words<'BodyEditor'>,
   ): Completion['apply'] =>
   (view, completion, from, to) => {
@@ -159,6 +166,11 @@ const insertTemplate =
           !sameTags(draft.tags, selected.tags)
         ) {
           report(t('template.changed', { title: completion.label }));
+          return;
+        }
+        // 一覧の書き出しは非表示の場合もあるので、選んだ版の本文で判断する。
+        if (!draft.markdown.trim()) {
+          report(t('template.empty', { title: completion.label }), selected.id);
           return;
         }
         view.dispatch({

@@ -1759,7 +1759,9 @@
       "updated": "Updated {date}",
       "retry": "Could not load your templates. Retry",
       "create": "Create your own template",
-      "createDetail": "Notes tagged “{tag}”",
+      "createDetail": "Open a new note with the “{tag}” tag",
+      "empty": "“{title}” has no body. Your input is unchanged.",
+      "edit": "Edit the template in another tab",
       "changed": "“{title}” changed after you opened the list, so it wasn’t inserted. Reopen the list and choose again.",
       "bodyChanged": "The template wasn't inserted because the body changed first. Choose it again.",
       "failed": "Couldn't load the template. Choose it again."

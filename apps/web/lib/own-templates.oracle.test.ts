@@ -36,8 +36,8 @@ oracleProperty({
   ],
   law: {
     statement:
-      '選んだ下書きが同じなら本文の字下げと行末の空白を保つ。別の版・題・タグ・原稿なら選び直すまで入力を変えない。',
-    authority: 'GitHub #350 P07・P08、web-notes-own-template の下書きの挿入',
+      '選んだ下書きが同じなら、本文が空なら入力を残し編集先を示す。本文があれば字下げと行末の空白を保つ。別の版・題・タグ・原稿なら選び直すまで入力を変えない。',
+    authority: 'GitHub #350 P07・P08・P12、web-notes-own-template の下書きの挿入',
     limits:
       '本人が行頭の候補を選ぶ。版だけの更新と、応答が個々の項目だけ食い違う場合を含む。公開と通知の配信は含めない。',
   },
@@ -45,7 +45,9 @@ oracleProperty({
   label: ({ reply, index, padding }) => `${reply.name}・${index}${padding ? '・空行あり' : ''}`,
   model: ({ reply, body }) =>
     reply.name === '同じ下書き'
-      ? { 読込: [[{ id: selected.id }]], 本文: body, 選択結果: [null] }
+      ? body === ''
+        ? { 読込: [[{ id: selected.id }]], 本文: '/記号', 選択結果: [['本文なし', selected.id]] }
+        : { 読込: [[{ id: selected.id }]], 本文: body, 選択結果: [null] }
       : { 読込: [[{ id: selected.id }]], 本文: '/記号', 選択結果: ['選び直し'] },
   driver: async ({ reply, body, padding }, observe) => {
     let value: unknown;
@@ -59,9 +61,10 @@ oracleProperty({
       value = {
         読込: getDraft.mock.calls,
         本文: editor.state.doc.toString(),
-        選択結果: report.mock.calls.map(([message]) =>
-          message?.includes('選び直してください') ? '選び直し' : message,
-        ),
+        選択結果: report.mock.calls.map(([message, edit]) => {
+          if (message?.includes('本文がありません')) return ['本文なし', edit];
+          return message?.includes('選び直してください') ? '選び直し' : message;
+        }),
       };
     } catch (error) {
       value = { 例外: String(error) };
@@ -229,6 +232,20 @@ const second = [
   { id: 'c', title: '議事録' },
 ];
 const searches = [
+  {
+    name: '追加',
+    query: 'ひな形',
+    pages: [first],
+    requests: 1,
+    labels: ['ひな形：見積書', '自分のひな形を作成'],
+  },
+  {
+    name: '上限でも追加',
+    query: 'ひな形',
+    pages: [recent, second],
+    requests: 1,
+    labels: [...titles, '自分のひな形を作成'],
+  },
   { name: '未登録', query: '', pages: [[]], requests: 1, labels: ['自分のひな形を作成'] },
   { name: '該当なし', query: '見積', pages: [[]], requests: 1, labels: null },
   { name: '通常の行', query: 'etc', pages: [null], requests: 1, labels: [retry] },
@@ -272,9 +289,9 @@ oracleProperty({
   owns: ['lib/own-templates.ts#ownTemplateSource', 'lib/own-templates.ts#retrySelection'],
   law: {
     statement:
-      '入力は送らずに編集中の原稿を除いたひな形を最大100件まで探す。未登録なら作成、失敗なら読めた候補に再試行を加える。再び失敗しても再試行は自動で選ばず、入力変更後は古い通信を中止する。',
+      '入力は送らずに編集中の原稿を除いたひな形を最大100件まで探す。未登録か「ひな形」で探したら最後に作成、失敗なら読めた候補に再試行を加える。再び失敗しても再試行は自動で選ばず、入力変更後は古い通信を中止する。',
     authority:
-      'GitHub #350 P11・P19 と GET /me/notes の nextCursor、既存の候補上限と編集中の原稿の除外',
+      'GitHub #350 P11・P13・P19 と GET /me/notes の nextCursor、既存の候補上限と編集中の原稿の除外',
     limits:
       '初回は2ページまで。各応答直前の入力変更と、再試行の先頭で再び失敗する順番を調べる。復旧と標準候補の併存はブラウザーで確かめる。',
   },
