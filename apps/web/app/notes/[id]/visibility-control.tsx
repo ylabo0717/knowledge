@@ -128,8 +128,9 @@ export function VisibilityControl({
   const secrets = choice?.found?.revision === publishedRevision ? choice.found.secrets : null;
   // 警告が出たらフォーカスを移す。押したボタンに残すと、キーを押したままか続けて押したときに、読む前に確かめたことになる
   const warning = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 見つけたものが替わるたびに移す。警告が出ていなければ、移す先がない
   useLayoutEffect(() => {
-    if (secrets !== null) warning.current?.focus();
+    warning.current?.focus();
   }, [secrets]);
   // まだ公開していなければ、反映しても何も見えるようにならない
   const gained = pending && !unpublished ? gainedReaders(applied, next) : null;
