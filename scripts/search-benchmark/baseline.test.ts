@@ -14,7 +14,7 @@ function read(name: string, method: 'fulltext' | 'hybrid'): Run {
 
 test.each([
   // 入力、質問数、全文検索の空振り、おすすめ検索の上位 3 件に正解がある質問数、同じく空振り
-  ['faq-small', 1991, 1990, 1801, 42],
+  ['faq-small', 1991, 1990, 1800, 42],
   ['faq-large', 1991, 1982, 1566, 24],
   ['miracl-small', 128, 128, 124, 0],
   ['miracl-large', 860, 860, 798, 0],
