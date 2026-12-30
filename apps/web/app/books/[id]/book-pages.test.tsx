@@ -23,6 +23,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh() {}, replace() {} }),
 }));
 
+import { BookItem } from '../book-item';
 import EditBookPage from './edit/page';
 import BookPage from './page';
 
@@ -195,4 +196,19 @@ it('ノートだけを改訂した場合、本の情報とノートの更新日�
   expect(doc.querySelector(`li time[datetime="${changed}"]`)?.parentElement?.textContent).toContain(
     'ノートの更新',
   );
+});
+
+it('一覧と収録先で使う本のカードは、更新日時が本の情報と目次のものだと示す', async () => {
+  const html = await textOf(
+    <main>
+      <ul>
+        <BookItem book={{ ...book, visibility: 'public' }} />
+      </ul>
+    </main>,
+    book,
+  );
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  expect(
+    doc.querySelector(`time[datetime="${book.updatedAt}"]`)?.parentElement?.textContent,
+  ).toContain('本の情報と目次の更新');
 });
