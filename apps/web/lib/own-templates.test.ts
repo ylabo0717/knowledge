@@ -39,7 +39,11 @@ describe('自分のひな形の候補（ownTemplateSource）', () => {
   it('打った文字を題か「ひな形」の読み・英語に含むものに絞る', async () => {
     const { api } = apiWith([minutes, daily]);
     expect(labels(await complete(api, '/議事«»'))).toEqual(['ひな形：議事録']);
-    expect(labels(await complete(api, '/ひながた«»'))).toEqual(['ひな形：議事録', 'ひな形：日報']);
+    expect(labels(await complete(api, '/ひながた«»'))).toEqual([
+      'ひな形：議事録',
+      'ひな形：日報',
+      '自分のひな形を作成',
+    ]);
     expect(labels(await complete(api, '日報«»', true))).toEqual(['ひな形：日報']);
     expect(await complete(api, '/表«»')).toBeNull();
   });
