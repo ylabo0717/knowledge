@@ -6,6 +6,7 @@ import { isUuid } from '../ids/uuidv7.js';
 const { bookmarks } = schema;
 const columns = {
   noteId: bookmarks.noteId,
+  bookId: bookmarks.bookId,
   at: bookmarks.createdAt,
   savedRevision: bookmarks.savedRevision,
   reviewedRevision: bookmarks.reviewedRevision,

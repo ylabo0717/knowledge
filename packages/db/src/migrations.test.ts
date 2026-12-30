@@ -1343,3 +1343,20 @@ it.skipIf(!baseUrl)('0130 より前のブックマークは日時を保ち、保
     },
   );
 });
+
+it.skipIf(!baseUrl)(
+  '本を記録する前のブックマークは保存版と確認版を保ち、本を推定しない',
+  async () => {
+    await acrossMigration(
+      130,
+      async (sql, owner) => {
+        const id = await insertNote(sql, owner);
+        await sql`insert into bookmarks(user_id,note_id,saved_revision,reviewed_revision) values (${owner},${id},2,4)`;
+      },
+      async (sql) => {
+        const rows = await sql`select saved_revision,reviewed_revision,book_id from bookmarks`;
+        expect([...rows]).toEqual([{ saved_revision: 2, reviewed_revision: 4, book_id: null }]);
+      },
+    );
+  },
+);

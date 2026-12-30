@@ -442,7 +442,7 @@ export function notesRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireScope)
       .handler(async ({ context, input, errors }) => {
-        const result = await setBookmark(deps, context.viewer, input.id, true);
+        const result = await setBookmark(deps, context.viewer, input.id, true, input.bookId);
         if (result === null) throw errors.NOT_FOUND();
         return result;
       }),

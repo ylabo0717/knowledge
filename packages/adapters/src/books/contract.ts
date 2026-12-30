@@ -136,6 +136,21 @@ export function describeBookRepository(name: string, create: () => Promise<BookR
       expect(await f.repository.findById('not-a-uuid')).toBeNull();
     });
 
+    it('ブックマークした本とノートの組が合い、本が見える場合だけ題を返す', async () => {
+      const f = await create();
+      const [a, b, c] = [uuid(), uuid(), uuid()];
+      const book = await add(f, { outline: notes(a, c) });
+      const hidden = await add(f, { visibility: 'private', outline: notes(b) });
+      const pairs = new Map([
+        [a, book.id],
+        [b, hidden.id],
+        [c, hidden.id],
+      ]);
+      const expected = new Map([[a, { id: book.id, title: book.title }]]);
+      expect(await f.repository.resumeChapters(uuid(), pairs)).toEqual(expected);
+      expected.set(b, { id: hidden.id, title: hidden.title });
+      expect(await f.repository.resumeChapters(f.alice.id, pairs)).toEqual(expected);
+    });
     const unavailable = (note: string) => ({ kind: 'notes_unavailable', noteIds: [note] });
     const chapters = async () => {
       const f = await create();

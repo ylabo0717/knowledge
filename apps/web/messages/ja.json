@@ -360,6 +360,7 @@
     "followTag": "タグ「{tag}」をフォロー"
   },
   "Bookmark": {
+    "resume": "「{title}」で続きを読む",
     "unknown": "保存時のバージョンは不明",
     "savedVersion": "保存時はバージョン {revision}",
     "reviewed": "バージョン {revision} まで見直し済み",
@@ -717,6 +718,7 @@
     "noneFound": "「{q}」に一致する、選べるノートは見つかりませんでした"
   },
   "BookNav": {
+    "copyPosition": "この本の位置をコピー",
     "changed": "本の並びが変わりました。現在の目次を確認してください。",
     "failed": "本の並びを確認できませんでした。もう一度お試しください。",
     "position": "{position} / {count}",

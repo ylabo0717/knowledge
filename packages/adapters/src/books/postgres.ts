@@ -175,6 +175,19 @@ export class PostgresBookRepository implements BookRepository {
     return isUuid(id) ? findOne(this.db, eq(books.id, id)) : null;
   }
 
+  async resumeChapters(viewerId: string, pairs: ReadonlyMap<string, string>) {
+    if (!pairs.size) return new Map<string, { id: string; title: string }>();
+    const matches = Array.from(pairs, ([noteId, id]) =>
+      and(eq(bookNotes.noteId, noteId), eq(bookNotes.bookId, id)),
+    );
+    const rows = await this.db
+      .select({ noteId: bookNotes.noteId, id: books.id, title: books.title })
+      .from(bookNotes)
+      .innerJoin(books, eq(books.id, bookNotes.bookId))
+      .where(and(or(...matches), or(eq(books.visibility, 'public'), eq(books.ownerId, viewerId))));
+    return new Map(rows.map(({ noteId, id, title }) => [noteId, { id, title }]));
+  }
+
   async list({
     readableBy,
     author,

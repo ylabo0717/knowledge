@@ -91,8 +91,8 @@ oracleProperty({
     const summaries =
       access === '非公開' ? [b] : [b, { ...a, revision: access === '未公開' ? null : a.revision }];
     const saved: BookmarkEntry[] = [
-      { ...entry, savedRevision: version.saved, reviewedRevision: version.reviewed },
-      { noteId: 'b', at, savedRevision: 1, reviewedRevision: null },
+      { ...entry, bookId: null, savedRevision: version.saved, reviewedRevision: version.reviewed },
+      { noteId: 'b', bookId: null, at, savedRevision: 1, reviewedRevision: null },
     ].filter((e) => access !== '解除' || e.noteId !== 'a');
     const ids = saved.map((e) => e.noteId);
     const requested: [string, number][] = [];
@@ -123,7 +123,11 @@ oracleProperty({
     };
     try {
       const result = await listBookmarks(
-        { bookmarks: bookmarks as BookmarkRepository, notes: notes as NoteRepository },
+        {
+          books: { resumeChapters: async () => new Map() },
+          bookmarks: bookmarks as BookmarkRepository,
+          notes: notes as NoteRepository,
+        },
         viewer,
         { limit: 2, ...(updated && { sort: 'updated' as const, after: { noteId: 'z', at } }) },
       );
@@ -198,7 +202,17 @@ oracleProperty({
       findById: async (id: string) => (id === 'a' ? note(current, action) : null),
     } as unknown as NoteRepository;
     try {
-      await setBookmark({ bookmarks, notes, clock: { now: () => at } }, viewer, 'a', true);
+      await setBookmark(
+        {
+          books: { resumeChapters: async () => new Map() },
+          bookmarks,
+          notes,
+          clock: { now: () => at },
+        },
+        viewer,
+        'a',
+        true,
+      );
       const result = await reviewBookmark(
         { bookmarks, notes },
         viewer,
@@ -218,6 +232,89 @@ oracleProperty({
       law: '確認した版',
       corrupt: (t) =>
         t.map((o) => ({ ...o, value: { ...(o.value as object), checks: [['reader', stamp, 2]] } })),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'bookmark-book-position',
+  owns: ['src/usecases/bookmarks.ts#setBookmark', 'src/usecases/bookmarks.ts#listBookmarks'],
+  law: {
+    statement: '保存時と再開時の両方で読める本に収録されている場合だけ、その本で読み直せる。',
+    authority: '#348 O12',
+    limits:
+      '本の収録と閲覧判定は共通の保存契約でも検査する。保存順と更新順、単体の保存、本または原稿の公開停止を照合。',
+  },
+  histories: ['単体', '読める', '別の本'].flatMap((source) =>
+    ['公開', '本を非公開', '原稿を非公開'].flatMap((state) =>
+      [false, true].map((updated) => ({ source, state, updated })),
+    ),
+  ),
+  label: ({ source, state, updated }) => [source, state, updated ? '更新' : '保存'].join('・'),
+  model: ({ source, state }) => ({
+    saved: source === '読める' ? 'math' : null,
+    items:
+      state === '原稿を非公開'
+        ? []
+        : [source === '読める' && state === '公開' ? { id: 'math', title: '数学' } : null],
+  }),
+  driver: async ({ source, state, updated }, observe) => {
+    const rows: BookmarkEntry[] = [];
+    const bookmarks = {
+      add: async (b: Parameters<BookmarkRepository['add']>[0]) =>
+        rows.push({ ...b, bookId: b.bookId ?? null, reviewedRevision: null }),
+      list: async () => ({ items: rows, next: null }),
+      findMany: async () => rows,
+      noteIdsOf: async () => ['a'],
+    } as unknown as BookmarkRepository;
+    let open = true;
+    const books = {
+      resumeChapters: async (user: string, pairs: ReadonlyMap<string, string>) => {
+        if ([...pairs.values()].some((id) => !id)) throw new Error('本のない保存を照会した');
+        return user === 'reader' && open && pairs.get('a') === 'math'
+          ? new Map([['a', { id: 'math', title: '数学' }]])
+          : new Map();
+      },
+    };
+    const article = note(1, '公開');
+    const visible = state === '原稿を非公開' ? [] : [article];
+    const notes = {
+      findById: async () => article,
+      findSummaries: async () => visible,
+      list: async () => ({ notes: visible, next: null }),
+      sharedPublishedRevisions: async () => new Set(),
+    } as unknown as NoteRepository;
+    const deps = { notes, bookmarks, books, clock: { now: () => at } };
+    try {
+      await setBookmark(
+        deps,
+        viewer,
+        'a',
+        true,
+        source === '単体' ? undefined : source === '読める' ? 'math' : 'music',
+      );
+      open = state !== '本を非公開';
+      const page = await listBookmarks(deps, viewer, {
+        limit: 5,
+        sort: updated ? 'updated' : undefined,
+      });
+      observe('再開', {
+        saved: rows[0]?.bookId,
+        items: page.items.map((item) => ('resumeBook' in item ? item.resumeBook : null)),
+      });
+    } catch (error) {
+      observe('再開', String(error));
+    }
+  },
+  check: (_, trace, expected) => differs('再開', '本の位置', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '元の本を読めなくなっても再開',
+      history: { enumerated: '読める・本を非公開・更新' },
+      law: '本の位置',
+      corrupt: () => [
+        { checkpoint: '再開', value: { saved: 'math', items: [{ id: 'math', title: '数学' }] } },
+      ],
     },
   ],
 });

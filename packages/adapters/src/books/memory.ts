@@ -60,6 +60,20 @@ export class MemoryBookRepository implements BookRepository {
     return row === undefined ? null : this.toBook(row);
   }
 
+  async resumeChapters(viewerId: string, pairs: ReadonlyMap<string, string>) {
+    const results = new Map<string, { id: string; title: string }>();
+    for (const [noteId, id] of pairs) {
+      const book = this.rows.get(id);
+      if (
+        book &&
+        (book.visibility === 'public' || book.ownerId === viewerId) &&
+        noteIdsOf(book.outline).includes(noteId)
+      )
+        results.set(noteId, { id, title: book.title });
+    }
+    return results;
+  }
+
   async list({
     readableBy,
     author,

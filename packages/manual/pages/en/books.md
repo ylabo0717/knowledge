@@ -42,6 +42,8 @@ To direct someone to a particular note, share the number beside its title in the
 
 If you follow an old link to a note that is no longer listed, you can open the latest table of contents if you still have access to the book.
 
+Open a note from a book and choose “Copy link to this place in the book” to share it with the table of contents. Bookmarking the note also saves the book. The link in your bookmarks appears only while you can read both and the book still contains the note. To change the book for an existing bookmark, remove it and bookmark the note again from the other book.
+
 ## Troubleshooting
 
 - If you own the book, a notice above the table of contents lists how many notes you can no longer read and their positions. Select **Check in the editor** to find them. Positions exclude headings.

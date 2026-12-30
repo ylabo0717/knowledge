@@ -3,9 +3,31 @@
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Button } from '../../../components/ui/button';
+import { bookNotePath } from '../../../lib/books';
 import { revisionPagePath } from '../../../lib/revision-display';
 import { alert } from '../../styles';
 import { useCopyLink } from './comment-link';
+
+export function CopyBookPosition({ bookId, id }: { bookId: string; id: string }) {
+  const t = useTranslations('BookNav');
+  const feedback = useTranslations('HeadingLinks');
+  const { result, copy } = useCopyLink(bookNotePath(bookId, id));
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2 text-meta print:hidden">
+      <Button size="small" onClick={copy}>
+        {t('copyPosition')}
+      </Button>
+      <span role="status" className="empty:hidden">
+        {result?.copied && feedback('copied')}
+      </span>
+      {result?.copied === false && (
+        <p role="alert" className={alert}>
+          {feedback('failed')} <span className="block select-all wrap-anywhere">{result.url}</span>
+        </p>
+      )}
+    </div>
+  );
+}
 
 /** 表示中の原文を指すため、版はコピー時に取り直さず、画面に出した本文から受け取る。 */
 export function NoteLinks({ id, revision }: { id: string; revision: number }) {
