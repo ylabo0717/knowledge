@@ -915,6 +915,13 @@ function textOf(node: ElementContent): string {
   return node.children.map(textOf).join('');
 }
 
+/**
+ * 見出しの文字とアンカーの長さの上限（切ったところに付ける「…」と、重なりを分ける連番は数えない）。見出しは、目次のほかに、
+ * リンクごとのまわりの文や意味検索の節ごとに写す。段落を丸ごと見出しにした本文でも、写しが本文の長さとリンクの数の積にならないようにする。
+ * 本文の見出しそのものは切らない
+ */
+export const HEADING_MAX_LENGTH = 200;
+
 function rehypeHeadingAnchors(headings: Heading[]) {
   return () => (tree: HastRoot) => {
     /** 振ったアンカー。アンカーは見出しの節を指す識別子なので重ねない */
@@ -928,9 +935,11 @@ function rehypeHeadingAnchors(headings: Heading[]) {
     visit(tree, 'element', (node: Element, _index, parent) => {
       const match = /^h([1-6])$/.exec(node.tagName);
       if (!match || node.properties.id !== undefined) return;
-      const text = node.children.map(textOf).join('');
+      const full = node.children.map(textOf).join('');
+      const cut = head(full, HEADING_MAX_LENGTH);
+      const text = cut === full ? full : `${cut}…`;
       // id は window の同じ名前の変数を隠すので、Next.js の __next_f などと重なると画面が動き出さない。__ で始まる名前は使わない
-      const base = (slugify(text) || 'section').replace(/^__/, 'h__');
+      const base = (slugify(cut) || 'section').replace(/^__/, 'h__');
       let n = next.get(base) ?? 0;
       let anchor = n === 0 ? base : `${base}-${n}`;
       while (used.has(anchor)) anchor = `${base}-${++n}`;

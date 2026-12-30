@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  HEADING_MAX_LENGTH,
   linkRefsIn,
   mentionHandlesIn,
   publishedTitleTargets,
@@ -516,6 +517,19 @@ describe('renderNote', () => {
     const r = await renderNote('## 概要\n\n## 概要\n\n### Next Steps');
     expect(r.headings.map((h) => h.anchor)).toEqual(['概要', '概要-1', 'next-steps']);
     expect(r.html).toContain('<h2 id="概要">');
+  });
+
+  it('長い見出しは、目次・アンカー・リンクのまわりに写す分だけを切る（本文の見出しは切らない）', async () => {
+    const long = '長'.repeat(HEADING_MAX_LENGTH + 1);
+    const cut = '長'.repeat(HEADING_MAX_LENGTH);
+    const id = '00000000-0000-4000-8000-000000000001';
+    const r = await renderNote(`## ${long}\n\n## ${long}\n\n[手順](/notes/${id}) を読む`);
+    expect(r.headings).toMatchObject([
+      { text: `${cut}…`, anchor: cut },
+      { text: `${cut}…`, anchor: `${cut}-1` },
+    ]);
+    expect(r.html).toContain(`<h2 id="${cut}">${long}<a `);
+    expect(r.linkContexts.get(id)?.heading).toEqual({ text: `${cut}…`, anchor: `${cut}-1` });
   });
 
   it('最上位の見出しに、その見出しへのリンク（読み上げでは飛ばす鎖のアイコン）を付ける', async () => {

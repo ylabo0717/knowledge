@@ -3,7 +3,7 @@
  * このパッケージは外部の製品（DB、検索、ストレージ、認証など）を一切 import しない。
  */
 
-import { hasIdentifiers, IDENTIFIER_CHARACTER, wholeTermPattern } from './identifier.js';
+import { IDENTIFIER_CHARACTER, wholeTermPattern } from './identifier.js';
 import type { NoteHeading } from './note.js';
 import { nextRetryAt } from './retry.js';
 import {
@@ -40,10 +40,10 @@ export interface EmbeddingGeneration {
  * 埋め込む文字の書式の版。プレフィックスや、題・見出しの階層・本文のつなぎ方を変えたら上げる（すべてのノートを作り直す）。
  * プレフィックスは ruri-v3 の決まり（文書に「検索文書: 」、検索語に「検索クエリ: 」を 1 回だけ付ける）
  */
-export const EMBEDDING_INPUT_FORMAT = 1;
+export const EMBEDDING_INPUT_FORMAT = 2;
 
 /** 節の分け方の版。ノートか添付ファイルの分け方や長さの上限を変えたら上げる（どちらもすべて作り直す） */
-export const EMBEDDING_CHUNKING = 1;
+export const EMBEDDING_CHUNKING = 2;
 
 /** 文書として埋め込む文字の先頭に付けるもの（ruri-v3 の文書のプレフィックス） */
 export const EMBEDDING_DOCUMENT_PREFIX = '検索文書: ';
@@ -59,6 +59,12 @@ export const embeddingQueryText = (q: string): string => `${EMBEDDING_QUERY_PREF
  * ruri-v3 の分かち書きでおよそ 350〜480 トークン。ほかの長さと比べた結果は .claude/skills/verify-knowledge/features/semantic-index.md の「本物のモデル」
  */
 export const EMBEDDING_CHUNK_MAX_LENGTH = 800;
+
+/**
+ * 1 つのノートから意味検索の索引に入れる節の数の上限。超えた分は埋め込まず、全文検索だけで見つける。
+ * 節の長さの上限まで書いた 160 万文字に当たり、短い節を大量に並べた本文だけが届く
+ */
+export const EMBEDDING_CHUNKS_MAX = 2000;
 
 /** 意味検索の索引に入れる、公開中の版の 1 つの節 */
 export interface EmbeddingChunk {
@@ -129,8 +135,14 @@ export function initialBuildState(build: InitialBuild): InitialBuildState {
  */
 export const ATTACHMENT_CHUNK_MAX_LENGTH = 300;
 
-/** 節に添える親の見出しの長さの上限。本文を見出しにしたファイルでも、節ごとに長い文字を繰り返さない */
-const ANCESTOR_MAX_LENGTH = 100;
+/** 節に添える見出しの長さの上限。本文を見出しにしたノートやファイルでも、節ごとに長い文字を繰り返さない */
+export const ANCESTOR_MAX_LENGTH = 100;
+
+/** 節に添える見出し。識別子の途中では切らない（切ると、ERR_420 の見出しが ERR_42 に一致してしまう） */
+const ancestorText = (text: string): string =>
+  text.length <= ANCESTOR_MAX_LENGTH
+    ? text
+    : text.slice(0, beforePair(text, beforeIdentifier(text, 0, ANCESTOR_MAX_LENGTH)));
 
 /** 1 つの添付ファイルから意味検索の索引に入れる節の数の上限。超えた分は埋め込まず、全文検索だけで見つける */
 export const ATTACHMENT_CHUNKS_MAX = 200;
@@ -195,7 +207,7 @@ export function attachmentChunks({
     while ((ancestors.at(-1)?.depth ?? 0) >= heading.depth) ancestors.pop();
     ancestors.push(heading);
     add(
-      ancestors.map((h) => h.text.slice(0, beforePair(h.text, ANCESTOR_MAX_LENGTH))),
+      ancestors.map((h) => ancestorText(h.text)),
       { start: heading.offset, end: headings[i + 1]?.offset ?? text.length },
     );
   }
@@ -212,7 +224,8 @@ interface Range {
  * 公開中の版を、意味検索の節に分ける。headings は公開中の版の見出し（ルートの見出しだけで、原文の位置付き）。
  * 最初の見出しより前の書き出しと、見出しごとに次の見出しの前までを 1 つの節にし、見出しの行は本文から除いて見出しの階層に入れる。
  * 見出しのない本文は全体が 1 つの節になる。空白だけの節は作らない（見出しだけの節の見出しは、子の節の階層に残る）。
- * EMBEDDING_CHUNK_MAX_LENGTH より長い節は段落（空行）の境で分け、1 つの段落が上限より長ければ上限ごとに切る
+ * EMBEDDING_CHUNK_MAX_LENGTH より長い節は段落（空行）の境で分け、1 つの段落が上限より長ければ上限ごとに切る。
+ * 先頭から EMBEDDING_CHUNKS_MAX 個までを返す
  */
 export function embeddingChunks(published: PublishedText): EmbeddingChunk[] {
   return sectionPieces(published).map(({ title, path, ...chunk }) => ({
@@ -240,36 +253,47 @@ function sectionPieces({
   body,
   headings,
 }: PublishedText): (Omit<EmbeddingChunk, 'text'> & { title: string; path: string[] })[] {
-  const sections: { anchor: string | null; path: string[]; range: Range }[] = [
-    { anchor: null, path: [], range: { start: 0, end: headings[0]?.offset ?? body.length } },
-  ];
+  const out: (Omit<EmbeddingChunk, 'text'> & { title: string; path: string[] })[] = [];
+  const add = (anchor: string | null, path: string[], range: Range) => {
+    for (const piece of pieces(body, trimmed(body, range), EMBEDDING_CHUNK_MAX_LENGTH, cut)) {
+      if (out.length === EMBEDDING_CHUNKS_MAX) return;
+      out.push({ index: out.length, anchor, ...piece, title: title.trim(), path });
+    }
+  };
+  add(null, [], { start: 0, end: headings[0]?.offset ?? body.length });
   /** いまの見出しとその親の見出し（浅いものから） */
-  const ancestors: NoteHeading[] = [];
-  headings.forEach((heading, i) => {
-    while ((ancestors.at(-1)?.depth ?? 0) >= heading.depth) ancestors.pop();
-    ancestors.push(heading);
+  const ancestors: { depth: number; text: string }[] = [];
+  for (const [i, { depth, text, anchor, offset }] of headings.entries()) {
+    if (out.length === EMBEDDING_CHUNKS_MAX) break;
+    while ((ancestors.at(-1)?.depth ?? 0) >= depth) ancestors.pop();
+    ancestors.push({ depth, text: ancestorText(text.trim()) });
     const end = headings[i + 1]?.offset ?? body.length;
-    sections.push({
-      anchor: heading.anchor,
-      path: ancestors.map((h) => h.text.trim()).filter((text) => text !== ''),
-      range: { start: Math.min(afterHeading(body, heading.offset), end), end },
-    });
-  });
-  return sections
-    .flatMap(({ anchor, path, range }) =>
-      pieces(body, trimmed(body, range), EMBEDDING_CHUNK_MAX_LENGTH, cut).map((piece) => ({
-        anchor,
-        ...piece,
-        title: title.trim(),
-        path,
-      })),
-    )
-    .map((chunk, index) => ({ index, ...chunk }));
+    add(
+      anchor,
+      ancestors.map((h) => h.text).filter((h) => h !== ''),
+      { start: Math.min(afterHeading(body, offset), end), end },
+    );
+  }
+  return out;
+}
+
+/**
+ * 本文で見つけたもの（出た順）のうち、範囲に収まるものを返す関数。範囲も出た順に渡すと、いくつの節を調べても、見つけたものを
+ * 1 度たどるだけで済む
+ */
+function inOrder<T extends Range>(items: readonly T[]): (range: Range) => T[] {
+  let next = 0;
+  return ({ start, end }) => {
+    while ((items[next]?.start ?? start) < start) next++;
+    const from = next;
+    while ((items[next]?.start ?? end) < end) next++;
+    return items.slice(from, next).filter((item) => item.end <= end);
+  };
 }
 
 /**
  * 公開中の版の節（chunk。その版の原文の範囲）が、おすすめの検索の条件に合うかを調べる関数を作る。1 つの版の節をいくつ調べても、
- * 節に分けるのと日付を読むのは 1 回だけ。
+ * 節に分けるのと、識別子と日付を探すのは 1 回だけ。
  * 識別子は、埋め込んだ文字（題・見出しの階層・節の本文）にどれも識別子全体で含むか（identifier.ts。同じノートのほかの節にある
  * 識別子は使わない）、日付と期間も、埋め込んだ文字だけを meetsTimes（time-condition.ts）で確かめる。
  * 節の本文は、どちらも、本文全体の中で一致したところが節の範囲に収まるかで確かめる（長い節を上限で切った境目が識別子の
@@ -285,7 +309,14 @@ export function chunkChecker(
 ): (chunk: { start: number; end: number }) => boolean {
   if (identifiers.length === 0 && times.length === 0) return () => true;
   const { body } = published;
-  const chunks = sectionPieces(published);
+  const found = identifiers.map((identifier) => {
+    const pattern = wholeTermPattern(identifier);
+    const matches = Array.from(body.matchAll(new RegExp(pattern, 'giu')), (m) => ({
+      start: m.index,
+      end: m.index + m[0].length,
+    }));
+    return { whole: new RegExp(pattern, 'iu'), within: inOrder(matches) };
+  });
   /** 題と、それぞれの見出しの日付。同じ見出しは、いくつの節の階層に入っていても 1 回だけ読む */
   const labelTimes = new Map<string, WrittenTime[]>();
   const timesOfLabel = (label: string) => {
@@ -293,25 +324,21 @@ export function chunkChecker(
     labelTimes.set(label, read);
     return read;
   };
-  const bodyTimes = times.length === 0 ? [] : timesInText(body);
-  return (chunk) => {
-    const embedded = chunks.find((c) => c.start === chunk.start && c.end === chunk.end);
-    if (embedded === undefined) return false;
-    const { title, path, start, end } = embedded;
+  const bodyTimesWithin = inOrder(times.length === 0 ? [] : timesInText(body));
+  /** 条件に合う節の、始まり → 終わり */
+  const usable = new Map<number, number>();
+  for (const { title, path, start, end } of sectionPieces(published)) {
     const head = headText(title, path);
-    const inBody = (at: { start: number; end: number }) => at.start >= start && at.end <= end;
-    return (
-      identifiers.every(
-        (identifier) =>
-          hasIdentifiers(head, [identifier]) ||
-          [...body.matchAll(new RegExp(wholeTermPattern(identifier), 'giu'))].some((m) =>
-            inBody({ start: m.index, end: m.index + m[0].length }),
-          ),
-      ) &&
+    const range = { start, end };
+    if (
+      found.every(({ whole, within }) => within(range).length > 0 || whole.test(head)) &&
       (times.length === 0 ||
-        meetsTimes(times, [...[title, ...path].flatMap(timesOfLabel), ...bodyTimes.filter(inBody)]))
-    );
-  };
+        meetsTimes(times, [...[title, ...path].flatMap(timesOfLabel), ...bodyTimesWithin(range)]))
+    ) {
+      usable.set(start, end);
+    }
+  }
+  return ({ start, end }) => usable.get(start) === end;
 }
 
 /** 見出しの行（下線の見出しなら下線の行も）の次の位置 */

@@ -3,7 +3,7 @@ import {
   type ConnectionRelation,
   type ConnectionSuggestion,
   connectionFocus,
-  connectionReasons,
+  connectionReasonsFrom,
   connectionRelations,
   type FoundNote,
   type Mention,
@@ -181,12 +181,13 @@ async function withReasons(
     viewer.userId,
   );
   const byId = new Map(bodies.map((body) => [body.id, body]));
+  const reasonsFor = connectionReasonsFrom(source, mentions);
   return candidates.flatMap(({ note, revision }) => {
     const body = byId.get(note.id);
     if (body?.revision !== revision) return [];
     const sameTitle = titled.some((t) => t.note.title === note.title && t.note.id !== note.id);
     const target = { ...body, title: note.title };
-    const reasons = connectionReasons(source, mentions, target, sameTitle);
+    const reasons = reasonsFor(target, sameTitle);
     return reasons.length === 0 ? [] : [{ note, revision, reasons }];
   });
 }

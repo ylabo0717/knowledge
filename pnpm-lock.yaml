@@ -480,12 +480,18 @@ importers:
         specifier: ^5.0.0
         version: 5.2.0
     devDependencies:
+      '@tanstack/oracles':
+        specifier: 'catalog:'
+        version: 0.0.11(patch_hash=bb40ce1b314e653d4f6394eaa890beca6cf3b254da886a129719db47e0a7060d)(fast-check@4.11.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
       '@types/hast':
         specifier: ^3.0.4
         version: 3.0.5
       '@types/mdast':
         specifier: ^4.0.4
         version: 4.0.4
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.1
       micromark-util-types:
         specifier: ^2.0.3
         version: 2.0.3

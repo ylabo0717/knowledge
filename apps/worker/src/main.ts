@@ -93,7 +93,7 @@ async function main() {
   const url = databaseUrlFromEnv(process.env);
 
   // SIGTERM はコンテナを止める・入れ替えるときに届く。コンテナの最初のプロセスは、自分で終わらない限り強制終了されるまで動き続けるので、
-  // 動いているジョブのいまの 1 件を終えてから自分で終わる。stops は動かし始めたものを止める関数、running は動いているジョブの名前
+  // 動いているジョブのいまの 1 件を終えてから（埋め込みは途中でもやめて）自分で終わる。stops は動かし始めたものを止める関数、running は動いているジョブの名前
   const stopping = new AbortController();
   const stops: (() => Promise<unknown>)[] = [];
   const running = new Set<string>();

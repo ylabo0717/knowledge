@@ -904,6 +904,13 @@
       "when": 1798579327127,
       "tag": "0128_comment_quote_details",
       "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1798595365891,
+      "tag": "0129_search_embedding_in_progress",
+      "breakpoints": true
     }
   ]
 }

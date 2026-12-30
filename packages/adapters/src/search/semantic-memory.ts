@@ -31,11 +31,12 @@ interface GenerationRecord {
   builtAt: Date | null;
 }
 
-/** 添付ファイルの、1 つの世代の埋め込みの記録。chunks が null なら、失敗して試し直しを待っている */
+/** 添付ファイルの、1 つの世代の埋め込みの記録。chunks が null なら、まだ作り終えていない */
 interface StoredAttachment {
   chunks: AttachmentSemanticChunk[] | null;
   attempts: number;
   nextAttemptAt: Date | null;
+  inProgress: boolean;
 }
 
 /** 予約。failure は最後の失敗で、nextAttemptAt が null なら隔離している */
@@ -44,6 +45,7 @@ interface StoredReservation {
   initial: boolean;
   reservedAt: Date;
   failure: Omit<FailedEmbedding, 'noteId'> | null;
+  inProgress: boolean;
 }
 
 const isQuarantined = ({ failure }: StoredReservation) =>
@@ -70,17 +72,24 @@ export class MemorySemanticIndex implements SemanticIndex {
 
   async reserve(noteId: string, at: Date): Promise<void> {
     const { initial = false, reservedAt = at } = this.reservations.get(noteId) ?? {};
-    this.reservations.set(noteId, { ticket: ++this.ticket, initial, reservedAt, failure: null });
+    this.reservations.set(noteId, {
+      ticket: ++this.ticket,
+      initial,
+      reservedAt,
+      failure: null,
+      inProgress: false,
+    });
   }
 
   async pending(limit: number, now: Date): Promise<EmbeddingReservation[]> {
     return this.inOrder()
       .filter(([, r]) => !isQuarantined(r) && (r.failure?.nextAttemptAt ?? now) <= now)
       .slice(0, limit)
-      .map(([noteId, { ticket, failure }]) => ({
+      .map(([noteId, { ticket, failure, inProgress }]) => ({
         noteId,
         ticket,
         attempts: failure?.attempts ?? 0,
+        interrupted: inProgress,
       }));
   }
 
@@ -88,9 +97,16 @@ export class MemorySemanticIndex implements SemanticIndex {
     if (this.unchanged(reservation)) this.reservations.delete(reservation.noteId);
   }
 
+  async begin(reservation: EmbeddingReservation): Promise<void> {
+    const stored = this.unchanged(reservation);
+    if (stored) stored.inProgress = true;
+  }
+
   async postpone(reservation: EmbeddingReservation): Promise<void> {
     const stored = this.unchanged(reservation);
-    if (stored) stored.ticket = ++this.ticket;
+    if (!stored) return;
+    stored.ticket = ++this.ticket;
+    stored.inProgress = false;
   }
 
   async fail(
@@ -100,6 +116,7 @@ export class MemorySemanticIndex implements SemanticIndex {
     const stored = this.unchanged(reservation);
     if (!stored) return false;
     stored.failure = failure;
+    stored.inProgress = false;
     return true;
   }
 
@@ -133,9 +150,9 @@ export class MemorySemanticIndex implements SemanticIndex {
         return !record || (record.chunks === null && (record.nextAttemptAt ?? now) <= now);
       })
       .toSorted((a, b) => (a.attachmentId < b.attachmentId ? 1 : -1))[0];
-    return pending === undefined
-      ? null
-      : { ...pending, attempts: records?.get(pending.attachmentId)?.attempts ?? 0 };
+    if (pending === undefined) return null;
+    const { attempts = 0, inProgress = false } = records?.get(pending.attachmentId) ?? {};
+    return { ...pending, attempts, interrupted: inProgress };
   }
 
   async replaceAttachment(
@@ -143,7 +160,12 @@ export class MemorySemanticIndex implements SemanticIndex {
     generation: string,
     chunks: AttachmentSemanticChunk[],
   ): Promise<void> {
-    this.record(attachmentId, generation, { chunks, attempts: 0, nextAttemptAt: null });
+    this.record(attachmentId, generation, {
+      chunks,
+      attempts: 0,
+      nextAttemptAt: null,
+      inProgress: false,
+    });
   }
 
   async failAttachment(
@@ -151,14 +173,29 @@ export class MemorySemanticIndex implements SemanticIndex {
     generation: string,
     { attempts, nextAttemptAt }: { attempts: number; nextAttemptAt: Date },
   ): Promise<void> {
-    this.record(attachmentId, generation, { chunks: null, attempts, nextAttemptAt });
+    this.record(attachmentId, generation, {
+      chunks: null,
+      attempts,
+      nextAttemptAt,
+      inProgress: false,
+    });
+  }
+
+  async beginAttachment(attachmentId: string, generation: string): Promise<void> {
+    this.record(attachmentId, generation, { inProgress: true });
+  }
+
+  async postponeAttachment(attachmentId: string, generation: string): Promise<void> {
+    this.record(attachmentId, generation, { inProgress: false });
   }
 
   /** 添付ファイルが索引にないか、世代の記録がなければ書かない */
-  private record(attachmentId: string, generation: string, stored: StoredAttachment) {
+  private record(attachmentId: string, generation: string, change: Partial<StoredAttachment>) {
     if (!this.documents.attachment(attachmentId) || !this.generations.has(generation)) return;
     const records = this.attachments.get(generation) ?? new Map<string, StoredAttachment>();
-    this.attachments.set(generation, records.set(attachmentId, stored));
+    const untried = { chunks: null, attempts: 0, nextAttemptAt: null, inProgress: false };
+    records.set(attachmentId, { ...untried, ...records.get(attachmentId), ...change });
+    this.attachments.set(generation, records);
   }
 
   async beginGeneration(
@@ -180,7 +217,13 @@ export class MemorySemanticIndex implements SemanticIndex {
     for (const stored of this.reservations.values()) stored.initial = false;
     for (const noteId of this.documents.noteIds()) {
       const { ticket = ++this.ticket, reservedAt = at } = this.reservations.get(noteId) ?? {};
-      this.reservations.set(noteId, { ticket, initial: true, reservedAt, failure: null });
+      this.reservations.set(noteId, {
+        ticket,
+        initial: true,
+        reservedAt,
+        failure: null,
+        inProgress: false,
+      });
     }
     return { builtAt: null };
   }

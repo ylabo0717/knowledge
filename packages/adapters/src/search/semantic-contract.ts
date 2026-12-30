@@ -1,5 +1,6 @@
 import {
   type EmbeddingGeneration,
+  type EmbeddingReservation,
   embeddingChunks,
   type NoteHeading,
   type NoteOwner,
@@ -12,6 +13,12 @@ import {
   tagKey,
 } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
+
+/** 取り出した予約。なければ落とす */
+function existing(reservation: EmbeddingReservation | undefined): EmbeddingReservation {
+  if (reservation === undefined) throw new Error('予約がない');
+  return reservation;
+}
 
 /** 添付ファイルの ID に使う通し番号 */
 let files = 0;
@@ -631,13 +638,13 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
 
       // 取り出したあとに b を予約し直すと、b は a より後ろのまま、ticket が新しくなる
       await f.index.reserve(b, at);
-      await f.index.release(takenA ?? { noteId: a, ticket: 0, attempts: 0 });
-      await f.index.release(takenB ?? { noteId: b, ticket: 0, attempts: 0 });
+      await f.index.release(existing(takenA));
+      await f.index.release(existing(takenB));
       const [left] = await mine();
       expect((await mine()).map((r) => r.noteId)).toEqual([b]);
       expect(left?.ticket).toBeGreaterThan(takenB?.ticket ?? 0);
 
-      await f.index.release(left ?? { noteId: b, ticket: 0, attempts: 0 });
+      await f.index.release(existing(left));
       expect(await mine()).toEqual([]);
     });
 
@@ -669,7 +676,7 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
       expect(await f.index.beginGeneration(generation, at)).toEqual({ builtAt: null });
       const reservation = await isPending();
       expect(reservation).toBeDefined();
-      await f.index.release(reservation ?? { noteId: a, ticket: 0, attempts: 0 });
+      await f.index.release(existing(reservation));
 
       expect(await f.index.beginGeneration(generation, at)).toEqual({ builtAt: null });
       expect(await isPending()).toBeUndefined();
@@ -810,6 +817,42 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
         { noteId: second, attempts: 0 },
         { noteId: first.noteId, attempts: 2 },
       ]);
+      await releaseAll(f);
+    });
+
+    it('begin の印は、失敗の記録と状態を変えず、postpone・fail・reserve・世代の作り始めで消える。予約し直したあとの begin は何もしない', async () => {
+      const f = await create();
+      const reserved = await reserveOnly(f);
+      const taken = async () => existing((await f.index.pending(10, at))[0]);
+      expect(reserved.interrupted).toBe(false);
+      const begin = async () => {
+        await f.index.begin(await taken());
+        expect(await taken()).toMatchObject({ attempts: 0, interrupted: true });
+      };
+      await begin();
+      expect((await f.index.status('', 10)).failed).toEqual([]);
+      await f.index.postpone(await taken());
+      expect((await taken()).interrupted).toBe(false);
+
+      await begin();
+      await f.index.fail(await taken(), { attempts: 1, reason: 'Error', nextAttemptAt: at }, at);
+      expect(await taken()).toMatchObject({ attempts: 1, interrupted: false });
+
+      const old = await taken();
+      await f.index.begin(old);
+      expect(await taken()).toMatchObject({ attempts: 1, interrupted: true });
+      await f.index.reserve(old.noteId, at);
+      expect((await taken()).interrupted).toBe(false);
+      await f.index.begin(old);
+      expect((await taken()).interrupted).toBe(false);
+      await releaseAll(f);
+
+      const noteId = await indexed(f);
+      await f.index.reserve(noteId, at);
+      await begin();
+      await newGeneration(f);
+      const mine = (await f.index.pending(1_000_000, at)).find((r) => r.noteId === noteId);
+      expect(mine?.interrupted).toBe(false);
       await releaseAll(f);
     });
 
@@ -1109,7 +1152,19 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
           filename: '新しい.pdf',
           text: '新しい.pdf の文字',
           attempts: 0,
+          interrupted: false,
         });
+        // 取りかかった印は、失敗を数えずに消せる
+        const pendingNow = () => f.index.pendingAttachment(g, at);
+        await f.index.beginAttachment(newer, g);
+        expect(await pendingNow()).toMatchObject({
+          attachmentId: newer,
+          attempts: 0,
+          interrupted: true,
+        });
+        await f.index.postponeAttachment(newer, g);
+        expect(await pendingNow()).toMatchObject({ attachmentId: newer, interrupted: false });
+        await f.index.beginAttachment(newer, g);
         await f.index.failAttachment(newer, g, {
           attempts: 1,
           reason: 'Error',
@@ -1119,7 +1174,14 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
         expect(await f.index.pendingAttachment(g, minutesLater(1))).toMatchObject({
           attachmentId: newer,
           attempts: 1,
+          interrupted: false,
         });
+        // 失敗したあとの印も、失敗した回数を変えない
+        const later = () => f.index.pendingAttachment(g, minutesLater(1));
+        await f.index.beginAttachment(newer, g);
+        expect(await later()).toMatchObject({ attempts: 1, interrupted: true });
+        await f.index.postponeAttachment(newer, g);
+        expect(await later()).toMatchObject({ attempts: 1, interrupted: false });
         // 節がなくても作り終えた記録は残り、もう返さない
         await f.index.replaceAttachment(newer, g, [], at);
         await f.index.replaceAttachment(older, g, [part(0, vec(f, { 0: 1 }))], at);
