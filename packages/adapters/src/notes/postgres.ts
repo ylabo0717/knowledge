@@ -97,6 +97,7 @@ import { auditRow } from '../users/audit-row.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
 import { authorNameMatches, isActiveAdmin } from '../users/postgres.js';
 import { draftCursor } from './draft-cursor.js';
+import { includesUser, listedFor, listedForUsing } from './listed-for.js';
 import { selectedNotes } from './transfer.js';
 
 const {
@@ -1949,36 +1950,11 @@ const toDraft = ({
   editing: editor === null || startedAt === null ? null : { editor, startedAt, lastEditedAt },
 });
 
-/** 持ち主が指定した人（読める人か共同編集者）に userId の人が入っているか */
-const includesUser = (table: typeof noteReaders | typeof noteCoEditors, userId: string) =>
-  sql`exists (select 1 from ${table} where ${table.noteId} = ${notes.id} and ${table.userId} = ${userId})`;
-
 const includesUserInBulk: typeof includesUser = (table, userId) =>
   sql`${notes.id} in (select ${table.noteId} from ${table} where ${table.userId} = ${userId})`;
 
 /** だれにでも並べるノートか。中核の isPublic と同じ判定（公開中の版があるかは別に確かめる） */
 const listedForAnyone = and(isNull(notes.deletedAt), eq(notes.visibility, 'public'));
-
-/** 一覧や検索で userId の人に並べるノートか。isListedFor と同じ判定 */
-export const listedFor = (userId: string) => listedForUsing(userId, includesUser);
-
-const listedForUsing = (userId: string, assigned: typeof includesUser) =>
-  and(
-    isNull(notes.deletedAt),
-    or(
-      eq(notes.ownerId, userId),
-      and(
-        isNotNull(notes.publishedRevisionId),
-        or(
-          eq(notes.visibility, 'public'),
-          and(
-            eq(notes.visibility, 'restricted'),
-            or(assigned(noteReaders, userId), assigned(noteCoEditors, userId)),
-          ),
-        ),
-      ),
-    ),
-  );
 
 /** 下書きを userId の人に見せるノートか。中核の isDraftShownTo と同じ判定 */
 const draftShownTo = (userId: string) =>

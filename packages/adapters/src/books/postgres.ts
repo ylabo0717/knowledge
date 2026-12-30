@@ -14,7 +14,7 @@ import type {
 import { type Db, schema } from '@knowledge/db';
 import { and, asc, desc, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
-import { listedFor } from '../notes/postgres.js';
+import { listedFor } from '../notes/listed-for.js';
 import { selectedBooks } from '../notes/transfer.js';
 import { containsTerm } from '../search/contains-term.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
