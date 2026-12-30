@@ -325,6 +325,12 @@ describe('attachmentChunks', () => {
     expect(child?.text).toBe(`検索文書: 手順書.docx\na${'𠮷'.repeat(49)}\n## 子\n本文`);
   });
 
+  it('長い見出しを子の節に添えるために短くするときも、識別子の途中では切らない', () => {
+    const before = 'あ'.repeat(94);
+    const [, child] = chunksOfFile(`# ${before}ERR_420 の対処\n## 子\n本文`);
+    expect(child?.text).toBe(`検索文書: 手順書.docx\n${before}\n## 子\n本文`);
+  });
+
   it('1 行が上限より長くても、識別子の途中では切らず、識別子の前で切る', () => {
     const before = 'あ'.repeat(ATTACHMENT_CHUNK_MAX_LENGTH - 6);
     expect(chunksOfFile(`${before}ERR_420を直す`).map((c) => c.excerpt)).toEqual([
