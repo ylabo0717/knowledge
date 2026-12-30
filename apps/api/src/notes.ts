@@ -12,6 +12,7 @@ import {
   accessOf,
   addCoEditor,
   addReader,
+  type ContentScan,
   changeVisibility,
   createNote,
   findSuccessor,
@@ -43,8 +44,8 @@ import {
   removeReader,
   restoreNote,
   reviewBookmark,
-  type SecretScan,
   type Successor,
+  scanContent,
   setAcceptsComments,
   setBookmark,
   setLike,
@@ -175,8 +176,8 @@ export function toNoteOutput(
   };
 }
 
-/** 中核の下書きを応答の形にする。secrets は draft の本文を調べた結果で、見つけた秘密情報を警告として付ける */
-function toDraftOutput(draft: NoteDraft, secrets: SecretScan): z.input<typeof noteDraft> {
+/** 中核の下書きを応答の形にする。secrets は draft を調べた結果で、見つけた秘密情報を警告として付ける */
+function toDraftOutput(draft: NoteDraft, secrets: ContentScan): z.input<typeof noteDraft> {
   return {
     id: draft.id,
     title: draft.title,
@@ -203,12 +204,12 @@ function toDraftOutput(draft: NoteDraft, secrets: SecretScan): z.input<typeof no
   };
 }
 
-/** 下書きの本文を調べてから応答の形にする。調べた結果を持たない操作（公開のほか）が使う */
+/** 下書きを調べてから応答の形にする。調べた結果を持たない操作（公開のほか）が使う */
 export async function scanDraftOutput(
   deps: Pick<AppDeps, 'secrets'>,
   draft: NoteDraft,
 ): Promise<z.input<typeof noteDraft>> {
-  return toDraftOutput(draft, await deps.secrets.scan(draft.body));
+  return toDraftOutput(draft, await scanContent(deps.secrets, draft));
 }
 
 function toConnectedNoteOutput({ note, revision }: PublishedNote): z.input<typeof connectedNote> {

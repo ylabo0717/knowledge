@@ -27,7 +27,7 @@ Open a note you own.
 
 If someone adds, edits, or deletes a comment or reply while you're reviewing the change, the visibility stays the same. Review the latest discussion, then select **Apply changes** again.
 
-If the version new readers would see contains text that may be a secret, such as a password, the site shows the line and doesn't apply the change. Check whether it's safe to share, then select **Apply changes anyway**.
+If the title, tags, or body new readers would see contains text that may be a secret, such as a password, the site shows where it is and doesn't apply the change. When you choose **Public**, the site also checks earlier versions you shared with everyone. Check whether it's safe to share, then select **Apply changes anyway**.
 
 New readers see the last version you published or explicitly saved. If you choose **Public**, readers can also use the version history to read earlier versions you shared with everyone.
 

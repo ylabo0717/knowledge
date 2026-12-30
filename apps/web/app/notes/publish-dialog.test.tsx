@@ -221,7 +221,7 @@ it('見出しを選ぶと下書きと確認の題がそろい、その題で確�
   });
 });
 
-it('見出しを採用した直後も本文の警告を見てから確定できる', async () => {
+it('見出しをタイトルにしたら、すぐ保存して調べ直し、警告を見てから確定できる', async () => {
   let state: AutosaveState = {
     ...unpublished({ title: '', markdown: '## 当番開始時の確認' }),
     secretsFound: { findings: [], complete: false },
@@ -236,9 +236,45 @@ it('見出しを採用した直後も本文の警告を見てから確定でき�
   await press(useHeading);
   await show(state, fire, false, preview);
   expect(titleInDialog()).toBe(heading);
+  // 調べ直すまでは、確かめたことにしない
+  expect(fired.slice(-2).map(({ type }) => type)).toEqual(['edited', 'saveNow']);
+  expect(dialog()?.textContent).not.toContain('最後まで確認できませんでした');
+  if (state.note.id === null) throw new Error('まだ作っていない');
+  fire({
+    type: 'saved',
+    current: {
+      ...state.note,
+      ...state.draft,
+      version: 2,
+      editing: null,
+      lastEditedByType: 'human',
+      secrets: { findings: [], complete: false },
+    },
+  });
+  await show(state, fire, false, preview);
   expect(dialog()?.textContent).toContain('最後まで確認できませんでした');
   await press('確認して非公開で確定');
   expect(fired.at(-1)).toMatchObject({ type: 'publish', confirmSecrets: true });
+});
+
+it('秘密情報で公開を止められたら、読む前に続けて確定しないよう、警告へフォーカスを移す', async () => {
+  // jsdom はポップオーバーを開けず、閉じたまま（display: none）と見て、中へフォーカスを移せない
+  const style = document.createElement('style');
+  style.textContent = '[popover] { display: block !important; }';
+  document.body.append(style);
+  let state = unpublished();
+  const fire = (event: AutosaveEvent) => {
+    state = transition(state, event).state;
+  };
+  await show(state, fire);
+  await press('公開設定へ');
+  await press('非公開で確定');
+  expect(state.status.kind).toBe('publishing');
+  await show(state, fire);
+  fire({ type: 'secretsFound', secrets: { findings: [], complete: false } });
+  await show(state, fire);
+  expect(document.activeElement?.getAttribute('role')).toBe('alert');
+  expect(document.activeElement?.textContent).toContain('最後まで確認できませんでした');
 });
 
 it('見出しを題にせずに本文だけでも確定できる', async () => {

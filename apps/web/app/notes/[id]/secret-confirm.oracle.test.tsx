@@ -155,7 +155,16 @@ const secretsFound = (answer: number) =>
     status: 422,
     data: {
       secrets: {
-        findings: [{ ruleId: 'example', description: '例', line: answer, excerpt: '****' }],
+        findings: [
+          {
+            ruleId: 'example',
+            description: '例',
+            place: 'body',
+            revision: null,
+            line: answer,
+            excerpt: '****',
+          },
+        ],
         complete: true,
       },
     },

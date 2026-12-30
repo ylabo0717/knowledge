@@ -395,7 +395,7 @@ export function VisibilityControl({
                 </div>
                 {secrets !== null && (
                   <div ref={warning} role="alert" tabIndex={-1} className={alert}>
-                    <SecretWarning secrets={secrets} />
+                    <SecretWarning secrets={secrets} past={next.visibility === 'public'} />
                   </div>
                 )}
                 <div className={actions}>

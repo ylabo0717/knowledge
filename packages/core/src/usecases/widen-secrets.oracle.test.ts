@@ -101,12 +101,13 @@ oracleProperty({
     'src/usecases/notes.ts#addReader',
     'src/usecases/notes.ts#changeCheckingSecrets',
     'src/usecases/notes.ts#secretsRefusal',
-    'src/usecases/notes.ts#isClean',
+    'src/usecases/notes.ts#needsClean',
+    'src/usecases/content-secrets.ts#isClean',
     'src/usecases/notes.ts#widens',
   ],
   law: {
     statement:
-      '秘密情報があるか調べきれない公開中の版を、新しく読める人が増える操作は、人が確かめるまで書かず、AI には確かめたと送っても書かせない。人が増えない操作は止めず、版も調べない。',
+      '秘密情報があるか調べきれない公開中の版を、新しく読める人が増える操作は、人が確かめるまで書かず、AI には確かめたと送っても書かせない。人が増えない操作は止めず、版も調べない。以前の版は、それも読めるようになる公開のときだけ調べる。',
     authority: 'changeVisibility のコメントと、PUT /notes/{id}/visibility の説明',
     limits: '公開先が食い違うときと、変えられない人は notes.test.ts で確かめる。',
   },
@@ -125,16 +126,26 @@ oracleProperty({
   label: ({ before, action, body, who, confirmed }) =>
     `${before} ${action} ${body} ${who}${confirmed ? ' 確かめた' : ''}`,
   model: ({ before, action, body, who, confirmed }) => {
-    if (same(before, action)) return { kind: '変えるものがない', checked: false };
-    if (body === '未公開' || !gains(before, action)) return { kind: 'updated', checked: false };
-    if (who === '人' && confirmed) return { kind: 'updated', checked: false };
-    if (body === 'なし') return { kind: 'updated', checked: true };
-    return { kind: who === 'AI' ? 'secrets_refused' : 'secrets_found', checked: true };
+    const unchecked = { checked: false, history: false };
+    if (same(before, action)) return { kind: '変えるものがない', ...unchecked };
+    if (body === '未公開' || !gains(before, action)) return { kind: 'updated', ...unchecked };
+    if (who === '人' && confirmed) return { kind: 'updated', ...unchecked };
+    // 以前の版を読めるのは公開ノートだけで、指定した人には見せない
+    const checked = { checked: true, history: action === '公開にする' };
+    if (body === 'なし') return { kind: 'updated', ...checked };
+    return { kind: who === 'AI' ? 'secrets_refused' : 'secrets_found', ...checked };
   },
   driver: async ({ before, action, body, who, confirmed }, observe) => {
     const { visibility, readers, coEditors } = befores[before];
     const text = bodies[body];
-    const revision = text && { id: 'r-2', number: 2, body: text, authorType: 'human' };
+    const revision = text && {
+      id: 'r-2',
+      number: 2,
+      title: '題',
+      tags: [],
+      body: text,
+      authorType: 'human',
+    };
     const current = {
       ownerId: 'u-owner',
       visibility,
@@ -147,6 +158,7 @@ oracleProperty({
     } as unknown as NoteForUpdate;
     let wrote = false;
     let checked = false;
+    let history = false;
     const deps = {
       clock: { now: () => at },
       users: {
@@ -161,6 +173,11 @@ oracleProperty({
         }),
       },
       notes: {
+        // 以前の版で見つけたものは secret-places.oracle.test.ts で確かめる
+        listRevisions: async () => {
+          history = true;
+          return [];
+        },
         findRevision: async (_: string, number: number | null) => {
           if (number === null) throw new Error('公開していないのに版を探した');
           checked = true;
@@ -171,7 +188,7 @@ oracleProperty({
           wrote = decision.kind === 'write';
           return { decision, draft: { id: 'n-1' } as NoteDraft };
         },
-      } as unknown as Pick<NoteRepository, 'findRevision' | 'changeAccess'>,
+      } as unknown as Pick<NoteRepository, 'listRevisions' | 'findRevision' | 'changeAccess'>,
     } as unknown as NoteDeps;
     const publishedRevision = revision === null ? null : 2;
     let kind: string;
@@ -192,7 +209,7 @@ oracleProperty({
     } catch (error) {
       kind = String(error);
     }
-    observe('結果', { kind, checked });
+    observe('結果', { kind, checked, history });
   },
   check: (_, trace, expected) =>
     differs('結果', '広げる前に止める', trace[0]?.value, expected) ?? pass,
@@ -201,7 +218,8 @@ oracleProperty({
       name: '調べずに広げる',
       history: { enumerated: '非公開 公開にする あり AI' },
       law: '広げる前に止める',
-      corrupt: (trace) => trace.map((o) => ({ ...o, value: { kind: 'updated', checked: true } })),
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { kind: 'updated', checked: true, history: true } })),
     },
   ],
 });

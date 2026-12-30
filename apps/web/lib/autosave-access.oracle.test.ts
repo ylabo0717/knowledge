@@ -1,5 +1,6 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { wordsIn } from '../i18n/testing';
+import type { SecretScan } from './api';
 import {
   type AutosaveState,
   canOpenPublish,
@@ -149,16 +150,28 @@ oracleProperty({
 });
 
 const warning = {
-  findings: [{ ruleId: 'sample', description: '鍵', line: 1, excerpt: '***' }],
+  findings: [
+    {
+      ruleId: 'sample',
+      description: '鍵',
+      place: 'body' as const,
+      revision: null,
+      line: 1,
+      excerpt: '***',
+    },
+  ],
   complete: true,
 };
 const incomplete = { findings: [], complete: false };
 const warned: AutosaveState = { ...start, note: { ...note(1, '元'), secrets: warning } };
-const scans: [string, AutosaveState, AutosaveState['secretsFound']][] = [
+const scans: [string, AutosaveState, SecretScan | null][] = [
   ['警告なし', start, null],
   ['未作成', fresh, null],
-  ['保存した本文で検出', warned, warning],
-  ['題のみの変更', { ...warned, draft: { ...draft('元'), title: '新題' } }, warning],
+  ['保存した内容で検出', warned, warning],
+  ['題のみの変更', { ...warned, draft: { ...draft('元'), title: '新題' } }, null],
+  ['タグのみの変更', { ...warned, draft: { ...draft('元'), tags: ['新'] } }, null],
+  ['絵文字のみの変更', { ...warned, draft: { ...draft('元'), emoji: '📝' } }, warning],
+  ['AI 生成の印のみの変更', { ...warned, draft: { ...draft('元'), aiGenerated: true } }, warning],
   ['本文の変更', { ...warned, draft: draft('追記') }, null],
   ['保存結果が不明', { ...warned, updatesInDoubt: [draft('別')] }, null],
   ['調べきれなかった', { ...start, note: { ...note(1, '元'), secrets: incomplete } }, incomplete],
@@ -169,7 +182,7 @@ oracleProperty({
   id: 'publish-secrets',
   owns: ['lib/autosave.ts#secretsToConfirm', 'lib/autosave.ts#hasSecretWarning'],
   law: {
-    statement: '今の本文を検査した警告だけを見せ、公開を止めた警告を優先する',
+    statement: '今の題・タグ・本文を検査した警告だけを見せ、公開を止めた警告を優先する',
     authority: 'autosave.test.ts の確認で見せる秘密情報',
     limits: '画面に返す検査結果まで。検出器の精度は対象外。',
   },

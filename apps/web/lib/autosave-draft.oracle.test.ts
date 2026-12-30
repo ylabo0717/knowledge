@@ -80,13 +80,20 @@ oracleProperty({
   id: 'autosave-open',
   owns: ['lib/autosave.ts#initialAutosave', 'lib/autosave.ts#FRESH'],
   law: {
-    statement: '開いた原稿は保存済みで、公開結果を表示せず、書き換える前に送信しない',
+    statement:
+      '開いた原稿は保存済みで、公開の結果も公開を止めた秘密情報も表示せず、書き換える前に送信しない',
     authority: 'autosave.test.ts の既存ノートを開く例と autosave.ts の PublishResult のコメント',
     limits: '既存ノートを開いて保存を要求するまで。新規作成を含めない。',
   },
   histories: copies,
   label: ({ name }) => name,
-  model: ({ draft }) => ({ draft, saved: draft, lastPublish: null, save: null }),
+  model: ({ draft }) => ({
+    draft,
+    saved: draft,
+    lastPublish: null,
+    secretsFound: null,
+    save: null,
+  }),
   driver: ({ draft }, observe) => {
     observe(
       '開いた直後',
@@ -96,6 +103,7 @@ oracleProperty({
           draft: state.draft,
           saved: state.saved,
           lastPublish: state.lastPublish,
+          secretsFound: state.secretsFound,
           save: transition(state, { type: 'save' }).save,
         };
       }),
@@ -115,6 +123,7 @@ oracleProperty({
             draft,
             saved: draft,
             save: null,
+            secretsFound: null,
             lastPublish: { kind: 'published', revision: 1 },
           },
         },
