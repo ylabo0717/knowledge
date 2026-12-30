@@ -5315,6 +5315,12 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         await share(f, c.id, 'restricted', [reader.id], null, [f.other.id]);
         const { readers, coEditors } = (await f.repository.findDraft(c.id)) ?? {};
         expect({ readers, coEditors }).toEqual({ readers: [reader], coEditors: [f.other] });
+        expect(await f.repository.findDraftHead(c.id)).toMatchObject({
+          id: c.id,
+          ownerId: f.owner.id,
+          coEditors: [f.other],
+          deletedAt: null,
+        });
         expect((await lockedRow(f, c.id))?.coEditors).toEqual([f.other]);
         const note = await f.repository.findById(c.id);
         expect(note?.readerIds).toEqual([reader.id]);

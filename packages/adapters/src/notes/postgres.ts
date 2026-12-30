@@ -1046,6 +1046,8 @@ export class PostgresNoteRepository implements NoteRepository {
     const [row] = await this.db
       .select({ id: notes.id, title, ownerId, coEditors, deletedAt })
       .from(notes)
+      // 持ち主の列は使わないが、結合しないと共同編集者を読めない（peopleOf）
+      .innerJoin(users, eq(users.id, notes.ownerId))
       .where(eq(notes.id, id));
     return row ?? null;
   }

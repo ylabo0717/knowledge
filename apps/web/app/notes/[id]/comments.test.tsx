@@ -617,13 +617,13 @@ it('同じ人が同時刻に同じ内容を書いても返信先とコピー先�
 
 describe('続きのあるコメントの一覧', () => {
   const second = { ...mine, id: 'c-second', body: '次のページ', html: '<p>次のページ</p>' };
-  const showFirst = () =>
+  const showFirst = (initial = [mine]) =>
     act(async () =>
       root.render(
         <WithMessages>
           <Comments
             noteId="n-1"
-            initial={[mine]}
+            initial={initial}
             continues
             acceptsComments={false}
             writer={{ userId: 'u-1', editorMode: 'source', fileMaxMib: 100 }}
@@ -645,6 +645,27 @@ describe('続きのあるコメントの一覧', () => {
     expect(text()).toContain('先に書いた');
     expect(text()).toContain('次のページ');
     expect(text()).not.toContain('読み込み中');
+  });
+
+  it('続きを読んでいる間に、ページが読み直されて同じ先頭のページが届いても、読み込み中のまま', async () => {
+    comments.list.mockReturnValue(new Promise(() => {}));
+    await showFirst();
+    await showFirst([{ ...mine }]);
+    expect(text()).toContain('読み込み中');
+  });
+
+  it('すべて読んだあとに違う先頭のページが届いたら、続きを読み終えるまで、前の一覧を残す', async () => {
+    comments.list.mockResolvedValue({ comments: [mine, second], nextCursor: null });
+    await showFirst();
+    let finish = (_: unknown) => {};
+    comments.list.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const edited = { ...mine, body: '直した', html: '<p>直した</p>' };
+    await showFirst([edited]);
+    expect(text()).toContain('次のページ');
+    expect(text()).not.toContain('読み込み中');
+    await act(async () => finish({ comments: [edited, second], nextCursor: null }));
+    expect(text()).toContain('直した');
+    expect(text()).toContain('次のページ');
   });
 
   it('続きを読み込めなければ、先頭のページを残してそう知らせ、読み込み直せる', async () => {

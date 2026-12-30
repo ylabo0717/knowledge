@@ -15,6 +15,7 @@ import {
   useEffectEvent,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -236,20 +237,30 @@ function CommentsOf({
   const t = useTranslations('Comments');
   const common = useTranslations('Common');
   const words = useBodyWords();
+  const first = useMemo(
+    () => initial && { threads: initial, complete: !continues },
+    [initial, continues],
+  );
   const {
-    data: threads,
+    data,
     failed,
     pending,
     reload: load,
-  } = useSection(initial, async () =>
-    withCommentCards(
+  } = useSection(first, async () => ({
+    threads: await withCommentCards(
       await allComments((cursor) => browserApi.comments.list({ id: noteId, cursor })),
       sharingFiles(browserApi),
       words,
     ),
-  );
+    complete: true,
+  }));
+  // すべて読んだあとにページを読み直して先頭のページだけが届いたら、続きを読み終えるまで前の一覧を出し、読んでいたコメントを消さない
+  const [whole, setWhole] = useState(data?.complete ? data : null);
+  if (data?.complete && data !== whole) setWhole(data);
+  const list = data?.complete ? data : (whole ?? data);
+  const threads = list?.threads ?? null;
   /** 先頭のページだけを出しているか */
-  const partial = continues && threads === initial;
+  const partial = list?.complete === false;
   const loadRest = useEffectEvent(() => void load());
   useEffect(() => {
     if (continues && initial !== null) loadRest();
