@@ -78,7 +78,7 @@ async function Profile() {
         <p className="m-0 wrap-anywhere font-bold text-title">{me.displayName}</p>
         <p className="m-0 text-meta text-muted">@{me.handle}</p>
       </div>
-      <p className="m-0 flex flex-wrap gap-2">
+      <div className="m-0 flex flex-wrap gap-2">
         {/* 広い画面では、ヘッダーに同じリンクがいつも出ている */}
         <Link
           href={ownNotesPath({ state: 'all' })}
@@ -100,7 +100,7 @@ async function Profile() {
             {t('admin')}
           </Link>
         )}
-      </p>
+      </div>
       {/* 数を見るときに毎回は読まないので、読み上げにだけ出す */}
       <p className="sr-only">{t('private')}</p>
     </div>

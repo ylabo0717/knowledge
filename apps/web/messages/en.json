@@ -1992,7 +1992,12 @@
   },
   "DownloadNotes": {
     "missing": "{count, plural, one {One note was not found and was deselected.} other {# notes were not found and were deselected.}} Reload the list and select the notes you need again.",
-    "downloadFailed": "Download failed. Check that you are signed in. If you selected notes, reload the list and select any updated notes again.",
+    "preview": "Check text",
+    "closePreview": "Close text",
+    "emptyBody": "No text.",
+    "previewFailed": "Could not load this version. Reload the list.",
+    "selectionFailed": "Download failed. Reload the list and check the notes you selected.",
+    "downloadFailed": "Download failed. Check that you are signed in.",
     "reload": "Reload list",
     "changed": "Updated. Check the content and select the note again.",
     "title": "Download my notes",
