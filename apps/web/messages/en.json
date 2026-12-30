@@ -340,10 +340,16 @@
     "count": "{scope, select, unseen {Unseen updates on this page} seen {Seen updates on this page} other {Updates on this page}}: {count}"
   },
   "NoteItem": {
+    "listedTitle": "Title when posted: “{title}”",
+    "currentTitle": "Current title",
+    "changesAt": "Changes in version {revision}",
+    "firstVersion": "First publication · Version {revision}",
+    "revisedVersion": "Revised · Changes in version {revision}",
     "edit": "(Edit)",
     "likes": "Likes",
     "comments": "{commentCount, plural, one {# comment} other {# comments}}",
     "followedReasons": "Why this appears under “Following”",
+    "updatedSinceRead": "Updated since you read it on this device",
     "tags": "Tags",
     "firstPost": "First post",
     "new": "New",
@@ -3098,7 +3104,7 @@
       },
       "login_disabled": {
         "name": "Disabled account notice",
-        "guide": "Sent instead of a code when someone with a disabled account requests a login code."
+        "guide": "Sent instead of a code when someone with a disabled account requests a login code, or when someone new tries to log in with an address that differs only after a plus sign."
       },
       "approval_request": {
         "name": "Approval request",

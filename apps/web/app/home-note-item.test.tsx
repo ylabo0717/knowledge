@@ -43,6 +43,7 @@ vi.mock('../lib/api', () => {
 });
 
 import { sendNoteMute } from '../lib/note-mutes';
+import { READING_KEY, recordRead } from '../lib/reading-marks';
 import { FeedRows } from './feed-rows';
 import { HomeNoteItem } from './home-note-item';
 
@@ -245,6 +246,34 @@ describe('フィードに同じノートが何度も並ぶとき', () => {
     excerpt: null,
   });
 
+  it('改題後の初回掲載は当時の題と現在のタイトルを分け、各版の変更点へ進める', async () => {
+    const note = noteOf({ title: '締切変更' });
+    await render(
+      <FeedRows
+        items={[{ ...item(note, 1), kind: 'new' }]}
+        initialView="timeline"
+        bookmarked={null}
+        readable={{ [note.id]: { 1: '介護休暇' } }}
+        viewerId={viewerId}
+      />,
+    );
+    expect(cards()[0]?.textContent).toContain('フィードに載ったときのタイトル「介護休暇」');
+    expect(cards()[0]?.textContent).toContain('現在のタイトル');
+    for (const number of [1, 9])
+      expect(
+        cards()[0]?.querySelector(`a[href="/notes/${note.id}/revisions/${number}"]`),
+      ).not.toBeNull();
+  });
+
+  it('フォロー中の改訂から対象版の変更点を開ける', async () => {
+    const note = noteOf();
+    await show(note, { followed: { author: true, tags: [] }, followedRevision: 2 });
+    expect(cards()[0]?.querySelector('a a')).toBeNull();
+    expect(
+      cards()[0]?.querySelector(`a[href="/notes/${note.id}/revisions/2"]`)?.textContent,
+    ).toContain('改訂');
+  });
+
   it('1 枚でミュートすると、同じノートのカードがすべて知らせに替わり、どれからでも戻せる。ほかのノートは残る', async () => {
     const [note, other] = [noteOf(), noteOf({ title: 'ほかのノート' })];
     // biome-ignore lint/suspicious/noDocumentCookie: 並べ方を、同じノートをまとめない時系列にする
@@ -270,4 +299,29 @@ describe('フィードに同じノートが何度も並ぶとき', () => {
     expect(buttons(mute)).toHaveLength(2);
     expect(cards()[0]?.contains(document.activeElement)).toBe(true);
   });
+});
+
+it('既読の規程はこの端末で読んだ版より新しいときだけ更新を示す', async () => {
+  const note = noteOf();
+  const now = Date.parse('2026-12-01T00:00:00Z');
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  const props = { publishedRevision: 2, viewerId };
+  const label = 'この端末で読んだ後に更新';
+  const read = (revision: number) =>
+    recordRead(localStorage, viewerId, { noteId: note.id, revision, heading: null }, now);
+  try {
+    read(1);
+    await show(note, props);
+    expect(cards()[0]?.textContent).toContain(label);
+    await show(note, { ...props, viewerId: 'another' });
+    expect(cards()[0]?.textContent).not.toContain(label);
+    await show(note, props);
+    expect(cards()[0]?.textContent).toContain(label);
+    read(2);
+    await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: READING_KEY })));
+    expect(cards()[0]?.textContent).not.toContain(label);
+  } finally {
+    clock.mockRestore();
+    localStorage.removeItem(READING_KEY);
+  }
 });

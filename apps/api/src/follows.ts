@@ -34,7 +34,7 @@ function toFollowedNoteOutput(
   { note, reasons }: FollowedNote,
   toSummary: ToSummaryOutput,
 ): z.input<typeof followedNote> {
-  return { note: toSummary(note), reasons };
+  return { note: toSummary(note), publishedRevision: note.revision, reasons };
 }
 
 /** タグのフォローとミュート（PUT / DELETE /tags/{tag}/follow・/tags/{tag}/mute） */

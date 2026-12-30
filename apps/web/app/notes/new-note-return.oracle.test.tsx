@@ -5,7 +5,7 @@ import { EditorView } from 'codemirror';
 import { Activity, act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { vi } from 'vitest';
-import { newAutosave } from '../../lib/autosave';
+import { type AutosaveEvent, initialAutosave, newAutosave } from '../../lib/autosave';
 import { rememberTrashed } from '../../lib/trashed-notes';
 
 const router = vi.hoisted(() => ({ bfcacheId: '', refresh: () => {}, replace: () => {} }));
@@ -215,7 +215,16 @@ async function visit({ moves, answered, screen, arrival }: History) {
         window.history.replaceState(byNext(), '', '/notes/new');
       } else {
         await type();
-        await act(async () => settleOpenEditors());
+        // 模擬の作成は即答する。完了通知が来ないときも次の手へ進まず、この履歴の失敗として記録する。
+        const saved: boolean[] = [];
+        await act(async () => {
+          void settleOpenEditors().then(
+            (ok) => saved.push(ok),
+            () => saved.push(false),
+          );
+          await nextTurn();
+        });
+        if (!saved[0]) throw new Error('前の原稿を保存できていません');
         await act(async () => newNoteMove.onLeave());
         // 作ったノートの画面は、Next.js には新しいノートの画面のままなので、同じ画面で URL だけが変わる
         push('/notes/new');
@@ -266,6 +275,116 @@ const change = (name: string, wrong: object) => (trace: readonly Observation[]) 
     checkpoint,
     value: checkpoint === name ? { ...(value as object), ...wrong } : value,
   }));
+
+/** 模擬APIの応答で進む処理だけを待つ。検査する完了通知そのものを待つと、通知し忘れを判定できない。 */
+const nextTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+oracleProperty({
+  id: 'editor-save-before-leave',
+  owns: ['lib/editor-session.ts#changed', 'lib/editor-session.ts#settle'],
+  law: {
+    statement:
+      '「書く」に移る前に、添付と保存を待ち、通信失敗は一度だけ再試行する。保存できないときは移動を断る。',
+    authority: 'pending-saves.ts の settleOpenEditors と editor-session.test.ts の保存待ち',
+    limits: '既存原稿1件。送信先は保留できる模擬API。待機中の追記や別タブからの変更は扱わない。',
+  },
+  histories: ['未送信', '送信中', '添付待ち', '添付失敗'].flatMap((start) =>
+    ['成功', '再送成功', '再送失敗'].map((end) => ({ start, end })),
+  ),
+  label: ({ start, end }) => `${start}・${end}`,
+  model: ({ start, end }) => {
+    const upload = start === '添付待ち';
+    const send = { version: 1, markdown: upload ? '本文と図' : '本文' };
+    const pending = { requests: [send], answers: [] };
+    const retry = end !== '成功';
+    const accepted = end !== '再送失敗' && start !== '添付失敗';
+    return [
+      upload ? { requests: [], answers: [] } : pending,
+      pending,
+      ...(retry ? [{ requests: [send, send], answers: [] }] : []),
+      { requests: retry ? [send, send] : [send], answers: [accepted] },
+    ];
+  },
+  driver: async ({ start, end }, observe) => {
+    const original = { ...BLANK, id: `wait-${++notes}` };
+    const requests: unknown[] = [];
+    const answers: (boolean | string)[] = [];
+    const replies: ((e: AutosaveEvent) => void)[] = [];
+    const session = editorSession(
+      initialAutosave(original),
+      (request) => {
+        requests.push(
+          request.kind === 'update'
+            ? { version: request.version, markdown: request.draft.markdown }
+            : request.kind,
+        );
+        return new Promise((resolve) => replies.push(resolve));
+      },
+      'u',
+    );
+    const hide = session.show();
+    const record = async () => {
+      await nextTurn();
+      observe('移動', { requests: [...requests], answers: [...answers] });
+    };
+    try {
+      const write = (markdown: string) =>
+        session.fire({ type: 'edited', draft: { ...session.state.draft, markdown } });
+      write('本文');
+      if (start === '送信中') session.fire({ type: 'save' });
+      if (start === '添付待ち') session.setAttachments({ uploading: 1, failed: 0 });
+      if (start === '添付失敗') session.setAttachments({ uploading: 0, failed: 1 });
+      void settleOpenEditors().then(
+        (ok) => answers.push(ok),
+        (error) => answers.push(String(error)),
+      );
+      await record();
+      if (start === '添付待ち') {
+        write('本文と図');
+        session.setAttachments({ uploading: 0, failed: 0 });
+      }
+      await record();
+      const lost = { type: 'failed', message: '通信失敗', unknown: true } as const;
+      if (end !== '成功') {
+        replies.shift()?.(lost);
+        await record();
+      }
+      replies.shift()?.(
+        end === '再送失敗'
+          ? lost
+          : { type: 'saved', current: { ...original, ...session.state.draft, version: 2 } },
+      );
+      await record();
+    } catch (error) {
+      observe('移動', String(error));
+    } finally {
+      session.discard();
+      hide();
+    }
+  },
+  check: (_, trace, expected) =>
+    differs(
+      '移動',
+      '要求と完了通知',
+      trace.map((item) => item.value),
+      expected,
+    ) ?? pass,
+  calibrations: [
+    {
+      name: '書き込みを始めずに移る',
+      history: { enumerated: '未送信・成功' },
+      law: '要求と完了通知',
+      corrupt: (trace) =>
+        trace.map((item) => ({ ...item, value: { requests: [], answers: [true] } })),
+    },
+    {
+      name: '成功後も待ったままにする',
+      history: { enumerated: '送信中・成功' },
+      law: '要求と完了通知',
+      corrupt: (trace) => [...trace.slice(0, -1), trace[0]!],
+    },
+  ],
+});
 
 // 96 通りの履歴移動の後では、本人確認の変異が制限時間内にここまで届かない。
 oracleProperty({

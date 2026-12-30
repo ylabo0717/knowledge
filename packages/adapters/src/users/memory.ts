@@ -12,6 +12,7 @@ import {
   type IdempotencyKey,
   type MentionCandidate,
   type MentionTarget,
+  mailboxOf,
   type NoteOwner,
   type SignInOptions,
   type SiteSettings,
@@ -180,6 +181,10 @@ export class MemoryUserRepository implements UserRepository {
   async findByEmail(email: string): Promise<User | null> {
     const row = [...this.rows.values()].find((r) => r.email === email);
     return row ? toUser(row) : null;
+  }
+
+  async hasDisabledIn(mailbox: string): Promise<boolean> {
+    return [...this.rows.values()].some((r) => r.disabled && mailboxOf(r.email) === mailbox);
   }
 
   async findBySsoIdentity(identity: SsoIdentity): Promise<User | null> {

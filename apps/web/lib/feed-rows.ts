@@ -29,7 +29,7 @@ export interface FeedRow<T> {
 type Placed = Pick<FeedItem, 'seq'> & { note: Pick<FeedItem['note'], 'id'> };
 
 /** このページに 2 回以上並んだノートの ID */
-function repeatedNoteIds(items: readonly Placed[]): Set<string> {
+export function repeatedNoteIds(items: readonly Placed[]): Set<string> {
   const seen = new Set<string>();
   const repeated = new Set<string>();
   for (const { note } of items) (seen.has(note.id) ? repeated : seen).add(note.id);
@@ -75,24 +75,35 @@ export function feedRowLabel(row: FeedRow<unknown>, t: Words<'FeedRows'>): strin
   return row.history ? t('count', { scope: row.scope, count: row.items.length }) : null;
 }
 
-/**
- * まとめた行で、掲載の版（当時の版）の画面へリンクしてよい版。ノートの ID ごとに、このページに並んだ掲載の版のうち、
- * 見ている人が版の画面で読めるもの。このページに 2 回以上並んだノート（まとめうるノート）だけを、ノートごとに 1 回、
- * history（GET /notes/{id}/revisions。並ぶのはその人が読める版だけ）で確かめる。読めない・取れなければ（null）どの版にもリンクしない。
- * 版の一覧のうち、並んだ掲載の版のほかは返さない（掲載されていない版や読めない版の数を画面に渡さない）
- */
+/** 旧版の掲載があるノートだけ、閲覧者の履歴で照合。掲載されていない版と読めない版の題は渡さない。 */
 export async function readableFeedRevisions(
-  items: readonly (Placed & Pick<FeedItem, 'revision'>)[],
-  history: (noteId: string) => Promise<{ revisions: readonly { number: number }[] } | null>,
-): Promise<Record<string, number[]>> {
-  const repeated = [...repeatedNoteIds(items)];
-  const lists = await Promise.all(repeated.map(history));
+  items: readonly (Pick<Placed, 'note'> & Pick<FeedItem, 'revision' | 'publishedRevision'>)[],
+  history: (
+    noteId: string,
+  ) => Promise<{ revisions: readonly { number: number; title: string }[] } | null>,
+): Promise<Record<string, Record<number, string>>> {
+  const ids = [
+    ...new Set(
+      items.filter((item) => item.revision !== item.publishedRevision).map((item) => item.note.id),
+    ),
+  ];
   return Object.fromEntries(
-    repeated.map((id, index) => {
-      const readable = new Set(lists[index]?.revisions.map((revision) => revision.number));
-      const listed = items.filter((item) => item.note.id === id).map((item) => item.revision);
-      return [id, listed.filter((revision) => readable.has(revision))];
-    }),
+    await Promise.all(
+      ids.map(async (id) => {
+        const listed = new Set(
+          items
+            .filter((item) => item.note.id === id && item.revision !== item.publishedRevision)
+            .map((item) => item.revision),
+        );
+        const revisions = (await history(id))?.revisions ?? [];
+        return [
+          id,
+          Object.fromEntries(
+            revisions.filter((r) => listed.has(r.number)).map((r) => [r.number, r.title]),
+          ),
+        ] as const;
+      }),
+    ),
   );
 }
 

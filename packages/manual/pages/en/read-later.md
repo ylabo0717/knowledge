@@ -23,6 +23,8 @@ Select **Bookmarks** from the menu.
 
 ## Pick up where you left off
 
+Notes you have read stay out of **Unread** when updated. If this device still has a record of the version you read, **All updates**, **Feed**, and **Following** show **Updated since you read it on this device** when a newer version is available.
+
 When you reopen a note you were reading, the heading of the section you last read appears above the text.
 
 ![Resume reading above the note](/manual/en/read-later-resume.png)

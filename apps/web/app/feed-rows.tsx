@@ -94,7 +94,7 @@ export function FeedRows({
   items: readonly FeedItem[];
   initialView: FeedView;
   bookmarked: readonly string[] | null;
-  readable: Readonly<Record<string, readonly number[]>>;
+  readable: Readonly<Record<string, Readonly<Record<number, string>>>>;
   viewerId: string | null;
 }) {
   const view = useFeedView(initialView);
@@ -106,11 +106,12 @@ export function FeedRows({
         key={head.seq}
         note={head.note}
         feed={head}
+        listedTitle={readable[head.note.id]?.[head.revision]}
         bookmarked={bookmarked?.includes(head.note.id)}
         mark={<FeedCheckLine seq={head.seq} />}
         viewerId={viewerId}
       >
-        {row.history && <FeedHistory row={row} readable={readable[head.note.id] ?? []} />}
+        {row.history && <FeedHistory row={row} readable={readable[head.note.id] ?? {}} />}
       </HomeNoteItem>
     );
   });
@@ -119,12 +120,18 @@ export function FeedRows({
 /**
  * 掲載の開閉。開くと掲載ごとに、届いた新しい順に日時・種類・版・AI の印（どの掲載もノートのいまのもの）を並べる。題（カード）はいまの版を開き、
  * 版の番号は読める版だけ、その掲載のときの版の画面（前の版からの変更）へのリンクにする。書き出しはカードの先頭の掲載の版が
- * いまの版のときだけで（API が前の版の項目には添えない）、前の掲載の中身はここに出さない
+ * いまの版のときだけで（API が前の版の項目には添えない）、前の掲載の本文はここに出さない
  */
-function FeedHistory({ row, readable }: { row: FeedRow<FeedItem>; readable: readonly number[] }) {
+function FeedHistory({
+  row,
+  readable,
+}: {
+  row: FeedRow<FeedItem>;
+  readable: Readonly<Record<number, string>>;
+}) {
   const t = useTranslations('FeedRows');
   const tItem = useTranslations('NoteItem');
-  const { aiLabel, formatDateTime } = useNoteWords();
+  const { aiLabel, formatDateTime, displayTitle } = useNoteWords();
   const [head] = row.items;
   return (
     <details className="mt-1 text-meta">
@@ -134,6 +141,7 @@ function FeedHistory({ row, readable }: { row: FeedRow<FeedItem>; readable: read
       </p>
       <ol aria-label={t('history')} className="m-0 mt-1 grid list-none gap-1 p-0">
         {row.items.map((item) => {
+          const title = readable[item.revision];
           const ai = aiLabel(item.note);
           return (
             <li key={item.seq} className={noteMeta}>
@@ -141,12 +149,17 @@ function FeedHistory({ row, readable }: { row: FeedRow<FeedItem>; readable: read
               <span className={item.kind === 'new' ? newBadge : badge}>
                 {feedKindLabel(item, tItem)}
               </span>
-              {readable.includes(item.revision) ? (
+              {item.revision === item.publishedRevision || readable[item.revision] !== undefined ? (
                 <Link href={revisionPagePath(item.note.id, item.revision, 'diff')}>
                   {tItem('revision', { revision: item.revision })}
                 </Link>
               ) : (
                 <span>{tItem('revision', { revision: item.revision })}</span>
+              )}
+              {title !== undefined && title !== item.note.title && (
+                <span className="wrap-anywhere">
+                  {tItem('listedTitle', { title: displayTitle(title) })}
+                </span>
               )}
               {ai && (
                 <span className={aiBadge} title={ai}>

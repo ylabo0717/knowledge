@@ -340,10 +340,16 @@
     "count": "{scope, select, unseen {このページの未確認の} seen {このページの確認済みの} other {このページの}}更新 {count} 件"
   },
   "NoteItem": {
+    "listedTitle": "フィードに載ったときのタイトル「{title}」",
+    "currentTitle": "現在のタイトル",
+    "changesAt": "バージョン {revision} の変更点",
+    "firstVersion": "初回公開・バージョン {revision}",
+    "revisedVersion": "改訂・バージョン {revision} の変更点",
     "edit": "（編集する）",
     "likes": "いいね",
     "comments": "コメント {commentCount} 件",
     "followedReasons": "「フォロー中」に表示されている理由",
+    "updatedSinceRead": "この端末で読んだ後に更新",
     "tags": "タグ",
     "firstPost": "はじめての投稿",
     "new": "新規",
@@ -3098,7 +3104,7 @@
       },
       "login_disabled": {
         "name": "無効なアカウントへの案内",
-        "guide": "無効になっている人がログインコードを要求したときに、コードの代わりに送信します。"
+        "guide": "無効になっている人がログインコードを要求したときに、コードの代わりに送信します。その人のメールアドレスと「+」以降だけが違うメールアドレスで、新しくログインしようとしたときも送信します。"
       },
       "approval_request": {
         "name": "承認の依頼",

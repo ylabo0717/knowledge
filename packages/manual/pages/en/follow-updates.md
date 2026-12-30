@@ -24,6 +24,12 @@ Select the author's name or a tag to open the page for that person or tag.
 
 People won't receive a notification when you follow or mute them. Select the same button again to undo the action.
 
+## Check revisions
+
+**Following** distinguishes the first publication from later revisions. Select the version number to see what changed in that version.
+
+If a title changes after a post appears in the feed, the card shows both titles when you can read the earlier version. Select the current title to read the note or a version’s changes to see its diff.
+
 ## Get email about new notes
 
 Open **Settings** from the menu and find **New notes** under **Email notifications**.

@@ -120,7 +120,7 @@ export const MAIL_TEMPLATES = {
       ja: {
         subject: 'ログインコード',
         text: [
-          'このメールアドレスのアカウントは無効になっているため、ログインできません。有効にするには、管理者にお問い合わせください。',
+          'このメールアドレスか、「+」以降だけが違うメールアドレスのアカウントが無効になっているため、ログインできません。有効にするには、管理者にお問い合わせください。',
           '',
           'このメールに心当たりがない場合は、何もせずに削除してください。',
         ].join('\n'),
@@ -128,7 +128,7 @@ export const MAIL_TEMPLATES = {
       en: {
         subject: 'Login code',
         text: [
-          "You can't log in because the account for this email address is disabled. To enable it, contact an admin.",
+          "You can't log in because the account for this email address, or for one that differs only after a plus sign, is disabled. To enable it, contact an admin.",
           '',
           "If you didn't request this email, you can ignore and delete it.",
         ].join('\n'),

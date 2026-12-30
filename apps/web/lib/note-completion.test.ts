@@ -85,7 +85,7 @@ function fakeApi({
     })),
     notes: {
       list: vi.fn<CompletionApi['notes']['list']>(async () => ({
-        notes: recent,
+        notes: recent.map((note) => ({ ...note, publishedRevision: note.published ? 1 : null })),
         nextCursor: null,
       })),
       linkPreviews: vi.fn<CompletionApi['notes']['linkPreviews']>(async ({ ids }) => {
