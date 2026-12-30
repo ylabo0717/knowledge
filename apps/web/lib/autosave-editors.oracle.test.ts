@@ -31,6 +31,7 @@ const person = { id: 'a', handle: 'a', displayName: '花子', disabled: false };
 const invite = {
   type: 'coEditorsChanged',
   visibility: 'public',
+  readers: [],
   coEditors: [person],
 } satisfies AutosaveEvent;
 const remove = { ...invite, coEditors: [] };
@@ -78,6 +79,8 @@ interface History {
     confirmed?: string[];
     /** 届いた下書きを画面に合わせたもの。公開範囲、読める人、共同編集者の順 */
     loaded?: string[];
+    /** 結果の分からない公開を確かめ終えたあとの、公開のわけ */
+    trouble?: AutosaveState['publishTrouble'];
   };
 }
 
@@ -118,6 +121,43 @@ const histories: History[] = [
       },
     ],
     expected: { ...empty, privateReaders: [], audience: ['private', ''] },
+  },
+  {
+    name: '招待の応答で公開範囲も変わっていたら、画面にはいまの範囲を出し、公開先は確かめ直すまで変えない',
+    events: [{ ...invite, visibility: 'restricted', readers: [reader] }],
+    expected: { ...invited, audience: ['restricted', 'b'], confirmed: ['public', ''] },
+  },
+  {
+    name: '結果の分からない公開を確かめても、そのあとに変えた公開範囲を戻さない',
+    events: [
+      publish,
+      { type: 'failed', message: '切断', unknown: true },
+      { type: 'publicationCheckFailed' },
+      limit,
+      { type: 'checkPublication' },
+      {
+        type: 'publicationChecked',
+        published: {
+          visibility: 'restricted',
+          revision: 1,
+          outdated: false,
+          content: start.draft,
+        },
+      },
+    ],
+    expected: { ...limited, trouble: null },
+  },
+  {
+    name: '保存を待つ間に招待しただけなら、保存の応答で届いた新しい公開範囲は使う',
+    events: [
+      ...saving,
+      invite,
+      {
+        type: 'saved',
+        current: { ...note(2, '追記'), visibility: 'restricted', readers: [reader] },
+      },
+    ],
+    expected: { ...invited, audience: ['restricted', 'b'] },
   },
   {
     name: '公開後にも招待が残る',
@@ -161,7 +201,7 @@ const histories: History[] = [
     events: [
       ...saving,
       limit,
-      { ...invite, visibility: 'restricted' },
+      { ...invite, visibility: 'restricted', readers: [reader] },
       { type: 'saved', current: note(2, '追記') },
     ],
     expected: { ...limited, note: [person], target: [person] },
@@ -275,6 +315,7 @@ oracleProperty({
         ...(expected.audience && state.note.id !== null
           ? { audience: audienceOf(state.note) }
           : {}),
+        ...('trouble' in expected ? { trouble: state.publishTrouble } : {}),
         ...(loaded && initial.note.id !== null && state.note.id !== null
           ? { loaded: loadedPeople(loaded, initial.note, state.note) }
           : {}),

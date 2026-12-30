@@ -9,9 +9,9 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({}) }));
 const changeStatus = vi.hoisted(() => vi.fn());
 vi.mock('../../../lib/api', () => ({ browserApi: { notes: { changeStatus } } }));
 
-import { takeWrites } from '../../../lib/own-writes';
 import { OutdatedButton } from './outdated-button';
 
+const settled = vi.fn();
 let root: Root;
 const button = () => document.querySelector('button');
 const description = () =>
@@ -22,12 +22,12 @@ const press = () => act(async () => button()?.click());
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   changeStatus.mockReset();
-  takeWrites();
+  settled.mockReset();
   root = createRoot(document.body);
   await act(async () =>
     root.render(
       <WithMessages>
-        <OutdatedButton id="n-1" initial={false} />
+        <OutdatedButton onSettled={settled} id="n-1" initial={false} />
       </WithMessages>,
     ),
   );
@@ -37,14 +37,14 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it('押すと「古い」の印を付け、もう一度押すと外す。どちらも、離れて出る画面の知らせを合わせるために覚える', async () => {
+it('押すと「古い」の印を付け、もう一度押すと外す。どちらも、離れて出る画面の知らせを合わせるために知らせる', async () => {
   changeStatus.mockImplementation(async ({ status }: { status: string }) => ({ status }));
   await press();
   expect(pressed()).toBe('true');
-  expect(takeWrites()).toBe(true);
+  expect(settled).toHaveBeenCalledTimes(1);
   await press();
   expect(pressed()).toBe('false');
-  expect(takeWrites()).toBe(true);
+  expect(settled).toHaveBeenCalledTimes(2);
   expect(changeStatus.mock.calls).toEqual([
     [{ id: 'n-1', status: 'outdated' }],
     [{ id: 'n-1', status: 'normal' }],
@@ -59,6 +59,6 @@ it('送れなければ、押す前のままで、できなかったことを知�
   changeStatus.mockRejectedValue(new TypeError('Failed to fetch'));
   await press();
   expect(pressed()).toBe('false');
-  expect(takeWrites()).toBe(false);
+  expect(settled).not.toHaveBeenCalled();
   expect(document.querySelector('[role=alert]')?.textContent).toContain('変更できませんでした');
 });

@@ -5,10 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
-const notes = vi.hoisted(() => ({ get: vi.fn() }));
+const notes = vi.hoisted(() => ({ get: vi.fn(), changeStatus: vi.fn() }));
 const users = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('../../../lib/api', () => ({ browserApi: { notes, users } }));
 
+import { takeWrites } from '../../../lib/own-writes';
 import { PublishedActions } from './published-actions';
 
 let root: Root;
@@ -52,6 +53,25 @@ it('いまの印を読んで出し、公開し直すと読み直す（公開と�
     ['まず読んでほしい', true],
     ['情報が古い', false],
   ]);
+});
+
+it('この画面で付けた「情報が古い」を公開と一緒にやめたら、付いたままにせず、離れて出る画面も合わせる', async () => {
+  notes.get.mockResolvedValue({ status: 'normal', author: { handle: 'sato' } });
+  await show(1);
+  takeWrites();
+  notes.changeStatus.mockImplementation(async ({ status }: { status: string }) => {
+    notes.get.mockResolvedValue({ status, author: { handle: 'sato' } });
+    return { status };
+  });
+  const outdated = [...document.querySelectorAll('button')].find(
+    (b) => b.textContent === '情報が古い',
+  );
+  await act(async () => outdated?.click());
+  expect(marks()).toContainEqual(['情報が古い', true]);
+  expect(takeWrites()).toBe(true);
+  notes.get.mockResolvedValue({ status: 'normal', author: { handle: 'sato' } });
+  await show(2);
+  expect(marks()).toContainEqual(['情報が古い', false]);
 });
 
 it('読めなければ、違う状態を見せないよう出さない', async () => {

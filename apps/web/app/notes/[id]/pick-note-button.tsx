@@ -11,7 +11,6 @@ import { Tooltip } from '../../../components/ui/tooltip';
 import { browserApi, type NoteSummary } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { userPath } from '../../../lib/note-display';
-import { rememberWrite } from '../../../lib/own-writes';
 import { useServerValue } from '../../../lib/server-value';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { FailureMessage } from '../../failure-message';
@@ -25,11 +24,13 @@ export function PickNoteButton({
   id,
   handle,
   initial,
+  onSettled,
 }: {
   id: string;
   /** 持ち主のユーザー名 */
   handle: string;
   initial: boolean;
+  onSettled: () => void;
 }) {
   const t = useTranslations('PickNote');
   const errorMessage = useApiErrorMessage();
@@ -55,7 +56,7 @@ export function PickNoteButton({
       if (replace !== null && pickedNotes.some((note) => note.id === id)) {
         cancel();
         setPicked(true);
-        rememberWrite(false);
+        onSettled();
         return;
       }
       const others = pickedNotes.map((note) => note.id).filter((noteId) => noteId !== id);
@@ -83,7 +84,7 @@ export function PickNoteButton({
       // 選んだ状態は、押したときではなく API が返した並びから出す
       setPicked(saved.pickedNotes.some((note) => note.id === id));
       // 「戻る」で自分のページに来たときに、選ぶ前の並びを残さない
-      rememberWrite(false);
+      onSettled();
     } catch (e) {
       setError(errorMessage(e, t(picked ? 'removeFailed' : 'failed')));
     } finally {

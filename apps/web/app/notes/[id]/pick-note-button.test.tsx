@@ -25,9 +25,9 @@ vi.mock('../../../lib/api', () => ({
   },
 }));
 
-import { takeWrites } from '../../../lib/own-writes';
 import { PickNoteButton } from './pick-note-button';
 
+const settled = vi.fn();
 let root: Root;
 const button = () => document.querySelector('button');
 const description = () =>
@@ -37,13 +37,13 @@ const show = (initial: boolean) =>
   act(async () =>
     root.render(
       <WithMessages>
-        <PickNoteButton id="n-1" handle="sato" initial={initial} />
+        <PickNoteButton onSettled={settled} id="n-1" handle="sato" initial={initial} />
       </WithMessages>,
     ),
   );
 
 beforeEach(() => {
-  takeWrites();
+  settled.mockReset();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(api, { picked: [], sent: [], lost: false });
   root = createRoot(document.body);
@@ -58,12 +58,12 @@ it('押すと、ほかの画面で選んだものも残して最後に足し、�
   api.picked = ['n-2'];
   await press();
   expect(button()?.getAttribute('aria-pressed')).toBe('true');
-  expect(takeWrites()).toBe(true);
+  expect(settled).toHaveBeenCalledTimes(1);
   await press();
   expect(button()?.getAttribute('aria-pressed')).toBe('false');
   expect(api.sent).toEqual([['n-2', 'n-1'], ['n-2']]);
-  // 前に開いた自分のページにも出るよう、変えるたびに覚える
-  expect(takeWrites()).toBe(true);
+  // 前に開いた自分のページにも出るよう、変えるたびに知らせる
+  expect(settled).toHaveBeenCalledTimes(2);
 });
 
 it.each([false, true])(

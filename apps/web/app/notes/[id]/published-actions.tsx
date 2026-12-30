@@ -3,6 +3,7 @@
 import { safe } from '@orpc/client';
 import { memo, useEffect, useState } from 'react';
 import { browserApi } from '../../../lib/api';
+import { rememberWrite } from '../../../lib/own-writes';
 import { OutdatedButton } from './outdated-button';
 import { PickNoteButton } from './pick-note-button';
 
@@ -39,7 +40,14 @@ export const PublishedActions = memo(function PublishedActions({
   revision: number;
 }) {
   const [marks, setMarks] = useState<Marks | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: revision が変わったら読み直す
+  /** この画面で変えた回数。変えたら読み直し、届いた値をいまの印に合わせておく。前の値のままだと、あとの読み直しで元の値に戻ったことに気づけない（useServerValue） */
+  const [changes, setChanges] = useState(0);
+  const settled = () => {
+    setChanges((count) => count + 1);
+    // 離れて出る読む画面と一覧の印も合わせる
+    rememberWrite(false);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: revision か changes が変わったら読み直す
   useEffect(() => {
     let current = true;
     void readMarks(id).then((now) => {
@@ -48,14 +56,14 @@ export const PublishedActions = memo(function PublishedActions({
     return () => {
       current = false;
     };
-  }, [id, revision]);
+  }, [id, revision, changes]);
   if (marks === null) return null;
   return (
     <>
       {marks.picked !== null && (
-        <PickNoteButton id={id} handle={marks.handle} initial={marks.picked} />
+        <PickNoteButton id={id} handle={marks.handle} initial={marks.picked} onSettled={settled} />
       )}
-      <OutdatedButton id={id} initial={marks.outdated} />
+      <OutdatedButton id={id} initial={marks.outdated} onSettled={settled} />
     </>
   );
 });

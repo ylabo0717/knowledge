@@ -2778,9 +2778,9 @@ describe('ほかの人と交代で書く', () => {
       existing(),
       beingEdited({ ...byHanako(3, '本文'), coEditors: [HANAKO] }),
       { type: 'takeOver' },
-      { type: 'coEditorsChanged', visibility: 'public', coEditors: [HANAKO, bob] },
+      { type: 'coEditorsChanged', visibility: 'public', readers: [], coEditors: [HANAKO, bob] },
       { type: 'takeOverFailed', message: '通信できませんでした' },
-      { type: 'coEditorsChanged', visibility: 'public', coEditors: [HANAKO] },
+      { type: 'coEditorsChanged', visibility: 'public', readers: [], coEditors: [HANAKO] },
       { type: 'takeOver' },
       took(current),
     );
@@ -2796,7 +2796,7 @@ describe('ほかの人と交代で書く', () => {
       existing(),
       beingEdited({ ...byHanako(3, '本文'), coEditors: [HANAKO] }),
       { type: 'takeOver' },
-      { type: 'coEditorsChanged', visibility: 'public', coEditors },
+      { type: 'coEditorsChanged', visibility: 'public', readers: [], coEditors },
       took({ ...latest(3, '題', '本文'), coEditors: [HANAKO] }),
     );
     expect(state).toMatchObject({ note: { coEditors }, target: { coEditors } });
@@ -2806,6 +2806,7 @@ describe('ほかの人と交代で書く', () => {
     const invite: AutosaveEvent = {
       type: 'coEditorsChanged',
       visibility: 'public',
+      readers: [],
       coEditors: [HANAKO],
     };
     const changed: AutosaveEvent = { type: 'targetChanged', current: latest(3, '題', '本文') };
@@ -2822,7 +2823,7 @@ describe('ほかの人と交代で書く', () => {
     const { state } = run(
       existing(),
       publish,
-      { type: 'coEditorsChanged', visibility: 'public', coEditors: [HANAKO] },
+      { type: 'coEditorsChanged', visibility: 'public', readers: [], coEditors: [HANAKO] },
       beingEdited(byHanako(3, '本文')),
     );
     expect(state.note).toMatchObject({ coEditors: [HANAKO] });
@@ -2834,7 +2835,7 @@ describe('ほかの人と交代で書く', () => {
       existing(),
       edited('題', '私の文'),
       save,
-      { type: 'coEditorsChanged', visibility: 'public', coEditors: [HANAKO] },
+      { type: 'coEditorsChanged', visibility: 'public', readers: [], coEditors: [HANAKO] },
       { type: 'saved', current: latest(4, '題', '別の文') },
       { type: 'overwrite' },
     );

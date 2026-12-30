@@ -51,10 +51,9 @@ export interface Draft {
   markdown: string;
 }
 
-type CoEditorChange = Pick<NoteDraft, 'visibility' | 'coEditors'>;
 /**
  * 要求を送ったあとに確定した、だれに見せ、だれに書かせるか。先に送った要求の遅い応答で、元に戻さないために覚える。
- * 応答より優先するものだけを持つ。公開範囲を変えたら全部、共同編集者だけを変えたら共同編集者だけ（非公開になっていたら全部）
+ * 応答より優先するものだけを持つ。公開範囲を変えたら全部、共同編集者だけを変えたら共同編集者だけ
  */
 type LaterPeople = Pick<NoteDraft, 'coEditors'> & Partial<Audience>;
 
@@ -87,6 +86,11 @@ interface Creation {
   inDoubt: Draft | null;
 }
 
+/** 「別の下書きに残す」で送る作成。visibility は送った公開範囲で、結果が分からないときの送り直しは同じものにする */
+interface ForkCreation extends Creation {
+  visibility: PublishTarget['visibility'];
+}
+
 /** まだ作っていない（作れたと分かっていない）ノート。最初の入力で作る */
 type NewNote = { id: null } & Creation;
 
@@ -97,8 +101,8 @@ type NewNote = { id: null } & Creation;
  * 書き換えた）。手元の原稿は残っていないので、もう一度押すと、その退避先には送らず新しい鍵で別に残す
  */
 type Fork =
-  | { kind: 'sending'; creation: Creation; sent: Draft }
-  | { kind: 'failed'; creation: Creation; message: string; loginRequired?: boolean }
+  | { kind: 'sending'; creation: ForkCreation; sent: Draft }
+  | { kind: 'failed'; creation: ForkCreation; message: string; loginRequired?: boolean }
   | { kind: 'done'; id: string; draft: Draft }
   | { kind: 'changed'; id: string };
 
@@ -192,8 +196,8 @@ export type SaveRequest =
   | { kind: 'takeOver'; id: string }
   /**
    * 食い違いのあいだの「別の下書きに残す」。手元の内容で新しいノートを作る（POST /notes）。key はこの退避の Idempotency-Key。
-   * visibility は、もとのノートのいまの公開範囲（食い違いで返った最新のもの）を引き継ぐ。食い違いのあいだは変わらないので、
-   * 送り直しも同じ公開範囲になる
+   * visibility は、もとのノートのいまの公開範囲（食い違いで返った最新のもの）を引き継ぐ。
+   * 結果が分からない退避の送り直しでは、そのあとに公開範囲を変えていても、前に送った公開範囲にする
    */
   | { kind: 'fork'; key: string; draft: Draft; visibility: PublishTarget['visibility'] };
 
@@ -313,7 +317,8 @@ const publishResultOf = (revision: number | null, sent: PublishTarget): PublishR
 
 export type AutosaveEvent =
   | { type: 'edited'; draft: Draft }
-  | ({ type: 'coEditorsChanged' } & CoEditorChange)
+  /** 持ち主がこの画面で共同編集者を変えた。応答で、公開範囲がほかの画面で変わっていたと分かることもある */
+  | ({ type: 'coEditorsChanged' } & Audience & ChosenPeople)
   /** 持ち主がこの画面で公開範囲を変えたか、変えようとしてほかの画面での変更が分かった。current は、画面に出した最新の公開先 */
   | { type: 'audienceChanged'; current: PublishTarget }
   /** 入力が止まった、ページを離れる、または「再試行」。保存するものがあれば送る */
@@ -691,14 +696,15 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
   switch (event.type) {
     case 'coEditorsChanged': {
       if (state.note.id === null || state.note.visibility === 'private') return stay(state);
-      const later: LaterPeople =
-        event.visibility === 'private'
-          ? { visibility: 'private', readers: [], coEditors: [] }
-          : { coEditors: event.coEditors };
+      const { visibility, readers, coEditors } = event;
+      // 公開範囲も変わっていたら、画面に出す公開範囲はいまのものにする。公開先（target）は変えず、次の公開で確かめ直させる
+      const later: LaterPeople = sameAudience(state.note, event)
+        ? { coEditors }
+        : { visibility, readers, coEditors };
       return stay({
         ...settlePeople(state, later),
         note: withLaterPeople(state.note, later),
-        target: { ...state.target, coEditors: event.coEditors },
+        target: { ...state.target, coEditors },
         targetChanged: state.targetChanged && withLaterPeople(state.targetChanged, later),
       });
     }
@@ -712,6 +718,11 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         note: { ...state.note, ...current },
         // 公開範囲は本人が画面で確かめた。公開中の版まで替わっていたら、公開の前に中身も確かめ直させる
         ...(seen ? { target: current, targetChanged: null } : { targetChanged: current }),
+        // 結果の分からない公開を確かめるときに、公開と一緒に送った前の公開範囲へ戻さない
+        publishTrouble:
+          state.publishTrouble?.kind === 'unknown'
+            ? { ...state.publishTrouble, audience: { visibility, readers } }
+            : state.publishTrouble,
       });
     }
     case 'edited':
@@ -949,9 +960,16 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       if (status.kind !== 'conflict') return stay(state);
       const { fork } = status;
       if (fork?.kind === 'sending' || forkKeepsDraft(state)) return stay(state);
-      // 前の退避が送れなかったら、その鍵で送り直す（結果が分からなかったなら、そのとき送った内容で）。
+      // 前の退避が送れなかったら、その鍵で送り直す（結果が分からなかったなら、そのとき送った内容と公開範囲で）。
       // 残したあとに書き足していれば、書き足した内容を新しい鍵で別に残す
-      const creation = fork?.kind === 'failed' ? fork.creation : { key: event.key, inDoubt: null };
+      const failed = fork?.kind === 'failed' ? fork.creation : null;
+      const creation: ForkCreation = failed?.inDoubt
+        ? failed
+        : {
+            key: failed?.key ?? event.key,
+            inDoubt: null,
+            visibility: status.current.visibility,
+          };
       const sent = contentToCreate(creation, state.draft);
       return {
         state: { ...state, status: { ...status, fork: { kind: 'sending', creation, sent } } },
@@ -959,7 +977,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
           kind: 'fork',
           key: creation.key,
           draft: sent,
-          visibility: status.current.visibility,
+          visibility: creation.visibility,
         },
       };
     }

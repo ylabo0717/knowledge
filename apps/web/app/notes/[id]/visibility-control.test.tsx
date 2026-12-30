@@ -212,6 +212,11 @@ it('届かず、読み直しもできなければ、いまの公開範囲が分�
     '公開範囲を変更できたかどうかを確認できませんでした。通信状況を確認して、もう一度「変更を反映」を押してください。',
   );
   expect(button('キャンセル')).toBeUndefined();
+  // 閉じても、上の行に分からないままだと出す
+  await click(button('閉じる'));
+  expect(document.querySelector('[role=radiogroup]')).toBeNull();
+  expect(alertText()).toContain('確認できませんでした');
+  await click(button('公開範囲'));
   // 前の公開範囲を選び直しても、いまの公開範囲とは限らないので、反映できるままにする
   await choose('非公開');
   expect(button('変更を反映')).toBeDefined();

@@ -707,8 +707,8 @@ function Editor({
         id={id}
         publishedRevision={publishedRevision}
         initial={{ visibility, readers, coEditors }}
-        onCoEditorsChange={({ visibility, coEditors }) =>
-          fire({ type: 'coEditorsChanged', visibility, coEditors })
+        onCoEditorsChange={({ visibility, readers, coEditors }) =>
+          fire({ type: 'coEditorsChanged', visibility, readers, coEditors })
         }
         onAudienceChange={(current) =>
           fire({ type: 'audienceChanged', current: targetOf(current) })

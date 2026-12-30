@@ -1614,7 +1614,7 @@
       "settings": "Publish settings",
       "changes": "Review changes"
     },
-    "addReaders": "To share, open the note and add readers under Visibility.",
+    "addReaders": "To share, add readers under Visibility in the editor.",
     "readers": {
       "public": "Everyone who logs in can read this note.",
       "restricted": "{shared, select, yes {{count, plural, one {One co-editor} other {# people including co-editors}} can read this version. The owner and admins can also read it.} other {Only you, {count, plural, one {the person you chose} other {the # people you chose}}, and admins can read it.}}",

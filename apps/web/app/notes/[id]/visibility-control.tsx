@@ -425,8 +425,8 @@ export function VisibilityControl({
           </PopoverContent>
         </Popover>
       )}
-      {/* 共同編集者を変えられなかったわけは、面を閉じたあとに届いても、ほかの画面で非公開に変わって面が消えても見えるようにする */}
-      {picker !== 'open' && !choosing && status.kind === 'failed' && (
+      {/* 変えられなかったわけは、面を閉じたあとに届いても、ほかの画面で非公開に変わって面が消えても見えるようにする。公開範囲を変えられたか分からないあとも、ダイアログを閉じただけで前の公開範囲が確かなように見せない */}
+      {picker !== 'open' && !choosing && failed && (
         <>
           {visibility === 'private' && <span>{t('choice.private')}</span>}
           {failed}
