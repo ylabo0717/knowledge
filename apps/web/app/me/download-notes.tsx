@@ -41,6 +41,7 @@ import {
 import { ownNoteLabels } from '../../lib/own-notes';
 import { DEFAULT_TEXT_MATCH } from '../../lib/text-search';
 import { useNoteWords } from '../../lib/use-note-words';
+import { ClientForm } from '../client-form';
 import { Failure } from '../failure-message';
 import { actions, badge, hint } from '../styles';
 
@@ -223,7 +224,7 @@ function DownloadForm({
         <p className={`${hint} m-0`}>{t('scopeGuide')}</p>
         {choosing && (
           <>
-            <form
+            <ClientForm
               aria-label={t('filter')}
               className="grid gap-2"
               key={reset}
@@ -286,7 +287,7 @@ function DownloadForm({
                   {t('clear')}
                 </Button>
               </div>
-            </form>
+            </ClientForm>
             {outside.length > 0 && (
               <div className="grid gap-1">
                 <p className="m-0 text-meta">{t('outside')}</p>

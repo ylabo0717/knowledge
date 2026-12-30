@@ -25,13 +25,25 @@ oracleProperty({
     [false, true].map((clear) => ({ change, clear })),
   ),
   label: ({ change, clear }) => change + (clear ? '解除' : '絞る'),
-  model: ({ change, clear }) => ({
-    requests: clear ? ['', '離島', ''] : ['', '離島'],
-    posted: change === '改訂' ? [] : ['a', '1'],
-    checked: change !== '改訂',
-    elsewhere: !clear && (change === '対象外' || change === '失敗'),
-    issue: !clear && change === '失敗',
-  }),
+  model: ({ change, clear }) => {
+    const empty = change === '対象外';
+    const request = ['離島', '見積', 'private', 'partial'];
+    const all = ['', '', 'all', 'partial', ''];
+    const requests = [all, [...request, '']];
+    if (clear) requests.push(all);
+    else if (change === '同じ') requests.push([...request, 'next']);
+    else if (change === '失敗') requests.push([...request, '']);
+    return {
+      requests,
+      posted: change === '改訂' ? [] : ['a', '1'],
+      checked: change !== '改訂',
+      extra: !clear && (empty || change === '失敗') ? '見積 (ID 末尾 a)' : null,
+      issue: !clear && change === '失敗',
+      noMatch: !clear && empty,
+      search: clear ? '' : '離島',
+      label: true,
+    };
+  },
   driver: async ({ change, clear }, observe) => {
     const item = {
       id: 'a',
@@ -41,15 +53,16 @@ oracleProperty({
       publishedRevision: null,
       updatedAt: '2026-12-01T00:00:00Z',
     };
-    const requests: string[] = [];
-    list.mockImplementation(async ({ q, cursor }) => {
-      if (cursor) throw new Error('前の検索の続き');
-      requests.push(q ?? '');
+    const requests: string[][] = [];
+    list.mockImplementation(async ({ q, tag, state, match, cursor }) => {
+      requests.push([q ?? '', tag ?? '', state, match, cursor ?? '']);
       if (q && change === '失敗') throw new Error('通信断');
       return {
         notes:
-          q && change === '対象外' ? [] : [{ ...item, version: q && change === '改訂' ? 2 : 1 }],
-        nextCursor: 'next',
+          cursor || (q && change === '対象外')
+            ? []
+            : [{ ...item, version: q && change === '改訂' ? 2 : 1 }],
+        nextCursor: q && change === '同じ' && !cursor ? 'next' : null,
       };
     });
     const root = createRoot(document.body.appendChild(document.createElement('div')));
@@ -74,21 +87,39 @@ oracleProperty({
       await click('button', '自分のノートをダウンロード');
       await click('label', 'ノートを選ぶ');
       await click('label', '見積');
+      const labels = ['タイトルと本文', 'タグ', '公開状況', 'すべて', '絞り込む'];
+      const label = labels.every((name) =>
+        document.querySelector('form[aria-label]')?.textContent.includes(name),
+      );
       await act(async () => {
         const form = document.querySelector<HTMLFormElement>('form[aria-label="絞り込む"]');
         const input = form?.elements.namedItem('q');
         if (!form || !(input instanceof HTMLInputElement)) throw new Error('条件を設定できない');
         input.value = '離島';
-        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        const tag = form.elements.namedItem('tag');
+        const state = form.elements.namedItem('state');
+        if (!(tag instanceof HTMLInputElement) || !state || !('value' in state))
+          throw new Error('条件がない');
+        tag.value = '見積';
+        state.value = 'private';
+        if (form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+          throw new Error('フォームが送られた');
       });
       if (clear) await click('button', '条件をクリア');
+      else if (change === '同じ') await click('button', '続きを表示');
+      else if (change === '失敗') await click('button', '再読み込み');
       const posted = document.querySelector<HTMLFormElement>('form[action]');
       if (!posted) throw new Error('書き出し先がない');
       answer = {
         requests,
         posted: [...new FormData(posted).values()].slice(1),
         checked: !!document.querySelector('[role=checkbox][aria-checked=true]'),
-        elsewhere: document.body.textContent.includes('いまの一覧にない'),
+        extra: document.body.textContent.includes('いまの一覧にない')
+          ? document.querySelector('[role=checkbox]')?.closest('label')?.textContent
+          : null,
+        noMatch: document.body.textContent.includes('条件に合うノートはありません。'),
+        search: document.querySelector<HTMLInputElement>('input[name=q]')?.value,
+        label,
         issue: !!document.querySelector('[role=alert]'),
       };
     } catch (error) {
