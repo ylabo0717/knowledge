@@ -240,6 +240,21 @@ export class PostgresUserRepository implements UserRepository {
     return row ? toUser(row) : null;
   }
 
+  async hasDisabledIn(mailbox: string): Promise<boolean> {
+    // まとめ方は中核の mailboxOf と同じ
+    const [row] = await this.db
+      .select({ id: users.id })
+      .from(users)
+      .where(
+        and(
+          eq(users.status, 'disabled'),
+          eq(sql`regexp_replace(${users.email}, ${'\\+[^@]*'}, '')`, mailbox),
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
+  }
+
   async findBySsoIdentity(identity: SsoIdentity): Promise<User | null> {
     const id = await linkedUserId(this.db, identity);
     return id === undefined ? null : this.findById(id);

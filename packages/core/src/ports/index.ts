@@ -427,6 +427,8 @@ export interface UserRepository {
   findBySsoIdentity(identity: SsoIdentity): Promise<User | null>;
   /** メールアドレス（normalizeEmail でまとめたもの）で探す。見つからなければ null */
   findByEmail(email: string): Promise<User | null>;
+  /** 受信箱 mailbox（mailboxOf でまとめたアドレス）に届く、無効なユーザーがいるか */
+  hasDisabledIn(mailbox: string): Promise<boolean>;
   /** 見つからなければ null */
   findById(id: string): Promise<User | null>;
   /** ユーザー名（大文字と小文字を区別する。ノートの一覧の author と同じ）で探す。見つからなければ null */

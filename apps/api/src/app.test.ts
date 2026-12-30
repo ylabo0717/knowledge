@@ -285,6 +285,7 @@ describe('API', () => {
     users: {
       signIn: untouched,
       findByEmail: untouched,
+      hasDisabledIn: untouched,
       findBySsoIdentity: untouched,
       findById: untouched,
       findByHandle: untouched,

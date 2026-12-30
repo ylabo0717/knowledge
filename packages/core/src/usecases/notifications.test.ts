@@ -249,6 +249,7 @@ function setup() {
       findById: async (id: string) => users.get(id) ?? null,
       signIn: unused,
       findByEmail: unused,
+      hasDisabledIn: unused,
       findBySsoIdentity: unused,
       findByHandle: unused,
       findActiveByHandles: unused,

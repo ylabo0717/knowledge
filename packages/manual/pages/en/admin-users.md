@@ -10,7 +10,7 @@ If the site requires approval, admins receive an email when someone logs in for 
 
 1. Select **Pending approval** to see only users awaiting approval.
 2. Check the name and email address. If you recognize the person, select **Approve**.
-3. If you don't recognize the person, select **Reject**. They won't receive a notification.
+3. If you don't recognize the person, select **Reject**. They won't receive a notification. They also can't create a new account with an address that differs only after a plus sign. If you reject someone by mistake, select **Enable**.
 
 ## Manage roles and account access
 
@@ -22,7 +22,7 @@ On a phone, check the username above the buttons. If two people have the same na
 
 1. Enter a name or email address and select **Search**.
 2. Select **Make admin** to give the user access to the admin pages. They'll also be able to read other people's private notes.
-3. Select **Disable** when someone no longer needs their account. This immediately prevents them from logging in.
+3. Select **Disable** when someone no longer needs their account. This immediately prevents them from logging in. They also can't create a new account with an address that differs only after a plus sign, such as `taro+work@example.com`. If they already have another account, disable that one too.
 4. If someone loses a device or an API token may have leaked, select **Revoke access**. This logs the user out on every device and invalidates all their existing API tokens.
 
 Disabling an account leaves the user's published notes and comments in place. Select **Transfer notes** to transfer their notes to someone else. Select **Enable** to let the user log in again.
