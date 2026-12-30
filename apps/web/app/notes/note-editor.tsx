@@ -89,7 +89,7 @@ import { useNoteWords } from '../../lib/use-note-words';
 import { FailureMessage } from '../failure-message';
 import { arrival, NewNoteLink, useNewNoteOpens } from '../new-note-link';
 import { SettledLink } from '../settled-link';
-import { actionLink, actions, alert, badge, textLink } from '../styles';
+import { actionLink, actions, alert, badge, describedActions, textLink } from '../styles';
 import { TodayNoteLink, useTodayDate } from '../today-note-link';
 import { TrashButton } from './[id]/trash-button';
 import { VisibilityControl } from './[id]/visibility-control';
@@ -989,7 +989,7 @@ function Editor({
       </NoteBody>
       {created && !coEditing && (
         // 持ち主は、読む画面に寄らなくても、書く画面からゴミ箱へ移せる。移す前に、書いた内容の保存が済むのを待つ（TrashButton）
-        <div className="flex justify-end">
+        <div className={`${describedActions} ml-auto w-fit`}>
           <TrashButton
             id={created.id}
             visibility={created.visibility}

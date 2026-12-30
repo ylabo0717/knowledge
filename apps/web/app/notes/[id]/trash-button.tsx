@@ -14,6 +14,7 @@ import { settlePendingSaves } from '../../../lib/pending-saves';
 import { publicationAudience } from '../../../lib/restricted-audience';
 import { rememberTrashed } from '../../../lib/trashed-notes';
 import { Failure } from '../../failure-message';
+import { describedAction, describedActionGuide } from '../../styles';
 
 /**
  * 読む画面と書く画面の「ゴミ箱へ移す」。ゴミ箱から戻せるので、確かめずに移してゴミ箱の画面へ移る。
@@ -93,12 +94,7 @@ export function TrashButton({
   }
 
   return (
-    <div>
-      {shared && (
-        <p id={impact} className="mt-0 mb-1 text-meta">
-          {t('impact')}
-        </p>
-      )}
+    <div className={describedAction}>
       <Button
         aria-describedby={shared ? impact : undefined}
         onClick={moveToTrash}
@@ -108,7 +104,12 @@ export function TrashButton({
         <TrashIcon />
         {t('trash')}
       </Button>
-      {error && <Failure className="m-0">{error}</Failure>}
+      {shared && (
+        <p id={impact} className={describedActionGuide}>
+          {t('impact')}
+        </p>
+      )}
+      {error && <Failure className="col-span-full m-0">{error}</Failure>}
     </div>
   );
 }

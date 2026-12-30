@@ -46,6 +46,7 @@ import {
   aiBadge,
   alert,
   badge,
+  describedActions,
   hint,
   noteMeta,
   notice,
@@ -707,7 +708,7 @@ function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean })
   );
 }
 
-/** 持ち主だけが使う操作。公開範囲の切り替えを左に、ほかのボタンを右に寄せる */
+/** 持ち主だけが使う操作。公開範囲と、選んだあとの確認と反映を上の段に、ほかの操作を下の段に分ける */
 function OwnerActions({
   id,
   visibility,
@@ -720,7 +721,7 @@ function OwnerActions({
   children?: ReactNode;
 }) {
   return (
-    <div className="my-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-control border border-border px-3 py-2 text-meta print:hidden">
+    <div className="my-4 grid gap-3 rounded-control border border-border px-4 py-3 text-meta print:hidden">
       <VisibilityControl
         id={id}
         initial={{
@@ -729,7 +730,7 @@ function OwnerActions({
         }}
         publishedRevision={publishedRevision}
       />
-      <div className="flex flex-wrap items-center gap-2">
+      <div className={`${describedActions} border-t border-t-border pt-3`}>
         {children}
         <RereadIfTrashed id={id} />
         <TrashButton

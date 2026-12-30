@@ -30,6 +30,8 @@ import { PickNoteButton } from './pick-note-button';
 
 let root: Root;
 const button = () => document.querySelector('button');
+const description = () =>
+  document.getElementById(button()?.getAttribute('aria-describedby') ?? '')?.textContent;
 const press = () => act(async () => button()?.click());
 const show = (initial: boolean) =>
   act(async () =>
@@ -61,6 +63,12 @@ it('押すと、ほかの画面で選んだものも残して最後に足し、�
   expect(api.sent).toEqual([['n-2', 'n-1'], ['n-2']]);
   // 前に開いた自分のページにも出るよう、変えるたびに読み直す
   expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+it.each([false, true])('何が起きるボタンかを、見える説明で伝える（picked: %s）', async (picked) => {
+  await show(picked);
+  // 「自分のページ」のリンクの名前は、ボタンの説明に混ぜない
+  expect(description()).toBe('読者向けに自分のページに表示（3 件まで）');
 });
 
 it('3件を照合して取り消すか、選んだ1件だけを入れ替える', async () => {

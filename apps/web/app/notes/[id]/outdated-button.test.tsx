@@ -15,6 +15,8 @@ import { OutdatedButton } from './outdated-button';
 
 let root: Root;
 const button = () => document.querySelector('button');
+const description = () =>
+  document.getElementById(button()?.getAttribute('aria-describedby') ?? '')?.textContent;
 const pressed = () => button()?.getAttribute('aria-pressed');
 const press = () => act(async () => button()?.click());
 
@@ -48,6 +50,10 @@ it('押すと「古い」の印を付け、もう一度押すと外す。どち�
     [{ id: 'n-1', status: 'outdated' }],
     [{ id: 'n-1', status: 'normal' }],
   ]);
+});
+
+it('押すとだれに何が伝わるかを、見える説明で伝える', () => {
+  expect(description()).toBe('読む人に、このノートの情報は古いと知らせます');
 });
 
 it('送れなければ、押す前のままで、できなかったことを知らせる', async () => {

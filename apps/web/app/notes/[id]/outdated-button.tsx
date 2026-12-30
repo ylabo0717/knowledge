@@ -2,13 +2,14 @@
 
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ClockAlertIcon } from '../../../components/ui/icons';
 import { Toggle } from '../../../components/ui/toggle';
 import { browserApi } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { useServerValue } from '../../../lib/server-value';
 import { Failure } from '../../failure-message';
+import { describedAction, describedActionGuide } from '../../styles';
 
 /**
  * 持ち主が、このノートに「この情報は古い」の印を付ける・外すボタン。変えたら画面を読み直し、本文の上の知らせを合わせる
@@ -18,6 +19,7 @@ export function OutdatedButton({ id, initial }: { id: string; initial: boolean }
   const errorMessage = useApiErrorMessage();
   const router = useRouter();
   const [outdated, setOutdated] = useServerValue(initial);
+  const guideId = useId();
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,18 +44,21 @@ export function OutdatedButton({ id, initial }: { id: string; initial: boolean }
   };
 
   return (
-    <div>
+    <div className={describedAction}>
       <Toggle
         tone="accent"
         pressed={outdated}
         onPressedChange={toggle}
-        title={t('guide')}
+        aria-describedby={guideId}
         data-agent-confirm={t('agent')}
       >
         <ClockAlertIcon />
         {t('mark')}
       </Toggle>
-      {error !== null && <Failure className="m-0">{error}</Failure>}
+      <p id={guideId} className={describedActionGuide}>
+        {t('guide')}
+      </p>
+      {error !== null && <Failure className="col-span-full m-0">{error}</Failure>}
     </div>
   );
 }

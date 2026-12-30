@@ -327,8 +327,8 @@ export function VisibilityControl({
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {/* 見出し（legend）とラジオボタンを 1 行に並べる。float にした legend は、枠の上でなく中に並ぶ */}
-        <fieldset ref={fieldset} className="flex items-center gap-3">
+        {/* 見出し（legend）とラジオボタンを 1 行に（狭い画面では上下に）並べる。float にした legend は、枠の上でなく中に並ぶ */}
+        <fieldset ref={fieldset} className="grid gap-1 sm:flex sm:items-center sm:gap-3">
           <legend id={legendId} className="float-left shrink-0 whitespace-nowrap text-muted">
             {t('title')}
           </legend>
@@ -356,12 +356,12 @@ export function VisibilityControl({
           <Failure className="m-0">{status.message}</Failure>
         )}
       </div>
-      {/* 選んだ人と、反映の操作は、ほかの操作の下に幅いっぱいで出す */}
+      {/* 選んだ人と反映の操作は、どの選択のものかが分かるよう、公開範囲のすぐ下に出す */}
       {people === null ? (
-        <Failure className="order-last m-0 basis-full">{t('peopleMissing')}</Failure>
+        <Failure className="m-0">{t('peopleMissing')}</Failure>
       ) : (
         (pending || chosen.visibility !== 'private') && (
-          <div className="order-last grid basis-full gap-3">
+          <div className="grid gap-3">
             {chosen.visibility === 'restricted' && people.coEditors.length > 0 && (
               <RestrictedAudience readers={chosen.readers} coEditors={people.coEditors} />
             )}
