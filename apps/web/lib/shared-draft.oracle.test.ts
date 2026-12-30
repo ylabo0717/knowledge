@@ -108,6 +108,7 @@ oracleProperty({
       : null,
     'a&b',
     'C++',
+    state,
   ],
   driver: ({ state, dailyDate }, observe) => {
     try {
@@ -117,6 +118,7 @@ oracleProperty({
         path.searchParams.get('dailyDate'),
         path.searchParams.get('q'),
         path.searchParams.get('tag'),
+        path.searchParams.get('state') ?? 'all',
       ]);
     } catch (error) {
       observe('一覧', String(error));
@@ -129,7 +131,7 @@ oracleProperty({
       name: '改題したメモの日付を落とす',
       history: { enumerated: 'all/2028-02-29' },
       law: '日付と検索条件',
-      corrupt: () => [{ checkpoint: '一覧', value: [null, 'a&b', 'C++'] }],
+      corrupt: () => [{ checkpoint: '一覧', value: [null, 'a&b', 'C++', 'all'] }],
     },
   ],
 });
