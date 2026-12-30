@@ -210,8 +210,10 @@ describeBookmarkRepository('memory', async () => ({
 
 describeBookRepository('memory', async () => {
   const users = new MemoryUserRepository();
+  const notes = new MemoryNoteRepository(users);
   return {
-    repository: new MemoryBookRepository(users),
+    notes,
+    repository: new MemoryBookRepository(users, notes),
     alice: insertOwner(users),
     bob: insertOwner(users),
   };

@@ -5,12 +5,14 @@ import {
   type BookCursor,
   type BookListQuery,
   type BookRepository,
+  type BookSelection,
   type BookUpdateResult,
   type KeyedBook,
   matchesSearch,
   type NewBook,
   noteIdsOf,
 } from '@knowledge/core';
+import type { MemoryNoteRepository } from '../notes/memory.js';
 import type { MemoryUserRepository } from '../users/memory.js';
 
 import type { MemoryBookRow } from './memory-row.js';
@@ -21,11 +23,23 @@ export class MemoryBookRepository implements BookRepository {
     return this.users.bookRows;
   }
 
-  constructor(private readonly users: MemoryUserRepository) {}
+  constructor(
+    private readonly users: MemoryUserRepository,
+    private readonly notes?: MemoryNoteRepository,
+  ) {}
 
-  async create({ at, ...book }: NewBook): Promise<BookCreationResult> {
+  private unavailable(selection?: BookSelection) {
+    if (!selection) return [];
+    return [...selection.revisions].flatMap(([id, revision]) =>
+      this.notes?.publishedNote(id, selection.viewerId)?.revision === revision ? [] : [id],
+    );
+  }
+
+  async create({ at, ...book }: NewBook, selection?: BookSelection): Promise<BookCreationResult> {
     const existing = book.idempotency && this.keyed(book.ownerId, book.idempotency.key);
     if (existing) return { kind: 'exists', ...existing };
+    const noteIds = this.unavailable(selection);
+    if (noteIds.length) return { kind: 'notes_unavailable', noteIds };
     const row: MemoryBookRow = {
       ...book,
       outline: structuredClone(book.outline),
@@ -81,10 +95,13 @@ export class MemoryBookRepository implements BookRepository {
     version: number,
     content: BookContent,
     at: Date,
+    selection?: BookSelection,
   ): Promise<BookUpdateResult> {
     const row = this.rows.get(id);
     if (row === undefined) return { kind: 'gone' };
     if (row.version !== version) return { kind: 'stale', book: this.toBook(row) };
+    const noteIds = this.unavailable(selection);
+    if (noteIds.length) return { kind: 'notes_unavailable', noteIds };
     Object.assign(row, content, {
       outline: structuredClone(content.outline),
       version: version + 1,

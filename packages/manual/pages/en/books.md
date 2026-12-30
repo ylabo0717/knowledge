@@ -23,7 +23,7 @@ Select **Add to a book** below the note's title.
 
 ![Add to a book dialog showing Add and Create a book](/manual/en/books-add.png)
 
-1. Select **Add** next to an existing book to put the note at the end.
+1. Select **Add** next to an existing book. If you see the last heading of a public book, check the destination and select **Add note**. Readers who can see this note will see the heading, even if it was hidden before.
 2. To start a new book with this note, select **Create a book**.
 
 ## Read a book

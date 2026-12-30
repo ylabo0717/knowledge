@@ -2610,7 +2610,11 @@ const bookOutline = z
   .array(
     z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('heading'), title: bookTitle }),
-      z.object({ kind: z.literal('note'), id: pickedNoteId }),
+      z.object({
+        kind: z.literal('note'),
+        id: pickedNoteId,
+        revision: z.number().int().positive().optional(),
+      }),
     ]),
   )
   .refine((entries) => entries.filter(({ kind }) => kind === 'note').length <= BOOK_NOTES_MAX, {
@@ -2629,7 +2633,7 @@ const hasOneOrder = ({ noteIds, outline }: { noteIds?: unknown; outline?: unknow
 const ONE_ORDER = { message: 'noteIds と outline は、どちらか 1 つだけを送ってください' };
 
 /** 本の並びの送り方と、入れられるノート。作成と更新の説明に足す */
-const BOOK_NOTES_RULE = `並びは、noteIds か outline のどちらか 1 つで送る（両方なら 400）。noteIds は、入れるノートの ID を読む順に ${BOOK_NOTES_MAX} 件まで。outline は、同じ並びの途中に見出し（題だけの行。${BOOK_HEADINGS_MAX} 件まで）も入れたもの。入れられるのは、公開したことのあるノートのうち自分が読めるもので、ほかの人のノートでもよい。入れられないものが混ざれば、何もせずに 422 BOOK_NOTES_UNAVAILABLE で data.noteIds にその ID を返す`;
+const BOOK_NOTES_RULE = `並びは、noteIds か outline のどちらか 1 つで送る（両方なら 400）。noteIds は、入れるノートの ID を読む順に ${BOOK_NOTES_MAX} 件まで。outline は、同じ並びの途中に見出し（題だけの行。${BOOK_HEADINGS_MAX} 件まで）も入れたもの。入れられるのは、公開したことのあるノートのうち自分が読めるもので、ほかの人のノートでもよい。outline のノートに revision を付けると保存時にその公開版を照合する（保存後は最新版に追従）。版が違うか、入れられないものが混ざれば、何もせずに 422 BOOK_NOTES_UNAVAILABLE で data.noteIds にその ID を返す`;
 
 /* ---------- エラー ---------- */
 
@@ -2779,7 +2783,7 @@ const errors = {
   BOOK_NOTES_UNAVAILABLE: {
     status: 422,
     message:
-      '本に入れられないノートがあります。入れられるのは、公開したことのあるノートのうち、あなたが読めるものだけです。',
+      '選んだときとバージョンが違うか、今は本に入れられないノートがあります。読める公開済みのノートを選び直してください。',
     data: z.object({
       /** 入れられなかったノートの ID */
       noteIds: z.array(z.string()),
