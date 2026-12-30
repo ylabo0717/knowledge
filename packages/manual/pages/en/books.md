@@ -32,7 +32,10 @@ Open the book and choose a note from the table of contents. Select **Next note**
 
 To direct someone to a particular note, share the number beside its title in the table of contents, such as `#87`. The number stays the same even if the table of contents looks different for each reader.
 
+If you follow an old link to a note that is no longer listed, you can open the latest table of contents if you still have access to the book.
+
 ## Troubleshooting
 
+- If you own the book, a notice above the table of contents lists how many notes you can no longer read and their positions. Select **Check in the editor** to find them. Positions exclude headings.
 - The suggestions exclude unpublished notes, notes you can't read, and notes already in the book.
 - If a reader can't find a note, check its visibility. The table of contents only lists notes that person can read.

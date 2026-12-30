@@ -615,6 +615,10 @@
     "notes": "{count, plural, one {# note} other {# notes}}"
   },
   "Book": {
+    "notListed": "This note isn’t in the current table of contents.",
+    "latestContents": "Open the latest table of contents for “{title}”",
+    "missing": "You can’t read {count} of the {total} notes. {count, plural, one {Its position in the editor is} other {Their positions in the editor are}} {positions}.",
+    "checkOrder": "Check in the editor",
     "all": "All books",
     "updated": "Updated {at}",
     "contents": "Contents",
@@ -646,6 +650,7 @@
     "notesGuide": "The book lists its notes in this order. When a note is edited and published, the book shows the new content.",
     "notesEmpty": "No notes yet. Search for notes below to add them, and they'll be listed here.",
     "unreadable": "Note you can't read",
+    "unreadableAt": "Unreadable note at position {position}",
     "unreadableGuide": "This note's visibility changed, or it was deleted. It's not shown to people who can't read it.",
     "drag": "Drag to reorder",
     "up": "Move “{title}” up",

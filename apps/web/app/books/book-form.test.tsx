@@ -154,10 +154,17 @@ it('続けて同じ文になっても、読み上げの要素を作り直して�
   expect(said()).not.toBe(first);
 });
 
+it('読めないノートを移すと、操作名も移動後の番号になる', async () => {
+  await press('「読めないノート（2 番目）」を上へ移動');
+  expect(button('「読めないノート（1 番目）」を上へ移動')).toBeDefined();
+  await press('「読めないノート（1 番目）」を下へ移動');
+  expect(focused()).toBe('「読めないノート（2 番目）」を下へ移動');
+});
+
 it('外すと次のノートへ、最後の 1 件なら追加する欄へフォーカスを移す', async () => {
   await press('「A」を本から外す');
-  expect(focused()).toBe('「読めないノート」を本から外す');
-  await press('「読めないノート」を本から外す');
+  expect(focused()).toBe('「読めないノート（1 番目）」を本から外す');
+  await press('「読めないノート（1 番目）」を本から外す');
   await press('「C」を本から外す');
   expect(focused()).toBe('ノートを追加');
 });
