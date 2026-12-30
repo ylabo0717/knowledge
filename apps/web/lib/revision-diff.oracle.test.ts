@@ -44,10 +44,16 @@ oracleProperty({
   check: (_, trace, expected) => differs('案内', '変更の識別', trace[0]?.value, expected) ?? pass,
   calibrations: [
     {
-      name: '同じ分の更新とタグ削除を見逃す',
+      name: '大文字と小文字の差を削除と間違える',
+      history: { enumerated: 'pdf・規程・00:00:00.001' },
+      law: '変更の識別',
+      corrupt: () => [{ checkpoint: '案内', value: [true, true] }],
+    },
+    {
+      name: '同じ分の更新を見逃す',
       history: { enumerated: '00:00:00.001' },
       law: '変更の識別',
-      corrupt: () => [{ checkpoint: '案内', value: [false, false] }],
+      corrupt: () => [{ checkpoint: '案内', value: [true, false] }],
     },
   ],
 });

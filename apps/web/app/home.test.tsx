@@ -102,10 +102,14 @@ async function htmlOf(page: ReactNode) {
   const { prelude } = await prerender(<WithMessages>{page}</WithMessages>);
   return (await new Response(prelude).text()).replaceAll('<!-- -->', '');
 }
-const home = (list?: string, aiGenerated?: 'hide') =>
+const home = (list?: string, aiGenerated?: 'hide', cursor?: string) =>
   htmlOf(
     <Home
-      searchParams={Promise.resolve({ ...(list && { list }), ...(aiGenerated && { aiGenerated }) })}
+      searchParams={Promise.resolve({
+        ...(list && { list }),
+        ...(aiGenerated && { aiGenerated }),
+        ...(cursor && { cursor }),
+      })}
     />,
   );
 /** ミュートのボタンの名前 */
@@ -310,7 +314,14 @@ describe('トップの「AI 生成を除く」', () => {
       const filtered = await home('feed', 'hide');
       expect(filtered).not.toContain('確認のバー');
       expect(filtered).toContain('非表示の更新まで確認済み');
-      expect(filtered).toContain('「AI 生成を除く」をオフ');
+      expect(filtered).toContain('絞り込みを解除するには');
+      state.noNotes = true;
+      for (const cursor of [undefined, 'next']) {
+        const empty = await home('feed', 'hide', cursor);
+        expect(empty).toContain('絞り込みを解除するには');
+        expect(empty).not.toContain('オフにすると使えます');
+      }
+      state.noNotes = false;
       expect(await home('feed')).not.toContain('非表示の更新まで確認済み');
       expect(await home('feed')).toContain('確認のバー');
     } finally {

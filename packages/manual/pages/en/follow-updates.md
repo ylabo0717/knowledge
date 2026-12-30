@@ -26,9 +26,9 @@ People won't receive a notification when you follow or mute them. Select the sam
 
 ## Check revisions
 
-Removing a tag removes the note from Following for people who follow only that tag. To announce a change, publish a separate note with that tag.
+Removing a tag removes the note from **Following** for people who follow only that tag. To announce a change, publish a separate note with that tag.
 
-When the feed hides AI-generated notes, you cannot mark updates as checked. This keeps hidden updates unchecked.
+In **Feed**, selecting **Hide AI-generated notes** makes **Mark as seen** unavailable so that hidden updates remain unseen.
 
 **Following** distinguishes the first publication from later revisions. Select the version number to see what changed in that version.
 

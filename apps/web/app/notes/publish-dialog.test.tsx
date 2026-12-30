@@ -752,3 +752,28 @@ it.each([
     expect(dialog()?.textContent?.includes('別のノート')).toBe(warn);
   },
 );
+
+it.each([
+  ['restricted', true],
+  ['private', false],
+] as const)(
+  'タグを外す影響を案内するのは共有できる公開範囲だけ（%s）',
+  async (visibility, warn) => {
+    const state = unpublished({ markdown: '改訂' });
+    const target = {
+      ...(visibility === 'restricted' ? shared().target : state.target),
+      visibility,
+      publishedRevision: 1,
+    };
+    get.mockResolvedValue({
+      ...state.draft,
+      visibility,
+      tags: ['規程'],
+      revision: 1,
+      markdown: '旧版',
+    });
+    await show({ ...state, target });
+    await press('変更を確認');
+    expect(dialog()?.textContent?.includes('外したタグ')).toBe(warn);
+  },
+);

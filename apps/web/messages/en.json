@@ -279,7 +279,7 @@
     "nothingFollowed": "You aren’t following anyone or any tags. Muting a person or tag also unfollows them.",
     "findPeople": "Find people in “Following and muted” in Settings",
     "followingNone": "No notes from the tags and people you follow yet.",
-    "filteredCheck": "To avoid marking hidden updates as checked, turn off “Hide AI-generated notes” to use “Mark as seen”.",
+    "filteredCheck": "“Mark as seen” is unavailable while filtering to avoid marking hidden updates as seen. Select “Hide AI-generated notes” again to clear the filter.",
     "noneButAiGenerated": "No notes to show when AI-generated notes are hidden. <a>Show AI-generated notes too</a>",
     "feedRules": "What appears in the feed",
     "feedRulesIntro": "When you publish a note or change its visibility to Public, it appears in the feed if either of these applies. Small edits may not appear.",

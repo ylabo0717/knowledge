@@ -1153,7 +1153,7 @@ function Changes({ base, draft, target }: { base: Base; draft: Draft; target: Pu
                 before: joinTags(changes.tags.published) || t('none'),
                 after: joinTags(changes.tags.draft) || t('none'),
               })}
-              {base.publication.visibility === 'public' &&
+              {base.publication.visibility !== 'private' &&
                 losesTag(changes.tags.published, changes.tags.draft) && (
                   <p className={`mb-0 mt-1 ${hint}`}>{t('removedTagNotice')}</p>
                 )}
