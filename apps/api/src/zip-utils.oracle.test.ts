@@ -29,11 +29,11 @@ oracleProperty({
   ].flatMap((keys) => [0, 1].map((free) => ({ keys, free }))),
   label: ({ keys, free }) => `${keys}・${free}`,
   model: ({ keys, free }) =>
-    !free || keys.length < 2 ? null : [...keys].map((key, i) => [key, `${i + 1}-資料/README.md`]),
+    !free || keys.length < 2 ? null : [...keys].map((key, i) => [key, `${i + 1}-_資料_/README.md`]),
   driver: ({ keys, free }, observe) => {
     try {
       const text = noteIndex(
-        [...keys].map((id, i) => ({ id, path: `${i + 1}-資料/README.md` })),
+        [...keys].map((id, i) => ({ id, path: `${i + 1}-_資料_/README.md` })),
         MAX_FILES - free,
       );
       observe(
@@ -42,7 +42,7 @@ oracleProperty({
           ? null
           : text
               .split('\n')
-              .map((line) => line.match(/^- `\/notes\/(\w+)` \[([^\]]+)\]\(\.\/\2\)$/)?.slice(1)),
+              .map((line) => line.match(/^- `\/notes\/(\w+)` \[`([^\]]+)`\]\(\.\/\2\)$/)?.slice(1)),
       );
     } catch (error) {
       observe('展開後', String(error));
@@ -58,8 +58,8 @@ oracleProperty({
         {
           checkpoint: '展開後',
           value: [
-            ['a', '1-資料/README.md'],
-            ['b', '1-資料/README.md'],
+            ['a', '1-_資料_/README.md'],
+            ['b', '1-_資料_/README.md'],
           ],
         },
       ],

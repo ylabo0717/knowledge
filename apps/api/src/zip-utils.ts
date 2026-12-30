@@ -33,5 +33,5 @@ export class TokyoClock extends Date {
 // 原稿の読み直しや同名の推測をせず、実際に書き出した ID と相対パスだけを残す。上限ちょうどなら原稿と添付を優先する。
 export function noteIndex(documents: readonly { id: string; path: string }[], count: number) {
   if (documents.length < 2 || count >= MAX_FILES) return null;
-  return documents.map(({ id, path }) => `- \`/notes/${id}\` [${path}](./${path})`).join('\n');
+  return documents.map(({ id, path }) => `- \`/notes/${id}\` [\`${path}\`](./${path})`).join('\n');
 }

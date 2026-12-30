@@ -43,11 +43,11 @@ function setup() {
     if (result.kind !== 'uploaded') throw new Error(result.kind);
     return attachmentPath(result.attachment);
   }
-  async function note(body: string) {
+  async function note(body: string, title = '../手順') {
     const created = await createNote(
       deps,
       viewer,
-      { title: '../手順', tags: [], body, emoji: null, visibility: 'private' },
+      { title, tags: [], body, emoji: null, visibility: 'private' },
       null,
     );
     if (created.kind !== 'created') throw new Error(created.kind);
@@ -159,17 +159,17 @@ it('置換範囲を特定できない添付は本文のまま残し、未同梱�
 
 it('同名の原稿が並んでも同梱したIDからだけ該当する README を開ける', async () => {
   const { note, download } = setup();
-  const target = await note('東部納期');
+  const target = await note('東部納期', '【手順】');
   const excluded = await note('同名の未選択原稿');
   const original = `[東部](/notes/${target}) [[手順]] [外](/notes/${excluded})`;
-  const source = await note(original);
+  const source = await note(original, '【手順】');
   const files = await download([source, target]);
   const index = files.get('index.md')?.text;
   expect(index).toBeDefined();
   expect(index).not.toContain(excluded);
   expect(index).not.toContain('[[手順]]');
   const entries = Array.from(
-    index?.matchAll(/^- `\/notes\/([\w-]+)` \[[^\]]+\]\(\.\/([^)]+)\)$/gm) ?? [],
+    index?.matchAll(/^- `\/notes\/([\w-]+)` \[`([^\]]+)`\]\(\.\/\2\)$/gm) ?? [],
   );
   expect(entries).toHaveLength(2);
   for (const [id, body] of [
@@ -177,7 +177,7 @@ it('同名の原稿が並んでも同梱したIDからだけ該当する README 
     [source, original],
   ] as const) {
     const path = entries.find(([, key]) => key === id)?.[2] ?? '';
-    expect(path).toMatch(/^\d+-_手順\/README\.md$/);
+    expect(path).toMatch(/^\d+-_手順_\/README\.md$/);
     expect(files.get(path)?.text).toContain(`id: "${id}"`);
     expect(files.get(path)?.text).toContain(body);
   }
