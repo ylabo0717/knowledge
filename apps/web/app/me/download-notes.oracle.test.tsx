@@ -21,13 +21,26 @@ oracleProperty({
     authority: '#351 P20・P14',
     limits: '初回選択後に絞り込み、同じ原稿・対象外・改訂・取得失敗と条件の解除を比較する。',
   },
-  histories: ['同じ', '対象外', '改訂', '失敗'].flatMap((change) =>
-    [false, true].map((clear) => ({ change, clear })),
-  ),
+  histories: [
+    '同じ',
+    '対象外',
+    '改訂',
+    '失敗',
+    '検索のみ',
+    'タグのみ',
+    '公開状況のみ',
+    '解除する',
+  ].flatMap((change) => [false, true].map((clear) => ({ change, clear }))),
   label: ({ change, clear }) => change + (clear ? '解除' : '絞る'),
   model: ({ change, clear }) => {
-    const empty = change === '対象外';
-    const request = ['離島', '見積', 'private', 'partial'];
+    const empty = change === '対象外' || change.endsWith('のみ') || change === '解除する';
+    const remove = !clear && change === '解除する';
+    const request = [
+      change === 'タグのみ' || change === '公開状況のみ' ? '' : '離島',
+      change === '検索のみ' || change === '公開状況のみ' ? '' : '見積',
+      change === '検索のみ' || change === 'タグのみ' ? 'all' : 'private',
+      'partial',
+    ];
     const all = ['', '', 'all', 'partial', ''];
     const requests = [all, [...request, '']];
     if (clear) requests.push(all);
@@ -35,12 +48,13 @@ oracleProperty({
     else if (change === '失敗') requests.push([...request, '']);
     return {
       requests,
-      posted: change === '改訂' ? [] : ['a', '1'],
-      checked: change !== '改訂',
-      extra: !clear && (empty || change === '失敗') ? '見積 (ID 末尾 a)' : null,
+      posted: remove || change === '改訂' ? [] : ['a', '1'],
+      checked: !remove && change !== '改訂',
+      extra: !remove && !clear && (empty || change === '失敗') ? '見積 (ID 末尾 a)' : null,
       issue: !clear && change === '失敗',
       noMatch: !clear && empty,
-      search: clear ? '' : '離島',
+      search: clear ? '' : request[0],
+      intermediate: !clear && change === '同じ',
       label: true,
     };
   },
@@ -54,12 +68,19 @@ oracleProperty({
       updatedAt: '2026-12-01T00:00:00Z',
     };
     const requests: string[][] = [];
+    let resume: (() => void) | undefined;
     list.mockImplementation(async ({ q, tag, state, match, cursor }) => {
       requests.push([q ?? '', tag ?? '', state, match, cursor ?? '']);
+      if (cursor)
+        await new Promise<void>((resolve) => {
+          resume = resolve;
+        });
       if (q && change === '失敗') throw new Error('通信断');
       return {
         notes:
-          cursor || (q && change === '対象外')
+          cursor ||
+          ((q || tag || state !== 'all') &&
+            (change === '対象外' || change.endsWith('のみ') || change === '解除する'))
             ? []
             : [{ ...item, version: q && change === '改訂' ? 2 : 1 }],
         nextCursor: q && change === '同じ' && !cursor ? 'next' : null,
@@ -95,22 +116,33 @@ oracleProperty({
         const form = document.querySelector<HTMLFormElement>('form[aria-label="絞り込む"]');
         const input = form?.elements.namedItem('q');
         if (!form || !(input instanceof HTMLInputElement)) throw new Error('条件を設定できない');
-        input.value = '離島';
+        if (change !== 'タグのみ' && change !== '公開状況のみ') input.value = '離島';
         const tag = form.elements.namedItem('tag');
         const state = form.elements.namedItem('state');
         if (!(tag instanceof HTMLInputElement) || !state || !('value' in state))
           throw new Error('条件がない');
-        tag.value = '見積';
-        state.value = 'private';
+        if (change !== '検索のみ' && change !== '公開状況のみ') tag.value = '見積';
+        if (change !== 'タグのみ' && change !== '検索のみ') state.value = 'private';
         if (form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
           throw new Error('フォームが送られた');
       });
+      let intermediate = false;
       if (clear) await click('button', '条件をクリア');
-      else if (change === '同じ') await click('button', '続きを表示');
+      else if (change === '同じ') {
+        await click('button', '続きを表示');
+        intermediate = !!document.querySelector('ul [role=checkbox][aria-checked=true]');
+        await act(async () => {
+          document
+            .querySelector('form[aria-label]')
+            ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+          resume?.();
+        });
+      } else if (change === '解除する') await click('label', 'ID 末尾');
       else if (change === '失敗') await click('button', '再読み込み');
       const posted = document.querySelector<HTMLFormElement>('form[action]');
       if (!posted) throw new Error('書き出し先がない');
       answer = {
+        intermediate,
         requests,
         posted: [...new FormData(posted).values()].slice(1),
         checked: !!document.querySelector('[role=checkbox][aria-checked=true]'),
