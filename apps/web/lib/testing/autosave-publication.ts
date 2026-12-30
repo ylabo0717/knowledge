@@ -100,6 +100,31 @@ export const publications: Scenario[] = [
     expected: { state: { secretsFound: null }, save: { kind: 'publish', confirmSecrets: true } },
   },
   {
+    name: '秘密情報の警告のあと、調べた内容（題・タグ・本文）でない絵文字だけを変えても、警告を残す',
+    initial: start,
+    events: [
+      publish,
+      { type: 'secretsFound', secrets: { findings: [], complete: false } },
+      { type: 'edited', draft: { ...draft('元'), emoji: '📝' } },
+    ],
+    expected: {
+      state: { secretsFound: { findings: [], complete: false } },
+      save: null,
+    },
+  },
+  ...[{ ...draft('元'), title: '新題' }, { ...draft('元'), tags: ['新'] }, draft('追記')].map(
+    (edited, index): Scenario => ({
+      name: `秘密情報の警告のあと、${['題', 'タグ', '本文'][index]}を変えたら、調べ直すまで警告を下ろす`,
+      initial: start,
+      events: [
+        publish,
+        { type: 'secretsFound', secrets: { findings: [], complete: false } },
+        { type: 'edited', draft: edited },
+      ],
+      expected: { state: { secretsFound: null }, save: null },
+    }),
+  ),
+  {
     name: '公開を断られたあと、押し直したら前の失敗を下ろす',
     initial: start,
     events: [publish, { ...lost, unknown: false }, publish],

@@ -920,7 +920,14 @@ const secretsFound = (line = 3) =>
     data: {
       secrets: {
         findings: [
-          { ruleId: 'github-pat', description: 'GitHub のトークン', line, excerpt: 'ghp_…' },
+          {
+            ruleId: 'github-pat',
+            description: 'GitHub のトークン',
+            place: 'body',
+            revision: null,
+            line,
+            excerpt: 'ghp_…',
+          },
         ],
         complete: true,
       },
@@ -935,7 +942,7 @@ it('見せる版に秘密情報があって止められたら、見つけた所�
     coEditors: [],
   });
   await applyPublic();
-  expect(alertText()).toContain('3 行目（GitHub のトークン）: ghp_…');
+  expect(alertText()).toContain('。本文 3 行目（GitHub のトークン）: ghp_…');
   // 押したボタンに残すと、Enter を押したままで確かめたことになる
   expect(document.activeElement?.getAttribute('role')).toBe('alert');
   // 選んだものは残り、まだ変わっていない
@@ -947,6 +954,18 @@ it('見せる版に秘密情報があって止められたら、見つけた所�
   expect(sentConfirm()).toEqual([undefined, true]);
   expect(statusText()).toBe('公開にしました。ログインした人は全員読めます。');
   expect(alertText()).toBeUndefined();
+});
+
+it('公開にするときに調べきれなければ、以前のバージョンも確認するように知らせる', async () => {
+  api.changeVisibility.mockRejectedValueOnce(
+    new ORPCError('SECRETS_FOUND', {
+      defined: true,
+      status: 422,
+      data: { secrets: { findings: [], complete: false } },
+    }),
+  );
+  await applyPublic();
+  expect(alertText()).toContain('以前のバージョンも含めて、ほかの人に見せてよいか');
 });
 
 it('秘密情報を見たあとに選び直すか、公開中の版が替わったら、確かめたことにしない', async () => {

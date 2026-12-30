@@ -13,7 +13,7 @@ import { publicationAudience } from './restricted-audience';
  * 自動保存は本人だけの下書きで、公開の確認（「公開設定へ」「変更を確認」で開く）で確定を押すと、確かめた題・タグ・本文を保存してから、
  * 保存したバージョン番号で公開を送る。確かめたあとに内容か公開先が変わっていたら、古い確認では公開しない（Confirmation）。
  * 確定のあとの入力は公開せず、公開のあとに次の下書きとして保存する。公開も同じ 1 つの要求の枠を使う。
- * 本文に秘密情報らしいものがあれば（保存したときに見つけたか、公開で止められたら）、見つけた箇所を出し、本人が確かめてから印を付けて送る。
+ * 題・タグ・本文に秘密情報らしいものがあれば（保存したときに見つけたか、公開で止められたら）、見つけた箇所を出し、本人が確かめてから印を付けて送る。
  * 公開の要求には、確かめた公開先（公開範囲と、比べる公開中の版）を付ける。ほかの画面で公開先が変わっていて
  * 止められたら（409 PUBLISH_TARGET_CHANGED）、確かめた公開先といまの公開先を出し、本人がいまの公開先で確かめ直してから送り直す。
  * 初めての公開では、確認で選んだ公開範囲と読める人（Confirmation.audience）も公開の要求に入れ、公開と同時に反映する。
@@ -271,7 +271,7 @@ export interface AutosaveState {
    * confirmSecrets は、見つけた秘密情報を確かめたうえで押した（確かめたのは draft と同じ、保存した本文）
    */
   publishWanted: (Confirmation & { confirmSecrets: boolean; clearOutdated: boolean }) | null;
-  /** 秘密情報らしいもの（か、調べきれなかったこと）で公開を止められた。本人が確かめるか本文を書き換えるまで出す */
+  /** 秘密情報らしいもの（か、調べきれなかったこと）で公開を止められた。本人が確かめるか題・タグ・本文を書き換えるまで出す */
   secretsFound: SecretScan | null;
   publishTrouble: PublishTrouble | null;
   /**
@@ -372,10 +372,12 @@ const IDLE: AutosaveStatus = { kind: 'idle' };
 const EMPTY: Draft = { title: '', tags: [], emoji: null, aiGenerated: false, markdown: '' };
 
 const same = (a: Draft, b: Draft) =>
+  sameText(a, b) && a.emoji === b.emoji && a.aiGenerated === b.aiGenerated;
+
+/** 秘密情報を調べる、題・タグ・本文が同じか */
+const sameText = (a: Draft, b: Draft) =>
   a.title === b.title &&
   a.markdown === b.markdown &&
-  a.emoji === b.emoji &&
-  a.aiGenerated === b.aiGenerated &&
   a.tags.length === b.tags.length &&
   a.tags.every((tag, i) => tag === b.tags[i]);
 /**
@@ -670,7 +672,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         ...state,
         draft: event.draft,
         status: status.kind === 'error' ? IDLE : status,
-        secretsFound: event.draft.markdown === state.draft.markdown ? state.secretsFound : null,
+        secretsFound: sameText(event.draft, state.draft) ? state.secretsFound : null,
         // 結果の分からない公開は、確かめ終えるまで出す。断られた・確かめた公開は、保存の失敗と同じく書き始めたら下ろす
         publishTrouble: state.publishTrouble?.kind === 'unknown' ? state.publishTrouble : null,
       });
@@ -741,7 +743,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       ) {
         return stay(pressed);
       }
-      // 確かめた印は、確認に見つけた箇所を出している（出してから書き換えていない）本文にだけ付ける
+      // 確かめた印は、確認に見つけた箇所を出している（出してから書き換えていない）内容にだけ付ける
       const wanted = {
         ...pressed,
         publishWanted: {
@@ -1187,17 +1189,13 @@ export function publishWaitReason(
 }
 
 /**
- * 公開の確認で見せる秘密情報の警告。公開で止められた一覧（secretsFound）か、いまの本文を保存したときに見つけたもの
- * （見つけたか、調べきれなかった）。サーバーが調べるのは本文だけなので、題やタグを変えても警告を残す
+ * 公開の確認で見せる秘密情報の警告。公開で止められた一覧（secretsFound）か、いまの題・タグ・本文を保存したときに見つけたもの
+ * （見つけたか、調べきれなかった）
  */
 export function secretsToConfirm(state: AutosaveState): SecretScan | null {
   if (state.secretsFound !== null) return state.secretsFound;
   const { note } = state;
-  if (
-    note.id === null ||
-    state.updatesInDoubt.length > 0 ||
-    state.draft.markdown !== state.saved.markdown
-  )
+  if (note.id === null || state.updatesInDoubt.length > 0 || !sameText(state.draft, state.saved))
     return null;
   return hasSecretWarning(note.secrets) ? note.secrets : null;
 }

@@ -368,22 +368,26 @@ export const commentThread = z.discriminatedUnion('deleted', [
 /** コメントの本文（Markdown）。前後の空白を除いて 1 文字以上。長さの上限は設けない */
 const commentBody = z.string().trim().min(1).transform(withLf);
 
-/** 本文で見つけた秘密情報（Gitleaks の既定のルール）。値そのものは返さない */
+/** ノートの内容で見つけた秘密情報（Gitleaks の既定のルール）。値そのものは返さない */
 export const secretFinding = z.object({
   /** 当たった Gitleaks のルールの ID（aws-access-token など） */
   ruleId: z.string(),
   description: z.string(),
-  /** 本文の何行目か（1 から） */
+  /** タイトル・タグ・本文のどれで見つけたか */
+  place: z.enum(['title', 'tags', 'body']),
+  /** 公開にすると読めるようになる以前の版で見つけたなら、その番号。いまの内容で見つけたなら null */
+  revision: z.number().int().nullable(),
+  /** 本文の何行目か（1 から）。タイトルとタグでは 1 */
   line: z.number().int(),
   /** その行。見つけた値は先頭の 4 文字だけを残して伏せる */
   excerpt: z.string(),
 });
 
-/** 本文の秘密情報の検査の結果 */
+/** ノートの内容の秘密情報の検査の結果 */
 export const secretScan = z.object({
   /** 見つけた秘密情報。なければ空 */
   findings: z.array(secretFinding),
-  /** 本文を調べきったか。長すぎて時間の上限までに調べきれなければ false */
+  /** 最後まで調べきったか。長すぎて時間の上限までに調べきれなければ false */
   complete: z.boolean(),
 });
 
@@ -424,7 +428,7 @@ export const noteDraft = z.object({
   lastEditedByType: authorType,
   /** コメントを受け付けるか。note の acceptsComments と同じ */
   acceptsComments: z.boolean(),
-  /** 下書きの本文の秘密情報の検査の結果。保存は止めず、書く画面が警告に使う */
+  /** 下書きのタイトル・タグ・本文の秘密情報の検査の結果。保存は止めず、書く画面が警告に使う */
   secrets: secretScan,
   updatedAt: z.iso.datetime({ offset: true }),
 });
@@ -453,7 +457,7 @@ export const draftItem = noteDraft
   .extend({
     /**
      * 題が空のときの仮見出し。本文のうちコードの外にある最初の行から行頭の記法を除き、短く切ったもの。題があるとき、本文が空かコードだけのとき、
-     * 本文に秘密情報のおそれがあるか調べきれなかったとき（下書きの secrets と同じ検査）は null で、画面は日時で見分ける
+     * 本文に秘密情報のおそれがあるか調べきれなかったときは null で、画面は日時で見分ける
      */
     provisionalTitle: z.string().nullable(),
     /**
@@ -2883,7 +2887,7 @@ const errors = {
   SECRETS_FOUND: {
     status: 422,
     message:
-      '本文に秘密情報の可能性がある文字列があるか、本文が長すぎて最後まで確認できませんでした。内容を確認してから、confirmSecrets: true を付けて、もう一度送信してください。',
+      'ほかの人に見える内容（タイトル・タグ・本文か、公開すると読めるようになる以前のバージョン）に秘密情報の可能性がある文字列があるか、長すぎて最後まで確認できませんでした。内容を確認してから、confirmSecrets: true を付けて、もう一度送信してください。',
     data: z.object({ secrets: secretScan }),
   },
   IDEMPOTENCY_KEY_REUSED: {
@@ -2911,7 +2915,7 @@ const errors = {
   SECRETS_REFUSED: {
     status: 422,
     message:
-      '本文に秘密情報の可能性がある文字列があるか、本文が長すぎて最後まで確認できなかったため、AI からは公開することも、読める人を増やすこともできません。本人が画面で確認してから操作してください。',
+      'ほかの人に見える内容（タイトル・タグ・本文か、公開すると読めるようになる以前のバージョン）に秘密情報の可能性がある文字列があるか、長すぎて最後まで確認できなかったため、AI からは公開することも、読める人を増やすこともできません。本人が画面で確認してから操作してください。',
     data: z.object({ secrets: secretScan }),
   },
 } as const;
@@ -4036,7 +4040,7 @@ export const contract = {
         inputStructure: 'detailed',
         summary: '公開する',
         description:
-          'いまの下書きを公開中の版にし、ほかの人に見せる。持ち主と共同編集者ができる。人も AI も同じ。ほかの共同編集者か持ち主が編集している間は、何も書かずに 409 NOTE_BEING_EDITED を返し、data.current にいまの下書き（編集している人は editing）を添える（If-Match の食い違いより先に確かめる。トークンでも同じ）。If-Match に、見ている下書きのバージョン番号を送る。本文の visibility と publishedRevision には、公開する人が確かめた公開範囲と、比べた公開中の版の番号（まだ公開していなければ null）を、下書きの値のまま必ず送る（AI も、直前に受け取った下書きの値を送る）。visibility が restricted なら、readers に下書きの readers のユーザー名（handle）をすべて送る（省くと、だれも指定していないと確かめたことになる）。共同編集者も確かめたときは、coEditors に同じ下書きの共同編集者全員のユーザー名を送る（いなければ空の配列。省けば共同編集者は照合しない）。If-Match と一緒に照合し、どれかがいまと違えば（ほかの画面で公開範囲か読める人を変えた・公開した）何もせずに 409 PUBLISH_TARGET_CHANGED を返し、data.current にいまの下書きを添える。まだ公開していなくても同じに照合する。visibility は確かめた値で、公開範囲は変えない（いまと違う値を送ると 409）。バージョン番号・公開範囲・公開中の版のどれかを省くと、照合しない公開になるので受け付けない（If-Match は 428、visibility と publishedRevision は 400）。If-Match も食い違えば、先に 409 CONFLICT を返す。下書きが公開中の版と同じ（まだ何も書いていないノートも含む）なら何もせずに 200 を返す。フィードに流すかは前に公開した版との差で決める。本文に秘密情報らしいもの（Gitleaks の既定のルール）があるか、長すぎて時間の上限までに調べきれなければ、人の公開は 422 SECRETS_FOUND で止め、確かめて confirmSecrets: true を付ければ公開する。トークン（AI）の公開は confirmSecrets を付けても 422 SECRETS_REFUSED で断る。本文はここで HTML に変換する（作成と下書きの更新では変換しない）。本文の @ユーザー名 で呼んだ有効な人のうち、このノートを読める人に知らせる（同じノートからは 1 人 1 回だけ）。下書きのタグ・絵文字・AI 生成の印もここでほかの人に見えるようになる。変換が時間の上限までに終わらないか、変換した HTML が大きくなりすぎれば、人も AI も 422 BODY_TOO_COMPLEX で断る。本文は Content-Type: application/json の JSON で送る（本文のない POST はフォームの送信と区別できない）',
+          'いまの下書きを公開中の版にし、ほかの人に見せる。持ち主と共同編集者ができる。人も AI も同じ。ほかの共同編集者か持ち主が編集している間は、何も書かずに 409 NOTE_BEING_EDITED を返し、data.current にいまの下書き（編集している人は editing）を添える（If-Match の食い違いより先に確かめる。トークンでも同じ）。If-Match に、見ている下書きのバージョン番号を送る。本文の visibility と publishedRevision には、公開する人が確かめた公開範囲と、比べた公開中の版の番号（まだ公開していなければ null）を、下書きの値のまま必ず送る（AI も、直前に受け取った下書きの値を送る）。visibility が restricted なら、readers に下書きの readers のユーザー名（handle）をすべて送る（省くと、だれも指定していないと確かめたことになる）。共同編集者も確かめたときは、coEditors に同じ下書きの共同編集者全員のユーザー名を送る（いなければ空の配列。省けば共同編集者は照合しない）。If-Match と一緒に照合し、どれかがいまと違えば（ほかの画面で公開範囲か読める人を変えた・公開した）何もせずに 409 PUBLISH_TARGET_CHANGED を返し、data.current にいまの下書きを添える。まだ公開していなくても同じに照合する。visibility は確かめた値で、公開範囲は変えない（いまと違う値を送ると 409）。バージョン番号・公開範囲・公開中の版のどれかを省くと、照合しない公開になるので受け付けない（If-Match は 428、visibility と publishedRevision は 400）。If-Match も食い違えば、先に 409 CONFLICT を返す。下書きが公開中の版と同じ（まだ何も書いていないノートも含む）なら何もせずに 200 を返す。フィードに流すかは前に公開した版との差で決める。タイトル・タグ・本文に秘密情報らしいもの（Gitleaks の既定のルール）があるか、長すぎて時間の上限までに調べきれなければ、人の公開は 422 SECRETS_FOUND で止め、確かめて confirmSecrets: true を付ければ公開する。トークン（AI）の公開は confirmSecrets を付けても 422 SECRETS_REFUSED で断る。本文はここで HTML に変換する（作成と下書きの更新では変換しない）。本文の @ユーザー名 で呼んだ有効な人のうち、このノートを読める人に知らせる（同じノートからは 1 人 1 回だけ）。下書きのタグ・絵文字・AI 生成の印もここでほかの人に見えるようになる。変換が時間の上限までに終わらないか、変換した HTML が大きくなりすぎれば、人も AI も 422 BODY_TOO_COMPLEX で断る。本文は Content-Type: application/json の JSON で送る（本文のない POST はフォームの送信と区別できない）',
         tags: ['notes'],
       })
       .errors({
@@ -4079,7 +4083,7 @@ export const contract = {
             audience: nextAudience
               .optional()
               .describe(
-                '公開と一緒に見せる相手を変えるなら、変えたあとの公開範囲と読める人（持ち主だけ。共同編集者が送ると 403）。公開と同時に変わり、公開しなければ（200 で何もしないときも）相手も変わらない。readers にいない人・無効になった人・管理者の承認を待っている人がいれば、公開せずに 404 READERS_NOT_FOUND で data.handles にその人のユーザー名を返す。省けば変えない',
+                '公開と一緒に見せる相手を変えるなら、変えたあとの公開範囲と読める人（持ち主だけ。共同編集者が送ると 403）。公開と同時に変わり、公開しなければ（200 で何もしないときも）相手も変わらない。readers にいない人・無効になった人・管理者の承認を待っている人がいれば、公開せずに 404 READERS_NOT_FOUND で data.handles にその人のユーザー名を返す。public に変えるなら、以前全員に見せた版の秘密情報でも、公開する内容と同じように止める。省けば変えない',
               ),
             clearOutdated: z
               .boolean()
@@ -4098,7 +4102,7 @@ export const contract = {
         path: '/notes/{id}/visibility',
         summary: '公開範囲と読める人の変更',
         description:
-          '公開範囲を public（全員が読める）、restricted（持ち主と指定読者、共同編集者）、private（持ち主だけ）のどれかに変える。どの範囲でも管理者は画面から読める。restricted なら、読める人のユーザー名をすべて readers で送れば、一覧ごと同時に替わる（いない人・無効になった人・管理者の承認を待っている人がいれば、何も変えずに 404 READERS_NOT_FOUND で data.handles にその人のユーザー名を返す）。readers を省けば、restricted のままなら変えず、restricted にするならだれも指定しない。1 人ずつなら PUT /notes/{id}/readers/{handle} で足せる。restricted からほかに変えると、指定した人は残らない。private に変えると、共同編集者も残らない。変えられるのは持ち主だけ（共同編集者には 403）。人も AI も同じ。公開中の版はそのままで、誰に見せるかだけが変わる（公開中の版の範囲をすぐに変える、明示の操作）。本文を変えないので If-Match は要らず、バージョン番号も上げない。変えたあとに古い公開先を送った POST /notes/{id}/publish は 409 PUBLISH_TARGET_CHANGED になる。まだ公開していないノートの公開範囲も、公開する前にこれで変える（未公開のあいだは持ち主と共同編集者だけが読める）。publishedRevision（比べた公開中の版の番号。まだ公開していないと見ていたなら null）を必ず送り、いまの公開中の版と違えば公開範囲を変えずに 409 PUBLISH_TARGET_CHANGED を返す（いまと同じ公開範囲を送っても照合する。見ていない版をほかの人に見せないため）。confirmed に、確かめたいまの公開範囲と読める人（共同編集者は省ける）を送れば、それも照合し、どれかが違えば同じ 409 を返す（だれが読めなくなるかを確かめてから変えるため。省けば照合しない）。公開中の版を新しく読める人が増えるとき、その版に秘密情報の可能性がある文字列があるか、長すぎて最後まで確認できなければ、何も変えずに 422 SECRETS_FOUND を返す（confirmSecrets: true を付けると変えられる）。AI は付けても 422 SECRETS_REFUSED。いまと同じ公開範囲でも 200 で下書きを返す。検索の索引は数秒ほどで新しい公開範囲になるが、それまでもほかの人の検索には出ない。ゴミ箱のノートは本人にも 404',
+          '公開範囲を public（全員が読める）、restricted（持ち主と指定読者、共同編集者）、private（持ち主だけ）のどれかに変える。どの範囲でも管理者は画面から読める。restricted なら、読める人のユーザー名をすべて readers で送れば、一覧ごと同時に替わる（いない人・無効になった人・管理者の承認を待っている人がいれば、何も変えずに 404 READERS_NOT_FOUND で data.handles にその人のユーザー名を返す）。readers を省けば、restricted のままなら変えず、restricted にするならだれも指定しない。1 人ずつなら PUT /notes/{id}/readers/{handle} で足せる。restricted からほかに変えると、指定した人は残らない。private に変えると、共同編集者も残らない。変えられるのは持ち主だけ（共同編集者には 403）。人も AI も同じ。公開中の版はそのままで、誰に見せるかだけが変わる（公開中の版の範囲をすぐに変える、明示の操作）。本文を変えないので If-Match は要らず、バージョン番号も上げない。変えたあとに古い公開先を送った POST /notes/{id}/publish は 409 PUBLISH_TARGET_CHANGED になる。まだ公開していないノートの公開範囲も、公開する前にこれで変える（未公開のあいだは持ち主と共同編集者だけが読める）。publishedRevision（比べた公開中の版の番号。まだ公開していないと見ていたなら null）を必ず送り、いまの公開中の版と違えば公開範囲を変えずに 409 PUBLISH_TARGET_CHANGED を返す（いまと同じ公開範囲を送っても照合する。見ていない版をほかの人に見せないため）。confirmed に、確かめたいまの公開範囲と読める人（共同編集者は省ける）を送れば、それも照合し、どれかが違えば同じ 409 を返す（だれが読めなくなるかを確かめてから変えるため。省けば照合しない）。公開中の版を新しく読める人が増えるとき、その版のタイトル・タグ・本文に秘密情報の可能性がある文字列があるか、長すぎて最後まで確認できなければ、何も変えずに 422 SECRETS_FOUND を返す（confirmSecrets: true を付けると変えられる）。public に変えるときは、履歴からまた読めるようになる、以前全員に見せた版も同じように調べる。AI は付けても 422 SECRETS_REFUSED。いまと同じ公開範囲でも 200 で下書きを返す。検索の索引は数秒ほどで新しい公開範囲になるが、それまでもほかの人の検索には出ない。ゴミ箱のノートは本人にも 404',
         tags: ['notes'],
       })
       .errors({
@@ -4122,7 +4126,7 @@ export const contract = {
             .describe(
               'GET /notes/{id}/comments で確かめた commentVersion。コメントや返信が変わっていれば何も変えずに 409 COMMENTS_CHANGED。省けば照合しない',
             ),
-          /** 公開中の版の秘密情報らしいものを、本人が確かめた。人の操作だけに効く */
+          /** 新しく見せる版の秘密情報らしいものを、本人が確かめた。人の操作だけに効く */
           confirmSecrets: z.boolean().optional(),
           /** 変える人が確かめた、いまの相手。人はユーザー名（順番は問わない） */
           confirmed: z
@@ -4162,7 +4166,7 @@ export const contract = {
           handle: z.string(),
           /** 足す人が比べた公開中の版の番号。まだ公開していないと見ていたなら null */
           publishedRevision: noteDraft.shape.publishedRevision,
-          /** 公開中の版の秘密情報らしいものを、本人が確かめた。人の操作だけに効く */
+          /** 新しく見せる版の秘密情報らしいものを、本人が確かめた。人の操作だけに効く */
           confirmSecrets: z.boolean().optional(),
         }),
       )

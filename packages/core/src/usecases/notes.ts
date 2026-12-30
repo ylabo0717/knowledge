@@ -80,12 +80,12 @@ import type {
   OwnNoteCounts,
   RenderOptions,
   RenderResolvers,
-  SecretScan,
   SecretScanner,
   SessionClosing,
   TextSearch,
   UserRepository,
 } from '../ports/index.js';
+import { type ContentScan, isClean, scanContent, scanSharedRevisions } from './content-secrets.js';
 import { findPeople } from './people.js';
 import { withSharedNames } from './tag-names.js';
 
@@ -941,17 +941,17 @@ function linkedNoteIds(links: NoteLink[]): string[] {
   return [...new Set(links.flatMap((l) => (l.targetId === null ? [] : [l.targetId])))];
 }
 
-/** 「公開する」の結果。下書きを返すときの secrets は、返す下書きの本文を調べた結果 */
+/** 「公開する」の結果。下書きを返すときの secrets は、返す下書きを調べた結果 */
 export type PublishNoteResult =
-  | { kind: 'published'; draft: NoteDraft; secrets: SecretScan }
-  | { kind: 'unchanged'; draft: NoteDraft; secrets: SecretScan }
+  | { kind: 'published'; draft: NoteDraft; secrets: ContentScan }
+  | { kind: 'unchanged'; draft: NoteDraft; secrets: ContentScan }
   | { kind: 'not_found' }
   | { kind: 'forbidden' }
-  | { kind: 'conflict'; current: NoteDraft; secrets: SecretScan }
+  | { kind: 'conflict'; current: NoteDraft; secrets: ContentScan }
   /** ほかの人が編集している。何も書かず、いまの下書きを返す */
-  | { kind: 'being_edited'; current: NoteDraft; secrets: SecretScan }
+  | { kind: 'being_edited'; current: NoteDraft; secrets: ContentScan }
   /** 押した人が確かめた公開範囲か、比べた公開中の版か、指定した人が、いまのノートと違った。何も書かず、いまの下書きを返す */
-  | { kind: 'target_changed'; current: NoteDraft; secrets: SecretScan }
+  | { kind: 'target_changed'; current: NoteDraft; secrets: ContentScan }
   | SecretsRefusal
   /** options の audience の readers に、いない人か有効でない人（handles）がいた。何も書かない */
   | { kind: 'user_not_found'; handles: string[] }
@@ -964,7 +964,8 @@ export type PublishNoteResult =
  * 下書きの題・タグ・絵文字・AI 生成の印・本文が公開中の版と同じ（まだ何も書いていないノートも含む）なら何も書かずに unchanged を返す。
  * 打って消しただけのセッションや、中身の同じ版があっても、公開し直さない。
  * 見ている下書きを公開するために、バージョン番号を照合する。読めるか・書けるか・バージョン番号の扱いは updateNote と同じ。
- * 本文に秘密情報があるか、長すぎて調べきれなければ、人の公開は confirmSecrets を付けるまで止め、AI の公開は断る。
+ * 題・タグ・本文に秘密情報があるか、長すぎて調べきれなければ、人の公開は confirmSecrets を付けるまで止め、AI の公開は断る。
+ * 公開と一緒に公開ノートにするなら、以前全員に見せた版もまた読めるようになるので、同じように調べる。
  * 公開する本文はここで HTML に変換する（自動保存では変換しない）。下書きのタグ・絵文字・AI 生成の印も、公開した版のものとしてほかの人に見えるようになる。変換しきれなければ（MarkdownRenderer.render が null）、人も AI も公開できない。
  * 本文の内部リンクは、公開する人と、このノートを書いたことのある人の全員に読める公開したノートの ID に解決し、[[タイトル]] はその ID を HTML に書き込むので、リンク先を改題してもリンクは切れない
  * （解決の決まりは NoteRepository.resolveLinks）。未作成のリンクは保存した HTML に残し、読む画面で読者ごとに候補を確かめる。
@@ -984,7 +985,15 @@ export type PublishNoteResult =
 export async function publishNote(
   deps: Pick<NoteDeps, 'ids' | 'clock' | 'markdown' | 'secrets' | 'users' | 'attachments'> & {
     notes: DraftLinks &
-      Pick<NoteRepository, 'findDraft' | 'listAttachmentWriters' | 'hasSharedNotes' | 'publish'>;
+      Pick<
+        NoteRepository,
+        | 'findDraft'
+        | 'listAttachmentWriters'
+        | 'hasSharedNotes'
+        | 'listRevisions'
+        | 'findRevision'
+        | 'publish'
+      >;
   },
   viewer: Viewer,
   id: string,
@@ -1016,10 +1025,21 @@ export async function publishNote(
             );
           },
         });
-  const checkedBody = draft === null || rendered === null ? null : draft.body;
-  const secrets: SecretScan =
-    checkedBody === null ? { findings: [], complete: true } : await deps.secrets.scan(checkedBody);
-  const refusedBySecrets = secretsRefusal(viewer, secrets, options.confirmSecrets);
+  const checked = rendered === null ? null : draft;
+  const secrets: ContentScan =
+    checked === null ? { findings: [], complete: true } : await scanContent(deps.secrets, checked);
+  // 公開範囲を変えられるのは持ち主だけなので、ほかの人が送ったものでは以前の版を調べない
+  const opens =
+    checked?.ownerId === viewer.userId &&
+    options.audience?.visibility === 'public' &&
+    checked.visibility !== 'public';
+  const refusedBySecrets = secretsRefusal(
+    viewer,
+    opens && needsClean(viewer, options.confirmSecrets)
+      ? await scanSharedRevisions(deps, id, secrets, null)
+      : secrets,
+    options.confirmSecrets,
+  );
   const { audience, clearOutdated = false, publishedRevision: comparedRevision } = options;
   const [sharedBefore, found] = await Promise.all([
     // はじめての投稿になりうるのは、まだ公開していないノートだけ。公開し直すときは調べない
@@ -1043,16 +1063,18 @@ export async function publishNote(
     const access = audience === undefined ? null : nextAccess(current, audience, found);
     if (access !== null && 'kind' in access) return access;
     if (rendered === null) return { kind: 'too_complex' };
-    if (refusedBySecrets !== null) return { kind: 'secrets' };
     const visibility = access?.visibility ?? current.visibility;
+    // この公開と一緒に公開ノートにするなら、公開範囲だけを変えるとき（changeVisibility）と同じく、前にほかの人に見せた版と比べ、間隔は問わない
+    const opened = visibility === 'public' && current.visibility !== 'public';
+    // 下書きを読んだあとに公開ノートでなくなった。以前の版を調べていないので、公開先から確かめ直してもらう
+    if (opened && !opens) return { kind: 'target_changed' };
+    if (refusedBySecrets !== null) return { kind: 'secrets' };
 
     const revision =
       session === null ? null : sessionRevision(deps.ids, current, session, 'publish');
     // 公開する版。セッションを区切った版か、なければ最新の版
     const target = revision ?? latestRevision;
     if (target === null) return { kind: 'unchanged' };
-    // この公開と一緒に公開ノートにするなら、公開範囲だけを変えるとき（changeVisibility）と同じく、前にほかの人に見せた版と比べ、間隔は問わない
-    const opened = visibility === 'public' && current.visibility !== 'public';
     const feed = feedKindOf({
       previousBody: (opened ? current.sharedRevision : publishedRevision)?.body ?? null,
       body: current.body,
@@ -1109,9 +1131,11 @@ export async function publishNote(
       return decision;
   }
   const returned = decidedDraft(id, decided.draft);
-  // 競合では、判定で調べた本文と違うもの（ほかの画面が書いた下書き）を返すので、返す本文を調べ直す
+  // 競合では、判定で調べたものと違う下書き（ほかの画面が書いたもの）を返すので、調べ直す
   const returnedSecrets =
-    returned.body === checkedBody ? secrets : await deps.secrets.scan(returned.body);
+    checked !== null && sameContent(returned, checked)
+      ? secrets
+      : await scanContent(deps.secrets, returned);
   switch (decision.kind) {
     case 'publish':
       return { kind: 'published', draft: returned, secrets: returnedSecrets };
@@ -1140,20 +1164,20 @@ export type ChangeVisibilityResult =
  * 秘密情報が見つかった（または調べきれなかった）ので断る。何も書かない。
  * secrets_found は人の操作で、本人が確かめて confirmSecrets を付ければ通る。secrets_refused は AI の操作で、確かめられないので通さず、本人に任せる
  */
-type SecretsRefusal = { kind: 'secrets_found' | 'secrets_refused'; secrets: SecretScan };
+type SecretsRefusal = { kind: 'secrets_found' | 'secrets_refused'; secrets: ContentScan };
 
-/** 秘密情報が見つからず、最後まで調べられたか */
-const isClean = ({ findings, complete }: SecretScan): boolean => complete && findings.length === 0;
+/** 秘密情報があれば止める操作か。本人が確かめたと言えば通すが、AI は確かめられないので、言っても通さない */
+const needsClean = (viewer: Viewer, confirmed: boolean | undefined): boolean =>
+  viewer.kind === 'token' || !confirmed;
 
 /** 調べた結果 secrets で viewer の操作を断るなら、その結果。confirmed は、人が確かめたか */
 function secretsRefusal(
   viewer: Viewer,
-  secrets: SecretScan,
+  secrets: ContentScan,
   confirmed: boolean | undefined,
 ): SecretsRefusal | null {
-  if (isClean(secrets)) return null;
-  if (viewer.kind === 'token') return { kind: 'secrets_refused', secrets };
-  return confirmed ? null : { kind: 'secrets_found', secrets };
+  if (isClean(secrets) || !needsClean(viewer, confirmed)) return null;
+  return { kind: viewer.kind === 'token' ? 'secrets_refused' : 'secrets_found', secrets };
 }
 
 /** next に替えると、公開中の版を新しく読める人がいるか。共同編集者は、どの公開範囲でももう読める（非公開では残らない） */
@@ -1172,7 +1196,7 @@ function widens(current: NoteForUpdate, next: NoteAccess): boolean {
  * 読めるか・書けるかの扱いは updateNote と同じ（ゴミ箱のノートは本人にも not_found）。
  * expected の publishedRevision は、変える人が比べた公開中の版（省けない）。confirmed は、変える人が確かめたいまの相手（外れる人を
  * 見せて確かめた画面が添える）。行をロックして照合し、食い違えば何も書かずに target_changed を返す。同じ相手を送っても照合する。
- * 公開中の版を新しく読める人がいるなら、公開と同じく、その版の秘密情報で止める。非公開で公開したときに人が確かめたのは、
+ * 公開中の版を新しく読める人がいるなら、公開と同じく、その版（公開ノートにするなら、以前全員に見せた版も）の秘密情報で止める。非公開で公開したときに人が確かめたのは、
  * そのときの相手に見せることだけで、AI が広げれば、だれも確かめずに見せてしまうため
  */
 export async function changeVisibility(
@@ -1243,13 +1267,14 @@ export async function changeVisibility(
 
 /**
  * 公開範囲か読める人を decide のとおりに変える。公開中の版を新しく読める人が増えるなら、書く前にその版の秘密情報を調べ、見つかれば断る。
+ * 公開ノートにするなら、以前全員に見せた版も履歴からまた読めるようになるので、一緒に調べる。
  * 調べるのは、書いてよい人が読める人を増やすときだけにする（調べるのは 1 つずつなので、長い本文では、ほかの人の公開を待たせる）。
  * 増えるかは行をロックして初めて決まり、ロックしたまま調べると長く止めるので、いったん書かずに抜けて調べ、もう一度決める。
  * 版の本文は変わらず、decide は expected の公開中の版と違えば断るので、調べた版でないものを見せることはない
  */
 async function changeCheckingSecrets(
-  deps: Pick<NoteDeps, 'secrets'> & {
-    notes: Pick<NoteRepository, 'changeAccess' | 'findRevision'>;
+  deps: Pick<NoteDeps, 'secrets' | 'clock'> & {
+    notes: Pick<NoteRepository, 'changeAccess' | 'findRevision' | 'listRevisions'>;
   },
   viewer: Viewer,
   id: string,
@@ -1257,7 +1282,8 @@ async function changeCheckingSecrets(
   decide: (current: NoteForUpdate | null) => PlainAccessDecision,
 ): Promise<Decided<PlainAccessDecision> | SecretsRefusal> {
   const { publishedRevision, confirmSecrets } = expected;
-  let unchecked = viewer.kind === 'token' || !confirmSecrets;
+  let unchecked = needsClean(viewer, confirmSecrets);
+  let opens = false;
   for (;;) {
     const { decision, draft } = await deps.notes.changeAccess(id, (current): NoteAccessDecision => {
       const decided = decide(current);
@@ -1266,6 +1292,7 @@ async function changeCheckingSecrets(
         current !== null &&
         decided.kind === 'write' &&
         widens(current, decided.change);
+      if (stops) opens = decided.change.visibility === 'public';
       return stops ? { kind: 'secrets' } : decided;
     });
     if (decision.kind !== 'secrets') return { decision, draft };
@@ -1273,10 +1300,11 @@ async function changeCheckingSecrets(
       publishedRevision === null
         ? null
         : await deps.notes.findRevision(id, publishedRevision, 'all');
-    const secrets =
+    const shown =
       revision === null
         ? { findings: [], complete: false }
-        : await deps.secrets.scan(revision.body);
+        : await scanContent(deps.secrets, revision);
+    const secrets = opens ? await scanSharedRevisions(deps, id, shown, publishedRevision) : shown;
     const refused = secretsRefusal(viewer, secrets, confirmSecrets);
     if (refused !== null) return refused;
     unchecked = false;
@@ -1913,7 +1941,7 @@ export async function countOwnNotes(
   return { ...counts, tags: sortTagCounts(tags) };
 }
 
-/** 本文の断片を一覧に出してよいか。秘密情報のおそれがあるか調べきれなければ出さない（下書きの secrets と同じ検査） */
+/** 本文の断片を一覧に出してよいか。秘密情報のおそれがあるか調べきれなければ出さない */
 async function showsBody(
   deps: Pick<NoteDeps, 'secrets'>,
   draft: Pick<NoteDraft, 'body'>,

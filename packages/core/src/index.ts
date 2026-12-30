@@ -47,6 +47,7 @@ export * from './usecases/changes.js';
 export * from './usecases/comments.js';
 export * from './usecases/common-ground.js';
 export * from './usecases/connections.js';
+export { type ContentScan, scanContent } from './usecases/content-secrets.js';
 export { currentSso, type SsoSettingsDeps, usesSso } from './usecases/current-sso.js';
 export * from './usecases/embeddings.js';
 export * from './usecases/events.js';

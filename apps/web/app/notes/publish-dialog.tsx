@@ -5,7 +5,15 @@ import { visibility as noteVisibility } from '@knowledge/contract';
 import { isDefinedError, safe } from '@orpc/client';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Button } from '../../components/ui/button';
 import {
   Dialog,
@@ -422,6 +430,12 @@ function Confirming({
   // 開いたあとに、画面の内容が変わった（AI エージェントの書き込み、最新の内容の読み込みなど）
   const stale = !confirms(state, confirmation);
   const secrets = stale ? null : secretsToConfirm(state);
+  // 確定を押して秘密情報で止められたら、警告へフォーカスを移す。押したボタンは「確認して…」に変わるので、残すと、キーを押したままか
+  // 続けて押したときに、読む前に確かめたことになる
+  const warning = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (state.secretsFound !== null) warning.current?.focus();
+  }, [state.secretsFound]);
   const base = useBase(plan.review === 'changes' ? note?.id : undefined, target, fire);
   const busy = sending === 'sending' || sending === 'checking';
   const ready = reviewReady(
@@ -456,6 +470,8 @@ function Confirming({
   function adoptTitle(title: string) {
     const draft = { ...session.draft, title };
     fire({ type: 'edited', draft });
+    // タイトルも秘密情報を調べるので、すぐ保存して、調べ直した警告を出す
+    fire({ type: 'saveNow' });
     onRefresh(draft);
   }
 
@@ -515,7 +531,7 @@ function Confirming({
           </div>
         )}
         {secrets !== null && (
-          <div role="alert" className={alert}>
+          <div ref={warning} role="alert" tabIndex={-1} className={alert}>
             <SecretWarning secrets={secrets} />
           </div>
         )}

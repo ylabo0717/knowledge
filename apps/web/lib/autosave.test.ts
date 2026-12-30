@@ -190,6 +190,8 @@ const existing = () =>
 const finding = {
   ruleId: 'github-pat',
   description: 'GitHub Personal Access Token',
+  place: 'body' as const,
+  revision: null,
   line: 2,
   excerpt: 'GITHUB_TOKEN=ghp_****',
 };
@@ -2600,13 +2602,13 @@ describe('確認で見せる秘密情報（secretsToConfirm）', () => {
     ]);
   });
 
-  it('題だけを変えて保存中に確定しても、本文の警告と確かめた印を保つ', () => {
+  it('題を変えて保存中に確定したら、前の題で見つけた警告では確かめた印を付けない（変えた題は調べていない）', () => {
     const scan = { findings: [finding], complete: true };
     for (const before of [withSecrets(scan), run(existing(), publish, secretsFound).state]) {
       const saving = run(before, edited('見出し', '本文'), save).state;
-      expect(secretsToConfirm(saving)).toEqual(scan);
+      expect(secretsToConfirm(saving)).toBeNull();
       expect(run(saving, publishConfirmingSecrets, saved(4)).saves).toEqual([
-        { kind: 'publish', id: 'n1', version: 4, target: unpublished, confirmSecrets: true },
+        { kind: 'publish', id: 'n1', version: 4, target: unpublished },
       ]);
     }
   });

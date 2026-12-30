@@ -2661,12 +2661,12 @@ describe('POST /notes/{id}/publish', () => {
     expect(await publishTo('private')).toMatchObject({
       status: 409,
       json: { code: 'PUBLISH_TARGET_CHANGED', data: { current: clean } },
-      scans: ['最初の本文'],
+      scans: ['手順', '最初の本文'],
     });
     expect(await publishTo('public')).toMatchObject({
       status: 200,
       json: { publishedRevision: 1, ...clean },
-      scans: ['最初の本文'],
+      scans: ['手順', '最初の本文'],
     });
   });
 
@@ -2677,6 +2677,8 @@ describe('POST /notes/{id}/publish', () => {
         {
           ruleId: 'github-pat',
           description: expect.any(String),
+          place: 'body',
+          revision: null,
           line: 2,
           excerpt: 'GITHUB_TOKEN=ghp_****',
         },
@@ -2786,6 +2788,58 @@ describe('POST /notes/{id}/publish', () => {
       expect(await hidden.json()).toMatchObject({ visibility: 'private' });
       const opened = await put(toPublic[0], cookie, { ...toPublic[1], confirmSecrets: true });
       expect(await opened.json()).toMatchObject({ visibility: 'public' });
+    });
+
+    it('題とタグでも見つけ、場所を分けて返す。値は伏せる', async () => {
+      const { patch, publish, token, id } = await withNote();
+      const secret = `token=${githubToken}`;
+      const saved = await patch(`/notes/${id}`, token, '0', { title: secret, tags: ['a', secret] });
+      const json = (await saved.json()) as { secrets: unknown };
+      expect(json.secrets).toMatchObject({
+        findings: [
+          { place: 'title', revision: null, line: 1, excerpt: 'token=ghp_****' },
+          { place: 'tags', revision: null, line: 1, excerpt: 'token=ghp_****' },
+        ],
+        complete: true,
+      });
+      expect(JSON.stringify(json.secrets)).not.toContain(githubToken);
+      const refused = await publish(`/notes/${id}`, token, '1');
+      expect(await refused.json()).toMatchObject({ code: 'SECRETS_REFUSED' });
+    });
+
+    it('題とタグを並べて初めて鍵の形に見えるものは、秘密情報にしない', async () => {
+      const { patch, token, id } = await withNote();
+      const saved = await patch(`/notes/${id}`, token, '0', {
+        title: 'API key:',
+        tags: ['terraform-2024-guide', 'api key =', 'f3a9c1e7-b2d84a6c'],
+      });
+      expect(await saved.json()).toMatchObject({ secrets: { findings: [], complete: true } });
+    });
+
+    it('全員に見せた版の秘密情報は、いまの内容から消しても、公開範囲を公開に戻すときに確かめてもらう', async () => {
+      const { app, publish, patch, alice, id } = await withNote();
+      const cookie = await alice.session();
+      await patch(`/notes/${id}`, cookie, '0', { markdown: secretBody });
+      const leaked = await publish(`/notes/${id}`, cookie, '1', { confirmSecrets: true });
+      const { publishedRevision: old } = (await leaked.json()) as { publishedRevision: number };
+      await patch(`/notes/${id}`, cookie, '1', { markdown: '接続の設定' });
+      const cleaned = await publish(`/notes/${id}`, cookie, '2');
+      const { publishedRevision } = (await cleaned.json()) as { publishedRevision: number };
+      const change = (body: object) =>
+        app.request(`/api/v1/notes/${id}/visibility`, {
+          method: 'PUT',
+          headers: { ...credential(cookie), 'content-type': 'application/json' },
+          body: JSON.stringify({ publishedRevision, ...body }),
+        });
+      // 指定した人は以前の版を読めないので、止めない
+      expect((await change({ visibility: 'restricted' })).status).toBe(200);
+      const stopped = await change({ visibility: 'public' });
+      expect(stopped.status).toBe(422);
+      expect(await stopped.json()).toMatchObject({
+        code: 'SECRETS_FOUND',
+        data: { secrets: { findings: [{ ...found.findings[0], revision: old }], complete: true } },
+      });
+      expect((await change({ visibility: 'public', confirmSecrets: true })).status).toBe(200);
     });
   });
 

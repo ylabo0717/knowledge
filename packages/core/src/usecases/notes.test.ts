@@ -36,7 +36,6 @@ import type {
   NotePublishDecision,
   NoteUpdateDecision,
   OpenSessionEntry,
-  SecretFinding,
   SecretScan,
   SessionClosing,
   TagCountQuery,
@@ -59,6 +58,7 @@ import {
   twoPeople,
 } from '../verification/revision-session/model.js';
 import { publishTargetSpec } from '../verification/revision-session/publish-target.js';
+import type { ContentSecret } from './content-secrets.js';
 import {
   addCoEditor,
   addReader,
@@ -193,7 +193,9 @@ const person = (handle: string): NoteOwner => ({
 /** 最後まで調べて、何も見つからなかった検査の結果 */
 const clean: SecretScan = { findings: [], complete: true };
 
-const secretFinding = (over: Partial<SecretFinding> = {}): SecretFinding => ({
+const secretFinding = (over: Partial<ContentSecret> = {}): ContentSecret => ({
+  place: 'body',
+  revision: null,
   ruleId: 'test-secret',
   description: 'テスト用の秘密情報',
   line: 1,
@@ -1847,7 +1849,10 @@ describe('publishNote', () => {
     const s = setup();
     if (row !== null) {
       s.lockedRows.set('n-1', row);
-      s.drafts.set('n-1', draft({ version: row.version, body: row.body }));
+      s.drafts.set(
+        'n-1',
+        draft({ version: row.version, body: row.body, visibility: row.visibility }),
+      );
     }
     const seen = {
       visibility: row?.visibility ?? 'public',
@@ -2505,6 +2510,40 @@ describe('publishNote', () => {
     });
   });
 
+  describe('公開と一緒に公開ノートにするとき', () => {
+    const audience = { visibility: 'public' as const };
+
+    it('下書きを読んだあとに公開ノートでなくなっていれば、以前の版を調べていないので、公開先から確かめ直してもらう', async () => {
+      const { deps, seen, drafts, onlyPublication } = withLocked(
+        locked({ session, visibility: 'private' }),
+      );
+      drafts.set('n-1', draft({ version: 3, visibility: 'public' }));
+      const result = await publishNote(deps, human, 'n-1', 3, { ...seen, audience });
+      expect(result.kind).toBe('target_changed');
+      expect(onlyPublication().kind).toBe('target_changed');
+    });
+
+    it('以前の版を調べるのは、断るかを決めるときだけ。変えられない共同編集者と、もう確かめた人では読まない', async () => {
+      for (const { viewer, confirmSecrets, reads } of [
+        { viewer: human, confirmSecrets: false, reads: 1 },
+        { viewer: human, confirmSecrets: true, reads: 0 },
+        { viewer: agent, confirmSecrets: true, reads: 1 },
+        { viewer: { ...human, userId: 'u-dave' }, confirmSecrets: false, reads: 0 },
+      ]) {
+        const { deps, seen } = withLocked(
+          locked({ session, visibility: 'restricted', coEditors: [person('dave')] }),
+        );
+        let listed = 0;
+        deps.notes.listRevisions = async () => {
+          listed++;
+          return [];
+        };
+        await publishNote(deps, viewer, 'n-1', 3, { ...seen, audience, confirmSecrets });
+        expect(listed).toBe(reads);
+      }
+    });
+  });
+
   describe('本文が長すぎて秘密情報を調べきれなかったとき', () => {
     const tooLong = () =>
       withLocked(
@@ -2768,6 +2807,7 @@ describe('publishNote', () => {
   });
 
   describe('返す下書きに付ける、秘密情報の検査の結果', () => {
+    const { title } = draft();
     it('公開の判定で調べた本文をそのまま返すなら、その結果を付け、調べ直さない', async () => {
       const body = '前の本文\n追記';
       const shown = {
@@ -2794,7 +2834,7 @@ describe('publishNote', () => {
           kind,
           secrets: clean,
         });
-        expect(scans).toEqual([body]);
+        expect(scans).toEqual([title, body]);
       }
     });
 
@@ -2813,21 +2853,21 @@ describe('publishNote', () => {
         const { deps, seen, scans } = withLocked(locked({ body, session }));
         const result = await publishNote(deps, human, 'n-1', 3, { ...seen, confirmSecrets: true });
         expect(result).toMatchObject({ kind: 'published', secrets });
-        expect(scans).toEqual([body]);
+        expect(scans).toEqual([title, body]);
       }
     });
 
-    it('見ていた下書きが古ければ、返すいまの下書きの本文だけを調べて付ける', async () => {
+    it('見ていた下書きが古ければ、返すいまの下書きだけを調べて付ける', async () => {
       const body = 'ほかの画面の追記 SECRET';
       const { deps, seen, scans } = withLocked(locked({ version: 4, body, session }));
       expect(await publishNote(deps, human, 'n-1', 3, seen)).toMatchObject({
         kind: 'conflict',
         secrets: { findings: [secretFinding({ excerpt: body })], complete: true },
       });
-      expect(scans).toEqual([body]);
+      expect(scans).toEqual([title, body]);
     });
 
-    it('調べたあとに下書きが書き換わっていれば、調べた結果を使わず、返すいまの下書きの本文を調べ直して付ける', async () => {
+    it('調べたあとに下書きが書き換わっていれば、調べた結果を使わず、返すいまの下書きを調べ直して付ける', async () => {
       const latest = 'ほかの画面の追記 SECRET';
       const { deps, seen, drafts, scans } = withLocked(locked({ version: 4, body: latest }));
       // 判定のために読むときは、まだ書き換わる前
@@ -2837,7 +2877,7 @@ describe('publishNote', () => {
         current: drafts.get('n-1'),
         secrets: { findings: [secretFinding({ excerpt: latest })], complete: true },
       });
-      expect(scans).toEqual(['見ていた本文', latest]);
+      expect(scans).toEqual([title, '見ていた本文', title, latest]);
     });
 
     it('検査に失敗したら、確かめたと言っても公開しない', async () => {

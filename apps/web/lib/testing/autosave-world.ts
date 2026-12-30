@@ -203,7 +203,18 @@ const secretsIn = (content: Content): NoteDraft['secrets'] => {
   const found = markdown === '甲' || markdown === '己';
   return {
     complete: true,
-    findings: found ? [{ ruleId: 'test', description: '', line: 1, excerpt: markdown }] : [],
+    findings: found
+      ? [
+          {
+            ruleId: 'test',
+            description: '',
+            place: 'body',
+            revision: null,
+            line: 1,
+            excerpt: markdown,
+          },
+        ]
+      : [],
   };
 };
 
