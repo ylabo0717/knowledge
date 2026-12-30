@@ -16,6 +16,8 @@ Only you can see your bookmarks. The author won't receive a notification. You ca
 
 Select **Bookmarks** from the menu.
 
+A note disappears from your list if its sharing settings change and you lose access, or if it goes to the trash. It returns when you can read it again.
+
 ![Bookmarks page showing the search box and a bookmarked note](/manual/en/read-later-list.png)
 
 1. Search only the notes you bookmarked. To filter by author, search for a name and select the author.

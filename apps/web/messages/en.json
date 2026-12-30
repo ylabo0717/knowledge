@@ -606,7 +606,7 @@
     "license": " (<a>{name}</a>)"
   },
   "Bookmarks": {
-    "readableOnly": "Only bookmarks you can currently read are shown. If a note becomes private, it returns to the list when you can read it again.",
+    "readableOnly": "Only bookmarks you can currently read are shown. If you lose access to a note, it returns to the list when you can read it again.",
     "title": "Bookmarks",
     "search": "Search bookmarked notes",
     "searchGuide": "Searches all your bookmarked notes. You can switch to all notes on the results page.",
