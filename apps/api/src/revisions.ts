@@ -2,6 +2,7 @@ import type { revision as revisionSchema, revisionSummary } from '@knowledge/con
 import {
   getRevision,
   listRevisions,
+  previewMarkdown,
   type Revision,
   type RevisionSummary,
   restoreRevision,
@@ -64,7 +65,16 @@ export function revisionsRouter(deps: AppDeps) {
         );
         if (found === null) throw errors.NOT_FOUND();
         const output = toRevisionOutput(found.revision);
-        return found.diff === null ? output : { ...output, diff: found.diff };
+        // 引用の出典には、閲覧を許された版だけを、今の読者の権限で変換する。
+        const rendered =
+          input.render === 'html'
+            ? await previewMarkdown(deps, context.viewer, output.markdown)
+            : null;
+        return {
+          ...output,
+          ...(rendered?.kind === 'rendered' ? { html: rendered.html } : {}),
+          ...(found.diff === null ? {} : { diff: found.diff }),
+        };
       }),
     restore: os.revisions.restore
       .use(signedIn(deps))

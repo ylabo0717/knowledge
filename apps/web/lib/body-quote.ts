@@ -239,3 +239,50 @@ function scrollSideways(holder: Element, range: Range) {
   const start = range.getBoundingClientRect().left;
   if (start < left || start > right) area.scrollLeft += start - left - area.clientWidth / 3;
 }
+
+/** 引用した版の本文だけで節と列を照合する。前後が似ているだけの文には出典を補わない。 */
+export function quoteContext(body: Element, quote: QuoteText) {
+  const { text, runs } = readBodyText(body);
+  const at = findQuote(text, quote, quote.start !== undefined);
+  const unknown = { section: '', headers: [] };
+  if (at === null) return unknown;
+  const range = runs.filter(
+    (run) => run.start < at + quote.exact.length && run.start + run.length > at,
+  );
+  const first = range[0];
+  if (!first) return unknown;
+  const heading = [...body.querySelectorAll('h1,h2,h3,h4,h5,h6')].findLast((h) =>
+    Boolean(h.compareDocumentPosition(first.node) & Node.DOCUMENT_POSITION_FOLLOWING),
+  );
+  const section = heading && !heading.querySelector('del') ? readBodyText(heading).text.trim() : '';
+  const plain = { section, headers: [] };
+  const row = elementOf(first.node).closest('tr');
+  const table = row?.closest('table');
+  const titles = table?.tHead?.rows;
+  // 結合セルや複数の見出し行では、セルの添字が列番号とは限らない。
+  if (
+    !row ||
+    !table ||
+    !titles ||
+    titles.length !== 1 ||
+    table.querySelector('[rowspan],[colspan]')
+  )
+    return plain;
+  const columns = titles[0]?.cells;
+  if (row.cells.length !== columns?.length) return plain;
+  const cells = new Set(range.map((run) => elementOf(run.node).closest('td')));
+  const headers: string[] = [];
+  const values: string[] = [];
+  for (const cell of cells) {
+    if (!cell || cell.parentElement !== row) return plain;
+    const title = columns[cell.cellIndex];
+    if (title?.tagName !== 'TH' || title.querySelector('del')) return plain;
+    const label = readBodyText(title).text.trim();
+    const value = readBodyText(cell).text;
+    if (!label || value.includes('\n')) return plain;
+    headers.push(label);
+    values.push(value);
+  }
+  // 数字の一部だけを選んだ場合、それをセル全体の値のように見せない。
+  return values.join('\n') === quote.exact ? { section, headers } : plain;
+}

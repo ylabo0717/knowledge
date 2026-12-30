@@ -4338,7 +4338,7 @@ export const contract = {
         path: '/notes/{id}/revisions/{number}',
         summary: '版の全文と差分',
         description:
-          '版の全文を返す。読める版と charsAdded・charsRemoved は一覧（GET /notes/{id}/revisions）と同じで、ほかの人が見せていない版を読むと、ない版と同じく 404。diff に版の番号を付けると、その版からこの版への行ごとの差分と、その版の題とタグを diff に添える。比べる版も一覧に並ぶ版に限り、ほかの人がこの版の 1 つ前の版と比べるときは、一覧で 1 つ前に並ぶ版の番号を付ける。差分は変わった行の数が最も少なくなるように探すが、長い本文が大きく違うと探すのをやめ、変わった範囲をすべて消してすべて足したものとして返す。比べる版がないか読めなければ 404。閲覧としては記録しない',
+          '版の全文を返す。render=html を指定すると、変換できた場合は無害化した HTML も添える。読める版と charsAdded・charsRemoved は一覧（GET /notes/{id}/revisions）と同じで、ほかの人が見せていない版を読むと、ない版と同じく 404。diff に版の番号を付けると、その版からこの版への行ごとの差分と、その版の題とタグを diff に添える。比べる版も一覧に並ぶ版に限り、ほかの人がこの版の 1 つ前の版と比べるときは、一覧で 1 つ前に並ぶ版の番号を付ける。差分は変わった行の数が最も少なくなるように探すが、長い本文が大きく違うと探すのをやめ、変わった範囲をすべて消してすべて足したものとして返す。比べる版がないか読めなければ 404。閲覧としては記録しない',
         tags: ['revisions'],
       })
       .errors({
@@ -4350,12 +4350,14 @@ export const contract = {
         z.object({
           id: z.string(),
           number: revisionNumber,
+          render: z.literal('html').optional(),
           /** 比べる版の番号 */
           diff: revisionNumber.optional(),
         }),
       )
       .output(
         revision.extend({
+          html: z.string().optional(),
           /** diff を付けたときだけ。比べる版からこの版への差分 */
           diff: z
             .object({

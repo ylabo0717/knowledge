@@ -8,7 +8,7 @@ import { vi } from 'vitest';
 import { jaErrorText, WithMessages, wordsIn } from '../../i18n/testing';
 import type { CommentQuote } from '../../lib/body-quote';
 import { type CommentCreate, commentSender } from '../../lib/comment-sender';
-import { CommentQuotation, QuotedText } from './[id]/quote-comment';
+import { CommentQuotation, QuotedText, QuoteSources } from './[id]/quote-comment';
 
 const common = { exact: '旧100円 新200円', prefix: '', suffix: '', revision: 1 };
 const styles: { name: string; strikes?: CommentQuote['strikes']; html: string }[] = [
@@ -87,16 +87,16 @@ oracleProperty({
   ],
 });
 
-const list = vi.hoisted(() => vi.fn());
-vi.mock('../../lib/api', () => ({ browserApi: { revisions: { list } } }));
+const getRevision = vi.hoisted(() => vi.fn());
+vi.mock('../../lib/api', () => ({ browserApi: { revisions: { get: getRevision } } }));
 oracleProperty({
   id: 'quote-navigation',
   owns: ['app/notes/[id]/quote-comment.tsx#CommentQuotation'],
   law: {
     statement:
-      '同じ版なら二つ目の単価へ移る。位置が確かめられない場合は、引用元の版を読める人だけにリンクを出す。',
+      '同じ版なら二つ目の単価へ移る。位置を特定できるかにかかわらず、引用元の版を読める人だけにリンクを出す。',
     authority: 'GitHub #352 Q01・Q02 と web-comments-quote の引用元リンク',
-    limits: '候補は同文二つ。版への権限は一覧の応答で与え、ブラウザーの描画位置は含めない。',
+    limits: '候補は同文二つ。版への権限は全文の応答で与え、ブラウザーの描画位置は含めない。',
   },
   histories: ['同版', '改訂', '版不明', '本文なし'].flatMap((page) =>
     [true, false].map((read) => ({ page, read })),
@@ -104,12 +104,14 @@ oracleProperty({
   label: ({ page, read }) => page + (read ? '・許可' : '・非公開'),
   model: ({ page, read }) => ({
     移動先: page === '同版' ? 'B百円' : null,
-    リンク: page !== '同版' && read,
+    リンク: read,
     引用: '百円',
     案内: page !== '同版',
   }),
   driver: async ({ page, read }, observe) => {
-    list.mockResolvedValue({ revisions: read ? [{ number: 1 }] : [] });
+    if (read) getRevision.mockResolvedValue({ number: 1 });
+    else getRevision.mockRejectedValue(new Error('NOT_FOUND'));
+    const quote = { exact: '百円', prefix: 'B', suffix: '', start: 5, revision: 1 };
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.stubGlobal('scrollBy', () => {});
     const rect = Range.prototype.getBoundingClientRect;
@@ -129,10 +131,9 @@ oracleProperty({
                   <p>B百円</p>
                 </div>
               )}
-              <CommentQuotation
-                noteId="n1"
-                quote={{ exact: '百円', prefix: 'B', suffix: '', start: 5, revision: 1 }}
-              />
+              <QuoteSources noteId="n1" comments={[{ deleted: false, quote }]}>
+                <CommentQuotation noteId="n1" quote={quote} />
+              </QuoteSources>
             </main>
           </WithMessages>,
         ),
@@ -163,6 +164,158 @@ oracleProperty({
       law: '位置と版',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: { ...(o.value as object), リンク: true } })),
+    },
+  ],
+});
+
+const table =
+  '<h2>一括</h2>\n<table><thead><tr><th>案</th>\n<th>単価</th>\n<th>数量</th></tr></thead>\n<tbody><tr><td>A</td>\n<td>123</td>\n<td>45</td></tr></tbody></table>';
+oracleProperty({
+  id: 'quote-source',
+  owns: [
+    'app/notes/[id]/quote-comment.tsx#QuoteSources',
+    'app/notes/[id]/quote-comment.tsx#QuotedRow',
+    'app/notes/[id]/quote-comment.tsx#CommentQuotation',
+  ],
+  law: {
+    statement:
+      '改訂後も引用時の見出しを添える。引用元を読めなければ列も節も版へのリンクも出さず、前の一覧の応答を引き継がない。',
+    authority: 'GitHub #352 Q03〜05 と GET /notes/{id}/revisions/{number}',
+    limits:
+      '同じ版への二つの引用と、別の版への引用。改訂で単価と数量が入れ替わり、引用時の版の取得が成功、失敗または遅れて届く。',
+  },
+  histories: [
+    '許可',
+    '拒否',
+    '変換不可',
+    '遅れて拒否',
+    '遅れて許可',
+    '再読込で拒否',
+    '別の版だけ拒否',
+  ].flatMap((result) => ['なし', '一部', '全体', '旧形式'].map((strike) => ({ result, strike }))),
+  label: ({ result, strike }) => `${result}・${strike}`,
+  model: ({ result, strike }) => {
+    const show = ['許可', '遅れて拒否', '別の版だけ拒否'].includes(result);
+    const reload = ['遅れて拒否', '遅れて許可', '再読込で拒否'].includes(result);
+    const versions = result === '別の版だけ拒否' ? [2, 1] : reload ? [1, 1] : [1];
+    return {
+      取得: versions.map((number) => ({ id: 'n1', number, render: 'html' })),
+      中止: versions.map((_, index) => reload && index === 0),
+      全列: show,
+      節: show ? '一括' : null,
+      リンク: show || result === '変換不可' ? '/notes/n1/revisions/1?view=full' : null,
+      引用: show ? ['案 A', '単価 123', '数量 45'] : [],
+      元の文: show ? null : 'A\n123\n45',
+      取消:
+        strike === 'なし' || strike === '旧形式'
+          ? []
+          : strike === '一部'
+            ? ['2']
+            : show
+              ? ['A', '123', '45']
+              : ['A\n123\n45'],
+    };
+  },
+  driver: async ({ result, strike }, observe) => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const holder = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(holder);
+    const quote: CommentQuote = {
+      revision: 1,
+      exact: 'A\n123\n45',
+      prefix: '数量\n',
+      suffix: '',
+      strikes:
+        strike === '旧形式'
+          ? undefined
+          : strike === 'なし'
+            ? []
+            : strike === '一部'
+              ? [[3, 4]]
+              : [[0, 8]],
+    };
+    const other = { deleted: false as const, quote: { ...quote, revision: 2 } };
+    const render = (older = false) =>
+      act(async () =>
+        root.render(
+          <WithMessages>
+            <main data-note-revision="2">
+              <div className="note-body" data-heading-links>
+                <h2>分納</h2>
+                <p>A 123 45</p>
+              </div>
+              <QuoteSources
+                noteId="n1"
+                comments={[
+                  ...(result === '別の版だけ拒否' ? [other] : []),
+                  { deleted: true },
+                  { deleted: false, quote: null },
+                  { deleted: false, quote },
+                  { deleted: false, quote: { ...quote } },
+                  ...(older ? [other] : []),
+                ]}
+              >
+                <CommentQuotation noteId="n1" quote={quote} />
+              </QuoteSources>
+            </main>
+          </WithMessages>,
+        ),
+      );
+    const response = { number: 1, html: table };
+    let finish = () => {};
+    let actual: unknown;
+    getRevision.mockReset();
+    try {
+      if (result.startsWith('遅れて')) {
+        getRevision.mockImplementationOnce(
+          () =>
+            new Promise((resolve, reject) => {
+              finish = () =>
+                result === '遅れて許可' ? resolve(response) : reject(new Error('NOT_FOUND'));
+            }),
+        );
+        await render(true);
+      }
+      if (result === '再読込で拒否') {
+        getRevision.mockResolvedValueOnce(response);
+        await render();
+      }
+      if (result === '別の版だけ拒否') getRevision.mockRejectedValueOnce(new Error('NOT_FOUND'));
+      if (['許可', '遅れて拒否', '別の版だけ拒否'].includes(result))
+        getRevision.mockResolvedValue(response);
+      else if (result === '変換不可') getRevision.mockResolvedValue({ number: 1 });
+      else getRevision.mockRejectedValue(new Error('NOT_FOUND'));
+      await render();
+      await act(async () => finish());
+      const content = holder.querySelector('button > span:last-child');
+      const rows = [...holder.querySelectorAll('button > span:last-child > span')];
+      actual = {
+        取得: getRevision.mock.calls.map(([input]) => input),
+        中止: getRevision.mock.calls.map(([, options]) => options?.signal?.aborted),
+        全列: !content?.classList.contains('line-clamp-3'),
+        節: holder.querySelector('[role=status] span')?.textContent ?? null,
+        リンク: holder.querySelector('a')?.getAttribute('href') ?? null,
+        引用: rows.map((el) => el.textContent),
+        元の文: rows.length ? null : content?.textContent,
+        取消: [...holder.querySelectorAll('del')].map((el) => el.textContent),
+      };
+    } catch (e) {
+      actual = { 例外: String(e) };
+    } finally {
+      await act(async () => root.unmount());
+      holder.remove();
+      vi.unstubAllGlobals();
+    }
+    observe('出典', actual);
+  },
+  check: (_, trace, model) => differs('出典', '元の列と閲覧権限', trace[0]?.value, model) ?? pass,
+  calibrations: [
+    {
+      name: '現在の節を表示',
+      history: { enumerated: '許可・一部' },
+      law: '元の列と閲覧権限',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), 節: '分納' } })),
     },
   ],
 });

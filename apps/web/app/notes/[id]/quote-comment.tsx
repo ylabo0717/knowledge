@@ -18,7 +18,7 @@ import {
 import { Button } from '../../../components/ui/button';
 import { CommentIcon } from '../../../components/ui/icons';
 import { browserApi } from '../../../lib/api';
-import { type CommentQuote, passageIn, showQuote } from '../../../lib/body-quote';
+import { type CommentQuote, passageIn, quoteContext, showQuote } from '../../../lib/body-quote';
 import { COMMENTS_ID } from '../../../lib/note-sections';
 import { revisionTextPath } from '../../../lib/section-link';
 import { placeBesideSelection, visibleArea } from '../../../lib/selection-place';
@@ -186,29 +186,89 @@ export function QuotedText({ quote }: { quote: CommentQuote }) {
   );
 }
 
-/**
- * コメントが引用した本文の文。押すと、いまの本文の同じ文へ移って少しの間だけ塗る。
- * いまの本文で位置を特定できなければ、そのことと、選んだときの版の全文へのリンク（読む人がその版を読めるときだけ）を出す
- */
+type Source = ReturnType<typeof quoteContext>;
+const Sources = createContext(new Map<CommentQuote, Source>());
+
+/** 一覧と同じ人の権限で、同じ版は一度だけ読む。一覧を読み直したら前の版の情報を持ち越さない。 */
+export function QuoteSources({
+  noteId,
+  comments,
+  children,
+}: {
+  noteId: string;
+  comments: readonly ({ deleted: true } | { deleted: false; quote: CommentQuote | null })[];
+  children: ReactNode;
+}) {
+  const [loaded, setLoaded] = useState(new Map<CommentQuote, Source>());
+  useLayoutEffect(() => {
+    // 戻る操作で同じ一覧が再表示されても、権限を確かめ直してから出典を出す。
+    setLoaded(new Map());
+
+    const stop = new AbortController();
+    const { signal } = stop;
+    async function load() {
+      const sources = new Map<CommentQuote, Source>();
+      // 履歴の長いノートでも変換を一斉に要求せず、取得した本文は照合後に手放す。
+      const groups = new Map<number, CommentQuote[]>();
+      for (const comment of comments) {
+        if (comment.deleted || !comment.quote) continue;
+        const { quote } = comment;
+        const group = groups.get(quote.revision) ?? [];
+        group.push(quote);
+        groups.set(quote.revision, group);
+      }
+      for (const [number, group] of groups) {
+        try {
+          const revision = await browserApi.revisions.get(
+            { id: noteId, number, render: 'html' },
+            { signal },
+          );
+          if (signal.aborted) return;
+          const body = revision.html
+            ? new DOMParser().parseFromString(revision.html, 'text/html').body
+            : null;
+          for (const quote of group)
+            sources.set(quote, body ? quoteContext(body, quote) : { section: '', headers: [] });
+          setLoaded(new Map(sources));
+        } catch {
+          // 版を読めると確かめられなければ、引用した文字だけを残す。
+          if (signal.aborted) return;
+        }
+      }
+    }
+    void load();
+    return () => stop.abort();
+  }, [comments, noteId]);
+  return <Sources value={loaded}>{children}</Sources>;
+}
+
+/** 元の引用をセルごとに分けても、取り消した数字が復活しないようにする。 */
+function QuotedRow({ quote, headers }: { quote: CommentQuote; headers: string[] }) {
+  let start = 0;
+  return quote.exact.split('\n').map((exact, index) => {
+    const from = start;
+    const end = from + exact.length;
+    start = end + 1;
+    const strikes = quote.strikes?.flatMap(([a, b]): [number, number][] =>
+      a < end && b > from ? [[Math.max(a, from) - from, Math.min(b, end) - from]] : [],
+    );
+    return (
+      <span key={from} className="block">
+        {headers[index]} <QuotedText quote={{ ...quote, exact, strikes }} />
+      </span>
+    );
+  });
+}
+
+/** 引用元の版の案内とは別に、引用した文を押したらいまの本文の同じ文へ移る。 */
 export function CommentQuotation({ noteId, quote }: { noteId: string; quote: CommentQuote }) {
   const t = useTranslations('Comments');
+  const source = use(Sources).get(quote);
   const [missing, setMissing] = useState(false);
-  const [readable, setReadable] = useState(false);
-
-  const show = async (button: HTMLElement) => {
+  const show = (button: HTMLElement) => {
     const body = bodyBeside(button);
     const revision = body?.closest('[data-note-revision]')?.getAttribute('data-note-revision');
-    if (body && showQuote(body, quote, revision === String(quote.revision))) {
-      setMissing(false);
-      return;
-    }
-    setMissing(true);
-    try {
-      const { revisions } = await browserApi.revisions.list({ id: noteId });
-      setReadable(revisions.some(({ number }) => number === quote.revision));
-    } catch {
-      // 読めるかが分からなければ、開けないかもしれないリンクは出さない
-    }
+    setMissing(!body || !showQuote(body, quote, revision === String(quote.revision)));
   };
 
   return (
@@ -218,18 +278,29 @@ export function CommentQuotation({ noteId, quote }: { noteId: string; quote: Com
           type="button"
           title={t('goToQuote')}
           className="block cursor-pointer border-0 bg-transparent p-0 text-start text-meta text-muted hover:text-fg"
-          onClick={(event) => void show(event.currentTarget)}
+          onClick={(event) => show(event.currentTarget)}
         >
           <span className="sr-only">{t('goToQuote')}: </span>
-          <span className={`wrap-anywhere whitespace-pre-wrap ${missing ? '' : 'line-clamp-3'}`}>
-            <QuotedText quote={quote} />
+          <span
+            className={`wrap-anywhere whitespace-pre-wrap ${missing || source?.headers.length ? '' : 'line-clamp-3'}`}
+          >
+            {source?.headers.length ? (
+              <QuotedRow quote={quote} headers={source.headers} />
+            ) : (
+              <QuotedText quote={quote} />
+            )}
           </span>
         </button>
       </blockquote>
       <p role="status" className="m-0 flex flex-wrap gap-x-3 text-meta text-muted empty:hidden">
         {missing && <span>{t('quoteMissing')}</span>}
-        {missing && readable && (
-          <Link href={revisionTextPath(noteId, quote.revision)} className={textLink}>
+        {source?.section && <span className="wrap-anywhere">{source.section}</span>}
+        {source && (
+          <Link
+            prefetch={false}
+            href={revisionTextPath(noteId, quote.revision)}
+            className={textLink}
+          >
             {t('quoteSource', { revision: quote.revision })}
           </Link>
         )}

@@ -4663,6 +4663,17 @@ describe('版の履歴と復元', () => {
         aiGenerated: false,
         markdown: '一行目',
       });
+      expect(
+        await (await request(`/notes/${id}/revisions/1?render=html`, bob)).json(),
+      ).toMatchObject({
+        number: 1,
+        html: expect.stringContaining('一行目'),
+      });
+      await expectProblem(
+        await request(`/notes/${id}/revisions/2?render=html`, bob),
+        404,
+        'NOT_FOUND',
+      );
       await expectProblem(await request(`/notes/${id}/revisions/2`, bob), 404, 'NOT_FOUND');
       await expectProblem(await request(`/notes/${id}/revisions/1?diff=3`, bob), 404, 'NOT_FOUND');
       await expectProblem(await request(`/notes/${id}/revisions/9`, token), 404, 'NOT_FOUND');
