@@ -395,8 +395,10 @@ export type RefusedText = 'tooLong' | 'tooManyTerms';
 
 /** API が断る言葉なら、そのわけ。断らなければ null。長さと語の数え方は API と同じ（契約の searchText と searchTerms） */
 export function refusedText(q: string, match: SearchMatch): RefusedText | null {
-  if (!searchText.safeParse(q).success) return 'tooLong';
-  return searchTerms(q, match).length > SEARCH_TERMS_MAX ? 'tooManyTerms' : null;
+  const text = searchText.safeParse(q);
+  if (!text.success) return 'tooLong';
+  // API と同じく、濁点が分かれた文字をまとめてから語の重複を除く。
+  return searchTerms(text.data, match).length > SEARCH_TERMS_MAX ? 'tooManyTerms' : null;
 }
 
 /** 検索の結果のページで、API を呼ぶ前に決めること。おすすめで使える条件は API と同じ（契約の hybridSearchable） */

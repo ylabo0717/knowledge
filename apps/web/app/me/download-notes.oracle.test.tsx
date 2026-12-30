@@ -21,7 +21,7 @@ vi.mock('../../lib/api', () => ({
 
 oracleProperty({
   id: 'filtered-export-selection',
-  owns: ['app/me/download-notes.tsx#DownloadForm'],
+  owns: ['app/me/download-notes.tsx#DownloadForm', 'lib/note-display.ts#refusedText'],
   law: {
     statement:
       '書き出しの条件を切り替えても、選択済みの原稿が一覧から消えず、改訂を検出した原稿だけは選び直す。',
@@ -42,6 +42,8 @@ oracleProperty({
     '削除',
     '上限',
     '超過',
+    '長すぎる',
+    '濁点',
   ].flatMap((change) => [false, true].map((clear) => ({ change, clear }))),
   label: ({ change, clear }) => change + (clear ? '解除' : '絞る'),
   model: ({ change, clear }) => {
@@ -56,8 +58,11 @@ oracleProperty({
     ];
     if (change === '上限') request[0] = 'a b c d e f g h';
     if (change === '超過') request[0] = 'a b c d e f g h i';
+    if (change === '長すぎる') request[0] = '長'.repeat(201);
+    if (change === '濁点') request[0] = 'a b c d e f g が か\u3099';
+    const more = !clear && (change === '同じ' || change === '失敗');
     const all = ['', '', 'all', 'partial', ''];
-    const requests = change === '超過' ? [all] : [all, [...request, '']];
+    const requests = change === '超過' || change === '長すぎる' ? [all] : [all, [...request, '']];
     if ((clear && change !== '超過') || change === '読み直す' || change === '削除')
       requests.push(all);
     else if (change === '同じ') requests.push([...request, 'next']);
@@ -68,10 +73,15 @@ oracleProperty({
       checked: !remove && change !== '改訂',
       extra: !remove && !clear && (empty || change === '失敗') ? '見積 (ID 末尾 a)' : null,
       missing,
-      issue: missing || (!clear && (change === '失敗' || change === '超過')),
-      refused: !clear && change === '超過',
+      issue: missing || more || (!clear && (change === '長すぎる' || change === '超過')),
+      long: !clear && change === '長すぎる',
+      refused: more || (!clear && change === '超過'),
       noMatch: !clear && empty,
-      search: missing || clear || change === '読み直す' ? '' : request[0],
+      search: more
+        ? 'a b c d e f g h i'
+        : missing || clear || change === '読み直す'
+          ? ''
+          : request[0],
       intermediate: !clear && change === '同じ',
       label: true,
     };
@@ -131,7 +141,7 @@ oracleProperty({
       const label = labels.every((name) =>
         document.querySelector('form[aria-label]')?.textContent.includes(name),
       );
-      if (change === '上限') {
+      async function tooMany() {
         await act(async () => {
           const input = document.querySelector<HTMLInputElement>('input[name=q]');
           if (!input?.form) throw new Error('検索欄がない');
@@ -139,12 +149,15 @@ oracleProperty({
           input.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         });
       }
+      if (change === '上限') await tooMany();
       await act(async () => {
         const form = document.querySelector<HTMLFormElement>('form[aria-label="絞り込む"]');
         const input = form?.elements.namedItem('q');
         if (!form || !(input instanceof HTMLInputElement)) throw new Error('条件を設定できない');
         if (change !== 'タグのみ' && change !== '公開状況のみ') input.value = '離島';
         if (change === '上限') input.value = 'a b c d e f g h';
+        if (change === '長すぎる') input.value = '長'.repeat(201);
+        if (change === '濁点') input.value = 'a b c d e f g が か\u3099';
         if (change === '超過') input.value = 'a b c d e f g h i';
         const tag = form.elements.namedItem('tag');
         const state = form.elements.namedItem('state');
@@ -155,6 +168,8 @@ oracleProperty({
         if (form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
           throw new Error('フォームが送られた');
       });
+      if (!clear && (change === '同じ' || change === '失敗' || change === '読み直す'))
+        await tooMany();
       let intermediate = false;
       if (clear && change === '超過') {
         await click('label', 'すべてのノート');
@@ -180,6 +195,7 @@ oracleProperty({
         missing:
           document.body.textContent.includes('一覧で見つからなかった 1 件') &&
           document.body.textContent.includes('ノートはまだありません。'),
+        long: document.body.textContent.includes('検索できるのは 200 文字までです。'),
         refused: document.body.textContent.includes('検索する語を 8 語以内に減らしてください。'),
         intermediate,
         requests,

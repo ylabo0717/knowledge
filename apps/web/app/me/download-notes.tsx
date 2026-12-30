@@ -5,7 +5,6 @@ import {
   OWN_EXPORT_SELECTION_MAX,
   SEARCH_QUERY_MAX_LENGTH,
   SEARCH_TERMS_MAX,
-  searchTerms,
 } from '@knowledge/contract';
 import { safe } from '@orpc/client';
 import { useTranslations } from 'next-intl';
@@ -40,6 +39,7 @@ import {
   resolvePreview,
   type SelectionPreview,
 } from '../../lib/export-selection';
+import { refusedText } from '../../lib/note-display';
 import { ownNoteLabels } from '../../lib/own-notes';
 import { DEFAULT_TEXT_MATCH } from '../../lib/text-search';
 import { useNoteWords } from '../../lib/use-note-words';
@@ -107,6 +107,7 @@ function DownloadForm({
 }) {
   const t = useTranslations('DownloadNotes');
   const labels = useTranslations('OwnNotes');
+  const search = useTranslations('Search');
   const words = useNoteWords();
   const errorMessage = useApiErrorMessage();
   const [mode, setMode] = useState<ExportScope>('all');
@@ -142,19 +143,21 @@ function DownloadForm({
 
   async function load(action: 'more' | 'reload' | typeof filters = 'more') {
     if (loading || (action === 'more' && cursor === null)) return;
-    if (
-      typeof action !== 'string' &&
-      action.q &&
-      searchTerms(action.q, DEFAULT_TEXT_MATCH).length > SEARCH_TERMS_MAX
-    ) {
-      setFilterError(t('reduce', { count: SEARCH_TERMS_MAX }));
-      return;
-    }
-    setFilterError(undefined);
     // 選び直しでは絞り込みを外す。条件に合わないだけの原稿を削除済みとみなさない。
     const restart = action === 'reload';
     const query = action === 'more' ? filters : action === 'reload' ? allNotes : action;
     if (typeof action !== 'string') {
+      const reason = action.q && refusedText(action.q, DEFAULT_TEXT_MATCH);
+      if (reason) {
+        setFilterError(
+          reason === 'tooLong'
+            ? search('tooLong', { max: SEARCH_QUERY_MAX_LENGTH })
+            : t('reduce', { count: SEARCH_TERMS_MAX }),
+        );
+        return;
+      }
+      // 前の条件で続きや再試行を読み込む間は、まだ送っていない欄のエラーを残す。
+      setFilterError(undefined);
       setFilters(query);
       setNotes(new Map());
       setCursor(undefined);
@@ -181,6 +184,7 @@ function DownloadForm({
     const { missing } = result.data;
     if (restart) {
       setReset((n) => n + 1);
+      setFilterError(undefined);
       setFilters(allNotes);
       setUnseen(missingSelections(missing, selected, chosen));
       onReload();
@@ -252,6 +256,7 @@ function DownloadForm({
                 );
               }}
             >
+              {/* 条件を外した後も、押したボタンに焦点が残るように入力欄だけを作り直す。 */}
               <Fragment key={reset}>
                 <Field>
                   <FieldLabel>{t('query')}</FieldLabel>

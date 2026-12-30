@@ -478,3 +478,18 @@ it('本文を確認できなかったら条件を外して読み直し、条件�
     ['version', '0'],
   ]);
 });
+
+it('濁点を別に入力した同じ語は1語として数え、9語の案内は続きを読んでも残す', async () => {
+  const q = 'a b c d e f g が か\u3099';
+  list
+    .mockResolvedValueOnce({ notes: [note('a', '見積')], nextCursor: null })
+    .mockResolvedValueOnce({ notes: [note('a', '見積')], nextCursor: 'next' })
+    .mockResolvedValueOnce({ notes: [], nextCursor: null });
+  await choose('ノートを選ぶ');
+  await filter(q);
+  expect(list).toHaveBeenCalledTimes(2);
+  await filter('a b c d e f g h i');
+  await press('続きを表示');
+  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ q, cursor: 'next' }));
+  expect(document.body.textContent).toContain('検索する語を 8 語以内に減らしてください。');
+});
