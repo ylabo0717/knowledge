@@ -504,12 +504,23 @@ const firstOf = (found: readonly BodyRange[]) =>
   found.length === 0 ? 0 : Math.min(...found.map(({ start }) => start));
 
 /**
+ * 抜粋を作るために、一致の前と後ろで記号を外す長さの上限。記号ばかりが続く本文で、結果の 1 件ごとに本文全体を読み直さないようにする。
+ * これより離れたところにしか文字がなければ、その側の文字は抜粋に入れない
+ */
+const STRIP_REACH_MAX = 50_000;
+
+/**
  * 本文の、最初の一致を含む行の中だけで作る抜粋（excerptAt と同じ切り出し）。節ごとの抜粋を並べるとき、となりの節の文と重ねないようにする
  */
 export function lineExcerptAt(body: string, found: readonly BodyRange[], markup: Markup): string {
   const at = firstOf(found);
-  const line = plainRange(body, lineAround(body, at), at, found, markup);
-  return cutAround(line.text, line.at);
+  const line = lineAround(body, at);
+  const near = {
+    start: Math.max(line.start, flagStart(body, Math.max(0, at - STRIP_REACH_MAX))),
+    end: Math.min(line.end, at + STRIP_REACH_MAX),
+  };
+  const plain = plainRange(body, near, at, found, markup);
+  return cutAround(plain.text, plain.at);
 }
 
 /** 抜粋の片側に要る、つめた文字の数。切ったと分かるための分も含む（cutAround が読む長さ） */
@@ -517,11 +528,11 @@ const EXCERPT_REACH = EXCERPT_LENGTH + 2;
 
 /**
  * 本文（Markdown の原文）の、画面に出る文字で一致したところ（found）のうち、最初の一致のまわりの抜粋。一致がなければ本文の書き出し。記法の記号を外して（plainRange）、読む画面と同じ文字で見せる。
- * 長い本文でも、最初の一致の前後の、記号を外しても切り出しに足りるところだけを外す
+ * 長い本文でも、最初の一致の前後の、記号を外しても切り出しに足りるところだけを外す（STRIP_REACH_MAX まで）
  */
 function excerptAt(body: string, found: readonly BodyRange[], markup: Markup): string {
   const at = firstOf(found);
-  for (let reach = EXCERPT_LENGTH * 4; ; reach *= 2) {
+  for (let reach = EXCERPT_LENGTH * 4; ; reach = Math.min(reach * 2, STRIP_REACH_MAX)) {
     // 行の頭から読まないと、行の頭の記号を見分けられない。行がとても長ければ、その途中から読む
     const from = Math.max(0, at - reach);
     const to = Math.min(body.length, at + reach);
@@ -531,7 +542,9 @@ function excerptAt(body: string, found: readonly BodyRange[], markup: Markup): s
     );
     const end = Math.min(lineAround(body, to).end, to + reach);
     const plain = plainRange(body, { start, end }, at, found, markup);
-    if (reaches(plain, start === 0, end === body.length)) return cutAround(plain.text, plain.at);
+    if (reach === STRIP_REACH_MAX || reaches(plain, start === 0, end === body.length)) {
+      return cutAround(plain.text, plain.at);
+    }
   }
 }
 

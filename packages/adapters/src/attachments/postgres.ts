@@ -10,6 +10,7 @@ import {
   PREVIEWABLE_CONTENT_TYPES,
   type PreviewState,
   READABLE_CONTENT_TYPES,
+  writerLookup,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import {
@@ -120,9 +121,10 @@ export class PostgresAttachmentRepository implements AttachmentRepository {
       .select(attachmentColumns)
       .from(attachments)
       .where(inArray(attachments.id, ids));
+    const hasWritten = writerLookup(writers);
     return rows
       .map(toAttachment)
-      .filter((a) => writers.some((w) => w.attachmentId === a.id && w.writerId === a.uploaderId))
+      .filter((a) => hasWritten({ attachmentId: a.id, writerId: a.uploaderId }))
       .map(({ id, contentType, imageSize }) => ({
         attachmentId: id,
         kind: attachmentKind(contentType),

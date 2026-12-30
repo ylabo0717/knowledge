@@ -204,16 +204,31 @@ const OPEN_MARKS_MAX = 20;
 /** リンクの文字の始まり（[）を、行き先の前に探す長さ */
 const LINK_TEXT_MAX = 300;
 
-/** リンクと画像の行き先（`](`）の位置 at から、対になる `[`（画像なら `![`）の範囲。見つからなければ null */
-function linkOpening(text: string, at: number): BodyRange | null {
-  let depth = 0;
-  for (let i = at - 1; i >= Math.max(0, at - LINK_TEXT_MAX) && text[i] !== '\n'; i--) {
-    if (text[i] === ']') depth++;
-    if (text[i] !== '[') continue;
-    if (depth-- > 0) continue;
-    return { start: text[i - 1] === '!' ? i - 1 : i, end: i + 1 };
+/**
+ * リンクと画像の行き先（`](`）の位置 destinations（先頭からの順）ごとに、対になる `[`（画像なら `![`）の範囲。見つからない行き先の分は含めない。
+ * 本文を 1 度たどるだけで、行き先が大量に並んでも、行き先ごとに前を読み直さない
+ */
+function linkOpenings(text: string, destinations: readonly number[]): BodyRange[] {
+  const openings: BodyRange[] = [];
+  /** 同じ行の、まだ閉じていない [ の位置 */
+  let open: number[] = [];
+  let i = 0;
+  for (const at of destinations) {
+    const from = Math.max(0, at - LINK_TEXT_MAX);
+    if (i < from) {
+      i = from;
+      open = [];
+    }
+    for (; i < at; i++) {
+      if (text[i] === '[') open.push(i);
+      else if (text[i] === ']') open.pop();
+      else if (text[i] === '\n') open = [];
+    }
+    const start = open.at(-1);
+    if (start === undefined || start < from) continue;
+    openings.push({ start: text[start - 1] === '!' ? start - 1 : start, end: start + 1 });
   }
-  return null;
+  return openings;
 }
 
 /**
@@ -270,11 +285,13 @@ function markRanges(body: string, range: BodyRange, markup: Markup): BodyRange[]
   let lineStart = range.start;
   while (lineStart > 0 && body[lineStart - 1] !== '\n' && body[lineStart - 1] !== '\r') lineStart--;
   // リンクの文字だけが range に入り、行き先が後ろに外れることもある
-  for (const { start } of markup.hidden) {
-    if (start < range.start || start >= range.end + LINK_TEXT_MAX) continue;
-    const opening = body.startsWith('](', start) ? linkOpening(body, start) : null;
-    if (opening !== null) ranges.push(opening);
-  }
+  const destinations = markup.hidden
+    .map(({ start }) => start)
+    .filter(
+      (start) =>
+        start >= range.start && start < range.end + LINK_TEXT_MAX && body.startsWith('](', start),
+    );
+  for (const opening of linkOpenings(body, destinations)) ranges.push(opening);
   // コードの中は書いたまま画面に出るので、囲む印と、ブロックを囲む引用の印だけを外す
   for (const { start, end, inside, quotes } of blocks) {
     ranges.push({ start, end: inside.start }, { start: inside.end, end });

@@ -1023,9 +1023,7 @@ export async function publishNote(
           files: async (ids) => {
             const { ownerId } = draft;
             const writers = await deps.notes.listAttachmentWriters(id);
-            return deps.attachments.findUploaded(
-              ids.flatMap((fileId) => writersOf({ ownerId, writers }, fileId)),
-            );
+            return deps.attachments.findUploaded(writersOf({ ownerId, writers }, ids));
           },
         });
   const checked = rendered === null ? null : draft;

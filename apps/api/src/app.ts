@@ -253,7 +253,12 @@ export function createApp(deps: AppDeps) {
       : next(),
   );
 
-  app.get(`${API_PREFIX}/openapi.json`, async (c) => c.json(await generateOpenApi(API_PREFIX)));
+  // だれでも読める口なので、要求のたびに作り直さず、JSON の文字にしたものを使い回す。契約だけから作るので、動いている間は変わらない
+  let openApi: Promise<string> | undefined;
+  app.get(`${API_PREFIX}/openapi.json`, async (c) => {
+    openApi ??= generateOpenApi(API_PREFIX).then((doc) => JSON.stringify(doc));
+    return c.body(await openApi, 200, { 'content-type': 'application/json' });
+  });
 
   // 公開中の版の Markdown の原文（/notes/{id}.md）。手続きの /notes/{id} に取られないよう先に受ける
   app.route(`${API_PREFIX}/notes`, noteMarkdownRoute(deps));

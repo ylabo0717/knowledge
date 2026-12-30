@@ -4,6 +4,7 @@ import { PostgresApiTokenRepository } from '@knowledge/adapters';
 import { contract } from '@knowledge/contract';
 import { createDb } from '@knowledge/db';
 import { setupLogger } from '@knowledge/logger';
+import { OpenAPIGenerator } from '@orpc/openapi';
 import { traverseContractProcedures } from '@orpc/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type AppDeps, createApp } from './app.js';
@@ -761,6 +762,18 @@ describe('API', () => {
         await expectProblem(await app.request('/api/v1/notes/x'), 401, 'UNAUTHORIZED');
         expect(consoleError).not.toHaveBeenCalled();
       });
+    });
+
+    it('OpenAPI の仕様書は、同時に何度求められても 1 度だけ作る', async () => {
+      const generate = vi.spyOn(OpenAPIGenerator.prototype, 'generate');
+      const fresh = createApp(deps);
+      const request = async () => (await fresh.request('/api/v1/openapi.json')).text();
+      const first = await Promise.all([request(), request()]);
+      const all = [...first, await request()];
+      expect(generate).toHaveBeenCalledOnce();
+      generate.mockRestore();
+      expect(new Set(all).size).toBe(1);
+      expect(JSON.parse(all[0] ?? '')).toHaveProperty('openapi');
     });
 
     it('OpenAPI の仕様書でもエラーの形を problem+json として示す', async () => {

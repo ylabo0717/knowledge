@@ -45,6 +45,24 @@ const anchorOf = (n: ReturnType<typeof note>, text: string) =>
   single(searchEvidence(n, [text])).heading?.anchor ?? null;
 
 describe('searchEvidence の抜粋', () => {
+  it.each([
+    [10_000, '遠い文 E104 の手順'],
+    // 上限より長く記号が続けば、その先は読まない
+    [300_000, 'E104 の手順'],
+  ])('一致の前に画面に出ない文字が %i 文字続く本文', (length, expected) => {
+    const body = `遠い文![](/${'a'.repeat(length)}) E104 の手順`;
+    expect(excerptOf(body, 'E104')).toBe(expected);
+  });
+
+  it('節に散ったときも、一致した行の中で上限より遠い文字は読まない', () => {
+    const line = (word: string) => `遠い文![](/${'a'.repeat(300_000)}) ${word} の手順`;
+    const long = note(`${line('E104')}\n\n## 表\n\nE105 の表`, [h2('表')]);
+    expect(searchEvidence(long, ['E104', 'E105'])).toMatchObject({
+      matchedIn: 'sections',
+      excerpts: ['E104 の手順', 'E105 の表'],
+    });
+  });
+
   it('短い本文は、空白と改行を 1 つの空白につめて全体を返す', () => {
     expect(excerptOf('# 手順\n\n本文の　途中に  検索の語\n', '検索')).toBe(
       '手順 本文の 途中に 検索の語',
