@@ -463,7 +463,12 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           canLike={note.permissions.like}
           hint={likeHint(note.author, note.permissions.manage, tHints)}
         >
-          <SideReactions id={note.id} target={target} bookmarked={note.bookmarked} />
+          <SideReactions
+            revision={note.revision}
+            id={note.id}
+            target={target}
+            bookmarked={note.bookmarked}
+          />
           {age !== null && (
             <div role="note" className={staleNotice}>
               <InfoIcon className="mt-[0.3em] text-notice" />
