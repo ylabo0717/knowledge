@@ -716,8 +716,11 @@ test('本文の画像を切り抜いてモザイクを付けると、その画�
   await expect(edit).toBeVisible();
   const imageUrl = async () => (await body.innerText()).match(/\/files\/[^)\s]+/)?.[0] ?? '';
   const original = await imageUrl();
-
-  await edit.click();
+  await body.press('ControlOrMeta+End');
+  await writer.keyboard.insertText(`\n\n![再掲](${original})`);
+  await expect(edit).toHaveCount(2);
+  await writer.setViewportSize({ width: 390, height: 844 });
+  await edit.first().click();
   const dialog = writer.getByRole('dialog', { name: '画像を編集' });
   const image = dialog.getByRole('img', { name: '編集中の画像' });
   /** 画像の幅と高さに対する割合で、from から to まで引く */
@@ -732,11 +735,38 @@ test('本文の画像を切り抜いてモザイクを付けると、その画�
   };
   await draw('モザイク', [0.1, 0.1], [0.6, 0.4]);
   await expect(dialog.getByText('モザイクがかかるのは、編集した画像だけです')).toBeVisible();
+  await draw('モザイク', [0.5, 0.5], [0.7, 0.8]);
+  await dialog.getByRole('button', { name: '原寸で確認' }).click();
+  const frame = dialog.getByRole('region', { name: '原寸で確認' });
+  for (const [width, height] of [
+    [390, 844],
+    [844, 390],
+  ] as const) {
+    await writer.setViewportSize({ width, height });
+    await expect.poll(async () => (await image.boundingBox())?.width).toBe(800);
+    // 縦では横、横では縦にスクロールできる。最後のモザイクの中心（480, 260）に、指の座標の丸めを許して合わせる。
+    await expect
+      .poll(() =>
+        frame.evaluate((el, portrait) => {
+          const offset = portrait
+            ? 480 - el.scrollLeft - el.clientWidth / 2
+            : 260 - el.scrollTop - el.clientHeight / 2;
+          return Math.abs(offset);
+        }, width < height),
+      )
+      .toBeLessThan(4);
+  }
+  await dialog.getByRole('button', { name: '編集に戻る' }).click();
+  await writer.setViewportSize({ width: 390, height: 844 });
   await draw('切り抜き', [0.25, 0.25], [0.75, 0.75]);
   await dialog.getByRole('button', { name: '変更を反映' }).click();
   await expect(dialog).toBeHidden();
   await expect.poll(imageUrl).not.toBe(original);
 
+  await expect(writer.getByText('元画像のパスが本文に 1 か所残っています')).toBeVisible();
+  await writer.getByRole('button', { name: '次の元画像へ' }).click();
+  await expect(body).toBeFocused();
+  await expect(body).toContainText(`![再掲](${original})`);
   // PNG の幅と高さは、先頭の IHDR のチャンクにある
   const png = await (await writer.request.get(await imageUrl())).body();
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([400, 200]);

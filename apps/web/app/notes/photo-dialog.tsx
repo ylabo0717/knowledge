@@ -8,6 +8,7 @@ import {
   type RefObject,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -42,6 +43,7 @@ import {
   framePath,
   type ImageEdit,
   type ImageTool,
+  inspectionCenter,
   noEdits,
   outline,
   type Point,
@@ -95,6 +97,7 @@ export function PhotoDialog({
   const [opened, setOpened] = useState<OpenedImage | OpenFailure | null>(null);
   const [history, setHistory] = useState(initial ?? noEdits);
   const [tool, setTool] = useState<ImageTool>('crop');
+  const [inspect, setInspect] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [discarding, setDiscarding] = useState(false);
@@ -157,7 +160,7 @@ export function PhotoDialog({
     const redo = key === 'y' || (key === 'z' && event.shiftKey);
     if (!redo && key !== 'z') return;
     event.preventDefault();
-    edit(redo ? redoEdit(history) : undoEdit(history));
+    if (!inspect) edit(redo ? redoEdit(history) : undoEdit(history));
   }
 
   return (
@@ -174,35 +177,42 @@ export function PhotoDialog({
           <div className="sr-only">
             <DialogDescription>{t('guide')}</DialogDescription>
           </div>
-          <Toolbar aria-label={t('tools')}>
-            {TOOLS.map(({ tool: name, icon: Icon }) => (
-              <ToolbarToggle
-                key={name}
-                pressed={tool === name}
-                onPressedChange={() => setTool(name)}
+          {image !== null && (
+            <Button size="small" onClick={() => setInspect(!inspect)}>
+              {t(inspect ? 'backToEdit' : 'actualSize')}
+            </Button>
+          )}
+          {!inspect && (
+            <Toolbar aria-label={t('tools')}>
+              {TOOLS.map(({ tool: name, icon: Icon }) => (
+                <ToolbarToggle
+                  key={name}
+                  pressed={tool === name}
+                  onPressedChange={() => setTool(name)}
+                >
+                  {/* 狭い画面では名前だけで幅を使い切るので、アイコンを出さない */}
+                  <Icon className="max-sm:hidden" />
+                  {t(name)}
+                </ToolbarToggle>
+              ))}
+              <ToolbarButton
+                aria-label={t('undo')}
+                title={t('undo')}
+                disabled={saving || !changed}
+                onClick={() => edit(undoEdit(history))}
               >
-                {/* 狭い画面では名前だけで幅を使い切るので、アイコンを出さない */}
-                <Icon className="max-sm:hidden" />
-                {t(name)}
-              </ToolbarToggle>
-            ))}
-            <ToolbarButton
-              aria-label={t('undo')}
-              title={t('undo')}
-              disabled={saving || !changed}
-              onClick={() => edit(undoEdit(history))}
-            >
-              <UndoIcon />
-            </ToolbarButton>
-            <ToolbarButton
-              aria-label={t('redo')}
-              title={t('redo')}
-              disabled={saving || undone.length === 0}
-              onClick={() => edit(redoEdit(history))}
-            >
-              <RedoIcon />
-            </ToolbarButton>
-          </Toolbar>
+                <UndoIcon />
+              </ToolbarButton>
+              <ToolbarButton
+                aria-label={t('redo')}
+                title={t('redo')}
+                disabled={saving || undone.length === 0}
+                onClick={() => edit(redoEdit(history))}
+              >
+                <RedoIcon />
+              </ToolbarButton>
+            </Toolbar>
+          )}
         </div>
         <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] rounded-control bg-subtle-bg p-2">
           {opened === null && (
@@ -223,7 +233,8 @@ export function PhotoDialog({
               image={image}
               edits={edits}
               tool={tool}
-              disabled={saving}
+              inspect={inspect}
+              disabled={saving || inspect}
               onDraw={(drawn) => edit(addEdit(history, drawn))}
             />
           )}
@@ -285,6 +296,7 @@ function Stage({
   edits,
   tool,
   disabled,
+  inspect,
   onDraw,
 }: {
   ref: RefObject<HTMLCanvasElement | null>;
@@ -292,11 +304,26 @@ function Stage({
   edits: readonly ImageEdit[];
   tool: ImageTool;
   disabled: boolean;
+  inspect: boolean;
   onDraw: (edit: ImageEdit) => void;
 }) {
   const t = useTranslations('BodyEditor.photo');
   const [line, setLine] = useState<{ from: Point; to: Point } | null>(null);
-  const visible = visibleArea(image, edits);
+  const visible = useMemo(() => visibleArea(image, edits), [image, edits]);
+  const viewport = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const frame = viewport.current;
+    if (!inspect || frame === null) return;
+    const center = inspectionCenter(visible, edits);
+    const align = () => {
+      frame.scrollLeft = center.x - frame.clientWidth / 2;
+      frame.scrollTop = center.y - frame.clientHeight / 2;
+    };
+    align();
+    const observer = new ResizeObserver(align);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [inspect, visible, edits]);
 
   useLayoutEffect(() => {
     if (ref.current === null) return;
@@ -310,6 +337,7 @@ function Stage({
   function release(event: PointerEvent) {
     if (line === null || !event.isPrimary) return;
     setLine(null);
+    if (disabled) return;
     const scale = event.currentTarget.getBoundingClientRect().width / visible.width;
     const drawn = drawnEdit(tool, line.from, pointAt(event), MINIMUM_DRAG / scale);
     if (drawn !== null) onDraw(drawn);
@@ -317,13 +345,21 @@ function Stage({
 
   const percent = (part: number, whole: number) => `${(part / whole) * 100}%`;
   return (
-    <div className="grid min-h-0 place-items-center" style={{ containerType: 'size' }}>
+    <section
+      ref={viewport}
+      aria-label={t(inspect ? 'actualSize' : 'canvas')}
+      tabIndex={inspect ? 0 : undefined}
+      className="flex min-h-0 overflow-auto"
+      style={{ containerType: 'size' }}
+    >
       <div
-        className="relative cursor-crosshair touch-none select-none overflow-hidden"
-        // 枠に全体が収まり、元の大きさより大きくしない
+        className={`relative m-auto shrink-0 select-none overflow-hidden ${inspect ? 'pointer-events-none' : 'cursor-crosshair touch-none'}`}
+        // 編集時は全体を枠に収め、原寸確認では切り抜いた範囲をそのままの大きさで見せる。
         style={{
           aspectRatio: `${visible.width} / ${visible.height}`,
-          width: `min(100cqw, ${(visible.width / visible.height) * 100}cqh, ${visible.width}px)`,
+          width: inspect
+            ? visible.width
+            : `min(100cqw, ${(visible.width / visible.height) * 100}cqh, ${visible.width}px)`,
         }}
         onPointerDown={(event) => {
           if (disabled || !event.isPrimary || event.button !== 0) return;
@@ -352,7 +388,7 @@ function Stage({
         />
         {line !== null && <Draft tool={tool} line={line} visible={visible} />}
       </div>
-    </div>
+    </section>
   );
 }
 

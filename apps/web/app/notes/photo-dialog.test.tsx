@@ -23,6 +23,13 @@ const onClose = vi.fn();
 const onEdit = vi.fn<(history: EditHistory | null) => void>();
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   // 作ったイベントには、押さえておけるポインターがない
   vi.spyOn(Element.prototype, 'setPointerCapture').mockReturnValue();
   // 画像と同じ大きさで画面に出ていることにする
@@ -72,15 +79,16 @@ const button = (name: string) => {
 };
 const press = (name: string) => act(async () => button(name).click());
 const alertText = () => document.querySelector('[role="alert"]')?.textContent;
+const pointer = (type: string, clientX: number, clientY: number) =>
+  act(async () => {
+    const canvas = document.querySelector('canvas');
+    if (!canvas) throw new Error('編集する画像がない');
+    canvas.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, isPrimary: true, button: 0, clientX, clientY }),
+    );
+  });
 /** 画像の上を引いて、選んであるツールで 1 つ編集する */
 const drag = async () => {
-  const canvas = document.querySelector('canvas') as HTMLCanvasElement;
-  const pointer = (type: string, clientX: number, clientY: number) =>
-    act(async () => {
-      canvas.dispatchEvent(
-        new PointerEvent(type, { bubbles: true, isPrimary: true, button: 0, clientX, clientY }),
-      );
-    });
   await pointer('pointerdown', 10, 10);
   await pointer('pointerup', 110, 90);
 };
@@ -209,4 +217,29 @@ it('編集するたびに渡し、渡した編集で開くと続きから編集�
   expect(button('変更を反映').ariaDisabled).not.toBe('true');
   await key({ key: 'z', ctrlKey: true });
   expect(onEdit).toHaveBeenLastCalledWith(null);
+});
+
+it('原寸で確認する間は指を動かしても描き足さず、戻ってから編集できる', async () => {
+  await open();
+  await press('モザイク');
+  await drag();
+  expect(drawn()).toBe(1);
+  await press('原寸で確認');
+  await key({ key: 'z', ctrlKey: true });
+  await drag();
+  expect(drawn()).toBe(1);
+  await press('編集に戻る');
+  await drag();
+  expect(drawn()).toBe(2);
+});
+
+it('指を離す前に原寸に切り替えたら、その線は描かない', async () => {
+  await open();
+  await press('モザイク');
+  await drag();
+  await pointer('pointerdown', 150, 100);
+  await press('原寸で確認');
+  await pointer('pointerup', 300, 200);
+  await press('編集に戻る');
+  expect(drawn()).toBe(1);
 });

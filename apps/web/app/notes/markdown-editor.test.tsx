@@ -421,6 +421,33 @@ describe('画像を編集して確定したとき', () => {
     expect(uploadsChanged).toHaveBeenLastCalledWith({ uploading: 0, failed: 0 });
   });
 
+  it('反映後に残る元画像の場所を数え、追記後の現在の本文で順に移動する', async () => {
+    const url = '/files/01998fd4-4093-754e-8ac6-d08bd1541ac9/a.png';
+    const updated = '/files/01998fd4-4093-754e-8ac6-d08bd1541ace/a.png';
+    const rest = `![再掲](${url}) と [リンク](${url})`;
+    await render(`![注釈](${url})\n\n${rest}`);
+    await press('画像を編集');
+    await press(`${url} の編集を反映`);
+    const view = editorView();
+    expect(container.textContent).not.toContain('次の元画像へ');
+    await step(() => answer());
+    expect(container.textContent).toContain(
+      '元画像のパスが本文に 2 か所残っています。ほかの箇所も編集するか確認してください。',
+    );
+    await step(() => view.dispatch({ changes: { from: 0, insert: '追記\n' } }));
+    const doc = view.state.doc.toString();
+    expect(doc.endsWith(rest)).toBe(true);
+    for (const at of [doc.indexOf(url), doc.lastIndexOf(url), doc.indexOf(url)]) {
+      await press('次の元画像へ');
+      expect(view.state.selection.main.head).toBe(at);
+      expect(view.state.doc.toString()).toBe(doc);
+    }
+    await step(() =>
+      view.dispatch({ changes: { from: 0, to: doc.length, insert: `![反映済み](${updated})` } }),
+    );
+    expect(container.textContent).not.toContain('次の元画像へ');
+  });
+
   it('送った割合を出し、応答が届くまでは 100% にしない。送り直すと割合を出し直す', async () => {
     let fail = () => {};
     upload.mockReturnValueOnce(
@@ -443,10 +470,21 @@ describe('画像を編集して確定したとき', () => {
     expect(row()).toContain('「a.png」をアップロード中…添付を取り消す');
   });
 
+  it('送信中に編集元を消したら、同じ画像が残っていても元画像の案内を出さない', async () => {
+    await editPhoto();
+    const view = editorView();
+    await step(() => view.dispatch({ changes: { from: 0, to: photo.length } }));
+    await step(() => answer());
+    expect(view.state.doc.toString()).toBe(` と ${photo}`);
+    expect(container.textContent).toContain('編集した画像を反映できませんでした');
+    expect(container.textContent).not.toContain('次の元画像へ');
+  });
+
   it('送れなければ元の画像とわけを残し、「再試行」で編集し直さずに送り直せる', async () => {
     upload.mockRejectedValueOnce(new Error('offline'));
     await editPhoto();
     expect(body()).toContain(`${photo}アップロードできませんでした`);
+    expect(container.textContent).not.toContain('次の元画像へ');
     await press('「a.png」を再試行');
     await step(() => answer());
     expect(body()).toContain('![画面](/files/01/a.svg)');
