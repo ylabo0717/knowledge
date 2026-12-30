@@ -21,6 +21,24 @@ export function readDataset(path: string): Dataset {
   return data;
 }
 
+export function runMetadata(
+  input: Dataset,
+  backend: string,
+  method: string,
+  settings: Run['settings'],
+) {
+  return {
+    version: 1 as const,
+    dataset: input.dataset,
+    scope: input.scope,
+    inputHash: fingerprint(input),
+    commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+    backend,
+    method,
+    settings: { ...settings, node: process.version, icu: process.versions.icu ?? 'none' },
+  };
+}
+
 export function writeRun(
   input: Dataset,
   output: string,
@@ -60,16 +78,39 @@ export function writeRun(
     return result;
   }
   const run: Run = {
-    version: 1,
-    dataset: input.dataset,
-    scope: input.scope,
-    inputHash: fingerprint(input),
-    commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-    backend,
-    method,
-    settings: { ...settings, node: process.version, icu: process.versions.icu ?? 'none' },
+    ...runMetadata(input, backend, method, settings),
     rows: input.queries.map(row),
     originalRows: input.originalQueries?.map(row),
   };
   writeFileSync(output, `${JSON.stringify(run)}\n`);
+}
+
+// 通常の採点とは別に、正解も未判定の段落も入れず、質問ごとに新しい索引で検索する。
+export async function negativeOnly(
+  input: Dataset,
+  search: (data: Dataset) => Promise<Map<string, string[]>>,
+) {
+  if (input.dataset !== 'miracl') throw new Error('無関係な段落の検査には MIRACL が必要です');
+  const rows = [];
+  for (const query of input.queries) {
+    const { id, irrelevant } = query;
+    if (!irrelevant.length) continue;
+    const documents = input.documents.filter((doc) => irrelevant.includes(doc.id));
+    const rankings = await search({ ...input, documents, queries: [query] });
+    const top = rankings.get(id);
+    if (
+      !top ||
+      top.length > 3 ||
+      new Set(top).size !== top.length ||
+      top.some((doc) => !irrelevant.includes(doc))
+    )
+      throw new Error(`無関係な段落の検索結果が不正です (${id})`);
+    rows.push({ id, irrelevant, top });
+  }
+  return {
+    count: rows.length,
+    withResults: rows.filter((row) => row.top.length).length,
+    skipped: input.queries.length - rows.length,
+    rows,
+  };
 }

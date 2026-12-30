@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { semanticSearchFromEnv, TeiConnector } from '../../packages/adapters/src/embedding/tei.ts';
 import { MemoryNoteRepository } from '../../packages/adapters/src/notes/memory.ts';
@@ -11,35 +11,44 @@ import type { SearchIndex, SemanticIndex } from '../../packages/core/src/ports/i
 import { embedPendingNotes } from '../../packages/core/src/usecases/embeddings.ts';
 import { reindexNote, searchNotesHybrid } from '../../packages/core/src/usecases/search.ts';
 import { cachedEmbedder } from './cache.mts';
-import { readDataset, writeRun } from './run.mts';
+import { negativeOnly, readDataset, runMetadata, writeRun } from './run.mts';
+import type { Dataset } from './types.mts';
 
 const [input, output, backend, method, option, extra] = process.argv.slice(2);
 if (
   !input ||
   !output ||
   extra !== undefined ||
-  (option !== undefined && (method !== 'hybrid' || option !== '--candidates')) ||
+  (option !== undefined && method !== 'hybrid') ||
+  (option !== undefined && option !== '--candidates' && option !== '--negatives') ||
+  (option === '--negatives' && backend !== 'memory') ||
   (backend !== 'memory' && backend !== 'postgres') ||
   (method !== 'fulltext' && method !== 'hybrid')
 ) {
-  throw new Error('search.mts INPUT OUTPUT memory|postgres fulltext|hybrid [--candidates]');
+  throw new Error(
+    'search.mts INPUT OUTPUT memory|postgres fulltext|hybrid [--candidates|--negatives]',
+  );
 }
 const data = readDataset(input);
 const users = new MemoryUserRepository();
 const ownerId = users.insert({ handle: 'benchmark' });
-const notes = new MemoryNoteRepository(users);
+
 const settings: Record<string, string | number> = {
   dictionary: 'none',
   order: 'fixed-time/input-order-uuid',
   target: 'any',
 };
 
-async function indexNotes(search: SearchIndex) {
+async function indexNotes(
+  search: SearchIndex,
+  notes: MemoryNoteRepository,
+  documents: Dataset['documents'],
+) {
   const ids = new Map<string, string>();
   const at = new Date('2026-01-01T00:00:00Z');
   const empty = async () => null;
   const attachments = { findById: empty, findContent: empty, findText: empty };
-  for (const [i, doc] of data.documents.entries()) {
+  for (const [i, doc] of documents.entries()) {
     // 更新日時が同じときは UUID の降順になる。両方の索引で同じ文書が先に来るようにする。
     const id = `00000000-0000-7000-8000-${(i + 1).toString(16).padStart(12, '0')}`;
     ids.set(id, doc.id);
@@ -97,6 +106,7 @@ function progress(label: string, count: number) {
   const start = Date.now();
   let last = start;
   return (n: number) => {
+    if (option === '--negatives') return;
     const now = Date.now();
     if (n !== count && now - last < 30000) return;
     last = now;
@@ -107,9 +117,7 @@ function progress(label: string, count: number) {
   };
 }
 
-let cache: ReturnType<typeof cachedEmbedder> | undefined;
-
-async function buildSemantic(index: SemanticIndex, env: NodeJS.ProcessEnv) {
+async function connect(env: NodeJS.ProcessEnv) {
   const server = semanticSearchFromEnv({
     EMBEDDING_URL: env.VERIFY_EMBEDDING_URL,
     EMBEDDING_MODEL: env.VERIFY_EMBEDDING_MODEL,
@@ -124,7 +132,6 @@ async function buildSemantic(index: SemanticIndex, env: NodeJS.ProcessEnv) {
   const dir = env.VERIFY_EMBEDDING_CACHE || '.verify/benchmark';
   mkdirSync(dir, { recursive: true });
   const embedder = cachedEmbedder(connector.connect(server), join(dir, 'vectors.sqlite'));
-  cache = embedder;
   const { model, revision, minSimilarity } = server;
   Object.assign(settings, {
     model,
@@ -134,28 +141,35 @@ async function buildSemantic(index: SemanticIndex, env: NodeJS.ProcessEnv) {
     rrfK: RRF_K,
     candidates: HYBRID_CANDIDATES,
   });
-  const report = progress('索引', data.documents.length);
+  return { embedder, minSimilarity };
+}
+
+const embedding = method === 'hybrid' ? await connect(process.env) : undefined;
+
+async function buildSemantic(index: SemanticIndex, notes: MemoryNoteRepository, count: number) {
+  if (!embedding) return undefined;
+  const report = progress('索引', count);
   let total = 0;
-  while (total < data.documents.length) {
+  while (total < count) {
     const run = await embedPendingNotes({
       notes,
       semantic: index,
-      embedder,
+      embedder: embedding.embedder,
       clock: { now: () => new Date() },
     });
     if (run.failed.length || !run.embedded)
-      throw new Error(`埋め込みに失敗しました (${total}/${data.documents.length})`);
+      throw new Error(`埋め込みに失敗しました (${total}/${count})`);
     total += run.embedded;
     report(total);
-    if (total === data.documents.length && run.state !== 'ready')
-      throw new Error('意味検索の索引が未完成です');
+    if (total === count && run.state !== 'ready') throw new Error('意味検索の索引が未完成です');
   }
-  return { index, embedder, minSimilarity };
+  return { index, ...embedding };
 }
 
-async function rank(search: SearchIndex, index: SemanticIndex) {
-  const ids = await indexNotes(search);
-  const semantic = method === 'hybrid' ? await buildSemantic(index, process.env) : undefined;
+async function rank(data: Dataset, search: SearchIndex, index: SemanticIndex) {
+  const notes = new MemoryNoteRepository(users);
+  const ids = await indexNotes(search, notes, data.documents);
+  const semantic = await buildSemantic(index, notes, data.documents.length);
   const deps = {
     notes,
     search,
@@ -168,7 +182,12 @@ async function rank(search: SearchIndex, index: SemanticIndex) {
     const page = await searchNotesHybrid(
       deps,
       { kind: 'session', userId: ownerId, role: 'member' },
-      { q: text, terms: searchTerms(text, 'hybrid'), target: 'any', limit: option ? 20 : 3 },
+      {
+        q: text,
+        terms: searchTerms(text, 'hybrid'),
+        target: 'any',
+        limit: option === '--candidates' ? 20 : 3,
+      },
     );
     if (page.status !== 'found') throw new Error(id);
     const state = page.semanticSearch;
@@ -189,10 +208,10 @@ async function rank(search: SearchIndex, index: SemanticIndex) {
   return rankings;
 }
 
-async function run() {
+async function run(data: Dataset) {
   if (backend === 'memory') {
     const search = new MemorySearchIndex(users);
-    return rank(search, new MemorySemanticIndex(search));
+    return rank(data, search, new MemorySemanticIndex(search));
   }
   const url = process.env.TEST_DATABASE_URL;
   if (!url) throw new Error('postgres には TEST_DATABASE_URL が必要です');
@@ -203,11 +222,25 @@ async function run() {
   const { createTestDatabase } = await import('../../packages/db/src/testing.ts');
   const test = await createTestDatabase(url);
   try {
-    return await rank(new PostgresSearchIndex(test.db), new PostgresSemanticIndex(test.db));
+    return await rank(data, new PostgresSearchIndex(test.db), new PostgresSemanticIndex(test.db));
   } finally {
     await test.drop();
   }
 }
 
-const rankings = await run().finally(() => cache?.close());
-writeRun(data, output, backend, method, settings, rankings, Boolean(option));
+try {
+  if (option === '--negatives') {
+    const result = await negativeOnly(data, run);
+    const report = {
+      ...runMetadata(data, backend, method, settings),
+      negativesOnly: true,
+      ...result,
+    };
+    writeFileSync(output, `${JSON.stringify(report)}\n`);
+  } else {
+    const rankings = await run(data);
+    writeRun(data, output, backend, method, settings, rankings, option === '--candidates');
+  }
+} finally {
+  embedding?.embedder.close();
+}

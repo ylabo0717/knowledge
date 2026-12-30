@@ -76,6 +76,22 @@ done
 - 推論は要求ごとに 180 秒待ち、時間切れだけ最大 2 回再試行する。開始時の接続確認は従来どおり 10 秒なので、モデルの読み込みが済んでから実行する。
 - 索引は最大 50 文書ごと、検索は質問ごとに進捗を調べ、30 秒以上経過したときと完了時に件数、経過秒数、残りの見込み秒数を標準エラーに出す。見込みは各工程の平均なので、保存済みの分を読み終えると長くなることがある。
 
+## 無関係な段落だけでも候補を返すか調べる
+
+通常検索と同じ入力、埋め込みモデル、類似度の下限で実行する。上の `B`、`D`、`S`、`VERIFY_EMBEDDING_*` を使う。
+
+```bash
+for set in miracl-small miracl-large
+do
+  "$S" "$B/search.mts" "$D/$set.json" "$D/$set-negative.json" memory hybrid --negatives || break
+  node -e 'const {count,withResults,skipped} = require(process.argv[1]); console.log({count,withResults,skipped})' "$D/$set-negative.json"
+done
+```
+
+質問ごとに、無関係と判定された段落だけで索引を作り直す。`count` 問のうち 1 件以上返した質問が `withResults` 問。無関係の判定がない `skipped` 問は分母に含めない。小規模版は 128 問のうち 119 問が対象で、延べ 975 段落。未判定の段落は使わない。紛らわしい候補に限った検査なので、実利用での誤表示率には換算できない。
+
+`rows` の質問 ID ごとに変更前後の `top` を比べる。空振りを増やすだけでも数値は下がるため、必ず通常検索の 1 位正解率、Hit@3、0 件数、正解を失った質問 ID と合わせて判断する。この補助検査の出力は `score.mts` に渡さない。
+
 ## 結果を読む
 
 変更後は label を after に替えて同じ手順を繰り返す。次の例は JaGovFaqs の小規模版。
