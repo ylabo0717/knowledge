@@ -1,17 +1,17 @@
 name: Release
 cache-mode: none
 
-# v1.2.0 の形のタグを push すると、本番のイメージを GHCR に置き、設定ファイルをまとめた配布物を GitHub Releases に載せる。
-# イメージは候補の名前（1.2.0-candidate）で置き、起動の確認（smoke）と脆弱性の検査（scan）に通ったものにだけ、同じダイジェストのまま正式な版を付ける（publish）。
-# どれかが失敗すれば、正式な版も Releases も作らない。
-# タグを付ける前に手で走らせると（workflow_dispatch）、publish のほかを全部試せる。
-# 手順は CONTRIBUTING.md の「新しい版を出す」、配布物の使い方は deploy/README.md
+# v1.2.0 形式のタグを push すると、本番用イメージを GHCR に登録し、設定ファイルをまとめた配布物を GitHub Releases で公開する。
+# リリース候補（1.2.0-candidate など）が起動テスト（smoke）と脆弱性検査（scan）に合格すると、
+# publish が同じダイジェストのイメージに正式なタグを付ける。どちらかが失敗した場合はタグを付けず、GitHub Releases にも公開しない。
+# タグを付ける前に手動実行（workflow_dispatch）すると、publish 以外の処理をすべて試せる。
+# リリース手順は CONTRIBUTING.md の「新しいバージョンをリリースする」、配布物の使い方は deploy/README.md を参照。
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
 
-# 版ごとに独立して走らせる。1 つのグループで待てるのは 1 件だけなので、まとめると、続けて出した版の実行が取り消される
+# バージョンごとに実行グループを分ける。同じグループでは 1 件しか待機できず、連続でリリースすると先に待機していた実行が取り消される。
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
@@ -21,7 +21,7 @@ permissions: {}
 env:
   # 登録先はビルドの出力から受け取らず、ここで決める
   TARGETS: api postgres web worker
-  # 手動試行では配布物の名前とバージョンに仮の版を使う。登録先のタグは試行ごとに分ける
+  # 手動実行では配布物のファイル名とバージョンに仮の番号を使い、登録先のタグを試行ごとに分ける。
   VERSION_TAG: ${{ github.event_name == 'push' && github.ref_name || 'v0.0.0' }}
 
 jobs:
@@ -122,7 +122,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
-      - name: 候補を登録し、正式な版に付けるイメージ名とダイジェストを記録
+      - name: リリース候補を登録し、正式公開に使うイメージ名とダイジェストを記録
         id: push
         shell: bash
         run: |
@@ -250,7 +250,7 @@ jobs:
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: release/*
-      - name: 候補のイメージに正式な版を付ける
+      - name: リリース候補のイメージに正式なバージョンのタグを付ける
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATES: ${{ needs.candidate.outputs.images }}

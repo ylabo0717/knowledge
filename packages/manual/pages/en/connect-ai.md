@@ -2,7 +2,7 @@
 
 An AI agent such as Claude Code can search your notes to answer questions or draft a note summarizing your work.
 
-This page explains how to create a token, set up the AI, and replace or revoke a token. For Claude Code, there's a plugin that also includes Skills, which are instructions for searching notes and creating drafts. To see how to install it and what to ask, with screenshots, read [Search notes and create drafts with Claude Code](/help/claude-code).
+The Claude Code plugin includes skills for searching notes and creating drafts. [See how to install and use it, with screenshots](/help/claude-code).
 
 ## Create a token
 
