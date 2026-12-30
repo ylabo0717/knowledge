@@ -263,6 +263,19 @@ describe('本文の中でめくる資料', () => {
     expect(status()).toBe('1 / 2 ページ');
   });
 
+  it('PageDown と PageUp は資料の中でだけ使い、ボタンのスペースは横取りしない', async () => {
+    await show(`<p>前</p>${embed(1)}`);
+    const next = button('次へ');
+    expect((await key(next, 'PageDown')).defaultPrevented).toBe(true);
+    expect(status()).toBe('2 / 5 ページ');
+    expect((await key(next, ' ')).defaultPrevented).toBe(false);
+    await key(place, 'PageUp');
+    expect(status()).toBe('2 / 5 ページ');
+    await key(next, 'PageUp');
+    expect(status()).toBe('1 / 5 ページ');
+    expect(frameAt().textContent).toContain('PageDown');
+  });
+
   it('左右の矢印のキーは、フォーカスが中にあるときだけ効く。ほかのキーと組み合わせたものは取らない', async () => {
     await show(`<p>前</p>${embed(1)}`);
     const link = frameAt().querySelector('.embed-meta a');

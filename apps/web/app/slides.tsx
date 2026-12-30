@@ -13,13 +13,10 @@ import {
   XIcon,
 } from '../components/ui/icons';
 import { openPdf, pageCanvas } from '../lib/pdf';
-import { readPdfPage, savePdfPage, sessionStore } from '../lib/pdf-page';
+import { pdfPageStep, readPdfPage, savePdfPage, sessionStore } from '../lib/pdf-page';
 
 /** 枠が見えるところのどれだけ手前から PDF を読むか。送って追いついたときに、読み終えていることが多い */
 const PRELOAD_MARGIN = '100% 0px';
-
-/** 矢印のキーで進むページの数 */
-const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1 };
 
 /** frame が見えるところに近いか */
 function useNear(frame: HTMLElement): boolean {
@@ -139,7 +136,7 @@ function useFullscreen(frame: HTMLElement): boolean {
 
 /**
  * 本文の中の資料（lib/file-cards.ts の slides が書いた枠）を、その場でめくれるようにする。「前へ」「次へ」と、
- * 枠の中にフォーカスがある間の左右の矢印のキーでめくり、「全画面」で画面いっぱいに見せる（できないブラウザーでは出さない。
+ * 枠の中にフォーカスがある間の左右の矢印か PageUp・PageDown でめくり、「全画面」で画面いっぱいに見せる（できないブラウザーでは出さない。
  * 「大きく表示」のビューアで代える）。枠の高さは 1 ページ目の縦横で決め、縦横の違うページは中に収めるので、めくっても下の文章は動かない
  */
 export function Slides({ frame }: { frame: HTMLElement }) {
@@ -198,11 +195,8 @@ export function Slides({ frame }: { frame: HTMLElement }) {
 
   const turn = (step: number) => setNumber((page) => Math.min(Math.max(page + step, 1), pageCount));
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    const step = STEPS[event.key];
-    // ほかのキーと組み合わせたもの（Alt+← の「戻る」など）は、ブラウザーに任せる
-    if (step === undefined || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
-      return;
-    }
+    const step = pdfPageStep(event);
+    if (step === 0) return;
     event.preventDefault();
     turn(step);
   });
@@ -285,6 +279,7 @@ export function Slides({ frame }: { frame: HTMLElement }) {
               </Button>
             )}
           </div>
+          {pageCount > 1 && <p className="m-0 text-meta text-muted">{t('keys')}</p>}
         </div>,
         controls,
       )}
