@@ -41,6 +41,36 @@ describe('自分のひな形の候補（ownTemplateSource）', () => {
     expect(await complete(api, '/表«»')).toBeNull();
   });
 
+  it('題が同じでも、下書きを開く前に案件のタグ、更新日時、書き出しで選べる', async () => {
+    const { api } = apiWith([
+      { ...minutes, tags: ['ひな形', 'A社', '商談'], opening: '見積は50万円' },
+      {
+        ...minutes,
+        id: 't-2',
+        tags: ['B社', 'ひな形'],
+        opening: '見積は80万円',
+        updatedAt: '2026-12-02T00:00:00Z',
+      },
+    ]);
+    const getDraft = vi.fn();
+    Object.assign(api.notes, { getDraft });
+    const options = (await complete(api, '/議事«»'))?.options;
+    expect(options?.map((option) => option.detail)).toEqual([
+      '下書きを挿入 · A社、商談 · 2026/12/01 9:00 JST 更新\n見積は50万円',
+      '下書きを挿入 · B社 · 2026/12/02 9:00 JST 更新\n見積は80万円',
+    ]);
+    expect(getDraft).not.toHaveBeenCalled();
+  });
+
+  it('書き出しを表示できないときも、未公開の変更が入ることを知らせる', async () => {
+    const { api } = apiWith([
+      { ...minutes, publishedRevision: 1, hasUnpublishedChanges: true, opening: null },
+    ]);
+    expect((await complete(api, '/議事«»'))?.options[0]?.detail).toBe(
+      '下書きを挿入（未公開の変更あり） · 2026/12/01 9:00 JST 更新',
+    );
+  });
+
   it('1 つも登録していなければ、作り方への入口を出す', async () => {
     const { api } = apiWith([]);
     expect(labels(await complete(api, '/«»'))).toEqual(['自分のひな形を作成']);

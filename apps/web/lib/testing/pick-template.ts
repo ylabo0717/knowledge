@@ -14,20 +14,34 @@ export function apiWith(
     version?: number;
     tags?: string[];
     provisionalTitle?: string | null;
+    updatedAt?: string;
+    opening?: string | null;
+    publishedRevision?: number | null;
+    hasUnpublishedChanges?: boolean;
   }[],
 ) {
   const list = vi.fn(async () => ({
-    notes: templates.map((t) => ({ provisionalTitle: null, version: 0, tags: ['ひな形'], ...t })),
+    notes: templates.map((t) => ({
+      updatedAt: '2026-12-01T00:00:00Z',
+      opening: null,
+      publishedRevision: null,
+      hasUnpublishedChanges: true,
+      provisionalTitle: null,
+      version: 0,
+      tags: ['ひな形'],
+      ...t,
+    })),
     nextCursor: null,
   }));
   return { list, api: { me: { notes: { list } }, notes: {} } as unknown as TemplateApi };
 }
 
-/** 候補を出した本文 input で最初の候補を選ぶ。ひな形の本文は draft が届いたら入る */
+/** 候補を出した本文 input で指定した位置の候補を選ぶ。ひな形の本文は draft が届いたら入る */
 export async function pick(
   input: string,
   templates: Parameters<typeof apiWith>[0],
   draft?: unknown,
+  index = 0,
 ) {
   const { api } = apiWith(templates);
   const getDraft = vi.fn((_input: { id: string }) => draft);
@@ -48,8 +62,8 @@ export async function pick(
   });
   const { head } = editor.state.selection.main;
   const result = await source(new CompletionContext(editor.state, head, false));
-  const option = result?.options[0];
+  const option = result?.options[index];
   if (!result || typeof option?.apply !== 'function') throw new Error('選べる候補がない');
   option.apply(editor as unknown as EditorView, option, result.from, head);
-  return { editor, getDraft, report };
+  return { editor, getDraft, report, option };
 }

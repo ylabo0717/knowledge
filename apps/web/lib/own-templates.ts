@@ -61,10 +61,21 @@ export function ownTemplateSource(
               .filter((note) => note.id !== editingId())
               .map((note) => {
                 const { text } = draftHeading(note, words);
+                // 同じ題でも案件と挿入する下書きを選ぶ前に見分けられるよう、一覧で表示を許された書き出しだけを使う。
+                const source =
+                  note.publishedRevision !== null && note.hasUnpublishedChanges
+                    ? t('template.changedDraft')
+                    : t('template.draft');
+                const tags = words.joinTags(note.tags.filter((tag) => tag !== TEMPLATE_TAG));
+                const updated = t('template.updated', {
+                  date: words.formatDateTime(note.updatedAt),
+                });
+                const summary = [source, tags, updated].filter(Boolean).join(' · ');
                 return {
                   completion: {
                     label: t('template.label', { title: text }),
-                    detail: t('template.mine'),
+                    type: 'template',
+                    detail: note.opening ? `${summary}\n${note.opening}` : summary,
                     apply: insertTemplate(api, note, report, t),
                   },
                   names: ALIASES,
