@@ -11,7 +11,6 @@ import { Tooltip } from '../../../components/ui/tooltip';
 import { browserApi, type NoteSummary } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { userPath } from '../../../lib/note-display';
-import { useServerValue } from '../../../lib/server-value';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { FailureMessage } from '../../failure-message';
 import { actions, textLink } from '../../styles';
@@ -23,18 +22,18 @@ import { actions, textLink } from '../../styles';
 export function PickNoteButton({
   id,
   handle,
-  initial,
-  onSettled,
+  picked,
+  onChange,
 }: {
   id: string;
   /** 持ち主のユーザー名 */
   handle: string;
-  initial: boolean;
-  onSettled: () => void;
+  picked: boolean;
+  /** 確定した、選んでいるかを知らせる */
+  onChange: (picked: boolean) => void;
 }) {
   const t = useTranslations('PickNote');
   const errorMessage = useApiErrorMessage();
-  const [picked, setPicked] = useServerValue(initial);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,8 +54,7 @@ export function PickNoteButton({
       const { pickedNotes } = await browserApi.users.get({ handle });
       if (replace !== null && pickedNotes.some((note) => note.id === id)) {
         cancel();
-        setPicked(true);
-        onSettled();
+        onChange(true);
         return;
       }
       const others = pickedNotes.map((note) => note.id).filter((noteId) => noteId !== id);
@@ -82,9 +80,7 @@ export function PickNoteButton({
       const saved = await browserApi.me.pickNotes({ noteIds });
       cancel();
       // 選んだ状態は、押したときではなく API が返した並びから出す
-      setPicked(saved.pickedNotes.some((note) => note.id === id));
-      // 「戻る」で自分のページに来たときに、選ぶ前の並びを残さない
-      onSettled();
+      onChange(saved.pickedNotes.some((note) => note.id === id));
     } catch (e) {
       setError(errorMessage(e, t(picked ? 'removeFailed' : 'failed')));
     } finally {

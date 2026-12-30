@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act } from 'react';
+import { act, type ComponentProps, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
@@ -29,6 +29,15 @@ import { PickNoteButton } from './pick-note-button';
 
 const settled = vi.fn();
 let root: Root;
+/** 確定した状態を持つ、親（PublishedActions）の代わり */
+function Shown(props: Omit<ComponentProps<typeof PickNoteButton>, 'onChange'>) {
+  const [now, setNow] = useState(props.picked);
+  const change = (next: boolean) => {
+    settled(next);
+    setNow(next);
+  };
+  return <PickNoteButton {...props} picked={now} onChange={change} />;
+}
 const button = () => document.querySelector('button');
 const description = () =>
   document.getElementById(button()?.getAttribute('aria-describedby') ?? '')?.textContent;
@@ -37,7 +46,7 @@ const show = (initial: boolean) =>
   act(async () =>
     root.render(
       <WithMessages>
-        <PickNoteButton onSettled={settled} id="n-1" handle="sato" initial={initial} />
+        <Shown id="n-1" handle="sato" picked={initial} />
       </WithMessages>,
     ),
   );

@@ -40,9 +40,10 @@ export const PublishedActions = memo(function PublishedActions({
   revision: number;
 }) {
   const [marks, setMarks] = useState<Marks | null>(null);
-  /** この画面で変えた回数。変えたら読み直し、届いた値をいまの印に合わせておく。前の値のままだと、あとの読み直しで元の値に戻ったことに気づけない（useServerValue） */
+  /** この画面で変えた回数。変える前に読み始めた遅い応答で戻さないよう、変えたら読み直す */
   const [changes, setChanges] = useState(0);
-  const settled = () => {
+  const settled = (change: Partial<Marks>) => {
+    setMarks((before) => before && { ...before, ...change });
     setChanges((count) => count + 1);
     // 離れて出る読む画面と一覧の印も合わせる
     rememberWrite(false);
@@ -61,9 +62,18 @@ export const PublishedActions = memo(function PublishedActions({
   return (
     <>
       {marks.picked !== null && (
-        <PickNoteButton id={id} handle={marks.handle} initial={marks.picked} onSettled={settled} />
+        <PickNoteButton
+          id={id}
+          handle={marks.handle}
+          picked={marks.picked}
+          onChange={(picked) => settled({ picked })}
+        />
       )}
-      <OutdatedButton id={id} initial={marks.outdated} onSettled={settled} />
+      <OutdatedButton
+        id={id}
+        outdated={marks.outdated}
+        onChange={(outdated) => settled({ outdated })}
+      />
     </>
   );
 });

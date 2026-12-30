@@ -7,24 +7,23 @@ import { Toggle } from '../../../components/ui/toggle';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { browserApi } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
-import { useServerValue } from '../../../lib/server-value';
 import { Failure } from '../../failure-message';
 
 /**
- * 持ち主が、このノートに「この情報は古い」の印を付ける・外すボタン。読む画面と一覧の印は、書く画面を離れたときに合わせる（onSettled）
+ * 持ち主が、このノートに「この情報は古い」の印を付ける・外すボタン。読む画面と一覧の印は、書く画面を離れたときに合わせる（published-actions.tsx）
  */
 export function OutdatedButton({
   id,
-  initial,
-  onSettled,
+  outdated,
+  onChange,
 }: {
   id: string;
-  initial: boolean;
-  onSettled: () => void;
+  outdated: boolean;
+  /** 確定した印の状態を知らせる */
+  onChange: (outdated: boolean) => void;
 }) {
   const t = useTranslations('OutdatedButton');
   const errorMessage = useApiErrorMessage();
-  const [outdated, setOutdated] = useServerValue(initial);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,8 +38,7 @@ export function OutdatedButton({
         status: outdated ? 'normal' : 'outdated',
       });
       // 印の状態は、押したときではなく API の応答から出す
-      setOutdated(saved.status === 'outdated');
-      onSettled();
+      onChange(saved.status === 'outdated');
     } catch (e) {
       setError(errorMessage(e, t('failed')));
     } finally {
