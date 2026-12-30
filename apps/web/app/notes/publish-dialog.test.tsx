@@ -729,3 +729,26 @@ it('公開し直すときも本文の確認中と失敗後には送らず、再�
   await press('全員に公開');
   expect(sent()).toMatchObject([{ confirmed: { draft: { markdown: '変更後' } } }]);
 });
+
+it.each([
+  [['規程'], [], true],
+  [['規程'], ['規程', '手順'], false],
+  [['PDF'], ['pdf'], false],
+] as const)(
+  '公開中のタグ %j を %j に変えるとき、外す場合だけフォローへの影響を示す',
+  async (before, after, warn) => {
+    const state = unpublished({ markdown: '変更後', tags: [...after] });
+    const target = { ...state.target, visibility: 'public' as const, publishedRevision: 1 };
+    get.mockResolvedValue({
+      ...state.draft,
+      visibility: 'public',
+      tags: [...before],
+      revision: 1,
+      markdown: '旧版',
+    });
+    await show({ ...state, target });
+    await press('変更を確認');
+    expect(dialog()?.textContent?.includes('外したタグ')).toBe(warn);
+    expect(dialog()?.textContent?.includes('別のノート')).toBe(warn);
+  },
+);

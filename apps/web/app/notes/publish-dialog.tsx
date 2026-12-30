@@ -84,6 +84,7 @@ import {
   shareUrl,
 } from '../../lib/publish-confirm';
 import { publicationAudience, publicationStatus } from '../../lib/restricted-audience';
+import { losesTag } from '../../lib/revision-diff';
 import { useNoteWords } from '../../lib/use-note-words';
 import { BodyHtml } from '../body-html';
 import { CopyLink } from '../copy-link';
@@ -1152,6 +1153,10 @@ function Changes({ base, draft, target }: { base: Base; draft: Draft; target: Pu
                 before: joinTags(changes.tags.published) || t('none'),
                 after: joinTags(changes.tags.draft) || t('none'),
               })}
+              {base.publication.visibility === 'public' &&
+                losesTag(changes.tags.published, changes.tags.draft) && (
+                  <p className={`mb-0 mt-1 ${hint}`}>{t('removedTagNotice')}</p>
+                )}
             </Row>
           )}
           {changes.emoji && (

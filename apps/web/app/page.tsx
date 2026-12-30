@@ -313,7 +313,7 @@ async function Feed({ cursor, aiGenerated }: ListViewProps) {
           <FeedRules open={page.kind === 'none' && !aiGenerated} aiGenerated={aiGenerated} />
         )}
         {/* AI 生成を除いていれば、見せていない項目があるかもしれないので、先頭までを確認済みにさせない */}
-        {!aiGenerated && <FeedCheckBar />}
+        {aiGenerated ? <p className={hint}>{t('filteredCheck')}</p> : <FeedCheckBar />}
         {/* 並べ方を変えて見え方が変わるのは、同じノートが 2 回以上並ぶページだけ */}
         {repeatedNoteIds(items).size > 0 && <FeedViewSwitch initial={view} />}
         <PagedList

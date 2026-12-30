@@ -307,7 +307,11 @@ describe('トップの「AI 生成を除く」', () => {
   it('除いた「フィード」では、見せていない項目まで確認済みにしないよう「ここまで確認」を出さない', async () => {
     const bar = vi.spyOn(feedCheck, 'FeedCheckBar').mockReturnValue(<span>確認のバー</span>);
     try {
-      expect(await home('feed', 'hide')).not.toContain('確認のバー');
+      const filtered = await home('feed', 'hide');
+      expect(filtered).not.toContain('確認のバー');
+      expect(filtered).toContain('非表示の更新まで確認済み');
+      expect(filtered).toContain('「AI 生成を除く」をオフ');
+      expect(await home('feed')).not.toContain('非表示の更新まで確認済み');
       expect(await home('feed')).toContain('確認のバー');
     } finally {
       bar.mockRestore();
