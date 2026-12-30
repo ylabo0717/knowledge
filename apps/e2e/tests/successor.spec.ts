@@ -5,11 +5,22 @@ test('別の画面の案内先を確認してから、選んでいた候補に�
   const create = (title: string) => published(writer, { title, markdown: '申請方法' });
   const old = await create(unique('旧手順'));
   const a = await create(unique('旧受付'));
-  const title = unique('新受付').replace('-', '');
+  const title = unique('新受付');
   const b = await create(title);
   const c = await create(unique('臨時受付'));
   const path = `/notes/${old}`;
   await call(writer, 'PUT', `${path}/status`, { data: { status: 'outdated', successorId: a } });
+  // 公開した候補が検索に反映されてから、画面で選ぶ。
+  await expect
+    .poll(async () => {
+      const page = await call<{ results: { id: string }[] }>(
+        writer,
+        'GET',
+        `/search?${new URLSearchParams({ q: title, match: 'partial' })}`,
+      );
+      return page.results.map((note) => note.id);
+    })
+    .toContain(b);
   await writer.goto(path);
   const notice = writer.getByRole('note').filter({ hasText: '情報は古い' });
   await notice.getByPlaceholder('新しいノートを検索').fill(title);
