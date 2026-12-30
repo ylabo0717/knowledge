@@ -90,7 +90,7 @@ interface Draft {
 
 export const draft = (
   page: Page,
-  note: { title: string; markdown: string; tags?: string[]; emoji?: string },
+  note: { title: string; markdown: string; tags?: string[]; emoji?: string; dailyDate?: string },
 ) => call<Draft>(page, 'POST', '/notes', { data: note });
 
 export async function published(page: Page, note: Parameters<typeof draft>[1]): Promise<string> {
@@ -228,7 +228,11 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
     ),
   );
 
-  const trashed = await published(owner, { title: LONG_TITLE, markdown: BODY });
+  const trashed = await published(owner, {
+    title: LONG_TITLE,
+    markdown: BODY,
+    dailyDate: '2026-12-22',
+  });
   await call(owner, 'DELETE', `/notes/${trashed}`);
 
   const theirs = await published(other, { title: LONG_TITLE, markdown: `[[${LONG_TITLE}]]` });
