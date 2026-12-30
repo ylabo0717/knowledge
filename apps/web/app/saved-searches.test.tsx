@@ -141,3 +141,26 @@ it('条件を保存してから離れて「戻る」で来ても、ボタンへ�
   await show();
   expect(document.activeElement).toBe(document.body);
 });
+it.each([true, false])(
+  'コピーする前にリンクを開く人の保存範囲を説明する（ブックマーク内=%s）',
+  async (personal) => {
+    const writeText = vi.fn(async (_url: string) => {});
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const query: SearchQuery = personal ? { ...QUERY, scope: 'bookmarks' } : QUERY;
+    await act(async () =>
+      root.render(
+        <WithMessages>
+          <SaveSearch query={query} />
+        </WithMessages>,
+      ),
+    );
+    const copy = button('リンクをコピー');
+    expect(copy).toBeDefined();
+    expect(document.body.textContent?.includes('リンクを開いた人がブックマーク')).toBe(personal);
+    await act(async () => copy?.click());
+    const url = new URL(writeText.mock.calls[0]?.[0] ?? '');
+    expect(url.searchParams.get('scope')).toBe(personal ? 'bookmarks' : null);
+    expect(url.searchParams.get('q')).toBe(QUERY.q);
+    expect(url.href).not.toContain(USER);
+  },
+);
