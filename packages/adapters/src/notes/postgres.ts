@@ -1960,7 +1960,7 @@ const includesUserInBulk: typeof includesUser = (table, userId) =>
 const listedForAnyone = and(isNull(notes.deletedAt), eq(notes.visibility, 'public'));
 
 /** 一覧や検索で userId の人に並べるノートか。isListedFor と同じ判定 */
-const listedFor = (userId: string) => listedForUsing(userId, includesUser);
+export const listedFor = (userId: string) => listedForUsing(userId, includesUser);
 
 const listedForUsing = (userId: string, assigned: typeof includesUser) =>
   and(

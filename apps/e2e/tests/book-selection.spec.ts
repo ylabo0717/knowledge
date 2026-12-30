@@ -28,3 +28,26 @@ test('本を選ぶ間に公開されたら、開き直して選ぶまで目次�
   await expect(dialog.getByRole('button', { name: '「輪読会」に入っています' })).toBeVisible();
   expect(await order()).toEqual([first, note]);
 });
+
+test('末尾の見出しの下に入れる前に読者への表示を確認する', async ({ writer, reader }) => {
+  const note = await published(writer, { title: '教材', markdown: '内容' });
+  const { id } = await call<{ id: string }>(writer, 'POST', '/books', {
+    data: {
+      title: '講義',
+      visibility: 'public',
+      outline: [{ kind: 'heading', title: '未確定の予定' }],
+    },
+  });
+  const headings = async () =>
+    (await call<{ headings: { title: string; noteId: string }[] }>(reader, 'GET', `/books/${id}`))
+      .headings;
+  await writer.goto(`/notes/${note}`);
+  await writer.getByRole('button', { name: '本に入れる', exact: true }).click();
+  const dialog = writer.getByRole('dialog');
+  await dialog.getByRole('button', { name: '「講義」に入れる' }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: '未確定の予定' })).toBeVisible();
+  expect(await headings()).toEqual([]);
+  await dialog.getByRole('button', { name: '「講義」の「未確定の予定」の下に追加する' }).click();
+  await expect(dialog.getByRole('button', { name: '「講義」に入っています' })).toBeVisible();
+  expect(await headings()).toEqual([{ title: '未確定の予定', noteId: note }]);
+});

@@ -9,7 +9,7 @@ export interface BookContent {
   description: string;
   visibility: Book['visibility'];
   /** 入れるノートと見出し。読む順 */
-  outline: NonNullable<Book['outline']>;
+  outline: (NonNullable<Book['outline']>[number] & { revision?: number | undefined })[];
 }
 
 export type BooksApi = Pick<ApiClient['books'], 'create' | 'update'>;
@@ -51,7 +51,7 @@ const contentKey = ({
   ]);
 
 /**
- * 本を保存する save と、次の更新の基準になる版の章の ID を返す savedNoteIds を用意する。
+ * 本を保存する save と、最後に保存まで済んだ章の ID を返す savedNoteIds を用意する。
  * opened は開いたときの本（新しく作るなら null）、writer は書いている人のユーザー ID、
  * newKey は Idempotency-Key を発行する。
  * 応答だけを失った保存のあとに内容を変えて保存しても、自分の前の保存をほかの画面の変更と取り違えず、本を 2 冊にしない。
@@ -66,6 +66,8 @@ export function bookSaver(
 ) {
   const context = { context: { writer } };
   let base = opened;
+  // 公開のための仮作成では、更新先だけを覚える。公開できるまで章の照合を続ける。
+  let saved = opened;
   /** 送ったが、作れたか分からない本 */
   let unsettledBook: { key: string; body: BookContent } | null = null;
   /** 送ったが、書けたか分からない更新の内容。いまの内容が分かったら空にする */
@@ -118,13 +120,14 @@ export function bookSaver(
     return own && result.kind === 'changed' ? update(current, body) : result;
   }
 
-  function save(written: BookContent): Promise<BookSaved> {
+  async function save(written: BookContent): Promise<BookSaved> {
     const body = stored(written);
-    return base === null ? create(body) : update(base, body);
+    const result = await (base === null ? create(body) : update(base, body));
+    if (result.kind === 'saved') saved = base;
+    return result;
   }
 
-  // 「戻る」で編集を続けるときも、次の更新に使う版と同じ時点の章を収録済みとする。
-  return { save, savedNoteIds: (): readonly string[] => base?.noteIds ?? [] };
+  return { save, savedNoteIds: (): readonly string[] => saved?.noteIds ?? [] };
 }
 
 /** いまの本が送った内容になっていれば、保存できたとみなす */

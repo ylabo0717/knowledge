@@ -23,7 +23,7 @@
     "ATTACHMENT_NOT_FOUND": "The file doesn't exist, or you don't have permission to view it",
     "BOOK_NOT_FOUND": "The book doesn't exist, or you don't have permission to view it",
     "MANUAL_PAGE_NOT_FOUND": "The help page doesn't exist",
-    "BOOK_NOTES_UNAVAILABLE": "Some notes can't be added to the book. You can add only notes that have been published and that you can read.",
+    "BOOK_NOTES_UNAVAILABLE": "A note has changed or can't be added right now. Select a published note you can read and check its revision.",
     "SUCCESSOR_CHANGED": "The link changed. Check the current link and try again.",
     "SUCCESSOR_CYCLE": "This link leads back to a note you already visited. Choose a different note.",
     "SUCCESSOR_UNAVAILABLE": "You can't choose this note. You can choose only other notes that have been published and that you can read.",
@@ -663,7 +663,7 @@
     "headingRemove": "Delete “{title}”",
     "headingRemoved": "Deleted “{title}”",
     "headingUntitled": "Untitled heading",
-    "headingEmpty": "Not shown in the contents because there's no note right below it.",
+    "headingEmpty": "This heading is hidden because there is no note below it. Adding a note here also shows the heading to anyone who can read that note.",
     "headingRequired": "The book wasn't saved because a heading is empty. Enter the heading or delete it.",
     "headingsFull": "A book can have up to {max} headings. Delete one to add another.",
     "visibility": "Visibility",
@@ -679,7 +679,7 @@
     "saving": "Saving…",
     "cancel": "Cancel",
     "agent": "Save the book. If its visibility is Public, everyone can read it",
-    "unavailable": "The book wasn't saved because some notes can't be added. Remove these notes, then save again: {titles}",
+    "unavailable": "The book wasn't saved. Some notes have changed or can't be added. Remove them and select them again if needed: {titles}",
     "unsettled": "Couldn't confirm whether the book was saved. Check your connection and save again."
   },
   "NoteFinder": {
@@ -703,6 +703,9 @@
     "failed": "Couldn't load the books with this note."
   },
   "AddToBook": {
+    "heading": "This note will go at the end under “{heading}”. Anyone who can read the note will also see the heading.",
+    "confirmHeading": "Add under “{heading}” in “{title}”",
+    "confirm": "Add note",
     "changed": "The book has changed. Reopen Add to book to review it.",
     "open": "Add to a book",
     "title": "Add to a book",

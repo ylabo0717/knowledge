@@ -5,6 +5,7 @@ import type {
   BookEntry,
   BookListQuery,
   BookRepository,
+  BookSelection,
   BookUpdateResult,
   KeyedBook,
   NewBook,
@@ -13,6 +14,7 @@ import type {
 import { type Db, schema } from '@knowledge/db';
 import { and, asc, desc, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
+import { listedFor } from '../notes/postgres.js';
 import { selectedBooks } from '../notes/transfer.js';
 import { containsTerm } from '../search/contains-term.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
@@ -88,12 +90,37 @@ async function findKeyed(db: Db | Tx, ownerId: string, key: string): Promise<Key
   return { fingerprint, book: toBook(book) };
 }
 
+// 公開と同じノート行を順にロックし、待っている間に確定した改訂も次の読み取りで捉える。
+async function unavailable(tx: Tx, selection?: BookSelection) {
+  if (!selection?.revisions.size) return [];
+  const { notes, noteRevisions } = schema;
+  const ids = [...selection.revisions.keys()];
+  await tx
+    .select({ id: notes.id })
+    .from(notes)
+    .where(inArray(notes.id, ids))
+    .orderBy(asc(notes.id))
+    .for('share');
+  const current = await tx
+    .select({ id: notes.id, revision: noteRevisions.number })
+    .from(notes)
+    .innerJoin(noteRevisions, eq(notes.publishedRevisionId, noteRevisions.id))
+    .where(and(inArray(notes.id, ids), listedFor(selection.viewerId)));
+  const versions = new Map(current.map((row) => [row.id, row.revision]));
+  return ids.filter((id) => versions.get(id) !== selection.revisions.get(id));
+}
+
 /** 本。本のモジュールが持つテーブル（books・book_notes・book_headings）だけを書く */
 export class PostgresBookRepository implements BookRepository {
   constructor(private readonly db: Db) {}
 
-  async create({ outline, at, idempotency, ...book }: NewBook): Promise<BookCreationResult> {
+  async create(
+    { outline, at, idempotency, ...book }: NewBook,
+    selection?: BookSelection,
+  ): Promise<BookCreationResult> {
     return this.db.transaction(async (tx): Promise<BookCreationResult> => {
+      const noteIds = await unavailable(tx, selection);
+      if (noteIds.length) return { kind: 'notes_unavailable', noteIds };
       // 同じ人の同じ key の行があれば入れない。書いている途中のトランザクションがあれば、終わるのを待ってから決める
       const inserted = await tx
         .insert(books)
@@ -175,8 +202,11 @@ export class PostgresBookRepository implements BookRepository {
     version: number,
     { outline, ...content }: BookContent,
     at: Date,
+    selection?: BookSelection,
   ): Promise<BookUpdateResult> {
     return this.db.transaction(async (tx): Promise<BookUpdateResult> => {
+      const noteIds = await unavailable(tx, selection);
+      if (noteIds.length) return { kind: 'notes_unavailable', noteIds };
       const updated = await tx
         .update(books)
         .set({ ...content, version: version + 1, updatedAt: at })

@@ -397,7 +397,9 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
                 <MuteNoteButton id={note.id} initial={note.muted} />
               </FreshOnOpen>
             )}
-            {reader !== null && <AddToBook noteId={note.id} reader={reader} />}
+            {reader !== null && (
+              <AddToBook revision={note.revision} noteId={note.id} reader={reader} />
+            )}
             {/* 広い画面の目次の下にも同じボタンがあるので、そのときはここに出さない */}
             <span className={sideToc ? 'xl:hidden xl:html-only:block' : undefined}>
               <ReadingSettingsButton />

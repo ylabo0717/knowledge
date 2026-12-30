@@ -117,8 +117,9 @@ export function describeBookRepository(name: string, create: () => Promise<BookR
         ),
       );
       expect(results.map((r) => r.kind).toSorted()).toEqual(['created', 'exists', 'exists']);
-      expect(new Set(results.map((r) => r.book.id)).size).toBe(1);
-      expect(results.map((r) => r.book.outline)).toEqual(results.map(() => notes(ordered(1))));
+      const saved = results.filter((r) => r.kind !== 'notes_unavailable');
+      expect(new Set(saved.map((r) => r.book.id)).size).toBe(1);
+      expect(saved.map((r) => r.book.outline)).toEqual(results.map(() => notes(ordered(1))));
     });
 
     it('一覧は、公開の本と自分の本を、更新した日時の新しい順（同じなら ID の大きい順）に、続きも読めるように返す', async () => {

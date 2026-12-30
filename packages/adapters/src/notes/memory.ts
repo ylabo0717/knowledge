@@ -825,7 +825,7 @@ export class MemoryNoteRepository implements NoteRepository {
   }
 
   /** readableBy の人に並べる、公開したノートの見出しと公開中の版の番号。ほかは null */
-  private publishedNote(id: string, readableBy: string): PublishedNote | null {
+  publishedNote(id: string, readableBy: string): PublishedNote | null {
     const row = this.lock(id);
     const note = row && this.listedSummary(row, readableBy);
     return row?.published && note ? { note, revision: row.published.revision.number } : null;
