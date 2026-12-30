@@ -1387,6 +1387,9 @@
     "inlineFile": " ({size} · {action})",
     "viewLarger": "View larger",
     "slides": {
+      "copyPage": "Copy link to this page",
+      "copied": "Copied",
+      "copyFailed": "Could not copy. Select the link below and copy it.",
       "print": "Printing the note includes only the first page of this file. To print other pages, download the file and select the pages to print.",
       "previous": "Previous",
       "next": "Next",

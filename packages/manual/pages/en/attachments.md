@@ -38,6 +38,8 @@ A PDF, Word document, or PowerPoint presentation in its own paragraph appears as
 2. To display a document in the body instead of a card, select **Show in the body** next to the document. If you see **Add blank lines to show in the body**, select it to separate the document from the explanation.
 3. In **Preview**, play the video or use **Previous** and **Next** to turn pages. Select **Full screen** if your browser supports it. **View larger** opens the document at the current page.
 
+To share a page, go to it and select **Copy link to this page**. Only people with access to the file can open the link.
+
 Select **Show as a card** next to a video or document to display just that file as a card.
 
 ## Troubleshooting

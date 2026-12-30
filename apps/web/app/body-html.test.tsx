@@ -415,6 +415,7 @@ describe('本文の中でめくる資料', () => {
     expect([...frameAt().querySelectorAll('button')].map((one) => one.textContent)).toEqual([
       '前へ',
       '次へ',
+      'このページのリンクをコピー',
     ]);
     let current: Element | null = null;
     const change = async (next: Element | null) => {
@@ -509,6 +510,23 @@ describe('本文の中の動画', () => {
     await show(`<p>書き足した</p>${videoEmbed(1)}`);
     expect(player()).toBe(before);
   });
+});
+
+it('同じ表示名の資料を並べても、描き終えた5ページ目を選んだ枠から共有できる', async () => {
+  const writeText = vi.fn(async (_url: string) => {});
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  await show(embed(1) + embed(2));
+  const frame = frameAt(1);
+  await open(frame);
+  for (let n = 2; n <= 5; n++) await press('次へ', frame);
+  const copy = 'このページのリンクをコピー';
+  await press(copy, frame);
+  expect(writeText).not.toHaveBeenCalled();
+  await latest(draws).finish();
+  await press(copy, frame);
+  expect(writeText.mock.calls).toEqual([[`${location.origin}/attachments/${id(2)}#pdf-page-5`]]);
+  await press(copy, frameAt(0));
+  expect(writeText.mock.calls[1]).toEqual([`${location.origin}/attachments/${id(1)}#pdf-page-1`]);
 });
 
 it('大きく表示のリンクは資料ごとにいまのページを指す', async () => {
