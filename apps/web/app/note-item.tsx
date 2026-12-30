@@ -41,6 +41,7 @@ import { TagLink } from './tag-link';
  * mark はカードの上のすきまに重ねて出す（フィードの前回の確認位置の線。カードの大きさは変えない）。
  * bookmarked（ブックマークの初期の状態。一覧ごとに listedBookmarks でまとめて取る。ブックマークの一覧ではいつも true）を渡すと、
  * 公開したノートのカードの右下にブックマークのボタンを出す。ボタンは題のリンクの中に入れず、題・書いた人・タグの次に Tab で移る。
+ * bookmarkExcerpt はブックマークの一覧だけで渡す。書き出しがないときも null を渡し、題の読み上げに番号を含める。
  * 人のページでは showAuthor を false にして、ページの上に出ている書いた人をカードごとにくり返さない。
  * action はブックマークの左に並べるボタン、frame はカードの中身（mark のほか）を包むもの（トップのミュート。home-note-item.tsx）
  */
@@ -51,6 +52,7 @@ export function NoteItem({
   followedRevision,
   listedTitle,
   bookmarked,
+  bookmarkExcerpt,
   mark,
   highlight,
   provisionalTitle = null,
@@ -68,6 +70,7 @@ export function NoteItem({
   followedRevision?: number | null;
   listedTitle?: string;
   bookmarked?: boolean;
+  bookmarkExcerpt?: string | null;
   mark?: ReactNode;
   /** 題の中で印を付ける語（検索の語） */
   highlight?: readonly string[];
@@ -91,6 +94,7 @@ export function NoteItem({
   const changedTitle = listedTitle !== undefined && listedTitle !== note.title;
   const at = feed?.at ?? note.updatedAt;
   const ai = aiLabel(note);
+  const excerpt = feed?.excerpt ?? bookmarkExcerpt;
   // まだ公開していないノートはブックマークできない（API が 404 を返す）ので、ボタンを出さない
   const bookmarkInitial = note.published ? bookmarked : undefined;
   return (
@@ -125,6 +129,10 @@ export function NoteItem({
               className={`${cardLink} wrap-anywhere font-bold text-lead leading-snug after:rounded-card ${heading.untitled && provisionalTitle !== null ? 'text-muted' : 'text-fg'}`}
             >
               {highlight ? <Highlighted text={heading.text} patterns={highlight} /> : heading.text}
+              {/* 保存した同じ題のノートをリンクだけでたどるときは、リンクの外の番号が読み上げられないため */}
+              {bookmarkExcerpt !== undefined && (
+                <span className="sr-only">{` #${note.number}`}</span>
+              )}
               {/* 書く画面に移ることは、見た目では「未公開」の印で分かる。読み上げではリンクの名前で伝える */}
               {!note.published && <span className="sr-only">{t('edit')}</span>}
             </Link>
@@ -226,10 +234,8 @@ export function NoteItem({
             )}
             {/* 書き出しは押すと題のリンクと同じく本文に移るので、題のリンクより下に置く。長ければ 2 行で切る。
             空白のない長い URL やログも折り返し、一覧のカードすべてを画面の外へ広げない */}
-            {feed?.excerpt && (
-              <p className="m-0 mt-1 line-clamp-2 wrap-anywhere text-meta text-fg">
-                {feed.excerpt}
-              </p>
+            {excerpt && (
+              <p className="m-0 mt-1 line-clamp-2 wrap-anywhere text-meta text-fg">{excerpt}</p>
             )}
             {/* 抜粋の文字を選べるよう、カード全体に広げた題のリンクより上に置く */}
             {children && <div className="relative">{children}</div>}

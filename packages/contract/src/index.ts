@@ -1164,6 +1164,8 @@ export const commentsSetting = z.object({ acceptsComments: z.boolean() });
 export const bookmarkItem = z.object({
   /** ノートのいまの見出し。一覧と同じ形 */
   note: noteSummary,
+  /** 現在のバージョンの本文の書き出し。未作成や一覧の取得中に改訂されたときは null */
+  excerpt: linkPreview.shape.excerpt,
   /** ブックマークした日時 */
   bookmarkedAt: z.iso.datetime({ offset: true }),
   savedRevision: z.number().int().positive().nullable(),

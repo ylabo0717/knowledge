@@ -50,6 +50,7 @@ export async function reviewBookmark(
 export interface BookmarkPage {
   items: {
     note: NoteSummary;
+    excerpt: string | null;
     bookmarkedAt: Date;
     savedRevision: number | null;
     reviewedRevision: number | null;
@@ -75,29 +76,34 @@ async function rowsOf(
       limit,
       after: after && { updatedAt: after.at, id: after.noteId },
     });
-    const entries = await deps.bookmarks.findMany(
-      viewer.userId,
-      page.notes.map((n) => n.id),
-    );
+    const ids = page.notes.map((n) => n.id);
+    const [entries, previews] = await Promise.all([
+      deps.bookmarks.findMany(viewer.userId, ids),
+      deps.notes.findLinkPreviews(ids, viewer.userId),
+    ]);
+    const byNote = new Map(previews.map((p) => [p.note.id, p]));
     const byId = new Map(entries.map((e) => [e.noteId, e]));
     return {
       items: page.notes.flatMap((note) => {
         const entry = byId.get(note.id);
-        return entry ? [{ note, entry }] : [];
+        const preview = byNote.get(note.id);
+        // 更新順の一覧を取ったあとに改訂されたら、新しい版の書き出しを前の版と並べない。
+        const excerpt = preview && preview.note.revision === note.revision ? preview.excerpt : null;
+        return entry ? [{ note, entry, excerpt }] : [];
       }),
       next: page.next && { at: page.next.updatedAt, noteId: page.next.id },
     };
   }
   const page = await deps.bookmarks.list(viewer.userId, query);
-  const summaries = await deps.notes.findSummaries(
+  const previews = await deps.notes.findLinkPreviews(
     page.items.map((i) => i.noteId),
     viewer.userId,
   );
-  const byId = new Map(summaries.map((n) => [n.id, n]));
+  const byId = new Map(previews.map((p) => [p.note.id, p]));
   return {
     items: page.items.flatMap((entry) => {
-      const note = byId.get(entry.noteId);
-      return note ? [{ note, entry }] : [];
+      const preview = byId.get(entry.noteId);
+      return preview ? [{ ...preview, entry }] : [];
     }),
     next: page.next,
   };
@@ -112,7 +118,7 @@ export async function listBookmarks(
   const page = await rowsOf(deps, viewer, query);
   const items: BookmarkPage['items'] = [];
   const candidates = new Map<string, number>();
-  for (const { note, entry } of page.items) {
+  for (const { note, entry, excerpt } of page.items) {
     if (note.revision === null) continue;
     const { savedRevision, reviewedRevision } = entry;
     const from = reviewedRevision ?? savedRevision;
@@ -122,6 +128,7 @@ export async function listBookmarks(
     if (changed && !own && note.visibility === 'public') candidates.set(note.id, from);
     items.push({
       note,
+      excerpt,
       bookmarkedAt: entry.at,
       savedRevision,
       reviewedRevision,
