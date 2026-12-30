@@ -9,6 +9,7 @@ import {
   type RenderResolvers,
 } from '@knowledge/core';
 import { type AttachmentLink, linkRefsIn, mentionHandlesIn } from '@knowledge/markdown';
+import { FairTurns } from '../fair-turns.js';
 import { realTimers, type Timers } from '../timers.js';
 
 /**
@@ -28,7 +29,9 @@ const MAX_HEAP_MB = 2048;
 /**
  * Markdown を worker スレッドで変換する（中身は render-worker.ts）。
  * 変換（remark）は本文によって長くかかるので、API のイベントループでは動かさない。
- * スレッドは threads 本まで作り、1 本で 1 件ずつ変換する。重い本文がほかの人の保存を待たせないよう、2 本以上にする。
+ * スレッドは threads 本まで作り、1 本で 1 件ずつ変換する。1 人が重い本文をいくつも送っても、ほかの人の保存やプレビューを待たせないよう、
+ * 1 人では 1 本を残して使い、待っている人には 1 人ずつ順に渡す（FairTurns）。1 人が重いプレビューを待つ間にも、その人が公開やコメントをできるよう、
+ * 既定では 3 本以上にする。
  * 上限はスレッドを受け取ってから数え、超えたらスレッドを止めて捨て、変換しきれなかったと null を返す。
  * ヒープの上限（MAX_HEAP_MB）を超えたとき、入れ子が深すぎてスタックがあふれたとき、HTML が大きくなりすぎたとき
  * （@knowledge/markdown の HTML_MAX_LENGTH）も同じ
@@ -36,20 +39,16 @@ const MAX_HEAP_MB = 2048;
 export class WorkerMarkdownRenderer implements MarkdownRenderer {
   private readonly timeoutMs: number;
   private readonly maxHeapMb: number;
-  private readonly threads: number;
   private readonly timers: Timers;
   private readonly workerUrl: URL;
-  /** 読み込み終えて、変換を待っているスレッド */
+  /** 読み込み終えて、変換を待っているスレッド。順番が来たときに空なら作るので、合わせて threads 本を超えない */
   private readonly idle: Worker[] = [];
-  /** スレッドが空くのを待っている変換 */
-  private readonly waiting: ((worker: Worker | Promise<Worker>) => void)[] = [];
-  /** 作ったスレッドの数（読み込み中・変換中を含む） */
-  private spawned = 0;
+  private readonly turns: FairTurns<string | null>;
 
   constructor({
     timeoutMs = RENDER_TIMEOUT_MS,
     maxHeapMb = MAX_HEAP_MB,
-    threads = Math.min(4, Math.max(2, availableParallelism() - 1)),
+    threads = Math.min(4, Math.max(3, availableParallelism() - 1)),
     timers = realTimers,
     workerUrl = new URL('./render-worker.ts', import.meta.url),
   }: {
@@ -63,7 +62,7 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
   } = {}) {
     this.timeoutMs = timeoutMs;
     this.maxHeapMb = maxHeapMb;
-    this.threads = threads;
+    this.turns = new FairTurns(threads, Math.max(1, threads - 1));
     this.timers = timers;
     this.workerUrl = workerUrl;
   }
@@ -77,7 +76,7 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
     const refs = linkRefsIn(markdown);
     const previous = refs.some((r) => r.kind === 'title') ? await resolve.previous?.() : null;
     const pinned = previous?.body.includes('[[')
-      ? await this.run<Map<string, string | null>>({
+      ? await this.run<Map<string, string | null>>(resolve.requestedBy, {
           body: previous.body,
           renderedHtml: previous.renderedHtml,
         })
@@ -101,7 +100,7 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
         ? { ...ref, targetId: link.targetId }
         : { ...ref, targetId: null, unresolved: 'unavailable' };
     });
-    return this.run<RenderedMarkdown>({
+    return this.run<RenderedMarkdown>(resolve.requestedBy, {
       markdown,
       targets,
       people,
@@ -110,12 +109,17 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
     });
   }
 
-  attachmentLinks(markdown: string, origin: string) {
-    return this.run<AttachmentLink[]>({ markdown, origin });
+  attachmentLinks(markdown: string, origin: string, requestedBy: string) {
+    return this.run<AttachmentLink[]>(requestedBy, { markdown, origin });
   }
 
-  private async run<T>(request: object): Promise<T | null> {
-    const worker = await this.acquire();
+  private run<T>(requestedBy: string | null, request: object): Promise<T | null> {
+    return this.turns.run(requestedBy, async () =>
+      this.runOn<T>(this.idle.pop() ?? (await spawn(this.workerUrl, this.maxHeapMb)), request),
+    );
+  }
+
+  private runOn<T>(worker: Worker, request: object): Promise<T | null> {
     worker.ref();
     return new Promise<T | null>((resolve, reject) => {
       const done = () => {
@@ -125,19 +129,21 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
       };
       const onMessage = (rendered: T | null) => {
         done();
-        this.release(worker);
+        // 待っていないあいだは、スレッドがプロセスの終了を止めない
+        worker.unref();
+        this.idle.push(worker);
         resolve(rendered);
       };
       const onError = (error: Error) => {
         done();
-        this.discard(worker);
+        void worker.terminate();
         if (isStackOverflow(error) || isHeapExhausted(error)) resolve(null);
         else reject(error);
       };
       const timer = this.timers.setTimeout(() => {
         done();
         // 走っている変換は途中で止められないので、スレッドごと捨てる
-        this.discard(worker);
+        void worker.terminate();
         resolve(null);
       }, this.timeoutMs);
       worker.on('message', onMessage);
@@ -149,39 +155,6 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
   /** スレッドをすべて止める。テストの後片付けに使う（待っていないスレッドはプロセスの終了を止めない） */
   async close(): Promise<void> {
     await Promise.all(this.idle.splice(0).map((worker) => worker.terminate()));
-  }
-
-  /** 空いているスレッドを受け取る。なければ上限まで作り、上限なら空くのを待つ */
-  private async acquire(): Promise<Worker> {
-    const worker = this.idle.pop();
-    if (worker !== undefined) return worker;
-    if (this.spawned < this.threads) {
-      this.spawned++;
-      try {
-        return await spawn(this.workerUrl, this.maxHeapMb);
-      } catch (error) {
-        this.spawned--;
-        // 空いた枠を、待っている変換に渡す（そのまま待たせると、要求が返らない）
-        this.waiting.shift()?.(this.acquire());
-        throw error;
-      }
-    }
-    return new Promise((resolve) => this.waiting.push(resolve));
-  }
-
-  private release(worker: Worker) {
-    // 待っていないあいだは、スレッドがプロセスの終了を止めない
-    worker.unref();
-    const next = this.waiting.shift();
-    if (next === undefined) this.idle.push(worker);
-    else next(worker);
-  }
-
-  private discard(worker: Worker) {
-    void worker.terminate();
-    this.spawned--;
-    // 待っている変換があれば、代わりのスレッドを作って渡す（作れなければ、その変換が失敗する）
-    this.waiting.shift()?.(this.acquire());
   }
 }
 

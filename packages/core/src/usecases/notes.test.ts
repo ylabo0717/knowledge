@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, inject, it } from 'vitest';
+import { describe, expect, inject, it, vi } from 'vitest';
 import type { AttachmentWriter } from '../domain/attachment.js';
 import type { DomainEvent } from '../domain/event.js';
 import type {
@@ -2119,6 +2119,15 @@ describe('publishNote', () => {
     });
     const allowed = shared();
     expect((await publishNote(allowed.deps, dave, 'n-1', 3, allowed.seen)).kind).toBe('published');
+  });
+
+  it('変換と秘密情報の検査は、持ち主ではなく、公開した人が頼んだものとして順番を待つ', async () => {
+    const { deps, seen } = withLocked(locked({ coEditors: [person('dave')] }));
+    const render = vi.spyOn(deps.markdown, 'render');
+    const scan = vi.spyOn(deps.secrets, 'scan');
+    await publishNote(deps, { ...human, userId: 'u-dave' }, 'n-1', 3, seen);
+    expect(render.mock.calls.map(([, resolve]) => resolve.requestedBy)).toEqual(['u-dave']);
+    expect(new Set(scan.mock.calls.map(([, by]) => by))).toEqual(new Set(['u-dave']));
   });
 
   it('「この情報は古い」の印は、持ち主が clearOutdated を付けて公開したときだけ外す。共同編集者は外せない', async () => {

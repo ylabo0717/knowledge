@@ -5,6 +5,7 @@ import { WorkerMarkdownRenderer } from './worker.js';
 
 /** 内部リンクも @ユーザー名 もない本文の変換に渡す。ノートも人も探しに行かないので、呼ばれたら失敗する */
 const noLinks: RenderResolvers = {
+  requestedBy: 'u1',
   links: async () => {
     throw new Error('内部リンクのない本文では、ノート ID を探さない');
   },
@@ -195,6 +196,8 @@ describe('WorkerMarkdownRenderer', () => {
 
 describe('WorkerMarkdownRenderer の上限', () => {
   // 上限を超えた本文を断り、次へ進むことは worker.oracle.test.ts で確かめる
+  const other = { ...noLinks, requestedBy: 'u2' };
+
   it('変換が終わらないあいだも、イベントループとほかの本文の変換は待たずに進む', async () => {
     const timers = new ManualTimers();
     const renderer = new WorkerMarkdownRenderer({
@@ -211,7 +214,7 @@ describe('WorkerMarkdownRenderer の上限', () => {
       });
       await timers.armed();
       // 止まっているのは変換のスレッドだけで、もう 1 本のスレッドの変換が返る
-      expect(await renderer.render('本文', noLinks)).toMatchObject({ links: [] });
+      expect(await renderer.render('本文', other)).toMatchObject({ links: [] });
       expect(heavyDone).toBe(false);
       timers.advance(1000);
       expect(await heavy).toBeNull();
@@ -219,4 +222,53 @@ describe('WorkerMarkdownRenderer の上限', () => {
       await renderer.close();
     }
   });
+
+  it('3 本のスレッドなら、1 人の変換が終わらなくても、同じ人の 2 つ目の変換は待たずに進む', async () => {
+    const timers = new ManualTimers();
+    const renderer = new WorkerMarkdownRenderer({
+      timeoutMs: 1000,
+      threads: 3,
+      timers,
+      workerUrl: blockingWorker,
+    });
+    try {
+      const heavy = renderer.render('BLOCK', noLinks);
+      await timers.armed();
+      expect(await renderer.render('本文', noLinks)).toMatchObject({ links: [] });
+      timers.advance(1000);
+      expect(await heavy).toBeNull();
+    } finally {
+      await renderer.close();
+    }
+  });
+
+  it.each([2, 3, 4])(
+    '%i 本のスレッドでは、1 人が終わらない変換をいくつ頼んでも、ほかの人の変換は待たずに進む',
+    async (threads) => {
+      const timers = new ManualTimers();
+      const renderer = new WorkerMarkdownRenderer({
+        timeoutMs: 1000,
+        threads,
+        timers,
+        workerUrl: blockingWorker,
+      });
+      let left = 6;
+      try {
+        const heavy = Array.from({ length: left }, () =>
+          renderer.render('BLOCK', noLinks).finally(() => left--),
+        );
+        await timers.armed();
+        expect(await renderer.render('本文', other)).toMatchObject({ links: [] });
+        expect(left).toBe(6);
+        while (left > 0) {
+          await timers.armed();
+          timers.advance(1000);
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        expect(await Promise.all(heavy)).toEqual(Array(6).fill(null));
+      } finally {
+        await renderer.close();
+      }
+    },
+  );
 });

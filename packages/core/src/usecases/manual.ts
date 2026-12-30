@@ -11,6 +11,7 @@ import { isAdmin } from './admin.js';
 
 /** 「使い方」とひな形からは、ノート・人・ファイルを指さない（どのデータベースでも同じ文なので、指す先がない） */
 export const NOTHING_TO_LINK: RenderResolvers = {
+  requestedBy: null,
   links: async () => [],
   mentions: async () => [],
   files: async () => [],

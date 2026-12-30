@@ -110,6 +110,7 @@ export const resolversFor = (
   writerId: string,
   linkReader: string | null = writerId,
 ): RenderResolvers => ({
+  requestedBy: writerId,
   links: (refs) => deps.notes.resolveLinks(refs, linkReader),
   mentions: (handles) => deps.users.findActiveByHandles(handles),
   files: (ids) =>
@@ -1028,7 +1029,9 @@ export async function publishNote(
         });
   const checked = rendered === null ? null : draft;
   const secrets: ContentScan =
-    checked === null ? { findings: [], complete: true } : await scanContent(deps.secrets, checked);
+    checked === null
+      ? { findings: [], complete: true }
+      : await scanContent(deps.secrets, viewer.userId, checked);
   // 公開範囲を変えられるのは持ち主だけなので、ほかの人が送ったものでは以前の版を調べない
   const opens =
     checked?.ownerId === viewer.userId &&
@@ -1037,7 +1040,7 @@ export async function publishNote(
   const refusedBySecrets = secretsRefusal(
     viewer,
     opens && needsClean(viewer, options.confirmSecrets)
-      ? await scanSharedRevisions(deps, id, secrets, null)
+      ? await scanSharedRevisions(deps, viewer.userId, id, secrets, null)
       : secrets,
     options.confirmSecrets,
   );
@@ -1136,7 +1139,7 @@ export async function publishNote(
   const returnedSecrets =
     checked !== null && sameContent(returned, checked)
       ? secrets
-      : await scanContent(deps.secrets, returned);
+      : await scanContent(deps.secrets, viewer.userId, returned);
   switch (decision.kind) {
     case 'publish':
       return { kind: 'published', draft: returned, secrets: returnedSecrets };
@@ -1304,8 +1307,10 @@ async function changeCheckingSecrets(
     const shown =
       revision === null
         ? { findings: [], complete: false }
-        : await scanContent(deps.secrets, revision);
-    const secrets = opens ? await scanSharedRevisions(deps, id, shown, publishedRevision) : shown;
+        : await scanContent(deps.secrets, viewer.userId, revision);
+    const secrets = opens
+      ? await scanSharedRevisions(deps, viewer.userId, id, shown, publishedRevision)
+      : shown;
     const refused = secretsRefusal(viewer, secrets, confirmSecrets);
     if (refused !== null) return refused;
     unchecked = false;
@@ -1637,7 +1642,8 @@ export async function recoveryPreview(
 ) {
   const provisionalTitle = note.title.trim() === '' ? provisionalTitleOf(note.body) : null;
   const opening = viewer.kind === 'session' ? openingOf(note) : null;
-  const shown = (provisionalTitle !== null || opening !== null) && (await showsBody(deps, note));
+  const shown =
+    (provisionalTitle !== null || opening !== null) && (await showsBody(deps, viewer, note));
   return shown ? { provisionalTitle, opening } : { provisionalTitle: null, opening: null };
 }
 
@@ -1674,7 +1680,7 @@ export async function listDrafts(
       if (candidate === null && excerpt === null) {
         return { draft, provisionalTitle: null, excerpt: null };
       }
-      const safe = await showsBody(deps, draft);
+      const safe = await showsBody(deps, viewer, draft);
       return {
         draft,
         provisionalTitle: safe ? candidate : null,
@@ -1734,7 +1740,7 @@ export async function listOwnNotes(
       if (provisionalTitle === null && opening === null && excerpt === null) {
         return { draft, owner, provisionalTitle, opening, excerpt };
       }
-      return (await showsBody(deps, draft))
+      return (await showsBody(deps, viewer, draft))
         ? { draft, owner, provisionalTitle, opening, excerpt }
         : { draft, owner, provisionalTitle: null, opening: null, excerpt: null };
     }),
@@ -1931,7 +1937,7 @@ export async function listOpenTasks(
   return {
     items: await Promise.all(
       items.map(async ({ draft, tasks, more }) =>
-        (await showsBody(deps, draft))
+        (await showsBody(deps, viewer, draft))
           ? {
               draft,
               tasks,
@@ -1960,9 +1966,10 @@ export async function countOwnNotes(
 /** 本文の断片を一覧に出してよいか。秘密情報のおそれがあるか調べきれなければ出さない */
 async function showsBody(
   deps: Pick<NoteDeps, 'secrets'>,
+  viewer: Viewer,
   draft: Pick<NoteDraft, 'body'>,
 ): Promise<boolean> {
-  return isClean(await deps.secrets.scan(draft.body));
+  return isClean(await deps.secrets.scan(draft.body, viewer.userId));
 }
 
 /** 下書きの本文の一致したところの抜粋。言葉で探していなければ null。下書きは見出しを持たないので、本文全体を 1 つの節として探す */

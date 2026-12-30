@@ -24,13 +24,19 @@ export async function recordUsage(
     userId,
     channel,
     day: tokyoDay(deps.clock.now()),
-    ...(action.kind === 'search' ? { ...action, q: await wordsToKeep(deps, action.q) } : action),
+    ...(action.kind === 'search'
+      ? { ...action, q: await wordsToKeep(deps, action.q, userId) }
+      : action),
   });
 }
 
-async function wordsToKeep(deps: UsageDeps, q: string | null): Promise<string | null> {
+async function wordsToKeep(
+  deps: UsageDeps,
+  q: string | null,
+  userId: string | null,
+): Promise<string | null> {
   if (q === null || !(await usageRecordSettings(deps)).keepSearchWords) return null;
   // 検査が失敗したときも、調べきれなかったのと同じ。検索したことは残す
-  const scan = await deps.secrets.scan(q).catch(() => null);
+  const scan = await deps.secrets.scan(q, userId).catch(() => null);
   return scan?.complete && scan.findings.length === 0 ? q : null;
 }
