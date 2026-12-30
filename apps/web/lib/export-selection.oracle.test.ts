@@ -1,5 +1,11 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { changedSelections, recheckMarks, rereadSelection } from './export-selection';
+import {
+  changedSelections,
+  missingSelections,
+  recheckMarks,
+  rereadSelection,
+  resolvePreview,
+} from './export-selection';
 
 oracleProperty({
   id: 'confirmed-selection',
@@ -164,6 +170,94 @@ oracleProperty({
       history: { enumerated: '印一致/印不在' },
       law: '再確認',
       corrupt: () => [{ checkpoint: '印', value: [] }],
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'export-confirmation',
+  owns: ['lib/export-selection.ts#missingSelections', 'lib/export-selection.ts#resolvePreview'],
+  law: {
+    statement:
+      '確認中の原稿の同じ版だけを読める。閉じた確認の応答は使わない。見つからない選択には以前の題と ID だけを残す。',
+    authority: 'Issue #351 P16・P17',
+    limits:
+      '2件のうち片方は常に見つからない選択。もう片方の選択、題の記録の有無、原稿と版を変え、確認中と開き直しを照合する。',
+  },
+  histories: [false, true].flatMap((selected) =>
+    [null, '', '議事録'].flatMap((title) =>
+      (['一致', '別の版', '別の原稿', '不在'] as const).map((result) => ({
+        selected,
+        title,
+        result,
+      })),
+    ),
+  ),
+  label: ({ selected, title, result }) => `${selected}/${title}/${result}`,
+  model: ({ selected, title, result }) => [
+    { id: 'a', version: 1, text: result === '一致' ? '第2段落' : null },
+    { id: 'a', version: 1 },
+    selected && result === '不在'
+      ? [
+          { id: 'b', title: '議事録' },
+          { id: 'a', title: title ?? '' },
+        ]
+      : [{ id: 'b', title: '議事録' }],
+  ],
+  driver: ({ selected, title, result }, observe) => {
+    const a = {
+      id: 'a',
+      title: title ?? '',
+      version: 1,
+      opening: '冒頭',
+      provisionalTitle: '仮の題',
+      tags: ['東部'],
+    };
+    const prior = new Map([
+      ['a', a],
+      ['b', { ...a, id: 'b', title: '議事録' }],
+    ]);
+    if (title === null) prior.delete('a');
+    const request = { id: 'a', version: 1 };
+    const chosen = new Map([['b', 1]]);
+    if (selected) chosen.set('a', 1);
+    const draft =
+      result === '不在'
+        ? undefined
+        : {
+            id: result === '別の原稿' ? 'c' : 'a',
+            version: result === '別の版' ? 2 : 1,
+            markdown: '第2段落',
+          };
+    try {
+      observe('確認', [
+        resolvePreview(request, request, draft),
+        resolvePreview({ ...request }, request, draft),
+        missingSelections(result === '不在' ? ['b', 'a'] : ['b'], chosen, prior),
+      ]);
+    } catch (error) {
+      observe('確認', String(error));
+    }
+  },
+  check: (_, trace, expected) => differs('確認', '選択した原稿', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '仮の題を残す',
+      history: { enumerated: 'true//不在' },
+      law: '選択した原稿',
+      corrupt: () => [
+        {
+          checkpoint: '確認',
+          value: [
+            { id: 'a', version: 1, text: null },
+            { id: 'a', version: 1 },
+            [
+              { id: 'b', title: '議事録' },
+              { id: 'a', title: '仮の題' },
+            ],
+          ],
+        },
+      ],
     },
   ],
 });

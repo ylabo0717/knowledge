@@ -1,4 +1,4 @@
-import type { OwnNote } from './api';
+import type { NoteDraft, OwnNote } from './api';
 
 // 続きを読んだときにも同じノートが再び現れる。選んだときのバージョンを黙って置き換えない。
 export function changedSelections(
@@ -44,4 +44,29 @@ export function recheckMarks(
   }
   for (const id of stale) marked.add(id);
   return marked;
+}
+
+export type SelectionPreview = Pick<OwnNote, 'id' | 'version'> & { text?: string | null };
+
+export function resolvePreview(
+  current: SelectionPreview | null,
+  request: SelectionPreview,
+  draft: Pick<NoteDraft, 'id' | 'version' | 'markdown'> | undefined,
+) {
+  // 同じ行を開き直しても、閉じた確認の応答で置き換えない。
+  if (current !== request) return current;
+  const text =
+    draft?.id === request.id && draft.version === request.version ? draft.markdown : null;
+  return { ...request, text };
+}
+
+// 仮見出しも本文の一部。見つからなかった原稿には自分で付けた題と ID だけを残す。
+export function missingSelections(
+  missing: string[],
+  selected: ReadonlyMap<string, number>,
+  notes: ReadonlyMap<string, Pick<OwnNote, 'title'>>,
+) {
+  return missing
+    .filter((id) => selected.has(id))
+    .map((id) => ({ id, title: notes.get(id)?.title ?? '' }));
 }

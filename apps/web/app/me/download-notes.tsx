@@ -19,7 +19,14 @@ import { Radio, RadioGroup } from '../../components/ui/radio';
 import { API_PREFIX, browserApi, type OwnNote } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
 import { draftHeading } from '../../lib/draft-display';
-import { changedSelections, recheckMarks, rereadSelection } from '../../lib/export-selection';
+import {
+  changedSelections,
+  missingSelections,
+  recheckMarks,
+  rereadSelection,
+  resolvePreview,
+  type SelectionPreview,
+} from '../../lib/export-selection';
 import { ownNoteLabels } from '../../lib/own-notes';
 import { DEFAULT_TEXT_MATCH } from '../../lib/text-search';
 import { useNoteWords } from '../../lib/use-note-words';
@@ -58,6 +65,7 @@ export function DownloadNotes() {
           <DownloadForm
             target={target}
             failed={failed}
+            onReload={() => setFailed(false)}
             onSubmit={() => {
               submitted.current = true;
               setFailed(false);
@@ -72,10 +80,12 @@ export function DownloadNotes() {
 function DownloadForm({
   target,
   failed,
+  onReload,
   onSubmit,
 }: {
   target: string;
   failed: boolean;
+  onReload: () => void;
   onSubmit: () => void;
 }) {
   const t = useTranslations('DownloadNotes');
@@ -88,14 +98,26 @@ function DownloadForm({
   const [notes, setNotes] = useState(new Map<string, OwnNote>());
   const [cursor, setCursor] = useState<string | null>();
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; restart: boolean } | null>(null);
+  const [unseen, setUnseen] = useState<Pick<OwnNote, 'id' | 'title'>[]>([]);
+  const [preview, setPreview] = useState<SelectionPreview | null>(null);
   const choosing = mode === 'selected';
-  // 読み直す途中の更新で、まだ読んでいない原稿が先頭へ移り、一度も現れないことがある。
-  const unseen = [...changed].filter((id) => !notes.has(id)).length;
   const full = selected.size >= OWN_EXPORT_SELECTION_MAX;
+
+  async function togglePreview(note: OwnNote) {
+    if (preview?.id === note.id) {
+      setPreview(null);
+      return;
+    }
+    const request = { id: note.id, version: note.version };
+    setPreview(request);
+    const { data } = await safe(browserApi.notes.getDraft({ id: note.id }));
+    setPreview((current) => resolvePreview(current, request, data));
+  }
 
   async function load(restart = false) {
     if (loading || (!restart && cursor === null)) return;
+    setPreview(null);
     setLoading(true);
     setError(null);
     const read = (cursor: string | undefined) =>
@@ -107,11 +129,15 @@ function DownloadForm({
     );
     setLoading(false);
     if (result.error !== null) {
-      setError(errorMessage(result.error, t('failed')));
+      setError({ message: errorMessage(result.error, t('failed')), restart });
       return;
     }
     const stale = changedSelections(selected, result.data.notes);
     const { missing } = result.data;
+    if (restart) {
+      setUnseen(missingSelections(missing, selected, notes));
+      onReload();
+    }
     if (stale.length || missing.length) {
       setChanged(recheckMarks(changed, selected, stale, missing));
       setSelected((previous) => {
@@ -147,6 +173,7 @@ function DownloadForm({
           className="flex flex-wrap gap-x-5 gap-y-2"
           onValueChange={(next) => {
             if (next === null) return;
+            setPreview(null);
             setMode(next);
             if (next === 'selected' && cursor === undefined) void load();
           }}
@@ -174,6 +201,15 @@ function DownloadForm({
                         <span className="wrap-anywhere font-semibold">
                           {draftHeading(note, words).text}
                         </span>
+                        {note.tags.length > 0 && (
+                          <span className="flex flex-wrap gap-1 wrap-anywhere">
+                            {note.tags.map((tag) => (
+                              <span key={tag} className={badge}>
+                                #{tag}
+                              </span>
+                            ))}
+                          </span>
+                        )}
                         {note.opening && <span className={`${hint} truncate`}>{note.opening}</span>}
                         <span className={`${hint} flex flex-wrap items-center gap-2`}>
                           {changed.has(note.id) && <span className={badge}>{t('changed')}</span>}
@@ -194,16 +230,36 @@ function DownloadForm({
                         </span>
                       </span>
                     </Checkbox>
+                    <Button
+                      size="small"
+                      tone="ghost"
+                      disabled={loading}
+                      aria-expanded={preview?.id === note.id}
+                      onClick={() => void togglePreview(note)}
+                    >
+                      {t(preview?.id === note.id ? 'closePreview' : 'preview')}
+                    </Button>
+                    {preview?.id === note.id &&
+                      (preview.text === undefined ? (
+                        <p role="status">{t('loading')}</p>
+                      ) : preview.text === null ? (
+                        <Failure>{t('previewFailed')}</Failure>
+                      ) : (
+                        <p className="m-0 max-h-48 overflow-auto whitespace-pre-wrap wrap-anywhere text-meta">
+                          {preview.text || t('emptyBody')}
+                        </p>
+                      ))}
                   </li>
                 ))}
               </ul>
             )}
-            {error !== null && <Failure className="m-0">{error}</Failure>}
-            {cursor !== null ? (
+            {error !== null && <Failure className="m-0">{error.message}</Failure>}
+            {cursor !== null && !error?.restart ? (
               <Button size="small" disabled={loading} onClick={() => load()}>
                 {t(loading ? 'loading' : error ? 'retry' : 'more')}
               </Button>
             ) : (
+              !error &&
               notes.size === 0 && (
                 <p role="status" className="m-0">
                   {t('empty')}
@@ -213,20 +269,34 @@ function DownloadForm({
           </>
         )}
       </div>
-      {choosing && unseen > 0 && (
-        <Failure className="m-0">{t('missing', { count: unseen })}</Failure>
+      {choosing && unseen.length > 0 && (
+        <div role="alert" className="max-h-28 overflow-y-auto wrap-anywhere text-danger">
+          {t('missing', { count: unseen.length })}
+          <ul className="m-0">
+            {unseen.map(({ id, title }) => (
+              <li key={id}>
+                {words.displayTitle(title)} ({t('shortId', { id: id.slice(-8) })})
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
-      {failed && <Failure className="m-0">{t('downloadFailed')}</Failure>}
-      {(failed || unseen > 0) && choosing && (
+      {failed && (
+        <Failure className="m-0">{t(choosing ? 'selectionFailed' : 'downloadFailed')}</Failure>
+      )}
+      {(failed || unseen.length > 0 || preview?.text === null || error?.restart) && choosing && (
         <Button size="small" disabled={loading} onClick={() => load(true)}>
           {t('reload')}
         </Button>
       )}
       <form
-        target={target}
-        onSubmit={onSubmit}
-        action={`${API_PREFIX}/me/notes.zip`}
         method="post"
+        target={target}
+        onSubmit={() => {
+          setPreview(null);
+          onSubmit();
+        }}
+        action={`${API_PREFIX}/me/notes.zip`}
         className={`${actions} items-center justify-end`}
       >
         <input type="hidden" name="mode" value={mode} />
