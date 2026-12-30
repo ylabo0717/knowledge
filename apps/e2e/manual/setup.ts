@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type FullConfig } from '@playwright/test';
 import { call } from '../tests/awkward-data.ts';
-import { requestCode } from '../tests/people.ts';
+import { requestCode, waitForButtonsIn } from '../tests/people.ts';
 import { samples } from './samples.ts';
 
 interface MailSettings {
@@ -38,6 +38,7 @@ export default async function setup({ projects: [project] }: FullConfig) {
     { encoding: 'utf8' },
   );
   const browser = await chromium.launch();
+  waitForButtonsIn(browser);
   try {
     const page = await browser.newPage({ baseURL, locale });
     await page.goto(issued.split('\n')[0] ?? '');
