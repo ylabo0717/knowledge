@@ -11,7 +11,7 @@ export function describeSecretScanner(name: string, create: () => SecretScanner)
     it('ふつうの文章からは、何度調べても何も見つけない', async () => {
       const scanner = create();
       for (let i = 0; i < 2; i++) {
-        expect(await scanner.scan('API の鍵はノートには書かない。')).toEqual({
+        expect(await scanner.scan('API の鍵はノートには書かない。', 'u1')).toEqual({
           findings: [],
           complete: true,
         });
@@ -21,7 +21,7 @@ export function describeSecretScanner(name: string, create: () => SecretScanner)
     it('見つけた秘密情報は、何度調べても、行と伏せた抜粋で返す', async () => {
       const scanner = create();
       for (let i = 0; i < 2; i++) {
-        expect(await scanner.scan(`設定のメモ\naws の鍵: ${awsKey}`)).toEqual({
+        expect(await scanner.scan(`設定のメモ\naws の鍵: ${awsKey}`, 'u1')).toEqual({
           findings: [
             {
               ruleId: 'aws-access-token',

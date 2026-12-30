@@ -1374,6 +1374,8 @@ export interface NoteMention {
 
 /** 本文に書かれた参照の行き先を決める口。変換の前に、本文にあるものだけを 1 回ずつ尋ねる */
 export interface RenderResolvers {
+  /** 変換を頼んだ人の ID。1 人が重い本文をいくつも頼んでも、ほかの人の変換を待たせないために使う。サーバーが自分で使う変換なら null */
+  requestedBy: string | null;
   previous?: () => Promise<Pick<Note, 'body' | 'renderedHtml'> | null>;
   /** 内部リンクのリンク先のノート */
   links(refs: NoteLinkRef[]): Promise<NoteLink[]>;
@@ -2635,10 +2637,11 @@ export interface SecretScan {
 
 /**
  * 秘密情報らしき文字列を探す。
- * 長い本文では時間がかかるので、時間の上限を超えたら調べきれなかったと返す
+ * 長い本文では時間がかかるので、時間の上限を超えたら調べきれなかったと返す。
+ * requestedBy は検査を頼んだ人の ID（ログインしていなければ null）。1 人が重い本文をいくつも頼んでも、ほかの人の検査を待たせないために使う
  */
 export interface SecretScanner {
-  scan(text: string): Promise<SecretScan>;
+  scan(text: string, requestedBy: string | null): Promise<SecretScan>;
 }
 
 /* ---------- ID ---------- */

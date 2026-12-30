@@ -20,7 +20,7 @@ describe('GitleaksSecretScanner', async () => {
   describeSecretScanner('覚えるもの', () => new CachedSecretScanner(scanner));
 
   const findings = async (text: string) => {
-    const scan = await scanner.scan(text);
+    const scan = await scanner.scan(text, 'u1');
     expect(scan.complete).toBe(true);
     return scan.findings;
   };
@@ -143,7 +143,7 @@ describe('GitleaksSecretScanner の時間の上限', () => {
     const { timers, scanner } = setup();
     try {
       let heavyDone = false;
-      const heavy = scanner.scan('BLOCK').then((r) => {
+      const heavy = scanner.scan('BLOCK', 'u1').then((r) => {
         heavyDone = true;
         return r;
       });
@@ -154,7 +154,7 @@ describe('GitleaksSecretScanner の時間の上限', () => {
       timers.advance(1000);
       expect(await heavy).toEqual({ findings: [], complete: false });
       // 止めたスレッドは作り直し、次の検査はふつうに調べきる
-      expect(await scanner.scan('ふつうの文章')).toEqual({ findings: [], complete: true });
+      expect(await scanner.scan('ふつうの文章', 'u1')).toEqual({ findings: [], complete: true });
     } finally {
       await scanner.close();
     }
@@ -163,7 +163,11 @@ describe('GitleaksSecretScanner の時間の上限', () => {
   it('前の検査を待つ時間も上限に含め、待つうちに上限を過ぎた検査は調べずに調べきれなかったと返す', async () => {
     const { timers, scanner } = setup();
     try {
-      const scans = [scanner.scan('BLOCK'), scanner.scan('BLOCK'), scanner.scan('ふつうの文章')];
+      const scans = [
+        scanner.scan('BLOCK', 'u1'),
+        scanner.scan('BLOCK', 'u1'),
+        scanner.scan('ふつうの文章', 'u1'),
+      ];
       await timers.armed();
       timers.advance(1000);
       expect(await Promise.all(scans)).toEqual([
@@ -179,14 +183,27 @@ describe('GitleaksSecretScanner の時間の上限', () => {
   it('上限の残りがあるうちに順番が来た検査は、残りの時間で調べる', async () => {
     const { timers, scanner } = setup();
     try {
-      const heavy = scanner.scan('BLOCK');
+      const heavy = scanner.scan('BLOCK', 'u1');
       await timers.armed();
       timers.advance(600);
-      const light = scanner.scan('ふつうの文章');
+      const light = scanner.scan('ふつうの文章', 'u1');
       timers.advance(400);
       expect(await heavy).toEqual({ findings: [], complete: false });
       // 頼んだのは 600 ミリ秒の時点なので、上限まで 600 ミリ秒残っている
       expect(await light).toEqual({ findings: [], complete: true });
+    } finally {
+      await scanner.close();
+    }
+  });
+
+  it('1 人が終わらない検査をいくつ頼んでも、ほかの人の検査は待たずに調べきる', async () => {
+    const { timers, scanner } = setup();
+    try {
+      const heavy = Array.from({ length: 6 }, () => scanner.scan('BLOCK', 'u1'));
+      await timers.armed();
+      expect(await scanner.scan('ふつうの文章', 'u2')).toEqual({ findings: [], complete: true });
+      timers.advance(1000);
+      expect(await Promise.all(heavy)).toEqual(Array(6).fill({ findings: [], complete: false }));
     } finally {
       await scanner.close();
     }

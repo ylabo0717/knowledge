@@ -183,9 +183,9 @@ function setup() {
       },
     },
     secrets: {
-      scan: (text) => {
+      scan: (text, requestedBy) => {
         scans.push(text);
-        return secrets.scan(text);
+        return secrets.scan(text, requestedBy);
       },
     },
   });

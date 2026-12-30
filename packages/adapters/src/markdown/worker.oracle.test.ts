@@ -19,7 +19,8 @@ const all = Object.keys(bodies) as Body[];
 oracleProperty({
   id: 'markdown-worker-limits',
   owns: [
-    'src/markdown/worker.ts#WorkerMarkdownRenderer',
+    'src/markdown/worker.ts#WorkerMarkdownRenderer.run',
+    'src/markdown/worker.ts#WorkerMarkdownRenderer.runOn',
     'src/markdown/worker.ts#isStackOverflow',
     'src/markdown/worker.ts#isHeapExhausted',
     'src/markdown/worker.ts#spawn',
@@ -47,7 +48,12 @@ oracleProperty({
     try {
       for (const body of given) {
         const rendering = renderer
-          .render(bodies[body].text, { links: nobody, mentions: nobody, files: nobody })
+          .render(bodies[body].text, {
+            requestedBy: 'u1',
+            links: nobody,
+            mentions: nobody,
+            files: nobody,
+          })
           .then(
             (rendered) => (rendered === null ? '変換しきれない' : '変換した'),
             () => '失敗',

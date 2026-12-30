@@ -106,14 +106,14 @@ export function revisionsRouter(deps: AppDeps) {
         switch (result.kind) {
           case 'restored':
           case 'unchanged':
-            return scanDraftOutput(deps, result.draft);
+            return scanDraftOutput(deps, context.viewer, result.draft);
           case 'not_found':
             throw errors.NOT_FOUND();
           case 'forbidden':
             throw errors.FORBIDDEN();
           case 'being_edited':
             throw errors.NOTE_BEING_EDITED({
-              data: { current: await scanDraftOutput(deps, result.current) },
+              data: { current: await scanDraftOutput(deps, context.viewer, result.current) },
             });
         }
       }),
