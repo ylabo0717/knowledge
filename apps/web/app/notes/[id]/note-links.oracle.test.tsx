@@ -69,6 +69,7 @@ oracleProperty({
       上限: status.name === '探索上限',
       題: Boolean(status.successor),
       案内: status.link,
+      候補: status.name === '現行候補',
       近道: status.name === '現行候補' ? '/notes/end' : null,
       後継: status.link ? '/notes/next' : null,
     };
@@ -130,6 +131,7 @@ oracleProperty({
         上限: host.textContent.includes('案内が長く続くため'),
         題: host.textContent.includes('後継資料'),
         案内: host.textContent.includes('代わりに次のノート'),
+        候補: host.textContent.includes('現行候補'),
         近道: link('新年度'),
         後継: host.querySelector('[role="note"] a')?.getAttribute('href') ?? null,
       };
