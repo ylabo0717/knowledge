@@ -208,4 +208,15 @@ describe('GitleaksSecretScanner の時間の上限', () => {
       await scanner.close();
     }
   });
+
+  it('close は、検査中のスレッドも止める', async () => {
+    const { timers, scanner } = setup();
+    const exited = new Promise((resolve) =>
+      process.once('worker', (worker) => worker.once('exit', resolve)),
+    );
+    void scanner.scan('BLOCK', 'u1');
+    await timers.armed();
+    await scanner.close();
+    await exited;
+  });
 });

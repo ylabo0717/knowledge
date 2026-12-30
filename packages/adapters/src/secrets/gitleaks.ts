@@ -22,6 +22,8 @@ const INCOMPLETE: SecretScan = { findings: [], complete: false };
 export class GitleaksSecretScanner implements SecretScanner {
   /** 検査を待っている worker（ルールを読み込んでいる途中のものもある）。順番が来たときに空なら作るので、合わせて THREADS 本を超えない */
   private readonly idle: Promise<Worker>[] = [];
+  /** 動いている worker のすべて（検査中のものも）。close で止める */
+  private readonly workers = new Set<Worker>();
   private readonly turns = new FairTurns<string | null>(THREADS, 1);
 
   private readonly timeoutMs: number;
@@ -51,14 +53,15 @@ export class GitleaksSecretScanner implements SecretScanner {
 
   /** worker スレッドを止める。テストの後片付けに使う（待っていない worker はプロセスの終了を止めない） */
   async close(): Promise<void> {
-    await Promise.all(
-      this.idle.splice(0).map(async (worker) => (await worker.catch(() => null))?.terminate()),
-    );
+    this.idle.length = 0;
+    await Promise.all([...this.workers].map((worker) => worker.terminate()));
   }
 
   /** worker を作り、ルールを読み込み終えるのを待つ */
   private spawn(): Promise<Worker> {
     const worker = new Worker(this.workerUrl);
+    this.workers.add(worker);
+    worker.once('exit', () => this.workers.delete(worker));
     return new Promise<Worker>((resolve, reject) => {
       worker.once('message', () => {
         worker.off('error', reject);

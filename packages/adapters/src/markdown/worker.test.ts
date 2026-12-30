@@ -223,6 +223,25 @@ describe('WorkerMarkdownRenderer の上限', () => {
     }
   });
 
+  it('3 本のスレッドなら、1 人の変換が終わらなくても、同じ人の 2 つ目の変換は待たずに進む', async () => {
+    const timers = new ManualTimers();
+    const renderer = new WorkerMarkdownRenderer({
+      timeoutMs: 1000,
+      threads: 3,
+      timers,
+      workerUrl: blockingWorker,
+    });
+    try {
+      const heavy = renderer.render('BLOCK', noLinks);
+      await timers.armed();
+      expect(await renderer.render('本文', noLinks)).toMatchObject({ links: [] });
+      timers.advance(1000);
+      expect(await heavy).toBeNull();
+    } finally {
+      await renderer.close();
+    }
+  });
+
   it.each([2, 3, 4])(
     '%i 本のスレッドでは、1 人が終わらない変換をいくつ頼んでも、ほかの人の変換は待たずに進む',
     async (threads) => {
