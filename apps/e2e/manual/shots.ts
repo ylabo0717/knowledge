@@ -1,10 +1,10 @@
 import { fileURLToPath } from 'node:url';
-import { type Browser, test as base, type Locator, type Page } from '@playwright/test';
+import type { Browser, Locator, Page } from '@playwright/test';
 import sharp from 'sharp';
 import en from '../../web/messages/en.json' with { type: 'json' };
 import ja from '../../web/messages/ja.json' with { type: 'json' };
 import { call, published } from '../tests/awkward-data.ts';
-import { chooseLocale, requestCode } from '../tests/people.ts';
+import { test as base, chooseLocale, requestCode } from '../tests/people.ts';
 import { samples } from './samples.ts';
 import { sessionFile } from './setup.ts';
 

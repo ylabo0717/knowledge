@@ -1,4 +1,10 @@
-import { type APIRequestContext, test as base, expect, type Page } from '@playwright/test';
+import {
+  type APIRequestContext,
+  type Browser,
+  test as base,
+  expect,
+  type Page,
+} from '@playwright/test';
 
 const MAILPIT = 'http://localhost:8025/api/v1';
 
@@ -78,12 +84,16 @@ export const unique = (name: string) => `${name}-${crypto.randomUUID().slice(0, 
 
 /** ページのボタンが動き出すまで待つ。本文（.note-body）とエディター（.cm-editor）の中のボタンは React が作らないので、待たない */
 const buttonsReady = (page: Page) =>
-  page.waitForFunction(() =>
-    [...document.querySelectorAll('button')].every(
-      (button) =>
-        button.closest('.note-body, .cm-editor') !== null ||
-        Object.keys(button).some((key) => key.startsWith('__reactProps$')),
-    ),
+  page.waitForFunction(
+    () =>
+      [...document.querySelectorAll('button')].every(
+        (button) =>
+          button.closest('.note-body, .cm-editor') !== null ||
+          Object.keys(button).some((key) => key.startsWith('__reactProps$')),
+      ),
+    undefined,
+    // 動き出さないとき、テストの上限より先に、ここで待っていたと分かる形で落とす
+    { timeout: 30_000 },
   );
 
 /**
@@ -102,12 +112,15 @@ function waitForButtons(page: Page) {
   page.reload = thenReady(page.reload.bind(page));
 }
 
+/** browser でこれから開くすべてのタブで、ボタンが動き出すまで待つようにする */
+export const waitForButtonsIn = (browser: Browser) =>
+  browser.on('context', (context) => context.on('page', waitForButtons));
+
 /** ログイン済みの 2 人。writer が書き、reader が別のブラウザーで読む */
 export const test = base.extend<{ writer: Page; reader: Page }>({
   browser: [
     async ({ browser }, use) => {
-      // どのテストが、どう開いたタブにも効かせる
-      browser.on('context', (context) => context.on('page', waitForButtons));
+      waitForButtonsIn(browser);
       await use(browser);
     },
     { scope: 'worker' },
