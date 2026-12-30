@@ -65,6 +65,94 @@ const cases = [
     // 原稿の修正だけを戻すと、未使用の 1 件に加えて作成時と更新時の添付も消える。
     failure: /^AssertionError: expected 3 to be 1 /,
   },
+  {
+    workspace: 'packages/core',
+    pr: 365,
+    fix: 'e467992d3f47f87acebd824d55aa3eca5bd4bea8',
+    files: ['src/usecases/books.ts'],
+    test: 'src/usecases/books.oracle.test.ts',
+    title: '本人・private・確認後',
+    failure:
+      /^OracleViolation: book-confirmed-delete violated at checkpoint "削除後" \(law: 結果と本\)/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 366,
+    fix: 'e24648542046446549506627c1f94f691d4b0396',
+    files: ['app/me/download-notes.tsx'],
+    test: 'app/me/download-notes.test.tsx',
+    title: '全件は一覧を読まず、選んだときは続きのページでも選択を保って ID を渡す',
+    // 選んだ2件の ID だけを送り、どちらの版も送らない。mode の後ろにある項目が 4 個から 2 個に減る。
+    failure:
+      /^AssertionError: expected \[ \[ 'mode', 'selected' \], …\(2\) \] to deeply equal \[ \[ 'mode', 'selected' \], …\(4\) \]/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 367,
+    fix: '302e19e6dc70cb78d7a4bc6bfe5bd1352b719f52',
+    files: ['lib/book-membership.ts'],
+    test: 'lib/book-membership.test.ts',
+    title: '送る間にほかの画面が並びを変えていたら、その並びに送り直さない',
+    failure: /^AssertionError: expected 'done' to be 'changed' /,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 368,
+    fix: '9ec12cd788acaf7870e4d6532cd1e5ac00c8d971',
+    files: ['app/books/book-form.tsx'],
+    test: 'app/books/book-form.test.tsx',
+    title: '保存を待つ間に離れ、保存できたあとに戻ってきたら、続けて編集できる',
+    failure: /^AssertionError: expected <a href="\/books\/book-1" .*<\/a> to be undefined/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 369,
+    fix: '22a6b762abb4317f95181c6ae219529bb42cbe41',
+    files: ['app/notes/[id]/successor-picker.tsx'],
+    test: 'app/notes/[id]/outdated-notice.test.tsx',
+    title: '候補が変わったら最新の題と抜粋を示し、選び直すまで保存しない',
+    failure: /^AssertionError: expected 'リンク先が変わった.* to contain '別地域'/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 370,
+    fix: 'c4c09019f875eca74bcf36531582831e59c64d60',
+    files: ['lib/body-quote.ts'],
+    test: 'lib/body-quote.test.ts',
+    title: '前後32文字ずつも同じなら、選んだB工区の単価だけに戻る',
+    // A 工区の単価は 44 文字目から、選んだ B 工区の単価は 138 文字目から（先頭を 0 とする）。
+    failure: /^AssertionError: expected 44 to be 138 /,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 371,
+    fix: '250a519ce6213e27a2795b77183cceecc69ffa98',
+    files: ['lib/search-display.ts'],
+    test: 'lib/search-display.test.ts',
+    title: 'ブックマーク内の「162,000」が0件なら桁区切りなしで再検索できる（all）',
+    failure:
+      /^AssertionError: expected .* to deep equally contain \{ label: '桁区切りを外して「162000」で検索'/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 372,
+    fix: 'fd0dc4635cb7af97a3834a84f3244f203bfcc1d9',
+    files: ['app/attachments/[id]/pdf-viewer.tsx'],
+    test: 'app/attachments/[id]/viewer.test.tsx',
+    title: '本文で指定したページは前に読んだページより優先する',
+    failure:
+      /^AssertionError: expected <section id="pdf-page-2" .* to be <section id="pdf-page-5" /,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 374,
+    fix: '4788f6b7a2ad5998637c6ffec718c2ae5e3fbb82',
+    files: ['lib/own-templates.ts'],
+    test: 'lib/own-templates.test.ts',
+    title: '公開時にコードの見本をリンクや被リンクの通知先に変えない',
+    failure:
+      /^AssertionError: expected '<p><a href="\/notes\/target".* to be '<div class="code-block"><pre><code>/,
+  },
 ];
 
 const root = resolve(import.meta.dirname, '..');
