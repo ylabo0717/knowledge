@@ -69,6 +69,7 @@ const api = {
             },
             { text: '会場を取る', line: 17, quoted: true },
           ],
+          moreTasks: false,
         },
       ],
       nextCursor: 'more',
@@ -218,6 +219,16 @@ it('未完了タスクの一覧は、ノートを ul の直下の li に並べ�
   expect(html).toContain('午前中');
   expect(html).toContain('引用');
   expect(html).not.toMatch(/<ul[^>]*>\s*<ul/);
+});
+
+it('返す数の上限を超えるタスクがあるノートは、続きがあると分かる件数にする', async () => {
+  const page = await api.me.tasks({});
+  api.me.tasks.mockResolvedValueOnce({
+    ...page,
+    notes: page.notes.map((note) => ({ ...note, moreTasks: true })),
+  });
+  const html = await htmlOf(<OpenTasksPage searchParams={Promise.resolve({})} />);
+  expect(html).toContain('未完了 2 件超（先頭の 2 件を表示）');
 });
 
 it('タスクを選んでも絞ったタグを保ち、全件にも戻れる', async () => {

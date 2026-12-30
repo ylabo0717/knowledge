@@ -10,6 +10,7 @@ import {
   type NoteAccessInfo,
   notePermissions,
   noteSection,
+  OPEN_TASKS_MAX,
   OPENING_MAX_LENGTH,
   openingOf,
   openTasksOf,
@@ -261,7 +262,7 @@ describe('openingOf', () => {
 
 describe('openTasksOf', () => {
   it('コードを除き、同じ文のタスクも元の行番号で区別する', () => {
-    expect(openTasksOf('- [ ] 会場\r\n~~~\n- [ ] 会場\n~~~\r> - [ ] 会場')).toEqual([
+    expect(openTasksOf('- [ ] 会場\r\n~~~\n- [ ] 会場\n~~~\r> - [ ] 会場').tasks).toEqual([
       { text: '会場', line: 1 },
       { text: '会場', line: 5, quoted: true },
     ]);
@@ -270,7 +271,7 @@ describe('openTasksOf', () => {
   it('見出しと完了済みの親、単位の続き、引用を区別する', () => {
     const body =
       '## 北棟\n- [ ] 水栓\n  単位はV。\n## 南棟\n- [x] ドア\n  - [ ] 水栓\n    治具B使用\n> - [ ] 旧指示\n\n```\n- [ ] 例\n```';
-    expect(openTasksOf(body)).toEqual([
+    expect(openTasksOf(body).tasks).toEqual([
       { text: '水栓', line: 2, heading: '北棟', continuation: '単位はV。' },
       { text: '水栓', line: 6, heading: '南棟', parent: 'ドア', continuation: '治具B使用' },
       { text: '旧指示', line: 8, heading: '南棟', quoted: true },
@@ -280,10 +281,19 @@ describe('openTasksOf', () => {
   it.each(['-\n  準備\n  - [ ] 会場', '- 準備\n\n  -\n    - [ ] 会場'])(
     '空の項目を挟んでも親の名前を残す（%s）',
     (body) => {
-      expect(openTasksOf(body)).toMatchObject([{ text: '会場', parent: '準備' }]);
+      expect(openTasksOf(body).tasks).toMatchObject([{ text: '会場', parent: '準備' }]);
     },
   );
-  const taskTexts = (body: string) => openTasksOf(body).map(({ text }) => text);
+  const taskTexts = (body: string) => openTasksOf(body).tasks.map(({ text }) => text);
+
+  it.each([
+    [OPEN_TASKS_MAX, false],
+    [OPEN_TASKS_MAX + 1, true],
+  ])('%s 件あれば、先頭の上限までを返し、まだあるかは %s', (count, more) => {
+    const found = openTasksOf('- [ ] 点検\n'.repeat(count));
+    expect(found.tasks).toHaveLength(OPEN_TASKS_MAX);
+    expect(found.more).toBe(more);
+  });
 
   it('記号がとても多い文も返す', () => {
     expect(taskTexts(`- [ ] ${'~~a~~ '.repeat(150_000)}`)).toEqual([`${'a '.repeat(100)}…`]);

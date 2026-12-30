@@ -19,6 +19,7 @@ import {
   type NoteOwner,
   type NoteStatus,
   type NoteSummary,
+  OPEN_TASKS_MAX,
   type OpenTask,
   openingOf,
   openTasksOf,
@@ -1718,12 +1719,24 @@ export interface OpenTasksItem {
   draft: NoteDraft;
   provisionalTitle: string | null;
   tasks: OpenTask[] | null;
+  /** tasks に入れた先にも、済んでいないタスクがまだあるか */
+  moreTasks: boolean;
 }
+
+/**
+ * 未完了タスクの 1 回の要求で読む本文の長さ（文字数）の目安。取り出しは API のイベントループで動くので、これに届いたノートでページを終え、
+ * 残りは続きで読む。1 件目は長くても必ず読むので、続きをたどれば最後まで進む
+ */
+export const OPEN_TASKS_SCAN_LENGTH = 1_000_000;
+
+/** 未完了タスクを探すときに、DB から初めに読むノートの数。続きは、読んだ本文の長さから、使い切れると見込む数だけを読む（長い本文を読んで捨てない） */
+const OPEN_TASKS_BATCH = 5;
 
 /**
  * 自分のノートの下書きの、済んでいないタスク（GET /me/tasks）。公開したかによらず、下書きを更新した日時の新しい順に、タスクのあるノートだけを返す。
  * 管理者でも、ほかの人のノートは返さない。ゴミ箱のノートと、タグ exceptTag の付いたノート（ひな形）は含めない。書いてすぐ出るよう、表を作らずに下書きそのものを読む。
  * [ ] をコードの中だけに書いたノートとひな形は読んだあとに除くので、続きがあっても limit 件より少なく（0 件のことも）返す。
+ * 読んだ本文が OPEN_TASKS_SCAN_LENGTH に、取り出したタスクが OPEN_TASKS_MAX に届いたときも、そのノートまでで返す。
  * 本文に秘密情報のおそれがあるか調べきれなければ、listDrafts と同じく本文の断片を付けない
  */
 export async function listOpenTasks(
@@ -1731,30 +1744,55 @@ export async function listOpenTasks(
   viewer: Viewer,
   page: { exceptTag: string; tag?: string; after?: DraftCursor; limit: number },
 ): Promise<{ items: OpenTasksItem[]; next: DraftCursor | null }> {
-  const { exceptTag, tag, ...range } = page;
+  const { exceptTag, tag, limit } = page;
   const except = tagKey(exceptTag);
-  const { drafts, next } = await deps.notes.listDrafts({
-    userId: viewer.userId,
-    state: 'all',
-    terms: ['[ ]'],
-    tag: tag === undefined ? undefined : tagKey(tag),
-    ...range,
-  });
-  const items = drafts.flatMap((draft) => {
-    // ひな形に書いたタスクは、入れた先のノートでやること
-    const tasks = draft.tags.some((name) => tagKey(name) === except) ? [] : openTasksOf(draft.body);
-    return tasks.length === 0 ? [] : [{ draft, tasks }];
-  });
+  const items: { draft: NoteDraft; tasks: OpenTask[]; more: boolean }[] = [];
+  let next = page.after ?? null;
+  let read = 0;
+  let batchSize = OPEN_TASKS_BATCH;
+  let scanned = 0;
+  let found = 0;
+  do {
+    const batch = await deps.notes.listDrafts({
+      userId: viewer.userId,
+      state: 'all',
+      terms: ['[ ]'],
+      tag: tag === undefined ? undefined : tagKey(tag),
+      ...(next !== null && { after: next }),
+      limit: Math.min(batchSize, limit - read),
+    });
+    next = batch.next;
+    for (const draft of batch.drafts) {
+      read++;
+      // ひな形に書いたタスクは、入れた先のノートでやること
+      if (draft.tags.some((name) => tagKey(name) === except)) continue;
+      const { tasks, more } = openTasksOf(draft.body);
+      scanned += draft.body.length;
+      found += tasks.length;
+      if (tasks.length > 0) items.push({ draft, tasks, more });
+      if (scanned >= OPEN_TASKS_SCAN_LENGTH || found >= OPEN_TASKS_MAX) {
+        // まとまりの途中で終えたら、そこから先を続きにする
+        if (draft !== batch.drafts.at(-1)) next = { updatedAt: draft.updatedAt, id: draft.id };
+        read = limit;
+        break;
+      }
+    }
+    batchSize = Math.max(
+      1,
+      Math.ceil(((OPEN_TASKS_SCAN_LENGTH - scanned) * read) / Math.max(1, scanned)),
+    );
+  } while (next !== null && read < limit);
   return {
     items: await Promise.all(
-      items.map(async ({ draft, tasks }) =>
+      items.map(async ({ draft, tasks, more }) =>
         (await showsBody(deps, draft))
           ? {
               draft,
               tasks,
+              moreTasks: more,
               provisionalTitle: draft.title.trim() === '' ? provisionalTitleOf(draft.body) : null,
             }
-          : { draft, tasks: null, provisionalTitle: null },
+          : { draft, tasks: null, moreTasks: false, provisionalTitle: null },
       ),
     ),
     next,

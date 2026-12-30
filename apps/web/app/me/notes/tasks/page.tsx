@@ -83,7 +83,7 @@ async function OpenTasks({ searchParams }: { searchParams: SearchParams }) {
       none={<EmptyState>{t('none')}</EmptyState>}
     >
       {(items) =>
-        items.map(({ taskDetails, version, ...note }) => {
+        items.map(({ taskDetails, moreTasks, version, ...note }) => {
           const path = ownNotesPath({ state: 'all', tag }, note.id);
           const heading = draftHeading(note, words);
           return (
@@ -108,7 +108,7 @@ async function OpenTasks({ searchParams }: { searchParams: SearchParams }) {
               ) : (
                 <details open>
                   <summary className="cursor-pointer text-meta">
-                    {t('count', { count: taskDetails.length })}
+                    {t(moreTasks ? 'countOver' : 'count', { count: taskDetails.length })}
                   </summary>
                   <ul className="mt-1 mb-0 grid list-disc gap-1 pl-5">
                     {taskDetails.map(({ line, text, heading, parent, continuation, quoted }) => (

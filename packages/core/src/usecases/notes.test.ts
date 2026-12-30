@@ -1248,6 +1248,30 @@ describe('listOpenTasks', () => {
     }
   });
 
+  it('短いノートなら、数が多くても 2 回で読む。長いノートが続けば、読む数を増やさない', async () => {
+    const limitsOf = async (length: number) => {
+      const { deps } = setup();
+      const all = Array.from({ length: 100 }, (_, i) =>
+        draft({ id: `n-${i}`, body: `- [ ] 点検\n\n${'あ'.repeat(length)}` }),
+      );
+      const limits: number[] = [];
+      deps.notes.listDrafts = async ({ after, limit }) => {
+        limits.push(limit);
+        const from = after === undefined ? 0 : all.findIndex((d) => d.id === after.id) + 1;
+        const drafts = all.slice(from, from + limit);
+        const last = drafts.at(-1);
+        return {
+          drafts,
+          next: last && last !== all.at(-1) ? { id: last.id, updatedAt: last.updatedAt } : null,
+        };
+      };
+      const { items } = await listOpenTasks(deps, human, { exceptTag: 'ひな形', limit: 100 });
+      return { limits, read: items.length };
+    };
+    expect(await limitsOf(100)).toEqual({ limits: [5, 95], read: 100 });
+    expect(await limitsOf(150_000)).toEqual({ limits: [5, 2], read: 7 });
+  });
+
   it('ひな形（タグ「ひな形」のノート）のタスクは、やることではないので返さない', async () => {
     const { deps, draftPage } = setup();
     draftPage.drafts.push(
