@@ -419,6 +419,7 @@ function setup() {
           .map(({ body, tags, emoji, aiGenerated, ...summary }) => summary),
       findRevision: async (noteId, number, scope) =>
         inScope(noteId, scope).find((r) => r.number === number) ?? null,
+      sharedPublishedRevisions: async () => new Set<string>(),
       isPublishedRevision: async () => {
         throw new Error('ノートの操作では使わない');
       },

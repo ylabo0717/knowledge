@@ -1,12 +1,29 @@
-import type { BookmarkCursor, BookmarkRepository } from '@knowledge/core';
+import type { BookmarkCursor, BookmarkEntry, BookmarkRepository } from '@knowledge/core';
 
 /** メモリーに持つブックマーク。テストや手元の試行で使う */
 export class MemoryBookmarkRepository implements BookmarkRepository {
-  private readonly rows: { userId: string; noteId: string; at: Date }[] = [];
+  private readonly rows: (BookmarkEntry & { userId: string })[] = [];
 
-  async add(bookmark: { userId: string; noteId: string; at: Date }): Promise<void> {
-    if (await this.has(bookmark.userId, bookmark.noteId)) return;
-    this.rows.push({ ...bookmark });
+  async add(bookmark: Parameters<BookmarkRepository['add']>[0]): Promise<void> {
+    if (this.rows.some((r) => r.userId === bookmark.userId && r.noteId === bookmark.noteId)) return;
+    this.rows.push({ ...bookmark, reviewedRevision: null });
+  }
+
+  async review(userId: string, entry: BookmarkCursor, revision: number) {
+    const row = this.rows.find(
+      (r) =>
+        r.userId === userId && r.noteId === entry.noteId && r.at.getTime() === entry.at.getTime(),
+    );
+    if (!row || (row.reviewedRevision ?? row.savedRevision ?? 0) > revision) return false;
+    row.reviewedRevision = revision;
+    return true;
+  }
+
+  async findMany(userId: string, noteIds: string[]) {
+    const ids = new Set(noteIds);
+    return this.rows
+      .filter((r) => r.userId === userId && ids.has(r.noteId))
+      .map(({ userId: _user, ...entry }) => entry);
   }
 
   async remove(userId: string, noteId: string): Promise<void> {
@@ -33,7 +50,7 @@ export class MemoryBookmarkRepository implements BookmarkRepository {
   async list(userId: string, { after, limit }: { after?: BookmarkCursor; limit: number }) {
     const sorted = this.rows
       .filter((r) => r.userId === userId)
-      .map(({ noteId, at }) => ({ noteId, at }))
+      .map(({ userId: _user, ...entry }) => entry)
       .filter((r) => after === undefined || newestFirst(after, r) < 0)
       .toSorted(newestFirst);
     const items = sorted.slice(0, limit);

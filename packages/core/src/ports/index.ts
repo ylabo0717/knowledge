@@ -1208,12 +1208,19 @@ export interface NoteRepository {
    * 読めるかは確かめない（中核が決める）。
    * ないか、ID の形が正しくないか、number が版の番号になりえない数（1 より小さい、整数でない、大きすぎる）なら null
    */
-  findRevision(noteId: string, number: number, scope: RevisionScope): Promise<Revision | null>;
+  findRevision(
+    noteId: string,
+    number: number,
+    scope: RevisionScope,
+    withHtml?: boolean,
+  ): Promise<Revision | null>;
   /**
    * noteId のノートの、番号が number の版が scope の範囲にあり、公開したことがあるか。編集の区切りでできただけの版は false。
    * 読めるかは確かめない（中核が決める）。ないか、ID の形が正しくないか、版の番号になりえない数なら false
    */
   isPublishedRevision(noteId: string, number: number, scope: RevisionScope): Promise<boolean>;
+  /** ノートごとに指定した版のうち、公開してほかの人にも見せた版を持つノートの ID。現在の閲覧範囲は呼ぶ側で確かめる。 */
+  sharedPublishedRevisions(versions: ReadonlyMap<string, number>): Promise<Set<string>>;
   /**
    * userId の人が書けるノート（持ち主か共同編集者。isDraftShownTo）のうち、tokenId のトークンが since 以降（null ならいつでも）に版を書いたものを、
    * そのトークンが最後に書いた日時の新しい順（同じなら ID の大きい順）にすべて返す。ID の形が正しくなければ空
@@ -1858,13 +1865,22 @@ export interface BookmarkCursor {
   noteId: string;
 }
 
+/** 保存した版は既存データでは不明。見直しても保存版は書き換えない。 */
+export interface BookmarkEntry extends BookmarkCursor {
+  savedRevision: number | null;
+  reviewedRevision: number | null;
+}
+
 /**
  * ブックマークの保存。人とノートの組で 1 つ。本人だけが見る。
  * 付けてよいか（読めるか）はノートのモジュールで確かめてから付ける
  */
 export interface BookmarkRepository {
   /** userId が noteId をブックマークする。もうしていれば何もしない（付けた日時も最初のまま） */
-  add(bookmark: { userId: string; noteId: string; at: Date }): Promise<void>;
+  add(bookmark: BookmarkCursor & { userId: string; savedRevision: number | null }): Promise<void>;
+  /** 表示したブックマークに限り、見直した版を進める。削除・付け直し・古い版なら false。 */
+  review(userId: string, entry: BookmarkCursor, revision: number): Promise<boolean>;
+  findMany(userId: string, noteIds: string[]): Promise<BookmarkEntry[]>;
   /** userId の noteId のブックマークを外す。していなければ何もしない */
   remove(userId: string, noteId: string): Promise<void>;
   /** userId が noteId をブックマークしているか */
@@ -1877,7 +1893,7 @@ export interface BookmarkRepository {
   list(
     userId: string,
     query: { after?: BookmarkCursor; limit: number },
-  ): Promise<{ items: { noteId: string; at: Date }[]; next: BookmarkCursor | null }>;
+  ): Promise<{ items: BookmarkEntry[]; next: BookmarkCursor | null }>;
   /** noteId のブックマークをすべて消す（ノートを完全に消したとき）。なければ何もしない */
   removeAll(noteId: string): Promise<void>;
 }

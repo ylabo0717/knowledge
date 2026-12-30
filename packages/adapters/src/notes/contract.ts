@@ -1078,6 +1078,12 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           c.id,
           publication(f, c.id, { number: 2, renderedHtml: '<p>書き直した本文</p>' }),
         );
+        expect(await f.repository.findRevision(c.id, 1, 'all', true)).toMatchObject({
+          renderedHtml: '<p>本文</p>',
+        });
+        expect(await f.repository.findRevision(c.id, 2, 'all', true)).toMatchObject({
+          renderedHtml: '<p>書き直した本文</p>',
+        });
         expect(await f.repository.findById(c.id)).toMatchObject({
           body: '書き直した本文',
           renderedHtml: '<p>書き直した本文</p>',
@@ -1409,6 +1415,23 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         };
         expect(await publishedIn('all')).toEqual([1, 2]);
         expect(await publishedIn('shared')).toEqual([2]);
+        const other = await sharedFromTwo(f);
+        expect(
+          await f.repository.sharedPublishedRevisions(
+            new Map([
+              [c.id, 2],
+              [other.id, 1],
+            ]),
+          ),
+        ).toEqual(new Set([c.id]));
+        expect(
+          await f.repository.sharedPublishedRevisions(
+            new Map([
+              [c.id, 3],
+              [other.id, 2],
+            ]),
+          ),
+        ).toEqual(new Set([other.id]));
         for (const id of [crypto.randomUUID(), 'x']) {
           expect(await f.repository.isPublishedRevision(id, 1, 'all')).toBe(false);
         }

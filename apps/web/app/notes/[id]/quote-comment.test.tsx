@@ -11,7 +11,7 @@ const api = vi.hoisted(() => ({ create: vi.fn(), list: vi.fn(), revisions: vi.fn
 vi.mock('../../../lib/api', () => ({
   browserApi: {
     comments: { create: api.create, list: api.list },
-    revisions: { list: api.revisions },
+    revisions: { get: api.revisions },
   },
 }));
 
@@ -259,7 +259,7 @@ it('1,000 文字を超える文では、ボタンの代わりに長さの上限�
 });
 
 it('改訂で一括の単価が変わっても、分納の同じ金額に移らず引用時の版を開ける', async () => {
-  api.revisions.mockResolvedValue({ revisions: [{ number: 2 }] });
+  api.revisions.mockResolvedValue({ number: 2 });
   const prior = { exact: '上限は10万円', prefix: '一括\n', suffix: '', revision: 2 };
   await show(
     [thread({ quote: prior })],
@@ -300,16 +300,18 @@ it('一覧の引用を押すと、本文の文へ移る', async () => {
   await act(async () => link?.click());
   expect(document.activeElement).toBe(paragraph(1));
   expect(text()).not.toContain('いまの本文では引用した箇所を特定できません');
-  expect(api.revisions).not.toHaveBeenCalled();
+  expect(api.revisions).toHaveBeenCalledTimes(1);
 });
 
 it.each([
+  ['読める版なら、選んだときの版の全文へのリンクも出す', async () => ({ number: 3 }), 1],
   [
-    '読める版なら、選んだときの版の全文へのリンクも出す',
-    async () => ({ revisions: [{ number: 3 }] }),
-    1,
+    '読めない版なら、リンクは出さない',
+    async () => {
+      throw new Error('NOT_FOUND');
+    },
+    0,
   ],
-  ['読めない版なら、リンクは出さない', async () => ({ revisions: [{ number: 4 }] }), 0],
   [
     '版を確かめられなければ、リンクは出さない',
     async () => {
@@ -339,4 +341,34 @@ it('引用を付けたあとに受け付けなくなったら引用を捨て、�
   await show([], false);
   await show();
   expect(quoted()).toBeUndefined();
+});
+
+it('同じ版で本文へ移れるときも、引用の横に節と列、版へのリンクを示す', async () => {
+  const html =
+    '<h2>一括</h2>\n<table><thead><tr><th>案</th>\n<th>単価</th>\n<th>数量</th></tr></thead>\n<tbody><tr><td>A</td>\n<td><del>123</del></td>\n<td>45</td></tr></tbody></table>';
+  api.revisions.mockResolvedValue({ number: 3, html });
+  await show(
+    [
+      thread({
+        quote: {
+          exact: 'A\n123\n45',
+          prefix: '数量\n',
+          suffix: '',
+          revision: 3,
+          strikes: [[2, 5]],
+        },
+      }),
+    ],
+    true,
+    html,
+  );
+  const block = document.querySelector('article blockquote');
+  expect(block?.textContent).toContain('案 A');
+  expect(block?.textContent).toContain('単価 123');
+  expect(block?.textContent).toContain('数量 45');
+  expect(block?.querySelector('del')?.textContent).toBe('123');
+  expect(document.querySelector('article [role=status]')?.textContent).toContain('一括');
+  expect(document.querySelector('article [role=status] a')?.getAttribute('href')).toBe(
+    '/notes/n-1/revisions/3?view=full',
+  );
 });

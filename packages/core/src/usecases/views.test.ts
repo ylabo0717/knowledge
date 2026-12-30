@@ -78,6 +78,7 @@ function setup(notes: Note[]) {
     countHumanRevisionsByDay: unused,
     listRevisions: unused,
     findRevision: unused,
+    sharedPublishedRevisions: unused,
     isPublishedRevision: unused,
     usedAttachmentIds: unused,
     listAttachmentWriters: unused,

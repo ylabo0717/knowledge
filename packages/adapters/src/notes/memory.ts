@@ -92,8 +92,8 @@ interface RevisionRow extends Omit<Revision, 'author'> {
   tokenId: string | null;
   /** ほかの人に見せた版なら、1 つ前に見せた版から足した・消した文字数。見せていなければ null */
   shared: DiffStats | null;
-  /** 公開したことがあるか */
-  everPublished: boolean;
+  /** 公開したことのない版は null */
+  renderedHtml: string | null;
 }
 
 /** メモリーに持つノートの行。notes と、版・公開中の版のリンクを 1 つにまとめたもの */
@@ -734,8 +734,16 @@ export class MemoryNoteRepository implements NoteRepository {
     noteId: string,
     number: number,
     scope: RevisionScope,
+    withHtml = false,
   ): Promise<Revision | null> {
-    return this.revisionsIn(noteId, scope).find((r) => r.number === number) ?? null;
+    return this.revisionsIn(noteId, scope, withHtml).find((r) => r.number === number) ?? null;
+  }
+
+  async sharedPublishedRevisions(versions: ReadonlyMap<string, number>) {
+    const visible = new Set<string>();
+    for (const [id, number] of versions)
+      if (await this.isPublishedRevision(id, number, 'shared')) visible.add(id);
+    return visible;
   }
 
   async isPublishedRevision(
@@ -744,7 +752,8 @@ export class MemoryNoteRepository implements NoteRepository {
     scope: RevisionScope,
   ): Promise<boolean> {
     return (this.lock(noteId)?.revisions ?? []).some(
-      (r) => r.number === number && r.everPublished && (scope === 'all' || r.shared !== null),
+      (r) =>
+        r.number === number && r.renderedHtml !== null && (scope === 'all' || r.shared !== null),
     );
   }
 
@@ -787,12 +796,12 @@ export class MemoryNoteRepository implements NoteRepository {
   }
 
   /** scope の範囲の版を古い順に。shared ならほかの人に見せた版だけを、1 つ前に見せた版と比べた文字数にする */
-  private revisionsIn(noteId: string, scope: RevisionScope): Revision[] {
+  private revisionsIn(noteId: string, scope: RevisionScope, withHtml = false): Revision[] {
     return (this.lock(noteId)?.revisions ?? []).flatMap(
-      ({ id, authorId, tokenId, shared, everPublished, ...rest }) => {
+      ({ id, authorId, tokenId, shared, renderedHtml, ...rest }) => {
         const author = this.users.owner(authorId);
         if (!author) return [];
-        const revision = { ...rest, author };
+        const revision = { ...rest, author, ...(withHtml ? { renderedHtml } : {}) };
         if (scope === 'all') return [revision];
         return shared === null
           ? []
@@ -973,7 +982,7 @@ export class MemoryNoteRepository implements NoteRepository {
     // 公開する版は最新の版。ほかの人に見せるなら、見せた版にする
     const revision = {
       ...latest,
-      everPublished: true,
+      renderedHtml: p.renderedHtml,
       ...(p.share === null ? {} : { shared: { ...p.share } }),
     };
     // 本文は変えないので、バージョン番号・更新日時はそのまま
@@ -1257,7 +1266,7 @@ const revisionRow = (
   startedAt: revision.startedAt,
   endedAt: revision.endedAt,
   shared: null,
-  everPublished: false,
+  renderedHtml: null,
   createdAt: at,
 });
 

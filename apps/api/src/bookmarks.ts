@@ -4,7 +4,12 @@ import { z } from 'zod';
 import { requireScope, signedIn } from './authenticate.js';
 import { type AppDeps, os } from './context.js';
 import { cursorCodec } from './cursor.js';
-import { summaryOutputs, type ToSummaryOutput } from './notes.js';
+import {
+  decodeCursor as decodeNote,
+  encodeCursor as encodeNote,
+  summaryOutputs,
+  type ToSummaryOutput,
+} from './notes.js';
 
 /** ブックマークの一覧の nextCursor の中身 */
 const bookmarkCursor = cursorCodec(z.object({ at: dateTimeInput, noteId: z.guid() }));
@@ -20,10 +25,10 @@ function decodeCursor(cursor: string): BookmarkCursor {
 }
 
 function toBookmarkItemOutput(
-  { note, bookmarkedAt }: BookmarkPage['items'][number],
+  { note, bookmarkedAt, ...progress }: BookmarkPage['items'][number],
   toSummary: ToSummaryOutput,
 ): z.input<typeof bookmarkItem> {
-  return { note: toSummary(note), bookmarkedAt: bookmarkedAt.toISOString() };
+  return { ...progress, note: toSummary(note), bookmarkedAt: bookmarkedAt.toISOString() };
 }
 
 /** 自分のブックマークの一覧（GET /me/bookmarks） */
@@ -32,8 +37,17 @@ export function bookmarksRouter(deps: AppDeps) {
     .use(signedIn(deps))
     .use(requireScope)
     .handler(async ({ context, input }) => {
+      const updated = input.sort === 'updated';
+      const cursor = input.cursor;
+      const position = () => {
+        if (cursor === undefined) return undefined;
+        if (!updated) return decodeCursor(cursor);
+        const { updatedAt, id } = decodeNote(cursor);
+        return { at: updatedAt, noteId: id };
+      };
       const page = await listBookmarks(deps, context.viewer, {
-        after: input.cursor === undefined ? undefined : decodeCursor(input.cursor),
+        sort: input.sort,
+        after: position(),
         limit: input.limit,
       });
       const toSummary = await summaryOutputs(
@@ -42,7 +56,11 @@ export function bookmarksRouter(deps: AppDeps) {
       );
       return {
         items: page.items.map((item) => toBookmarkItemOutput(item, toSummary)),
-        nextCursor: page.next && encodeCursor(page.next),
+        nextCursor:
+          page.next &&
+          (updated
+            ? encodeNote({ id: page.next.noteId, updatedAt: page.next.at })
+            : encodeCursor(page.next)),
       };
     });
 }

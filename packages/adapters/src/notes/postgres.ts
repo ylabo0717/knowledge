@@ -1632,6 +1632,7 @@ export class PostgresNoteRepository implements NoteRepository {
     noteId: string,
     number: number,
     scope: RevisionScope,
+    withHtml = false,
   ): Promise<Revision | null> {
     if (!isRevisionNumber(noteId, number)) return null;
     const [row] = await this.db
@@ -1641,6 +1642,7 @@ export class PostgresNoteRepository implements NoteRepository {
         emoji: noteRevisions.emoji,
         aiGenerated: noteRevisions.aiGenerated,
         body: noteRevisions.body,
+        ...(withHtml ? { renderedHtml: noteRevisions.renderedHtml } : {}),
       })
       .from(noteRevisions)
       .innerJoin(users, eq(users.id, noteRevisions.authorId))
@@ -1648,6 +1650,20 @@ export class PostgresNoteRepository implements NoteRepository {
         and(eq(noteRevisions.noteId, noteId), eq(noteRevisions.number, number), inScope(scope)),
       );
     return row ? toRevision(row) : null;
+  }
+
+  async sharedPublishedRevisions(versions: ReadonlyMap<string, number>) {
+    const pairs = [...versions].flatMap(([id, number]) =>
+      isRevisionNumber(id, number)
+        ? [and(eq(noteRevisions.noteId, id), eq(noteRevisions.number, number))]
+        : [],
+    );
+    if (!pairs.length) return new Set<string>();
+    const rows = await this.db
+      .select({ id: noteRevisions.noteId })
+      .from(noteRevisions)
+      .where(and(isNotNull(noteRevisions.renderedHtml), inScope('shared'), or(...pairs)));
+    return new Set(rows.map((row) => row.id));
   }
 
   async isPublishedRevision(

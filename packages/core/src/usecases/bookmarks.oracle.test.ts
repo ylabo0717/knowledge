@@ -1,0 +1,223 @@
+import { differs, oracleProperty, pass } from '@tanstack/oracles';
+import type { Note, Viewer } from '../domain/note.js';
+import type { BookmarkEntry, BookmarkRepository, NoteRepository } from '../ports/index.js';
+import { listBookmarks, reviewBookmark, setBookmark } from './bookmarks.js';
+
+const viewer: Viewer = { kind: 'session', userId: 'reader', role: 'member' };
+const at = new Date('2026-12-01T00:00:00Z');
+const entry = { noteId: 'a', at };
+const stamp = { noteId: 'a', at: at.toISOString() };
+const versions = [
+  { saved: null, reviewed: null, current: 3, from: null },
+  { saved: null, reviewed: 2, current: 3, from: 2 },
+  { saved: 2, reviewed: null, current: 2, from: null },
+  { saved: 2, reviewed: null, current: 5, from: 2 },
+  { saved: 2, reviewed: 4, current: 5, from: 4 },
+  { saved: 2, reviewed: 5, current: 5, from: null },
+];
+function note(revision: number, access: string) {
+  return {
+    id: 'a',
+    title: '見積',
+    owner: { id: access.startsWith('本人') ? 'reader' : 'owner' },
+    revision,
+    readerIds: access === '限定' ? ['reader'] : [],
+    coEditorIds: [],
+    visibility:
+      access === '限定' || access === '本人・限定'
+        ? 'restricted'
+        : access === '非公開' || access === '本人・非公開'
+          ? 'private'
+          : 'public',
+    deletedAt: null,
+  } as unknown as Note;
+}
+
+oracleProperty({
+  id: 'bookmark-version-list',
+  owns: ['src/usecases/bookmarks.ts#rowsOf', 'src/usecases/bookmarks.ts#listBookmarks'],
+  law: {
+    statement:
+      '読める資料だけを指定の順で返し、見直した版か初回保存版が古く、履歴を読めるときだけ比較する。古いデータの保存版は推定しない。',
+    authority: '#353 Q08 と GET /me/bookmarks、版履歴の公開範囲',
+    limits:
+      '2件の保存順と更新順、本人の限定・非公開、版の飛び、権限喪失と解除。並行更新は実DBの契約試験で確認。',
+  },
+  histories: versions.flatMap((version) =>
+    [
+      '公開',
+      '本人',
+      '本人・非公開',
+      '本人・限定',
+      '限定',
+      '旧版非公開',
+      '非公開',
+      '解除',
+      '未公開',
+    ].flatMap((access) => [false, true].map((updated) => ({ version, access, updated }))),
+  ),
+  label: ({ version, access, updated }) =>
+    [version.saved, version.reviewed, version.current, access, updated ? '更新' : '保存'].join(
+      '・',
+    ),
+  model: ({ version, access, updated }) => {
+    const first = [
+      'a',
+      stamp.at,
+      version.saved,
+      version.reviewed,
+      version.current,
+      ['公開', '本人', '本人・非公開', '本人・限定'].includes(access) ? version.from : null,
+    ];
+    const other = ['b', stamp.at, 1, null, 1, null];
+    const rows = ['非公開', '解除', '未公開'].includes(access)
+      ? [other]
+      : updated
+        ? [other, first]
+        : [first, other];
+    return {
+      rows,
+      next: updated ? stamp : null,
+      requested:
+        (access === '公開' && version.from !== null) ||
+        (access === '旧版非公開' && version.from !== null)
+          ? [['a', version.from]]
+          : [],
+    };
+  },
+  driver: async ({ version, access, updated }, observe) => {
+    const a = note(version.current, access),
+      b = { ...note(1, '公開'), id: 'b' };
+    const summaries =
+      access === '非公開' ? [b] : [b, { ...a, revision: access === '未公開' ? null : a.revision }];
+    const saved: BookmarkEntry[] = [
+      { ...entry, savedRevision: version.saved, reviewedRevision: version.reviewed },
+      { noteId: 'b', at, savedRevision: 1, reviewedRevision: null },
+    ].filter((e) => access !== '解除' || e.noteId !== 'a');
+    const ids = saved.map((e) => e.noteId);
+    const requested: [string, number][] = [];
+    const bookmarks: Pick<BookmarkRepository, 'list' | 'noteIdsOf' | 'findMany'> = {
+      list: async (id, q) => ({ items: id === 'reader' && q.limit === 2 ? saved : [], next: null }),
+      noteIdsOf: async (id) => (id === 'reader' ? ids : []),
+      findMany: async (id, keys) => saved.filter((e) => id === 'reader' && keys.includes(e.noteId)),
+    };
+    const notes: Pick<NoteRepository, 'list' | 'findSummaries' | 'sharedPublishedRevisions'> = {
+      list: async (q) => ({
+        notes: summaries.filter(
+          (s) =>
+            q.readableBy === 'reader' &&
+            q.limit === 2 &&
+            q.publishedOnly &&
+            q.noteIds?.includes(s.id) &&
+            q.after?.id === 'z' &&
+            q.after.updatedAt === at,
+        ),
+        next: { updatedAt: at, id: 'a' },
+      }),
+      findSummaries: async (keys, id) =>
+        summaries.filter((s) => id === 'reader' && keys.includes(s.id)),
+      sharedPublishedRevisions: async (pairs) => {
+        requested.push(...pairs);
+        return access === '公開' ? new Set(['a']) : new Set();
+      },
+    };
+    try {
+      const result = await listBookmarks(
+        { bookmarks: bookmarks as BookmarkRepository, notes: notes as NoteRepository },
+        viewer,
+        { limit: 2, ...(updated && { sort: 'updated' as const, after: { noteId: 'z', at } }) },
+      );
+      observe('一覧', {
+        rows: result.items.map((i) => [
+          i.note.id,
+          i.bookmarkedAt.toISOString(),
+          i.savedRevision,
+          i.reviewedRevision,
+          i.currentRevision,
+          i.compareFrom,
+        ]),
+        next: result.next && { ...result.next, at: result.next.at.toISOString() },
+        requested,
+      });
+    } catch (error) {
+      observe('一覧', String(error));
+    }
+  },
+  check: (_, trace, expected) => differs('一覧', '比較の範囲', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '古いデータに比較元を補う',
+      history: { enumerated: '・・3・公開・保存' },
+      law: '比較の範囲',
+      corrupt: (t) =>
+        t.map((o) => ({
+          ...o,
+          value: {
+            ...(o.value as object),
+            rows: [
+              ['a', stamp.at, null, null, 3, 1],
+              ['b', stamp.at, 1, null, 1, null],
+            ],
+          },
+        })),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'bookmark-version-write',
+  owns: ['src/usecases/bookmarks.ts#setBookmark', 'src/usecases/bookmarks.ts#reviewBookmark'],
+  law: {
+    statement:
+      '付けた時の版と確認した版を区別し、再改訂時は見直しを進めず、閲覧拒否・付け直し時は保存完了としない。',
+    authority: '#353 Q08、PUT /notes/{id}/bookmark/review',
+    limits: '表示した版は2と6。一覧の操作とDBでの順序制御は別に検査する。',
+  },
+  histories: [2, 6].flatMap((current) =>
+    ['確認', '旧版', '未来', '非公開', '付け直し'].map((action) => ({ current, action })),
+  ),
+  label: ({ action, current }) => action + current,
+  model: ({ action, current }) => ({
+    saves: action === '非公開' ? [] : [{ ...stamp, userId: 'reader', savedRevision: current }],
+    checks: action === '確認' || action === '付け直し' ? [['reader', stamp, current]] : [],
+    result: action === '非公開' || action === '付け直し' ? null : { reviewed: action === '確認' },
+  }),
+  driver: async ({ action, current }, observe) => {
+    const saves: unknown[] = [],
+      checks: unknown[] = [];
+    const bookmarks = {
+      add: async (e: Parameters<BookmarkRepository['add']>[0]) => {
+        saves.push({ ...e, at: e.at.toISOString() });
+      },
+      review: async (userId: string, e: typeof entry, revision: number) => {
+        checks.push([userId, { ...e, at: e.at.toISOString() }, revision]);
+        return action !== '付け直し';
+      },
+    } as unknown as BookmarkRepository;
+    const notes = {
+      findById: async (id: string) => (id === 'a' ? note(current, action) : null),
+    } as unknown as NoteRepository;
+    try {
+      await setBookmark({ bookmarks, notes, clock: { now: () => at } }, viewer, 'a', true);
+      const result = await reviewBookmark(
+        { bookmarks, notes },
+        viewer,
+        entry,
+        current + (action === '旧版' ? -1 : action === '未来' ? 1 : 0),
+      );
+      observe('確認', { saves, checks, result });
+    } catch (error) {
+      observe('確認', String(error));
+    }
+  },
+  check: (_, trace, expected) => differs('確認', '確認した版', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '確認したあとに公開された版も記録',
+      history: { enumerated: '旧版2' },
+      law: '確認した版',
+      corrupt: (t) =>
+        t.map((o) => ({ ...o, value: { ...(o.value as object), checks: [['reader', stamp, 2]] } })),
+    },
+  ],
+});

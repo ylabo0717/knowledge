@@ -19,12 +19,35 @@ export function describeBookmarkRepository(
     const later = (ms: number) => new Date(at.getTime() + ms);
     const uuid = () => crypto.randomUUID();
 
+    it('最初の保存版と最新の確認版を別に保ち、別人や付け直しの前の確認は反映しない', async () => {
+      const { repository } = await create();
+      const [userId, noteId] = [uuid(), uuid()];
+      const entry = { noteId, at };
+      await repository.add({ ...entry, userId, savedRevision: 2 });
+      await repository.add({ ...entry, userId, savedRevision: 5 });
+      expect(await repository.review(uuid(), entry, 6)).toBe(false);
+      await Promise.all([8, 4, 6].map((n) => repository.review(userId, entry, n)));
+      expect(await repository.findMany(userId, [noteId])).toEqual([
+        { ...entry, savedRevision: 2, reviewedRevision: 8 },
+      ]);
+      expect(await repository.review(userId, entry, 4)).toBe(false);
+      await repository.remove(userId, noteId);
+      expect(await repository.review(userId, entry, 9)).toBe(false);
+      await repository.add({ ...entry, userId, at: later(1), savedRevision: null });
+      expect(await repository.review(userId, entry, 9)).toBe(false);
+      expect(await repository.review(userId, { noteId, at: later(1) }, 9)).toBe(true);
+      expect((await repository.list(userId, { limit: 1 })).items[0]).toMatchObject({
+        savedRevision: null,
+        reviewedRevision: 9,
+      });
+    });
+
     it('付けたものは has が true で、外したら false。何度付けても外しても同じ', async () => {
       const f = await create();
       const [alice, bob, n] = [uuid(), uuid(), uuid()];
       expect(await f.repository.has(alice, n)).toBe(false);
-      await f.repository.add({ userId: alice, noteId: n, at });
-      await f.repository.add({ userId: alice, noteId: n, at: later(1000) });
+      await f.repository.add({ savedRevision: null, userId: alice, noteId: n, at });
+      await f.repository.add({ savedRevision: null, userId: alice, noteId: n, at: later(1000) });
       expect(await f.repository.has(alice, n)).toBe(true);
       expect(await f.repository.has(bob, n)).toBe(false);
       await f.repository.remove(alice, n);
@@ -35,9 +58,9 @@ export function describeBookmarkRepository(
     it('hasMany は noteIds のうち本人がブックマークしているものを返す。ID の形でない値と空の noteIds は何も返さない', async () => {
       const f = await create();
       const [alice, bob, n1, n2, n3] = [uuid(), uuid(), uuid(), uuid(), uuid()];
-      await f.repository.add({ userId: alice, noteId: n1, at });
-      await f.repository.add({ userId: alice, noteId: n3, at });
-      await f.repository.add({ userId: bob, noteId: n2, at });
+      await f.repository.add({ savedRevision: null, userId: alice, noteId: n1, at });
+      await f.repository.add({ savedRevision: null, userId: alice, noteId: n3, at });
+      await f.repository.add({ savedRevision: null, userId: bob, noteId: n2, at });
       expect(await f.repository.hasMany(alice, [n1, n2, n3, 'not-a-uuid'])).toEqual(
         new Set([n1, n3]),
       );
@@ -51,16 +74,16 @@ export function describeBookmarkRepository(
       // ID の小さい順に n1・n2・n3
       const ordered = (i: number) => `0193c000-0000-7000-8000-${String(i).padStart(12, '0')}`;
       const [n1, n2, n3] = [ordered(1), ordered(2), ordered(3)];
-      await f.repository.add({ userId: alice, noteId: n1, at });
-      await f.repository.add({ userId: alice, noteId: n2, at: later(1000) });
-      await f.repository.add({ userId: alice, noteId: n3, at: later(1000) });
-      await f.repository.add({ userId: alice, noteId: n1, at: later(2000) });
-      await f.repository.add({ userId: bob, noteId: n1, at: later(3000) });
+      await f.repository.add({ savedRevision: null, userId: alice, noteId: n1, at });
+      await f.repository.add({ savedRevision: null, userId: alice, noteId: n2, at: later(1000) });
+      await f.repository.add({ savedRevision: null, userId: alice, noteId: n3, at: later(1000) });
+      await f.repository.add({ savedRevision: null, userId: alice, noteId: n1, at: later(2000) });
+      await f.repository.add({ savedRevision: null, userId: bob, noteId: n1, at: later(3000) });
       expect(await f.repository.list(alice, { limit: 10 })).toEqual({
         items: [
-          { noteId: n3, at: later(1000) },
-          { noteId: n2, at: later(1000) },
-          { noteId: n1, at },
+          { noteId: n3, at: later(1000), savedRevision: null, reviewedRevision: null },
+          { noteId: n2, at: later(1000), savedRevision: null, reviewedRevision: null },
+          { noteId: n1, at, savedRevision: null, reviewedRevision: null },
         ],
         next: null,
       });
@@ -71,23 +94,26 @@ export function describeBookmarkRepository(
       const alice = uuid();
       const ids = [uuid(), uuid(), uuid()];
       for (const [i, noteId] of ids.entries()) {
-        await f.repository.add({ userId: alice, noteId, at: later(i * 1000) });
+        await f.repository.add({ savedRevision: null, userId: alice, noteId, at: later(i * 1000) });
       }
       const first = await f.repository.list(alice, { limit: 2 });
       expect(first.items.map((i) => i.noteId)).toEqual([ids[2], ids[1]]);
       expect(first.next).toEqual({ at: later(1000), noteId: ids[1] });
       const second = await f.repository.list(alice, { after: first.next ?? undefined, limit: 2 });
-      expect(second).toEqual({ items: [{ noteId: ids[0], at }], next: null });
+      expect(second).toEqual({
+        items: [{ noteId: ids[0], at, savedRevision: null, reviewedRevision: null }],
+        next: null,
+      });
     });
 
     it('noteIdsOf は本人がブックマークしているノートの ID をすべて返し、外したものとほかの人のものは返さない', async () => {
       const f = await create();
       const [alice, bob, n1, n2, n3] = [uuid(), uuid(), uuid(), uuid(), uuid()];
       expect(await f.repository.noteIdsOf(alice)).toEqual([]);
-      await f.repository.add({ userId: alice, noteId: n1, at });
-      await f.repository.add({ userId: alice, noteId: n2, at: later(1000) });
-      await f.repository.add({ userId: alice, noteId: n3, at: later(2000) });
-      await f.repository.add({ userId: bob, noteId: uuid(), at });
+      await f.repository.add({ savedRevision: null, userId: alice, noteId: n1, at });
+      await f.repository.add({ savedRevision: null, userId: alice, noteId: n2, at: later(1000) });
+      await f.repository.add({ savedRevision: null, userId: alice, noteId: n3, at: later(2000) });
+      await f.repository.add({ savedRevision: null, userId: bob, noteId: uuid(), at });
       await f.repository.remove(alice, n2);
       expect((await f.repository.noteIdsOf(alice)).toSorted()).toEqual([n1, n3].toSorted());
     });
@@ -95,9 +121,9 @@ export function describeBookmarkRepository(
     it('removeAll はそのノートのブックマークを、だれのものも消す', async () => {
       const f = await create();
       const [alice, bob, n, other] = [uuid(), uuid(), uuid(), uuid()];
-      await f.repository.add({ userId: alice, noteId: n, at });
-      await f.repository.add({ userId: bob, noteId: n, at });
-      await f.repository.add({ userId: alice, noteId: other, at });
+      await f.repository.add({ savedRevision: null, userId: alice, noteId: n, at });
+      await f.repository.add({ savedRevision: null, userId: bob, noteId: n, at });
+      await f.repository.add({ savedRevision: null, userId: alice, noteId: other, at });
       await f.repository.removeAll(n);
       expect(await f.repository.has(alice, n)).toBe(false);
       expect(await f.repository.has(bob, n)).toBe(false);

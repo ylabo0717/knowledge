@@ -64,7 +64,7 @@ import { UserAvatar } from '../../user-avatar';
 import { useCommentCount } from './comment-count';
 import { CommentLanding, CopyCommentLink, CopyLinkFailed, useCopyLink } from './comment-link';
 import { CommentLikeButton, useCommentLikes } from './like-button';
-import { CommentQuotation, QuotedText, useQuote } from './quote-comment';
+import { CommentQuotation, QuotedText, QuoteSources, useQuote } from './quote-comment';
 import { SectionRetry, useSection } from './section';
 
 /** 書く欄の上に出す、選んだ文と、食い違ったときの最新の内容。Markdown の原文のまま、改行も出す */
@@ -286,18 +286,20 @@ function CommentsOf({ noteId, initial, acceptsComments, writer, linked = null }:
           {shown.length === 0 ? (
             acceptsComments && <p className={hint}>{t('none')}</p>
           ) : (
-            <ol className="my-7 grid list-none grid-cols-1 gap-7 p-0">
-              {shown.map((thread, index) => (
-                <Thread
-                  key={thread.id}
-                  number={index + 1}
-                  noteId={noteId}
-                  thread={thread}
-                  acceptsComments={acceptsComments}
-                  reload={reload}
-                />
-              ))}
-            </ol>
+            <QuoteSources noteId={noteId} comments={threads}>
+              <ol className="my-7 grid list-none grid-cols-1 gap-7 p-0">
+                {shown.map((thread, index) => (
+                  <Thread
+                    key={thread.id}
+                    number={index + 1}
+                    noteId={noteId}
+                    thread={thread}
+                    acceptsComments={acceptsComments}
+                    reload={reload}
+                  />
+                ))}
+              </ol>
+            </QuoteSources>
           )}
           <CommentForm
             label={t('label')}
