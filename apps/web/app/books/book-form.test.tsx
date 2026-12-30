@@ -43,7 +43,7 @@ vi.mock('../../lib/api', () => ({
         api.sent.push(body);
         await api.wait;
         const noteIds = body.outline.flatMap((entry) => (entry.kind === 'note' ? [entry.id] : []));
-        return { id: 'book-2', version: 1, noteIds, ...body };
+        return api.reply === null ? { id: 'book-2', version: 1, noteIds, ...body } : api.reply();
       },
       update: async ({ body }: { body: (typeof api.sent)[number] }) => {
         api.sent.push(body);
@@ -387,6 +387,67 @@ it('読む画面から来たら、そのノートを並べた状態で始まり�
     { title: '新しい本', outline: [{ kind: 'note', id: 'n', revision: 4 }] },
   ]);
   expect(router.replace).toHaveBeenCalledWith('/books/book-2');
+});
+
+it('作成の応答を失い別の画面で変更されたら、本ができたことを伝え、一覧へ案内する', async () => {
+  await show(null);
+  const input = document.querySelector<HTMLInputElement>('input[name=title]');
+  if (input) input.value = '輪読会';
+  api.reply = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  await press('保存する');
+  api.reply = async () => {
+    throw new ORPCError('CONFLICT', {
+      defined: true,
+      status: 409,
+      data: { current: { ...book, id: 'book-2', version: 2 } },
+    });
+  };
+  await press('保存する');
+  expect(alert()).toContain('本はすでに作成され');
+  expect(alert()).toContain('本の一覧');
+  expect(alert()).not.toContain('再読み込み');
+  expect(document.querySelector<HTMLTextAreaElement>('textarea[readonly]')?.value).toBe('輪読会');
+  expect(api.sent).toHaveLength(2);
+  expect(router.replace).not.toHaveBeenCalled();
+});
+
+it('別の画面が先に改題しても、保存しようとした紹介文、見出し、章の順をコピーできる', async () => {
+  const local = {
+    ...book,
+    id: 'weekly',
+    description: '月曜の部\n宿題あり',
+    outline: [{ kind: 'heading' as const, title: '今週' }, ...notesOf('a', 'c', 'b')],
+  };
+  await show(local);
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  api.reply = async () => {
+    throw new ORPCError('CONFLICT', {
+      defined: true,
+      status: 409,
+      data: { current: { ...local, title: '別の画面の題', version: 2 } },
+    });
+  };
+  const [first, second] = titles();
+  expect(first).toMatch(/A$/);
+  expect(second).toMatch(/C$/);
+  await press(`「${second}」を上へ移動`);
+  await press('保存する');
+  expect(alert()).toContain('保存していません');
+  expect(writeText).not.toHaveBeenCalled();
+  await press('手元の本をコピー');
+  const text = `検索を速くする\n\n月曜の部\n宿題あり\n\n【今週】\n1. ${second}\n2. ${first}\n3. 読めないノート`;
+  expect(writeText).toHaveBeenCalledWith(text);
+  expect(api.sent).toHaveLength(1);
+  expect(router.replace).not.toHaveBeenCalled();
+  writeText.mockRejectedValueOnce(new Error('denied'));
+  await press('手元の本をコピー');
+  const backup = document.querySelector<HTMLTextAreaElement>('textarea[readonly]');
+  expect(backup?.value).toBe(text);
+  expect(document.body.textContent).toContain('コピーできませんでした');
+  expect(api.sent).toHaveLength(1);
 });
 
 it('絵文字を探しただけでは変えたことにせず、選ぶと変えたことにして保存で送る', async () => {
