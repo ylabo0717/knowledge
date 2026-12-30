@@ -10,7 +10,7 @@ const histories = sources.flatMap((source) =>
 
 oracleProperty({
   id: 'semantic-attachment-answer',
-  owns: ['src/search/semantic-memory.ts#MemorySemanticIndex'],
+  owns: ['src/search/semantic-memory.ts#MemorySemanticIndex.attachmentHits'],
   law: {
     statement: '日付と答えの条件をどちらも満たす添付の節のうち、近い方を選ぶ。',
     authority: '#253 の節ごとの絞り込みと #252 の日時条件の併用',
