@@ -196,7 +196,7 @@ describe('searchNotesHybrid', () => {
         noteId,
         revision: 1,
         similarity: 0.9,
-        body: text + '\n\n' + answer,
+        body: `${text}\n\n${answer}`,
         headings: [],
         chunk: { index: 0, anchor: null, start: 0, end: text.length },
       });
