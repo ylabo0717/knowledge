@@ -135,7 +135,7 @@ describe('sendWeeklyMails', () => {
     expect(s.sent).toEqual([
       {
         to: 'alice@mail.example.com',
-        subject: '先週、あなたのノートは 3 人に読まれました',
+        subject: '[Knowledge] 先週、あなたのノートは 3 人に読まれました',
         text: `先週（12月14日〜12月20日）、あなたのノートは 3 人に読まれました。
 
 「デプロイの手順」 3 人
@@ -175,7 +175,7 @@ https://knowledge.example.com/notes/n-1
     const s = setup([read('n-1', ['bob'], { title: '' })]);
     s.users.set('alice', user('alice', { locale: 'en' }));
     await s.send();
-    expect(s.sent[0]?.subject).toBe('1 person read your notes last week');
+    expect(s.sent[0]?.subject).toBe('[Knowledge] 1 person read your notes last week');
     expect(s.sent[0]?.text).toBe(`1 person read your notes last week (Dec 14 – Dec 20).
 
 “Untitled”: 1 person
@@ -192,7 +192,7 @@ Email notification settings: https://knowledge.example.com/settings#notification
   it('ノートは 5 件まで並べ、残りは件数だけを書く。人数は残りも合わせて数える', async () => {
     const s = setup(['1', '2', '3', '4', '5', '6', '7'].map((n) => read(`n-${n}`, [`v-${n}`])));
     await s.send();
-    expect(s.sent[0]?.subject).toBe('先週、あなたのノートは 7 人に読まれました');
+    expect(s.sent[0]?.subject).toBe('[Knowledge] 先週、あなたのノートは 7 人に読まれました');
     expect(s.sent[0]?.text.match(/\/notes\//g)).toHaveLength(5);
     expect(s.sent[0]?.text).toContain('\nほか 2 件\n');
   });
@@ -246,7 +246,7 @@ Email notification settings: https://knowledge.example.com/settings#notification
       read('n-3', ['bob'], { ownerId: 'erin', trashed: true }),
     ]);
     expect(await s.send()).toEqual({ sent: 1, skipped: 1, failed: [] });
-    expect(s.sent[0]?.subject).toBe('先週、あなたのノートは 1 人に読まれました');
+    expect(s.sent[0]?.subject).toBe('[Knowledge] 先週、あなたのノートは 1 人に読まれました');
     expect(s.sent[0]?.text).not.toContain('n-1');
   });
 

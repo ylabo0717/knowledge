@@ -148,14 +148,14 @@ describe('notificationMail', () => {
 
   it('件名は、だれがどのノートに何をしたか', () => {
     expect(notificationMail(content, 'ja').subject).toBe(
-      '佐藤 ボブさんが「デプロイの手順」にコメントしました',
+      '[Knowledge] 佐藤 ボブさんが「デプロイの手順」にコメントしました',
     );
     expect(notificationMail({ ...content, kind: 'reply' }, 'ja').subject).toBe(
-      '佐藤 ボブさんが「デプロイの手順」であなたのコメントに返信しました',
+      '[Knowledge] 佐藤 ボブさんが「デプロイの手順」であなたのコメントに返信しました',
     );
     expect(
       notificationMail({ ...content, kind: 'mention', actorType: 'agent' }, 'ja').subject,
-    ).toBe('佐藤 ボブさん（AI）が「デプロイの手順」であなたにメンションしました');
+    ).toBe('[Knowledge] 佐藤 ボブさん（AI）が「デプロイの手順」であなたにメンションしました');
     // いいねは、だれが押したかを見せない
     expect(
       notificationMail(
@@ -168,7 +168,7 @@ describe('notificationMail', () => {
         },
         'ja',
       ).subject,
-    ).toBe('あなたのノート「デプロイの手順」にいいねが付きました');
+    ).toBe('[Knowledge] あなたのノート「デプロイの手順」にいいねが付きました');
   });
 
   it('題に改行があっても、本文では 1 行にし、案内に見える文を足させない', () => {
@@ -192,7 +192,7 @@ describe('notificationMail', () => {
 
   it('AI のコメントには「（AI）」を添え、空の題は「無題」にする', () => {
     expect(notificationMail({ ...content, actorType: 'agent', noteTitle: ' ' }, 'ja').subject).toBe(
-      '佐藤 ボブさん（AI）が「無題」にコメントしました',
+      '[Knowledge] 佐藤 ボブさん（AI）が「無題」にコメントしました',
     );
   });
 
@@ -261,10 +261,12 @@ describe('notificationMail', () => {
       comment: '3 番目は古いです',
     };
     const ja = notificationMail(like, 'ja');
-    expect(ja.subject).toBe('「デプロイの手順」へのあなたのコメントにいいねが付きました');
+    expect(ja.subject).toBe(
+      '[Knowledge] 「デプロイの手順」へのあなたのコメントにいいねが付きました',
+    );
     expect(ja.text).toContain('\n> 3 番目は古いです\n');
     expect(notificationMail(like, 'en').subject).toBe(
-      'Your comment on “デプロイの手順” got a like',
+      '[Knowledge] Your comment on “デプロイの手順” got a like',
     );
   });
 
@@ -296,7 +298,7 @@ describe('notificationMail', () => {
   it('リンクは、どのノートからどのノートへかと、リンクのまわりの一文を書く', () => {
     expect(notificationMail(link, 'ja')).toEqual({
       subject:
-        '佐藤 ボブさんが「障害対応のまとめ」から、あなたのノート「デプロイの手順」にリンクしました',
+        '[Knowledge] 佐藤 ボブさんが「障害対応のまとめ」から、あなたのノート「デプロイの手順」にリンクしました',
       text: [
         '佐藤 ボブさんが「障害対応のまとめ」から、あなたのノート「デプロイの手順」にリンクしました。',
         '',
@@ -322,7 +324,7 @@ describe('notificationMail', () => {
       'ja',
     );
     expect(mail.subject).toBe(
-      '佐藤 ボブさん（AI）が「障害対応のまとめ」から、あなたのノート 2 件にリンクしました',
+      '[Knowledge] 佐藤 ボブさん（AI）が「障害対応のまとめ」から、あなたのノート 2 件にリンクしました',
     );
     expect(mail.text).toContain(
       [
@@ -338,7 +340,7 @@ describe('notificationMail', () => {
 
   it('英語のメールは、件名・本文・名前の代わりをすべて英語で書く', () => {
     expect(notificationMail(content, 'en')).toEqual({
-      subject: '佐藤 ボブ commented on “デプロイの手順”',
+      subject: '[Knowledge] 佐藤 ボブ commented on “デプロイの手順”',
       text: [
         '佐藤 ボブ commented on “デプロイの手順”.',
         '',
@@ -362,11 +364,11 @@ describe('notificationMail', () => {
       { ...link, links: [...link.links, { title: '', sentence: '' }] },
     ].map((c) => notificationMail(c, 'en').subject);
     expect(subjects).toEqual([
-      '佐藤 ボブ (AI) replied to your comment on “デプロイの手順”',
-      'Former employee mentioned you in “Untitled”',
-      'Your note “Deploy” got a like',
-      '佐藤 ボブ linked to your note “デプロイの手順” from “障害対応のまとめ”',
-      '佐藤 ボブ linked to 2 of your notes from “障害対応のまとめ”',
+      '[Knowledge] 佐藤 ボブ (AI) replied to your comment on “デプロイの手順”',
+      '[Knowledge] Former employee mentioned you in “Untitled”',
+      '[Knowledge] Your note “Deploy” got a like',
+      '[Knowledge] 佐藤 ボブ linked to your note “デプロイの手順” from “障害対応のまとめ”',
+      '[Knowledge] 佐藤 ボブ linked to 2 of your notes from “障害対応のまとめ”',
     ]);
   });
 });

@@ -199,7 +199,7 @@ describe('ログインコードのメールの言語', () => {
     expect((await post('/auth/code', { email: 'alice@example.com', locale: 'en' })).status).toBe(
       204,
     );
-    expect(mailer.sent.at(-1)?.subject).toBe('Login code');
+    expect(mailer.sent.at(-1)?.subject).toBe('[Knowledge] Login code');
     expect((await post('/auth/code', { email: 'alice@example.com', locale: 'fr' })).status).toBe(
       400,
     );
@@ -223,7 +223,7 @@ describe('初回の承認', () => {
     expect(await sessionCount()).toBe(0);
     expect(mailer.sent.at(-1)).toMatchObject({
       to: 'boss@example.com',
-      subject: 'ログインの承認待ちの人がいます',
+      subject: '[Knowledge] ログインの承認待ちの人がいます',
     });
 
     const pending = await users.findByEmail('alice@example.com');
@@ -263,7 +263,7 @@ describe('ログインのコード（POST /api/v1/auth/code）', () => {
       ),
     );
     expect(mailer.sent).toEqual([
-      expect.objectContaining({ to: 'alice@example.com', subject: 'ログインコード' }),
+      expect.objectContaining({ to: 'alice@example.com', subject: '[Knowledge] ログインコード' }),
     ]);
   });
 

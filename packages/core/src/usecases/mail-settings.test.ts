@@ -268,6 +268,7 @@ describe('sendTestMail', () => {
       [connected('q', 'new.example'), 'boss@example.com'],
       [connected('p'), 'boss@example.com'],
     ]);
+    expect(sent[0]?.mail.subject).toBe('[Knowledge] メールの設定の確認');
     expect(state.stored?.host).toBe('mail.example.com');
   });
 

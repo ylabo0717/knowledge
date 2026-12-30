@@ -28,6 +28,9 @@ export const TEXT_ONLY_VARIABLES: readonly string[] = [
   'settingsUrl',
 ];
 
+/** 初期の文面の件名の先頭に付ける印。受信箱でどのサービスのメールか分かり、振り分けにも使える。文面の一部なので、管理画面で消せる */
+export const SUBJECT_TAG = '[Knowledge]';
+
 const signature = {
   ja: ['', '-- ', 'このメールは送信専用です。', 'メール通知の設定: {{settingsUrl}}'],
   en: [
@@ -38,7 +41,7 @@ const signature = {
   ],
 };
 
-/** 通知のメールの初期の文面。1 行目に件名と同じことを書き、引用、ノートの URL、署名（メールの止め方）を続ける */
+/** 通知のメールの初期の文面。1 行目に印を除いた件名と同じことを書き、引用、ノートの URL、署名（メールの止め方）を続ける */
 const notification = (names: readonly string[], subjects: Record<Locale, string>): MailTemplate => {
   const text = (subject: string, open: string, end: readonly string[]) =>
     [subject, '', ...(names.includes('quote') ? ['{{quote}}', ''] : []), open, ...end].join('\n');
@@ -47,11 +50,11 @@ const notification = (names: readonly string[], subjects: Record<Locale, string>
     required: ['url'],
     defaults: {
       ja: {
-        subject: subjects.ja,
+        subject: `${SUBJECT_TAG} ${subjects.ja}`,
         text: text(`${subjects.ja}。`, 'ノートを開く: {{url}}', signature.ja),
       },
       en: {
-        subject: subjects.en,
+        subject: `${SUBJECT_TAG} ${subjects.en}`,
         text: text(`${subjects.en}.`, 'Open the note: {{url}}', signature.en),
       },
     },
@@ -66,7 +69,7 @@ export const MAIL_TEMPLATES = {
     required: ['code'],
     defaults: {
       ja: {
-        subject: 'ログインコード',
+        subject: `${SUBJECT_TAG} ログインコード`,
         text: [
           'ログインコードは {{code}} です。',
           '',
@@ -76,7 +79,7 @@ export const MAIL_TEMPLATES = {
         ].join('\n'),
       },
       en: {
-        subject: 'Login code',
+        subject: `${SUBJECT_TAG} Login code`,
         text: [
           'Your login code is {{code}}.',
           '',
@@ -92,7 +95,7 @@ export const MAIL_TEMPLATES = {
     required: ['code'],
     defaults: {
       ja: {
-        subject: 'SSO のアカウントとの連携の確認コード',
+        subject: `${SUBJECT_TAG} SSO のアカウントとの連携の確認コード`,
         text: [
           '確認コードは {{code}} です。',
           '',
@@ -102,7 +105,7 @@ export const MAIL_TEMPLATES = {
         ].join('\n'),
       },
       en: {
-        subject: 'Verification code to link your SSO account',
+        subject: `${SUBJECT_TAG} Verification code to link your SSO account`,
         text: [
           'Your verification code is {{code}}.',
           '',
@@ -118,7 +121,7 @@ export const MAIL_TEMPLATES = {
     required: [],
     defaults: {
       ja: {
-        subject: 'ログインコード',
+        subject: `${SUBJECT_TAG} ログインコード`,
         text: [
           'このメールアドレスか、「+」以降だけが違うメールアドレスのアカウントが無効になっているため、ログインできません。有効にするには、管理者にお問い合わせください。',
           '',
@@ -126,7 +129,7 @@ export const MAIL_TEMPLATES = {
         ].join('\n'),
       },
       en: {
-        subject: 'Login code',
+        subject: `${SUBJECT_TAG} Login code`,
         text: [
           "You can't log in because the account for this email address, or for one that differs only after a plus sign, is disabled. To enable it, contact an admin.",
           '',
@@ -140,7 +143,7 @@ export const MAIL_TEMPLATES = {
     required: ['email'],
     defaults: {
       ja: {
-        subject: 'ログインの承認待ちの人がいます',
+        subject: `${SUBJECT_TAG} ログインの承認待ちの人がいます`,
         text: [
           '{{email}} から初めてのログインがありました。承認されるまでログインできません。',
           '',
@@ -148,7 +151,7 @@ export const MAIL_TEMPLATES = {
         ].join('\n'),
       },
       en: {
-        subject: 'Someone is waiting for login approval',
+        subject: `${SUBJECT_TAG} Someone is waiting for login approval`,
         text: [
           "Someone tried to log in for the first time with {{email}}. They can't log in until they're approved.",
           '',
@@ -162,11 +165,11 @@ export const MAIL_TEMPLATES = {
     required: [],
     defaults: {
       ja: {
-        subject: 'ログインできるようになりました',
+        subject: `${SUBJECT_TAG} ログインできるようになりました`,
         text: '管理者がログインを承認しました。ログイン画面でもう一度メールアドレスを入力し、ログインしてください。',
       },
       en: {
-        subject: 'You can now log in',
+        subject: `${SUBJECT_TAG} You can now log in`,
         text: 'An admin approved your account. Enter your email address again on the login page to log in.',
       },
     },
@@ -213,7 +216,7 @@ export const MAIL_TEMPLATES = {
     required: ['url'],
     defaults: {
       ja: {
-        subject: '先週、あなたのノートは {{readers}}に読まれました',
+        subject: `${SUBJECT_TAG} 先週、あなたのノートは {{readers}}に読まれました`,
         text: [
           '先週（{{from}}〜{{to}}）、あなたのノートは {{readers}}に読まれました。',
           '',
@@ -224,7 +227,7 @@ export const MAIL_TEMPLATES = {
         ].join('\n'),
       },
       en: {
-        subject: '{{readers}} read your notes last week',
+        subject: `${SUBJECT_TAG} {{readers}} read your notes last week`,
         text: [
           '{{readers}} read your notes last week ({{from}} – {{to}}).',
           '',

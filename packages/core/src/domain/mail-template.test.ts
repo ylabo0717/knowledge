@@ -28,7 +28,7 @@ describe('メールの文面', () => {
       text: 'ボブさんから。\nhttps://knowledge.example.com/notes/n-1\n',
     });
     expect(renderMail('comment', 'en', values, templates).subject).toBe(
-      'ボブさん commented on 「手順」',
+      '[Knowledge] ボブさん commented on 「手順」',
     );
   });
 
@@ -46,7 +46,7 @@ describe('メールの文面', () => {
 
   it('件名は、値に改行があっても 1 行にする', () => {
     const mail = renderMail('comment', 'ja', { ...values, note: '「1\r\n2」' }, {});
-    expect(mail.subject).toBe('ボブさんが「1 2」にコメントしました');
+    expect(mail.subject).toBe('[Knowledge] ボブさんが「1 2」にコメントしました');
   });
 
   it('値が空の {{名前}} だけの行は、次の空行と一緒に消す', () => {
@@ -100,7 +100,9 @@ describe('メールの文面', () => {
     it.each(locales)('初期の文面（%s）は決まりに合い、見本の値ですべて埋まる', (locale) => {
       expect(mailTemplateProblem(kind, MAIL_TEMPLATES[kind].defaults[locale])).toBeNull();
       const mail = mailPreview(kind, locale, {}, 'https://knowledge.example.com');
-      expect(mail.subject).not.toBe('');
+      // 受信箱でどのサービスのメールか分かり、振り分けにも使えるように、どの種類にも付ける
+      expect(mail.subject).toMatch(/^\[Knowledge\] \S/);
+      expect(mail.text).not.toContain('[Knowledge]');
       expect(`${mail.subject}\n${mail.text}`).not.toMatch(/[{}]|undefined/);
     });
 
