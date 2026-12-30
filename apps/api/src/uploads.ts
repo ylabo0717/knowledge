@@ -7,6 +7,12 @@ import { IMAGE_MAX_BYTES } from '@knowledge/contract';
 import type { Context, MiddlewareHandler, Next } from 'hono';
 import { streamOf } from './stream.js';
 
+/** 本文の大きさの上限と、超えたときの応答。hono の bodyLimit に渡すものと同じ形 */
+export interface BodyLimit {
+  maxSize: number;
+  onError: (c: Context) => Response;
+}
+
 /** multipart の区切りとヘッダーの分 */
 export const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
 
@@ -30,33 +36,44 @@ export function limitUploads() {
         uploaders.set(c, userId);
         return next();
       }),
-    /** 大きな本文を受け取り終えてから、順番に進める。断る要求の本文を受け取らないよう、本文を見ない確かめをすべて終えたあとに置く */
-    receive: (async (c, next) => {
-      const userId = uploaders.get(c);
-      const length = c.req.header('content-length');
-      const small = length !== undefined && Number(length) <= SMALL_BYTES;
-      if (userId === undefined || small || c.req.raw.body === null) return next();
-      const received = await spool(c.req.raw.body);
-      try {
-        await large.run(userId, () => {
-          const init = { body: received.read(), duplex: 'half' };
-          c.req.raw = new Request(c.req.raw, init);
-          return next();
-        });
-      } finally {
-        await received.close();
-      }
-    }) satisfies MiddlewareHandler,
+    /** 大きな本文を受け取り終えてから、順番に進める。長さの分かる本文は、呼ぶ前に上限と比べておく */
+    receive:
+      ({ maxSize, onError }: BodyLimit): MiddlewareHandler =>
+      async (c, next) => {
+        const userId = uploaders.get(c);
+        const length = c.req.header('content-length');
+        const small = length !== undefined && Number(length) <= SMALL_BYTES;
+        if (userId === undefined || small || c.req.raw.body === null) return next();
+        const received = await spool(c.req.raw.body, maxSize);
+        if (received === 'too_large') return onError(c);
+        try {
+          await large.run(userId, () => {
+            const init = { body: received.read(), duplex: 'half' };
+            c.req.raw = new Request(c.req.raw, init);
+            return next();
+          });
+        } finally {
+          await received.close();
+        }
+      },
   };
 }
 
-/** 本文をディスクに置く。途中で落ちても残らないよう、開いたらすぐに名前を消す */
-async function spool(body: ReadableStream<Uint8Array>) {
+/** 本文をディスクに置く。maxSize を超えたらやめる。途中で落ちても残らないよう、開いたらすぐに名前を消す */
+async function spool(body: ReadableStream<Uint8Array>, maxSize: number) {
   const path = join(tmpdir(), `knowledge-upload-${randomUUID()}`);
   const file = await open(path, 'wx+', 0o600);
   try {
     await unlink(path);
-    await file.writeFile(body);
+    let size = 0;
+    for await (const piece of body) {
+      size += piece.byteLength;
+      if (size > maxSize) {
+        await file.close();
+        return 'too_large';
+      }
+      await file.writeFile(piece);
+    }
   } catch (error) {
     await file.close();
     throw error;

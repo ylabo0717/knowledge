@@ -89,7 +89,12 @@ export function shareFairly(
         kind === EXPORTS || c.res.headers.get('content-type')?.startsWith('text/event-stream');
       if (streams && c.res.body) c.res = new Response(whenDone(c.res.body, leave), c.res);
       else {
-        if (kind === FILES && isLargeFile(c.res)) c.res = await sendInTurn(c.res, enterLane);
+        if (kind === FILES && isLargeFile(c.res)) {
+          const res = await sendInTurn(c.res, enterLane);
+          // 空にしてから入れないと、断る応答にも、ファイルの長さなどのヘッダーが写る
+          c.res = undefined;
+          c.res = res;
+        }
         leave();
       }
     }

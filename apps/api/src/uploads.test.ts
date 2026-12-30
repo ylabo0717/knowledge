@@ -21,7 +21,10 @@ function setup() {
   };
   const app = new Hono();
   app.use('/:user/:name', (c, next) => uploads.enter(c.req.param('user'), c, next));
-  app.use('/:user/:name', uploads.receive);
+  app.use(
+    '/:user/:name',
+    uploads.receive({ maxSize: 10, onError: (c) => c.text('大きすぎる', 413) }),
+  );
   app.post('/:user/:name', async (c) => {
     const { user, name } = c.req.param();
     // 名前が s で始まるものは小さく、合計に数えない
@@ -68,6 +71,22 @@ describe('アップロードの順番', () => {
     const bodies = await Promise.all(sent.map(async (res) => (await res).text()));
     expect(bodies).toEqual(['a1', 'a2', 'a3', 'b1', 'b2', 'b3', 'c1', 's1']);
     expect(Object.fromEntries(s.peak)).toEqual({ alice: 2, bob: 2, carol: 1, all: 4 });
+  });
+
+  it('長さの分からない本文は、上限を超えたところで受け取るのをやめて断り、次に譲る', async () => {
+    const s = setup();
+    s.open();
+    for (let i = 0; i < 4; i++) {
+      let sent = 0;
+      const endless = new ReadableStream<Uint8Array>(
+        { pull: (controller) => controller.enqueue(new Uint8Array(++sent && 4)) },
+        { highWaterMark: 0 },
+      );
+      expect((await s.send('alice', 'big', null, endless)).status).toBe(413);
+      expect(sent).toBe(3);
+    }
+    expect(s.started.names).toEqual([]);
+    expect(await (await s.send('alice', 'ok', null, '0123456789')).text()).toBe('0123456789');
   });
 
   it('届く途中で切れたら、処理せずに次に譲る。失敗した処理も次に譲る', async () => {
