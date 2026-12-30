@@ -3,7 +3,6 @@ import {
   HYBRID_SEARCH_CONDITIONS,
   hybridTarget,
   SEARCH_PERIOD_DAYS,
-  SEARCH_TERMS_MAX,
   type SearchMatch,
   type SearchPeriod,
   type SearchTarget,
@@ -11,7 +10,6 @@ import {
   searchScope,
   searchSort,
   searchTarget,
-  searchTerms,
 } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
 import type { SearchParaphrase, SearchResult } from './api';
@@ -165,11 +163,7 @@ export interface FullTextOnlyNotice {
  */
 export function fullTextOnlyNotice(query: SearchQuery, t: SearchWords): FullTextOnlyNotice | null {
   const options = fullTextOnlyOptions(query, t);
-  if (
-    query.match === 'hybrid' ||
-    options === '' ||
-    searchTerms(query.q, 'hybrid').length > SEARCH_TERMS_MAX
-  ) {
+  if (query.match === 'hybrid' || options === '' || refusedText(query.q, 'hybrid') !== null) {
     return null;
   }
   return {
@@ -305,8 +299,7 @@ type RetryRule = (
  * 連続一致から、語に分けて探すように変えると広くなるか。空白がなければ一致は変わらない（同じ語の繰り返しは、すべての語なら 1 語で
  * 探すので広くなる）。上限より多ければ語に分けては探せない（searchPageStart の tooManyTerms）
  */
-const widensBySplitting = (q: string) =>
-  /\s/.test(q.trim()) && searchTerms(q, 'all').length <= SEARCH_TERMS_MAX;
+const widensBySplitting = (q: string) => /\s/.test(q.trim()) && refusedText(q, 'all') === null;
 
 const retryScope: RetryRule = ({ scope }, t) =>
   scope === undefined || scope === DEFAULT_SEARCH_SCOPE
