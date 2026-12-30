@@ -19,11 +19,16 @@ function note(revision: number, access: string) {
   return {
     id: 'a',
     title: '見積',
-    owner: { id: access === '本人' ? 'reader' : 'owner' },
+    owner: { id: access.startsWith('本人') ? 'reader' : 'owner' },
     revision,
-    readerIds: ['reader'],
+    readerIds: access === '限定' ? ['reader'] : [],
     coEditorIds: [],
-    visibility: access === '限定' ? 'restricted' : access === '非公開' ? 'private' : 'public',
+    visibility:
+      access === '限定' || access === '本人・限定'
+        ? 'restricted'
+        : access === '非公開' || access === '本人・非公開'
+          ? 'private'
+          : 'public',
     deletedAt: null,
   } as unknown as Note;
 }
@@ -35,12 +40,21 @@ oracleProperty({
     statement:
       '読める資料だけを指定の順で返し、見直した版か初回保存版が古く、履歴を読めるときだけ比較する。古いデータの保存版は推定しない。',
     authority: '#353 Q08 と GET /me/bookmarks、版履歴の公開範囲',
-    limits: '2件の保存順と更新順、版の飛び、権限喪失と解除。並行更新は実DBの契約試験で確認。',
+    limits:
+      '2件の保存順と更新順、本人の限定・非公開、版の飛び、権限喪失と解除。並行更新は実DBの契約試験で確認。',
   },
   histories: versions.flatMap((version) =>
-    ['公開', '本人', '限定', '旧版非公開', '非公開', '解除', '未公開'].flatMap((access) =>
-      [false, true].map((updated) => ({ version, access, updated })),
-    ),
+    [
+      '公開',
+      '本人',
+      '本人・非公開',
+      '本人・限定',
+      '限定',
+      '旧版非公開',
+      '非公開',
+      '解除',
+      '未公開',
+    ].flatMap((access) => [false, true].map((updated) => ({ version, access, updated }))),
   ),
   label: ({ version, access, updated }) =>
     [version.saved, version.reviewed, version.current, access, updated ? '更新' : '保存'].join(
@@ -53,7 +67,7 @@ oracleProperty({
       version.saved,
       version.reviewed,
       version.current,
-      ['公開', '本人'].includes(access) ? version.from : null,
+      ['公開', '本人', '本人・非公開', '本人・限定'].includes(access) ? version.from : null,
     ];
     const other = ['b', stamp.at, 1, null, 1, null];
     const rows = ['非公開', '解除', '未公開'].includes(access)

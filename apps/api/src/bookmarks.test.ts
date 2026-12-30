@@ -127,7 +127,10 @@ function setup() {
     });
 
   /** ノートを作って公開し、その ID を返す */
-  const createPublished = async (auth: string, visibility: 'public' | 'private' = 'public') => {
+  const createPublished = async (
+    auth: string,
+    visibility: 'public' | 'private' | 'restricted' = 'public',
+  ) => {
     const created = await send('POST', '/notes', auth, {
       title: '題',
       markdown: '本文',
@@ -522,4 +525,53 @@ it('同じ題の3件のうち改訂した1件だけを保存版と比較し、�
     ).status,
   ).toBe(404);
   expect((await s.listOf(bob, '?sort=updated')).ids).not.toContain(id);
+});
+
+it.each(['private', 'restricted'] as const)(
+  '本人は %s のノートをどちらの並びでも保存時と比較できる',
+  async (visibility) => {
+    const s = setup();
+    const owner = s.user('alice').token();
+    const id = await s.createPublished(owner, visibility);
+    await s.bookmark(id, owner);
+    await s.republish(id, owner, '改訂後');
+    for (const query of ['', '?sort=updated']) {
+      const { items } = await s.listOf(owner, query);
+      expect(items).toMatchObject([
+        { note: { id, visibility }, savedRevision: 1, currentRevision: 2, compareFrom: 1 },
+      ]);
+    }
+  },
+);
+
+it('保存順の続きで付け直すと、先頭に移り見直しの記録は残らない', async () => {
+  const s = setup();
+  const owner = s.user('alice').token();
+  const id = await s.createPublished(owner);
+  await s.bookmark(id, owner);
+  s.tick();
+  const recent = await s.createPublished(owner);
+  await s.bookmark(recent, owner);
+  const first = await s.listOf(owner, '?limit=1');
+  expect(first.ids).toEqual([recent]);
+  const query = `?cursor=${encodeURIComponent(first.next ?? '')}`;
+  const second = await s.listOf(owner, query);
+  expect(second.ids).toEqual([id]);
+  await s.republish(id, owner, '改訂後');
+  const result = await s.send('PUT', `/notes/${id}/bookmark/review`, owner, {
+    bookmarkedAt: second.items[0]?.bookmarkedAt,
+    revision: 2,
+  });
+  expect(await result.json()).toEqual({ reviewed: true });
+  s.tick();
+  await s.unbookmark(id, owner);
+  await s.bookmark(id, owner);
+  expect((await s.listOf(owner, query)).ids).toEqual([]);
+  const next = await s.listOf(owner);
+  expect(next.ids).toEqual([id, recent]);
+  expect(next.items[0]).toMatchObject({
+    savedRevision: 2,
+    reviewedRevision: null,
+    compareFrom: null,
+  });
 });

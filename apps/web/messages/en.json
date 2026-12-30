@@ -365,7 +365,7 @@
     "bookmarkOf": "Bookmark {title} #{number}",
     "full": "Saves this note for you. The author isn't notified, and the number of bookmarks isn't shown.",
     "bookmark": "Bookmark",
-    "removed": "Bookmark removed. Press again to undo.",
+    "removed": "Bookmark removed. Press again to save a new bookmark.",
     "logIn": "Log in again",
     "short": "Only you can see this",
     "saved": "Bookmarked (only you can see this) <a>View bookmarks</a>",

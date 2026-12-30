@@ -29,7 +29,7 @@ export function BookmarkReview({
     () => bookmarkStates.get(id),
     () => undefined,
   );
-  // 外した行は一覧に残して元に戻せる。付け直したら保存版も変わる。
+  // 付け直すと以前の見直し記録はなくなり、保存順では先頭に移る。古い保存日時で確認を送らないよう一覧を再取得する。
   const removed = useRef(false);
   useEffect(() => {
     if (removed.current && toggle?.on) router.refresh();

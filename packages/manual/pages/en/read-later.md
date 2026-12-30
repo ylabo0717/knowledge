@@ -27,7 +27,7 @@ The bookmark list shows the version available when you saved a note. When the no
 
 Mark the displayed version as reviewed to clear its update badge. A newer version published while you were reviewing still appears as updated. If the saved version is unknown, your first review sets the starting point for future comparisons.
 
-Your reviews follow your account across devices. Removing a bookmark also removes its review history.
+Your reviews follow your account across devices. Removing a bookmark also removes its review history. Adding it again creates a new bookmark. When sorted by save time, the note moves to the top of the first page, even if you added it again on a later page.
 
 ## Pick up where you left off
 
