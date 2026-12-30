@@ -62,7 +62,7 @@ export function draftsRouter(deps: AppDeps) {
 
 function toOwnNoteOutput(
   { draft, owner, provisionalTitle, opening, excerpt }: OwnNoteItem,
-  read: { readers: number; views: number } | null,
+  { readers, views }: { readers: number | null; views: number | null },
 ): z.input<typeof ownNote> {
   return {
     id: draft.id,
@@ -83,8 +83,8 @@ function toOwnNoteOutput(
     owner,
     dailyDate: draft.dailyDate,
     coEditors: owner === null && draft.coEditors.length > 0 ? draft.coEditors : undefined,
-    readers: read && read.readers,
-    views: read && read.views,
+    readers,
+    views,
     lastEditedByType: draft.lastEditedByType,
     updatedAt: draft.updatedAt.toISOString(),
   };
@@ -130,7 +130,9 @@ export function ownNotesRouter(deps: AppDeps) {
             // 読まれた数は持ち主だけに見せる
             toOwnNoteOutput(
               item,
-              item.owner === null ? (views.get(item.draft.id) ?? { readers: 0, views: 0 }) : null,
+              item.owner === null
+                ? (views.get(item.draft.id) ?? { readers: 0, views: 0 })
+                : { readers: null, views: null },
             ),
           ),
           nextCursor: page.next && encodeOwnNotesCursor(page.next),
