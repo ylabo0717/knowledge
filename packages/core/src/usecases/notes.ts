@@ -1654,13 +1654,15 @@ export type Successor = Pick<NoteSummary, 'id' | 'title' | 'status'> & { stop?: 
 
 /**
  * 保存時に隠れていた案内が後から読めると、既にある案内でも同じノートに戻りうる。
- * 閲覧者と各案内元の持ち主がともに読める範囲だけで判定し、読めない先は行き止まりと区別しない。
+ * 公開範囲の変更や引き継ぎで持ち主が読めなくなった先は、持ち主の画面から外せないので誰にも出さない。
+ * 途中でも各案内元で表示しないリンクはたどらず、その先の循環から隠れたつながりを推測できないようにする。
+ * 読めない先の存在や題を知らせないため、未選択・削除・ゴミ箱と同じく、そこで案内が終わったものとする。
  * 循環しても持ち主がリンクを外せるように、直接の案内先は返す。
  */
 export async function findSuccessor(
   deps: { notes: Pick<NoteRepository, 'findSuccessorStep'> },
   viewer: Viewer,
-  { id, owner, successorId }: Pick<Note, 'id' | 'owner' | 'successorId'>,
+  { id, owner, successorId }: Pick<Note, 'id' | 'successorId'> & { owner: { id: string } },
 ): Promise<Successor | null> {
   const seen = new Set([id]);
   let first: Successor | null = null;
@@ -1681,7 +1683,7 @@ export async function findSuccessor(
 }
 
 export type SetNoteStatusResult =
-  | { kind: 'changed'; status: NoteStatus; successor: NoteSummary | null }
+  | { kind: 'changed'; status: NoteStatus; successor: Successor | null }
   | { kind: 'not_found' }
   | { kind: SuccessorError };
 
@@ -1691,7 +1693,10 @@ export type SetNoteStatusResult =
  * 内容を変えないので、更新した日時もバージョン番号も変えない。自分のノートでなければ（ない・ほかの人の・ゴミ箱）、管理者でも not_found
  */
 export async function setNoteStatus(
-  deps: Pick<NoteDeps, 'notes' | 'clock'>,
+  deps: {
+    notes: Pick<NoteRepository, 'findSummaries' | 'setStatus' | 'findSuccessorStep'>;
+    clock: Clock;
+  },
   viewer: Viewer,
   id: string,
   change: StatusChange,
@@ -1707,8 +1712,15 @@ export async function setNoteStatus(
   if (state === null) return { kind: 'not_found' };
   if (typeof state === 'string') return { kind: state };
   if (state.successorId === null) return { kind: 'changed', status: state.status, successor: null };
-  // 選んだものは読み直さない。保存した直後に相手が読めなくなると、選べたのに外したように見える
-  const successor = state.successorId === chosen?.id ? chosen : await readable(state.successorId);
+  // 保存しても長い案内にはリンクを出さない。閲覧時と同じ条件で、止めた理由も返す。
+  let successor = await findSuccessor(deps, viewer, {
+    id: id.toLowerCase(),
+    owner: { id: viewer.userId },
+    successorId: state.successorId,
+  });
+  // 保存直後に相手が読めなくなっても、外したと誤解させないよう選択時に見た内容を返す。
+  if (!successor && chosen?.id === state.successorId)
+    successor = { id: chosen.id, title: chosen.title, status: chosen.status };
   return { kind: 'changed', status: state.status, successor };
 }
 

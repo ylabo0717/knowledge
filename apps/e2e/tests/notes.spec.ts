@@ -1311,7 +1311,7 @@ test('非公開の先が見えて案内が循環したら、現在と版の全�
   await visibility('public');
   for (const path of [`/notes/${a}`, `/notes/${a}/revisions/1?view=full`]) {
     await writer.goto(path);
-    await expect(notice).toContainText('同じノートに戻ります');
+    await expect(notice).toContainText('すでに通ったノートに戻ります');
     await expect(notice.locator('a')).toHaveCount(0);
   }
   await expect(writer.getByRole('article').locator('pre')).toHaveText('春の原文');

@@ -124,10 +124,6 @@ export async function summaryOutputs(
     });
 }
 
-/** 中核の、代わりに読む新しいノートを応答の形にする */
-const toSuccessorOutput = (note: NoteSummary | null): z.input<typeof noteSchema>['successor'] =>
-  note && { id: note.id, title: note.title, status: note.status };
-
 /** ノートの応答のうち、読む人ごとに変わる値。いいねの数と自分のいいね・自分のブックマーク・自分のミュート・読める新しいノート */
 interface ReaderState {
   successor: Successor | null;
@@ -497,7 +493,7 @@ export function notesRouter(deps: AppDeps) {
         if (result.kind === 'successor_changed') throw errors.SUCCESSOR_CHANGED();
         if (result.kind === 'successor_cycle') throw errors.SUCCESSOR_CYCLE();
         if (result.kind !== 'changed') throw errors.SUCCESSOR_UNAVAILABLE();
-        return { status: result.status, successor: toSuccessorOutput(result.successor) };
+        return { status: result.status, successor: result.successor };
       }),
     getPublicHtml: os.notes.getPublicHtml
       .use(webReader(deps))

@@ -4079,6 +4079,27 @@ describe('PUT /notes/{id}/status', () => {
     expect([await seenBy(alice), await seenBy(bob)]).toEqual([null, null]);
   });
 
+  it('案内が17件目で終わるときも保存の応答で閲覧時と同じ上限を知らせる', async () => {
+    const { request, createPublished, putStatus, user } = setup();
+    const alice = user('alice').token();
+    let next = await createPublished(alice, { title: '17' });
+    for (let i = 16; i >= 1; i--) {
+      const previous = await createPublished(alice, { title: String(i) });
+      const saved = await read(await putStatus(previous, alice, 'outdated', next));
+      expect(saved.successor).toEqual({
+        id: next,
+        title: String(i + 1),
+        status: i === 16 ? 'normal' : 'outdated',
+      });
+      next = previous;
+    }
+    const id = await createPublished(alice, { title: '起点' });
+    const saved = await read(await putStatus(id, alice, 'outdated', next));
+    const shown = await read(await request(`/notes/${id}`, alice));
+    expect(shown.successor).toEqual({ id: next, title: '1', status: 'outdated', stop: 'limit' });
+    expect(saved.successor).toEqual(shown.successor);
+  });
+
   it('非公開だった途中の案内が見える間だけ、同じノートへ戻ることを伝える', async () => {
     const { request, createPublished, putStatus, putVisibility, user } = setup();
     const alice = user('alice').token();

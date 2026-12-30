@@ -118,7 +118,7 @@ oracleProperty({
         結果: feedback,
         現在: link('現在のノートを開く'),
         警告: host.textContent.includes('情報は古い'),
-        循環: host.textContent.includes('同じノートに戻ります'),
+        循環: host.textContent.includes('すでに通ったノートに戻ります'),
         上限: host.textContent.includes('案内が長く続くため'),
         題: host.textContent.includes('後継資料'),
         案内: host.textContent.includes('代わりに次のノート'),
