@@ -1019,7 +1019,7 @@ export async function publishNote(
       : await deps.markdown.render(draft.body, {
           ...resolversFor(deps, viewer.userId),
           ...draftLinks(deps.notes, viewer, draft),
-          // ファイルの種類と縦横は、公開する人がアップロードしていなくても、ほかの人に見せるもの（hasWritten）なら答える
+          // ファイルの種類と縦横は、公開する人がアップロードしていなくても、ほかの人に見せるもの（writtenIn）なら答える
           files: async (ids) => {
             const { ownerId } = draft;
             const writers = await deps.notes.listAttachmentWriters(id);

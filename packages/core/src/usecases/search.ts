@@ -1,9 +1,4 @@
-import {
-  attachmentIdsIn,
-  isReadableContentType,
-  writerLookup,
-  writersOf,
-} from '../domain/attachment.js';
+import { attachmentIdsIn, isReadableContentType, writtenIn } from '../domain/attachment.js';
 import { embeddingGeneration, embeddingQueryText } from '../domain/embedding.js';
 import { fuseRankings, HYBRID_CANDIDATES } from '../domain/hybrid.js';
 import { identifiersOnly } from '../domain/identifier.js';
@@ -62,12 +57,11 @@ export type SearchScope = 'all' | 'bookmarks';
 export async function reindexNote(deps: SearchDeps, noteId: string): Promise<void> {
   const note = await deps.notes.findById(noteId);
   if (note === null || note.deletedAt !== null) return deps.search.remove(noteId);
-  const ids = attachmentIdsIn(note.body);
   const [files, writers] = await Promise.all([
-    Promise.all(ids.map((id) => deps.attachments.findById(id))),
+    Promise.all(attachmentIdsIn(note.body).map((id) => deps.attachments.findById(id))),
     deps.notes.listAttachmentWriters(noteId),
   ]);
-  const hasWritten = writerLookup(writersOf({ ownerId: note.owner.id, writers }, ids));
+  const hasWritten = writtenIn({ ownerId: note.owner.id, writers });
   const { title, body, headings } = composedNote(note);
   await deps.search.upsert({
     noteId: note.id,

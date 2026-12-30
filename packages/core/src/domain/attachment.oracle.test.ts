@@ -1,5 +1,5 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { type AttachmentWriter, writerLookup, writersOf } from './attachment.js';
+import { type AttachmentWriter, writerLookup, writersOf, writtenIn } from './attachment.js';
 
 const FILES = ['a', 'b', 'c'];
 const PEOPLE = ['owner', 'other'];
@@ -25,10 +25,14 @@ function counted(records: readonly AttachmentWriter[]) {
 
 oracleProperty({
   id: 'attachment-writers',
-  owns: ['src/domain/attachment.ts#writersOf', 'src/domain/attachment.ts#writerLookup'],
+  owns: [
+    'src/domain/attachment.ts#writersOf',
+    'src/domain/attachment.ts#writerLookup',
+    'src/domain/attachment.ts#writtenIn',
+  ],
   law: {
     statement:
-      'ファイルを書き入れた人は記録のとおりで、だれの記録もないファイルは持ち主とする。ファイルがいくつあっても、記録は 1 度しか読まない。',
+      'ファイルを書き入れた人は記録のとおりで、だれの記録もないファイルは持ち主とする。どの関数も、ファイルがいくつあっても、記録を読み直さない。',
     authority: 'writersOf のコメント、CLAUDE.md の「計算の手間に上限があること」',
     limits: 'ファイル 3 つと 2 人。同じ人と同じファイルの記録の重なりは 1 組だけ調べる。',
   },
@@ -45,39 +49,44 @@ oracleProperty({
     recorded: pairs.map((pair) =>
       records.some((r) => r.attachmentId === pair.attachmentId && r.writerId === pair.writerId),
     ),
-    readsOnce: true,
+    written: pairs.map(
+      (pair) =>
+        records.some((r) => r.attachmentId === pair.attachmentId && r.writerId === pair.writerId) ||
+        (pair.writerId === 'owner' && !records.some((r) => r.attachmentId === pair.attachmentId)),
+    ),
+    rereads: false,
   }),
   driver: ({ records, ids }, observe) => {
     try {
-      const grouped = counted(records);
-      const found = writersOf({ ownerId: 'owner', writers: grouped.writers }, ids);
-      const groupedReads = grouped.count.reads;
-      const looked = counted(records);
-      const has = writerLookup(looked.writers);
-      const recorded = pairs.map(has);
+      const { count, writers } = counted(records);
+      const found = writersOf({ ownerId: 'owner', writers }, ids);
+      const isRecorded = writerLookup(writers);
+      const isWritten = writtenIn({ ownerId: 'owner', writers });
+      const readsBefore = count.reads;
       observe('答え', {
         writers: found.map((w) => `${w.attachmentId} ${w.writerId}`),
-        recorded,
-        readsOnce: groupedReads === records.length && looked.count.reads === records.length,
+        recorded: pairs.map(isRecorded),
+        written: pairs.map(isWritten),
+        rereads: count.reads > readsBefore || count.reads > records.length * 4,
       });
     } catch (error) {
       observe('答え', String(error));
     }
   },
   check: (_, trace, expected) =>
-    differs('答え', '記録のとおりで、1 度しか読まない', trace[0]?.value, expected) ?? pass,
+    differs('答え', '記録のとおりで、読み直さない', trace[0]?.value, expected) ?? pass,
   calibrations: [
     {
       name: 'ファイルごとに記録を読み直す',
       history: { enumerated: 'ab aowner bowner' },
-      law: '記録のとおりで、1 度しか読まない',
+      law: '記録のとおりで、読み直さない',
       corrupt: (trace) =>
-        trace.map((o) => ({ ...o, value: { ...(o.value as object), readsOnce: false } })),
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), rereads: true } })),
     },
     {
       name: '記録のないファイルを落とす',
       history: { enumerated: 'a ' },
-      law: '記録のとおりで、1 度しか読まない',
+      law: '記録のとおりで、読み直さない',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: { ...(o.value as object), writers: [] } })),
     },

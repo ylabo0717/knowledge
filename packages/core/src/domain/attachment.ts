@@ -451,7 +451,7 @@ export interface NoteAttachmentWriters {
   writers: readonly AttachmentWriter[];
 }
 
-/** 書き入れた人の記録に、ファイルと人の組があるかを答える関数を作る。ファイルの数だけ尋ねても、記録は 1 度しか読まない */
+/** 書き入れた人の記録に、ファイルと人の組があるかを答える関数を作る。ファイルの数だけ尋ねても、記録は読み直さない */
 export function writerLookup(
   writers: readonly AttachmentWriter[],
 ): (writer: AttachmentWriter) => boolean {
@@ -461,7 +461,7 @@ export function writerLookup(
 }
 
 /**
- * ノートにファイル attachmentIds を書き入れた人（ファイルの順）。記録は 1 度しか読まない。だれの記録もないファイルは、記録のない前の版のアプリが書いたもので、
+ * ノートにファイル attachmentIds を書き入れた人（ファイルの順）。だれの記録もないファイルは、記録のない前の版のアプリが書いたもので、
  * そのときに書けたのは持ち主だけなので、持ち主が書き入れたものとする
  */
 export function writersOf(
@@ -479,7 +479,16 @@ export function writersOf(
   );
 }
 
-/** ノートにファイル attachmentId を writerId の人が書き入れたか（writersOf） */
-export function hasWritten(note: NoteAttachmentWriters, writer: AttachmentWriter): boolean {
-  return writerLookup(writersOf(note, [writer.attachmentId]))(writer);
+/**
+ * ノートにファイル attachmentId を writerId の人が書き入れたかを答える関数を作る。だれの記録もないファイルの扱いは writersOf と同じ。
+ * ファイルの数だけ尋ねても、記録は読み直さない
+ */
+export function writtenIn({
+  ownerId,
+  writers,
+}: NoteAttachmentWriters): (writer: AttachmentWriter) => boolean {
+  const isRecorded = writerLookup(writers);
+  const recordedFiles = new Set(writers.map((w) => w.attachmentId));
+  return (writer) =>
+    isRecorded(writer) || (writer.writerId === ownerId && !recordedFiles.has(writer.attachmentId));
 }

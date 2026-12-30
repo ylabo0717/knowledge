@@ -453,6 +453,12 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
 const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
 
+/** index がサロゲートペアの途中なら、そのペアの始まり */
+const pairStart = (body: string, index: number) =>
+  isHighSurrogate(body.charCodeAt(index - 1)) && isLowSurrogate(body.charCodeAt(index))
+    ? index - 1
+    : index;
+
 /** 空白と改行の並びを 1 つの空白につめる */
 const squash = (text: string) => text.replace(/\s+/g, ' ');
 
@@ -472,7 +478,7 @@ function walk(body: string, at: number, count: number, step: 1 | -1): number {
     i += step;
     while (space && isSpace(ahead(i))) i += step;
   }
-  if (isHighSurrogate(body.charCodeAt(i - 1)) && isLowSurrogate(body.charCodeAt(i))) i += step;
+  if (pairStart(body, i) !== i) i += step;
   return i;
 }
 
@@ -504,51 +510,50 @@ const firstOf = (found: readonly BodyRange[]) =>
   found.length === 0 ? 0 : Math.min(...found.map(({ start }) => start));
 
 /**
- * 抜粋を作るために、一致の前と後ろで記号を外す長さの上限。記号ばかりが続く本文で、結果の 1 件ごとに本文全体を読み直さないようにする。
- * これより離れたところにしか文字がなければ、その側の文字は抜粋に入れない
+ * 抜粋を作るために、一致の前と後ろで記号を外す長さの目安の上限。記号ばかりが続く本文で、結果の 1 件ごとに本文全体を読み直さないようにする。
+ * 記号がこれより長く続けば、その先の文字は抜粋に入れない
  */
 const STRIP_REACH_MAX = 50_000;
 
 /**
  * 本文の、最初の一致を含む行の中だけで作る抜粋（excerptAt と同じ切り出し）。節ごとの抜粋を並べるとき、となりの節の文と重ねないようにする
  */
-export function lineExcerptAt(body: string, found: readonly BodyRange[], markup: Markup): string {
-  const at = firstOf(found);
-  const line = lineAround(body, at);
-  const near = {
-    start: Math.max(line.start, flagStart(body, Math.max(0, at - STRIP_REACH_MAX))),
-    end: Math.min(line.end, at + STRIP_REACH_MAX),
-  };
-  const plain = plainRange(body, near, at, found, markup);
-  return cutAround(plain.text, plain.at);
-}
+export const lineExcerptAt = (body: string, found: readonly BodyRange[], markup: Markup): string =>
+  excerptAt(body, found, markup, lineAround(body, firstOf(found)));
 
 /** 抜粋の片側に要る、つめた文字の数。切ったと分かるための分も含む（cutAround が読む長さ） */
 const EXCERPT_REACH = EXCERPT_LENGTH + 2;
 
 /**
  * 本文（Markdown の原文）の、画面に出る文字で一致したところ（found）のうち、最初の一致のまわりの抜粋。一致がなければ本文の書き出し。記法の記号を外して（plainRange）、読む画面と同じ文字で見せる。
- * 長い本文でも、最初の一致の前後の、記号を外しても切り出しに足りるところだけを外す（STRIP_REACH_MAX まで）
+ * 長い本文でも、最初の一致の前後の、記号を外しても切り出しに足りるところだけを外す（STRIP_REACH_MAX まで）。
+ * within を渡せば、その範囲の中だけで作る
  */
-function excerptAt(body: string, found: readonly BodyRange[], markup: Markup): string {
+function excerptAt(
+  body: string,
+  found: readonly BodyRange[],
+  markup: Markup,
+  within: BodyRange = { start: 0, end: body.length },
+): string {
   const at = firstOf(found);
   for (let reach = EXCERPT_LENGTH * 4; ; reach = Math.min(reach * 2, STRIP_REACH_MAX)) {
     // 行の頭から読まないと、行の頭の記号を見分けられない。行がとても長ければ、その途中から読む
     const from = Math.max(0, at - reach);
     const to = Math.min(body.length, at + reach);
     const start = Math.max(
+      within.start,
       lineAround(body, from).start,
-      flagStart(body, Math.max(0, from - reach)),
+      flagStart(body, pairStart(body, Math.max(0, from - reach))),
     );
-    const end = Math.min(lineAround(body, to).end, to + reach);
+    const end = Math.min(within.end, lineAround(body, to).end, pairStart(body, to + reach));
     const plain = plainRange(body, { start, end }, at, found, markup);
-    if (reach === STRIP_REACH_MAX || reaches(plain, start === 0, end === body.length)) {
+    if (reach === STRIP_REACH_MAX || reaches(plain, start === within.start, end === within.end)) {
       return cutAround(plain.text, plain.at);
     }
   }
 }
 
-/** 記号を外した文字が、抜粋を切り出すのに足りるか。本文の端まで読んでいれば足りる */
+/** 記号を外した文字が、抜粋を切り出すのに足りるか。作る範囲の端まで読んでいれば足りる */
 const reaches = ({ text, at }: PlainText, fromStart: boolean, toEnd: boolean) =>
   (fromStart || squash(text.slice(0, at)).length > EXCERPT_REACH) &&
   (toEnd || squash(text.slice(at)).length > EXCERPT_REACH);

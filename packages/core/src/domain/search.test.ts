@@ -54,6 +54,15 @@ describe('searchEvidence の抜粋', () => {
     expect(excerptOf(body, 'E104')).toBe(expected);
   });
 
+  it.each([0, 1])('上限のところに絵文字があっても、文字の途中で切らない（ずれ %i）', (shift) => {
+    // 記号のすぐ外に絵文字を並べ、読む範囲の端がその途中に来るようにする
+    const emoji = '😀'.repeat(60);
+    const hidden = (reach: number) => `![](/${'a'.repeat(reach - 20 + shift)})`;
+    const body = `${emoji}${hidden(100_000)}E104${hidden(100_000)}${emoji}`;
+    // 組の片方だけが残った文字は、JSON では \u で書かれる
+    expect(JSON.stringify(excerptOf(body, 'E104'))).not.toMatch(/\\ud[89a-f]/i);
+  });
+
   it('節に散ったときも、一致した行の中で上限より遠い文字は読まない', () => {
     const line = (word: string) => `遠い文![](/${'a'.repeat(300_000)}) ${word} の手順`;
     const long = note(`${line('E104')}\n\n## 表\n\nE105 の表`, [h2('表')]);

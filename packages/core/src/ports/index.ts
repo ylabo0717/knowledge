@@ -1231,7 +1231,7 @@ export interface NoteRepository {
    */
   listTokenWrites(userId: string, tokenId: string, since: Date | null): Promise<TokenWrittenNote[]>;
   /**
-   * ファイルをアップロードした人（attachment.uploaderId）が自分で書き入れた（hasWritten）ノートのどれかが、
+   * ファイルをアップロードした人（attachment.uploaderId）が自分で書き入れた（writtenIn）ノートのどれかが、
    * readableBy の人に見せる本文（isBodyShownTo。並ぶノートの公開中の版と、自分が書けるノートの下書き）でそのファイルを使っているか
    * （本文に /files/{ID}/ があるか。attachmentIdsIn）。添付ファイルを読めるかの判定に使う。ほかの人が ID を書き入れただけの
    * ノートは数えない（ID を知っているだけの人が、ノートに書いて読んだり公開したりできないように）。
@@ -1245,7 +1245,7 @@ export interface NoteRepository {
   /**
    * ノートの本文にファイルを書き入れた人。順番は決めない。書き入れた人は、書く前の下書きになかったファイルを本文に入れた人で、
    * 前の版に戻して入ったファイルは記録しない（戻した人が、中のファイルを見せると決めたわけではない）。
-   * 本文から外しても、完全に消すまで残す。だれの記録もないファイルの扱いは hasWritten に従う。ノートがないか、ID の形が正しくなければ空
+   * 本文から外しても、完全に消すまで残す。だれの記録もないファイルの扱いは writtenIn に従う。ノートがないか、ID の形が正しくなければ空
    */
   listAttachmentWriters(noteId: string): Promise<AttachmentWriter[]>;
   /** noteId のノートの版を書いた人の ID（AI の版はトークンの持ち主）。順は決めない。ないか、ID の形が正しくなければ空 */
