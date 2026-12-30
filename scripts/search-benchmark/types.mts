@@ -19,6 +19,7 @@ export interface Row {
   irrelevant: string[];
   equivalent?: string[];
   top: string[];
+  candidates?: string[];
 }
 
 export interface Run {

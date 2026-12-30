@@ -28,6 +28,7 @@ export function writeRun(
   method: string,
   settings: Run['settings'],
   rankings: Map<string, string[]>,
+  keepCandidates = false,
 ) {
   const idsByText = new Map<string, string[]>();
   const texts = new Map<string, string>();
@@ -44,13 +45,14 @@ export function writeRun(
     const top = key && rankings.get(key);
     if (
       !top ||
-      top.length > 3 ||
+      top.length > (keepCandidates ? 20 : 3) ||
       new Set(top).size !== top.length ||
       [...top, ...relevant, ...irrelevant].some((doc) => !texts.has(doc))
     ) {
       throw new Error(`検索結果または文書 ID が不正です (${id})`);
     }
-    const result: Row = { id, relevant, irrelevant, top };
+    const result: Row = { id, relevant, irrelevant, top: top.slice(0, 3) };
+    if (keepCandidates) result.candidates = top;
     if (input.dataset === 'faq') {
       const same = relevant.flatMap((doc) => idsByText.get(texts.get(doc) ?? '') ?? []);
       result.equivalent = [...new Set(same)];
