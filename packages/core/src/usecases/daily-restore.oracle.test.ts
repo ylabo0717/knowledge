@@ -49,7 +49,18 @@ oracleProperty({
       visibility: 'public',
       readers: [],
       coEditors: [],
-    } as NoteForUpdate;
+      version: 1,
+      title: '訪問',
+      tags: [],
+      emoji: null,
+      aiGenerated: false,
+      body: '原稿',
+      session: null,
+      latestRevision: null,
+      publishedRevision: null,
+      sharedRevision: null,
+      lastFeedAt: null,
+    } satisfies NoteForUpdate;
     const notes = {
       changeAccess: async (_id, decide) => {
         const decision = decide(current);
