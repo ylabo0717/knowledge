@@ -1,18 +1,20 @@
-/** 「生まれて2年後」のような期間と区別する。 */
 const birthPeriod =
-  /\d{3,4}年|(?:明治|大正|昭和|平成|令和)(?:元|\d{1,2})年|\d{4}[-/]\d{1,2}[-/]\d{1,2}|時代|世紀/u;
-const lifespan = /\d{3,4}年(?:\([^)]+\))?(?:\d{1,2}月\d{1,2}日)?頃?\s*[-–—〜~]\s*(?:\d{3,4}年|\))/u;
+  /\d{3,4}年(?!後|間|前)|(?:明治|大正|昭和|平成|令和)(?:元|\d{1,2})年|\d{4}[-/]\d{1,2}[-/]\d{1,2}|時代|世紀/u;
+const lifespan = /\d{3,4}年[^–—~〜-]*[-–—〜~](?:\s*\)|.*\d{3,4}年)/u;
 
 function hasBirthTime(text: string) {
-  // 人物紹介は「生まれた」と書かずに生没年を添える。後から登場する別人の生没年は使わない。
-  return text
+  // 生没年だけで判断するのは冒頭の文に限る。人物紹介の括弧内では別名の後に句点が入ることがある。
+  const sentences = text
     .normalize('NFKC')
-    .split(/[。!?\n]/u)
-    .some(
-      (sentence, i) =>
-        (i === 0 && lifespan.test(sentence)) ||
-        (/生まれ|生れ|出生|誕生|生年|年生(?:$|、)/u.test(sentence) && birthPeriod.test(sentence)),
-    );
+    .replace(/\([^()]*\)/gu, (part) => part.replaceAll('。', ''))
+    .split(/[。!?\n]/u);
+  return (
+    lifespan.test(sentences[0] ?? '') ||
+    sentences.some(
+      (sentence) =>
+        /生まれ|生れ|出生|誕生|生年|年生(?:$|、)/u.test(sentence) && birthPeriod.test(sentence),
+    )
+  );
 }
 
 /**
@@ -26,10 +28,8 @@ export function answerCondition(query: string): ((section: string) => boolean) |
     .replace(/[?。]$/u, '')
     .replace(/(?:ですか|を教えて(?:ください)?)$/u, '');
   if (
-    /(?:いつ|何年)に?(?:生ま?れ|誕生し?)(?:た|ました)?(?:の?か|の)?$/u.test(q) ||
-    /(?:生まれた|生れた|誕生した)のは(?:いつ|何年)$|(?:生年月日|生年|誕生年)は?(?:いつ|何年)?$/u.test(
-      q,
-    )
+    /(?:いつ|何年)に?生ま?れ(?:た|ました)?(?:の?か|の)?$/u.test(q) ||
+    /生ま?れたのは(?:いつ|何年)$|(?:生年月日|生年|誕生年)は?(?:いつ|何年)?$/u.test(q)
   )
     return hasBirthTime;
 
