@@ -217,3 +217,12 @@ it('未読とコメント・返信で絞り込むと、続きからも両方を�
   expect(html).not.toContain('既読:');
   expect(html).not.toContain('見た:');
 });
+
+it.each([{}, { sort: 'updated' }])(
+  'どちらの並び順でも、読める範囲の説明を一覧に出す（%j）',
+  async (query) => {
+    const html = await htmlOf(<BookmarksPage searchParams={Promise.resolve(query)} />);
+    expect(html).toContain('今読めるノートだけ');
+    expect(html).toContain('もう一度読めるようになると');
+  },
+);

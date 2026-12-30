@@ -39,6 +39,8 @@ Choose **Include attachments** to search filenames and the text inside files. Yo
 
 To reuse the same filters, select **Save this search**. You can run it again from **Saved searches** on the home page.
 
+When you share a link to a bookmark search, the results come from the recipient’s own bookmarks and may differ from yours.
+
 Saved searches stay on this device only and disappear when you log out. To keep a search for later, select **Copy link** and save the link before logging out.
 
 ## Troubleshooting
