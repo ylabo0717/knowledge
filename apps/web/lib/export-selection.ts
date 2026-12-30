@@ -1,3 +1,5 @@
+import type { ownExportInput } from '@knowledge/contract';
+import type { z } from 'zod';
 import type { NoteDraft, OwnNote } from './api';
 
 // 続きを読んだときにも同じノートが再び現れる。選んだときのバージョンを黙って置き換えない。
@@ -69,4 +71,11 @@ export function missingSelections(
   return missing
     .filter((id) => selected.has(id))
     .map((id) => ({ id, title: notes.get(id)?.title ?? '' }));
+}
+
+export type ExportScope = z.infer<typeof ownExportInput>['mode'];
+
+export function downloadFailure(mode: ExportScope, failed: ExportScope | null) {
+  if (failed !== mode) return null;
+  return mode === 'selected' ? 'selectionFailed' : 'downloadFailed';
 }

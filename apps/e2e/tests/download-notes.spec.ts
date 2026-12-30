@@ -36,6 +36,11 @@ test('同じ題と書き出しのノートを見分け、見つからないも�
   });
   const download = dialog.getByRole('button', { name: 'ダウンロード', exact: true });
   await download.click();
+  await expect(dialog.getByRole('alert')).toContainText('選んだノートを確認してください。');
+  await expect(dialog.getByRole('alert')).not.toContainText('ログイン');
+  await dialog.getByText('すべてのノート', { exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await dialog.getByText('ノートを選ぶ', { exact: true }).click();
   await dialog.getByRole('button', { name: '一覧を再読み込み' }).click();
   await expect(row('C社')).toContainText('更新されました');
   await expect(row('C社').getByRole('checkbox')).not.toBeChecked();

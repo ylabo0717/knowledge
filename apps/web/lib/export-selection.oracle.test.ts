@@ -1,6 +1,7 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import {
   changedSelections,
+  downloadFailure,
   missingSelections,
   recheckMarks,
   rereadSelection,
@@ -182,7 +183,7 @@ oracleProperty({
       '確認中の原稿の同じ版だけを読める。閉じた確認の応答は使わない。見つからない選択には以前の題と ID だけを残す。',
     authority: 'Issue #351 P16・P17',
     limits:
-      '2件のうち片方は常に見つからない選択。もう片方の選択、題の記録の有無、原稿と版を変え、確認中と開き直しを照合する。',
+      '2件のうち片方は常に見つからない選択。もう片方の選択、題の記録の有無、原稿と版を変え、確認中、閉じた後、開き直しを照合する。',
   },
   histories: [false, true].flatMap((selected) =>
     [null, '', '議事録'].flatMap((title) =>
@@ -197,6 +198,7 @@ oracleProperty({
   model: ({ selected, title, result }) => [
     { id: 'a', version: 1, text: result === '一致' ? '第2段落' : null },
     { id: 'a', version: 1 },
+    null,
     selected && result === '不在'
       ? [
           { id: 'b', title: '議事録' },
@@ -233,6 +235,7 @@ oracleProperty({
       observe('確認', [
         resolvePreview(request, request, draft),
         resolvePreview({ ...request }, request, draft),
+        resolvePreview(null, request, draft),
         missingSelections(result === '不在' ? ['b', 'a'] : ['b'], chosen, prior),
       ]);
     } catch (error) {
@@ -251,6 +254,7 @@ oracleProperty({
           value: [
             { id: 'a', version: 1, text: null },
             { id: 'a', version: 1 },
+            null,
             [
               { id: 'b', title: '議事録' },
               { id: 'a', title: '仮の題' },
@@ -258,6 +262,35 @@ oracleProperty({
           ],
         },
       ],
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'export-failure-scope',
+  owns: ['lib/export-selection.ts#downloadFailure'],
+  law: {
+    statement: '書き出しの失敗は送った範囲にだけ知らせ、選択の失敗をログインの案内に替えない。',
+    authority: 'Issue #351 P16・PR #385',
+    limits: '全件、選択分の表示と直近の失敗の有無。',
+  },
+  histories: (['all', 'selected'] as const).flatMap((mode) =>
+    ([null, 'all', 'selected'] as const).map((failed) => ({ mode, failed })),
+  ),
+  label: ({ mode, failed }) => `${mode}/${failed}`,
+  model: ({ mode, failed }) => {
+    if (mode === 'all' && failed === 'all') return 'downloadFailed';
+    if (mode === 'selected' && failed === 'selected') return 'selectionFailed';
+    return null;
+  },
+  driver: ({ mode, failed }, observe) => observe('案内', downloadFailure(mode, failed)),
+  check: (_, trace, expected) => differs('案内', '失敗した範囲', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '選択の失敗にログインを案内する',
+      history: { enumerated: 'selected/selected' },
+      law: '失敗した範囲',
+      corrupt: () => [{ checkpoint: '案内', value: 'downloadFailed' }],
     },
   ],
 });

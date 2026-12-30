@@ -192,6 +192,13 @@ it('送信先を別の枠にし、失敗しても選択とダイアログを残�
   await choose('ノートを選ぶ');
   await choose('議事録');
   await failDownload();
+  const selectedFailure = '一覧を再読み込みし、選んだノートを確認してください。';
+  expect(document.body.textContent).toContain(selectedFailure);
+  expect(document.body.textContent).not.toContain('ログイン');
+  await choose('すべてのノート');
+  expect(document.body.textContent).not.toMatch(/ダウンロードできませんでした|一覧を再読み込み/);
+  await choose('ノートを選ぶ');
+  expect(document.body.textContent).toContain(selectedFailure);
   expect(fields()).toContainEqual(['id', 'a']);
   list.mockResolvedValueOnce({
     notes: [{ ...note('a', '新しい議事録'), version: 1 }],
@@ -350,4 +357,35 @@ it('同じ原稿を開き直した後に、閉じた確認の本文が届いて�
   await act(async () => finish({ ...item, markdown: '閉じた時の本文' }));
   expect(document.body.textContent).toContain('本文を確認できませんでした');
   expect(document.body.textContent).not.toContain('閉じた時の本文');
+});
+
+it('全件の失敗が範囲を替えた後に届いても、選択の失敗とは案内しない', async () => {
+  list.mockResolvedValueOnce({ notes: [note('a', '議事録')], nextCursor: null });
+  await act(async () => {
+    form().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await choose('ノートを選ぶ');
+  await act(async () => {
+    document.querySelector('iframe')?.dispatchEvent(new Event('load'));
+  });
+  expect(document.body.textContent).not.toMatch(/ダウンロードできませんでした|一覧を再読み込み/);
+  await choose('すべてのノート');
+  expect(document.body.textContent).toContain('ログイン状態を確認してください。');
+});
+
+it('本文を閉じた後に届いた応答で確認を開き直さない', async () => {
+  const item = note('a', '東部');
+  list.mockResolvedValueOnce({ notes: [item], nextCursor: null });
+  await choose('ノートを選ぶ');
+  let finish!: () => void;
+  getDraft.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = () => resolve({ ...item, markdown: '閉じた本文' });
+    }),
+  );
+  await press('本文を確認');
+  await press('本文を閉じる');
+  await act(async () => finish());
+  expect(document.body.textContent).not.toContain('閉じた本文');
+  expect(document.body.textContent).toContain('本文を確認');
 });

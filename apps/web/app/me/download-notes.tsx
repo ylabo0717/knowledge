@@ -21,6 +21,8 @@ import { useApiErrorMessage } from '../../lib/api-error-message';
 import { draftHeading } from '../../lib/draft-display';
 import {
   changedSelections,
+  downloadFailure,
+  type ExportScope,
   missingSelections,
   recheckMarks,
   rereadSelection,
@@ -36,8 +38,8 @@ import { actions, badge, hint } from '../styles';
 export function DownloadNotes() {
   const t = useTranslations('DownloadNotes');
   const target = useId();
-  const submitted = useRef(false);
-  const [failed, setFailed] = useState(false);
+  const submitted = useRef<ExportScope | null>(null);
+  const [failed, setFailed] = useState<ExportScope | null>(null);
   return (
     <>
       {/* 未保存の入力がある画面を離れず、大きな ZIP もメモリーに溜めず保存する。
@@ -47,13 +49,14 @@ export function DownloadNotes() {
         name={target}
         title={t('title')}
         onLoad={() => {
-          if (submitted.current) setFailed(true);
+          if (submitted.current) setFailed(submitted.current);
+          submitted.current = null;
         }}
       />
       <Dialog
         onOpenChange={() => {
-          submitted.current = false;
-          setFailed(false);
+          submitted.current = null;
+          setFailed(null);
         }}
       >
         <DialogTrigger size="small">
@@ -65,10 +68,10 @@ export function DownloadNotes() {
           <DownloadForm
             target={target}
             failed={failed}
-            onReload={() => setFailed(false)}
-            onSubmit={() => {
-              submitted.current = true;
-              setFailed(false);
+            onReload={() => setFailed((scope) => (scope === 'selected' ? null : scope))}
+            onSubmit={(scope) => {
+              submitted.current = scope;
+              setFailed(null);
             }}
           />
         </DialogContent>
@@ -84,15 +87,15 @@ function DownloadForm({
   onSubmit,
 }: {
   target: string;
-  failed: boolean;
+  failed: ExportScope | null;
   onReload: () => void;
-  onSubmit: () => void;
+  onSubmit: (scope: ExportScope) => void;
 }) {
   const t = useTranslations('DownloadNotes');
   const labels = useTranslations('OwnNotes');
   const words = useNoteWords();
   const errorMessage = useApiErrorMessage();
-  const [mode, setMode] = useState<'all' | 'selected'>('all');
+  const [mode, setMode] = useState<ExportScope>('all');
   const [selected, setSelected] = useState(new Map<string, number>());
   const [changed, setChanged] = useState(new Set<string>());
   const [notes, setNotes] = useState(new Map<string, OwnNote>());
@@ -101,6 +104,7 @@ function DownloadForm({
   const [error, setError] = useState<{ message: string; restart: boolean } | null>(null);
   const [unseen, setUnseen] = useState<Pick<OwnNote, 'id' | 'title'>[]>([]);
   const [preview, setPreview] = useState<SelectionPreview | null>(null);
+  const failure = downloadFailure(mode, failed);
   const choosing = mode === 'selected';
   const full = selected.size >= OWN_EXPORT_SELECTION_MAX;
 
@@ -281,10 +285,8 @@ function DownloadForm({
           </ul>
         </div>
       )}
-      {failed && (
-        <Failure className="m-0">{t(choosing ? 'selectionFailed' : 'downloadFailed')}</Failure>
-      )}
-      {(failed || unseen.length > 0 || preview?.text === null || error?.restart) && choosing && (
+      {failure && <Failure className="m-0">{t(failure)}</Failure>}
+      {(failure || unseen.length > 0 || preview?.text === null || error?.restart) && choosing && (
         <Button size="small" disabled={loading} onClick={() => load(true)}>
           {t('reload')}
         </Button>
@@ -294,7 +296,7 @@ function DownloadForm({
         target={target}
         onSubmit={() => {
           setPreview(null);
-          onSubmit();
+          onSubmit(mode);
         }}
         action={`${API_PREFIX}/me/notes.zip`}
         className={`${actions} items-center justify-end`}
