@@ -1292,6 +1292,35 @@ test('長い索引の31件目も後から照合でき、未作成と同名の候
   );
 });
 
+test('追補を読める間だけ、元の規程とその旧版から現行候補も開ける', async ({ writer, reader }) => {
+  const make = (title: string) => published(writer, { title, markdown: '適用期間' });
+  const a = await make('規程');
+  const b = await make('追補');
+  const c = await make('新年度');
+  for (const [id, successorId] of [
+    [a, b],
+    [b, c],
+  ] as const) {
+    await call(writer, 'PUT', `/notes/${id}/status`, { data: { status: 'outdated', successorId } });
+  }
+  for (const path of [`/notes/${a}`, `/notes/${a}/revisions/1?view=full`]) {
+    await reader.goto(path);
+    const guide = reader.getByRole('note').filter({ hasText: '現行候補' });
+    await expect(guide.getByRole('link', { name: '追補' })).toHaveAttribute('href', `/notes/${b}`);
+    await expect(guide.getByRole('link', { name: '新年度' })).toHaveAttribute(
+      'href',
+      `/notes/${c}`,
+    );
+  }
+  await call(writer, 'PUT', `/notes/${b}/visibility`, {
+    data: { visibility: 'private', publishedRevision: 1 },
+  });
+  await reader.goto(`/notes/${a}`);
+  const guide = reader.getByRole('note').filter({ hasText: '情報は古い' });
+  await expect(guide).toBeVisible();
+  await expect(guide).not.toContainText(/追補|新年度|現行候補/);
+});
+
 test('非公開の先が見えて案内が循環したら、現在と版の全文で止める', async ({ writer, reader }) => {
   const a = await published(writer, { title: '春の規程', markdown: '春の原文' });
   const b = await published(reader, { title: '夏の規程', markdown: '夏の原文' });

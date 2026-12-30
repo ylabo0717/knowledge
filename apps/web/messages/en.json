@@ -892,6 +892,7 @@
     "tags": "Tags",
     "stale": "This note was last updated more than {staleYears, plural, one {# year} other {# years}} ago.",
     "outdated": "The author marked this note as outdated. Check for newer information before relying on it.",
+    "outdatedCurrent": "The last note in this chain may be current:",
     "outdatedCycle": "Following the links through “{title}” leads back to a note in the same chain.",
     "outdatedLimit": "The links through “{title}” continue beyond the number of notes we can check.",
     "outdatedReplaced": "The author marked this note as outdated. Read this note instead:",

@@ -1758,7 +1758,10 @@ export async function readableNotes(
   return new Map(found.filter((note) => note.published).map((note) => [note.id, note]));
 }
 
-export type Successor = Pick<NoteSummary, 'id' | 'title' | 'status'> & { stop?: 'cycle' | 'limit' };
+export type Successor = Pick<NoteSummary, 'id' | 'title' | 'status'> & {
+  stop?: 'cycle' | 'limit';
+  current?: Pick<NoteSummary, 'id' | 'title'>;
+};
 
 /**
  * 保存時に隠れていた案内が後から読めると、既にある案内でも同じノートに戻りうる。
@@ -1783,6 +1786,9 @@ export async function findSuccessor(
     if (seen.has(step.id)) return { ...first, stop: 'cycle' };
     // 起点を除く16件まで。17件目も読めた場合だけ長い案内と分かる。
     if (seen.size > 16) return { ...first, stop: 'limit' };
+    if (step.successorId === null && step.status === 'normal' && step.id !== first.id) {
+      return { ...first, current: { id: step.id, title: step.title } };
+    }
     seen.add(step.id);
     from = step.ownerId;
     next = step.successorId;
