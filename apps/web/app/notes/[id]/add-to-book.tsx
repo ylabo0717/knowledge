@@ -17,10 +17,10 @@ import {
   myBooks,
   setInBook,
 } from '../../../lib/book-membership';
-import { DEFAULT_BOOK_EMOJI, newBookPath } from '../../../lib/books';
+import { bookPath, DEFAULT_BOOK_EMOJI, newBookPath } from '../../../lib/books';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { Failure } from '../../failure-message';
-import { actionButton, actions, badge, linkButton } from '../../styles';
+import { actionButton, actions, badge, linkButton, textLink } from '../../styles';
 import { SectionRetry } from './section';
 
 /** 自分の本。読み込む前は null、読めなければ failed */
@@ -153,12 +153,22 @@ function MyBookList({
     );
   }
   if (mine.books.length === 0) return <p className="m-0">{t('none')}</p>;
+  // 同じ題の本が別のページに分かれていても、一覧を読み終えてから見分ける。
+  const shownTitle = (title: string) => title.normalize().replace(/\s+/gu, ' ');
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { title } of mine.books) {
+    const shown = shownTitle(title);
+    if (seen.has(shown)) duplicates.add(shown);
+    seen.add(shown);
+  }
   return (
     <ul className="m-0 grid list-none grid-cols-[minmax(0,1fr)] p-0">
-      {mine.books.map((book) => (
+      {mine.books.map((book, index) => (
         <BookChoice
           key={book.id}
           book={book}
+          position={duplicates.has(shownTitle(book.title)) ? index + 1 : null}
           initial={mine.holding.has(book.id)}
           save={(version, included, heading) => save(book.id, version, included, heading)}
           onSaved={onSaved}
@@ -171,11 +181,13 @@ function MyBookList({
 /** 自分の本 1 冊と、入れる・外すのボタン。initial は、開いたときに入っていたか */
 function BookChoice({
   book,
+  position,
   initial,
   save,
   onSaved,
 }: {
   book: BookSummary;
+  position: number | null;
   initial: boolean;
   save: (
     version: number,
@@ -187,7 +199,24 @@ function BookChoice({
   const t = useTranslations('AddToBook');
   const words = useNoteWords();
   const errorMessage = useApiErrorMessage();
-  const [version, setVersion] = useState(book.version);
+  const item = useTranslations('BookItem');
+  const [{ version, noteCount }, setSaved] =
+    useState<Pick<BookSummary, 'version' | 'noteCount'>>(book);
+  // 紹介文や件数も同じなら、一覧での位置とリンクで目次を見比べられる。
+  const details =
+    position === null
+      ? ''
+      : [
+          t('position', { position }),
+          book.description
+            .trim()
+            .replace(/\s+/gu, ' ')
+            .replace(/^(.{40}).+$/u, '$1…'),
+          item('notes', { count: noteCount }),
+        ]
+          .filter(Boolean)
+          .join(' · ');
+  const title = details ? t('choice', { title: book.title, details }) : book.title;
   const [included, setIncluded] = useState(initial);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -200,7 +229,7 @@ function BookChoice({
     setError(null);
     try {
       const result = await save(version, !included, heading);
-      if (typeof result === 'object') {
+      if (typeof result === 'object' && 'heading' in result) {
         setHeading(result.heading);
         return;
       }
@@ -213,7 +242,7 @@ function BookChoice({
         setError(t('full', { max: BOOK_NOTES_MAX }));
         return;
       }
-      setVersion(result);
+      setSaved(result);
       setIncluded(!included);
       onSaved();
     } catch (e) {
@@ -234,7 +263,19 @@ function BookChoice({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span aria-hidden="true">{book.emoji ?? DEFAULT_BOOK_EMOJI}</span>
         <span className="min-w-0 grow basis-24 wrap-anywhere">
-          {book.title}{' '}
+          {details ? (
+            <a
+              href={bookPath(book.id)}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={t('inspect', { title })}
+            >
+              <span className={textLink}>{book.title}</span>
+              <span className="block text-muted text-meta wrap-anywhere">{details}</span>
+            </a>
+          ) : (
+            book.title
+          )}{' '}
           {book.visibility === 'private' && <span className={badge}>{words.t('private')}</span>}
         </span>
         <span className="ml-auto shrink-0">
@@ -246,13 +287,13 @@ function BookChoice({
             disabled={pending || unavailable}
             aria-label={
               heading
-                ? t('confirmHeading', { title: book.title, heading })
-                : t(included ? 'isIn' : 'put', { title: book.title })
+                ? t('confirmHeading', { title, heading })
+                : t(included ? 'isIn' : 'put', { title })
             }
             data-agent-confirm={
               heading
-                ? t('confirmHeading', { title: book.title, heading })
-                : t(included ? 'agentRemove' : 'agent', { title: book.title })
+                ? t('confirmHeading', { title, heading })
+                : t(included ? 'agentRemove' : 'agent', { title })
             }
           >
             {included ? <CheckIcon /> : <PlusIcon />}

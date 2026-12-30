@@ -21,10 +21,14 @@ Publishing a book doesn't change who can read the individual notes. When someone
 
 Select **Add to a book** below the note's title.
 
+If books have the same title, compare the start of each description and the number of notes you can read. Select a title to open its contents in a new tab.
+
 ![Add to a book dialog showing Add and Create a book](/manual/en/books-add.png)
 
 1. Select **Add** next to an existing book. If you see the last heading of a public book, check the destination and select **Add note**. Readers who can see this note will see the heading, even if it was hidden before.
 2. To start a new book with this note, select **Create a book**.
+
+Select **Added** to remove the note from that book. Adding it again puts it at the end of the book, even if it was in an earlier section.
 
 ## Read a book
 

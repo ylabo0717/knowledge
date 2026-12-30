@@ -69,3 +69,78 @@ test('末尾の見出しの下に入れる前に読者への表示を確認す�
   await expect(dialog.getByRole('button', { name: '「講義」に入っています' })).toBeVisible();
   expect(await headings()).toEqual([{ title: '未確定の予定', noteId: note }]);
 });
+
+test('同じ題の月曜と火曜を見分け、選んだ本だけの目次を変える', async ({ writer, reader }) => {
+  const note = await published(reader, { title: '教材A', markdown: '内容' });
+  const first = await published(writer, { title: '教材B', markdown: '内容' });
+  const create = async (description: string, noteIds: string[]) =>
+    (
+      await call<{ id: string }>(writer, 'POST', '/books', {
+        data: { title: '講義', emoji: '📘', description, visibility: 'public', noteIds },
+      })
+    ).id;
+  const monday = await create('月曜の部', [first]);
+  const tuesday = await create('火曜の部', []);
+  const chapters = async (id: string) =>
+    (await call<{ notes: { id: string }[] }>(reader, 'GET', `/books/${id}`)).notes.map((n) => n.id);
+  await writer.setViewportSize({ width: 320, height: 800 });
+  await writer.goto(`/notes/${note}`);
+  await writer.getByRole('button', { name: '本に入れる', exact: true }).click();
+  const dialog = writer.getByRole('dialog');
+  for (const [day, id, count] of [
+    ['月曜の部', monday, 1],
+    ['火曜の部', tuesday, 0],
+  ] as const) {
+    const row = dialog.getByRole('listitem').filter({ hasText: day });
+    await expect(row).toContainText(`${count} 件のノート`);
+    await expect(row.getByRole('link', { name: new RegExp(day) })).toHaveAttribute(
+      'href',
+      `/books/${id}`,
+    );
+  }
+  await dialog.getByRole('button', { name: /月曜の部.*入れる/ }).press('Enter');
+  await expect(dialog.getByRole('button', { name: /月曜の部.*入っています/ })).toBeVisible();
+  await expect(dialog.getByRole('listitem').filter({ hasText: '月曜の部' })).toContainText(
+    '2 件のノート',
+  );
+  expect(await chapters(monday)).toEqual([first, note]);
+  expect(await chapters(tuesday)).toEqual([]);
+});
+
+test('1週目の教材を外して入れ直すとき、2週目の末尾と確認するまでは動かさない', async ({
+  writer,
+  reader,
+}) => {
+  const chapter = async (title: string) => ({
+    kind: 'note',
+    id: await published(reader, { title, markdown: '内容' }),
+  });
+  const a = await chapter('教材A');
+  const b = await chapter('教材B');
+  const last = await chapter('解説');
+  const { id } = await call<{ id: string }>(writer, 'POST', '/books', {
+    data: {
+      title: '授業',
+      visibility: 'public',
+      outline: [
+        { kind: 'heading', title: '1週目' },
+        a,
+        b,
+        { kind: 'heading', title: '2週目' },
+        last,
+      ],
+    },
+  });
+  const order = async () =>
+    (await call<{ notes: { id: string }[] }>(reader, 'GET', `/books/${id}`)).notes.map((n) => n.id);
+  await writer.goto(`/notes/${a.id}`);
+  await writer.getByRole('button', { name: '本に入れる', exact: true }).click();
+  const dialog = writer.getByRole('dialog');
+  await dialog.getByRole('button', { name: '「授業」に入っています' }).click();
+  await dialog.getByRole('button', { name: '「授業」に入れる' }).click();
+  await expect(dialog.getByRole('status')).toContainText('末尾の「2週目」の下に追加します');
+  expect(await order()).toEqual([b.id, last.id]);
+  await dialog.getByRole('button', { name: '「授業」の「2週目」の下に追加する' }).click();
+  await expect(dialog.getByRole('button', { name: '「授業」に入っています' })).toBeVisible();
+  expect(await order()).toEqual([b.id, last.id, a.id]);
+});
