@@ -24,6 +24,12 @@ When you attach an image, the editor inserts Markdown for it. Deleting that Mark
 
 Animated PNG and WebP images can't be edited here because editing would remove the animation. Keep the original image to preserve the motion.
 
+After applying a mosaic, select **View actual size**. The view centers on the last area you pixelated. Scroll around it to check for any text you meant to hide. To adjust the area, select **Back to editing**.
+
+**Apply changes** replaces only the image you edited. If the original file path still appears in the note, the editor shows how many times it appears, including in links and code. Select **Next original image** to decide which other occurrences to edit. Check them before reopening the editor.
+
+Readers see the original image until you publish again. Past versions and other notes keep their original images.
+
 ## Choose how to display videos and documents
 
 A PDF, Word document, or PowerPoint presentation in its own paragraph appears as a card by default. Readers can open or download a document from its card. A video in its own paragraph plays in the body by default.

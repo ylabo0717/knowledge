@@ -210,3 +210,24 @@ it('編集するたびに渡し、渡した編集で開くと続きから編集�
   await key({ key: 'z', ctrlKey: true });
   expect(onEdit).toHaveBeenLastCalledWith(null);
 });
+
+it('原寸で確認する間は指を動かしても描き足さず、戻ってから編集できる', async () => {
+  await open();
+  await press('モザイク');
+  await drag();
+  expect(drawn()).toBe(1);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  await press('原寸で確認');
+  await key({ key: 'z', ctrlKey: true });
+  await drag();
+  expect(drawn()).toBe(1);
+  await press('編集に戻る');
+  await drag();
+  expect(drawn()).toBe(2);
+});

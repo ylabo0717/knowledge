@@ -321,7 +321,7 @@ export function replacementLost(state: EditorState, key: string): boolean {
   return pending?.kind === 'replace' && replacedBy(state, pending).length === 0;
 }
 
-const findPending = (state: EditorState, key: string) =>
+export const findPending = (state: EditorState, key: string) =>
   state.field(pendingField, false)?.find((p) => p.key === key);
 
 /** 送り終えた画像。markdown は本文に新しく入れる文字、url は本文にある画像と替えるときの URL */
