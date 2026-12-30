@@ -277,8 +277,8 @@ describe('fillFileCards', () => {
     expect(inline.textContent).toBe('参照 報告（2.0 KB · 閲覧）');
     expect(fillFileCards(slot(a, '報告', 'report.html'), new Map([[a, report]]), t, 'ja')).toBe(
       `<div class="file-embed html-embed"><iframe class="html-embed-frame" src="/html/${a}" ` +
-        'sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" title="報告 &quot;案&quot;.html" loading="lazy"></iframe>' +
-        '<p class="embed-meta"><span class="embed-name">報告 &quot;案&quot;.html</span><span lang="ja">HTML · 2.0 KB</span>' +
+        'sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" title="報告 · 報告 &quot;案&quot;.html" loading="lazy"></iframe>' +
+        '<p class="embed-meta"><span class="embed-label">報告</span><span class="embed-name">報告 &quot;案&quot;.html</span><span lang="ja">HTML · 2.0 KB</span>' +
         `<a href="/attachments/${a}" lang="ja">大きく表示</a><a href="${pathOf(a, 'report.html')}" download lang="ja">ダウンロード</a></p></div>`,
     );
   });
@@ -327,10 +327,15 @@ describe('埋め込みの印', () => {
     expect(
       [...place.querySelectorAll('.slides')].map((el) => [
         el.getAttribute('aria-label'),
+        el.querySelector('.embed-label')?.textContent,
         el.querySelector('.embed-name')?.textContent,
       ]),
     ).toEqual(
-      ['青版" title="別名', '水色版'].map((name) => Array(2).fill(name + ' · 資料 <案>.pdf')),
+      ['青版" title="別名', '水色版'].map((name) => [
+        `${name} · 資料 <案>.pdf`,
+        name,
+        '資料 <案>.pdf',
+      ]),
     );
     expect(place.querySelector('[title]')).toBeNull();
   });
@@ -401,7 +406,7 @@ describe('埋め込みの印', () => {
     expect(video?.autoplay).toBe(false);
     expect(video?.style.aspectRatio).toBe('1080 / 1920');
     expect(place.querySelector('.embed-meta')?.textContent).toBe(
-      '操作 · 操作 <"1">.mp4動画 · 1.5 MBダウンロード',
+      '操作操作 <"1">.mp4動画 · 1.5 MBダウンロード',
     );
     // 再生できないときに替えるカードは、替えるまで出さない
     expect(place.querySelector('a.file-card')).toBeNull();

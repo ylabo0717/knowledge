@@ -149,11 +149,11 @@ function embedMeta(
   facts: string,
   t: Words<'BodyCards'>,
   locale: Locale,
-  { viewer = true, name = escapeHtml(filename) } = {},
+  { viewer = true, label = '' } = {},
 ): string {
   const larger = `<a href="/attachments/${id}" lang="${locale}">${escapeHtml(t('viewLarger'))}</a>`;
   return (
-    `<p class="embed-meta"><span class="embed-name">${name}</span><span lang="${locale}">${escapeHtml(facts)}</span>` +
+    `<p class="embed-meta">${label ? `<span class="embed-label">${label}</span>` : ''}<span class="embed-name">${escapeHtml(filename)}</span><span lang="${locale}">${escapeHtml(facts)}</span>` +
     `${viewer ? larger : ''}<a href="${escapeHtml(url)}" download lang="${locale}">${escapeHtml(t('download'))}</a></p>`
   );
 }
@@ -169,12 +169,14 @@ const embedAttributes = (kind: string, src: string | null): string =>
 function htmlEmbed(
   file: AttachmentDetail,
   src: string | null,
+  labelHtml: string,
   t: Words<'BodyCards'>,
   locale: Locale,
 ): string {
+  const { name, label } = embedName(file, labelHtml);
   return (
-    `<div ${embedAttributes('html-embed', src)}><iframe class="html-embed-frame" src="${HTML_FRAME.src(file.id)}" sandbox="${HTML_FRAME.sandbox}" title="${escapeHtml(file.filename)}" loading="lazy"></iframe>` +
-    `${embedMeta(file, `HTML · ${formatBytes(file.size)}`, t, locale)}</div>`
+    `<div ${embedAttributes('html-embed', src)}><iframe class="html-embed-frame" src="${HTML_FRAME.src(file.id)}" sandbox="${HTML_FRAME.sandbox}" title="${name}" loading="lazy"></iframe>` +
+    `${embedMeta(file, `HTML · ${formatBytes(file.size)}`, t, locale, { label })}</div>`
   );
 }
 
@@ -202,7 +204,10 @@ const pagesFacts = (file: AttachmentDetail, { pageCount }: ViewerPages, t: Words
 function embedName(file: AttachmentDetail, labelHtml: string) {
   const { alias } = cardName(file, labelHtml);
   const filename = escapeHtml(file.filename);
-  return alias ? `${alias.replaceAll('"', '&quot;')} · ${filename}` : filename;
+  return {
+    label: alias,
+    name: alias ? `${alias.replaceAll('"', '&quot;')} · ${filename}` : filename,
+  };
 }
 
 /**
@@ -218,12 +223,12 @@ function slides(
   locale: Locale,
 ): string {
   const { coverWidth: width, coverHeight: height } = pages;
-  const name = embedName(file, labelHtml);
+  const { name, label } = embedName(file, labelHtml);
   return (
     `<div ${embedAttributes('slides', href)} role="group" aria-label="${name}" data-pdf="${escapeHtml(pages.pdfUrl)}" data-pages="${pages.pageCount}">` +
     `<div class="slides-stage" style="aspect-ratio:${width}/${height}" tabindex="-1">` +
     `<img class="slides-cover" src="${escapeHtml(pages.coverUrl)}" alt="" width="${width}" height="${height}" loading="lazy"></div>` +
-    `<div class="slides-controls"></div>${embedMeta(file, pagesFacts(file, pages, t), t, locale, { name })}</div>`
+    `<div class="slides-controls"></div>${embedMeta(file, pagesFacts(file, pages, t), t, locale, { label })}</div>`
   );
 }
 
@@ -240,14 +245,14 @@ function video(
   locale: Locale,
 ): string {
   const { width, height } = file.dimensions ?? { width: 1280, height: 720 };
-  const name = embedName(file, labelHtml);
+  const { name, label } = embedName(file, labelHtml);
   return (
     `<div ${embedAttributes('video-embed', href)}>` +
     `<video src="${escapeHtml(file.url)}" aria-label="${name}" controls playsinline preload="metadata" ` +
     `style="aspect-ratio:${width}/${height};width:min(100%,${width}px,80svh*${width}/${height})"></video>` +
     embedMeta(file, `${kindLabel(file.contentType, t)} · ${formatBytes(file.size)}`, t, locale, {
       viewer: false,
-      name,
+      label,
     }) +
     `<template>${fileCard(file, null, href, t, locale, labelHtml)}</template></div>`
   );
@@ -326,7 +331,7 @@ export function fillFileCards(
     const file = files.get(id);
     if (file === undefined) return slot;
     if (file.contentType === 'text/html') {
-      return htmlEmbed(file, shape === 'embed' ? href : null, t, locale);
+      return htmlEmbed(file, shape === 'embed' ? href : null, text, t, locale);
     }
     const pages = viewerPages(file);
     if (shape === 'embed') {
