@@ -1,9 +1,9 @@
-import { call, PDF, published, upload, withBoss } from './awkward-data.ts';
+import { call, PDF, published, requestAttachmentRead, upload } from './awkward-data.ts';
 import { expect, test, unique } from './people.ts';
 
 test('2 ページ目でも印刷前に表紙だけと分かり、元の資料を選べる', async ({ writer }) => {
   const pdf = await upload(writer, '発表.pdf', 'application/pdf', PDF);
-  await withBoss((boss) => boss.send('attachments.read-contents'));
+  await requestAttachmentRead();
   await expect(async () => {
     const { content } = await call<{ content: { status: string } }>(
       writer,

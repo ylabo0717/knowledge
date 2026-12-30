@@ -1,4 +1,4 @@
-import { PDF, published, upload, withBoss } from './awkward-data.ts';
+import { PDF, published, requestAttachmentRead, upload } from './awkward-data.ts';
 import { expect, test, unique } from './people.ts';
 
 test('同名・同サイズの添付をプレビューと本文で区別し、指定した版を開ける', async ({
@@ -21,7 +21,7 @@ test('同名・同サイズの添付をプレビューと本文で区別し、�
       `改訂版 [報告の改訂版](${newCsv.url}) [手順の改訂版](${newPdf.url})`,
     ].join('\n\n'),
   });
-  await withBoss((boss) => boss.send('attachments.read-contents'));
+  await requestAttachmentRead();
   await writer.setViewportSize({ width: 390, height: 844 });
   await writer.goto(`/notes/${id}/edit`);
   await writer.getByRole('tab', { name: 'プレビュー' }).click();

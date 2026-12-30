@@ -141,12 +141,21 @@ export async function withBoss(use: (boss: PgBoss) => Promise<unknown>) {
   }
 }
 
-/** ジョブ処理にいま頼む。定期実行に任せると、データがそろうかが走らせた時刻で変わる */
-const runJob = (queue: string) => withBoss((boss) => boss.send(queue));
+/**
+ * ほかの検査の読み取りが実行中だと登録できない。その回がすでに対象を選び終えていると、
+ * 今回の添付が次の定期実行まで残るので、登録できたことを確かめる。
+ */
+export async function requestAttachmentRead() {
+  await withBoss(async (boss) => {
+    await expect
+      .poll(() => boss.send('attachments.read-contents'), { timeout: 30000 })
+      .not.toBeNull();
+  });
+}
 
 /** 利用状況のグラフのもとになる集計を頼む。集計が済むまで利用状況のページは空 */
 async function rollUpUsage(admin: Page) {
-  await runJob('usage.rollup');
+  await withBoss((boss) => boss.send('usage.rollup'));
   await expect(async () => {
     const usage = await call<{ recordedSince: string | null }>(admin, 'GET', '/usage/metrics');
     expect(usage.recordedSince).not.toBeNull();
@@ -176,7 +185,7 @@ async function readableFiles(page: Page) {
     'text/csv',
     `item,qty\n${UNBROKEN},42\n${'Paper,1\n'.repeat(12500)}`,
   );
-  await runJob('attachments.read-contents');
+  await requestAttachmentRead();
   for (const { id } of [pdf, csv])
     await expect(async () => {
       const { content } = await call<{ content: { status: string } }>(

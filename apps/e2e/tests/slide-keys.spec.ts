@@ -1,9 +1,9 @@
-import { call, PDF, published, upload, withBoss } from './awkward-data.ts';
+import { call, PDF, published, requestAttachmentRead, upload } from './awkward-data.ts';
 import { expect, test, unique } from './people.ts';
 
 test('横に並べた資料のページ送りではプレビューの追従を止めない', async ({ writer }) => {
   const pdf = await upload(writer, '発表.pdf', 'application/pdf', PDF);
-  await withBoss((boss) => boss.send('attachments.read-contents'));
+  await requestAttachmentRead();
   await expect(async () => {
     const { content } = await call<{ content: { status: string } }>(
       writer,
