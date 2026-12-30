@@ -1,36 +1,36 @@
 # knowledge プラグイン
 
-このプラグインをインストールすると、Claude Code から [knowledge](https://github.com/ylabo0717/knowledge) に MCP で接続し、次の 2 つのスキルを使えます。
+Claude Code から [knowledge](https://github.com/ylabo0717/knowledge) のノートを検索・作成できます。接続先はほかの MCP クライアントと共通の `/mcp` です。
 
-プラグインに含まれるのは `/mcp` への接続設定と、ノートの検索や作成の手順です。knowledge のサーバーにプラグイン専用の機能はなく、ほかの MCP クライアントからも同じ `/mcp` に接続できます。
-
-| スキル              | 機能                                                                                                       |
-| ------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `/knowledge:search` | ノートを検索し、出典を示して回答します。手順や過去の経緯を質問すると、スキル名を指定しなくても使われます。 |
-| `/knowledge:write`  | 作業結果や手元の Markdown・HTML をノートの下書きにまとめます。公開するのは明示的に依頼したときだけです。   |
+| スキル              | 機能                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------- |
+| `/knowledge:search` | 出典付きで回答します。手順や経緯を尋ねると自動で検索します。                       |
+| `/knowledge:write`  | 作業結果や Markdown・HTML から下書きを作ります。明示的に頼んだときだけ公開します。 |
 
 ## インストールと接続設定
 
 knowledge の「AI とつなぐ（MCP）」で API トークンを発行します。
 
-すでに `claude mcp add` で同じ URL を登録している場合は、その設定がプラグインより優先され、以前のトークンが使われます。インストール前に `claude mcp remove --scope user knowledge` で以前の登録を解除してください。
+同じ URL を `claude mcp add` で登録済みなら、先に `claude mcp remove --scope user knowledge` で解除します。残すと以前のトークンが優先されます。
 
-次のコマンドの `https://knowledge.example.com/mcp` を利用中の knowledge の MCP 接続先 URL に置き換え、ターミナルで実行します。
+URL を自分の環境に合わせてターミナルで実行します。
 
 ```bash
 claude plugin install knowledge --marketplace ylabo0717/knowledge \
   --config url=https://knowledge.example.com/mcp
 ```
 
-続いて Claude Code で次のコマンドを実行します。
+Claude Code で設定を開きます。
 
 ```
 /plugin configure knowledge@ylabo0717-knowledge
 ```
 
-先ほど発行した API トークンを入力し、Claude Code を再起動します。Claude Code はほかの認証情報と同じ場所にトークンを保存します。
+API トークンを入力して Claude Code を再起動します。トークンはほかの認証情報と同じ場所に保存されます。
 
-- トークンの有効期限が近づいたら、新しいトークンを発行します。上記の `/plugin configure` で新しいトークンを設定し、Claude Code を再起動してから以前のトークンを失効させてください。
-- プラグインを自動で更新するには、`/plugin` の「Marketplaces」で `ylabo0717-knowledge` の自動更新をオンにします。
+## 更新
 
-HTML を 1 つのファイルにまとめるスクリプトを使うには Node.js 20 以上が必要です。ほかの機能は Node.js がなくても使えます。
+- **トークン**　期限前に再発行し、上の `/plugin configure` で設定します。再起動後に古いトークンを失効させます。
+- **プラグイン**　`/plugin` →「Marketplaces」で `ylabo0717-knowledge` の自動更新をオンにします。
+
+Node.js 20 以上が必要なのは HTML を 1 ファイルにまとめる場合だけです。

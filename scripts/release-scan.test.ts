@@ -33,7 +33,7 @@ it('登録した候補と照合してから検査する。重複する参照は�
   expect(() => verifiedImages('', image)).toThrow();
 });
 
-it('直した版の出ている、重大な脆弱性だけを数える', () => {
+it('修正済みのバージョンがある重大な脆弱性だけを数える', () => {
   const critical = vulnerability('CRITICAL', '1.1');
   const high = vulnerability('HIGH', '1.1');
   const report = {
@@ -56,7 +56,7 @@ it('まとめには、すべてのイメージの数と、knowledge のイメー
       { image: 'ghcr.io/ylabo0717/knowledge-api:1.2.0@sha256:a', found },
       { image: 'caddy:2@sha256:b', found },
     ]),
-  ).toBe(`| イメージ | 直した版のある重大な脆弱性 |
+  ).toBe(`| イメージ | 修正済みのバージョンがある重大な脆弱性 |
 | --- | --- |
 | ghcr.io/ylabo0717/knowledge-api:1.2.0 | 1 |
 | caddy:2 | 1 |

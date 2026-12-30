@@ -1,7 +1,7 @@
 /**
  * HTML が使う手元の画像・CSS・スクリプト・フォントを data: の URL にして、1 つのファイルで表示できる写しを作る。
  *
- *   node inline-html.mjs <入力.html> <出力.html> [<読んでよいフォルダー>]
+ *   node inline-html.mjs input.html output.html [<allowed-dir>]
  *
  * スクリプトと CSS も、タグの中身に移さず data: の URL にする。defer・type="module"・media がそのまま効き、
  * 中身の </script> でタグが切れないため。
@@ -58,7 +58,7 @@ const UNSUPPORTED = {
 };
 
 const [input, output, allowed] = process.argv.slice(2);
-if (!output) throw new Error('使い方: node inline-html.mjs <入力.html> <出力.html> [<フォルダー>]');
+if (!output) throw new Error('使い方: node inline-html.mjs input.html output.html [<allowed-dir>]');
 const source = statSync(input);
 const existing = statSync(output, { throwIfNoEntry: false });
 if (existing?.ino === source.ino && existing.dev === source.dev) {
