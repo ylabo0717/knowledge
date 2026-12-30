@@ -445,3 +445,36 @@ it('絞り込みで失敗しても選択は残る。再試行後に更新され�
   await choose('新しい題');
   expect(fields()).toContainEqual(['version', '2']);
 });
+it('9語では送信せず、8語に直すと検索できる。条件をクリアすると検索欄が空になる', async () => {
+  list.mockResolvedValue({ notes: [note('a', '見積')], nextCursor: null });
+  await choose('ノートを選ぶ');
+  await filter('a b c d e f g h i');
+  expect(document.body.textContent).toContain('検索する語を 8 語以内に減らしてください。');
+  expect(list).toHaveBeenCalledTimes(1);
+  await filter('a b c d e f g h');
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(document.body.textContent).not.toContain('語以内');
+  await press('条件をクリア');
+  expect(document.querySelector<HTMLInputElement>('input[name=q]')?.value).toBe('');
+});
+it('本文を確認できなかったら条件を外して読み直し、条件外の選択と元の版を保つ', async () => {
+  const all = { notes: [note('a', '原稿')], nextCursor: null };
+  list
+    .mockResolvedValueOnce(all)
+    .mockResolvedValueOnce({ notes: [note('b', '離島の案件')], nextCursor: null })
+    .mockResolvedValueOnce(all);
+  getDraft.mockRejectedValueOnce(new Error('通信断'));
+  await choose('ノートを選ぶ');
+  await choose('原稿');
+  await filter('離島', '見積');
+  await press('本文を確認');
+  await press('一覧を再読み込み');
+  expect(list).toHaveBeenLastCalledWith({ match: 'partial', state: 'all', cursor: undefined });
+  expect(document.querySelector<HTMLInputElement>('input[name=q]')?.value).toBe('');
+  expect(document.querySelector<HTMLInputElement>('input[name=tag]')?.value).toBe('');
+  expect(fields()).toEqual([
+    ['mode', 'selected'],
+    ['id', 'a'],
+    ['version', '0'],
+  ]);
+});

@@ -9,7 +9,14 @@ import { DownloadNotes } from './download-notes';
 const list = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/api', () => ({
   API_PREFIX: '/api/v1',
-  browserApi: { me: { notes: { list } } },
+  browserApi: {
+    notes: {
+      getDraft: async () => {
+        throw new Error('通信断');
+      },
+    },
+    me: { notes: { list } },
+  },
 }));
 
 oracleProperty({
@@ -30,6 +37,9 @@ oracleProperty({
     'タグのみ',
     '公開状況のみ',
     '解除する',
+    '読み直す',
+    '上限',
+    '超過',
   ].flatMap((change) => [false, true].map((clear) => ({ change, clear }))),
   label: ({ change, clear }) => change + (clear ? '解除' : '絞る'),
   model: ({ change, clear }) => {
@@ -41,9 +51,11 @@ oracleProperty({
       change === '検索のみ' || change === 'タグのみ' ? 'all' : 'private',
       'partial',
     ];
+    if (change === '上限') request[0] = 'a b c d e f g h';
+    if (change === '超過') request[0] = 'a b c d e f g h i';
     const all = ['', '', 'all', 'partial', ''];
-    const requests = [all, [...request, '']];
-    if (clear) requests.push(all);
+    const requests = change === '超過' ? [all] : [all, [...request, '']];
+    if (clear || change === '読み直す') requests.push(all);
     else if (change === '同じ') requests.push([...request, 'next']);
     else if (change === '失敗') requests.push([...request, '']);
     return {
@@ -51,9 +63,10 @@ oracleProperty({
       posted: remove || change === '改訂' ? [] : ['a', '1'],
       checked: !remove && change !== '改訂',
       extra: !remove && !clear && (empty || change === '失敗') ? '見積 (ID 末尾 a)' : null,
-      issue: !clear && change === '失敗',
+      issue: !clear && (change === '失敗' || change === '超過'),
+      refused: !clear && change === '超過',
       noMatch: !clear && empty,
-      search: clear ? '' : request[0],
+      search: clear || change === '読み直す' ? '' : request[0],
       intermediate: !clear && change === '同じ',
       label: true,
     };
@@ -117,6 +130,8 @@ oracleProperty({
         const input = form?.elements.namedItem('q');
         if (!form || !(input instanceof HTMLInputElement)) throw new Error('条件を設定できない');
         if (change !== 'タグのみ' && change !== '公開状況のみ') input.value = '離島';
+        if (change === '上限') input.value = 'a b c d e f g h';
+        if (change === '超過') input.value = 'a b c d e f g h i';
         const tag = form.elements.namedItem('tag');
         const state = form.elements.namedItem('state');
         if (!(tag instanceof HTMLInputElement) || !state || !('value' in state))
@@ -128,7 +143,10 @@ oracleProperty({
       });
       let intermediate = false;
       if (clear) await click('button', '条件をクリア');
-      else if (change === '同じ') {
+      else if (change === '読み直す') {
+        await click('button', '本文を確認');
+        await click('button', '一覧を再読み込み');
+      } else if (change === '同じ') {
         await click('button', '続きを表示');
         intermediate = !!document.querySelector('ul [role=checkbox][aria-checked=true]');
         await act(async () => {
@@ -142,6 +160,7 @@ oracleProperty({
       const posted = document.querySelector<HTMLFormElement>('form[action]');
       if (!posted) throw new Error('書き出し先がない');
       answer = {
+        refused: document.body.textContent.includes('検索する語を 8 語以内に減らしてください。'),
         intermediate,
         requests,
         posted: [...new FormData(posted).values()].slice(1),
@@ -169,18 +188,11 @@ oracleProperty({
       name: '一覧外の原稿も解除',
       history: { enumerated: '対象外絞る' },
       law: '選択と送信',
-      corrupt: () => [
-        {
-          checkpoint: '確定前',
-          value: {
-            requests: ['', '離島'],
-            posted: [],
-            checked: false,
-            elsewhere: false,
-            issue: false,
-          },
-        },
-      ],
+      corrupt: (trace) =>
+        trace.map((entry) => ({
+          ...entry,
+          value: { ...(entry.value as object), posted: [], checked: false, extra: null },
+        })),
     },
   ],
 });

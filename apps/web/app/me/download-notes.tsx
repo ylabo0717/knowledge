@@ -4,6 +4,8 @@ import {
   NOTE_TAG_MAX_LENGTH,
   OWN_EXPORT_SELECTION_MAX,
   SEARCH_QUERY_MAX_LENGTH,
+  SEARCH_TERMS_MAX,
+  searchTerms,
 } from '@knowledge/contract';
 import { safe } from '@orpc/client';
 import { useTranslations } from 'next-intl';
@@ -109,6 +111,7 @@ function DownloadForm({
   const errorMessage = useApiErrorMessage();
   const [mode, setMode] = useState<ExportScope>('all');
   const [reset, setReset] = useState(0);
+  const [tooMany, setTooMany] = useState(false);
   const [filters, setFilters] = useState(allNotes);
   const [chosen, setChosen] = useState(new Map<string, OwnNote>());
   const selected = new Map([...chosen].map(([id, note]) => [id, note.version]));
@@ -140,6 +143,15 @@ function DownloadForm({
   async function load(action: 'more' | 'reload' | typeof filters = 'more') {
     if (loading || (action === 'more' && cursor === null)) return;
     // 選び直しでは絞り込みを外す。条件に合わないだけの原稿を削除済みとみなさない。
+    if (
+      typeof action !== 'string' &&
+      action.q &&
+      searchTerms(action.q, DEFAULT_TEXT_MATCH).length > SEARCH_TERMS_MAX
+    ) {
+      setTooMany(true);
+      return;
+    }
+    setTooMany(false);
     const restart = action === 'reload';
     const query = action === 'more' ? filters : action === 'reload' ? allNotes : action;
     if (typeof action !== 'string') {
@@ -210,6 +222,7 @@ function DownloadForm({
           onValueChange={(next) => {
             if (next === null) return;
             setPreview(null);
+            setTooMany(false);
             setMode(next);
             if (next === 'selected' && cursor === undefined) void load();
           }}
@@ -227,7 +240,6 @@ function DownloadForm({
             <ClientForm
               aria-label={t('filter')}
               className="grid gap-2"
-              key={reset}
               onSubmit={(event) => {
                 event.preventDefault();
                 const data = new FormData(event.currentTarget);
@@ -240,37 +252,42 @@ function DownloadForm({
                 );
               }}
             >
-              <Field>
-                <FieldLabel>{t('query')}</FieldLabel>
-                <Input
-                  name="q"
-                  defaultValue={filters.q}
-                  maxLength={SEARCH_QUERY_MAX_LENGTH}
-                  className="min-w-0"
-                />
-              </Field>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <Fragment key={reset}>
                 <Field>
-                  <FieldLabel>{t('tag')}</FieldLabel>
+                  <FieldLabel>{t('query')}</FieldLabel>
                   <Input
-                    name="tag"
-                    defaultValue={filters.tag}
-                    maxLength={NOTE_TAG_MAX_LENGTH}
+                    name="q"
+                    defaultValue={filters.q}
+                    maxLength={SEARCH_QUERY_MAX_LENGTH}
                     className="min-w-0"
                   />
                 </Field>
-                <Field>
-                  <FieldLabel>{t('state')}</FieldLabel>
-                  <Select
-                    name="state"
-                    defaultValue={filters.state}
-                    items={exportStates.map((value) => ({
-                      value,
-                      label: labels(`state.${value}`),
-                    }))}
-                  />
-                </Field>
-              </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel>{t('tag')}</FieldLabel>
+                    <Input
+                      name="tag"
+                      defaultValue={filters.tag}
+                      maxLength={NOTE_TAG_MAX_LENGTH}
+                      className="min-w-0"
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel>{t('state')}</FieldLabel>
+                    <Select
+                      name="state"
+                      defaultValue={filters.state}
+                      items={exportStates.map((value) => ({
+                        value,
+                        label: labels(`state.${value}`),
+                      }))}
+                    />
+                  </Field>
+                </div>
+              </Fragment>
+              {tooMany && (
+                <Failure className="m-0">{t('reduce', { count: SEARCH_TERMS_MAX })}</Failure>
+              )}
               <div className={actions}>
                 <Button size="small" type="submit" disabled={loading}>
                   {t('filter')}

@@ -73,4 +73,9 @@ test('書き出しで次のページの案件を検索し、選んだ対象を�
   await dialog.getByRole('checkbox', { name: /離島見積/ }).click();
   await expect(dialog.getByRole('checkbox', { name: /別の案件 19/ })).toBeChecked();
   await expect(dialog).toContainText('2 件を選択中');
+  const clear = dialog.getByRole('button', { name: '条件をクリア' });
+  await clear.focus();
+  await clear.press('Enter');
+  await expect(dialog.getByLabel('タイトルと本文')).toHaveValue('');
+  await expect(clear).toBeFocused();
 });
