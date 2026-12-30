@@ -664,7 +664,11 @@ type Check<T> =
   | { kind: 'failed'; message?: string; retry: () => void }
   | { kind: 'ready'; value: T };
 
-/** 本文の変換は公開先によらない。公開先を選び直しても見た目を残し、必要なときにリンクを調べる。 */
+/**
+ * 本文の変換は公開先によらない。公開先を選び直しても見た目を残し、必要なときにリンクを調べる。
+ * 変換や照会が失敗したり時間切れになったりすると、書き手は見た目やリンク先を確認できない。
+ * 未確認のまま確定しないよう、再試行が成功するまで待つ。
+ */
 function usePreview(
   markdown: string | null,
   renderPreview: (markdown: string) => Promise<PreviewResult>,
@@ -774,6 +778,7 @@ function UnresolvedLinks({ html }: { html: string }) {
   );
 }
 
+/** 読める人が異なるノートを意図して参照することもある。確認済みのリンクは書き手に知らせ、公開を止めない。 */
 function ClosedLinks({ links }: { links: ClosedLink[] }) {
   const t = useTranslations('Publish');
   if (links.length === 0) return null;
