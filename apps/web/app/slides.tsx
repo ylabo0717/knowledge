@@ -202,8 +202,8 @@ export function Slides({ frame }: { frame: HTMLElement }) {
   });
   useEffect(() => {
     const listen = (event: KeyboardEvent) => onKeyDown(event);
-    frame.addEventListener('keydown', listen);
-    return () => frame.removeEventListener('keydown', listen);
+    frame.addEventListener('keydown', listen, true);
+    return () => frame.removeEventListener('keydown', listen, true);
   }, [frame]);
 
   if (stage === null || controls === null) return null;
