@@ -30,7 +30,8 @@ const MAX_HEAP_MB = 2048;
  * Markdown を worker スレッドで変換する（中身は render-worker.ts）。
  * 変換（remark）は本文によって長くかかるので、API のイベントループでは動かさない。
  * スレッドは threads 本まで作り、1 本で 1 件ずつ変換する。1 人が重い本文をいくつも送っても、ほかの人の保存やプレビューを待たせないよう、
- * 2 本以上にして、1 人では 1 本を残して使い、待っている人には 1 人ずつ順に渡す（FairTurns）。
+ * 1 人では 1 本を残して使い、待っている人には 1 人ずつ順に渡す（FairTurns）。1 人が重いプレビューを待つ間にも、その人が公開やコメントをできるよう、
+ * 既定では 3 本以上にする。
  * 上限はスレッドを受け取ってから数え、超えたらスレッドを止めて捨て、変換しきれなかったと null を返す。
  * ヒープの上限（MAX_HEAP_MB）を超えたとき、入れ子が深すぎてスタックがあふれたとき、HTML が大きくなりすぎたとき
  * （@knowledge/markdown の HTML_MAX_LENGTH）も同じ
@@ -47,7 +48,7 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
   constructor({
     timeoutMs = RENDER_TIMEOUT_MS,
     maxHeapMb = MAX_HEAP_MB,
-    threads = Math.min(4, Math.max(2, availableParallelism() - 1)),
+    threads = Math.min(4, Math.max(3, availableParallelism() - 1)),
     timers = realTimers,
     workerUrl = new URL('./render-worker.ts', import.meta.url),
   }: {
