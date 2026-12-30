@@ -26,13 +26,13 @@ Animated PNG and WebP images can't be edited here because editing would remove t
 
 ## Choose how to display videos and documents
 
-Files other than images appear as cards by default. Readers can download the file from its card. For PDF, Word, and PowerPoint files, readers can also select the card to view the file in the browser.
+PDF, Word, and PowerPoint files appear as cards by default. Readers can open or download a document from its card. Videos play in the body by default.
 
 1. Put each video, PDF, Word document, or PowerPoint presentation on its own line. Leave a blank line between the file and any explanation.
-2. Select **Show in the body** next to the file. If you see **Add blank lines to show in the body**, select it to separate the file from the explanation.
+2. To display a document in the body instead of a card, select **Show in the body** next to the document. If you see **Add blank lines to show in the body**, select it to separate the document from the explanation.
 3. In **Preview**, play the video or use **Previous** and **Next** to turn pages. Select **Full screen** if your browser supports it. **View larger** opens the document at the current page.
 
-Select **Show as a card** to switch just that file back to a card.
+Select **Show as a card** next to a video or document to display just that file as a card.
 
 ## Troubleshooting
 
