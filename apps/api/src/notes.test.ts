@@ -3875,6 +3875,7 @@ describe('GET /me/tasks', () => {
             { text: '牛乳', line: 2 },
             { text: '卵', line: 3 },
           ],
+          moreTasks: false,
         },
         expect.objectContaining({ id: published, title: '定例', tasks: ['予算'] }),
       ],

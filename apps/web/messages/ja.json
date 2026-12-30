@@ -2067,6 +2067,7 @@
   "Tasks": {
     "clearTag": "タグ「{tag}」の絞り込みを外す",
     "count": "未完了 {count} 件",
+    "countOver": "未完了 {count} 件超（先頭の {count} 件を表示）",
     "quoted": "引用",
     "continuation": "続き　{text}",
 

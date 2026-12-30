@@ -757,7 +757,7 @@ export type NotePublishDecision =
   | { kind: 'unchanged' }
   /** 本文に秘密情報があり、公開させない */
   | { kind: 'secrets' }
-  /** 本文の変換が時間の上限までに終わらず、HTML を作れないので、公開させない */
+  /** 本文を変換しきれず（MarkdownRenderer.render が null）、HTML を作れないので、公開させない */
   | { kind: 'too_complex' }
   | { kind: 'not_found' }
   | { kind: 'forbidden' }
@@ -1366,7 +1366,7 @@ export interface RenderResolvers {
  * 見つからなければリンクにせず書いたままにする。
  * resolve の files も本文にファイルの URL があるときだけ 1 回呼び、画像に縦横を書き（画像が届く前に場所を空けるため）、
  * 画像の書き方をした画像でないファイルを、画面が埋める埋め込みの印にする。返らなかったファイルは、縦横を書かず、画像かどうかを名前で決める。
- * 本文によっては変換に長くかかるので、時間の上限までに変換しきれないか、入れ子が深すぎて変換できなければ null を返す
+ * 本文によっては変換に長くかかるので、時間の上限までに変換しきれないか、入れ子が深すぎるか HTML が大きくなりすぎて変換できなければ null を返す
  */
 export interface MarkdownRenderer {
   render(

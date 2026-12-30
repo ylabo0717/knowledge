@@ -22,7 +22,7 @@ const RENDER_TIMEOUT_MS = 60_000;
  * 変換（remark）は本文によって長くかかるので、API のイベントループでは動かさない。
  * スレッドは threads 本まで作り、1 本で 1 件ずつ変換する。重い本文がほかの人の保存を待たせないよう、2 本以上にする。
  * 上限はスレッドを受け取ってから数え、超えたらスレッドを止めて捨て、変換しきれなかったと null を返す。
- * 入れ子が深すぎてスタックがあふれたときも同じ
+ * 入れ子が深すぎてスタックがあふれたときと、HTML が大きくなりすぎたとき（@knowledge/markdown の HTML_MAX_LENGTH）も同じ
  */
 export class WorkerMarkdownRenderer implements MarkdownRenderer {
   private readonly timeoutMs: number;
@@ -110,7 +110,7 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
         worker.off('message', onMessage);
         worker.off('error', onError);
       };
-      const onMessage = (rendered: T) => {
+      const onMessage = (rendered: T | null) => {
         done();
         this.release(worker);
         resolve(rendered);

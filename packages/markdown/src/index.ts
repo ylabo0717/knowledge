@@ -852,6 +852,69 @@ function rehypeExternalImages() {
   };
 }
 
+/**
+ * 変換した HTML の長さの上限（文字数）。本文は要求の上限（1 MiB）まで書けて、参照リンクの行き先のように 1 度書いたものを
+ * 何度も HTML に写す記法があるので、出力にも上限が要る。文章の HTML は長さの数倍、色付けしたコードは 20 倍ほど、数式は 100 倍を超えるので、
+ * 上限いっぱいのコードと、数式だけで 200 KB ほどの本文までは通る広さにする
+ */
+export const HTML_MAX_LENGTH = 32 * 1024 * 1024;
+
+/** 表の足りない升目 1 つを、HTML の何文字分と数えるか。HTML では短いが、木では 1 つの要素になり、メモリーを使う */
+const EMPTY_CELL_LENGTH = 100;
+
+/** 変換した HTML が HTML_MAX_LENGTH を超えた */
+export class HtmlTooLargeError extends Error {}
+
+/** 足した長さが HTML_MAX_LENGTH を超えたら HtmlTooLargeError を投げる */
+function lengthGuard() {
+  let total = 0;
+  return (length: number) => {
+    total += length;
+    if (total > HTML_MAX_LENGTH) throw new HtmlTooLargeError();
+  };
+}
+
+/**
+ * remarkRehype が本文より増やすものを、増やす前に数える。参照リンクと参照画像には行き先と題を参照ごとに写し、
+ * 表の行には見出しの列の数まで空の升目を足す
+ */
+function remarkExpansionGuard() {
+  return (tree: MdastRoot) => {
+    const definitions = new Map<string, number>();
+    visit(tree, 'definition', ({ identifier, url, title }) => {
+      // 同じ名前の定義は、先に書いたものが使われる
+      if (!definitions.has(identifier)) {
+        definitions.set(identifier, url.length + (title?.length ?? 0));
+      }
+    });
+    const add = lengthGuard();
+    visit(tree, 'table', ({ children: rows }) => {
+      const columns = rows[0]?.children.length ?? 0;
+      for (const { children: cells } of rows) {
+        add(Math.max(0, columns - cells.length) * EMPTY_CELL_LENGTH);
+      }
+    });
+    visit(tree, ['linkReference', 'imageReference'], (node) => {
+      if ('identifier' in node) add(definitions.get(node.identifier) ?? 0);
+    });
+  };
+}
+
+/** HTML の文字列を作る前に、文字と属性の値の長さを数える。& などの置き換えで延びる分は、作ったあとに確かめる（renderNote） */
+function rehypeSizeGuard() {
+  return (tree: HastRoot) => {
+    const add = lengthGuard();
+    visit(tree, (node) => {
+      if ('value' in node) add(node.value.length);
+      if (node.type !== 'element') return;
+      add(node.tagName.length * 2);
+      for (const [name, value] of Object.entries(node.properties)) {
+        add(name.length + String(value ?? '').length);
+      }
+    });
+  };
+}
+
 /** マクロを定義する命令。KaTeX の展開の回数の上限の内でも、定義したマクロを繰り返せば出力が入力の数千倍に膨らむ */
 const MATH_MACRO_DEFINITION =
   /\\(?:[gex]?def|let|futurelet|(?:re)?newcommand|providecommand|(?:re)?newenvironment)(?![a-zA-Z])/;
@@ -1437,6 +1500,7 @@ export async function renderNote(
     .use(remarkImageCaptions)
     .use(remarkHtmlAsText)
     .use(remarkLineBreaks)
+    .use(remarkExpansionGuard)
     .use(remarkRehype)
     .use(rehypeSanitize, schema)
     .use(rehypeNoteLinks(collected))
@@ -1462,8 +1526,11 @@ export async function renderNote(
     .use(rehypeHighlight, { detect: false, languages: CODE_LANGUAGES })
     .use(rehypeCodeBlocks)
     .use(rehypePrefixIds(options.idPrefix ?? ''))
+    .use(rehypeSizeGuard)
     .use(rehypeStringify)
     .process(markdown);
+  const html = String(file);
+  if (html.length > HTML_MAX_LENGTH) throw new HtmlTooLargeError();
   const { links, excerpt, linkContexts, mentions } = collected;
-  return { html: String(file), links, headings, excerpt, linkContexts, mentions };
+  return { html, links, headings, excerpt, linkContexts, mentions };
 }

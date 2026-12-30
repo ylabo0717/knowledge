@@ -2067,6 +2067,7 @@
   "Tasks": {
     "clearTag": "Remove the tag filter “{tag}”",
     "count": "{count} unfinished",
+    "countOver": "More than {count} unfinished (showing the first {count})",
     "quoted": "Quote",
     "continuation": "Continued: {text}",
 

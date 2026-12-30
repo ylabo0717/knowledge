@@ -58,6 +58,17 @@ describe('WorkerMarkdownRenderer', () => {
     });
   });
 
+  it('HTML が大きくなりすぎる本文は変換しきれなかったと null を返し、同じスレッドで次の本文を変換できる', async () => {
+    const one = new WorkerMarkdownRenderer({ threads: 1, timers: new ManualTimers() });
+    try {
+      const url = `https://example.com/${'a'.repeat(100_000)}`;
+      expect(await one.render(`[a]: ${url}\n\n${'[a] '.repeat(400)}`, noLinks)).toBeNull();
+      expect((await one.render('本文', noLinks))?.html).toBe('<p>本文</p>');
+    } finally {
+      await one.close();
+    }
+  });
+
   it('idPrefix を渡すと、HTML の id とページの中のリンクの前に付ける', async () => {
     const rendered = await renderer.render('# 手順', noLinks, { idPrefix: 'c1-' });
     expect(rendered?.html).toContain('<h1 id="c1-手順">手順<a href="#c1-手順"');

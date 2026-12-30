@@ -2,6 +2,7 @@ import { parentPort } from 'node:worker_threads';
 import type { BodyFile, MentionTarget, NoteLink } from '@knowledge/core';
 import {
   attachmentLinks,
+  HtmlTooLargeError,
   type LinkRef,
   publishedTitleTargets,
   renderNote,
@@ -51,7 +52,7 @@ port.on('message', async (request: WorkerRequest) => {
         : byId.get(ref.id)) ?? null;
   const byHandle = new Map(people.map((p) => [p.handle, p.userId]));
   const byFile = new Map(files.map((file) => [file.attachmentId, file]));
-  const { html, links, headings, excerpt, linkContexts, mentions } = await renderNote(markdown, {
+  const rendered = await renderNote(markdown, {
     resolveTitle: (title) => {
       const link = byTitle.get(title);
       return link?.unresolved ? { reason: link.unresolved } : (link?.targetId ?? undefined);
@@ -60,15 +61,17 @@ port.on('message', async (request: WorkerRequest) => {
     resolveNumber: (number) => byNumber.get(number) ?? undefined,
     resolveMention: (handle) => byHandle.get(handle),
     resolveFile: (attachmentId) => byFile.get(attachmentId),
+  }).catch((error: unknown) => {
+    if (error instanceof HtmlTooLargeError) return null;
+    throw error;
   });
-  port.postMessage({
-    html,
-    links: links.map((ref) => ({ ...ref, targetId: targetOf(ref) })),
-    headings,
-    excerpt,
-    linkContexts,
-    mentions,
-  });
+  // null は、時間切れと同じく変換しきれなかったことを表す
+  port.postMessage(
+    rendered && {
+      ...rendered,
+      links: rendered.links.map((ref) => ({ ...ref, targetId: targetOf(ref) })),
+    },
+  );
 });
 // 読み込み終えたことを知らせる
 port.postMessage('ready');

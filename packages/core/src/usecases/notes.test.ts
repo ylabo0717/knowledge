@@ -15,7 +15,7 @@ import type {
   TrashedNote,
   Viewer,
 } from '../domain/note.js';
-import { changedStatus } from '../domain/note.js';
+import { changedStatus, OPEN_TASKS_MAX } from '../domain/note.js';
 import {
   type DiffStats,
   defaultRevisionSettings,
@@ -1248,6 +1248,30 @@ describe('listOpenTasks', () => {
     }
   });
 
+  it('短いノートなら、数が多くても 2 回で読む。長いノートが続けば、読む数を増やさない', async () => {
+    const limitsOf = async (length: number) => {
+      const { deps } = setup();
+      const all = Array.from({ length: 100 }, (_, i) =>
+        draft({ id: `n-${i}`, body: `- [ ] 点検\n\n${'あ'.repeat(length)}` }),
+      );
+      const limits: number[] = [];
+      deps.notes.listDrafts = async ({ after, limit }) => {
+        limits.push(limit);
+        const from = after === undefined ? 0 : all.findIndex((d) => d.id === after.id) + 1;
+        const drafts = all.slice(from, from + limit);
+        const last = drafts.at(-1);
+        return {
+          drafts,
+          next: last && last !== all.at(-1) ? { id: last.id, updatedAt: last.updatedAt } : null,
+        };
+      };
+      const { items } = await listOpenTasks(deps, human, { exceptTag: 'ひな形', limit: 100 });
+      return { limits, read: items.length };
+    };
+    expect(await limitsOf(100)).toEqual({ limits: [5, 95], read: 100 });
+    expect(await limitsOf(150_000)).toEqual({ limits: [5, 2], read: 7 });
+  });
+
   it('ひな形（タグ「ひな形」のノート）のタスクは、やることではないので返さない', async () => {
     const { deps, draftPage } = setup();
     draftPage.drafts.push(
@@ -1263,11 +1287,18 @@ describe('listOpenTasks', () => {
     draftPage.drafts.push(
       draft({ id: 'n-1', title: '接続', body: '- [ ] 替える SECRET=abcd' }),
       draft({ id: 'n-2', title: '', body: 'TOO_LONG\n- [ ] 続き' }),
+      // 件数が上限を超えることも、本文から分かることなので返さない
+      draft({
+        id: 'n-3',
+        title: '',
+        body: `SECRET=abcd\n${'- [ ] 多い\n'.repeat(OPEN_TASKS_MAX + 1)}`,
+      }),
     );
     const { items } = await listOpenTasks(deps, human, { exceptTag: 'ひな形', limit: 5 });
-    expect(items.map((i) => [i.draft.id, i.provisionalTitle, i.tasks])).toEqual([
-      ['n-1', null, null],
-      ['n-2', null, null],
+    expect(items.map((i) => [i.draft.id, i.provisionalTitle, i.tasks, i.moreTasks])).toEqual([
+      ['n-1', null, null, false],
+      ['n-2', null, null, false],
+      ['n-3', null, null, false],
     ]);
   });
 });
