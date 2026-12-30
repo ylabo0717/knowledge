@@ -705,6 +705,9 @@
     "failed": "このノートが入っている本を読み込めませんでした。"
   },
   "AddToBook": {
+    "position": "{position} 冊目",
+    "choice": "{title}（{details}）",
+    "inspect": "「{title}」を別のタブで開く",
     "unavailable": "ノートが改訂されたか、今は本に入れられないため、追加していません。ノートを再読み込みし、内容を確認してください。",
     "reload": "再読み込み",
     "heading": "末尾の「{heading}」の下に追加します。このノートを読める人には、見出しも表示されます。",
