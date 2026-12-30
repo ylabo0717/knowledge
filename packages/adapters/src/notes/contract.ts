@@ -3182,12 +3182,14 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const set = (change: StatusChange) => f.repository.setStatus(a.id, f.owner.id, change, at);
         await set({ status: 'outdated', successorId: c.id, successorRevision: 1 });
         expect(await set({ successorId: null, expectedSuccessorId: b.id })).toBe(
-          'successor_changed',
+          'successor_replaced',
         );
         expect(
           await set({ successorId: b.id, expectedSuccessorId: null, successorRevision: 1 }),
         ).toBe('successor_replaced');
-        expect(await set({ successorId: b.id, successorRevision: 2 })).toBe('successor_changed');
+        expect(await set({ successorId: b.id, successorRevision: 2 })).toBe(
+          'successor_republished',
+        );
         expect((await f.repository.findById(a.id))?.successorId).toBe(c.id);
         expect(await statusChanges(f, a.id)).toEqual([at]);
         expect(await set({ successorId: null, expectedSuccessorId: c.id })).toEqual({

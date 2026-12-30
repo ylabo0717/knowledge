@@ -48,7 +48,7 @@ oracleProperty({
     statement:
       '代わりに読むノートは、選ぶときや外すときに表示していた相手と、選んだときの公開版が一致するときだけ変更する。読める範囲で同じノートに戻る案内は保存しない。読めない先は行き止まりと区別せず、印がなければリンクだけの指定は無視する。',
     authority:
-      ' #448 と SECURITY.md の非公開ノートの扱いと #358 R10・R11・R12。PUT /notes/{id}/status の指定を省いたときの互換性。',
+      '#448 と SECURITY.md の非公開ノートの扱いと #358 R10・R11・R12。PUT /notes/{id}/status の指定を省いたときの互換性。',
     limits:
       '3件の案内の全組み合わせ。途中で完全に削除された相手も含める。表示した版は未指定か1、公開中の版は1、2か読めない。DBのロックと権限は共通テストで確認する。',
   },
@@ -63,11 +63,11 @@ oracleProperty({
   model: ({ current, displayed, next, revision, b, c, guard, hidden, mark, marked }) => {
     if (!mark && !marked) return null;
     if (next === null)
-      return displayed !== undefined && displayed !== current ? 'successor_changed' : null;
+      return displayed !== undefined && displayed !== current ? 'successor_replaced' : null;
     if (displayed !== undefined && displayed !== (current === hidden ? null : current))
       return 'successor_replaced';
     if (revision === null) return 'successor_unavailable';
-    if (guard && revision === 2) return 'successor_changed';
+    if (guard && revision === 2) return 'successor_republished';
     // 3件なら行き止まりは、選んだ先か、もう一方にしかない。
     const endB = hidden === 'b' || b === null || b === 'gone';
     const endC = hidden === 'c' || c === null || c === 'gone';

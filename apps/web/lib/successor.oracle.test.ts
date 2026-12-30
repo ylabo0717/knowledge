@@ -30,7 +30,7 @@ oracleProperty({
     [id, target, revision, response, preview].join('/'),
   model: ({ id, target, revision, response, preview }) => {
     const outcomes = {
-      差し替え: ['replaced'],
+      差し替え: ['replaced', 'SUCCESSOR_CHANGED'],
       保存: revision ? ['chosen', '新版'] : ['removed'],
       印なし: ['unmarked'],
       競合: revision
@@ -102,6 +102,7 @@ oracleProperty({
         case 'chosen':
           outcome = [result.kind, result.title];
           break;
+        case 'replaced':
         case 'failed':
           outcome = [
             result.kind,

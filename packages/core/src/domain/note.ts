@@ -39,7 +39,7 @@ export interface StatusChange {
 }
 
 export type SuccessorError =
-  'successor_unavailable' | 'successor_replaced' | 'successor_changed' | 'successor_cycle';
+  'successor_unavailable' | 'successor_replaced' | 'successor_republished' | 'successor_cycle';
 
 /** 保存する時点の案内先・公開版と照合する。読める範囲ですでに循環している案内にもつながない。 */
 export function checkSuccessor(
@@ -53,14 +53,16 @@ export function checkSuccessor(
   const { successorId, expectedSuccessorId, successorRevision } = change;
   // 別の画面が印を外していれば、リンクだけの操作では何も変えず、照合の失敗も返さない。
   if (current.status === 'normal' && change.status === undefined) return null;
-  if (expectedSuccessorId !== undefined && expectedSuccessorId !== current.successorId) {
-    // 読めない案内先も画面ではリンクなし。存在を知らせず、新しいリンクを選べるようにする。
-    if (expectedSuccessorId !== null || !current.successorId || readable(current.successorId))
-      return successorId == null ? 'successor_changed' : 'successor_replaced';
+  // 読めない案内先も画面ではリンクなし。存在を知らせず、新しいリンクを選べるようにする。
+  if (expectedSuccessorId === null) {
+    if (current.successorId !== null && readable(current.successorId)) return 'successor_replaced';
+  } else if (expectedSuccessorId !== undefined && expectedSuccessorId !== current.successorId) {
+    return 'successor_replaced';
   }
   if (successorId == null) return null;
   if (revision === null) return 'successor_unavailable';
-  if (successorRevision !== undefined && successorRevision !== revision) return 'successor_changed';
+  if (successorRevision !== undefined && successorRevision !== revision)
+    return 'successor_republished';
 
   const seen = new Set<string>();
   let next: string | null = successorId;
