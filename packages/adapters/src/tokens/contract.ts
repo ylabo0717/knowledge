@@ -6,6 +6,7 @@ import type {
   UserRole,
 } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
+import { newSession } from '../testing/new-session.js';
 
 /** 共通テストに渡すもの */
 export interface ApiTokenRepositoryFixture {
@@ -62,7 +63,7 @@ export function describeApiTokenRepository(
     };
 
     const signIn = (f: ApiTokenRepositoryFixture, userId: string) =>
-      f.sessions.create({ userId, createdAt, expiresAt, confirmedAt: null });
+      newSession(f.sessions, { userId, createdAt, expiresAt });
 
     it('本人のセッションが残っていなければ、作らない', async () => {
       const f = await create();
