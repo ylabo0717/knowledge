@@ -56,6 +56,7 @@ const columns = {
   quoteStart: comments.quoteStart,
   quoteStrikes: comments.quoteStrikes,
   createdAt: comments.createdAt,
+  version: comments.version,
   editedAt: comments.editedAt,
   deletedAt: comments.deletedAt,
 };
@@ -150,7 +151,7 @@ const versionRows = (db: Db | Tx, noteId: string) =>
   db
     .select({
       id: comments.id,
-      editedAt: comments.editedAt,
+      version: comments.version,
       bodyHash: sql<string>`encode(sha256(convert_to(${comments.body}, 'UTF8')), 'hex')`,
     })
     .from(comments)
@@ -263,25 +264,19 @@ export class PostgresCommentRepository implements CommentRepository {
 
   /**
    * 書き換えた行は、トランザクションを終えるまでほかの画面から書けないので、同じトランザクションで読めば自分が書いた内容になる。
-   * 編集日時は書き換える文の条件で照合する。先に読んで比べると、比べてから書くまでの間にほかの画面が書き直せる
+   * 版は書き換える文の条件で照合する。先に読んで比べると、比べてから書くまでの間にほかの画面が書き直せる
    */
   async edit(
     id: string,
-    { at, baseEditedAt, ...edit }: CommentEdit,
+    { at, baseVersion, ...edit }: CommentEdit,
   ): Promise<CommentEditResult | null> {
     if (!isUuid(id)) return null;
-    const { editedAt, deletedAt } = comments;
+    const { version, deletedAt } = comments;
     return this.db.transaction(async (tx): Promise<CommentEditResult | null> => {
       const edited = await tx
         .update(comments)
-        .set({ ...edit, editedAt: at })
-        .where(
-          and(
-            eq(comments.id, id),
-            isNull(deletedAt),
-            baseEditedAt === null ? isNull(editedAt) : baseEditedAt && eq(editedAt, baseEditedAt),
-          ),
-        )
+        .set({ ...edit, editedAt: at, version: sql`${version} + 1` })
+        .where(and(eq(comments.id, id), isNull(deletedAt), eq(version, baseVersion)))
         .returning({ id: comments.id });
       const [row] = await select(tx, and(eq(comments.id, id), isNull(deletedAt)));
       if (row === undefined) return null;
@@ -296,12 +291,20 @@ export class PostgresCommentRepository implements CommentRepository {
     });
   }
 
-  async softDelete(id: string, at: Date): Promise<void> {
-    if (!isUuid(id)) return;
-    await this.db
-      .update(comments)
-      .set({ body: '', html: '', mentionedUserIds: [], ...quoteColumns(null), deletedAt: at })
-      .where(and(eq(comments.id, id), isNull(comments.deletedAt)));
+  async softDelete(id: string, at: Date, baseVersion: number): Promise<'deleted' | 'changed'> {
+    if (!isUuid(id)) return 'deleted';
+    const live = and(eq(comments.id, id), isNull(comments.deletedAt));
+    return this.db.transaction(async (tx) => {
+      const removed = await tx
+        .update(comments)
+        .set({ body: '', html: '', mentionedUserIds: [], ...quoteColumns(null), deletedAt: at })
+        .where(and(live, eq(comments.version, baseVersion)))
+        .returning({ id: comments.id });
+      if (removed.length > 0) return 'deleted';
+      // 削除の応答を受け取れずに送り直したときは成功にする。
+      const [remaining] = await tx.select({ id: comments.id }).from(comments).where(live);
+      return remaining ? 'changed' : 'deleted';
+    });
   }
 
   async countHumanByDay(authorId: string, since: Date): Promise<DayCount[]> {

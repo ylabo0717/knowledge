@@ -135,9 +135,16 @@ export function describeStorageCleanupRepository(
             () => 'ab'.repeat(32),
             limits,
           ),
-        setAvatar: (overrides: Partial<Deps> = {}) =>
-          setAvatar({ ...deps, ...overrides }, userId, png, limits.image),
-        removeAvatar: () => removeAvatar(deps, userId),
+        setAvatar: async (overrides: Partial<Deps> = {}) =>
+          setAvatar(
+            { ...deps, ...overrides },
+            userId,
+            png,
+            limits.image,
+            (await f.users.findById(userId))?.avatarId ?? null,
+          ),
+        removeAvatar: async () =>
+          removeAvatar(deps, userId, (await f.users.findById(userId))?.avatarId ?? null),
         cleanUp: (overrides: Partial<Deps> & Stoppable = {}) =>
           cleanUpStorage({ ...deps, ...overrides }),
         avatarId: async () => (await f.users.findById(userId))?.avatarId ?? null,
@@ -255,8 +262,8 @@ export function describeStorageCleanupRepository(
       });
       await expect(s.upload({ attachments })).rejects.toBe(lost);
       const attachmentId = s.lastId();
-      const users = withFake(s.deps.users, 'setAvatar', async (id, avatarId, at) => {
-        await s.deps.users.setAvatar(id, avatarId, at);
+      const users = withFake(s.deps.users, 'setAvatar', async (id, avatarId, at, expected) => {
+        await s.deps.users.setAvatar(id, avatarId, at, expected);
         throw lost;
       });
       await expect(s.setAvatar({ users })).rejects.toBe(lost);
@@ -268,6 +275,20 @@ export function describeStorageCleanupRepository(
       }
       expect(await s.readAttachment(attachmentId)).toEqual(png);
       expect(await s.readAvatar()).toMatchObject({ kind: 'image', avatarId, body: png });
+    });
+
+    it('競合したら古い画面から送った画像だけを回収し、新しい画像を残す', async () => {
+      const s = await setup();
+      await s.setAvatar();
+      const current = await s.avatarId();
+      expect(await setAvatar(s.deps, s.userId, png, limits.image, null)).toEqual({
+        kind: 'conflict',
+      });
+      const rejected = avatarStorageKey(s.lastId());
+      expect(await s.stored(rejected)).toBe(true);
+      expect(await s.cleanUp()).toEqual({ removed: 1, failed: [] });
+      expect(await s.stored(rejected)).toBe(false);
+      expect(await s.readAvatar()).toMatchObject({ kind: 'image', avatarId: current, body: png });
     });
 
     it('前のアイコンは切替の中では消さず、回収で消す。消せなければ次の回に、その画像だけを消し直す', async () => {

@@ -113,11 +113,8 @@ export function commentsRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireScope)
       .handler(async ({ context, input, errors }) => {
-        const { id, body, baseEditedAt } = input;
-        const result = await editComment(deps, context.viewer, id, {
-          body,
-          baseEditedAt: typeof baseEditedAt === 'string' ? new Date(baseEditedAt) : baseEditedAt,
-        });
+        const { id, body, baseVersion } = input;
+        const result = await editComment(deps, context.viewer, id, { body, baseVersion });
         switch (result.kind) {
           case 'edited':
             return toCommentOutput(result.comment);
@@ -135,8 +132,12 @@ export function commentsRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireScope)
       .handler(async ({ context, input, errors }) => {
-        const result = await deleteComment(deps, context.viewer, input.id);
+        const version = input.headers['if-match'];
+        if (version === undefined) throw errors.PRECONDITION_REQUIRED();
+        const result = await deleteComment(deps, context.viewer, input.params.id, version);
         switch (result.kind) {
+          case 'changed':
+            throw errors.CONFLICT();
           case 'deleted':
             return;
           case 'not_found':

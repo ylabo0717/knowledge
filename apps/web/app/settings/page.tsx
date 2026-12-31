@@ -71,7 +71,7 @@ async function Settings(searchParams: Promise<{ follows?: string | string[] }>) 
         <Fragment key={me.id}>
           <ConfirmLeavingProfile />
           <MyDisplayName me={me} />
-          <AvatarForm me={me} />
+          <AvatarForm key={me.id} me={me} />
           <IntroductionForm userId={me.id} initial={me.introduction} />
         </Fragment>
       </Group>
