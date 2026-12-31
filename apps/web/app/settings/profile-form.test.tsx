@@ -5,7 +5,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../i18n/testing';
 import { asksBeforeUnload } from '../../lib/testing/asks-before-unload';
-import { ConfirmLeavingProfile } from './profile-drafts';
 
 const api = vi.hoisted(() => ({ sent: [] as unknown[], fail: false, stored: {} }));
 vi.mock('../../lib/api', () => ({
@@ -47,7 +46,6 @@ beforeEach(async () => {
   await act(async () =>
     root.render(
       <WithMessages>
-        <ConfirmLeavingProfile />
         <ProfileForm
           me={{
             id: 'u',
@@ -175,7 +173,9 @@ it('未保存のプロフィールを残して移動をやめ、元に戻すと�
   expect(link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))).toBe(
     false,
   );
-  expect(confirm).toHaveBeenCalledWith('プロフィールの変更は未保存です。 保存せずに移動しますか？');
+  expect(confirm).toHaveBeenCalledWith(
+    'プロフィールに未保存の変更があります。保存せずに移動しますか？',
+  );
   const discard = [...document.querySelectorAll('button')].find(
     (button) => button.textContent === '元に戻す',
   );

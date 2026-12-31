@@ -18,7 +18,7 @@ export default async function UsageRecordSettingsPage() {
       <SettingsHeader page="usageRecords" />
       <p className="mt-0">
         {t.rich('usageRecordsGuide', {
-          b: (label) => (
+          a: (label) => (
             <Link href="/usage-records" className={textLink}>
               {label}
             </Link>

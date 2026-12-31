@@ -17,7 +17,6 @@ import { EditorModeForm } from './editor-mode-form';
 import { FollowsSection } from './follows-section';
 import { LanguageForm } from './language-form';
 import { MailForm } from './mail-form';
-import { ConfirmLeavingProfile } from './profile-drafts';
 import { ProfileForm } from './profile-form';
 import { SettingRow } from './setting-row';
 
@@ -71,7 +70,6 @@ async function Settings(searchParams: Promise<{ follows?: string | string[] }>) 
       <Group id="profile" title={t('group.profile')}>
         {/* 別の人として描き直したら作り直し、前の人の書きかけを引き継がない */}
         <Fragment key={me.id}>
-          <ConfirmLeavingProfile />
           <SettingRow id="avatar" label={tAvatar('title')} help={tAvatar('guide')}>
             <AvatarForm me={me} />
           </SettingRow>

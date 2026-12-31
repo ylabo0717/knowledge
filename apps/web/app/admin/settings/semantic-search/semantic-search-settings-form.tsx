@@ -115,7 +115,7 @@ function CheckServer({
     <TrySettings<SemanticSearchSettings>
       confirm={t('checkConfirm')}
       label={t('check')}
-      help={read && t('checkHelp')}
+      help={t('checkHelp')}
       unavailable={t('checkFailed')}
       read={read}
       run={async (sending) => {

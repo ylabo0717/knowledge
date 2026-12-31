@@ -27,11 +27,15 @@ import {
   profileUpdate,
   unsettledProfile,
 } from '../../lib/profile-update';
+import { UnsavedMark } from '../../lib/unsaved-mark';
+import { useConfirmLeave } from '../../lib/use-confirm-leave';
 import { ClientForm } from '../client-form';
 import { Failure } from '../failure-message';
 import { actions, hint } from '../styles';
-import { ProfileDraft } from './profile-drafts';
 import { RowContent, RowItem } from './row-item';
+
+/** 保存していないプロフィールがあるか。隠れて残った画面の分も見るので、DOM で確かめる（lib/unsaved-mark.tsx） */
+export const hasProfileDraft = () => document.querySelector('[data-profile-draft]') !== null;
 
 /** 設定の画面の、自分の表示名と自己紹介。人のページに出す。表示名のほかは書かなくてよい */
 export function ProfileForm({
@@ -63,6 +67,7 @@ export function ProfileForm({
   /** 保存できたあとの知らせを出す。応答を待つ間に書き換えていれば（dirty）、その分がまだだと知らせる */
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useConfirmLeave(() => (dirty ? t('leave') : null));
 
   function change(field: keyof ProfileText, value: string) {
     setDraft({ ...draft, [field]: value });
@@ -151,7 +156,14 @@ export function ProfileForm({
         />
       </RowItem>
       <RowContent>
-        {dirty && <ProfileDraft>{t('unsaved')}</ProfileDraft>}
+        {dirty && (
+          <>
+            <UnsavedMark />
+            <p data-profile-draft role="status" className="m-0 text-meta">
+              {t('unsaved')}
+            </p>
+          </>
+        )}
         {error !== null && <Failure className="m-0">{error}</Failure>}
         <div className={actions}>
           <Button

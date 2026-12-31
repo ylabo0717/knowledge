@@ -158,7 +158,7 @@ function TestMail({
     <TrySettings<MailSettingsInput>
       confirm={t('testConfirm')}
       label={t('test')}
-      help={read && t('testHelp')}
+      help={t('testHelp')}
       unavailable={t('testFailed')}
       read={read}
       run={async (sending) => {

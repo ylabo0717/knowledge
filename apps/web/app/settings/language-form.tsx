@@ -13,7 +13,7 @@ import { settlePendingSaves } from '../../lib/pending-saves';
 import { leaveUnasked } from '../../lib/unsaved-mark';
 import { Failure } from '../failure-message';
 import { hint } from '../styles';
-import { profileDraft } from './profile-drafts';
+import { hasProfileDraft } from './profile-form';
 import { SettingRow } from './setting-row';
 
 /** 言語を保存して読み込み直したことを、読み込み直した画面に伝える sessionStorage の鍵 */
@@ -81,7 +81,7 @@ export function LanguageForm({ saved }: { saved: Locale | null }) {
       setSending(false);
       return null;
     }
-    if (profileDraft()) {
+    if (hasProfileDraft()) {
       setReloaded(true);
       setSending(false);
       router.refresh();
