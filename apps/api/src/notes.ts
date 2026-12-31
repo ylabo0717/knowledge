@@ -306,7 +306,8 @@ export function decodeCursor(cursor: string): NoteCursor {
 /** start から end までの文字を含む行と、その番号 */
 function linesOf(markdown: string, { start, end }: EditedBody['changed']) {
   const from = lineAround(markdown, start).start;
-  const lines = markdown.slice(from, lineAround(markdown, end).end);
+  // end は範囲の次の位置なので、改行で終わる範囲では、書き換えていない次の行を指す
+  const lines = markdown.slice(from, lineAround(markdown, Math.max(start, end - 1)).end);
   const startLine = markdown.slice(0, from).split('\n').length;
   return { startLine, endLine: startLine + lines.split('\n').length - 1, markdown: lines };
 }

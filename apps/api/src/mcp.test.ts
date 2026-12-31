@@ -1833,6 +1833,25 @@ describe('MCP（/mcp）', () => {
     expect((await callError(alice, 'get_note_insights', { id: shown })).code).toBe('NOT_FOUND');
   });
 
+  it.each([
+    // 改行で終わる文に替えても、書き換えていない次の行は入れない
+    ['x\n', 'y\n', { startLine: 1, endLine: 1, markdown: 'y' }],
+    ['x\nA', 'y\nB', { startLine: 1, endLine: 2, markdown: 'y\nB' }],
+    ['A', '', { startLine: 2, endLine: 2, markdown: '' }],
+    ['B', 'C\n', { startLine: 3, endLine: 3, markdown: 'C' }],
+  ])('edit_draft で %j を %j にすると、変わった行だけを返す', async (oldText, newText, changed) => {
+    const s = setup();
+    const ai = await s.connect(s.token('alice'));
+    const { id, version } = await call<Draft>(ai, 'create_note', {
+      title: '題',
+      markdown: 'x\nA\nB',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    expect(await call(ai, 'edit_draft', { id, version, oldText, newText })).toMatchObject({
+      changed,
+    });
+  });
+
   it('get_draft_section で見出しと節を読み、edit_draft で一部だけを直す。全文は往復しない', async () => {
     const s = setup();
     const ai = await s.connect(s.token('alice', ['notes:draft']));
