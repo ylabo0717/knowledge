@@ -122,7 +122,7 @@ const healthy = {
       backlinks: 0,
     }),
     list: async () => ({ notes: [note], nextCursor: null }),
-    connections: async () => ({ relations: [], suggestions: [] }),
+    connections: async () => ({ typedRelations: [], relations: [], suggestions: [] }),
     backlinks: async () => ({ notes: [] }),
     linkPreviews: async () => ({ notes: [] }),
     draftLinks: async () => ({ drafts: [] }),
