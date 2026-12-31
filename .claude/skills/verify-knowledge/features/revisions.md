@@ -22,7 +22,7 @@
 
 - Bearer トークン（一覧と取得は `notes:read`、復元は `notes:write`）か、画面のログインのセッションで、REST の `/api/v1/notes/<id>/revisions`・`/revisions/<number>`・`/revisions/<number>/restore`。
 - 画面は、読む画面（だれにでも）と書く画面の `link "履歴"`。
-- MCP のツールはまだない。
+- MCP では `list_revisions`・`get_revision`・`get_revision_diff`（戻すツールはない）。
 
 ## Driving it with verify.sh
 

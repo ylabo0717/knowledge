@@ -19,7 +19,7 @@
 
 - 画面のヘッダーのメニューの「最近の下書き」。
 - 書く画面（`/notes/<id>/edit`）を開き直す（メニューから、読み込み直し、ブラウザーの戻る）。
-- Bearer トークンか画面のセッションで `GET /api/v1/me/drafts`。MCP のツールはない。
+- Bearer トークンか画面のセッションで `GET /api/v1/me/drafts`。MCP では `list_drafts`。
 
 ## Driving it with verify.sh
 
