@@ -1284,11 +1284,11 @@ describe('トークンからの依頼（/operation-requests）', () => {
       expect(await statuses()).toMatchObject([{ quarantined: 100 }, { quarantined: 100 }]);
     });
 
-    it('意味検索を設定していなければ、やり直すものはない', async () => {
+    it('意味検索を設定していなければ、そう知らせて断る', async () => {
       const s = setup();
       const alice = await s.user('alice', 'admin');
       expect(await problem(s, alice, 'admin.semanticIndex.retry', { id: 'n-1' })).toBe(
-        'NOTHING_TO_RETRY',
+        'SEMANTIC_SEARCH_NOT_CONFIGURED',
       );
     });
 

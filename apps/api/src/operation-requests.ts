@@ -600,7 +600,11 @@ const REVIEWS: {
       reviewing.api.admin.semanticIndex.get(),
       adminNoteRow(reviewing, id),
     ]);
-    if (!index.configured) throw noRetry();
+    if (!index.configured) {
+      const { SEMANTIC_SEARCH_NOT_CONFIGURED } =
+        contract.admin.semanticSearchSettings.check['~orpc'].errorMap;
+      throw new ORPCError('SEMANTIC_SEARCH_NOT_CONFIGURED', SEMANTIC_SEARCH_NOT_CONFIGURED);
+    }
     findQuarantined(index, ({ noteId }) => noteId === id);
     return { target: [note], basis: id };
   },

@@ -245,18 +245,16 @@ describe('依頼の内容の見せ方', () => {
       { label: '差出人のメールアドレス', value: 'a@example.com', detail: '変更なし' },
       { label: '差出人の名前', value: 'なし', detail: '変更なし' },
     ]);
+    // 終了日時は、時差の書き方だけが違っても同じ
+    const expiresAt = (offset: string) => ({ expiresAt: `2027-01-01T${offset}` });
     expect(
       requestRows(
-        'admin.mailSettings.update',
-        { ...none, current: mail },
-        { security: 'starttls' },
+        'admin.announcement.update',
+        { ...none, current: expiresAt('00:00:00.000Z') },
+        expiresAt('09:00:00+09:00'),
         words,
       ),
-    ).toContainEqual({
-      label: '通信の暗号化',
-      value: 'STARTTLS（接続後に必ず暗号化）',
-      detail: '変更なし',
-    });
+    ).toMatchObject([{ detail: '変更なし' }]);
     const lines = [
       { op: 'delete' as const, text: '前' },
       { op: 'insert' as const, text: '後' },

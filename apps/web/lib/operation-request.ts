@@ -436,8 +436,8 @@ export function requestRows(
     let shown = shownValue(key, value, words);
     let was = before === undefined ? undefined : shownValue(key, before, words);
     // つなぐ先が同じでも、URL の書き方が変われば別の設定になる（SSO の発行者は文字のまま比べる）。違いが見えるよう、書いたまま並べる
-    const isText = typeof value === 'string' && typeof before === 'string';
-    if (was === shown && isText && value !== before) [shown, was] = [value, before];
+    const isUrl = FIELDS[key ?? '']?.value === urlText;
+    if (isUrl && was === shown && value !== before) [shown, was] = [String(value), String(before)];
     rows.push({
       label,
       value: shown,
