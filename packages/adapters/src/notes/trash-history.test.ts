@@ -184,7 +184,7 @@ it('同じ時刻や同じ本文でも、確認と再送のたびに下書き・�
       checkHistory,
     ),
     {
-      seed: 20261231,
+      seed: Number(process.env.TRASH_HISTORY_SEED ?? 20261231),
       numRuns: extended ? 300 : 80,
       examples: examples.map((history) => [history]),
     },
