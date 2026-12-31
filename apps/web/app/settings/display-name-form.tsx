@@ -4,7 +4,7 @@ import { DISPLAY_NAME_MAX_LENGTH, displayNameInput } from '@knowledge/contract';
 import { safe } from '@orpc/client';
 import { useTranslations } from 'next-intl';
 import { type FormEvent, type ReactNode, useState } from 'react';
-import { Button } from '../../components/ui/button';
+import { Button, type ButtonTone } from '../../components/ui/button';
 import { Field, FieldLabel } from '../../components/ui/field';
 import { Input } from '../../components/ui/input';
 import { browserApi } from '../../lib/api';
@@ -27,6 +27,7 @@ export function DisplayNameForm({
   initial,
   labelledBy,
   submitLabel,
+  submitTone,
   onSaved,
   onEdit,
   children,
@@ -36,6 +37,8 @@ export function DisplayNameForm({
   /** 欄の名前になる見出しの id。渡すと、見出しと同じ「表示名」を欄の上にくり返さない */
   labelledBy?: string;
   submitLabel: ReactNode;
+  /** 保存のボタンが画面の主役なら primary */
+  submitTone?: ButtonTone;
   onSaved: () => void;
   /** 欄を書き換えたか、もう一度保存し始めた。前に保存したという知らせを消すのに使う */
   onEdit?: () => void;
@@ -107,7 +110,7 @@ export function DisplayNameForm({
       </p>
       {dirty && <ProfileDraft>{t('unsaved')}</ProfileDraft>}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" tone="primary" disabled={pending} data-agent-confirm={t('agent')}>
+        <Button type="submit" tone={submitTone} disabled={pending} data-agent-confirm={t('agent')}>
           {submitLabel}
         </Button>
         {dirty && (

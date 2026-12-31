@@ -62,6 +62,7 @@ export interface StoredComment {
   createdAt: Date;
   /** 最後に編集した日時。編集していなければ null */
   editedAt: Date | null;
+  version: number;
   /** 削除した日時。削除していなければ null */
   deletedAt: Date | null;
 }
@@ -92,6 +93,7 @@ export interface LiveComment {
   quote: CommentQuote | null;
   createdAt: Date;
   editedAt: Date | null;
+  version: number;
   likes: LikeState;
   permissions: CommentPermissions;
 }
@@ -130,6 +132,7 @@ export function liveComment(comment: StoredComment, viewer: Viewer, likes: LikeS
     quote,
     createdAt,
     editedAt,
+    version: comment.version,
     likes,
     permissions: { edit: canEditComment(comment, viewer) },
   };

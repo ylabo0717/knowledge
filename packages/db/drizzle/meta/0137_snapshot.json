@@ -1,5 +1,5 @@
 {
-  "id": "7e430002-da77-45a7-8faa-db04c597e4c1",
+  "id": "c31ec63f-823b-411e-87e4-d8effc9a2bb4",
   "prevId": "c8c4acbb-cae0-492c-a160-4d9563903622",
   "version": "7",
   "dialect": "postgresql",
@@ -1083,6 +1083,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "edited_at": {
           "name": "edited_at",
@@ -4345,12 +4352,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
-        },
-        "download_path": {
-          "name": "download_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},

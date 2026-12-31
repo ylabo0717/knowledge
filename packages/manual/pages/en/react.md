@@ -14,6 +14,8 @@ Open the note and scroll to the end of the text. On narrow screens, the comments
 
 Everyone who can read the note can see your comment. You can use **Edit** or **Delete** to change or remove your own comments later.
 
+If the comment changes in another window before you delete it, the comment stays. Review the latest text, then select **Delete** again if needed.
+
 ## Comment on a passage
 
 Select the part of the note you want to discuss.

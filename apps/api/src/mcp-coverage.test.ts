@@ -251,10 +251,14 @@ const coverage: Record<string, Coverage> = {
   },
   'comments.update': {
     tool: 'update_comment',
-    calls: [{ id, body: '直した', baseEditedAt: '2026-12-01T00:00:00.000Z' }],
+    calls: [{ id, body: '直した', baseVersion: 3 }],
     lacks: { html: 'body と同じ中身' },
   },
-  'comments.delete': { tool: 'delete_comment', calls: [{ id }] },
+  'comments.delete': {
+    tool: 'delete_comment',
+    calls: [{ id, version: 3 }],
+    renamed: { 'if-match': 'version' },
+  },
   'comments.like': changes('change_like', 'like_comment', { id }),
   'comments.unlike': changes('change_like', 'unlike_comment', { id }),
   'attachments.upload': { excluded: SAME_AS_TOOL },

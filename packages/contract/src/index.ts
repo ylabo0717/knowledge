@@ -350,6 +350,8 @@ export const comment = z.object({
   /** 本文から選んだ文。選ばずに書いたコメントと返信は null */
   quote: commentQuote.nullable(),
   createdAt: z.iso.datetime({ offset: true }),
+  /** 編集のたびに進む。移行時にあったコメントも 0 から始める */
+  version: z.int32().nonnegative(),
   /** 最後に編集した日時。編集していなければ null */
   editedAt: z.iso.datetime({ offset: true }).nullable(),
   likes: likeState,
@@ -4729,7 +4731,7 @@ export const contract = {
         path: '/comments/{id}',
         summary: '自分のコメントの編集',
         description:
-          '自分が書いたコメントの本文を書き直し、HTML に変換し直して、editedAt を入れて返す。本文から選んだ文（quote）は変えない。本文の決まりと変換は書くときと同じで、変換が時間の上限までに終わらないか、メモリーを使いすぎるか、変換した HTML が大きくなりすぎれば 422 BODY_TOO_COMPLEX で、何も変えない。baseEditedAt に、書き直しのもとにしたコメントの editedAt（編集していなければ null）を付けると、そのあとにほかの画面で書き直されていたときは 409 CONFLICT で何も変えず、data.current にいまのコメントを添える。付けなければ照合せず、先の編集を知らせずに上書きする。編集で足した @ユーザー名 の人にも知らせ、同じコメントで前に知らせた人には知らせ直さない。ほかの人のコメントは、ノートの持ち主や管理者でも 403。ないコメント、削除したコメント、読めないノートのコメントは 404 COMMENT_NOT_FOUND',
+          '自分が書いたコメントの本文を書き直し、HTML に変換し直して、editedAt を入れて返す。本文から選んだ文（quote）は変えない。本文の決まりと変換は書くときと同じで、変換が時間の上限までに終わらないか、メモリーを使いすぎるか、変換した HTML が大きくなりすぎれば 422 BODY_TOO_COMPLEX で、何も変えない。baseVersion に書き直す前の version を指定する。編集すると version は 1 つ進む。もとにした版と違えば 409 CONFLICT で何も変えず、data.current にいまのコメントを添える。編集で足した @ユーザー名 の人にも知らせ、同じコメントで前に知らせた人には知らせ直さない。ほかの人のコメントは、ノートの持ち主や管理者でも 403。ないコメント、削除したコメント、読めないノートのコメントは 404 COMMENT_NOT_FOUND',
         tags: ['comments'],
       })
       .errors({
@@ -4743,8 +4745,7 @@ export const contract = {
         z.object({
           id: z.string(),
           body: commentBody,
-          /** 書き直しのもとにしたコメントの editedAt。付けなければ照合しない */
-          baseEditedAt: dateTimeInput.nullable().optional(),
+          baseVersion: comment.shape.version,
         }),
       )
       .output(comment),
@@ -4753,18 +4754,29 @@ export const contract = {
       .route({
         method: 'DELETE',
         path: '/comments/{id}',
+        inputStructure: 'detailed',
         successStatus: 204,
         summary: '自分のコメントの削除',
         description:
-          '自分が書いたコメントを削除する。返信が残っていれば、一覧には本文と書いた人のない印で残る。もう削除していても 204。ほかの人のコメントは、ノートの持ち主や管理者でも 403。ないコメントと、読めないノートのコメントは 404 COMMENT_NOT_FOUND',
+          'If-Match に確認したコメントの version を指定して、自分が書いたコメントを削除する。版が変わっていたら 409 で何も消さない。返信が残っていれば、一覧には本文と書いた人のない印で残る。もう削除していても 204。ほかの人のコメントは、ノートの持ち主や管理者でも 403。ないコメントと、読めないノートのコメントは 404 COMMENT_NOT_FOUND',
         tags: ['comments'],
       })
       .errors({
         UNAUTHORIZED: errors.UNAUTHORIZED,
         FORBIDDEN: errors.FORBIDDEN,
         COMMENT_NOT_FOUND: errors.COMMENT_NOT_FOUND,
+        PRECONDITION_REQUIRED: errors.PRECONDITION_REQUIRED,
+        CONFLICT: {
+          status: 409,
+          message: 'コメントが変更されたため、削除していません。内容を確認してください。',
+        },
       })
-      .input(z.object({ id: z.string() }))
+      .input(
+        z.object({
+          params: z.object({ id: z.string() }),
+          headers: z.object({ 'if-match': versionTag.pipe(comment.shape.version).optional() }),
+        }),
+      )
       .output(z.void()),
 
     like: writer

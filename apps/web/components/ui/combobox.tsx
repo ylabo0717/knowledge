@@ -7,6 +7,7 @@ import {
   ComboboxStatus as UiComboboxStatus,
 } from '@ui-sdk/react/combobox';
 import type { ComponentProps } from 'react';
+import { inputBox } from './input';
 import { popupSurface } from './surface';
 
 /** 候補をサーバーから読む（入力が止まるまで待ち、日本語の変換中は読まず、古い応答を捨てる） */
@@ -26,12 +27,7 @@ export function ComboboxInput({
   /** 並べ方（幅など）。見た目は入力欄（Input）にそろえる */
   className?: string;
 }) {
-  return (
-    <UiComboboxInput
-      className={`rounded-control border-[1.5px] border-border bg-bg px-3 py-2 hover:border-border-strong focus:border-accent focus:outline-hidden focus:ring-3 focus:ring-accent/20 ${className ?? ''}`}
-      {...props}
-    />
-  );
+  return <UiComboboxInput className={`${inputBox} ${className ?? ''}`} {...props} />;
 }
 
 /** 浮くものなので影を付ける。欄の幅に合わせる。打つ前や選んだあとなど、中身がない間は枠も出さない */

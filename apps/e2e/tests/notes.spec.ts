@@ -1,5 +1,6 @@
 import type { Locator, Page, Route } from '@playwright/test';
 import { attachHtml, call, draft, PDF, published, trashDraft } from './awkward-data.ts';
+import { rivalPrimaries } from './design.ts';
 import { overflowing, overflowingPanels } from './layout.ts';
 import { expect, signUpToTop, test, unique } from './people.ts';
 
@@ -456,6 +457,7 @@ test('共同編集者を選ぶと、本人に通知が届き、交代で書け�
   await expect(reader.locator('.note-body')).toContainText('持ち主の文');
   await reader.getByRole('link', { name: '編集に参加' }).click();
   await expect(reader.getByRole('button', { name: '編集を引き継ぐ' })).toBeVisible();
+  expect(await reader.evaluate(rivalPrimaries)).toEqual([]);
   await reader.goto('/notifications');
   await expect(invited).toBeVisible();
   await expect(invited).not.toContainText('未読');
@@ -924,13 +926,15 @@ test('限定コメントを確認後に編集すると、もう一度反映す�
   const otherContext = await browser.newContext(contextOptions);
   const other = await otherContext.newPage();
   await signUpToTop(other);
-  const comment = await call<{ id: string }>(reader, 'POST', `${path}/comments`, {
+  const comment = await call<{ id: string; version: number }>(reader, 'POST', `${path}/comments`, {
     data: { body: '当初の確認です' },
   });
   await (await openVisibility(writer, path)).getByText('公開', { exact: true }).click();
   await expect(writer.getByText('コメント 1 件も見えるようになります。')).toBeVisible();
   const body = '書き換えた打ち合わせ内容です';
-  await call(reader, 'PATCH', `/comments/${comment.id}`, { data: { body } });
+  await call(reader, 'PATCH', `/comments/${comment.id}`, {
+    data: { body, baseVersion: comment.version },
+  });
   const apply = writer.getByRole('button', { name: '変更を反映' });
   await apply.click();
   await expect(writer.getByText('コメントや返信が変わったため', { exact: false })).toBeVisible();

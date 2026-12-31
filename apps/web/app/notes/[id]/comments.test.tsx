@@ -11,6 +11,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }))
 const comments = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
+  delete: vi.fn(),
   list: vi.fn(),
   like: vi.fn(),
   unlike: vi.fn(),
@@ -34,6 +35,7 @@ const mine: CommentThread = {
   quote: null,
   createdAt: '2026-12-23T10:00:00+09:00',
   editedAt: null,
+  version: 0,
   likes: { count: 0, liked: false },
   permissions: { edit: true },
   replies: [],
@@ -102,6 +104,38 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it('削除の確認中に一覧が更新されたら、新しい版に古い確認を引き継がない', async () => {
+  await show([mine], true);
+  await press('削除');
+  expect(buttons()).toContain('削除する');
+  await show([{ ...mine, version: 1 }], true);
+  expect(buttons()).not.toContain('削除する');
+  expect(comments.delete).not.toHaveBeenCalled();
+});
+
+it('削除を確かめたときと版が違うときは最新の本文を表示し、確かめ直してから消す', async () => {
+  const next = { ...mine, version: 1, body: '新しい内容', html: '<p>新しい内容</p>' };
+  comments.delete.mockRejectedValueOnce(new ORPCError('CONFLICT', { status: 409, defined: true }));
+  comments.list.mockResolvedValueOnce({ comments: [next] });
+  await show([mine], true);
+  await press('削除');
+  await press('削除する');
+  expect(alerts()).toContainEqual(expect.stringContaining('削除していません'));
+  expect(text()).toContain('新しい内容');
+  expect(comments.delete).toHaveBeenCalledTimes(1);
+  expect(comments.delete).toHaveBeenCalledWith({
+    params: { id: mine.id },
+    headers: { 'if-match': '"0"' },
+  });
+  comments.list.mockResolvedValueOnce({ comments: [] });
+  await press('削除');
+  await press('削除する');
+  expect(comments.delete).toHaveBeenLastCalledWith({
+    params: { id: mine.id },
+    headers: { 'if-match': '"1"' },
+  });
+  expect(text()).not.toContain('新しい内容');
+});
 it('受け付けないノートでは、書く欄と「返信」の代わりにそのことを出し、すでにあるコメントは編集・削除できる', async () => {
   await show([mine], false);
   expect(text()).toContain(CLOSED);
@@ -251,6 +285,7 @@ describe('書いている間に、ほかの画面でコメントが変わる', (
       ...mine,
       body: 'ほかの画面の **編集**',
       html: '<p>ほかの画面の編集</p>',
+      version: 1,
       editedAt: '2026-12-23T11:00:00.000Z',
     };
     await show([mine], true);
@@ -264,7 +299,7 @@ describe('書いている間に、ほかの画面でコメントが変わる', (
     expect(comments.update).toHaveBeenLastCalledWith({
       id: mine.id,
       body: 'この画面の編集',
-      baseEditedAt: null,
+      baseVersion: 0,
     });
     expect(written('コメントを編集')).toBe('この画面の編集');
     expect(alerts()).toEqual([expect.stringContaining('ほかの画面で編集されていたため')]);
@@ -278,7 +313,7 @@ describe('書いている間に、ほかの画面でコメントが変わる', (
     expect(comments.update).toHaveBeenLastCalledWith({
       id: mine.id,
       body: 'この画面の編集',
-      baseEditedAt: other.editedAt,
+      baseVersion: other.version,
     });
     expect(forms()).toBe(1);
     expect(document.querySelector('article')?.textContent).toContain('この画面の編集');
