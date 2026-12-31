@@ -67,7 +67,8 @@ function setup() {
   } as ObjectStorage;
   const users = {
     findById: async (id: string) => (id === user.id ? user : null),
-    setAvatar: async (id: string, avatarId: string | null) => {
+    setAvatar: async (id: string, avatarId: string | null, _at: Date, expected: string | null) => {
+      if (user.avatarId !== expected) return 'conflict';
       if (id !== user.id) return false;
       user = { ...user, avatarId };
       return true;
@@ -90,7 +91,7 @@ function setup() {
 describe('アイコン', () => {
   it('画像を、メタデータを除いて保存し、だれでも読める。替えると新しい画像を読む', async () => {
     const { deps, user } = setup();
-    expect(await setAvatar(deps, alice.id, png(true), 1024)).toEqual({ kind: 'set' });
+    expect(await setAvatar(deps, alice.id, png(true), 1024, null)).toEqual({ kind: 'set' });
     expect(user().avatarId).toBe('a-1');
     expect(await readAvatar(deps, alice.id)).toEqual({
       kind: 'image',
@@ -100,7 +101,7 @@ describe('アイコン', () => {
     });
     expect(await readAvatar(deps, alice.id, 'a-1')).toEqual({ kind: 'unchanged', avatarId: 'a-1' });
 
-    await setAvatar(deps, alice.id, png(), 1024);
+    await setAvatar(deps, alice.id, png(), 1024, 'a-1');
     expect(await readAvatar(deps, alice.id, 'a-1')).toMatchObject({
       kind: 'image',
       avatarId: 'a-2',
@@ -110,18 +111,20 @@ describe('アイコン', () => {
   it('外すと、読むと none。上げていない人と、いない人も none', async () => {
     const { deps } = setup();
     expect(await readAvatar(deps, alice.id)).toEqual({ kind: 'none' });
-    await setAvatar(deps, alice.id, png(), 1024);
-    await removeAvatar(deps, alice.id);
+    await setAvatar(deps, alice.id, png(), 1024, null);
+    await removeAvatar(deps, alice.id, 'a-1');
     expect(await readAvatar(deps, alice.id)).toEqual({ kind: 'none' });
     expect(await readAvatar(deps, 'u-404')).toEqual({ kind: 'none' });
   });
 
   it('画像でなければ unsupported_type、上限を超えれば too_large で、何も保存しない', async () => {
     const { deps, objects, user } = setup();
-    expect(await setAvatar(deps, alice.id, Uint8Array.from(ascii('%PDF-1.7\n')), 1024)).toEqual({
+    expect(
+      await setAvatar(deps, alice.id, Uint8Array.from(ascii('%PDF-1.7\n')), 1024, null),
+    ).toEqual({
       kind: 'unsupported_type',
     });
-    expect(await setAvatar(deps, alice.id, png(), 10)).toEqual({ kind: 'too_large' });
+    expect(await setAvatar(deps, alice.id, png(), 10, null)).toEqual({ kind: 'too_large' });
     expect(objects.size).toBe(0);
     expect(user().avatarId).toBeNull();
   });
