@@ -22,12 +22,15 @@ function onlyMatch(body: string, range: BodyRange, oldText: string): number | Dr
   return text.indexOf(oldText, first + 1) < 0 ? range.start + first : 'text_not_unique';
 }
 
-/** 「# B」の形の見出しで始まるか。ほかの行（「B」の次の行に「===」を引く見出しも）は、すぐ上が空行でなければ、上の段落の続きになる */
-const startsWithHeading = (text: string) => /^ {0,3}#{1,6}(?:\s|$)/.test(text);
+/**
+ * 「# B」の形の見出しで始まるか。ほかの行（「B」の次の行に「===」を引く見出しも）は、すぐ上が空行でなければ、上の段落の続きになる。
+ * 全角の空白は、Markdown では文字なので \s を使わない
+ */
+const startsWithHeading = (text: string) => /^ {0,3}#{1,6}(?:[ \t\n]|$)/.test(text);
 
 /** above のすぐ下に follows を置くときに、つながらないよう間に足す空行 */
 const gapAbove = (above: string, follows: string) =>
-  follows !== '' && !startsWithHeading(follows) && /\S[ \t]*\n$/.test(above) ? '\n' : '';
+  follows !== '' && !startsWithHeading(follows) && /[^ \t\n][ \t]*\n$/.test(above) ? '\n' : '';
 
 /** 終わりに並ぶ改行の始まり。正規表現の /\n+$/ は、途中に長く並ぶ改行で、長さの 2 乗の時間がかかる */
 function endOfText(text: string): number {

@@ -89,6 +89,9 @@ describe('editBody', () => {
     // # のあとに空白がなければ見出しではなく、上の段落の続きになる
     expect(replaced('前\n# A\n\n#1 の件\n===\n', '#1', '')).toBe('前\n\n#1 の件\n===\n');
     expect(replaced('前\n# A\n', null, '#1 の件')).toBe('前\n\n#1 の件\n');
+    // 全角の空白だけの行と、# のあとの全角の空白は、Markdown では文字になる
+    expect(replaced('前\n　\n# A\n\nB\n===\n', 'B', '')).toBe('前\n　\n\nB\n===\n');
+    expect(replaced('前\n# A\n', null, '#　文')).toBe('前\n\n#　文\n');
     // 替える見出しと次の見出しの字下げは除く。残すと、リストの項目の続きや字下げのコードになって、見出しが消える
     expect(replaced('前\n  # A\n\nB\n===\n', 'B', '')).toBe('前\n\nB\n===\n');
     expect(replaced('前\n\n  # A\n', null, '  # A\n\n文')).toBe('前\n\n  # A\n\n文\n');
