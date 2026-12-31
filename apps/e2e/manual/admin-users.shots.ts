@@ -1,13 +1,13 @@
 import ja from '../../web/messages/ja.json' with { type: 'json' };
-import { call, published } from '../tests/awkward-data.ts';
+import { call } from '../tests/awkward-data.ts';
 import { requestCode } from '../tests/people.ts';
 import { newcomer } from './samples.ts';
-import { sessionFile } from './setup.ts';
-import { cleanUp, openAs, shots } from './shots.ts';
+import { signIn } from './setup.ts';
+import { shots } from './shots.ts';
 
 shots(
   'admin-users',
-  async ({ browser, page, main, t, sample, confirm, shoot }) => {
+  async ({ browser, page, writer, main, t, sample, confirm, shoot }) => {
     /** ログインの設定の、初めての人の扱いを変える */
     const requireApproval = async (required: boolean) => {
       const base = await call<{ emailDomains: string[] }>(page, 'GET', '/admin/settings/login');
@@ -48,12 +48,11 @@ shots(
     }
 
     // 引き継ぐボタンは、無効にした人の行にだけ出る
-    const leaving = await openAs(browser, member);
-    const { id } = await call<{ id: string }>(leaving, 'GET', '/me');
-    for (const note of sample.notes.slice(0, 2)) await published(leaving, note);
+    const { writer: leaving } = sample;
+    const { id } = await call<{ id: string }>(writer, 'GET', '/me');
     await call(page, 'POST', `/admin/users/${id}/disable`, { data: {} });
     try {
-      await page.goto(`/admin?q=${encodeURIComponent(member.address)}`);
+      await page.goto(`/admin?q=${encodeURIComponent(leaving.address)}`);
       await main.getByText(t.TransferNotes.open, { exact: true }).click();
       const dialog = page.getByRole('dialog');
       const items = dialog.getByRole('group', { name: t.TransferNotes.items });
@@ -64,13 +63,8 @@ shots(
       ]);
     } finally {
       await call(page, 'POST', `/admin/users/${id}/enable`, { data: {} });
-      // 無効にするとログアウトするので、ログインし直してから片付ける
-      await leaving.goto('/login');
-      await (await requestCode(leaving, member.address))();
-      await leaving.waitForURL((url) => url.pathname !== '/login');
-      await leaving.context().storageState({ path: sessionFile(member.address) });
-      await cleanUp(leaving);
-      await leaving.context().close();
+      // 無効にするとログアウトするので、片付けとあとの撮影のためにログインし直す
+      await signIn(writer, leaving.address);
     }
   },
   'admin',

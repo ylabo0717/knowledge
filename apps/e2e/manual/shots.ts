@@ -4,9 +4,9 @@ import sharp from 'sharp';
 import en from '../../web/messages/en.json' with { type: 'json' };
 import ja from '../../web/messages/ja.json' with { type: 'json' };
 import { call, published, trashDraft } from '../tests/awkward-data.ts';
-import { test as base, chooseLocale, requestCode } from '../tests/people.ts';
+import { test as base, chooseLocale } from '../tests/people.ts';
 import { samples } from './samples.ts';
-import { sessionFile } from './setup.ts';
+import { sessionFile, signIn } from './setup.ts';
 
 /** 画面の文言。ボタンを名前で探すのに使い、文言を変えても撮り直せるようにする */
 const words = { ja, en };
@@ -79,27 +79,6 @@ async function mark(page: Page, marks: Locator[]) {
   return boxes;
 }
 
-/** setup.ts でログインした人として画面を開く */
-export const openAs = async (browser: Browser, { address }: { address: string }) =>
-  (await browser.newContext({ storageState: sessionFile(address) })).newPage();
-
-/** 次に撮る一覧とゴミ箱に写り込まないよう、その人のノートとトークンをすべて消す */
-export async function cleanUp(owner: Page) {
-  const own = await call<{ notes: { id: string }[] }>(owner, 'GET', '/me/notes');
-  for (const { id } of own.notes) await trashDraft(owner, id);
-  const trash = await call<{ notes: { id: string; trashGeneration: number }[] }>(
-    owner,
-    'GET',
-    '/trash',
-  );
-  for (const { id, trashGeneration } of trash.notes)
-    await call(owner, 'DELETE', `/trash/${id}`, {
-      headers: { 'If-Match': String(trashGeneration) },
-    });
-  const { tokens } = await call<{ tokens: { id: string }[] }>(owner, 'GET', '/me/tokens');
-  for (const { id } of tokens) await call(owner, 'DELETE', `/me/tokens/${id}`);
-}
-
 /** 言語ごとに、同じ場面を用意して撮る。who は画像に写る人 */
 export function shots(
   slug: string,
@@ -110,8 +89,10 @@ export function shots(
     base(`${slug}（${locale}）`, async ({ browser }) => {
       const sample = samples[locale];
       const t = words[locale];
-      const writer = await openAs(browser, sample.writer);
-      const page = await openAs(browser, sample[who]);
+      const open = async ({ address }: { address: string }) =>
+        (await browser.newContext({ storageState: sessionFile(address) })).newPage();
+      const writer = await open(sample.writer);
+      const page = await open(sample[who]);
       const main = page.getByRole('main');
       // 管理者は 1 人なので、名前を言語ごとに付け替える
       // トップの「はじめての方へ」は、撮る順番で出たり消えたりしないよう、どの写真にも出さない
@@ -137,12 +118,8 @@ export function shots(
             // requestCode は日本語の画面で、日本語のメールからコードを読む。
             await call(page, 'PATCH', '/me', { data: { locale: 'ja' } });
             await page.context().clearCookies({ name: 'knowledge-locale' });
-            await page.goto('/login?confirm=1');
-            await (await requestCode(page, address))();
-            await page.waitForURL((url) => url.pathname !== '/login');
+            await signIn(page, address, '/login?confirm=1');
             await call(page, 'PATCH', '/me', { data: { locale } });
-            // 前のセッションは消えるので、あとの撮影には新しいものを渡す
-            await page.context().storageState({ path: sessionFile(address) });
             await chooseLocale(page, locale);
           },
           async newNote(title) {
@@ -198,10 +175,22 @@ export function shots(
       } finally {
         // 次の撮影でも setup.ts が日本語のログインコードを読めるようにする。
         if (locale === 'en') await call(page, 'PATCH', '/me', { data: { locale: 'ja' } });
-        // 途中で失敗しても片付ける。
+        // 次に撮る一覧とゴミ箱に写り込まないようにし、発行したトークンも残さない。途中で失敗しても片付ける。
         // 管理者だけは手元の本当の人のことがあり、撮るときにノートも作らないので、何も消さない
         for (const owner of who === 'admin' ? [writer] : [writer, page]) {
-          await cleanUp(owner);
+          const own = await call<{ notes: { id: string }[] }>(owner, 'GET', '/me/notes');
+          for (const { id } of own.notes) await trashDraft(owner, id);
+          const trash = await call<{ notes: { id: string; trashGeneration: number }[] }>(
+            owner,
+            'GET',
+            '/trash',
+          );
+          for (const { id, trashGeneration } of trash.notes)
+            await call(owner, 'DELETE', `/trash/${id}`, {
+              headers: { 'If-Match': String(trashGeneration) },
+            });
+          const { tokens } = await call<{ tokens: { id: string }[] }>(owner, 'GET', '/me/tokens');
+          for (const { id } of tokens) await call(owner, 'DELETE', `/me/tokens/${id}`);
         }
         await Promise.all([writer, page].map((owner) => owner.context().close()));
       }
