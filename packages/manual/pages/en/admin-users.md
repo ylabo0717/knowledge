@@ -23,7 +23,7 @@ On a phone, check the username above the buttons. If two people have the same na
 1. Enter a name or email address and select **Search**.
 2. Select **Make admin** to give the user access to the admin pages. They'll also be able to read other people's private notes.
 3. Select **Disable** when someone no longer needs their account. This immediately prevents them from logging in. They also can't create a new account with an address that differs only after a plus sign, such as `taro+work@example.com`. If they already have another account, disable that one too.
-4. If someone loses a device or an API token may have leaked, select **Revoke access**. This logs the user out on every device and invalidates all their existing API tokens.
+4. If someone loses a device or an API token may have leaked, select **Revoke access**. This logs the user out on every device and invalidates all their existing API tokens. It also unlinks any SSO account they linked later. The next time they log in with SSO, they need to enter a verification code sent by email.
 
 Disabling an account leaves the user's published notes and comments in place. Select **Transfer notes** to transfer their notes to someone else. Select **Enable** to let the user log in again.
 

@@ -119,7 +119,7 @@ Before starting use, send a login code to yourself and check if `spf=pass`, `dki
 - **Shared addresses:** To prevent logins via mailing lists, require initial approval in "Global settings" → "Login".
 - **Departing employees:** Disable their accounts in the admin dashboard and never reuse their addresses. No one can log in with a disabled address. New accounts cannot use aliases that differ only in the part from `+` up to but not including `@`, except for addresses listed in `ADMIN_EMAILS`.
 - **Service suspension:** Even if disabled in the ID provider, sessions persist up to 7 days (SSO) or up to 30 days for email codes. For immediate suspension, disable the user in knowledge as well.
-- **Lost devices:** Select **Revoke access** in the admin dashboard to end all sessions and revoke all API tokens. For SSO, this also ends the session at the identity provider. The user can log in again immediately.
+- **Lost devices:** Select **Revoke access** in the admin dashboard to end all sessions, revoke all API tokens, and unlink any SSO account linked later. Linking it again requires a verification code sent by email. For SSO, this also ends the session at the identity provider. The user can log in again immediately.
 - **Repeated incorrect codes:** If a third party repeatedly enters incorrect codes, the account holder cannot log in using codes for up to 24 hours. An email is sent to the account holder every time a code is requested.
 - **Configuration conflicts:** If two administrators simultaneously disable SSO and remove login domains, all users may become unable to log in. Log in using a [link issued on the server](#logging-in-without-email) and fix the settings.
 
