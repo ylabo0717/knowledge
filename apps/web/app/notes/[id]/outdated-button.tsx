@@ -15,10 +15,12 @@ import { Failure } from '../../failure-message';
 export function OutdatedButton({
   id,
   outdated,
+  successorId,
   onChange,
 }: {
   id: string;
   outdated: boolean;
+  successorId: string | null;
   /** 確定した印の状態を知らせる */
   onChange: (outdated: boolean) => void;
 }) {
@@ -36,6 +38,7 @@ export function OutdatedButton({
       const saved = await browserApi.notes.changeStatus({
         id,
         status: outdated ? 'normal' : 'outdated',
+        expectedSuccessorId: outdated ? successorId : undefined,
       });
       // 印の状態は、押したときではなく API の応答から出す
       onChange(saved.status === 'outdated');

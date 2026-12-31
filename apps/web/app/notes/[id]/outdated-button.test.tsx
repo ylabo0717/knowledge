@@ -36,7 +36,7 @@ beforeEach(async () => {
   await act(async () =>
     root.render(
       <WithMessages>
-        <Shown id="n-1" outdated={false} />
+        <Shown id="n-1" outdated={false} successorId={null} />
       </WithMessages>,
     ),
   );
@@ -56,7 +56,7 @@ it('押すと「古い」の印を付け、もう一度押すと外す。どち�
   expect(settled).toHaveBeenCalledTimes(2);
   expect(changeStatus.mock.calls).toEqual([
     [{ id: 'n-1', status: 'outdated' }],
-    [{ id: 'n-1', status: 'normal' }],
+    [{ id: 'n-1', status: 'normal', expectedSuccessorId: null }],
   ]);
 });
 
@@ -70,4 +70,22 @@ it('送れなければ、押す前のままで、できなかったことを知�
   expect(pressed()).toBe('false');
   expect(settled).not.toHaveBeenCalled();
   expect(document.querySelector('[role=alert]')?.textContent).toContain('変更できませんでした');
+});
+
+it('印を消すときは、読み込んだ案内先を送る。競合しても印は残す', async () => {
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <Shown key="shown" id="n-1" outdated successorId="previous" />
+      </WithMessages>,
+    ),
+  );
+  changeStatus.mockRejectedValue(new TypeError('Failed to fetch'));
+  await press();
+  expect(changeStatus).toHaveBeenCalledWith({
+    id: 'n-1',
+    status: 'normal',
+    expectedSuccessorId: 'previous',
+  });
+  expect(pressed()).toBe('true');
 });

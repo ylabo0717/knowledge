@@ -3112,7 +3112,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           [{ successorId: second }, second, true],
           [{ status: 'outdated', successorId: null }, null, true],
           [{ status: 'outdated', successorId: first }, first, true],
-          [{ status: 'normal' }, null, true],
+          [{ status: 'normal', expectedSuccessorId: first }, null, true],
           [{ status: 'outdated' }, null, true],
         ];
         let status: NoteStatus = 'normal';
@@ -3208,7 +3208,15 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         await link(b.id, f.other.id, c.id);
         const saved = { status: 'outdated', successorId: b.id };
         expect(await link(a.id, f.owner.id, b.id)).toEqual(saved);
-        await f.repository.setStatus(a.id, f.owner.id, { status: 'normal' }, at);
+        expect(await f.repository.setStatus(a.id, f.owner.id, { status: 'normal' }, at)).toBe(
+          'successor_replaced',
+        );
+        await f.repository.setStatus(
+          a.id,
+          f.owner.id,
+          { status: 'normal', expectedSuccessorId: b.id },
+          at,
+        );
         await link(c.id, f.other.id, a.id);
         expect(await link(a.id, f.owner.id, b.id)).toEqual(saved);
         const step = (from: string, viewer: string) =>

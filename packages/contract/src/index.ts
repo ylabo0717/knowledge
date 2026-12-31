@@ -3944,7 +3944,7 @@ export const contract = {
         path: '/notes/{id}/status',
         summary: '「この情報は古い」の切り替え',
         description:
-          '自分のノートに「この情報は古い」の印を付ける（outdated）か外す（normal）。印は読める人みんなに status で見え、読む人と AI に、うのみにせず新しい情報を探すよう知らせる。outdated にするときは、代わりに読む新しいノートを successorId で選べる（省けば選んであるものを変えず、null なら外す。normal にすると外れる）。status を省いて successorId だけを送ると、いま outdated のときだけ変え、normal なら何も変えない。選べるのは、公開したことのあるほかのノートのうち自分が読めるもので、ほかの人のノートでもよい。選べなければ何も変えずに 422 SUCCESSOR_UNAVAILABLE（ほかの人のノートや、印のないノートに送ったときも、こちらを先に返す）。リンクを選ぶときも外すときも、表示中のリンク先のIDを expectedSuccessorId に指定できる。選ぶときは、表示中のリンクがない場合に null を指定でき、検索結果の revision も successorRevision で照合できる。リンクを変更するとき、指定した値が変わっていたら 409 SUCCESSOR_CHANGED（data.reason は案内先の変更なら link、候補の改訂なら revision）、自分が読める範囲で同じノートに戻る案内は 422 SUCCESSOR_CYCLE で変更しない。選んだノートは、それを読める人にだけ GET /notes/{id} の successor で見える（持ち主が読めなくなったら、だれにも見えない）。印を残して同じリンクを再度外すと、expectedSuccessorId が一致せず 409 になる。内容を変えないので If-Match は要らず、バージョン番号・updatedAt・版・公開の状態は変わらない。公開し直しても、clearOutdated を付けて公開しなければ印は外れない（新しいノートへの案内を書き足して公開し直すことがあるため）。まだ公開していないノートにも付けられる。変わったときは、読める人の GET /changes に upsert で出る。自分のノートでないとき（管理者でも）とゴミ箱のノートは 404',
+          '自分のノートに「この情報は古い」の印を付ける（outdated）か外す（normal）。印は読める人みんなに status で見え、読む人と AI に、うのみにせず新しい情報を探すよう知らせる。outdated にするときは、代わりに読む新しいノートを successorId で選べる（省けば選んであるものを変えず、null なら外す。normal にすると外れる）。status を省いて successorId だけを送ると、いま outdated のときだけ変え、normal なら何も変えない。選べるのは、公開したことのあるほかのノートのうち自分が読めるもので、ほかの人のノートでもよい。選べなければ何も変えずに 422 SUCCESSOR_UNAVAILABLE（ほかの人のノートや、印のないノートに送ったときも、こちらを先に返す）。印を外すときは表示中のリンク先のIDを expectedSuccessorId に指定する。省略または null ならリンクなしと照合する。リンクを選ぶときも外すときも、表示中のリンク先のIDを expectedSuccessorId に指定できる。選ぶときは、表示中のリンクがない場合に null を指定でき、検索結果の revision も successorRevision で照合できる。リンクを変更するとき、指定した値が変わっていたら 409 SUCCESSOR_CHANGED（data.reason は案内先の変更なら link、候補の改訂なら revision）、自分が読める範囲で同じノートに戻る案内は 422 SUCCESSOR_CYCLE で変更しない。選んだノートは、それを読める人にだけ GET /notes/{id} の successor で見える（持ち主が読めなくなったら、だれにも見えない）。印を残して同じリンクを再度外すと、expectedSuccessorId が一致せず 409 になる。内容を変えないので If-Match は要らず、バージョン番号・updatedAt・版・公開の状態は変わらない。公開し直しても、clearOutdated を付けて公開しなければ印は外れない（新しいノートへの案内を書き足して公開し直すことがあるため）。まだ公開していないノートにも付けられる。変わったときは、読める人の GET /changes に upsert で出る。自分のノートでないとき（管理者でも）とゴミ箱のノートは 404',
         tags: ['notes'],
       })
       .errors({
@@ -3965,13 +3965,14 @@ export const contract = {
             successorRevision: z.number().int().positive().optional(),
           })
           .refine(
-            ({ expectedSuccessorId, successorId }) =>
+            ({ expectedSuccessorId, successorId, status }) =>
               expectedSuccessorId === undefined ||
+              status === 'normal' ||
               (successorId !== undefined && (successorId !== null || expectedSuccessorId !== null)),
             {
               path: ['expectedSuccessorId'],
               message:
-                'expectedSuccessorId はリンクを選ぶときか外すときに指定できます。外すときは表示中のリンク先のIDが必要です',
+                'expectedSuccessorId は印を外すときとリンクを選ぶときに指定できます。リンクだけを外すときは表示中のリンク先のIDが必要です',
             },
           )
           .refine(

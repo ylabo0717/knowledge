@@ -10,6 +10,7 @@ import { PickNoteButton } from './pick-note-button';
 interface Marks {
   handle: string;
   outdated: boolean;
+  successorId: string | null;
   /** 自分の情報を取れなければ null（選んでいるかが分からないので、選ぶボタンを出さない） */
   picked: boolean | null;
 }
@@ -21,6 +22,7 @@ async function readMarks(id: string): Promise<Marks | null> {
   const owner = await safe(browserApi.users.get({ handle }));
   return {
     handle,
+    successorId: note.data.successor?.id ?? null,
     outdated: note.data.status === 'outdated',
     picked: owner.error === null ? owner.data.pickedNotes.some((picked) => picked.id === id) : null,
   };
@@ -72,6 +74,7 @@ export const PublishedActions = memo(function PublishedActions({
         <OutdatedButton
           id={id}
           outdated={marks.outdated}
+          successorId={marks.successorId}
           onChange={(outdated) => settled({ outdated })}
         />
       </>

@@ -1217,7 +1217,7 @@ export class PostgresNoteRepository implements NoteRepository {
         }
       }
       if (
-        change.expectedSuccessorId === null &&
+        (change.status === 'normal' || change.expectedSuccessorId === null) &&
         current.successorId &&
         !links.has(current.successorId)
       ) {
