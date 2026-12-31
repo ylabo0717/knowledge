@@ -1,6 +1,6 @@
 {
   "name": "knowledge",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "knowledge のノートを探して出典つきで答え、作業の結果をノートの下書きにまとめる",
   "author": { "name": "ylabo0717" },
   "homepage": "https://github.com/ylabo0717/knowledge",

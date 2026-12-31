@@ -265,16 +265,16 @@ const newNote = (client: Client_, title: string) =>
     idempotencyKey: crypto.randomUUID(),
   });
 
-/** MCP を通さずに、REST で操作する */
-async function rest(
+/** MCP を通さずに、REST で要求を 1 つ送る */
+const sendRest = (
   app: ReturnType<typeof setup>['app'],
   secret: string,
   method: string,
   path: string,
   body?: unknown,
   headers: Record<string, string> = {},
-): Promise<string> {
-  const res = await app.request(`/api/v1${path}`, {
+) =>
+  app.request(`/api/v1${path}`, {
     method,
     headers: {
       authorization: `Bearer ${secret}`,
@@ -284,6 +284,10 @@ async function rest(
     },
     body: body === undefined ? null : JSON.stringify(body),
   });
+
+/** REST で操作し、成功した応答の本文を返す */
+async function rest(...request: Parameters<typeof sendRest>): Promise<string> {
+  const res = await sendRest(...request);
   const text = await res.text();
   expect(res.ok, text).toBe(true);
   return text;
@@ -940,10 +944,63 @@ describe('MCP（/mcp）', () => {
     const s = setup();
     const ai = await s.connect(s.token('alice', ['notes:write', 'usage:read'], 'admin'));
     const { tools } = await ai.listTools();
-    expect(tools.filter(({ description }) => description?.includes('undefined'))).toEqual([]);
+    // 説明は契約の文とツールの文をつないで作るので、つなぎ目が崩れることがある
+    const broken = tools.filter(({ description = '' }) => /undefined|。。/.test(description));
+    expect(broken.map(({ name }) => name)).toEqual([]);
     const tooLong = tools.filter(({ description = '' }) => description.length > 4096);
     expect(tooLong.map(({ name }) => name)).toEqual([]);
   });
+
+  // 契約にない口は、対応表（mcp-coverage.test.ts）の照合にかからない。足すと、MCP からの使い方か、使わせない理由を書くまで落ちる
+  it('契約にない HTTP の口にも、MCP からの使い方か、使わせない理由を決めてある', () => {
+    const inContract = '前か後ろの処理。操作は契約にあり、対応表で決める';
+    const byUrl = 'create_download_url が返す URL で受け取る';
+    const inBrowser = 'ブラウザーを ID プロバイダーへ移して戻す、画面のログイン。AI には渡さない';
+    const decided = {
+      'GET /api/v1/auth/oidc/callback': inBrowser,
+      'GET /api/v1/auth/oidc/start': inBrowser,
+      'GET /api/v1/downloads/:secret': 'create_download_url が返す URL そのもの',
+      'GET /api/v1/notes.zip': inContract,
+      'GET /api/v1/notes/:file{[^/]+\\.md}': byUrl,
+      'GET /api/v1/openapi.json': 'tools/list が、使えるツールの形を返す',
+      'GET /avatars/:userId': byUrl,
+      'GET /files/:id/:name': byUrl,
+      'GET /html/:id':
+        '画面の枠で HTML を動かすための形。元の HTML は /files を create_download_url で受け取る',
+      'POST /api/v1/attachments': inContract,
+      'POST /api/v1/attachments/uploads/*': inContract,
+      'POST /api/v1/me/notes.zip': inContract,
+    };
+    const routes = setup()
+      .app.routes.filter(({ method }) => method !== 'ALL')
+      .map(({ method, path }) => `${method} ${path}`);
+    expect([...new Set(routes)].toSorted()).toEqual(Object.keys(decided).toSorted());
+  });
+
+  // 一覧と案内は、つなぐたびに AI へ送る。大きくするときは、その分だけ AI が読める本文が減ると分かったうえで上限を上げる
+  it.each<[TokenScope[], { tools: number; readKib: number; sentKib: number }]>([
+    [['notes:read'], { tools: 52, readKib: 100, sentKib: 220 }],
+    [['notes:draft'], { tools: 57, readKib: 110, sentKib: 245 }],
+    [['notes:write'], { tools: 80, readKib: 170, sentKib: 345 }],
+    [['usage:read'], { tools: 10, readKib: 25, sentKib: 55 }],
+    [['notes:write', 'usage:read'], { tools: 89, readKib: 180, sentKib: 395 }],
+  ])(
+    '%s のトークンに渡すツールの一覧と案内は上限に収まり、何度取っても同じ',
+    async (scopes, max) => {
+      const s = setup();
+      const client = await s.connect(s.token('alice', scopes, 'admin'));
+      const listed = await client.listTools();
+      const kib = (value: unknown) => Buffer.byteLength(JSON.stringify(value)) / 1024;
+      // 結果の形（outputSchema）は、クライアントが応答を確かめるのに使う。Claude Code は AI に渡さない
+      const read = listed.tools.map(({ outputSchema: _, ...tool }) => tool);
+      expect(listed.tools.length).toBeLessThanOrEqual(max.tools);
+      expect(kib([read, client.getInstructions()])).toBeLessThanOrEqual(max.readKib);
+      expect(kib(listed)).toBeLessThanOrEqual(max.sentKib);
+      // 続きのページに分けると、最初のページしか読まないクライアントではツールが欠ける
+      expect(listed.nextCursor).toBeUndefined();
+      expect(await client.listTools()).toEqual(listed);
+    },
+  );
 
   it('create_note を同じ idempotencyKey でやり直しても、ノートは 1 つで、同じノートを返す', async () => {
     const s = setup();
@@ -1853,6 +1910,204 @@ describe('MCP（/mcp）', () => {
     );
   });
 
+  const people = { readers: ['bob'], coEditors: ['carol'] };
+
+  /**
+   * 持ち主が alice、指定読者が bob、共同編集者が carol の、公開したノート。dave は読者から外してある。
+   * 書き込みを試すと変わるので、試すたびに作り直す
+   */
+  async function restrictedNote() {
+    const s = setup();
+    const alice = s.users.insert({ handle: 'alice', displayName: 'alice', role: 'member' });
+    const owner = s.insertToken(alice, ['notes:write']);
+    const [bob, carol, dave, eve] = [
+      s.token('bob'),
+      s.token('carol'),
+      s.token('dave'),
+      s.token('eve'),
+    ];
+    const created = JSON.parse(
+      await rest(s.app, owner, 'POST', '/notes', {
+        title: '手順',
+        markdown: '一',
+        visibility: 'restricted',
+      }),
+    ) as Draft;
+    const at = `/notes/${created.id}`;
+    const before = { publishedRevision: null };
+    await rest(s.app, owner, 'PUT', `${at}/readers/bob`, before);
+    await rest(s.app, owner, 'PUT', `${at}/readers/dave`, before);
+    await rest(s.app, owner, 'DELETE', `${at}/readers/dave`);
+    await rest(s.app, owner, 'PUT', `${at}/co-editors/carol`, before);
+    const draft = JSON.parse(await rest(s.app, owner, 'GET', `${at}/draft`)) as Draft;
+    const target = { visibility: 'restricted', publishedRevision: null, ...people };
+    const seen = { 'if-match': `"${draft.version}"` };
+    await rest(s.app, owner, 'POST', `${at}/publish`, target, seen);
+    const root = s.users.insert({ handle: 'root', displayName: 'root', role: 'admin' });
+    const secrets = {
+      持ち主: owner,
+      指定読者: bob,
+      共同編集者: carol,
+      外された読者: dave,
+      ほかの人: eve,
+      管理者: s.insertToken(root, ['notes:write']),
+      '持ち主（下書きまで）': s.insertToken(alice, ['notes:draft']),
+      '持ち主（読むだけ）': s.insertToken(alice, ['notes:read']),
+      '管理者（統計だけ）': s.insertToken(root, ['usage:read']),
+    };
+    return {
+      s,
+      secrets,
+      draft: JSON.parse(await rest(s.app, owner, 'GET', `${at}/draft`)) as Draft,
+    };
+  }
+
+  /** REST とツールで同じ操作をする。答えは成功（OK）かエラーの code */
+  type Operation = (draft: Draft) => {
+    rest: [method: string, path: string, body?: unknown, ifMatch?: string];
+    tool: [name: string, args: Record<string, unknown>];
+  };
+  const operations: Record<string, Operation> = {
+    公開した版を読む: ({ id }) => ({ rest: ['GET', `/notes/${id}`], tool: ['get_note', { id }] }),
+    下書きを読む: ({ id }) => ({
+      rest: ['GET', `/notes/${id}/draft`],
+      tool: ['get_draft', { id }],
+    }),
+    版の一覧を読む: ({ id }) => ({
+      rest: ['GET', `/notes/${id}/revisions`],
+      tool: ['list_revisions', { id }],
+    }),
+    コメントを読む: ({ id }) => ({
+      rest: ['GET', `/notes/${id}/comments`],
+      tool: ['list_comments', { id }],
+    }),
+    下書きを書く: ({ id, version }) => ({
+      rest: ['PATCH', `/notes/${id}`, { markdown: '二' }, `"${version}"`],
+      tool: ['update_note', { id, version, markdown: '二' }],
+    }),
+    '下書きを書く（古い番号）': ({ id }) => ({
+      rest: ['PATCH', `/notes/${id}`, { markdown: '二' }, '"99"'],
+      tool: ['update_note', { id, version: 99, markdown: '二' }],
+    }),
+    公開する: ({ id, version, visibility, publishedRevision }) => {
+      const seen = { visibility, publishedRevision, ...people };
+      return {
+        rest: ['POST', `/notes/${id}/publish`, seen, `"${version}"`],
+        tool: ['publish_note', { id, version, ...seen }],
+      };
+    },
+    // 確かめた相手（confirmed）は、AI には必ず渡させる
+    非公開にする: ({ id, visibility, publishedRevision }) => {
+      const to = { visibility: 'private', publishedRevision };
+      return {
+        rest: ['PUT', `/notes/${id}/visibility`, to],
+        tool: ['change_note_visibility', { id, ...to, confirmed: { visibility, ...people } }],
+      };
+    },
+    読者を外す: ({ id }) => ({
+      rest: ['DELETE', `/notes/${id}/readers/bob`],
+      tool: ['change_note_people', { action: 'remove_reader', id, handle: 'bob' }],
+    }),
+    いいねする: ({ id }) => ({
+      rest: ['PUT', `/notes/${id}/like`],
+      tool: ['change_like', { action: 'like_note', id }],
+    }),
+    コメントする: ({ id }) => ({
+      rest: ['POST', `/notes/${id}/comments`, { body: '確かめた' }],
+      tool: ['create_comment', { id, body: '確かめた', idempotencyKey: 'key-1' }],
+    }),
+    ゴミ箱に移す: ({ id, version, publishedRevision, trashScope }) => ({
+      rest: [
+        'DELETE',
+        `/notes/${id}`,
+        undefined,
+        `"${version}:${publishedRevision ?? 0}:${trashScope}"`,
+      ],
+      tool: ['trash_note', { id, version, publishedRevision, trashScope }],
+    }),
+    統計を読む: () => ({ rest: ['GET', '/usage/metrics'], tool: ['list_usage_metrics', {}] }),
+  };
+
+  type Secret = keyof Awaited<ReturnType<typeof restrictedNote>>['secrets'];
+  const viaRest = async (secret: Secret, operation: Operation) => {
+    const { s, secrets, draft } = await restrictedNote();
+    const [method, path, body, ifMatch] = operation(draft).rest;
+    const headers: Record<string, string> = ifMatch === undefined ? {} : { 'if-match': ifMatch };
+    const res = await sendRest(s.app, secrets[secret], method, path, body, headers);
+    return res.ok ? 'OK' : ((await res.json()) as { code: string }).code;
+  };
+  const viaTool = async (secret: Secret, operation: Operation) => {
+    const { s, secrets, draft } = await restrictedNote();
+    const [name, args] = operation(draft).tool;
+    const result = await (await s.connect(secrets[secret])).callTool({ name, arguments: args });
+    const [content] = result.content as { text: string }[];
+    return result.isError ? (JSON.parse(content?.text ?? '') as { code: string }).code : 'OK';
+  };
+
+  const reads = { 公開した版を読む: 'OK', 版の一覧を読む: 'OK', コメントを読む: 'OK' };
+  // MCP だけを狭く、または広くしてしまう直しを見つける。書いていない操作は others の答えになる
+  it.each<[secret: Secret, others: string, answers: Record<string, string>]>([
+    ['持ち主', 'OK', { '下書きを書く（古い番号）': 'CONFLICT', 統計を読む: 'FORBIDDEN' }],
+    [
+      '共同編集者',
+      'OK',
+      {
+        '下書きを書く（古い番号）': 'CONFLICT',
+        非公開にする: 'FORBIDDEN',
+        読者を外す: 'FORBIDDEN',
+        ゴミ箱に移す: 'FORBIDDEN',
+        統計を読む: 'FORBIDDEN',
+      },
+    ],
+    [
+      '指定読者',
+      'FORBIDDEN',
+      {
+        ...reads,
+        いいねする: 'OK',
+        コメントする: 'OK',
+        下書きを読む: 'NOT_FOUND',
+      },
+    ],
+    ['外された読者', 'NOT_FOUND', { 統計を読む: 'FORBIDDEN' }],
+    ['ほかの人', 'NOT_FOUND', { 統計を読む: 'FORBIDDEN' }],
+    // 管理者として読むのは画面だけ。トークンではほかの人と同じ
+    ['管理者', 'NOT_FOUND', { 統計を読む: 'FORBIDDEN' }],
+    [
+      '持ち主（下書きまで）',
+      'FORBIDDEN',
+      {
+        ...reads,
+        下書きを読む: 'OK',
+        下書きを書く: 'OK',
+        '下書きを書く（古い番号）': 'CONFLICT',
+      },
+    ],
+    [
+      '持ち主（読むだけ）',
+      'FORBIDDEN',
+      {
+        ...reads,
+        下書きを読む: 'OK',
+      },
+    ],
+    ['管理者（統計だけ）', 'FORBIDDEN', { 統計を読む: 'OK' }],
+  ])('同じ操作は、REST でも MCP でも同じ答えになる: %s', async (secret, others, exceptions) => {
+    const entries = Object.entries(operations);
+    const expected = {
+      ...Object.fromEntries(entries.map(([name]) => [name, others])),
+      ...exceptions,
+    };
+    const answers = async (via: typeof viaRest) =>
+      Object.fromEntries(
+        await Promise.all(
+          entries.map(async ([name, operation]) => [name, await via(secret, operation)] as const),
+        ),
+      );
+    expect(await answers(viaRest)).toEqual(expected);
+    expect(await answers(viaTool)).toEqual(expected);
+  });
+
   it.each([0, 1, 2, 100])(
     '要求を並びにして 1 度に送ると、どれも実行せずに 400 で断る: %i 個',
     async (length) => {
@@ -2136,6 +2391,55 @@ describe('MCP（/mcp）', () => {
     ] as const) {
       expect((await callError(reader, name, args)).code).toBe('NOT_FOUND');
     }
+  });
+
+  it('長い日本語のノート・差分・コメントも、途中で切らずに、続きのページまで読めばすべて返す', async () => {
+    const s = setup();
+    const secret = s.token('alice');
+    const alice = await s.connect(secret);
+    const lines = (mark: string) =>
+      Array.from({ length: 1500 }, (_, i) => `${mark}${i}：${'障害の手順を確かめる。'.repeat(5)}`);
+    const [before, after] = [lines('前'), lines('後')];
+    const draft = await call<Draft>(alice, 'create_note', {
+      title: '長い手順',
+      markdown: before.join('\n'),
+      idempotencyKey: 'note',
+    });
+    await publishSeen(alice, draft);
+    const { id } = draft;
+    const { version } = await call<Draft>(alice, 'get_draft', { id });
+    await publishSeen(
+      alice,
+      await call<Draft>(alice, 'update_note', { id, version, markdown: after.join('\n') }),
+    );
+    expect(await call(alice, 'get_note', { id })).toMatchObject({ markdown: after.join('\n') });
+    expect(await call(alice, 'get_revision', { id, number: 1 })).toMatchObject({
+      markdown: before.join('\n'),
+    });
+    const { diff } = await call<{ diff: { lines: { op: string; text: string }[] } }>(
+      alice,
+      'get_revision_diff',
+      { id, from: 1, to: 2 },
+    );
+    const linesOf = (op: string) => diff.lines.filter((l) => l.op === op).map((l) => l.text);
+    expect([linesOf('delete'), linesOf('insert')]).toEqual([before, after]);
+
+    const bodies = Array.from({ length: 120 }, (_, i) => `${i}：${'長い返信。'.repeat(400)}`);
+    for (const body of bodies) {
+      await rest(s.app, secret, 'POST', `/notes/${id}/comments`, { body });
+    }
+    const read: string[] = [];
+    let cursor: string | null | undefined;
+    do {
+      const page = await call<{ comments: { body: string }[]; nextCursor: string | null }>(
+        alice,
+        'list_comments',
+        { id, ...(cursor && { cursor }) },
+      );
+      read.push(...page.comments.map(({ body }) => body));
+      cursor = page.nextCursor;
+    } while (cursor);
+    expect(read).toEqual(bodies);
   });
 
   it('get_revision_diff は、変わった行から離れた行を省いて数だけを返す', async () => {
