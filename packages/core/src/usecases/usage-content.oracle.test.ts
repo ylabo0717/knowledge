@@ -1,0 +1,227 @@
+import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
+import type { Viewer } from '../domain/note.js';
+import { type TagNameCount, tagKey, tagOf } from '../domain/tag.js';
+import type { ContentSummary, UsageStatsRepository } from '../ports/index.js';
+import { getUsageContent } from './usage-content.js';
+import { getUsageSeries } from './usage-stats.js';
+
+/** 管理者の一覧に並ぶノートに付いた表記と数。集計に出ないタグ（未公開など）の表記も入る */
+interface Input {
+  name: string;
+  /** 数を数えた表記 */
+  written: [name: string, count: number][];
+  /** 集計が返すタグの鍵。読まれた数の多い順 */
+  counted: string[];
+}
+
+// 同じタグの表記の組み合わせ（なし・1 つ・多い方・同数）と、集計が返すタグ（0 件・表記のないもの・記号・並び）を掛け合わせる
+const writings: Input['written'][] = [
+  [],
+  [['React', 2]],
+  [
+    ['react', 1],
+    ['React', 3],
+  ],
+  [
+    ['react', 3],
+    ['React', 1],
+  ],
+  [
+    ['react', 2],
+    ['REACT', 2],
+    ['React', 2],
+  ],
+];
+const others: Input['written'][] = [[], [['C++', 1]], [['未公開だけ', 9]]];
+const orders = [[], ['react'], ['c++'], ['react', 'c++'], ['c++', 'react'], ['退職', 'react']];
+
+const histories = writings.flatMap((react) =>
+  others.flatMap((other) =>
+    orders.map((counted): Input => {
+      const written = [...react, ...other];
+      return { name: JSON.stringify([written, counted]), written, counted };
+    }),
+  ),
+);
+
+/** いちばん多い表記。同数なら文字コードの順で先のもの。どこにもなければ鍵のまま */
+function shownName(key: string, written: Input['written']): string {
+  const [first] = written
+    .filter(([name]) => name.toLowerCase() === key)
+    .sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1));
+  return first?.[0] ?? key;
+}
+
+const admin: Viewer = { kind: 'session', userId: 'admin', role: 'admin' };
+
+/** 本物の接続口と同じく、鍵で絞られたらその表記だけを返す */
+const depsOf = ({ written, counted }: Input) => ({
+  clock: { now: () => new Date('2026-12-22T12:00:00+09:00') },
+  notes: {
+    countTags: async ({ keys }: { keys?: readonly unknown[] | undefined }) =>
+      written
+        .map(([name, count]): TagNameCount => ({ ...tagOf(name), count }))
+        .filter(({ key }) => keys === undefined || keys.includes(key)),
+  },
+  stats: {
+    activeRange: async () => ({ from: '2026-12-01', to: '2026-12-21' }),
+    content: async (): Promise<ContentSummary> => ({
+      ...{ published: 1, readNotes: 1, reads: 1, likes: 0, averageSeconds: null },
+      tags: {
+        total: counted.length,
+        items: counted.map((key, i) => ({
+          ...{ key: tagKey(key), reads: 10 - i, notes: 1, writers: 1, averageSeconds: null },
+        })),
+      },
+      notes: { total: 0, items: [] },
+    }),
+    readCounts: async () =>
+      new Map([
+        [
+          '2026-12-14',
+          { reads: 1, tags: counted.map((key, i) => ({ key: tagKey(key), reads: 10 - i })) },
+        ],
+      ]),
+  } as Partial<UsageStatsRepository> as UsageStatsRepository,
+});
+
+type Shown = [tag: string, reads: number][];
+
+oracleProperty({
+  id: 'usage-tag-names',
+  owns: [
+    'src/usecases/usage-content.ts#getUsageContent',
+    'src/usecases/usage-stats.ts#getUsageSeries',
+    'src/usecases/tag-names.ts#allSharedNames',
+  ],
+  law: {
+    statement:
+      '記事の統計と読まれた数の推移は、集計が返したタグだけを、数と並びを変えずに、一覧でいちばん多い表記で返す。一覧にない表記は鍵のまま',
+    authority: 'issue #272 の完了条件（タグの表記と件数を保つ）、tag-names.ts の sharedNames',
+    limits: '表記は同じタグに 3 つまで、集計のタグは 2 つまで。SQL は共通テストで確かめる。',
+  },
+  histories,
+  label: ({ name }) => name,
+  model: ({ written, counted }): Shown =>
+    counted.map((key, i) => [shownName(key, written), 10 - i]),
+  driver: async (input, observe) => {
+    const shown = (tags: { tag: string; reads: number }[]): Shown =>
+      tags.map(({ tag, reads }) => [tag, reads]);
+    const attempt = async (read: () => Promise<unknown>) => {
+      try {
+        return await read();
+      } catch (error) {
+        return { error: String(error) };
+      }
+    };
+    observe(
+      '記事',
+      await attempt(async () => {
+        const found = await getUsageContent(depsOf(input), admin, { limit: 5 });
+        return found === 'forbidden' ? found : shown(found.tags.items);
+      }),
+    );
+    observe(
+      '推移',
+      await attempt(async () => {
+        const query = { metric: 'reads', unit: 'week', from: '2026-12-14' } as const;
+        const found = await getUsageSeries(depsOf(input), admin, { ...query, to: '2026-12-20' });
+        return found === 'forbidden' || found.metric !== 'reads'
+          ? found
+          : found.points.flatMap(({ tags }) => shown(tags));
+      }),
+    );
+  },
+  check: (_, trace, expected) =>
+    trace
+      .map(({ checkpoint, value }) => differs(checkpoint, 'names', value, expected))
+      .find((difference) => difference !== null && difference !== undefined) ?? pass,
+  calibrations: ['記事', '推移'].map((checkpoint) => ({
+    name: `${checkpoint}の表記が鍵のまま`,
+    // React が 1 つだけで、集計にも React がある場面
+    history: { enumerated: histories.findIndex((h) => h.name === '[[["React",2]],["react"]]') },
+    law: 'names',
+    corrupt: (trace: readonly Observation[]) =>
+      trace.map((one) =>
+        one.checkpoint === checkpoint ? { ...one, value: [['react', 10]] } : one,
+      ),
+  })),
+});
+
+const comparisons = [
+  // 28 日。前の 28 日の最初の日の、前後 1 日
+  { from: '2026-11-24', to: '2026-12-21', since: null, before: null },
+  { from: '2026-11-24', to: '2026-12-21', since: '2026-12-01', before: null },
+  { from: '2026-11-24', to: '2026-12-21', since: '2026-11-24', before: null },
+  { from: '2026-11-24', to: '2026-12-21', since: '2026-10-28', before: null },
+  { from: '2026-11-24', to: '2026-12-21', since: '2026-10-27', before: '2026-10-27/2026-11-23' },
+  { from: '2026-11-24', to: '2026-12-21', since: '2026-10-26', before: '2026-10-27/2026-11-23' },
+  // うるう日と年をまたぐ
+  { from: '2024-03-01', to: '2024-03-28', since: '2024-02-02', before: '2024-02-02/2024-02-29' },
+  { from: '2026-01-01', to: '2026-01-28', since: '2025-12-05', before: null },
+  { from: '2026-01-01', to: '2026-01-28', since: '2025-12-04', before: '2025-12-04/2025-12-31' },
+  // 30 日と 1 日
+  { from: '2026-11-22', to: '2026-12-21', since: '2026-10-24', before: null },
+  { from: '2026-11-22', to: '2026-12-21', since: '2026-10-23', before: '2026-10-23/2026-11-21' },
+  { from: '2026-12-21', to: '2026-12-21', since: '2026-12-21', before: null },
+  { from: '2026-12-21', to: '2026-12-21', since: '2026-12-20', before: '2026-12-20/2026-12-20' },
+].flatMap((one) => [true, false].map((compare) => ({ ...one, compare })));
+
+oracleProperty({
+  id: 'usage-content-previous',
+  owns: [
+    'src/usecases/usage-content.ts#getUsageContent',
+    'src/usecases/usage-content.ts#previousContent',
+    'src/domain/usage-stats.ts#daysIn',
+  ],
+  law: {
+    statement:
+      '頼まれ、すぐ前の同じ長さの期間の記録がすべてそろうときだけ、その期間を集計して返す。そろわなければ集計もしない',
+    authority: 'issue #272（全件の集計を省く条件は #494 で決めた）',
+    limits: '1 日・28 日・30 日の集計で、記録なし、期間内、境界の前後、うるう日と年をまたぐ日付。',
+  },
+  histories: comparisons,
+  label: ({ from, to, since, compare }) => `${from}/${to}/${since}/${compare}`,
+  model: ({ from, to, before, compare }) => {
+    const previous = compare ? before : null;
+    return { previous, counted: [`${from}/${to}`, ...(previous === null ? [] : [previous])] };
+  },
+  driver: async ({ from, to, since, compare }, observe) => {
+    const deps = depsOf({ name: '', written: [], counted: [] });
+    const { content } = deps.stats;
+    const counted: string[] = [];
+    deps.stats.activeRange = async () => (since === null ? null : { from: since, to });
+    deps.stats.content = (range, limit) => {
+      counted.push(`${range.from}/${range.to}`);
+      return content(range, limit);
+    };
+    try {
+      const found = await getUsageContent(deps, admin, { from, to, limit: 5, compare });
+      const previous = found === 'forbidden' ? found : found.previous;
+      observe('比較', {
+        previous:
+          typeof previous === 'string' ? previous : previous && `${previous.from}/${previous.to}`,
+        counted: counted.toSorted().toReversed(),
+      });
+    } catch (error) {
+      observe('比較', { error: String(error) });
+    }
+  },
+  check: (_, trace, expected) => differs('比較', 'previous', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '27 日だけで比べる',
+      history: { enumerated: '2026-11-24/2026-12-21/2026-10-28/true' },
+      law: 'previous',
+      corrupt: () => [
+        {
+          checkpoint: '比較',
+          value: {
+            previous: '2026-10-28/2026-11-23',
+            counted: ['2026-11-24/2026-12-21', '2026-10-28/2026-11-23'],
+          },
+        },
+      ],
+    },
+  ],
+});

@@ -1,12 +1,15 @@
+import { USAGE_ITEMS_MAX } from '@knowledge/contract';
 import type { ReactNode } from 'react';
 import { prerender } from 'react-dom/static';
 import { expect, it, vi } from 'vitest';
 import { WithMessages, wordsIn } from '../../../i18n/testing';
+import type { UsageContent } from '../../../lib/api';
 import ja from '../../../messages/ja.json';
 import Notes from './notes/page';
 import Overall from './page';
 
 const range = { from: '2026-11-29', to: '2026-12-26' };
+const before = { from: '2026-11-01', to: '2026-11-28' };
 const usage = {
   series: async ({ metric, unit }: { metric: string; unit: string }) => ({
     metric,
@@ -32,6 +35,7 @@ const usage = {
     averageSeconds: null,
     tags: { items: [], total: 0 },
     notes: { items: [], total: 0 },
+    previous: null as UsageContent['previous'],
   }),
 };
 vi.mock('server-only', () => ({}));
@@ -73,35 +77,19 @@ vi.mock('next/navigation', async (original) => ({
 
 it.each([
   [null, false],
-  ['2026-12-01', false],
-  ['2026-11-02', false],
-  ['2026-11-01', true],
-  ['2026-10-31', true],
-] as const)(
-  '記録開始が%sなら、前の28日がそろうときだけ比較用の集計を読む',
-  async (recordedSince, compare) => {
-    const series = usage.series;
-    const content = usage.content;
-    const periods: (string | undefined)[] = [];
-    const history = vi.spyOn(usage, 'series').mockImplementation(async (query) => ({
-      ...(await series(query)),
-      recordedSince,
-    }));
-    const counts = vi
-      .spyOn(usage, 'content')
-      .mockImplementation(async (query?: { to?: string }) => {
-        periods.push(query?.to);
-        const now = await content();
-        return query?.to ? { ...now, from: '2026-11-01', to: query.to, likes: 2 } : now;
-      });
-    try {
-      const html = await htmlOf(<Notes searchParams={Promise.resolve({})} />);
-      expect(periods).toEqual(compare ? [undefined, '2026-11-28'] : [undefined]);
-      expect(html).toContain('公開中の 8件');
-      expect(html.includes('前の 28 日より +3件')).toBe(compare);
-    } finally {
-      counts.mockRestore();
-      history.mockRestore();
-    }
-  },
-);
+  [{ ...before, reads: 0, likes: 2, averageSeconds: null, tags: [] }, true],
+])('前の 28 日の数が返ったときだけ、差を示す', async (previous, compared) => {
+  const content = usage.content;
+  const counts = vi
+    .spyOn(usage, 'content')
+    .mockImplementation(async () => ({ ...(await content()), previous }));
+  try {
+    const html = await htmlOf(<Notes searchParams={Promise.resolve({})} />);
+    // 全ノートの集計は時間がかかるので、前の期間も 1 度に頼む
+    expect(counts).toHaveBeenCalledExactlyOnceWith({ limit: USAGE_ITEMS_MAX, compare: 'true' });
+    expect(html).toContain('公開中の 8件');
+    expect(html.includes('前の 28 日より +3件')).toBe(compared);
+  } finally {
+    counts.mockRestore();
+  }
+});

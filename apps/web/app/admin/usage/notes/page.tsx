@@ -7,7 +7,6 @@ import type { UsageContent } from '../../../../lib/api';
 import { forAdminPage, serverApi } from '../../../../lib/api-server';
 import { usageTitle } from '../../../../lib/page-title';
 import {
-  canCompareContent,
   duration,
   FEW_WRITERS,
   percent,
@@ -22,7 +21,7 @@ import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { columnHeader, numberCell, numberColumnHeader, rowHeader } from '../../../styles';
 import { AdminHeader } from '../../admin-header';
 import { LongTable } from '../long-table';
-import { dayBefore, FixedPeriod, Panel, Periods, Tabs, Tile } from '../parts';
+import { FixedPeriod, Panel, Periods, Tabs, Tile } from '../parts';
 import { ThemeTable } from './theme-table';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -55,18 +54,12 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
       path,
       api.usage.series({ metric: 'reads', unit: view.unit, ...seriesRange(view) }),
     ),
-    forAdminPage(path, api.usage.content({ limit: USAGE_ITEMS_MAX })),
+    forAdminPage(path, api.usage.content({ limit: USAGE_ITEMS_MAX, compare: 'true' })),
   ]);
   // biome-ignore lint/plugin: 開発者に向けた文で、画面には出ない
   if (series.metric !== 'reads') throw new Error('頼んだ指標と違う推移が返った');
-  // 前期の記録がそろわないときは、表示しない比較のために全ノートを集計しない。
-  const before = canCompareContent(now, series.recordedSince)
-    ? await forAdminPage(
-        path,
-        api.usage.content({ to: dayBefore(now.from), limit: USAGE_ITEMS_MAX }),
-      )
-    : null;
-  const readsBefore = new Map(before?.tags.items.map(({ tag, reads }) => [tag, reads]));
+  const before = now.previous;
+  const readsBefore = new Map(before?.tags.map(({ tag, reads }) => [tag, reads]));
   // 途中の期間は少なく見えるので、推移には終わった期間だけを使う
   const trends = series.points
     .filter((p) => p.complete)
@@ -107,7 +100,7 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
   );
 }
 
-function Tiles({ content, before }: { content: UsageContent; before: UsageContent | null }) {
+function Tiles({ content, before }: { content: UsageContent; before: UsageContent['previous'] }) {
   const { published, readNotes, reads, likes, averageSeconds } = content;
   const t = useTranslations('UsageNotes');
   const tTable = useTranslations('UsageTable');

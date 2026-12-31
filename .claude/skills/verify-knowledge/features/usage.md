@@ -20,7 +20,7 @@
 - `web-usage-read`: `/admin/usage` の「読む」のタブから `/admin/usage/read`。タブを替えても単位を持ち越す。「言い換えに追加」は全体設定の欄に 2 つの言葉を足した状態で開き、保存するまで効かない。保存すると「登録済み」になる。記録開始日に読んだ回数ごとの人数を確認する。日・週・月を切り替えても、登録人数・棒・表の代わりに記録開始日が出る。翌日以降は集計できた期間を示し、実測の 0 人は棒と表に残る。
 - `usage-writing`: `GET /usage/writing`（`from`・`to` は `usage-reading` と同じ）と `GET /usage/series?metric=publishers`。`followed` は 7 日前にずらした期間で、公開の確認からの進み方・読まれ方・反応を数える。
 - `web-usage-write`: 「書く」のタブから `/admin/usage/write`。公開の確認を開いて閉じ、もう一度開いて公開したノートは「開き直して公開した」に入る（7 日たつまで出ない）。記録開始日に公開したノートの数ごとの人数を確認する。日・週・月を切り替えても、登録人数・棒・表の代わりに記録開始日が出る。翌日以降は集計できた期間を示し、実測の 0 人は棒と表に残る。
-- `usage-content`: `GET /usage/content`（`from`・`to` は `usage-reading` と同じ）と `GET /usage/series?metric=reads`。公開中の公開ノートだけを、いま付いているタグで数える。読まれた数は `note_daily_stats.first_readers` の合計と合う。
+- `usage-content`: `GET /usage/content`（`from`・`to` は `usage-reading` と同じ）と `GET /usage/series?metric=reads`。公開中の公開ノートだけを、いま付いているタグで数える。読まれた数は `note_daily_stats.first_readers` の合計と合う。 `compare=true` なら、すぐ前の同じ長さの期間の数が `previous` に付き、その期間の記録が 1 日でも足りなければ null。
 - `web-usage-notes`: 「記事」のタブから `/admin/usage/notes`。タグの表は見出しを押すとその列の多い順になる。単位を替えると「推移」の列だけが変わる。
 - `web-usage`: 管理画面の「利用状況」から `/admin/usage`。単位を替えると上の 2 つの推移だけが変わり、`‹` `›` で前後の期間、月だけ「全期間」。管理者でなければ「ページが見つかりません」。記録がまだなければ、その旨だけが出る。記録開始日に使った日数ごとの人数を確認する。日・週・月を切り替えても、登録人数・棒・表の代わりに記録開始日が出る。翌日以降は集計できた期間を示し、実測の 0 人は棒と表に残る。
 
