@@ -1,6 +1,7 @@
 import type { NoteView } from '@knowledge/core';
-import { schema } from '@knowledge/db';
+import { createDb, schema } from '@knowledge/db';
 import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { describeNoteViewRepository } from './contract.js';
 import { PostgresNoteViewRepository } from './postgres.js';
@@ -39,6 +40,40 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     await testDb.db.delete(schema.lastViewRollup);
     return { repository: new PostgresNoteViewRepository(testDb.db), recorded };
   });
+
+  it.each(['api', 'mcp'] as const)(
+    '%s で同じ日に再び読んでも、記録済みの行をロックしない',
+    async (channel) => {
+      const repository = new PostgresNoteViewRepository(testDb.db);
+      const view = {
+        noteId: crypto.randomUUID(),
+        ownerId: crypto.randomUUID(),
+        viewerId: crypto.randomUUID(),
+        tokenId: crypto.randomUUID(),
+        day: '2026-11-28',
+        channel,
+      };
+      await repository.record(view);
+      const other = createDb(testDb.url);
+      try {
+        // testDb の SQL とリポジトリは同じ1接続。再取得のトランザクションが終わる前に別の接続で試す。
+        await testDb.sql`begin`;
+        try {
+          await repository.record({ ...view, tokenId: crypto.randomUUID() });
+          const rows = await other.db
+            .select({ tokenId: schema.noteViews.tokenId, times: schema.noteViews.times })
+            .from(schema.noteViews)
+            .where(eq(schema.noteViews.noteId, view.noteId))
+            .for('update', { noWait: true });
+          expect(rows).toEqual([{ tokenId: view.tokenId, times: 1 }]);
+        } finally {
+          await testDb.sql`rollback`;
+        }
+      } finally {
+        await other.close();
+      }
+    },
+  );
 
   it('集計中にエラーが起きれば成功時の時刻を保つ', async () => {
     const repository = new PostgresNoteViewRepository(testDb.db);

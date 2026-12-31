@@ -36,21 +36,21 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
 
   async record(view: NoteView): Promise<void> {
     const { noteId, ownerId, viewerId, day, channel } = view;
-    await this.db
-      .insert(noteViews)
-      .values({
-        noteId,
-        ownerId,
-        viewerId,
-        day,
-        channel,
-        tokenId: view.channel === 'web' ? null : view.tokenId,
-      })
-      .onConflictDoUpdate({
-        target: [noteViews.noteId, noteViews.viewerId, noteViews.day, noteViews.channel],
-        set: { times: sql`${noteViews.times} + 1` },
-        setWhere: eq(noteViews.channel, 'web'),
-      });
+    const insert = this.db.insert(noteViews).values({
+      noteId,
+      ownerId,
+      viewerId,
+      day,
+      channel,
+      tokenId: view.channel === 'web' ? null : view.tokenId,
+    });
+    const target = [noteViews.noteId, noteViews.viewerId, noteViews.day, noteViews.channel];
+    // API・MCP はその日の最初の記録だけを残す。更新の WHERE で除くと、更新しない行もロックする。
+    if (channel !== 'web') {
+      await insert.onConflictDoNothing({ target });
+      return;
+    }
+    await insert.onConflictDoUpdate({ target, set: { times: sql`${noteViews.times} + 1` } });
   }
 
   async markRead(userId: string, noteId: string): Promise<void> {
