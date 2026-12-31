@@ -1528,7 +1528,7 @@ describe('PUT・DELETE /me/avatar と GET /avatars/{ユーザーID}', () => {
     });
   };
 
-  it('上げたアイコンは、ログインした人ならだれでも読める。消すと 404 に戻る', async () => {
+  it('アイコンはログインした人ならだれでも読める。置換後は古い確認では消せず、再確認して消すと 404 に戻る', async () => {
     const s = setup();
     const alice = s.user('alice');
     const aliceSession = await alice.session();
