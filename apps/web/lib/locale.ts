@@ -38,6 +38,13 @@ const chosenLocale = (cookie: string | undefined): Locale | undefined =>
 export const screenLocale = (cookie: string | undefined, acceptLanguage: string | null): Locale =>
   chosenLocale(cookie) ?? acceptedLocale(acceptLanguage ?? '') ?? 'ja';
 
+/** ブラウザーの中で決める画面の言語。画面サーバーに尋ねられないとき（画面の全体が落ちたとき）に使い、サーバーと同じ順に見る */
+export const browserLocale = (documentCookie: string, languages: readonly string[]): Locale => {
+  const prefix = `${LOCALE_COOKIE}=`;
+  const cookie = documentCookie.split('; ').find((item) => item.startsWith(prefix));
+  return screenLocale(cookie?.slice(prefix.length), languages.join(','));
+};
+
 /** Accept-Language（en-US,en;q=0.9,ja;q=0.8）のうち、出せる言語でいちばん優先の高いもの。q が同じなら先に書いたもの */
 function acceptedLocale(header: string): Locale | undefined {
   return header

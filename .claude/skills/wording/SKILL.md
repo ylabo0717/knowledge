@@ -90,6 +90,7 @@ description: 画面・メール・API のエラーの文言（日本語と英語
 ## 文言の置き方
 
 - 画面の文言は `apps/web/messages/ja.json` と `en.json` に、画面ごとの名前（`Trash.title` など）で置き、日本語を元にする。ライブラリは next-intl を使う
+- 画面全体が落ちたときの案内（`app/global-error.tsx`）だけは、どの画面でも先に読み込むので、`ErrorPage` の写し `messages/global-error.json` を使う。`ErrorPage` を変えたら写しも直す（ずれはテストが見つける）
 - 1 つの文は 1 つの文言にする。切れ端をつなぐと英語の語順にできない。件数による形の違いと文の中のリンクも、文言の中に書く
 - ブラウザーで動く部品には、その部品が使う文言だけを渡す。名前の単位で渡すので、ブラウザーで動く部品の文言は、サーバーの部品の文言と名前を分ける（`Login` と `LoginForm`）。next-intl は、何もしないとすべての文言を画面の HTML に入れる
 - どの画面でも使う文言（`Common` と、ノートの名前・日時・印の `NoteWords`）は `app/layout.tsx` がまとめて渡す。ほかの文言は、使う画面が `ClientMessages` で渡す。内側の `ClientMessages` は外側の文言に足す

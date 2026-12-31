@@ -1,0 +1,16 @@
+{
+  "ja": {
+    "title": "ページを表示できませんでした",
+    "description": "一時的な問題かもしれません。少し待ってから、再読み込みしてください。",
+    "reload": "再読み込み",
+    "home": "トップへ",
+    "contact": "お問い合わせの際は、番号 {digest} をお伝えください。"
+  },
+  "en": {
+    "title": "Couldn't show the page",
+    "description": "This may be temporary. Wait a moment, then reload.",
+    "reload": "Reload",
+    "home": "Go to home",
+    "contact": "If you contact support, include this number: {digest}."
+  }
+}
