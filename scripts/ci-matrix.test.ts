@@ -221,11 +221,7 @@ describe('CI が 5 分を超えたときの警告', () => {
       { ...job('check', total, total, 0), conclusion: null, completed_at: null },
     ];
     const gh = `gh() {
-      case "$2" in
-        repos/o/r/actions/runs/7) jq -r "$4" <<< "$RUN";;
-        "repos/o/r/actions/runs/7/jobs?per_page=100") echo "$JOBS";;
-        *) return 1;;
-      esac
+      [[ "$2" == "repos/o/r/actions/runs/7/jobs?per_page=100" ]] && echo "$JOBS"
     }`;
     const { status, stdout, stderr } = spawnSync('bash', ['-c', `${gh}\n${slow.run}`], {
       encoding: 'utf8',
@@ -233,7 +229,6 @@ describe('CI が 5 分を超えたときの警告', () => {
         PATH: process.env.PATH,
         REPO: 'o/r',
         RUN_ID: '7',
-        RUN: JSON.stringify({ run_started_at: at(0) }),
         JOBS: JSON.stringify({ jobs }),
       },
     });

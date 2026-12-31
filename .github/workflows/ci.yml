@@ -362,13 +362,12 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          started=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .run_started_at)
           # shellcheck disable=SC2016 # $ で始まるのは jq の変数
-          gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" | jq -r --arg started "$started" '
+          gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" | jq -r '
             def time: "\(. / 60 | floor) 分 \(. % 60) 秒";
             def seconds($from; $to): ($to | fromdate) - ($from | fromdate);
             # 走っている途中なのは、最後に始まるこのジョブだけ
-            seconds($started; [.jobs[] | .completed_at // .started_at] | max) as $total
+            seconds([.jobs[].created_at] | min; [.jobs[] | .completed_at // .started_at] | max) as $total
             | [.jobs[] | select(.conclusion == "success")] | sort_by(.completed_at) | reverse
             | map("\(.name): 実行 \(seconds(.started_at; .completed_at) | time)・空き待ち \(seconds(.created_at; .started_at) | time)")
             | if $total > 300 then
