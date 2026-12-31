@@ -1,14 +1,36 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import type { NoteForUpdate, NoteRepository } from '../ports/index.js';
+import type { NoteForUpdate, NoteRepository, NoteUpdate } from '../ports/index.js';
 import { restoreRevision } from './notes.js';
 
 const at = new Date('2026-12-31T00:00:00Z');
+type NoteContent = Pick<
+  NoteUpdate,
+  'title' | 'tags' | 'emoji' | 'aiGenerated' | 'body' | 'relations'
+>;
+/** 戻す版の内容 */
+const target = {
+  title: '原稿',
+  tags: ['下書き'],
+  emoji: '📘',
+  aiGenerated: true,
+  body: '初版',
+  relations: [
+    {
+      id: 'r-1',
+      kind: 'supplements',
+      condition: null,
+      source: { heading: null, evidence: '初版' },
+      target: { noteId: 'm', revision: 1, heading: null, evidence: '本編' },
+    },
+  ],
+} satisfies NoteContent;
+
 oracleProperty({
   id: 'revision-restore-confirmed',
   owns: ['src/usecases/notes.ts#restoreRevision', 'src/usecases/notes.ts#overwriteDraft'],
   law: {
     statement:
-      '確認した後の保存を古い版で上書きしない。同じ内容に戻っても再確認する。確認し直せば復元できる。',
+      '確認した後の保存を古い版で上書きしない。同じ内容に戻っても再確認する。確認し直せば、その版の内容をすべて復元できる。',
     authority: 'Issue #484',
     limits:
       '同時刻の保存を0〜2回挟み、同じ本文と違う本文を調べる。編集権限と版の内訳はAPIと実DBで検査する。',
@@ -22,20 +44,20 @@ oracleProperty({
       ? ['conflict', false, saves + 1]
       : same
         ? ['unchanged', false]
-        : ['restored', true],
+        : ['restored', target],
   driver: async ({ saves, same, reviewed }, observe) => {
-    const target = {
-      title: '原稿',
-      tags: [],
-      emoji: null,
-      aiGenerated: false,
-      body: '初版',
-      relations: [],
-    };
     const version = 1 + saves;
     const current = {
-      ...target,
-      body: same ? target.body : '書きかけ',
+      ...(same
+        ? target
+        : {
+            title: '',
+            tags: [],
+            emoji: null,
+            aiGenerated: false,
+            body: '書きかけ',
+            relations: [],
+          }),
       version,
       ownerId: 'owner',
       visibility: 'public',
@@ -50,7 +72,7 @@ oracleProperty({
       sharedRevision: null,
       lastFeedAt: null,
     } satisfies NoteForUpdate;
-    let written = false;
+    let written: false | NoteContent = false;
     const notes = {
       findRevision: async () => ({
         ...target,
@@ -66,7 +88,10 @@ oracleProperty({
       }),
       update: async (_id, decide) => {
         const decision = decide(current);
-        written = decision.kind === 'write';
+        if (decision.kind === 'write') {
+          const { title, tags, emoji, aiGenerated, body, relations } = decision.update;
+          written = { title, tags, emoji, aiGenerated, body, relations };
+        }
         return {
           decision,
           draft: {
@@ -109,7 +134,7 @@ oracleProperty({
       name: '別の画面で保存した後に復元する',
       history: { enumerated: '1/false/false' },
       law: '結果と書き込み',
-      corrupt: () => [{ checkpoint: '復元', value: ['restored', true] }],
+      corrupt: () => [{ checkpoint: '復元', value: ['restored', target] }],
     },
   ],
 });

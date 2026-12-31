@@ -72,8 +72,8 @@ interface Input {
   who: keyof typeof viewers;
   add: Add[];
   remove: string[];
-  /** 送ったバージョン番号が、いまの下書きと同じか */
-  version: 'いま' | '前';
+  /** 送ったバージョン番号。いまの下書きと同じか、前のものか、下書きを読んだあとの保存で、いまの下書きと同じになったものか */
+  version: 'いま' | '前' | '読んだあとに進んだ';
   /** 起点の本文を変換しきれるか */
   renders: boolean;
   /** はじめから付いている数。ふだんは EXISTING だけで、上限の境目では足す */
@@ -95,7 +95,7 @@ const histories: Input[] = [
     ),
   ),
   ...(['持ち主', 'AI', 'ほかの人'] as const).flatMap((who) =>
-    (['いま', '前'] as const).flatMap((version) =>
+    (['いま', '前', '読んだあとに進んだ'] as const).flatMap((version) =>
       [true, false].map((renders) => ({
         ...base,
         who,
@@ -168,7 +168,7 @@ const shownOf = (ids: string[]) =>
 function expected(input: Input) {
   const { who, add, remove, version, renders, filled } = input;
   if (who === 'ほかの人') return { kind: 'not_found', written: null };
-  if (version === '前') return { kind: 'conflict', written: null };
+  if (version !== 'いま') return { kind: 'conflict', written: null };
   if (!renders) return { kind: 'too_complex', written: null };
   const kept = existing(input)
     .map(({ id }) => id)
@@ -189,7 +189,10 @@ function expected(input: Input) {
     kind: 'updated',
     written: all,
     shown: shownOf(all),
-    evidence: add.map(() => '相手の文'),
+    added: add.map((name) => {
+      const { kind, condition, source, target } = toAdd(name);
+      return { kind, condition, source, target: { ...target, evidence: '相手の文' } };
+    }),
   };
 }
 
@@ -236,7 +239,10 @@ oracleProperty({
       clock: { now: () => at },
       markdown: { render: async () => (input.renders ? { headings } : null) },
       notes: {
-        findDraft: async () => draft(),
+        findDraft: async () => ({
+          ...draft(),
+          version: input.version === '読んだあとに進んだ' ? 4 : 5,
+        }),
         findSummaries: async (ids: string[]) =>
           published.filter(({ id }) => ids.includes(id)).map(({ id }) => summary(id)),
         findPublishedBodies: async (ids: string[]) =>
@@ -267,7 +273,7 @@ oracleProperty({
     try {
       const viewer = viewers[input.who];
       const change = { add: input.add.map(toAdd), remove: input.remove };
-      const version = input.version === 'いま' ? 5 : 4;
+      const version = input.version === '前' ? 4 : 5;
       const result = await changeRelations(deps, viewer, '起点', version, change);
       observe('結果', {
         kind: result.kind,
@@ -275,9 +281,9 @@ oracleProperty({
         ...(result.kind === 'refused' && { problems: result.problems }),
         ...(result.kind === 'updated' && {
           shown: ids(result.relations),
-          evidence: relations
+          added: relations
             .slice(relations.length - input.add.length)
-            .map((r) => r.target.evidence),
+            .map(({ id: _, ...added }) => added),
         }),
       });
       const read = await getDraftRelations(deps, viewer, '起点');
