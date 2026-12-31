@@ -39,7 +39,8 @@ export const press =
  * アイコンで始まるボタンは左の余白を詰める（左右を同じにすると、アイコンが丸い端の中心より内側に入り、中身が右に寄って見える）。
  * 値だけを変数で替えるのは、狭い画面でアイコンだけにする p-0 などが負けないようにするため。
  * :first-child は要素でない文字を数えないので、アイコンを後ろに置くときは、文字を span で包む。
- * 狭い画面で名前を読み上げだけにするボタンは、その幅だけ右の余白も同じ値に詰める（max-sm:pr-2.5 など）
+ * 狭い画面で名前を読み上げだけにするボタンは、その幅だけ反対側の余白も同じ値に詰める（max-sm:pr-2.5。アイコンが後ろなら max-sm:px-2.5）。
+ * 逆に先頭のアイコンを隠すボタンは、その幅だけ左の余白を右と同じ値に戻す（max-sm:pl-3.5。隠したアイコンにも :has は当たる）
  */
 export function buttonClass(tone: ButtonTone = 'default', size: ButtonSize = 'default'): string {
   return `box-border inline-flex max-w-full cursor-pointer select-none items-center justify-center gap-1.5 rounded-full border-[1.5px] text-center font-bold leading-tight wrap-break-word data-disabled:cursor-default data-disabled:opacity-60 ${press} ${tones[tone]} ${sizes[size]}`;
