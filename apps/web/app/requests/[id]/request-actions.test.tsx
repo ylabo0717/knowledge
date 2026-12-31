@@ -152,7 +152,7 @@ it.each(['admin.webhooks.create', 'admin.webhooks.rotateSecret'] as const)(
     const error = { code: 'INTERNAL_SERVER_ERROR', message: '' };
     for (const result of [{ state: 'unknown' as const }, { state: 'failed' as const, error }]) {
       await render({ ...pending, operation, ...result }, null);
-      expect(status()).toContain('「Webhook」に送り先があれば、「署名の値を交換」を押して');
+      expect(status()).toContain('「Webhook」にこの送り先があれば、「署名の値を交換」を押して');
       expect(status()).not.toContain('もう表示できません');
     }
   },
