@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { Button } from '../components/ui/button';
 import { HomeIcon } from '../components/ui/icons';
+import { errorDigest } from '../lib/error-digest';
 import { PageHeader } from './page-header';
 import { actions, hint, linkButton } from './styles';
 import { StumbleUsage } from './usage-recorders';
@@ -14,7 +15,7 @@ import { StumbleUsage } from './usage-recorders';
  */
 export default function ErrorPage({ error, retry }: { error: unknown; retry: () => void }) {
   const t = useTranslations('ErrorPage');
-  const digest = error instanceof Error && 'digest' in error ? String(error.digest) : undefined;
+  const digest = errorDigest(error);
   return (
     <main>
       <StumbleUsage code="PAGE_ERROR" />

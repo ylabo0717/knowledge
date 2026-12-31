@@ -32,7 +32,7 @@ const histories = cookies.flatMap((cookie) =>
 
 oracleProperty({
   id: 'browser-locale',
-  owns: ['lib/locale.ts#browserLocale'],
+  owns: ['lib/locale.ts#browserLocale', 'lib/cookie-value.ts#cookieValue'],
   law: {
     statement:
       'ブラウザーの中で決める画面の言語は、選んだ言語、ブラウザーの言語のうち先にある出せるもの、日本語の順になる。',

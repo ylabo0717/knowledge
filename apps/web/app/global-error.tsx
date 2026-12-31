@@ -8,6 +8,7 @@ import { HomeIcon } from '../components/ui/icons';
 import { browserLocale } from '../lib/locale';
 import messages from '../messages/global-error.json';
 import './globals.css';
+import { errorDigest } from '../lib/error-digest';
 import { PageHeader } from './page-header';
 import { actions, hint, linkButton } from './styles';
 import { StumbleUsage } from './usage-recorders';
@@ -31,9 +32,7 @@ export default function GlobalError({ error }: { error: unknown }) {
     <html lang={locale}>
       <body>
         <NextIntlClientProvider locale={locale} messages={{ ErrorPage: messages[locale] }}>
-          <Guide
-            digest={error instanceof Error && 'digest' in error ? String(error.digest) : undefined}
-          />
+          <Guide digest={errorDigest(error)} />
         </NextIntlClientProvider>
       </body>
     </html>
