@@ -20,6 +20,7 @@ AI エージェントは `/mcp` に Bearer トークンでつなぎ、ツール�
 - `mcp-download`: `create_download_url` に、添付ファイルの `url`・`pdfUrl`・`coverUrl`、`/api/v1/notes/{id}.md`、`/avatars/{userId}` のどれかを `path` で渡すと、認証のヘッダーなしで 10 分だけ開ける `url` が返る（`POST /download-urls` と同じ。[attachments.md](./attachments.md) の `attachments-download-url`）。大きなファイルや全文を、AI の文脈に入れずに手元へ保存するのに使う。`get_attachment_details`（`GET /attachments/{id}`）で大きさ・ページ数・`pdfUrl`・`coverUrl` が分かる。`preview_markdown`（`POST /preview`）は公開したときと同じ HTML を返し、何も保存しない。
 - `mcp-errors`: 引数の形の誤りは `isError: true` と平文の `Input validation error: ...`（手続きは呼ばない）。手続きのエラーは `isError: true` と、本文の JSON の `code`・`message`・`data`。古い `version` なら `CONFLICT` と `data.current`、スコープが足りなければ `FORBIDDEN`。
 - `mcp-plugin`: `plugins/knowledge` のプラグインを入れると、URL とトークンの設定だけで `/mcp` につながり、Skill の `search` と `write` が入る。`write` の `inline-html.mjs` でまとめた HTML は、ノートの枠の中で画像・CSS・スクリプトが動く。
+- `mcp-call-log`: `tools/call` のたびに、`.verify/run/api.log` に `api.mcp` の 1 行（`tool`・`outcome`・`ms`・`bytes`）が増え、同じ要求の行と `requestId` がそろう。失敗しても HTTP は 200 なので、結果は `outcome` で見る（途中で切ると `CANCELLED`、ない名前のツールは `unknown`）。引数と本文は残さない。
 
 ## How to get to it (user POV)
 
