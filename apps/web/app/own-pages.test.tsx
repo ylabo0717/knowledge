@@ -146,7 +146,7 @@ it('担当する4件のうち引き継ぎ3件と現在全員に公開してい�
   });
   const html = await htmlOf(<MyPage />);
   expect(html).toContain('2026/11/26 0:20 JST');
-  expect(html).toContain('自分が作成 1 件、引き継ぎ 3 件。現在、全員に公開中 3 件。');
+  expect(html).toContain('自分で作成 1 件、引き継ぎ 3 件。いま全員に公開中 3 件。');
 });
 
 it('ノートごとの集計に、読者数と閲覧回数を並べる。集計待ちなら、どちらも 0 とは書かない', async () => {
@@ -166,7 +166,9 @@ it('ノートごとの集計に、読者数と閲覧回数を並べる。集計�
   });
   const html = await htmlOf(<MyPage />);
   const rows = (html.split('id="note-insights"')[1]?.match(/<tr>.*?<\/tr>/gs) ?? []).map((row) =>
-    [...row.matchAll(/<t[hd][^>]*>(.*?)<\/t[hd]>/gs)].slice(1, 3).map(([, cell]) => cell),
+    [...row.matchAll(/<t[hd][^>]*>(.*?)<\/t[hd]>/gs)]
+      .slice(1, 3)
+      .map(([, cell]) => cell?.replaceAll(/<[^>]*>/g, '')),
   );
   expect(rows).toEqual([
     ['読者数', '閲覧回数'],

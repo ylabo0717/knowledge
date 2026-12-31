@@ -78,8 +78,8 @@ async function Review({ params }: { params: Params }) {
               <SummaryTile key={tile.label} {...tile} />
             ))}
           </dl>
-          {review.notes.length > 0 && (
-            <p className="text-meta">
+          {review.inheritedCount > 0 && (
+            <p className="text-meta text-muted">
               {tMyPage('ownership', {
                 created: review.notes.length - review.inheritedCount,
                 inherited: review.inheritedCount,
@@ -87,8 +87,10 @@ async function Review({ params }: { params: Params }) {
               })}
             </p>
           )}
-          <p className="text-meta text-muted">{tMyPage('attribution')}</p>
-          <Counting>{t('guide')}</Counting>
+          <Counting>
+            {t('guide')}
+            {tMyPage('attribution')}
+          </Counting>
         </section>
       )}
       {review.topNotes.length > 0 && (

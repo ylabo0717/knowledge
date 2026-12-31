@@ -26,6 +26,7 @@ import { headingTitle } from '../../lib/page-title';
 import { announcedYear, writtenYears, yearReviewPath } from '../../lib/year-review';
 import { EmptyState } from '../empty-state';
 import { ScrollArea } from '../scroll-area';
+import { ItemName } from '../settings/item-name';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
 import {
   actionLink,
@@ -37,11 +38,9 @@ import {
   rowHeader,
   table,
 } from '../styles';
-import { SummaryTile } from '../summary-tile';
 import { UserAvatar } from '../user-avatar';
 import { ContributionGraph } from './contribution-graph';
-import { Counting } from './counting';
-import { DownloadNotes } from './download-notes';
+import { MonthBars } from './month-bars';
 import { OwnNoteTitle } from './own-note-title';
 import { RankedTable } from './ranked-table';
 import { RollupNotice } from './rollup-notice';
@@ -49,7 +48,7 @@ import { RollupNotice } from './rollup-notice';
 export const generateMetadata = headingTitle('MyPage');
 
 /**
- * マイページ。自分の名前とアイコン、（12 月と 1 月だけ）年間ふりかえりへのリンク、今月の数、草と年ごとのふりかえりへのリンク、月ごとの読者数と AI 参照回数、公開したノートごとの数を出す。
+ * マイページ。自分の名前とアイコン、（12 月と 1 月だけ）年間ふりかえりへのリンク、今月の読者数と 12 か月の棒、公開したノートごとの数、草と年ごとのふりかえりへのリンクを出す。
  * 中身は GET /me/insights で、本人の数字だけ。誰が読んだかは出さない。表示名などを変えるのは設定の画面（/settings）。ログインが要る
  */
 export default function MyPage() {
@@ -87,9 +86,6 @@ async function Profile() {
           <NotebookIcon />
           {t('ownNotes')}
         </Link>
-        <ClientMessages names={['DownloadNotes', 'OwnNotes']}>
-          <DownloadNotes key={me.id} />
-        </ClientMessages>
         <Link href="/settings" className={linkButton('default', 'small')}>
           <SettingsIcon />
           {t('settings')}
@@ -123,6 +119,7 @@ async function Insights() {
     locale,
   );
   const summary = insightSummary(insights);
+  const months = monthRows(insights.months, tMonth, locale);
   const reviewYear = announcedYear(insights.contributionPeriod.to);
   // 上で知らせている年は、草の下の並びにくり返さない
   const years = writtenYears(insights.notes).filter((year) => Number(year) !== reviewYear);
@@ -141,25 +138,82 @@ async function Insights() {
         <h2 id="summary" className="sr-only">
           {t('summary')}
         </h2>
-        <dl className="m-0 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <SummaryTile label={t('readersThisMonth')} value={summary.readersThisMonth} />
-          <SummaryTile label={t('aiThisMonth')} value={summary.aiReferencesThisMonth} />
-          <SummaryTile label={t('published')} value={summary.notes} />
-          <SummaryTile label={t('likes')} value={summary.likes} />
+        <div className="grid items-end gap-x-10 gap-y-6 sm:grid-cols-[auto_minmax(0,1fr)]">
+          <div>
+            <ItemName label={t('readersThisMonth')} help={t('monthsGuide')}>
+              <span className="text-meta text-muted">{t('readersThisMonth')}</span>
+            </ItemName>
+            <p className="m-0 font-bold">
+              {t.rich('readerCount', {
+                count: summary.readersThisMonth,
+                n: (number) => (
+                  <span className="mr-1 text-display leading-tight tabular-nums">{number}</span>
+                ),
+              })}
+            </p>
+          </div>
+          {insights.months.some(({ readers }) => readers > 0) && <MonthBars rows={months} />}
+        </div>
+        <dl className="m-0 mt-6 flex flex-wrap gap-x-10 gap-y-3 border-border border-t pt-5">
+          <Figure
+            label={t('published')}
+            help={`${t('publishedGuide')}${t('attribution')}`}
+            value={summary.notes}
+          />
+          <Figure label={t('likes')} value={summary.likes} />
+          <Figure label={t('aiThisMonth')} value={summary.aiReferencesThisMonth} />
         </dl>
-        <p className="text-meta">
-          {t('ownership', {
-            created: insights.notes.length - insights.inheritedCount,
-            inherited: insights.inheritedCount,
-            open: insights.notes.filter((n) => n.visibility === 'public').length,
-          })}
-        </p>
-        <p className="text-meta text-muted">{t('attribution')}</p>
+        {insights.inheritedCount > 0 && (
+          <p className="mt-3 mb-0 text-meta text-muted">
+            {t('ownership', {
+              created: insights.notes.length - insights.inheritedCount,
+              inherited: insights.inheritedCount,
+              open: insights.notes.filter((n) => n.visibility === 'public').length,
+            })}
+          </p>
+        )}
+        {insights.months.some((m) => m.readers > 0 || m.aiReferences > 0) && (
+          <details className="mt-4">
+            <summary>{t('monthsAsTable')}</summary>
+            <MonthTable rows={months} />
+          </details>
+        )}
+      </section>
+      <section aria-labelledby="note-insights">
+        <div className="mt-10 mb-3">
+          <ItemName label={t('byNote')} help={t('byNoteGuide')}>
+            <h2 id="note-insights" className="m-0">
+              {t('byNote')}
+            </h2>
+          </ItemName>
+        </div>
+        {insights.notes.length === 0 ? (
+          <EmptyState
+            icon={<NotebookIcon />}
+            action={{ href: '/notes/new', icon: <PenIcon />, label: t('write') }}
+          >
+            {t('none')}
+          </EmptyState>
+        ) : (
+          <ClientMessages names={['RankedTable']}>
+            <NoteTable notes={insights.notes} />
+            {/* API の更新前に届いた応答にも時刻はない。 */}
+            <RollupNotice
+              startedAt={insights.rollupStartedAt ?? null}
+              pending={insights.notes.some((note) => note.readersPending)}
+            />
+          </ClientMessages>
+        )}
       </section>
       <section aria-labelledby="contributions">
-        <h2 id="contributions">{t('activity')}</h2>
+        <div className="mt-10 mb-3">
+          <ItemName label={t('activity')} help={t('activityGuide')}>
+            <h2 id="contributions" className="m-0">
+              {t('activity')}
+            </h2>
+          </ItemName>
+        </div>
         <ContributionGraph graph={graph} />
-        <Counting>{t('activityGuide')}</Counting>
         {years.length > 0 && (
           <p className="mt-3 mb-0 flex flex-wrap items-center gap-x-4 text-meta">
             <span className="text-muted">{t('yearReviews')}</span>
@@ -176,29 +230,21 @@ async function Insights() {
           </p>
         )}
       </section>
-      <section aria-labelledby="months">
-        <h2 id="months">{t('months')}</h2>
-        <MonthTable rows={monthRows(insights.months, tMonth, locale)} />
-        <Counting>{t('monthsGuide')}</Counting>
-      </section>
-      <section aria-labelledby="note-insights">
-        <h2 id="note-insights">{t('byNote')}</h2>
-        {insights.notes.length === 0 ? (
-          <EmptyState
-            icon={<NotebookIcon />}
-            action={{ href: '/notes/new', icon: <PenIcon />, label: t('write') }}
-          >
-            {t('none')}
-          </EmptyState>
-        ) : (
-          <ClientMessages names={['RankedTable']}>
-            {/* API の更新前に届いた応答にも時刻はない。 */}
-            <RollupNotice startedAt={insights.rollupStartedAt ?? null} />
-            <NoteTable notes={insights.notes} />
-          </ClientMessages>
-        )}
-      </section>
     </>
+  );
+}
+
+/** 1 行に並べる、今月の読者数より小さく見せる数 */
+function Figure({ label, help, value }: { label: string; help?: string; value: number }) {
+  return (
+    <div className="flex items-center gap-2">
+      <dt>
+        <ItemName label={label} help={help}>
+          <span className="text-meta text-muted">{label}</span>
+        </ItemName>
+      </dt>
+      <dd className="m-0 font-bold text-lead tabular-nums">{formatCount(value)}</dd>
+    </div>
   );
 }
 
@@ -292,7 +338,6 @@ function NoteTable({ notes }: { notes: MyInsights['notes'] }) {
         top={<NoteRows notes={top} />}
         rest={rest.length === 0 ? null : { count: rest.length, rows: <NoteRows notes={rest} /> }}
       />
-      <Counting>{t('byNoteGuide')}</Counting>
     </>
   );
 }
@@ -301,15 +346,24 @@ function NoteRows({ notes }: { notes: MyInsights['notes'] }) {
   const t = useTranslations('MyPage');
   return notes.map((note) => (
     <tr key={note.id}>
-      <th scope="row" className={`${rowHeader} sticky left-0 max-w-[11em] bg-bg font-normal`}>
+      <th
+        scope="row"
+        className={`${rowHeader} sticky left-0 w-full min-w-[11em] bg-bg font-normal`}
+      >
         <OwnNoteTitle note={note} />
       </th>
       <td className={numberCell}>
-        {note.readersPending ? t('pending') : formatCount(note.readers)}
+        {note.readersPending ? t('pending') : <Count value={note.readers} />}
       </td>
-      <td className={numberCell}>{note.readersPending ? t('pending') : formatCount(note.views)}</td>
-      <td className={numberCell}>{formatCount(note.aiReferences)}</td>
-      <td className={numberCell}>{formatCount(note.likeCount)}</td>
+      <td className={numberCell}>
+        {note.readersPending ? t('pending') : <Count value={note.views} />}
+      </td>
+      <td className={numberCell}>
+        <Count value={note.aiReferences} />
+      </td>
+      <td className={numberCell}>
+        <Count value={note.likeCount} />
+      </td>
       <td className={numberCell}>
         {note.commentCount > 0 ? (
           <Link
@@ -323,10 +377,17 @@ function NoteRows({ notes }: { notes: MyInsights['notes'] }) {
             {formatCount(note.commentCount)}
           </Link>
         ) : (
-          0
+          <Count value={0} />
         )}
       </td>
-      <td className={numberCell}>{formatCount(note.backlinks)}</td>
+      <td className={numberCell}>
+        <Count value={note.backlinks} />
+      </td>
     </tr>
   ));
+}
+
+/** 0 は薄くし、反応のあった数を目に入りやすくする */
+function Count({ value }: { value: number }) {
+  return <span className={value === 0 ? 'text-muted' : 'font-bold'}>{formatCount(value)}</span>;
 }

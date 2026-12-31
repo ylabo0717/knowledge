@@ -43,7 +43,7 @@ After 30 days in the trash, the site permanently deletes the note.
 
 ## Download your notes
 
-On My page, select **Download my notes**. Choose **All my notes** or **Select notes**, check the notes you want, then select **Download**.
+In Settings, select **Download my notes**. Choose **All my notes** or **Select notes**, check the notes you want, then select **Download**.
 
 Filter by title and body, tag, or publication status. Changing filters keeps your selection. You can uncheck selected notes even when they are outside the current list.
 
