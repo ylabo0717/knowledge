@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Button } from '../../../components/ui/button';
-import { RefreshIcon } from '../../../components/ui/icons';
 import { browserApi } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { useFocusWhenGone } from '../../../lib/use-focus-when-gone';
@@ -60,7 +59,6 @@ export function RetryButton({
         aria-label={t('label', { label })}
         data-agent-confirm={t('confirm', { label })}
       >
-        <RefreshIcon />
         {t('retry')}
       </Button>
       {error && <RowFailure>{error}</RowFailure>}

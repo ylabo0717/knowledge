@@ -3,7 +3,6 @@
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Button } from '../../components/ui/button';
-import { CheckIcon } from '../../components/ui/icons';
 import type { AdminUser } from '../../lib/api';
 import { browserApi } from '../../lib/api';
 import { RowFailure } from '../failure-message';
@@ -30,7 +29,6 @@ export function ApproveButton({ user, headingId }: { user: AdminUser; headingId:
         aria-label={t('label', { displayName: user.displayName, handle: user.handle })}
         data-agent-confirm={t('confirm', { displayName: user.displayName, handle: user.handle })}
       >
-        <CheckIcon />
         {t('approve')}
       </Button>
       {error && <RowFailure>{error}</RowFailure>}

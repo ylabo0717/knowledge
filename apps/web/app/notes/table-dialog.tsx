@@ -23,9 +23,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ArrowUpIcon,
-  CheckIcon,
   TrashIcon,
-  XIcon,
 } from '../../components/ui/icons';
 import { Toggle } from '../../components/ui/toggle';
 import { inConversion } from '../../lib/ime';
@@ -282,13 +280,9 @@ export function TableDialog({
         </div>
         <div className={`${actions} items-center`}>
           <Button tone="primary" disabled={!changed} onClick={() => setError(onSave(markdown))}>
-            <CheckIcon />
             {t('apply')}
           </Button>
-          <Button onClick={close}>
-            <XIcon />
-            {t('cancel')}
-          </Button>
+          <Button onClick={close}>{t('cancel')}</Button>
           {error && (
             <span role="alert" className="text-danger">
               {error}

@@ -12,7 +12,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '../../../components/ui/alert-dialog';
-import { TrashIcon, XIcon } from '../../../components/ui/icons';
+import { TrashIcon } from '../../../components/ui/icons';
 import { browserApi, type Webhook } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { useFocusWhenGone } from '../../../lib/use-focus-when-gone';
@@ -60,10 +60,7 @@ export function DeleteWebhookButton({
             <span className="wrap-anywhere">{t('description', { url })}</span>
           </AlertDialogDescription>
           <div className={actions}>
-            <AlertDialogClose>
-              <XIcon />
-              {t('cancel')}
-            </AlertDialogClose>
+            <AlertDialogClose>{t('cancel')}</AlertDialogClose>
             <AlertDialogClose
               value="confirm"
               tone="danger"

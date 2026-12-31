@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '../../../components/ui/dialog';
-import { BookOpenIcon, CheckIcon, PlusIcon, XIcon } from '../../../components/ui/icons';
+import { BookOpenIcon, CheckIcon, PlusIcon } from '../../../components/ui/icons';
 import { Toggle } from '../../../components/ui/toggle';
 import { type BookSummary, browserApi } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
@@ -109,10 +109,7 @@ export function AddToBook({
               <PlusIcon />
               {t('create')}
             </Link>
-            <DialogClose>
-              <XIcon />
-              {t('close')}
-            </DialogClose>
+            <DialogClose>{t('close')}</DialogClose>
           </div>
         </DialogContent>
       </Dialog>

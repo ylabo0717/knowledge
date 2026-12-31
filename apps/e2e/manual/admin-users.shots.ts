@@ -2,11 +2,12 @@ import ja from '../../web/messages/ja.json' with { type: 'json' };
 import { call } from '../tests/awkward-data.ts';
 import { requestCode } from '../tests/people.ts';
 import { newcomer } from './samples.ts';
+import { signIn } from './setup.ts';
 import { shots } from './shots.ts';
 
 shots(
   'admin-users',
-  async ({ browser, page, main, t, sample, confirm, shoot }) => {
+  async ({ browser, page, writer, main, t, sample, confirm, shoot }) => {
     /** ログインの設定の、初めての人の扱いを変える */
     const requireApproval = async (required: boolean) => {
       const base = await call<{ emailDomains: string[] }>(page, 'GET', '/admin/settings/login');
@@ -44,6 +45,26 @@ shots(
       ]);
     } finally {
       await requireApproval(false);
+    }
+
+    // 引き継ぐボタンは、無効にした人の行にだけ出る
+    const { writer: leaving } = sample;
+    const { id } = await call<{ id: string }>(writer, 'GET', '/me');
+    await call(page, 'POST', `/admin/users/${id}/disable`, { data: {} });
+    try {
+      await page.goto(`/admin?q=${encodeURIComponent(leaving.address)}`);
+      await main.getByText(t.TransferNotes.open, { exact: true }).click();
+      const dialog = page.getByRole('dialog');
+      const items = dialog.getByRole('group', { name: t.TransferNotes.items });
+      await items.getByRole('checkbox', { name: sample.notes[0]?.title }).check();
+      await shoot('transfer', dialog, [
+        items,
+        dialog.getByPlaceholder(t.TransferNotes.placeholder),
+      ]);
+    } finally {
+      await call(page, 'POST', `/admin/users/${id}/enable`, { data: {} });
+      // 無効にするとログアウトするので、片付けとあとの撮影のためにログインし直す
+      await signIn(writer, leaving.address);
     }
   },
   'admin',

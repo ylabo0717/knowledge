@@ -3,7 +3,6 @@
 import { useTranslations } from 'next-intl';
 import { useSyncExternalStore } from 'react';
 import { Button } from '../../components/ui/button';
-import { CheckIcon } from '../../components/ui/icons';
 import type { ShownNotifications } from '../../lib/api';
 import { unseenNotifications } from '../../lib/unseen-notifications';
 import { useFocusWhenGone } from '../../lib/use-focus-when-gone';
@@ -38,7 +37,6 @@ function ReadAll({ shown, headingId }: Props) {
   return (
     <div className="grid justify-items-end gap-1">
       <Button size="small" onClick={() => readAll(shown)}>
-        <CheckIcon />
         {t('readAll')}
       </Button>
       {error && <Failure className="m-0">{error}</Failure>}

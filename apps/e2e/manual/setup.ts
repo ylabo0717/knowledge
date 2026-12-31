@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, type FullConfig } from '@playwright/test';
+import { chromium, type FullConfig, type Page } from '@playwright/test';
 import { call } from '../tests/awkward-data.ts';
 import { requestCode, waitForButtonsIn } from '../tests/people.ts';
 import { samples } from './samples.ts';
@@ -19,6 +19,14 @@ interface LoginSettings {
 /** ログインしたあとの Cookie を置くファイル。置き場所は、撮影のプロセスに環境変数で伝える */
 export const sessionFile = (address: string) =>
   join(process.env.MANUAL_SESSIONS ?? '', `${address}.json`);
+
+/** コードでログインし、前のセッションは消えるので、あとの撮影には新しい Cookie を渡す */
+export async function signIn(page: Page, address: string, path = '/login') {
+  await page.goto(path);
+  await (await requestCode(page, address))();
+  await page.waitForURL((url) => url.pathname !== '/login');
+  await page.context().storageState({ path: sessionFile(address) });
+}
 
 /**
  * メールとログインを、撮る前に管理画面と同じ API で設定する。環境変数で決めてあると、設定の画面に入力欄が出ず、撮れない。
@@ -76,9 +84,7 @@ export default async function setup({ projects: [project] }: FullConfig) {
     await Promise.all(
       people.map(async ({ name, address }) => {
         const person = await browser.newPage({ baseURL, locale });
-        await person.goto('/login');
-        await (await requestCode(person, address))();
-        await person.waitForURL((url) => url.pathname !== '/login');
+        await signIn(person, address);
         await call(person, 'PATCH', '/me', {
           data: {
             baseDisplayName: (await call<{ displayName: string }>(person, 'GET', '/me'))
@@ -86,7 +92,6 @@ export default async function setup({ projects: [project] }: FullConfig) {
             displayName: name,
           },
         });
-        await person.context().storageState({ path: sessionFile(address) });
       }),
     );
   } finally {

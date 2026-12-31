@@ -5,7 +5,6 @@ import { isDefinedError, safe } from '@orpc/client';
 import { useTranslations } from 'next-intl';
 import { type MouseEvent as ReactMouseEvent, useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
-import { RefreshIcon, XIcon } from '../../../components/ui/icons';
 import {
   Popover,
   PopoverClose,
@@ -105,10 +104,7 @@ export function Connections({ id, revision }: { id: string; revision: number }) 
             }}
           />
           <div>
-            <PopoverClose>
-              <XIcon />
-              {t('close')}
-            </PopoverClose>
+            <PopoverClose>{t('close')}</PopoverClose>
           </div>
         </PopoverContent>
       )}
@@ -170,7 +166,6 @@ function Found({
       <div role="alert" className="grid justify-items-start gap-2">
         <p className="m-0">{t('republished')}</p>
         <Button size="small" onClick={() => window.location.reload()}>
-          <RefreshIcon />
           {t('reload')}
         </Button>
       </div>

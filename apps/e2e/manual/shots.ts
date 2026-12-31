@@ -4,9 +4,9 @@ import sharp from 'sharp';
 import en from '../../web/messages/en.json' with { type: 'json' };
 import ja from '../../web/messages/ja.json' with { type: 'json' };
 import { call, published, trashDraft } from '../tests/awkward-data.ts';
-import { test as base, chooseLocale, requestCode } from '../tests/people.ts';
+import { test as base, chooseLocale } from '../tests/people.ts';
 import { samples } from './samples.ts';
-import { sessionFile } from './setup.ts';
+import { sessionFile, signIn } from './setup.ts';
 
 /** 画面の文言。ボタンを名前で探すのに使い、文言を変えても撮り直せるようにする */
 const words = { ja, en };
@@ -123,12 +123,8 @@ export function shots(
             // requestCode は日本語の画面で、日本語のメールからコードを読む。
             await call(page, 'PATCH', '/me', { data: { locale: 'ja' } });
             await page.context().clearCookies({ name: 'knowledge-locale' });
-            await page.goto('/login?confirm=1');
-            await (await requestCode(page, address))();
-            await page.waitForURL((url) => url.pathname !== '/login');
+            await signIn(page, address, '/login?confirm=1');
             await call(page, 'PATCH', '/me', { data: { locale } });
-            // 前のセッションは消えるので、あとの撮影には新しいものを渡す
-            await page.context().storageState({ path: sessionFile(address) });
             await chooseLocale(page, locale);
           },
           async newNote(title) {

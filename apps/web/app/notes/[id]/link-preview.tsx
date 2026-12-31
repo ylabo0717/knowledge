@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { BookOpenIcon, XIcon } from '../../../components/ui/icons';
+import { BookOpenIcon } from '../../../components/ui/icons';
 import {
   Popover,
   PopoverClose,
@@ -84,10 +84,7 @@ function Preview({ target: { href, preview } }: { target: PreviewTarget }) {
           <BookOpenIcon />
           {t('open')}
         </a>
-        <PopoverClose>
-          <XIcon />
-          {t('close')}
-        </PopoverClose>
+        <PopoverClose>{t('close')}</PopoverClose>
       </div>
     </>
   );

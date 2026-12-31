@@ -4,7 +4,6 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
-import { XIcon } from '../../../components/ui/icons';
 import { browserApi, type SearchResult } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { focusStays } from '../../../lib/focus-stays';
@@ -89,7 +88,6 @@ export function SuccessorPicker({ id, successorId }: { id: string; successorId: 
         {successorId !== null && (
           // Promise をボタンに返すと、削除を待つ間の二度押しを防げる。
           <Button onClick={() => change(successorId)} data-agent-confirm={t('agentRemove')}>
-            <XIcon />
             {t('remove')}
           </Button>
         )}

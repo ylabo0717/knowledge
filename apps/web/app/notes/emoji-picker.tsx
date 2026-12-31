@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { FocusGrid, FocusGridItem } from '../../components/ui/focus-grid';
-import { RefreshIcon, SmileIcon, XIcon } from '../../components/ui/icons';
+import { SmileIcon } from '../../components/ui/icons';
 import { Input } from '../../components/ui/input';
 import {
   Popover,
@@ -80,7 +80,6 @@ export function EmojiPicker({
         <EmojiChoices emoji={emoji} table={table} onChoose={onChange} onRetry={read} />
         <div>
           <PopoverClose size="small" disabled={emoji === null} onClick={() => onChange(null)}>
-            <XIcon />
             {t('clear')}
           </PopoverClose>
         </div>
@@ -137,7 +136,6 @@ function EmojiChoices({
           <Failure className="m-0 text-meta">{t('failed')}</Failure>
           {/* 押すと消えるが、フォーカスは面の部品（Popover）が面の中に戻す */}
           <Button size="small" onClick={onRetry}>
-            <RefreshIcon />
             {t('retry')}
           </Button>
         </div>

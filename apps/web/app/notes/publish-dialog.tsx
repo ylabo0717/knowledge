@@ -30,8 +30,6 @@ import {
   LockIcon,
   PenIcon,
   PeopleIcon,
-  RefreshIcon,
-  XIcon,
 } from '../../components/ui/icons';
 import { RadioCard, RadioGroup } from '../../components/ui/radio';
 import { SecondPressGuard } from '../../components/ui/second-press-guard';
@@ -534,10 +532,7 @@ function Confirming({
         {stale && (
           <div role="alert" className={alert}>
             <p className="mt-0 mb-2">{t('stale')}</p>
-            <Button onClick={() => onRefresh(state.draft)}>
-              <RefreshIcon />
-              {t('refresh')}
-            </Button>
+            <Button onClick={() => onRefresh(state.draft)}>{t('refresh')}</Button>
           </div>
         )}
         {secrets !== null && (
@@ -556,10 +551,7 @@ function Confirming({
             <p className="mt-0 mb-2">
               <FailureMessage>{check.message ?? t('bodyCheckFailed')}</FailureMessage>
             </p>
-            <Button onClick={check.retry}>
-              <RefreshIcon />
-              {t('retryBody')}
-            </Button>
+            <Button onClick={check.retry}>{t('retryBody')}</Button>
           </div>
         )}
         {check.kind === 'ready' && <ClosedLinks links={check.value} />}
@@ -594,10 +586,7 @@ function Confirming({
         {note === null && <p className={`m-0 ${hint}`}>{t('saving')}</p>}
       </section>
       <div className={`${actions} justify-end`}>
-        <DialogClose>
-          <XIcon />
-          {t('cancel')}
-        </DialogClose>
+        <DialogClose>{t('cancel')}</DialogClose>
         <Button
           tone="primary"
           disabled={!confirmable}
@@ -844,7 +833,6 @@ function Troubles({
               onAccept();
             }}
           >
-            <RefreshIcon />
             {t('target.accept')}
           </Button>
         </div>
@@ -866,10 +854,7 @@ function Troubles({
               {t('saveFailed', { message: endSentence(status.message) })}
             </FailureMessage>
           </p>
-          <Button onClick={() => fire({ type: 'save' })}>
-            <RefreshIcon />
-            {t('retry')}
-          </Button>
+          <Button onClick={() => fire({ type: 'save' })}>{t('retry')}</Button>
         </div>
       )}
       {publishTrouble !== null && (
@@ -882,7 +867,6 @@ function Troubles({
           {publishTrouble.kind === 'unknown' && !publishTrouble.checking && (
             <div className={`${actions} mt-2`}>
               <Button onClick={() => fire({ type: 'checkPublication' })}>
-                <RefreshIcon />
                 {t('check', publicationStatus(state.target, publishTrouble.audience))}
               </Button>
             </div>
@@ -1133,10 +1117,7 @@ function Changes({ base, draft, target }: { base: Base; draft: Draft; target: Pu
     return (
       <div role="alert" className={alert}>
         <p className="mt-0 mb-2">{t('base.guide', { message: endSentence(base.message) })}</p>
-        <Button onClick={base.retry}>
-          <RefreshIcon />
-          {t('base.reload')}
-        </Button>
+        <Button onClick={base.retry}>{t('base.reload')}</Button>
       </div>
     );
   }

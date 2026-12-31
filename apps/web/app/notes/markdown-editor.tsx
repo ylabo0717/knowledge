@@ -33,7 +33,7 @@ import {
 import { createPortal } from 'react-dom';
 import { AgentText } from '../../components/ui/agent-text';
 import { Button, press } from '../../components/ui/button';
-import { ImageIcon, RefreshIcon, ShapesIcon, XIcon } from '../../components/ui/icons';
+import { ImageIcon, ShapesIcon } from '../../components/ui/icons';
 import { createToolbarController } from '../../components/ui/toolbar';
 import { agentEdit, textChanges } from '../../lib/agent-tools';
 import { browserApi, type EditorMode } from '../../lib/api';
@@ -1052,7 +1052,6 @@ export function MarkdownEditor({
                     disabled={readOnly}
                     onClick={() => resend.current?.(key)}
                   >
-                    <RefreshIcon />
                     {t('retry')}
                   </Button>
                 </>
@@ -1062,7 +1061,6 @@ export function MarkdownEditor({
                 aria-label={t('cancelFile', { name })}
                 onClick={() => cancelUpload(key)}
               >
-                <XIcon />
                 {t('cancel')}
               </Button>
             </li>

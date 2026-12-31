@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '../components/ui/button';
-import { ArrowRightIcon, BellIcon, CheckIcon } from '../components/ui/icons';
+import { ArrowRightIcon, BellIcon } from '../components/ui/icons';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../components/ui/popover';
 import { browserApi, type ShownNotifications } from '../lib/api';
 import { newestRead } from '../lib/newest-read';
@@ -110,7 +110,6 @@ export function NotificationBell() {
                     className="-mr-3.5"
                     onClick={() => readAll(shown)}
                   >
-                    <CheckIcon />
                     {t('readAll')}
                   </Button>
                 )}

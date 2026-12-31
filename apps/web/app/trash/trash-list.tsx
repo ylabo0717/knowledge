@@ -16,7 +16,7 @@ import {
 } from '../../components/ui/alert-dialog';
 import { Button } from '../../components/ui/button';
 import { Checkbox } from '../../components/ui/checkbox';
-import { TrashIcon, UndoIcon, XIcon } from '../../components/ui/icons';
+import { TrashIcon, UndoIcon } from '../../components/ui/icons';
 import { browserApi, type TrashedNote } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
 import { draftHeading } from '../../lib/draft-display';
@@ -279,10 +279,7 @@ function TrashItem({
                 </span>
               </AlertDialogDescription>
               <div className={actions}>
-                <AlertDialogClose>
-                  <XIcon />
-                  {t('cancel')}
-                </AlertDialogClose>
+                <AlertDialogClose>{t('cancel')}</AlertDialogClose>
                 <AlertDialogClose
                   value="confirm"
                   action={restore}
@@ -339,10 +336,7 @@ function PurgeButton({
         </p>
         <AlertDialogDescription>{t('confirmGuide')}</AlertDialogDescription>
         <div className={actions}>
-          <AlertDialogClose>
-            <XIcon />
-            {t('cancel')}
-          </AlertDialogClose>
+          <AlertDialogClose>{t('cancel')}</AlertDialogClose>
           <AlertDialogClose value="confirm" tone="danger" action={purge}>
             <TrashIcon />
             {t('delete')}

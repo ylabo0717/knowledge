@@ -16,13 +16,11 @@ import { Button } from '../../components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/dialog';
 import {
   ArrowUpRightIcon,
-  CheckIcon,
   CropIcon,
   GridIcon,
   RedoIcon,
   SquareIcon,
   UndoIcon,
-  XIcon,
 } from '../../components/ui/icons';
 import { Toolbar, ToolbarButton, ToolbarToggle } from '../../components/ui/toolbar';
 import { attachmentFilename } from '../../lib/file-paste';
@@ -249,13 +247,9 @@ export function PhotoDialog({
           </div>
           <div className={`${actions} items-center`}>
             <Button tone="primary" disabled={saving || !changed} onClick={() => void save()}>
-              <CheckIcon />
               {t('apply')}
             </Button>
-            <Button onClick={close}>
-              <XIcon />
-              {t('cancel')}
-            </Button>
+            <Button onClick={close}>{t('cancel')}</Button>
             {saving && (
               <span role="status" className="text-muted">
                 {t('saving')}

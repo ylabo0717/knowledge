@@ -11,7 +11,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '../../../components/ui/alert-dialog';
-import { KeyIcon, XIcon } from '../../../components/ui/icons';
+import { KeyIcon } from '../../../components/ui/icons';
 import { browserApi, type Webhook } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { requestFailure } from '../../../lib/request-failure';
@@ -69,10 +69,7 @@ export function RotateSecretButton({ webhook: { id, url } }: { webhook: Webhook 
             <span className="wrap-anywhere">{t('description', { url })}</span>
           </AlertDialogDescription>
           <div className={actions}>
-            <AlertDialogClose>
-              <XIcon />
-              {t('cancel')}
-            </AlertDialogClose>
+            <AlertDialogClose>{t('cancel')}</AlertDialogClose>
             <AlertDialogClose
               value="confirm"
               tone="primary"

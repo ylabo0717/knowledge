@@ -30,14 +30,7 @@ import {
   AlertDialogTrigger,
 } from '../../../components/ui/alert-dialog';
 import { Button } from '../../../components/ui/button';
-import {
-  PenIcon,
-  ReplyIcon,
-  SaveIcon,
-  SendIcon,
-  TrashIcon,
-  XIcon,
-} from '../../../components/ui/icons';
+import { PenIcon, ReplyIcon, SendIcon, TrashIcon } from '../../../components/ui/icons';
 import {
   browserApi,
   type CommentThread,
@@ -575,10 +568,7 @@ function CommentItem({
                       <AlertDialogTitle>{t('deleteTitle')}</AlertDialogTitle>
                       <AlertDialogDescription>{t('deleteGuide')}</AlertDialogDescription>
                       <div className={actions}>
-                        <AlertDialogClose>
-                          <XIcon />
-                          {t('cancel')}
-                        </AlertDialogClose>
+                        <AlertDialogClose>{t('cancel')}</AlertDialogClose>
                         <AlertDialogClose
                           value="confirm"
                           tone="danger"
@@ -633,12 +623,7 @@ function EditForm({
       )}
       <CommentForm
         label={t('editLabel')}
-        submitLabel={
-          <>
-            <SaveIcon />
-            {t('save')}
-          </>
-        }
+        submitLabel={t('save')}
         initial={comment.body}
         focus
         onCancel={onClose}
@@ -821,7 +806,6 @@ function CommentForm({
               editor.current?.focus();
             }}
           >
-            <XIcon />
             {t('removeQuote')}
           </Button>
         </div>
@@ -864,7 +848,6 @@ function CommentForm({
         </Button>
         {onCancel && (
           <Button onClick={onCancel} disabled={pending}>
-            <XIcon />
             {t('cancel')}
           </Button>
         )}
