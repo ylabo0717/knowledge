@@ -1,9 +1,10 @@
 import { downloadFromUrl } from '@knowledge/contract';
-import { authenticateDownloadSecret, issueDownloadSecret } from '@knowledge/core';
+import { authenticateDownloadSecret, issueDownloadSecret, type TokenViewer } from '@knowledge/core';
 import { Hono } from 'hono';
 import { requireScope, requireToken, signedIn } from './authenticate.js';
 import { avatarsRoute } from './avatars.js';
 import { API_PREFIX, type AppDeps, os } from './context.js';
+import { shareFairly } from './fair-queue.js';
 import { filesRoute } from './files.js';
 import { noteMarkdownRoute } from './note-markdown.js';
 import { problemResponse, toProblem } from './problem.js';
@@ -31,10 +32,21 @@ export function createDownloadUrlRouter(deps: AppDeps) {
  * ここに並べたルートのほかは、どんなパスでも呼べないようにするため
  */
 export function downloadsRoute(deps: AppDeps) {
-  const files = new Hono()
+  const files = new Hono<{ Bindings: { viewer: TokenViewer } }>();
+  // URL ごとの列だけでは、URL をいくつも発行すれば何件でも並べて読めるので、発行に使ったトークンごとにも並ばせる
+  files.use(shareFairly(deps, (c) => c.env.viewer.tokenId));
+  files
     .route('/files', filesRoute(deps))
     .route('/avatars', avatarsRoute(deps))
     .route(`${API_PREFIX}/notes`, noteMarkdownRoute(deps));
+  files.notFound(() => {
+    const { status, message } = downloadFromUrl['~orpc'].errorMap.NOT_FOUND;
+    return problemResponse(toProblem({ code: 'NOT_FOUND', status, message }));
+  });
+  // 想定外のエラーは、ほかのルートと同じように、外側のアプリが記録して応答にする
+  files.onError((error) => {
+    throw error;
+  });
   return new Hono().get('/:secret', async (c) => {
     const found = await authenticateDownloadSecret(deps, c.req.param('secret'));
     if (found === null) {
@@ -47,7 +59,10 @@ export function downloadsRoute(deps: AppDeps) {
       const value = c.req.header(name);
       if (value !== undefined) headers.set(name, value);
     }
-    const request = new Request(new URL(found.path, deps.webOrigin), { headers });
+    const request = new Request(new URL(found.path, deps.webOrigin), {
+      headers,
+      signal: c.req.raw.signal,
+    });
     return files.fetch(request, { viewer: found.viewer });
   });
 }

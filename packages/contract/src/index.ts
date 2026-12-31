@@ -3581,7 +3581,8 @@ const trashTagMessage =
 /** 一時 URL で受け取れるファイルのパス。JSON でなくファイルを返すルートだけにする */
 const downloadPath = z
   .string()
-  .max(2048)
+  // 日本語の 1 文字は、URL の中で 9 文字になる
+  .max(ATTACHMENT_FILENAME_MAX_LENGTH * 9 + 100)
   .regex(
     /^\/(?:files\/[^/?#]+\/[^/?#]+(?:\?variant=(?:cover|pdf))?|avatars\/[^/?#]+|api\/v1\/notes\/[^/?#]+\.md(?:\?revision=\d+)?)$/,
   );

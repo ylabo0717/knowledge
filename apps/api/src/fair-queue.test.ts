@@ -13,7 +13,7 @@ function setup() {
     '*',
     shareFairly(
       { webReaderSecret: 'web' },
-      (path) => /^\/api\/v1\/(?:attachments\/uploads|downloads)\/(.+)$/.exec(path)?.[1] ?? null,
+      (c) => /^\/api\/v1\/(?:attachments\/uploads|downloads)\/(.+)$/.exec(c.req.path)?.[1] ?? null,
     ),
   );
   app.all('*', async (c) => {

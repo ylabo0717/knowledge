@@ -203,7 +203,7 @@ export function createApp(deps: AppDeps) {
 
   // 投稿された HTML の表示。下の共通の CSP（すべて禁じる）では動かないので、先に受けて専用の CSP を付ける
   const limited = limitTokenRequests(deps, temporaryUrlSecret);
-  const fairly = shareFairly(deps, temporaryUrlSecret);
+  const fairly = shareFairly(deps, (c) => temporaryUrlSecret(c.req.path));
   app.use('/html/*', storableUrl);
   // htmlRoute が答える要求だけに付ける。下の共通の処理まで進む要求にも付けると、1 つの要求を 2 回と数え、2 つ分の順番を取って、互いに待って進まなくなる
   app.get('/html/:id', limited, fairly);

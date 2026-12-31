@@ -536,8 +536,9 @@ describe('API と MCP の対応表', () => {
     for (const { tool, operation } of tools) {
       const scope = scopeOf(operation);
       expect(listed.find(({ name }) => name === tool)?.annotations?.readOnlyHint, tool).toBe(
-        // プレビューは、下書きを書く権限が要るが、何も保存しない
-        ['notes:read', 'usage:read', null].includes(scope) || operation === 'preview',
+        // 権限と合わないのは、下書きを書く権限が要るが何も保存しないものと、読む権限で URL を作るもの
+        operation === 'preview' ||
+          (operation !== 'createDownloadUrl' && ['notes:read', 'usage:read', null].includes(scope)),
       );
     }
   });
@@ -555,6 +556,7 @@ describe('API と MCP の対応表', () => {
       names(writes.filter(({ description }) => !description?.includes('本人が頼んだときだけ使う'))),
     ).toEqual([
       'create_attachment_upload_url',
+      'create_download_url',
       'create_note',
       'edit_draft',
       'read_notifications',

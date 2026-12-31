@@ -47,11 +47,12 @@ interface Lane {
  * なるが、認証で断るだけなので軽い。
  * 何も付けない要求は限らない。1 つの列にまとめると、だれかがふさいだときに全員がログインできなくなり、分けるための手がかりもない。
  * ログインのほかは DB に触れずに断るので軽い。画面サーバーも、読む人みんなの分を 1 つの秘密の値で送るので限らない。
- * API は 1 つのプロセスで動かすので、メモリーで数える
+ * API は 1 つのプロセスで動かすので、メモリーで数える。
+ * ownerOf は、トークンとログインより先に見る列の持ち主（一時 URL の秘密の値）
  */
 export function shareFairly(
   deps: Pick<AppDeps, 'webReaderSecret'>,
-  temporaryUrlSecret: (path: string) => string | null,
+  ownerOf: (c: Context) => string | null,
 ): MiddlewareHandler {
   const lanes = new Map<string, Lane>();
 
@@ -70,10 +71,9 @@ export function shareFairly(
   }
 
   return async (c, next) => {
-    const temporaryUrl = temporaryUrlSecret(c.req.path);
     const bearer = bearerSecret(c.req.header('authorization'));
     if (bearer !== null && isWebReaderSecret(deps, bearer)) return next();
-    const credential = temporaryUrl ?? bearer ?? getCookie(c, SESSION_COOKIE);
+    const credential = ownerOf(c) ?? bearer ?? getCookie(c, SESSION_COOKIE);
     if (credential === undefined) return next();
     const kind = kindOf(c);
     const owner = digest(credential).toString('base64');

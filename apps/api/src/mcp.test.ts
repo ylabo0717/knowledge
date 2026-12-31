@@ -41,6 +41,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { trashDraft } from './testing.js';
+import { startOrder } from './testing.js';
 
 /**
  * メモリーに持つ依存で API を組み立て、本物の MCP のクライアントで /mcp につなぐ。
@@ -2791,6 +2792,54 @@ describe('MCP（/mcp）', () => {
       expect(await refused(await open(s, url))).toBe('DOWNLOAD_URL_NOT_FOUND');
     });
 
+    it('名前の長いファイルにも発行できる。読むのに失敗したら、ほかの API と同じ形のエラーで知らせる', async () => {
+      const s = setup();
+      const { alice } = await published(s);
+      const { url } = await call<{ url: string }>(alice, 'create_attachment_upload_url', {});
+      const form = new FormData();
+      form.append('file', new File(['x'], `${'手'.repeat(251)}.txt`));
+      const sent = await s.app.request(new URL(url).pathname, { method: 'POST', body: form });
+      const issued = await issue(alice, ((await sent.json()) as { url: string }).url);
+      expect(await (await open(s, issued.url)).text()).toBe('x');
+
+      const outside = await issue(alice, '/files/../a.txt');
+      expect(await refused(await open(s, outside.url))).toBe('NOT_FOUND');
+
+      s.storage.get = async () => {
+        throw new Error('ストレージに届かない');
+      };
+      const failed = await open(s, issued.url);
+      expect(failed.status).toBe(500);
+      expect(await failed.json()).toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+    });
+
+    it('URL をいくつも発行しても、1 つのトークンで同時に読むのは 6 件まで', async () => {
+      const s = setup();
+      const { alice, file } = await published(s);
+      const urls = await Promise.all(
+        Array.from({ length: 8 }, async () => (await issue(alice, file.url)).url),
+      );
+      const read = s.storage.get.bind(s.storage);
+      const started = startOrder();
+      let finish = () => {};
+      const finished = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      s.storage.get = async (...args) => {
+        started.add('');
+        await finished;
+        return read(...args);
+      };
+      const responses = urls.map((url) => open(s, url));
+      await started.reached(6);
+      for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+      expect(started.names).toHaveLength(6);
+      finish();
+      expect((await Promise.all(responses)).map(({ status }) => status)).toEqual(
+        Array(8).fill(200),
+      );
+    });
+
     it('ファイルを返すパスだけに発行する。ほかの API・外のサイト・余計な指定は断る', async () => {
       const s = setup();
       const alice = await s.connect(s.token('alice'));
@@ -2805,7 +2854,7 @@ describe('MCP（/mcp）', () => {
         '/files/f-1/../../api/v1/me',
         'https://example.com/files/f-1/a.txt',
         '//example.com/files/f-1/a.txt',
-        `/files/f-1/${'a'.repeat(2048)}`,
+        `/files/f-1/${'a'.repeat(3000)}`,
       ]) {
         const result = await alice.callTool({ name: 'create_download_url', arguments: { path } });
         expect(result.isError, path).toBe(true);
