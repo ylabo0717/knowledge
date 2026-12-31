@@ -181,6 +181,8 @@ export interface LoginCodeRepository {
    * 前のリンクはもう使えない。コードには影響しない
    */
   issueLink(email: string, expiresAt: Date): Promise<string>;
+  /** リンクの秘密の値が期限の前なら、使わずにアドレスを返す。なければ null */
+  findLink(token: string, now: Date): Promise<string | null>;
   /** リンクの秘密の値が期限（expiresAt ちょうどから使えない）の前なら、消してアドレスを返す。なければ null。同時に呼ばれても、アドレスを返すのは 1 回だけ */
   consumeLink(token: string, now: Date): Promise<string | null>;
   /** 期限が now 以前のコードとリンクを消し、消したコードの数を返す */
@@ -399,7 +401,7 @@ export interface SignInOptions {
   pending?: boolean;
   admin?: boolean;
   sso?: SsoIdentity;
-  linkConfirmed?: boolean;
+  linkConfirmedAt?: number;
   displayName?: string;
   locale?: Locale;
 }
@@ -420,11 +422,16 @@ export interface UserRepository {
    * pending なら、作るユーザーを承認待ちにする（もういるユーザーの状態は変えない）。
    * admin なら、作るユーザーを管理者にし、監査ログに操作した人なしの user.role_changed を書く（もういるユーザーの役割は変えない）。
    * sso は SSO でログインした人の ID。紐付いたユーザーがいれば、email によらずその人を返し、いなければ email の人に紐付ける。
-   * もういる人に紐付けるのは linkConfirmed（本人がその人だと確かめた）のときだけで、確かめていなければ、何も書かずに SsoLinkUnconfirmedError を投げる。
+   * もういる人に紐付けるのは linkConfirmedAt（本人がその人だと確かめたときの accessGeneration）がいまと同じときだけで、確かめていないか、そのあとに一括で失効していれば、何も書かずに SsoLinkUnconfirmedError を投げる。
    * 新しく紐付けたときは、同じトランザクションで監査ログに user.sso_linked を書く。省けばメールのコードでのログインとして記録する。
    * locale はログインの前に選んだ言語。本人がまだ選んでいなければ残す（承認待ちで作るユーザーにも）
    */
   signIn(email: string, at: Date, options?: SignInOptions): Promise<User>;
+  /**
+   * email の人のアクセスを一括で失効させた回数（revokeAccess のたびに 1 増える）。いない人は 0。
+   * ログインの手段を確かめる前に読んで signIn とセッションの作成に渡すと、その間に失効した手段では入れない
+   */
+  accessGeneration(email: string): Promise<number>;
   /** SSO の ID に紐付いたユーザーを探す。見つからなければ null */
   findBySsoIdentity(identity: SsoIdentity): Promise<User | null>;
   /** メールアドレス（normalizeEmail でまとめたもの）で探す。見つからなければ null */
@@ -482,7 +489,10 @@ export interface UserRepository {
   ): Promise<User | null | 'actor_not_admin'>;
   /**
    * ユーザーの画面のセッションと、ログインのコードとリンクをすべて消し、API トークンをすべて audit の時刻に失効させて、ユーザーを返す
-   * （アップロード用の一時 URL は、発行に使ったトークンと一緒に使えなくなる）。ユーザーの状態は変えない。見つからなければ何もせず null。
+   * （アップロード用の一時 URL は、発行に使ったトークンと一緒に使えなくなる）。あとから紐付けた SSO の ID も外す。他人が紐付けたものが残ると、
+   * その人は失効のあとも入れてしまう。ユーザーを作った紐付けは残す（外すと、メールの設定がない構成で、本人も入れなくなる）。
+   * accessGeneration を 1 増やし、途中のログインも終わらせない。最終ログインは変えない。
+   * ユーザーの状態は変えない。見つからなければ何もせず null。
    * 操作した人の確かめ方（actor_not_admin）は setRole と同じ。監査ログは、消すものがなくても毎回書く
    */
   revokeAccess(id: string, audit: AuditEntry): Promise<User | null | 'actor_not_admin'>;
@@ -511,13 +521,17 @@ export interface AuditLogRepository {
 }
 
 export interface SessionRepository {
-  /** セッションを保存し、秘密の値（Cookie に入れる）を返す。保存するのは秘密の値のハッシュだけ */
+  /**
+   * セッションを保存し、秘密の値（Cookie に入れる）を返す。保存するのは秘密の値のハッシュだけ。
+   * accessGeneration（UserRepository の同名の関数でログインの前に読んだ値）がいまと違えば、確かめた手段はもう失効しているので、作らず null
+   */
   create(session: {
     userId: string;
     createdAt: Date;
     expiresAt: Date;
     confirmedAt: Date | null;
-  }): Promise<string>;
+    accessGeneration: number;
+  }): Promise<string | null>;
   /** 秘密の値で探す。見つからなければ null。期限切れでも保存されていれば返す（使えるかは中核が決める） */
   findBySecret(secret: string): Promise<LoginSession | null>;
   /** 秘密の値のセッションを消す。なければ何もしない */
@@ -962,7 +976,7 @@ export interface NoteChange {
 }
 
 /** トークンが版を書いたノート（NoteRepository.listTokenWrites）。「トークンの版」は、そのトークンが since 以降に書いた版 */
-export interface TokenWrittenNote extends Pick<NoteDraft, 'body' | 'updatedAt'> {
+export interface TokenWrittenNote extends Pick<NoteDraft, 'updatedAt'> {
   id: string;
   /** 下書きの題 */
   title: string;
@@ -1323,9 +1337,18 @@ export interface NoteRepository {
   transferNotes(transfer: NoteTransfer): Promise<number | NoteTransferRefusal>;
   /**
    * ownerId のノートのうちゴミ箱にあるものを、移した日時の新しい順（同じなら ID の大きい順）にすべて返す。
-   * ゴミ箱のノートは決まった日数で完全に消えて多くはたまらないので、ページ送りはしない
+   * 件数に上限はないが、返すのは題などの短い項目だけなので、ページ送りはしない（本文は draftBodyStarts で分けて読む）
    */
   listTrash(ownerId: string): Promise<TrashedNote[]>;
+  /**
+   * 下書きの本文の先頭 length 文字（ID ごと）。入るのは、userId の人のノート（ゴミ箱も含む）と、共同編集者として下書きを読めるノートだけ。
+   * 一覧を読んだあとに共同編集者から外れた人には、そのあとの下書きを見せない
+   */
+  draftBodyStarts(
+    userId: string,
+    ids: readonly string[],
+    length: number,
+  ): Promise<Map<string, string>>;
   /**
    * 完全に消す予定の日時が now 以前のゴミ箱のノートを、版・タグ・そのノートから出ているリンクとともに消し、消した数を返す。
    * ほかのノートからそのノートへのリンクは残し、リンク先を空（未作成のノートへのリンクと同じ）にする。

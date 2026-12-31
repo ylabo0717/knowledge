@@ -29,7 +29,7 @@
 
 ## 使い方
 
-- Bearer トークンか画面のセッションで `/api/v1/books` を呼ぶ。MCP（`/mcp`）では `list_books` と `get_book`（どちらも読むだけ。[mcp.md](./mcp.md)）。
+- Bearer トークンか画面のセッションで `/api/v1/books` を呼ぶ。MCP（`/mcp`）では `list_books`・`get_book`・`create_book`・`update_book`・`delete_book`（[mcp.md](./mcp.md)）。
 
 ## 手順
 

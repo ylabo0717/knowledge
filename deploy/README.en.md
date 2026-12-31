@@ -119,7 +119,7 @@ Before starting use, send a login code to yourself and check if `spf=pass`, `dki
 - **Shared addresses:** To prevent logins via mailing lists, require initial approval in "Global settings" → "Login".
 - **Departing employees:** Disable their accounts in the admin dashboard and never reuse their addresses. No one can log in with a disabled address. New accounts cannot use aliases that differ only in the part from `+` up to but not including `@`, except for addresses listed in `ADMIN_EMAILS`.
 - **Service suspension:** Even if disabled in the ID provider, sessions persist up to 7 days (SSO) or up to 30 days for email codes. For immediate suspension, disable the user in knowledge as well.
-- **Lost devices:** Select **Revoke access** in the admin dashboard to end all sessions and revoke all API tokens. For SSO, this also ends the session at the identity provider. The user can log in again immediately.
+- **Lost devices:** Select **Revoke access** in the admin dashboard to end all sessions, revoke all API tokens, and unlink any SSO account linked later. The user can log in again immediately, but linking the account again requires a verification code sent by email. If email is not configured, administrators can log in with a [link issued on the server](#logging-in-without-email) and link it again. Other users cannot link it again until email is configured. For SSO, also log the user out at the identity provider.
 - **Repeated incorrect codes:** If a third party repeatedly enters incorrect codes, the account holder cannot log in using codes for up to 24 hours. An email is sent to the account holder every time a code is requested.
 - **Configuration conflicts:** If two administrators simultaneously disable SSO and remove login domains, all users may become unable to log in. Log in using a [link issued on the server](#logging-in-without-email) and fix the settings.
 
@@ -575,6 +575,7 @@ Adjust data before swapping to prevent revoked credentials or cancelled permissi
 | Sessions and API tokens                                                                                      | All revoked                                                                                                      | All revoked                               |
 | Pending notifications and this week’s digest                                                                 | Pending notifications are discarded. Only users who have not yet received the digest get it.                     | Neither is sent                           |
 | Disabled accounts and revoked admin rights                                                                   | Accounts remain disabled and revoked rights stay revoked                                                         | Revert to the backup state                |
+| SSO accounts unlinked by **Revoke access**                                                                   | Remain unlinked                                                                                                  | Revert to the backup state                |
 | Notes and books deleted or made less visible                                                                 | Made private. Owners can republish them as needed.                                                               | Revert to the backup state                |
 | Removed co-editors                                                                                           | Remain removed                                                                                                   | Revert to the backup state                |
 | Login, email, SSO, semantic search, usage record settings, and email templates configured in admin dashboard | Maintains settings right before restoration                                                                      | Reverts to settings at backup time        |
@@ -590,6 +591,7 @@ Changes that expanded visibility after the backup do not carry over. In both cas
 2. Check that former administrators no longer have administrator privileges.
 3. In "Global settings," check whether the domains allowed for login, the destinations for email, SSO, and semantic search, and the usage record retention settings match your current operations.
 4. Ask anyone who restricted access to their notes after the backup to check who can see them now.
+5. If you used **Revoke access** for anyone after the backup, use it again.
 
 Once verification is complete, resume service. If the service is still stopped, start it with the following command.
 
@@ -618,7 +620,7 @@ If users resumed work after the first restore, the second restore will lose any 
 
 #### If you can’t compare databases
 
-If the original database is unreadable or a version mismatch stops the restore with `安全な状態にできなかった`, specify `none` to skip comparison. See the column for unavailable comparisons in the [restoration results table](#restore-from-a-backup). Complete all four checks above before reopening access.
+If the original database is unreadable or a version mismatch stops the restore with `安全な状態にできなかった`, specify `none` to skip comparison. See the column for unavailable comparisons in the [restoration results table](#restore-from-a-backup). Complete all five checks above before reopening access.
 
 ```bash
 ./restore.sh /backup/knowledge/20270101-030000 none

@@ -4,7 +4,7 @@
  */
 import { strict as assert } from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -40,6 +40,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 243,
+    undoFirst: [467],
     fix: 'fe22226672b8333813279549e5fcf115c508884e',
     files: ['app/notes/[id]/edit/left-draft.tsx'],
     test: 'app/notes/[id]/edit/left-draft.test.tsx',
@@ -152,7 +153,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 374,
-    undoFirst: [452, 423, 389, 382],
+    undoFirst: [462, 452, 423, 389, 382],
     fix: '4788f6b7a2ad5998637c6ffec718c2ae5e3fbb82',
     files: ['lib/own-templates.ts'],
     test: 'lib/own-templates.test.ts',
@@ -173,7 +174,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 383,
-    undoFirst: [413],
+    undoFirst: [467, 413],
     fix: '9698ff0a1bfcb9e92594e33a316cafbfe44ea6f2',
     files: ['app/me/notes/own-notes.tsx'],
     test: 'app/me/notes/own-notes.test.tsx',
@@ -184,7 +185,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 382,
-    undoFirst: [452, 423, 389],
+    undoFirst: [462, 452, 423, 389],
     fix: '699f17d30f5c2917cd42dc33da7b4e8dd25f61a0',
     files: ['lib/own-templates.ts'],
     test: 'lib/own-templates.test.ts',
@@ -195,7 +196,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 389,
-    undoFirst: [452, 423],
+    undoFirst: [462, 452, 423],
     fix: '19e59011adcb6e7865b4276d48ec53f9461b1632',
     files: ['lib/own-templates.ts'],
     test: 'lib/own-templates.test.ts',
@@ -284,6 +285,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 395,
+    undoFirst: [467],
     fix: 'ace9c9cb1f2036656b4bb9512b3dc39f0a48e8a6',
     files: ['app/books/[id]/page.tsx'],
     test: 'app/books/[id]/book-pages.test.tsx',
@@ -359,7 +361,8 @@ const cases = [
     fix: '290ac37017b443d757165e1a82a807648123d3ee',
     files: ['src/usecases/notes.ts'],
     test: 'src/usecases/daily-restore.oracle.test.ts',
-    title: '2028-02-29/2028-02-29/true/true/false',
+    title: '2028-02-29/2028-02-29/true/true/false/false',
+    removeAdded: ['        restoreDailyDate: dailyDate,'],
     failure:
       /^OracleViolation: daily-restore violated at checkpoint "復元" \(law: 結果と登録日\)\./,
   },
@@ -394,6 +397,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 424,
+    undoFirst: [467],
     fix: 'fabf47bc354a00e091e02d4701cb3b0e68d96c95',
     files: ['app/me/notes/own-notes.tsx'],
     test: 'app/me/notes/own-notes.test.tsx',
@@ -412,7 +416,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 423,
-    undoFirst: [452],
+    undoFirst: [462, 452],
     fix: '6336dfb1eb8a90d70e61bc67fd030ed4e2edca31',
     files: ['lib/own-templates.ts'],
     test: 'lib/own-templates.oracle.test.ts',
@@ -443,7 +447,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 414,
-    undoFirst: [440],
+    undoFirst: [467, 440],
     fix: 'dcb54a06f9a6510af92bd21fec3e6c9835f86e7b',
     files: ['app/slides.tsx'],
     test: 'app/body-html.test.tsx',
@@ -462,6 +466,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 421,
+    undoFirst: [471, 443],
     fix: 'ed6326a249ed956100355d1ceed074f132be2458',
     files: ['app/notes/note-editor.tsx'],
     test: 'app/notes/note-editor.test.tsx',
@@ -499,6 +504,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 439,
+    undoFirst: [467],
     fix: '1b5b924811b541cd71ae8ad64e2055822808153f',
     files: ['app/attachments/[id]/page.tsx'],
     test: 'app/attachments/[id]/page.test.tsx',
@@ -508,6 +514,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 440,
+    undoFirst: [467],
     fix: '1420c26b5df2061791b2820307df87ef36d324b8',
     files: ['app/slides.tsx'],
     test: 'app/body-html.test.tsx',
@@ -536,6 +543,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 452,
+    undoFirst: [462],
     fix: '546cfb1677014c768b2bf45b0208b89121179188',
     files: ['lib/own-templates.ts'],
     test: 'lib/own-templates.test.ts',
@@ -551,13 +559,104 @@ const cases = [
     title: '同文の2つ目を引用後、末尾に段落を足しただけなら後の節へ戻る',
     failure: /^AssertionError: expected <body>.* to be <p><\/p>/,
   },
+  {
+    workspace: 'apps/web',
+    pr: 462,
+    fix: '0a1c36dca12f94effd9a044e05182567c83bd30f',
+    files: ['lib/own-templates.ts'],
+    test: 'lib/own-templates.test.ts',
+    title: '同じ入力でひな形を選び直すと、先の応答が先着しても後のひな形だけを入れる',
+    failure: /^AssertionError: expected '最初の議事録«»' to be '\/議事«»'/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 464,
+    fix: '46a039b8df41236da569f4afe8666cbe6d5c469f',
+    files: ['app/trash/trash-list.tsx'],
+    test: 'app/trash/trash-list.test.tsx',
+    title: '一覧の再取得で同じノートが移し直されたら、前の確認も復元済みの扱いも引き継がない',
+    failure: /^AssertionError: expected <button .*<\/button> to be undefined/,
+  },
+  {
+    workspace: 'packages/core',
+    pr: 464,
+    fix: '46a039b8df41236da569f4afe8666cbe6d5c469f',
+    files: ['src/usecases/notes.ts'],
+    test: 'src/usecases/daily-restore.oracle.test.ts',
+    title: '2028-02-29//true/true/false/true',
+    removeAdded: [
+      '    if (current.trashGeneration !== trashGeneration)',
+      "      return { kind: 'target_changed', trashChanged: true };",
+    ],
+    failure:
+      /^OracleViolation: daily-restore violated at checkpoint "復元" \(law: 結果と登録日\)\./,
+  },
+  {
+    workspace: 'packages/core',
+    pr: 471,
+    fix: '1941c9a59eadc82508dd65f800a5747ad77fde83',
+    files: ['src/usecases/notes.ts'],
+    test: 'src/usecases/trash.oracle.test.ts',
+    title: '/false/true',
+    failure:
+      /^OracleViolation: trash-confirmed violated at checkpoint "移動" \(law: 結果と移動\)\./,
+  },
+  {
+    workspace: 'packages/core',
+    pr: 471,
+    fix: '1941c9a59eadc82508dd65f800a5747ad77fde83',
+    files: ['src/usecases/notes.ts'],
+    test: 'src/usecases/trash.oracle.test.ts',
+    title: '/true/false',
+    failure:
+      /^OracleViolation: trash-confirmed violated at checkpoint "移動" \(law: 結果と移動\)\./,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 466,
+    fix: '064d312d69ad674a0ca3625104aab8b35d2e00c7',
+    files: ['app/notes/[id]/outdated-button.tsx'],
+    test: 'app/notes/[id]/outdated-button.test.tsx',
+    title: '印を消すときは、読み込んだ案内先を送る。競合しても印は残す',
+    failure:
+      /^AssertionError: expected "vi\.fn\(\)" to be called with arguments:[\s\S]*-\s+"expectedSuccessorId": "previous"/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 466,
+    fix: '064d312d69ad674a0ca3625104aab8b35d2e00c7',
+    files: ['app/notes/publish-dialog.tsx'],
+    test: 'app/notes/publish-dialog.oracle.test.tsx',
+    title: 'あり解除',
+    failure:
+      /^OracleViolation: publish-outdated violated at checkpoint "公開" \(law: 解除する案内先\)\./,
+  },
+  {
+    workspace: 'packages/adapters',
+    pr: 464,
+    fix: '46a039b8df41236da569f4afe8666cbe6d5c469f',
+    files: ['src/notes/memory.ts'],
+    test: 'src/memory.test.ts',
+    title: '同じ時刻に戻してまた移しても、初回の確認では完全削除できない',
+    removeAdded: [
+      '    if (target?.ownerId === ownerId && target.trash && target.trashGeneration !== trashGeneration)',
+      "      return 'conflict';",
+    ],
+    failure: /^AssertionError: expected true to be 'conflict'/,
+  },
 ];
 
 // 再現例に含まれない後続修正も、取り消す対象は各例で指定したファイルに限る。
-const fixes = new Map(cases.map(({ pr, fix }) => [pr, fix]));
+const fixes = new Map();
+for (const { pr, fix } of cases) {
+  if (fixes.has(pr)) assert.equal(fixes.get(pr), fix, `#${pr} の修正コミットが一致しません`);
+  fixes.set(pr, fix);
+}
 fixes.set(381, '470d60499b988278d26a97fb4088d3f02eeba8b8');
 fixes.set(438, 'd2c9d153b66f66bae8ef677c39cec23075d974e4');
 fixes.set(442, 'c7117f359b187da0fee35ae1fa28b63cece15353');
+fixes.set(443, 'dc43448451b6c18639e45b58fadaa2edbaa36396');
+fixes.set(467, '43d253e6c43bf17c54101c6553e140bc3b39c649');
 
 const root = resolve(import.meta.dirname, '..');
 const git = (...args) => execFileSync('git', args, { cwd: root, maxBuffer: 64 * 1024 * 1024 });
@@ -594,7 +693,7 @@ function run(dir, { workspace, test, title, failure }, reverted) {
 }
 
 // 同じ製品ファイルの後続修正だけを先に取り消す。検査ファイルは常に HEAD のまま。
-function undo(dir, { workspace, files }, fix) {
+function undo(dir, { workspace, files, removeAdded, fix: target }, fix) {
   const parent = git('rev-parse', `${fix}^`).toString().trim();
   console.log(`取り消す修正 ${parent} → ${fix}`);
   const patch = git(
@@ -608,6 +707,22 @@ function undo(dir, { workspace, files }, fix) {
     '--',
     ...files.map((file) => `${workspace}/${file}`),
   );
+  // 引数の追加まで戻すと、今の呼び出しでは別の理由で落ちる。指定した追加行だけを戻す。
+  if (fix === target && removeAdded) {
+    assert.equal(files.length, 1);
+    const file = join(dir, workspace, files[0]);
+    const reversed = removeAdded.map((line) => `-${line}`).join('\n');
+    assert.ok(
+      patch.toString().includes(`\n${reversed}\n`),
+      `指定した行は ${fix} の追加行ではありません`,
+    );
+    const source = readFileSync(file, 'utf8');
+    const section = `\n${removeAdded.join('\n')}\n`;
+    assert.equal(source.split(section).length, 2, `${file} で取り消す箇所を特定できません`);
+    console.log('取り消す追加行', removeAdded);
+    writeFileSync(file, source.replace(section, '\n'));
+    return;
+  }
   execFileSync('git', ['apply', '--no-index'], { cwd: dir, input: patch });
 }
 
