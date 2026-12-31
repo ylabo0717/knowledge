@@ -18,6 +18,7 @@ const words: RequestWords = {
   role: wordsIn('UserRole'),
   users: wordsIn('Admin'),
   audit: wordsIn('AuditLogs'),
+  deliveries: wordsIn('Deliveries'),
   settings: {
     general: wordsIn('GlobalSettingsForm'),
     guide: wordsIn('SiteGuideForm'),
@@ -140,6 +141,11 @@ describe('依頼の内容の見せ方', () => {
       'ユーザーの状態: 有効',
       'ユーザーの状態: 無効',
       'ユーザーの状態: 承認待ち',
+    ]);
+    const event = { field: 'event' as const, value: 'note.published', detail: null };
+    expect(rows('admin.deliveries.retry', { id: 'e-1' }, [event])).toEqual(['イベント: 公開']);
+    expect(rows('admin.webhooks.create', { url: 'https://hooks.example.com/' })).toEqual([
+      '送り先の URL: https://hooks.example.com/',
     ]);
     // 終わったあとは API が対象を読まないので、依頼の入力で誰のことかを示す
     expect(rows('admin.users.transferNotes', { id: 'u-1', to: 'carol' })).toEqual([

@@ -2713,6 +2713,13 @@ export const recentLoginRequired = {
     '安全のため、この操作の前に本人確認が必要です。もう一度ログインしてから、操作をやり直してください。',
 } as const;
 
+/** やり直しを頼まれたものが、もう失敗したままではないとき。操作そのものは何もせずに成功するので、依頼の確認（GET /operation-requests/{id}/review）でだけ使う */
+export const nothingToRetry = {
+  code: 'NOTHING_TO_RETRY',
+  status: 409,
+  message: '再実行は不要です。すでに完了したか、このあと自動で再実行されます。',
+} as const;
+
 const errors = {
   UNAUTHORIZED: { status: 401, message: 'ログインしていないか、トークンが無効です' },
   LOGIN_FAILED: {
@@ -3540,7 +3547,10 @@ export const tooManyWaiting = {
 export const requestableOperation = z.enum([
   'admin.announcement.get',
   'admin.announcement.update',
+  'admin.attachments.usage',
   'admin.auditLogs',
+  'admin.deliveries.get',
+  'admin.deliveries.retry',
   'admin.loginSettings.get',
   'admin.loginSettings.update',
   'admin.mailSettings.get',
@@ -3550,6 +3560,8 @@ export const requestableOperation = z.enum([
   'admin.mailTemplates.preview',
   'admin.mailTemplates.update',
   'admin.notes.get',
+  'admin.semanticIndex.get',
+  'admin.semanticIndex.retry',
   'admin.semanticSearchSettings.check',
   'admin.semanticSearchSettings.get',
   'admin.semanticSearchSettings.update',
@@ -3571,6 +3583,12 @@ export const requestableOperation = z.enum([
   'admin.users.transferNotes',
   'admin.users.transferPreview',
   'admin.users.update',
+  'admin.version',
+  'admin.webhooks.create',
+  'admin.webhooks.delete',
+  'admin.webhooks.list',
+  'admin.webhooks.retry',
+  'admin.webhooks.rotateSecret',
   'announcement',
   'auth.logout',
   'me.avatar.delete',
@@ -3673,6 +3691,12 @@ export const operationRequestTarget = z.object({
     'mailTo',
     /** 保存してある設定で確かめる、つなぐ先 */
     'server',
+    /** やり直す配信のイベント。value はその種類（failedDelivery の type） */
+    'event',
+    'comment',
+    'attachment',
+    /** Webhook の送り先の URL */
+    'webhook',
   ]),
   /** null は、対象がない */
   value: z.string().nullable(),

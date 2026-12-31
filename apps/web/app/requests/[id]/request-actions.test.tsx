@@ -203,6 +203,49 @@ it('いま実行できない依頼は、わけを出し、キャンセルだけ�
 });
 
 it.each([
+  ['admin.webhooks.create', '追加する', {}, '受け取るシステムに設定してください。'],
+  [
+    'admin.webhooks.rotateSecret',
+    '交換する',
+    { previousUntil: '2027-01-01T00:00:00Z' },
+    '2027/01/01 9:00 JST までに',
+  ],
+  ['admin.webhooks.rotateSecret', '交換する', { previousUntil: null }, '前の値は使えないため'],
+] as const)(
+  '%s で発行した値と、設定のしかたを出し、読み直したあとは受け取り直し方を伝える',
+  async (operation, name, result, text) => {
+    const request: OperationRequest = { ...pending, operation, input: {} };
+    const done = { ...request, state: 'succeeded' as const, result };
+    await render(request);
+    operationRequests.approve.mockResolvedValue({ request: done, secret: 'whsec_new' });
+    await press(name);
+    expect(status()).toContain(text);
+    expect(status()).toContain('whsec_new');
+    expect(status()).not.toContain('トークン');
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(done, null);
+    expect(status()).toContain('「署名の値を交換」を押して');
+  },
+);
+
+it.each([
+  ['admin.deliveries.retry', '「配信の状態」で'],
+  ['admin.semanticIndex.retry', '「配信の状態」で'],
+  ['admin.webhooks.retry', '「Webhook」で'],
+] as const)(
+  '%s は、受け付けただけで、成功したかは管理画面で確かめるよう伝える',
+  async (operation, text) => {
+    const request: OperationRequest = { ...pending, operation, input: {} };
+    await render({ ...request, state: 'succeeded' }, null);
+    expect(status()).toContain('受け付けました');
+    expect(status()).toContain(text);
+    await render({ ...request, state: 'cancelled' }, null);
+    expect(status()).not.toContain('受け付けました');
+  },
+);
+
+it.each([
   ['競合', 'CONFLICT', '実行できませんでした。'],
   ['サーバーの問題', 'INTERNAL_SERVER_ERROR', '実行できたかどうかを確認できませんでした。'],
 ])('実行した操作の失敗（%s）を伝える', async (_, code, text) => {

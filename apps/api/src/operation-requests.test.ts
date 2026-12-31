@@ -38,6 +38,7 @@ import {
   requestableOperation,
 } from '@knowledge/contract';
 import {
+  type DomainEvent,
   type LoginSettings,
   type MailConnection,
   OPERATION_REQUEST_KEPT_MS,
@@ -78,14 +79,22 @@ function setup() {
   const loginEnv: Partial<LoginSettings> = {};
   const mailServer = memoryMailServer();
   const ssoServer = memorySsoServer();
-  const semantic = memorySemanticSearch();
+  const model = { name: 'test', revision: '1', dimensions: 1 };
+  const semantic = memorySemanticSearch({
+    embedder: { model, embed: async (inputs) => inputs.map(() => [1]) },
+  });
+  /** Webhook の送り先と、送信を許していないホスト */
+  const webhooks = new MemoryWebhookRepository(users);
+  const blockedHosts = new Set<string>();
+  const events: DomainEvent[] = [];
+  const outbox = new MemoryEventOutbox(events, clock);
   const app = createApp({
     notes,
     attachments: new MemoryAttachmentRepository([], users.storageCleanups),
     storage: new MemoryObjectStorage(),
     storageCleanups: users.storageCleanups,
     search: new MemorySearchIndex(users),
-    outbox: new MemoryEventOutbox([]),
+    outbox,
     jobs: { lastCompletedAt: async () => null },
     feed: new MemoryFeedRepository(),
     likes: new MemoryLikeRepository(),
@@ -104,10 +113,11 @@ function setup() {
     mailer: new MemoryMailer(),
     mailServer,
     ...semantic,
+    outbound: { allows: (url) => !blockedHosts.has(new URL(url).hostname) },
     ssoServer,
     users,
     auditLogs: new MemoryAuditLogRepository(users),
-    webhooks: new MemoryWebhookRepository(users),
+    webhooks,
     siteSettings: new MemorySiteSettingsRepository(users),
     adminEmails: new Set<string>(),
     settingGroups: new MemorySettingGroupRepository(users),
@@ -194,6 +204,11 @@ function setup() {
     mailServer,
     ssoServer,
     embedding: semantic.embeddingServer.connector,
+    semanticIndex: semantic.semanticIndex,
+    events,
+    outbox,
+    webhooks,
+    blockedHosts,
     call,
     ok,
     refused,
@@ -344,6 +359,60 @@ const settingsCase = async (s: Setup, { cookie }: Person, path: string, next: ob
   };
 };
 
+/** イベントの配信が 10 回失敗して、自動ではやり直さなくなった（隔離）ときの ID。times を減らすと、まだ自動でやり直す */
+const failedEvent = async (s: Setup, event: DomainEvent, times = 10) => {
+  s.events.push(event);
+  let id = '';
+  let at: Date | null = now;
+  for (let i = 0; i < times && at !== null; i++) {
+    const { failed } = await s.outbox.deliver(10, at, async () => {
+      throw new Error('失敗');
+    });
+    id = failed[0]?.id ?? '';
+    at = failed[0]?.nextAttemptAt ?? null;
+  }
+  return id;
+};
+
+/** 意味検索を設定する */
+const useSemanticSearch = async (s: Setup, alice: Person) => {
+  const { input } = await settingsCase(s, alice, '/semantic-search', SEMANTIC);
+  await s.ok(s.call('PATCH', '/admin/settings/semantic-search', alice.cookie, input));
+};
+
+/** 意味検索の索引に入れるのを失敗したノート */
+const failedEmbedding = async (s: Setup, noteId: string, nextAttemptAt: Date | null = null) => {
+  await s.semanticIndex.reserve(noteId, now);
+  const [reservation] = await s.semanticIndex.pending(1, now);
+  if (reservation === undefined) throw new Error('予約がない');
+  const failure = { attempts: 10, reason: 'TypeError', nextAttemptAt };
+  await s.semanticIndex.fail(reservation, failure, now);
+};
+
+const HOOK = 'https://hooks.example.com/knowledge';
+const WEBHOOK_SECRET = expect.stringMatching(/^whsec_/);
+
+/** Webhook の送り先を足す。failed なら、送るのに失敗して次の送信を待っている */
+const addWebhook = async (s: Setup, { cookie }: Person, { failed = false } = {}) => {
+  const { webhook, secret } = await s.ok(s.call('POST', '/admin/webhooks', cookie, { url: HOOK }));
+  const { id } = webhook;
+  const failure = { attempts: 1, reason: 'HTTP_500', nextAttemptAt: after(DAY_MS) } as const;
+  if (failed) await s.webhooks.recordFailed(id, 1, failure);
+  return {
+    id: id as string,
+    secret: secret as string,
+    target: [{ field: 'webhook', value: HOOK, detail: null }],
+  };
+};
+const webhooksOf = async (s: Setup, { cookie }: Person) =>
+  (await s.ok(s.call('GET', '/admin/webhooks', cookie))).webhooks;
+
+/** やり直しの結果。乗せただけで、成功したとは伝えない */
+const accepted = (operation: string) => ({
+  accepted: true,
+  note: expect.stringMatching(new RegExp(`まだ.*${operation.replaceAll('.', '\\.')}`)),
+});
+
 /** 依頼できる操作ごとの、入力の作り方と、本人に見せる対象、実行したあとに確かめること */
 const CASES: Record<
   string,
@@ -368,12 +437,43 @@ const CASES: Record<
   'admin.announcement.get': async () => ({ result: { message: '' } }),
   'admin.announcement.update': async (s, alice) =>
     settingsCase(s, alice, '/announcement', { message: '停止します' }),
+  'admin.attachments.usage': async (s, alice) => {
+    await upload(s, alice, '図.png', PNG);
+    return {
+      result: expect.objectContaining({
+        files: 1,
+      }),
+    };
+  },
   'admin.auditLogs': async (s, alice) => {
     const bob = await s.user('bob');
     await s.ok(s.call('POST', `/admin/users/${bob.userId}/disable`, alice.cookie));
     return {
       input: { action: 'user.disabled', limit: 1 },
       result: { logs: [expect.objectContaining({ targetId: bob.userId })], nextCursor: null },
+    };
+  },
+  'admin.deliveries.get': async (s) => {
+    const id = await failedEvent(s, { type: 'note.trashed', noteId: 'n-1' });
+    return {
+      result: expect.objectContaining({
+        quarantined: 1,
+        failed: [expect.objectContaining({ id })],
+      }),
+    };
+  },
+  'admin.deliveries.retry': async (s) => {
+    const noteId = await publishNote(s, await s.user('bob'), '手順');
+    return {
+      input: { id: await failedEvent(s, { type: 'note.trashed', noteId }) },
+      target: [
+        { field: 'event', value: 'note.trashed', detail: null },
+        { field: 'note', value: '手順', detail: noteId, page: `/admin/notes/${noteId}` },
+      ],
+      result: accepted('admin.deliveries.get'),
+      after: async () => {
+        expect(await s.outbox.status(10)).toMatchObject({ pending: 1, quarantined: 0 });
+      },
     };
   },
   'admin.loginSettings.get': async () => ({
@@ -443,6 +543,21 @@ const CASES: Record<
         expect(logs).toEqual([
           expect.objectContaining({ action: 'note.read_by_admin', targetId: id }),
         ]);
+      },
+    };
+  },
+  'admin.semanticIndex.get': async () => ({ result: { configured: false } }),
+  'admin.semanticIndex.retry': async (s, alice) => {
+    await useSemanticSearch(s, alice);
+    // 題は、監査ログに残すまで見せない
+    const { id } = await closedNote(s, await s.user('bob'));
+    await failedEmbedding(s, id);
+    return {
+      input: { id },
+      target: [{ field: 'note', value: '#1', detail: id, page: `/admin/notes/${id}` }],
+      result: accepted('admin.semanticIndex.get'),
+      after: async () => {
+        expect(await s.semanticIndex.pending(10, now)).toMatchObject([{ noteId: id }]);
       },
     };
   },
@@ -558,6 +673,56 @@ const CASES: Record<
     ...userCase(s, {}, { role: 'admin' }, { role: 'admin' }),
     current: { role: 'member' },
   }),
+  'admin.version': async () => ({ result: expect.objectContaining({ version: 'dev' }) }),
+  'admin.webhooks.create': async (s, alice) => ({
+    input: { url: HOOK },
+    result: { webhook: expect.objectContaining({ url: HOOK }) },
+    secret: WEBHOOK_SECRET,
+    after: async () => {
+      expect(await webhooksOf(s, alice)).toMatchObject([{ url: HOOK }]);
+    },
+  }),
+  'admin.webhooks.delete': async (s, alice) => {
+    const { id, target } = await addWebhook(s, alice);
+    return {
+      input: { id },
+      target,
+      result: null,
+      after: async () => expect(await webhooksOf(s, alice)).toEqual([]),
+    };
+  },
+  'admin.webhooks.list': async (s, alice) => {
+    const { id } = await addWebhook(s, alice);
+    return { result: { webhooks: [expect.objectContaining({ id, url: HOOK })] } };
+  },
+  'admin.webhooks.retry': async (s, alice) => {
+    const { id, target } = await addWebhook(s, alice, { failed: true });
+    return {
+      input: { id },
+      target,
+      result: accepted('admin.webhooks.list'),
+      after: async () => {
+        expect(await s.webhooks.listDue(2, s.clock.now())).toMatchObject([{ id }]);
+      },
+    };
+  },
+  'admin.webhooks.rotateSecret': async (s, alice) => {
+    const { id, target, secret } = await addWebhook(s, alice);
+    return {
+      input: { id },
+      target,
+      result: {
+        webhook: expect.objectContaining({ id }),
+        previousUntil: expect.any(String),
+      },
+      secret: WEBHOOK_SECRET,
+      after: async () => {
+        const [due] = await s.webhooks.listDue(1, s.clock.now());
+        // 交換した新しい値で署名し、前の値もしばらく使える
+        expect(due?.secrets).toEqual([expect.not.stringContaining(secret), secret]);
+      },
+    };
+  },
   announcement: async () => ({ result: { announcement: null } }),
   'auth.logout': async (s, { cookie }) => ({
     result: null,
@@ -1040,6 +1205,111 @@ describe('トークンからの依頼（/operation-requests）', () => {
         base: texts,
       });
       expect(asked.error).toBeNull();
+    });
+  });
+
+  describe('稼働状況の復旧と Webhook', () => {
+    /** 依頼を本人が開いたときに出る、実行できないわけ */
+    const problem = async (s: Setup, alice: Person, operation: string, input: unknown) => {
+      const { id } = await s.ok(s.ask(alice.ai, operation, input));
+      const { error, seen } = await s.review(alice.cookie, id);
+      expect(seen).toBeNull();
+      return error?.code;
+    };
+
+    it('自動でやり直すものと、もう失敗していないものは、実行する前に知らせる', async () => {
+      const s = setup();
+      const alice = await s.user('alice', 'admin');
+      await useSemanticSearch(s, alice);
+      const waiting = await failedEvent(s, { type: 'note.trashed', noteId: 'n-1' }, 1);
+      await failedEmbedding(s, 'n-1', after(DAY_MS));
+      const hook = await addWebhook(s, alice);
+      for (const [operation, id] of [
+        ['admin.deliveries.retry', waiting],
+        ['admin.deliveries.retry', 'missing'],
+        ['admin.semanticIndex.retry', 'n-1'],
+        ['admin.semanticIndex.retry', 'missing'],
+        ['admin.webhooks.retry', hook.id],
+      ] as const) {
+        expect([operation, id, await problem(s, alice, operation, { id })]).toEqual([
+          operation,
+          id,
+          'NOTHING_TO_RETRY',
+        ]);
+      }
+    });
+
+    it('意味検索を設定していなければ、やり直すものはない', async () => {
+      const s = setup();
+      const alice = await s.user('alice', 'admin');
+      expect(await problem(s, alice, 'admin.semanticIndex.retry', { id: 'n-1' })).toBe(
+        'NOTHING_TO_RETRY',
+      );
+    });
+
+    it('確かめたあとに自動で届いたら、やり直さない', async () => {
+      const s = setup();
+      const alice = await s.user('alice', 'admin');
+      const hook = await addWebhook(s, alice, { failed: true });
+      const { id } = await s.ok(s.ask(alice.ai, 'admin.webhooks.retry', { id: hook.id }));
+      const { seen } = await s.review(alice.cookie, id);
+      await s.webhooks.recordDelivered(hook.id, 1, now);
+      expect(await s.refused(s.approve(alice.cookie, id, seen))).toEqual([
+        409,
+        'REQUEST_TARGET_CHANGED',
+      ]);
+      expect((await s.review(alice.cookie, id)).error.code).toBe('NOTHING_TO_RETRY');
+    });
+
+    it('コメントと添付ファイルのイベントは、ID で見せる。もうないノートも ID で見せる', async () => {
+      const s = setup();
+      const alice = await s.user('alice', 'admin');
+      const target = async (event: DomainEvent) => {
+        const input = { id: await failedEvent(s, event) };
+        const { id } = await s.ok(s.ask(alice.ai, 'admin.deliveries.retry', input));
+        const review = await s.review(alice.cookie, id);
+        await s.ok(s.approve(alice.cookie, id));
+        await s.outbox.deliver(10, now, async () => {});
+        return review.target[1];
+      };
+      expect([
+        await target({ type: 'comment.posted', noteId: 'n-1', commentId: 'c-1' }),
+        await target({ type: 'attachment.deleted', attachmentId: 'a-1' }),
+        await target({ type: 'note.purged', noteId: 'n-1' }),
+      ]).toEqual([
+        { field: 'comment', value: 'c-1', detail: null },
+        { field: 'attachment', value: 'a-1', detail: null },
+        { field: 'note', value: 'n-1', detail: null },
+      ]);
+    });
+
+    it('送信を許していないホストと、もうない送り先は、実行する前に知らせる', async () => {
+      const s = setup();
+      const alice = await s.user('alice', 'admin');
+      s.blockedHosts.add('hooks.example.com');
+      expect(await problem(s, alice, 'admin.webhooks.create', { url: HOOK })).toBe(
+        'HOST_NOT_ALLOWED',
+      );
+      for (const operation of ['delete', 'retry', 'rotateSecret']) {
+        expect(await problem(s, alice, `admin.webhooks.${operation}`, { id: 'missing' })).toBe(
+          'WEBHOOK_NOT_FOUND',
+        );
+      }
+    });
+
+    it('Webhook の署名の値は、続けて 2 回押しても 1 回だけ発行し、依頼元には渡さない', async () => {
+      const s = setup();
+      const alice = await s.user('alice', 'admin');
+      const { id } = await s.ok(s.ask(alice.ai, 'admin.webhooks.create', { url: HOOK }));
+      const { seen } = await s.review(alice.cookie, id);
+      const [first, again] = await Promise.all([
+        s.ok(s.approve(alice.cookie, id, seen)),
+        s.ok(s.approve(alice.cookie, id, seen)),
+      ]);
+      const issued = [first.secret, again.secret].filter((secret) => secret !== null);
+      expect(issued).toEqual([WEBHOOK_SECRET]);
+      expect(await webhooksOf(s, alice)).toHaveLength(1);
+      expect(JSON.stringify(await s.read(alice.ai, id))).not.toContain(issued[0]);
     });
   });
 

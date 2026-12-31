@@ -57,7 +57,7 @@ A request expires after 30 minutes. If the target changes while you're reviewing
 
 If the agent couldn't publish a note because it may contain secrets, you can check the text on the same page and publish it there.
 
-Admins can use the same steps to approve or disable users, transfer notes, get the audit log, change global settings, and more. Don't give the AI the SMTP password or the SSO client secret. Enter them on the request page instead. If you share another person's private note with the AI as an admin, the view is recorded in the audit log.
+Admins can use the same steps to approve or disable users, transfer notes, get the audit log, change global settings, add webhooks, and more. Don't give the AI the SMTP password or the SSO client secret. Enter them on the request page instead. A webhook's signing secret is shown only on the request page. If you share another person's private note with the AI as an admin, the view is recorded in the audit log.
 
 The value of a new token appears only on that page. The agent doesn't receive it.
 

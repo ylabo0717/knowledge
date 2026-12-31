@@ -6,12 +6,14 @@ import type {
   ApiToken,
   AuditLog,
   DiffLine,
+  FailedDelivery,
   MailTemplate,
   NotificationMails,
   OperationRequest,
   OperationRequestReview,
 } from './api';
 import type { PublishTarget } from './autosave';
+import { eventTypeText } from './event-type-text';
 import { localeNames } from './locale';
 import { securityLabels } from './mail-security';
 import { paraphrasesText } from './search-paraphrases';
@@ -27,6 +29,7 @@ const DANGEROUS: ReadonlySet<Operation> = new Set<Operation>([
   'admin.users.disable',
   'admin.users.reject',
   'admin.users.revokeAccess',
+  'admin.webhooks.delete',
   'me.avatar.delete',
   'me.tokens.revert',
   'me.tokens.revoke',
@@ -99,6 +102,7 @@ export interface RequestWords {
   role: Words<'UserRole'>;
   users: Words<'Admin'>;
   audit: Words<'AuditLogs'>;
+  deliveries: Words<'Deliveries'>;
   /** 管理画面の設定の、それぞれの画面の言葉 */
   settings: {
     general: Words<'GlobalSettingsForm'>;
@@ -252,6 +256,7 @@ const FIELDS: Record<string, Field> = {
     label: ({ users }) => users('filters'),
     value: (filter: NonNullable<AdminUsersQuery['filter']>, { users }) => users(`filter.${filter}`),
   },
+  'admin.webhooks.create:url': { label: ({ t }) => t('target.webhook') },
   'admin.auditLogs:handle': { label: ({ audit }) => audit('person') },
   'admin.auditLogs:action': {
     label: ({ audit }) => audit('kind'),
@@ -369,9 +374,11 @@ export function requestRows(
     value:
       field === 'userState'
         ? t(`userState.${value as 'active' | 'disabled' | 'pending'}`)
-        : value === null
-          ? t('none')
-          : words.displayTitle(value),
+        : field === 'event'
+          ? eventTypeText(value as FailedDelivery['type'], words.deliveries)
+          : value === null
+            ? t('none')
+            : words.displayTitle(value),
     detail,
     image,
     href: page,

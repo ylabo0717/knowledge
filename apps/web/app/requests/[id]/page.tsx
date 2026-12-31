@@ -87,7 +87,7 @@ async function Request({ params }: Props) {
 }
 
 async function getRequestWords(): Promise<RequestWords> {
-  const [t, permission, editorMode, mails, visibility, role, users, audit, noteWords] =
+  const [t, permission, editorMode, mails, visibility, role, users, audit, deliveries, noteWords] =
     await Promise.all([
       getTranslations('OperationRequest'),
       getTranslations('TokenPermission'),
@@ -97,6 +97,7 @@ async function getRequestWords(): Promise<RequestWords> {
       getTranslations('UserRole'),
       getTranslations('Admin'),
       getTranslations('AuditLogs'),
+      getTranslations('Deliveries'),
       getNoteWords(),
     ]);
   const [general, guide, announcement, login, sso, mail, templates, semantic, records] =
@@ -120,6 +121,7 @@ async function getRequestWords(): Promise<RequestWords> {
     role,
     users,
     audit,
+    deliveries,
     settings: { general, guide, announcement, login, sso, mail, templates, semantic, records },
     formatDateTime: noteWords.formatDateTime,
     displayTitle: noteWords.displayTitle,

@@ -7,6 +7,7 @@ import {
   mailSettings,
   mailSettingsInput,
   mailTextsInput,
+  nothingToRetry,
   OPERATION_REQUEST_INPUT_MAX_KIB,
   type OperationAuth,
   type operationRequest,
@@ -455,6 +456,38 @@ function trialReview(
 const secretInput = (name: SecretInput['name'], need: SecretNeed) =>
   need === 'none' ? null : { name, required: need === 'required' };
 
+/** 対象を ID だけで持つノート。題を読むと監査ログに残すノートは番号で、もうないノートは ID で見せる */
+async function adminNoteRow({ deps, viewer }: Reviewing, id: string): Promise<Target> {
+  const note = await peekNoteAsAdmin(deps, viewer, id);
+  return note === null
+    ? row('note', id)
+    : { ...row('note', note.title ?? `#${note.number}`, id), page: `/admin/notes/${id}` };
+}
+
+/**
+ * 失敗した一覧から、やり直すものを選ぶ。自動ではやり直さないもの（隔離）だけをやり直せる。
+ * ほかはやり直しても何も起きないのに成功と返るので、本人が実行する前に知らせる
+ */
+function quarantined<T extends { nextAttemptAt: string | null }>(
+  failed: T[],
+  isTarget: (one: T) => boolean,
+): T {
+  const found = failed.find(isTarget);
+  if (found?.nextAttemptAt !== null) throw noRetry();
+  return found;
+}
+const noRetry = () => new ORPCError(nothingToRetry.code, nothingToRetry);
+
+async function webhookTarget({ api }: Reviewing, id: string) {
+  const { webhooks } = await api.admin.webhooks.list();
+  const webhook = webhooks.find((one) => one.id === id);
+  if (webhook === undefined) {
+    const { WEBHOOK_NOT_FOUND } = contract.admin.webhooks.retry['~orpc'].errorMap;
+    throw new ORPCError('WEBHOOK_NOT_FOUND', WEBHOOK_NOT_FOUND);
+  }
+  return { webhook, target: [row('webhook', webhook.url)], basis: webhook.url };
+}
+
 /** 操作ごとの、本人に見せる対象の読み方。本人の画面で読めるものだけを読む */
 const REVIEWS: {
   [O in Operation]: (input: InputOf<O>, reviewing: Reviewing) => Promise<Review>;
@@ -462,7 +495,22 @@ const REVIEWS: {
   'admin.announcement.get': nothing,
   'admin.announcement.update': async (_, { api }) =>
     settingsReview(announcementSettings, await api.admin.announcement.get()),
+  'admin.attachments.usage': nothing,
   'admin.auditLogs': nothing,
+  'admin.deliveries.get': nothing,
+  'admin.deliveries.retry': async ({ id }, reviewing) => {
+    const { failed } = await reviewing.api.admin.deliveries.get();
+    const { type, target } = quarantined(failed, (event) => event.id === id);
+    return {
+      target: [
+        row('event', type),
+        target.kind === 'note'
+          ? await adminNoteRow(reviewing, target.id)
+          : row(target.kind, target.id),
+      ],
+      basis: [type, target],
+    };
+  },
   'admin.loginSettings.get': nothing,
   'admin.loginSettings.update': async (input, { api }) =>
     settingsReview(
@@ -519,6 +567,12 @@ const REVIEWS: {
       basis: [number, title, owner.id, revision],
     };
   },
+  'admin.semanticIndex.get': nothing,
+  'admin.semanticIndex.retry': async ({ id }, reviewing) => {
+    const index = await reviewing.api.admin.semanticIndex.get();
+    quarantined(index.configured ? index.failed : [], ({ noteId }) => noteId === id);
+    return { target: [await adminNoteRow(reviewing, id)], basis: id };
+  },
   'admin.semanticSearchSettings.check': async ({ settings }, { api }) => {
     const now = await api.admin.semanticSearchSettings.get();
     return trialReview(now, settings, now.url);
@@ -569,6 +623,22 @@ const REVIEWS: {
     const { user, target, basis } = await userTarget(reviewing, id);
     return { target, current: { role: user.role }, basis };
   },
+  'admin.version': nothing,
+  'admin.webhooks.create': async ({ url }, { deps }) => {
+    if (!deps.outbound.allows(url)) {
+      const { HOST_NOT_ALLOWED } = contract.admin.webhooks.create['~orpc'].errorMap;
+      throw new ORPCError('HOST_NOT_ALLOWED', HOST_NOT_ALLOWED);
+    }
+    return nothing();
+  },
+  'admin.webhooks.delete': async ({ id }, reviewing) => webhookTarget(reviewing, id),
+  'admin.webhooks.list': nothing,
+  'admin.webhooks.retry': async ({ id }, reviewing) => {
+    const { webhook, ...read } = await webhookTarget(reviewing, id);
+    if (webhook.nextAttemptAt === null) throw noRetry();
+    return read;
+  },
+  'admin.webhooks.rotateSecret': async ({ id }, reviewing) => webhookTarget(reviewing, id),
   announcement: nothing,
   'auth.logout': nothing,
   'me.avatar.delete': nothing,
@@ -745,10 +815,31 @@ const allowFile = async (_: unknown, { id }: { id: string }) => ({
   path: `${API_PREFIX}/operation-requests/${id}/file`,
 });
 
+/** やり直しは、次の回に乗せるだけで終わる。成功したと受け取らせないよう、確かめ方を添えて返す */
+const accepted = (note: string) => ({ accepted: true, note: `まだやり直していない。${note}` });
+
 /** 手続きをそのまま呼ぶのと違う実行のしかた */
 const RUNS: {
   [O in Operation]?: (input: InputOf<O>, running: Reviewing & { id: string }) => Promise<unknown>;
 } = {
+  'admin.deliveries.retry': async (input, { api }) => {
+    await api.admin.deliveries.retry(input);
+    return accepted(
+      '数秒待ってから admin.deliveries.get を依頼し、failed にこの ID がなく、pending が 0 なら配り終えている。',
+    );
+  },
+  'admin.semanticIndex.retry': async (input, { api }) => {
+    await api.admin.semanticIndex.retry(input);
+    return accepted(
+      '1 分ほど待ってから admin.semanticIndex.get を依頼し、failed にこの ID がなく、pending が 0 なら作り終えている。',
+    );
+  },
+  'admin.webhooks.retry': async (input, { api }) => {
+    await api.admin.webhooks.retry(input);
+    return accepted(
+      '数秒待ってから admin.webhooks.list を依頼し、lastError が null なら届いている。',
+    );
+  },
   'me.avatar.set': async ({ headers, attachmentId }, { api, deps, viewer }) => {
     const found = await readAttachment(deps, viewer, attachmentId);
     if (found === null) {

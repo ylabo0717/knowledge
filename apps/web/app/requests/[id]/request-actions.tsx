@@ -17,6 +17,7 @@ import { rememberLocale } from '../../../lib/locale';
 import { announceMeChanged } from '../../../lib/me-changed';
 import { settlePendingSaves } from '../../../lib/pending-saves';
 import { rememberLeftTrash, rememberTrashed } from '../../../lib/trashed-notes';
+import { useNoteWords } from '../../../lib/use-note-words';
 import { SettingsField } from '../../admin/settings/settings-field';
 import { Failure } from '../../failure-message';
 import { CopyRow } from '../../settings/tokens/copy-button';
@@ -25,6 +26,22 @@ import { leaveAfterLogout } from '../../use-logout';
 
 type SecretInput = NonNullable<OperationRequestReview['secretInput']>;
 type Problem = NonNullable<OperationRequest['error']>;
+
+/** 値を発行し、この画面にだけ出す操作と、発行するもの */
+const ISSUED: Partial<Record<OperationRequest['operation'], 'token' | 'webhook'>> = {
+  'admin.webhooks.create': 'webhook',
+  'admin.webhooks.rotateSecret': 'webhook',
+  'me.tokens.create': 'token',
+};
+
+/** 受け付けるだけで、成功したかはあとで分かる操作と、確かめる画面 */
+const ACCEPTED: Partial<
+  Record<OperationRequest['operation'], 'deliveries' | 'semanticIndex' | 'webhooks'>
+> = {
+  'admin.deliveries.retry': 'deliveries',
+  'admin.semanticIndex.retry': 'semanticIndex',
+  'admin.webhooks.retry': 'webhooks',
+};
 
 /** 同じタブのほかの画面とヘッダーに残っている古い表示を直す。それぞれの操作の画面で行うのと同じ */
 function followUp({ operation, input, result }: OperationRequest) {
@@ -68,6 +85,7 @@ export function RequestActions({
 }) {
   const t = useTranslations('OperationRequest');
   const errorMessage = useApiErrorMessage();
+  const { formatDateTime } = useNoteWords();
   const router = useRouter();
   /** 実行を頼んだときに見せていた対象と内容。終わると API は対象を読まないので、何をしたかが分かるように残す */
   const [confirmed, setConfirmed] = useState<ReactNode>(null);
@@ -124,8 +142,8 @@ export function RequestActions({
       router.refresh();
       return;
     }
-    const { request: done, secret: issued } = result.data;
-    setSecret(issued);
+    const { request: done } = result.data;
+    setSecret(result.data.secret);
     setConfirmed(children);
     setAnswered(done);
     if (done.state === 'succeeded') {
@@ -151,9 +169,19 @@ export function RequestActions({
     setSending(false);
   }
 
+  const issued = ISSUED[operation];
+  const accepted = ACCEPTED[operation];
+  function secretText() {
+    if (operation !== 'admin.webhooks.rotateSecret') return t(`secret.${issued ?? 'token'}`);
+    const { previousUntil } = current.result as { previousUntil: string | null };
+    return previousUntil === null
+      ? t('secret.rotatedNow')
+      : t('secret.rotated', { until: formatDateTime(previousUntil) });
+  }
+
   /** 発行できたかもしれないのに、値を渡せなかった（応答が届かなかったか、読み直した） */
   const lost =
-    operation === 'me.tokens.create' &&
+    issued !== undefined &&
     secret === null &&
     (current.state === 'succeeded' || current.state === 'unknown' || uncertain);
   /** 試した設定で、つながらなかったか、送れなかった */
@@ -171,12 +199,15 @@ export function RequestActions({
           </p>
           {secret !== null && (
             <>
-              <p className="mt-3 mb-2">{t('secret')}</p>
+              <p className="mt-3 mb-2">{secretText()}</p>
               <CopyRow value={secret} />
             </>
           )}
           {checkFailed && <p className="mt-3 mb-0">{t('checkFailed')}</p>}
-          {lost && <p className="mt-3 mb-0">{t('lost')}</p>}
+          {lost && <p className="mt-3 mb-0">{t(`lost.${issued}`)}</p>}
+          {accepted && current.state === 'succeeded' && (
+            <p className="mt-3 mb-0">{t(`accepted.${accepted}`)}</p>
+          )}
         </div>
       </>
     );
