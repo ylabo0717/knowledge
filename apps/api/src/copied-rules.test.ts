@@ -16,6 +16,12 @@ describe('契約と中核に写した決まり', () => {
     expect(contract.NOTE_RELATIONS_MAX).toBe(core.NOTE_RELATIONS_MAX);
   });
 
+  it('下書きへの修正案の件数と段落の長さの上限は同じ', () => {
+    expect(contract.OPEN_SUGGESTIONS_MAX).toBe(core.OPEN_SUGGESTIONS_MAX);
+    expect(contract.CLOSED_SUGGESTIONS_LISTED).toBe(core.CLOSED_SUGGESTIONS_LISTED);
+    expect(contract.SUGGESTION_PARAGRAPH_MAX_LENGTH).toBe(core.SUGGESTION_PARAGRAPH_MAX_LENGTH);
+  });
+
   it('1 つの * を文字のままにする所（isPlainAsterisk）は、前後がどの種類の文字でも同じ', () => {
     const characters = ['', ' ', '　', '\n', 'a', '1', '１', '①', 'あ', '漢', '𠮷'];
     const symbols = ['.', '(', '$', '*', '_', '~', '「', '。', '・', '…', '→', '￥', '😀'];

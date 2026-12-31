@@ -19,6 +19,7 @@ import {
   type Mailer,
   type MailSettingsDeps,
   type ManualRepository,
+  type MarkdownRenderer,
   type NoteDeps,
   type NoteViewRepository,
   type NotificationRepository,
@@ -33,6 +34,7 @@ import {
   type SiteSettingsRepository,
   type SsoSettingsDeps,
   type StorageCleanupRepository,
+  type SuggestionRepository,
   type UsageEventRepository,
   type UsageStatsRepository,
   type UserRepository,
@@ -47,6 +49,7 @@ export const API_PREFIX = '/api/v1';
 
 /** API が使う接続口。起動時（server.ts）に本物を組み立てて渡す */
 export interface AppDeps extends NoteDeps {
+  markdown: MarkdownRenderer;
   /** 添付ファイルの情報。本体は storage に置く */
   attachments: AttachmentRepository;
   /** 添付ファイルの本体を置く S3 互換のストレージ */
@@ -81,6 +84,8 @@ export interface AppDeps extends NoteDeps {
   /** フォロー。本人の一覧のためだけに読み書きする */
   follows: FollowRepository;
   comments: CommentRepository;
+  /** 下書きへの修正案。出すのはトークン、下書きに入れるかを決めるのは画面のログイン */
+  suggestions: SuggestionRepository;
   /** 自分への通知。API は読むのと、見たこと・読んだことを書くだけで、通知を作るのはジョブ処理のイベントの配信 */
   notifications: NotificationRepository;
   /** 閲覧の記録。イベントを通さず、API が要求を受けたときに書く */

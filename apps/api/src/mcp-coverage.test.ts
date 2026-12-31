@@ -61,6 +61,7 @@ const LOGIN_ON_SCREEN = {
     '依頼の URL を開いた本人が、画面でログインしてから元の依頼に戻る。コードと Cookie は AI に渡さない',
 };
 const HUMAN_ACTIVITY = { excluded: '人が画面を見た記録。AI が呼ぶと、見ていない人の閲覧になる' };
+const DECIDED_BY_WRITER = { excluded: '書き手が画面で決めるので、トークンではできない' };
 const requestable = { requestable: true } as const;
 
 const coverage: Record<string, Coverage> = {
@@ -188,6 +189,27 @@ const coverage: Record<string, Coverage> = {
     calls: [{ id, version: 4, heading: '手順', oldText: '一', newText: '二' }],
     renamed: { 'if-match': 'version' },
   },
+  'suggestions.create': {
+    tool: 'create_suggestion',
+    calls: [
+      {
+        id,
+        version: 4,
+        heading: '手順',
+        original: '一',
+        replacement: '二',
+        reason: '重なっている',
+        category: 'typo',
+        priority: 'low',
+        evidence: '用語集',
+      },
+    ],
+    renamed: { 'if-match': 'version' },
+  },
+  'suggestions.list': { tool: 'list_suggestions', calls: [{ id, status: 'all' }] },
+  'suggestions.withdraw': { tool: 'withdraw_suggestion', calls: [{ id, suggestionId: id }] },
+  'suggestions.apply': DECIDED_BY_WRITER,
+  'suggestions.close': DECIDED_BY_WRITER,
   'notes.insights': { tool: 'get_note_insights', calls: [{ id }] },
   'notes.backlinks': { tool: 'get_backlinks', calls: [{ id }] },
   'notes.connections': {
@@ -603,14 +625,16 @@ function setup() {
   return { connect, called };
 }
 
-/** 読む権限で使えるが、何かを作るか変える操作 */
-const WRITES_WITH_READ_SCOPE = [
+/** ノートを書けない権限で使えるが、何かを作るか変える操作 */
+const WRITES_WITHOUT_WRITING_NOTES = [
+  'suggestions.create',
+  'suggestions.withdraw',
   'createDownloadUrl',
   'operationRequests.create',
   'operationRequests.cancel',
 ];
 
-const everything: TokenScope[] = ['notes:write', 'usage:read'];
+const everything: TokenScope[] = ['notes:write', 'notes:suggest', 'usage:read'];
 
 const scopeOf = (operation: string) => {
   const auth = operations.get(operation)?.auth;
@@ -635,6 +659,7 @@ describe('API と MCP の対応表', () => {
 
   it.each([
     [['notes:read']],
+    [['notes:suggest']],
     [['notes:draft']],
     [['notes:write']],
     [['usage:read']],
@@ -659,10 +684,10 @@ describe('API と MCP の対応表', () => {
     for (const { tool, operation } of tools) {
       const scope = scopeOf(operation);
       expect(listed.find(({ name }) => name === tool)?.annotations?.readOnlyHint, tool).toBe(
-        // 権限と合わないのは、下書きを書く権限が要るが何も保存しないものと、読む権限で URL か依頼を作るもの
+        // 権限と合わないのは、下書きを書く権限が要るが何も保存しないものと、ノートを書けない権限で URL・依頼・修正案を作るもの
         operation === 'preview' ||
-          (!WRITES_WITH_READ_SCOPE.includes(operation) &&
-            ['notes:read', 'usage:read', null].includes(scope)),
+          (!WRITES_WITHOUT_WRITING_NOTES.includes(operation) &&
+            ['notes:read', 'notes:suggest', 'usage:read', null].includes(scope)),
       );
     }
   });
@@ -675,7 +700,8 @@ describe('API と MCP の対応表', () => {
     expect(names(writes.filter((tool) => tool.inputSchema.additionalProperties !== false))).toEqual(
       [],
     );
-    // 下書きと添付は公開するまで本人のもの。見直しと既読は、本人が見たと言ったときに使うよう別の言い方で伝える
+    // 下書きと添付は公開するまで本人のもの。見直しと既読は、本人が見たと言ったときに使うよう別の言い方で伝える。
+    // 修正案の取り下げは、自分が間違えて出した案を片付けるだけ
     expect(
       names(writes.filter(({ description }) => !description?.includes('本人が頼んだときだけ使う'))),
     ).toEqual([
@@ -689,6 +715,7 @@ describe('API と MCP の対応表', () => {
       'review_bookmark',
       'see_notifications',
       'update_note',
+      'withdraw_suggestion',
     ]);
   });
 

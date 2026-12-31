@@ -22,6 +22,7 @@ import {
   MemorySessionRepository,
   MemorySettingGroupRepository,
   MemorySiteSettingsRepository,
+  MemorySuggestionRepository,
   MemoryUsageEventRepository,
   MemoryUsageStatsRepository,
   MemoryUserRepository,
@@ -65,6 +66,7 @@ function setup() {
     manual: new MemoryManualRepository(),
     follows: new MemoryFollowRepository(users),
     comments: new MemoryCommentRepository(users),
+    suggestions: new MemorySuggestionRepository(users, { forSuggestion: () => null }),
     notifications: new MemoryNotificationRepository(),
     views: new MemoryNoteViewRepository(),
     usage: new MemoryUsageEventRepository(),
@@ -91,6 +93,7 @@ function setup() {
     version: 'dev',
     webOrigin: 'https://knowledge.example.com',
     markdown: {
+      textBlocks: async () => [],
       render: async (markdown) => ({
         html: markdown,
         links: [],
@@ -136,6 +139,7 @@ const PARAMETERS: Record<string, string | string[]> = {
   id: '019b0000-0000-7000-8000-000000000000',
   secret: 'no-such-secret',
   tokenId: '019b0000-0000-7000-8000-000000000000',
+  suggestionId: '019b0000-0000-7000-8000-000000000000',
   number: '1',
   year: '2025',
   revision: '1',
@@ -179,6 +183,9 @@ const BODIES: Record<string, Record<string, unknown>> = {
   'PATCH /notes/{id}': { markdown: '書き直した本文' },
   'PATCH /notes/{id}/draft/section': { heading: '手順', newText: '書き直した節' },
   'PATCH /notes/{id}/draft/relations': { remove: ['relation-1'] },
+  'POST /notes/{id}/edit-suggestions': { original: '本文', replacement: '文', reason: '短くする' },
+  'POST /notes/{id}/edit-suggestions/{suggestionId}/apply': {},
+  'POST /notes/{id}/edit-suggestions/{suggestionId}/close': { outcome: 'declined' },
   'POST /notes/{id}/views': {},
   'POST /notes/{id}/publish': { visibility: 'public', publishedRevision: null },
   'PUT /notes/{id}/visibility': { visibility: 'private', publishedRevision: null },
@@ -333,6 +340,11 @@ const CALLERS: Record<
     grants: ['notes:read'],
     headers: (s) => s.token(['notes:read']),
   },
+  'notes:suggest のトークン': {
+    scheme: 'bearerAuth',
+    grants: ['notes:read', 'notes:suggest'],
+    headers: (s) => s.token(['notes:suggest']),
+  },
   'notes:draft のトークン': {
     scheme: 'bearerAuth',
     grants: ['notes:read', 'notes:draft'],
@@ -401,6 +413,17 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       'POST /attachments/upload-urls',
       'POST /notes',
       'POST /preview',
+    ]);
+  });
+
+  it('提案までのトークンに足すのは、提案の登録・一覧・取り下げだけ', () => {
+    const suggesting = endpoints.filter(({ operation }) =>
+      operation.security?.some(({ bearerAuth }) => bearerAuth?.includes('notes:suggest')),
+    );
+    expect(suggesting.map(({ name }) => name).toSorted()).toEqual([
+      'GET /notes/{id}/edit-suggestions',
+      'POST /notes/{id}/edit-suggestions',
+      'POST /notes/{id}/edit-suggestions/{suggestionId}/withdraw',
     ]);
   });
 
@@ -482,6 +505,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
   it('文書では必須の If-Match を省くと、入力の誤り（400）ではなく 428 で知らせる', async () => {
     const s = setup();
     const writer = await s.session('admin');
+    const suggester = s.token(['notes:suggest']);
     const requiring = endpoints.filter(({ operation }) =>
       operation.parameters?.some((p) => p.name === 'if-match' && p.required),
     );
@@ -494,6 +518,8 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       'DELETE /trash/{id}',
       'POST /notes/{id}/revisions/{number}/restore',
       'DELETE /comments/{id}',
+      'POST /notes/{id}/edit-suggestions',
+      'POST /notes/{id}/edit-suggestions/{suggestionId}/apply',
       'PATCH /books/{id}',
       'DELETE /books/{id}',
       'PUT /me/avatar',
@@ -502,7 +528,8 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     for (const endpoint of requiring) {
       const { operation } = endpoint;
       const parameters = operation.parameters?.filter((p) => p.name !== 'if-match');
-      const res = await send(s, { ...endpoint, operation: { ...operation, parameters } }, writer);
+      const caller = operation.security?.some((one) => one.sessionCookie) ? writer : suggester;
+      const res = await send(s, { ...endpoint, operation: { ...operation, parameters } }, caller);
       expect(res.status).toBe(428);
     }
   });
@@ -617,6 +644,8 @@ describe('書き込み前の確認条件', () => {
     'PATCH /comments/{id}': ['baseVersion'],
     'PUT /notes/{id}/bookmark/review': ['bookmarkedAt', 'revision'],
     'POST /notes/{id}/takeover': ['sessionGeneration'],
+    'POST /notes/{id}/edit-suggestions': ['if-match'],
+    'POST /notes/{id}/edit-suggestions/{suggestionId}/apply': ['if-match'],
     'POST /notes/{id}/publish': ['if-match', 'publishedRevision', 'visibility'],
     'PUT /notes/{id}/visibility': ['publishedRevision', 'visibility'],
     'PUT /notes/{id}/readers/{handle}': ['publishedRevision'],
@@ -652,6 +681,9 @@ describe('書き込み前の確認条件', () => {
       'POST /admin/webhooks/{id}/rotate-secret',
     ],
     現在の対象に対する許可や解除: [
+      // 案の中身は出したあとに変わらず、一度閉じた案は別の形で閉じ直せない
+      'POST /notes/{id}/edit-suggestions/{suggestionId}/close',
+      'POST /notes/{id}/edit-suggestions/{suggestionId}/withdraw',
       'DELETE /notes/{id}/readers/{handle}',
       'DELETE /notes/{id}/co-editors/{handle}',
       'PUT /notes/{id}/accepts-comments',
