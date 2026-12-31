@@ -34,7 +34,7 @@ import type { TokenScope } from '@knowledge/core';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
-import { readZip, seenTarget } from './testing.js';
+import { readZip, seenTarget, trashDraft } from './testing.js';
 
 /** UTC ではまだ 28 日だが、日本時間では 29 日の 0 時 30 分 */
 const now = new Date('2026-11-29T00:30:00+09:00');
@@ -125,6 +125,7 @@ function setup() {
     return { id, token, session };
   };
 
+  const trash = (id: string, auth: string) => trashDraft(app, id, credential(auth));
   const send = (method: string, path: string, auth?: string, body?: unknown) =>
     app.request(`/api/v1${path}`, {
       method,
@@ -195,6 +196,7 @@ function setup() {
   return {
     user,
     send,
+    trash,
     createPublished,
     republish,
     recordView,
@@ -251,7 +253,7 @@ describe('POST /notes/{id}/views', () => {
     const admin = await s.user('admin', { role: 'admin' }).session();
     const hidden = await s.createPublished(alice, 'private');
     const trashed = await s.createPublished(alice);
-    expect((await s.send('DELETE', `/notes/${trashed}`, alice)).status).toBe(204);
+    expect((await s.trash(trashed, alice)).status).toBe(204);
     const draft = (await (await s.send('POST', '/notes', alice, { title: '下書き' })).json()) as {
       id: string;
     };
@@ -469,7 +471,7 @@ describe('GET /notes?unread=only', () => {
     const muted = await s.createPublished(s.alice);
     await s.createPublished(s.alice, 'private');
     const trashed = await s.createPublished(s.alice);
-    expect((await s.send('DELETE', `/notes/${trashed}`, s.alice)).status).toBe(204);
+    expect((await s.trash(trashed, s.alice)).status).toBe(204);
     for (const auth of [s.alice, s.session])
       await s.send('POST', '/notes', auth, { title: '下書き' });
     expect((await s.send('PUT', `/notes/${muted}/mute`, s.bob.token().auth)).status).toBe(200);

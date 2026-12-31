@@ -3,7 +3,7 @@ import type { Browser, Locator, Page } from '@playwright/test';
 import sharp from 'sharp';
 import en from '../../web/messages/en.json' with { type: 'json' };
 import ja from '../../web/messages/ja.json' with { type: 'json' };
-import { call, published } from '../tests/awkward-data.ts';
+import { call, published, trashDraft } from '../tests/awkward-data.ts';
 import { test as base, chooseLocale, requestCode } from '../tests/people.ts';
 import { samples } from './samples.ts';
 import { sessionFile } from './setup.ts';
@@ -86,7 +86,7 @@ export const openAs = async (browser: Browser, { address }: { address: string })
 /** 次に撮る一覧とゴミ箱に写り込まないよう、その人のノートとトークンをすべて消す */
 export async function cleanUp(owner: Page) {
   const own = await call<{ notes: { id: string }[] }>(owner, 'GET', '/me/notes');
-  for (const { id } of own.notes) await call(owner, 'DELETE', `/notes/${id}`);
+  for (const { id } of own.notes) await trashDraft(owner, id);
   const trash = await call<{ notes: { id: string; trashGeneration: number }[] }>(
     owner,
     'GET',

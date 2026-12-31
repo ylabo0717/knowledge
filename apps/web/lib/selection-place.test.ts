@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { HANDLE_SPACE, MENU_SPACE, placeBesideSelection } from './selection-place';
+import { describe, expect, it, vi } from 'vitest';
+import { HANDLE_SPACE, MENU_SPACE, placeBesideSelection, visibleArea } from './selection-place';
 
 describe('選んだ文字のそばに出す部品の位置（placeBesideSelection）', () => {
   const area = { top: 0, left: 0, right: 400, bottom: 800 };
@@ -27,4 +27,9 @@ describe('選んだ文字のそばに出す部品の位置（placeBesideSelectio
     expect(place(300, 320, 380).left).toBe(400 - 100 - 8);
     expect(place(300, 320, 2).left).toBe(8);
   });
+});
+
+it('visualViewport を実装していない環境ではウィンドウ全体に候補を表示できる', () => {
+  vi.stubGlobal('window', { innerWidth: 390, innerHeight: 844 });
+  expect(visibleArea()).toEqual({ top: 0, left: 0, right: 390, bottom: 844 });
 });
