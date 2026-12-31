@@ -1,5 +1,6 @@
 import { Worker } from 'node:worker_threads';
 import type { SecretFinding, SecretScan, SecretScanner } from '@knowledge/core';
+import { discardWorker } from '../discard-worker.js';
 import { FairTurns } from '../fair-turns.js';
 import { realTimers, type Timers } from '../timers.js';
 
@@ -105,9 +106,9 @@ export class GitleaksSecretScanner implements SecretScanner {
       const timer = this.timers.setTimeout(() => {
         done();
         resolve(INCOMPLETE);
-        if (this.closed) return;
         // 走っている検査は途中で止められないので、スレッドごと捨て、次のスレッドを作り始めておく
-        void worker.terminate();
+        discardWorker(worker);
+        if (this.closed) return;
         const next = this.spawn();
         next.catch(() => undefined);
         // 読み込み終えたスレッドがあれば、そちらを先に使う
