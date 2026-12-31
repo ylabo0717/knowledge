@@ -372,3 +372,27 @@ it('同じ版で本文へ移れるときも、引用の横に節と列、版へ�
     '/notes/n-1/revisions/3?view=full',
   );
 });
+
+it('同文の2つ目を引用後、末尾に段落を足しただけなら後の節へ戻る', async () => {
+  const exact = '上限は10万円';
+  const before = '見積条件。'.repeat(8);
+  const after = '税込です。'.repeat(8);
+  const paragraphText = before + exact + after;
+  const html = `<h2>東工区</h2><p>${paragraphText}</p><h2>西工区</h2><p>${paragraphText}</p>`;
+  const start = `東工区\n${paragraphText}\n西工区\n${before}`.length;
+  const quote = {
+    exact,
+    start,
+    prefix: before.slice(-32),
+    suffix: after.slice(0, 32),
+    strikes: [],
+    revision: 2,
+  };
+  api.revisions.mockResolvedValue({ number: 2, html });
+  await show([thread({ quote })], true, `${html}<p>担当者に確認</p>`);
+  await act(async () => document.querySelector<HTMLElement>('article blockquote button')?.click());
+  expect(document.activeElement).toBe(paragraph(1));
+  expect(document.querySelector('article [role=status] a')?.textContent).toBe(
+    '引用元: バージョン 2 の全文',
+  );
+});

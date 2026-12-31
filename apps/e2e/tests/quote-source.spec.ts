@@ -63,3 +63,60 @@ test('表の一行を引用すると、改訂後も選んだ版の列と節が�
   await expect(comment).not.toContainText('一括');
   await expect(source).toHaveCount(0);
 });
+
+test('同文の後の節を引用し、末尾追記後は同じ節へ移る。改訂後は先の節へ移らない', async ({
+  writer,
+  reader,
+}) => {
+  const price = '上限は10万円';
+  const section = (title: string, value: string) =>
+    `## ${title}\n\n${'見積条件。'.repeat(8)}**${value}**${'税込です。'.repeat(8)}`;
+  const article = (value: string) => `${section('東工区', price)}\n\n${section('西工区', value)}`;
+  const id = await published(writer, { title: '見積条件', markdown: article(price) });
+  const path = `/notes/${id}`;
+  const publish = async (publishedRevision: number, value: string) => {
+    const draft = await call<{ version: number }>(writer, 'GET', `${path}/draft`);
+    const changed = await call<{ version: number }>(writer, 'PATCH', path, {
+      data: { markdown: `${article(value)}\n\n担当者に確認してください。` },
+      headers: { 'If-Match': String(draft.version) },
+    });
+    await call(writer, 'POST', `${path}/publish`, {
+      data: { visibility: 'public', publishedRevision },
+      headers: { 'If-Match': String(changed.version) },
+    });
+    await reader.reload();
+  };
+  await reader.setViewportSize({ width: 390, height: 800 });
+  await reader.goto(path);
+  const editor = reader.getByRole('textbox', { name: 'コメント', exact: true });
+  await expect(editor).toBeEditable();
+  const paragraphs = reader.locator('.note-body[data-heading-links] p');
+  const west = paragraphs.nth(1);
+  await west.locator('strong').evaluate((text) => document.getSelection()?.selectAllChildren(text));
+  await reader.getByRole('button', { name: 'コメント', exact: true }).click();
+  await editor.click();
+  await reader.keyboard.insertText('西側の条件を確認します');
+  await reader.getByRole('button', { name: 'コメントする' }).click();
+  const comment = reader.getByRole('article', { name: /のコメント .* #1$/ });
+  const quote = comment.getByRole('button', { name: /本文のこの文へ移動/ });
+  const source = comment.getByRole('link', { name: '引用元: バージョン 1 の全文' });
+  const checkSource = async () => {
+    await expect(source).toHaveAttribute('href', `${path}/revisions/1?view=full`);
+    await expect(comment.getByText('西工区', { exact: true })).toBeVisible();
+  };
+  await checkSource();
+  await quote.click();
+  await expect(west).toBeFocused();
+  await publish(1, price);
+  await checkSource();
+  await quote.click();
+  await expect(west).toBeFocused();
+  await publish(2, '上限は12万円');
+  await checkSource();
+  await quote.click();
+  await expect(comment).toContainText('いまの本文では引用した箇所を特定できません');
+  await expect(paragraphs.first()).not.toBeFocused();
+  await source.click();
+  await expect(reader.getByRole('main')).toContainText('西工区');
+  await expect(reader.getByRole('main')).not.toContainText('上限は12万円');
+});

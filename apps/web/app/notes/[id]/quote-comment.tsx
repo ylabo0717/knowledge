@@ -18,7 +18,14 @@ import {
 import { Button } from '../../../components/ui/button';
 import { CommentIcon } from '../../../components/ui/icons';
 import { browserApi } from '../../../lib/api';
-import { type CommentQuote, passageIn, quoteContext, showQuote } from '../../../lib/body-quote';
+import {
+  type CommentQuote,
+  findQuote,
+  passageIn,
+  quoteContext,
+  showQuote,
+  unchangedPrefix,
+} from '../../../lib/body-quote';
 import { COMMENTS_ID } from '../../../lib/note-sections';
 import { revisionTextPath } from '../../../lib/section-link';
 import { placeBesideSelection, visibleArea } from '../../../lib/selection-place';
@@ -186,7 +193,10 @@ export function QuotedText({ quote }: { quote: CommentQuote }) {
   );
 }
 
-type Source = ReturnType<typeof quoteContext>;
+const displayedRevision = (body: Element) =>
+  Number(body.closest('[data-note-revision]')?.getAttribute('data-note-revision'));
+
+type Source = ReturnType<typeof quoteContext> & { appendedRevision?: number };
 const Sources = createContext(new Map<string, Source>());
 // 一覧を読み直すと同じ引用でもオブジェクトは作り直される。
 const sourceKey = (noteId: string, quote: CommentQuote) => JSON.stringify([noteId, quote]);
@@ -201,6 +211,7 @@ export function QuoteSources({
   comments: readonly ({ deleted: true } | { deleted: false; quote: CommentQuote | null })[];
   children: ReactNode;
 }) {
+  const list = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState(new Map<string, Source>());
   useLayoutEffect(() => {
     const groups = new Map<number, Map<string, CommentQuote>>();
@@ -231,8 +242,24 @@ export function QuoteSources({
           const body = revision.html
             ? new DOMParser().parseFromString(revision.html, 'text/html').body
             : null;
-          for (const [key, quote] of group)
-            fresh.set(key, body ? quoteContext(body, quote) : { section: '', headers: [] });
+          // 一覧には旧版の全文を残さず、照合できた画面の版だけを覚える。
+          const current = bodyBeside(list.current);
+          const shown = current ? displayedRevision(current) : 0;
+          const prior =
+            body &&
+            current &&
+            shown > number &&
+            [...group.values()].some((quote) => quote.start !== undefined)
+              ? unchangedPrefix(body, current)
+              : null;
+          for (const [key, quote] of group) {
+            const context = body ? quoteContext(body, quote) : { section: '', headers: [] };
+            const appendedRevision =
+              prior && quote.start !== undefined && findQuote(prior, quote) !== null
+                ? shown
+                : undefined;
+            fresh.set(key, { ...context, appendedRevision });
+          }
         } catch {
           // 失敗した版だけ以前の表示も取り下げる。
           if (signal.aborted) return;
@@ -248,7 +275,13 @@ export function QuoteSources({
     void load();
     return () => stop.abort();
   }, [comments, noteId]);
-  return <Sources value={loaded}>{children}</Sources>;
+  return (
+    <Sources value={loaded}>
+      <div ref={list} className="contents">
+        {children}
+      </div>
+    </Sources>
+  );
 }
 
 /** 元の引用をセルごとに分けても、取り消した数字が復活しないようにする。 */
@@ -276,8 +309,11 @@ export function CommentQuotation({ noteId, quote }: { noteId: string; quote: Com
   const [missing, setMissing] = useState(false);
   const show = (button: HTMLElement) => {
     const body = bodyBeside(button);
-    const revision = body?.closest('[data-note-revision]')?.getAttribute('data-note-revision');
-    setMissing(!body || !showQuote(body, quote, revision === String(quote.revision)));
+    const revision = body && displayedRevision(body);
+    setMissing(
+      !body ||
+        !showQuote(body, quote, revision === quote.revision, revision === source?.appendedRevision),
+    );
   };
 
   return (

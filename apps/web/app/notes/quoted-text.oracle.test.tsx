@@ -94,24 +94,46 @@ oracleProperty({
   owns: ['app/notes/[id]/quote-comment.tsx#CommentQuotation'],
   law: {
     statement:
-      '同じ版なら二つ目の単価へ移る。位置を特定できるかにかかわらず、引用元の版を読める人だけにリンクを出す。',
-    authority: 'GitHub #352 Q01・Q02 と web-comments-quote の引用元リンク',
+      '同じ版か末尾追記を確かめられたときだけ二つ目の単価へ移る。位置を特定できるかにかかわらず、引用元の版を読める人だけにリンクを出す。',
+    authority: 'GitHub #450、#352 Q01・Q02 と web-comments-quote の引用元リンク',
     limits: '候補は同文二つ。版への権限は全文の応答で与え、ブラウザーの描画位置は含めない。',
   },
-  histories: ['同版', '改訂', '版不明', '本文なし'].flatMap((page) =>
-    [true, false].map((read) => ({ page, read })),
-  ),
+  histories: [
+    '同版',
+    '改訂',
+    '版不明',
+    '本文なし',
+    '末尾追記',
+    '前の節の改訂',
+    '前後の不一致',
+    '取消線の不一致',
+    '照合後に改訂',
+    '追記部分にしかない位置',
+    '古い画面',
+    '位置のない同文',
+  ].flatMap((page) => [true, false].map((read) => ({ page, read }))),
   label: ({ page, read }) => page + (read ? '・許可' : '・非公開'),
   model: ({ page, read }) => ({
-    移動先: page === '同版' ? 'B百円' : null,
+    移動先: page === '同版' || (page === '末尾追記' && read) ? 'B百円' : null,
     リンク: read,
     引用: '百円',
-    案内: page !== '同版',
+    案内: page !== '同版' && !(page === '末尾追記' && read),
   }),
   driver: async ({ page, read }, observe) => {
-    if (read) getRevision.mockResolvedValue({ number: 1 });
+    if (read)
+      getRevision.mockResolvedValue({
+        number: page === '古い画面' ? 3 : 1,
+        html: page === '改訂' ? undefined : '<p>A百円</p><p>B百円</p>',
+      });
     else getRevision.mockRejectedValue(new Error('NOT_FOUND'));
-    const quote = { exact: '百円', prefix: 'B', suffix: '', start: 5, revision: 1 };
+    const quote = {
+      exact: '百円',
+      prefix: page === '前後の不一致' ? 'C' : 'B',
+      suffix: '',
+      start: page === '位置のない同文' ? undefined : page === '追記部分にしかない位置' ? 9 : 5,
+      revision: page === '古い画面' ? 3 : 1,
+      strikes: page === '取消線の不一致' ? [[0, 2] as [number, number]] : [],
+    };
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.stubGlobal('scrollBy', () => {});
     const rect = Range.prototype.getBoundingClientRect;
@@ -127,8 +149,9 @@ oracleProperty({
             <main data-note-revision={page === '版不明' ? undefined : page === '同版' ? 1 : 2}>
               {page !== '本文なし' && (
                 <div className="note-body" data-heading-links>
-                  <p>A百円</p>
+                  <p>{page === '前の節の改訂' ? 'C百円' : 'A百円'}</p>
                   <p>B百円</p>
+                  <p>{page === '追記部分にしかない位置' ? 'B百円' : '追加'}</p>
                 </div>
               )}
               <QuoteSources noteId="n1" comments={[{ deleted: false, quote }]}>
@@ -138,6 +161,8 @@ oracleProperty({
           </WithMessages>,
         ),
       );
+      if (page === '照合後に改訂')
+        holder.querySelector('main')?.setAttribute('data-note-revision', '3');
       await act(async () => holder.querySelector('button')?.click());
       result = {
         移動先: holder.querySelector('p:focus')?.textContent ?? null,
