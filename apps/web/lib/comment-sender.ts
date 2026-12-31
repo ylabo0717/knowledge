@@ -107,7 +107,7 @@ export type CommentSaved =
 
 /**
  * 1 つの書く欄からコメントを書き直す関数を作る。opened は編集を始めたときに画面に出ていたコメント、messageOf は書けなかったわけを引く関数。
- * もとにしたコメントの編集日時を一緒に送って照合させるので、ほかの画面の編集を知らないうちに消さない。
+ * もとにしたコメントの版を一緒に送って照合させるので、ほかの画面の編集を知らないうちに消さない。
  * conflicted のあとにもう一度送ると、知らせた current をもとに書き直す
  */
 export function commentSaver(
@@ -115,14 +115,14 @@ export function commentSaver(
   opened: NoteComment,
   messageOf: (error: unknown) => string,
 ): (written: string) => Promise<CommentSaved> {
-  let baseEditedAt = opened.editedAt;
+  let baseVersion = opened.version;
   /**
    * 送ったが、書けたか分からない内容。いまの内容が分かったら空にし、ほかの画面の同じ内容を自分の保存と取り違えない。
    * そのあとに遅れて届いた自分の送信は、ほかの画面の編集として知らせる（書いたものは残り、もう一度押せば保存できる）
    */
   const unsettled = new Set<string>();
   const save = async (body: string): Promise<CommentSaved> => {
-    const { error, data } = await safe(update({ id: opened.id, body, baseEditedAt }));
+    const { error, data } = await safe(update({ id: opened.id, body, baseVersion }));
     if (error !== null && !(isDefinedError(error) && error.code === 'CONFLICT')) {
       if (!(error instanceof ORPCError && error.status < 500)) unsettled.add(body);
       return { kind: 'failed', message: messageOf(error) };
@@ -132,9 +132,10 @@ export function commentSaver(
     const currentBody = withLf(current.body);
     // 応答だけが届かなかった保存を送り直すと、食い違っても、もう送った内容になっている
     if (currentBody === body) return { kind: 'saved' };
-    baseEditedAt = current.editedAt;
     // いまの内容が自分の前の保存なら、ほかの画面の編集ではないので、それをもとに送り直す
-    const own = error !== null && unsettled.has(currentBody);
+    // 版が二つ以上進んだ場合、ほかの画面で同じ本文に戻した可能性がある。
+    const own = error !== null && current.version === baseVersion + 1 && unsettled.has(currentBody);
+    baseVersion = current.version;
     unsettled.clear();
     if (own) return save(body);
     return { kind: 'conflicted', current };

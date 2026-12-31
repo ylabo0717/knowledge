@@ -1,5 +1,6 @@
 'use client';
 
+import { isDefinedError, safe } from '@orpc/client';
 import Link from 'next/link';
 import type { Locale } from 'next-intl';
 import { useTranslations } from 'next-intl';
@@ -480,12 +481,17 @@ function CommentItem({
   // 確かめるダイアログで「削除する」を押したときに呼ぶ。終わるまでダイアログが開いたままで、ほかの操作はできない
   const remove = async () => {
     setError(null);
-    try {
-      await browserApi.comments.delete({ id: comment.id });
-      await reload(t('deletedDone'));
-    } catch (e) {
-      setError(messageOf(e, t('deleteFailed')));
-    }
+    const { error } = await safe(
+      browserApi.comments.delete({
+        params: { id: comment.id },
+        headers: { 'if-match': `"${comment.version}"` },
+      }),
+    );
+    if (error === null) await reload(t('deletedDone'));
+    else if (isDefinedError(error) && error.code === 'CONFLICT') {
+      setError(t('deleteConflict'));
+      await reload();
+    } else setError(messageOf(error, t('deleteFailed')));
   };
 
   return (
@@ -556,7 +562,7 @@ function CommentItem({
                     {t('edit')}
                   </Button>
                   {/* 削除したコメントは戻せないので確かめる */}
-                  <AlertDialog>
+                  <AlertDialog key={comment.version}>
                     <AlertDialogTrigger
                       aria-label={t('deleteTarget', { target })}
                       tone="danger"

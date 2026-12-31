@@ -655,7 +655,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     audience: { visibility: 'public' },
     confirmed: { visibility: 'public', readers: [], coEditors: [] },
     // まだ編集していないコメント
-    baseEditedAt: null,
+    baseVersion: 0,
     revision: mine.revision,
     number: 1,
     year: 2026,
@@ -747,7 +747,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'GET /manual/{slug}': { slug: 'getting-started' },
     'PUT /me/picked-notes': { baseNoteIds: [] },
     'PATCH /comments/{id}': { id: comment.id },
-    'DELETE /comments/{id}': { id: comment.id },
+    'DELETE /comments/{id}': { id: comment.id, 'if-match': '"0"' },
     'PUT /comments/{id}/like': { id: comment.id },
     'DELETE /comments/{id}/like': { id: comment.id },
     'GET /attachments/{id}': { id: attachment.id },
@@ -965,7 +965,7 @@ describe.skipIf(!baseUrl)('PostgreSQL で組み立てた API に、悪い値を 
       };
       const liked = { count: 1, liked: true };
       expect(await send('PUT /comments/{id}/like')).toEqual(liked);
-      const body = JSON.stringify({ body: '直した' });
+      const body = JSON.stringify({ body: '直した', baseVersion: 0 });
       expect(await send('PATCH /comments/{id}', { body })).toMatchObject({ likes: liked });
       expect(await send('DELETE /comments/{id}/like')).toEqual({ count: 0, liked: false });
     });

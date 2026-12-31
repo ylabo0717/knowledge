@@ -1,0 +1,22 @@
+diff --git a/dist/server/body-streams.js b/dist/server/body-streams.js
+--- a/dist/server/body-streams.js
++++ b/dist/server/body-streams.js
+@@ -42,6 +42,7 @@
+ }
+ function replaceRequestBody(base, stream) {
+     for(const key in stream){
++        if (key === "_destroy") continue;
+         // TODO(as-any): pre-existing cast, not yet reviewed
+         // eslint-disable-next-line @next/internal/no-as-any
+         let v = stream[key];
+diff --git a/dist/esm/server/body-streams.js b/dist/esm/server/body-streams.js
+--- a/dist/esm/server/body-streams.js
++++ b/dist/esm/server/body-streams.js
+@@ -15,6 +15,7 @@
+ }
+ function replaceRequestBody(base, stream) {
+     for(const key in stream){
++        if (key === "_destroy") continue;
+         // TODO(as-any): pre-existing cast, not yet reviewed
+         // eslint-disable-next-line @next/internal/no-as-any
+         let v = stream[key];
