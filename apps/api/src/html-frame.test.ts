@@ -104,6 +104,7 @@ describe('スクリプトを止めた HTML', () => {
     ['属性の値に書いた節', `<a title=' href="#end' href="//example.com">x</a>`],
     ['ほかの読み替えで引用符を閉じる', '<a title="<set href=//example.com " href="#end">x</a>'],
     ['HTML では空白でない 0xA0', '<a \xa0href="#end" href="//example.com">x</a>'],
+    ['埋め込んだ文書', '<a href="data:text/html,x">x</a>'],
     ['引用符の中の <', '<a title="<" href="//example.com">x</a>'],
     ['大文字と、= の前後の空白', '<a HREF\n=\t//example.com>x</a>'],
     ['Firefox でリンクになる数式', '<math><mtext href="//example.com">x</mtext></math>'],
@@ -129,6 +130,20 @@ describe('スクリプトを止めた HTML', () => {
     const document = await opened(Buffer.from(`<!doctype html>${tag}`));
     const { textContent, title } = document.querySelector('pre, p');
     expect(textContent + title).toContain('href="https://example.com/"');
+  });
+
+  it.each([
+    [
+      '属性で選ぶ書き方',
+      'a[href="https://example.com/"], a[xlink|href="https://example.com/"], .b {}',
+    ],
+    [
+      '埋め込んだ SVG',
+      `.b { background: url("data:image/svg+xml,<svg><use xlink:href='%23a'/></svg>") }`,
+    ],
+  ])('見た目の指定（style）の中の href は変えない: %s', async (_, css) => {
+    const document = await opened(Buffer.from(`<!doctype html><style>${css}</style>`));
+    expect(document.querySelector('style').textContent).toBe(css);
   });
 
   it('埋め込んだ（data: の）画像と見た目の指定は残す', async () => {

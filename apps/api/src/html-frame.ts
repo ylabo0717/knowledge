@@ -100,11 +100,15 @@ const DISARMED: [RegExp | string, string][] = [
   // 先読み（preconnect・prerender など）をさせない。埋め込んだ（data: の）見た目の指定は残る
   [/<link(?=[\s/>])/gi, '$& rel="stylesheet"'],
   [/<i?frame(?=[\s/>])/gi, '$& src="" srcdoc=""'],
-  // 行き先を残すと、Ctrl を押しながらのクリックで開ける。ページの中の節（#…）と、埋め込んだ（data: の）画像や見た目の指定だけは残す。
+  // 行き先を残すと、Ctrl を押しながらのクリックで開ける。ページの中の節（#…）と、埋め込んだ（data: の）画像と見た目の指定だけは残す。
   // f を文字の参照にすると、属性の名前では読み替えられず href でなくなり、文の中では f と表示される。
+  // <style> の中では参照が読まれず、CSS が変わる。属性の名前が href にならない [href= と |href=、外へは出ない %23（CSS に埋め込んだ SVG の #）は残す。
   // まだ続くタグの途中（$）で値が分からなければ、消す側に倒す
   ...['f', 'F'].map((f): [RegExp, string] => [
-    new RegExp(`(?<=[Hh][Rr][Ee])${f}(?=${SPACES}(?:=(?!${SPACES}["']?(?:#|data:))|$))`, 'g'),
+    new RegExp(
+      `(?<=(?<![[|])[Hh][Rr][Ee])${f}(?=${SPACES}(?:=(?!${SPACES}["']?(?:#|%23|data:(?:image/|text/css)))|$))`,
+      'g',
+    ),
     `&#${f.charCodeAt(0)};`,
   ]),
   // SVG の動きは、スクリプトがなくてもリンク先を替えられる
