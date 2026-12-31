@@ -48,10 +48,13 @@ const asksLimit = (limit: string, words: string) =>
     'u',
   );
 
+/** 時期のほかに「何を」「どのように」も尋ねた言葉（「いつ何を直した？」）は、片方の答えだけの節も使うので読まない */
+const ONLY_WHEN = '^(?!.*(?:何(?!年|世紀)|なに|ど[のんうれちっ])).*';
+
 /** 生まれたか亡くなった日を尋ねているか。verb は「いつ」に続く形、past は「のは」に続く形、label は「生年」か「没年」 */
 const asksDate = (verb: string, past: string, label: string) =>
   new RegExp(
-    `${WHEN}(?:${verb})(?:まし)?[ただ]?(?:の|ん)?${END}|(?:${past})のは${WHEN}${END}|${ALONE}${label}(?:月日)?${VALUE}`,
+    `${ONLY_WHEN}(?:${WHEN}(?:${verb})(?:まし)?[ただ]?(?:の|ん)?${END}|(?:${past})のは${WHEN}${END})|${ALONE}${label}(?:月日)?${VALUE}`,
     'u',
   );
 
@@ -74,7 +77,7 @@ const FACTS: Record<AskedFact, Fact> = {
     // 「サービスはいつ生まれた？」のように、人のほかにも使う
     written: has(
       dated(
-        '生まれ|誕生|生誕|出生|年生|生年|公開|発表|開始|始ま|設立|登場|リリース|born|birth|founded|released',
+        '生まれ|誕生|生誕|出生|年生|生年|公開|発[表足売明]|始[まめ]|創[業立設刊始]|開[業店設始発館校]|設立|成立|結成|建[国て設]|作[らっ成]|制作|導入|提供|稼働|立ち上|登場|リリース|born|birth|founded|established|created|started|launched|released',
       ),
     ),
   },
@@ -86,12 +89,14 @@ const FACTS: Record<AskedFact, Fact> = {
     ),
     topic: /死|亡くな|没/u,
     written: has(
-      dated('死|没|亡|逝|崩御|薨|殺|処刑|生涯|命日|忌日|享年|最期|died|dead|death|killed'),
+      dated(
+        '死|没|亡|逝|崩御|薨|殺|処刑|他界|永眠|絶命|自害|切腹|討[たち]|入滅|遷化|息を引|旅立|生涯|命日|忌日|享年|最期|died|dead|death|killed|passed',
+      ),
     ),
   },
   past: {
     asked: new RegExp(
-      `(?:た|[一-龥]んだ)のは${WHEN}${END}|いつ(?!も|か(?!ら)|からか|でも|まで|の間|間|だ|でし|に?なった)[^、。?]{0,20}(?:た|[一-龥]んだ|まし)(?:の|ん)?${END}`,
+      `${ONLY_WHEN}(?:(?:た|[一-龥]んだ)のは${WHEN}${END}|いつ(?!も|か(?!ら)|からか|でも|まで|の間|間|だ|でし|に?なった)[^、。?]{0,20}(?:た|[一-龥]んだ|まし)(?:の|ん)?${END})`,
       'u',
     ),
     written: has(new RegExp(TIME, 'iu')),

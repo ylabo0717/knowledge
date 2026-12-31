@@ -41,6 +41,8 @@ const sentences: Written[] = [
   { text: '本体は最新版を使う', answers: ['版'] },
   { text: '導入の手順を読む', answers: [] },
   { text: '春に廃止した', answers: ['時期'] },
+  // 「日本」の日は時期ではない
+  { text: '日本では使われないので廃止した', answers: [] },
 ];
 
 const questions: { q: string; fact?: string; year?: number }[] = [
@@ -59,6 +61,7 @@ const questions: { q: string; fact?: string; year?: number }[] = [
   { q: '山田花子はどこでいつ生まれた？' },
   { q: '山田花子はいつ生まれて、いつ亡くなった？' },
   { q: '容量の上限および下限は？' },
+  { q: 'いつ何を廃止した？' },
   { q: '上限を超えたときの対処' },
   { q: '1950年の導入の手順', year: 1950 },
 ];
