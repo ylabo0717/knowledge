@@ -48,13 +48,10 @@ const asksLimit = (limit: string, words: string) =>
     'u',
   );
 
-/** 時期のほかに「何を」「どのように」も尋ねた言葉（「いつ何を直した？」）は、片方の答えだけの節も使うので読まない */
-const ONLY_WHEN = '^(?!.*(?:何(?!年|世紀)|なに|ど[のんうれちっ])).*';
-
 /** 生まれたか亡くなった日を尋ねているか。verb は「いつ」に続く形、past は「のは」に続く形、label は「生年」か「没年」 */
 const asksDate = (verb: string, past: string, label: string) =>
   new RegExp(
-    `${ONLY_WHEN}(?:${WHEN}(?:${verb})(?:まし)?[ただ]?(?:の|ん)?${END}|(?:${past})のは${WHEN}${END})|${ALONE}${label}(?:月日)?${VALUE}`,
+    `${WHEN}(?:${verb})(?:まし)?[ただ]?(?:の|ん)?${END}|(?:${past})のは${WHEN}${END}|${ALONE}${label}(?:月日)?${VALUE}`,
     'u',
   );
 
@@ -96,7 +93,7 @@ const FACTS: Record<AskedFact, Fact> = {
   },
   past: {
     asked: new RegExp(
-      `${ONLY_WHEN}(?:(?:た|[一-龥]んだ)のは${WHEN}${END}|いつ(?!も|か(?!ら)|からか|でも|まで|の間|間|だ|でし|に?なった)[^、。?]{0,20}(?:た|[一-龥]んだ|まし)(?:の|ん)?${END})`,
+      `(?:た|[一-龥]んだ)のは${WHEN}${END}|いつ(?!も|か(?!ら)|からか|でも|まで|の間|間|だ|でし|に?なった)[^、。?]{0,20}(?:た|[一-龥]んだ|まし)(?:の|ん)?${END}`,
       'u',
     ),
     written: has(new RegExp(TIME, 'iu')),
@@ -132,6 +129,9 @@ const KINDS = Object.keys(FACTS) as AskedFact[];
 
 /** ほかのことも一緒に尋ねる言葉（「どこでいつ生まれた？」） */
 const OTHER_QUESTION = /誰|だれ|どこ|なぜ|どうして|どうやって/u;
+/** 時期と、ほかのことを一緒に尋ねる言葉（「いつ何を直した？」「どのバージョンでいつ廃止した？」）。片方の答えだけの節も使うので、どの事実とも読まない */
+const WHEN_AND_WHAT =
+  /^(?=.*(?:いつ|何年|何世紀)).*(?:何(?!年|世紀)|なに|いくつ|ど[のんうれちっ])/u;
 
 /** 全角と半角の違いで読み違えないようにそろえる。書き方の一覧は、そろえたあとの文字だけを書く（㎡ は m2、（ は ( になる） */
 const normalized = (text: string) => text.normalize('NFKC');
@@ -139,7 +139,7 @@ const normalized = (text: string) => text.normalize('NFKC');
 /** 言葉が求めている事実。決まった事実を 1 つだけ、言葉の終わりではっきり尋ねていなければ undefined */
 export function askedFactOf(q: string): AskedFact | undefined {
   const question = normalized(q).trim();
-  if (OTHER_QUESTION.test(question)) return undefined;
+  if (OTHER_QUESTION.test(question) || WHEN_AND_WHAT.test(question)) return undefined;
   if (KINDS.filter((kind) => FACTS[kind].topic?.test(question)).length > 1) return undefined;
   return KINDS.find((kind) => FACTS[kind].asked.test(question));
 }
