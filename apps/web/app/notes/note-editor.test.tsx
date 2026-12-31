@@ -255,14 +255,12 @@ describe('新しいノートの書く画面を PC で開いたとき', () => {
     });
   });
 
-  it('構文を読むのに時間がかかる長い本文でも、「見出し」に終わりまでの見出しを出す', async () => {
+  it('構文をまだ途中までしか読んでいない長い本文でも、「見出し」に終わりまでの見出しを出す', async () => {
     await start();
-    const view = EditorView.findFromDOM(body() as HTMLElement) as EditorView;
-    // 見るたびに 1 分進む時計。時間で区切って構文を読む処理は、少し読んだだけで時間切れになる
-    let now = 0;
-    vi.spyOn(Date, 'now').mockImplementation(() => (now += 60_000));
-    const insert = `# 初め\n\n${'段落の文。\n\n'.repeat(5_000)}# 終わり`;
-    await act(async () => view.dispatch({ changes: { from: 0, insert } }));
+    // エディターが開いたときに読むのは、初めの 3,000 文字まで
+    const markdown = `# 初め\n\n${'段落の文。\n\n'.repeat(5_000)}# 終わり`;
+    const note = { ...saved, title: '', tags: [], emoji: null, aiGenerated: false, markdown };
+    await act(async () => root.render(pageOf(ME.id, note)));
     await act(async () => button('見出し')?.click());
     const items = [...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent);
     expect(items).toEqual(['初め1 行目', '終わり10003 行目']);
