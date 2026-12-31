@@ -1,7 +1,8 @@
 import ja from '../../web/messages/ja.json' with { type: 'json' };
-import { call } from '../tests/awkward-data.ts';
+import { call, published } from '../tests/awkward-data.ts';
 import { requestCode } from '../tests/people.ts';
 import { newcomer } from './samples.ts';
+import { sessionFile } from './setup.ts';
 import { shots } from './shots.ts';
 
 shots(
@@ -44,6 +45,34 @@ shots(
       ]);
     } finally {
       await requireApproval(false);
+    }
+
+    // 引き継ぐボタンは、無効にした人の行にだけ出る
+    const leaving = await (
+      await browser.newContext({ storageState: sessionFile(member.address) })
+    ).newPage();
+    const { id } = await call<{ id: string }>(leaving, 'GET', '/me');
+    const notes = [];
+    for (const note of sample.notes.slice(0, 2)) notes.push(await published(leaving, note));
+    await call(page, 'POST', `/admin/users/${id}/disable`, { data: {} });
+    try {
+      await page.goto(`/admin?q=${encodeURIComponent(member.address)}`);
+      await main.getByText(t.TransferNotes.open, { exact: true }).click();
+      const dialog = page.getByRole('dialog');
+      const items = dialog.getByRole('group', { name: t.TransferNotes.items });
+      await items.getByRole('checkbox', { name: sample.notes[0]?.title }).check();
+      await shoot('transfer', dialog, [
+        items,
+        dialog.getByPlaceholder(t.TransferNotes.placeholder),
+      ]);
+    } finally {
+      await call(page, 'POST', `/admin/users/${id}/enable`, { data: {} });
+      // 無効にするとログアウトするので、ログインし直して、ほかの写真に写り込まないようノートを片付ける
+      await leaving.goto('/login');
+      await (await requestCode(leaving, member.address))();
+      await leaving.waitForURL((url) => url.pathname !== '/login');
+      for (const note of notes) await call(leaving, 'DELETE', `/notes/${note}`);
+      await leaving.context().close();
     }
   },
   'admin',
