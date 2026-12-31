@@ -137,7 +137,7 @@ const DIFFERENCES: {
       '1 分ほど待ってから admin.semanticIndex.get を依頼し、failed にこの ID がなければ、また失敗してはいない。pending が 0 なら作り終えている（ほかのノートも数えるので、0 でなくても終わっていることがある。failed に並ぶのは 100 件まで）。',
   },
   'admin.webhooks.retry': {
-    // 送り終えるまで lastError は前の失敗のままで、1 回に 10 秒かかることがある（WEBHOOK_TIMEOUT_MS）
+    // 送り終えるまで lastError は前の失敗のまま。1 回にかかるのは長くて WEBHOOK_TIMEOUT_MS
     accepted:
       '15 秒ほど待ってから admin.webhooks.list を依頼し、lastError が null なら届いている。null でなくても、nextAttemptAt が過ぎた時刻なら、まだ送り終えていない（lastError は前の失敗）。先の時刻なら、また失敗している。',
   },
@@ -505,14 +505,13 @@ async function findWebhook({ api }: Reviewing, id: string) {
   }
   return webhook;
 }
-const webhookReview = async ({ id }: { id: string }, reviewing: Reviewing): Promise<Review> => {
-  return webhookTarget(await findWebhook(reviewing, id));
-};
 /** 同じ URL を 2 つ登録できるので、どちらかを ID で見分ける */
 const webhookTarget = ({ id, url }: { id: string; url: string }): Review => ({
   target: [row('webhook', url, id)],
   basis: url,
 });
+const webhookReview = async ({ id }: { id: string }, reviewing: Reviewing) =>
+  webhookTarget(await findWebhook(reviewing, id));
 
 /** 操作ごとの、本人に見せる対象の読み方。本人の画面で読めるものだけを読む */
 const REVIEWS: {

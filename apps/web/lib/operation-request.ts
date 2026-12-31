@@ -106,19 +106,16 @@ const TARGET_VALUES: Partial<
 };
 
 /**
- * つなぐ先の URL。「\」やタブ、似た形の文字を使うと、見た目と違うホストを指せる。
- * 書いてあるホストが実際につなぐホストと違えば、実際につなぐ形で見せる
+ * つなぐ先の URL。「\」・制御文字・似た形の文字などで、見た目と違うホストを指せるので、いつも実際につなぐ形で見せる。
+ * 送られたままの形で見せるのは、末尾の「/」がないだけのときに限る。前後の空白は、契約と同じく先に除く
  */
 function urlText(sent: string): string {
-  // 契約と同じく前後の空白を除く。URL が除かない空白（全角など）が付いていると、読めずに素通しになる
   const value = sent.trim();
+  if (!URL.canParse(value)) return value;
+  const { protocol, href } = new URL(value);
   // メールサーバーは「ホスト:ポート」で、URL ではない
-  if (!/^https?:/i.test(value) || !URL.canParse(value)) return value;
-  const { origin, href } = new URL(value);
-  const written = value.toLowerCase();
-  const asWritten =
-    written.startsWith(origin) && /^(:\d+)?(\/|$)/.test(written.slice(origin.length));
-  return asWritten ? value : href;
+  if (!/^https?:$/.test(protocol)) return value;
+  return href === `${value}/` ? value : href;
 }
 
 /** 変える人が見ていた設定（base）。いまの値は API が読んで見せるので、出さない */
@@ -402,8 +399,9 @@ export function requestRows(
   const rows: RequestRow[] = target.map(({ field, value, detail, image, page }) => ({
     label: t(`target.${field}`),
     value:
-      TARGET_VALUES[field]?.(value as never, words) ??
-      (value === null ? t('none') : words.displayTitle(value)),
+      value === null
+        ? t('none')
+        : (TARGET_VALUES[field]?.(value as never, words) ?? words.displayTitle(value)),
     detail,
     image,
     href: page,

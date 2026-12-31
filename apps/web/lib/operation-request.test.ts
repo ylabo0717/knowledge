@@ -260,18 +260,21 @@ describe('依頼の内容の見せ方', () => {
   it('つなぐ先の URL は、見た目と違うサーバーを指していれば、実際につなぐ形で見せる', () => {
     const issuer = (value: string) =>
       requestRows('admin.ssoSettings.update', none, { issuer: value }, words)[0]?.value;
-    expect(issuer('https://IDP.example.com/realms/A')).toBe('https://IDP.example.com/realms/A');
-    expect(issuer('https://idp.example.com:443')).toBe('https://idp.example.com:443');
-    expect(issuer('https://evil.example\\.idp.example.com')).toBe(
-      'https://evil.example/.idp.example.com',
-    );
+    expect(issuer('https://idp.example.com')).toBe('https://idp.example.com');
+    expect(issuer('https://idp.example.com/realms/A')).toBe('https://idp.example.com/realms/A');
     expect(issuer('https://idp.ex\u0430mple.com')).toBe('https://idp.xn--exmple-4nf.com/');
-    expect(issuer('https://idp.\texample.com')).toBe('https://idp.example.com/');
-    for (const sent of ['https://evil.example:443\\.idp', 'https://evil.example:\\.idp']) {
+    for (const sent of [
+      'https://evil.example\\.idp',
+      'https://evil.example:443\\.idp',
+      'https://evil.example:\\.idp',
+      'https://evil.\texample\\.idp',
+      'ht\ttps://evil.example\\.idp',
+      '\u0001https://evil.example\\.idp',
+      '\ufeffhttps://evil.example\\.idp',
+    ]) {
       expect(issuer(sent)).toBe('https://evil.example/.idp');
     }
-    expect(issuer('\ufeffhttps://evil.example\\.idp')).toBe('https://evil.example/.idp');
-    const server = (value: string) =>
+    const server = (value: string | null) =>
       requestRows(
         'admin.ssoSettings.check',
         { ...none, target: [{ field: 'server', value, detail: null }] },
@@ -280,6 +283,7 @@ describe('依頼の内容の見せ方', () => {
       )[0]?.value;
     expect(server('https://evil.example\\.idp')).toBe('https://evil.example/.idp');
     expect(server('mail.example.com:587')).toBe('mail.example.com:587');
+    expect(server(null)).toBe('なし');
     expect(
       requestRows('admin.semanticSearchSettings.update', none, { url: 'http://a\\.tei' }, words),
     ).toMatchObject([{ value: 'http://a/.tei' }]);
