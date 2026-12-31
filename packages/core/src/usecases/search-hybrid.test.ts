@@ -348,6 +348,18 @@ describe('searchNotesHybrid', () => {
     expect(queries).toMatchObject([{ terms: q.split(' '), wholeIdentifiers: true }]);
   });
 
+  it('言葉が決まった事実を尋ねていれば意味検索に渡し、尋ねていなければ渡さない。全文検索の一致は外さない', async () => {
+    const { run, semanticQueries } = setup({
+      fulltext: [lexical('a')],
+      listed: [summary('a')],
+    });
+    const page = found(await run('二重の処理をいつ直した？'));
+    expect(idsOf(page)).toEqual(['a']);
+    await run('山田花子はいつ生まれた？');
+    await run('二重の処理の直し方');
+    expect(semanticQueries.map((query) => query.asked)).toEqual(['past', 'birth', undefined]);
+  });
+
   it('言葉が識別子だけなら意味検索の設定も読まず、識別子全体で照合する全文検索だけで返す', async () => {
     const { run, queries, semanticQueries, embedded, reads } = setup({
       fulltext: [lexical('a')],

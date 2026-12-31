@@ -1,3 +1,4 @@
+export * from './domain/asked-fact.js';
 export * from './domain/attachment.js';
 export * from './domain/audit.js';
 export * from './domain/comment.js';

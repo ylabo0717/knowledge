@@ -1,4 +1,5 @@
 import {
+  askedFactOf,
   type EmbeddingGeneration,
   type EmbeddingReservation,
   embeddingChunks,
@@ -325,10 +326,10 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
       ).toEqual([]);
     });
 
-    /** 題と本文が 1 つずつの節になるノートを、どれも検索語に同じ近さで入れ、times に合うものの題を返す */
+    /** 題と本文が 1 つずつの節になるノートを、どれも検索語に同じ近さで入れ、条件に合うものの題を返す */
     const titlesMeeting = async (
       notes: Pick<SearchDocument, 'title' | 'body'>[],
-      q: Pick<SemanticQuery, 'identifiers' | 'times'>,
+      q: Pick<SemanticQuery, 'identifiers' | 'times' | 'asked'>,
     ) => {
       const f = await create();
       const g = (await newGeneration(f)).id;
@@ -378,6 +379,27 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
           identifiers: ['ERR_42'],
         }),
       ).toEqual(['一覧（2024-04-01）', '棚卸し', '棚卸し 2024']);
+    });
+
+    it('asked を渡すと、求めている事実を題・見出し・節に書いた節だけを使う。日付の条件と一緒なら、どちらも満たす節だけを使う', async () => {
+      const notes = [
+        { title: 'a 答え', body: '山田花子は1950年に生まれた' },
+        { title: 'b 出生地だけ', body: '山田花子は京都で生まれた' },
+        { title: 'd 山田花子（1950年 - 2020年）', body: '日本の作家' },
+        { title: 'e ほかの節に答え', body: '京都の作家\n\n## 略歴\n\n山田花子は1950年に生まれた' },
+        { title: 'f 別の年', body: '山田花子は1951年に生まれた' },
+      ];
+      const asked = askedFactOf('山田花子はいつ生まれた？');
+      expect(await titlesMeeting(notes, { asked })).toEqual([
+        'a 答え',
+        'd 山田花子（1950年 - 2020年）',
+        'e ほかの節に答え',
+        'f 別の年',
+      ]);
+      expect(
+        await titlesMeeting(notes, { asked, times: [{ unit: 'year', values: [1950] }] }),
+      ).toEqual(['a 答え', 'd 山田花子（1950年 - 2020年）', 'e ほかの節に答え']);
+      expect(await titlesMeeting(notes, { asked: undefined })).toHaveLength(notes.length);
     });
 
     it('generationBuiltAt は、作り終えた世代の日時を返し、作っている途中か記録のない世代なら null', async () => {
@@ -1111,6 +1133,44 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
           }),
         );
         expect(hits.map((hit) => hit.noteId).toSorted()).toEqual(wanted.toSorted());
+      });
+
+      it('asked は、ノートの題・ファイル名・節の文字に、求めている事実を書いた節だけを使う。書いていない近い節がいくつあっても見つける', async () => {
+        const f = await create();
+        const g = (await newGeneration(f)).id;
+        const near = vec(f, { 0: 1 });
+        const far = vec(f, { 0: 1, 1: 1 });
+        const add = async (
+          filename: string,
+          parts: [text: string, embedding: number[]][],
+          title = '資料',
+        ) => {
+          const file = await indexedFile(f, filename);
+          const chunks = parts.map(([text, embedding], i) => part(i, embedding, text));
+          await f.index.replaceAttachment(file, g, chunks, at);
+          return [await indexed(f, { title, attachmentIds: [file] }), file];
+        };
+        const search = (limit: number) =>
+          f.index.search(
+            query(f, g, {
+              vector: near,
+              limit,
+              asked: askedFactOf('山田花子はいつ生まれた？'),
+              withAttachments: true,
+            }),
+          );
+        await add('a.docx', [['山田花子は京都で生まれた', near]]);
+        await add('b.docx', [['山田花子は病院で生まれた', near]]);
+        const inText = await add('c.docx', [
+          ['山田花子は京都で生まれた', near],
+          ['山田花子は1950年に生まれた', far],
+        ]);
+        expect(found(await search(1))).toEqual([inText]);
+        const inTitle = await add('d.docx', [['略歴', near]], '山田花子（1950年生まれ）');
+        const inFilename = await add('山田花子（1950年生まれ）.docx', [['略歴', near]]);
+        expect(found(await search(10)).toSorted()).toEqual(
+          [inText, inTitle, inFilename].toSorted(),
+        );
       });
 
       it('times に合わない近い節がいくつあっても、上限まで、合う遠い節で見つける', async () => {
