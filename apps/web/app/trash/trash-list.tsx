@@ -21,6 +21,7 @@ import { browserApi, type TrashedNote } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
 import { draftHeading } from '../../lib/draft-display';
 import { publicationAudience } from '../../lib/restricted-audience';
+import { alikeRows } from '../../lib/trash-looks';
 import { rememberLeftTrash } from '../../lib/trashed-notes';
 import { useNoteWords } from '../../lib/use-note-words';
 import { EmptyState } from '../empty-state';
@@ -32,10 +33,6 @@ type Operation = 'restore' | 'purge';
 
 // 同じノートが再びゴミ箱に入ったら、開いていた確認画面も済んだ操作も引き継がない。
 const entryKey = (note: TrashedNote) => `${note.id}:${note.trashGeneration}`;
-
-/** 一覧で見える題と書き出し */
-const looksOf = (note: TrashedNote, words: ReturnType<typeof useNoteWords>) =>
-  JSON.stringify([draftHeading(note, words).text, note.opening]);
 
 // 非公開でも確定済みの版は管理者が読める。確認を省くのは自分だけの下書きに限る。
 const needsRestoreConfirmation = (note: TrashedNote) =>
@@ -53,12 +50,10 @@ export function TrashList({ notes }: { notes: TrashedNote[] }) {
   const words = useNoteWords();
   const [done, setDone] = useState<{ note: TrashedNote; operation: Operation }[]>([]);
   const remaining = notes.filter((note) => !done.some((d) => entryKey(d.note) === entryKey(note)));
-  /** 題と書き出しの組ごとの数。2 つ以上あるノートは、見分けられるよう ID も出す */
-  const alike = new Map<string, number>();
-  for (const note of notes) {
-    const looks = looksOf(note, words);
-    alike.set(looks, (alike.get(looks) ?? 0) + 1);
-  }
+  const rows = alikeRows(
+    notes.map((note) => ({ title: draftHeading(note, words).text, opening: note.opening })),
+  );
+  const alike = new Set(notes.filter((_, row) => rows.has(row)));
   const notices = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
 
@@ -117,7 +112,7 @@ export function TrashList({ notes }: { notes: TrashedNote[] }) {
             <TrashItem
               key={entryKey(note)}
               note={note}
-              showId={(alike.get(looksOf(note, words)) ?? 0) > 1}
+              showId={alike.has(note)}
               onRestore={() => {
                 restoring.current = entryKey(note);
               }}
