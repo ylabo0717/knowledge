@@ -790,6 +790,20 @@ function createServer(
     },
     (args) => api.notes.changeDraftRelations(withIfMatch(args)),
   );
+  actionTool(
+    'change_received_relation',
+    {
+      hide: [contract.notes.hideRelation, (args) => api.notes.hideRelation(args)],
+      show: [contract.notes.showRelation, (args) => api.notes.showRelation(args)],
+    },
+    {
+      ...input(contract.notes.hideRelation).shape,
+      relationId: input(contract.notes.hideRelation).shape.relationId.describe(
+        'get_note_connections の typedRelations で受け取った id',
+      ),
+    },
+    { annotations: { destructiveHint: true, openWorldHint: true } },
+  );
   tool(
     contract.notes.publish,
     'publish_note',

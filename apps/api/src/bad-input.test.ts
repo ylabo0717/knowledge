@@ -518,6 +518,28 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
   const text = `## 見出し\n\n検索の本文 [手順](/notes/${theirs.id})\n\n- [ ] やること 1\n- [ ] やること 2`;
   const mine = await publishNote(alice, '検索の記録', text);
   await publishNote(alice, '検索の記録 2', text);
+  /** alice が外せる、bob のノートからの関係 */
+  const related = await publishNote(bob, '検索の補足', '補足の本文');
+  const place = { heading: '見出し', evidence: '検索の本文 手順' };
+  const added = await call<{ version: number; relations: { id: string }[] }>(
+    { ...bob.headers, 'if-match': `"${related.version}"` },
+    `PATCH /notes/${related.id}/draft/relations`,
+    {
+      add: [
+        {
+          kind: 'supplements',
+          condition: null,
+          source: { heading: null, evidence: '補足の本文' },
+          target: { noteId: mine.id, revision: mine.revision, ...place },
+        },
+      ],
+    },
+  );
+  await call(
+    { ...bob.headers, 'if-match': `"${added.version}"` },
+    `POST /notes/${related.id}/publish`,
+    { visibility: 'public', publishedRevision: related.revision },
+  );
   for (const title of ['検索の下書き 1', '検索の下書き 2']) {
     await call(alice.headers, 'POST /notes', { title, markdown: '本文' });
   }
@@ -687,6 +709,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     tag: 'api',
     author: 'bob',
     handle: 'bob',
+    relationId: added.relations[0]?.id,
     email: 'bob@example.com',
     secret: upload.url.split('/').at(-1),
     exact: '検索の本文',

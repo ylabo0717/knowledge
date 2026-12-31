@@ -12,6 +12,9 @@ type TypedRelation = NoteConnections['typedRelations'][number];
 /** 根拠の文（Markdown の原文の 1 行）が見出しの行か */
 const HEADING_LINE = /^#{1,6}\s/;
 
+/** 1 つの節の見出しの下に見せる関係の数。残りは「この節の関連」にすべて出る */
+export const SECTION_LINES_MAX = 3;
+
 /** 根拠の文と、それがどこにあるか */
 export interface EvidenceView {
   /**
@@ -25,11 +28,19 @@ export interface EvidenceView {
   text: string;
 }
 
+/** なぜつながるか */
+export interface ReasonView {
+  label: string;
+  evidence: EvidenceView[];
+  /** ほかのノートがこのノートに付けた関係の ID。このノートの持ち主が外せる。ほかの理由にはない */
+  receivedId?: string;
+}
+
 export interface ConnectionView {
   note: Relation['note'];
   /** 相手のどの節を読むかが分かればその節、分からなければノート */
   href: string;
-  reasons: { label: string; evidence: EvidenceView[] }[];
+  reasons: ReasonView[];
 }
 
 export interface ConnectionGroup {
@@ -101,6 +112,7 @@ export function connectionGroups(
     return {
       label: condition === null ? label : t('typed.when', { label, condition }),
       evidence: evidenceViews([own, other]),
+      ...(direction === 'incoming' && { receivedId: relation.id }),
     };
   };
   // 同じ相手との関係がいくつもあれば、1 件にまとめて並べる
@@ -141,7 +153,7 @@ export function connectionGroups(
 }
 
 /** 相手のノートのパス。target（相手のノートの根拠）の節が分かれば、その節へのリンク */
-function notePath(note: Relation['note'], target: Evidence | null): string {
+export function notePath(note: Relation['note'], target: Evidence | null): string {
   return target?.heading
     ? sectionLinkPath(note.id, { revision: target.revision, heading: target.heading.anchor })
     : `/notes/${encodeURIComponent(note.id)}`;

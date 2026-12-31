@@ -30,7 +30,7 @@ import { publishedNote } from '../../../lib/published-note';
 import { READING_COOKIE } from '../../../lib/reading-settings';
 import { publicationAudience } from '../../../lib/restricted-audience';
 import { republished } from '../../../lib/revision-diff';
-import { addConnectionButtons, connectionsInTime } from '../../../lib/section-connections';
+import { addSectionConnections, connectionsInTime } from '../../../lib/section-connections';
 import { parseSectionLink, sectionLinkPath } from '../../../lib/section-link';
 import { tocItems } from '../../../lib/toc';
 import { markUnavailableImages, unavailableFiles } from '../../../lib/unavailable-files';
@@ -108,7 +108,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * コメントの「リンクをコピー」で共有したリンク（?comment=）で来たら、そのコメントへ移る（CommentLanding）。
  * 本文の図は拡大でき、横に送る表・コードはキーでも送れる（ReadingBody）。
  * コメントを受け付けていれば、本文の文を選ぶと「コメント」が出て、その文を引用したコメントを書ける（QuoteButton）。
- * リンクか候補のある節には、見出しの下に「この節の関連」を出し、押すと次に読む記事となぜつながるかを見せる（Connections）。
+ * 書き手が付けた例外・前提・対策のある節には、見出しの下に 1 行ずつ出す。関係かリンクか候補のある節には「この節の関連」も出し、
+ * 押すと次に読む記事となぜつながるかを見せる。持ち主は、ほかのノートが付けた関係をここから外せる（Connections）。
  * 読む人は本文の文字の大きさ・行間・幅を「表示を調整」で選べ、その端末のブラウザーに残る（ReadingView）。
  * 前回読んでいた節へは、本文の上の案内から本人が選んで移る。
  * 前回読んだ版から公開し直されていれば、旧位置を当てはめずに更新ありと知らせる（ReadingResume。記録はこの端末だけに残す）
@@ -510,17 +511,17 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
             <ReadingBody
               id={BODY_ID}
               headingLinks
-              html={addConnectionButtons(
+              html={addSectionConnections(
                 markUnavailableImages(html, unavailable, words.cards, words.locale),
                 note.revision === current.revision ? found : null,
                 tConnections,
-                words.locale,
+                words.note,
               )}
               lang={bodyLang((await published).html)}
               previews={previews}
             />
             {note.acceptsComments && <QuoteButton revision={note.revision} />}
-            <Connections id={note.id} revision={note.revision} />
+            <Connections id={note.id} revision={note.revision} manages={note.permissions.manage} />
             <HeadingLinks id={note.id} revision={note.revision} />
             {/* 本文の下の操作は、読み終えたところに置く淡い面にまとめる。役割で行を分け、上の行は書いた人に届く反応（いいね。質問や感想は下のコメント）、
           下の行は自分用の保存（ブックマーク）。どちらもボタンの隣に、だれに届くかを書く */}

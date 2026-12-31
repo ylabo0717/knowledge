@@ -124,6 +124,7 @@ function setup(
     listDrafts: unused,
     countOwn: unused,
     setPinned: unused,
+    setRelationHidden: unused,
     setAcceptsComments: unused,
     findSuccessorStep: unused,
     setStatus: unused,

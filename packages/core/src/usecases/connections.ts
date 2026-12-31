@@ -152,9 +152,11 @@ async function confirmed(
   const placesOf = publishedPlaces(notes, viewer);
   const found: TypedRelation[] = [];
   let checked = 0;
-  for (const { note, revision, direction, relation } of declared) {
+  for (const { note, revision, direction, relation, hidden } of declared) {
     if (found.length >= enough) break;
-    const { source: from, target: to, kind, condition } = relation;
+    // 付けられたノートの持ち主が外したものは、ないものとして扱う
+    if (hidden) continue;
+    const { id, source: from, target: to, kind, condition } = relation;
     const [here, there] = direction === 'outgoing' ? [from, to] : [to, from];
     if (heading !== null && !anchors.has(here.heading ?? '')) continue;
     const ownFound = ownPlace(here);
@@ -170,7 +172,7 @@ async function confirmed(
       direction === 'outgoing'
         ? { sourceEvidence: own, targetEvidence: other }
         : { sourceEvidence: other, targetEvidence: own };
-    found.push({ note, revision, kind, direction, condition, ...evidence });
+    found.push({ id, note, revision, kind, direction, condition, ...evidence });
   }
   return { found, omitted: false };
 }
