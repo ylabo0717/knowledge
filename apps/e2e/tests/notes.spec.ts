@@ -281,7 +281,8 @@ test('特大で表を右端まで送っても、申請番号と同じ行の氏�
   await reader.setViewportSize({ width: 320, height: 640 });
   const table = reader.getByRole('table', { name: /申請番号/ });
   await expect(table).toHaveCSS('font-size', '19px');
-  await table.scrollIntoViewIfNeeded();
+  // 下部に重なる操作ボタンを避けてから横に送る。
+  await table.evaluate((element) => element.scrollIntoView({ block: 'center' }));
   await table.focus();
   // 1 回で進む幅や連続したキー入力の扱いはブラウザーによって違う
   await expect(async () => {
@@ -290,11 +291,38 @@ test('特大で表を右端まで送っても、申請番号と同じ行の氏�
       await table.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft),
     ).toBeLessThan(1);
   }).toPass({ intervals: [100] });
-  await expect(table.getByRole('cell', { name: '1234567' })).toBeInViewport({ ratio: 0.99 });
-  await expect(table.getByRole('columnheader', { name: '申請番号' })).toBeInViewport({
-    ratio: 0.99,
-  });
-  await expect(table.getByRole('cell', { name: '田中' })).toBeInViewport({ ratio: 0.99 });
+  // WebKit でセルの罫線や余白が表の端にかかるため、文字そのものが収まるかを測る。
+  // 各行の左右の端で、手前の固定列などに隠れていないことも確かめる。
+  const readable = (cell: Locator) =>
+    cell.evaluate((element) => {
+      const bounds = element.closest('table')?.getBoundingClientRect();
+      if (!bounds) return false;
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const lines = [...range.getClientRects()];
+      return (
+        lines.length > 0 &&
+        lines.every(({ left, right, top, bottom }) => {
+          const y = (top + bottom) / 2;
+          return (
+            left >= Math.max(0, bounds.left) &&
+            right <= Math.min(innerWidth, bounds.right) &&
+            top >= Math.max(0, bounds.top) &&
+            bottom <= Math.min(innerHeight, bounds.bottom) &&
+            element.contains(document.elementFromPoint(left, y)) &&
+            element.contains(document.elementFromPoint(right - 0.5, y))
+          );
+        })
+      );
+    });
+  for (const cell of [
+    table.getByRole('cell', { name: '1234567' }),
+    table.getByRole('columnheader', { name: '申請番号' }),
+    table.getByRole('cell', { name: '田中' }),
+  ]) {
+    await expect(cell).toBeVisible();
+    await expect.poll(() => readable(cell), { message: cell.toString() }).toBe(true);
+  }
 });
 
 // 戻る・進むと、隠れて残った前の画面の関わりは本物のブラウザーでしか再現しないので、ここで確かめる
