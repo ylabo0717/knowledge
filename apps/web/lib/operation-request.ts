@@ -108,43 +108,70 @@ function leaves(value: unknown, path = ''): [path: string, value: unknown][] {
   );
 }
 
+/** 操作の対象になるもの。ほかは、変更する項目 */
+type Subject = Exclude<
+  OperationRequestTarget['field'],
+  'displayName' | 'affiliation' | 'bio' | 'interests' | 'editorMode' | 'locale'
+>;
+
 export interface RequestRow {
   label: string;
   value: string;
   detail?: string | null;
 }
 
-/** 依頼の内容。知らない項目があれば、隠さず、名前と値をそのまま出す */
-export function inputRows(input: unknown, words: RequestWords): RequestRow[] {
-  return leaves(input).flatMap(([path, value]) => {
-    if (HIDDEN_INPUT.has(path)) return [];
-    const field = FIELDS[path];
-    const shown =
-      field?.value?.(value as never, words) ??
-      (typeof value === 'string'
-        ? value
-        : Array.isArray(value)
-          ? value.join(words.t('separator'))
-          : JSON.stringify(value));
-    return [{ label: field?.label(words) ?? path, value: shown || words.t('none') }];
-  });
+/** 変更前の値も見せる項目の、入力での場所。入力になければ、その項目は空になる */
+const CHANGED: Partial<Record<OperationRequestTarget['field'], string>> = {
+  displayName: 'displayName',
+  affiliation: 'introduction.affiliation',
+  bio: 'introduction.bio',
+  interests: 'introduction.interests',
+  editorMode: 'editorMode',
+  locale: 'locale',
+};
+
+function shownValue(path: string, value: unknown, words: RequestWords): string {
+  const shown =
+    FIELDS[path]?.value?.(value as never, words) ??
+    (typeof value === 'string'
+      ? value
+      : Array.isArray(value)
+        ? value.join(words.t('separator'))
+        : JSON.stringify(value));
+  return shown || words.t('none');
 }
 
-/** 依頼の対象のいまの中身 */
-export function targetRows(
+/** 依頼の対象と内容。変更する項目には、いまの値を添える。知らない項目があれば、隠さず、名前と値をそのまま出す */
+export function requestRows(
   target: OperationRequestTarget[],
+  input: unknown,
   words: RequestWords & { untitled: string },
 ): RequestRow[] {
-  return target.map(({ field, value, detail }) => ({
-    label: words.t(`target.${field}`),
-    value:
-      value === null
-        ? words.t('none')
-        : value === ''
-          ? words.untitled
-          : field === 'editorMode' || field === 'locale'
-            ? (FIELDS[field]?.value?.(value as never, words) ?? value)
-            : value,
-    detail,
-  }));
+  const { t } = words;
+  const values = new Map(leaves(input));
+  const current = new Map<string, string>();
+  const rows: RequestRow[] = [];
+  for (const { field, value, detail } of target) {
+    const path = CHANGED[field];
+    if (path === undefined) {
+      const shown = value === null ? t('none') : value || words.untitled;
+      rows.push({ label: t(`target.${field as Subject}`), value: shown, detail });
+    } else {
+      current.set(path, value === null ? t('none') : shownValue(path, value, words));
+      if (!values.has(path)) values.set(path, '');
+    }
+  }
+  // 保存した入力は順番を覚えていないので、決めた順に並べる。知らない項目は先頭に出す
+  const order = Object.keys(FIELDS);
+  const sorted = [...values].toSorted(([a], [b]) => order.indexOf(a) - order.indexOf(b));
+  for (const [path, value] of sorted) {
+    if (HIDDEN_INPUT.has(path)) continue;
+    const before = current.get(path);
+    rows.push({
+      label: FIELDS[path]?.label(words) ?? path,
+      value: shownValue(path, value, words),
+      ...(before !== undefined && { detail: t('current', { value: before }) }),
+    });
+  }
+  return rows;
 }

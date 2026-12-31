@@ -4,7 +4,7 @@ import { Fragment } from 'react';
 import { ClientMessages } from '../../../i18n/client-messages';
 import { forPage, serverApi } from '../../../lib/api-server';
 import { getNoteWords } from '../../../lib/get-note-words';
-import { inputRows, type RequestRow, targetRows } from '../../../lib/operation-request';
+import { type RequestRow, requestRows } from '../../../lib/operation-request';
 import { headingTitle } from '../../../lib/page-title';
 import { PageHeader } from '../../page-header';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
@@ -54,7 +54,7 @@ async function Request({ params }: Props) {
     formatDateTime: noteWords.formatDateTime,
     untitled: noteWords.displayTitle(''),
   };
-  const rows = [...targetRows(review.target, words), ...inputRows(request.input, words)];
+  const rows = requestRows(review.target, request.input, words);
   const effect = `effect.${request.operation}` as Parameters<typeof t.has>[0];
   return (
     <>

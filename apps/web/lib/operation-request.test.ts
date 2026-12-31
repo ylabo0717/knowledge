@@ -2,13 +2,7 @@ import { contract, requestableOperation } from '@knowledge/contract';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { jaNoteWords, wordsIn } from '../i18n/testing';
-import {
-  HIDDEN_INPUT,
-  inputRows,
-  isLabeled,
-  type RequestWords,
-  targetRows,
-} from './operation-request';
+import { HIDDEN_INPUT, isLabeled, type RequestWords, requestRows } from './operation-request';
 
 const words: RequestWords & { untitled: string } = {
   t: wordsIn('OperationRequest'),
@@ -57,7 +51,8 @@ describe('依頼の内容の見せ方', () => {
   );
 
   it('選択肢・日数・期間・オンオフを、画面の言葉にする', () => {
-    const rows = inputRows(
+    const rows = requestRows(
+      [],
       {
         name: '連携',
         scopes: ['notes:read'],
@@ -75,11 +70,11 @@ describe('依頼の内容の見せ方', () => {
       '権限: 読み取りのみ',
       '有効期限: 無期限',
       '対象の期間: 2026/12/31 10:00 JST 以降',
-      '新しい「所属や役割」: なし',
-      '新しい「ひとこと」: 一言',
-      '新しい「最近の興味」: API、検索',
-      'エディターの新しい表示: 記法をカーソルのある行だけに表示',
-      '新しい言語: English',
+      '所属や役割: なし',
+      'ひとこと: 一言',
+      '最近の興味: API、検索',
+      'エディターの表示: 記法をカーソルのある行だけに表示',
+      '言語: English',
       '新しいノート: 受け取らない',
       '自分のノートやコメントへのいいね: オフ',
     ]);
@@ -87,7 +82,8 @@ describe('依頼の内容の見せ方', () => {
 
   it('ID と確認した番号は見せず、知らない項目は隠さずにそのまま見せる', () => {
     expect(
-      inputRows(
+      requestRows(
+        [],
         { tokenId: 't', selected: [{ id: 'n', revision: 1 }], force: true, note: 'x' },
         words,
       ),
@@ -98,15 +94,30 @@ describe('依頼の内容の見せ方', () => {
   });
 
   it('対象がないことと、題のないノートを見分けられる', () => {
-    const row = (field: 'note' | 'restoredNote' | 'locale', value: string | null) => ({
+    const row = (field: 'note' | 'restoredNote', value: string | null) => ({
       field,
       value,
       detail: null,
     });
-    const rows = targetRows(
-      [row('restoredNote', null), row('note', ''), row('locale', 'ja')],
+    const rows = requestRows([row('restoredNote', null), row('note', '')], {}, words);
+    expect(rows.map(({ value }) => value)).toEqual(['なし', '無題']);
+  });
+
+  it('変更する項目にはいまの値を添え、書かずに空になる項目も見せる', () => {
+    const row = (field: 'bio' | 'affiliation' | 'locale', value: string | null) => ({
+      field,
+      value,
+      detail: null,
+    });
+    const rows = requestRows(
+      [row('affiliation', '開発'), row('bio', null), row('locale', 'ja')],
+      { locale: 'en', introduction: { bio: '一言' } },
       words,
     );
-    expect(rows.map(({ value }) => value)).toEqual(['なし', '無題', '日本語']);
+    expect(rows).toEqual([
+      { label: '所属や役割', value: 'なし', detail: 'いまは 開発' },
+      { label: 'ひとこと', value: '一言', detail: 'いまは なし' },
+      { label: '言語', value: 'English', detail: 'いまは 日本語' },
+    ]);
   });
 });
