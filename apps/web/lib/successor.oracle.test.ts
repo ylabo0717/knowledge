@@ -1,6 +1,6 @@
 import { ORPCError } from '@orpc/client';
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { saveSuccessor } from './successor';
+import { saveSuccessor, successorQueue } from './successor';
 
 const histories = [];
 for (const id of ['a', 'b', 'c']) {
@@ -154,6 +154,99 @@ oracleProperty({
             operation: ['a', 'b', 2, null],
             reads: ['b'],
             outcome: ['failed', '抜粋取得失敗'],
+          },
+        },
+      ],
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'successor-sequence',
+  owns: ['lib/successor.ts#successorQueue'],
+  law: {
+    statement:
+      '続けて選んだときは、同じ画面の保存に成功した案内先だけを引き継ぐ。後から別の画面で変更されたら上書きしない。',
+    authority: '#448',
+    limits:
+      '先の保存中に選択か削除を確定し、応答後に改めて選ぶ。実際の同時更新はPostgreSQLとブラウザで確認。',
+  },
+  histories: (['選択', '削除', '通信断'] as const).flatMap((first) =>
+    [false, true].flatMap((other) => [false, true].map((remove) => ({ first, other, remove }))),
+  ),
+  label: ({ first, other, remove }) => [first, other, remove].join('/'),
+  model: ({ first, other, remove }) => {
+    const own = first === '選択' ? 'a' : first === '削除' ? null : 'old';
+    const blocked = other || (remove && own !== 'old');
+    return {
+      expected: ['old', remove ? 'old' : own, 'fresh'],
+      saved: blocked ? (other ? 'c' : own) : remove ? null : 'b',
+      shown: blocked ? (remove ? 'failed' : 'replaced') : remove ? 'removed' : 'chosen',
+      firstShown: false,
+      last: 'chosen',
+    };
+  },
+  driver: async ({ first, other, remove }, observe) => {
+    let current: string | null = 'old';
+    const expected: unknown[] = [];
+    const api = {
+      changeStatus: async (input: {
+        successorId: string | null;
+        expectedSuccessorId: string | null;
+      }) => {
+        expected.push(input.expectedSuccessorId);
+        if (expected.length === 1 && first === '通信断') throw new TypeError('通信断');
+        if (expected.length === 2 && other) current = 'c';
+        if (input.expectedSuccessorId !== current)
+          throw new ORPCError('SUCCESSOR_CHANGED', {
+            status: 409,
+            defined: true,
+            data: { reason: 'link' },
+          });
+        current = input.successorId;
+        return { status: 'outdated', successor: current ? { id: current, title: current } : null };
+      },
+    };
+    try {
+      const save = successorQueue(api as unknown as Parameters<typeof successorQueue>[0], 'root');
+      const pick = (id: string, expectedSuccessorId: string) => ({
+        id,
+        revision: 1,
+        expectedSuccessorId,
+      });
+      const start = save(first === '削除' ? 'old' : pick('a', 'old'));
+      await Promise.resolve();
+      const end = save(remove ? 'old' : pick('b', 'old'));
+      const [prior, latest] = await Promise.all([start, end]);
+      const saved = current;
+      current = 'fresh';
+      const last = await save(pick('d', 'fresh'));
+      observe('保存', {
+        expected,
+        saved,
+        shown: latest?.kind,
+        firstShown: prior !== undefined,
+        last: last?.kind,
+      });
+    } catch (error) {
+      observe('保存', { error: String(error) });
+    }
+  },
+  check: (_, trace, expected) => differs('保存', '連続操作', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '直前の保存が別画面の変更になる',
+      history: { enumerated: '選択/false/false' },
+      law: '連続操作',
+      corrupt: () => [
+        {
+          checkpoint: '保存',
+          value: {
+            expected: ['old', 'old', 'fresh'],
+            saved: 'a',
+            shown: 'replaced',
+            firstShown: false,
+            last: 'chosen',
           },
         },
       ],

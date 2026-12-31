@@ -1,7 +1,8 @@
 import { ORPCError } from '@orpc/client';
 import type { ApiClient, SearchResult } from './api';
+import { latestOnly } from './latest-only';
 
-export type SuccessorChoice =
+type SuccessorChoice =
   string | (Pick<SearchResult, 'id' | 'revision'> & { expectedSuccessorId: string | null });
 
 /** 表示中の案内先と、差し替えるときは検索で見た候補の版も送る。 */
@@ -24,7 +25,7 @@ export async function saveSuccessor(
     // 別の画面で印を外していたら何も変わらず、読み直すと選ぶ欄ごと消える。
     if (saved.status === 'normal') return { kind: 'unmarked' } as const;
     return saved.successor
-      ? ({ kind: 'chosen', title: saved.successor.title } as const)
+      ? ({ kind: 'chosen', id: saved.successor.id, title: saved.successor.title } as const)
       : ({ kind: 'removed' } as const);
   } catch (error) {
     if (
@@ -42,4 +43,23 @@ export async function saveSuccessor(
     }
     return { kind: 'failed', error } as const;
   }
+}
+
+/** 保存を待っている間に選び直したときだけ、直前に自分で保存できた案内先を引き継ぐ。 */
+export function successorQueue(api: Parameters<typeof saveSuccessor>[0], id: string) {
+  let previous: string | null | undefined;
+  const send = latestOnly(async (choice: SuccessorChoice) => {
+    const next =
+      typeof choice === 'string' || previous === undefined
+        ? choice
+        : { ...choice, expectedSuccessorId: previous };
+    const result = await saveSuccessor(api, id, next);
+    previous = result.kind === 'chosen' ? result.id : result.kind === 'removed' ? null : undefined;
+    return result;
+  });
+  return async (choice: SuccessorChoice) => {
+    const latest = await send(choice);
+    if (latest !== undefined) previous = undefined;
+    return latest;
+  };
 }

@@ -8,8 +8,7 @@ import { XIcon } from '../../../components/ui/icons';
 import { browserApi, type SearchResult } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { focusStays } from '../../../lib/focus-stays';
-import { latestOnly } from '../../../lib/latest-only';
-import { type SuccessorChoice, saveSuccessor } from '../../../lib/successor';
+import { successorQueue } from '../../../lib/successor';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { Failure } from '../../failure-message';
 import { NoteFinder, numberedTitle, SelectionLink } from '../../note-finder';
@@ -25,9 +24,7 @@ export function SuccessorPicker({ id, successorId }: { id: string; successorId: 
   const errorMessage = useApiErrorMessage();
   const router = useRouter();
   const box = useRef<HTMLDivElement>(null);
-  const [save] = useState(() =>
-    latestOnly((choice: SuccessorChoice) => saveSuccessor(browserApi.notes, id, choice)),
-  );
+  const [save] = useState(() => successorQueue(browserApi.notes, id));
   const [candidate, setCandidate] = useState<SearchResult | 'saving' | null>(null);
   const [result, setResult] = useState<{ done: string } | { error: string } | null>(null);
 

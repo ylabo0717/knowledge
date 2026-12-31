@@ -186,7 +186,7 @@ it('保存を待つ間に選び直すと、続けて送り、最後に選んだ�
   expect(api.changeStatus).toHaveBeenLastCalledWith({
     id: 'n-1',
     successorId: 'n-3',
-    expectedSuccessorId: null,
+    expectedSuccessorId: 'n-2',
     successorRevision: 4,
   });
   const chosen = { ...newer, id: 'n-3', title: '別の手順' };

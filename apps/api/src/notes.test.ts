@@ -4353,18 +4353,14 @@ describe('PUT /notes/{id}/status', () => {
         id: last,
       });
     }
-    await expectProblem(
-      await putStatus(old, alice, undefined, null, { expectedSuccessorId: first }),
-      409,
-      'SUCCESSOR_CHANGED',
-    );
+    const removal = await putStatus(old, alice, undefined, null, { expectedSuccessorId: first });
+    await expectProblem(removal.clone(), 409, 'SUCCESSOR_CHANGED');
+    expect(await removal.json()).toMatchObject({ data: { reason: 'link' } });
     await read(await patch(`/notes/${first}`, alice, '0', { title: '別地域', markdown: '対象外' }));
     await read(await publish(`/notes/${first}`, alice, '1'));
-    await expectProblem(
-      await putStatus(old, alice, undefined, first, { successorRevision: 1 }),
-      409,
-      'SUCCESSOR_CHANGED',
-    );
+    const revision = await putStatus(old, alice, undefined, first, { successorRevision: 1 });
+    await expectProblem(revision.clone(), 409, 'SUCCESSOR_CHANGED');
+    expect(await revision.json()).toMatchObject({ data: { reason: 'revision' } });
     await expectProblem(await putStatus(last, alice, 'outdated', old), 422, 'SUCCESSOR_CYCLE');
     expect((await read(await request(`/notes/${old}`, bob))).successor).toMatchObject({
       id: last,
