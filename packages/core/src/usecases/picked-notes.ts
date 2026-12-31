@@ -25,7 +25,8 @@ export async function listPickedNotes(
 
 /**
  * 自分の「まず読んでほしいノート」を noteIds に選び直し（PUT /me/picked-notes）、選んだノートを返す。
- * 自分の公開したノートでないものが混ざれば、何も変えずに null
+ * 確認した並び base から変わっていても、末尾に1件加えるだけなら max 件まで別画面の追加と合わせる。
+ * 両立しないか再試行が尽きれば何も変えずに conflict、自分の公開したノートでないものが混ざれば null
  */
 export async function pickNotes(
   deps: PickedNoteDeps,

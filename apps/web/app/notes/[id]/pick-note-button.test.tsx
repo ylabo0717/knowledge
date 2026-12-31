@@ -101,6 +101,14 @@ it('ほかの画面で追加済みなら、もう一度送って並べ替えな�
   expect(button()?.getAttribute('aria-pressed')).toBe('true');
 });
 
+it('ほかの画面で外してあれば、もう一度送らずに外れたことを表示する', async () => {
+  await show(true);
+  api.picked = [];
+  await press();
+  expect(api.sent).toEqual([]);
+  expect(button()?.getAttribute('aria-pressed')).toBe('false');
+});
+
 it('読み直したあとに並びが変われば、確認した順に送っても変更済みにしない', async () => {
   await show(false);
   api.picked = ['n-3', 'n-2'];

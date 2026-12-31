@@ -343,7 +343,7 @@ export interface UserProfileChanges {
   notificationMails?: { [K in MailKind]?: NotificationMails[K] | undefined };
   /** 3 つともまとめて書き換える。savedAt は、最近の興味が変わったときに interestsUpdatedAt にする日時 */
   introduction?: Omit<Introduction, 'interestsUpdatedAt'> & { savedAt: Date };
-  /** 選び直す前の並び。表示から消えたものも含む保存先の値で比較する */
+  /** 選び直す前の並び。表示から消えたものも含む保存先の値と違えば、何も書かずに null を返す */
   basePickedNoteIds?: string[];
   pickedNoteIds?: string[];
   siteGuideSeen?: boolean;
