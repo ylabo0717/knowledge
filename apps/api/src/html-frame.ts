@@ -101,8 +101,10 @@ const DISARMED: [RegExp | string, string][] = [
   [/<link(?=[\s/>])/gi, '$& rel="stylesheet"'],
   [/<i?frame(?=[\s/>])/gi, '$& src="" srcdoc=""'],
   // 行き先を残すと、Ctrl を押しながらのクリックで開ける。ページの中の節（#…）と、埋め込んだ（data: の）画像と見た目の指定だけは残す。
+  // data: の SVG へのリンクも残るが、Firefox と Chromium は data: のページを枠の外で開かず、枠の中は画面の CSP が止める。
   // f を文字の参照にすると、属性の名前では読み替えられず href でなくなり、文の中では f と表示される。
-  // <style> の中では参照が読まれず、CSS が変わる。属性の名前が href にならない [href= と |href=、外へは出ない %23（CSS に埋め込んだ SVG の #）は残す。
+  // <style> や <xmp> の中では参照が読まれず、文字がそのまま変わる。属性の名前が href にならない [href= と |href=、外へは出ない %23（CSS に
+  // 埋め込んだ SVG の #）は残す。[ のあとに空白を置いた [ href= や content: "href=…" は、タグの中ではリンクになる書き方と見分けられないので変わる。
   // まだ続くタグの途中（$）で値が分からなければ、消す側に倒す
   ...['f', 'F'].map((f): [RegExp, string] => [
     new RegExp(
@@ -134,10 +136,10 @@ async function* disarmed(html: Pieces): AsyncGenerator<Uint8Array> {
   let cut = '';
   for await (const piece of html()) {
     const text = cut + latin1(piece);
-    // タグの途中で切らない。長すぎるタグ（名前は初めにある）だけは、ためずに送る（href の名前は分けない）
+    // タグの途中で切らない。長すぎるタグ（名前は初めにある）だけは、ためずに送る（href の名前と、その前の 1 文字は分けない）
     const lastTag = text.lastIndexOf('<');
     const whole = lastTag < 0 || (lastTag === 0 && text.length >= PIECE_BYTES);
-    const end = whole ? text.search(/h?r?e?$/i) : lastTag;
+    const end = whole ? text.search(/[[|]?h?r?e?$/i) : lastTag;
     cut = text.slice(end);
     if (end > 0) yield disarm(text.slice(0, end));
   }

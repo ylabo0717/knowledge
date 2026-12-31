@@ -141,9 +141,24 @@ describe('スクリプトを止めた HTML', () => {
       '埋め込んだ SVG',
       `.b { background: url("data:image/svg+xml,<svg><use xlink:href='%23a'/></svg>") }`,
     ],
-  ])('見た目の指定（style）の中の href は変えない: %s', async (_, css) => {
+  ])('CSS の属性セレクターと、CSS に埋め込んだ SVG の中の節は変えない: %s', async (_, css) => {
     const document = await opened(Buffer.from(`<!doctype html><style>${css}</style>`));
     expect(document.querySelector('style').textContent).toBe(css);
+  });
+
+  it('長い CSS を分ける境目が属性セレクターのどこに来ても、変えない', async () => {
+    const selector = 'a[href="https://example.com/"]{}';
+    for (let before = 0; before <= selector.length; before++) {
+      const css = `${'x'.repeat(PIECE_BYTES - before)}${selector}`;
+      // <style> までを先の分にし、CSS だけを 1 MiB の境目で分ける
+      const pieces = async function* () {
+        yield Buffer.from('<!doctype html><style>');
+        yield Buffer.from(css.slice(0, PIECE_BYTES));
+        yield Buffer.from(css.slice(PIECE_BYTES));
+      };
+      const body = await (await htmlFrameResponse({ size: css.length, pieces }, true)).text();
+      expect(body.endsWith(selector), `境目は ${before} 文字目`).toBe(true);
+    }
   });
 
   it('埋め込んだ（data: の）画像と見た目の指定は残す', async () => {
