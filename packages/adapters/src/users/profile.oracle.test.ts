@@ -13,6 +13,8 @@ const changes = {
   name: { displayName: '別の名前' },
   affiliation: { introduction: { ...old, affiliation: '開発部', savedAt } },
   bio: { introduction: { ...old, bio: '紹介', savedAt } },
+  retryAffiliation: { introduction: { ...old, bio: '新しい紹介', affiliation: '開発部', savedAt } },
+  retryInterests: { introduction: { ...old, bio: '新しい紹介', interests: ['検索'], savedAt } },
   interests: { introduction: { ...old, interests: ['検索'], savedAt } },
 };
 const histories = (Object.keys(changes) as (keyof typeof changes)[]).flatMap((other) =>
@@ -24,7 +26,7 @@ oracleProperty({
   owns: ['src/users/memory.ts#MemoryUserRepository.updateProfile'],
   law: {
     statement:
-      '表示名と自己紹介は項目ごとに、確認時と同じか、送る値と一致すれば受け付ける。書き換える項目に一つでもそのどちらでもないものがあれば何も書かない。',
+      '表示名と自己紹介（所属・ひとこと・興味をまとめて）は別々に、確認時と同じか、送る値と一致すれば受け付ける。書き換える項目に一つでもそのどちらでもないものがあれば何も書かない。',
     authority: 'Issue #484',
     limits: '同じ時刻の2画面。SQLの条件と同時書き込みは共通テストで確かめる。',
   },
@@ -32,15 +34,22 @@ oracleProperty({
   label: ({ other, write }) => `${other}/${write}`,
   model: ({ other, write }) => {
     const nameConflict = other === 'name' || other === 'sameIntro';
-    const introConflict = ['sameName', 'bio', 'affiliation', 'interests'].includes(other);
+    const introConflict = [
+      'sameName',
+      'bio',
+      'affiliation',
+      'interests',
+      'retryAffiliation',
+      'retryInterests',
+    ].includes(other);
     const ok = (!nameConflict || write === 'intro') && (!introConflict || write === 'name');
     const after = changes[other];
     return [
       ok,
       ok && write !== 'intro' ? '新しい名前' : 'displayName' in after ? after.displayName : '最初',
-      other === 'affiliation' ? '開発部' : '',
+      'introduction' in after ? after.introduction.affiliation : '',
       ok && write !== 'name' ? '新しい紹介' : 'introduction' in after ? after.introduction.bio : '',
-      other === 'interests' ? ['検索'] : [],
+      'introduction' in after ? after.introduction.interests : [],
     ];
   },
   driver: async ({ other, write }, observe) => {
@@ -70,6 +79,12 @@ oracleProperty({
   },
   check: (_, trace, expected) => differs('保存', '更新した項目', trace[0]?.value, expected) ?? pass,
   calibrations: [
+    {
+      name: 'ひとことだけが同じなら再送とみなす',
+      history: { enumerated: 'retryAffiliation/intro' },
+      law: '更新した項目',
+      corrupt: () => [{ checkpoint: '保存', value: [true, '最初', '', '新しい紹介', []] }],
+    },
     {
       name: '再送を拒む',
       history: { enumerated: 'retry/both' },

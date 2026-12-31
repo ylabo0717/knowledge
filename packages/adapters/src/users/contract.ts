@@ -69,6 +69,8 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
       expect(await repository.updateProfile(user.id, save)).toEqual(first);
       for (const stale of [
         { ...save, displayName: '別の名前' },
+        { ...save, introduction: { ...save.introduction, affiliation: '' } },
+        { ...save, introduction: { ...save.introduction, interests: ['洋食', '和食'] } },
         { ...save, introduction: { ...save.introduction, bio: '追記' } },
       ]) {
         expect(await repository.updateProfile(user.id, stale)).toBeNull();
