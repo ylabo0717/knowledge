@@ -11,15 +11,23 @@ export class MemorySessionRepository implements SessionRepository {
     this.rows = users.sessions;
   }
 
-  /** confirmedAt を省くと、本人だと確かめた時刻が分からないセッションになる */
+  /** confirmedAt を省くと、本人だと確かめた時刻が分からないセッションになる。accessGeneration を省くと、失効の回数を確かめない */
   async create({
     confirmedAt = null,
+    accessGeneration,
     ...session
   }: {
     userId: string;
     expiresAt: Date;
     confirmedAt?: Date | null;
-  }): Promise<string> {
+    accessGeneration?: number;
+  }): Promise<string | null> {
+    if (
+      accessGeneration !== undefined &&
+      accessGeneration !== this.users.generationOf(session.userId)
+    ) {
+      return null;
+    }
     const secret = randomBytes(32).toString('base64url');
     this.rows.set(secret, { id: uuidV7Ids.newId(), confirmedAt, ...session });
     return secret;

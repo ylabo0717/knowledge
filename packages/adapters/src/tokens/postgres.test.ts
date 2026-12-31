@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uuidV7Ids } from '../ids/uuidv7.js';
 import { deleteSessions, PostgresSessionRepository } from '../sessions/postgres.js';
+import { newSession } from '../testing/new-session.js';
 import { PostgresAuditLogRepository } from '../users/postgres.js';
 import { describeApiTokenRepository } from './contract.js';
 import { PostgresApiTokenRepository, revokeTokens } from './postgres.js';
@@ -78,11 +79,10 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       const userId = await insertUser({ disabled: false });
       const repository = new PostgresApiTokenRepository(testDb.db);
       const createdAt = new Date('2026-11-28T10:00:00+09:00');
-      const session = await new PostgresSessionRepository(testDb.db).create({
+      const session = await newSession(new PostgresSessionRepository(testDb.db), {
         userId,
         createdAt,
         expiresAt: createdAt,
-        confirmedAt: null,
       });
       const created = await repository.create(
         { userId, name: 'Claude Code', scopes: ['notes:read'], createdAt, expiresAt: null },
@@ -101,11 +101,10 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     it('一括の失効と同時に発行を頼んでも、失効したセッションのトークンは残らない', async () => {
       const userId = await insertUser({ disabled: false });
       const at = new Date('2026-11-28T10:00:00+09:00');
-      const session = await new PostgresSessionRepository(testDb.db).create({
+      const session = await newSession(new PostgresSessionRepository(testDb.db), {
         userId,
         createdAt: at,
         expiresAt: at,
-        confirmedAt: null,
       });
       const gate = createDb(testDb.url);
       const issuer = createDb(testDb.url);

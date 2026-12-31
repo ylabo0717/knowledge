@@ -295,6 +295,7 @@ describe('API', () => {
     users: {
       signIn: untouched,
       findByEmail: untouched,
+      accessGeneration: untouched,
       hasDisabledIn: untouched,
       findBySsoIdentity: untouched,
       findById: untouched,
@@ -330,6 +331,7 @@ describe('API', () => {
       find: untouched,
       consume: untouched,
       issueLink: untouched,
+      findLink: untouched,
       consumeLink: untouched,
       deleteExpired: untouched,
     },

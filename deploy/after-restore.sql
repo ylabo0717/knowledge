@@ -115,6 +115,15 @@ begin
     raise warning '同じユーザー名の人がいて、無効のまま引き継げませんでした。ログインしてきたら管理画面で無効にしてください: %', missed;
   end if;
 
+  -- 「ログインとトークンを失効」で外した SSO の紐付けを戻さない。バックアップのあとに外すのは、この操作だけ
+  delete from user_identities i
+  where exists (select from previous_users p where p.id = i.user_id)
+    and not exists (
+      select from previous_identities p where p.provider = i.provider and p.subject = i.subject
+    );
+  get diagnostics n = row_count;
+  insert into restored (what, count) values ('外したままにした SSO の紐付け', n);
+
   -- 戻す前の DB で管理者だと分からない人は外す。有効な管理者が 1 人もいなくなっても、ADMIN_EMAILS の人がログインすると管理者になる
   update users u set role = 'member'
   where role = 'admin' and not exists (select from same_people s where s.id = u.id and s.role = 'admin');

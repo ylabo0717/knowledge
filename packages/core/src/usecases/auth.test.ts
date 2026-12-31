@@ -95,6 +95,10 @@ function memoryLoginCodes() {
       links.set(`link-${email}`, { email, expiresAt });
       return `link-${email}`;
     },
+    findLink: async (token, at) => {
+      const link = links.get(token);
+      return link !== undefined && at < link.expiresAt ? link.email : null;
+    },
     consumeLink: async (token, at) => {
       const link = links.get(token);
       if (link === undefined || at >= link.expiresAt) return null;
@@ -158,8 +162,8 @@ function setup(
     auditLogs: { add: async (entry: AuditEntry) => void audits.push(entry) },
     users: {
       signIn: async (email: string, at: Date, options?: SignInOptions) => {
-        const { sso, linkConfirmed } = options ?? {};
-        if (exists && sso && sso.subject !== linked?.subject && !linkConfirmed) {
+        const { sso, linkConfirmedAt } = options ?? {};
+        if (exists && sso && sso.subject !== linked?.subject && linkConfirmedAt === undefined) {
           throw new SsoLinkUnconfirmedError();
         }
         signedIn.push({ email, at });
@@ -176,6 +180,7 @@ function setup(
         if (options?.sso) linked = options.sso;
         return user;
       },
+      accessGeneration: async () => 0,
       findBySsoIdentity: async ({ issuer, subject }: SsoIdentity) =>
         linked?.issuer === issuer && linked.subject === subject ? user : null,
       findByEmail: async (email: string) => (exists && email === user.email ? user : null),
@@ -437,7 +442,9 @@ describe('login', () => {
       user: expect.objectContaining({ id: 'u-1', handle: 'alice' }),
     });
     expect(signedIn).toEqual([{ email: 'alice@example.com', at: now }]);
-    expect(created).toEqual([{ userId: 'u-1', createdAt: now, expiresAt, confirmedAt: now }]);
+    expect(created).toEqual([
+      { userId: 'u-1', createdAt: now, expiresAt, confirmedAt: now, accessGeneration: 0 },
+    ]);
   });
 
   it('コードは 1 回しか使えない', async () => {

@@ -111,7 +111,7 @@ export function ssoRoute(deps: AppDeps) {
       return moveTo(c, toFailure('failed', cookie));
     }
     if (result.kind === 'unconfirmed') {
-      logger.warn('ID プロバイダーが、いま本人を確かめたと知らせなかった', {
+      logger.warn('SSO で本人確認ができなかった', {
         hasAuthTime: account.authenticatedAt !== null,
       });
     }

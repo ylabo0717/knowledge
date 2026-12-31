@@ -196,6 +196,21 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     expect(await restored.sql`select subject from user_identities`).toEqual([{ subject: 'dave' }]);
   });
 
+  it('バックアップのあとに外した SSO の紐付けは戻さない。戻す前の DB にいない人のものは変えない', async () => {
+    const identity = (sql: postgres.Sql, id: string, user: string, subject: string) =>
+      sql`insert into user_identities (id, user_id, provider, subject) values (${id}, ${user}, 'https://sso.example.com', ${subject})`;
+    for (const { sql } of [restored, previous]) {
+      await addUser(sql, ALICE, 'alice');
+      await identity(sql, uuid(16), ALICE, 'kept');
+    }
+    await identity(restored.sql, uuid(17), ALICE, 'removed');
+    await addUser(restored.sql, BOB, 'bob');
+    await identity(restored.sql, uuid(18), BOB, 'bob');
+    expect(await run(previous)).toMatchObject({ '外したままにした SSO の紐付け': 1 });
+    const left = await restored.sql`select subject from user_identities order by subject`;
+    expect(left).toEqual([{ subject: 'bob' }, { subject: 'kept' }]);
+  });
+
   it('無効にした人が前の復元で別の ID になっていても、ログインに使うアドレスか SSO の人で見つけて無効にする', async () => {
     await addUser(restored.sql, ALICE, 'alice');
     await addUser(previous.sql, ALICE, 'alice');

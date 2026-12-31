@@ -86,6 +86,7 @@ function setup() {
   };
   const repository: UserRepository = {
     signIn: async () => bob,
+    accessGeneration: async () => 0,
     findByEmail: async () => null,
     hasDisabledIn: async () => false,
     findBySsoIdentity: async () => null,

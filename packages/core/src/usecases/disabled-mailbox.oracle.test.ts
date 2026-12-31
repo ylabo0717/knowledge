@@ -71,9 +71,11 @@ function setup({ base, tagged, others, address, approval, listed }: (typeof hist
     users: {
       signIn: async (email: string, _at: Date, options: SignInOptions = {}) => {
         const user = users.get(email);
-        if (user && options.sso && !options.linkConfirmed) throw new SsoLinkUnconfirmedError();
+        if (user && options.sso && options.linkConfirmedAt === undefined)
+          throw new SsoLinkUnconfirmedError();
         return user ?? add(email, { pending: options.pending ?? false });
       },
+      accessGeneration: async () => 0,
       findByEmail: async (email: string) => users.get(email) ?? null,
       hasDisabledIn: async (mailbox: string) =>
         [...users].some(([email, u]) => u.disabled && mailboxOf(email) === mailbox),
@@ -91,6 +93,7 @@ function setup({ base, tagged, others, address, approval, listed }: (typeof hist
       },
       find: async () => issued,
       consume: async () => issued?.email ?? null,
+      findLink: async () => address,
       consumeLink: async () => address,
     },
     loginAttempts: {
