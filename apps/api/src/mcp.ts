@@ -13,6 +13,7 @@ import {
   type CallToolResult,
   createMcpHandler,
   McpServer,
+  ProtocolErrorCode,
   type ToolAnnotations,
 } from '@modelcontextprotocol/server';
 import { createRouterClient, ORPCError, type Router } from '@orpc/server';
@@ -190,14 +191,13 @@ type InputOf<P extends Procedure> =
 
 /**
  * Authorization ヘッダーの持ち主として手続きを呼ぶ MCP のサーバー。
- * ツールの一覧には、このトークンで使えるものだけを並べる。使えないツールの説明まで AI に読ませず、呼んで断られる手間も省く。
- * 例外は、一覧と呼び出しを 1 つの並びにして送る要求で、呼び出しを FORBIDDEN で断れるように、使えないものも並ぶ
+ * ツールの一覧には、このトークンで使えるものだけを並べる。使えないツールの説明まで AI に読ませず、呼んで断られる手間も省く
  */
 function createServer(
   router: Router<typeof contract, RequestContext>,
   authorization: string,
   scopes: readonly TokenScope[],
-  /** ツールの一覧を返すだけの要求か。呼び出しも混ざった並びなら false */
+  /** ツールの一覧を返すだけの要求か */
   listing: boolean,
 ) {
   const readsUsage = hasScope(scopes, 'usage:read');
@@ -556,11 +556,17 @@ export function mcpEndpoint(
       .clone()
       .json()
       .catch(() => undefined);
-    // 2025-03-26 版の仕様では、いくつかの要求を並びにして 1 度に送れる。サーバーは要求ごとに 1 つなので、呼び出しも混ざっていれば、一覧を絞るより、使えないツールを FORBIDDEN で断るほうを取る
-    const methods = [parsedBody]
-      .flat()
-      .map((message) => (message as { method?: unknown } | null)?.method);
-    const listing = methods.includes('tools/list') && !methods.includes('tools/call');
+    // 2025-03-26 版の仕様だけにある、いくつもの要求を並びにして 1 度に送る形は受けない。回数の上限（limitTokenRequests）も
+    // 同時に進める数（shareFairly）も HTTP の要求ごとに数えるので、受けると 1 回分で 100 個のツールを同時に動かせる
+    if (Array.isArray(parsedBody)) {
+      const message = '要求は 1 つずつ送ってください（JSON-RPC のバッチは受け付けません）';
+      return Response.json(
+        { jsonrpc: '2.0', error: { code: ProtocolErrorCode.InvalidRequest, message }, id: null },
+        { status: 400 },
+      );
+    }
+    const listing =
+      (parsedBody as { method?: unknown } | null | undefined)?.method === 'tools/list';
     const authInfo = { token: secret, clientId, scopes, extra: { listing } };
     return handler.fetch(request, { authInfo, parsedBody });
   };
