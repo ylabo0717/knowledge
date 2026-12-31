@@ -43,12 +43,45 @@ jobs:
       - name: 過去の不具合を現行の検査で検出できるか確かめる
         run: pnpm test:replay
 
+  # 分けたジョブを無駄に起動しないよう、変異検査を何台に分けるかと、以前検出した変異の結果が変わりうるかを、先に 1 回だけ調べる
+  changed:
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.actor == github.repository_owner && github.triggering_actor == github.repository_owner)
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      gaps: ${{ steps.changed.outputs.gaps }}
+      found: ${{ steps.changed.outputs.found }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # 週次と手動では全体を 1 台で調べる。以前検出した変異も、その結果で照合する
+      - name: 変えた行を調べる
+        id: changed
+        shell: bash
+        run: |
+          lines='' found=false
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            lines=$(git diff --numstat --no-renames HEAD^1 HEAD)
+            git diff --quiet HEAD^1 HEAD -- apps/web packages/contract \
+              package.json pnpm-lock.yaml pnpm-workspace.yaml vitest.shared.ts 'tsconfig*.json' \
+              scripts/autosave-baseline.mjs scripts/autosave-baseline.json scripts/editor-baseline.json \
+              .github/actions/setup .github/workflows/oracle.yml || found=true
+          fi
+          gaps=$(node scripts/oracle-shards.mjs <<< "$lines")
+          echo "gaps=$gaps" >> "$GITHUB_OUTPUT"
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+
   gaps:
+    needs: changed
     # 変更行の検査は Dependabot の PR でもマージ前に必要。CI は PR のときだけここを呼ぶ
     if: >-
       github.event_name == 'pull_request' ||
       (github.actor == github.repository_owner && github.triggering_actor == github.repository_owner)
-    name: 変異検査 (${{ matrix.suite }})
+    name: 変異検査 (${{ matrix.suite }} ${{ matrix.shard }})
     env:
       WEB_ORACLE_SUITE: ${{ matrix.suite }}
       # 変異ごとの結果をメモリーに溜めるので、Node の既定の上限（このランナーでは約 4 GB）では足りずに落ちる。
@@ -58,11 +91,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { package: packages/core, config: vitest.config.ts, suite: core }
-          - { package: apps/web, config: vitest.oracle.config.ts, suite: autosave }
-          - { package: apps/web, config: vitest.oracle.config.ts, suite: other }
+      matrix: ${{ fromJSON(needs.changed.outputs.gaps) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,6 +104,8 @@ jobs:
         working-directory: ${{ matrix.package }}
         env:
           CONFIG: ${{ matrix.config }}
+          # patches/ で oracle-gaps に足した分け方。変えた行の誤りのうち、この番号の分だけを調べる
+          DIFF_SHARD: ${{ matrix.shard }}
         run: |
           scope=()
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
@@ -103,30 +134,6 @@ jobs:
             ${{ runner.temp }}/oracle/results.json
             ${{ runner.temp }}/oracle/summary.md
           retention-days: 7
-
-  # 分けたジョブを無駄に起動しないよう、以前検出した変異の結果が変わりうるかを先に 1 回だけ調べる
-  changed:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
-    outputs:
-      found: ${{ steps.changed.outputs.found }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - name: 結果が変わりうる変更があるか調べる
-        id: changed
-        run: |
-          if git diff --quiet HEAD^1 HEAD -- apps/web packages/contract \
-            package.json pnpm-lock.yaml pnpm-workspace.yaml vitest.shared.ts 'tsconfig*.json' \
-            scripts/autosave-baseline.mjs scripts/autosave-baseline.json scripts/editor-baseline.json \
-            .github/actions/setup .github/workflows/oracle.yml; then
-            echo "found=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          fi
 
   # 変更行の検査では、検査自体や公開先の比較・文言など依存先だけの変更を拾えない。
   # 自動保存と編集画面で以前検出した変異は、PR ごとにすべて調べ直す。1 台では 40 分を超えるので分ける。
