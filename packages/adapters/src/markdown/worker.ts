@@ -9,6 +9,7 @@ import {
   type RenderResolvers,
 } from '@knowledge/core';
 import { type AttachmentLink, linkRefsIn, mentionHandlesIn } from '@knowledge/markdown';
+import { discardWorker } from '../discard-worker.js';
 import { FairTurns } from '../fair-turns.js';
 import { realTimers, type Timers } from '../timers.js';
 
@@ -136,14 +137,14 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
       };
       const onError = (error: Error) => {
         done();
-        void worker.terminate();
+        discardWorker(worker);
         if (isStackOverflow(error) || isHeapExhausted(error)) resolve(null);
         else reject(error);
       };
       const timer = this.timers.setTimeout(() => {
         done();
         // 走っている変換は途中で止められないので、スレッドごと捨てる
-        void worker.terminate();
+        discardWorker(worker);
         resolve(null);
       }, this.timeoutMs);
       worker.on('message', onMessage);

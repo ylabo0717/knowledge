@@ -5,6 +5,7 @@ import {
   isReadableContentType,
   type ReadableContentType,
 } from '@knowledge/core';
+import { discardWorker } from '../discard-worker.js';
 import { realTimers, type Timers } from '../timers.js';
 
 /** 1 件を読む時間の上限。100 MiB・数百ページの PDF も読みきれる長さにする */
@@ -77,7 +78,7 @@ export class WorkerContentReader implements ContentReader {
         if (timer !== null) this.timers.clearTimeout(timer);
         if (memoryTimer !== null) this.timers.clearTimeout(memoryTimer);
         worker.removeAllListeners();
-        void worker.terminate();
+        discardWorker(worker);
       };
       const finish = (result: ContentReading | null) => {
         stop();
