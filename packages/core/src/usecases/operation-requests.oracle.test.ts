@@ -22,6 +22,7 @@ const STEPS = [
   '対象が変わる',
   'トークンが失効する',
   '期限が来る',
+  '残しておく時間が終わる',
 ] as const;
 type Step = (typeof STEPS)[number];
 
@@ -50,6 +51,7 @@ function deferred() {
 
 const createdAt = new Date('2026-12-31T10:00:00+09:00');
 const expiresAt = new Date('2026-12-31T10:30:00+09:00');
+const keptUntil = new Date('2026-12-31T12:00:00+09:00');
 
 const users = { findById: async (id: string) => ({ id, role: 'member' as const }) };
 
@@ -88,6 +90,9 @@ function oneRequest(now: () => Date) {
   return { request, repository };
 }
 
+/** 本人が実行した依頼として、依頼したトークンに渡すもの */
+const approved = { id: 'r-1', owner: { kind: 'session', userId: 'u-1', role: 'member' } };
+
 oracleProperty({
   id: 'operation-requests',
   owns: [
@@ -98,7 +103,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '依頼した操作が動くのは、本人が押し、確かめ直した対象が見たものと同じで、取り消し・失効・期限切れのどれよりも先に始められたときの 1 回だけ。応答と、あとから読む状態は、したことと同じになる。本人が許したものを受け取れるのは、動いたあとの、依頼したトークンだけ。',
+      '依頼した操作が動くのは、本人が押し、確かめ直した対象が見たものと同じで、取り消し・失効・期限切れのどれよりも先に始められたときの 1 回だけ。応答と、あとから読む状態は、したことと同じになる。本人が許したものを受け取れるのは、動いたあとの、依頼したトークンだけで、依頼を残しておく時間が終わるまで。',
     authority: 'issue #232 の「先に整える共通の流れ」と #225 の「本人の確認を依頼した後に」',
     limits:
       '始めたあとに対象が変わる場合は、実行する操作そのものの照合に任せる。同時に始めたときの DB の動きは保存先の共通テストで確かめる。',
@@ -109,6 +114,7 @@ oracleProperty({
     let state = 'pending';
     let target = 1;
     let blocked = false;
+    let kept = true;
     let runs = 0;
     const waiting = new Set<number>();
     const answers: string[] = [];
@@ -139,9 +145,15 @@ oracleProperty({
         target = 2;
       } else {
         blocked = true;
+        if (step === '残しておく時間が終わる') kept = false;
       }
     }
-    return { answers, runs, state: shown(), receivers: state === 'succeeded' ? ['t-1'] : [] };
+    return {
+      answers,
+      runs,
+      state: shown(),
+      received: state === 'succeeded' && kept ? { 't-1': approved } : {},
+    };
   },
   driver: async (steps, observe) => {
     let now = createdAt;
@@ -214,7 +226,10 @@ oracleProperty({
         request.token.revokedAt = now;
       },
       期限が来る: () => {
-        now = expiresAt;
+        if (now < expiresAt) now = expiresAt;
+      },
+      残しておく時間が終わる: () => {
+        now = keptUntil;
       },
     };
     try {
@@ -227,16 +242,20 @@ oracleProperty({
         session('u-1'),
         'r-1',
       );
-      const receivers: string[] = [];
-      for (const tokenId of ['t-1', 't-2']) {
-        const approved = await findApprovedRequest(
+      const received: Record<string, unknown> = {};
+      for (const [userId, tokenId] of [
+        ['u-1', 't-1'],
+        ['u-1', 't-2'],
+        ['u-2', 't-3'],
+      ] as const) {
+        const found = await findApprovedRequest(
           { ...deps, users },
-          { kind: 'token', userId: 'u-1', tokenId, scopes: ['notes:read'] },
+          { kind: 'token', userId, tokenId, scopes: ['notes:read'] },
           'r-1',
         );
-        if (approved?.owner.userId === 'u-1') receivers.push(tokenId);
+        if (found !== null) received[tokenId] = { id: found.request.id, owner: found.owner };
       }
-      observe('依頼', { answers, runs, state: last?.state, receivers });
+      observe('依頼', { answers, runs, state: last?.state, received });
     } catch (error) {
       observe('依頼', { error: String(error) });
     }
@@ -255,7 +274,7 @@ oracleProperty({
             answers: ['1:succeeded', '2:succeeded'],
             runs: 2,
             state: 'succeeded',
-            receivers: ['t-1'],
+            received: { 't-1': approved },
           },
         },
       ],
@@ -271,7 +290,7 @@ oracleProperty({
             answers: ['取り消し:cancelled'],
             runs: 0,
             state: 'cancelled',
-            receivers: ['t-1'],
+            received: { 't-1': approved },
           },
         },
       ],

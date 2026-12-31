@@ -1,7 +1,6 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { NoteDraft, Viewer } from '../domain/note.js';
 import type { NoteForUpdate, NoteRepository } from '../ports/index.js';
-import { isClean } from './content-secrets.js';
 import {
   addReader,
   changeVisibility,
@@ -131,7 +130,13 @@ oracleProperty({
     `${before} ${action} ${body} ${who}${confirmed ? ' 確かめた' : ''}`,
   model: ({ before, action, body, who, confirmed }) => {
     const gained = body !== '未公開' && gains(before, action);
-    const shown = !gained ? '見せない' : body === 'なし' ? '問題なし' : '警告';
+    const shown = !gained
+      ? null
+      : {
+          findings: body === 'あり' ? 1 : 0,
+          complete: body === 'なし' || body === 'あり',
+          past: action === '公開にする',
+        };
     const unchecked = { checked: false, history: false, shown };
     if (same(before, action)) return { kind: '変えるものがない', ...unchecked };
     if (!gained) return { kind: 'updated', ...unchecked };
@@ -217,8 +222,13 @@ oracleProperty({
     }
     const operated = { kind, checked, history };
     const draft = { ...current, id: 'n-1', publishedRevision } as unknown as NoteDraft;
-    const secrets = await secretsToWiden(deps, viewers[who], draft, nextOf(action));
-    const shown = secrets === null ? '見せない' : isClean(secrets) ? '問題なし' : '警告';
+    let shown: unknown;
+    try {
+      const secrets = await secretsToWiden(deps, viewers[who], draft, nextOf(action));
+      shown = secrets && { ...secrets, findings: secrets.findings.length };
+    } catch (error) {
+      shown = String(error);
+    }
     observe('結果', { ...operated, shown });
   },
   check: (_, trace, expected) =>
@@ -236,7 +246,10 @@ oracleProperty({
       history: { enumerated: '非公開 公開にする あり 人' },
       law: '広げる前に止める',
       corrupt: (trace) =>
-        trace.map((o) => ({ ...o, value: { ...(o.value as object), shown: '問題なし' } })),
+        trace.map((o) => ({
+          ...o,
+          value: { ...(o.value as object), shown: { findings: 0, complete: true, past: true } },
+        })),
     },
   ],
 });
