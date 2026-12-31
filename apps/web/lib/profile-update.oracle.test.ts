@@ -57,6 +57,39 @@ type Answer =
       saved: boolean;
     };
 
+function save({ edit, reply, before }: (typeof histories)[number]): Answer {
+  const draft: ProfileText = {
+    displayName: edits.displayName[edit.displayName],
+    affiliation: edits.affiliation[edit.affiliation],
+    bio: edits.bio[edit.bio],
+    interests: edits.interests[edit.interests],
+  };
+  const base = unsettledProfile(stored, lost[before]);
+  const changed = profileChanged(base, draft);
+  const written = profileUpdate(base, draft, {
+    displayName: wordsIn('DisplayName'),
+    introduction: wordsIn('Introduction'),
+    input: wordsIn('InputErrors'),
+  });
+  if ('error' in written) return { changed, refused: true };
+  const { displayName = '佐藤', introduction } = written.update;
+  const me = {
+    displayName,
+    introduction: {
+      ...(introduction ?? { affiliation: '開発部', bio: '', interests: [] }),
+    },
+  };
+  if (reply === 'displayName') me.displayName = 'ほか';
+  else if (reply === 'interests') me.introduction.interests = ['ほか'];
+  else if (reply !== 'same') me.introduction[reply] = 'ほか';
+  return {
+    changed,
+    refused: false,
+    sent: written.update,
+    saved: profileStored(written.update, me),
+  };
+}
+
 oracleProperty({
   id: 'profile-update',
   owns: [
@@ -75,39 +108,12 @@ oracleProperty({
   histories,
   label: ({ edit, reply, before }) =>
     `${Object.values(edit).join('/')} 応答 ${reply} 前の不明 ${before}`,
-  driver: ({ edit, reply, before }, observe) => {
-    const draft: ProfileText = {
-      displayName: edits.displayName[edit.displayName],
-      affiliation: edits.affiliation[edit.affiliation],
-      bio: edits.bio[edit.bio],
-      interests: edits.interests[edit.interests],
-    };
-    const base = unsettledProfile(stored, lost[before]);
-    const changed = profileChanged(base, draft);
-    const written = profileUpdate(base, draft, {
-      displayName: wordsIn('DisplayName'),
-      introduction: wordsIn('Introduction'),
-      input: wordsIn('InputErrors'),
-    });
-    let answer: Answer;
-    if ('error' in written) answer = { changed, refused: true };
-    else {
-      const { displayName = '佐藤', introduction } = written.update;
-      const me = {
-        displayName,
-        introduction: {
-          ...(introduction ?? { affiliation: '開発部', bio: '', interests: [] }),
-        },
-      };
-      if (reply === 'displayName') me.displayName = 'ほか';
-      else if (reply === 'interests') me.introduction.interests = ['ほか'];
-      else if (reply !== 'same') me.introduction[reply] = 'ほか';
-      answer = {
-        changed,
-        refused: false,
-        sent: written.update,
-        saved: profileStored(written.update, me),
-      };
+  driver: (history, observe) => {
+    let answer: Answer | string;
+    try {
+      answer = save(history);
+    } catch (error) {
+      answer = String(error);
     }
     observe('保存', answer);
   },
