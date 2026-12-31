@@ -3,6 +3,7 @@ import {
   type AutosaveEvent,
   type AutosaveState,
   type Confirmation,
+  canChangeRelations,
   canOpenPublish,
   canPublish,
   confirmationOf,
@@ -78,6 +79,7 @@ export type Move =
   | '残した結果が返る'
   | '残した結果を失う'
   | 'ほかの画面が、残した下書きを「丙」に書き換える'
+  | '付いている関係を外す'
   | '公開の確認を開く'
   | '公開の確認が、公開中の版を読む'
   | '公開を確定する'
@@ -91,15 +93,19 @@ export type Move =
   | '引き継ぎの結果が返る'
   | '引き継ぎに失敗する';
 
-type Write = Extract<SaveRequest, { kind: 'create' | 'update' | 'publish' }>;
+type Write = Extract<SaveRequest, { kind: 'create' | 'update' | 'changeRelations' | 'publish' }>;
 type Visibility = NoteDraft['visibility'];
 
 /** サーバーにあるノート。約束は packages/core/src/usecases/notes.ts の createNote・updateNote・publishNote・takeOverEditing */
 interface Server {
   /** 添字がバージョン番号。空なら、まだ作っていない */
   drafts: readonly Content[];
+  /** 下書きに付いている関係の ID。添字がバージョン番号 */
+  relations: readonly (readonly string[])[];
   /** 添字 + 1 が公開した版の番号 */
   publications: readonly Content[];
+  /** 公開した版に付いている関係の ID。添字 + 1 が版の番号 */
+  publishedRelations: readonly (readonly string[])[];
   visibility: Visibility;
   /** ほかの画面かほかの人が、一度でも書いたか */
   othersWrote: boolean;
@@ -159,6 +165,10 @@ export interface Fact {
   asksBeforeLeaving: boolean;
   /** 画面が指すバージョン番号で、サーバーにある内容。まだ作っていなければ null */
   storedAtVersion: Content | null;
+  /** 画面が指すバージョン番号で、付いている関係と、画面が付いているとする関係が同じか。まだ作っていなければ null */
+  relationsTrue: boolean | null;
+  /** この手で応答が返った、関係の変更 */
+  relationsAnswered: boolean;
   /** この手で送った保存か公開 */
   sent: null | {
     kind: Write['kind'];
@@ -187,7 +197,7 @@ export interface Fact {
 
 export interface Scope {
   name: string;
-  opening: '新しいノート' | '既存のノート';
+  opening: '新しいノート' | '既存のノート' | '関係の付いたノート';
   /** 調べ始めるまでに起きたこと */
   prefix?: readonly Move[];
   moves: readonly Move[];
@@ -227,6 +237,8 @@ function draftOf(server: Server): NoteDraft {
   const content = server.drafts.at(-1);
   if (content === undefined) throw new Error('まだ作っていないノートを読んだ');
   const published = server.publications.at(-1);
+  const relationIds = [...(server.relations.at(-1) ?? [])];
+  const relationsChanged = relationIds.join() !== (server.publishedRelations.at(-1) ?? []).join();
   return {
     trashScope: 'a'.repeat(64),
     ...CONTENTS[content],
@@ -240,9 +252,9 @@ function draftOf(server: Server): NoteDraft {
     editing: server.otherEditing
       ? { generation: server.generation, editor: OTHER, startedAt: AT, lastEditedAt: AT }
       : null,
-    hasUnpublishedChanges: published !== content,
-    relationIds: [],
-    relationsChanged: false,
+    hasUnpublishedChanges: published !== content || relationsChanged,
+    relationIds,
+    relationsChanged,
     lastEditedByType: 'human',
     acceptsComments: true,
     secrets: secretsIn(content),
@@ -251,8 +263,25 @@ function draftOf(server: Server): NoteDraft {
 }
 const AT = '2026-12-01T10:00:00+09:00';
 
-const targetText = (target: Pick<NoteDraft, 'visibility' | 'publishedRevision'>) =>
-  `${target.visibility}:${target.publishedRevision}`;
+const targetText = (target: Pick<NoteDraft, 'visibility' | 'publishedRevision' | 'relationIds'>) =>
+  `${target.visibility}:${target.publishedRevision}:${target.relationIds}`;
+
+/** 下書きに content を書いて、版を進める。relations を渡さなければ、付いている関係はそのまま */
+const written = (
+  server: Server,
+  content: Content,
+  relations = server.relations.at(-1) ?? [],
+): Server => ({
+  ...server,
+  drafts: [...server.drafts, content],
+  relations: [...server.relations, relations],
+});
+/** いまの下書きを公開する */
+const publishedNow = (server: Server): Server => ({
+  ...server,
+  publications: [...server.publications, server.drafts.at(-1) as Content],
+  publishedRelations: [...server.publishedRelations, server.relations.at(-1) ?? []],
+});
 
 const failed = (unknown: boolean): AutosaveEvent => ({ type: 'failed', message: '失敗', unknown });
 /** 422 IDEMPOTENCY_KEY_REUSED */
@@ -269,7 +298,7 @@ function receive(server: Server, request: Write): { server: Server; answer: Auto
       const type = server.drafts.at(-1) === sent ? 'created' : 'conflicted';
       return { server, answer: { type, current: draftOf(server) } };
     }
-    const next = { ...server, drafts: [nameOf(request.draft)] };
+    const next = written(server, nameOf(request.draft));
     return { server: next, answer: { type: 'created', current: draftOf(next) } };
   }
   const current = draftOf(server);
@@ -278,20 +307,29 @@ function receive(server: Server, request: Write): { server: Server; answer: Auto
     return { server, answer: { type: 'conflicted', current } };
   }
   if (request.kind === 'update') {
-    const next = { ...server, drafts: [...server.drafts, nameOf(request.draft)] };
+    const next = written(server, nameOf(request.draft));
+    return { server: next, answer: { type: 'saved', current: draftOf(next) } };
+  }
+  if (request.kind === 'changeRelations') {
+    // 関係だけを変え、版を進める。もうない関係を外しても成功する（packages/core/src/usecases/relations.ts の changeRelations）
+    const { remove } = request.changes;
+    const next = written(
+      server,
+      nameOf(current),
+      current.relationIds.filter((id) => !remove?.includes(id)),
+    );
     return { server: next, answer: { type: 'saved', current: draftOf(next) } };
   }
   if (targetText(request.target) !== targetText(current)) {
     return { server, answer: { type: 'targetChanged', current } };
   }
-  const content = nameOf(current);
-  if (server.publications.at(-1) === content) {
+  if (!current.hasUnpublishedChanges) {
     return { server, answer: { type: 'published', note: refOf(current) } };
   }
   if (current.secrets.findings.length > 0 && request.confirmSecrets !== true) {
     return { server, answer: { type: 'secretsFound', secrets: current.secrets } };
   }
-  const next = { ...server, publications: [...server.publications, content] };
+  const next = publishedNow(server);
   return { server: next, answer: { type: 'published', note: refOf(draftOf(next)) } };
 }
 
@@ -332,7 +370,7 @@ function happen(
     // 同じ人のほかの画面も、ほかの人が編集している間は書けない
     if (server.otherEditing && !others) return null;
     return change({
-      drafts: [...server.drafts, quoted],
+      ...written(server, quoted),
       otherEditing: others,
       generation: others && !server.otherEditing ? server.generation + 1 : server.generation,
       othersWrote: true,
@@ -366,9 +404,15 @@ function happen(
     case 'サーバーが保存か公開を断る':
       return write && write.answer === null ? only(failed(false), { write: null }) : null;
     case 'ほかの画面が公開する':
-      return exists && !server.otherEditing && server.publications.at(-1) !== server.drafts.at(-1)
-        ? change({ publications: [...server.publications, server.drafts.at(-1) as Content] })
+      return exists && !server.otherEditing && draftOf(server).hasUnpublishedChanges
+        ? change(publishedNow(server))
         : null;
+    case '付いている関係を外す': {
+      const id = screen.target.relationIds[0];
+      return id !== undefined && canChangeRelations(screen)
+        ? only({ type: 'changeRelations', changes: { remove: [id] } })
+        : null;
+    }
     case 'ほかの画面が公開範囲を変える':
       return exists
         ? change({ visibility: server.visibility === 'public' ? 'private' : 'public' })
@@ -645,6 +689,13 @@ function advance(
       asksBeforeLeaving: confirmLeave(screen, NO_ATTACHMENTS),
       storedAtVersion:
         screen.note.id === null ? null : (server.drafts[screen.note.version] ?? null),
+      relationsAnswered:
+        move === '保存か公開の応答が返る' && world.write?.request.kind === 'changeRelations',
+      relationsTrue:
+        screen.note.id === null
+          ? null
+          : `${server.relations[screen.note.version]}` === `${screen.note.relationIds}` &&
+            `${screen.note.relationIds}` === `${screen.target.relationIds}`,
       sent,
       keyReused:
         event === FORK_KEY_REUSED ||
@@ -660,7 +711,9 @@ function advance(
 function open(opening: Scope['opening']): World {
   const server: Server = {
     drafts: opening === '新しいノート' ? [] : ['元'],
+    relations: opening === '新しいノート' ? [] : [opening === '関係の付いたノート' ? ['r1'] : []],
     publications: [],
+    publishedRelations: [],
     visibility: 'public',
     othersWrote: false,
     otherEditing: false,

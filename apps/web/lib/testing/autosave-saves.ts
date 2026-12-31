@@ -1,4 +1,5 @@
 import type { AutosaveEvent } from '../autosave';
+import { initialAutosave, targetOf } from '../autosave';
 import { draft, note, type Scenario, start } from './autosave-scenario';
 
 const first = draft('甲');
@@ -15,10 +16,10 @@ const refused = {
   message: '要ログイン',
   loginRequired: true,
 } as const;
-const publish: AutosaveEvent = {
+const publish = {
   type: 'publish',
   confirmed: { draft: start.draft, target: start.target, audience: start.target },
-};
+} as const satisfies AutosaveEvent;
 const saving = [edit, save];
 const update = { kind: 'update', draft: next } as const;
 const unknown = { kind: 'unknown', checking: true, sent: start.draft } as const;
@@ -28,7 +29,75 @@ function sequence(name: string, events: AutosaveEvent[], expected: Scenario['exp
   return { name, initial: start, events, expected };
 }
 
+/** 関係を 2 つ付けたノート */
+const related = (version: number, relationIds: string[]) => ({
+  ...note(version, '元'),
+  relationIds,
+  relationsChanged: true,
+});
+const both = related(1, ['r1', 'r2']);
+const removed: AutosaveEvent = { type: 'changeRelations', changes: { remove: ['r1'] } };
+const removing = { kind: 'saving', sent: start.draft, flush: false } as const;
+const relations = (
+  name: string,
+  events: AutosaveEvent[],
+  expected: Scenario['expected'],
+): Scenario => ({
+  name,
+  initial: initialAutosave(both),
+  events,
+  expected,
+});
+
 export const saves: Scenario[] = [
+  relations('関係の変更は、保存した版に付けて、保存と同じ枠で送る', [removed], {
+    state: { status: removing },
+    save: {
+      kind: 'changeRelations',
+      id: 'n1',
+      version: 1,
+      changes: { remove: ['r1'] },
+      draft: start.draft,
+    },
+    label: 'saving',
+  }),
+  relations(
+    '外した関係は、公開の確認にも出さない',
+    [removed, { type: 'saved', current: related(2, ['r2']) }],
+    {
+      state: { note: { version: 2, relationIds: ['r2'] }, target: { relationIds: ['r2'] } },
+      label: 'saved',
+    },
+  ),
+  relations(
+    '関係の変更を送る間の入力は、新しい版に保存する',
+    [removed, append, save, { type: 'saved', current: related(2, ['r2']) }],
+    { save: { kind: 'update', version: 2, draft: next } },
+  ),
+  relations(
+    '応答を失った関係の変更が届いていれば、入力を続けて保存する',
+    [removed, lost, append, save, { type: 'conflicted', current: related(2, ['r2']) }],
+    { state: { target: { relationIds: ['r2'] } }, save: { ...update, version: 2 } },
+  ),
+  ...(
+    [
+      ['入力を保存していない', [edit]],
+      ['保存を送っている', saving],
+      [
+        '公開を送っている',
+        [
+          {
+            ...publish,
+            confirmed: { ...publish.confirmed, target: targetOf(both), audience: targetOf(both) },
+          },
+        ],
+      ],
+      ['関係の変更を送っている', [removed]],
+      ['保存できたか分からない', [removed, lost]],
+    ] satisfies [string, AutosaveEvent[]][]
+  ).map(([name, events]) =>
+    relations(`${name}間は、関係の変更を送らない`, [...events, removed], { save: null }),
+  ),
   sequence('入力だけなら離れる前に確認する', [edit], { label: 'unsaved', confirmLeave: true }),
   sequence('未入力で離れるときは確認しない', [], { label: 'saved', confirmLeave: false }),
   ...[

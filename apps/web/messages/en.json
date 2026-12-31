@@ -1721,6 +1721,21 @@
       "unseen": "Readers won't see this even after you publish, because the supporting text can't be confirmed"
     }
   },
+  "Relations": {
+    "open": "Relations to other notes ({count})",
+    "title": "Relations to other notes",
+    "loading": "Loading…",
+    "failed": "Couldn't load the relations to other notes.",
+    "retry": "Try again",
+    "none": "No relations",
+    "remove": "Remove: {relation}",
+    "removeShort": "Remove",
+    "here": "From this note",
+    "other": "From the other note",
+    "evidence": "“{evidence}”",
+    "lost": "This text is no longer in the note, so readers won't see this relation even after you publish.",
+    "close": "Close"
+  },
   "BodyEditor": {
     "attachmentHint": "Some attachments have the same name and displayed size. Add “original” or “revised” to the link text inside [ ] so readers can tell them apart.",
     "beingEdited": "Couldn't apply this to the body because someone else is editing. Keep this open, wait until they finish, then try again.",

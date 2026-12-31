@@ -116,6 +116,8 @@ export type LinkPreview = InferSchemaOutput<typeof linkPreview>;
 export type NoteConnections = InferSchemaOutput<typeof noteConnections>;
 export type NoteDraft = InferSchemaOutput<typeof noteDraft>;
 export type DraftRelation = InferSchemaOutput<typeof draftRelation>;
+/** 下書きに付ける関係（add）と、外す関係の id（remove） */
+export type RelationChanges = Parameters<ApiClient['notes']['changeDraftRelations']>[0]['body'];
 export type DraftItem = InferSchemaOutput<typeof draftItem>;
 export type OwnNote = InferSchemaOutput<typeof ownNote>;
 export type LikeState = InferSchemaOutput<typeof likeState>;

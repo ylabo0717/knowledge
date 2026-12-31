@@ -49,7 +49,13 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     why: 'プレビューは保存しない',
   },
   'app/notes/note-editor.tsx': {
-    writes: ['notes.create', 'notes.publish', 'notes.takeOver', 'notes.update'],
+    writes: [
+      'notes.changeDraftRelations',
+      'notes.create',
+      'notes.publish',
+      'notes.takeOver',
+      'notes.update',
+    ],
     why: '下書きは人に見えない。公開（公開範囲と読める人も一緒に変える）は publish-dialog、引き継ぎは being-edited が確かめる',
   },
   'app/notification-bell.tsx': {
@@ -109,7 +115,7 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     why: '読んだ記録だけを送る',
   },
   'lib/save-events.ts': {
-    writes: ['notes.create', 'notes.publish', 'notes.update'],
+    writes: ['notes.changeDraftRelations', 'notes.create', 'notes.publish', 'notes.update'],
     why: 'note-editor.tsx の保存と公開を送る',
   },
   'lib/send-follow.ts': {

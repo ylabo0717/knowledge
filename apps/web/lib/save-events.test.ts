@@ -2,7 +2,7 @@ import { ORPCError, safe } from '@orpc/client';
 import { describe, expect, it } from 'vitest';
 import { jaErrorText, wordsIn } from '../i18n/testing';
 import type { NoteDraft } from './api';
-import { createdEvent, refusedEvent, updatedEvent } from './save-events';
+import { createdEvent, refusedEvent, relationsChangedEvent, updatedEvent } from './save-events';
 
 const draft: NoteDraft = {
   trashScope: 'a'.repeat(64),
@@ -102,6 +102,23 @@ describe('自動保存の結果（updatedEvent）', () => {
       since: null,
       current: draft,
     });
+  });
+});
+
+describe('付いている関係の変更の結果（relationsChangedEvent）', () => {
+  const changed = (result: never) =>
+    relationsChangedEvent(result, '保存してある本文', wordsIn('Editor'), jaErrorText);
+  it('成功なら、応答にない本文を、送ったときに保存してあったものにして渡す', async () => {
+    const { markdown: _, ...answer } = { ...draft, version: 2, relationIds: ['r2'] };
+    expect(changed(await settled(Promise.resolve(answer)))).toEqual({
+      type: 'saved',
+      current: { ...answer, markdown: '保存してある本文' },
+    });
+  });
+
+  it('ほかで書かれていれば返ったいまの下書きを渡し、届いたか分からなければ失敗にする', () => {
+    expect(changed(conflict)).toEqual({ type: 'conflicted', current: draft });
+    expect(changed(lost)).toMatchObject({ type: 'failed', unknown: true });
   });
 });
 

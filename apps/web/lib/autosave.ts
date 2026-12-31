@@ -1,6 +1,6 @@
 import { DEFAULT_VISIBILITY, uniqueTagNames, withLf } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
-import type { NoteDraft, SecretScan } from './api';
+import type { NoteDraft, RelationChanges, SecretScan } from './api';
 import {
   type Audience,
   applyAudience,
@@ -192,6 +192,14 @@ export type SaveRequest =
   /** key は Idempotency-Key */
   | { kind: 'create'; key: string; draft: Draft }
   | { kind: 'update'; id: string; version: number; draft: Draft }
+  /** 下書きに付いている関係だけを変える。draft は、そのバージョン番号で保存してある内容（変えない） */
+  | {
+      kind: 'changeRelations';
+      id: string;
+      version: number;
+      changes: RelationChanges;
+      draft: Draft;
+    }
   /**
    * audience は、公開と同時に変える公開範囲と読める人（変えるときだけ）。confirmSecrets は、秘密情報らしいものを
    * 本人が確かめたときだけ付ける。clearOutdated は、公開と同時に「情報が古い」の知らせをやめるときだけ付ける
@@ -354,6 +362,8 @@ export type AutosaveEvent =
   /** 作成の応答。current は作ったノートのいまの下書き（送り直しなら、先に作ったノートのいまの下書き） */
   | { type: 'created'; current: NoteDraft }
   | { type: 'saved'; current: NoteDraft }
+  /** 付いている関係を変える。変えられるとき（canChangeRelations）だけ送る */
+  | { type: 'changeRelations'; changes: RelationChanges }
   /**
    * 公開の確認の確定。confirmed は本人が確かめた内容。confirmSecrets は、確認に出した秘密情報の警告を確かめたうえで押した
    */
@@ -833,6 +843,21 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       return transition(state, { type: 'saveNow' });
     case 'saveNow':
       return status.kind === 'idle' || status.kind === 'error' ? startSave(state) : stay(state);
+    case 'changeRelations': {
+      const { note, saved } = state;
+      if (note.id === null || !canChangeRelations(state)) return stay(state);
+      // 関係も下書きのバージョン番号を進めるので、保存と同じ枠で送る。別に送ると、次の保存がほかの画面での更新との食い違いになる
+      return {
+        state: { ...state, status: { kind: 'saving', sent: saved, flush: false } },
+        save: {
+          kind: 'changeRelations',
+          id: note.id,
+          version: note.version,
+          changes: event.changes,
+          draft: saved,
+        },
+      };
+    }
     case 'created': {
       if (status.kind !== 'saving' || state.note.id !== null) return stay(state);
       const { current } = event;
@@ -1198,6 +1223,12 @@ export function forkKeepsDraft(state: AutosaveState): boolean {
     ? same(status.fork.draft, state.draft)
     : false;
 }
+
+/**
+ * 付いている関係を変えられるか。根拠の文は保存した下書きと照らすので、保存していない入力があるか、ほかの要求を送っている間は変えられない
+ */
+export const canChangeRelations = (state: AutosaveState): boolean =>
+  state.note.id !== null && state.status.kind === 'idle' && !unsaved(state);
 
 /** 入力が止まるのを待っている（このあいだ画面はタイマーを動かす） */
 export function waitingToSave(state: AutosaveState): boolean {

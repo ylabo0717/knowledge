@@ -19,6 +19,8 @@ const LAWS: Record<string, (fact: Fact) => boolean> = {
     (label !== 'saved' && asksBeforeLeaving) ||
     storedAtVersion === after ||
     (label === null && storedAtVersion === null && after === '空'),
+  // 「保存済み」と出すなら、付いているとする関係も、画面が指すバージョンのとおり
+  付いている関係は本当: ({ label, relationsTrue }) => label !== 'saved' || relationsTrue !== false,
   // ほかで書かれていないのに、自分の保存と食い違ったとして止めない
   食い違いは本当: ({ label, othersWrote }) => othersWrote || label !== 'stopped',
   見ていない内容を上書きしない: ({ sent }) => sent?.baseSeen !== false,
@@ -201,6 +203,22 @@ const SCOPES: Scope[] = [
     depth: 9,
   },
   {
+    name: '付いている関係を外しながら書く',
+    opening: '関係の付いたノート',
+    moves: [
+      '「元」と書く',
+      '「甲」と書く',
+      ...NETWORK,
+      'アプリを切り替える',
+      '付いている関係を外す',
+      'ほかの画面が「丁」と保存する',
+      'ほかの画面が公開する',
+      '公開の確認を開く',
+      '公開を確定する',
+    ],
+    depth: 8,
+  },
+  {
     name: 'ほかの人と交代で書く',
     opening: '既存のノート',
     moves: [
@@ -248,6 +266,7 @@ const REACH: Record<string, (fact: Fact) => boolean> = {
   公開できた: ({ announced, move }) => announced !== null && move === '保存か公開の応答が返る',
   結果を失った公開が届いていた: ({ announced, move }) =>
     announced !== null && move === '公開中の版の確認が返る',
+  関係を外せた: ({ relationsAnswered, label }) => relationsAnswered && label === 'saved',
   秘密情報を確かめて公開した: ({ sent }) => sent?.confirmsSecrets === true,
   変わった公開先を確かめ直して公開した: ({ sent }) => sent?.target?.startsWith('private:') === true,
   新たな編集を引き継がずに止まった: ({ canRetryTakeOver }) => canRetryTakeOver !== null,
@@ -387,6 +406,27 @@ oracleProperty({
           event.type === 'takeOverFailed' ? { type: event.type, message: event.message } : event,
         ),
       ),
+    },
+    {
+      name: '関係を外した応答を受けても、付いたままにする',
+      law: '付いている関係は本当',
+      history: { enumerated: '付いている関係を外しながら書く' },
+      driver: broken((state, event) => {
+        const next = transition(state, event);
+        const { relationIds } = state.target;
+        return event.type === 'saved'
+          ? { ...next, state: { ...next.state, target: { ...next.state.target, relationIds } } }
+          : next;
+      }),
+    },
+    {
+      name: '応答を失った関係の変更を忘れる',
+      law: '食い違いは本当',
+      history: { enumerated: '付いている関係を外しながら書く' },
+      driver: broken((state, event) => {
+        const next = transition(state, event);
+        return { ...next, state: { ...next.state, updatesInDoubt: [] } };
+      }),
     },
     {
       name: '引き継いだら、食い違いを見せずに上書きする',

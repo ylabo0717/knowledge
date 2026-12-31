@@ -91,7 +91,7 @@ import { FailureMessage } from '../failure-message';
 import { actions, aiBadge, alert, hint, linkButton, plainChip, tagList, textLink } from '../styles';
 import { PublishCheckUsage } from '../usage-recorders';
 import { type CommentsSetting, CommentsSwitch, useCommentsSetting } from './comments-setting';
-import { DraftRelations } from './draft-relations';
+import { DraftRelations, isUnseen } from './draft-relations';
 import { LostPeople } from './lost-people';
 import { PeoplePicker } from './people-picker';
 import { RestrictedAudience } from './restricted-audience';
@@ -466,7 +466,12 @@ function Confirming({
     state.note.id,
     shown,
   );
-  const relations = useDraftRelations(note, target);
+  const relations = useDraftRelations(
+    note,
+    target.relationsChanged || target.relationIds.length > 0 ? target.relationIds : null,
+  );
+  // 関係を変えていなければ、本文か相手が変わって読者に見えなくなるものだけを知らせる。知らせられなくても、公開は止めない
+  const unseen = relations?.kind === 'ready' ? relations.value.filter(isUnseen) : [];
   // 受け付けるかの切り替えが届く前に公開すると、受け付けないつもりのノートに書かれうるので、送り終えるまで待つ
   const confirmable =
     canPublish(state, attachments) &&
@@ -474,7 +479,9 @@ function Confirming({
     outdated === null &&
     ready &&
     check.kind === 'ready' &&
-    (relations === undefined || relations.kind === 'ready') &&
+    (relations === undefined ||
+      relations.kind === 'ready' ||
+      (relations.kind === 'failed' && !target.relationsChanged)) &&
     !busy &&
     !comments.sending;
 
@@ -588,7 +595,7 @@ function Confirming({
         ) : (
           <Changes base={base} draft={session.draft} target={target} />
         )}
-        {relations && (
+        {relations && (target.relationsChanged || unseen.length > 0) && (
           <section aria-label={t('relations.label')} className="grid gap-2">
             <p className={`m-0 ${sectionName}`}>{t('relations.label')}</p>
             {relations.kind === 'pending' && (
@@ -602,7 +609,9 @@ function Confirming({
                 <Button onClick={relations.retry}>{t('relations.retry')}</Button>
               </div>
             )}
-            {relations.kind === 'ready' && <DraftRelations relations={relations.value} />}
+            {relations.kind === 'ready' && (
+              <DraftRelations relations={target.relationsChanged ? relations.value : unseen} />
+            )}
           </section>
         )}
         {note === null && <p className={`m-0 ${hint}`}>{t('saving')}</p>}
@@ -746,22 +755,22 @@ function useCheck<T>(
 }
 
 /**
- * 公開すると変わる関係。だれかが（自分の AI エージェントが）下書きに付けた関係を、見ないまま公開しないよう、読めるまで確定させない。
- * 変わらなければ undefined。確かめた公開先（target）の関係が変われば読み直す。根拠の文が下書きにあるかも出すので、下書きを保存したときも読み直す
+ * 下書きに付いている関係（relationIds）の中身。読まなくてよければ relationIds に null を渡す。だれかが（自分の AI エージェントが）
+ * 下書きに付けた関係を、見ないまま公開しないよう、付いている関係が変われば読み直す。根拠の文が下書きにあるかも出すので、下書きを保存したときも読み直す
  */
-function useDraftRelations(
+export function useDraftRelations(
   note: { id: string; version: number } | null,
-  { relationIds, relationsChanged }: PublishTarget,
+  relationIds: readonly string[] | null,
 ): Check<DraftRelation[]> | undefined {
   const id = note?.id;
-  const ids = relationIds.join();
+  const ids = relationIds?.join();
   // biome-ignore lint/correctness/useExhaustiveDependencies: 付いている関係（ids）か、保存した下書き（version）が変わったら読み直す
   const read = useMemo(
     () =>
-      id === undefined || !relationsChanged
+      id === undefined || ids === undefined
         ? null
         : async () => ({ value: (await browserApi.notes.getDraftRelations({ id })).relations }),
-    [id, relationsChanged, ids, note?.version],
+    [id, ids, note?.version],
   );
   return useCheck(read);
 }
