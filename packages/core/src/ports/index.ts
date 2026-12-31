@@ -148,8 +148,15 @@ export interface ApiTokenRepository {
    * トークンが失効・期限切れでも返す（使えるかは中核が決める）
    */
   findByUploadSecret(secret: string, now: Date): Promise<ApiToken | null>;
-  /** 期限が now 以前のアップロード用の秘密の値を消し、消した数を返す */
-  deleteExpiredUploadSecrets(now: Date): Promise<number>;
+  /** tokenId のトークンの持ち主として path のファイルを読むためだけの秘密の値を作って返す。アップロード用・トークンの値としては使えない */
+  createDownloadSecret(tokenId: string, path: string, expiresAt: Date): Promise<string>;
+  /** ダウンロード用の秘密の値で、発行に使ったトークンと、読めるパスを探す。null になる場合は findByUploadSecret と同じ */
+  findByDownloadSecret(
+    secret: string,
+    now: Date,
+  ): Promise<{ token: ApiToken; path: string } | null>;
+  /** 期限が now 以前の一時 URL（アップロード用とダウンロード用）の秘密の値を消し、消した数を返す */
+  deleteExpiredUrlSecrets(now: Date): Promise<number>;
 }
 
 /* ---------- ログイン ---------- */
@@ -346,6 +353,8 @@ export interface UserProfileChanges {
   notificationMails?: { [K in MailKind]?: NotificationMails[K] | undefined };
   /** 3 つともまとめて書き換える。savedAt は、最近の興味が変わったときに interestsUpdatedAt にする日時 */
   introduction?: Omit<Introduction, 'interestsUpdatedAt'> & { savedAt: Date };
+  /** 選び直す前の並び。表示から消えたものも含む保存先の値と違えば、何も書かずに null を返す */
+  basePickedNoteIds?: string[];
   pickedNoteIds?: string[];
   siteGuideSeen?: boolean;
 }
@@ -497,7 +506,7 @@ export interface UserRepository {
   ): Promise<User | null | 'actor_not_admin'>;
   /**
    * ユーザーの画面のセッションと、ログインのコードとリンクをすべて消し、API トークンをすべて audit の時刻に失効させて、ユーザーを返す
-   * （アップロード用の一時 URL は、発行に使ったトークンと一緒に使えなくなる）。あとから紐付けた SSO の ID も外す。他人が紐付けたものが残ると、
+   * （一時 URL は、発行に使ったトークンと一緒に使えなくなる）。あとから紐付けた SSO の ID も外す。他人が紐付けたものが残ると、
    * その人は失効のあとも入れてしまう。ユーザーを作った紐付けは残す（外すと、メールの設定がない構成で、本人も入れなくなる）。
    * accessGeneration を 1 増やし、途中のログインも終わらせない。最終ログインは変えない。
    * ユーザーの状態は変えない。見つからなければ何もせず null。

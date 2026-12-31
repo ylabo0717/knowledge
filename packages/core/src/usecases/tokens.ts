@@ -1,5 +1,6 @@
 import type { SessionViewer, TokenViewer, Viewer } from '../domain/note.js';
 import {
+  type ApiToken,
   type ApiTokenSummary,
   effectiveScopes,
   hasScope,
@@ -33,39 +34,73 @@ export async function authenticateToken(
   };
 }
 
-/** アップロード用の一時 URL を使える時間。画像を何枚か続けて送れる長さにする */
-const UPLOAD_URL_TTL_MS = 10 * 60 * 1000;
+/** 一時 URL を使える時間。画像を何枚か続けて送るか、大きなファイルを受け取り始められる長さにする */
+const TEMPORARY_URL_TTL_MS = 10 * 60 * 1000;
+
+/** viewer のトークンで発行する一時 URL の期限。トークンの期限が切れると URL も使えなくなるので、トークンの期限より後にしない */
+async function temporaryUrlExpiry(
+  deps: { tokens: Pick<ApiTokenRepository, 'listActive'>; clock: Clock },
+  viewer: TokenViewer,
+): Promise<Date> {
+  const tokens = await deps.tokens.listActive(viewer.userId);
+  const tokenExpiresAt = tokens.find(({ id }) => id === viewer.tokenId)?.expiresAt;
+  const latest = new Date(deps.clock.now().getTime() + TEMPORARY_URL_TTL_MS);
+  return tokenExpiresAt && tokenExpiresAt < latest ? tokenExpiresAt : latest;
+}
+
+/** 一時 URL を開いた人。発行に使ったトークンが、いまは使えないか（失効・期限切れ・持ち主が無効）、scope を持たなければ null */
+function temporaryUrlViewer(token: ApiToken, now: Date, scope: TokenScope): TokenViewer | null {
+  if (!isUsable(token, now)) return null;
+  const scopes = effectiveScopes(token);
+  if (!hasScope(scopes, scope)) return null;
+  return { kind: 'token', userId: token.user.id, tokenId: token.id, scopes };
+}
 
 /**
  * viewer のトークンの持ち主としてファイルをアップロードするためだけの、一時的な秘密の値を発行する。
- * MCP でつないだ AI は、つなぐのに使っているトークンの値を知らないので、代わりにこの値を入れた URL へファイルを送る。
- * トークンの期限が切れると値も使えなくなるので、期限はトークンの期限より後にしない
+ * MCP でつないだ AI は、つなぐのに使っているトークンの値を知らないので、代わりにこの値を入れた URL へファイルを送る
  */
 export async function issueUploadSecret(
   deps: { tokens: Pick<ApiTokenRepository, 'createUploadSecret' | 'listActive'>; clock: Clock },
   viewer: TokenViewer,
 ): Promise<{ secret: string; expiresAt: Date }> {
-  const tokens = await deps.tokens.listActive(viewer.userId);
-  const tokenExpiresAt = tokens.find(({ id }) => id === viewer.tokenId)?.expiresAt;
-  const latest = new Date(deps.clock.now().getTime() + UPLOAD_URL_TTL_MS);
-  const expiresAt = tokenExpiresAt && tokenExpiresAt < latest ? tokenExpiresAt : latest;
+  const expiresAt = await temporaryUrlExpiry(deps, viewer);
   return { secret: await deps.tokens.createUploadSecret(viewer.tokenId, expiresAt), expiresAt };
 }
 
-/**
- * アップロード用の秘密の値を確かめ、発行に使ったトークンの Viewer を返す。
- * 値の期限が切れたか、トークンがいまは下書きを書けなければ（失効・期限切れ・持ち主が無効）null
- */
+/** アップロード用の秘密の値を確かめ、発行に使ったトークンの Viewer を返す。値の期限が切れたか、いまは下書きを書けなければ null */
 export async function authenticateUploadSecret(
   deps: { tokens: Pick<ApiTokenRepository, 'findByUploadSecret'>; clock: Clock },
   secret: string,
 ): Promise<TokenViewer | null> {
   const now = deps.clock.now();
   const token = await deps.tokens.findByUploadSecret(secret, now);
-  if (token === null || !isUsable(token, now)) return null;
-  const scopes = effectiveScopes(token);
-  if (!hasScope(scopes, 'notes:draft')) return null;
-  return { kind: 'token', userId: token.user.id, tokenId: token.id, scopes };
+  return token && temporaryUrlViewer(token, now, 'notes:draft');
+}
+
+/**
+ * viewer のトークンの持ち主として path のファイル 1 つを読むためだけの、一時的な秘密の値を発行する。
+ * 大きなファイルや全文を AI に読ませずに、手元のファイルとして受け取るのに使う。読めるかは、受け取るときに確かめる
+ */
+export async function issueDownloadSecret(
+  deps: { tokens: Pick<ApiTokenRepository, 'createDownloadSecret' | 'listActive'>; clock: Clock },
+  viewer: TokenViewer,
+  path: string,
+): Promise<{ secret: string; expiresAt: Date }> {
+  const expiresAt = await temporaryUrlExpiry(deps, viewer);
+  const secret = await deps.tokens.createDownloadSecret(viewer.tokenId, path, expiresAt);
+  return { secret, expiresAt };
+}
+
+/** ダウンロード用の秘密の値を確かめ、発行に使ったトークンの Viewer と、読めるパスを返す。値の期限が切れたか、いまは読めなければ null */
+export async function authenticateDownloadSecret(
+  deps: { tokens: Pick<ApiTokenRepository, 'findByDownloadSecret'>; clock: Clock },
+  secret: string,
+): Promise<{ viewer: TokenViewer; path: string } | null> {
+  const now = deps.clock.now();
+  const found = await deps.tokens.findByDownloadSecret(secret, now);
+  const viewer = found && temporaryUrlViewer(found.token, now, 'notes:read');
+  return viewer && { viewer, path: found.path };
 }
 
 /*

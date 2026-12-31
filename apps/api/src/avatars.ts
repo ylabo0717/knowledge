@@ -1,7 +1,6 @@
 import { readAvatar } from '@knowledge/core';
 import { Hono } from 'hono';
-import { getCookie } from 'hono/cookie';
-import { authenticateRequest, SESSION_COOKIE } from './authenticate.js';
+import { routeViewer } from './authenticate.js';
 import type { AppDeps } from './context.js';
 import { cachedTag, REVALIDATE } from './etag.js';
 import { problemResponse, toProblem } from './problem.js';
@@ -14,10 +13,7 @@ import { problemResponse, toProblem } from './problem.js';
  */
 export function avatarsRoute(deps: AppDeps) {
   return new Hono().get('/:userId', async (c) => {
-    const viewer = await authenticateRequest(deps, {
-      authorization: c.req.header('authorization'),
-      session: getCookie(c, SESSION_COOKIE),
-    });
+    const viewer = await routeViewer(deps, c);
     const avatar =
       viewer === null
         ? ({ kind: 'none' } as const)

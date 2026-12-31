@@ -571,6 +571,14 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
       });
       await f.repository.updateProfile(user.id, { editorMode: 'live' });
       expect(await f.repository.findById(user.id)).toMatchObject({ pickedNoteIds: ids });
+      const results = await Promise.all(
+        [ids.slice(0, 1), []].map((pickedNoteIds) =>
+          f.repository.updateProfile(user.id, { pickedNoteIds, basePickedNoteIds: ids }),
+        ),
+      );
+      const saved = results.filter((result) => result !== null);
+      expect(saved).toHaveLength(1);
+      expect(await f.repository.findById(user.id)).toEqual(saved[0]);
       expect(await f.repository.updateProfile(user.id, { pickedNoteIds: [] })).toMatchObject({
         pickedNoteIds: [],
       });
@@ -947,6 +955,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         });
         const token = await createToken(f, userId, session);
         const upload = await f.tokens.createUploadSecret(token.id, expiresAt);
+        const download = await f.tokens.createDownloadSecret(token.id, '/files/f-1/a', expiresAt);
         const { challenge } = await f.loginCodes.issue(email, expiresAt);
         const link = await f.loginCodes.issueLink(email, expiresAt);
         const unrevoked = (found: { revokedAt: Date | null } | null) => found?.revokedAt === null;
@@ -955,13 +964,16 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
             session: (await f.sessions.findBySecret(session)) !== null,
             token: unrevoked(await f.tokens.findBySecret(token.secret)),
             upload: unrevoked(await f.tokens.findByUploadSecret(upload, later)),
+            download: unrevoked(
+              (await f.tokens.findByDownloadSecret(download, later))?.token ?? null,
+            ),
             code: (await f.loginCodes.find(challenge, later)) !== null,
             link: (await f.loginCodes.consumeLink(link, later)) !== null,
           };
           return Object.entries(usable).flatMap(([kind, ok]) => (ok ? [kind] : []));
         };
       };
-      const ALL = ['session', 'token', 'upload', 'code', 'link'];
+      const ALL = ['session', 'token', 'upload', 'download', 'code', 'link'];
 
       it.each([
         ['有効な人', false],
