@@ -52,7 +52,7 @@ async function RevisionList({ params }: { params: Params }) {
       <RereadIfTrashed id={id} />
       <PageHeader
         title={t('title')}
-        back={{ href: notePath, label: displayTitle(title) }}
+        back={{ href: notePath, label: t('backToNote', { title: displayTitle(title) }) }}
         guide={draft && t('guide')}
       />
       {revisions.length === 0 ? (

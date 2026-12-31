@@ -1281,6 +1281,8 @@
     "tagsAdded": "追加したタグ：{tags}",
     "tagsRemoved": "外したタグ：{tags}",
     "title": "変更履歴",
+    "backToNote": "「{title}」に戻る",
+    "backToList": "変更履歴に戻る",
     "guide": "編集を止めてしばらくたつか、公開すると、変更が新しいバージョンとして記録されます。",
     "none": "まだ変更履歴はありません。",
     "number": "バージョン {number}",

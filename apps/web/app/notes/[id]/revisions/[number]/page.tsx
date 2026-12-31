@@ -127,7 +127,7 @@ async function RevisionView({
             <span className="ml-3 font-normal">{displayTitle(revision.title)}</span>
           </>
         }
-        back={{ href: listPath, label: t('title') }}
+        back={{ href: listPath, label: t('backToList') }}
       />
       <RevisionMeta revision={revision} published={number === publishedRevision} closed={closed} />
       {draft && (

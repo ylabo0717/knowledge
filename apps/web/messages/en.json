@@ -1281,6 +1281,8 @@
     "tagsAdded": "Tags added: {tags}",
     "tagsRemoved": "Tags removed: {tags}",
     "title": "Version history",
+    "backToNote": "Back to “{title}”",
+    "backToList": "Back to version history",
     "guide": "Changes are saved as a new version when you publish or stop editing for a while.",
     "none": "No versions yet.",
     "number": "Version {number}",
