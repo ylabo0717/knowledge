@@ -9,6 +9,13 @@ import { buttonClass } from '../components/ui/button';
 export const noteList = 'grid list-none grid-cols-[minmax(0,1fr)] gap-3 p-0';
 
 /**
+ * トップと本の一覧の面（main）。広い画面（xl 以上）では読む画面と同じく --page-width の幅にし、左の列に一覧、右の列（目次と同じ幅）に人気のタグを置く。
+ * 右に置くものがない本の一覧も同じ列に分け、切り替えたときに一覧の位置と幅が動かないようにする
+ */
+export const homeColumns =
+  'xl:grid xl:max-w-(--page-width) xl:grid-cols-[minmax(0,1fr)_calc(var(--toc-column)-1.5rem)] xl:grid-rows-[auto_1fr] xl:gap-x-6';
+
+/**
  * 一覧の 1 件を載せるカード。白い面の中では枠で区切り、一覧の画面（main[data-layout="list"]）の地の上では枠を消して白さで浮かせる。
  * 影は付けない
  */

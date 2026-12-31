@@ -70,8 +70,14 @@ export function wholeTermPattern(term: string): string {
   return `${before}${escapeRegExp(term)}${after}`;
 }
 
-/** エラーコード（ERR_数字）。識別子全体で見つける（ERR_420・XERR_42・ERR_42A の中に ERR_42 を見つけない） */
-const ERROR_CODE = new RegExp(`${NOT_AFTER_IDENTIFIER}ERR_\\d+${NOT_BEFORE_IDENTIFIER}`, 'giu');
+/**
+ * エラーコード（ERR_数字）。識別子全体で見つける（ERR_420・XERR_42・ERR_42A の中に ERR_42 を見つけない）。
+ * 数字は 64 桁まで。検索の索引に 1 つの値として入れるので、索引に入らない長さのもので、ノートごと索引に入らなくなるのを防ぐ
+ */
+const ERROR_CODE = new RegExp(
+  `${NOT_AFTER_IDENTIFIER}ERR_\\d{1,64}${NOT_BEFORE_IDENTIFIER}`,
+  'giu',
+);
 
 /** text にあるエラーコードを、書いたままの文字と位置で、出た順にすべて返す（英字の大小は区別しない） */
 export const errorCodesIn = (text: string): { text: string; at: number }[] =>

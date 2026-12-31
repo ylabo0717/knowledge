@@ -76,6 +76,7 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
         outdated: false,
         aiGenerated: false,
         attachmentIds: [],
+        errorCodes: [],
         ...over,
       };
       await f.documents.upsert(document);

@@ -1,7 +1,7 @@
 import { NOTE_TITLE_MAX_LENGTH } from '@knowledge/contract';
 import { ORPCError } from '@orpc/client';
 import { describe, expect, it } from 'vitest';
-import type { AuthorCount, DraftItem, Note, SearchResult, TagCount } from './api';
+import type { AuthorCount, BookSummary, DraftItem, Note, SearchResult, TagCount } from './api';
 import {
   loadSuggestions,
   matchingTags,
@@ -61,6 +61,7 @@ describe('loadSuggestions', () => {
         },
         drafts: async () => [],
         tags: async () => [tag('csv', 2), tag('csv-a', 1), tag('csv-b', 1)],
+        books: async () => ({ books: [], nextCursor: null }),
         authors: async (q, limit) => {
           asked.push(`authors ${q} ${limit}`);
           return [author('sato-m')];
@@ -82,6 +83,7 @@ describe('loadSuggestions', () => {
       },
       drafts: { kind: 'shown', items: [] },
       tags: { kind: 'shown', items: [tag('csv', 2), tag('csv-a', 1)] },
+      books: { kind: 'shown', items: [], hasMore: false },
       authors: { kind: 'shown', items: [author('sato-m')] },
     });
   });
@@ -96,6 +98,7 @@ describe('loadSuggestions', () => {
         return [draft('n-1'), draft('n-2')];
       },
       tags: async () => [],
+      books: async () => ({ books: [], nextCursor: null }),
       authors: async () => [],
     };
     expect((await loadSuggestions(sources, 'csv', 5)).drafts).toEqual({
@@ -113,6 +116,27 @@ describe('loadSuggestions', () => {
     expect(failed.notes).toMatchObject({ kind: 'shown', items: [note('n-1')] });
   });
 
+  it('本もノートの候補と同じ一致のしかたと件数で探す', async () => {
+    const asked: string[] = [];
+    const sources = {
+      search: async () => page([]),
+      drafts: async () => [],
+      tags: async () => [],
+      authors: async () => [],
+      books: async (q: string, match: string, limit: number) => {
+        asked.push(`${q} ${match} ${limit}`);
+        return { books: [{ id: 'b-1' } as BookSummary], nextCursor: null };
+      },
+    };
+    expect((await loadSuggestions(sources, 'csv', 5)).books).toEqual({
+      kind: 'shown',
+      items: [{ id: 'b-1' }],
+      hasMore: false,
+    });
+    await loadSuggestions(sources, 'a b c d e f g h i', 5);
+    expect(asked).toEqual(['csv partial 5', 'a b c d e f g h i literal 5']);
+  });
+
   it('記事は語ごとに番号の途中にも一致させて探し、すべての語で探せる語の数を超えたら、断られないよう連続一致で探す', async () => {
     const asked: string[] = [];
     const sources = {
@@ -122,6 +146,7 @@ describe('loadSuggestions', () => {
       },
       drafts: async () => [],
       tags: async () => [],
+      books: async () => ({ books: [], nextCursor: null }),
       authors: async () => [],
     };
     await loadSuggestions(sources, 'CSV 匿名化', 5);
@@ -146,6 +171,7 @@ describe('loadSuggestions', () => {
           },
           drafts: async () => [],
           tags: async () => [],
+          books: async () => ({ books: [], nextCursor: null }),
           authors: async () => [],
         },
         typed,
@@ -172,6 +198,7 @@ describe('loadSuggestions', () => {
             : page([note('X'), note('Y1')], true, ['ERR_42']),
         drafts: async () => [],
         tags: async () => [],
+        books: async () => ({ books: [], nextCursor: null }),
         authors: async () => [],
       },
       'ERR_42',
@@ -201,6 +228,7 @@ describe('loadSuggestions', () => {
         },
         drafts: async () => [],
         tags: async () => [],
+        books: async () => ({ books: [], nextCursor: null }),
         authors: async () => [],
       },
       typed,
@@ -219,6 +247,7 @@ describe('loadSuggestions', () => {
         },
         drafts: async () => [],
         tags: async () => [],
+        books: async () => ({ books: [], nextCursor: null }),
         authors: async () => [],
       },
       'ERR_42',
@@ -237,6 +266,7 @@ describe('loadSuggestions', () => {
         tags: async () => {
           throw new Error('落ちた');
         },
+        books: async () => ({ books: [], nextCursor: null }),
         authors: async () => [author('sato-m')],
       },
       'sato',
@@ -246,6 +276,7 @@ describe('loadSuggestions', () => {
       q: 'sato',
       notes: { kind: 'failed' },
       drafts: { kind: 'shown', items: [] },
+      books: { kind: 'shown', items: [], hasMore: false },
       tags: { kind: 'failed' },
       authors: { kind: 'shown', items: [author('sato-m')] },
     });
@@ -310,6 +341,7 @@ function deferredLoads() {
       highlights: [],
     },
     drafts: { kind: 'shown', items: [] },
+    books: { kind: 'shown', items: [], hasMore: false },
     tags: { kind: 'shown', items: [] },
     authors: { kind: 'shown', items: [] },
   });
@@ -468,6 +500,7 @@ describe('newNoteTitle（「…」を書くの題）', () => {
       highlights: [],
     },
     drafts: { kind: 'shown', items: [] },
+    books: { kind: 'shown', items: [], hasMore: false },
     tags: { kind: 'shown', items: [] },
     authors: { kind: 'shown', items: [] },
     ...over,

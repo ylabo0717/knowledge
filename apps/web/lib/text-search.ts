@@ -2,7 +2,7 @@ import { type TextMatch, textMatch } from '@knowledge/contract';
 import type { SearchQuery } from './note-display';
 
 /**
- * 自分のノートと本の一覧の検索欄で探すときの一致のしかた。一覧を絞る欄で、一致がないときに探し直す提案を出さないので、
+ * 自分のノートの検索欄と、言葉で絞った本の一覧で探すときの一致のしかた。どちらも、一致がないときに探し直す提案を出さないので、
  * 番号を途中まで入れても見つかるようにする
  */
 export const DEFAULT_TEXT_MATCH = 'partial' satisfies TextMatch;

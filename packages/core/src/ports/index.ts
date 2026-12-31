@@ -1455,6 +1455,8 @@ export interface SearchDocument {
    * target が withAttachments の検索で、この添付ファイルの名前・文字でも探す。ほかの人がアップロードしたファイル（再利用）は入れない
    */
   attachmentIds: string[];
+  /** 題か、本文の読む画面に出るところにあるエラーコードの鍵（errorCodeKeysIn）。つながりの、同じコードのあるノートを引くのに使う */
+  errorCodes: string[];
 }
 
 /**
@@ -1532,6 +1534,25 @@ export interface SearchPage {
   next: SearchCursor | null;
 }
 
+export interface ErrorCodeQuery {
+  /** エラーコードの鍵（codeKey） */
+  code: string;
+  /** この人の一覧に並ぶノートだけを返す（isListedFor） */
+  readableBy: string;
+  /** 返さないノートの ID */
+  excluding: string[];
+  /** この位置より後ろから返す。省けば先頭から */
+  after?: SearchCursor | undefined;
+  limit: number;
+}
+
+export interface ErrorCodePage {
+  /** revision は索引に入れた公開中の版の番号 */
+  hits: { noteId: string; revision: number }[];
+  /** 続きがあれば、このページの最後のノートの位置。なければ null */
+  next: SearchCursor | null;
+}
+
 /** 全文検索の索引。消してもノートから作り直せる */
 export interface SearchIndex {
   /** ノートの内容で索引を書き換える（なければ足す） */
@@ -1547,6 +1568,8 @@ export interface SearchIndex {
   removeAttachment(attachmentId: string): Promise<void>;
   /** 絞り込んだノートを、検索の並び（SearchSort）で limit 件まで返す */
   search(query: SearchQuery): Promise<SearchPage>;
+  /** エラーコードを errorCodes に持つノートを、コードを題に含むものが先の relevance の並びで limit 件まで返す。本文は読まない */
+  findByErrorCode(query: ErrorCodeQuery): Promise<ErrorCodePage>;
 }
 
 /* ---------- 意味検索 ---------- */

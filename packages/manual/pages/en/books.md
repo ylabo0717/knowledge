@@ -36,7 +36,7 @@ Select **Added** to remove the note from that book. Adding it again puts it at t
 
 ## Read a book
 
-Open the book and choose a note from the table of contents. Select **Next note** at the end of each note to continue reading in order.
+Select **Books** in the menu, open a book, and choose a note from the table of contents. If you know which book you want, select **Search** at the top of the page and enter words from its title or description to open it from the suggestions. Select **Next note** at the end of each note to continue reading in order.
 
 The links to the previous and next notes show the note number and section heading, if any. The book lists updates to its details and table of contents separately from updates to individual notes.
 

@@ -91,7 +91,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                     {t('myNotes')}
                   </Link>
                 </div>
-                {/* 記事・タグ・人を探して直接開く。広い画面では入力欄に見えるボタンを名前の隣に広げ、狭い画面では虫眼鏡にする。Ctrl+K・Command+K でも開く */}
+                {/* 記事・本・タグ・人を探して直接開く。広い画面では入力欄に見えるボタンを名前の隣に広げ、狭い画面では虫眼鏡にする。Ctrl+K・Command+K でも開く */}
                 <HeaderSearch />
                 {/* 自分のノートへの反応に、どの画面からでも気づけるようにする */}
                 <NotificationBell />
