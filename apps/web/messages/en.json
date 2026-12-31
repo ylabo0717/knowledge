@@ -2454,7 +2454,7 @@
         "tokens": {
           "create": "The new token's value appears only on this page. It isn't shared with the requester.",
           "list": "Token names, permissions, expiration dates, and last-used times will be shared with the requester. Token values won't be.",
-          "revert": "The drafts below go back to what they were before the token wrote to them, and notes the token created move to the trash. You can undo both later.",
+          "revert": "Drafts the token updated go back to what they were before, and notes the token created move to the trash. You can undo both later.",
           "revoke": "AI agents and scripts that use this token lose access immediately. You can't undo this.",
           "writes": "Note titles and opening lines will be shared with the requester."
         }

@@ -334,7 +334,7 @@ export function operationRequestsRouter(
         const valid = validInput(operation, viewer, input);
         if (valid === null) {
           throw errors.FORBIDDEN({
-            message: '依頼するトークンにない権限のトークンは、発行を依頼できません。',
+            message: '依頼元のトークンにない権限は、発行するトークンに付けられません。',
           });
         }
         return toOutput(
