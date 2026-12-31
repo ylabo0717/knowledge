@@ -613,7 +613,7 @@ describe('利用の統計', () => {
       tags: { total: 1, items: [{ tag: 'expense', reads: 4, writers: 1 }] },
       notes: { total: 1, items: [{ title: '経費の締め日', reads: 4, characters: 900 }] },
     });
-    // 記録は 2026-10-05 からなので、11-27 と 11-28 の前の 2 日はそろい、昨日までの 28 日の前はそろわない
+    // 記録は 2026-10-05 からなので、11-27 と 11-28 の前の 2 日はそろい、昨日までの 28 日の前（10-04 から）は 1 日足りない
     const both = '/usage/content?from=2026-11-27&to=2026-11-28';
     expect((await read(both)).previous).toBeNull();
     expect((await read(`${both}&compare=true`)).previous).toMatchObject({
@@ -621,7 +621,7 @@ describe('利用の統計', () => {
       to: '2026-11-26',
       tags: [{ tag: 'expense' }],
     });
-    expect((await read('/usage/content?from=2026-10-06&compare=true')).previous).toBeNull();
+    expect((await read('/usage/content?compare=true')).previous).toBeNull();
     expect(await read(paths[9] as string)).toMatchObject({
       metric: 'reads',
       points: [{ from: '2026-11-01', reads: 4, tags: [{ tag: 'expense', reads: 4 }] }],

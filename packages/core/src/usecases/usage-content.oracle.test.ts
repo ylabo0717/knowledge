@@ -1,6 +1,7 @@
 import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
 import type { Viewer } from '../domain/note.js';
 import { type TagKey, type TagNameCount, tagKey, tagOf } from '../domain/tag.js';
+import type { DayRange } from '../domain/usage-stats.js';
 import type { ContentSummary, UsageStatsRepository } from '../ports/index.js';
 import { withSharedNames } from './tag-names.js';
 import { getUsageContent } from './usage-content.js';
@@ -55,7 +56,20 @@ function shownName(key: string, written: Input['written']): string {
 
 const admin: Viewer = { kind: 'session', userId: 'admin', role: 'admin' };
 
-/** 表記は管理者の一覧のものだけを返す。集計は頼まれた順に、前の期間も同じタグを返す */
+const dayOf = (day: string) => Number(day.slice(-2));
+
+/** 期間ごとに違う数。ほかの期間の数と取り違えたら分かる */
+const totalsOf = ({ from, to }: DayRange) => ({
+  ...{ reads: dayOf(from), likes: dayOf(to), averageSeconds: dayOf(from) + 0.5 },
+});
+
+/** 2026-11-24 より前の期間は、タグの並びも読まれた数も変える */
+const readsOf = (counted: Input['counted'], to: string): [key: string, reads: number][] =>
+  to < '2026-11-24'
+    ? counted.toReversed().map((key, i) => [key, 5 - i])
+    : counted.map((key, i) => [key, 10 - i]);
+
+/** 表記は管理者の一覧のものだけを返す */
 const depsOf = ({ written, counted }: Input) => ({
   clock: { now: () => new Date('2026-12-22T12:00:00+09:00') },
   notes: {
@@ -66,12 +80,12 @@ const depsOf = ({ written, counted }: Input) => ({
   },
   stats: {
     activeRange: async () => ({ from: '2026-10-01', to: '2026-12-21' }),
-    content: async (): Promise<ContentSummary> => ({
-      ...{ published: 1, readNotes: 1, reads: 7, likes: 3, averageSeconds: 30 },
+    content: async (range): Promise<ContentSummary> => ({
+      ...{ published: 1, readNotes: 1, ...totalsOf(range) },
       tags: {
         total: counted.length,
-        items: counted.map((key, i) => ({
-          ...{ key: tagKey(key), reads: 10 - i, notes: 1, writers: 1, averageSeconds: null },
+        items: readsOf(counted, range.to).map(([key, reads]) => ({
+          ...{ key: tagKey(key), reads, notes: 1, writers: 1, averageSeconds: null },
         })),
       },
       notes: { total: 0, items: [] },
@@ -106,8 +120,11 @@ oracleProperty({
   },
   histories,
   label: ({ name }) => name,
-  model: ({ written, counted }): Shown =>
-    counted.map((key, i) => [shownName(key, written), 10 - i]),
+  model: ({ written, counted }): Record<string, Shown> => {
+    const shown = (to: string): Shown =>
+      readsOf(counted, to).map(([key, reads]) => [shownName(key, written), reads]);
+    return { 記事: shown('2026-12-21'), 前の期間: shown('2026-11-23'), 推移: shown('2026-12-20') };
+  },
   driver: async (input, observe) => {
     const shown = (tags: { tag: string; reads: number }[]): Shown =>
       tags.map(({ tag, reads }) => [tag, reads]);
@@ -147,7 +164,7 @@ oracleProperty({
   },
   check: (_, trace, expected) =>
     trace
-      .map(({ checkpoint, value }) => differs(checkpoint, 'names', value, expected))
+      .map(({ checkpoint, value }) => differs(checkpoint, 'names', value, expected[checkpoint]))
       .find((difference) => difference !== null && difference !== undefined) ?? pass,
   calibrations: ['記事', '前の期間', '推移'].map((checkpoint) => ({
     name: `${checkpoint}の表記が鍵のまま`,
@@ -205,6 +222,12 @@ oracleProperty({
   ],
 });
 
+/** '2026-10-27/2026-11-23' の形から */
+const rangeIn = (text: string): DayRange => {
+  const [from = '', to = ''] = text.split('/');
+  return { from, to };
+};
+
 const comparisons = [
   // 28 日。前の 28 日の最初の日の、前後 1 日
   { from: '2026-11-24', to: '2026-12-21', since: null, before: null },
@@ -241,7 +264,7 @@ oracleProperty({
   label: ({ from, to, since, compare }) => `${from}/${to}/${since}/${compare}`,
   model: ({ from, to, before, compare }) => {
     const previous = compare ? before : null;
-    const totals = previous && { reads: 7, likes: 3, averageSeconds: 30 };
+    const totals = previous && totalsOf(rangeIn(previous));
     return {
       previous,
       totals,
@@ -288,7 +311,7 @@ oracleProperty({
           checkpoint: '比較',
           value: {
             previous: '2026-10-28/2026-11-23',
-            totals: { reads: 7, likes: 3, averageSeconds: 30 },
+            totals: { reads: 28, likes: 23, averageSeconds: 28.5 },
             counted: ['2026-11-24/2026-12-21', '2026-10-28/2026-11-23'],
           },
         },
