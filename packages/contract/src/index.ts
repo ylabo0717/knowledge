@@ -1719,6 +1719,14 @@ export const loginSettings = z.object({
   requireApproval: z.boolean(),
 });
 
+/** 変えるときに受け付けるログインの設定。ドメインは書き方をそろえ、重なりをなくす */
+export const loginSettingsInput = loginSettings.extend({
+  emailDomains: z
+    .array(emailDomainInput)
+    .max(LOGIN_EMAIL_DOMAINS_MAX, `ドメインは ${LOGIN_EMAIL_DOMAINS_MAX} 個までです`)
+    .transform((domains) => [...new Set(domains)]),
+});
+
 /** 管理者が見るログインの設定。managedByEnv は、環境変数で決めていて API では変えられない項目 */
 export const managedLoginSettings = loginSettings.extend({
   managedByEnv: z.array(z.enum(['emailDomains', 'requireApproval'])),
@@ -1743,6 +1751,9 @@ export const mailSettings = z.object({
   fromAddress: z.string(),
   fromName: z.string(),
 });
+
+/** 本人が打つ秘密の値（SMTP のパスワード、SSO のクライアントシークレット）の文字数の上限 */
+export const SECRET_INPUT_MAX_LENGTH = 1000;
 
 /** 管理者が見るメールの設定。パスワードは返さず、決めてあるかだけを hasPassword で返す */
 export const managedMailSettings = mailSettings.extend({
@@ -1771,7 +1782,7 @@ export const mailSettingsInput = mailSettings
       .max(100)
       .refine((name) => !/[\r\n]/.test(name), '改行は使えません'),
     /** 認証のパスワード。省くと、保存してあるものを使う（サーバー・ポート・暗号化・ユーザー名のどれかを変えるときは省けない） */
-    password: z.string().min(1).max(1000).optional(),
+    password: z.string().min(1).max(SECRET_INPUT_MAX_LENGTH).optional().meta({ writeOnly: true }),
   })
   .refine(({ host, fromAddress }) => host === '' || fromAddress !== '', {
     path: ['fromAddress'],
@@ -1827,7 +1838,13 @@ export const ssoSettingsInput = ssoSettings
       .refine((url) => url === '' || isServerUrl(url), '発行者の URL の形が正しくありません'),
     clientId: z.string().trim().max(500),
     /** 省くと、保存してあるものを使う（issuer か clientId を変えるときは省けない） */
-    clientSecret: z.string().trim().min(1).max(1000).optional(),
+    clientSecret: z
+      .string()
+      .trim()
+      .min(1)
+      .max(SECRET_INPUT_MAX_LENGTH)
+      .optional()
+      .meta({ writeOnly: true }),
   })
   .refine(({ issuer, clientId }) => issuer === '' || clientId !== '', {
     path: ['clientId'],
@@ -3521,8 +3538,30 @@ export const tooManyWaiting = {
  * 足すときは、対象の見せ方（apps/api の operation-requests.ts）と画面の文言も決める
  */
 export const requestableOperation = z.enum([
+  'admin.announcement.get',
+  'admin.announcement.update',
   'admin.auditLogs',
+  'admin.loginSettings.get',
+  'admin.loginSettings.update',
+  'admin.mailSettings.get',
+  'admin.mailSettings.test',
+  'admin.mailSettings.update',
+  'admin.mailTemplates.list',
+  'admin.mailTemplates.preview',
+  'admin.mailTemplates.update',
   'admin.notes.get',
+  'admin.semanticSearchSettings.check',
+  'admin.semanticSearchSettings.get',
+  'admin.semanticSearchSettings.update',
+  'admin.settings.get',
+  'admin.settings.update',
+  'admin.siteGuide.get',
+  'admin.siteGuide.update',
+  'admin.ssoSettings.check',
+  'admin.ssoSettings.get',
+  'admin.ssoSettings.update',
+  'admin.usageRecords.get',
+  'admin.usageRecords.update',
   'admin.users.approve',
   'admin.users.disable',
   'admin.users.enable',
@@ -3582,8 +3621,11 @@ export const operationRequestState = z.enum([
 export const OPERATION_REQUEST_MINUTES = 30;
 /** 1 つのトークンについて残しておく依頼の数。中核の OPERATION_REQUESTS_PER_TOKEN と同じ */
 export const OPERATION_REQUESTS_PER_TOKEN = 100;
-/** 依頼の input の大きさの上限（JSON にしたときの KiB）。読むだけのトークンでも依頼を書けるので、保存先を埋めさせない */
-export const OPERATION_REQUEST_INPUT_MAX_KIB = 64;
+/**
+ * 依頼の input の大きさの上限（JSON にしたときの KiB）。読むだけのトークンでも依頼を書けるので、保存先を埋めさせない。
+ * メールの文面を、上限（MAIL_TEXT_MAX_LENGTH）まで書いた日英の変更前と変更後で送れる大きさにする
+ */
+export const OPERATION_REQUEST_INPUT_MAX_KIB = 128;
 
 export const operationRequest = z.object({
   id: z.string(),
@@ -3627,6 +3669,10 @@ export const operationRequestTarget = z.object({
     'transferredNote',
     'transferredBook',
     'noteOwner',
+    /** テストメールの宛先 */
+    'mailTo',
+    /** 保存してある設定で確かめる、つなぐ先 */
+    'server',
   ]),
   /** null は、対象がない */
   value: z.string().nullable(),
@@ -3643,9 +3689,20 @@ export const operationRequestReview = z.object({
   target: z.array(operationRequestTarget),
   /** 変更する操作の、いまの値 */
   current: z.record(z.string(), z.unknown()).nullable(),
+  /** 変更する操作の input を、実行したときに保存する形にそろえたもの（大文字と小文字、前後の空白など） */
+  next: z.unknown(),
+  /** 長い文章を変える操作の、いまの文章からの行ごとの差分。名前は input の項目の場所（ja.text など） */
+  diffs: z.record(z.string(), z.array(diffLine)).nullable(),
   /** ほかの人に見せる操作の、見せる内容の秘密情報の検査の結果 */
   secrets: secretScan
     .extend({ past: z.boolean().describe('以前全員に見せた版も調べたか') })
+    .nullable(),
+  /** 依頼には入れられず、本人が画面で入力する秘密の値 */
+  secretInput: z
+    .object({
+      name: z.enum(['password', 'clientSecret']),
+      required: z.boolean().describe('false なら、省くと保存してあるものを使う'),
+    })
     .nullable(),
   /** 確かめたものを表す印 */
   seen: z.string().nullable(),
@@ -5358,7 +5415,7 @@ export const contract = {
         path: '/operation-requests',
         successStatus: 201,
         summary: '本人への操作の依頼',
-        description: `トークンではできない操作を、本人に依頼する。まだ何も実行しない。url を本人に開いてもらうと、対象と内容を確かめて、本人のログインで実行できる。結果は GET /operation-requests/{id} で読む。operation と input は GET /requestable-operations で調べる。input は操作の入力のとおりに確かめ、形の違うもの、知らない項目、${OPERATION_REQUEST_INPUT_MAX_KIB} KiB を超えるものは 400、If-Match の要る操作で headers.if-match がなければ 428。書き込みの依頼には notes:write が要る（なければ 403）。管理者だけの操作（adminOnly）を、管理者でない人のトークンからは頼めない（403）。実行するときも、本人がまだ管理者かを確かめる。me.tokens.create で頼めるのは、依頼するトークンが持つ権限のうちのスコープだけ（ほかは 403）。実行できるのは expiresAt（依頼から ${OPERATION_REQUEST_MINUTES} 分か、トークンの期限の早い方）までで、トークンが失効しても実行できなくなる。同じトークンから同じ依頼を送り直すと、待っている依頼をそのまま返す。1 つのトークンの依頼が ${OPERATION_REQUESTS_PER_TOKEN} 件残っていれば（依頼は 2 時間ほどで消える）、新しい依頼は 429 TOO_MANY_OPERATION_REQUESTS。発行したトークンのような秘密の値は、本人の画面にだけ出し、応答には入れない。画面のログインのセッションからはできない`,
+        description: `トークンではできない操作を、本人に依頼する。まだ何も実行しない。url を本人に開いてもらうと、対象と内容を確かめて、本人のログインで実行できる。結果は GET /operation-requests/{id} で読む。operation と input は GET /requestable-operations で調べる。input は操作の入力のとおりに確かめ、形の違うもの、知らない項目、${OPERATION_REQUEST_INPUT_MAX_KIB} KiB を超えるものは 400、If-Match の要る操作で headers.if-match がなければ 428。書き込みの依頼には notes:write が要る（なければ 403）。管理者だけの操作（adminOnly）を、管理者でない人のトークンからは頼めない（403）。実行するときも、本人がまだ管理者かを確かめる。me.tokens.create で頼めるのは、依頼するトークンが持つ権限のうちのスコープだけ（ほかは 403）。実行できるのは expiresAt（依頼から ${OPERATION_REQUEST_MINUTES} 分か、トークンの期限の早い方）までで、トークンが失効しても実行できなくなる。同じトークンから同じ依頼を送り直すと、待っている依頼をそのまま返す。1 つのトークンの依頼が ${OPERATION_REQUESTS_PER_TOKEN} 件残っていれば（依頼は 2 時間ほどで消える）、新しい依頼は 429 TOO_MANY_OPERATION_REQUESTS。発行したトークンのような秘密の値は、本人の画面にだけ出し、応答には入れない。メールのパスワードと SSO のクライアントシークレットは input に入れられず（400）、本人が画面で入力する。画面のログインのセッションからはできない`,
         tags: ['operation-requests'],
       })
       .errors({
@@ -5415,7 +5472,7 @@ export const contract = {
         method: 'GET',
         path: '/operation-requests/{id}/review',
         summary: '依頼の対象のいまの中身',
-        description: `本人が実行する前に確かめる、対象のいまの中身を返す。seen は中身を表す印で、POST /operation-requests/{id}/approve に送る。current は、変更する操作の、いまの値（input と同じ形）。変更する操作でなければ null。対象がもうないときなど、中身を読めなければ、target を空、current と seen を null にして、error に理由を返す。${SESSION_ONLY}`,
+        description: `本人が実行する前に確かめる、対象のいまの中身を返す。seen は中身を表す印で、POST /operation-requests/{id}/approve に送る。current は、変更する操作の、いまの値（input と同じ形）。変更する操作でなければ null。diffs は、長い文章を変える操作の、行ごとの差分。対象がもうないときなど、中身を読めなければ、target を空、ほかを null にして、error に理由を返す。${SESSION_ONLY}`,
         tags: ['operation-requests'],
       })
       .errors({
@@ -5431,7 +5488,7 @@ export const contract = {
         method: 'POST',
         path: '/operation-requests/{id}/approve',
         summary: '依頼の実行',
-        description: `本人が確かめた依頼を、本人のログインで 1 回だけ実行し、実行したあとの依頼を返す。権限・競合・監査は、その操作を画面から行ったときと同じ。操作ができなくても 200 で、state が failed になる。もう終わっているか期限が切れていれば、実行せずにいまの状態を返す。seen に GET /operation-requests/{id}/review の seen を送り、対象がそのあとで変わっていれば実行せずに 409 REQUEST_TARGET_CHANGED。ログインから ${RECENT_LOGIN_MINUTES} 分以内でないとできない操作なら、実行せずに 403 RECENT_LOGIN_REQUIRED（どちらも、確かめ直せば同じ依頼を実行できる）。secret は発行した秘密の値で、返すのはこの応答だけ。依頼したトークンには渡さない。${SESSION_ONLY}`,
+        description: `本人が確かめた依頼を、本人のログインで 1 回だけ実行し、実行したあとの依頼を返す。権限・競合・監査は、その操作を画面から行ったときと同じ。操作ができなくても 200 で、state が failed になる。もう終わっているか期限が切れていれば、実行せずにいまの状態を返す。seen に GET /operation-requests/{id}/review の seen を送り、対象がそのあとで変わっていれば実行せずに 409 REQUEST_TARGET_CHANGED。ログインから ${RECENT_LOGIN_MINUTES} 分以内でないとできない操作なら、実行せずに 403 RECENT_LOGIN_REQUIRED（どちらも、確かめ直せば同じ依頼を実行できる）。依頼に入れられない秘密の値（パスワードなど）は、review の secretInput にあれば secretInput に送る。要るのに送らなければ、実行せずに 422 MAIL_PASSWORD_REQUIRED か SSO_SECRET_REQUIRED で、依頼は待っているまま。送った値は、依頼にも応答にも残さない。secret は発行した秘密の値で、返すのはこの応答だけ。依頼したトークンには渡さない。${SESSION_ONLY}`,
         tags: ['operation-requests'],
       })
       .errors({
@@ -5440,8 +5497,16 @@ export const contract = {
         RECENT_LOGIN_REQUIRED: errors.RECENT_LOGIN_REQUIRED,
         REQUEST_NOT_FOUND: errors.REQUEST_NOT_FOUND,
         REQUEST_TARGET_CHANGED: errors.REQUEST_TARGET_CHANGED,
+        MAIL_PASSWORD_REQUIRED: errors.MAIL_PASSWORD_REQUIRED,
+        SSO_SECRET_REQUIRED: errors.SSO_SECRET_REQUIRED,
       })
-      .input(z.object({ id: z.string(), seen: z.string() }))
+      .input(
+        z.object({
+          id: z.string(),
+          seen: z.string(),
+          secretInput: z.string().min(1).max(SECRET_INPUT_MAX_LENGTH).optional(),
+        }),
+      )
       .output(z.object({ request: operationRequest, secret: z.string().nullable() })),
   },
 
@@ -6777,11 +6842,7 @@ export const contract = {
           OWN_LOGIN_BLOCKED: errors.OWN_LOGIN_BLOCKED,
         })
         .input(
-          loginSettings.extend({
-            emailDomains: z
-              .array(emailDomainInput)
-              .max(LOGIN_EMAIL_DOMAINS_MAX, `ドメインは ${LOGIN_EMAIL_DOMAINS_MAX} 個までです`)
-              .transform((domains) => [...new Set(domains)]),
+          loginSettingsInput.extend({
             /** 変える人が見ていた設定。省くと、照合しない保存の道が残るので、必ず送る */
             base: loginSettings,
           }),

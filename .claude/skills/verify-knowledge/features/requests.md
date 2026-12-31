@@ -13,6 +13,7 @@ AI エージェントやスクリプト（API トークン）が、トークン�
 - `requests-export`: `me.exportZip` は `notes:read` で依頼できる。本人が実行すると、`result.path` が `/api/v1/operation-requests/{id}/file` になる。このパスは `create_download_url` に渡して受け取る（依頼したトークンだけ。依頼から 2 時間以内）。Bearer トークンやログインで直接開いても 404。
 - `requests-share`: `notes.publish`・`notes.changeVisibility`・`notes.addReader` は、秘密情報の可能性がある文字列でトークンが断られた（422 `SECRETS_REFUSED`）ときに依頼する。`review` の `secrets` に見つけたものが入り、画面に警告が出る。実行すると、確かめたものとして扱う。
 - `requests-admin`: 応答の `adminOnly` が `true` の操作（`admin.*` と `notes.exportZip`）は、管理者のトークンだけが依頼できる（ほかは 403）。依頼したあとに管理者でなくなると、`review` は対象を返さず `error.code` が `FORBIDDEN`、`approve` は 409 で、依頼は `pending` のまま。実行したあとに管理者でなくなると、`result` は `null` になり、ZIP も 403。`admin.notes.get` は、ほかの人の非公開ノートの題を確認の画面に出さず、実行すると監査ログに `note.read_by_admin` が残る。`admin.users.transferNotes` は `expected` を省くと、引き継げるノートと公開中の本をすべて画面に並べ、並べたものだけを引き継ぐ。
+- `requests-settings`: サイトの設定（`admin.settings.*`・`admin.loginSettings.*`・`admin.mailSettings.*` など）。`*.update` の input は設定の画面の API と同じで、変える前の設定を `base` に入れる。`review` の `current` がいまの値、`next` が依頼の input を保存する形にそろえた値（大文字と小文字、前後の空白など。画面はこれと比べて「変更なし」を出す）、`diffs`（案内とメールの本文だけ）が行ごとの差分。確かめたあとにほかの管理者が変えると 409 `REQUEST_TARGET_CHANGED`、`base` がいまの設定と違えば実行しても `CONFLICT` で `failed`。`password` と `clientSecret` は input に入れると 400 で、要るときは `review` の `secretInput` に出る。`approve` に `{"seen","secretInput"}` で送る。要るのに送らなければ 422 で `pending` のまま。環境変数で決めた設定は `review` の `error.code` が `SETTING_MANAGED_BY_ENV`。
 - `web-requests`: 画面の `/requests/<ID>`（`heading "依頼の確認" [level=1]`、操作の名前の `heading [level=2]`、対象と内容、操作の名前のボタンと `button "キャンセル"`）。実行すると `status` に結果が出る。発行したトークンの値は、この画面にだけ、実行した直後にだけ出る。読み直すと、失効させて発行し直す案内が出る。
 
 ## How to get to it (user POV)
@@ -37,6 +38,7 @@ Preconditions:
 - **自分のノートの ZIP。** `$R` で `{"operation":"me.exportZip","input":{"mode":"all"}}` を依頼し、画面で「ZIP を渡す」を押す。`get_operation_request` の `result.path` を `create_download_url` に渡し、返った `url` を `curl` すると ZIP が届く。キャンセルした依頼のパスでは 404。
 - **警告を確かめて公開する。** 本文に `AKIA` で始まる作り物のキーを書いたノートを `publish_note` すると `SECRETS_REFUSED`。同じ内容で `notes.publish` を依頼すると、画面に「秘密情報（…）の可能性がある文字列が見つかりました」と行が出て、「公開する」で公開される。
 - **管理者の操作。** bob を管理者にし、bob のトークンで `{"operation":"admin.users.disable","input":{"id":"<carol の id>"}}` を依頼する。画面に carol の名前とメールアドレス、いまの状態（有効）が出て、「無効にする」で無効になり、監査ログに残る。alice のトークンでは `FORBIDDEN`。
+- **サイトの設定。** 管理者のトークンで `admin.mailSettings.get` を依頼して実行し、結果の設定を `base` にして `admin.mailSettings.update` を依頼する。画面で、変わる項目にだけ「現在: …」が付く。パスワードの欄を空のまま押すと、理由が出て依頼が残る。入力して押すと変わり、`GET /operation-requests/{id}` にもサーバーのログにも、入力した値が出ない。
 - **キャンセル。** 別の依頼を画面で「キャンセル」すると、`get_operation_request` が `cancelled`。
 
 ## Gotchas

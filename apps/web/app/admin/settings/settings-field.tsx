@@ -11,7 +11,10 @@ export function SettingsField({
 }: Omit<ComponentProps<typeof RowItem>, 'children'> & {
   name: string;
   type?: 'password';
-} & Pick<ComponentProps<typeof Input>, 'defaultValue' | 'inputMode' | 'placeholder'>) {
+} & Pick<
+    ComponentProps<typeof Input>,
+    'defaultValue' | 'inputMode' | 'placeholder' | 'value' | 'maxLength' | 'onChange'
+  >) {
   return (
     <RowItem label={label} help={help} guide={guide}>
       <Input

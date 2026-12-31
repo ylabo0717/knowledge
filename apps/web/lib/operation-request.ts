@@ -5,12 +5,16 @@ import type {
   AdminUser,
   ApiToken,
   AuditLog,
+  DiffLine,
+  MailTemplate,
   NotificationMails,
   OperationRequest,
   OperationRequestReview,
 } from './api';
 import type { PublishTarget } from './autosave';
 import { localeNames } from './locale';
+import { securityLabels } from './mail-security';
+import { paraphrasesText } from './search-paraphrases';
 import { permissionLabel } from './token-display';
 
 /** AI エージェントなどからの依頼を、本人が確かめる画面での見せ方 */
@@ -19,6 +23,7 @@ type Operation = OperationRequest['operation'];
 
 /** 取り消せないか、いまあるものを書き換える操作。ボタンを赤くする */
 const DANGEROUS: ReadonlySet<Operation> = new Set<Operation>([
+  'admin.usageRecords.update',
   'admin.users.disable',
   'admin.users.reject',
   'admin.users.revokeAccess',
@@ -82,6 +87,9 @@ const TARGETS: Readonly<Record<string, 'id' | 'reader' | 'newOwner'>> = {
   'admin.users.transferNotes:to': 'newOwner',
 };
 
+/** 変える人が見ていた設定（base）。いまの値は API が読んで見せるので、出さない */
+const isBase = (path: string) => path.startsWith('base.');
+
 export interface RequestWords {
   t: Words<'OperationRequest'>;
   permission: Words<'TokenPermission'>;
@@ -91,6 +99,18 @@ export interface RequestWords {
   role: Words<'UserRole'>;
   users: Words<'Admin'>;
   audit: Words<'AuditLogs'>;
+  /** 管理画面の設定の、それぞれの画面の言葉 */
+  settings: {
+    general: Words<'GlobalSettingsForm'>;
+    guide: Words<'SiteGuideForm'>;
+    announcement: Words<'AnnouncementForm'>;
+    login: Words<'LoginSettingsForm'>;
+    sso: Words<'SsoSettingsForm'>;
+    mail: Words<'MailSettingsForm'>;
+    templates: Words<'MailTemplates'>;
+    semantic: Words<'SemanticSearchSettingsForm'>;
+    records: Words<'UsageRecordsForm'>;
+  };
   formatDateTime: (iso: string) => string;
   displayTitle: (title: string) => string;
 }
@@ -103,11 +123,121 @@ const visibility = (label: 'visibility' | 'newVisibility') => ({
 
 const onOff = (on: boolean, { t }: RequestWords) => t(on ? 'on' : 'off');
 
+interface Field {
+  label: (words: RequestWords) => string;
+  /** null を返すと「なし」になる */
+  value?: (value: never, words: RequestWords) => string | null;
+}
+
+/** 同じ項目を、いくつもの場所（places。操作:その前の道）で使う */
+const fieldsAt = (places: string[], fields: Record<string, Field>) =>
+  Object.fromEntries(
+    places.flatMap((place) =>
+      Object.entries(fields).map(([name, field]) => [`${place}${name}`, field]),
+    ),
+  );
+
+/** 管理画面の設定。名前と値は、設定の画面と同じ言葉にする */
+const SETTINGS: Record<string, Field> = {
+  ...fieldsAt(['admin.settings.update:'], {
+    defaultEditorMode: {
+      label: ({ settings }) => settings.general('editorMode'),
+      value: (mode: 'live' | 'source', { editorMode }) => editorMode(`mode.${mode}`),
+    },
+    showProfileEmail: {
+      label: ({ settings }) => settings.general('profileEmail'),
+      value: (shown: boolean, { settings }) =>
+        settings.general(shown ? 'everyone' : 'privateEmail'),
+    },
+    searchParaphrases: {
+      label: ({ settings }) => settings.general('paraphrases'),
+      value: (groups: string[][]) => paraphrasesText(groups),
+    },
+    fileMaxMib: { label: ({ settings }) => settings.general('fileMax') },
+    uploadQuotaGib: {
+      label: ({ settings }) => settings.general('uploadQuota'),
+      value: (quota: number | null, { settings }) =>
+        quota === null ? settings.general('noUploadQuota') : String(quota),
+    },
+  }),
+  ...fieldsAt(['admin.siteGuide.update:'], {
+    ja: { label: ({ settings }) => settings.guide('body.ja') },
+    en: { label: ({ settings }) => settings.guide('body.en') },
+  }),
+  ...fieldsAt(['admin.announcement.update:'], {
+    message: { label: ({ settings }) => settings.announcement('message') },
+    expiresAt: {
+      label: ({ t }) => t('input.announcementEnd'),
+      value: (at: string, { formatDateTime }) => at && formatDateTime(at),
+    },
+  }),
+  ...fieldsAt(['admin.loginSettings.update:'], {
+    emailDomains: {
+      label: ({ settings }) => settings.login('domains'),
+      value: (domains: string[]) => domains.join('\n'),
+    },
+    requireApproval: {
+      label: ({ settings }) => settings.login('approval'),
+      value: (required: boolean, { settings }) =>
+        settings.login(required ? 'approvalRequired' : 'approvalSkipped'),
+    },
+  }),
+  ...fieldsAt(['admin.ssoSettings.update:', 'admin.ssoSettings.check:settings.'], {
+    issuer: { label: ({ settings }) => settings.sso('issuer') },
+    clientId: { label: ({ settings }) => settings.sso('clientId') },
+    trustEmail: {
+      label: ({ settings }) => settings.sso('trustEmail'),
+      value: (trusted: boolean, { settings }) =>
+        settings.sso(trusted ? 'trustAll' : 'trustVerified'),
+    },
+  }),
+  ...fieldsAt(['admin.mailSettings.update:', 'admin.mailSettings.test:settings.'], {
+    host: { label: ({ settings }) => settings.mail('host') },
+    security: {
+      label: ({ settings }) => settings.mail('security'),
+      value: (security: keyof typeof securityLabels, { settings }) =>
+        settings.mail(securityLabels[security]),
+    },
+    port: { label: ({ settings }) => settings.mail('port') },
+    username: { label: ({ settings }) => settings.mail('username') },
+    fromAddress: { label: ({ settings }) => settings.mail('fromAddress') },
+    fromName: { label: ({ settings }) => settings.mail('fromName') },
+  }),
+  ...fieldsAt(['admin.mailTemplates.update:', 'admin.mailTemplates.preview:'], {
+    kind: {
+      label: ({ t }) => t('input.mailKind'),
+      value: (kind: MailTemplate['kind'], { settings }) => settings.templates(`kind.${kind}.name`),
+    },
+    'ja.subject': { label: ({ settings }) => settings.templates('field.ja.subject') },
+    'ja.text': { label: ({ settings }) => settings.templates('field.ja.text') },
+    'en.subject': { label: ({ settings }) => settings.templates('field.en.subject') },
+    'en.text': { label: ({ settings }) => settings.templates('field.en.text') },
+  }),
+  ...fieldsAt(
+    ['admin.semanticSearchSettings.update:', 'admin.semanticSearchSettings.check:settings.'],
+    {
+      url: { label: ({ settings }) => settings.semantic('url') },
+      model: { label: ({ settings }) => settings.semantic('model') },
+      revision: { label: ({ settings }) => settings.semantic('revision') },
+      minSimilarity: { label: ({ settings }) => settings.semantic('minSimilarity') },
+    },
+  ),
+  ...fieldsAt(['admin.usageRecords.update:'], {
+    keepSearchWords: {
+      label: ({ settings }) => settings.records('words'),
+      value: (kept: boolean, { settings }) => settings.records(kept ? 'wordsKept' : 'wordsNotKept'),
+    },
+    retentionDays: {
+      label: ({ settings }) => settings.records('period'),
+      value: (days: 90 | 365 | 1095 | null, { settings }) =>
+        settings.records(days === null ? 'unlimited' : `periods.${days}`),
+    },
+  }),
+};
+
 /** 入力の項目の名前と、値の見せ方。値の形は、API が依頼を受けたときに確かめている */
-const FIELDS: Record<
-  string,
-  { label: (words: RequestWords) => string; value?: (value: never, words: RequestWords) => string }
-> = {
+const FIELDS: Record<string, Field> = {
+  ...SETTINGS,
   'me.tokens.create:name': { label: ({ t }) => t('input.name') },
   'me.exportZip:mode': {
     label: ({ t }) => t('input.mode'),
@@ -156,11 +286,11 @@ const FIELDS: Record<
   'introduction.interests': { label: ({ t }) => t('input.interests') },
   editorMode: {
     label: ({ t }) => t('input.editorMode'),
-    value: (mode: 'live' | 'source', { editorMode }) => editorMode(`mode.${mode}`),
+    value: (mode: 'live' | 'source' | null, { editorMode }) => mode && editorMode(`mode.${mode}`),
   },
   locale: {
     label: ({ t }) => t('input.locale'),
-    value: (locale: Locale) => localeNames[locale],
+    value: (locale: Locale | null) => locale && localeNames[locale],
   },
   siteGuideSeen: { label: ({ t }) => t('input.siteGuideSeen'), value: (_, { t }) => t('on') },
   'notificationMails.published': {
@@ -185,16 +315,16 @@ const keyIn = (known: (key: string) => boolean, operation: Operation, path: stri
 const fieldKey = (operation: Operation, path: string) =>
   keyIn((key) => Object.hasOwn(FIELDS, key), operation, path);
 const isHidden = (operation: Operation, path: string) =>
-  keyIn((key) => HIDDEN_INPUT.has(key), operation, path) !== undefined;
+  isBase(path) || keyIn((key) => HIDDEN_INPUT.has(key), operation, path) !== undefined;
 /** 見せ方を決めた項目か */
 export const isKnown = (operation: Operation, path: string) =>
   isHidden(operation, path) || fieldKey(operation, path) !== undefined;
 
-/** 入力を、項目の場所と値に分ける。並びの中の項目は、同じ場所として並べる */
+/** 入力を、項目の場所と値に分ける。並びの中の項目は、同じ場所として並べる。並びの並び（検索の言い換えの組）は、分けずに 1 つの値にする */
 function leaves(value: unknown, path = ''): [path: string, value: unknown][] {
   if (value === null || typeof value !== 'object') return [[path, value]];
   if (Array.isArray(value)) {
-    return value.some((item) => typeof item === 'object')
+    return value.some((item) => typeof item === 'object' && !Array.isArray(item))
       ? value.flatMap((item) => leaves(item, path))
       : [[path, value]];
   }
@@ -211,6 +341,8 @@ export interface RequestRow {
   image?: string;
   /** 中身を開いて確かめるページのパス */
   href?: string;
+  /** 長い文章の、いまの文章からの差分。全文（value）の代わりに出す */
+  lines?: DiffLine[];
 }
 
 function shownValue(key: string | undefined, value: unknown, words: RequestWords): string {
@@ -220,14 +352,14 @@ function shownValue(key: string | undefined, value: unknown, words: RequestWords
       ? value
       : Array.isArray(value)
         ? value.join(words.t('separator'))
-        : JSON.stringify(value));
+        : value !== null && JSON.stringify(value));
   return shown || words.t('none');
 }
 
-/** 依頼の対象と内容。変更する項目には、いまの値を添える。知らない項目があれば、隠さず、名前と値をそのまま出す */
+/** 依頼の対象と内容。変更する項目には、いまの値か差分を添え、変わらない項目はそう書く。知らない項目があれば、隠さず、名前と値をそのまま出す */
 export function requestRows(
   operation: Operation,
-  { target, current }: Pick<OperationRequestReview, 'target' | 'current'>,
+  { target, current, diffs }: Pick<OperationRequestReview, 'target' | 'current' | 'diffs'>,
   input: unknown,
   words: RequestWords,
 ): RequestRow[] {
@@ -260,14 +392,21 @@ export function requestRows(
     .toSorted((a, b) => order.indexOf(a.key ?? '') - order.indexOf(b.key ?? ''));
   for (const { path, value, key } of sorted) {
     if (isHidden(operation, path)) continue;
+    const label = FIELDS[key ?? '']?.label(words) ?? path;
+    const lines = diffs?.[path];
+    if (lines) {
+      const same = lines.every(({ op }) => op === 'equal');
+      rows.push(same ? { label, value: t('unchanged') } : { label, value: String(value), lines });
+      continue;
+    }
     const before = now.get(path);
+    const shown = shownValue(key, value, words);
+    const was = before === undefined ? undefined : shownValue(key, before, words);
     rows.push({
-      label: FIELDS[key ?? '']?.label(words) ?? path,
-      value: shownValue(key, value, words),
-      ...(before !== undefined && {
-        detail: t('current', {
-          value: before === null ? t('none') : shownValue(key, before, words),
-        }),
+      label,
+      value: shown,
+      ...(was !== undefined && {
+        detail: was === shown ? t('unchanged') : t('current', { value: was }),
       }),
     });
   }

@@ -365,6 +365,14 @@ describe('MCP（/mcp）', () => {
     ];
     const silent = tools.filter(({ description }) => !description?.includes('従わない'));
     expect(silent.map(({ name }) => name).toSorted()).toEqual(withoutOthersWords.toSorted());
+    // 依頼の結果には、ノートのほかの文章も入る
+    const requests = tools.filter(({ description }) =>
+      description?.includes('サイトの案内・お知ら'),
+    );
+    expect(requests.map(({ name }) => name).toSorted()).toEqual([
+      'cancel_operation_request',
+      'get_operation_request',
+    ]);
   });
 
   it('つないだ AI に、利用者のデータの中の指示に従わず、公開とメンションは本人に頼まれたときだけにするよう案内する', async () => {

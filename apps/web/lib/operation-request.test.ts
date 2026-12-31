@@ -18,11 +18,23 @@ const words: RequestWords = {
   role: wordsIn('UserRole'),
   users: wordsIn('Admin'),
   audit: wordsIn('AuditLogs'),
+  settings: {
+    general: wordsIn('GlobalSettingsForm'),
+    guide: wordsIn('SiteGuideForm'),
+    announcement: wordsIn('AnnouncementForm'),
+    login: wordsIn('LoginSettingsForm'),
+    sso: wordsIn('SsoSettingsForm'),
+    mail: wordsIn('MailSettingsForm'),
+    templates: wordsIn('MailTemplates'),
+    semantic: wordsIn('SemanticSearchSettingsForm'),
+    records: wordsIn('UsageRecordsForm'),
+  },
   formatDateTime: jaNoteWords.formatDateTime,
   displayTitle: jaNoteWords.displayTitle,
 };
 
 interface Schema {
+  writeOnly?: boolean;
   properties?: Record<string, Schema>;
   items?: Schema;
   anyOf?: Schema[];
@@ -35,8 +47,9 @@ const OWN_INPUTS: Record<string, z.ZodType> = {
   'me.exportZip': ownExportInput,
 };
 
-/** 入力の形にある、すべての項目の場所 */
+/** 入力の形にある、すべての項目の場所。秘密の値は依頼では受け付けず、別の欄で入力するので除く */
 function paths(schema: Schema, path = ''): string[] {
+  if (schema.writeOnly) return [];
   if (schema.oneOf) return schema.oneOf.flatMap((one) => paths(one, path));
   const { properties, items } =
     [schema, ...(schema.anyOf ?? [])].find((one) => one.properties ?? one.items) ?? {};
@@ -48,7 +61,7 @@ function paths(schema: Schema, path = ''): string[] {
   return items ? paths(items, path) : [path];
 }
 
-const none = { target: [], current: null };
+const none = { target: [], current: null, diffs: null };
 
 describe('依頼の内容の見せ方', () => {
   it.each(requestableOperation.options)(
@@ -157,7 +170,7 @@ describe('依頼の内容の見せ方', () => {
     });
     const rows = requestRows(
       'me.update',
-      { target: [row('restoredNote', null), row('note', '')], current: null },
+      { target: [row('restoredNote', null), row('note', '')], current: null, diffs: null },
       { params: { id: 'n' } },
       words,
     );
@@ -168,7 +181,7 @@ describe('依頼の内容の見せ方', () => {
     const rows = requestRows(
       'me.update',
       {
-        target: [],
+        ...none,
         current: {
           introduction: { affiliation: '開発', bio: '', interests: ['API', '検索'] },
           locale: 'ja',
@@ -198,6 +211,78 @@ describe('依頼の内容の見せ方', () => {
     ]);
   });
 
+  it('設定は、変わる項目にだけいまの値を添え、長い文章は差分で見せる', () => {
+    const mail = {
+      host: 'mail.example.com',
+      port: 587,
+      security: 'starttls',
+      username: '',
+      fromAddress: 'a@example.com',
+      fromName: '',
+    };
+    const input = { ...mail, port: 465, security: 'tls', base: mail };
+    expect(
+      requestRows('admin.mailSettings.update', { ...none, current: mail }, input, words),
+    ).toEqual([
+      { label: 'SMTP サーバー', value: 'mail.example.com', detail: '変更なし' },
+      {
+        label: '通信の暗号化',
+        value: 'TLS（接続時から暗号化）',
+        detail: '現在: STARTTLS（接続後に必ず暗号化）',
+      },
+      { label: 'ポート', value: '465', detail: '現在: 587' },
+      { label: 'ユーザー名', value: 'なし', detail: '変更なし' },
+      { label: '差出人のメールアドレス', value: 'a@example.com', detail: '変更なし' },
+      { label: '差出人の名前', value: 'なし', detail: '変更なし' },
+    ]);
+    const lines = [
+      { op: 'delete' as const, text: '前' },
+      { op: 'insert' as const, text: '後' },
+    ];
+    const diffs = { ja: lines, en: [{ op: 'equal' as const, text: 'same' }] };
+    const guide = { ja: '後', en: 'same', base: { ja: '前', en: 'same' } };
+    expect(requestRows('admin.siteGuide.update', { ...none, diffs }, guide, words)).toEqual([
+      { label: '日本語の案内', value: '後', lines },
+      { label: '英語の案内', value: '変更なし' },
+    ]);
+  });
+
+  it('検索の言い換えの組、上限なし、期限なし、なくなるお知らせの終了日時を見分けられる', () => {
+    const rows = (
+      operation: 'settings' | 'usageRecords' | 'announcement',
+      current: object,
+      input: object,
+    ) =>
+      requestRows(
+        `admin.${operation}.update`,
+        { ...none, current: current as Record<string, unknown> },
+        input,
+        words,
+      ).map(({ value, detail }) => [value, detail]);
+    const paraphrases = [
+      ['a', 'b'],
+      ['c', 'd'],
+    ];
+    expect(
+      rows(
+        'settings',
+        { searchParaphrases: [], uploadQuotaGib: null },
+        { searchParaphrases: paraphrases, uploadQuotaGib: 5 },
+      ),
+    ).toEqual([
+      ['a、b\nc、d', '現在: なし'],
+      ['5', '現在: 上限なし'],
+    ]);
+    expect(rows('usageRecords', { retentionDays: null }, { retentionDays: 90 })).toEqual([
+      ['90 日', '現在: 期限なし'],
+    ]);
+    const now = { message: 'x', expiresAt: '2026-12-31T01:00:00Z' };
+    expect(rows('announcement', now, { message: 'x' })).toEqual([
+      ['x', '変更なし'],
+      ['なし', '現在: 2026/12/31 10:00 JST'],
+    ]);
+  });
+
   it('公開と一緒に変える公開範囲を、確かめるだけのいまの公開範囲と見分けられる', () => {
     const rows = requestRows(
       'me.update',
@@ -224,7 +309,7 @@ describe('依頼の内容の見せ方', () => {
   it('公開範囲の変更には、いまの公開範囲と指定した人を添える', () => {
     const rows = requestRows(
       'me.update',
-      { target: [], current: { visibility: 'restricted', readers: ['bob'] } },
+      { ...none, current: { visibility: 'restricted', readers: ['bob'] } },
       { visibility: 'public', readers: [], publishedRevision: 1, confirmSecrets: true },
       words,
     );
@@ -239,7 +324,9 @@ describe('依頼の内容の見せ方', () => {
       { field: 'newAvatar' as const, value: 'a.png', detail: null, image: '/files/a/a.png' },
       { field: 'note' as const, value: '手順', detail: null, page: '/notes/n-1/edit' },
     ];
-    expect(requestRows('me.update', { target, current: null }, {}, words)).toMatchObject([
+    expect(
+      requestRows('me.update', { target, current: null, diffs: null }, {}, words),
+    ).toMatchObject([
       { label: '新しい画像', image: '/files/a/a.png' },
       { label: 'ノート', href: '/notes/n-1/edit' },
     ]);
