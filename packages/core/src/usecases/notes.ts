@@ -1532,7 +1532,7 @@ export type TrashNoteResult =
 /**
  * ノートをゴミ箱に移す（DELETE /notes/{id}）。人も AI も同じ。完全に消す予定の日時は TRASH_RETENTION_DAYS 日後。
  * 公開範囲・下書き・公開中の版はそのまま残し、戻せば元どおりに見える。ゴミ箱のノートは本人にも読めないので、
- * 二度目は not_found。読めるか・書けるかの扱いは updateNote と同じ
+ * 二度目は not_found。管理権限を確かめ、ロックした行の下書きか公開版が確認時と違えば移さず conflict を返す
  */
 export async function trashNote(
   deps: Pick<NoteDeps, 'notes' | 'clock'>,

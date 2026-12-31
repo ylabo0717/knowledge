@@ -27,6 +27,7 @@ import { Failure } from '../../failure-message';
  * どちらでも画面を読み直し、「戻る」で前の一覧に来たときに、移したノートが残らないようにする
  */
 export function TrashButton({
+  publishing,
   savedNote,
   id,
   visibility,
@@ -34,6 +35,7 @@ export function TrashButton({
   people,
   onMovingChange,
 }: Pick<NoteDraft, 'id' | 'visibility' | 'publishedRevision'> & {
+  publishing: boolean;
   savedNote: () => Pick<NoteDraft, 'id' | 'version'> | { id: null };
   people: ChosenPeople;
   onMovingChange: (moving: boolean) => void;
@@ -111,7 +113,7 @@ export function TrashButton({
           <Button
             size="small"
             onClick={moveToTrash}
-            disabled={pending}
+            disabled={pending || publishing}
             data-agent-confirm={t('agent')}
           >
             <TrashIcon />

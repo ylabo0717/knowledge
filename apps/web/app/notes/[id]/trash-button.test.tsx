@@ -31,6 +31,7 @@ const page = (
       <WithMessages>
         <Activity mode={shown ? 'visible' : 'hidden'}>
           <TrashButton
+            publishing={false}
             savedNote={savedNote}
             id="n-1"
             visibility={visibility}
